@@ -18,6 +18,7 @@
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_animation/runtime/Animator.h"
 #include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
+#include "rm_engine/game_x_animation_tab/editor/TabProvider.h"
 #include "rm_engine/space3d/editor/Preview3D.h"
 #include "rm_engine/space3d/runtime/MeshLoader.h"
 
@@ -29,17 +30,16 @@
 
 namespace rm::game_x_animation {
 
-class TabPreview {
+class TabPreview final : public game_x_animation_tab::TabPreviewer {
 public:
-    // `r` にプレビューを描く。entity / animator: 選んだアニメーター。rules: タブが解いた状態とルール (変わると
-    // 始めからやり直す)。live: Play 中のゲームの再生 (止まっているときは null)。
-    void Draw(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host, int entity, const Animator& animator,
-              const std::shared_ptr<const animation::CompiledController>& rules, AnimatorRun* live);
+    // `r` にプレビューを描く。entity: 選んだアニメーター。rules: タブが解いた状態とルール (変わると始めからやり直す)。
+    // live: Play 中のゲームの再生 (AnimatorRun。止まっているときは null)。
+    void Draw(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host, int entity,
+              const std::shared_ptr<const animation::CompiledController>& rules, animation::RulesRun* live) override;
     // 止まっているときの再生 (状態とルールを読んで動いている物。まだ無い: null)。
-    AnimatorRun* Run() { return run_.rules && run_.skin ? &run_ : nullptr; }
+    animation::RulesRun* Run() override { return run_.rules && run_.skin ? &run_ : nullptr; }
     // 見せている物の根の速さ (m/s。ならしたもの) と回る速さ (度/s)。
-    float Speed() const { return speed_; }
-    float TurnRate() const { return turnRate_; }
+    std::wstring Extra() const override;
 
 private:
     void Load(game_production::SceneViewHost& host, const AssetRef& model);

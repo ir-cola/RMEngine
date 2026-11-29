@@ -1,6 +1,6 @@
 #pragma once
-// ゲーム制作 × アニメーション - アニメーション タブ (ゲームのソフトのパネル。シーンとゲームの隣: ゲーム制作の
-// ViewPanelInfo)。選んだエンティティの アニメーター の「状態とルール」(.rmanim) を、ルールの並び (docs/ANIMATION.md
+// ゲーム制作 × アニメーション タブ - アニメーション タブ (ゲームのソフトのパネル。シーンとゲームの隣: ゲーム制作の
+// ViewPanelInfo)。選んだエンティティの アニメーター (3D・2D: TabProvider.h) の「状態とルール」(.rmanim) を、ルールの並び (docs/ANIMATION.md
 // の 4-6: 案 B。ユーザーが選んだ) で作る:
 //
 //   ┌ player.rmanim     今: Move ・ t 0.42 ・ ルール 5                                        ┐
@@ -16,15 +16,15 @@
 //
 // 編集はどれも、ファイルへの Undo の 1 件 (前と後の中身: SoftwareHost::SetAssetContent。パーティクルのタブと同じ)。
 // Play 中は、今の状態と当たった行が光り、パラメーターの「今」の欄で値を変えて試せる (トリガーは「引く」)。
-// 上の帯の下に、タブの中のプレビュー (TabPreview.h。段階 5): 止まっていても、そこで同じルールが動く (「今」の欄は
+// 上の帯の下に、タブの中のプレビュー (TabProvider.h の TabPreviewer。3D: 段階 5): 止まっていても、そこで同じルールが動く (「今」の欄は
 // そのプレビューの値を変える)。ルートモーションの [その場で | 動かす] と、動きの速さ。
 
 #include "rm_engine/game_production/editor/SceneView.h"
 
 #include <memory>
 
-namespace rm::game_x_animation {
+namespace rm::game_x_animation_tab {
 
 std::unique_ptr<game_production::SceneView> CreateAnimationTab();
 
-}  // namespace rm::game_x_animation
+}  // namespace rm::game_x_animation_tab

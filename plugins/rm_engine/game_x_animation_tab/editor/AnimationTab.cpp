@@ -1,4 +1,4 @@
-#include "rm_engine/game_x_animation/editor/AnimationTab.h"
+#include "rm_engine/game_x_animation_tab/editor/AnimationTab.h"
 
 #include "base/Log.h"
 #include "base/Utf.h"
@@ -11,11 +11,8 @@
 #include "platform/Shell.h"
 #include "rm_engine/animation/runtime/Blend.h"
 #include "rm_engine/animation/runtime/Controller.h"
-#include "rm_engine/animation/runtime/Rules.h"
-#include "rm_engine/game_x_animation/editor/Connector.h"
-#include "rm_engine/game_x_animation/editor/TabPreview.h"
-#include "rm_engine/game_x_animation/runtime/Animator.h"
-#include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
+#include "rm_engine/animation/runtime/RulesRun.h"
+#include "rm_engine/game_x_animation_tab/editor/TabProvider.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace rm::game_x_animation {
+namespace rm::game_x_animation_tab {
 
 namespace {
 
@@ -52,6 +49,8 @@ std::optional<std::string> DroppedClip(ui::Context& c, const ui::Rect& r) {
     return t->values[0];
 }
 using animation::RuleCheck;
+using animation::RulesRun;
+using animation::StateRun;
 using animation::StateExit;
 using animation::StateKind;
 using editor::Tr;
@@ -184,14 +183,25 @@ std::string JoinNames(const std::vector<std::string>& names) {
     return out;
 }
 
+// 骨の木の 1 行の見せ方 (深さだけ字下げした名前)。
+std::wstring BoneLabel(const TabBone& bone) {
+    std::wstring out;
+    for (int k = 0; k < bone.depth; ++k) out += L"\u3000";
+    return out + Utf8ToWide(bone.name);
+}
+
 class AnimationTab final : public game_production::SceneView {
 public:
     void Draw(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host) override {
         if (r.w < 60 || r.h < 60) return;
         const std::optional<Target> target = FindTarget(host);
+        if (target && target->provider != provider_) {
+            provider_ = target->provider;
+            preview_.reset();
+        }
         if (!target) {
             Note(c, r.Inset(24),
-                 Tr(L"「アニメーター」の部品を付けたエンティティを選ぶと、その状態とルールをここで作れます。ルールは上から調べられ、元が合って条件が真の最初の 1 行で状態が決まります。"));
+                 Tr(L"「アニメーター」か「スプライトのアニメーター」の部品を付けたエンティティを選ぶと、その状態とルールをここで作れます。ルールは上から調べられ、元が合って条件が真の最初の 1 行で状態が決まります。"));
             return;
         }
         if (target->rules.Empty()) {
@@ -220,22 +230,24 @@ public:
         // 帯: ファイルの名前と、今の状態 (Play 中はゲームの、止まっているときはプレビューの)。
         const ui::Rect top{r.x + kPad, r.y + kPad, r.w - 2 * kPad, kHead};
         Label(c, {top.x, top.y, top.w * 0.4f, top.h}, host.host.AssetFile(ref_).filename().wstring(), theme::Text, true);
-        // タブの中のプレビュー (docs/ANIMATION.md 7-1): 止まっていても、ここでルールが動く。
+        // タブの中のプレビュー (docs/ANIMATION.md 7-1): 止まっていても、ここでルールが動く (プレビューのある種類だけ)。
         float below = top.Bottom() + 4;
-        if (r.h >= 320 && target->animator) {
+        if (r.h >= 320 && provider_->preview) {
+            if (!preview_) preview_ = provider_->preview();
             const float h = std::clamp(r.h * 0.36f, 150.f, 340.f);
-            preview_.Draw(c, {r.x + kPad, below, r.w - 2 * kPad, h}, host, target->entity, *target->animator, rulesShared_, host.playing ? target->run : nullptr);
+            preview_->Draw(c, {r.x + kPad, below, r.w - 2 * kPad, h}, host, target->entity, rulesShared_, host.playing ? target->run : nullptr);
             below += h + 4;
         }
-        AnimatorRun* run = host.playing ? target->run : preview_.Run();
+        RulesRun* run = host.playing ? target->run : preview_ ? preview_->Run() : nullptr;
         const bool live = run && run->rules;
         std::wstring now;
         if (live) {
-            now = TrF(L"{}: {} ・ t {:.2f} ・ ルール {} ・ 動き {:.2f} m/s ・ 回る {:.0f}°/s", host.playing ? Tr(L"今") : Tr(L"プレビュー"),
-                      Utf8ToWide(std::string(StateName(*run))), StateFraction(*run), run->rule >= 0 ? std::to_wstring(run->rule + 1) : L"-", preview_.Speed(),
-                      preview_.TurnRate());
+            const float t = provider_->fraction ? provider_->fraction(host, target->entity, *run) : 0.f;
+            now = TrF(L"{}: {} ・ t {:.2f} ・ ルール {}", host.playing ? Tr(L"今") : Tr(L"プレビュー"), Utf8ToWide(std::string(animation::RunStateName(*run))), t,
+                      run->rule >= 0 ? std::to_wstring(run->rule + 1) : L"-");
+            if (preview_) now += preview_->Extra();
         } else {
-            now = host.playing ? Tr(L"Play 中: このアニメーターはまだ動いていません (モデルを読んでいます)") : Tr(L"Play すると、今の状態と当たった行が光ります");
+            now = host.playing ? Tr(L"Play 中: このアニメーターはまだ動いていません (読んでいます)") : Tr(L"Play すると、今の状態と当たった行が光ります");
         }
         Label(c, {top.x + top.w * 0.4f, top.y, top.w * 0.6f, top.h}, now, live ? theme::Accent : theme::TextDim);
 
@@ -245,7 +257,12 @@ public:
         float y = start;
         const float x = r.x + kPad, wdt = r.w - 2 * kPad - 10;
         y = DrawParams(c, host, ctl, live ? run : nullptr, x, y, wdt);
-        y = DrawLayerTabs(c, host, ctl, live ? run : nullptr, x, y + 10, wdt);
+        if (provider_->layers) {
+            y = DrawLayerTabs(c, host, ctl, live ? run : nullptr, x, y + 10, wdt);
+        } else {
+            layer_ = 0;  // (レイヤーを持たない種類: 体だけ)
+            y += 2;
+        }
         y = DrawRules(c, host, ctl, live ? run : nullptr, x, y + 8, wdt);
         y = DrawStates(c, host, ctl, live ? run : nullptr, *target, x, y + 8, wdt);
         content_ = y - start + 2 * kPad;
@@ -255,12 +272,8 @@ public:
     }
 
 private:
-    struct Target {
-        int entity = 0;
-        AssetRef rules;
-        std::string name;
-        AnimatorRun* run = nullptr;  // Play 中のもの (無い: null)
-        const Animator* animator = nullptr;
+    struct Target : TabTarget {
+        const TabProvider* provider = nullptr;
     };
 
     // 今のレイヤーの、Play 中の様子 (無い: null の欄)。
@@ -270,14 +283,17 @@ private:
         const std::vector<float>* blend = nullptr;
         float weight = 1;
     };
-    Live LiveOf(AnimatorRun* run) const {
+    Live LiveOf(RulesRun* run) const {
         Live l;
         if (!run || !run->rules) return l;
         if (layer_ == 0) {
             l.state = run->state, l.rule = run->rule, l.checks = &run->checks, l.blend = &run->blend;
-        } else if (layer_ - 1 < run->layers.size()) {
-            const AnimatorRun::Layer& lr = run->layers[layer_ - 1];
-            l.state = lr.state, l.rule = lr.rule, l.checks = &lr.checks, l.blend = &lr.blend, l.weight = lr.weight;
+        } else if (provider_ && provider_->layers) {
+            const std::vector<TabLayer> layers = provider_->layers(*run);
+            if (layer_ - 1 < layers.size() && layers[layer_ - 1].run) {
+                const StateRun& lr = *layers[layer_ - 1].run;
+                l.state = lr.state, l.rule = lr.rule, l.checks = &lr.checks, l.blend = &lr.blend, l.weight = layers[layer_ - 1].weight;
+            }
         }
         return l;
     }
@@ -287,17 +303,21 @@ private:
         return compiled_;
     }
 
-    // アニメーター を持つ最初に選んだエンティティ。
+    // 選んだ物のアニメーター (口に順に尋ねて最初のもの)。
     static std::optional<Target> FindTarget(const game_production::SceneViewHost& host) {
-        const std::string type = reflect::TypeOf<Animator>().name;
-        for (const int id : host.selection) {
-            const game_production::SceneEntity* e = host.scene.Find(id);
-            const game_production::Component* comp = e ? e->FindComponent(type) : nullptr;
-            if (!comp || !comp->Known()) continue;
-            const auto& a = *static_cast<const Animator*>(comp->value.Get());
-            return Target{id, a.rules, e->data.name, a.run.get(), &a};
+        for (const auto& p : host.host.Registry().Contributions<TabProvider>(kTabProviderPoint)) {
+            if (!p.item->find) continue;
+            if (auto t = p.item->find(host)) {
+                Target out;
+                static_cast<TabTarget&>(out) = std::move(*t);
+                out.provider = p.item;
+                return out;
+            }
         }
         return std::nullopt;
+    }
+    std::vector<std::string> ClipNames(game_production::SceneViewHost& host, int entity) const {
+        return provider_ && provider_->clipNames ? provider_->clipNames(host, entity) : std::vector<std::string>();
     }
 
     // エディターが今持っている中身 (変わったときだけ読み直す)。
@@ -336,7 +356,7 @@ private:
     }
 
     // --- パラメーター (全部のレイヤーで同じ) ---
-    float DrawParams(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, AnimatorRun* run, float x, float y, float wdt) {
+    float DrawParams(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, RulesRun* run, float x, float y, float wdt) {
         if (Heading(c, "anim_tab.add_param", x, y, wdt, Tr(L"パラメーター"), Tr(L"＋ パラメーター"))) {
             Edit(host, "パラメーターを足す", 0, [](AnimController& a) {
                 std::string name = "param";
@@ -400,15 +420,15 @@ private:
             if (run) {
                 // Play 中: 今の値 (変えて試す)。
                 Label(c, {vx, y, 22, kRow}, Tr(L"今"), theme::Accent);
-                const float cur = RuleParam(*run, p.name);
+                const float cur = animation::RunParam(*run, p.name);
                 if (p.type == ParamType::Trigger) {
-                    if (w::Button(c, "pull", {vx + 24, y, 64, kRow}, cur != 0 ? Tr(L"立っている") : Tr(L"引く"))) SetRuleParam(*run, p.name, 1.f, true);
+                    if (w::Button(c, "pull", {vx + 24, y, 64, kRow}, cur != 0 ? Tr(L"立っている") : Tr(L"引く"))) animation::SetRunParam(*run, p.name, 1.f, true);
                 } else if (p.type == ParamType::Bool) {
                     bool on = cur != 0;
-                    if (w::Checkbox(c, "now", {vx + 24, y, 64, kRow}, on, {})) SetRuleParam(*run, p.name, on ? 1.f : 0.f, false);
+                    if (w::Checkbox(c, "now", {vx + 24, y, 64, kRow}, on, {})) animation::SetRunParam(*run, p.name, on ? 1.f : 0.f, false);
                 } else {
                     float v = cur;
-                    if (w::NumberField(c, "now", {vx + 24, y, 64, kRow}, v, -1e6f, 1e6f, Text(std::format("pn{}", i)))) SetRuleParam(*run, p.name, v, false);
+                    if (w::NumberField(c, "now", {vx + 24, y, 64, kRow}, v, -1e6f, 1e6f, Text(std::format("pn{}", i)))) animation::SetRunParam(*run, p.name, v, false);
                 }
             }
             if (w::IconButton(c, "remove", {x + wdt - kIcon, y + 1, kIcon, kIcon}, w::Icon::Close)) {
@@ -427,7 +447,7 @@ private:
     }
 
     // --- レイヤーのタブ (B1) と、選んだレイヤーの設定 ---
-    float DrawLayerTabs(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, AnimatorRun* run, float x, float y, float wdt) {
+    float DrawLayerTabs(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, RulesRun* run, float x, float y, float wdt) {
         std::vector<std::wstring> names{Tr(L"体")};
         for (size_t i = 0; i < ctl.layers.size(); ++i) {
             names.push_back(ctl.layers[i].name.empty() ? TrF(L"レイヤー {}", i + 1) : Utf8ToWide(ctl.layers[i].name));
@@ -519,9 +539,9 @@ private:
         if (w::IconButton(c, "bones", {x + 50 + maskW + 2, y + 1, 24, kIcon}, w::Icon::ChevronDown)) {
             // 骨の木 (T1): 入れた骨と、その下の骨にチェック。クリックで入れる / 外す。
             menu_ = {MenuKind::Bone, li, 0, 0};
-            boneTree_ = ModelBoneTree(host.host, host.scene, entity_);
+            boneTree_ = provider_->bones ? provider_->bones(host, entity_) : std::vector<TabBone>();
             choices_.clear();
-            for (const BoneRow& b : boneTree_) choices_.push_back(b.name);
+            for (const TabBone& b : boneTree_) choices_.push_back(b.name);
             maskNow_ = l.mask;
             popup_.OpenAt(x + 50, y + kRow);
         }
@@ -531,7 +551,7 @@ private:
     }
 
     // --- ルール (今のレイヤーの) ---
-    float DrawRules(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, AnimatorRun* run, float x, float y, float wdt) {
+    float DrawRules(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, RulesRun* run, float x, float y, float wdt) {
         const size_t layer = layer_;
         const std::vector<AnimRule>& rules = layer == 0 ? ctl.rules : ctl.layers[layer - 1].rules;
         const Live live = LiveOf(run);
@@ -590,7 +610,9 @@ private:
             }
             cx += toW + 4;
             float fade = rule.fade;
-            if (w::NumberField(c, "fade", {cx, y, 54, kRow}, fade, 0.f, 10.f, Text(std::format("{}rf{}", layer, i)))) {
+            if (!provider_->fades) {
+                Label(c, {cx, y, 54, kRow}, Tr(L"すぐ"), theme::TextFaint, false, 11);  // (2D はフェードしない)
+            } else if (w::NumberField(c, "fade", {cx, y, 54, kRow}, fade, 0.f, 10.f, Text(std::format("{}rf{}", layer, i)))) {
                 Edit(host, "ルールのフェード", MergeOf(std::format("{}r{}/fade", layer, i)), [layer, i, fade](AnimController& a) {
                     auto& list = RulesOf(a, layer);
                     if (i < list.size()) list[i].fade = fade;
@@ -653,13 +675,13 @@ private:
     }
 
     // --- 状態 (今のレイヤーの) ---
-    float DrawStates(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, AnimatorRun* run, const Target& target, float x, float y,
+    float DrawStates(ui::Context& c, game_production::SceneViewHost& host, const AnimController& ctl, RulesRun* run, const Target& target, float x, float y,
                      float wdt) {
         const size_t layer = layer_;
         const std::vector<AnimState>& states = layer == 0 ? ctl.states : ctl.layers[layer - 1].states;
         const Live live = LiveOf(run);
         if (Heading(c, "anim_tab.add_state", x, y, wdt, Tr(L"状態 (1 つ目から始まる)"), Tr(L"＋ 状態"))) {
-            const std::vector<std::string> clips = ModelClipNames(host.host, host.scene, target.entity);
+            const std::vector<std::string> clips = ClipNames(host, target.entity);
             Edit(host, "状態を足す", 0, [layer, clips](AnimController& a) {
                 auto& list = StatesOf(a, layer);
                 std::string name = "State";
@@ -709,7 +731,7 @@ private:
             cx += nameW + 4;
             const int kind = w::Segmented(c, "kind", {cx, y, kindW, kRow}, kindLabels, static_cast<int>(s.kind), kindTipViews);
             if (kind >= 0 && kind != static_cast<int>(s.kind)) {
-                const std::vector<std::string> clips = ModelClipNames(host.host, host.scene, target.entity);
+                const std::vector<std::string> clips = ClipNames(host, target.entity);
                 Edit(host, "状態の種類", 0, [layer, i, kind, clips](AnimController& a) {
                     auto& list = StatesOf(a, layer);
                     if (i >= list.size()) return;
@@ -796,14 +818,14 @@ private:
     }
 
     // 混ぜる状態の図と表 (A1): 左に図 (点と試す印をドラッグ)、右に表 (クリップ・x・y・今の重み・×)。
-    float DrawBlend(ui::Context& c, game_production::SceneViewHost& host, const AnimState& s, size_t i, const std::vector<float>* liveWeights, AnimatorRun* run,
+    float DrawBlend(ui::Context& c, game_production::SceneViewHost& host, const AnimState& s, size_t i, const std::vector<float>* liveWeights, RulesRun* run,
                     float x, float y, float wdt) {
         const size_t layer = layer_;
         const bool two = s.kind == StateKind::Blend2D;
         // 試す印: Play 中は今のパラメーターの値、止まっているときは自分で動かす所。
         const std::string key = std::format("{}/{}", layer, i);
         Vec2& marker = markers_[key];
-        if (run) marker = {RuleParam(*run, s.paramX), two ? RuleParam(*run, s.paramY) : 0.f};
+        if (run) marker = {animation::RunParam(*run, s.paramX), two ? animation::RunParam(*run, s.paramY) : 0.f};
         // 重み: Play 中で今の状態ならその値、ほかは印の場所で計算する。
         std::vector<float> weights;
         if (liveWeights && liveWeights->size() == s.motions.size()) {
@@ -891,7 +913,7 @@ private:
             ty += kRow + 2;
         }
         if (w::Button(c, "add_motion", {tx, ty, 140, kRow}, Tr(L"＋ クリップ"))) {
-            const std::vector<std::string> clips = ModelClipNames(host.host, host.scene, entity_);
+            const std::vector<std::string> clips = ClipNames(host, entity_);
             Edit(host, "混ぜるクリップを足す", 0, [layer, i, clips](AnimController& a) {
                 auto& list = StatesOf(a, layer);
                 if (i >= list.size()) return;
@@ -914,7 +936,7 @@ private:
     };
     void OpenClipMenu(game_production::SceneViewHost& host, size_t layer, size_t state, int motion, float x, float y) {
         menu_ = {MenuKind::Clip, layer, state, motion};
-        choices_ = ModelClipNames(host.host, host.scene, entity_);
+        choices_ = ClipNames(host, entity_);
         popup_.OpenAt(x, y);
     }
     void Menus(ui::Context& c, game_production::SceneViewHost& host) {
@@ -957,7 +979,7 @@ private:
                     if (std::find(maskNow_.begin(), maskNow_.end(), boneTree_[i].name) != maskNow_.end()) state[i] = 1;
                 }
                 for (size_t i = 0; i < boneTree_.size(); ++i) {
-                    w::MenuItem it{BoneTreeLabel(boneTree_[i])};
+                    w::MenuItem it{BoneLabel(boneTree_[i])};
                     it.checked = state[i] != 0;
                     it.enabled = state[i] != 2;
                     items.push_back(std::move(it));
@@ -988,7 +1010,7 @@ private:
             if (!fs::exists(file, ec)) break;
         }
         // 見本: speed で 待機 ↔ 動く。クリップはモデルの 1 つ目と 2 つ目 (無ければ空)。
-        const std::vector<std::string> clips = ModelClipNames(host.host, host.scene, t.entity);
+        const std::vector<std::string> clips = ClipNames(host, t.entity);
         AnimController sample;
         sample.params = {{"speed", ParamType::Float, 0}};
         sample.states = {{"Idle", clips.empty() ? std::string() : clips[0], true, 1, StateExit::Free},
@@ -1004,13 +1026,7 @@ private:
             log::Warn("状態とルールのファイルを作りましたが、アセットとして読めません: {}", PathToUtf8(file.wstring()));
             return;
         }
-        const reflect::TypeDesc& type = reflect::TypeOf<Animator>();
-        for (size_t i = 0; i < type.fields.size(); ++i) {
-            if (std::string_view(type.fields[i].name) != "rules") continue;
-            host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, json::Value(std::string()), json::Value(ref.guid),
-                                                                               host.component(t.entity, type.name), "状態とルールを作る", 0),
-                                     false);
-        }
+        if (provider_->setRules) provider_->setRules(host, t.entity, ref);
         log::Info("状態とルールのファイルを作りました: {}", PathToUtf8(file.wstring()));
     }
 
@@ -1020,7 +1036,8 @@ private:
     std::shared_ptr<const AnimController> controller_;
     animation::CompiledController compiled_;
     std::shared_ptr<const animation::CompiledController> rulesShared_;
-    TabPreview preview_;
+    std::unique_ptr<TabPreviewer> preview_;
+    const TabProvider* provider_ = nullptr;
     std::map<std::string, std::string> texts_;  // 数の欄の打っている文字
     std::map<std::string, Vec2> markers_;       // 混ぜる図の試す印 (レイヤー/状態ごと)
     size_t layer_ = 0;                          // 今のタブ (0: 体)
@@ -1030,7 +1047,7 @@ private:
     MenuTarget menu_;
     int chosen_ = -1;
     std::vector<std::string> choices_;
-    std::vector<BoneRow> boneTree_;      // マスクの ▾ の骨の木 (開いたときのもの)
+    std::vector<TabBone> boneTree_;      // マスクの ▾ の骨の木 (開いたときのもの)
     std::vector<std::string> maskNow_;  // ... そのときのマスク
 };
 
@@ -1038,4 +1055,4 @@ private:
 
 std::unique_ptr<game_production::SceneView> CreateAnimationTab() { return std::make_unique<AnimationTab>(); }
 
-}  // namespace rm::game_x_animation
+}  // namespace rm::game_x_animation_tab

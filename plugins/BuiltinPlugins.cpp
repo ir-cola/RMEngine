@@ -36,6 +36,8 @@
 #include "rm_engine/game_x_animation/runtime/Id.h"
 #include "rm_engine/game_x_2d/editor/Connector.h"
 #include "rm_engine/game_x_animation2d/editor/Connector.h"
+#include "rm_engine/game_x_animation_tab/editor/Register.h"
+#include "rm_engine/game_x_animation_tab/runtime/Id.h"
 #include "rm_engine/game_x_animation2d/runtime/Id.h"
 #include "rm_engine/game_x_navigation/editor/Connector.h"
 #include "rm_engine/game_x_navigation/runtime/Id.h"
@@ -85,6 +87,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {animation::kPluginId, &animation::RegisterEditor},  // 状態とルール (.rmanim) とその計算 (3D も 2D も知らない)
         {animation3d::kPluginId, &animation3d::RegisterEditor},  // 姿勢の計算 (ランタイム) と、モデルのクリップの帯 (エディター)
         {game_x_3d::kPluginId, &game_x_3d::RegisterEditor},
+        {game_x_animation_tab::kPluginId, &game_x_animation_tab::RegisterEditor},  // アニメーション タブ (3D・2D が答える)
         {game_x_animation::kPluginId, &game_x_animation::RegisterEditor},
         {animation_x_physics::kPluginId, nullptr},  // ルートモーションを物理のキャラクターの速さに (ランタイムだけ)
         {space2d::kPluginId, nullptr},

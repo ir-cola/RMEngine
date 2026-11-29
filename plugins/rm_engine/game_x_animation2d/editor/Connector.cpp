@@ -1,12 +1,16 @@
 #include "rm_engine/game_x_animation2d/editor/Connector.h"
 
 #include "base/Utf.h"
+#include "core/reflect/Data.h"
+#include "core/reflect/FieldCommand.h"
 #include "editor/assets/AssetFileType.h"
 #include "editor/lang/Lang.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_animation2d/editor/FrameClipsPanel.h"
 #include "rm_engine/game_x_animation2d/runtime/SpriteAnimator.h"
+#include "rm_engine/game_x_animation2d/runtime/SpriteAnimatorRun.h"
+#include "rm_engine/game_x_animation_tab/editor/TabProvider.h"
 #include "rm_engine/space2d/runtime/FrameClip.h"
 
 namespace rm::game_x_animation2d {
@@ -39,6 +43,38 @@ std::optional<std::vector<editor::inspector::Choice>> Choices(editor::SoftwareHo
     return out;
 }
 
+// --- アニメーション タブの口 (TabProvider.h): 選んだスプライトのアニメーター。レイヤー・フェード・プレビューは無い。---
+const SpriteAnimator* AnimatorOn(const game_production::Scene& scene, int entity) {
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<SpriteAnimator>().name) : nullptr;
+    return c && c->Known() ? static_cast<const SpriteAnimator*>(c->value.Get()) : nullptr;
+}
+std::optional<game_x_animation_tab::TabTarget> Find(const game_production::SceneViewHost& host) {
+    for (const int id : host.selection) {
+        if (const SpriteAnimator* a = AnimatorOn(host.scene, id)) {
+            return game_x_animation_tab::TabTarget{id, host.scene.Find(id)->data.name, a->rules, a->run.get()};
+        }
+    }
+    return std::nullopt;
+}
+float Fraction(const game_production::SceneViewHost& host, int entity, const animation::RulesRun& run) {
+    const SpriteAnimator* a = AnimatorOn(host.scene, entity);
+    return a ? StateFraction(static_cast<const SpriteAnimatorRun&>(run), *a) : 0.f;
+}
+std::vector<std::string> Clips(game_production::SceneViewHost& host, int entity) {
+    const SpriteAnimator* a = AnimatorOn(host.scene, entity);
+    return a ? FrameClipNames(host.host, a->clips) : std::vector<std::string>();
+}
+void SetRules(game_production::SceneViewHost& host, int entity, const AssetRef& ref) {
+    const reflect::TypeDesc& type = reflect::TypeOf<SpriteAnimator>();
+    for (size_t i = 0; i < type.fields.size(); ++i) {
+        if (std::string_view(type.fields[i].name) != "rules") continue;
+        host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, json::Value(std::string()), json::Value(ref.guid),
+                                                                           host.component(entity, type.name), "状態とルールを作る", 0),
+                                 false);
+    }
+}
+
 }  // namespace
 
 std::vector<std::string> FrameClipNames(editor::SoftwareHost& host, const AssetRef& ref) {
@@ -65,6 +101,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(editor::kAssetFileTypePoint, kFrames);
     static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<SpriteAnimator>, .icon = "image", .choices = &Choices};
     registry.Contribute(game_production::kComponentLookPoint, kLook);
+    static const game_x_animation_tab::TabProvider kTab{&Find, &Fraction, &Clips, &SetRules, nullptr, nullptr, nullptr, false};
+    registry.Contribute(game_x_animation_tab::kTabProviderPoint, kTab);
 }
 
 }  // namespace rm::game_x_animation2d

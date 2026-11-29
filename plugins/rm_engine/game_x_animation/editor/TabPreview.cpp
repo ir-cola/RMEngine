@@ -128,9 +128,16 @@ void TabPreview::Restart() {
     last_ = {};
 }
 
-void TabPreview::Draw(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host, int entity, const Animator& animator,
-                      const std::shared_ptr<const animation::CompiledController>& rules, AnimatorRun* live) {
+std::wstring TabPreview::Extra() const { return editor::TrF(L" ・ 動き {:.2f} m/s ・ 回る {:.0f}°/s", speed_, turnRate_); }
+
+void TabPreview::Draw(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host, int entity,
+                      const std::shared_ptr<const animation::CompiledController>& rules, animation::RulesRun* liveRun) {
     if (r.w < 80 || r.h < 60) return;
+    const game_production::SceneEntity* e = host.scene.Find(entity);
+    const game_production::Component* comp = e ? e->FindComponent(reflect::TypeOf<Animator>().name) : nullptr;
+    if (!comp || !comp->Known()) return;
+    const Animator& animator = *static_cast<const Animator*>(comp->value.Get());
+    AnimatorRun* live = static_cast<AnimatorRun*>(liveRun);  // (この口の find が返したもの: AnimatorRun)
     if (entity != entity_ || rules != rules_) {
         entity_ = entity;
         Rebind(animator, rules);

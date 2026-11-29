@@ -7,7 +7,10 @@
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/SceneView.h"
-#include "rm_engine/game_x_animation/editor/AnimationTab.h"
+#include "core/reflect/FieldCommand.h"
+#include "rm_engine/game_x_animation/editor/TabPreview.h"
+#include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
+#include "rm_engine/game_x_animation_tab/editor/TabProvider.h"
 #include "rm_engine/game_x_3d/editor/SceneOverlay.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_animation/runtime/Animator.h"
@@ -278,6 +281,40 @@ std::vector<BoneRow> ModelBoneTree(editor::SoftwareHost& host, const game_produc
     return list ? BoneRows(*list) : std::vector<BoneRow>{};
 }
 
+// --- アニメーション タブの口 (TabProvider.h) ----------------------------------------------------------------
+std::optional<game_x_animation_tab::TabTarget> FindAnimator(const game_production::SceneViewHost& host) {
+    const std::string type = reflect::TypeOf<Animator>().name;
+    for (const int id : host.selection) {
+        const game_production::SceneEntity* e = host.scene.Find(id);
+        const game_production::Component* comp = e ? e->FindComponent(type) : nullptr;
+        if (!comp || !comp->Known()) continue;
+        const auto& a = *static_cast<const Animator*>(comp->value.Get());
+        return game_x_animation_tab::TabTarget{id, e->data.name, a.rules, a.run.get()};
+    }
+    return std::nullopt;
+}
+float AnimatorFraction(const game_production::SceneViewHost&, int, const animation::RulesRun& run) {
+    return StateFraction(static_cast<const AnimatorRun&>(run));
+}
+std::vector<std::string> AnimatorClips(game_production::SceneViewHost& host, int entity) { return ModelClipNames(host.host, host.scene, entity); }
+void SetAnimatorRules(game_production::SceneViewHost& host, int entity, const AssetRef& ref) {
+    const reflect::TypeDesc& type = reflect::TypeOf<Animator>();
+    host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{FieldOf<Animator>("rules")}, json::Value(std::string()),
+                                                                       json::Value(ref.guid), host.component(entity, type.name), "状態とルールを作る", 0),
+                             false);
+}
+std::vector<game_x_animation_tab::TabLayer> AnimatorLayers(const animation::RulesRun& run) {
+    std::vector<game_x_animation_tab::TabLayer> out;
+    for (const AnimatorRun::Layer& l : static_cast<const AnimatorRun&>(run).layers) out.push_back({&l, l.weight});
+    return out;
+}
+std::vector<game_x_animation_tab::TabBone> AnimatorBones(game_production::SceneViewHost& host, int entity) {
+    std::vector<game_x_animation_tab::TabBone> out;
+    for (const BoneRow& b : ModelBoneTree(host.host, host.scene, entity)) out.push_back({b.name, b.parent, b.depth});
+    return out;
+}
+std::unique_ptr<game_x_animation_tab::TabPreviewer> MakeTabPreview() { return std::make_unique<TabPreview>(); }
+
 std::wstring BoneTreeLabel(const BoneRow& row) {
     std::wstring out;
     for (int k = 0; k < row.depth; ++k) out += L"\u3000";
@@ -285,9 +322,10 @@ std::wstring BoneTreeLabel(const BoneRow& row) {
 }
 
 void RegisterEditor(editor::PluginRegistry& registry) {
-    // アニメーション タブ: 選んだアニメーターの状態とルール (.rmanim) を、ルールの並びで作る。
-    static const game_production::ViewPanelInfo kTab{"animation", editor::TrKey(L"アニメーション"), &CreateAnimationTab};
-    registry.Contribute(game_production::kViewPanelPoint, kTab);
+    // アニメーション タブ (ゲーム制作 × アニメーション タブ) に、選んだ 3D のアニメーターを答える。
+    static const game_x_animation_tab::TabProvider kTabProvider{&FindAnimator, &AnimatorFraction, &AnimatorClips, &SetAnimatorRules,
+                                                               &AnimatorLayers, &AnimatorBones, &MakeTabPreview, true};
+    registry.Contribute(game_x_animation_tab::kTabProviderPoint, kTabProvider);
     // アニメーターのクリップの欄: モデルのクリップから選ぶ。
     static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<Animator>, .choices = &ClipChoices};
     registry.Contribute(game_production::kComponentLookPoint, kLook);

@@ -9,6 +9,7 @@
     { "author": "rm_engine", "name": "game_production" },
     { "author": "rm_engine", "name": "game_x_2d" },
     { "author": "rm_engine", "name": "space2d" },
-    { "author": "rm_engine", "name": "animation" }
+    { "author": "rm_engine", "name": "animation" },
+    { "author": "rm_engine", "name": "game_x_animation_tab" }
   ]
 }
