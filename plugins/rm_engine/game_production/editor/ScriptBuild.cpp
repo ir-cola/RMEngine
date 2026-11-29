@@ -181,9 +181,22 @@ std::string ScriptVcxproj(const ScriptBuildRequest& r) {
     <IntDir>$(MSBuildThisFileDirectory)Obj\$(Configuration)\</IntDir>
     <IncludePath>$(RmScriptsDir);$(MSBuildThisFileDirectory)Globals\;$(RmSdkDirs);$(IncludePath)</IncludePath>
   </PropertyGroup>
-  <ItemDefinitionGroup>
+)";
+    // Visual Studio の F5: このプロジェクトを開いたエディターをデバッガーの下で始める。
+    if (!r.projectFile.empty()) {
+        o += "  <PropertyGroup>\n";
+        o += "    <LocalDebuggerCommand>$(RmEngineDir)RM_Engine.exe</LocalDebuggerCommand>\n";
+        o += "    <LocalDebuggerCommandArguments>--project \"$(MSBuildThisFileDirectory)..\\..\\" + Xml(PathToUtf8(r.projectFile.filename())) +
+             "\"</LocalDebuggerCommandArguments>\n";
+        o += "    <LocalDebuggerWorkingDirectory>$(RmEngineDir)</LocalDebuggerWorkingDirectory>\n";
+        o += "    <LocalDebuggerDebuggerType>NativeOnly</LocalDebuggerDebuggerType>\n";
+        o += "    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>\n";
+        o += "  </PropertyGroup>\n";
+    }
+    o += R"(  <ItemDefinitionGroup>
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
       <WarningLevel>Level3</WarningLevel>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
@@ -192,12 +205,20 @@ std::string ScriptVcxproj(const ScriptBuildRequest& r) {
       <RuntimeLibrary Condition="'$(Configuration)' == 'Release'">MultiThreadedDLL</RuntimeLibrary>
       <Optimization Condition="'$(Configuration)' == 'Release'">MaxSpeed</Optimization>
     </ClCompile>
-    <ClCompile Condition="'$(RmForExport)' == 'true'">
+    <!-- デバッガー用 (RmNoOptimize): 行と変数がそのまま見えるように。C ランタイムは変えない。 -->
+    <ClCompile Condition="'$(RmNoOptimize)' == 'true'">
+      <Optimization>Disabled</Optimization>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <SupportJustMyCode>true</SupportJustMyCode>
+    </ClCompile>
+    <ClCompile Condition="'$(RmForExport)' == 'true' And '$(RmNoOptimize)' != 'true'">
       <DebugInformationFormat>None</DebugInformationFormat>
     </ClCompile>
     <Link>
-      <GenerateDebugInformation Condition="'$(RmForExport)' != 'true'">true</GenerateDebugInformation>
-      <GenerateDebugInformation Condition="'$(RmForExport)' == 'true'">false</GenerateDebugInformation>
+      <GenerateDebugInformation Condition="'$(RmForExport)' != 'true' Or '$(RmNoOptimize)' == 'true'">true</GenerateDebugInformation>
+      <GenerateDebugInformation Condition="'$(RmForExport)' == 'true' And '$(RmNoOptimize)' != 'true'">false</GenerateDebugInformation>
+      <!-- 書き出したゲーム: DLL には PDB の名前だけ (この PC のパスを入れない) -->
+      <AdditionalOptions Condition="'$(RmForExport)' == 'true' And '$(RmNoOptimize)' == 'true'">/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -237,6 +258,14 @@ std::string ScriptSln() {
            "\t\t{6D2B1E3A-5C1F-4E7A-9B0D-2A4C8E7F1D35}.Release|x64.Build.0 = Release|x64\r\n"
            "\tEndGlobalSection\r\n"
            "EndGlobal\r\n";
+}
+
+bool IsDebuggableDll(const fs::path& dll) {
+    if (dll.empty()) return false;
+    fs::path mark = dll;
+    mark.replace_extension(L".noopt");
+    std::error_code ec;
+    return fs::exists(mark, ec);
 }
 
 fs::path GlobalsHeaderFile(const fs::path& project) { return ScriptBuildFolder(project) / L"Globals" / L"RmGlobals.h"; }
@@ -349,9 +378,11 @@ ScriptBuildResult BuildScripts(const ScriptBuildRequest& r) {
                        (r.debug ? L"Debug" : L"Release") + L" -p:Platform=x64 -p:TargetName=" + name + folderArg("-p:OutDir=", outFolder) +
                        folderArg("-p:RmEngineDir=", r.engine) + L" \"-flp:LogFile=" + log.native() + L";Encoding=UTF-8;Verbosity=minimal\"";
     if (r.rebuild && !r.forExport) cmd += L" -t:Rebuild";  // (すべてのオブジェクトをもう一度)
+    if (r.debuggable) cmd += L" -p:RmNoOptimize=true";
     if (r.forExport) {
         std::error_code e0;
         fs::remove(outFolder / L"Scripts.dll", e0);  // (これが失敗しても、前の書き出しのものは消さない)
+        fs::remove(outFolder / L"Scripts.pdb", e0);
         cmd += L" -p:RmForExport=true" + folderArg("-p:IntDir=", folder / L"ObjExport");
     }
     const int code = Run(cmd, folder, nullptr);
@@ -366,15 +397,29 @@ ScriptBuildResult BuildScripts(const ScriptBuildRequest& r) {
     }
     res.ok = true;
     res.dll = dll;
-    res.summary = std::format("スクリプトをビルドしました ({})", WideToUtf8(name + L".dll"));
-    if (r.forExport) return res;
+    res.debuggable = r.debuggable;
+    res.summary = std::format("スクリプトをビルドしました ({}{})", WideToUtf8(name + L".dll"), r.debuggable ? "、デバッグ用: 最適化なし" : "");
+    if (r.forExport) {
+        if (r.debuggable && fs::exists(outFolder / L"Scripts.pdb", ec)) res.pdb = outFolder / L"Scripts.pdb";
+        return res;
+    }
+    {
+        // 次にプロジェクトを開いた時のために、最適化なしで作ったという印を残す。
+        const fs::path mark = folder / (name + L".noopt");
+        if (r.debuggable) {
+            std::ofstream(mark, std::ios::binary) << "1";
+        } else {
+            fs::remove(mark, ec);
+        }
+    }
     // 古い DLL (2 つ前とそれ以前) は要らない: 消せるときに消す (使用中のものは残る)。
     for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
         const fs::path p = it->path();
         const fs::path stem = p.stem();
         const int n = ScriptDllNumber(stem.native() + L".dll");
         const std::wstring ext = p.extension().native();
-        if (n >= 0 && n < number - 1 && (ext == L".dll" || ext == L".pdb" || ext == L".exp" || ext == L".lib" || ext == L".ilk")) {
+        if (n >= 0 && n < number - 1 &&
+            (ext == L".dll" || ext == L".pdb" || ext == L".exp" || ext == L".lib" || ext == L".ilk" || ext == L".noopt")) {
             std::error_code e2;
             fs::remove(p, e2);
         }

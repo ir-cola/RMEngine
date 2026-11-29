@@ -564,6 +564,21 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             p.FillCircle(cx - h * 0.9f, cy + h * 0.9f, 1.4f, color);
             break;
         }
+        case Icon::Bug: {
+            // 虫: 胴 (角を丸めた縦長の形) と頭、左右に 3 本ずつの足、2 本の触角。
+            const float h = std::min(r.w, r.h) * 0.36f;
+            const float w2 = h * 0.5f, top = cy - h * 0.35f, bottom = cy + h * 0.95f;
+            p.FillRoundRect({cx - w2, top, w2 * 2, bottom - top}, w2, color);
+            p.FillCircle(cx, cy - h * 0.62f, h * 0.3f, color);
+            for (const float side : {-1.f, 1.f}) {
+                const float edge = cx + side * w2;
+                p.Line(edge, top + h * 0.25f, edge + side * h * 0.45f, top - h * 0.05f, color, 1.4f);
+                p.Line(edge, cy + h * 0.25f, edge + side * h * 0.55f, cy + h * 0.25f, color, 1.4f);
+                p.Line(edge, bottom - h * 0.3f, edge + side * h * 0.45f, bottom + h * 0.05f, color, 1.4f);
+                p.Line(cx + side * h * 0.15f, cy - h * 0.85f, cx + side * h * 0.45f, cy - h * 1.1f, color, 1.4f);
+            }
+            break;
+        }
         case Icon::Cube: {
             // 角の上から見た形: 輪郭 (六角形) と、手前の角の 3 本の辺。
             const float h = std::min(r.w, r.h) * 0.36f, k = h * 0.866f;

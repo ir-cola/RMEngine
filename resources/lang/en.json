@@ -554,5 +554,8 @@
   "秋": "Fall",
   "冬": "Winter",
   "中の物を閉じる": "Close the contents",
-  "中の物を並べる (モデルのクリップなど。ドラッグして欄へ)": "Show the contents (such as a model's clips; drag them onto fields)"
+  "中の物を並べる (モデルのクリップなど。ドラッグして欄へ)": "Show the contents (such as a model's clips; drag them onto fields)",
+  "RM Engine が止まりました。記録を書きました:\n{}": "RM Engine stopped. A report was written:\n{}",
+  "スクリプトのデバッグ情報を写せませんでした: {}\n{}": "Could not copy the script debug information: {}\n{}",
+  "デバッグ用: Scripts.pdb (配るときは「デバッグ用」を切って書き出し直してください)": "Debug export: Scripts.pdb (turn \"For debugging\" off and export again before sharing the game)"
 }

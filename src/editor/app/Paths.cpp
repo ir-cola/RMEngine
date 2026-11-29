@@ -18,6 +18,7 @@ fs::path InstalledPlugins() { return LocalRoot() / L"Engines" / PathFromUtf8(Eng
 fs::path LegacyInstalledPlugins() { return LocalRoot() / L"Plugins"; }
 fs::path LogFolder() { return LocalRoot() / L"Logs"; }
 fs::path LogFile() { return LogFolder() / L"editor.log"; }
+fs::path CrashFolder() { return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"Crashes"; }
 fs::path HubSettingsFile() { return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"hub.json"; }
 fs::path SharedLayoutsFile() { return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"Layouts.json"; }
 fs::path LangFolder() { return platform::ExeDirectory() / L"Lang"; }

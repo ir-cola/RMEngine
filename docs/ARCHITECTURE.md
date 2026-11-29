@@ -864,6 +864,14 @@ plugins/rm_engine/game_ui (前提 = ゲーム制作。空間を知らない)
   - シーンをバイナリ (キー付き) にする (今は JSON のまま `.rmpak` の中)・シーンの切り替え・~~フォント~~ (2026-11-14: ゲーム UI のフォントのファイルはアセットとして入る)・~~ライセンスの文章のフォルダ~~ (2026-11-24: 書き出したフォルダの LICENSES.txt。プラグインの licenses/)・開発者向けの「詰めない書き出し」・中身の一覧を出す道具・書き出し画面の「ゲームに足される大きさ」(5 段階の色)
   - 別の PC での確認 (ユーザー)。画面 (パネル) は未確認
 
+## 7-10. デバッグの道具 (2026-11-29。設計と決まりは [DEBUGGING.md](DEBUGGING.md))
+
+- `platform/Crash`: 例外の場で呼び出しの列を写し (確保しない。スタックあふれでも使える)、後で DbgHelp で「ファイル(行) 関数」にする。エディターと書き出したゲームは捕まえられなかった例外でミニダンプと文章を書く
+- スクリプト: `ScriptGuard.cpp` の `__except` が写し、`ScriptFaultText` が言葉にする (SDK・生成した登録・C++ のヘッダーの行は飛ばす)
+- `game_production/editor/VsDebugger`: Running Object Table の Visual Studio を DTE (IDispatch) で操り、つなぐ / 外す。ワーカーで
+- デバッガーがつながっている間 (`IsDebuggerPresent`)、`GameScripts` はスクリプトを最適化なしで作る (`ScriptBuildRequest::debuggable`。印は `Scripts_000N.noopt`)
+- `core/FrameStep`: ブレークポイントで止まった後の 1 コマは 1 / 目標 FPS だけ進める (エディターの Play と書き出したゲーム)
+
 ## 8. ファイル
 
 | ファイル | 場所 | 中身 |

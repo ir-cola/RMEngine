@@ -5,13 +5,25 @@
 
 #include "rm_engine/game_production/runtime/Scripts.h"
 
+#include "platform/Crash.h"
 #include "platform/Win.h"
 
 #include <malloc.h>  // _resetstkoflw
 
+#include <algorithm>
+#include <format>
+
 namespace rm::game_production {
 
 namespace {
+
+// 最後に受け止めた例外 (ScriptFaultText がそれを言葉にする)。確保はしない: フィルターの中で埋める。
+thread_local platform::CrashInfo g_fault;
+
+int Note(EXCEPTION_POINTERS* p) {
+    platform::CaptureCrash(p, g_fault);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 
 // スタックオーバーフローを受け止めたあとは、スタックにガードページが無くなる: 次の 1 回で
 // プログラムがすぐに終わってしまう。_resetstkoflw がそれを戻す - スタックが巻き戻された、
@@ -53,7 +65,7 @@ unsigned long CallHook(const RmScriptDesc& script, int hook, void* self, RmEntit
                 break;
         }
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         return GetExceptionCode();
     }
 }
@@ -62,7 +74,7 @@ unsigned long CallResume(int (*resume)(void*, RmWait*), void* frame, RmWait* nex
     __try {
         *alive = resume(frame, next);
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         *alive = 0;
         return GetExceptionCode();
     }
@@ -72,7 +84,7 @@ unsigned long CallDestroy(void (*destroy)(void*), void* frame) {
     __try {
         destroy(frame);
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         return GetExceptionCode();
     }
 }
@@ -81,7 +93,7 @@ unsigned long CallConstruct(void (*construct)(void*), void* p) {
     __try {
         construct(p);
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         return GetExceptionCode();
     }
 }
@@ -90,7 +102,7 @@ unsigned long CallDestruct(void (*destruct)(void*), void* p) {
     __try {
         destruct(p);
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         return GetExceptionCode();
     }
 }
@@ -99,7 +111,7 @@ unsigned long CallCopy(void (*copy)(void*, const void*), void* dst, const void* 
     __try {
         copy(dst, src);
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         return GetExceptionCode();
     }
 }
@@ -108,13 +120,39 @@ unsigned long CallInit(RmModuleInitFn init, const RmApi* api, uint32_t abi, cons
     __try {
         *out = init(api, abi);
         return 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (Note(GetExceptionInformation())) {
         *out = nullptr;
         return GetExceptionCode();
     }
 }
 
+// `path` に `part` (小文字、区切りは \) があるか。
+bool Contains(const std::string& path, std::string_view part) {
+    std::string lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](char c) { return c == '/' ? '\\' : static_cast<char>(::tolower(static_cast<unsigned char>(c))); });
+    return lower.find(part) != std::string::npos;
+}
+
 }  // namespace
+
+std::string ScriptFaultText(unsigned long code) {
+    if (g_fault.code != code) return std::format("例外 0x{:08X}", code);
+    std::string text = platform::DescribeCrash(g_fault);
+    // 場所: スクリプトの DLL の中で、ユーザーのソースの行 (生成した登録・エンジンの SDK・C++ のヘッダーは飛ばす)。
+    std::string where, fallback;
+    int shown = 0;
+    for (const platform::StackFrameText& f : platform::SymbolizeStack(g_fault.stack)) {
+        if (!f.module.starts_with("Scripts")) continue;
+        if (fallback.empty()) fallback = platform::FrameText(f);
+        if (f.file.empty() || Contains(f.file, "rm_scripts.cpp") || Contains(f.file, "\\sdk\\") || Contains(f.file, "\\vc\\tools\\")) continue;
+        where += (where.empty() ? "" : " ← ") + platform::FrameText(f);
+        if (++shown >= 4) break;
+    }
+    if (where.empty()) where = fallback;
+    if (!where.empty()) text += "。場所: " + where;
+    return text;
+}
 
 unsigned long CallScriptHook(const RmScriptDesc& script, int hook, void* self, RmEntityId entity, float dt, RmEntityId other,
                              const RmEvent* event) {

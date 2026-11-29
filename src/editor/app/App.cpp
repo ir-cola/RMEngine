@@ -14,6 +14,7 @@
 #include "editor/widgets/ThemeFile.h"
 #include "editor/widgets/Widgets.h"
 #include "editor/shell/EditorScreen.h"
+#include "platform/Crash.h"
 #include "platform/Shell.h"
 
 #include <ctime>
@@ -131,6 +132,8 @@ int App::Run(const LaunchOptions& options) {
     LoadThemes();
     ApplyOptions();  // 選んだテーマはパックのものかもしれない
     if (!options.exportTemplate.empty() || !options.newFromTemplate.empty() || !options.exportProject.empty()) return RunExportCheck(options);
+    crashDialog_ = true;
+    ApplyOptions();  // (落ちた時の知らせの文)
     StartCatalog();  // ダウンロードできるプラグインの一覧 (立ち上げたときだけ)
     if (!options.projectFile.empty()) {
         RequestOpenProject(options.projectFile);
@@ -138,6 +141,9 @@ int App::Run(const LaunchOptions& options) {
         RequestHub();
     }
     ApplyPending();
+    if (const auto report = platform::TakeLastCrashReport(paths::CrashFolder()); !report.empty()) {
+        log::Warn("前に RM Engine が止まりました。記録: {} (同じ名前の .dmp を Visual Studio で開くと、止まった所が分かります)", PathToUtf8(report));
+    }
 
     // ウィンドウ用のログ (キューに入れるシンク) はここ、このスレッドで渡す。別のスレッドで書いた
     // ログは、ループを起こしてここに回す。
@@ -469,6 +475,7 @@ void App::ApplyOptions() {
     const Options& o = settings_.GetOptions();
     theme::ApplyTheme(theme::FindTheme(o.theme), platform::SystemPrefersLight());
     lang::SetLanguage(o.language == UiLanguage::English ? lang::Language::English : lang::Language::Japanese);
+    if (crashDialog_) platform::SetCrashDialogText(Tr(L"RM Engine が止まりました。記録を書きました:\n{}"));
     if (screen_) screen_->OnLookChanged();
 }
 

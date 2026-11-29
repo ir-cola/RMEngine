@@ -134,6 +134,7 @@ bool MakeRequest(const GameExportInput& in, const std::vector<ExportAsset>& asse
             return fail(editor::TrU8F("スクリプトをビルドできないので書き出しません:\n{}", why));
         }
         out.scriptsDll = built.dll;
+        out.scriptsPdb = built.pdb;  // (デバッグ用の時だけ)
     }
     out.privatePaths = {PathToUtf8(in.projectRoot)};
     if (!in.iconFile.empty()) {

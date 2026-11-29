@@ -255,6 +255,18 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
         }
         y += kButtonH + 8;
         row(L"", v.playing ? Tr(L"Play 中にビルド・読み込みしたスクリプトは、■ で止めたときに入れ替わります") : Tr(L"ビルドし直す: 全部作り直します ・ 読み込み直す: いちばん新しい DLL をもう一度読みます"));
+        // Visual Studio のデバッガー (再生ボタンの隣の虫と同じ)。
+        row(Tr(L"デバッガー"),
+            v.debuggerBusy      ? Tr(L"準備しています…")
+            : v.debuggerAttached ? (v.scriptsDebuggable ? Tr(L"つながっています (スクリプトは最適化なし)") : Tr(L"つながっています (スクリプトを作り直しています)"))
+                                 : Tr(L"つながっていません"),
+            v.debuggerAttached);
+        const Rect attach{x + 10 + kLabelW, y + 3, kButtonW, kButtonH};
+        if (w::Button(c, "debug.debugger", attach, v.debuggerAttached ? Tr(L"デバッガーを外す") : Tr(L"デバッガーをつなぐ"), w::ButtonKind::Secondary,
+                      !v.debuggerBusy && v.toggleDebugger != nullptr)) {
+            v.toggleDebugger();
+        }
+        y += kButtonH + 8;
         gap();
     }
 

@@ -108,6 +108,8 @@ enum class Icon {
     // タイルの道具 (2D のシーンビューの帯): 四角で塗る (角に点のある四角)・スポイト (マスのタイルを取る)・
     // 塗りつぶし (傾けたバケツとしずく)・さいころ (ランダムの筆)。
     TileRect, Picker, Fill, Dice,
+    // 虫 (デバッガーをつなぐ。ゲーム制作の再生ボタンの隣)
+    Bug,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);

@@ -374,5 +374,18 @@
   "\nゲームが始まるシーンです。ほかのシーン (一覧の最初のもの) から始まるようになります。": "\nThe game starts with this scene. It will start with another scene (the first in the list).",
   "\nファイルはごみ箱から戻せます (Ctrl+Z では戻りません)。": "\nThe file can be restored from the Recycle Bin (Ctrl+Z does not bring it back).",
   "シーンを削除": "Delete Scene",
-  "削除する": "Delete"
+  "削除する": "Delete",
+  "デバッガー": "Debugger",
+  "準備しています…": "Getting ready…",
+  "つながっています (スクリプトは最適化なし)": "Attached (scripts built without optimization)",
+  "つながっています (スクリプトを作り直しています)": "Attached (rebuilding the scripts)",
+  "デバッガーを外す": "Detach debugger",
+  "デバッガーをつなぐ": "Attach debugger",
+  "デバッグ用": "For debugging",
+  "スクリプトを最適化なしで作り、Scripts.pdb を付けます (Visual Studio でブレークポイントを置ける。<ゲーム>.exe --wait-debugger でつなぐのを待てます)。PDB にはこの PC のパスが入るので、配るときは切ります": "Builds the scripts without optimization and adds Scripts.pdb (you can set breakpoints in Visual Studio; <game>.exe --wait-debugger waits for you to attach). The PDB holds this PC's paths, so turn it off before sharing the game",
+  "Visual Studio のデバッガーを外す": "Detach the Visual Studio debugger",
+  "Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)": "Attach the Visual Studio debugger (set breakpoints in your scripts)",
+  "デバッガーを準備しています…": "Getting the debugger ready…",
+  "デバッガー接続中 (スクリプトは最適化なし)": "Debugger attached (scripts built without optimization)",
+  "Visual Studio のデバッガーをつなぐ": "Attach the Visual Studio debugger"
 }

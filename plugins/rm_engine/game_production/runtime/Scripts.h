@@ -366,6 +366,10 @@ SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& r
                              std::span<const ScriptOrderEntry> order, const std::function<bool(size_t index, Scene& into, std::string* error)>& load,
                              std::string* error);
 
+// このスレッドで最後に受け止めた例外 (`code` はその Call… が返したもの) を言葉にする: 何が起きたかと、
+// スクリプトのソースの場所 (PDB があれば "Chaser.cpp(23) Chaser::Tick")。
+std::string ScriptFaultText(unsigned long code);
+
 // フック。__try / __except の中で呼ぶ (ScriptGuard.cpp)。0 = 問題なし、それ以外は例外コード。
 // hook: 0 = BeginPlay、1 = Tick、2 = EndPlay。
 unsigned long CallScriptHook(const RmScriptDesc& script, int hook, void* self, RmEntityId entity, float dt, RmEntityId other = 0,

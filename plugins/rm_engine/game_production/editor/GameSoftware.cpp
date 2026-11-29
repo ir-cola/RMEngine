@@ -16,6 +16,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
 #include "rm_engine/game_production/editor/GameScripts.h"
@@ -302,6 +303,10 @@ public:
         v.scriptsBuilding = scripts_.Building();
         v.rebuildScripts = [this] { scripts_.Build(true); };
         v.reloadScripts = [this] { scripts_.Reload(); };
+        v.debuggerAttached = scripts_.DebuggerAttached();
+        v.debuggerBusy = scripts_.DebuggerBusy();
+        v.scriptsDebuggable = scripts_.Debuggable();
+        v.toggleDebugger = [this] { scripts_.ToggleDebugger(); };
         if (v.playing) {
             v.playTimes = playTimes_;
             v.scriptTimes = scriptTimes_;
@@ -519,6 +524,8 @@ public:
         if (!o.empty()) return PathFromUtf8(o);
         return host_.GetProject().Root() / L"Build" / PathFromUtf8(ExeNameNow());
     }
+    // デバッグ用の書き出し (スクリプトの PDB 付き): これもこの PC の選び方。
+    bool ExportDebugNow() const { return view_.Get("export").Get("debug").AsBool(); }
 
     // 書き出しの元: 今のプロジェクトそのまま (編集中のシーンで、保存済みだけではない)。
     bool ExportInput(const fs::path& outDir, GameExportInput& in, std::string* error) {
@@ -536,6 +543,8 @@ public:
         in.assetFile = [this](const AssetRef& r) { return host_.AssetFile(r); };
         in.scripts = ScriptRequestFor(host_);
         in.scripts.globals = settings_.globals;
+        // (コマンドラインの書き出し (ExportNow) は配る形: パネルで書き出すときだけ デバッグ用 を見る)
+        in.scripts.debuggable = exporting_ && ExportDebugNow();
         // 一覧のシーン (見せているものは今の状態) を、一覧の順に。ゲームは一覧の 最初のシーン
         // から始まる。
         Scene saved = scene_;
@@ -645,7 +654,10 @@ public:
         exportRun_ = run;
         GameExportInput in;
         std::string err;
-        if (!ExportInput(OutputNow(), in, &err)) {
+        exporting_ = true;
+        const bool ready = ExportInput(OutputNow(), in, &err);
+        exporting_ = false;
+        if (!ready) {
             run->lines.push_back(err);
             run->ok = false;
             log::Error("書き出し: {}", err);
@@ -680,9 +692,9 @@ public:
         const auto& fields = reflect::TypeOf<ExportView>().fields;
         if (edit.path.empty() || edit.path[0] >= fields.size()) return;
         const std::string_view name = fields[edit.path[0]].name;
-        if (name == "output") {
+        if (name == "output" || name == "debug") {
             json::Value e = view_.Get("export").IsObject() ? view_.Get("export") : json::Value::MakeObject();
-            e.Set("output", edit.after.AsString());
+            e.Set(std::string(name), edit.after);
             view_.Set("export", std::move(e));
             return;
         }
@@ -720,7 +732,7 @@ public:
         const float off = editor::w::BeginScroll(c, "export.scroll", r, contentH);
         const Rect area = Rect{r.x, r.y - off, r.w, std::max(r.h, contentH)}.Inset(14, 10, 14, 10);
         const float top = area.y;
-        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow())};
+        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow()), ExportDebugNow()};
         constexpr float kBrowseW = 150;
         const bool browseBeside = area.w >= 460;  // (狭いとき: ボタンは欄の下に行く)
         // 名前 (インスペクターが描くとおりに)、それから 出力先 とそのボタン。
@@ -744,7 +756,12 @@ public:
                 view_.Set("export", std::move(e));
             });
         }
-        y = std::max(whereBox.Bottom(), browse.Bottom()) + 8;
+        y = std::max(whereBox.Bottom(), browse.Bottom()) + 2;
+        editor::inspector::Block how{&reflect::TypeOf<ExportView>(), &v, nullptr, {}, {}, {}};
+        how.fields = {"debug"};
+        const Rect howBox{area.x - 12, y, area.w + 12, std::max(30.f + 10, debugInspector_.contentHeight)};
+        if (auto edit = editor::inspector::Draw(c, debugInspector_, howBox, std::span(&how, 1))) ApplyExportEdit(*edit);
+        y = howBox.Bottom() + 8;
         ui::TextStyle ts;
         ts.size = 12;
         ts.color = theme::TextDim;
@@ -864,8 +881,9 @@ public:
         scripts_.mouseInGame = [this] { return mouseInGame_; };
         if (play_ == PlayState::Playing && playScene_) {
             // 前のフレームからの時間 (最大 4 分の 1 秒: 時間がかかったフレーム -
-            // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように)。
-            const double dt = std::clamp(c.Time() - lastTick_, 0.0, 0.25);
+            // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように。
+            // ブレークポイントで止まった後は 1 コマ分だけ: core/FrameStep.h)。
+            const double dt = PlayStep(c.Time() - lastTick_, scripts_.DebuggerAttached(), settings_.targetFps);
             lastTick_ = c.Time();
             // このフレームの左ボタンの押下 (ウィンドウのメッセージ: フレームより短いクリックも)
             // - 押すのはゲームビューの上だけ。
@@ -882,8 +900,8 @@ public:
 
     // ▶ ⏸ ⏭ ■ をタブの行の真ん中に置く。その隣に、今していることも出す。
     void DrawToolbar(ui::Context& c, const Rect& r) override {
-        constexpr float kB = 30, kGap = 4;
-        const float groupW = kB * 4 + kGap * 3;
+        constexpr float kB = 30, kGap = 4, kApart = 12;
+        const float groupW = kB * 5 + kGap * 3 + kApart;
         float x = std::max(r.x, r.x + (r.w - groupW) * 0.5f);
         const float y = r.y + (r.h - 26) * 0.5f;
         auto next = [&] {
@@ -910,6 +928,14 @@ public:
         if (editor::w::IconToggle(c, "stop", next(), editor::w::Icon::Stop, false, running, Tr(L"停止 (Play の前に戻る)"))) {
             StopPlay();
         }
+        // デバッガー: 少し離して。つながっている間は押し込んだまま。
+        x += kApart - kGap;
+        const bool attached = scripts_.DebuggerAttached();
+        if (editor::w::IconToggle(c, "debugger", next(), editor::w::Icon::Bug, attached, !scripts_.DebuggerBusy(),
+                                  attached ? Tr(L"Visual Studio のデバッガーを外す")
+                                           : Tr(L"Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)"))) {
+            scripts_.ToggleDebugger();
+        }
         if (r.Right() - x > 80) {
             ui::TextStyle ts;
             ts.size = 12;
@@ -921,6 +947,11 @@ public:
             }
             // Play 中にビルドしたスクリプト: Stop から使う。
             if (running && scripts_.WaitingForStop()) text = Tr(L"スクリプトをビルドしました — Stop で反映されます");
+            if (scripts_.DebuggerBusy()) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガーを準備しています…");
+            } else if (attached && !running) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガー接続中 (スクリプトは最適化なし)");
+            }
             if (scripts_.Building()) text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
             if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
         }
@@ -934,7 +965,11 @@ public:
         item.label = Tr(L"ゲームデバッグ");
         item.checked = debugWindow_ && debugWindow_->IsOpen();
         item.run = [this] { ToggleDebugWindow(); };
-        return {std::move(item)};
+        DebugMenuItem debugger;
+        debugger.label = scripts_.DebuggerAttached() ? Tr(L"Visual Studio のデバッガーを外す") : Tr(L"Visual Studio のデバッガーをつなぐ");
+        debugger.checked = scripts_.DebuggerAttached();
+        debugger.run = [this] { scripts_.ToggleDebugger(); };
+        return {std::move(item), std::move(debugger)};
     }
 
     // --- tree::Source (the 階層) ----------------------------------------------------------------
@@ -3592,6 +3627,8 @@ private:
     int settingsTab_ = 0;
     std::array<editor::inspector::State, 4> settingsInspectors_;
     editor::inspector::State outputInspector_;
+    editor::inspector::State debugInspector_;
+    bool exporting_ = false;  // 書き出し ボタンの依頼を作っている (デバッグ用を見る)
     editor::w::Popup firstScenePopup_;
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」
     FrameMeter sceneMeter_, gameMeter_, updateMeter_;

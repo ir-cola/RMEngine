@@ -174,6 +174,9 @@ struct DebugView {
     ScriptBuildOutcome scriptBuild;
     bool scriptsBuilding = false;
     std::function<void()> rebuildScripts, reloadScripts;
+    // Visual Studio のデバッガー: つながっているか、つないでいる最中か、今のスクリプトは最適化なしか。
+    bool debuggerAttached = false, debuggerBusy = false, scriptsDebuggable = false;
+    std::function<void()> toggleDebugger;
     // Play 中: 直近のフレームの各部分にかかった時間を、型ごと・システムごとに (パネルの表示中に測る)、
     // と実行した固定ステップの数。
     PlayTimes playTimes;
