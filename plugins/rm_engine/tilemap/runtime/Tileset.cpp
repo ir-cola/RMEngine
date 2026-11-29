@@ -105,7 +105,8 @@ TileInfo TileOrDefault(const Tileset& t, int source, int column, int row) {
 
 bool IsDefaultTile(const TileInfo& i) {
     return i.name.empty() && i.shape == TileShape::None && i.points.empty() && i.tags.empty() && i.data.empty() && i.weight == 1.f && i.autoSet == 0 &&
-           i.autoKind == 0 && i.peering.empty() && i.motion.frames.empty();
+           i.autoKind == 0 && i.peering.empty() && i.motion.frames.empty() && i.friction == 0.5f && i.bounciness == 0.f && !i.oneWay &&
+           i.gimmick == TileGimmick::None;
 }
 
 const AutoSet* FindAutoSet(const Tileset& t, int id) {

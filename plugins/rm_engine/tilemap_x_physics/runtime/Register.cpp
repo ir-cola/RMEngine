@@ -1,8 +1,9 @@
 #include "rm_engine/tilemap_x_physics/runtime/Register.h"
 
-#include "platform/Shell.h"
+#include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 #include "rm_engine/tilemap_x_physics/runtime/TileColliders.h"
+#include "rm_engine/tilemap_x_physics/runtime/TileGimmicks.h"
 
 namespace rm::tilemap_x_physics {
 
@@ -12,19 +13,7 @@ namespace {
 class TileShapes final : public physics::StaticShapeSource {
 public:
     void Collect(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::vector<physics::StaticOwner>& out) override {
-        // 書き出したゲーム: .rmpak のバイト。エディターの Play: プロジェクトのファイル。
-        const AssetBytes bytes = [assets](const AssetRef& ref) -> std::optional<std::string> {
-            if (!assets) return std::nullopt;
-            if (assets->bytes) {
-                if (auto b = assets->bytes(ref)) return b;
-            }
-            if (assets->file) {
-                const std::filesystem::path file = assets->file(ref);
-                std::string err;
-                if (!file.empty()) return platform::ReadFileBytes(file, &err);
-            }
-            return std::nullopt;
-        };
+        const AssetBytes bytes = BytesFrom(assets);
         std::vector<int> alive;
         for (const game_production::TreeEntry& t : scene.TreeOrder()) {
             if (!t.activeInHierarchy) continue;  // (有効でない層は当たらない)
@@ -51,6 +40,9 @@ std::unique_ptr<physics::StaticShapeSource> CreateTileShapes() { return std::mak
 void RegisterRuntime(RuntimeRegistry& registry) {
     static const physics::StaticShapesInfo kShapes{&CreateTileShapes};
     registry.Contribute(physics::kStaticShapesPoint, kShapes);
+    // 仕掛けのタイル (壊せる・中身・ばね): 物理の刻みのすぐ後に。
+    static const game_production::SystemInfo kGimmicks{"タイルの仕掛け", game_production::SystemPhase::Fixed, 10, &RunTileGimmicks};
+    registry.Contribute(game_production::kSystemPoint, kGimmicks);
 }
 
 }  // namespace rm::tilemap_x_physics

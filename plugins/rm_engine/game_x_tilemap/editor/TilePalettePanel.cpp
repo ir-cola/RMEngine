@@ -55,12 +55,14 @@ public:
         const tilemap::AutoTable table(*set);
         // 区切りごとの物。
         std::vector<std::pair<std::wstring, std::vector<Part>>> groups;
-        std::vector<Part> moving, named, autos;
+        std::vector<Part> moving, named, autos, gimmicks;
         for (const tilemap::TileInfo& info : set->tiles) {
             const tilemap::TileValue v = tilemap::MakeTile(info.source, info.column, info.row);
             if (!v || !tilemap::FindSource(*set, info.source)) continue;
             const std::wstring name = info.name.empty() ? TrF(L"{} 列 {} 行", info.column, info.row) : Utf8ToWide(info.name);
-            if (motion.Moves(v)) {
+            if (info.gimmick != tilemap::TileGimmick::None) {
+                gimmicks.push_back({info.name.empty() ? Tr(GimmickName(info.gimmick)) : name, v});
+            } else if (motion.Moves(v)) {
                 moving.push_back({name, v});
             } else if (!info.name.empty()) {
                 named.push_back({name, v});
@@ -73,11 +75,12 @@ public:
                 autos.push_back({k.name.empty() ? TrF(L"種類 {}", k.id) : Utf8ToWide(k.name), sample, a.id, k.id});
             }
         }
+        if (!gimmicks.empty()) groups.push_back({Tr(L"仕掛け"), std::move(gimmicks)});
         if (!moving.empty()) groups.push_back({Tr(L"動くタイル"), std::move(moving)});
         if (!autos.empty()) groups.push_back({Tr(L"オートタイル"), std::move(autos)});
         if (!named.empty()) groups.push_back({Tr(L"名前を付けたタイル"), std::move(named)});
         if (groups.empty()) {
-            Note(c, body, Tr(L"並べる物はまだありません。「タイル」タブの「タイルセット」で、コマの並びをなぞって「動くタイルにする」か、タイルに名前を付けると、ここに並びます。"));
+            Note(c, body, Tr(L"並べる物はまだありません。「タイル」タブの「タイルセット」で、仕掛けを決めるか、コマの並びをなぞって「動くタイルにする」か、タイルに名前を付けると、ここに並びます。"));
             return;
         }
         const int columns = std::max(1, static_cast<int>((body.w + kGap) / (w::kPartButtonW + kGap)));
@@ -131,6 +134,15 @@ public:
     json::Value SaveState() const override { return json::Value::MakeObject(); }
 
 private:
+    static const wchar_t* GimmickName(tilemap::TileGimmick g) {
+        switch (g) {
+            case tilemap::TileGimmick::Break: return editor::TrKey(L"壊せる");
+            case tilemap::TileGimmick::Box: return editor::TrKey(L"中身の箱");
+            case tilemap::TileGimmick::Spring: return editor::TrKey(L"ばね");
+            default: return editor::TrKey(L"ベルト");
+        }
+    }
+
     static void Note(ui::Context& c, const Rect& r, std::wstring_view text) {
         ui::TextStyle ts;
         ts.wrap = true;

@@ -11,7 +11,8 @@
 // 今の形を尋ねる。持ち主・鍵ごとに動かない物体 1 つ (形は寄せ集め: StaticCompoundShape) を作り、
 // 版が変わったときだけ作り直す。答えに無くなった物は消す。物体は持ち主の場所と向き (Transform 2D / 3D の
 // ワールド) に置き、形は持ち主の大きさを掛けて作る。当たった相手 (OnHit の other・光線) は持ち主。
-// 物体はつなぎ目の引っかかりを減らす (Jolt の mEnhancedInternalEdgeRemoval)。
+// 物体はつなぎ目の引っかかりを減らす (Jolt の mEnhancedInternalEdgeRemoval)。すり抜け床 (oneWay)・表面の速さ
+// (コンベアー)・触れた知らせ (report) もここで (形 = 物体 1 つごと)。
 
 #include "base/Math.h"
 #include "core/RuntimeRegistry.h"
@@ -37,7 +38,21 @@ struct StaticGeometry {
     std::vector<std::vector<Vec2>> polygons2D;  // 凸 (3 点以上)
     float friction = 0.5f;
     float bounciness = 0.f;
+    bool oneWay = false;           // 持ち主の上 (+Y) からだけ当たる (すり抜け床)
+    Vec2 surfaceVelocity{0, 0};    // 表面の速さ (持ち主の平面の中。ベルトコンベアー)
+    bool report = false;           // 触れ始めを PhysicsWorld::StaticContacts で知らせる (仕掛け)
     bool Empty() const { return boxes2D.empty() && polygons2D.empty(); }
+};
+
+// `report` の形に、このステップで触れ始めた物 (仕掛けを働かせる側が読む)。
+struct StaticContact {
+    int owner = 0;          // 形の持ち主
+    uint64_t key = 0;       // 持ち主の中の鍵
+    int other = 0;          // 触れたエンティティ
+    Vec3 point{0, 0, 0};    // 形の側の当たった点 (ワールド)
+    Vec3 normal{0, 1, 0};   // 形から相手へ (ワールド)
+    Vec3 otherCenter{0, 0, 0};
+    float speed = 0;        // 近づいていた速さ (m/s)
 };
 
 // 持ち主の中の 1 つ (区画)。`version` が前と同じなら、物理は `geometry` を見ずに前の物体を使う。

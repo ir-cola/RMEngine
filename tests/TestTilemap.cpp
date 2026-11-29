@@ -18,6 +18,7 @@
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/tilemap_x_physics/runtime/Register.h"
+#include "rm_engine/tilemap_x_physics/runtime/TileGimmicks.h"
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
@@ -814,4 +815,121 @@ RM_TEST(TilemapScriptReadsWritesAndPaints) {
     CHECK(api.paint(&world, id, far, "草") && api.get(&world, id, far) == MakeTile(1, 5, 0));
     CHECK(api.kind(&world, id, api.get(&world, id, far), buf, sizeof(buf)) > 0 && std::string(buf) == "草");
     CHECK(api.paint(&world, id, far, "") && api.get(&world, id, far) == 0);
+}
+
+// --- 段階 4 の後: 当たりの性質 (すり抜け床・ベルト) と仕掛けのタイル (ばね・壊せる・中身の箱) --------------------
+
+namespace {
+
+// 床のタイルの情報を `change` で変えた TileWorld。箱は `start` から速さ `velocity` で。
+void MakeGimmickWorld(TileWorld& w, Vec2 start, const std::function<void(TileInfo&)>& change, const std::function<void(Tileset&)>& more = {}) {
+    MakeTileWorld(w, start.x);
+    Tileset set;
+    set.sources.push_back({});
+    TileInfo floor;
+    floor.source = 1;
+    floor.shape = tilemap::TileShape::Full;
+    change(floor);
+    SetTile(set, floor);
+    if (more) more(set);
+    w.tileset = WriteTileset(set);
+    static_cast<space2d::Transform2D*>(w.scene.Find(w.box)->FindComponent(reflect::TypeOf<space2d::Transform2D>().name)->value.Get())->position = start;
+}
+
+// 物理と仕掛けのシステムを 1/60 秒ずつ `steps` 回。起きたイベントの名前を返す。
+std::vector<std::string> RunSteps(TileWorld& w, int steps, Vec2 velocity = {0, 0}) {
+    std::vector<std::string> names;
+    std::vector<game_production::HookCall> hooks;
+    std::vector<game_production::SystemEvent> events;
+    for (int i = 0; i < steps; ++i) {
+        game_production::SystemContext ctx{w.scene};
+        ctx.dt = 1.f / 60.f;
+        ctx.assets = &w.assets;
+        ctx.registry = &w.registry;
+        ctx.hooks = &hooks;
+        ctx.events = &events;
+        if (i == 0 && (velocity.x != 0 || velocity.y != 0)) physics::WorldOf(w.scene).SetVelocity(w.scene, w.box, {velocity.x, velocity.y, 0});
+        physics::RunPhysics(ctx);
+        tilemap_x_physics::RunTileGimmicks(ctx);
+    }
+    for (const auto& e : events) names.push_back(e.name + " " + e.text);
+    return names;
+}
+
+TileValue CellOfLayer(TileWorld& w, Cell c) {
+    const auto& layer = *static_cast<game_x_tilemap::TileLayer*>(w.scene.Find(w.layer)->FindComponent(reflect::TypeOf<game_x_tilemap::TileLayer>().name)->value.Get());
+    TileStore store;
+    store.Load(layer.chunks);
+    return store.Get(c);
+}
+
+}  // namespace
+
+RM_TEST(TilemapOneWayFloorLetsThingsThroughFromBelow) {
+    TileWorld w;
+    MakeGimmickWorld(w, {5.5f, -2.f}, [](TileInfo& t) { t.oneWay = true; });
+    RunSteps(w, 30, {0, 12});
+    CHECK(BoxAt(w).y > 1.6f);  // (下から通り抜けた)
+    RunSteps(w, 240);
+    CHECK(BoxAt(w).y > 1.3f && BoxAt(w).y < 1.7f);  // (上からは乗る)
+    // ふつうの床なら下からはぶつかって戻る。
+    TileWorld solid;
+    MakeGimmickWorld(solid, {5.5f, -2.f}, [](TileInfo&) {});
+    RunSteps(solid, 30, {0, 12});
+    CHECK(BoxAt(solid).y < 0.f);
+}
+
+RM_TEST(TilemapConveyorCarriesAndSpringLaunches) {
+    TileWorld belt;
+    MakeGimmickWorld(belt, {5.5f, 1.6f}, [](TileInfo& t) {
+        t.gimmick = tilemap::TileGimmick::Conveyor;
+        t.beltSpeed = 3;
+        t.friction = 1;
+    });
+    RunSteps(belt, 120);
+    CHECK(BoxAt(belt).x > 8.f && BoxAt(belt).y > 1.3f);
+    TileWorld spring;
+    MakeGimmickWorld(spring, {5.5f, 3.f}, [](TileInfo& t) {
+        t.gimmick = tilemap::TileGimmick::Spring;
+        t.springSpeed = 10;
+    });
+    float top = 0;
+    std::vector<std::string> events;
+    for (int i = 0; i < 90; ++i) {
+        for (std::string& e : RunSteps(spring, 1)) events.push_back(e);
+        if (i > 30) top = std::max(top, BoxAt(spring).y);
+    }
+    CHECK(top > 4.f);  // (3 m から落ちて、もっと高く跳ぶ)
+    CHECK(!events.empty() && events.front() == "TileSpring 5,0");
+}
+
+RM_TEST(TilemapBreakableAndItemBlocksWorkWhenHitFromBelow) {
+    TileWorld w;
+    MakeGimmickWorld(w, {5.5f, -2.f}, [](TileInfo& t) { t.gimmick = tilemap::TileGimmick::Break; });
+    const std::vector<std::string> events = RunSteps(w, 40, {0, 10});
+    CHECK(events == std::vector<std::string>{"TileBroken 5,0"});
+    CHECK(CellOfLayer(w, {5, 0}) == 0 && CellOfLayer(w, {4, 0}) == MakeTile(1, 0, 0));
+    // 上に乗っても壊れない (下からだけ)。
+    TileWorld above;
+    MakeGimmickWorld(above, {5.5f, 4.f}, [](TileInfo& t) { t.gimmick = tilemap::TileGimmick::Break; });
+    CHECK(RunSteps(above, 90).empty() && CellOfLayer(above, {5, 0}) == MakeTile(1, 0, 0));
+    // 中身の箱: 叩くと「叩いた後のタイル」になる (1 回だけ)。
+    TileWorld item;
+    MakeGimmickWorld(
+        item, {5.5f, -2.f},
+        [](TileInfo& t) {
+            t.gimmick = tilemap::TileGimmick::Box;
+            t.after = "空の箱";
+        },
+        [](Tileset& set) {
+            TileInfo used;
+            used.source = 1;
+            used.column = 1;
+            used.shape = tilemap::TileShape::Full;
+            used.name = "空の箱";
+            SetTile(set, used);
+        });
+    CHECK(RunSteps(item, 40, {0, 10}) == std::vector<std::string>{"TileOpened 5,0"});
+    CHECK(CellOfLayer(item, {5, 0}) == MakeTile(1, 1, 0));
+    CHECK(RunSteps(item, 60, {0, 10}).empty());
 }

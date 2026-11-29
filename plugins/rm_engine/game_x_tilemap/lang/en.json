@@ -108,5 +108,11 @@
   "名前": "Name",
   "1 秒のコマ数": "Cells per second",
   "繰り返す": "Loop",
-  "{} コマ": "{} frames"
+  "{} コマ": "{} frames",
+  "仕掛け": "Gimmick",
+  "並べる物はまだありません。「タイル」タブの「タイルセット」で、仕掛けを決めるか、コマの並びをなぞって「動くタイルにする」か、タイルに名前を付けると、ここに並びます。": "Nothing to list yet. On the Tiles tab's Tileset page, set a gimmick on a tile, drag over a run of frames and press Make animated, or give a tile a name, and it shows up here.",
+  "壊せる": "Breakable",
+  "中身の箱": "Item box",
+  "ばね": "Spring",
+  "ベルト": "Belt"
 }

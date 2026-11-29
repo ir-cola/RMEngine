@@ -377,7 +377,7 @@ private:
             marks.push_back({info.column, info.row, tilemap::ShapePolygon(info, 0)});
         }
         const bool selecting = brush.state.paint == 0;
-        const float below = selecting && tileSel_.width > 0 ? std::min(std::max(r.Bottom() - y - 120.f, 0.f), 330.f) : 0.f;
+        const float below = selecting && tileSel_.width > 0 ? std::min(std::max(r.Bottom() - y - 120.f, 0.f), 460.f) : 0.f;
         w::TileSelection sel = selecting ? tileSel_ : w::TileSelection{};
         const Rect view{r.x, y, r.w, r.Bottom() - y - below};
         if (ImageGrid(c, view, "tiles_shapes", host, *src, brush.state.zoom, sel, canEdit, marks)) {
@@ -437,11 +437,17 @@ private:
         blocks.push_back(std::move(b));
         const float fieldsH = static_cast<float>(set.fields.size()) * (kRow + 4);
         const float inspH = std::max(left.h - fieldsH, 60.f);
-        if (const auto edit = inspector::Draw(c, tileInspector_, {left.x, left.y, left.w, inspH}, blocks); edit && canEdit) {
+        inspector::Refs refs;  // (仕掛けの中身の Prefab を選ぶ欄)
+        host.host.FillInspectorRefs(refs);
+        if (const auto edit = inspector::Draw(c, tileInspector_, {left.x, left.y, left.w, inspH}, blocks, {}, {}, &refs); edit && canEdit) {
             EditTileset(host, ref, edit->label, edit->merge, [&](tilemap::Tileset& t) {
                 forEach(t, [&](tilemap::TileInfo& info) {
                     const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<tilemap::TileInfo>(), &info, nullptr, edit->path);
                     if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+                    // 仕掛け・すり抜け床を決めたのに当たりが無い: 当たらないので、マスいっぱいにする。
+                    if (info.shape == tilemap::TileShape::None && (info.gimmick != tilemap::TileGimmick::None || info.oneWay)) {
+                        info.shape = tilemap::TileShape::Full;
+                    }
                     if (info.shape != tilemap::TileShape::Custom) info.points.clear();
                     if (info.shape == tilemap::TileShape::Custom && info.points.empty()) info.points = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
                 });

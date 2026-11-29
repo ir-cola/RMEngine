@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.55",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "仕掛けのタイル: 壊せる・叩くと中身が出る箱・ばね・ベルトコンベアー。タイルセットの「タイル」でタイルを選んで「仕掛け」を決め、置くだけで働きます (物理が要ります)",
+          "en": "Gimmick tiles: breakable, item box, spring and conveyor belt. Pick a tile on the tileset's Tiles page, choose its Gimmick, and it works as placed (needs Physics)"
+        },
+        {
+          "ja": "タイルごとの摩擦・跳ね返りと、上からだけ乗れるすり抜け床",
+          "en": "Per-tile friction and bounciness, and one-way floors you can only land on from above"
+        }
+      ]
+    },
+    {
       "version": "0.0.54",
       "date": "2026-11-29",
       "items": [

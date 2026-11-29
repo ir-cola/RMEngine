@@ -13,7 +13,41 @@ constexpr double kTableLookSeconds = 0.5;  // エディターでタイルセッ�
 
 }  // namespace
 
-uint64_t ChunkKey(int x, int y) { return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(y); }
+uint64_t PieceKey(int x, int y, int surface) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(x) & 0xFFFFFFu) << 40) | (static_cast<uint64_t>(static_cast<uint32_t>(y) & 0xFFFFFFu) << 16) |
+           static_cast<uint64_t>(surface & 0xFFFF);
+}
+
+const tilemap::Tileset* TileColliders::SetOf(const AssetRef& ref, const AssetBytes& bytes, double now) {
+    const Table* t = TableOf(ref, bytes, now);
+    return t ? &t->set : nullptr;
+}
+
+const tilemap::CollisionTable* TileColliders::CollisionOf(const AssetRef& ref, const AssetBytes& bytes, double now) {
+    const Table* t = TableOf(ref, bytes, now);
+    return t ? &t->table : nullptr;
+}
+
+namespace {
+
+// 物体を分ける当たりの性質。
+struct Surface {
+    float friction = 0.5f, bounciness = 0.f, belt = 0.f;
+    bool oneWay = false, report = false;
+    bool operator==(const Surface&) const = default;
+};
+
+Surface SurfaceOf(const tilemap::TileInfo& i) {
+    Surface s;
+    s.friction = i.friction;
+    s.bounciness = i.bounciness;
+    s.oneWay = i.oneWay;
+    s.belt = i.gimmick == tilemap::TileGimmick::Conveyor ? i.beltSpeed : 0.f;
+    s.report = i.gimmick == tilemap::TileGimmick::Break || i.gimmick == tilemap::TileGimmick::Box || i.gimmick == tilemap::TileGimmick::Spring;
+    return s;
+}
+
+}  // namespace
 
 const TileColliders::Table* TileColliders::TableOf(const AssetRef& ref, const AssetBytes& bytes, double now) {
     if (ref.Empty() || !bytes) return nullptr;
@@ -32,7 +66,7 @@ const TileColliders::Table* TileColliders::TableOf(const AssetRef& ref, const As
             std::string err;
             const auto set = tilemap::ReadTileset(*got, &err);
             t.ok = set.has_value();
-            if (set) t.table = tilemap::CollisionTable(*set);
+            if (set) t.table = tilemap::CollisionTable(*set), t.set = *set;
             if (!set && !t.told) log::Warn("タイルの当たり: タイルセット ({}) を読めません: {}", ref.guid, err);
             t.told = !set;
         }
@@ -55,19 +89,44 @@ std::vector<physics::StaticPiece> TileColliders::Pieces(const game_production::S
     for (const tilemap::TileChunk& ch : layer.chunks) {
         auto it = chunks.find({ch.x, ch.y});
         Chunk c = it != chunks.end() ? std::move(it->second) : Chunk{};
-        if (!c.geometry || c.cells != ch.cells || c.table != fp || !(c.cellSize == cellSize)) {
+        if (!c.built || c.cells != ch.cells || c.table != fp || !(c.cellSize == cellSize)) {
             const std::vector<tilemap::TileValue> cells = paint::DecodeRunsU32(ch.cells, tilemap::kChunkCells);
-            const tilemap::ChunkCollision col = tilemap::CollideChunk(cells, {ch.x, ch.y}, cellSize, table->table);
-            auto g = std::make_shared<physics::StaticGeometry>();
-            for (const tilemap::CollisionBox& b : col.boxes) g->boxes2D.push_back({b.min, b.max});
-            g->polygons2D = col.polygons;
+            // 性質ごとにマスを分けてから、それぞれをまとめる。
+            std::vector<Surface> surfaces;
+            std::vector<int> of(cells.size(), -1);
+            for (size_t i = 0; i < cells.size(); ++i) {
+                const tilemap::TileInfo* info = table->table.Find(cells[i]);
+                if (!info) continue;
+                const Surface s = SurfaceOf(*info);
+                auto at = std::find(surfaces.begin(), surfaces.end(), s);
+                if (at == surfaces.end()) at = surfaces.insert(surfaces.end(), s);
+                of[i] = static_cast<int>(at - surfaces.begin());
+            }
+            c.pieces.clear();
+            for (size_t k = 0; k < surfaces.size(); ++k) {
+                std::vector<tilemap::TileValue> only(cells.size(), 0);
+                for (size_t i = 0; i < cells.size(); ++i) {
+                    if (of[i] == static_cast<int>(k)) only[i] = cells[i];
+                }
+                const tilemap::ChunkCollision col = tilemap::CollideChunk(only, {ch.x, ch.y}, cellSize, table->table);
+                if (col.Empty()) continue;
+                const Surface& s = surfaces[k];
+                auto g = std::make_shared<physics::StaticGeometry>();
+                for (const tilemap::CollisionBox& b : col.boxes) g->boxes2D.push_back({b.min, b.max});
+                g->polygons2D = col.polygons;
+                g->friction = s.friction;
+                g->bounciness = s.bounciness;
+                g->oneWay = s.oneWay;
+                g->report = s.report;
+                g->surfaceVelocity = {s.belt, 0};
+                c.pieces.push_back({PieceKey(ch.x, ch.y, static_cast<int>(k)), nextVersion_++, std::move(g)});
+            }
             c.cells = ch.cells;
             c.table = fp;
             c.cellSize = cellSize;
-            c.version = nextVersion_++;
-            c.geometry = std::move(g);
+            c.built = true;
         }
-        if (!c.geometry->Empty()) out.push_back({ChunkKey(ch.x, ch.y), c.version, c.geometry});
+        out.insert(out.end(), c.pieces.begin(), c.pieces.end());
         now2.emplace(std::pair{ch.x, ch.y}, std::move(c));
     }
     chunks = std::move(now2);  // (層から消えた区画は忘れる)

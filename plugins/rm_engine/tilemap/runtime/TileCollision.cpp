@@ -62,6 +62,8 @@ CollisionTable::CollisionTable(const Tileset& set) {
         shapes_[TileKey(i.source, i.column, i.row)] = i;
         h = Mix(Mix(Mix(Mix(h, static_cast<uint64_t>(i.source)), static_cast<uint64_t>(i.column)), static_cast<uint64_t>(i.row)), static_cast<uint64_t>(i.shape));
         for (const Vec2& p : i.points) h = MixFloat(MixFloat(h, p.x), p.y);
+        h = MixFloat(MixFloat(h, i.friction), i.bounciness);
+        h = MixFloat(Mix(Mix(h, i.oneWay ? 1u : 0u), static_cast<uint64_t>(i.gimmick)), i.beltSpeed);
     }
     fingerprint_ = h;
 }

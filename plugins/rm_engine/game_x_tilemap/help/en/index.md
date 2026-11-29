@@ -49,6 +49,21 @@ On the Tiles tab, go to Tileset ▸ Tiles and paint collision shapes over the pi
 
 With the Physics plugin, layers with Make colliders on collide in physics (connected colliders are merged into large boxes). The Scene view's Shapes: Selected / All switch shows their outlines.
 
+## Gimmick tiles and collider properties
+
+On the Tiles tab's Tileset ▸ Tiles page, pick a tile with Select to set its collider properties and gimmick (needs the Physics plugin).
+
+| Field | What it does |
+|---|---|
+| Friction, Bounciness | Low friction for ice, high bounciness for rubber |
+| One-way (from above) | A pass-through floor |
+| Gimmick: Breakable | Disappears when hit fast from the chosen side |
+| Gimmick: Item box | Puts the content Prefab above and turns into the tile-after-hit |
+| Gimmick: Spring | Launches what lands on it |
+| Gimmick: Conveyor belt | Carries what is on it |
+
+When one works, the layer entity's script gets `TileBroken` / `TileOpened` / `TileSpring` in `OnEvent` (text "x,y").
+
 ## Autotiles
 
 Paint a **kind** such as grass and edges that join are chosen from the neighbours. On the Tiles tab's Tileset ▸ Autotile page, make a set (matching: 3x3, 2x2 corners or sides only) and its kinds, then paint marks on the 3 x 3 parts of each tile (sheets in the standard layout get them in one go with Apply layout). To paint, pick the kind in the bar at the top of the Palette page. After changing marks, use Repaint by rules.
