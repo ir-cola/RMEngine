@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.59",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "テンプレート「タイルマップの見本 (2D)」(ゲーム ▸ 2D ▸ タイルマップ): すり抜け床・ばね・ベルトコンベアー・壊せるレンガ・中身の箱・動く水・木と、歩いて跳ぶ主人公",
+          "en": "Template Tilemap sample (2D) (Game ▸ 2D ▸ Tilemap): one-way floor, spring, conveyor, breakable bricks, item box, animated water, trees and a hero who walks and jumps"
+        },
+        {
+          "ja": "選んだタイルの層は塗った所の枠が出て F で寄れます。インスペクターに区画とマスの数。タイルを何枚も選ぶと違う値は「—」",
+          "en": "A selected tile layer shows a frame around its painted area (F focuses it); the Inspector shows chunk and cell counts; with several tiles selected, differing values show —"
+        }
+      ]
+    },
+    {
       "version": "0.0.58",
       "date": "2026-11-29",
       "items": [

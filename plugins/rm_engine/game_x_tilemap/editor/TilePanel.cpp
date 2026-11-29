@@ -423,6 +423,14 @@ private:
             }
         };
         tileCopy_ = tilemap::TileOrDefault(set, sourceId, sel.column, sel.row);
+        // 何枚も選んだとき: 全部で同じではない値は「—」(インスペクターの others)。
+        others_.clear();
+        for (int row = sel.row; row < sel.row + sel.height; ++row) {
+            for (int col = sel.column; col < sel.column + sel.width; ++col) {
+                if (row == sel.row && col == sel.column) continue;
+                others_.push_back(tilemap::TileOrDefault(set, sourceId, col, row));
+            }
+        }
         const bool custom = tileCopy_.shape == tilemap::TileShape::Custom;
         const float pointsW = custom ? std::min(150.f, r.h - 8) : 0.f;
         const Rect left{r.x, r.y, r.w - (pointsW > 0 ? pointsW + kGap : 0), r.h};
@@ -430,6 +438,7 @@ private:
         inspector::Block b;
         b.type = &reflect::TypeOf<tilemap::TileInfo>();
         b.object = &tileCopy_;
+        for (const tilemap::TileInfo& other : others_) b.others.push_back(&other);
         b.title = sel.width * sel.height > 1 ? TrF(L"タイル {} 個 ({} 列 {} 行から)", sel.width * sel.height, sel.column, sel.row)
                                             : TrF(L"タイル ({} 列 {} 行)", sel.column, sel.row);
         b.readOnly = !canEdit;
@@ -459,7 +468,11 @@ private:
         const float labelW = std::floor(left.w * 0.4f);
         for (const tilemap::TileField& f : set.fields) {
             if (y + kRow > left.Bottom() + 1) break;
-            Label(c, {left.x + 4, y, labelW - 8, kRow}, f.name.empty() ? Tr(L"(名前の無い欄)") : Utf8ToWide(f.name));
+            const std::wstring label = f.name.empty() ? Tr(L"(名前の無い欄)") : Utf8ToWide(f.name);
+            const bool mixed = std::any_of(others_.begin(), others_.end(), [&](const tilemap::TileInfo& o) {
+                return tilemap::TileData(set, o, f.name) != tilemap::TileData(set, tileCopy_, f.name);
+            });
+            Label(c, {left.x + 4, y, labelW - 8, kRow}, mixed ? label + L" —" : label);  // (—: 選んだタイルで値が違う)
             const Rect box{left.x + labelW, y, left.w - labelW, kRow};
             const std::string value = tilemap::TileData(set, tileCopy_, f.name);
             const std::string id = "tiles_data_" + f.name;
@@ -956,6 +969,7 @@ private:
     int tileSource_ = 0;
     w::TileSelection tileSel_;
     tilemap::TileInfo tileCopy_;
+    std::vector<tilemap::TileInfo> others_;  // 何枚も選んだときの、ほかのタイル
     inspector::State tileInspector_, fieldsInspector_;
     std::map<std::string, std::string> dataText_;  // 数の欄の打っている文字
     std::vector<Vec2> points_;  // 自分で描く形の点 (動かしている間の写し)

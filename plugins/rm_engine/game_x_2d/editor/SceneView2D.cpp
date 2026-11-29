@@ -599,12 +599,23 @@ private:
         host.select(std::move(sel));
     }
 
+    bool DrawerBounds(const game_production::SceneViewHost& host, int id, Vec2 (&k)[4]) {
+        for (const auto& d : drawers_.All()) {
+            if (d->Bounds(host.scene, placed_, id, k)) return true;
+        }
+        return false;
+    }
+
     void FrameSelection(game_production::SceneViewHost& host, const Rect& r) {
         const Placed* p = Primary(host.selection);
         if (!p) return;
         const Vec2 half = p->sprite ? p->draw.size * 0.5f : Vec2{0.5f, 0.5f};
         Vec2 corners[4];
         space2d::PlacedBoxCorners(p->world, {-half.x, -half.y}, half, corners);
+        if (!p->sprite) {
+            Vec2 k[4];
+            if (DrawerBounds(host, p->id, k)) std::copy(std::begin(k), std::end(k), std::begin(corners));
+        }
         Vec2 mn = corners[0], mx = corners[0];
         for (const Vec2& k : corners) {
             mn = {std::min(mn.x, k.x), std::min(mn.y, k.y)};
@@ -785,6 +796,12 @@ private:
             for (const Placed& p : placed_) {
                 const bool selected = std::find(host.selection.begin(), host.selection.end(), p.id) != host.selection.end();
                 if (p.camera) CameraFrame(p, host.aspect, selected ? theme::Accent : theme::SceneCamera());
+                if (selected && !p.sprite) {  // ほかの描き手の物 (タイルの層) の枠
+                    Vec2 k[4];
+                    if (DrawerBounds(host, p.id, k)) {
+                        for (int i = 0; i < 4; ++i) overlay_.push_back({k[i], k[(i + 1) % 4], theme::Accent, 1.5f});
+                    }
+                }
                 if (p.sprite) {
                     if (selected) Outline(p, theme::Accent);
                 } else if (!drew.contains(p.id)) {

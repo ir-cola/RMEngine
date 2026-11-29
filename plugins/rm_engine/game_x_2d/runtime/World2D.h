@@ -94,6 +94,11 @@ public:
         (void)scene, (void)placed, (void)entity, (void)world;
         return false;
     }
+    // エンティティ `entity` が描く物を囲む四角の 4 隅 (ワールド。シーンビューの選択の枠と F)。無ければ false。
+    virtual bool Bounds(const game_production::Scene& scene, std::span<const Placed2D> placed, int entity, Vec2 (&corners)[4]) {
+        (void)scene, (void)placed, (void)entity, (void)corners;
+        return false;
+    }
     // 直前の Collect で、時間とともに変わる物を描いたか (エディターは描き直しを続ける)。
     virtual bool Animating() const { return false; }
 };

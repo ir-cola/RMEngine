@@ -10,6 +10,10 @@
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 
+#include <functional>
+#include <string>
+#include <unordered_map>
+
 namespace rm::game_x_tilemap {
 
 namespace {
@@ -22,6 +26,27 @@ void FitCell(const Scene&, const game_production::GameSettings&, int, const refl
     const TileGrid& was = *static_cast<const TileGrid*>(before);
     TileGrid& now = *static_cast<TileGrid*>(after);
     if (now.shape != was.shape) now.cellSize = UsualCell(now.shape);
+}
+
+// インスペクターの「タイルの層」: 塗った区画とマスの数 (タイルセットが無ければ、その注意)。
+std::wstring LayerNote(editor::SoftwareHost&, const Scene& scene, int entity) {
+    const TileLayer* l = LayerOf(scene, entity);
+    if (!l) return {};
+    if (l->tileset.Empty()) return editor::Tr(L"タイルセットがありません。アセットのパネルの「作成 ▸ タイルセット」で作って入れます");
+    // (数えるのは区画が変わったときだけ)
+    struct Count {
+        size_t key = 0, cells = 0;
+    };
+    static std::unordered_map<int, Count> counts;
+    size_t key = l->chunks.size();
+    for (const tilemap::TileChunk& c : l->chunks) key = key * 1099511628211ull ^ std::hash<std::string>{}(c.cells);
+    Count& n = counts[entity];
+    if (n.key != key || n.cells == 0) {
+        tilemap::TileStore store;
+        store.Load(l->chunks, l->chunk);
+        n = {key, store.FilledCount()};
+    }
+    return editor::TrF(L"{} 区画・{} マス", l->chunks.size(), n.cells);
 }
 
 // 追加 ▸ 2D オブジェクト ▸ タイルマップ: グリッドのエンティティ「タイルマップ」と、その子の層 1 つ「地面」
@@ -57,7 +82,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     using game_production::ComponentLook;
     static const ComponentLook kGrid{.type = &reflect::TypeOf<TileGrid>, .icon = "square", .adjust = &FitCell};
     registry.Contribute(game_production::kComponentLookPoint, kGrid);
-    static const ComponentLook kLayer{.type = &reflect::TypeOf<TileLayer>, .icon = "image"};
+    static const ComponentLook kLayer{.type = &reflect::TypeOf<TileLayer>, .icon = "image", .note = &LayerNote};
     registry.Contribute(game_production::kComponentLookPoint, kLayer);
     static const game_production::CreateItemInfo kItem{.label = editor::TrKey(L"タイルマップ"), .folder = editor::TrKey(L"2D オブジェクト"), .make = &MakeTilemap};
     registry.Contribute(game_production::kCreateItemPoint, kItem);

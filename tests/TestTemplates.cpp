@@ -22,6 +22,7 @@
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/game_x_navigation/runtime/Components.h"
+#include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <algorithm>
@@ -316,7 +317,10 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 8);
+    CHECK(tree.templates.size() == 9);
+    // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
+    const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
+    CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
     for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "navigation"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
@@ -347,7 +351,8 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_ui::UiText>(), &reflect::TypeOf<game_ui::UiImage>(), &reflect::TypeOf<game_ui::UiButton>(),
                                      &reflect::TypeOf<game_ui::UiBar>(), &reflect::TypeOf<game_ui::UiStyle>(), &reflect::TypeOf<game_ui::UiInputField>(),
                                      &reflect::TypeOf<game_ui::UiToggle>(), &reflect::TypeOf<game_ui::UiSlider>(), &reflect::TypeOf<game_ui::UiScroll>(),
-                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>()});
+                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>(),
+                                     &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(), &reflect::TypeOf<physics::Character>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
             // リストには .meta の id で名前をつける。
             CHECK(!data.Find("scene"));

@@ -131,6 +131,29 @@ public:
 
     bool Animating() const override { return animating_; }
 
+    bool Bounds(const game_production::Scene& scene, std::span<const Placed2D> placed, int entity, Vec2 (&corners)[4]) override {
+        const TileLayer* layer = LayerOf(scene, entity);
+        const Placed2D* p = game_x_2d::FindPlaced(placed, entity);
+        if (!layer || !p || layer->chunks.empty()) return false;
+        const tilemap::GridGeometry grid = GridOf(scene, entity);
+        Vec2 lo{1e30f, 1e30f}, hi{-1e30f, -1e30f};
+        for (const tilemap::TileChunk& ch : layer->chunks) {
+            const Decoded& d = Decode(layers_[entity], ch);
+            for (int i = 0; i < tilemap::kChunkCells; ++i) {
+                if (tilemap::IsEmpty(d.values[static_cast<size_t>(i)])) continue;
+                const Vec2 m = tilemap::CenterOf(grid, tilemap::CellOfIndex({ch.x, ch.y}, i));
+                lo = {std::min(lo.x, m.x - grid.cell.x * 0.5f), std::min(lo.y, m.y - grid.cell.y * 0.5f)};
+                hi = {std::max(hi.x, m.x + grid.cell.x * 0.5f), std::max(hi.y, m.y + grid.cell.y * 0.5f)};
+            }
+        }
+        if (lo.x > hi.x) return false;
+        corners[0] = space2d::TransformPoint(p->world, lo);
+        corners[1] = space2d::TransformPoint(p->world, {hi.x, lo.y});
+        corners[2] = space2d::TransformPoint(p->world, hi);
+        corners[3] = space2d::TransformPoint(p->world, {lo.x, hi.y});
+        return true;
+    }
+
     bool Covers(const game_production::Scene& scene, std::span<const Placed2D> placed, int entity, Vec2 world) override {
         const TileLayer* layer = LayerOf(scene, entity);
         const Placed2D* p = game_x_2d::FindPlaced(placed, entity);

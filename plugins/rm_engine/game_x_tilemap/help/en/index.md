@@ -2,6 +2,8 @@
 
 Build the ground, walls and background of a 2D game by **laying small square pictures (tiles) on a grid**. Prepare one image cut into tiles of the same size (a tileset), then paint with it in the Scene view like a brush.
 
+To try it first, create a project from the Tilemap sample (2D) template (Game ▸ 2D ▸ Tilemap).
+
 ## How to make one
 
 1. Right-click in the Assets panel and choose Create ▸ Tileset. A `.rmtileset` file appears

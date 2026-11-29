@@ -557,6 +557,38 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# テンプレート「タイルマップの見本 (2D)」: スクリプト (Hero2D: RMTilemap.h) がビルドでき、タイルと仕掛けと
+# 2D のキャラクターのあるゲームが書き出して起動する。
+$dir = Join-Path $work 'game_tilemap_sample'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_tilemap', 'tilemap_2d', "`"$dir`"") -Wait -PassThru
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_tilemap_sample: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  game_tilemap_sample: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $ok = $r.ExitCode -eq 0 -and $gameLog -match 'タイルの層: タイルセット \(e63d40bf91c55e7ab203142536475869\) を読みました \(絵の元 2 枚\)' -and
+              $gameLog -match '物理: ほかのプラグインの動かない形を' -and -not ($gameLog -match '使えない|読めません|落ちました')
+        if (-not $ok) {
+            Write-Host "NG  game_tilemap_sample: タイルや仕掛けが動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_tilemap_sample: 見本のテンプレートを書き出し、タイルと当たり (仕掛け) とスクリプトのゲームが起動しました"
+        }
+    }
+}
+
 # シーンが 2 つ (テンプレート 「シーンを切り替える見本」: Title -> Stage、スクリプトの GoToScene):
 # どちらも入り、ゲームは最初のシーンで始まり、書き出したゲームでスクリプトの Game::LoadScene が
 # 切り替える (「自動で切り替える (秒)」 をここで決めるので、--smoke はキーなしで切り替わる)。
