@@ -105,8 +105,9 @@ enum class Icon {
     Brush, Eraser, Pen,
     // 経路を試す (ナビのタブの地図の左の列): 2 つの点と、その間を曲がって結ぶ線。
     Route,
-    // タイルの道具 (2D のシーンビューの帯): 四角で塗る (角に点のある四角)・スポイト (マスのタイルを取る)。
-    TileRect, Picker,
+    // タイルの道具 (2D のシーンビューの帯): 四角で塗る (角に点のある四角)・スポイト (マスのタイルを取る)・
+    // 塗りつぶし (傾けたバケツとしずく)・さいころ (ランダムの筆)。
+    TileRect, Picker, Fill, Dice,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -300,13 +301,23 @@ struct TileSelection {
     int column = 0, row = 0, width = 0, height = 0;
     bool operator==(const TileSelection&) const = default;
 };
-// セルの上に重ねる形 (タイルの当たり): セルの中の点 (0〜1、Y が上) の凸の多角形。
+// セルの上に重ねる形 (タイルの当たり・オートタイルの印): セルの中の点 (0〜1、Y が上) の凸の多角形。
 struct TileMark {
     int column = 0, row = 0;
     std::vector<Vec2> points;
+    ui::Color color{0, 0, 0, 0};  // 透明: 当たりの色 (縁も引く)。色を持つ: その色で塗るだけ (印)
 };
 bool TilePalette(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, const TileGridCut& cut,
                  TileSelection& selection, bool pick = true, std::span<const TileMark> marks = {});
+// タイルを `parts` x `parts` の小さなますに分けて塗る (オートタイルの印)。`sx` は左から、`sy` は上から。
+struct TileBitHit {
+    int column = 0, row = 0, sx = 0, sy = 0;
+    bool operator==(const TileBitHit&) const = default;
+};
+// TilePalette と同じ絵と格子と `marks` を描き、押してドラッグした小さなますを集める。離したフレームに true で、
+// `hits` に通った順 (重なりなし)。
+bool TileBits(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, const TileGridCut& cut,
+              std::span<const TileMark> marks, int parts, std::vector<TileBitHit>& hits);
 // 形の点を置く (タイルの当たりの「自分で描く」): `r` (正方形) に画像 `bitmap` の一部 `source` (ピクセル) を拡大して描き、
 // 包む形 `outline` (点 0〜1、Y が上。呼ぶ側が凸にしたもの) と点 `points` を重ねる。左クリック: 点を足す (点の上なら
 // つかんで動かす)・右クリック: 近い点を消す。変わり終えた (離した・消した) フレームに true。ドラッグの間も

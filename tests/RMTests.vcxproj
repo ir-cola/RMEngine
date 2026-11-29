@@ -300,6 +300,7 @@
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_navigation\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tilemap_x_navigation\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAuto.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileColliders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tilemap_x_physics\</ObjectFileName>

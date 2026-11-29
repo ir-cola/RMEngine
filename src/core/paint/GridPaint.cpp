@@ -1,7 +1,9 @@
 #include "core/paint/GridPaint.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <unordered_set>
 
 namespace rm::paint {
 
@@ -42,6 +44,28 @@ std::vector<Cell> RectCells(Cell a, Cell b, bool outline) {
         for (int x = x0; x <= x1; ++x) {
             if (outline && y != y0 && y != y1 && x != x0 && x != x1) continue;
             out.push_back({x, y});
+        }
+    }
+    return out;
+}
+
+std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<bool(Cell)>& same, bool* over) {
+    if (over) *over = false;
+    auto inside = [&](Cell c) { return c.x >= mn.x && c.x <= mx.x && c.y >= mn.y && c.y <= mx.y; };
+    if (!same || !inside(start) || !same(start)) return {};
+    auto key = [](Cell c) { return (static_cast<uint64_t>(static_cast<uint32_t>(c.x)) << 32) | static_cast<uint32_t>(c.y); };
+    std::unordered_set<uint64_t> seen{key(start)};
+    std::vector<Cell> out{start};
+    // out を順に調べながら伸ばす (幅優先。呼び出しを入れ子にしないので、大きな所でも溢れない)。
+    for (size_t i = 0; i < out.size(); ++i) {
+        const Cell c = out[i];
+        for (const Cell n : {Cell{c.x + 1, c.y}, Cell{c.x - 1, c.y}, Cell{c.x, c.y + 1}, Cell{c.x, c.y - 1}}) {
+            if (!inside(n) || !seen.insert(key(n)).second || !same(n)) continue;
+            out.push_back(n);
+            if (out.size() > kMaxPaintCells) {
+                if (over) *over = true;
+                return {};
+            }
         }
     }
     return out;

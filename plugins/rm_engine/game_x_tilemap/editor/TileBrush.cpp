@@ -47,9 +47,8 @@ const tilemap::Tileset* TilesetReader::Get(editor::SoftwareHost& host, const Ass
     return e.set ? &*e.set : nullptr;
 }
 
-const std::string* TilesetReader::Bytes(const AssetRef& ref) const {
-    const auto it = entries_.find(ref.guid);
-    return it == entries_.end() || !it->second.set ? nullptr : &it->second.bytes;
+void TilesetReader::Invalidate() {
+    for (auto& [guid, e] : entries_) e.lookedAt = -1;
 }
 
 int TargetLayer(const game_production::SceneViewHost& host) {

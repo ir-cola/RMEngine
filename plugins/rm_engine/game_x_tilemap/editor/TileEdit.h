@@ -8,6 +8,8 @@
 
 #include "core/UndoHistory.h"
 #include "core/reflect/FieldCommand.h"
+#include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/tilemap/runtime/TileAuto.h"
 #include "rm_engine/tilemap/runtime/TileStore.h"
 
 #include <functional>
@@ -36,5 +38,8 @@ private:
     std::vector<ChunkChange> changes_;
     std::string label_;
 };
+
+// 層 `entity` のオートタイルのタイルを、今の規則で選び直す (Undo の 1 件)。変えた区画の数 (0: 変わらない)。
+int RepaintLayer(game_production::SceneViewHost& host, int entity, const tilemap::AutoTable& table);
 
 }  // namespace rm::game_x_tilemap

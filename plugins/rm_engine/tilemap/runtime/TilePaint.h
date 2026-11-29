@@ -8,7 +8,9 @@
 
 #include "rm_engine/tilemap/runtime/TileStore.h"
 
+#include <cstdint>
 #include <set>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -26,6 +28,21 @@ struct Stamp {
 Stamp StampOfTiles(int source, int column, int row, int width, int height);
 // 層の 2 つの角の間のマスを取ったスタンプ (スポイト)。空のマスは 0。
 Stamp PickStamp(const TileStore& store, Cell a, Cell b);
+
+// --- スタンプの反転と回転 (道具の X / Y / Z) ------------------------------------------------------
+// 置く向きの反転・回転を、並びとタイルの反転のビットの両方に当てる。
+Stamp FlipStampX(const Stamp& s);        // 左右
+Stamp FlipStampY(const Stamp& s);        // 上下
+Stamp RotateStamp(const Stamp& s);       // 時計回りに 90 度
+// タイル 1 つの向きを、画像の向き (Y が下) の操作で変える (反転のビットの組み合わせ直し)。
+enum class TileTurn { FlipX, FlipY, Clockwise };
+TileValue TurnTile(TileValue v, TileTurn turn);
+
+// --- ランダム --------------------------------------------------------------------------------
+// マスの場所と種から決まる数 (同じ所は同じ: やり直しても変わらない)。
+uint64_t CellHash(Cell c, uint32_t seed);
+// (値, 重み) の並びから 1 つ (重みの合計が 0: 全部同じ重みとして)。空: 0。
+TileValue PickRandom(std::span<const std::pair<TileValue, float>> choices, Cell at, uint32_t seed);
 
 // 触った区画を集める (書き直す区画: TileStore::WriteTo・Undo の命令)。
 using ChunkSet = std::set<std::pair<int, int>>;  // (区画の x, 区画の y)

@@ -53,6 +53,23 @@ bool NormalizeIds(Tileset& t) {
         used[static_cast<size_t>(next)] = true;
         changed = true;
     }
+    // オートタイルの組と種類: 0 以下や重なりは、今の一番大きいものの次に (インスペクターの ＋ は同じ番号を作る)。
+    std::vector<int> sets;
+    for (AutoSet& s : t.autoSets) {
+        if (s.id <= 0 || std::find(sets.begin(), sets.end(), s.id) != sets.end()) {
+            s.id = NewAutoSetId(t);
+            changed = true;
+        }
+        sets.push_back(s.id);
+        std::vector<int> kinds;
+        for (AutoKind& k : s.kinds) {
+            if (k.id <= 0 || std::find(kinds.begin(), kinds.end(), k.id) != kinds.end()) {
+                k.id = NewAutoKindId(s);
+                changed = true;
+            }
+            kinds.push_back(k.id);
+        }
+    }
     return changed;
 }
 
@@ -87,7 +104,34 @@ TileInfo TileOrDefault(const Tileset& t, int source, int column, int row) {
 }
 
 bool IsDefaultTile(const TileInfo& i) {
-    return i.name.empty() && i.shape == TileShape::None && i.points.empty() && i.tags.empty() && i.data.empty();
+    return i.name.empty() && i.shape == TileShape::None && i.points.empty() && i.tags.empty() && i.data.empty() && i.weight == 1.f && i.autoSet == 0 &&
+           i.autoKind == 0 && i.peering.empty();
+}
+
+const AutoSet* FindAutoSet(const Tileset& t, int id) {
+    for (const AutoSet& s : t.autoSets) {
+        if (s.id == id) return &s;
+    }
+    return nullptr;
+}
+
+const AutoKind* FindAutoKind(const AutoSet& set, int id) {
+    for (const AutoKind& k : set.kinds) {
+        if (k.id == id) return &k;
+    }
+    return nullptr;
+}
+
+int NewAutoSetId(const Tileset& t) {
+    int id = 1;
+    for (const AutoSet& s : t.autoSets) id = std::max(id, s.id + 1);
+    return id;
+}
+
+int NewAutoKindId(const AutoSet& set) {
+    int id = 1;
+    for (const AutoKind& k : set.kinds) id = std::max(id, k.id + 1);
+    return id;
 }
 
 void SetTile(Tileset& t, TileInfo info) {

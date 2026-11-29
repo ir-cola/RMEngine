@@ -25,6 +25,9 @@ Select a tile layer and the tools appear in the bar at the Scene view's top left
 |---|---|---|
 | Brush | B | Click or drag to paint. Shift to erase, Alt to pick |
 | Rectangle | U | Fill the dragged rectangle. Shift for just the outline |
+| Fill | G | Connected cells of the same tile (same kind for autotiles). Shift to erase |
+| Random (dice) | | One of the tiles chosen in the palette, by weight (on / off) |
+| Flip / turn | X / Y / Z | Flip the tiles you are about to place, or turn them 90 degrees |
 | Eraser | | Click or drag to empty cells |
 | Picker | I | Take the tile in a cell. Drag over a rectangle to take a stamp |
 | (back to Move) | W / Esc | |
@@ -36,6 +39,10 @@ Select a tile layer and the tools appear in the bar at the Scene view's top left
 On the Tiles tab, go to Tileset ▸ Tiles and paint collision shapes over the picture (the shape bar: Select, None, All, Top, Bottom, Left, Right, four slopes, Draw). Select a tile with Select to get its name, collider, tags and custom data fields. Add custom data fields (a name and a type) on the Custom data fields page.
 
 With the Physics plugin, layers with Make colliders on collide in physics (connected colliders are merged into large boxes). The Scene view's Shapes: Selected / All switch shows their outlines.
+
+## Autotiles
+
+Paint a **kind** such as grass and edges that join are chosen from the neighbours. On the Tiles tab's Tileset ▸ Autotile page, make a set (matching: 3x3, 2x2 corners or sides only) and its kinds, then paint marks on the 3 x 3 parts of each tile (sheets in the standard layout get them in one go with Apply layout). To paint, pick the kind in the bar at the top of the Palette page. After changing marks, use Repaint by rules.
 
 ## Saving and exporting
 
