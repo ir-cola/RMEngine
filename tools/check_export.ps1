@@ -424,6 +424,62 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# 2D のコマ送り (docs/ANIMATION.md 7-4): コマのクリップ集 (.rmframes) と状態とルール (.rmanim) を持つスプライトの
+# アニメーター。画像はクリップ集だけが指す (書き出しが中の参照をたどって入れる)。
+$dir = Join-Path $work 'game_anim2d'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'game_2d', "`"$dir`"") -Wait -PassThru
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_anim2d: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $anims = Join-Path $dir 'Project\Assets\Animations'
+    New-Item -ItemType Directory -Force $anims | Out-Null
+    Copy-Item (Join-Path $root 'docs\samples\models\house_walls.png') (Join-Path $anims 'sheet.png')
+    $image = [Guid]::NewGuid().ToString('N')
+    $frames = [Guid]::NewGuid().ToString('N')
+    $rules = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $anims 'sheet.png.meta'), "{`"guid`": `"$image`", `"name`": `"sheet.png`"}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmframes'), "{`"kind`": `"rm_engine.frame_clips`", `"image`": `"$image`", `"columns`": 4, `"rows`": 2, `"clips`": [{`"name`": `"idle`", `"frames`": [0]}, {`"name`": `"walk`", `"frames`": [2, 3, 4, 5], `"framesPerSecond`": 30}]}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmframes.meta'), "{`"guid`": `"$frames`", `"name`": `"hero.rmframes`"}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmanim'), '{"kind": "rm_engine.animator_rules", "states": [{"name": "Move", "clip": "walk"}]}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmanim.meta'), "{`"guid`": `"$rules`", `"name`": `"hero.rmanim`"}", $utf8)
+    $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Main.rmscene'
+    $scene = [IO.File]::ReadAllText($sceneFile, $utf8) | ConvertFrom-Json
+    $id = [int]$scene.nextId
+    $hero = [ordered]@{ id = $id; parent = 0; name = 'Hero'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(0, 0) } },
+        [ordered]@{ type = 'rm::game_x_2d::Sprite'; data = [ordered]@{} },
+        [ordered]@{ type = 'rm::game_x_animation2d::SpriteAnimator'; data = [ordered]@{ rules = $rules; clips = $frames } }) }
+    $scene.entities = @($scene.entities) + @($hero)
+    $scene.nextId = $id + 1
+    [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
+    $project = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $project.plugins = @($project.plugins) + @([ordered]@{ author = 'rm_engine'; name = 'game_x_animation2d' })
+    [IO.File]::WriteAllText($rmpf, ($project | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  game_anim2d: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $moved = [regex]::Match($gameLog, 'スプライトのアニメーター: 「Hero」がクリップ「walk」のコマ (\d+) を見せました \(([\d.]+) 秒\)')
+        $image2 = $gameLog -match "画像を読みました: $image"
+        if ($r.ExitCode -ne 0 -or -not $moved.Success -or -not $image2) {
+            Write-Host "NG  game_anim2d: コマ送りが動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_anim2d: .rmframes と .rmanim を読み、状態 Move のクリップ walk のコマ $($moved.Groups[1].Value) を見せました ($($moved.Groups[2].Value) 秒)"
+        }
+    }
+}
+
 # タイルマップ (docs/TILEMAP.md 段階 1): 2D のゲームに、見本のタイルセット (docs/samples/tiles) と、グリッドと
 # 塗った層を置いて書き出す。.rmtileset はシーンが名指すアセットとして入り、その中の画像も (CollectAssets が
 # アセットの中の ID をたどる) 焼いて入る。ゲームは層を描くときにタイルセットとその画像を読む (game.log)。

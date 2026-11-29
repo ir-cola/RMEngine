@@ -1340,6 +1340,14 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **なぜそれか** — Verlet は少ない計算で安定し、長さを保つ (位置を直すだけ) のと相性がよい。VRM と同じ式にしたので、VRoid のモデルの揺れを作り直さずに使える
 - **どこ** — `plugins/rm_engine/animation3d/runtime/Spring.*`・`game_x_animation/runtime/AnimatorSprings.*`・`Animator.h` (`SpringBones`)・`space3d/runtime/Skeleton.h` (`SpringChainSetting`)・`Mesh.cpp` (`ReadSprings`)・`MeshBake.*` (`SPRG`)、`tests/TestAnimation3d.cpp`・`TestGameAnimation.cpp`・`TestGltfSkin.cpp`・`TestMeshBake.cpp`
 
+### 2D のコマ送り: 1 本のルールと 2 つの再生 (2026-11-29)
+
+- **何か** — 2D のキャラクターは、画像を格子に切ったコマの並び (クリップ) を順に見せて動かす。どのクリップを見せるかは、3D の骨のアニメーションと同じ「状態とルール」(`.rmanim`) が決める
+- **作り** — ルールを進める部分 (今の状態・入ってからの秒・ループの 1 周・パラメーター) を `animation/runtime/RulesRun` に移し、3D の `AnimatorRun` と 2D の `SpriteAnimatorRun` はそれを基にして、自分の再生 (骨の姿勢 / コマ) だけを持つ (同じ式を 2 か所に書かない)。2D の決まり: フェードは無い・混ぜる状態は重みの一番大きいクリップを選んで割合を引き継ぐ
+- **コマのイベント** — 回していない積み上げの時刻を持ち、`floor(時刻 x 速さ)` が通ったコマのイベントを順に出す (ループの継ぎ目・大きな dt・逆再生でも 1 回ずつ)
+- **タブの分け方** — アニメーション タブはエディターだけのプラグイン `game_x_animation_tab` に移し、「選んでいるアニメーター」(状態とルール・クリップの名前・今の様子・プレビュー) は口 `TabProvider` で 3D と 2D が答える。2D だけのゲームに 3D は入らない
+- **どこ** — `space2d/runtime/FrameClip.*`・`animation/runtime/RulesRun.*`・`game_x_animation2d/`・`game_x_animation_tab/`、`tests/TestGameAnimation2d.cpp`
+
 ### クリップの圧縮 (48 ビットの回転・16 ビットの範囲・骨の先の誤差で鍵を選ぶ) (2026-11-28)
 
 - **何か** — 骨のアニメーションのクリップ (骨ごと・刻みごとの位置・回転・大きさ) を小さくする。ゲームのエンジンでよく使うやり方を 3 つ重ねた
@@ -1423,6 +1431,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-11-29 | 2D のコマ送り (状態とルールを 3D と 2D で 1 本の RulesRun に・コマのイベントの通過・タブを口 TabProvider で分ける・アセットの中身を自前の画面で編集する口) |
 | 2026-11-28 | タイルの当たり (細かい格子の貪欲な長方形・凸包 (Andrew の単調鎖)・Jolt の StaticCompoundShape と mEnhancedInternalEdgeRemoval・物理の口 static_shapes) |
 | 2026-11-28 | つなぎの線 (オフメッシュリンク)・扉 (リージョンを分ける印)・止まったら穴 (DetourTileCache)・区画ごとの指紋で変わった所だけ焼く・シーンビューの半透明の塗り |
 | 2026-11-28 | 使っているクリップだけ書き出す (.rmclip・JSON の文字列とスクリプトの "名前" で使っているかを見る) |

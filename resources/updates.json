@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.51",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のコマ送り: コマのクリップ集 (.rmframes) を作って、部品「スプライトのアニメーター」で動かせます。3D と同じアニメーション タブと状態とルールで切り替えます (RMAnim2D.h)",
+          "en": "2D frame animation: make frame clips (.rmframes) and play them with the Sprite Animator component, switched by the same Animation tab and state rules as 3D (RMAnim2D.h)"
+        }
+      ]
+    },
+    {
       "version": "0.0.50",
       "date": "2026-11-28",
       "items": [
