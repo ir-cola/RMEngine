@@ -871,6 +871,7 @@ plugins/rm_engine/game_ui (前提 = ゲーム制作。空間を知らない)
 - `game_production/editor/VsDebugger`: Running Object Table の Visual Studio を DTE (IDispatch) で操り、つなぐ / 外す。ワーカーで
 - デバッガーがつながっている間 (`IsDebuggerPresent`)、`GameScripts` はスクリプトを最適化なしで作る (`ScriptBuildRequest::debuggable`。印は `Scripts_000N.noopt`)
 - `core/FrameStep`: ブレークポイントで止まった後の 1 コマは 1 / 目標 FPS だけ進める (エディターの Play と書き出したゲーム)
+- プロファイラ (版 0.0.55): `base/Profiler` (区切りの記録。記録しないときは atomic な bool を読むだけ。UI のスレッドだけ) + `platform/GpuProfiler` (D3D11 のタイムスタンプ クエリ。待たずに数フレーム後に読む)。コマの区切りは `ScreenWindow::ProfileRole::Main` (エディター)。見せるのは `game_production/editor/ProfilerView` (デバッグの窓の「パフォーマンス」)。新しい重い処理には `RM_PROFILE` を置く (名前の英語は `ProfilerView.cpp` の一覧に)
 
 ## 8. ファイル
 

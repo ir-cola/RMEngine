@@ -19,7 +19,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const game_production::ComponentInfo kSource{.type = &reflect::TypeOf<AudioSource>, .multiple = true, .folder = "音"};
     registry.Contribute(game_production::kComponentPoint, kSource);
     // ゲームが動く間の音 (エディターの Play とゲーム)。
-    static const game_production::PlayServiceInfo kService{kAudioServiceName, &CreateService};
+    static const game_production::PlayServiceInfo kService{kAudioServiceName, &CreateService, "音"};
     registry.Contribute(game_production::kPlayServicePoint, kService);
     // スクリプト: rm::Audio / rm::AudioSource (sdk/RMAudio.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart());

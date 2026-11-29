@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.55",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "プロファイラ: デバッグの窓の「パフォーマンス」で、1 フレームのどこに時間がかかっているか (スクリプトの型ごと・物理などのシステム・3D の影や不透明・エディターのパネル・GPU) をグラフと表で見られます",
+          "en": "Profiler: the debug window's Performance tab shows where each frame's time goes (per script type, systems such as physics, 3D shadows and opaque passes, editor panels, GPU) as a graph and a table"
+        },
+        {
+          "ja": "グラフの棒を押すとそのフレームを、タイムラインに切り替えると 1 フレームの中の順番と長さを見られます",
+          "en": "Click a bar to inspect that frame, or switch to the timeline to see the order and length of everything inside one frame"
+        }
+      ]
+    },
+    {
       "version": "0.0.54",
       "date": "2026-11-29",
       "items": [

@@ -1,9 +1,9 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 
+#include "base/Profiler.h"
+
 #include <algorithm>
 #include <limits>
-
-#include <chrono>
 
 namespace rm::game_production {
 
@@ -84,23 +84,15 @@ void SystemRunner::Reset() {
 }
 
 void SystemRunner::Run(size_t index, SystemContext& ctx) {
-    if (!timing_) {
-        systems_[index]->run(ctx);
-        return;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
+    const profile::Scope one(systems_[index]->name, profile::Category::Inherit);
     systems_[index]->run(ctx);
-    SystemTime& t = times_[index];
-    t.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    ++t.runs;
 }
 
 int SystemRunner::Advance(Scene& scene, double dt, float fixedStep) {
+    RM_PROFILE("システム", profile::Category::Systems);
     dt = std::max(0.0, dt);
     hooks_.clear();
     events_.clear();
-    times_.assign(timing_ ? systems_.size() : 0, {});
-    for (size_t i = 0; i < times_.size(); ++i) times_[i].system = systems_[i];
     int steps = 0;
     if (fixedStep > 0) {
         carry_ += dt;

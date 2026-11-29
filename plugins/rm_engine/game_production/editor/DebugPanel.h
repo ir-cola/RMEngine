@@ -10,6 +10,7 @@
 
 #include "base/Math.h"
 #include "platform/SystemInfo.h"
+#include "rm_engine/game_production/editor/ProfilerView.h"
 #include "rm_engine/game_production/editor/ScriptBuild.h"
 #include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
@@ -150,11 +151,6 @@ struct FrameGraph {
     }
 };
 
-// Play の 1 フレームの各部分にかかった時間 (ms)。
-struct PlayTimes {
-    double scripts = 0, systems = 0, hooks = 0, services = 0, total = 0;
-};
-
 // ゲームソフトが、描くたびにパネルへ知らせるもの。
 struct DebugView {
     const editor::PluginRegistry* registry = nullptr;
@@ -177,12 +173,7 @@ struct DebugView {
     // Visual Studio のデバッガー: つながっているか、つないでいる最中か、今のスクリプトは最適化なしか。
     bool debuggerAttached = false, debuggerBusy = false, scriptsDebuggable = false;
     std::function<void()> toggleDebugger;
-    // Play 中: 直近のフレームの各部分にかかった時間を、型ごと・システムごとに (パネルの表示中に測る)、
-    // と実行した固定ステップの数。
-    PlayTimes playTimes;
-    std::vector<ScriptRunner::ScriptTime> scriptTimes;
-    std::vector<SystemRunner::SystemTime> systemTimes;
-    int fixedSteps = 0;
+    int fixedSteps = 0;  // Play 中: 最後のフレームで動いた固定ステップの数
     FrameGraph playGraph, sceneGraph;  // Play のフレーム、シーンビューの描画
 };
 
@@ -218,6 +209,7 @@ private:
     struct System;
     std::shared_ptr<System> system_;
     platform::CpuMeter cpuMeter_;  // 2 回の読みの間 (1 秒あけて) の CPU のふさがり具合
+    ProfilerView profiler_;        // パフォーマンス タブ
 
 };
 

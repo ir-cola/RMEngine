@@ -1,5 +1,7 @@
 #include "rm_engine/game_production/runtime/PlayServices.h"
 
+#include "base/Profiler.h"
+
 namespace rm::game_production {
 
 void PlayServices::Start(PlayHost host) {
@@ -8,14 +10,22 @@ void PlayServices::Start(PlayHost host) {
     if (!host_->registry) return;
     for (const auto& c : host_->registry->Contributions<PlayServiceInfo>(kPlayServicePoint)) {
         if (!c.item->create) continue;
-        if (auto s = c.item->create(*host_)) list_.emplace_back(c.item->name ? c.item->name : "", std::move(s));
+        if (auto s = c.item->create(*host_)) {
+            list_.emplace_back(c.item->name ? c.item->name : "", std::move(s));
+            labels_.push_back(c.item->label && *c.item->label ? c.item->label : c.item->name ? c.item->name : "");
+        }
     }
 }
 
 void PlayServices::Frame(const PlayFrame& f) {
     PlayFrame mine = f;
     mine.services = this;
-    for (auto& [name, s] : list_) s->Frame(mine);
+    if (list_.empty()) return;
+    RM_PROFILE("サービス (音 ・ ゲーム UI)", profile::Category::Systems);
+    for (size_t i = 0; i < list_.size(); ++i) {
+        const profile::Scope one(i < labels_.size() ? labels_[i] : "", profile::Category::Inherit);
+        list_[i].second->Frame(mine);
+    }
 }
 
 SoundPlayer* PlayServices::Sounds() const {
@@ -35,6 +45,7 @@ void PlayServices::SceneSwitched() {
 
 void PlayServices::Stop() {
     while (!list_.empty()) list_.pop_back();
+    labels_.clear();
     host_.reset();
 }
 

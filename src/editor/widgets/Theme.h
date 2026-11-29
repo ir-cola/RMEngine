@@ -307,6 +307,19 @@ inline Color OnAccent() { return Color{1, 1, 1, 1}; }
 inline Color SwitchOff() { return IsLight ? Color::Hex(0xD3D6DC) : Color::Hex(0x3B3F48); }
 inline Color SwitchKnob() { return Color{1, 1, 1, 1}; }
 
+// --- プロファイラの色分け (base/Profiler の Category の順: 引き継ぎ・エディター・スクリプト・システム・
+// 描画・待ち) と GPU。どのテーマでも同じ色合いで、明るいテーマでは少し濃く。
+inline Color ProfileColor(int category) {
+    switch (category) {
+        case 2: return IsLight ? Color::Hex(0x6E62C9) : Color::Hex(0x8F84E8);  // スクリプト
+        case 3: return IsLight ? Color::Hex(0x17845F) : Color::Hex(0x34B58A);  // システム
+        case 4: return IsLight ? Color::Hex(0xC4562F) : Color::Hex(0xE8784E);  // 描画
+        case 5: return IsLight ? Color::Hex(0xC9CCD3) : Color::Hex(0x444955);  // 表示の待ち
+        default: return IsLight ? Color::Hex(0x8B90A0) : Color::Hex(0x7A8091);  // エディター
+    }
+}
+inline Color ProfileGpu() { return IsLight ? Color::Hex(0xB07A10) : Color::Hex(0xE0A52E); }
+
 // --- 3D ビュー (シーンビュー): 床、軸、シーンの中のもの -------------------------
 inline Color SceneBackground() { return IsLight ? Shade(Bg, -0.07f) : Shade(Field, -0.1f); }
 inline Color SceneGrid() { return Text.Alpha(IsLight ? 0.14f : 0.09f); }

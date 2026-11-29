@@ -138,15 +138,7 @@ public:
     // 最後の Advance でシステムが送ったイベント (ホストが QueueSystemEvents で ScriptWorld に移す)。
     const std::vector<SystemEvent>& Events() const { return events_; }
 
-    // 最後の Advance で各システムにかかった時間 (固定の刻みは合計)。頼まれている間だけ測る
-    // (エディターの デバッグ パネル)。それと、最後の Advance で動いた固定の刻みの数。
-    struct SystemTime {
-        const SystemInfo* system = nullptr;
-        double ms = 0;
-        int runs = 0;
-    };
-    void SetTiming(bool on) { timing_ = on; }
-    const std::vector<SystemTime>& Times() const { return times_; }
+    // 最後の Advance で動いた固定の刻みの数 (時間は base/Profiler に)。
     int LastSteps() const { return lastSteps_; }
 
 private:
@@ -160,10 +152,8 @@ private:
     std::vector<SystemEvent> events_;
     AssetAccess assets_;
     const RuntimeRegistry* registry_ = nullptr;
-    bool timing_ = false;
-    std::vector<SystemTime> times_;
     int lastSteps_ = 0;
-    // システムを 1 つ動かす (頼まれたら時間を測る)。
+    // システムを 1 つ動かす (プロファイラが記録していれば時間を測る)。
     void Run(size_t index, SystemContext& ctx);
 };
 

@@ -3,6 +3,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "platform/Shell.h"
 #include "platform/Win.h"
@@ -1246,14 +1247,12 @@ std::vector<ScriptRunner::Instance> ScriptRunner::Collect(Scene& scene, const Sc
 bool ScriptRunner::Call(ScriptWorld& world, const Instance& in, int hook, float dt, int other, const RmEvent* event) {
     const void* script = std::exchange(world.currentScript, in.data);
     const int entity = std::exchange(world.currentEntity, in.entity);
-    const auto t0 = timing_ ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-    const unsigned long code = CallScriptHook(*in.type->script, hook, in.data, static_cast<RmEntityId>(in.entity), dt,
-                                              static_cast<RmEntityId>(std::max(other, 0)), event);
-    if (timing_) {
-        ScriptTime& t = times_[in.type];
-        t.type = in.type;
-        t.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        ++t.calls;
+    unsigned long code = 0;
+    {
+        // プロファイラ: 型ごと (画面の名前で)。
+        const profile::Scope one(in.type->desc.label, profile::Category::Inherit);
+        code = CallScriptHook(*in.type->script, hook, in.data, static_cast<RmEntityId>(in.entity), dt, static_cast<RmEntityId>(std::max(other, 0)),
+                              event);
     }
     world.currentScript = script;
     world.currentEntity = entity;
@@ -1268,15 +1267,8 @@ bool ScriptRunner::Call(ScriptWorld& world, const Instance& in, int hook, float 
     return false;
 }
 
-std::vector<ScriptRunner::ScriptTime> ScriptRunner::Times() const {
-    std::vector<ScriptTime> out;
-    for (const auto& [type, t] : times_) out.push_back(t);
-    std::sort(out.begin(), out.end(), [](const ScriptTime& a, const ScriptTime& b) { return a.ms > b.ms; });
-    return out;
-}
-
 void ScriptRunner::Frame(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order, float dt) {
-    times_.clear();
+    RM_PROFILE("スクリプト", profile::Category::Scripts);
     world.scene = &scene;
     world.dt = dt;
     world.ReadInput();
@@ -1306,14 +1298,9 @@ void ScriptRunner::Frame(Scene& scene, ScriptWorld& world, const ScriptModule& m
         Call(world, in, 1, dt);
     }
     ApplyAsked(scene, world, module, order);  // 壊した / 外したものを片付ける (EndPlay がコルーチンを止める)
-    {
-        const auto t0 = std::chrono::steady_clock::now();
+    if (!world.coroutines.empty()) {
+        RM_PROFILE("コルーチン", profile::Category::Inherit);
         world.ResumeCoroutines();  // 待ちが終わったコルーチン
-        if (timing_ && !world.coroutines.empty()) {
-            ScriptTime& t = times_[nullptr];
-            t.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            t.calls = static_cast<int>(world.coroutines.size());
-        }
     }
     DeliverEvents(scene, world, module, order);
     ApplyAsked(scene, world, module, order);  // フレームの終わり
@@ -1373,6 +1360,7 @@ void ScriptRunner::Deliver(Scene& scene, ScriptWorld& world, const ScriptModule&
     }
     // フックが無くても、サービスが送ったイベント (ゲーム UI の "UIChanged" …) はここで届ける。
     if (calls.empty() && world.events.empty()) return;
+    RM_PROFILE("スクリプト (フック)", profile::Category::Scripts);
     world.scene = &scene;
     const std::vector<Instance> list = Collect(scene, module, order);
     for (const HookCall& h : calls) {

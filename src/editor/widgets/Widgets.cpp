@@ -749,6 +749,119 @@ void LineGraph(ui::Context& c, const Rect& r, std::span<const float> a, std::spa
     series(a, theme::Accent);
 }
 
+int StackedBars(ui::Context& c, std::string_view idStr, const Rect& r, std::span<const BarColumn> columns, std::span<const ui::Color> colors,
+                float top, std::span<const float> guides, int selected) {
+    DrawSurface(c, r, Surface::Sunken, 4.f);
+    if (columns.empty() || top <= 0 || r.w < 8 || r.h < 8) return -1;
+    const auto b = c.ButtonBehavior(c.MakeId(idStr), r);
+    auto& p = c.P();
+    const Rect in = r.Inset(3, 3, 3, 3);
+    const float step = in.w / static_cast<float>(columns.size());
+    auto xOf = [&](size_t i) { return in.x + step * static_cast<float>(i); };
+    for (size_t i = 0; i < columns.size(); ++i) {
+        float y = in.Bottom();
+        for (size_t k = 0; k < kBarParts && k < colors.size(); ++k) {
+            const float h = std::min(columns[i].v[k] / top * in.h, y - in.y);
+            if (h <= 0.25f) continue;
+            p.FillRect({xOf(i), y - h, std::max(1.f, step - 1.f), h}, colors[k]);
+            y -= h;
+        }
+    }
+    for (const float g : guides) {
+        if (g <= 0 || g >= top) continue;
+        const float y = in.Bottom() - g / top * in.h;
+        p.Line(in.x, y, in.Right(), y, theme::TextFaint.Alpha(0.6f), 1.f);
+    }
+    int hovered = -1;
+    if (b.hovered) {
+        hovered = std::clamp(static_cast<int>((c.In().mouseX - in.x) / step), 0, static_cast<int>(columns.size()) - 1);
+        p.FillRect({xOf(static_cast<size_t>(hovered)), in.y, std::max(1.f, step - 1.f), in.h}, theme::Text.Alpha(0.12f));
+    }
+    if (selected >= 0 && static_cast<size_t>(selected) < columns.size()) {
+        p.StrokeRect({xOf(static_cast<size_t>(selected)) - 0.5f, in.y, std::max(2.f, step), in.h}, theme::Text, 1.f);
+    }
+    return b.clicked ? hovered : -1;
+}
+
+float Legend(ui::Context& c, const Rect& r, std::span<const std::pair<ui::Color, std::wstring>> items) {
+    auto& p = c.P();
+    ui::TextStyle ts;
+    ts.size = 11;
+    ts.color = theme::TextDim;
+    ts.v = ui::VAlign::Center;
+    float x = r.x;
+    for (const auto& [color, name] : items) {
+        const float w = p.TextWidth(name, 11);
+        if (x + 14 + w > r.Right()) break;
+        p.FillRect({x, r.y + r.h * 0.5f - 4, 8, 8}, color);
+        p.Text({x + 12, r.y, w + 2, r.h}, name, ts);
+        x += 12 + w + 14;
+    }
+    return x - r.x;
+}
+
+bool TreeRow(ui::Context& c, std::string_view idStr, const Rect& r, int depth, bool hasChildren, bool open, ui::Color mark, std::wstring_view name,
+             std::span<const std::wstring> columns, float columnW, bool header) {
+    ui::Context::ButtonResult b;
+    if (!header) b = c.ButtonBehavior(c.MakeId(idStr), r);
+    if (b.hovered) DrawRow(c, r, {false, true, true, false});
+    auto& p = c.P();
+    ui::TextStyle ts;
+    ts.size = 12;
+    ts.color = header ? theme::TextDim : theme::Text;
+    ts.v = ui::VAlign::Center;
+    const float x = r.x + 4 + static_cast<float>(depth) * 14;
+    if (hasChildren) DrawIcon(c, {x, r.y, 14, r.h}, open ? Icon::ChevronDown : Icon::ChevronRight, theme::TextDim);
+    float textX = x + 16;
+    if (mark.a > 0) {
+        p.FillRect({textX, r.y + r.h * 0.5f - 4, 8, 8}, mark);
+        textX += 12;
+    }
+    const float right = r.Right() - columnW * static_cast<float>(columns.size());
+    p.Text({textX, r.y, std::max(0.f, right - textX - 4), r.h}, name, ts);
+    ui::TextStyle num = ts;
+    num.h = ui::HAlign::Right;
+    for (size_t i = 0; i < columns.size(); ++i) p.Text({right + columnW * static_cast<float>(i), r.y, columnW - 6, r.h}, columns[i], num);
+    return b.clicked;
+}
+
+int Timeline(ui::Context& c, const Rect& r, std::span<const TimeBlock> blocks, float total, std::span<const float> guides) {
+    DrawSurface(c, r, Surface::Sunken, 4.f);
+    if (total <= 0 || r.w < 8) return -1;
+    auto& p = c.P();
+    const Rect in = r.Inset(3, 3, 3, 3);
+    const float scale = in.w / total;
+    for (const float g : guides) {
+        if (g > 0 && g < total) p.Line(in.x + g * scale, in.y, in.x + g * scale, in.Bottom(), theme::TextFaint.Alpha(0.4f), 1.f);
+    }
+    ui::TextStyle ts;
+    ts.size = 11;
+    ts.v = ui::VAlign::Center;
+    int hovered = -1;
+    p.PushClip(in);
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        const TimeBlock& block = blocks[i];
+        const float x = in.x + block.start * scale, w = std::max(1.f, block.length * scale - 1.f);
+        const Rect box{x, in.y + static_cast<float>(block.lane) * kTimeLaneH, w, kTimeLaneH - 2};
+        if (box.y > in.Bottom()) continue;
+        p.FillRect(box, block.color);
+        if (w > 30) {
+            ts.color = theme::InkOn(block.color);
+            p.PushClip(box);
+            p.Text({box.x + 3, box.y, box.w - 4, box.h}, block.label, ts);
+            p.PopClip();
+        }
+        if (c.IsHovered(box)) hovered = static_cast<int>(i);
+    }
+    p.PopClip();
+    if (hovered >= 0) {
+        const TimeBlock& h = blocks[static_cast<size_t>(hovered)];
+        p.StrokeRect({in.x + h.start * scale, in.y + static_cast<float>(h.lane) * kTimeLaneH, std::max(1.f, h.length * scale - 1.f), kTimeLaneH - 2},
+                     theme::Text, 1.f);
+    }
+    return hovered;
+}
+
 bool IconButton(ui::Context& c, std::string_view idStr, const Rect& r, Icon icon, bool enabled) {
     ui::Context::ButtonResult b;
     if (enabled) b = c.ButtonBehavior(c.MakeId(idStr), r);

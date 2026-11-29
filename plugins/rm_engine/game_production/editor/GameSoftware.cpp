@@ -16,6 +16,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "base/Profiler.h"
 #include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
@@ -219,6 +220,7 @@ public:
 
     // スクリプトのオブジェクトは、その DLL より先に消す (scripts_ はシーンより先に壊れる)。
     ~GameSoftware() override {
+        ProfilerView::StopRecording();
         playScene_.reset();
         scene_.Load(json::Value());
     }
@@ -307,15 +309,9 @@ public:
         v.debuggerBusy = scripts_.DebuggerBusy();
         v.scriptsDebuggable = scripts_.Debuggable();
         v.toggleDebugger = [this] { scripts_.ToggleDebugger(); };
-        if (v.playing) {
-            v.playTimes = playTimes_;
-            v.scriptTimes = scriptTimes_;
-            v.systemTimes = systemTimes_;
-            v.fixedSteps = runner_.LastSteps();
-        }
+        if (v.playing) v.fixedSteps = runner_.LastSteps();
         v.playGraph = playGraph_;
         v.sceneGraph = sceneGraph_;
-        debugShownAt_ = now;
         return v;
     }
 
@@ -866,6 +862,7 @@ public:
         if (!Running()) scripts_.SetGlobals(settings_.globals);
         scripts_.Poll(c);
         if (debugWindow_ && !debugWindow_->IsOpen()) debugWindow_.reset();  // (× / Alt+F4 で閉じた)
+        if (!debugWindow_) ProfilerView::StopRecording();
         if (settingsWindow_ && !settingsWindow_->IsOpen()) settingsWindow_.reset();
         // (Play 中: Stop で、またはすぐ - ゲーム設定の Play 中のビルド)
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
@@ -1286,28 +1283,14 @@ private:
         world.unscaledDt = static_cast<float>(realDt);
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
         world.SetPointer(pointer_, GameScreen());
-        // (デバッグ パネルを出しているとき: 各部分の時間を測る - スクリプトは型ごとに、システムは 1 つずつ)
-        const bool timing = platform::NowSeconds() - debugShownAt_ < 1.0;
-        scripts_.Runner().SetTiming(timing);
-        runner_.SetTiming(timing);
-        PlayTimes times;
-        double mark = platform::NowSeconds();
-        auto lap = [&](double& into) {
-            const double t = platform::NowSeconds();
-            into += (t - mark) * 1000.0;
-            mark = t;
-        };
-        const double start = mark;
+        RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
-        lap(times.scripts);
         runner_.SetCamera(world.camera);
         runner_.Advance(*playScene_, dt, settings_.fixedTimestep);
         QueueSystemEvents(world, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
-        lap(times.systems);
         // システムの固定ステップがスクリプトに伝えること (物理の接触 ...)。
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, runner_.Hooks());
-        lap(times.hooks);
         // サービス (音、ゲーム UI ...): ゲーム画面はゲーム設定の 画面 のとおり、マウスは
         // ゲームビューの上のもの。サービスが頼むフック (ボタンの OnClick) は、今スクリプトへ渡す。
         std::vector<HookCall> asked;
@@ -1331,15 +1314,7 @@ private:
         typed_.chars.clear();
         typed_.keys.clear();
         typed_.imeResult.clear();
-        lap(times.services);
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, asked);
-        lap(times.hooks);
-        times.total = (platform::NowSeconds() - start) * 1000.0;
-        playTimes_ = times;
-        if (timing) {
-            scriptTimes_ = scripts_.Runner().Times();
-            systemTimes_ = runner_.Times();
-        }
         if (std::exchange(world.quitAsked, false)) {
             // ゲームを終わる: ゲームが閉じることになる - Play が止まる (■ と同じ)。
             log::Info("ゲームを終わる → Play を止めます (書き出したゲームではウィンドウが閉じます)");
@@ -1409,8 +1384,6 @@ private:
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
         scripts_.World().services = nullptr;
         scripts_.StopInput();  // (すべてのパッドを静止)
-        scriptTimes_.clear();
-        systemTimes_.clear();
         scripts_.World().playerActions.reset();
         scripts_.World().timeScale = 1;
         services_.Stop();    // すべての音が止まる (■: これ以後ゲームの音は何も聞こえない)
@@ -1661,7 +1634,6 @@ private:
             host_.History().Clear();
             log::Info("スクリプトを読み直したので、元に戻す (Undo) の履歴を消しました");
         }
-        scriptTimes_.clear();  // (古い DLL の型を指している)
         scripts_.Swap(std::move(next));
         UseScriptTypes();
         reflect::Warnings warnings;
@@ -1729,6 +1701,7 @@ private:
             return;
         }
         SceneViewHost h = ViewHost(false);
+        RM_PROFILE("シーンの画面", profile::Category::Draw);
         Current()->scene->Draw(c, panel, h);  // (上の帯はビューが自分で描く: 3D は 3D / 2D と見え方)
         if (play_ == PlayState::Playing) c.RequestAnimation();  // このパネルは専用のウィンドウにあるかもしれない
     }
@@ -1748,6 +1721,7 @@ private:
         if (!Running() && r.h > 120) DrawStoppedStrip(c, ui::TakeTop(r, kSpaceStripH));
         mouseInGame_ = c.IsHovered(r);  // (ゲームのマウスボタン: ここの上だけ - 次のフレームが読む)
         SceneViewHost h = ViewHost(true);
+        RM_PROFILE("ゲームの画面", profile::Category::Draw);
         view->game->Draw(c, r, h);
         // その上にほかの空間を、その順に (3D のゲームの上に 2D。それを映すカメラがあるとき)。
         for (View& other : views_) {
@@ -1761,7 +1735,10 @@ private:
         if (mouseInGame_ && game.Contains(in.mouseX, in.mouseY) && game.w > 0 && game.h > 0) {
             pointer_ = Vec2{(in.mouseX - game.x) / game.w * screen.x, (in.mouseY - game.y) / game.h * screen.y};
         }
-        DrawScreen(c, game, screen);
+        {
+            RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
+            DrawScreen(c, game, screen);
+        }
         TypeIntoGame(c, game, screen);
         if (play_ == PlayState::Playing) c.RequestAnimation();
     }
@@ -3633,11 +3610,7 @@ private:
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」
     FrameMeter sceneMeter_, gameMeter_, updateMeter_;
     json::Value settingsBeforePlay_;  // Play が始まったときのゲーム設定 (null: Play 中ではない)
-    double debugShownAt_ = -1e9;  // そのときウィンドウを描いた (見せている間は Play の各部分の時間を測る)
     FrameGraph playGraph_, sceneGraph_;
-    PlayTimes playTimes_;
-    std::vector<ScriptRunner::ScriptTime> scriptTimes_;
-    std::vector<SystemRunner::SystemTime> systemTimes_;
     std::optional<Vec2> sceneMouse_;
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)

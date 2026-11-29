@@ -75,6 +75,9 @@ int Run(const std::wstring& commandLine, const fs::path& folder, std::string* ou
     static const std::map<std::wstring, std::wstring> env = [] {
         auto e = platform::CurrentEnvironment();
         e[L"MSBUILDDISABLENODEREUSE"] = L"1";
+        // PDB の係 (リンクが使う) もこのエディターだけの物に: RunProcess は終わりに自分の起こした物を
+        // 止めるので、ほかのビルドと分け合っていると、そちらが途中で失敗する。
+        e[L"_MSPDBSRV_ENDPOINT_"] = L"rm_engine_" + std::to_wstring(GetCurrentProcessId());
         return e;
     }();
     const platform::ProcessResult r = platform::RunProcess(commandLine, folder, env, &error);
@@ -196,7 +199,9 @@ std::string ScriptVcxproj(const ScriptBuildRequest& r) {
     o += R"(  <ItemDefinitionGroup>
     <ClCompile>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <!-- デバッグ情報は .obj に (/Z7)。コンパイル中に PDB の係 (mspdbsrv) を使うと、同じ PC で同時に
+           動くほかのビルドと取り合って失敗することがある。PDB はリンクで 1 つにまとまる。 -->
+      <DebugInformationFormat>OldStyle</DebugInformationFormat>
       <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
       <WarningLevel>Level3</WarningLevel>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>

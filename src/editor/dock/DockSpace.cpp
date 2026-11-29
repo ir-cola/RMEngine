@@ -2,6 +2,7 @@
 #include "editor/dock/DockSpace.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
@@ -236,7 +237,11 @@ void DockSpace::DrawLeaf(ui::Context& c, const Node& leaf, const Rect& r, uint32
     const size_t ids = c.IdDepth(), clips = c.ClipDepth();
     c.PushId(type->id);
     c.PushClip(body);
-    type->draw(c, body);
+    {
+        // プロファイラ: パネルごと (日本語の題。見せる側で訳す)。
+        const profile::Scope one(profile::Recording() ? WideToUtf8(type->title) : std::string(), profile::Category::Inherit);
+        type->draw(c, body);
+    }
     c.PopClip();
     c.PopId();
     if (c.InputEnabled() != inputWas || c.IdDepth() != ids || c.ClipDepth() != clips) {

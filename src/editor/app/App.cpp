@@ -15,6 +15,7 @@
 #include "editor/widgets/Widgets.h"
 #include "editor/shell/EditorScreen.h"
 #include "platform/Crash.h"
+#include "platform/GpuProfiler.h"
 #include "platform/Shell.h"
 
 #include <ctime>
@@ -161,6 +162,7 @@ int App::Run(const LaunchOptions& options) {
     log::SetWake({});
     if (screen_) screen_->Close();
     screen_.reset();
+    platform::GpuProfiler::Get().Release();  // (GPU より先に)
     return 0;
 }
 

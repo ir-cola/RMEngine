@@ -102,6 +102,7 @@ void DebugPanel::DrawWindow(ui::Context& c, float width, float height, const Deb
 
 void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
     const double now = platform::NowSeconds();
+    if (tab_ != 3) ProfilerView::StopRecording();  // (計るのはパフォーマンスを見ている間だけ)
     WantViewReports();  // (表示中は、ビューが描いたものを知らせてくる)
     padState_ = pads_.Read();
     if (!system_ || now - systemAt_ > 1.0) {
@@ -168,30 +169,9 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
         gap();
     }
 
-    // --- Play の 1 フレームの時間の行き先 ---------------------------------------------------------
-    if (header(3, Tr(L"時間の内訳 (Play の 1 フレーム)"))) {
-        if (!v.playing) {
-            row(L"", Tr(L"Play 中に出ます (スクリプトの種類ごと・システムごとの時間)"));
-        } else {
-            const PlayTimes& t = v.playTimes;
-            auto ms = [](double value) { return std::format(L"{:.2f} ms", value); };
-            row(Tr(L"合計"), ms(t.total), t.total > 1000.0 / 60.0);
-            row(Tr(L"スクリプト"), ms(t.scripts));
-            for (size_t i = 0; i < v.scriptTimes.size() && i < 8; ++i) {
-                const ScriptRunner::ScriptTime& s = v.scriptTimes[i];
-                const std::wstring name = s.type ? Utf8ToWide(TrU8(s.type->desc.label)) : Tr(L"(コルーチン)");
-                row(L"    " + name, s.type ? TrF(L"{:.3f} ms ・ {} 回", s.ms, s.calls) : TrF(L"{:.3f} ms ・ {} 個", s.ms, s.calls));
-            }
-            row(Tr(L"システム (物理など)"), ms(t.systems));
-            std::vector<SystemRunner::SystemTime> systems = v.systemTimes;
-            std::sort(systems.begin(), systems.end(), [](const auto& a, const auto& b) { return a.ms > b.ms; });
-            for (size_t i = 0; i < systems.size() && i < 8; ++i) {
-                if (systems[i].runs == 0) continue;
-                row(L"    " + Utf8ToWide(TrU8(systems[i].system->name)), TrF(L"{:.3f} ms ・ {} 回", systems[i].ms, systems[i].runs));
-            }
-            row(Tr(L"フックを届ける (OnHit ・ OnClick)"), ms(t.hooks));
-            row(Tr(L"サービス (音 ・ ゲーム UI)"), ms(t.services));
-        }
+    // --- プロファイラ: 1 フレームの時間の行き先 (CPU と GPU) --------------------------------------
+    if (header(3, Tr(L"時間の内訳 (プロファイラ)"))) {
+        y = profiler_.Draw(c, x + 10, y, width - 10, v.playing);
         gap();
     }
 

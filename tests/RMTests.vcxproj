@@ -103,6 +103,7 @@
     <ClCompile Include="TestDebugDraw.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
+    <ClCompile Include="TestProfiler.cpp" />
     <ClCompile Include="TestAsset.cpp" />
     <ClCompile Include="TestAudio.cpp" />
     <ClCompile Include="TestAudioGame.cpp" />
@@ -216,6 +217,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\VsDebugger.cpp" />
     <ClCompile Include="..\src\platform\Process.cpp" />
     <ClCompile Include="..\src\platform\Crash.cpp" />
+    <ClCompile Include="..\src\platform\GpuProfiler.cpp" />
     <ClCompile Include="..\src\platform\Image.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Spin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Sky.cpp" />

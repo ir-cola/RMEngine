@@ -325,16 +325,6 @@ public:
     void Reset();
     size_t Crashed() const { return crashed_.size(); }
 
-    // 最後の Frame (とその後の Deliver) でスクリプトにかかった時間。型ごとに (多い順)、Tick の後に
-    // 続きを動かしたコルーチンも。頼まれている間だけ測る (デバッグ パネル)。
-    struct ScriptTime {
-        const ScriptType* type = nullptr;  // null: コルーチン
-        double ms = 0;
-        int calls = 0;
-    };
-    void SetTiming(bool on) { timing_ = on; }
-    std::vector<ScriptTime> Times() const;
-
 private:
     struct Instance {
         int entity;
@@ -350,8 +340,6 @@ private:
 
     std::unordered_set<void*> started_;
     std::unordered_set<void*> crashed_;
-    bool timing_ = false;
-    std::unordered_map<const ScriptType*, ScriptTime> times_;  // (null のキー: コルーチン)
 };
 
 // --- シーンの切り替え (Game::LoadScene) ---------------------------------------------------------
