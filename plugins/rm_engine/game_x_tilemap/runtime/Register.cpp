@@ -1,6 +1,9 @@
 #include "rm_engine/game_x_tilemap/runtime/Register.h"
 
 #include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_x_tilemap/runtime/ScriptTilemap.h"
+#include "rm_engine/game_x_tilemap/runtime/TileSave.h"
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "rm_engine/game_x_tilemap/runtime/TileDraw.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
@@ -17,6 +20,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // 2D の絵に描く: シーンビュー、ゲームビュー、書き出したゲーム。
     static const game_x_2d::WorldDraw2DInfo kDraw{&CreateTileDraw};
     registry.Contribute(game_x_2d::kWorldDraw2DPoint, kDraw);
+    // スクリプトの RMTilemap.h と、世界のセーブの変えた区画。
+    registry.Contribute(game_production::kScriptApiPoint, ScriptTilemapPart());
+    registry.Contribute(game_production::kWorldSavePartPoint, TileSavePart());
 }
 
 }  // namespace rm::game_x_tilemap

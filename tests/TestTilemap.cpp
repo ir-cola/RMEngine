@@ -9,7 +9,12 @@
 #include "core/paint/Runs.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/WorldSave.h"
+#include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_x_tilemap/runtime/ScriptTilemap.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
+#include "rm_engine/game_x_tilemap/runtime/TileSave.h"
+#include "rm_engine/game_x_tilemap/runtime/sdk/RMTilemapAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/tilemap_x_physics/runtime/Register.h"
@@ -22,6 +27,7 @@
 #include "rm_engine/tilemap/runtime/TileCollision.h"
 #include "rm_engine/tilemap/runtime/TilePaint.h"
 #include "rm_engine/tilemap/runtime/TileStore.h"
+#include "rm_engine/tilemap/runtime/TileAnim.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
 #include <algorithm>
@@ -646,4 +652,166 @@ RM_TEST(TilemapAutoSetsSaveAndFixIds) {
     CHECK(t->tiles.size() == 1 && t->tiles[0].peering.size() == 8 && t->tiles[0].weight == 2);
     const auto back = json::Parse(WriteTileset(*t, &u));
     CHECK(back && back->Get("autoSets").At(0).Get("later").AsInt() == 5);
+}
+
+// --- 段階 4: 動くタイル・スクリプト・セーブ -------------------------------------------------------
+
+namespace {
+
+Tileset MovingSet() {
+    Tileset t;
+    t.sources.push_back({});
+    TileInfo water;
+    water.source = 1;
+    water.column = 1;
+    water.name = "水";
+    water.motion.frames = FramesOfRect(1, 0, 3, 1);
+    water.motion.framesPerSecond = 2;
+    SetTile(t, water);
+    TileInfo wall;
+    wall.source = 1;
+    wall.name = "壁";
+    wall.tags = {"壊せる"};
+    wall.data = {{"かたさ", "3"}};
+    SetTile(t, wall);
+    t.fields.push_back({"かたさ", TileFieldKind::Int, "1"});
+    AutoSet a;
+    a.id = 1;
+    a.mode = AutoMode::Sides;
+    a.kinds.push_back({1, "草", {0, 1, 0, 1}});
+    t.autoSets.push_back(a);
+    TileInfo grass;
+    grass.source = 1;
+    grass.column = 5;
+    grass.autoSet = 1;
+    grass.autoKind = 1;
+    grass.peering.assign(8, 0);
+    SetTile(t, grass);
+    return t;
+}
+
+}  // namespace
+
+RM_TEST(TilemapMotionPicksFramesByTimeAndKeepsFlips) {
+    const Tileset set = MovingSet();
+    const TileMotion motion(set);
+    const TileValue water = MakeTile(1, 1, 0);
+    CHECK(motion.Moves(water) && motion.Moves(water | kFlipX) && !motion.Moves(MakeTile(1, 0, 0)) && !motion.Moves(MakeTile(1, 2, 0)));
+    CHECK(motion.At(water, 0.0) == water && motion.At(water, 0.6) == MakeTile(1, 2, 0) && motion.At(water, 1.2) == MakeTile(1, 3, 0));
+    CHECK(motion.At(water, 1.6) == water);  // (繰り返す)
+    CHECK(motion.At(water | kFlipY, 0.6) == (MakeTile(1, 2, 0) | kFlipY));
+    CHECK(motion.At(MakeTile(1, 0, 0), 5) == MakeTile(1, 0, 0));
+    CHECK(FramesOfRect(2, 1, 2, 2) == (std::vector<int>{PackFrame(2, 1), PackFrame(3, 1), PackFrame(2, 2), PackFrame(3, 2)}));
+    // 動きだけのタイルも既定ではない。書いて読んでも同じ。
+    TileInfo only = TileOrDefault(set, 1, 7, 0);
+    only.motion.frames = {PackFrame(7, 0), PackFrame(8, 0)};
+    CHECK(!IsDefaultTile(only));
+    const auto back = ReadTileset(WriteTileset(set), nullptr);
+    CHECK(back && TileMotion(*back).At(water, 0.6) == MakeTile(1, 2, 0));
+}
+
+namespace {
+
+// グリッドと層 1 つ (層に「セーブする」)。
+struct SaveScene {
+    rm::game_production::Scene scene;
+    int layer = 0;
+};
+
+SaveScene MakeSaveScene() {
+    using namespace rm::game_production;
+    SaveScene s;
+    s.scene.SetComponentTypes({&rm::reflect::TypeOf<rm::game_x_tilemap::TileGrid>(), &rm::reflect::TypeOf<rm::game_x_tilemap::TileLayer>(),
+                               &rm::reflect::TypeOf<rm::space2d::Transform2D>(), &rm::reflect::TypeOf<Saveable>()},
+                              {});
+    const int grid = s.scene.Create("タイルマップ");
+    s.scene.AddComponent(grid, rm::reflect::TypeOf<rm::game_x_tilemap::TileGrid>());
+    s.scene.AddComponent(grid, rm::reflect::TypeOf<rm::space2d::Transform2D>());
+    s.layer = s.scene.Create("地面", grid);
+    s.scene.AddComponent(s.layer, rm::reflect::TypeOf<rm::game_x_tilemap::TileLayer>());
+    s.scene.AddComponent(s.layer, rm::reflect::TypeOf<rm::space2d::Transform2D>());
+    s.scene.AddComponent(s.layer, rm::reflect::TypeOf<Saveable>());
+    return s;
+}
+
+rm::game_x_tilemap::TileLayer& Layer(rm::game_production::Scene& scene, int id) {
+    return *static_cast<rm::game_x_tilemap::TileLayer*>(scene.Find(id)->FindComponent(rm::reflect::TypeOf<rm::game_x_tilemap::TileLayer>().name)->value.Get());
+}
+
+}  // namespace
+
+RM_TEST(TilemapWorldSaveKeepsOnlyChangedChunks) {
+    using namespace rm::game_production;
+    SaveScene s = MakeSaveScene();
+    TileStore store;
+    store.Set({0, 0}, MakeTile(1, 0, 0));
+    store.Set({40, 0}, MakeTile(1, 1, 0));
+    store.Set({0, 40}, MakeTile(1, 2, 0));
+    Layer(s.scene, s.layer).chunks = store.Save();
+    const Scene loaded = s.scene;
+    const std::vector<const WorldSavePartInfo*> parts{&rm::game_x_tilemap::TileSavePart()};
+    const rm::json::Value baselines = WorldBaselines(loaded, parts);
+    const int base = s.scene.NextId();
+    // ゲームの中で: (0, 0) の区画を変え、(40, 0) を空にする。(0, 40) はそのまま。
+    TileStore now;
+    now.Load(Layer(s.scene, s.layer).chunks);
+    now.Set({1, 0}, MakeTile(1, 3, 0));
+    now.Set({40, 0}, 0);
+    Layer(s.scene, s.layer).chunks = now.Save();
+    const rm::json::Value world = CaptureWorld(s.scene, base, {}, {}, {}, parts, &baselines);
+    const rm::json::Value& layers = world.Get("parts").Get("rm_engine.game_x_tilemap").Get("layers");
+    CHECK(layers.Items().size() == 1 && layers.Items()[0].Get("chunks").Items().size() == 2);
+    CHECK(layers.Items()[0].Find("layer") == nullptr);  // (「全部の部品の値」でなければ欄は書かない)
+    Scene back = loaded;
+    rm::reflect::Warnings warnings;
+    ApplyWorld(back, world, {}, warnings, parts);
+    CHECK(warnings.empty());
+    TileStore got;
+    got.Load(Layer(back, s.layer).chunks);
+    CHECK(got.Get({0, 0}) == MakeTile(1, 0, 0) && got.Get({1, 0}) == MakeTile(1, 3, 0) && got.Get({40, 0}) == 0 && got.Get({0, 40}) == MakeTile(1, 2, 0));
+    // 何も変えていなければ "parts" に層は出ない。「全部の部品の値」なら欄も書き、部品は "components" に入らない。
+    Scene same = loaded;
+    CHECK(CaptureWorld(same, base, {}, {}, {}, parts, &baselines).Get("parts").Get("rm_engine.game_x_tilemap").IsNull());
+    static_cast<Saveable*>(same.Find(s.layer)->FindComponent(rm::reflect::TypeOf<Saveable>().name)->value.Get())->everything = true;
+    Layer(same, s.layer).order = 7;
+    const rm::json::Value all = CaptureWorld(same, base, {}, {}, {}, parts, &baselines);
+    const std::string text = rm::json::Write(all.Get("entities"));
+    CHECK(text.find("TileLayer") == std::string::npos);
+    Scene again = loaded;
+    ApplyWorld(again, all, {}, warnings, parts);
+    CHECK(Layer(again, s.layer).order == 7 && Layer(again, s.layer).chunks.size() == 3);
+}
+
+RM_TEST(TilemapScriptReadsWritesAndPaints) {
+    using namespace rm::game_production;
+    SaveScene s = MakeSaveScene();
+    const std::string bytes = WriteTileset(MovingSet());
+    ScriptWorld world;
+    world.scene = &s.scene;
+    world.asset = [&](const rm::AssetRef&) -> std::optional<std::string> { return bytes; };
+    Layer(s.scene, s.layer).tileset = rm::AssetRef{"0123456789abcdef0123456789abcdef"};
+    const auto& part = rm::game_x_tilemap::ScriptTilemapPart();
+    const auto& api = *static_cast<const RmTilemapApi*>(part.table);
+    const uint64_t id = static_cast<uint64_t>(s.layer);
+    CHECK(api.has(&world, id) && !api.has(&world, 9999));
+    const int32_t c[2] = {-3, 2};
+    const float point[2] = {-2.5f, 2.5f};
+    int32_t cell[2] = {};
+    CHECK(api.cellAt(&world, id, point, cell) && cell[0] == -3 && cell[1] == 2);
+    float center[2] = {};
+    CHECK(api.cellCenter(&world, id, c, center) && center[0] == -2.5f && center[1] == 2.5f);
+    const uint32_t wall = api.tileNamed(&world, id, "壁");
+    CHECK(wall == MakeTile(1, 0, 0) && api.tileNamed(&world, id, "無い") == 0);
+    CHECK(api.set(&world, id, c, wall) && !api.set(&world, id, c, wall) && api.get(&world, id, c) == wall);
+    char buf[64] = {};
+    CHECK(api.hasTag(&world, id, wall, "壊せる") && !api.hasTag(&world, id, wall, "氷"));
+    CHECK(api.data(&world, id, wall, "かたさ", buf, sizeof(buf)) == 1 && std::string(buf) == "3");
+    CHECK(api.name(&world, id, wall, buf, sizeof(buf)) > 0 && std::string(buf) == "壁");
+    CHECK(api.set(&world, id, c, 0) && Layer(s.scene, s.layer).chunks.empty());  // (空の区画は持たない)
+    const int32_t lo[2] = {0, 0}, hi[2] = {39, 1};
+    CHECK(api.fill(&world, id, lo, hi, wall) && Layer(s.scene, s.layer).chunks.size() == 2);
+    const int32_t far[2] = {70, 70};
+    CHECK(api.paint(&world, id, far, "草") && api.get(&world, id, far) == MakeTile(1, 5, 0));
+    CHECK(api.kind(&world, id, api.get(&world, id, far), buf, sizeof(buf)) > 0 && std::string(buf) == "草");
+    CHECK(api.paint(&world, id, far, "") && api.get(&world, id, far) == 0);
 }

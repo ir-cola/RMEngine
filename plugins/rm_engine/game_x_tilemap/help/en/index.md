@@ -30,9 +30,18 @@ Select a tile layer and the tools appear in the bar at the Scene view's top left
 | Flip / turn | X / Y / Z | Flip the tiles you are about to place, or turn them 90 degrees |
 | Eraser | | Click or drag to empty cells |
 | Picker | I | Take the tile in a cell. Drag over a rectangle to take a stamp |
+| Preview motion (▶) | | Animate animated tiles while stopped (on / off) |
 | (back to Move) | W / Esc | |
 
-> One drag is one Undo step (Ctrl+Z). You can't paint while playing.
+> One drag is one Undo step (Ctrl+Z). **You can paint while playing** (fix things as you play), but stopping with ■ discards what you painted during play.
+
+## Tile palette
+
+**Tile palette** in the Window menu is a tab listing the things you can place (animated tiles, autotile kinds, named tiles) as big pictures. Click one to switch to the brush and place it in the Scene view.
+
+## Animated tiles
+
+On the Tiles tab's Tileset ▸ Animated tiles page, drag over a run of frames (two or more) and press Make animated: the first tile becomes animated. Click a frame to edit its name, frames per second and loop. A stopped view animates only while ▶ in the bar is on; Play and exported games always animate. The cell value stays the first tile, so colliders and saves use that tile.
 
 ## Colliders, tags and custom data
 
@@ -43,6 +52,20 @@ With the Physics plugin, layers with Make colliders on collide in physics (conne
 ## Autotiles
 
 Paint a **kind** such as grass and edges that join are chosen from the neighbours. On the Tiles tab's Tileset ▸ Autotile page, make a set (matching: 3x3, 2x2 corners or sides only) and its kinds, then paint marks on the 3 x 3 parts of each tile (sheets in the standard layout get them in one go with Apply layout). To paint, pick the kind in the bar at the top of the Palette page. After changing marks, use Repaint by rules.
+
+## Scripts (RMTilemap.h)
+
+```cpp
+#include "RMTilemap.h"
+rm::Tilemap ground(rm::Find("Ground"));             // the tile layer's entity
+rm::Cell c = ground.CellAt({1.5f, 0.5f});           // world point -> cell
+if (ground.HasTag(c, "breakable")) ground.Erase(c);
+ground.Set(c, ground.TileNamed("open chest"));
+ground.Paint(c, "grass");                           // by autotile kind (neighbours re-chosen)
+int hard = ground.Int(c, "hardness");               // custom data
+```
+
+To keep in-game changes in saves, add a Saveable component to the layer. World saves (`rm::Save::WriteWorld`) store only the chunks that differ from what was loaded.
 
 ## Saving and exporting
 

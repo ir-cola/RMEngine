@@ -92,5 +92,21 @@
   "タイルを 3 x 3 に分けたますをクリック・ドラッグで塗る (中: そのタイルの種類、まわり: その向きの種類)": "Click or drag the 3 x 3 parts of a tile (center: the tile's kind; around: the kind in that direction)",
   "筆 (B): クリック・ドラッグで、パネル「タイル」で選んだタイルや種類を塗る。Shift を押しながらで消す・Alt でスポイト。X / Y で反転・Z で回す": "Brush (B): click or drag to paint the tiles or kind chosen in the Tiles panel. Hold Shift to erase, Alt to pick. X / Y flip, Z turns",
   "塗りつぶし (G): 同じタイル (オートタイルは同じ種類) でつながったマスを塗る。Shift を押しながらで消す": "Fill (G): paint the connected cells of the same tile (for autotiles, the same kind). Hold Shift to erase",
-  "ランダム: パレットで選んだタイルから、重みで 1 つずつ選んで塗る (入り切り)": "Random: paint one of the tiles chosen in the palette, by weight (on / off)"
+  "ランダム: パレットで選んだタイルから、重みで 1 つずつ選んで塗る (入り切り)": "Random: paint one of the tiles chosen in the palette, by weight (on / off)",
+  "タイルパレット": "Tile palette",
+  "タイルセットの入ったタイルの層を選ぶと、置ける物が並びます。": "Select a tile layer with a tileset and the things you can place are listed here.",
+  "{} 列 {} 行": "Column {}, row {}",
+  "動くタイル": "Animated tiles",
+  "名前を付けたタイル": "Named tiles",
+  "並べる物はまだありません。「タイル」タブの「タイルセット」で、コマの並びをなぞって「動くタイルにする」か、タイルに名前を付けると、ここに並びます。": "Nothing to list yet. On the Tiles tab's Tileset page, drag over a run of frames and press Make animated, or give a tile a name, and it shows up here.",
+  "コマの並びをなぞって、水や旗のような動くタイルを作る": "Drag over a run of frames to make animated tiles such as water or flags",
+  "動くタイルにする ({} コマ)": "Make animated ({} frames)",
+  "コマは左から右、上の行から順に並びます。置くのは 1 枚目のタイルです。": "Frames run left to right, top row first. You place the first tile.",
+  "コマの並んだ所を横や縦になぞってから「動くタイルにする」。作った物はコマを押すと直せます。": "Drag across or down over the frames, then press Make animated. Click a frame to edit one you made.",
+  "動きを外す": "Remove motion",
+  "動かして見る: 止まっている間も、動くタイルを動かす (入り切り)": "Preview motion: animate animated tiles while stopped too (on / off)",
+  "名前": "Name",
+  "1 秒のコマ数": "Cells per second",
+  "繰り返す": "Loop",
+  "{} コマ": "{} frames"
 }

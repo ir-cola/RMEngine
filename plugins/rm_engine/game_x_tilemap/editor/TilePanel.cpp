@@ -13,6 +13,7 @@
 #include "rm_engine/game_x_tilemap/editor/TileEdit.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
+#include "rm_engine/tilemap/runtime/TileAnim.h"
 #include "rm_engine/tilemap/runtime/TileAuto.h"
 #include "rm_engine/tilemap/runtime/TileCollision.h"
 
@@ -236,16 +237,17 @@ private:
         Label(c, {r.x, r.Bottom() - noteH, r.w, noteH}, line);
     }
 
-    // --- タイルセット: 切り方 | タイル | 独自データの欄 --------------------------------------------------
+    // --- タイルセット: 切り方 | タイル | オートタイル | 動くタイル | 独自データの欄 ------------------------------
     void DrawTileset(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::Tileset& set) {
         TileBrush& brush = Brush();
-        const std::wstring cut = Tr(L"切り方"), tiles = Tr(L"タイル"), autos = Tr(L"オートタイル"), fields = Tr(L"独自データの欄");
-        const std::array<std::wstring_view, 4> pages{cut, tiles, autos, fields};
-        constexpr std::array<int, 4> kPageOf{0, 1, 3, 2};  // (並びの番号 -> 覚える番号。前の版の 2 = 独自データの欄のまま)
+        const std::wstring cut = Tr(L"切り方"), tiles = Tr(L"タイル"), autos = Tr(L"オートタイル"), moving = Tr(L"動くタイル"), fields = Tr(L"独自データの欄");
+        const std::array<std::wstring_view, 5> pages{cut, tiles, autos, moving, fields};
+        constexpr std::array<int, 5> kPageOf{0, 1, 3, 4, 2};  // (並びの番号 -> 覚える番号。前の版の 2 = 独自データの欄のまま)
         const std::wstring cutTip = Tr(L"絵の元 (画像) を足す・消す、タイルの大きさ・余白・間"), tilesTip = Tr(L"タイルごとの当たりの形 (絵の上に塗る)・名前・タグ・独自データ"),
                            fieldsTip = Tr(L"タイルに持たせる値の名前と種類 (かたさ・移動コスト など)"),
-                           autoTip = Tr(L"まわりを見て絵を選ぶ組 (3x3・2x2 の角・辺) と、タイルの印");
-        const std::array<std::wstring_view, 4> tips{cutTip, tilesTip, autoTip, fieldsTip};
+                           autoTip = Tr(L"まわりを見て絵を選ぶ組 (3x3・2x2 の角・辺) と、タイルの印"),
+                           movingTip = Tr(L"コマの並びをなぞって、水や旗のような動くタイルを作る");
+        const std::array<std::wstring_view, 5> tips{cutTip, tilesTip, autoTip, movingTip, fieldsTip};
         int shownPage = 0;
         for (size_t i = 0; i < kPageOf.size(); ++i) {
             if (kPageOf[i] == brush.state.tilesetPage) shownPage = static_cast<int>(i);
@@ -259,6 +261,8 @@ private:
             DrawFields(c, body, host, ref, set);
         } else if (brush.state.tilesetPage == 3) {
             DrawAuto(c, body, host, ref, set);
+        } else if (brush.state.tilesetPage == 4) {
+            DrawMotion(c, body, host, ref, set);
         } else {
             DrawCut(c, body, host, ref, set);
         }
@@ -492,14 +496,7 @@ private:
             const game_x_2d::Image2D* img = images_.Get(c, src.image, host.host);
             const Rect square{r.Right() - pointsW, r.y, pointsW, pointsW};
             if (!pointsGrab_) points_ = tileCopy_.points;
-            Rect part{};
-            if (img && img->bitmap) {
-                const space2d::PixelRect px = space2d::GridCellOf(img->width, img->height, tilemap::CutOf(src), sel.column, sel.row);
-                const D2D1_SIZE_U bpx = img->bitmap->GetPixelSize();
-                const float kx = img->width > 0 ? static_cast<float>(bpx.width) / static_cast<float>(img->width) : 1.f;
-                const float ky = img->height > 0 ? static_cast<float>(bpx.height) / static_cast<float>(img->height) : 1.f;
-                part = {static_cast<float>(px.x) * kx, static_cast<float>(px.y) * ky, static_cast<float>(px.w) * kx, static_cast<float>(px.h) * ky};
-            }
+            const Rect part = img ? TileBitmapRect(*img, src, sel.column, sel.row) : Rect{};
             const std::vector<Vec2> outline = tilemap::ConvexHull(points_);
             const bool done = w::ShapePoints(c, "tiles_points", square, img ? img->bitmap : nullptr, part, src.crisp || (img && img->sharp), outline, points_);
             pointsGrab_ = c.In().down[0] && (pointsGrab_ || c.IsHovered(square)) && !done;
@@ -740,6 +737,121 @@ private:
         if (done && canEdit) PaintBits(host, ref, *autoSet, src->id, hits, brush.state.editKind);
     }
 
+    // 動くタイル: コマの並びをなぞって「動くタイルにする」。そのコマを押すと、名前・速さ・繰り返し・見本。
+    void DrawMotion(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::Tileset& set) {
+        const bool canEdit = !host.playing;
+        if (set.sources.empty()) {
+            Note(c, r, Tr(L"「切り方」で絵の元を足して、画像を入れてください。"));
+            return;
+        }
+        const float y = SourceBar(c, {r.x, r.y, r.w, kRow}, "tiles_motion_source", set, editSource_);
+        const tilemap::TileSource* src = tilemap::FindSource(set, editSource_);
+        if (!src) return;
+        if (editSource_ != motionSource_) {
+            motionSource_ = editSource_;
+            motionSel_ = {};
+        }
+        // 選んでいる動くタイル: 1 マスを押したとき、そのタイルが 1 枚目か、どれかのコマならその動くタイル。
+        const tilemap::TileInfo* chosen = nullptr;
+        if (motionSel_.width == 1 && motionSel_.height == 1) {
+            const int packed = tilemap::PackFrame(motionSel_.column, motionSel_.row);
+            for (const tilemap::TileInfo& info : set.tiles) {
+                if (info.source != src->id || info.motion.frames.empty()) continue;
+                if (info.column == motionSel_.column && info.row == motionSel_.row) {
+                    chosen = &info;
+                    break;
+                }
+                if (!chosen && std::find(info.motion.frames.begin(), info.motion.frames.end(), packed) != info.motion.frames.end()) chosen = &info;
+            }
+        }
+        std::vector<w::TileMark> marks;
+        for (const tilemap::TileInfo& info : set.tiles) {
+            if (info.source != src->id) continue;
+            for (const int f : info.motion.frames) {
+                marks.push_back({tilemap::FrameColumn(f), tilemap::FrameRow(f), {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, theme::Accent.Alpha(&info == chosen ? 0.45f : 0.18f)});
+            }
+        }
+        const float below = chosen ? 2 * (kRow + 4) + w::kPartButtonH : kRow + 30;
+        const Rect view{r.x, y, r.w, std::max(r.Bottom() - y - below - kGap, 40.f)};
+        w::TileSelection sel = motionSel_;
+        if (ImageGrid(c, view, "tiles_motion_grid", host, *src, Brush().state.zoom, sel, true, marks)) {
+            motionSel_ = sel;
+            c.RequestRedraw();
+            return;
+        }
+        float at = view.Bottom() + kGap;
+        const int sourceId = src->id;
+        if (!chosen) {
+            const int count = motionSel_.width * motionSel_.height;
+            if (count >= 2) {
+                const std::wstring make = TrF(L"動くタイルにする ({} コマ)", count);
+                if (w::Button(c, "tiles_motion_make", {r.x, at, w::ButtonWidth(c, make), kRow}, make, w::ButtonKind::Primary, canEdit)) {
+                    const w::TileSelection s = motionSel_;
+                    EditTileset(host, ref, "動くタイルを作る", 0, [&](tilemap::Tileset& t) {
+                        size_t n = 0;
+                        for (const tilemap::TileInfo& i : t.tiles) n += i.motion.frames.empty() ? 0 : 1;
+                        tilemap::TileInfo info = tilemap::TileOrDefault(t, sourceId, s.column, s.row);
+                        info.motion = {};
+                        info.motion.frames = tilemap::FramesOfRect(s.column, s.row, s.width, s.height);
+                        if (info.name.empty()) info.name = TrU8("動くタイル") + " " + std::to_string(n + 1);
+                        tilemap::SetTile(t, std::move(info));
+                    });
+                    motionSel_ = {s.column, s.row, 1, 1};
+                    c.RequestRedraw();
+                }
+                at += kRow + 4;
+            }
+            Note(c, {r.x, at, r.w, r.Bottom() - at}, count >= 2 ? Tr(L"コマは左から右、上の行から順に並びます。置くのは 1 枚目のタイルです。")
+                                                          : Tr(L"コマの並んだ所を横や縦になぞってから「動くタイルにする」。作った物はコマを押すと直せます。"));
+            return;
+        }
+        // 動くタイルの欄: 名前・速さ・繰り返す・見本・外す。
+        const int column = chosen->column, row = chosen->row;
+        auto editPart = [&](const std::string& label, uint64_t merge, const std::function<void(tilemap::TileInfo&)>& change) {
+            EditTileset(host, ref, label, merge, [&](tilemap::Tileset& t) {
+                tilemap::TileInfo info = tilemap::TileOrDefault(t, sourceId, column, row);
+                change(info);
+                tilemap::SetTile(t, std::move(info));
+            });
+        };
+        const float labelW = std::min(110.f, r.w * 0.35f);
+        Label(c, {r.x, at, labelW, kRow}, Tr(L"名前"));
+        std::string name = chosen->name;
+        if (w::TextField(c, "tiles_motion_name", {r.x + labelW, at, r.w - labelW, kRow}, name, {}, canEdit) && canEdit) {
+            editPart("動くタイルの名前を変更", editor::AssetContentCommand::MergeKey("tiles_motion_name"), [&](tilemap::TileInfo& i) { i.name = name; });
+        }
+        at += kRow + 4;
+        Label(c, {r.x, at, labelW, kRow}, Tr(L"1 秒のコマ数"));
+        float speed = chosen->motion.framesPerSecond;
+        const float numberW = std::min(90.f, r.w - labelW);
+        if (w::NumberField(c, "tiles_motion_speed", {r.x + labelW, at, numberW, kRow}, speed, 0.f, 60.f, motionText_) && canEdit) {
+            editPart("動くタイルの速さを変更", editor::AssetContentCommand::MergeKey("tiles_motion_speed"), [&](tilemap::TileInfo& i) { i.motion.framesPerSecond = speed; });
+        }
+        bool loop = chosen->motion.loop;
+        if (w::Checkbox(c, "tiles_motion_loop", {r.x + labelW + numberW + kGap * 2, at + 2, std::max(0.f, r.w - labelW - numberW - kGap * 2), 24}, loop, Tr(L"繰り返す")) &&
+            canEdit) {
+            editPart("動くタイルの繰り返しを変更", 0, [&](tilemap::TileInfo& i) { i.motion.loop = loop; });
+        }
+        at += kRow + 4;
+        // 見本 (繰り返さないものも、見本は繰り返す)。
+        tilemap::TileInfo preview = *chosen;
+        preview.motion.loop = true;
+        tilemap::Tileset one;
+        one.tiles = {preview};
+        const tilemap::TileValue first = tilemap::MakeTile(sourceId, column, row);
+        const tilemap::TileValue now = tilemap::TileMotion(one).At(first, c.Time());
+        const game_x_2d::Image2D* img = images_.Get(c, src->image, host.host);
+        const Rect from = img ? TileBitmapRect(*img, *src, tilemap::ColumnOf(now), tilemap::RowOf(now)) : Rect{};
+        w::PartButton(c, "tiles_motion_preview", {r.x, at, w::kPartButtonW, w::kPartButtonH}, img ? img->bitmap : nullptr, src->crisp || (img && img->sharp), from,
+                      TrF(L"{} コマ", chosen->motion.frames.size()), false);
+        c.RequestAnimation();
+        const std::wstring remove = Tr(L"動きを外す");
+        if (w::Button(c, "tiles_motion_remove", {r.x + w::kPartButtonW + kGap * 2, at + 4, w::ButtonWidth(c, remove), kRow}, remove, w::ButtonKind::Secondary, canEdit)) {
+            editPart("動くタイルの動きを外す", 0, [](tilemap::TileInfo& i) { i.motion = {}; });
+            c.RequestRedraw();
+        }
+    }
+
     // 通った小さなますの印を `kind` (0: 消す) にする (Undo の 1 件)。
     void PaintBits(game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::AutoSet& autoSet, int sourceId,
                    const std::vector<w::TileBitHit>& hits, int kind) {
@@ -843,6 +955,10 @@ private:
     inspector::State autoInspector_;
     tilemap::Cell anchor_{-1, -1};  // 決まった並びの左上 (最後に押したタイル)
     int anchorSource_ = 0;
+    // 動くタイル
+    int motionSource_ = 0;
+    w::TileSelection motionSel_;
+    std::string motionText_;  // 速さの欄の打っている文字
 };
 
 }  // namespace

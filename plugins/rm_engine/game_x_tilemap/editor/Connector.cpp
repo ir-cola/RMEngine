@@ -5,6 +5,7 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_x_2d/editor/SceneTool2D.h"
 #include "rm_engine/game_x_tilemap/editor/TilePanel.h"
+#include "rm_engine/game_x_tilemap/editor/TilePalettePanel.h"
 #include "rm_engine/game_x_tilemap/editor/TileTool.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -42,6 +43,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // パネル「タイル」: パレットとタイルセットの編集。
     static const game_production::ViewPanelInfo kPanel{"tiles", editor::TrKey(L"タイル"), &CreateTilePanel};
     registry.Contribute(game_production::kViewPanelPoint, kPanel);
+    // パネル「タイルパレット」: 置く物を大きな絵で並べて選ぶ。
+    static const game_production::ViewPanelInfo kPalette{"tile_palette", editor::TrKey(L"タイルパレット"), &CreateTilePalettePanel};
+    registry.Contribute(game_production::kViewPanelPoint, kPalette);
     // 2D のシーンビューの塗る道具 (タイルの層を選んでいるときだけ出る)。
     static const game_x_2d::SceneTool2DInfo kTool{&CreateTileTool};
     registry.Contribute(game_x_2d::kSceneTool2DPoint, kTool);

@@ -256,7 +256,8 @@ int ApiSaveWriteWorld(void* ctx, const char* slot) {
         if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneIds.size()) name.id = w.sceneIds[static_cast<size_t>(w.sceneIndex)];
         const std::vector<std::string> placement = w.registry ? PlacementTypes(*w.registry) : std::vector<std::string>{};
         // (このフレームの終わりに消える物は入れない: Destroy した物はもう無い物)
-        const json::Value world = CaptureWorld(*w.scene, w.sceneBase, placement, name, w.destroyAsked);
+        const std::vector<const WorldSavePartInfo*> parts = w.registry ? WorldSaveParts(*w.registry) : std::vector<const WorldSavePartInfo*>{};
+        const json::Value world = CaptureWorld(*w.scene, w.sceneBase, placement, name, w.destroyAsked, parts, &w.sceneBaselines);
         if (WriteSave(w.globals, w.saveFolder, s, &why, &world)) return 1;
     }
     if (w.log) w.log(1, std::format("Save::WriteWorld(\"{}\"): 書けませんでした: {}", s, why));
@@ -1493,10 +1494,12 @@ SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& r
     next.SetSettingTypes(playing.SettingTypes());
     if (!load(static_cast<size_t>(asked), next, error)) return SceneSwitch::Failed;
     const int base = next.NextId();  // (読んだまま: 世界のセーブが作り直す物は、ゲームの中で作った物)
+    const std::vector<const WorldSavePartInfo*> parts = world.registry ? WorldSaveParts(*world.registry) : std::vector<const WorldSavePartInfo*>{};
+    json::Value baselines = WorldBaselines(next, parts);  // (セーブを当てる前の、読んだままの印)
     if (!savedWorld.IsNull()) {
         if (savedWorldScene == asked) {
             reflect::Warnings warnings;
-            const WorldApplied done = ApplyWorld(next, savedWorld, world.prefab, warnings);
+            const WorldApplied done = ApplyWorld(next, savedWorld, world.prefab, warnings, parts);
             if (world.log) {
                 for (const std::string& m : warnings) world.log(1, "世界のセーブ: " + m);
                 world.log(0, std::format("セーブした世界を読みました: 値を戻した物 {} 個・作り直した物 {} 個・消した物 {} 個", done.restored, done.made,
@@ -1514,8 +1517,14 @@ SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& r
     world.worldAsked = json::Value();
     world.worldAskedScene = -1;
     world.sceneBase = base;
+    world.sceneBaselines = std::move(baselines);
     world.scene = &playing;
     return SceneSwitch::Switched;
+}
+
+void NoteSceneLoaded(ScriptWorld& world, const Scene& scene) {
+    world.sceneBase = scene.NextId();  // (これ以上の id はゲームの中で作った物)
+    world.sceneBaselines = WorldBaselines(scene, world.registry ? WorldSaveParts(*world.registry) : std::vector<const WorldSavePartInfo*>{});
 }
 
 void ScriptRunner::Reset() {

@@ -25,19 +25,20 @@ using game_x_2d::SceneTool2DButton;
 using game_x_2d::SceneTool2DFrame;
 using tilemap::Cell;
 
-enum Mode { kPen = 0, kRect = 1, kFill = 2, kEraser = 3, kPicker = 4, kRandom = 5 };
+enum Mode { kPen = 0, kRect = 1, kFill = 2, kEraser = 3, kPicker = 4, kRandom = 5, kPreview = 6 };
 enum class Action { Paint, Erase, Rect, EraseRect, Fill, Pick };
 
 constexpr size_t kMaxGhostCells = 4096;  // 置く前の絵を描くマスの数の上限 (それより大きい四角は枠だけ)
 constexpr uint32_t kRandomSeed = 0x7A11;
 
-const std::array<SceneTool2DButton, 6> kButtons{{
+const std::array<SceneTool2DButton, 7> kButtons{{
     {w::Icon::Brush, editor::TrKey(L"筆 (B): クリック・ドラッグで、パネル「タイル」で選んだタイルや種類を塗る。Shift を押しながらで消す・Alt でスポイト。X / Y で反転・Z で回す"), ui::Key::B},
     {w::Icon::TileRect, editor::TrKey(L"四角 (U): ドラッグした四角を、選んだタイルで敷き詰める。Shift を押しながらで枠だけ"), ui::Key::U},
     {w::Icon::Fill, editor::TrKey(L"塗りつぶし (G): 同じタイル (オートタイルは同じ種類) でつながったマスを塗る。Shift を押しながらで消す"), ui::Key::G},
     {w::Icon::Eraser, editor::TrKey(L"消しゴム: クリック・ドラッグでマスを空にする"), ui::Key::None},
     {w::Icon::Picker, editor::TrKey(L"スポイト (I): マスのタイルを取る。ドラッグして四角に取るとスタンプ"), ui::Key::I},
     {w::Icon::Dice, editor::TrKey(L"ランダム: パレットで選んだタイルから、重みで 1 つずつ選んで塗る (入り切り)"), ui::Key::None, true},
+    {w::Icon::Play, editor::TrKey(L"動かして見る: 止まっている間も、動くタイルを動かす (入り切り)"), ui::Key::None, true},
 }};
 
 space2d::ScreenRect ScreenOf(const ui::Rect& r) { return {r.x, r.y, r.w, r.h}; }
@@ -73,12 +74,20 @@ Source SourceOf(const std::string& tileset, const tilemap::Tileset* set) {
 
 class TileTool final : public game_x_2d::SceneTool2D {
 public:
-    bool Available(const game_production::SceneViewHost& host) const override { return !host.playing && TargetLayer(host) != 0; }
+    bool Available(const game_production::SceneViewHost& host) const override { return TargetLayer(host) != 0; }
+    bool WorksWhilePlaying() const override { return true; }  // 遊びながら置く (■ で消える)
+    bool AnimatesPreview() const override { return Brush().state.preview; }
+    std::optional<int> Requested() override {
+        if (!Brush().wantPen) return std::nullopt;
+        Brush().wantPen = false;
+        return kPen;
+    }
     std::span<const SceneTool2DButton> Buttons() const override { return kButtons; }
     bool Busy() const override { return drag_; }
-    bool IsOn(int button) const override { return button == kRandom && Brush().state.random; }
+    bool IsOn(int button) const override { return (button == kRandom && Brush().state.random) || (button == kPreview && Brush().state.preview); }
     void Toggle(int button) override {
         if (button == kRandom) Brush().state.random = !Brush().state.random;
+        if (button == kPreview) Brush().state.preview = !Brush().state.preview;
     }
 
     void Input(const SceneTool2DFrame& f, int mode) override {
@@ -86,6 +95,10 @@ public:
         const ui::Input& in = f.c.In();
         if (!Locate(f)) {
             if (drag_) Cancel(host);
+            return;
+        }
+        if (drag_ && host.playing != playing_) {  // (ドラッグの途中で ■ / ▶: 書き先が変わった)
+            Reset();
             return;
         }
         if (!drag_) {
@@ -205,8 +218,11 @@ private:
 
     void Begin(const SceneTool2DFrame& f, int mode, bool shift, bool alt) {
         game_production::SceneViewHost& host = f.host;
-        if (!host.component) return;
-        resolve_ = host.component(layerEntity_, reflect::TypeOf<TileLayer>().name);
+        // Play 中: 動いているコピーに書く (■ で消える。Undo には積まない)。
+        playing_ = host.playing;
+        const auto& component = playing_ ? host.playComponent : host.component;
+        if (!component) return;
+        resolve_ = component(layerEntity_, reflect::TypeOf<TileLayer>().name);
         const reflect::EditTarget t = resolve_ ? resolve_() : reflect::EditTarget{};
         if (!t.object) return;
         const auto& layer = *static_cast<const TileLayer*>(t.object);
@@ -350,7 +366,10 @@ private:
             std::string before = tilemap::ChunkCells(before_, key.first, key.second);
             if (before != text) changes.push_back({key.first, key.second, std::move(before), text});
         }
-        if (!changes.empty()) {
+        if (!changes.empty() && playing_) {
+            if (!toldPlaying_) log::Info("タイル: Play 中に置いたタイルは、■ で止めると消えます");
+            toldPlaying_ = true;
+        } else if (!changes.empty()) {
             const char* label = action_ == Action::Erase || action_ == Action::EraseRect ? "タイルを消す"
                                 : action_ == Action::Rect ? "タイルを四角に塗る"
                                 : action_ == Action::Fill ? "タイルを塗りつぶす"
@@ -406,15 +425,12 @@ private:
         const tilemap::TileSource* src = tilemap::FindSource(set, tilemap::SourceOf(v));
         const game_x_2d::Image2D* img = src ? f.images(src->image) : nullptr;
         if (!img || !img->bitmap) return;
-        const D2D1_SIZE_U px = img->bitmap->GetPixelSize();
-        const uint32_t fw = img->width > 0 ? img->width : px.width, fh = img->height > 0 ? img->height : px.height;
-        const space2d::PixelRect r = space2d::GridCellOf(fw, fh, tilemap::CutOf(*src), tilemap::ColumnOf(v), tilemap::RowOf(v));
-        if (r.w == 0 || r.h == 0) return;
-        const double kx = fw > 0 ? static_cast<double>(px.width) / fw : 1.0, ky = fh > 0 ? static_cast<double>(px.height) / fh : 1.0;
+        const ui::Rect from = TileBitmapRect(*img, *src, tilemap::ColumnOf(v), tilemap::RowOf(v));
+        if (from.w <= 0 || from.h <= 0) return;
         space2d::SpriteDraw d;
         d.image = img->bitmap;
-        d.part = {static_cast<uint32_t>(std::lround(r.x * kx)), static_cast<uint32_t>(std::lround(r.y * ky)),
-                  std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(r.w * kx))), std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(r.h * ky)))};
+        d.part = {static_cast<uint32_t>(std::lround(from.x)), static_cast<uint32_t>(std::lround(from.y)),
+                  std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(from.w))), std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(from.h)))};
         // 向き: 斜め (x と y の入れ替え) は回転と反転で表す (画像の向き: 斜め → 左右 → 上下)。
         float turn = 0;
         bool fx = (v & tilemap::kFlipX) != 0, fy = (v & tilemap::kFlipY) != 0;
@@ -441,6 +457,7 @@ private:
     space2d::Mat3 world_;
     // ドラッグ
     bool drag_ = false;
+    bool playing_ = false, toldPlaying_ = false;
     Action action_ = Action::Paint;
     bool rectOutline_ = false;
     Cell start_, last_;

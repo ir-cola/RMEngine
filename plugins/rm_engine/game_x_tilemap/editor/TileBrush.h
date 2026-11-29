@@ -7,6 +7,8 @@
 
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/game_x_2d/runtime/World2D.h"
+#include "ui/Types.h"
 #include "rm_engine/tilemap/runtime/TilePaint.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
@@ -34,11 +36,14 @@ struct TileBrushState {
     // オートタイルの印を塗るページ: 選んでいる組と種類 (0: 印を消す)
     RM_PROPERTY() int editSet = 0;
     RM_PROPERTY() int editKind = 1;
+    // 止まっている間も、動くタイルを動かして見せる (シーンビューの帯の「動かして見る」)。
+    RM_PROPERTY() bool preview = false;
 };
 
 struct TileBrush {
     TileBrushState state;
     tilemap::Stamp picked;  // スポイトで取ったもの (空でなければ、パレットの選択より先に使う)
+    bool wantPen = false;   // パネル「タイルパレット」で選んだ: シーンビューの道具を筆に切り替える
     // 今塗るもの (選んだタイルセット `tileset` のもの。違うタイルセットの層には塗らない: 空)。
     tilemap::Stamp Current(const std::string& tileset) const;
 };
@@ -60,6 +65,9 @@ private:
     };
     std::unordered_map<std::string, Entry> entries_;
 };
+
+// 絵の元 `src` の画像 `img` の中の、列 `column`・行 `row` のタイルの四角 (ビットマップのピクセル。外なら空)。
+ui::Rect TileBitmapRect(const game_x_2d::Image2D& img, const tilemap::TileSource& src, int column, int row);
 
 // 塗る層: 選択の中の、最後に選んだ「タイルの層」のエンティティ (0: 無い)。
 int TargetLayer(const game_production::SceneViewHost& host);

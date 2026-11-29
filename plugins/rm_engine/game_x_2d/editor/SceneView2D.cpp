@@ -277,8 +277,11 @@ private:
         }
         host_ = &host;
         shown_.assign(tools_.size(), false);
-        for (size_t t = 0; t < tools_.size(); ++t) shown_[t] = !host.playing && tools_[t]->Available(host);
+        for (size_t t = 0; t < tools_.size(); ++t) shown_[t] = (!host.playing || tools_[t]->WorksWhilePlaying()) && tools_[t]->Available(host);
         if (active_ && !shown_[*active_]) StopTool();
+        for (size_t t = 0; t < tools_.size(); ++t) {  // パネルが頼んだ道具 (部品を選んだら筆に)
+            if (const std::optional<int> mode = tools_[t]->Requested(); mode && shown_[t]) StartTool(t, *mode);
+        }
     }
     // 帯の道具のボタンの幅 (0: なし)。
     float ExtraWidth(const game_production::SceneViewHost& host) const {
@@ -748,6 +751,9 @@ private:
             lines_.push_back({{0, a.y}, {0, b.y}, theme::AxisY().Alpha(0.8f), 1.f});
         }
         // スプライトと、ほかのプラグインの描く物 (タイルの層) を 1 本の列で前後に並べる (World2D の 1 か所)。
+        // 自分で動く絵: Play 中はゲームの時間。止まっているときは「動かして見る」を入れたときだけ。
+        bool preview = false;
+        for (const auto& t : tools_) preview = preview || t->AnimatesPreview();
         const WorldDraw2DFrame wf{.scene = host.scene,
                                   .placed = placed_,
                                   .dc = c.P().DC(),
@@ -757,14 +763,21 @@ private:
                                   .camera = view,
                                   .viewport = sr,
                                   .game = game,
-                                  .time = now_};
+                                  .time = now_,
+                                  .animate = host.playing || preview,
+                                  .animTime = host.playing ? host.playTime : now_};
         CollectDraws(wf, drawers_.All(), drawn_);
+        if (wf.animate && !host.playing) {
+            for (const auto& d : drawers_.All()) {
+                if (d->Animating()) c.RequestAnimation();
+            }
+        }
         std::unordered_set<int> drew;  // 描く物のあるエンティティ (印の輪を出さない)
         for (const Drawn2D& d : drawn_) {
             sprites_.push_back(d.draw);
             drew.insert(d.entity);
         }
-        if (!game && active_ && !host.playing) {  // 道具の置く前の絵とマスの枠 (全部の物の上)
+        if (!game && active_) {  // 道具の置く前の絵とマスの枠 (全部の物の上)
             const SceneTool2DFrame tf{c, r, host, state_.camera, placed_, toolImages_, c.IsHovered(r)};
             tools_[*active_]->Draw(tf, mode_, sprites_, overlay_);
         }

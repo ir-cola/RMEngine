@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.54",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "動くタイル: タイルセットでコマの並びをなぞって「動くタイルにする」と、置くだけで水や旗が動きます。止まっている間はシーンビューの帯の ▶ で動かして見られます",
+          "en": "Animated tiles: drag over a run of frames on the tileset and press Make animated, then water and flags move wherever you place them. While stopped, the Scene view's bar button previews the motion"
+        },
+        {
+          "ja": "タブ「タイルパレット」: 動くタイル・オートタイルの種類・名前を付けたタイルを大きな絵で並べ、選ぶと筆になります",
+          "en": "Tile palette tab: animated tiles, autotile kinds and named tiles as big pictures; picking one switches to the brush"
+        },
+        {
+          "ja": "遊びながら置けます (再生中もシーンビューで塗れます。■ で止めると消えます)。スクリプトの RMTilemap.h でタイルを読み書きでき、層に「セーブする」を付けると変えた区画だけが世界のセーブに残ります",
+          "en": "Paint while playing (the Scene view works during Play; ■ discards it). Scripts read and write tiles with RMTilemap.h, and layers with a Saveable component keep only changed chunks in world saves"
+        }
+      ]
+    },
+    {
       "version": "0.0.53",
       "date": "2026-11-29",
       "items": [

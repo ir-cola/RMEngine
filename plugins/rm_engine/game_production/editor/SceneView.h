@@ -48,6 +48,11 @@ struct SceneViewHost {
     // Play 中のゲームの時間の進む速さ (rm::SetTimeScale。一時停止中は 0): 絵の中で自分で動くもの
     // (パーティクル) は、絵の時間にこれをかけた分だけ動く。
     float timeScale = 1;
+    // Play 中のゲームの時間 (秒。rm::Time): 自分で動く絵 (動くタイル) の今のコマ。
+    double playTime = 0;
+    // Play 中のコピーの部品がある場所 (`component` はいつも編集するシーン)。Play 中に置いたタイルのように、
+    // ■ で消える書き換えに使う。Undo には積まない。
+    std::function<std::function<reflect::EditTarget()>(int id, const std::string& type)> playComponent;
     // ゲームビュー: ゲームの絵だけ - グリッド・ツール・選択なし。ゲームのカメラ (`camera`) を通して見え、
     // その後ろにはゲーム設定の 背景の色 が出る (カメラが自分の色を持つときは除く)。
     bool game = false;

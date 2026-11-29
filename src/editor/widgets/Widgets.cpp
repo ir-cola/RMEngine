@@ -1539,6 +1539,31 @@ FrameStripResult FrameStrip(ui::Context& c, std::string_view idStr, const Rect& 
     return out;
 }
 
+bool PartButton(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap* bitmap, bool crisp, const Rect& source,
+                std::wstring_view name, bool selected, bool* hovered) {
+    auto& p = c.P();
+    const auto b = c.ButtonBehavior(c.MakeId(idStr), r);
+    if (hovered) *hovered = b.hovered;
+    if (b.hovered) c.SetCursor(ui::Cursor::Hand);
+    const float side = std::max(0.f, std::min(r.w - 4, r.h - 18));
+    const Rect box{r.x + (r.w - side) * 0.5f, r.y, side, side};
+    p.FillRect(box, theme::ThumbnailBack());
+    if (bitmap && source.w > 0 && source.h > 0) {
+        const float k = std::min(box.w / source.w, box.h / source.h);
+        p.ImagePart(bitmap, {box.x + (box.w - source.w * k) * 0.5f, box.y + (box.h - source.h * k) * 0.5f, source.w * k, source.h * k}, source, crisp);
+    }
+    p.StrokeRect(box, selected ? theme::Accent : b.hovered ? theme::TextDim : theme::Border, selected ? 2.f : 1.f);
+    ui::TextStyle ts;
+    ts.size = 11;
+    ts.color = selected ? theme::Text : theme::TextDim;
+    ts.h = ui::HAlign::Center;
+    const Rect label{r.x, box.Bottom() + 2, r.w, 15};
+    p.PushClip(label);
+    p.Text(label, name, ts);
+    p.PopClip();
+    return b.clicked;
+}
+
 bool TileBits(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap* bitmap, bool crisp, const TileGridCut& cut,
               std::span<const TileMark> marks, int parts, std::vector<TileBitHit>& hits) {
     TileSelection none;

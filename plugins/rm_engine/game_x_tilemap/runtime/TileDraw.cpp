@@ -5,6 +5,7 @@
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/space2d/runtime/View2D.h"
+#include "rm_engine/tilemap/runtime/TileAnim.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
 #include <d2d1_3.h>
@@ -41,7 +42,14 @@ struct Batch {
     uint32_t fileW = 0, fileH = 0;
     Vec2 cellSize{1, 1};
     Color color;
+    int version = 0;  // タイルセットの版
     bool used = false;
+    // 動くタイル: 束の中の番号・マスの値・今見せているコマの値。
+    struct Moving {
+        UINT32 sprite = 0;
+        TileValue value = 0, shown = 0;
+    };
+    std::vector<Moving> moving;
 };
 
 // 区画の文字を広げたもの (クリックで選ぶ・束を作る)。
@@ -63,6 +71,8 @@ struct TilesetCache {
     bool looked = false;
     double lookedAt = 0;
     bool readOnce = false;  // (読めたことを 1 度だけコンソールに)
+    int version = 0;        // 中身が変わるたびに増える (束を作り直す)
+    tilemap::TileMotion motion;
 };
 
 constexpr double kTilesetLookSeconds = 0.25;  // タイルセットの中身を読み直す間 (パネルで切り方を変えるとすぐ付いてくる)
@@ -94,6 +104,7 @@ public:
             for (auto& [id, layer] : layers_) layer.batches.clear();
         }
         for (auto& [id, layer] : layers_) layer.used = false;
+        animating_ = false;
         for (const Placed2D& p : f.placed) {
             const TileLayer* layer = LayerOf(f.scene, p.id);
             if (!layer || (f.game && !p.active)) continue;  // オフ: ゲームには出ない
@@ -103,6 +114,8 @@ public:
         }
         std::erase_if(layers_, [](const auto& kv) { return !kv.second.used; });
     }
+
+    bool Animating() const override { return animating_; }
 
     bool Covers(const game_production::Scene& scene, std::span<const Placed2D> placed, int entity, Vec2 world) override {
         const TileLayer* layer = LayerOf(scene, entity);
@@ -130,10 +143,10 @@ private:
         return d;
     }
 
-    const tilemap::Tileset* TilesetOf(const WorldDraw2DFrame& f, const AssetRef& ref) {
+    const TilesetCache* TilesetOf(const WorldDraw2DFrame& f, const AssetRef& ref) {
         if (ref.Empty() || !f.asset) return nullptr;
         TilesetCache& t = tilesets_[ref.guid];
-        if (t.looked && f.time - t.lookedAt < kTilesetLookSeconds && f.time >= t.lookedAt) return t.set ? &*t.set : nullptr;
+        if (t.looked && f.time - t.lookedAt < kTilesetLookSeconds && f.time >= t.lookedAt) return t.set ? &t : nullptr;
         t.looked = true;
         t.lookedAt = f.time;
         const auto bytes = f.asset(ref);
@@ -142,6 +155,7 @@ private:
             t.told = true;
             t.set.reset();
             t.bytes.clear();
+            ++t.version;
             return nullptr;
         }
         if (*bytes != t.bytes || (!t.set && !t.told)) {
@@ -152,13 +166,16 @@ private:
             if (t.set && !t.readOnce) log::Info("タイルの層: タイルセット ({}) を読みました (絵の元 {} 枚)", ref.guid, t.set->sources.size());
             t.readOnce = t.readOnce || t.set.has_value();
             t.told = !t.set;
+            t.motion = t.set ? tilemap::TileMotion(*t.set) : tilemap::TileMotion();
+            ++t.version;
         }
-        return t.set ? &*t.set : nullptr;
+        return t.set ? &t : nullptr;
     }
 
     void DrawLayer(const WorldDraw2DFrame& f, const Placed2D& p, const TileLayer& layer, LayerCache& cache, std::vector<Drawn2D>& out) {
         for (auto& [key, b] : cache.batches) b.used = false;
-        const tilemap::Tileset* set = TilesetOf(f, layer.tileset);
+        const TilesetCache* cached = TilesetOf(f, layer.tileset);
+        const tilemap::Tileset* set = cached ? &*cached->set : nullptr;
         const Vec2 cellSize = GridCellSize(f.scene, p.id);
         // 見えている区画: 画面の 4 隅を層の中へ戻した外接の四角 (回した層でも)。
         std::optional<tilemap::CellRange> visible;
@@ -191,8 +208,10 @@ private:
                     b.used = true;
                     const space2d::GridCut cut = tilemap::CutOf(*src);
                     const bool same = b.batch && b.cells == ch.cells && b.bitmap == img->bitmap && SameCut(b.cut, cut) && b.fileW == img->width &&
-                                      b.fileH == img->height && b.cellSize == cellSize && b.color == color;
-                    if (!same && !Build(b, d.values, {ch.x, ch.y}, sourceId, *img, cut, cellSize, color)) continue;
+                                      b.fileH == img->height && b.cellSize == cellSize && b.color == color && b.version == cached->version;
+                    if (!same && !Build(b, d.values, {ch.x, ch.y}, sourceId, *img, cut, cellSize, color, cached->motion)) continue;
+                    if (!b.moving.empty()) Animate(f, b, *img, cut, cached->motion);
+                    b.version = cached->version;
                     b.cells = ch.cells;
                     b.bitmap = img->bitmap;
                     b.cut = cut;
@@ -220,15 +239,13 @@ private:
 
     // 区画 `chunk` の、絵の元 `sourceId` のマスの束を作り直す。
     bool Build(Batch& b, const std::vector<TileValue>& values, Cell chunk, int sourceId, const game_x_2d::Image2D& img, const space2d::GridCut& cut,
-               Vec2 cellSize, Color color) {
+               Vec2 cellSize, Color color, const tilemap::TileMotion& motion) {
         if (!b.batch && FAILED(dc3_->CreateSpriteBatch(&b.batch))) {
             b.batch.Reset();
             return false;
         }
         b.batch->Clear();
-        const D2D1_SIZE_U px = img.bitmap->GetPixelSize();
-        const uint32_t fileW = img.width > 0 ? img.width : px.width, fileH = img.height > 0 ? img.height : px.height;
-        const double kx = fileW > 0 ? static_cast<double>(px.width) / fileW : 1.0, ky = fileH > 0 ? static_cast<double>(px.height) / fileH : 1.0;
+        b.moving.clear();
         std::vector<D2D1_RECT_F> dest;
         std::vector<D2D1_RECT_U> source;
         std::vector<D2D1_COLOR_F> colors;
@@ -237,13 +254,13 @@ private:
         for (int i = 0; i < tilemap::kChunkCells; ++i) {
             const TileValue v = values[static_cast<size_t>(i)];
             if (tilemap::IsEmpty(v) || tilemap::SourceOf(v) != sourceId) continue;
-            const space2d::PixelRect r = space2d::GridCellOf(fileW, fileH, cut, tilemap::ColumnOf(v), tilemap::RowOf(v));
-            if (r.w == 0 || r.h == 0) continue;  // (切り方の外のタイル: 描かない)
+            D2D1_RECT_U from{};
+            if (!SourceRect(img, cut, v, from)) continue;  // (切り方の外のタイル: 描かない)
             const Cell c = tilemap::CellOfIndex(chunk, i);
             const Vec2 lo = tilemap::CellMin(c, cellSize), hi = tilemap::CellMax(c, cellSize);
+            if (motion.Moves(v)) b.moving.push_back({static_cast<UINT32>(dest.size()), v, v});
             dest.push_back(D2D1::RectF(lo.x, -hi.y, hi.x, -lo.y));  // (Y を下に: kFlipY)
-            auto at = [](double v) { return static_cast<UINT32>(std::lround(v)); };
-            source.push_back({at(r.x * kx), at(r.y * ky), at((r.x + r.w) * kx), at((r.y + r.h) * ky)});
+            source.push_back(from);
             colors.push_back({color.r, color.g, color.b, color.a});
             const TileValue flips = tilemap::FlipsOf(v);
             anyFlip = anyFlip || flips != 0;
@@ -256,6 +273,32 @@ private:
         return SUCCEEDED(hr);
     }
 
+    // マスの値 `v` のタイルの、ビットマップの中の四角。切り方の外なら false。
+    static bool SourceRect(const game_x_2d::Image2D& img, const space2d::GridCut& cut, TileValue v, D2D1_RECT_U& out) {
+        const D2D1_SIZE_U px = img.bitmap->GetPixelSize();
+        const uint32_t fileW = img.width > 0 ? img.width : px.width, fileH = img.height > 0 ? img.height : px.height;
+        const double kx = fileW > 0 ? static_cast<double>(px.width) / fileW : 1.0, ky = fileH > 0 ? static_cast<double>(px.height) / fileH : 1.0;
+        const space2d::PixelRect r = space2d::GridCellOf(fileW, fileH, cut, tilemap::ColumnOf(v), tilemap::RowOf(v));
+        if (r.w == 0 || r.h == 0) return false;
+        auto at = [](double x) { return static_cast<UINT32>(std::lround(x)); };
+        out = {at(r.x * kx), at(r.y * ky), at((r.x + r.w) * kx), at((r.y + r.h) * ky)};
+        return true;
+    }
+
+    // 動くタイルを今のコマに差し替える (止まった絵では元のタイルに戻す)。
+    void Animate(const WorldDraw2DFrame& f, Batch& b, const game_x_2d::Image2D& img, const space2d::GridCut& cut, const tilemap::TileMotion& motion) {
+        animating_ = animating_ || f.animate;
+        for (Batch::Moving& m : b.moving) {
+            const TileValue want = f.animate ? motion.At(m.value, f.animTime) : m.value;
+            if (want == m.shown) continue;
+            D2D1_RECT_U from{};
+            if (!SourceRect(img, cut, want, from)) continue;
+            b.batch->SetSprites(m.sprite, 1, nullptr, &from);
+            m.shown = want;
+        }
+    }
+
+    bool animating_ = false;
     uint64_t generation_ = 0;
     ID2D1DeviceContext* dc_ = nullptr;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext3> dc3_;

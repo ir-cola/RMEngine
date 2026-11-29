@@ -4,7 +4,8 @@
 // タイルごとの情報・オートタイルの組 …) は捨てずに書き戻す (憲法 6)。設計: docs/TILEMAP.md 3-1。
 //
 //   絵の元 (TileSource)   番号 (1〜255。並べ替えても消しても変わらない)・画像・タイルの幅 / 高さ・余白・間
-//   タイル (TileInfo)      既定と違うタイルだけ (まばら): 名前・当たりの形・タグ・独自データの値 (段階 2)
+//   タイル (TileInfo)      既定と違うタイルだけ (まばら): 名前・当たりの形・タグ・独自データの値 (段階 2)・
+//                          オートタイルの印 (段階 3)・動き (段階 4: コマのクリップ。TileAnim.h)
 //   独自データの欄         名前・種類 (真偽 / 整数 / 数 / 文字)・既定値。値はタイルの `data` に名前で持つ
 //
 // タイルの見分けは「絵の元の番号・列・行」(TileCell.h)。画像を右や下に広げても番号がずれない。
@@ -14,6 +15,7 @@
 #include "core/reflect/Data.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
+#include "rm_engine/space2d/runtime/FrameClip.h"
 
 #include <optional>
 #include <string>
@@ -114,6 +116,8 @@ struct TileInfo {
     RM_PROPERTY() int autoSet = 0;
     RM_PROPERTY() int autoKind = 0;
     RM_PROPERTY() std::vector<int> peering;
+    // 動くタイル: コマの並び (同じ絵の元の中の場所。TileAnim.h の PackFrame)・速さ・繰り返し。空なら動かない。
+    RM_PROPERTY() space2d::FrameClip motion;
 };
 
 RM_STRUCT(Label="タイルセット")

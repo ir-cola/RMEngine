@@ -69,6 +69,10 @@ struct WorldDraw2DFrame {
     bool game = false;  // ゲームの絵 (ゲームビュー・書き出したゲーム): 有効でない物は描かない (シーンビュー: 薄く)
     // 時計 (秒。増えるだけ): アセットの中身を読み直す間を空けるため (毎フレームはファイルを読まない)。
     double time = 0;
+    // 自分で動く絵 (動くタイル): `animate` なら時刻 `animTime` の形で描く (ゲーム: ゲームの時間。編集中の
+    // シーンビュー: 道具の「動かして見る」を入れたときだけ)。false: 止まった絵。
+    bool animate = false;
+    double animTime = 0;
 };
 
 // 描く物 1 つ。`key` はスプライトと同じ前後の順。
@@ -88,6 +92,8 @@ public:
         (void)scene, (void)placed, (void)entity, (void)world;
         return false;
     }
+    // 直前の Collect で、時間とともに変わる物を描いたか (エディターは描き直しを続ける)。
+    virtual bool Animating() const { return false; }
 };
 
 struct WorldDraw2DInfo {

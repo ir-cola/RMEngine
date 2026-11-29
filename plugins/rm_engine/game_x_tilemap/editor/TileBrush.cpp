@@ -3,6 +3,9 @@
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
+#include "rm_engine/space2d/runtime/Atlas.h"
+
+#include <d2d1.h>
 
 namespace rm::game_x_tilemap {
 
@@ -49,6 +52,16 @@ const tilemap::Tileset* TilesetReader::Get(editor::SoftwareHost& host, const Ass
 
 void TilesetReader::Invalidate() {
     for (auto& [guid, e] : entries_) e.lookedAt = -1;
+}
+
+ui::Rect TileBitmapRect(const game_x_2d::Image2D& img, const tilemap::TileSource& src, int column, int row) {
+    if (!img.bitmap) return {};
+    const D2D1_SIZE_U px = img.bitmap->GetPixelSize();
+    const uint32_t fw = img.width > 0 ? img.width : px.width, fh = img.height > 0 ? img.height : px.height;
+    const space2d::PixelRect r = space2d::GridCellOf(fw, fh, tilemap::CutOf(src), column, row);
+    if (r.w == 0 || r.h == 0 || fw == 0 || fh == 0) return {};
+    const float kx = static_cast<float>(px.width) / static_cast<float>(fw), ky = static_cast<float>(px.height) / static_cast<float>(fh);
+    return {static_cast<float>(r.x) * kx, static_cast<float>(r.y) * ky, static_cast<float>(r.w) * kx, static_cast<float>(r.h) * ky};
 }
 
 int TargetLayer(const game_production::SceneViewHost& host) {

@@ -263,7 +263,18 @@ bool WriteSave(GlobalStore& store, const fs::path& folder, std::string_view slot
     if (world) {
         // 前の "world" に重ねる: このバージョンが知らないキーは残る (憲法 6)。
         json::Value w = doc.Get(kWorldSaveKey).IsObject() ? doc.Get(kWorldSaveKey) : json::Value::MakeObject();
-        for (const auto& [key, value] : world->Members()) w.Set(key, value);
+        for (const auto& [key, value] : world->Members()) {
+            if (key == "parts" && value.IsObject()) {  // 口ごとに重ねる (入っていないプラグインの分は残る。null: 消す)
+                json::Value parts = w.Get("parts").IsObject() ? w.Get("parts") : json::Value::MakeObject();
+                for (const auto& [name, data] : value.Members()) {
+                    if (data.IsNull()) parts.Erase(name);
+                    else parts.Set(name, data);
+                }
+                w.Set("parts", std::move(parts));
+                continue;
+            }
+            w.Set(key, value);
+        }
         doc.Set(kWorldSaveKey, std::move(w));
     }
     return platform::WriteFileAtomic(file, json::Write(doc), why);

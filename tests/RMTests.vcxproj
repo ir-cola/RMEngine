@@ -291,6 +291,8 @@
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TilePaint.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileLayer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\ScriptTilemap.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileSave.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\World2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_tilemap\</ObjectFileName>
@@ -301,6 +303,7 @@
       <ObjectFileName>$(IntDir)tilemap_x_navigation\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAuto.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAnim.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileColliders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tilemap_x_physics\</ObjectFileName>

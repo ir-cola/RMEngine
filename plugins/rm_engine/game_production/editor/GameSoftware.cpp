@@ -1212,7 +1212,8 @@ private:
         world.quitAsked = false;
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
-        world.sceneBase = playScene_->NextId();  // (世界のセーブ: これ以上の id は Play の中で作った物)
+        world.registry = &host_.Registry();
+        NoteSceneLoaded(world, *playScene_);  // 世界のセーブ: これ以上の id は Play の中で作った物・口の印
         scripts_.StartInput();
         for (size_t i = 0; i < playScenes_.size(); ++i) {
             world.sceneNames.push_back(SceneTitle(playScenes_[i]));
@@ -1221,6 +1222,7 @@ private:
         }
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
+        scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
         settingsBeforePlay_ = reflect::Save(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
         ResetGlobals(true);  // すべてのグローバル変数が 初めの値 に。rm::Save は Library/Saves へ
         {
@@ -1664,6 +1666,8 @@ private:
                         [this](int id, const std::string& type) { return ResolveComponent(id, type); }};
         h.playing = Running();
         h.timeScale = play_ == PlayState::Playing ? scripts_.World().timeScale : Running() ? 0.f : 1.f;
+        h.playTime = Running() ? scripts_.World().time : 0;
+        h.playComponent = [this](int id, const std::string& type) { return ResolveComponent(id, type, 0, true); };
         h.game = game;
         h.background = settings_.clearColor;
         h.camera = Running() ? runner_.Camera() : SceneCamera(scene_, cameraTypes_, settings_.startCamera.id);  // Play 中: システムが残したとおりに
