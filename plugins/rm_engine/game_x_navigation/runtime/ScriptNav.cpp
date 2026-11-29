@@ -4,6 +4,7 @@
 #include "rm_engine/game_x_navigation/runtime/ScriptNav.h"
 
 #include "rm_engine/game_x_navigation/runtime/NavWorld.h"
+#include "rm_engine/game_x_navigation/runtime/NavScene.h"
 #include "rm_engine/game_x_navigation/runtime/sdk/RMNavAbi.h"
 
 #include <algorithm>
@@ -26,39 +27,65 @@ bool IsAgent(Scene& s, uint64_t e) {
     const game_production::SceneEntity* en = s.Find(static_cast<int>(e));
     return en && en->FindComponent(reflect::TypeOf<NavAgent>().name);
 }
+bool IsGridAgent(Scene& s, uint64_t e) {
+    if (!IdOk(e)) return false;
+    const game_production::SceneEntity* en = s.Find(static_cast<int>(e));
+    return en && en->FindComponent(reflect::TypeOf<NavGridAgent>().name);
+}
+// 2D の物は、スクリプトの点 (x, y, 使わない) がナビの (x, 0, y)。
+bool FlatEntity(Scene& s, uint64_t e) {
+    const game_production::SceneEntity* en = IdOk(e) ? s.Find(static_cast<int>(e)) : nullptr;
+    return en && IsFlat(*en);
+}
+Vec3 ToScene(bool flat, Vec3 v) { return flat ? Vec3{v.x, v.z, 0} : v; }
 
 int SetDestinationApi(void* ctx, uint64_t e, const float t[3]) {
     Scene* s = SceneOf(ctx);
+    if (s && IsGridAgent(*s, e)) {
+        NavWorldOf(*s).SetGridDestination(static_cast<int>(e), {t[0], t[1]});
+        return 1;
+    }
     if (!s || !IsAgent(*s, e)) return 0;
-    NavWorldOf(*s).SetDestination(static_cast<int>(e), V(t));
+    NavWorldOf(*s).SetDestination(static_cast<int>(e), FlatEntity(*s, e) ? ToNav({t[0], t[1]}) : V(t));
     return 1;
 }
 int StopApi(void* ctx, uint64_t e) {
     Scene* s = SceneOf(ctx);
-    if (!s || !IsAgent(*s, e)) return 0;
+    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e))) return 0;
     NavWorldOf(*s).Stop(static_cast<int>(e));
     return 1;
 }
 int ResumeApi(void* ctx, uint64_t e) {
     Scene* s = SceneOf(ctx);
-    if (!s || !IsAgent(*s, e)) return 0;
+    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e))) return 0;
     NavWorldOf(*s).Resume(static_cast<int>(e));
     return 1;
 }
 int SetSpeedApi(void* ctx, uint64_t e, float speed) {
     Scene* s = SceneOf(ctx);
-    if (!s || !IsAgent(*s, e)) return 0;
+    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e))) return 0;
     NavWorldOf(*s).SetSpeed(static_cast<int>(e), speed);
     return 1;
 }
 int WarpApi(void* ctx, uint64_t e, const float p[3]) {
     Scene* s = SceneOf(ctx);
-    return s && IsAgent(*s, e) && NavWorldOf(*s).Warp(*s, static_cast<int>(e), V(p)) ? 1 : 0;
+    return s && IsAgent(*s, e) && NavWorldOf(*s).Warp(*s, static_cast<int>(e), FlatEntity(*s, e) ? ToNav({p[0], p[1]}) : V(p)) ? 1 : 0;
 }
 int StateApi(void* ctx, uint64_t e, RmNavAgentState* out) {
     Scene* s = SceneOf(ctx);
     if (!s || !out || !IdOk(e)) return 0;
     const NavWorld* w = FindNavWorld(*s);
+    if (const NavWorld::GridAgent* g = w ? w->FindGridAgent(static_cast<int>(e)) : nullptr) {
+        *out = {};
+        out->onMesh = g->placed ? 1 : 0;
+        out->hasPath = g->hasTarget && !g->stopped ? 1 : 0;
+        out->pending = g->hasTarget && g->pending ? 1 : 0;
+        out->arrived = g->arrived ? 1 : 0;
+        out->remaining = g->remaining;
+        out->velocity[0] = out->desired[0] = g->velocity.x;
+        out->velocity[1] = out->desired[1] = g->velocity.y;
+        return 1;
+    }
     const NavWorld::Agent* a = w ? w->FindAgent(static_cast<int>(e)) : nullptr;
     if (!a) return 0;
     out->onMesh = a->index >= 0 && a->view.onMesh ? 1 : 0;
@@ -67,8 +94,8 @@ int StateApi(void* ctx, uint64_t e, RmNavAgentState* out) {
     out->partial = a->hasTarget && (a->view.partial || a->view.target == navigation::AgentView::Target::Failed) ? 1 : 0;
     out->arrived = a->arrived ? 1 : 0;
     out->remaining = a->remaining;
-    Put(out->velocity, a->view.velocity);
-    Put(out->desired, a->view.desired);
+    Put(out->velocity, ToScene(a->flat, a->view.velocity));
+    Put(out->desired, ToScene(a->flat, a->view.desired));
     return 1;
 }
 int FindPathApi(void* ctx, const float a[3], const float b[3], float* out, int max, int* count) {
@@ -143,6 +170,68 @@ constexpr RmNavApi kTable{&SetDestinationApi, &StopApi,        &ResumeApi,      
 
 constexpr RmNavApi2 kTable2{kTable, &CompleteLinkApi, &SetLinkEnabledApi, &SetAreaClosedApi};
 
+// --- 版 3: 2D とマス目 -----------------------------------------------------------------------
+NavWorld::Mesh* FlatMeshAt(void* ctx, Vec3 at) {
+    Scene* s = SceneOf(ctx);
+    NavWorld* w = s ? FindNavWorld(*s) : nullptr;
+    return w ? w->MeshAt(at, 0, true) : nullptr;
+}
+int Put2D(const std::vector<Vec2>& pts, float* out, int max, int* count) {
+    const int n = std::min(static_cast<int>(pts.size()), std::max(0, max));
+    for (int i = 0; i < n && out; ++i) out[i * 2] = pts[static_cast<size_t>(i)].x, out[i * 2 + 1] = pts[static_cast<size_t>(i)].y;
+    if (count) *count = n;
+    return n;
+}
+int FindPath2DApi(void* ctx, const float a[2], const float b[2], float* out, int max, int* count) {
+    if (count) *count = 0;
+    Scene* s = SceneOf(ctx);
+    const NavSettings* settings = s ? s->Setting<NavSettings>() : nullptr;
+    NavWorld::Mesh* m = FlatMeshAt(ctx, ToNav({a[0], a[1]}));
+    if (!m || !settings) return 0;
+    const navigation::NavPath p = m->mesh->FindPath(ToNav({a[0], a[1]}), ToNav({b[0], b[1]}), FindNavWorld(*s)->Filter(*settings));
+    if (!p.Ok()) return 0;
+    std::vector<Vec2> pts;
+    for (const Vec3& q : p.points) pts.push_back(FromNav(q));
+    Put2D(pts, out, max, count);
+    return p.status == navigation::NavPath::Status::Found ? 1 : 2;
+}
+int Raycast2DApi(void* ctx, const float a[2], const float b[2]) {
+    Scene* s = SceneOf(ctx);
+    const NavSettings* settings = s ? s->Setting<NavSettings>() : nullptr;
+    NavWorld::Mesh* m = FlatMeshAt(ctx, ToNav({a[0], a[1]}));
+    return m && settings && m->mesh->Raycast(ToNav({a[0], a[1]}), ToNav({b[0], b[1]}), FindNavWorld(*s)->Filter(*settings)) ? 1 : 0;
+}
+int ClosestPoint2DApi(void* ctx, const float p[2], float out[2]) {
+    NavWorld::Mesh* m = FlatMeshAt(ctx, ToNav({p[0], p[1]}));
+    const auto q = m ? m->mesh->ClosestPoint(ToNav({p[0], p[1]}), {2, 4, 2}) : std::nullopt;
+    if (!q) return 0;
+    out[0] = q->x, out[1] = q->z;
+    return 1;
+}
+int RandomPoint2DApi(void* ctx, const float c[2], float radius, float out[2]) {
+    auto* sw = static_cast<game_production::ScriptWorld*>(ctx);
+    Scene* s = SceneOf(ctx);
+    const NavSettings* settings = s ? s->Setting<NavSettings>() : nullptr;
+    NavWorld::Mesh* m = FlatMeshAt(ctx, ToNav({c[0], c[1]}));
+    if (!m || !settings) return 0;
+    static uint32_t calls = 0;
+    const uint32_t seed = static_cast<uint32_t>(sw->frame * 2654435761u) ^ (++calls * 40503u);
+    const auto q = m->mesh->RandomPoint(ToNav({c[0], c[1]}), radius, seed, FindNavWorld(*s)->Filter(*settings));
+    if (!q) return 0;
+    out[0] = q->x, out[1] = q->z;
+    return 1;
+}
+int GridFindPathApi(void* ctx, const float a[2], const float b[2], int directions, float* out, int max, int* count) {
+    if (count) *count = 0;
+    Scene* s = SceneOf(ctx);
+    const NavWorld* w = s ? FindNavWorld(*s) : nullptr;
+    if (!w) return 0;
+    const std::vector<Vec2> pts = w->FindGridRoute({a[0], a[1]}, {b[0], b[1]}, directions);
+    return Put2D(pts, out, max, count) > 0 ? 1 : 0;
+}
+
+constexpr RmNavApi3 kTable3{kTable2, &FindPath2DApi, &Raycast2DApi, &ClosestPoint2DApi, &RandomPoint2DApi, &GridFindPathApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptNavPart() {
@@ -152,6 +241,11 @@ const game_production::ScriptApiPart& ScriptNavPart() {
 
 const game_production::ScriptApiPart& ScriptNavPart2() {
     static const game_production::ScriptApiPart part{RM_PART_NAV, RM_PART_NAV_VERSION2, &kTable2};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptNavPart3() {
+    static const game_production::ScriptApiPart part{RM_PART_NAV, RM_PART_NAV_VERSION3, &kTable3};
     return part;
 }
 

@@ -67,10 +67,43 @@ std::vector<Vec2> Hull(std::vector<Vec2> pts) {
     return h.size() >= 3 ? h : std::vector<Vec2>{};
 }
 
-// 部品「ナビのエリア」-> エリアの柱 (形の角をワールドへ。真上から見た凸包と、高さの範囲)。
 }  // namespace
 
-std::optional<navigation::NavAreaVolume> AreaVolumeOf(const NavArea& a, const space3d::Mat4& world) {
+std::vector<Vec2> AreaPoints(const NavArea& a, bool flat) {
+    if (a.shape == NavAreaShape::Polygon && a.points.size() >= 3) return a.points;
+    const float hx = std::fabs(a.size.x) * 0.5f, hy = std::fabs(flat ? a.size.y : a.size.z) * 0.5f;
+    if (a.shape == NavAreaShape::Cylinder) {
+        constexpr int kSides = 24;
+        const float hz = flat ? hx : std::fabs(a.size.x) * 0.5f;
+        std::vector<Vec2> out;
+        for (int i = 0; i < kSides; ++i) {
+            const float t = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / kSides;
+            out.push_back({std::cos(t) * hx, std::sin(t) * hz});
+        }
+        return out;
+    }
+    return {{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}};
+}
+
+// 部品「ナビのエリア」-> エリアの柱 (形の角をワールドへ。高さの範囲)。
+std::optional<navigation::NavAreaVolume> AreaVolumeOf(const NavArea& a, const space3d::Mat4& world, bool flat) {
+    if (flat || a.shape == NavAreaShape::Polygon) {
+        // そのままの形 (凸でなくてよい: Recast は箱の真ん中が中にあるかで塗る)。
+        const std::vector<Vec2> pts = AreaPoints(a, flat);
+        const float half = flat ? 0.f : std::fabs(a.size.y) * 0.5f;
+        navigation::NavAreaVolume v;
+        float low = std::numeric_limits<float>::max(), high = -low;
+        for (const Vec2& p : pts) {
+            const Vec3 bottom = space3d::TransformPoint(world, {p.x, -half, p.y}), top = space3d::TransformPoint(world, {p.x, half, p.y});
+            if (!std::isfinite(bottom.x + bottom.y + bottom.z + top.y)) return std::nullopt;
+            v.outline.push_back({bottom.x, bottom.z});
+            low = std::min({low, bottom.y, top.y}), high = std::max({high, bottom.y, top.y});
+        }
+        v.minY = flat ? -1.f : low, v.maxY = flat ? 1.f : high;
+        v.area = AreaCodeOf(a.area);
+        if (v.outline.size() < 3 || !(v.maxY > v.minY)) return std::nullopt;
+        return v;
+    }
     std::vector<Vec3> local;
     const Vec3 h{std::fabs(a.size.x) * 0.5f, std::fabs(a.size.y) * 0.5f, std::fabs(a.size.z) * 0.5f};
     if (a.shape == NavAreaShape::Cylinder) {
@@ -88,14 +121,14 @@ std::optional<navigation::NavAreaVolume> AreaVolumeOf(const NavArea& a, const sp
     }
     navigation::NavAreaVolume v;
     v.minY = std::numeric_limits<float>::max(), v.maxY = -v.minY;
-    std::vector<Vec2> flat;
+    std::vector<Vec2> footprint;
     for (const Vec3& p : local) {
         const Vec3 w = space3d::TransformPoint(world, p);
         if (!std::isfinite(w.x + w.y + w.z)) return std::nullopt;
-        flat.push_back({w.x, w.z});
+        footprint.push_back({w.x, w.z});
         v.minY = std::min(v.minY, w.y), v.maxY = std::max(v.maxY, w.y);
     }
-    v.outline = Hull(std::move(flat));
+    v.outline = Hull(std::move(footprint));
     v.area = AreaCodeOf(a.area);
     if (v.outline.empty() || !(v.maxY > v.minY)) return std::nullopt;
     return v;
@@ -103,10 +136,12 @@ std::optional<navigation::NavAreaVolume> AreaVolumeOf(const NavArea& a, const sp
 
 namespace {
 
-bool SourceOn(const NavSourceInfo& s, const NavMeshVolume& v) {
+bool SourceOn(const NavSourceInfo& s, const NavVolume& v) {
+    if (std::string_view(s.space ? s.space : "3d") != (v.flat ? "2d" : "3d")) return false;
     const std::string_view id = s.id ? s.id : "";
-    if (id == "meshes") return v.meshes;
-    if (id == "colliders") return v.colliders;
+    if (id == "meshes") return v.volume.meshes;
+    if (id == "colliders") return v.volume.colliders;
+    if (id == "tiles") return v.tiles;
     return true;
 }
 
@@ -131,6 +166,8 @@ std::unordered_map<int, Rule> RulesOf(const Scene& scene, std::span<const NavSou
         for (const NavSourceInfo* s : sources) {
             if (s->moves && s->moves(e)) r.moving = true;
         }
+        // 動く者とナビの障害物は焼かない (よける相手か、穴にする物)。
+        if (Find<NavAgent>(e) || Find<NavGridAgent>(e) || Find<NavObstacle>(e)) r.moving = true;
         if (const NavGeometry* g = Find<NavGeometry>(e)) {
             r.mode = g->mode;
             r.code = g->mode == NavGeometryMode::Area ? AreaCodeOf(g->area) : navigation::kAreaNone;
@@ -174,13 +211,29 @@ Color AreaKindColor(size_t n) {
     return kColors[n % std::size(kColors)];
 }
 
+bool IsFlat(const SceneEntity& e) { return Find<space2d::Transform2D>(e) && !e.FindComponent(reflect::TypeOf<space3d::Transform>().name); }
+
+space3d::Mat4 Lift(const space2d::Mat3& m) {
+    space3d::Mat4 r;
+    r.m[0][0] = m.a, r.m[0][2] = m.b;
+    r.m[2][0] = m.c, r.m[2][2] = m.d;
+    r.m[3][0] = m.tx, r.m[3][2] = m.ty;
+    return r;
+}
+
+space2d::Mat3 Unlift(const space3d::Mat4& m) { return {m.m[0][0], m.m[0][2], m.m[2][0], m.m[2][2], m.m[3][0], m.m[3][2]}; }
+
 Worlds WorldsOf(const Scene& scene) {
-    const std::string t3 = reflect::TypeOf<space3d::Transform>().name;
+    const std::string t3 = reflect::TypeOf<space3d::Transform>().name, t2 = reflect::TypeOf<space2d::Transform2D>().name;
     Worlds worlds;
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         const SceneEntity& e = *t.entity;
         space3d::Mat4 world = WorldOf(worlds, e.data.parent);
-        if (const Component* c = e.FindComponent(t3); c && c->Known()) world = space3d::WorldMatrix(world, *static_cast<const space3d::Transform*>(c->value.Get()));
+        if (const Component* c = e.FindComponent(t3); c && c->Known()) {
+            world = space3d::WorldMatrix(world, *static_cast<const space3d::Transform*>(c->value.Get()));
+        } else if (const Component* f = e.FindComponent(t2); f && f->Known()) {
+            world = world * Lift(space2d::LocalMatrix(*static_cast<const space2d::Transform2D*>(f->value.Get())));
+        }
         worlds[e.data.id] = world;
     }
     return worlds;
@@ -200,6 +253,12 @@ const NavAreaKind* FindAreaKind(const NavSettings& s, int id) {
         if (a.id == id) return &a;
     }
     return nullptr;
+}
+
+navigation::NavAgent AgentFor(const NavAgentType& t, bool flat) {
+    navigation::NavAgent a = AgentOf(t);
+    if (flat) a.height = 1.f, a.maxClimb = 0.1f, a.maxSlope = 45.f;  // (平らな地図: 半径と細かさだけが効く)
+    return navigation::Sanitized(a);
 }
 
 navigation::NavAgent AgentOf(const NavAgentType& t) {
@@ -258,6 +317,29 @@ std::vector<NavVolume> Volumes(const Scene& scene, const Worlds& worlds) {
     std::vector<NavVolume> out;
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         const SceneEntity& e = *t.entity;
+        if (const NavMeshVolume2D* f = Find<NavMeshVolume2D>(e)) {
+            NavVolume nv;
+            nv.entity = e.data.id;
+            nv.name = e.data.name;
+            nv.active = t.activeInHierarchy;
+            nv.flat = true;
+            nv.tiles = f->tiles;
+            nv.volume.agentType = f->agentType;
+            nv.volume.meshes = false;
+            nv.volume.colliders = f->colliders;
+            nv.volume.baked = f->baked;
+            nv.volume.autoBake = f->autoBake;
+            nv.bounds = Empty();
+            const space3d::Mat4 world = WorldOf(worlds, e.data.id);
+            const float hx = std::fabs(f->size.x) * 0.5f, hy = std::fabs(f->size.y) * 0.5f;
+            for (const float x : {-hx, hx}) {
+                for (const float y : {-hy, hy}) Grow(nv.bounds, space3d::TransformPoint(world, {f->offset.x + x, 0, f->offset.y + y}));
+            }
+            nv.bounds.min.y = -1.f, nv.bounds.max.y = 2.f;
+            if (!std::isfinite(nv.bounds.min.x + nv.bounds.min.z + nv.bounds.max.x + nv.bounds.max.z)) nv.bounds = {};
+            out.push_back(std::move(nv));
+            continue;
+        }
         const NavMeshVolume* v = Find<NavMeshVolume>(e);
         if (!v) continue;
         NavVolume nv;
@@ -297,9 +379,16 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
     near.max = {near.max.x + kMargin, near.max.y + kMargin, near.max.z + kMargin};
     NavSourceContext ctx{scene, worlds, near, assets, stop};
     std::vector<NavShape> shapes;
+    if (volume.flat) {
+        // 床: 範囲の長方形が全部歩ける (表が上)。
+        const Vec3 a{volume.bounds.min.x, 0, volume.bounds.min.z}, b{volume.bounds.min.x, 0, volume.bounds.max.z},
+            c{volume.bounds.max.x, 0, volume.bounds.max.z}, d{volume.bounds.max.x, 0, volume.bounds.min.z};
+        out.AddTriangle(a, b, c, navigation::kAreaNormal);
+        out.AddTriangle(a, c, d, navigation::kAreaNormal);
+    }
     for (const NavSourceInfo* s : sources) {
         if (stop.stop_requested()) return false;
-        if (!s->collect || !SourceOn(*s, volume.volume) || (s->space && std::string_view(s->space) != "3d")) continue;
+        if (!s->collect || !SourceOn(*s, volume)) continue;
         shapes.clear();
         s->collect(ctx, shapes);
         for (const NavShape& shape : shapes) {
@@ -307,6 +396,16 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
             if (r != rules.end() && r->second.skip) continue;
             if (shape.entity == volume.entity) continue;  // (ナビメッシュ自身)
             const uint8_t code = r != rules.end() && r->second.mode ? r->second.code : navigation::kAreaNormal;
+            // 2D の壁: ふつうは歩けない柱。ナビの形が「エリアを決める」なら、そのエリアの床に。
+            for (const std::vector<Vec2>& poly : shape.polygons) {
+                if (poly.size() < 3) continue;
+                navigation::NavAreaVolume v;
+                v.outline = poly;
+                v.minY = -1.f, v.maxY = 1.f;
+                const bool area = r != rules.end() && r->second.mode == NavGeometryMode::Area;
+                v.area = area ? code : navigation::kAreaNone;
+                (area ? out.volumes : out.walls).push_back(std::move(v));
+            }
             for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
                 const uint32_t a = shape.indices[i], b = shape.indices[i + 1], c = shape.indices[i + 2];
                 if (a >= shape.points.size() || b >= shape.points.size() || c >= shape.points.size()) continue;
@@ -318,9 +417,17 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         if (!t.activeInHierarchy) continue;
         const NavArea* a = Find<NavArea>(*t.entity);
-        if (!a) continue;
-        if (auto v = AreaVolumeOf(*a, WorldOf(worlds, t.entity->data.id))) out.volumes.push_back(std::move(*v));
+        if (!a || IsFlat(*t.entity) != volume.flat) continue;
+        auto v = AreaVolumeOf(*a, WorldOf(worlds, t.entity->data.id), volume.flat);
+        if (!v) continue;
+        if (volume.flat && a->wall) {
+            v->area = navigation::kAreaNone;
+            out.walls.push_back(std::move(*v));
+        } else {
+            out.volumes.push_back(std::move(*v));
+        }
     }
+    if (volume.flat) return !stop.stop_requested();  // (つなぎの線は 3D だけ)
     // つなぎの線: 始めか終わりが範囲の近くにある物 (使えるかどうかはゲームの中で変える: ここでは全部入れる)。
     for (const navigation::NavLinkInput& l : LinksOf(scene, worlds)) {
         auto in = [&](Vec3 p) { return p.x >= near.min.x && p.x <= near.max.x && p.y >= near.min.y && p.y <= near.max.y && p.z >= near.min.z && p.z <= near.max.z; };
@@ -379,7 +486,8 @@ void HashComponent(navigation::Hasher& h, const SceneEntity& e, const Component&
 uint64_t Fingerprint(const Scene& scene, const Worlds& worlds, const NavVolume& volume, const NavAgentType& type,
                      std::span<const NavSourceInfo* const> sources, const game_production::AssetAccess* assets) {
     navigation::Hasher h;
-    const navigation::NavAgent a = AgentOf(type);
+    const navigation::NavAgent a = AgentFor(type, volume.flat);
+    if (volume.flat) h.Int(volume.tiles ? 2 : 3);
     for (const float f : {a.radius, a.height, a.maxSlope, a.maxClimb, a.cellSize, a.cellHeight}) h.Float(f);
     for (const float f : {volume.bounds.min.x, volume.bounds.min.y, volume.bounds.min.z, volume.bounds.max.x, volume.bounds.max.y, volume.bounds.max.z}) h.Float(f);
     h.Int(volume.volume.meshes ? 1 : 0);
@@ -389,7 +497,7 @@ uint64_t Fingerprint(const Scene& scene, const Worlds& worlds, const NavVolume& 
     std::vector<std::pair<std::string, uint64_t>> parts;
     const uint64_t nothing = navigation::Hasher{}.Value();
     for (const NavSourceInfo* s : sources) {
-        if (!SourceOn(*s, volume.volume) || !s->fingerprint) continue;
+        if (!SourceOn(*s, volume) || !s->fingerprint) continue;
         navigation::Hasher sub;
         s->fingerprint(scene, worlds, assets, sub);
         if (sub.Value() != nothing) parts.push_back({s->id ? s->id : "", sub.Value()});

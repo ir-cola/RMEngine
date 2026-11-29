@@ -55,6 +55,7 @@ struct Prepared {
     std::vector<unsigned char> areas;
     std::vector<float> triMin, triMax;  // 三角形ごとの x, z の囲み (区画に入るかを速く見る)
     detail::LinkArrays links;  // つなぎの線 (DetourShared.h)
+    std::vector<NavAreaVolume> walls;  // 歩けない柱
 };
 
 // 区画の指紋: その区画 (まわりの border の分も) に触れる三角形・エリアの形・始めが区画にあるつなぎの線・体の形。
@@ -79,6 +80,14 @@ uint64_t TilePrint(const Prepared& in, const NavInput& input, const rcConfig& cf
         if (vx1 < bx0 || vx0 > bx1 || vz1 < bz0 || vz0 > bz1) continue;
         for (const Vec2& p : v.outline) h.Float(p.x), h.Float(p.y);
         h.Float(v.minY), h.Float(v.maxY), h.Int(v.area);
+    }
+    for (const NavAreaVolume& v : in.walls) {
+        float vx0 = 1e30f, vz0 = 1e30f, vx1 = -1e30f, vz1 = -1e30f;
+        for (const Vec2& p : v.outline) vx0 = std::min(vx0, p.x), vz0 = std::min(vz0, p.y), vx1 = std::max(vx1, p.x), vz1 = std::max(vz1, p.y);
+        if (vx1 < bx0 || vx0 > bx1 || vz1 < bz0 || vz0 > bz1) continue;
+        h.Int(-1);  // (エリアの柱と区別)
+        for (const Vec2& p : v.outline) h.Float(p.x), h.Float(p.y);
+        h.Float(v.minY), h.Float(v.maxY);
     }
     for (size_t i = 0; i < in.links.ids.size(); ++i) {
         const float* v = &in.links.verts[i * 6];
@@ -144,6 +153,14 @@ bool BakeTile(const Prepared& in, const std::vector<NavAreaVolume>& volumes, con
     if (!chf.p || !rcBuildCompactHeightfield(&ctx, cfg.walkableHeight, cfg.walkableClimb, *hf.p, *chf.p)) {
         if (error) *error = "ナビメッシュを焼けません (歩ける箱をまとめられません)";
         return false;
+    }
+    // 歩けない柱 (2D の壁)。削る前に塗る: 壁から半径の分だけ離れる。
+    for (const NavAreaVolume& v : in.walls) {
+        if (v.outline.size() < 3 || !(v.maxY > v.minY)) continue;
+        std::vector<float> pts;
+        pts.reserve(v.outline.size() * 3);
+        for (const Vec2& p : v.outline) pts.insert(pts.end(), {p.x, v.minY, p.y});
+        rcMarkConvexPolyArea(&ctx, pts.data(), static_cast<int>(v.outline.size()), v.minY, v.maxY, RC_NULL_AREA, *chf.p);
     }
     // 3: 壁から半径の分だけ削る。
     if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf.p)) {
@@ -308,6 +325,7 @@ bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token sto
         prep.triMax.insert(prep.triMax.end(), {std::max({pa.x, pc.x, pd.x}), std::max({pa.z, pc.z, pd.z})});
     }
     prep.links.Build(input.links);
+    prep.walls = input.walls;
 
     rcConfig cfg{};
     cfg.cs = agent.cellSize;

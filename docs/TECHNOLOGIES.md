@@ -1427,10 +1427,24 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **内側の辺の引っかかり** — 隣り合う箱の境目では、転がる物が「境目の角」に当たって跳ねることがある。Jolt の `BodyCreationSettings::mEnhancedInternalEdgeRemoval` を立てると、接触を調べるときに「その辺は内側か」を見て、内側の辺の当たりを捨てる
 - **どこ** — `plugins/rm_engine/tilemap/runtime/TileCollision.*`・`Tileset.*` (`TileInfo` / `TileField`)・`physics/runtime/StaticShapes.h`・`PhysicsWorld.cpp` (`SyncStatic`)・`tilemap_x_physics/` (`TileColliders`・当たりの線)・`game_x_tilemap/editor/TilePanel.cpp` (塗る・選ぶ・点)・`src/editor/widgets` (`TileMark`・`ShapePoints`)、`tests/TestTilemap.cpp`
 
+### 2D のナビゲーション: 平面をナビの床に写す・歩けない柱・マス目の A* (8 / 16 方向) と予約 (2026-11-29)
+
+- **何か** — 2D の平面の (x, y) を、3D のナビの (x, 0, y) に写して、焼き方 (Recast)・道探し (Detour)・群れを 3D と同じ物で使う。壁は三角形ではなく
+  **歩けない柱** (`rcMarkConvexPolyArea` で「歩けない」を塗る。点が中にあるかで決めるので凸でなくてもよい) を、体の半径で削る前に塗る。
+  **マス目の A***: 4 方向 (見積もりはマンハッタン距離)・8 方向 (オクタイル距離)・16 方向 (桂馬の 1 歩も。まっすぐの距離)。斜めと桂馬は線が通る
+  マス (整数だけで数える) が全部通れるときだけ = 角を切らない。**予約**: 今いるマスと次に通るマスを取り合い、取れなければ待ってから避けて探し直す
+- **何に使っているか** — 部品「ナビメッシュ 2D」「マス目の動く者」、タイルマップ × ナビ (タイルの当たり → 壁とマス目)、2D のシーンビューの塗り
+  (Direct2D のパスで多角形をまとめて塗る) と多角形の点の道具
+- **なぜそれか** — 2D 用の別の焼き方を作ると、同じ形の扱いを 2 か所で直すことになる (憲法 3)。マスごとのゲームはナビメッシュより
+  マス目の A* が素直で、予約は「よける」の代わりになる
+- **どこ** — `plugins/rm_engine/navigation/runtime/GridPath.*`・`Bake.cpp` (歩けない柱)、`game_x_navigation/runtime/NavScene.*`・`NavWorld.*`、
+  `tilemap_x_navigation/`、`navigation_x_physics/`、`navigation_x_2d/`、`space2d/runtime/Renderer2D.*` (`Fill2D`)、`tests/TestNavigation2D.cpp`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-11-29 | 2D のナビ (平面をナビの床に写す・歩けない柱)・マス目の A* (4 / 8 / 16 方向・角を切らない・予約)・Direct2D で多角形をまとめて塗る |
 | 2026-11-29 | 2D のコマ送り (状態とルールを 3D と 2D で 1 本の RulesRun に・コマのイベントの通過・タブを口 TabProvider で分ける・アセットの中身を自前の画面で編集する口) |
 | 2026-11-28 | タイルの当たり (細かい格子の貪欲な長方形・凸包 (Andrew の単調鎖)・Jolt の StaticCompoundShape と mEnhancedInternalEdgeRemoval・物理の口 static_shapes) |
 | 2026-11-28 | つなぎの線 (オフメッシュリンク)・扉 (リージョンを分ける印)・止まったら穴 (DetourTileCache)・区画ごとの指紋で変わった所だけ焼く・シーンビューの半透明の塗り |

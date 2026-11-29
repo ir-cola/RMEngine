@@ -54,6 +54,10 @@ std::optional<std::vector<editor::inspector::Choice>> VolumeChoices(editor::Soft
     if (!FieldIs(reflect::TypeOf<NavMeshVolume>(), path, "agentType")) return std::nullopt;
     return TypeChoices(scene);
 }
+std::optional<std::vector<editor::inspector::Choice>> Volume2DChoices(editor::SoftwareHost&, const Scene& scene, int, const reflect::FieldPath& path) {
+    if (!FieldIs(reflect::TypeOf<NavMeshVolume2D>(), path, "agentType")) return std::nullopt;
+    return TypeChoices(scene);
+}
 std::optional<std::vector<editor::inspector::Choice>> AgentChoices(editor::SoftwareHost& host, const Scene& scene, int entity, const reflect::FieldPath& path) {
     if (!FieldIs(reflect::TypeOf<NavAgent>(), path, "agentType")) return std::nullopt;
     (void)host, (void)entity;
@@ -173,6 +177,45 @@ int MakeArea(Scene& scene, int parent, size_t index) {
     return id;
 }
 
+int MakeVolume2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("ナビメッシュ 2D"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavMeshVolume2D>(scene, id);
+    return id;
+}
+
+int MakeArea2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("ナビのエリア"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    if (NavArea* a = game_production::AddComponentTo<NavArea>(scene, id)) a->size = {4, 4, 4};
+    return id;
+}
+
+int MakeWall2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("ナビの壁"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    if (NavArea* a = game_production::AddComponentTo<NavArea>(scene, id)) {
+        a->shape = NavAreaShape::Polygon;
+        a->points = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        a->wall = true;
+    }
+    return id;
+}
+
+int MakeAgent2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("ナビの動く者"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavAgent>(scene, id);
+    return id;
+}
+
+int MakeGridAgent(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("マス目の動く者"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavGridAgent>(scene, id);
+    return id;
+}
+
 int MakeLink(Scene& scene, int parent, size_t index) {
     const int id = scene.Create(TrU8("つなぎの線"), parent, index);
     game_production::AddComponentTo<space3d::Transform>(scene, id);
@@ -215,6 +258,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(game_production::kComponentLookPoint, kAreaLook);
     static const game_production::ComponentLook kLinkLook{.type = &reflect::TypeOf<NavLink>, .choices = &LinkChoices};
     registry.Contribute(game_production::kComponentLookPoint, kLinkLook);
+    static const game_production::ComponentLook kVolume2DLook{.type = &reflect::TypeOf<NavMeshVolume2D>, .choices = &Volume2DChoices};
+    registry.Contribute(game_production::kComponentLookPoint, kVolume2DLook);
     // 書き出し: 焼いたナビメッシュ (.rmnav)。
     static const game_production::ExportBaker kBaker{&BakeNav, &NeedsNav};
     registry.Contribute(game_production::kExportBakePoint, kBaker);

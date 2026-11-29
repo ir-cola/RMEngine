@@ -18,12 +18,18 @@ namespace rm::game_x_navigation {
 
 void BoundsLines(const navigation::NavBounds& b, Color color, game_production::DebugDraw& out);
 void MeshLines(const NavPreview& p, game_production::DebugDraw& out);
-void AreaLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out);
+// `flat`: 2D の物だけ (false: 3D の物だけ)。どれもナビの空間の線 (2D は (x, 0, y))。
+void AreaLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out,
+               bool flat = false);
 // ナビの動く者: 体の輪 (型の半径)。Play 中は道 (角の点)・今の速さ・望む速さの矢印も。
-void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out);
+// 2D は「マス目の動く者」も (今のマスの四角と道)。
+void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out,
+                bool flat = false);
 // つなぎの線 (弧と向きの矢印。使えない線は薄く) と、ナビの障害物の形。
 void LinkLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out);
 void ObstacleLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out);
+// ナビの空間の線を、2D のシーンビューの線 (平面の x, y) にして足す。
+void AddFlatLines(const game_production::DebugDraw& nav, game_production::DebugDraw& out);
 // 口 scene_lines (hostLines) の中身。
 void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& scene, std::span<const int> selection, bool all,
                    game_production::DebugDraw& out);

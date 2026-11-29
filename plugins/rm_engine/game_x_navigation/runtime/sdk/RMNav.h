@@ -24,6 +24,13 @@
 //   rm::Nav::SetLinkEnabled(ladder, false);          // 部品「つなぎの線」の物を使えなくする
 //   agent.CompleteLink();                            // 「スクリプトにまかせる」線を渡り終えた (終わりへ移って続ける)
 //
+//   // 2D (部品「ナビメッシュ 2D」と Transform 2D の動く者)
+//   agent.SetDestination(rm::Vec2{x, y});
+//   std::vector<rm::Vec2> way;  rm::Nav2D::FindPath(a2, b2, way);
+//   // マス目 (タイルマップ。部品「マス目の動く者」)
+//   rm::NavGridAgent grid(self);  grid.SetDestination(target2);   // そのマスへ 1 マスずつ
+//   rm::NavGrid::FindPath(a2, b2, way, 4);                        // 4 / 8 / 16 方向
+//
 //   void Enemy::OnEvent(rm::Entity self, const rm::Event& e) {
 //       if (e.Is("NavArrived")) { ... }              // 着いた (動く者のエンティティへ)
 //       if (e.Is("NavLink")) { ... }                 // 「スクリプトにまかせる」線の始めに来た (e.text: 線の名前・e.entity: 線)
@@ -44,6 +51,12 @@ namespace Nav {
 namespace detail {
 inline const RmNavApi* Api() { return Part<RmNavApi>(RM_PART_NAV, RM_PART_NAV_VERSION); }
 inline const RmNavApi2* Api2() { return Part<RmNavApi2>(RM_PART_NAV, RM_PART_NAV_VERSION2); }
+inline const RmNavApi3* Api3() { return Part<RmNavApi3>(RM_PART_NAV, RM_PART_NAV_VERSION3); }
+inline std::vector<Vec2> Points2D(const float* p, int n) {
+    std::vector<Vec2> out;
+    for (int i = 0; i < n; ++i) out.push_back({p[i * 2], p[i * 2 + 1]});
+    return out;
+}
 }  // namespace detail
 
 inline bool SetAreaClosed(Entity area, bool closed) {
@@ -103,6 +116,7 @@ inline bool SetAreaOpen(const char* name, bool open) {
 class NavAgent {
 public:
     explicit NavAgent(Entity e) : e_(e) {}
+    bool SetDestination(Vec2 target) const { return SetDestination(Vec3{target.x, target.y, 0}); }
     bool SetDestination(Vec3 target) const {
         const RmNavApi* api = Nav::detail::Api();
         const float f[3] = {target.x, target.y, target.z};
@@ -152,6 +166,74 @@ private:
         return s;
     }
     Entity e_;
+};
+
+// 2D のナビメッシュ (点は平面の x, y)。
+namespace Nav2D {
+inline bool FindPath(Vec2 a, Vec2 b, std::vector<Vec2>& out, bool* partial = nullptr) {
+    out.clear();
+    const RmNavApi3* api = Nav::detail::Api3();
+    const float fa[2] = {a.x, a.y}, fb[2] = {b.x, b.y};
+    float pts[2 * 256];
+    int n = 0;
+    const int r = api ? api->findPath2D(rm::Api()->ctx, fa, fb, pts, 256, &n) : 0;
+    out = Nav::detail::Points2D(pts, n);
+    if (partial) *partial = r == 2;
+    return r != 0;
+}
+inline bool Raycast(Vec2 a, Vec2 b) {
+    const RmNavApi3* api = Nav::detail::Api3();
+    const float fa[2] = {a.x, a.y}, fb[2] = {b.x, b.y};
+    return api && api->raycast2D(rm::Api()->ctx, fa, fb) != 0;
+}
+inline Vec2 ClosestPoint(Vec2 p) {
+    const RmNavApi3* api = Nav::detail::Api3();
+    const float f[2] = {p.x, p.y};
+    float o[2] = {p.x, p.y};
+    if (api) api->closestPoint2D(rm::Api()->ctx, f, o);
+    return {o[0], o[1]};
+}
+inline Vec2 RandomPoint(Vec2 center, float radius) {
+    const RmNavApi3* api = Nav::detail::Api3();
+    const float f[2] = {center.x, center.y};
+    float o[2] = {center.x, center.y};
+    if (api) api->randomPoint2D(rm::Api()->ctx, f, radius, o);
+    return {o[0], o[1]};
+}
+}  // namespace Nav2D
+
+// マス目 (タイルマップ) の道だけ: マスの真ん中を順に。
+namespace NavGrid {
+inline bool FindPath(Vec2 a, Vec2 b, std::vector<Vec2>& out, int directions = 4) {
+    out.clear();
+    const RmNavApi3* api = Nav::detail::Api3();
+    const float fa[2] = {a.x, a.y}, fb[2] = {b.x, b.y};
+    float pts[2 * 512];
+    int n = 0;
+    const int r = api ? api->gridFindPath(rm::Api()->ctx, fa, fb, directions, pts, 512, &n) : 0;
+    out = Nav::detail::Points2D(pts, n);
+    return r != 0;
+}
+}  // namespace NavGrid
+
+// 部品「マス目の動く者」のある物 (行き先はそのマス。着いたら NavArrived)。
+class NavGridAgent {
+public:
+    explicit NavGridAgent(Entity e) : agent_(e) {}
+    bool SetDestination(Vec2 target) const { return agent_.SetDestination(target); }
+    bool Stop() const { return agent_.Stop(); }  // (向かっているマスまでは進む)
+    bool Resume() const { return agent_.Resume(); }
+    bool SetSpeed(float cellsPerSecond) const { return agent_.SetSpeed(cellsPerSecond); }
+    bool Arrived() const { return agent_.Arrived(); }
+    bool HasPath() const { return agent_.HasPath(); }
+    float RemainingDistance() const { return agent_.RemainingDistance(); }
+    Vec2 Velocity() const {
+        const Vec3 v = agent_.Velocity();
+        return {v.x, v.y};
+    }
+
+private:
+    NavAgent agent_;
 };
 
 }  // namespace rm

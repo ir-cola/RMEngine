@@ -20,6 +20,7 @@
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
 #include "rm_engine/navigation/runtime/Crowd.h"
+#include "rm_engine/navigation/runtime/GridPath.h"
 
 #include <map>
 #include <memory>
@@ -56,6 +57,7 @@ public:
         std::unique_ptr<navigation::NavMesh> mesh;
         std::unique_ptr<navigation::NavCrowd> crowd;
         int agents = 0;
+        bool flat = false;  // 2D の範囲
     };
     struct Agent {
         int mesh = -1, index = -1;  // どのナビメッシュの群れの何番 (-1: まだ / 外)
@@ -72,6 +74,23 @@ public:
         uint32_t nextLink = 0;      // 前の刻みで、通路の先にあったつなぎの線
         std::optional<LinkCrossing> crossing;  // 渡っている線 (跳ぶ)
         uint32_t waitingLink = 0;   // 「スクリプトにまかせる」線の始めで待っている (CompleteLink で続ける)
+        bool flat = false;          // 2D の物 (ナビの (x, z) が平面の (x, y))
+    };
+    // 「マス目の動く者」の状態。座標はマス (グリッドの上)。
+    struct GridAgent {
+        int grid = 0;                                 // NavGridData::key (0: どのグリッドにも乗っていない)
+        navigation::GridCell cell;                    // 今いる (出てきた) マス
+        std::vector<navigation::GridCell> path;       // cell の次から目的地まで
+        float progress = 0;                           // 次のマスまでの割合
+        bool moving = false;                          // 予約して動いている
+        bool hasTarget = false, stopped = false, arrived = false, pending = false;
+        Vec2 target{0, 0};                            // 行き先 (ワールドの平面)
+        float waiting = 0;                            // ふさがれて待っている秒
+        Vec2 written{0, 0};
+        Vec2 velocity{0, 0};
+        float remaining = 0;                          // 残りの長さ (ワールド)
+        float speed = -1;                             // スクリプトが変えた速さ (マス/秒。-1: 部品のもの)
+        bool placed = false, warned = false;
     };
     // ナビの障害物: 止まっている時間・あけた穴・動いている間のよける相手 (群れの中の止まった者)。
     struct Obstacle {
@@ -90,12 +109,20 @@ public:
 
     // --- スクリプトから (RMNav.h)。次の刻みで効く ---
     void SetDestination(int entity, Vec3 target);
+    // マス目の動く者の行き先 (ワールドの平面の点のマスへ)。
+    void SetGridDestination(int entity, Vec2 target);
     void Stop(int entity);
     void Resume(int entity);
     void SetSpeed(int entity, float speed);
     // その場所へ (道を捨てて、ナビメッシュの上の一番近い点)。false: 近くにナビメッシュが無い。
     bool Warp(game_production::Scene& scene, int entity, Vec3 position);
     const Agent* FindAgent(int entity) const;
+    const GridAgent* FindGridAgent(int entity) const;
+    // 平面の点のあるグリッド (無ければ範囲の一番近い物も無し: null)。
+    const NavGridData* GridAt(Vec2 world) const;
+    const std::vector<NavGridData>& Grids() const { return grids_; }
+    // マス目の道 (マスの真ん中を順に。`directions` 4 / 8 / 16)。行けない: 空。グリッドを読んでいる (Step の後) こと。
+    std::vector<Vec2> FindGridRoute(Vec2 from, Vec2 to, int directions) const;
     // 名前で指すエリア (無い名前: false。警告は 1 回)。
     bool SetAreaCost(const game_production::Scene& scene, std::string_view name, float cost);
     bool SetAreaOpen(const game_production::Scene& scene, std::string_view name, bool open);
@@ -107,7 +134,7 @@ public:
     const std::unordered_map<int, Obstacle>& Obstacles() const { return obstacles_; }
 
     // `at` を含むナビメッシュ (型 `agentType`。0: どれでも)。無ければ最初のもの (読んでいない: null)。
-    Mesh* MeshAt(Vec3 at, int agentType = 0);
+    Mesh* MeshAt(Vec3 at, int agentType = 0, bool flat = false);
     const std::vector<Mesh>& Meshes() const { return meshes_; }
     const std::unordered_map<int, Agent>& Agents() const { return agents_; }
     // 今の費用 (シーンの設定とスクリプトの変更)。
@@ -118,6 +145,8 @@ private:
     void Apply(game_production::Scene& scene);
     void ApplyDoorsAndLinks(game_production::Scene& scene, const Worlds& worlds);
     void StepObstacles(game_production::Scene& scene, const Worlds& worlds, float dt);
+    void ReadGrids(game_production::SystemContext& ctx, const Worlds& worlds);
+    void StepGridAgents(game_production::SystemContext& ctx, Worlds& worlds);
     void Place(Agent& a, int entity, Vec3 at, const navigation::AgentParams& params, const NavAgent& c, std::string_view name);
 
     bool loaded_ = false;
@@ -128,7 +157,16 @@ private:
     std::vector<std::string> warnedNames_;
     std::unordered_map<int, Obstacle> obstacles_;
     uint64_t doorsPrint_ = 0;  // 閉じた扉と切った線 (変わったときだけ多角形の印をかけ直す)
+    std::vector<NavGridData> grids_;
+    uint64_t gridsPrint_ = 0;
+    bool gridsRead_ = false, gridsLogged_ = false;
+    std::unordered_map<int, GridAgent> gridAgents_;
+    navigation::GridReservations reservations_;
 };
+
+// マスの真ん中 (ワールドの平面) と、平面の点のマス。
+Vec2 GridCellCenter(const NavGridData& g, navigation::GridCell c);
+navigation::GridCell GridCellOf(const NavGridData& g, Vec2 world);
 
 // 再生中のシーンのナビの世界 (最初に呼んだときに作る)。
 NavWorld& NavWorldOf(game_production::Scene& scene);

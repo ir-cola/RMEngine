@@ -74,6 +74,21 @@ struct NavMeshVolume {
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
 };
 
+// 2D (上から見る) のナビメッシュ: 長方形の中が全部歩ける。2D のコライダー・当たりのあるタイル (つなぎ) と、
+// 「ナビのエリア」の壁が歩けない所 (docs/NAVIGATION.md 16 章)。Transform 2D の物に付ける。
+RM_STRUCT(Label="ナビメッシュ 2D")
+struct NavMeshVolume2D {
+    RM_PROPERTY(Edit, Label="範囲の大きさ", Tooltip="焼く長方形の幅と高さ。Transform 2D の位置と大きさを掛けます (回したときは、それを囲む軸の長方形)", Min=0.1, Max=100000)
+    Vec2 size{20, 12};
+    RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの位置から長方形の中心まで") Vec2 offset{0, 0};
+    RM_PROPERTY(Edit, Label="エージェントの型", Tooltip="この型の体の半径で焼きます (高さ・坂・段差は 2D では使いません)") std::string agentType = "1";
+    RM_PROPERTY(Edit, Label="コライダーを壁に", Tooltip="範囲の中の動かない 2D のコライダー (剛体の無い物・動き方が「動かない」の物) を壁にします") bool colliders = true;
+    RM_PROPERTY(Edit, Label="タイルを壁に", Tooltip="当たりを作る層の、当たりのあるタイルとタグ「通れない」のタイルを壁にします") bool tiles = true;
+    RM_PROPERTY(Edit, Label="焼いた物", Tooltip="「ナビ」タブの「焼く」で作るファイル (.rmnav)。シーンと一緒に保存され、書き出したゲームに入ります", AssetKind=".rmnav")
+    AssetRef baked;
+    RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+};
+
 RM_ENUM(Label="ナビでの扱い")
 enum class NavGeometryMode {
     RM_ITEM(Label="入れない") Exclude,
@@ -93,12 +108,18 @@ RM_ENUM(Label="ナビのエリアの形")
 enum class NavAreaShape {
     RM_ITEM(Label="箱") Box,
     RM_ITEM(Label="円柱") Cylinder,
+    RM_ITEM(Label="多角形 (2D)") Polygon,
 };
 
 RM_STRUCT(Label="ナビのエリア")
 struct NavArea {
-    RM_PROPERTY(Edit, Label="形", Tooltip="円柱は縦 (Y) が高さ") NavAreaShape shape = NavAreaShape::Box;
-    RM_PROPERTY(Edit, Label="大きさ (m)", Tooltip="箱: 幅・高さ・奥行き / 円柱: X が直径、Y が高さ。Transform の大きさを掛けます", Min=0.01, Max=100000) Vec3 size{4, 2, 4};
+    RM_PROPERTY(Edit, Label="形", Tooltip="円柱は縦 (Y) が高さ。2D では箱 = 長方形、円柱 = 円。多角形は 2D で: シーンビューの道具で点を置きます")
+    NavAreaShape shape = NavAreaShape::Box;
+    RM_PROPERTY(Edit, Label="大きさ (m)", Tooltip="箱: 幅・高さ・奥行き / 円柱: X が直径、Y が高さ。2D では X と Y が幅と高さ (円は X が直径)。Transform の大きさを掛けます", Min=0.01, Max=100000)
+    Vec3 size{4, 2, 4};
+    RM_PROPERTY(Edit, Label="多角形の点", Tooltip="エンティティから見た点の並び (2D)。3 点より少ないと「大きさ」の長方形", ShowIf="shape=Polygon") std::vector<Vec2> points;
+    RM_PROPERTY(Edit, Label="壁にする (2D)", Tooltip="2D のシーンで、中を歩けない壁にします (体の半径だけ離れて通ります)。入れるとエリアは使いません")
+    bool wall = false;
     RM_PROPERTY(Edit, Label="エリア", Tooltip="中の床にするエリアの種類") std::string area = "1";
     RM_PROPERTY(Edit, Label="閉じている", Tooltip="扉: 中を通りません (焼き直さずにすぐ効きます。スクリプトの rm::Nav::SetAreaClosed でも開け閉めできます)") bool closed = false;
 };
@@ -165,6 +186,22 @@ struct NavAgent {
     NavAvoid avoid = NavAvoid::Normal;
     RM_PROPERTY(Edit, Label="よける優先度", Tooltip="0〜99。小さいほど道をゆずられ (まっすぐ進み)、大きいほどよく道をゆずります", Min=0, Max=99)
     int priority = 50;
+    RM_PROPERTY(Edit, Label="2D で向きを回す", Tooltip="2D のとき、進む向きへ回します (右 (+X) が前の絵で)。切ると向きを変えません") bool face2D = false;
+};
+
+RM_ENUM(Label="マス目の向き")
+enum class NavGridDirections {
+    RM_ITEM(Label="4 方向") Four,
+    RM_ITEM(Label="8 方向") Eight,
+    RM_ITEM(Label="16 方向") Sixteen,
+};
+
+// マス目 (タイルマップ) の上を 1 マスずつ歩く物 (Transform 2D の物)。行き先はスクリプト (RMNav.h の rm::NavGridAgent)。
+// 次に入るマスを予約し、ふさがっていれば待ってから別の道を探す。着いたら NavArrived。
+RM_STRUCT(Label="マス目の動く者")
+struct NavGridAgent {
+    RM_PROPERTY(Edit, Label="速さ (マス/秒)", Min=0, Max=1000, Step=0.5, Decimals=2) float speed = 4.f;
+    RM_PROPERTY(Edit, Label="進む向き", Tooltip="4 / 8 / 16 方向。斜めでも壁の角はすり抜けません") NavGridDirections directions = NavGridDirections::Four;
 };
 
 }  // namespace rm::game_x_navigation

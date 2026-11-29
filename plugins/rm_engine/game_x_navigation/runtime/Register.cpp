@@ -23,6 +23,11 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kLink);
     static const ComponentInfo kObstacle{.type = &reflect::TypeOf<NavObstacle>, .space = "3d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kObstacle);
+    // 2D (Transform 2D の物)。
+    static const ComponentInfo kVolume2D{.type = &reflect::TypeOf<NavMeshVolume2D>, .space = "2d", .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kVolume2D);
+    static const ComponentInfo kGridAgent{.type = &reflect::TypeOf<NavGridAgent>, .space = "2d", .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kGridAgent);
     // シーンの設定「ナビ」: エージェントの型とエリアの種類 (「ナビ」タブで変える)。
     static const game_production::SceneSettingInfo kSettings{.type = &reflect::TypeOf<NavSettings>};
     registry.Contribute(game_production::kSceneSettingPoint, kSettings);
@@ -32,6 +37,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // スクリプト: 行き先・止まる・道だけを探す・一番近い点・でたらめな点・エリアの費用 (sdk/RMNav.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart2());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart3());
 }
 
 }  // namespace rm::game_x_navigation

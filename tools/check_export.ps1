@@ -494,7 +494,8 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $utf8 = New-Object System.Text.UTF8Encoding $false
     # プロジェクトが使うプラグインに「タイルマップ」を記録する (書き出しが入れる。つなぎ「ゲーム制作 × タイルマップ」も一緒に)。
     $proj = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
-    $proj.plugins = @($proj.plugins) + @([ordered]@{ author = 'rm_engine'; name = 'tilemap' }, [ordered]@{ author = 'rm_engine'; name = 'physics' })
+    $proj.plugins = @($proj.plugins) + @([ordered]@{ author = 'rm_engine'; name = 'tilemap' }, [ordered]@{ author = 'rm_engine'; name = 'physics' },
+        [ordered]@{ author = 'rm_engine'; name = 'navigation' }, [ordered]@{ author = 'rm_engine'; name = 'game_x_navigation' })
     [IO.File]::WriteAllText($rmpf, ($proj | ConvertTo-Json -Depth 20), $utf8)
     $tiles = Join-Path $dir 'Project\Assets\Tiles'
     New-Item -ItemType Directory -Force $tiles | Out-Null
@@ -521,8 +522,12 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-3, 0) } },
         [ordered]@{ type = 'rm::physics::Collider2D'; data = [ordered]@{} },
         [ordered]@{ type = 'rm::physics::Rigidbody'; data = [ordered]@{} }) }
-    $scene.entities = @($scene.entities) + @($grid, $layer, $box)
-    $scene.nextId = $id + 3
+    # ナビ 段階 5: マス目の動く者 (タイルマップ × ナビがタイルからマス目を作る)。
+    $walker = [ordered]@{ id = $id + 3; parent = 0; name = 'Walker'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-7.5, -3.5) } },
+        [ordered]@{ type = 'rm::game_x_navigation::NavGridAgent'; data = [ordered]@{} }) }
+    $scene.entities = @($scene.entities) + @($grid, $layer, $box, $walker)
+    $scene.nextId = $id + 4
     [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
     $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
@@ -540,14 +545,15 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         }
         $readSet = $gameLog -match "タイルの層: タイルセット \($setGuid\) を読みました \(絵の元 1 枚\)"
         $readImage = $gameLog -match "画像を読みました: $imageGuid \(64 x 48・くっきり"
-        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided) {
-            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たりを読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided)"
+        $gridRead = $gameLog -match 'ナビ: マス目を読みました \(1 個'
+        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided -or -not $gridRead) {
+            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たり・ナビのマス目を読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided・マス目 $gridRead)"
             $gameLog -split "`n" | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++
         } else {
             $size = [Math]::Round($exe[0].Length / 1KB)
             $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB)
-            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、2 つの区画の当たりが物理の動かない形になりました"
+            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、2 つの区画の当たりが物理の動かない形になり、ナビのマス目ができました"
         }
     }
 }

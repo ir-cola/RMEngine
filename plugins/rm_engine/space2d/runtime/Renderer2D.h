@@ -5,6 +5,7 @@
 //
 //   lines    (平面上: 格子)                                  すべての下
 //   sprites  (画像、または 1 色の四角、またはスプライトの束)   奥から手前へ、渡された順
+//   fills    (平面上: 塗った多角形)                          スプライトの上
 //   overlay  (平面上: 選んだものの輪郭)                       すべての上
 //   debug    (平面上: ゲームの rm::Debug の線)                その上: 一度に多数。同じ色と太さの
 //                                                              ひと続きごとに 1 回描く
@@ -20,6 +21,7 @@
 #include <wrl/client.h>
 
 #include <span>
+#include <vector>
 
 namespace rm::space2d {
 
@@ -27,6 +29,12 @@ struct Line2D {
     Vec2 a, b;    // 平面上
     Color color;
     float width = 1.f;  // DIP (カメラがどれだけ近くても画面上で同じ)
+};
+
+// 塗った多角形 (平面の上。凸でなくてよい)。
+struct Fill2D {
+    std::vector<Vec2> points;
+    Color color;
 };
 
 struct SpriteDraw {
@@ -49,6 +57,7 @@ struct RenderFrame2D {
     Color clear{0, 0, 0, 1};  // アルファ 0: 塗らない (別の空間の絵の上の層)
     std::span<const Line2D> lines;
     std::span<const SpriteDraw> sprites;
+    std::span<const Fill2D> fills;  // スプライトの上・輪郭の下 (半透明の面: ナビメッシュ)。同じ色の続きは 1 回で塗る
     std::span<const Line2D> overlay;
     std::span<const Line2D> debug;
 };
@@ -62,6 +71,7 @@ private:
     void DrawLines(ID2D1DeviceContext* dc, const RenderFrame2D& f, std::span<const Line2D> lines);
     // 同じ色と太さのひと続きにまとめた線。1 続きを 1 つのパスにして一度に描く (何千本でも軽い)。
     void DrawBatched(ID2D1DeviceContext* dc, const RenderFrame2D& f, std::span<const Line2D> lines);
+    void DrawFills(ID2D1DeviceContext* dc, const RenderFrame2D& f);
     ID2D1SolidColorBrush* Brush(ID2D1DeviceContext* dc, Color c);
 
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;

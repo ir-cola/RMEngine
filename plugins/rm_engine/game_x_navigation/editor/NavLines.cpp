@@ -45,17 +45,30 @@ void MeshLines(const NavPreview& p, DebugDraw& out) {
     }
 }
 
-void AreaLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out) {
+void AreaLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out, bool flat) {
     if (!all && selection.empty()) return;
     const NavSettings* settings = scene.Setting<NavSettings>();
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         const NavArea* a = Find<NavArea>(*t.entity);
-        if (!a || !Chosen(selection, all, t.entity->data.id)) continue;
+        if (!a || IsFlat(*t.entity) != flat || !Chosen(selection, all, t.entity->data.id)) continue;
         const NavAreaKind* kind = settings ? FindAreaKind(*settings, AreaIdOfCode(AreaCodeOf(a->area))) : nullptr;
-        Color color = a->closed ? theme::SceneNavClosed() : kind ? kind->color : theme::SceneArea();
+        Color color = a->closed ? theme::SceneNavClosed() : flat && a->wall ? theme::SceneNavObstacle() : kind ? kind->color : theme::SceneArea();
         if (!t.activeInHierarchy) color = color.Alpha(0.35f);
         const auto w = worlds.find(t.entity->data.id);
         const space3d::Mat4 world = w != worlds.end() ? w->second : space3d::Mat4{};
+        if (flat || a->shape == NavAreaShape::Polygon) {  // 平らな形 (長方形・円・多角形) の縁
+            const std::vector<Vec2> pts = AreaPoints(*a, flat);
+            const float half = flat ? 0.f : std::fabs(a->size.y) * 0.5f;
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const Vec2 p = pts[i], q = pts[(i + 1) % pts.size()];
+                for (const float y : {-half, half}) {
+                    out.Add(DebugSpace::Space3D, space3d::TransformPoint(world, {p.x, y, p.y}), space3d::TransformPoint(world, {q.x, y, q.y}), color, 0);
+                    if (flat) break;
+                }
+                if (!flat) out.Add(DebugSpace::Space3D, space3d::TransformPoint(world, {p.x, -half, p.y}), space3d::TransformPoint(world, {p.x, half, p.y}), color, 0);
+            }
+            continue;
+        }
         const Vec3 h{std::fabs(a->size.x) * 0.5f, std::fabs(a->size.y) * 0.5f, std::fabs(a->size.z) * 0.5f};
         auto line = [&](Vec3 p, Vec3 q) { out.Add(DebugSpace::Space3D, space3d::TransformPoint(world, p), space3d::TransformPoint(world, q), color, 0); };
         if (a->shape == NavAreaShape::Cylinder) {
@@ -158,7 +171,7 @@ void ObstacleLines(const game_production::Scene& scene, const Worlds& worlds, st
     }
 }
 
-void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out) {
+void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out, bool flat) {
     if (!all && selection.empty()) return;
     const NavSettings* settings = scene.Setting<NavSettings>();
     // (Play 中だけ、動いているコピーがナビの世界を持つ。読むだけ)
@@ -168,7 +181,27 @@ void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         const NavAgent* a = Find<NavAgent>(*t.entity);
         const int id = t.entity->data.id;
-        if (!a || !Chosen(selection, all, id)) continue;
+        if (flat && Find<NavGridAgent>(*t.entity) && Chosen(selection, all, id)) {
+            // マス目の動く者: 今いる所の四角と、Play 中は残りの道。
+            const auto w = worlds.find(id);
+            const Vec3 c = w != worlds.end() ? Vec3{w->second.m[3][0], kLift, w->second.m[3][2]} : Vec3{};
+            constexpr float s = 0.35f;
+            const Vec3 k[4] = {{c.x - s, c.y, c.z - s}, {c.x + s, c.y, c.z - s}, {c.x + s, c.y, c.z + s}, {c.x - s, c.y, c.z + s}};
+            const Color col = t.activeInHierarchy ? ring : ring.Alpha(0.35f);
+            for (int i = 0; i < 4; ++i) out.Add(DebugSpace::Space3D, k[i], k[(i + 1) % 4], col, 0);
+            if (const NavWorld::GridAgent* g = world ? world->FindGridAgent(id) : nullptr) {
+                Vec3 prev = c;
+                for (const navigation::GridCell cell : g->path) {
+                    for (const NavGridData& grid : world->Grids()) {
+                        if (grid.key != g->grid) continue;
+                        const Vec3 next = ToNav(GridCellCenter(grid, cell));
+                        out.Add(DebugSpace::Space3D, {prev.x, kLift * 2, prev.z}, {next.x, kLift * 2, next.z}, route, 0);
+                        prev = next;
+                    }
+                }
+            }
+        }
+        if (!a || IsFlat(*t.entity) != flat || !Chosen(selection, all, id)) continue;
         const NavAgentType* type = settings ? FindAgentType(*settings, a->agentType) : nullptr;
         const float r = type ? std::max(type->radius, 0.05f) : 0.3f;
         const auto w = worlds.find(id);
@@ -198,15 +231,28 @@ void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::
 void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& scene, std::span<const int> selection, bool all, DebugDraw& out) {
     if (!all && selection.empty()) return;
     const Worlds worlds = WorldsOf(scene);
+    DebugDraw flat;  // 2D の物の線 (ナビの空間で作って、平面の線にする)
     for (const NavVolume& v : Volumes(scene, worlds)) {
         if (!Chosen(selection, all, v.entity)) continue;
-        BoundsLines(v.bounds, v.active ? theme::SceneNavVolume() : theme::SceneNavVolume().Alpha(0.35f), out);
-        if (const NavPreview* p = FindPreview(host, v.volume.baked)) MeshLines(*p, out);
+        DebugDraw& to = v.flat ? flat : out;
+        BoundsLines(v.bounds, v.active ? theme::SceneNavVolume() : theme::SceneNavVolume().Alpha(0.35f), to);
+        if (const NavPreview* p = FindPreview(host, v.volume.baked)) MeshLines(*p, to);
     }
     AreaLines(scene, worlds, selection, all, out);
+    AreaLines(scene, worlds, selection, all, flat, true);
     AgentLines(scene, worlds, selection, all, out);
+    AgentLines(scene, worlds, selection, all, flat, true);
     LinkLines(scene, worlds, selection, all, out);
     ObstacleLines(scene, worlds, selection, all, out);
+    AddFlatLines(flat, out);
+}
+
+void AddFlatLines(const DebugDraw& nav, DebugDraw& out) {
+    for (const game_production::DebugLine& l : nav.Lines()) {
+        // (真上から見ると点になる縦の線は描かない)
+        if (std::fabs(l.a.x - l.b.x) + std::fabs(l.a.z - l.b.z) < 1e-4f) continue;
+        out.Add(DebugSpace::Space2D, {l.a.x, l.a.z, 0}, {l.b.x, l.b.z, 0}, l.color, 0);
+    }
 }
 
 }  // namespace rm::game_x_navigation

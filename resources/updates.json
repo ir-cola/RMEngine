@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.52",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のナビゲーション (段階 5): 部品「ナビメッシュ 2D」の長方形を焼き、2D のコライダー・当たりのあるタイル・多角形で描いた壁を避けて歩きます。「ナビ」タブは 2D のゲームでも地図と経路の試しが使え、シーンビューに歩ける面を塗ります",
+          "en": "2D navigation (stage 5): bake the rectangle of a NavMesh 2D component, and agents walk around 2D colliders, solid tiles and polygon walls you draw. The Navigation tab works in 2D games (map and path testing), and the scene view fills the walkable area"
+        },
+        {
+          "ja": "マスごとに動く「マス目の動く者」: タイルマップの上を 4 / 8 / 16 方向で歩き、ほかの者とマスを予約してぶつかりません。タイルの「移動コスト」と「通れない」タグが効きます",
+          "en": "Grid agents move cell by cell on tilemaps in 4, 8 or 16 directions, reserving cells so they don't collide. The tiles' movement cost data and the impassable tag apply"
+        },
+        {
+          "ja": "2D のシーンビューに「多角形の点」の道具: 壁やエリアの形を点を置いて描けます (1 回のドラッグが Undo の 1 件)",
+          "en": "A new polygon-points tool in the 2D scene view: draw wall and area shapes by placing points (one drag is one Undo step)"
+        }
+      ]
+    },
+    {
       "version": "0.0.51",
       "date": "2026-11-29",
       "items": [

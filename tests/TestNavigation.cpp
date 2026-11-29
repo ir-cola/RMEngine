@@ -301,7 +301,7 @@ RM_TEST(NavCollectFromSceneFollowsTheRules) {
     navigation_x_3d::RegisterRuntime(reg);
     navigation_x_physics::RegisterRuntime(reg);
     const auto sources = SourcesOf(reg);
-    CHECK(sources.size() == 2);
+    CHECK(sources.size() == 3);  // (メッシュ・コライダー・コライダー 2D)
     CHECK(reg.Contributions<NavMoverInfo>(kNavMoverPoint).size() == 1);
 
     Scene s = NavScene();

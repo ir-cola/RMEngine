@@ -8,8 +8,11 @@
 #include "rm_engine/space3d/runtime/MeshBake.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
+#include "rm_engine/space3d/runtime/View.h"
 
+#include <cmath>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 
@@ -59,7 +62,61 @@ bool CharacterBody(const game_production::Scene& scene, int entity, game_x_navig
     return true;
 }
 
+void Collider2DPrint(const game_production::Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess*,
+                     navigation::Hasher& h) {
+    const std::string collider = reflect::TypeOf<physics::Collider2D>().name, body = reflect::TypeOf<physics::Rigidbody>().name;
+    for (const SceneEntity& e : scene.Entities()) {
+        if (!e.FindComponent(collider)) continue;
+        for (const Component& c : e.components) {
+            if (c.type == collider || c.type == body) game_x_navigation::HashComponent(h, e, c, worlds);
+        }
+    }
+}
+
+// 薄すぎる壁は、焼く箱の真ん中を通り抜けて消えるので、少し太らせる (焼く細かさの目安)。
+constexpr float kMinHalfWall = 0.06f;
+
 }  // namespace
+
+void CollectColliders2D(const game_x_navigation::NavSourceContext& ctx, std::vector<NavShape>& out) {
+    for (const SceneEntity& e : ctx.scene.Entities()) {
+        if (ctx.stop.stop_requested()) return;
+        const physics::Collider2D* c = Find<physics::Collider2D>(e);
+        if (!c || c->trigger || Moves(e) || !game_x_navigation::IsFlat(e)) continue;
+        const auto w = ctx.worlds.find(e.data.id);
+        const physics::Pose pose = physics::PoseOf(game_x_navigation::Unlift(w != ctx.worlds.end() ? w->second : space3d::Mat4{}));
+        const physics::ShapeDims d = physics::DimsOf(*c, pose.scale);
+        // 形の点 (物理と同じ寸法: 箱・円・カプセル)。中心はずらし、向きは姿勢の回転。
+        std::vector<Vec2> local;
+        auto arc = [&](Vec2 center, float r, float from, float turn, int steps) {
+            for (int i = 0; i <= steps; ++i) {
+                const float t = from + turn * static_cast<float>(i) / static_cast<float>(steps);
+                local.push_back({center.x + std::cos(t) * r, center.y + std::sin(t) * r});
+            }
+        };
+        constexpr float kPi = std::numbers::pi_v<float>;
+        using Kind = physics::ShapeDims::Kind;
+        if (d.kind == Kind::Box) {
+            const float hx = std::max(d.half.x, kMinHalfWall), hy = std::max(d.half.y, kMinHalfWall);
+            local = {{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}};
+        } else if (d.kind == Kind::Sphere) {
+            arc({0, 0}, std::max(d.radius, kMinHalfWall), 0, 2 * kPi * 23 / 24, 23);
+        } else {
+            const float r = std::max(d.radius, kMinHalfWall);
+            arc({0, d.halfHeight}, r, 0, kPi, 12);
+            arc({0, -d.halfHeight}, r, kPi, kPi, 12);
+        }
+        NavShape s;
+        s.entity = e.data.id;
+        std::vector<Vec2> poly;
+        for (const Vec2& p : local) {
+            const Vec3 at = space3d::TransformDirection(pose.turn, {p.x + d.offset.x, p.y + d.offset.y, 0});
+            poly.push_back({pose.position.x + at.x, pose.position.y + at.y});
+        }
+        s.polygons.push_back(std::move(poly));
+        out.push_back(std::move(s));
+    }
+}
 
 bool Moves(const SceneEntity& e) {
     if (Find<physics::Character>(e)) return true;
@@ -78,7 +135,7 @@ void CollectColliders(const game_x_navigation::NavSourceContext& ctx, std::vecto
     for (const SceneEntity& e : ctx.scene.Entities()) {
         if (ctx.stop.stop_requested()) return;
         const physics::Collider* c = Find<physics::Collider>(e);
-        if (!c || c->trigger || Moves(e)) continue;
+        if (!c || c->trigger || Moves(e) || game_x_navigation::IsFlat(e)) continue;
         const auto w = ctx.worlds.find(e.data.id);
         const physics::Pose pose = physics::PoseOf(w != ctx.worlds.end() ? w->second : space3d::Mat4{});
         const physics::ShapeDims d = physics::DimsOf(*c, pose.scale);
@@ -131,6 +188,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // 焼く物「動かないコライダー」: 部品「ナビメッシュ」の「コライダーを焼く」で切り替える (欄の名前 colliders)。
     static const game_x_navigation::NavSourceInfo kColliders{"colliders", "動かないコライダー", "3d", &CollectColliders, &ColliderPrint, &Moves};
     registry.Contribute(game_x_navigation::kNavSourcePoint, kColliders);
+    // 2D: 部品「ナビメッシュ 2D」の「コライダーを壁に」(同じ欄の名前 colliders)。
+    static const game_x_navigation::NavSourceInfo kColliders2D{"colliders", "動かないコライダー (2D)", "2d", &CollectColliders2D, &Collider2DPrint, &Moves};
+    registry.Contribute(game_x_navigation::kNavSourcePoint, kColliders2D);
     // 動く者を動かす道: キャラクター (坂・段差・押されるのが物理どおり)。向きはナビが回す (キャラクターは回転を持たない)。
     static const game_x_navigation::NavMoverInfo kMover{&OwnsCharacter, &MoveCharacter, 0, false, "「{}」はキャラクターで歩きます"};
     registry.Contribute(game_x_navigation::kNavMoverPoint, kMover);
