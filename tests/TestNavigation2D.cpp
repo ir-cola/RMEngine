@@ -173,7 +173,8 @@ Scene Flat() {
     s.SetComponentTypes({&reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<NavMeshVolume2D>(), &reflect::TypeOf<NavArea>(),
                          &reflect::TypeOf<NavGeometry>(), &reflect::TypeOf<game_x_navigation::NavAgent>(), &reflect::TypeOf<NavGridAgent>(), &reflect::TypeOf<physics::Collider2D>(),
                          &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(),
-                         &reflect::TypeOf<NavLink>(), &reflect::TypeOf<NavObstacle>()});
+                         &reflect::TypeOf<NavLink>(), &reflect::TypeOf<NavObstacle>(),
+                         &reflect::TypeOf<NavSideVolume>(), &reflect::TypeOf<NavSideAgent>()});
     return s;
 }
 
@@ -610,4 +611,32 @@ RM_TEST(Nav2DObstacleCutsAHole) {
     play.Step(60);
     NavWorld& w = NavWorldOf(play.scene);
     CHECK(w.Meshes()[0].mesh->FindPath(ToNav({2, 2}), ToNav({13, 4})).status == navigation::NavPath::Status::Partial);
+}
+
+RM_TEST(NavSideAgentJumpsUpToThePlatform) {
+    Play2D play;
+    Scene& sc = play.scene;
+    // 床と高い足場をコライダーで (タイルの地図とは別の所)。
+    auto box = [&](Vec2 at, Vec2 size) {
+        const int id = Put(sc, "固い", at);
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1});
+    box({115, 2.5f}, {4, 1});
+    const int vol = Put(sc, "横", {110, 4});
+    NavSideVolume& v = AddTo<NavSideVolume>(sc, vol);
+    v.size = {20, 8};
+    const int agent = Put(sc, "忍者", {102, 1.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    const auto* api = static_cast<const RmNavApi3*>(ScriptNavPart3().table);
+    game_production::ScriptWorld sw;
+    sw.scene = &sc;
+    const float to[3] = {115, 3, 0};
+    CHECK(api->v2.v1.setDestination(&sw, static_cast<uint64_t>(agent), to) == 1);
+    play.Step(60 * 6);
+    CHECK(Near(play.At(agent).x, 115, 0.3f) && Near(play.At(agent).y, 3.5f, 0.05f));
+    CHECK(play.Count(kNavArrivedEvent) == 1 && play.Count(kNavJumpEvent) >= 1);
+    RmNavAgentState st{};
+    CHECK(api->v2.v1.state(&sw, static_cast<uint64_t>(agent), &st) == 1 && st.arrived == 1);
 }

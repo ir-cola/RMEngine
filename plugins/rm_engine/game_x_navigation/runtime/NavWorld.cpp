@@ -336,6 +336,7 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
     if (check) {
         checkTimer_ = 0;
         CheckRebakes(ctx, worlds);
+        ReadSideGrounds(ctx, worlds);
     }
     if (stepped_) {  // (前の刻みで裏で進めた分を書く)
         stepped_ = false;
@@ -429,6 +430,7 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
     StepObstacles(scene, worlds, ctx.dt);
     ReadGrids(ctx, worlds);
     StepGridAgents(ctx, worlds);
+    StepSideAgents(ctx, worlds);
 
     // 4: 群れを進める。別のスレッドなら、次の刻みの始めに書く (1 刻みおくれ)。
     std::vector<navigation::NavCrowd*> busy;
@@ -810,7 +812,23 @@ void NavWorld::SetGridDestination(int entity, Vec2 target) {
     a.arrived = false;
 }
 
+void NavWorld::SetSideDestination(int entity, Vec2 target) {
+    SideAgent& a = sideAgents_[entity];
+    a.target = target;
+    a.hasTarget = a.pending = true;
+    a.arrived = false;
+}
+
+const NavWorld::SideAgent* NavWorld::FindSideAgent(int entity) const {
+    const auto it = sideAgents_.find(entity);
+    return it != sideAgents_.end() ? &it->second : nullptr;
+}
+
 void NavWorld::Stop(int entity) {
+    if (const auto s = sideAgents_.find(entity); s != sideAgents_.end()) {
+        s->second.stopped = true;
+        return;
+    }
     if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) {
         g->second.stopped = true;  // (向かっているマスまでは進む)
         return;
@@ -821,6 +839,11 @@ void NavWorld::Stop(int entity) {
 }
 
 void NavWorld::Resume(int entity) {
+    if (const auto s = sideAgents_.find(entity); s != sideAgents_.end()) {
+        s->second.stopped = false;
+        s->second.pending = s->second.hasTarget;
+        return;
+    }
     if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) {
         g->second.stopped = false;
         g->second.pending = g->second.hasTarget;
@@ -833,7 +856,8 @@ void NavWorld::Resume(int entity) {
 
 void NavWorld::SetSpeed(int entity, float speed) {
     const float v = std::isfinite(speed) ? std::max(0.f, speed) : -1.f;
-    if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) g->second.speed = v;
+    if (const auto s = sideAgents_.find(entity); s != sideAgents_.end()) s->second.speed = v;
+    else if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) g->second.speed = v;
     else agents_[entity].speed = v;
 }
 
@@ -912,6 +936,145 @@ std::vector<Vec2> NavWorld::FindGridRoute(Vec2 from, Vec2 to, int directions) co
         out.push_back(GridCellCenter(*g, c));
     }
     return out;
+}
+
+void NavWorld::ReadSideGrounds(game_production::SystemContext& ctx, const Worlds& worlds) {
+    if (!ctx.registry) return;
+    const NavSettings* settings = ctx.scene.Setting<NavSettings>();
+    if (!settings) return;
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
+    const std::vector<SideVolume> volumes = SideVolumes(ctx.scene, worlds);
+    std::vector<SideGround> next;
+    bool changed = false;
+    for (const SideVolume& v : volumes) {
+        if (!v.active) continue;
+        const auto old = std::find_if(grounds_.begin(), grounds_.end(), [&](const SideGround& g) { return g.volume == v.entity; });
+        if (old != grounds_.end() && !old->runtime) {
+            next.push_back(*old);
+            continue;
+        }
+        const uint64_t print = SideFingerprint(ctx.scene, worlds, v, *settings, sources, ctx.assets);
+        if (old != grounds_.end() && old->print == print) {
+            next.push_back(*old);
+            continue;
+        }
+        SideGround g;
+        g.volume = v.entity;
+        g.min = v.min, g.max = v.max;
+        g.print = print;
+        g.runtime = v.comp.runtimeBake;
+        g.graph = std::make_shared<const navigation::SideGraph>(
+            navigation::SideGraph::Build(SideSolids(ctx.scene, worlds, v, sources, ctx.assets), v.min, v.max, SideParamsOf(v, *settings)));
+        log::Info("ナビ: 横から見るナビ「{}」の足場を作りました (点 {})", v.name, g.graph->Nodes());
+        next.push_back(std::move(g));
+        changed = true;
+    }
+    grounds_ = std::move(next);
+    groundsRead_ = true;
+    if (changed) {
+        for (auto& [id, a] : sideAgents_) a.placed = false;  // (置き直して道を探し直す)
+    }
+}
+
+void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& worlds) {
+    Scene& scene = ctx.scene;
+    std::unordered_set<int> seen;
+    const std::string type = reflect::TypeOf<NavSideAgent>().name;
+    constexpr float kFallGravity = 20.f;
+    game_production::ForEachComponent(scene, type, [&](SceneEntity& e, Component& comp) {
+        const int id = e.data.id;
+        if (!seen.insert(id).second || !Transform2DOf(e)) return;
+        const NavSideAgent& c = *static_cast<const NavSideAgent*>(comp.value.Get());
+        SideAgent& a = sideAgents_[id];
+        const Vec2 pos = FromNav(PositionOf(worlds, id));
+        const Vec2 feet{pos.x, pos.y - c.footOffset};
+        const SideGround* ground = nullptr;
+        for (const SideGround& g : grounds_) {
+            if (feet.x >= g.min.x - 0.5f && feet.x <= g.max.x + 0.5f && feet.y >= g.min.y - 0.5f && feet.y <= g.max.y + 0.5f) ground = &g;
+        }
+        if (!a.placed || std::hypot(pos.x - a.written.x, pos.y - a.written.y) > kMovedFar) {
+            if (!ground || ground->graph->Nodes() == 0) {
+                if (groundsRead_ && !a.warned) log::Warn("ナビ: 「{}」は横から見るナビの足場の外にいます", e.data.name);
+                a.warned = a.warned || groundsRead_;
+                a.placed = false;
+                return;
+            }
+            a.graph = ground->volume;
+            a.at = ground->graph->Node(ground->graph->Nearest(feet));
+            a.path.clear();
+            a.time = a.duration = 0;
+            a.placed = true;
+            a.pending = a.hasTarget;
+        }
+        const auto g = std::find_if(grounds_.begin(), grounds_.end(), [&](const SideGround& x) { return x.volume == a.graph; });
+        if (g == grounds_.end()) return;
+        if (a.pending && a.hasTarget && !a.stopped && a.duration <= 0) {
+            a.pending = false;
+            bool ok = false;
+            a.path = g->graph->FindPath(g->graph->Nearest(a.at), g->graph->Nearest(a.target), &ok);
+            if (!ok) {
+                log::Warn("ナビ: 「{}」はそこへ行けません (跳ぶ高さ・距離の中で足場がつながっていません)", e.data.name);
+                a.hasTarget = false;
+            }
+        }
+        const float speed = std::max(0.f, a.speed >= 0 ? a.speed : c.speed);
+        float left = ctx.dt;
+        const Vec2 before = a.at;
+        for (int guard = 0; guard < 64 && left > 0 && !a.path.empty() && !a.stopped; ++guard) {
+            const navigation::SideStep& s = a.path.front();
+            if (a.duration <= 0) {
+                a.from = a.at;
+                a.time = 0;
+                const float dx = std::fabs(s.to.x - a.from.x), dy = a.from.y - s.to.y;
+                const float move = std::max(speed, 0.1f);
+                if (s.move == navigation::SideMove::Walk) {
+                    a.duration = std::max(1e-4f, std::hypot(dx, dy) / move);
+                } else if (s.move == navigation::SideMove::Jump) {
+                    a.duration = std::max(0.2f, std::max(dx / move, std::sqrt(2.f * std::max(0.f, s.apex - a.from.y) / kFallGravity) +
+                                                                       std::sqrt(2.f * std::max(0.f, s.apex - s.to.y) / kFallGravity)));
+                } else {
+                    a.duration = std::max(dx / move, std::sqrt(2.f * std::max(0.f, dy) / kFallGravity));
+                }
+                if (s.move != navigation::SideMove::Walk && ctx.events) {
+                    ctx.events->push_back({id, kNavJumpEvent, s.move == navigation::SideMove::Fall ? 1.0 : 0.0, std::string(), id});
+                }
+            }
+            const float step = std::min(left, a.duration - a.time);
+            a.time += step;
+            left -= step;
+            const float t = std::clamp(a.time / a.duration, 0.f, 1.f);
+            if (s.move == navigation::SideMove::Walk) {
+                a.at = {a.from.x + (s.to.x - a.from.x) * t, a.from.y + (s.to.y - a.from.y) * t};
+            } else if (s.move == navigation::SideMove::Jump) {
+                a.at = navigation::SideArc(a.from, s.to, s.apex, t);
+            } else {  // 落ちる: 横は等速、縦は重力 (足りなければ最後に合わせる)
+                const float fall = std::min(a.from.y - s.to.y, 0.5f * kFallGravity * a.time * a.time);
+                a.at = {a.from.x + (s.to.x - a.from.x) * t, t >= 1 ? s.to.y : a.from.y - fall};
+            }
+            if (a.time >= a.duration - 1e-6f) {
+                a.at = s.to;
+                a.duration = 0;
+                a.path.erase(a.path.begin());
+                if (a.pending && !a.path.empty()) a.path.clear();  // (行き先が変わった: 足場に着いた所で探し直す)
+            }
+        }
+        if (ctx.dt > 0) a.velocity = {(a.at.x - before.x) / ctx.dt, (a.at.y - before.y) / ctx.dt};
+        a.remaining = 0;
+        Vec2 prev = a.at;
+        for (const navigation::SideStep& s : a.path) a.remaining += std::hypot(s.to.x - prev.x, s.to.y - prev.y), prev = s.to;
+        const Vec2 shown{a.at.x, a.at.y + c.footOffset};
+        WriteFlat(e, worlds, shown, {}, -1);
+        a.written = shown;
+        if (a.hasTarget && !a.stopped && !a.pending && a.path.empty()) {
+            a.hasTarget = false;
+            a.arrived = true;
+            if (ctx.events) ctx.events->push_back({id, kNavArrivedEvent, 0.0, std::string(), id});
+        }
+    });
+    for (auto it = sideAgents_.begin(); it != sideAgents_.end();) {
+        it = seen.count(it->first) ? std::next(it) : sideAgents_.erase(it);
+    }
 }
 
 void NavWorld::ReadGrids(game_production::SystemContext& ctx, const Worlds& worlds) {

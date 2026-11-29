@@ -167,7 +167,7 @@ std::unordered_map<int, Rule> RulesOf(const Scene& scene, std::span<const NavSou
             if (s->moves && s->moves(e)) r.moving = true;
         }
         // 動く者とナビの障害物は焼かない (よける相手か、穴にする物)。
-        if (Find<NavAgent>(e) || Find<NavGridAgent>(e) || Find<NavObstacle>(e)) r.moving = true;
+        if (Find<NavAgent>(e) || Find<NavGridAgent>(e) || Find<NavSideAgent>(e) || Find<NavObstacle>(e)) r.moving = true;
         if (const NavGeometry* g = Find<NavGeometry>(e)) {
             r.mode = g->mode;
             r.code = g->mode == NavGeometryMode::Area ? AreaCodeOf(g->area) : navigation::kAreaNone;
@@ -371,6 +371,76 @@ std::vector<NavVolume> Volumes(const Scene& scene, const Worlds& worlds) {
         out.push_back(std::move(nv));
     }
     return out;
+}
+
+std::vector<SideVolume> SideVolumes(const Scene& scene, const Worlds& worlds) {
+    std::vector<SideVolume> out;
+    for (const game_production::TreeEntry& t : scene.TreeOrder()) {
+        const SceneEntity& e = *t.entity;
+        const NavSideVolume* v = Find<NavSideVolume>(e);
+        if (!v) continue;
+        SideVolume s;
+        s.entity = e.data.id;
+        s.name = e.data.name;
+        s.active = t.activeInHierarchy;
+        s.comp = *v;
+        NavBounds b = Empty();
+        const space3d::Mat4 world = WorldOf(worlds, e.data.id);
+        const float hx = std::fabs(v->size.x) * 0.5f, hy = std::fabs(v->size.y) * 0.5f;
+        for (const float x : {-hx, hx}) {
+            for (const float y : {-hy, hy}) Grow(b, space3d::TransformPoint(world, {v->offset.x + x, 0, v->offset.y + y}));
+        }
+        if (std::isfinite(b.min.x + b.min.z + b.max.x + b.max.z)) s.min = {b.min.x, b.min.z}, s.max = {b.max.x, b.max.z};
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+namespace {
+
+// 2D の焼く物を集める形を借りる (固いもの = 歩けない柱)。
+NavVolume AsVolume(const SideVolume& v) {
+    NavVolume out;
+    out.entity = v.entity;
+    out.name = v.name;
+    out.flat = true;
+    out.tiles = v.comp.tiles;
+    out.volume.colliders = v.comp.colliders;
+    out.volume.meshes = false;
+    out.volume.agentType = v.comp.agentType;
+    out.bounds = {{v.min.x, -1, v.min.y}, {v.max.x, 2, v.max.y}};
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::vector<Vec2>> SideSolids(const Scene& scene, const Worlds& worlds, const SideVolume& v, std::span<const NavSourceInfo* const> sources,
+                                          const game_production::AssetAccess* assets) {
+    navigation::NavInput in;
+    CollectInput(scene, worlds, AsVolume(v), sources, assets, {}, in);
+    std::vector<std::vector<Vec2>> out;
+    for (navigation::NavAreaVolume& w : in.walls) out.push_back(std::move(w.outline));
+    return out;
+}
+
+navigation::SideParams SideParamsOf(const SideVolume& v, const NavSettings& settings) {
+    navigation::SideParams p;
+    if (const NavAgentType* t = FindAgentType(settings, v.comp.agentType)) p.radius = t->radius, p.height = std::min(t->height, 100.f);
+    p.jumpHeight = std::max(0.f, v.comp.jumpHeight);
+    p.jumpDistance = std::max(0.f, v.comp.jumpDistance);
+    p.dropHeight = std::max(0.f, v.comp.dropHeight);
+    p.cell = v.comp.cell;
+    return p;
+}
+
+uint64_t SideFingerprint(const Scene& scene, const Worlds& worlds, const SideVolume& v, const NavSettings& settings,
+                         std::span<const NavSourceInfo* const> sources, const game_production::AssetAccess* assets) {
+    const NavAgentType* t = FindAgentType(settings, v.comp.agentType);
+    navigation::Hasher h;
+    h.Int(static_cast<int64_t>(Fingerprint(scene, worlds, AsVolume(v), t ? *t : NavAgentType{}, sources, assets)));
+    const navigation::SideParams p = SideParamsOf(v, settings);
+    for (const float f : {p.radius, p.height, p.jumpHeight, p.jumpDistance, p.dropHeight, p.cell}) h.Float(f);
+    return h.Value();
 }
 
 std::optional<NavVolume> FindVolume(const Scene& scene, const Worlds& worlds, int entity) {

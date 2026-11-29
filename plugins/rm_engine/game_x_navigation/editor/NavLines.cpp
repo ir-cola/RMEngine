@@ -5,6 +5,8 @@
 #include "rm_engine/navigation/runtime/AutoLinks.h"
 
 #include <algorithm>
+#include <map>
+#include <tuple>
 #include <cmath>
 #include <numbers>
 
@@ -272,6 +274,25 @@ void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& sce
         BoundsLines(v.bounds, v.active ? theme::SceneNavVolume() : theme::SceneNavVolume().Alpha(0.35f), to);
         if (const NavPreview* p = FindPreview(host, v.volume.baked)) MeshLines(*p, to);
     }
+    for (const SideVolume& v : SideVolumes(scene, worlds)) {
+        if (!Chosen(selection, all, v.entity)) continue;
+        navigation::NavBounds b{{v.min.x, 0, v.min.y}, {v.max.x, 0, v.max.y}};
+        BoundsLines(b, v.active ? theme::SceneNavVolume() : theme::SceneNavVolume().Alpha(0.35f), flat);
+        if (const navigation::SideGraph* g = FindSidePreview(host, scene, worlds, v)) SideLines(*g, flat);
+    }
+    // 横の動く者: Play 中は残りの道。
+    if (const NavWorld* world = FindNavWorld(const_cast<game_production::Scene&>(scene))) {
+        for (const game_production::TreeEntry& t : scene.TreeOrder()) {
+            if (!Chosen(selection, all, t.entity->data.id)) continue;
+            const NavWorld::SideAgent* a = world->FindSideAgent(t.entity->data.id);
+            if (!a) continue;
+            Vec2 prev = a->at;
+            for (const navigation::SideStep& s : a->path) {
+                flat.Add(DebugSpace::Space3D, ToNav(prev), ToNav(s.to), theme::NavRoute(), 0);
+                prev = s.to;
+            }
+        }
+    }
     AreaLines(scene, worlds, selection, all, out);
     AreaLines(scene, worlds, selection, all, flat, true);
     AgentLines(scene, worlds, selection, all, out);
@@ -281,6 +302,59 @@ void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& sce
     LinkLines(scene, worlds, selection, all, flat, true);
     ObstacleLines(scene, worlds, selection, all, flat, true);
     AddFlatLines(flat, out);
+}
+
+void SideLines(const navigation::SideGraph& g, DebugDraw& out) {
+    const int n = static_cast<int>(g.Nodes());
+    // 歩いてつながる組。
+    std::vector<int> group(static_cast<size_t>(n), -1);
+    int groups = 0;
+    for (int i = 0; i < n; ++i) {
+        if (group[static_cast<size_t>(i)] >= 0) continue;
+        std::vector<int> stack{i};
+        group[static_cast<size_t>(i)] = groups;
+        while (!stack.empty()) {
+            const int a = stack.back();
+            stack.pop_back();
+            for (const navigation::SideLink& l : g.Links(a)) {
+                if (l.move == navigation::SideMove::Walk && group[static_cast<size_t>(l.to)] < 0) group[static_cast<size_t>(l.to)] = groups, stack.push_back(l.to);
+            }
+        }
+        ++groups;
+    }
+    const Color walk = theme::SceneNavEdge(), jump = theme::NavLink(), fall = theme::SceneNavDesired();
+    auto at = [](Vec2 p) { return ToNav({p.x, p.y + kLift}); };
+    struct Best {
+        int a, b;
+        navigation::SideLink link;
+        float cost;
+    };
+    std::map<std::tuple<int, int, int>, Best> links;
+    for (int i = 0; i < n; ++i) {
+        for (const navigation::SideLink& l : g.Links(i)) {
+            if (l.move == navigation::SideMove::Walk) {
+                if (l.to > i) out.Add(DebugSpace::Space3D, at(g.Node(i)), at(g.Node(l.to)), walk, 0);
+                continue;
+            }
+            const auto key = std::tuple{group[static_cast<size_t>(i)], group[static_cast<size_t>(l.to)], static_cast<int>(l.move)};
+            const auto found = links.find(key);
+            if (found == links.end() || l.cost < found->second.cost) links[key] = {i, l.to, l, l.cost};
+        }
+    }
+    for (const auto& [key, best] : links) {
+        const Vec2 a = g.Node(best.a), b = g.Node(best.b);
+        if (best.link.move == navigation::SideMove::Jump) {
+            Vec2 prev = a;
+            for (int k = 1; k <= 10; ++k) {
+                const Vec2 p = navigation::SideArc(a, b, best.link.apex, static_cast<float>(k) / 10.f);
+                out.Add(DebugSpace::Space3D, at(prev), at(p), jump, 0);
+                prev = p;
+            }
+        } else {
+            out.Add(DebugSpace::Space3D, at(a), at({b.x, a.y}), fall, 0);
+            out.Add(DebugSpace::Space3D, at({b.x, a.y}), at(b), fall, 0);
+        }
+    }
 }
 
 void AddFlatLines(const DebugDraw& nav, DebugDraw& out) {

@@ -4,6 +4,7 @@
 
 #include "base/Ref.h"
 #include "editor/plugin/Software.h"
+#include "rm_engine/game_x_navigation/runtime/NavScene.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/navigation/runtime/Query.h"
 
@@ -32,6 +33,9 @@ struct NavPreview {
         return mesh;
     }
 };
+
+// 横から見るナビの足場 (形から作る。0.3 秒ごとに形を調べ、変わったら作り直す)。作れない: null。
+const navigation::SideGraph* FindSidePreview(editor::SoftwareHost& host, const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v);
 
 // `ref` の焼いた物 (ファイルが無い: null)。
 NavPreview* FindPreview(editor::SoftwareHost& host, const AssetRef& ref);

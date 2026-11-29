@@ -48,5 +48,7 @@ int MakeAgent2D(game_production::Scene& scene, int parent, size_t index);
 int MakeGridAgent(game_production::Scene& scene, int parent, size_t index);
 int MakeLink2D(game_production::Scene& scene, int parent, size_t index);
 int MakeObstacle2D(game_production::Scene& scene, int parent, size_t index);
+int MakeSideVolume(game_production::Scene& scene, int parent, size_t index);
+int MakeSideAgent(game_production::Scene& scene, int parent, size_t index);
 
 }  // namespace rm::game_x_navigation

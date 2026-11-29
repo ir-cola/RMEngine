@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.57",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "横スクロール用の「横から見るナビ」: タイルとコライダーから足場を作り、「横の動く者」が歩く・跳ぶ・落ちるで行き先へ。「ナビ」タブで足場と跳ぶ線を見て経路を試せます",
+          "en": "Side-view navigation for platformers: platforms are built from tiles and colliders, and side agents walk, jump and drop to their destination. The Navigation tab shows the platforms and jumps and can test paths"
+        }
+      ]
+    },
+    {
       "version": "0.0.56",
       "date": "2026-11-29",
       "items": [

@@ -23,6 +23,7 @@
 #include "rm_engine/navigation/runtime/Crowd.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/navigation/runtime/Query.h"
+#include "rm_engine/navigation/runtime/SideNav.h"
 #include "rm_engine/navigation_x_3d/runtime/Register.h"
 #include "rm_engine/navigation_x_animation/runtime/Register.h"
 #include "rm_engine/game_x_animation/runtime/ParamFeed.h"
@@ -1207,4 +1208,61 @@ RM_TEST(NavAutoLinksJumpTheGap) {
     CHECK(mesh.FindPath({5, 0, 0}, {-5, 0, 0}).status == NavPath::Status::Found);
     o.autoGap = 0.5f;  // すき間より短い: 作らない
     CHECK(BakeOk(in, o).links.empty());
+}
+
+// --- 段階 7: 横から見る足場 -----------------------------------------------------------------------------
+namespace {
+
+std::vector<Vec2> Rect2(float x0, float y0, float x1, float y1) { return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}; }
+
+bool Has(const std::vector<SideStep>& path, SideMove move) {
+    for (const SideStep& s : path) {
+        if (s.move == move) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+RM_TEST(NavSideWalksJumpsAndFalls) {
+    // 床 (y 0 .. 1。x 0 .. 20、7 .. 9 は穴) と、右の高い足場 (x 13 .. 17、上が y 3)。
+    std::vector<std::vector<Vec2>> solids = {Rect2(0, 0, 7, 1), Rect2(9, 0, 20, 1), Rect2(13, 2, 17, 3)};
+    SideParams p;
+    p.radius = 0.3f, p.height = 1.f, p.jumpHeight = 2.5f, p.jumpDistance = 3.f, p.dropHeight = 6;
+    const SideGraph g = SideGraph::Build(solids, {0, -2}, {20, 8}, p);
+    CHECK(g.Nodes() > 20);
+    bool ok = false;
+    const int left = g.Nearest({1, 1}), right = g.Nearest({11, 1}), up = g.Nearest({15, 3});
+    CHECK(Near(g.Node(left).y, 1, 0.01f) && Near(g.Node(up).y, 3, 0.01f));
+    // 穴を跳び越える。
+    const std::vector<SideStep> across = g.FindPath(left, right, &ok);
+    CHECK(ok && Has(across, SideMove::Jump));
+    // 上の足場へは跳び上がる。下りは落ちるか跳ぶ。
+    const std::vector<SideStep> climb = g.FindPath(right, up, &ok);
+    CHECK(ok && Has(climb, SideMove::Jump));
+    const std::vector<SideStep> down = g.FindPath(up, right, &ok);
+    CHECK(ok && (Has(down, SideMove::Fall) || Has(down, SideMove::Jump)));
+    // 跳べる高さより高い足場へは行けない (下りはできる)。
+    p.jumpHeight = 1.f;
+    const SideGraph low = SideGraph::Build(solids, {0, -2}, {20, 8}, p);
+    low.FindPath(low.Nearest({11, 1}), low.Nearest({15, 3}), &ok);
+    CHECK(!ok);
+    low.FindPath(low.Nearest({15, 3}), low.Nearest({11, 1}), &ok);
+    CHECK(ok);
+}
+
+RM_TEST(NavSideNeedsHeadroomAndKeepsFromWalls) {
+    // 天井の低い通り道 (高さ 0.75) は、背 1 の体は通れない。
+    std::vector<std::vector<Vec2>> solids = {Rect2(0, 0, 12, 1), Rect2(5, 1.75f, 7, 8)};
+    SideParams p;
+    p.jumpHeight = 1, p.jumpDistance = 1;
+    const SideGraph g = SideGraph::Build(solids, {0, 0}, {12, 8}, p);
+    bool ok = true;
+    g.FindPath(g.Nearest({1, 1}), g.Nearest({10, 1}), &ok);
+    CHECK(!ok);
+    p.height = 0.5f;
+    const SideGraph small = SideGraph::Build(solids, {0, 0}, {12, 8}, p);
+    small.FindPath(small.Nearest({1, 1}), small.Nearest({10, 1}), &ok);
+    CHECK(ok);
+    CHECK(Near(SideArc({0, 0}, {2, 0}, 1, 0.5f).y, 1));
 }

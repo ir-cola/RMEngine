@@ -11,6 +11,7 @@
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
 #include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/Query.h"
+#include "rm_engine/navigation/runtime/SideNav.h"
 
 #include <bitset>
 #include <optional>
@@ -64,8 +65,26 @@ struct NavVolume {
     NavMeshVolume volume;
     navigation::NavBounds bounds;  // ワールド
     bool flat = false;             // 2D (ナビメッシュ 2D)
+    bool side = false;             // 横から見るナビ (「ナビ」タブだけが一覧に混ぜる)
     bool tiles = true;             // 2D: タイルを壁にする
 };
+// 横から見るナビの範囲。
+struct SideVolume {
+    int entity = 0;
+    std::string name;
+    bool active = true;
+    NavSideVolume comp;
+    Vec2 min{0, 0}, max{0, 0};  // 平面の長方形
+};
+std::vector<SideVolume> SideVolumes(const game_production::Scene& scene, const Worlds& worlds);
+// 足場の網を作る材料 (固いもの)。`sources` は 2D の口 source。
+std::vector<std::vector<Vec2>> SideSolids(const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v,
+                                          std::span<const NavSourceInfo* const> sources, const game_production::AssetAccess* assets);
+navigation::SideParams SideParamsOf(const SideVolume& v, const NavSettings& settings);
+// 形の指紋 (作り直すか)。
+uint64_t SideFingerprint(const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v, const NavSettings& settings,
+                         std::span<const NavSourceInfo* const> sources, const game_production::AssetAccess* assets);
+
 // 焼く設定 (「ナビ」タブもゲームの中の焼き直しも同じ物で焼く)。
 navigation::BakeOptions BakeOptionsOf(const NavVolume& v, const NavAgentType& type);
 std::vector<NavVolume> Volumes(const game_production::Scene& scene, const Worlds& worlds);

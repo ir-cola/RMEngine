@@ -216,6 +216,30 @@ struct NavCenter {
     RM_PROPERTY(Edit, Label="残す半径 (m)", Tooltip="0: 範囲の「遠い区画を捨てる半径」", Min=0, Max=100000, Step=1, Decimals=1) float radius = 0;
 };
 
+// 横から見る 2D (横スクロール) のナビ: 長方形の中の固いもの (当たりのあるタイル・2D のコライダー・壁にしたエリア) の
+// 上に足場を作り、歩く・跳ぶ・落ちるでつなぐ (docs/NAVIGATION.md 17-4)。焼かない: 形から毎回作る。重力は下 (-Y)。
+RM_STRUCT(Label="横から見るナビ")
+struct NavSideVolume {
+    RM_PROPERTY(Edit, Label="範囲の大きさ", Tooltip="調べる長方形の幅と高さ。Transform 2D の位置と大きさを掛けます", Min=0.1, Max=100000) Vec2 size{32, 18};
+    RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの位置から長方形の中心まで") Vec2 offset{0, 0};
+    RM_PROPERTY(Edit, Label="エージェントの型", Tooltip="体の半径と高さ (高さは頭がぶつかるかに使います)") std::string agentType = "1";
+    RM_PROPERTY(Edit, Label="コライダーを壁に") bool colliders = true;
+    RM_PROPERTY(Edit, Label="タイルを壁に") bool tiles = true;
+    RM_PROPERTY(Edit, Label="跳ぶ高さ", Tooltip="足元から跳べる高さ", Min=0, Max=1000, Step=0.25, Decimals=2) float jumpHeight = 2.5f;
+    RM_PROPERTY(Edit, Label="跳ぶ距離", Tooltip="横に跳べる距離", Min=0, Max=1000, Step=0.25, Decimals=2) float jumpDistance = 3.f;
+    RM_PROPERTY(Edit, Label="落ちてよい高さ", Min=0, Max=100000, Step=0.5, Decimals=2) float dropHeight = 8.f;
+    RM_PROPERTY(Edit, Label="調べる細かさ", Tooltip="形を調べるマスの大きさ。小さいほど正確で重くなります", Min=0.05, Max=2, Step=0.05, Decimals=2) float cell = 0.25f;
+    RM_PROPERTY(Edit, Label="ゲームの中で作り直す", Tooltip="ゲームの中で形が変わったら足場を作り直します") bool runtimeBake = true;
+};
+
+// 横から見るナビの足場を歩く物 (Transform 2D)。行き先はスクリプト (rm::NavSideAgent)。歩く・跳ぶ・落ちるをナビが動かす。
+// 着いたら NavArrived、跳ぶ / 落ちる始めに NavJump (number: 0 跳ぶ / 1 落ちる)。
+RM_STRUCT(Label="横の動く者")
+struct NavSideAgent {
+    RM_PROPERTY(Edit, Label="歩く速さ", Min=0, Max=1000, Step=0.25, Decimals=2) float speed = 4.f;
+    RM_PROPERTY(Edit, Label="足元のずれ", Tooltip="エンティティの位置 (絵の真ん中) から足元まで下へ", Min=-100, Max=100, Step=0.05, Decimals=2) float footOffset = 0.5f;
+};
+
 RM_ENUM(Label="マス目の向き")
 enum class NavGridDirections {
     RM_ITEM(Label="4 方向") Four,

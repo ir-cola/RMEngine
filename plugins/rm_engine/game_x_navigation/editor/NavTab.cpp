@@ -102,7 +102,7 @@ struct MapView {
     Vec2 ToWorld(float sx, float sy) const { return {center.x + (sx - CX()) / scale, center.y - (sy - CY()) / scale}; }
 };
 
-enum class Status { None, NotBaked, Missing, Broken, Fresh, Stale };
+enum class Status { None, NotBaked, Missing, Broken, Fresh, Stale, Live };
 
 std::wstring StatusText(Status s) {
     switch (s) {
@@ -111,6 +111,7 @@ std::wstring StatusText(Status s) {
         case Status::Broken: return Tr(L"焼いた物が読めません");
         case Status::Fresh: return Tr(L"焼いた");
         case Status::Stale: return Tr(L"⚠ 古い (焼き直してください)");
+        case Status::Live: return Tr(L"形から作る");
         default: return {};
     }
 }
@@ -160,6 +161,18 @@ public:
         worlds_ = WorldsOf(host.scene);
         volumes_ = Volumes(host.scene, worlds_);
         std::erase_if(volumes_, [this](const NavVolume& v) { return v.flat != flat_; });
+        if (flat_) {  // 横から見るナビも一覧に (焼かない: 形から作る)
+            for (const SideVolume& s : SideVolumes(host.scene, worlds_)) {
+                NavVolume v;
+                v.entity = s.entity;
+                v.name = s.name;
+                v.active = s.active;
+                v.flat = v.side = true;
+                v.volume.agentType = s.comp.agentType;
+                v.bounds = {{s.min.x, -1, s.min.y}, {s.max.x, 2, s.max.y}};
+                volumes_.push_back(std::move(v));
+            }
+        }
         FollowSelection(host);
         if (!FindVol(state_.volume)) state_.volume = volumes_.empty() ? 0 : volumes_.front().entity;
 
@@ -257,6 +270,10 @@ private:
             Look& l = looks_[v.entity];
             if (l.status != Status::None && now - l.at < std::chrono::milliseconds(300)) continue;
             l.at = now;
+            if (v.side) {
+                l.status = Status::Live;
+                continue;
+            }
             if (v.volume.baked.Empty()) {
                 l.status = Status::NotBaked;
                 continue;
@@ -295,6 +312,12 @@ private:
             return;
         }
     }
+    const navigation::SideGraph* SideOf(SceneViewHost& host, const NavVolume& vol) {
+        for (const SideVolume& s : SideVolumes(host.scene, worlds_)) {
+            if (s.entity == vol.entity) return FindSidePreview(host.host, host.scene, worlds_, s);
+        }
+        return nullptr;
+    }
     Status StatusOf(int entity) const {
         const auto it = looks_.find(entity);
         return it != looks_.end() ? it->second.status : Status::None;
@@ -303,7 +326,7 @@ private:
     // --- 焼く -----------------------------------------------------------------------------------
     void StartBake(SceneViewHost& host, const NavSettings& settings, int entity, bool partial = false) {
         const NavVolume* v = FindVol(entity);
-        if (!v || host.playing || worker_.Busy()) return;
+        if (!v || v->side || host.playing || worker_.Busy()) return;
         const NavAgentType* type = FindAgentType(settings, v->volume.agentType);
         if (!type) {
             errors_[entity] = TrU8("エージェントの型がありません");
@@ -475,6 +498,13 @@ private:
         std::vector<Vec2> pts;
         game_production::DebugDraw lines;
         for (const NavVolume& vol : volumes_) {
+            if (vol.side) {
+                for (const SideVolume& s : SideVolumes(host.scene, worlds_)) {
+                    if (s.entity != vol.entity) continue;
+                    if (const navigation::SideGraph* g = FindSidePreview(host.host, host.scene, worlds_, s)) SideLines(*g, lines);
+                }
+                continue;
+            }
             NavPreview* p = FindPreview(host.host, vol.volume.baked);
             if (!p || !p->ok) continue;
             for (const navigation::NavPolygon& g : p->polygons) {
@@ -572,6 +602,23 @@ private:
         }
         // 経路を試す: 選んだ範囲のナビメッシュの上の、クリックした所に一番近い点。
         const NavVolume* vol = FindVol(state_.volume);
+        if (vol && vol->side) {
+            const navigation::SideGraph* g = SideOf(host, *vol);
+            const int node = g ? g->Nearest(at) : -1;
+            if (node < 0) {
+                routeNote_ = Tr(L"そこに足場がありません");
+                return;
+            }
+            routeNote_.clear();
+            const Vec3 p = ToNav(g->Node(node));
+            if (!hasA_ || hasB_) {
+                a_ = p, hasA_ = true, hasB_ = false;
+            } else {
+                b_ = p, hasB_ = true;
+            }
+            c.RequestRedraw();
+            return;
+        }
         NavPreview* p = vol ? FindPreview(host.host, vol->volume.baked) : nullptr;
         if (!p || !p->ok) {
             routeNote_ = Tr(L"選んだ範囲はまだ焼いていません (先に「焼く」)");
@@ -676,8 +723,20 @@ private:
         std::vector<Vec2> pts;
         if (hasA_) {
             const NavVolume* vol = FindVol(state_.volume);
-            NavPreview* p = vol ? FindPreview(host.host, vol->volume.baked) : nullptr;
-            if (hasB_ && p && p->ok) {
+            NavPreview* p = vol && !vol->side ? FindPreview(host.host, vol->volume.baked) : nullptr;
+            if (const navigation::SideGraph* g = vol && vol->side && hasB_ ? SideOf(host, *vol) : nullptr) {
+                bool ok = false;
+                Vec2 prev = FromNav(a_);
+                pts.push_back(v.ToScreen(prev.x, prev.y));
+                for (const navigation::SideStep& s : g->FindPath(g->Nearest(prev), g->Nearest(FromNav(b_)), &ok)) {
+                    for (int k = 1; k <= (s.move == navigation::SideMove::Jump ? 8 : 1); ++k) {
+                        const Vec2 q = s.move == navigation::SideMove::Jump ? navigation::SideArc(prev, s.to, s.apex, static_cast<float>(k) / 8.f) : s.to;
+                        pts.push_back(v.ToScreen(q.x, q.y));
+                    }
+                    prev = s.to;
+                }
+                if (text.empty()) text = ok ? std::wstring(Tr(L"行けます")) : std::wstring(Tr(L"行けません (足場がつながっていません)"));
+            } else if (hasB_ && p && p->ok) {
                 const float halfY = vol->bounds.max.y - vol->bounds.min.y + 1.f;
                 const navigation::NavPath path = p->MeshWith(BlockedOf(settings)).FindPath(a_, b_, FilterOf(settings), {0.75f, halfY, 0.75f});
                 for (const Vec3& q : path.points) pts.push_back(v.ToScreen(q.x, q.z));
@@ -698,6 +757,10 @@ private:
         const bool canEdit = CanEdit(host);
         float y = r.y;
         Label(c, {r.x, y, r.w - 120, kRow}, Tr(L"範囲 (ナビメッシュ)"), true);
+        if (flat_ && w::Button(c, "nav.addSide", {r.Right() - 112 - 6 - 84, y, 84, kRow}, Tr(L"＋ 横から"), w::ButtonKind::Secondary,
+                               canEdit && host.editScene != nullptr)) {
+            host.editScene({}, "横から見るナビを置く", [](Scene& s) { return std::vector<int>{MakeSideVolume(s, 0, Scene::kEnd)}; });
+        }
         if (w::Button(c, "nav.add", {r.Right() - 112, y, 112, kRow}, Tr(L"＋ 範囲を置く"), w::ButtonKind::Secondary, canEdit && host.editScene != nullptr)) {
             host.editScene({}, "ナビメッシュを置く", [flat = flat_](Scene& s) {
                 return std::vector<int>{flat ? MakeVolume2D(s, 0, Scene::kEnd) : MakeVolume(s, 0, Scene::kEnd)};
@@ -724,7 +787,9 @@ private:
         std::vector<inspector::Block> blocks;
         const NavVolume* vol = FindVol(state_.volume);
         const game_production::SceneEntity* ve = vol ? host.scene.Find(vol->entity) : nullptr;
-        const reflect::TypeDesc& volumeType = flat_ ? reflect::TypeOf<NavMeshVolume2D>() : reflect::TypeOf<NavMeshVolume>();
+        const reflect::TypeDesc& volumeType = vol && vol->side ? reflect::TypeOf<NavSideVolume>()
+                                              : flat_           ? reflect::TypeOf<NavMeshVolume2D>()
+                                                                : reflect::TypeOf<NavMeshVolume>();
         const game_production::Component* vc = ve ? ve->FindComponent(volumeType.name) : nullptr;
         if (vc && vc->Known()) {
             inspector::Block b;
@@ -733,7 +798,9 @@ private:
             b.unknowns = &vc->unknowns;
             b.title = TrF(L"範囲「{}」", Utf8ToWide(vol->name));
             b.readOnly = !canEdit;
-            if (flat_) {
+            if (vol->side) {
+                b.fields = {"agentType", "colliders", "tiles", "jumpHeight", "jumpDistance", "dropHeight", "cell", "runtimeBake", "size", "offset"};
+            } else if (flat_) {
                 b.fields = {"agentType", "colliders", "tiles", "obstacles", "runtimeBake", "streamRadius", "size", "offset"};
             } else {
                 b.fields = {"agentType", "meshes", "colliders", "obstacles", "autoLinks", "autoDrop", "autoGap", "runtimeBake", "streamRadius", "size",
@@ -775,7 +842,8 @@ private:
         const auto edit = inspector::Draw(c, inspector_, {r.x, y, r.w, r.Bottom() - y}, blocks);
         if (!edit || !canEdit || edit->block >= blocks.size()) return;
         const reflect::TypeDesc* t = blocks[edit->block].type;
-        if ((t == &reflect::TypeOf<NavMeshVolume>() || t == &reflect::TypeOf<NavMeshVolume2D>()) && vol && host.component) {
+        if ((t == &reflect::TypeOf<NavMeshVolume>() || t == &reflect::TypeOf<NavMeshVolume2D>() || t == &reflect::TypeOf<NavSideVolume>()) && vol &&
+            host.component) {
             host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(*t, edit->path, edit->before, edit->after,
                                                                                 host.component(vol->entity, t->name), edit->label, edit->merge),
                                      false);
@@ -837,7 +905,12 @@ private:
     float DrawBakeRow(ui::Context& c, const Rect& r, SceneViewHost& host, const NavSettings& settings) {
         float y = r.y;
         const bool busy = worker_.Busy() || baking_ != 0;
-        const bool can = CanEdit(host) && !busy && FindVol(state_.volume);
+        const NavVolume* current = FindVol(state_.volume);
+        if (current && current->side) {
+            Note(c, {r.x, y, r.w, 36}, Tr(L"横から見るナビは焼きません: 足場は形 (タイル・コライダー・壁) から毎回作ります"));
+            return y + 44;
+        }
+        const bool can = CanEdit(host) && !busy && current;
         const float half = std::floor((r.w - 6) * 0.5f);
         if (w::Button(c, "nav.bake", {r.x, y, half, kRow}, Tr(L"焼く"), w::ButtonKind::Primary, can)) StartBake(host, settings, state_.volume);
         const NavVolume* chosen = FindVol(state_.volume);

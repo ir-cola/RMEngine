@@ -21,6 +21,7 @@
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
 #include "rm_engine/navigation/runtime/Crowd.h"
 #include "rm_engine/navigation/runtime/GridPath.h"
+#include "rm_engine/navigation/runtime/SideNav.h"
 
 #include <map>
 #include <memory>
@@ -33,6 +34,7 @@
 namespace rm::game_x_navigation {
 
 inline constexpr char kNavArrivedEvent[] = "NavArrived";
+inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (number 1) 始め
 inline constexpr char kNavLinkEvent[] = "NavLink";  // 「スクリプトにまかせる」つなぎの線の始めに来た (text: 線の名前・entity: 線)
 
 // つなぎの線を渡る 1 回 (跳ぶ: 放物線の高さを足す)。
@@ -113,6 +115,25 @@ public:
         int mesh = -1, index = -1;                     // よける相手
     };
 
+    // 「横の動く者」の状態。点は足元 (平面)。
+    struct SideAgent {
+        int graph = 0;                           // 範囲のエンティティ
+        std::vector<navigation::SideStep> path;  // これから
+        Vec2 from{0, 0};                         // 今の一歩の始め
+        float time = 0, duration = 0;            // 今の一歩
+        bool hasTarget = false, stopped = false, arrived = false, pending = false;
+        Vec2 target{0, 0};
+        Vec2 at{0, 0}, written{0, 0}, velocity{0, 0};
+        float speed = -1, remaining = 0;
+        bool placed = false, warned = false;
+    };
+    struct SideGround {
+        int volume = 0;
+        Vec2 min{0, 0}, max{0, 0};
+        uint64_t print = 0;
+        bool runtime = true;
+        std::shared_ptr<const navigation::SideGraph> graph;
+    };
     // システム「ナビ」の 1 刻み。
     void Step(game_production::SystemContext& ctx);
     // 焼いた物を読む (Step が最初に呼ぶ。テストは直に)。
@@ -123,6 +144,10 @@ public:
     void SetDestination(int entity, Vec3 target);
     // マス目の動く者の行き先 (ワールドの平面の点のマスへ)。
     void SetGridDestination(int entity, Vec2 target);
+    // 横の動く者の行き先 (平面の点の下の足場へ)。
+    void SetSideDestination(int entity, Vec2 target);
+    const SideAgent* FindSideAgent(int entity) const;
+    const std::vector<SideGround>& SideGrounds() const { return grounds_; }
     void Stop(int entity);
     void Resume(int entity);
     void SetSpeed(int entity, float speed);
@@ -168,6 +193,8 @@ private:
     void ApplyDoorsAndLinks(game_production::Scene& scene, const Worlds& worlds);
     void StepObstacles(game_production::Scene& scene, const Worlds& worlds, float dt);
     void ReadGrids(game_production::SystemContext& ctx, const Worlds& worlds);
+    void ReadSideGrounds(game_production::SystemContext& ctx, const Worlds& worlds);
+    void StepSideAgents(game_production::SystemContext& ctx, Worlds& worlds);
     void SwapRebaked();
     void CheckRebakes(game_production::SystemContext& ctx, const Worlds& worlds);
     void Stream(game_production::Scene& scene, const Worlds& worlds);
@@ -189,6 +216,9 @@ private:
     std::unordered_map<int, GridAgent> gridAgents_;
     navigation::GridReservations reservations_;
     std::vector<std::unique_ptr<RebakeJob>> rebakes_;
+    std::vector<SideGround> grounds_;
+    bool groundsRead_ = false;
+    std::unordered_map<int, SideAgent> sideAgents_;
     std::vector<int> forced_;  // スクリプトが頼んだ焼き直し (範囲の id。0: 全部)
     float checkTimer_ = 1e9f;  // 形と区画を調べる間 (始めはすぐ)
     bool stepped_ = false;     // 群れを 1 回以上進めた (別のスレッドのときに、書く物がある)

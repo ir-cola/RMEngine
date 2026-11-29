@@ -58,6 +58,10 @@ std::optional<std::vector<editor::inspector::Choice>> Volume2DChoices(editor::So
     if (!FieldIs(reflect::TypeOf<NavMeshVolume2D>(), path, "agentType")) return std::nullopt;
     return TypeChoices(scene);
 }
+std::optional<std::vector<editor::inspector::Choice>> SideChoices(editor::SoftwareHost&, const Scene& scene, int, const reflect::FieldPath& path) {
+    if (!FieldIs(reflect::TypeOf<NavSideVolume>(), path, "agentType")) return std::nullopt;
+    return TypeChoices(scene);
+}
 std::optional<std::vector<editor::inspector::Choice>> AgentChoices(editor::SoftwareHost& host, const Scene& scene, int entity, const reflect::FieldPath& path) {
     if (!FieldIs(reflect::TypeOf<NavAgent>(), path, "agentType")) return std::nullopt;
     (void)host, (void)entity;
@@ -216,6 +220,20 @@ int MakeGridAgent(Scene& scene, int parent, size_t index) {
     return id;
 }
 
+int MakeSideVolume(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("横から見るナビ"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavSideVolume>(scene, id);
+    return id;
+}
+
+int MakeSideAgent(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("横の動く者"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavSideAgent>(scene, id);
+    return id;
+}
+
 int MakeLink2D(Scene& scene, int parent, size_t index) {
     const int id = scene.Create(TrU8("つなぎの線"), parent, index);
     game_production::AddComponentTo<space2d::Transform2D>(scene, id);
@@ -274,6 +292,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(game_production::kComponentLookPoint, kLinkLook);
     static const game_production::ComponentLook kVolume2DLook{.type = &reflect::TypeOf<NavMeshVolume2D>, .choices = &Volume2DChoices};
     registry.Contribute(game_production::kComponentLookPoint, kVolume2DLook);
+    static const game_production::ComponentLook kSideLook{.type = &reflect::TypeOf<NavSideVolume>, .choices = &SideChoices};
+    registry.Contribute(game_production::kComponentLookPoint, kSideLook);
     // 書き出し: 焼いたナビメッシュ (.rmnav)。
     static const game_production::ExportBaker kBaker{&BakeNav, &NeedsNav};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
