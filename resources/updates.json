@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.58",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "新しい見本「ナビの見本 (2D)」と、ナビゲーションのヘルプのページ",
+          "en": "A new \"Navigation sample (2D)\" project and a Navigation help page"
+        },
+        {
+          "ja": "書き出すときに、焼いていない・古いナビメッシュがあると知らせます (書き出しは止めません)",
+          "en": "Exporting now warns about navmeshes that aren't baked or are out of date (the export still continues)"
+        }
+      ]
+    },
+    {
       "version": "0.0.57",
       "date": "2026-11-29",
       "items": [

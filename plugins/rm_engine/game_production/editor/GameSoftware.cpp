@@ -540,8 +540,17 @@ public:
         // から始まる。
         Scene saved = scene_;
         UpdateOverrides(saved);
+        // 書き出す前の確かめ (古いナビメッシュなど。止めない)。
+        auto check = [this](const Scene& scene, const std::string& path) {
+            std::vector<std::string> warnings;
+            for (const auto& c : host_.Registry().Contributions<ExportCheck>(kExportCheckPoint)) {
+                if (c.item->check) c.item->check(host_, scene, warnings);
+            }
+            for (const std::string& w : warnings) log::Warn("書き出し: {}: {}", path, w);
+        };
+        check(saved, SlotNow().path);
         ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, SlotNow().path, SceneFileText(saved.Save()),
-                                              [this](const AssetRef& ref) -> std::optional<std::pair<std::string, std::string>> {
+                                              [this, &check](const AssetRef& ref) -> std::optional<std::pair<std::string, std::string>> {
                                                   const fs::path file = host_.AssetFile(ref);
                                                   std::string err;
                                                   auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
@@ -553,6 +562,7 @@ public:
                                                       other.Load(*doc, &warnings);
                                                       RefreshPrefabsIn(other, warnings);
                                                       for (const auto& w : warnings) log::Warn("書き出し: {}: {}", RelativePath(file), w);
+                                                      if (ref.guid != slot_.guid) check(other, RelativePath(file));
                                                       return std::make_pair(RelativePath(file), SceneFileText(other.Save()));
                                                   }
                                                   return std::make_pair(RelativePath(file), std::move(*bytes));

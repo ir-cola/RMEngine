@@ -316,8 +316,8 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 8);
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "navigation"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}}) {
+    CHECK(tree.templates.size() == 9);
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "navigation"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -347,7 +347,8 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_ui::UiText>(), &reflect::TypeOf<game_ui::UiImage>(), &reflect::TypeOf<game_ui::UiButton>(),
                                      &reflect::TypeOf<game_ui::UiBar>(), &reflect::TypeOf<game_ui::UiStyle>(), &reflect::TypeOf<game_ui::UiInputField>(),
                                      &reflect::TypeOf<game_ui::UiToggle>(), &reflect::TypeOf<game_ui::UiSlider>(), &reflect::TypeOf<game_ui::UiScroll>(),
-                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>()});
+                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>(),
+                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
             // リストには .meta の id で名前をつける。
             CHECK(!data.Find("scene"));

@@ -158,6 +158,37 @@ game_production::BakeResult BakeNav(const game_production::ExportAsset& a, game_
 }
 bool NeedsNav(const game_production::ExportAsset&) { return true; }
 
+// 書き出す前に: 焼いていない・古いナビメッシュを知らせる (止めない: docs/NAVIGATION.md 7 章)。
+void CheckNav(editor::SoftwareHost& host, const Scene& scene, std::vector<std::string>& warnings) {
+    const NavSettings* settings = scene.Setting<NavSettings>();
+    if (!settings) return;
+    const Worlds worlds = WorldsOf(scene);
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& s : host.Registry().Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
+    game_production::AssetAccess assets;
+    assets.file = [&host](const AssetRef& ref) { return host.AssetFile(ref); };
+    for (const NavVolume& v : Volumes(scene, worlds)) {
+        if (!v.active) continue;
+        if (v.volume.baked.Empty()) {
+            if (!v.volume.runtimeBake) warnings.push_back(std::format("ナビメッシュ「{}」はまだ焼いていません (「ナビ」タブの「焼く」)", v.name));
+            continue;
+        }
+        const auto file = host.AssetFile(v.volume.baked);
+        std::string why;
+        const auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &why);
+        navigation::NavFileHead head;
+        if (!bytes || !navigation::ReadNavFile(*bytes, &head, &why)) {
+            warnings.push_back(std::format("ナビメッシュ「{}」の焼いた物がありません", v.name));
+            continue;
+        }
+        const NavAgentType* type = FindAgentType(*settings, v.volume.agentType);
+        if (type && !v.volume.runtimeBake &&
+            navigation::FingerprintText(Fingerprint(scene, worlds, v, *type, sources, &assets)) != head.fingerprint) {
+            warnings.push_back(std::format("ナビメッシュ「{}」が古いままです (「ナビ」タブで焼き直してください)", v.name));
+        }
+    }
+}
+
 }  // namespace
 
 int MakeVolume(Scene& scene, int parent, size_t index) {
@@ -297,6 +328,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // 書き出し: 焼いたナビメッシュ (.rmnav)。
     static const game_production::ExportBaker kBaker{&BakeNav, &NeedsNav};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
+    static const game_production::ExportCheck kCheck{&CheckNav};
+    registry.Contribute(game_production::kExportCheckPoint, kCheck);
 }
 
 }  // namespace rm::game_x_navigation

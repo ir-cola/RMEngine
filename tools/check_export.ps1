@@ -20,7 +20,8 @@ $templates = @(
     @('rm_engine', 'game_x_2d', 'game_2d'),
     @('rm_engine', 'game_x_3d', 'game_3d'),
     @('rm_engine', 'physics', 'physics_3d'),
-    @('rm_engine', 'game_x_navigation', 'nav_3d')
+    @('rm_engine', 'game_x_navigation', 'nav_3d'),
+    @('rm_engine', 'game_x_navigation', 'nav_2d')
 )
 $failed = 0
 # 書いたファイルにこの PC のパス (リポジトリ、書き出し先のフォルダ、ユーザーの) があるか。UTF-8 でも
@@ -53,7 +54,7 @@ foreach ($t in $templates) {
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
     if ($t[2] -eq 'physics_3d') { $needs += 'Jolt Physics' }
-    if ($t[2] -eq 'nav_3d') { $needs += 'Recast Navigation' }
+    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
     $licenses = if (Test-Path $licenseFile) { [IO.File]::ReadAllText($licenseFile, (New-Object System.Text.UTF8Encoding $false)) } else { '' }
     $lacking = @($needs | Where-Object { -not $licenses.Contains($_) })
@@ -82,9 +83,9 @@ foreach ($t in $templates) {
         $sound = '。BGM (bgm.wav) を読んで鳴らしました'
     }
     # ナビの見本: 焼いたナビメッシュを .rmpak から読み、敵のスクリプトが道を見つけた (game.log)。
-    if ($t[2] -eq 'nav_3d') {
+    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
-        if ($gameLog -notmatch 'ナビ: ナビメッシュ「1階」を読みました' -or $gameLog -notmatch '敵: プレイヤーまでの道が見つかりました') {
+        if ($gameLog -notmatch 'ナビ: ナビメッシュ「.+」を読みました' -or $gameLog -notmatch '敵: プレイヤーまでの道が見つかりました') {
             Write-Host "NG  $($t[2]): ナビメッシュを読んで道を探していません"
             Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++

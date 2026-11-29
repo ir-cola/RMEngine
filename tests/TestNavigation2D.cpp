@@ -3,7 +3,10 @@
 
 #include "Test.h"
 
+#include "base/Version.h"
 #include "core/RuntimeRegistry.h"
+#include "platform/Shell.h"
+#include "rm_engine/game_production/runtime/SceneFile.h"
 #include "core/paint/Runs.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -23,6 +26,8 @@
 #include "rm_engine/tilemap_x_navigation/runtime/Register.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <set>
 #include <string>
 
@@ -639,4 +644,56 @@ RM_TEST(NavSideAgentJumpsUpToThePlatform) {
     CHECK(play.Count(kNavArrivedEvent) == 1 && play.Count(kNavJumpEvent) >= 1);
     RmNavAgentState st{};
     CHECK(api->v2.v1.state(&sw, static_cast<uint64_t>(agent), &st) == 1 && st.arrived == 1);
+}
+
+// 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。
+RM_TEST(NavTemplate2DIsBaked) {
+    const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
+                                       L"templates" / L"nav_2d" / L"Assets";
+    std::string why;
+    const auto text = platform::ReadFileBytes(root / L"Scenes" / L"Main.rmscene", &why);
+    CHECK(text.has_value());
+    if (!text) return;
+    const auto doc = game_production::ReadSceneFile(*text, &why);
+    CHECK(doc.has_value());
+    if (!doc) return;
+    Scene s = Flat();
+    s.Load(*doc);
+    RuntimeRegistry reg;
+    navigation_x_physics::RegisterRuntime(reg);
+    const auto sources = Sources(reg);
+    const Worlds worlds = WorldsOf(s);
+    const auto vols = Volumes(s, worlds);
+    CHECK(vols.size() == 1);
+    if (vols.size() != 1) return;
+    const NavAgentType& type = *FindAgentType(*s.Setting<NavSettings>(), vols[0].volume.agentType);
+    const std::string print = FingerprintText(Fingerprint(s, worlds, vols[0], type, sources, nullptr));
+    const std::filesystem::path file = root / L"Navigation" / L"2D.rmnav";
+    char* rebake = nullptr;
+    size_t len = 0;
+    if (_dupenv_s(&rebake, &len, "RM_REBAKE_NAV_TEMPLATE") == 0 && rebake) {
+        free(rebake);
+        NavInput in;
+        CHECK(CollectInput(s, worlds, vols[0], sources, nullptr, {}, in));
+        NavData d;
+        CHECK(Bake(in, BakeOptionsOf(vols[0], type), {}, nullptr, d, nullptr));
+        NavFileHead h;
+        h.engine = kEngineVersion;
+        h.agentType = type.id;
+        h.agentName = type.name;
+        h.fingerprint = print;
+        CHECK(platform::WriteFileAtomic(file, WriteNavFile(d, h), &why));
+    }
+    const auto bytes = platform::ReadFileBytes(file, &why);
+    CHECK(bytes.has_value());
+    if (!bytes) return;
+    NavFileHead head;
+    const auto data = ReadNavFile(*bytes, &head, &why);
+    CHECK(data.has_value() && !data->tiles.empty());
+    CHECK(head.fingerprint == print);
+    CHECK(vols[0].volume.baked.guid == "9d4a1c6e2b8f4a7d9c3e5f1b0a6d8e42");
+    // 敵の所からプレイヤーまで道がある。
+    NavMesh mesh;
+    CHECK(mesh.Load(*data, nullptr));
+    CHECK(mesh.FindPath(ToNav({14, 8.5f}), ToNav({2, 2})).status == NavPath::Status::Found);
 }

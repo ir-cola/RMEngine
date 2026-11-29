@@ -251,5 +251,7 @@
   "ゲームの中で形が変わったら足場を作り直します": "Rebuild the platforms when the shapes change in the game",
   "歩く速さ": "Walk speed",
   "足元のずれ": "Feet offset",
-  "エンティティの位置 (絵の真ん中) から足元まで下へ": "From the entity's position (the middle of the sprite) down to its feet"
+  "エンティティの位置 (絵の真ん中) から足元まで下へ": "From the entity's position (the middle of the sprite) down to its feet",
+  "ナビの見本 (2D)": "Navigation sample (2D)",
+  "上から見た 2D で、敵がプレイヤーを追いかけ、村人がうろうろ歩きます (部品「ナビメッシュ 2D」「ナビの動く者」とスクリプト Chaser2D / Wanderer2D)。プレイヤーは矢印か WASD。壁は「ナビのエリア」の壁、沼は通りにくいエリアです。": "In a top-down 2D game, an enemy chases the player and a villager wanders (NavMesh 2D and Nav agent components with the Chaser2D / Wanderer2D scripts). Move the player with the arrows or WASD. The walls are Nav area walls, and the swamp is a slow area."
 }
