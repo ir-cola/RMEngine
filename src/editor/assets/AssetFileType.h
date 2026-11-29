@@ -13,15 +13,34 @@
 // 持つもの (AssetLibrary::QueueContent / SoftwareHost::AssetContent: シーンビューがすぐ読む) になり、
 // 編集が終わったとき (ボタンを離した・入力が済んだ) にファイルへ書く。知らないキーは書き戻す (憲法 6)。
 
+#include "base/Ref.h"
 #include "core/reflect/Reflect.h"
+#include "editor/plugin/Software.h"
 
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace rm::editor {
 
 class PluginRegistry;
 
 inline constexpr char kAssetFileTypePoint[] = "core.asset_file_type";
+
+// 自前の画面でアセットの中身を編集するときの窓 (AssetFileType::open)。コピーしてよい。
+struct AssetContentAccess {
+    std::string guid;
+    // 今の中身 (書いていない編集を含む)。消えた: nullopt。
+    std::function<std::optional<std::string>()> content;
+    // 中身を `after` に (前と同じなら何もしない)。Undo の 1 件 (`merge` != 0: 同じ鍵が続く間は 1 件)。
+    std::function<void(std::string after, std::string label, uint64_t merge)> set;
+    // ほかのアセットのファイル (今の場所。空: 無い)。中身が名指す画像を読むのに。
+    std::function<std::filesystem::path(const AssetRef& ref)> assetFile;
+};
 
 struct AssetFileType {
     const char* extension = nullptr;  // ".rmmat" (小文字)
@@ -33,6 +52,9 @@ struct AssetFileType {
     // フォルダかファイルを選んでいれば、そのフォルダ (ファイルならそれがあるフォルダ) に作る。
     const char* folder = nullptr;
     const wchar_t* note = nullptr;  // TrKey: インスペクターの見出しの下の 1 行 (null: 決まった説明)
+    // 省略可: 欄を自動で並べる代わりに、自前のブロックで編集する (コマのクリップ集の格子と帯)。アセットを選んだとき
+    // 1 回呼び、返した関数のブロックを見出しの下に並べる。null: `type` の欄を自動で。
+    std::function<std::vector<InspectBlock>()> (*open)(const AssetContentAccess& access) = nullptr;
 };
 
 // そのファイル名 (拡張子で) の種類。なければ null。

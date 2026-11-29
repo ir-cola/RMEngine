@@ -1441,6 +1441,79 @@ bool TilePalette(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bit
     return done;
 }
 
+namespace {
+constexpr float kFrameGap = 4.f, kFrameLabel = 14.f;
+int FrameColumns(float width) { return std::max(1, static_cast<int>((width + kFrameGap) / (kFrameStripCell + kFrameGap))); }
+}  // namespace
+
+float FrameStripHeight(float width, size_t count) {
+    const int rows = std::max(1, (static_cast<int>(count) + FrameColumns(width) - 1) / FrameColumns(width));
+    return static_cast<float>(rows) * (kFrameStripCell + kFrameLabel + kFrameGap);
+}
+
+FrameStripResult FrameStrip(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap* bitmap, bool crisp, std::span<const Rect> cells,
+                            std::span<const int> labels, int current) {
+    static std::unordered_map<ui::Id, int> dragged;  // つかんでいる番号 (帯ごと)
+    FrameStripResult out;
+    auto& p = c.P();
+    c.PushId(idStr);
+    const ui::Id strip = c.MakeId("strip");
+    const int columns = FrameColumns(r.w);
+    auto cellAt = [&](size_t i) {
+        const float x = r.x + static_cast<float>(static_cast<int>(i) % columns) * (kFrameStripCell + kFrameGap);
+        const float y = r.y + static_cast<float>(static_cast<int>(i) / columns) * (kFrameStripCell + kFrameLabel + kFrameGap);
+        return Rect{x, y, kFrameStripCell, kFrameStripCell};
+    };
+    ui::TextStyle cellText;
+    cellText.size = 11;
+    cellText.color = theme::TextDim;
+    cellText.h = ui::HAlign::Center;
+    int under = -1;
+    for (size_t i = 0; i < cells.size(); ++i) {
+        const Rect box = cellAt(i);
+        if (c.IsHovered(box)) under = static_cast<int>(i);
+        c.PushId(static_cast<uint64_t>(i + 1));
+        const Rect cross{box.Right() - 14, box.y, 14, 14};
+        const bool overCross = c.IsHovered(cross);
+        const auto b = c.ButtonBehavior(c.MakeId("cell"), box);
+        p.FillRect(box, theme::ThumbnailBack());
+        if (bitmap && cells[i].w > 0 && cells[i].h > 0) {
+            // セルの縦横比を保って入れる。
+            const float k = std::min(box.w / cells[i].w, box.h / cells[i].h);
+            const Rect dst{box.x + (box.w - cells[i].w * k) * 0.5f, box.y + (box.h - cells[i].h * k) * 0.5f, cells[i].w * k, cells[i].h * k};
+            p.ImagePart(bitmap, dst, cells[i], crisp);
+        }
+        const bool isCurrent = static_cast<int>(i) == current;
+        p.StrokeRect(box, isCurrent ? theme::Accent : b.hovered ? theme::TextDim : theme::Border, isCurrent ? 2.f : 1.f);
+        p.Text({box.x, box.Bottom(), box.w, kFrameLabel}, i < labels.size() ? std::to_wstring(labels[i]) : std::wstring(), cellText);
+        if (b.hovered && !dragged.contains(strip)) {
+            p.FillRect(cross, theme::Panel.Alpha(0.9f));
+            DrawIcon(c, cross, Icon::Close, overCross ? theme::Text : theme::TextDim, 10);
+        }
+        if (b.hovered && c.MousePressed() && !overCross) dragged[strip] = static_cast<int>(i);
+        if ((b.clicked && overCross) || b.rightClicked) out.removed = static_cast<int>(i);
+        c.PopId();
+    }
+    if (const auto it = dragged.find(strip); it != dragged.end()) {
+        if (!c.In().down[0]) {
+            const int from = it->second;
+            dragged.erase(it);
+            if (under >= 0 && under != from && from >= 0 && static_cast<size_t>(from) < cells.size()) {
+                out.moveFrom = from;
+                out.moveTo = under;
+            } else if (under == from) {
+                out.clicked = from;
+            }
+            c.RequestRedraw();
+        } else if (under >= 0 && under != it->second) {
+            p.StrokeRect(cellAt(static_cast<size_t>(under)), theme::Accent, 2.f);
+            c.RequestRedraw();
+        }
+    }
+    c.PopId();
+    return out;
+}
+
 bool ShapePoints(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap* bitmap, const Rect& source, bool crisp,
                  std::span<const Vec2> outline, std::vector<Vec2>& points) {
     auto& p = c.P();

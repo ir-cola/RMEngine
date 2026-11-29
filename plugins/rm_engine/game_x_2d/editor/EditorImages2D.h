@@ -9,6 +9,8 @@
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "ui/Context.h"
 
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -27,6 +29,8 @@ public:
     void Begin(double now, uint64_t generation, std::string who);
     // `ref` が指す画像 (今どこにあっても)。null: 無い・まだ届いていない・読めない。
     const Image2D* Get(ui::Context& c, const AssetRef& ref, editor::SoftwareHost& host);
+    // 同じもの。ファイルの場所を自分で答える (ホストの無い所: アセットのインスペクターの自前の画面)。
+    const Image2D* Get(ui::Context& c, const AssetRef& ref, const std::function<std::filesystem::path(const AssetRef&)>& fileOf);
     // 今のフレームの Get を、関数にしたもの (World2D の ImageLookup2D)。
     ImageLookup2D Lookup(ui::Context& c, editor::SoftwareHost& host) {
         return [this, &c, &host](const AssetRef& ref) { return Get(c, ref, host); };

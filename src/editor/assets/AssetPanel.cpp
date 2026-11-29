@@ -657,7 +657,24 @@ void AssetPanel::Inspect(const std::string& which) {
             }
         }
     }
-    target.blocks = [lib, view, guid, type, push, preview, known, facts, fileType, content, extras] {
+    // 自前の画面で中身を編集する種類 (AssetFileType::open: コマのクリップ集)。
+    std::function<std::vector<InspectBlock>()> custom;
+    if (fileType && fileType->open) {
+        AssetContentAccess access;
+        access.guid = guid;
+        access.content = [lib, guid] { return lib->Content(guid); };
+        access.set = [lib, guid, push](std::string after, std::string label, uint64_t merge) {
+            const auto now = lib->Content(guid);
+            if (!now || !push || *now == after) return;
+            push(std::make_unique<ContentCommand>(*lib, guid, *now, std::move(after), std::move(label), merge));
+        };
+        access.assetFile = [lib](const AssetRef& ref) -> std::filesystem::path {
+            const asset::Entry* e = lib->Index().ByGuid(ref.guid);
+            return e ? lib->FullPath(*e) : std::filesystem::path();
+        };
+        custom = fileType->open(access);
+    }
+    target.blocks = [lib, view, guid, type, push, preview, known, facts, fileType, content, extras, custom] {
         std::vector<InspectBlock> blocks;
         const asset::Entry* now = lib->Index().ByGuid(guid);
         if (!now) return blocks;  // 削除された: 何も出さない
@@ -688,6 +705,10 @@ void AssetPanel::Inspect(const std::string& which) {
                 return blocks;
             }
             blocks.push_back(std::move(info));
+            if (custom) {
+                for (InspectBlock& b : custom()) blocks.push_back(std::move(b));
+                return blocks;
+            }
             InspectBlock edit;
             edit.type = &ctype;
             edit.title = Tr(fileType->label);

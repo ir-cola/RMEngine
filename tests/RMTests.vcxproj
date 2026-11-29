@@ -113,6 +113,7 @@
     <ClCompile Include="TestIcons.cpp" />
     <ClCompile Include="TestMeshBake.cpp" />
     <ClCompile Include="TestClipPack.cpp" />
+    <ClCompile Include="TestGameAnimation2d.cpp" />
     <ClCompile Include="TestSkeleton.cpp" />
     <ClCompile Include="TestAnimation3d.cpp" />
     <ClCompile Include="..\plugins\rm_engine\animation3d\runtime\Pose.cpp" />
@@ -357,6 +358,13 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Camera2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\SpriteAnimation.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Atlas.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space2d\runtime\FrameClip.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\SpriteAnimatorRun.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\SpriteAnimationSystem.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\ScriptSpriteAnimator.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_x_animation2d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="TestGameUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Register.cpp">

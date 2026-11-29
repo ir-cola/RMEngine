@@ -35,6 +35,8 @@
 #include "rm_engine/game_x_animation/editor/Connector.h"
 #include "rm_engine/game_x_animation/runtime/Id.h"
 #include "rm_engine/game_x_2d/editor/Connector.h"
+#include "rm_engine/game_x_animation2d/editor/Connector.h"
+#include "rm_engine/game_x_animation2d/runtime/Id.h"
 #include "rm_engine/game_x_navigation/editor/Connector.h"
 #include "rm_engine/game_x_navigation/runtime/Id.h"
 #include "rm_engine/navigation/runtime/Id.h"
@@ -87,6 +89,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {animation_x_physics::kPluginId, nullptr},  // ルートモーションを物理のキャラクターの速さに (ランタイムだけ)
         {space2d::kPluginId, nullptr},
         {game_x_2d::kPluginId, &game_x_2d::RegisterEditor},
+        {game_x_animation2d::kPluginId, &game_x_animation2d::RegisterEditor},
         {tilemap::kPluginId, &tilemap::RegisterEditor},  // タイルセット (.rmtileset) と純粋な計算 (ゲーム制作を知らない)
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterEditor},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線

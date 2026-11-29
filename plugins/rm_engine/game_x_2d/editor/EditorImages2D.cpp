@@ -54,6 +54,10 @@ void EditorImages2D::Begin(double now, uint64_t generation, std::string who) {
 }
 
 const Image2D* EditorImages2D::Get(ui::Context& c, const AssetRef& ref, editor::SoftwareHost& host) {
+    return Get(c, ref, [&host](const AssetRef& r) { return host.AssetFile(r); });
+}
+
+const Image2D* EditorImages2D::Get(ui::Context& c, const AssetRef& ref, const std::function<std::filesystem::path(const AssetRef&)>& fileOf) {
     if (ref.Empty()) return nullptr;
     auto& slot = entries_[ref.guid];
     if (!slot) slot = std::make_unique<Entry>();
@@ -66,7 +70,7 @@ const Image2D* EditorImages2D::Get(ui::Context& c, const AssetRef& ref, editor::
         Entry::Arrived got = std::move(*m.arrived);
         m.arrived.reset();
         m.reading = false;
-        const std::string name = PathToUtf8(host.AssetFile(ref).filename());
+        const std::string name = PathToUtf8(fileOf(ref).filename());
         m.bitmap = got.image ? platform::BitmapFromImage(c.P().DC(), *got.image) : nullptr;
         if (got.image && !m.bitmap) got.error = "Direct2D のビットマップにできませんでした";
         if (m.bitmap) {
@@ -81,7 +85,7 @@ const Image2D* EditorImages2D::Get(ui::Context& c, const AssetRef& ref, editor::
     if (m.looked && now_ - m.checkedAt < kImageCheckSeconds) return shown();
     m.looked = true;
     m.checkedAt = now_;
-    const std::filesystem::path file = host.AssetFile(ref);
+    const std::filesystem::path file = fileOf(ref);
     const std::string name = file.empty() ? ref.guid : PathToUtf8(file.filename());
     std::error_code ec;
     // (画像そのものか、.meta の取り込みの設定)
