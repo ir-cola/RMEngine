@@ -191,13 +191,6 @@ bool Ended(const AnimatorRun& run, const Animator& a) {
 
 namespace {
 
-// 状態の主のクリップ: クリップの状態はそのクリップ、混ぜる状態は 1 つ目のクリップ (足をそろえる時計)。
-const std::string& MainClip(const animation::AnimState& s) {
-    static const std::string none;
-    if (s.kind == animation::StateKind::Clip) return s.clip;
-    return s.motions.empty() ? none : s.motions.front().clip;
-}
-
 // 混ぜる状態の重みを、今のパラメーターで再生に渡す (クリップの状態: 混ぜない)。
 void ApplyBlend(const AnimatorRun& run, const animation::CompiledController& c, int state, std::vector<float>& weights, animation3d::Player& player) {
     animation::StateBlend(c, run.params, state, weights);
@@ -215,11 +208,8 @@ void EnterState(AnimatorRun& run, Animator& a, int index, float fade) {
     const animation::AnimState& s = run.rules->states[static_cast<size_t>(index)];
     a.loop = s.loop;
     a.speed = std::isfinite(s.speed) ? std::clamp(s.speed, -10.f, 10.f) : 1.f;
-    PlayClip(run, a, MainClip(s), fade);
-    run.state = index;
-    run.stateClock = 0;
-    run.looped = false;
-    run.lastTime = run.player.Time();
+    PlayClip(run, a, animation::MainClip(s), fade);  // (混ぜる状態は 1 つ目のクリップ: 足をそろえる時計)
+    animation::MarkEntered(run, index, run.player.Time());
 }
 
 // レイヤーの状態 `index` に入る。
@@ -231,27 +221,17 @@ void EnterLayerState(AnimatorRun& run, size_t layer, int index, float fade) {
     const animation::AnimState& s = c.states[static_cast<size_t>(index)];
     l.player.loop = s.loop;
     l.player.speed = std::isfinite(s.speed) ? std::clamp(s.speed, -10.f, 10.f) : 1.f;
-    l.player.Play(run.clips ? FindClip(*run.clips, MainClip(s)) : -1, std::isfinite(fade) && fade > 0 ? fade : 0.f);
-    l.state = index;
-    l.looped = false;
-    l.lastTime = l.player.Time();
+    l.player.Play(run.clips ? FindClip(*run.clips, animation::MainClip(s)) : -1, std::isfinite(fade) && fade > 0 ? fade : 0.f);
+    animation::MarkEntered(l, index, l.player.Time());
 }
 
 }  // namespace
 
 void BindRules(AnimatorRun& run, Animator& a, std::shared_ptr<const animation::CompiledController> rules) {
-    run.rules = std::move(rules);
-    run.state = -1;
-    run.rule = -1;
-    run.checks.clear();
-    run.params = {};
-    run.blend.clear();
+    animation::BindRun(run, std::move(rules));
     run.player.SetBlend({});
     BindLayers(run);
     if (!run.rules) return;
-    run.params = animation::StartValues(*run.rules);
-    for (const auto& [name, value] : run.pendingParams) animation::SetParam(run.params, *run.rules, name, value);
-    run.pendingParams.clear();
     EnterState(run, a, 0, 0.f);
     for (size_t i = 0; i < run.layers.size(); ++i) EnterLayerState(run, i, 0, 0.f);
 }
@@ -260,17 +240,8 @@ void StepAnimatorRules(AnimatorRun& run, Animator& a, float dt) {
     if (!run.rules || run.rules->states.empty()) return;
     if (run.state < 0) EnterState(run, a, 0, 0.f);
     const float step = std::isfinite(dt) && dt > 0 ? dt : 0.f;
-    run.stateClock += step;
-    // ループが 1 周したか (時刻が戻った: 前向きなら小さく、逆向きなら大きく)。
-    const float now = run.player.Time();
-    if (run.started && a.loop && !run.paused && ((a.speed >= 0 && now + 1e-4f < run.lastTime) || (a.speed < 0 && now > run.lastTime + 1e-4f))) run.looped = true;
-    run.lastTime = now;
-    animation::StateNow sn;
-    sn.state = run.state;
-    sn.t = StateFraction(run);
-    sn.ended = a.loop ? run.looped : Ended(run, a);
-    const animation::RuleStep r = animation::StepRules(*run.rules, run.params, sn, step, &run.checks);
-    if (r.rule >= 0) run.rule = r.rule;
+    const animation::PlayNow now{run.player.Time(), Duration(run), a.loop, a.speed >= 0, run.started && !run.paused, Ended(run, a)};
+    const animation::RuleStep r = animation::StepStateRules(*run.rules, run.params, run, now, step);
     if (r.to >= 0) EnterState(run, a, r.to, r.fade);
     ApplyBlend(run, *run.rules, run.state, run.blend, run.player);
     // 重ねるレイヤー: それぞれのルール (パラメーターは同じもの)。
@@ -284,15 +255,9 @@ void StepAnimatorRules(AnimatorRun& run, Animator& a, float dt) {
         if (cl.rules.states.empty()) continue;
         if (l.state < 0) EnterLayerState(run, i, 0, 0.f);
         const float lt = l.player.Time();
-        if (l.player.loop && l.player.speed >= 0 && lt + 1e-4f < l.lastTime) l.looped = true;
-        l.lastTime = lt;
         const space3d::Clip* lc = run.clips && l.player.ClipIndex() >= 0 ? &(*run.clips)[static_cast<size_t>(l.player.ClipIndex())] : nullptr;
-        animation::StateNow ln;
-        ln.state = l.state;
-        ln.t = lc && lc->duration > 0 ? std::clamp(lt / lc->duration, 0.f, 1.f) : 0.f;
-        ln.ended = l.player.loop ? l.looped : (lc && lt >= lc->duration);
-        const animation::RuleStep lr = animation::StepRules(cl.rules, run.params, ln, 0.f, &l.checks);
-        if (lr.rule >= 0) l.rule = lr.rule;
+        const animation::PlayNow ln{lt, lc ? lc->duration : 0.f, l.player.loop, l.player.speed >= 0, true, lc && lt >= lc->duration};
+        const animation::RuleStep lr = animation::StepStateRules(cl.rules, run.params, l, ln, 0.f);  // (トリガーの時間は体で数えた)
         if (lr.to >= 0) EnterLayerState(run, i, lr.to, lr.fade);
         ApplyBlend(run, cl.rules, l.state, l.blend, l.player);
     }
@@ -312,28 +277,11 @@ float StateFraction(const AnimatorRun& run) {
     return std::clamp(run.player.Time() / d, 0.f, 1.f);
 }
 
-std::string_view StateName(const AnimatorRun& run) {
-    if (!run.rules || run.state < 0 || static_cast<size_t>(run.state) >= run.rules->states.size()) return {};
-    return run.rules->states[static_cast<size_t>(run.state)].name;
-}
+std::string_view StateName(const AnimatorRun& run) { return animation::RunStateName(run); }
 
-bool SetRuleParam(AnimatorRun& run, std::string_view name, float value, bool trigger) {
-    if (!run.rules) {
-        run.pendingParams.emplace_back(std::string(name), trigger ? 1.f : value);
-        return true;
-    }
-    return trigger ? animation::SetTrigger(run.params, *run.rules, name) : animation::SetParam(run.params, *run.rules, name, value);
-}
+bool SetRuleParam(AnimatorRun& run, std::string_view name, float value, bool trigger) { return animation::SetRunParam(run, name, value, trigger); }
 
-float RuleParam(const AnimatorRun& run, std::string_view name) {
-    if (!run.rules) {
-        for (auto it = run.pendingParams.rbegin(); it != run.pendingParams.rend(); ++it) {
-            if (it->first == name) return it->second;
-        }
-        return 0.f;
-    }
-    return animation::ParamOf(run.params, *run.rules, name);
-}
+float RuleParam(const AnimatorRun& run, std::string_view name) { return animation::RunParam(run, name); }
 
 void SetBlendShape(AnimatorRun& run, std::string_view name, float weight) {
     std::erase_if(run.morphOverride, [&](const auto& kv) { return kv.first == name; });

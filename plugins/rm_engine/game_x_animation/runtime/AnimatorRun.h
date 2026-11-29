@@ -11,7 +11,7 @@
 // 部品の欄 (Animator) は Play 中も見えていて、変えればそのまま効く: クリップの名前を変えると (スクリプトの
 // PlayClip も欄を書き換える) そのクリップを流し直す。
 
-#include "rm_engine/animation/runtime/Rules.h"
+#include "rm_engine/animation/runtime/RulesRun.h"
 #include "rm_engine/animation3d/runtime/Player.h"
 #include "rm_engine/animation3d/runtime/Spring.h"
 #include "rm_engine/game_x_animation/runtime/Animator.h"
@@ -26,7 +26,8 @@
 
 namespace rm::game_x_animation {
 
-struct AnimatorRun {
+// 状態とルールの今 (rulesId・rules・params・state・checks・blend …) は 2D と同じ animation::RulesRun (docs/ANIMATION.md 7-4)。
+struct AnimatorRun : animation::RulesRun {
     int owner = 0;  // このアニメーターのエンティティ (部品が写されたら、写した先は新しく作る)
     // モデル (システムが読む)。skin が null: まだ読んでいない / 骨が無い。
     std::string model;  // そのアセット id
@@ -44,30 +45,9 @@ struct AnimatorRun {
     bool dirty = false;        // スクリプトが時刻を置いた: 次の StepAnimator で骨の行列を作り直す
     bool toldPlaying = false;  // 動かしたことを 1 度知らせた (システム)
 
-    // 状態とルール (.rmanim。Animator::rules): 読んだもの (null: 無い・読めない)、そのアセット id、読めなかったか。
-    std::string rulesId;
-    bool rulesFailed = false;
-    std::shared_ptr<const animation::CompiledController> rules;
-    animation::ParamValues params;  // パラメーターの今の値 (スクリプトが入れる)
-    int state = -1;                 // 今の状態 (rules->states の番号。-1: 無し)
-    float stateClock = 0;           // 今の状態に入ってからの秒
-    float lastTime = 0;             // 前のフレームのクリップの時刻 (ループが 1 周したかを見る)
-    bool looped = false;            // 今の状態のループのクリップが 1 周した
-    int rule = -1;                  // 最後に当たった行 (-1: 無し)
-    std::vector<animation::RuleCheck> checks;  // 最後に調べた行ごとの結果 (「アニメーション」タブが光らせる)
-    // スクリプトがルールを読む前に入れた値 (読んだときに入れる)。
-    std::vector<std::pair<std::string, float>> pendingParams;
-    // 混ぜる状態の、今のクリップごとの重み (状態の motions の並び。「アニメーション」タブが出す)。
-    std::vector<float> blend;
     // 重ねるレイヤー (段階 4。rules->layers と同じ並び): それぞれ自分の再生・状態・ルール。
-    struct Layer {
+    struct Layer : animation::StateRun {
         animation3d::Player player;
-        int state = -1;
-        float lastTime = 0;
-        bool looped = false;
-        int rule = -1;
-        std::vector<animation::RuleCheck> checks;
-        std::vector<float> blend;
         std::vector<float> mask;  // 骨ごと (モデルを読んだときに作る)
         float weight = 0;         // 今の重み
         animation3d::Pose base;   // 足す基準「クリップの最初のコマ」の姿勢と形の重み (毎フレーム作る)
