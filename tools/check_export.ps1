@@ -475,13 +475,10 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         Write-Host "NG  game_tilemap: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        # 当たりは物理の固定の刻みで作る (--smoke はゲームの時間を 0.1 秒は進めるので刻みは来る。念のため 5 回まで走らせる)。
-        for ($try = 1; $try -le 5; $try++) {
-            $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
-            $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
-            $collided = $gameLog -match '物理: ほかのプラグインの動かない形を 2 個作りました'
-            if ($r.ExitCode -ne 0 -or $collided) { break }
-        }
+        # 当たりは物理の固定の刻みで作る (--smoke はゲームの時間を 0.1 秒は進めるので刻みは来る)。
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $collided = $gameLog -match '物理: ほかのプラグインの動かない形を 2 個作りました'
         $readSet = $gameLog -match "タイルの層: タイルセット \($setGuid\) を読みました \(絵の元 1 枚\)"
         $readImage = $gameLog -match "画像を読みました: $imageGuid \(64 x 48・くっきり"
         if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided) {

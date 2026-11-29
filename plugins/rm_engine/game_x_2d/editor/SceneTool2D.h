@@ -28,6 +28,7 @@ struct SceneTool2DButton {
     editor::w::Icon icon = editor::w::Icon::Brush;
     const wchar_t* tooltip = nullptr;  // TrKey の文字列 (キーも書く: 「筆 (B)」)
     ui::Key key = ui::Key::None;       // これで選ぶ (None: キーなし)
+    bool toggle = false;               // 使い方を選ぶのではなく、入り切りする (ランダム)。IsOn / Toggle
 };
 
 // 道具が毎フレーム受け取るもの。
@@ -55,6 +56,12 @@ public:
     virtual bool Busy() const = 0;
     // 道具をやめる (別の道具・使えなくなった): ドラッグ中なら元に戻して、何も積まない。
     virtual void Cancel(game_production::SceneViewHost& host) = 0;
+    // 入り切りのボタン (toggle) の今の状態と、押されたとき。
+    virtual bool IsOn(int button) const {
+        (void)button;
+        return false;
+    }
+    virtual void Toggle(int button) { (void)button; }
 };
 
 struct SceneTool2DInfo {

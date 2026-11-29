@@ -10,8 +10,10 @@
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_x_2d/editor/EditorImages2D.h"
 #include "rm_engine/game_x_tilemap/editor/TileBrush.h"
+#include "rm_engine/game_x_tilemap/editor/TileEdit.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
+#include "rm_engine/tilemap/runtime/TileAuto.h"
 #include "rm_engine/tilemap/runtime/TileCollision.h"
 
 #include <algorithm>
@@ -36,6 +38,8 @@ using editor::TrU8;
 using ui::Rect;
 
 constexpr float kPad = 8, kRow = 28, kGap = 6;
+// 向き (上から時計回り) の、タイルを 3 x 3 に分けたます (左から, 上から)。
+constexpr std::array<std::pair<int, int>, 8> kSubOfDir{{{1, 0}, {2, 0}, {2, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}, {0, 0}}};
 constexpr size_t kMaxSourceTabs = 8;  // 絵の元をこれより多く持つと、タブの代わりに ◀ ▶ で選ぶ
 
 void Note(ui::Context& c, const Rect& r, std::wstring_view text, ui::Color color = theme::TextDim) {
@@ -150,16 +154,8 @@ private:
             Note(c, view, Tr(L"画像を読んでいます…"));
             return false;
         }
-        const space2d::GridCut cut = tilemap::CutOf(src);
-        const space2d::GridCount n = space2d::GridCountOf(img->width, img->height, cut);
-        w::TileGridCut g;
-        g.columns = n.columns;
-        g.rows = n.rows;
-        g.cellW = static_cast<float>(cut.cellWidth);
-        g.cellH = static_cast<float>(cut.cellHeight);
-        g.margin = static_cast<float>(cut.margin);
-        g.spacing = static_cast<float>(cut.spacing);
-        g.zoom = zoom;
+        const w::TileGridCut g = CutFor(*img, src, zoom);
+        const space2d::GridCount n{g.columns, g.rows};
         const float iw = static_cast<float>(img->width) * zoom, ih = static_cast<float>(img->height) * zoom;
         const std::string scroll = std::string(id) + "_scroll";
         const float off = w::BeginScroll(c, scroll, view, ih + 8);
@@ -169,6 +165,21 @@ private:
         w::EndScroll(c, scroll, view, ih + 8);
         if (n.columns == 0 || n.rows == 0) Note(c, {view.x, view.y + std::min(ih, view.h - 40) + 4, view.w, 40}, Tr(L"この切り方では、画像にタイルが 1 つも入りません。"), theme::Warn);
         return picked;
+    }
+
+    // 絵の元の切り方を、格子の部品の形に。
+    static w::TileGridCut CutFor(const game_x_2d::Image2D& img, const tilemap::TileSource& src, float zoom) {
+        const space2d::GridCut cut = tilemap::CutOf(src);
+        const space2d::GridCount n = space2d::GridCountOf(img.width, img.height, cut);
+        w::TileGridCut g;
+        g.columns = n.columns;
+        g.rows = n.rows;
+        g.cellW = static_cast<float>(cut.cellWidth);
+        g.cellH = static_cast<float>(cut.cellHeight);
+        g.margin = static_cast<float>(cut.margin);
+        g.spacing = static_cast<float>(cut.spacing);
+        g.zoom = zoom;
+        return g;
     }
 
     // --- パレット ---------------------------------------------------------------------------
@@ -186,11 +197,13 @@ private:
         Label(c, {zx + kRow, r.y, kRow, kRow}, std::format(L"{}x", brush.state.zoom), theme::TextDim, ui::HAlign::Center);
         if (w::IconButton(c, "tiles_zoom_in", {zx + 2 * kRow, r.y, kRow, kRow}, w::Icon::Plus)) brush.state.zoom = std::min(16.f, brush.state.zoom * 2);
         if (y == r.y) y += kRow + kGap;
+        y = DrawBrushRow(c, {r.x, y, r.w, kRow}, host, ref, set);
         const tilemap::TileSource* src = tilemap::FindSource(set, chosen);
         if (!src) return;
         const bool mine = brush.state.tileset == ref.guid && brush.state.source == src->id && brush.picked.Empty();
         w::TileSelection sel = mine ? w::TileSelection{brush.state.column, brush.state.row, brush.state.width, brush.state.height} : w::TileSelection{};
         if (chosen != brush.state.source || brush.state.tileset != ref.guid) {  // (別の絵の元に切り替えた: そちらを選ぶ準備)
+            if (brush.state.tileset != ref.guid) brush.state.autoKind = 0;
             brush.state.tileset = ref.guid;
             brush.state.source = chosen;
             brush.state.width = brush.state.height = 0;
@@ -205,9 +218,15 @@ private:
             brush.state.width = sel.width;
             brush.state.height = sel.height;
             brush.picked = {};
+            brush.state.autoKind = 0;  // (タイルを選んだ: オートタイルでは塗らない)
         }
         std::wstring line;
-        if (!brush.picked.Empty() && brush.state.tileset == ref.guid) {
+        const tilemap::AutoSet* autoSet = brush.state.tileset == ref.guid && brush.state.autoKind != 0 ? tilemap::FindAutoSet(set, brush.state.autoSet) : nullptr;
+        if (autoSet) {
+            line = TrF(L"オートタイル「{}」で塗ります (まわりを見て絵を選びます)", KindName(set, *autoSet, brush.state.autoKind));
+        } else if (brush.state.random && brush.state.width * brush.state.height > 1 && brush.picked.Empty()) {
+            line = TrF(L"ランダム: 選んだ {} 枚から、重みで 1 つずつ塗ります", brush.state.width * brush.state.height);
+        } else if (!brush.picked.Empty() && brush.state.tileset == ref.guid) {
             line = TrF(L"スポイトで取ったスタンプ ({} x {}) で塗ります。パレットをクリックすると、そちらに戻ります", brush.picked.width, brush.picked.height);
         } else if (brush.state.width > 0) {
             line = TrF(L"選んだタイル: {} 列 {} 行から {} x {}。シーンビューの筆 (B) か四角 (U) で塗ります", brush.state.column, brush.state.row, brush.state.width, brush.state.height);
@@ -220,18 +239,26 @@ private:
     // --- タイルセット: 切り方 | タイル | 独自データの欄 --------------------------------------------------
     void DrawTileset(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::Tileset& set) {
         TileBrush& brush = Brush();
-        const std::wstring cut = Tr(L"切り方"), tiles = Tr(L"タイル"), fields = Tr(L"独自データの欄");
-        const std::array<std::wstring_view, 3> pages{cut, tiles, fields};
+        const std::wstring cut = Tr(L"切り方"), tiles = Tr(L"タイル"), autos = Tr(L"オートタイル"), fields = Tr(L"独自データの欄");
+        const std::array<std::wstring_view, 4> pages{cut, tiles, autos, fields};
+        constexpr std::array<int, 4> kPageOf{0, 1, 3, 2};  // (並びの番号 -> 覚える番号。前の版の 2 = 独自データの欄のまま)
         const std::wstring cutTip = Tr(L"絵の元 (画像) を足す・消す、タイルの大きさ・余白・間"), tilesTip = Tr(L"タイルごとの当たりの形 (絵の上に塗る)・名前・タグ・独自データ"),
-                           fieldsTip = Tr(L"タイルに持たせる値の名前と種類 (かたさ・移動コスト など)");
-        const std::array<std::wstring_view, 3> tips{cutTip, tilesTip, fieldsTip};
+                           fieldsTip = Tr(L"タイルに持たせる値の名前と種類 (かたさ・移動コスト など)"),
+                           autoTip = Tr(L"まわりを見て絵を選ぶ組 (3x3・2x2 の角・辺) と、タイルの印");
+        const std::array<std::wstring_view, 4> tips{cutTip, tilesTip, autoTip, fieldsTip};
+        int shownPage = 0;
+        for (size_t i = 0; i < kPageOf.size(); ++i) {
+            if (kPageOf[i] == brush.state.tilesetPage) shownPage = static_cast<int>(i);
+        }
         const float segW = std::min(r.w, w::SegmentedWidth(c, pages));
-        if (const int i = w::Segmented(c, "tiles_tileset_page", {r.x, r.y, segW, kRow}, pages, brush.state.tilesetPage, tips); i >= 0) brush.state.tilesetPage = i;
+        if (const int i = w::Segmented(c, "tiles_tileset_page", {r.x, r.y, segW, kRow}, pages, shownPage, tips); i >= 0) brush.state.tilesetPage = kPageOf[static_cast<size_t>(i)];
         const Rect body{r.x, r.y + kRow + kGap, r.w, r.h - kRow - kGap};
         if (brush.state.tilesetPage == 1) {
             DrawTiles(c, body, host, ref, set);
         } else if (brush.state.tilesetPage == 2) {
             DrawFields(c, body, host, ref, set);
+        } else if (brush.state.tilesetPage == 3) {
+            DrawAuto(c, body, host, ref, set);
         } else {
             DrawCut(c, body, host, ref, set);
         }
@@ -253,6 +280,8 @@ private:
                 t.sources.push_back(std::move(s));
             });
             if (made) editSource_ = made;
+            c.RequestRedraw();
+            return;  // (足した絵の元は次のフレームから: 今の `set` には無い)
         }
         const bool any = !set.sources.empty();
         if (w::Button(c, "tiles_source_remove", {r.x + addW + kGap, y, removeW, kRow}, remove, w::ButtonKind::Secondary, canEdit && any)) {
@@ -487,6 +516,269 @@ private:
         }
     }
 
+    // 種類の名前 (組が 2 つ以上なら「組 / 種類」)。
+    static std::wstring KindName(const tilemap::Tileset& set, const tilemap::AutoSet& autoSet, int kind) {
+        const tilemap::AutoKind* k = tilemap::FindAutoKind(autoSet, kind);
+        const std::wstring name = k && !k->name.empty() ? Utf8ToWide(k->name) : TrF(L"種類 {}", kind);
+        if (set.autoSets.size() < 2) return name;
+        const std::wstring setName = autoSet.name.empty() ? TrF(L"組 {}", autoSet.id) : Utf8ToWide(autoSet.name);
+        return setName + L" / " + name;
+    }
+
+    // パレットの上の行: オートタイルの種類を選ぶ帯・ランダム・規則で塗り直す。下の y を返す。
+    float DrawBrushRow(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::Tileset& set) {
+        TileBrush& brush = Brush();
+        float y = r.y;
+        std::vector<std::pair<int, int>> choices{{0, 0}};
+        std::vector<std::wstring> names{Tr(L"なし")};
+        for (const tilemap::AutoSet& a : set.autoSets) {
+            for (const tilemap::AutoKind& k : a.kinds) {
+                choices.push_back({a.id, k.id});
+                names.push_back(KindName(set, a, k.id));
+            }
+        }
+        if (choices.size() > 1) {
+            const std::wstring label = Tr(L"オートタイル");
+            const float labelW = std::min(c.P().TextWidth(label, 13) + 8, r.w * 0.4f);
+            Label(c, {r.x, y, labelW, kRow}, label);
+            int selected = 0;
+            for (size_t i = 1; i < choices.size(); ++i) {
+                if (brush.state.tileset == ref.guid && choices[i] == std::pair{brush.state.autoSet, brush.state.autoKind}) selected = static_cast<int>(i);
+            }
+            std::vector<std::wstring_view> views(names.begin(), names.end());
+            const float segW = std::min(r.w - labelW, w::SegmentedWidth(c, views));
+            if (const int i = w::Segmented(c, "tiles_auto_kind", {r.x + labelW, y, segW, kRow}, views, selected); i >= 0) {
+                brush.state.tileset = ref.guid;
+                brush.state.autoSet = choices[static_cast<size_t>(i)].first;
+                brush.state.autoKind = choices[static_cast<size_t>(i)].second;
+            }
+            y += kRow + 4;
+        }
+        const std::wstring random = Tr(L"ランダム (選んだタイルから重みで)"), repaint = Tr(L"規則で塗り直す");
+        w::Checkbox(c, "tiles_random", {r.x, y + 2, std::min(r.w, 260.f), 24}, brush.state.random, random);
+        if (!set.autoSets.empty()) {
+            const float bw = w::ButtonWidth(c, repaint);
+            const Rect button{r.Right() - bw, y, bw, kRow};
+            if (button.x > r.x + 264 && w::Button(c, "tiles_repaint", button, repaint, w::ButtonKind::Secondary, !host.playing)) {
+                const int layerId = TargetLayer(host);
+                const int n = RepaintLayer(host, layerId, tilemap::AutoTable(set));
+                log::Info("タイル: オートタイルを規則で塗り直しました (変わった区画 {})", n);
+            }
+            if (c.IsHovered(button)) w::Tooltip(c, Tr(L"選んだ層のオートタイルのタイルを、今の印で選び直す (Ctrl+Z で戻せます)"));
+        }
+        return y + kRow + kGap;
+    }
+
+    // オートタイルの組と印: 組を足す・消す、組の名前・見方・種類、印を塗る (タイルを 3 x 3 に分けて)・決まった並びから一括。
+    void DrawAuto(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::Tileset& set) {
+        TileBrush& brush = Brush();
+        const bool canEdit = !host.playing;
+        float y = r.y;
+        const std::wstring add = Tr(L"組を足す"), remove = Tr(L"この組を消す");
+        const float addW = w::ButtonWidth(c, add), removeW = w::ButtonWidth(c, remove);
+        if (w::Button(c, "tiles_set_add", {r.x, y, addW, kRow}, add, w::ButtonKind::Secondary, canEdit)) {
+            int made = 0;
+            EditTileset(host, ref, "オートタイルの組を足す", 0, [&](tilemap::Tileset& t) {
+                tilemap::AutoSet a;
+                a.id = made = tilemap::NewAutoSetId(t);
+                a.name = TrU8("組") + " " + std::to_string(a.id);
+                a.kinds.push_back({1, TrU8("草"), tilemap::AutoKind{}.color});
+                t.autoSets.push_back(std::move(a));
+            });
+            if (made) brush.state.editSet = made, brush.state.editKind = 1;
+            c.RequestRedraw();
+            return;  // (足した組は次のフレームから: 今の `set` には無い)
+        }
+        const tilemap::AutoSet* autoSet = tilemap::FindAutoSet(set, brush.state.editSet);
+        if (!autoSet && !set.autoSets.empty()) {
+            brush.state.editSet = set.autoSets.front().id;
+            autoSet = &set.autoSets.front();
+        }
+        if (w::Button(c, "tiles_set_remove", {r.x + addW + kGap, y, removeW, kRow}, remove, w::ButtonKind::Secondary, canEdit && autoSet)) {
+            const int id = brush.state.editSet;
+            EditTileset(host, ref, "オートタイルの組を消す", 0, [id](tilemap::Tileset& t) {
+                std::erase_if(t.autoSets, [id](const tilemap::AutoSet& a) { return a.id == id; });
+                std::vector<tilemap::TileInfo> tiles = t.tiles;  // (消した組の印も外す)
+                for (tilemap::TileInfo& info : tiles) {
+                    if (info.autoSet != id) continue;
+                    info.autoSet = info.autoKind = 0;
+                    info.peering.clear();
+                    tilemap::SetTile(t, info);
+                }
+            });
+            return;
+        }
+        y += kRow + kGap;
+        if (!autoSet) {
+            Note(c, {r.x, y, r.w, r.Bottom() - y}, Tr(L"「組を足す」で、地面・水などの組を 1 つ作ります。組ごとに見方 (3x3・2x2 の角・辺) と種類を決め、タイルに印を塗ります。"));
+            return;
+        }
+        if (set.autoSets.size() > 1) {
+            std::vector<std::wstring> names;
+            int selected = 0;
+            for (size_t i = 0; i < set.autoSets.size(); ++i) {
+                names.push_back(set.autoSets[i].name.empty() ? TrF(L"組 {}", set.autoSets[i].id) : Utf8ToWide(set.autoSets[i].name));
+                if (set.autoSets[i].id == brush.state.editSet) selected = static_cast<int>(i);
+            }
+            std::vector<std::wstring_view> views(names.begin(), names.end());
+            if (const int i = w::Segmented(c, "tiles_set_pick", {r.x, y, std::min(r.w, w::SegmentedWidth(c, views)), kRow}, views, selected); i >= 0) {
+                brush.state.editSet = set.autoSets[static_cast<size_t>(i)].id;
+                autoSet = &set.autoSets[static_cast<size_t>(i)];
+            }
+            y += kRow + kGap;
+        }
+        // 組の名前・見方・種類 (インスペクターの描き方: 種類は ＋ で足せる)。
+        autoCopy_ = *autoSet;
+        inspector::Block b;
+        b.type = &reflect::TypeOf<tilemap::AutoSet>();
+        b.object = &autoCopy_;
+        b.readOnly = !canEdit;
+        std::vector<inspector::Block> blocks;
+        blocks.push_back(std::move(b));
+        const float inspH = std::clamp((r.Bottom() - y) * 0.38f, 90.f, 220.f);
+        const int setId = autoSet->id;
+        if (const auto edit = inspector::Draw(c, autoInspector_, {r.x, y, r.w, inspH}, blocks); edit && canEdit) {
+            EditTileset(host, ref, edit->label, edit->merge, [&](tilemap::Tileset& t) {
+                for (tilemap::AutoSet& a : t.autoSets) {
+                    if (a.id != setId) continue;
+                    const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<tilemap::AutoSet>(), &a, nullptr, edit->path);
+                    if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+                }
+            });
+            c.RequestRedraw();
+            return;
+        }
+        y += inspH + kGap;
+        if (set.sources.empty()) {
+            Note(c, {r.x, y, r.w, r.Bottom() - y}, Tr(L"「切り方」で絵の元を足して、画像を入れてください。"));
+            return;
+        }
+        // 塗る種類 (消す / 種類)。
+        std::vector<std::wstring> kinds{Tr(L"印を消す")};
+        std::vector<int> ids{0};
+        for (const tilemap::AutoKind& k : autoSet->kinds) {
+            kinds.push_back(k.name.empty() ? TrF(L"種類 {}", k.id) : Utf8ToWide(k.name));
+            ids.push_back(k.id);
+        }
+        int selected = 0;
+        for (size_t i = 0; i < ids.size(); ++i) {
+            if (ids[i] == brush.state.editKind) selected = static_cast<int>(i);
+        }
+        brush.state.editKind = ids[static_cast<size_t>(selected)];
+        std::vector<std::wstring_view> kindViews(kinds.begin(), kinds.end());
+        if (const int i = w::Segmented(c, "tiles_paint_kind", {r.x, y, std::min(r.w, w::SegmentedWidth(c, kindViews)), kRow}, kindViews, selected); i >= 0) {
+            brush.state.editKind = ids[static_cast<size_t>(i)];
+        }
+        y += kRow + 4;
+        y = SourceBar(c, {r.x, y, r.w, kRow}, "tiles_auto_source", set, editSource_);
+        const tilemap::TileSource* src = tilemap::FindSource(set, editSource_);
+        if (!src) return;
+        // 決まった並びを、最後に触ったタイルを左上にして当てる。
+        const tilemap::Cell size = tilemap::PresetSize(autoSet->mode);
+        const std::wstring preset = TrF(L"{} 列 x {} 行の並びを当てる", size.x, size.y);
+        const float pw = w::ButtonWidth(c, preset);
+        const bool hasAnchor = anchorSource_ == src->id && anchor_.x >= 0;
+        if (w::Button(c, "tiles_preset", {r.x, y, pw, kRow}, preset, w::ButtonKind::Secondary, canEdit && hasAnchor && brush.state.editKind != 0)) {
+            const tilemap::AutoMode mode = autoSet->mode;
+            const int kind = brush.state.editKind;
+            int other = 0;  // (角の見方で種類が 2 つ以上: 立たない角はもう一方の種類)
+            if (mode == tilemap::AutoMode::Corners) {
+                for (const tilemap::AutoKind& k : autoSet->kinds) {
+                    if (k.id != kind && other == 0) other = k.id;
+                }
+            }
+            const int sourceId = src->id;
+            const tilemap::Cell at = anchor_;
+            EditTileset(host, ref, "オートタイルの並びを当てる", 0, [&](tilemap::Tileset& t) {
+                for (const tilemap::PresetTile& p : tilemap::PresetLayout(mode, kind, other)) {
+                    tilemap::TileInfo info = tilemap::TileOrDefault(t, sourceId, at.x + p.dx, at.y + p.dy);
+                    info.autoSet = setId;
+                    info.autoKind = mode == tilemap::AutoMode::Corners ? 0 : kind;
+                    info.peering.assign(p.bits.begin(), p.bits.end());
+                    tilemap::SetTile(t, std::move(info));
+                }
+            });
+        }
+        Label(c, {r.x + pw + kGap, y, r.w - pw - kGap, kRow},
+              hasAnchor ? TrF(L"左上: {} 列 {} 行 (タイルを押すと変わる)", anchor_.x, anchor_.y) : Tr(L"先に、並びの左上のタイルを押してください"), theme::TextFaint);
+        y += kRow + kGap;
+        // 印の付いたタイルの上に、種類の色の小さなます (中 = そのタイルの種類、まわり = その向きの種類)。
+        std::vector<w::TileMark> marks;
+        for (const tilemap::TileInfo& info : set.tiles) {
+            if (info.source != src->id || info.autoSet != setId) continue;
+            auto mark = [&](int sx, int sy, int kind) {
+                const tilemap::AutoKind* k = tilemap::FindAutoKind(*autoSet, kind);
+                if (!k) return;
+                const float x0 = static_cast<float>(sx) / 3, x1 = static_cast<float>(sx + 1) / 3, y0 = 1 - static_cast<float>(sy + 1) / 3, y1 = 1 - static_cast<float>(sy) / 3;
+                marks.push_back({info.column, info.row, {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, k->color});
+            };
+            if (autoSet->mode != tilemap::AutoMode::Corners) mark(1, 1, info.autoKind);
+            for (int d = 0; d < tilemap::kDirCount && static_cast<size_t>(d) < info.peering.size(); ++d) {
+                const auto [sx, sy] = kSubOfDir[static_cast<size_t>(d)];
+                mark(sx, sy, info.peering[static_cast<size_t>(d)]);
+            }
+        }
+        const game_x_2d::Image2D* img = images_.Get(c, src->image, host.host);
+        if (!img || !img->bitmap) {
+            Note(c, {r.x, y, r.w, r.Bottom() - y}, src->image.Empty() ? Tr(L"この絵の元には画像がありません。「タイルセット」で画像を入れてください。") : Tr(L"画像を読んでいます…"));
+            return;
+        }
+        const Rect view{r.x, y, r.w, r.Bottom() - y - 20};
+        const w::TileGridCut g = CutFor(*img, *src, brush.state.zoom);
+        const float iw = static_cast<float>(img->width) * brush.state.zoom, ih = static_cast<float>(img->height) * brush.state.zoom;
+        const float off = w::BeginScroll(c, "tiles_bits_scroll", view, ih + 8);
+        c.P().PushClip(view);
+        std::vector<w::TileBitHit> hits;
+        const bool done = w::TileBits(c, "tiles_bits", {view.x, view.y - off, iw, ih}, img->bitmap, src->crisp || img->sharp, g, marks, 3, hits);
+        c.P().PopClip();
+        w::EndScroll(c, "tiles_bits_scroll", view, ih + 8);
+        Label(c, {r.x, r.Bottom() - 18, r.w, 18}, Tr(L"タイルを 3 x 3 に分けたますをクリック・ドラッグで塗る (中: そのタイルの種類、まわり: その向きの種類)"), theme::TextFaint);
+        if (done && !hits.empty()) {
+            anchor_ = {hits.front().column, hits.front().row};
+            anchorSource_ = src->id;
+        }
+        if (done && canEdit) PaintBits(host, ref, *autoSet, src->id, hits, brush.state.editKind);
+    }
+
+    // 通った小さなますの印を `kind` (0: 消す) にする (Undo の 1 件)。
+    void PaintBits(game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::AutoSet& autoSet, int sourceId,
+                   const std::vector<w::TileBitHit>& hits, int kind) {
+        const int setId = autoSet.id;
+        const bool corners = autoSet.mode == tilemap::AutoMode::Corners;
+        const bool sides = autoSet.mode == tilemap::AutoMode::Sides;
+        EditTileset(host, ref, "オートタイルの印を塗る", 0, [&](tilemap::Tileset& t) {
+            for (const w::TileBitHit& h : hits) {
+                int dir = -1;
+                for (int d = 0; d < tilemap::kDirCount; ++d) {
+                    if (kSubOfDir[static_cast<size_t>(d)] == std::pair{h.sx, h.sy}) dir = d;
+                }
+                const bool center = h.sx == 1 && h.sy == 1;
+                if (!center && ((corners && !tilemap::IsCornerDir(dir)) || (sides && tilemap::IsCornerDir(dir)))) continue;  // (この見方では使わない)
+                tilemap::TileInfo info = tilemap::TileOrDefault(t, sourceId, h.column, h.row);
+                if (info.autoSet != setId) {
+                    if (kind == 0) continue;
+                    info.autoSet = setId;
+                    info.autoKind = corners ? 0 : kind;
+                    info.peering.assign(tilemap::kDirCount, 0);
+                }
+                info.peering.resize(tilemap::kDirCount, 0);
+                if (center) {
+                    if (kind == 0) {  // (中を消す: このタイルの印を全部外す)
+                        info.autoSet = info.autoKind = 0;
+                        info.peering.clear();
+                    } else if (corners) {
+                        for (int d = 1; d < tilemap::kDirCount; d += 2) info.peering[static_cast<size_t>(d)] = kind;
+                    } else {
+                        info.autoKind = kind;
+                    }
+                } else {
+                    info.peering[static_cast<size_t>(dir)] = kind;
+                }
+                tilemap::SetTile(t, std::move(info));
+            }
+        });
+    }
+
     // 独自データの欄 (名前・種類・既定値) の一覧。インスペクターと同じ描き方 (足す・消す・並べ替え)。
     void DrawFields(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::Tileset& set) {
         const bool canEdit = !host.playing;
@@ -527,7 +819,7 @@ private:
         if (after == *bytes) return;
         const uint64_t key = merge != 0 ? merge ^ editor::AssetContentCommand::MergeKey(ref.guid) : 0;
         host.host.History().Push(std::make_unique<editor::AssetContentCommand>(host.host, ref, *bytes, std::move(after), label, key), false);
-        reader_ = {};  // (すぐに読み直す)
+        reader_.Invalidate();  // (次のフレームで読み直す。このフレームで渡した Tileset はまだ使っている)
     }
 
     double now_ = 0;
@@ -546,6 +838,11 @@ private:
     std::vector<Vec2> points_;  // 自分で描く形の点 (動かしている間の写し)
     bool pointsGrab_ = false;
     tilemap::Tileset setCopy_;
+    // オートタイル
+    tilemap::AutoSet autoCopy_;
+    inspector::State autoInspector_;
+    tilemap::Cell anchor_{-1, -1};  // 決まった並びの左上 (最後に押したタイル)
+    int anchorSource_ = 0;
 };
 
 }  // namespace

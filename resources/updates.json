@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.51",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "オートタイル: 草や水などの「種類」で塗ると、まわりを見て縁のつながる絵を自動で置きます (3x3 の 47 枚・2x2 の角 16 枚・辺だけ 16 枚)。消すとまわりも直ります",
+          "en": "Autotiles: paint a kind (grass, water and so on) and edges that join are chosen from the neighbours (3x3 with 47 tiles, 2x2 corners with 16, sides only with 16). Erasing fixes the neighbours too"
+        },
+        {
+          "ja": "タイルセットの「オートタイル」で印を塗るか、決まった並びの素材なら「並びを当てる」で一度に付けられます。見本の画像は docs/samples/tiles/sample_autotiles_16px.png",
+          "en": "On the tileset's Autotile page, paint the marks, or apply a standard layout to a sheet in one go. Sample sheet: docs/samples/tiles/sample_autotiles_16px.png"
+        },
+        {
+          "ja": "塗りつぶし (G。オートタイルは同じ種類)・ランダムの筆 (重みつき)・置く前のタイルの反転と回転 (X / Y / Z)",
+          "en": "Fill (G; by kind for autotiles), a weighted random brush, and flipping / turning the tiles before placing (X / Y / Z)"
+        }
+      ]
+    },
+    {
       "version": "0.0.50",
       "date": "2026-11-28",
       "items": [

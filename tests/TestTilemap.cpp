@@ -17,6 +17,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
+#include "rm_engine/tilemap/runtime/TileAuto.h"
 #include "rm_engine/tilemap/runtime/TileCell.h"
 #include "rm_engine/tilemap/runtime/TileCollision.h"
 #include "rm_engine/tilemap/runtime/TilePaint.h"
@@ -479,4 +480,170 @@ RM_TEST(TilemapPhysicsRebuildsOnlyChangedChunksAndFollowsTheLayer) {
     physics::PhysicsWorld none;
     none.Step(w2.scene, 1.f / 60.f, {0, -9.81f, 0}, nullptr, &w2.assets);
     CHECK(none.StaticPieces() == 0);
+}
+
+// --- 段階 3: オートタイル・ランダム・塗りつぶし・反転と回転 ------------------------------------------------
+
+namespace {
+
+// 絵の元 1 に、決まった並びの印を当てた組 1 (種類 1)。並びの左上は (column, row)。
+void AddPreset(Tileset& t, AutoMode mode, int column, int row, int kind = 1, int other = 0) {
+    for (const PresetTile& p : PresetLayout(mode, kind, other)) {
+        TileInfo i = TileOrDefault(t, 1, column + p.dx, row + p.dy);
+        i.autoSet = 1;
+        i.autoKind = mode == AutoMode::Corners ? 0 : kind;
+        i.peering.assign(p.bits.begin(), p.bits.end());
+        SetTile(t, i);
+    }
+}
+
+Tileset AutoTileset(AutoMode mode) {
+    Tileset t;
+    t.sources.push_back({});
+    t.autoSets.push_back({1, "地面", mode, {{1, "草", {}}, {2, "土", {}}}});
+    AddPreset(t, mode, 0, 0, 1, mode == AutoMode::Corners ? 2 : 0);
+    return t;
+}
+
+// 置いたタイルの、決まった並びの中の番号 (左上から右へ)。
+int PresetIndex(TileValue v, AutoMode mode) { return RowOf(v) * PresetSize(mode).x + ColumnOf(v); }
+int MaskAt(const TileStore& s, Cell c, AutoMode mode) {
+    const std::vector<PresetTile> p = PresetLayout(mode, 1);
+    const int i = PresetIndex(s.Get(c), mode);
+    if (IsEmpty(s.Get(c)) || i < 0 || i >= static_cast<int>(p.size())) return -1;
+    int m = 0;
+    for (int d = 0; d < kDirCount; ++d) {
+        if (p[static_cast<size_t>(i)].bits[static_cast<size_t>(d)] == 1) m |= 1 << d;
+    }
+    return m;
+}
+
+}  // namespace
+
+RM_TEST(TilemapAutoPresetsHaveTheStandardCounts) {
+    CHECK(PresetLayout(AutoMode::Blob, 1).size() == 47);
+    CHECK(PresetLayout(AutoMode::Corners, 1).size() == 16 && PresetLayout(AutoMode::Sides, 1).size() == 16);
+    CHECK((PresetSize(AutoMode::Blob) == Cell{8, 6}) && (PresetSize(AutoMode::Sides) == Cell{4, 4}));
+    const std::vector<PresetTile> corners = PresetLayout(AutoMode::Corners, 1, 2);
+    CHECK(corners[0].bits[kDirNE] == 2 && corners[15].bits[kDirSW] == 1 && corners[15].bits[kDirN] == 0);  // (角だけ。立たない角はもう一方)
+    const std::vector<PresetTile> blob = PresetLayout(AutoMode::Blob, 1);
+    CHECK(blob.back().dx == 6 && blob.back().dy == 5);  // (47 枚目は 7 列目・6 行目)
+}
+
+RM_TEST(TilemapAutoBlobConnectsAndReresolvesNeighbours) {
+    const Tileset t = AutoTileset(AutoMode::Blob);
+    const AutoTable table(t);
+    TileStore s;
+    ChunkSet touched;
+    CHECK(PaintAuto(s, std::vector<Cell>{{0, 0}}, 1, 1, table, touched));
+    CHECK(MaskAt(s, {0, 0}, AutoMode::Blob) == 0);  // (1 つ: どこにもつながらない)
+    // 3 x 3 を塗る: 真ん中は全部つながる (255)、角は 2 辺と斜め。
+    CHECK(PaintAuto(s, paint::RectCells({-1, -1}, {1, 1}), 1, 1, table, touched));
+    CHECK(MaskAt(s, {0, 0}, AutoMode::Blob) == 255);
+    CHECK(MaskAt(s, {-1, 1}, AutoMode::Blob) == (4 | 8 | 16));  // (左上の角: 右・右下・下)
+    CHECK(MaskAt(s, {0, 1}, AutoMode::Blob) == (4 | 8 | 16 | 32 | 64));
+    // 真ん中を消す: まわりは選び直され、真ん中への向きが外れる。
+    CHECK(EraseWithAuto(s, std::vector<Cell>{{0, 0}}, table, touched));
+    CHECK(IsEmpty(s.Get({0, 0})));
+    CHECK(MaskAt(s, {0, 1}, AutoMode::Blob) == (4 | 64));       // (上の真ん中: 左右だけ)
+    CHECK(MaskAt(s, {-1, 1}, AutoMode::Blob) == (4 | 16));      // (斜めの先は空: 斜めは外れる)
+    CHECK(!PaintAuto(s, std::vector<Cell>{{5, 5}}, 1, 3, table, touched));  // (印の無い種類: 何もしない)
+    // 規則を変えた後の塗り直し: 何も変えていなければ変わらない。
+    ChunkSet again;
+    CHECK(!RepaintAuto(s, table, again) && again.empty());
+}
+
+RM_TEST(TilemapAutoSidesAndCorners) {
+    const Tileset sides = AutoTileset(AutoMode::Sides);
+    const AutoTable st(sides);
+    TileStore s;
+    ChunkSet touched;
+    PaintAuto(s, std::vector<Cell>{{0, 0}, {1, 0}, {1, 1}}, 1, 1, st, touched);  // (L 字の柵)
+    CHECK(MaskAt(s, {0, 0}, AutoMode::Sides) == (1 << kDirE));
+    CHECK(MaskAt(s, {1, 0}, AutoMode::Sides) == ((1 << kDirW) | (1 << kDirN)));
+    CHECK(MaskAt(s, {1, 1}, AutoMode::Sides) == (1 << kDirS));
+    // 角: 土 (種類 2) で敷いた所に草を 1 マス塗る: そのマスは全部草、隣は境目の絵になる。
+    const Tileset corners = AutoTileset(AutoMode::Corners);
+    const AutoTable ct(corners);
+    TileStore g;
+    CHECK(PaintAuto(g, paint::RectCells({-2, -2}, {2, 2}), 1, 2, ct, touched));
+    CHECK(PaintAuto(g, std::vector<Cell>{{0, 0}}, 1, 1, ct, touched));
+    const AutoTable::Info* mid = ct.InfoOf(g.Get({0, 0}));
+    CHECK(mid && mid->kind == 1);
+    const AutoTable::Info* east = ct.InfoOf(g.Get({1, 0}));
+    CHECK(east && east->bits[kDirNW] == 1 && east->bits[kDirSW] == 1 && east->bits[kDirNE] == 2 && east->bits[kDirSE] == 2);
+    const AutoTable::Info* northEast = ct.InfoOf(g.Get({1, 1}));
+    CHECK(northEast && northEast->bits[kDirSW] == 1 && northEast->bits[kDirNE] == 2 && northEast->bits[kDirNW] == 2);
+    CHECK(ct.InfoOf(g.Get({2, 0}))->kind == 2);  // (2 つ離れた所は変わらない)
+    CHECK(ct.SampleOf(1, 1) == MakeTile(1, 3, 3) && ct.HasTiles(1, 2));
+}
+
+RM_TEST(TilemapAutoPicksByWeightAndPosition) {
+    Tileset t;
+    t.sources.push_back({});
+    t.autoSets.push_back({1, "水", AutoMode::Blob, {{1, "水", {}}}});
+    for (int col = 0; col < 2; ++col) {  // (同じ印の 2 枚。重み 1 と 3)
+        TileInfo i = TileOrDefault(t, 1, col, 0);
+        i.autoSet = 1;
+        i.autoKind = 1;
+        i.peering.assign(kDirCount, 0);
+        i.weight = col == 0 ? 1.f : 3.f;
+        SetTile(t, i);
+    }
+    const AutoTable table(t);
+    int second = 0;
+    for (int x = 0; x < 400; ++x) {
+        const TileValue v = table.Pick(1, 1, {}, {x, 0});
+        CHECK(v == table.Pick(1, 1, {}, {x, 0}));  // (同じ場所は同じ結果)
+        second += ColumnOf(v) == 1 ? 1 : 0;
+    }
+    CHECK(second > 240 && second < 360);  // (およそ 3 / 4)
+    const std::vector<std::pair<TileValue, float>> none{{7, 0.f}, {9, 0.f}};
+    CHECK(PickRandom(none, {1, 1}, 1) != 0);  // (重みが全部 0: 同じ重みとして)
+}
+
+RM_TEST(TilemapFloodFillStopsAtWallsAndBounds) {
+    TileStore s;
+    for (int y = 0; y <= 4; ++y) s.Set({2, y}, 1u << 16);  // (縦の壁)
+    auto same = [&](Cell c) { return s.Get(c) == 0; };
+    const std::vector<Cell> left = paint::FloodCells({0, 0}, {0, 0}, {4, 4}, same);
+    CHECK(left.size() == 10);  // (壁の左の 2 x 5)
+    CHECK(paint::FloodCells({2, 0}, {0, 0}, {4, 4}, same).empty());   // (始まりが壁)
+    CHECK(paint::FloodCells({9, 9}, {0, 0}, {4, 4}, same).empty());   // (範囲の外)
+    bool over = false;
+    CHECK(paint::FloodCells({0, 0}, {0, 0}, {2000, 2000}, [](Cell) { return true; }, &over).empty() && over);  // (上限)
+}
+
+RM_TEST(TilemapStampsTurnAndFlip) {
+    const TileValue v = MakeTile(1, 2, 3);
+    CHECK(TurnTile(TurnTile(v, TileTurn::FlipX), TileTurn::FlipX) == v);
+    CHECK(TurnTile(v, TileTurn::FlipX) == (v | kFlipX));
+    TileValue r = v;
+    for (int i = 0; i < 4; ++i) r = TurnTile(r, TileTurn::Clockwise);
+    CHECK(r == v);
+    CHECK(TurnTile(v, TileTurn::Clockwise) == (v | kFlipDiagonal | kFlipX));  // (Tiled の 90 度と同じ)
+    const Stamp s = StampOfTiles(1, 0, 0, 2, 1);  // (左: 0 列、右: 1 列)
+    const Stamp turned = RotateStamp(s);
+    CHECK(turned.width == 1 && turned.height == 2);
+    CHECK(ColumnOf(turned.At(0, 0)) == 0 && ColumnOf(turned.At(0, 1)) == 1);  // (時計回り: 左が上に)
+    const Stamp mirrored = FlipStampX(s);
+    CHECK(ColumnOf(mirrored.At(0, 0)) == 1 && (mirrored.At(0, 0) & kFlipX));
+    const Stamp upside = FlipStampY(StampOfTiles(1, 0, 0, 1, 2));
+    CHECK(RowOf(upside.At(0, 0)) == 1 && (upside.At(0, 0) & kFlipY));
+}
+
+RM_TEST(TilemapAutoSetsSaveAndFixIds) {
+    const std::string text =
+        R"({"kind": "rm_engine.tileset", "autoSets": [{"id": 1, "name": "地面", "mode": "Corners", "later": 5,)"
+        R"( "kinds": [{"id": 1}, {"id": 1}]}, {"id": 1, "kinds": []}],)"
+        R"( "tiles": [{"source": 1, "autoSet": 1, "peering": [0,1,0,1,0,1,0,1], "weight": 2}]})";
+    reflect::Unknowns u;
+    std::string err;
+    auto t = ReadTileset(text, &err, &u);
+    CHECK(t && t->autoSets.size() == 2);
+    if (!t) return;
+    CHECK(t->autoSets[0].mode == AutoMode::Corners && t->autoSets[0].kinds[1].id == 2 && t->autoSets[1].id == 2);  // (番号の重なりを直す)
+    CHECK(t->tiles.size() == 1 && t->tiles[0].peering.size() == 8 && t->tiles[0].weight == 2);
+    const auto back = json::Parse(WriteTileset(*t, &u));
+    CHECK(back && back->Get("autoSets").At(0).Get("later").AsInt() == 5);
 }

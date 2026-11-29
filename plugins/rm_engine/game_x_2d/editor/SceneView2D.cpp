@@ -347,10 +347,15 @@ private:
             for (size_t k = 0; k < buttons.size(); ++k) {
                 const Rect sq{x, bar.extra.y, kBarH, kBarH};
                 x += kBarH + kExtraGap;
-                const bool on = active_ && *active_ == t && mode_ == static_cast<int>(k);
+                const bool toggle = buttons[k].toggle;
+                const bool on = toggle ? tools_[t]->IsOn(static_cast<int>(k)) : active_ && *active_ == t && mode_ == static_cast<int>(k);
                 const std::string id = std::format("scene2d_tool_{}_{}", t, k);
-                if (w::ToolSquare(c, id, sq, buttons[k].icon, on, buttons[k].tooltip ? Tr(buttons[k].tooltip) : std::wstring()).clicked && !on) {
-                    StartTool(t, static_cast<int>(k));
+                if (w::ToolSquare(c, id, sq, buttons[k].icon, on, buttons[k].tooltip ? Tr(buttons[k].tooltip) : std::wstring()).clicked) {
+                    if (toggle) {
+                        tools_[t]->Toggle(static_cast<int>(k));
+                    } else if (!on) {
+                        StartTool(t, static_cast<int>(k));
+                    }
                 }
             }
         }
@@ -537,11 +542,16 @@ private:
                 if (!shown_[t]) continue;
                 const auto buttons = tools_[t]->Buttons();
                 for (size_t k = 0; k < buttons.size(); ++k) {
-                    if (buttons[k].key != ui::Key::None && c.KeyPressed(buttons[k].key)) StartTool(t, static_cast<int>(k));
+                    if (buttons[k].key == ui::Key::None || !c.KeyPressed(buttons[k].key)) continue;
+                    if (buttons[k].toggle) {
+                        tools_[t]->Toggle(static_cast<int>(k));
+                    } else {
+                        StartTool(t, static_cast<int>(k));
+                    }
                 }
             }
-            if (c.KeyPressed(ui::Key::X)) state_.space = state_.space == gizmo::Space::Local ? gizmo::Space::World : gizmo::Space::Local;
-            if (c.KeyPressed(ui::Key::Z)) state_.pivot = state_.pivot == gizmo::Pivot::Each ? gizmo::Pivot::Center : gizmo::Pivot::Each;
+            if (!active_ && c.KeyPressed(ui::Key::X)) state_.space = state_.space == gizmo::Space::Local ? gizmo::Space::World : gizmo::Space::Local;
+            if (!active_ && c.KeyPressed(ui::Key::Z)) state_.pivot = state_.pivot == gizmo::Pivot::Each ? gizmo::Pivot::Center : gizmo::Pivot::Each;
         }
         return changed;
     }

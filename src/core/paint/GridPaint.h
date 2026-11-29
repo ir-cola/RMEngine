@@ -6,6 +6,7 @@
 //   RectCells({0, 0}, {1, 1})   {0,0} {1,0} {0,1} {1,1}   (2 つの角の間の全部。下の行から、左から右へ)
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace rm::paint {
@@ -25,5 +26,9 @@ std::vector<Cell> LineCells(Cell a, Cell b);
 std::vector<Cell> RectCells(Cell a, Cell b, bool outline = false);
 // 2 つの角の間のマスの数 (幅 x 高さ。大きくても溢れない)。
 long long RectCount(Cell a, Cell b);
+
+// 塗りつぶし: `start` から上下左右につながり、`same` が true のマス (start を含む)。`mn` 〜 `mx` (両端を含む) の
+// 外へは広がらない。start が範囲の外か same でない: 空。kMaxPaintCells を超えたら `*over` を true にして空。
+std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<bool(Cell)>& same, bool* over = nullptr);
 
 }  // namespace rm::paint

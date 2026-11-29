@@ -534,6 +534,27 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             }
             break;
         }
+        case Icon::Fill: {
+            // 傾けたバケツ (ひし形の胴と取っ手) と、右下に落ちるしずく。
+            const float h = std::min(r.w, r.h) * 0.36f;
+            const Vec2 q[4] = {{cx - h * 0.85f, cy + h * 0.05f}, {cx - h * 0.1f, cy - h * 0.7f}, {cx + h * 0.65f, cy + h * 0.05f}, {cx - h * 0.1f, cy + h * 0.8f}};
+            ui::Path body;
+            body.Begin(q[0]);
+            for (int i = 1; i < 4; ++i) body.Line(q[i]);
+            p.FillPath(body, color.Alpha(color.a * 0.45f));
+            for (int i = 0; i < 4; ++i) p.Line(q[i].x, q[i].y, q[(i + 1) % 4].x, q[(i + 1) % 4].y, color, 1.4f);
+            p.Line(cx - h * 0.1f, cy - h * 0.7f, cx - h * 0.45f, cy - h * 1.0f, color, 1.4f);
+            p.FillCircle(cx + h * 0.85f, cy + h * 0.6f, h * 0.24f, color);
+            break;
+        }
+        case Icon::Dice: {
+            // さいころの 5 の目。
+            const float h = std::min(r.w, r.h) * 0.34f;
+            p.StrokeRect({cx - h, cy - h, h * 2, h * 2}, color, 1.4f);
+            const float k = std::max(1.3f, h * 0.16f), o = h * 0.52f;
+            for (const Vec2 d : {Vec2{-o, -o}, Vec2{o, -o}, Vec2{0, 0}, Vec2{-o, o}, Vec2{o, o}}) p.FillCircle(cx + d.x, cy + d.y, k, color);
+            break;
+        }
         case Icon::Picker: {
             // スポイト: 右上の丸いゴム (塗る) と、左下へ伸びる細い管。
             const float h = std::min(r.w, r.h) * 0.36f, d = 0.7071f;
@@ -1394,6 +1415,10 @@ bool TilePalette(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bit
                 path.Line(q);
             }
         }
+        if (m.color.a > 0) {  // (印: その色で塗るだけ)
+            p.FillPath(path, m.color.Alpha(0.6f * m.color.a));
+            continue;
+        }
         p.FillPath(path, theme::SceneCollider().Alpha(0.40f));
         for (size_t i = 0; i < m.points.size(); ++i) {
             const Vec2 a = m.points[i], b = m.points[(i + 1) % m.points.size()];
@@ -1438,6 +1463,53 @@ bool TilePalette(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bit
         p.FillRect(sel, theme::Accent.Alpha(0.18f));
         p.StrokeRect(sel, theme::Accent, 2.f);
     }
+    return done;
+}
+
+bool TileBits(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap* bitmap, bool crisp, const TileGridCut& cut,
+              std::span<const TileMark> marks, int parts, std::vector<TileBitHit>& hits) {
+    TileSelection none;
+    TilePalette(c, std::string(idStr) + "_grid", r, bitmap, crisp, cut, none, false, marks);
+    auto& p = c.P();
+    const float z = std::max(cut.zoom, 0.01f);
+    const int n = std::max(parts, 1);
+    // マウスの下の小さなます (セルの外は無し)。
+    auto at = [&](float mx, float my, TileBitHit& out) {
+        const float sx = (cut.cellW + cut.spacing) * z, sy = (cut.cellH + cut.spacing) * z;
+        const float lx = mx - r.x - cut.margin * z, ly = my - r.y - cut.margin * z;
+        if (sx <= 0 || sy <= 0 || lx < 0 || ly < 0) return false;
+        const int col = static_cast<int>(lx / sx), row = static_cast<int>(ly / sy);
+        const float fx = (lx - static_cast<float>(col) * sx) / (cut.cellW * z), fy = (ly - static_cast<float>(row) * sy) / (cut.cellH * z);
+        if (col >= cut.columns || row >= cut.rows || fx >= 1 || fy >= 1) return false;
+        out = {col, row, std::min(static_cast<int>(fx * static_cast<float>(n)), n - 1), std::min(static_cast<int>(fy * static_cast<float>(n)), n - 1)};
+        return true;
+    };
+    auto rectOf = [&](const TileBitHit& h) {
+        const float x = r.x + (cut.margin + static_cast<float>(h.column) * (cut.cellW + cut.spacing)) * z;
+        const float y = r.y + (cut.margin + static_cast<float>(h.row) * (cut.cellH + cut.spacing)) * z;
+        const float w = cut.cellW * z / static_cast<float>(n), ht = cut.cellH * z / static_cast<float>(n);
+        return Rect{x + static_cast<float>(h.sx) * w, y + static_cast<float>(h.sy) * ht, w, ht};
+    };
+    static std::unordered_map<ui::Id, std::vector<TileBitHit>> strokes;  // ドラッグ中に通ったます
+    const ui::Id id = c.MakeId(idStr);
+    const auto b = c.ButtonBehavior(id, r);
+    if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
+    TileBitHit under;
+    const bool over = at(c.In().mouseX, c.In().mouseY, under);
+    if (b.hovered && c.MousePressed()) strokes[id] = {};
+    bool done = false;
+    if (const auto it = strokes.find(id); it != strokes.end()) {
+        if (over && (b.held || c.MousePressed()) && std::find(it->second.begin(), it->second.end(), under) == it->second.end()) it->second.push_back(under);
+        for (const TileBitHit& h : it->second) p.StrokeRect(rectOf(h), theme::Accent, 1.f);
+        if (!b.held && !c.MousePressed()) {
+            hits = std::move(it->second);
+            strokes.erase(it);
+            done = !hits.empty();
+        } else {
+            c.RequestRedraw();
+        }
+    }
+    if (b.hovered && over) p.StrokeRect(rectOf(under), theme::Accent, 2.f);
     return done;
 }
 

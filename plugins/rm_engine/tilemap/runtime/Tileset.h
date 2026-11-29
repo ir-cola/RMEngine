@@ -62,6 +62,29 @@ enum class TileFieldKind {
     RM_ITEM(Label="文字") Text,
 };
 
+// オートタイル (まわりを見て絵を選ぶ。設計図 4-3)。まわりのどこを見るか。
+RM_ENUM(Label="見方")
+enum class AutoMode {
+    RM_ITEM(Label="3x3 (47 枚)") Blob,      // まわり 8 マス (斜めは、隣り合う 2 辺が同じ種類のときだけ数える)
+    RM_ITEM(Label="2x2 の角 (16 枚)") Corners,  // マスの 4 つの角に種類を持つ (角を共有するマスどうしが合う)
+    RM_ITEM(Label="辺だけ (16 枚)") Sides,   // 上下左右
+};
+
+RM_STRUCT(Label="種類")
+struct AutoKind {
+    RM_PROPERTY() int id = 1;  // 組の中の番号 (1〜。並べ替えても変わらない)
+    RM_PROPERTY(Edit, Label="名前", Tooltip="草・水・道 など。パレットに出る名前") std::string name;
+    RM_PROPERTY(Edit, Label="色", Tooltip="タイルセットの「オートタイル」で印を見せる色", Min=0, Max=1) Color color{0.36f, 0.79f, 0.65f, 1};
+};
+
+RM_STRUCT(Label="オートタイルの組")
+struct AutoSet {
+    RM_PROPERTY() int id = 1;  // タイルの印が指す番号 (1〜。消しても使い回さない限り変わらない)
+    RM_PROPERTY(Edit, Label="名前") std::string name;
+    RM_PROPERTY(Edit, Label="見方") AutoMode mode = AutoMode::Blob;
+    RM_PROPERTY(Edit, Label="種類", Tooltip="この組で塗れる種類") std::vector<AutoKind> kinds;
+};
+
 RM_STRUCT(Label="独自データの欄")
 struct TileField {
     RM_PROPERTY(Edit, Label="名前", Tooltip="スクリプトが引く名前 (かたさ・移動コスト など)") std::string name;
@@ -85,6 +108,12 @@ struct TileInfo {
     RM_PROPERTY() std::vector<Vec2> points;  // 自分で描く形の点 (マスの中の 0〜1。Y が上)。凸の多角形 1 つ
     RM_PROPERTY(Edit, Label="タグ", Tooltip="スクリプトやナビゲーションが見る印 (壊せる・通れない など)") std::vector<std::string> tags;
     RM_PROPERTY() std::vector<TileDataValue> data;  // 独自データの値 (欄の名前で)
+    RM_PROPERTY(Edit, Label="ランダムの重み", Tooltip="ランダムの筆やオートタイルで、同じ形のタイルが何枚もあるときの選ばれやすさ (0: 選ばない)", Min=0, Max=1000) float weight = 1.f;
+    // オートタイルの印: どの組の、どの種類 (中) か。まわり 8 つ (上から時計回り: 上・右上・右・右下・下・左下・
+    // 左・左上) がどの種類か (0: 同じでない)。2x2 の角は右上・右下・左下・左上、辺だけは上・右・下・左を使う。
+    RM_PROPERTY() int autoSet = 0;
+    RM_PROPERTY() int autoKind = 0;
+    RM_PROPERTY() std::vector<int> peering;
 };
 
 RM_STRUCT(Label="タイルセット")
@@ -94,17 +123,24 @@ struct Tileset {
     RM_PROPERTY(Edit, Label="絵の元", Tooltip="タイルを切り出す画像。1 つのタイルセットに何枚でも (255 枚まで)") std::vector<TileSource> sources;
     RM_PROPERTY(Edit, Label="独自データの欄", Tooltip="タイルごとに持たせる値の名前と種類") std::vector<TileField> fields;
     RM_PROPERTY() std::vector<TileInfo> tiles;  // 既定と違うタイルだけ (タブ「タイル」で決める)
+    RM_PROPERTY() std::vector<AutoSet> autoSets;  // オートタイルの組 (タブ「タイル」の「オートタイル」)
 };
 
 // ファイルの中身 -> タイルセット。番号の重なりや範囲の外は直す (NormalizeIds)。nullopt: *error に理由。
 std::optional<Tileset> ReadTileset(std::string_view bytes, std::string* error, reflect::Unknowns* unknowns = nullptr);
 std::string WriteTileset(const Tileset& t, const reflect::Unknowns* unknowns = nullptr);
 
-// 絵の元の番号を 1〜255 の重ならない数にする (後から足した方を、使っていない一番小さい番号に)。変えたら true。
+// 絵の元の番号を 1〜255 の重ならない数にする (後から足した方を、使っていない一番小さい番号に)。オートタイルの
+// 組と種類の番号の重なりも直す。変えたら true。
 bool NormalizeIds(Tileset& t);
 // 足す絵の元の番号 (使っていない一番小さいもの。もう無い: 0)。
 int NewSourceId(const Tileset& t);
 const TileSource* FindSource(const Tileset& t, int id);
+const AutoSet* FindAutoSet(const Tileset& t, int id);
+const AutoKind* FindAutoKind(const AutoSet& set, int id);
+// 足す組・種類の番号 (今の一番大きいものの次)。
+int NewAutoSetId(const Tileset& t);
+int NewAutoKindId(const AutoSet& set);
 // 絵の元の切り方 (space2d の格子の切り方)。
 space2d::GridCut CutOf(const TileSource& s);
 

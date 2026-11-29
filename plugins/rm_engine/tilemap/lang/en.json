@@ -48,5 +48,16 @@
   "物理で当たる形。タブ「タイル」の「タイルセット」で、絵の上に塗っても決められます": "The shape physics collides with. You can also paint it over the picture in the Tiles tab's Tileset page",
   "タグ": "Tags",
   "スクリプトやナビゲーションが見る印 (壊せる・通れない など)": "Marks scripts and navigation look at (breakable, blocked and so on)",
-  "タイルごとに持たせる値の名前と種類": "The names and types of the values each tile can have"
+  "タイルごとに持たせる値の名前と種類": "The names and types of the values each tile can have",
+  "見方": "Matching",
+  "3x3 (47 枚)": "3x3 (47 tiles)",
+  "2x2 の角 (16 枚)": "2x2 corners (16 tiles)",
+  "辺だけ (16 枚)": "Sides only (16 tiles)",
+  "草・水・道 など。パレットに出る名前": "Grass, water, road and so on. The name shown in the palette",
+  "色": "Color",
+  "タイルセットの「オートタイル」で印を見せる色": "The color its marks are shown in on the tileset's Autotile page",
+  "オートタイルの組": "Autotile set",
+  "この組で塗れる種類": "The kinds this set can paint",
+  "ランダムの重み": "Random weight",
+  "ランダムの筆やオートタイルで、同じ形のタイルが何枚もあるときの選ばれやすさ (0: 選ばない)": "How likely this tile is picked by the random brush, or among autotiles of the same shape (0: never)"
 }
