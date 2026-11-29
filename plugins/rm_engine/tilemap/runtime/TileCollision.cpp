@@ -118,6 +118,28 @@ std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips) {
     return ConvexHull(std::move(p));
 }
 
+ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, const GridGeometry& grid, const CollisionTable& table) {
+    if (grid.shape == GridShape::Square) return CollideChunk(cells, chunk, grid.cell, table);
+    ChunkCollision out;
+    if (table.Empty() || cells.size() < static_cast<size_t>(kChunkCells)) return out;
+    const GridGeometry g{grid.shape, UsableCellSize(grid.cell)};
+    for (int i = 0; i < kChunkCells; ++i) {
+        const TileValue v = cells[static_cast<size_t>(i)];
+        const TileInfo* info = table.Find(v);
+        if (!info) continue;
+        const Cell c = CellOfIndex(chunk, i);
+        std::vector<Vec2> poly;
+        if (info->shape == TileShape::Custom) {
+            const Vec2 m = CenterOf(g, c);
+            for (const Vec2& p : ShapePolygon(*info, FlipsOf(v))) poly.push_back({m.x + (p.x - 0.5f) * g.cell.x, m.y + (p.y - 0.5f) * g.cell.y});
+        } else {
+            poly = OutlineOf(g, c);
+        }
+        if (poly.size() >= 3) out.polygons.push_back(std::move(poly));
+    }
+    return out;
+}
+
 ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, Vec2 cellSize, const CollisionTable& table) {
     ChunkCollision out;
     if (table.Empty() || cells.size() < static_cast<size_t>(kChunkCells)) return out;

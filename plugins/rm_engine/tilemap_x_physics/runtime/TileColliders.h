@@ -48,7 +48,7 @@ private:
     struct Chunk {
         std::string cells;
         uint64_t table = 0;
-        Vec2 cellSize{1, 1};
+        tilemap::GridGeometry grid;
         bool built = false;
         std::vector<physics::StaticPiece> pieces;  // 性質ごと
     };

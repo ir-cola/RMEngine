@@ -3,6 +3,7 @@
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
+#include "rm_engine/space2d/runtime/View2D.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -45,6 +46,7 @@ std::vector<Placed2D> PlaceScene(const game_production::Scene& scene, const Imag
             const auto& sp = *static_cast<const Sprite*>(sc->value.Get());
             p.sprite = true;
             p.subOrder = sp.order;
+            p.ySort = sp.ySort;
             p.draw.world = p.world;
             p.draw.color = sp.color;
             p.draw.flipX = sp.flipX;
@@ -61,6 +63,12 @@ std::vector<Placed2D> PlaceScene(const game_production::Scene& scene, const Imag
                 const float ppu = std::max(sp.pixelsPerUnit, 0.01f);
                 p.draw.size = {static_cast<float>(file.w) / ppu, static_cast<float>(file.h) / ppu};
             }
+        }
+        if (p.ySort) {  // 足元 = 絵の四隅の一番下
+            const Vec2 half{p.draw.size.x * 0.5f, p.draw.size.y * 0.5f};
+            Vec2 k[4];
+            space2d::PlacedBoxCorners(p.world, {-half.x, -half.y}, half, k);
+            p.footY = std::min({k[0].y, k[1].y, k[2].y, k[3].y});
         }
         out.push_back(std::move(p));
     }
@@ -91,7 +99,7 @@ void CollectDraws(const WorldDraw2DFrame& f, std::span<const std::unique_ptr<Wor
         Drawn2D d;
         d.draw = p.draw;
         if (!p.active) d.draw.color = d.draw.color.Alpha(d.draw.color.a * 0.35f);  // オフ: シーンビューでは薄く
-        d.key = {p.order, p.subOrder, p.tree};
+        d.key = {p.order, p.subOrder, p.tree, p.ySort, p.footY};
         d.entity = p.id;
         all.push_back(d);
     }

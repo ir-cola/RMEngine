@@ -229,10 +229,10 @@ void RunTileStream(game_production::SystemContext& ctx) {
         auto& layer = *static_cast<TileLayer*>(e->FindComponent(layerType)->value.Get());
         const auto inv = space2d::Inverse(game_x_2d::WorldMatrix2D(ctx.scene, id));
         if (!inv) continue;
-        const Vec2 cell = GridCellSize(ctx.scene, id);
+        const tilemap::GridGeometry grid2 = GridOf(ctx.scene, id);
         std::set<std::pair<int, int>> wanted, keep;  // keep: 手放さない (少し広く: 境目で読み直し続けない)
         for (const auto& [p, radius] : focus) {
-            const tilemap::Cell k = tilemap::ChunkOf(tilemap::CellAt(space2d::TransformPoint(*inv, p), cell));
+            const tilemap::Cell k = tilemap::ChunkOf(tilemap::CellOfPoint(grid2, space2d::TransformPoint(*inv, p)));
             for (int dy = -radius - 1; dy <= radius + 1; ++dy) {
                 for (int dx = -radius - 1; dx <= radius + 1; ++dx) {
                     keep.insert({k.x + dx, k.y + dy});

@@ -13,6 +13,7 @@
 
 #include "base/Math.h"
 #include "rm_engine/tilemap/runtime/TileCell.h"
+#include "rm_engine/tilemap/runtime/TileGeometry.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
 #include <cstdint>
@@ -54,7 +55,9 @@ std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips);
 // 点の並びを包む凸の多角形 (反時計回り)。3 点より少ない・面積が無い: 空。
 std::vector<Vec2> ConvexHull(std::vector<Vec2> points);
 
-// 区画 `chunk` のマス (1024。下の行から左から右へ) の当たりをまとめる。
+// 区画 `chunk` のマス (1024。下の行から左から右へ) の当たりをまとめる。四角でないマス目は 1 マスずつの多角形
+// (自分で描く形はマスの外接する四角に当てはめ、ほかの形はマスの外形)。
 ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, Vec2 cellSize, const CollisionTable& table);
+ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, const GridGeometry& grid, const CollisionTable& table);
 
 }  // namespace rm::tilemap

@@ -306,6 +306,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAuto.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAnim.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileGeometry.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileColliders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileGimmicks.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\Register.cpp">

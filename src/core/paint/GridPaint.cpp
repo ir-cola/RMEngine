@@ -50,6 +50,12 @@ std::vector<Cell> RectCells(Cell a, Cell b, bool outline) {
 }
 
 std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<bool(Cell)>& same, bool* over) {
+    return FloodCells(start, mn, mx, same,
+                      [](Cell c) { return std::vector<Cell>{{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}}; }, over);
+}
+
+std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<bool(Cell)>& same, const std::function<std::vector<Cell>(Cell)>& neighbors,
+                             bool* over) {
     if (over) *over = false;
     auto inside = [&](Cell c) { return c.x >= mn.x && c.x <= mx.x && c.y >= mn.y && c.y <= mx.y; };
     if (!same || !inside(start) || !same(start)) return {};
@@ -59,7 +65,7 @@ std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<b
     // out を順に調べながら伸ばす (幅優先。呼び出しを入れ子にしないので、大きな所でも溢れない)。
     for (size_t i = 0; i < out.size(); ++i) {
         const Cell c = out[i];
-        for (const Cell n : {Cell{c.x + 1, c.y}, Cell{c.x - 1, c.y}, Cell{c.x, c.y + 1}, Cell{c.x, c.y - 1}}) {
+        for (const Cell n : neighbors(c)) {
             if (!inside(n) || !seen.insert(key(n)).second || !same(n)) continue;
             out.push_back(n);
             if (out.size() > kMaxPaintCells) {

@@ -110,6 +110,8 @@ std::vector<size_t> DrawOrder(std::span<const DrawKey> keys) {
         const DrawKey& a = keys[i];
         const DrawKey& b = keys[j];
         if (a.order != b.order) return a.order < b.order;
+        if (a.subOrder == b.subOrder && a.ySorted != b.ySorted) return b.ySorted;
+        if (a.subOrder == b.subOrder && a.ySorted && a.y != b.y) return a.y > b.y;
         if (a.subOrder != b.subOrder) return a.subOrder < b.subOrder;
         return a.tree < b.tree;
     });

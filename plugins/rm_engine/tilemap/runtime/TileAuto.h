@@ -12,6 +12,7 @@
 // 合うものを置くので穴にならない。同じくらい合うものが何枚もあれば、重み (ランダムの重み) で、マスの場所から
 // 決まる乱数で選ぶ (同じ所は同じ結果)。
 
+#include "rm_engine/tilemap/runtime/TileGeometry.h"
 #include "rm_engine/tilemap/runtime/TilePaint.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
@@ -33,6 +34,8 @@ class AutoTable {
 public:
     AutoTable() = default;
     explicit AutoTable(const Tileset& set);
+    // 塗るマス目の形 (まわりの数え方)。六角は見方によらず 6 つの隣を同じ重さで見る。
+    GridShape shape = GridShape::Square;
     struct Info {
         int set = 0;
         int kind = 0;  // 中の種類 (角の見方では、4 つの角が同じならその種類、違えば 0)

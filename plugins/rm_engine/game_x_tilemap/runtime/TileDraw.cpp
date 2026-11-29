@@ -6,12 +6,14 @@
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/space2d/runtime/View2D.h"
 #include "rm_engine/tilemap/runtime/TileAnim.h"
+#include "rm_engine/tilemap/runtime/TileGeometry.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
 #include <d2d1_3.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -30,20 +32,31 @@ using game_x_2d::WorldDraw2DFrame;
 using tilemap::Cell;
 using tilemap::TileValue;
 
-// 区画の番号と絵の元の番号 (束 1 つ)。
-using BatchKey = std::tuple<int, int, int>;  // (区画の y, 区画の x, 絵の元)
+// 束 1 つ: 区画ごと (四角のマス目) は (区画の y, 区画の x, 絵の元)。奥行きの段ごと (形のある所) は
+// (段, kRowBatch, 絵の元)。
+using BatchKey = std::tuple<int, int, int>;
+constexpr int kRowBatch = INT_MIN;
+constexpr int kTallMargin = 8;  // 背の高い絵: 画面の外の下の段の絵も、画面の中へ伸びる
+
+struct Item {
+    Cell cell;
+    TileValue value = 0;
+    bool operator==(const Item&) const = default;
+};
 
 struct Batch {
     Microsoft::WRL::ComPtr<ID2D1SpriteBatch> batch;
     // 作ったときのもの (違えば作り直す)。
     std::string cells;
+    std::vector<Item> items;  // 段ごとの束の中身
     ID2D1Bitmap* bitmap = nullptr;
     space2d::GridCut cut;
     uint32_t fileW = 0, fileH = 0;
-    Vec2 cellSize{1, 1};
+    tilemap::GridGeometry grid;
     Color color;
     int version = 0;  // タイルセットの版
     int step = 1;     // 何マスおきに描いたか (遠くから見るとき)
+    bool tall = false;
     bool used = false;
     // 動くタイル: 束の中の番号・マスの値・今見せているコマの値。
     struct Moving {
@@ -124,7 +137,7 @@ public:
         if (!layer || !p) return false;
         const auto inv = space2d::Inverse(p->world);
         if (!inv) return false;
-        const Cell cell = tilemap::CellAt(space2d::TransformPoint(*inv, world), GridCellSize(scene, entity));
+        const Cell cell = tilemap::CellOfPoint(GridOf(scene, entity), space2d::TransformPoint(*inv, world));
         const Cell k = tilemap::ChunkOf(cell);
         for (const tilemap::TileChunk& ch : layer->chunks) {
             if (ch.x != k.x || ch.y != k.y) continue;
@@ -135,6 +148,22 @@ public:
     }
 
 private:
+    // 束を作り直すかを決めるための、今の材料。
+    struct Material {
+        const game_x_2d::Image2D* img = nullptr;
+        const tilemap::TileSource* source = nullptr;
+        space2d::GridCut cut;
+    };
+    // 層 1 つを描く間に変わらない物。
+    struct Pass {
+        const WorldDraw2DFrame& f;
+        const Placed2D& p;
+        const tilemap::GridGeometry& grid;
+        Color color;
+        const TilesetCache& set;
+        std::vector<Drawn2D>& out;
+    };
+
     const Decoded& Decode(LayerCache& cache, const tilemap::TileChunk& ch) {
         Decoded& d = cache.decoded[{ch.x, ch.y}];
         if (d.values.empty() || d.cells != ch.cells) {
@@ -173,68 +202,126 @@ private:
         return t.set ? &t : nullptr;
     }
 
+    static std::optional<Material> MaterialOf(const WorldDraw2DFrame& f, const tilemap::Tileset& set, int sourceId) {
+        Material m;
+        m.source = tilemap::FindSource(set, sourceId);
+        m.img = m.source ? f.images(m.source->image) : nullptr;
+        if (!m.img || !m.img->bitmap) return std::nullopt;  // (絵が無い・まだ: 描かない)
+        m.cut = tilemap::CutOf(*m.source);
+        return m;
+    }
+
+    static bool Same(const Batch& b, const Material& m, const Pass& pass, int step) {
+        return b.batch && b.bitmap == m.img->bitmap && SameCut(b.cut, m.cut) && b.fileW == m.img->width && b.fileH == m.img->height && b.grid == pass.grid &&
+               b.color == pass.color && b.version == pass.set.version && b.step == step && b.tall == m.source->tall;
+    }
+
+    // 束を今の材料で仕上げ、描く物に足す。
+    void Emit(const Pass& pass, Batch& b, const Material& m, int step, const space2d::DrawKey& key) {
+        if (!b.moving.empty()) Animate(pass.f, b, *m.img, m.cut, pass.set.motion);
+        b.bitmap = m.img->bitmap;
+        b.cut = m.cut;
+        b.fileW = m.img->width;
+        b.fileH = m.img->height;
+        b.grid = pass.grid;
+        b.color = pass.color;
+        b.version = pass.set.version;
+        b.step = step;
+        b.tall = m.source->tall;
+        Drawn2D item;
+        item.draw.batch = b.batch.Get();
+        item.draw.image = m.img->bitmap;
+        item.draw.world = pass.p.world * kFlipY;
+        item.draw.crisp = m.source->crisp || m.img->sharp;
+        item.key = key;
+        item.entity = pass.p.id;
+        pass.out.push_back(item);
+    }
+
     void DrawLayer(const WorldDraw2DFrame& f, const Placed2D& p, const TileLayer& layer, LayerCache& cache, std::vector<Drawn2D>& out) {
         for (auto& [key, b] : cache.batches) b.used = false;
         const TilesetCache* cached = TilesetOf(f, layer.tileset);
         const tilemap::Tileset* set = cached ? &*cached->set : nullptr;
-        const Vec2 cellSize = GridCellSize(f.scene, p.id);
-        // 見えている区画: 画面の 4 隅を層の中へ戻した外接の四角 (回した層でも)。
+        const tilemap::GridGeometry grid = GridOf(f.scene, p.id);
+        const bool tall = set && std::any_of(set->sources.begin(), set->sources.end(), [](const tilemap::TileSource& s) { return s.tall; });
+        // 形のあるマス目・背の高い絵・Y で並べる層は、奥行きの段ごとに束にして奥から描く。
+        const bool byRows = grid.shape != tilemap::GridShape::Square || layer.ySort || tall;
+        // 見えているマスの範囲: 画面の 4 隅を層の中へ戻す (回した層でも)。
         std::optional<tilemap::CellRange> visible;
         if (const auto inv = space2d::Inverse(p.world)) {
             const space2d::ScreenRect& v = f.viewport;
             const Vec2 corners[4] = {{v.x, v.y}, {v.x + v.w, v.y}, {v.x, v.y + v.h}, {v.x + v.w, v.y + v.h}};
-            Vec2 mn{1e30f, 1e30f}, mx{-1e30f, -1e30f};
+            Cell lo{INT_MAX, INT_MAX}, hi{INT_MIN, INT_MIN};
             for (const Vec2& s : corners) {
-                const Vec2 q = space2d::TransformPoint(*inv, space2d::ToWorld(f.camera, v, s));
-                mn = {std::min(mn.x, q.x), std::min(mn.y, q.y)};
-                mx = {std::max(mx.x, q.x), std::max(mx.y, q.y)};
+                const Cell c = tilemap::CellOfPoint(grid, space2d::TransformPoint(*inv, space2d::ToWorld(f.camera, v, s)));
+                lo = {std::min(lo.x, c.x), std::min(lo.y, c.y)};
+                hi = {std::max(hi.x, c.x), std::max(hi.y, c.y)};
             }
-            visible = tilemap::CellsIn(mn, mx, cellSize);
+            const int pad = tall ? kTallMargin : byRows ? 2 : 0;
+            visible = tilemap::CellRange{{lo.x - pad, lo.y - pad}, {hi.x + pad, hi.y + pad}};
         }
         const Color color = p.active || f.game ? layer.color : layer.color.Alpha(layer.color.a * 0.35f);  // オフ: シーンビューでは薄く
         // 遠くから見る (1 マスが 2 DIP より小さい): 何マスかおきの 1 枚を大きく描く (描く数が画面の大きさで決まる)。
-        const Vec2 unitX = space2d::TransformDirection(p.world, {1, 0});
-        const float cellDip = f.camera.zoom * cellSize.x * space2d::Length(unitX);
+        const float cellDip = f.camera.zoom * grid.cell.x * space2d::Length(space2d::TransformDirection(p.world, {1, 0}));
         int step = 1;
-        while (step < tilemap::kChunkSize && cellDip * static_cast<float>(step) < 2.f) step *= 2;
+        while (!byRows && step < tilemap::kChunkSize && cellDip * static_cast<float>(step) < 2.f) step *= 2;
         if (set && dc3_ && visible) {
+            const Pass pass{f, p, grid, color, *cached, out};
             const Cell k0 = tilemap::ChunkOf(visible->min), k1 = tilemap::ChunkOf(visible->max);
+            std::map<std::pair<int, int>, std::vector<Item>> rows;  // (段, 絵の元) -> 中身
             for (const tilemap::TileChunk& ch : layer.chunks) {
                 if (ch.x < k0.x || ch.x > k1.x || ch.y < k0.y || ch.y > k1.y) continue;
                 const Decoded& d = Decode(cache, ch);
+                if (byRows) {
+                    for (int i = 0; i < tilemap::kChunkCells; ++i) {
+                        const TileValue v = d.values[static_cast<size_t>(i)];
+                        if (tilemap::IsEmpty(v)) continue;
+                        const Cell c = tilemap::CellOfIndex({ch.x, ch.y}, i);
+                        if (c.x < visible->min.x || c.x > visible->max.x || c.y < visible->min.y || c.y > visible->max.y) continue;
+                        rows[{tilemap::DepthRow(grid.shape, c), tilemap::SourceOf(v)}].push_back({c, v});
+                    }
+                    continue;
+                }
                 std::set<int> sources;
                 for (const TileValue v : d.values) {
                     if (!tilemap::IsEmpty(v)) sources.insert(tilemap::SourceOf(v));
                 }
                 for (const int sourceId : sources) {
-                    const tilemap::TileSource* src = tilemap::FindSource(*set, sourceId);
-                    const game_x_2d::Image2D* img = src ? f.images(src->image) : nullptr;
-                    if (!img || !img->bitmap) continue;  // (絵が無い・まだ: 描かない)
+                    const auto m = MaterialOf(f, *set, sourceId);
+                    if (!m) continue;
                     Batch& b = cache.batches[{ch.y, ch.x, sourceId}];
                     b.used = true;
-                    const space2d::GridCut cut = tilemap::CutOf(*src);
-                    const bool same = b.batch && b.cells == ch.cells && b.bitmap == img->bitmap && SameCut(b.cut, cut) && b.fileW == img->width &&
-                                      b.fileH == img->height && b.cellSize == cellSize && b.color == color && b.version == cached->version && b.step == step;
-                    if (!same && !Build(b, d.values, {ch.x, ch.y}, sourceId, *img, cut, cellSize, color, cached->motion, step)) continue;
-                    b.step = step;
-                    if (!b.moving.empty()) Animate(f, b, *img, cut, cached->motion);
-                    b.version = cached->version;
-                    b.cells = ch.cells;
-                    b.bitmap = img->bitmap;
-                    b.cut = cut;
-                    b.fileW = img->width;
-                    b.fileH = img->height;
-                    b.cellSize = cellSize;
-                    b.color = color;
-                    Drawn2D item;
-                    item.draw.batch = b.batch.Get();
-                    item.draw.image = img->bitmap;
-                    item.draw.world = p.world * kFlipY;
-                    item.draw.crisp = src->crisp || img->sharp;
-                    item.key = {p.order, layer.order, p.tree};
-                    item.entity = p.id;
-                    out.push_back(item);
+                    if (!(Same(b, *m, pass, step) && b.cells == ch.cells)) {
+                        std::vector<Item> items;
+                        for (int i = 0; i < tilemap::kChunkCells; ++i) {
+                            const TileValue v = d.values[static_cast<size_t>(i)];
+                            if (tilemap::IsEmpty(v) || tilemap::SourceOf(v) != sourceId) continue;
+                            if (step > 1 && (i % tilemap::kChunkSize % step != 0 || i / tilemap::kChunkSize % step != 0)) continue;
+                            items.push_back({tilemap::CellOfIndex({ch.x, ch.y}, i), v});
+                        }
+                        if (!Build(b, items, *m, pass, step)) continue;
+                        b.cells = ch.cells;
+                    }
+                    Emit(pass, b, *m, step, {p.order, layer.order, p.tree});
                 }
+            }
+            // 段ごと: 上 (奥) の段から。
+            for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+                const auto& [key, items] = *it;
+                const auto m = MaterialOf(f, *set, key.second);
+                if (!m) continue;
+                Batch& b = cache.batches[{key.first, kRowBatch, key.second}];
+                b.used = true;
+                if (!(Same(b, *m, pass, 1) && b.items == items)) {
+                    if (!Build(b, items, *m, pass, 1)) continue;
+                    b.items = items;
+                }
+                space2d::DrawKey drawKey{p.order, layer.order, p.tree};
+                if (layer.ySort) {  // 段の高さ (マスの真ん中) で、Y で並べる物 (スプライト) と前後する
+                    drawKey.ySorted = true;
+                    drawKey.y = space2d::TransformPoint(p.world, tilemap::CenterOf(grid, items.front().cell)).y;
+                }
+                Emit(pass, b, *m, 1, drawKey);
             }
         }
         std::erase_if(cache.batches, [](const auto& kv) { return !kv.second.used; });
@@ -242,45 +329,6 @@ private:
         std::erase_if(cache.decoded, [&](const auto& kv) {
             return std::none_of(layer.chunks.begin(), layer.chunks.end(), [&](const tilemap::TileChunk& c) { return c.x == kv.first.first && c.y == kv.first.second; });
         });
-    }
-
-    // 区画 `chunk` の、絵の元 `sourceId` のマスの束を作り直す。
-    bool Build(Batch& b, const std::vector<TileValue>& values, Cell chunk, int sourceId, const game_x_2d::Image2D& img, const space2d::GridCut& cut,
-               Vec2 cellSize, Color color, const tilemap::TileMotion& motion, int step) {
-        if (!b.batch && FAILED(dc3_->CreateSpriteBatch(&b.batch))) {
-            b.batch.Reset();
-            return false;
-        }
-        b.batch->Clear();
-        b.moving.clear();
-        std::vector<D2D1_RECT_F> dest;
-        std::vector<D2D1_RECT_U> source;
-        std::vector<D2D1_COLOR_F> colors;
-        std::vector<D2D1_MATRIX_3X2_F> transforms;
-        bool anyFlip = false;
-        for (int i = 0; i < tilemap::kChunkCells; ++i) {
-            const TileValue v = values[static_cast<size_t>(i)];
-            if (tilemap::IsEmpty(v) || tilemap::SourceOf(v) != sourceId) continue;
-            if (step > 1 && (i % tilemap::kChunkSize % step != 0 || i / tilemap::kChunkSize % step != 0)) continue;
-            D2D1_RECT_U from{};
-            if (!SourceRect(img, cut, v, from)) continue;  // (切り方の外のタイル: 描かない)
-            const Cell c = tilemap::CellOfIndex(chunk, i);
-            const Vec2 lo = tilemap::CellMin(c, cellSize);
-            Vec2 hi = tilemap::CellMax(c, cellSize);
-            if (step > 1) hi = {lo.x + cellSize.x * static_cast<float>(step), lo.y + cellSize.y * static_cast<float>(step)};
-            if (step == 1 && motion.Moves(v)) b.moving.push_back({static_cast<UINT32>(dest.size()), v, v});
-            dest.push_back(D2D1::RectF(lo.x, -hi.y, hi.x, -lo.y));  // (Y を下に: kFlipY)
-            source.push_back(from);
-            colors.push_back({color.r, color.g, color.b, color.a});
-            const TileValue flips = tilemap::FlipsOf(v);
-            anyFlip = anyFlip || flips != 0;
-            transforms.push_back(FlipsAbout(flips, (lo.x + hi.x) * 0.5f, -(lo.y + hi.y) * 0.5f));
-        }
-        if (dest.empty()) return false;
-        const HRESULT hr = b.batch->AddSprites(static_cast<UINT32>(dest.size()), dest.data(), source.data(), colors.data(),
-                                               anyFlip ? transforms.data() : nullptr, sizeof(D2D1_RECT_F), sizeof(D2D1_RECT_U), sizeof(D2D1_COLOR_F),
-                                               sizeof(D2D1_MATRIX_3X2_F));
-        return SUCCEEDED(hr);
     }
 
     // マスの値 `v` のタイルの、ビットマップの中の四角。切り方の外なら false。
@@ -293,6 +341,44 @@ private:
         auto at = [](double x) { return static_cast<UINT32>(std::lround(x)); };
         out = {at(r.x * kx), at(r.y * ky), at((r.x + r.w) * kx), at((r.y + r.h) * ky)};
         return true;
+    }
+
+    // 束をマスの並びから作り直す。描くマスが無ければ false。
+    bool Build(Batch& b, const std::vector<Item>& items, const Material& m, const Pass& pass, int step) {
+        if (!b.batch && FAILED(dc3_->CreateSpriteBatch(&b.batch))) {
+            b.batch.Reset();
+            return false;
+        }
+        b.batch->Clear();
+        b.moving.clear();
+        std::vector<D2D1_RECT_F> dest;
+        std::vector<D2D1_RECT_U> source;
+        std::vector<D2D1_COLOR_F> colors;
+        std::vector<D2D1_MATRIX_3X2_F> transforms;
+        bool anyFlip = false;
+        const Vec2 size = pass.grid.cell;
+        const float tallRatio = m.source->tall && m.cut.cellWidth > 0 ? static_cast<float>(m.cut.cellHeight) / static_cast<float>(m.cut.cellWidth) : 0.f;
+        for (const Item& it : items) {
+            D2D1_RECT_U from{};
+            if (!SourceRect(*m.img, m.cut, it.value, from)) continue;  // (切り方の外のタイル: 描かない)
+            const Vec2 center = tilemap::CenterOf(pass.grid, it.cell);
+            const Vec2 lo{center.x - size.x * 0.5f, center.y - size.y * 0.5f};
+            Vec2 hi{center.x + size.x * 0.5f, center.y + size.y * 0.5f};
+            if (step > 1) hi = {lo.x + size.x * static_cast<float>(step), lo.y + size.y * static_cast<float>(step)};
+            if (tallRatio > 0) hi.y = lo.y + (hi.x - lo.x) * tallRatio;  // 背の高い絵: 縦横を保って下をそろえる
+            if (step == 1 && pass.set.motion.Moves(it.value)) b.moving.push_back({static_cast<UINT32>(dest.size()), it.value, it.value});
+            dest.push_back(D2D1::RectF(lo.x, -hi.y, hi.x, -lo.y));  // (Y を下に: kFlipY)
+            source.push_back(from);
+            colors.push_back({pass.color.r, pass.color.g, pass.color.b, pass.color.a});
+            const TileValue flips = tilemap::FlipsOf(it.value);
+            anyFlip = anyFlip || flips != 0;
+            transforms.push_back(FlipsAbout(flips, (lo.x + hi.x) * 0.5f, -(lo.y + hi.y) * 0.5f));
+        }
+        if (dest.empty()) return false;
+        const HRESULT hr = b.batch->AddSprites(static_cast<UINT32>(dest.size()), dest.data(), source.data(), colors.data(),
+                                               anyFlip ? transforms.data() : nullptr, sizeof(D2D1_RECT_F), sizeof(D2D1_RECT_U), sizeof(D2D1_COLOR_F),
+                                               sizeof(D2D1_MATRIX_3X2_F));
+        return SUCCEEDED(hr);
     }
 
     // 動くタイルを今のコマに差し替える (止まった絵では元のタイルに戻す)。

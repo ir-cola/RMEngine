@@ -116,7 +116,7 @@ int CellAtWorld(void* ctx, uint64_t id, const float world[2], int32_t out[2]) {
     game_production::Scene& scene = *W(ctx).scene;
     const auto inv = space2d::Inverse(game_x_2d::WorldMatrix2D(scene, static_cast<int>(id)));
     if (!inv) return 0;
-    const Cell c = tilemap::CellAt(space2d::TransformPoint(*inv, {world[0], world[1]}), GridCellSize(scene, static_cast<int>(id)));
+    const Cell c = tilemap::CellOfPoint(GridOf(scene, static_cast<int>(id)), space2d::TransformPoint(*inv, {world[0], world[1]}));
     out[0] = c.x;
     out[1] = c.y;
     return 1;
@@ -125,7 +125,7 @@ int CellAtWorld(void* ctx, uint64_t id, const float world[2], int32_t out[2]) {
 int CellCenterWorld(void* ctx, uint64_t id, const int32_t cell[2], float out[2]) {
     if (!LayerIn(ctx, id)) return 0;
     game_production::Scene& scene = *W(ctx).scene;
-    const Vec2 local = tilemap::CellCenter({cell[0], cell[1]}, GridCellSize(scene, static_cast<int>(id)));
+    const Vec2 local = tilemap::CenterOf(GridOf(scene, static_cast<int>(id)), {cell[0], cell[1]});
     const Vec2 p = space2d::TransformPoint(game_x_2d::WorldMatrix2D(scene, static_cast<int>(id)), local);
     out[0] = p.x;
     out[1] = p.y;
@@ -246,7 +246,8 @@ int Paint(void* ctx, uint64_t id, const int32_t cell[2], const char* kindName) {
         return 0;
     }
     if (!c->autos) const_cast<SetCache*>(c)->autos = tilemap::AutoTable(*c->set);
-    const tilemap::AutoTable& table = *c->autos;
+    tilemap::AutoTable table = *c->autos;
+    table.shape = GridOf(*W(ctx).scene, static_cast<int>(id)).shape;
     // まわりの区画だけを広げる (大きなマップでも軽い)。
     const Cell at{cell[0], cell[1]};
     const Cell k = tilemap::ChunkOf(at);

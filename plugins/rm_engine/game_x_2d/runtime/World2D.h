@@ -43,6 +43,8 @@ struct Placed2D {
     bool active = true;
     bool sprite = false;  // スプライトがある
     int subOrder = 0;     // スプライトの 並び順
+    bool ySort = false;   // スプライトの「Y で並べる」
+    float footY = 0;      // 足元の高さ (ワールド。Y で並べるとき)
     space2d::SpriteDraw draw;  // スプライトの描き方 (sprite のとき)
     std::optional<Camera2D> camera;  // カメラ (2D) である
 };

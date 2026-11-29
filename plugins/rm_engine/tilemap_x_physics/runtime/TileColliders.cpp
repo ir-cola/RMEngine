@@ -83,13 +83,13 @@ std::vector<physics::StaticPiece> TileColliders::Pieces(const game_production::S
         chunks.clear();
         return out;
     }
-    const Vec2 cellSize = game_x_tilemap::GridCellSize(scene, entity);
+    const tilemap::GridGeometry grid = game_x_tilemap::GridOf(scene, entity);
     const uint64_t fp = table->table.Fingerprint();
     std::map<std::pair<int, int>, Chunk> now2;
     for (const tilemap::TileChunk& ch : layer.chunks) {
         auto it = chunks.find({ch.x, ch.y});
         Chunk c = it != chunks.end() ? std::move(it->second) : Chunk{};
-        if (!c.built || c.cells != ch.cells || c.table != fp || !(c.cellSize == cellSize)) {
+        if (!c.built || c.cells != ch.cells || c.table != fp || !(c.grid == grid)) {
             const std::vector<tilemap::TileValue> cells = paint::DecodeRunsU32(ch.cells, tilemap::kChunkCells);
             // 性質ごとにマスを分けてから、それぞれをまとめる。
             std::vector<Surface> surfaces;
@@ -108,7 +108,7 @@ std::vector<physics::StaticPiece> TileColliders::Pieces(const game_production::S
                 for (size_t i = 0; i < cells.size(); ++i) {
                     if (of[i] == static_cast<int>(k)) only[i] = cells[i];
                 }
-                const tilemap::ChunkCollision col = tilemap::CollideChunk(only, {ch.x, ch.y}, cellSize, table->table);
+                const tilemap::ChunkCollision col = tilemap::CollideChunk(only, {ch.x, ch.y}, grid, table->table);
                 if (col.Empty()) continue;
                 const Surface& s = surfaces[k];
                 auto g = std::make_shared<physics::StaticGeometry>();
@@ -123,7 +123,7 @@ std::vector<physics::StaticPiece> TileColliders::Pieces(const game_production::S
             }
             c.cells = ch.cells;
             c.table = fp;
-            c.cellSize = cellSize;
+            c.grid = grid;
             c.built = true;
         }
         out.insert(out.end(), c.pieces.begin(), c.pieces.end());

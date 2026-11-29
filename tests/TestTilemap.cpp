@@ -28,6 +28,7 @@
 #include "rm_engine/tilemap/runtime/TileAuto.h"
 #include "rm_engine/tilemap/runtime/TileCell.h"
 #include "rm_engine/tilemap/runtime/TileCollision.h"
+#include "rm_engine/tilemap/runtime/TileGeometry.h"
 #include "rm_engine/tilemap/runtime/TilePaint.h"
 #include "rm_engine/tilemap/runtime/TileStore.h"
 #include "rm_engine/tilemap/runtime/TileAnim.h"
@@ -1123,4 +1124,106 @@ RM_TEST(TilemapStreamLoadsAroundTheCameraAndKeepsChanges) {
     const rm::json::Value& layers = world.Get("parts").Get("rm_engine.game_x_tilemap").Get("layers");
     CHECK(layers.Items().size() == 1 && layers.Items()[0].Get("chunks").Items().size() == 1 &&
           layers.Items()[0].Get("chunks").Items()[0].Get("x").AsInt(-1) == 1);
+}
+
+// --- 段階 7: マスの形 (アイソメ・ずらし・六角)・背の高い絵の並び・Y で並べる --------------------------------
+
+namespace {
+
+const GridShape kShapes[] = {GridShape::Square, GridShape::Isometric, GridShape::Staggered, GridShape::HexPointy, GridShape::HexFlat};
+
+bool Near2(rm::Vec2 a, rm::Vec2 b) { return std::fabs(a.x - b.x) < 1e-4f && std::fabs(a.y - b.y) < 1e-4f; }
+
+}  // namespace
+
+RM_TEST(TilemapShapesMapCellsToPlaneAndBack) {
+    for (const GridShape s : kShapes) {
+        const GridGeometry g{s, UsualCell(s)};
+        for (int y = -5; y <= 5; ++y) {
+            for (int x = -5; x <= 5; ++x) {
+                const Cell c{x, y};
+                const rm::Vec2 m = CenterOf(g, c);
+                CHECK(CellOfPoint(g, m) == c);
+                // 外形の内側の点はそのマス。
+                for (const rm::Vec2& v : OutlineOf(g, c)) CHECK(CellOfPoint(g, {m.x + (v.x - m.x) * 0.9f, m.y + (v.y - m.y) * 0.9f}) == c);
+                // 隣は辺を接し、隣の隣に自分がある。
+                for (const Cell n : EdgeNeighbors(s, c)) {
+                    const auto back = EdgeNeighbors(s, n);
+                    CHECK(std::find(back.begin(), back.end(), c) != back.end());
+                }
+                CHECK(EdgeNeighbors(s, c).size() == (IsHex(s) ? 6u : 4u));
+            }
+        }
+        // 線はすき間なく隣を通る。
+        const std::vector<Cell> line = LineOf(s, {0, 0}, {6, -3});
+        CHECK(!line.empty() && line.front() == (Cell{0, 0}) && line.back() == (Cell{6, -3}));
+        for (size_t i = 1; i < line.size(); ++i) {
+            const rm::Vec2 a = CenterOf(g, line[i - 1]), b = CenterOf(g, line[i]);
+            CHECK(std::fabs(a.x - b.x) <= g.cell.x + 1e-4f && std::fabs(a.y - b.y) <= g.cell.y + 1e-4f);
+        }
+    }
+    // ずらしたひし形はひし形と同じ並び。
+    const GridGeometry iso{GridShape::Isometric, {1, 0.5f}}, stag{GridShape::Staggered, {1, 0.5f}};
+    for (int y = -3; y <= 3; ++y) {
+        const Cell c{2, y};
+        CHECK(IsoToStaggered(StaggeredToIso(c)) == c);
+        const rm::Vec2 a = CenterOf(stag, c), b = CenterOf(iso, StaggeredToIso(c));
+        CHECK(Near2(a, {b.x + 0.5f, b.y}));
+    }
+    CHECK(CenterOf(iso, {1, 0}).x > 0 && CenterOf(iso, {0, 1}).x < 0);  // (+x は右上、+y は左上)
+}
+
+RM_TEST(TilemapShapedCollisionFloodAndHexAutotile) {
+    Tileset set;
+    set.sources.push_back({});
+    TileInfo floor;
+    floor.source = 1;
+    floor.shape = rm::tilemap::TileShape::Full;
+    SetTile(set, floor);
+    std::vector<TileValue> cells(static_cast<size_t>(kChunkCells), 0);
+    cells[0] = cells[1] = MakeTile(1, 0, 0);
+    const GridGeometry iso{GridShape::Isometric, {1, 0.5f}};
+    const ChunkCollision col = CollideChunk(cells, {0, 0}, iso, CollisionTable(set));
+    CHECK(col.boxes.empty() && col.polygons.size() == 2 && col.polygons[0].size() == 4);
+    // 六角の塗りつぶしは 6 つの隣へ。
+    const auto filled = rm::paint::FloodCells({0, 0}, {-1, -1}, {1, 1}, [](Cell) { return true; },
+                                              [](Cell c) { return EdgeNeighbors(GridShape::HexPointy, c); });
+    CHECK(filled.size() == 9);
+    // 六角のオートタイル: 6 つの印で選ぶ。
+    AutoSet a;
+    a.id = 1;
+    a.mode = AutoMode::Sides;
+    a.kinds.push_back({1, "草", {0, 1, 0, 1}});
+    set.autoSets.push_back(a);
+    auto add = [&](int column, std::vector<int> peering) {
+        TileInfo t;
+        t.source = 1;
+        t.column = column;
+        t.autoSet = 1;
+        t.autoKind = 1;
+        t.peering = std::move(peering);
+        SetTile(set, t);
+    };
+    add(1, {0, 0, 0, 0, 0, 0, 0, 0});
+    add(2, {0, 0, 1, 0, 0, 0, 0, 0});  // 右だけ
+    add(3, {0, 0, 0, 0, 0, 0, 1, 0});  // 左だけ
+    AutoTable table(set);
+    table.shape = GridShape::HexPointy;
+    TileStore store;
+    ChunkSet touched;
+    const Cell two[2] = {{0, 0}, {1, 0}};
+    CHECK(PaintAuto(store, two, 1, 1, table, touched));
+    CHECK(store.Get({0, 0}) == MakeTile(1, 2, 0) && store.Get({1, 0}) == MakeTile(1, 3, 0));
+}
+
+RM_TEST(TilemapSortByYDrawsHigherFeetFirst) {
+    using rm::space2d::DrawKey;
+    const std::vector<DrawKey> keys{
+        {0, 0, 0, true, 1.f},   // 0: キャラクター (足元 1)
+        {0, 0, 5, false, 0},    // 1: 並べない地面
+        {0, 0, 1, true, 2.f},   // 2: 木の段 (奥)
+        {0, 0, 2, true, 0.f},   // 3: 木の段 (手前)
+        {1, 0, 0, false, 0},    // 4: 上の並び順
+    };
+    CHECK(rm::space2d::DrawOrder(keys) == (std::vector<size_t>{1, 2, 0, 3, 4}));
 }

@@ -13,10 +13,14 @@ uint32_t Key(TileValue v) { return v & 0x00FFFFFFu; }  // (反転は見ない)
 std::pair<int, int> At(Cell c) { return {c.x, c.y}; }
 using CellSet = std::set<std::pair<int, int>>;
 
+// `dir` の隣 (六角の使わない向きは自分のマス: 呼ぶ側は飛ばすか、数えない)。
+Cell Near(GridShape shape, Cell c, int dir) { return NeighborOf(shape, c, dir).value_or(c); }
+// 六角の使わない向きか。
+bool Unused(GridShape shape, int dir) { return IsHex(shape) && !NeighborOf(shape, {0, 0}, dir); }
+
 // マス c の角 dir (斜めの向き) を共有するマス: 2 つの辺の隣と斜めの隣。
-std::array<Cell, 3> Sharing(Cell c, int dir) {
-    const Cell a = AutoOffset((dir + 7) % kDirCount), d = AutoOffset(dir), b = AutoOffset((dir + 1) % kDirCount);
-    return {Cell{c.x + a.x, c.y + a.y}, Cell{c.x + d.x, c.y + d.y}, Cell{c.x + b.x, c.y + b.y}};
+std::array<Cell, 3> Sharing(GridShape shape, Cell c, int dir) {
+    return {Near(shape, c, (dir + 7) % kDirCount), Near(shape, c, dir), Near(shape, c, (dir + 1) % kDirCount)};
 }
 
 }  // namespace
@@ -67,7 +71,8 @@ std::optional<AutoMode> AutoTable::ModeOf(int setId) const {
 TileValue AutoTable::Pick(int setId, int kind, const AutoBits& want, Cell at) const {
     const auto it = sets_.find(setId);
     if (it == sets_.end()) return 0;
-    const AutoMode mode = it->second.mode;
+    const bool hex = IsHex(shape);
+    const AutoMode mode = hex ? AutoMode::Blob : it->second.mode;
     std::vector<std::pair<TileValue, float>> best;
     int bestScore = -1;
     for (const Candidate& c : it->second.tiles) {
@@ -75,7 +80,8 @@ TileValue AutoTable::Pick(int setId, int kind, const AutoBits& want, Cell at) co
         int score = 0;
         for (int d = 0; d < kDirCount; ++d) {
             const size_t k = static_cast<size_t>(d);
-            const bool corner = IsCornerDir(d);
+            const bool corner = !hex && IsCornerDir(d);
+            if (Unused(shape, d)) continue;
             if (mode == AutoMode::Sides && corner) continue;
             if (mode == AutoMode::Corners && !corner) continue;
             const int weight = mode == AutoMode::Blob && !corner ? 4 : 1;
@@ -116,8 +122,10 @@ namespace {
 
 // `changed` (塗った / 消したマス) を組 `setId` の `kind` (0: 消した) として、そのマスと同じ組のまわりを選び直して書く。
 bool Resolve(TileStore& store, const CellSet& changed, int setId, int kind, const AutoTable& table, ChunkSet& touched) {
-    const auto mode = table.ModeOf(setId);
+    auto mode = table.ModeOf(setId);
     if (!mode) return false;
+    const GridShape shape = table.shape;
+    if (IsHex(shape)) mode = AutoMode::Sides;
     auto isChanged = [&](Cell c) { return changed.contains(At(c)); };
     auto memberAt = [&](Cell c) -> const AutoTable::Info* {
         const AutoTable::Info* i = table.InfoOf(store.Get(c));
@@ -128,8 +136,7 @@ bool Resolve(TileStore& store, const CellSet& changed, int setId, int kind, cons
     for (const auto& [x, y] : changed) {
         if (kind != 0) affected.insert({x, y});
         for (int d = 0; d < kDirCount; ++d) {
-            const Cell o = AutoOffset(d);
-            const Cell n{x + o.x, y + o.y};
+            const Cell n = Near(shape, {x, y}, d);
             if (!isChanged(n) && memberAt(n)) affected.insert(At(n));
         }
     }
@@ -150,7 +157,7 @@ bool Resolve(TileStore& store, const CellSet& changed, int setId, int kind, cons
                 const size_t k = static_cast<size_t>(d);
                 want[k] = isChanged(c) ? kind : had ? had->bits[k] : 0;
                 if (isChanged(c)) continue;
-                for (const Cell s : Sharing(c, d)) {
+                for (const Cell s : Sharing(shape, c, d)) {
                     if (isChanged(s)) want[k] = kind;
                 }
             }
@@ -158,15 +165,13 @@ bool Resolve(TileStore& store, const CellSet& changed, int setId, int kind, cons
         } else {
             self = kindAt(c);
             if (self == 0) continue;
-            for (int d = 0; d < kDirCount; d += 2) {
-                const Cell o = AutoOffset(d);
-                want[static_cast<size_t>(d)] = kindAt({c.x + o.x, c.y + o.y});
+            for (int d = 0; d < kDirCount; d += IsHex(shape) ? 1 : 2) {
+                if (!Unused(shape, d)) want[static_cast<size_t>(d)] = kindAt(Near(shape, c, d));
             }
             if (*mode == AutoMode::Blob) {
                 for (int d = 1; d < kDirCount; d += 2) {
                     const bool both = want[static_cast<size_t>((d + 7) % kDirCount)] == self && want[static_cast<size_t>((d + 1) % kDirCount)] == self;
-                    const Cell o = AutoOffset(d);
-                    want[static_cast<size_t>(d)] = both ? kindAt({c.x + o.x, c.y + o.y}) : 0;
+                    want[static_cast<size_t>(d)] = both ? kindAt(Near(shape, c, d)) : 0;
                 }
             }
         }
@@ -222,8 +227,10 @@ bool RepaintAuto(TileStore& store, const AutoTable& table, ChunkSet& touched) {
             const AutoTable::Info* info = table.InfoOf(chunk.cells[static_cast<size_t>(i)]);
             if (!info) continue;
             const Cell c = CellOfIndex(k, i);
-            const auto mode = table.ModeOf(info->set);
+            auto mode = table.ModeOf(info->set);
             if (!mode) continue;
+            const GridShape shape = table.shape;
+            if (IsHex(shape)) mode = AutoMode::Sides;
             AutoBits want{};
             int self = 0;
             auto kindAt = [&](Cell n) {
@@ -235,9 +242,8 @@ bool RepaintAuto(TileStore& store, const AutoTable& table, ChunkSet& touched) {
             } else {
                 self = info->kind;
                 for (int d = 0; d < kDirCount; ++d) {
-                    if (*mode == AutoMode::Sides && IsCornerDir(d)) continue;
-                    const Cell o = AutoOffset(d);
-                    want[static_cast<size_t>(d)] = kindAt({c.x + o.x, c.y + o.y});
+                    if (Unused(shape, d) || (!IsHex(shape) && *mode == AutoMode::Sides && IsCornerDir(d))) continue;
+                    want[static_cast<size_t>(d)] = kindAt(Near(shape, c, d));
                 }
                 if (*mode == AutoMode::Blob) {
                     for (int d = 1; d < kDirCount; d += 2) {

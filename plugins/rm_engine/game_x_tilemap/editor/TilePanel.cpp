@@ -733,6 +733,8 @@ private:
         c.P().PushClip(view);
         std::vector<w::TileBitHit> hits;
         const bool done = w::TileBits(c, "tiles_bits", {view.x, view.y - off, iw, ih}, img->bitmap, src->crisp || img->sharp, g, marks, 3, hits);
+        const int targetLayer = TargetLayer(host);
+        shape_ = targetLayer ? GridOf(host.scene, targetLayer).shape : tilemap::GridShape::Square;
         c.P().PopClip();
         w::EndScroll(c, "tiles_bits_scroll", view, ih + 8);
         Label(c, {r.x, r.Bottom() - 18, r.w, 18}, Tr(L"タイルを 3 x 3 に分けたますをクリック・ドラッグで塗る (中: そのタイルの種類、まわり: その向きの種類)"), theme::TextFaint);
@@ -862,8 +864,10 @@ private:
     void PaintBits(game_production::SceneViewHost& host, const AssetRef& ref, const tilemap::AutoSet& autoSet, int sourceId,
                    const std::vector<w::TileBitHit>& hits, int kind) {
         const int setId = autoSet.id;
-        const bool corners = autoSet.mode == tilemap::AutoMode::Corners;
-        const bool sides = autoSet.mode == tilemap::AutoMode::Sides;
+        const bool hex = tilemap::IsHex(shape_);  // 六角の層を選んでいる: 6 つの向きの印
+        const bool corners = !hex && autoSet.mode == tilemap::AutoMode::Corners;
+        const bool sides = !hex && autoSet.mode == tilemap::AutoMode::Sides;
+        const tilemap::GridShape shape = shape_;
         EditTileset(host, ref, "オートタイルの印を塗る", 0, [&](tilemap::Tileset& t) {
             for (const w::TileBitHit& h : hits) {
                 int dir = -1;
@@ -872,6 +876,7 @@ private:
                 }
                 const bool center = h.sx == 1 && h.sy == 1;
                 if (!center && ((corners && !tilemap::IsCornerDir(dir)) || (sides && tilemap::IsCornerDir(dir)))) continue;  // (この見方では使わない)
+                if (!center && hex && !tilemap::NeighborOf(shape, {0, 0}, dir)) continue;  // (六角に無い向き)
                 tilemap::TileInfo info = tilemap::TileOrDefault(t, sourceId, h.column, h.row);
                 if (info.autoSet != setId) {
                     if (kind == 0) continue;
@@ -957,6 +962,7 @@ private:
     bool pointsGrab_ = false;
     tilemap::Tileset setCopy_;
     // オートタイル
+    tilemap::GridShape shape_ = tilemap::GridShape::Square;  // 選んでいる層のマスの形
     tilemap::AutoSet autoCopy_;
     inspector::State autoInspector_;
     tilemap::Cell anchor_{-1, -1};  // 決まった並びの左上 (最後に押したタイル)

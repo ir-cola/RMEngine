@@ -81,6 +81,9 @@ struct DrawKey {
     int order = 0;
     int subOrder = 0;
     size_t tree = 0;
+    // 「Y で並べる」: 同じ並び順の中で、並べない物の後に、`y` (足元。Y が上) が大きい (奥の) ものから。
+    bool ySorted = false;
+    float y = 0;
 };
 // `keys` の番号を奥 (先に描く) から手前へ並べたもの。
 std::vector<size_t> DrawOrder(std::span<const DrawKey> keys);

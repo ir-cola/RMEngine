@@ -86,5 +86,13 @@
   "跳ばす速さ (m/s)": "Launch speed (m/s)",
   "上に乗った物を跳ばす速さ": "How fast things that land on it are launched",
   "流れる速さ (m/s)": "Belt speed (m/s)",
-  "+ で右へ、- で左へ運びます": "+ carries right, - carries left"
+  "+ で右へ、- で左へ運びます": "+ carries right, - carries left",
+  "マスの形": "Cell shape",
+  "四角": "Square",
+  "ひし形 (アイソメ)": "Isometric diamond",
+  "ずらしたひし形": "Staggered diamond",
+  "六角 (とがりが上)": "Hexagon (pointy top)",
+  "六角 (平らが上)": "Hexagon (flat top)",
+  "背の高い絵 (下をそろえる)": "Tall art (bottom aligned)",
+  "絵の縦横を保ち、マスの下にそろえて置きます (木・壁・アイソメの柱)。外すとマスの大きさに合わせます": "Keeps the art's proportions and aligns it to the cell's bottom (trees, walls, isometric pillars). Off: stretched to the cell"
 }

@@ -26,6 +26,7 @@ struct Sprite {
     RM_PROPERTY(Edit, Label="縦のコマ数", Tooltip="画像を同じ大きさのコマに切るとき (アトラス): 縦に並ぶコマの数", Min=1, Max=1024) int rows = 1;
     RM_PROPERTY(Edit, Label="コマ", Tooltip="描くコマの番号 (左上が 0。左から右へ、行の終わりで下の行へ)。アニメーションがあると、Play 中はそれが決めます", Min=0, Max=1000000) int cell = 0;
     RM_PROPERTY(Edit, Label="くっきり (ドット絵)", Tooltip="拡大してもぼかさず、ピクセルをそのまま大きくします") bool crisp = false;
+    RM_PROPERTY(Edit, Label="Y で並べる", Tooltip="同じ並び順の「Y で並べる」物と、足元が上の物ほど奥に描きます (キャラクターが木の後ろに回る)") bool ySort = false;
 };
 
 }  // namespace rm::game_x_2d

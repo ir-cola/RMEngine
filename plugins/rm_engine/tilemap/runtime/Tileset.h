@@ -38,6 +38,7 @@ struct TileSource {
     RM_PROPERTY(Edit, Label="余白 (px)", Tooltip="画像の縁の、タイルの無い幅", Min=0, Max=4096) int margin = 0;
     RM_PROPERTY(Edit, Label="間 (px)", Tooltip="タイルとタイルの間の、タイルの無い幅", Min=0, Max=4096) int spacing = 0;
     RM_PROPERTY(Edit, Label="くっきり (ドット絵)", Tooltip="拡大してもぼかさず、ピクセルをそのまま大きくします") bool crisp = true;
+    RM_PROPERTY(Edit, Label="背の高い絵 (下をそろえる)", Tooltip="絵の縦横を保ち、マスの下にそろえて置きます (木・壁・アイソメの柱)。外すとマスの大きさに合わせます") bool tall = false;
 };
 
 // タイルの当たりの形 (マスの中。設計図 3-1-1)。斜めは直角の角がどこにあるか。

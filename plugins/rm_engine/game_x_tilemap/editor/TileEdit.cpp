@@ -36,7 +36,9 @@ int RepaintLayer(game_production::SceneViewHost& host, int entity, const tilemap
     tilemap::TileStore store;
     store.Load(layer.chunks, layer.chunk);
     tilemap::ChunkSet touched;
-    if (!tilemap::RepaintAuto(store, table, touched)) return 0;
+    tilemap::AutoTable shaped = table;
+    shaped.shape = GridOf(host.scene, entity).shape;
+    if (!tilemap::RepaintAuto(store, shaped, touched)) return 0;
     std::vector<ChunkChange> changes;
     for (const tilemap::Cell& k : tilemap::ChunksOf(touched)) {
         std::string before = tilemap::ChunkCells(layer.chunks, k.x, k.y), after = store.Encode(k);

@@ -108,7 +108,7 @@ void RunTileGimmicks(SystemContext& ctx) {
         const space2d::Mat3 m = game_x_2d::WorldMatrix2D(ctx.scene, k.owner);
         const auto inv = space2d::Inverse(m);
         if (!inv) continue;
-        const Vec2 cellSize = game_x_tilemap::GridCellSize(ctx.scene, k.owner);
+        const tilemap::GridGeometry grid = game_x_tilemap::GridOf(ctx.scene, k.owner);
         // 当たったマス: 形の側へ少し入った点。横は相手の真ん中の列を先に (下から叩くとき、頭の真上のマス)。
         const Vec2 inside = space2d::TransformPoint(*inv, {k.point.x - k.normal.x * 0.05f, k.point.y - k.normal.y * 0.05f});
         const Vec2 center = space2d::TransformPoint(*inv, {k.otherCenter.x, k.otherCenter.y});
@@ -117,10 +117,10 @@ void RunTileGimmicks(SystemContext& ctx) {
         Vec2 normal{n2.x - origin.x, n2.y - origin.y};  // 層の中の向き
         const float len = std::sqrt(normal.x * normal.x + normal.y * normal.y);
         if (len > 1e-6f) normal = {normal.x / len, normal.y / len};
-        Cell cell = tilemap::CellAt({center.x, inside.y}, cellSize);
+        Cell cell = tilemap::CellOfPoint(grid, {center.x, inside.y});
         const tilemap::TileInfo* info = table->Find(CellValue(*found, cell));
         if (!info || info->gimmick == TileGimmick::None) {
-            cell = tilemap::CellAt(inside, cellSize);
+            cell = tilemap::CellOfPoint(grid, inside);
             info = table->Find(CellValue(*found, cell));
         }
         if (!info) continue;
@@ -162,8 +162,8 @@ void RunTileGimmicks(SystemContext& ctx) {
         }
         SetCellValue(layer, cell, after);
         if (!tile.content.Empty()) {
-            const Vec2 local = tilemap::CellCenter({cell.x, cell.y + 1}, cellSize);
-            Spawn(ctx, state, bytes, tile.content, space2d::TransformPoint(m, local));
+            const Vec2 above = tilemap::CenterOf(grid, cell);  // (1 マス分上)
+            Spawn(ctx, state, bytes, tile.content, space2d::TransformPoint(m, {above.x, above.y + grid.cell.y}));
         }
         Tell(ctx, k.owner, "TileOpened", cell, k.other);
     }

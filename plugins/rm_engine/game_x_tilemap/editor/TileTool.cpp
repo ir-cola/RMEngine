@@ -8,6 +8,7 @@
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/tilemap/runtime/TileAuto.h"
+#include "rm_engine/tilemap/runtime/TileGeometry.h"
 
 #include <algorithm>
 #include <array>
@@ -141,7 +142,8 @@ public:
         const bool ghost = action == Action::Paint || action == Action::Fill || (action == Action::Rect && drag_);
         if (ghost && set && !source.Empty() && paint::RectCount(a, b) <= static_cast<long long>(kMaxGhostCells)) {
             const int left = std::min(a.x, b.x), top = std::max(a.y, b.y);
-            const tilemap::AutoTable table = source.autoKind != 0 ? tilemap::AutoTable(*set) : tilemap::AutoTable();
+            tilemap::AutoTable table = source.autoKind != 0 ? tilemap::AutoTable(*set) : tilemap::AutoTable();
+            table.shape = grid_.shape;
             const tilemap::TileValue sample = source.autoKind != 0 ? table.SampleOf(source.autoSet, source.autoKind) : 0;
             for (const Cell& c : paint::RectCells(a, b, action == Action::Rect && rectOutline_)) {
                 tilemap::TileValue v = 0;
@@ -155,13 +157,22 @@ public:
                 if (!tilemap::IsEmpty(v)) Ghost(f, *set, v, c, sprites);
             }
         }
-        // マスの枠。
-        const Vec2 lo = tilemap::CellMin({std::min(a.x, b.x), std::min(a.y, b.y)}, cellSize_);
-        const Vec2 hi = tilemap::CellMax({std::max(a.x, b.x), std::max(a.y, b.y)}, cellSize_);
-        const Vec2 k[4] = {space2d::TransformPoint(world_, lo), space2d::TransformPoint(world_, {hi.x, lo.y}), space2d::TransformPoint(world_, hi),
-                           space2d::TransformPoint(world_, {lo.x, hi.y})};
+        // マスの枠。四角のマス目は範囲の外周、ほかの形はマスごと (多いときは角の 4 つ)。
         const Color col = action == Action::Erase || action == Action::EraseRect ? theme::Danger : theme::Accent;
-        for (int i = 0; i < 4; ++i) lines.push_back({k[i], k[(i + 1) % 4], col, 1.5f});
+        auto outline = [&](const std::vector<Vec2>& local) {
+            for (size_t i = 0; i < local.size(); ++i) {
+                lines.push_back({space2d::TransformPoint(world_, local[i]), space2d::TransformPoint(world_, local[(i + 1) % local.size()]), col, 1.5f});
+            }
+        };
+        const Cell mn{std::min(a.x, b.x), std::min(a.y, b.y)}, mx{std::max(a.x, b.x), std::max(a.y, b.y)};
+        if (grid_.shape == tilemap::GridShape::Square) {
+            const Vec2 lo = tilemap::CellMin(mn, grid_.cell), hi = tilemap::CellMax(mx, grid_.cell);
+            outline({lo, {hi.x, lo.y}, hi, {lo.x, hi.y}});
+        } else if (paint::RectCount(mn, mx) <= 256) {
+            for (const Cell& c : paint::RectCells(mn, mx, false)) outline(tilemap::OutlineOf(grid_, c));
+        } else {
+            for (const Cell& c : {mn, Cell{mx.x, mn.y}, mx, Cell{mn.x, mx.y}}) outline(tilemap::OutlineOf(grid_, c));
+        }
     }
 
     void Cancel(game_production::SceneViewHost& host) override {
@@ -207,10 +218,10 @@ private:
         if (!p) return false;
         const auto inv = space2d::Inverse(p->world);
         if (!inv) return false;
-        cellSize_ = GridCellSize(f.host.scene, id);
+        grid_ = GridOf(f.host.scene, id);
         world_ = p->world;
         const Vec2 mouse{f.c.In().mouseX, f.c.In().mouseY};
-        hover_ = tilemap::CellAt(space2d::TransformPoint(*inv, space2d::ToWorld(f.camera, ScreenOf(f.view), mouse)), cellSize_);
+        hover_ = tilemap::CellOfPoint(grid_, space2d::TransformPoint(*inv, space2d::ToWorld(f.camera, ScreenOf(f.view), mouse)));
         layerEntity_ = id;
         located_ = true;
         return true;
@@ -236,6 +247,7 @@ private:
         const tilemap::Tileset* set = reader_.Get(host.host, layer.tileset, f.c.Time());
         source_ = SourceOf(layer.tileset.guid, set);
         table_ = set ? tilemap::AutoTable(*set) : tilemap::AutoTable();
+        table_.shape = grid_.shape;
         if ((action_ == Action::Paint || action_ == Action::Rect || (action_ == Action::Fill && !fillErase)) && source_.Empty()) {
             if (!toldNoTile_) log::Info("タイル: パネル「タイル」のパレットで、塗るタイルを選んでください");
             toldNoTile_ = true;
@@ -263,7 +275,7 @@ private:
 
     // 前のマスから今のマスまで、すき間なく塗る / 消す。
     void Stroke(Cell from, Cell to) {
-        const std::vector<Cell> cells = paint::LineCells(from, to);
+        const std::vector<Cell> cells = tilemap::LineOf(grid_.shape, from, to);
         bool changed = false;
         if (action_ == Action::Erase) {
             changed = tilemap::EraseWithAuto(store_, cells, table_, touched_);
@@ -325,7 +337,7 @@ private:
             return other && other->set == kind->set && other->kind == kind->kind;
         };
         bool over = false;
-        const std::vector<Cell> cells = paint::FloodCells(start, mn, mx, same, &over);
+        const std::vector<Cell> cells = paint::FloodCells(start, mn, mx, same, [this](Cell c) { return tilemap::EdgeNeighbors(grid_.shape, c); }, &over);
         if (over) {
             log::Warn("タイル: 塗りつぶす所が大きすぎるので塗りませんでした ({} マスより多い)", paint::kMaxPaintCells);
             return;
@@ -440,8 +452,14 @@ private:
             fx = fy;
             fy = !wasX;
         }
-        d.world = world_ * space2d::Translation(tilemap::CellCenter(c, cellSize_)) * space2d::Rotation(turn);
-        d.size = cellSize_;
+        Vec2 center = tilemap::CenterOf(grid_, c), size = grid_.cell;
+        if (src->tall && src->tileWidth > 0) {  // 背の高い絵: 下をそろえる
+            const float h = size.x * static_cast<float>(src->tileHeight) / static_cast<float>(src->tileWidth);
+            center.y += (h - size.y) * 0.5f;
+            size.y = h;
+        }
+        d.world = world_ * space2d::Translation(center) * space2d::Rotation(turn);
+        d.size = size;
         d.flipX = fx;
         d.flipY = fy;
         d.color = {1, 1, 1, 0.6f};
@@ -453,7 +471,7 @@ private:
     bool located_ = false;
     int layerEntity_ = 0;
     Cell hover_;
-    Vec2 cellSize_{1, 1};
+    tilemap::GridGeometry grid_;
     space2d::Mat3 world_;
     // ドラッグ
     bool drag_ = false;

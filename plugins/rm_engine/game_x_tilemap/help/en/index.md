@@ -82,6 +82,10 @@ int hard = ground.Int(c, "hardness");               // custom data
 
 To keep in-game changes in saves, add a Saveable component to the layer. World saves (`rm::Save::WriteWorld`) store only the chunks that differ from what was loaded.
 
+## Shapes, tall art and Y sorting
+
+Choose square, isometric, staggered or hexagonal on the grid's Shape (or add a Tilemap (isometric / hexagonal)). Turn on Tall art on a tileset source to bottom-align trees and walls on cells. Turn on Sort by Y on a layer and on sprites with the same order to decide front and back by foot height (characters walk behind trees).
+
 ## Very large maps
 
 Turn on Keep chunks in separate files on the grid and saving splits the chunks into small files under `SceneData`. The editor puts them back when opening, so you work as usual. The exported game reads only the chunks around the camera and moving things (unread areas have no colliders or navigation).

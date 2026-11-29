@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.58",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "タイルマップの形: ひし形 (アイソメ)・ずらしたひし形・六角 (とがりが上 / 平らが上)。グリッドの「形」で選ぶか、追加 ▸ 2D オブジェクトの「タイルマップ (アイソメ / 六角)」から。塗る道具・当たり・オートタイルも形に合わせて動きます",
+          "en": "Tilemap shapes: isometric, staggered and hexagonal (pointy or flat top). Choose on the grid's Shape, or add a Tilemap (isometric / hexagonal). Painting tools, colliders and autotiles follow the shape"
+        },
+        {
+          "ja": "背の高い絵 (木・壁) をマスの下にそろえて置けます。層とスプライトの「Y で並べる」で、キャラクターが木の後ろに回ります",
+          "en": "Tall art (trees, walls) sits bottom-aligned on cells. Sort by Y on layers and sprites lets characters walk behind trees"
+        }
+      ]
+    },
+    {
       "version": "0.0.57",
       "date": "2026-11-29",
       "items": [
