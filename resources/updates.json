@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.56",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のキャラクター: 部品「キャラクター」が Transform 2D のエンティティでも効きます。坂と段を歩き、ジャンプし (rm::Character)、すり抜け床・ベルトコンベアー・ばね・壊せるタイルにも反応します",
+          "en": "2D characters: the Character component now works on Transform 2D entities. They walk slopes and steps, jump (rm::Character), and react to one-way floors, conveyor belts, springs and breakable tiles"
+        }
+      ]
+    },
+    {
       "version": "0.0.55",
       "date": "2026-11-29",
       "items": [

@@ -933,3 +933,84 @@ RM_TEST(TilemapBreakableAndItemBlocksWorkWhenHitFromBelow) {
     CHECK(CellOfLayer(item, {5, 0}) == MakeTile(1, 1, 0));
     CHECK(RunSteps(item, 60, {0, 10}).empty());
 }
+
+// --- 2D のキャラクター (部品「キャラクター」を Transform 2D に) ------------------------------------------
+
+namespace {
+
+// 床のタイル (性質は `change`) と、2D のキャラクター (足元を `feet` に)。
+struct CharacterWorld {
+    TileWorld w;
+    int hero = 0;
+};
+
+void MakeCharacterWorld(CharacterWorld& c, Vec2 feet, const std::function<void(TileInfo&)>& change = [](TileInfo&) {}) {
+    MakeGimmickWorld(c.w, {-30.f, 50.f}, change);  // (箱は遠くへ)
+    game_production::Scene& scene = c.w.scene;
+    scene.SetComponentTypes({&reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(),
+                             &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<physics::Collider2D>(), &reflect::TypeOf<physics::Character>()});
+    c.hero = scene.Create("hero");
+    scene.AddComponent(c.hero, reflect::TypeOf<space2d::Transform2D>());
+    static_cast<space2d::Transform2D*>(scene.Find(c.hero)->FindComponent(reflect::TypeOf<space2d::Transform2D>().name)->value.Get())->position = feet;
+    scene.AddComponent(c.hero, reflect::TypeOf<physics::Character>());
+}
+
+Vec2 HeroAt(CharacterWorld& c) {
+    return static_cast<space2d::Transform2D*>(c.w.scene.Find(c.hero)->FindComponent(reflect::TypeOf<space2d::Transform2D>().name)->value.Get())->position;
+}
+
+}  // namespace
+
+RM_TEST(TilemapCharacter2DStandsWalksJumpsAndRidesTheBelt) {
+    CharacterWorld c;
+    MakeCharacterWorld(c, {5.5f, 3.f});
+    RunSteps(c.w, 90);
+    physics::PhysicsWorld& world = physics::WorldOf(c.w.scene);
+    CHECK(world.Characters() == 1 && world.Grounded(c.hero) && std::fabs(HeroAt(c).y - 1.f) < 0.1f && std::fabs(HeroAt(c).x - 5.5f) < 0.05f);
+    world.Move(c.w.scene, c.hero, {3, 0, 0});
+    RunSteps(c.w, 60);
+    CHECK(HeroAt(c).x > 8.f && world.Grounded(c.hero));
+    world.Move(c.w.scene, c.hero, {0, 0, 0});
+    world.Jump(c.w.scene, c.hero, 6);
+    RunSteps(c.w, 20);
+    CHECK(HeroAt(c).y > 2.f && !world.Grounded(c.hero));
+    RunSteps(c.w, 90);
+    CHECK(world.Grounded(c.hero));
+    CharacterWorld belt;
+    MakeCharacterWorld(belt, {5.5f, 1.05f}, [](TileInfo& t) {
+        t.gimmick = tilemap::TileGimmick::Conveyor;
+        t.beltSpeed = 2;
+    });
+    RunSteps(belt.w, 120);
+    CHECK(HeroAt(belt).x > 8.f);
+}
+
+RM_TEST(TilemapCharacter2DPassesOneWayFloorsBreaksAndSprings) {
+    // すり抜け床: 下から飛ばすと通り抜けて上に立つ。
+    CharacterWorld oneway;
+    MakeCharacterWorld(oneway, {5.5f, -4.f}, [](TileInfo& t) { t.oneWay = true; });
+    RunSteps(oneway.w, 1);
+    physics::WorldOf(oneway.w.scene).Launch(oneway.w.scene, oneway.hero, {0, 13, 0});
+    RunSteps(oneway.w, 180);
+    CHECK(physics::WorldOf(oneway.w.scene).Grounded(oneway.hero) && std::fabs(HeroAt(oneway).y - 1.f) < 0.1f);
+    // 壊せるタイル: 下から頭で叩くと壊れて、落ちる (天井に張り付かない)。
+    CharacterWorld hit;
+    MakeCharacterWorld(hit, {5.5f, -4.f}, [](TileInfo& t) { t.gimmick = tilemap::TileGimmick::Break; });
+    RunSteps(hit.w, 1);
+    physics::WorldOf(hit.w.scene).Launch(hit.w.scene, hit.hero, {0, 11, 0});
+    const std::vector<std::string> events = RunSteps(hit.w, 40);
+    CHECK(events == std::vector<std::string>{"TileBroken 5,0"} && CellOfLayer(hit.w, {5, 0}) == 0);
+    CHECK(HeroAt(hit).y < -2.f);
+    // ばね: 落ちると高く跳ぶ。
+    CharacterWorld spring;
+    MakeCharacterWorld(spring, {5.5f, 3.f}, [](TileInfo& t) {
+        t.gimmick = tilemap::TileGimmick::Spring;
+        t.springSpeed = 9;
+    });
+    float top = 0;
+    for (int i = 0; i < 90; ++i) {
+        RunSteps(spring.w, 1);
+        if (i > 30) top = std::max(top, HeroAt(spring).y);
+    }
+    CHECK(top > 4.f);
+}

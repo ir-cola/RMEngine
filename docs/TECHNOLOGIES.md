@@ -892,6 +892,12 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **触れた知らせ** — 仕掛けの物体に触れ始めたら、点・向き (形から相手へ)・近づいていた速さを集め (Jolt のジョブのスレッドから呼ばれるので排他)、ステップの後に「仕掛けのシステム」がマスを割り出して働かせる。叩いたマスは相手の真ん中の列 (下から叩くと頭の真上)
 - **どこ** — `physics/runtime/StaticShapes.h`・`PhysicsWorld.cpp` (`Contacts`)・`tilemap_x_physics/runtime/` (`TileColliders` の性質の分け方・`TileGimmicks`)、`tests/TestTilemap.cpp`
 
+### 2D のキャラクター: 平面に留める CharacterVirtual と接触リスナー (2026-11-29)
+
+- **何か** — 物理の「キャラクター」は Jolt の `CharacterVirtual` (物体ではなく、毎ステップ自分で形を掃いて動きを解くキャラクター)。2D では X と Y だけに動かし、奥行き (Z) を 0 に戻して、同じ仕組みを使う
+- **特別な床** — `CharacterContactListener` の `OnAdjustBodyVelocity` で表面の速さを足す (ベルトコンベアー)、`OnContactValidate` で足元より下の面だけ認める (すり抜け床)、`OnContactAdded` で仕掛けを知らせる。天井に当たった印を覚えて上向きの速さを 0 にする
+- **どこ** — `physics/runtime/PhysicsWorld.cpp` (`CharacterSurfaces`・`StepCharacters`)
+
 ## 9. これから使う予定の技術
 
 設計書 (`TestEngine/docs/RME_PLATFORM.md` など) で決めてあるもの。使い始めたら上の章へ移す。
@@ -1473,6 +1479,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 | 2026-11-29 | オートタイル (まわりの印を引く・3x3 / 角 / 辺)・場所から決まる重みつきの乱数 (splitmix64)・幅優先の塗りつぶし・タイルの向きを行列で組み合わせる |
 | 2026-11-29 | 動くタイル (スプライトの束の SetSprites)・Play の写しに置く・区画の指紋 (FNV-1a) で変えた所だけのセーブ (口 world_save_part) |
 | 2026-11-29 | すり抜け床 (Jolt の OnContactValidate)・ベルトコンベアー (表面の速さ)・仕掛けの知らせ (触れた点・向き・速さ) |
+| 2026-11-29 | 2D のキャラクター (CharacterVirtual を平面に・CharacterContactListener) |
 | 2026-11-29 | 2D のナビ (平面をナビの床に写す・歩けない柱)・マス目の A* (4 / 8 / 16 方向・角を切らない・予約)・Direct2D で多角形をまとめて塗る |
 | 2026-11-29 | 2D のコマ送り (状態とルールを 3D と 2D で 1 本の RulesRun に・コマのイベントの通過・タブを口 TabProvider で分ける・アセットの中身を自前の画面で編集する口) |
 | 2026-11-28 | タイルの当たり (細かい格子の貪欲な長方形・凸包 (Andrew の単調鎖)・Jolt の StaticCompoundShape と mEnhancedInternalEdgeRemoval・物理の口 static_shapes) |
