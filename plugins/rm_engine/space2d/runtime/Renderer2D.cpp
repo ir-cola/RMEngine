@@ -58,6 +58,39 @@ void Renderer2D::DrawBatched(ID2D1DeviceContext* dc, const RenderFrame2D& f, std
     }
 }
 
+void Renderer2D::DrawFills(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
+    if (f.fills.empty()) return;
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+    dc->GetFactory(&factory);
+    if (!factory) return;
+    const D2D1_ANTIALIAS_MODE aa = dc->GetAntialiasMode();
+    dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);  // (隣り合う多角形の境目に線が出ないように)
+    for (size_t first = 0; first < f.fills.size();) {
+        size_t end = first + 1;
+        while (end < f.fills.size() && f.fills[end].color == f.fills[first].color) ++end;
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
+        Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+        ID2D1SolidColorBrush* br = Brush(dc, f.fills[first].color);
+        if (br && SUCCEEDED(factory->CreatePathGeometry(&path)) && SUCCEEDED(path->Open(&sink))) {
+            sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+            for (size_t k = first; k < end; ++k) {
+                const std::vector<Vec2>& pts = f.fills[k].points;
+                if (pts.size() < 3) continue;
+                const Vec2 a = ToScreen(f.camera, f.viewport, pts[0]);
+                sink->BeginFigure({a.x, a.y}, D2D1_FIGURE_BEGIN_FILLED);
+                for (size_t i = 1; i < pts.size(); ++i) {
+                    const Vec2 p = ToScreen(f.camera, f.viewport, pts[i]);
+                    sink->AddLine({p.x, p.y});
+                }
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+            if (SUCCEEDED(sink->Close())) dc->FillGeometry(path.Get(), br);
+        }
+        first = end;
+    }
+    dc->SetAntialiasMode(aa);
+}
+
 void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
     if (!dc || f.viewport.w <= 0 || f.viewport.h <= 0) return;
     D2D1_MATRIX_3X2_F old;
@@ -135,6 +168,7 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
         tint_->SetInput(0, nullptr);
     }
     dc->SetTransform(old);
+    DrawFills(dc, f);
     DrawLines(dc, f, f.overlay);
     DrawBatched(dc, f, f.debug);
 }

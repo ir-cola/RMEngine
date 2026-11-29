@@ -100,6 +100,18 @@ public:
         if (r.w < 8 || r.h < 8) return;
         DropOldGpuThings(host);
         Begin(c, host);
+        if (host.overhead) {  // 地図 (ナビのタブ): 絵だけを、頼まれた真ん中と幅で。入力は持ち主のもの
+            const game_production::SceneViewHost::Overhead& o = *host.overhead;
+            space2d::Camera2D cam;
+            cam.center = o.center;
+            cam.zoom = r.w / (2.f * std::max(o.halfWidth, 0.01f));
+            game_production::SceneViewHost plain = host;
+            plain.game = true;
+            c.P().PushClip(r);
+            Render(c, r, plain, cam, theme::SceneBackground());
+            c.P().PopClip();
+            return;
+        }
         if (host.game) {  // ゲームビュー: 絵だけを、ゲームのカメラ越しに描く
             DrawGame(c, r, host);
             return;
@@ -763,6 +775,13 @@ private:
         f.clear = clear;
         f.lines = lines_;
         f.sprites = sprites_;
+        fills_.clear();
+        if (!game) {  // プラグインがシーンの上に塗る面 (ナビメッシュ 2D): シーンビューだけ。
+            for (const auto& fill : host.host.Registry().Contributions<SceneFill2DInfo>(kSceneFill2DPoint)) {
+                if (fill.item->collect) fill.item->collect(host.host, host.scene, host.selection, fills_);
+            }
+        }
+        f.fills = fills_;
         f.overlay = overlay_;
         // Play: スクリプトが 2D で rm::Debug で描いた線 (このシーンビューは デバッグ がオンのときだけ)。
         debug_.clear();
@@ -785,7 +804,7 @@ private:
         f.debug = debug_;
         renderer_.Render(c.P().DC(), f);
         // デバッグ ▸ 描画とカメラ: 何を描いたか、カメラはどこか。
-        if (game_production::ViewReportsWanted()) {
+        if (game_production::ViewReportsWanted() && !host.overhead) {
             using editor::Tr;
             using editor::TrF;
             game_production::ViewReport rep;
@@ -928,6 +947,7 @@ private:
     double now_ = 0;
     // ほかのプラグインの道具: 作った物・今使えるか・選んでいる物 (無し: 移動 / 回転 / 拡大縮小)。
     std::vector<std::unique_ptr<SceneTool2D>> tools_;
+    std::vector<space2d::Fill2D> fills_;
     std::vector<bool> shown_;
     bool toolsMade_ = false;
     std::optional<size_t> active_;

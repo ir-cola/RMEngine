@@ -64,6 +64,8 @@ struct NavLinkInput {
 
 struct NavInput {
     std::vector<NavLinkInput> links;
+    // 歩けない柱 (2D の壁: 多角形は凸でなくてよい)。半径の分だけ削る前に塗るので、体はそこから半径だけ離れる。
+    std::vector<NavAreaVolume> walls;
     std::vector<Vec3> points;
     std::vector<uint32_t> indices;  // 三角形ごとに 3 つ。表は外から見て反時計回り (エンジンの決まり)
     std::vector<uint8_t> areas;     // 三角形ごと (上の番号)

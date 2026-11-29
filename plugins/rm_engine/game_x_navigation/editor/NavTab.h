@@ -40,5 +40,11 @@ int MakeArea(game_production::Scene& scene, int parent, size_t index);
 int MakeAgent(game_production::Scene& scene, int parent, size_t index);
 int MakeLink(game_production::Scene& scene, int parent, size_t index);
 int MakeObstacle(game_production::Scene& scene, int parent, size_t index);
+// 2D (Transform 2D の物): ナビ × 2D の追加の項目と、タブの「範囲を置く」。
+int MakeVolume2D(game_production::Scene& scene, int parent, size_t index);
+int MakeArea2D(game_production::Scene& scene, int parent, size_t index);
+int MakeWall2D(game_production::Scene& scene, int parent, size_t index);  // 壁の多角形
+int MakeAgent2D(game_production::Scene& scene, int parent, size_t index);
+int MakeGridAgent(game_production::Scene& scene, int parent, size_t index);
 
 }  // namespace rm::game_x_navigation

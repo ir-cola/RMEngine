@@ -55,7 +55,7 @@ BakeOutcome RunBake(const BakeJob& job, std::stop_token stop, const std::functio
         }
     }
     navigation::BakeOptions opt;
-    opt.agent = AgentOf(job.type);
+    opt.agent = AgentFor(job.type, job.volume.flat);
     opt.bounds = job.volume.bounds;
     opt.obstacles = job.volume.volume.obstacles;
     if (job.partial && previous) {

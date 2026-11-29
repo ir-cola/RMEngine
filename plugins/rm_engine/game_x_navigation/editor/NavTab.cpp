@@ -134,9 +134,13 @@ public:
         ApplyPending(host);
         const Rect bar{r.x + kPad, r.y + kPad, r.w - 2 * kPad, kBarH};
         const Rect body{r.x + kPad, bar.Bottom() + kPad, r.w - 2 * kPad, r.Bottom() - kPad - (bar.Bottom() + kPad)};
-        if (host.space == "2d") {
-            Note(c, body, Tr(L"2D のナビメッシュは、これから作ります (段階 5)。今は 3D のシーンだけです。"));
-            return;
+        if (const bool flat = host.space == "2d"; flat != flat_) {  // 空間を切り替えた: 地図と状態を作り直す
+            flat_ = flat;
+            view_.reset();
+            madeView_ = false;
+            looks_.clear();
+            ClearRoute();
+            state_.halfWidth = 0;
         }
         const NavSettings* settings = host.scene.Setting<NavSettings>();
         if (!settings) {
@@ -148,10 +152,14 @@ public:
             ui::TextStyle ts;
             ts.color = theme::TextDim;
             ts.size = 12;
-            c.P().Text({bar.x, bar.y, bar.w - 140, bar.h}, Tr(L"床と壁から歩ける所 (ナビメッシュ) を焼き、2 点の間の道を試します"), ts);
+            c.P().Text({bar.x, bar.y, bar.w - 140, bar.h},
+                       flat_ ? Tr(L"範囲の中の、壁 (コライダーとタイル) でない所を歩ける所に焼き、2 点の間の道を試します")
+                             : Tr(L"床と壁から歩ける所 (ナビメッシュ) を焼き、2 点の間の道を試します"),
+                       ts);
         }
         worlds_ = WorldsOf(host.scene);
         volumes_ = Volumes(host.scene, worlds_);
+        std::erase_if(volumes_, [this](const NavVolume& v) { return v.flat != flat_; });
         FollowSelection(host);
         if (!FindVol(state_.volume)) state_.volume = volumes_.empty() ? 0 : volumes_.front().entity;
 
@@ -388,8 +396,17 @@ private:
             if (out.data.tiles.empty()) errors_[out.entity] = TrU8("歩ける所がありません (床が範囲の中にあるか、坂が急すぎないかを見てください)");
             // 部品の「焼いた物」が違う (初めて焼いた) ときだけ、その欄を変える = Undo の 1 件。
             if (host.component && !ref.Empty()) {
-                const auto resolve = host.component(out.entity, reflect::TypeOf<NavMeshVolume>().name);
-                EditValue(host.host, reflect::TypeOf<NavMeshVolume>(), resolve, "ナビメッシュを焼く", 0, [&](void* p) { static_cast<NavMeshVolume*>(p)->baked = ref; });
+                const game_production::SceneEntity* e = host.scene.Find(out.entity);
+                const bool flat = e && e->FindComponent(reflect::TypeOf<NavMeshVolume2D>().name);
+                const reflect::TypeDesc& type = flat ? reflect::TypeOf<NavMeshVolume2D>() : reflect::TypeOf<NavMeshVolume>();
+                const auto resolve = host.component(out.entity, type.name);
+                EditValue(host.host, type, resolve, "ナビメッシュを焼く", 0, [&](void* p) {
+                    if (flat) {
+                        static_cast<NavMeshVolume2D*>(p)->baked = ref;
+                    } else {
+                        static_cast<NavMeshVolume*>(p)->baked = ref;
+                    }
+                });
             }
         }
         if (!worker_.Busy() && baking_ == 0 && !queue_.empty() && !host.playing) {
@@ -438,7 +455,7 @@ private:
         if (!madeView_) {  // 3D のシーンビューを 1 つ (真上から描かせる)
             madeView_ = true;
             for (const auto& v : host.host.Registry().Contributions<game_production::SceneViewInfo>(game_production::kSceneViewPoint)) {
-                if (v.item->create && v.item->space && std::string_view(v.item->space) == "3d") {
+                if (v.item->create && v.item->space && std::string_view(v.item->space) == (flat_ ? "2d" : "3d")) {
                     view_ = v.item->create();
                     break;
                 }
@@ -469,7 +486,7 @@ private:
             MeshLines(*p, lines);
         }
         for (const NavVolume& vol : volumes_) BoundsLines(vol.bounds, vol.entity == state_.volume ? theme::Accent : theme::SceneNavVolume(), lines);
-        AreaLines(host.scene, worlds_, {}, true, lines);
+        AreaLines(host.scene, worlds_, {}, true, lines, flat_);
         for (const game_production::DebugLine& l : lines.Lines()) {
             const Vec2 a = v.ToScreen(l.a.x, l.a.z), b = v.ToScreen(l.b.x, l.b.z);
             if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) < 0.5f) continue;  // (真上から見ると点になる縦の線)
@@ -485,7 +502,10 @@ private:
                    state_.tool == 1 ? Tr(L"クリック: 始め、もう一度: 終わり (その次は始めから) ・ ホイール: 拡大縮小 ・ 右 / 中ドラッグ: 動かす")
                                     : Tr(L"クリック: 範囲を選ぶ ・ ホイール: 拡大縮小 ・ 右 / 中ドラッグ: 動かす"),
                    ts);
-        if (!view_) Note(c, r.Inset(16), Tr(L"3D 空間のプラグイン (ゲーム制作 × 3D) が入ると、ここにシーンを真上から見た絵が出ます。"));
+        if (!view_) {
+            Note(c, r.Inset(16), flat_ ? Tr(L"2D 空間のプラグイン (ゲーム制作 × 2D) が入ると、ここにシーンの絵が出ます。")
+                                       : Tr(L"3D 空間のプラグイン (ゲーム制作 × 3D) が入ると、ここにシーンを真上から見た絵が出ます。"));
+        }
         DrawTools(c, r);
         c.PopClip();
     }
@@ -678,11 +698,15 @@ private:
         float y = r.y;
         Label(c, {r.x, y, r.w - 120, kRow}, Tr(L"範囲 (ナビメッシュ)"), true);
         if (w::Button(c, "nav.add", {r.Right() - 112, y, 112, kRow}, Tr(L"＋ 範囲を置く"), w::ButtonKind::Secondary, canEdit && host.editScene != nullptr)) {
-            host.editScene({}, "ナビメッシュを置く", [](Scene& s) { return std::vector<int>{MakeVolume(s, 0, Scene::kEnd)}; });
+            host.editScene({}, "ナビメッシュを置く", [flat = flat_](Scene& s) {
+                return std::vector<int>{flat ? MakeVolume2D(s, 0, Scene::kEnd) : MakeVolume(s, 0, Scene::kEnd)};
+            });
         }
         y += kRow + 4;
         if (volumes_.empty()) {
-            Note(c, {r.x, y, r.w, 64}, Tr(L"シーンに「ナビメッシュ」がありません。「＋ 範囲を置く」か、階層の右クリック ▸ 追加 ▸ ナビ ▸ ナビメッシュで置き、床と壁が入る大きさにします。"));
+            Note(c, {r.x, y, r.w, 64},
+                 flat_ ? Tr(L"シーンに「ナビメッシュ 2D」がありません。「＋ 範囲を置く」か、階層の右クリック ▸ 追加 ▸ ナビ ▸ ナビメッシュ 2D で置き、地図が入る大きさにします。")
+                       : Tr(L"シーンに「ナビメッシュ」がありません。「＋ 範囲を置く」か、階層の右クリック ▸ 追加 ▸ ナビ ▸ ナビメッシュで置き、床と壁が入る大きさにします。"));
             y += 70;
         } else {
             y = DrawVolumeList(c, {r.x, y, r.w, r.Bottom() - y}, host);
@@ -699,18 +723,23 @@ private:
         std::vector<inspector::Block> blocks;
         const NavVolume* vol = FindVol(state_.volume);
         const game_production::SceneEntity* ve = vol ? host.scene.Find(vol->entity) : nullptr;
-        const game_production::Component* vc = ve ? ve->FindComponent(reflect::TypeOf<NavMeshVolume>().name) : nullptr;
+        const reflect::TypeDesc& volumeType = flat_ ? reflect::TypeOf<NavMeshVolume2D>() : reflect::TypeOf<NavMeshVolume>();
+        const game_production::Component* vc = ve ? ve->FindComponent(volumeType.name) : nullptr;
         if (vc && vc->Known()) {
             inspector::Block b;
-            b.type = &reflect::TypeOf<NavMeshVolume>();
+            b.type = &volumeType;
             b.object = const_cast<void*>(vc->value.Get());  // (インスペクターは書かない: 変更は Edit で返る)
             b.unknowns = &vc->unknowns;
             b.title = TrF(L"範囲「{}」", Utf8ToWide(vol->name));
             b.readOnly = !canEdit;
-            b.fields = {"agentType", "meshes", "colliders", "size", "offset"};
+            if (flat_) {
+                b.fields = {"agentType", "colliders", "tiles", "size", "offset"};
+            } else {
+                b.fields = {"agentType", "meshes", "colliders", "size", "offset"};
+            }
             const NavSettings* s = &settings;
-            b.choices = [s](const reflect::FieldPath& path) -> std::optional<std::vector<inspector::Choice>> {
-                const auto& f = reflect::TypeOf<NavMeshVolume>().fields;
+            b.choices = [s, type = &volumeType](const reflect::FieldPath& path) -> std::optional<std::vector<inspector::Choice>> {
+                const auto& f = type->fields;
                 if (path.size() != 1 || path[0] >= f.size() || std::string_view(f[path[0]].name) != "agentType") return std::nullopt;
                 std::vector<inspector::Choice> out;
                 for (const NavAgentType& t : s->agentTypes) out.push_back({std::to_string(t.id), Utf8ToWide(TrU8(t.name))});
@@ -744,7 +773,7 @@ private:
         const auto edit = inspector::Draw(c, inspector_, {r.x, y, r.w, r.Bottom() - y}, blocks);
         if (!edit || !canEdit || edit->block >= blocks.size()) return;
         const reflect::TypeDesc* t = blocks[edit->block].type;
-        if (t == &reflect::TypeOf<NavMeshVolume>() && vol && host.component) {
+        if ((t == &reflect::TypeOf<NavMeshVolume>() || t == &reflect::TypeOf<NavMeshVolume2D>()) && vol && host.component) {
             host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(*t, edit->path, edit->before, edit->after,
                                                                                 host.component(vol->entity, t->name), edit->label, edit->merge),
                                      false);
@@ -940,6 +969,7 @@ private:
     reflect::Unknowns unknowns_;
     std::unique_ptr<game_production::SceneView> view_;  // 3D のシーンビュー (真上から描かせる)
     bool madeView_ = false;
+    bool flat_ = false;  // 2D のゲーム (ナビメッシュ 2D を扱う)
     bool panning_ = false;
     Worlds worlds_;
     std::vector<NavVolume> volumes_;

@@ -14,6 +14,8 @@
 #include "rm_engine/game_x_2d/runtime/Register.h"
 #include "rm_engine/game_x_tilemap/runtime/Id.h"
 #include "rm_engine/game_x_tilemap/runtime/Register.h"
+#include "rm_engine/tilemap_x_navigation/runtime/Id.h"
+#include "rm_engine/tilemap_x_navigation/runtime/Register.h"
 #include "rm_engine/tilemap_x_physics/runtime/Id.h"
 #include "rm_engine/tilemap_x_physics/runtime/Register.h"
 #include "rm_engine/physics/runtime/Id.h"
@@ -68,6 +70,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterRuntime},
         {navigation_x_3d::kPluginId, &navigation_x_3d::RegisterRuntime},
         {navigation_x_physics::kPluginId, &navigation_x_physics::RegisterRuntime},
+        {tilemap_x_navigation::kPluginId, &tilemap_x_navigation::RegisterRuntime},
         {navigation_x_animation::kPluginId, &navigation_x_animation::RegisterRuntime},
     };
     return kPlugins;

@@ -472,6 +472,8 @@ rm::Vec2 p = ground.CellCenter(c);                 // マス → 平面 (ワー�
 
 ### 11-1. ナビゲーション ([NAVIGATION.md](NAVIGATION.md))
 
+(ナビゲーションの段階 5 (版 0.0.51) で作った: `tilemap_x_navigation`。通れる / 費用は下の表のとおり。NAVIGATION.md 16 章)
+
 タイルマップはナビゲーションを知らない。ナビゲーションもタイルマップを知らない。つなぎが渡す:
 
 | 渡すもの | 中身 |

@@ -61,4 +61,12 @@ struct SceneTool2DInfo {
     std::unique_ptr<SceneTool2D> (*create)() = nullptr;
 };
 
+// 2D のシーンビューに、ほかのプラグインが半透明の面を塗る口 (ナビ × 2D: 焼いたナビメッシュ 2D)。
+// 編集中も Play 中も、シーンビューだけ (ゲームビューと書き出したゲームには出ない)。
+inline constexpr char kSceneFill2DPoint[] = "rm_engine.game_x_2d.scene_fill";
+struct SceneFill2DInfo {
+    void (*collect)(editor::SoftwareHost& host, const game_production::Scene& scene, std::span<const int> selection,
+                    std::vector<space2d::Fill2D>& out) = nullptr;
+};
+
 }  // namespace rm::game_x_2d

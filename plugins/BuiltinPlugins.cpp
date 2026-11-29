@@ -38,6 +38,8 @@
 #include "rm_engine/game_x_navigation/editor/Connector.h"
 #include "rm_engine/game_x_navigation/runtime/Id.h"
 #include "rm_engine/navigation/runtime/Id.h"
+#include "rm_engine/navigation_x_2d/editor/Register.h"
+#include "rm_engine/navigation_x_2d/runtime/Id.h"
 #include "rm_engine/navigation_x_3d/runtime/Id.h"
 #include "rm_engine/navigation_x_animation/runtime/Id.h"
 #include "rm_engine/navigation_x_physics/runtime/Id.h"
@@ -47,6 +49,7 @@
 #include "rm_engine/tilemap/editor/Register.h"
 #include "rm_engine/tilemap/runtime/Id.h"
 #include "rm_engine/tilemap_x_physics/editor/Register.h"
+#include "rm_engine/tilemap_x_navigation/runtime/Id.h"
 #include "rm_engine/tilemap_x_physics/runtime/Id.h"
 #include "rm_engine/physics/editor/Connector.h"
 #include "rm_engine/physics/runtime/Id.h"
@@ -98,6 +101,8 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {navigation_x_3d::kPluginId, nullptr},
         {navigation_x_physics::kPluginId, nullptr},
         {navigation_x_animation::kPluginId, nullptr},
+        {navigation_x_2d::kPluginId, &navigation_x_2d::RegisterEditor},
+        {tilemap_x_navigation::kPluginId, nullptr},
         {theme_colors::kPluginId, nullptr},  // テーマのファイルだけ (themes/*.json)
         {theme_paper::kPluginId, nullptr},
         {theme_seasons::kPluginId, &theme_seasons::RegisterEditor},
