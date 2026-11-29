@@ -260,12 +260,13 @@ navigation::BakeOptions BakeOptionsOf(const NavVolume& v, const NavAgentType& ty
     o.agent = AgentFor(type, v.flat);
     o.bounds = v.bounds;
     o.obstacles = v.volume.obstacles;
+    if (!v.flat && v.volume.autoLinks) o.autoDrop = std::max(0.f, v.volume.autoDrop), o.autoGap = std::max(0.f, v.volume.autoGap);
     return o;
 }
 
 navigation::NavAgent AgentFor(const NavAgentType& t, bool flat) {
     navigation::NavAgent a = AgentOf(t);
-    if (flat) a.height = 1.f, a.maxClimb = 0.1f, a.maxSlope = 45.f;  // (平らな地図: 半径と細かさだけが効く)
+    if (flat) a.height = 1.f, a.maxClimb = 0.3f, a.maxSlope = 45.f;  // (平らな地図: 半径と細かさだけが効く)
     return navigation::Sanitized(a);
 }
 
@@ -335,6 +336,7 @@ std::vector<NavVolume> Volumes(const Scene& scene, const Worlds& worlds) {
             nv.volume.agentType = f->agentType;
             nv.volume.meshes = false;
             nv.volume.colliders = f->colliders;
+            nv.volume.obstacles = f->obstacles;
             nv.volume.baked = f->baked;
             nv.volume.autoBake = f->autoBake;
             nv.volume.runtimeBake = f->runtimeBake;
@@ -437,9 +439,9 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
             out.volumes.push_back(std::move(*v));
         }
     }
-    if (volume.flat) return !stop.stop_requested();  // (つなぎの線は 3D だけ)
     // つなぎの線: 始めか終わりが範囲の近くにある物 (使えるかどうかはゲームの中で変える: ここでは全部入れる)。
     for (const navigation::NavLinkInput& l : LinksOf(scene, worlds)) {
+        if (const SceneEntity* owner = scene.Find(static_cast<int>(l.id)); !owner || IsFlat(*owner) != volume.flat) continue;
         auto in = [&](Vec3 p) { return p.x >= near.min.x && p.x <= near.max.x && p.y >= near.min.y && p.y <= near.max.y && p.z >= near.min.z && p.z <= near.max.z; };
         if (in(l.a) || in(l.b)) out.links.push_back(l);
     }
@@ -455,7 +457,8 @@ std::vector<navigation::NavLinkInput> LinksOf(const Scene& scene, const Worlds& 
         const space3d::Mat4 world = WorldOf(worlds, t.entity->data.id);
         navigation::NavLinkInput in;
         in.a = {world.m[3][0], world.m[3][1], world.m[3][2]};
-        in.b = space3d::TransformPoint(world, l->end);
+        // 2D の物の終わりは (X, Y)。
+        in.b = space3d::TransformPoint(world, IsFlat(*t.entity) ? Vec3{l->end.x, 0, l->end.y} : l->end);
         if (!l->endEntity.Empty() && scene.Find(static_cast<int>(l->endEntity.id))) {
             const space3d::Mat4 to = WorldOf(worlds, static_cast<int>(l->endEntity.id));
             in.b = {to.m[3][0], to.m[3][1], to.m[3][2]};
@@ -503,6 +506,7 @@ uint64_t Fingerprint(const Scene& scene, const Worlds& worlds, const NavVolume& 
     h.Int(volume.volume.meshes ? 1 : 0);
     h.Int(volume.volume.colliders ? 1 : 0);
     h.Int(volume.volume.obstacles ? 1 : 0);
+    if (volume.volume.autoLinks && !volume.flat) h.Float(volume.volume.autoDrop), h.Float(volume.volume.autoGap), h.Int(7);
     // (口ごとに別に数え、名前の順に混ぜる: プラグインを読んだ順・何も読まなかった口に左右されない)
     std::vector<std::pair<std::string, uint64_t>> parts;
     const uint64_t nothing = navigation::Hasher{}.Value();

@@ -172,7 +172,8 @@ Scene Flat() {
     s.SetSettingTypes({&reflect::TypeOf<NavSettings>()});
     s.SetComponentTypes({&reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<NavMeshVolume2D>(), &reflect::TypeOf<NavArea>(),
                          &reflect::TypeOf<NavGeometry>(), &reflect::TypeOf<game_x_navigation::NavAgent>(), &reflect::TypeOf<NavGridAgent>(), &reflect::TypeOf<physics::Collider2D>(),
-                         &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>()});
+                         &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(),
+                         &reflect::TypeOf<NavLink>(), &reflect::TypeOf<NavObstacle>()});
     return s;
 }
 
@@ -275,9 +276,7 @@ struct Play2D {
         const auto v = FindVolume(scene, worlds, volume);
         NavInput in;
         CollectInput(scene, worlds, *v, Sources(reg), &assets, {}, in);
-        BakeOptions o;
-        o.bounds = v->bounds;
-        o.agent = AgentFor(scene.Setting<NavSettings>()->agentTypes.front(), true);
+        const BakeOptions o = BakeOptionsOf(*v, scene.Setting<NavSettings>()->agentTypes.front());
         NavData d;
         CHECK((Bake(in, o, {}, nullptr, d, nullptr)));
         return d;
@@ -577,4 +576,38 @@ RM_TEST(NavCrowdOnAThreadArrivesLikeOnTheMainThread) {
         play.Step(60 * 10);
         CHECK(play.Count(kNavArrivedEvent) == 6);
     }
+}
+
+// --- 段階 7: 2D の線と障害物・自動のつなぎの線 ------------------------------------------------------------
+RM_TEST(Nav2DLinkJumpsAcrossTheWall) {
+    Play2D play;
+    const int link = Put(play.scene, "線", {6.5f, 2});
+    NavLink& l = AddTo<NavLink>(play.scene, link);
+    l.end = {4, 0, 0};  // (2D の終わりは X と Y)
+    l.move = NavLinkMove::Jump;
+    play.BakeIt();
+    const int agent = Put(play.scene, "敵", {2, 2});
+    AddTo<game_x_navigation::NavAgent>(play.scene, agent).speed = 4;
+    play.Step(1);
+    NavWorldOf(play.scene).SetDestination(agent, ToNav({13, 2}));
+    float highest = 0;
+    for (int i = 0; i < 60 * 6; ++i) {
+        play.Step(1);
+        highest = std::max(highest, play.At(agent).y);
+    }
+    CHECK(Near(play.At(agent).x, 13, 0.4f));
+    CHECK(highest > 2.5f && highest < 4.f);  // 壁 (y 0 .. 8) を回らずに、線を跳んで (画面の上へ弧)
+}
+
+RM_TEST(Nav2DObstacleCutsAHole) {
+    Play2D play;
+    Get<NavMeshVolume2D>(play.scene, play.volume).obstacles = true;
+    play.BakeIt();
+    const int block = Put(play.scene, "置いた岩", {8.5f, 9});
+    NavObstacle& o = AddTo<NavObstacle>(play.scene, block);
+    o.size = {1, 2.4f, 1};
+    o.stillTime = 0.1f;
+    play.Step(60);
+    NavWorld& w = NavWorldOf(play.scene);
+    CHECK(w.Meshes()[0].mesh->FindPath(ToNav({2, 2}), ToNav({13, 4})).status == navigation::NavPath::Status::Partial);
 }

@@ -296,6 +296,7 @@
       <ObjectFileName>$(IntDir)game_x_tilemap\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileCollision.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\navigation\runtime\AutoLinks.cpp" />
     <ClCompile Include="..\plugins\rm_engine\navigation\runtime\GridPath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_navigation\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tilemap_x_navigation\</ObjectFileName>

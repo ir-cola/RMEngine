@@ -2,6 +2,7 @@
 
 #include "editor/widgets/Theme.h"
 #include "rm_engine/game_x_navigation/runtime/NavWorld.h"
+#include "rm_engine/navigation/runtime/AutoLinks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,8 +38,22 @@ void BoundsLines(const navigation::NavBounds& b, Color color, DebugDraw& out) {
     }
 }
 
+// 自動のつなぎの線 (焼いた物の中): 弧。両方向でなければ下りの向きの矢印。
+void AutoLinkLines(const NavPreview& p, DebugDraw& out) {
+    for (const navigation::NavLinkInput& l : p.info.links) {
+        if (!(l.id & navigation::kAutoLinkBit)) continue;
+        const float lift = (l.id & navigation::kAutoDropBit) ? 0.3f : 0.6f;
+        auto at = [&](float t) {
+            return Vec3{l.a.x + (l.b.x - l.a.x) * t, l.a.y + (l.b.y - l.a.y) * t + JumpLift(lift, t) + kLift, l.a.z + (l.b.z - l.a.z) * t};
+        };
+        for (int i = 0; i < 8; ++i) out.Add(DebugSpace::Space3D, at(i / 8.f), at((i + 1) / 8.f), theme::NavLink().Alpha(0.7f), 0);
+        if (!l.both) out.Add(DebugSpace::Space3D, l.b, {l.b.x, l.b.y + 0.25f, l.b.z}, theme::NavLink(), 0);
+    }
+}
+
 void MeshLines(const NavPreview& p, DebugDraw& out) {
     if (!p.ok) return;
+    AutoLinkLines(p, out);
     const Color edge = theme::SceneNavEdge(), inner = theme::SceneNavInner();
     for (const navigation::NavEdge& e : p.edges) {
         out.Add(DebugSpace::Space3D, {e.a.x, e.a.y + kLift, e.a.z}, {e.b.x, e.b.y + kLift, e.b.z}, e.border ? edge : inner, 0);
@@ -95,21 +110,25 @@ void AreaLines(const game_production::Scene& scene, const Worlds& worlds, std::s
     }
 }
 
-void LinkLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out) {
+void LinkLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out, bool flat) {
     if (!all && selection.empty()) return;
     for (const navigation::NavLinkInput& l : LinksOf(scene, worlds)) {
         if (!Chosen(selection, all, static_cast<int>(l.id))) continue;
         const game_production::SceneEntity* e = scene.Find(static_cast<int>(l.id));
         const NavLink* link = e ? Find<NavLink>(*e) : nullptr;
-        if (!link) continue;
+        if (!link || IsFlat(*e) != flat) continue;
         Color color = theme::NavLink();
         if (!link->enabled) color = color.Alpha(0.35f);
         // 弧 (跳ぶ線は跳ぶ高さ。ほかは距離に合わせた低い弧)。
         const float dx = l.b.x - l.a.x, dz = l.b.z - l.a.z;
-        const float flat = std::sqrt(dx * dx + dz * dz);
-        const float lift = link->move == NavLinkMove::Jump ? std::max(0.f, link->jumpHeight) : std::min(1.f, flat * 0.15f + 0.1f);
+        const float span = std::sqrt(dx * dx + dz * dz);
+        const float lift = link->move == NavLinkMove::Jump ? std::max(0.f, link->jumpHeight) : std::min(1.f, span * 0.15f + 0.1f);
         constexpr int kSteps = 16;
-        auto at = [&](float t) { return Vec3{l.a.x + dx * t, l.a.y + (l.b.y - l.a.y) * t + JumpLift(lift, t) + kLift, l.a.z + dz * t}; };
+        // (2D の弧は平面の上へ)
+        auto at = [&](float t) {
+            return flat ? Vec3{l.a.x + dx * t, kLift, l.a.z + dz * t + JumpLift(lift, t)}
+                        : Vec3{l.a.x + dx * t, l.a.y + (l.b.y - l.a.y) * t + JumpLift(lift, t) + kLift, l.a.z + dz * t};
+        };
         for (int i = 0; i < kSteps; ++i) {
             out.Add(DebugSpace::Space3D, at(static_cast<float>(i) / kSteps), at(static_cast<float>(i + 1) / kSteps), color, 0);
         }
@@ -136,17 +155,32 @@ void LinkLines(const game_production::Scene& scene, const Worlds& worlds, std::s
     }
 }
 
-void ObstacleLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out) {
+void ObstacleLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, DebugDraw& out, bool flat) {
     if (!all && selection.empty()) return;
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         const NavObstacle* o = Find<NavObstacle>(*t.entity);
-        if (!o || !Chosen(selection, all, t.entity->data.id)) continue;
+        if (!o || IsFlat(*t.entity) != flat || !Chosen(selection, all, t.entity->data.id)) continue;
         const auto w = worlds.find(t.entity->data.id);
         const space3d::Mat4 world = w != worlds.end() ? w->second : space3d::Mat4{};
         Color color = theme::SceneNavObstacle();
         if (!t.activeInHierarchy) color = color.Alpha(0.35f);
         const Vec3 h{std::fabs(o->size.x) * 0.5f, std::fabs(o->size.y) * 0.5f, std::fabs(o->size.z) * 0.5f};
         auto line = [&](Vec3 p, Vec3 q) { out.Add(DebugSpace::Space3D, space3d::TransformPoint(world, p), space3d::TransformPoint(world, q), color, 0); };
+        if (flat) {  // 平面の形: 円か長方形 (X と Y)
+            const float hz = std::fabs(o->size.y) * 0.5f;
+            if (o->shape == NavObstacleShape::Cylinder) {
+                constexpr int kSides = 24;
+                constexpr float kTurn = 2 * std::numbers::pi_v<float> / kSides;
+                for (int i = 0; i < kSides; ++i) {
+                    const float a0 = kTurn * static_cast<float>(i), a1 = kTurn * static_cast<float>(i + 1);
+                    line({std::cos(a0) * h.x, 0, std::sin(a0) * h.x}, {std::cos(a1) * h.x, 0, std::sin(a1) * h.x});
+                }
+            } else {
+                const Vec3 k[4] = {{-h.x, 0, -hz}, {h.x, 0, -hz}, {h.x, 0, hz}, {-h.x, 0, hz}};
+                for (int i = 0; i < 4; ++i) line(k[i], k[(i + 1) % 4]);
+            }
+            continue;
+        }
         if (o->shape == NavObstacleShape::Cylinder) {
             constexpr int kSides = 24;
             constexpr float kTurn = 2 * std::numbers::pi_v<float> / kSides;
@@ -244,6 +278,8 @@ void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& sce
     AgentLines(scene, worlds, selection, all, flat, true);
     LinkLines(scene, worlds, selection, all, out);
     ObstacleLines(scene, worlds, selection, all, out);
+    LinkLines(scene, worlds, selection, all, flat, true);
+    ObstacleLines(scene, worlds, selection, all, flat, true);
     AddFlatLines(flat, out);
 }
 

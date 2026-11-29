@@ -487,6 +487,7 @@ private:
         }
         for (const NavVolume& vol : volumes_) BoundsLines(vol.bounds, vol.entity == state_.volume ? theme::Accent : theme::SceneNavVolume(), lines);
         AreaLines(host.scene, worlds_, {}, true, lines, flat_);
+        LinkLines(host.scene, worlds_, {}, true, lines, flat_);
         for (const game_production::DebugLine& l : lines.Lines()) {
             const Vec2 a = v.ToScreen(l.a.x, l.a.z), b = v.ToScreen(l.b.x, l.b.z);
             if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) < 0.5f) continue;  // (真上から見ると点になる縦の線)
@@ -733,9 +734,10 @@ private:
             b.title = TrF(L"範囲「{}」", Utf8ToWide(vol->name));
             b.readOnly = !canEdit;
             if (flat_) {
-                b.fields = {"agentType", "colliders", "tiles", "size", "offset"};
+                b.fields = {"agentType", "colliders", "tiles", "obstacles", "runtimeBake", "streamRadius", "size", "offset"};
             } else {
-                b.fields = {"agentType", "meshes", "colliders", "size", "offset"};
+                b.fields = {"agentType", "meshes", "colliders", "obstacles", "autoLinks", "autoDrop", "autoGap", "runtimeBake", "streamRadius", "size",
+                            "offset"};
             }
             const NavSettings* s = &settings;
             b.choices = [s, type = &volumeType](const reflect::FieldPath& path) -> std::optional<std::vector<inspector::Choice>> {

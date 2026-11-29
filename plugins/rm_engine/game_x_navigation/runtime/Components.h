@@ -73,6 +73,11 @@ struct NavMeshVolume {
     AssetRef baked;
     RM_PROPERTY(Edit, Label="動く障害物を使う", Tooltip="「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)")
     bool obstacles = false;
+    RM_PROPERTY(Edit, Label="自動のつなぎの線", Tooltip="焼くときに、飛び降りる段差と跳び越えるすき間を見つけて線を作ります (焼き直すと効きます)") bool autoLinks = false;
+    RM_PROPERTY(Edit, Label="飛び降りる高さ (m)", Tooltip="これより低い段差は上から下へ飛び降ります (0: 作らない)", Min=0, Max=1000, Step=0.1, Decimals=2, ShowIf="autoLinks")
+    float autoDrop = 3.f;
+    RM_PROPERTY(Edit, Label="跳び越えるすき間 (m)", Tooltip="これより狭いすき間は両方向に跳びます (0: 作らない)", Min=0, Max=1000, Step=0.1, Decimals=2, ShowIf="autoLinks")
+    float autoGap = 2.f;
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
     RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
     bool runtimeBake = false;
@@ -90,6 +95,8 @@ struct NavMeshVolume2D {
     RM_PROPERTY(Edit, Label="エージェントの型", Tooltip="この型の体の半径で焼きます (高さ・坂・段差は 2D では使いません)") std::string agentType = "1";
     RM_PROPERTY(Edit, Label="コライダーを壁に", Tooltip="範囲の中の動かない 2D のコライダー (剛体の無い物・動き方が「動かない」の物) を壁にします") bool colliders = true;
     RM_PROPERTY(Edit, Label="タイルを壁に", Tooltip="当たりを作る層の、当たりのあるタイルとタグ「通れない」のタイルを壁にします") bool tiles = true;
+    RM_PROPERTY(Edit, Label="動く障害物を使う", Tooltip="「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)")
+    bool obstacles = false;
     RM_PROPERTY(Edit, Label="焼いた物", Tooltip="「ナビ」タブの「焼く」で作るファイル (.rmnav)。シーンと一緒に保存され、書き出したゲームに入ります", AssetKind=".rmnav")
     AssetRef baked;
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
@@ -146,7 +153,7 @@ enum class NavLinkMove {
 // 待つ。スクリプトが rm::NavAgent::CompleteLink() を呼ぶと、終わりへ移って続ける)。
 RM_STRUCT(Label="つなぎの線")
 struct NavLink {
-    RM_PROPERTY(Edit, Label="終わり (ずれ)", Tooltip="始め (このエンティティの位置) から見た終わり。Transform の向きと大きさを掛けます") Vec3 end{0, 0, 3};
+    RM_PROPERTY(Edit, Label="終わり (ずれ)", Tooltip="始め (このエンティティの位置) から見た終わり。Transform の向きと大きさを掛けます (2D では X と Y)") Vec3 end{0, 0, 3};
     RM_PROPERTY(Edit, Label="終わりの物", Tooltip="入れると、その物の位置が終わり (上の「ずれ」は使いません)") EntityRef endEntity;
     RM_PROPERTY(Edit, Label="両方向", Tooltip="外すと、始めから終わりへだけ (飛び降りるだけの段差など)") bool bothWays = true;
     RM_PROPERTY(Edit, Label="幅 (m)", Tooltip="始めと終わりの、ナビメッシュにつながる丸の直径", Min=0.1, Max=100, Step=0.1, Decimals=2) float width = 1.f;

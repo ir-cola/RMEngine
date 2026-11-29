@@ -18,6 +18,7 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "base/Version.h"
 #include "platform/Shell.h"
+#include "rm_engine/navigation/runtime/AutoLinks.h"
 #include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/Crowd.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
@@ -1168,4 +1169,42 @@ RM_TEST(NavAnimatorPaceMatchesTheSpeed) {
     CHECK(game_x_animation::PaceFor(10.f, 1.f) == 3.f);
     CHECK(game_x_animation::PaceFor(0.2f, 1.f) == 0.25f);
     CHECK(game_x_animation::PaceFor(0.f, 1.f) == 1.f && game_x_animation::PaceFor(2.f, 0.f) == 1.f);
+}
+
+// --- 段階 7: 自動のつなぎの線 ---------------------------------------------------------------------------
+RM_TEST(NavAutoLinksDropDownButNotUp) {
+    // 上の段 (y = 2。x -10 .. 0) と下の床 (y = 0。x 0 .. 10)。
+    NavInput in;
+    AddShape(in, space3d::Shape::Box, {10, 2, 10}, {-5, 1, 0});
+    AddShape(in, space3d::Shape::Plane, {1, 1, 1}, {5, 0, 0});
+    BakeOptions o = Options({-11, -1, -6}, {11, 5, 6});
+    NavMesh none;
+    CHECK(none.Load(BakeOk(in, o), nullptr));
+    CHECK(none.FindPath({-5, 2, 0}, {5, 0, 0}).status != NavPath::Status::Found);
+    o.autoDrop = 3;
+    const NavData d = BakeOk(in, o);
+    CHECK(!d.links.empty());
+    for (const NavLinkInput& l : d.links) CHECK((l.id & kAutoLinkBit) && !l.both);
+    NavMesh mesh;
+    CHECK(mesh.Load(d, nullptr));
+    CHECK(mesh.FindPath({-5, 2, 0}, {5, 0, 0}).status == NavPath::Status::Found);
+    CHECK(mesh.FindPath({5, 0, 0}, {-5, 2, 0}).status != NavPath::Status::Found);
+    o.autoDrop = 1;  // 段より低い: 作らない
+    CHECK(BakeOk(in, o).links.empty());
+}
+
+RM_TEST(NavAutoLinksJumpTheGap) {
+    NavInput in;  // 間 1.2 m の 2 枚の床
+    AddShape(in, space3d::Shape::Plane, {0.9f, 1, 1}, {-5.1f, 0, 0});
+    AddShape(in, space3d::Shape::Plane, {0.9f, 1, 1}, {5.1f, 0, 0});
+    BakeOptions o = Options({-11, -1, -6}, {11, 3, 6});
+    o.autoGap = 2;
+    const NavData d = BakeOk(in, o);
+    CHECK(!d.links.empty());
+    NavMesh mesh;
+    CHECK(mesh.Load(d, nullptr));
+    CHECK(mesh.FindPath({-5, 0, 0}, {5, 0, 0}).status == NavPath::Status::Found);
+    CHECK(mesh.FindPath({5, 0, 0}, {-5, 0, 0}).status == NavPath::Status::Found);
+    o.autoGap = 0.5f;  // すき間より短い: 作らない
+    CHECK(BakeOk(in, o).links.empty());
 }

@@ -222,5 +222,12 @@
   "動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)": "Unload tiles farther than this from agents, their destinations and \"Nav center\" objects to make path finding and memory lighter. 0: keep everything (no effect with moving obstacles)",
   "ナビの中心": "Nav center",
   "残す半径 (m)": "Keep radius (m)",
-  "0: 範囲の「遠い区画を捨てる半径」": "0: the volume's \"Unload tiles farther than\""
+  "0: 範囲の「遠い区画を捨てる半径」": "0: the volume's \"Unload tiles farther than\"",
+  "自動のつなぎの線": "Automatic links",
+  "焼くときに、飛び降りる段差と跳び越えるすき間を見つけて線を作ります (焼き直すと効きます)": "While baking, find ledges to drop off and gaps to jump and make links for them (takes effect on rebake)",
+  "飛び降りる高さ (m)": "Drop height (m)",
+  "これより低い段差は上から下へ飛び降ります (0: 作らない)": "Ledges lower than this get a one-way drop from top to bottom (0: none)",
+  "跳び越えるすき間 (m)": "Jump gap (m)",
+  "これより狭いすき間は両方向に跳びます (0: 作らない)": "Gaps narrower than this get a two-way jump (0: none)",
+  "始め (このエンティティの位置) から見た終わり。Transform の向きと大きさを掛けます (2D では X と Y)": "The end, seen from the start (this entity's position). The Transform's rotation and scale apply (X and Y in 2D)"
 }

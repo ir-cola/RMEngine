@@ -53,6 +53,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         {.label = TrKey(L"ナビの壁 (多角形)"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeWall2D},
         {.label = TrKey(L"ナビの動く者 (2D)"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeAgent2D},
         {.label = TrKey(L"マス目の動く者"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeGridAgent},
+        {.label = TrKey(L"つなぎの線 (2D)"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeLink2D},
+        {.label = TrKey(L"ナビの障害物 (2D)"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeObstacle2D},
     };
     for (const auto& item : kItems) registry.Contribute(game_production::kCreateItemPoint, item);
 }

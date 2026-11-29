@@ -4,6 +4,7 @@
 #include "platform/Shell.h"
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
+#include "rm_engine/navigation/runtime/AutoLinks.h"
 #include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/space3d/runtime/Transform.h"
@@ -403,7 +404,7 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         }
         // 「スクリプトにまかせる」つなぎの線: Detour が渡り始める前 (始めの近く) で止まり、スクリプトにイベント NavLink。
         if (!a.waitingLink && a.hasTarget && !a.stopped && a.view.nextLink && a.view.toNextLink < p.radius * 2.25f + 0.4f) {
-            const SceneEntity* le = scene.Find(static_cast<int>(a.view.nextLink));
+            const SceneEntity* le = (a.view.nextLink & navigation::kAutoLinkBit) ? nullptr : scene.Find(static_cast<int>(a.view.nextLink));
             const Component* lc = le ? le->FindComponent(reflect::TypeOf<NavLink>().name) : nullptr;
             if (lc && lc->Known() && static_cast<const NavLink*>(lc->value.Get())->move == NavLinkMove::Script) {
                 a.waitingLink = a.view.nextLink;
@@ -461,26 +462,18 @@ void NavWorld::WriteAgents(game_production::SystemContext& ctx, Worlds& worlds) 
         if (!e) continue;
         const Component* comp = e->FindComponent(type);
         const NavAgent* c = comp && comp->Known() ? static_cast<const NavAgent*>(comp->value.Get()) : nullptr;
-        if (a.flat) {
-            const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
-            if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});
-            if (a.view.onMesh && !(a.mover && a.mover->turns)) {
-                const Vec2 at = a.mover ? FromNav(PositionOf(worlds, id)) : FromNav(a.view.position);
-                WriteFlat(*e, worlds, at, {v.x, v.z}, c && c->face2D && c->turnSpeed > 0 ? c->turnSpeed * ctx.dt : -1.f);
-                if (!a.mover) a.written = ToNav(at);
-            }
-            a.yaw = 0;  // (2D の混ぜる向き: moveX = 右、moveY = 上)
-        } else {
-        // 跳ぶつなぎの線: Detour はまっすぐ動かすので、その間の高さ (放物線) を足す。
+        // 跳ぶつなぎの線: Detour はまっすぐ動かすので、その間の高さ (放物線) を足す。2D は画面の上 (平面の +Y) へ。
         Vec3 shown = a.view.position;
         if (!a.view.onLink) {
             a.crossing.reset();
         } else {
             if (!a.crossing && ahead) {
-                const SceneEntity* le = scene.Find(static_cast<int>(ahead));
+                const SceneEntity* le = (ahead & navigation::kAutoLinkBit) ? nullptr : scene.Find(static_cast<int>(ahead));
                 const Component* lc = le ? le->FindComponent(reflect::TypeOf<NavLink>().name) : nullptr;
                 const NavLink* l = lc && lc->Known() ? static_cast<const NavLink*>(lc->value.Get()) : nullptr;
-                if (l && l->move == NavLinkMove::Jump) {
+                // 自動の線は跳ぶ (飛び降りは小さく、すき間は高め)。
+                const bool autoJump = (ahead & navigation::kAutoLinkBit) != 0;
+                if (autoJump || (l && l->move == NavLinkMove::Jump)) {
                     LinkCrossing x;
                     x.link = ahead;
                     x.from = before;
@@ -490,15 +483,25 @@ void NavWorld::WriteAgents(game_production::SystemContext& ctx, Worlds& worlds) 
                     const float speed = c ? std::max(c->speed, 0.1f) : 3.5f;
                     const float flat = std::sqrt((x.to.x - x.from.x) * (x.to.x - x.from.x) + (x.to.z - x.from.z) * (x.to.z - x.from.z));
                     x.duration = std::max(0.05f, flat / speed * 0.5f);  // (DetourCrowd が線を渡る時間と同じ)
-                    x.height = std::max(0.f, l->jumpHeight);
+                    x.height = l ? std::max(0.f, l->jumpHeight) : (ahead & navigation::kAutoDropBit) ? 0.3f : 0.8f;
                     a.crossing = x;
                 }
             }
             if (a.crossing) {
                 a.crossing->seconds += ctx.dt;
-                shown.y += JumpLift(a.crossing->height, a.crossing->seconds / a.crossing->duration);
+                (a.flat ? shown.z : shown.y) += JumpLift(a.crossing->height, a.crossing->seconds / a.crossing->duration);
             }
         }
+        if (a.flat) {
+            const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
+            if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});
+            if (a.view.onMesh && !(a.mover && a.mover->turns)) {
+                const Vec2 at = a.mover ? FromNav(PositionOf(worlds, id)) : FromNav(shown);
+                WriteFlat(*e, worlds, at, {v.x, v.z}, c && c->face2D && c->turnSpeed > 0 ? c->turnSpeed * ctx.dt : -1.f);
+                if (!a.mover) a.written = ToNav(at);
+            }
+            a.yaw = 0;  // (2D の混ぜる向き: moveX = 右、moveY = 上)
+        } else {
         // 向きを決める速さ: ルートモーションで歩くときは欲しい速さ (立ち止まっている間も、行きたい向きへ回る)。
         const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
         if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});  // (キャラクター: その速さで歩く。ルートモーション: 何もしない)
@@ -680,13 +683,16 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
     std::unordered_set<int> seen;
     game_production::ForEachComponent(scene, reflect::TypeOf<NavObstacle>().name, [&](SceneEntity& e, Component& comp) {
         const int id = e.data.id;
-        if (IsFlat(e) || !seen.insert(id).second) return;  // (動く障害物は 3D だけ)
+        if (!seen.insert(id).second) return;
+        const bool flat = IsFlat(e);
         const NavObstacle& c = *static_cast<const NavObstacle*>(comp.value.Get());
         const auto w = worlds.find(id);
         const space3d::Mat4 m = w != worlds.end() ? w->second : space3d::Mat4{};
         const Vec3 at{m.m[3][0], m.m[3][1], m.m[3][2]};
         auto len = [&](int col) { return std::sqrt(m.m[col][0] * m.m[col][0] + m.m[col][1] * m.m[col][1] + m.m[col][2] * m.m[col][2]); };
-        const Vec3 size{std::fabs(c.size.x) * len(0), std::fabs(c.size.y) * len(1), std::fabs(c.size.z) * len(2)};
+        // 2D: 大きさの X と Y が平面の幅と高さ (ナビの X と Z)。縦は床をまたぐ高さに。
+        const Vec3 size = flat ? Vec3{std::fabs(c.size.x) * len(0), 2.f, std::fabs(c.size.y) * len(2)}
+                               : Vec3{std::fabs(c.size.x) * len(0), std::fabs(c.size.y) * len(1), std::fabs(c.size.z) * len(2)};
         Obstacle& o = obstacles_[id];
         if (!o.seen || Dist(at, o.last) > 0.005f) {
             o.still = 0;
@@ -708,14 +714,14 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
             ob.yawRadians = std::atan2(m.m[2][0], m.m[2][2]);
             for (size_t i = 0; i < meshes_.size(); ++i) {
                 Mesh& mm = meshes_[i];
-                if (mm.flat || !mm.mesh->HasObstacles() || !Inside(mm.bounds, at, std::max(size.x, size.z))) continue;
+                if (mm.flat != flat || !mm.mesh->HasObstacles() || !Inside(mm.bounds, at, std::max(size.x, size.z))) continue;
                 if (const uint32_t hole = mm.mesh->AddObstacle(ob)) o.holes.push_back({static_cast<int>(i), hole});
             }
         }
         // 穴が無い間 (動いている・穴をあけない): よける相手 (群れの中の、止まった者) を障害物の所に。
         if (o.holes.empty()) {
             if (o.index < 0) {
-                if (Mesh* mm = MeshAt(at); mm && mm->crowd) {
+                if (Mesh* mm = MeshAt(at, 0, flat); mm && mm->flat == flat && mm->crowd) {
                     navigation::AgentParams p;
                     p.radius = std::max(0.1f, std::max(size.x, size.z) * 0.5f);
                     p.height = std::max(0.1f, size.y);

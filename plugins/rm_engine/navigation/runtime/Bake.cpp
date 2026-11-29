@@ -1,5 +1,7 @@
 #include "rm_engine/navigation/runtime/Bake.h"
 
+#include "rm_engine/navigation/runtime/AutoLinks.h"
+
 #include "rm_engine/navigation/runtime/DetourShared.h"
 
 #pragma warning(push, 0)
@@ -292,6 +294,28 @@ NavAgent Sanitized(const NavAgent& a) {
 
 bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token stop, const std::function<void(int, int)>& progress, NavData& out,
           std::string* error) {
+    // 自動のつなぎの線: 一度焼いて縁から線を見つけ、線を足して焼き直す (線のある区画だけ)。
+    if (options.autoDrop > 0 || options.autoGap > 0) {
+        BakeOptions plain = options;
+        plain.autoDrop = plain.autoGap = 0;
+        NavData first;
+        if (!Bake(input, plain, stop, progress, first, error)) {
+            out = {};
+            return false;
+        }
+        NavMesh mesh;
+        std::vector<NavLinkInput> links;
+        if (mesh.Load(first, nullptr)) links = FindAutoLinks(mesh, Sanitized(options.agent), options.autoDrop, options.autoGap);
+        if (links.empty()) {
+            out = std::move(first);
+            return true;
+        }
+        NavInput with = input;
+        with.links.insert(with.links.end(), links.begin(), links.end());
+        plain.previous = &first;
+        plain.bakedTiles = nullptr;
+        return Bake(with, plain, stop, {}, out, error);
+    }
     out = {};
     const NavAgent agent = Sanitized(options.agent);
     const NavBounds b = options.bounds;

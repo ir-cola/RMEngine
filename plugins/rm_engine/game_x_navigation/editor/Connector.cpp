@@ -216,6 +216,20 @@ int MakeGridAgent(Scene& scene, int parent, size_t index) {
     return id;
 }
 
+int MakeLink2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("つなぎの線"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    if (NavLink* l = game_production::AddComponentTo<NavLink>(scene, id)) l->end = {3, 0, 0};
+    return id;
+}
+
+int MakeObstacle2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("ナビの障害物"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavObstacle>(scene, id);
+    return id;
+}
+
 int MakeLink(Scene& scene, int parent, size_t index) {
     const int id = scene.Create(TrU8("つなぎの線"), parent, index);
     game_production::AddComponentTo<space3d::Transform>(scene, id);

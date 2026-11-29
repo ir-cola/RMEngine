@@ -6,5 +6,7 @@
   "ナビの壁 (多角形)": "Nav wall (polygon)",
   "ナビの動く者 (2D)": "Nav agent (2D)",
   "マス目の動く者": "Grid agent",
-  "多角形の点 (N): 点をドラッグで動かす・辺をクリックで点を足す・Shift+クリックで点を消す": "Polygon points (N): drag a point to move it, click an edge to add one, Shift+click to remove"
+  "多角形の点 (N): 点をドラッグで動かす・辺をクリックで点を足す・Shift+クリックで点を消す": "Polygon points (N): drag a point to move it, click an edge to add one, Shift+click to remove",
+  "つなぎの線 (2D)": "Nav link (2D)",
+  "ナビの障害物 (2D)": "Nav obstacle (2D)"
 }

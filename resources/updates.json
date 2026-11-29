@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.56",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D でも「つなぎの線」(歩く・跳ぶ・スクリプト) と、止まると穴をあける「ナビの障害物」が使えます",
+          "en": "Nav links (walk, jump, script) and Nav obstacles that cut a hole when they stop now work in 2D too"
+        },
+        {
+          "ja": "3D のナビメッシュに「自動のつなぎの線」: 焼くときに飛び降りる段差と跳び越えるすき間を見つけて線を作ります",
+          "en": "3D navmeshes gain \"Automatic links\": baking finds ledges to drop off and gaps to jump and makes links for them"
+        }
+      ]
+    },
+    {
       "version": "0.0.55",
       "date": "2026-11-29",
       "items": [
