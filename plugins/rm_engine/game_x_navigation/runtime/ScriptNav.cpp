@@ -232,6 +232,20 @@ int GridFindPathApi(void* ctx, const float a[2], const float b[2], int direction
 
 constexpr RmNavApi3 kTable3{kTable2, &FindPath2DApi, &Raycast2DApi, &ClosestPoint2DApi, &RandomPoint2DApi, &GridFindPathApi};
 
+// --- 版 4: ゲームの中の焼き直し ------------------------------------------------------------------
+int RebakeApi(void* ctx, uint64_t volume) {
+    Scene* s = SceneOf(ctx);
+    if (!s || (volume != 0 && !IdOk(volume))) return 0;
+    NavWorldOf(*s).Rebake(static_cast<int>(volume));
+    return 1;
+}
+int IsRebakingApi(void* ctx) {
+    Scene* s = SceneOf(ctx);
+    const NavWorld* w = s ? FindNavWorld(*s) : nullptr;
+    return w && w->Rebaking() ? 1 : 0;
+}
+constexpr RmNavApi4 kTable4{kTable3, &RebakeApi, &IsRebakingApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptNavPart() {
@@ -246,6 +260,11 @@ const game_production::ScriptApiPart& ScriptNavPart2() {
 
 const game_production::ScriptApiPart& ScriptNavPart3() {
     static const game_production::ScriptApiPart part{RM_PART_NAV, RM_PART_NAV_VERSION3, &kTable3};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptNavPart4() {
+    static const game_production::ScriptApiPart part{RM_PART_NAV, RM_PART_NAV_VERSION4, &kTable4};
     return part;
 }
 

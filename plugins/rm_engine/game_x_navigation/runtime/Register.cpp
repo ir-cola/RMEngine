@@ -23,6 +23,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kLink);
     static const ComponentInfo kObstacle{.type = &reflect::TypeOf<NavObstacle>, .space = "3d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kObstacle);
+    static const ComponentInfo kCenter{.type = &reflect::TypeOf<NavCenter>, .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kCenter);
     // 2D (Transform 2D の物)。
     static const ComponentInfo kVolume2D{.type = &reflect::TypeOf<NavMeshVolume2D>, .space = "2d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kVolume2D);
@@ -38,6 +40,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart3());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart4());
 }
 
 }  // namespace rm::game_x_navigation

@@ -57,6 +57,8 @@ struct NavSettings {
     RM_PROPERTY() std::vector<NavAreaKind> areas = DefaultAreaKinds();
     RM_PROPERTY(Edit, Label="動く者の上限", Tooltip="1 つのナビメッシュの上を同時に歩ける「ナビの動く者」の数。超えた物は歩かず、コンソールに知らせます", Min=1, Max=1000)
     int maxAgents = 128;
+    RM_PROPERTY(Edit, Label="群れを別のスレッドにする人数", Tooltip="動く者がこの数以上いるとき、群れ (よけ方) の計算を裏のスレッドでします。何百人でもゲームが重くなりにくい (動く者の位置は 1 刻みおくれて出ます)。0: しない", Min=0, Max=100000)
+    int crowdThreadFrom = 32;
 };
 
 RM_STRUCT(Label="ナビメッシュ")
@@ -72,6 +74,10 @@ struct NavMeshVolume {
     RM_PROPERTY(Edit, Label="動く障害物を使う", Tooltip="「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)")
     bool obstacles = false;
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+    RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
+    bool runtimeBake = false;
+    RM_PROPERTY(Edit, Label="遠い区画を捨てる半径 (m)", Tooltip="動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)", Min=0, Max=100000, Step=1, Decimals=1)
+    float streamRadius = 0;
 };
 
 // 2D (上から見る) のナビメッシュ: 長方形の中が全部歩ける。2D のコライダー・当たりのあるタイル (つなぎ) と、
@@ -87,6 +93,10 @@ struct NavMeshVolume2D {
     RM_PROPERTY(Edit, Label="焼いた物", Tooltip="「ナビ」タブの「焼く」で作るファイル (.rmnav)。シーンと一緒に保存され、書き出したゲームに入ります", AssetKind=".rmnav")
     AssetRef baked;
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+    RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
+    bool runtimeBake = false;
+    RM_PROPERTY(Edit, Label="遠い区画を捨てる半径 (m)", Tooltip="動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)", Min=0, Max=100000, Step=1, Decimals=1)
+    float streamRadius = 0;
 };
 
 RM_ENUM(Label="ナビでの扱い")
@@ -191,6 +201,12 @@ struct NavAgent {
     bool rootMotion = false;
     RM_PROPERTY(Edit, Label="向きはナビが回す", Tooltip="欲しい速さの向きへ、回る速さで体を回します。切ると回しません (向きの差で回るクリップを使うとき)", ShowIf="rootMotion")
     bool rootTurnByNav = true;
+};
+
+// 遠い区画を捨てる範囲で、この物のまわりは残す (プレイヤーやカメラに付ける)。
+RM_STRUCT(Label="ナビの中心")
+struct NavCenter {
+    RM_PROPERTY(Edit, Label="残す半径 (m)", Tooltip="0: 範囲の「遠い区画を捨てる半径」", Min=0, Max=100000, Step=1, Decimals=1) float radius = 0;
 };
 
 RM_ENUM(Label="マス目の向き")

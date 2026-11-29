@@ -8,6 +8,7 @@ namespace rm::game_x_navigation {
 
 const game_production::ScriptApiPart& ScriptNavPart();   // 版 1
 const game_production::ScriptApiPart& ScriptNavPart2();  // 版 2 (つなぎの線と扉)
-const game_production::ScriptApiPart& ScriptNavPart3();  // 版 3 (2D とマス目。RMNav.h の今の物)
+const game_production::ScriptApiPart& ScriptNavPart3();  // 版 3 (2D とマス目)
+const game_production::ScriptApiPart& ScriptNavPart4();  // 版 4 (ゲームの中の焼き直し。RMNav.h の今の物)
 
 }  // namespace rm::game_x_navigation

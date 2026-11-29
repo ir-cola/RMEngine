@@ -491,3 +491,90 @@ RM_TEST(Nav2DDoorClosesWithoutRebaking) {
     play.Step(60 * 8);
     CHECK(Near(play.At(agent).x, 13, 0.3f));
 }
+
+// --- 段階 7: ゲームの中の焼き直し・遠い区画・群れのスレッド -------------------------------------------
+namespace {
+
+// 焼き直しが始まって終わり、差し替わるまで刻む。
+void WaitRebake(Play2D& play) {
+    for (int i = 0; i < 600; ++i) {
+        play.Step(1);
+        NavWorld& w = NavWorldOf(play.scene);
+        w.WaitForRebakes();
+        if (!w.Rebaking()) break;
+    }
+    play.Step(2);
+}
+
+}  // namespace
+
+RM_TEST(NavRuntimeBakeFromNothingAndAfterAChange) {
+    Play2D play;  // (焼かない: 焼いた物が無い)
+    Get<NavMeshVolume2D>(play.scene, play.volume).runtimeBake = true;
+    const int agent = Put(play.scene, "敵", {2, 2});
+    AddTo<game_x_navigation::NavAgent>(play.scene, agent).speed = 6;
+    play.Step(1);
+    WaitRebake(play);
+    NavWorld& w = NavWorldOf(play.scene);
+    CHECK(w.Meshes().size() == 1 && !w.Meshes()[0].mesh->Empty());
+    w.SetDestination(agent, ToNav({13, 4}));
+    play.Step(60 * 8);
+    CHECK(Near(play.At(agent).x, 13, 0.3f));
+    // 通り道 (壁の上の y 8 .. 10) をふさぐ壁を足すと、焼き直して渡れなくなる。
+    const int block = Put(play.scene, "塞ぐ壁", {8.5f, 9});
+    AddTo<physics::Collider2D>(play.scene, block).size = {1, 2.4f};
+    play.Step(20);
+    WaitRebake(play);
+    const navigation::NavPath path = w.Meshes()[0].mesh->FindPath(ToNav({13, 4}), ToNav({2, 2}));
+    CHECK(path.status == navigation::NavPath::Status::Partial);
+    // スクリプトから (版 4)。
+    const auto* api = static_cast<const RmNavApi4*>(ScriptNavPart4().table);
+    game_production::ScriptWorld sw;
+    sw.scene = &play.scene;
+    CHECK(api->rebake(&sw, 0) == 1 && api->isRebaking(&sw) == 1);
+    WaitRebake(play);
+    CHECK(api->isRebaking(&sw) == 0);
+}
+
+RM_TEST(NavStreamUnloadsFarTiles) {
+    NavInput in;  // 60 x 12 の床
+    in.AddTriangle({0, 0, 0}, {0, 0, 12}, {60, 0, 12}, kAreaNormal);
+    in.AddTriangle({0, 0, 0}, {60, 0, 12}, {60, 0, 0}, kAreaNormal);
+    BakeOptions o;
+    o.bounds = {{0, -1, 0}, {60, 2, 12}};
+    o.agent.cellSize = 0.1f;
+    o.agent.cellHeight = 0.05f;
+    NavData d;
+    CHECK(Bake(in, o, {}, nullptr, d, nullptr));
+    NavMesh mesh;
+    CHECK(mesh.Load(d, nullptr));
+    const size_t all = mesh.Tiles();
+    CHECK(all >= 8);
+    const NavMesh::Center here[] = {{{2, 0, 6}, 0}};
+    CHECK(mesh.Stream(d, here, 8));
+    CHECK(mesh.Tiles() < all && mesh.Tiles() >= 1);
+    CHECK(mesh.FindPath({2, 0, 6}, {58, 0, 6}).status != NavPath::Status::Found);
+    const NavMesh::Center both[] = {{{2, 0, 6}, 0}, {{58, 0, 6}, 60}};
+    CHECK(mesh.Stream(d, both, 8));
+    CHECK(mesh.Tiles() == all);
+    CHECK(mesh.FindPath({2, 0, 6}, {58, 0, 6}).status == NavPath::Status::Found);
+}
+
+RM_TEST(NavCrowdOnAThreadArrivesLikeOnTheMainThread) {
+    for (const bool threaded : {false, true}) {
+        Play2D play;
+        play.scene.Setting<NavSettings>()->crowdThreadFrom = threaded ? 1 : 0;
+        play.BakeIt();
+        std::vector<int> agents;
+        for (int i = 0; i < 6; ++i) {
+            agents.push_back(Put(play.scene, "敵", {1.5f + static_cast<float>(i), 1.5f}));
+            game_x_navigation::NavAgent& c = AddTo<game_x_navigation::NavAgent>(play.scene, agents.back());
+            c.speed = 5;
+            c.stoppingDistance = 0.4f;  // (隣の者に押されて、ぴったりには寄れないことがある)
+        }
+        play.Step(1);
+        for (size_t i = 0; i < agents.size(); ++i) NavWorldOf(play.scene).SetDestination(agents[i], ToNav({13.5f, 2.5f + static_cast<float>(i)}));
+        play.Step(60 * 10);
+        CHECK(play.Count(kNavArrivedEvent) == 6);
+    }
+}

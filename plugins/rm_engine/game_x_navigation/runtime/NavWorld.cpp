@@ -4,11 +4,16 @@
 #include "platform/Shell.h"
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
+#include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <format>
 #include <cmath>
 #include <numbers>
@@ -23,6 +28,7 @@ using game_production::Scene;
 using game_production::SceneEntity;
 
 constexpr char kWorldKey[] = "rm_engine.game_x_navigation.world";
+constexpr float kCheckSeconds = 0.25f;  // 形の変化と遠い区画を調べる間
 constexpr float kMovedFar = 0.05f;  // これより Transform がずれていたら、ほかの誰かが動かした (置き直す)
 constexpr float kTeleport = 3.f;    // ほかの誰かが動かす物: これより離れたら跳んだ (置き直す。近ければ通路を保って移す)
 
@@ -99,6 +105,82 @@ float TurnToward(float yaw, Vec3 toward, float maxDegrees) {
     return yaw + std::clamp(d, -step, step);
 }
 
+// 群れ (DetourCrowd の Update) を裏のスレッドで進める。Start の後は Wait するまで群れに触らない。
+class CrowdWorker {
+public:
+    CrowdWorker() : thread_([this](std::stop_token stop) { Run(stop); }) {}
+    ~CrowdWorker() {
+        Wait();
+        thread_.request_stop();
+        wake_.notify_all();
+    }
+    void Start(std::vector<navigation::NavCrowd*> crowds, float dt) {
+        Wait();
+        {
+            std::lock_guard lock(mutex_);
+            crowds_ = std::move(crowds);
+            dt_ = dt;
+            busy_ = true;
+        }
+        wake_.notify_all();
+    }
+    void Wait() {
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [this] { return !busy_; });
+    }
+
+private:
+    void Run(std::stop_token stop) {
+        std::unique_lock lock(mutex_);
+        while (wake_.wait(lock, stop, [this] { return busy_; })) {
+            const std::vector<navigation::NavCrowd*> crowds = crowds_;
+            const float dt = dt_;
+            lock.unlock();
+            for (navigation::NavCrowd* c : crowds) c->Update(dt);
+            lock.lock();
+            busy_ = false;
+            done_.notify_all();
+        }
+    }
+    std::mutex mutex_;
+    std::condition_variable_any wake_;
+    std::condition_variable done_;
+    std::vector<navigation::NavCrowd*> crowds_;
+    float dt_ = 0;
+    bool busy_ = false;
+    std::jthread thread_;
+};
+
+// ゲームの中の焼き直し 1 つ: 集めた形 (主のスレッドで) を裏で焼く。
+struct RebakeJob {
+    int volume = 0;
+    std::shared_ptr<const navigation::NavData> previous;
+    std::shared_ptr<navigation::NavData> result = std::make_shared<navigation::NavData>();
+    std::string error;
+    int baked = 0;
+    std::atomic<bool> done{false};
+    bool ok = false;
+    std::jthread thread;
+};
+
+NavWorld::NavWorld() = default;
+NavWorld::~NavWorld() {
+    Sync();
+    for (const auto& j : rebakes_) j->thread.request_stop();
+}
+
+void NavWorld::Sync() const {
+    if (worker_) worker_->Wait();
+}
+
+void NavWorld::Rebake(int volume) { forced_.push_back(volume); }
+bool NavWorld::Rebaking() const { return !rebakes_.empty() || !forced_.empty(); }
+void NavWorld::WaitForRebakes() {
+    for (const auto& j : rebakes_) {
+        if (j->thread.joinable()) j->thread.join();
+    }
+}
+
 NavWorld& NavWorldOf(Scene& scene) { return scene.PlayState<NavWorld>(kWorldKey); }
 
 NavWorld* FindNavWorld(Scene& scene) {
@@ -113,24 +195,30 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
     meshes_.clear();
     const NavSettings* settings = scene.Setting<NavSettings>();
     const int maxAgents = settings ? std::clamp(settings->maxAgents, 1, 1000) : 128;
+    maxAgents_ = maxAgents;
     const Worlds worlds = WorldsOf(scene);
     for (const NavVolume& v : Volumes(scene, worlds)) {
         if (!v.active) continue;
-        if (v.volume.baked.Empty()) {
-            log::Warn("ナビ: ナビメッシュ「{}」はまだ焼いていません (「ナビ」タブの「焼く」)", v.name);
-            continue;
-        }
         std::string why;
-        const auto bytes = ReadBaked(assets, v.volume.baked, &why);
-        if (!bytes) {
-            log::Warn("ナビ: ナビメッシュ「{}」の焼いた物がありません{}", v.name, why.empty() ? std::string() : ": " + why);
-            continue;
-        }
         navigation::NavFileHead head;
-        const auto data = navigation::ReadNavFile(*bytes, &head, &why);
+        std::optional<navigation::NavData> data;
+        if (!v.volume.baked.Empty()) {
+            if (const auto bytes = ReadBaked(assets, v.volume.baked, &why)) {
+                data = navigation::ReadNavFile(*bytes, &head, &why);
+                if (!data) log::Warn("ナビ: ナビメッシュ「{}」を読めません: {}", v.name, why);
+            } else {
+                log::Warn("ナビ: ナビメッシュ「{}」の焼いた物がありません{}", v.name, why.empty() ? std::string() : ": " + why);
+            }
+        } else if (!v.volume.runtimeBake) {
+            log::Warn("ナビ: ナビメッシュ「{}」はまだ焼いていません (「ナビ」タブの「焼く」)", v.name);
+        }
         if (!data) {
-            log::Warn("ナビ: ナビメッシュ「{}」を読めません: {}", v.name, why);
-            continue;
+            if (!v.volume.runtimeBake) continue;
+            data.emplace();  // (焼いた物が無い: 空から始めて、ゲームの中で焼く)
+            data->bounds = v.bounds;
+            const NavAgentType* t = settings ? FindAgentType(*settings, v.volume.agentType) : nullptr;
+            head.agentType = t ? t->id : 0;
+            head.fingerprint.clear();
         }
         Mesh m;
         m.flat = v.flat;
@@ -138,6 +226,9 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
         m.name = v.name;
         m.agentType = head.agentType;
         m.bounds = data->bounds;
+        m.runtimeBake = v.volume.runtimeBake;
+        m.streamRadius = std::max(0.f, std::isfinite(v.volume.streamRadius) ? v.volume.streamRadius : 0.f);
+        m.print = head.fingerprint;
         m.mesh = std::make_unique<navigation::NavMesh>();
         if (!m.mesh->Load(*data, &why)) {
             log::Warn("ナビ: ナビメッシュ「{}」を読めません: {}", v.name, why);
@@ -146,6 +237,7 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
         m.crowd = std::make_unique<navigation::NavCrowd>();
         if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, maxAgents, std::max(data->agent.radius, 0.05f))) m.crowd.reset();
         log::Info("ナビ: ナビメッシュ「{}」を読みました (区画 {}・多角形 {})", v.name, m.mesh->Tiles(), m.mesh->Polygons());
+        m.data = std::make_shared<const navigation::NavData>(std::move(*data));
         meshes_.push_back(std::move(m));
     }
 }
@@ -225,7 +317,9 @@ void NavWorld::Place(Agent& a, int entity, Vec3 at, const navigation::AgentParam
 
 void NavWorld::Step(game_production::SystemContext& ctx) {
     Scene& scene = ctx.scene;
+    Sync();  // (前の刻みの裏の群れの計算を待つ)
     if (!loaded_) Load(scene, ctx.assets);
+    SwapRebaked();
     Apply(scene);
     const NavSettings* settings = scene.Setting<NavSettings>();
     Worlds worlds = WorldsOf(scene);
@@ -235,6 +329,18 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         for (const auto& m : ctx.registry->Contributions<NavMoverInfo>(kNavMoverPoint)) movers.push_back(m.item);
     }
     std::stable_sort(movers.begin(), movers.end(), [](const NavMoverInfo* x, const NavMoverInfo* y) { return x->order < y->order; });
+
+    checkTimer_ += ctx.dt;
+    const bool check = checkTimer_ >= kCheckSeconds || !forced_.empty();
+    if (check) {
+        checkTimer_ = 0;
+        CheckRebakes(ctx, worlds);
+    }
+    if (stepped_) {  // (前の刻みで裏で進めた分を書く)
+        stepped_ = false;
+        WriteAgents(ctx, worlds);
+    }
+    if (check) Stream(scene, worlds);
 
     // 3: 動く者を群れに (今の位置・頼まれたこと・速さ)。
     std::unordered_set<int> seen;
@@ -323,11 +429,26 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
     ReadGrids(ctx, worlds);
     StepGridAgents(ctx, worlds);
 
-    // 4: 群れを進める。
+    // 4: 群れを進める。別のスレッドなら、次の刻みの始めに書く (1 刻みおくれ)。
+    std::vector<navigation::NavCrowd*> busy;
+    int walking = 0;
     for (Mesh& m : meshes_) {
-        if (m.crowd && m.agents > 0) m.crowd->Update(ctx.dt);
+        if (m.crowd && m.agents > 0) busy.push_back(m.crowd.get()), walking += m.agents;
     }
+    const int from = settings ? settings->crowdThreadFrom : 32;
+    if (from > 0 && walking >= from) {
+        if (!worker_) worker_ = std::make_unique<CrowdWorker>();
+        stepped_ = true;
+        worker_->Start(std::move(busy), ctx.dt);
+    } else {
+        for (navigation::NavCrowd* c : busy) c->Update(ctx.dt);
+        WriteAgents(ctx, worlds);
+    }
+}
 
+void NavWorld::WriteAgents(game_production::SystemContext& ctx, Worlds& worlds) {
+    Scene& scene = ctx.scene;
+    const std::string type = reflect::TypeOf<NavAgent>().name;
     // Transform に書く・着いた。
     for (auto& [id, a] : agents_) {
         if (a.index < 0) continue;
@@ -405,6 +526,119 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
             crowd.ClearTarget(a.index);
             if (ctx.events) ctx.events->push_back({id, kNavArrivedEvent, 0.0, std::string(), id});
         }
+    }
+}
+
+void NavWorld::SwapRebaked() {
+    for (auto it = rebakes_.begin(); it != rebakes_.end();) {
+        RebakeJob& job = **it;
+        if (!job.done.load()) {
+            ++it;
+            continue;
+        }
+        if (job.thread.joinable()) job.thread.join();
+        for (size_t i = 0; i < meshes_.size(); ++i) {
+            Mesh& m = meshes_[i];
+            if (m.volume != job.volume) continue;
+            std::string why = job.error;
+            auto mesh = std::make_unique<navigation::NavMesh>();
+            if (!job.ok || !mesh->Load(*job.result, &why)) {
+                log::Warn("ナビ: ナビメッシュ「{}」をゲームの中で焼けませんでした: {}", m.name, why);
+                break;
+            }
+            m.crowd.reset();  // (古い群れは古いメッシュを指す: 先に捨てる)
+            m.mesh = std::move(mesh);
+            m.data = job.result;
+            m.bounds = job.result->bounds;
+            m.agents = 0;
+            m.crowd = std::make_unique<navigation::NavCrowd>();
+            const int maxAgents = maxAgents_;
+            if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, maxAgents, std::max(job.result->agent.radius, 0.05f))) m.crowd.reset();
+            // この上にいた者・障害物は置き直す (行き先は覚えている)。扉と線の印もかけ直す。
+            for (auto& [id, a] : agents_) {
+                if (a.mesh == static_cast<int>(i)) a.mesh = a.index = -1, a.warnedOff = false;
+                a.pending = a.hasTarget && !a.stopped;
+            }
+            for (auto& [id, o] : obstacles_) {
+                std::erase_if(o.holes, [i](const auto& h) { return h.first == static_cast<int>(i); });
+                if (o.mesh == static_cast<int>(i)) o.mesh = o.index = -1;
+            }
+            doorsPrint_ = ~doorsPrint_;
+            log::Info("ナビ: ナビメッシュ「{}」をゲームの中で焼き直しました (区画 {} / {})", m.name, job.baked,
+                      static_cast<size_t>(job.result->tilesX) * static_cast<size_t>(job.result->tilesZ));
+            break;
+        }
+        it = rebakes_.erase(it);
+    }
+}
+
+void NavWorld::CheckRebakes(game_production::SystemContext& ctx, const Worlds& worlds) {
+    const std::vector<int> forced = std::move(forced_);
+    forced_.clear();
+    const NavSettings* settings = ctx.scene.Setting<NavSettings>();
+    if (!settings || !ctx.registry) return;
+    auto wanted = [&](const Mesh& m) {
+        return std::find(forced.begin(), forced.end(), 0) != forced.end() || std::find(forced.begin(), forced.end(), m.volume) != forced.end();
+    };
+    bool any = false;
+    for (const Mesh& m : meshes_) any = any || m.runtimeBake || wanted(m);
+    if (!any) return;
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
+    const std::vector<NavVolume> volumes = Volumes(ctx.scene, worlds);
+    for (Mesh& m : meshes_) {
+        const bool force = wanted(m);
+        if (!m.runtimeBake && !force) continue;
+        if (std::any_of(rebakes_.begin(), rebakes_.end(), [&](const auto& j) { return j->volume == m.volume; })) {
+            if (force) forced_.push_back(m.volume);  // (焼き終わってから)
+            continue;
+        }
+        const auto v = std::find_if(volumes.begin(), volumes.end(), [&](const NavVolume& x) { return x.entity == m.volume; });
+        if (v == volumes.end()) continue;
+        const NavAgentType* type = FindAgentType(*settings, v->volume.agentType);
+        if (!type) continue;
+        const std::string print = navigation::FingerprintText(Fingerprint(ctx.scene, worlds, *v, *type, sources, ctx.assets));
+        if (print == m.print && !force) continue;
+        auto input = std::make_shared<navigation::NavInput>();
+        if (!CollectInput(ctx.scene, worlds, *v, sources, ctx.assets, {}, *input)) continue;
+        navigation::BakeOptions options = BakeOptionsOf(*v, *type);
+        options.threads = 2;  // (ゲームを止めないように少しだけ)
+        auto job = std::make_unique<RebakeJob>();
+        job->volume = m.volume;
+        job->previous = m.data;
+        m.print = print;
+        RebakeJob* j = job.get();
+        job->thread = std::jthread([j, input, options](std::stop_token stop) mutable {
+            if (j->previous && !j->previous->prints.empty()) {
+                options.previous = j->previous.get();
+                options.bakedTiles = &j->baked;
+            }
+            j->ok = navigation::Bake(*input, options, stop, nullptr, *j->result, &j->error);
+            if (j->ok && !options.previous) j->baked = j->result->tilesX * j->result->tilesZ;
+            j->done = true;
+        });
+        rebakes_.push_back(std::move(job));
+    }
+}
+
+void NavWorld::Stream(Scene& scene, const Worlds& worlds) {
+    bool any = false;
+    for (const Mesh& m : meshes_) any = any || m.streamRadius > 0;
+    if (!any) return;
+    for (Mesh& m : meshes_) {
+        if (!(m.streamRadius > 0) || !m.data) continue;
+        std::vector<navigation::NavMesh::Center> centers;
+        for (const auto& [id, a] : agents_) {
+            if (a.flat != m.flat) continue;
+            centers.push_back({PositionOf(worlds, id), m.streamRadius});
+            if (a.hasTarget) centers.push_back({a.target, m.streamRadius});
+        }
+        game_production::ForEachComponent(scene, reflect::TypeOf<NavCenter>().name, [&](SceneEntity& e, Component& c) {
+            if (IsFlat(e) != m.flat) return;
+            const float r = static_cast<const NavCenter*>(c.value.Get())->radius;
+            centers.push_back({PositionOf(worlds, e.data.id), r > 0 ? r : m.streamRadius});
+        });
+        m.mesh->Stream(*m.data, centers, m.streamRadius);
     }
 }
 
@@ -598,6 +832,7 @@ void NavWorld::SetSpeed(int entity, float speed) {
 }
 
 bool NavWorld::Warp(Scene& scene, int entity, Vec3 position) {
+    Sync();
     SceneEntity* e = scene.Find(entity);
     if (!e) return false;
     const bool flat = IsFlat(*e);

@@ -9,6 +9,7 @@
 
 #include "rm_engine/game_x_navigation/runtime/Components.h"
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
+#include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/Query.h"
 
 #include <bitset>
@@ -65,6 +66,8 @@ struct NavVolume {
     bool flat = false;             // 2D (ナビメッシュ 2D)
     bool tiles = true;             // 2D: タイルを壁にする
 };
+// 焼く設定 (「ナビ」タブもゲームの中の焼き直しも同じ物で焼く)。
+navigation::BakeOptions BakeOptionsOf(const NavVolume& v, const NavAgentType& type);
 std::vector<NavVolume> Volumes(const game_production::Scene& scene, const Worlds& worlds);
 std::optional<NavVolume> FindVolume(const game_production::Scene& scene, const Worlds& worlds, int entity);
 

@@ -213,5 +213,14 @@
   "ルートモーションで歩く": "Walk with root motion",
   "ナビは位置を書かず、道と欲しい速さだけ出します。アニメーターが「パラメーターの送り手」の「ナビ: 欲しい速さ」で歩きを選び、クリップの根の動き (ルートモーション) で動かします": "Navigation doesn't move it; it only gives the path and the wanted speed. The Animator picks the walk with the \"Nav: desired speed\" parameter feed and moves it with the clip's root motion",
   "向きはナビが回す": "Navigation turns it",
-  "欲しい速さの向きへ、回る速さで体を回します。切ると回しません (向きの差で回るクリップを使うとき)": "Turn the body toward the wanted velocity at the turn speed. Turn off when you use turning clips driven by the heading difference"
+  "欲しい速さの向きへ、回る速さで体を回します。切ると回しません (向きの差で回るクリップを使うとき)": "Turn the body toward the wanted velocity at the turn speed. Turn off when you use turning clips driven by the heading difference",
+  "群れを別のスレッドにする人数": "Agents before the crowd uses a thread",
+  "動く者がこの数以上いるとき、群れ (よけ方) の計算を裏のスレッドでします。何百人でもゲームが重くなりにくい (動く者の位置は 1 刻みおくれて出ます)。0: しない": "With at least this many agents, the crowd (avoidance) is computed on a background thread, so hundreds of agents slow the game less (positions appear one step later). 0: never",
+  "ゲームの中で焼き直す": "Rebake in the game",
+  "ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます": "When shapes (tiles, colliders, object positions) change in the game, rebake only the changed tiles on a background thread and swap them in. Bakes at the start even if nothing was baked",
+  "遠い区画を捨てる半径 (m)": "Unload tiles farther than (m)",
+  "動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)": "Unload tiles farther than this from agents, their destinations and \"Nav center\" objects to make path finding and memory lighter. 0: keep everything (no effect with moving obstacles)",
+  "ナビの中心": "Nav center",
+  "残す半径 (m)": "Keep radius (m)",
+  "0: 範囲の「遠い区画を捨てる半径」": "0: the volume's \"Unload tiles farther than\""
 }

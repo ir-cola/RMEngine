@@ -255,6 +255,14 @@ const NavAreaKind* FindAreaKind(const NavSettings& s, int id) {
     return nullptr;
 }
 
+navigation::BakeOptions BakeOptionsOf(const NavVolume& v, const NavAgentType& type) {
+    navigation::BakeOptions o;
+    o.agent = AgentFor(type, v.flat);
+    o.bounds = v.bounds;
+    o.obstacles = v.volume.obstacles;
+    return o;
+}
+
 navigation::NavAgent AgentFor(const NavAgentType& t, bool flat) {
     navigation::NavAgent a = AgentOf(t);
     if (flat) a.height = 1.f, a.maxClimb = 0.1f, a.maxSlope = 45.f;  // (平らな地図: 半径と細かさだけが効く)
@@ -329,6 +337,8 @@ std::vector<NavVolume> Volumes(const Scene& scene, const Worlds& worlds) {
             nv.volume.colliders = f->colliders;
             nv.volume.baked = f->baked;
             nv.volume.autoBake = f->autoBake;
+            nv.volume.runtimeBake = f->runtimeBake;
+            nv.volume.streamRadius = f->streamRadius;
             nv.bounds = Empty();
             const space3d::Mat4 world = WorldOf(worlds, e.data.id);
             const float hx = std::fabs(f->size.x) * 0.5f, hy = std::fabs(f->size.y) * 0.5f;

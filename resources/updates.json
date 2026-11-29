@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.55",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "ナビメッシュをゲームの中で焼き直せるように (範囲の「ゲームの中で焼き直す」と rm::Nav::Rebake): 壁を壊したり地図を作ったりしても、裏で変わった区画だけ焼いて差し替えます",
+          "en": "The navmesh can now be rebaked in the game (\"Rebake in the game\" on a volume, or rm::Nav::Rebake): break walls or build maps, and only the changed tiles are baked in the background and swapped in"
+        },
+        {
+          "ja": "広いマップでは「遠い区画を捨てる半径」で、動く者と「ナビの中心」のまわりだけを残せます。動く者が多いときは群れの計算を裏のスレッドで",
+          "en": "On large maps, \"Unload tiles farther than\" keeps only the tiles around agents and \"Nav center\" objects. With many agents, the crowd is computed on a background thread"
+        }
+      ]
+    },
+    {
       "version": "0.0.54",
       "date": "2026-11-29",
       "items": [
