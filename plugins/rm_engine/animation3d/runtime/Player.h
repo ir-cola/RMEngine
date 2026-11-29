@@ -34,6 +34,7 @@ namespace rm::animation3d {
 class Player {
 public:
     float speed = 1.f;  // 負: 逆再生
+    float paceScale = 1.f;  // 速さを合わせる (アニメーター): speed に掛ける
     bool loop = true;
     // ルートモーションを使うクリップの姿勢から、根の動きを消す (外すと、根はクリップどおりに動いて見える)。
     bool stripRoot = true;
@@ -89,6 +90,8 @@ public:
     // クリップ `clip` の根の骨の番号 (使わない・無い: -1) と、1 回で動く分 (RootTotals)。
     int RootBoneOf(int clip) const;
     RootDelta RootTotalsOf(int clip) const;
+    // 今のクリップ (混ぜているときは重みで) の 1 秒あたりの横の距離 (モデルの単位。根の動きを使わないクリップ: 0)。
+    float NaturalSpeed() const;
 
     int ClipIndex() const { return clip_; }  // -1: 止まっている
     float Time() const { return time_; }

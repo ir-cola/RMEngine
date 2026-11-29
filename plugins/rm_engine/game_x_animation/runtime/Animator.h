@@ -48,6 +48,8 @@ struct Animator {
     bool playOnStart = true;
     RM_PROPERTY(Edit, Label="ルートモーション", Tooltip="クリップの根の骨の動き (モデルのインスペクターの「クリップとイベント」で、クリップごとに「使う」を入れたもの) をどうするか。動かす: エンティティが動きます (物理のキャラクターがあれば、その速さになります。動かすクリップに重みがある間は、スクリプトの Character::Move より強い)。その場で: 動きを捨てます。スクリプトに渡す: 動かさず、スクリプトの RootDelta / RootTurn で読めます")
     RootMotionUse rootMotion = RootMotionUse::Move;
+    RM_PROPERTY(Edit, Label="速さを合わせる", Tooltip="実際に動いた速さに合わせて再生の速さを変え、足がすべるのを減らします。クリップの 1 秒あたりの距離は、モデルの「クリップとイベント」でルートモーションの「使う」を入れたものから測ります (0.25〜3 倍)", ShowIf="rootMotion=InPlace|Script")
+    bool matchSpeed = false;
     RM_PROPERTY(Edit, Label="遠いと間引く", Tooltip="画面の上で小さい (遠い) とき、姿勢を作るのを 2 フレーム / 4 フレームに 1 回にします (数百体のときに速く。間は前の姿勢のまま)")
     bool thinOut = true;
     RM_PROPERTY(Edit, Label="見えないとき", Tooltip="カメラに映らないとき。時間だけ進める: 時刻・ルール・イベント・ルートモーションは進め、姿勢・IK・揺れは作りません (ゲームの動きは見え方で変わりません)。全部計算: いつも姿勢も作ります")

@@ -68,6 +68,10 @@ struct AnimatorRun : animation::RulesRun {
     float rootDt = 0;             // ... その秒数
     bool rootMoved = false;       // 前のフレームに動かした (止まったら 1 度だけ 0 を渡す)
     float rootTravel = 0;         // 動かした横の距離の合計 (システム。1 度だけ知らせる)
+    // 速さを合わせる: 前のフレームの位置 (ワールド) と、ならした横の速さ。
+    Vec3 lastPosition{0, 0, 0};
+    float measuredSpeed = 0;
+    bool measured = false;
     bool toldRoot = false;
     // スクリプトの SetLayerWeight (レイヤーの名前 → 重み。ルールの重みより強い。消すと元に戻る)。
     std::vector<std::pair<std::string, float>> layerWeights;

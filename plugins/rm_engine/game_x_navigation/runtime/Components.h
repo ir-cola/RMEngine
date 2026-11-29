@@ -187,6 +187,10 @@ struct NavAgent {
     RM_PROPERTY(Edit, Label="よける優先度", Tooltip="0〜99。小さいほど道をゆずられ (まっすぐ進み)、大きいほどよく道をゆずります", Min=0, Max=99)
     int priority = 50;
     RM_PROPERTY(Edit, Label="2D で向きを回す", Tooltip="2D のとき、進む向きへ回します (右 (+X) が前の絵で)。切ると向きを変えません") bool face2D = false;
+    RM_PROPERTY(Edit, Label="ルートモーションで歩く", Tooltip="ナビは位置を書かず、道と欲しい速さだけ出します。アニメーターが「パラメーターの送り手」の「ナビ: 欲しい速さ」で歩きを選び、クリップの根の動き (ルートモーション) で動かします")
+    bool rootMotion = false;
+    RM_PROPERTY(Edit, Label="向きはナビが回す", Tooltip="欲しい速さの向きへ、回る速さで体を回します。切ると回しません (向きの差で回るクリップを使うとき)", ShowIf="rootMotion")
+    bool rootTurnByNav = true;
 };
 
 RM_ENUM(Label="マス目の向き")

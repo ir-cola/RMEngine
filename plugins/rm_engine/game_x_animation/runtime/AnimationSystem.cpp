@@ -83,6 +83,28 @@ const game_x_3d::MeshRenderer* MeshOn(const SceneEntity& e) {
     return c && c->Known() ? static_cast<const game_x_3d::MeshRenderer*>(c->value.Get()) : nullptr;
 }
 
+// 速さを合わせる (docs/NAVIGATION.md 17 章・ANIMATION.md 7-6 の案 A): 前のフレームから実際に動いた横の速さと、
+// クリップの根の 1 秒あたりの距離の比を再生の速さに掛ける (動かすのはナビ・物理・スクリプトなど)。
+void MatchSpeed(game_production::SystemContext& ctx, const SceneEntity& e, const Animator& a, AnimatorRun& run) {
+    run.player.paceScale = 1.f;
+    if (!a.matchSpeed || a.rootMotion == RootMotionUse::Move) {
+        run.measured = false;
+        return;
+    }
+    const space3d::Mat4 world = game_x_3d::WorldMatrixOf(ctx.scene, e.data.id);
+    const Vec3 at{world.m[3][0], world.m[3][1], world.m[3][2]};
+    if (run.measured && ctx.dt > 0) {
+        const float now = std::hypot(at.x - run.lastPosition.x, at.z - run.lastPosition.z) / ctx.dt;
+        run.measuredSpeed += (now - run.measuredSpeed) * std::min(1.f, ctx.dt * 12.f);
+    } else {
+        run.measuredSpeed = 0;
+    }
+    run.lastPosition = at;
+    run.measured = true;
+    const float size = std::sqrt(world.m[0][0] * world.m[0][0] + world.m[0][1] * world.m[0][1] + world.m[0][2] * world.m[0][2]);
+    run.player.paceScale = PaceFor(run.measuredSpeed, run.player.NaturalSpeed() * size);
+}
+
 // ルートモーション (docs/ANIMATION.md 7-1): 根が動いた分をワールドにし、「動かす」なら行き先 (物理のキャラクター:
 // 口 root_motion) に渡すか、Transform の位置に足す。回転はいつも Transform に書く。
 void ApplyRootMotion(game_production::SystemContext& ctx, SceneEntity& e, const Animator& a, AnimatorRun& run) {
@@ -119,6 +141,11 @@ void ApplyRootMotion(game_production::SystemContext& ctx, SceneEntity& e, const 
 }
 
 }  // namespace
+
+float PaceFor(float actual, float natural) {
+    if (!std::isfinite(actual) || !std::isfinite(natural) || natural < 0.05f || actual < 0.05f) return 1.f;
+    return std::clamp(actual / natural, 0.25f, 3.f);
+}
 
 bool DrivenByRootMotion(const game_production::Scene& scene, int entity) {
     const SceneEntity* e = scene.Find(entity);
@@ -217,6 +244,7 @@ void RunAnimation(game_production::SystemContext& ctx) {
             }
         }
         StepAnimatorRules(run, a, ctx.dt);
+        MatchSpeed(ctx, e, a, run);
         // 遠い・見えない物 (段階 7): 画面が前のフレームに知らせた大きさで、このフレームに姿勢を作るか決める。
         if (run.sightReports > 0) run.screen = run.sightMax;
         run.sightMax = 0;

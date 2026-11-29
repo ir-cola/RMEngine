@@ -25,6 +25,7 @@
 #include "rm_engine/navigation_x_3d/runtime/Register.h"
 #include "rm_engine/navigation_x_animation/runtime/Register.h"
 #include "rm_engine/game_x_animation/runtime/ParamFeed.h"
+#include "rm_engine/game_x_animation/runtime/RootMotionSink.h"
 #include "rm_engine/navigation_x_physics/runtime/Register.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -1132,4 +1133,39 @@ RM_TEST(NavFingerprintIgnoresDoorsAndLinkSwitches) {
     const uint64_t moved = print();
     static_cast<NavMeshVolume*>(play.scene.Find(play.volume)->FindComponent(reflect::TypeOf<NavMeshVolume>().name)->value.Get())->obstacles = true;
     CHECK(print() != moved);
+}
+
+// --- 段階 7: ルートモーションで歩く -------------------------------------------------------------------
+RM_TEST(NavRootMotionAgentOnlyGivesTheWantedSpeed) {
+    NavPlay play;
+    auto& c = *static_cast<game_x_navigation::NavAgent*>(play.scene.Find(play.agent)->FindComponent(reflect::TypeOf<game_x_navigation::NavAgent>().name)->value.Get());
+    c.rootMotion = true;
+    play.Step(1);
+    NavWorldOf(play.scene).SetDestination(play.agent, {-5, 0, 8});  // +Z へ
+    const Vec3 start = play.Position();
+    play.Step(60);
+    CHECK(Near(play.Position().x, start.x) && Near(play.Position().z, start.z));  // ナビは位置を書かない
+    const NavWorld::Agent* a = FindNavWorld(play.scene)->FindAgent(play.agent);
+    CHECK(a && a->view.desired.z > 1.f && a->hasTarget);
+    // 向きは欲しい速さの向き (+Z) へ回る。
+    const auto rot = [&] { return static_cast<space3d::Transform*>(play.scene.Find(play.agent)->FindComponent(reflect::TypeOf<space3d::Transform>().name)->value.Get()); };
+    CHECK(std::fabs(rot()->rotation.y) < 20.f);
+    // 「向きはナビが回す」を切ると回さない。
+    c.rootTurnByNav = false;
+    rot()->rotation.y = 90;
+    play.Step(30);
+    CHECK(Near(rot()->rotation.y, 90));
+    // アニメーションが動かした分 (ここでは手で) は、道を保って読む。
+    rot()->position.z += 1;
+    play.Step(1);
+    a = FindNavWorld(play.scene)->FindAgent(play.agent);
+    CHECK(a && Near(a->view.position.z, rot()->position.z, 0.1f) && a->hasTarget);
+}
+
+RM_TEST(NavAnimatorPaceMatchesTheSpeed) {
+    CHECK(game_x_animation::PaceFor(2.f, 1.f) == 2.f);
+    CHECK(game_x_animation::PaceFor(0.5f, 1.f) == 0.5f);
+    CHECK(game_x_animation::PaceFor(10.f, 1.f) == 3.f);
+    CHECK(game_x_animation::PaceFor(0.2f, 1.f) == 0.25f);
+    CHECK(game_x_animation::PaceFor(0.f, 1.f) == 1.f && game_x_animation::PaceFor(2.f, 0.f) == 1.f);
 }

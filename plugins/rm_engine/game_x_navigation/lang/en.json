@@ -209,5 +209,9 @@
   "16 方向": "16 directions",
   "速さ (マス/秒)": "Speed (cells/s)",
   "進む向き": "Directions",
-  "4 / 8 / 16 方向。斜めでも壁の角はすり抜けません": "4, 8 or 16 directions. Diagonals never cut through wall corners"
+  "4 / 8 / 16 方向。斜めでも壁の角はすり抜けません": "4, 8 or 16 directions. Diagonals never cut through wall corners",
+  "ルートモーションで歩く": "Walk with root motion",
+  "ナビは位置を書かず、道と欲しい速さだけ出します。アニメーターが「パラメーターの送り手」の「ナビ: 欲しい速さ」で歩きを選び、クリップの根の動き (ルートモーション) で動かします": "Navigation doesn't move it; it only gives the path and the wanted speed. The Animator picks the walk with the \"Nav: desired speed\" parameter feed and moves it with the clip's root motion",
+  "向きはナビが回す": "Navigation turns it",
+  "欲しい速さの向きへ、回る速さで体を回します。切ると回しません (向きの差で回るクリップを使うとき)": "Turn the body toward the wanted velocity at the turn speed. Turn off when you use turning clips driven by the heading difference"
 }

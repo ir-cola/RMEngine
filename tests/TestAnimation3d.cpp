@@ -713,6 +713,21 @@ RM_TEST(Anim3d_PlayerRootMotion) {
     // 時間のつまみは動かさない
     p.SetTime(0.9f);
     CHECK(NearDelta(p.RootStep(), {}));
+    // 速さを合わせる (アニメーター): クリップの速さと、倍率をかけた進み。
+    p.Play(0);
+    CHECK(Near(p.NaturalSpeed(), 1.f));
+    p.paceScale = 2.f;
+    p.Tick(0.25f);
+    CHECK(NearDelta(p.RootStep(), {{0, 0, 0.5f}, 0}));
+    p.paceScale = 1.f;
+    {
+        const Player::Motion half[] = {{0, 1}, {1, 1}};
+        p.SetBlend(half);
+        CHECK(Near(p.NaturalSpeed(), 2.f));
+        p.SetBlend({});
+    }
+    p.Play(2);
+    CHECK(p.NaturalSpeed() == 0);  // (根の動きを使わないクリップ)
     // 混ぜる: 歩く (1 m/s) と走る (3 m/s) を半分ずつ → 2 m/s (足をそろえる: 割合は混ぜた長さで進む)
     const Player::Motion mix[] = {{0, 1}, {1, 1}};
     p.Play(0);

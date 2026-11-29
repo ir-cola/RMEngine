@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.54",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "ナビの動く者に「ルートモーションで歩く」: ナビは道と欲しい速さだけを出し、アニメーションのクリップの動きで歩きます (歩き始めで飛びません)",
+          "en": "Nav agents can now walk with root motion: navigation only gives the path and wanted speed, and the animation clip moves the body (no jump when starting to walk)"
+        },
+        {
+          "ja": "アニメーターに「速さを合わせる」: 実際に動いた速さに合わせて再生の速さを変え、足がすべるのを減らします",
+          "en": "The Animator gains \"Match speed\": playback speed follows how fast the entity actually moves, so feet slide less"
+        }
+      ]
+    },
+    {
       "version": "0.0.53",
       "date": "2026-11-29",
       "items": [

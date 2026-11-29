@@ -38,6 +38,10 @@ struct RootMotionSinkInfo {
 // クリップのどれかが「使う」)。ナビの動かし方が使う (上の決まり)。
 bool DrivenByRootMotion(const game_production::Scene& scene, int entity);
 
+// 速さを合わせる (純粋): 実際の速さ `actual` とクリップの速さ `natural` (m/s) から再生の速さの倍率。
+// クリップが動かない (natural がほぼ 0) か、ほぼ止まっているときは 1。
+float PaceFor(float actual, float natural);
+
 // ルートモーションを足した後の Transform (純粋。tests/TestGameAnimation.cpp。AttachedTransform と同じ形):
 // ワールドで `worldMove` だけ動かし (writePosition が false なら位置はそのまま)、自分の Y のまわりに
 // `turnRadians` 回す。`parentWorld` はそのエンティティの親のワールド行列。大きさはそのまま。

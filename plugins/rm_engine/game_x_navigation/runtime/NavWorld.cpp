@@ -247,12 +247,19 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         const Vec3 at = PositionOf(worlds, id);
         Agent& a = agents_[id];
         if (const bool flat = IsFlat(e); flat != a.flat) a.flat = flat, a.index = -1;
-        // 動かす人は 1 人だけ: order の小さい持ち主 (いなければナビが Transform を)。
+        // 動かす人は 1 人だけ: order の小さい持ち主 (いなければナビが Transform を)。「ルートモーションで歩く」の物は
+        // アニメーションが動かす (止まっている間もナビは位置を書かない: 歩き始めで飛ばない)。
+        static const NavMoverInfo kRootWalk{.order = -100, .turns = true};
+        static const NavMoverInfo kRootWalkTurned{.order = -100, .turns = false};
         a.mover = nullptr;
-        for (const NavMoverInfo* m : movers) {
-            if (m->owns && m->owns(scene, id)) {
-                a.mover = m;
-                break;
+        if (c.rootMotion) {
+            a.mover = c.rootTurnByNav ? &kRootWalkTurned : &kRootWalk;
+        } else {
+            for (const NavMoverInfo* m : movers) {
+                if (m->owns && m->owns(scene, id)) {
+                    a.mover = m;
+                    break;
+                }
             }
         }
         if (a.mover && a.mover != a.noted && a.mover->note) log::Info("ナビ: {}", std::vformat(a.mover->note, std::make_format_args(e.data.name)));
@@ -334,7 +341,7 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         const Component* comp = e->FindComponent(type);
         const NavAgent* c = comp && comp->Known() ? static_cast<const NavAgent*>(comp->value.Get()) : nullptr;
         if (a.flat) {
-            const Vec3 v = a.view.velocity;
+            const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
             if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});
             if (a.view.onMesh && !(a.mover && a.mover->turns)) {
                 const Vec2 at = a.mover ? FromNav(PositionOf(worlds, id)) : FromNav(a.view.position);
@@ -371,7 +378,8 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
                 shown.y += JumpLift(a.crossing->height, a.crossing->seconds / a.crossing->duration);
             }
         }
-        const Vec3 v = a.view.velocity;
+        // 向きを決める速さ: ルートモーションで歩くときは欲しい速さ (立ち止まっている間も、行きたい向きへ回る)。
+        const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
         if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});  // (キャラクター: その速さで歩く。ルートモーション: 何もしない)
         if (space3d::Transform* t = TransformOf(*e); t && a.view.onMesh && !(a.mover && a.mover->turns)) {
             const auto up = worlds.find(e->data.parent);
