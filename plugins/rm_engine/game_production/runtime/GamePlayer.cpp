@@ -81,6 +81,10 @@ public:
             return slot ? &*slot : nullptr;
         };
         world_.asset = [this](const AssetRef& ref) { return ReadAsset(ref); };
+        world_.dataFile = [this](const std::string& path) {
+            std::string err;
+            return host_.Read(path, &err);
+        };
         // グローバル変数は 初めの値 で (ゲーム全体: 切り替えたシーンも引き継ぐ)。rm::Save は
         // %LOCALAPPDATA%\<exe name>\Saves に書く。
         {

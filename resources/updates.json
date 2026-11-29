@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.57",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "とても大きなマップ: グリッドの「区画を外のファイルに出す」を入れると、区画が SceneData の小さなファイルに分かれ、書き出したゲームはカメラと動く物のまわりだけを読みます",
+          "en": "Very large maps: turn on Keep chunks in separate files on the grid and chunks are split into small files under SceneData; the exported game reads only around the camera and moving things"
+        },
+        {
+          "ja": "大きく縮めて見るとき、タイルは何マスかおきに描くので軽くなりました",
+          "en": "Zoomed far out, tiles are drawn every few cells, so it stays light"
+        }
+      ]
+    },
+    {
       "version": "0.0.56",
       "date": "2026-11-29",
       "items": [

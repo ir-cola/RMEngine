@@ -147,6 +147,10 @@ bool MakeRequest(const GameExportInput& in, const std::vector<ExportAsset>& asse
     auto has = [&](const std::string& path) {
         return std::any_of(out.files.begin(), out.files.end(), [&](const pak::Entry& e) { return e.path == path; });
     };
+    for (const auto& [path, bytes] : in.sceneData) {
+        if (!editor::exporter::PortablePath(path)) return fail(editor::TrU8F("シーンのファイルがプロジェクトの外にあります: {}", path));
+        if (!has(path)) out.files.push_back({path, bytes});
+    }
     // アセット: それぞれを受け取る最初のベイカーがゲーム自身の形に焼く。なければファイルのまま。
     json::Value map = json::Value::MakeObject();
     for (const ExportAsset& a : assets) {

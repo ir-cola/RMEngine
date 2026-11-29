@@ -26,11 +26,21 @@ enum class TileShape {
     RM_ITEM(Label="四角") Square,
 };
 
+// 外のファイルに出した区画 1 つ (TileStream.h): 場所と中身の指紋。
+RM_STRUCT()
+struct TileChunkRef {
+    RM_PROPERTY() int x = 0;
+    RM_PROPERTY() int y = 0;
+    RM_PROPERTY() std::string hash;
+};
+
 RM_STRUCT(Label="タイルのグリッド")
 struct TileGrid {
     RM_PROPERTY(Edit, Label="マスの大きさ", Tooltip="1 マスの幅と高さ (単位。1 単位 = 物理の 1 m)。子のタイルの層は全部このマス目に乗ります", Min=0.001, Max=100000)
     Vec2 cellSize{1, 1};
     RM_PROPERTY(Edit, Label="形", Tooltip="マスの形 (今は四角だけ。アイソメ・六角は後で足します)") TileShape shape = TileShape::Square;
+    RM_PROPERTY(Edit, Label="区画を外のファイルに出す", Tooltip="とても大きなマップ用: 保存すると区画を SceneData の小さなファイルに分け、書き出したゲームはカメラと動く物のまわりの区画だけを読みます")
+    bool externalData = false;
 };
 
 RM_STRUCT(Label="タイルの層")
@@ -43,6 +53,9 @@ struct TileLayer {
     RM_PROPERTY(Edit, Label="当たりを作る", Tooltip="タイルセットで当たりの形を決めたタイルが、物理で当たります (プラグイン「物理」があるとき)。外すと絵だけ") bool collision = true;
     RM_PROPERTY() int chunk = tilemap::kChunkSize;  // 区画の一辺 (読むときは今の大きさに詰め直す)
     RM_PROPERTY() std::vector<tilemap::TileChunk> chunks;  // 塗ったマス (シーンビューの塗る道具で変える)
+    // 外のファイルに出した区画 (書き出したゲーム。エディターでは開くと chunks に戻るので、ふだんは空)。
+    RM_PROPERTY() std::string externalFolder;
+    RM_PROPERTY() std::vector<TileChunkRef> external;
 };
 
 // エンティティ `entity` から親を順にたどって一番近いグリッドのマスの大きさ (無ければ 1 x 1)。

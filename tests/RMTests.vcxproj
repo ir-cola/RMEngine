@@ -202,6 +202,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Systems.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Prefab.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\SceneFile.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\SceneData.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\SceneRecord.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Globals.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\WorldSave.cpp" />
@@ -293,6 +294,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\ScriptTilemap.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileSave.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileStream.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\World2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_tilemap\</ObjectFileName>

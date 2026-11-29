@@ -46,6 +46,8 @@ struct GameExportInput {
     // シーン: プロジェクトのフォルダからのパス ("Assets/Scenes/Main.rmscene") とファイルの中身を、
     // 一覧の順に (ScenesForExport)。ゲームは `first` から始まる。
     std::vector<std::pair<std::string, std::string>> scenes;
+    // シーンの外のファイル (SceneData/…: runtime/SceneData.h) のパスと中身。同じパスで入れる。
+    std::vector<std::pair<std::string, std::string>> sceneData;
     size_t first = 0;
     AssetRef icon;
     std::vector<PluginId> plugins;          // ExportPlugins の順

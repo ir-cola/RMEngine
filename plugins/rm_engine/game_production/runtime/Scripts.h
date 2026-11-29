@@ -160,6 +160,8 @@ struct ScriptWorld {
     // アセットの中身 (ホストのもの: エディターは今の内容、ゲームは .rmpak)。プラグインの API が読む
     // (タイルセット …)。空: 読めない。
     std::function<std::optional<std::string>(const AssetRef&)> asset;
+    // 書き出したゲームの中のファイルをパスで (SceneData/… の区画。エディターの Play では空: 全部読んである)。
+    std::function<std::optional<std::string>(const std::string& path)> dataFile;
     // ゲームが Play される間にプラグインが持つもの (音 ...: PlayServices.h)。ホストのもの。無いとき
     // (テスト) は null: それを使う部品は何もしない。
     PlayServices* services = nullptr;

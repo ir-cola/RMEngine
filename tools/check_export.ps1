@@ -511,7 +511,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     # 区画 (0, 0) の下の 2 行: 草 (絵の元 1 の 0 列 0 行 = 65536) と土 (1 列 = 65537)。区画 (-1, 0) にも草を 1 行。
     $grid = [ordered]@{ id = $id; parent = 0; name = 'Tilemap'; active = $true; components = @(
         [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-8, -4) } },
-        [ordered]@{ type = 'rm::game_x_tilemap::TileGrid'; data = [ordered]@{ cellSize = @(1, 1) } }) }
+        [ordered]@{ type = 'rm::game_x_tilemap::TileGrid'; data = [ordered]@{ cellSize = @(1, 1); externalData = $true } }) }
     $layer = [ordered]@{ id = $id + 1; parent = $id; name = 'Ground'; active = $true; components = @(
         [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{} },
         [ordered]@{ type = 'rm::game_x_tilemap::TileLayer'; data = [ordered]@{ tileset = $setGuid; chunk = 32; chunks = @(
@@ -543,14 +543,16 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $readSet = $gameLog -match "タイルの層: タイルセット \($setGuid\) を読みました \(絵の元 1 枚\)"
         $readImage = $gameLog -match "画像を読みました: $imageGuid \(64 x 48・くっきり"
         $gridRead = $gameLog -match 'ナビ: マス目を読みました \(1 個'
-        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided -or -not $gridRead) {
-            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たり・ナビのマス目を読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided・マス目 $gridRead)"
+        # 段階 6: 区画は SceneData のファイルに出て .rmpak に入り、ゲームはまわりの区画だけを読む。
+        $streamed = $gameLog -match 'タイル: 外のファイルから区画を 2 個読みました'
+        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided -or -not $gridRead -or -not $streamed) {
+            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たり・ナビのマス目・外の区画を読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided・マス目 $gridRead・区画 $streamed)"
             $gameLog -split "`n" | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++
         } else {
             $size = [Math]::Round($exe[0].Length / 1KB)
             $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB)
-            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、2 つの区画の当たりが物理の動かない形になり、ナビのマス目ができました"
+            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、外のファイルに出した 2 つの区画を読んで当たりが物理の動かない形になり、ナビのマス目ができました"
         }
     }
 }

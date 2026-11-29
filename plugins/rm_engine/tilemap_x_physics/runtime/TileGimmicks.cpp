@@ -7,6 +7,7 @@
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_x_2d/runtime/ScriptTransform2D.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
+#include "rm_engine/game_x_tilemap/runtime/TileStream.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/tilemap/runtime/TileCell.h"
@@ -45,7 +46,7 @@ void SetCellValue(game_x_tilemap::TileLayer& layer, Cell c, TileValue v) {
     cells[static_cast<size_t>(tilemap::IndexInChunk(c))] = v;
     bool empty = true;
     for (const TileValue x : cells) empty = empty && tilemap::IsEmpty(x);
-    tilemap::SetChunkCells(layer.chunks, k.x, k.y, empty ? std::string() : paint::EncodeRuns(std::span<const TileValue>(cells)));
+    game_x_tilemap::SetLayerChunk(layer, k.x, k.y, empty ? std::string() : paint::EncodeRuns(std::span<const TileValue>(cells)));
 }
 
 // 中身の Prefab をワールドの点 `at` に作る。

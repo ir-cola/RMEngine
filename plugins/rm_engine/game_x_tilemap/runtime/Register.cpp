@@ -4,6 +4,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_x_tilemap/runtime/ScriptTilemap.h"
 #include "rm_engine/game_x_tilemap/runtime/TileSave.h"
+#include "rm_engine/game_x_tilemap/runtime/TileStream.h"
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "rm_engine/game_x_tilemap/runtime/TileDraw.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
@@ -23,6 +24,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // スクリプトの RMTilemap.h と、世界のセーブの変えた区画。
     registry.Contribute(game_production::kScriptApiPoint, ScriptTilemapPart());
     registry.Contribute(game_production::kWorldSavePartPoint, TileSavePart());
+    // とても大きなマップ: 区画を外のファイルに出し、ゲームはまわりだけ読む (物理より前の固定の刻みで)。
+    registry.Contribute(game_production::kSceneDataPoint, TileSceneData());
+    static const game_production::SystemInfo kStream{"タイルの区画の読み込み", game_production::SystemPhase::Fixed, -10, &RunTileStream};
+    registry.Contribute(game_production::kSystemPoint, kStream);
 }
 
 }  // namespace rm::game_x_tilemap

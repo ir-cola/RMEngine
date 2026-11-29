@@ -898,6 +898,13 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **特別な床** — `CharacterContactListener` の `OnAdjustBodyVelocity` で表面の速さを足す (ベルトコンベアー)、`OnContactValidate` で足元より下の面だけ認める (すり抜け床)、`OnContactAdded` で仕掛けを知らせる。天井に当たった印を覚えて上向きの速さを 0 にする
 - **どこ** — `physics/runtime/PhysicsWorld.cpp` (`CharacterSurfaces`・`StepCharacters`)
 
+### とても大きなマップ: シーンの外のファイル・ゲームの流し読み・間引いて描く (2026-11-29)
+
+- **外のファイル** — 大きなマップの区画は 1 つのファイルにすると重く、GitHub の差分も読めないので、区画ごとの小さなファイル (`SceneData/…`) に分け、シーンには場所と中身の指紋の一覧だけを持つ。ゲーム制作に口 `scene_data` (保存で抜く・開くと戻す・書き出しの一覧) を作った。書き込みは今の保存の道 (1 ファイルずつ原子的に)、使わなくなったファイルは保存の後に消す
+- **流し読み (streaming)** — 書き出したゲームは区画を戻さず、固定の刻みのシステムがカメラ (半径 3 区画) と動く物 (半径 1 区画) のまわりを読み、遠ざかって変えていない区画は手放す (1 区画の余裕で、境目の行き来で読み直し続けない)。描画・当たり・ナビ・セーブは読んである区画だけを見るので、どれも大きさに比例しなくなる
+- **間引いて描く (LOD)** — 1 マスが画面で 2 DIP より小さいときは 2・4・8… マスおきに大きく描く。描く数が画面の大きさで決まる
+- **どこ** — `game_production/runtime/SceneData.*`・`game_x_tilemap/runtime/TileStream.*`・`TileDraw.cpp`、`tests/TestTilemap.cpp`
+
 ## 9. これから使う予定の技術
 
 設計書 (`TestEngine/docs/RME_PLATFORM.md` など) で決めてあるもの。使い始めたら上の章へ移す。
@@ -1480,6 +1487,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 | 2026-11-29 | 動くタイル (スプライトの束の SetSprites)・Play の写しに置く・区画の指紋 (FNV-1a) で変えた所だけのセーブ (口 world_save_part) |
 | 2026-11-29 | すり抜け床 (Jolt の OnContactValidate)・ベルトコンベアー (表面の速さ)・仕掛けの知らせ (触れた点・向き・速さ) |
 | 2026-11-29 | 2D のキャラクター (CharacterVirtual を平面に・CharacterContactListener) |
+| 2026-11-29 | 大きなマップ: シーンの外のファイル (口 scene_data)・まわりだけの流し読み・遠くは間引いて描く |
 | 2026-11-29 | 2D のナビ (平面をナビの床に写す・歩けない柱)・マス目の A* (4 / 8 / 16 方向・角を切らない・予約)・Direct2D で多角形をまとめて塗る |
 | 2026-11-29 | 2D のコマ送り (状態とルールを 3D と 2D で 1 本の RulesRun に・コマのイベントの通過・タブを口 TabProvider で分ける・アセットの中身を自前の画面で編集する口) |
 | 2026-11-28 | タイルの当たり (細かい格子の貪欲な長方形・凸包 (Andrew の単調鎖)・Jolt の StaticCompoundShape と mEnhancedInternalEdgeRemoval・物理の口 static_shapes) |

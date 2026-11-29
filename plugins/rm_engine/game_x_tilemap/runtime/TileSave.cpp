@@ -2,6 +2,7 @@
 
 #include "core/reflect/Data.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
+#include "rm_engine/game_x_tilemap/runtime/TileStream.h"
 
 #include <format>
 #include <set>
@@ -13,16 +14,6 @@ namespace {
 
 using game_production::Scene;
 using game_production::SceneEntity;
-
-// FNV-1a 64 (区画の文字の印。比べるだけ)。
-std::string Hash(const std::string& s) {
-    uint64_t h = 1469598103934665603ull;
-    for (const char c : s) {
-        h ^= static_cast<unsigned char>(c);
-        h *= 1099511628211ull;
-    }
-    return std::format("{:016x}", h);
-}
 
 std::string ChunkKey(int x, int y) { return std::format("{},{}", x, y); }
 
@@ -40,7 +31,8 @@ json::Value Baseline(const Scene& scene) {
         const TileLayer* l = LayerOf(scene, e.data.id);
         if (!l) continue;
         json::Value chunks = json::Value::MakeObject();
-        for (const tilemap::TileChunk& ch : l->chunks) chunks.Set(ChunkKey(ch.x, ch.y), Hash(ch.cells));
+        for (const tilemap::TileChunk& ch : l->chunks) chunks.Set(ChunkKey(ch.x, ch.y), ChunkHash(ch.cells));
+        for (const TileChunkRef& r : l->external) chunks.Set(ChunkKey(r.x, r.y), r.hash);  // (外の区画: まだ読んでいなくても)
         out.Set(std::to_string(e.data.id), std::move(chunks));
     }
     return out;
@@ -69,9 +61,9 @@ json::Value Capture(const Scene& scene, const json::Value& baseline, int base) {
         for (const tilemap::TileChunk& ch : l->chunks) {
             const std::string key = ChunkKey(ch.x, ch.y);
             now.insert(key);
-            if (!before.IsObject() || before.Get(key).AsString() != Hash(ch.cells)) put(ch.x, ch.y, ch.cells);
+            if (!before.IsObject() || before.Get(key).AsString() != ChunkHash(ch.cells)) put(ch.x, ch.y, ch.cells);
         }
-        if (before.IsObject()) {
+        if (before.IsObject() && l->external.empty()) {  // (外の区画は、読んでいないだけかもしれない: 空は「全部空」で残る)
             for (const auto& [key, value] : before.Members()) {
                 if (now.contains(key)) continue;
                 const size_t comma = key.find(',');
@@ -119,7 +111,7 @@ void Apply(Scene& scene, const json::Value& data, std::vector<std::string>& warn
             for (const auto& w : more) warnings.push_back(w);
         }
         for (const json::Value& ch : rec.Get("chunks").Items()) {
-            tilemap::SetChunkCells(layer.chunks, static_cast<int>(ch.Get("x").AsInt(0)), static_cast<int>(ch.Get("y").AsInt(0)), ch.Get("cells").AsString());
+            SetLayerChunk(layer, static_cast<int>(ch.Get("x").AsInt(0)), static_cast<int>(ch.Get("y").AsInt(0)), ch.Get("cells").AsString());
         }
     }
 }

@@ -24,6 +24,7 @@
 #include "rm_engine/game_production/runtime/Id.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/SceneData.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/SceneRecord.h"
 #include "rm_engine/game_production/runtime/Systems.h"
@@ -468,7 +469,21 @@ public:
         Scene saved = scene_;
         UpdateOverrides(saved);
         const SceneSlot slot = SlotNow();
-        ScenePlan plan = PlanSceneSave(saved.Save(), slot, asset::NewGuid());
+        // 重い部分 (大きなタイルマップの区画) はシーンのファイルの外に。変わったファイルだけを書く。
+        const std::string newGuid = asset::NewGuid();
+        const std::string sceneGuid = slot.guid.empty() ? newGuid : slot.guid;
+        json::Value doc = saved.Save();
+        std::vector<SceneDataFile> dataFiles;
+        SplitSceneData(doc, host_.Registry(), sceneGuid, dataFiles);
+        ScenePlan plan = PlanSceneSave(doc, slot, newGuid);
+        for (SceneDataFile& f : dataFiles) {
+            if (!f.bytes) continue;
+            std::string err;
+            const auto now = platform::ReadFileBytes(FullPath(f.path), &err);
+            if (!now || *now != *f.bytes) files.push_back({f.path, *f.bytes});  // (シーンより先に書く)
+        }
+        staleData_ = {sceneGuid, {}};
+        for (const SceneDataFile& f : dataFiles) staleData_.second.push_back(f.path);
         if (oldForm_) {
             // .rmpf の元のまま (シーンが中にある形)。新しい形で書く前に、隣に一度だけ取っておく。
             const fs::path rmpf = host_.GetProject().file;
@@ -540,7 +555,11 @@ public:
         // から始まる。
         Scene saved = scene_;
         UpdateOverrides(saved);
-        ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, SlotNow().path, SceneFileText(saved.Save()),
+        // 開いているシーンの重い部分は、書き出しでも外のファイルに (ゲームはまわりだけを読む)。
+        json::Value openDoc = saved.Save();
+        std::vector<SceneDataFile> openData;
+        SplitSceneData(openDoc, host_.Registry(), slot_.guid.empty() ? std::string("open") : slot_.guid, openData);
+        ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, SlotNow().path, SceneFileText(openDoc),
                                               [this](const AssetRef& ref) -> std::optional<std::pair<std::string, std::string>> {
                                                   const fs::path file = host_.AssetFile(ref);
                                                   std::string err;
@@ -558,6 +577,21 @@ public:
                                                   return std::make_pair(RelativePath(file), std::move(*bytes));
                                               });
         for (const std::string& id : scenes.unread) log::Warn("書き出し: シーン ({}) を読めないので入れません", id);
+        // シーンが指す外のファイル: 開いているシーンの分は今の中身、ほかはディスクから。
+        for (const auto& [path, text] : scenes.scenes) {
+            std::string why;
+            const auto doc = ReadSceneFile(text, &why, &host_.Registry());
+            if (!doc) continue;
+            for (const std::string& p : SceneDataPaths(*doc, host_.Registry())) {
+                std::optional<std::string> bytes;
+                for (const SceneDataFile& f : openData) {
+                    if (f.path == p && f.bytes) bytes = *f.bytes;
+                }
+                if (!bytes) bytes = platform::ReadFileBytes(FullPath(p), &why);
+                if (!bytes) log::Warn("書き出し: シーンの外のファイル {} を読めないので入れません", p);
+                else in.sceneData.push_back({p, std::move(*bytes)});
+            }
+        }
         in.scenes = std::move(scenes.scenes);
         in.first = scenes.first;
         // プラグイン: 記録されたもの、シーンが使うもの、ゲームの空間を描くもの。それから
@@ -834,6 +868,7 @@ public:
         slot_ = pending_->slot;
         sceneList_ = std::move(pending_->list);
         pending_.reset();
+        RemoveStaleSceneData();
         if (oldForm_) log::Info("シーンを .rmpf から {} に分けました", slot_.path);
         oldForm_ = false;
         sceneUnread_ = false;
@@ -1353,11 +1388,12 @@ private:
         const fs::path file = host_.AssetFile(ref);
         std::string err;
         const auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
-        const auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
+        auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
         if (!scene) {
             if (error) *error = std::format("{}: {}", SceneTitle(ref), file.empty() ? TrU8("ファイルが Assets に見つかりません") : err);
             return false;
         }
+        JoinData(*scene);
         reflect::Warnings warnings;
         into.Load(*scene, &warnings);
         reflect::Warnings prefabWarnings;
@@ -2623,6 +2659,32 @@ private:
             return fs::exists(FullPath(p), ec);
         });
         std::string err;
+        // 外のファイルを持つシーン (大きなマップ): 中身を戻して、複製の id の下に分け直す (元と分け合わない)。
+        if (auto doc = ReadSceneFile(*text, &err, &host_.Registry())) {
+            if (!SceneDataPaths(*doc, host_.Registry()).empty() || isOpen) {
+                JoinData(*doc);
+                json::Value out = *doc;
+                const std::string guid = asset::NewGuid();
+                std::vector<SceneDataFile> data;
+                SplitSceneData(out, host_.Registry(), guid, data);
+                if (!data.empty()) {
+                    const ScenePlan plan = PlanSceneSave(out, SceneSlot{"", to, 0}, guid);
+                    for (const SceneDataFile& f : data) {
+                        if (!f.bytes) continue;
+                        std::error_code ec;
+                        fs::create_directories(FullPath(f.path).parent_path(), ec);
+                        if (!platform::WriteFileAtomic(FullPath(f.path), *f.bytes, &err)) {
+                            log::Error("シーンの複製: {} を書けませんでした: {}", f.path, err);
+                            return;
+                        }
+                    }
+                    for (const FileWrite& f : plan.files) {
+                        if (f.path == to) *text = f.text;
+                        else if (!platform::WriteFileAtomic(FullPath(f.path), f.text, &err)) log::Error("シーンの複製: {}: {}", f.path, err);
+                    }
+                }
+            }
+        }
         if (!platform::WriteFileAtomic(FullPath(to), *text, &err)) {
             log::Error("シーンの複製 ({}) を書けませんでした: {}", to, err);
             return;
@@ -2953,6 +3015,7 @@ private:
         } else if (auto bytes = platform::ReadFileBytes(file, &err)) {
             scene = ReadSceneFile(*bytes, &err, &host_.Registry());
             if (scene) slot_ = {open.guid, RelativePath(file), TextSign(*bytes)};
+            if (scene) JoinData(*scene);
         }
         if (!scene) {
             sceneUnread_ = true;
@@ -2962,6 +3025,32 @@ private:
             return;
         }
         scene_.Load(*scene, &warnings);
+    }
+
+    // シーンの外のファイル (SceneData/…) を読んで戻す。
+    void JoinData(json::Value& doc) {
+        std::vector<std::string> warnings;
+        JoinSceneData(doc, host_.Registry(), [this](const std::string& path) -> std::optional<std::string> {
+            std::string err;
+            return platform::ReadFileBytes(FullPath(path), &err);
+        }, warnings);
+        for (const auto& w : warnings) log::Warn("シーン: {}", w);
+    }
+
+    // 保存の後: このシーンの SceneData のうち、どこからも指されなくなったファイルを消す (中身はシーンに持っている)。
+    void RemoveStaleSceneData() {
+        const auto [guid, keep] = std::exchange(staleData_, {});
+        if (guid.empty()) return;
+        const fs::path folder = FullPath(SceneDataFolderOf(guid));
+        std::error_code ec;
+        if (!fs::exists(folder, ec)) return;
+        std::vector<fs::path> gone;
+        for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec) || it->path().extension() != kSceneDataExtension) continue;
+            const std::string rel = RelativePath(it->path());
+            if (std::find(keep.begin(), keep.end(), rel) == keep.end()) gone.push_back(it->path());
+        }
+        for (const fs::path& p : gone) fs::remove(p, ec);
     }
 
     // 今のシーンの置き場所: その後に動かしたり名前を変えたりしたファイルは id で見つかる。その後に
@@ -3556,6 +3645,7 @@ private:
         SceneList list;
     };
     std::optional<Pending> pending_;  // SaveData が出したもの。Saved() が取り込む
+    std::pair<std::string, std::vector<std::string>> staleData_;  // (シーンの id, 残す SceneData のファイル)
     std::vector<std::string> sceneFiles_;  // SceneFiles()
     double sceneFilesTime_ = 0;
     // 書き出し (GameExport.h): プロジェクト側の部分、パネル、ワーカーで走る書き出し。

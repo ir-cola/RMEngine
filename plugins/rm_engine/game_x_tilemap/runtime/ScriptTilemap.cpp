@@ -5,6 +5,7 @@
 #include "core/paint/Runs.h"
 #include "rm_engine/game_x_2d/runtime/ScriptTransform2D.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
+#include "rm_engine/game_x_tilemap/runtime/TileStream.h"
 #include "rm_engine/game_x_tilemap/runtime/sdk/RMTilemapAbi.h"
 #include "rm_engine/tilemap/runtime/TileAuto.h"
 #include "rm_engine/tilemap/runtime/TilePaint.h"
@@ -88,6 +89,14 @@ int CopyText(const std::string& s, char* out, int size) {
     return static_cast<int>(std::min<size_t>(s.size(), static_cast<size_t>(std::numeric_limits<int>::max())));
 }
 
+// 外のファイルの区画 (大きなマップ) は、書き換える前・読む前に読んでおく。
+bool Ready(void* ctx, TileLayer& l, Cell k) {
+    ScriptWorld& w = W(ctx);
+    if (EnsureChunk(l, k.x, k.y, [&](const std::string& path) { return w.dataFile ? w.dataFile(path) : std::nullopt; })) return true;
+    if (w.told.insert("chunk:" + l.externalFolder).second && w.log) w.log(1, "RMTilemap: 区画のファイルを読めません: " + l.externalFolder);
+    return false;
+}
+
 // 区画の中のマス (無い区画: 全部空)。
 std::vector<TileValue> DecodeChunk(const TileLayer& l, Cell k) {
     const std::string text = tilemap::ChunkCells(l.chunks, k.x, k.y);
@@ -97,7 +106,7 @@ std::vector<TileValue> DecodeChunk(const TileLayer& l, Cell k) {
 
 void EncodeChunk(TileLayer& l, Cell k, const std::vector<TileValue>& values) {
     const bool empty = std::all_of(values.begin(), values.end(), [](TileValue v) { return tilemap::IsEmpty(v); });
-    tilemap::SetChunkCells(l.chunks, k.x, k.y, empty ? std::string() : paint::EncodeRuns(std::span<const TileValue>(values)));
+    SetLayerChunk(l, k.x, k.y, empty ? std::string() : paint::EncodeRuns(std::span<const TileValue>(values)));
 }
 
 int Has(void* ctx, uint64_t id) { return LayerIn(ctx, id) ? 1 : 0; }
@@ -124,10 +133,11 @@ int CellCenterWorld(void* ctx, uint64_t id, const int32_t cell[2], float out[2])
 }
 
 uint32_t Get(void* ctx, uint64_t id, const int32_t cell[2]) {
-    const TileLayer* l = Paintable(ctx, id);
+    TileLayer* l = Paintable(ctx, id);
     if (!l) return 0;
     const Cell c{cell[0], cell[1]};
     const Cell k = tilemap::ChunkOf(c);
+    if (!Ready(ctx, *l, k)) return 0;
     const std::string text = tilemap::ChunkCells(l->chunks, k.x, k.y);
     if (text.empty()) return 0;
     const std::vector<TileValue> values = paint::DecodeRunsU32(text, tilemap::kChunkCells);
@@ -139,6 +149,7 @@ int Set(void* ctx, uint64_t id, const int32_t cell[2], uint32_t value) {
     if (!l) return 0;
     const Cell c{cell[0], cell[1]};
     const Cell k = tilemap::ChunkOf(c);
+    if (!Ready(ctx, *l, k)) return 0;
     std::vector<TileValue> values = DecodeChunk(*l, k);
     TileValue& at = values[static_cast<size_t>(tilemap::IndexInChunk(c))];
     const TileValue want = tilemap::IsEmpty(value) ? 0 : value;
@@ -161,6 +172,7 @@ int Fill(void* ctx, uint64_t id, const int32_t lo[2], const int32_t hi[2], uint3
     int changed = 0;
     for (int ky = k0.y; ky <= k1.y; ++ky) {
         for (int kx = k0.x; kx <= k1.x; ++kx) {
+            if (!Ready(ctx, *l, {kx, ky})) continue;
             std::vector<TileValue> values = DecodeChunk(*l, {kx, ky});
             bool dirty = false;
             for (int i = 0; i < tilemap::kChunkCells; ++i) {
@@ -238,6 +250,11 @@ int Paint(void* ctx, uint64_t id, const int32_t cell[2], const char* kindName) {
     // まわりの区画だけを広げる (大きなマップでも軽い)。
     const Cell at{cell[0], cell[1]};
     const Cell k = tilemap::ChunkOf(at);
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (!Ready(ctx, *l, {k.x + dx, k.y + dy})) return 0;
+        }
+    }
     std::vector<tilemap::TileChunk> around;
     for (const tilemap::TileChunk& ch : l->chunks) {
         if (std::abs(ch.x - k.x) <= 1 && std::abs(ch.y - k.y) <= 1) around.push_back(ch);
@@ -248,7 +265,7 @@ int Paint(void* ctx, uint64_t id, const int32_t cell[2], const char* kindName) {
     const Cell cells[1] = {at};
     const bool changed = erase ? tilemap::EraseWithAuto(store, cells, table, touched) : tilemap::PaintAuto(store, cells, setId, kind, table, touched);
     if (!changed) return 0;
-    for (const Cell& t : tilemap::ChunksOf(touched)) tilemap::SetChunkCells(l->chunks, t.x, t.y, store.Encode(t));
+    for (const Cell& t : tilemap::ChunksOf(touched)) SetLayerChunk(*l, t.x, t.y, store.Encode(t));
     return 1;
 }
 

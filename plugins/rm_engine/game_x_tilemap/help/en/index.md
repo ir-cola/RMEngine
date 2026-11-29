@@ -82,6 +82,10 @@ int hard = ground.Int(c, "hardness");               // custom data
 
 To keep in-game changes in saves, add a Saveable component to the layer. World saves (`rm::Save::WriteWorld`) store only the chunks that differ from what was loaded.
 
+## Very large maps
+
+Turn on Keep chunks in separate files on the grid and saving splits the chunks into small files under `SceneData`. The editor puts them back when opening, so you work as usual. The exported game reads only the chunks around the camera and moving things (unread areas have no colliders or navigation).
+
 ## Saving and exporting
 
 The painted cells go in the scene file as text per 32 x 32 chunk (a run of the same tile is written "value*count"). Chunks with nothing painted don't appear in the file. An exported game also gets the tileset and its images.

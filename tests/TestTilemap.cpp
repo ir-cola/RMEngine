@@ -14,6 +14,8 @@
 #include "rm_engine/game_x_tilemap/runtime/ScriptTilemap.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/game_x_tilemap/runtime/TileSave.h"
+#include "rm_engine/game_x_tilemap/runtime/TileStream.h"
+#include "rm_engine/game_production/runtime/SceneData.h"
 #include "rm_engine/game_x_tilemap/runtime/sdk/RMTilemapAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
@@ -1013,4 +1015,112 @@ RM_TEST(TilemapCharacter2DPassesOneWayFloorsBreaksAndSprings) {
         if (i > 30) top = std::max(top, HeroAt(spring).y);
     }
     CHECK(top > 4.f);
+}
+
+// --- 段階 6: とても大きなマップ (区画を外のファイルに・まわりだけ読む) ------------------------------------
+
+namespace {
+
+TileValue TileStoreGet(const rm::game_x_tilemap::TileLayer& layer, Cell c) {
+    TileStore store;
+    store.Load(layer.chunks);
+    return store.Get(c);
+}
+
+rm::json::Value ExternalScene(SaveScene& s) {
+    static_cast<rm::game_x_tilemap::TileGrid*>(s.scene.Find(s.scene.Find(s.layer)->data.parent)->FindComponent(
+        rm::reflect::TypeOf<rm::game_x_tilemap::TileGrid>().name)->value.Get())->externalData = true;
+    TileStore store;
+    for (int x = 0; x < 20 * kChunkSize; x += kChunkSize) store.Set({x, 0}, MakeTile(1, 0, 0));  // 区画 0〜19
+    Layer(s.scene, s.layer).chunks = store.Save();
+    return s.scene.Save();
+}
+
+}  // namespace
+
+RM_TEST(TilemapExternalChunksSplitAndJoin) {
+    using namespace rm::game_production;
+    SaveScene s = MakeSaveScene();
+    rm::json::Value doc = ExternalScene(s);
+    const rm::json::Value full = doc;
+    RuntimeRegistry registry;
+    registry.Contribute(kSceneDataPoint, rm::game_x_tilemap::TileSceneData());
+    std::vector<SceneDataFile> files;
+    SplitSceneData(doc, registry, "abc", files);
+    CHECK(files.size() == 20 && files[0].path == "SceneData/abc/" + std::to_string(s.layer) + "/0_0.rmdata" && files[0].bytes);
+    CHECK(rm::json::Write(doc).find("\"cells\"") == std::string::npos);
+    CHECK(SceneDataPaths(doc, registry).size() == 20);
+    // 読み戻すと元どおり。
+    std::map<std::string, std::string> disk;
+    for (const auto& f : files) disk[f.path] = *f.bytes;
+    std::vector<std::string> warnings;
+    rm::json::Value back = doc;
+    JoinSceneData(back, registry, [&](const std::string& p) -> std::optional<std::string> { return disk.contains(p) ? std::optional(disk[p]) : std::nullopt; }, warnings);
+    CHECK(warnings.empty());
+    Scene a, b;
+    a.SetComponentTypes(s.scene.ComponentTypes(), {});
+    b.SetComponentTypes(s.scene.ComponentTypes(), {});
+    a.Load(full);
+    b.Load(back);
+    CHECK(Layer(b, s.layer).chunks.size() == 20 && Layer(b, s.layer).external.empty() && rm::json::Write(a.Save()) == rm::json::Write(b.Save()));
+    // 読めないファイルは指したまま残り、次の保存でも消さない。
+    disk.erase(files[3].path);
+    rm::json::Value partial = doc;
+    JoinSceneData(partial, registry, [&](const std::string& p) -> std::optional<std::string> { return disk.contains(p) ? std::optional(disk[p]) : std::nullopt; }, warnings);
+    CHECK(warnings.size() == 1);
+    std::vector<SceneDataFile> again;
+    SplitSceneData(partial, registry, "abc", again);
+    CHECK(again.size() == 20 && std::count_if(again.begin(), again.end(), [](const SceneDataFile& f) { return !f.bytes; }) == 1);
+}
+
+RM_TEST(TilemapStreamLoadsAroundTheCameraAndKeepsChanges) {
+    using namespace rm::game_production;
+    SaveScene s = MakeSaveScene();
+    rm::json::Value doc = ExternalScene(s);
+    RuntimeRegistry registry;
+    registry.Contribute(kSceneDataPoint, rm::game_x_tilemap::TileSceneData());
+    std::vector<SceneDataFile> files;
+    SplitSceneData(doc, registry, "abc", files);
+    std::map<std::string, std::string> pack;
+    for (const auto& f : files) pack[f.path] = *f.bytes;
+    Scene game;
+    game.SetComponentTypes(s.scene.ComponentTypes(), {});
+    game.Load(doc);  // (ゲームは戻さない)
+    const int camera = game.Create("camera");
+    game.AddComponent(camera, rm::reflect::TypeOf<rm::space2d::Transform2D>());
+    auto& at = *static_cast<rm::space2d::Transform2D*>(game.Find(camera)->FindComponent(rm::reflect::TypeOf<rm::space2d::Transform2D>().name)->value.Get());
+    at.position = {16, 0};
+    AssetAccess assets;
+    assets.path = [&](std::string_view p) -> std::optional<std::string> {
+        const auto it = pack.find(std::string(p));
+        return it == pack.end() ? std::nullopt : std::optional(it->second);
+    };
+    auto run = [&] {
+        SystemContext ctx{game};
+        ctx.camera = static_cast<uint64_t>(camera);
+        ctx.assets = &assets;
+        rm::game_x_tilemap::RunTileStream(ctx);
+    };
+    CHECK(Layer(game, s.layer).chunks.empty());
+    run();
+    CHECK(Layer(game, s.layer).chunks.size() == 4);  // (区画 0〜3)
+    // 区画 1 を変える (中身を全部消す): 手放さない・読み直さない。
+    rm::game_x_tilemap::SetLayerChunk(Layer(game, s.layer), 1, 0, "");
+    at.position = {16.f * 32.f, 0};  // 遠くへ (区画 16)
+    run();
+    const auto& chunks = Layer(game, s.layer).chunks;
+    CHECK(chunks.size() == 8 && std::any_of(chunks.begin(), chunks.end(), [](const TileChunk& c) { return c.x == 1; }));  // 13〜19 と、変えた 1
+    at.position = {16, 0};
+    run();
+    CHECK(TileStoreGet(Layer(game, s.layer), {32, 0}) == 0 && TileStoreGet(Layer(game, s.layer), {0, 0}) == MakeTile(1, 0, 0));
+    // セーブ: 読んだときの印 (外の区画の指紋) と違うのは、消した区画 1 だけ。
+    const std::vector<const WorldSavePartInfo*> parts{&rm::game_x_tilemap::TileSavePart()};
+    Scene loaded;
+    loaded.SetComponentTypes(s.scene.ComponentTypes(), {});
+    loaded.Load(doc);
+    const rm::json::Value baselines = WorldBaselines(loaded, parts);
+    const rm::json::Value world = CaptureWorld(game, game.NextId(), {}, {}, {}, parts, &baselines);
+    const rm::json::Value& layers = world.Get("parts").Get("rm_engine.game_x_tilemap").Get("layers");
+    CHECK(layers.Items().size() == 1 && layers.Items()[0].Get("chunks").Items().size() == 1 &&
+          layers.Items()[0].Get("chunks").Items()[0].Get("x").AsInt(-1) == 1);
 }

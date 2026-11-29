@@ -43,6 +43,7 @@ struct Batch {
     Vec2 cellSize{1, 1};
     Color color;
     int version = 0;  // タイルセットの版
+    int step = 1;     // 何マスおきに描いたか (遠くから見るとき)
     bool used = false;
     // 動くタイル: 束の中の番号・マスの値・今見せているコマの値。
     struct Moving {
@@ -191,6 +192,11 @@ private:
             visible = tilemap::CellsIn(mn, mx, cellSize);
         }
         const Color color = p.active || f.game ? layer.color : layer.color.Alpha(layer.color.a * 0.35f);  // オフ: シーンビューでは薄く
+        // 遠くから見る (1 マスが 2 DIP より小さい): 何マスかおきの 1 枚を大きく描く (描く数が画面の大きさで決まる)。
+        const Vec2 unitX = space2d::TransformDirection(p.world, {1, 0});
+        const float cellDip = f.camera.zoom * cellSize.x * space2d::Length(unitX);
+        int step = 1;
+        while (step < tilemap::kChunkSize && cellDip * static_cast<float>(step) < 2.f) step *= 2;
         if (set && dc3_ && visible) {
             const Cell k0 = tilemap::ChunkOf(visible->min), k1 = tilemap::ChunkOf(visible->max);
             for (const tilemap::TileChunk& ch : layer.chunks) {
@@ -208,8 +214,9 @@ private:
                     b.used = true;
                     const space2d::GridCut cut = tilemap::CutOf(*src);
                     const bool same = b.batch && b.cells == ch.cells && b.bitmap == img->bitmap && SameCut(b.cut, cut) && b.fileW == img->width &&
-                                      b.fileH == img->height && b.cellSize == cellSize && b.color == color && b.version == cached->version;
-                    if (!same && !Build(b, d.values, {ch.x, ch.y}, sourceId, *img, cut, cellSize, color, cached->motion)) continue;
+                                      b.fileH == img->height && b.cellSize == cellSize && b.color == color && b.version == cached->version && b.step == step;
+                    if (!same && !Build(b, d.values, {ch.x, ch.y}, sourceId, *img, cut, cellSize, color, cached->motion, step)) continue;
+                    b.step = step;
                     if (!b.moving.empty()) Animate(f, b, *img, cut, cached->motion);
                     b.version = cached->version;
                     b.cells = ch.cells;
@@ -239,7 +246,7 @@ private:
 
     // 区画 `chunk` の、絵の元 `sourceId` のマスの束を作り直す。
     bool Build(Batch& b, const std::vector<TileValue>& values, Cell chunk, int sourceId, const game_x_2d::Image2D& img, const space2d::GridCut& cut,
-               Vec2 cellSize, Color color, const tilemap::TileMotion& motion) {
+               Vec2 cellSize, Color color, const tilemap::TileMotion& motion, int step) {
         if (!b.batch && FAILED(dc3_->CreateSpriteBatch(&b.batch))) {
             b.batch.Reset();
             return false;
@@ -254,11 +261,14 @@ private:
         for (int i = 0; i < tilemap::kChunkCells; ++i) {
             const TileValue v = values[static_cast<size_t>(i)];
             if (tilemap::IsEmpty(v) || tilemap::SourceOf(v) != sourceId) continue;
+            if (step > 1 && (i % tilemap::kChunkSize % step != 0 || i / tilemap::kChunkSize % step != 0)) continue;
             D2D1_RECT_U from{};
             if (!SourceRect(img, cut, v, from)) continue;  // (切り方の外のタイル: 描かない)
             const Cell c = tilemap::CellOfIndex(chunk, i);
-            const Vec2 lo = tilemap::CellMin(c, cellSize), hi = tilemap::CellMax(c, cellSize);
-            if (motion.Moves(v)) b.moving.push_back({static_cast<UINT32>(dest.size()), v, v});
+            const Vec2 lo = tilemap::CellMin(c, cellSize);
+            Vec2 hi = tilemap::CellMax(c, cellSize);
+            if (step > 1) hi = {lo.x + cellSize.x * static_cast<float>(step), lo.y + cellSize.y * static_cast<float>(step)};
+            if (step == 1 && motion.Moves(v)) b.moving.push_back({static_cast<UINT32>(dest.size()), v, v});
             dest.push_back(D2D1::RectF(lo.x, -hi.y, hi.x, -lo.y));  // (Y を下に: kFlipY)
             source.push_back(from);
             colors.push_back({color.r, color.g, color.b, color.a});

@@ -114,5 +114,7 @@
   "壊せる": "Breakable",
   "中身の箱": "Item box",
   "ばね": "Spring",
-  "ベルト": "Belt"
+  "ベルト": "Belt",
+  "区画を外のファイルに出す": "Keep chunks in separate files",
+  "とても大きなマップ用: 保存すると区画を SceneData の小さなファイルに分け、書き出したゲームはカメラと動く物のまわりの区画だけを読みます": "For very large maps: saving splits the chunks into small files under SceneData, and the exported game reads only the chunks around the camera and moving things"
 }
