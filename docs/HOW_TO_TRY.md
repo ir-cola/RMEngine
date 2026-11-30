@@ -3031,7 +3031,7 @@ if (anim.Ended()) anim.Play("Idle");
 
 **規則を変えた後**: 「パレット」の「**規則で塗り直す**」で、選んだ層のオートタイルのタイルを今の印で選び直す (Ctrl+Z で戻る)
 
-## 7-25. スクリプトのデバッグ (版 0.0.54。画面と Visual Studio につなぐ操作は**未確認**。ビルド・テスト (`tests/TestDebugging.cpp`: 本物の MSBuild で作ったスクリプトが落ちると、ソースのファイルと行が知らせに出る)・`tools/check_export.ps1` は通っている)
+## 7-25. スクリプトのデバッグ (版 0.0.54。0.0.67 で直した。画面 (ボタン・窓) は**未確認**。ビルド・テスト (`tests/TestDebugging.cpp`: 本物の MSBuild で作ったスクリプトが落ちると、ソースのファイルと行が知らせに出る)・`tools/check_export.ps1`・**本物の Visual Studio 2022 での確認 `tools/check_vs_debug.ps1`** (2026-11-30: 起動してつなぐ・ブレークポイントで止まり値が読める・止まったまま外す・エディターが最適化なしに作り直して戻す・F5) は通っている)
 
 C++ スクリプトに Visual Studio 2022 でブレークポイントを置いて止める。仕組みは [docs/DEBUGGING.md](DEBUGGING.md)。
 
@@ -3049,6 +3049,14 @@ C++ スクリプトに Visual Studio 2022 でブレークポイントを置い�
 
 **Visual Studio の側から**: `Scripts.sln` を開いて F5 → このプロジェクトを開いたエディターがデバッガーの下で始まる (もう開いているときは「同じプロジェクトは 2 つで開けません」になるので、閉じてから)
 
+**プログラムで確かめる** (画面は押さない。Visual Studio・エディター・ゲームの窓が数分開く):
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_vs_debug.ps1 -Config Release
+```
+
+テンプレート「ゲーム」でプロジェクトを作って書き出し、`RMTests.exe VsReal_` (`tests/TestVsReal.cpp`) が 4 つを確かめる: Visual Studio を起動してつなぐ / ブレークポイントで `ArrowMover::Tick` に止まり `frames = 1`・`speed = 3` が読める / 止まったまま外すとゲームは最後まで走る / エディターに外からつなぐと最適化なしに作り直し、外すと戻す / `Scripts.sln` の F5 でエディターがデバッガーの下で始まる。終了コード 0 で全部通った。始める前に開いている Visual Studio は閉じておく
+
 **落ちたとき**
 
 1. スクリプトのどこかに `int* p = nullptr; *p = 1;` を書いて ▶ → コンソールに「…が Tick の中で止まりました: 何も指していないポインター (null) の先を書こうとしました。場所: ArrowMover.cpp(行) ArrowMover::Tick」。そのスクリプトだけが止まり、エディターは動き続ける
@@ -3059,7 +3067,7 @@ C++ スクリプトに Visual Studio 2022 でブレークポイントを置い�
 **書き出したゲーム**
 
 1. 「ゲームの設定 > ビルド」の「デバッグ用」を入れて「書き出す」→ 出力先に `Scripts.pdb` ができる。コンソールに「デバッグ用: Scripts.pdb …」
-2. `<ゲーム>.exe --wait-debugger` で起動 → 出た窓の番号のプロセスを Visual Studio の「プロセスにアタッチ」でつないで OK → `BeginPlay` のブレークポイントで止まる
+2. `<ゲーム>.exe --wait-debugger` で起動 → 出た窓の番号のプロセスを Visual Studio の「プロセスにアタッチ」でつなぐ → 窓が**自分で閉じて**ゲームが始まり、`BeginPlay` のブレークポイントで止まる (OK を押すとデバッガーなしで始まる。0.0.67 から)
 3. 「デバッグ用」を切って書き出し直すと `Scripts.pdb` は消える
 4. ゲームが落ちると exe の隣に `crash_….txt` / `.dmp` (デバッグ用でない書き出しは、場所が「Scripts.dll+0x…」になる)
 

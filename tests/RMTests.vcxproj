@@ -104,6 +104,7 @@
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
     <ClCompile Include="TestProfiler.cpp" />
+    <ClCompile Include="TestVsReal.cpp" />
     <ClCompile Include="TestAsset.cpp" />
     <ClCompile Include="TestAudio.cpp" />
     <ClCompile Include="TestAudioGame.cpp" />

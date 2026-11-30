@@ -1,6 +1,7 @@
 #include "Test.h"
 
 #include <cstdio>
+#include <cstring>
 #ifdef _DEBUG
 #include <crtdbg.h>
 #endif
@@ -27,8 +28,11 @@ void Fail(const char* file, int line, const char* expr) {
 
 }  // namespace rmtest
 
-int main() {
+// RMTests.exe [名前の一部]: その文字を名前に含むテストだけを走らせる (tools/check_vs_debug.ps1 など)。
+int main(int argc, char** argv) {
     using namespace rmtest;
+    const char* only = argc > 1 ? argv[1] : nullptr;
+    size_t ran = 0;
 #ifdef _DEBUG
     // Debug の CRT の確認 (範囲外の添字など) は、窓を出さずに文を標準エラーに書く (2026-11-26: 画面の無い所で
     // 走らせると、何で止まったか分からないまま落ちていた)。
@@ -38,12 +42,14 @@ int main() {
     }
 #endif
     for (const auto& c : Registry()) {
+        if (only && !std::strstr(c.name, only)) continue;
+        ++ran;
         g_current = c.name;
         const int before = g_failures;
         c.fn();
         std::printf("%-40s %s\n", c.name, g_failures == before ? "ok" : "FAILED");
         std::fflush(stdout);  // (途中で落ちたとき、最後に出た行が本当に最後に終わったテスト)
     }
-    std::printf("\n%zu tests, %d checks, %d failures\n", Registry().size(), g_checks, g_failures);
+    std::printf("\n%zu tests, %d checks, %d failures\n", ran, g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

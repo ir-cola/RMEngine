@@ -167,6 +167,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - `DTE.Debugger.LocalProcesses` から自分のプロセスを探して `Attach()` = ボタン 1 つでデバッガーをつなぐ
 - 型ライブラリは使わず、`IDispatch` (名前で呼ぶ仕組み) で呼ぶ。Visual Studio が忙しいと断られるので少し待ってやり直す
 - 起動の途中の Visual Studio はまだ一覧に出ないので、出るまで待つ。管理者権限が片方だけだと見えない
+- テストも同じ入口で確かめる: `Debugger.Breakpoints.Add` でブレークポイントを置き、`Debugger.CurrentMode` で止まったのを待ち、`Debugger.GetExpression` で変数を読み、`Debugger.Go` で F5 をする (`tests/TestVsReal.cpp`)
 
 **どこで使うか**: `game_production/editor/VsDebugger`。
 
@@ -1573,6 +1574,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-11-30 | Visual Studio を外から操る に、テストで使う入口 (ブレークポイント・止まったかどうか・変数を読む・F5) を足した |
 | 2026-11-29 | プロファイラ (RAII のスコープで区切りを測る・D3D11 のタイムスタンプ クエリで GPU を測る) を足した |
 | 2026-11-29 | 落ちた場所を知る (SEH・スタックをたどる・DbgHelp・ミニダンプ)・Visual Studio を外から操る (EnvDTE)・デバッグしやすいビルド (最適化なしと PDB) を足した |
 | 2026-11-29 | 書き出し前の確かめの口 (古いナビメッシュの警告) |

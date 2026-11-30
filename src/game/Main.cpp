@@ -2,7 +2,8 @@
 // それ以外は game/Player.cpp。
 //
 //   <ゲーム>.exe --smoke           数フレーム描いて閉じる (書き出しの確認)
-//   <ゲーム>.exe --wait-debugger   デバッガーをつなぐまで始めない (BeginPlay から止められる。docs/DEBUGGING.md 1-6)
+//   <ゲーム>.exe --wait-debugger   デバッガーをつなぐまで始めない (つながると自分で始まる。BeginPlay から止められる。
+//                                  docs/DEBUGGING.md 1-6)
 
 #include "base/Utf.h"
 #include "game/Player.h"
@@ -10,9 +11,45 @@
 #include "platform/Shell.h"
 #include "platform/Win.h"
 
+#include <atomic>
+#include <chrono>
 #include <cwchar>
 #include <format>
 #include <string>
+#include <thread>
+
+namespace {
+
+// --wait-debugger: デバッガーがつながるまで待つ窓。つながったら自分で閉じて始める (OK: デバッガーなしで始める)。
+void WaitForDebugger(const std::wstring& title) {
+    const DWORD ui = GetCurrentThreadId();
+    std::atomic<bool> done{false};
+    std::thread watch([&] {
+        while (!done) {
+            if (IsDebuggerPresent()) {
+                // (このスレッドの窓のうちの、メッセージボックス。その唯一のボタンは IDCANCEL の番号)
+                EnumThreadWindows(
+                    ui,
+                    [](HWND h, LPARAM) -> BOOL {
+                        wchar_t name[16] = {};
+                        GetClassNameW(h, name, 16);
+                        if (std::wstring_view(name) == L"#32770") PostMessageW(h, WM_COMMAND, IDCANCEL, 0);
+                        return TRUE;
+                    },
+                    0);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    });
+    const std::wstring text = std::format(L"Visual Studio の「デバッグ > プロセスにアタッチ」で、プロセス {} をつないでください。つながると自動で始まります。\n"
+                                          L"(OK を押すと、デバッガーなしで始めます)",
+                                          GetCurrentProcessId());
+    MessageBoxW(nullptr, text.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    done = true;
+    watch.join();
+}
+
+}  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -23,12 +60,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
     // 落ちたら exe の隣に crash_….txt / .dmp を書く。
     rm::platform::InstallCrashHandler(
         {rm::platform::ExeDirectory(), title, smoke ? std::wstring() : std::wstring(L"ゲームが止まりました。\n記録: {}")});
-    if (cmdLine && std::wcsstr(cmdLine, L"--wait-debugger") != nullptr && !IsDebuggerPresent()) {
-        const std::wstring text = std::format(L"Visual Studio の「デバッグ > プロセスにアタッチ」で、プロセス {} をつないでから OK を押してください。\n"
-                                              L"(そのまま OK を押すと、デバッガーなしで始めます)",
-                                              GetCurrentProcessId());
-        MessageBoxW(nullptr, text.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
-    }
+    if (cmdLine && std::wcsstr(cmdLine, L"--wait-debugger") != nullptr && !IsDebuggerPresent()) WaitForDebugger(title);
     const int code = rm::game::Run(image, smoke);
     if (SUCCEEDED(hr)) CoUninitialize();
     return code;

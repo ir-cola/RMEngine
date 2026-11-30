@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.67",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "書き出したゲームの --wait-debugger: Visual Studio をつなぐと、待ちの窓が自分で閉じて始まります",
+          "en": "--wait-debugger in an exported game: the waiting box closes by itself and the game starts as soon as Visual Studio attaches"
+        },
+        {
+          "ja": "Visual Studio の側からエディターにつないだとき、何も操作しなくてもすぐにスクリプトを最適化なしで作り直します",
+          "en": "When Visual Studio attaches to the editor from its side, the scripts are rebuilt without optimization right away, without touching the editor"
+        }
+      ]
+    },
+    {
       "version": "0.0.66",
       "date": "2026-11-29",
       "items": [
