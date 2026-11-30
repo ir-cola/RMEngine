@@ -238,6 +238,13 @@ void EditorScreen::Workspace::PickFolder(std::wstring title, fs::path start, std
 }
 
 std::unique_ptr<ToolWindow> EditorScreen::Workspace::OpenToolWindow(ToolWindowSpec spec) {
+    // ソフトの窓 (ゲームの設定) でも、エディターのショートカット (Ctrl+S・Ctrl+Z・F1) が効く。
+    if (spec.draw) {
+        spec.draw = [&ed = editor_, draw = std::move(spec.draw)](ui::Context& c, float width, float height) {
+            draw(c, width, height);
+            ed.HandleShortcuts(c);
+        };
+    }
     auto w = std::make_unique<ShapedWindow>(editor_.app_, std::move(spec));
     if (!w->Open(editor_.Hwnd())) return nullptr;
     return w;
@@ -321,7 +328,11 @@ void EditorScreen::BuildWorkspaces() {
         workspaces_.push_back(std::move(ws));
     }
     // エディターの一番大事な配線: どれかの履歴に届いた編集は、プロジェクトを未保存にする。
-    for (auto& ws : workspaces_) ws->history.SetOnModified([this] { SetDirty(true); });
+    // Undo / Redo で全部の履歴が保存した位置へ戻ったら、保存済みに戻る。
+    for (auto& ws : workspaces_) ws->history.SetOnModified([this] {
+        RefreshDirty();
+        RedrawAll();  // (別の窓に出したインスペクターでの編集も、メインの窓に映す。逆も)
+    });
 }
 
 // .rmpf: "softwareData": [ { "author": ..., "plugin": ..., "software": ..., "data": {...} } ]
@@ -701,6 +712,12 @@ void EditorScreen::SetDirty(bool dirty) {
     Invalidate();
 }
 
+void EditorScreen::RefreshDirty() {
+    bool dirty = false;
+    for (const auto& ws : workspaces_) dirty = dirty || !ws->history.AtSavePoint();
+    SetDirty(dirty);
+}
+
 // ウィンドウの名前: "RM Engine - プロジェクト名" (エンジンの名前が先。未保存なら名前の前に "* ")。
 std::wstring EditorScreen::TitleText() const { return L"RM Engine - " + std::wstring(dirty_ ? L"* " : L"") + Utf8ToWide(project_.Name()); }
 
@@ -740,6 +757,7 @@ bool EditorScreen::Save() {
     std::string err;
     if (!SaveProject(project_, &err)) return fail(err);
     for (auto& ws : workspaces_) {
+        ws->history.MarkSaved();
         if (ws->software) ws->software->Saved();
     }
     SetDirty(false);
@@ -1233,6 +1251,8 @@ void EditorScreen::DrawInspector(ui::Context& c, Rect r) {
                 cmd->Do();
             } else {
                 ws.history.Push(std::move(cmd), false);
+                ws.typedMerge = edit->merge;  // (Esc で打つのをやめたとき、戻すのはこの項目)
+                ws.typedChanges = ws.history.Changes();
             }
         };
         if (b.readOnly) {
@@ -1268,6 +1288,12 @@ void EditorScreen::DrawInspector(ui::Context& c, Rect r) {
         }
         // 変更が、このフレームのフィールド (とその前のパネル) を描いた後に来た: それを反映してもう 1 回
         // (2026-11-18 画面で: シーン「Main」でドロップダウンの選択が、マウスを動かすまで表示されなかった)。
+        c.RequestRedraw();
+    }
+    // 値の違う欄に打って Esc: 打った分 (その欄の入力の 1 つの項目) を戻し、それぞれ元の値に。
+    // 間に別の編集があったら戻さない (別の物を戻してしまう)。
+    if (const uint64_t revert = std::exchange(ws.inspectorState.revertTyping, 0); revert != 0) {
+        if (ws.typedMerge == revert && ws.history.Changes() == ws.typedChanges && ws.history.CanUndo()) ws.history.Undo();
         c.RequestRedraw();
     }
 }
@@ -1312,7 +1338,16 @@ void EditorScreen::DrawStatusBar(ui::Context& c, Rect r) {
 }
 
 void EditorScreen::DrawModal(ui::Context& c) {
-    if (modal_ == Modal::None) return;
+    if (modal_ == Modal::None) {
+        modalSeen_ = Modal::None;
+        return;
+    }
+    // 開いたフレームのキーは、開いたきっかけのもの (名前の変更の Enter など): このダイアログでは受けない
+    // (受けると、同じ Enter でエラーの窓が開いてすぐ閉じ、見えない)。
+    const bool keysOk = modalSeen_ == modal_;
+    if (!keysOk) c.RequestRedraw();
+    modalSeen_ = modal_;
+    auto key = [&](ui::Key k) { return keysOk && c.KeyPressed(k); };
     auto& p = c.P();
     ui::TextStyle body = Style(13, theme::Text);
     body.wrap = true;
@@ -1325,7 +1360,7 @@ void EditorScreen::DrawModal(ui::Context& c) {
         const Rect save{cr.Right() - 150, cr.Bottom() - 36, 150, 36};
         const Rect discard{save.x - 12 - 150, save.y, 150, 36};
         const Rect cancel{discard.x - 12 - 110, save.y, 110, 36};
-        if (w::Button(c, "uc.cancel", cancel, Tr(L"キャンセル")) || c.KeyPressed(ui::Key::Escape)) {
+        if (w::Button(c, "uc.cancel", cancel, Tr(L"キャンセル")) || key(ui::Key::Escape)) {
             modal_ = Modal::None;
             pendingClose_ = CloseAction::None;
             EndShutdownBlock();  // Windows のシャットダウン (そうだったなら) は取り消された
@@ -1333,7 +1368,7 @@ void EditorScreen::DrawModal(ui::Context& c) {
             modal_ = Modal::None;
             log::Warn("保存せずに閉じました: {}", project_.Name());
             FinishClose(pendingClose_);
-        } else if (w::Button(c, "uc.save", save, Tr(L"保存して閉じる"), w::ButtonKind::Primary) || c.KeyPressed(ui::Key::Enter)) {
+        } else if (w::Button(c, "uc.save", save, Tr(L"保存して閉じる"), w::ButtonKind::Primary) || key(ui::Key::Enter)) {
             modal_ = Modal::None;
             if (Save()) FinishClose(pendingClose_);  // 失敗したら Save() がエラーを出し、エディターは開いたまま
         }
@@ -1361,9 +1396,9 @@ void EditorScreen::DrawModal(ui::Context& c) {
                    Tr(L"プロジェクトを保存してから、このプロジェクトを開き直します。\n元に戻す (Undo) の履歴は消えます。"),
                body);
         const Rect ok{cr.Right() - 180, cr.Bottom() - 36, 180, 36};
-        if (w::Button(c, "ip.cancel", {ok.x - 12 - 110, ok.y, 110, 36}, Tr(L"やめる")) || c.KeyPressed(ui::Key::Escape)) {
+        if (w::Button(c, "ip.cancel", {ok.x - 12 - 110, ok.y, 110, 36}, Tr(L"やめる")) || key(ui::Key::Escape)) {
             modal_ = Modal::None;
-        } else if (w::Button(c, "ip.ok", ok, Tr(L"保存して開き直す"), w::ButtonKind::Primary) || c.KeyPressed(ui::Key::Enter)) {
+        } else if (w::Button(c, "ip.ok", ok, Tr(L"保存して開き直す"), w::ButtonKind::Primary) || key(ui::Key::Enter)) {
             modal_ = Modal::None;
             // 保存に失敗するとエラーを出し、エディターはそのまま (何も失われない)。
             if (Save()) app_.RequestInstallAndReopen(installPlan_, project_.file);
@@ -1386,7 +1421,7 @@ void EditorScreen::DrawModal(ui::Context& c) {
             }
             x -= 12;
         }
-        if (answer == -2 && c.KeyPressed(ui::Key::Escape)) answer = -1;
+        if (answer == -2 && key(ui::Key::Escape)) answer = -1;
         if (answer != -2) {
             modal_ = Modal::None;
             auto done = std::move(askDone_);
@@ -1402,7 +1437,7 @@ void EditorScreen::DrawModal(ui::Context& c) {
         const Rect cr = w::BeginModal(c, 600, 260, Tr(L"エラー"));
         p.Text({cr.x, cr.y, cr.w, cr.h - 48}, modalText_, body);
         if (w::Button(c, "err.ok", {cr.Right() - 110, cr.Bottom() - 36, 110, 36}, L"OK", w::ButtonKind::Primary) ||
-            c.KeyPressed(ui::Key::Enter) || c.KeyPressed(ui::Key::Escape)) {
+            key(ui::Key::Enter) || key(ui::Key::Escape)) {
             modal_ = Modal::None;
         }
         return;
@@ -1415,7 +1450,7 @@ void EditorScreen::DrawModal(ui::Context& c) {
                            kEngineVersionW),
                body);
         if (w::Button(c, "about.ok", {cr.Right() - 110, cr.Bottom() - 36, 110, 36}, Tr(L"閉じる"), w::ButtonKind::Primary) ||
-            c.KeyPressed(ui::Key::Enter) || c.KeyPressed(ui::Key::Escape)) {
+            key(ui::Key::Enter) || key(ui::Key::Escape)) {
             modal_ = Modal::None;
         }
     }

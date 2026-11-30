@@ -112,6 +112,7 @@ private:
     bool mouseLocked_ = false;      // Context::LockMouse: 隠して、固定位置に留める
     float anchorX_ = 0, anchorY_ = 0;  // クライアント領域の DIP
     int chainedFrames_ = 0;
+    bool chainAsked_ = false;  // 前のフレームが続きを頼んだ (このフレームはその続き)
     ui::Cursor cursor_ = ui::Cursor::Arrow;
     std::vector<std::function<void()>> deferred_;
 };

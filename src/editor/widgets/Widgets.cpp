@@ -1317,12 +1317,19 @@ void Tooltip(ui::Context& c, std::wstring_view text) {
     const std::wstring tip(text);
     c.AddOverlay([&c, tip] {
         auto& p = c.P();
-        const float wdt = std::min(420.f, p.TextWidth(tip, 12) + 20);
-        const Rect r{c.In().mouseX + 14, c.In().mouseY + 18, wdt, 28};
+        // 長いヒントは折り返し (切らない)、ウィンドウの中に収める (右端・下端で外へはみ出さない)。
+        const Rect view = c.Viewport();
+        const float wdt = std::min({420.f, p.TextWidth(tip, 12) + 20, std::max(60.f, view.w - 8)});
+        const float hgt = std::max(28.f, p.TextHeight(tip, 12, wdt - 20) + 12);
+        float x = c.In().mouseX + 14, y = c.In().mouseY + 18;
+        if (x + wdt > view.Right() - 4) x = std::max(view.x + 4, view.Right() - 4 - wdt);
+        if (y + hgt > view.Bottom() - 4) y = std::max(view.y + 4, c.In().mouseY - 8 - hgt);
+        const Rect r{x, y, wdt, hgt};
         DrawSurface(c, r, Surface::Popup, 5.f);
         ui::TextStyle ts;
         ts.size = 12;
         ts.color = theme::Text;
+        ts.wrap = true;
         p.Text(r.Inset(10, 0, 10, 0), tip, ts);
     });
 }
@@ -1372,6 +1379,13 @@ bool TextField(ui::Context& c, std::string_view idStr, const Rect& r, std::strin
                     break;
                 case ui::Key::V:
                     if (k.ctrl && c.getClipboardText) edited |= e.Insert(c.getClipboardText());
+                    break;
+                // このフィールドの中で打ったものを戻す (エディターの Ctrl+Z はフォーカス中は来ない)
+                case ui::Key::Z:
+                    if (k.ctrl) edited |= k.shift ? e.Redo() : e.Undo();
+                    break;
+                case ui::Key::Y:
+                    if (k.ctrl) edited |= e.Redo();
                     break;
                 default: break;
             }

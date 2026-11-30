@@ -68,6 +68,9 @@ struct Pass {
 };
 
 // 入力・ドラッグの 1 回ごとに独自のマージキーを持つ (プログラム内で一意: 2 つのインスペクターは同じものを共有しない)。
+// いっしょに編集している全オブジェクトで値が同じでないフィールドに出す。
+constexpr char kMixed[] = "\xE2\x80\x94";  // —
+
 uint64_t NewSession() {
     static uint64_t next = 0;
     return ++next;
@@ -99,6 +102,11 @@ std::optional<std::string> LiveField(Pass& x, std::string_view id, const Rect& r
         c.ClearFocus();
         x.st.editing = 0;
         buf = x.st.original;
+        // 値の違う欄: 「—」を全部に入れない。持ち主が、打った分の Undo の項目を戻す。
+        if (x.st.original == kMixed) {
+            x.st.revertTyping = x.st.session;
+            return std::nullopt;
+        }
         return x.st.original != shown ? std::optional<std::string>(x.st.original) : std::nullopt;
     }
     if (enter || (wasEditing && !focusedNow)) {
@@ -143,8 +151,6 @@ std::optional<double> Scrub(Pass& x, std::string_view id, const Rect& handle, do
     return v != current ? std::optional<double>(v) : std::nullopt;
 }
 
-// いっしょに編集している全オブジェクトで値が同じでないフィールドに出す。
-constexpr char kMixed[] = "\xE2\x80\x94";  // —
 
 using Others = std::span<const void* const>;
 

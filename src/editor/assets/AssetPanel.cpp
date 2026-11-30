@@ -1077,7 +1077,13 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
             renameDrawn = true;
             const ui::Id fid = c.MakeId("rename");
             if (grid_.renameStart) {
-                c.FocusText(fid, Utf8ToWide(grid_.renameText), true);
+                const std::wstring text = Utf8ToWide(grid_.renameText);
+                c.FocusText(fid, text, true);
+                // ファイルは拡張子の前だけを選ぶ (打った名前で .rmmat などが消えないように)
+                if (const size_t dot = text.find_last_of(L'.'); !e.folder && dot != std::wstring::npos && dot > 0) {
+                    c.FocusedEdit().SetCaret(0, false);
+                    c.FocusedEdit().SetCaret(dot, true);
+                }
                 grid_.renameStart = false;
             }
             const bool focusedBefore = c.Focused() == fid;

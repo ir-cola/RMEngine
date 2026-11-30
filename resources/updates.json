@@ -3,6 +3,68 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.70",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "元に戻す / やり直すで保存した所まで戻ると、「未保存」の印が消えるようになりました",
+          "en": "Undoing or redoing back to the last save now clears the unsaved mark"
+        },
+        {
+          "ja": "入力欄の中で Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) が効くようになりました (その欄で打った文字を戻す)",
+          "en": "Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) now work inside text fields (undoing what was typed in that field)"
+        },
+        {
+          "ja": "ゲームの設定の窓でも Ctrl+S・Ctrl+Z・F1 が効くようになりました",
+          "en": "Ctrl+S, Ctrl+Z and F1 now work in the game settings window too"
+        },
+        {
+          "ja": "サブフォルダーにあるシーンやアセットを消せなかったのを直しました",
+          "en": "Fixed scenes and assets in subfolders that could not be deleted"
+        },
+        {
+          "ja": "アセットの名前を変えるとき、拡張子の前だけが選ばれるようになりました。拡張子を打たなくても元の拡張子のままになります",
+          "en": "When renaming an asset, only the part before the extension is selected, and the extension is kept if you leave it out"
+        },
+        {
+          "ja": "フォルダーとその中の物を一緒に選んで動かすと、失敗したりフォルダーの外へ出たりしていたのを直しました",
+          "en": "Fixed moving a folder together with items inside it, which failed or moved the items out of the folder"
+        },
+        {
+          "ja": "アセットの名前の変更で使えない名前を Enter で決めると、エラーの窓がすぐ閉じて見えなかったのを直しました",
+          "en": "Fixed the error box closing immediately when confirming an invalid asset name with Enter"
+        },
+        {
+          "ja": "複数を選んで値の違う欄 (「—」) に打ってから Esc を押すと、全部が「—」になっていたのを直しました (それぞれ元の値に戻ります)",
+          "en": "Fixed pressing Esc after typing into a field with differing values (\"—\") across a multi-selection, which set them all to \"—\" (each now returns to its own value)"
+        },
+        {
+          "ja": "小数 1 桁の欄で 33.3 などが 33.2 になっていたのを直しました",
+          "en": "Fixed one-decimal fields turning values such as 33.3 into 33.2"
+        },
+        {
+          "ja": "長いヒントが切れたり、ウィンドウの外へはみ出したりしていたのを直しました (折り返して中に収めます)",
+          "en": "Long tooltips are no longer cut off or pushed outside the window (they wrap and stay inside)"
+        },
+        {
+          "ja": "シーンの一覧で右クリックすると、そのシーンが開いてしまっていたのを直しました",
+          "en": "Right-clicking a scene in the scene list no longer opens it"
+        },
+        {
+          "ja": "Play 中にインスペクターや設定の窓の欄で打ったキーが、ゲームにも届いていたのを直しました",
+          "en": "Keys typed into the inspector or the settings window during Play no longer reach the game"
+        },
+        {
+          "ja": "別の窓に出したインスペクターで編集しても、メインの窓の表示が古いままだったのを直しました",
+          "en": "Edits in an inspector moved to a separate window now update the main window right away"
+        },
+        {
+          "ja": "焼く・読むなど、裏で進む処理の表示が、マウスを動かすまで止まって見えることがあったのを直しました",
+          "en": "Progress shown for background work (baking, loading) no longer appears frozen until you move the mouse"
+        }
+      ]
+    },
+    {
       "version": "0.0.69",
       "date": "2026-11-30",
       "items": [

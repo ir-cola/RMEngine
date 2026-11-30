@@ -3,7 +3,8 @@
 //
 // 前のエンジンから引き継いだ 2 つの決まり (引き継ぎメモ 2-1 / 4-6):
 //  * 「履歴に積んだ」 == 「未保存」。持ち主が SetOnModified を自分の dirty フラグに繋ぐので、
-//    履歴に届いた編集が、閉じるときに黙って失われることはない。
+//    履歴に届いた編集が、閉じるときに黙って失われることはない。保存したら MarkSaved で
+//    その位置を覚え、Undo / Redo でちょうどそこへ戻れば AtSavePoint() が true (保存済みに戻る)。
 //  * コマンドは先にスタックから取り出してから実行する。Undo / Redo の最中のコマンドが
 //    Push しようとすると断られるので、スタックの順番が狂わない
 //    (前のエンジンのバグ #15)。
@@ -115,7 +116,13 @@ public:
     bool CanRedo() const { return !executing_ && !redo_.empty(); }
     bool Undo();
     bool Redo();
+    // 全部捨てる。保存した位置にいたなら、空の履歴が保存した位置になる (いなかったら、もう戻れない)。
     void Clear();
+
+    // 今の位置を保存した位置にする (保存した直後に呼ぶ)。
+    void MarkSaved();
+    // 今の位置が保存した位置か (保存したあと何もしていない、または Undo / Redo でそこへ戻った)。
+    bool AtSavePoint() const { return savedValid_ && TopId() == savedId_; }
 
     size_t UndoCount() const { return undo_.size(); }
     size_t RedoCount() const { return redo_.size(); }
@@ -127,9 +134,18 @@ private:
         if (onModified_) onModified_();
     }
     void Trim();  // 多すぎる、または持つ量が多すぎる間、古いエントリーを消す
+    // エントリーには通し番号を付ける (0 = 何も無い所)。保存した位置は、そのときの一番上の番号で覚える。
+    struct Entry {
+        std::unique_ptr<ICommand> cmd;
+        uint64_t id = 0;
+    };
+    uint64_t TopId() const { return undo_.empty() ? 0 : undo_.back().id; }
 
-    std::vector<std::unique_ptr<ICommand>> undo_;
-    std::vector<std::unique_ptr<ICommand>> redo_;
+    std::vector<Entry> undo_;
+    std::vector<Entry> redo_;
+    uint64_t nextId_ = 1;
+    uint64_t savedId_ = 0;
+    bool savedValid_ = true;  // false = 保存した位置へはもう戻れない (消えた・捨てた)
     std::function<void()> onModified_;
     size_t maxDepth_ = 1000;
     size_t maxBytes_ = kMaxBytes;

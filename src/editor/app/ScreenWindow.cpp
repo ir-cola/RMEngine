@@ -247,6 +247,10 @@ bool ScreenWindow::EnsureDevice() {
 void ScreenWindow::RunFrame() {
     if (!alive_ || inFrame_ || !EnsureDevice() || !target_.Context()) return;
     inFrame_ = true;
+    // 続きでないフレーム (タイマー・別の糸からの知らせ・他の窓から) は、続ける回数を数え直す:
+    // そうしないと、入力のあとで 4 回使い切ると、次の入力まで RequestRedraw が効かない。
+    if (!chainAsked_) chainedFrames_ = 0;
+    chainAsked_ = false;
     const ProfileRole role = Profiled();
     std::optional<profile::Suppress> quiet;
     if (role == ProfileRole::Hidden) quiet.emplace();
@@ -316,7 +320,10 @@ void ScreenWindow::RunFrame() {
     }
     // 状態を変えたフレーム (メニューを開いた、ボタンを押したなど) の後にはもう 1 フレーム続け、
     // フレームの前のほうで描いた物も新しい状態を見られるようにする。回数に上限がある。
-    if ((ctx_.RedrawRequested() || hadInput) && ++chainedFrames_ < 4) Invalidate();
+    if ((ctx_.RedrawRequested() || hadInput) && ++chainedFrames_ < 4) {
+        chainAsked_ = true;
+        Invalidate();
+    }
     // 何かが勝手に動いている (飛んでいるカメラ): フレームを続けて描く。
     if (ctx_.AnimationRequested()) Invalidate();
     ScheduleTick(ctx_.AnimationRequested() ? 0 : ctx_.FrameAfterRequested());

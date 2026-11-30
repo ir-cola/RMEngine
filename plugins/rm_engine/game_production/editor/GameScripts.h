@@ -85,6 +85,7 @@ private:
     editor::SoftwareHost& host_;
     std::unique_ptr<ScriptModule> module_;
     InputReader input_;
+    std::array<uint8_t, 256> heldFromTyping_{};  // 欄に打っている間に押されたキー (離すまでゲームに渡さない)
 public:
     // 今マウスがゲームビューの上にあるか (ゲームはそのときだけマウスのボタンを受け取る)。
     std::function<bool()> mouseInGame;

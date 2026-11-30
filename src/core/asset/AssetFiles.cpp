@@ -132,7 +132,8 @@ std::wstring FoldCase(std::wstring_view path) {
     return s;
 }
 
-fs::path FullPath(const fs::path& root, std::string_view path) { return path.empty() ? root : root / PathFromUtf8(path); }
+// (区切りは '\' にそろえる: "Scenes/Main.rmscene" をつなぐと '/' が混ざり、ごみ箱へ入れられない)
+fs::path FullPath(const fs::path& root, std::string_view path) { return path.empty() ? root : (root / PathFromUtf8(path)).make_preferred(); }
 
 fs::path MetaPath(const fs::path& root, std::string_view path) {
     fs::path p = FullPath(root, path);

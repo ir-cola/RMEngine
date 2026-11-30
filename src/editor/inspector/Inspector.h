@@ -129,6 +129,9 @@ struct State {
     ui::Id editing = 0;
     std::string original;  // その欄に入ったときの、編集中の欄の値 (Esc)
     uint64_t session = 0;  // その入力のマージキー
+    // Esc で打つのをやめた、値の違う (「—」の) 欄の入力のマージキー: 打った値はもう全部に入っているので、
+    // 持ち主がその Undo の項目を戻す (それぞれの元の値に)。持ち主が見たら 0 にする。
+    uint64_t revertTyping = 0;
     w::Popup popup;  // enum フィールドのドロップダウンリスト、または参照フィールドのリスト
     ui::Id popupId = 0;  // ... このフィールド (か配列の要素) の
     std::string pickSearch;  // 参照リストの検索欄に打ったもの

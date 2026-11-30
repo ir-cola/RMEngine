@@ -169,6 +169,61 @@ RM_TEST(Undo_MaxDepth) {
     CHECK(h.UndoCount() == 3);
 }
 
+// 保存した位置: Undo / Redo でそこへ戻ると保存済み。合流はしない。消えたら戻れない。
+RM_TEST(Undo_SavePoint) {
+    UndoHistory h;
+    int v = 0;
+    CHECK(h.AtSavePoint());  // 開いたばかり
+    h.Push(std::make_unique<Typed>(v, 0, 1, 7), false);
+    CHECK(!h.AtSavePoint());
+    CHECK(h.Undo() && h.AtSavePoint());  // 戻した = 保存したまま
+    CHECK(h.Redo() && !h.AtSavePoint());
+    h.MarkSaved();
+    CHECK(h.AtSavePoint());
+    // 保存した位置のエントリーに打ち込みは合流しない (合流すると Undo で保存した値に戻れない)
+    h.Push(std::make_unique<Typed>(v, 1, 12, 7), false);
+    CHECK(h.UndoCount() == 2 && !h.AtSavePoint());
+    CHECK(h.Undo() && v == 1 && h.AtSavePoint());
+    CHECK(h.Undo() && v == 0 && !h.AtSavePoint());
+    CHECK(h.Redo() && h.AtSavePoint());
+    // 保存した位置より下で枝分かれすると、もう戻れない
+    CHECK(h.Undo());
+    h.Push(std::make_unique<Typed>(v, 0, 3, 8), false);
+    CHECK(h.Undo() && !h.AtSavePoint());
+    // 空にする: 保存した位置にいたなら、空が保存した位置
+    h.Clear();
+    CHECK(!h.AtSavePoint());
+    h.MarkSaved();
+    h.Clear();
+    CHECK(h.AtSavePoint());
+    // 古いエントリーが消えて、保存した位置 (空) へ戻れなくなる
+    UndoHistory d;
+    d.SetMaxDepth(2);
+    for (int i = 0; i < 3; ++i) d.Push(std::make_unique<SetInt>(v, i, i + 1), false);
+    CHECK(d.Undo() && d.Undo() && !d.CanUndo() && !d.AtSavePoint());
+}
+
+// フィールドの中の Ctrl+Z: 続けて打った文字は 1 回で戻る。動かしてから打つと別。
+RM_TEST(TextEdit_UndoRedo) {
+    ui::TextEdit e;
+    e.SetText(L"ab");
+    CHECK(!e.Undo());
+    e.Insert(L"c");
+    e.Insert(L"d");
+    e.MoveLeft(false, false);
+    e.Insert(L"X");
+    CHECK(e.Text() == L"abcXd");
+    CHECK(e.Undo() && e.Text() == L"abcd");
+    CHECK(e.Undo() && e.Text() == L"ab" && e.Caret() == 2);
+    CHECK(!e.Undo());
+    CHECK(e.Redo() && e.Text() == L"abcd");
+    e.Backspace(false);
+    CHECK(!e.Redo() && e.Text() == L"abd");
+    CHECK(e.Undo() && e.Text() == L"abcd");
+    e.SetText(L"new");
+    CHECK(!e.Undo());
+}
+
 RM_TEST(TextEdit_InsertAndMove) {
     ui::TextEdit e;
     e.SetText(L"abc");

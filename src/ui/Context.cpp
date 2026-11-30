@@ -38,6 +38,10 @@ void Context::EndFrame() {
         redraw_ = true;
     }
     wantsText_ = focused_ != 0 && textInputThisFrame_;
+    if (wantsText_ != countedTyping_) {
+        typing_.fetch_add(wantsText_ ? 1 : -1, std::memory_order_relaxed);
+        countedTyping_ = wantsText_;
+    }
     clips_.clear();
     in_ = nullptr;
     painter_ = nullptr;

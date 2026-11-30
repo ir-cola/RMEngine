@@ -276,9 +276,15 @@ std::wstring AssetLibrary::FolderOf(const asset::Entry& e) const {
     return parent.empty() ? std::wstring(L"Assets") : L"Assets/" + Utf8ToWide(parent);
 }
 
-std::wstring AssetLibrary::Rename(const std::string& guid, const std::string& newName) {
+std::wstring AssetLibrary::Rename(const std::string& guid, const std::string& given) {
     const asset::Entry* e = index_.ByGuid(guid);
     if (!e) return {};
+    // 拡張子を打たなかったファイルは、前の拡張子のまま (「Red」→「Red.rmmat」: 消すと読めなくなる)
+    std::string newName = given;
+    if (!e->folder) {
+        const std::string oldExt = PathToUtf8(PathFromUtf8(asset::FileNameOf(e->path)).extension());
+        if (!oldExt.empty() && PathFromUtf8(newName).extension().empty()) newName += oldExt;
+    }
     if (const wchar_t* bad = NameProblem(newName)) return Problem(bad);
     const fs::path from = FullPath(*e);
     const fs::path to = from.parent_path() / PathFromUtf8(newName);
@@ -309,6 +315,14 @@ std::wstring AssetLibrary::Move(std::span<const std::string> guids, const std::s
     for (const std::string& g : guids) {
         if (const asset::Entry* e = index_.ByGuid(g)) moving.push_back(*e);
     }
+    // 一緒に動くフォルダーの中の物は、そのフォルダーと一緒に動く (別に動かすと、フォルダーの外へ出たり失敗したりする)。
+    std::vector<std::string> folders;
+    for (const asset::Entry& e : moving) {
+        if (e.folder) folders.push_back(e.path + "/");
+    }
+    std::erase_if(moving, [&](const asset::Entry& e) {
+        return std::any_of(folders.begin(), folders.end(), [&](const std::string& f) { return e.path.starts_with(f); });
+    });
     std::wstring problem;
     int moved = 0;
     for (const asset::Entry& e : moving) {

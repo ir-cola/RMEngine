@@ -330,7 +330,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
     }
 
     // --- 行 ------------------------------------------------------------------------------------
-    bool rowPressed = false, rowRightClicked = topRightClicked, renameDrawn = false;
+    bool rowPressed = false, rowRightClicked = topRightClicked, renameDrawn = false, selectedByMenu = false;
     const std::unordered_set<ItemId> selectedSet = st.sel.Set();  // 行ごとではなく 1 度だけ
     for (size_t r = 0; r < rows.size(); ++r) {
         const Rect row = rowRect(r);
@@ -381,7 +381,10 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
         }
         if (hovered && c.MousePressed(ui::Mouse::Right)) {
             rowRightClicked = true;
-            if (!selected) SelectOnly(st.sel, it.id);
+            if (!selected) {
+                SelectOnly(st.sel, it.id);
+                selectedByMenu = true;
+            }
             st.menuActions = MenuFor(src, st, items);
             if (!st.menuActions.empty()) st.menu.OpenAt(in.mouseX, in.mouseY);
         }
@@ -536,7 +539,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
     // --- 右クリックメニュー (フレームの終わりに: パネルで切られないように) -----------------
     w::ActionMenu(c, st.menu, st.menuActions);
 
-    if (st.sel.ids != before || reselected) src.SelectionChanged(st.sel.ids);
+    if (st.sel.ids != before || reselected) src.SelectionChangedBy(st.sel.ids, selectedByMenu);
     if (topClicked) src.TopClicked();
 }
 

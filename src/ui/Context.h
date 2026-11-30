@@ -13,6 +13,7 @@
 #include "ui/TextEdit.h"
 #include "ui/Types.h"
 
+#include <atomic>
 #include <functional>
 #include <span>
 #include <string_view>
@@ -25,6 +26,17 @@ using Id = uint64_t;
 
 class Context {
 public:
+    Context() = default;
+    Context(const Context&) = delete;
+    Context& operator=(const Context&) = delete;
+    ~Context() {
+        if (countedTyping_) typing_.fetch_sub(1, std::memory_order_relaxed);
+    }
+
+    // このアプリのどれかのウィンドウで、テキスト欄に打っている (前のフレームの終わりで)。
+    // エディターの中で遊んでいるゲームは、その間のキーを読まない (インスペクターで打った文字でプレイヤーが動かない)。
+    static bool AnyTyping() { return typing_.load(std::memory_order_relaxed) > 0; }
+
     void BeginFrame(Painter* painter, const Input* input, Rect viewport, double timeSec);
     void EndFrame();
 
@@ -127,6 +139,8 @@ public:
     std::function<void(const std::wstring&)> setClipboardText;
 
 private:
+    inline static std::atomic<int> typing_{0};  // 打っているウィンドウの数
+    bool countedTyping_ = false;
     Painter* painter_ = nullptr;
     const Input* in_ = nullptr;
     Rect viewport_;

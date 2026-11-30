@@ -11,13 +11,13 @@
 - [重大・既知] game_x_animation_tab/editor/AnimationTab.cpp:466-474 「＋ レイヤー」で落ちる。 → 0.0.69 で直した。
 - [重大・既知] ナビの指紋に動く物と全エンティティの id が入る → Play で「古い」、ゲームの中の焼き直しが 0.25 秒ごとに走ってカクつく。 → 0.0.69 で直した。
 - [中] game_production/editor/GameSoftware.cpp:462 Play 中に保存すると Play 中だけの設定がファイルに残る。 → 0.0.69 で直した。
-- [中・既知] src/core/UndoHistory.cpp セーブポイントが無く、Undo で戻しても未保存のまま。
-- [中・既知] src/core/asset/AssetFiles.cpp:229 と src/platform/Shell.cpp:169 区切りの混ざったパス → サブフォルダの物はシーンもアセットも消せない。
+- [中・既知] src/core/UndoHistory.cpp セーブポイントが無く、Undo で戻しても未保存のまま。 → 0.0.70 で直した。
+- [中・既知] src/core/asset/AssetFiles.cpp:229 と src/platform/Shell.cpp:169 区切りの混ざったパス → サブフォルダの物はシーンもアセットも消せない。 → 0.0.70 で直した。
 - [中] space3d/runtime/Renderer3D.cpp:1353 骨で動くモデルの影が T ポーズのまま。 → 0.0.69 で直した。
 
 ## src/core
-[中・既知の原因] core/UndoHistory.cpp:183,195,153-154 Undo/Redo/合流 (NoOp pop も) が必ず Modified() → EditorScreen.cpp:324 で SetDirty(true) のみ。保存位置の記録が無い。直し: 保存時点の通し番号を持ち AtSavePoint で dirty を決める。保存位置のエントリーには合流させない。
-[中・既知の原因] core/asset/AssetFiles.cpp:229 FullPath / :231 MetaPath が root / PathFromUtf8("Scenes/Main.rmscene") で '/' 混在 → SHCreateItemFromParsingName 失敗 (シーン削除・サブフォルダのアセット削除)。直し: make_preferred。
+[中・既知の原因] core/UndoHistory.cpp:183,195,153-154 Undo/Redo/合流 (NoOp pop も) が必ず Modified() → EditorScreen.cpp:324 で SetDirty(true) のみ。保存位置の記録が無い。直し: 保存時点の通し番号を持ち AtSavePoint で dirty を決める。保存位置のエントリーには合流させない。 → 0.0.70 で直した。
+[中・既知の原因] core/asset/AssetFiles.cpp:229 FullPath / :231 MetaPath が root / PathFromUtf8("Scenes/Main.rmscene") で '/' 混在 → SHCreateItemFromParsingName 失敗 (シーン削除・サブフォルダのアセット削除)。直し: make_preferred。 → 0.0.70 で直した。
 [小] core/reflect/FieldCommand.cpp:83-86 と Data.cpp:309 入れ子の構造体のキーが別の種類の値 (kept) で残っていると、中の欄を編集しても保存で元の値に戻る (親の kept が優先)。直し: Apply で途中の階層も ForgetKept / ForgetEnum。
 ## src/base 確かな不具合なし (PathFromUtf8 は '/' を直さない)
 ## src/game 確かな不具合なし
@@ -27,24 +27,24 @@
 game_production/runtime/Input.cpp:233-236 InFront() は同じプロセスの窓なら前とみなし、キーは GetAsyncKeyState で読む → ゲーム設定の窓の Enter がゲームに届く (既知の原因)。
 
 ## src/platform
-[中・既知] platform/Shell.cpp:169 MoveToRecycleBin が '/' 混在パスで SHCreateItemFromParsingName 失敗 → サブフォルダのアセットはシーンに限らず消せない。ShowInExplorer も同じ。直し: 入口で lexically_normal().make_preferred()。
+[中・既知] platform/Shell.cpp:169 MoveToRecycleBin が '/' 混在パスで SHCreateItemFromParsingName 失敗 → サブフォルダのアセットはシーンに限らず消せない。ShowInExplorer も同じ。直し: 入口で lexically_normal().make_preferred()。 → 0.0.70 で直した。
 [小] platform/SystemInfo.cpp:107 GetAncestor(GA_ROOT) で持ち主のある窓 (デバッグの窓) が返る → モニター一覧の「窓がある」印がずれる。直し: GA_ROOTOWNER。
 ## src/editor/app
-[中・既知の原因の 1 つ] editor/app/ScreenWindow.cpp:319 RequestRedraw の連鎖が 4 フレームで止まり、カウンターは OnInput でしか戻らない → Worker の post やタイマーの後の RequestRedraw も次の入力まで無視 (ナビの焼き進み表示など)。直し: 外から起きたフレームではカウンターを戻す。
+[中・既知の原因の 1 つ] editor/app/ScreenWindow.cpp:319 RequestRedraw の連鎖が 4 フレームで止まり、カウンターは OnInput でしか戻らない → Worker の post やタイマーの後の RequestRedraw も次の入力まで無視 (ナビの焼き進み表示など)。直し: 外から起きたフレームではカウンターを戻す。 → 0.0.70 で直した。
 [小] editor/app/App.cpp:284-307 Hub のプラグイン一覧の読み込み完了 post が Invalidate しない → 「読んでいます…」がマウスを動かすまで残る。
 ## src/editor/shell
-[中・既知系] EditorScreen.cpp:324 履歴の変化で SetDirty(true) だけ → 別ウィンドウに出したインスペクターでの編集でメインのシーン / ゲームビューが古いまま、逆も。直し: SetOnModified で RedrawAll。
-[中・既知の原因] EditorScreen.cpp:324 + UndoHistory: セーブポイントが無く Undo でも未保存のまま。
-[中・既知の原因] EditorScreen.cpp:1063 フォーカス中は HandleShortcuts が return し、TextField (Widgets.cpp:1353-1376) は A/C/X/V しか扱わない → Ctrl+Z/Y が誰にも届かない。
-[中・既知の原因] ShapedWindow.cpp:86-88 ゲームの設定の窓は HandleShortcuts を通らない → Ctrl+Z / Ctrl+S が効かない。直し: OpenToolWindow で包む。
-[中] EditorScreen.cpp:1404-1405 アセットの名前変更で使えない名前を Enter → エラーの窓が同じフレームの同じ Enter で閉じ、見えない。直し: 開いたフレームではキーを受けない。
+[中・既知系] EditorScreen.cpp:324 履歴の変化で SetDirty(true) だけ → 別ウィンドウに出したインスペクターでの編集でメインのシーン / ゲームビューが古いまま、逆も。直し: SetOnModified で RedrawAll。 → 0.0.70 で直した。
+[中・既知の原因] EditorScreen.cpp:324 + UndoHistory: セーブポイントが無く Undo でも未保存のまま。 → 0.0.70 で直した。
+[中・既知の原因] EditorScreen.cpp:1063 フォーカス中は HandleShortcuts が return し、TextField (Widgets.cpp:1353-1376) は A/C/X/V しか扱わない → Ctrl+Z/Y が誰にも届かない。 → 0.0.70 で直した。
+[中・既知の原因] ShapedWindow.cpp:86-88 ゲームの設定の窓は HandleShortcuts を通らない → Ctrl+Z / Ctrl+S が効かない。直し: OpenToolWindow で包む。 → 0.0.70 で直した。
+[中] EditorScreen.cpp:1404-1405 アセットの名前変更で使えない名前を Enter → エラーの窓が同じフレームの同じ Enter で閉じ、見えない。直し: 開いたフレームではキーを受けない。 → 0.0.70 で直した。
 ## src/editor/dock 確かな不具合なし
 
 ## src/editor/assets
 [重大] AssetPanel.cpp:826 (903-906/951/1068/1089) 描画中に Delete / Ctrl+Shift+N / 名前変更 Enter / フォルダへのドロップで lib_ を変える → entries (span) が Index::Set の move で解放され、同じフレームの残りのタイルが解放済みを読む。直し: 保留してループ後に実行、または RequestRedraw して return。
-[中・既知] AssetPanel.cpp:869/1076, AssetLibrary.cpp:279 名前の入力で拡張子まで選択 → 拡張子が消える。直し: 拡張子の前だけ選ぶ / 無ければ足す。
-[中] AssetLibrary.cpp:309-331 Move: フォルダ A と A/x を一緒に動かすと失敗や A の外へ。Delete (398-402) の除外が Move / CanMoveInto に無い。
-[中] AssetLibrary.cpp:404-417 Delete: サブフォルダのアセットの削除も混在区切りのパスで失敗する見込み (シーン削除と同じ型)。直し: Shell.cpp で make_preferred。
+[中・既知] AssetPanel.cpp:869/1076, AssetLibrary.cpp:279 名前の入力で拡張子まで選択 → 拡張子が消える。直し: 拡張子の前だけ選ぶ / 無ければ足す。 → 0.0.70 で直した。
+[中] AssetLibrary.cpp:309-331 Move: フォルダ A と A/x を一緒に動かすと失敗や A の外へ。Delete (398-402) の除外が Move / CanMoveInto に無い。 → 0.0.70 で直した。
+[中] AssetLibrary.cpp:404-417 Delete: サブフォルダのアセットの削除も混在区切りのパスで失敗する見込み (シーン削除と同じ型)。直し: Shell.cpp で make_preferred。 → 0.0.70 で直した。
 ## src/editor/export
 [既知] Exporter.cpp:241/217 出力パス末尾の空白を取らない。
 [既知] 文字化けの原因は Process.cpp:25-37 (出力全体で UTF-8 判定 → だめなら OEMCP) 推定。
@@ -55,16 +55,16 @@ game_production/runtime/Input.cpp:233-236 InFront() は同じプロセスの窓�
 HubSettings.cpp 問題なし
 
 ## src/editor/widgets
-[中・既知の原因] widgets/Widgets.cpp:1316-1327 Tooltip 幅 min(420, 文字幅+20)・高さ 28 固定で折り返さず「…」、Viewport に収めない → 長いヒントが切れ、右端で窓の外へはみ出す。
-[中・既知の原因] Widgets.cpp:1353-1377 + EditorScreen.cpp:1063 Ctrl+Z がフォーカス中にどこにも届かない。
+[中・既知の原因] widgets/Widgets.cpp:1316-1327 Tooltip 幅 min(420, 文字幅+20)・高さ 28 固定で折り返さず「…」、Viewport に収めない → 長いヒントが切れ、右端で窓の外へはみ出す。 → 0.0.70 で直した。
+[中・既知の原因] Widgets.cpp:1353-1377 + EditorScreen.cpp:1063 Ctrl+Z がフォーカス中にどこにも届かない。 → 0.0.70 で直した。
 [小・既知の一因] Widgets.cpp:1252/1268-1270 BlendPlot の ▼ の当たり (midY-31〜-13) と絵 (midY-18〜-8) がずれ、下半分を押しても掴めない。
 [小] Widgets.cpp:1197-1207 BlendPlot の固定範囲の鍵が ID スタック無しの "plot" で共有、anyHeld はどこかの部品の押下で true → 混ぜる状態が 2 つ以上でドラッグすると、ほかの図の点が飛ぶ。
 ## src/editor/inspector
-[中] inspector/Inspector.cpp:92-102/392 複数選択で値の違う文字の欄に打って Esc → 全部「—」になる。数の欄は打った値が残る。
-[中・既知の原因] core/reflect/Data.cpp:176/211 (Inspector.cpp:378) 小数 1 桁の float の切り捨ての補正 1e-6 が小さすぎ → 33.3 が 33.2 (データも 33.2 に)。直し: 相対の補正。
+[中] inspector/Inspector.cpp:92-102/392 複数選択で値の違う文字の欄に打って Esc → 全部「—」になる。数の欄は打った値が残る。 → 0.0.70 で直した。
+[中・既知の原因] core/reflect/Data.cpp:176/211 (Inspector.cpp:378) 小数 1 桁の float の切り捨ての補正 1e-6 が小さすぎ → 33.3 が 33.2 (データも 33.2 に)。直し: 相対の補正。 → 0.0.70 で直した。
 [小] Inspector.cpp:222-224 EntityRef の欄がシーンの一覧の行のドラッグも受ける → シーンのハッシュが入り「(見つかりません)」。
 ## src/editor/tree
-[中・既知の原因] tree/TreeView.cpp:382-386/539 右クリックで SelectOnly → SelectionChanged → GameSoftware の SceneListSource がシーンを開く。直し: 理由を渡す。
+[中・既知の原因] tree/TreeView.cpp:382-386/539 右クリックで SelectOnly → SelectionChanged → GameSoftware の SceneListSource がシーンを開く。直し: 理由を渡す。 → 0.0.70 で直した。
 ## src/editor/console
 [小] console/ConsolePanel.cpp:332 改行を含むログが上下の行に重なる。
 ## src/editor/help 確かな不具合なし
@@ -72,8 +72,8 @@ HubSettings.cpp 問題なし
 [小] lang/Lang.cpp:44-48 Tr のキャッシュを項目数が変わったときしか捨てない → ダウンロードしたプラグインの en.json が同じキーを上書きすると古い英語が出続ける。
 
 ## game_production
-[中] editor/GameSoftware.cpp:462 Play 中に保存 (Ctrl+S・自動保存) すると Play 中だけの設定が .rmpf に書かれ、■ 後もファイルに残る (未保存の印は消える)。Play 中の書き出し (:550) も Play 中の値。直し: Running() 中は settingsBeforePlay_ を使う。
-[中・既知の原因] editor/GameScripts.cpp:48 + runtime/Input.cpp:333 キーを GetAsyncKeyState で全部読み、InFront は同じプロセスの窓なら通す → 設定の窓・インスペクター・コンソールで打ったキーもゲームに届く。直し: エディターの欄にフォーカスがある / ゲームビューが前に無いときはキーも落とす。
+[中] editor/GameSoftware.cpp:462 Play 中に保存 (Ctrl+S・自動保存) すると Play 中だけの設定が .rmpf に書かれ、■ 後もファイルに残る (未保存の印は消える)。Play 中の書き出し (:550) も Play 中の値。直し: Running() 中は settingsBeforePlay_ を使う。 → 0.0.69 で直した。
+[中・既知の原因] editor/GameScripts.cpp:48 + runtime/Input.cpp:333 キーを GetAsyncKeyState で全部読み、InFront は同じプロセスの窓なら通す → 設定の窓・インスペクター・コンソールで打ったキーもゲームに届く。直し: エディターの欄にフォーカスがある / ゲームビューが前に無いときはキーも落とす。 → 0.0.70 で直した。
 [小] editor/GameSoftware.cpp:1520 一時停止中に押したキーが再開の最初のフレームで「押した」になる (TogglePause で StartInput を呼ばない)。
 [小・既知の原因] editor/GameSoftware.cpp:2880/2947 右クリックで行が選ばれると sceneToOpen_ が入り、左ボタンが離れているのですぐ開く。直し: 左クリックのときだけ。
 [小・既知の原因] editor/GameSoftware.cpp:881 + runtime/Scene.cpp:616 ComponentTypesIn がシーン設定 (settings) を見ない → 天候が書き出しに入らない・UsedPlugins からも抜ける。
@@ -82,7 +82,7 @@ HubSettings.cpp 問題なし
 [小] runtime/Scripts.cpp:1004 TellOnce の told が Play のたびに空にならない → 2 回目以降の Play で知らせが出ない。
 
 ## space3d
-[中] runtime/Renderer3D.cpp:1353 Compute Shader で骨を掛けた物の影が T ポーズのまま (emitCasters が deform を渡さない)。ブレンドシェイプも影に出ない。直し: AddDraw(..., bones, deform)。
+[中] runtime/Renderer3D.cpp:1353 Compute Shader で骨を掛けた物の影が T ポーズのまま (emitCasters が deform を渡さない)。ブレンドシェイプも影に出ない。直し: AddDraw(..., bones, deform)。 → 0.0.69 で直した。
 [中] runtime/Transform.cpp:120-143 FromWorld: 自分の Y / Z が負のスケールのとき、ワールドの回転・スケールを打ち直すと 180° 跳ぶ / 鏡写しが外れる (SetWorldRotation も)。
 [中] editor/Gizmo.cpp:299-301 平行投影では回転ギズモの球の内側ドラッグが回らない / でたらめに回る (RayAt().dir の差が 0)。直し: origin の差かビューの右。
 [小] runtime/Fbx.cpp:1104 スキンがあり Vertices の無い Geometry の FBX でヌル参照 → 読み込みスレッドで落ちてエディターごと終わる。
@@ -114,9 +114,9 @@ HubSettings.cpp 問題なし
 [小] runtime/ScriptUi.cpp:113-124 SwitchTo / Show にキャンバスの中のキャンバスの名前を渡すと全部隠れる (IsWindow を見ない)。
 
 ## game_x_navigation (+ navigation_x_3d / navigation_x_physics / tilemap_x_navigation の指紋)
-[重大・既知の原因] navigation_x_3d/runtime/Register.cpp:65-81, navigation_x_physics/runtime/Register.cpp:40-48/65-74, game_x_navigation/runtime/NavScene.cpp:595-597 指紋に動く物 (動く者の体・スクリプトで動くプレイヤー・Character・動く剛体) のワールド行列と全エンティティの id/active が入る → Play で動くと 1階 が「古い」、関係ない物を足すだけでも古くなり autoBake が走る。ゲームの中で焼き直す設定だと 0.25 秒ごとに焼き直して群れを作り直しカクつく、横のナビでは跳んでいる途中の者が地面に戻される、Play 中は UI スレッドで最大 400 万マスの網を 300ms ごとに作り直す。直し: RulesOf で skip の物を外す、id を混ぜない。
+[重大・既知の原因] navigation_x_3d/runtime/Register.cpp:65-81, navigation_x_physics/runtime/Register.cpp:40-48/65-74, game_x_navigation/runtime/NavScene.cpp:595-597 指紋に動く物 (動く者の体・スクリプトで動くプレイヤー・Character・動く剛体) のワールド行列と全エンティティの id/active が入る → Play で動くと 1階 が「古い」、関係ない物を足すだけでも古くなり autoBake が走る。ゲームの中で焼き直す設定だと 0.25 秒ごとに焼き直して群れを作り直しカクつく、横のナビでは跳んでいる途中の者が地面に戻される、Play 中は UI スレッドで最大 400 万マスの網を 300ms ごとに作り直す。直し: RulesOf で skip の物を外す、id を混ぜない。 → 0.0.69 で直した。
 [小] templates/nav_3d Main.rmscene のプレイヤーに NavAgent も Character も無い → 体のメッシュが焼き込まれ開始位置に穴。直し: 「入れない」を付ける。
-[中] tilemap_x_navigation/runtime/Register.cpp:139-146 TilePrint が指紋のたびにタイルセットのファイルを全部読む (約束違反) → UI スレッドで 300ms ごとにディスク読み。
+[中] tilemap_x_navigation/runtime/Register.cpp:139-146 TilePrint が指紋のたびにタイルセットのファイルを全部読む (約束違反) → UI スレッドで 300ms ごとにディスク読み。 → 0.0.70 で直した。
 [小] runtime/NavWorld.cpp:1024 横の動く者の Stop で一歩の途中 (跳ぶ・落ちる途中) に宙で止まる。
 [小] runtime/NavWorld.cpp:732-733 穴をあけない障害物も群れの枠を使う → 動く者が置けず「外か上限」。
 [小] editor/NavPreview.cpp:56-57 static cache が Play のたびに増える (消されない)。
@@ -149,7 +149,7 @@ HubSettings.cpp 問題なし
 [小] Weather.cpp:130 フェードの始まりが場所込みの値 → 雨雲の下で SetWeather(快晴) すると雨雲の無い所にも降る。
 [小] WeatherDraw.cpp:166-173 雪片が止まる高さに地図で一番深い積雪を全部の場所で使う。
 [小] WeatherDraw.cpp:102/116/501 雨粒の見た目の強さに最大の量を使う → 遠くの嵐の雨雲で近くの小雨も太い筋。
-[既知の原因・範囲外] src/core/reflect/Data.cpp:176/211 float を double にして trunc(v*10+1e-6) → 33.3f が 33.2 と表示され、確定すると 33.2 で保存。
+[既知の原因・範囲外] src/core/reflect/Data.cpp:176/211 float を double にして trunc(v*10+1e-6) → 33.3f が 33.2 と表示され、確定すると 33.2 で保存。 → 0.0.70 で直した。
 ## weather_x_physics 確かな不具合なし
 
 ## game_x_animation_tab

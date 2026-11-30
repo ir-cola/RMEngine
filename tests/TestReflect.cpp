@@ -182,6 +182,9 @@ RM_TEST(Reflect_Decimals) {
     CHECK(SanitizeNumber(amount, 12.39, 0) == 12.3 && SanitizeNumber(amount, 0.3, 0) == 0.3 && SanitizeNumber(amount, 99.99, 0) == 99.9);
     CHECK(SanitizeNumber(amount, 150, 0) == 100 && SanitizeNumber(amount, -1, 0) == 0);
     CHECK(SanitizeNumber(amount, static_cast<float>(0.3f), 0) == 0.3);  // (0.3 は float では 0.29999...)
+    // 大きめの数でも float の誤差で 1 つ下がらない (33.3f は 33.2999992...: 前は 33.2 になった)
+    CHECK(SanitizeNumber(amount, static_cast<float>(33.3f), 0) == 33.3 && FormatNumber(amount, 33.3f) == "33.3");
+    CHECK(SanitizeNumber(amount, static_cast<float>(99.9f), 0) == 99.9 && FormatNumber(amount, 87.7f) == "87.7");
     CHECK(FormatNumber(amount, 12.39) == "12.3" && FormatNumber(amount, 20) == "20.0" && FormatNumber(amount, 0.3f) == "0.3");
     CHECK(FormatNumber(FieldNamed(t, "place"), -1.239) == "-1.23");
     CHECK(SanitizeNumber(FieldNamed(t, "place"), -1.239, 0) == -1.23);  // (0 に向かって)

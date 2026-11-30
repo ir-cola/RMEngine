@@ -6,6 +6,7 @@
 #include "editor/project/Project.h"
 #include "platform/Shell.h"
 #include "platform/Win.h"
+#include "ui/Context.h"
 #include "rm_engine/game_production/editor/ScriptBuild.h"
 #include "rm_engine/game_production/editor/VsDebugger.h"
 
@@ -47,6 +48,18 @@ GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std:
     // (書き出したゲームと同じ読み取り器)。
     world_.readInput = [this] {
         InputFrame f = input_.Read();
+        // エディターの欄 (インスペクター・設定の窓・コンソール) に打っているキーはゲームのものではない。
+        // 打っている間に押したキーは、離すまで落とす (欄を閉じた Enter が、次のフレームでゲームのボタンを押さない)。
+        const bool typing = ui::Context::AnyTyping();
+        for (size_t k = 0; k < f.keys.size(); ++k) {
+            if (k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON || k == VK_XBUTTON1 || k == VK_XBUTTON2) continue;
+            if (!f.keys[k]) {
+                heldFromTyping_[k] = 0;
+                continue;
+            }
+            if (typing) heldFromTyping_[k] = 1;
+            if (heldFromTyping_[k]) f.keys[k] = 0;
+        }
         if (!mouseInGame || !mouseInGame()) {
             DropMouseButtons(f);  // (ほかのパネルのクリックはゲームのものではない)
             f.wheel = 0;          // (その上で回したホイールも)

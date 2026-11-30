@@ -2884,8 +2884,9 @@ private:
             g_.KeepOpenSceneChosen();
         }
         // 行を選んだ: ボタンを離したときに開く (その行でドラッグが始まったときは開かない)。
-        void SelectionChanged(std::span<const editor::tree::ItemId> ids) override {
-            if (ids.size() != 1) return;
+        // (右クリックで選んだときは開かない: メニューの「開く」で開く)
+        void SelectionChangedBy(std::span<const editor::tree::ItemId> ids, bool byMenu) override {
+            if (ids.size() != 1 || byMenu) return;
             const auto r = RefOf(ids[0]);
             if (r && *r != AssetRef{g_.slot_.guid}) g_.sceneToOpen_ = *r;
         }
