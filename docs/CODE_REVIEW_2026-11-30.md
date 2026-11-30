@@ -158,7 +158,7 @@ HubSettings.cpp 問題なし
 [中] AnimationTab.cpp:375-401 / 717-729 パラメーター名・状態名の変更が 1 打ごとにルールへ反映 → 空にする途中で参照が "" (どこでも) に、別の既存の名前を通ると無関係なルールまで書き換わる。直し: 確定時に 1 回だけ、空・重複なら書き換えない。 → 0.0.71 で直した。
 ## animation3d
 [中] runtime/Spring.cpp:99-108 枝分かれする揺れの鎖で親を子の数だけ回す → 最後の子にしか合わない・根の骨も回る。 → 0.0.71 で直した。
-[中・既知の原因] editor/ClipStrip.cpp:250 + space3d/runtime/MeshFile.cpp:69 Auto の座標系が depth {0,0,-1} → glTF / Mixamo の顔の向き +Z がエンジンの -Z、「前へ -0.80 m」・Forward() が後ろ向き。 → 未: 直すと Auto で取り込んだ今のモデルが全部 180° 回る (前を向く印・ルートの動きの向きも)。.meta の移し替えと一緒に、ユーザーに聞く。案: BasisOf の Auto を {{0,1,0},{0,0,1},false}。
+[中・既知の原因] editor/ClipStrip.cpp:250 + space3d/runtime/MeshFile.cpp:69 Auto の座標系が depth {0,0,-1} → glTF / Mixamo の顔の向き +Z がエンジンの -Z、「前へ -0.80 m」・Forward() が後ろ向き。 → 未: 直すと Auto で取り込んだ今のモデルが全部 180° 回る (前を向く印・ルートの動きの向きも)。.meta の移し替えと一緒に、ユーザーに聞く。案: BasisOf の Auto を {{0,1,0},{0,0,1},false}。 → 0.0.72 で直した。
 (クリップの帯のクリック位置: ClipStrip.cpp:337-346 では s.cursor が入るはずで、原因は入力の経路側の疑い・未確認)
 ## game_x_animation
 [中] runtime/AnimationSystem.cpp:276/296 + animation_x_physics/runtime/Register.cpp:25 足の IK の光線を ParallelFor から呼び、FindWorldOf が unordered_map に同時に挿入 → データ競合 (地面の IK 2 体以上・物理の最初の刻みの前)。 → 0.0.71 で直した。

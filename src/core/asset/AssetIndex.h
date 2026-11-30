@@ -64,6 +64,9 @@ std::optional<std::string> GuidInMeta(std::string_view text);
 // `guid` (と、渡されたときはファイルの名前 `name`) を持つ .meta のテキスト。`old` の他のキーは
 // 全部残す (空: 新しいファイル)。`old` が空か MetaState::Ok のときだけ。
 std::string MetaText(std::string_view old, const std::string& guid, std::string_view name = {});
+// .meta の一番上の印: モデルの取り込みの設定が 0.0.72 からの前の向きのもの (ImportSettings.h の MigrateModelFront)。
+// 新しく作る .meta には付ける。
+inline constexpr const char* kModelFrontKey = "modelFront";
 
 struct Entry {
     std::string path;

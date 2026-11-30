@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.72",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "3D モデル: 座標系が「自動」「Y が上・右手系」「Z が上・右手系」のモデル (glTF・Mixamo・Blender など) が後ろを向いて取り込まれていたのを直しました。作ったソフトの前が、このエンジンの前 (+Z) を向きます。クリップの「前へ」もプラスになります",
+          "en": "3D models: models with the \"Auto\", \"Y up, right-handed\" or \"Z up, right-handed\" axes (glTF, Mixamo, Blender and more) were imported facing backwards. Their front now faces this engine's front (+Z), and a clip's \"forward\" distance is now positive"
+        },
+        {
+          "ja": "前の版で取り込んであったモデルは、「前後を反転」を入れ替えて読むので、向きは変わりません",
+          "en": "Models imported with earlier versions keep their orientation (\"Turn around\" is flipped for them when read)"
+        }
+      ]
+    },
+    {
       "version": "0.0.71",
       "date": "2026-11-30",
       "items": [

@@ -21,7 +21,9 @@
 namespace rm::asset {
 
 // 3D モデルを作ったソフトの座標系 (2026-11-20 から。このエンジンは Y が上・左手系で、右・上・奥が +)。
-// 右手系のモデルは Z を反転して読む (前の右手系のエンジンで見えたのと同じ見た目になる)。
+// 右手系のモデルは、作ったソフトの前 (glTF・Maya: +Z / Blender・3ds Max: -Y) がこのエンジンの前 (+Z) を
+// 向くように、左右を反転して読む (0.0.72 から。前は奥を反転していたので、後ろを向いていた)。
+// それより前の .meta は、読むときに「前後を反転」を入れ替えて、前と同じ見た目のまま (kModelFrontKey)。
 RM_ENUM(Label="座標系")
 enum class ModelAxes {
     RM_ITEM(Label="自動 (glTF・OBJ: Y が上・右手系 / FBX: ファイルに書いてある向き)") Auto,
@@ -123,6 +125,12 @@ const reflect::TypeDesc* ImportTypeOf(Kind kind);
 // "sharp": true/false が "filter": "Sharp"/"Smooth" になる ("filter" がすでにあれば除く)。モデルの
 // "up": "Z" が "axes": "ZUpRight" になる ("up" は除く)。
 void MigrateImport(json::Value& import);
+// .meta の一番上のこの印 (1) は、そのモデルの取り込みの設定が 0.0.72 からの前の向き (右手系の前が +Z) のもの。
+// 印の無い .meta (それより前に作った物) は、右手系 (自動・Y が上・右手系・Z が上・右手系) なら
+// 「前後を反転」を入れ替えて読む: 同じ見た目のまま (ルートの動きの向きも)。新しい .meta と、設定を書いた .meta には付く
+// (印の名前は AssetIndex.h の kModelFrontKey)。
+// 印の無い .meta のモデルの取り込みの設定を、今の読み方に直す (純粋)。直したら true。
+bool MigrateModelFront(json::Value& import);
 
 // 純粋: .meta のテキストの "import" オブジェクト (なければ空のオブジェクト。移行済み) と、
 // それを別のものに替えたテキスト (他のキーは全部残す)。

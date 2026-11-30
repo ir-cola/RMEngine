@@ -65,9 +65,12 @@ std::optional<MeshData> Load(const std::filesystem::path& file, const std::strin
 ModelBasis BasisOf(const asset::ModelImport& imp) {
     using asset::ModelAxes;
     switch (imp.axes) {
+        // 右手系: 作ったソフトの前がこのエンジンの前 (+Z) に (glTF・Maya の前は +Z、Blender・3ds Max の前は -Y)。
+        // 左右を反転して左手系に。0.0.72 より前は奥を反転していた (後ろを向いた): 古い .meta は「前後を反転」を
+        // 入れ替えて読む (asset::MigrateModelFront)。
         case ModelAxes::Auto:  // (glTF・OBJ は Y が上・右手系、FBX は読むときにファイルの軸で Y が上・右手系にしてある)
-        case ModelAxes::YUpRight: return {{0, 1, 0}, {0, 0, -1}, false};
-        case ModelAxes::ZUpRight: return {{0, 0, 1}, {0, 1, 0}, false};
+        case ModelAxes::YUpRight: return {{0, 1, 0}, {0, 0, 1}, false};
+        case ModelAxes::ZUpRight: return {{0, 0, 1}, {0, -1, 0}, false};
         case ModelAxes::ZUpLeft: return {{0, 0, 1}, {1, 0, 0}, true};
         case ModelAxes::YUpLeft: return {{0, 1, 0}, {0, 0, 1}, true};
         case ModelAxes::Custom: {
