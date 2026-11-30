@@ -18,6 +18,7 @@ public:
 
 private:
     UiRenderer renderer_;
+    bool wasPlaying_ = false;  // 前に描いたときの ScreenDrawFrame::playing (Play の始まりと終わりを見分ける)
 };
 
 std::unique_ptr<game_production::ScreenDrawer> CreateUiScreenDrawer();

@@ -97,6 +97,11 @@ std::vector<Vec2> ConvexHull(std::vector<Vec2> pts) {
     return h;
 }
 
+Vec2 FlipDirection(Vec2 direction, TileValue flips) {
+    const Vec2 origin = Flip({0, 0}, flips), tip = Flip(direction, flips);
+    return {tip.x - origin.x, tip.y - origin.y};
+}
+
 std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips) {
     std::vector<Vec2> p;
     switch (info.shape) {

@@ -215,12 +215,22 @@ void Painter::FillGrain(const Rect& r, float radius, const GrainLook& look) {
 }
 
 void Painter::FillPath(const Path& path, Color c) {
-    if (path.steps.empty()) return;
+    const ComPtr<ID2D1PathGeometry> geo = PathShape(path);
+    FillShape(geo.Get(), c);
+}
+
+void Painter::FillShape(ID2D1Geometry* shape, Color c) {
+    if (!shape) return;
+    if (ID2D1Brush* b = Brush(c)) dc_->FillGeometry(shape, b);
+}
+
+ComPtr<ID2D1PathGeometry> Painter::PathShape(const Path& path) {
+    if (path.steps.empty() || !dc_) return nullptr;
     ComPtr<ID2D1Factory> factory;
     dc_->GetFactory(&factory);
     ComPtr<ID2D1PathGeometry> geo;
     ComPtr<ID2D1GeometrySink> sink;
-    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) return;
+    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) return nullptr;
     // 重なる図形は 1 つの形につながる (同じ向きに回っているとき)。穴は決してあけない。
     sink->SetFillMode(D2D1_FILL_MODE_WINDING);
     auto pt = [](Vec2 v) { return D2D1::Point2F(v.x, v.y); };
@@ -241,8 +251,8 @@ void Painter::FillPath(const Path& path, Color c) {
         }
     }
     if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    if (FAILED(sink->Close())) return;
-    if (ID2D1Brush* b = Brush(c)) dc_->FillGeometry(geo.Get(), b);
+    if (FAILED(sink->Close())) return nullptr;
+    return geo;
 }
 
 void Painter::Shadow(const Rect& r, float radius, Color c, float size) {

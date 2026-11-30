@@ -1330,11 +1330,11 @@ void EditorScreen::DrawStatusBar(ui::Context& c, Rect r) {
     w::DrawBar(c, r, theme::Sidebar);
     w::Separator(c, r.x, r.y, r.w);
     p.Text(r.Inset(12, 0, 260, 0), project_.file.native(), Style(12, theme::TextFaint));
-    if (dirty_) {
-        p.Text(r.Inset(12, 0, 12, 0), Tr(L"● 未保存の変更があります"), Style(12, theme::Warn, false, ui::HAlign::Right));
-    } else {
-        p.Text(r.Inset(12, 0, 12, 0), Tr(L"保存済み"), Style(12, theme::TextDim, false, ui::HAlign::Right));
-    }
+    const std::wstring state = dirty_ ? Tr(L"● 未保存の変更があります") : Tr(L"保存済み");
+    // テーマの絵はこの文字の後ろに出さない (クリスマスの積もった白い雪がバーを覆い、読めなかった)。
+    const float stateW = std::min(p.TextWidth(state, 12), std::max(r.w - 24, 0.f));
+    w::KeepOrnamentOff(c, {r.Right() - 18 - stateW, r.y + 1, stateW + 12, r.h - 1});
+    p.Text(r.Inset(12, 0, 12, 0), state, Style(12, dirty_ ? theme::Warn : theme::TextDim, false, ui::HAlign::Right));
 }
 
 void EditorScreen::DrawModal(ui::Context& c) {

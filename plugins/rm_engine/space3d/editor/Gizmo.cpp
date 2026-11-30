@@ -294,9 +294,13 @@ std::optional<Drag> BeginDrag(Tool tool, Handle handle, const Frame& f, const Sc
         const Vec3 toEye = Normalize(eye - f.origin);
         if (handle == Handle::Free) {
             // ギズモの所での、ワールドの中の画面の右と上 (中心の横の光線から求める)。
+            // 光線の上でギズモと同じ遠さの点どうしの差: 遠近法では向きが、平行投影では出る所が違う
+            // (平行投影は向きがどれも同じなので、向きの差だけでは 0 になる)。
             const auto o = s.ToScreen(f.origin);
             if (!o || Length(toEye) == 0) return std::nullopt;
-            Vec3 right = s.RayAt({o->x + 1.f, o->y}).dir - s.RayAt(*o).dir;
+            const Ray mid = s.RayAt(*o), side = s.RayAt({o->x + 1.f, o->y});
+            const float depth = Length(f.origin - mid.origin);
+            Vec3 right = (side.origin - mid.origin) + (side.dir - mid.dir) * depth;
             right = Normalize(right - toEye * Dot(right, toEye));
             if (Length(right) == 0) return std::nullopt;
             d.axis = toEye;

@@ -107,6 +107,7 @@ const Image2D* EditorImages2D::Get(ui::Context& c, const AssetRef& ref, const st
     // ワーカーへ渡す。新しい絵が届くまで古いビットマップは残す。
     if (!m.worker) m.worker = std::make_unique<editor::Worker>();
     m.reading = true;
+    c.RequestAnimation();  // (初めて頼んだフレームも: 上の判定は reading になる前)
     Entry* entry = &m;  // (エントリはワーカーの投稿より長く生きる: 投稿はエントリと一緒に捨てる)
     m.worker->Run([file, entry](std::stop_token stop, const editor::Worker::Post& post) {
         Entry::Arrived got;

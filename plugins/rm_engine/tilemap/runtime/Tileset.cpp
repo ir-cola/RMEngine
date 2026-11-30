@@ -74,10 +74,22 @@ bool NormalizeIds(Tileset& t) {
 }
 
 int NewSourceId(const Tileset& t) {
-    for (int id = 1; id <= kMaxSourceId; ++id) {
+    int last = std::max(t.lastSourceId, 0);
+    for (const TileSource& s : t.sources) last = std::max(last, s.id);
+    for (const TileInfo& i : t.tiles) last = std::max(last, i.source);
+    if (last < kMaxSourceId) return last + 1;
+    for (int id = 1; id <= kMaxSourceId; ++id) {  // (使い切った: 使っていない一番小さいもの)
         if (!FindSource(t, id)) return id;
     }
     return 0;
+}
+
+void RemoveSource(Tileset& t, int id) {
+    for (const TileSource& s : t.sources) {
+        if (s.id == id) t.lastSourceId = std::max(t.lastSourceId, id);
+    }
+    std::erase_if(t.sources, [id](const TileSource& s) { return s.id == id; });
+    std::erase_if(t.tiles, [id](const TileInfo& i) { return i.source == id; });
 }
 
 const TileSource* FindSource(const Tileset& t, int id) {

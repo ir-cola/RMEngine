@@ -207,7 +207,10 @@ bool PaintCircle(PaintGrid& grid, float cellSize, Vec2 center, float radius, int
 // 今のマスより濃い所だけ塗る (重ねて塗っても薄くならない)。1 % より薄くなるマスは塗らない。
 bool PaintCircleSoft(PaintGrid& grid, float cellSize, Vec2 center, float radius, float amount, float soft);
 // `from` m のマスで塗ったものを、`to` m のマスで塗り直す (新しいマスの真ん中が入る古いマスの番号)。
+// 長方形が一辺 kMaxPaintCells に入らないと、入らない所 (東と北の端) は捨てる: 先に ResampleFits で確かめる。
 PaintGrid Resample(const PaintGrid& grid, float from, float to);
+// `grid` を `to` m のマスで塗り直しても、長方形が一辺 kMaxPaintCells に入るか (何も塗っていない: true)。
+bool ResampleFits(const PaintGrid& grid, float from, float to);
 // 地図に足す種類の新しい番号 (今の一番大きいものの次)。
 int NewKindId(const ClimateMap& map);
 // 種類 `id` と、それで塗ったマスと、その種類の形を消す。

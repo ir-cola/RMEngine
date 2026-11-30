@@ -754,6 +754,8 @@ void UiRenderer::DrawVideo(const UiNode& n, const Affine& full, platform::Gfx& g
 
 void UiRenderer::SetPlaying(bool playing) { playing_ = playing; }
 
+void UiRenderer::ResetVideos() { videos_.clear(); }
+
 bool UiRenderer::Animates(const UiTree& tree) {
     for (const UiNode& n : tree.nodes) {
         if (n.video || (n.style && n.style->rainbow.enabled) || (n.input && n.input->typing)) return true;  // (カーソルの点滅)

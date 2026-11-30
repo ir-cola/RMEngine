@@ -173,6 +173,9 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
         }
         st.pendingRename = false;
         if (!st.sel.ids.empty()) st.hasKeys = true;  // Delete / F2 が、作ったばかりのものに効く
+        // 選択が変わった: もう 1 フレーム描く (このフレームで先に描いたインスペクターなどが、新しい選択を見るように。
+        // フレームの途中の Invalidate は消えるので、マウスを動かすまで古いままだった)。
+        if (st.sel.ids != before) c.RequestRedraw();
     }
     Prune(st.sel, items);
     if (st.renaming != 0 && !index.Has(st.renaming)) st.renaming = 0;

@@ -99,7 +99,7 @@ void CollectDraws(const WorldDraw2DFrame& f, std::span<const std::unique_ptr<Wor
         Drawn2D d;
         d.draw = p.draw;
         if (!p.active) d.draw.color = d.draw.color.Alpha(d.draw.color.a * 0.35f);  // オフ: シーンビューでは薄く
-        d.key = {p.order, p.subOrder, p.tree, p.ySort, p.footY};
+        d.key = DrawKeyOf(p);
         d.entity = p.id;
         all.push_back(d);
     }

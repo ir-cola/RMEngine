@@ -65,6 +65,11 @@ public:
     // どんな形でも (ui/Path.h)、1 色で塗る。重なって同じ向きに回る図形は、
     // つながる (巻き数で塗る)。
     void FillPath(const Path& path, Color c);
+    // FillPath の形だけを先に作る (止まった絵を毎フレーム作り直さない: w::DrawOrnamentPicture が覚えておく)。
+    // 形は GPU のデバイスに結び付かない (ファクトリーのもの) ので、デバイスが作り直されても使える。作れないときは null。
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> PathShape(const Path& path);
+    // PathShape で作った形を 1 色で塗る (null なら何もしない)。
+    void FillShape(ID2D1Geometry* shape, Color c);
     // 角丸の矩形のまわりのやわらかい影 (少しずつ広がる数層。箱より先に描く)。
     void Shadow(const Rect& r, float radius, Color c, float size);
 

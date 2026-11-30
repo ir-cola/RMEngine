@@ -83,19 +83,19 @@ HubSettings.cpp 問題なし
 
 ## space3d
 [中] runtime/Renderer3D.cpp:1353 Compute Shader で骨を掛けた物の影が T ポーズのまま (emitCasters が deform を渡さない)。ブレンドシェイプも影に出ない。直し: AddDraw(..., bones, deform)。 → 0.0.69 で直した。
-[中] runtime/Transform.cpp:120-143 FromWorld: 自分の Y / Z が負のスケールのとき、ワールドの回転・スケールを打ち直すと 180° 跳ぶ / 鏡写しが外れる (SetWorldRotation も)。
-[中] editor/Gizmo.cpp:299-301 平行投影では回転ギズモの球の内側ドラッグが回らない / でたらめに回る (RayAt().dir の差が 0)。直し: origin の差かビューの右。
+[中] runtime/Transform.cpp:120-143 FromWorld: 自分の Y / Z が負のスケールのとき、ワールドの回転・スケールを打ち直すと 180° 跳ぶ / 鏡写しが外れる (SetWorldRotation も)。 → 0.0.71 で直した。
+[中] editor/Gizmo.cpp:299-301 平行投影では回転ギズモの球の内側ドラッグが回らない / でたらめに回る (RayAt().dir の差が 0)。直し: origin の差かビューの右。 → 0.0.71 で直した。
 [小] runtime/Fbx.cpp:1104 スキンがあり Vertices の無い Geometry の FBX でヌル参照 → 読み込みスレッドで落ちてエディターごと終わる。
 [小] runtime/MeshLoader.cpp:138/:89 閉じる直前の読み込み開始で取り消しが上書きされ、大きなモデル 1 つを読み終わるまで待たされる (ロックなし)。
 [小] runtime/Renderer3D.cpp:1118 約 419 万頂点を超える骨付きメッシュで Dispatch X > 65535 → 変形されない。
 ## theme_seasons
-[中・既知の原因] editor/Seasons.cpp:139/158 雪だるまが作業領域の右下に決め打ち・不透明白 → アセットのスライダー (白いつまみ) が見えない。Slider は KeepOrnamentOff を呼ばない。
-[中] Seasons.cpp:133/158 クリスマスの吹きだまり (不透明白 18-39 DIP) がステータスバー (24 DIP) を覆い、「保存済み」「未保存の変更があります」が読めない。Hub の下の行も。
-[中] widgets/OrnamentPicture.cpp:28 止まった絵でも毎フレーム パネル数ぶん PathGeometry を作り直す。キャッシュ 4 件・鍵に窓の位置 → 重い。
+[中・既知の原因] editor/Seasons.cpp:139/158 雪だるまが作業領域の右下に決め打ち・不透明白 → アセットのスライダー (白いつまみ) が見えない。Slider は KeepOrnamentOff を呼ばない。 → 0.0.71 で直した。
+[中] Seasons.cpp:133/158 クリスマスの吹きだまり (不透明白 18-39 DIP) がステータスバー (24 DIP) を覆い、「保存済み」「未保存の変更があります」が読めない。Hub の下の行も。 → 0.0.71 で直した。
+[中] widgets/OrnamentPicture.cpp:28 止まった絵でも毎フレーム パネル数ぶん PathGeometry を作り直す。キャッシュ 4 件・鍵に窓の位置 → 重い。 → 0.0.71 で直した。
 [小] ScreenWindow.cpp WM_MOVE を処理しない → 窓を動かしても雪だるまが古い位置に。
 [小] themes/winter.json・summer.json ステータスバーの文字のコントラスト 2.05 / 2.17。
 ## theme_explore / theme_gaming
-[中] HubScreen.cpp:375 Hub の本文が強さ 1 の背景の上 → ゲーミングの太陽・地平線、火山の火口で文字のコントラスト 2〜3 (既知の読みにくさの原因)。
+[中] HubScreen.cpp:375 Hub の本文が強さ 1 の背景の上 → ゲーミングの太陽・地平線、火山の火口で文字のコントラスト 2〜3 (既知の読みにくさの原因)。 → 未: 見た目の決めごと (Hub の本文を板の上に置くと、探検・ゲーミングの絵が Hub から見えなくなる)。ユーザーに聞く。
 [小] 動くテーマ中は全窓が 30 fps で描き続ける (設計どおり、重さの元)。
 ## theme_mycolor
 [小] editor/MyColor.cpp:58 保存ファイルにキーが欠けると、その色が不透明な黒 (テーマの色に重ねていない)。
@@ -103,11 +103,11 @@ HubSettings.cpp 問題なし
 ## theme_colors / theme_paper 確かな不具合なし
 
 ## game_ui
-[中・既知の原因] editor/UiView.cpp:734-745 範囲選択の結果が TreeView の保留 (TreeView.cpp:116/162-176) 経由で次のフレームに当たり、そこで RequestRedraw しない → インスペクターがマウスを動かすまで古い。直し: 保留を当てたとき RequestRedraw。
-[中] UiView.cpp:467-470 文字を直接打っている途中で対象がツリーから消えると、変更が Undo に積まれず未保存にもならないまま残る (憲法 7)。
+[中・既知の原因] editor/UiView.cpp:734-745 範囲選択の結果が TreeView の保留 (TreeView.cpp:116/162-176) 経由で次のフレームに当たり、そこで RequestRedraw しない → インスペクターがマウスを動かすまで古い。直し: 保留を当てたとき RequestRedraw。 → 0.0.71 で直した。
+[中] UiView.cpp:467-470 文字を直接打っている途中で対象がツリーから消えると、変更が Undo に積まれず未保存にもならないまま残る (憲法 7)。 → 0.0.71 で直した。
 [小] UiView.cpp:700-711/764 押してすぐドラッグすると前に選んでいた物が動く (選択の反映が階層パネルを描くまで遅れる)。
 [小] UiView.cpp:274/1135 道の点を選んだ後に別の「道」の物を選ぶと、「点を消す」が新しい物の同じ番号の点を消す。
-[中] runtime/UiRenderer.cpp:726-741 エディターで 2 回目以降の Play で動画が途中から / 終わりの絵のまま (VideoPlayer を使い回す)。
+[中] runtime/UiRenderer.cpp:726-741 エディターで 2 回目以降の Play で動画が途中から / 終わりの絵のまま (VideoPlayer を使い回す)。 → 0.0.71 で直した。
 [小] runtime/UiControls.cpp:118/153-158 IME ひらがなでは「ー」「。」になり、整数 / 数の欄に負の数・小数が打てない。
 [小] runtime/UiService.cpp:496-510 整数の変数の足す / 入れるで、下限・上限が小数だと round の後で越える (上限 2.5 → 3)。
 [小] runtime/UiLayout.cpp:496-502 + UiService.cpp:100-136 ホイール・ドラッグ・溝の押下が手前の窓に隠れた奥のスクロールにも効く。
@@ -121,31 +121,31 @@ HubSettings.cpp 問題なし
 [小] runtime/NavWorld.cpp:732-733 穴をあけない障害物も群れの枠を使う → 動く者が置けず「外か上限」。
 [小] editor/NavPreview.cpp:56-57 static cache が Play のたびに増える (消されない)。
 ## navigation
-[中・既知の原因] runtime/SideNav.cpp:83-84/102-112 立てる判定の体の箱が隣の列も見て段差の手前が立てない、歩くつながりは i±1 だけ → 段差・坂で組が分かれ「行けません」。直し: 体の下端を足元+段差に、つながりを i±(ceil(r/s)+1) に。
+[中・既知の原因] runtime/SideNav.cpp:83-84/102-112 立てる判定の体の箱が隣の列も見て段差の手前が立てない、歩くつながりは i±1 だけ → 段差・坂で組が分かれ「行けません」。直し: 体の下端を足元+段差に、つながりを i±(ceil(r/s)+1) に。 → 0.0.71 で直した。
 ## navigation_x_2d
 [小] editor/PolygonTool.cpp:70-73 点のドラッグ中に Ctrl+Z → 書き換えた点が Undo に積まれず残る (憲法 7)。
 ## navigation_x_animation / navigation_x_3d (NavFill) / navigation_x_physics (指紋以外) 確かな不具合なし
 (未確認の疑い: Play 中に焼き終わると ApplyPending の Undo が Play のコピーに向かうかも)
 
 ## tilemap
-[中] tilemap/runtime/Tileset.cpp:76 NewSourceId + game_x_tilemap/editor/TilePanel.cpp:291-293 絵の元を消して足すと同じ番号が使い回され、前の番号で塗ったマスが新しい画像で描かれ、消した元の当たり・仕掛け・オートタイル・動き (t.tiles) も効く。直し: 使った番号を使い回さない / 消すとき TileInfo も消して知らせる。
+[中] tilemap/runtime/Tileset.cpp:76 NewSourceId + game_x_tilemap/editor/TilePanel.cpp:291-293 絵の元を消して足すと同じ番号が使い回され、前の番号で塗ったマスが新しい画像で描かれ、消した元の当たり・仕掛け・オートタイル・動き (t.tiles) も効く。直し: 使った番号を使い回さない / 消すとき TileInfo も消して知らせる。 → 0.0.71 で直した。
 ## game_x_tilemap
-[中・既知の原因] game_x_2d/editor/EditorImages2D.cpp:84/109 1 回目は reading=true の前に RequestAnimation 判定 → 「画像を読んでいます…」が残る (シーンビュー・パレットも)。
-[中・既知の原因] templates/tilemap_2d/Assets/Tiles/tiles.png 列 4-7 行 0 + Tiles.rmtileset:53-71 ベルトの絵の矢印が「<」で、運ぶ向き (+2 右) と模様の流れ (右) と逆。直し: 4 コマを左右反転し順を 7,6,5,4 に。
+[中・既知の原因] game_x_2d/editor/EditorImages2D.cpp:84/109 1 回目は reading=true の前に RequestAnimation 判定 → 「画像を読んでいます…」が残る (シーンビュー・パレットも)。 → 0.0.71 で直した。
+[中・既知の原因] templates/tilemap_2d/Assets/Tiles/tiles.png 列 4-7 行 0 + Tiles.rmtileset:53-71 ベルトの絵の矢印が「<」で、運ぶ向き (+2 右) と模様の流れ (右) と逆。直し: 4 コマを左右反転し順を 7,6,5,4 に。 → 0.0.71 で直した。
 [小] editor/TileTool.cpp:101-104 ドラッグ中にショートカットで ▶ すると書いた区画が Undo にも未保存にも残らないまま (憲法 7)。直し: Reset 前に before_ に戻す。
 [小] runtime/TileStream.cpp:223 (TileStream.h:43) 書き出したゲームで区画を読む範囲がカメラから半径 3 区画固定 → ズームアウトで画面端が空 (エディターの Play では出ない)。
 ## tilemap_x_physics
-[中] runtime/TileColliders.cpp:40-45/121 ベルトを X で反転して置いても運ぶ向きが変わらない (反転ビットを見ない)。すり抜け床の反転・回転も上向きのまま。
+[中] runtime/TileColliders.cpp:40-45/121 ベルトを X で反転して置いても運ぶ向きが変わらない (反転ビットを見ない)。すり抜け床の反転・回転も上向きのまま。 → 0.0.71 でベルトは直した (反転で逆向きに運ぶ)。すり抜け床の反転・回転は未 (物理の一方通行の向きが要る)。
 
 ## climate
-[中] climate/runtime/Climate.cpp:489-490 マスの大きさを粗→細に変えると kMaxPaintCells (2048) で切られ、塗った所の東と北の端が黙って消える (3 層とも)。直し: 入りきらない大きさは断って知らせる。
+[中] climate/runtime/Climate.cpp:489-490 マスの大きさを粗→細に変えると kMaxPaintCells (2048) で切られ、塗った所の東と北の端が黙って消える (3 層とも)。直し: 入りきらない大きさは断って知らせる。 → 0.0.71 で直した。
 [小・既知の原因] climate/editor/ClimateTab.cpp:467-472/519 ペンのダブルクリックで閉じると最後の点が二重 → 見た目 3 点が実は 4 点、右クリックで消すと見た目 2 点の線。直し: 近い点は捨て、守りは重ならない点で数える。
 (エリアの大きさは全体の大きさ・境目は内側で、線と計算は一致)
 ## weather / weather_x_climate
-[中・既知の原因候補] weather_x_climate/runtime/Register.cpp:24, weather/runtime/Weather.cpp:410, WeatherDraw.cpp:143 雨か雪か・積もる所を地面ではなくカメラの高さで聞いている → エリアの真上でも雨になる等。見本は y=0 で計算するので地面の雪と降る粒が食い違う。
-[中・既知の原因候補] WeatherDraw.cpp:141-148 + Falling.cpp:176 エディターの見本の積雪地図が原点の ±64 m に固定、地図の外は端のマスの値が続く → エリアが端にかかると東側すべてに雪。
-[中] Weather.cpp:97-99 TargetOf: シーン全体の空のはずが、カメラの所の雪の割合・倍率で降水量を割る → 砂漠に入ると空全体の雨雲が薄れ、雷も止まる。
-[中] Weather.cpp:97-103 Play していないときは隠れた「雪にする」で霧・空が決まり、粒は気温で決まる → 15 ℃ で「大雪」を選ぶと雪の霧の中を雨が降る。
+[中・既知の原因候補] weather_x_climate/runtime/Register.cpp:24, weather/runtime/Weather.cpp:410, WeatherDraw.cpp:143 雨か雪か・積もる所を地面ではなくカメラの高さで聞いている → エリアの真上でも雨になる等。見本は y=0 で計算するので地面の雪と降る粒が食い違う。 → 0.0.71 で見本もカメラの所で聞くようにした (見本と粒が食い違わない)。地面の高さで聞くのは未 (docs/CLIMATE.md: 地形ができてから)。
+[中・既知の原因候補] WeatherDraw.cpp:141-148 + Falling.cpp:176 エディターの見本の積雪地図が原点の ±64 m に固定、地図の外は端のマスの値が続く → エリアが端にかかると東側すべてに雪。 → 0.0.71 で直した。
+[中] Weather.cpp:97-99 TargetOf: シーン全体の空のはずが、カメラの所の雪の割合・倍率で降水量を割る → 砂漠に入ると空全体の雨雲が薄れ、雷も止まる。 → 0.0.71 で直した。
+[中] Weather.cpp:97-103 Play していないときは隠れた「雪にする」で霧・空が決まり、粒は気温で決まる → 15 ℃ で「大雪」を選ぶと雪の霧の中を雨が降る。 → 0.0.71 で直した。
 [小] Weather.cpp:130 フェードの始まりが場所込みの値 → 雨雲の下で SetWeather(快晴) すると雨雲の無い所にも降る。
 [小] WeatherDraw.cpp:166-173 雪片が止まる高さに地図で一番深い積雪を全部の場所で使う。
 [小] WeatherDraw.cpp:102/116/501 雨粒の見た目の強さに最大の量を使う → 遠くの嵐の雨雲で近くの小雨も太い筋。
@@ -154,32 +154,32 @@ HubSettings.cpp 問題なし
 
 ## game_x_animation_tab
 [重大・既知の原因] editor/AnimationTab.cpp:466→474 「＋ レイヤー」: Edit 後も ctl は古い controller_、layer_ = size()+1 で同じフレームの ctl.layers[li] が範囲外 → 落ちる。直し: 足したらこのフレームは return / li を確かめる。
-[中・既知の原因] AnimationTab.cpp:241/828/850 3D のプレビューがあると run が null でなく、▼ を毎フレーム RunParam で上書き・編集も切る → ▼ がドラッグできない。直し: markerEditable = !playing、動かしたら SetRunParam。
-[中] AnimationTab.cpp:375-401 / 717-729 パラメーター名・状態名の変更が 1 打ごとにルールへ反映 → 空にする途中で参照が "" (どこでも) に、別の既存の名前を通ると無関係なルールまで書き換わる。直し: 確定時に 1 回だけ、空・重複なら書き換えない。
+[中・既知の原因] AnimationTab.cpp:241/828/850 3D のプレビューがあると run が null でなく、▼ を毎フレーム RunParam で上書き・編集も切る → ▼ がドラッグできない。直し: markerEditable = !playing、動かしたら SetRunParam。 → 0.0.71 で直した。
+[中] AnimationTab.cpp:375-401 / 717-729 パラメーター名・状態名の変更が 1 打ごとにルールへ反映 → 空にする途中で参照が "" (どこでも) に、別の既存の名前を通ると無関係なルールまで書き換わる。直し: 確定時に 1 回だけ、空・重複なら書き換えない。 → 0.0.71 で直した。
 ## animation3d
-[中] runtime/Spring.cpp:99-108 枝分かれする揺れの鎖で親を子の数だけ回す → 最後の子にしか合わない・根の骨も回る。
-[中・既知の原因] editor/ClipStrip.cpp:250 + space3d/runtime/MeshFile.cpp:69 Auto の座標系が depth {0,0,-1} → glTF / Mixamo の顔の向き +Z がエンジンの -Z、「前へ -0.80 m」・Forward() が後ろ向き。
+[中] runtime/Spring.cpp:99-108 枝分かれする揺れの鎖で親を子の数だけ回す → 最後の子にしか合わない・根の骨も回る。 → 0.0.71 で直した。
+[中・既知の原因] editor/ClipStrip.cpp:250 + space3d/runtime/MeshFile.cpp:69 Auto の座標系が depth {0,0,-1} → glTF / Mixamo の顔の向き +Z がエンジンの -Z、「前へ -0.80 m」・Forward() が後ろ向き。 → 未: 直すと Auto で取り込んだ今のモデルが全部 180° 回る (前を向く印・ルートの動きの向きも)。.meta の移し替えと一緒に、ユーザーに聞く。案: BasisOf の Auto を {{0,1,0},{0,0,1},false}。
 (クリップの帯のクリック位置: ClipStrip.cpp:337-346 では s.cursor が入るはずで、原因は入力の経路側の疑い・未確認)
 ## game_x_animation
-[中] runtime/AnimationSystem.cpp:276/296 + animation_x_physics/runtime/Register.cpp:25 足の IK の光線を ParallelFor から呼び、FindWorldOf が unordered_map に同時に挿入 → データ競合 (地面の IK 2 体以上・物理の最初の刻みの前)。
-[中・既知の原因候補] AnimationSystem.cpp:217-233 + AnimatorRun.cpp:206-212/235 状態とルールがあると最初のフレームの EnterState(0) が Start で呼んだ PlayClip を上書き → Clip() が状態 0 のクリップ (空なら "")。
+[中] runtime/AnimationSystem.cpp:276/296 + animation_x_physics/runtime/Register.cpp:25 足の IK の光線を ParallelFor から呼び、FindWorldOf が unordered_map に同時に挿入 → データ競合 (地面の IK 2 体以上・物理の最初の刻みの前)。 → 0.0.71 で直した。
+[中・既知の原因候補] AnimationSystem.cpp:217-233 + AnimatorRun.cpp:206-212/235 状態とルールがあると最初のフレームの EnterState(0) が Start で呼んだ PlayClip を上書き → Clip() が状態 0 のクリップ (空なら "")。 → 0.0.71 で直した。
 [小] AnimatorRun.cpp:81/119-123 間引き・見えないフレームで dirty を消費して姿勢を作らない → 画面外で SetBlendShape / SetTime しても映ったとき古い姿勢。
 [小] 同じ所 間引き中は揺れる骨と IK のならしに作ったフレームの dt しか渡らず 1/2〜1/4 の速さ。
 ## game_x_animation2d / animation 確かな不具合なし
 ## animation_x_physics 上の競合のみ
 
 ## space2d / game_x_2d
-[中] game_x_2d/runtime/Camera2D.cpp:10 (+ space2d Transform2D.cpp:163 Decompose) 親の大きさ X=-1 だとカメラの回転が 180° → ゲームの絵が上下逆さま (シーンビューのカメラ枠 SceneView2D.cpp:890 も)。直し: Determinant<0 なら Y 軸から回転を取る。
+[中] game_x_2d/runtime/Camera2D.cpp:10 (+ space2d Transform2D.cpp:163 Decompose) 親の大きさ X=-1 だとカメラの回転が 180° → ゲームの絵が上下逆さま (シーンビューのカメラ枠 SceneView2D.cpp:890 も)。直し: Determinant<0 なら Y 軸から回転を取る。 → 0.0.71 で直した。
 [小] Camera2D.cpp:11 + View2D.h kMinZoom=0.5 カメラの見える大きさがビューの高さ (DIP) を超えるとそれ以上広く映らない → エディターのゲームビューと書き出しの映る範囲が違う。直し: ViewOf では kMinZoom で切らない。
-[中] game_x_2d/editor/SceneView2D.cpp:263 (PickAt:250) Y で並べる物のクリック選択が描く順 (ySort/footY) を無視 → 手前のキャラではなく奥の木が選ばれる。直し: CollectDraws と同じ鍵。
-[中・既知の原因] game_x_2d/editor/EditorImages2D.cpp:131/156 画像を初めて頼んだフレームで reading=true の前に RequestAnimation 判定 → 「画像を読んでいます…」がマウスを動かすまで残る。直し: 156 の直後に RequestAnimation。
+[中] game_x_2d/editor/SceneView2D.cpp:263 (PickAt:250) Y で並べる物のクリック選択が描く順 (ySort/footY) を無視 → 手前のキャラではなく奥の木が選ばれる。直し: CollectDraws と同じ鍵。 → 0.0.71 で直した。
+[中・既知の原因] game_x_2d/editor/EditorImages2D.cpp:131/156 画像を初めて頼んだフレームで reading=true の前に RequestAnimation 判定 → 「画像を読んでいます…」がマウスを動かすまで残る。直し: 156 の直後に RequestAnimation。 → 0.0.71 で直した。
 ## game_x_3d
 [小] runtime/GameDraw3D.cpp:87-102 vs editor/SceneView3D.cpp:335-337 Transform の無いエンティティの環境光がエディターでは効き、書き出しでは効かない。
 [小] editor/SceneView3D.cpp:956,966,1002 vs GameDraw3D.cpp:106 ゲームビューの無地の色と影の濃さがテーマの色で、書き出し (kPlain・0.4) と違う。
 
 ## physics
-[中] runtime/PhysicsWorld.cpp:985-993 3D のキャラクターが動く床・ベルトに運ばれない (地面の速さの X/Z を捨てる。2D は足している)。
-[中] PhysicsWorld.cpp:996-998 (Sync:565) キャラクターとコライダーを同じエンティティに付けると自分の静的コライダーにぶつかって震える・浮く (追加のカプセルに「キャラクター」で起きる)。直し: owner が自分の物体を BodyFilter で外す。
+[中] runtime/PhysicsWorld.cpp:985-993 3D のキャラクターが動く床・ベルトに運ばれない (地面の速さの X/Z を捨てる。2D は足している)。 → 0.0.71 で直した。
+[中] PhysicsWorld.cpp:996-998 (Sync:565) キャラクターとコライダーを同じエンティティに付けると自分の静的コライダーにぶつかって震える・浮く (追加のカプセルに「キャラクター」で起きる)。直し: owner が自分の物体を BodyFilter で外す。 → 0.0.71 で直した。
 ## particles
 [小] runtime/ParticlePlayer.cpp:179/643 Stop 後の消えていく粒が寿命に関係なく 30 秒で打ち切られる。
 ## game_x_particles

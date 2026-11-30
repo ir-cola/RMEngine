@@ -3,6 +3,108 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.71",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "3D: Y や Z の大きさがマイナス (鏡写し) の物で、ワールドの回転・大きさを打ち直すと 180° 跳んだり鏡写しが外れたりしていたのを直しました",
+          "en": "3D: retyping the world rotation or scale of a mirrored object (negative Y or Z scale) no longer flips it 180° or drops the mirroring"
+        },
+        {
+          "ja": "3D: 平行投影で、回転ギズモの球の内側をドラッグしても回らなかったのを直しました",
+          "en": "3D: dragging inside the rotate gizmo's sphere now works in orthographic view"
+        },
+        {
+          "ja": "物理: 3D のキャラクターが動く床やベルトコンベアーに運ばれるようになりました",
+          "en": "Physics: 3D characters are now carried by moving platforms and conveyor belts"
+        },
+        {
+          "ja": "物理: キャラクターと同じエンティティにコライダーを付けると震えたり浮いたりしていたのを直しました",
+          "en": "Physics: a character with a collider on the same entity no longer jitters or floats"
+        },
+        {
+          "ja": "季節のテーマ: 雪だるまや雪の吹きだまりが、スライダーやステータスバーの「保存済み」などを隠さないようにしました",
+          "en": "Seasons theme: the snowman and snowdrifts no longer hide sliders or the status bar's saved state"
+        },
+        {
+          "ja": "テーマの絵を毎フレーム作り直していたのをやめ、軽くしました",
+          "en": "Theme pictures are no longer rebuilt every frame, making them lighter"
+        },
+        {
+          "ja": "UI タブ: 範囲で選んだあと、インスペクターがマウスを動かすまで古いままだったのを直しました",
+          "en": "UI tab: the inspector now updates right after a box selection"
+        },
+        {
+          "ja": "UI タブ: 文字を直接打っている途中で対象がツリーから消えても、打った分が元に戻すに入り、未保存になるようにしました",
+          "en": "UI tab: text typed directly is now kept in Undo and marked unsaved even if its object disappears from the tree while typing"
+        },
+        {
+          "ja": "UI の動画: 2 回目以降の Play で途中から始まったり終わりの絵のままだったりしたのを直しました",
+          "en": "UI videos: from the second Play on, videos now start from the beginning"
+        },
+        {
+          "ja": "横から見るナビ: 段差の手前に立てず、段差や坂で「行けません」になっていたのを直しました",
+          "en": "Side-view navigation: agents can now stand in front of steps and walk up steps and slopes"
+        },
+        {
+          "ja": "タイルセット: 絵の元を消して足すと、前の絵で塗ったマスが新しい絵で描かれ、前の当たりや仕掛けが残っていたのを直しました",
+          "en": "Tilesets: removing an image source and adding another no longer makes old tiles draw with the new image or keep the old collision and gimmicks"
+        },
+        {
+          "ja": "2D: 「画像を読んでいます…」がマウスを動かすまで残っていたのを直しました",
+          "en": "2D: \"Loading images…\" no longer stays until you move the mouse"
+        },
+        {
+          "ja": "タイルマップの見本: ベルトコンベアーの絵の矢印を、運ぶ向きに合わせました",
+          "en": "Tilemap sample: the conveyor belt art's arrows now point the way it carries"
+        },
+        {
+          "ja": "タイルマップ: 左右を反転して置いたベルトコンベアーが、反対向きに運ぶようになりました",
+          "en": "Tilemap: conveyor belts placed flipped horizontally now carry the other way"
+        },
+        {
+          "ja": "2D: 親の大きさ X が -1 のとき、カメラの絵が上下逆さまになっていたのを直しました",
+          "en": "2D: the camera image is no longer upside down when a parent has X scale -1"
+        },
+        {
+          "ja": "2D: Y で並べる物をクリックすると、手前の物ではなく奥の物が選ばれていたのを直しました",
+          "en": "2D: clicking Y-sorted objects now selects the one drawn in front"
+        },
+        {
+          "ja": "気候: マスを細かくすると、塗った所の東と北の端が黙って消えていたのを直しました (入りきらない大きさにはせず、ログで知らせます)",
+          "en": "Climate: making cells finer no longer silently cuts off the east and north edges of painted areas (sizes that don't fit are refused with a log message)"
+        },
+        {
+          "ja": "天候: 砂漠などに入るとシーン全体の雨雲が薄れ雷が止まっていたのを直しました。Play の前も、霧と空が気温どおりの雨か雪に合うようになりました",
+          "en": "Weather: entering a desert no longer thins the whole sky's rain clouds or stops lightning. Before Play, fog and sky now match whether it rains or snows at that temperature"
+        },
+        {
+          "ja": "天候: エディターの見本の積雪が、原点のまわりではなくカメラのまわりで決まるようになりました",
+          "en": "Weather: the editor's snow cover preview is now centred on the camera instead of the origin"
+        },
+        {
+          "ja": "アニメーション タブ: 3D のプレビューがあっても、混ぜる状態の ▼ をドラッグできるようになりました",
+          "en": "Animation tab: the ▼ marker of a blend state can now be dragged even with a 3D preview"
+        },
+        {
+          "ja": "アニメーション タブ: パラメーターや状態の名前を変えるとき、打っている途中でルールが書き換わっていたのを直しました (確定したときに 1 回だけ)",
+          "en": "Animation tab: renaming a parameter or state no longer rewrites rules while you type (only once when you confirm)"
+        },
+        {
+          "ja": "揺れる骨: 枝分かれする鎖で、根の骨まで回ったり最後の枝にしか合わなかったりしたのを直しました",
+          "en": "Spring bones: branching chains no longer rotate the root bone or fit only the last branch"
+        },
+        {
+          "ja": "アニメーション: 足を地面に合わせる体が 2 体以上いると、まれに落ちることがあったのを直しました",
+          "en": "Animation: fixed a rare crash with two or more characters using foot IK on the ground"
+        },
+        {
+          "ja": "アニメーション: 状態とルールがあると、Start で PlayClip したクリップが最初のフレームで上書きされていたのを直しました",
+          "en": "Animation: with states and rules, a clip played in Start is no longer overwritten on the first frame"
+        }
+      ]
+    },
+    {
       "version": "0.0.70",
       "date": "2026-11-30",
       "items": [

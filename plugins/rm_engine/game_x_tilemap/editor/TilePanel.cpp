@@ -290,7 +290,7 @@ private:
         const bool any = !set.sources.empty();
         if (w::Button(c, "tiles_source_remove", {r.x + addW + kGap, y, removeW, kRow}, remove, w::ButtonKind::Secondary, canEdit && any)) {
             const int id = editSource_;
-            EditTileset(host, ref, "絵の元を消す", 0, [id](tilemap::Tileset& t) { std::erase_if(t.sources, [id](const tilemap::TileSource& s) { return s.id == id; }); });
+            EditTileset(host, ref, "絵の元を消す", 0, [id](tilemap::Tileset& t) { tilemap::RemoveSource(t, id); });
         }
         y += kRow + kGap;
         if (!any) {

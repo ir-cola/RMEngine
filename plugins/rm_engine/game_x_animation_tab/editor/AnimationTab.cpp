@@ -161,6 +161,54 @@ std::string RenameIn(const std::string& text, const std::string& from, const std
     return out;
 }
 
+// パラメーター `i` の名前を `from` から今の名前に変えた (欄を確定したときに 1 回): 式・混ぜる状態・レイヤーの重みの
+// 中の名前も書き換える (文字で書く弱点を埋める: docs/ANIMATION.md 4-8)。前か今の名前が空、またはほかのパラメーターと
+// 同じ名前なら書き換えない (無関係な参照まで変わってしまう)。
+void RenameParamRefs(AnimController& a, size_t i, const std::string& from) {
+    if (i >= a.params.size()) return;
+    const std::string to = a.params[i].name;
+    if (from.empty() || to.empty() || from == to) return;
+    for (size_t k = 0; k < a.params.size(); ++k) {
+        if (k != i && (a.params[k].name == to || a.params[k].name == from)) return;
+    }
+    auto fixRules = [&](std::vector<AnimRule>& rules) {
+        for (AnimRule& r : rules) {
+            const animation::Condition cond = animation::Condition::Parse(r.condition);
+            if (cond.ok() && std::find(cond.names().begin(), cond.names().end(), from) != cond.names().end()) r.condition = RenameIn(r.condition, from, to);
+        }
+    };
+    auto fixStates = [&](std::vector<AnimState>& states) {
+        for (AnimState& s : states) {
+            if (s.paramX == from) s.paramX = to;
+            if (s.paramY == from) s.paramY = to;
+        }
+    };
+    fixRules(a.rules);
+    fixStates(a.states);
+    for (AnimLayer& l : a.layers) {
+        fixRules(l.rules);
+        fixStates(l.states);
+        if (l.weightParam == from) l.weightParam = to;
+    }
+}
+
+// レイヤー `layer` の状態 `i` の名前を `from` から今の名前に変えた (確定したときに 1 回): ルールの元と先も書き換える。
+// 前か今の名前が空、または同じレイヤーのほかの状態と同じ名前なら書き換えない。
+void RenameStateRefs(AnimController& a, size_t layer, size_t i, const std::string& from) {
+    if (layer > a.layers.size()) return;  // (消えたレイヤー)
+    const std::vector<AnimState>& list = StatesOf(a, layer);
+    if (i >= list.size()) return;
+    const std::string to = list[i].name;
+    if (from.empty() || to.empty() || from == to) return;
+    for (size_t k = 0; k < list.size(); ++k) {
+        if (k != i && (list[k].name == to || list[k].name == from)) return;
+    }
+    for (AnimRule& r : RulesOf(a, layer)) {
+        if (r.from == from) r.from = to;
+        if (r.to == from) r.to = to;
+    }
+}
+
 // カンマで区切った名前 (前後の空白は取る) <-> 一覧。
 std::vector<std::string> SplitNames(const std::string& text) {
     std::vector<std::string> out;
@@ -193,6 +241,7 @@ std::wstring BoneLabel(const TabBone& bone) {
 class AnimationTab final : public game_production::SceneView {
 public:
     void Draw(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host) override {
+        CommitRenames(c, host);  // (前のフレームで欄を出た名前: ほかの物を選んだ後でも、そのファイルに)
         if (r.w < 60 || r.h < 60) return;
         const std::optional<Target> target = FindTarget(host);
         if (target && target->provider != provider_) {
@@ -353,6 +402,46 @@ private:
 
     std::string& Text(const std::string& id) { return texts_[id]; }
 
+    // 名前を打っている欄 (パラメーター・状態): どのファイルの何か、打ち始めの名前、Undo のまとめの番号。
+    struct Rename {
+        AssetRef ref;
+        bool state = false;  // false: パラメーター
+        size_t layer = 0, index = 0;
+        std::string from;
+        uint64_t merge = 0;
+    };
+    // 名前の欄。打つ間は true (呼ぶ側は名前だけ変える)。参照 (ルール・式) の書き換えは、欄を確定したとき
+    // (Enter・欄を出る) に CommitRenames が 1 回だけ (打つ途中の空の名前・ほかの名前で書き換えない)。
+    bool NameField(ui::Context& c, const ui::Rect& r, std::string& name, const Rename& start) {
+        const ui::Id fid = c.MakeId("name");
+        const bool enter = c.Focused() == fid && c.KeyPressed(ui::Key::Enter);
+        const bool changed = w::TextField(c, "name", r, name, Tr(L"名前"));
+        if (c.Focused() == fid) renames_.try_emplace(fid, start);  // (打ち始め: 前の名前を覚える)
+        if (enter) {
+            c.ClearFocus();
+            c.RequestRedraw();  // (次のフレームの始めで確定する)
+        }
+        return changed;
+    }
+    // もう打っていない名前の欄の確定: 打ち始めの名前を指していた参照を、今の名前に (打った分と 1 件の Undo)。
+    void CommitRenames(ui::Context& c, game_production::SceneViewHost& host) {
+        for (auto it = renames_.begin(); it != renames_.end();) {
+            if (c.Focused() == it->first) {
+                ++it;
+                continue;
+            }
+            const Rename n = std::move(it->second);
+            it = renames_.erase(it);
+            EditRules(host.host, n.ref, n.state ? "状態の名前" : "パラメーターの名前", n.merge, [n](AnimController& a) {
+                if (n.state) {
+                    RenameStateRefs(a, n.layer, n.index, n.from);
+                } else {
+                    RenameParamRefs(a, n.index, n.from);
+                }
+            });
+        }
+    }
+
     // 見出しと、その右の ＋ のボタン。
     bool Heading(ui::Context& c, std::string_view id, float x, float y, float wdt, std::wstring_view title, std::wstring_view add) {
         Label(c, {x, y, wdt - 160, kHead}, title, theme::Text, true);
@@ -377,32 +466,11 @@ private:
             c.PushId(static_cast<uint64_t>(i));
             const float nameW = std::floor(wdt * 0.24f), typeW = std::floor(wdt * 0.36f);
             std::string name = p.name;
-            if (w::TextField(c, "name", {x, y, nameW, kRow}, name, Tr(L"名前"))) {
-                const std::string old = p.name;
-                Edit(host, "パラメーターの名前", MergeOf(std::format("p{}/name", i)), [i, name, old](AnimController& a) {
-                    if (i >= a.params.size()) return;
-                    a.params[i].name = name;
-                    // 式・混ぜる状態・レイヤーの重みの中の名前も書き換える (文字で書く弱点を埋める: docs/ANIMATION.md 4-8)。
-                    if (old.empty()) return;
-                    auto fixRules = [&](std::vector<AnimRule>& rules) {
-                        for (AnimRule& r : rules) {
-                            const animation::Condition cond = animation::Condition::Parse(r.condition);
-                            if (cond.ok() && std::find(cond.names().begin(), cond.names().end(), old) != cond.names().end()) r.condition = RenameIn(r.condition, old, name);
-                        }
-                    };
-                    auto fixStates = [&](std::vector<AnimState>& states) {
-                        for (AnimState& s : states) {
-                            if (s.paramX == old) s.paramX = name;
-                            if (s.paramY == old) s.paramY = name;
-                        }
-                    };
-                    fixRules(a.rules);
-                    fixStates(a.states);
-                    for (AnimLayer& l : a.layers) {
-                        fixRules(l.rules);
-                        fixStates(l.states);
-                        if (l.weightParam == old) l.weightParam = name;
-                    }
+            const uint64_t nameMerge = MergeOf(std::format("p{}/name", i));
+            // 打つ間は名前だけ。式などの中の名前は確定したときに 1 回 (CommitRenames)。
+            if (NameField(c, {x, y, nameW, kRow}, name, {ref_, false, 0, i, p.name, nameMerge})) {
+                Edit(host, "パラメーターの名前", nameMerge, [i, name](AnimController& a) {
+                    if (i < a.params.size()) a.params[i].name = name;
                 });
             }
             const int pick = w::Segmented(c, "type", {x + nameW + 6, y, typeW, kRow}, typeLabels, static_cast<int>(p.type));
@@ -722,18 +790,12 @@ private:
             const float midW = wdt - nameW - kindW - exitW - tail - 80 - 60 - 20;
             float cx = x;
             std::string name = s.name;
-            if (w::TextField(c, "name", {cx, y, nameW, kRow}, name, Tr(L"名前"))) {
-                const std::string old = s.name;
-                Edit(host, "状態の名前", MergeOf(std::format("{}s{}/name", layer, i)), [layer, i, name, old](AnimController& a) {
+            const uint64_t nameMerge = MergeOf(std::format("{}s{}/name", layer, i));
+            // 打つ間は名前だけ。ルールの元と先は確定したときに 1 回 (CommitRenames)。
+            if (NameField(c, {cx, y, nameW, kRow}, name, {ref_, true, layer, i, s.name, nameMerge})) {
+                Edit(host, "状態の名前", nameMerge, [layer, i, name](AnimController& a) {
                     auto& list = StatesOf(a, layer);
-                    if (i >= list.size()) return;
-                    list[i].name = name;
-                    // ルールの元と先も書き換える。
-                    if (old.empty()) return;
-                    for (AnimRule& r : RulesOf(a, layer)) {
-                        if (r.from == old) r.from = name;
-                        if (r.to == old) r.to = name;
-                    }
+                    if (i < list.size()) list[i].name = name;
                 });
             }
             cx += nameW + 4;
@@ -830,10 +892,22 @@ private:
                     float x, float y, float wdt) {
         const size_t layer = layer_;
         const bool two = s.kind == StateKind::Blend2D;
-        // 試す印: Play 中は今のパラメーターの値、止まっているときは自分で動かす所。
+        // 試す印: Play 中は今のパラメーターの値 (動かせない)。止まっているときは自分で動かす所 (タブのプレビューが
+        // あれば、その今の値: 動かしたらプレビューのパラメーターに入れる。無い名前の軸は印のまま)。
         const std::string key = std::format("{}/{}", layer, i);
         Vec2& marker = markers_[key];
-        if (run) marker = {animation::RunParam(*run, s.paramX), two ? animation::RunParam(*run, s.paramY) : 0.f};
+        const bool markerEditable = !(host.playing && run);
+        auto follows = [&](const std::string& param) {
+            return !markerEditable || (run->rules && std::any_of(run->rules->params.begin(), run->rules->params.end(), [&](const AnimParam& p) { return p.name == param; }));
+        };
+        if (run) {
+            if (follows(s.paramX)) marker.x = animation::RunParam(*run, s.paramX);
+            if (!two) {
+                marker.y = 0.f;
+            } else if (follows(s.paramY)) {
+                marker.y = animation::RunParam(*run, s.paramY);
+            }
+        }
         // 重み: Play 中で今の状態ならその値、ほかは印の場所で計算する。
         std::vector<float> weights;
         if (liveWeights && liveWeights->size() == s.motions.size()) {
@@ -855,7 +929,12 @@ private:
         const float plotW = std::floor(wdt * 0.5f);
         const float tableRows = static_cast<float>(s.motions.size()) + 1;
         const float h = std::max(kPlotH, tableRows * (kRow + 2) + 4);
-        const w::PlotResult pr = w::BlendPlot(c, "plot", {x, y, plotW, two ? h : std::min(h, 90.f)}, points, two, marker, run == nullptr);
+        const w::PlotResult pr = w::BlendPlot(c, "plot", {x, y, plotW, two ? h : std::min(h, 90.f)}, points, two, marker, markerEditable);
+        if (pr.markerMoved && run && markerEditable) {
+            // (プレビューのパラメーター: ルールと混ぜ方がその値で動く。ファイルは変えないので Undo に積まない)
+            animation::SetRunParam(*run, s.paramX, marker.x, false);
+            if (two) animation::SetRunParam(*run, s.paramY, marker.y, false);
+        }
         if (pr.dragged >= 0) {
             const size_t k = static_cast<size_t>(pr.dragged);
             const Vec2 to = pr.to;
@@ -931,7 +1010,7 @@ private:
                 motions.push_back({clips.empty() ? std::string() : clips.front(), motions.empty() ? 0.f : most + 1, 0});
             });
         }
-        Label(c, {tx + 150, ty, tw - 150, kRow}, run ? Tr(L"印は今のパラメーターの値") : Tr(L"印をドラッグして重みを試せます"), theme::TextFaint, false, 11);
+        Label(c, {tx + 150, ty, tw - 150, kRow}, markerEditable ? Tr(L"印をドラッグして重みを試せます") : Tr(L"印は今のパラメーターの値"), theme::TextFaint, false, 11);
         return y + h + 8;
     }
 
@@ -1048,6 +1127,7 @@ private:
     const TabProvider* provider_ = nullptr;
     std::map<std::string, std::string> texts_;  // 数の欄の打っている文字
     std::map<std::string, Vec2> markers_;       // 混ぜる図の試す印 (レイヤー/状態ごと)
+    std::map<ui::Id, Rename> renames_;          // 名前を打っている欄 (確定を待つ)
     size_t layer_ = 0;                          // 今のタブ (0: 体)
     size_t pendingLayer_ = 0;                   // 次のフレームで移るタブ (レイヤーを足したとき。0: なし)
     int entity_ = 0;

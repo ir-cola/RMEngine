@@ -32,17 +32,22 @@ namespace {
 
 // 物体を分ける当たりの性質。
 struct Surface {
-    float friction = 0.5f, bounciness = 0.f, belt = 0.f;
+    float friction = 0.5f, bounciness = 0.f, beltX = 0.f, beltY = 0.f;
     bool oneWay = false, report = false;
     bool operator==(const Surface&) const = default;
 };
 
-Surface SurfaceOf(const tilemap::TileInfo& i) {
+// `flips`: マスの値の反転 (ベルトを左右反転して置くと逆へ運ぶ。回すと縦に運ぶ)。
+Surface SurfaceOf(const tilemap::TileInfo& i, tilemap::TileValue flips) {
     Surface s;
     s.friction = i.friction;
     s.bounciness = i.bounciness;
     s.oneWay = i.oneWay;
-    s.belt = i.gimmick == tilemap::TileGimmick::Conveyor ? i.beltSpeed : 0.f;
+    if (i.gimmick == tilemap::TileGimmick::Conveyor) {
+        const Vec2 belt = tilemap::FlipDirection({i.beltSpeed, 0}, flips);
+        s.beltX = belt.x;
+        s.beltY = belt.y;
+    }
     s.report = i.gimmick == tilemap::TileGimmick::Break || i.gimmick == tilemap::TileGimmick::Box || i.gimmick == tilemap::TileGimmick::Spring;
     return s;
 }
@@ -97,7 +102,7 @@ std::vector<physics::StaticPiece> TileColliders::Pieces(const game_production::S
             for (size_t i = 0; i < cells.size(); ++i) {
                 const tilemap::TileInfo* info = table->table.Find(cells[i]);
                 if (!info) continue;
-                const Surface s = SurfaceOf(*info);
+                const Surface s = SurfaceOf(*info, tilemap::FlipsOf(cells[i]));
                 auto at = std::find(surfaces.begin(), surfaces.end(), s);
                 if (at == surfaces.end()) at = surfaces.insert(surfaces.end(), s);
                 of[i] = static_cast<int>(at - surfaces.begin());
@@ -118,7 +123,7 @@ std::vector<physics::StaticPiece> TileColliders::Pieces(const game_production::S
                 g->bounciness = s.bounciness;
                 g->oneWay = s.oneWay;
                 g->report = s.report;
-                g->surfaceVelocity = {s.belt, 0};
+                g->surfaceVelocity = {s.beltX, s.beltY};
                 c.pieces.push_back({PieceKey(ch.x, ch.y, static_cast<int>(k)), nextVersion_++, std::move(g)});
             }
             c.cells = ch.cells;

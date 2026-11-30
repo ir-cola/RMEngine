@@ -478,16 +478,41 @@ PaintGrid BakedOf(const ClimateMap& map, MapLayer layer) {
     return g;
 }
 
+namespace {
+
+// Resample の新しい長方形 (最初のマスと、上限で切る前の幅・奥行き。64 ビットで数える)。
+struct ResampleBox {
+    int cellX = 0, cellZ = 0;
+    long long width = 0, depth = 0;
+};
+ResampleBox ResampleBoxOf(const PaintGrid& g, double f, double t) {
+    const double wx0 = g.cellX * f, wx1 = (static_cast<double>(g.cellX) + g.width) * f;
+    const double wz0 = g.cellZ * f, wz1 = (static_cast<double>(g.cellZ) + g.depth) * f;
+    ResampleBox b;
+    b.cellX = FloorCell(wx0 / t);
+    b.cellZ = FloorCell(wz0 / t);
+    b.width = static_cast<long long>(FloorCell(std::nextafter(wx1, wx0) / t)) - b.cellX + 1;
+    b.depth = static_cast<long long>(FloorCell(std::nextafter(wz1, wz0) / t)) - b.cellZ + 1;
+    return b;
+}
+
+}  // namespace
+
+bool ResampleFits(const PaintGrid& g, float from, float to) {
+    if (g.Empty()) return true;
+    const ResampleBox b = ResampleBoxOf(g, CellSizeOf(from), CellSizeOf(to));
+    return b.width <= kMaxPaintCells && b.depth <= kMaxPaintCells;
+}
+
 PaintGrid Resample(const PaintGrid& g, float from, float to) {
     PaintGrid out;
     if (g.Empty()) return out;
     const double f = CellSizeOf(from), t = CellSizeOf(to);
-    const double wx0 = g.cellX * f, wx1 = (static_cast<double>(g.cellX) + g.width) * f;
-    const double wz0 = g.cellZ * f, wz1 = (static_cast<double>(g.cellZ) + g.depth) * f;
-    out.cellX = FloorCell(wx0 / t);
-    out.cellZ = FloorCell(wz0 / t);
-    out.width = std::clamp(FloorCell(std::nextafter(wx1, wx0) / t) - out.cellX + 1, 1, kMaxPaintCells);
-    out.depth = std::clamp(FloorCell(std::nextafter(wz1, wz0) / t) - out.cellZ + 1, 1, kMaxPaintCells);
+    const ResampleBox b = ResampleBoxOf(g, f, t);
+    out.cellX = b.cellX;
+    out.cellZ = b.cellZ;
+    out.width = static_cast<int>(std::clamp<long long>(b.width, 1, kMaxPaintCells));
+    out.depth = static_cast<int>(std::clamp<long long>(b.depth, 1, kMaxPaintCells));
     out.ids.assign(static_cast<size_t>(out.width) * static_cast<size_t>(out.depth), 0);
     for (int j = 0; j < out.depth; ++j) {
         for (int i = 0; i < out.width; ++i) {

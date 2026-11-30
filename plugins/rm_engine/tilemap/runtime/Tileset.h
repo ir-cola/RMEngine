@@ -160,6 +160,7 @@ struct Tileset {
     RM_PROPERTY(Edit, Label="独自データの欄", Tooltip="タイルごとに持たせる値の名前と種類") std::vector<TileField> fields;
     RM_PROPERTY() std::vector<TileInfo> tiles;  // 既定と違うタイルだけ (タブ「タイル」で決める)
     RM_PROPERTY() std::vector<AutoSet> autoSets;  // オートタイルの組 (タブ「タイル」の「オートタイル」)
+    RM_PROPERTY() int lastSourceId = 0;  // 消した絵の元の一番大きい番号 (NewSourceId が使い回さないように)
 };
 
 // ファイルの中身 -> タイルセット。番号の重なりや範囲の外は直す (NormalizeIds)。nullopt: *error に理由。
@@ -169,8 +170,11 @@ std::string WriteTileset(const Tileset& t, const reflect::Unknowns* unknowns = n
 // 絵の元の番号を 1〜255 の重ならない数にする (後から足した方を、使っていない一番小さい番号に)。オートタイルの
 // 組と種類の番号の重なりも直す。変えたら true。
 bool NormalizeIds(Tileset& t);
-// 足す絵の元の番号 (使っていない一番小さいもの。もう無い: 0)。
+// 足す絵の元の番号。今まで使った番号の次 (消した番号は使い回さない: 前の番号で塗ったマスが別の画像で
+// 描かれないように)。255 まで使い切ったら、使っていない一番小さいもの。もう無い: 0。
 int NewSourceId(const Tileset& t);
+// 絵の元 `id` を消す。そのタイルの情報 (当たり・仕掛け・オートタイルの印・動き) も消し、番号を覚える。
+void RemoveSource(Tileset& t, int id);
 const TileSource* FindSource(const Tileset& t, int id);
 const AutoSet* FindAutoSet(const Tileset& t, int id);
 const AutoKind* FindAutoKind(const AutoSet& set, int id);

@@ -240,6 +240,38 @@ RM_TEST(Space3d_FromWorld_ChangesOnlyWhatWasTyped) {
     CHECK(Near(Decompose(WorldMatrix(pw, scaled)).scale, {6, 2, 2}));
 }
 
+RM_TEST(Space3d_FromWorld_KeepsTheMirror) {
+    // 自分の Y が負 (鏡写し): ワールドの回転を打ち直しても 180 度跳ばず、大きさを打ち直しても鏡写しのまま。
+    Transform parent;
+    parent.rotation = {0, 90, 0};
+    parent.scale = {2, 2, 2};
+    const Mat4 pw = LocalMatrix(parent);
+    Transform child;
+    child.rotation = {0, 30, 0};
+    child.scale = {1, -1, 1};
+    const WorldPlacement now = Decompose(WorldMatrix(pw, child), child.rotation);
+    WorldPlacement want = now;
+    want.rotation.x += 10;
+    const Transform turned = FromWorld(child, pw, want);
+    CHECK(turned.scale == child.scale);
+    CHECK(NearM(RotationMatrix(Decompose(WorldMatrix(pw, turned)).rotation), RotationMatrix(want.rotation)));
+    want = now;
+    want.scale.y = 6;  // 鏡写しは X に寄せて見せる: (-2, 2, 2)
+    const Transform scaled = FromWorld(child, pw, want);
+    CHECK(Near(scaled.scale, {1, -3, 1}));
+    CHECK(Near(Decompose(WorldMatrix(pw, scaled)).scale, {-2, 6, 2}));
+    // 鏡写しの親 (X が -1) の下でも、ワールドの回転は打ったとおり。
+    Transform mirror;
+    mirror.scale = {-1, 1, 1};
+    const Mat4 mw = LocalMatrix(mirror);
+    Transform plain;
+    plain.rotation = {20, 0, 0};
+    want = Decompose(WorldMatrix(mw, plain), plain.rotation);
+    want.rotation = {10, 20, 30};
+    const Transform under = FromWorld(plain, mw, want);
+    CHECK(NearM(RotationMatrix(Decompose(WorldMatrix(mw, under)).rotation), RotationMatrix({10, 20, 30})));
+}
+
 RM_TEST(Space3d_Decompose_WorldPlacement) {
     Transform parent;
     parent.rotation = {0, 90, 0};
@@ -412,6 +444,12 @@ RM_TEST(Gizmo_WorksInOrthographic) {
     const gizmo::Frame r = *gizmo::MakeFrame(Mat4{}, Tool::Rotate, gizmo::Space::World, v, 600);
     const float d = 90.f * 0.70710678f;
     CHECK(gizmo::HitTest(Tool::Rotate, r, s, v.EyeFor(r.origin), {400 + d, 300 - d}) == Handle::Z);
+    // 球の内側: 遠近法と同じく、右へドラッグすると手前が右へ回る = -Y まわり (光線の向きがどれも同じでも)。
+    const auto ball = gizmo::BeginDrag(Tool::Rotate, Handle::Free, r, s, v.EyeFor(r.origin), {430, 320});
+    CHECK(ball.has_value());
+    if (!ball) return;
+    const auto turned = gizmo::Update(*ball, s, {430 + 90.f * 3.14159265f / 2.f, 320}, gizmo::Snap{});
+    CHECK(turned && std::abs(turned->degrees - 90) < 0.5f && Near(turned->worldAxis, {0, -1, 0}));
 }
 
 RM_TEST(Gizmo_DragMovesRotatesScales) {

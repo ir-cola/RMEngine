@@ -348,6 +348,21 @@ private:
     Contacts& contacts_;
 };
 
+// キャラクターは、同じエンティティの物体 (同じ物に付けたコライダー) には当たらない
+// (当たると自分の中から押し出され続けて、震えたり浮いたりする)。
+class NotOwnBodies final : public JPH::BodyFilter {
+public:
+    NotOwnBodies(const std::unordered_map<uint32_t, int>& owner, int self) : owner_(owner), self_(self) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override {
+        const auto o = owner_.find(Key(id));
+        return o == owner_.end() || o->second != self_;
+    }
+
+private:
+    const std::unordered_map<uint32_t, int>& owner_;
+    int self_;
+};
+
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------
@@ -988,14 +1003,16 @@ struct PhysicsWorld::Impl {
             r.jump = 0;
             if (r.launch > 0) vertical = JPH::Vec3(0, r.launch, 0);
             r.launch = 0;
-            // 2D: 横は歩きと、立っている物の動き (動く床・ベルトコンベアー)。奥行き (Z) は動かない。
-            const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + (ground ? ch.GetGroundVelocity().GetX() : 0.f), 0, 0) : JPH::Vec3(r.walk.x, 0, r.walk.z);
+            // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー)。2D は奥行き (Z) は動かない。
+            const JPH::Vec3 carry = ground ? ch.GetGroundVelocity() : JPH::Vec3::sZero();
+            const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + carry.GetX(), 0, 0) : JPH::Vec3(r.walk.x + carry.GetX(), 0, r.walk.z + carry.GetZ());
             ch.SetLinearVelocity(JPH::Vec3(walk.GetX(), vertical.GetY(), walk.GetZ()));
             JPH::CharacterVirtual::ExtendedUpdateSettings s;
             s.mWalkStairsStepUp = JPH::Vec3(0, std::max(r.values.stepHeight, 0.f), 0);
             const JPH::DefaultBroadPhaseLayerFilter bpFilter(objectVsBp, Layer::kMoving);
             const JPH::DefaultObjectLayerFilter layerFilter(pairs, Layer::kMoving);
-            ch.ExtendedUpdate(dt, g, s, bpFilter, layerFilter, JPH::BodyFilter(), JPH::ShapeFilter(), *JoltOnce().temp);
+            const NotOwnBodies bodyFilter(owner, id);
+            ch.ExtendedUpdate(dt, g, s, bpFilter, layerFilter, bodyFilter, JPH::ShapeFilter(), *JoltOnce().temp);
             // 天井に当たった: 上向きの速さを止める (次のステップで張り付かないように)。
             if (characterSurfaces.hitHead.erase(id) && ch.GetLinearVelocity().GetY() > 0) {
                 const JPH::Vec3 now = ch.GetLinearVelocity();

@@ -464,12 +464,17 @@ void HubScreen::DrawSidebar(ui::Context& c, Rect r) {
     y += kNavH;
     w::Separator(c, r.x, y, r.w - 1);
 
-    p.Text({r.x + 28, r.Bottom() - 44, r.w - 56, 20}, TrF(L"バージョン {}", std::wstring(kEngineVersionW)), Style(12, theme::TextFaint));
+    // 下の端の文字の後ろには、テーマの絵を出さない (クリスマスの積もった白い雪の上で読めなかった)。
+    const std::wstring version = TrF(L"バージョン {}", std::wstring(kEngineVersionW));
+    const float versionW = std::min(p.TextWidth(version, 12), std::max(r.w - 56, 0.f));
+    w::KeepOrnamentOff(c, {r.x + 22, r.Bottom() - 44, versionW + 12, 20});
+    p.Text({r.x + 28, r.Bottom() - 44, r.w - 56, 20}, version, Style(12, theme::TextFaint));
     // 一覧 (立ち上げたときに読んだ) のエンジンの版が今のより新しい: 知らせる。
     const PluginCatalog& catalog = app_.Catalog();
     if (catalog.index && EngineUpdateAvailable(*catalog.index, kEngineVersion)) {
         ui::TextStyle ts = Style(12, theme::Warn, true);
         ts.wrap = true;
+        w::KeepOrnamentOff(c, {r.x + 22, r.Bottom() - 84, r.w - 44, 40});
         p.Text({r.x + 28, r.Bottom() - 84, r.w - 56, 40}, TrF(L"新しい版 {} があります", Utf8ToWide(catalog.index->engine->version)), ts);
     }
 }

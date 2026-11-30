@@ -142,7 +142,8 @@ const space3d::Mat4* BoneModelMatrix(const AnimatorRun& run, std::string_view bo
 
 // --- 状態とルール (docs/ANIMATION.md 段階 3) ---
 // 状態とルールをつなぐ (null: 外す)。パラメーターは初めの値 (スクリプトが先に入れた値はその上に)、1 つ目の状態
-// から始める (その状態のクリップ・ループ・速さを欄に書いて流す)。
+// から始める (その状態のクリップ・ループ・速さを欄に書いて流す。流し始める前にスクリプトが PlayClip で頼んだ
+// クリップがあれば、それを残して状態だけ 1 つ目にする)。
 void BindRules(AnimatorRun& run, Animator& a, std::shared_ptr<const animation::CompiledController> rules);
 // 1 フレーム (StepAnimator の前): 今の状態の t と ended を出してルールを調べ、移るなら先の状態へ (フェードつき)。
 void StepAnimatorRules(AnimatorRun& run, Animator& a, float dt);

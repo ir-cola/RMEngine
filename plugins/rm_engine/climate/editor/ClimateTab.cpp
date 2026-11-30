@@ -1,5 +1,6 @@
 #include "rm_engine/climate/editor/ClimateTab.h"
 
+#include "base/Log.h"
 #include "base/Utf.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
@@ -795,15 +796,23 @@ private:
             const int pick = w::Segmented(c, "climate.cell", {r.x + labelW, y, r.w - labelW, kRow}, labels, sel, tips);
             if (pick >= 0 && canEdit && kCellChoices[pick] != map.cellSize) {
                 const float to = kCellChoices[pick];
-                EditMap(host, std::format("マスの大きさを {:g} m に", to), 0, [to](ClimateMap& m) {
-                    const PaintGrid g = Resample(PaintOf(m), m.cellSize, to);
-                    const PaintGrid clouds = Resample(PaintOf(m, MapLayer::Clouds), m.cellSize, to);
-                    const PaintGrid rain = Resample(PaintOf(m, MapLayer::Rain), m.cellSize, to);
-                    m.cellSize = to;
-                    SetPaint(m, g);
-                    SetPaint(m, clouds, MapLayer::Clouds);
-                    SetPaint(m, rain, MapLayer::Rain);
-                });
+                // 塗った所がその細かさの表に入りきらないと端が消えるので、変えずに知らせる。
+                const bool fits = ResampleFits(PaintOf(map), map.cellSize, to) && ResampleFits(PaintOf(map, MapLayer::Clouds), map.cellSize, to) &&
+                                  ResampleFits(PaintOf(map, MapLayer::Rain), map.cellSize, to);
+                if (!fits) {
+                    log::Warn("気候の地図: 塗った所が広すぎて、マスの大きさを {:g} m にできません (塗った所の一辺が {:g} m までなら変えられます)", to,
+                              to * static_cast<float>(kMaxPaintCells));
+                } else {
+                    EditMap(host, std::format("マスの大きさを {:g} m に", to), 0, [to](ClimateMap& m) {
+                        const PaintGrid g = Resample(PaintOf(m), m.cellSize, to);
+                        const PaintGrid clouds = Resample(PaintOf(m, MapLayer::Clouds), m.cellSize, to);
+                        const PaintGrid rain = Resample(PaintOf(m, MapLayer::Rain), m.cellSize, to);
+                        m.cellSize = to;
+                        SetPaint(m, g);
+                        SetPaint(m, clouds, MapLayer::Clouds);
+                        SetPaint(m, rain, MapLayer::Rain);
+                    });
+                }
             }
         }
         y += kRow + 12;

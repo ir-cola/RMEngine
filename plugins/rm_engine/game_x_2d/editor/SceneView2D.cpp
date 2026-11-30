@@ -260,7 +260,7 @@ private:
     std::vector<size_t> DrawOrder() const {
         std::vector<space2d::DrawKey> keys;
         keys.reserve(placed_.size());
-        for (const Placed& p : placed_) keys.push_back({p.order, p.subOrder, p.tree});
+        for (const Placed& p : placed_) keys.push_back(DrawKeyOf(p));  // (描く順と同じ: Y で並べる物も)
         return space2d::DrawOrder(keys);
     }
 
@@ -887,8 +887,7 @@ private:
     // 上の辺の小さな印 (どちらが上か)。
     void CameraFrame(const Placed& p, float aspect, ui::Color col) {
         const Vec2 half = HalfExtent(*p.camera, aspect);
-        const space2d::WorldPlacement2D at = space2d::Decompose(p.world);
-        const Mat3 frame = space2d::Translation(at.position) * space2d::Rotation(at.rotation);
+        const Mat3 frame = space2d::Translation(space2d::TransformPoint(p.world, {0, 0})) * space2d::Rotation(CameraRotation(p.world));
         Vec2 k[4];
         space2d::PlacedBoxCorners(frame, {-half.x, -half.y}, half, k);
         for (int i = 0; i < 4; ++i) overlay_.push_back({k[i], k[(i + 1) % 4], col, 1.5f});

@@ -465,6 +465,10 @@ private:
         const reflect::EditTarget t = textResolve_ ? textResolve_() : reflect::EditTarget{};
         auto* text = static_cast<UiText*>(t.object);
         if (!n || !text) {
+            // 打っている途中で対象がツリーから消えた: 文字がまだあれば、打ったところまでを履歴に入れる
+            // (入れないと、変わったまま Undo にも未保存にもならない。憲法 7)。
+            if (text) FinishTextEdit(host, *text);
+            if (c.Focused() == c.MakeId("ui_text_edit")) c.ClearFocus();
             textEntity_ = 0;
             return;
         }
@@ -485,17 +489,21 @@ private:
         if (focused) return;
         // 離れたとき (Enter、ほかの所のクリック): 変更が履歴に入る。Esc: 元どおり。
         if (c.KeyPressed(ui::Key::Escape)) textNow_ = textBefore_;
-        text->text = textBefore_;
-        if (textNow_ != textBefore_) {
-            const reflect::TypeDesc& type = reflect::TypeOf<UiText>();
-            for (size_t i = 0; i < type.fields.size(); ++i) {
-                if (std::string_view(type.fields[i].name) != "text") continue;
-                host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, json::Value(textBefore_), json::Value(textNow_),
-                                                                                   textResolve_, "文字を変更"),
-                                         false);
-            }
-        }
+        FinishTextEdit(host, *text);
         textEntity_ = 0;
+    }
+
+    // 打った文字を元に戻してから、変わっていれば履歴の 1 件として当て直す (Undo に積む = 未保存)。
+    void FinishTextEdit(game_production::SceneViewHost& host, UiText& text) {
+        text.text = textBefore_;
+        if (textNow_ == textBefore_) return;
+        const reflect::TypeDesc& type = reflect::TypeOf<UiText>();
+        for (size_t i = 0; i < type.fields.size(); ++i) {
+            if (std::string_view(type.fields[i].name) != "text") continue;
+            host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, json::Value(textBefore_), json::Value(textNow_),
+                                                                               textResolve_, "文字を変更"),
+                                     false);
+        }
     }
 
     void DrawAlignBar(ui::Context& c, const Rect& s, game_production::SceneViewHost& host) {

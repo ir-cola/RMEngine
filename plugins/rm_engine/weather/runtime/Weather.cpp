@@ -85,7 +85,7 @@ void PlacedShare(float precipitation, const WeatherPlace& place, float& rain, fl
 
 float SnowMostOf(const Weather& w) { return std::isfinite(w.snowDepthCm) ? std::clamp(w.snowDepthCm / 100.f, 0.f, kMostSnowDepth) : 0.f; }
 
-WeatherNow TargetOf(const Weather& w, bool place) {
+WeatherNow TargetOf(const Weather& w, bool place, const WeatherPlace* here) {
     WeatherNow n;
     const float p = Unit(w.precipitation), x = SnowInOf(w);
     n.clouds = Unit(w.cloudAmount);
@@ -94,9 +94,17 @@ WeatherNow TargetOf(const Weather& w, bool place) {
         const float share = std::clamp(w.placeCloudShare, 0.f, 1.f);
         n.clouds += (Unit(w.placeClouds) - n.clouds) * share;
     }
-    if (std::isfinite(w.placeSnow) && w.placeSnow >= 0) {
-        // 場所の降り方 (つなぎが書いた、カメラのいる所): その割合で雨と雪に分ける (みぞれは両方)。
-        PlacedShare(p, {w.placeSnow, w.placeMore, place ? w.placeLocal : 0.f}, n.rain, n.snow);
+    // 場所の降り方 (つなぎが書いた、カメラのいる所。まだ書いていない Play の前は `here`)。
+    const bool written = std::isfinite(w.placeSnow) && w.placeSnow >= 0;
+    if (written || here) {
+        WeatherPlace at = written ? WeatherPlace{w.placeSnow, w.placeMore, w.placeLocal} : *here;
+        if (!place) {
+            // シーン全体の空: カメラのいる所の倍率 (湿り気) と雨雲は入れない (砂漠に入っても空全体の雨雲は薄れない)。
+            at.more = 1;
+            at.local = 0;
+        }
+        // その割合で雨と雪に分ける (みぞれは両方)。
+        PlacedShare(p, at, n.rain, n.snow);
     } else {
         n.rain = p * RainShare(x);
         n.snow = p * SnowShare(x);
@@ -109,8 +117,8 @@ WeatherNow TargetOf(const Weather& w, bool place) {
     return n;
 }
 
-WeatherNow NowOf(const Weather& w, bool place) {
-    WeatherNow to = TargetOf(w, place);
+WeatherNow NowOf(const Weather& w, bool place, const WeatherPlace* here) {
+    WeatherNow to = TargetOf(w, place, here);
     if (!(w.fadeSeconds > 0) || !(w.fadeElapsed < w.fadeSeconds)) return to;
     const float t = Smooth(0.f, 1.f, std::max(w.fadeElapsed, 0.f) / w.fadeSeconds);  // 緩急つき
     const WeatherNow& a = w.fadeFrom;
@@ -121,6 +129,13 @@ WeatherNow NowOf(const Weather& w, bool place) {
     to.windX = Lerp(a.windX, to.windX, t);  // (風はベクトルとして混ぜる: 近い回り方で向きが変わる)
     to.windZ = Lerp(a.windZ, to.windZ, t);
     return to;
+}
+
+bool HerePlaceOf(const Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, WeatherPlace& out) {
+    if (!info.grid || (std::isfinite(w.placeSnow) && w.placeSnow >= 0)) return false;
+    const Vec3 at{std::isfinite(eye.x) ? eye.x : 0.f, std::isfinite(eye.y) ? eye.y : 0.f, std::isfinite(eye.z) ? eye.z : 0.f};
+    info.grid(scene, at, 0.f, 1, &out);  // (1 点: その場所)
+    return true;
 }
 
 float PrecipitationNow(const Weather& w) {
@@ -164,9 +179,9 @@ Vec3 WindOf(float directionDegrees, float strength) {
 
 namespace {
 
-// 雨や雪が降ると、頼んだ雲が少なくても雲が出る。
+// 雨や雪が降ると、頼んだ雲が少なくても雲が出る。降る量は雨と雪を足したもの (みぞれで雲が薄れない)。
 float CoverOf(const WeatherNow& n) {
-    const float c = std::clamp(n.clouds, 0.f, 1.f), falls = std::max(RainNow(n), SnowNow(n));
+    const float c = std::clamp(n.clouds, 0.f, 1.f), falls = std::min(RainNow(n) + SnowNow(n), 1.f);
     return std::max(c, Smooth(0.f, 0.15f, falls) * (0.75f + 0.25f * falls));
 }
 
@@ -204,11 +219,11 @@ void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<fl
     pass(across, out, false);
 }
 
-game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds) {
+game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds, const WeatherPlace* here) {
     // 雨は雲を暗い雨雲にし、雪の雲は淡くかすむ。雲が多いと太陽が暗くなる。
     const auto coverOf = [](const WeatherNow& n) { return CoverOf(n); };
-    const WeatherNow scene = NowOf(w, false);  // シーン全体: 空の雲・暗さ・雨雲 (場所ごとのものは地図で)
-    const WeatherNow now = NowOf(w);           // カメラのいる所: 日の光の弱まり・もや
+    const WeatherNow scene = NowOf(w, false, here);  // シーン全体: 空の雲・暗さ・雨雲 (場所ごとのものは地図で)
+    const WeatherNow now = NowOf(w, true, here);     // カメラのいる所: 日の光の弱まり・もや
     const float r = RainNow(scene), sn = SnowNow(scene);
     const float cover = coverOf(scene), coverHere = coverOf(now);
     const float rHere = RainNow(now), snHere = SnowNow(now);

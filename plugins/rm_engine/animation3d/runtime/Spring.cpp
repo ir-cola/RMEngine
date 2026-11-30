@@ -57,6 +57,13 @@ bool StepSprings(SpringState& s, const space3d::Skeleton& skeleton, Pose& pose, 
     for (size_t i = 0; i < n; ++i) {
         if (s.joints[i].bone >= 0 && static_cast<size_t>(s.joints[i].bone) < jointOf.size()) jointOf[static_cast<size_t>(s.joints[i].bone)] = static_cast<int>(i);
     }
+    // 枝分かれ: 揺れる子が 2 つ以上ある親 (髪・スカートの根元) は回さない (1 回の回転では子の 1 つにしか合わない)。
+    // その子は揺らさず、親の頭からアニメーションの形のまま付いていく (その下の骨は揺れる)。
+    std::vector<int> kids(skeleton.bones.size(), 0);
+    for (const SpringJoint& j : s.joints) {
+        if (j.parent >= 0 && static_cast<size_t>(j.parent) < kids.size()) ++kids[static_cast<size_t>(j.parent)];
+    }
+    auto branched = [&](const SpringJoint& j) { return j.parent >= 0 && static_cast<size_t>(j.parent) < kids.size() && kids[static_cast<size_t>(j.parent)] >= 2; };
     std::vector<Vec3> centers(s.spheres.size());
     std::vector<float> radii(s.spheres.size());
     for (size_t k = 0; k < s.spheres.size(); ++k) {
@@ -76,8 +83,8 @@ bool StepSprings(SpringState& s, const space3d::Skeleton& skeleton, Pose& pose, 
             const Vec3 animHead = WorldOf(world, model, j.parent);
             const Vec3 rest = animated[i] - animHead;
             const float len = Length(rest);
-            if (len < 1e-6f) {
-                s.prev[i] = s.cur[i] = head;
+            if (len < 1e-6f || branched(j)) {
+                s.prev[i] = s.cur[i] = head + rest;  // (枝分かれの子: 親の頭からアニメーションの形のまま)
                 continue;
             }
             Vec3 next = s.cur[i] + (s.cur[i] - s.prev[i]) * (1.f - std::clamp(j.drag, 0.f, 1.f)) + Normalize(rest) * (j.stiffness * h) +
@@ -98,7 +105,7 @@ bool StepSprings(SpringState& s, const space3d::Skeleton& skeleton, Pose& pose, 
     bool moved = false;
     for (size_t i = 0; i < n; ++i) {
         const SpringJoint& j = s.joints[i];
-        if (j.parent < 0) continue;
+        if (j.parent < 0 || branched(j)) continue;
         const Vec3 from = BonePosition(model, j.bone) - BonePosition(model, j.parent);
         const Vec3 to = space3d::TransformPoint(toModel, s.cur[i]) - BonePosition(model, j.parent);
         if (Length(from) < 1e-6f || Length(to) < 1e-6f) continue;

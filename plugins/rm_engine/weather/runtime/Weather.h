@@ -180,9 +180,15 @@ float SnowMostOf(const Weather& w);
 // 今の降水量 (0 .. 1。フェードの途中は緩急つき): 雨と雪に分ける前のもの (場所の降り方で、粒を用意する量)。
 float PrecipitationNow(const Weather& w);
 // フィールドの言う天候 (フェードの行き先) / 今の天候 (フェードの途中: 緩急つき)。`place` false: カメラの
-// いる所の塗った雲 (placeClouds) と、その場所だけ降る量 (placeLocal: 雨雲) を入れない (シーン全体の天気)。
-WeatherNow TargetOf(const Weather& w, bool place = true);
-WeatherNow NowOf(const Weather& w, bool place = true);
+// いる所の塗った雲 (placeClouds) と、その場所だけ降る量 (placeLocal: 雨雲) と、降水量の倍率 (placeMore:
+// 湿り気) を入れない (シーン全体の天気: 降水量そのまま。雨と雪の分け方だけカメラのいる所)。
+// `here`: 答える者がまだ書いていないとき (placeSnow < 0: Play の前のエディター) に使う、カメラのいる所の
+// 降り方 (null: 雪にする で決める)。粒と同じく気温で雨か雪かが決まる。
+WeatherNow TargetOf(const Weather& w, bool place = true, const WeatherPlace* here = nullptr);
+WeatherNow NowOf(const Weather& w, bool place = true, const WeatherPlace* here = nullptr);
+// TargetOf の `here`: 答える者 `info` がまだカメラのいる所を書いていない (placeSnow < 0) とき、`eye` の
+// 降り方を聞いて `out` に (粒の格子と同じ高さ)。聞かなかった (もう書いてある・聞く口が無い): false。
+bool HerePlaceOf(const Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, WeatherPlace& out);
 // 今の天候から `seconds` 秒のフェードを始める: そのあとフィールドを変える (0 秒: すぐに)。
 // フェード中に始めたフェードは、そのフェードが来たところから始まる。
 void BeginFade(Weather& w, float seconds);
@@ -206,8 +212,9 @@ void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<fl
 // 雲の地図 (WeatherPlaceInfo::clouds。null か数が合わない: 無し) - マスごとに、雲の量 = シーンの雲の量から
 // 塗った割合の分だけ塗った量へ (雨雲のまわりは kRainHaloCover まで増やす)、降る量 = max(シーン全体の降る量,
 // その場所だけ降る量を kRainCloudSpread m 広げたもの) (そこに雨雲が出る)、近さ = 雨雲のまわり (0 .. 1)。
-game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds = nullptr);
-// シーン全体の空の雲の量 (0 .. 1: 雨や雪が降ると、頼んだ雲が少なくても増える)。
+// `here`: TargetOf のもの (Play の前のエディターで、カメラのいる所の降り方)。
+game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds = nullptr, const WeatherPlace* here = nullptr);
+// シーン全体の空の雲の量 (0 .. 1: 雨や雪が降ると、頼んだ雲が少なくても増える。みぞれは雨と雪を足した量で)。
 float SkyCoverOf(const Weather& w);
 // 雷が光ることがある: 「雷」がオンで、雲が多い (SkyCoverOf が 0.5 より多い) とき。空の閃光と稲妻 (Lightning.h) はこのときだけ。
 bool LightningOn(const Weather& w);

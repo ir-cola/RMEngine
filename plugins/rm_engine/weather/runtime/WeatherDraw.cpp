@@ -82,23 +82,36 @@ public:
         downMap_ = -1;
         anySnow_ = false;
         mapInfo_ = {};
+        previewMoving_ = false;
         const Weather* w = f.scene.Setting<Weather>();
         if (!w || !f.atmosphere) return;
-        const WeatherNow now = NowOf(*w);
-        const Vec3 wind{now.windX, 0, now.windZ};
         // 場所ごとの降り方 (WeatherPlace.h) に答える者: 雨も雪も降る量のぶん用意し、粒が自分の場所で決める。
         place_ = nullptr;
+        const WeatherPlaceInfo* placeInfo = nullptr;
         scene_ = &f.scene;
         float mostLocal = 0;  // (雨雲: シーンの降水量が 0 でも、その場所だけ降る)
         if (f.registry) {
             for (const auto& c : f.registry->Contributions<WeatherPlaceInfo>(kWeatherPlacePoint)) {
                 if (!c.item->grid) continue;
                 place_ = c.item->grid;
+                placeInfo = c.item;
                 cloudsOf_ = c.item->clouds;
                 const float m = c.item->mostLocal ? c.item->mostLocal(f.scene) : 0.f;
                 mostLocal = std::isfinite(m) ? std::clamp(m, 0.f, 1.f) : 0.f;
             }
         }
+        // カメラ (この絵を前に描いたときのもの: 描き手はフレームの前にはカメラを知らない)。Play の前の
+        // エディターでは、霧と積もった雪の見本をカメラのいる所で決める (粒と同じ。Play と同じ)。
+        // カメラが動いている間は次のフレームも描き直す (止まった所で合わせるため)。
+        const Vec3 eye = eyeSeen_ ? lastEye_ : Vec3{0, 0, 0};
+        if (place_ && !w->wetCounted) {
+            previewMoving_ = eyeSeen_ ? !(eye == eyeUsed_) : framesWithoutEye_++ < 3;
+            eyeUsed_ = eye;
+        }
+        WeatherPlace here;
+        const bool asked = placeInfo && HerePlaceOf(*w, f.scene, eye, *placeInfo, here);
+        const WeatherNow now = NowOf(*w, true, asked ? &here : nullptr);
+        const Vec3 wind{now.windX, 0, now.windZ};
         const float placedAmount = std::min(std::max(PrecipitationNow(*w) * kPlaceMostMore, mostLocal), 1.f);
         // 降るもの (それぞれの向きの向きの地図つき) と、濡れたもの (向きごとの地図)。
         const Color light = LightOf(f.sky);
@@ -133,16 +146,15 @@ public:
         // (無い: 向きの濡れと積雪がどこでも同じ - シーン全体で 1 つ)
         const WetMap* map = WetMapNow(*w);
         // エディター (Play の前と止めた後): はじめから積もっている雪を、Play の最初のフレームと同じように
-        // 見せる (場所ごとのときは、原点のまわりの地図で)。
+        // 見せる (場所ごとのときは、Play と同じくカメラのまわりの地図で、カメラの高さで聞く: PlaceCellsFor)。
         if (!w->wetCounted && w->snowFromStart) {
             previewWays_.clear();
             previewMap_ = {};
-            if (place_) {
-                int firstX = 0, firstZ = 0;
-                WetMapFirst({0, 0, 0}, firstX, firstZ);
-                const Vec3 center{static_cast<float>(firstX + kWetMapCells / 2) * kWetMapCell, 0, static_cast<float>(firstZ + kWetMapCells / 2) * kWetMapCell};
-                previewPlaces_.assign(size_t{kWetMapCells} * kWetMapCells, WeatherPlace{});
-                place_(f.scene, center, kWetMapCell, kWetMapCells, previewPlaces_.data());
+            if (place_ && placeInfo) {
+                Weather ask;  // (地図のマスを聞くだけ: PlaceCellsFor が placeCells / placeFirstX / Z に書く)
+                PlaceCellsFor(ask, f.scene, eye, *placeInfo);
+                const int firstX = ask.placeFirstX, firstZ = ask.placeFirstZ;
+                previewPlaces_ = std::move(ask.placeCells);
                 MoveWetMap(previewMap_, previewWays_, firstX, firstZ);
                 StartSnowMap(previewMap_, previewWays_, previewPlaces_, now, PrecipitationNow(*w), SnowMostOf(*w));
                 if (!previewWays_.empty()) map = &previewMap_;
@@ -223,7 +235,14 @@ public:
         // 雷の稲妻 (2026-11-26): ゲームが動いている間、雷が光ることのある天気なら (光っていなくても次のフレームを描く)。
         const Weather* w = f.scene.Setting<Weather>();
         const bool storm = w && f.atmosphere && f.playing && LightningOn(*w);
-        animating_ = (!falls_.empty() && f.playing) || storm;
+        animating_ = (!falls_.empty() && f.playing) || storm || previewMoving_;
+        // カメラを覚える (次の PrepareFrame が、カメラのいる所の降り方と積もった雪の見本に使う)。
+        if (w && f.atmosphere && place_) {
+            out.push_back([this](const space3d::ExtraDrawContext& dc) {
+                lastEye_ = dc.eye;
+                eyeSeen_ = true;
+            });
+        }
         if (storm) {
             if (const auto strike = StrikeAt(f.seconds); strike && BoltReady(f.gfx)) {
                 out.push_back([this, s = *strike](const space3d::ExtraDrawContext& dc) { DrawBolt(dc, s); });
@@ -825,6 +844,11 @@ private:
     std::vector<WetWay> previewWays_;
     WetMap previewMap_;
     std::vector<WeatherPlace> previewPlaces_;
+    // この絵を前に描いたときのカメラ (lastEye_。eyeSeen_: 一度でも描いた) と、PrepareFrame が使ったもの。
+    // previewMoving_: Play の前で、カメラが動いた (次のフレームも描き直す)。
+    Vec3 lastEye_{}, eyeUsed_{};
+    bool eyeSeen_ = false, previewMoving_ = false;
+    int framesWithoutEye_ = 0;
     const game_production::Scene* scene_ = nullptr;
     std::vector<int> wetMaps_;
     // 場所ごとの濡れと積雪の地図 (このフレーム。cells が 0: 使わない) とその絵。

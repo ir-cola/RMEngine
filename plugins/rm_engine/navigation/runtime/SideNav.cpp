@@ -81,7 +81,13 @@ SideGraph SideGraph::Build(const std::vector<std::vector<Vec2>>& solids, Vec2 mi
     const float r = std::max(p.radius, 0.05f), tall = std::max(p.height, 0.1f);
     auto feet = [&](int i, int j) { return Vec2{min.x + (static_cast<float>(i) + 0.5f) * s, min.y + static_cast<float>(j) * s}; };
     auto body = [&](Vec2 at) { return grid.Free(at.x - r, at.y + 0.02f, at.x + r, at.y + tall); };
-    auto stands = [&](int i, int j) { return i >= 0 && i < grid.w && j > 0 && j < grid.h && grid.Solid(i, j - 1) && !grid.Solid(i, j) && body(feet(i, j)); };
+    // 立てるか。体の箱は足元から 1 段 (1 マス) 上から見る (歩いて 1 段は上れるので、段差の手前でも立てる)。
+    const float stepUp = s + 0.02f;
+    auto stands = [&](int i, int j) {
+        if (i < 0 || i >= grid.w || j <= 0 || j >= grid.h || !grid.Solid(i, j - 1) || grid.Solid(i, j)) return false;
+        const Vec2 at = feet(i, j);
+        return grid.Free(at.x - r, at.y + stepUp, at.x + r, at.y + tall);
+    };
     std::map<std::pair<int, int>, int> at;
     std::vector<std::pair<int, int>> cells;
     for (int j = 1; j < grid.h; ++j) {
@@ -98,15 +104,30 @@ SideGraph SideGraph::Build(const std::vector<std::vector<Vec2>>& solids, Vec2 mi
         const auto it = at.find({i, j});
         return it != at.end() ? it->second : -1;
     };
-    // 歩く: 隣の列の同じ高さか 1 段違い。
+    // 歩く: 近い列から順に、同じ高さか 1 段違いの点。段差・坂の手前は体が次の段に当たって立てない列があるので、
+    // 体の幅 + 1 列まで先を見る。間の列は 1 段までの地面 (穴でも壁でもない) で、体が通れること。
+    const int reach = static_cast<int>(std::ceil(r / s)) + 1;
+    auto passes = [&](int i, int j, int i2, int j2) {
+        const int lo = std::min(j, j2), hi = std::max(j, j2);
+        for (int c = std::min(i, i2) + 1; c < std::max(i, i2); ++c) {
+            if (!(grid.Solid(c, lo - 1) || grid.Solid(c, lo)) || grid.Solid(c, lo + 1)) return false;
+        }
+        const float x0 = std::min(feet(i, j).x, feet(i2, j2).x), x1 = std::max(feet(i, j).x, feet(i2, j2).x);
+        return grid.Free(x0 - r, feet(i, hi).y + stepUp, x1 + r, feet(i, lo).y + tall);
+    };
     for (size_t n = 0; n < cells.size(); ++n) {
         const auto [i, j] = cells[n];
         for (const int dx : {-1, 1}) {
-            for (const int dy : {0, 1, -1}) {
-                const int m = node(i + dx, j + dy);
-                if (m < 0) continue;
-                g.links_[n].push_back({m, SideMove::Walk, std::hypot(s, static_cast<float>(dy) * s), 0});
-                break;
+            int m = -1;
+            for (int k = 1; k <= reach && m < 0; ++k) {
+                for (const int dy : {0, 1, -1}) {
+                    m = node(i + dx * k, j + dy);
+                    if (m < 0) continue;
+                    if (passes(i, j, i + dx * k, j + dy)) {
+                        g.links_[n].push_back({m, SideMove::Walk, std::hypot(static_cast<float>(k) * s, static_cast<float>(dy) * s), 0});
+                    }
+                    break;
+                }
             }
         }
     }

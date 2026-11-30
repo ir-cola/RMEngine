@@ -44,6 +44,7 @@ struct SpringState {
 
 // `dt` 秒進めて、姿勢の揺れる骨の親を回す。`world` はエンティティのワールド行列、`model` は作業の骨の行列 (作り直す)。
 // `reset`: 始め直す (スクリプトの ResetSprings・ワープの後)。動かした: true。
+// 揺れる子が 2 つ以上ある親 (枝分かれ) は回さない: その子はアニメーションの形のまま、その下が揺れる。
 bool StepSprings(SpringState& state, const space3d::Skeleton& skeleton, Pose& pose, std::vector<space3d::Mat4>& model,
                  const space3d::Mat4& world, float dt, bool reset);
 

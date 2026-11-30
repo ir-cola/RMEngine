@@ -207,6 +207,26 @@ RM_TEST(TilemapTilesetKeepsUnknownKeysAndFixesIds) {
     CHECK(cut.cellWidth == 1 && cut.margin == 0);
 }
 
+RM_TEST(TilemapRemovedSourceIdIsNotReused) {
+    // 消した絵の元の番号は使い回さない (前の番号で塗ったマスが新しい画像で描かれない)。そのタイルの情報も消える。
+    Tileset t;
+    t.sources.push_back(TileSource{.id = 1});
+    t.sources.push_back(TileSource{.id = 2});
+    TileInfo info;
+    info.source = 2;
+    info.shape = TileShape::Full;
+    SetTile(t, info);
+    info.source = 1;
+    SetTile(t, info);
+    RemoveSource(t, 2);
+    CHECK(t.sources.size() == 1 && !FindTile(t, 2, 0, 0) && FindTile(t, 1, 0, 0));
+    CHECK(NewSourceId(t) == 3);
+    const auto back = ReadTileset(WriteTileset(t), nullptr);
+    CHECK(back && NewSourceId(*back) == 3);  // (覚えた番号は保存される)
+    t.lastSourceId = kMaxSourceId;
+    CHECK(NewSourceId(t) == 2);  // (使い切ったら、空いている番号)
+}
+
 RM_TEST(TilemapLayerSavesChunksAndFindsNearestGrid) {
     using namespace rm::game_x_tilemap;
     game_production::Scene scene;
@@ -904,6 +924,24 @@ RM_TEST(TilemapConveyorCarriesAndSpringLaunches) {
     }
     CHECK(top > 4.f);  // (3 m から落ちて、もっと高く跳ぶ)
     CHECK(!events.empty() && events.front() == "TileSpring 5,0");
+}
+
+RM_TEST(TilemapFlippedConveyorCarriesTheOtherWay) {
+    CHECK(std::fabs(FlipDirection({3, 0}, kFlipX).x + 3) < 1e-4f && std::fabs(FlipDirection({3, 0}, kFlipY).x - 3) < 1e-4f);
+    const Vec2 turned = FlipDirection({3, 0}, kFlipDiagonal);  // (斜め: 縦に運ぶ)
+    CHECK(std::fabs(turned.x) < 1e-4f && std::fabs(std::fabs(turned.y) - 3) < 1e-4f);
+    // 左右反転して置いたベルトは左へ運ぶ。
+    TileWorld belt;
+    MakeGimmickWorld(belt, {20.5f, 1.6f}, [](TileInfo& t) {
+        t.gimmick = tilemap::TileGimmick::Conveyor;
+        t.beltSpeed = 3;
+        t.friction = 1;
+    });
+    auto& layer = *static_cast<game_x_tilemap::TileLayer*>(
+        belt.scene.Find(belt.layer)->FindComponent(reflect::TypeOf<game_x_tilemap::TileLayer>().name)->value.Get());
+    layer.chunks = {{0, 0, std::to_string(MakeTile(1, 0, 0, kFlipX)) + "*32,0*992"}};
+    RunSteps(belt, 120);
+    CHECK(BoxAt(belt).x < 18.f && BoxAt(belt).y > 1.3f);
 }
 
 RM_TEST(TilemapBreakableAndItemBlocksWorkWhenHitFromBelow) {

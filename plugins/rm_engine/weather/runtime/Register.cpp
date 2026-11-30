@@ -24,7 +24,13 @@ bool SkyWeatherFor(const RuntimeRegistry& registry, const game_production::Scene
         c.item->clouds(scene, eye, clouds);
         if (!clouds.shares.empty()) break;
     }
-    out = SkyWeatherOf(*w, seconds, clouds.shares.empty() ? nullptr : &clouds);
+    // Play の前 (答える者がまだカメラのいる所を書いていない): 空も、粒と同じくカメラのいる所の降り方で。
+    WeatherPlace here;
+    bool asked = false;
+    for (const auto& c : registry.Contributions<WeatherPlaceInfo>(kWeatherPlacePoint)) {
+        if (c.item->grid) asked = HerePlaceOf(*w, scene, eye, *c.item, here);
+    }
+    out = SkyWeatherOf(*w, seconds, clouds.shares.empty() ? nullptr : &clouds, asked ? &here : nullptr);
     return true;
 }
 

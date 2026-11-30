@@ -232,7 +232,13 @@ void BindRules(AnimatorRun& run, Animator& a, std::shared_ptr<const animation::C
     run.player.SetBlend({});
     BindLayers(run);
     if (!run.rules) return;
-    EnterState(run, a, 0, 0.f);
+    if (run.asked && !run.started && !run.rules->states.empty()) {
+        // 流し始める前 (スクリプトの Start) に PlayClip で頼んだクリップは上書きしない: 状態 1 つ目に入ったことに
+        // するだけ (欄のクリップ・ループ・速さはスクリプトのまま。次にルールが移るまでそのクリップ)。
+        animation::MarkEntered(run, 0, run.player.Time());
+    } else {
+        EnterState(run, a, 0, 0.f);
+    }
     for (size_t i = 0; i < run.layers.size(); ++i) EnterLayerState(run, i, 0, 0.f);
 }
 

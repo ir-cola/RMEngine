@@ -52,6 +52,8 @@ private:
 
 // マスの中 (0〜1。Y が上) の形の多角形 (反転を当てた後)。なし: 空。「全部」と半分は四角の 4 点。
 std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips);
+// マスの中の向き (Y が上) に反転を当てたもの (ベルトの運ぶ向き。形と同じ反転)。
+Vec2 FlipDirection(Vec2 direction, TileValue flips);
 // 点の並びを包む凸の多角形 (反時計回り)。3 点より少ない・面積が無い: 空。
 std::vector<Vec2> ConvexHull(std::vector<Vec2> points);
 

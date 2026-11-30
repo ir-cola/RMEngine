@@ -1958,6 +1958,7 @@ bool Slider(ui::Context& c, std::string_view idStr, const Rect& r, float& value,
     const ui::Id id = c.MakeId(idStr);
     const auto b = c.ButtonBehavior(id, r);
     if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
+    KeepOrnamentOff(c, r);  // (箱が無いので、いつも: 白いつまみが冬の雪だるまなどの白い絵に紛れないように)
     constexpr float knobR = 6.f;
     const float x0 = r.x + knobR, x1 = r.Right() - knobR;
     bool changed = false;

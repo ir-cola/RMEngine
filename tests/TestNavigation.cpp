@@ -1266,3 +1266,26 @@ RM_TEST(NavSideNeedsHeadroomAndKeepsFromWalls) {
     CHECK(ok);
     CHECK(Near(SideArc({0, 0}, {2, 0}, 1, 0.5f).y, 1));
 }
+
+RM_TEST(NavSideWalksUpStepsAndSlopes) {
+    // 1 段 (0.25) の段差: 段差のすぐ手前にも立てて、跳ばずに歩いて上る。
+    std::vector<std::vector<Vec2>> solids = {Rect2(0, 0, 20, 1), Rect2(10, 1, 20, 1.25f)};
+    SideParams p;
+    const SideGraph g = SideGraph::Build(solids, {0, 0}, {20, 6}, p);
+    CHECK(Near(g.Node(g.Nearest({9.9f, 1})).x, 9.875f, 0.01f));
+    bool ok = false;
+    std::vector<SideStep> path = g.FindPath(g.Nearest({5, 1}), g.Nearest({15, 1.25f}), &ok);
+    CHECK(ok && !Has(path, SideMove::Jump) && !Has(path, SideMove::Fall));
+    // 太い体で 2 列ごとに 1 段の坂: 次の次の段に体が当たって立てない列があっても、歩いてつながる。
+    solids = {Rect2(0, 0, 20, 1), Rect2(10, 1, 20, 1.25f), Rect2(10.5f, 1.25f, 20, 1.5f), Rect2(11, 1.5f, 20, 1.75f), Rect2(11.5f, 1.75f, 20, 2)};
+    p.radius = 0.8f;
+    const SideGraph wide = SideGraph::Build(solids, {0, 0}, {20, 6}, p);
+    path = wide.FindPath(wide.Nearest({5, 1}), wide.Nearest({15, 2}), &ok);
+    CHECK(ok && !Has(path, SideMove::Jump) && !Has(path, SideMove::Fall));
+    // 細い体でも、1 マスの高い壁の向こうへは歩いて抜けない。
+    solids = {Rect2(0, 0, 20, 1), Rect2(10, 1, 10.25f, 5)};
+    p.radius = 0.05f, p.jumpHeight = 1;
+    const SideGraph wall = SideGraph::Build(solids, {0, 0}, {20, 6}, p);
+    wall.FindPath(wall.Nearest({5, 1}), wall.Nearest({15, 1}), &ok);
+    CHECK(!ok);
+}

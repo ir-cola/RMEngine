@@ -181,6 +181,12 @@ RM_TEST(Climate_PaintGrid) {
     CHECK(fine.At(2, 2) == 3 && fine.At(3, 3) == 3 && fine.At(1, 2) == 0 && fine.At(4, 3) == 0);
     const PaintGrid coarse = Resample(fine, 2, 8);  // (8 m のマス (0, 0) の真ん中 = (4, 4) は塗ってある)
     CHECK(coarse.At(0, 0) == 3);
+    // 細かくすると表に入りきらない広さ (16 m で 200 マス = 3200 m -> 1 m で 3200 マス) は ResampleFits が断る。
+    PaintGrid wide;
+    PaintCircle(wide, 16, {8.f, 8.f}, 0, 1);
+    PaintCircle(wide, 16, {3192.f, 8.f}, 0, 1);  // (マス 199)
+    CHECK(wide.width == 200 && ResampleFits(wide, 16, 2) && !ResampleFits(wide, 16, 1) && ResampleFits(PaintGrid{}, 16, 1));
+    CHECK(ResampleFits(wide, 16, 1) == (Resample(wide, 16, 1).At(3199, 0) == 1));  // (入らないと東の端が消える)
     // 種類: 新しい番号・消すとそのマスも消える。
     ClimateMap m2;
     CHECK(m2.kinds.size() == 4 && NewKindId(m2) == 5 && FindKind(m2, 2) && FindKind(m2, 2)->temperature < 0);

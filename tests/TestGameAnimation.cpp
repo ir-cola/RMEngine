@@ -367,6 +367,28 @@ RM_TEST(GameAnim_RulesDriveTheClip) {
     CHECK(StateName(run).empty() && !run.rules);
 }
 
+// 流し始める前 (スクリプトの Start) に PlayClip で頼んだクリップは、状態とルールを読んでも上書きされない。
+RM_TEST(GameAnim_RulesKeepClipAskedBeforeStart) {
+    const game_x_3d::SkinnedModel m = ArmWithTwoClips();
+    animation::AnimController ctl;
+    ctl.params = {{"speed", animation::ParamType::Float, 0}};
+    ctl.states = {{"Idle", "Still", true, 1, animation::StateExit::Free}, {"Move", "Still", true, 2, animation::StateExit::Free}};
+    ctl.rules = {{"", "speed > 0.1", "Move", 0.f, false, false}};
+    Animator a;
+    AnimatorRun run;
+    CHECK(PlayClip(run, a, "Turn", 0));  // (Start: まだモデルもルールも読んでいない)
+    BindModel(run, m.skin, m.clips);
+    BindRules(run, a, std::make_shared<const animation::CompiledController>(animation::Compile(ctl)));
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimatorRules(run, a, 0.1f);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(StateName(run) == "Idle" && a.clip == "Turn" && run.player.ClipIndex() == 0);
+    // ルールが移れば、その状態のクリップ
+    CHECK(SetRuleParam(run, "speed", 3.f, false));
+    StepAnimatorRules(run, a, 0.1f);
+    CHECK(StateName(run) == "Move" && a.clip == "Still" && a.speed == 2.f);
+}
+
 namespace {
 
 // 腕の骨 (1 番) の Y まわりの角度 (度)。

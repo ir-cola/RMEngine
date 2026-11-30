@@ -21,6 +21,7 @@
 #include "rm_engine/space3d/runtime/MeshFile.h"
 
 #include <format>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -182,6 +183,9 @@ void RunAnimation(game_production::SystemContext& ctx) {
         std::vector<const space3d::ClipEvent*> fired;
     };
     std::vector<Job> jobs;
+    // 足の IK の地面の光線は 1 本ずつ: 答え手 (物理) はシーンの PlayStates を引き、まだ無ければ入れる
+    // (作業の列のスレッドから同時に呼ぶと unordered_map に同時に書く)。
+    std::mutex groundLock;
     std::vector<const ParamFeedInfo*> feeds;  // 口 param_feed (ANIMATION.md 7-6)
     if (ctx.registry) {
         for (const auto& f : ctx.registry->Contributions<ParamFeedInfo>(kParamFeedPoint)) feeds.push_back(f.item);
@@ -273,7 +277,10 @@ void RunAnimation(game_production::SystemContext& ctx) {
                     for (const auto& g : ctx.registry->Contributions<GroundProbeInfo>(kGroundPoint)) {
                         if (!g.item->cast) continue;
                         auto cast = g.item->cast;
-                        world.ground = [&ctx, cast, self](Vec3 from, Vec3 dir, float max) { return cast(ctx.scene, from, dir, max, self); };
+                        world.ground = [&ctx, &groundLock, cast, self](Vec3 from, Vec3 dir, float max) {
+                            const std::lock_guard lock(groundLock);
+                            return cast(ctx.scene, from, dir, max, self);
+                        };
                         break;
                     }
                 }
@@ -281,7 +288,7 @@ void RunAnimation(game_production::SystemContext& ctx) {
                     if (target.id == 0 || target.id > 0x7fffffffu || !ctx.scene.Find(static_cast<int>(target.id))) return std::nullopt;
                     return space3d::TransformPoint(game_x_3d::WorldMatrixOf(ctx.scene, static_cast<int>(target.id)), offset);
                 };
-                // (作業の列のスレッドで呼ばれる: 読むのはシーン (書く物は無い) と、このアニメーターの run だけ)
+                // (作業の列のスレッドで呼ばれる: 読むのはシーン (書く物は無い。地面の光線は groundLock で 1 本ずつ) と、このアニメーターの run だけ)
                 post = [runp = &run, ikOn, springsOn, world, dt = ctx.dt](animation3d::Pose& pose) mutable {
                     bool changed = ikOn && ApplyAnimatorIk(*runp, *ikOn, world, pose);
                     if (springsOn) changed = ApplyAnimatorSprings(*runp, *springsOn, world.entityWorld, dt, pose) || changed;

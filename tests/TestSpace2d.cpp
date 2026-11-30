@@ -334,6 +334,10 @@ RM_TEST(Space2d_Camera_Turned) {
     game_x_2d::Camera2D gc;
     const Camera2D v = game_x_2d::ViewOf(gc, LocalMatrix(Make({0, 0}, 30, {2, 2})), 100);
     CHECK(Near(v.rotation, 30) && Near(v.zoom, 10));  // その拡大は見えるものを変えない
+    // 親が左右反転 (大きさ X = -1) でも上下逆さまにならない。反転した親の下で 30 度回すと、ワールドでは -30 度。
+    const Mat3 mirror = Scaling({-1, 1});
+    CHECK(Near(game_x_2d::ViewOf(gc, mirror * LocalMatrix(Make({0, 0}, 0, {1, 1})), 100).rotation, 0));
+    CHECK(Near(game_x_2d::CameraRotation(mirror * LocalMatrix(Make({0, 0}, 30, {1, 1}))), -30));
 }
 
 RM_TEST(Space2d_Gizmo_AboutTheMiddle) {

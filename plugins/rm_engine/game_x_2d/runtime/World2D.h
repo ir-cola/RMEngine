@@ -49,6 +49,9 @@ struct Placed2D {
     std::optional<Camera2D> camera;  // カメラ (2D) である
 };
 
+// 物の前後の順の鍵 (CollectDraws の描く順と、シーンビューのクリックで選ぶ順が同じ物を使う)。
+inline space2d::DrawKey DrawKeyOf(const Placed2D& p) { return {p.order, p.subOrder, p.tree, p.ySort, p.footY}; }
+
 // Transform 2D を持つエンティティ (階層の順)。
 std::vector<Placed2D> PlaceScene(const game_production::Scene& scene, const ImageLookup2D& images);
 // `placed` の中のエンティティ `id` (無ければ null)。

@@ -732,6 +732,32 @@ RM_TEST(Weather_WetMapRun) {
     CHECK(WetMapNow(w) != nullptr && WetMapMostSnow(w.wetMap) == 0.f && WetCellAt(w.wetMap, -20, 0)->at(0).sun == 0.f);
 }
 
+// 場所の降り方と空: シーン全体の空 (place false) はカメラのいる所の倍率 (湿り気) で薄れず、みぞれでも雲が
+// 減らない (砂漠に入っても雨雲と雷はそのまま)。Play の前は、カメラのいる所の降り方 (here) で雨か雪かが
+// 決まり、隠れた「雪にする」は使わない (15 ℃ で「大雪」: 雨の霧)。答える者が書いたら here は使わない。
+RM_TEST(Weather_PlaceSky) {
+    Weather w = Of(WeatherPreset::Storm);
+    w.cloudAmount = 0;
+    w.placeSnow = 0;
+    w.placeMore = 0.1f;  // (砂漠)
+    CHECK(Near(TargetOf(w).rain, 0.1f) && Near(TargetOf(w, false).rain, 1.f) && LightningOn(w));
+    w.placeSnow = 0.5f;  // (みぞれ)
+    w.placeMore = 1;
+    CHECK(Near(TargetOf(w, false).rain, 0.5f) && Near(TargetOf(w, false).snow, 0.5f) && Near(SkyCoverOf(w), 1.f));
+    Weather heavy = Of(WeatherPreset::HeavySnow);  // (雪にする: 入り)
+    const WeatherPlace warm{0.f, 1.f, 0.f};          // (15 ℃: 雨)
+    CHECK(TargetOf(heavy, true, &warm).snow == 0.f && Near(TargetOf(heavy, true, &warm).rain, 0.8f));
+    CHECK(FogColorOf(NowOf(heavy, true, &warm), {1, 1, 1, 1}).r < FogColorOf(NowOf(heavy), {1, 1, 1, 1}).r);  // (雪の白い霧ではない)
+    heavy.placeSnow = 1;  // (Play: 答える者が書いた)
+    CHECK(Near(TargetOf(heavy, true, &warm).snow, 0.8f));
+    game_production::Scene scene;
+    WeatherPlace here;
+    CHECK(!HerePlaceOf(heavy, scene, {5, 0, 0}, WeatherPlaceInfo{&FakeGrid}, here));
+    heavy.placeSnow = -1;
+    CHECK(HerePlaceOf(heavy, scene, {5, 2, 0}, WeatherPlaceInfo{&FakeGrid}, here) && here.snow == 1.f && Near(gAskedCenter, {5, 2, 0}));
+    CHECK(!HerePlaceOf(heavy, scene, {5, 2, 0}, WeatherPlaceInfo{}, here));
+}
+
 // はじめから積もっている (既定): Play の最初のフレームで、雪の降る所に積もる高さいっぱいの雪。
 // シーン全体でも、場所ごとでも (雨の所には置かない)。雪が降っていなければ置かない。
 RM_TEST(Weather_SnowFromStart) {

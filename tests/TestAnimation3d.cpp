@@ -978,6 +978,34 @@ RM_TEST(Anim3d_SpringsCollideWarpAndFrameRate) {
     CHECK(Length(Tip(s, pa) - Tip(s, pb)) < 0.02f);
 }
 
+// 枝分かれ: 根に揺れる子が 2 つ (+X と -X の 2 本の鎖)。根は回さず、2 本ともその先が垂れる (最後の子だけに合わせない)。
+RM_TEST(Anim3d_SpringsBranch) {
+    Skeleton s;
+    s.bones.push_back(MakeBone("根", -1, {0, 0, 0}));
+    s.bones.push_back(MakeBone("右", 0, {1, 0, 0}));
+    s.bones.push_back(MakeBone("右先", 1, {1, 0, 0}));
+    s.bones.push_back(MakeBone("左", 0, {-1, 0, 0}));
+    s.bones.push_back(MakeBone("左先", 3, {-1, 0, 0}));
+    SpringState st;
+    SpringJoint set;
+    set.stiffness = 0;
+    set.gravity = 9.8f;
+    AddSpringChain(s, 0, set, st.joints);
+    CHECK(st.joints.size() == 4);
+    std::vector<Mat4> model;
+    Pose pose;
+    for (int i = 0; i < 120; ++i) {
+        pose = RestPose(s);
+        StepSprings(st, s, pose, model, Mat4{}, 1.f / 60.f, false);
+    }
+    CHECK(SameRotation(pose[0].r, Quat{}));                    // 根は回らない
+    CHECK(NearV(BonePosition(model, 1), {1, 0, 0}, 1e-3f));   // 枝の根元はアニメーションのまま
+    CHECK(NearV(BonePosition(model, 3), {-1, 0, 0}, 1e-3f));
+    CHECK(BonePosition(model, 2).y < -0.5f && BonePosition(model, 4).y < -0.5f);  // 2 本とも垂れる
+    CHECK(Near(Length(BonePosition(model, 2) - BonePosition(model, 1)), 1.f, 1e-3f));
+    CHECK(Near(Length(BonePosition(model, 4) - BonePosition(model, 3)), 1.f, 1e-3f));
+}
+
 // 遠い物を間引く (docs/ANIMATION.md 7-3。Thinning.h): 画面の上の大きさ → 何フレームに 1 回。見えない物は 0。
 RM_TEST(Anim3d_ThinningRule) {
     CHECK(PoseInterval(0.5f, true) == 1 && PoseInterval(kThinNear, true) == 1);
