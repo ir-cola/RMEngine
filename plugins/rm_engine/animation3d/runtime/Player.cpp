@@ -147,6 +147,25 @@ void Player::Strip(int clip, Pose& pose) const {
     StripRoot(pose, root, clips_[static_cast<size_t>(clip)].root, rootStart_[static_cast<size_t>(clip)]);
 }
 
+float Player::NaturalSpeed() const {
+    auto distance = [this](int clip) {
+        const RootDelta d = RootTotalsOf(clip);
+        return std::hypot(d.move.x, d.move.z);
+    };
+    if (!blend_.empty()) {
+        float total = 0, sum = 0;
+        for (const Motion& m : blend_) {
+            if (m.clip < 0 || m.weight <= 0) continue;
+            total += m.weight;
+            sum += m.weight * distance(m.clip);
+        }
+        const float duration = BlendDuration();  // (足をそろえる: 混ぜた 1 回の長さ)
+        return total > 0 && duration > 0 ? sum / total / duration : 0.f;
+    }
+    const space3d::Clip* c = Current();
+    return c && c->duration > 0 ? distance(clip_) / c->duration : 0.f;
+}
+
 TimeStep Player::Tick(float dt) {
     if (!(dt > 0) || !std::isfinite(dt)) dt = 0;
     if (fadeLeft_ > 0) fadeLeft_ = std::max(0.f, fadeLeft_ - dt);
@@ -171,10 +190,10 @@ TimeStep Player::Tick(float dt) {
     }
     fresh_ = false;
     // 足をそろえる: 主のクリップの時刻を、割合が「混ぜた長さ」で進むように進める。
-    float pace = speed;
+    float pace = speed * paceScale;
     if (!blend_.empty()) {
         const float mixed = BlendDuration();
-        if (mixed > 0 && c->duration > 0) pace = speed * c->duration / mixed;
+        if (mixed > 0 && c->duration > 0) pace = speed * paceScale * c->duration / mixed;
     }
     last_ = AdvanceTime(time_, dt, pace, c->duration, loop);
     time_ = last_.time;

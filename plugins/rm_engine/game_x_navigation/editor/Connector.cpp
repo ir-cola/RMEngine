@@ -58,6 +58,10 @@ std::optional<std::vector<editor::inspector::Choice>> Volume2DChoices(editor::So
     if (!FieldIs(reflect::TypeOf<NavMeshVolume2D>(), path, "agentType")) return std::nullopt;
     return TypeChoices(scene);
 }
+std::optional<std::vector<editor::inspector::Choice>> SideChoices(editor::SoftwareHost&, const Scene& scene, int, const reflect::FieldPath& path) {
+    if (!FieldIs(reflect::TypeOf<NavSideVolume>(), path, "agentType")) return std::nullopt;
+    return TypeChoices(scene);
+}
 std::optional<std::vector<editor::inspector::Choice>> AgentChoices(editor::SoftwareHost& host, const Scene& scene, int entity, const reflect::FieldPath& path) {
     if (!FieldIs(reflect::TypeOf<NavAgent>(), path, "agentType")) return std::nullopt;
     (void)host, (void)entity;
@@ -154,6 +158,37 @@ game_production::BakeResult BakeNav(const game_production::ExportAsset& a, game_
 }
 bool NeedsNav(const game_production::ExportAsset&) { return true; }
 
+// 書き出す前に: 焼いていない・古いナビメッシュを知らせる (止めない: docs/NAVIGATION.md 7 章)。
+void CheckNav(editor::SoftwareHost& host, const Scene& scene, std::vector<std::string>& warnings) {
+    const NavSettings* settings = scene.Setting<NavSettings>();
+    if (!settings) return;
+    const Worlds worlds = WorldsOf(scene);
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& s : host.Registry().Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
+    game_production::AssetAccess assets;
+    assets.file = [&host](const AssetRef& ref) { return host.AssetFile(ref); };
+    for (const NavVolume& v : Volumes(scene, worlds)) {
+        if (!v.active) continue;
+        if (v.volume.baked.Empty()) {
+            if (!v.volume.runtimeBake) warnings.push_back(std::format("ナビメッシュ「{}」はまだ焼いていません (「ナビ」タブの「焼く」)", v.name));
+            continue;
+        }
+        const auto file = host.AssetFile(v.volume.baked);
+        std::string why;
+        const auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &why);
+        navigation::NavFileHead head;
+        if (!bytes || !navigation::ReadNavFile(*bytes, &head, &why)) {
+            warnings.push_back(std::format("ナビメッシュ「{}」の焼いた物がありません", v.name));
+            continue;
+        }
+        const NavAgentType* type = FindAgentType(*settings, v.volume.agentType);
+        if (type && !v.volume.runtimeBake &&
+            navigation::FingerprintText(Fingerprint(scene, worlds, v, *type, sources, &assets)) != head.fingerprint) {
+            warnings.push_back(std::format("ナビメッシュ「{}」が古いままです (「ナビ」タブで焼き直してください)", v.name));
+        }
+    }
+}
+
 }  // namespace
 
 int MakeVolume(Scene& scene, int parent, size_t index) {
@@ -216,6 +251,34 @@ int MakeGridAgent(Scene& scene, int parent, size_t index) {
     return id;
 }
 
+int MakeSideVolume(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("横から見るナビ"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavSideVolume>(scene, id);
+    return id;
+}
+
+int MakeSideAgent(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("横の動く者"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavSideAgent>(scene, id);
+    return id;
+}
+
+int MakeLink2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("つなぎの線"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    if (NavLink* l = game_production::AddComponentTo<NavLink>(scene, id)) l->end = {3, 0, 0};
+    return id;
+}
+
+int MakeObstacle2D(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("ナビの障害物"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavObstacle>(scene, id);
+    return id;
+}
+
 int MakeLink(Scene& scene, int parent, size_t index) {
     const int id = scene.Create(TrU8("つなぎの線"), parent, index);
     game_production::AddComponentTo<space3d::Transform>(scene, id);
@@ -260,9 +323,13 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(game_production::kComponentLookPoint, kLinkLook);
     static const game_production::ComponentLook kVolume2DLook{.type = &reflect::TypeOf<NavMeshVolume2D>, .choices = &Volume2DChoices};
     registry.Contribute(game_production::kComponentLookPoint, kVolume2DLook);
+    static const game_production::ComponentLook kSideLook{.type = &reflect::TypeOf<NavSideVolume>, .choices = &SideChoices};
+    registry.Contribute(game_production::kComponentLookPoint, kSideLook);
     // 書き出し: 焼いたナビメッシュ (.rmnav)。
     static const game_production::ExportBaker kBaker{&BakeNav, &NeedsNav};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
+    static const game_production::ExportCheck kCheck{&CheckNav};
+    registry.Contribute(game_production::kExportCheckPoint, kCheck);
 }
 
 }  // namespace rm::game_x_navigation

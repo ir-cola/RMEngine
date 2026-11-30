@@ -11,6 +11,8 @@
 #include "core/PluginId.h"
 #include "core/reflect/Reflect.h"
 #include "editor/export/Exporter.h"
+#include "editor/plugin/Software.h"
+#include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/editor/ScriptBuild.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 
@@ -105,6 +107,13 @@ struct ExportBaker {
     // 部品がなくても (スクリプトの欄)、ゲームはそのプラグインで鳴らす)。そのプラグインがゲームに入る。
     // null: 決して (ゲームがどのみち持つプラグイン: 空間のもの)。UI スレッドで。
     bool (*needsPlugin)(const ExportAsset& asset) = nullptr;
+};
+
+// 書き出す前の確かめ (UI スレッド。書き出しは止めない: 足した行を警告としてログに出す)。ゲームに入るシーンごとに、
+// エディターのシーン (部品の型が分かる形) で呼ぶ。
+inline constexpr char kExportCheckPoint[] = "rm_engine.game_production.export_check";
+struct ExportCheck {
+    void (*check)(editor::SoftwareHost& host, const Scene& scene, std::vector<std::string>& warnings) = nullptr;
 };
 
 // シーンが使うすべてのアセット (置く Prefab、たどったもの、そのアセットも)を、今のファイルと

@@ -27,6 +27,11 @@ bool IsAgent(Scene& s, uint64_t e) {
     const game_production::SceneEntity* en = s.Find(static_cast<int>(e));
     return en && en->FindComponent(reflect::TypeOf<NavAgent>().name);
 }
+bool IsSideAgent(Scene& s, uint64_t e) {
+    if (!IdOk(e)) return false;
+    const game_production::SceneEntity* en = s.Find(static_cast<int>(e));
+    return en && en->FindComponent(reflect::TypeOf<NavSideAgent>().name);
+}
 bool IsGridAgent(Scene& s, uint64_t e) {
     if (!IdOk(e)) return false;
     const game_production::SceneEntity* en = s.Find(static_cast<int>(e));
@@ -41,6 +46,10 @@ Vec3 ToScene(bool flat, Vec3 v) { return flat ? Vec3{v.x, v.z, 0} : v; }
 
 int SetDestinationApi(void* ctx, uint64_t e, const float t[3]) {
     Scene* s = SceneOf(ctx);
+    if (s && IsSideAgent(*s, e)) {
+        NavWorldOf(*s).SetSideDestination(static_cast<int>(e), {t[0], t[1]});
+        return 1;
+    }
     if (s && IsGridAgent(*s, e)) {
         NavWorldOf(*s).SetGridDestination(static_cast<int>(e), {t[0], t[1]});
         return 1;
@@ -51,19 +60,19 @@ int SetDestinationApi(void* ctx, uint64_t e, const float t[3]) {
 }
 int StopApi(void* ctx, uint64_t e) {
     Scene* s = SceneOf(ctx);
-    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e))) return 0;
+    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e) || IsSideAgent(*s, e))) return 0;
     NavWorldOf(*s).Stop(static_cast<int>(e));
     return 1;
 }
 int ResumeApi(void* ctx, uint64_t e) {
     Scene* s = SceneOf(ctx);
-    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e))) return 0;
+    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e) || IsSideAgent(*s, e))) return 0;
     NavWorldOf(*s).Resume(static_cast<int>(e));
     return 1;
 }
 int SetSpeedApi(void* ctx, uint64_t e, float speed) {
     Scene* s = SceneOf(ctx);
-    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e))) return 0;
+    if (!s || !(IsAgent(*s, e) || IsGridAgent(*s, e) || IsSideAgent(*s, e))) return 0;
     NavWorldOf(*s).SetSpeed(static_cast<int>(e), speed);
     return 1;
 }
@@ -75,6 +84,17 @@ int StateApi(void* ctx, uint64_t e, RmNavAgentState* out) {
     Scene* s = SceneOf(ctx);
     if (!s || !out || !IdOk(e)) return 0;
     const NavWorld* w = FindNavWorld(*s);
+    if (const NavWorld::SideAgent* side = w ? w->FindSideAgent(static_cast<int>(e)) : nullptr) {
+        *out = {};
+        out->onMesh = side->placed ? 1 : 0;
+        out->hasPath = side->hasTarget && !side->stopped ? 1 : 0;
+        out->pending = side->hasTarget && side->pending ? 1 : 0;
+        out->arrived = side->arrived ? 1 : 0;
+        out->remaining = side->remaining;
+        out->velocity[0] = out->desired[0] = side->velocity.x;
+        out->velocity[1] = out->desired[1] = side->velocity.y;
+        return 1;
+    }
     if (const NavWorld::GridAgent* g = w ? w->FindGridAgent(static_cast<int>(e)) : nullptr) {
         *out = {};
         out->onMesh = g->placed ? 1 : 0;
@@ -232,6 +252,20 @@ int GridFindPathApi(void* ctx, const float a[2], const float b[2], int direction
 
 constexpr RmNavApi3 kTable3{kTable2, &FindPath2DApi, &Raycast2DApi, &ClosestPoint2DApi, &RandomPoint2DApi, &GridFindPathApi};
 
+// --- 版 4: ゲームの中の焼き直し ------------------------------------------------------------------
+int RebakeApi(void* ctx, uint64_t volume) {
+    Scene* s = SceneOf(ctx);
+    if (!s || (volume != 0 && !IdOk(volume))) return 0;
+    NavWorldOf(*s).Rebake(static_cast<int>(volume));
+    return 1;
+}
+int IsRebakingApi(void* ctx) {
+    Scene* s = SceneOf(ctx);
+    const NavWorld* w = s ? FindNavWorld(*s) : nullptr;
+    return w && w->Rebaking() ? 1 : 0;
+}
+constexpr RmNavApi4 kTable4{kTable3, &RebakeApi, &IsRebakingApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptNavPart() {
@@ -246,6 +280,11 @@ const game_production::ScriptApiPart& ScriptNavPart2() {
 
 const game_production::ScriptApiPart& ScriptNavPart3() {
     static const game_production::ScriptApiPart part{RM_PART_NAV, RM_PART_NAV_VERSION3, &kTable3};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptNavPart4() {
+    static const game_production::ScriptApiPart part{RM_PART_NAV, RM_PART_NAV_VERSION4, &kTable4};
     return part;
 }
 

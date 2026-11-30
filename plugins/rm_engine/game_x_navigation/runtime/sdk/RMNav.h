@@ -29,7 +29,9 @@
 //   std::vector<rm::Vec2> way;  rm::Nav2D::FindPath(a2, b2, way);
 //   // マス目 (タイルマップ。部品「マス目の動く者」)
 //   rm::NavGridAgent grid(self);  grid.SetDestination(target2);   // そのマスへ 1 マスずつ
+//   rm::NavSideAgent side(self);  side.SetDestination(target2);   // 横スクロール: 歩く・跳ぶ・落ちる
 //   rm::NavGrid::FindPath(a2, b2, way, 4);                        // 4 / 8 / 16 方向
+//   rm::Nav::RebakeAll();                                        // 壁を壊した後など (裏で焼いて差し替える)
 //
 //   void Enemy::OnEvent(rm::Entity self, const rm::Event& e) {
 //       if (e.Is("NavArrived")) { ... }              // 着いた (動く者のエンティティへ)
@@ -52,6 +54,7 @@ namespace detail {
 inline const RmNavApi* Api() { return Part<RmNavApi>(RM_PART_NAV, RM_PART_NAV_VERSION); }
 inline const RmNavApi2* Api2() { return Part<RmNavApi2>(RM_PART_NAV, RM_PART_NAV_VERSION2); }
 inline const RmNavApi3* Api3() { return Part<RmNavApi3>(RM_PART_NAV, RM_PART_NAV_VERSION3); }
+inline const RmNavApi4* Api4() { return Part<RmNavApi4>(RM_PART_NAV, RM_PART_NAV_VERSION4); }
 inline std::vector<Vec2> Points2D(const float* p, int n) {
     std::vector<Vec2> out;
     for (int i = 0; i < n; ++i) out.push_back({p[i * 2], p[i * 2 + 1]});
@@ -66,6 +69,19 @@ inline bool SetAreaClosed(Entity area, bool closed) {
 inline bool SetLinkEnabled(Entity link, bool enabled) {
     const RmNavApi2* api = detail::Api2();
     return api && api->setLinkEnabled(rm::Api()->ctx, link.id, enabled ? 1 : 0) != 0;
+}
+// ゲームの中で焼き直す (壁を壊した・足した後)。裏で焼いて、終わったら差し替える。
+inline bool Rebake(Entity volume) {
+    const RmNavApi4* api = detail::Api4();
+    return api && api->rebake(rm::Api()->ctx, volume.id) != 0;
+}
+inline bool RebakeAll() {
+    const RmNavApi4* api = detail::Api4();
+    return api && api->rebake(rm::Api()->ctx, 0) != 0;
+}
+inline bool IsRebaking() {
+    const RmNavApi4* api = detail::Api4();
+    return api && api->isRebaking(rm::Api()->ctx) != 0;
 }
 
 // 道 (角の点。始めと終わりを含む)。行き先まで行けないときも、一番近い所までの道で true (`partial` が true)。
@@ -215,6 +231,27 @@ inline bool FindPath(Vec2 a, Vec2 b, std::vector<Vec2>& out, int directions = 4)
     return r != 0;
 }
 }  // namespace NavGrid
+
+// 部品「横の動く者」のある物 (横スクロール: 行き先の下の足場へ。歩く・跳ぶ・落ちる。着いたら NavArrived、
+// 跳ぶ / 落ちる始めに NavJump: e.number 0 / 1)。部品「横から見るナビ」が要る。
+class NavSideAgent {
+public:
+    explicit NavSideAgent(Entity e) : agent_(e) {}
+    bool SetDestination(Vec2 target) const { return agent_.SetDestination(target); }
+    bool Stop() const { return agent_.Stop(); }
+    bool Resume() const { return agent_.Resume(); }
+    bool SetSpeed(float speed) const { return agent_.SetSpeed(speed); }
+    bool Arrived() const { return agent_.Arrived(); }
+    bool HasPath() const { return agent_.HasPath(); }
+    float RemainingDistance() const { return agent_.RemainingDistance(); }
+    Vec2 Velocity() const {
+        const Vec3 v = agent_.Velocity();
+        return {v.x, v.y};
+    }
+
+private:
+    NavAgent agent_;
+};
 
 // 部品「マス目の動く者」のある物 (行き先はそのマス。着いたら NavArrived)。
 class NavGridAgent {

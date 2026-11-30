@@ -23,11 +23,17 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kLink);
     static const ComponentInfo kObstacle{.type = &reflect::TypeOf<NavObstacle>, .space = "3d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kObstacle);
+    static const ComponentInfo kCenter{.type = &reflect::TypeOf<NavCenter>, .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kCenter);
     // 2D (Transform 2D の物)。
     static const ComponentInfo kVolume2D{.type = &reflect::TypeOf<NavMeshVolume2D>, .space = "2d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kVolume2D);
     static const ComponentInfo kGridAgent{.type = &reflect::TypeOf<NavGridAgent>, .space = "2d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kGridAgent);
+    static const ComponentInfo kSideVolume{.type = &reflect::TypeOf<NavSideVolume>, .space = "2d", .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kSideVolume);
+    static const ComponentInfo kSideAgent{.type = &reflect::TypeOf<NavSideAgent>, .space = "2d", .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kSideAgent);
     // シーンの設定「ナビ」: エージェントの型とエリアの種類 (「ナビ」タブで変える)。
     static const game_production::SceneSettingInfo kSettings{.type = &reflect::TypeOf<NavSettings>};
     registry.Contribute(game_production::kSceneSettingPoint, kSettings);
@@ -38,6 +44,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart3());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptNavPart4());
 }
 
 }  // namespace rm::game_x_navigation

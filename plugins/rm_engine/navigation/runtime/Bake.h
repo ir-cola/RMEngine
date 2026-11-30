@@ -34,6 +34,8 @@ struct BakeOptions {
     bool obstacles = false;        // 動く障害物を使う (区画が層を持つ)
     const NavData* previous = nullptr;  // 前に焼いた物 (変わった区画だけ焼く。形が合わなければ全部)
     int* bakedTiles = nullptr;     // 焼いた区画の数 (前の物を使った区画は数えない)
+    float autoDrop = 0;            // 自動のつなぎの線 (AutoLinks.h): 飛び降りる高さの上限 (0: 作らない)
+    float autoGap = 0;             // ... 跳び越えるすき間の上限
 };
 
 // 区画の数の上限 (細かすぎる・広すぎるときは焼かずに理由を返す)。

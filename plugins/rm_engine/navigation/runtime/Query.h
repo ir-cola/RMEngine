@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <span>
 #include <vector>
 
 namespace rm::navigation {
@@ -96,6 +97,13 @@ public:
         float yawRadians = 0;
     };
     bool HasObstacles() const;
+    // 遠い区画を捨てる / 戻す: どれかの中心 (x, z) から `radius` より遠い区画を外し、近くなったら `data` (Load に渡した物)
+    // から戻す (外すのは半径の 1.25 倍より遠くなってから)。返す: 区画が変わった。動く障害物を使う物はしない (false)。
+    struct Center {
+        Vec3 at;
+        float radius = 0;  // (0 以下: `radius`)
+    };
+    bool Stream(const NavData& data, std::span<const Center> centers, float radius);
     // 足す (体の半径の分だけ広げる)。0: 足せない (障害物を使わない・いっぱい)。区画は UpdateObstacles で作り直す。
     uint32_t AddObstacle(const Obstacle& o);
     void RemoveObstacle(uint32_t id);

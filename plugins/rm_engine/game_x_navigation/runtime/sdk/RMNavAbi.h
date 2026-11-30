@@ -9,6 +9,7 @@
 #define RM_PART_NAV_VERSION 1u
 #define RM_PART_NAV_VERSION2 2u /* 版 2: 1 の後ろに、つなぎの線と扉 (RmNavApi2) */
 #define RM_PART_NAV_VERSION3 3u /* 版 3: 2 の後ろに、2D とマス目 (RmNavApi3) */
+#define RM_PART_NAV_VERSION4 4u /* 版 4: 3 の後ろに、ゲームの中の焼き直し (RmNavApi4) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,6 +63,13 @@ typedef struct RmNavApi3 {
     /* マス目の道 (マスの真ん中を順に)。directions 4 / 8 / 16。返す: 1 着く / 0 行けない */
     int (*gridFindPath)(void* ctx, const float a[2], const float b[2], int directions, float* out, int max, int* count);
 } RmNavApi3;
+
+/* 版 4 (段階 7): ゲームの中の焼き直し。 */
+typedef struct RmNavApi4 {
+    RmNavApi3 v3;
+    int (*rebake)(void* ctx, uint64_t volumeEntity); /* 次の刻みで焼き直す (0: 全部の範囲)。裏で焼いて、終わったら差し替える */
+    int (*isRebaking)(void* ctx);
+} RmNavApi4;
 
 #ifdef __cplusplus
 }

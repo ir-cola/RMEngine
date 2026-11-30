@@ -4,6 +4,7 @@
 #include "base/Utf.h"
 #include "platform/Shell.h"
 
+#include <chrono>
 #include <map>
 #include <system_error>
 
@@ -45,6 +46,32 @@ void Fill(NavPreview& p, const navigation::NavData& data, const navigation::NavF
 }
 
 }  // namespace
+
+const navigation::SideGraph* FindSidePreview(editor::SoftwareHost& host, const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v) {
+    struct Side {
+        uint64_t print = 0;
+        std::chrono::steady_clock::time_point at{};
+        std::unique_ptr<navigation::SideGraph> graph;
+    };
+    static std::map<std::pair<const game_production::Scene*, int>, Side> cache;
+    Side& s = cache[{&scene, v.entity}];
+    const auto now = std::chrono::steady_clock::now();
+    if (s.graph && now - s.at < std::chrono::milliseconds(300)) return s.graph.get();
+    s.at = now;
+    const NavSettings* settings = scene.Setting<NavSettings>();
+    if (!settings) return nullptr;
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& c : host.Registry().Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(c.item);
+    game_production::AssetAccess assets;
+    assets.file = [&host](const AssetRef& ref) { return host.AssetFile(ref); };
+    const uint64_t print = SideFingerprint(scene, worlds, v, *settings, sources, &assets);
+    if (!s.graph || print != s.print) {
+        s.print = print;
+        s.graph = std::make_unique<navigation::SideGraph>(
+            navigation::SideGraph::Build(SideSolids(scene, worlds, v, sources, &assets), v.min, v.max, SideParamsOf(v, *settings)));
+    }
+    return s.graph.get();
+}
 
 NavPreview* FindPreview(editor::SoftwareHost& host, const AssetRef& ref) {
     if (ref.Empty()) return nullptr;

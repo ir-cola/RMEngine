@@ -57,6 +57,8 @@ struct NavSettings {
     RM_PROPERTY() std::vector<NavAreaKind> areas = DefaultAreaKinds();
     RM_PROPERTY(Edit, Label="動く者の上限", Tooltip="1 つのナビメッシュの上を同時に歩ける「ナビの動く者」の数。超えた物は歩かず、コンソールに知らせます", Min=1, Max=1000)
     int maxAgents = 128;
+    RM_PROPERTY(Edit, Label="群れを別のスレッドにする人数", Tooltip="動く者がこの数以上いるとき、群れ (よけ方) の計算を裏のスレッドでします。何百人でもゲームが重くなりにくい (動く者の位置は 1 刻みおくれて出ます)。0: しない", Min=0, Max=100000)
+    int crowdThreadFrom = 32;
 };
 
 RM_STRUCT(Label="ナビメッシュ")
@@ -71,7 +73,16 @@ struct NavMeshVolume {
     AssetRef baked;
     RM_PROPERTY(Edit, Label="動く障害物を使う", Tooltip="「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)")
     bool obstacles = false;
+    RM_PROPERTY(Edit, Label="自動のつなぎの線", Tooltip="焼くときに、飛び降りる段差と跳び越えるすき間を見つけて線を作ります (焼き直すと効きます)") bool autoLinks = false;
+    RM_PROPERTY(Edit, Label="飛び降りる高さ (m)", Tooltip="これより低い段差は上から下へ飛び降ります (0: 作らない)", Min=0, Max=1000, Step=0.1, Decimals=2, ShowIf="autoLinks")
+    float autoDrop = 3.f;
+    RM_PROPERTY(Edit, Label="跳び越えるすき間 (m)", Tooltip="これより狭いすき間は両方向に跳びます (0: 作らない)", Min=0, Max=1000, Step=0.1, Decimals=2, ShowIf="autoLinks")
+    float autoGap = 2.f;
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+    RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
+    bool runtimeBake = false;
+    RM_PROPERTY(Edit, Label="遠い区画を捨てる半径 (m)", Tooltip="動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)", Min=0, Max=100000, Step=1, Decimals=1)
+    float streamRadius = 0;
 };
 
 // 2D (上から見る) のナビメッシュ: 長方形の中が全部歩ける。2D のコライダー・当たりのあるタイル (つなぎ) と、
@@ -84,9 +95,15 @@ struct NavMeshVolume2D {
     RM_PROPERTY(Edit, Label="エージェントの型", Tooltip="この型の体の半径で焼きます (高さ・坂・段差は 2D では使いません)") std::string agentType = "1";
     RM_PROPERTY(Edit, Label="コライダーを壁に", Tooltip="範囲の中の動かない 2D のコライダー (剛体の無い物・動き方が「動かない」の物) を壁にします") bool colliders = true;
     RM_PROPERTY(Edit, Label="タイルを壁に", Tooltip="当たりを作る層の、当たりのあるタイルとタグ「通れない」のタイルを壁にします") bool tiles = true;
+    RM_PROPERTY(Edit, Label="動く障害物を使う", Tooltip="「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)")
+    bool obstacles = false;
     RM_PROPERTY(Edit, Label="焼いた物", Tooltip="「ナビ」タブの「焼く」で作るファイル (.rmnav)。シーンと一緒に保存され、書き出したゲームに入ります", AssetKind=".rmnav")
     AssetRef baked;
     RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+    RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
+    bool runtimeBake = false;
+    RM_PROPERTY(Edit, Label="遠い区画を捨てる半径 (m)", Tooltip="動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)", Min=0, Max=100000, Step=1, Decimals=1)
+    float streamRadius = 0;
 };
 
 RM_ENUM(Label="ナビでの扱い")
@@ -136,7 +153,7 @@ enum class NavLinkMove {
 // 待つ。スクリプトが rm::NavAgent::CompleteLink() を呼ぶと、終わりへ移って続ける)。
 RM_STRUCT(Label="つなぎの線")
 struct NavLink {
-    RM_PROPERTY(Edit, Label="終わり (ずれ)", Tooltip="始め (このエンティティの位置) から見た終わり。Transform の向きと大きさを掛けます") Vec3 end{0, 0, 3};
+    RM_PROPERTY(Edit, Label="終わり (ずれ)", Tooltip="始め (このエンティティの位置) から見た終わり。Transform の向きと大きさを掛けます (2D では X と Y)") Vec3 end{0, 0, 3};
     RM_PROPERTY(Edit, Label="終わりの物", Tooltip="入れると、その物の位置が終わり (上の「ずれ」は使いません)") EntityRef endEntity;
     RM_PROPERTY(Edit, Label="両方向", Tooltip="外すと、始めから終わりへだけ (飛び降りるだけの段差など)") bool bothWays = true;
     RM_PROPERTY(Edit, Label="幅 (m)", Tooltip="始めと終わりの、ナビメッシュにつながる丸の直径", Min=0.1, Max=100, Step=0.1, Decimals=2) float width = 1.f;
@@ -187,6 +204,40 @@ struct NavAgent {
     RM_PROPERTY(Edit, Label="よける優先度", Tooltip="0〜99。小さいほど道をゆずられ (まっすぐ進み)、大きいほどよく道をゆずります", Min=0, Max=99)
     int priority = 50;
     RM_PROPERTY(Edit, Label="2D で向きを回す", Tooltip="2D のとき、進む向きへ回します (右 (+X) が前の絵で)。切ると向きを変えません") bool face2D = false;
+    RM_PROPERTY(Edit, Label="ルートモーションで歩く", Tooltip="ナビは位置を書かず、道と欲しい速さだけ出します。アニメーターが「パラメーターの送り手」の「ナビ: 欲しい速さ」で歩きを選び、クリップの根の動き (ルートモーション) で動かします")
+    bool rootMotion = false;
+    RM_PROPERTY(Edit, Label="向きはナビが回す", Tooltip="欲しい速さの向きへ、回る速さで体を回します。切ると回しません (向きの差で回るクリップを使うとき)", ShowIf="rootMotion")
+    bool rootTurnByNav = true;
+};
+
+// 遠い区画を捨てる範囲で、この物のまわりは残す (プレイヤーやカメラに付ける)。
+RM_STRUCT(Label="ナビの中心")
+struct NavCenter {
+    RM_PROPERTY(Edit, Label="残す半径 (m)", Tooltip="0: 範囲の「遠い区画を捨てる半径」", Min=0, Max=100000, Step=1, Decimals=1) float radius = 0;
+};
+
+// 横から見る 2D (横スクロール) のナビ: 長方形の中の固いもの (当たりのあるタイル・2D のコライダー・壁にしたエリア) の
+// 上に足場を作り、歩く・跳ぶ・落ちるでつなぐ (docs/NAVIGATION.md 17-4)。焼かない: 形から毎回作る。重力は下 (-Y)。
+RM_STRUCT(Label="横から見るナビ")
+struct NavSideVolume {
+    RM_PROPERTY(Edit, Label="範囲の大きさ", Tooltip="調べる長方形の幅と高さ。Transform 2D の位置と大きさを掛けます", Min=0.1, Max=100000) Vec2 size{32, 18};
+    RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの位置から長方形の中心まで") Vec2 offset{0, 0};
+    RM_PROPERTY(Edit, Label="エージェントの型", Tooltip="体の半径と高さ (高さは頭がぶつかるかに使います)") std::string agentType = "1";
+    RM_PROPERTY(Edit, Label="コライダーを壁に") bool colliders = true;
+    RM_PROPERTY(Edit, Label="タイルを壁に") bool tiles = true;
+    RM_PROPERTY(Edit, Label="跳ぶ高さ", Tooltip="足元から跳べる高さ", Min=0, Max=1000, Step=0.25, Decimals=2) float jumpHeight = 2.5f;
+    RM_PROPERTY(Edit, Label="跳ぶ距離", Tooltip="横に跳べる距離", Min=0, Max=1000, Step=0.25, Decimals=2) float jumpDistance = 3.f;
+    RM_PROPERTY(Edit, Label="落ちてよい高さ", Min=0, Max=100000, Step=0.5, Decimals=2) float dropHeight = 8.f;
+    RM_PROPERTY(Edit, Label="調べる細かさ", Tooltip="形を調べるマスの大きさ。小さいほど正確で重くなります", Min=0.05, Max=2, Step=0.05, Decimals=2) float cell = 0.25f;
+    RM_PROPERTY(Edit, Label="ゲームの中で作り直す", Tooltip="ゲームの中で形が変わったら足場を作り直します") bool runtimeBake = true;
+};
+
+// 横から見るナビの足場を歩く物 (Transform 2D)。行き先はスクリプト (rm::NavSideAgent)。歩く・跳ぶ・落ちるをナビが動かす。
+// 着いたら NavArrived、跳ぶ / 落ちる始めに NavJump (number: 0 跳ぶ / 1 落ちる)。
+RM_STRUCT(Label="横の動く者")
+struct NavSideAgent {
+    RM_PROPERTY(Edit, Label="歩く速さ", Min=0, Max=1000, Step=0.25, Decimals=2) float speed = 4.f;
+    RM_PROPERTY(Edit, Label="足元のずれ", Tooltip="エンティティの位置 (絵の真ん中) から足元まで下へ", Min=-100, Max=100, Step=0.05, Decimals=2) float footOffset = 0.5f;
 };
 
 RM_ENUM(Label="マス目の向き")

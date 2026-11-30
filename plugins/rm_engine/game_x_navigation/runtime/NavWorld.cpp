@@ -4,11 +4,17 @@
 #include "platform/Shell.h"
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
+#include "rm_engine/navigation/runtime/AutoLinks.h"
+#include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <format>
 #include <cmath>
 #include <numbers>
@@ -23,6 +29,7 @@ using game_production::Scene;
 using game_production::SceneEntity;
 
 constexpr char kWorldKey[] = "rm_engine.game_x_navigation.world";
+constexpr float kCheckSeconds = 0.25f;  // 形の変化と遠い区画を調べる間
 constexpr float kMovedFar = 0.05f;  // これより Transform がずれていたら、ほかの誰かが動かした (置き直す)
 constexpr float kTeleport = 3.f;    // ほかの誰かが動かす物: これより離れたら跳んだ (置き直す。近ければ通路を保って移す)
 
@@ -99,6 +106,82 @@ float TurnToward(float yaw, Vec3 toward, float maxDegrees) {
     return yaw + std::clamp(d, -step, step);
 }
 
+// 群れ (DetourCrowd の Update) を裏のスレッドで進める。Start の後は Wait するまで群れに触らない。
+class CrowdWorker {
+public:
+    CrowdWorker() : thread_([this](std::stop_token stop) { Run(stop); }) {}
+    ~CrowdWorker() {
+        Wait();
+        thread_.request_stop();
+        wake_.notify_all();
+    }
+    void Start(std::vector<navigation::NavCrowd*> crowds, float dt) {
+        Wait();
+        {
+            std::lock_guard lock(mutex_);
+            crowds_ = std::move(crowds);
+            dt_ = dt;
+            busy_ = true;
+        }
+        wake_.notify_all();
+    }
+    void Wait() {
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [this] { return !busy_; });
+    }
+
+private:
+    void Run(std::stop_token stop) {
+        std::unique_lock lock(mutex_);
+        while (wake_.wait(lock, stop, [this] { return busy_; })) {
+            const std::vector<navigation::NavCrowd*> crowds = crowds_;
+            const float dt = dt_;
+            lock.unlock();
+            for (navigation::NavCrowd* c : crowds) c->Update(dt);
+            lock.lock();
+            busy_ = false;
+            done_.notify_all();
+        }
+    }
+    std::mutex mutex_;
+    std::condition_variable_any wake_;
+    std::condition_variable done_;
+    std::vector<navigation::NavCrowd*> crowds_;
+    float dt_ = 0;
+    bool busy_ = false;
+    std::jthread thread_;
+};
+
+// ゲームの中の焼き直し 1 つ: 集めた形 (主のスレッドで) を裏で焼く。
+struct RebakeJob {
+    int volume = 0;
+    std::shared_ptr<const navigation::NavData> previous;
+    std::shared_ptr<navigation::NavData> result = std::make_shared<navigation::NavData>();
+    std::string error;
+    int baked = 0;
+    std::atomic<bool> done{false};
+    bool ok = false;
+    std::jthread thread;
+};
+
+NavWorld::NavWorld() = default;
+NavWorld::~NavWorld() {
+    Sync();
+    for (const auto& j : rebakes_) j->thread.request_stop();
+}
+
+void NavWorld::Sync() const {
+    if (worker_) worker_->Wait();
+}
+
+void NavWorld::Rebake(int volume) { forced_.push_back(volume); }
+bool NavWorld::Rebaking() const { return !rebakes_.empty() || !forced_.empty(); }
+void NavWorld::WaitForRebakes() {
+    for (const auto& j : rebakes_) {
+        if (j->thread.joinable()) j->thread.join();
+    }
+}
+
 NavWorld& NavWorldOf(Scene& scene) { return scene.PlayState<NavWorld>(kWorldKey); }
 
 NavWorld* FindNavWorld(Scene& scene) {
@@ -113,24 +196,30 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
     meshes_.clear();
     const NavSettings* settings = scene.Setting<NavSettings>();
     const int maxAgents = settings ? std::clamp(settings->maxAgents, 1, 1000) : 128;
+    maxAgents_ = maxAgents;
     const Worlds worlds = WorldsOf(scene);
     for (const NavVolume& v : Volumes(scene, worlds)) {
         if (!v.active) continue;
-        if (v.volume.baked.Empty()) {
-            log::Warn("ナビ: ナビメッシュ「{}」はまだ焼いていません (「ナビ」タブの「焼く」)", v.name);
-            continue;
-        }
         std::string why;
-        const auto bytes = ReadBaked(assets, v.volume.baked, &why);
-        if (!bytes) {
-            log::Warn("ナビ: ナビメッシュ「{}」の焼いた物がありません{}", v.name, why.empty() ? std::string() : ": " + why);
-            continue;
-        }
         navigation::NavFileHead head;
-        const auto data = navigation::ReadNavFile(*bytes, &head, &why);
+        std::optional<navigation::NavData> data;
+        if (!v.volume.baked.Empty()) {
+            if (const auto bytes = ReadBaked(assets, v.volume.baked, &why)) {
+                data = navigation::ReadNavFile(*bytes, &head, &why);
+                if (!data) log::Warn("ナビ: ナビメッシュ「{}」を読めません: {}", v.name, why);
+            } else {
+                log::Warn("ナビ: ナビメッシュ「{}」の焼いた物がありません{}", v.name, why.empty() ? std::string() : ": " + why);
+            }
+        } else if (!v.volume.runtimeBake) {
+            log::Warn("ナビ: ナビメッシュ「{}」はまだ焼いていません (「ナビ」タブの「焼く」)", v.name);
+        }
         if (!data) {
-            log::Warn("ナビ: ナビメッシュ「{}」を読めません: {}", v.name, why);
-            continue;
+            if (!v.volume.runtimeBake) continue;
+            data.emplace();  // (焼いた物が無い: 空から始めて、ゲームの中で焼く)
+            data->bounds = v.bounds;
+            const NavAgentType* t = settings ? FindAgentType(*settings, v.volume.agentType) : nullptr;
+            head.agentType = t ? t->id : 0;
+            head.fingerprint.clear();
         }
         Mesh m;
         m.flat = v.flat;
@@ -138,6 +227,9 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
         m.name = v.name;
         m.agentType = head.agentType;
         m.bounds = data->bounds;
+        m.runtimeBake = v.volume.runtimeBake;
+        m.streamRadius = std::max(0.f, std::isfinite(v.volume.streamRadius) ? v.volume.streamRadius : 0.f);
+        m.print = head.fingerprint;
         m.mesh = std::make_unique<navigation::NavMesh>();
         if (!m.mesh->Load(*data, &why)) {
             log::Warn("ナビ: ナビメッシュ「{}」を読めません: {}", v.name, why);
@@ -146,6 +238,7 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
         m.crowd = std::make_unique<navigation::NavCrowd>();
         if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, maxAgents, std::max(data->agent.radius, 0.05f))) m.crowd.reset();
         log::Info("ナビ: ナビメッシュ「{}」を読みました (区画 {}・多角形 {})", v.name, m.mesh->Tiles(), m.mesh->Polygons());
+        m.data = std::make_shared<const navigation::NavData>(std::move(*data));
         meshes_.push_back(std::move(m));
     }
 }
@@ -225,7 +318,9 @@ void NavWorld::Place(Agent& a, int entity, Vec3 at, const navigation::AgentParam
 
 void NavWorld::Step(game_production::SystemContext& ctx) {
     Scene& scene = ctx.scene;
+    Sync();  // (前の刻みの裏の群れの計算を待つ)
     if (!loaded_) Load(scene, ctx.assets);
+    SwapRebaked();
     Apply(scene);
     const NavSettings* settings = scene.Setting<NavSettings>();
     Worlds worlds = WorldsOf(scene);
@@ -235,6 +330,19 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         for (const auto& m : ctx.registry->Contributions<NavMoverInfo>(kNavMoverPoint)) movers.push_back(m.item);
     }
     std::stable_sort(movers.begin(), movers.end(), [](const NavMoverInfo* x, const NavMoverInfo* y) { return x->order < y->order; });
+
+    checkTimer_ += ctx.dt;
+    const bool check = checkTimer_ >= kCheckSeconds || !forced_.empty();
+    if (check) {
+        checkTimer_ = 0;
+        CheckRebakes(ctx, worlds);
+        ReadSideGrounds(ctx, worlds);
+    }
+    if (stepped_) {  // (前の刻みで裏で進めた分を書く)
+        stepped_ = false;
+        WriteAgents(ctx, worlds);
+    }
+    if (check) Stream(scene, worlds);
 
     // 3: 動く者を群れに (今の位置・頼まれたこと・速さ)。
     std::unordered_set<int> seen;
@@ -247,12 +355,19 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         const Vec3 at = PositionOf(worlds, id);
         Agent& a = agents_[id];
         if (const bool flat = IsFlat(e); flat != a.flat) a.flat = flat, a.index = -1;
-        // 動かす人は 1 人だけ: order の小さい持ち主 (いなければナビが Transform を)。
+        // 動かす人は 1 人だけ: order の小さい持ち主 (いなければナビが Transform を)。「ルートモーションで歩く」の物は
+        // アニメーションが動かす (止まっている間もナビは位置を書かない: 歩き始めで飛ばない)。
+        static const NavMoverInfo kRootWalk{.order = -100, .turns = true};
+        static const NavMoverInfo kRootWalkTurned{.order = -100, .turns = false};
         a.mover = nullptr;
-        for (const NavMoverInfo* m : movers) {
-            if (m->owns && m->owns(scene, id)) {
-                a.mover = m;
-                break;
+        if (c.rootMotion) {
+            a.mover = c.rootTurnByNav ? &kRootWalkTurned : &kRootWalk;
+        } else {
+            for (const NavMoverInfo* m : movers) {
+                if (m->owns && m->owns(scene, id)) {
+                    a.mover = m;
+                    break;
+                }
             }
         }
         if (a.mover && a.mover != a.noted && a.mover->note) log::Info("ナビ: {}", std::vformat(a.mover->note, std::make_format_args(e.data.name)));
@@ -290,7 +405,7 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         }
         // 「スクリプトにまかせる」つなぎの線: Detour が渡り始める前 (始めの近く) で止まり、スクリプトにイベント NavLink。
         if (!a.waitingLink && a.hasTarget && !a.stopped && a.view.nextLink && a.view.toNextLink < p.radius * 2.25f + 0.4f) {
-            const SceneEntity* le = scene.Find(static_cast<int>(a.view.nextLink));
+            const SceneEntity* le = (a.view.nextLink & navigation::kAutoLinkBit) ? nullptr : scene.Find(static_cast<int>(a.view.nextLink));
             const Component* lc = le ? le->FindComponent(reflect::TypeOf<NavLink>().name) : nullptr;
             if (lc && lc->Known() && static_cast<const NavLink*>(lc->value.Get())->move == NavLinkMove::Script) {
                 a.waitingLink = a.view.nextLink;
@@ -315,12 +430,28 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
     StepObstacles(scene, worlds, ctx.dt);
     ReadGrids(ctx, worlds);
     StepGridAgents(ctx, worlds);
+    StepSideAgents(ctx, worlds);
 
-    // 4: 群れを進める。
+    // 4: 群れを進める。別のスレッドなら、次の刻みの始めに書く (1 刻みおくれ)。
+    std::vector<navigation::NavCrowd*> busy;
+    int walking = 0;
     for (Mesh& m : meshes_) {
-        if (m.crowd && m.agents > 0) m.crowd->Update(ctx.dt);
+        if (m.crowd && m.agents > 0) busy.push_back(m.crowd.get()), walking += m.agents;
     }
+    const int from = settings ? settings->crowdThreadFrom : 32;
+    if (from > 0 && walking >= from) {
+        if (!worker_) worker_ = std::make_unique<CrowdWorker>();
+        stepped_ = true;
+        worker_->Start(std::move(busy), ctx.dt);
+    } else {
+        for (navigation::NavCrowd* c : busy) c->Update(ctx.dt);
+        WriteAgents(ctx, worlds);
+    }
+}
 
+void NavWorld::WriteAgents(game_production::SystemContext& ctx, Worlds& worlds) {
+    Scene& scene = ctx.scene;
+    const std::string type = reflect::TypeOf<NavAgent>().name;
     // Transform に書く・着いた。
     for (auto& [id, a] : agents_) {
         if (a.index < 0) continue;
@@ -333,26 +464,18 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         if (!e) continue;
         const Component* comp = e->FindComponent(type);
         const NavAgent* c = comp && comp->Known() ? static_cast<const NavAgent*>(comp->value.Get()) : nullptr;
-        if (a.flat) {
-            const Vec3 v = a.view.velocity;
-            if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});
-            if (a.view.onMesh && !(a.mover && a.mover->turns)) {
-                const Vec2 at = a.mover ? FromNav(PositionOf(worlds, id)) : FromNav(a.view.position);
-                WriteFlat(*e, worlds, at, {v.x, v.z}, c && c->face2D && c->turnSpeed > 0 ? c->turnSpeed * ctx.dt : -1.f);
-                if (!a.mover) a.written = ToNav(at);
-            }
-            a.yaw = 0;  // (2D の混ぜる向き: moveX = 右、moveY = 上)
-        } else {
-        // 跳ぶつなぎの線: Detour はまっすぐ動かすので、その間の高さ (放物線) を足す。
+        // 跳ぶつなぎの線: Detour はまっすぐ動かすので、その間の高さ (放物線) を足す。2D は画面の上 (平面の +Y) へ。
         Vec3 shown = a.view.position;
         if (!a.view.onLink) {
             a.crossing.reset();
         } else {
             if (!a.crossing && ahead) {
-                const SceneEntity* le = scene.Find(static_cast<int>(ahead));
+                const SceneEntity* le = (ahead & navigation::kAutoLinkBit) ? nullptr : scene.Find(static_cast<int>(ahead));
                 const Component* lc = le ? le->FindComponent(reflect::TypeOf<NavLink>().name) : nullptr;
                 const NavLink* l = lc && lc->Known() ? static_cast<const NavLink*>(lc->value.Get()) : nullptr;
-                if (l && l->move == NavLinkMove::Jump) {
+                // 自動の線は跳ぶ (飛び降りは小さく、すき間は高め)。
+                const bool autoJump = (ahead & navigation::kAutoLinkBit) != 0;
+                if (autoJump || (l && l->move == NavLinkMove::Jump)) {
                     LinkCrossing x;
                     x.link = ahead;
                     x.from = before;
@@ -362,16 +485,27 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
                     const float speed = c ? std::max(c->speed, 0.1f) : 3.5f;
                     const float flat = std::sqrt((x.to.x - x.from.x) * (x.to.x - x.from.x) + (x.to.z - x.from.z) * (x.to.z - x.from.z));
                     x.duration = std::max(0.05f, flat / speed * 0.5f);  // (DetourCrowd が線を渡る時間と同じ)
-                    x.height = std::max(0.f, l->jumpHeight);
+                    x.height = l ? std::max(0.f, l->jumpHeight) : (ahead & navigation::kAutoDropBit) ? 0.3f : 0.8f;
                     a.crossing = x;
                 }
             }
             if (a.crossing) {
                 a.crossing->seconds += ctx.dt;
-                shown.y += JumpLift(a.crossing->height, a.crossing->seconds / a.crossing->duration);
+                (a.flat ? shown.z : shown.y) += JumpLift(a.crossing->height, a.crossing->seconds / a.crossing->duration);
             }
         }
-        const Vec3 v = a.view.velocity;
+        if (a.flat) {
+            const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
+            if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});
+            if (a.view.onMesh && !(a.mover && a.mover->turns)) {
+                const Vec2 at = a.mover ? FromNav(PositionOf(worlds, id)) : FromNav(shown);
+                WriteFlat(*e, worlds, at, {v.x, v.z}, c && c->face2D && c->turnSpeed > 0 ? c->turnSpeed * ctx.dt : -1.f);
+                if (!a.mover) a.written = ToNav(at);
+            }
+            a.yaw = 0;  // (2D の混ぜる向き: moveX = 右、moveY = 上)
+        } else {
+        // 向きを決める速さ: ルートモーションで歩くときは欲しい速さ (立ち止まっている間も、行きたい向きへ回る)。
+        const Vec3 v = c && c->rootMotion ? a.view.desired : a.view.velocity;
         if (a.mover && a.mover->move) a.mover->move(scene, id, {v.x, 0, v.z});  // (キャラクター: その速さで歩く。ルートモーション: 何もしない)
         if (space3d::Transform* t = TransformOf(*e); t && a.view.onMesh && !(a.mover && a.mover->turns)) {
             const auto up = worlds.find(e->data.parent);
@@ -397,6 +531,119 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
             crowd.ClearTarget(a.index);
             if (ctx.events) ctx.events->push_back({id, kNavArrivedEvent, 0.0, std::string(), id});
         }
+    }
+}
+
+void NavWorld::SwapRebaked() {
+    for (auto it = rebakes_.begin(); it != rebakes_.end();) {
+        RebakeJob& job = **it;
+        if (!job.done.load()) {
+            ++it;
+            continue;
+        }
+        if (job.thread.joinable()) job.thread.join();
+        for (size_t i = 0; i < meshes_.size(); ++i) {
+            Mesh& m = meshes_[i];
+            if (m.volume != job.volume) continue;
+            std::string why = job.error;
+            auto mesh = std::make_unique<navigation::NavMesh>();
+            if (!job.ok || !mesh->Load(*job.result, &why)) {
+                log::Warn("ナビ: ナビメッシュ「{}」をゲームの中で焼けませんでした: {}", m.name, why);
+                break;
+            }
+            m.crowd.reset();  // (古い群れは古いメッシュを指す: 先に捨てる)
+            m.mesh = std::move(mesh);
+            m.data = job.result;
+            m.bounds = job.result->bounds;
+            m.agents = 0;
+            m.crowd = std::make_unique<navigation::NavCrowd>();
+            const int maxAgents = maxAgents_;
+            if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, maxAgents, std::max(job.result->agent.radius, 0.05f))) m.crowd.reset();
+            // この上にいた者・障害物は置き直す (行き先は覚えている)。扉と線の印もかけ直す。
+            for (auto& [id, a] : agents_) {
+                if (a.mesh == static_cast<int>(i)) a.mesh = a.index = -1, a.warnedOff = false;
+                a.pending = a.hasTarget && !a.stopped;
+            }
+            for (auto& [id, o] : obstacles_) {
+                std::erase_if(o.holes, [i](const auto& h) { return h.first == static_cast<int>(i); });
+                if (o.mesh == static_cast<int>(i)) o.mesh = o.index = -1;
+            }
+            doorsPrint_ = ~doorsPrint_;
+            log::Info("ナビ: ナビメッシュ「{}」をゲームの中で焼き直しました (区画 {} / {})", m.name, job.baked,
+                      static_cast<size_t>(job.result->tilesX) * static_cast<size_t>(job.result->tilesZ));
+            break;
+        }
+        it = rebakes_.erase(it);
+    }
+}
+
+void NavWorld::CheckRebakes(game_production::SystemContext& ctx, const Worlds& worlds) {
+    const std::vector<int> forced = std::move(forced_);
+    forced_.clear();
+    const NavSettings* settings = ctx.scene.Setting<NavSettings>();
+    if (!settings || !ctx.registry) return;
+    auto wanted = [&](const Mesh& m) {
+        return std::find(forced.begin(), forced.end(), 0) != forced.end() || std::find(forced.begin(), forced.end(), m.volume) != forced.end();
+    };
+    bool any = false;
+    for (const Mesh& m : meshes_) any = any || m.runtimeBake || wanted(m);
+    if (!any) return;
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
+    const std::vector<NavVolume> volumes = Volumes(ctx.scene, worlds);
+    for (Mesh& m : meshes_) {
+        const bool force = wanted(m);
+        if (!m.runtimeBake && !force) continue;
+        if (std::any_of(rebakes_.begin(), rebakes_.end(), [&](const auto& j) { return j->volume == m.volume; })) {
+            if (force) forced_.push_back(m.volume);  // (焼き終わってから)
+            continue;
+        }
+        const auto v = std::find_if(volumes.begin(), volumes.end(), [&](const NavVolume& x) { return x.entity == m.volume; });
+        if (v == volumes.end()) continue;
+        const NavAgentType* type = FindAgentType(*settings, v->volume.agentType);
+        if (!type) continue;
+        const std::string print = navigation::FingerprintText(Fingerprint(ctx.scene, worlds, *v, *type, sources, ctx.assets));
+        if (print == m.print && !force) continue;
+        auto input = std::make_shared<navigation::NavInput>();
+        if (!CollectInput(ctx.scene, worlds, *v, sources, ctx.assets, {}, *input)) continue;
+        navigation::BakeOptions options = BakeOptionsOf(*v, *type);
+        options.threads = 2;  // (ゲームを止めないように少しだけ)
+        auto job = std::make_unique<RebakeJob>();
+        job->volume = m.volume;
+        job->previous = m.data;
+        m.print = print;
+        RebakeJob* j = job.get();
+        job->thread = std::jthread([j, input, options](std::stop_token stop) mutable {
+            if (j->previous && !j->previous->prints.empty()) {
+                options.previous = j->previous.get();
+                options.bakedTiles = &j->baked;
+            }
+            j->ok = navigation::Bake(*input, options, stop, nullptr, *j->result, &j->error);
+            if (j->ok && !options.previous) j->baked = j->result->tilesX * j->result->tilesZ;
+            j->done = true;
+        });
+        rebakes_.push_back(std::move(job));
+    }
+}
+
+void NavWorld::Stream(Scene& scene, const Worlds& worlds) {
+    bool any = false;
+    for (const Mesh& m : meshes_) any = any || m.streamRadius > 0;
+    if (!any) return;
+    for (Mesh& m : meshes_) {
+        if (!(m.streamRadius > 0) || !m.data) continue;
+        std::vector<navigation::NavMesh::Center> centers;
+        for (const auto& [id, a] : agents_) {
+            if (a.flat != m.flat) continue;
+            centers.push_back({PositionOf(worlds, id), m.streamRadius});
+            if (a.hasTarget) centers.push_back({a.target, m.streamRadius});
+        }
+        game_production::ForEachComponent(scene, reflect::TypeOf<NavCenter>().name, [&](SceneEntity& e, Component& c) {
+            if (IsFlat(e) != m.flat) return;
+            const float r = static_cast<const NavCenter*>(c.value.Get())->radius;
+            centers.push_back({PositionOf(worlds, e.data.id), r > 0 ? r : m.streamRadius});
+        });
+        m.mesh->Stream(*m.data, centers, m.streamRadius);
     }
 }
 
@@ -438,13 +685,16 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
     std::unordered_set<int> seen;
     game_production::ForEachComponent(scene, reflect::TypeOf<NavObstacle>().name, [&](SceneEntity& e, Component& comp) {
         const int id = e.data.id;
-        if (IsFlat(e) || !seen.insert(id).second) return;  // (動く障害物は 3D だけ)
+        if (!seen.insert(id).second) return;
+        const bool flat = IsFlat(e);
         const NavObstacle& c = *static_cast<const NavObstacle*>(comp.value.Get());
         const auto w = worlds.find(id);
         const space3d::Mat4 m = w != worlds.end() ? w->second : space3d::Mat4{};
         const Vec3 at{m.m[3][0], m.m[3][1], m.m[3][2]};
         auto len = [&](int col) { return std::sqrt(m.m[col][0] * m.m[col][0] + m.m[col][1] * m.m[col][1] + m.m[col][2] * m.m[col][2]); };
-        const Vec3 size{std::fabs(c.size.x) * len(0), std::fabs(c.size.y) * len(1), std::fabs(c.size.z) * len(2)};
+        // 2D: 大きさの X と Y が平面の幅と高さ (ナビの X と Z)。縦は床をまたぐ高さに。
+        const Vec3 size = flat ? Vec3{std::fabs(c.size.x) * len(0), 2.f, std::fabs(c.size.y) * len(2)}
+                               : Vec3{std::fabs(c.size.x) * len(0), std::fabs(c.size.y) * len(1), std::fabs(c.size.z) * len(2)};
         Obstacle& o = obstacles_[id];
         if (!o.seen || Dist(at, o.last) > 0.005f) {
             o.still = 0;
@@ -466,14 +716,14 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
             ob.yawRadians = std::atan2(m.m[2][0], m.m[2][2]);
             for (size_t i = 0; i < meshes_.size(); ++i) {
                 Mesh& mm = meshes_[i];
-                if (mm.flat || !mm.mesh->HasObstacles() || !Inside(mm.bounds, at, std::max(size.x, size.z))) continue;
+                if (mm.flat != flat || !mm.mesh->HasObstacles() || !Inside(mm.bounds, at, std::max(size.x, size.z))) continue;
                 if (const uint32_t hole = mm.mesh->AddObstacle(ob)) o.holes.push_back({static_cast<int>(i), hole});
             }
         }
         // 穴が無い間 (動いている・穴をあけない): よける相手 (群れの中の、止まった者) を障害物の所に。
         if (o.holes.empty()) {
             if (o.index < 0) {
-                if (Mesh* mm = MeshAt(at); mm && mm->crowd) {
+                if (Mesh* mm = MeshAt(at, 0, flat); mm && mm->flat == flat && mm->crowd) {
                     navigation::AgentParams p;
                     p.radius = std::max(0.1f, std::max(size.x, size.z) * 0.5f);
                     p.height = std::max(0.1f, size.y);
@@ -562,7 +812,23 @@ void NavWorld::SetGridDestination(int entity, Vec2 target) {
     a.arrived = false;
 }
 
+void NavWorld::SetSideDestination(int entity, Vec2 target) {
+    SideAgent& a = sideAgents_[entity];
+    a.target = target;
+    a.hasTarget = a.pending = true;
+    a.arrived = false;
+}
+
+const NavWorld::SideAgent* NavWorld::FindSideAgent(int entity) const {
+    const auto it = sideAgents_.find(entity);
+    return it != sideAgents_.end() ? &it->second : nullptr;
+}
+
 void NavWorld::Stop(int entity) {
+    if (const auto s = sideAgents_.find(entity); s != sideAgents_.end()) {
+        s->second.stopped = true;
+        return;
+    }
     if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) {
         g->second.stopped = true;  // (向かっているマスまでは進む)
         return;
@@ -573,6 +839,11 @@ void NavWorld::Stop(int entity) {
 }
 
 void NavWorld::Resume(int entity) {
+    if (const auto s = sideAgents_.find(entity); s != sideAgents_.end()) {
+        s->second.stopped = false;
+        s->second.pending = s->second.hasTarget;
+        return;
+    }
     if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) {
         g->second.stopped = false;
         g->second.pending = g->second.hasTarget;
@@ -585,11 +856,13 @@ void NavWorld::Resume(int entity) {
 
 void NavWorld::SetSpeed(int entity, float speed) {
     const float v = std::isfinite(speed) ? std::max(0.f, speed) : -1.f;
-    if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) g->second.speed = v;
+    if (const auto s = sideAgents_.find(entity); s != sideAgents_.end()) s->second.speed = v;
+    else if (const auto g = gridAgents_.find(entity); g != gridAgents_.end()) g->second.speed = v;
     else agents_[entity].speed = v;
 }
 
 bool NavWorld::Warp(Scene& scene, int entity, Vec3 position) {
+    Sync();
     SceneEntity* e = scene.Find(entity);
     if (!e) return false;
     const bool flat = IsFlat(*e);
@@ -663,6 +936,145 @@ std::vector<Vec2> NavWorld::FindGridRoute(Vec2 from, Vec2 to, int directions) co
         out.push_back(GridCellCenter(*g, c));
     }
     return out;
+}
+
+void NavWorld::ReadSideGrounds(game_production::SystemContext& ctx, const Worlds& worlds) {
+    if (!ctx.registry) return;
+    const NavSettings* settings = ctx.scene.Setting<NavSettings>();
+    if (!settings) return;
+    std::vector<const NavSourceInfo*> sources;
+    for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
+    const std::vector<SideVolume> volumes = SideVolumes(ctx.scene, worlds);
+    std::vector<SideGround> next;
+    bool changed = false;
+    for (const SideVolume& v : volumes) {
+        if (!v.active) continue;
+        const auto old = std::find_if(grounds_.begin(), grounds_.end(), [&](const SideGround& g) { return g.volume == v.entity; });
+        if (old != grounds_.end() && !old->runtime) {
+            next.push_back(*old);
+            continue;
+        }
+        const uint64_t print = SideFingerprint(ctx.scene, worlds, v, *settings, sources, ctx.assets);
+        if (old != grounds_.end() && old->print == print) {
+            next.push_back(*old);
+            continue;
+        }
+        SideGround g;
+        g.volume = v.entity;
+        g.min = v.min, g.max = v.max;
+        g.print = print;
+        g.runtime = v.comp.runtimeBake;
+        g.graph = std::make_shared<const navigation::SideGraph>(
+            navigation::SideGraph::Build(SideSolids(ctx.scene, worlds, v, sources, ctx.assets), v.min, v.max, SideParamsOf(v, *settings)));
+        log::Info("ナビ: 横から見るナビ「{}」の足場を作りました (点 {})", v.name, g.graph->Nodes());
+        next.push_back(std::move(g));
+        changed = true;
+    }
+    grounds_ = std::move(next);
+    groundsRead_ = true;
+    if (changed) {
+        for (auto& [id, a] : sideAgents_) a.placed = false;  // (置き直して道を探し直す)
+    }
+}
+
+void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& worlds) {
+    Scene& scene = ctx.scene;
+    std::unordered_set<int> seen;
+    const std::string type = reflect::TypeOf<NavSideAgent>().name;
+    constexpr float kFallGravity = 20.f;
+    game_production::ForEachComponent(scene, type, [&](SceneEntity& e, Component& comp) {
+        const int id = e.data.id;
+        if (!seen.insert(id).second || !Transform2DOf(e)) return;
+        const NavSideAgent& c = *static_cast<const NavSideAgent*>(comp.value.Get());
+        SideAgent& a = sideAgents_[id];
+        const Vec2 pos = FromNav(PositionOf(worlds, id));
+        const Vec2 feet{pos.x, pos.y - c.footOffset};
+        const SideGround* ground = nullptr;
+        for (const SideGround& g : grounds_) {
+            if (feet.x >= g.min.x - 0.5f && feet.x <= g.max.x + 0.5f && feet.y >= g.min.y - 0.5f && feet.y <= g.max.y + 0.5f) ground = &g;
+        }
+        if (!a.placed || std::hypot(pos.x - a.written.x, pos.y - a.written.y) > kMovedFar) {
+            if (!ground || ground->graph->Nodes() == 0) {
+                if (groundsRead_ && !a.warned) log::Warn("ナビ: 「{}」は横から見るナビの足場の外にいます", e.data.name);
+                a.warned = a.warned || groundsRead_;
+                a.placed = false;
+                return;
+            }
+            a.graph = ground->volume;
+            a.at = ground->graph->Node(ground->graph->Nearest(feet));
+            a.path.clear();
+            a.time = a.duration = 0;
+            a.placed = true;
+            a.pending = a.hasTarget;
+        }
+        const auto g = std::find_if(grounds_.begin(), grounds_.end(), [&](const SideGround& x) { return x.volume == a.graph; });
+        if (g == grounds_.end()) return;
+        if (a.pending && a.hasTarget && !a.stopped && a.duration <= 0) {
+            a.pending = false;
+            bool ok = false;
+            a.path = g->graph->FindPath(g->graph->Nearest(a.at), g->graph->Nearest(a.target), &ok);
+            if (!ok) {
+                log::Warn("ナビ: 「{}」はそこへ行けません (跳ぶ高さ・距離の中で足場がつながっていません)", e.data.name);
+                a.hasTarget = false;
+            }
+        }
+        const float speed = std::max(0.f, a.speed >= 0 ? a.speed : c.speed);
+        float left = ctx.dt;
+        const Vec2 before = a.at;
+        for (int guard = 0; guard < 64 && left > 0 && !a.path.empty() && !a.stopped; ++guard) {
+            const navigation::SideStep& s = a.path.front();
+            if (a.duration <= 0) {
+                a.from = a.at;
+                a.time = 0;
+                const float dx = std::fabs(s.to.x - a.from.x), dy = a.from.y - s.to.y;
+                const float move = std::max(speed, 0.1f);
+                if (s.move == navigation::SideMove::Walk) {
+                    a.duration = std::max(1e-4f, std::hypot(dx, dy) / move);
+                } else if (s.move == navigation::SideMove::Jump) {
+                    a.duration = std::max(0.2f, std::max(dx / move, std::sqrt(2.f * std::max(0.f, s.apex - a.from.y) / kFallGravity) +
+                                                                       std::sqrt(2.f * std::max(0.f, s.apex - s.to.y) / kFallGravity)));
+                } else {
+                    a.duration = std::max(dx / move, std::sqrt(2.f * std::max(0.f, dy) / kFallGravity));
+                }
+                if (s.move != navigation::SideMove::Walk && ctx.events) {
+                    ctx.events->push_back({id, kNavJumpEvent, s.move == navigation::SideMove::Fall ? 1.0 : 0.0, std::string(), id});
+                }
+            }
+            const float step = std::min(left, a.duration - a.time);
+            a.time += step;
+            left -= step;
+            const float t = std::clamp(a.time / a.duration, 0.f, 1.f);
+            if (s.move == navigation::SideMove::Walk) {
+                a.at = {a.from.x + (s.to.x - a.from.x) * t, a.from.y + (s.to.y - a.from.y) * t};
+            } else if (s.move == navigation::SideMove::Jump) {
+                a.at = navigation::SideArc(a.from, s.to, s.apex, t);
+            } else {  // 落ちる: 横は等速、縦は重力 (足りなければ最後に合わせる)
+                const float fall = std::min(a.from.y - s.to.y, 0.5f * kFallGravity * a.time * a.time);
+                a.at = {a.from.x + (s.to.x - a.from.x) * t, t >= 1 ? s.to.y : a.from.y - fall};
+            }
+            if (a.time >= a.duration - 1e-6f) {
+                a.at = s.to;
+                a.duration = 0;
+                a.path.erase(a.path.begin());
+                if (a.pending && !a.path.empty()) a.path.clear();  // (行き先が変わった: 足場に着いた所で探し直す)
+            }
+        }
+        if (ctx.dt > 0) a.velocity = {(a.at.x - before.x) / ctx.dt, (a.at.y - before.y) / ctx.dt};
+        a.remaining = 0;
+        Vec2 prev = a.at;
+        for (const navigation::SideStep& s : a.path) a.remaining += std::hypot(s.to.x - prev.x, s.to.y - prev.y), prev = s.to;
+        const Vec2 shown{a.at.x, a.at.y + c.footOffset};
+        WriteFlat(e, worlds, shown, {}, -1);
+        a.written = shown;
+        if (a.hasTarget && !a.stopped && !a.pending && a.path.empty()) {
+            a.hasTarget = false;
+            a.arrived = true;
+            if (ctx.events) ctx.events->push_back({id, kNavArrivedEvent, 0.0, std::string(), id});
+        }
+    });
+    for (auto it = sideAgents_.begin(); it != sideAgents_.end();) {
+        it = seen.count(it->first) ? std::next(it) : sideAgents_.erase(it);
+    }
 }
 
 void NavWorld::ReadGrids(game_production::SystemContext& ctx, const Worlds& worlds) {

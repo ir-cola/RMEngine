@@ -18,13 +18,16 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "base/Version.h"
 #include "platform/Shell.h"
+#include "rm_engine/navigation/runtime/AutoLinks.h"
 #include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/Crowd.h"
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/navigation/runtime/Query.h"
+#include "rm_engine/navigation/runtime/SideNav.h"
 #include "rm_engine/navigation_x_3d/runtime/Register.h"
 #include "rm_engine/navigation_x_animation/runtime/Register.h"
 #include "rm_engine/game_x_animation/runtime/ParamFeed.h"
+#include "rm_engine/game_x_animation/runtime/RootMotionSink.h"
 #include "rm_engine/navigation_x_physics/runtime/Register.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -1132,4 +1135,134 @@ RM_TEST(NavFingerprintIgnoresDoorsAndLinkSwitches) {
     const uint64_t moved = print();
     static_cast<NavMeshVolume*>(play.scene.Find(play.volume)->FindComponent(reflect::TypeOf<NavMeshVolume>().name)->value.Get())->obstacles = true;
     CHECK(print() != moved);
+}
+
+// --- 段階 7: ルートモーションで歩く -------------------------------------------------------------------
+RM_TEST(NavRootMotionAgentOnlyGivesTheWantedSpeed) {
+    NavPlay play;
+    auto& c = *static_cast<game_x_navigation::NavAgent*>(play.scene.Find(play.agent)->FindComponent(reflect::TypeOf<game_x_navigation::NavAgent>().name)->value.Get());
+    c.rootMotion = true;
+    play.Step(1);
+    NavWorldOf(play.scene).SetDestination(play.agent, {-5, 0, 8});  // +Z へ
+    const Vec3 start = play.Position();
+    play.Step(60);
+    CHECK(Near(play.Position().x, start.x) && Near(play.Position().z, start.z));  // ナビは位置を書かない
+    const NavWorld::Agent* a = FindNavWorld(play.scene)->FindAgent(play.agent);
+    CHECK(a && a->view.desired.z > 1.f && a->hasTarget);
+    // 向きは欲しい速さの向き (+Z) へ回る。
+    const auto rot = [&] { return static_cast<space3d::Transform*>(play.scene.Find(play.agent)->FindComponent(reflect::TypeOf<space3d::Transform>().name)->value.Get()); };
+    CHECK(std::fabs(rot()->rotation.y) < 20.f);
+    // 「向きはナビが回す」を切ると回さない。
+    c.rootTurnByNav = false;
+    rot()->rotation.y = 90;
+    play.Step(30);
+    CHECK(Near(rot()->rotation.y, 90));
+    // アニメーションが動かした分 (ここでは手で) は、道を保って読む。
+    rot()->position.z += 1;
+    play.Step(1);
+    a = FindNavWorld(play.scene)->FindAgent(play.agent);
+    CHECK(a && Near(a->view.position.z, rot()->position.z, 0.1f) && a->hasTarget);
+}
+
+RM_TEST(NavAnimatorPaceMatchesTheSpeed) {
+    CHECK(game_x_animation::PaceFor(2.f, 1.f) == 2.f);
+    CHECK(game_x_animation::PaceFor(0.5f, 1.f) == 0.5f);
+    CHECK(game_x_animation::PaceFor(10.f, 1.f) == 3.f);
+    CHECK(game_x_animation::PaceFor(0.2f, 1.f) == 0.25f);
+    CHECK(game_x_animation::PaceFor(0.f, 1.f) == 1.f && game_x_animation::PaceFor(2.f, 0.f) == 1.f);
+}
+
+// --- 段階 7: 自動のつなぎの線 ---------------------------------------------------------------------------
+RM_TEST(NavAutoLinksDropDownButNotUp) {
+    // 上の段 (y = 2。x -10 .. 0) と下の床 (y = 0。x 0 .. 10)。
+    NavInput in;
+    AddShape(in, space3d::Shape::Box, {10, 2, 10}, {-5, 1, 0});
+    AddShape(in, space3d::Shape::Plane, {1, 1, 1}, {5, 0, 0});
+    BakeOptions o = Options({-11, -1, -6}, {11, 5, 6});
+    NavMesh none;
+    CHECK(none.Load(BakeOk(in, o), nullptr));
+    CHECK(none.FindPath({-5, 2, 0}, {5, 0, 0}).status != NavPath::Status::Found);
+    o.autoDrop = 3;
+    const NavData d = BakeOk(in, o);
+    CHECK(!d.links.empty());
+    for (const NavLinkInput& l : d.links) CHECK((l.id & kAutoLinkBit) && !l.both);
+    NavMesh mesh;
+    CHECK(mesh.Load(d, nullptr));
+    CHECK(mesh.FindPath({-5, 2, 0}, {5, 0, 0}).status == NavPath::Status::Found);
+    CHECK(mesh.FindPath({5, 0, 0}, {-5, 2, 0}).status != NavPath::Status::Found);
+    o.autoDrop = 1;  // 段より低い: 作らない
+    CHECK(BakeOk(in, o).links.empty());
+}
+
+RM_TEST(NavAutoLinksJumpTheGap) {
+    NavInput in;  // 間 1.2 m の 2 枚の床
+    AddShape(in, space3d::Shape::Plane, {0.9f, 1, 1}, {-5.1f, 0, 0});
+    AddShape(in, space3d::Shape::Plane, {0.9f, 1, 1}, {5.1f, 0, 0});
+    BakeOptions o = Options({-11, -1, -6}, {11, 3, 6});
+    o.autoGap = 2;
+    const NavData d = BakeOk(in, o);
+    CHECK(!d.links.empty());
+    NavMesh mesh;
+    CHECK(mesh.Load(d, nullptr));
+    CHECK(mesh.FindPath({-5, 0, 0}, {5, 0, 0}).status == NavPath::Status::Found);
+    CHECK(mesh.FindPath({5, 0, 0}, {-5, 0, 0}).status == NavPath::Status::Found);
+    o.autoGap = 0.5f;  // すき間より短い: 作らない
+    CHECK(BakeOk(in, o).links.empty());
+}
+
+// --- 段階 7: 横から見る足場 -----------------------------------------------------------------------------
+namespace {
+
+std::vector<Vec2> Rect2(float x0, float y0, float x1, float y1) { return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}; }
+
+bool Has(const std::vector<SideStep>& path, SideMove move) {
+    for (const SideStep& s : path) {
+        if (s.move == move) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+RM_TEST(NavSideWalksJumpsAndFalls) {
+    // 床 (y 0 .. 1。x 0 .. 20、7 .. 9 は穴) と、右の高い足場 (x 13 .. 17、上が y 3)。
+    std::vector<std::vector<Vec2>> solids = {Rect2(0, 0, 7, 1), Rect2(9, 0, 20, 1), Rect2(13, 2, 17, 3)};
+    SideParams p;
+    p.radius = 0.3f, p.height = 1.f, p.jumpHeight = 2.5f, p.jumpDistance = 3.f, p.dropHeight = 6;
+    const SideGraph g = SideGraph::Build(solids, {0, -2}, {20, 8}, p);
+    CHECK(g.Nodes() > 20);
+    bool ok = false;
+    const int left = g.Nearest({1, 1}), right = g.Nearest({11, 1}), up = g.Nearest({15, 3});
+    CHECK(Near(g.Node(left).y, 1, 0.01f) && Near(g.Node(up).y, 3, 0.01f));
+    // 穴を跳び越える。
+    const std::vector<SideStep> across = g.FindPath(left, right, &ok);
+    CHECK(ok && Has(across, SideMove::Jump));
+    // 上の足場へは跳び上がる。下りは落ちるか跳ぶ。
+    const std::vector<SideStep> climb = g.FindPath(right, up, &ok);
+    CHECK(ok && Has(climb, SideMove::Jump));
+    const std::vector<SideStep> down = g.FindPath(up, right, &ok);
+    CHECK(ok && (Has(down, SideMove::Fall) || Has(down, SideMove::Jump)));
+    // 跳べる高さより高い足場へは行けない (下りはできる)。
+    p.jumpHeight = 1.f;
+    const SideGraph low = SideGraph::Build(solids, {0, -2}, {20, 8}, p);
+    low.FindPath(low.Nearest({11, 1}), low.Nearest({15, 3}), &ok);
+    CHECK(!ok);
+    low.FindPath(low.Nearest({15, 3}), low.Nearest({11, 1}), &ok);
+    CHECK(ok);
+}
+
+RM_TEST(NavSideNeedsHeadroomAndKeepsFromWalls) {
+    // 天井の低い通り道 (高さ 0.75) は、背 1 の体は通れない。
+    std::vector<std::vector<Vec2>> solids = {Rect2(0, 0, 12, 1), Rect2(5, 1.75f, 7, 8)};
+    SideParams p;
+    p.jumpHeight = 1, p.jumpDistance = 1;
+    const SideGraph g = SideGraph::Build(solids, {0, 0}, {12, 8}, p);
+    bool ok = true;
+    g.FindPath(g.Nearest({1, 1}), g.Nearest({10, 1}), &ok);
+    CHECK(!ok);
+    p.height = 0.5f;
+    const SideGraph small = SideGraph::Build(solids, {0, 0}, {12, 8}, p);
+    small.FindPath(small.Nearest({1, 1}), small.Nearest({10, 1}), &ok);
+    CHECK(ok);
+    CHECK(Near(SideArc({0, 0}, {2, 0}, 1, 0.5f).y, 1));
 }

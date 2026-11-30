@@ -245,6 +245,43 @@ bool NavMesh::LoadLayers(const NavData& data, std::string* error) {
 
 bool NavMesh::HasObstacles() const { return impl_->tileCache != nullptr; }
 
+bool NavMesh::Stream(const NavData& data, std::span<const Center> centers, float radius) {
+    if (!impl_->mesh || impl_->tileCache || !(data.tileSize > 0)) return false;
+    dtNavMesh* mesh = impl_->mesh.get();
+    bool changed = false;
+    for (const NavTile& t : data.tiles) {
+        if (t.data.empty()) continue;
+        const float x0 = data.bounds.min.x + static_cast<float>(t.x) * data.tileSize, z0 = data.bounds.min.z + static_cast<float>(t.z) * data.tileSize;
+        bool want = false, keep = false;  // 中に入った / まだ外さない (半径の 1.25 倍)
+        for (const Center& c : centers) {
+            const float r = c.radius > 0 ? c.radius : radius;
+            const float dx = std::max({x0 - c.at.x, 0.f, c.at.x - (x0 + data.tileSize)}), dz = std::max({z0 - c.at.z, 0.f, c.at.z - (z0 + data.tileSize)});
+            const float d = std::sqrt(dx * dx + dz * dz);
+            want = want || d <= r;
+            keep = keep || d <= r * 1.25f;
+        }
+        const dtTileRef ref = mesh->getTileRefAt(t.x, t.z, 0);
+        if (!ref && want) {
+            auto* copy = static_cast<unsigned char*>(dtAlloc(static_cast<int>(t.data.size()), DT_ALLOC_PERM));
+            if (!copy) continue;
+            std::memcpy(copy, t.data.data(), t.data.size());
+            if (dtStatusFailed(mesh->addTile(copy, static_cast<int>(t.data.size()), DT_TILE_FREE_DATA, 0, nullptr))) {
+                dtFree(copy);
+                continue;
+            }
+            changed = true;
+        } else if (ref && !keep) {
+            mesh->removeTile(ref, nullptr, nullptr);
+            changed = true;
+        }
+    }
+    if (changed) {
+        impl_->Count();
+        impl_->ApplyBlocking();
+    }
+    return changed;
+}
+
 uint32_t NavMesh::AddObstacle(const Obstacle& o) {
     if (!impl_->tileCache) return 0;
     const float r = impl_->agentRadius;

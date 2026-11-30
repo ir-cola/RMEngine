@@ -3,7 +3,10 @@
 
 #include "Test.h"
 
+#include "base/Version.h"
 #include "core/RuntimeRegistry.h"
+#include "platform/Shell.h"
+#include "rm_engine/game_production/runtime/SceneFile.h"
 #include "core/paint/Runs.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -23,6 +26,8 @@
 #include "rm_engine/tilemap_x_navigation/runtime/Register.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <set>
 #include <string>
 
@@ -172,7 +177,9 @@ Scene Flat() {
     s.SetSettingTypes({&reflect::TypeOf<NavSettings>()});
     s.SetComponentTypes({&reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<NavMeshVolume2D>(), &reflect::TypeOf<NavArea>(),
                          &reflect::TypeOf<NavGeometry>(), &reflect::TypeOf<game_x_navigation::NavAgent>(), &reflect::TypeOf<NavGridAgent>(), &reflect::TypeOf<physics::Collider2D>(),
-                         &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>()});
+                         &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(),
+                         &reflect::TypeOf<NavLink>(), &reflect::TypeOf<NavObstacle>(),
+                         &reflect::TypeOf<NavSideVolume>(), &reflect::TypeOf<NavSideAgent>()});
     return s;
 }
 
@@ -275,9 +282,7 @@ struct Play2D {
         const auto v = FindVolume(scene, worlds, volume);
         NavInput in;
         CollectInput(scene, worlds, *v, Sources(reg), &assets, {}, in);
-        BakeOptions o;
-        o.bounds = v->bounds;
-        o.agent = AgentFor(scene.Setting<NavSettings>()->agentTypes.front(), true);
+        const BakeOptions o = BakeOptionsOf(*v, scene.Setting<NavSettings>()->agentTypes.front());
         NavData d;
         CHECK((Bake(in, o, {}, nullptr, d, nullptr)));
         return d;
@@ -490,4 +495,205 @@ RM_TEST(Nav2DDoorClosesWithoutRebaking) {
     NavWorldOf(play.scene).SetDestination(agent, ToNav({13, 4}));
     play.Step(60 * 8);
     CHECK(Near(play.At(agent).x, 13, 0.3f));
+}
+
+// --- 段階 7: ゲームの中の焼き直し・遠い区画・群れのスレッド -------------------------------------------
+namespace {
+
+// 焼き直しが始まって終わり、差し替わるまで刻む。
+void WaitRebake(Play2D& play) {
+    for (int i = 0; i < 600; ++i) {
+        play.Step(1);
+        NavWorld& w = NavWorldOf(play.scene);
+        w.WaitForRebakes();
+        if (!w.Rebaking()) break;
+    }
+    play.Step(2);
+}
+
+}  // namespace
+
+RM_TEST(NavRuntimeBakeFromNothingAndAfterAChange) {
+    Play2D play;  // (焼かない: 焼いた物が無い)
+    Get<NavMeshVolume2D>(play.scene, play.volume).runtimeBake = true;
+    const int agent = Put(play.scene, "敵", {2, 2});
+    AddTo<game_x_navigation::NavAgent>(play.scene, agent).speed = 6;
+    play.Step(1);
+    WaitRebake(play);
+    NavWorld& w = NavWorldOf(play.scene);
+    CHECK(w.Meshes().size() == 1 && !w.Meshes()[0].mesh->Empty());
+    w.SetDestination(agent, ToNav({13, 4}));
+    play.Step(60 * 8);
+    CHECK(Near(play.At(agent).x, 13, 0.3f));
+    // 通り道 (壁の上の y 8 .. 10) をふさぐ壁を足すと、焼き直して渡れなくなる。
+    const int block = Put(play.scene, "塞ぐ壁", {8.5f, 9});
+    AddTo<physics::Collider2D>(play.scene, block).size = {1, 2.4f};
+    play.Step(20);
+    WaitRebake(play);
+    const navigation::NavPath path = w.Meshes()[0].mesh->FindPath(ToNav({13, 4}), ToNav({2, 2}));
+    CHECK(path.status == navigation::NavPath::Status::Partial);
+    // スクリプトから (版 4)。
+    const auto* api = static_cast<const RmNavApi4*>(ScriptNavPart4().table);
+    game_production::ScriptWorld sw;
+    sw.scene = &play.scene;
+    CHECK(api->rebake(&sw, 0) == 1 && api->isRebaking(&sw) == 1);
+    WaitRebake(play);
+    CHECK(api->isRebaking(&sw) == 0);
+}
+
+RM_TEST(NavStreamUnloadsFarTiles) {
+    NavInput in;  // 60 x 12 の床
+    in.AddTriangle({0, 0, 0}, {0, 0, 12}, {60, 0, 12}, kAreaNormal);
+    in.AddTriangle({0, 0, 0}, {60, 0, 12}, {60, 0, 0}, kAreaNormal);
+    BakeOptions o;
+    o.bounds = {{0, -1, 0}, {60, 2, 12}};
+    o.agent.cellSize = 0.1f;
+    o.agent.cellHeight = 0.05f;
+    NavData d;
+    CHECK(Bake(in, o, {}, nullptr, d, nullptr));
+    NavMesh mesh;
+    CHECK(mesh.Load(d, nullptr));
+    const size_t all = mesh.Tiles();
+    CHECK(all >= 8);
+    const NavMesh::Center here[] = {{{2, 0, 6}, 0}};
+    CHECK(mesh.Stream(d, here, 8));
+    CHECK(mesh.Tiles() < all && mesh.Tiles() >= 1);
+    CHECK(mesh.FindPath({2, 0, 6}, {58, 0, 6}).status != NavPath::Status::Found);
+    const NavMesh::Center both[] = {{{2, 0, 6}, 0}, {{58, 0, 6}, 60}};
+    CHECK(mesh.Stream(d, both, 8));
+    CHECK(mesh.Tiles() == all);
+    CHECK(mesh.FindPath({2, 0, 6}, {58, 0, 6}).status == NavPath::Status::Found);
+}
+
+RM_TEST(NavCrowdOnAThreadArrivesLikeOnTheMainThread) {
+    for (const bool threaded : {false, true}) {
+        Play2D play;
+        play.scene.Setting<NavSettings>()->crowdThreadFrom = threaded ? 1 : 0;
+        play.BakeIt();
+        std::vector<int> agents;
+        for (int i = 0; i < 6; ++i) {
+            agents.push_back(Put(play.scene, "敵", {1.5f + static_cast<float>(i), 1.5f}));
+            game_x_navigation::NavAgent& c = AddTo<game_x_navigation::NavAgent>(play.scene, agents.back());
+            c.speed = 5;
+            c.stoppingDistance = 0.4f;  // (隣の者に押されて、ぴったりには寄れないことがある)
+        }
+        play.Step(1);
+        for (size_t i = 0; i < agents.size(); ++i) NavWorldOf(play.scene).SetDestination(agents[i], ToNav({13.5f, 2.5f + static_cast<float>(i)}));
+        play.Step(60 * 10);
+        CHECK(play.Count(kNavArrivedEvent) == 6);
+    }
+}
+
+// --- 段階 7: 2D の線と障害物・自動のつなぎの線 ------------------------------------------------------------
+RM_TEST(Nav2DLinkJumpsAcrossTheWall) {
+    Play2D play;
+    const int link = Put(play.scene, "線", {6.5f, 2});
+    NavLink& l = AddTo<NavLink>(play.scene, link);
+    l.end = {4, 0, 0};  // (2D の終わりは X と Y)
+    l.move = NavLinkMove::Jump;
+    play.BakeIt();
+    const int agent = Put(play.scene, "敵", {2, 2});
+    AddTo<game_x_navigation::NavAgent>(play.scene, agent).speed = 4;
+    play.Step(1);
+    NavWorldOf(play.scene).SetDestination(agent, ToNav({13, 2}));
+    float highest = 0;
+    for (int i = 0; i < 60 * 6; ++i) {
+        play.Step(1);
+        highest = std::max(highest, play.At(agent).y);
+    }
+    CHECK(Near(play.At(agent).x, 13, 0.4f));
+    CHECK(highest > 2.5f && highest < 4.f);  // 壁 (y 0 .. 8) を回らずに、線を跳んで (画面の上へ弧)
+}
+
+RM_TEST(Nav2DObstacleCutsAHole) {
+    Play2D play;
+    Get<NavMeshVolume2D>(play.scene, play.volume).obstacles = true;
+    play.BakeIt();
+    const int block = Put(play.scene, "置いた岩", {8.5f, 9});
+    NavObstacle& o = AddTo<NavObstacle>(play.scene, block);
+    o.size = {1, 2.4f, 1};
+    o.stillTime = 0.1f;
+    play.Step(60);
+    NavWorld& w = NavWorldOf(play.scene);
+    CHECK(w.Meshes()[0].mesh->FindPath(ToNav({2, 2}), ToNav({13, 4})).status == navigation::NavPath::Status::Partial);
+}
+
+RM_TEST(NavSideAgentJumpsUpToThePlatform) {
+    Play2D play;
+    Scene& sc = play.scene;
+    // 床と高い足場をコライダーで (タイルの地図とは別の所)。
+    auto box = [&](Vec2 at, Vec2 size) {
+        const int id = Put(sc, "固い", at);
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1});
+    box({115, 2.5f}, {4, 1});
+    const int vol = Put(sc, "横", {110, 4});
+    NavSideVolume& v = AddTo<NavSideVolume>(sc, vol);
+    v.size = {20, 8};
+    const int agent = Put(sc, "忍者", {102, 1.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    const auto* api = static_cast<const RmNavApi3*>(ScriptNavPart3().table);
+    game_production::ScriptWorld sw;
+    sw.scene = &sc;
+    const float to[3] = {115, 3, 0};
+    CHECK(api->v2.v1.setDestination(&sw, static_cast<uint64_t>(agent), to) == 1);
+    play.Step(60 * 6);
+    CHECK(Near(play.At(agent).x, 115, 0.3f) && Near(play.At(agent).y, 3.5f, 0.05f));
+    CHECK(play.Count(kNavArrivedEvent) == 1 && play.Count(kNavJumpEvent) >= 1);
+    RmNavAgentState st{};
+    CHECK(api->v2.v1.state(&sw, static_cast<uint64_t>(agent), &st) == 1 && st.arrived == 1);
+}
+
+// 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。
+RM_TEST(NavTemplate2DIsBaked) {
+    const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
+                                       L"templates" / L"nav_2d" / L"Assets";
+    std::string why;
+    const auto text = platform::ReadFileBytes(root / L"Scenes" / L"Main.rmscene", &why);
+    CHECK(text.has_value());
+    if (!text) return;
+    const auto doc = game_production::ReadSceneFile(*text, &why);
+    CHECK(doc.has_value());
+    if (!doc) return;
+    Scene s = Flat();
+    s.Load(*doc);
+    RuntimeRegistry reg;
+    navigation_x_physics::RegisterRuntime(reg);
+    const auto sources = Sources(reg);
+    const Worlds worlds = WorldsOf(s);
+    const auto vols = Volumes(s, worlds);
+    CHECK(vols.size() == 1);
+    if (vols.size() != 1) return;
+    const NavAgentType& type = *FindAgentType(*s.Setting<NavSettings>(), vols[0].volume.agentType);
+    const std::string print = FingerprintText(Fingerprint(s, worlds, vols[0], type, sources, nullptr));
+    const std::filesystem::path file = root / L"Navigation" / L"2D.rmnav";
+    char* rebake = nullptr;
+    size_t len = 0;
+    if (_dupenv_s(&rebake, &len, "RM_REBAKE_NAV_TEMPLATE") == 0 && rebake) {
+        free(rebake);
+        NavInput in;
+        CHECK(CollectInput(s, worlds, vols[0], sources, nullptr, {}, in));
+        NavData d;
+        CHECK(Bake(in, BakeOptionsOf(vols[0], type), {}, nullptr, d, nullptr));
+        NavFileHead h;
+        h.engine = kEngineVersion;
+        h.agentType = type.id;
+        h.agentName = type.name;
+        h.fingerprint = print;
+        CHECK(platform::WriteFileAtomic(file, WriteNavFile(d, h), &why));
+    }
+    const auto bytes = platform::ReadFileBytes(file, &why);
+    CHECK(bytes.has_value());
+    if (!bytes) return;
+    NavFileHead head;
+    const auto data = ReadNavFile(*bytes, &head, &why);
+    CHECK(data.has_value() && !data->tiles.empty());
+    CHECK(head.fingerprint == print);
+    CHECK(vols[0].volume.baked.guid == "9d4a1c6e2b8f4a7d9c3e5f1b0a6d8e42");
+    // 敵の所からプレイヤーまで道がある。
+    NavMesh mesh;
+    CHECK(mesh.Load(*data, nullptr));
+    CHECK(mesh.FindPath(ToNav({14, 8.5f}), ToNav({2, 2})).status == NavPath::Status::Found);
 }

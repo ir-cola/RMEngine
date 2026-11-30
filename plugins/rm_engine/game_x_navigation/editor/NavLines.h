@@ -26,8 +26,12 @@ void AreaLines(const game_production::Scene& scene, const Worlds& worlds, std::s
 void AgentLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out,
                 bool flat = false);
 // つなぎの線 (弧と向きの矢印。使えない線は薄く) と、ナビの障害物の形。
-void LinkLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out);
-void ObstacleLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out);
+void LinkLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out,
+               bool flat = false);
+void ObstacleLines(const game_production::Scene& scene, const Worlds& worlds, std::span<const int> selection, bool all, game_production::DebugDraw& out,
+                   bool flat = false);
+// 横から見るナビの足場の線 (ナビの空間)。歩く: 実線、跳ぶ: 弧、落ちる: 縦。足場の組ごとの一番短い 1 本だけ。
+void SideLines(const navigation::SideGraph& g, game_production::DebugDraw& out);
 // ナビの空間の線を、2D のシーンビューの線 (平面の x, y) にして足す。
 void AddFlatLines(const game_production::DebugDraw& nav, game_production::DebugDraw& out);
 // 口 scene_lines (hostLines) の中身。

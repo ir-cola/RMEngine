@@ -3,6 +3,72 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.60",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "新しい見本「ナビの見本 (2D)」と、ナビゲーションのヘルプのページ",
+          "en": "A new \"Navigation sample (2D)\" project and a Navigation help page"
+        },
+        {
+          "ja": "書き出すときに、焼いていない・古いナビメッシュがあると知らせます (書き出しは止めません)",
+          "en": "Exporting now warns about navmeshes that aren't baked or are out of date (the export still continues)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.59",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "横スクロール用の「横から見るナビ」: タイルとコライダーから足場を作り、「横の動く者」が歩く・跳ぶ・落ちるで行き先へ。「ナビ」タブで足場と跳ぶ線を見て経路を試せます",
+          "en": "Side-view navigation for platformers: platforms are built from tiles and colliders, and side agents walk, jump and drop to their destination. The Navigation tab shows the platforms and jumps and can test paths"
+        }
+      ]
+    },
+    {
+      "version": "0.0.58",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D でも「つなぎの線」(歩く・跳ぶ・スクリプト) と、止まると穴をあける「ナビの障害物」が使えます",
+          "en": "Nav links (walk, jump, script) and Nav obstacles that cut a hole when they stop now work in 2D too"
+        },
+        {
+          "ja": "3D のナビメッシュに「自動のつなぎの線」: 焼くときに飛び降りる段差と跳び越えるすき間を見つけて線を作ります",
+          "en": "3D navmeshes gain \"Automatic links\": baking finds ledges to drop off and gaps to jump and makes links for them"
+        }
+      ]
+    },
+    {
+      "version": "0.0.57",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "ナビメッシュをゲームの中で焼き直せるように (範囲の「ゲームの中で焼き直す」と rm::Nav::Rebake): 壁を壊したり地図を作ったりしても、裏で変わった区画だけ焼いて差し替えます",
+          "en": "The navmesh can now be rebaked in the game (\"Rebake in the game\" on a volume, or rm::Nav::Rebake): break walls or build maps, and only the changed tiles are baked in the background and swapped in"
+        },
+        {
+          "ja": "広いマップでは「遠い区画を捨てる半径」で、動く者と「ナビの中心」のまわりだけを残せます。動く者が多いときは群れの計算を裏のスレッドで",
+          "en": "On large maps, \"Unload tiles farther than\" keeps only the tiles around agents and \"Nav center\" objects. With many agents, the crowd is computed on a background thread"
+        }
+      ]
+    },
+    {
+      "version": "0.0.56",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "ナビの動く者に「ルートモーションで歩く」: ナビは道と欲しい速さだけを出し、アニメーションのクリップの動きで歩きます (歩き始めで飛びません)",
+          "en": "Nav agents can now walk with root motion: navigation only gives the path and wanted speed, and the animation clip moves the body (no jump when starting to walk)"
+        },
+        {
+          "ja": "アニメーターに「速さを合わせる」: 実際に動いた速さに合わせて再生の速さを変え、足がすべるのを減らします",
+          "en": "The Animator gains \"Match speed\": playback speed follows how fast the entity actually moves, so feet slide less"
+        }
+      ]
+    },
+    {
       "version": "0.0.55",
       "date": "2026-11-29",
       "items": [
