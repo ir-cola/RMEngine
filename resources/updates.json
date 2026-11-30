@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.68",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "新しいテーマパック「マイカラーテーマパック」: 色を全部自分で決めるテーマ。使っている間だけ、Hub のオプションの「色のテーマ」の下に「色を決める…」が出て、メインカラー・選択カラー・選択不可カラーなど、すべての色を R G B (0〜255) で決められます (すぐ反映・自動で保存)",
+          "en": "New theme pack \"My Color Theme Pack\": a theme whose colors you choose yourself. While it is in use, \"Choose colors…\" appears under \"Color theme\" in the Hub's options, where every color (main, selection, disabled and more) can be set as R G B (0–255). Changes apply right away and are saved automatically"
+        }
+      ]
+    },
+    {
       "version": "0.0.67",
       "date": "2026-11-30",
       "items": [
