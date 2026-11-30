@@ -37,10 +37,12 @@ std::vector<Vec3> Scaled(const space3d::MeshData& m, Vec3 s) {
     return out;
 }
 
-void ColliderPrint(const game_production::Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess*, navigation::Hasher& h) {
+void ColliderPrint(const game_production::Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess*,
+                   const std::unordered_set<int>& skip, navigation::Hasher& h) {
     const std::string collider = reflect::TypeOf<physics::Collider>().name, body = reflect::TypeOf<physics::Rigidbody>().name,
                       character = reflect::TypeOf<physics::Character>().name;
     for (const SceneEntity& e : scene.Entities()) {
+        if (skip.contains(e.data.id)) continue;  // (焼かない物: 動く剛体・キャラクターなど)
         if (!e.FindComponent(collider) && !e.FindComponent(body) && !e.FindComponent(character)) continue;
         // (コライダーの形が「メッシュ」なら、同じエンティティのメッシュの部品も形になる: 全部の部品を)
         for (const Component& c : e.components) game_x_navigation::HashComponent(h, e, c, worlds);
@@ -63,9 +65,10 @@ bool CharacterBody(const game_production::Scene& scene, int entity, game_x_navig
 }
 
 void Collider2DPrint(const game_production::Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess*,
-                     navigation::Hasher& h) {
+                     const std::unordered_set<int>& skip, navigation::Hasher& h) {
     const std::string collider = reflect::TypeOf<physics::Collider2D>().name, body = reflect::TypeOf<physics::Rigidbody>().name;
     for (const SceneEntity& e : scene.Entities()) {
+        if (skip.contains(e.data.id)) continue;
         if (!e.FindComponent(collider)) continue;
         for (const Component& c : e.components) {
             if (c.type == collider || c.type == body) game_x_navigation::HashComponent(h, e, c, worlds);

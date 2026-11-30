@@ -63,9 +63,10 @@ bool Near(const Local& l, const space3d::Mat4& world, const navigation::NavBound
 }
 
 void MeshPrint(const game_production::Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess* assets,
-               navigation::Hasher& h) {
+               const std::unordered_set<int>& skip, navigation::Hasher& h) {
     const std::string type = reflect::TypeOf<MeshRenderer>().name;
     for (const SceneEntity& e : scene.Entities()) {
+        if (skip.contains(e.data.id)) continue;  // (焼かない物: 動く者の体など)
         const Component* c = e.FindComponent(type);
         if (!c || !c->Known()) continue;
         game_x_navigation::HashComponent(h, e, *c, worlds);

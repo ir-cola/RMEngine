@@ -1350,7 +1350,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     };
     std::vector<Holds> holds;
     auto emitCasters = [&](const std::vector<uint32_t>& list) {
-        for (const uint32_t i : list) Emit(items_[i].mesh, 0, items_[i].mesh->indexCount, AddDraw(items_[i].thing, white, items_[i].bones), nullptr);
+        for (const uint32_t i : list) Emit(items_[i].mesh, 0, items_[i].mesh->indexCount, AddDraw(items_[i].thing, white, items_[i].bones, items_[i].deform), nullptr);
     };
     auto planMap = [&](ShadowMaps& maps, uint32_t tile, const Mat4& lightViewProj, const std::vector<uint32_t>& drawn) {
         const Frustum view = FrustumOf(lightViewProj);

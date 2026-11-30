@@ -10,6 +10,7 @@
 #include <limits>
 #include <numbers>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace rm::game_x_navigation {
 
@@ -578,12 +579,19 @@ uint64_t Fingerprint(const Scene& scene, const Worlds& worlds, const NavVolume& 
     h.Int(volume.volume.obstacles ? 1 : 0);
     if (volume.volume.autoLinks && !volume.flat) h.Float(volume.volume.autoDrop), h.Float(volume.volume.autoGap), h.Int(7);
     // (口ごとに別に数え、名前の順に混ぜる: プラグインを読んだ順・何も読まなかった口に左右されない)
+    // 焼かない物 (CollectInput と同じ決まり) は指紋に入れない: 動く者・剛体・キャラクターが動いても、
+    // 光や UI を足しても「古い」にならない (前は全部のエンティティの id と、動く物の位置まで入れていた)。
+    const std::unordered_map<int, Rule> rules = RulesOf(scene, sources);
+    std::unordered_set<int> skip;
+    for (const auto& [id, r] : rules) {
+        if (r.skip) skip.insert(id);
+    }
     std::vector<std::pair<std::string, uint64_t>> parts;
     const uint64_t nothing = navigation::Hasher{}.Value();
     for (const NavSourceInfo* s : sources) {
         if (!SourceOn(*s, volume) || !s->fingerprint) continue;
         navigation::Hasher sub;
-        s->fingerprint(scene, worlds, assets, sub);
+        s->fingerprint(scene, worlds, assets, skip, sub);
         if (sub.Value() != nothing) parts.push_back({s->id ? s->id : "", sub.Value()});
     }
     std::sort(parts.begin(), parts.end());
@@ -593,10 +601,18 @@ uint64_t Fingerprint(const Scene& scene, const Worlds& worlds, const NavVolume& 
     }
     const std::string geometry = reflect::TypeOf<NavGeometry>().name, area = reflect::TypeOf<NavArea>().name, link = reflect::TypeOf<NavLink>().name;
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
-        h.Int(t.entity->data.id);
-        h.Int(t.activeInHierarchy ? 1 : 0);
+        const int id = t.entity->data.id;
+        // 焼く物のエリアの扱い (「中の物にも」で親から受け継ぐ分も)。
+        if (const auto r = rules.find(id); r != rules.end() && !r->second.skip && r->second.mode) {
+            h.Int(id);
+            h.Int(static_cast<int64_t>(*r->second.mode));
+            h.Int(r->second.code);
+        }
+        // (エリアとつなぎの線は、切ってある物を焼かない)
+        const bool active = t.activeInHierarchy;
         for (const Component& c : t.entity->components) {
-            if (c.type == geometry) HashComponent(h, *t.entity, c, worlds);
+            if (c.type == geometry && !skip.contains(id)) HashComponent(h, *t.entity, c, worlds);
+            if (!active) continue;
             // (扉の「閉じている」と線の「使える」はゲームの中で変える物: 焼き直しは要らないので指紋に入れない)
             if (c.type == area && c.Known()) {
                 NavArea copy = *static_cast<const NavArea*>(c.value.Get());

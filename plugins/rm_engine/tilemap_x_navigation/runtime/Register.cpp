@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -136,13 +137,25 @@ void HashTiles(const Scene& scene, const game_x_navigation::Worlds& worlds, navi
     }
 }
 
-void TilePrint(const Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess* assets, navigation::Hasher& h) {
+void TilePrint(const Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess* assets,
+               const std::unordered_set<int>& skip, navigation::Hasher& h) {
+    (void)skip;  // (タイルの層は動かない: 焼かない物の決まりは層の「当たり」と有効で見ている)
     HashTiles(scene, worlds, h);
     std::set<std::string> done;
     for (const game_production::TreeEntry& t : scene.TreeOrder()) {
         const game_x_tilemap::TileLayer* l = game_x_tilemap::LayerOf(scene, t.entity->data.id);
         if (!l || !done.insert(l->tileset.guid).second) continue;
-        if (const auto bytes = Bytes(assets, l->tileset)) h.Text(*bytes);
+        // タイルセットのファイルの日付と大きさ (指紋は UI スレッドで何度も作るので、中身は読まない)。
+        // ディスクに無い (書き出したゲーム) ときだけ中身。
+        if (const auto file = assets && assets->file && !l->tileset.Empty() ? assets->file(l->tileset) : std::filesystem::path{}; !file.empty()) {
+            std::error_code ec;
+            const auto time = std::filesystem::last_write_time(file, ec);
+            h.Int(ec ? 0 : static_cast<int64_t>(time.time_since_epoch().count()));
+            const auto size = std::filesystem::file_size(file, ec);
+            h.Int(ec ? 0 : static_cast<int64_t>(size));
+        } else if (const auto bytes = Bytes(assets, l->tileset)) {
+            h.Text(*bytes);
+        }
     }
 }
 

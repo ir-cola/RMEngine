@@ -16,6 +16,7 @@
 #include <chrono>
 #include <ctime>
 #include <format>
+#include <functional>
 #include <cmath>
 
 namespace rm::editor {
@@ -883,6 +884,9 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
         return actions;
     };
 
+    // 一覧を変える操作 (消す・新しいフォルダ・名前を変える・移す) は、このフレームの終わりにまとめてする。
+    // entries は一覧の中を指しているので、途中で変えると残りのタイルが消えた一覧を読んでしまう。
+    std::function<void()> later;
     const bool inputWas = c.InputEnabled();
     if (grid_.menu.open) c.SetInputEnabled(false);
     if (c.MousePressed() || c.MousePressed(ui::Mouse::Right)) grid_.keys = c.IsHovered(view);
@@ -902,7 +906,7 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
             // メニューのショートカット (F2、Delete、Ctrl+Shift+N)。
             for (const w::Action& a : menuFor()) {
                 if (a.key != ui::Key::None && a.enabled && a.run && c.KeyPressed(a.key, a.ctrl, a.shift)) {
-                    a.run();
+                    later = a.run;
                     break;
                 }
             }
@@ -948,7 +952,7 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
             if (b.clicked && !grid_.dragging) OpenFolder(parentGuid);
             if (w::DraggedThing()) {
                 if (const w::DragThing* t = w::DropTarget(c, tile, [&](const w::DragThing& d) { return d.kind == "asset" && CanMoveInto(d.values, parentGuid); })) {
-                    MoveInto(t->values, parentGuid);
+                    later = [this, values = t->values, to = parentGuid] { MoveInto(values, to); };
                 }
             }
             continue;
@@ -1065,7 +1069,7 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
         // フォルダーへ落とす (並びのタイルでも、左の木からでも)。
         if (e.folder && w::DraggedThing()) {
             if (const w::DragThing* t = w::DropTarget(c, tile, [&](const w::DragThing& d) { return d.kind == "asset" && CanMoveInto(d.values, guid); })) {
-                MoveInto(t->values, guid);
+                later = [this, values = t->values, to = guid] { MoveInto(values, to); };
             }
         }
         // 名前 (2 行まで)、またはその場で名前を変える欄。
@@ -1086,7 +1090,9 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
             } else if (enter || c.Focused() != fid) {
                 if (enter) c.ClearFocus();
                 grid_.renaming.clear();
-                if (!grid_.renameText.empty() && grid_.renameText != asset::FileNameOf(e.path)) Report(lib_.Rename(guid, grid_.renameText));
+                if (!grid_.renameText.empty() && grid_.renameText != asset::FileNameOf(e.path)) {
+                    later = [this, guid, text = grid_.renameText] { Report(lib_.Rename(guid, text)); };
+                }
             }
         } else {
             c.PushClip(name);
@@ -1176,6 +1182,10 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
     }
 
     c.SetInputEnabled(inputWas);
+    if (later) {
+        later();
+        c.RequestRedraw();
+    }
     w::ActionMenu(c, grid_.menu, grid_.menuActions);
 }
 

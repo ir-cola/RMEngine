@@ -6,14 +6,14 @@
 
 ## 先に直したいもの
 
-- [重大] game_x_particles/runtime/ParticleDraw.cpp:81-84 「始めから出す」を外して fx.Emit(30) (説明書どおり) で粒が出ない。
-- [重大] src/editor/assets/AssetPanel.cpp:826 アセットのパネルの描画中に Delete・Ctrl+Shift+N・名前変更・ドロップをすると、解放済みの一覧を読む (化ける・落ちる)。
-- [重大・既知] game_x_animation_tab/editor/AnimationTab.cpp:466-474 「＋ レイヤー」で落ちる。
-- [重大・既知] ナビの指紋に動く物と全エンティティの id が入る → Play で「古い」、ゲームの中の焼き直しが 0.25 秒ごとに走ってカクつく。
-- [中] game_production/editor/GameSoftware.cpp:462 Play 中に保存すると Play 中だけの設定がファイルに残る。
+- [重大] game_x_particles/runtime/ParticleDraw.cpp:81-84 「始めから出す」を外して fx.Emit(30) (説明書どおり) で粒が出ない。 → 0.0.69 で直した。
+- [重大] src/editor/assets/AssetPanel.cpp:826 アセットのパネルの描画中に Delete・Ctrl+Shift+N・名前変更・ドロップをすると、解放済みの一覧を読む (化ける・落ちる)。 → 0.0.69 で直した。
+- [重大・既知] game_x_animation_tab/editor/AnimationTab.cpp:466-474 「＋ レイヤー」で落ちる。 → 0.0.69 で直した。
+- [重大・既知] ナビの指紋に動く物と全エンティティの id が入る → Play で「古い」、ゲームの中の焼き直しが 0.25 秒ごとに走ってカクつく。 → 0.0.69 で直した。
+- [中] game_production/editor/GameSoftware.cpp:462 Play 中に保存すると Play 中だけの設定がファイルに残る。 → 0.0.69 で直した。
 - [中・既知] src/core/UndoHistory.cpp セーブポイントが無く、Undo で戻しても未保存のまま。
 - [中・既知] src/core/asset/AssetFiles.cpp:229 と src/platform/Shell.cpp:169 区切りの混ざったパス → サブフォルダの物はシーンもアセットも消せない。
-- [中] space3d/runtime/Renderer3D.cpp:1353 骨で動くモデルの影が T ポーズのまま。
+- [中] space3d/runtime/Renderer3D.cpp:1353 骨で動くモデルの影が T ポーズのまま。 → 0.0.69 で直した。
 
 ## src/core
 [中・既知の原因] core/UndoHistory.cpp:183,195,153-154 Undo/Redo/合流 (NoOp pop も) が必ず Modified() → EditorScreen.cpp:324 で SetDirty(true) のみ。保存位置の記録が無い。直し: 保存時点の通し番号を持ち AtSavePoint で dirty を決める。保存位置のエントリーには合流させない。

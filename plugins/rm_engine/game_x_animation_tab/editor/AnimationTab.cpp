@@ -217,6 +217,7 @@ public:
             controller_.reset();
             texts_.clear();
             layer_ = 0;
+            pendingLayer_ = 0;
         }
         Load(host);
         if (!controller_) {
@@ -224,6 +225,10 @@ public:
             return;
         }
         const AnimController& ctl = *controller_;
+        if (pendingLayer_ != 0) {
+            layer_ = pendingLayer_;  // (前のフレームで足したレイヤー)
+            pendingLayer_ = 0;
+        }
         layer_ = std::min(layer_, ctl.layers.size());
         entity_ = target->entity;
 
@@ -463,7 +468,10 @@ private:
                 l.name = std::format("Layer{}", a.layers.size() + 1);
                 a.layers.push_back(l);
             });
-            layer_ = ctl.layers.size() + 1;
+            // 足したレイヤーは次のフレームで読み直した ctl に入る。このフレームの ctl はまだ前の中身なので、
+            // 今のタブを移すのは次のフレームの始め (ここで layer_ を変えると、この後の ctl.layers[layer_ - 1] が外を読む)。
+            pendingLayer_ = ctl.layers.size() + 1;
+            c.RequestRedraw();
         }
         y += kRow + 8;
         if (layer_ == 0) {
@@ -1041,6 +1049,7 @@ private:
     std::map<std::string, std::string> texts_;  // 数の欄の打っている文字
     std::map<std::string, Vec2> markers_;       // 混ぜる図の試す印 (レイヤー/状態ごと)
     size_t layer_ = 0;                          // 今のタブ (0: 体)
+    size_t pendingLayer_ = 0;                   // 次のフレームで移るタブ (レイヤーを足したとき。0: なし)
     int entity_ = 0;
     float content_ = 400;  // 前のフレームの中身の高さ (スクロール)
     w::Popup popup_;

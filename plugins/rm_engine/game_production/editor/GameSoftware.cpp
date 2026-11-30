@@ -459,7 +459,8 @@ public:
                                reflect::Equals(reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportDefaults) && exportUnknowns_.Empty();
         if (!hadData_ && untouched && scene_.Empty()) return false;
         gave_ = true;
-        data.Set("settings", reflect::Save(settings_, &unknowns_));
+        // Play 中は Play の前の設定を書く (Play 中にゲームの設定の窓で変えた値は ■ で戻るので、ファイルに残さない)。
+        data.Set("settings", SettingsToKeep());
         if (data.Find("export") || !reflect::Equals(reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportDefaults) || !exportUnknowns_.Empty()) {
             data.Set("export", reflect::Save(exportSettings_, &exportUnknowns_));
         }
@@ -538,22 +539,31 @@ public:
     // デバッグ用の書き出し (スクリプトの PDB 付き): これもこの PC の選び方。
     bool ExportDebugNow() const { return view_.Get("export").Get("debug").AsBool(); }
 
+    // ファイルと書き出しに入れるゲームの設定: Play 中は Play の前のもの (Play 中に変えた値は ■ で戻る)。
+    json::Value SettingsToKeep() const { return settingsBeforePlay_.IsNull() ? reflect::Save(settings_, &unknowns_) : settingsBeforePlay_; }
+
     // 書き出しの元: 今のプロジェクトそのまま (編集中のシーンで、保存済みだけではない)。
     bool ExportInput(const fs::path& outDir, GameExportInput& in, std::string* error) {
-        in.title = settings_.title;
+        // (Play 中に書き出すときも、Play の前の設定で: Play 中に変えた値は ■ で戻る物)
+        GameSettings kept = settings_;
+        if (!settingsBeforePlay_.IsNull()) {
+            kept = GameSettings{};
+            reflect::Load(kept, settingsBeforePlay_);
+        }
+        in.title = kept.title;
         in.exeName = ExeNameNow();
         if (const std::string p = editor::exporter::ExeNameProblem(in.exeName); !p.empty()) {
             if (error) *error = p;
             return false;
         }
         in.outDir = outDir;
-        in.settings = reflect::Save(settings_, &unknowns_);
-        in.icon = settings_.icon;
-        in.iconFile = settings_.icon.Empty() ? fs::path() : host_.AssetFile(settings_.icon);
+        in.settings = SettingsToKeep();
+        in.icon = kept.icon;
+        in.iconFile = kept.icon.Empty() ? fs::path() : host_.AssetFile(kept.icon);
         in.projectRoot = host_.GetProject().Root();
         in.assetFile = [this](const AssetRef& r) { return host_.AssetFile(r); };
         in.scripts = ScriptRequestFor(host_);
-        in.scripts.globals = settings_.globals;
+        in.scripts.globals = kept.globals;
         // (コマンドラインの書き出し (ExportNow) は配る形: パネルで書き出すときだけ デバッグ用 を見る)
         in.scripts.debuggable = exporting_ && ExportDebugNow();
         // 一覧のシーン (見せているものは今の状態) を、一覧の順に。ゲームは一覧の 最初のシーン

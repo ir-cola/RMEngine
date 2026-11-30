@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.69",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "パーティクル: 「始めから出す」を切っていても、スクリプトの Emit で粒が出るようになりました",
+          "en": "Particles: Emit from a script now spawns particles even when \"Start emitting\" is off"
+        },
+        {
+          "ja": "アセットパネル: 名前を変える・フォルダーへ動かす・ショートカットのあとに、まれに落ちることがあったのを直しました",
+          "en": "Asset panel: fixed a rare crash after renaming, moving into a folder or using a shortcut"
+        },
+        {
+          "ja": "アニメーションタブ: 「＋ レイヤー」を押すと落ちることがあったのを直しました",
+          "en": "Animation tab: fixed a crash when pressing \"+ Layer\""
+        },
+        {
+          "ja": "ナビゲーション: 動く者や焼かない物を動かしただけで、ナビメッシュが「古い」になっていたのを直しました (この版に上げた直後は一度だけ「古い」と出ます)",
+          "en": "Navigation: moving agents or objects that are not baked no longer marks the navmesh as out of date (it shows as out of date once right after updating to this version)"
+        },
+        {
+          "ja": "ゲーム制作: Play 中に保存・書き出しをすると、Play 中に変えたゲームの設定が入っていたのを直しました (Play の前の設定が入ります)",
+          "en": "Game production: saving or exporting during Play no longer stores settings changed during Play (the settings from before Play are used)"
+        },
+        {
+          "ja": "3D: 骨で動くモデルの影が、動きについてこず元の姿勢のままだったのを直しました",
+          "en": "3D: shadows of skinned models now follow their animation instead of staying in the rest pose"
+        }
+      ]
+    },
+    {
       "version": "0.0.68",
       "date": "2026-11-30",
       "items": [

@@ -26,6 +26,7 @@
 
 #include <stop_token>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace rm::game_x_navigation {
@@ -60,9 +61,10 @@ struct NavSourceInfo {
     const char* space = "3d";
     void (*collect)(const NavSourceContext& ctx, std::vector<NavShape>& out) = nullptr;
     // 形の指紋に足す (焼き直しが要るか: 「古い」の印)。読む部品の値・ワールドの位置・モデルのファイルの日付。
-    // 軽く (ファイルを読まない)。UI スレッドで呼ぶ。
+    // 軽く (ファイルを読まない)。UI スレッドで呼ぶ。`skip` のエンティティ (焼かない物: 切ってある・動く・「入れない」) は
+    // 入れない (動く者が動くたびに「古い」にならないように)。
     void (*fingerprint)(const game_production::Scene& scene, const Worlds& worlds, const game_production::AssetAccess* assets,
-                        navigation::Hasher& h) = nullptr;
+                        const std::unordered_set<int>& skip, navigation::Hasher& h) = nullptr;
     // 省略可: このエンティティは動く (焼かない: よける相手か障害物にする)。物理の剛体・キャラクター。
     bool (*moves)(const game_production::SceneEntity& e) = nullptr;
 };
