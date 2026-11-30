@@ -16,6 +16,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include <filesystem>
+#include <thread>
 #include <memory>
 #include <optional>
 #include <string>
@@ -111,7 +112,10 @@ private:
     platform::FolderWatch watch_;  // Assets/Scripts、ファイル名と中身 (wake_ の後: それを呼ぶ)
     bool watching_ = false;
     double lastAliveCheck_ = 0;
-    editor::Worker debuggerWorker_;  // (最後のメンバー: 止まるのを待ってから、ほかが消える)
+    editor::Worker debuggerWorker_;  // (止まるのを待ってから、ほかが消える)
+    // デバッガーがつながった / 外れたのを、エディターが何も描いていない間も知る (1 秒ごとに見て、変わったら
+    // 描き直しを頼む: Poll が作り直す)。Visual Studio の側からつないだときのため。最後のメンバー。
+    std::jthread debuggerWatch_;
 };
 
 }  // namespace rm::game_production

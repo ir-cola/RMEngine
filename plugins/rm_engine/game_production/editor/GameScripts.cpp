@@ -11,6 +11,9 @@
 
 #include <shellapi.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <system_error>
 
 namespace rm::game_production {
@@ -62,6 +65,20 @@ GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std:
         }
     };
     api_ = MakeScriptApi(world_);
+    debuggerWatch_ = std::jthread([wake = wake_.Signal()](std::stop_token stop) {
+        std::mutex m;
+        std::condition_variable_any cv;
+        bool was = IsDebuggerPresent() != FALSE;
+        while (!stop.stop_requested()) {
+            std::unique_lock lock(m);
+            cv.wait_for(lock, stop, std::chrono::seconds(1), [] { return false; });
+            const bool now = IsDebuggerPresent() != FALSE;
+            if (now != was) {
+                was = now;
+                wake();
+            }
+        }
+    });
 }
 
 ScriptBuildRequest GameScripts::Request() const {
