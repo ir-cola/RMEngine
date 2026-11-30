@@ -18,6 +18,10 @@
 #include <string>
 #include <vector>
 
+namespace rm::editor::w {
+struct ThemeSettingsInfo;
+}
+
 namespace rm::editor {
 
 class HubScreen final : public ScreenWindow {
@@ -40,7 +44,8 @@ protected:
 
 private:
     enum class Page { Projects, Plugins, Updates, Options };
-    enum class Modal { None, NewProject, Rename, Error, Plugin, Integrity, Theme };
+    enum class Modal { None, NewProject, Rename, Error, Plugin, Integrity, Theme, ThemeSettings };
+    const w::ThemeSettingsInfo* themeSettings_ = nullptr;  // Modal::ThemeSettings で出しているもの
     // 作成: 新しいプロジェクトのテンプレートに、インストールしていないプラグインが必要 (Blocking と同じ聞き方)。
     enum class PromptKind { Blocking, Limited, Install, Remove, Create };
 
@@ -93,6 +98,9 @@ private:
     void DrawUpdates(ui::Context& c, ui::Rect r);
     void DrawIntegrity(ui::Context& c);
     void DrawThemePicker(ui::Context& c);
+    // テーマのパックが持つ設定の画面 (editor/widgets/ThemeSettings.h)。今のテーマに無ければ null。
+    const w::ThemeSettingsInfo* ThemeSettingsFor(const std::string& themeId) const;
+    void DrawThemeSettings(ui::Context& c);
     void RunIntegrityCheck();
     void DrawNewProject(ui::Context& c);
     void DrawRename(ui::Context& c);

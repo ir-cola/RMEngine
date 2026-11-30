@@ -69,6 +69,8 @@
 #include "rm_engine/theme_explore/runtime/Id.h"
 #include "rm_engine/theme_gaming/editor/Gaming.h"
 #include "rm_engine/theme_gaming/runtime/Id.h"
+#include "rm_engine/theme_mycolor/editor/MyColor.h"
+#include "rm_engine/theme_mycolor/runtime/Id.h"
 #include "rm_engine/theme_paper/runtime/Id.h"
 #include "rm_engine/theme_seasons/editor/Seasons.h"
 #include "rm_engine/theme_seasons/runtime/Id.h"
@@ -114,6 +116,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {theme_seasons::kPluginId, &theme_seasons::RegisterEditor},
         {theme_explore::kPluginId, &theme_explore::RegisterEditor},  // 宇宙・深海・火山 (テーマのファイルと絵)
         {theme_gaming::kPluginId, &theme_gaming::RegisterEditor},
+        {theme_mycolor::kPluginId, &theme_mycolor::RegisterEditor},  // 自分で色を決めるテーマ (色の設定の画面も)
     };
     return kPlugins;
 }

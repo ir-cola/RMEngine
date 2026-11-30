@@ -150,6 +150,17 @@ inline constexpr size_t kBuiltIn = 3;
 inline std::span<const ThemeInfo> Themes() { return detail::List(); }
 // パックのテーマ (プラグインを読み直すたびに読み直す)。組み込みの 3 つのあと。FindTheme が
 // 返す参照は、次に呼ぶまで有効。
+// テーマ `id` の色を差し替える (テーマパックが自分で色を決めるとき: マイカラー。editor/widgets/ThemeSettings.h)。
+// そのテーマが無ければ false。使っているテーマなら、ApplyTheme をもう一度呼ぶと見た目に出る。
+inline bool SetThemePalette(std::string_view id, const Palette& p) {
+    for (ThemeInfo& t : detail::List()) {
+        if (t.id == id && t.palette) {
+            t.palette = p;
+            return true;
+        }
+    }
+    return false;
+}
 inline void SetPackThemes(std::vector<ThemeInfo> themes) {
     auto& list = detail::List();
     list.resize(detail::kBuiltIn);

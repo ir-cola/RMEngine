@@ -383,7 +383,7 @@ private:
                                          {"Min", Attr::Kind::Number},      {"Max", Attr::Kind::Number},
                                          {"Step", Attr::Kind::Number},     {"AssetKind", Attr::Kind::String},
                                          {"ShowIf", Attr::Kind::String},  {"Decimals", Attr::Kind::Number},
-                                         {"Icon", Attr::Kind::String}};
+                                         {"Icon", Attr::Kind::String},    {"Rgb", Attr::Kind::Flag}};
         static const Rule kLabelOnly[] = {{"Label", Attr::Kind::String}};
         std::span<const Rule> rules;
         if (macro == "RM_PROPERTY") {
@@ -903,6 +903,9 @@ void Validate(std::vector<Header>& headers, std::vector<Diagnostic>& diags) {
                                           std::all_of(a.value.begin(), a.value.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0; });
                         if (!word) diags.push_back({h.file, a.line, a.col, "RM0003", std::format("Icon=\"{}\": 絵の名前 (英字と数字) を書いてください", a.value)});
                     }
+                    if (a.key == "Rgb" && base.kind != TypeRef::Kind::Color) {
+                        diags.push_back({h.file, a.line, a.col, "RM0003", "Rgb は色 (Color) だけに付けられます"});
+                    }
                     if (a.key == "Decimals") {
                         const bool floats = numeric && base.kind != TypeRef::Kind::Int;
                         const bool whole = a.kind == Attr::Kind::Number && a.value.size() == 1 && a.value[0] >= '0' && a.value[0] <= '6';
@@ -1084,7 +1087,7 @@ std::string EmitHeader(const std::vector<Header>& all, const Header& h) {
                 o += std::format(
                     "    {{.name = \"{}\", .value = {}, .access = [](void* o) -> void* {{ return &static_cast<{}*>(o)->{}; }}, .array = {},\n"
                     "     .edit = {}, .readOnly = {}, .label = {}, .tooltip = {},\n"
-                    "     .hasMin = {}, .hasMax = {}, .hasStep = {}, .min = {}, .max = {}, .step = {}, .line = {}, .assetKinds = {}, .showIf = {}, .icon = {}, .decimals = {}}},\n",
+                    "     .hasMin = {}, .hasMax = {}, .hasStep = {}, .min = {}, .max = {}, .step = {}, .line = {}, .assetKinds = {}, .showIf = {}, .icon = {}, .decimals = {}, .rgb = {}}},\n",
                     f.name, ValueTypeInit(f.type), cpp, f.name, f.type.kind == TypeRef::Kind::Vector ? "&A_" + id + "_" + f.name : "nullptr",
                     attr("Edit") ? "true" : "false", attr("ReadOnly") ? "true" : "false",
                     label ? "\"" + label->value + "\"" : "nullptr", tip ? "\"" + tip->value + "\"" : "nullptr",
@@ -1095,7 +1098,8 @@ std::string EmitHeader(const std::vector<Header>& all, const Header& h) {
                     icon && icon->kind == Attr::Kind::String ? "\"" + icon->value + "\"" : std::string("nullptr"),
                     decimals && decimals->kind == Attr::Kind::Number && decimals->value.size() == 1 && decimals->value[0] >= '0' && decimals->value[0] <= '6'
                         ? decimals->value
-                        : std::string("-1"));
+                        : std::string("-1"),
+                    attr("Rgb") && f.type.kind == TypeRef::Kind::Color ? "true" : "false");
             }
             o += "};\n";
         }

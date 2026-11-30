@@ -214,6 +214,7 @@
     <ClInclude Include="editor\widgets\Theme.h" />
     <ClInclude Include="editor\widgets\ThemeFile.h" />
     <ClInclude Include="editor\widgets\OrnamentPicture.h" />
+    <ClInclude Include="editor\widgets\ThemeSettings.h" />
     <ClInclude Include="editor\widgets\MovingBackdrop.h" />
     <ClInclude Include="ui\Path.h" />
     <ClInclude Include="ui\Shape.h" />

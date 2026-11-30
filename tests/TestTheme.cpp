@@ -8,8 +8,10 @@
 
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/ThemeFile.h"
+#include "core/reflect/Data.h"
 #include "rm_engine/theme_explore/editor/Motion.h"
 #include "rm_engine/theme_gaming/editor/Motion.h"
+#include "rm_engine/theme_mycolor/editor/MyColors.h"
 #include "rm_engine/theme_seasons/editor/Ornament.h"
 
 #include <algorithm>
@@ -206,7 +208,7 @@ RM_TEST(ThemeFile_ThePacks) {
             rmtest::Fail(__FILE__, __LINE__, ("選んだ所の色が目立たない: " + t->info.id).c_str());
         }
     }
-    CHECK(count == 16);
+    CHECK(count == 17);
     CHECK(follows.size() == 8);
     for (const std::string& id : follows) CHECK(ids.count(id) == 1);  // 従う先はパックにある
     // 「季節で切り替える」は季節テーマパックの一番最後のカード (order がパックの中でいちばん大きい。2026-11-26 ユーザーの希望)。
@@ -219,7 +221,7 @@ RM_TEST(ThemeFile_ThePacks) {
     }
     CHECK(foundBySeason);
     for (const char* id : {"Midnight", "Forest", "Paper", "Spring", "Summer", "Fall", "Winter", "Sakura", "BySeason", "SpringNight", "SummerNight",
-                           "FallNight", "WinterNight", "Space", "DeepSea", "Volcano", "Gaming"}) {
+                           "FallNight", "WinterNight", "Space", "DeepSea", "Volcano", "Gaming", "MyColor"}) {
         CHECK(ids.count(id) == 1);
     }
 }
@@ -810,8 +812,34 @@ RM_TEST(Gaming_Motion) {
     }
 }
 
-
-
-
-
-
+// マイカラー (2026-11-30): 自分で決める色。テーマの色の組と写し合っても変わらない。どの色も R G B で見せる。
+RM_TEST(MyColor_ColorsAndPalette) {
+    using namespace rm::theme_mycolor;
+    for (const theme::Palette* p : {&theme::kDark, &theme::kLight}) {
+        const theme::Palette back = ToPalette(FromPalette(*p));
+        CHECK(back.bg == p->bg && back.selected == p->selected && back.accent == p->accent && back.textFaint == p->textFaint &&
+              back.shadow == p->shadow && back.dim == p->dim && back.scrollThumbHot == p->scrollThumbHot);
+        CHECK(back.caption == p->caption && back.light == p->light);
+    }
+    // 定義のどのフィールドも画面に出る。色は全部 Rgb (R G B を 0 .. 255 で)。色の数は Palette と同じ (23 + タイトルバー)。
+    const rm::reflect::TypeDesc& t = rm::reflect::TypeOf<MyColors>();
+    int colors = 0;
+    for (const rm::reflect::FieldDesc& f : t.fields) {
+        CHECK(f.edit);
+        if (f.value.type == rm::reflect::FieldType::Color) {
+            ++colors;
+            CHECK(f.rgb);
+        }
+    }
+    CHECK(colors == 24);
+    // 保存と読み込み (JSON) で変わらない。知らないキーは残す。
+    MyColors c = FromPalette(theme::kLight);
+    c.accent = rm::Color::Hex(0x123456);
+    rm::json::Value saved = rm::reflect::Save(c);
+    saved.Set("future", rm::json::Value(true));
+    MyColors loaded;
+    rm::reflect::Unknowns unknowns;
+    rm::reflect::Load(loaded, saved, &unknowns);
+    CHECK(ToPalette(loaded).accent == rm::Color::Hex(0x123456) && loaded.light);
+    CHECK(rm::reflect::Save(loaded, &unknowns).Find("future") != nullptr);
+}

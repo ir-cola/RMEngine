@@ -222,6 +222,27 @@ struct A {
     CHECK(Has(bad, "RM0003", 7));
 }
 
+// Rgb (2026-11-30) は色だけに付けられる: インスペクターが R G B を 0 .. 255 で見せる。表に書く。
+RM_TEST(Rmgen_Rgb) {
+    const Result ok = Run(R"(#pragma once
+RM_STRUCT()
+struct S {
+    RM_PROPERTY(Edit, Rgb) Color a;
+    RM_PROPERTY(Edit) Color b;
+};
+)");
+    CHECK(ok.diags.empty());
+    const std::string out = EmitHeader(ok.headers, ok.headers[0]);
+    CHECK(out.find(".rgb = true}") != std::string::npos && out.find(".rgb = false}") != std::string::npos);
+    const Result bad = Run(R"(#pragma once
+RM_STRUCT()
+struct S {
+    RM_PROPERTY(Edit, Rgb) float x = 0;
+};
+)");
+    CHECK(Has(bad, "RM0003", 4));
+}
+
 RM_TEST(Rmgen_Decimals) {
     // Decimals=0 .. 6 は float、ベクトル、色に付けられる。表に書く。
     const Result ok = Run(R"(#pragma once
@@ -233,7 +254,7 @@ struct S {
 )");
     CHECK(ok.diags.empty());
     const std::string out = EmitHeader(ok.headers, ok.headers[0]);
-    CHECK(out.find(".decimals = 1}") != std::string::npos && out.find(".decimals = -1}") != std::string::npos);
+    CHECK(out.find(".decimals = 1,") != std::string::npos && out.find(".decimals = -1,") != std::string::npos);
     const Result bad = Run(R"(#pragma once
 RM_STRUCT()
 struct S {

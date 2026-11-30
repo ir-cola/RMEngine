@@ -131,6 +131,8 @@
   "ソフトを入れると、ここに中身 (ゲームならエンティティの親子) が並びます。": "With a software installed, its contents are listed here (in a game: entities and their parents).",
   "テンプレート": "Template",
   "テーマを変更…": "Change theme…",
+  "テーマの色": "Theme colors",
+  "このテーマの色を自分で決められます": "You can choose this theme's colors yourself",
   "デバッグ": "Debug",
   "データを守るため、開かずに止めました。": "It was not opened, to keep the data safe.",
   "バージョン {}": "Version {}",

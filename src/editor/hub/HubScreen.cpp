@@ -14,6 +14,7 @@
 #include "editor/project/Project.h"
 #include "editor/project/ProjectRename.h"
 #include "editor/widgets/Theme.h"
+#include "editor/widgets/ThemeSettings.h"
 #include "platform/Shell.h"
 #include "resource.h"
 
@@ -401,6 +402,31 @@ void HubScreen::OnFrame(ui::Context& c, float width, float height) {
     if (modal_ == Modal::Plugin) DrawPluginPrompt(c);
     if (modal_ == Modal::Integrity) DrawIntegrity(c);
     if (modal_ == Modal::Theme) DrawThemePicker(c);
+    if (modal_ == Modal::ThemeSettings) DrawThemeSettings(c);
+}
+
+const w::ThemeSettingsInfo* HubScreen::ThemeSettingsFor(const std::string& themeId) const {
+    for (const auto& s : app_.GetPlugins().Registry().Contributions<w::ThemeSettingsInfo>(w::kThemeSettingsPoint)) {
+        if (s.item->themeId == themeId && s.item->dialog) return s.item;
+    }
+    return nullptr;
+}
+
+void HubScreen::DrawThemeSettings(ui::Context& c) {
+    // パックのダイアログ (色を決める画面)。色を変えたら、パックにもう一度色を聞いてテーマを差し替え、すぐ反映する。
+    const w::ThemeSettingsInfo* s = themeSettings_;
+    const std::string id = app_.Settings().GetOptions().theme;
+    if (!s || ThemeSettingsFor(id) != s) {  // (テーマかパックが変わった)
+        modal_ = Modal::None;
+        return;
+    }
+    bool changed = false;
+    const bool open = s->dialog(c, changed);
+    if (changed && s->palette) {
+        theme::Palette palette = theme::PaletteOf(theme::FindTheme(id), platform::SystemPrefersLight());
+        if (s->palette(palette) && theme::SetThemePalette(id, palette)) app_.ApplyOptions();
+    }
+    if (!open) modal_ = Modal::None;
 }
 
 void HubScreen::DrawSidebar(ui::Context& c, Rect r) {
@@ -1074,6 +1100,17 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
             modal_ = Modal::Theme;
         }
         y += 46;
+        // そのテーマのパックが設定の画面を持っている (マイカラー): 使っている間だけ、その下に行とボタン。
+        if (const w::ThemeSettingsInfo* s = ThemeSettingsFor(now.id)) {
+            const Rect more{area.x, y, area.w, 36};
+            p.Text({more.x, more.y, labelW, more.h}, Tr(L"テーマの色"), Style(13, theme::TextDim));
+            p.Text({more.x + labelW, more.y, more.w - labelW - buttonW - 16, more.h}, Tr(L"このテーマの色を自分で決められます"), Style(13, theme::TextDim));
+            if (w::Button(c, "opt.themeColors", {more.Right() - buttonW, more.y + 2, buttonW, more.h - 4}, Tr(s->button), w::ButtonKind::Secondary)) {
+                themeSettings_ = s;
+                modal_ = Modal::ThemeSettings;
+            }
+            y += 46;
+        }
     }
     reflect::Unknowns& unknowns = app_.Settings().OptionsUnknowns();
     const inspector::Block block{&reflect::TypeOf<Options>(), &opts, &unknowns, {}, {}, {}};

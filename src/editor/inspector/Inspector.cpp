@@ -395,9 +395,17 @@ void DrawValue(Pass& x, const Spot& s) {
         case FieldType::Vec2:
         case FieldType::Vec3:
         case FieldType::Color: {
-            const size_t n = Components(s.vt.type);
             const float* values = static_cast<const float*>(s.value);
             const bool isColor = s.vt.type == FieldType::Color;
+            // Rgb の色: R G B だけを 0 .. 255 の整数で (A はそのまま残す)。欄の数と、欄の値の目盛りが変わるだけ。
+            const bool rgb = isColor && s.f.rgb;
+            const size_t n = rgb ? 3 : Components(s.vt.type);
+            const float shown = rgb ? 255.f : 1.f;
+            reflect::FieldDesc channel = s.f;  // (欄の値の決まり: Rgb なら 0 .. 255 の整数)
+            if (rgb) {
+                channel.hasMin = channel.hasMax = channel.hasStep = true;
+                channel.min = 0, channel.max = 255, channel.step = 1, channel.decimals = 0;
+            }
             Rect area = s.r;
             if (isColor) {
                 const Rect swatch = ui::TakeLeft(area, 26);
@@ -423,13 +431,15 @@ void DrawValue(Pass& x, const Spot& s) {
                 const bool differ = std::any_of(s.others.begin(), s.others.end(), [&](const void* o) { return static_cast<const float*>(o)[i] != values[i]; });
                 auto withComponent = [&](double v) {
                     json::Value arr = json::Value::MakeArray();
-                    for (size_t k = 0; k < n; ++k) arr.Push(static_cast<double>(k == i ? static_cast<float>(v) : values[k]));
+                    const size_t all = Components(s.vt.type);  // (Rgb でも A を含めて全部書く)
+                    for (size_t k = 0; k < all; ++k) arr.Push(static_cast<double>(k == i ? static_cast<float>(v / shown) : values[k]));
                     return arr;
                 };
+                const double here = rgb ? std::round(values[i] * shown) : values[i];
                 c.PushId(kIds[i]);
-                if (auto v = Scrub(x, "scrub", handle, values[i], s.f, s.enabled, merge)) put(withComponent(*v), merge, static_cast<int>(i));
-                if (auto typed = LiveField(x, "v", box, differ ? kMixed : reflect::FormatNumber(s.f, values[i]), s.enabled, merge)) {
-                    if (auto v = reflect::NumberFromInput(s.f, *typed, values[i])) put(withComponent(*v), merge, static_cast<int>(i));
+                if (auto v = Scrub(x, "scrub", handle, here, channel, s.enabled, merge)) put(withComponent(*v), merge, static_cast<int>(i));
+                if (auto typed = LiveField(x, "v", box, differ ? kMixed : reflect::FormatNumber(channel, here), s.enabled, merge)) {
+                    if (auto v = reflect::NumberFromInput(channel, *typed, here)) put(withComponent(*v), merge, static_cast<int>(i));
                 }
                 c.PopId();
             }

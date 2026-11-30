@@ -11,6 +11,7 @@
 #include "platform/Http.h"
 #include "editor/lang/Lang.h"
 #include "editor/widgets/Theme.h"
+#include "editor/widgets/ThemeSettings.h"
 #include "editor/widgets/ThemeFile.h"
 #include "editor/widgets/Widgets.h"
 #include "editor/shell/EditorScreen.h"
@@ -404,6 +405,7 @@ int LaunchHour() { return LaunchTime().tm_hour; }      // 0 .. 23
 void App::LoadThemes() {
     theme::SetPackThemes({});  // 組み込みの 3 つだけ。パックを読む間
     const auto ornaments = plugins_.Registry().Contributions<w::OrnamentInfo>(w::kOrnamentPoint);
+    const auto settings = plugins_.Registry().Contributions<w::ThemeSettingsInfo>(w::kThemeSettingsPoint);
     std::vector<theme::ThemeInfo> themes;
     int group = 0;
     for (const Plugins::Entry& e : plugins_.Entries()) {
@@ -442,6 +444,10 @@ void App::LoadThemes() {
                     if (o.plugin == e.status.id && t.ornament == o.item->name) t.info.ornament = o.item;
                 }
                 if (!t.info.ornament) log::Warn("テーマ {} の絵 \"{}\" がありません ({})", t.info.id, t.ornament, e.status.id.Text());
+            }
+            // パックが自分で持つ色 (マイカラー): テーマのファイルの色の上に重ねる。
+            for (const auto& s : settings) {
+                if (s.plugin == e.status.id && t.info.id == s.item->themeId && s.item->palette && t.info.palette) s.item->palette(*t.info.palette);
             }
             t.info.group = group;
             t.info.pack = Utf8ToWide(e.status.displayName);
