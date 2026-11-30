@@ -7,6 +7,7 @@
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/tilemap/runtime/TileCollision.h"
+#include "rm_engine/tilemap/runtime/TileGeometry.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 
 #include <algorithm>
@@ -163,7 +164,7 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
         const Rules& r = rules.Of(layer->tileset);
         if (!r.ok) continue;
         const space2d::Mat3 world = WorldOf2D(ctx.worlds, id);
-        const Vec2 cell = game_x_tilemap::GridCellSize(ctx.scene, id);
+        const tilemap::GridGeometry grid = game_x_tilemap::GridOf(ctx.scene, id);
         NavShape s;
         s.entity = id;
         auto add = [&](const std::vector<Vec2>& local) {
@@ -172,10 +173,10 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
             for (const Vec2& p : local) poly.push_back(space2d::TransformPoint(world, p));
             s.polygons.push_back(std::move(poly));
         };
-        auto box = [&](Vec2 mn, Vec2 mx) { add({mn, {mx.x, mn.y}, mx, {mn.x, mx.y}}); };
+        auto box = [&](Vec2 mn, Vec2 mx) { add({mn, {mx.x, mn.y}, mx, {mn.x, mx.y}}); };  // (四角のマス目のまとめた箱)
         for (const tilemap::TileChunk& ch : layer->chunks) {
             const std::vector<tilemap::TileValue> cells = paint::DecodeRunsU32(ch.cells, tilemap::kChunkCells);
-            const tilemap::ChunkCollision col = tilemap::CollideChunk(cells, {ch.x, ch.y}, cell, r.collision);
+            const tilemap::ChunkCollision col = tilemap::CollideChunk(cells, {ch.x, ch.y}, grid, r.collision);
             for (const tilemap::CollisionBox& b : col.boxes) box(b.min, b.max);
             for (const std::vector<Vec2>& p : col.polygons) add(p);
             // タグ「通れない」(当たりの形が無くても壁): そのマス全部。
@@ -183,7 +184,7 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
             for (size_t i = 0; i < cells.size(); ++i) {
                 if (tilemap::IsEmpty(cells[i]) || !r.tagged.count(KeyOf(cells[i]))) continue;
                 const tilemap::Cell c = tilemap::CellOfIndex({ch.x, ch.y}, static_cast<int>(i));
-                box(tilemap::CellMin(c, cell), tilemap::CellMax(c, cell));
+                add(tilemap::OutlineOf(grid, c));
             }
         }
         if (!s.polygons.empty()) out.push_back(std::move(s));
@@ -208,7 +209,22 @@ void CollectGrids(const Scene& scene, const game_x_navigation::Worlds& worlds, c
         g.key = owner;
         g.toWorld = WorldOf2D(worlds, owner);
         g.cell = game_x_tilemap::GridCellSize(scene, layers.front().id);
-        const auto inv = space2d::Inverse(g.toWorld);
+        const tilemap::GridGeometry shape = game_x_tilemap::GridOf(scene, layers.front().id);
+        // ひし形 (ずらしたひし形) は、四角のマス目を斜めに伸ばした物なので、マス目のナビがそのまま使える。
+        // 六角は隣が 6 つなので、マス目のナビには使えない (ナビメッシュの壁は使える)。
+        if (tilemap::IsHex(shape.shape)) {
+            static std::set<int> told;
+            if (told.insert(owner).second) log::Info("ナビ: 六角のタイルマップはマス目のナビに使いません (ナビメッシュ 2D の壁にはなります)");
+            continue;
+        }
+        const bool diamond = shape.shape != tilemap::GridShape::Square;
+        const space2d::Mat3 gridWorld = g.toWorld;  // グリッドの平面
+        if (diamond) {  // マス目の空間 (u, v) → グリッドの平面 (真ん中が 番号 + 0.5)
+            const Vec2 o = tilemap::IsoLatticeToPlane(shape, {0, 0}), u = tilemap::IsoLatticeToPlane(shape, {1, 0}), v = tilemap::IsoLatticeToPlane(shape, {0, 1});
+            g.toWorld = gridWorld * space2d::Mat3{u.x - o.x, u.y - o.y, v.x - o.x, v.y - o.y, o.x, o.y};  // (列ごと: u の向き・v の向き・原点)
+            g.cell = {1, 1};
+        }
+        const auto inv = space2d::Inverse(gridWorld);
         if (!inv) continue;
         struct Mark {
             int x, y;
@@ -221,11 +237,13 @@ void CollectGrids(const Scene& scene, const game_x_navigation::Worlds& worlds, c
             if (!r.ok) continue;
             // 層のマスの真ん中を、グリッドの平面のマスに (層をずらしても合う)。
             const space2d::Mat3 toGrid = *inv * WorldOf2D(worlds, l.id);
-            const Vec2 cell = game_x_tilemap::GridCellSize(scene, l.id);
+            const tilemap::GridGeometry own = game_x_tilemap::GridOf(scene, l.id);
             EachTile(*l.layer, [&](tilemap::Cell c, tilemap::TileValue v) {
-                const Vec2 p = space2d::TransformPoint(toGrid, tilemap::CellCenter(c, cell));
+                const Vec2 p = space2d::TransformPoint(toGrid, tilemap::CenterOf(own, c));
                 const uint32_t key = KeyOf(v);
-                Mark m{static_cast<int>(std::floor(p.x / g.cell.x)), static_cast<int>(std::floor(p.y / g.cell.y)), false, 1.f};
+                tilemap::Cell at = tilemap::CellOfPoint(shape, p);
+                if (shape.shape == tilemap::GridShape::Staggered) at = tilemap::StaggeredToIso(at);
+                Mark m{at.x, at.y, false, 1.f};
                 if (l.layer->collision) {  // (通れなさと費用は当たりを作る層から)
                     m.blocked = r.blocked.count(key) > 0;
                     const auto it = r.cost.find(key);

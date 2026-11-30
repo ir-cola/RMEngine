@@ -30,5 +30,8 @@ long long RectCount(Cell a, Cell b);
 // 塗りつぶし: `start` から上下左右につながり、`same` が true のマス (start を含む)。`mn` 〜 `mx` (両端を含む) の
 // 外へは広がらない。start が範囲の外か same でない: 空。kMaxPaintCells を超えたら `*over` を true にして空。
 std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<bool(Cell)>& same, bool* over = nullptr);
+// 同じで、隣 (どこへ広がるか) を `neighbors` が決める (六角のマス目)。
+std::vector<Cell> FloodCells(Cell start, Cell mn, Cell mx, const std::function<bool(Cell)>& same, const std::function<std::vector<Cell>(Cell)>& neighbors,
+                             bool* over = nullptr);
 
 }  // namespace rm::paint

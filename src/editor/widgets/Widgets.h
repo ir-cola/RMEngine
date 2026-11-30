@@ -350,6 +350,9 @@ bool TileBits(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitma
 // 包む形 `outline` (点 0〜1、Y が上。呼ぶ側が凸にしたもの) と点 `points` を重ねる。左クリック: 点を足す (点の上なら
 // つかんで動かす)・右クリック: 近い点を消す。変わり終えた (離した・消した) フレームに true。ドラッグの間も
 // `points` は動く (呼ぶ側の写しを渡す)。
+bool ShapePoints(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, const ui::Rect& source, bool crisp,
+                 std::span<const Vec2> outline, std::vector<Vec2>& points);
+
 // コマの帯 (コマのクリップ集の並び): 画像の一部 (`cells`: ビットマップのピクセル) を左から右へ (幅で折り返す) 小さく並べ、
 // 下にコマの番号 `labels`。`current`: 強調する番号 (-1: 無し。再生の今のコマ)。× (マウスを載せると出る) か右クリックで
 // 外す・ドラッグして別の位置に離すと動かす・クリックで選ぶ。返り値は、このフレームに起きたこと (-1: 無し)。
@@ -362,8 +365,11 @@ float FrameStripHeight(float width, size_t count);
 FrameStripResult FrameStrip(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, std::span<const ui::Rect> cells,
                             std::span<const int> labels, int current = -1);
 
-bool ShapePoints(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, const ui::Rect& source, bool crisp,
-                 std::span<const Vec2> outline, std::vector<Vec2>& points);
+// 部品の大きな絵のボタン (タイルの部品の一覧): 画像の一部 `source` (ビットマップのピクセル) を形を保って四角に入れ、
+// 下に名前。`selected` は強い枠。押されたら true。`hovered`: マウスが上にある。
+inline constexpr float kPartButtonW = 68.f, kPartButtonH = 84.f;
+bool PartButton(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, const ui::Rect& source,
+                std::wstring_view name, bool selected, bool* hovered = nullptr);
 
 // ファイルの小さな絵 (アセットパネルのサムネイル): 薄い四角の上に、形を保って `r` の中に収める。
 // `dimmed` のときは薄く。

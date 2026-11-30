@@ -2,7 +2,8 @@
 // 2D のシーンビューに、ほかのプラグインが道具を足す口 (タイルマップの 筆・四角・消しゴム・スポイト)。
 // 道具は左上の帯の、移動 / 回転 / 拡大縮小の隣に正方形のボタンで並ぶ (使えるとき = Available だけ)。
 // 道具を選んでいる間は、左ボタンは道具のもの (選ぶ・ギズモ・物のドラッグはしない)。右 / 中ドラッグと
-// ホイールは今のまま (動かす・近づく)。W / E / R か Esc で移動の道具に戻る。Play 中は出さない。
+// ホイールは今のまま (動かす・近づく)。W / E / R か Esc で移動の道具に戻る。Play 中は WorksWhilePlaying の
+// 道具だけ出す (遊びながら置く: 書き換えは SceneViewHost::playComponent で、Undo には積まない)。
 //
 //   // プラグインの RegisterEditor で:
 //   static const game_x_2d::SceneTool2DInfo kTool{&CreateMyTool};
@@ -16,6 +17,7 @@
 #include "rm_engine/space2d/runtime/View2D.h"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -62,6 +64,12 @@ public:
         return false;
     }
     virtual void Toggle(int button) { (void)button; }
+    // Play 中も使えるか。
+    virtual bool WorksWhilePlaying() const { return false; }
+    // 編集中のビューで、自分で動く絵を動かして見せるか (道具の入り切りのボタン)。
+    virtual bool AnimatesPreview() const { return false; }
+    // ほかの所 (パネル) が頼んだ、道具の切り替え。返したら 1 回で終わり。
+    virtual std::optional<int> Requested() { return std::nullopt; }
 };
 
 struct SceneTool2DInfo {

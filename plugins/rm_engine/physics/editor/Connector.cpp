@@ -50,10 +50,16 @@ void ShapeLines(const Scene& scene, std::span<const int> selection, bool all, De
             segments.clear();
         };
         if (p.flat) {
+            const Pose pose = PoseOf(p.world2);
             if (const Collider2D* c = Find<Collider2D>(e)) {
-                const Pose pose = PoseOf(p.world2);
                 Outline(DimsOf(*c, pose.scale), pose, true, segments);
                 draw(c->trigger);
+            }
+            if (const Character* c = Find<Character>(e)) {  // (2D のキャラクター: 立っている)
+                Pose upright;
+                upright.position = pose.position;
+                Outline(DimsOf(*c), upright, true, segments);
+                draw(false);
             }
             continue;
         }

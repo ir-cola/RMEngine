@@ -81,7 +81,9 @@ private:
                                   .camera = frame.camera,
                                   .viewport = frame.viewport,
                                   .game = true,
-                                  .time = clock_ += f.dt};
+                                  .time = clock_ += f.dt,
+                                 .animate = true,
+                                 .animTime = clock_};
         CollectDraws(wf, drawers_.All(), drawn_);
         sprites_.clear();
         for (const Drawn2D& d : drawn_) sprites_.push_back(d.draw);

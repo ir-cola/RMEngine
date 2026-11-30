@@ -58,7 +58,7 @@ json::Value SpawnOf(const Scene& scene, const SceneEntity& e, int base) {
     return s;  // ふつうのエンティティ (rm::Spawn("名前")): 名前だけで作り直す
 }
 
-json::Value StateOf(const SceneEntity& e, const Saveable& mark, std::span<const std::string> placement) {
+json::Value StateOf(const SceneEntity& e, const Saveable& mark, std::span<const std::string> placement, std::span<const std::string> owned) {
     json::Value state = json::Value::MakeObject();
     if (mark.placement || mark.everything) state.Set("parent", e.data.parent);
     if (mark.active || mark.everything) state.Set("active", e.data.active);
@@ -72,7 +72,7 @@ json::Value StateOf(const SceneEntity& e, const Saveable& mark, std::span<const 
     for (const Component& c : e.components) {
         // 「セーブする」自身はいつも入れる (作り直した物が次のセーブにも入るように)。
         const bool take = c.type == SaveableName() || mark.everything || (mark.placement && Contains(placement, c.type));
-        if (take) comps.Push(Scene::SaveComponent(c));
+        if (take && !Contains(owned, c.type)) comps.Push(Scene::SaveComponent(c));  // (owned: 口が "parts" に書く)
     }
     state.Set("components", std::move(comps));
     return state;
@@ -90,8 +90,26 @@ std::vector<std::string> PlacementTypes(const RuntimeRegistry& registry) {
     return out;
 }
 
+std::vector<const WorldSavePartInfo*> WorldSaveParts(const RuntimeRegistry& registry) {
+    std::vector<const WorldSavePartInfo*> out;
+    for (const auto& c : registry.Contributions<WorldSavePartInfo>(kWorldSavePartPoint)) out.push_back(c.item);
+    return out;
+}
+
+json::Value WorldBaselines(const Scene& scene, std::span<const WorldSavePartInfo* const> parts) {
+    json::Value out = json::Value::MakeObject();
+    for (const WorldSavePartInfo* p : parts) {
+        if (p->baseline) out.Set(p->name, p->baseline(scene));
+    }
+    return out;
+}
+
 json::Value CaptureWorld(const Scene& scene, int base, std::span<const std::string> placement, const WorldScene& sceneName,
-                         std::span<const int> leaving) {
+                         std::span<const int> leaving, std::span<const WorldSavePartInfo* const> parts, const json::Value* baselines) {
+    std::vector<std::string> owned;
+    for (const WorldSavePartInfo* p : parts) {
+        if (p->ownsType && p->capture) owned.push_back(p->ownsType);
+    }
     const std::unordered_set<int> gone = scene.Subtree(leaving);
     const std::vector<TreeEntry> tree = scene.TreeOrder();
     // 残す物と、ゲームの中で作った物の親 (それを作り直すために要る。値は当てない)。
@@ -131,10 +149,22 @@ json::Value CaptureWorld(const Scene& scene, int base, std::span<const std::stri
         rec.Set("id", e.data.id);
         rec.Set("parent", e.data.parent);
         if (base > 0 && e.data.id >= base) rec.Set("spawn", SpawnOf(scene, e, base));
-        if (const auto it = marked.find(e.data.id); it != marked.end()) rec.Set("state", StateOf(e, *it->second, placement));
+        if (const auto it = marked.find(e.data.id); it != marked.end()) {
+            const bool loaded = base > 0 && e.data.id < base;  // 読んだシーンの物: 口の分は "parts" に
+            rec.Set("state", StateOf(e, *it->second, placement, loaded ? std::span<const std::string>(owned) : std::span<const std::string>()));
+        }
         list.Push(std::move(rec));
     }
     world.Set("entities", std::move(list));
+    json::Value extra = json::Value::MakeObject();
+    for (const WorldSavePartInfo* p : parts) {
+        if (!p->capture) continue;
+        const json::Value none;
+        json::Value data = p->capture(scene, baselines ? baselines->Get(p->name) : none, base);
+        if (!data.IsNull()) extra.Set(p->name, std::move(data));
+        else extra.Set(p->name, json::Value());  // (前のセーブの分を残さない)
+    }
+    if (!parts.empty()) world.Set("parts", std::move(extra));
     return world;
 }
 
@@ -158,7 +188,8 @@ std::optional<size_t> FindSavedScene(const json::Value& world, std::span<const s
     return std::nullopt;
 }
 
-WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabReader& prefab, reflect::Warnings& warnings) {
+WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabReader& prefab, reflect::Warnings& warnings,
+                        std::span<const WorldSavePartInfo* const> parts) {
     WorldApplied done;
     if (!world.IsObject()) {
         warnings.push_back("世界のセーブではありません");
@@ -315,6 +346,11 @@ WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabRead
         if (made.contains(id) || (base > 0 && id < base)) drop.push_back(id);
     }
     if (!drop.empty()) done.removed = static_cast<int>(scene.Delete(drop));
+    // 4. 口の分 (タイルの変えた区画 …)。
+    for (const WorldSavePartInfo* p : parts) {
+        const json::Value& data = world.Get("parts").Get(p->name);
+        if (p->apply && data.IsObject()) p->apply(scene, data, warnings);
+    }
     return done;
 }
 

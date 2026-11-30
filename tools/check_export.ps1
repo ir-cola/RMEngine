@@ -512,7 +512,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     # 区画 (0, 0) の下の 2 行: 草 (絵の元 1 の 0 列 0 行 = 65536) と土 (1 列 = 65537)。区画 (-1, 0) にも草を 1 行。
     $grid = [ordered]@{ id = $id; parent = 0; name = 'Tilemap'; active = $true; components = @(
         [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-8, -4) } },
-        [ordered]@{ type = 'rm::game_x_tilemap::TileGrid'; data = [ordered]@{ cellSize = @(1, 1) } }) }
+        [ordered]@{ type = 'rm::game_x_tilemap::TileGrid'; data = [ordered]@{ cellSize = @(1, 1); externalData = $true } }) }
     $layer = [ordered]@{ id = $id + 1; parent = $id; name = 'Ground'; active = $true; components = @(
         [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{} },
         [ordered]@{ type = 'rm::game_x_tilemap::TileLayer'; data = [ordered]@{ tileset = $setGuid; chunk = 32; chunks = @(
@@ -544,14 +544,48 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $readSet = $gameLog -match "タイルの層: タイルセット \($setGuid\) を読みました \(絵の元 1 枚\)"
         $readImage = $gameLog -match "画像を読みました: $imageGuid \(64 x 48・くっきり"
         $gridRead = $gameLog -match 'ナビ: マス目を読みました \(1 個'
-        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided -or -not $gridRead) {
-            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たり・ナビのマス目を読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided・マス目 $gridRead)"
+        # 段階 6: 区画は SceneData のファイルに出て .rmpak に入り、ゲームはまわりの区画だけを読む。
+        $streamed = $gameLog -match 'タイル: 外のファイルから区画を 2 個読みました'
+        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided -or -not $gridRead -or -not $streamed) {
+            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たり・ナビのマス目・外の区画を読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided・マス目 $gridRead・区画 $streamed)"
             $gameLog -split "`n" | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++
         } else {
             $size = [Math]::Round($exe[0].Length / 1KB)
             $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB)
-            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、2 つの区画の当たりが物理の動かない形になり、ナビのマス目ができました"
+            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、外のファイルに出した 2 つの区画を読んで当たりが物理の動かない形になり、ナビのマス目ができました"
+        }
+    }
+}
+
+# テンプレート「タイルマップの見本 (2D)」: スクリプト (Hero2D: RMTilemap.h) がビルドでき、タイルと仕掛けと
+# 2D のキャラクターのあるゲームが書き出して起動する。
+$dir = Join-Path $work 'game_tilemap_sample'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_tilemap', 'tilemap_2d', "`"$dir`"") -Wait -PassThru
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_tilemap_sample: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  game_tilemap_sample: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $ok = $r.ExitCode -eq 0 -and $gameLog -match 'タイルの層: タイルセット \(e63d40bf91c55e7ab203142536475869\) を読みました \(絵の元 2 枚\)' -and
+              $gameLog -match '物理: ほかのプラグインの動かない形を' -and -not ($gameLog -match '使えない|読めません|落ちました')
+        if (-not $ok) {
+            Write-Host "NG  game_tilemap_sample: タイルや仕掛けが動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_tilemap_sample: 見本のテンプレートを書き出し、タイルと当たり (仕掛け) とスクリプトのゲームが起動しました"
         }
     }
 }

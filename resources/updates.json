@@ -3,6 +3,90 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.66",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "テンプレート「タイルマップの見本 (2D)」(ゲーム ▸ 2D ▸ タイルマップ): すり抜け床・ばね・ベルトコンベアー・壊せるレンガ・中身の箱・動く水・木と、歩いて跳ぶ主人公",
+          "en": "Template Tilemap sample (2D) (Game ▸ 2D ▸ Tilemap): one-way floor, spring, conveyor, breakable bricks, item box, animated water, trees and a hero who walks and jumps"
+        },
+        {
+          "ja": "選んだタイルの層は塗った所の枠が出て F で寄れます。インスペクターに区画とマスの数。タイルを何枚も選ぶと違う値は「—」",
+          "en": "A selected tile layer shows a frame around its painted area (F focuses it); the Inspector shows chunk and cell counts; with several tiles selected, differing values show —"
+        }
+      ]
+    },
+    {
+      "version": "0.0.65",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "タイルマップの形: ひし形 (アイソメ)・ずらしたひし形・六角 (とがりが上 / 平らが上)。グリッドの「形」で選ぶか、追加 ▸ 2D オブジェクトの「タイルマップ (アイソメ / 六角)」から。塗る道具・当たり・オートタイルも形に合わせて動きます",
+          "en": "Tilemap shapes: isometric, staggered and hexagonal (pointy or flat top). Choose on the grid's Shape, or add a Tilemap (isometric / hexagonal). Painting tools, colliders and autotiles follow the shape"
+        },
+        {
+          "ja": "背の高い絵 (木・壁) をマスの下にそろえて置けます。層とスプライトの「Y で並べる」で、キャラクターが木の後ろに回ります",
+          "en": "Tall art (trees, walls) sits bottom-aligned on cells. Sort by Y on layers and sprites lets characters walk behind trees"
+        }
+      ]
+    },
+    {
+      "version": "0.0.64",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "とても大きなマップ: グリッドの「区画を外のファイルに出す」を入れると、区画が SceneData の小さなファイルに分かれ、書き出したゲームはカメラと動く物のまわりだけを読みます",
+          "en": "Very large maps: turn on Keep chunks in separate files on the grid and chunks are split into small files under SceneData; the exported game reads only around the camera and moving things"
+        },
+        {
+          "ja": "大きく縮めて見るとき、タイルは何マスかおきに描くので軽くなりました",
+          "en": "Zoomed far out, tiles are drawn every few cells, so it stays light"
+        }
+      ]
+    },
+    {
+      "version": "0.0.63",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のキャラクター: 部品「キャラクター」が Transform 2D のエンティティでも効きます。坂と段を歩き、ジャンプし (rm::Character)、すり抜け床・ベルトコンベアー・ばね・壊せるタイルにも反応します",
+          "en": "2D characters: the Character component now works on Transform 2D entities. They walk slopes and steps, jump (rm::Character), and react to one-way floors, conveyor belts, springs and breakable tiles"
+        }
+      ]
+    },
+    {
+      "version": "0.0.62",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "仕掛けのタイル: 壊せる・叩くと中身が出る箱・ばね・ベルトコンベアー。タイルセットの「タイル」でタイルを選んで「仕掛け」を決め、置くだけで働きます (物理が要ります)",
+          "en": "Gimmick tiles: breakable, item box, spring and conveyor belt. Pick a tile on the tileset's Tiles page, choose its Gimmick, and it works as placed (needs Physics)"
+        },
+        {
+          "ja": "タイルごとの摩擦・跳ね返りと、上からだけ乗れるすり抜け床",
+          "en": "Per-tile friction and bounciness, and one-way floors you can only land on from above"
+        }
+      ]
+    },
+    {
+      "version": "0.0.61",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "動くタイル: タイルセットでコマの並びをなぞって「動くタイルにする」と、置くだけで水や旗が動きます。止まっている間はシーンビューの帯の ▶ で動かして見られます",
+          "en": "Animated tiles: drag over a run of frames on the tileset and press Make animated, then water and flags move wherever you place them. While stopped, the Scene view's bar button previews the motion"
+        },
+        {
+          "ja": "タブ「タイルパレット」: 動くタイル・オートタイルの種類・名前を付けたタイルを大きな絵で並べ、選ぶと筆になります",
+          "en": "Tile palette tab: animated tiles, autotile kinds and named tiles as big pictures; picking one switches to the brush"
+        },
+        {
+          "ja": "遊びながら置けます (再生中もシーンビューで塗れます。■ で止めると消えます)。スクリプトの RMTilemap.h でタイルを読み書きでき、層に「セーブする」を付けると変えた区画だけが世界のセーブに残ります",
+          "en": "Paint while playing (the Scene view works during Play; ■ discards it). Scripts read and write tiles with RMTilemap.h, and layers with a Saveable component keep only changed chunks in world saves"
+        }
+      ]
+    },
+    {
       "version": "0.0.60",
       "date": "2026-11-29",
       "items": [

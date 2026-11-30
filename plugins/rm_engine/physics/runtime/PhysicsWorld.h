@@ -19,6 +19,7 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/StaticShapes.h"
 
 #include <cstddef>
 #include <memory>
@@ -67,6 +68,10 @@ public:
     size_t Characters() const;
     // ほかのプラグインの動かない形の物体の数 (口 static_shapes の持ち主・鍵ごとに 1 つ)。
     size_t StaticPieces() const;
+    // このステップで、知らせる形 (StaticGeometry::report) に触れ始めた物。
+    const std::vector<StaticContact>& StaticContacts() const;
+    // 物 (剛体) を速さ `velocity` で跳ばす。キャラクターは上の速さだけ (次のステップで地面から離れる)。
+    bool Launch(game_production::Scene& scene, int entity, Vec3 velocity);
     // エディターの デバッグ パネル用: 起きている (動いている: 他は眠っている) 物体、いま触れている組、
     // 直近のステップにかかった時間。
     size_t ActiveBodies() const;

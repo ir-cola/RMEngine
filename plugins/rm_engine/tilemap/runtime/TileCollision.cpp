@@ -62,6 +62,8 @@ CollisionTable::CollisionTable(const Tileset& set) {
         shapes_[TileKey(i.source, i.column, i.row)] = i;
         h = Mix(Mix(Mix(Mix(h, static_cast<uint64_t>(i.source)), static_cast<uint64_t>(i.column)), static_cast<uint64_t>(i.row)), static_cast<uint64_t>(i.shape));
         for (const Vec2& p : i.points) h = MixFloat(MixFloat(h, p.x), p.y);
+        h = MixFloat(MixFloat(h, i.friction), i.bounciness);
+        h = MixFloat(Mix(Mix(h, i.oneWay ? 1u : 0u), static_cast<uint64_t>(i.gimmick)), i.beltSpeed);
     }
     fingerprint_ = h;
 }
@@ -114,6 +116,28 @@ std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips) {
     }
     for (Vec2& q : p) q = Flip(q, flips);
     return ConvexHull(std::move(p));
+}
+
+ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, const GridGeometry& grid, const CollisionTable& table) {
+    if (grid.shape == GridShape::Square) return CollideChunk(cells, chunk, grid.cell, table);
+    ChunkCollision out;
+    if (table.Empty() || cells.size() < static_cast<size_t>(kChunkCells)) return out;
+    const GridGeometry g{grid.shape, UsableCellSize(grid.cell)};
+    for (int i = 0; i < kChunkCells; ++i) {
+        const TileValue v = cells[static_cast<size_t>(i)];
+        const TileInfo* info = table.Find(v);
+        if (!info) continue;
+        const Cell c = CellOfIndex(chunk, i);
+        std::vector<Vec2> poly;
+        if (info->shape == TileShape::Custom) {
+            const Vec2 m = CenterOf(g, c);
+            for (const Vec2& p : ShapePolygon(*info, FlipsOf(v))) poly.push_back({m.x + (p.x - 0.5f) * g.cell.x, m.y + (p.y - 0.5f) * g.cell.y});
+        } else {
+            poly = OutlineOf(g, c);
+        }
+        if (poly.size() >= 3) out.polygons.push_back(std::move(poly));
+    }
+    return out;
 }
 
 ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, Vec2 cellSize, const CollisionTable& table) {

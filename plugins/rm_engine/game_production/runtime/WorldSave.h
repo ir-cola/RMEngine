@@ -42,6 +42,25 @@ struct Saveable {
 
 inline constexpr int64_t kWorldFormat = 1;
 
+// --- 口: プラグインが世界のセーブに自分の分を足す ------------------------------------------------
+// RuntimeRegistry の口: 中身は WorldSavePartInfo (static)。大きな部品 (タイルの層) を丸ごと書かず、読んだときと
+// 違う所だけを "parts": { name: … } に書くためのもの (タイルの層: 変えた区画だけ)。
+inline constexpr char kWorldSavePartPoint[] = "rm_engine.game_production.world_save_part";
+struct WorldSavePartInfo {
+    const char* name = "";  // "parts" の下のキー
+    // この口が自分で書く部品の型 (読んだシーンの物では "components" に入れない。null: なし)。
+    const char* ownsType = nullptr;
+    // シーンを読んだときの印 (後で比べる元)。
+    json::Value (*baseline)(const Scene& scene) = nullptr;
+    // 読んだとき (baseline) から変わった所。何も無ければ null。base: これ以上の id はゲームの中で作った物。
+    json::Value (*capture)(const Scene& scene, const json::Value& baseline, int base) = nullptr;
+    // 読み直したシーンに当てる (部品の値を当てた後)。
+    void (*apply)(Scene& scene, const json::Value& data, std::vector<std::string>& warnings) = nullptr;
+};
+std::vector<const WorldSavePartInfo*> WorldSaveParts(const RuntimeRegistry& registry);
+// 口ごとの印を { name: 印 } に。
+json::Value WorldBaselines(const Scene& scene, std::span<const WorldSavePartInfo* const> parts);
+
 // セーブしたシーン: 名前 (ゲームのシーンの一覧の名前) とアセットの id ("": 分からない)。
 struct WorldScene {
     std::string name;
@@ -57,7 +76,8 @@ std::vector<std::string> PlacementTypes(const RuntimeRegistry& registry);
 //   leaving: このフレームの終わりに消える物 (と、その下の全部): 入れない
 // (前のセーブの "world" の知らないキーは、ファイルに書くとき WriteSave が残す。)
 json::Value CaptureWorld(const Scene& scene, int base, std::span<const std::string> placement, const WorldScene& sceneName,
-                         std::span<const int> leaving = {});
+                         std::span<const int> leaving = {}, std::span<const WorldSavePartInfo* const> parts = {},
+                         const json::Value* baselines = nullptr);
 
 // セーブしたシーンの名前と id。
 WorldScene SavedScene(const json::Value& world);
@@ -73,6 +93,7 @@ struct WorldApplied {
 // 読んだばかりのシーン `scene` (部品の型は決めてある) に `world` (CaptureWorld が書いたもの) を当てる:
 // ゲームの中で作った物を作り直し (Prefab は `prefab` から)、値を当て、ゲームの中で消した物を消す。
 // 無い物・使えない部品・形の違う値は飛ばして `warnings` に書く (落ちない)。
-WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabReader& prefab, reflect::Warnings& warnings);
+WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabReader& prefab, reflect::Warnings& warnings,
+                        std::span<const WorldSavePartInfo* const> parts = {});
 
 }  // namespace rm::game_production

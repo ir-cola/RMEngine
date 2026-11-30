@@ -80,6 +80,11 @@ public:
             const std::optional<json::Value>& slot = prefabs_.emplace(ref.guid, std::move(doc)).first->second;
             return slot ? &*slot : nullptr;
         };
+        world_.asset = [this](const AssetRef& ref) { return ReadAsset(ref); };
+        world_.dataFile = [this](const std::string& path) {
+            std::string err;
+            return host_.Read(path, &err);
+        };
         // グローバル変数は 初めの値 で (ゲーム全体: 切り替えたシーンも引き継ぐ)。rm::Save は
         // %LOCALAPPDATA%\<exe name>\Saves に書く。
         {
@@ -127,7 +132,7 @@ public:
         if (first < scenePaths_.size()) {
             if (!ReadScene(first, scene_, &err)) return fail(err);
             world_.sceneIndex = static_cast<int>(first);
-            world_.sceneBase = scene_.NextId();  // (世界のセーブ: これ以上の id はゲームの中で作った物)
+            NoteSceneLoaded(world_, scene_);  // 世界のセーブ: これ以上の id はゲームの中で作った物・口の印
         }
         host_.Log(0, std::format("シーン {} 個。最初のシーン: {}", scenePaths_.size(), first < scenePaths_.size() ? world_.sceneNames[first] : std::string("(なし)")));
         cameraTypes_ = CameraTypes(host_.Registry());

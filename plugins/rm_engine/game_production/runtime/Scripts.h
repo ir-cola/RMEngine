@@ -45,6 +45,10 @@
 
 namespace rm::game_production {
 
+struct ScriptWorld;
+// シーンを読んだ (Play の始め・切り替え): 世界のセーブの base と口の印を決める (world.registry を先に)。
+void NoteSceneLoaded(ScriptWorld& world, const Scene& scene);
+
 // --- API のうち、プラグインの部品 (RmApi::part) ------------------------------------------------
 // RuntimeRegistry の口: 項目は ScriptApiPart (static)。つなぎ役が、空間を知っているものを渡す:
 // 「ゲーム制作 × 3D」は 3D の Transform (RM3D.h)、「ゲーム制作 × 2D」は 2D の Transform (RM2D.h)。
@@ -144,6 +148,8 @@ struct ScriptWorld {
     // Scene::NextId (これ以上の id はゲームの中で作った物。0: 分からない)。ホストが Play / ゲームの始めに、
     // SwitchAskedScene が切り替えのたびに決める。
     int sceneBase = 0;
+    // 読んだときの口ごとの印 (WorldSave.h の WorldBaselines)。NoteSceneLoaded が決める。
+    json::Value sceneBaselines;
     // ReadWorld が頼んだ世界と、そのシーン (world.sceneNames での位置)。SwitchAskedScene がシーンを
     // 読み直した後で当てる (null: 頼まれていない)。
     json::Value worldAsked;
@@ -151,6 +157,11 @@ struct ScriptWorld {
     // rm::Spawn(prefab): Prefab のファイル (ホストのもの: エディターは Assets、ゲームは .rmpak)。空:
     // Prefab を出しても何も出ない。
     PrefabReader prefab;
+    // アセットの中身 (ホストのもの: エディターは今の内容、ゲームは .rmpak)。プラグインの API が読む
+    // (タイルセット …)。空: 読めない。
+    std::function<std::optional<std::string>(const AssetRef&)> asset;
+    // 書き出したゲームの中のファイルをパスで (SceneData/… の区画。エディターの Play では空: 全部読んである)。
+    std::function<std::optional<std::string>(const std::string& path)> dataFile;
     // ゲームが Play される間にプラグインが持つもの (音 ...: PlayServices.h)。ホストのもの。無いとき
     // (テスト) は null: それを使う部品は何もしない。
     PlayServices* services = nullptr;

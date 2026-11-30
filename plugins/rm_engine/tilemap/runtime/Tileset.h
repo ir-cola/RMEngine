@@ -4,7 +4,8 @@
 // タイルごとの情報・オートタイルの組 …) は捨てずに書き戻す (憲法 6)。設計: docs/TILEMAP.md 3-1。
 //
 //   絵の元 (TileSource)   番号 (1〜255。並べ替えても消しても変わらない)・画像・タイルの幅 / 高さ・余白・間
-//   タイル (TileInfo)      既定と違うタイルだけ (まばら): 名前・当たりの形・タグ・独自データの値 (段階 2)
+//   タイル (TileInfo)      既定と違うタイルだけ (まばら): 名前・当たりの形・タグ・独自データの値 (段階 2)・
+//                          オートタイルの印 (段階 3)・動き (段階 4: コマのクリップ。TileAnim.h)
 //   独自データの欄         名前・種類 (真偽 / 整数 / 数 / 文字)・既定値。値はタイルの `data` に名前で持つ
 //
 // タイルの見分けは「絵の元の番号・列・行」(TileCell.h)。画像を右や下に広げても番号がずれない。
@@ -14,6 +15,7 @@
 #include "core/reflect/Data.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
+#include "rm_engine/space2d/runtime/FrameClip.h"
 
 #include <optional>
 #include <string>
@@ -36,6 +38,7 @@ struct TileSource {
     RM_PROPERTY(Edit, Label="余白 (px)", Tooltip="画像の縁の、タイルの無い幅", Min=0, Max=4096) int margin = 0;
     RM_PROPERTY(Edit, Label="間 (px)", Tooltip="タイルとタイルの間の、タイルの無い幅", Min=0, Max=4096) int spacing = 0;
     RM_PROPERTY(Edit, Label="くっきり (ドット絵)", Tooltip="拡大してもぼかさず、ピクセルをそのまま大きくします") bool crisp = true;
+    RM_PROPERTY(Edit, Label="背の高い絵 (下をそろえる)", Tooltip="絵の縦横を保ち、マスの下にそろえて置きます (木・壁・アイソメの柱)。外すとマスの大きさに合わせます") bool tall = false;
 };
 
 // タイルの当たりの形 (マスの中。設計図 3-1-1)。斜めは直角の角がどこにあるか。
@@ -52,6 +55,24 @@ enum class TileShape {
     RM_ITEM(Label="斜め (左上)") SlopeTopLeft,
     RM_ITEM(Label="斜め (右上)") SlopeTopRight,
     RM_ITEM(Label="自分で描く") Custom,
+};
+
+// 仕掛け: 置くだけで働くタイル (物理のつなぎ tilemap_x_physics が働かせる)。
+RM_ENUM(Label="仕掛け")
+enum class TileGimmick {
+    RM_ITEM(Label="なし") None,
+    RM_ITEM(Label="壊せる") Break,
+    RM_ITEM(Label="叩くと中身が出る") Box,
+    RM_ITEM(Label="ばね") Spring,
+    RM_ITEM(Label="ベルトコンベアー") Conveyor,
+};
+
+// 「壊せる」「叩くと中身が出る」が働く向き (相手のいる側)。
+RM_ENUM(Label="叩く向き")
+enum class TileHitFrom {
+    RM_ITEM(Label="下から") Below,
+    RM_ITEM(Label="上から") Above,
+    RM_ITEM(Label="どこからでも") Any,
 };
 
 RM_ENUM(Label="独自データの種類")
@@ -114,6 +135,21 @@ struct TileInfo {
     RM_PROPERTY() int autoSet = 0;
     RM_PROPERTY() int autoKind = 0;
     RM_PROPERTY() std::vector<int> peering;
+    // 動くタイル: コマの並び (同じ絵の元の中の場所。TileAnim.h の PackFrame)・速さ・繰り返し。空なら動かない。
+    RM_PROPERTY() space2d::FrameClip motion;
+    // 当たりの性質 (当たりの形のあるタイル)。
+    RM_PROPERTY(Edit, Label="摩擦", Tooltip="当たった物の滑りにくさ (0: つるつる)。氷の床は小さく", Min=0, Max=10) float friction = 0.5f;
+    RM_PROPERTY(Edit, Label="跳ね返り", Tooltip="当たった物の跳ね返り (0: 跳ねない 〜 1: そのまま)", Min=0, Max=1) float bounciness = 0.f;
+    RM_PROPERTY(Edit, Label="上からだけ乗れる", Tooltip="すり抜け床: 下や横からは通り抜け、上から落ちてきた物だけを受け止めます") bool oneWay = false;
+    // 仕掛け。
+    RM_PROPERTY(Edit, Label="仕掛け", Tooltip="置くだけで働くタイル (物理のプラグインがあるとき)") TileGimmick gimmick = TileGimmick::None;
+    RM_PROPERTY(Edit, Label="叩く向き", Tooltip="どちらから当たったら働くか", ShowIf="gimmick=Break|Box") TileHitFrom hitFrom = TileHitFrom::Below;
+    RM_PROPERTY(Edit, Label="叩く速さ (m/s)", Tooltip="これより速くぶつかったら働く", ShowIf="gimmick=Break|Box", Min=0, Max=1000) float hitSpeed = 1.f;
+    RM_PROPERTY(Edit, Label="中身", Tooltip="叩いたときに上に出す Prefab", AssetKind=".rmprefab", ShowIf="gimmick=Box") AssetRef content;
+    RM_PROPERTY(Edit, Label="叩いた後のタイル", Tooltip="このタイルセットのタイルの名前 (空: 消える)。1 回叩いたらこのタイルになります", ShowIf="gimmick=Box")
+    std::string after;
+    RM_PROPERTY(Edit, Label="跳ばす速さ (m/s)", Tooltip="上に乗った物を跳ばす速さ", ShowIf="gimmick=Spring", Min=0, Max=1000) float springSpeed = 12.f;
+    RM_PROPERTY(Edit, Label="流れる速さ (m/s)", Tooltip="+ で右へ、- で左へ運びます", ShowIf="gimmick=Conveyor", Min=-1000, Max=1000) float beltSpeed = 2.f;
 };
 
 RM_STRUCT(Label="タイルセット")
@@ -149,7 +185,7 @@ space2d::GridCut CutOf(const TileSource& s);
 const TileInfo* FindTile(const Tileset& t, int source, int column, int row);
 // 同じ。無ければ既定の情報 (そのタイルの番号つき)。
 TileInfo TileOrDefault(const Tileset& t, int source, int column, int row);
-// 既定 (名前・当たり・点・タグ・値が無い) か。
+// 既定 (名前・当たり・点・タグ・値・性質・仕掛けが無い) か。
 bool IsDefaultTile(const TileInfo& info);
 // `info` を入れる (同じタイルのものは置き換え。既定なら消す: まばらのまま)。並びは絵の元・行・列の順。
 void SetTile(Tileset& t, TileInfo info);
