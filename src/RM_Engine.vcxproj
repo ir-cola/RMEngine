@@ -81,6 +81,8 @@
     <ClCompile Include="platform\Shell.cpp" />
     <ClCompile Include="platform\Window.cpp" />
     <ClCompile Include="platform\Process.cpp" />
+    <ClCompile Include="platform\Crash.cpp" />
+    <ClCompile Include="platform\GpuProfiler.cpp" />
     <ClCompile Include="platform\Crypto.cpp" />
     <ClCompile Include="platform\SystemInfo.cpp" />
     <ClCompile Include="platform\Http.cpp" />
@@ -151,6 +153,9 @@
     <ClInclude Include="core\asset\BakedImage.h" />
     <ClInclude Include="core\paint\Runs.h" />
     <ClInclude Include="core\paint\GridPaint.h" />
+    <ClInclude Include="platform\Crash.h" />
+    <ClInclude Include="platform\GpuProfiler.h" />
+    <ClInclude Include="core\FrameStep.h" />
     <ClInclude Include="platform\Gfx.h" />
     <ClInclude Include="platform\Image.h" />
     <ClInclude Include="platform\FileLock.h" />

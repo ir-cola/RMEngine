@@ -3,6 +3,38 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.55",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "プロファイラ: デバッグの窓の「パフォーマンス」で、1 フレームのどこに時間がかかっているか (スクリプトの型ごと・物理などのシステム・3D の影や不透明・エディターのパネル・GPU) をグラフと表で見られます",
+          "en": "Profiler: the debug window's Performance tab shows where each frame's time goes (per script type, systems such as physics, 3D shadows and opaque passes, editor panels, GPU) as a graph and a table"
+        },
+        {
+          "ja": "グラフの棒を押すとそのフレームを、タイムラインに切り替えると 1 フレームの中の順番と長さを見られます",
+          "en": "Click a bar to inspect that frame, or switch to the timeline to see the order and length of everything inside one frame"
+        }
+      ]
+    },
+    {
+      "version": "0.0.54",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "スクリプトのデバッグ: 再生ボタンの隣の虫のボタンで Visual Studio 2022 をつなぎ、C++ スクリプトにブレークポイントを置いて止められます (つないでいる間は最適化なしで作ります)。Visual Studio で Scripts.sln を開いて F5 でも始められます",
+          "en": "Script debugging: the bug button next to Play attaches Visual Studio 2022 so you can stop your C++ scripts at breakpoints (scripts are built without optimization while attached). Pressing F5 on Scripts.sln in Visual Studio works too"
+        },
+        {
+          "ja": "スクリプトが落ちると、何が起きたかとソースのファイルと行がコンソールに出ます。エディターやゲームが落ちたときは記録 (ミニダンプ) を残します",
+          "en": "When a script crashes, the console says what happened and the source file and line. If the editor or the game itself crashes, a report (minidump) is written"
+        },
+        {
+          "ja": "書き出しの「デバッグ用」で、書き出したゲームのスクリプトもデバッグできます (<ゲーム>.exe --wait-debugger)",
+          "en": "The export option \"For debugging\" lets you debug the scripts of an exported game (<game>.exe --wait-debugger)"
+        }
+      ]
+    },
+    {
       "version": "0.0.53",
       "date": "2026-11-29",
       "items": [

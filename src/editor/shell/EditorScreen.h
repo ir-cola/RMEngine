@@ -73,6 +73,7 @@ public:
 
 protected:
     void OnFrame(ui::Context& c, float width, float height) override;
+    ProfileRole Profiled() const override { return ProfileRole::Main; }
     void OnCloseRequested() override;
     bool OnQueryEndSession() override;  // 未保存の変更: 尋ねる (閉じるときと同じダイアログ)
     void OnEndSession() override;

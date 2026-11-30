@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/FrameStep.h"
 #include "core/pak/Pak.h"
 #include "platform/Crypto.h"
 #include "platform/Shell.h"
@@ -124,8 +125,8 @@ public:
             }
             const auto now = std::chrono::steady_clock::now();
             // 最大でも 4 分の 1 秒まで (エディターの Play と同じ): 長くかかったフレーム (ウィンドウを
-            // ドラッグした、PC が忙しい) があっても、ものが飛ばない。
-            const double dt = std::min(std::chrono::duration<double>(now - last).count(), 0.25);
+            // ドラッグした、PC が忙しい) があっても、ものが飛ばない。ブレークポイントで止まった後は 1 コマ分。
+            const double dt = PlayStep(std::chrono::duration<double>(now - last).count(), IsDebuggerPresent() != FALSE, display_.targetFps);
             last = now;
             game_->Update(dt);
             smokeTime += dt;

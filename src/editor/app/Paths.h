@@ -8,6 +8,7 @@
 //   %LOCALAPPDATA%\RM_Engine\Plugins\       前はどのエンジンもここに置いた (1 度だけ読む:
 //                                           そこに入っていた物を、新しいエンジンが最初に入れる)
 //   %LOCALAPPDATA%\RM_Engine\Logs\          editor.log
+//   %APPDATA%\RM_Engine\Crashes\            落ちた時の記録 (crash_….txt / .dmp: platform/Crash)
 //   %APPDATA%\RM_Engine\hub.json            Hub の設定 (HubSettings)
 //   %APPDATA%\RM_Engine\Layouts.json        全プロジェクトで共通のパネル配置 (ソフトごと)
 
@@ -21,6 +22,7 @@ std::filesystem::path InstalledPlugins();
 std::filesystem::path LegacyInstalledPlugins();
 std::filesystem::path LogFolder();
 std::filesystem::path LogFile();
+std::filesystem::path CrashFolder();
 std::filesystem::path HubSettingsFile();
 std::filesystem::path SharedLayoutsFile();
 std::filesystem::path LangFolder();      // <exe>/Lang (核の翻訳)

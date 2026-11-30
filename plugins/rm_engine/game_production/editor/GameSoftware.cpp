@@ -16,6 +16,8 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "base/Profiler.h"
+#include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
 #include "rm_engine/game_production/editor/GameScripts.h"
@@ -218,6 +220,7 @@ public:
 
     // スクリプトのオブジェクトは、その DLL より先に消す (scripts_ はシーンより先に壊れる)。
     ~GameSoftware() override {
+        ProfilerView::StopRecording();
         playScene_.reset();
         scene_.Load(json::Value());
     }
@@ -302,15 +305,13 @@ public:
         v.scriptsBuilding = scripts_.Building();
         v.rebuildScripts = [this] { scripts_.Build(true); };
         v.reloadScripts = [this] { scripts_.Reload(); };
-        if (v.playing) {
-            v.playTimes = playTimes_;
-            v.scriptTimes = scriptTimes_;
-            v.systemTimes = systemTimes_;
-            v.fixedSteps = runner_.LastSteps();
-        }
+        v.debuggerAttached = scripts_.DebuggerAttached();
+        v.debuggerBusy = scripts_.DebuggerBusy();
+        v.scriptsDebuggable = scripts_.Debuggable();
+        v.toggleDebugger = [this] { scripts_.ToggleDebugger(); };
+        if (v.playing) v.fixedSteps = runner_.LastSteps();
         v.playGraph = playGraph_;
         v.sceneGraph = sceneGraph_;
-        debugShownAt_ = now;
         return v;
     }
 
@@ -519,6 +520,8 @@ public:
         if (!o.empty()) return PathFromUtf8(o);
         return host_.GetProject().Root() / L"Build" / PathFromUtf8(ExeNameNow());
     }
+    // デバッグ用の書き出し (スクリプトの PDB 付き): これもこの PC の選び方。
+    bool ExportDebugNow() const { return view_.Get("export").Get("debug").AsBool(); }
 
     // 書き出しの元: 今のプロジェクトそのまま (編集中のシーンで、保存済みだけではない)。
     bool ExportInput(const fs::path& outDir, GameExportInput& in, std::string* error) {
@@ -536,6 +539,8 @@ public:
         in.assetFile = [this](const AssetRef& r) { return host_.AssetFile(r); };
         in.scripts = ScriptRequestFor(host_);
         in.scripts.globals = settings_.globals;
+        // (コマンドラインの書き出し (ExportNow) は配る形: パネルで書き出すときだけ デバッグ用 を見る)
+        in.scripts.debuggable = exporting_ && ExportDebugNow();
         // 一覧のシーン (見せているものは今の状態) を、一覧の順に。ゲームは一覧の 最初のシーン
         // から始まる。
         Scene saved = scene_;
@@ -645,7 +650,10 @@ public:
         exportRun_ = run;
         GameExportInput in;
         std::string err;
-        if (!ExportInput(OutputNow(), in, &err)) {
+        exporting_ = true;
+        const bool ready = ExportInput(OutputNow(), in, &err);
+        exporting_ = false;
+        if (!ready) {
             run->lines.push_back(err);
             run->ok = false;
             log::Error("書き出し: {}", err);
@@ -680,9 +688,9 @@ public:
         const auto& fields = reflect::TypeOf<ExportView>().fields;
         if (edit.path.empty() || edit.path[0] >= fields.size()) return;
         const std::string_view name = fields[edit.path[0]].name;
-        if (name == "output") {
+        if (name == "output" || name == "debug") {
             json::Value e = view_.Get("export").IsObject() ? view_.Get("export") : json::Value::MakeObject();
-            e.Set("output", edit.after.AsString());
+            e.Set(std::string(name), edit.after);
             view_.Set("export", std::move(e));
             return;
         }
@@ -720,7 +728,7 @@ public:
         const float off = editor::w::BeginScroll(c, "export.scroll", r, contentH);
         const Rect area = Rect{r.x, r.y - off, r.w, std::max(r.h, contentH)}.Inset(14, 10, 14, 10);
         const float top = area.y;
-        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow())};
+        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow()), ExportDebugNow()};
         constexpr float kBrowseW = 150;
         const bool browseBeside = area.w >= 460;  // (狭いとき: ボタンは欄の下に行く)
         // 名前 (インスペクターが描くとおりに)、それから 出力先 とそのボタン。
@@ -744,7 +752,12 @@ public:
                 view_.Set("export", std::move(e));
             });
         }
-        y = std::max(whereBox.Bottom(), browse.Bottom()) + 8;
+        y = std::max(whereBox.Bottom(), browse.Bottom()) + 2;
+        editor::inspector::Block how{&reflect::TypeOf<ExportView>(), &v, nullptr, {}, {}, {}};
+        how.fields = {"debug"};
+        const Rect howBox{area.x - 12, y, area.w + 12, std::max(30.f + 10, debugInspector_.contentHeight)};
+        if (auto edit = editor::inspector::Draw(c, debugInspector_, howBox, std::span(&how, 1))) ApplyExportEdit(*edit);
+        y = howBox.Bottom() + 8;
         ui::TextStyle ts;
         ts.size = 12;
         ts.color = theme::TextDim;
@@ -849,6 +862,7 @@ public:
         if (!Running()) scripts_.SetGlobals(settings_.globals);
         scripts_.Poll(c);
         if (debugWindow_ && !debugWindow_->IsOpen()) debugWindow_.reset();  // (× / Alt+F4 で閉じた)
+        if (!debugWindow_) ProfilerView::StopRecording();
         if (settingsWindow_ && !settingsWindow_->IsOpen()) settingsWindow_.reset();
         // (Play 中: Stop で、またはすぐ - ゲーム設定の Play 中のビルド)
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
@@ -864,8 +878,9 @@ public:
         scripts_.mouseInGame = [this] { return mouseInGame_; };
         if (play_ == PlayState::Playing && playScene_) {
             // 前のフレームからの時間 (最大 4 分の 1 秒: 時間がかかったフレーム -
-            // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように)。
-            const double dt = std::clamp(c.Time() - lastTick_, 0.0, 0.25);
+            // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように。
+            // ブレークポイントで止まった後は 1 コマ分だけ: core/FrameStep.h)。
+            const double dt = PlayStep(c.Time() - lastTick_, scripts_.DebuggerAttached(), settings_.targetFps);
             lastTick_ = c.Time();
             // このフレームの左ボタンの押下 (ウィンドウのメッセージ: フレームより短いクリックも)
             // - 押すのはゲームビューの上だけ。
@@ -882,8 +897,8 @@ public:
 
     // ▶ ⏸ ⏭ ■ をタブの行の真ん中に置く。その隣に、今していることも出す。
     void DrawToolbar(ui::Context& c, const Rect& r) override {
-        constexpr float kB = 30, kGap = 4;
-        const float groupW = kB * 4 + kGap * 3;
+        constexpr float kB = 30, kGap = 4, kApart = 12;
+        const float groupW = kB * 5 + kGap * 3 + kApart;
         float x = std::max(r.x, r.x + (r.w - groupW) * 0.5f);
         const float y = r.y + (r.h - 26) * 0.5f;
         auto next = [&] {
@@ -910,6 +925,14 @@ public:
         if (editor::w::IconToggle(c, "stop", next(), editor::w::Icon::Stop, false, running, Tr(L"停止 (Play の前に戻る)"))) {
             StopPlay();
         }
+        // デバッガー: 少し離して。つながっている間は押し込んだまま。
+        x += kApart - kGap;
+        const bool attached = scripts_.DebuggerAttached();
+        if (editor::w::IconToggle(c, "debugger", next(), editor::w::Icon::Bug, attached, !scripts_.DebuggerBusy(),
+                                  attached ? Tr(L"Visual Studio のデバッガーを外す")
+                                           : Tr(L"Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)"))) {
+            scripts_.ToggleDebugger();
+        }
         if (r.Right() - x > 80) {
             ui::TextStyle ts;
             ts.size = 12;
@@ -921,6 +944,11 @@ public:
             }
             // Play 中にビルドしたスクリプト: Stop から使う。
             if (running && scripts_.WaitingForStop()) text = Tr(L"スクリプトをビルドしました — Stop で反映されます");
+            if (scripts_.DebuggerBusy()) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガーを準備しています…");
+            } else if (attached && !running) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガー接続中 (スクリプトは最適化なし)");
+            }
             if (scripts_.Building()) text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
             if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
         }
@@ -934,7 +962,11 @@ public:
         item.label = Tr(L"ゲームデバッグ");
         item.checked = debugWindow_ && debugWindow_->IsOpen();
         item.run = [this] { ToggleDebugWindow(); };
-        return {std::move(item)};
+        DebugMenuItem debugger;
+        debugger.label = scripts_.DebuggerAttached() ? Tr(L"Visual Studio のデバッガーを外す") : Tr(L"Visual Studio のデバッガーをつなぐ");
+        debugger.checked = scripts_.DebuggerAttached();
+        debugger.run = [this] { scripts_.ToggleDebugger(); };
+        return {std::move(item), std::move(debugger)};
     }
 
     // --- tree::Source (the 階層) ----------------------------------------------------------------
@@ -1251,28 +1283,14 @@ private:
         world.unscaledDt = static_cast<float>(realDt);
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
         world.SetPointer(pointer_, GameScreen());
-        // (デバッグ パネルを出しているとき: 各部分の時間を測る - スクリプトは型ごとに、システムは 1 つずつ)
-        const bool timing = platform::NowSeconds() - debugShownAt_ < 1.0;
-        scripts_.Runner().SetTiming(timing);
-        runner_.SetTiming(timing);
-        PlayTimes times;
-        double mark = platform::NowSeconds();
-        auto lap = [&](double& into) {
-            const double t = platform::NowSeconds();
-            into += (t - mark) * 1000.0;
-            mark = t;
-        };
-        const double start = mark;
+        RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
-        lap(times.scripts);
         runner_.SetCamera(world.camera);
         runner_.Advance(*playScene_, dt, settings_.fixedTimestep);
         QueueSystemEvents(world, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
-        lap(times.systems);
         // システムの固定ステップがスクリプトに伝えること (物理の接触 ...)。
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, runner_.Hooks());
-        lap(times.hooks);
         // サービス (音、ゲーム UI ...): ゲーム画面はゲーム設定の 画面 のとおり、マウスは
         // ゲームビューの上のもの。サービスが頼むフック (ボタンの OnClick) は、今スクリプトへ渡す。
         std::vector<HookCall> asked;
@@ -1296,15 +1314,7 @@ private:
         typed_.chars.clear();
         typed_.keys.clear();
         typed_.imeResult.clear();
-        lap(times.services);
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, asked);
-        lap(times.hooks);
-        times.total = (platform::NowSeconds() - start) * 1000.0;
-        playTimes_ = times;
-        if (timing) {
-            scriptTimes_ = scripts_.Runner().Times();
-            systemTimes_ = runner_.Times();
-        }
         if (std::exchange(world.quitAsked, false)) {
             // ゲームを終わる: ゲームが閉じることになる - Play が止まる (■ と同じ)。
             log::Info("ゲームを終わる → Play を止めます (書き出したゲームではウィンドウが閉じます)");
@@ -1374,8 +1384,6 @@ private:
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
         scripts_.World().services = nullptr;
         scripts_.StopInput();  // (すべてのパッドを静止)
-        scriptTimes_.clear();
-        systemTimes_.clear();
         scripts_.World().playerActions.reset();
         scripts_.World().timeScale = 1;
         services_.Stop();    // すべての音が止まる (■: これ以後ゲームの音は何も聞こえない)
@@ -1626,7 +1634,6 @@ private:
             host_.History().Clear();
             log::Info("スクリプトを読み直したので、元に戻す (Undo) の履歴を消しました");
         }
-        scriptTimes_.clear();  // (古い DLL の型を指している)
         scripts_.Swap(std::move(next));
         UseScriptTypes();
         reflect::Warnings warnings;
@@ -1694,6 +1701,7 @@ private:
             return;
         }
         SceneViewHost h = ViewHost(false);
+        RM_PROFILE("シーンの画面", profile::Category::Draw);
         Current()->scene->Draw(c, panel, h);  // (上の帯はビューが自分で描く: 3D は 3D / 2D と見え方)
         if (play_ == PlayState::Playing) c.RequestAnimation();  // このパネルは専用のウィンドウにあるかもしれない
     }
@@ -1713,6 +1721,7 @@ private:
         if (!Running() && r.h > 120) DrawStoppedStrip(c, ui::TakeTop(r, kSpaceStripH));
         mouseInGame_ = c.IsHovered(r);  // (ゲームのマウスボタン: ここの上だけ - 次のフレームが読む)
         SceneViewHost h = ViewHost(true);
+        RM_PROFILE("ゲームの画面", profile::Category::Draw);
         view->game->Draw(c, r, h);
         // その上にほかの空間を、その順に (3D のゲームの上に 2D。それを映すカメラがあるとき)。
         for (View& other : views_) {
@@ -1726,7 +1735,10 @@ private:
         if (mouseInGame_ && game.Contains(in.mouseX, in.mouseY) && game.w > 0 && game.h > 0) {
             pointer_ = Vec2{(in.mouseX - game.x) / game.w * screen.x, (in.mouseY - game.y) / game.h * screen.y};
         }
-        DrawScreen(c, game, screen);
+        {
+            RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
+            DrawScreen(c, game, screen);
+        }
         TypeIntoGame(c, game, screen);
         if (play_ == PlayState::Playing) c.RequestAnimation();
     }
@@ -3592,15 +3604,13 @@ private:
     int settingsTab_ = 0;
     std::array<editor::inspector::State, 4> settingsInspectors_;
     editor::inspector::State outputInspector_;
+    editor::inspector::State debugInspector_;
+    bool exporting_ = false;  // 書き出し ボタンの依頼を作っている (デバッグ用を見る)
     editor::w::Popup firstScenePopup_;
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」
     FrameMeter sceneMeter_, gameMeter_, updateMeter_;
     json::Value settingsBeforePlay_;  // Play が始まったときのゲーム設定 (null: Play 中ではない)
-    double debugShownAt_ = -1e9;  // そのときウィンドウを描いた (見せている間は Play の各部分の時間を測る)
     FrameGraph playGraph_, sceneGraph_;
-    PlayTimes playTimes_;
-    std::vector<ScriptRunner::ScriptTime> scriptTimes_;
-    std::vector<SystemRunner::SystemTime> systemTimes_;
     std::optional<Vec2> sceneMouse_;
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)

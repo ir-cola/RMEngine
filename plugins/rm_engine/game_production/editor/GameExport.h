@@ -29,12 +29,13 @@ struct ExportSettings {
 };
 
 // 書き出しパネルが見せて編集するもの: ゲームの名前 (= ゲームの設定の ゲームの名前)、exe の名前、
-// 出力先。描くたびにデータから埋める。編集は値のある所へ行く。
+// 出力先、デバッグ用。描くたびにデータから埋める。編集は値のある所へ行く。
 RM_STRUCT(Label="書き出し")
 struct ExportView {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="ウィンドウのタイトルと exe の説明に使います (ゲームの設定の「ゲームの名前」と同じもの)") std::string title;
     RM_PROPERTY(Edit, Label="exe の名前", Tooltip="書き出す exe のファイルの名前 (.exe は付けない)。空にするとゲームの名前から作ります") std::string exeName;
     RM_PROPERTY(Edit, Label="出力先", Tooltip="書き出すフォルダ。この PC の設定で、プロジェクトのデータには入りません") std::string output;
+    RM_PROPERTY(Edit, Label="デバッグ用", Tooltip="スクリプトを最適化なしで作り、Scripts.pdb を付けます (Visual Studio でブレークポイントを置ける。<ゲーム>.exe --wait-debugger でつなぐのを待てます)。PDB にはこの PC のパスが入るので、配るときは切ります") bool debug = false;
 };
 
 // 1 回の書き出しの材料 (開いているプロジェクトの今の状態 - 保存されたものだけではない)。

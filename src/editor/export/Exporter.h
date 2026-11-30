@@ -9,7 +9,7 @@
 //   3  リンク: main、リソース、core.lib、指定したプラグインの lib だけ -> <exe 名>.exe。
 //      その名前のまま作る (コピーして改名はしない)。.pdb なし
 //   4  Game.rmpak (core/pak)、Scripts.dll、Visual Studio の C++ ランタイム DLL (アプリ内コピー:
-//      再頒布パッケージが無い PC でも遊べる)
+//      再頒布パッケージが無い PC でも遊べる)。デバッグ用の書き出しだけ Scripts.pdb も
 //   5  exe を調べて、持ってはいけないこの PC のパス (プロジェクトのもの、エンジンのもの) が無いか見る
 
 #include "core/PluginId.h"
@@ -31,6 +31,7 @@ struct Request {
     std::vector<pak::Entry> files;    // Game.rmpak に入れる
     std::optional<std::string> iconPng;
     std::filesystem::path scriptsDll;  // 空: ゲームにスクリプトはない
+    std::filesystem::path scriptsPdb;  // デバッグ用の書き出し: Scripts.pdb として置く (空: 置かない)
     std::vector<std::string> privatePaths;  // UTF-8: ゲームが名前を出してはいけないこの PC のフォルダ
 };
 

@@ -32,7 +32,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
         registry.Contribute(kComponentPoint, *c);
     }
     // ゲームが動いているあいだ: マウス、キー、ボタンの OnClick。
-    static const game_production::PlayServiceInfo kService{kUiServiceName, &CreateUiService};
+    static const game_production::PlayServiceInfo kService{kUiServiceName, &CreateUiService, "ゲーム UI"};
     registry.Contribute(game_production::kPlayServicePoint, kService);
     // スクリプト: sdk/RMUI.h。
     registry.Contribute(game_production::kScriptApiPoint, ScriptUiPart());

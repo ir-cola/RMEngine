@@ -1,8 +1,10 @@
 #include "editor/app/ScreenWindow.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "editor/app/App.h"
 #include "editor/widgets/Theme.h"
+#include "platform/GpuProfiler.h"
 #include "platform/Shell.h"
 
 #include <imm.h>
@@ -245,6 +247,16 @@ bool ScreenWindow::EnsureDevice() {
 void ScreenWindow::RunFrame() {
     if (!alive_ || inFrame_ || !EnsureDevice() || !target_.Context()) return;
     inFrame_ = true;
+    const ProfileRole role = Profiled();
+    std::optional<profile::Suppress> quiet;
+    if (role == ProfileRole::Hidden) quiet.emplace();
+    if (role == ProfileRole::Main) {
+        const uint64_t frame = profile::NewFrame();
+        platform::GpuProfiler::Get().BeginFrame(app_.Gfx().D3D(), app_.Gfx().D3DContext(), frame);
+    }
+    static const uint32_t kMain = profile::Intern("エディター", profile::Category::Editor);
+    static const uint32_t kOther = profile::Intern("別のウィンドウ", profile::Category::Editor);
+    std::optional<profile::Scope> drawing(std::in_place, role == ProfileRole::Main ? kMain : kOther);
     ID2D1DeviceContext* dc = target_.Context();
     const float scale = window_.Scale();
     const float w = target_.Width() / scale;
@@ -275,7 +287,13 @@ void ScreenWindow::RunFrame() {
     ctx_.EndFrame();
     painter_.End();
     const HRESULT drawn = dc->EndDraw();
-    const bool shown = target_.Present();
+    drawing.reset();
+    if (role == ProfileRole::Main) platform::GpuProfiler::Get().EndFrame();  // (Direct2D の分も流した後)
+    bool shown = false;
+    {
+        RM_PROFILE("画面に出す (垂直同期を待つ)", profile::Category::Wait);
+        shown = target_.Present();
+    }
     // このフレームの間に GPU がなくなった: 次のフレームの前に全部作り直す。
     if (drawn == D2DERR_RECREATE_TARGET || (!shown && app_.Gfx().Lost())) {
         app_.Gfx().MarkLost();

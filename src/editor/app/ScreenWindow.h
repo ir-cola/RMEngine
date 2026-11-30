@@ -22,6 +22,9 @@ class App;
 
 class ScreenWindow : public platform::WindowListener {
 public:
+    // プロファイラ (base/Profiler) にとってのこのウィンドウ: Main はフレームを区切る (エディター)、
+    // Other は今のフレームに含める (外へ出したパネル)、Hidden は計らない (ソフトのツールの窓: デバッグ)。
+    enum class ProfileRole { Main, Other, Hidden };
     explicit ScreenWindow(App& app) : app_(app) {}
     ~ScreenWindow() override;
     ScreenWindow(const ScreenWindow&) = delete;
@@ -50,6 +53,7 @@ protected:
 
     virtual void OnCreated() {}
     virtual void OnFrame(ui::Context& c, float width, float height) = 0;
+    virtual ProfileRole Profiled() const { return ProfileRole::Other; }
     virtual void OnCloseRequested() = 0;  // タイトルバーの X / Alt+F4
     // Windows がシャットダウン / サインアウトする (WM_QUERYENDSESSION)。false = 今はだめ (未保存の
     // 変更: 画面がユーザーに尋ねる。理由は Windows の「アプリがシャットダウンを妨げています」画面に出る)。

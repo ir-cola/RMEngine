@@ -43,6 +43,13 @@ public:
     const ScriptBuildOutcome& LastBuild() const { return last_; }
     // Scripts.sln を開く (Visual Studio)。このフレームの後で。
     void OpenVisualStudio();
+    // Visual Studio のデバッガーをつなぐ (つながっていれば外す)。ワーカーで (VsDebugger.h)。
+    // つながっている間、スクリプトは最適化なしで作る (Poll が見て作り直す)。
+    void ToggleDebugger();
+    bool DebuggerAttached() const;
+    bool DebuggerBusy() const { return debuggerBusy_; }
+    // 今使っているのは、最適化なしで作ったスクリプト (Debug のエンジンはいつも)。
+    bool Debuggable() const { return builtDebuggable_ || kEngineDebug; }
     // ゲームの設定の グローバル変数 (RmGlobals.h はそこから書く: Global::<name>)。Open の前と
     // 毎フレーム設定する: 名前や型が変わるとヘッダーをもう一度書いてビルドする - 一覧が 1 秒
     // じっとしてから (名前を打つのは 1 回のビルド)。
@@ -92,6 +99,9 @@ private:
     bool again_ = false;
     bool rebuildNext_ = false;  // 動いているビルドの次のビルドは、オブジェクトをすべて作り直す
     ScriptBuildOutcome last_;
+    bool wantDebuggable_ = false;   // デバッガーがつながっている (Poll が見る)
+    bool builtDebuggable_ = false;  // 最後に成功したビルドの作り方
+    bool debuggerBusy_ = false;
     bool toldNoVs_ = false;
     std::optional<std::filesystem::path> ready_;
     long long seenSources_ = -1;
@@ -101,6 +111,7 @@ private:
     platform::FolderWatch watch_;  // Assets/Scripts、ファイル名と中身 (wake_ の後: それを呼ぶ)
     bool watching_ = false;
     double lastAliveCheck_ = 0;
+    editor::Worker debuggerWorker_;  // (最後のメンバー: 止まるのを待ってから、ほかが消える)
 };
 
 }  // namespace rm::game_production

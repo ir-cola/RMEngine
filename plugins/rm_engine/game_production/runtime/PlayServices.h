@@ -131,6 +131,7 @@ inline constexpr char kPlayServicePoint[] = "rm_engine.game_production.play_serv
 struct PlayServiceInfo {
     const char* name = "";  // スクリプトの API 側が見つける名前 ("rm_engine.audio")
     std::unique_ptr<PlayService> (*create)(const PlayHost& host) = nullptr;
+    const char* label = "";  // プロファイラに出す名前 (日本語。空なら name)
 };
 
 // 1 回の Play (ゲーム) のサービス。
@@ -156,6 +157,7 @@ public:
 private:
     std::unique_ptr<PlayHost> host_;
     std::vector<std::pair<std::string, std::unique_ptr<PlayService>>> list_;
+    std::vector<const char*> labels_;  // list_ と同じ順 (プロファイラ)
 };
 
 // --- エンティティの居場所 ---------------------------------------------------------------------

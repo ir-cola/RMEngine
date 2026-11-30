@@ -6,6 +6,7 @@
 #include "editor/app/App.h"
 #include "editor/app/Paths.h"
 #include "editor/project/HubSettings.h"
+#include "platform/Crash.h"
 #include "platform/Win.h"
 
 #include <objbase.h>
@@ -74,6 +75,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     InstallLogSinks();
     rm::log::Info("{} {} を起動しました", rm::kEngineName, rm::kEngineVersion);
+    // 落ちたら記録を書く。知らせの窓の文は App が言語を読んでから入れる (確認の実行では出さない)。
+    rm::platform::InstallCrashHandler({rm::editor::paths::CrashFolder(), rm::kEngineNameW, std::wstring()});
 
     int code = 0;
     {

@@ -108,6 +108,8 @@ enum class Icon {
     // タイルの道具 (2D のシーンビューの帯): 四角で塗る (角に点のある四角)・スポイト (マスのタイルを取る)・
     // 塗りつぶし (傾けたバケツとしずく)・さいころ (ランダムの筆)。
     TileRect, Picker, Fill, Dice,
+    // 虫 (デバッガーをつなぐ。ゲーム制作の再生ボタンの隣)
+    Bug,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -182,6 +184,32 @@ ui::Context::ButtonResult ComboBox(ui::Context& c, std::string_view id, const ui
 
 // どこまで進んだか: 沈んだ溝を、`fraction` (0..1) までアクセントで塗る。
 void ProgressBar(ui::Context& c, const ui::Rect& r, float fraction);
+
+// --- プロファイラ (デバッグの窓) --------------------------------------------------------------
+// 積み上げ棒: 1 本が 1 フレーム。`columns[i]` の値を下から順に `colors` の色で積む。`top` が上端の値、
+// `guides` は横線。`selected` の棒は縁取る。押された棒の番号 (無ければ -1) を返す。
+inline constexpr size_t kBarParts = 6;
+struct BarColumn {
+    float v[kBarParts] = {};
+};
+int StackedBars(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const BarColumn> columns,
+                std::span<const ui::Color> colors, float top, std::span<const float> guides, int selected);
+// 色の四角と名前を横に並べた凡例。使った幅を返す。
+float Legend(ui::Context& c, const ui::Rect& r, std::span<const std::pair<ui::Color, std::wstring>> items);
+// 木の表の 1 行: 字下げ (`depth`)、子があれば開閉の印、色の印 (`mark`。透明なら無し)、名前、右側の数の列
+// (`columns`、1 列の幅 `columnW`)。行を押すと true (開閉は呼び出し側)。
+bool TreeRow(ui::Context& c, std::string_view id, const ui::Rect& r, int depth, bool hasChildren, bool open, ui::Color mark,
+             std::wstring_view name, std::span<const std::wstring> columns, float columnW, bool header = false);
+// 時間の帯: `lane` の段に、`start` から `length` の箱 (0 .. total を r の横幅に)。`guides` は縦線。
+// マウスの下の箱の番号 (無ければ -1) を返す。
+struct TimeBlock {
+    float start = 0, length = 0;
+    int lane = 0;
+    ui::Color color;
+    std::wstring label;
+};
+inline constexpr float kTimeLaneH = 20;
+int Timeline(ui::Context& c, const ui::Rect& r, std::span<const TimeBlock> blocks, float total, std::span<const float> guides);
 
 // リストの事実 1 つ (デバッグパネル): 名前が左に薄く (`labelWidth`)、値が右に。
 // `lit`: 値をアクセントで (押されているボタン、オンになっているもの)。

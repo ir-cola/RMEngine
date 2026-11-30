@@ -1,0 +1,130 @@
+#pragma once
+// プロファイラ: 1 フレームのどこに時間がかかったか (docs/DEBUGGING.md 2)。標準ライブラリだけ。
+//
+//   RM_PROFILE("物理", rm::profile::Category::Systems);      // ここからスコープの終わりまでが 1 区切り
+//
+// 区切りは入れ子になる。記録していないときは atomic な bool を 1 回読むだけ。記録するのは
+// NewFrame を呼んだスレッド (エディターの UI) だけ: ほかのスレッドの仕事は、待っている区切りに入る。
+// 直近の kHistory フレームを持つ。GPU の時間は platform/GpuProfiler が後から付ける。
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace rm::profile {
+
+// グラフの色分け。Inherit は親と同じ (一番上なら Editor)。
+enum class Category : uint8_t { Inherit, Editor, Scripts, Systems, Draw, Wait };
+inline constexpr size_t kCategories = 6;
+
+inline constexpr size_t kHistory = 300;     // 持っておくフレームの数
+inline constexpr size_t kMaxSamples = 8000;  // 1 フレームの区切りの数の上限 (超えた分は記録しない)
+
+struct Sample {
+    uint32_t name = 0;
+    int32_t parent = -1;  // 同じフレームの samples の位置 (-1: 一番上)
+    float start = 0;      // フレームの始まりからの ms
+    float ms = 0;
+};
+struct GpuSample {
+    uint32_t name = 0;
+    float start = 0;  // GPU のフレームの始まりからの ms
+    float ms = 0;
+};
+struct Frame {
+    uint64_t number = 0;
+    float intervalMs = 0;  // このフレームの始まりから次の始まりまで
+    std::vector<Sample> samples;
+    std::vector<GpuSample> gpu;
+    float gpuMs = -1;  // GPU のフレーム全部 (-1: まだ / 分からない)
+    bool truncated = false;
+};
+
+// 名前の番号 (同じ名前は同じ番号。カテゴリーは最初に決めたもの)。どのスレッドからでも。
+uint32_t Intern(std::string_view name, Category category = Category::Inherit);
+std::string NameOf(uint32_t name);
+Category CategoryOf(uint32_t name);
+
+inline std::atomic<bool> g_recording{false};
+inline bool Recording() { return g_recording.load(std::memory_order_relaxed); }
+// 記録を始める / やめる (持っている履歴は残る)。
+void SetRecording(bool on);
+void Clear();
+
+// 各フレームの始めに、記録するスレッドで呼ぶ: 前のフレームを閉じて履歴に入れ、新しいのを始める
+// (区切りが 1 つも無かったフレームは入れない)。今のフレームの番号を返す (記録していなければ 0)。
+uint64_t NewFrame();
+// 直近のフレーム (古い順)。記録するスレッドだけで読む。
+const std::deque<Frame>& History();
+// GPU の結果 (何フレームか遅れて届く) を、そのフレームに付ける。
+void AttachGpu(uint64_t frame, float totalMs, std::vector<GpuSample> samples);
+
+// 区切りの始まりと終わり (ふつうは Scope / RM_PROFILE を使う)。Begin の返り値を End に渡す
+// (0: 記録していない)。
+uint64_t Begin(uint32_t name);
+void End(uint64_t token);
+
+class Scope {
+public:
+    explicit Scope(uint32_t name) : token_(Recording() ? Begin(name) : 0) {}
+    // 名前が実行時に決まる区切り (スクリプトの型、システム)。記録していないときは番号も作らない。
+    Scope(std::string_view name, Category category) : token_(Recording() ? Begin(Intern(name, category)) : 0) {}
+    ~Scope() {
+        if (token_) End(token_);
+    }
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+
+private:
+    uint64_t token_;
+};
+
+// この間は記録しない (プロファイラを見せる窓を描く間)。
+class Suppress {
+public:
+    Suppress();
+    ~Suppress();
+    Suppress(const Suppress&) = delete;
+    Suppress& operator=(const Suppress&) = delete;
+};
+
+// --- 見せるためのまとめ (純粋: テストする) -------------------------------------------------------
+// 同じ親の下の同じ名前をまとめた木。children は時間の多い順。
+struct Node {
+    uint32_t name = 0;
+    int parent = -1;
+    int depth = 0;
+    float ms = 0;
+    float selfMs = 0;  // 子の分を除いた時間
+    int calls = 0;
+    std::vector<int> children;
+};
+struct Tree {
+    std::vector<Node> nodes;
+    std::vector<int> roots;  // 時間の多い順
+};
+Tree BuildTree(const Frame& frame);
+// いくつかのフレームを合わせた木: ms と selfMs は 1 フレームあたり、calls も 1 フレームあたり (四捨五入。
+// 1 回でもあれば 1 以上)。
+Tree BuildTree(std::span<const Frame* const> frames);
+// カテゴリーごとの時間 (自分だけの時間を、親から引き継いだカテゴリーに足す)。[Category の値] = ms。
+struct ByCategory {
+    float ms[kCategories] = {};
+};
+ByCategory Categories(const Frame& frame);
+// 区切りの深さ (0 = 一番上)。samples と同じ数。
+std::vector<int> Depths(const Frame& frame);
+
+}  // namespace rm::profile
+
+#define RM_PROFILE_CAT2(a, b) a##b
+#define RM_PROFILE_CAT(a, b) RM_PROFILE_CAT2(a, b)
+// 名前が決まっている区切り。番号は 1 回だけ作る。
+#define RM_PROFILE(name, category)                                                                      \
+    static const uint32_t RM_PROFILE_CAT(rmProfileName, __LINE__) = ::rm::profile::Intern(name, category); \
+    const ::rm::profile::Scope RM_PROFILE_CAT(rmProfileScope, __LINE__)(RM_PROFILE_CAT(rmProfileName, __LINE__))

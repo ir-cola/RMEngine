@@ -1,5 +1,8 @@
 #include "rm_engine/space3d/runtime/Renderer3D.h"
 
+#include "base/Profiler.h"
+#include "platform/GpuProfiler.h"
+
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "base/Log.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -7,6 +10,7 @@
 #include "rm_engine/space3d/runtime/TextureFile.h"
 #include "rm_engine/space3d/runtime/View.h"
 
+#include <optional>
 #include <d3dcompiler.h>
 
 #include <algorithm>
@@ -1124,6 +1128,13 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
 
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     if (!Ready() || frame.width == 0 || frame.height == 0 || !Resize(frame.width, frame.height)) return nullptr;
+    RM_PROFILE("3D の描画", profile::Category::Draw);
+    // パスごとの時間 (CPU と GPU)。
+    static const uint32_t kPrepare = profile::Intern("準備 (見える物・並べ替え・送る)"), kDeform = profile::Intern("頂点を動かす (Compute)"),
+                          kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
+                          kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kLines = profile::Intern("線 ・ 仕上げ");
+    std::optional<platform::PassScope> pass;
+    pass.emplace(kPrepare);
     Shared& s = *shared_;
     stats_ = Stats{};
     const RenderFrame& f = frame;
@@ -1504,7 +1515,11 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // フレームの数を一度に GPU へ送る。
     if (!UploadFrame(ctx)) return nullptr;
-    if (!deformList_.empty()) Deform(ctx);  // (骨の行列を送った後: Compute Shader も bones_ を読む)
+    if (!deformList_.empty()) {
+        pass.emplace(kDeform);
+        Deform(ctx);  // (骨の行列を送った後: Compute Shader も bones_ を読む)
+        pass.emplace(kPrepare);
+    }
     FrameConstants fc{};
     CopyMatrix(fc.viewProj, viewProj);
     fc.eye[0] = eye.x, fc.eye[1] = eye.y, fc.eye[2] = eye.z;
@@ -1586,6 +1601,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 1. 変わったシャドウマップ: まず保持した層 (動かないもの)、次に各マップのタイルを - 消して
     // (深度 1) 丸ごと描く、または層から敷き戻して、その上に動くものを描く。
     if (!layers.empty() || !work.empty()) {
+        pass.emplace(kShadows);
         ctx->RSSetState(s.shadowRaster.Get());
         ctx->PSSetShader(nullptr, nullptr, 0);  // 深度だけ
         ID3D11DepthStencilView* target = nullptr;
@@ -1641,6 +1657,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
 
     // 2. 絵。
+    pass.emplace(kSky);
     ID3D11RenderTargetView* rtv = rtv_.Get();
     ctx->OMSetRenderTargets(1, &rtv, dsv_.Get());
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(f.width), static_cast<float>(f.height), 0, 1};
@@ -1704,6 +1721,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
     ctx->OMSetDepthStencilState(s.depth.Get(), 0);
+    pass.emplace(kOpaque);
     if (shadows) {
         ID3D11ShaderResourceView* sunSrv = s.sun.srv.Get();
         ID3D11ShaderResourceView* localSrv = s.local.srv.Get();
@@ -1783,6 +1801,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // 3. 透けるもの: ほかのすべての上に、深度は書かない (ほかの透けるパーツの後ろにあるものも、
     // それを通して見える)。
+    pass.emplace(kSeeThrough);
     if (seeThroughEnd > floorEnd) {
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
@@ -1809,6 +1828,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         bound = nullptr;
     }
 
+    pass.emplace(kLines);
     // 4. デバッグ線をすべての上に: 何も隠していない部分はそのまま、隠れた部分は薄く (同じ線をもう
     // 一度、4 分の 1 の強さで、深度テストが手前に何かあると言う所に)。
     if (const size_t n = f.debugLines.size() & ~size_t{1}; n > 0 && LineCapacity(n * 2)) {
@@ -1838,6 +1858,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     }
 
     if (samples_ > 1) ctx->ResolveSubresource(picture_.Get(), 0, multisample_.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+    pass.reset();
     // こちらのものは何も結んだまま残らない (次に Direct2D が絵を描く)。
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ctx->PSSetShaderResources(0, 8, noSrvs);

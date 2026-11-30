@@ -37,6 +37,7 @@
     <ClCompile Include="base\FileName.cpp" />
     <ClCompile Include="base\Json.cpp" />
     <ClCompile Include="base\Log.cpp" />
+    <ClCompile Include="base\Profiler.cpp" />
     <ClCompile Include="base\Utf.cpp" />
     <ClCompile Include="base\WorkQueue.cpp" />
     <ClCompile Include="base\Zip.cpp" />
@@ -47,6 +48,7 @@
     <ClInclude Include="base\Ref.h" />
     <ClInclude Include="base\Json.h" />
     <ClInclude Include="base\Log.h" />
+    <ClInclude Include="base\Profiler.h" />
     <ClInclude Include="base\Utf.h" />
     <ClInclude Include="base\Version.h" />
     <ClInclude Include="base\WorkQueue.h" />
