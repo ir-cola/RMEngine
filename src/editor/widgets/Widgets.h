@@ -76,6 +76,9 @@ void DrawBackdropOn(ui::Context& c, const ui::Rect& r, float corner = 0, bool pa
 // 箱を描かない間のボタン (メニューの項目・薄いボタン・絵だけのボタン・選んでいないタブ) の場所: テーマの絵はそこには描かない (2026-11-26: 文字の後ろの絵で
 // ボタンが見づらかった)。ボタンを描く関数が毎フレーム呼ぶ。絵を描くのはボタンより先なので、前のフレームの場所を使う。
 void KeepOrnamentOff(ui::Context& c, const ui::Rect& r);
+// テーマの絵の上に直に置く文字 (Hub の見出し・説明など、箱の無い所): 文字のある所だけに半透明の板を敷いて
+// 読めるようにする (絵は板の周りに見えたまま)。テーマの絵が無いときは、ふつうの文字と同じ。箱の上の文字には使わない。
+void PlateText(ui::Context& c, const ui::Rect& r, std::wstring_view text, const ui::TextStyle& ts);
 // 今のテーマが光る枠 (OrnamentInfo::glow) を持っていれば `r` に描いて true。
 bool DrawThemeGlow(ui::Context& c, const ui::Rect& r, float corner);
 

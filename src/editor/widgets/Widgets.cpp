@@ -125,6 +125,20 @@ bool DrawThemeGlow(ui::Context& c, const Rect& r, float corner) {
     return true;
 }
 
+void PlateText(ui::Context& c, const Rect& r, std::wstring_view text, const ui::TextStyle& ts) {
+    auto& p = c.P();
+    if (theme::CurrentOrnament && !text.empty() && r.w > 0 && r.h > 0) {
+        // 文字の占める所 (欄の中の揃え方のとおり)。折り返す・改行のある文字は欄の幅いっぱい。
+        const bool lines = ts.wrap || text.find(L'\n') != std::wstring_view::npos;
+        const float tw = lines ? r.w : std::min(r.w, p.TextWidth(text, ts.size, ts.bold));
+        const float th = std::min(r.h, p.TextHeight(text, ts.size, ts.wrap ? r.w : 100000.f, ts.bold));
+        const float x = ts.h == ui::HAlign::Left ? r.x : ts.h == ui::HAlign::Right ? r.Right() - tw : r.x + (r.w - tw) * 0.5f;
+        const float y = ts.v == ui::VAlign::Top ? r.y : ts.v == ui::VAlign::Bottom ? r.Bottom() - th : r.y + (r.h - th) * 0.5f;
+        p.FillRoundRect({x - 8, y - 3, tw + 16, th + 6}, 6.f, theme::Bg.Alpha(0.8f));
+    }
+    p.Text(r, text, ts);
+}
+
 void KeepOrnamentOff(ui::Context& c, const Rect& r) {
     if (theme::CurrentOrnament && r.w > 0 && r.h > 0) Spots()[&c].now.push_back(r);
 }

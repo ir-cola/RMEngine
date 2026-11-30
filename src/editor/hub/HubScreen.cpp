@@ -482,7 +482,7 @@ void HubScreen::DrawSidebar(ui::Context& c, Rect r) {
 void HubScreen::DrawProjects(ui::Context& c, Rect area) {
     auto& p = c.P();
     const Rect header = ui::TakeTop(area, 40);
-    p.Text(header, Tr(L"プロジェクト"), Style(24, theme::Text, true));
+    w::PlateText(c, header, Tr(L"プロジェクト"), Style(24, theme::Text, true));
     const Rect btnNew{header.Right() - 132, header.y + 2, 132, 36};
     const Rect btnOpen{btnNew.x - 12 - 112, header.y + 2, 112, 36};
     if (w::Button(c, "hub.new", btnNew, Tr(L"新規作成"), w::ButtonKind::Primary)) BeginNewProject();
@@ -505,7 +505,7 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
         const Rect cell{x, head.y, wdt, head.h};
         const auto b = c.ButtonBehavior(c.MakeId(id), cell);
         const ui::Color ink = b.hovered || sortColumn_ == column ? theme::Text : theme::TextDim;
-        p.Text(cell.Inset(18, 0, 8, 0), label, Style(13, ink, true));
+        w::PlateText(c, cell.Inset(18, 0, 8, 0), label, Style(13, ink, true));
         if (sortColumn_ == column) {
             const float lw = p.TextWidth(label, 13, true);
             w::DrawIcon(c, {cell.x + 18 + lw + 4, cell.y, 16, cell.h}, sortAscending_ ? w::Icon::ChevronUp : w::Icon::ChevronDown, ink);
@@ -531,7 +531,7 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
                                                : Tr(L"検索に一致するプロジェクトはありません。");
         ui::TextStyle ts = Style(14, theme::TextDim, false, ui::HAlign::Center);
         ts.wrap = true;
-        p.Text(table.Inset(40, 0, 40, 40), msg, ts);
+        w::PlateText(c, table.Inset(40, 0, 40, 40), msg, ts);
         return;
     }
 
@@ -589,11 +589,11 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
 void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
     auto& p = c.P();
     const Plugins& plugins = app_.GetPlugins();
-    p.Text(ui::TakeTop(area, 40), Tr(L"プラグイン"), Style(24, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 40), Tr(L"プラグイン"), Style(24, theme::Text, true));
     ui::TextStyle note = Style(13, theme::TextDim);
     note.wrap = true;
     note.v = ui::VAlign::Top;
-    p.Text(ui::TakeTop(area, 44),
+    w::PlateText(c, ui::TakeTop(area, 44),
            Tr(L"インストールしたプラグインは、すべてのプロジェクトで使えます。前提のプラグインは一緒にインストールされます。削除はここだけでできます。"),
            note);
     ui::TakeTop(area, 4);
@@ -606,7 +606,7 @@ void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
         const std::vector<std::wstring_view> labels(texts.begin(), texts.end());
         if (pluginFilter_ < 0 || pluginFilter_ >= static_cast<int>(labels.size())) pluginFilter_ = 0;
         const Rect row = ui::TakeTop(area, 32);
-        p.Text({row.x, row.y, 110, row.h}, Tr(L"ソフトで絞る"), Style(12, theme::TextDim));
+        w::PlateText(c, {row.x, row.y, 110, row.h}, Tr(L"ソフトで絞る"), Style(12, theme::TextDim));
         const float segW = std::min(row.w - 110, 104.f * static_cast<float>(labels.size()));
         const int picked = w::Segmented(c, "plg.filter", {row.x + 110, row.y, segW, row.h}, labels, pluginFilter_);
         if (picked >= 0) pluginFilter_ = picked;
@@ -692,7 +692,7 @@ void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
             p.Text(status, TrF(L"⚠ 使えません: {}", Utf8ToWide(st.reason)), Style(12, theme::Danger, false, ui::HAlign::Right));
         }
     }
-    if (!anyShown) p.Text(ui::TakeTop(content, 40), Tr(L"このソフトで使うプラグインはありません。"), Style(13, theme::TextDim));
+    if (!anyShown) w::PlateText(c, ui::TakeTop(content, 40), Tr(L"このソフトで使うプラグインはありません。"), Style(13, theme::TextDim));
     DrawConnectors(c, content, view);
     contentH = content.y - top;
     w::EndScroll(c, "plg.scroll", view, contentH);
@@ -705,7 +705,7 @@ void HubScreen::DrawDownloads(ui::Context& c, Rect& area, const Rect& view) {
     const PluginCatalog& catalog = app_.Catalog();
     auto outside = [&](const Rect& row) { return row.Bottom() < view.y || row.y > view.Bottom(); };
     if (catalog.state == PluginCatalog::State::Loading) {
-        p.Text(ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグインの一覧を読んでいます…"), Style(13, theme::TextFaint));
+        w::PlateText(c, ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグインの一覧を読んでいます…"), Style(13, theme::TextFaint));
         ui::TakeTop(area, 8);
         return;
     }
@@ -713,13 +713,13 @@ void HubScreen::DrawDownloads(ui::Context& c, Rect& area, const Rect& view) {
         ui::TextStyle ts = Style(12, theme::Warn);
         ts.wrap = true;
         ts.v = ui::VAlign::Top;
-        p.Text(ui::TakeTop(area, 36), TrF(L"ダウンロードできるプラグインの一覧を読めませんでした: {}", catalog.error), ts);
+        w::PlateText(c, ui::TakeTop(area, 36), TrF(L"ダウンロードできるプラグインの一覧を読めませんでした: {}", catalog.error), ts);
         ui::TakeTop(area, 8);
         return;
     }
     const std::vector<PluginOffer> offers = app_.PluginOffersNow();
     if (offers.empty()) return;
-    p.Text(ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグイン"), Style(16, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグイン"), Style(16, theme::Text, true));
     ui::TakeTop(area, 4);
     for (const PluginOffer& offer : offers) {
         const Rect row = ui::TakeTop(area, 72);
@@ -763,11 +763,11 @@ void HubScreen::DrawConnectors(ui::Context& c, Rect& area, const Rect& view) {
                                  [&](const Plugins::Entry& e) { return e.connector && PluginShown(e.status.id); });
     if (!any) return;
     ui::TakeTop(area, 10);
-    p.Text(ui::TakeTop(area, 28), Tr(L"つなぎのプラグイン"), Style(16, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 28), Tr(L"つなぎのプラグイン"), Style(16, theme::Text, true));
     ui::TextStyle note = Style(12, theme::TextDim);
     note.wrap = true;
     note.v = ui::VAlign::Top;
-    p.Text(ui::TakeTop(area, 36), Tr(L"2 つのプラグインをつなぐものです。つなぐ両方が入っていると自動で入り、自分で選ぶことはありません。"), note);
+    w::PlateText(c, ui::TakeTop(area, 36), Tr(L"2 つのプラグインをつなぐものです。つなぐ両方が入っていると自動で入り、自分で選ぶことはありません。"), note);
     for (const Plugins::Entry& e : plugins.Entries()) {
         if (!e.connector || !PluginShown(e.status.id)) continue;
         const PluginStatus& st = e.status;
@@ -1054,26 +1054,25 @@ void HubScreen::DrawPluginPrompt(ui::Context& c) {
 }
 
 void HubScreen::DrawOptions(ui::Context& c, Rect area) {
-    auto& p = c.P();
-    p.Text(ui::TakeTop(area, 40), Tr(L"オプション"), Style(24, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 40), Tr(L"オプション"), Style(24, theme::Text, true));
     ui::TakeTop(area, 22);
     float y = area.y;
     const float labelW = 230, buttonW = 190;
     auto section = [&](std::wstring_view title) {
-        p.Text({area.x, y, area.w, 24}, title, Style(15, theme::Text, true));
+        w::PlateText(c, {area.x, y, area.w, 24}, title, Style(15, theme::Text, true));
         y += 30;
         w::Separator(c, area.x, y - 4, area.w);
         y += 6;
     };
     auto note = [&](std::wstring_view text) {
-        p.Text({area.x, y, area.w, 20}, text, Style(12, theme::TextFaint));
+        w::PlateText(c, {area.x, y, area.w, 20}, text, Style(12, theme::TextFaint));
         y += 26;
     };
     // ディスク上の場所と、あればエクスプローラーで見せるボタン。
     auto place = [&](std::string_view id, std::wstring_view label, const fs::path& path) {
         const Rect row{area.x, y, area.w, 36};
-        p.Text({row.x, row.y, labelW, row.h}, label, Style(13, theme::TextDim));
-        p.Text({row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, path.native(), Style(12, theme::Text));
+        w::PlateText(c, {row.x, row.y, labelW, row.h}, label, Style(13, theme::TextDim));
+        w::PlateText(c, {row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, path.native(), Style(12, theme::Text));
         std::error_code ec;
         const bool exists = fs::exists(path, ec);
         if (w::Button(c, id, {row.Right() - buttonW, row.y + 2, buttonW, row.h - 4}, exists ? Tr(L"エクスプローラーで表示") : Tr(L"まだありません"),
@@ -1096,11 +1095,11 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
     {
         // テーマ: 専用の画面で選ぶ (たくさんできる予定)。ここには今使っているものを出す。
         const Rect row{area.x, y, area.w, 36};
-        p.Text({row.x, row.y, labelW, row.h}, Tr(L"色のテーマ"), Style(13, theme::TextDim));
+        w::PlateText(c, {row.x, row.y, labelW, row.h}, Tr(L"色のテーマ"), Style(13, theme::TextDim));
         // (季節で切り替える: 今従っているテーマも)
         const theme::ThemeInfo& now = theme::FindTheme(opts.theme);
         const std::wstring name = now.followed.empty() ? Tr(now.name) : TrF(L"{} (いまは {})", Tr(now.name), Tr(now.followed));
-        p.Text({row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, name, Style(13, theme::Text));
+        w::PlateText(c, {row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, name, Style(13, theme::Text));
         if (w::Button(c, "opt.theme", {row.Right() - buttonW, row.y + 2, buttonW, row.h - 4}, Tr(L"テーマを変更…"), w::ButtonKind::Secondary)) {
             modal_ = Modal::Theme;
         }
@@ -1108,8 +1107,8 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
         // そのテーマのパックが設定の画面を持っている (マイカラー): 使っている間だけ、その下に行とボタン。
         if (const w::ThemeSettingsInfo* s = ThemeSettingsFor(now.id)) {
             const Rect more{area.x, y, area.w, 36};
-            p.Text({more.x, more.y, labelW, more.h}, Tr(L"テーマの色"), Style(13, theme::TextDim));
-            p.Text({more.x + labelW, more.y, more.w - labelW - buttonW - 16, more.h}, Tr(L"このテーマの色を自分で決められます"), Style(13, theme::TextDim));
+            w::PlateText(c, {more.x, more.y, labelW, more.h}, Tr(L"テーマの色"), Style(13, theme::TextDim));
+            w::PlateText(c, {more.x + labelW, more.y, more.w - labelW - buttonW - 16, more.h}, Tr(L"このテーマの色を自分で決められます"), Style(13, theme::TextDim));
             if (w::Button(c, "opt.themeColors", {more.Right() - buttonW, more.y + 2, buttonW, more.h - 4}, Tr(s->button), w::ButtonKind::Secondary)) {
                 themeSettings_ = s;
                 modal_ = Modal::ThemeSettings;
@@ -1135,7 +1134,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
     y += 14;
 
     section(Tr(L"エディターの整合性"));
-    p.Text({area.x, y, area.w - buttonW - 16, 36}, Tr(L"エンジンのファイルが欠けていないか・壊れていないかを調べます。入れたプラグインが古い・壊れているときは直せます。"),
+    w::PlateText(c, {area.x, y, area.w - buttonW - 16, 36}, Tr(L"エンジンのファイルが欠けていないか・壊れていないかを調べます。入れたプラグインが古い・壊れているときは直せます。"),
            Style(13, theme::TextDim));
     if (w::Button(c, "opt.integrity", {area.Right() - buttonW, y + 2, buttonW, 32}, Tr(L"確認する"))) RunIntegrityCheck();
     y += 56;
@@ -1154,7 +1153,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
 
     section(Tr(L"お知らせ"));
     const bool hidden = app_.Settings().HasHiddenNotice();
-    p.Text({area.x, y, area.w - buttonW - 16, 36},
+    w::PlateText(c, {area.x, y, area.w - buttonW - 16, 36},
            hidden ? Tr(L"「この状態が変わるまで表示しない」にしたプラグインのお知らせがあります。") : Tr(L"表示しないことにしたお知らせはありません。"),
            Style(13, theme::TextDim));
     if (w::Button(c, "opt.notices", {area.Right() - buttonW, y + 2, buttonW, 32}, Tr(L"また表示する"), w::ButtonKind::Secondary, hidden)) {
@@ -1165,9 +1164,9 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
     y += 56;
 
     section(Tr(L"このエンジンについて"));
-    p.Text({area.x, y, area.w, 22}, TrF(L"RM Engine  バージョン {}", std::wstring(kEngineVersionW)), Style(13, theme::TextDim));
+    w::PlateText(c, {area.x, y, area.w, 22}, TrF(L"RM Engine  バージョン {}", std::wstring(kEngineVersionW)), Style(13, theme::TextDim));
     y += 26;
-    p.Text({area.x, y, area.w, 22}, TrF(L"エンジンのフォルダ: {}", platform::EngineDirectory().native()), Style(12, theme::TextFaint));
+    w::PlateText(c, {area.x, y, area.w, 22}, TrF(L"エンジンのフォルダ: {}", platform::EngineDirectory().native()), Style(12, theme::TextFaint));
     y += 34;
 
     contentH = y - top;
@@ -1176,7 +1175,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
 
 void HubScreen::DrawUpdates(ui::Context& c, Rect area) {
     auto& p = c.P();
-    p.Text(ui::TakeTop(area, 40), Tr(L"アップデート情報"), Style(24, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 40), Tr(L"アップデート情報"), Style(24, theme::Text, true));
     ui::TakeTop(area, 22);
     static const json::Value doc = [] {
         const auto bytes = platform::ResourceBytes(IDR_UPDATES);
@@ -1191,14 +1190,14 @@ void HubScreen::DrawUpdates(ui::Context& c, Rect area) {
     float y = area.y - off;
     const float top = y;
     if (entries.empty()) {
-        p.Text({area.x, y, area.w, 24}, Tr(L"アップデート情報はありません。"), Style(13, theme::TextDim));
+        w::PlateText(c, {area.x, y, area.w, 24}, Tr(L"アップデート情報はありません。"), Style(13, theme::TextDim));
         y += 30;
     }
     ui::TextStyle item = Style(13, theme::Text);
     item.wrap = true;
     item.v = ui::VAlign::Top;
     for (const UpdateEntry& e : entries) {
-        p.Text({area.x, y, area.w, 26}, TrF(L"バージョン {}  ({})", Utf8ToWide(e.version), Utf8ToWide(e.date)), Style(16, theme::Text, true));
+        w::PlateText(c, {area.x, y, area.w, 26}, TrF(L"バージョン {}  ({})", Utf8ToWide(e.version), Utf8ToWide(e.date)), Style(16, theme::Text, true));
         y += 32;
         w::Separator(c, area.x, y - 4, area.w);
         y += 8;
@@ -1208,7 +1207,7 @@ void HubScreen::DrawUpdates(ui::Context& c, Rect area) {
             const float width = area.w - 28;
             const float lines = std::max(1.f, std::ceil(p.TextWidth(text, 13) / std::max(1.f, width)));
             p.FillCircle(area.x + 8.5f, y + 10.5f, 2.5f, theme::Accent);
-            p.Text({area.x + 22, y, width, 22 * lines}, text, item);
+            w::PlateText(c, {area.x + 22, y, width, 22 * lines}, text, item);
             y += 22 * lines + 6;
         }
         y += 22;

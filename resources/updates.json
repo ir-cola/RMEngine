@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.73",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "Hub: テーマの絵 (ゲーミングの太陽・火山の火口など) の上で読みにくかった見出しや説明の文字の下に、半透明の板を敷きました (絵は周りに見えたまま)",
+          "en": "Hub: headings and descriptions that were hard to read over theme pictures (the gaming sun, a volcano crater and more) now sit on a translucent plate, with the picture still visible around them"
+        }
+      ]
+    },
+    {
       "version": "0.0.72",
       "date": "2026-11-30",
       "items": [
