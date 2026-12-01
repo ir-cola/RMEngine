@@ -3,6 +3,108 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.74",
+      "date": "2026-12-01",
+      "items": [
+        {
+          "ja": "コンソールで、改行を含むログが上下の行に重ならなくなりました",
+          "en": "Console: log entries with line breaks no longer overlap the rows above and below"
+        },
+        {
+          "ja": "Hub: ダウンロードできるプラグインの一覧が、マウスを動かさなくても出るようになりました",
+          "en": "Hub: the list of downloadable plugins now appears without moving the mouse"
+        },
+        {
+          "ja": "Hub: 前提のプラグインの一部がエンジンに無いとき、一部だけ入れて開いてしまっていたのを直しました",
+          "en": "Hub: no longer installs only some prerequisite plugins when others are missing from the engine"
+        },
+        {
+          "ja": "混ぜる状態の ▼ が、下半分を押しても掴めるようになりました",
+          "en": "The ▼ marker of a blend state can now be grabbed anywhere on it"
+        },
+        {
+          "ja": "エンティティ参照の欄に、シーンの一覧の行を落とせないようにしました",
+          "en": "Entity reference fields no longer accept scene-list rows"
+        },
+        {
+          "ja": "窓を動かしたとき、季節のテーマの雪だるまがすぐ付いてくるようになりました",
+          "en": "The seasons theme's snowman now follows when a window is moved"
+        },
+        {
+          "ja": "冬と夏のテーマで、ステータスバーなどの薄い文字を濃くして読みやすくしました",
+          "en": "Winter and summer themes: faint text such as in the status bar is darker and easier to read"
+        },
+        {
+          "ja": "マイカラーテーマ: 保存ファイルに無い色が黒になっていたのを直しました。数のドラッグ中は書き込まず、離したときに保存します",
+          "en": "My Color theme: colors missing from the save file no longer turn black, and dragging a number saves once when released"
+        },
+        {
+          "ja": "ゲーム制作: 一時停止中に押したキーが、再開した最初のフレームで押したことになっていたのを直しました",
+          "en": "Game production: keys pressed while paused no longer count as pressed on the first frame after resuming"
+        },
+        {
+          "ja": "ゲーム制作: 既定から変えたシーンの設定 (天候など) のプラグインも、書き出しに入るようになりました",
+          "en": "Game production: plugins for scene settings changed from their defaults (such as weather) are now included in exports"
+        },
+        {
+          "ja": "デバッグの窓: 日本語入力のキーが押したままに見えていたのを直しました (ゲームも読みません)",
+          "en": "Debug window: Japanese input keys no longer appear stuck (the game ignores them too)"
+        },
+        {
+          "ja": "「セーブを消す」で、キーの割り当てのファイルも消すようにしました。2 回目以降の Play でもスクリプトの知らせが出ます",
+          "en": "\"Delete saves\" now also removes the key bindings file, and script notices show again on later Plays"
+        },
+        {
+          "ja": "3D: 一部の FBX で読み込み中にエディターが落ちていたのを直しました。とても大きな骨付きのメッシュも変形します",
+          "en": "3D: fixed an editor crash while loading some FBX files, and very large skinned meshes now deform"
+        },
+        {
+          "ja": "3D: ゲームビューの無地の色・影の濃さ・環境光が、書き出したゲームと同じになりました",
+          "en": "3D: the game view's plain color, shadow strength and ambient light now match the exported game"
+        },
+        {
+          "ja": "アニメーション: 間引き中や画面の外の表情・時間の変更が映るようになり、揺れる骨と IK も正しい速さになりました",
+          "en": "Animation: blend shape and time changes made off-screen or while thinned now show, and spring bones and IK run at the right speed"
+        },
+        {
+          "ja": "UI: すぐドラッグしたとき前に選んでいた物が動く・道の別の物の点が消える件を直しました",
+          "en": "UI: dragging right away no longer moves the previous selection, and deleting a path point no longer affects another path"
+        },
+        {
+          "ja": "UI: 日本語入力のまま数の欄にマイナスや小数点を打てるようになりました。整数の上限・下限、手前の窓に隠れたスクロールも直しました",
+          "en": "UI: minus signs and decimal points can now be typed into number fields with Japanese input on; integer limits and scroll areas hidden behind front windows are fixed"
+        },
+        {
+          "ja": "2D: カメラの見える大きさを大きくしたとき、ゲームビューも広く映るようになりました。書き出したゲームで、ズームアウトしても区画が欠けません",
+          "en": "2D: the game view now shows wider when the camera's size is large, and exported games no longer leave chunks missing when zoomed out"
+        },
+        {
+          "ja": "ナビ: 見本のプレイヤーの体が焼き込まれて穴があいていたのを直しました。穴をあけない障害物が動く者の枠を使わなくなり、横の者は跳ぶ途中で止めても着地してから止まります",
+          "en": "Navigation: the sample player's body is no longer baked into the navmesh, non-carving obstacles no longer use agent slots, and side-view agents stopped mid-jump land first"
+        },
+        {
+          "ja": "2D ナビの形・タイルの塗りを、ドラッグ中の Ctrl+Z や ▶ で変なまま残さないようにしました",
+          "en": "2D nav shapes and tile painting no longer get left half-changed by Ctrl+Z or Play during a drag"
+        },
+        {
+          "ja": "気候: ペンのダブルクリックで最後の点が二重になっていたのを直しました (三角形の点を消して線になることもありません)",
+          "en": "Climate: double-clicking to close a pen shape no longer duplicates the last point (a triangle can no longer become a line)"
+        },
+        {
+          "ja": "天候: 雨雲の下で天気を変えると雨雲の無い所にも降る・雪片が止まる高さ・遠くの嵐で近くの雨が太く見える件を直しました",
+          "en": "Weather: changing the weather under a rain cloud no longer makes rain fall elsewhere; snowflake stop height and rain thickness now follow the nearby area"
+        },
+        {
+          "ja": "パーティクル: 止めた後の粒が、寿命の長いものでも 30 秒で消えていたのを直しました",
+          "en": "Particles: after Stop, long-lived particles are no longer cut off at 30 seconds"
+        },
+        {
+          "ja": "音: MP3 などのループの継ぎ目で音が重なりにくくしました。Play 中に音源の設定を変えるとすぐ変わり、始めに一時停止した音源も鳴らせます",
+          "en": "Audio: less overlap at the loop seam of MP3 and similar files; audio source changes during Play take effect right away, and sources paused at the start can play again"
+        }
+      ]
+    },
+    {
       "version": "0.0.73",
       "date": "2026-11-30",
       "items": [

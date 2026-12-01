@@ -13,6 +13,7 @@
 #include <cstring>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #pragma comment(lib, "mfuuid.lib")   // Media Foundation の GUID だけ (静的ライブラリ: そのための DLL は要らない)
@@ -188,6 +189,21 @@ public:
             left_.assign(reinterpret_cast<const float*>(data), reinterpret_cast<const float*>(data) + length / sizeof(float));
             buffer->Unlock();
             at_ = 0;
+            if (skipTo_) {
+                // シークの後: MF は目標より前 (その音のフレームの始め、VBR の MP3 ではもっと前) から渡す。
+                // サンプルの時刻から、目標のサンプルの前までを捨てる (ループの継ぎ目で音が重ならない)。
+                LONGLONG when = 0;  // (100 ns 単位)
+                if (SUCCEEDED(sample->GetSampleTime(&when)) && when >= 0) {
+                    const uint64_t first = (static_cast<uint64_t>(when) * format.sampleRate + 5'000'000ull) / 10'000'000ull;
+                    const uint64_t have = left_.size() / ch;
+                    if (first + have <= *skipTo_) {
+                        left_.clear();  // (全部が目標より前: 次のサンプルへ)
+                        continue;
+                    }
+                    if (first < *skipTo_) at_ = static_cast<size_t>(*skipTo_ - first) * ch;
+                }
+                skipTo_.reset();
+            }
         }
         return done;
     }
@@ -201,6 +217,8 @@ public:
         left_.clear();
         at_ = 0;
         ended_ = !ok;
+        skipTo_.reset();
+        if (ok && frame > 0) skipTo_ = frame;
         return ok;
     }
 
@@ -209,6 +227,7 @@ private:
     std::vector<float> left_;  // デコードしたが、まだ渡していないもの
     size_t at_ = 0;
     bool ended_ = false;
+    std::optional<uint64_t> skipTo_;  // シークした先のサンプル: そこまでのデコードしたものは捨てる
 };
 
 }  // namespace

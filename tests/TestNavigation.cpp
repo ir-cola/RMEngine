@@ -603,6 +603,21 @@ RM_TEST(NavWorldWalksTheAgentAndSendsArrived) {
     CHECK(w->FindAgent(play.agent) == nullptr);
 }
 
+// 穴をあけない障害物 (よける相手) は、動く者の上限の枠を使わない (上限 1 でも、障害物のあとに動く者を置ける)。
+RM_TEST(NavObstacleDoesNotTakeAgentSlots) {
+    NavPlay play;
+    play.scene.Setting<NavSettings>()->maxAgents = 1;
+    play.scene.RemoveComponent(play.agent, reflect::TypeOf<NavAgent>().name);
+    const int block = play.scene.Create("箱");
+    AddTo<space3d::Transform>(play.scene, block).position = {5, 0.5f, 5};
+    AddTo<NavObstacle>(play.scene, block).carve = false;
+    play.Step(2);  // (障害物が先に群れに入る)
+    AddTo<NavAgent>(play.scene, play.agent).speed = 4;
+    play.Step(2);
+    const NavWorld* w = FindNavWorld(play.scene);
+    CHECK(w && w->FindAgent(play.agent) && w->FindAgent(play.agent)->index >= 0);
+}
+
 RM_TEST(NavScriptPartAnswers) {
     NavPlay play;
     play.Step(1);
@@ -648,7 +663,7 @@ RM_TEST(NavTemplateIsBaked) {
     if (!doc) return;
     Scene s = NavScene();
     s.SetComponentTypes({&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<game_x_3d::MeshRenderer>(), &reflect::TypeOf<NavMeshVolume>(),
-                         &reflect::TypeOf<NavAgent>()});
+                         &reflect::TypeOf<NavAgent>(), &reflect::TypeOf<NavGeometry>()});
     s.Load(*doc);
     RuntimeRegistry reg;
     navigation_x_3d::RegisterRuntime(reg);

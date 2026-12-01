@@ -930,6 +930,32 @@ RM_TEST(GameAnim_SkippedPoseStillAdvances) {
     CHECK(run.version != v);
 }
 
+// 間引いたフレームに頼んだ変更 (止めている間の SetBlendShape) は捨てず、次に作るフレームで姿勢に出る。
+// 揺れる骨・IK のならしの秒数 (poseDt) は、間引いたフレームの分も足す (遅く揺れない)。
+RM_TEST(GameAnim_SkippedPoseKeepsChangesAndTime) {
+    const game_x_3d::SkinnedModel m = WalkingBody();
+    Animator a;
+    a.clip = "Walk";
+    a.playOnStart = false;  // (止まっている: 時刻では作り直さない)
+    AnimatorRun run;
+    BindModel(run, m.skin, m.clips);
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    const uint64_t v = run.version;
+    CHECK(v != 0 && run.paused);
+    run.skipPose = true;
+    SetBlendShape(run, "Smile", 1.f);
+    StepAnimator(run, a, 0.2f, fired, &NextForTest);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.version == v && run.skippedPoses == 2);
+    run.skipPose = false;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.version != v);                      // (前は dirty を間引きで使ってしまい、古い姿勢のままだった)
+    CHECK(Near(run.poseDt, 0.4f) && run.skippedDt == 0.f);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(Near(run.poseDt, 0.1f));
+}
+
 // 1 本と作業の列で、骨の行列もイベントも同じ。
 RM_TEST(GameAnim_ParallelPosesMatchSerial) {
     const game_x_3d::SkinnedModel m = WalkingBody();

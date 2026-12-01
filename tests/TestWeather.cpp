@@ -334,6 +334,21 @@ RM_TEST(Weather_Fade) {
     CHECK(Near(NowOf(now).clouds, 0.75f));
 }
 
+// 雨雲の下で始めたフェード (SetWeather(快晴) ...) は、始まりに雨雲の雨を持ち込まない: 雨雲の無い所には降らない。
+RM_TEST(Weather_FadeUnderRainCloudStaysThere) {
+    Weather sky = Of(WeatherPreset::Clear);
+    sky.placeSnow = 0;
+    sky.placeMore = 1;
+    sky.placeLocal = 0.8f;  // (カメラのいる所に雨雲)
+    BeginFade(sky, 10);
+    ApplyPreset(sky, WeatherPreset::Clear);
+    sky.fadeElapsed = 2;
+    CHECK(Near(RainNow(NowOf(sky)), 0.8f));  // 雨雲の下: 雨雲の雨のまま
+    CHECK(RainNow(NowOf(sky, false)) == 0.f);  // シーン全体: 降らない
+    sky.placeLocal = 0;  // (雨雲の無い所へ)
+    CHECK(RainNow(NowOf(sky)) == 0.f);
+}
+
 // 風: 向き (0 で正面の -Z、+ で左) と強さをベクトルで持つ。雲の流れと雨粒の傾きは風で決まる。
 // フェードは風を短いほうの回りで回す。Play 中は、流れが積み重なり、フェードが進み、雨が濡らし、
 // 雪にする は約 10 秒かけて入ってくる。
@@ -612,6 +627,21 @@ void FakeGrid(const game_production::Scene&, Vec3 center, float step, int count,
 }
 
 }  // namespace
+
+// 雪片の止まる高さ: カメラのまわりで一番深い積雪 (地図全体の一番深い所ではない)。
+RM_TEST(Weather_WetMapMostSnowNear) {
+    WetMap map;
+    std::vector<WetWay> ways;
+    MoveWetMap(map, ways, -32, -32);  // (-64 .. 64 m)
+    const size_t n = kWetMapCells;
+    map.cells[57 * n + 57][0].snow = 0.5f;  // (50, 50) の深い雪
+    map.cells[32 * n + 33][1].snow = 0.1f;  // (3, 0) の浅い雪
+    CHECK(Near(WetMapMostSnow(map), 0.5f));
+    CHECK(Near(WetMapMostSnowNear(map, 0, 0, 18), 0.1f));
+    CHECK(Near(WetMapMostSnowNear(map, 50, 50, 1), 0.5f));
+    CHECK(WetMapMostSnowNear(map, -40, -40, 5) == 0.f);
+    CHECK(WetMapMostSnowNear(WetMap{}, 0, 0, 5) == 0.f);
+}
 
 // 場所ごとの濡れと積雪 (段階 2): カメラのまわりのマス目の地図。雪の所だけ積もり、雨の所だけ濡れ、
 // 雨の所の雪は溶ける。どこでも同じ降り方なら、シーン全体で 1 つのとき (StepWet) とまったく同じ。

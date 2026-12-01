@@ -67,6 +67,7 @@ void BindModel(AnimatorRun& run, std::shared_ptr<const space3d::SkinData> skin, 
     run.version = 0;
     run.moving = false;
     run.dirty = false;
+    run.skippedDt = 0;
 }
 
 void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<const space3d::ClipEvent*>& fired, uint64_t (*next)(),
@@ -75,6 +76,7 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
     run.root = {};
     run.rootActive = false;
     if (!run.skin || !run.clips) return;
+    const float step = std::isfinite(dt) && dt > 0 ? dt : 0.f;
     animation3d::Player& p = run.player;
     p.speed = std::isfinite(a.speed) ? a.speed : 1.f;
     p.loop = a.loop;
@@ -91,7 +93,7 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
     if (!run.paused) {
         const float before = p.Time();
         const bool fading = p.FadeWeight() < 1.f;
-        p.Tick(std::isfinite(dt) && dt > 0 ? dt : 0.f);
+        p.Tick(step);
         // 根が動いた分 (イベントと同じ区間。体だけ: docs/ANIMATION.md 6 章の 10)。
         run.root = p.RootStep();
         run.rootActive = p.RootActive();
@@ -109,7 +111,7 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
     bool layered = false;
     for (size_t i = 0; i < run.layers.size() && run.rules && i < run.rules->layers.size(); ++i) {
         AnimatorRun::Layer& l = run.layers[i];
-        if (!run.paused) l.player.Tick(std::isfinite(dt) && dt > 0 ? dt : 0.f);
+        if (!run.paused) l.player.Tick(step);
         layered = layered || (l.weight > 0 && l.player.ClipIndex() >= 0);
     }
     if (layered || !run.blend.empty()) changed = true;  // (混ぜている・重ねている間は、重みが変わるので毎フレーム)
@@ -118,9 +120,15 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
     // 遠い・見えない物 (段階 7): 前の骨の行列のまま (姿勢の版も変えない: 影も使い回す)。時刻とイベントは上で進めた。
     if (run.skipPose && run.version != 0) {
         ++run.skippedPoses;
+        run.skippedDt += step;  // (次に作るフレームの揺れ・IK に渡す)
+        // 変わったこと (SetBlendShape・SetTime・クリップの進み) は、次に姿勢を作るフレームまで持つ (捨てると、止めている
+        // 物は映ったときも古い姿勢のまま)。
+        if (changed) run.dirty = true;
         run.moving = false;
         return;
     }
+    run.poseDt = run.skippedDt + step;
+    run.skippedDt = 0;
     if (changed || run.version == 0) {
         const animation3d::Pose& base = p.EvaluatePose(run.skin->skeleton);
         (void)base;

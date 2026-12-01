@@ -633,6 +633,23 @@ std::vector<PluginId> PluginsOffering(const std::vector<std::string>& used, cons
     return out;
 }
 
+void PluginsWithChangedSettings(const json::Value& scene, const std::vector<Contributed<SceneSettingInfo>>& offered, std::vector<PluginId>& out) {
+    for (const auto& s : scene.Get("settings").Items()) {
+        const std::string& type = s.Get("type").AsString();
+        const json::Value& data = s.Get("data");
+        if (type.empty() || !data.IsObject()) continue;
+        for (const auto& o : offered) {
+            const reflect::TypeDesc& t = o.item->type();
+            if (type != t.name || std::find(out.begin(), out.end(), o.plugin) != out.end()) continue;
+            // 既定値と比べる (読んでから書き直したもの同士: 足りないキー・知らないキーでは変えたことにしない)。
+            const reflect::Object byDefault(t);
+            reflect::Object now(t);
+            reflect::Load(t, now.Get(), data);
+            if (reflect::Save(t, now.Get()) != reflect::Save(t, byDefault.Get())) out.push_back(o.plugin);
+        }
+    }
+}
+
 namespace {
 
 // `f` が指すフィールド: その説明と、それを持つ構造体 (field が null: 無い)。

@@ -501,6 +501,12 @@ bool ChangeVariable(game_production::GlobalValue& v, const UiAction& a, std::str
                 // 下限 / 上限をそれぞれ別に (両方使われていて向きが逆のときだけ入れ替える)。
                 double lo = a.min, hi = a.max;
                 if (a.useMin && a.useMax && lo > hi) std::swap(lo, hi);
+                if (v.type == GlobalType::Int) {
+                    // 整数: 先に丸め、範囲の中の整数に収める (上限 2.5 → 2。丸めた後で越えない)。
+                    x = std::round(x);
+                    lo = std::ceil(lo);
+                    hi = std::floor(hi);
+                }
                 if (a.useMin) x = std::max(x, lo);
                 if (a.useMax) x = std::min(x, hi);
             }

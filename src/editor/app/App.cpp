@@ -282,6 +282,8 @@ void App::StartCatalog() {
     catalogWorker_.Run([this, url](std::stop_token stop, const Worker::Post& post) {
         platform::FetchResult r = platform::Fetch(url, kMaxIndexBytes, stop);
         post([this, r = std::move(r)] {
+            // 一覧の欄 (「読んでいます…」) を描き直す。InvalidateRect は描くのを頼むだけで、描くのはこの後。
+            if (screen_) screen_->Invalidate();
             if (!r.body) {
                 catalog_.state = PluginCatalog::State::Failed;
                 catalog_.error = DescribeFetch(r);

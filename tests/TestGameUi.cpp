@@ -595,6 +595,11 @@ RM_TEST(GameUi_Scripts_TheirPart) {
     CHECK(api->windowShown(&world, "HUD") == 1 && api->windowShown(&world, "Title") == 0);
     CHECK(api->showWindow(&world, "Title", 1) == 1 && api->windowShown(&world, "Title") == 1);
     CHECK(api->switchWindow(&world, "Nowhere") == 0);  // (コンソールに 1 回だけ知らせる)
+    // キャンバスの中のキャンバス (ウィンドウの一部) の名前: 何もしない (ウィンドウを全部隠さない)。
+    const int sub = s.Create("Sub", hud);
+    Add<UiCanvas>(s, sub);
+    CHECK(api->switchWindow(&world, "Sub") == 0 && api->showWindow(&world, "Sub", 0) == 0);
+    CHECK(api->windowShown(&world, "HUD") == 1 && api->windowShown(&world, "Title") == 1);
     // ボタンが呼ぶフック名は OnClick (ABI 6)。
     static_assert(RM_ABI_VERSION >= 6u && RM_HOOK_CLICK == 7);
 }
@@ -754,6 +759,17 @@ RM_TEST(GameUi_ButtonActions_WhatTheyDo) {
     CHECK(ChangeVariable(n, a, nullptr) && n.v[0] == 5);
     a.useMax = false;  // 下限 7 だけ: 一度も折り返さない
     CHECK(ChangeVariable(n, a, nullptr) && n.v[0] == 7);
+    // 整数で、下限 / 上限が小数: 丸めた後も越えない (上限 2.5 → 2、下限 -2.5 → -2)
+    a.useMin = false;
+    a.useMax = true;
+    a.max = 2.5f;
+    a.amount = 9;
+    CHECK(ChangeVariable(n, a, nullptr) && n.v[0] == 2);
+    a.useMin = true;
+    a.useMax = false;
+    a.min = -2.5f;
+    a.amount = -9;
+    CHECK(ChangeVariable(n, a, nullptr) && n.v[0] == -2);
     GlobalValue text{GlobalType::String};
     std::string why;
     CHECK(!ChangeVariable(text, a, &why) && !why.empty());
@@ -1209,6 +1225,10 @@ RM_TEST(GameUi_Input_TypeIntoTheText) {
     CHECK(FilterTyped(UiInputContent::Integer, L"12", 2, L"-") == L"");
     CHECK(FilterTyped(UiInputContent::Integer, L"-5", 0, L"7") == L"");  // (- の前には入らない)
     CHECK(FilterTyped(UiInputContent::Decimal, L"", 0, L"1.5.2") == L"1.52");
+    // IME のひらがなで打った「ー」「。」: 数の欄では - と . (英字と数字では入らない)
+    CHECK(FilterTyped(UiInputContent::Decimal, L"", 0, L"\x30FC\xFF11\x3002\xFF15") == L"-1.5");
+    CHECK(FilterTyped(UiInputContent::Integer, L"", 0, L"\x30FC" L"3") == L"-3");
+    CHECK(FilterTyped(UiInputContent::Alphanumeric, L"", 0, L"\x30FC\x3002" L"a") == L"a");
     CHECK(FilterTyped(UiInputContent::Alphanumeric, L"", 0, L"ab_c\xFF11 ") == L"abc1");
     CHECK(FilterTyped(UiInputContent::Any, L"", 0, L"あ_1") == L"あ_1");
     f.content = UiInputContent::Integer;
@@ -1493,6 +1513,25 @@ RM_TEST(GameUi_Scroll_ClipsWheelDragAndFocus) {
     state.focus = rows[0];
     StepUi(s, t, std::nullopt, false, false, false, actions, &none, &none, 0.016f, state);
     CHECK(Near(PartIn<UiScroll>(s, scroll).offset.y, 0));
+}
+
+RM_TEST(GameUi_Scroll_HiddenByAFrontWindow) {
+    // 奥のキャンバスのスクロール (440..840 × 210..510) の真ん中を、手前のキャンバスの画像 (590..690 × 310..410) が隠す。
+    Scene s = ControlsScene();
+    const int back = Canvas1280(s, "奥");
+    const int scroll = s.Create("リスト", back);
+    Add<UiRect>(s, scroll)->size = {400, 300};
+    Add<UiScroll>(s, scroll);
+    const int front = Canvas1280(s, "手前");
+    PartIn<UiCanvas>(s, front).order = 1;
+    const int cover = s.Create("板", front);
+    Add<UiRect>(s, cover)->size = {100, 100};
+    Add<UiImage>(s, cover);
+    const UiTree t = BuildUi(s, {});
+    const UiNode* sn = t.Find(scroll);
+    CHECK(sn && TopAt(t, {640, 360}) == cover);
+    CHECK(ScrollAt(t, {640, 360}) == -1);  // (隠れた所: ホイールもドラッグも効かない)
+    CHECK(sn && ScrollAt(t, {500, 250}) == static_cast<int>(sn - t.nodes.data()));
 }
 
 RM_TEST(GameUi_Scripts_InputParts) {

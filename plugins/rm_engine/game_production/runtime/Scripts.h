@@ -189,6 +189,7 @@ struct ScriptWorld {
     bool LoadBindings(std::string* why = nullptr);
     bool SaveBindings(std::string* why = nullptr);
     std::filesystem::path BindingsFile() const;
+    static constexpr wchar_t kBindingsFileName[] = L"input.json";  // (saveFolder の中の)
     // コルーチン: 1 つ始める (最初の待ちまで今すぐ動かす。id を返す。すぐ終わったら 0)、1 つ止める /
     // スクリプトのすべてを止める / 全部止める (スクリプトの DLL を手放す前)。ResumeCoroutines: Tick の後に、
     // 待ちが終わったコルーチンすべてを続きへ進める。

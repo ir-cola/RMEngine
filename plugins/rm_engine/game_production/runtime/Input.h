@@ -89,6 +89,10 @@ std::array<float, 2> StickValue(int x, int y, int deadZone);
 // しきい値つきのトリガー (0..255): それより下は 0、その上は 0..1。
 float TriggerValue(int v, int threshold);
 
+// GetAsyncKeyState で「押されている」を読めない仮想キー: IME のキー (0xF0-0xF6: 英数・カタカナ・
+// ひらがな・半角/全角 ...) は切り替えの状態を返すので、押していないのに押したままに見える。
+constexpr bool KeyStateUnreadable(int vk) { return vk >= 0xF0 && vk <= 0xF6; }
+
 // このプログラムのスレッドが受け取ったキー押下メッセージを、仮想キーごとに数えたもの (マウスの
 // ボタンも)。2 つのフレームの間に押して離したキー (ちょんと叩く、勝手に打つコンピューター、遅い
 // フレーム) は、フレームが見たときには押されていない: それでも、この数は増えている。

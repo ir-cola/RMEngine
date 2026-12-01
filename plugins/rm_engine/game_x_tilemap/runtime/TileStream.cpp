@@ -3,6 +3,7 @@
 #include "base/Log.h"
 #include "core/paint/Runs.h"
 #include "core/reflect/Data.h"
+#include "rm_engine/game_x_2d/runtime/Camera2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptTransform2D.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/tilemap/runtime/TileCell.h"
@@ -173,6 +174,34 @@ struct Loaded {
     bool told = false;                                              // 初めて読んだことを 1 度だけコンソールに
 };
 
+// 見る所: その場所と、まわりで読む区画の数。カメラは見える範囲 (`reach`: ワールドの半径。0: 区画の数だけ) も。
+struct Focus {
+    Vec2 at;
+    int chunks = 0;
+    float reach = 0;
+};
+
+// システムは絵の縦横の比を知らないので、横に広い画面 (2:1 まで) を見込む。
+constexpr float kAssumedAspect = 2.f;
+
+// カメラ `e` が見える範囲の半径 (ワールド。回っていても入るように対角線の半分)。2D のカメラでない: 0。
+float CameraReach(const game_production::SceneEntity& e) {
+    const game_production::Component* c = e.FindComponent(reflect::TypeOf<game_x_2d::Camera2D>().name);
+    if (!c || !c->Known()) return 0;
+    const Vec2 half = game_x_2d::HalfExtent(*static_cast<const game_x_2d::Camera2D*>(c->value.Get()), kAssumedAspect);
+    return std::hypot(half.x, half.y);
+}
+
+// 中心 `at`・半径 `reach` の正方形 (ワールド) の角が入る区画が、区画 `k` から何区画か (多くて kMaxCameraChunks)。
+int ReachChunks(const tilemap::GridGeometry& grid, const space2d::Mat3& inv, Vec2 at, float reach, tilemap::Cell k) {
+    int n = 0;
+    for (const Vec2 d : {Vec2{-reach, -reach}, Vec2{reach, -reach}, Vec2{reach, reach}, Vec2{-reach, reach}}) {
+        const tilemap::Cell c = tilemap::ChunkOf(tilemap::CellOfPoint(grid, space2d::TransformPoint(inv, {at.x + d.x, at.y + d.y})));
+        n = std::max({n, std::abs(c.x - k.x), std::abs(c.y - k.y)});
+    }
+    return std::min(n, kMaxCameraChunks);
+}
+
 }  // namespace
 
 std::string ChunkHash(const std::string& cells) {
@@ -215,12 +244,13 @@ void RunTileStream(game_production::SystemContext& ctx) {
     if (layers.empty()) return;
     // 見る所: カメラと、タイルでない物 (Transform 2D を持つ物: 動く物はまわりの当たりが要る)。
     const std::string transform = reflect::TypeOf<space2d::Transform2D>().name, grid = GridType();
-    std::vector<std::pair<Vec2, int>> focus;
+    std::vector<Focus> focus;
     for (const game_production::SceneEntity& e : ctx.scene.Entities()) {
         const game_production::Component* t = e.FindComponent(transform);
         if (!t || e.FindComponent(layerType) || e.FindComponent(grid)) continue;
         const space2d::Mat3 m = game_x_2d::WorldMatrix2D(ctx.scene, e.data.id);
-        focus.push_back({space2d::TransformPoint(m, {0, 0}), ctx.camera == static_cast<uint64_t>(e.data.id) ? kCameraChunks : kMoverChunks});
+        const bool camera = ctx.camera == static_cast<uint64_t>(e.data.id);
+        focus.push_back({space2d::TransformPoint(m, {0, 0}), camera ? kCameraChunks : kMoverChunks, camera ? CameraReach(e) : 0.f});
     }
     Loaded& state = ctx.scene.PlayState<Loaded>("rm_engine.game_x_tilemap.stream");
     const ChunkRead read = [&](const std::string& path) { return ctx.assets->path(path); };
@@ -231,8 +261,10 @@ void RunTileStream(game_production::SystemContext& ctx) {
         if (!inv) continue;
         const tilemap::GridGeometry grid2 = GridOf(ctx.scene, id);
         std::set<std::pair<int, int>> wanted, keep;  // keep: 手放さない (少し広く: 境目で読み直し続けない)
-        for (const auto& [p, radius] : focus) {
-            const tilemap::Cell k = tilemap::ChunkOf(tilemap::CellOfPoint(grid2, space2d::TransformPoint(*inv, p)));
+        for (const Focus& f : focus) {
+            const tilemap::Cell k = tilemap::ChunkOf(tilemap::CellOfPoint(grid2, space2d::TransformPoint(*inv, f.at)));
+            // カメラ: 見える範囲が入るだけ (ズームアウトしても画面の端が空にならない)。
+            const int radius = f.reach > 0 ? std::max(f.chunks, ReachChunks(grid2, *inv, f.at, f.reach, k)) : f.chunks;
             for (int dy = -radius - 1; dy <= radius + 1; ++dy) {
                 for (int dx = -radius - 1; dx <= radius + 1; ++dx) {
                     keep.insert({k.x + dx, k.y + dy});

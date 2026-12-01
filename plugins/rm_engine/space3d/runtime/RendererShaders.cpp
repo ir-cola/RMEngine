@@ -379,11 +379,12 @@ static const uint kNoBones = 0xFFFFFFFF;
 cbuffer MorphFrame : register(b0) {
     uint vertexCount;
     uint jobFirst;
-    uint2 morphPad;
+    uint vertexFirst;  // この Dispatch の最初の頂点 (x は 65535 グループまでなので、大きなメッシュは何回かに分ける)
+    uint morphPad;
 };
 [numthreads(64, 1, 1)]
 void MorphCS(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {
-    const uint v = group.x * 64 + thread.x;
+    const uint v = vertexFirst + group.x * 64 + thread.x;
     if (v >= vertexCount) return;
     const uint4 job = jobs[jobFirst + group.y];
     const uint at = v * 32;

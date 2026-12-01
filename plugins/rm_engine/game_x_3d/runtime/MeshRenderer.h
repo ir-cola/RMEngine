@@ -45,6 +45,10 @@ inline std::optional<space3d::Shape> ShapeOf(MeshShape s) {
     return std::nullopt;
 }
 
+// マテリアルの無い単純な形と、読めないモデルの代わりの箱の色 (書き出したゲームと、エディターのゲームビュー。
+// テーマで変わらない: ゲームの見た目はエディターの黒と白に左右されない)。
+inline constexpr Color kPlainShapeColor{0.78f, 0.80f, 0.84f, 1};
+
 RM_STRUCT(Label="メッシュ (3D モデル)")
 struct MeshRenderer {
     RM_PROPERTY(Edit, Label="形", Tooltip="モデル: 下で選んだ 3D モデルのファイルで描きます / 箱・球・円柱・カプセル・平面・円錐・四角錐: ファイルなしで、その形で描きます (大きさは 1。カプセルは高さ 2、平面は 10 x 10)")

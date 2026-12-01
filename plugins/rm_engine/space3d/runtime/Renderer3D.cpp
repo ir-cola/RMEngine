@@ -1110,13 +1110,17 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
         const GpuMesh& mesh = *deformList_[first].mesh;
         size_t end = first + 1;
         while (end < deformList_.size() && deformList_[end].mesh == &mesh && end - first < 65535) ++end;
-        const uint32_t cb[4] = {mesh.vertexCount, static_cast<uint32_t>(first), 0, 0};
-        ctx->UpdateSubresource(morphCb_.Get(), 0, nullptr, cb, 0, 0);
         ID3D11ShaderResourceView* views[6] = {mesh.vertexView.Get(), mesh.morphView ? mesh.morphView.Get() : mesh.vertexView.Get(), morphActiveView_.Get(),
                                               mesh.skinView.Get(), bonesView_.Get(), deformJobsView_.Get()};
         ctx->CSSetShaderResources(0, 6, views);
-        ctx->Dispatch((mesh.vertexCount + 63) / 64, static_cast<UINT>(end - first), 1);
-        ++stats_.deformDispatches;
+        // x のグループは 65535 個まで (約 419 万頂点): それより大きいメッシュは頂点を区切って何回かに分ける。
+        constexpr uint32_t kChunk = 65535u * 64u;
+        for (uint32_t v0 = 0; v0 < mesh.vertexCount; v0 += kChunk) {
+            const uint32_t cb[4] = {mesh.vertexCount, static_cast<uint32_t>(first), v0, 0};
+            ctx->UpdateSubresource(morphCb_.Get(), 0, nullptr, cb, 0, 0);
+            ctx->Dispatch((std::min(mesh.vertexCount - v0, kChunk) + 63) / 64, static_cast<UINT>(end - first), 1);
+            ++stats_.deformDispatches;
+        }
         first = end;
     }
     ID3D11ShaderResourceView* noViews[6] = {};

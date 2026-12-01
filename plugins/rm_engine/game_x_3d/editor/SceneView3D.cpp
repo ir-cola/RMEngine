@@ -331,10 +331,10 @@ private:
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
         for (const auto& t : scene.TreeOrder()) {
             const auto& e = *t.entity;
-            // 環境光: 最初に動くものが決める (そのエンティティに位置は要らない)。
+            // 環境光: 最初に動くものが決める (そのエンティティに位置は要らない。書き出したゲームと同じ TakeAmbient)。
             const game_production::Component* ac = e.FindComponent(ambientType_);
             const bool hasAmbient = ac && ac->Known();
-            if (hasAmbient && t.activeInHierarchy && !ambient_) ambient_ = ToRenderAmbient(*static_cast<const AmbientLight*>(ac->value.Get()));
+            TakeAmbient(t, ambient_);
             const auto it = world.find(e.data.parent);
             const Mat4 parent = it != world.end() ? it->second : Mat4{};
             const game_production::Component* comp = e.FindComponent(transformType_);
@@ -952,8 +952,11 @@ private:
             if (!gameLook && p.light) LightLines(p, selected);
             if (p.marker) continue;
             if (p.mesh && p.plain) {
-                // 単純な形: 箱の色。
-                const ui::Color col = selected ? theme::SceneObjectSelected() : p.active ? theme::SceneObject() : theme::SceneObjectInactive();
+                // 単純な形: 箱の色 (ゲームビューは書き出したゲームと同じ色: テーマで変わらない)。
+                const ui::Color col = gameLook   ? kPlainShapeColor
+                                      : selected ? theme::SceneObjectSelected()
+                                      : p.active ? theme::SceneObject()
+                                                 : theme::SceneObjectInactive();
                 meshes_.push_back({p.mesh, p.world, col, p.castShadow, {}, {0, 0, 0, 0}, Moving(p.id)});
                 meshOwners_.push_back({p.id, nullptr});
             } else if (p.mesh) {
@@ -963,7 +966,10 @@ private:
                                    selected ? glow : glow.Alpha(0), Moving(p.id)});
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
-                const ui::Color col = selected ? theme::SceneObjectSelected() : p.active ? theme::SceneObject() : theme::SceneObjectInactive();
+                const ui::Color col = gameLook   ? kPlainShapeColor
+                                      : selected ? theme::SceneObjectSelected()
+                                      : p.active ? theme::SceneObject()
+                                                 : theme::SceneObjectInactive();
                 boxes_.push_back({p.world, col, p.castShadow, Moving(p.id)});
             }
             if (selected) Outline(p.world, p.min, p.max, theme::Accent);
@@ -999,7 +1005,7 @@ private:
         f.projection = ProjectionOf(*cam.camera, host.aspect);
         f.clear = BackgroundOf(*cam.camera, host.background);
         f.shadows = true;  // 光が決める (影を落とす)
-        f.shadowColor = theme::SceneShadow();
+        // 影の濃さは RenderFrame の既定のまま (書き出したゲームと同じ。テーマの色にしない)。
         return f;
     }
 

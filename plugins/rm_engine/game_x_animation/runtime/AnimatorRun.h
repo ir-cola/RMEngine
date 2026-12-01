@@ -107,6 +107,10 @@ struct AnimatorRun : animation::RulesRun {
     float screen = 1;
     bool skipPose = false;
     uint64_t skippedPoses = 0;
+    // 間引いたフレームの秒数の合計と、このフレームの姿勢までの秒数 (= 合計 + このフレームの dt)。揺れる骨と IK のならしは
+    // poseDt で進む (間引いている間も、ふつうの速さで揺れる)。
+    float skippedDt = 0;
+    float poseDt = 0;
 
     // 揺れる骨 (段階 6。部品「揺れる骨」: AnimatorSprings.h)。鎖と揺れの今・作り直す鍵・スクリプトの ResetSprings。
     animation3d::SpringState springs;

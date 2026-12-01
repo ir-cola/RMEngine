@@ -68,8 +68,7 @@ public:
             }
         }
         const std::string transform = reflect::TypeOf<space3d::Transform>().name, mesh = reflect::TypeOf<MeshRenderer>().name,
-                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name,
-                          ambient = reflect::TypeOf<AmbientLight>().name;
+                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name;
         boxes_.clear();
         meshes_.clear();
         owners_.clear();
@@ -82,6 +81,7 @@ public:
         drawnWith_.clear();                             // ... と、それらを描くモデル (WorldDrawFrame::model)
         for (const auto& t : f.scene.TreeOrder()) {
             const auto& e = *t.entity;
+            TakeAmbient(t, amb);  // (位置は要らない: エディターのビューと同じ決め方)
             const auto it = world.find(e.data.parent);
             const space3d::Mat4 parent = it != world.end() ? it->second : space3d::Mat4{};
             const game_production::Component* tc = e.FindComponent(transform);
@@ -95,15 +95,13 @@ public:
             shown_[e.data.id] = w;
             const game_production::Component* cc = e.FindComponent(camera);
             const game_production::Component* lc = e.FindComponent(light);
-            const game_production::Component* ac = e.FindComponent(ambient);
             const game_production::Component* mc = e.FindComponent(mesh);
             if (cc && cc->Known() && static_cast<uint64_t>(e.data.id) == f.camera) eye.emplace(*static_cast<const Camera*>(cc->value.Get()), w);
             if (lc && lc->Known()) lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
-            if (ac && ac->Known() && !amb) amb = ToRenderAmbient(*static_cast<const AmbientLight*>(ac->value.Get()));
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
             const bool shadow = mr->castShadows;
-            constexpr Color kPlain{0.78f, 0.80f, 0.84f, 1};  // 箱 (モデルが無い) と単純な形
+            constexpr Color kPlain = kPlainShapeColor;  // 箱 (モデルが無い) と単純な形 (エディターのゲームビューと同じ)
             // マテリアルの欄 (MeshRenderer::materials): 形は 0 番、モデルは i 番が自身の i 番の代わり。
             slots_.clear();
             for (const AssetRef& ref : mr->materials) slots_.push_back(MaterialOf(f, ref));

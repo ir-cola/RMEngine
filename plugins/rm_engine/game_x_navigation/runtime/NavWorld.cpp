@@ -33,6 +33,9 @@ constexpr float kCheckSeconds = 0.25f;  // 形の変化と遠い区画を調べ�
 constexpr float kMovedFar = 0.05f;  // これより Transform がずれていたら、ほかの誰かが動かした (置き直す)
 constexpr float kTeleport = 3.f;    // ほかの誰かが動かす物: これより離れたら跳んだ (置き直す。近ければ通路を保って移す)
 
+// 群れの枠の数: 動く者の上限と、よける相手 (障害物) の枠を別に同じ数 (障害物が動く者の枠を使わないように)。
+int CrowdSlots(int maxAgents) { return maxAgents * 2; }
+
 float Dist(Vec3 a, Vec3 b) {
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
     return std::sqrt(x * x + y * y + z * z);
@@ -236,7 +239,7 @@ void NavWorld::Load(Scene& scene, const game_production::AssetAccess* assets) {
             continue;
         }
         m.crowd = std::make_unique<navigation::NavCrowd>();
-        if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, maxAgents, std::max(data->agent.radius, 0.05f))) m.crowd.reset();
+        if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, CrowdSlots(maxAgents), std::max(data->agent.radius, 0.05f))) m.crowd.reset();
         log::Info("ナビ: ナビメッシュ「{}」を読みました (区画 {}・多角形 {})", v.name, m.mesh->Tiles(), m.mesh->Polygons());
         m.data = std::make_shared<const navigation::NavData>(std::move(*data));
         meshes_.push_back(std::move(m));
@@ -290,7 +293,7 @@ void NavWorld::Place(Agent& a, int entity, Vec3 at, const navigation::AgentParam
     }
     a.mesh = a.index = -1;
     Mesh* m = MeshAt(at, IdOf(c.agentType), a.flat);
-    if (m && m->crowd) {
+    if (m && m->crowd && m->agents - m->obstacles < maxAgents_) {  // (障害物の枠は数えない)
         a.index = m->crowd->Add(at, params);
         if (a.index >= 0) {
             a.mesh = static_cast<int>(m - meshes_.data());
@@ -555,10 +558,10 @@ void NavWorld::SwapRebaked() {
             m.mesh = std::move(mesh);
             m.data = job.result;
             m.bounds = job.result->bounds;
-            m.agents = 0;
+            m.agents = m.obstacles = 0;
             m.crowd = std::make_unique<navigation::NavCrowd>();
             const int maxAgents = maxAgents_;
-            if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, maxAgents, std::max(job.result->agent.radius, 0.05f))) m.crowd.reset();
+            if (!m.mesh->Empty() && !m.crowd->Init(*m.mesh, CrowdSlots(maxAgents), std::max(job.result->agent.radius, 0.05f))) m.crowd.reset();
             // この上にいた者・障害物は置き直す (行き先は覚えている)。扉と線の印もかけ直す。
             for (auto& [id, a] : agents_) {
                 if (a.mesh == static_cast<int>(i)) a.mesh = a.index = -1, a.warnedOff = false;
@@ -723,14 +726,14 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
         // 穴が無い間 (動いている・穴をあけない): よける相手 (群れの中の、止まった者) を障害物の所に。
         if (o.holes.empty()) {
             if (o.index < 0) {
-                if (Mesh* mm = MeshAt(at, 0, flat); mm && mm->flat == flat && mm->crowd) {
+                if (Mesh* mm = MeshAt(at, 0, flat); mm && mm->flat == flat && mm->crowd && mm->obstacles < maxAgents_) {
                     navigation::AgentParams p;
                     p.radius = std::max(0.1f, std::max(size.x, size.z) * 0.5f);
                     p.height = std::max(0.1f, size.y);
                     p.maxSpeed = 0;
                     p.avoid = 0;
                     o.index = mm->crowd->Add(at, p);
-                    if (o.index >= 0) o.mesh = static_cast<int>(mm - meshes_.data()), ++mm->agents;
+                    if (o.index >= 0) o.mesh = static_cast<int>(mm - meshes_.data()), ++mm->agents, ++mm->obstacles;
                 }
             } else if (meshes_[static_cast<size_t>(o.mesh)].crowd) {
                 meshes_[static_cast<size_t>(o.mesh)].crowd->MoveTo(o.index, at);
@@ -738,6 +741,7 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
         } else if (o.index >= 0) {
             meshes_[static_cast<size_t>(o.mesh)].crowd->Remove(o.index);
             --meshes_[static_cast<size_t>(o.mesh)].agents;
+            --meshes_[static_cast<size_t>(o.mesh)].obstacles;
             o.index = o.mesh = -1;
         }
     });
@@ -750,6 +754,7 @@ void NavWorld::StepObstacles(Scene& scene, const Worlds& worlds, float dt) {
         if (it->second.index >= 0 && meshes_[static_cast<size_t>(it->second.mesh)].crowd) {
             meshes_[static_cast<size_t>(it->second.mesh)].crowd->Remove(it->second.index);
             --meshes_[static_cast<size_t>(it->second.mesh)].agents;
+            --meshes_[static_cast<size_t>(it->second.mesh)].obstacles;
         }
         it = obstacles_.erase(it);
     }
@@ -1021,7 +1026,9 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
         const float speed = std::max(0.f, a.speed >= 0 ? a.speed : c.speed);
         float left = ctx.dt;
         const Vec2 before = a.at;
-        for (int guard = 0; guard < 64 && left > 0 && !a.path.empty() && !a.stopped; ++guard) {
+        // 止めた: 跳ぶ・落ちる途中の一歩は着くまで進める (宙で止めない)。
+        const auto going = [&] { return !a.stopped || (a.duration > 0 && a.path.front().move != navigation::SideMove::Walk); };
+        for (int guard = 0; guard < 64 && left > 0 && !a.path.empty() && going(); ++guard) {
             const navigation::SideStep& s = a.path.front();
             if (a.duration <= 0) {
                 a.from = a.at;

@@ -884,7 +884,8 @@ void HubScreen::AskLimitedPlugins(const fs::path& project, const std::vector<Plu
     pr.project = project;
     pr.limited = limited;
     pr.title = Tr(L"お知らせ");
-    for (const PluginId& id : limited) AppendUnique(pr.toInstall, app_.GetPlugins().InstallPlan(id, nullptr));
+    std::vector<PluginId> unavailable;
+    for (const PluginId& id : limited) AppendUnique(pr.toInstall, app_.GetPlugins().InstallPlan(id, &unavailable));
     const bool onlyRequirements = std::all_of(limited.begin(), limited.end(), [&](const PluginId& id) {
         const Plugins::Entry* e = app_.GetPlugins().Find(id);
         return e && LacksRequirement(e->status.state);
@@ -893,7 +894,13 @@ void HubScreen::AskLimitedPlugins(const fs::path& project, const std::vector<Plu
                                 : Tr(L"使えないプラグインがあるため、その機能が制限されます。")) +
               L"\n";
     for (const PluginId& id : limited) pr.body += PluginLine(id) + L"\n";
-    if (!pr.toInstall.empty()) pr.body += L"\n" + Tr(L"「インストール」で次のプラグインを入れてから開きます。") + L"\n" + PluginNames(pr.toInstall);
+    if (!unavailable.empty()) {
+        // 一部だけ入れて開くことはしない (AskBlockingPlugins と同じ): 出せるのは「このまま開く」だけ。
+        pr.toInstall.clear();
+        pr.body += L"\n" + Tr(L"このエンジンには次のプラグインがありません。エンジンを新しい版にしてください。") + L"\n" + PluginNames(unavailable);
+    } else if (!pr.toInstall.empty()) {
+        pr.body += L"\n" + Tr(L"「インストール」で次のプラグインを入れてから開きます。") + L"\n" + PluginNames(pr.toInstall);
+    }
     ShowPrompt(std::move(pr));
 }
 

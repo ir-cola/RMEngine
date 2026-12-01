@@ -632,10 +632,16 @@ public:
         for (const PluginId& id : UsedPlugins()) add(id);
         // ... ゲームのほかのシーンすべて (その部品のプラグインも)。
         std::vector<std::string> types;
+        std::vector<PluginId> settingPlugins;  // (既定値から変えたシーン設定: 天候 ...)
+        const auto settingsOffered = host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint);
         for (const auto& s : in.scenes) {
-            if (const auto doc = json::Parse(s.second)) ComponentTypesIn(*doc, types);
+            if (const auto doc = json::Parse(s.second)) {
+                ComponentTypesIn(*doc, types);
+                PluginsWithChangedSettings(*doc, settingsOffered, settingPlugins);
+            }
         }
         for (const PluginId& id : PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint))) add(id);
+        for (const PluginId& id : settingPlugins) add(id);
         // ... ゲームが使うアセットが必要とするプラグインも (音: スクリプトが鳴らす音で、どのシーンにも 音源 がないもの)。
         const std::vector<ExportAsset> assets = CollectAssets(in);
         // ... ゲームが置くかもしれない Prefab すべての部品 (どのシーンにも置かれていない Prefab を
@@ -888,9 +894,13 @@ public:
     // それをリンクする)。
     std::vector<PluginId> UsedPlugins() const override {
         std::vector<std::string> types;
-        ComponentTypesIn(scene_.Save(), types);
+        const json::Value scene = scene_.Save();
+        ComponentTypesIn(scene, types);
         for (const auto& [guid, prefab] : prefabs_) ComponentTypesIn(prefab, types);
-        return PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint));
+        std::vector<PluginId> out = PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint));
+        // ... と、既定値から変えたシーン設定 (天候 ...) を出すプラグイン。
+        PluginsWithChangedSettings(scene, host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint), out);
+        return out;
     }
 
     void Saved() override {
@@ -1297,6 +1307,7 @@ private:
         world.sceneIndex = -1;
         world.sceneAsked = -1;
         world.quitAsked = false;
+        world.told.clear();  // (1 回だけの知らせ: Play ごとにもう一度)
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();
@@ -1494,14 +1505,16 @@ private:
         scripts_.World().services = &services_;
     }
 
-    // エディターの保存 (Library/Saves/save_*.json) をごみ箱へ。
+    // エディターの保存 (Library/Saves/save_*.json) と、プレイヤーのキー割り当て (input.json: 残すと
+    // ゲーム設定で変えた割り当てが Play に効かない) をごみ箱へ。
     void DeleteSaves() {
         const fs::path folder = ProjectSaveFolder(host_.GetProject().Root());
         std::vector<fs::path> files;
         std::error_code ec;
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             const std::wstring name = it->path().filename().native();
-            if (name.starts_with(L"save_") && it->path().extension() == L".json") files.push_back(it->path());
+            const bool save = name.starts_with(L"save_") && it->path().extension() == L".json";
+            if (save || name == ScriptWorld::kBindingsFileName) files.push_back(it->path());
         }
         if (files.empty()) {
             log::Info("消すセーブはありません ({})", PathToUtf8(folder));
@@ -1531,6 +1544,8 @@ private:
         if (!Running()) return;
         play_ = play_ == PlayState::Paused ? PlayState::Playing : PlayState::Paused;
         services_.SetPaused(play_ == PlayState::Paused);  // (音は位置を保つ)
+        // 再開: 一時停止の間に押したキーは、再開の最初のフレームで「押した」にしない (押したままのものは押したまま)。
+        if (play_ == PlayState::Playing) scripts_.StartInput();
         lastTick_ = c.Time();  // 一時停止していた時間は数えない
         c.RequestAnimation();
     }

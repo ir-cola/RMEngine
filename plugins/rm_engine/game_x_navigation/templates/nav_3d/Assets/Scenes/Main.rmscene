@@ -309,6 +309,12 @@
           "data": {
             "speed": 5
           }
+        },
+        {
+          "type": "rm::game_x_navigation::NavGeometry",
+          "data": {
+            "mode": "Exclude"
+          }
         }
       ],
       "tag": "Player"

@@ -34,6 +34,7 @@ struct Saved {
     std::optional<MyColors> colors;
     reflect::Unknowns unknowns;
     bool loaded = false;
+    bool savePending = false;  // 変えたがまだ書いていない (数をドラッグしている間は、離したときに 1 回だけ書く)
 };
 Saved& State() {
     static Saved s;
@@ -42,7 +43,8 @@ Saved& State() {
 
 std::filesystem::path SettingsFile() { return editor::paths::PluginSettingsFile(kPluginId.Id()); }
 
-void LoadOnce() {
+// `base`: ファイルに無いキーの色 (テーマのファイルの色。古い版で保存したファイルに、後から足した色が無くても黒にならない)。
+void LoadOnce(const theme::Palette& base) {
     Saved& s = State();
     if (s.loaded) return;
     s.loaded = true;
@@ -54,13 +56,14 @@ void LoadOnce() {
         log::Warn("マイカラーの色のファイルを読めませんでした: {}", PathToUtf8(SettingsFile()));
         return;
     }
-    MyColors c;
+    MyColors c = FromPalette(base);  // (Load はファイルに無いフィールドを今の値のまま残す)
     reflect::Load(c, *doc, &s.unknowns);
     s.colors = c;
 }
 
 void SaveNow() {
     Saved& s = State();
+    s.savePending = false;
     if (!s.colors) return;
     std::error_code ec;
     std::filesystem::create_directories(SettingsFile().parent_path(), ec);
@@ -72,7 +75,7 @@ void SaveNow() {
 
 // 口 core.theme_settings: パックを読むときと、色を変えたとき。
 bool PackPalette(theme::Palette& io) {
-    LoadOnce();
+    LoadOnce(io);
     Saved& s = State();
     if (!s.colors) {
         s.colors = FromPalette(io);  // (まだ決めていない: テーマのファイルの色から始める。保存は変えたとき)
@@ -84,7 +87,7 @@ bool PackPalette(theme::Palette& io) {
 
 // 色を決めるダイアログ。
 bool Dialog(ui::Context& c, bool& changed) {
-    LoadOnce();
+    LoadOnce(theme::kDark);
     Saved& s = State();
     if (!s.colors) s.colors = FromPalette(theme::kDark);
     MyColors& colors = *s.colors;
@@ -126,12 +129,14 @@ bool Dialog(ui::Context& c, bool& changed) {
         reflect::SetFieldCommand change(reflect::TypeOf<MyColors>(), std::move(edit->path), std::move(edit->before), std::move(edit->after),
                                         [&colors, &s] { return reflect::EditTarget{&colors, &s.unknowns}; }, std::move(edit->label));
         change.Do();
-        SaveNow();
+        s.savePending = true;
         changed = true;
     }
     w::EndScroll(c, "mycolor.scroll", view, inspector.contentHeight + 8);
     const Rect ok{body.Right() - 110, body.Bottom() - 36, 110, 36};
     const bool close = w::Button(c, "mycolor.ok", ok, editor::Tr(L"閉じる"), w::ButtonKind::Primary) || c.KeyPressed(ui::Key::Escape);
+    // 書くのはボタンを離しているとき (数のドラッグ中は毎フレーム変わる: 1 秒に何十回も書かない) と閉じるとき。
+    if (s.savePending && (close || !c.In().down[static_cast<int>(ui::Mouse::Left)])) SaveNow();
     return !close;
 }
 

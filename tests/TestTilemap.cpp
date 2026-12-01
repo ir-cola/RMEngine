@@ -11,6 +11,7 @@
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_x_2d/runtime/Camera2D.h"
 #include "rm_engine/game_x_tilemap/runtime/ScriptTilemap.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/game_x_tilemap/runtime/TileSave.h"
@@ -1162,6 +1163,46 @@ RM_TEST(TilemapStreamLoadsAroundTheCameraAndKeepsChanges) {
     const rm::json::Value& layers = world.Get("parts").Get("rm_engine.game_x_tilemap").Get("layers");
     CHECK(layers.Items().size() == 1 && layers.Items()[0].Get("chunks").Items().size() == 1 &&
           layers.Items()[0].Get("chunks").Items()[0].Get("x").AsInt(-1) == 1);
+}
+
+// 2D のカメラを引く (見える大きさを大きく) と、見える範囲の区画まで読む (半径 3 区画で止まらない)。
+RM_TEST(TilemapStreamLoadsWhatTheCameraSees) {
+    using namespace rm::game_production;
+    SaveScene s = MakeSaveScene();
+    rm::json::Value doc = ExternalScene(s);
+    RuntimeRegistry registry;
+    registry.Contribute(kSceneDataPoint, rm::game_x_tilemap::TileSceneData());
+    std::vector<SceneDataFile> files;
+    SplitSceneData(doc, registry, "abc", files);
+    std::map<std::string, std::string> pack;
+    for (const auto& f : files) pack[f.path] = *f.bytes;
+    Scene game;
+    std::vector<const rm::reflect::TypeDesc*> types = s.scene.ComponentTypes();
+    types.push_back(&rm::reflect::TypeOf<rm::game_x_2d::Camera2D>());
+    game.SetComponentTypes(types, {});
+    game.Load(doc);
+    const int camera = game.Create("camera");
+    game.AddComponent(camera, rm::reflect::TypeOf<rm::space2d::Transform2D>());
+    game.AddComponent(camera, rm::reflect::TypeOf<rm::game_x_2d::Camera2D>());
+    static_cast<rm::space2d::Transform2D*>(game.Find(camera)->FindComponent(rm::reflect::TypeOf<rm::space2d::Transform2D>().name)->value.Get())->position = {16, 0};
+    auto& cam = *static_cast<rm::game_x_2d::Camera2D*>(game.Find(camera)->FindComponent(rm::reflect::TypeOf<rm::game_x_2d::Camera2D>().name)->value.Get());
+    AssetAccess assets;
+    assets.path = [&](std::string_view p) -> std::optional<std::string> {
+        const auto it = pack.find(std::string(p));
+        return it == pack.end() ? std::nullopt : std::optional(it->second);
+    };
+    auto run = [&] {
+        SystemContext ctx{game};
+        ctx.camera = static_cast<uint64_t>(camera);
+        ctx.assets = &assets;
+        rm::game_x_tilemap::RunTileStream(ctx);
+    };
+    cam.size = 5;  // (近い: いつもの半径 3 区画)
+    run();
+    CHECK(Layer(game, s.layer).chunks.size() == 4);  // (区画 0〜3)
+    cam.size = 200;  // (縦に 400・横に 800 以上: 区画 (32) で 12 以上先まで見える)
+    run();
+    CHECK(Layer(game, s.layer).chunks.size() >= 13);
 }
 
 // --- 段階 7: マスの形 (アイソメ・ずらし・六角)・背の高い絵の並び・Y で並べる --------------------------------

@@ -24,6 +24,7 @@
 #include <format>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -264,6 +265,7 @@ private:
                 const Vec2 last = pts.empty() ? Vec2{0, 0} : pts.back();
                 const Vec2 before = pts.size() >= 2 ? pts[pts.size() - 2] : Vec2{last.x - 80, last.y};
                 pts.push_back({last.x + (last.x - before.x), last.y + (last.y - before.y)});  // (進んできた方向へ)
+                pathEntity_ = single->entity;
                 pathPoint_ = static_cast<int>(pts.size()) - 1;
                 SetPath(host, single->entity, path->points, pts, "道に点を足す");
             }
@@ -271,7 +273,9 @@ private:
             const bool canRemove = path->points.size() > 2;
             if (w::Button(c, "ui_path_remove", remove, Tr(L"点を消す"), w::ButtonKind::Secondary, canRemove)) {
                 std::vector<Vec2> pts = path->points;
-                const size_t i = pathPoint_ >= 0 && static_cast<size_t>(pathPoint_) < pts.size() ? static_cast<size_t>(pathPoint_) : pts.size() - 1;
+                // (選んだ点は、それを選んだ 道 のものだけ: 別の 道 の同じ番号の点を消さない)
+                const bool chosen = pathEntity_ == single->entity && pathPoint_ >= 0 && static_cast<size_t>(pathPoint_) < pts.size();
+                const size_t i = chosen ? static_cast<size_t>(pathPoint_) : pts.size() - 1;
                 pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(i));
                 pathPoint_ = -1;
                 SetPath(host, single->entity, path->points, pts, "道の点を消す");
@@ -587,20 +591,22 @@ private:
     }
 
     // 選んだ UI のもの (キャンバスは除く)。ツリーの順。それと、ギズモが付くもの (1 つだけ選んだとき)。
-    std::vector<const UiNode*> SelectedNodes(const game_production::SceneViewHost& host) const {
+    std::vector<const UiNode*> SelectedNodes(const game_production::SceneViewHost& host) const { return SelectedNodes(host.selection); }
+    std::vector<const UiNode*> SelectedNodes(std::span<const int> selection) const {
         std::vector<const UiNode*> out;
         for (const UiNode& n : tree_.nodes) {
-            if (n.place && n.parent >= 0 && std::find(host.selection.begin(), host.selection.end(), n.entity) != host.selection.end()) out.push_back(&n);
+            if (n.place && n.parent >= 0 && std::find(selection.begin(), selection.end(), n.entity) != selection.end()) out.push_back(&n);
         }
         return out;
     }
     // 選んだもののうち、ほかの選んだものの下にないもの (親と一緒に動く)。
-    std::vector<const UiNode*> OutermostSelected(const game_production::SceneViewHost& host) const {
+    std::vector<const UiNode*> OutermostSelected(const game_production::SceneViewHost& host) const { return OutermostSelected(host.selection); }
+    std::vector<const UiNode*> OutermostSelected(std::span<const int> selection) const {
         std::vector<const UiNode*> out;
-        for (const UiNode* n : SelectedNodes(host)) {
+        for (const UiNode* n : SelectedNodes(selection)) {
             bool parentSelected = false;
             for (int k = n->parent; k >= 0 && !parentSelected; k = tree_.nodes[static_cast<size_t>(k)].parent) {
-                parentSelected = std::find(host.selection.begin(), host.selection.end(), tree_.nodes[static_cast<size_t>(k)].entity) != host.selection.end();
+                parentSelected = std::find(selection.begin(), selection.end(), tree_.nodes[static_cast<size_t>(k)].entity) != selection.end();
             }
             if (!parentSelected) out.push_back(n);
         }
@@ -715,7 +721,12 @@ private:
                 drag_ = Drag::Cancelled;
             } else if (pressed_) {
                 // 選んであるもののどれかの上: そのまま保つ (ドラッグで全部動く)。そうでなければそれだけ。
-                if (std::find(sel.begin(), sel.end(), pressed_) == sel.end()) host.select({pressed_});
+                if (std::find(sel.begin(), sel.end(), pressed_) == sel.end()) {
+                    sel = {pressed_};
+                    host.select(sel);
+                }
+                // (host.selection に届くのは階層パネルを描いた後: すぐドラッグしても、ここで決めたものを動かす)
+                pressSel_ = sel;
                 drag_ = Drag::Press;
             } else {
                 // 何もない所: 範囲で選ぶ枠 (Shift / Ctrl: 選んであるものに加える)。
@@ -769,7 +780,7 @@ private:
         }
         if (drag_ == Drag::Press && Distance(mouse, press_) >= kClickSlop) {
             // 選んだものがすべて動く (動くほかのものの下にあるものは別: 親と一緒に動く)。
-            for (const UiNode* n : OutermostSelected(host)) Begin(host, *n);
+            for (const UiNode* n : OutermostSelected(pressSel_)) Begin(host, *n);
             if (edits_.empty()) {
                 drag_ = Drag::Cancelled;
             } else {
@@ -1140,7 +1151,7 @@ private:
             }
             for (size_t i = 0; i < path->points.size(); ++i) {
                 const Vec2 pt = PathPointOnPanel(*n, toDc, path->points[i]);
-                const bool lit = static_cast<int>(i) == pathPoint_ || (drag_ == Drag::None && hot_.part == Part::PathPoint && hot_.point == static_cast<int>(i));
+                const bool lit = (pathEntity_ == n->entity && static_cast<int>(i) == pathPoint_) || (drag_ == Drag::None && hot_.part == Part::PathPoint && hot_.point == static_cast<int>(i));
                 p.FillCircle(pt.x, pt.y, 5.5f, lit ? theme::GizmoHot() : theme::AxisY());
                 p.FillCircle(pt.x, pt.y, 2.5f, theme::SceneBackground());
             }
@@ -1222,6 +1233,7 @@ private:
     std::optional<float> snapX_, snapY_;  // ドラッグが吸着した線 (パネル上)
     std::optional<UiBox> marquee_;        // 選ぶためにドラッグしている枠 (パネル上)
     std::vector<int> marqueeFrom_;        // その前に選んであったもの (Shift / Ctrl: 残す)
+    std::vector<int> pressSel_;           // 押したときに決めた選択 (Press から動かすもの)
     std::string gridText_;                // 打っている間の格子の間隔
     int editCanvas_ = 0;                  // 作っているキャンバス (0: 全部)
     w::Popup canvasMenu_, anchorMenu_;

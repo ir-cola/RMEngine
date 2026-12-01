@@ -99,7 +99,10 @@ public:
             return;
         }
         if (drag_ && host.playing != playing_) {  // (ドラッグの途中で ■ / ▶: 書き先が変わった)
-            Reset();
+            // 編集するシーンに書いていた (▶): 書いた区画を始めに戻す (Undo にも未保存にも無い変更を残さない。憲法 7)。
+            // Play のコピーに書いていた (■): コピーはもう無い (書き先は編集するシーンを指すので、戻さない)。
+            if (playing_) Reset();
+            else Cancel(host);
             return;
         }
         if (!drag_) {

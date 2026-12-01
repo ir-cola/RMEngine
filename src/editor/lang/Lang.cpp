@@ -16,6 +16,7 @@ size_t Catalog::Add(const json::Value& object) {
         entries_[ja] = en.AsString();
         ++added;
     }
+    if (added > 0) ++generation_;
     return added;
 }
 
@@ -43,10 +44,11 @@ std::wstring Tr(std::wstring_view japanese) {
     if (g_language == Language::Japanese) return std::wstring(japanese);
     // 文字列ごとに 1 回だけ変換する: 画面は何度も描くので。
     static std::unordered_map<std::wstring, std::wstring> cache;
-    static size_t cachedFor = static_cast<size_t>(-1);
-    if (cachedFor != EnglishCatalog().Size()) {
+    // カタログが変わったら捨てる (数でなく世代で: 同じキーを上書きしても数は変わらない)。
+    static uint64_t cachedFor = static_cast<uint64_t>(-1);
+    if (cachedFor != EnglishCatalog().Generation()) {
         cache.clear();
-        cachedFor = EnglishCatalog().Size();
+        cachedFor = EnglishCatalog().Generation();
     }
     const std::wstring key(japanese);
     if (const auto it = cache.find(key); it != cache.end()) return it->second;

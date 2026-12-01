@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "core/reflect/Data.h"
+#include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
@@ -1955,6 +1956,25 @@ RM_TEST(Light_Ambient_ToRender) {
     CHECK(NearF(d.sky.r, r.sky.r) && NearF(d.ground.g, r.ground.g) && NearF(d.intensity, r.intensity));
     a.intensity = 3;
     CHECK(NearF(game_x_3d::ToRenderAmbient(a).intensity, 3));
+}
+
+// シーンの環境光 (TakeAmbient: エディターのビューと書き出したゲームが同じに使う): 最初の有効なものが決める。
+// 位置 (Transform) は要らない (前は書き出したゲームだけ、Transform の無いエンティティの環境光を見なかった)。
+RM_TEST(Light_Ambient_FirstActiveWithoutTransform) {
+    game_production::Scene s;
+    const reflect::TypeDesc& type = reflect::TypeOf<game_x_3d::AmbientLight>();
+    const int off = s.Create("Off");
+    s.AddComponent(off, type);
+    static_cast<game_x_3d::AmbientLight*>(s.Find(off)->FindComponent(type.name)->value.Get())->intensity = 5;
+    s.Find(off)->data.active = false;
+    const int on = s.Create("On");  // (Transform なし)
+    s.AddComponent(on, type);
+    static_cast<game_x_3d::AmbientLight*>(s.Find(on)->FindComponent(type.name)->value.Get())->intensity = 2;
+    const int later = s.Create("Later");
+    s.AddComponent(later, type);
+    std::optional<Ambient> amb;
+    for (const auto& t : s.TreeOrder()) game_x_3d::TakeAmbient(t, amb);
+    CHECK(amb.has_value() && NearF(amb->intensity, 2));
 }
 
 // --- 細工したファイル: クラッシュせず、固まらず、メモリを埋めない (ReadBudget) --------

@@ -227,7 +227,12 @@ void DrawRef(Pass& x, const Spot& s, const Put& put) {
     const Refs* refs = x.refs;
     const auto accepts = [&](const w::DragThing& t) {
         if (t.values.empty()) return false;
-        if (!isAsset) return t.kind == "item";
+        if (!isAsset) {
+            // 階層の行にあるエンティティだけ (シーンの一覧の行も "item" で運ばれるが、その ID はエンティティではない)。
+            if (t.kind != "item") return false;
+            const uint64_t id = static_cast<uint64_t>(RefJson(FieldType::EntityRef, t.values[0]).AsInt());
+            return id != 0 && (!refs->item || refs->item(id).has_value());
+        }
         if (t.kind != "asset" || !refs->asset) return false;
         const auto a = refs->asset(t.values[0]);
         const auto k = a ? asset::KindFromKey(a->kind) : std::nullopt;

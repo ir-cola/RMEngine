@@ -68,7 +68,7 @@ public:
             return;
         }
         if (history_ != std::pair{host.host.History().UndoCount(), host.host.History().RedoCount()}) {
-            drag_ = false;  // (ボタンを押したまま Ctrl+Z した)
+            Abandon();  // (ボタンを押したまま Ctrl+Z した)
             return;
         }
         if (f.c.KeyPressed(ui::Key::Escape)) {
@@ -82,6 +82,7 @@ public:
         }
         auto& a = *static_cast<NavArea*>(t.object);
         if (index_ < a.points.size()) a.points[index_] = {local.x + grab_.x, local.y + grab_.y};
+        last_ = a.points;
         if (!f.c.In().down[0]) End(host);
         f.c.RequestRedraw();
     }
@@ -156,6 +157,7 @@ private:
         }
         a.shape = NavAreaShape::Polygon;
         a.points = pts;
+        last_ = pts;
         entity_ = id;
         history_ = {host.host.History().UndoCount(), host.host.History().RedoCount()};
         drag_ = true;
@@ -187,11 +189,25 @@ private:
         if (!group->Empty()) host.host.History().Push(std::move(group));
     }
 
+    // 履歴がドラッグの下で動いた (ボタンを押したまま Ctrl+Z): ドラッグが書いた欄 - で、そのあと
+    // ほかに変わっていないもの - は始めの値に戻す (Undo / Redo が設定したものは残る)。何も積まない (憲法 7)。
+    void Abandon() {
+        drag_ = false;
+        const reflect::EditTarget t = resolve_ ? resolve_() : reflect::EditTarget{};
+        if (!t.object) return;  // (なくなった)
+        auto& a = *static_cast<NavArea*>(t.object);
+        if (a.points == last_) {
+            a.points = before_.points;
+            if (a.shape == NavAreaShape::Polygon) a.shape = before_.shape;
+        }
+    }
+
     bool drag_ = false;
     int entity_ = 0;
     size_t index_ = 0;
     Vec2 grab_{0, 0};
     NavArea before_;
+    std::vector<Vec2> last_;  // ドラッグが最後に書いた点
     std::function<reflect::EditTarget()> resolve_;
     std::pair<size_t, size_t> history_{};
 };

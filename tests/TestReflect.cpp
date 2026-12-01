@@ -225,6 +225,16 @@ RM_TEST(Reflect_WrongTypesKeepTheValue) {
     }
     back = Save(k, &u);
     CHECK(back.Get("speed").AsDouble() == 7 && back.Get("window").AsInt() == 3);  // (選んだもの: 選んだ値。残りはそのまま)
+    // 入れ子の中の欄 (window.width) を設定すると、途中の window に残してあった別の種類の値も置き換わる。
+    {
+        const FieldPath wp{IndexOf(t, "window"), IndexOf(TypeOf<Window>(), "width")};
+        const PathTarget wt = Resolve(t, &k, &u, wp);
+        SetFieldCommand setWidth(t, wp, SaveField(*wt.field, wt.owner, wt.unknowns), json::Value(800), [&] { return EditTarget{&k, &u}; },
+                                 "幅", false);
+        setWidth.Do();
+        back = Save(k, &u);
+        CHECK(back.Get("window").IsObject() && back.Get("window").Get("width").AsInt() == 800);
+    }
     // float が持てる範囲を超える数: 有限でないものとして扱う (null になり、その後は既定値になる)。
     Settings big;
     json::Value bv = Save(big);

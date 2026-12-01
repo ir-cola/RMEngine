@@ -646,6 +646,35 @@ RM_TEST(NavSideAgentJumpsUpToThePlatform) {
     CHECK(api->v2.v1.state(&sw, static_cast<uint64_t>(agent), &st) == 1 && st.arrived == 1);
 }
 
+// 跳ぶ途中で止めても、宙で止まらず足場に着いてから止まる。
+RM_TEST(NavSideAgentStopsOnGroundNotInTheAir) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size) {
+        const int id = Put(sc, "固い", at);
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1});
+    box({115, 2.5f}, {4, 1});
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {102, 1.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    const auto* api = static_cast<const RmNavApi3*>(ScriptNavPart3().table);
+    game_production::ScriptWorld sw;
+    sw.scene = &sc;
+    const float to[3] = {115, 3, 0};
+    CHECK(api->v2.v1.setDestination(&sw, static_cast<uint64_t>(agent), to) == 1);
+    for (int i = 0; i < 600 && play.Count(kNavJumpEvent) == 0; ++i) play.Step(1);
+    CHECK(play.Count(kNavJumpEvent) >= 1);
+    play.Step(3);  // (跳んでいる途中)
+    NavWorldOf(sc).Stop(agent);
+    play.Step(120);
+    const float y = play.At(agent).y;
+    CHECK(Near(y, 1.5f, 0.05f) || Near(y, 3.5f, 0.05f));
+}
+
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。
 RM_TEST(NavTemplate2DIsBaked) {
     const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"rm_engine" / L"game_x_navigation" /

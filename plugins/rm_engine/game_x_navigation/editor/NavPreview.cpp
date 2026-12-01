@@ -54,8 +54,10 @@ const navigation::SideGraph* FindSidePreview(editor::SoftwareHost& host, const g
         std::unique_ptr<navigation::SideGraph> graph;
     };
     static std::map<std::pair<const game_production::Scene*, int>, Side> cache;
-    Side& s = cache[{&scene, v.entity}];
     const auto now = std::chrono::steady_clock::now();
+    // しばらく見ていない物 (Play のたびのシーンのコピー・消した範囲) は捨てる (増え続けない)。
+    std::erase_if(cache, [&now](const auto& kv) { return now - kv.second.at > std::chrono::seconds(10); });
+    Side& s = cache[{&scene, v.entity}];
     if (s.graph && now - s.at < std::chrono::milliseconds(300)) return s.graph.get();
     s.at = now;
     const NavSettings* settings = scene.Setting<NavSettings>();

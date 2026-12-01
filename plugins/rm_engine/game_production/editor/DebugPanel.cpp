@@ -63,7 +63,7 @@ std::wstring PadControlName(size_t i) {
     return Utf8ToWide(n);
 }
 
-bool KeyHeld(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+bool KeyHeld(int vk) { return !KeyStateUnreadable(vk) && (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
 }  // namespace
 

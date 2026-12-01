@@ -67,6 +67,7 @@ public:
         std::unique_ptr<navigation::NavMesh> mesh;
         std::unique_ptr<navigation::NavCrowd> crowd;
         int agents = 0;
+        int obstacles = 0;  // agents のうち、よける相手の障害物 (動く者の上限とは別の枠)
         bool flat = false;  // 2D の範囲
         std::shared_ptr<const navigation::NavData> data;  // 読んだ (か焼き直した) 物: 区画の出し入れと焼き直しの元
         std::string print;                                 // `data` を焼いた形の指紋

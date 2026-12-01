@@ -1208,16 +1208,22 @@ PlotResult BlendPlot(ui::Context& c, std::string_view idStr, const Rect& r, std:
     struct Frame {
         float lx, hx, ly, hy;
     };
-    static std::unordered_map<std::string, Frame> frozen;
+    // 鍵は ID スタック込み (図が 2 つ以上あっても別々)。止めるのは、この図の点か印を押している間だけ。
+    static std::unordered_map<ui::Id, Frame> frozen;
     const std::string key(idStr);
-    const bool anyHeld = c.Active() != 0 && frozen.contains(key) && c.In().down[0];
-    if (anyHeld) {
-        const Frame& f = frozen[key];
+    const ui::Id frameKey = c.MakeId(key);
+    bool ownHeld = false;
+    if (c.Active() != 0 && c.In().down[0]) {
+        ownHeld = c.Active() == c.MakeId(key + "#marker");
+        for (size_t i = 0; i < points.size() && !ownHeld; ++i) ownHeld = c.Active() == c.MakeId(key + "#p" + std::to_string(i));
+    }
+    if (ownHeld && frozen.contains(frameKey)) {
+        const Frame& f = frozen[frameKey];
         lx = f.lx, hx = f.hx, ly = f.ly, hy = f.hy;
     } else {
         const float padX = std::max((hx - lx) * 0.12f, 0.5f), padY = std::max((hy - ly) * 0.12f, 0.5f);
         lx -= padX, hx += padX, ly -= padY, hy += padY;
-        frozen[key] = {lx, hx, ly, hy};
+        frozen[frameKey] = {lx, hx, ly, hy};
     }
     const float midY = area.y + area.h * 0.5f;
     auto toScreen = [&](Vec2 v) {
@@ -1263,7 +1269,9 @@ PlotResult BlendPlot(ui::Context& c, std::string_view idStr, const Rect& r, std:
     }
     // 試す印。
     const Vec2 m = toScreen(marker);
-    const Rect mh{m.x - 9, (twoD ? m.y : midY - 22) - 9, 18, 18};
+    // 1 次元の ▼ (上の辺 triTop から先 triTip まで)。当たりは絵に合わせ、点の当たり (midY ± 9) とは重ねない。
+    const float triTop = midY - 18, triTip = midY - 8;
+    const Rect mh = twoD ? Rect{m.x - 9, m.y - 9, 18, 18} : Rect{m.x - 9, triTop - 6, 18, midY - 9 - (triTop - 6)};
     if (markerEditable) {
         const auto b = c.ButtonBehavior(c.MakeId(key + "#marker"), mh);
         if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
@@ -1279,9 +1287,9 @@ PlotResult BlendPlot(ui::Context& c, std::string_view idStr, const Rect& r, std:
         p.Line(m.x, m.y - 7, m.x, m.y + 7, theme::Accent, 2.f);
     } else {
         ui::Path tri;
-        tri.Begin({m.x - 6, midY - 18});
-        tri.Line({m.x + 6, midY - 18});
-        tri.Line({m.x, midY - 8});
+        tri.Begin({m.x - 6, triTop});
+        tri.Line({m.x + 6, triTop});
+        tri.Line({m.x, triTip});
         p.FillPath(tri, theme::Accent);
     }
     return out;

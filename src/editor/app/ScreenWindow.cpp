@@ -420,6 +420,10 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
             target_.SetDpi(static_cast<float>(HIWORD(wp)));
             Invalidate();
             return 0;
+        case WM_MOVE:
+            // 画面の上の位置はフレームごとに窓の位置から求める (季節の飾りなど): 動かしたら描き直す。
+            Invalidate();
+            return 0;
         case WM_MOUSEMOVE:
             MouseMoved(lp);
             UpdateModifiers();

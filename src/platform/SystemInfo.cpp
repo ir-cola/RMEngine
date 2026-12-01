@@ -104,7 +104,8 @@ std::vector<MonitorDesc> Monitors(HWND window) {
 }
 
 HWND ThisThreadsWindow() {
-    if (HWND active = GetActiveWindow()) return GetAncestor(active, GA_ROOT);
+    // (GA_ROOTOWNER: 持ち主のある窓 (デバッグの窓など) が前にあっても、持ち主の本体の窓を返す)
+    if (HWND active = GetActiveWindow()) return GetAncestor(active, GA_ROOTOWNER);
     HWND found = nullptr;
     EnumThreadWindows(GetCurrentThreadId(), &FirstVisible, reinterpret_cast<LPARAM>(&found));
     return found;

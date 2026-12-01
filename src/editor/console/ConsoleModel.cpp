@@ -77,6 +77,21 @@ std::string_view LevelTag(log::Level level) {
 
 std::string CopyLine(const log::Entry& e) { return std::format("{} [{}] {}", ClockText(e.clockMs), LevelTag(e.level), e.text); }
 
+std::string RowText(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (ch != '\r' && ch != '\n') {
+            out += ch;
+            continue;
+        }
+        if (ch == '\r' && i + 1 < text.size() && text[i + 1] == '\n') ++i;  // ("\r\n" で 1 つ)
+        out += "  ";
+    }
+    return out;
+}
+
 bool Selection::Contains(uint64_t seq) const { return std::binary_search(seqs.begin(), seqs.end(), seq); }
 
 std::vector<uint64_t> SeqsOf(std::span<const log::Entry> entries, std::span<const size_t> visible) {

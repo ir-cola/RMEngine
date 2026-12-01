@@ -39,7 +39,8 @@ const game_production::SceneDataInfo& TileSceneData();
 // システム (固定の刻み、物理より前): 書き出したゲームで、まわりの区画を読み・遠い区画を手放す。
 void RunTileStream(game_production::SystemContext& ctx);
 
-// カメラのまわり・動く物のまわりで読む区画の半径 (区画の数)。
-inline constexpr int kCameraChunks = 3, kMoverChunks = 1;
+// カメラのまわり・動く物のまわりで読む区画の半径 (区画の数)。2D のカメラは見える範囲が入るまで広げる
+// (多くて kMaxCameraChunks)。
+inline constexpr int kCameraChunks = 3, kMoverChunks = 1, kMaxCameraChunks = 32;
 
 }  // namespace rm::game_x_tilemap

@@ -39,6 +39,10 @@ uint32_t AdvanceClock(EmitterClock& c, const ParticleEmitter& e, float dt);
 // 自分の分は出さない - 時計はそのまま) と、一度に頼まれた `extra` 個 (rm::Particles::Emit):
 // 多くても容量まで。
 uint32_t EmitterBirths(EmitterClock& c, const ParticleEmitter& e, float dt, bool emitting, uint32_t extra);
+// 止めた / 終わったエミッターの粒が確実に消えているまでの秒数: 30 秒と、param「life」(寿命: いちばん
+// 短い・長い。組み込みの「はじめの値」) の長いほう + 1 秒の大きいほう (モジュールが自分で決める寿命は
+// わからない: 30 秒)。
+float ForgetDeadAfter(std::span<const ModuleInput> modules);
 
 // モジュールの元を探す: 組み込みのもの、またはモジュールが名前で挙げる .rmfx (null: 無し;
 // `file` はコンパイラーのメッセージ用の名前)。読み直した (その間に保存された) ファイルは新しい元で、

@@ -48,6 +48,16 @@ RM_TEST(Lang_Tr_EnglishWhenKnown_JapaneseOtherwise) {
     CHECK(Tr(L"保存") == L"保存");
 }
 
+RM_TEST(Lang_Tr_SeesAnOverwrittenEnglish) {
+    // 同じキーを上書きしても (数は変わらない)、Tr は新しい英語を出す (ダウンロードしたプラグインの en.json)。
+    EnglishFor en(R"({"保存":"Save"})");
+    CHECK(Tr(L"保存") == L"Save");
+    const size_t size = EnglishCatalog().Size();
+    EnglishCatalog().Add(*json::Parse(R"({"保存":"Store"})"));
+    CHECK(EnglishCatalog().Size() == size);
+    CHECK(Tr(L"保存") == L"Store");
+}
+
 RM_TEST(Updates_Parse_InTheChosenLanguage) {
     const auto v = *json::Parse(R"({"kind":"rm_engine.updates","updates":[
         {"version":"0.0.2","date":"2026-12-01","items":[{"ja":"新しい","en":"New"},{"ja":"英語なし"}]},

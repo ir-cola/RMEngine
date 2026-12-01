@@ -352,7 +352,7 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_ui::UiBar>(), &reflect::TypeOf<game_ui::UiStyle>(), &reflect::TypeOf<game_ui::UiInputField>(),
                                      &reflect::TypeOf<game_ui::UiToggle>(), &reflect::TypeOf<game_ui::UiSlider>(), &reflect::TypeOf<game_ui::UiScroll>(),
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>(),
-                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>(),
+                                     &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>(), &reflect::TypeOf<game_x_navigation::NavGeometry>(),
                                      &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(), &reflect::TypeOf<physics::Character>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
             // リストには .meta の id で名前をつける。

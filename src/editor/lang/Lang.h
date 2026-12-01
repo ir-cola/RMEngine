@@ -33,10 +33,16 @@ public:
     size_t Add(const json::Value& object);
     const std::string* Find(std::string_view japanese) const;
     size_t Size() const { return entries_.size(); }
-    void Clear() { entries_.clear(); }
+    void Clear() {
+        entries_.clear();
+        ++generation_;
+    }
+    // 中身が変わるたびに増える (同じキーの英語を上書きしても。Tr のキャッシュを捨てる目印)。
+    uint64_t Generation() const { return generation_; }
 
 private:
     std::unordered_map<std::string, std::string> entries_;
+    uint64_t generation_ = 0;
 };
 
 void SetLanguage(Language language);

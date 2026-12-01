@@ -80,4 +80,9 @@ void ComponentTypesIn(const json::Value& sceneOrPrefab, std::vector<std::string>
 // いない型 (そのプラグインがない) は、何も返さない。
 std::vector<PluginId> PluginsOffering(const std::vector<std::string>& used, const std::vector<Contributed<ComponentInfo>>& offered);
 
+// シーンのファイル (Scene::Save の形) の "settings" のうち、既定値から変えたシーン設定 (天候 ...) を
+// 出しているプラグインを `out` に足す (まだ無いものだけ)。どのシーンも出ている設定をすべて持つので、
+// 既定のままのものは数えない (開いただけでそのプラグインに縛られない)。
+void PluginsWithChangedSettings(const json::Value& scene, const std::vector<Contributed<SceneSettingInfo>>& offered, std::vector<PluginId>& out);
+
 }  // namespace rm::game_production

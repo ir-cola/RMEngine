@@ -8,7 +8,9 @@ space2d::Camera2D ViewOf(const Camera2D& camera, const space2d::Mat3& world, flo
     space2d::Camera2D view;
     view.center = space2d::TransformPoint(world, {0, 0});
     view.rotation = CameraRotation(world);
-    view.zoom = std::clamp(viewHeight * 0.5f / std::max(camera.size, 1e-3f), space2d::kMinZoom, space2d::kMaxZoom);
+    // (kMinZoom はエディターのビューで縮小するときの下限: ここでは切らない。切ると、小さいゲームビューでは
+    //  書き出したゲームより狭く映る。0 で割らないよう、ごく小さい所で止めるだけ)
+    view.zoom = std::clamp(viewHeight * 0.5f / std::max(camera.size, 1e-3f), 1e-6f, space2d::kMaxZoom);
     return view;
 }
 

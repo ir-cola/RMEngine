@@ -44,6 +44,7 @@ constexpr float kCellChoices[] = {1, 2, 4, 8, 16};  // マスの大きさ (m) �
 constexpr float kHeatColdest = -20.f, kHeatHottest = 40.f;  // 見る = 気温: 色の段の両端 (℃)
 constexpr float kToolSquare = 37.f, kToolGap = 4.f;  // 地図の左上の道具のボタン (シーンビューの左の列と同じ大きさ)
 constexpr int kTools = 4;
+constexpr float kSamePointDip = 6.f;  // 画面でこれより近い 2 点は同じ点 (ダブルクリックの 1 回目で点が二重にならないように)
 
 float CellSizeOf(const ClimateMap& map) { return std::isfinite(map.cellSize) ? std::clamp(map.cellSize, kMinCellSize, kMaxCellSize) : 4.f; }
 
@@ -469,7 +470,8 @@ private:
             if (pen_.size() >= 3 && (b.doubleClicked || closeTo(pen_.front(), 9.f))) {
                 ClosePen(host, map);
             } else if (pen_.size() < kMaxShapePoints) {
-                pen_.push_back(v.ToWorld(mouse.x, mouse.y));
+                // (前の点に重なるクリックは捨てる: 置いた点でダブルクリックして閉じても、最後の点が二重にならない)
+                if (pen_.empty() || !closeTo(pen_.back(), kSamePointDip)) pen_.push_back(v.ToWorld(mouse.x, mouse.y));
                 penDragging_ = true;
             }
             c.RequestRedraw();
@@ -512,12 +514,31 @@ private:
         return -1;
     }
 
+    // `skip` 番を除いた点のうち、画面で重ならないものの数 (隣どうし・最後と最初が kSamePointDip 以内なら 1 つ)。
+    static size_t DistinctPoints(const std::vector<Vec2>& points, const MapView& v, size_t skip) {
+        size_t n = 0;
+        bool any = false;
+        Vec2 first{}, prev{};
+        for (size_t i = 0; i < points.size(); ++i) {
+            if (i == skip) continue;
+            const Vec2 s = v.ToScreen(points[i].x, points[i].y);
+            if (any && std::hypot(s.x - prev.x, s.y - prev.y) <= kSamePointDip) continue;
+            if (!any) first = s;
+            any = true;
+            prev = s;
+            ++n;
+        }
+        if (n > 1 && std::hypot(prev.x - first.x, prev.y - first.y) <= kSamePointDip) --n;
+        return n;
+    }
+
     bool RemovePointAt(SceneViewHost& host, const ClimateMap& map, const MapView& v, float x, float y) {
         const ClimateShape* s = Selected(map);
         if (!s) return false;
         const int at = PointAt(*s, v, x, y);
         if (at < 0) return false;
-        if (s->points.size() <= 3) return true;  // (3 点は残す。右クリックは使った)
+        // (重ならない点を 3 つは残す。右クリックは使った。二重の点の片方は消せる)
+        if (DistinctPoints(s->points, v, static_cast<size_t>(at)) < 3) return true;
         const size_t index = static_cast<size_t>(selected_);
         EditMap(host, "形の点を消す", 0, [index, at](ClimateMap& m) {
             if (index < m.shapes.size() && static_cast<size_t>(at) < m.shapes[index].points.size()) {

@@ -18,6 +18,12 @@ bool IsLetter(wchar_t c) { return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <=
 
 // 全角の英数字と記号 (！..～) を半角に。
 wchar_t Narrow(wchar_t c) { return c >= 0xFF01 && c <= 0xFF5E ? static_cast<wchar_t>(c - 0xFF01 + 0x21) : c; }
+// 数の欄: そのうえ IME のひらがなで打った「ー」「。」(と半角カナ・マイナス記号) も - と . に。
+wchar_t NarrowNumber(wchar_t c) {
+    if (c == L'\x30FC' || c == L'\xFF70' || c == L'\x2212') return L'-';  // ー ｰ −
+    if (c == L'\x3002' || c == L'\xFF61') return L'.';                    // 。 ｡
+    return Narrow(c);
+}
 
 // `s` の UTF-16 の `units` までにある見える文字の数。
 size_t CharsBefore(std::wstring_view s, size_t units) { return CountChars(s.substr(0, std::min(units, s.size()))); }
@@ -48,7 +54,8 @@ std::wstring FilterTyped(UiInputContent content, std::wstring_view before, size_
     size_t pos = std::min(at, cur.size());
     std::wstring out;
     for (const wchar_t raw : typed) {
-        const wchar_t c = Narrow(raw);
+        const bool number = content == UiInputContent::Integer || content == UiInputContent::Decimal;
+        const wchar_t c = number ? NarrowNumber(raw) : Narrow(raw);
         const bool minusFirst = !cur.empty() && cur[0] == L'-';
         bool ok = false;
         switch (content) {

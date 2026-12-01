@@ -175,10 +175,11 @@ public:
         // (0.1 mm まで: 溶けて小さくなった最後の塊まで描く)
         for (const WetWay& way : wet_) anySnow_ = anySnow_ || way.snow > 0.0001f;
         if (mapInfo_.cells > 0) anySnow_ = WetMapMostSnow(*map) > 0.0001f;  // (どこかの場所に)
-        // 雪片が落ちる高さ: 積もった雪の上 (場所ごとのときは一番深い所。雪片は雪の降る所にだけ出る)。
+        // 雪片が落ちる高さ: 積もった雪の上 (場所ごとのときは、雪片の出るカメラのまわりで一番深い所。
+        // 地図全体の一番深い所にすると、浅い所で雪片が宙に止まる)。
         float lying = 0;
         if (mapInfo_.cells > 0) {
-            lying = WetMapMostSnow(*map);
+            lying = WetMapMostSnowNear(*map, eye.x, eye.z, kSnowBox);
         } else {
             for (const WetWay& way : wet_) lying += std::isfinite(way.snow) ? std::max(way.snow, 0.f) : 0.f;
         }
@@ -528,17 +529,20 @@ private:
             WeatherPlace grid[kPlaceGridPoints];
             place_(*scene_, dc.eye, step, kPlaceGrid, grid);
             bool any = false;
+            float rainNear = 0;  // カメラのまわりで一番強い雨 (粒の見た目: 用意した量は遠くの雨雲の分まで多い)
             for (int i = 0; i < kPlaceGridPoints; ++i) {
                 const float s = std::isfinite(grid[i].snow) ? std::clamp(grid[i].snow, 0.f, 1.f) : 0.f;
                 // その場所で降る量 (雨雲を含む) を、用意した量で割ったもの。
                 float rainHere = 0, snowHere = 0;
                 PlacedShare(p.base, grid[i], rainHere, snowHere);
+                rainNear = std::max(rainNear, rainHere);
                 const float more = p.amount > 0 ? std::clamp((rainHere + snowHere) / p.amount, 0.f, 1.f) : 0.f;
                 // (割合 x 倍率: 粒が出る割合。雨は 1 - 雪)
                 k.placeSnow[i] = snow ? s * more : 1 - (1 - s) * more;
                 any = any || (snow ? k.placeSnow[i] > 0 : k.placeSnow[i] < 1);
             }
             if (!any) return;  // (この降り方はまわりのどこにも降らない)
+            if (!snow) k.right[3] = std::clamp(rainNear, 0.f, 1.f);
             k.place[0] = step, k.place[1] = static_cast<float>(kPlaceGrid), k.place[2] = 1.f;
         }
         ID3D11DeviceContext* ctx = dc.ctx;

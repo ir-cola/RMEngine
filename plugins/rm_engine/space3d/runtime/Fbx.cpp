@@ -1101,7 +1101,9 @@ private:
             }
             if (ownBone[i]) bind(ownIndex, Inv(Conjugate(gs.placement)));
             const FbxNode& geo = *Object(meshes[i].geometry, "Geometry");
-            const size_t points = Numbers(geo, "Vertices")->size() / 3;
+            const std::vector<double>* pos = Numbers(geo, "Vertices");
+            if (!pos) continue;  // ポリゴンメッシュではない (Geometry() も飛ばす)
+            const size_t points = pos->size() / 3;
             if (!budget_.Take(0, uint64_t{points} * (sizeof(SkinVertex) + sizeof(std::vector<std::pair<uint32_t, float>>)), error_)) return false;
             std::vector<std::vector<std::pair<uint32_t, float>>> influences(points);
             for (const ClusterRef& c : clusters[i]) {

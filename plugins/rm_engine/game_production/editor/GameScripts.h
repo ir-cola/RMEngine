@@ -69,7 +69,7 @@ public:
 
     const ScriptModule& Module() const { return *module_; }
     ScriptWorld& World() { return world_; }
-    // Play が始まる: 前の Play からエディターで打ったものはゲームでは押されたことにしない。今
+    // Play が始まる (一時停止からの再開も): 前の Play からエディターで打ったものはゲームでは押されたことにしない。今
     // 押されているキー (Ctrl+P) は押された扱いではなく、押し続けている扱いにする (最初のフレームで)。
     void StartInput();
     // すべてのパッドの振動が止まる (■)。

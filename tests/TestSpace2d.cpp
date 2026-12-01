@@ -303,6 +303,8 @@ RM_TEST(Space2d_GameCamera_WhatItSees) {
     const ScreenRect r{0, 0, 600, 400};
     CHECK(Near(ToScreen(view, r, {3, 3}), {300, 0}));     // 見えているものの上の端
     CHECK(Near(game_x_2d::HalfExtent(cam, 1.5f), {7.5f, 5}));
+    cam.size = 1000;  // 見える大きさがビューの高さより大きい: kMinZoom で切らず、そのとおり広く映す
+    CHECK(Near(game_x_2d::ViewOf(cam, world, 400).zoom, 0.2f));
     cam.size = 0;  // (読み込んだあとは 0 にならない。それでも 0 で割らない)
     CHECK(std::isfinite(game_x_2d::ViewOf(cam, world, 400).zoom));
     const Color game{0.1f, 0.2f, 0.3f, 1};

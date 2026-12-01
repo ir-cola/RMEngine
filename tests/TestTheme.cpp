@@ -204,6 +204,8 @@ RM_TEST(ThemeFile_ThePacks) {
         CHECK(theme::InkOn(t->info.palette->sidebar) == (t->info.palette->light ? black : white));
         // 文字は地 (パネル) の上で読める (コントラスト比 4.5 以上)。選んだ所の色ははっきり見える。
         CHECK(theme::ContrastRatio(t->info.palette->text, t->info.palette->panel) >= 4.5f);
+        // 下の帯 (左の欄の色) の「保存済み」(薄い文字) も読める (ウィンターは 4.27 で、パスの文字はもっと低かった)。
+        CHECK(theme::ContrastRatio(t->info.palette->textDim, t->info.palette->sidebar) >= 4.5f);
         if (!theme::SelectionStandsOut(*t->info.palette)) {
             rmtest::Fail(__FILE__, __LINE__, ("選んだ所の色が目立たない: " + t->info.id).c_str());
         }
@@ -842,4 +844,11 @@ RM_TEST(MyColor_ColorsAndPalette) {
     rm::reflect::Load(loaded, saved, &unknowns);
     CHECK(ToPalette(loaded).accent == rm::Color::Hex(0x123456) && loaded.light);
     CHECK(rm::reflect::Save(loaded, &unknowns).Find("future") != nullptr);
+    // ファイルに無いキー (古い版で保存したもの) は、元にした色のまま (黒にならない)。MyColor.cpp の読み込みと同じ手順。
+    CHECK(saved.Find("accent") != nullptr);
+    rm::json::Value partial = rm::json::Value::MakeObject();
+    partial.Set("accent", saved.Get("accent"));
+    MyColors fromTheme = FromPalette(theme::kLight);
+    rm::reflect::Load(fromTheme, partial);
+    CHECK(ToPalette(fromTheme).accent == rm::Color::Hex(0x123456) && ToPalette(fromTheme).panel == theme::kLight.panel);
 }

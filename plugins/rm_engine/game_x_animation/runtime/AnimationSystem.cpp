@@ -289,9 +289,11 @@ void RunAnimation(game_production::SystemContext& ctx) {
                     return space3d::TransformPoint(game_x_3d::WorldMatrixOf(ctx.scene, static_cast<int>(target.id)), offset);
                 };
                 // (作業の列のスレッドで呼ばれる: 読むのはシーン (書く物は無い。地面の光線は groundLock で 1 本ずつ) と、このアニメーターの run だけ)
-                post = [runp = &run, ikOn, springsOn, world, dt = ctx.dt](animation3d::Pose& pose) mutable {
+                // 秒数は StepAnimator が決めた poseDt (間引いて飛ばしたフレームの分も足したもの。ctx.dt だけだと遅く揺れる)。
+                post = [runp = &run, ikOn, springsOn, world](animation3d::Pose& pose) mutable {
+                    world.dt = runp->poseDt;
                     bool changed = ikOn && ApplyAnimatorIk(*runp, *ikOn, world, pose);
-                    if (springsOn) changed = ApplyAnimatorSprings(*runp, *springsOn, world.entityWorld, dt, pose) || changed;
+                    if (springsOn) changed = ApplyAnimatorSprings(*runp, *springsOn, world.entityWorld, runp->poseDt, pose) || changed;
                     return changed;
                 };
             }

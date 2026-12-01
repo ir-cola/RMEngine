@@ -31,6 +31,16 @@ AudioService::Facts AudioService::DebugFacts() const {
 
 namespace gp = game_production;
 
+namespace {
+
+// 鳴っている声には後から変えられない値が変わった (変わったら鳴らし直す)。距離は 距離で小さくする のときだけ。
+bool NeedsRestart(const AudioSource& was, const AudioSource& now) {
+    return was.sound != now.sound || was.loop != now.loop || was.bus != now.bus || was.spatial != now.spatial ||
+           (now.spatial && (was.minDistance != now.minDistance || was.maxDistance != now.maxDistance));
+}
+
+}  // namespace
+
 AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std::make_unique<audio::AudioEngine>(host.silent)) {
     if (!host.silent && !engine_->HasDevice()) Tell(1, "音: 音の出る機器が見つからないので、音は鳴りません (ゲームはそのまま動きます)");
 }
@@ -96,11 +106,21 @@ void AudioService::Frame(const gp::PlayFrame& f) {
             sources_.erase(old);
         }
         s.entity = e.data.id;
+        s.settled = true;
         if (fresh) {
             if (a->playOnStart) StartSource(*a, s, f.scene);
         } else if (s.voice != 0) {
             if (!engine_->IsPlaying(s.voice)) {
                 s.voice = 0;  // 終わった
+            } else if (NeedsRestart(s.started, *a)) {
+                // 音・ループ・鳴らす先・距離が変わった: 鳴っている声には後から変えられないので、新しい値で
+                // 鳴らし直す (スクリプトが一時停止していたものは、一時停止のまま)。
+                const bool paused = s.paused;
+                StartSource(*a, s, f.scene);
+                if (paused && s.voice != 0) {
+                    engine_->SetPaused(s.voice, true);
+                    s.paused = true;
+                }
             } else {
                 engine_->SetVolume(s.voice, a->volume);
                 engine_->SetPitch(s.voice, a->pitch);
@@ -150,6 +170,7 @@ AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s,
     }
     s.paused = false;
     s.fade = c.fade;
+    s.started = c;
     audio::PlayParams p;
     p.volume = c.volume;
     p.pitch = c.pitch;
@@ -270,6 +291,7 @@ std::pair<AudioSource*, AudioService::Source*> AudioService::SourceOf(gp::Scene&
 bool AudioService::SourcePlay(gp::Scene& scene, int entity) {
     const auto [a, s] = SourceOf(scene, entity);
     if (!a) return false;
+    s->settled = true;
     StartSource(*a, *s, scene);
     return true;
 }
@@ -277,6 +299,7 @@ bool AudioService::SourcePlay(gp::Scene& scene, int entity) {
 bool AudioService::SourceStop(gp::Scene& scene, int entity) {
     const auto [a, s] = SourceOf(scene, entity);
     if (!a) return false;
+    s->settled = true;
     StopVoice(*s);
     return true;
 }
@@ -284,6 +307,12 @@ bool AudioService::SourceStop(gp::Scene& scene, int entity) {
 bool AudioService::SourcePause(gp::Scene& scene, int entity, bool paused) {
     const auto [a, s] = SourceOf(scene, entity);
     if (!a) return false;
+    // まだ Frame が見ていない (BeginPlay から): ここで作った音源は次の Frame で「新しい」ものではないので、
+    // 始めから鳴らす はここで始める (Pause(true) なら一時停止のまま始まり、Pause(false) で鳴る)。
+    if (!s->settled) {
+        s->settled = true;
+        if (a->playOnStart) StartSource(*a, *s, scene);
+    }
     if (s->voice != 0) engine_->SetPaused(s->voice, paused);
     s->paused = paused;
     return true;

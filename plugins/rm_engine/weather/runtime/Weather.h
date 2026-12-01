@@ -125,7 +125,8 @@ struct Weather {
     // (Play 前のエディター: 箱の言うとおり - wetCounted)。
     RM_TRANSIENT() float snowIn = 0;
     // フェード (スクリプト: rm::Sky の SetWeather / SetRain ... に秒を付けたもの): 始まった時の天候、
-    // かかる時間、どこまで来たか。上のフィールドが行き先。
+    // かかる時間、どこまで来たか。上のフィールドが行き先。始まりはシーン全体の天候 (NowOf(w, false):
+    // 場所の分は NowOf が今いる所のものを入れる)。
     RM_TRANSIENT() WeatherNow fadeFrom{};
     RM_TRANSIENT() float fadeSeconds = 0;
     RM_TRANSIENT() float fadeElapsed = 0;
@@ -281,6 +282,8 @@ void StartSnowMap(WetMap& map, std::vector<WetWay>& ways, std::span<const Weathe
 const WetCell* WetCellAt(const WetMap& map, float x, float z);
 // 地図の中で一番深い積雪 (全部の向きを足したもの、m)。
 float WetMapMostSnow(const WetMap& map);
+// ワールドの (x, z) から `reach` m 以内のマスで一番深い積雪 (地図の外は一番近いマス。地図が空: 0)。
+float WetMapMostSnowNear(const WetMap& map, float x, float z, float reach);
 // 描くための地図: 最初のマスの角 (ワールドの x z、m)・1 マス (m)・一辺のマス数 (0: 使わない)。
 struct WetMapInfo {
     float x = 0, z = 0, cell = 0, cells = 0;

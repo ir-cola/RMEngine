@@ -22,7 +22,8 @@ namespace rm::game_ui {
 // --- 入力欄 -----------------------------------------------------------------------------------
 // 見える文字の数 (UTF-16 のサロゲートペアは 1 文字)。
 size_t CountChars(std::wstring_view s);
-// `typed` のうち `content` が入れてよい文字だけ (整数・数・英字と数字では、全角の英数字を半角にする)。
+// `typed` のうち `content` が入れてよい文字だけ (整数・数・英字と数字では、全角の英数字を半角にする。
+// 整数・数では「ー」「。」も - と . に)。
 // `before` は入る前の文字 (選択を消した後)、`at` は入る所 (- は先頭だけ、. は 1 つだけ)。
 std::wstring FilterTyped(UiInputContent content, std::wstring_view before, size_t at, std::wstring_view typed);
 

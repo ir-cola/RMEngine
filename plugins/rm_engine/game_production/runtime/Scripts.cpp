@@ -870,7 +870,7 @@ const std::vector<InputAction>& ScriptWorld::Actions() const {
     return actions ? *actions : kNone;
 }
 
-std::filesystem::path ScriptWorld::BindingsFile() const { return saveFolder.empty() ? std::filesystem::path() : saveFolder / L"input.json"; }
+std::filesystem::path ScriptWorld::BindingsFile() const { return saveFolder.empty() ? std::filesystem::path() : saveFolder / kBindingsFileName; }
 
 bool ScriptWorld::LoadBindings(std::string* why) {
     const std::filesystem::path file = BindingsFile();

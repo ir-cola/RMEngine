@@ -330,7 +330,7 @@ InputFrame InputReader::Read() {
         return f;
     }
     f.wheel = wheel;
-    for (int vk = 1; vk < 256; ++vk) f.keys[static_cast<size_t>(vk)] = (GetAsyncKeyState(vk) & 0x8000) ? 1 : 0;
+    for (int vk = 1; vk < 256; ++vk) f.keys[static_cast<size_t>(vk)] = !KeyStateUnreadable(vk) && (GetAsyncKeyState(vk) & 0x8000) ? 1 : 0;
     // GetAsyncKeyState はマウスの物理ボタンを読む: 入れ替えている (左利き) ときは論理ボタンに直す
     // (メッセージのほうは、すでに論理ボタン)。
     if (GetSystemMetrics(SM_SWAPBUTTON)) std::swap(f.keys[VK_LBUTTON], f.keys[VK_RBUTTON]);
