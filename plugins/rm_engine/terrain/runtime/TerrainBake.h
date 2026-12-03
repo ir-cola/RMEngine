@@ -7,7 +7,9 @@
 //   TERR  見出し: cell (float)、chunksX、chunksZ (u32)、low、high (float)、層の数 u32、層ごとに
 //         id (i32)・name・マテリアルのアセット ID・tile (float)
 //   HGHT  区画の数 u32、区画ごとに x、z、width、depth (u32) と width x depth 個の 16 ビットの高さ (z の小さい行から)
-// まだ無いもの (後の段階): SPLT (層の重み)・HOLE (穴)・GRAS (草)・TREE (木)。
+//   HOLE  (穴のある区画だけ。段階 2) 区画の数 u32、区画ごとに x、z (u32) と穴の点のランレングスの文字 (.rmterrain の
+//         holes と同じ)。HGHT の後
+// まだ無いもの (後の段階): SPLT (層の重み)・GRAS (草)・TREE (木)。
 
 #include "rm_engine/terrain/runtime/TerrainData.h"
 

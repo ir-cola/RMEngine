@@ -302,6 +302,8 @@
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\TerrainData.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\TerrainBake.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\ChunkMesh.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Brush.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\TerrainStore.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileCell.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileStore.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\Tileset.cpp" />

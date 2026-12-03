@@ -56,6 +56,9 @@ public:
     virtual ~WorldMeshes() = default;
     // この絵に描くメッシュを `out` に足す。
     virtual void Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out) = 0;
+    // 前の Prepare でやり残したことがある (地形: 1 フレームの時間で作りきれなかった区画のメッシュ)。エディターの
+    // ビューは、そのあいだ次のフレームも描く。
+    virtual bool Pending() const { return false; }
 };
 
 struct WorldMeshesInfo {
@@ -67,6 +70,13 @@ class WorldMeshSet {
 public:
     // 最初に呼んだときに描き手を作り、全部に尋ねて `out` を作り直す。
     void Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out);
+    // どれかの描き手がやり残している (WorldMeshes::Pending)。
+    bool Pending() const {
+        for (const auto& m : meshes_) {
+            if (m->Pending()) return true;
+        }
+        return false;
+    }
     // GPU を作り直したとき: 描き手を捨てる (次の Prepare で作り直す)。
     void Reset() {
         made_ = false;

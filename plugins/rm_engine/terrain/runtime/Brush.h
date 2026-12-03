@@ -1,0 +1,70 @@
+#pragma once
+// 地形 - 筆の計算 (docs/TERRAIN.md 5-1)。純粋 (ファイルも GPU も画面も使わない)。tests/TestTerrain.cpp でテストする。
+//
+//   重み     中心からの距離 d で w = 1 (縁のやわらかさの内側) 〜 0 (半径)。間はなめらかな段 (smoothstep)
+//   判子     押した所に 1 つ。押したまま動かすと、なぞった線の上に半径の 3 割ごと (kStampSpacing)。止めている間は
+//            1 秒に kStampsPerSecond 回、その場所に (どちらもフレームの速さで結果が変わらない: StrokePath)
+//   操作     上げる   h += 強さ x w x 1 回の量 (半径 x kRaisePerRadius)。反対 (Shift) で下げる
+//            下げる   h -= 同じ。反対で上げる
+//            ならす   h を まわり 3 x 3 の点の平均へ 強さ x w だけ寄せる (平均は判子の前の高さで)
+//            平ら     h を 決めた高さへ 強さ x w だけ寄せる
+//            穴       w > 0.5 の点を穴にする。反対で穴を消す
+//   高さは高さの範囲 (low / high) に切り詰め、16 ビットに丸めた値で持つ (ファイルと同じ: Undo の後も同じ値)。
+//
+// 判子は区画を書き換えない: 変わった区画を新しい写し (新しい版) に差し替え、前の写しを返す (Undo が持つ前の区画・
+// 作業スレッドが持つ写しはそのまま)。区画をまたいでよい (点は持ち主の区画に書く)。
+
+#include "base/Math.h"
+#include "rm_engine/terrain/runtime/TerrainData.h"
+
+#include <memory>
+#include <vector>
+
+namespace rm::terrain {
+
+enum class BrushTool : int { Raise = 0, Lower = 1, Smooth = 2, Flatten = 3, Hole = 4 };
+inline constexpr int kBrushTools = 5;
+
+inline constexpr float kStampSpacing = 0.3f;     // なぞった線の上の判子の間 (半径の割合)
+inline constexpr float kStampsPerSecond = 10.f;  // 止めている間の判子 (1 秒に)
+inline constexpr float kRaisePerRadius = 0.05f;  // 上げる / 下げる の 1 回の量 (強さ 1・真ん中で、半径のこの割合 m)
+inline constexpr float kMinBrushRadius = 0.1f, kMaxBrushRadius = 1000.f;
+
+struct BrushSettings {
+    float radius = 8.f;     // m
+    float strength = 0.4f;  // 0..1
+    float soft = 70.f;      // 縁のやわらかさ (%: 0 = くっきり、100 = 中心からなめらか)
+    float target = 0.f;     // 平らにする高さ (m。地形の角の高さから)
+};
+
+// 中心から `distance` m の重み (0..1)。
+float BrushWeight(const BrushSettings& b, float distance);
+
+// 押してから離すまでのなぞり方: 判子の場所を出す (地形の (x, z))。
+class StrokePath {
+public:
+    // 押した所 (最初の判子)。
+    std::vector<Vec2> Begin(Vec2 at);
+    // 今の場所 `at` へ動いた・`dt` 秒たった: 新しい判子の場所。`spacing` m ごと (前の判子から線に沿って測る)。
+    // 判子の後 1 / kStampsPerSecond 秒動かなければ (判子の間隔より動かなければ)、今の場所にもう 1 つ。
+    std::vector<Vec2> Move(Vec2 at, float dt, float spacing);
+    bool Started() const { return started_; }
+
+private:
+    bool started_ = false;
+    Vec2 cursor_{};       // 前に受けた場所
+    float traveled_ = 0;  // 前の判子から線に沿って動いた m
+    float waited_ = 0;    // 前の判子からの秒
+};
+
+// 判子 1 つで差し替えた区画: 番号 (TerrainData::chunks の中) と、差し替える前の写し。
+struct ChunkSwap {
+    int index = 0;
+    std::shared_ptr<const TerrainChunk> before;
+};
+
+// 地形の (x, z) に判子を 1 つ押す (`invert`: Shift。上げる <-> 下げる、穴を消す)。中身の変わった区画だけを新しい写しに
+// 差し替え、その番号と前の写しを返す (何も変わらなければ空)。
+std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at);
+
+}  // namespace rm::terrain

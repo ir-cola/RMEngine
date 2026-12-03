@@ -6,7 +6,8 @@
 //   区画の数 chunksX / chunksZ     区画 1 つ = 64 x 64 マス (決まった数)。1 辺 2048 マスまで (= 32 区画)
 //   高さの範囲 low / high (m)      16 ビットの高さが表す範囲。0 が low、65535 が high
 //   層 layers                      マテリアル (.rmmat) と繰り返しの大きさ。8 つまで (段階 1 では 1 つ目だけを描く)
-//   区画 chunks                    区画ごとの高さ (16 ビット・小さい桁が先・z の小さい行から) の base64。インスペクターに出さない
+//   区画 chunks                    区画ごとの高さ (16 ビット・小さい桁が先・z の小さい行から) の base64 と、穴の点の
+//                                  ランレングス。インスペクターに出さない
 //
 // 同じ点を 2 つの区画に持たない (憲法 2): 点の数は 1 辺 区画の数 x 64 + 1。区画 (i, j) は点 i x 64 〜 i x 64 + 63 を
 // 持ち、一番東 (+X) と北 (+Z) の端の 1 列は、端の区画が 1 列多く持つ (OwnedPoints)。
@@ -47,6 +48,9 @@ struct TerrainChunkFile {
     RM_PROPERTY() int x = 0;
     RM_PROPERTY() int z = 0;
     RM_PROPERTY() std::string heights;  // 16 ビットの高さを並べたバイト列の base64
+    // 穴の点 (1: 穴、0: 地面) を heights と同じ順に並べたランレングス ("0*120,1*4,0*3972": core/paint/Runs.h)。
+    // 空: 穴なし (段階 2 から。前の版のファイルには無い)。
+    RM_PROPERTY() std::string holes;
 };
 
 RM_STRUCT(Label="地形")

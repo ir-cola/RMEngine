@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.79",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 2): 「地形」タブと筆ができました。シーンビューの上で、上げる・下げる・ならす・平らにする・穴をあける ができます (筆 1 回が元に戻すの 1 件)",
+          "en": "3D terrain (stage 2): new 「地形」 tab and brushes. Raise, lower, smooth, flatten and cut holes right in the scene view (one brush stroke is one Undo step)"
+        },
+        {
+          "ja": "地形の区画を東西南北に足したり、高さの範囲を変えたりできます",
+          "en": "Terrain chunks can be added on any side, and the height range can be changed"
+        }
+      ]
+    },
+    {
       "version": "0.0.78",
       "date": "2026-12-03",
       "items": [

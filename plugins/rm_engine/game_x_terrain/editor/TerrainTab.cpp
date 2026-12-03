@@ -1,0 +1,339 @@
+#include "rm_engine/game_x_terrain/editor/TerrainTab.h"
+
+#include "base/Log.h"
+#include "base/Utf.h"
+#include "core/reflect/FieldCommand.h"
+#include "editor/lang/Lang.h"
+#include "editor/widgets/Theme.h"
+#include "editor/widgets/Widgets.h"
+#include "rm_engine/game_x_terrain/editor/TerrainEdit.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
+#include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/terrain/runtime/Brush.h"
+#include "rm_engine/terrain/runtime/TerrainFile.h"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace rm::game_x_terrain {
+
+namespace {
+
+namespace w = editor::w;
+namespace theme = editor::theme;
+using editor::Tr;
+using editor::TrF;
+using editor::TrU8;
+using game_production::Scene;
+using game_production::SceneViewHost;
+using ui::Rect;
+
+constexpr float kPad = 8, kRow = 26, kGap = 8, kLabelW = 128;
+
+// 折り返す説明の文字 (高さを返す)。
+float Note(ui::Context& c, float x, float y, float width, const std::wstring& text, Color color = theme::TextDim) {
+    ui::TextStyle ts;
+    ts.size = 12;
+    ts.wrap = true;
+    ts.color = color;
+    ts.v = ui::VAlign::Top;
+    const float h = c.P().TextHeight(text, ts.size, width) + 2;
+    c.P().Text({x, y, width, h}, text, ts);
+    return h;
+}
+
+void Label(ui::Context& c, const Rect& r, const std::wstring& text, bool bold = false, Color color = theme::Text) {
+    ui::TextStyle ts;
+    ts.color = color;
+    ts.bold = bold;
+    c.P().Text(r, text, ts);
+}
+
+class TerrainTab final : public game_production::SceneView {
+public:
+    void Draw(ui::Context& c, const Rect& r, SceneViewHost& host) override {
+        if (r.w < 80 || r.h < 60) return;
+        const Rect area = r.Inset(kPad);
+        const float scroll = w::BeginScroll(c, "terrain.tab", area, contentH_);
+        float y = area.y - scroll;
+        Body(c, area.x, y, area.w - 12, host);
+        contentH_ = y + scroll - area.y + kPad;
+        w::EndScroll(c, "terrain.tab", area, contentH_);
+        if (growMenu_.open && host.playing) growMenu_.open = false;
+        if (growMenu_.open) GrowMenu(c, host);
+    }
+
+    void LoadState(const json::Value& s) override {
+        TerrainEditing& e = Editing();
+        e.settings = {};
+        e.unknowns = {};
+        if (s.IsObject()) reflect::Load(e.settings, s, &e.unknowns);
+    }
+    json::Value SaveState() const override { return reflect::Save(Editing().settings, &Editing().unknowns); }
+
+private:
+    void Body(ui::Context& c, float x, float& y, float width, SceneViewHost& host) {
+        if (host.space == "2d") {
+            y += Note(c, x, y, width, Tr(L"地形は 3D のゲームだけです (ゲームの設定の「ゲームの空間」が 3D のとき)。"));
+            return;
+        }
+        const auto target = FindTarget(host.scene, host.selection);
+        if (!target) {
+            Editing().tool = -1;
+            y += Note(c, x, y, width,
+                      Tr(L"このシーンには地形がありません。「地形を作る」で 512 m 四方の地形を置きます (階層の「追加 ▸ 3D オブジェクト ▸ 地形」でも置けます)。")) +
+                 kGap;
+            const std::wstring make = Tr(L"地形を作る");
+            if (w::Button(c, "terrain.make", {x, y, w::ButtonWidth(c, make), kRow}, make, w::ButtonKind::Primary, !host.playing && host.editScene != nullptr)) {
+                MakeTerrain(host);
+            }
+            y += kRow;
+            return;
+        }
+        const game_production::SceneEntity* e = host.scene.Find(target->entity);
+        const std::wstring entityName = e ? Utf8ToWide(e->data.name) : std::wstring{};
+        if (target->asset.Empty()) {
+            Title(c, x, y, width, Tr(L"地形: (空)"), entityName);
+            y += Note(c, x, y, width, Tr(L"部品「地形」の欄が空です。インスペクターの「新しい地形を作る」で作れます。"));
+            return;
+        }
+        StoredTerrain* s = EditTerrain(host.host, target->asset, c.Time(), false);
+        Title(c, x, y, width, TrF(L"地形: {}", host.host.AssetFile(target->asset).filename().wstring()), entityName);
+        if (!s) {
+            y += Note(c, x, y, width, Tr(L"地形のファイルを読めません (わけはコンソールにあります)。"), theme::Danger);
+            return;
+        }
+        Tools(c, x, y, width, host, *s);
+        y += kGap;
+        Brush(c, x, y, width, host, *s);
+        y += kGap;
+        Size(c, x, y, width, host, *s);
+        y += kGap;
+        Range(c, x, y, width, host, *target, *s);
+    }
+
+    void Title(ui::Context& c, float x, float& y, float width, const std::wstring& title, const std::wstring& entity) {
+        const float tw = std::min(c.P().TextWidth(title, 13, true) + 4, width);
+        Label(c, {x, y, tw, kRow}, title, true);
+        if (!entity.empty()) Label(c, {x + tw + 12, y, std::max(0.f, width - tw - 12), kRow}, entity, false, theme::TextDim);
+        y += kRow + 4;
+    }
+
+    // 道具: 押すとシーンビューの左ドラッグがその筆になる (もう一度押すと外す)。
+    void Tools(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const StoredTerrain& s) {
+        TerrainEditing& ed = Editing();
+        const std::array<std::wstring, terrain::kBrushTools> names{Tr(L"上げる"), Tr(L"下げる"), Tr(L"ならす"), Tr(L"平ら"), Tr(L"穴")};
+        const std::array<std::wstring, terrain::kBrushTools> tips{
+            Tr(L"上げる: 左ドラッグで地面を盛る (Shift で下げる)"), Tr(L"下げる: 左ドラッグで地面を削る (Shift で上げる)"),
+            Tr(L"ならす: 左ドラッグで、まわりの高さの平均へ寄せる (でこぼこをなめらかに)"),
+            Tr(L"平ら: 左ドラッグで「平らにする高さ」へ寄せる (Ctrl + クリックでその所の高さを拾う)"),
+            Tr(L"穴: 左ドラッグで地面に穴をあける (Shift でふさぐ。穴の所は描かず、当たりも無い)")};
+        constexpr const char* kIds[terrain::kBrushTools] = {"terrain.tool.raise", "terrain.tool.lower", "terrain.tool.smooth", "terrain.tool.flatten", "terrain.tool.hole"};
+        Label(c, {x, y, kLabelW, kRow}, Tr(L"道具"));
+        const bool editable = !host.playing && s.editable;
+        float bx = x + kLabelW;
+        for (int i = 0; i < terrain::kBrushTools; ++i) {
+            const float bw = w::ButtonWidth(c, names[static_cast<size_t>(i)]);
+            if (bx > x + kLabelW && bx + bw > x + width) {
+                bx = x + kLabelW;
+                y += kRow + 4;
+            }
+            const Rect b{bx, y, bw, kRow};
+            if (w::Button(c, kIds[i], b, names[static_cast<size_t>(i)], ed.tool == i ? w::ButtonKind::Primary : w::ButtonKind::Secondary, editable)) {
+                ed.tool = ed.tool == i ? -1 : i;
+            }
+            if (c.IsHovered(b)) w::Tooltip(c, tips[static_cast<size_t>(i)]);
+            bx += bw + 4;
+        }
+        y += kRow + 4;
+        std::wstring help;
+        if (host.playing) {
+            help = Tr(L"Play 中は塗れません (■ で止めてから)。");
+        } else if (!s.editable) {
+            help = Tr(L"この地形は書き出した形なので、変えられません。");
+        } else if (ed.tool < 0) {
+            help = Tr(L"道具を押すと、シーンビューの左ドラッグがその筆になります (もう一度押すか Esc で外す)。右 / 中ドラッグ・ホイールはいつもどおりカメラ。");
+        } else {
+            help = Tr(L"シーンビューで左ドラッグして塗ります。1 回のドラッグが元に戻す (Ctrl+Z) の 1 回です。Esc: ドラッグの途中ならやめる / 道具を外す。");
+        }
+        y += Note(c, x + kLabelW, y, std::max(40.f, width - kLabelW), help, host.playing ? theme::Warn : theme::TextDim);
+    }
+
+    // 筆の設定 (見え方: Undo に積まない)。
+    void Brush(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const StoredTerrain& s) {
+        (void)host;
+        TerrainTabState& st = Editing().settings;
+        const float field = std::min(120.f, std::max(60.f, width - kLabelW));
+        Label(c, {x, y, width, kRow}, Tr(L"筆"), true);
+        y += kRow;
+        Label(c, {x, y, kLabelW, kRow}, Tr(L"半径 (m)"));
+        w::NumberField(c, "terrain.radius", {x + kLabelW, y, field, kRow}, st.radius, terrain::kMinBrushRadius, terrain::kMaxBrushRadius, radiusText_);
+        y += kRow + 4;
+        const float slider = std::max(40.f, width - kLabelW - 64);
+        Label(c, {x, y, kLabelW, kRow}, Tr(L"筆の強さ"));
+        w::Slider(c, "terrain.strength", {x + kLabelW, y, slider, kRow}, st.strength, 0.f, 1.f);
+        Label(c, {x + kLabelW + slider + 8, y, 56, kRow}, std::format(L"{:.2f}", st.strength), false, theme::TextDim);
+        y += kRow + 4;
+        Label(c, {x, y, kLabelW, kRow}, Tr(L"縁のやわらかさ"));
+        w::Slider(c, "terrain.soft", {x + kLabelW, y, slider, kRow}, st.soft, 0.f, 100.f);
+        Label(c, {x + kLabelW + slider + 8, y, 56, kRow}, std::format(L"{:.0f} %", st.soft), false, theme::TextDim);
+        y += kRow + 4;
+        Label(c, {x, y, kLabelW, kRow}, Tr(L"平らにする高さ (m)"));
+        w::NumberField(c, "terrain.flat", {x + kLabelW, y, field, kRow}, st.flatHeight, s.data.size.low, s.data.size.high, flatText_);
+        Label(c, {x + kLabelW + field + 8, y, std::max(0.f, width - kLabelW - field - 8), kRow}, Tr(L"Ctrl + クリックで拾う"), false, theme::TextDim);
+        y += kRow;
+    }
+
+    // 大きさと「区画を足す ▾」。
+    void Size(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const StoredTerrain& s) {
+        const terrain::TerrainSize& z = s.data.size;
+        Label(c, {x, y, width, kRow}, Tr(L"地形の大きさ"), true);
+        y += kRow;
+        const std::wstring grow = Tr(L"区画を足す ▾");
+        const float bw = w::ButtonWidth(c, grow);
+        const std::wstring text = TrF(L"{} x {} 区画 ({:g} x {:g} m・マス {:g} m)", z.chunksX, z.chunksZ, s.data.Width(), s.data.Depth(), z.cell);
+        Label(c, {x, y, std::max(0.f, width - bw - 8), kRow}, text);
+        const bool room = z.chunksX < terrain::kMaxChunksPerSide || z.chunksZ < terrain::kMaxChunksPerSide;
+        const Rect b{x + width - bw, y, bw, kRow};
+        if (w::Button(c, "terrain.grow", b, grow, w::ButtonKind::Secondary, !host.playing && s.editable && room)) growMenu_.OpenAt(b.x, b.Bottom());
+        if (c.IsHovered(b)) {
+            w::Tooltip(c, TrF(L"地形の東西南北のどれかに 1 列 (64 マス) 足します。1 辺 {} マス ({} 区画) まで", terrain::kMaxCellsPerSide, terrain::kMaxChunksPerSide));
+        }
+        y += kRow;
+    }
+
+    void GrowMenu(ui::Context& c, SceneViewHost& host) {
+        const auto target = FindTarget(host.scene, host.selection);
+        StoredTerrain* s = target && !target->asset.Empty() ? EditTerrain(host.host, target->asset, c.Time(), false) : nullptr;
+        if (!s) {
+            growMenu_.open = false;
+            return;
+        }
+        const bool wide = s->data.size.chunksX < terrain::kMaxChunksPerSide, deep = s->data.size.chunksZ < terrain::kMaxChunksPerSide;
+        std::vector<w::MenuItem> items(4);
+        items[0].label = Tr(L"東 (+X) に 1 列");
+        items[0].enabled = wide;
+        items[1].label = Tr(L"西 (-X) に 1 列");
+        items[1].enabled = wide;
+        items[2].label = Tr(L"北 (+Z) に 1 列");
+        items[2].enabled = deep;
+        items[3].label = Tr(L"南 (-Z) に 1 列");
+        items[3].enabled = deep;
+        const int chosen = w::MenuPopup(c, growMenu_, items, 220);
+        if (chosen >= 0) Grow(host, *target, chosen == 1 ? 1 : 0, chosen == 0 ? 1 : 0, chosen == 3 ? 1 : 0, chosen == 2 ? 1 : 0);
+    }
+
+    // 区画を足す (Undo の 1 件)。西 / 南に足すときは、前の地面が同じ場所に残るように、エンティティを同じだけ動かす。
+    void Grow(SceneViewHost& host, const TerrainTarget& target, int west, int east, int south, int north) {
+        StoredTerrain* s = EditTerrain(host.host, target.asset, Terrains().Now(), true);
+        if (!s || !s->editable || host.playing) return;
+        const auto next = terrain::GrowTerrain(s->data, west, east, south, north);
+        if (!next) {
+            log::Warn("地形をこれ以上広げられません (1 辺 {} マスまで)", terrain::kMaxCellsPerSide);
+            return;
+        }
+        const auto before = host.host.AssetContent(target.asset);
+        if (!before) return;
+        const char* label = "地形に区画を足す";
+        auto group = std::make_unique<CommandGroup>(label);
+        group->Add(std::make_unique<TerrainContentCommand>(host.host, target.asset, *before,
+                                                           terrain::WriteTerrainFile(terrain::EncodeTerrain(*next), &s->unknowns), label));
+        if ((west > 0 || south > 0) && host.component) {
+            const reflect::TypeDesc& type = reflect::TypeOf<space3d::Transform>();
+            auto resolve = host.component(target.entity, type.name);
+            const reflect::EditTarget t = resolve ? resolve() : reflect::EditTarget{};
+            size_t field = type.fields.size();
+            for (size_t i = 0; i < type.fields.size(); ++i) {
+                if (std::string_view(type.fields[i].name) == "position") field = i;
+            }
+            if (t.object && field < type.fields.size()) {
+                const auto& now = *static_cast<const space3d::Transform*>(t.object);
+                space3d::Transform moved = now;
+                const float span = s->data.size.cell * static_cast<float>(terrain::kChunkCells);
+                moved.position.x -= span * static_cast<float>(west);
+                moved.position.z -= span * static_cast<float>(south);
+                group->Add(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{field}, reflect::SaveField(type.fields[field], &now, nullptr),
+                                                                      reflect::SaveField(type.fields[field], &moved, nullptr), resolve, label));
+            }
+        }
+        host.host.History().Push(std::move(group), false);
+        log::Info("地形に区画を足しました ({} x {} 区画)", next->size.chunksX, next->size.chunksZ);
+    }
+
+    // 高さの範囲 (変えるボタンで 1 回: 打っている途中の値で高さを切り詰めないように)。
+    void Range(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const TerrainTarget& target, const StoredTerrain& s) {
+        const terrain::TerrainSize& z = s.data.size;
+        if (rangeGuid_ != s.guid || rangeGeneration_ != s.generation) {
+            rangeGuid_ = s.guid;
+            rangeGeneration_ = s.generation;
+            low_ = z.low;
+            high_ = z.high;
+        }
+        Label(c, {x, y, width, kRow}, Tr(L"高さの範囲"), true);
+        y += kRow;
+        const float field = std::min(90.f, std::max(50.f, (width - kLabelW - 40) * 0.3f));
+        Label(c, {x, y, kLabelW, kRow}, Tr(L"下 〜 上 (m)"));
+        float fx = x + kLabelW;
+        w::NumberField(c, "terrain.low", {fx, y, field, kRow}, low_, -100000.f, 100000.f, lowText_);
+        fx += field;
+        Label(c, {fx + 4, y, 20, kRow}, Tr(L"〜"), false, theme::TextDim);
+        fx += 24;
+        w::NumberField(c, "terrain.high", {fx, y, field, kRow}, high_, -100000.f, 100000.f, highText_);
+        fx += field + 8;
+        const std::wstring apply = Tr(L"範囲を変える");
+        const bool changed = low_ != z.low || high_ != z.high;
+        if (w::Button(c, "terrain.range", {fx, y, w::ButtonWidth(c, apply), kRow}, apply, w::ButtonKind::Secondary, !host.playing && s.editable && changed && high_ > low_)) {
+            ChangeRange(host, target, low_, high_);
+        }
+        y += kRow + 4;
+        y += Note(c, x + kLabelW, y, std::max(40.f, width - kLabelW),
+                  TrF(L"範囲の外の高さは切り詰めます。高さの刻みは {:.2f} cm (範囲 ÷ 65535)。広げるほど粗くなります。", (z.high - z.low) / 65535.f * 100.f));
+    }
+
+    void ChangeRange(SceneViewHost& host, const TerrainTarget& target, float low, float high) {
+        StoredTerrain* s = EditTerrain(host.host, target.asset, Terrains().Now(), true);
+        if (!s || !s->editable || host.playing) return;
+        const auto next = terrain::ChangeHeightRange(s->data, low, high);
+        const auto before = host.host.AssetContent(target.asset);
+        if (!next || !before) {
+            log::Warn("地形の高さの範囲を {} 〜 {} m にできません", low, high);
+            return;
+        }
+        host.host.History().Push(std::make_unique<TerrainContentCommand>(host.host, target.asset, *before,
+                                                                          terrain::WriteTerrainFile(terrain::EncodeTerrain(*next), &s->unknowns),
+                                                                          "地形の高さの範囲を変える"),
+                                 false);
+        log::Info("地形の高さの範囲を {} 〜 {} m にしました", low, high);
+    }
+
+    // 「地形を作る」: Assets/Terrains に新しい地形を書き、部品「地形」の付いたエンティティを置く (Undo の 1 件。ファイルは残る)。
+    static void MakeTerrain(SceneViewHost& host) {
+        if (host.playing || !host.editScene) return;
+        const AssetRef ref = CreateTerrainFile(host.host, TrU8("地形"));
+        if (ref.Empty()) return;
+        host.editScene({}, "地形を作る", [ref](Scene& scene) -> std::vector<int> {
+            const int id = MakeTerrainEntity(scene, 0, Scene::kEnd);
+            game_production::SceneEntity* e = scene.Find(id);
+            game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<TerrainRenderer>().name) : nullptr;
+            if (c && c->Known()) static_cast<TerrainRenderer*>(c->value.Get())->terrain = ref;
+            return {id};
+        });
+    }
+
+    float contentH_ = 0;
+    std::string radiusText_, flatText_, lowText_, highText_;
+    float low_ = 0, high_ = 0;  // 打っている高さの範囲 (「範囲を変える」まで地形は変えない)
+    std::string rangeGuid_;
+    uint64_t rangeGeneration_ = 0;
+    w::Popup growMenu_;
+};
+
+}  // namespace
+
+std::unique_ptr<game_production::SceneView> CreateTerrainTab() { return std::make_unique<TerrainTab>(); }
+
+}  // namespace rm::game_x_terrain

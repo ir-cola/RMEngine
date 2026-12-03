@@ -15,6 +15,7 @@
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_x_3d/editor/SceneOverlay.h"
+#include "rm_engine/game_x_3d/editor/SceneTool.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
@@ -257,6 +258,7 @@ public:
         previewAt_ = PreviewRect(r, host);  // プレビューへのクリックはシーンに届かない
         turnAt_ = TurnBox(c, r);            // 2D の向きの箱も
         OverlayAreas(r, host);              // ほかのプラグインの操作 (アニメーターのプレビュー) も
+        SyncTool(host);                     // ほかのプラグインの道具 (地形の筆: SceneTool.h)
         if (HandleInput(c, r, host, bar)) Place(host);  // このフレームにギズモのドラッグで物が動いた
         {
             RM_PROFILE("描く物を組む", profile::Category::Draw);
@@ -273,6 +275,11 @@ public:
         if (turnAt_) DrawTurnBox(c, *turnAt_);
         OverlayAreas(r, host);
         for (const auto& [o, at] : overlays_) o->draw(c, at, host);
+        if (tool_ && !toolHint_.empty()) {  // 道具の説明 (左の列の右)
+            c.P().PushClip(r);
+            w::DrawMapReadout(c, r.x + 7 + (bar ? kToolSquare + 8 : 0), r.y + 7, toolHint_);
+            c.P().PopClip();
+        }
         if (bar) DrawBar(c, *bar);
         if (bar && snapOpen_) DrawSnapBox(c, SnapBox(r, *bar));
     }
@@ -599,6 +606,83 @@ private:
         }
     }
 
+    // ほかのプラグインの道具 (SceneTool.h): 最初に作り、今使うもの (Active) を決める。使えなくなった道具を押している
+    // 途中なら元に戻す。左の列のボタンで道具をやめる (leaveTool_)。
+    void SyncTool(game_production::SceneViewHost& host) {
+        if (!toolsMade_) {
+            toolsMade_ = true;
+            for (const auto& t : host.host.Registry().Contributions<SceneToolInfo>(kSceneToolPoint)) {
+                if (!t.item->create) continue;
+                if (auto made = t.item->create()) tools_.push_back(std::move(made));
+            }
+        }
+        SceneTool* now = nullptr;
+        if (!host.playing && !host.game && !host.overhead) {
+            for (const auto& t : tools_) {
+                if (t->Active(host)) {
+                    now = t.get();
+                    break;
+                }
+            }
+        }
+        if (now && leaveTool_) {
+            now->Leave(host);
+            now = nullptr;
+        }
+        leaveTool_ = false;
+        if (tool_ && tool_ != now) {
+            tool_->Cancel(host);
+            if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
+        }
+        tool_ = now;
+        toolLines_.clear();
+        if (!tool_) toolHint_.clear();
+    }
+
+    // マウスの下の光線 (ワールド)。
+    std::optional<space3d::Ray> MouseRay(const Rect& r, float x, float y) const {
+        const auto inv = space3d::Inverse(ViewProjection(r));
+        if (!inv) return std::nullopt;
+        return space3d::ScreenRay(*inv, (x - r.x) / r.w * 2.f - 1.f, 1.f - (y - r.y) / r.h * 2.f);
+    }
+
+    // 道具にこのフレームの入力を渡し、筆の輪と説明をもらう。道具が自分でやめたら (Esc) 外す。
+    void ToolInput(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, bool hovered, bool pressed, bool released, float dt) {
+        if (!tool_) return;
+        const ui::Input& in = c.In();
+        SceneToolFrame tf{c, r, host, MouseRay(r, in.mouseX, in.mouseY), [this](int id) -> const Mat4* {
+                              const Placed* p = FindPlaced(id);
+                              return p && p->active ? &p->world : nullptr;
+                          }};
+        tf.hovered = hovered;
+        tf.pressed = pressed;
+        tf.held = drag_ == Drag::Tool;
+        tf.released = released;
+        tf.escape = c.Focused() == 0 && c.KeyPressed(ui::Key::Escape) && (hovered || drag_ == Drag::Tool);
+        tf.shift = in.shift;
+        tf.ctrl = in.ctrl;
+        tf.dt = dt;
+        tool_->Input(tf);
+        if (!tool_->Active(host)) {  // (Esc でやめた)
+            tool_ = nullptr;
+            toolHint_.clear();
+            if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
+            return;
+        }
+        tool_->Lines(tf, toolLines_);
+        toolHint_ = tool_->Hint(host);
+    }
+
+    // 道具をやめる (左の列のボタン・Q / W / E / R)。
+    void LeaveTool(game_production::SceneViewHost& host) {
+        if (!tool_) return;
+        tool_->Leave(host);
+        tool_ = nullptr;
+        toolLines_.clear();
+        toolHint_.clear();
+        if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
+    }
+
     bool OverBar(const Rect& r, const std::optional<BarLayout>& bar, float x, float y) const {
         if (previewAt_ && previewAt_->Inset(-4, -24, -4, -4).Contains(x, y)) return true;  // カメラプレビュー
         if (turnAt_ && turnAt_->Contains(x, y)) return true;                                // 2D の向きの箱
@@ -634,8 +718,9 @@ private:
         bool changed = false;
 
         const std::optional<gizmo::Screen> screen = gizmo::MakeScreen(ViewProjection(r), r.x, r.y, r.w, r.h);
-        // Play ではシーンは遊ぶ側のコピー: 見せるだけで編集しない (ギズモなし)。
-        const std::optional<gizmo::Frame> frame = host.playing ? std::nullopt : GizmoFrame(r, host);
+        // Play ではシーンは遊ぶ側のコピー: 見せるだけで編集しない (ギズモなし)。道具 (地形の筆) の間もギズモなし。
+        const std::optional<gizmo::Frame> frame = host.playing || tool_ ? std::nullopt : GizmoFrame(r, host);
+        bool toolPressed = false, toolReleased = false;
         // マウスの下のハンドル (黄色)。ほかに何も起きていないとき。
         if (drag_ == Drag::None) {
             hot_ = hovered && !in.alt && frame && screen
@@ -657,6 +742,9 @@ private:
                 dragButton_ = 2;
             } else if (c.MousePressed() && in.alt) {
                 drag_ = Drag::Orbit;
+            } else if (c.MousePressed() && tool_) {  // 左ボタンは道具のもの (選ばない・ギズモなし)
+                drag_ = Drag::Tool;
+                toolPressed = true;
             } else if (c.MousePressed() && hot_ != gizmo::Handle::None && BeginGizmo(host, *frame, *screen, mouse)) {
                 drag_ = Drag::Gizmo;
             } else if (c.MousePressed()) {
@@ -675,6 +763,7 @@ private:
             if (!held) {
                 if (drag_ == Drag::Click && std::hypot(in.mouseX - pressX_, in.mouseY - pressY_) < kClickSlop) Pick(r, host);
                 if (drag_ == Drag::Gizmo) EndGizmo(host);
+                if (drag_ == Drag::Tool) toolReleased = true;
                 drag_ = Drag::None;
             } else if (drag_ == Drag::Look) {
                 space3d::Look(Cam(), -dx * kLookDegreesPerDip, dy * kLookDegreesPerDip);
@@ -702,11 +791,14 @@ private:
         // 回す / 動かすのは画面の端で止まらない: カーソルは隠れ、ドラッグを始めた所に留まり
         // (最初のフレームから)、ボタンを離すとそこへ戻る。
         if (drag_ == Drag::Look || drag_ == Drag::Pan || drag_ == Drag::Orbit) c.LockMouse();
+        ToolInput(c, r, host, hovered, toolPressed, toolReleased, dt);
         // ホイール: 3D は近づく / 遠ざかる。2D は見える大きさを変え、マウスの下の点はそこに残る。
         if (hovered && in.wheel != 0.f) {
             space3d::ZoomAt(Cam(), in.wheel, (in.mouseX - r.x) / r.w * 2.f - 1.f, 1.f - (in.mouseY - r.y) / r.h * 2.f, r.w / r.h);
         }
-        if (hovered && c.Focused() == 0 && drag_ != Drag::Look && drag_ != Drag::Gizmo) {
+        if (hovered && c.Focused() == 0 && drag_ != Drag::Look && drag_ != Drag::Gizmo && drag_ != Drag::Tool) {
+            // (道具の間: 選択・移動・回転・拡縮のキーは道具をやめる)
+            if (c.KeyPressed(ui::Key::Q) || c.KeyPressed(ui::Key::W) || c.KeyPressed(ui::Key::E) || c.KeyPressed(ui::Key::R)) LeaveTool(host);
             if (c.KeyPressed(ui::Key::F)) FrameSelection(host);
             if (c.KeyPressed(ui::Key::Q)) state_.selecting = true;
             if (c.KeyPressed(ui::Key::W)) PickTool(gizmo::Tool::Move);
@@ -962,6 +1054,7 @@ private:
                 debugLines_.push_back({l.a, l.color});
                 debugLines_.push_back({l.b, l.color});
             }
+            debugLines_.insert(debugLines_.end(), toolLines_.begin(), toolLines_.end());  // 道具の線 (地形の筆の輪)
         }
 
         NoteMotion();
@@ -1047,7 +1140,7 @@ private:
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h)。ゲームの見え方の絵は、マテリアルの無い物をゲームと同じ色で。
         {
             RM_PROFILE("ほかのプラグインのメッシュ", profile::Category::Draw);
-            PrepareWorldMeshes(host, host.game || &pic != &main_ || overhead_, f.view, f.projection);
+            if (PrepareWorldMeshes(host, host.game || &pic != &main_ || overhead_, f.view, f.projection)) c.RequestAnimation();  // (作り残した区画)
         }
         // シーンの 空 は何よりも後ろ (シーンビュー自身のカメラ: 空 がオンのとき)。それに従う光も
         // 同じ - シーンビューでもゲームでも同じになる。
@@ -1126,7 +1219,8 @@ private:
 
     // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。
     // GPU に上げる先はシーンビューのレンダラー (プレビューの絵とも共有する: モデルと同じ)。マテリアルはメッシュの部品の欄と同じ読み方。
-    void PrepareWorldMeshes(game_production::SceneViewHost& host, bool gameLook, const Mat4& view, const Mat4& projection) {
+    // やり残しがある (地形の区画のメッシュを作りきれなかった: 次のフレームも描く) とき true。
+    bool PrepareWorldMeshes(game_production::SceneViewHost& host, bool gameLook, const Mat4& view, const Mat4& projection) {
         WorldMeshesFrame mf{
             .scene = host.scene,
             .renderer = main_.renderer,
@@ -1144,6 +1238,7 @@ private:
             .registry = &host.host.Registry(),
         };
         worldMeshSet_.Prepare(mf, worldMeshes_);
+        return worldMeshSet_.Pending();
     }
 
     // デバッグ ▸ 描画とカメラ: 最後の Render が描いたものと、カメラの位置。
@@ -1274,7 +1369,7 @@ private:
             bottom = std::min(bottom, b.min.y);
         }
         Build(host, true);
-        PrepareWorldMeshes(host, true, {}, {});  // (地形の高さも、深度と影の地図の範囲に入れる)
+        if (PrepareWorldMeshes(host, true, {}, {})) c.RequestAnimation();  // (地形の高さも、深度と影の地図の範囲に入れる)
         for (const space3d::MeshDraw& m : worldMeshes_) {
             const space3d::Bounds b = space3d::WorldBounds(m.world, m.mesh->min, m.mesh->max);
             if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;
@@ -1492,7 +1587,7 @@ private:
 
     // 絵の上のギズモ。常に手前 (gizmo:: の形から画面に描く: 描いたものがつかめるもの)。
     void DrawGizmo(ui::Context& c, const Rect& r, const game_production::SceneViewHost& host) {
-        if (host.playing) return;  // Play: 編集しない
+        if (host.playing || tool_) return;  // Play: 編集しない。道具 (地形の筆) の間も出さない
         const auto frame = GizmoFrame(r, host);
         const auto screen = gizmo::MakeScreen(ViewProjection(r), r.x, r.y, r.w, r.h);
         if (!frame || !screen) return;
@@ -1602,15 +1697,23 @@ private:
         const auto grid = w::ToolSquare(c, "tool_grid", bar.grid, w::Icon::Grid, state_.snapAlways, Tr(L"グリッド配置 (右クリックで幅)"));
         if (grid.clicked) state_.snapAlways = !state_.snapAlways;
         if (grid.rightClicked) snapOpen_ = !snapOpen_;
-        if (w::ToolSquare(c, "tool_select", bar.select, w::Icon::Cursor, state_.selecting, Tr(L"選択 (Q)")).clicked) state_.selecting = true;
-        if (w::ToolSquare(c, "tool_move", bar.move, w::Icon::Move, !state_.selecting && state_.tool == gizmo::Tool::Move, Tr(L"移動 (W)")).clicked) {
+        // (ほかのプラグインの道具 - 地形の筆 - を使っている間は、どれも押されていない。押すと道具をやめる: 次のフレーム)
+        const bool own = !tool_;
+        if (w::ToolSquare(c, "tool_select", bar.select, w::Icon::Cursor, own && state_.selecting, Tr(L"選択 (Q)")).clicked) {
+            state_.selecting = true;
+            leaveTool_ = true;
+        }
+        if (w::ToolSquare(c, "tool_move", bar.move, w::Icon::Move, own && !state_.selecting && state_.tool == gizmo::Tool::Move, Tr(L"移動 (W)")).clicked) {
             PickTool(gizmo::Tool::Move);
+            leaveTool_ = true;
         }
-        if (w::ToolSquare(c, "tool_rotate", bar.rotate, w::Icon::Rotate, !state_.selecting && state_.tool == gizmo::Tool::Rotate, Tr(L"回転 (E)")).clicked) {
+        if (w::ToolSquare(c, "tool_rotate", bar.rotate, w::Icon::Rotate, own && !state_.selecting && state_.tool == gizmo::Tool::Rotate, Tr(L"回転 (E)")).clicked) {
             PickTool(gizmo::Tool::Rotate);
+            leaveTool_ = true;
         }
-        if (w::ToolSquare(c, "tool_scale", bar.scale, w::Icon::Scale, !state_.selecting && state_.tool == gizmo::Tool::Scale, Tr(L"拡縮 (R)")).clicked) {
+        if (w::ToolSquare(c, "tool_scale", bar.scale, w::Icon::Scale, own && !state_.selecting && state_.tool == gizmo::Tool::Scale, Tr(L"拡縮 (R)")).clicked) {
             PickTool(gizmo::Tool::Scale);
+            leaveTool_ = true;
         }
     }
 
@@ -1723,7 +1826,7 @@ private:
         w::Checkbox(c, "snap_always", {box.x + 12, y + 2, box.w - 24, 24}, state_.snapAlways, Tr(L"グリッド配置"));
     }
 
-    enum class Drag { None, Look, Pan, Orbit, Click, Gizmo, Cancelled };
+    enum class Drag { None, Look, Pan, Orbit, Click, Gizmo, Tool, Cancelled };
 
     SceneViewState state_;       // 選んだカメラとギズモ (UserSettings に残す)
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
@@ -1734,6 +1837,12 @@ private:
     std::optional<Rect> turnAt_;  // 2D の向きの箱 (右上。2D の間だけ)
     std::optional<std::vector<const SceneOverlayInfo*>> overlayInfos_;           // 寄せられた操作 (最初に集める)
     std::vector<std::pair<const SceneOverlayInfo*, Rect>> overlays_;             // ... このフレームに出すものと場所
+    std::vector<std::unique_ptr<SceneTool>> tools_;  // ほかのプラグインの道具 (SceneTool.h。最初に作る)
+    bool toolsMade_ = false;
+    SceneTool* tool_ = nullptr;                    // ... このフレームに使っているもの (null: ギズモと選択)
+    std::vector<space3d::LineVertex> toolLines_;   // ... が描く線 (筆の輪)
+    std::wstring toolHint_;                        // ... の説明 (左上)
+    bool leaveTool_ = false;                       // 左の列のボタンで道具をやめる (次の SyncTool)
     std::string transformType_, meshType_, cameraType_, lightType_, ambientType_;
     std::unordered_map<std::string, w::Icon> markOf_;  // 部品の型 -> その印 (MakeLooks)
     std::vector<space3d::Light> frameLights_;          // 絵が描くとおりの lights_ (空の光)

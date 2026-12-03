@@ -3,7 +3,7 @@
 3D のゲームの地面を作る。高さの地図を筆で盛り上げ・削り、何枚かの絵を塗り分け、木や草をばらまく。
 遠くは粗く描いて軽くし、物理 (Jolt) で歩けて、天気 (雨・雪・濡れ) と気候にもつながるようにする。
 
-設計は 2026-11-26。段階 1 (地面が出る) を作った (2026-12-03。何を作ったか・計画と違うところは 12 章)。書き方は [ANIMATION.md](ANIMATION.md) と
+設計は 2026-11-26。段階 1 (地面が出る) と段階 2 (筆) を作った (2026-12-03。何を作ったか・計画と違うところは 12 章)。書き方は [ANIMATION.md](ANIMATION.md) と
 [CLIMATE.md](CLIMATE.md) にそろえた。姉妹の設計図 [NAVIGATION.md](NAVIGATION.md) (ナビメッシュ) は
 別の人が同時に書いている。地形の側から渡すものは 5-7 に書いた。[TILEMAP.md](TILEMAP.md) (タイルマップ) も同じ時期に書かれている。
 
@@ -459,7 +459,7 @@ Play の間 (ARCHITECTURE.md の物理の節の順番に足す):
 | 段階 | 作るもの | ゲームでできること |
 |---|---|---|
 | **1. 地面が出る** (2026-12-03 できた。12 章) | プラグイン 地形 / ゲーム制作 × 地形・部品「地形」・`.rmterrain` (作成・保存・読み込み・知らないキー)・`base/` の base64・区画のメッシュ (段は 1 つ)・層 1 つ (マテリアル 1 つ)・口 `world_meshes` (シーンビュー・ゲームビュー・プレビュー・真上の地図)・影・天候の向きの地図に入る (積雪・濡れ)・書き出し (`TERR` `HGHT`)・テンプレート「地形の見本」 | 起伏のある地面 (テンプレートの見本の高さ) が見え、雪が積もる。書き出したゲームでも見える |
-| **2. 筆** | 口 `scene_tool`・筆の輪・上げる / 下げる / ならす / 平らにする / 穴・Undo (触った区画の前後)・「地形」タブ (道具と筆の設定・区画を足す・高さの範囲)・区画の作り直しを 1 フレーム 2 ms まで | 山と谷と穴を自分で作る |
+| **2. 筆** (2026-12-03 できた。12 章) | 口 `scene_tool`・筆の輪・上げる / 下げる / ならす / 平らにする / 穴・Undo (触った区画の前後)・「地形」タブ (道具と筆の設定・区画を足す・高さの範囲)・区画の作り直しを 1 フレーム 2 ms まで | 山と谷と穴を自分で作る |
 | **3. 歩ける** | 物理の口 `static_shapes`・地形 × 物理 (高さの格子・穴・層の材質)・描く三角形と当たる三角形のテスト・口 `ground`・`RMTerrain.h` (`GroundAt` / `HeightAt`) | キャラクターが山を歩き、箱が坂を転がり、穴に落ちる |
 | **4. 塗り分け** | 層 (8 まで・マテリアル・繰り返し)・「塗る」筆・3D 空間の `TerrainLook` とそのシェーダー・混ぜ方の絵・書き出しの `SPLT`・`LayerAt` / `LayerWeight` | 草地・土の道・岩場を塗り分ける。足音を層で変える |
 | **5. 遠くを粗く** | 5 段の格子とスカート・画面のずれで段を選ぶ・使わない段を捨てる・`tools/bench3d` に地形のケース (2 km 四方) | 広い地形でも軽い |
@@ -492,7 +492,9 @@ Play の間 (ARCHITECTURE.md の物理の節の順番に足す):
 | 17 | データをシーンに持つか、アセットに持つか (タイルマップとの違い) | **地形はアセット** (`.rmterrain`)。タイルマップはマスの値をシーンの部品に持つ (TILEMAP.md の案 A) が、地形は 1 区画が 8 KB〜25 KB と大きく (タイルの区画はランレングスで小さい)、シーンのファイルを重くするため。代わりに Undo は区画だけの命令を自分で作る (6-4)。両方がそろったら、違う理由をここに残す |
 | 18 | テンプレート | **「地形の見本」**(地形 1 つ・山と谷・層 3 つ・木と草・カメラ・光・キャラクター)。段階 1 で山と谷だけ、段階ごとに足す |
 
-## 12. 段階 1 で作ったもの (2026-12-03)
+## 12. 作ったもの
+
+### 段階 1 (地面が出る) で作ったもの (2026-12-03)
 
 | 何 | どこ |
 |---|---|
@@ -513,10 +515,43 @@ Play の間 (ARCHITECTURE.md の物理の節の順番に足す):
 
 - **地形の置き場所**: 部品のエンティティの位置 = 地形の角 (点 0, 0)。追加 ▸ 3D オブジェクト ▸ 地形とテンプレートは、既定の 512 m の地形が原点の真ん中に来るよう (−256, 0, −256) に置く
 - **`terrain` に `needsConnector` を付けない**: つなぎ (ゲーム制作 × 地形) の `connectorFor` はゲーム制作なので、付けると地形が「つなぎが無い」で使えなくなる (ナビ・タイルマップ・パーティクルと同じ形にした)
-- **4-3 の置き場 (`TerrainStore`) はまだ作らない**: 段階 1 は描く側 (`TerrainDraw`) がアセットの中身を 0.25 秒ごとに見て、変わったら全部を解き直す (区画は `shared_ptr<const TerrainChunk>` と版の番号まではある)。筆の段階 2 で置き場にする
+- **4-3 の置き場 (`TerrainStore`) はまだ作らない**: 段階 1 は描く側 (`TerrainDraw`) がアセットの中身を 0.25 秒ごとに見て、変わったら全部を解き直す (区画は `shared_ptr<const TerrainChunk>` と版の番号まではある)。筆の段階 2 で置き場にする (段階 2 で作った: 下)
 - **アセットのインスペクター**: 大きさ・高さの範囲は見せるだけ (`ReadOnly`)、層 (名前・マテリアル・繰り返しの大きさ) はふつうの欄で編集できる (Undo は核の `ContentCommand` = 中身全体の前と後。512 m で約 1.4 MB)。「地形」タブ (段階 2) ができたらそちらへ
 - **核の `AssetFileType` に `fresh` を足した**: 「作成 ▸ 地形」で、型の既定値 (区画なし) ではなく見本の起伏の区画を書くため
 - **部品の欄**: 4-1 の「細かさ」「木 / 草を描く距離」「草の濃さ」は、効く段階 (5・6) で足す (知らないキーは書き戻すので、後から足してよい)
 - **「新しい地形を作る」**: インスペクターの「直す」の行 (`ComponentLook::fixes`) を使ったので、欄の上に「地形が空です」とドロップダウンが出て、その中に「新しい地形を作る」がある
 - 地形の区画はシーンビューのクリックで選べない (エンティティの印で選ぶ)。地形の上の線・選んだときの枠は後で
 - 層は 1 つ目のマテリアルを地形全体に貼る (繰り返しの大きさはマテリアルの `uvScale` に掛ける)。塗り分けのシェーダーは段階 4
+
+### 段階 2 (筆) で作ったもの (2026-12-03)
+
+| 何 | どこ |
+|---|---|
+| 穴 (点ごと。`TerrainChunk::holes`・ファイルの `holes` はランレングス・角のどれかが穴の三角形は無い: 描く・`HeightAt`・`NormalAt`・`Raycast`)・焼いた形の `HOLE` | `terrain/runtime/TerrainData.*`・`TerrainFile.h`・`ChunkMesh.cpp`・`TerrainBake.*` |
+| `Raycast` (光線が通るマスを順に見て、2 つの三角形と当たり) | `terrain/runtime/TerrainData.*` |
+| 筆の計算 (重み・判子の場所 `StrokePath`・上げる / 下げる / ならす / 平ら / 穴・切り詰め・触った区画だけ新しい写しに `ApplyStamp`) | `terrain/runtime/Brush.*` |
+| 区画を詰めたバイト列 (Undo の前と後: `PackChunk` / `UnpackChunk`)・区画を足す (`GrowTerrain`)・高さの範囲を変える (`ChangeHeightRange`)・メッシュの印 (`ChunkMeshKey`) | `terrain/runtime/TerrainData.*`・`ChunkMesh.*` |
+| 地形の置き場 `TerrainStore` (アセットの ID -> 解いた地形・区画の版・中身の印で読み直す・変わらない区画の base64 を使い回して書く) | `game_x_terrain/runtime/TerrainStore.*` |
+| 描く側: 置き場を使う・印の変わった区画だけ作り直す・1 フレーム 2 ms (`WorldMeshes::Pending` で次のフレームも描かせる) | `game_x_terrain/runtime/TerrainDraw.*`・`game_x_3d/runtime/WorldMeshes.h`・`editor/SceneView3D.cpp` |
+| 口 `rm_engine.game_x_3d.scene_tool` (道具の間、左ボタンは道具へ・ギズモと選択はしない・線を全部の上に描く・左上に説明) | `game_x_3d/editor/SceneTool.h`・`SceneView3D.cpp` |
+| シーンビューの筆 (筆の輪 `theme::SceneBrush`・Ctrl + クリックで高さを拾う・Esc・履歴が動いたらやめる) | `game_x_terrain/editor/TerrainTool.*` |
+| 「地形」タブ (道具・筆の設定・大きさと「区画を足す ▾」・高さの範囲・「地形を作る」) | `game_x_terrain/editor/TerrainTab.*` |
+| タブと筆が一緒に使うもの (見え方 `Editing()`・`FindTarget`)・Undo の命令 (`TerrainStrokeCommand`: 触った区画の前と後 / `TerrainContentCommand`: 中身全体の前と後) | `game_x_terrain/editor/TerrainEdit.*` |
+| テスト | `tests/TestTerrain.cpp` (`Terrain_HolesRoundTripAndRemoveTriangles`・`Terrain_RaycastHitsTheDrawnTriangles`・`Terrain_BrushWeightFallsOffSmoothly`・`Terrain_StrokeStampsDoNotDependOnTheFrameRate`・`Terrain_RaiseLowerFlattenAndClamp`・`Terrain_SmoothPullsTowardTheAverage`・`Terrain_HoleBrushCutsWhereTheWeightIsOverHalf`・`Terrain_StampReplacesOnlyTheChunksItChanges`・`Terrain_PackedChunksRoundTrip`・`Terrain_GrowKeepsTheGroundInPlace`・`Terrain_ChangeHeightRangeKeepsMetersAndClamps`・`TerrainStore_ReusesUnchangedChunksAndReloadsOutsideChanges`・`TerrainStore_KeepsUnknownKeysAndAdopts`) |
+
+計画と違うところ・決めたこと:
+
+- **道具のボタンは文字のボタン** (6-2 の絵は正方形のアイコン)。アイコンの表は核の `IconAtlas.cpp` にあり、5 つの絵を足すのは大きいので、`w::Button` (選んだ道具は強調色・Play 中は薄く) にした。もう一度押すと道具を外す
+- **道具は保存しない**: 筆の設定 (半径・強さ・縁・平らにする高さ) はタブの状態としてパネルの配置と一緒に残すが、選んだ道具は残さない (開いたときにシーンビューの左ボタンが筆になっていると驚くため)
+- **道具のやめ方**: タブでもう一度押す・シーンビューで Esc (押している途中ならその筆だけやめる)・Q / W / E / R・左の列の 選択 / 移動 / 回転 / 拡縮。道具の間はギズモを出さず、左の列のボタンはどれも押されていない見た目
+- **押したまま止めると盛り続ける**: 5-1 は「なぞった線の上に判子」だけだが、止めている間も 1 秒に 10 回 (`kStampsPerSecond`) 押す (Unity と同じ使い心地。時間で数えるのでフレームの速さによらない)。1 回の量は「半径 × 0.05 × 強さ × 重み」m (`kRaisePerRadius`)
+- **平らにする高さ**: 「押し始めた所の高さ」ではなく、タブの欄の値 (Ctrl + クリックで拾う)。決まった高さの台地をいくつも作れるように
+- **筆の判子は 16 ビットに丸めた値で書く**: ファイルに書いたときと同じ値なので、Undo / Redo の後も 1 段もずれない (重みの小さい縁では 1 段より小さい変化が消える)
+- **穴の決まり**: 2 章で「実装のときに確かめる」とした Jolt の決まり (`HeightFieldShape.cpp`: 三角形の角のどれかが `cNoCollisionValue` なら、その三角形は無い) に合わせた。筆の「穴」は w > 0.5 の点
+- **メッシュの作り直しはまわり 3 × 3**: 区画の縁の点と法線はとなりの区画の点も読むので、となりの区画の版も混ぜた印 (`ChunkMeshKey`) で決める。筆で中身の変わった区画を先に作る
+- **区画を足す**: 1 回に 1 列 (64 マス)。西 (−X) と南 (−Z) に足すときは、前の地面が同じ場所に残るように、エンティティの位置も同じだけ動かす (同じ Undo の 1 件)。親が回っているときと、同じ地形を指すほかのエンティティは動かない。新しい点は一番近い前の端の点の高さ
+- **区画を足す・高さの範囲を変えるの Undo は中身全体の前と後** (`TerrainContentCommand`)。どちらも全部の区画が変わるので、区画ごとにしない
+- **高さの範囲は「範囲を変える」ボタンで変える**: 打っている途中の値 (「5」→「50」の「5」) で高さを切り詰めないように
+- **置き場は 10 秒使わない地形を捨てる**: Undo の命令は、捨てられていればアセットの今の中身から読み直してから区画を戻す
+- **タブはシーンビューと同じ所のタブ** (既定の配置)。塗るときは「地形」タブを横へドラッグして、シーンビューと並べると使いやすい (道具はタブを閉じても選んだまま。シーンビューの左上に説明が出る)
+- 層・木・草の一覧、塗る・木・草の筆は段階 4・6

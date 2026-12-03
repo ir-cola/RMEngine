@@ -11,8 +11,11 @@
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/game_x_3d/editor/SceneTool.h"
+#include "rm_engine/game_x_terrain/editor/TerrainEdit.h"
+#include "rm_engine/game_x_terrain/editor/TerrainTab.h"
+#include "rm_engine/game_x_terrain/editor/TerrainTool.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
-#include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
@@ -25,11 +28,7 @@ namespace rm::game_x_terrain {
 
 namespace {
 
-using game_production::AddComponentTo;
 using game_production::Scene;
-
-// 新しい地形の中身: 既定の大きさ (8 x 8 区画 = マス 1 m で 512 m 四方・高さ -100〜400 m) に見本の起伏と層 1 つ「土」。
-std::string NewTerrainBytes() { return terrain::WriteTerrainFile(terrain::EncodeTerrain(terrain::NewTerrain({}, editor::TrU8("土")))); }
 
 // 部品のエンティティの地形 (無ければ null)。
 const TerrainRenderer* TerrainOf(const Scene& scene, int entity) {
@@ -46,32 +45,13 @@ std::wstring TerrainNote(editor::SoftwareHost&, const Scene&, int) {
 // 欄が空のとき「新しい地形を作る」: Assets/Terrains/<エンティティの名前>.rmterrain を書き (使われていれば 2、3 …)、欄に入れる
 // (欄の変更は Undo の 1 件。作ったファイルは Undo しても残る: Prefab にするのと同じ)。
 void CreateTerrain(const game_production::ComponentFixHost& h, int entity, std::string entityName) {
-    namespace fs = std::filesystem;
-    const fs::path dir = h.host->GetProject().AssetsDir() / L"Terrains";
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    if (ValidateFileName(entityName, 48) != FileNameError::None) entityName = editor::TrU8("地形");
-    fs::path file;
-    for (int n = 1; n < 1000; ++n) {
-        file = dir / PathFromUtf8(n == 1 ? entityName + terrain::kTerrainExtension : std::format("{} {}{}", entityName, n, terrain::kTerrainExtension));
-        if (!fs::exists(file, ec)) break;
-    }
-    std::string err;
-    if (!platform::WriteFileAtomic(file, NewTerrainBytes(), &err)) {
-        log::Error("地形を作れません ({}): {}", PathToUtf8(file), err);
-        return;
-    }
-    const AssetRef ref = h.host->AssetOf(file);
-    if (ref.Empty()) {
-        log::Warn("地形を作りましたが、アセットとして読めません: {}", PathToUtf8(file));
-        return;
-    }
+    const AssetRef ref = CreateTerrainFile(*h.host, std::move(entityName));
+    if (ref.Empty()) return;
     h.edit("新しい地形を作る", [entity, ref](Scene& scene) {
         game_production::SceneEntity* e = scene.Find(entity);
         game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<TerrainRenderer>().name) : nullptr;
         if (c && c->Known()) static_cast<TerrainRenderer*>(c->value.Get())->terrain = ref;
     });
-    log::Info("地形を作りました: {}", PathToUtf8(file));
 }
 
 std::vector<editor::w::Action> TerrainFixes(const game_production::ComponentFixHost& h, const Scene& scene, int entity) {
@@ -87,16 +67,10 @@ std::vector<editor::w::Action> TerrainFixes(const game_production::ComponentFixH
 }
 std::wstring TerrainFixLabel() { return editor::Tr(L"地形が空です"); }
 
-// 追加 ▸ 3D オブジェクト ▸ 地形: 部品「地形」の付いたエンティティ (Undo の 1 件はゲーム制作が積む)。既定の大きさ
-// (512 m 四方) の地形が原点の真ん中に来るように、角を (-256, 0, -256) に置く。地形のファイルはインスペクターで作る。
-int MakeTerrain(Scene& scene, int parent, size_t index) {
-    const int id = scene.Create(editor::TrU8("地形"), parent, index);
-    if (auto* tr = AddComponentTo<space3d::Transform>(scene, id)) tr->position = {-256.f, 0.f, -256.f};
-    AddComponentTo<TerrainRenderer>(scene, id);
-    return id;
-}
+// 追加 ▸ 3D オブジェクト ▸ 地形: 部品「地形」の付いたエンティティ (Undo の 1 件はゲーム制作が積む)。地形のファイルはインスペクターで作る。
+int MakeTerrain(Scene& scene, int parent, size_t index) { return MakeTerrainEntity(scene, parent, index); }
 
-// 書き出し: .rmterrain を読んで解き、焼いた形 (TERR・HGHT) で Baked/<id>.rmterrain に。
+// 書き出し: .rmterrain を読んで解き、焼いた形 (TERR・HGHT・HOLE) で Baked/<id>.rmterrain に。
 game_production::BakeResult BakeTerrain(const game_production::ExportAsset& a, game_production::ExportBaked& out, std::string* error) {
     if (asset::Extension(PathToUtf8(a.file.filename())) != terrain::kTerrainExtension) return game_production::BakeResult::NotMine;
     std::string why;
@@ -137,6 +111,11 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // 書き出したゲームには焼いた形で入れる。
     static const game_production::ExportBaker kBaker{&BakeTerrain};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
+    // 「地形」タブ (道具と筆の設定・大きさ・高さの範囲) と、シーンビューの筆 (ゲーム制作 × 3D の口 scene_tool)。
+    static const game_production::ViewPanelInfo kTab{"terrain", TrKey(L"地形"), &CreateTerrainTab};
+    registry.Contribute(game_production::kViewPanelPoint, kTab);
+    static const game_x_3d::SceneToolInfo kTool{&CreateTerrainTool};
+    registry.Contribute(game_x_3d::kSceneToolPoint, kTool);
 }
 
 }  // namespace rm::game_x_terrain

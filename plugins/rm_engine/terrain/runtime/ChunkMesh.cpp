@@ -37,13 +37,28 @@ space3d::MeshData ChunkMesh(const TerrainData& t, int cx, int cz) {
     for (int j = 0; j < kChunkCells; ++j) {
         for (int i = 0; i < kChunkCells; ++i) {
             const uint32_t p00 = static_cast<uint32_t>(j * n + i), p10 = p00 + 1, p01 = p00 + n, p11 = p01 + 1;
-            m.indices.insert(m.indices.end(), {p00, p11, p10});  // 東南
-            m.indices.insert(m.indices.end(), {p00, p01, p11});  // 北西
+            // 穴: 角の点のどれかが穴の三角形は描かない (HeightAt・Raycast と同じ決まり)。
+            const int px = px0 + i, pz = pz0 + j;
+            const bool h00 = t.Hole(px, pz), h11 = t.Hole(px + 1, pz + 1);
+            if (!h00 && !h11 && !t.Hole(px + 1, pz)) m.indices.insert(m.indices.end(), {p00, p11, p10});  // 東南
+            if (!h00 && !h11 && !t.Hole(px, pz + 1)) m.indices.insert(m.indices.end(), {p00, p01, p11});  // 北西
         }
     }
     m.parts = {space3d::MeshPart{0, static_cast<uint32_t>(m.indices.size()), 0}};
     space3d::ComputeBounds(m);
     return m;
+}
+
+uint64_t ChunkMeshKey(const TerrainData& t, int cx, int cz) {
+    uint64_t h = 1469598103934665603ull;  // (FNV-1a で版を混ぜる。無い区画は 0)
+    for (int z = cz - 1; z <= cz + 1; ++z) {
+        for (int x = cx - 1; x <= cx + 1; ++x) {
+            const bool inside = x >= 0 && z >= 0 && x < t.size.chunksX && z < t.size.chunksZ;
+            const uint64_t v = inside ? t.Chunk(x, z).version : 0;
+            for (int b = 0; b < 8; ++b) h = (h ^ ((v >> (b * 8)) & 0xFF)) * 1099511628211ull;
+        }
+    }
+    return h;
 }
 
 }  // namespace rm::terrain

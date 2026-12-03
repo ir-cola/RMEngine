@@ -1,6 +1,7 @@
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 
 #include "base/ByteChunks.h"
+#include "core/paint/Runs.h"
 
 #include <algorithm>
 #include <cstring>
@@ -42,6 +43,19 @@ std::string WriteBakedTerrain(const TerrainData& data) {
             for (const float h : c->heights) o.Put<uint16_t>(Quantize(h, data.size.low, data.size.high));
         }
     });
+    uint32_t holed = 0;
+    for (const auto& c : data.chunks) holed += c->holes.empty() ? 0u : 1u;
+    if (holed > 0) {
+        o.Chunk("HOLE", [&] {
+            o.Put<uint32_t>(holed);
+            for (const auto& c : data.chunks) {
+                if (c->holes.empty()) continue;
+                o.Put<uint32_t>(static_cast<uint32_t>(c->x));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->z));
+                o.Str(EncodeChunk(data, *c).holes);  // (.rmterrain と同じランレングスの文字: 穴は少ないので小さい)
+            }
+        });
+    }
     return o.bytes;
 }
 
@@ -111,6 +125,29 @@ std::optional<TerrainData> ReadBakedTerrain(std::string_view bytes, std::string*
                 slot = std::move(chunk);
             }
             heights = true;
+        } else if (tag == "HOLE") {
+            if (!heights) return fail("焼いた地形の HOLE が HGHT より前にあります");
+            uint32_t n = 0;
+            if (!c.Count(n, 12)) return fail("焼いた地形の HOLE が壊れています");
+            for (uint32_t k = 0; k < n; ++k) {
+                uint32_t x = 0, z = 0;
+                std::string runs;
+                if (!(c.Get(x) && c.Get(z) && c.Str(runs))) return fail("焼いた地形の HOLE が壊れています");
+                if (x >= static_cast<uint32_t>(t.size.chunksX) || z >= static_cast<uint32_t>(t.size.chunksZ)) return fail("焼いた地形の穴の区画が地形の外にあります");
+                auto& slot = t.chunks[static_cast<size_t>(z * static_cast<uint32_t>(t.size.chunksX) + x)];
+                if (!slot) return fail("焼いた地形の穴の区画に高さがありません");
+                auto chunk = std::make_shared<TerrainChunk>(*slot);
+                const std::vector<int> values = paint::DecodeRuns(runs, chunk->heights.size());
+                chunk->holes.assign(chunk->heights.size(), 0);
+                bool any = false;
+                for (size_t i = 0; i < values.size(); ++i) {
+                    chunk->holes[i] = values[i] != 0 ? 1 : 0;
+                    any = any || values[i] != 0;
+                }
+                if (!any) chunk->holes.clear();
+                chunk->version = NextChunkVersion();
+                slot = std::move(chunk);
+            }
         }  // (知らないタグ: 飛ばす)
     }
     if (!head || !heights) return fail("焼いた地形に TERR か HGHT がありません");

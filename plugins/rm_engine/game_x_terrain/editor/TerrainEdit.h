@@ -1,0 +1,109 @@
+#pragma once
+// ゲーム制作 × 地形 (エディター) - 「地形」タブ (TerrainTab.h) とシーンビューの筆 (TerrainTool.h) が一緒に使うもの
+// (docs/TERRAIN.md 6-2〜6-4):
+//
+//   見え方      選んだ道具と筆の設定 (Editing())。プロジェクトに入れない: 筆の設定はタブの状態としてパネルの配置と一緒に
+//               残し (気候の ClimateTabState と同じ)、道具は残さない (開いたときはどれも選ばない)
+//   どの地形    選んだエンティティの部品「地形」。選んだ物に無ければ、シーンの最初の (アセットのある) 地形 (FindTarget)
+//   中身        置き場 (runtime/TerrainStore.h) の地形をエディターの今の中身で (EditTerrain)。書くのは WriteTerrain
+//               (SetAssetContent: 筆を離したとき・Undo / Redo。編集が終わるとファイルへ)
+//   Undo        筆 1 回 = 触った区画だけの前と後 (詰めたバイト列: TerrainStrokeCommand)。区画を足す・高さの範囲を変える
+//               は中身全体の前と後 (TerrainContentCommand)。どれも置き場の区画を差し替えて版を上げる (描く側は
+//               同じ道で作り直す)。履歴に積む = 未保存 (憲法 7)
+
+#include "core/UndoHistory.h"
+#include "core/reflect/Data.h"
+#include "core/reflect/Reflect.h"
+#include "editor/plugin/Software.h"
+#include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
+#include "rm_engine/terrain/runtime/Brush.h"
+
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace rm::game_x_terrain {
+
+// 「地形」タブの筆の設定 (UserSettings に残す。インスペクターには出さない)。
+RM_STRUCT()
+struct TerrainTabState {
+    RM_PROPERTY(Min=0.1, Max=1000) float radius = 8.f;  // 筆の半径 (m)
+    RM_PROPERTY(Min=0, Max=1) float strength = 0.4f;    // 強さ
+    RM_PROPERTY(Min=0, Max=100) float soft = 70.f;      // 縁のやわらかさ (%)
+    RM_PROPERTY() float flatHeight = 0.f;               // 平らにする高さ (m。地形の角の高さから)
+};
+
+// タブとシーンビューの筆が一緒に見る物 (プログラムに 1 つ)。
+struct TerrainEditing {
+    TerrainTabState settings;
+    reflect::Unknowns unknowns;  // 新しい版のキー (そのまま書き戻す)
+    int tool = -1;               // 選んだ道具 (terrain::BrushTool の番号。-1: 無し)
+    terrain::BrushSettings Brush() const;
+};
+TerrainEditing& Editing();
+
+// 編集する地形の部品。
+struct TerrainTarget {
+    int entity = 0;
+    AssetRef asset;  // 空: 部品の欄が空
+};
+// 選んだエンティティ (最後に選んだ物から) の部品「地形」。選んだ物に無ければ、シーンの順で最初の、アセットのある地形。
+std::optional<TerrainTarget> FindTarget(const game_production::Scene& scene, std::span<const int> selection);
+
+// 置き場の地形 (エディターの今の中身で)。`force`: 今すぐ中身の印を比べる (Undo の命令・筆を始めるとき)。
+StoredTerrain* EditTerrain(editor::SoftwareHost& host, const AssetRef& ref, double now, bool force);
+// 置き場の今の地形をアセットに書く (変わっていない区画の base64 は使い回す)。
+void WriteTerrain(editor::SoftwareHost& host, const AssetRef& ref, StoredTerrain& s);
+
+// 新しい地形の中身: 既定の大きさ (8 x 8 区画 = マス 1 m で 512 m 四方・高さ -100〜400 m) に見本の起伏と層 1 つ「土」。
+std::string NewTerrainBytes();
+// Assets/Terrains/<name>.rmterrain (使われていれば「name 2」…) に新しい地形を書いて、そのアセット。作れない: 空。
+// (ファイルは Undo しても残る: Prefab にするのと同じ)
+AssetRef CreateTerrainFile(editor::SoftwareHost& host, std::string name);
+// 部品「地形」の付いたエンティティ「地形」を作る (追加 ▸ 3D オブジェクト ▸ 地形・タブの「地形を作る」)。既定の大きさ
+// (512 m 四方) の地形が原点の真ん中に来るように、角を (-256, 0, -256) に置く。欄は空 (呼ぶ側が入れる)。
+int MakeTerrainEntity(game_production::Scene& scene, int parent, size_t index);
+
+// 筆 1 回の Undo: 触った区画だけの前と後 (terrain::PackChunk)。Do / Undo は置き場の区画を差し替えてアセットに書く。
+struct ChunkChange {
+    int index = 0;  // TerrainData::chunks の中
+    std::string before, after;
+};
+class TerrainStrokeCommand final : public ICommand {
+public:
+    TerrainStrokeCommand(editor::SoftwareHost& host, AssetRef ref, std::string label, terrain::TerrainSize size, std::vector<ChunkChange> changes)
+        : host_(host), ref_(std::move(ref)), label_(std::move(label)), size_(size), changes_(std::move(changes)) {}
+    void Do() override { Apply(true); }
+    void Undo() override { Apply(false); }
+    std::string Label() const override { return label_; }
+    size_t Bytes() const override;
+
+private:
+    void Apply(bool after);
+    editor::SoftwareHost& host_;
+    AssetRef ref_;
+    std::string label_;
+    terrain::TerrainSize size_;  // 積んだときの大きさ (違えば区画を戻さない)
+    std::vector<ChunkChange> changes_;
+};
+
+// 中身全体の前と後の Undo (区画を足す・高さの範囲を変える)。Do / Undo はアセットに書き、置き場もすぐその中身にする。
+class TerrainContentCommand final : public ICommand {
+public:
+    TerrainContentCommand(editor::SoftwareHost& host, AssetRef ref, std::string before, std::string after, std::string label)
+        : host_(host), ref_(std::move(ref)), before_(std::move(before)), after_(std::move(after)), label_(std::move(label)) {}
+    void Do() override { Set(after_); }
+    void Undo() override { Set(before_); }
+    std::string Label() const override { return label_; }
+    size_t Bytes() const override { return before_.size() + after_.size(); }
+
+private:
+    void Set(const std::string& bytes);
+    editor::SoftwareHost& host_;
+    AssetRef ref_;
+    std::string before_, after_, label_;
+};
+
+}  // namespace rm::game_x_terrain

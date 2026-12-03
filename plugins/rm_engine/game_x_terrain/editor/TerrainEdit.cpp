@@ -1,0 +1,135 @@
+#include "rm_engine/game_x_terrain/editor/TerrainEdit.h"
+
+#include "base/FileName.h"
+#include "base/Log.h"
+#include "base/Utf.h"
+#include "editor/lang/Lang.h"
+#include "editor/project/Project.h"
+#include "platform/Shell.h"
+#include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
+#include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/terrain/runtime/TerrainFile.h"
+
+#include <filesystem>
+#include <format>
+
+namespace rm::game_x_terrain {
+
+terrain::BrushSettings TerrainEditing::Brush() const {
+    terrain::BrushSettings b;
+    b.radius = settings.radius;
+    b.strength = settings.strength;
+    b.soft = settings.soft;
+    b.target = settings.flatHeight;
+    return b;
+}
+
+TerrainEditing& Editing() {
+    static TerrainEditing editing;
+    return editing;
+}
+
+std::optional<TerrainTarget> FindTarget(const game_production::Scene& scene, std::span<const int> selection) {
+    const std::string type = reflect::TypeOf<TerrainRenderer>().name;
+    auto of = [&](const game_production::SceneEntity* e) -> const TerrainRenderer* {
+        const game_production::Component* c = e ? e->FindComponent(type) : nullptr;
+        return c && c->Known() ? static_cast<const TerrainRenderer*>(c->value.Get()) : nullptr;
+    };
+    for (auto it = selection.rbegin(); it != selection.rend(); ++it) {
+        if (const TerrainRenderer* t = of(scene.Find(*it))) return TerrainTarget{*it, t->terrain};
+    }
+    for (const game_production::TreeEntry& e : scene.TreeOrder()) {
+        if (const TerrainRenderer* t = of(e.entity); t && !t->terrain.Empty()) return TerrainTarget{e.entity->data.id, t->terrain};
+    }
+    return std::nullopt;
+}
+
+StoredTerrain* EditTerrain(editor::SoftwareHost& host, const AssetRef& ref, double now, bool force) {
+    return Terrains().Get(
+        ref, [&host](const AssetRef& r) { return host.AssetContent(r); }, [&host](const AssetRef& r) { return PathToUtf8(host.AssetFile(r).filename().wstring()); }, now,
+        true, force);
+}
+
+void WriteTerrain(editor::SoftwareHost& host, const AssetRef& ref, StoredTerrain& s) {
+    if (!s.editable) return;
+    host.SetAssetContent(ref, TerrainStore::Write(s));
+}
+
+std::string NewTerrainBytes() { return terrain::WriteTerrainFile(terrain::EncodeTerrain(terrain::NewTerrain({}, editor::TrU8("土")))); }
+
+AssetRef CreateTerrainFile(editor::SoftwareHost& host, std::string name) {
+    namespace fs = std::filesystem;
+    const fs::path dir = host.GetProject().AssetsDir() / L"Terrains";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ValidateFileName(name, 48) != FileNameError::None) name = editor::TrU8("地形");
+    fs::path file;
+    for (int n = 1; n < 1000; ++n) {
+        file = dir / PathFromUtf8(n == 1 ? name + terrain::kTerrainExtension : std::format("{} {}{}", name, n, terrain::kTerrainExtension));
+        if (!fs::exists(file, ec)) break;
+    }
+    std::string err;
+    if (!platform::WriteFileAtomic(file, NewTerrainBytes(), &err)) {
+        log::Error("地形を作れません ({}): {}", PathToUtf8(file), err);
+        return {};
+    }
+    const AssetRef ref = host.AssetOf(file);
+    if (ref.Empty()) {
+        log::Warn("地形を作りましたが、アセットとして読めません: {}", PathToUtf8(file));
+        return {};
+    }
+    log::Info("地形を作りました: {}", PathToUtf8(file));
+    return ref;
+}
+
+int MakeTerrainEntity(game_production::Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(editor::TrU8("地形"), parent, index);
+    if (auto* tr = game_production::AddComponentTo<space3d::Transform>(scene, id)) tr->position = {-256.f, 0.f, -256.f};
+    game_production::AddComponentTo<TerrainRenderer>(scene, id);
+    return id;
+}
+
+namespace {
+
+bool SameSize(const terrain::TerrainSize& a, const terrain::TerrainSize& b) {
+    return a.cell == b.cell && a.chunksX == b.chunksX && a.chunksZ == b.chunksZ && a.low == b.low && a.high == b.high;
+}
+
+}  // namespace
+
+size_t TerrainStrokeCommand::Bytes() const {
+    size_t n = 0;
+    for (const ChunkChange& c : changes_) n += c.before.size() + c.after.size();
+    return n;
+}
+
+void TerrainStrokeCommand::Apply(bool after) {
+    StoredTerrain* s = EditTerrain(host_, ref_, Terrains().Now(), true);
+    if (!s || !s->editable) {
+        log::Warn("地形が読めないので、筆を{}", after ? "やり直せません" : "元に戻せません");
+        return;
+    }
+    if (!SameSize(s->data.size, size_)) {
+        log::Warn("地形の大きさか高さの範囲が変わっているので、筆を{}", after ? "やり直せません" : "元に戻せません");
+        return;
+    }
+    for (const ChunkChange& c : changes_) {
+        if (c.index < 0 || static_cast<size_t>(c.index) >= s->data.chunks.size()) continue;
+        auto chunk = terrain::UnpackChunk(after ? c.after : c.before, size_, c.index % size_.chunksX, c.index / size_.chunksX);
+        if (!chunk) {
+            log::Warn("地形の区画 {} を戻せません (大きさが合いません)", c.index);
+            continue;
+        }
+        s->data.chunks[static_cast<size_t>(c.index)] = std::move(chunk);  // (新しい版: 描く側が作り直す)
+    }
+    WriteTerrain(host_, ref_, *s);
+}
+
+void TerrainContentCommand::Set(const std::string& bytes) {
+    host_.SetAssetContent(ref_, bytes);
+    std::string err;
+    if (!Terrains().Adopt(ref_, bytes, &err)) log::Warn("地形を読めません: {}", err);
+}
+
+}  // namespace rm::game_x_terrain

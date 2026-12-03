@@ -10,7 +10,10 @@
 //   東南の三角形 (fx >= fz): 点 (x, z)・(x + 1, z + 1)・(x + 1, z)
 //   北西の三角形 (fx <  fz): 点 (x, z)・(x, z + 1)・(x + 1, z + 1)
 // 区画は「版ごとの変えない写し」(shared_ptr<const TerrainChunk>) で持つ: 描く側は版の上がった区画だけを作り直す
-// (段階 2 の筆は新しい区画を作って差し替える)。
+// (筆は新しい区画を作って差し替える: Brush.h)。
+//
+// 穴 (段階 2): 点ごと (TerrainChunk::holes)。穴の点を 1 つでも角に持つ三角形は無い (描かない・HeightAt / NormalAt /
+// Raycast も当たらない)。Jolt の HeightFieldShape が cNoCollisionValue の点で三角形を消すのと同じ決まり。
 
 #include "base/Math.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
@@ -19,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::terrain {
@@ -35,7 +39,10 @@ struct TerrainChunk {
     int x = 0, z = 0;           // 区画の番号
     int width = 0, depth = 0;   // 持つ点の数 (64、端の区画は 65)
     std::vector<float> heights;  // width x depth。z の小さい行から
+    std::vector<uint8_t> holes;  // 同じ並びの穴 (1: 穴)。空: 穴なし (穴を全部消したら空に戻す)
     uint64_t version = 0;        // NextChunkVersion: 中身が変わると新しい番号
+
+    bool Hole(int i, int j) const { return !holes.empty() && holes[static_cast<size_t>(j * width + i)] != 0; }
 };
 
 // 新しい区画の版の番号 (プログラム全体で 2 度出ない。0 は出ない。どのスレッドからでもよい)。
@@ -53,7 +60,14 @@ struct TerrainData {
     const TerrainChunk& Chunk(int cx, int cz) const { return *chunks[static_cast<size_t>(cz * size.chunksX + cx)]; }
     // 点 (px, pz) の高さ (地形の外の点は一番近い端の点)。持ち主の区画から読む。
     float Point(int px, int pz) const;
+    // 点 (px, pz) が穴か (地形の外の点: false)。
+    bool Hole(int px, int pz) const;
+    // 点 (px, pz) を持つ区画の番号 (chunks の中。地形の外の点は一番近い端の点のもの)。
+    int OwnerOf(int px, int pz) const;
 };
+
+// 点の持ち主の区画を探す (OwnedPoints の決まり: 端の 1 列は端の区画)。
+inline int OwnerChunk(int point, int chunks) { return point / kChunkCells < chunks ? point / kChunkCells : chunks - 1; }
 
 // 16 ビットの高さと m の高さ (範囲の外は端に切り詰める)。
 uint16_t Quantize(float height, float low, float high);
@@ -67,6 +81,21 @@ std::optional<std::string> SizeProblem(const TerrainSize& size);
 std::optional<TerrainData> DecodeTerrain(const TerrainFile& file, std::string* error);
 // 解いた地形 -> TerrainFile (見出し・層・全部の区画)。
 TerrainFile EncodeTerrain(const TerrainData& data);
+// 区画 1 つ -> ファイルの形 (高さの base64・穴のランレングス)。EncodeTerrain と、変わった区画だけを作り直す置き場
+// (ゲーム制作 × 地形の TerrainStore) が使う。
+TerrainChunkFile EncodeChunk(const TerrainData& data, const TerrainChunk& chunk);
+
+// 区画 1 つの中身を詰めたバイト列 (Undo が持つ「前と後」: 16 ビットの高さ、穴があればその後に点ごとに 1 バイト)。
+std::string PackChunk(const TerrainChunk& chunk, const TerrainSize& size);
+// その逆。区画 (cx, cz) の大きさ (OwnedPoints) と合わない: null。版は新しい番号。
+std::shared_ptr<TerrainChunk> UnpackChunk(std::string_view bytes, const TerrainSize& size, int cx, int cz);
+
+// 区画を足した地形 (「区画を足す」)。west / east は -X / +X の側、south / north は -Z / +Z の側に足す列の数。
+// 前からある点は同じ場所の高さ・穴のまま (west / south に足すと、点の番号は足した分ずれる)。新しい点は一番近い
+// 前の端の点の高さ (穴ではない)。1 辺 kMaxChunksPerSide 区画を超える: nullopt。
+std::optional<TerrainData> GrowTerrain(const TerrainData& t, int west, int east, int south, int north);
+// 高さの範囲を変えた地形: 高さは m のまま新しい範囲に切り詰め、16 ビットに丸め直す。範囲が決まりの外: nullopt。
+std::optional<TerrainData> ChangeHeightRange(const TerrainData& t, float low, float high);
 // バイト列 (.rmterrain の JSON か、書き出しで焼いた形: TerrainBake.h) -> 解いた地形。
 std::optional<TerrainData> ReadTerrain(std::string_view bytes, std::string* error);
 
@@ -77,9 +106,19 @@ TerrainData NewTerrain(const TerrainSize& size, const std::string& layerName);
 float SampleHeight(float u, float v, float width);
 
 // 地形の中の (x, z) (m、地形の角から) の地面の高さ。描く三角形と同じ分け方で、その三角形の面の上の高さ。
-// 地形の外: nullopt。
+// 地形の外・穴: nullopt。
 std::optional<float> HeightAt(const TerrainData& t, float x, float z);
-// 同じ所の三角形の面の向き (上向き、長さ 1)。地形の外: nullopt。
+// 同じ所の三角形の面の向き (上向き、長さ 1)。地形の外・穴: nullopt。
 std::optional<Vec3> NormalAt(const TerrainData& t, float x, float z);
+
+struct TerrainHit {
+    float distance = 0;  // 光線の始まりから (dir の長さ 1 の m)
+    Vec3 point;          // 当たった所 (地形の角から)
+    Vec3 normal;         // その三角形の面の上向き
+};
+// 光線 (地形の角を原点にした m。`dir` は長さ 0 でなければよい) と地形の三角形 (描く三角形と同じ分け方。穴は通る)。
+// 光線が通るマスを順に見て、マスの 2 つの三角形と当たりを調べる (筆の場所。物理を使わない: エディターは Play の外)。
+// 当たらない・`maxDistance` より遠い: nullopt。
+std::optional<TerrainHit> Raycast(const TerrainData& t, Vec3 origin, Vec3 dir, float maxDistance = 1e30f);
 
 }  // namespace rm::terrain

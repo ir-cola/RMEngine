@@ -364,6 +364,9 @@ inline Color SceneColliderInactive() { return Mix(SceneCollider(), SceneBackgrou
 // シーンの上に描くエリアの枠 (気候エリアなど): 縁と、境目の内側の縁 (薄く)。
 inline Color SceneArea() { return IsLight ? Color::Hex(0x2B6FD6) : Color::Hex(0x7DB8FF); }
 inline Color SceneAreaInner() { return Mix(SceneArea(), SceneBackground(), 0.55f); }
+// シーンビューの上の筆の輪 (地形の筆): 半径の円と、強さの分だけ内側の円 (薄く)。
+inline Color SceneBrush() { return IsLight ? Color::Hex(0xB45309) : Color::Hex(0xFCD34D); }
+inline Color SceneBrushInner() { return Mix(SceneBrush(), SceneBackground(), 0.45f); }
 // ナビ (ナビのタブとシーンビュー): ナビメッシュの範囲の箱・歩ける面の縁 (壁) と内の線 (多角形の境目・薄く)・
 // 道 (経路を試す)・つなぎの線。面の塗りは地図の上だけ (色はエリアの種類の色: ユーザーのもの)。古い印は Warn。
 inline Color SceneNavVolume() { return IsLight ? Color::Hex(0x0E8A8A) : Color::Hex(0x5FD4D4); }
