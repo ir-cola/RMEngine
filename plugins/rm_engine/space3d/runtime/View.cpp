@@ -270,7 +270,11 @@ Vec3 OrbitView::Forward() const {
     // 覚えた yaw はそのまま - 2026-11-20 の左手系への変更で、ピボットの Z だけが反転する)
     return {-std::sin(y) * std::cos(p), -std::sin(p), std::cos(y) * std::cos(p)};
 }
-Vec3 OrbitView::Right() const { return Normalize(Cross({0, 1, 0}, Forward())); }
+// 右は yaw だけで決まる (= 世界の上 × 前。真下 / 真上を見ていても決まる: 平行投影の「上から」)。
+Vec3 OrbitView::Right() const {
+    const float y = yaw * kDeg;
+    return {std::cos(y), 0, std::sin(y)};
+}
 Vec3 OrbitView::Up() const { return Cross(Forward(), Right()); }
 float OrbitView::EyeDistance() const { return orthographic ? std::max(kOrthoBack, distance * 4.f) : distance; }
 Vec3 OrbitView::EyeFor(Vec3 p) const { return orthographic ? p - Forward() * EyeDistance() : Eye(); }

@@ -142,6 +142,21 @@ RM_TEST(Space3d_OrbitView_Moves) {
     CHECK(Near(v.pivot, pivot) && NearF(Length(v.Eye() - v.pivot), v.distance));
     Orbit(v, 0, 500);
     CHECK(v.pitch == 89.f);  // 真上は越えない
+    // 真下を見る (2D の「上から」): yaw の向きが画面の上、右は yaw の右。90 度回すと画面の上が変わる。
+    {
+        OrbitView top;
+        top.orthographic = true;
+        top.pitch = 90, top.yaw = 0;
+        CHECK(Near(top.Forward(), {0, -1, 0}) && Near(top.Right(), {1, 0, 0}) && Near(top.Up(), {0, 0, 1}));
+        const Vec3 seen = TransformPoint(top.ViewMatrix(), {0, 0, 1});  // 奥 (+Z) は画面の上
+        CHECK(seen.y > 0.5f && std::fabs(seen.x) < 1e-4f);
+        top.yaw = 90;  // 90 度回す: 画面の上は -X
+        CHECK(Near(top.Up(), {-1, 0, 0}) && Near(top.Right(), {0, 0, 1}));
+        // 横から (X 軸から: yaw 90 は -X を向く)
+        OrbitView side;
+        side.yaw = 90, side.pitch = 0;
+        CHECK(Near(side.Forward(), {-1, 0, 0}) && Near(side.Up(), {0, 1, 0}));
+    }
     const float d = v.distance;
     Dolly(v, 1);
     CHECK(v.distance < d);
@@ -631,7 +646,7 @@ RM_TEST(SceneViewState_KeepsCameraAndTool) {
     reflect::Unknowns u;
     game_x_3d::SceneViewState clamped;
     reflect::Load(clamped, j, &u);
-    CHECK(clamped.camera.pitch == 89);
+    CHECK(clamped.camera.pitch == 90);  // (真下まで: 2D の「上から」)
     j.Set("snapDegrees", 0.0);  // 刻みが 0 だと動かない: 最小値まで引き上げる
     game_x_3d::SceneViewState least;
     reflect::Load(least, j);

@@ -44,7 +44,7 @@ protected:
 
 private:
     enum class Page { Projects, Plugins, Updates, Options };
-    enum class Modal { None, NewProject, Rename, Error, Plugin, Integrity, Theme, ThemeSettings };
+    enum class Modal { None, NewProject, Rename, Delete, Error, Plugin, Integrity, Theme, ThemeSettings };
     const w::ThemeSettingsInfo* themeSettings_ = nullptr;  // Modal::ThemeSettings で出しているもの
     // 作成: 新しいプロジェクトのテンプレートに、インストールしていないプラグインが必要 (Blocking と同じ聞き方)。
     enum class PromptKind { Blocking, Limited, Install, Remove, Create };
@@ -104,6 +104,7 @@ private:
     void RunIntegrityCheck();
     void DrawNewProject(ui::Context& c);
     void DrawRename(ui::Context& c);
+    void DrawDelete(ui::Context& c);
     void DrawError(ui::Context& c);
     void DrawRowMenu(ui::Context& c);
     void DrawPluginPrompt(ui::Context& c);
@@ -133,6 +134,8 @@ private:
     // 名前の変更 (フォルダ + .rmpf + 中の名前)。Hub からだけ: 表示している間はプロジェクトを開いていない。
     void BeginRename(const Row& row);
     void RunRename();
+    void BeginDelete(const Row& row);
+    void RunDelete();
 
     Page page_ = Page::Projects;
     Modal modal_ = Modal::None;
@@ -160,6 +163,11 @@ private:
     std::string renameName_;
     std::wstring renameError_;
     bool focusRename_ = false;
+
+    // プロジェクトを消すダイアログ (ごみ箱へ)
+    std::filesystem::path deleteFile_;
+    std::wstring deleteName_;
+    std::wstring deleteError_;
 
     Prompt prompt_;
     int pluginFilter_ = 0;  // 0 すべて, 1..n Plugins::SoftwareGroups()[i - 1], n + 1 共通

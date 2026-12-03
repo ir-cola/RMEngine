@@ -873,10 +873,25 @@ void EditorScreen::FinishClose(CloseAction action) {
 
 std::vector<w::MenuItem> EditorScreen::MenuItems(Menu m) const {
     switch (m) {
-        case Menu::File:
-            return {{Tr(L"保存"), L"Ctrl+S"}, {L"", L"", true, true}, {Tr(L"Hub に戻る")}, {Tr(L"終了")}};
-        case Menu::Edit:
-            return {{Tr(L"元に戻す"), L"Ctrl+Z", Active().history.CanUndo()}, {Tr(L"やり直し"), L"Ctrl+Y", Active().history.CanRedo()}};
+        case Menu::File: {
+            // 保存 / (ソフトの行) / Hub に戻る・終了
+            std::vector<w::MenuItem> items{{Tr(L"保存"), L"Ctrl+S"}};
+            const auto rows = Active().software ? Active().software->FileMenu() : std::vector<Software::MenuRow>{};
+            if (!rows.empty()) items.push_back({L"", L"", true, true});
+            for (const Software::MenuRow& r : rows) items.push_back({r.label, r.shortcut, r.enabled, false, r.checked});
+            items.push_back({L"", L"", true, true});
+            items.push_back({Tr(L"Hub に戻る")});
+            items.push_back({Tr(L"終了")});
+            return items;
+        }
+        case Menu::Edit: {
+            // 元に戻す・やり直し / (ソフトの行)
+            std::vector<w::MenuItem> items{{Tr(L"元に戻す"), L"Ctrl+Z", Active().history.CanUndo()}, {Tr(L"やり直し"), L"Ctrl+Y", Active().history.CanRedo()}};
+            const auto rows = Active().software ? Active().software->EditMenu() : std::vector<Software::MenuRow>{};
+            if (!rows.empty()) items.push_back({L"", L"", true, true});
+            for (const Software::MenuRow& r : rows) items.push_back({r.label, r.shortcut, r.enabled, false, r.checked});
+            return items;
+        }
         case Menu::Window: {
             std::vector<w::MenuItem> items;
             for (const auto& t : Active().dock.PanelTypes()) {
@@ -955,13 +970,25 @@ std::vector<w::MenuItem> EditorScreen::MenuItems(Menu m) const {
 }
 
 void EditorScreen::RunMenu(Menu m, int index) {
+    // ソフトの行 (`first` 番目から): 選ばれていれば走らせて true。
+    auto softwareRow = [&](const std::vector<Software::MenuRow>& rows, int first) {
+        const int i = index - first;
+        if (i < 0 || i >= static_cast<int>(rows.size())) return false;
+        const Software::MenuRow& r = rows[static_cast<size_t>(i)];
+        if (r.enabled && r.run) r.run();
+        return true;
+    };
     if (m == Menu::File) {
+        const auto rows = Active().software ? Active().software->FileMenu() : std::vector<Software::MenuRow>{};
+        const int after = rows.empty() ? 2 : 3 + static_cast<int>(rows.size());  // Hub に戻る の番号
         if (index == 0) Save();
-        if (index == 2) RequestClose(CloseAction::ToHub);
-        if (index == 3) RequestClose(CloseAction::Quit);
+        if (!rows.empty() && softwareRow(rows, 2)) return;
+        if (index == after) RequestClose(CloseAction::ToHub);
+        if (index == after + 1) RequestClose(CloseAction::Quit);
     } else if (m == Menu::Edit) {
         if (index == 0) UndoRedo(false);
         if (index == 1) UndoRedo(true);
+        if (Active().software) softwareRow(Active().software->EditMenu(), 3);
     } else if (m == Menu::Window) {
         const auto& types = Active().dock.PanelTypes();
         const auto& named = Active().named.Entries();

@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.77",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "Hub: プロジェクトを削除 (ごみ箱へ) できるようになりました。行の「…」メニューか Delete キーで、確かめてからごみ箱へ移します",
+          "en": "Hub: projects can now be deleted (to the Recycle Bin) from the row's \"…\" menu or with the Delete key, after a confirmation"
+        },
+        {
+          "ja": "ゲームビューの上の帯をなくしました。「ゲームの設定を開く」はファイル メニュー、「スクリプトをビルド」「Visual Studio で開く」は編集 メニューにあります",
+          "en": "The strip above the game view is gone: \"Open game settings\" is in the File menu, and \"Build scripts\" and \"Open in Visual Studio\" are in the Edit menu"
+        },
+        {
+          "ja": "シーンビューの 2D (平行投影) を回せるようにしました。右上の箱で正面・横 (X)・上からを選び、90 度ずつ回せます。Alt + 左ドラッグでも回ります",
+          "en": "The scene view's 2D (orthographic) mode can now be rotated: the box at the top right switches between front, side (X) and top views and turns 90° at a time, and Alt + left drag rotates freely"
+        }
+      ]
+    },
+    {
       "version": "0.0.76",
       "date": "2026-12-03",
       "items": [

@@ -68,7 +68,6 @@ constexpr char kSceneView[] = "scene_view";
 constexpr char kGameView[] = "game_view";
 constexpr char kScenesPanel[] = "scenes";
 constexpr size_t kMaxPrefabRows = 20;  // "Prefab を置く" の行数 (階層のメニュー)
-constexpr float kSpaceStripH = 34.f;   // ゲームビューの上の帯 (止まっています ...)
 
 // 1 つの空間のビュー (SceneViewInfo): シーンビューと、Play 中にゲームを映すゲームビュー
 // (同じ種類のビュー)。
@@ -1128,6 +1127,25 @@ public:
     bool Running() const override { return play_ != PlayState::Stopped; }
 
     // エディターの デバッグ メニュー: ゲームデバッグ がデバッグ ウィンドウを開く / 閉じる。
+    // ファイル メニュー: ゲームの設定 (前はゲームビューの上の帯のボタン)。
+    std::vector<MenuRow> FileMenu() override {
+        MenuRow settings;
+        settings.label = Tr(L"ゲームの設定を開く");
+        settings.run = [this] { InspectSettings(); };
+        return {std::move(settings)};
+    }
+    // 編集 メニュー: スクリプト (前はゲームビューの上の帯のボタン)。
+    std::vector<MenuRow> EditMenu() override {
+        MenuRow build;
+        build.label = scripts_.Building() ? Tr(L"ビルドしています…") : Tr(L"スクリプトをビルド");
+        build.enabled = !scripts_.Building();
+        build.run = [this] { scripts_.Build(); };
+        MenuRow vs;
+        vs.label = Tr(L"Visual Studio で開く");
+        vs.run = [this] { scripts_.OpenVisualStudio(); };
+        return {std::move(build), std::move(vs)};
+    }
+
     std::vector<DebugMenuItem> DebugMenu() override {
         DebugMenuItem item;
         item.label = Tr(L"ゲームデバッグ");
@@ -1752,28 +1770,6 @@ private:
     }
 
     // ゲームビューの上 (停止中): 止まっていること、それとゲーム設定 (最初のカメラ ...)。
-    void DrawStoppedStrip(ui::Context& c, const Rect& strip) {
-        editor::w::DrawBar(c, strip, theme::Bg);
-        constexpr float kButtonW = 150;
-        const Rect button{strip.Right() - 8 - kButtonW, strip.y + 4, kButtonW, strip.h - 8};
-        ui::TextStyle ts;
-        ts.size = 12;
-        ts.color = theme::TextDim;
-        ts.v = ui::VAlign::Center;
-        c.P().Text({strip.x + 10, strip.y, button.x - strip.x - 18, strip.h}, Tr(L"止まっています (▶ / Ctrl+P で Play)。最初のカメラから見たシーン"), ts);
-        if (editor::w::Button(c, "game_settings", button, Tr(L"ゲームの設定を開く"))) InspectSettings();
-        // スクリプト: 今ビルドする、Visual Studio で書く。
-        const Rect vs{button.x - 6 - kButtonW, button.y, kButtonW, button.h};
-        const Rect build{vs.x - 6 - kButtonW, button.y, kButtonW, button.h};
-        if (build.x > strip.x + 200) {
-            if (editor::w::Button(c, "build_scripts", build, scripts_.Building() ? Tr(L"ビルドしています…") : Tr(L"スクリプトをビルド"),
-                                  editor::w::ButtonKind::Secondary, !scripts_.Building())) {
-                scripts_.Build();
-            }
-            if (editor::w::Button(c, "open_vs", vs, Tr(L"Visual Studio で開く"))) scripts_.OpenVisualStudio();
-        }
-    }
-
     // 部品の型: プラグインのものとスクリプトのもの (スクリプトは何度でも付けてよい)。
     void UseScriptTypes() {
         std::vector<const reflect::TypeDesc*> types = baseTypes_, multiple = baseMultiple_;
@@ -1887,8 +1883,8 @@ private:
         if (play_ == PlayState::Playing) c.RequestAnimation();  // このパネルは専用のウィンドウにあるかもしれない
     }
 
-    // ゲーム自身が見る自分: Play 中は動いているコピー、そうでなければシーンそのもの (上の
-    // 帯がそう言い、設定へ行く道も出す)。
+    // ゲーム自身が見る自分: Play 中は動いているコピー、そうでなければシーンそのもの (ゲームの設定は
+    // ファイル メニュー、スクリプトは編集 メニュー: 前は上の帯のボタン)。
     void DrawGameView(ui::Context& c, const Rect& panel) {
         EnsureViews();
         View* view = Current();
@@ -1899,7 +1895,6 @@ private:
             return;
         }
         Rect r = panel;
-        if (!Running() && r.h > 120) DrawStoppedStrip(c, ui::TakeTop(r, kSpaceStripH));
         mouseInGame_ = c.IsHovered(r);  // (ゲームのマウスボタン: ここの上だけ - 次のフレームが読む)
         SceneViewHost h = ViewHost(true);
         RM_PROFILE("ゲームの画面", profile::Category::Draw);

@@ -72,6 +72,7 @@ constexpr int kGridHalf = 20;      // 格子は -20 から 20 まで (1 本ご�
 // (2026-11-25: 左上に浮かんでいた 28 の高さのボタンをこの帯に移し、小さくした)
 // (2026-11-25: 一度 28 / 22 / 6 と 30 / 3 まで小さくしたが小さすぎたので、前 (28 / 44 / 4) との中ほどに)
 constexpr float kStripH = 31.f, kStripItemH = 25.f, kStripGap = 7.f;
+constexpr float kTurnButtonW = 64.f;  // 2D の向きの箱の、90 度回すボタンの幅
 constexpr float kToolSquare = 37.f, kToolGap = 4.f;   // 左の縦の列の正方形のボタン (最初は 44 / 4、小さすぎた 30 / 3)
 constexpr float kSnapBoxW = 260.f, kSnapRowH = 30.f;  // グリッドの箱 (グリッド配置 の横)
 constexpr double kModelCheckSeconds = 1.0;    // モデルのファイルを調べ直す間隔 (ディスクで変わったか)
@@ -253,6 +254,7 @@ public:
         const std::optional<BarLayout> bar = Bar(r);
         if (!bar) snapOpen_ = false;
         previewAt_ = PreviewRect(r, host);  // プレビューへのクリックはシーンに届かない
+        turnAt_ = TurnBox(c, r);            // 2D の向きの箱も
         OverlayAreas(r, host);              // ほかのプラグインの操作 (アニメーターのプレビュー) も
         if (HandleInput(c, r, host, bar)) Place(host);  // このフレームにギズモのドラッグで物が動いた
         {
@@ -267,6 +269,7 @@ public:
         }
         previewAt_ = PreviewRect(r, host);
         if (previewAt_) DrawPreview(c, *previewAt_, host);
+        if (turnAt_) DrawTurnBox(c, *turnAt_);
         OverlayAreas(r, host);
         for (const auto& [o, at] : overlays_) o->draw(c, at, host);
         if (bar) DrawBar(c, *bar);
@@ -279,11 +282,10 @@ public:
         reflect::Warnings warnings;
         if (s.IsObject()) reflect::Load(state_, s, &unknowns_, &warnings);
         for (const auto& w : warnings) log::Warn("シーンビューの見え方: {}", w);
-        // 3D のカメラは遠近法、2D のカメラは正面からの平行投影 (ファイルに何が書かれていても)。
+        // 3D のカメラは遠近法、2D のカメラは平行投影 (ファイルに何が書かれていても)。2D の向き (正面・横・上・回した
+        // 向き) は覚えている (2026-12-03 から。前は正面だけ)。
         state_.camera.orthographic = false;
         state_.flatCamera.orthographic = true;
-        state_.flatCamera.yaw = 0;
-        state_.flatCamera.pitch = 0;
     }
     json::Value SaveState() const override { return reflect::Save(state_, &unknowns_); }
 
@@ -597,6 +599,7 @@ private:
 
     bool OverBar(const Rect& r, const std::optional<BarLayout>& bar, float x, float y) const {
         if (previewAt_ && previewAt_->Inset(-4, -24, -4, -4).Contains(x, y)) return true;  // カメラプレビュー
+        if (turnAt_ && turnAt_->Contains(x, y)) return true;                                // 2D の向きの箱
         for (const auto& [o, at] : overlays_) {
             if (at.Contains(x, y)) return true;
         }
@@ -641,7 +644,7 @@ private:
         }
 
         // ドラッグを始める (ビューの中だけ)。ボタンを離すまで、外に出ても続く。
-        // 2D (平行投影の正面): 回さない - 右ドラッグと Alt + 左ドラッグもずらす。
+        // 2D (平行投影): 右ドラッグはずらす。Alt + 左ドラッグは回す (3D と同じ。右上の向きの箱で正面・横・上へ戻せる)。
         if (drag_ == Drag::None && hovered) {
             dragButton_ = 0;
             if (c.MousePressed(ui::Mouse::Right)) {
@@ -651,7 +654,7 @@ private:
                 drag_ = Drag::Pan;
                 dragButton_ = 2;
             } else if (c.MousePressed() && in.alt) {
-                drag_ = state_.flat ? Drag::Pan : Drag::Orbit;
+                drag_ = Drag::Orbit;
             } else if (c.MousePressed() && hot_ != gizmo::Handle::None && BeginGizmo(host, *frame, *screen, mouse)) {
                 drag_ = Drag::Gizmo;
             } else if (c.MousePressed()) {
@@ -916,14 +919,20 @@ private:
             lines_.push_back({a, col});
             lines_.push_back({b, col});
         };
-        // 床 (y = 0) の格子と、真ん中を通る軸。2D (正面から) は、カメラの方を向く XY の面 (z = 0) の格子。
+        // 床 (y = 0) の格子と、真ん中を通る軸。2D は見ている向きに一番向かい合う面: 正面 (Z を見る) は XY の面 (z = 0)、
+        // 横 (X を見る) は YZ の面 (x = 0)、上から (Y を見る) は床。
         const float h = static_cast<float>(kGridHalf);
+        const Vec3 look = state_.flatCamera.Forward();
+        const int facing = !state_.flat ? 1 : std::fabs(look.y) >= std::max(std::fabs(look.x), std::fabs(look.z)) ? 1 : std::fabs(look.x) > std::fabs(look.z) ? 0 : 2;
         for (int i = -kGridHalf; i <= kGridHalf && !gameLook; ++i) {
             const float v = static_cast<float>(i);
             const ui::Color minor = i % 10 == 0 ? theme::SceneGridMajor() : theme::SceneGrid();
-            if (state_.flat) {
+            if (state_.flat && facing == 2) {
                 line({v, -h, 0}, {v, h, 0}, i == 0 ? theme::AxisY() : minor);  // Y に沿って (線 x = 0 が Y 軸)
                 line({-h, v, 0}, {h, v, 0}, i == 0 ? theme::AxisX() : minor);  // X に沿って
+            } else if (state_.flat && facing == 0) {
+                line({0, -h, v}, {0, h, v}, i == 0 ? theme::AxisY() : minor);  // Y に沿って (線 z = 0 が Y 軸)
+                line({0, v, -h}, {0, v, h}, i == 0 ? theme::AxisZ() : minor);  // Z に沿って
             } else {
                 line({v, 0, -h}, {v, 0, h}, i == 0 ? theme::AxisZ() : minor);  // Z に沿って (線 x = 0 が Z 軸)
                 line({-h, 0, v}, {h, 0, v}, i == 0 ? theme::AxisX() : minor);  // X に沿って
@@ -1356,6 +1365,52 @@ private:
     }
 
     // 選んだカメラの絵を、右下に小さく (ゲーム画面の形で)。
+    // --- 2D (平行投影) の向きの箱: 右上。正面・横 (X 軸から)・上から、と 90 度ずつ回す -------------------------
+    static std::array<std::wstring, 3> TurnLabels() { return {Tr(L"正面"), Tr(L"横 (X)"), Tr(L"上")}; }
+    std::optional<Rect> TurnBox(ui::Context& c, const Rect& r) const {
+        if (!state_.flat) return std::nullopt;
+        const auto names = TurnLabels();
+        const std::wstring_view labels[] = {names[0], names[1], names[2]};
+        const float w = std::max(w::SegmentedWidth(c, labels), 2 * kTurnButtonW + 6);
+        if (r.w < w + kToolSquare + 60 || r.h < 2 * kStripH + 40) return std::nullopt;
+        return Rect{r.Right() - w - 10, r.y + 8, w, 2 * kStripItemH + 6};
+    }
+    // 今の向きがどれか (正面 0・横 1・上 2。回して途中なら -1)。
+    int TurnPreset() const {
+        const space3d::OrbitView& v = state_.flatCamera;
+        const float yaw = std::fmod(std::fmod(v.yaw, 360.f) + 360.f, 360.f);
+        auto same = [](float a, float b) { return std::fabs(a - b) < 0.5f; };
+        if (same(v.pitch, 90)) return 2;
+        if (!same(v.pitch, 0)) return -1;
+        if (same(yaw, 0) || same(yaw, 360)) return 0;
+        return same(yaw, 90) || same(yaw, 270) ? 1 : -1;
+    }
+    void DrawTurnBox(ui::Context& c, const Rect& box) {
+        space3d::OrbitView& v = state_.flatCamera;
+        const auto names = TurnLabels();
+        const std::wstring_view labels[] = {names[0], names[1], names[2]};
+        const std::wstring tipText[] = {Tr(L"正面から見る (Z の向きに)"), Tr(L"横から見る (X 軸の向きに)"), Tr(L"上から見下ろす (地図のように)")};
+        const std::wstring_view tips[] = {tipText[0], tipText[1], tipText[2]};
+        const Rect top{box.x, box.y, box.w, kStripItemH};
+        if (const int i = w::Segmented(c, "flat_turn", top, labels, TurnPreset(), tips); i >= 0) {
+            // (上から: 今の回した向きのまま見下ろす。正面・横: 水平に)
+            const float snapped = std::round(v.yaw / 90.f) * 90.f;
+            v.yaw = i == 0 ? 0.f : i == 1 ? 90.f : snapped;
+            v.pitch = i == 2 ? 90.f : 0.f;
+            drag_ = Drag::None;
+        }
+        // 90 度ずつ回す (上からなら地図が回る。正面・横なら回り込む)。
+        const float bw = (box.w - 6) * 0.5f;
+        const Rect left{box.x, top.Bottom() + 6, bw, kStripItemH}, right{left.Right() + 6, left.y, bw, kStripItemH};
+        auto turn = [&](float degrees) {
+            v.yaw = std::round(v.yaw / 90.f) * 90.f + degrees;
+            v.yaw = std::fmod(v.yaw, 360.f);
+            drag_ = Drag::None;
+        };
+        if (w::Button(c, "flat_turn_left", left, Tr(L"⟲ 90°"))) turn(-90.f);
+        if (w::Button(c, "flat_turn_right", right, Tr(L"⟳ 90°"))) turn(90.f);
+    }
+
     std::optional<Rect> PreviewRect(const Rect& r, const game_production::SceneViewHost& host) const {
         const Placed* p = Primary(host);
         if (!p || !p->camera) return std::nullopt;
@@ -1567,7 +1622,7 @@ private:
         if (const int i = w::Segmented(c, "scene_view_mode", at[0], views, state_.flat ? 1 : 0, viewTips); i >= 0 && (i == 1) != state_.flat) {
             state_.flat = i == 1;
             drag_ = Drag::None;  // (始めていたドラッグは、前のカメラのもの)
-            log::Info("シーンビュー: {} で見ます", state_.flat ? "2D (正面からの平行投影)" : "3D (遠近法)");
+            log::Info("シーンビュー: {} で見ます", state_.flat ? "2D (平行投影)" : "3D (遠近法)");
         }
         if (const int i = w::Segmented(c, "gizmo_space", at[1], spaces, static_cast<int>(state_.space), spaceTips); i >= 0) {
             state_.space = static_cast<gizmo::Space>(i);
@@ -1638,6 +1693,7 @@ private:
     Picture main_;     // ビュー
     Picture preview_;  // 選んだカメラの絵 (最初に必要になったときに始める)
     std::optional<Rect> previewAt_;
+    std::optional<Rect> turnAt_;  // 2D の向きの箱 (右上。2D の間だけ)
     std::optional<std::vector<const SceneOverlayInfo*>> overlayInfos_;           // 寄せられた操作 (最初に集める)
     std::vector<std::pair<const SceneOverlayInfo*, Rect>> overlays_;             // ... このフレームに出すものと場所
     std::string transformType_, meshType_, cameraType_, lightType_, ambientType_;

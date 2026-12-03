@@ -332,6 +332,45 @@ void HubScreen::BeginRename(const Row& row) {
     Invalidate();
 }
 
+void HubScreen::BeginDelete(const Row& row) {
+    deleteFile_ = row.file;
+    deleteName_ = row.name;
+    deleteError_.clear();
+    modal_ = Modal::Delete;
+    Invalidate();
+}
+
+// プロジェクトをごみ箱へ: プロジェクトの名前のフォルダ (新規作成で作ったもの) ならフォルダごと、そうでなければ
+// .rmpf だけ (同じフォルダのほかの物はユーザーのもの)。ごみ箱へ入れられない場所では消さない。
+void HubScreen::RunDelete() {
+    {
+        platform::FileLock probe;
+        if (probe.Take(ProjectLockFile(deleteFile_), nullptr) == platform::FileLock::Result::HeldByOther) {
+            deleteError_ = Tr(L"このプロジェクトは別の RM Engine で開いているので、消せません。そちらを閉じてからにしてください。");
+            return;
+        }
+    }  // (消す前に手放す)
+    const bool wholeFolder = ProjectOwnsFolder(deleteFile_, WideToUtf8(deleteName_));
+    const fs::path target = wholeFolder ? deleteFile_.parent_path() : deleteFile_;
+    std::error_code ec;
+    if (fs::exists(target, ec)) {
+        std::string why;
+        bool notRecyclable = false;
+        const fs::path paths[] = {target};
+        if (!platform::MoveToRecycleBin(paths, &why, &notRecyclable)) {
+            deleteError_ = notRecyclable ? Tr(L"ごみ箱に入れられない場所 (USB メモリ・ネットワーク・ごみ箱より大きい) なので、消していません。消すならエクスプローラーで消してください。")
+                                         : TrF(L"ごみ箱へ移せませんでした: {}", Utf8ToWide(why));
+            return;
+        }
+        log::Info("プロジェクトをごみ箱へ移しました: {}", PathToUtf8(target));
+    }
+    app_.Settings().Remove(deleteFile_);
+    app_.Settings().Save();
+    if (SamePath(selected_, deleteFile_)) selected_.clear();
+    modal_ = Modal::None;
+    Refresh();
+}
+
 void HubScreen::RunRename() {
     const FileNameError ne = ValidateFileName(renameName_);
     if (ne != FileNameError::None) {
@@ -398,6 +437,7 @@ void HubScreen::OnFrame(ui::Context& c, float width, float height) {
     if (rowMenu_.open) DrawRowMenu(c);
     if (modal_ == Modal::NewProject) DrawNewProject(c);
     if (modal_ == Modal::Rename) DrawRename(c);
+    if (modal_ == Modal::Delete) DrawDelete(c);
     if (modal_ == Modal::Error) DrawError(c);
     if (modal_ == Modal::Plugin) DrawPluginPrompt(c);
     if (modal_ == Modal::Integrity) DrawIntegrity(c);
@@ -572,12 +612,14 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
     }
     w::EndScroll(c, "hub.rows", view, content);
 
-    if (!selected_.empty() && c.Focused() == 0 && (c.KeyPressed(ui::Key::Enter) || c.KeyPressed(ui::Key::F2))) {
-        const bool open = c.KeyPressed(ui::Key::Enter);
+    if (!selected_.empty() && c.Focused() == 0 && (c.KeyPressed(ui::Key::Enter) || c.KeyPressed(ui::Key::F2) || c.KeyPressed(ui::Key::Delete))) {
+        const bool open = c.KeyPressed(ui::Key::Enter), remove = c.KeyPressed(ui::Key::Delete);
         for (const auto& row : rows_) {
             if (!SamePath(row.file, selected_)) continue;
             if (open) {
                 OpenRow(row);
+            } else if (remove) {
+                if (!row.missing) BeginDelete(row);
             } else {
                 BeginRename(row);
             }
@@ -1447,6 +1489,7 @@ void HubScreen::DrawRowMenu(ui::Context& c) {
         {Tr(L"エクスプローラーで表示"), L"", !row->missing},
         {L"", L"", true, true},
         {Tr(L"一覧から外す (ファイルは消しません)")},
+        {Tr(L"削除 (ごみ箱へ)…"), L"Delete", !row->missing},
     };
     const int picked = w::MenuPopup(c, rowMenu_, items, 280);
     if (picked == 0) {
@@ -1460,6 +1503,8 @@ void HubScreen::DrawRowMenu(ui::Context& c) {
         app_.Settings().Save();
         if (SamePath(selected_, row->file)) selected_.clear();
         Refresh();
+    } else if (picked == 5) {
+        BeginDelete(*row);
     }
 }
 
@@ -1665,6 +1710,44 @@ void HubScreen::DrawRename(ui::Context& c) {
         return;
     }
     if (w::Button(c, "rn.ok", ok, Tr(L"変更"), w::ButtonKind::Primary) || c.KeyPressed(ui::Key::Enter)) RunRename();
+}
+
+void HubScreen::DrawDelete(ui::Context& c) {
+    auto& p = c.P();
+    const Rect cr = w::BeginModal(c, 600, 300, Tr(L"プロジェクトを削除"));
+    const bool wholeFolder = ProjectOwnsFolder(deleteFile_, WideToUtf8(deleteName_));
+    ui::TextStyle ts = Style(13, theme::Text);
+    ts.wrap = true;
+    ts.v = ui::VAlign::Top;
+    float y = cr.y;
+    p.Text({cr.x, y, cr.w, 44}, TrF(L"「{}」をごみ箱へ移します。ごみ箱から元に戻せます。", deleteName_), ts);
+    y += 46;
+    ui::TextStyle faint = Style(12, theme::TextDim);
+    faint.wrap = true;
+    faint.v = ui::VAlign::Top;
+    if (wholeFolder) {
+        p.Text({cr.x, y, cr.w, 40}, TrF(L"フォルダごと (アセット・シーン・スクリプトも全部): {}", deleteFile_.parent_path().native()), faint);
+    } else {
+        p.Text({cr.x, y, cr.w, 40},
+               TrF(L"ファイル {} だけ (プロジェクトの名前のフォルダではないので、同じフォルダのほかの物は残します): {}", deleteFile_.filename().native(),
+                   deleteFile_.parent_path().native()),
+               faint);
+    }
+    y += 50;
+    if (!deleteError_.empty()) {
+        ui::TextStyle es = Style(12, theme::Danger);
+        es.wrap = true;
+        es.v = ui::VAlign::Top;
+        p.Text({cr.x, y, cr.w, cr.Bottom() - 44 - y}, deleteError_, es);
+    }
+    const Rect ok{cr.Right() - 160, cr.Bottom() - 36, 160, 36};
+    const Rect cancel{ok.x - 12 - 110, ok.y, 110, 36};
+    if (w::Button(c, "del.cancel", cancel, Tr(L"キャンセル")) || c.KeyPressed(ui::Key::Escape)) {
+        modal_ = Modal::None;
+        return;
+    }
+    // (Enter では消さない: ボタンを押したときだけ)
+    if (w::Button(c, "del.ok", ok, Tr(L"ごみ箱へ移す"), w::ButtonKind::Primary)) RunDelete();
 }
 
 void HubScreen::DrawError(ui::Context& c) {
