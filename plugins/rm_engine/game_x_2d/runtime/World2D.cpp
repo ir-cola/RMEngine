@@ -19,6 +19,8 @@ std::vector<Placed2D> PlaceScene(const game_production::Scene& scene, const Imag
         int order = 0;
     };
     std::unordered_map<int, Parent> parents;  // 親は TreeOrder で子より先に来る
+    parents.reserve(scene.Entities().size());  // (毎フレーム、物の数だけ足す: 途中で作り直さない)
+    out.reserve(scene.Entities().size());
     size_t index = 0;
     for (const auto& t : scene.TreeOrder()) {
         const auto& e = *t.entity;

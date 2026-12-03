@@ -41,9 +41,8 @@ bool NeedsRestart(const AudioSource& was, const AudioSource& now) {
 
 }  // namespace
 
-AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std::make_unique<audio::AudioEngine>(host.silent)) {
-    if (!host.silent && !engine_->HasDevice()) Tell(1, "音: 音の出る機器が見つからないので、音は鳴りません (ゲームはそのまま動きます)");
-}
+// (音を出す装置はエンジンのスレッドが開く。無かったときの知らせは、エンジンの知らせとして Frame で届く)
+AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std::make_unique<audio::AudioEngine>(host.silent)) {}
 
 AudioService::~AudioService() { engine_.reset(); }  // (すべての声が止まり、デバイスが閉じる)
 

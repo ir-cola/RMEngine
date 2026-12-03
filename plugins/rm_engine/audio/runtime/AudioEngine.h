@@ -70,6 +70,7 @@ public:
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;
 
+    // 音を出す装置を使えているか。装置はエンジンのスレッドが開くので、作ってすぐ (数十 ms) は false。
     bool HasDevice() const;
 
     VoiceId Play(const SoundSource& sound, const PlayParams& params);

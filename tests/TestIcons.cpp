@@ -58,3 +58,17 @@ RM_TEST(Icons_EveryPictureIsInTheAtlas) {
     // 色付きの絵は警告とエラーとボーン (ほかは白 1 色でテーマの色で塗る)。
     CHECK(a->Find("Warning")->color && a->Find("Error")->color && !a->Find("Camera")->color && !a->Find("Folder")->color);
 }
+
+// 白 1 色の絵を色で塗る (効果の色の行列と同じ式): 形 (アルファ) だけが残り、色は c、アルファに c.a が掛かる。
+RM_TEST(Icons_TintKeepsShapeOnly) {
+    // 先に掛けた BGRA: 不透明な白・半分の白・透明・(白でない) 不透明な赤
+    const std::vector<uint8_t> in{255, 255, 255, 255, 128, 128, 128, 128, 0, 0, 0, 0, 0, 0, 255, 255};
+    const std::vector<uint8_t> out = TintPixels(in, ui::Color{1.f, 0.5f, 0.f, 1.f});
+    CHECK(out.size() == in.size());
+    CHECK((out[0] == 0 && out[1] == 128 && out[2] == 255 && out[3] == 255));  // B G R A
+    CHECK((out[4] == 0 && out[5] == 64 && out[6] == 128 && out[7] == 128));
+    CHECK((out[8] == 0 && out[9] == 0 && out[10] == 0 && out[11] == 0));
+    CHECK((out[12] == 0 && out[13] == 128 && out[14] == 255 && out[15] == 255));  // (元の色は使わない)
+    const std::vector<uint8_t> faint = TintPixels(in, ui::Color{1.f, 1.f, 1.f, 0.5f});
+    CHECK((faint[0] == 128 && faint[3] == 128));  // アルファに c.a が掛かる (先に掛けた色も)
+}

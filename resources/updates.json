@@ -3,6 +3,38 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.83",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "物が多いシーンの Play を軽くしました: 使っていない部品のシステムはシーンをなめない・親子の並びを速く組む (物が 2000 個でシステムの時間が約半分)",
+          "en": "Play is lighter in scenes with many objects: systems whose components are not used no longer scan the scene, and the parent-child order is built faster (about half the system time with 2000 objects)"
+        },
+        {
+          "ja": "2D: 画面の外にあるスプライトは描かないようにしました (見た目は同じ。物が 2000 個で 2D の描画が約 1.5 ms → 0.1 ms)",
+          "en": "2D: sprites outside the screen are no longer drawn (nothing looks different; with 2000 objects, 2D drawing went from about 1.5 ms to 0.1 ms)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.82",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "エディターの画面を描く時間を約半分にしました (文字の並べ方・角の丸い四角・色を付けた印を覚えておき、毎フレーム作り直さない)。見た目は変わりません",
+          "en": "Drawing the editor now takes about half the time (text layouts, rounded boxes and tinted icons are kept instead of being rebuilt every frame). Nothing looks different"
+        },
+        {
+          "ja": "ゲームの UI の文字も、変わらない間は並べ直さないようにして軽くしました",
+          "en": "Game UI text is no longer laid out again while it stays the same, so it draws faster"
+        },
+        {
+          "ja": "Play を始めた瞬間の約 30 ms の止まりを無くしました (音の装置を裏のスレッドで開く)",
+          "en": "Removed the roughly 30 ms hitch when Play starts (the sound device now opens on a background thread)"
+        }
+      ]
+    },
+    {
       "version": "0.0.81",
       "date": "2026-12-04",
       "items": [

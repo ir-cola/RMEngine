@@ -94,6 +94,7 @@ struct SystemInfo {
 
 // `type` の部品すべて。動くエンティティのもの (そのエンティティも親もすべて 有効)。階層の順で。
 // その型を複数持つエンティティは、それぞれを順に返す。プラグインが無い部品は返さない。
+// 見るのは、始めたときにその型を持っていたエンティティ (fn が途中でほかのエンティティに足した物は次の回から)。
 void ForEachComponent(Scene& scene, std::string_view type, const std::function<void(SceneEntity&, Component&)>& fn);
 
 // プラグインが渡したシステム (そのランタイムの部分)。渡された順。ゲームが動かすのはこれ

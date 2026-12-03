@@ -105,6 +105,22 @@ RM_TEST(Space2d_DrawOrder_BackToFront) {
     CHECK(out == want);
 }
 
+RM_TEST(Space2d_BoxOnScreen_SkipsOnlyWhatIsOutside) {
+    const ScreenRect r{100, 50, 400, 300};
+    CHECK(BoxOnScreen(Translation({150, 100}), {10, 10}, r));   // 中
+    CHECK(BoxOnScreen(Translation({95, 45}), {10, 10}, r));     // 角に掛かる
+    CHECK(BoxOnScreen(Translation({90, 100}), {9, 10}, r));     // 縁のすぐ外 (ぼかしの分は描く)
+    CHECK(!BoxOnScreen(Translation({80, 100}), {10, 10}, r));   // 左の外
+    CHECK(!BoxOnScreen(Translation({150, 360}), {10, 10}, r));  // 下の外
+    CHECK(BoxOnScreen(Translation({0, 0}), {1000, 1000}, r));   // 全部を覆う
+    // 回した箱: 外接する四角で見る。
+    CHECK(BoxOnScreen(Translation({95, 200}) * Rotation(45), {10, 10}, r));
+    CHECK(!BoxOnScreen(Translation({80, 200}) * Rotation(45), {10, 10}, r));
+    // 裏返し (Y が下向きの画面の行列) でも同じ。
+    CHECK(BoxOnScreen(Mat3{1, 0, 0, -1, 150, 100}, {10, 10}, r));
+    CHECK(!BoxOnScreen(Mat3{1, 0, 0, -1, 150, 40}, {10, 10}, r));
+}
+
 RM_TEST(Space2d_Camera_ScreenAndBack) {
     Camera2D cam;
     cam.center = {2, 1};
