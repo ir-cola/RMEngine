@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.80",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 3): 地形を歩けるようになりました。キャラクターが起伏を歩き、物が坂を転がり、穴に落ちます。光線も地形に当たります (書き出したゲームでも)",
+          "en": "3D terrain (stage 3): terrain is now walkable. Characters walk over hills, objects roll down slopes and fall through holes, and raycasts hit the terrain (also in exported games)"
+        },
+        {
+          "ja": "天候: 雨か雪か・積もるかを、カメラの高さではなく地面の高さで決めるようになりました (山の上だけ雪、谷は雨)",
+          "en": "Weather: rain vs snow and accumulation are now decided at the ground's height instead of the camera's (snow on the peaks, rain in the valleys)"
+        },
+        {
+          "ja": "スクリプト: RMTerrain.h (GroundAt / HeightAt) で地面の高さと向きを聞けます。見本「地形の見本」にキャラクターと転がる物を足しました",
+          "en": "Scripts: RMTerrain.h (GroundAt / HeightAt) gives the ground's height and normal. The 「地形の見本」 template now has a character and rolling objects"
+        }
+      ]
+    },
+    {
       "version": "0.0.79",
       "date": "2026-12-04",
       "items": [

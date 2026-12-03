@@ -8,7 +8,7 @@
     "terrain"
   ],
   "name": "地形の見本",
-  "description": "起伏のある地形 (512 m 四方)・カメラ・光が置いてある 3D のゲーム。シーンの「天候」で雪にすると、地形に積もります。",
+  "description": "起伏のある地形 (512 m 四方) の上を、矢印か WASD でキャラクターが歩き (Space で跳ぶ)、球と箱が転がる 3D のゲーム (スクリプト TerrainWalker・物理)。シーンの「天候」で雪にすると、地形に積もります。",
   "order": 30,
   "plugins": [
     {
@@ -22,6 +22,10 @@
     {
       "author": "rm_engine",
       "name": "terrain"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
     }
   ],
   "open": {

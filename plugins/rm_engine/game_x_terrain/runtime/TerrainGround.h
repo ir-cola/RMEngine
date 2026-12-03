@@ -1,0 +1,41 @@
+#pragma once
+// ゲーム制作 × 地形 - シーンに置いた地形 (有効な部品「地形」) と、その地面の高さと向き (docs/TERRAIN.md 5-6・8 章)。
+// 口 `rm_engine.game_x_3d.ground` の答え (AnswerGround)・スクリプトの RMTerrain.h (ScriptTerrain.cpp)・地形 × 物理の高さの
+// 格子 (terrain_x_physics) が、ここの同じ集め方で地形を見る (描く TerrainDraw と同じ置き場 Terrains() の地形)。
+//
+//   置く場所   エンティティのワールドの位置 = 地形の角 (点 0, 0)。回転と大きさは使わない (TerrainRenderer.h)
+//   地面       地形の三角形 (描く三角形と同じ分け方: terrain::HeightAt / NormalAt)。地形の外・穴: 無い
+//   重なり     いくつもの地形が同じ (x, z) に答えるときは、一番高い地面 (口 ground の決まりと同じ)
+// 置き場はエディターのビューが読んだ物をそのまま使う (読み直さない: recheck = false)。まだ無ければ `read` で読む。
+// UI のスレッドだけ (置き場と同じ)。
+
+#include "base/Math.h"
+#include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_x_3d/runtime/Ground.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
+
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace rm::game_x_terrain {
+
+struct PlacedTerrain {
+    int entity = 0;
+    Vec3 origin{0, 0, 0};                // 地形の角 (点 0, 0) のワールドの場所
+    const StoredTerrain* stored = nullptr;  // 置き場の地形 (次に置き場を使うまで)
+};
+
+// アセットを読む方法 -> 置き場の読み方 (書き出したゲーム: .rmpak のバイト列。エディターの Play: ファイル)。読めない
+// (null): 空の読み方。
+TerrainStore::Reader ReaderOf(const game_production::AssetAccess* assets);
+// シーンの有効な部品「地形」(Transform のある物) と、その地形。読めない地形は入れない。`read` が空: 置き場に読んである物だけ。
+std::vector<PlacedTerrain> PlacedTerrains(const game_production::Scene& scene, const TerrainStore::Reader& read);
+// ワールドの (x, z) の地面 (一番高い物)。どれにも無い: nullopt。
+std::optional<game_x_3d::GroundHere> TerrainGroundAt(std::span<const PlacedTerrain> terrains, float x, float z);
+// 口 ground の答え (GroundInfo::at)。
+void AnswerGround(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::span<const Vec2> xz,
+                  std::span<std::optional<game_x_3d::GroundHere>> out);
+
+}  // namespace rm::game_x_terrain

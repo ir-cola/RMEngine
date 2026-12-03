@@ -334,6 +334,9 @@ RM_TEST(Template_ThePlugins) {
     // ナビの見本はナビゲーションと、そのつなぎ (ゲーム制作 × ナビゲーション) を持ってくる。
     const auto nav = TemplatePlugins(tree, tree.Find({"game", "3d", "navigation"}));
     CHECK(Has(nav, "navigation") && Has(nav, "game_x_navigation") && Has(nav, "space3d"));
+    // 地形の見本は地形と物理を持ってくる (つなぎ 地形 × 物理 は入れるときに一緒に来る)。
+    const auto terrainSample = TemplatePlugins(tree, tree.Find({"game", "3d", "terrain"}));
+    CHECK(Has(terrainSample, "terrain") && Has(terrainSample, "physics") && Has(terrainSample, "space3d"));
     // 地形の見本は地形と、そのつなぎ (ゲーム制作 × 地形。ゲーム制作 × 3D はその前提として入る) を持ってくる。
     const auto ground = TemplatePlugins(tree, tree.Find({"game", "3d", "terrain"}));
     CHECK(Has(ground, "terrain"));

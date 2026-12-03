@@ -294,6 +294,14 @@
     </ClCompile>
     <ClCompile Include="TestTilemap.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
+    <ClCompile Include="TestTerrainPhysics.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Ground.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\TerrainGround.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\ScriptTerrain.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain_x_physics\runtime\TerrainShapes.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)terrain_x_physics\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\TerrainDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_terrain\</ObjectFileName>

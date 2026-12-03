@@ -1,11 +1,84 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 4,
+  "nextId": 8,
   "entities": [
     {
-      "id": 1,
+      "id": 5,
       "parent": 0,
+      "name": "キャラクター",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              -55
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {}
+        },
+        {
+          "type": "TerrainWalker",
+          "data": {
+            "speed": 6,
+            "jump": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.9,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.6,
+              1.8,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "parent": 5,
       "name": "カメラ",
       "active": true,
       "components": [
@@ -14,12 +87,12 @@
           "data": {
             "position": [
               0,
-              30,
-              -90
+              4,
+              -10
             ],
             "rotation": [
-              14,
-              10,
+              15,
+              0,
               0
             ],
             "scale": [
@@ -100,6 +173,97 @@
           "data": {
             "terrain": "4c7d2e1f9a8b4f3e8d6c5b4a39281706",
             "castShadows": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "球",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              10,
+              8,
+              -50
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Sphere",
+            "radius": 0.5
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -6,
+              6,
+              -45
+            ],
+            "rotation": [
+              20,
+              30,
+              10
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic"
           }
         }
       ]

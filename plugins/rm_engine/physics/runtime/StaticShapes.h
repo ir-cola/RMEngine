@@ -1,6 +1,6 @@
 #pragma once
 // 物理 - 口 `rm_engine.physics.static_shapes`: エンティティの部品でない、ほかのプラグインが作る動かない形
-// (タイルマップの区画の当たり。後で地形の高さの格子と木のカプセル: docs/TERRAIN.md 3 章・5-5)。
+// (タイルマップの区画の当たり・地形の区画の高さの格子。後で木のカプセル: docs/TERRAIN.md 3 章・5-5)。
 // 物理はタイルも地形も知らない: 持ち主 (エンティティ)・鍵 (区画など)・版・形だけを受け取る。
 //
 //   // つなぎの runtime/Register.cpp で:
@@ -10,7 +10,8 @@
 // 固定の刻みごとに (システム「物理」の Step の始め)、物理はワールドごとに 1 つ作った StaticShapeSource に
 // 今の形を尋ねる。持ち主・鍵ごとに動かない物体 1 つ (形は寄せ集め: StaticCompoundShape) を作り、
 // 版が変わったときだけ作り直す。答えに無くなった物は消す。物体は持ち主の場所と向き (Transform 2D / 3D の
-// ワールド) に置き、形は持ち主の大きさを掛けて作る。当たった相手 (OnHit の other・光線) は持ち主。
+// ワールド) に置き、形は持ち主の大きさを掛けて作る (StaticOwner::positionOnly: 場所だけ。地形)。当たった相手
+// (OnHit の other・光線) は持ち主。形が 1 つだけの物体は寄せ集めにしない (高さの格子をそのまま物体の形に)。
 // 物体はつなぎ目の引っかかりを減らす (Jolt の mEnhancedInternalEdgeRemoval)。すり抜け床 (oneWay)・表面の速さ
 // (コンベアー)・触れた知らせ (report) もここで (形 = 物体 1 つごと)。
 
@@ -32,16 +33,39 @@ struct StaticBox2D {
     Vec2 min, max;
 };
 
-// 形の中身。種類ごとの並び (今は 2D の箱と凸の多角形。地形の段階で 高さの格子・カプセル を足す)。
+// 高さの格子 (3D。地形の区画): 正方形の `samples` x `samples` 点。点 (i, j) は持ち主の中の
+// offset + (i x cell, heights[j x samples + i], j x cell) (i が +X、j が +Z)。マス (i, j) は点 (i, j) と
+// (i + 1, j + 1) を結ぶ対角線で 2 つの三角形に分ける (Jolt の HeightFieldShape の分け方)。穴の点を角に持つ
+// 三角形は無い。Jolt は高さを縮めて持つ (ずれは `maxError` m 以下になるように細かさを選ぶ)。
+struct StaticHeightGrid {
+    int samples = 0;             // 1 辺の点の数 (2 以上)
+    float cell = 1.f;            // 点と点の間 (m)
+    Vec3 offset{0, 0, 0};        // 点 (0, 0) の場所 (持ち主の中)
+    std::vector<float> heights;  // samples x samples。行が j (j の小さい行から)
+    std::vector<uint8_t> holes;  // 同じ並びの穴 (0 以外: 穴)。空: 穴なし
+    // マスごとの材質の番号 ((samples - 1) x (samples - 1)、0〜255)。空: 全部 0。光線の当たり (PhysicsWorld::RayHit::material) で分かる。
+    std::vector<uint8_t> materials;
+    float maxError = 0.01f;      // 高さを縮めたときのずれの上限 (m)
+};
+
+// 立ったカプセル (3D。後で木の幹): 真ん中・円柱の部分の半分の高さ・半径 (持ち主の中)。
+struct StaticCapsule {
+    Vec3 center{0, 0, 0};
+    float halfHeight = 0.5f, radius = 0.5f;
+};
+
+// 形の中身。種類ごとの並び (2D の箱と凸の多角形・3D の高さの格子とカプセル)。
 struct StaticGeometry {
     std::vector<StaticBox2D> boxes2D;
     std::vector<std::vector<Vec2>> polygons2D;  // 凸 (3 点以上)
+    std::vector<StaticHeightGrid> heightGrids;
+    std::vector<StaticCapsule> capsules;
     float friction = 0.5f;
     float bounciness = 0.f;
     bool oneWay = false;           // 持ち主の上 (+Y) からだけ当たる (すり抜け床)
     Vec2 surfaceVelocity{0, 0};    // 表面の速さ (持ち主の平面の中。ベルトコンベアー)
     bool report = false;           // 触れ始めを PhysicsWorld::StaticContacts で知らせる (仕掛け)
-    bool Empty() const { return boxes2D.empty() && polygons2D.empty(); }
+    bool Empty() const { return boxes2D.empty() && polygons2D.empty() && heightGrids.empty() && capsules.empty(); }
 };
 
 // `report` の形に、このステップで触れ始めた物 (仕掛けを働かせる側が読む)。
@@ -64,6 +88,8 @@ struct StaticPiece {
 
 struct StaticOwner {
     int entity = 0;  // この場所 (ワールドの行列) に置く。当たった相手もこれ
+    // 持ち主の場所だけを使う (向きと大きさは使わない: 地形は軸にそろえて置く。docs/TERRAIN.md 4-1)。
+    bool positionOnly = false;
     std::vector<StaticPiece> pieces;
 };
 

@@ -2,16 +2,26 @@
 
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_x_3d/runtime/Ground.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/weather/runtime/Weather.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <vector>
 
 namespace rm::weather_x_climate {
 
 namespace {
+
+// 1 点の降り方 (その場所の気温・湿り気と、流れてきた雲・雨雲)。
+weather::WeatherPlace PlaceHere(const climate::ClimateField& field, Vec2 drift, Vec3 at) {
+    climate::ClimateHere here = field.At(at);
+    DriftedClouds(field, {at.x, at.z}, drift, here);
+    return PlaceOf(here);
+}
 
 // 天候の口: カメラのまわりの格子の降り方 (気候のエリアは 1 回だけ集める)。
 void Grid(const game_production::Scene& scene, Vec3 center, float step, int count, weather::WeatherPlace* out) {
@@ -22,9 +32,7 @@ void Grid(const game_production::Scene& scene, Vec3 center, float step, int coun
     for (int z = 0; z < count; ++z) {
         for (int x = 0; x < count; ++x) {
             const Vec3 at{center.x + (static_cast<float>(x) - half) * step, center.y, center.z + (static_cast<float>(z) - half) * step};
-            climate::ClimateHere here = field.At(at);
-            DriftedClouds(field, {at.x, at.z}, drift, here);
-            out[z * count + x] = PlaceOf(here);
+            out[z * count + x] = PlaceHere(field, drift, at);
         }
     }
 }
@@ -36,6 +44,34 @@ void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds&
 }
 
 const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds};
+
+// 濡れと積雪の地図のマス (Weather::placeCells)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) がいれば、マスの
+// 真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。答える者がいない・地面の無いマスは、今までどおり
+// カメラの高さ (PlaceCellsFor と同じ)。
+void PlaceCells(weather::Weather& w, const game_production::SystemContext& ctx, Vec3 eye) {
+    if (!game_x_3d::HasGround(ctx.registry)) {
+        weather::PlaceCellsFor(w, ctx.scene, eye, kPlace);
+        return;
+    }
+    constexpr int n = weather::kWetMapCells;
+    weather::WetMapFirst(eye, w.placeFirstX, w.placeFirstZ);
+    std::vector<Vec2> xz(size_t{n} * n);
+    for (int z = 0; z < n; ++z) {
+        for (int x = 0; x < n; ++x) {
+            xz[static_cast<size_t>(z) * n + x] = {(static_cast<float>(w.placeFirstX + x) + 0.5f) * weather::kWetMapCell,
+                                                  (static_cast<float>(w.placeFirstZ + z) + 0.5f) * weather::kWetMapCell};
+        }
+    }
+    std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
+    game_x_3d::GroundAt(ctx.registry, ctx.scene, ctx.assets, xz, ground);
+    const climate::ClimateField field(ctx.scene);
+    const Vec2 drift = CloudDriftOf(ctx.scene);
+    const float cameraY = std::isfinite(eye.y) ? eye.y : 0.f;
+    w.placeCells.assign(xz.size(), weather::WeatherPlace{});
+    for (size_t i = 0; i < xz.size(); ++i) {
+        w.placeCells[i] = PlaceHere(field, drift, {xz[i].x, ground[i] ? ground[i]->height : cameraY, xz[i].y});
+    }
+}
 
 // システム: Play の間、ゲームのカメラのいる所の降り方を、天候の今の天候に (天候のシステムの前)。
 // カメラのまわりの地図のマスごとの降り方も (天候が場所ごとの濡れと積雪を進める)。
@@ -53,7 +89,7 @@ void RunPlace(game_production::SystemContext& ctx) {
     climate::ClimateHere here = field.At(at);
     DriftedClouds(field, {at.x, at.z}, {w->driftX, w->driftZ}, here);
     Approach(w->placeSnow, w->placeMore, w->placeLocal, PlaceOf(here), dt);
-    weather::PlaceCellsFor(*w, ctx.scene, at, kPlace);
+    PlaceCells(*w, ctx, at);
     if (field.HasClouds()) {
         ApproachClouds(w->placeClouds, w->placeCloudShare, here.cloudWeight, here.cloudAmount, dt);
     } else {

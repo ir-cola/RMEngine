@@ -109,6 +109,13 @@ StoredTerrain* TerrainStore::Get(const AssetRef& ref, const Reader& read, const 
     return &s;
 }
 
+StoredTerrain* TerrainStore::Loaded(const AssetRef& ref) {
+    const auto it = entries_.find(ref.guid);
+    if (it == entries_.end() || !it->second->loaded || !it->second->ok) return nullptr;
+    it->second->usedAt = now_;
+    return it->second.get();
+}
+
 bool TerrainStore::Adopt(const AssetRef& ref, std::string_view bytes, std::string* error) {
     if (ref.Empty()) return false;
     auto& slot = entries_[ref.guid];

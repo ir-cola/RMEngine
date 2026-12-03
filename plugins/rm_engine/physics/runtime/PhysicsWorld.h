@@ -7,7 +7,7 @@
 //   固定ステップごと (システム 物理、SystemPhase::Fixed - スクリプトの Tick のあと):
 //     1 部品の通りに物体を作る (作る、変わったら作り直す、エンティティ / 部品 / 有効 が無くなれば消す);
 //       スクリプトが Transform を置いたなら、物体もそこへ行く。ほかのプラグインの動かない形 (口
-//       static_shapes: タイルマップの区画) も、版の変わった物だけ作り直す (StaticShapes.h)
+//       static_shapes: タイルマップの区画・地形の区画の高さの格子) も、版の変わった物だけ作り直す (StaticShapes.h)
 //     2 ゲーム設定の 物理の刻み で、ゲーム設定の 重力 を使って Jolt が進む
 //     3 物体が動いた先を Transform に書き戻す (動く 物体、キャラクター)
 //     4 触れた / 離れたもの: スクリプトへ HookCall (OnHit / OnTriggerEnter / OnTriggerExit)
@@ -50,6 +50,7 @@ public:
         int entity = 0;
         Vec3 point{0, 0, 0}, normal{0, 0, 0};
         float distance = 0;
+        int material = -1;  // 高さの格子のマスの材質の番号 (StaticHeightGrid::materials)。ほかの形・材質の無い格子: -1
     };
     // `origin` から `direction` の向きへ、最大 `maxDistance` の距離までのレイが最初に当たるもの
     // (トリガーは除く)。キャラクターにも当たる (その物体に)。`ignoreEntity` (0 以外) のエンティティの物体には当たらない

@@ -34,6 +34,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
@@ -173,6 +174,62 @@ struct Fingerprint {
 };
 
 uint32_t Key(JPH::BodyID id) { return id.GetIndexAndSequenceNumber(); }
+
+// 高さの格子のマスの材質 (StaticHeightGrid::materials の番号 0〜255): 番号ごとに 1 つの Jolt の材質。光線が当たった
+// 材質から番号に戻す (PhysicsWorld::RayHit::material)。プログラムが終わるまで生かしておく (Jolt と同じ)。
+const JPH::PhysicsMaterialList& GridMaterials() {
+    static const JPH::PhysicsMaterialList* list = [] {
+        auto* l = new JPH::PhysicsMaterialList();
+        for (int i = 0; i < 256; ++i) l->push_back(new JPH::PhysicsMaterial());
+        return l;
+    }();
+    return *list;
+}
+
+int GridMaterialIndex(const JPH::PhysicsMaterial* m) {
+    const JPH::PhysicsMaterialList& list = GridMaterials();
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == m) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// 高さの格子 -> Jolt の HeightFieldShape (持ち主の大きさ `scale` を掛ける)。点の数はブロック (4 点。小さい格子は 2 点) の
+// 倍数に Jolt が切り上げる (65 -> 68): 足された点は Jolt が「当たり無し」で埋めるので、格子の外に三角形は増えない
+// (tests/TestTerrainPhysics.cpp が端の区画の縁で確かめる)。全部が穴・数が合わない: null。
+JPH::RefConst<JPH::Shape> HeightGridShape(const StaticHeightGrid& g, Vec3 scale) {
+    const int n = g.samples;
+    if (n < 3 || g.heights.size() != static_cast<size_t>(n) * static_cast<size_t>(n)) return nullptr;
+    const bool holes = g.holes.size() == g.heights.size();
+    JPH::HeightFieldShapeSettings s;
+    s.mOffset = JPH::Vec3(g.offset.x * scale.x, g.offset.y * scale.y, g.offset.z * scale.z);
+    s.mScale = JPH::Vec3(g.cell * std::fabs(scale.x), std::fabs(scale.y), g.cell * std::fabs(scale.z));
+    s.mSampleCount = static_cast<JPH::uint32>(n);
+    s.mBlockSize = n > 8 ? 4 : 2;  // (ブロックが 2 つ以上要る: 点 3 つから)
+    s.mHeightSamples.resize(g.heights.size());
+    bool any = false;
+    for (size_t i = 0; i < g.heights.size(); ++i) {
+        const bool hole = (holes && g.holes[i] != 0) || !std::isfinite(g.heights[i]);
+        s.mHeightSamples[i] = hole ? JPH::HeightFieldShapeConstants::cNoCollisionValue : g.heights[i];
+        any = any || !hole;
+    }
+    if (!any) return nullptr;
+    const size_t cells = static_cast<size_t>(n - 1) * static_cast<size_t>(n - 1);
+    if (g.materials.size() == cells) {
+        const uint8_t most = *std::max_element(g.materials.begin(), g.materials.end());
+        s.mMaterialIndices.assign(g.materials.begin(), g.materials.end());
+        const JPH::PhysicsMaterialList& all = GridMaterials();
+        s.mMaterials.assign(all.begin(), all.begin() + most + 1);
+    }
+    // 高さを縮めたときのずれを maxError m 以下に (Jolt の数は格子の中の値: 大きさ Y で割る)。
+    s.mBitsPerSample = s.CalculateBitsPerSampleForError(std::max(g.maxError, 1e-5f) / std::max(std::fabs(scale.y), 1e-6f));
+    const JPH::ShapeSettings::ShapeResult made = s.Create();
+    if (made.HasError()) {
+        log::Warn("物理: 高さの格子を作れません: {}", made.GetError().c_str());
+        return nullptr;
+    }
+    return made.Get();
+}
 
 // 特別な動かない形 (口 static_shapes: すり抜け床・コンベアー・知らせ)。ステップの外でだけ書き換える。
 struct Surface {
@@ -767,16 +824,14 @@ struct PhysicsWorld::Impl {
         statics.erase(it);
     }
 
-    // 形の中身を、持ち主の大きさ `scale` を掛けた Jolt の形の寄せ集めに (何も無い: null)。
+    // 形の中身を、持ち主の大きさ `scale` を掛けた Jolt の形の寄せ集めに (形が 1 つ: そのまま。何も無い: null)。
     static JPH::RefConst<JPH::Shape> StaticShapeOf(const StaticGeometry& g, Vec3 scale) {
-        JPH::StaticCompoundShapeSettings parts;
-        size_t count = 0;
+        std::vector<std::pair<JPH::Vec3, JPH::RefConst<JPH::Shape>>> parts;  // (場所, 形)
         for (const StaticBox2D& b : g.boxes2D) {
             const Vec2 lo{b.min.x * scale.x, b.min.y * scale.y}, hi{b.max.x * scale.x, b.max.y * scale.y};
             const Vec3 half{std::max(std::fabs(hi.x - lo.x) * 0.5f, 0.005f), std::max(std::fabs(hi.y - lo.y) * 0.5f, 0.005f), kPlaneHalfDepth};
             const float radius = std::min({half.x, half.y, half.z, JPH::cDefaultConvexRadius}) * 0.5f;
-            parts.AddShape(JPH::Vec3((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, 0), JPH::Quat::sIdentity(), new JPH::BoxShape(J(half), radius));
-            ++count;
+            parts.emplace_back(JPH::Vec3((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, 0), new JPH::BoxShape(J(half), radius));
         }
         for (const std::vector<Vec2>& poly : g.polygons2D) {
             if (poly.size() < 3) continue;
@@ -787,11 +842,25 @@ struct PhysicsWorld::Impl {
             }
             const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, 0.01f).Create();
             if (made.HasError()) continue;  // (つぶれた形: 当てない)
-            parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), made.Get());
-            ++count;
+            parts.emplace_back(JPH::Vec3::sZero(), made.Get());
         }
-        if (count == 0) return nullptr;
-        const JPH::ShapeSettings::ShapeResult made = parts.Create();
+        for (const StaticHeightGrid& grid : g.heightGrids) {
+            if (JPH::RefConst<JPH::Shape> s = HeightGridShape(grid, scale)) parts.emplace_back(JPH::Vec3::sZero(), s);
+        }
+        for (const StaticCapsule& c : g.capsules) {
+            const float radius = std::max(c.radius * std::max(std::fabs(scale.x), std::fabs(scale.z)), 0.005f);
+            const float half = std::max(c.halfHeight * std::fabs(scale.y), 0.f);
+            JPH::RefConst<JPH::Shape> s = half > 1e-4f ? JPH::RefConst<JPH::Shape>(new JPH::CapsuleShape(half, radius)) : JPH::RefConst<JPH::Shape>(new JPH::SphereShape(radius));
+            parts.emplace_back(JPH::Vec3(c.center.x * scale.x, c.center.y * scale.y, c.center.z * scale.z), s);
+        }
+        if (parts.empty()) return nullptr;
+        if (parts.size() == 1) {  // (寄せ集めにしない: 高さの格子をそのまま物体の形に)
+            if (parts[0].first.IsNearZero(0)) return parts[0].second;
+            return new JPH::RotatedTranslatedShape(parts[0].first, JPH::Quat::sIdentity(), parts[0].second);
+        }
+        JPH::StaticCompoundShapeSettings compound;
+        for (const auto& [at, s] : parts) compound.AddShape(at, JPH::Quat::sIdentity(), s);
+        const JPH::ShapeSettings::ShapeResult made = compound.Create();
         if (made.HasError()) {
             log::Warn("物理: ほかのプラグインの動かない形を作れません: {}", made.GetError().c_str());
             return nullptr;
@@ -817,7 +886,11 @@ struct PhysicsWorld::Impl {
         for (const StaticOwner& o : owners) {
             const auto place = placesCache.find(o.entity);
             if (place == placesCache.end()) continue;  // (場所を持たない持ち主)
-            const Pose pose = place->second.flat ? PoseOf(place->second.world2) : PoseOf(place->second.world3);
+            Pose pose = place->second.flat ? PoseOf(place->second.world2) : PoseOf(place->second.world3);
+            if (o.positionOnly) {  // (地形: 場所だけ。向きと大きさは使わない)
+                pose.turn = space3d::Mat4{};
+                pose.scale = {1, 1, 1};
+            }
             const uint64_t scale = Fingerprint().Add(pose.scale).h;
             const JPH::Quat turn = QuatOf(pose.turn);
             for (const StaticPiece& piece : o.pieces) {
@@ -872,7 +945,7 @@ struct PhysicsWorld::Impl {
             if (!it->second.seen) RemoveStatic(it);
             it = next;
         }
-        if (!toldStatics && !statics.empty()) log::Info("物理: ほかのプラグインの動かない形を {} 個作りました (タイルの区画など)", statics.size());
+        if (!toldStatics && !statics.empty()) log::Info("物理: ほかのプラグインの動かない形を {} 個作りました (タイルの区画・地形の区画など)", statics.size());
         toldStatics = toldStatics || !statics.empty();
     }
     bool toldStatics = false;  // (初めて作ったことを 1 度だけコンソールに)
@@ -1198,6 +1271,7 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 dire
         const JPH::Body& body = lock.GetBody();
         out.normal = R(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point));
         out.entity = static_cast<int>(body.GetUserData());
+        out.material = GridMaterialIndex(body.GetShape()->GetMaterial(hit.mSubShapeID2));
     }
     if (const auto o = w.owner.find(Key(hit.mBodyID)); o != w.owner.end()) out.entity = o->second;
     return out;

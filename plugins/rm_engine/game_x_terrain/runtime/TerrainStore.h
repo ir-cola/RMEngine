@@ -57,6 +57,8 @@ public:
     // `ref` の今の地形 (初めてなら `read` で読む)。`recheck`: エディター - kLookSeconds ごとに (`force`: 今すぐ) 中身の印を
     // 比べて、違えば読み直す。null: 見つからない・読めない (コンソールにそのわけを 1 度だけ。`name` はその名前)。
     StoredTerrain* Get(const AssetRef& ref, const Reader& read, const Namer& name, double now, bool recheck, bool force = false);
+    // もう読んである `ref` の地形 (読まない。無い・読めなかった: null)。読み方の無い所 (アセットを読めない聞き手) が使う。
+    StoredTerrain* Loaded(const AssetRef& ref);
     // 中身ごと替える (区画を足す・高さの範囲を変える と、その Undo / Redo)。読めない: false と *error。
     bool Adopt(const AssetRef& ref, std::string_view bytes, std::string* error);
     // 今の中身を .rmterrain の JSON に (変わっていない区画の base64 は前に作った物)。その印を覚える。
