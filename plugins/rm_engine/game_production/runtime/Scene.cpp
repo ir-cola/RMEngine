@@ -150,29 +150,36 @@ bool Scene::IsUnder(int id, int ancestor) const {
 }
 
 std::vector<TreeEntry> Scene::TreeOrder() const {
-    std::unordered_map<int, std::vector<size_t>> children;  // 親の id -> 添字の並び (順番どおり)
-    for (size_t i = 0; i < entities_.size(); ++i) children[entities_[i].data.parent].push_back(i);
+    // 子の並びを添字の配列で持つ: first[親の添字] = 最初の子、next[子] = 次の兄弟 (順番どおり)。
+    // first[n] は一番上。システムが毎フレーム何度も呼ぶので、ハッシュ表を作らない (2026-12-03)。
+    // 親が見つからないエンティティは木に出ない (どこからも届かない)。
+    const size_t n = entities_.size();
+    std::vector<size_t> first(n + 1, npos);
+    std::vector<size_t> next(n, npos);
+    for (size_t i = n; i-- > 0;) {
+        const int parent = entities_[i].data.parent;
+        const size_t p = parent == 0 ? n : IndexOf(parent);
+        if (p == npos) continue;
+        next[i] = first[p];
+        first[p] = i;
+    }
     std::vector<TreeEntry> out;
-    out.reserve(entities_.size());
+    out.reserve(n);
     struct Frame {
         size_t index;
         int depth;
-        bool active;
+        bool parentActive;
     };
     std::vector<Frame> stack;
-    auto pushChildren = [&](int parent, int depth, bool active) {
-        const auto it = children.find(parent);
-        if (it == children.end()) return;
-        for (size_t k = it->second.size(); k-- > 0;) stack.push_back({it->second[k], depth, active});
-    };
-    pushChildren(0, 0, true);
+    if (first[n] != npos) stack.push_back({first[n], 0, true});
     while (!stack.empty()) {
         const Frame f = stack.back();
         stack.pop_back();
         const SceneEntity& e = entities_[f.index];
-        const bool active = f.active && e.data.active;
+        const bool active = f.parentActive && e.data.active;
         out.push_back({&e, f.depth, active});
-        pushChildren(e.data.id, f.depth + 1, active);
+        if (next[f.index] != npos) stack.push_back({next[f.index], f.depth, f.parentActive});  // (子の後に)
+        if (first[f.index] != npos) stack.push_back({first[f.index], f.depth + 1, active});    // 子を先に
     }
     return out;
 }

@@ -1002,6 +1002,18 @@ public:
         }
         return b;
     }();
+    // プロファイラの木を「計測:」の行に (0.05 ms より短い物と、深すぎる物は出さない)。
+    static void LogTree(const profile::Tree& tree, std::string_view head) {
+        std::function<void(int)> line = [&](int i) {
+            const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
+            if (n.ms < 0.05f || n.depth > 6) return;
+            log::Info("計測: {}{}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", head, std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms,
+                      n.selfMs, n.calls);
+            for (const int ch : n.children) line(ch);
+        };
+        for (const int r : tree.roots) line(r);
+    }
+
     void BenchTick(ui::Context& c) {
         constexpr int kWarm = 60;
         c.RequestAnimation();
@@ -1024,6 +1036,15 @@ public:
                 first += std::format("{}{:.1f}", first.empty() ? "" : " ", f.intervalMs);
             }
             log::Info("計測: Play を始めた直後のコマの間 (ms): {}", first);
+            // その中で一番長いコマの内訳 (ときどき長くなるコマを探す)。
+            const profile::Frame* longest = nullptr;
+            for (const profile::Frame& f : profile::History()) {
+                if (!longest || f.intervalMs > longest->intervalMs) longest = &f;
+            }
+            if (longest) {
+                log::Info("計測: 直後で一番長いコマ {:.1f} ms の内訳:", longest->intervalMs);
+                LogTree(profile::BuildTree(*longest), "直後 ");
+            }
             profile::Clear();
             bench_.start = platform::NowSeconds();
             bench_.playMs = 0;
@@ -1059,15 +1080,7 @@ public:
         for (const auto& [name, ms] : gpuParts) {
             log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
         }
-        const profile::Tree tree = profile::BuildTree(frames);
-        std::function<void(int)> line = [&](int i) {
-            const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
-            if (n.ms < 0.05f || n.depth > 6) return;
-            log::Info("計測: {}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms, n.selfMs,
-                      n.calls);
-            for (const int ch : n.children) line(ch);
-        };
-        for (const int r : tree.roots) line(r);
+        LogTree(profile::BuildTree(frames), "");
         bench_.frames = 0;
         StopPlay();
         PostQuitMessage(0);

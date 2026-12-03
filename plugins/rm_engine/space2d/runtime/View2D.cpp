@@ -28,6 +28,17 @@ Mat3 ScreenMatrix(const Camera2D& cam, const ScreenRect& r) {
     return screen * Rotation(-cam.rotation) * Translation(Vec2{0, 0} - cam.center);
 }
 
+bool BoxOnScreen(const Mat3& m, Vec2 size, const ScreenRect& r, float margin) {
+    const Vec2 k[4] = {TransformPoint(m, {0, 0}), TransformPoint(m, {size.x, 0}), TransformPoint(m, {size.x, size.y}), TransformPoint(m, {0, size.y})};
+    float x0 = k[0].x, x1 = k[0].x, y0 = k[0].y, y1 = k[0].y;
+    for (const Vec2& p : k) {
+        x0 = std::min(x0, p.x), x1 = std::max(x1, p.x);
+        y0 = std::min(y0, p.y), y1 = std::max(y1, p.y);
+    }
+    // (NaN: 比べると偽になるので「掛かる」に倒す: 描くかどうかは Direct2D に任せる)
+    return !(x1 < r.x - margin || x0 > r.x + r.w + margin || y1 < r.y - margin || y0 > r.y + r.h + margin);
+}
+
 void Pan(Camera2D& cam, float dx, float dy) {
     const float z = std::max(cam.zoom, 1e-6f);
     cam.center = cam.center + Rotate({-dx / z, dy / z}, cam.rotation);

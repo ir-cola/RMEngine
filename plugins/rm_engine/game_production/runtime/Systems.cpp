@@ -8,10 +8,16 @@
 namespace rm::game_production {
 
 void ForEachComponent(Scene& scene, std::string_view type, const std::function<void(SceneEntity&, Component&)>& fn) {
+    // その型を持つエンティティだけを見る。1 つも無ければ木を組まずに戻る (多くのシステムは、多くのシーンで
+    // 何もしない。2026-12-03: 物が 2000 個のシーンで、何もしないシステムが 1 つ 0.1 ms ずつかかっていた)。
+    const auto has = [&](const SceneEntity& e) {
+        return std::any_of(e.components.begin(), e.components.end(), [&](const Component& c) { return c.type == type && c.Known(); });
+    };
+    if (std::none_of(scene.Entities().begin(), scene.Entities().end(), has)) return;
     // TreeOrder が動くエンティティを返す。id で持つのは、システムがシーンのリストを変えるかもしれないから。
     std::vector<int> ids;
     for (const TreeEntry& t : scene.TreeOrder()) {
-        if (t.activeInHierarchy) ids.push_back(t.entity->data.id);
+        if (t.activeInHierarchy && has(*t.entity)) ids.push_back(t.entity->data.id);
     }
     for (const int id : ids) {
         SceneEntity* e = scene.Find(id);

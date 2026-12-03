@@ -54,6 +54,22 @@ RM_TEST(Scene_CreateAndTreeOrder) {
     CHECK(s.Find(lost)->data.parent == 0);
 }
 
+RM_TEST(Scene_TreeOrder_LostParentAndSelfParentAreOut) {
+    Scene s = Sample();
+    const int lost = s.Create("lost");
+    const int self = s.Create("self");
+    s.Find(lost)->data.parent = 999;  // (Create は直すので、あとから壊す)
+    s.Find(self)->data.parent = self;
+    CHECK((Order(s) == std::vector<int>{1, 2, 3, 4, 5}));  // どこからも届かない物は出ない
+    // 子が親より前に並んでいても、親が先・兄弟は順番どおり。
+    const int late = s.Create("late");
+    CHECK(s.Move(std::vector<int>{late}, 0, 0));
+    CHECK(s.Move(std::vector<int>{3}, late, 0));
+    CHECK((Order(s) == std::vector<int>{late, 3, 1, 2, 4, 5}));
+    const auto tree = s.TreeOrder();
+    CHECK(tree[1].depth == 1 && tree[3].depth == 1 && tree[5].depth == 0);
+}
+
 RM_TEST(Scene_ActiveInHierarchy) {
     Scene s = Sample();
     s.Find(2)->data.active = false;

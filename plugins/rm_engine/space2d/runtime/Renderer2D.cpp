@@ -136,7 +136,9 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
             h = std::max(source.bottom - source.top, 1e-3f);
         }
         const Mat3 own{s.size.x * fx / w, 0, 0, -s.size.y * fy / h, -0.5f * s.size.x * fx, 0.5f * s.size.y * fy};
-        dc->SetTransform(ToD2D(screen * s.world * own) * old);
+        const Mat3 placed = screen * s.world * own;
+        if (!BoxOnScreen(placed, {w, h}, f.viewport)) continue;  // 画面の外: 描かない (2026-12-03)
+        dc->SetTransform(ToD2D(placed) * old);
         const D2D1_RECT_F rect = D2D1::RectF(0, 0, w, h);
         if (!s.image) {
             if (ID2D1SolidColorBrush* br = Brush(dc, s.color)) dc->FillRectangle(rect, br);

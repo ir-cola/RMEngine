@@ -3109,6 +3109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_vs_debug.ps1 -Co
 - **測る**: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench_play.ps1 -Template game_x_navigation/nav_3d -View game` → 見本から作ったプロジェクトをエディターで開き、Play して 300 コマ測り、自分で閉じる (窓は少しの間出る)。結果は `editor.log` の「計測:」の行: 1 コマの時間・fps・GPU の時間、コマの間の中央 / 99% / 一番長い、時間の内訳 (プロファイラの木)、GPU のパスごとの時間。`-Template` は physics/physics_3d・game_x_3d/game_3d なども。`-View scene` はシーンビューを前にする
 - `-Debug` を付けると、デバッグの窓も開いて測る: 「計測: デバッグの窓 N 回描いた (Play の M コマの間)・1 回 … ms」(版 0.0.76。Play の 360 コマ (2.5 秒) で約 73 回 = 1 秒に約 30 回・1 回約 2 ms。前は 18 回・4.3 ms)。測ったあと Hub の最近の一覧は元に戻す
 - Play を始めるのにかかった時間は「▶ Play (システム N 個・始めるのに … ms)」の行に、始めた直後の 30 コマほどの間は「計測: Play を始めた直後のコマの間 (ms)」に出る (版 0.0.77。音の装置を裏で開くようにして約 31 ms → 約 1 ms)。木の「2D の描画を GPU へ送る (EndDraw)」は、溜めた 2D の描く命令を GPU へ送る時間
+- `-Many 2000` を付けると、見本のシーンの最後の「絵を持つ物」(MeshRenderer / Sprite) を 2000 個に増やして格子に並べてから測る (版 0.0.78: 物が多いシーンの重さ。2D の見本 2000 個でエディターの時間 約 5.3 → 4.2 ms)。「計測: 直後で一番長いコマ … の内訳」は、Play を始めた直後で一番長かったコマのプロファイラの木
 - シーンビュー / ゲームビューの「シーンの画面」「ゲームの画面」の下に、物を並べる・描く物を組む・空の準備・ほかのプラグインの絵の準備・骨の姿勢・2D の描画を GPU へ送る (Flush)・印とギズモ の区切りを足した (プロファイラのタブにも出る)。Flush が長いときは、GPU (か画面の切り替わり) を待っている
 
 ## 7-27. ナビゲーション 段階 7: 仕上げ (2026-11-29〜。画面では**未確認**。ビルド・テスト (`tests/TestNavigation.cpp`・`tests/TestNavigation2D.cpp`)・`tools/check_export.ps1` は通っている)
