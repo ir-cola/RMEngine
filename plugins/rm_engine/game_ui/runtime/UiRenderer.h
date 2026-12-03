@@ -21,6 +21,7 @@
 
 #include "base/Ref.h"
 #include "platform/Gfx.h"
+#include "ui/FrameCache.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiVideo.h"
 
@@ -120,6 +121,8 @@ private:
     // コマンドリストへの記録: 描いたブラシとエフェクトを (コピーでなく) そのまま持つので、描くたびに
     // 専用のものを使う (リストを描くまでここに保つ)。
     bool fresh_ = false;
+    // 並べた文字 (DrawText。並べ方を決めるものを並べたバイト列ごと)。DirectWrite の物は GPU に無いので、デバイスが変わっても使える。
+    ui::FrameCache<std::string, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_{120, 1024};
     bool playing_ = false;
     bool showClipped_ = false;
     double time_ = 0;  // seconds (虹色)

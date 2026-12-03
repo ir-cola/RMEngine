@@ -959,6 +959,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 技術 | 使う所 | 状態 |
 |---|---|---|
+| 2026-12-03 | 文字のレイアウトを覚えておく・ジオメトリの実体化・色を付けた印の絵・WRL の ComPtr と & の罠・XAudio2 を作業のスレッドで開く |
 | 2026-11-27 | 群れでよける (速さの候補を試す・離れる強さ)・通路を保って外から動かす・動かす人は 1 人だけ (口 mover の order)・パラメーターの送り手 (口 param_feed)・部品の注記と直す行 |
 | 2026-11-27 | 動く者を歩かせる (DetourCrowd の通路・角の先読み・分けて探す・Play の間だけの世界・スクリプトへの C の表・見本の焼いた物をテストで見張る) |
 | 2026-11-16 | 文字の細かい見た目 (DirectWrite のテキストレイアウト)・動画を流す (Media Engine と GPU のテクスチャ) を足した |
@@ -1589,6 +1590,14 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **WM_TIMER は一番あと** — Windows のメッセージは、送られたもの・入力・WM_PAINT の順に渡され、WM_TIMER はそれが全部無いときだけ作られる。エディターが Play 中に毎フレーム描き直す (いつも WM_PAINT が待っている) と、ほかの窓のタイマーが届かない。そこで描き直す時刻を覚えておき、ほかの窓のフレームの終わりに、時刻を過ぎた窓を描き直す (`ScreenWindow::RedrawAfter`)。`src/editor/app/ScreenWindow.cpp`
 - **折れ線を 1 つの形で描く** — Direct2D の `DrawLine` を点ごとに何百回も呼ぶより、`ID2D1PathGeometry` の 1 本の折れ線 (`D2D1_FIGURE_BEGIN_HOLLOW` / `END_OPEN`) を `DrawGeometry` で描くほうが速い。`ui::Painter::Polyline`
 - **画面を見ずに測る** — 環境変数 (`RM_BENCH_PLAY`) で、エディターが自分で Play してプロファイラの木をログに書き、`PostQuitMessage` で閉じる。`tools/bench_play.ps1`
+
+### エディターの描画を軽くする: 覚えておいて作り直さない (2026-12-03)
+- **DirectWrite の文字のレイアウトを覚えておく** — `ID2D1RenderTarget::DrawText` は呼ぶたびに中で `IDWriteTextLayout` を作る (文字を並べる・折り返す・切る)。文字・書式・箱の大きさ・寄せ方が同じなら結果も同じなので、それを鍵に `IDWriteTextLayout` を覚えておき、`DrawTextLayout(左上, layout, ブラシ, D2D1_DRAW_TEXT_OPTIONS_CLIP)` で描く (見た目は DrawText と同じ)。しばらく使われなかった物は捨てる (`src/ui/FrameCache.h`、テストは `tests/TestFrameCache.cpp`)。`ui::Painter::Text`、ゲームの UI は `UiRenderer::DrawText`
+- **ジオメトリの実体化 (Geometry Realization)** — `ID2D1DeviceContext1::CreateFilledGeometryRealization` / `CreateStrokedGeometryRealization` は形を一度だけ三角形に分けて GPU 用に持っておく。角の丸い四角は大きさと丸さが同じなら同じ形なので、原点に作って覚えておき、`SetTransform` で場所へずらして `DrawGeometryRealization` で描く。分け方の細かさは `D2D1::ComputeFlatteningTolerance` (DPI から)。グラデーションのブラシは形の中の座標で渡す。回転・拡大が入っているときは、いつもの描き方に戻す。`ui::Painter::CornersShape`
+- **色を付けた印を絵として覚えておく** — 白い印に色を掛ける `ColorMatrix` の効果を毎回通す代わりに、色ごとにピクセルへ色を掛けた絵 (乗算済みアルファ: B,G,R = 色 × 透明度) を 1 度作って覚える。`widgets::TintPixels` (テストあり)、`Widgets.cpp` の `TintedPicture`
+- **WRL の ComPtr と `&`** — `Microsoft::WRL::ComPtr` は `operator&` を上書きしていて、`&ptr` は「中身を手放して受け取り口を返す」(`ReleaseAndGetAddressOf` と同じ)。テンプレートの中で値の場所を `&値` で取ると、覚えておいた物が消える (文字がほとんど消えた)。`std::addressof` を使う
+- **Direct2D の重さが出る場所** — Direct2D の描く命令は溜められ、CPU の重さは `EndDraw` (と途中の Flush) でまとめて出る。プロファイラーに「2D の描画を GPU へ送る (EndDraw)」を足した。`src/editor/app/ScreenWindow.cpp`
+- **XAudio2 を作業のスレッドで開く** — `XAudio2Create` とマスターの声 (`CreateMasteringVoice`) は音の装置を開くので約 30 ms かかる。音の作業スレッドの始めに開き、開くまでの音の命令はそのスレッドの列で待たせる (Play を始めるコマが止まらない)。`plugins/rm_engine/audio/runtime/AudioEngine.cpp`
 
 ## 追記の記録
 

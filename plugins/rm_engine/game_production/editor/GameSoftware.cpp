@@ -1017,6 +1017,13 @@ public:
         if (!Running()) return;
         ++bench_.seen;
         if (bench_.seen == kWarm) {
+            // Play を始めた直後のコマ (最初の Advance で物理の世界を作る ... の重さ)。
+            std::string first;
+            for (const profile::Frame& f : profile::History()) {
+                if (first.size() > 120) break;
+                first += std::format("{}{:.1f}", first.empty() ? "" : " ", f.intervalMs);
+            }
+            log::Info("計測: Play を始めた直後のコマの間 (ms): {}", first);
             profile::Clear();
             bench_.start = platform::NowSeconds();
             bench_.playMs = 0;
@@ -1055,7 +1062,7 @@ public:
         const profile::Tree tree = profile::BuildTree(frames);
         std::function<void(int)> line = [&](int i) {
             const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
-            if (n.ms < 0.05f || n.depth > 4) return;
+            if (n.ms < 0.05f || n.depth > 6) return;
             log::Info("計測: {}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms, n.selfMs,
                       n.calls);
             for (const int ch : n.children) line(ch);
@@ -1393,6 +1400,7 @@ private:
             log::Info("ドラッグ中は Play を始めません (ボタンを離してから)");
             return;
         }
+        const double startedAt = platform::NowSeconds();
         playScene_ = std::make_unique<Scene>(scene_);  // 動かすコピー (部品はディープコピー)
         runner_.Reset();
         runner_.SetCamera(SceneCamera(*playScene_, cameraTypes_, settings_.startCamera.id));  // システムが切り替えてよい (SystemContext::camera)
@@ -1440,7 +1448,8 @@ private:
         play_ = PlayState::Playing;
         lastTick_ = c.Time();
         EnsureViews();  // ゲームビューは、ゲーム設定の 最初のカメラ を通して見る
-        log::Info("▶ Play (システム {} 個)。止めると Play の前のシーンに戻ります", runner_.Systems().size());
+        log::Info("▶ Play (システム {} 個・始めるのに {:.1f} ms)。止めると Play の前のシーンに戻ります", runner_.Systems().size(),
+                  (platform::NowSeconds() - startedAt) * 1000.0);
         c.RequestAnimation();
         host_.Redraw();
     }

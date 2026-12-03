@@ -1,6 +1,8 @@
 #include "editor/widgets/IconAtlas.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 
 namespace rm::editor::w {
@@ -105,5 +107,22 @@ std::optional<Icon> IconNamed(std::string_view picture) {
 }
 
 std::span<const std::string_view> IconPictures() { return kPictures; }
+
+std::vector<uint8_t> TintPixels(std::span<const uint8_t> premultipliedBgra, ui::Color c) {
+    // 効果 (色の行列) は、先に掛けた色をほどいてから色を c に置き換え、アルファに c.a を掛け、もう一度掛ける。
+    // 出る色 = c * (元のアルファ * c.a)。元の色は使わない。
+    auto clamp01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
+    const float r = clamp01(c.r), g = clamp01(c.g), b = clamp01(c.b), a = clamp01(c.a);
+    auto byte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+    std::vector<uint8_t> out(premultipliedBgra.size());
+    for (size_t i = 0; i + 3 < premultipliedBgra.size(); i += 4) {
+        const float alpha = static_cast<float>(premultipliedBgra[i + 3]) / 255.f * a;
+        out[i + 0] = byte(b * alpha);
+        out[i + 1] = byte(g * alpha);
+        out[i + 2] = byte(r * alpha);
+        out[i + 3] = byte(alpha);
+    }
+    return out;
+}
 
 }  // namespace rm::editor::w

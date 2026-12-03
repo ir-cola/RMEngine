@@ -7,6 +7,7 @@
 #include "editor/widgets/PickTree.h"
 #include "editor/widgets/Theme.h"
 #include "platform/Gfx.h"
+#include "platform/Image.h"
 #include "resource.h"
 #include "ui/Path.h"
 
@@ -191,13 +192,28 @@ struct Icons {
     std::map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap>, std::less<>> pictures;  // 絵の名前 -> その 1 マス
     uint64_t madeIn = 0;  // pictures を作った Gfx::Generation (0: まだ)
     std::set<std::string, std::less<>> missing;  // 1 枚の画像に無かった絵 (ログは 1 回だけ)
+    // 白 1 色の絵を色で塗ったもの (絵の名前と色ごと)。毎フレーム効果で塗ると重いので、1 回作って覚えておく (2026-12-03)。
+    platform::Image sheetPixels;  // 1 枚の画像 (先に掛けた BGRA)
+    std::map<uint32_t, std::map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap>, std::less<>>> tinted;  // 色 -> 絵の名前 -> 塗った絵
+    size_t tintedCount = 0;
 };
+
+uint32_t ColorKey(Color c) {
+    auto q = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+    return q(c.r) | q(c.g) << 8 | q(c.b) << 16 | q(c.a) << 24;
+}
 
 // 1 枚の画像を 1 マスずつのビットマップに分ける (画素で写す: DPI に関係ない)。
 void SplitPictures(Icons& s, ID2D1DeviceContext* dc) {
     s.pictures.clear();
-    const Microsoft::WRL::ComPtr<ID2D1Bitmap> sheet = platform::LoadBitmapFromMemory(*s.gfx, dc, platform::ResourceBytes(IDR_ICONS));
+    s.tinted.clear();
+    s.tintedCount = 0;
+    std::string why;
+    auto image = dc ? platform::DecodeImage(s.gfx->Wic(), platform::ResourceBytes(IDR_ICONS), platform::PixelOrder::PremultipliedBgra, {}, &why) : std::nullopt;
+    if (dc && !image) log::Warn("アイコンの画像を読めませんでした: {}", why);
+    const Microsoft::WRL::ComPtr<ID2D1Bitmap> sheet = image ? platform::BitmapFromImage(dc, *image) : nullptr;
     if (!sheet || !dc) return;
+    s.sheetPixels = std::move(*image);
     const UINT side = static_cast<UINT>(s.atlas->cell);
     const D2D1_SIZE_U all = sheet->GetPixelSize();
     float dpiX = 96, dpiY = 96;
@@ -215,6 +231,33 @@ void SplitPictures(Icons& s, ID2D1DeviceContext* dc) {
 Icons& IconStore() {
     static Icons s;
     return s;
+}
+
+// 白 1 色の絵を `color` で塗ったビットマップ (色ごとに 1 回作る。作れないときは null: 効果で塗る)。
+ID2D1Bitmap* TintedPicture(Icons& s, ID2D1DeviceContext* dc, std::string_view name, const IconCell& cell, ID2D1Bitmap* white, Color color) {
+    const uint32_t key = ColorKey(color);
+    auto& ofColor = s.tinted[key];
+    if (const auto it = ofColor.find(name); it != ofColor.end()) return it->second.Get();
+    const auto& img = s.sheetPixels;
+    const uint32_t side = static_cast<uint32_t>(s.atlas->cell), x0 = static_cast<uint32_t>(cell.x), y0 = static_cast<uint32_t>(cell.y);
+    if (!dc || side == 0 || x0 + side > img.width || y0 + side > img.height || img.pixels.size() < size_t{img.width} * img.height * 4) return nullptr;
+    std::vector<uint8_t> cellPixels(size_t{side} * side * 4);
+    for (uint32_t y = 0; y < side; ++y) {
+        const uint8_t* row = img.pixels.data() + (size_t{y0 + y} * img.width + x0) * 4;
+        std::copy(row, row + size_t{side} * 4, cellPixels.data() + size_t{y} * side * 4);
+    }
+    const std::vector<uint8_t> pixels = TintPixels(cellPixels, color);
+    float dpiX = 96, dpiY = 96;
+    white->GetDpi(&dpiX, &dpiY);
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> bmp;
+    if (FAILED(dc->CreateBitmap(D2D1::SizeU(side, side), pixels.data(), side * 4, D2D1::BitmapProperties(white->GetPixelFormat(), dpiX, dpiY), &bmp))) {
+        return nullptr;
+    }
+    if (++s.tintedCount > 2048) {  // (色が際限なく増えない: 色の動くテーマなど)
+        s.tinted.clear();
+        s.tintedCount = 1;
+    }
+    return s.tinted[key].emplace(std::string(name), std::move(bmp)).first->second.Get();
 }
 
 // 絵があれば描いて true。
@@ -260,6 +303,8 @@ bool DrawPicture(ui::Context& c, const Rect& r, Icon icon, Color color, float si
     const Rect dst{(left + padX) / k, (top + padY) / k, px / k, px / k};
     if (cell->color) {
         c.P().Image(picture->second.Get(), dst, color.a);
+    } else if (ID2D1Bitmap* tinted = TintedPicture(s, c.P().DC(), name, *cell, picture->second.Get(), color)) {
+        c.P().Image(tinted, dst);
     } else {
         c.P().ImageTinted(picture->second.Get(), dst, color);
     }

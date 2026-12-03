@@ -66,6 +66,7 @@ void UiRenderer::Forget() {
     // コピーがもう 1 つ増えてしまう。
     for (auto& [id, f] : fonts_) f.tried = false;
     formats_.clear();
+    layouts_.Clear();
 }
 
 Vec2 UiRenderer::ImageSize(const AssetRef& ref) const {
@@ -259,63 +260,81 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
     IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, size, t.bold, t.italic);
     if (!fmt) return;
     const std::wstring text = Utf8ToWide(t.text);
-    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(gfx.DWrite()->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, n.box.w, n.box.h, &layout))) return;
-    const DWRITE_TEXT_RANGE all{0, static_cast<UINT32>(text.size())};
-    if (t.vertical) {
-        // 縦書き: 行は下へ進み、次の行は左へ (先に流れの向き: 2 つは一致していなければならない)。
-        layout->SetFlowDirection(DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT);
-        layout->SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
-    }
-    layout->SetWordWrapping(t.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-    if (t.underline) layout->SetUnderline(TRUE, all);
-    if (t.strike) layout->SetStrikethrough(TRUE, all);
-    if (t.letterSpacing != 0) {
-        Microsoft::WRL::ComPtr<IDWriteTextLayout1> spaced;
-        if (SUCCEEDED(layout.As(&spaced))) spaced->SetCharacterSpacing(0, t.letterSpacing, 0, all);
-    }
-    if (t.lineHeight > 0) layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, t.lineHeight, t.lineHeight * 0.8f);
-    // 部分のスタイル (色以外すべて - 色はテキスト自身のもので、縁取りや影のものではない)。
+    // 並べ方を決めるものが前のフレームと同じなら、並べた物をそのまま使う (2026-12-03: 毎フレーム作り直し、
+    // はみ出したら縮める ではさらに 10 回測り直していた)。色は並べ方に入らない (部分の色は下で毎回付け直す)。
+    std::string key;
+    auto put = [&key](const auto& v) { key.append(reinterpret_cast<const char*>(&v), sizeof v); };
+    put(text.size());
+    key.append(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+    put(family.size());
+    key.append(reinterpret_cast<const char*>(family.data()), family.size() * sizeof(wchar_t));
+    put(font ? font->collection.Get() : nullptr);
+    put(size), put(t.bold), put(t.italic), put(n.box.w), put(n.box.h), put(t.vertical), put(t.wrap), put(t.underline), put(t.strike);
+    put(t.letterSpacing), put(t.lineHeight), put(t.shrinkToFit), put(t.alignX), put(t.alignY);
     for (const UiTextRun& run : t.runs) {
-        const UiTextRange r = TextRange(text, run.start, run.length);
-        if (r.length == 0) continue;
-        const DWRITE_TEXT_RANGE range{r.start, r.length};
-        if (run.bold != UiRunSwitch::Keep) layout->SetFontWeight(run.bold == UiRunSwitch::On ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, range);
-        if (run.italic != UiRunSwitch::Keep) layout->SetFontStyle(run.italic == UiRunSwitch::On ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, range);
-        if (run.underline != UiRunSwitch::Keep) layout->SetUnderline(run.underline == UiRunSwitch::On, range);
-        if (run.strike != UiRunSwitch::Keep) layout->SetStrikethrough(run.strike == UiRunSwitch::On, range);
+        put(run.start), put(run.length), put(run.bold), put(run.italic), put(run.underline), put(run.strike), put(run.setSize), put(run.size), put(run.setColor);
     }
-    // サイズ (テキストのと各部分の) をすべて `k` 倍する: はみ出したら縮める が収まる最大のものを探す。
-    auto sizes = [&](float k) {
-        layout->SetFontSize(size * k, all);
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    if (Microsoft::WRL::ComPtr<IDWriteTextLayout>* found = layouts_.Find(key)) layout = *found;
+    if (!layout) {
+        if (FAILED(gfx.DWrite()->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, n.box.w, n.box.h, &layout))) return;
+        const DWRITE_TEXT_RANGE all{0, static_cast<UINT32>(text.size())};
+        if (t.vertical) {
+            // 縦書き: 行は下へ進み、次の行は左へ (先に流れの向き: 2 つは一致していなければならない)。
+            layout->SetFlowDirection(DWRITE_FLOW_DIRECTION_RIGHT_TO_LEFT);
+            layout->SetReadingDirection(DWRITE_READING_DIRECTION_TOP_TO_BOTTOM);
+        }
+        layout->SetWordWrapping(t.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+        if (t.underline) layout->SetUnderline(TRUE, all);
+        if (t.strike) layout->SetStrikethrough(TRUE, all);
+        if (t.letterSpacing != 0) {
+            Microsoft::WRL::ComPtr<IDWriteTextLayout1> spaced;
+            if (SUCCEEDED(layout.As(&spaced))) spaced->SetCharacterSpacing(0, t.letterSpacing, 0, all);
+        }
+        if (t.lineHeight > 0) layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, t.lineHeight, t.lineHeight * 0.8f);
+        // 部分のスタイル (色以外すべて - 色はテキスト自身のもので、縁取りや影のものではない)。
         for (const UiTextRun& run : t.runs) {
             const UiTextRange r = TextRange(text, run.start, run.length);
-            if (run.setSize && r.length > 0) layout->SetFontSize(std::max(run.size, 1.f) * k, {r.start, r.length});
+            if (r.length == 0) continue;
+            const DWRITE_TEXT_RANGE range{r.start, r.length};
+            if (run.bold != UiRunSwitch::Keep) layout->SetFontWeight(run.bold == UiRunSwitch::On ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, range);
+            if (run.italic != UiRunSwitch::Keep) layout->SetFontStyle(run.italic == UiRunSwitch::On ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, range);
+            if (run.underline != UiRunSwitch::Keep) layout->SetUnderline(run.underline == UiRunSwitch::On, range);
+            if (run.strike != UiRunSwitch::Keep) layout->SetStrikethrough(run.strike == UiRunSwitch::On, range);
         }
-    };
-    if (std::any_of(t.runs.begin(), t.runs.end(), [](const UiTextRun& r) { return r.setSize; })) sizes(1);
-    if (t.shrinkToFit) {
-        auto fits = [&] {
-            DWRITE_TEXT_METRICS m{};
-            if (FAILED(layout->GetMetrics(&m))) return true;
-            return m.widthIncludingTrailingWhitespace <= n.box.w + 0.5f && m.height <= n.box.h + 0.5f;
-        };
-        if (!fits()) {
-            float lo = 0.05f, hi = 1;
-            for (int i = 0; i < 10; ++i) {
-                const float mid = (lo + hi) * 0.5f;
-                sizes(mid);
-                (fits() ? lo : hi) = mid;
+        // サイズ (テキストのと各部分の) をすべて `k` 倍する: はみ出したら縮める が収まる最大のものを探す。
+        auto sizes = [&](float k) {
+            layout->SetFontSize(size * k, all);
+            for (const UiTextRun& run : t.runs) {
+                const UiTextRange r = TextRange(text, run.start, run.length);
+                if (run.setSize && r.length > 0) layout->SetFontSize(std::max(run.size, 1.f) * k, {r.start, r.length});
             }
-            sizes(lo);
+        };
+        if (std::any_of(t.runs.begin(), t.runs.end(), [](const UiTextRun& r) { return r.setSize; })) sizes(1);
+        if (t.shrinkToFit) {
+            auto fits = [&] {
+                DWRITE_TEXT_METRICS m{};
+                if (FAILED(layout->GetMetrics(&m))) return true;
+                return m.widthIncludingTrailingWhitespace <= n.box.w + 0.5f && m.height <= n.box.h + 0.5f;
+            };
+            if (!fits()) {
+                float lo = 0.05f, hi = 1;
+                for (int i = 0; i < 10; ++i) {
+                    const float mid = (lo + hi) * 0.5f;
+                    sizes(mid);
+                    (fits() ? lo : hi) = mid;
+                }
+                sizes(lo);
+            }
         }
+        layout->SetTextAlignment(t.alignX == UiAlignX::Left ? DWRITE_TEXT_ALIGNMENT_LEADING
+                                 : t.alignX == UiAlignX::Right ? DWRITE_TEXT_ALIGNMENT_TRAILING
+                                                               : DWRITE_TEXT_ALIGNMENT_CENTER);
+        layout->SetParagraphAlignment(t.alignY == UiAlignY::Top ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR
+                                      : t.alignY == UiAlignY::Bottom ? DWRITE_PARAGRAPH_ALIGNMENT_FAR
+                                                                     : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        layouts_.Put(std::move(key), layout);
     }
-    layout->SetTextAlignment(t.alignX == UiAlignX::Left ? DWRITE_TEXT_ALIGNMENT_LEADING
-                             : t.alignX == UiAlignX::Right ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                           : DWRITE_TEXT_ALIGNMENT_CENTER);
-    layout->SetParagraphAlignment(t.alignY == UiAlignY::Top ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR
-                                  : t.alignY == UiAlignY::Bottom ? DWRITE_PARAGRAPH_ALIGNMENT_FAR
-                                                                 : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     D2D1_MATRIX_3X2_F old;
     dc_->GetTransform(&old);
     dc_->SetTransform(ToD2D(full) * old);
@@ -778,6 +797,7 @@ void UiRenderer::Draw(ID2D1DeviceContext* dc, platform::Gfx& gfx, const UiTree& 
         owner_ = nullptr;
     }
     Begin(dc);
+    layouts_.NextFrame();
     time_ = platform::NowSeconds();  // (虹色 は時計に合わせて回る)
     for (auto& [key, v] : videos_) v.seen = false;
     // 回したり拡大縮小したテキストは ClearType にできない: 全部グレースケールにする (あとで戻す)。

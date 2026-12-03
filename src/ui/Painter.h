@@ -4,11 +4,12 @@
 // UI の中で Direct2D に触るのはこのファイルだけ: 1 つのものを描く道は 1 本
 // (憲法 7: 「同じものを描くコードを 2 本書かない」)。
 
+#include "ui/FrameCache.h"
 #include "ui/Path.h"
 #include "ui/Grain.h"
 #include "ui/Types.h"
 
-#include <d2d1_1.h>
+#include <d2d1_2.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -106,6 +107,8 @@ public:
 
 private:
     IDWriteTextFormat* Format(float size, bool bold);
+    // Text の並べた文字 (同じ文字・書式・四角なら毎フレーム作り直さない: 2026-12-03)。
+    IDWriteTextLayout* ShapedText(std::wstring_view text, const TextStyle& style, float width, float height);
     Microsoft::WRL::ComPtr<IDWriteTextLayout> Layout(std::wstring_view text, float size, bool bold);
     // 色の付いた部分のブラシは `brushes` に持たせる (描き終わるまで生きている)。
     Microsoft::WRL::ComPtr<IDWriteTextLayout> RichLayout(std::wstring_view text, float size, float width, std::span<const TextRun> runs,
@@ -113,6 +116,7 @@ private:
     ID2D1SolidColorBrush* Brush(Color c);
     ID2D1LinearGradientBrush* Gradient(Color top, Color bottom, float y0, float y1);
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> RoundRectPath(const Rect& r, Corners radii);
+    bool CornersShape(const Rect& r, Corners radii, float stroke, Color top, Color bottom);
     Microsoft::WRL::ComPtr<ID2D1Effect> tint_;  // ImageTinted (デバイスコンテキストごとに 1 回作る)
     ID2D1DeviceContext* tintOwner_ = nullptr;
 
@@ -127,6 +131,28 @@ private:
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1BitmapBrush>> grains_;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<IDWriteInlineObject>> ellipsis_;
+    // 文字の並べ方 (Text) と幅 (TextWidth) の覚え書き。DirectWrite の物は GPU の上にないので、デバイスが変わっても使える。
+    struct TextKey {
+        std::wstring text;
+        uint32_t size = 0, flags = 0;  // flags: 太字・揃え・折り返し・"…"
+        float width = 0, height = 0;
+        bool operator==(const TextKey&) const = default;
+    };
+    struct TextKeyHash {
+        size_t operator()(const TextKey& k) const;
+    };
+    FrameCache<TextKey, Microsoft::WRL::ComPtr<IDWriteTextLayout>, TextKeyHash> shaped_;
+    FrameCache<TextKey, float, TextKeyHash> widths_;
+    // 角ごとの半径の四角の下ごしらえ (CornersShape)。こちらは GPU のデバイスのもの。
+    struct ShapeKey {
+        float w = 0, h = 0, tl = 0, tr = 0, br = 0, bl = 0, stroke = 0, dpi = 0;
+        bool operator==(const ShapeKey&) const = default;
+    };
+    struct ShapeKeyHash {
+        size_t operator()(const ShapeKey& k) const;
+    };
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext1> dc1_;
+    FrameCache<ShapeKey, Microsoft::WRL::ComPtr<ID2D1GeometryRealization>, ShapeKeyHash> shapes_{120, 1024};
     std::vector<bool> clips_;  // 切り取りの重なり: true = レイヤー (PushClipExcept)、false = 四角 (PushClip)
 };
 

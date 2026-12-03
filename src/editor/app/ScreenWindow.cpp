@@ -318,7 +318,12 @@ void ScreenWindow::RunFrame() {
     ctx_.RunOverlays();
     ctx_.EndFrame();
     painter_.End();
-    const HRESULT drawn = dc->EndDraw();
+    HRESULT drawn = S_OK;
+    {
+        // (Direct2D は描く命令をためておき、ここで GPU に渡す形にする: 文字と図形の CPU の仕事の多くはここ)
+        RM_PROFILE("2D の描画を GPU へ送る (EndDraw)", profile::Category::Draw);
+        drawn = dc->EndDraw();
+    }
     drawing.reset();
     if (role == ProfileRole::Main) platform::GpuProfiler::Get().EndFrame();  // (Direct2D の分も流した後)
     bool shown = false;

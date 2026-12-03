@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <limits>
@@ -72,7 +73,9 @@ X3DAUDIO_VECTOR Left(Vec3 v) { return {v.x, v.y, v.z}; }
 }  // namespace
 
 struct AudioEngine::Impl {
-    bool silent = true;
+    bool silent = true;      // 装置が無い (まだ開いていない間も)。m の下で読み書きする
+    bool wantDevice = false;  // 装置を開く (AudioEngine(silent = false))
+    float volumes[3] = {1, 1, 1};  // 全体・BGM・効果音 (SetVolumes。装置を開いたときにも掛ける)
     ComPtr<IXAudio2> xa;
     IXAudio2MasteringVoice* master = nullptr;
     IXAudio2SubmixVoice* music = nullptr;
@@ -104,6 +107,7 @@ struct AudioEngine::Impl {
     // --- エンジンのスレッド ------------------------------------------------------------------------
     void Run(std::stop_token stop) {
         const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // (Media Foundation)
+        if (wantDevice) OpenDevice();
         while (!stop.stop_requested()) {
             std::shared_ptr<Voice> job;
             {
@@ -118,7 +122,64 @@ struct AudioEngine::Impl {
             if (job) Load(job);
             Feed();
         }
+        CloseDevice();
         if (SUCCEEDED(co)) CoUninitialize();
+    }
+
+    // 音を出す装置を開く。30 ms ほどかかるので、作った側 (Play を始める UI) を待たせずにこのスレッドの始めで
+    // (2026-12-03)。開くまでに頼まれた音は loads で待ち、開いた後に載る。装置はこのスレッドで開いて閉じる。
+    void OpenDevice() {
+        ComPtr<IXAudio2> made;
+        IXAudio2MasteringVoice* madeMaster = nullptr;
+        IXAudio2SubmixVoice* madeMusic = nullptr;
+        IXAudio2SubmixVoice* madeEffects = nullptr;
+        UINT32 channels = 2;
+        X3DAUDIO_HANDLE handle{};
+        bool ok = false;
+        if (SUCCEEDED(XAudio2Create(&made, 0, XAUDIO2_DEFAULT_PROCESSOR)) && SUCCEEDED(made->CreateMasteringVoice(&madeMaster))) {
+            XAUDIO2_VOICE_DETAILS details{};
+            madeMaster->GetVoiceDetails(&details);
+            channels = details.InputChannels;
+            DWORD mask = 0;
+            madeMaster->GetChannelMask(&mask);
+            ok = SUCCEEDED(made->CreateSubmixVoice(&madeMusic, channels, details.InputSampleRate)) &&
+                 SUCCEEDED(made->CreateSubmixVoice(&madeEffects, channels, details.InputSampleRate)) &&
+                 SUCCEEDED(X3DAudioInitialize(mask, X3DAUDIO_SPEED_OF_SOUND, handle));
+        }
+        std::lock_guard lock(m);
+        xa = std::move(made);
+        master = madeMaster;
+        music = madeMusic;
+        effects = madeEffects;
+        outChannels = channels;
+        std::memcpy(x3d, handle, sizeof x3d);
+        silent = !ok;
+        if (ok) {
+            ApplyVolumes();
+        } else {
+            messages.push_back("音を出す装置が見つからないので、音は鳴りません (ゲームはそのまま動きます。XAudio2 を使えません)");
+        }
+    }
+
+    // 全部の声と装置を閉じる (このスレッドの終わりに)。
+    void CloseDevice() {
+        std::lock_guard lock(m);
+        for (auto& [id, v] : voices) Destroy(*v);
+        voices.clear();
+        if (music) music->DestroyVoice();
+        if (effects) effects->DestroyVoice();
+        if (master) master->DestroyVoice();
+        music = effects = nullptr;
+        master = nullptr;
+        xa.Reset();
+        silent = true;
+    }
+
+    void ApplyVolumes() {  // (m の下で)
+        if (silent) return;
+        master->SetVolume(Gain(volumes[0], 1, 1, 1));
+        music->SetVolume(Gain(volumes[1], 1, 1, 1));
+        effects->SetVolume(Gain(volumes[2], 1, 1, 1));
     }
 
     // 音を読み (ロックの外: 時間がかかるかもしれない)、そのあとデバイスに載せる。
@@ -367,20 +428,7 @@ struct AudioEngine::Impl {
 AudioEngine::AudioEngine(bool silent) : impl_(std::make_unique<Impl>()) {
     Impl& s = *impl_;
     s.silent = true;
-    if (!silent && SUCCEEDED(XAudio2Create(&s.xa, 0, XAUDIO2_DEFAULT_PROCESSOR)) &&
-        SUCCEEDED(s.xa->CreateMasteringVoice(&s.master))) {
-        XAUDIO2_VOICE_DETAILS details{};
-        s.master->GetVoiceDetails(&details);
-        s.outChannels = details.InputChannels;
-        DWORD mask = 0;
-        s.master->GetChannelMask(&mask);
-        if (SUCCEEDED(s.xa->CreateSubmixVoice(&s.music, s.outChannels, details.InputSampleRate)) &&
-            SUCCEEDED(s.xa->CreateSubmixVoice(&s.effects, s.outChannels, details.InputSampleRate)) &&
-            SUCCEEDED(X3DAudioInitialize(mask, X3DAUDIO_SPEED_OF_SOUND, s.x3d))) {
-            s.silent = false;
-        }
-    }
-    if (s.silent && !silent) s.messages.push_back("音を出す装置が見つからないので、音は鳴りません (XAudio2 を使えません)");
+    s.wantDevice = !silent;  // (装置はエンジンのスレッドが開く: OpenDevice)
     s.thread = std::jthread([&s](std::stop_token stop) { s.Run(stop); });
 }
 
@@ -388,16 +436,13 @@ AudioEngine::~AudioEngine() {
     Impl& s = *impl_;
     s.thread.request_stop();
     s.cv.notify_all();
-    if (s.thread.joinable()) s.thread.join();
-    for (auto& [id, v] : s.voices) s.Destroy(*v);
-    s.voices.clear();
-    if (s.music) s.music->DestroyVoice();
-    if (s.effects) s.effects->DestroyVoice();
-    if (s.master) s.master->DestroyVoice();
-    s.xa.Reset();
+    if (s.thread.joinable()) s.thread.join();  // (スレッドが全部の声と装置を閉じる: CloseDevice)
 }
 
-bool AudioEngine::HasDevice() const { return !impl_->silent; }
+bool AudioEngine::HasDevice() const {
+    std::lock_guard lock(impl_->m);
+    return !impl_->silent;
+}
 
 AudioEngine::VoiceId AudioEngine::Play(const SoundSource& sound, const PlayParams& params) {
     Impl& s = *impl_;
@@ -481,10 +526,10 @@ void AudioEngine::SetListener(Vec3 position, Vec3 forward, Vec3 up) {
 void AudioEngine::SetVolumes(float master, float music, float effects) {
     Impl& s = *impl_;
     std::lock_guard lock(s.m);
-    if (s.silent) return;
-    s.master->SetVolume(Gain(master, 1, 1, 1));
-    s.music->SetVolume(Gain(music, 1, 1, 1));
-    s.effects->SetVolume(Gain(effects, 1, 1, 1));
+    s.volumes[0] = master;
+    s.volumes[1] = music;
+    s.volumes[2] = effects;
+    s.ApplyVolumes();
 }
 
 void AudioEngine::PauseAll(bool paused) {

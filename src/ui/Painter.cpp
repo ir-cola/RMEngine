@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include <d2d1_2.h>
 #include <d2d1effects.h>
 
 #include <cmath>
@@ -27,10 +28,24 @@ void Painter::Init(IDWriteFactory* dwrite, std::wstring fontFamily) {
     family_ = std::move(fontFamily);
     formats_.clear();
     ellipsis_.clear();
+    shaped_.Clear();
+    widths_.Clear();
+}
+
+size_t Painter::TextKeyHash::operator()(const TextKey& k) const {
+    size_t h = std::hash<std::wstring>{}(k.text);
+    auto mix = [&](uint32_t v) { h ^= v + 0x9e3779b9u + (h << 6) + (h >> 2); };
+    uint32_t w = 0, hh = 0;
+    std::memcpy(&w, &k.width, sizeof w);
+    std::memcpy(&hh, &k.height, sizeof hh);
+    mix(k.size), mix(k.flags), mix(w), mix(hh);
+    return h;
 }
 
 void Painter::DeviceChanged() {
     brush_.Reset();
+    dc1_.Reset();
+    shapes_.Clear();
     gradients_.clear();
     grains_.clear();
     brushOwner_ = nullptr;
@@ -41,13 +56,19 @@ void Painter::DeviceChanged() {
 void Painter::Begin(ID2D1DeviceContext* dc) {
     dc_ = dc;
     clips_.clear();
+    shaped_.NextFrame();
+    widths_.NextFrame();
     if (brushOwner_ != dc) {
         brush_.Reset();
         gradients_.clear();  // ブラシはデバイスコンテキストに属する
         grains_.clear();
         dc_->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush_);
         brushOwner_ = dc;
+        shapes_.Clear();  // (下ごしらえした形もデバイスのもの)
+        dc1_.Reset();
+        dc_->QueryInterface(IID_PPV_ARGS(&dc1_));  // (Windows 8.1 から。無ければ形を毎回作る)
     }
+    shapes_.NextFrame();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     dc_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
@@ -177,6 +198,7 @@ ComPtr<ID2D1PathGeometry> Painter::RoundRectPath(const Rect& r, Corners k) {
 
 void Painter::FillRoundRectGradient(const Rect& r, Corners radii, Color top, Color bottom) {
     if (r.w <= 0 || r.h <= 0) return;
+    if (CornersShape(r, radii, 0.f, top, bottom)) return;
     auto path = RoundRectPath(r, radii);
     ID2D1Brush* b = Gradient(top, bottom, r.y, r.Bottom());
     if (path && b) dc_->FillGeometry(path.Get(), b);
@@ -188,9 +210,55 @@ void Painter::StrokeRoundRectGradient(const Rect& r, Corners radii, Color top, C
     const Rect in{r.x + h, r.y + h, r.w - width, r.h - width};
     if (in.w <= 0 || in.h <= 0) return;
     auto shrink = [&](float k) { return std::fmax(0.f, k - h); };
-    auto path = RoundRectPath(in, {shrink(radii.tl), shrink(radii.tr), shrink(radii.br), shrink(radii.bl)});
+    const Corners k{shrink(radii.tl), shrink(radii.tr), shrink(radii.br), shrink(radii.bl)};
+    if (CornersShape(r, k, width, top, bottom)) return;
+    auto path = RoundRectPath(in, k);
     ID2D1Brush* b = Gradient(top, bottom, r.y, r.Bottom());
     if (path && b) dc_->DrawGeometry(path.Get(), b, width);
+}
+
+size_t Painter::ShapeKeyHash::operator()(const ShapeKey& k) const {
+    size_t h = 1469598103934665603ull;
+    for (const float v : {k.w, k.h, k.tl, k.tr, k.br, k.bl, k.stroke, k.dpi}) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof bits);
+        h = (h ^ bits) * 1099511628211ull;
+    }
+    return h;
+}
+
+// 角ごとの半径の四角 (塗り: stroke = 0 / 線: その幅。線は四角の内側) を、形と大きさごとに 1 回だけ三角形に
+// 分けておき (Geometry Realization)、置く所へずらして描く (2026-12-03: パネルの枠とタブを毎フレーム分け直していた)。
+// 形を分ける細かさは画面の DPI で決まる。ずらすだけなら細かさは変わらないが、拡大・回転の中では使わない
+// (false: 呼んだ側がこれまでどおりに描く)。
+bool Painter::CornersShape(const Rect& r, Corners k, float stroke, Color top, Color bottom) {
+    if (!dc1_) return false;
+    D2D1_MATRIX_3X2_F old;
+    dc_->GetTransform(&old);
+    if (old._11 != 1.f || old._22 != 1.f || old._12 != 0.f || old._21 != 0.f) return false;
+    float dpiX = 96, dpiY = 96;
+    dc_->GetDpi(&dpiX, &dpiY);
+    ShapeKey key{r.w, r.h, k.tl, k.tr, k.br, k.bl, stroke, dpiX};
+    ID2D1GeometryRealization* shape = nullptr;
+    if (ComPtr<ID2D1GeometryRealization>* found = shapes_.Find(key)) {
+        shape = found->Get();
+    } else {
+        const float h = stroke * 0.5f;
+        auto path = RoundRectPath({h, h, r.w - stroke, r.h - stroke}, k);
+        if (!path) return false;
+        const float tolerance = D2D1::ComputeFlatteningTolerance(D2D1::Matrix3x2F::Identity(), dpiX, dpiY);
+        ComPtr<ID2D1GeometryRealization> made;
+        const HRESULT hr = stroke > 0 ? dc1_->CreateStrokedGeometryRealization(path.Get(), tolerance, stroke, nullptr, &made)
+                                      : dc1_->CreateFilledGeometryRealization(path.Get(), tolerance, &made);
+        if (FAILED(hr) || !made) return false;
+        shape = shapes_.Put(std::move(key), std::move(made)).Get();
+    }
+    ID2D1Brush* b = Gradient(top, bottom, 0.f, r.h);  // (ブラシもずらした座標で: 四角の上端が 0)
+    if (!b) return false;
+    dc_->SetTransform(D2D1::Matrix3x2F::Translation(r.x, r.y) * old);
+    dc1_->DrawGeometryRealization(shape, b);
+    dc_->SetTransform(old);
+    return true;
 }
 
 void Painter::FillGrain(const Rect& r, float radius, const GrainLook& look) {
@@ -306,10 +374,13 @@ ComPtr<IDWriteTextLayout> Painter::Layout(std::wstring_view text, float size, bo
     return layout;
 }
 
-void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
-    if (text.empty() || r.w <= 0 || r.h <= 0) return;
+IDWriteTextLayout* Painter::ShapedText(std::wstring_view text, const TextStyle& st, float width, float height) {
+    TextKey key{std::wstring(text), FormatKey(st.size, st.bold),
+                static_cast<uint32_t>(st.h) | static_cast<uint32_t>(st.v) << 4 | (st.wrap ? 1u << 8 : 0u) | (st.ellipsis ? 1u << 9 : 0u), width, height};
+    if (ComPtr<IDWriteTextLayout>* found = shaped_.Find(key)) return found->Get();
     IDWriteTextFormat* fmt = Format(st.size, st.bold);
-    if (!fmt) return;
+    if (!fmt) return nullptr;
+    // (並べ方は作るときの書式から写される: 書式は太さと大きさごとに 1 つなので、毎回ここで決め直す)
     fmt->SetWordWrapping(st.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
     fmt->SetTextAlignment(st.h == HAlign::Left     ? DWRITE_TEXT_ALIGNMENT_LEADING
                           : st.h == HAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
@@ -324,8 +395,17 @@ void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
         DWRITE_TRIMMING none{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
         fmt->SetTrimming(&none, nullptr);
     }
-    dc_->DrawText(text.data(), static_cast<UINT32>(text.size()), fmt, ToD2D(r), Brush(st.color),
-                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite_->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), fmt, width, height, &layout))) return nullptr;
+    return shaped_.Put(std::move(key), std::move(layout)).Get();
+}
+
+void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
+    if (text.empty() || r.w <= 0 || r.h <= 0) return;
+    // (DrawText と同じ: 四角の大きさで並べて、四角で切り取る。並べ方は覚えておく)
+    if (IDWriteTextLayout* layout = ShapedText(text, st, r.w, r.h)) {
+        dc_->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout, Brush(st.color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
 }
 
 ComPtr<IDWriteTextLayout> Painter::RichLayout(std::wstring_view text, float size, float width, std::span<const TextRun> runs,
@@ -379,11 +459,13 @@ std::optional<size_t> Painter::RichHitTest(const Rect& r, std::wstring_view text
 
 float Painter::TextWidth(std::wstring_view text, float size, bool bold) {
     if (text.empty()) return 0.f;
+    TextKey key{std::wstring(text), FormatKey(size, bold)};
+    if (const float* found = widths_.Find(key)) return *found;
     auto layout = Layout(text, size, bold);
     if (!layout) return 0.f;
     DWRITE_TEXT_METRICS m{};
     layout->GetMetrics(&m);
-    return m.widthIncludingTrailingWhitespace;
+    return widths_.Put(std::move(key), m.widthIncludingTrailingWhitespace);
 }
 
 float Painter::TextHeight(std::wstring_view text, float size, float width, bool bold) {
