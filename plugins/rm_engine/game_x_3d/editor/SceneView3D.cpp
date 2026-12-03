@@ -1,6 +1,7 @@
 #include "rm_engine/game_x_3d/editor/SceneView3D.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/asset/ImportSettings.h"
 #include "core/reflect/Data.h"
@@ -232,8 +233,11 @@ public:
         skySeconds_ = host.playing ? skySeconds_ + std::clamp(c.Time() - now_, 0.0, 0.1) * std::max(host.timeScale, 0.f) : 0.0;
         now_ = c.Time();
         if (!looksMade_) MakeLooks(host);
-        Place(host);
-        ForgetUnusedModels();
+        {
+            RM_PROFILE("物を並べる (シーンから)", profile::Category::Draw);
+            Place(host);
+            ForgetUnusedModels();
+        }
         // 他のスレッドで読み込み中のモデル (と画像) が届くまで描き直す。
         if (loader_.Pending() > 0 || textures_.Waiting(now_) > 0) c.RequestAnimation();
         if (host.overhead) {  // 真上から見た地図 (気候のタブ): 絵だけ。入力は持ち主のもの
@@ -251,10 +255,16 @@ public:
         previewAt_ = PreviewRect(r, host);  // プレビューへのクリックはシーンに届かない
         OverlayAreas(r, host);              // ほかのプラグインの操作 (アニメーターのプレビュー) も
         if (HandleInput(c, r, host, bar)) Place(host);  // このフレームにギズモのドラッグで物が動いた
-        Build(host, false);
+        {
+            RM_PROFILE("描く物を組む", profile::Category::Draw);
+            Build(host, false);
+        }
         Show(c, r, host, main_, SceneFrame(r));
-        DrawMarks(c, r, host);
-        DrawGizmo(c, r, host);
+        {
+            RM_PROFILE("印とギズモ", profile::Category::Draw);
+            DrawMarks(c, r, host);
+            DrawGizmo(c, r, host);
+        }
         previewAt_ = PreviewRect(r, host);
         if (previewAt_) DrawPreview(c, *previewAt_, host);
         OverlayAreas(r, host);
@@ -1030,6 +1040,7 @@ private:
         const game_x_3d::Sky* sky = overhead_ ? nullptr : host.scene.Setting<game_x_3d::Sky>();
         const bool ownCamera = &pic == &main_ && !host.game;
         if (sky && sky->kind != game_x_3d::SkyKind::None) {
+            RM_PROFILE("空の準備", profile::Category::Draw);
             Vec3 eye{0, 0, 0};  // (場所ごとの雲の地図はカメラのまわり)
             if (const auto toWorld = space3d::Inverse(f.view)) eye = space3d::TransformPoint(*toWorld, {0, 0, 0});
             skyLook_ = game_x_3d::LookOf(*sky, skySeconds_, game_x_3d::SkyWeatherOf(&host.host.Registry(), host.scene, skySeconds_, eye));
@@ -1058,6 +1069,7 @@ private:
         if (overhead_) {
             pic.extras.clear();
         } else {
+            RM_PROFILE("ほかのプラグインの絵の準備", profile::Category::Draw);
             PrepareExtras(c, host, pic, f, sky && sky->kind != game_x_3d::SkyKind::None ? &skyLook_ : nullptr, !ownCamera || state_.sky, dt, pictureName);
         }
         f.extras = pic.extras;
@@ -1067,11 +1079,17 @@ private:
             pic.posers = MakePosers(&host.host.Registry());
         }
         const MeshPoseFrame pf{host.scene, dt, host.playing, host.selection, skySeconds_, pictureName, &host.host.Registry()};
-        if (ApplyPoses(pic.posers, pf, meshOwners_, meshes_)) c.RequestAnimation();
+        {
+            RM_PROFILE("骨の姿勢", profile::Category::Draw);
+            if (ApplyPoses(pic.posers, pf, meshOwners_, meshes_)) c.RequestAnimation();
+        }
         f.meshes = meshes_;
 
         // Direct2D のここまでの描画をまず GPU に送り、そのあと Direct3D が自分の絵に描く。
-        dc->Flush();
+        {
+            RM_PROFILE("2D の描画を GPU へ送る (Flush)", profile::Category::Draw);
+            dc->Flush();
+        }
         ID3D11Texture2D* picture = pic.renderer.Render(host.host.Graphics().D3DContext(), f);
         ReportSeen(pic.posers, meshOwners_, pic.renderer.MeshScreenSizes());  // (遠い物の姿勢を間引く)
         if (game_production::ViewReportsWanted() && !overhead_ && (host.game || &pic == &main_)) ReportDrawing(host, pic, f);

@@ -1,21 +1,53 @@
 #include "platform/Gfx.h"
 
 #include "base/Log.h"
+#include "base/Utf.h"
 #include "platform/Image.h"
+
+#include <dxgi1_6.h>
 
 using Microsoft::WRL::ComPtr;
 
 namespace rm::platform {
 
+namespace {
+
+// 描く GPU: 高性能なもの。ノート PC の多くは内蔵の GPU (Intel など) と別の GPU (NVIDIA など) を持ち、画面は
+// 内蔵のほうにつながっている。アダプターを言わずにデバイスを作ると、画面のつながった内蔵の GPU で描く
+// (2026-12-03: RTX 4060 があるのに Intel UHD で描き、Play が重かった)。Windows 10 1803 より前
+// (IDXGIFactory6 が無い) や、ソフトウェアのアダプターしか無いときは null: いつもの (画面のつながった) GPU。
+ComPtr<IDXGIAdapter1> HighPerformanceAdapter() {
+    ComPtr<IDXGIFactory1> factory;
+    ComPtr<IDXGIFactory6> factory6;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || FAILED(factory.As(&factory6))) return nullptr;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (FAILED(factory6->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)))) return nullptr;
+    DXGI_ADAPTER_DESC1 desc{};
+    if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) return nullptr;
+    return adapter;
+}
+
+}  // namespace
+
 bool Gfx::CreateDevices() {
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
                                         D3D_FEATURE_LEVEL_10_0};
     const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;  // Direct2D に必要
+    const ComPtr<IDXGIAdapter1> fast = HighPerformanceAdapter();
     auto create = [&](D3D_DRIVER_TYPE type, UINT f) {
         d3d_.Reset();
         d3dContext_.Reset();
-        return D3D11CreateDevice(nullptr, type, nullptr, f, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
-                                 &d3d_, nullptr, &d3dContext_);
+        // (アダプターを言うときは、ドライバーの種類は UNKNOWN。だめなら、いつもの GPU でもう一度)
+        HRESULT made = E_FAIL;
+        if (fast && type == D3D_DRIVER_TYPE_HARDWARE) {
+            made = D3D11CreateDevice(fast.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, f, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION,
+                                     &d3d_, nullptr, &d3dContext_);
+        }
+        if (FAILED(made)) {
+            made = D3D11CreateDevice(nullptr, type, nullptr, f, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &d3d_, nullptr,
+                                     &d3dContext_);
+        }
+        return made;
     };
     HRESULT hr = E_FAIL;
 #ifdef _DEBUG
@@ -40,6 +72,10 @@ bool Gfx::CreateDevices() {
         FAILED(adapter->GetParent(IID_PPV_ARGS(&dxgiFactory_)))) {
         log::Error("DXGI の初期化に失敗しました");
         return false;
+    }
+    if (DXGI_ADAPTER_DESC desc{}; SUCCEEDED(adapter->GetDesc(&desc))) {
+        gpuName_ = WideToUtf8(desc.Description);
+        log::Info("描く GPU: {}", gpuName_);
     }
 
     if (FAILED(d2dFactory_->CreateDevice(dxgiDevice.Get(), &d2dDevice_))) {

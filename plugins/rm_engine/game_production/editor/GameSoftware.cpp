@@ -17,6 +17,7 @@
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
+#include "platform/Win.h"
 #include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
@@ -35,6 +36,8 @@
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 
+#include <cstdlib>
+#include <functional>
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
@@ -337,6 +340,7 @@ public:
         editor::dock::Layout l;
         // プラグインのパネル (UI ビュー) は、シーンとゲームの隣のタブになる。
         std::vector<std::string> views{kSceneView, kGameView};
+        if (bench_.gameView) std::swap(views[0], views[1]);  // (計る: ゲームビューを前に。RM_BENCH_VIEW=game)
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
             if (p.item->create && p.item->id && *p.item->id) views.push_back(p.item->id);
         }
@@ -927,7 +931,8 @@ public:
         if (!Running()) scripts_.SetGlobals(settings_.globals);
         scripts_.Poll(c);
         if (debugWindow_ && !debugWindow_->IsOpen()) debugWindow_.reset();  // (× / Alt+F4 で閉じた)
-        if (!debugWindow_) ProfilerView::StopRecording();
+        if (!debugWindow_ && bench_.frames == 0) ProfilerView::StopRecording();
+        if (bench_.frames > 0) BenchTick(c);
         if (settingsWindow_ && !settingsWindow_->IsOpen()) settingsWindow_.reset();
         // (Play 中: Stop で、またはすぐ - ゲーム設定の Play 中のビルド)
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
@@ -958,6 +963,90 @@ public:
             mouseInGame_ = false;  // (ゲームビューは、描かれるときにもう一度言う)
             c.RequestAnimation();
         }
+    }
+
+    // 計る (環境変数 RM_BENCH_PLAY=コマ数。tools/bench_play.ps1): プロジェクトを開いたら Play を始め、
+    // 始めの 60 コマを飛ばしてから、そのコマ数の時間の内訳 (プロファイラ) をログに書いて、エディターを閉じる。
+    // 画面を見ずに Play の重さを調べるためのもの (保存はしない)。
+    struct Bench {
+        int frames = 0;  // 0: 計らない
+        int seen = -1;   // Play を始めてからのコマ (-1: まだ始めていない)
+        int idle = 0;    // スクリプトのビルドが終わってからのコマ (読み込みを待つ)
+        double start = 0, playMs = 0;
+        bool gameView = false;  // 新しいプロジェクトの並びで、ゲームビューを前のタブにする
+    } bench_ = [] {
+        Bench b;
+        char* v = nullptr;
+        size_t len = 0;
+        if (_dupenv_s(&v, &len, "RM_BENCH_PLAY") == 0 && v) {
+            b.frames = std::clamp(std::atoi(v), 0, static_cast<int>(profile::kHistory));
+            free(v);
+        }
+        v = nullptr;
+        if (_dupenv_s(&v, &len, "RM_BENCH_VIEW") == 0 && v) {
+            b.gameView = std::string_view(v) == "game";
+            free(v);
+        }
+        return b;
+    }();
+    void BenchTick(ui::Context& c) {
+        constexpr int kWarm = 60;
+        c.RequestAnimation();
+        if (bench_.seen < 0) {
+            // (開いた直後・スクリプトのビルド中は待つ。ビルドが終わってからも、読み込むまで 30 コマ待つ)
+            if (scripts_.Building() || c.Time() < 3.0 || Running() || ++bench_.idle < 30) return;
+            StartPlay(c);
+            bench_.seen = 0;
+            profile::SetRecording(true);
+            return;
+        }
+        if (!Running()) return;
+        ++bench_.seen;
+        if (bench_.seen == kWarm) {
+            profile::Clear();
+            bench_.start = platform::NowSeconds();
+            bench_.playMs = 0;
+            return;
+        }
+        if (bench_.seen < kWarm + bench_.frames) return;
+        const double wall = (platform::NowSeconds() - bench_.start) * 1000.0 / bench_.frames;
+        std::vector<const profile::Frame*> frames;
+        std::vector<float> intervals;
+        float gpu = 0;
+        int gpuCount = 0;
+        for (const profile::Frame& f : profile::History()) {
+            frames.push_back(&f);
+            intervals.push_back(f.intervalMs);
+            if (f.gpuMs >= 0) gpu += f.gpuMs, ++gpuCount;
+        }
+        std::sort(intervals.begin(), intervals.end());
+        const auto at = [&](double q) { return intervals.empty() ? 0.f : intervals[std::min(intervals.size() - 1, static_cast<size_t>(q * static_cast<double>(intervals.size())))]; };
+        const auto slow = std::count_if(intervals.begin(), intervals.end(), [&](float ms) { return ms > static_cast<float>(wall) * 1.5f; });
+        log::Info("計測: {} コマ、1 コマ {:.2f} ms ({:.0f} fps)、GPU {:.2f} ms、記録したコマ {}", bench_.frames, wall, 1000.0 / std::max(wall, 0.001),
+                  gpuCount ? gpu / static_cast<float>(gpuCount) : -1.f, frames.size());
+        log::Info("計測: コマの間 中央 {:.2f} ms・99% {:.2f} ms・一番長い {:.2f} ms・平均の 1.5 倍を超えたコマ {}", at(0.5), at(0.99),
+                  intervals.empty() ? 0.f : intervals.back(), slow);
+        // GPU の区切り (測れたコマの平均)。
+        std::map<uint32_t, float> gpuParts;
+        for (const profile::Frame* f : frames) {
+            if (f->gpuMs < 0) continue;
+            for (const profile::GpuSample& g : f->gpu) gpuParts[g.name] += g.ms;
+        }
+        for (const auto& [name, ms] : gpuParts) {
+            log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
+        }
+        const profile::Tree tree = profile::BuildTree(frames);
+        std::function<void(int)> line = [&](int i) {
+            const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
+            if (n.ms < 0.05f || n.depth > 4) return;
+            log::Info("計測: {}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms, n.selfMs,
+                      n.calls);
+            for (const int ch : n.children) line(ch);
+        };
+        for (const int r : tree.roots) line(r);
+        bench_.frames = 0;
+        StopPlay();
+        PostQuitMessage(0);
     }
 
     // ▶ ⏸ ⏭ ■ をタブの行の真ん中に置く。その隣に、今していることも出す。

@@ -418,5 +418,12 @@
   "ほか (2D・UI・コピー)": "Other (2D, UI, copies)",
   "CPU: フレーム {} ・ 端から端まで {} ms ・ 目盛り {} ms": "CPU: frame {}, {} ms end to end, grid {} ms",
   "GPU の結果はまだ届いていません (少し遅れて付きます)": "GPU results not here yet (they arrive a little later)",
-  "GPU: 全部で {} ms (時刻は GPU の始めから)": "GPU: {} ms in total (times from the start of the GPU frame)"
+  "GPU: 全部で {} ms (時刻は GPU の始めから)": "GPU: {} ms in total (times from the start of the GPU frame)",
+  "物を並べる (シーンから)": "Placing things (from the scene)",
+  "描く物を組む": "Building what to draw",
+  "印とギズモ": "Marks and gizmos",
+  "空の準備": "Preparing the sky",
+  "ほかのプラグインの絵の準備": "Preparing other plugins' drawing",
+  "骨の姿勢": "Bone poses",
+  "2D の描画を GPU へ送る (Flush)": "Sending 2D drawing to the GPU (Flush)"
 }

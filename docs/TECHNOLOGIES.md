@@ -1583,10 +1583,16 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **Jolt の BodyFilter** — キャラクター (`CharacterVirtual::ExtendedUpdate`) に「当たらない物体」を渡す。同じエンティティの物体を外して、自分のコライダーに押し出されないようにした。`plugins/rm_engine/physics/runtime/PhysicsWorld.cpp`
 - **全部の窓で共有する「打っている」の数** — `std::atomic<int>` の数を UI のコンテキストが増減し、エディターの中のゲームは、どれかの欄に打っている間のキーを読まない。`src/ui/Context.*`
 
+### 高性能な GPU を選ぶ (2026-12-03)
+- **`IDXGIFactory6::EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)`** — 内蔵 GPU と別の GPU を持つノート PC で、高性能な GPU のアダプターを得る。`D3D11CreateDevice` にアダプターを渡すときは、ドライバーの種類を `D3D_DRIVER_TYPE_UNKNOWN` にする。アダプターを渡さない (null) と、画面がつながっているアダプター (多くは内蔵の GPU) になる。描いた絵は Windows が画面の GPU へ写して出す (ハイブリッドの表示)。Windows 10 1803 より前は `IDXGIFactory6` が無いので、いつもの GPU。`src/platform/Gfx.cpp`
+- **GPU のタイムスタンプの disjoint** — `D3D11_QUERY_TIMESTAMP_DISJOINT` が「途中でクロックが変わった」と言ったフレームの時間は捨てる。省電力の内蔵 GPU ではほとんどのフレームがそうなり、GPU の時間が出なかった
+- **画面を見ずに測る** — 環境変数 (`RM_BENCH_PLAY`) で、エディターが自分で Play してプロファイラの木をログに書き、`PostQuitMessage` で閉じる。`tools/bench_play.ps1`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-03 | 高性能な GPU を選ぶ (EnumAdapterByGpuPreference)・タイムスタンプの disjoint・画面を見ずに Play を測る |
 | 2026-12-01 | コードの確かめの直し (Undo の保存した位置・.meta の印で古い設定を移す・Media Foundation のシーク後の切り落とし・Dispatch の上限・Jolt の BodyFilter・打っている数の共有) |
 | 2026-11-30 | 自分で色を決めるテーマ (メンバーへのポインターの表・リフレクションの属性 Rgb・テーマの設定の口) |
 | 2026-11-30 | Visual Studio を外から操る に、テストで使う入口 (ブレークポイント・止まったかどうか・変数を読む・F5) を足した |

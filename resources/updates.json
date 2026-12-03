@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.75",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "内蔵の GPU と別の GPU を持つノート PC で、高性能な GPU (NVIDIA など) で描くようにしました。前は画面がつながっている内蔵の GPU で描いていて、3D の Play が重くなっていました (エディターも書き出したゲームも)",
+          "en": "On laptops with both a built-in GPU and a separate one, drawing now uses the high-performance GPU (NVIDIA and others). Before, it used the built-in GPU the screen is connected to, which made 3D Play heavy (in the editor and exported games)"
+        },
+        {
+          "ja": "プロファイラ: シーンビューとゲームビューの 3D の絵の準備を、細かい区切りで見られるようにしました",
+          "en": "Profiler: the 3D picture preparation of the scene and game views now shows finer sections"
+        }
+      ]
+    },
+    {
       "version": "0.0.74",
       "date": "2026-12-01",
       "items": [
