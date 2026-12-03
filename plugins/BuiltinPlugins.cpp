@@ -48,6 +48,9 @@
 #include "rm_engine/navigation_x_animation/runtime/Id.h"
 #include "rm_engine/navigation_x_physics/runtime/Id.h"
 #include "rm_engine/game_x_2d/runtime/Id.h"
+#include "rm_engine/game_x_terrain/editor/Connector.h"
+#include "rm_engine/game_x_terrain/runtime/Id.h"
+#include "rm_engine/terrain/runtime/Id.h"
 #include "rm_engine/game_x_tilemap/editor/Connector.h"
 #include "rm_engine/game_x_tilemap/runtime/Id.h"
 #include "rm_engine/tilemap/editor/Register.h"
@@ -98,6 +101,8 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {space2d::kPluginId, nullptr},
         {game_x_2d::kPluginId, &game_x_2d::RegisterEditor},
         {game_x_animation2d::kPluginId, &game_x_animation2d::RegisterEditor},
+        {terrain::kPluginId, nullptr},  // 地形のデータと計算 (高さ・区画のメッシュ・焼いた形。ゲーム制作を知らない)
+        {game_x_terrain::kPluginId, &game_x_terrain::RegisterEditor},
         {tilemap::kPluginId, &tilemap::RegisterEditor},  // タイルセット (.rmtileset) と純粋な計算 (ゲーム制作を知らない)
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterEditor},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線

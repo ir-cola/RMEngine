@@ -5,6 +5,7 @@
 
 #include "Test.h"
 
+#include "base/Base64.h"
 #include "rm_engine/animation3d/runtime/RootMotion.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/Morph.h"
@@ -32,19 +33,6 @@ bool NearV(Vec3 a, Vec3 b, float eps = 1e-4f) { return std::abs(a.x - b.x) < eps
 bool SameRotation(Quat a, Quat b) { return std::abs(std::abs(QuatDot(a, b)) - 1.f) < 1e-4f; }
 constexpr float kPi = std::numbers::pi_v<float>;
 
-std::string Base64(const std::vector<uint8_t>& b) {
-    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (size_t i = 0; i < b.size(); i += 3) {
-        const uint32_t n = (uint32_t{b[i]} << 16) | (i + 1 < b.size() ? uint32_t{b[i + 1]} << 8 : 0u) | (i + 2 < b.size() ? uint32_t{b[i + 2]} : 0u);
-        out += k[(n >> 18) & 63];
-        out += k[(n >> 12) & 63];
-        out += i + 1 < b.size() ? k[(n >> 6) & 63] : '=';
-        out += i + 2 < b.size() ? k[n & 63] : '=';
-    }
-    return out;
-}
-
 std::span<const uint8_t> Bytes(const std::string& s) { return {reinterpret_cast<const uint8_t*>(s.data()), s.size()}; }
 
 // 小さな glTF を書く: 値を足すとアクセサーの番号が返り、Doc がバッファー (data: URI) とビューとアクセサーを付ける。
@@ -69,7 +57,7 @@ public:
     // `rest`: "nodes"・"meshes"・"skins" などのキー (前後の {} は無し)。
     std::string Doc(const std::string& rest) const {
         return R"({"asset":{"version":"2.0"},)" + rest + R"(,"buffers":[{"byteLength":)" + std::to_string(bin_.size()) +
-               R"(,"uri":"data:application/octet-stream;base64,)" + Base64(bin_) + R"("}],"bufferViews":[)" + views_ + R"(],"accessors":[)" +
+               R"(,"uri":"data:application/octet-stream;base64,)" + EncodeBase64(bin_) + R"("}],"bufferViews":[)" + views_ + R"(],"accessors":[)" +
                accessors_ + "]}";
     }
 

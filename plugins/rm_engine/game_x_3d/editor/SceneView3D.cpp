@@ -24,6 +24,7 @@
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/game_x_3d/runtime/SkyPaint.h"
 #include "rm_engine/game_x_3d/runtime/WorldDraw.h"
+#include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 #include "rm_engine/space3d/editor/Gizmo.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
@@ -310,6 +311,7 @@ private:
         textures_.Clear();
         main_ = Picture{};
         preview_ = Picture{};
+        worldMeshSet_.Reset();
     }
 
     static bool Start(Picture& pic, game_production::SceneViewHost& host) {
@@ -1042,6 +1044,11 @@ private:
         f.boxes = boxes_;
         f.meshes = meshes_;
         f.ambient = ambient_.value_or(space3d::Ambient{});
+        // エンティティの部品でないメッシュ (地形: WorldMeshes.h)。ゲームの見え方の絵は、マテリアルの無い物をゲームと同じ色で。
+        {
+            RM_PROFILE("ほかのプラグインのメッシュ", profile::Category::Draw);
+            PrepareWorldMeshes(host, host.game || &pic != &main_ || overhead_, f.view, f.projection);
+        }
         // シーンの 空 は何よりも後ろ (シーンビュー自身のカメラ: 空 がオンのとき)。それに従う光も
         // 同じ - シーンビューでもゲームでも同じになる。
         frameLights_ = lights_;
@@ -1092,6 +1099,7 @@ private:
             RM_PROFILE("骨の姿勢", profile::Category::Draw);
             if (ApplyPoses(pic.posers, pf, meshOwners_, meshes_)) c.RequestAnimation();
         }
+        meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: meshOwners_ より後ろ)
         f.meshes = meshes_;
 
         // Direct2D のここまでの描画をまず GPU に送り、そのあと Direct3D が自分の絵に描く。
@@ -1114,6 +1122,28 @@ private:
             pic.dc = dc;
         }
         c.P().Image(pic.bitmap.Get(), r);
+    }
+
+    // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。
+    // GPU に上げる先はシーンビューのレンダラー (プレビューの絵とも共有する: モデルと同じ)。マテリアルはメッシュの部品の欄と同じ読み方。
+    void PrepareWorldMeshes(game_production::SceneViewHost& host, bool gameLook, const Mat4& view, const Mat4& projection) {
+        WorldMeshesFrame mf{
+            .scene = host.scene,
+            .renderer = main_.renderer,
+            .world = [this](int id) -> const Mat4* {
+                const Placed* p = FindPlaced(id);
+                return p && p->active ? &p->world : nullptr;
+            },
+            .asset = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); },
+            .name = [&host](const AssetRef& ref) { return PathToUtf8(host.host.AssetFile(ref).filename().wstring()); },
+            .material = [this, &host](const AssetRef& ref) { return MaterialOf(ref, host); },
+            .plain = gameLook ? kPlainShapeColor : theme::SceneObject(),
+            .now = now_,
+            .view = view,
+            .projection = projection,
+            .registry = &host.host.Registry(),
+        };
+        worldMeshSet_.Prepare(mf, worldMeshes_);
     }
 
     // デバッグ ▸ 描画とカメラ: 最後の Render が描いたものと、カメラの位置。
@@ -1172,6 +1202,7 @@ private:
             return p && p->active ? p->mesh : nullptr;
         };
         wf.shape = [&pic](space3d::Shape s) { return pic.renderer.ShapeOf(s); };
+        wf.worldMeshes = worldMeshes_;
         // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
         for (const auto& d : pic.drawers) {
             FrameAdditions add;
@@ -1242,9 +1273,16 @@ private:
             top = std::max(top, b.max.y);
             bottom = std::min(bottom, b.min.y);
         }
+        Build(host, true);
+        PrepareWorldMeshes(host, true, {}, {});  // (地形の高さも、深度と影の地図の範囲に入れる)
+        for (const space3d::MeshDraw& m : worldMeshes_) {
+            const space3d::Bounds b = space3d::WorldBounds(m.world, m.mesh->min, m.mesh->max);
+            if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;
+            top = std::max(top, b.max.y);
+            bottom = std::min(bottom, b.min.y);
+        }
         const float eyeY = top + 10.f;
         const Vec3 eye{o.center.x, eyeY, o.center.y};
-        Build(host, true);
         space3d::RenderFrame f;
         f.view = space3d::LookAt(eye, {eye.x, eye.y - 1.f, eye.z}, {0, 0, 1});
         f.projection = space3d::Orthographic(-halfW, halfW, -halfH, halfH, 0.5f, eyeY - bottom + 10.f);
@@ -1711,6 +1749,8 @@ private:
     game_production::DebugDraw sceneLines_;          // このフレームのプラグインのシーンの線 (SceneLinesInfo)
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::MeshDraw> meshes_;
+    WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
+    std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこの絵に描くもの (Show が meshes_ の後ろに足す)
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)

@@ -60,6 +60,8 @@ struct WorldDrawFrame {
     // この画面でエンティティを描くモデル (null: 無い - 印や箱)、とレンダラーの簡単な形 (箱, 球 ...)。
     std::function<const space3d::GpuMesh*(int entity)> model;
     std::function<const space3d::GpuMesh*(space3d::Shape)> shape;
+    // この絵に描く、エンティティの部品でないメッシュ (地形の区画: WorldMeshes.h)。天候はこれにも雨と雪を当てる。
+    std::span<const space3d::MeshDraw> worldMeshes;
 };
 
 // 描き手が自分でフレームに足すもの (WorldDrawer::PrepareFrame): 描き手自身の span への参照

@@ -26,6 +26,7 @@
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/game_x_3d/runtime/SkyPaint.h"
 #include "rm_engine/game_x_3d/runtime/WorldDraw.h"
+#include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 #include "rm_engine/space3d/runtime/BlockCompress.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
@@ -58,6 +59,7 @@ public:
             materials_.clear();
             stores_.clear();
             sky_ = SkyPainter{};
+            worldMeshSet_.Reset();
             generation_ = f.gfx.Generation();
             std::string err;
             if (!renderer_.Init(f.gfx.D3D(), &err)) {
@@ -157,6 +159,25 @@ public:
             FollowSky(look, lights_, frame.ambient);
         }
         frame.lights = lights_;
+        // エンティティの部品でないメッシュ (地形: WorldMeshes.h。エディターのビューと同じ WorldMeshSet)。
+        WorldMeshesFrame mf{
+            .scene = f.scene,
+            .renderer = renderer_,
+            .world = [this](int id) -> const space3d::Mat4* {
+                const auto it = shown_.find(id);
+                return it != shown_.end() ? &it->second : nullptr;
+            },
+            .asset = f.asset,
+            .name = [](const AssetRef& ref) { return ref.guid; },
+            .material = [this, &f](const AssetRef& ref) { return MaterialOf(f, ref); },
+            .plain = kPlainShapeColor,
+            .now = seconds_,
+            .assetsChange = false,  // (ゲームのファイルは変わらない)
+            .view = frame.view,
+            .projection = frame.projection,
+            .registry = f.registry,
+        };
+        worldMeshSet_.Prepare(mf, worldMeshes_);
         // 他のプラグインが世界に自分で描くもの (パーティクル: WorldDraw.h)。
         if (!drawersMade_ && f.registry) {
             drawersMade_ = true;
@@ -179,6 +200,7 @@ public:
                 return it != drawnWith_.end() ? it->second : nullptr;
             };
             wf.shape = [this](space3d::Shape s) { return renderer_.ShapeOf(s); };
+            wf.worldMeshes = worldMeshes_;
             // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
             for (const auto& d : drawers_) {
                 FrameAdditions add;
@@ -202,6 +224,7 @@ public:
         }
         MeshPoseFrame pf{f.scene, f.dt, true, {}, seconds_, nullptr, f.registry};
         ApplyPoses(posers_, pf, owners_, meshes_);
+        meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: owners_ より後ろ)
         frame.meshes = meshes_;
         f.dc->Flush();  // 先に Direct2D の描画、そのあと Direct3D の絵
         ID3D11Texture2D* picture = renderer_.Render(f.gfx.D3DContext(), frame);
@@ -352,6 +375,8 @@ private:
     SkyLook look_;  // このフレームのもの (レンダラーが雨 / 雪を読む)
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
     std::vector<space3d::MeshDraw> meshes_;
+    WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
+    std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこのフレームに描くもの
     uint64_t generation_ = 0;
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::Light> lights_;

@@ -6,6 +6,7 @@
 
 #include <cstring>
 
+#include "base/Base64.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
@@ -658,19 +659,6 @@ RM_TEST(SceneViewState_KeepsCameraAndTool) {
 
 namespace {
 
-std::string Base64(const std::vector<uint8_t>& b) {
-    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (size_t i = 0; i < b.size(); i += 3) {
-        const uint32_t n = (uint32_t{b[i]} << 16) | (i + 1 < b.size() ? uint32_t{b[i + 1]} << 8 : 0u) | (i + 2 < b.size() ? uint32_t{b[i + 2]} : 0u);
-        out += k[(n >> 18) & 63];
-        out += k[(n >> 12) & 63];
-        out += i + 1 < b.size() ? k[(n >> 6) & 63] : '=';
-        out += i + 2 < b.size() ? k[n & 63] : '=';
-    }
-    return out;
-}
-
 template <class T>
 void PutBytes(std::vector<uint8_t>& out, std::initializer_list<T> values) {
     for (const T v : values) {
@@ -697,19 +685,13 @@ std::string TriangleGltf(const std::string& buffer, const std::string& node = "\
            R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
 }
 
-std::string Embedded(const std::vector<uint8_t>& bin) { return ",\"uri\":\"data:application/octet-stream;base64," + Base64(bin) + "\""; }
+std::string Embedded(const std::vector<uint8_t>& bin) { return ",\"uri\":\"data:application/octet-stream;base64," + EncodeBase64(bin) + "\""; }
 
 std::span<const uint8_t> Bytes(const std::string& s) { return {reinterpret_cast<const uint8_t*>(s.data()), s.size()}; }
 
 }  // namespace
 
-RM_TEST(Mesh_Base64AndPercent) {
-    const std::vector<uint8_t> data{0, 1, 2, 250, 251, 252, 'a'};
-    const auto back = DecodeBase64(Base64(data));
-    CHECK(back && *back == data);
-    CHECK(DecodeBase64("TWFu") == std::vector<uint8_t>({'M', 'a', 'n'}));
-    CHECK(!DecodeBase64("TW*u"));   // base64 ではない
-    CHECK(!DecodeBase64("TWFuT"));  // 1 文字だけ
+RM_TEST(Mesh_Percent) {
     CHECK(DecodePercent("my%20model.bin") == "my model.bin");
     CHECK(DecodePercent("100%") == "100%");  // コードではない: そのまま残す
 }

@@ -1,0 +1,53 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "terrain_3d",
+  "path": [
+    "game",
+    "3d",
+    "terrain"
+  ],
+  "name": "地形の見本",
+  "description": "起伏のある地形 (512 m 四方)・カメラ・光が置いてある 3D のゲーム。シーンの「天候」で雪にすると、地形に積もります。",
+  "order": 30,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "terrain"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "e2a4c6e8f0b1d3f5a7c9e1b3d5f7a9c1"
+            ],
+            "open": "e2a4c6e8f0b1d3f5a7c9e1b3d5f7a9c1"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -209,6 +209,10 @@ public:
         } else {
             WeatherBlocksOf(f.scene, {}, f.world, f.model, shapes_);
         }
+        // エンティティでないメッシュ (地形の区画) にも当たり、積もる。
+        for (const space3d::MeshDraw& m : f.worldMeshes) {
+            if (m.mesh) shapes_.push_back({m.mesh, m.world, m.moving});
+        }
         if (shapes_.empty()) {
             for (Precipitation& p : falls_) p.map = -1;  // (当たるものなし: 地図なし - すべて開いている)
             std::fill(wetMaps_.begin(), wetMaps_.end(), -1);

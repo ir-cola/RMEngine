@@ -1,0 +1,74 @@
+#pragma once
+// 地形 - アセット .rmterrain の中身 (docs/TERRAIN.md 4-2)。全体をこの RM_STRUCT 1 つで書く (憲法 9) 自己記述の JSON
+// ({"kind": "rm_engine.terrain", "format": 1, …})。知らないキーは捨てずに書き戻す (憲法 6)。
+//
+//   マスの大きさ cell (m)          点と点の間。0.1〜8
+//   区画の数 chunksX / chunksZ     区画 1 つ = 64 x 64 マス (決まった数)。1 辺 2048 マスまで (= 32 区画)
+//   高さの範囲 low / high (m)      16 ビットの高さが表す範囲。0 が low、65535 が high
+//   層 layers                      マテリアル (.rmmat) と繰り返しの大きさ。8 つまで (段階 1 では 1 つ目だけを描く)
+//   区画 chunks                    区画ごとの高さ (16 ビット・小さい桁が先・z の小さい行から) の base64。インスペクターに出さない
+//
+// 同じ点を 2 つの区画に持たない (憲法 2): 点の数は 1 辺 区画の数 x 64 + 1。区画 (i, j) は点 i x 64 〜 i x 64 + 63 を
+// 持ち、一番東 (+X) と北 (+Z) の端の 1 列は、端の区画が 1 列多く持つ (OwnedPoints)。
+// 解いた形 (float の高さ) は TerrainData.h。純粋 (ファイルも GPU も使わない)。tests/TestTerrain.cpp でテストする。
+
+#include "core/reflect/Data.h"
+#include "core/reflect/Reflect.h"
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace rm::terrain {
+
+inline constexpr char kTerrainExtension[] = ".rmterrain";
+inline constexpr char kTerrainKind[] = "rm_engine.terrain";
+inline constexpr int kTerrainFormat = 1;
+inline constexpr int kChunkCells = 64;          // 区画 1 つの 1 辺のマスの数 (決まった数)
+inline constexpr int kMaxCellsPerSide = 2048;  // 地形の 1 辺のマスの上限 (ファイルの上限 256 MB に余裕を残す)
+inline constexpr int kMaxChunksPerSide = kMaxCellsPerSide / kChunkCells;
+inline constexpr int kMaxLayers = 8;
+inline constexpr float kMinCell = 0.1f, kMaxCell = 8.f;
+
+RM_STRUCT(Label="地形の層")
+struct TerrainLayer {
+    RM_PROPERTY() int id = 1;  // 層の番号 (並べ替えても消しても、ほかの層の番号は変わらない。画面では変えない)
+    RM_PROPERTY(Edit, Label="名前", Tooltip="層の名前 (土・草地・岩 など)") std::string name;
+    RM_PROPERTY(Edit, Label="マテリアル", Tooltip="この層の見た目 (.rmmat)。空なら灰色で描きます。今は 1 つ目の層だけを地形全体に描きます", AssetKind=".rmmat")
+    AssetRef material;
+    RM_PROPERTY(Edit, Label="繰り返しの大きさ (m)", Tooltip="マテリアルの絵 1 枚が地面の何 m 四方になるか", Min=0.01, Max=10000, Step=0.1)
+    float tile = 4.f;
+};
+
+// 区画 1 つ (ファイルの形)。
+RM_STRUCT()
+struct TerrainChunkFile {
+    RM_PROPERTY() int x = 0;
+    RM_PROPERTY() int z = 0;
+    RM_PROPERTY() std::string heights;  // 16 ビットの高さを並べたバイト列の base64
+};
+
+RM_STRUCT(Label="地形")
+struct TerrainFile {
+    RM_PROPERTY() std::string kind = kTerrainKind;  // ファイルの種類 (インスペクターには出ない)
+    RM_PROPERTY() int format = kTerrainFormat;
+    RM_PROPERTY(ReadOnly, Label="マスの大きさ (m)", Tooltip="高さの点と点の間", Min=0.1, Max=8) float cell = 1.f;
+    RM_PROPERTY(ReadOnly, Label="区画の数 (X)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=32) int chunksX = 8;
+    RM_PROPERTY(ReadOnly, Label="区画の数 (Z)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=32) int chunksZ = 8;
+    RM_PROPERTY(ReadOnly, Label="高さの下 (m)", Tooltip="一番低くできる高さ") float low = -100.f;
+    RM_PROPERTY(ReadOnly, Label="高さの上 (m)", Tooltip="一番高くできる高さ") float high = 400.f;
+    RM_PROPERTY(Edit, Label="層", Tooltip="地面の見た目 (マテリアルと繰り返しの大きさ)。8 つまで。今は 1 つ目だけを描きます")
+    std::vector<TerrainLayer> layers;
+    RM_PROPERTY() std::vector<TerrainChunkFile> chunks;
+};
+
+// 端の区画は 1 列多く持つ: 区画 `chunk` (0 〜 chunks - 1) が 1 辺に持つ点の数。
+inline int OwnedPoints(int chunk, int chunks) { return kChunkCells + (chunk == chunks - 1 ? 1 : 0); }
+
+// .rmterrain の中身 -> TerrainFile。JSON でない・地形のファイルでない・新しい形式: nullopt と *error (日本語)。
+// この版の知らないキーは `unknowns` に (WriteTerrainFile が書き戻す)。数は型の Min / Max に丸める (reflect)。
+std::optional<TerrainFile> ReadTerrainFile(std::string_view bytes, std::string* error, reflect::Unknowns* unknowns = nullptr);
+std::string WriteTerrainFile(const TerrainFile& file, const reflect::Unknowns* unknowns = nullptr);
+
+}  // namespace rm::terrain

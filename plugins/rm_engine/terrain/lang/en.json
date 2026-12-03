@@ -1,0 +1,21 @@
+{
+  "地形": "Terrain",
+  "地形の層": "Terrain layer",
+  "名前": "Name",
+  "層の名前 (土・草地・岩 など)": "The layer's name (soil, grass, rock and so on)",
+  "マテリアル": "Material",
+  "この層の見た目 (.rmmat)。空なら灰色で描きます。今は 1 つ目の層だけを地形全体に描きます": "This layer's look (.rmmat). Empty: drawn gray. For now only the first layer is drawn, over the whole terrain",
+  "繰り返しの大きさ (m)": "Tile size (m)",
+  "マテリアルの絵 1 枚が地面の何 m 四方になるか": "How many meters of ground one copy of the material's picture covers",
+  "マスの大きさ (m)": "Cell size (m)",
+  "高さの点と点の間": "The distance between two height points",
+  "区画の数 (X)": "Chunks (X)",
+  "区画の数 (Z)": "Chunks (Z)",
+  "区画 1 つは 64 x 64 マス": "One chunk is 64 x 64 cells",
+  "高さの下 (m)": "Lowest height (m)",
+  "一番低くできる高さ": "The lowest height the ground can have",
+  "高さの上 (m)": "Highest height (m)",
+  "一番高くできる高さ": "The highest height the ground can have",
+  "層": "Layers",
+  "地面の見た目 (マテリアルと繰り返しの大きさ)。8 つまで。今は 1 つ目だけを描きます": "The ground's look (a material and a tile size). Up to 8. For now only the first one is drawn"
+}

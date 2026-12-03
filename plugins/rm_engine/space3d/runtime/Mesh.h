@@ -208,8 +208,7 @@ struct ModelBasis {
 // 上と奥が同じ向きなら、Y が上・右手系 (+Y と -Z) として扱う。
 void ApplyModelImport(MeshData& mesh, const ModelBasis& basis, bool turnAround, float scale);
 
-// 読み込みの部品。それぞれ単独でテストする。
-std::optional<std::vector<uint8_t>> DecodeBase64(std::string_view text);
+// 読み込みの部品。単独でテストする (data: URI の base64 は base/Base64.h)。
 std::string DecodePercent(std::string_view uri);  // "my%20model.bin" -> "my model.bin"
 
 }  // namespace rm::space3d

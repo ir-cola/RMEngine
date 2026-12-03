@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.78",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 1): 部品「地形」と地形のファイル (.rmterrain) を作りました。起伏のある地面がシーンビュー・ゲームビュー・書き出したゲームに映り、影が落ち、雪が積もります",
+          "en": "3D terrain (stage 1): new 「地形」 component and terrain file (.rmterrain). Hilly ground shows in the scene view, game view and exported games, casts shadows and collects snow"
+        },
+        {
+          "ja": "階層の「追加 ▸ 3D オブジェクト ▸ 地形」・アセットの「作成 ▸ 地形」・インスペクターの「新しい地形を作る」で地形を作れます。新しい見本「地形の見本」",
+          "en": "Create terrain from 階層 ▸ 追加 ▸ 3D オブジェクト ▸ 地形, the asset panel's 作成 ▸ 地形, or 「新しい地形を作る」 in the inspector. New template 「地形の見本」"
+        }
+      ]
+    },
+    {
       "version": "0.0.77",
       "date": "2026-12-03",
       "items": [

@@ -1,0 +1,15 @@
+{
+  "ゲーム制作 × 地形": "Game Production × Terrain",
+  "地形": "Terrain",
+  "地形のアセット (.rmterrain)。空なら上の「新しい地形を作る」で作れます。アセットのパネルの「作成 ▸ 地形」でも作れます": "The terrain asset (.rmterrain). If empty, make one with \"Make a new terrain\" above. You can also make one with Create ▸ Terrain in the Assets panel",
+  "影を落とす": "Cast shadows",
+  "土": "Soil",
+  "Transform の位置に地形の角を置きます (回転と大きさは使いません)": "The terrain's corner is placed at the Transform's position (rotation and scale are not used)",
+  "新しい地形を作る": "Make a new terrain",
+  "地形が空です": "No terrain yet",
+  "3D オブジェクト": "3D Object",
+  "新しい地形": "New Terrain",
+  "シーンの部品「地形」の欄に入れると、その位置に描きます。層の 1 つ目のマテリアルを地形全体に貼ります": "Put it in a scene's Terrain component and it is drawn at that position. The first layer's material covers the whole terrain",
+  "地形の見本": "Terrain Sample",
+  "起伏のある地形 (512 m 四方)・カメラ・光が置いてある 3D のゲーム。シーンの「天候」で雪にすると、地形に積もります。": "A 3D game with a hilly terrain (512 m square), a camera and a light. Set the scene's Weather to snow and it piles up on the terrain."
+}

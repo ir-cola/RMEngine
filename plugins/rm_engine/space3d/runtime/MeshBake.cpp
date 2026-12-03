@@ -1,5 +1,6 @@
 #include "rm_engine/space3d/runtime/MeshBake.h"
 
+#include "base/ByteChunks.h"
 #include "rm_engine/space3d/runtime/ClipPack.h"
 
 #include <algorithm>
@@ -13,19 +14,9 @@ namespace {
 constexpr char kMagic[8] = {'R', 'M', 'M', 'E', 'S', 'H', 0, 0};
 constexpr char kClipMagic[8] = {'R', 'M', 'C', 'L', 'I', 'P', 0, 0};
 
-class Out {
+// チャンクの書き方・読み方は base/ByteChunks.h (地形の焼いた形と同じ)。ここは 3D の値の書き方を足すだけ。
+class Out : public ByteWriter {
 public:
-    std::string bytes;
-    template <class T>
-    void Put(T v) {
-        char b[sizeof(T)];
-        std::memcpy(b, &v, sizeof(T));
-        bytes.append(b, sizeof(T));
-    }
-    void Str(std::string_view s) {
-        Put<uint32_t>(static_cast<uint32_t>(s.size()));
-        bytes.append(s);
-    }
     void Color4(const Color& c) {
         Put(c.r);
         Put(c.g);
@@ -43,44 +34,14 @@ public:
         Put(q.z);
         Put(q.w);
     }
-    // 1 つのチャンク: タグ、サイズ、そして `fill` が書くもの。
-    template <class F>
-    void Chunk(const char (&tag)[5], F fill) {
-        bytes.append(tag, 4);
-        const size_t at = bytes.size();
-        Put<uint64_t>(0);
-        fill();
-        const uint64_t size = bytes.size() - at - 8;
-        std::memcpy(bytes.data() + at, &size, 8);
-    }
 };
 
-class In {
+class In : public ByteReader {
 public:
-    explicit In(std::string_view b) : b_(b) {}
-    template <class T>
-    bool Get(T& v) {
-        if (b_.size() < sizeof(T)) return false;
-        std::memcpy(&v, b_.data(), sizeof(T));
-        b_.remove_prefix(sizeof(T));
-        return true;
-    }
-    bool Str(std::string& s) {
-        uint32_t n = 0;
-        if (!Get(n) || n > b_.size()) return false;
-        s.assign(b_.substr(0, n));
-        b_.remove_prefix(n);
-        return true;
-    }
+    using ByteReader::ByteReader;
     bool Color4(Color& c) { return Get(c.r) && Get(c.g) && Get(c.b) && Get(c.a); }
     bool V3(Vec3& v) { return Get(v.x) && Get(v.y) && Get(v.z); }
     bool Q(Quat& q) { return Get(q.x) && Get(q.y) && Get(q.z) && Get(q.w); }
-    // 少なくとも 1 つ `each` バイトある項目の個数 (残りのバイトに収まる数を超えない)。
-    bool Count(uint32_t& n, size_t each) { return Get(n) && static_cast<uint64_t>(n) * each <= b_.size(); }
-    std::string_view Rest() const { return b_; }
-
-private:
-    std::string_view b_;
 };
 
 // クリップのチャンク (ANIM EVNT MANI CPAK ROOT)。.rmmesh と .rmclip の 1 本の式。
@@ -457,14 +418,12 @@ std::optional<MeshData> ReadBakedMesh(std::string_view bytes, std::string* error
     std::vector<SpringColliderSetting> springColliders;
     std::vector<Vec3> boundsMin, boundsMax;
     std::string_view rest = in.Rest();
-    while (!rest.empty()) {
-        if (rest.size() < 12) return fail("焼いたモデルが壊れています (途中で切れています)");
-        const std::string_view tag = rest.substr(0, 4);
-        uint64_t size = 0;
-        std::memcpy(&size, rest.data() + 4, 8);
-        if (size > rest.size() - 12) return fail("焼いたモデルが壊れています (途中で切れています)");
-        In c(rest.substr(12, static_cast<size_t>(size)));
-        rest.remove_prefix(12 + static_cast<size_t>(size));
+    for (;;) {
+        std::string_view tag, body;
+        const ChunkStep step = NextChunk(rest, tag, body);
+        if (step == ChunkStep::End) break;
+        if (step == ChunkStep::Broken) return fail("焼いたモデルが壊れています (途中で切れています)");
+        In c(body);
         bool ok = true;
         uint32_t n = 0;
         if (tag == "BNDS") {
@@ -668,14 +627,12 @@ std::optional<Clip> ReadBakedClip(std::string_view bytes, std::string* error) {
     std::vector<Clip> clips;
     std::string_view rest = bytes.substr(12);
     bool anim = false;
-    while (!rest.empty()) {
-        if (rest.size() < 12) return fail("焼いたクリップが壊れています (途中で切れています)");
-        const std::string_view tag = rest.substr(0, 4);
-        uint64_t size = 0;
-        std::memcpy(&size, rest.data() + 4, 8);
-        if (size > rest.size() - 12) return fail("焼いたクリップが壊れています (途中で切れています)");
-        In c(rest.substr(12, static_cast<size_t>(size)));
-        rest.remove_prefix(12 + static_cast<size_t>(size));
+    for (;;) {
+        std::string_view tag, body;
+        const ChunkStep step = NextChunk(rest, tag, body);
+        if (step == ChunkStep::End) break;
+        if (step == ChunkStep::Broken) return fail("焼いたクリップが壊れています (途中で切れています)");
+        In c(body);
         if (tag == "ANIM" || tag == "EVNT" || tag == "MANI" || tag == "CPAK" || tag == "ROOT") {
             if (tag != "ANIM" && !anim) return fail(std::format("焼いたクリップの {} が ANIM より前にあります", std::string(tag)));
             anim = anim || tag == "ANIM";

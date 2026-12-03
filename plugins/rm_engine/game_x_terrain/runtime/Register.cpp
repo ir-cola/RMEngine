@@ -1,0 +1,21 @@
+#include "rm_engine/game_x_terrain/runtime/Register.h"
+
+#include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainDraw.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
+
+namespace rm::game_x_terrain {
+
+void RegisterRuntime(RuntimeRegistry& registry) {
+    // 部品「地形」(手で足すか、追加 ▸ 3D オブジェクト ▸ 地形)。3D のゲームだけ。
+    static const game_production::ComponentInfo kTerrain{.type = &reflect::TypeOf<TerrainRenderer>, .space = "3d", .folder = "3D"};
+    registry.Contribute(game_production::kComponentPoint, kTerrain);
+    // 描く: シーンビュー・ゲームビュー・プレビュー・真上の地図・書き出したゲーム (ゲーム制作 × 3D の口 world_meshes)。
+    static const game_x_3d::WorldMeshesInfo kMeshes{&CreateTerrainMeshes};
+    registry.Contribute(game_x_3d::kWorldMeshesPoint, kMeshes);
+}
+
+}  // namespace rm::game_x_terrain
+
+RM_RUNTIME_ENTRY(rm_engine, game_x_terrain, rm::game_x_terrain::RegisterRuntime)

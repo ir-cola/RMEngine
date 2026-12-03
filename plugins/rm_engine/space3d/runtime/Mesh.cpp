@@ -1,5 +1,6 @@
 #include "rm_engine/space3d/runtime/Mesh.h"
 
+#include "base/Base64.h"
 #include "base/Json.h"
 #include "rm_engine/space3d/runtime/Fbx.h"
 #include "rm_engine/space3d/runtime/View.h"
@@ -1750,39 +1751,6 @@ void ComputeBounds(MeshData& mesh) {
         mesh.min = {std::min(mesh.min.x, p.x), std::min(mesh.min.y, p.y), std::min(mesh.min.z, p.z)};
         mesh.max = {std::max(mesh.max.x, p.x), std::max(mesh.max.y, p.y), std::max(mesh.max.z, p.z)};
     }
-}
-
-std::optional<std::vector<uint8_t>> DecodeBase64(std::string_view text) {
-    auto value = [](char ch) -> int {
-        if (ch >= 'A' && ch <= 'Z') return ch - 'A';
-        if (ch >= 'a' && ch <= 'z') return ch - 'a' + 26;
-        if (ch >= '0' && ch <= '9') return ch - '0' + 52;
-        if (ch == '+' || ch == '-') return 62;
-        if (ch == '/' || ch == '_') return 63;
-        return -1;
-    };
-    std::vector<uint8_t> out;
-    out.reserve(text.size() / 4 * 3);
-    uint32_t acc = 0;
-    int bits = 0;
-    bool ended = false;
-    for (const char ch : text) {
-        if (ch == '=') {
-            ended = true;
-            continue;
-        }
-        if (ch == '\r' || ch == '\n' || ch == ' ') continue;
-        const int v = value(ch);
-        if (v < 0 || ended) return std::nullopt;  // base64 ではない、またはパディングの後に何かある
-        acc = (acc << 6) | static_cast<uint32_t>(v);
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            out.push_back(static_cast<uint8_t>((acc >> bits) & 0xFF));
-        }
-    }
-    if (bits >= 6) return std::nullopt;  // 1 文字だけではバイトにならない
-    return out;
 }
 
 std::string DecodePercent(std::string_view uri) {

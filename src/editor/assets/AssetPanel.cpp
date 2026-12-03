@@ -362,8 +362,8 @@ std::vector<w::Action> AssetPanel::ActionsFor(const std::vector<std::string>& gu
             make.run = [this, ft, where, made] {
                 std::string m;
                 const reflect::TypeDesc& type = ft->type();
-                const reflect::Object fresh(type);  // (既定値の新しいもの)
-                const std::string bytes = json::Write(reflect::Save(type, fresh.Get()));
+                const reflect::Object fresh(type);  // (既定値の新しいもの。種類が自分で中身を作るならそれ)
+                const std::string bytes = ft->fresh ? ft->fresh() : json::Write(reflect::Save(type, fresh.Get()));
                 Report(lib_.NewFile(where, ft->folder ? ft->folder : "", WideToUtf8(Tr(ft->newName ? ft->newName : ft->label)), ft->extension, bytes,
                                     &m));
                 if (!m.empty() && made) made(m);  // 選んで、名前を打つ

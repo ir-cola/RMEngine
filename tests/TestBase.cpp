@@ -1,7 +1,9 @@
-// L0 base のテスト: UTF 変換、JSON、ファイル名。
+// L0 base のテスト: UTF 変換、JSON、ファイル名、base64、キー付きのチャンク。
 
 #include "Test.h"
 
+#include "base/Base64.h"
+#include "base/ByteChunks.h"
 #include "base/FileName.h"
 #include "base/Json.h"
 #include "base/Utf.h"
@@ -9,6 +11,7 @@
 #include <chrono>
 #include <format>
 #include <string>
+#include <vector>
 
 using namespace rm;
 
@@ -210,4 +213,59 @@ RM_TEST(Json_BigObjectIndexFollowsChanges) {
     text += "\"k3\": 33}";
     const auto p = json::Parse(text);
     CHECK(p && p->Size() == 30 && p->Get("k3").AsInt() == 33 && p->Members()[3].first == "k3");
+}
+
+// --- base64 (base/Base64.h) ------------------------------------------------------
+
+RM_TEST(Base64_RoundTripAndKnownText) {
+    // 0〜5 バイト (余りが 0・1・2 のどれも) と、全部のバイトの値。
+    std::vector<uint8_t> all;
+    for (int i = 0; i < 256; ++i) all.push_back(static_cast<uint8_t>(i));
+    for (size_t n = 0; n <= all.size(); n += (n < 6 ? 1 : 50)) {
+        const std::vector<uint8_t> data(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(n));
+        const std::string text = EncodeBase64(data);
+        CHECK(text.size() == (n + 2) / 3 * 4);
+        const auto back = DecodeBase64(text);
+        CHECK(back && *back == data);
+    }
+    CHECK(EncodeBase64(std::string_view("Man")) == "TWFu");
+    CHECK(EncodeBase64(std::string_view("Ma")) == "TWE=");
+    CHECK(EncodeBase64(std::string_view("M")) == "TQ==");
+    CHECK(DecodeBase64("TWFu") == std::vector<uint8_t>({'M', 'a', 'n'}));
+    CHECK(DecodeBase64("TWE") == std::vector<uint8_t>({'M', 'a'}));             // '=' の無い終わり
+    CHECK(DecodeBase64("TW\r\nFu") == std::vector<uint8_t>({'M', 'a', 'n'}));  // 間の改行
+    CHECK(DecodeBase64("-_8=") == DecodeBase64("+/8="));                         // URL 用の文字
+    CHECK(!DecodeBase64("TW*u"));    // base64 ではない
+    CHECK(!DecodeBase64("TWFuT"));   // 1 文字だけ余る
+    CHECK(!DecodeBase64("TQ==TQ"));  // '=' の後に文字
+}
+
+// --- キー付きのチャンク (base/ByteChunks.h) ----------------------------------------
+
+RM_TEST(ByteChunks_WriteReadAndSkip) {
+    ByteWriter w;
+    w.Put<uint32_t>(7);
+    w.Chunk("AAAA", [&] {
+        w.Put<float>(1.5f);
+        w.Str("地形");
+    });
+    w.Chunk("BBBB", [&] { w.Put<uint16_t>(65535); });
+    std::string_view rest = std::string_view(w.bytes).substr(4);
+    std::string_view tag, body;
+    CHECK(NextChunk(rest, tag, body) == ChunkStep::Chunk && tag == "AAAA");
+    ByteReader r(body);
+    float f = 0;
+    std::string s;
+    CHECK(r.Get(f) && f == 1.5f && r.Str(s) && s == "地形" && r.Rest().empty());
+    CHECK(NextChunk(rest, tag, body) == ChunkStep::Chunk && tag == "BBBB" && body.size() == 2);
+    CHECK(NextChunk(rest, tag, body) == ChunkStep::End);
+    // 途中で切れたもの。
+    std::string_view cut = std::string_view(w.bytes).substr(4, w.bytes.size() - 5);
+    CHECK(NextChunk(cut, tag, body) == ChunkStep::Chunk);
+    CHECK(NextChunk(cut, tag, body) == ChunkStep::Broken);
+    // 数が残りのバイトより多い。
+    const char four[4] = {'\xff', '\xff', 0, 0};
+    ByteReader big(std::string_view(four, 4));
+    uint32_t n = 0;
+    CHECK(!big.Count(n, 4));
 }

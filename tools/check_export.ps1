@@ -21,7 +21,8 @@ $templates = @(
     @('rm_engine', 'game_x_3d', 'game_3d'),
     @('rm_engine', 'physics', 'physics_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
-    @('rm_engine', 'game_x_navigation', 'nav_2d')
+    @('rm_engine', 'game_x_navigation', 'nav_2d'),
+    @('rm_engine', 'game_x_terrain', 'terrain_3d')
 )
 $failed = 0
 # 書いたファイルにこの PC のパス (リポジトリ、書き出し先のフォルダ、ユーザーの) があるか。UTF-8 でも
@@ -92,6 +93,17 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。焼いたナビメッシュを読み、敵が道を見つけました'
+    }
+    # 地形の見本: 焼いた地形を .rmpak から読んで、区画を描いた (game.log)。
+    if ($t[2] -eq 'terrain_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -notmatch '地形「.+」を読みました') {
+            Write-Host "NG  $($t[2]): 地形を読んでいません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。焼いた地形を読んで描きました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

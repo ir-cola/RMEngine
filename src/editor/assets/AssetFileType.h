@@ -55,6 +55,8 @@ struct AssetFileType {
     // 省略可: 欄を自動で並べる代わりに、自前のブロックで編集する (コマのクリップ集の格子と帯)。アセットを選んだとき
     // 1 回呼び、返した関数のブロックを見出しの下に並べる。null: `type` の欄を自動で。
     std::function<std::vector<InspectBlock>()> (*open)(const AssetContentAccess& access) = nullptr;
+    // 省略可: 「作成」で作る新しいファイルの中身 (地形: 見本の起伏を付けた区画)。null: `type` の既定値を保存したもの。
+    std::string (*fresh)() = nullptr;
 };
 
 // そのファイル名 (拡張子で) の種類。なければ null。
