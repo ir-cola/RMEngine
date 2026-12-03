@@ -205,7 +205,8 @@ private:
     std::map<std::wstring, bool> open_;  // たたまれているか開いているか、タイトルごと
     PadWatcher pads_;
     std::array<PadState, kPlayers> padState_{};
-    double systemAt_ = -1e9;  // モニター・GPU・CPU・メモリを最後に読んだ時刻
+    double systemAt_ = -1e9;  // モニター・GPU・CPU・メモリを最後に読んだ時刻 (「PC 情報」のタブを見ている間だけ読む)
+    double monitorsAt_ = -1e9;  // モニターを最後に読んだ時刻 (5 秒ごと)
     struct System;
     std::shared_ptr<System> system_;
     platform::CpuMeter cpuMeter_;  // 2 回の読みの間 (1 秒あけて) の CPU のふさがり具合

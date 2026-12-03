@@ -105,9 +105,17 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
     if (tab_ != 3) ProfilerView::StopRecording();  // (計るのはパフォーマンスを見ている間だけ)
     WantViewReports();  // (表示中は、ビューが描いたものを知らせてくる)
     padState_ = pads_.Read();
-    if (!system_ || now - systemAt_ > 1.0) {
+    // PC の情報は「PC 情報」のタブを見ている間だけ、1 秒ごとに読む (2026-12-03: どのタブでも毎秒読み、
+    // モニターの名前 (画面の設定を問い合わせる) とスレッドの一覧で、1 秒に 1 回エディターが約 40 ms 止まっていた)。
+    // モニターは 5 秒ごと (つなぎ替えはめったにない)。
+    if (tab_ == 2 && (!system_ || now - systemAt_ > 1.0)) {
         auto s = std::make_shared<System>();
-        s->monitors = platform::Monitors(platform::ThisThreadsWindow());
+        if (!system_ || now - monitorsAt_ > 5.0) {
+            s->monitors = platform::Monitors(platform::ThisThreadsWindow());
+            monitorsAt_ = now;
+        } else {
+            s->monitors = system_->monitors;
+        }
         if (v.gfx) s->gpu = platform::GpuOf(v.gfx->D3D());
         s->memory = platform::MemoryOfThisProcess();
         s->pcMemory = platform::MemoryOfThePc();

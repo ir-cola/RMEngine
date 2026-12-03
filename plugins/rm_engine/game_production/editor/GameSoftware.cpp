@@ -277,9 +277,14 @@ public:
         spec.shape = [](float w, float h) { return FolderWindowShape(w, h); };
         spec.hit = [](float x, float y, float w, float h) { return HitFolderWindow(LayoutFolderWindow(w, h), x, y); };
         spec.draw = [this](ui::Context& c, float w, float h) {
+            const double t0 = bench_.frames > 0 ? platform::NowSeconds() : 0.0;
             debugPanel_.DrawWindow(c, w, h, MakeDebugView(), [this] {
                 if (debugWindow_) debugWindow_->Close();
             });
+            if (bench_.frames > 0 && bench_.seen >= 0) {  // (計る: デバッグの窓を描いた時間。Play の間)
+                bench_.debugMs += (platform::NowSeconds() - t0) * 1000.0;
+                ++bench_.debugDraws;
+            }
         };
         debugWindow_ = host_.OpenToolWindow(std::move(spec));
         if (!debugWindow_) log::Warn("デバッグの窓を作れませんでした");
@@ -974,6 +979,9 @@ public:
         int idle = 0;    // スクリプトのビルドが終わってからのコマ (読み込みを待つ)
         double start = 0, playMs = 0;
         bool gameView = false;  // 新しいプロジェクトの並びで、ゲームビューを前のタブにする
+        bool debugWindow = false;  // デバッグの窓を開いて計る (RM_BENCH_DEBUG=1)
+        double debugMs = 0;
+        int debugDraws = 0;
     } bench_ = [] {
         Bench b;
         char* v = nullptr;
@@ -987,6 +995,11 @@ public:
             b.gameView = std::string_view(v) == "game";
             free(v);
         }
+        v = nullptr;
+        if (_dupenv_s(&v, &len, "RM_BENCH_DEBUG") == 0 && v) {
+            b.debugWindow = std::string_view(v) == "1";
+            free(v);
+        }
         return b;
     }();
     void BenchTick(ui::Context& c) {
@@ -995,6 +1008,7 @@ public:
         if (bench_.seen < 0) {
             // (開いた直後・スクリプトのビルド中は待つ。ビルドが終わってからも、読み込むまで 30 コマ待つ)
             if (scripts_.Building() || c.Time() < 3.0 || Running() || ++bench_.idle < 30) return;
+            if (bench_.debugWindow && !debugWindow_) ToggleDebugWindow();
             StartPlay(c);
             bench_.seen = 0;
             profile::SetRecording(true);
@@ -1026,6 +1040,9 @@ public:
                   gpuCount ? gpu / static_cast<float>(gpuCount) : -1.f, frames.size());
         log::Info("計測: コマの間 中央 {:.2f} ms・99% {:.2f} ms・一番長い {:.2f} ms・平均の 1.5 倍を超えたコマ {}", at(0.5), at(0.99),
                   intervals.empty() ? 0.f : intervals.back(), slow);
+        if (bench_.debugWindow) {
+            log::Info("計測: デバッグの窓 {} 回描いた (Play の {} コマの間)・1 回 {:.2f} ms", bench_.debugDraws, bench_.seen, bench_.debugMs / std::max(1, bench_.debugDraws));
+        }
         // GPU の区切り (測れたコマの平均)。
         std::map<uint32_t, float> gpuParts;
         for (const profile::Frame* f : frames) {

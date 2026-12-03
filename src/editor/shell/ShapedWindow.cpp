@@ -1,5 +1,7 @@
 #include "editor/shell/ShapedWindow.h"
 
+#include "platform/Shell.h"
+
 #include <windowsx.h>
 
 #include <algorithm>
@@ -44,7 +46,10 @@ void ShapedWindow::BringToFront() {
 }
 
 void ShapedWindow::OnFrame(ui::Context& c, float width, float height) {
+    const double started = platform::NowSeconds();
     if (spec_.draw) spec_.draw(c, width, height);
+    // (タイマーが届かないとき: ScreenWindow::RedrawAfter。描き始めから数えて refreshSeconds ごとに)
+    if (spec_.refreshSeconds > 0) RedrawAfter(std::max(0.0, spec_.refreshSeconds - (platform::NowSeconds() - started)));
 }
 
 void ShapedWindow::OnTimer(UINT_PTR id) {

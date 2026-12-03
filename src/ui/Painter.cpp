@@ -90,6 +90,20 @@ void Painter::Line(float x1, float y1, float x2, float y2, Color c, float width)
     dc_->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), Brush(c), width);
 }
 
+void Painter::Polyline(std::span<const Vec2> points, Color c, float width) {
+    if (points.size() < 2 || !dc_) return;
+    ComPtr<ID2D1Factory> factory;
+    dc_->GetFactory(&factory);
+    ComPtr<ID2D1PathGeometry> geo;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) return;
+    sink->BeginFigure(D2D1::Point2F(points[0].x, points[0].y), D2D1_FIGURE_BEGIN_HOLLOW);
+    for (size_t i = 1; i < points.size(); ++i) sink->AddLine(D2D1::Point2F(points[i].x, points[i].y));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    if (FAILED(sink->Close())) return;
+    dc_->DrawGeometry(geo.Get(), Brush(c), width);
+}
+
 void Painter::FillCircle(float cx, float cy, float radius, Color c) {
     dc_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), Brush(c));
 }

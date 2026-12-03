@@ -88,7 +88,34 @@ LPCWSTR CursorResource(ui::Cursor c) {
 
 }  // namespace
 
-ScreenWindow::~ScreenWindow() { Close(); }
+namespace {
+// 開いているウィンドウ (UI のスレッドだけが触る): 描き直す時刻を過ぎたものを、ほかのフレームのついでに描く。
+std::vector<ScreenWindow*>& AllWindows() {
+    static std::vector<ScreenWindow*> all;
+    return all;
+}
+}  // namespace
+
+ScreenWindow::ScreenWindow(App& app) : app_(app) { AllWindows().push_back(this); }
+
+ScreenWindow::~ScreenWindow() {
+    Close();
+    std::erase(AllWindows(), this);
+}
+
+void ScreenWindow::RedrawAfter(double seconds) {
+    const double at = platform::NowSeconds() + std::max(seconds, 0.0);
+    dueAt_ = dueAt_ > 0 ? std::min(dueAt_, at) : at;
+}
+
+void ScreenWindow::RedrawDueOthers() {
+    const double now = platform::NowSeconds();
+    for (ScreenWindow* w : AllWindows()) {
+        if (w == this || w->dueAt_ <= 0 || now < w->dueAt_ || !w->alive_ || !w->Hwnd()) continue;
+        w->dueAt_ = 0;
+        w->Invalidate();
+    }
+}
 
 void ScreenWindow::Close() {
     alive_ = false;
@@ -247,6 +274,7 @@ bool ScreenWindow::EnsureDevice() {
 void ScreenWindow::RunFrame() {
     if (!alive_ || inFrame_ || !EnsureDevice() || !target_.Context()) return;
     inFrame_ = true;
+    dueAt_ = 0;  // (今描いている)
     // 続きでないフレーム (タイマー・別の糸からの知らせ・他の窓から) は、続ける回数を数え直す:
     // そうしないと、入力のあとで 4 回使い切ると、次の入力まで RequestRedraw が効かない。
     if (!chainAsked_) chainedFrames_ = 0;
@@ -327,6 +355,7 @@ void ScreenWindow::RunFrame() {
     // 何かが勝手に動いている (飛んでいるカメラ): フレームを続けて描く。
     if (ctx_.AnimationRequested()) Invalidate();
     ScheduleTick(ctx_.AnimationRequested() ? 0 : ctx_.FrameAfterRequested());
+    RedrawDueOthers();
 }
 
 namespace {
@@ -349,6 +378,7 @@ void ScreenWindow::ScheduleTick(double seconds) {
     }
     SetTimer(h, kTickTimer, std::max<UINT>(USER_TIMER_MINIMUM, static_cast<UINT>(std::lround(seconds * 1000.0))), nullptr);
     tickTimer_ = true;
+    RedrawAfter(seconds);  // (ほかのウィンドウが毎フレーム描いている間は、タイマーが届かない)
 }
 
 void ScreenWindow::UpdateIme() {

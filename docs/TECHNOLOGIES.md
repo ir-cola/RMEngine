@@ -1586,12 +1586,15 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 ### 高性能な GPU を選ぶ (2026-12-03)
 - **`IDXGIFactory6::EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)`** — 内蔵 GPU と別の GPU を持つノート PC で、高性能な GPU のアダプターを得る。`D3D11CreateDevice` にアダプターを渡すときは、ドライバーの種類を `D3D_DRIVER_TYPE_UNKNOWN` にする。アダプターを渡さない (null) と、画面がつながっているアダプター (多くは内蔵の GPU) になる。描いた絵は Windows が画面の GPU へ写して出す (ハイブリッドの表示)。Windows 10 1803 より前は `IDXGIFactory6` が無いので、いつもの GPU。`src/platform/Gfx.cpp`
 - **GPU のタイムスタンプの disjoint** — `D3D11_QUERY_TIMESTAMP_DISJOINT` が「途中でクロックが変わった」と言ったフレームの時間は捨てる。省電力の内蔵 GPU ではほとんどのフレームがそうなり、GPU の時間が出なかった
+- **WM_TIMER は一番あと** — Windows のメッセージは、送られたもの・入力・WM_PAINT の順に渡され、WM_TIMER はそれが全部無いときだけ作られる。エディターが Play 中に毎フレーム描き直す (いつも WM_PAINT が待っている) と、ほかの窓のタイマーが届かない。そこで描き直す時刻を覚えておき、ほかの窓のフレームの終わりに、時刻を過ぎた窓を描き直す (`ScreenWindow::RedrawAfter`)。`src/editor/app/ScreenWindow.cpp`
+- **折れ線を 1 つの形で描く** — Direct2D の `DrawLine` を点ごとに何百回も呼ぶより、`ID2D1PathGeometry` の 1 本の折れ線 (`D2D1_FIGURE_BEGIN_HOLLOW` / `END_OPEN`) を `DrawGeometry` で描くほうが速い。`ui::Painter::Polyline`
 - **画面を見ずに測る** — 環境変数 (`RM_BENCH_PLAY`) で、エディターが自分で Play してプロファイラの木をログに書き、`PostQuitMessage` で閉じる。`tools/bench_play.ps1`
 
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-03 | WM_TIMER が届かないときの描き直し (RedrawAfter)・折れ線を 1 つの形で描く |
 | 2026-12-03 | 高性能な GPU を選ぶ (EnumAdapterByGpuPreference)・タイムスタンプの disjoint・画面を見ずに Play を測る |
 | 2026-12-01 | コードの確かめの直し (Undo の保存した位置・.meta の印で古い設定を移す・Media Foundation のシーク後の切り落とし・Dispatch の上限・Jolt の BodyFilter・打っている数の共有) |
 | 2026-11-30 | 自分で色を決めるテーマ (メンバーへのポインターの表・リフレクションの属性 Rgb・テーマの設定の口) |

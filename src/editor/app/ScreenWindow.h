@@ -25,7 +25,7 @@ public:
     // プロファイラ (base/Profiler) にとってのこのウィンドウ: Main はフレームを区切る (エディター)、
     // Other は今のフレームに含める (外へ出したパネル)、Hidden は計らない (ソフトのツールの窓: デバッグ)。
     enum class ProfileRole { Main, Other, Hidden };
-    explicit ScreenWindow(App& app) : app_(app) {}
+    explicit ScreenWindow(App& app);
     ~ScreenWindow() override;
     ScreenWindow(const ScreenWindow&) = delete;
     ScreenWindow& operator=(const ScreenWindow&) = delete;
@@ -50,6 +50,10 @@ public:
 
 protected:
     bool CreateScreenWindow(const platform::WindowDesc& desc, int showCmd);
+    // `seconds` 秒あとに描き直す。タイマー (WM_TIMER) に加えて、ほかのウィンドウのフレームのついでにも見る:
+    // WM_TIMER はメッセージの中で一番あとなので、ほかのウィンドウが毎フレーム描いている間 (Play 中のエディター)
+    // は届かない (2026-12-03: 1/30 秒ごとのデバッグの窓が、Play 中は 1 秒に 7 回しか描かれなかった)。
+    void RedrawAfter(double seconds);
 
     virtual void OnCreated() {}
     virtual void OnFrame(ui::Context& c, float width, float height) = 0;
@@ -101,8 +105,10 @@ private:
     void UpdateIme();
     void RunDeferred();
     void ScheduleTick(double seconds);  // Context::RequestFrameAfter (0: 止める)
+    void RedrawDueOthers();             // ほかのウィンドウで、描き直す時刻を過ぎたものを描き直す (RedrawAfter)
     bool EnsureDevice();  // GPU が使え、このウィンドウの描画が今のデバイスの上にできている
 
+    double dueAt_ = 0;  // この時刻 (platform::NowSeconds) を過ぎたら描き直す (0: 待っていない)
     bool alive_ = false;
     bool inFrame_ = false;
     bool trackingMouse_ = false;

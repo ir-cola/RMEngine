@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.76",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "デバッグの窓: Play 中も 1 秒に約 30 回描き直すようになりました (前は 1 秒に約 7 回で、フレームの速さの数とグラフがカクカクしていました)",
+          "en": "Debug window: it now redraws about 30 times per second during Play (before, only about 7, so the frame rate numbers and graph were choppy)"
+        },
+        {
+          "ja": "デバッグの窓: 1 回描く時間を約半分にしました。PC の情報は「PC 情報」のタブを見ている間だけ読み、1 秒に 1 回エディターが少し止まっていたのを直しました",
+          "en": "Debug window: drawing takes about half the time, and PC information is read only while the PC Info tab is open, fixing a short editor stall once per second"
+        },
+        {
+          "ja": "ほかの窓が毎フレーム描いている間も、タイマーで描き直す窓 (デバッグの窓・ゲームの設定の窓・動くテーマ) が遅れないようにしました",
+          "en": "Windows that redraw on a timer (the debug window, the game settings window, animated themes) no longer fall behind while another window redraws every frame"
+        }
+      ]
+    },
+    {
       "version": "0.0.75",
       "date": "2026-12-03",
       "items": [

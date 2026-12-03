@@ -55,6 +55,8 @@ public:
     void StrokeRect(const Rect& r, Color c, float width = 1.f);
     void StrokeRoundRect(const Rect& r, float radius, Color c, float width = 1.f);
     void Line(float x1, float y1, float x2, float y2, Color c, float width = 1.f);
+    // 点を順につなぐ折れ線 (閉じない)。点の多いグラフは、Line を何百回も呼ぶより 1 つの形で描くほうが速い。
+    void Polyline(std::span<const Vec2> points, Color c, float width = 1.f);
     void FillCircle(float cx, float cy, float radius, Color c);
     // 縦のグラデーション: 上の端が top、下の端が bottom の色。
     void FillRectGradient(const Rect& r, Color top, Color bottom);

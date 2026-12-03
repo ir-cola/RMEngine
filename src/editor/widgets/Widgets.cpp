@@ -752,12 +752,14 @@ void LineGraph(ui::Context& c, const Rect& r, std::span<const float> a, std::spa
     for (const float g : guides) {
         if (g > 0 && g < top) c.P().Line(in.x, yOf(g), in.Right(), yOf(g), theme::TextFaint.Alpha(0.5f), 1.f);
     }
+    // (1 本の折れ線で: 点ごとの Line は 240 点で 2 本だと 480 回になり、デバッグの窓が重かった)
+    std::vector<Vec2> points;
     auto series = [&](std::span<const float> v, ui::Color color) {
         if (v.size() < 2) return;
         const float step = in.w / static_cast<float>(v.size() - 1);
-        for (size_t i = 1; i < v.size(); ++i) {
-            c.P().Line(in.x + step * static_cast<float>(i - 1), yOf(v[i - 1]), in.x + step * static_cast<float>(i), yOf(v[i]), color, 1.5f);
-        }
+        points.clear();
+        for (size_t i = 0; i < v.size(); ++i) points.push_back({in.x + step * static_cast<float>(i), yOf(v[i])});
+        c.P().Polyline(points, color, 1.5f);
     };
     series(b, theme::Warn);
     series(a, theme::Accent);
