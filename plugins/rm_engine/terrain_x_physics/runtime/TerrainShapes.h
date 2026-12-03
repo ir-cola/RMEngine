@@ -7,8 +7,9 @@
 //   三角形     地形の分け方 (TerrainData.h: (x, z) - (x + 1, z + 1) の対角線) と Jolt の HeightFieldShape は同じ。穴の点は
 //              Jolt の「当たり無し」(角のどれかが穴の三角形は無い: 描く三角形と同じ決まり)
 //   ずれ       Jolt が高さを縮めるときのずれは 1 cm まで (kMaxError)
-//   材質       マスの材質の番号は付けない (層が 1 つ。段階 4 の塗り分けで「マスの一番濃い層」にする)
-//   版         区画とその東・北・北東の区画の版を混ぜた物 (ChunkGridVersion)。変わった区画だけ物理が作り直す
+//   材質       マスの材質の番号 = そのマスの一番濃い層の場所 (terrain::DominantLayer。0..7)。光線の RayHit::material で
+//              当たった所の層が分かる (足音)。塗っていない区画も全部 0 で持つ (材質の無い格子の光線は -1 になるため)
+//   版         区画とその東・北・北東の区画の版と、層の並びを混ぜた物 (ChunkGridVersion)。変わった区画だけ物理が作り直す
 // 純粋 (Jolt を知らない) - tests/TestTerrainPhysics.cpp。
 
 #include "rm_engine/physics/runtime/StaticShapes.h"

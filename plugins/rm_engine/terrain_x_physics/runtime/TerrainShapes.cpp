@@ -2,7 +2,9 @@
 
 #include "rm_engine/game_x_terrain/runtime/TerrainGround.h"
 #include "rm_engine/terrain/runtime/ChunkMesh.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -36,6 +38,16 @@ physics::StaticGeometry ChunkGeometry(const terrain::TerrainData& t, int cx, int
     physics::StaticGeometry geometry;
     if (!anyGround) return geometry;  // (全部が穴: 物体は無い)
     if (anyHole) g.holes = std::move(holes);
+    // マスの材質 = そのマスの一番濃い層の場所 (光線の RayHit::material で当たった所の層が分かる。材質の無い格子は -1 に
+    // なるので、塗っていない区画も 0 で持つ)。
+    g.materials.assign(static_cast<size_t>(n - 1) * (n - 1), 0);
+    bool painted = false;  // (読む区画 - 自分・東・北・北東 - がどれも塗っていない: 全部 1 つ目の層 = 0)
+    for (int z = cz; z <= std::min(cz + 1, t.size.chunksZ - 1); ++z) {
+        for (int x = cx; x <= std::min(cx + 1, t.size.chunksX - 1); ++x) painted = painted || !t.Chunk(x, z).layers.empty();
+    }
+    for (int j = 0; painted && j + 1 < n; ++j) {
+        for (int i = 0; i + 1 < n; ++i) g.materials[static_cast<size_t>(j) * (n - 1) + i] = static_cast<uint8_t>(terrain::DominantLayer(t, px0 + i, pz0 + j));
+    }
     geometry.heightGrids.push_back(std::move(g));
     return geometry;
 }
@@ -49,6 +61,7 @@ uint64_t ChunkGridVersion(const terrain::TerrainData& t, int cx, int cz) {
             for (int b = 0; b < 8; ++b) h = (h ^ ((v >> (b * 8)) & 0xFF)) * 1099511628211ull;
         }
     }
+    for (const terrain::TerrainLayer& l : t.layers) h = (h ^ static_cast<uint32_t>(l.id)) * 1099511628211ull;  // (層の並び: マスの材質の場所)
     return h == 0 ? 1 : h;
 }
 

@@ -353,6 +353,98 @@ float4 ClearVS(uint id : SV_VertexID) : SV_Position {
 }
 )";
 
+constexpr char kTerrainHlsl[] = R"(
+// 地形の塗り分け (Renderer3D.h の TerrainLook。docs/TERRAIN.md 5-4)。分かれ道 (層の重みが 0 か) の中で絵を読むので、
+// 絵の傾き (ddx / ddy) は先に出して SampleGrad で読む。層の絵は 1 枚ずつ結ぶ (テクスチャの配列にしない: 層ごとに
+// 大きさや圧縮が違ってよい)。DRAW.y がその数値 (Renderer3D.cpp の AddTerrain): 見出し (x: 層の数)・繰り返しの大きさ
+// 2 つ (層 0..3・4..7。m)・層ごとの材質 5 つずつ (LoadLook と同じ並び: 色・絵の印・金属 / ラフネス・発光・絵の繰り返し)。
+Texture2D splatA : register(t12);              // 層 0..3 の重み (点ごとに 1 テクセル)
+Texture2D splatB : register(t13);              // 層 4..7
+Texture2D layerBase[8] : register(t14);        // 層ごとの色の絵 (sRGB)
+Texture2D layerMetalRough[8] : register(t22);  // b: 金属、g: 粗さ
+Texture2D layerNormal[8] : register(t30);      // 接線空間
+Texture2D layerEmission[8] : register(t38);    // sRGB
+SamplerState splatSampler : register(s2);      // 端で止まる・線形 (重み)
+
+// 面に沿った向き (高さの格子: 絵の右 = +X、絵の上 = +Z)。真横を向いた面でも長さ 0 にしない。
+float3 AlongGround(float3 axis, float3 n, float3 other) {
+    float3 t = axis - n * dot(n, axis);
+    return dot(t, t) > 1e-8 ? normalize(t) : normalize(cross(n, other));
+}
+
+float4 TerrainPS(MeshOut i) : SV_Target {
+    LoadLook(i.draw);  // (物の色と縁の光。層の材質はここで層ごとに読む)
+    const uint at = i.draw.y;
+    const float4 head = things.Load(at);
+    const float4 tileA = things.Load(at + 1), tileB = things.Load(at + 2);
+    const float tiles[8] = {tileA.x, tileA.y, tileA.z, tileA.w, tileB.x, tileB.y, tileB.z, tileB.w};
+    // 重み: 頂点の UV (0..1) の端と端がテクセルの真ん中 (頂点の点と同じ所)。絵が無い: どこも 0 (層 0 にする)。
+    uint ww = 0, wh = 0;
+    splatA.GetDimensions(ww, wh);
+    const float2 size = float2(max(ww, 1), max(wh, 1));
+    const float2 wuv = (i.uv * (size - 1) + 0.5) / size;
+    const float4 wa = splatA.Sample(splatSampler, wuv), wb = splatB.Sample(splatSampler, wuv);
+    float w[8] = {wa.r, wa.g, wa.b, wa.a, wb.r, wb.g, wb.b, wb.a};
+    const int count = (int)head.x;
+    float sum = 0;
+    [unroll] for (int k = 0; k < 8; ++k) {
+        if (k >= count) w[k] = 0;
+        sum += w[k];
+    }
+    if (sum < 1e-4) {
+        w[0] = 1;
+        sum = 1;
+    }
+    // 見える側と縁の光は MeshPS と同じ (形から)。
+    float3 shape = normalize(i.nrm);
+    const float3 toEye = normalize(eye.xyz - i.wpos);
+    if (dot(shape, toEye) < 0) shape = -shape;
+    const float rim = pow(1 - saturate(dot(shape, toEye)), 2.5) * highlight.a;
+    // 層の絵の場所: ワールドの (x, -z) (上から見て絵が裏返らない)。傾きは分かれ道の前に。
+    const float2 ground = float2(i.wpos.x, -i.wpos.z);
+    const float2 gx = ddx(ground), gy = ddy(ground);
+    const float3 T = AlongGround(float3(1, 0, 0), shape, float3(0, 0, 1));
+    const float3 B = AlongGround(float3(0, 0, 1), shape, float3(-1, 0, 0));
+    float3 albedo = 0, bent = 0, glow = 0;
+    float metal = 0, rough = 0;
+    [unroll] for (int k = 0; k < 8; ++k) {
+        const float wk = w[k] / sum;
+        [branch] if (wk > 0) {
+            const uint m = at + 3 + k * 5;
+            const float4 mColor = things.Load(m), mPaint = things.Load(m + 1), mPbr = things.Load(m + 2), mGlow = things.Load(m + 3), mMove = things.Load(m + 4);
+            const float2 scale = mMove.xy / max(tiles[k], 1e-3);
+            const float2 uv = ground * scale + mMove.zw;
+            const float2 dx = gx * scale, dy = gy * scale;
+            float3 c = mColor.rgb;
+            if (mPaint.x > 0.5) c *= layerBase[k].SampleGrad(baseSampler, uv, dx, dy).rgb;
+            float4 mr = float4(1, 1, 1, 1);
+            if (mPbr.w > 0.5) mr = layerMetalRough[k].SampleGrad(baseSampler, uv, dx, dy);
+            if (mPbr.w > 1.5) mr = mr.rrrr;  // 1 チャンネル (BC4)
+            float3 t = float3(0, 0, 1);
+            if (mPaint.w > 0.5) {
+                t = layerNormal[k].SampleGrad(baseSampler, uv, dx, dy).xyz * 2 - 1;
+                if (mPaint.w > 1.5) t.z = sqrt(saturate(1 - dot(t.xy, t.xy)));  // 2 チャンネル (BC5)
+                t.xy *= mPbr.z;
+            }
+            float3 e = mGlow.rgb;
+            if (mGlow.w > 0.5) e *= layerEmission[k].SampleGrad(baseSampler, uv, dx, dy).rgb;
+            albedo += wk * c;
+            metal += wk * mPbr.x * mr.b;
+            rough += wk * mPbr.y * mr.g;
+            bent += wk * normalize(T * t.x + B * t.y + shape * t.z);  // (絵の v は -Z 向き: マップの +Y は +Z)
+            glow += wk * e;
+        }
+    }
+    const float3 n = dot(bent, bent) > 1e-12 ? normalize(bent) : shape;
+    float3 base = ToLinear(color.rgb) * albedo;
+    rough = clamp(rough, 0.04, 1);
+    Surface(base, rough, metal, i.wpos, shape);  // プラグインの手 (天候の濡れ): モデルと同じ
+    rough = clamp(rough, 0.04, 1);
+    const float3 rgb = ToScreen(Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos));
+    return float4(lerp(rgb, highlight.rgb, rim), 1);
+}
+)";
+
 // プラグインの手は無し: 面はそのまま。
 constexpr char kNoSurface[] = R"(
 void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n) {}
@@ -474,6 +566,7 @@ std::string RendererShaderText(std::string_view surface) {
     text += surface.empty() ? std::string_view(kNoSurface) : surface;
     text += "\n";
     text += kShadersLast;
+    text += kTerrainHlsl;
     return text;
 }
 

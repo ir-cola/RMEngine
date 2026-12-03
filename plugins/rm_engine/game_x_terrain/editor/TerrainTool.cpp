@@ -31,6 +31,7 @@ const char* StrokeLabel(BrushTool tool, bool invert) {
         case BrushTool::Smooth: return "地形をならす";
         case BrushTool::Flatten: return "地形を平らにする";
         case BrushTool::Hole: return invert ? "地形の穴をふさぐ" : "地形に穴をあける";
+        case BrushTool::Paint: return invert ? "地形の層を薄くする" : "地形を塗る";
     }
     return "地形の筆";
 }
@@ -55,7 +56,7 @@ public:
         if (stroke_) {
             if (!s || stroke_->asset.guid != target->asset.guid) {
                 Cancel(host);  // (選んだ地形が変わった)
-            } else if (s->generation != stroke_->generation) {
+            } else if (s->loads != stroke_->loads) {
                 stroke_.reset();  // (外で変わって読み直した: 区画はもう新しい中身。戻す物は無い)
                 log::Info("地形のファイルが変わったので、筆をやめました");
             } else if (host.host.History().Changes() != stroke_->history) {
@@ -115,6 +116,12 @@ public:
             case BrushTool::Flatten:
                 return TrF(L"地形: 平ら ({:.2f} m へ) ・ Ctrl + クリック: 高さを拾う ・ Esc: やめる", Editing().settings.flatHeight);
             case BrushTool::Hole: return Tr(L"地形: 穴 ・ 左ドラッグで穴をあける (Shift: ふさぐ) ・ Esc: やめる");
+            case BrushTool::Paint: {
+                const auto target = FindTarget(host.scene, host.selection);
+                const StoredTerrain* s = target && !target->asset.Empty() ? Terrains().Loaded(target->asset) : nullptr;
+                const terrain::TerrainLayer* layer = s ? PaintLayer(s->data) : nullptr;
+                return TrF(L"地形: 塗る (「{}」) ・ 左ドラッグで塗る (Shift: 薄くする) ・ Esc: やめる", layer ? LayerName(*layer) : std::wstring{});
+            }
         }
         return {};
     }
@@ -133,7 +140,7 @@ private:
     // 押してから離すまで。
     struct Stroke {
         AssetRef asset;
-        uint64_t generation = 0;  // 始めたときの置き場の地形 (読み直されたらやめる)
+        uint64_t loads = 0;       // 始めたときの置き場の地形の中身 (読み直されたらやめる)
         uint64_t history = 0;     // 始めたときの履歴 (UndoHistory::Changes。動いたらやめる)
         BrushTool tool = BrushTool::Raise;
         bool invert = false;
@@ -145,16 +152,22 @@ private:
 
     void Begin(SceneViewHost& host, StoredTerrain& s, const AssetRef& asset, BrushTool tool, bool invert, Vec2 at) {
         // (始める前に、今の中身と同じか確かめる: 外で変わっていれば読み直してから)
-        const uint64_t generation = s.generation;
+        const uint64_t loads = s.loads;
         StoredTerrain* fresh = EditTerrain(host.host, asset, Terrains().Now(), true);
-        if (fresh != &s || !fresh->editable || fresh->generation != generation) return;
+        if (fresh != &s || !fresh->editable || fresh->loads != loads) return;
+        terrain::BrushSettings brush = Editing().Brush();
+        if (tool == BrushTool::Paint) {  // 塗る層 (選んだ層が無い地形: 1 つ目の層)
+            const terrain::TerrainLayer* layer = PaintLayer(s.data);
+            if (!layer) return;
+            brush.layer = layer->id;
+        }
         stroke_.emplace();
         stroke_->asset = asset;
-        stroke_->generation = s.generation;
+        stroke_->loads = s.loads;
         stroke_->history = host.host.History().Changes();
         stroke_->tool = tool;
         stroke_->invert = invert;
-        stroke_->brush = Editing().Brush();
+        stroke_->brush = brush;
         Stamp(s, stroke_->path.Begin(at));
     }
 
@@ -191,7 +204,7 @@ private:
         Stroke done = std::move(*stroke_);
         stroke_.reset();
         StoredTerrain* s = EditTerrain(host.host, done.asset, Terrains().Now(), false);
-        if (!s || s->generation != done.generation) return;
+        if (!s || s->loads != done.loads) return;
         bool restored = false;
         for (const auto& [index, before] : done.before) {
             auto& slot = s->data.chunks[static_cast<size_t>(index)];

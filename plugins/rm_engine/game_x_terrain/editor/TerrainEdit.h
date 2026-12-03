@@ -8,7 +8,8 @@
 //   中身        置き場 (runtime/TerrainStore.h) の地形をエディターの今の中身で (EditTerrain)。書くのは WriteTerrain
 //               (SetAssetContent: 筆を離したとき・Undo / Redo。編集が終わるとファイルへ)
 //   Undo        筆 1 回 = 触った区画だけの前と後 (詰めたバイト列: TerrainStrokeCommand)。区画を足す・高さの範囲を変える
-//               は中身全体の前と後 (TerrainContentCommand)。どれも置き場の区画を差し替えて版を上げる (描く側は
+//               は中身全体の前と後 (TerrainContentCommand)。層の一覧の編集 (足す・消す・欄) も中身全体の前と後
+//               (EditTerrainLayers: 同じ欄に打ち続ける間は 1 件)。どれも置き場の区画を差し替えて版を上げる (描く側は
 //               同じ道で作り直す)。履歴に積む = 未保存 (憲法 7)
 
 #include "core/UndoHistory.h"
@@ -19,6 +20,7 @@
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
 #include "rm_engine/terrain/runtime/Brush.h"
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -33,6 +35,7 @@ struct TerrainTabState {
     RM_PROPERTY(Min=0, Max=1) float strength = 0.4f;    // 強さ
     RM_PROPERTY(Min=0, Max=100) float soft = 70.f;      // 縁のやわらかさ (%)
     RM_PROPERTY() float flatHeight = 0.f;               // 平らにする高さ (m。地形の角の高さから)
+    RM_PROPERTY() int layer = 1;                        // 塗る層の番号 (TerrainLayer::id。地形に無ければ 1 つ目の層)
 };
 
 // タブとシーンビューの筆が一緒に見る物 (プログラムに 1 つ)。
@@ -52,10 +55,20 @@ struct TerrainTarget {
 // 選んだエンティティ (最後に選んだ物から) の部品「地形」。選んだ物に無ければ、シーンの順で最初の、アセットのある地形。
 std::optional<TerrainTarget> FindTarget(const game_production::Scene& scene, std::span<const int> selection);
 
+// 塗る層: 選んだ層 (Editing().settings.layer) が地形にあればそれ、無ければ 1 つ目の層。層が無い: null。
+const terrain::TerrainLayer* PaintLayer(const terrain::TerrainData& t);
+// 画面に出す層の名前 (空: 「層 番号」)。
+std::wstring LayerName(const terrain::TerrainLayer& layer);
+
 // 置き場の地形 (エディターの今の中身で)。`force`: 今すぐ中身の印を比べる (Undo の命令・筆を始めるとき)。
 StoredTerrain* EditTerrain(editor::SoftwareHost& host, const AssetRef& ref, double now, bool force);
 // 置き場の今の地形をアセットに書く (変わっていない区画の base64 は使い回す)。
 void WriteTerrain(editor::SoftwareHost& host, const AssetRef& ref, StoredTerrain& s);
+
+// 層の一覧を変える (足す・消す・名前・マテリアル・繰り返しの大きさ・エリア): 置き場の地形の写しを `change` で変え (false: 何も
+// しない)、中身全体の前と後を Undo の 1 件に積む (TerrainContentCommand。`merge` != 0: 同じ欄に打ち続ける間は 1 件)。
+void EditTerrainLayers(editor::SoftwareHost& host, const AssetRef& ref, const std::string& label, uint64_t merge,
+                       const std::function<bool(terrain::TerrainData&)>& change);
 
 // 新しい地形の中身: 既定の大きさ (8 x 8 区画 = マス 1 m で 512 m 四方・高さ -100〜400 m) に見本の起伏と層 1 つ「土」。
 std::string NewTerrainBytes();
@@ -89,21 +102,33 @@ private:
     std::vector<ChunkChange> changes_;
 };
 
-// 中身全体の前と後の Undo (区画を足す・高さの範囲を変える)。Do / Undo はアセットに書き、置き場もすぐその中身にする。
+// 中身全体の前と後の Undo (区画を足す・高さの範囲を変える・層の一覧)。Do / Undo はアセットに書き、置き場もすぐその中身にする
+// (大きさが同じなら、中身の同じ区画は前の写しのまま: TerrainStore)。`merge` != 0: 同じ番号の次の命令を取り込む (欄に打つ)。
 class TerrainContentCommand final : public ICommand {
 public:
-    TerrainContentCommand(editor::SoftwareHost& host, AssetRef ref, std::string before, std::string after, std::string label)
-        : host_(host), ref_(std::move(ref)), before_(std::move(before)), after_(std::move(after)), label_(std::move(label)) {}
+    TerrainContentCommand(editor::SoftwareHost& host, AssetRef ref, std::string before, std::string after, std::string label, uint64_t merge = 0)
+        : host_(host), ref_(std::move(ref)), before_(std::move(before)), after_(std::move(after)), label_(std::move(label)), merge_(merge) {}
     void Do() override { Set(after_); }
     void Undo() override { Set(before_); }
     std::string Label() const override { return label_; }
     size_t Bytes() const override { return before_.size() + after_.size(); }
+    bool IsNoOp() const override { return before_ == after_; }
+    bool CanMergeWith(const ICommand& next) const override {
+        const auto* n = dynamic_cast<const TerrainContentCommand*>(&next);
+        return n && merge_ != 0 && n->merge_ == merge_ && n->ref_ == ref_;
+    }
+    bool MergeWith(const ICommand& next) override {
+        if (!CanMergeWith(next)) return false;
+        after_ = static_cast<const TerrainContentCommand&>(next).after_;
+        return true;
+    }
 
 private:
     void Set(const std::string& bytes);
     editor::SoftwareHost& host_;
     AssetRef ref_;
     std::string before_, after_, label_;
+    uint64_t merge_ = 0;
 };
 
 }  // namespace rm::game_x_terrain

@@ -40,6 +40,10 @@ struct TerrainChunk {
     int width = 0, depth = 0;   // 持つ点の数 (64、端の区画は 65)
     std::vector<float> heights;  // width x depth。z の小さい行から
     std::vector<uint8_t> holes;  // 同じ並びの穴 (1: 穴)。空: 穴なし (穴を全部消したら空に戻す)
+    // 塗った層 (段階 4。Splat.h): 層の番号 (TerrainLayer::id) の並びと、点ごとにその数だけの重み (合計 255。点 p の k 番目は
+    // weights[p x layers.size() + k]。点の順は heights と同じ)。空: 塗っていない (全部 1 つ目の層)。
+    std::vector<int> layers;
+    std::vector<uint8_t> weights;
     uint64_t version = 0;        // NextChunkVersion: 中身が変わると新しい番号
 
     bool Hole(int i, int j) const { return !holes.empty() && holes[static_cast<size_t>(j * width + i)] != 0; }
@@ -64,6 +68,10 @@ struct TerrainData {
     bool Hole(int px, int pz) const;
     // 点 (px, pz) を持つ区画の番号 (chunks の中。地形の外の点は一番近い端の点のもの)。
     int OwnerOf(int px, int pz) const;
+    // 1 つ目の層の番号 (塗っていない区画の層。層が無い: 0)。
+    int FirstLayerId() const { return layers.empty() ? 0 : layers.front().id; }
+    // 層の番号 -> layers の中の場所 (無い: -1)。
+    int LayerIndex(int id) const;
 };
 
 // 点の持ち主の区画を探す (OwnedPoints の決まり: 端の 1 列は端の区画)。
@@ -85,7 +93,8 @@ TerrainFile EncodeTerrain(const TerrainData& data);
 // (ゲーム制作 × 地形の TerrainStore) が使う。
 TerrainChunkFile EncodeChunk(const TerrainData& data, const TerrainChunk& chunk);
 
-// 区画 1 つの中身を詰めたバイト列 (Undo が持つ「前と後」: 16 ビットの高さ、穴があればその後に点ごとに 1 バイト)。
+// 区画 1 つの中身を詰めたバイト列 (Undo が持つ「前と後」: 16 ビットの高さ、穴があればその後に点ごとに 1 バイト、塗って
+// あればその後に 層の数 (1 バイト)・層の番号 (4 バイトずつ)・重み (点ごとに層の数だけ))。
 std::string PackChunk(const TerrainChunk& chunk, const TerrainSize& size);
 // その逆。区画 (cx, cz) の大きさ (OwnedPoints) と合わない: null。版は新しい番号。
 std::shared_ptr<TerrainChunk> UnpackChunk(std::string_view bytes, const TerrainSize& size, int cx, int cz);

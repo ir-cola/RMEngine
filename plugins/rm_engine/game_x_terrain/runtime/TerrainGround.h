@@ -6,6 +6,7 @@
 //   置く場所   エンティティのワールドの位置 = 地形の角 (点 0, 0)。回転と大きさは使わない (TerrainRenderer.h)
 //   地面       地形の三角形 (描く三角形と同じ分け方: terrain::HeightAt / NormalAt)。地形の外・穴: 無い
 //   重なり     いくつもの地形が同じ (x, z) に答えるときは、一番高い地面 (口 ground の決まりと同じ)
+//   層         その一番高い地面の地形の、(x, z) の層の重み (terrain::LayerWeightsAt: 描く絵と同じ混ぜ方)
 // 置き場はエディターのビューが読んだ物をそのまま使う (読み直さない: recheck = false)。まだ無ければ `read` で読む。
 // UI のスレッドだけ (置き場と同じ)。
 
@@ -15,6 +16,8 @@
 #include "rm_engine/game_x_3d/runtime/Ground.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
 
+#include <array>
+#include <string_view>
 #include <optional>
 #include <span>
 #include <vector>
@@ -34,6 +37,16 @@ TerrainStore::Reader ReaderOf(const game_production::AssetAccess* assets);
 std::vector<PlacedTerrain> PlacedTerrains(const game_production::Scene& scene, const TerrainStore::Reader& read);
 // ワールドの (x, z) の地面 (一番高い物)。どれにも無い: nullopt。
 std::optional<game_x_3d::GroundHere> TerrainGroundAt(std::span<const PlacedTerrain> terrains, float x, float z);
+// ワールドの (x, z) の地面 (一番高い物) の地形と、その所の層の重み (層の場所ごと 0..1)。どれにも無い: nullopt。
+struct LayersHere {
+    const terrain::TerrainData* data = nullptr;
+    std::array<float, terrain::kMaxLayers> weights{};
+    // 一番濃い層 (同じなら場所の小さい方)。層が無い: null。
+    const terrain::TerrainLayer* Dominant() const;
+    // 名前 `name` の層の濃さ (同じ名前の層がいくつもあれば足す)。無い: 0。
+    float Weight(std::string_view name) const;
+};
+std::optional<LayersHere> TerrainLayersAt(std::span<const PlacedTerrain> terrains, float x, float z);
 // 口 ground の答え (GroundInfo::at)。
 void AnswerGround(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::span<const Vec2> xz,
                   std::span<std::optional<game_x_3d::GroundHere>> out);

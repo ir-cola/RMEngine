@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.81",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 4): 層の塗り分けができました。8 層まで、層ごとにマテリアルと繰り返しの大きさを決め、「塗る」筆でシーンビューの上に塗れます (雨の濡れと影もそのまま)",
+          "en": "3D terrain (stage 4): layer painting. Up to 8 layers, each with a material and tiling size, painted in the scene view with the 「塗る」 brush (rain wetness and shadows still apply)"
+        },
+        {
+          "ja": "スクリプト: RMTerrain.h の LayerAt / LayerWeight で足元の層が分かります (足音を変えるなど)。物理の光線も当たった所の層を返します。見本「地形の見本」は草地・土・岩の 3 層に塗りました",
+          "en": "Scripts: LayerAt / LayerWeight in RMTerrain.h tell which layer is underfoot (for footsteps and more), and physics raycasts report the layer they hit. The 「地形の見本」 template is now painted with grass, soil and rock"
+        }
+      ]
+    },
+    {
       "version": "0.0.80",
       "date": "2026-12-04",
       "items": [

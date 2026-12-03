@@ -1,5 +1,7 @@
 #include "rm_engine/terrain/runtime/Brush.h"
 
+#include "rm_engine/terrain/runtime/Splat.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -53,6 +55,46 @@ std::vector<Vec2> StrokePath::Move(Vec2 at, float dt, float spacing) {
     return out;
 }
 
+namespace {
+
+// 塗る: 点ごとに、持ち主の区画の写しの重みを変える。中身の変わった区画だけ差し替える。
+std::vector<ChunkSwap> PaintStamp(TerrainData& t, const BrushSettings& b, float strength, bool invert, int x0, int x1, int z0, int z1, Vec2 at) {
+    std::vector<ChunkSwap> swaps;
+    if (t.LayerIndex(b.layer) < 0) return swaps;  // (無い層は塗らない)
+    const float s = t.size.cell;
+    const int first = t.FirstLayerId();
+    std::map<int, std::shared_ptr<TerrainChunk>> copies;  // 区画の番号 -> 新しい写し (変わったものだけ残す)
+    std::map<int, bool> changed;
+    for (int pz = z0; pz <= z1; ++pz) {
+        for (int px = x0; px <= x1; ++px) {
+            const float ddx = static_cast<float>(px) * s - at.x, ddz = static_cast<float>(pz) * s - at.y;
+            const float w = BrushWeight(b, std::sqrt(ddx * ddx + ddz * ddz));
+            if (w <= 0.f) continue;
+            const int index = t.OwnerOf(px, pz);
+            auto& copy = copies[index];
+            if (!copy) copy = std::make_shared<TerrainChunk>(*t.chunks[static_cast<size_t>(index)]);
+            if (invert && b.layer == first && copy->layers.empty()) continue;  // (1 つ目の層だけ: 薄くできない)
+            const int k = EnsureChunkLayer(*copy, b.layer, first);
+            const int to = invert && b.layer != first ? EnsureChunkLayer(*copy, first, first) : 0;  // (薄くした分を受ける層)
+            const size_t n = copy->layers.size();
+            const size_t p = static_cast<size_t>((pz - copy->z * kChunkCells) * copy->width + (px - copy->x * kChunkCells));
+            const float amount = (invert ? -1.f : 1.f) * strength * w;
+            if (AddWeight(std::span<uint8_t>(copy->weights.data() + p * n, n), static_cast<size_t>(k), amount, static_cast<size_t>(to))) changed[index] = true;
+        }
+    }
+    for (auto& [index, copy] : copies) {
+        if (!changed[index]) continue;
+        TidyWeights(*copy, first);
+        copy->version = NextChunkVersion();
+        auto& slot = t.chunks[static_cast<size_t>(index)];
+        swaps.push_back({index, slot});
+        slot = std::move(copy);
+    }
+    return swaps;
+}
+
+}  // namespace
+
 std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at) {
     std::vector<ChunkSwap> swaps;
     if (!std::isfinite(at.x) || !std::isfinite(at.y) || t.chunks.empty()) return swaps;
@@ -63,6 +105,7 @@ std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSet
     const int x0 = std::max(0, static_cast<int>(std::ceil((at.x - r) / s))), x1 = std::min(t.PointsX() - 1, static_cast<int>(std::floor((at.x + r) / s)));
     const int z0 = std::max(0, static_cast<int>(std::ceil((at.y - r) / s))), z1 = std::min(t.PointsZ() - 1, static_cast<int>(std::floor((at.y + r) / s)));
     if (x0 > x1 || z0 > z1) return swaps;
+    if (tool == BrushTool::Paint) return PaintStamp(t, brush, strength, invert, x0, x1, z0, z1, at);
     const float low = t.size.low, high = t.size.high;
     const float amount = r * kRaisePerRadius;
     // まず新しい値を全部出す (ならすの平均は判子の前の高さで)、それから書く。
@@ -105,6 +148,7 @@ std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSet
                 case BrushTool::Hole:
                     if (w > 0.5f) hole = invert ? 0 : 1;
                     break;
+                case BrushTool::Paint: break;  // (上の PaintStamp)
             }
             next = Dequantize(Quantize(next, low, high), low, high);  // (範囲に切り詰め、ファイルと同じ 16 ビットの値に)
             const bool heightChanged = next != h;

@@ -2,6 +2,7 @@
 
 #include "base/ByteChunks.h"
 #include "core/paint/Runs.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 
 #include <algorithm>
 #include <cstring>
@@ -31,6 +32,7 @@ std::string WriteBakedTerrain(const TerrainData& data) {
             o.Str(l.name);
             o.Str(l.material.guid);
             o.Put<float>(l.tile);
+            o.Str(l.area);  // (形式 2 から)
         }
     });
     o.Chunk("HGHT", [&] {
@@ -53,6 +55,21 @@ std::string WriteBakedTerrain(const TerrainData& data) {
                 o.Put<uint32_t>(static_cast<uint32_t>(c->x));
                 o.Put<uint32_t>(static_cast<uint32_t>(c->z));
                 o.Str(EncodeChunk(data, *c).holes);  // (.rmterrain と同じランレングスの文字: 穴は少ないので小さい)
+            }
+        });
+    }
+    uint32_t painted = 0;
+    for (const auto& c : data.chunks) painted += c->layers.empty() ? 0u : 1u;
+    if (painted > 0) {
+        o.Chunk("SPLT", [&] {
+            o.Put<uint32_t>(painted);
+            for (const auto& c : data.chunks) {
+                if (c->layers.empty()) continue;
+                o.Put<uint32_t>(static_cast<uint32_t>(c->x));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->z));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->layers.size()));
+                for (const int id : c->layers) o.Put<int32_t>(id);
+                o.Str(std::string_view(reinterpret_cast<const char*>(c->weights.data()), c->weights.size()));
             }
         });
     }
@@ -87,7 +104,7 @@ std::optional<TerrainData> ReadBakedTerrain(std::string_view bytes, std::string*
             for (uint32_t i = 0; ok && i < layers; ++i) {
                 TerrainLayer l;
                 int32_t id = 0;
-                ok = c.Get(id) && c.Str(l.name) && c.Str(l.material.guid) && c.Get(l.tile);
+                ok = c.Get(id) && c.Str(l.name) && c.Str(l.material.guid) && c.Get(l.tile) && (format < 2 || c.Str(l.area));
                 l.id = id;
                 t.layers.push_back(std::move(l));
             }
@@ -145,6 +162,30 @@ std::optional<TerrainData> ReadBakedTerrain(std::string_view bytes, std::string*
                     any = any || values[i] != 0;
                 }
                 if (!any) chunk->holes.clear();
+                chunk->version = NextChunkVersion();
+                slot = std::move(chunk);
+            }
+        } else if (tag == "SPLT") {  // 塗った層 (段階 4)
+            if (!heights) return fail("焼いた地形の SPLT が HGHT より前にあります");
+            uint32_t n = 0;
+            if (!c.Count(n, 16)) return fail("焼いた地形の SPLT が壊れています");
+            for (uint32_t k = 0; k < n; ++k) {
+                uint32_t x = 0, z = 0, count = 0;
+                if (!(c.Get(x) && c.Get(z) && c.Get(count)) || count == 0 || count > static_cast<uint32_t>(kMaxLayers)) return fail("焼いた地形の SPLT が壊れています");
+                if (x >= static_cast<uint32_t>(t.size.chunksX) || z >= static_cast<uint32_t>(t.size.chunksZ)) return fail("焼いた地形の塗った区画が地形の外にあります");
+                auto& slot = t.chunks[static_cast<size_t>(z * static_cast<uint32_t>(t.size.chunksX) + x)];
+                if (!slot) return fail("焼いた地形の塗った区画に高さがありません");
+                auto chunk = std::make_shared<TerrainChunk>(*slot);
+                chunk->layers.clear();
+                for (uint32_t i = 0; i < count; ++i) {
+                    int32_t id = 0;
+                    if (!c.Get(id)) return fail("焼いた地形の SPLT が壊れています");
+                    chunk->layers.push_back(id);
+                }
+                std::string weights;
+                if (!c.Str(weights) || weights.size() != chunk->heights.size() * count) return fail(std::format("焼いた地形の区画 ({}, {}) の重みの数が合いません", x, z));
+                chunk->weights.assign(weights.begin(), weights.end());
+                TidyWeights(*chunk, t.FirstLayerId());
                 chunk->version = NextChunkVersion();
                 slot = std::move(chunk);
             }

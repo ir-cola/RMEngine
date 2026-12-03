@@ -5,9 +5,11 @@
 //   マスの大きさ cell (m)          点と点の間。0.1〜8
 //   区画の数 chunksX / chunksZ     区画 1 つ = 64 x 64 マス (決まった数)。1 辺 2048 マスまで (= 32 区画)
 //   高さの範囲 low / high (m)      16 ビットの高さが表す範囲。0 が low、65535 が high
-//   層 layers                      マテリアル (.rmmat) と繰り返しの大きさ。8 つまで (段階 1 では 1 つ目だけを描く)
+//   層 layers                      マテリアル (.rmmat) と繰り返しの大きさ・エリアの名前。8 つまで (段階 4 から塗り分ける)
 //   区画 chunks                    区画ごとの高さ (16 ビット・小さい桁が先・z の小さい行から) の base64 と、穴の点の
-//                                  ランレングス。インスペクターに出さない
+//                                  ランレングスと、塗った層 (layers: 層の番号の並び) と点ごとの重み (weights: 点ごとに
+//                                  layers の数だけの 8 ビット。点の順は heights と同じ。合計 255) の base64。塗っていない
+//                                  区画は layers が空 (全部 1 つ目の層)。インスペクターに出さない
 //
 // 同じ点を 2 つの区画に持たない (憲法 2): 点の数は 1 辺 区画の数 x 64 + 1。区画 (i, j) は点 i x 64 〜 i x 64 + 63 を
 // 持ち、一番東 (+X) と北 (+Z) の端の 1 列は、端の区画が 1 列多く持つ (OwnedPoints)。
@@ -36,10 +38,12 @@ RM_STRUCT(Label="地形の層")
 struct TerrainLayer {
     RM_PROPERTY() int id = 1;  // 層の番号 (並べ替えても消しても、ほかの層の番号は変わらない。画面では変えない)
     RM_PROPERTY(Edit, Label="名前", Tooltip="層の名前 (土・草地・岩 など)") std::string name;
-    RM_PROPERTY(Edit, Label="マテリアル", Tooltip="この層の見た目 (.rmmat)。空なら灰色で描きます。今は 1 つ目の層だけを地形全体に描きます", AssetKind=".rmmat")
+    RM_PROPERTY(Edit, Label="マテリアル", Tooltip="この層の見た目 (.rmmat)。空なら灰色で描きます", AssetKind=".rmmat")
     AssetRef material;
     RM_PROPERTY(Edit, Label="繰り返しの大きさ (m)", Tooltip="マテリアルの絵 1 枚が地面の何 m 四方になるか", Min=0.01, Max=10000, Step=0.1)
     float tile = 4.f;
+    RM_PROPERTY(Edit, Label="エリアの名前", Tooltip="ナビ (歩ける所の地図) が使う名前 (水・溶岩 など)。空: ふつうの地面")
+    std::string area;
 };
 
 // 区画 1 つ (ファイルの形)。
@@ -51,6 +55,10 @@ struct TerrainChunkFile {
     // 穴の点 (1: 穴、0: 地面) を heights と同じ順に並べたランレングス ("0*120,1*4,0*3972": core/paint/Runs.h)。
     // 空: 穴なし (段階 2 から。前の版のファイルには無い)。
     RM_PROPERTY() std::string holes;
+    // 塗った層の番号 (TerrainLayer::id) と、点ごとにその数だけの重み (8 ビット・合計 255) の base64。空: 塗っていない
+    // (全部 1 つ目の層。段階 4 から。前の版のファイルには無い)。
+    RM_PROPERTY() std::vector<int> layers;
+    RM_PROPERTY() std::string weights;
 };
 
 RM_STRUCT(Label="地形")
@@ -62,7 +70,7 @@ struct TerrainFile {
     RM_PROPERTY(ReadOnly, Label="区画の数 (Z)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=32) int chunksZ = 8;
     RM_PROPERTY(ReadOnly, Label="高さの下 (m)", Tooltip="一番低くできる高さ") float low = -100.f;
     RM_PROPERTY(ReadOnly, Label="高さの上 (m)", Tooltip="一番高くできる高さ") float high = 400.f;
-    RM_PROPERTY(Edit, Label="層", Tooltip="地面の見た目 (マテリアルと繰り返しの大きさ)。8 つまで。今は 1 つ目だけを描きます")
+    RM_PROPERTY(Edit, Label="層", Tooltip="地面の見た目 (マテリアルと繰り返しの大きさ)。8 つまで。塗り分けは「地形」タブの「塗る」で")
     std::vector<TerrainLayer> layers;
     RM_PROPERTY() std::vector<TerrainChunkFile> chunks;
 };

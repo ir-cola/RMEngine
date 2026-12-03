@@ -34,9 +34,24 @@ uint64_t NextGeneration() {
 
 }  // namespace
 
+namespace {
+
+bool SameSize(const terrain::TerrainSize& a, const terrain::TerrainSize& b) {
+    return a.cell == b.cell && a.chunksX == b.chunksX && a.chunksZ == b.chunksZ && a.low == b.low && a.high == b.high;
+}
+
+bool SameChunk(const terrain::TerrainChunk& a, const terrain::TerrainChunk& b) {
+    return a.width == b.width && a.depth == b.depth && a.heights == b.heights && a.holes == b.holes && a.layers == b.layers && a.weights == b.weights;
+}
+
+}  // namespace
+
 bool TerrainStore::Load(StoredTerrain& s, std::string_view bytes, std::string* error) {
     s.files.clear();
     s.unknowns = {};
+    terrain::TerrainData before = std::move(s.data);
+    s.data = {};
+    std::optional<terrain::TerrainFile> file;
     if (terrain::IsBakedTerrain(bytes)) {  // 書き出したゲーム: 焼いた形 (書かない)
         auto data = terrain::ReadBakedTerrain(bytes, error);
         if (!data) return false;
@@ -44,13 +59,22 @@ bool TerrainStore::Load(StoredTerrain& s, std::string_view bytes, std::string* e
         s.editable = false;
     } else {
         reflect::Unknowns unknowns;
-        const auto file = terrain::ReadTerrainFile(bytes, error, &unknowns);
+        file = terrain::ReadTerrainFile(bytes, error, &unknowns);
         if (!file) return false;
         auto data = terrain::DecodeTerrain(*file, error);
         if (!data) return false;
         s.data = std::move(*data);
         s.unknowns = std::move(unknowns);
         s.editable = true;
+    }
+    // 大きさが同じ: 中身の同じ区画は前の写し (版) のまま (層だけ変えたときに、メッシュと当たりを作り直さない)。
+    const bool same = !before.chunks.empty() && SameSize(before.size, s.data.size) && before.chunks.size() == s.data.chunks.size();
+    if (same) {
+        for (size_t i = 0; i < s.data.chunks.size(); ++i) {
+            if (SameChunk(*before.chunks[i], *s.data.chunks[i])) s.data.chunks[i] = before.chunks[i];
+        }
+    }
+    if (file) {
         // ファイルの区画の形をそのまま覚える (変わるまで、書くときにこれを使い回す)。
         s.files.resize(s.data.chunks.size());
         for (const terrain::TerrainChunkFile& cf : file->chunks) {
@@ -58,7 +82,8 @@ bool TerrainStore::Load(StoredTerrain& s, std::string_view bytes, std::string* e
             s.files[i] = {s.data.chunks[i]->version, cf};
         }
     }
-    s.generation = NextGeneration();
+    if (!same) s.generation = NextGeneration();
+    s.loads = NextGeneration();
     return true;
 }
 

@@ -177,6 +177,48 @@ struct DrawMaterial {
 };
 // 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook)。
 inline constexpr uint32_t kMaterialFloat4s = 5;
+
+// 塗り分けの重みの絵 (Renderer::MakeWeights。地形の層: docs/TERRAIN.md 5-4): RGBA 8 ビットの絵 2 枚。テクセル 1 つ = 点 1 つで、
+// 1 枚目の rgba が層 0..3、2 枚目が層 4..7 の重み (0..255。合計 255)。メッシュの UV (0..1) の端と端がテクセルの真ん中に
+// 来るように読む (UV 0 = テクセル 0、UV 1 = テクセル width - 1: 頂点の点と同じ所)。一部を書き直すときは Write に四角を
+// 渡し、次の Render が UpdateSubresource の箱 (D3D11_BOX) でその四角だけを GPU に送る。UI のスレッドだけで使う。
+class GpuWeights {
+public:
+    uint32_t width = 0, height = 0;
+    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+    // 四角 (x, y から width x height テクセル) を書き直す: first / second は width x height x 4 バイト (行ごと)。
+    // 次の Render で GPU へ (絵の外にはみ出す四角は捨てる)。
+    void Write(uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::vector<uint8_t> first, std::vector<uint8_t> second);
+    // まだ GPU に送っていない四角の数。
+    size_t Pending() const { return pending_.size(); }
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[2];
+    struct Box {
+        uint32_t x = 0, y = 0, width = 0, height = 0;
+        std::vector<uint8_t> first, second;
+    };
+    std::vector<Box> pending_;
+};
+
+// 塗り分けの見た目 (MeshDraw::terrain。地形の区画): 重みの絵と、層ごとの材質 (色・金属 / ラフネス・法線・発光の絵と数) と
+// 繰り返しの大きさ。ピクセルシェーダー (TerrainPS) は、重みが 0 でない層だけ、その層の絵をワールドの (x, -z) ÷ 繰り返しの
+// 大きさ (x 材質の uvScale + uvOffset) で読み、色・金属・ラフネス・法線・発光を重みで混ぜてから、モデルと同じ Surface()
+// (天候の濡れ) と Shade() で光を当てる。層の材質のアルファとサンプラーは使わない (いつも不透明・繰り返し・滑らか)。
+inline constexpr uint32_t kTerrainLayers = 8;
+struct TerrainLook {
+    std::shared_ptr<GpuWeights> weights;  // null: どこも層 0
+    std::array<DrawMaterial, kTerrainLayers> layers;
+    std::array<float, kTerrainLayers> tile{4, 4, 4, 4, 4, 4, 4, 4};  // m (絵 1 枚が地面の何 m 四方)
+    uint32_t count = 1;  // 使う層の数 (1..8。これより後の層の重みは 0 として読む)
+};
+// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
+inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
+// TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
+inline constexpr uint32_t kTerrainFirstSlot = 12;
+inline constexpr uint32_t kTerrainSlots = 2 + kTerrainLayers * 4;
 // 描画ごとのデータ (DRAW。スロット 1) の uint の数: 物、材質、骨の行列の最初の行、空き。
 inline constexpr uint32_t kDrawUints = 4;
 // DRAW.z の「骨の行列が無い」(休みの姿勢。シェーダーの kNoBones と同じ)。
@@ -204,6 +246,9 @@ struct MeshDraw {
     //   取る (プログラム全体で 2 度出ない)。姿勢を変えたら新しい番号にする。このときは `moving` も
     //   呼ぶ側が決める (再生中は true にすると、動かないものの層が使い回される)。
     uint64_t poseVersion = 0;
+    // 塗り分けの見た目 (地形)。null: ふつうの材質 (materials)。あるとき: どの部品もこれで描く (materials は使わない。
+    // いつも不透明)。Render の間だけ読む。重みの絵の書き直し (GpuWeights::Write) は、その Render で GPU に送る。
+    const TerrainLook* terrain = nullptr;
 };
 // MeshDraw::poseVersion の新しい番号 (0 は出ない。どのスレッドからでもよい)。
 uint64_t NextPoseVersion();
@@ -319,6 +364,10 @@ public:
     // ミップマップを作り終えたものでの同じ処理 (速い方: GPU へのコピーだけ)。ストリーミング: 今は
     // 小さいレベルだけを送り、Render が絵が近づくにつれて細かいレベルを足す (遠ざかると手放す)。
     std::shared_ptr<const GpuTexture> UploadTexture(const TexturePixels& pixels, std::string* error, const TextureSampling& sampling = {});
+    // 塗り分けの重みの絵 (GpuWeights) を作る: first / second は width x height x 4 バイト (行ごと。空: 全部 0)。
+    // できないときは null と *error。
+    std::shared_ptr<GpuWeights> MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
+                                            std::string* error);
     // 空の HLSL 全体 (AssembleSky) から空のシェーダーを作る: デバイスとテキストごとに 1 回
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
@@ -352,6 +401,8 @@ public:
         size_t morphedDraws = 0;     // ブレンドシェイプを Compute Shader で足した描画
         size_t computeSkinned = 0;   // 骨の行列を Compute Shader で掛けた描画 (段階 7)
         size_t deformDispatches = 0; // 頂点を動かす Compute Shader を回した数 (メッシュごとに 1 回。約 419 万頂点ごとに 1 回増える)
+        size_t terrainDraws = 0;     // 塗り分けの見た目 (MeshDraw::terrain) で描いた描画 (絵のパス)
+        size_t weightBoxes = 0;      // GPU に書き直した重みの絵の四角 (GpuWeights::Write)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -390,6 +441,7 @@ private:
         uint32_t deform = kNoBones;  // 動かした頂点 (deformed_) の最初の頂点 (DRAW.w)。kNoBones: メッシュの頂点のまま
         uint32_t csBones = kNoBones; // ... Compute Shader で骨を掛けたとき、その骨の行列の行 (置き場所が作れないときに戻す)
         float reach = 0;             // 形の差で広がる長さ (見えるかの判定)
+        const TerrainLook* terrain = nullptr;  // MeshDraw::terrain (あるとき firstMaterial はその見た目の数値: AddTerrain)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -399,6 +451,7 @@ private:
         uint32_t slot;
         const DrawMaterial* material;  // その絵 (null: 無し - シャドウマップ、床)
         uint32_t instances = 1;        // スロット slot .. slot + instances - 1: 1 回のインスタンス描画
+        const TerrainLook* terrain = nullptr;  // 塗り分けの見た目 (TerrainPS で描く。material は使わない)
     };
 
     bool Resize(uint32_t width, uint32_t height);
@@ -407,10 +460,12 @@ private:
     bool UploadFrame(ID3D11DeviceContext* ctx);
     uint32_t AddThing(const Mat4& world, Color color, Color highlight);
     uint32_t AddMaterial(const DrawMaterial& m);
+    // 塗り分けの見た目の数値 (kTerrainFloat4s: 見出し・繰り返しの大きさ・層ごとの材質)。同じ見た目はフレームに 1 回。
+    uint32_t AddTerrain(const TerrainLook& look);
     uint32_t AddDraw(uint32_t thing, uint32_t material, uint32_t bones = kNoBones, uint32_t deform = kNoBones);
     // cmds_ に描画を足す - 直前の描画の次のインスタンスなら (同じメッシュ・部品・絵で、次の
     // スロット)、それに足す。mergeFloor_ より前の描画とはまとめない。
-    void Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material);
+    void Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material, const TerrainLook* terrain = nullptr);
     // 別々の絵の組ごとの番号 (0: 無し)。DrawKey::material 用。
     uint32_t PictureSet(const DrawMaterial* material);
     // ミップマップ・ストリーミング: ストリーミングされる各絵が、このフレームで見えるもの
@@ -448,6 +503,7 @@ private:
     std::unordered_map<std::array<const void*, 5>, uint32_t, PictureSetHash> pictureSets_;  // このフレームの分 (絵 4 つ、サンプラーの種類)
     std::vector<std::pair<size_t, const MeshPart*>> seeThrough_;  // 最後に、奥から手前の順に描く (item, part)
     std::vector<Vec3> centers_;
+    std::unordered_map<const TerrainLook*, uint32_t> terrainLooks_;  // このフレームの塗り分けの見た目 -> その数値の場所
     Stats stats_;
 
     UINT samples_ = 1;

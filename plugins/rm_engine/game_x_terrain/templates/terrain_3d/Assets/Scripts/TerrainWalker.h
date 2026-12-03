@@ -1,7 +1,8 @@
 // 見本のスクリプト: 矢印か WASD で地形の上を歩き、Space で跳ぶ (部品「キャラクター」: 坂を登り、穴に落ちる)。
-// 始めに足元を地面の高さに置く (rm::Terrain::GroundAt)。
+// 始めに足元を地面の高さに置き (rm::Terrain::GroundAt)、足元の層をコンソールに出す (rm::Terrain::LayerAt)。
 // A sample script: walk on the terrain with the arrow keys or WASD, jump with Space (the Character component climbs
-// slopes and falls into holes). At the start it puts its feet on the ground (rm::Terrain::GroundAt).
+// slopes and falls into holes). At the start it puts its feet on the ground (rm::Terrain::GroundAt) and logs the layer under
+// its feet (rm::Terrain::LayerAt).
 #pragma once
 
 #include "RM.h"

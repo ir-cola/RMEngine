@@ -3,6 +3,7 @@
 #include "base/FileName.h"
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "editor/assets/AssetContentCommand.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
 #include "platform/Shell.h"
@@ -11,6 +12,7 @@
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 
@@ -22,7 +24,18 @@ terrain::BrushSettings TerrainEditing::Brush() const {
     b.strength = settings.strength;
     b.soft = settings.soft;
     b.target = settings.flatHeight;
+    b.layer = settings.layer;
     return b;
+}
+
+const terrain::TerrainLayer* PaintLayer(const terrain::TerrainData& t) {
+    if (t.layers.empty()) return nullptr;
+    const int at = t.LayerIndex(Editing().settings.layer);
+    return &t.layers[static_cast<size_t>(std::max(at, 0))];
+}
+
+std::wstring LayerName(const terrain::TerrainLayer& layer) {
+    return layer.name.empty() ? editor::TrF(L"層 {}", layer.id) : Utf8ToWide(layer.name);
 }
 
 TerrainEditing& Editing() {
@@ -54,6 +67,20 @@ StoredTerrain* EditTerrain(editor::SoftwareHost& host, const AssetRef& ref, doub
 void WriteTerrain(editor::SoftwareHost& host, const AssetRef& ref, StoredTerrain& s) {
     if (!s.editable) return;
     host.SetAssetContent(ref, TerrainStore::Write(s));
+}
+
+void EditTerrainLayers(editor::SoftwareHost& host, const AssetRef& ref, const std::string& label, uint64_t merge,
+                       const std::function<bool(terrain::TerrainData&)>& change) {
+    StoredTerrain* s = EditTerrain(host, ref, Terrains().Now(), true);
+    if (!s || !s->editable) return;
+    const auto before = host.AssetContent(ref);
+    if (!before) return;
+    StoredTerrain copy = *s;  // (区画は同じ写しを指す: 変えるのは change が差し替えた物だけ)
+    if (!change(copy.data)) return;
+    std::string after = TerrainStore::Write(copy);
+    if (after == *before) return;
+    const uint64_t key = merge != 0 ? merge ^ editor::AssetContentCommand::MergeKey(ref.guid) : 0;
+    host.History().Push(std::make_unique<TerrainContentCommand>(host, ref, *before, std::move(after), label, key), false);
 }
 
 std::string NewTerrainBytes() { return terrain::WriteTerrainFile(terrain::EncodeTerrain(terrain::NewTerrain({}, editor::TrU8("土")))); }

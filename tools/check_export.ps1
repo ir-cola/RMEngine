@@ -96,6 +96,8 @@ foreach ($t in $templates) {
     }
     # 地形の見本: 焼いた地形を .rmpak から読んで、区画を描いた。地形 × 物理 (つなぎ) が自動で入り、区画 16 個の高さの格子を
     # 物理に作った。スクリプト (TerrainWalker: RMTerrain.h・RMPhysics.h) のキャラクターが地面に立ち、光線が地面に当たった (game.log)。
+    # 塗り分け (段階 4): 焼いた地形の SPLT を読み、スクリプトの LayerAt が足元 (土の道の始まり) を「土」と答えた。層の 3 つの
+    # マテリアル (.rmterrain が名指す .rmmat と、その絵) が書き出しに入り、ゲームが絵つきで GPU に上げた。
     if ($t[2] -eq 'terrain_3d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
         $lacks = @()
@@ -104,13 +106,16 @@ foreach ($t in $templates) {
         if ($gameLog -notmatch '地形: 足元の地面の高さは .+ m です') { $lacks += 'スクリプトが地面の高さ (RMTerrain.h) を聞けていません' }
         if ($gameLog -notmatch '地形: キャラクターが地面に立ちました') { $lacks += 'キャラクターが地形に立っていません' }
         if ($gameLog -notmatch '地形: 光線が地面に当たりました') { $lacks += '光線 (rm::Physics::Raycast) が地形に当たっていません' }
+        if ($gameLog -notmatch '地形: 足元の層は「土」です') { $lacks += 'スクリプトの LayerAt (RMTerrain.h) が足元の層を「土」と答えていません (焼いた地形の塗り分け SPLT)' }
+        $layerMaterials = ([regex]::Matches($gameLog, 'マテリアルを GPU に上げました: 7a3e5c1d9b2f4e6a8c0d1e2f3a4b5c6[123] \(絵 1\)')).Count
+        if ($layerMaterials -lt 3) { $lacks += "地形の層のマテリアル 3 つ (絵つき) を読んでいません ($layerMaterials 個)" }
         if ($lacks.Count -gt 0) {
             Write-Host "NG  $($t[2]): $($lacks -join '・')"
             Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++
             continue
         }
-        $sound = '。焼いた地形を読んで描き、物理の当たり (区画 16 個) の上にキャラクターが立ちました'
+        $sound = '。焼いた地形 (塗り分けた 3 つの層) を読んで描き、物理の当たり (区画 16 個) の上にキャラクターが立ち、足元の層は「土」でした'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

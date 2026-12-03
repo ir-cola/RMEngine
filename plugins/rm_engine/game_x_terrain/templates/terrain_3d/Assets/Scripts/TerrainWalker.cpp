@@ -14,6 +14,8 @@ void TerrainWalker::BeginPlay(rm::Entity self) {
     if (rm::Terrain::GroundAt(p, &ground)) {
         t.SetWorldPosition({p.x, ground, p.z});
         rm::Log::Info(std::format("地形: 足元の地面の高さは {:.2f} m です", ground));
+        // 足元の層 (一番濃い層の名前。足音や砂ぼこりを層で変えるときに使う)。
+        rm::Log::Info(std::format("地形: 足元の層は「{}」です (濃さ {:.2f})", rm::Terrain::LayerAt(p), rm::Terrain::LayerWeight(p, rm::Terrain::LayerAt(p))));
     }
 }
 

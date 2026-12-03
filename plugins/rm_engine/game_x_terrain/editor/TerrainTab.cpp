@@ -3,6 +3,7 @@
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "core/reflect/FieldCommand.h"
+#include "editor/inspector/Inspector.h"
 #include "editor/lang/Lang.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
@@ -10,6 +11,7 @@
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/Brush.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
 
 #include <algorithm>
@@ -25,6 +27,7 @@ namespace {
 
 namespace w = editor::w;
 namespace theme = editor::theme;
+namespace inspector = editor::inspector;
 using editor::Tr;
 using editor::TrF;
 using editor::TrU8;
@@ -111,6 +114,8 @@ private:
         y += kGap;
         Brush(c, x, y, width, host, *s);
         y += kGap;
+        Layers(c, x, y, width, host, *target, *s);
+        y += kGap;
         Size(c, x, y, width, host, *s);
         y += kGap;
         Range(c, x, y, width, host, *target, *s);
@@ -126,13 +131,15 @@ private:
     // 道具: 押すとシーンビューの左ドラッグがその筆になる (もう一度押すと外す)。
     void Tools(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const StoredTerrain& s) {
         TerrainEditing& ed = Editing();
-        const std::array<std::wstring, terrain::kBrushTools> names{Tr(L"上げる"), Tr(L"下げる"), Tr(L"ならす"), Tr(L"平ら"), Tr(L"穴")};
+        const std::array<std::wstring, terrain::kBrushTools> names{Tr(L"上げる"), Tr(L"下げる"), Tr(L"ならす"), Tr(L"平ら"), Tr(L"穴"), Tr(L"塗る")};
         const std::array<std::wstring, terrain::kBrushTools> tips{
             Tr(L"上げる: 左ドラッグで地面を盛る (Shift で下げる)"), Tr(L"下げる: 左ドラッグで地面を削る (Shift で上げる)"),
             Tr(L"ならす: 左ドラッグで、まわりの高さの平均へ寄せる (でこぼこをなめらかに)"),
             Tr(L"平ら: 左ドラッグで「平らにする高さ」へ寄せる (Ctrl + クリックでその所の高さを拾う)"),
-            Tr(L"穴: 左ドラッグで地面に穴をあける (Shift でふさぐ。穴の所は描かず、当たりも無い)")};
-        constexpr const char* kIds[terrain::kBrushTools] = {"terrain.tool.raise", "terrain.tool.lower", "terrain.tool.smooth", "terrain.tool.flatten", "terrain.tool.hole"};
+            Tr(L"穴: 左ドラッグで地面に穴をあける (Shift でふさぐ。穴の所は描かず、当たりも無い)"),
+            Tr(L"塗る: 左ドラッグで、下の「層」で選んだ層を塗る (Shift で薄くする)")};
+        constexpr const char* kIds[terrain::kBrushTools] = {"terrain.tool.raise",   "terrain.tool.lower", "terrain.tool.smooth",
+                                                            "terrain.tool.flatten", "terrain.tool.hole",  "terrain.tool.paint"};
         Label(c, {x, y, kLabelW, kRow}, Tr(L"道具"));
         const bool editable = !host.playing && s.editable;
         float bx = x + kLabelW;
@@ -186,6 +193,87 @@ private:
         w::NumberField(c, "terrain.flat", {x + kLabelW, y, field, kRow}, st.flatHeight, s.data.size.low, s.data.size.high, flatText_);
         Label(c, {x + kLabelW + field + 8, y, std::max(0.f, width - kLabelW - field - 8), kRow}, Tr(L"Ctrl + クリックで拾う"), false, theme::TextDim);
         y += kRow;
+    }
+
+    // 層の一覧 (塗る層を選ぶ・足す・消す) と、選んだ層の欄 (名前・マテリアル・繰り返しの大きさ・エリアの名前: インスペクターと
+    // 同じ描き方)。どの編集も中身全体の前と後の Undo の 1 件 (EditTerrainLayers。欄に打ち続ける間は 1 件)。
+    void Layers(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const TerrainTarget& target, const StoredTerrain& s) {
+        const terrain::TerrainData& t = s.data;
+        const bool editable = !host.playing && s.editable;
+        TerrainTabState& st = Editing().settings;
+        const terrain::TerrainLayer* chosen = PaintLayer(t);
+        if (chosen) st.layer = chosen->id;  // (選んだ層が無い地形: 1 つ目の層を選ぶ)
+        const std::wstring add = Tr(L"＋ 層を足す");
+        const float aw = w::ButtonWidth(c, add);
+        Label(c, {x, y, std::max(0.f, width - aw - 8), kRow}, TrF(L"層 ({} / {})", t.layers.size(), terrain::kMaxLayers), true);
+        const Rect addRect{x + width - aw, y, aw, kRow};
+        if (w::Button(c, "terrain.layer.add", addRect, add, w::ButtonKind::Secondary, editable && t.layers.size() < static_cast<size_t>(terrain::kMaxLayers))) {
+            AddLayer(host, target);
+        }
+        if (c.IsHovered(addRect)) w::Tooltip(c, TrF(L"層を足します ({} つまで)。足した層はマテリアルを選んでから「塗る」で塗ります", terrain::kMaxLayers));
+        y += kRow + 4;
+        ui::TextStyle dim;
+        dim.color = theme::TextDim;
+        dim.h = ui::HAlign::Right;
+        for (const terrain::TerrainLayer& l : t.layers) {
+            const Rect row{x, y, width - kRow - 4, kRow};
+            if (w::Selectable(c, std::format("terrain.layer.{}", l.id), row, chosen && chosen->id == l.id).clicked) st.layer = l.id;
+            Label(c, {row.x + 8, row.y, row.w * 0.45f, row.h}, LayerName(l));
+            const std::wstring material = l.material.Empty() ? Tr(L"(マテリアル無し)") : host.host.AssetFile(l.material).stem().wstring();
+            c.P().Text({row.x + row.w * 0.45f, row.y, row.w * 0.55f - 8, row.h}, TrF(L"{} ・ {:g} m", material, l.tile), dim);
+            const Rect remove{row.Right() + 4, y, kRow, kRow};
+            if (w::IconButton(c, std::format("terrain.layer.remove.{}", l.id), remove, w::Icon::Close, editable && t.layers.size() > 1)) {
+                RemoveLayer(host, target, l);
+            }
+            if (c.IsHovered(remove)) w::Tooltip(c, Tr(L"この層を消します (塗った所はほかの層になります)"));
+            y += kRow + 2;
+        }
+        if (!chosen) return;
+        // 選んだ層の欄。
+        y += 4;
+        layerCopy_ = *chosen;
+        inspector::Block b;
+        b.type = &reflect::TypeOf<terrain::TerrainLayer>();
+        b.object = &layerCopy_;
+        b.title = TrF(L"層「{}」", LayerName(*chosen));
+        b.readOnly = !editable;
+        std::vector<inspector::Block> blocks;
+        blocks.push_back(std::move(b));
+        inspector::Refs refs;
+        host.host.FillInspectorRefs(refs);
+        const float h = std::max(120.f, layerInspector_.contentHeight + 4);
+        if (const auto edit = inspector::Draw(c, layerInspector_, {x, y, width, h}, blocks, {}, {}, &refs); edit && editable) {
+            const int id = chosen->id;
+            EditTerrainLayers(host.host, target.asset, edit->label, edit->merge, [&](terrain::TerrainData& d) {
+                const int at = d.LayerIndex(id);
+                if (at < 0) return false;
+                terrain::TerrainLayer& l = d.layers[static_cast<size_t>(at)];
+                const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<terrain::TerrainLayer>(), &l, nullptr, edit->path);
+                if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+                l.id = id;  // (番号は変えない)
+                return true;
+            });
+            c.RequestRedraw();
+        }
+        y += h;
+    }
+
+    // 層を足す (Undo の 1 件)。足した層を選ぶ。
+    static void AddLayer(SceneViewHost& host, const TerrainTarget& target) {
+        int added = 0;
+        EditTerrainLayers(host.host, target.asset, "地形の層を足す", 0, [&](terrain::TerrainData& d) {
+            const auto id = terrain::AddLayer(d, TrU8("新しい層"));
+            added = id.value_or(0);
+            return id.has_value();
+        });
+        if (added > 0) Editing().settings.layer = added;
+    }
+
+    // 層を消す (Undo の 1 件)。塗った所の重みはほかの層へ (terrain::RemoveLayer)。
+    static void RemoveLayer(SceneViewHost& host, const TerrainTarget& target, const terrain::TerrainLayer& layer) {
+        const int id = layer.id;
+        const std::string name = layer.name;
+        EditTerrainLayers(host.host, target.asset, std::format("地形の層「{}」を消す", name), 0, [id](terrain::TerrainData& d) { return terrain::RemoveLayer(d, id); });
     }
 
     // 大きさと「区画を足す ▾」。
@@ -329,6 +417,8 @@ private:
     float low_ = 0, high_ = 0;  // 打っている高さの範囲 (「範囲を変える」まで地形は変えない)
     std::string rangeGuid_;
     uint64_t rangeGeneration_ = 0;
+    terrain::TerrainLayer layerCopy_;  // 選んだ層の欄に見せる写し (インスペクターは書かない: 変更は Edit で返る)
+    inspector::State layerInspector_;
     w::Popup growMenu_;
 };
 

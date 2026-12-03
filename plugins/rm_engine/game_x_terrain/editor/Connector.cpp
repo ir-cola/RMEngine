@@ -104,7 +104,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .label = TrKey(L"地形"),
         .newName = TrKey(L"新しい地形"),
         .folder = "Terrains",
-        .note = TrKey(L"シーンの部品「地形」の欄に入れると、その位置に描きます。層の 1 つ目のマテリアルを地形全体に貼ります"),
+        .note = TrKey(L"シーンの部品「地形」の欄に入れると、その位置に描きます。層 (マテリアル) は「地形」タブの「塗る」で塗り分けます"),
         .fresh = &NewTerrainBytes,
     };
     registry.Contribute(editor::kAssetFileTypePoint, kFile);

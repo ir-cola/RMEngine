@@ -5,11 +5,13 @@
 //
 //   "RMTERR\0\0"  format u32                                    その後にチャンク
 //   TERR  見出し: cell (float)、chunksX、chunksZ (u32)、low、high (float)、層の数 u32、層ごとに
-//         id (i32)・name・マテリアルのアセット ID・tile (float)
+//         id (i32)・name・マテリアルのアセット ID・tile (float)・area (形式 2 から)
 //   HGHT  区画の数 u32、区画ごとに x、z、width、depth (u32) と width x depth 個の 16 ビットの高さ (z の小さい行から)
 //   HOLE  (穴のある区画だけ。段階 2) 区画の数 u32、区画ごとに x、z (u32) と穴の点のランレングスの文字 (.rmterrain の
 //         holes と同じ)。HGHT の後
-// まだ無いもの (後の段階): SPLT (層の重み)・GRAS (草)・TREE (木)。
+//   SPLT  (塗った区画だけ。段階 4) 区画の数 u32、区画ごとに x、z、層の数 (u32)、層の番号 (i32 ずつ) と重みのバイト列
+//         (Str: 点ごとに層の数だけ。.rmterrain の weights と同じ並び)。HGHT の後
+// まだ無いもの (後の段階): GRAS (草)・TREE (木)。
 
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
@@ -19,7 +21,7 @@
 
 namespace rm::terrain {
 
-inline constexpr uint32_t kBakedTerrainFormat = 1;
+inline constexpr uint32_t kBakedTerrainFormat = 2;  // 2: 層のエリアの名前 (段階 4)
 
 std::string WriteBakedTerrain(const TerrainData& data);
 // 焼いた地形の始まり ("RMTERR\0\0") があるか。

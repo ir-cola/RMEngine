@@ -131,7 +131,8 @@ struct Renderer::Shared {
     Ptr<ID3D11VertexShader> skinnedMeshVs, skinnedShadowVs;  // 骨のあるメッシュ (MeshVS / ShadowVS + スキニング)
     Ptr<ID3D11VertexShader> deformedMeshVs, deformedShadowVs;  // ... Compute Shader で動かした頂点を読む (段階 7)
     Ptr<ID3D11PixelShader> linePs, meshPs, floorPs, copyPs;
-    // プラグインの手が入った MeshPS (RenderFrame::surface)。そのコードで引く (null: コンパイルできない - 1 回だけ知らせる)。
+    // プラグインの手が入った MeshPS (RenderFrame::surface) と、地形の塗り分けの TerrainPS (初めて描くときに作る)。入口の名前と
+    // そのコードで引く (null: コンパイルできない - 1 回だけ知らせる)。
     std::unordered_map<std::string, Ptr<ID3D11PixelShader>> surfaces;
     Ptr<ID3D11InputLayout> lineLayout, meshLayout, skinnedLayout;
     Ptr<ID3D11Buffer> frame, lights, shadows;  // 定数バッファー (b0, b1, b2)
@@ -168,7 +169,9 @@ struct Renderer::Shared {
     bool Init(Renderer& owner, std::string* error);
     bool EnsureMaps(ShadowMaps& maps, uint32_t tiles, uint32_t size);
     bool EnsureLayer(ShadowMaps& maps);
-    ID3D11PixelShader* MeshPsFor(std::string_view surface);
+    // 入口 `entry` (MeshPS / TerrainPS) のピクセルシェーダー (プラグインの手 `surface` 入り)。作れない: MeshPS は手の無い物、
+    // ほかは null。
+    ID3D11PixelShader* PsFor(std::string_view entry, std::string_view surface);
 };
 
 namespace {
@@ -215,6 +218,7 @@ bool SamePictures(const DrawMaterial* a, const DrawMaterial* b) {
 }
 
 const char kSamplerMark[kSamplerCount] = {};  // PictureSet の、色の絵のサンプラーの印
+const char kTerrainMark = 0;                   // PictureSet の、塗り分けの見た目の印
 
 std::atomic<uint64_t> g_meshSerial{0};  // GpuMesh::serial: 同じ値は 2 度出ない
 
@@ -412,18 +416,25 @@ bool Renderer::Shared::EnsureMaps(ShadowMaps& maps, uint32_t tiles, uint32_t siz
     return true;
 }
 
-ID3D11PixelShader* Renderer::Shared::MeshPsFor(std::string_view surface) {
-    if (surface.empty()) return meshPs.Get();
-    const std::string key(surface);
-    if (const auto it = surfaces.find(key); it != surfaces.end()) return it->second ? it->second.Get() : meshPs.Get();
+ID3D11PixelShader* Renderer::Shared::PsFor(std::string_view entry, std::string_view surface) {
+    const bool mesh = entry == "MeshPS";
+    if (mesh && surface.empty()) return meshPs.Get();
+    ID3D11PixelShader* fallback = mesh ? meshPs.Get() : nullptr;
+    const std::string key = std::string(entry) + "\n" + std::string(surface);
+    if (const auto it = surfaces.find(key); it != surfaces.end()) return it->second ? it->second.Get() : fallback;
     Ptr<ID3D11PixelShader>& ps = surfaces[key];  // (失敗したら null: もう試さない)
     Ptr<ID3DBlob> code;
     std::string error;
-    if (!Compile(RendererShaderText(surface), "surface", "MeshPS", "ps_4_0", code, &error) ||
+    const std::string name(entry);
+    if (!Compile(surface.empty() ? ShaderText() : RendererShaderText(surface), surface.empty() ? "space3d" : "surface", name.c_str(), "ps_4_0", code, &error) ||
         FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) {
-        log::Error("面の塗りに足すシェーダーを作れません (塗りはそのまま): {}", error);
+        if (mesh) {
+            log::Error("面の塗りに足すシェーダーを作れません (塗りはそのまま): {}", error);
+        } else {
+            log::Error("シェーダー {} を作れません (それで描く物は描きません): {}", name, error);
+        }
         ps.Reset();
-        return meshPs.Get();
+        return fallback;
     }
     return ps.Get();
 }
@@ -774,6 +785,49 @@ std::shared_ptr<const GpuTexture> Renderer::UploadTexture(const TexturePixels& p
     return gpu;
 }
 
+void GpuWeights::Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint8_t> first, std::vector<uint8_t> second) {
+    const size_t bytes = static_cast<size_t>(w) * h * 4;
+    if (w == 0 || h == 0 || x >= width || y >= height || w > width - x || h > height - y || first.size() != bytes || second.size() != bytes) return;
+    // 同じ四角をまだ送っていなければ、前の物は要らない (筆の間は同じ区画を何度も書き直す)。
+    std::erase_if(pending_, [&](const Box& b) { return b.x == x && b.y == y && b.width == w && b.height == h; });
+    pending_.push_back({x, y, w, h, std::move(first), std::move(second)});
+}
+
+std::shared_ptr<GpuWeights> Renderer::MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
+                                                  std::string* error) {
+    auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return nullptr;
+    };
+    if (!device_) return fail("3D の描画の準備ができていません");
+    if (width == 0 || height == 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) return fail("重みの絵の大きさが範囲の外です");
+    const size_t bytes = static_cast<size_t>(width) * height * 4;
+    if ((!first.empty() && first.size() != bytes) || (!second.empty() && second.size() != bytes)) return fail("重みの絵のバイトの数が合いません");
+    auto out = std::make_shared<GpuWeights>();
+    out->width = width;
+    out->height = height;
+    out->madeBy = id_;
+    const std::vector<uint8_t> zero(first.empty() || second.empty() ? bytes : 0, 0);
+    for (int k = 0; k < 2; ++k) {
+        const std::span<const uint8_t> src = k == 0 ? first : second;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = width;
+        td.Height = height;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;  // (UpdateSubresource で四角だけ書き直す)
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init{};
+        init.pSysMem = src.empty() ? zero.data() : src.data();
+        init.SysMemPitch = width * 4;
+        if (FAILED(device_->CreateTexture2D(&td, &init, &out->textures_[k])) || FAILED(device_->CreateShaderResourceView(out->textures_[k].Get(), nullptr, &out->views_[k]))) {
+            return fail("重みの絵を GPU に作れません");
+        }
+    }
+    return out;
+}
+
 void Renderer::Stream(const RenderFrame& f, const Vec3& eye) {
     Shared& s = *shared_;
     std::vector<std::shared_ptr<const GpuTexture>> all;
@@ -792,14 +846,20 @@ void Renderer::Stream(const RenderFrame& f, const Vec3& eye) {
     const float pixelsPerUnit = f.projection.m[1][1] * 0.5f * static_cast<float>(f.height);
     streamSeen_.clear();
     for (const Item& it : items_) {
-        if (!it.seen || it.materials.empty()) continue;
+        if (!it.seen || (it.materials.empty() && !it.terrain)) continue;
         const Vec3 c = (it.bounds.min + it.bounds.max) * 0.5f;
         const float r = Length(it.bounds.max - it.bounds.min) * 0.5f;
         const float d = std::max(Length(c - eye) - r, 0.05f);
         const float onScreen = std::max(1.f, 2.f * r * pixelsPerUnit / (ortho ? 1.f : d));
-        for (const DrawMaterial& m : it.materials) {
+        // 塗り分けの層: 絵はワールドの繰り返しの大きさごと (物の広さ ÷ 繰り返しの大きさ だけ並ぶ)。
+        const float extent = std::max(it.bounds.max.x - it.bounds.min.x, it.bounds.max.z - it.bounds.min.z);
+        const size_t layers = it.terrain ? std::min<size_t>(it.terrain->count, kTerrainLayers) : 0;
+        const std::span<const DrawMaterial> looks = it.terrain ? std::span<const DrawMaterial>(it.terrain->layers.data(), layers) : it.materials;
+        for (size_t li = 0; li < looks.size(); ++li) {
+            const DrawMaterial& m = looks[li];
             // 絵の繰り返し (uvScale) が大きいほど、1 回分の絵は画面で小さい。
-            const float tiles = std::max({std::fabs(m.uvScale.x), std::fabs(m.uvScale.y), 1e-3f});
+            float tiles = std::max({std::fabs(m.uvScale.x), std::fabs(m.uvScale.y), 1e-3f});
+            if (it.terrain) tiles *= std::max(extent / std::max(it.terrain->tile[li], 1e-3f), 1e-3f);
             for (const GpuTexture* t : {m.texture.get(), m.metalRough.get(), m.normal.get(), m.emission.get()}) {
                 if (!t || !t->stream_) continue;
                 const float ratio = static_cast<float>(std::max(t->width, t->height)) * tiles / onScreen;
@@ -985,6 +1045,17 @@ uint32_t Renderer::AddMaterial(const DrawMaterial& m) {
     return at;
 }
 
+uint32_t Renderer::AddTerrain(const TerrainLook& look) {
+    if (const auto it = terrainLooks_.find(&look); it != terrainLooks_.end()) return it->second;
+    const auto at = static_cast<uint32_t>(things_.size());
+    things_.push_back({static_cast<float>(std::clamp<uint32_t>(look.count, 1, kTerrainLayers)), 0, 0, 0});
+    things_.push_back({look.tile[0], look.tile[1], look.tile[2], look.tile[3]});
+    things_.push_back({look.tile[4], look.tile[5], look.tile[6], look.tile[7]});
+    for (const DrawMaterial& m : look.layers) AddMaterial(m);
+    terrainLooks_.emplace(&look, at);
+    return at;
+}
+
 uint64_t NextPoseVersion() { return ++g_poseVersion; }
 
 uint32_t Renderer::AddDraw(uint32_t thing, uint32_t material, uint32_t bones, uint32_t deform) {
@@ -1028,16 +1099,16 @@ bool Renderer::UploadFrame(ID3D11DeviceContext* ctx) {
     return Fill(ctx, thingsBuffer_.Get(), things_.data(), thingBytes) && (draws_.empty() || Fill(ctx, drawsBuffer_.Get(), draws_.data(), drawBytes));
 }
 
-void Renderer::Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material) {
+void Renderer::Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material, const TerrainLook* terrain) {
     if (cmds_.size() > mergeFloor_) {
         Cmd& last = cmds_.back();
         if (last.mesh == mesh && last.firstIndex == firstIndex && last.indexCount == indexCount && last.slot + last.instances == slot &&
-            SamePictures(last.material, material)) {
+            last.terrain == terrain && SamePictures(last.material, material)) {
             ++last.instances;  // 同じ描画の次のインスタンス
             return;
         }
     }
-    cmds_.push_back({mesh, firstIndex, indexCount, slot, material, 1});
+    cmds_.push_back({mesh, firstIndex, indexCount, slot, material, 1, terrain});
 }
 
 uint32_t Renderer::PictureSet(const DrawMaterial* m) {
@@ -1162,6 +1233,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         Item& it = items_.back();
         it.draw = static_cast<int>(mi);
         it.moving = m.moving;
+        it.terrain = m.terrain;
         if (!m.bones.empty() && m.bones.size() != m.mesh->boneCount) ++stats_.wrongBoneCounts;  // (休みの姿勢で描く)
         if (!m.mesh->skinned) continue;
         ++stats_.skinnedDraws;
@@ -1269,11 +1341,16 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     things_.clear();
     draws_.clear();
     cmds_.clear();
+    terrainLooks_.clear();
     mergeFloor_ = 0;
     static const DrawMaterial kWhite;
     const uint32_t white = AddMaterial(kWhite);
     for (Item& it : items_) {
         it.thing = AddThing(*it.world, it.color, it.highlight);
+        if (it.terrain) {  // 塗り分け: どの部品も同じ見た目の数値 (同じ見た目はフレームに 1 回)
+            it.firstMaterial = AddTerrain(*it.terrain);
+            continue;
+        }
         it.firstMaterial = static_cast<uint32_t>(things_.size());
         for (const MeshPart& part : it.mesh->parts) {
             AddMaterial(part.material >= 0 && static_cast<size_t>(part.material) < it.materials.size() ? it.materials[static_cast<size_t>(part.material)]
@@ -1285,11 +1362,12 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                                                                                                : kWhite;
     };
     auto isSeeThrough = [&](const Item& it, const MeshPart& part) {
-        return it.color.a < 1.f || materialOf(it, part).alpha == AlphaMode::Blend;
+        return !it.terrain && (it.color.a < 1.f || materialOf(it, part).alpha == AlphaMode::Blend);  // (塗り分けはいつも不透明)
     };
     auto partDraw = [&](const Item& it, const MeshPart& part) {
         const auto k = static_cast<uint32_t>(&part - it.mesh->parts.data());
-        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, it.firstMaterial + k * kMaterialFloat4s, it.bones, it.deform), &materialOf(it, part));
+        const uint32_t look = it.terrain ? it.firstMaterial : it.firstMaterial + k * kMaterialFloat4s;
+        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform), it.terrain ? nullptr : &materialOf(it, part), it.terrain);
     };
 
     // 影を落とすものを、メッシュごとにまとめる (安定: DrawOrder.h)。全部のマップに対して 1 回。
@@ -1468,7 +1546,13 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         for (uint32_t k = 0; k < it.mesh->parts.size(); ++k) {
             const MeshPart& part = it.mesh->parts[k];
             if (isSeeThrough(it, part)) continue;
-            keys_.push_back({0, PictureSet(&materialOf(it, part)), it.mesh->serial, k});
+            if (it.terrain) {  // 塗り分け: シェーダーの種類 1 (ふつうの物の後に、見た目ごとにまとめて)
+                const std::array<const void*, 5> key{it.terrain, nullptr, nullptr, nullptr, &kTerrainMark};
+                const auto [set, added] = pictureSets_.try_emplace(key, static_cast<uint32_t>(pictureSets_.size() + 1));
+                keys_.push_back({1, set->second, it.mesh->serial, k});
+            } else {
+                keys_.push_back({0, PictureSet(&materialOf(it, part)), it.mesh->serial, k});
+            }
             refs_.push_back({i, k});
         }
     }
@@ -1504,6 +1588,18 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         std::unordered_set<const GpuTexture*> used;
         for (const Cmd& cmd : cmds_) {
             stats_.triangles += static_cast<size_t>(cmd.indexCount / 3) * cmd.instances;
+            if (cmd.terrain) {
+                stats_.terrainDraws += cmd.instances;
+                for (uint32_t k = 0; k < std::min<uint32_t>(cmd.terrain->count, kTerrainLayers); ++k) {
+                    const DrawMaterial& m = cmd.terrain->layers[k];
+                    for (const TextureRef* t : {&m.texture, &m.metalRough, &m.normal, &m.emission}) {
+                        if (!*t || !used.insert(t->get()).second) continue;
+                        ++stats_.textures;
+                        stats_.textureBytes += (*t)->bytes;
+                    }
+                }
+                continue;
+            }
             if (!cmd.material) continue;
             for (const TextureRef* t : {&cmd.material->texture, &cmd.material->metalRough, &cmd.material->normal, &cmd.material->emission}) {
                 if (!*t || !used.insert(t->get()).second) continue;
@@ -1519,6 +1615,18 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // フレームの数を一度に GPU へ送る。
     if (!UploadFrame(ctx)) return nullptr;
+    // 塗り分けの重みの絵: 書き直した四角だけ (UpdateSubresource の箱)。
+    for (const Item& it : items_) {
+        GpuWeights* w = it.terrain ? it.terrain->weights.get() : nullptr;
+        if (!w || w->madeBy != id_ || w->pending_.empty()) continue;
+        for (const GpuWeights::Box& b : w->pending_) {
+            const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
+            ctx->UpdateSubresource(w->textures_[0].Get(), 0, &box, b.first.data(), b.width * 4, 0);
+            ctx->UpdateSubresource(w->textures_[1].Get(), 0, &box, b.second.data(), b.width * 4, 0);
+            ++stats_.weightBoxes;
+        }
+        w->pending_.clear();
+    }
     if (!deformList_.empty()) {
         pass.emplace(kDeform);
         Deform(ctx);  // (骨の行列を送った後: Compute Shader も bones_ を読む)
@@ -1538,7 +1646,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         std::copy_n(f.surface->data.begin(), std::min<size_t>(f.surface->data.size(), std::size(data)), data);
         ctx->UpdateSubresource(s.surfaceCb.Get(), 0, nullptr, data, 0, 0);
     }
-    ID3D11PixelShader* meshPs = s.MeshPsFor(f.surface ? std::string_view(f.surface->code) : std::string_view());
+    const std::string_view surfaceCode = f.surface ? std::string_view(f.surface->code) : std::string_view();
+    ID3D11PixelShader* meshPs = s.PsFor("MeshPS", surfaceCode);
+    // 塗り分けのシェーダー (描く物があるフレームだけ。初めてのときに作る)。
+    ID3D11PixelShader* terrainPs = stats_.terrainDraws > 0 ? s.PsFor("TerrainPS", surfaceCode) : nullptr;
     ID3D11Buffer* frameCb = s.frame.Get();
     ID3D11Buffer* cbs[3] = {frameCb, s.lights.Get(), s.shadows.Get()};
     ctx->VSSetConstantBuffers(0, 1, &frameCb);
@@ -1569,12 +1680,36 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // `skinnedVs` / `deformedVs` (Compute Shader で骨を掛けるとき): そのパスのもの)。
     const GpuMesh* bound = nullptr;
     const bool csSkinning = ComputeSkinning();
+    bool terrainBound = false;  // 塗り分けの絵 (t12..) を結んだ (最後に外す)
+    // 塗り分けの見た目の絵: 重み 2 枚と、層ごとの 色・金属 / ラフネス・法線・発光。層の絵はいつも繰り返し・滑らか (s1)、
+    // 重みは端で止まる・線形 (s2)。
+    auto bindTerrain = [&](const TerrainLook& look) {
+        std::array<ID3D11ShaderResourceView*, kTerrainSlots> views{};
+        if (look.weights && look.weights->madeBy == id_) {
+            views[0] = look.weights->views_[0].Get();
+            views[1] = look.weights->views_[1].Get();
+        }
+        auto view = [](const TextureRef& t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
+        for (uint32_t k = 0; k < std::min<uint32_t>(look.count, kTerrainLayers); ++k) {
+            const DrawMaterial& m = look.layers[k];
+            views[2 + k] = view(m.texture);
+            views[2 + kTerrainLayers + k] = view(m.metalRough);
+            views[2 + kTerrainLayers * 2 + k] = view(m.normal);
+            views[2 + kTerrainLayers * 3 + k] = view(m.emission);
+        }
+        ctx->PSSetShaderResources(kTerrainFirstSlot, kTerrainSlots, views.data());
+        ID3D11SamplerState* samplers[2] = {s.samplers[0].Get(), s.edgeSampler.Get()};
+        ctx->PSSetSamplers(1, 2, samplers);
+        terrainBound = true;
+    };
     auto run = [&](size_t first, size_t end, bool painted, ID3D11VertexShader* plainVs, ID3D11VertexShader* skinnedVs, ID3D11VertexShader* deformedVs) {
         const DrawMaterial* pictures = nullptr;
         bool any = false;
+        const TerrainLook* terrainNow = nullptr;
         ID3D11VertexShader* vsNow = nullptr;
         for (size_t k = first; k < end; ++k) {
             const Cmd& cmd = cmds_[k];
+            if (painted && cmd.terrain && !terrainPs) continue;  // (塗り分けのシェーダーが作れない: 描かない)
             const bool vsSkin = cmd.mesh->skinned && !csSkinning;  // (Compute Shader で掛けた物: 動かした頂点を読むだけ)
             ID3D11VertexShader* vs = !cmd.mesh->skinned ? plainVs : vsSkin ? skinnedVs : deformedVs;
             if (vs != vsNow) {
@@ -1586,7 +1721,18 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 BindMesh(ctx, cmd.mesh->vertices.Get(), cmd.mesh->indices.Get(), vsSkin ? cmd.mesh->skin.Get() : nullptr);
                 bound = cmd.mesh;
             }
-            if (painted && (!any || !SamePictures(pictures, cmd.material))) {
+            if (painted && cmd.terrain) {
+                if (cmd.terrain != terrainNow) {
+                    if (!terrainNow) ctx->PSSetShader(terrainPs, nullptr, 0);
+                    bindTerrain(*cmd.terrain);
+                    terrainNow = cmd.terrain;
+                }
+            } else if (painted && terrainNow) {  // (塗り分けの後のふつうの物: シェーダーと絵を戻す)
+                ctx->PSSetShader(meshPs, nullptr, 0);
+                terrainNow = nullptr;
+                any = false;
+            }
+            if (painted && !cmd.terrain && (!any || !SamePictures(pictures, cmd.material))) {
                 const DrawMaterial& mat = cmd.material ? *cmd.material : kWhite;
                 auto view = [](const GpuTexture* t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
                 ID3D11ShaderResourceView* views[4] = {view(mat.texture.get()), view(mat.metalRough.get()), view(mat.normal.get()),
@@ -1868,6 +2014,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(0, 8, noSrvs);
     ctx->PSSetShaderResources(8, 1, noSrvs);
     ctx->PSSetShaderResources(10, 1, noSrvs);
+    if (terrainBound) {
+        const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
+        ctx->PSSetShaderResources(kTerrainFirstSlot, kTerrainSlots, none.data());
+    }
     ctx->VSSetShaderResources(6, 1, noSrvs);
     ID3D11Buffer* noCbs[7] = {};
     ctx->PSSetConstantBuffers(0, 7, noCbs);

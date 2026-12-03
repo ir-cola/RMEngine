@@ -9,6 +9,8 @@
 //            ならす   h を まわり 3 x 3 の点の平均へ 強さ x w だけ寄せる (平均は判子の前の高さで)
 //            平ら     h を 決めた高さへ 強さ x w だけ寄せる
 //            穴       w > 0.5 の点を穴にする。反対で穴を消す
+//            塗る     選んだ層 (BrushSettings::layer) の重みを 強さ x w x 255 だけ増やし、ほかの層を減らす (合計 255:
+//                     Splat.h の AddWeight)。反対 (Shift) でその層を薄くする (ほかの層へ。ほかが無ければ 1 つ目の層へ)
 //   高さは高さの範囲 (low / high) に切り詰め、16 ビットに丸めた値で持つ (ファイルと同じ: Undo の後も同じ値)。
 //
 // 判子は区画を書き換えない: 変わった区画を新しい写し (新しい版) に差し替え、前の写しを返す (Undo が持つ前の区画・
@@ -22,8 +24,8 @@
 
 namespace rm::terrain {
 
-enum class BrushTool : int { Raise = 0, Lower = 1, Smooth = 2, Flatten = 3, Hole = 4 };
-inline constexpr int kBrushTools = 5;
+enum class BrushTool : int { Raise = 0, Lower = 1, Smooth = 2, Flatten = 3, Hole = 4, Paint = 5 };
+inline constexpr int kBrushTools = 6;
 
 inline constexpr float kStampSpacing = 0.3f;     // なぞった線の上の判子の間 (半径の割合)
 inline constexpr float kStampsPerSecond = 10.f;  // 止めている間の判子 (1 秒に)
@@ -35,6 +37,7 @@ struct BrushSettings {
     float strength = 0.4f;  // 0..1
     float soft = 70.f;      // 縁のやわらかさ (%: 0 = くっきり、100 = 中心からなめらか)
     float target = 0.f;     // 平らにする高さ (m。地形の角の高さから)
+    int layer = 1;          // 塗る層の番号 (TerrainLayer::id)
 };
 
 // 中心から `distance` m の重み (0..1)。

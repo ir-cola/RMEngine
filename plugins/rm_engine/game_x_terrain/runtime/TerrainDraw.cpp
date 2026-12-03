@@ -5,6 +5,7 @@
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
 #include "rm_engine/terrain/runtime/ChunkMesh.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
 #include <algorithm>
@@ -54,7 +55,12 @@ private:
         std::vector<std::shared_ptr<const space3d::GpuMesh>> gpu;  // 区画ごと (null: 三角形が無い・上げられない)
         std::vector<uint64_t> key;                                 // ... を作った ChunkMeshKey (0: まだ)
         std::vector<uint64_t> version;                             // ... を作った時の区画自身の版 (筆の区画を先に作る)
-        std::vector<space3d::DrawMaterial> look;                   // 層の見た目 (MeshDraw::materials が指す)
+        // 塗り分け: 重みの絵 (地形全体で 1 組)・その区画ごとの版 (変わった区画の四角だけ書き直す)・詰めたときの層の番号の
+        // 並び (変わったら全部詰め直す)・見た目 (MeshDraw::terrain が指す。フレームに 1 回作る)。
+        std::shared_ptr<space3d::GpuWeights> weights;
+        std::vector<uint64_t> weightVersion;
+        std::vector<int> weightLayers;
+        space3d::TerrainLook look;
         uint64_t lookFrame = 0;
         double usedAt = 0;
     };
@@ -62,6 +68,50 @@ private:
     bool OverBudget() const {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count();
         return ms > kBuildBudgetMs;
+    }
+
+    // 重みの絵: 無い・大きさか層の並びが変わった: 全部作る。ほかは版の変わった区画の四角だけ書き直す (GpuWeights::Write)。
+    void Weights(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b) {
+        RM_PROFILE("地形の重みの絵", profile::Category::Draw);
+        std::vector<int> ids;
+        for (const terrain::TerrainLayer& l : t.layers) ids.push_back(l.id);
+        const auto width = static_cast<uint32_t>(t.PointsX()), height = static_cast<uint32_t>(t.PointsZ());
+        const size_t count = t.chunks.size();
+        if (!b.weights || b.weights->width != width || b.weights->height != height || b.weightLayers != ids || b.weightVersion.size() != count) {
+            std::vector<uint8_t> first, second;
+            terrain::PackWeights(t, first, second);
+            std::string err;
+            b.weights = f.renderer.MakeWeights(width, height, first, second, &err);
+            if (!b.weights) log::Warn("地形の塗り分けの絵を GPU に作れません: {}", err);
+            b.weightLayers = std::move(ids);
+            b.weightVersion.assign(count, 0);
+            for (size_t i = 0; i < count; ++i) b.weightVersion[i] = t.chunks[i]->version;
+            return;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            if (b.weightVersion[i] == t.chunks[i]->version) continue;
+            b.weightVersion[i] = t.chunks[i]->version;
+            std::vector<uint8_t> first, second;
+            terrain::PackChunkWeights(t, static_cast<int>(i), first, second);
+            const terrain::PointRect r = terrain::ChunkPointRect(t, static_cast<int>(i));
+            b.weights->Write(static_cast<uint32_t>(r.x), static_cast<uint32_t>(r.z), static_cast<uint32_t>(r.width), static_cast<uint32_t>(r.depth), std::move(first),
+                             std::move(second));
+        }
+    }
+
+    // 塗り分けの見た目: 層ごとのマテリアル (無い・読めない: 灰色) と繰り返しの大きさ。
+    static void Look(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b) {
+        space3d::TerrainLook& look = b.look;
+        look.weights = b.weights;
+        look.count = static_cast<uint32_t>(std::clamp<size_t>(t.layers.size(), 1, space3d::kTerrainLayers));
+        space3d::DrawMaterial plain;  // (マテリアルの無い物の色: 画面の色を線形の光に)
+        plain.color = {space3d::ScreenToLinear(f.plain.r), space3d::ScreenToLinear(f.plain.g), space3d::ScreenToLinear(f.plain.b), 1};
+        for (size_t k = 0; k < space3d::kTerrainLayers; ++k) {
+            const terrain::TerrainLayer* layer = k < t.layers.size() ? &t.layers[k] : nullptr;
+            const space3d::DrawMaterial* m = layer && !layer->material.Empty() && f.material ? f.material(layer->material) : nullptr;
+            look.layers[k] = m ? *m : plain;
+            look.tile[k] = layer ? std::max(layer->tile, 0.01f) : 4.f;
+        }
     }
 
     // 区画 i のメッシュを作り直す。
@@ -89,19 +139,12 @@ private:
             b.gpu.assign(count, nullptr);
             b.key.assign(count, 0);
             b.version.assign(count, 0);
+            b.weightVersion.clear();  // (重みの絵も全部作り直す)
         }
         if (b.lookFrame != frame_) {  // (同じ地形を置いた部品がいくつあっても、見た目はフレームに 1 回)
             b.lookFrame = frame_;
-            b.look.clear();
-            const terrain::TerrainLayer* layer = t.layers.empty() ? nullptr : &t.layers.front();
-            const space3d::DrawMaterial* m = layer && !layer->material.Empty() && f.material ? f.material(layer->material) : nullptr;
-            if (m) {
-                space3d::DrawMaterial d = *m;
-                // 絵 1 枚が地面の tile m 四方 (UV は地形全体で 0..1)。マテリアル自身の繰り返しも掛ける。
-                const float tile = std::max(layer->tile, 0.01f);
-                d.uvScale = {d.uvScale.x * t.Width() / tile, d.uvScale.y * t.Depth() / tile};
-                b.look.push_back(std::move(d));
-            }
+            Weights(f, t, b);
+            Look(f, t, b);
         }
         {
             RM_PROFILE("地形の区画のメッシュ", profile::Category::Draw);
@@ -125,7 +168,6 @@ private:
                 }
             }
         }
-        const Color color = b.look.empty() ? f.plain : Color{1, 1, 1, 1};
         for (size_t i = 0; i < count; ++i) {
             if (!b.gpu[i]) continue;
             const Vec3 corner = terrain::ChunkCorner(t, static_cast<int>(i) % t.size.chunksX, static_cast<int>(i) / t.size.chunksX);
@@ -134,9 +176,8 @@ private:
             d.world.m[3][0] = origin.x + corner.x;
             d.world.m[3][1] = origin.y + corner.y;
             d.world.m[3][2] = origin.z + corner.z;
-            d.color = color;
             d.castShadow = shadows;
-            d.materials = b.look;
+            d.terrain = &b.look;  // (色は層の材質: 物の色は白のまま)
             out.push_back(d);
         }
     }

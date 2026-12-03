@@ -2,6 +2,7 @@
 
 #include "base/Base64.h"
 #include "core/paint/Runs.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 
 #include <algorithm>
@@ -32,6 +33,13 @@ float TerrainData::Point(int px, int pz) const {
     const int cx = OwnerChunk(px, size.chunksX), cz = OwnerChunk(pz, size.chunksZ);
     const TerrainChunk& c = Chunk(cx, cz);
     return c.heights[static_cast<size_t>((pz - cz * kChunkCells) * c.width + (px - cx * kChunkCells))];
+}
+
+int TerrainData::LayerIndex(int id) const {
+    for (size_t i = 0; i < layers.size(); ++i) {
+        if (layers[i].id == id) return static_cast<int>(i);
+    }
+    return -1;
 }
 
 bool TerrainData::Hole(int px, int pz) const {
@@ -106,6 +114,21 @@ std::optional<TerrainData> DecodeTerrain(const TerrainFile& file, std::string* e
             for (size_t i = 0; i < count; ++i) c->holes[i] = runs[i] != 0 ? 1 : 0;
             Tidy(c->holes);
         }
+        if (!cf.layers.empty() || !cf.weights.empty()) {  // 塗った層 (段階 4)
+            const auto w = DecodeBase64(cf.weights);
+            if (!w) return fail(std::format("区画 ({}, {}) の重みが base64 として読めません", cf.x, cf.z));
+            if (cf.layers.size() > static_cast<size_t>(kMaxLayers) || w->size() != count * cf.layers.size()) {
+                return fail(std::format("区画 ({}, {}) の重みの数が合いません (層 {} つ・{} バイト)", cf.x, cf.z, cf.layers.size(), w->size()));
+            }
+            for (size_t i = 0; i < cf.layers.size(); ++i) {
+                if (std::find(cf.layers.begin(), cf.layers.begin() + static_cast<ptrdiff_t>(i), cf.layers[i]) != cf.layers.begin() + static_cast<ptrdiff_t>(i)) {
+                    return fail(std::format("区画 ({}, {}) に同じ層 ({}) が 2 つあります", cf.x, cf.z, cf.layers[i]));
+                }
+            }
+            c->layers = cf.layers;
+            c->weights.assign(w->begin(), w->end());
+            TidyWeights(*c, t.FirstLayerId());  // (合計を 255 に・使わない層を外す)
+        }
         c->version = NextChunkVersion();
         slot = std::move(c);
     }
@@ -131,6 +154,10 @@ TerrainChunkFile EncodeChunk(const TerrainData& data, const TerrainChunk& c) {
     if (std::any_of(c.holes.begin(), c.holes.end(), [](uint8_t v) { return v != 0; })) {
         const std::vector<int> values(c.holes.begin(), c.holes.end());
         f.holes = paint::EncodeRuns(values);
+    }
+    if (!c.layers.empty()) {
+        f.layers = c.layers;
+        f.weights = EncodeBase64(std::string_view(reinterpret_cast<const char*>(c.weights.data()), c.weights.size()));
     }
     return f;
 }
@@ -159,6 +186,14 @@ std::string PackChunk(const TerrainChunk& c, const TerrainSize& size) {
     if (holes) {
         for (size_t i = 0; i < c.holes.size(); ++i) out[c.heights.size() * 2 + i] = static_cast<char>(c.holes[i] != 0 ? 1 : 0);
     }
+    if (!c.layers.empty()) {  // (塗った層: 数・番号・重み)
+        out.push_back(static_cast<char>(c.layers.size()));
+        for (const int id : c.layers) {
+            const uint32_t v = static_cast<uint32_t>(id);
+            for (int b = 0; b < 4; ++b) out.push_back(static_cast<char>((v >> (b * 8)) & 0xFF));
+        }
+        out.append(reinterpret_cast<const char*>(c.weights.data()), c.weights.size());
+    }
     return out;
 }
 
@@ -170,16 +205,33 @@ std::shared_ptr<TerrainChunk> UnpackChunk(std::string_view bytes, const TerrainS
     c->width = OwnedPoints(cx, size.chunksX);
     c->depth = OwnedPoints(cz, size.chunksZ);
     const size_t count = static_cast<size_t>(c->width) * static_cast<size_t>(c->depth);
-    if (bytes.size() != count * 2 && bytes.size() != count * 3) return nullptr;
+    // 塗った層の後ろ: 高さ (と穴) の後に 数・番号・重み。数から長さが決まる (高さだけ / 穴あり のどちらか)。
+    size_t base = bytes.size();
+    for (const size_t b : {count * 2, count * 3}) {
+        if (bytes.size() <= b) continue;
+        const size_t n = static_cast<uint8_t>(bytes[b]);
+        if (n >= 1 && n <= static_cast<size_t>(kMaxLayers) && bytes.size() == b + 1 + n * 4 + n * count) base = b;
+    }
+    if (base != count * 2 && base != count * 3) return nullptr;
     c->heights.resize(count);
     for (size_t i = 0; i < count; ++i) {
         const uint16_t v = static_cast<uint16_t>(static_cast<uint8_t>(bytes[i * 2]) | (static_cast<uint8_t>(bytes[i * 2 + 1]) << 8));
         c->heights[i] = Dequantize(v, size.low, size.high);
     }
-    if (bytes.size() == count * 3) {
+    if (base == count * 3) {
         c->holes.resize(count);
         for (size_t i = 0; i < count; ++i) c->holes[i] = bytes[count * 2 + i] != 0 ? 1 : 0;
         Tidy(c->holes);
+    }
+    if (bytes.size() > base) {
+        const size_t n = static_cast<uint8_t>(bytes[base]);
+        for (size_t k = 0; k < n; ++k) {
+            uint32_t v = 0;
+            for (size_t b = 0; b < 4; ++b) v |= static_cast<uint32_t>(static_cast<uint8_t>(bytes[base + 1 + k * 4 + b])) << (b * 8);
+            c->layers.push_back(static_cast<int>(v));
+        }
+        const std::string_view w = bytes.substr(base + 1 + n * 4);
+        c->weights.assign(w.begin(), w.end());
     }
     c->version = NextChunkVersion();
     return c;
@@ -204,15 +256,22 @@ std::optional<TerrainData> GrowTerrain(const TerrainData& t, int west, int east,
             c->depth = OwnedPoints(cz, size.chunksZ);
             c->heights.resize(static_cast<size_t>(c->width * c->depth));
             c->holes.assign(c->heights.size(), 0);
+            // 重み: 前の点の重み (外: 一番近い前の端の点) を層の場所ごとに持ち、使わない層は後で外す。
+            const size_t n = std::max<size_t>(t.layers.size(), 1);
+            for (size_t k = 0; k < n; ++k) c->layers.push_back(t.layers.empty() ? 0 : t.layers[k].id);
+            c->weights.assign(c->heights.size() * n, 0);
             for (int j = 0; j < c->depth; ++j) {
                 for (int i = 0; i < c->width; ++i) {
                     const int px = cx * kChunkCells + i - ox, pz = cz * kChunkCells + j - oz;  // 前の点の番号
                     const size_t k = static_cast<size_t>(j * c->width + i);
                     c->heights[k] = t.Point(px, pz);  // (外: 一番近い前の端の点)
                     c->holes[k] = t.Hole(px, pz) ? 1 : 0;
+                    const PointWeights w = WeightsAt(t, px, pz);
+                    std::copy_n(w.begin(), n, c->weights.begin() + static_cast<ptrdiff_t>(k * n));
                 }
             }
             Tidy(c->holes);
+            TidyWeights(*c, out.FirstLayerId());
             c->version = NextChunkVersion();
             out.chunks.push_back(std::move(c));
         }

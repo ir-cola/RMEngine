@@ -19,6 +19,8 @@
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/terrain/runtime/Brush.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
 #include "rm_engine/terrain_x_physics/runtime/Register.h"
@@ -26,6 +28,7 @@
 #include "rm_engine/weather/runtime/Weather.h"
 #include "rm_engine/weather_x_climate/runtime/Register.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -439,5 +442,62 @@ RM_TEST(TerrainGround_WeatherAsksTheGroundHeightForWetMapCells) {
     game_x_terrain::RegisterRuntime(both);
     const auto [over, outside] = run(both);
     CHECK(over == 1.f && outside == 0.f);  // (地形の上は 1500 m の気温で雪。外はカメラの高さのまま)
+    Terrains().Clear();
+}
+
+// 段階 4 (塗り分け): 物理のマスの材質 = そのマスの一番濃い層の場所 (光線の RayHit::material で当たった所の層が分かる)。塗って
+// いない区画も 0 (光線は -1 にならない)。スクリプトの RMTerrain.h (版 2) の LayerAt / LayerWeight と、版 1 の表も渡すこと。
+// 層の並びが変わると区画の形の版も変わる (マスの材質の場所が変わるので作り直す)。
+RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
+    Terrains().Clear();
+    TerrainData t = MakeTerrain({1.f, 3, 1, -50.f, 150.f}, [](int, int) { return 2.f; });
+    CHECK(AddLayer(t, "草地") == 2 && AddLayer(t, "岩") == 3);
+    BrushSettings b;
+    b.soft = 0.f;
+    b.strength = 1.f;
+    b.radius = 6.f;
+    b.layer = 2;
+    ApplyStamp(t, BrushTool::Paint, b, false, {20.f, 20.f});
+    b.layer = 3;
+    b.radius = 5.f;
+    ApplyStamp(t, BrushTool::Paint, b, false, {90.f, 30.f});
+    const physics::StaticGeometry g0 = terrain_x_physics::ChunkGeometry(t, 0, 0);
+    CHECK(g0.heightGrids.size() == 1 && g0.heightGrids[0].materials.size() == 64u * 64u && g0.heightGrids[0].materials[20 * 64 + 20] == 1 &&
+          g0.heightGrids[0].materials[5 * 64 + 5] == 0);
+    const physics::StaticGeometry g2 = terrain_x_physics::ChunkGeometry(t, 2, 0);
+    const std::vector<uint8_t>& unpainted = g2.heightGrids[0].materials;  // (塗っていない: 全部 0)
+    CHECK(unpainted.size() == 64u * 64u && std::all_of(unpainted.begin(), unpainted.end(), [](uint8_t m) { return m == 0; }));
+    const Vec3 origin{-30.f, 1.f, 12.f};
+    Scene s = NewScene();
+    PlaceTerrain(s, t, "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0", origin);
+    RuntimeRegistry registry;
+    terrain_x_physics::RegisterRuntime(registry);
+    physics::PhysicsWorld w;
+    Run(w, s, registry, 1);
+    const auto down = [&](float x, float z) { return w.Raycast({origin.x + x, 100.f, origin.z + z}, {0, -1, 0}, 300.f); };
+    const auto grass = down(20.5f, 20.5f), rock = down(90.5f, 30.5f), soil = down(5.5f, 5.5f), plain = down(150.5f, 30.5f);
+    CHECK(grass && rock && soil && plain);
+    if (grass && rock && soil && plain) CHECK(grass->material == 1 && rock->material == 2 && soil->material == 0 && plain->material == 0);
+    // スクリプト: 一番濃い層の名前と、層の濃さ。地面の無い所は -1 / 0。
+    game_production::ScriptWorld world;
+    world.scene = &s;
+    const auto* api = static_cast<const RmTerrainApi*>(game_x_terrain::ScriptTerrainPart().table);
+    CHECK(game_x_terrain::ScriptTerrainPart().version == 2u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
+          game_x_terrain::ScriptTerrainPartVersion1().table == api);
+    char name[64] = {};
+    const float at[3] = {origin.x + 20.f, 0.f, origin.z + 20.f};
+    CHECK(api->layerAt(&world, at, name, sizeof(name)) == static_cast<int>(std::string("草地").size()) && std::string(name) == "草地");
+    CHECK(Near(api->layerWeight(&world, at, "草地"), 1.f) && api->layerWeight(&world, at, "岩") == 0.f && api->layerWeight(&world, at, "無い") == 0.f);
+    char tiny[3] = {'x', 'x', 'x'};
+    CHECK(api->layerAt(&world, at, tiny, sizeof(tiny)) == static_cast<int>(std::string("草地").size()) && tiny[2] == '\0');  // (切って 0 で終える)
+    const float soilAt[3] = {origin.x + 5.f, 0.f, origin.z + 5.f};
+    CHECK(api->layerAt(&world, soilAt, name, sizeof(name)) >= 0 && std::string(name) == "土");
+    const float outside[3] = {origin.x - 5.f, 0.f, origin.z};
+    name[0] = 'q';
+    CHECK(api->layerAt(&world, outside, name, sizeof(name)) == -1 && name[0] == 'q' && api->layerWeight(&world, outside, "土") == 0.f);
+    // 層の並びが変わると形の版が変わる。
+    const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 2, 0);
+    TerrainData fewer = t;
+    CHECK(RemoveLayer(fewer, 2) && terrain_x_physics::ChunkGridVersion(fewer, 2, 0) != version);
     Terrains().Clear();
 }

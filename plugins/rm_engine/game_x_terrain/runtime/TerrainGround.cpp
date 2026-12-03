@@ -4,6 +4,7 @@
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
+#include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
 #include <string>
@@ -57,6 +58,41 @@ std::optional<game_x_3d::GroundHere> TerrainGroundAt(std::span<const PlacedTerra
         const float y = p.origin.y + *h;
         if (best && best->height >= y) continue;
         best = game_x_3d::GroundHere{y, terrain::NormalAt(t, lx, lz).value_or(Vec3{0, 1, 0})};
+    }
+    return best;
+}
+
+const terrain::TerrainLayer* LayersHere::Dominant() const {
+    if (!data || data->layers.empty()) return nullptr;
+    size_t best = 0;
+    for (size_t k = 1; k < data->layers.size() && k < weights.size(); ++k) {
+        if (weights[k] > weights[best]) best = k;
+    }
+    return &data->layers[best];
+}
+
+float LayersHere::Weight(std::string_view name) const {
+    float sum = 0;
+    for (size_t k = 0; data && k < data->layers.size() && k < weights.size(); ++k) {
+        if (data->layers[k].name == name) sum += weights[k];
+    }
+    return sum;
+}
+
+std::optional<LayersHere> TerrainLayersAt(std::span<const PlacedTerrain> terrains, float x, float z) {
+    std::optional<LayersHere> best;
+    float top = 0;
+    for (const PlacedTerrain& p : terrains) {
+        const terrain::TerrainData& t = p.stored->data;
+        const float lx = x - p.origin.x, lz = z - p.origin.z;
+        const std::optional<float> h = terrain::HeightAt(t, lx, lz);  // (穴・外: 地面が無い)
+        if (!h) continue;
+        const float y = p.origin.y + *h;
+        if (best && top >= y) continue;
+        const auto w = terrain::LayerWeightsAt(t, lx, lz);
+        if (!w) continue;
+        best = LayersHere{&t, *w};
+        top = y;
     }
     return best;
 }

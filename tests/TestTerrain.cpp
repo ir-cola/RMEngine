@@ -243,9 +243,9 @@ RM_TEST(Terrain_BakedRoundTripSkipsUnknownChunks) {
     CHECK(back && SameHeights(*back, t) && back->layers.size() == 1 && back->layers[0].material == t.layers[0].material && back->layers[0].tile == 6.f &&
           back->layers[0].name == "土");
     CHECK(ReadTerrain(baked, &err).has_value());
-    // 知らないチャンク (後の版の SPLT など) は飛ばす。
+    // 知らないチャンク (後の版の GRAS など) は飛ばす。
     std::string more = baked;
-    const char unknown[] = {'S', 'P', 'L', 'T', 3, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3};
+    const char unknown[] = {'G', 'R', 'A', 'S', 3, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3};
     more.append(unknown, sizeof(unknown));
     CHECK(ReadBakedTerrain(more, &err).has_value());
     // 途中で切れた・新しい版・区画が足りない。
