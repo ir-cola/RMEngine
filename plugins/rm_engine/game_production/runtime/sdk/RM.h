@@ -321,9 +321,15 @@ enum : int {
 // ゲームパッドの操作 (ゲーム設定の 入力 が呼ぶ名前で: Input::SetBinding 用)。
 namespace Pad {
 enum : int {
+    // ボタンは場所の名前 (名前は Xbox のもの): A = 4 つのボタンの下 (PS ×・Switch B)、B = 右 (PS ○・Switch A)、
+    // X = 左 (PS □・Switch Y)、Y = 上 (PS △・Switch X)。見せる名前は Input::ControlLabel。
     A = 0x100, B, X, Y, LB, RB, Back, Start, LeftThumb, RightThumb, Up, Down, Left, Right, LT, RT,
     LeftStickX, LeftStickY, RightStickX, RightStickY,
+    // スティックの向きごと (0..1。ボタンのように使う)
+    LeftStickUp, LeftStickDown, LeftStickLeft, LeftStickRight, RightStickUp, RightStickDown, RightStickLeft, RightStickRight,
 };
+// パッドの種類 (Input::PadKind)。
+enum class Kind : int { None = 0, Xbox = 1, PlayStation = 2, Switch = 3, Other = 4 };
 }  // namespace Pad
 
 // API のうち、プラグインの部品 (RM3D.h が使う)。このエンジンにそのプラグインが無ければ null。
@@ -464,6 +470,52 @@ inline std::string ControlName(int control) {
     char buf[64];
     const uint32_t n = t->controlName(Api()->ctx, control, buf, sizeof(buf));
     return std::string(buf, n < sizeof(buf) ? n : sizeof(buf) - 1);
+}
+
+// --- パッドの種類とボタンの名前、プレイヤーとパッド ---------------------------------------------
+// どのパッドも、ボタンは場所で同じ (rm::Pad::A = 下)。見せる名前は種類で違う (Xbox「A」・PS「×」・
+// Switch「B」): 案内の文字はこれで作る。ゲームの設定の ボタンの表示 で種類を決めてもよい。
+//   rm::Log::Info(rm::Input::ActionLabel("UISubmit", 0) + " で決定");   // PS: 「× で決定」、Switch: 「A で決定」
+// パッドは、つないだ順にパッド 1..4 (抜くまで同じ番号)。始めは パッド n = n P で、SetPlayerPad で付け替える:
+//   for (int pad = 0; pad < 4; ++pad) if (rm::Input::Pressed("UISubmit", pad)) rm::Input::SetPlayerPad(joined++, pad);
+namespace detail {
+inline const RmInputApi3* Table3() { return Part<RmInputApi3>(RM_PART_INPUT, RM_PART_INPUT_VERSION3); }
+}  // namespace detail
+// プレイヤー (-1: 誰でも) のパッドの種類 (つないでいない: Pad::Kind::None)。
+inline Pad::Kind PadKind(int player = -1) {
+    const RmInputApi3* t = detail::Table3();
+    return t ? static_cast<Pad::Kind>(t->padKind(Api()->ctx, player)) : Pad::Kind::None;
+}
+// ボタンの名前を見せる種類 (ゲームの設定の ボタンの表示。自動ならそのパッド。つないでいない: Xbox)。
+inline Pad::Kind ShownPadKind(int player = -1) {
+    const RmInputApi3* t = detail::Table3();
+    return t ? static_cast<Pad::Kind>(t->shownPadKind(Api()->ctx, player)) : Pad::Kind::Xbox;
+}
+// 操作の、そのプレイヤーに見せる名前 (rm::Pad::A -> "A" / "×" / "B"。キーは ControlName と同じ)。UTF-8。
+inline std::string ControlLabel(int control, int player = -1) {
+    const RmInputApi3* t = detail::Table3();
+    if (!t) return ControlName(control);
+    char buf[64];
+    const uint32_t n = t->controlLabel(Api()->ctx, control, player, buf, sizeof(buf));
+    return std::string(buf, n < sizeof(buf) ? n : sizeof(buf) - 1);
+}
+// アクションを押すボタンの名前 (パッドをつないでいればパッドの、でなければキーの最初の割り当て。
+// UISubmit / UICancel は決定ボタンの設定のとおり)。割り当てが無い: ""。
+inline std::string ActionLabel(const char* action, int player = -1) {
+    const RmInputApi3* t = detail::Table3();
+    if (!t) return {};
+    char buf[64];
+    const uint32_t n = t->actionLabel(Api()->ctx, action, player, buf, sizeof(buf));
+    return std::string(buf, n < sizeof(buf) ? n : sizeof(buf) - 1);
+}
+// プレイヤー (0..3) が使うパッドの番号 (0..3) を変える。そのパッドを使っていた人とは入れ替わる。
+inline bool SetPlayerPad(int player, int pad) {
+    const RmInputApi3* t = detail::Table3();
+    return t && t->setPlayerPad(Api()->ctx, player, pad) != 0;
+}
+inline int PlayerPad(int player) {
+    const RmInputApi3* t = detail::Table3();
+    return t ? t->playerPad(Api()->ctx, player) : player;
 }
 }  // namespace Input
 

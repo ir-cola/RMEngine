@@ -117,8 +117,13 @@ struct ScriptWorld {
     std::optional<std::vector<InputAction>> playerActions;
     // 誰がキーボードとマウスを持つか (0 = 1P: ゲーム設定の キーボードとマウスのプレイヤー - 1)。
     int keyboardPlayer = 0;
-    // プレイヤーのパッドを震わせる (ホストの InputReader::Vibrate)。空: 震えない。
-    std::function<void(int player, float low, float high, float seconds)> vibrate;
+    // ゲーム設定の 決定ボタン と ボタンの表示 (ホストが入れる。Play 中に変えてもよい: 次のフレームから)。
+    ConfirmButton confirm = ConfirmButton::Auto;
+    PadStyle padStyle = PadStyle::Auto;
+    // プレイヤーごとのパッドの番号 (rm::Input::SetPlayerPad)。始めは パッド n = n P。
+    PlayerPads playerPad = kPadsInOrder;
+    // パッドを震わせる (ホストの InputReader::Vibrate。`pad`: パッドの番号 0..3)。空: 震えない。
+    std::function<void(int pad, float low, float high, float seconds)> vibrate;
     // スクリプトのメッセージ (レベル 0 情報 / 1 警告 / 2 エラー)。
     std::function<void(int level, std::string_view text)> log;
     // API のうち、プラグインの部品 (kScriptApiPoint で渡されたもの: ScriptApiParts)。
@@ -137,7 +142,10 @@ struct ScriptWorld {
     // ゲームが終了を頼んだ (ゲーム UI のボタンの ゲームを終わる): ホストはこのフレームの後で終える
     // (書き出したゲームはウィンドウを閉じ、エディターの Play は ■ のように止まる)。
     bool quitAsked = false;
+    // スクリプトと UI が読むもの (プレイヤーの順に並べ、決定ボタンを入れたもの) と、読んだままのもの
+    // (パッドの番号の順。SetPlayerPad はここから並べ直す: 前のフレームも同じ並びで比べる)。
     InputFrame inputNow, inputBefore;
+    InputFrame rawNow, rawBefore;
     std::unordered_set<std::string> told;  // 頼まれたが無い名前 (それぞれ 1 回だけ知らせる)
     // ゲームのグローバル変数 (ゲーム全体で 1 つの置き場: シーンを切り替えても残る。ホストは Play / Stop /
     // ゲームの開始時に、設定からこれを Reset する) と、rm::Save がそれを書く場所
@@ -180,6 +188,11 @@ struct ScriptWorld {
 
     // 入力を 1 フレームに 1 回読む (押した / 離したは前のフレームと比べる)。
     void ReadInput();
+    // Play の始めと再開: 今の入力を前のフレームのものにもする (始めた瞬間に押していたものは「押した」に
+    // ならない)。パッドの付け替え (playerPad) はそのまま: Play の始めはホストが kPadsInOrder に戻す。
+    void StartInput();
+    // rawNow / rawBefore から inputNow / inputBefore を作り直す (プレイヤーの順・決定ボタン)。
+    void ArrangeInput();
     // このフレームのマウス (ホストのもの: ゲーム画面の上にあるかどうか) と画面の大きさ。
     void SetPointer(std::optional<Vec2> at, Vec2 screenSize);
     // 使っている入力アクション: プレイヤーのもの (playerActions) か、ゲーム設定のもの。

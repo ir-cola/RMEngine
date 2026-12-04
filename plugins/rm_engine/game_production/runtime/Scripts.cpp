@@ -329,7 +329,7 @@ int ApiPadConnected(void* ctx, int32_t player) {
 }
 void ApiVibrate(void* ctx, int32_t player, float low, float high, float seconds) {
     ScriptWorld& w = W(ctx);
-    if (w.vibrate && player >= 0 && player < kPlayers) w.vibrate(player, low, high, seconds);
+    if (w.vibrate && player >= 0 && player < kPlayers) w.vibrate(w.playerPad[static_cast<size_t>(player)], low, high, seconds);
 }
 // プレイヤー自身の一覧 (スクリプトが初めて変えたときに、設定のものから作る)。
 std::vector<InputAction>& PlayerActions(ScriptWorld& w) {
@@ -402,6 +402,33 @@ uint32_t ApiControlName(void*, int32_t control, char* buf, uint32_t cap) { retur
 constexpr RmInputApi2 kInput2{&ApiInput2Down,    &ApiInput2Pressed, &ApiInput2Released, &ApiInput2Axis,   &ApiPadConnected,
                               &ApiVibrate,       &ApiBindingCount,  &ApiBinding,        &ApiSetBinding,   &ApiRemoveBinding,
                               &ApiResetBindings, &ApiSaveBindings,  &ApiLoadBindings,   &ApiAnyPressed,   &ApiControlName};
+
+// 入力 バージョン 3: パッドの種類・ボタンの表示・プレイヤーとパッドの付け替え。
+int32_t ApiPadKind(void* ctx, int32_t player) { return static_cast<int32_t>(PlayerPadKind(W(ctx).inputNow, player)); }
+int32_t ApiShownPadKind(void* ctx, int32_t player) {
+    const ScriptWorld& w = W(ctx);
+    return static_cast<int32_t>(ShownKind(w.padStyle, PlayerPadKind(w.inputNow, player)));
+}
+uint32_t ApiControlLabel(void* ctx, int32_t control, int32_t player, char* buf, uint32_t cap) {
+    const ScriptWorld& w = W(ctx);
+    return CopyText(PlayerControlLabel(static_cast<InputControl>(control), w.inputNow, player, w.padStyle), buf, cap);
+}
+uint32_t ApiActionLabel(void* ctx, const char* name, int32_t player, char* buf, uint32_t cap) {
+    const ScriptWorld& w = W(ctx);
+    const InputAction* a = W(ctx).Action(name);
+    return CopyText(a ? ActionLabel(*a, w.inputNow, player, w.padStyle) : std::string(), buf, cap);
+}
+int ApiSetPlayerPad(void* ctx, int32_t player, int32_t pad) {
+    ScriptWorld& w = W(ctx);
+    if (!SetPlayerPad(w.playerPad, player, pad)) return 0;
+    w.ArrangeInput();  // (このフレームから: 前のフレームも同じ並びで比べる)
+    return 1;
+}
+int32_t ApiPlayerPad(void* ctx, int32_t player) {
+    const ScriptWorld& w = W(ctx);
+    return player >= 0 && player < kPlayers ? w.playerPad[static_cast<size_t>(player)] : -1;
+}
+constexpr RmInputApi3 kInput3{kInput2, &ApiPadKind, &ApiShownPadKind, &ApiControlLabel, &ApiActionLabel, &ApiSetPlayerPad, &ApiPlayerPad};
 
 // ゲーム画面上のマウス。
 int ApiMousePosition(void* ctx, float out[2]) {
@@ -541,6 +568,7 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_SAVE_VERSION2 && std::strcmp(name, RM_PART_SAVE) == 0) return &kSave2;
     if (name && version == RM_PART_GAME_VERSION && std::strcmp(name, RM_PART_GAME) == 0) return &kGame;
     if (name && version == RM_PART_INPUT_VERSION2 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput2;
+    if (name && version == RM_PART_INPUT_VERSION3 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput3;
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
     if (name && version == RM_PART_TIME_VERSION && std::strcmp(name, RM_PART_TIME) == 0) return &kTime;
     if (name && version == RM_PART_COROUTINES_VERSION && std::strcmp(name, RM_PART_COROUTINES) == 0) return &kCoroutines;
@@ -852,8 +880,24 @@ const reflect::EnumDesc* EnumOf(ScriptType& t, const RmEnumDesc* e) {
 unsigned long CallModuleInit(RmModuleInitFn init, const RmApi* api, uint32_t abi, const RmModule** out);
 
 void ScriptWorld::ReadInput() {
-    inputBefore = inputNow;
-    inputNow = readInput ? readInput() : InputFrame{};
+    rawBefore = rawNow;
+    rawNow = readInput ? readInput() : InputFrame{};
+    ArrangeInput();
+}
+
+void ScriptWorld::StartInput() {
+    rawNow = readInput ? readInput() : InputFrame{};
+    rawBefore = rawNow;
+    ArrangeInput();
+}
+
+void ScriptWorld::ArrangeInput() {
+    inputNow = rawNow;
+    inputBefore = rawBefore;
+    for (InputFrame* f : {&inputNow, &inputBefore}) {
+        ArrangePlayers(*f, playerPad);
+        f->confirm = confirm;
+    }
 }
 
 void ScriptWorld::SetPointer(std::optional<Vec2> at, Vec2 screenSize) {

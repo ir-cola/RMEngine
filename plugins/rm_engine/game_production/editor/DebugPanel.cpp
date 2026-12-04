@@ -57,11 +57,26 @@ std::wstring FramesText(const FrameMeter::Summary& s) {
     return TrF(L"{:.0f} FPS ・ 平均 {:.1f} ms ・ 最長 {:.1f} ms ・ 描く時間 {:.2f} ms", s.fps, s.meanMs, s.worstMs, s.workMs);
 }
 
-// パッドのボタンをその位置で (PadA ..): "A", "LB", "Start" ...
-std::wstring PadControlName(size_t i) {
-    std::string n = ControlName(kPadControlBase + static_cast<int>(i));
-    if (n.rfind("Pad", 0) == 0) n.erase(0, 3);
-    return Utf8ToWide(n);
+// パッドのボタン (PadA ..) の、その種類のパッドでの名前: "A" / "×" / "B"、"LB" / "L1" / "L" ...
+std::wstring PadControlLabel(size_t i, PadKind kind) {
+    return Utf8ToWide(ControlLabel(static_cast<InputControl>(kPadControlBase + static_cast<int>(i)), kind));
+}
+
+std::wstring PadKindText(PadKind k) {
+    switch (k) {
+        case PadKind::Xbox: return L"Xbox";
+        case PadKind::PlayStation: return L"PlayStation";
+        case PadKind::Switch: return L"Switch";
+        default: return Tr(L"ほかのパッド");
+    }
+}
+
+std::wstring ConfirmText(ConfirmButton c) {
+    switch (c) {
+        case ConfirmButton::Lower: return Tr(L"いつも下のボタンで決定");
+        case ConfirmButton::Right: return Tr(L"いつも右のボタンで決定");
+        default: return Tr(L"自動 (Switch のパッドだけ右で決定)");
+    }
 }
 
 bool KeyHeld(int vk) { return !KeyStateUnreadable(vk) && (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -311,27 +326,44 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
     }
 
     // --- ゲームパッド -------------------------------------------------------------------------------
-    if (header(1, Tr(L"コントローラー (XInput)"))) {
+    if (header(1, Tr(L"コントローラー"))) {
+        const PadStyle style = v.settings ? v.settings->padStyle : PadStyle::Auto;
+        const ConfirmButton confirm = v.settings ? v.settings->confirmButton : ConfirmButton::Auto;
         for (int p = 0; p < kPlayers; ++p) {
             const PadState& s = padState_[static_cast<size_t>(p)];
-            const std::wstring who = TrF(L"{}P (パッド {})", p + 1, p + 1);
+            // このパッドを使うプレイヤー (Play 中は、スクリプトの rm::Input::SetPlayerPad のとおり)。
+            int player = p;
+            if (v.playing && v.world) {
+                const auto& pads = v.world->playerPad;
+                player = static_cast<int>(std::find(pads.begin(), pads.end(), p) - pads.begin());
+            }
+            const std::wstring who = TrF(L"パッド {} ({}P)", p + 1, player + 1);
             if (!s.connected) {
                 row(who, Tr(L"つながっていません"));
                 continue;
             }
+            const PadKind shown = ShownKind(style, s.kind);
             std::wstring held;
-            for (size_t i = 0; i < 14; ++i) {
-                if (s.values[i] >= 0.5f) held += (held.empty() ? L"" : L" ") + PadControlName(i);
+            for (size_t i = 0; i < kPadButtons; ++i) {
+                if (s.values[i] >= 0.5f) held += (held.empty() ? L"" : L" ") + PadControlLabel(i, shown);
             }
-            std::wstring state = held.empty() ? Tr(L"つながっています (押していません)") : TrF(L"押している: {}", held);
+            std::wstring state = std::format(L"{} ({})", Utf8ToWide(s.name), PadKindText(s.kind));
+            state += held.empty() ? Tr(L" ・ 押していません") : TrF(L" ・ 押している: {}", held);
             if (s.battery >= 0) state += TrF(L" ・ 電池 {}/3", s.battery);
             row(who, state, !held.empty());
+            // 決定と戻るのボタン (UI のアクションの既定の割り当て: 下で決定・右で戻る。右で決定するパッドは入れ替え)。
+            const bool swapped = SwapsConfirm(confirm, s.kind);
+            row(L"", TrF(L"決定 {} ・ 戻る {}", PadControlLabel(swapped ? 1 : 0, shown), PadControlLabel(swapped ? 0 : 1, shown)));
             const auto& vals = s.values;
             row(L"", TrF(L"左スティック ({:+.2f}, {:+.2f}) ・ 右スティック ({:+.2f}, {:+.2f}) ・ LT {:.2f} ・ RT {:.2f}", vals[16], vals[17], vals[18], vals[19],
                          vals[14], vals[15]),
                 std::fabs(vals[16]) + std::fabs(vals[17]) + std::fabs(vals[18]) + std::fabs(vals[19]) + vals[14] + vals[15] > 0);
         }
-        if (v.settings) row(Tr(L"キーボードとマウス"), TrF(L"{}P (ゲームの設定)", v.settings->keyboardPlayer));
+        if (PadWatcher::RawPadsUnavailable()) row(L"", Tr(L"PlayStation・Switch のパッドは読めません (Windows.Gaming.Input が使えません)"));
+        if (v.settings) {
+            row(Tr(L"キーボードとマウス"), TrF(L"{}P (ゲームの設定)", v.settings->keyboardPlayer));
+            row(Tr(L"決定ボタン"), ConfirmText(confirm));
+        }
         gap();
     }
 

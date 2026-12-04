@@ -61,6 +61,8 @@ public:
         world_.readInput = [this] { return input_.Read(); };
         world_.actions = &settings_.input;
         world_.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);
+        world_.confirm = settings_.confirmButton;
+        world_.padStyle = settings_.padStyle;
         world_.vibrate = [this](int player, float low, float high, float seconds) { input_.Vibrate(player, low, high, seconds); };
         world_.registry = &host_.Registry();
         world_.layers = &settings_.layers;
