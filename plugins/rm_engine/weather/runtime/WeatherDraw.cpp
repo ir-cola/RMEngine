@@ -146,13 +146,20 @@ public:
         // (無い: 向きの濡れと積雪がどこでも同じ - シーン全体で 1 つ)
         const WetMap* map = WetMapNow(*w);
         // エディター (Play の前と止めた後): はじめから積もっている雪を、Play の最初のフレームと同じように
-        // 見せる (場所ごとのときは、Play と同じくカメラのまわりの地図で、カメラの高さで聞く: PlaceCellsFor)。
+        // 見せる (場所ごとのときは、Play と同じくカメラのまわりの地図で。答える者がマスの地面の高さで聞く: 山の上だけ雪。
+        // 答える者が cells を持たない: カメラの高さ - PlaceCellsFor)。
         if (!w->wetCounted && w->snowFromStart) {
             previewWays_.clear();
             previewMap_ = {};
             if (place_ && placeInfo) {
-                Weather ask;  // (地図のマスを聞くだけ: PlaceCellsFor が placeCells / placeFirstX / Z に書く)
-                PlaceCellsFor(ask, f.scene, eye, *placeInfo);
+                Weather ask;  // (地図のマスを聞くだけ: placeCells / placeFirstX / Z に書く)
+                if (placeInfo->cells) {
+                    game_production::AssetAccess assets;
+                    assets.bytes = f.asset;
+                    placeInfo->cells(ask, f.scene, f.registry, &assets, eye);
+                } else {
+                    PlaceCellsFor(ask, f.scene, eye, *placeInfo);
+                }
                 const int firstX = ask.placeFirstX, firstZ = ask.placeFirstZ;
                 previewPlaces_ = std::move(ask.placeCells);
                 MoveWetMap(previewMap_, previewWays_, firstX, firstZ);

@@ -293,6 +293,9 @@
     <ClCompile Include="..\plugins\rm_engine\weather_x_climate\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)weather_x_climate\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\climate_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)climate_x_3d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="TestTilemap.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />

@@ -15,10 +15,13 @@
 #include "base/Math.h"
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/Systems.h"
 
 #include <vector>
 
 namespace rm::weather {
+
+struct Weather;
 
 // RuntimeRegistry の口: 項目は WeatherPlaceInfo (static)。
 inline constexpr char kWeatherPlacePoint[] = "rm_engine.weather.place";
@@ -48,6 +51,11 @@ struct WeatherPlaceInfo {
     // カメラ `eye` のまわりの雲の地図を `out` に (描いた雲も雨雲も無い: 空のまま)。null: 地図は無い。
     // 空を描くたびに呼ぶ (エディターのシーンビューでも)。
     void (*clouds)(const game_production::Scene& scene, Vec3 eye, PlaceClouds& out) = nullptr;
+    // 濡れと積雪の地図のマス (Weather::placeCells と placeFirstX / Z) を `w` に書く (カメラ `eye` のまわり)。答える者は、マスの
+    // 気温を地面の高さで聞いてよい (`registry`: 地面の口、`assets`: アセットを読む方法。null: 読んである物だけ)。Play の間と同じ
+    // マスを、エディターの「はじめから積もっている雪」の見本にも使う。null: grid でカメラの高さ (PlaceCellsFor)。
+    void (*cells)(Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets,
+                  Vec3 eye) = nullptr;
 };
 
 // 降水量の倍率の一番大きいもの (答える者はこれまでにする): 粒はこの倍率のぶん (と、その場所だけ降る量の

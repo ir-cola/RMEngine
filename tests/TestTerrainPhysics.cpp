@@ -27,6 +27,8 @@
 #include "rm_engine/terrain_x_physics/runtime/TerrainShapes.h"
 #include "rm_engine/weather/runtime/Weather.h"
 #include "rm_engine/weather_x_climate/runtime/Register.h"
+#include "rm_engine/climate/runtime/ClimateGround.h"
+#include "rm_engine/climate_x_3d/runtime/Register.h"
 
 #include <algorithm>
 #include <chrono>
@@ -442,6 +444,54 @@ RM_TEST(TerrainGround_WeatherAsksTheGroundHeightForWetMapCells) {
     game_x_terrain::RegisterRuntime(both);
     const auto [over, outside] = run(both);
     CHECK(over == 1.f && outside == 0.f);  // (地形の上は 1500 m の気温で雪。外はカメラの高さのまま)
+    Terrains().Clear();
+}
+
+// 段階 7: エディターの「はじめから積もっている雪」の見本 (天候の口の cells) も、Play と同じくマスの地面の高さで聞く。気候のタブが
+// 気温を地面の高さで見せるための口 rm_engine.climate.ground (気候 × 3D が答える): 地形の上は地面の高さ、外は答え無し。
+RM_TEST(TerrainGround_EditorSnowPreviewAndClimateMapAskTheGround) {
+    Terrains().Clear();
+    Scene s = NewScene();
+    s.SetSettingTypes({&reflect::TypeOf<climate::ClimateSettings>(), &reflect::TypeOf<weather::Weather>()});
+    climate::ClimateSettings& c = *s.Setting<climate::ClimateSettings>();
+    c.temperature = 6.f;
+    c.lapse = 0.6f;
+    const TerrainData plateau = MakeTerrain({1.f, 1, 1, -50.f, 150.f}, [](int, int) { return 0.f; });
+    PlaceTerrain(s, plateau, "abcdefabcdefabcdefabcdefabcdef12", {0.f, 1500.f, 0.f});  // (x, z: 0..64)
+    const auto preview = [&](const RuntimeRegistry& reg) {
+        weather::Weather ask;
+        const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+        CHECK(places.size() == 1 && places[0].item->cells);
+        if (places.empty() || !places[0].item->cells) return std::pair{-1.f, -1.f};
+        places[0].item->cells(ask, s, &reg, nullptr, {0.f, 0.f, 0.f});  // (カメラは 0 m: 6 ℃)
+        const auto cell = [&](float x, float z) {
+            const int i = static_cast<int>(std::floor(x / weather::kWetMapCell)) - ask.placeFirstX, j = static_cast<int>(std::floor(z / weather::kWetMapCell)) - ask.placeFirstZ;
+            return ask.placeCells[static_cast<size_t>(j * weather::kWetMapCells + i)].snow;
+        };
+        return std::pair{cell(20.f, 20.f), cell(-20.f, -20.f)};
+    };
+    RuntimeRegistry climateOnly;
+    weather_x_climate::RegisterRuntime(climateOnly);
+    const auto [overBefore, outsideBefore] = preview(climateOnly);
+    CHECK(overBefore == 0.f && outsideBefore == 0.f);
+    CHECK(!climate::HasClimateGround(&climateOnly));
+    RuntimeRegistry all;
+    weather_x_climate::RegisterRuntime(all);
+    game_x_terrain::RegisterRuntime(all);
+    const auto [over, outside] = preview(all);
+    CHECK(over == 1.f && outside == 0.f);
+    // 気候の地図の地面: 気候 × 3D が入ると、地形の上だけ答える (地形が無ければ答え無し)。
+    CHECK(!climate::HasClimateGround(&all));
+    climate_x_3d::RegisterRuntime(all);
+    CHECK(climate::HasClimateGround(&all));
+    const Vec2 xz[] = {{20.f, 20.f}, {-20.f, -20.f}};
+    std::optional<float> heights[2] = {7.f, 7.f};
+    climate::ClimateGroundAt(&all, s, nullptr, xz, heights);
+    CHECK(heights[0] && Near(*heights[0], 1500.f, 0.01f) && !heights[1]);
+    RuntimeRegistry noTerrain;
+    climate_x_3d::RegisterRuntime(noTerrain);
+    climate::ClimateGroundAt(&noTerrain, s, nullptr, xz, heights);
+    CHECK(!heights[0] && !heights[1]);
     Terrains().Clear();
 }
 

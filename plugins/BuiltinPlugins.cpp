@@ -51,6 +51,7 @@
 #include "rm_engine/game_x_terrain/editor/Connector.h"
 #include "rm_engine/game_x_terrain/runtime/Id.h"
 #include "rm_engine/terrain_x_physics/runtime/Id.h"
+#include "rm_engine/climate_x_3d/runtime/Id.h"
 #include "rm_engine/terrain/runtime/Id.h"
 #include "rm_engine/game_x_tilemap/editor/Connector.h"
 #include "rm_engine/game_x_tilemap/runtime/Id.h"
@@ -92,6 +93,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {weather_x_physics::kPluginId, nullptr},
         {climate::kPluginId, &climate::RegisterEditor},
         {weather_x_climate::kPluginId, &weather_x_climate::RegisterEditor},
+        {climate_x_3d::kPluginId, nullptr},  // 気候の地図の点の地面の高さ (ゲーム制作 × 3D の ground に聞く。ランタイムだけ)
         {space3d::kPluginId, &space3d::RegisterEditor},
         {animation::kPluginId, &animation::RegisterEditor},  // 状態とルール (.rmanim) とその計算 (3D も 2D も知らない)
         {animation3d::kPluginId, &animation3d::RegisterEditor},  // 姿勢の計算 (ランタイム) と、モデルのクリップの帯 (エディター)

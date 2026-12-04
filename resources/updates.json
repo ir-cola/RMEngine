@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.90",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: Play の前のシーンビューでも、はじめから積もっている雪が地面の高さで決まります (山の上だけ白い)。気候タブの気温を「地面の高さ」でも見られます",
+          "en": "3D terrain: before Play, the snow that lies from the start is also decided by the ground height (white only up the mountains). The Climate tab can show temperature at the ground height too"
+        }
+      ]
+    },
+    {
       "version": "0.0.89",
       "date": "2026-12-04",
       "items": [
