@@ -112,6 +112,9 @@ private:
     std::filesystem::path availableDir_, installedDir_;
     std::vector<PluginManifest> available_;  // エンジンの写しの manifest
     std::vector<PluginManifest> installed_;  // 読めた、入っている写しの manifest
+    // ... のうち、このエンジンでは古くて動かない物 (engine.min)。入れる計画では「準備できている」に数えない。
+    std::vector<PluginId> needsNewerEngine_;
+    std::vector<PluginId> Ready() const;
     std::vector<Entry> entries_;             // exe に組み込まれたプラグイン 1 つにつき 1 つ
     TemplateTree templates_;
     std::vector<SoftwareGroup> softwareGroups_;

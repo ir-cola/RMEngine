@@ -248,7 +248,7 @@ RM_TEST(PluginIndex_ZipPaths) {
 }
 
 RM_TEST(PluginDownload_Extract) {
-    const fs::path root = fs::temp_directory_path() / L"rm_download_test";
+    const fs::path root = rmtest::TempPath(L"rm_download_test");
     std::error_code ec;
     fs::remove_all(root, ec);
     const PackageFetch ok = ExtractPackage(FromHex(kZipHex), root / L"a");
@@ -281,7 +281,7 @@ RM_TEST(Http_LocalFiles) {
     CHECK(platform::LocalPathOf("C:\\site\\index.json") == L"C:\\site\\index.json");
     CHECK(platform::LocalPathOf("https://ir-cola.github.io/rm_engine/index.json").empty());
     CHECK(platform::LocalPathOf("index.json").empty());
-    const fs::path file = fs::temp_directory_path() / L"rm_http_test.json";
+    const fs::path file = rmtest::TempPath(L"rm_http_test.json");
     std::ofstream(file, std::ios::binary) << "{\"a\":1}";
     const auto read = platform::Fetch(PathToUtf8(file), 100);
     CHECK(read.body && *read.body == "{\"a\":1}");

@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <optional>
@@ -101,9 +102,24 @@ public:
         const Rect game{fit.x + fit.w * 0.5f + state_.pan.x - screen.x * scale * 0.5f, fit.y + fit.h * 0.5f + state_.pan.y - screen.y * scale * 0.5f,
                         screen.x * scale, screen.y * scale};
         const Affine toDc = Translate({game.x, game.y}) * Scaling(scale, scale);
+        // 絵とフォントのファイルが変わったときだけ読み直す (2 秒ごとに全部の絵を読み直していて、絵の多い UI で
+        // 引っかかっていた - 2026-12-04)。見るのはファイルの場所と更新の時刻。
         if (c.Time() - forgotAt_ > kForgetSeconds) {
-            renderer_.Forget();
             forgotAt_ = c.Time();
+            uint64_t stamp = 14695981039346656037ull;
+            auto mix = [&](uint64_t v) { stamp = (stamp ^ v) * 1099511628211ull; };
+            for (const std::string& id : renderer_.Loaded()) {
+                const std::filesystem::path file = host.host.AssetFile(AssetRef{id});
+                std::error_code ec;
+                const auto t = file.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, ec);
+                mix(std::hash<std::string>{}(id));
+                mix(std::hash<std::wstring>{}(file.native()));
+                mix(ec ? 0 : static_cast<uint64_t>(t.time_since_epoch().count()));
+            }
+            if (stamp != assetStamp_) {
+                assetStamp_ = stamp;
+                renderer_.Forget();
+            }
         }
 
         c.P().PushClip(r);
@@ -1218,6 +1234,7 @@ private:
     Affine lastToDc_;
     Rect fit_;
     double forgotAt_ = 0;
+    uint64_t assetStamp_ = 0;  // 持っている絵とフォントのファイルの印 (変わったら読み直す)
     Drag drag_ = Drag::None;
     Vec2 press_{0, 0};
     Vec2 panFrom_{0, 0};

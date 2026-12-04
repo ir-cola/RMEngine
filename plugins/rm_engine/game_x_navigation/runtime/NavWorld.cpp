@@ -400,8 +400,13 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
         if (a.pending && !a.waitingLink) {
             a.pending = false;
             if (a.hasTarget && !a.stopped) {
-                if (!crowd.SetTarget(a.index, a.target)) log::Warn("ナビ: 「{}」の行き先の近くにナビメッシュがありません", e.data.name);
                 a.arrived = false;
+                if (!crowd.SetTarget(a.index, a.target)) {
+                    // 行けない行き先: 前の行き先へ歩き続けない (行き先なしで止まる - 2026-12-04)。
+                    log::Warn("ナビ: 「{}」の行き先の近くにナビメッシュがありません", e.data.name);
+                    crowd.ClearTarget(a.index);
+                    a.hasTarget = false;
+                }
             } else {
                 crowd.ClearTarget(a.index);
             }

@@ -1114,6 +1114,15 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
         if (e && !grid_.renameText.empty() && grid_.renameText != asset::FileNameOf(e->path)) Report(lib_.Rename(grid_.renaming, grid_.renameText));
         grid_.renaming.clear();
     }
+    // 名前を変え始めるはずの物が、今のフォルダーに無い (作成 ▸ マテリアル などは別のフォルダーに出来る): やめる。
+    // (欄が出ないまま renameStart が残り、Delete / F2 / Ctrl+A が効かなくなっていた - 2026-12-04)
+    if (!grid_.renaming.empty() && !renameDrawn && grid_.renameStart) {
+        const asset::Entry* e = lib_.Index().ByGuid(grid_.renaming);
+        if (e && asset::ParentOf(e->path) != path) {
+            grid_.renaming.clear();
+            grid_.renameStart = false;
+        }
+    }
 
     // --- 何もない所のクリック ------------------------------------------------------------------
     const Rect emptyArea{view.x, view.y, view.w - 12, view.h};

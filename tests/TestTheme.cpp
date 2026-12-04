@@ -170,7 +170,7 @@ RM_TEST(ThemeFile_ReadsColorsAndFillsTheRest) {
 
 // このリポジトリのパックのテーマファイルすべて: 読める、id は重ならない、ライトなものはライト。
 RM_TEST(ThemeFile_ThePacks) {
-    const std::filesystem::path plugins = std::filesystem::path(__FILE__).parent_path().parent_path() / "plugins";
+    const std::filesystem::path plugins = rmtest::RepoRoot() / "plugins";
     std::set<std::string> ids{"Dark", "Light", "System"};
     std::vector<std::string> follows;
     std::map<std::string, std::vector<std::pair<int, std::string>>> orders;  // パックのフォルダ → (order, id)

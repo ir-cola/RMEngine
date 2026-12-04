@@ -111,7 +111,7 @@ std::vector<Vec3> Skinned(const MeshData& m, const std::vector<BoneTRS>& pose) {
 }
 
 std::optional<MeshData> ReadSample(std::string* error) {
-    const auto file = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "skinned_arm.gltf";
+    const auto file = rmtest::RepoRoot() / "docs" / "samples" / "models" / "skinned_arm.gltf";
     std::ifstream in(file, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return ParseGltf(Bytes(text), nullptr, error);

@@ -22,7 +22,16 @@ void BindRun(RulesRun& run, std::shared_ptr<const CompiledController> rules) {
 
 bool SetRunParam(RulesRun& run, std::string_view name, float value, bool trigger) {
     if (!run.rules) {
-        run.pendingParams.emplace_back(std::string(name), trigger ? 1.f : value);
+        // ルールがまだ無い (読む前・ルールの無いアニメーター): 名前ごとに最後の値だけを取っておく (毎フレーム送ると
+        // 増え続けていた - 2026-12-04)。
+        const float v = trigger ? 1.f : value;
+        for (auto& [n, old] : run.pendingParams) {
+            if (n == name) {
+                old = v;
+                return true;
+            }
+        }
+        run.pendingParams.emplace_back(std::string(name), v);
         return true;
     }
     return trigger ? SetTrigger(run.params, *run.rules, name) : SetParam(run.params, *run.rules, name, value);

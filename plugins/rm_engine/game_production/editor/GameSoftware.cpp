@@ -3229,8 +3229,9 @@ private:
     SceneSlot SlotNow() {
         if (slot_.guid.empty()) {
             // 読んだときではなく、今決める: その後に置かれたファイル (ごみ箱から戻した Main.rmscene)
-            // には、決して上書きしない。
-            slot_ = {"", NewSceneFile(), 0};
+            // には、決して上書きしない。名前は今のまま (「新しいシーン」の Scene や、保存の前に付けた名前が
+            // Main に戻っていた - 2026-12-04)。
+            slot_ = {"", NewSceneFile(NameForNewFile()), 0};
             return slot_;
         }
         if (const fs::path file = host_.AssetFile(AssetRef{slot_.guid}); !file.empty()) {
@@ -3239,8 +3240,13 @@ private:
         }
         log::Warn("シーンのファイルが無くなっていたので、新しいファイルに保存します: {}", slot_.path);
         replaces_ = slot_.guid;
-        slot_ = {"", NewSceneFile(), 0};
+        slot_ = {"", NewSceneFile(NameForNewFile()), 0};
         return slot_;
+    }
+    // 今のシーンをこれから新しいファイルに書くときの名前 (今の置き場所の名前。無ければ Main)。
+    std::string NameForNewFile() const {
+        std::string name = SceneNameOf(slot_.path);
+        return name.empty() ? std::string("Main") : name;
     }
 
     // Prefab の名前 (.rmprefab を除いたファイルの名前) と、そのファイルの場所。画面用。

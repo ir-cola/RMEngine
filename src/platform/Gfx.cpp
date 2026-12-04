@@ -51,7 +51,9 @@ bool Gfx::CreateDevices() {
     };
     HRESULT hr = E_FAIL;
 #ifdef _DEBUG
-    hr = create(D3D_DRIVER_TYPE_HARDWARE, flags | D3D11_CREATE_DEVICE_DEBUG);  // SDK のレイヤーが無いと失敗する
+    // SDK のレイヤーが無いと失敗する。Debug でも VIDEO_SUPPORT を先に試す (無いと UI の動画だけ Release と違う道を通る)。
+    hr = create(D3D_DRIVER_TYPE_HARDWARE, flags | D3D11_CREATE_DEVICE_DEBUG | D3D11_CREATE_DEVICE_VIDEO_SUPPORT);
+    if (FAILED(hr)) hr = create(D3D_DRIVER_TYPE_HARDWARE, flags | D3D11_CREATE_DEVICE_DEBUG);
 #endif
     // (VIDEO_SUPPORT: UI の動画を GPU でデコードする - Media Engine の DXVA。これが無いのは、ドライバーが
     // そのデバイスを作れないとき)

@@ -260,7 +260,7 @@ RM_TEST(Particles_EffectFile_KeepsWhatItDoesNotKnow) {
 RM_TEST(Particles_Export_TakesTheModulesAnEffectNames) {
     // シーンがエフェクトを指し、エフェクトがファイルのモジュールを指す: 両方ともゲームに入る。
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "rm_particles_export_test";
+    const fs::path root = rmtest::TempPath(L"rm_particles_export_test");
     std::error_code ec;
     fs::remove_all(root, ec);
     fs::create_directories(root / "Assets", ec);

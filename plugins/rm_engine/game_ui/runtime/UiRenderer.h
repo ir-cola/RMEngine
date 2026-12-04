@@ -55,6 +55,8 @@ public:
     void Fill(ID2D1DeviceContext* dc, const UiBox& box, Color color);
     // 次に描くときに絵とフォントを読み直す (ファイルが変わった)。
     void Forget();
+    // 今持っている絵とフォントのアセットの id (エディター: そのファイルが変わったときだけ Forget する)。
+    std::vector<std::string> Loaded() const;
     // ゲームが動いている (エディターの Play、書き出したゲーム): 動画 はそのとき再生する - そうでなければ
     // 最初の絵で止まり、音もなし。
     void SetPlaying(bool playing);

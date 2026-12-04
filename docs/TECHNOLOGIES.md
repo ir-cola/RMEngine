@@ -953,6 +953,13 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **奥行きの順** — 重なる形は上 (奥) の段から描く。段ごとに束を分けるので、段の高さで他のスプライトと前後できる。「Y で並べる」は足元が上の物ほど奥にする (見下ろしの RPG の定番)
 - **どこ** — `tilemap/runtime/TileGeometry.*`・`game_x_tilemap/runtime/TileDraw.cpp`・`space2d` の `DrawKey`、`tests/TestTilemap.cpp`
 
+### 高精度の待ちタイマー (vsync なしのフレームの待ち。2026-12-04)
+
+- **何が困るか** — `Sleep` や `std::this_thread::sleep_until` は OS の刻み (ふつう約 15.6 ms) に丸められる。目標 144 fps (1 フレーム 6.9 ms) で待つと 1 刻み寝てしまい、64 fps 前後になる
+- **どうするか** — Windows 10 1803 以降の `CreateWaitableTimerExW(…, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, …)` で作ったタイマーに、`SetWaitableTimer` で「今から何 100 ns 後」(負の数) を渡し、`WaitForSingleObject` で待つ。刻みに関係なく 0.5 ms ほどの精度で起きる。`timeBeginPeriod(1)` のように PC 全体の刻みを変えないので、電池にもほかのアプリにも響かない
+- **無いとき** — 古い Windows ではタイマーが作れない (null)。そのときは今までどおり `sleep_until`
+- **どこ** — `src/game/Player.cpp` の `WaitUntil` (書き出したゲームの、垂直同期を外したときのフレーム制限)
+
 ## 9. これから使う予定の技術
 
 設計書 (`TestEngine/docs/RME_PLATFORM.md` など) で決めてあるもの。使い始めたら上の章へ移す。
@@ -1657,6 +1664,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-04 | 高精度の待ちタイマー (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: vsync なしのフレームの待ちを OS の刻みに丸めない) |
 | 2026-12-04 | 地形の塗り分け (スプラット: 重みの合計 255 と最大剰余法・RGBA 2 枚で 8 層・テクセルの真ん中に合わせた読み方・テクスチャの配列を使わない絵の配列の宣言・分かれ道の中の SampleGrad・ワールドの場所で貼る・UpdateSubresource の箱・物理のマスの材質・スクリプトの部分の版 2) |
 | 2026-12-04 | 地形を歩く (Jolt の HeightFieldShape・点の数の切り上げ・ずれの上限から量子化のビット数・描く三角形と当たる三角形のテスト・マスの材質の番号・場所だけで置く・版での作り直し・地面の口とスクリプトの地面) |
 | 2026-12-03 | 地形の筆 (変えない写しと版・まわりの版を混ぜた印・1 フレームの時間を区切る・判子とフレームの速さによらない筆・smoothstep・3 × 3 のならし・光線とマス目のたどり方と Möller–Trumbore・穴の決まり・区画だけの Undo・変わらない区画の使い回し・8 バイトずつの中身の印・シーンビューの道具の口) |

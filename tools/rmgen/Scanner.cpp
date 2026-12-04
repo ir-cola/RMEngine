@@ -637,6 +637,22 @@ private:
             size_t k = begin;
             if (!ParseType(k, end - 1, f.type, f.name)) f.type.kind = TypeRef::Kind::Int;
         }
+        // 初期化子の後ろにもう 1 つ (`float x = 0, y = 0;`): 2 つ目からは黙って捨てていた (保存されないフィールドに
+        // なる - 2026-12-04)。深さ 0 の "," の次が「名前 と = { ; ,」なら、もう 1 つの宣言。
+        if (Cur().Is("=") || Cur().Is("{")) {
+            int depth = 0;
+            for (size_t k = p_; k < t_.size() && t_[k].kind != Tok::End; ++k) {
+                const Token& x = t_[k];
+                if (x.Is("(") || x.Is("{") || x.Is("[")) ++depth;
+                if (x.Is(")") || x.Is("}") || x.Is("]")) --depth;
+                if (depth < 0 || (depth == 0 && x.Is(";"))) break;
+                if (depth == 0 && x.Is(",") && k + 2 < t_.size() && t_[k + 1].kind == Tok::Ident &&
+                    (t_[k + 2].Is("=") || t_[k + 2].Is("{") || t_[k + 2].Is(";") || t_[k + 2].Is(","))) {
+                    Error(x, "RM0007", std::format("{}: 1 つの宣言に 1 つのフィールドだけ書いてください", f.name));
+                    break;
+                }
+            }
+        }
         // 初期化子を飛ばす。
         SkipDeclaration();
         s.fields.push_back(std::move(f));

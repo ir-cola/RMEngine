@@ -1165,6 +1165,48 @@ RM_TEST(TilemapStreamLoadsAroundTheCameraAndKeepsChanges) {
           layers.Items()[0].Get("chunks").Items()[0].Get("x").AsInt(-1) == 1);
 }
 
+// 動かない物 (置いただけの飾り) のまわりは読まない。動いた物のまわりは読む (当たりが要る)。
+RM_TEST(TilemapStreamIgnoresThingsThatNeverMove) {
+    using namespace rm::game_production;
+    SaveScene s = MakeSaveScene();
+    rm::json::Value doc = ExternalScene(s);
+    RuntimeRegistry registry;
+    registry.Contribute(kSceneDataPoint, rm::game_x_tilemap::TileSceneData());
+    std::vector<SceneDataFile> files;
+    SplitSceneData(doc, registry, "abc", files);
+    std::map<std::string, std::string> pack;
+    for (const auto& f : files) pack[f.path] = *f.bytes;
+    Scene game;
+    game.SetComponentTypes(s.scene.ComponentTypes(), {});
+    game.Load(doc);
+    const std::string transform = rm::reflect::TypeOf<rm::space2d::Transform2D>().name;
+    auto place = [&](const char* name, rm::Vec2 at) {
+        const int id = game.Create(name);
+        game.AddComponent(id, rm::reflect::TypeOf<rm::space2d::Transform2D>());
+        static_cast<rm::space2d::Transform2D*>(game.Find(id)->FindComponent(transform)->value.Get())->position = at;
+        return id;
+    };
+    const int camera = place("camera", {16, 0});
+    const int thing = place("thing", {16.f * 32.f, 0});  // 遠く (区画 16)
+    AssetAccess assets;
+    assets.path = [&](std::string_view p) -> std::optional<std::string> {
+        const auto it = pack.find(std::string(p));
+        return it == pack.end() ? std::nullopt : std::optional(it->second);
+    };
+    auto run = [&] {
+        SystemContext ctx{game};
+        ctx.camera = static_cast<uint64_t>(camera);
+        ctx.assets = &assets;
+        rm::game_x_tilemap::RunTileStream(ctx);
+    };
+    run();
+    run();
+    CHECK(Layer(game, s.layer).chunks.size() == 4);  // (カメラのまわりの区画 0〜3 だけ)
+    static_cast<rm::space2d::Transform2D*>(game.Find(thing)->FindComponent(transform)->value.Get())->position.x += 1.f;
+    run();
+    CHECK(Layer(game, s.layer).chunks.size() > 4);  // (動いた: そのまわりも読む)
+}
+
 // 2D のカメラを引く (見える大きさを大きく) と、見える範囲の区画まで読む (半径 3 区画で止まらない)。
 RM_TEST(TilemapStreamLoadsWhatTheCameraSees) {
     using namespace rm::game_production;

@@ -181,7 +181,7 @@ RM_TEST(Asset_Index) {
 RM_TEST(Asset_FilesOnDisk) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_test" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_test") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root / L"モデル", ec);
     auto write = [](const fs::path& p, const char* text) { std::ofstream(p, std::ios::binary) << text; };
@@ -271,7 +271,7 @@ RM_TEST(Asset_ImportSettings_OldSharpIsTheFilter) {
 RM_TEST(Asset_ImportSettingsOnDisk) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_import_test";
+    const fs::path root = rmtest::TempPath(L"rm_asset_import_test");
     fs::remove_all(root, ec);
     fs::create_directories(root, ec);
     const fs::path file = root / L"木.obj";
@@ -467,7 +467,7 @@ RM_TEST(Asset_Reconcile_CopyDoesNotTakeTheId) {
 RM_TEST(Asset_FilesOnDisk_BrokenAndLockedMetaStay) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_safety" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_safety") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     auto write = [](const fs::path& p, const std::string& text) { std::ofstream(p, std::ios::binary) << text; };
@@ -518,7 +518,7 @@ RM_TEST(Asset_FilesOnDisk_BrokenAndLockedMetaStay) {
 RM_TEST(Asset_FilesOnDisk_CopiedWhileClosed) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_copy" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_copy") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     std::ofstream(root / L"X.png", std::ios::binary) << "x";
@@ -588,7 +588,7 @@ RM_TEST(Asset_Reconcile_BigFolderIsFast) {
 RM_TEST(Asset_ScanReadsOnlyChangedMeta) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_cache" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_cache") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     for (int i = 0; i < 50; ++i) std::ofstream(root / std::format(L"f{}.png", i), std::ios::binary) << "x";
@@ -630,7 +630,7 @@ RM_TEST(Asset_LookNumber_OnlyTheNewestCounts) {
 RM_TEST(Asset_Look_WritesNothingAndStops) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_look" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_look") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     for (int i = 0; i < 600; ++i) std::ofstream(root / std::format(L"f{}.png", i), std::ios::binary) << "x";
@@ -658,7 +658,7 @@ RM_TEST(Asset_LookOnWorker_OvertakenResultIsDropped) {
     // 番号が最新のときだけ使われる。
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_look_worker" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_look_worker") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     std::ofstream(root / L"a.png", std::ios::binary) << "a";
@@ -714,7 +714,7 @@ RM_TEST(Asset_Look_CaseOfANameDoesNotCount) {
     // 見え、その .meta (tree.png.meta) は今も自分のもの - ID は保ち、何も上書きしない。
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_case" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_case") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     std::ofstream(root / L"Tree.png", std::ios::binary) << "x";

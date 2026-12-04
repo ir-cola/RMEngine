@@ -437,7 +437,7 @@ RM_TEST(NavBakeJobWritesTheFile) {
     job.volume = *FindVolume(s, worlds, vol);
     job.type = s.Setting<NavSettings>()->agentTypes.front();
     job.sources = SourcesOf(reg);
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / L"rm_nav_test";
+    const std::filesystem::path dir = rmtest::TempPath(L"rm_nav_test");
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     job.out = dir / L"Navigation" / PathFromUtf8(FileNameOf(job.volume.name) + ".rmnav");
@@ -652,7 +652,7 @@ RM_TEST(NavScriptPartAnswers) {
 // 見本「ナビの見本 (3D)」の焼いた物は、そのシーンのものか (シーンを変えたら焼き直す)。
 // 焼き直すとき: 環境変数 RM_REBAKE_NAV_TEMPLATE=1 で RMTests.exe を走らせる (ファイルを書き直す)。
 RM_TEST(NavTemplateIsBaked) {
-    const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
+    const std::filesystem::path root = rmtest::RepoRoot() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
                                        L"templates" / L"nav_3d" / L"Assets";
     std::string why;
     const auto text = platform::ReadFileBytes(root / L"Scenes" / L"Main.rmscene", &why);

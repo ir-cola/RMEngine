@@ -541,8 +541,8 @@ RM_TEST(GameAnim_BoneMatrixAndAttachedTransform) {
 // 見本のモデル (skinned_arm.gltf) を、.meta にイベントを書いて、システム「アニメーション」「骨に付ける」で動かす。
 RM_TEST(GameAnim_SystemsPlayTheSampleAndAttach) {
     namespace fs = std::filesystem;
-    const fs::path src = fs::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "skinned_arm.gltf";
-    const fs::path dir = fs::temp_directory_path() / L"rm_anim_system_test";
+    const fs::path src = rmtest::RepoRoot() / "docs" / "samples" / "models" / "skinned_arm.gltf";
+    const fs::path dir = rmtest::TempPath(L"rm_anim_system_test");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);

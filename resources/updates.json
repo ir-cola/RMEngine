@@ -3,6 +3,40 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.85",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 別のフォルダーに出来るアセット (マテリアルなど) を作ったあと、アセットの並びで Delete / F2 / Ctrl+A が効かなくなることがありました",
+          "en": "Fixed: after creating an asset that lands in another folder (such as a material), Delete / F2 / Ctrl+A could stop working in the asset grid"
+        },
+        {
+          "ja": "直した: 新しいシーンや、保存の前に名前を変えたシーンが、保存すると「Main」の名前になっていました",
+          "en": "Fixed: a new scene, or a scene renamed before its first save, was saved under the name \"Main\""
+        },
+        {
+          "ja": "直した: UI タブが 2 秒ごとに全部の絵を読み直して引っかかっていました (ファイルが変わったときだけ読み直します)",
+          "en": "Fixed: the UI tab reloaded every image every 2 seconds and hitched (it now reloads only when a file changes)"
+        },
+        {
+          "ja": "直した: 書き出したゲームで垂直同期を外すと、目標のフレーム数に届かないことがありました (待ちが粗かった)",
+          "en": "Fixed: exported games with vsync off could fall short of the target frame rate (the frame wait was too coarse)"
+        },
+        {
+          "ja": "直した: ナビ — 行けない行き先を指定すると前の行き先へ歩き続けていました。複製した範囲を焼くと元の範囲のナビメッシュを上書きしていました",
+          "en": "Fixed: navigation — an unreachable destination left the agent walking to the previous one, and baking a duplicated volume overwrote the original volume's navmesh"
+        },
+        {
+          "ja": "直した: タイルマップ — 動かないスプライトのまわりの区画まで読んだままでした (大きなマップ)。別のタイルセットの層に、前に拾ったスタンプで違う絵が塗れてしまいました",
+          "en": "Fixed: tilemap — chunks around sprites that never move stayed loaded (large maps), and a stamp picked from another tileset could paint wrong tiles"
+        },
+        {
+          "ja": "直した: 最初の物理の刻みより前にスクリプトが物を動かすと、メッシュのコライダーがその Play の間できませんでした。ルールの無いアニメーターにパラメーターを送り続けるとメモリーが増え続けました",
+          "en": "Fixed: a script moving a body before the first physics step left its mesh collider missing for that Play, and sending parameters to an animator without rules kept growing memory"
+        }
+      ]
+    },
+    {
       "version": "0.0.84",
       "date": "2026-12-04",
       "items": [

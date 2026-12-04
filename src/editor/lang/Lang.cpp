@@ -2,6 +2,8 @@
 
 #include "base/Utf.h"
 
+#include <mutex>
+
 namespace rm::editor::lang {
 
 namespace {
@@ -46,6 +48,9 @@ std::wstring Tr(std::wstring_view japanese) {
     static std::unordered_map<std::wstring, std::wstring> cache;
     // カタログが変わったら捨てる (数でなく世代で: 同じキーを上書きしても数は変わらない)。
     static uint64_t cachedFor = static_cast<uint64_t>(-1);
+    // 裏のスレッドからも呼ばれる (音のアセットの説明を作る Describer): 覚えの表を 1 人ずつ触る (2026-12-04)。
+    static std::mutex guard;
+    const std::lock_guard lock(guard);
     if (cachedFor != EnglishCatalog().Generation()) {
         cache.clear();
         cachedFor = EnglishCatalog().Generation();

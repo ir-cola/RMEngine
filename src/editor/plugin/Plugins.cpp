@@ -148,6 +148,7 @@ void Plugins::Reload() {
     const auto builtin = BuiltinPlugins();
     available_.clear();
     installed_.clear();
+    needsNewerEngine_.clear();
     entries_.clear();
     registry_ = PluginRegistry{};
 
@@ -246,6 +247,7 @@ void Plugins::Reload() {
         if (!cand.installed || !cand.manifest || cand.manifest->engineMin.empty()) continue;
         if (const auto c = CompareVersions(kEngineVersion, cand.manifest->engineMin); c && *c < 0) {
             cand.manifestError = TrU8F("エンジン {} 以降が要ります (今は {})", cand.manifest->engineMin, kEngineVersion);
+            needsNewerEngine_.push_back(cand.id);
             cand.manifest.reset();
         }
     }
@@ -331,8 +333,16 @@ void Plugins::LoadTemplates() {
     softwareGroups_ = GroupPluginsBySoftware(templates_, available_);
 }
 
+// 「準備できている」入っている写し。エンジンが古くて動かない物は数えない (数えると、それを前提にする物を入れる計画が
+// 「もうある」と飛ばし、入れても使えないままだった - 2026-12-04)。
+std::vector<PluginId> Plugins::Ready() const {
+    std::vector<PluginId> ready = ReadyPlugins(installed_, available_);
+    std::erase_if(ready, [&](const PluginId& id) { return std::find(needsNewerEngine_.begin(), needsNewerEngine_.end(), id) != needsNewerEngine_.end(); });
+    return ready;
+}
+
 std::vector<PluginId> Plugins::TemplateInstallPlan(size_t node, std::vector<PluginId>* unavailable) const {
-    return editor::TemplateInstallPlan(TemplatePlugins(templates_, node), available_, ReadyPlugins(installed_, available_), unavailable);
+    return editor::TemplateInstallPlan(TemplatePlugins(templates_, node), available_, Ready(), unavailable);
 }
 
 const Plugins::Entry* Plugins::Find(const PluginId& id) const {
@@ -358,7 +368,7 @@ std::string Plugins::DisplayName(const PluginId& id) const {
 
 std::vector<PluginId> Plugins::InstallPlan(const PluginId& id, std::vector<PluginId>* unavailable) const {
     // 「準備できている」 = 入っていて、読めて、このエンジンの写しと同じ。壊れた写しや古い写しはもう一度写す。
-    return editor::InstallPlan(id, available_, ReadyPlugins(installed_, available_), unavailable);
+    return editor::InstallPlan(id, available_, Ready(), unavailable);
 }
 
 std::vector<Dependent> Plugins::Dependents(const PluginId& id) const { return editor::Dependents(id, installed_); }

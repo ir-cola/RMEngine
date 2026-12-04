@@ -51,6 +51,21 @@ std::wstring ReadIme(HIMC imc, DWORD type) {
     return s;
 }
 
+// vsync なしのフレームの待ち: 高精度の待ちタイマー (Windows 10 1803 以降) で `until` まで待つ。無ければ sleep_until
+// (こちらは OS の刻み (約 15.6 ms) に丸められ、目標 144 fps が 64 fps になったりした - 2026-12-04)。
+void WaitUntil(std::chrono::steady_clock::time_point until) {
+    static const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(until - std::chrono::steady_clock::now()).count();
+    if (left <= 0) return;
+    LARGE_INTEGER due;
+    due.QuadPart = -(left / 100);  // (負: 今からの長さ。100 ns 単位)
+    if (timer && due.QuadPart < 0 && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(timer, INFINITE);
+        return;
+    }
+    std::this_thread::sleep_until(until);
+}
+
 // exe の隣の game.log (そのフォルダに書けるとき。Program Files の下では書けない)。
 void InstallLog(const std::filesystem::path& folder) {
     static std::ofstream file;
@@ -137,7 +152,7 @@ public:
             // vsync なし: 1 秒に目標のフレーム数を超えない。
             if (!display_.vsync && display_.targetFps > 0) {
                 const auto next = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / display_.targetFps));
-                std::this_thread::sleep_until(next);
+                WaitUntil(next);
             }
             // --smoke: 5 フレーム描き、ゲームの時間も 0.1 秒は進める (速い PC だと 5 フレームが 20 ms ほどで終わり、
             // 物理の固定の刻みが 1 度も来ないことがあった: 2026-11-28 check_export の game_tilemap)。

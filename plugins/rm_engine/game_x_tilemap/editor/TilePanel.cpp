@@ -204,7 +204,10 @@ private:
         const bool mine = brush.state.tileset == ref.guid && brush.state.source == src->id && brush.picked.Empty();
         w::TileSelection sel = mine ? w::TileSelection{brush.state.column, brush.state.row, brush.state.width, brush.state.height} : w::TileSelection{};
         if (chosen != brush.state.source || brush.state.tileset != ref.guid) {  // (別の絵の元に切り替えた: そちらを選ぶ準備)
-            if (brush.state.tileset != ref.guid) brush.state.autoKind = 0;
+            if (brush.state.tileset != ref.guid) {
+                brush.state.autoKind = 0;
+                brush.picked = {};  // (拾ったスタンプは前のタイルセットの値: 別のタイルセットの層に違う絵で塗れてしまった - 2026-12-04)
+            }
             brush.state.tileset = ref.guid;
             brush.state.source = chosen;
             brush.state.width = brush.state.height = 0;

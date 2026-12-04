@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace rm::game_x_tilemap {
 
@@ -172,6 +173,9 @@ void List(const json::Value& doc, std::vector<std::string>& out) {
 struct Loaded {
     std::unordered_map<int, std::set<std::pair<int, int>>> failed;  // 層ごとの、読めなかった区画 (毎回は試さない)
     bool told = false;                                              // 初めて読んだことを 1 度だけコンソールに
+    // 物ごとの、初めて見た場所と、そこから動いたことのある物 (動く物だけがまわりの区画を読ませる)。
+    std::unordered_map<int, Vec2> placed;
+    std::unordered_set<int> movers;
 };
 
 // 見る所: その場所と、まわりで読む区画の数。カメラは見える範囲 (`reach`: ワールドの半径。0: 区画の数だけ) も。
@@ -242,17 +246,26 @@ void RunTileStream(game_production::SystemContext& ctx) {
         if (l && !l->external.empty()) layers.push_back(e.data.id);
     }
     if (layers.empty()) return;
-    // 見る所: カメラと、タイルでない物 (Transform 2D を持つ物: 動く物はまわりの当たりが要る)。
+    // 見る所: カメラと、タイルでない動く物 (Transform 2D を持ち、初めて見た場所から動いたことのある物: まわりの当たりが
+    // 要る)。動かない物 (置いただけのスプライト) は数えない: 数えると、マップ中に置いた飾りのまわりが全部読まれたままに
+    // なり、区画を手放せなかった (2026-12-04)。
+    Loaded& state = ctx.scene.PlayState<Loaded>("rm_engine.game_x_tilemap.stream");
     const std::string transform = reflect::TypeOf<space2d::Transform2D>().name, grid = GridType();
     std::vector<Focus> focus;
     for (const game_production::SceneEntity& e : ctx.scene.Entities()) {
         const game_production::Component* t = e.FindComponent(transform);
         if (!t || e.FindComponent(layerType) || e.FindComponent(grid)) continue;
         const space2d::Mat3 m = game_x_2d::WorldMatrix2D(ctx.scene, e.data.id);
+        const Vec2 at = space2d::TransformPoint(m, {0, 0});
         const bool camera = ctx.camera == static_cast<uint64_t>(e.data.id);
-        focus.push_back({space2d::TransformPoint(m, {0, 0}), camera ? kCameraChunks : kMoverChunks, camera ? CameraReach(e) : 0.f});
+        if (!camera && !state.movers.contains(e.data.id)) {
+            const auto [it, first] = state.placed.try_emplace(e.data.id, at);
+            if (first || (std::fabs(at.x - it->second.x) < 1e-3f && std::fabs(at.y - it->second.y) < 1e-3f)) continue;
+            state.movers.insert(e.data.id);
+            state.placed.erase(it);
+        }
+        focus.push_back({at, camera ? kCameraChunks : kMoverChunks, camera ? CameraReach(e) : 0.f});
     }
-    Loaded& state = ctx.scene.PlayState<Loaded>("rm_engine.game_x_tilemap.stream");
     const ChunkRead read = [&](const std::string& path) { return ctx.assets->path(path); };
     for (const int id : layers) {
         game_production::SceneEntity* e = ctx.scene.Find(id);

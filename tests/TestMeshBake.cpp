@@ -237,7 +237,7 @@ RM_TEST(MeshBake_SkinFormatAndBroken) {
 
 // 本物のモデルを、エディターが読むとおりに読み (LoadMeshFile: 取り込みの設定を適用)、焼いて読む。
 RM_TEST(MeshBake_ARealModel) {
-    const std::filesystem::path file = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "house.gltf";
+    const std::filesystem::path file = rmtest::RepoRoot() / "docs" / "samples" / "models" / "house.gltf";
     std::string err;
     const auto mesh = LoadMeshFile(file, &err);
     CHECK(mesh.has_value());
@@ -256,7 +256,7 @@ RM_TEST(MeshBake_ARealModel) {
 
 // 骨のある見本のモデル (取り込みの設定を掛けたもの) を焼いて読む: 骨もクリップも同じ。
 RM_TEST(MeshBake_ASkinnedModel) {
-    const std::filesystem::path file = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "skinned_arm.gltf";
+    const std::filesystem::path file = rmtest::RepoRoot() / "docs" / "samples" / "models" / "skinned_arm.gltf";
     std::string err;
     const auto mesh = LoadMeshFile(file, &err);
     CHECK(mesh && mesh->skin && mesh->clips.size() == 4);

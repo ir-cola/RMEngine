@@ -677,7 +677,7 @@ RM_TEST(NavSideAgentStopsOnGroundNotInTheAir) {
 
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。
 RM_TEST(NavTemplate2DIsBaked) {
-    const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
+    const std::filesystem::path root = rmtest::RepoRoot() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
                                        L"templates" / L"nav_2d" / L"Assets";
     std::string why;
     const auto text = platform::ReadFileBytes(root / L"Scenes" / L"Main.rmscene", &why);

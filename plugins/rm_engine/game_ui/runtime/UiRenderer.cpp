@@ -69,6 +69,15 @@ void UiRenderer::Forget() {
     layouts_.Clear();
 }
 
+std::vector<std::string> UiRenderer::Loaded() const {
+    std::vector<std::string> ids;
+    ids.reserve(pictures_.size() + fonts_.size());
+    for (const auto& [id, p] : pictures_) ids.push_back(id);
+    for (const auto& [id, f] : fonts_) ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
 Vec2 UiRenderer::ImageSize(const AssetRef& ref) const {
     const auto it = pictures_.find(ref.guid);
     return it == pictures_.end() ? Vec2{0, 0} : Vec2{static_cast<float>(it->second.width), static_cast<float>(it->second.height)};

@@ -538,6 +538,12 @@ struct PhysicsWorld::Impl {
                 if (const auto bytes = assets->bytes(src.model)) mesh = space3d::ReadBakedMesh(*bytes, &err);
             }
         }
+        if (!mesh && !src.primitive && !assets) {
+            // アセットをまだ読めない (最初の Step の前にスクリプトが力を加えた・動かした): 「無い」と覚えない。
+            // 次に聞かれたときにもう一度読む (覚えてしまい、その Play の間ずっと形が無かった - 2026-12-04)。
+            meshes.erase(it);
+            return nullptr;
+        }
         if (!mesh || mesh->indices.size() < 3) {
             log::Warn("物理: メッシュのコライダーのモデルを読めません ({}): {}", what, err.empty() ? std::string("モデルがありません") : err);
             return nullptr;

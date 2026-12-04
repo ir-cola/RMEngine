@@ -295,7 +295,7 @@ RM_TEST(Template_SoftwareGroups) {
 // このリポジトリのテンプレート: 読める、所定の場所にある、最初のデータがそのまま読める。
 RM_TEST(Template_ThePlugins) {
     namespace fs = std::filesystem;
-    const fs::path plugins = fs::path(__FILE__).parent_path().parent_path() / "plugins";
+    const fs::path plugins = rmtest::RepoRoot() / "plugins";
     std::vector<ProjectTemplate> list{BlankTemplate()};
     std::error_code ec;
     for (fs::recursive_directory_iterator it(plugins, ec), end; !ec && it != end; it.increment(ec)) {

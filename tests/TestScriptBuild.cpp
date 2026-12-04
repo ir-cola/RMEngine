@@ -29,7 +29,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path(); }
+fs::path Repo() { return rmtest::RepoRoot(); }
 
 fs::path ExeFolder() {
     wchar_t buf[MAX_PATH];

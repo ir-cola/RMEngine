@@ -38,7 +38,7 @@ RM_TEST(Icons_TableNames) {
 
 RM_TEST(Icons_EveryPictureIsInTheAtlas) {
     // 表の絵は、リポジトリの 1 枚の画像 (tools/make_icon_atlas.ps1 が作る) にすべてある。
-    const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path();
+    const std::filesystem::path root = rmtest::RepoRoot();
     std::string err;
     const auto bytes = platform::ReadFileBytes(root / L"resources" / L"icons" / L"icons.json", &err);
     CHECK(bytes.has_value());

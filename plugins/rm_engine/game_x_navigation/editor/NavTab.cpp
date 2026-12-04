@@ -341,7 +341,12 @@ private:
             if (auto f = host.host.AssetFile({id}); !f.empty()) job.files[id] = std::move(f);
         }
         // 書く所: 前に焼いたファイルがあればそこ。無ければ Assets/Navigation/<範囲の名前>.rmnav (重なれば _2 ...)。
-        if (!v->volume.baked.Empty()) job.out = host.host.AssetFile(v->volume.baked);
+        // 同じファイルを指す範囲がほかにある (複製した範囲): 新しいファイルに焼く (元の範囲の .rmnav を上書きしていた -
+        // 2026-12-04)。
+        const bool shared = !v->volume.baked.Empty() && std::any_of(volumes_.begin(), volumes_.end(), [&](const NavVolume& o) {
+            return o.entity != v->entity && o.volume.baked == v->volume.baked;
+        });
+        if (!v->volume.baked.Empty() && !shared) job.out = host.host.AssetFile(v->volume.baked);
         if (job.out.empty()) {
             const std::filesystem::path dir = host.host.GetProject().AssetsDir() / L"Navigation";
             const std::string base = FileNameOf(v->name);

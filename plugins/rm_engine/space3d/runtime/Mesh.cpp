@@ -1152,7 +1152,8 @@ private:
         if (!view) return false;
         const int64_t stride = doc_.Get("bufferViews").At(static_cast<size_t>(vi)).Get("byteStride").AsInt(0);
         const int64_t offset = a.Get("byteOffset").AsInt(0);
-        if (offset < 0 || stride < 0) return Fail(error_, std::format("アクセサー {} がバッファービューからはみ出しています", index));
+        // (byteStride は glTF では 4..252。大きな数だと下の掛け算があふれて、確かめをすり抜けて外を読んだ - 2026-12-04)
+        if (offset < 0 || stride < 0 || stride > 4096 || static_cast<uint64_t>(offset) > view->size()) return Fail(error_, std::format("アクセサー {} がバッファービューからはみ出しています", index));
         out.stride = stride > 0 ? static_cast<size_t>(stride) : element;
         if (out.count > 0) {
             const uint64_t end = static_cast<uint64_t>(offset) + static_cast<uint64_t>(out.count - 1) * out.stride + element;
