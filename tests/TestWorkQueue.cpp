@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <numeric>
+#include <stdexcept>
+#include <thread>
 #include <vector>
 
 using namespace rm;
@@ -44,5 +46,36 @@ RM_TEST(WorkQueue_NestedRunsInPlaceAndRepeats) {
         }, 3);
         long long sum = std::accumulate(v.begin(), v.end(), 0LL);
         CHECK(sum == 63 * 64);
+    }
+}
+
+// 呼んだスレッドで本体が投げる: 作業スレッドの区切りが終わってから呼んだ側へ届き、列はそのあとも使える
+// (2026-12-04: 投げたまま抜けて、作業スレッドが巻き戻し中のローカルを参照していた)。
+RM_TEST(WorkQueue_ThrowOnCallerThread) {
+    for (const unsigned threads : {0u, 3u}) {
+        WorkQueue q(threads);
+        const auto caller = std::this_thread::get_id();
+        std::atomic<int> running{0};
+        bool caught = false;
+        try {
+            q.ParallelFor(400, [&](size_t, size_t) {
+                running.fetch_add(1);
+                const bool mine = std::this_thread::get_id() == caller;
+                if (!mine) std::this_thread::yield();
+                running.fetch_sub(1);
+                if (mine) throw std::runtime_error("x");  // (作業スレッドでは投げない: そこで投げるとプロセスが終わる)
+            }, 1);
+        } catch (const std::runtime_error&) {
+            caught = true;
+        }
+        CHECK(caught);
+        CHECK(running.load() == 0);  // (戻ったときには、もう誰も本体の中に居ない)
+        std::vector<std::atomic<int>> hits(100);
+        q.ParallelFor(hits.size(), [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) hits[i].fetch_add(1);
+        });
+        bool once = true;
+        for (auto& h : hits) once = once && h.load() == 1;
+        CHECK(once);
     }
 }

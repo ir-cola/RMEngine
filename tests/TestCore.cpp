@@ -292,6 +292,14 @@ RM_TEST(TextEdit_MaxLength) {
     e.SetText(L"abc");
     e.Insert(L"\xD83D\xDE00");  // ペアを割ってしまう -> 捨てる
     CHECK(e.Text() == L"abc");
+    // 前半と後半が別々に届いても同じ (WM_CHAR 2 つ。2026-12-04: 前半だけが残っていた)
+    e.Insert(L"\xD83D");
+    e.Insert(L"\xDE00");
+    CHECK(e.Text() == L"abc");
+    e.SetMaxLength(5);
+    e.Insert(L"\xD83D");
+    e.Insert(L"\xDE00");
+    CHECK(e.Text() == L"abc\xD83D\xDE00");
 }
 
 RM_TEST(Color_MixAndShade) {

@@ -293,6 +293,12 @@ void NavWorld::Place(Agent& a, int entity, Vec3 at, const navigation::AgentParam
     }
     a.mesh = a.index = -1;
     Mesh* m = MeshAt(at, IdOf(c.agentType), a.flat);
+    // 型の合うナビメッシュが無いと MeshAt は別の型の物を返す (体の半径が違うので壁に近づきすぎる)。黙って歩かせていたので
+    // 1 度だけ知らせる (2026-12-04)。
+    if (const int want = IdOf(c.agentType); m && want != 0 && m->agentType != 0 && m->agentType != want && !a.warnedType) {
+        a.warnedType = true;
+        log::Warn("ナビ: 「{}」の型で焼いたナビメッシュがありません。別の型のナビメッシュ「{}」を歩きます (壁に近づきすぎることがあります)", name, m->name);
+    }
     if (m && m->crowd && m->agents - m->obstacles < maxAgents_) {  // (障害物の枠は数えない)
         a.index = m->crowd->Add(at, params);
         if (a.index >= 0) {
@@ -1146,7 +1152,8 @@ void NavWorld::StepGridAgents(game_production::SystemContext& ctx, Worlds& world
             a.placed = true;
             a.warned = false;
             a.pending = a.hasTarget;
-            reservations_.Reserve({a.cell}, id);
+            // (ほかの者がいるマスに置くと予約を持てない: すれ違いがおかしくなるので知らせる。2026-12-04)
+            if (!reservations_.Reserve({a.cell}, id)) log::Warn("ナビ: 「{}」を置いたマスには、ほかの動く者がいます (同じマスに 2 人は置けません)", e.data.name);
         }
         const int directions = DirectionsOf(c.directions);
         // ほかの者のマスを避けた道 (`avoid`) か、ふつうの道。

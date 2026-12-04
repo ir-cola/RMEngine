@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <format>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -193,7 +194,9 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
             row(Tr(L"時間の速さ"), TrF(L"{:.2f} 倍", wd.timeScale), wd.timeScale != 1);
             row(Tr(L"コルーチン"), TrF(L"{} 個", std::count_if(wd.coroutines.begin(), wd.coroutines.end(), [](const CoroutineSlot& s) { return !s.dead; })));
             if (v.runner && v.scene) {
-                const SceneEntity* cam = v.runner->Camera() ? v.scene->Find(static_cast<int>(v.runner->Camera())) : nullptr;
+                // (int に入らない id は、切り詰めて別のエンティティに当てない: SceneCamera と同じ確かめ)
+                const uint64_t camId = v.runner->Camera();
+                const SceneEntity* cam = camId > 0 && camId <= static_cast<uint64_t>(std::numeric_limits<int>::max()) ? v.scene->Find(static_cast<int>(camId)) : nullptr;
                 row(Tr(L"ゲームのカメラ"), cam ? Utf8ToWide(cam->data.name) : Tr(L"(なし)"));
             }
         }

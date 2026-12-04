@@ -431,14 +431,15 @@ void LoadValue(const FieldDesc& f, const ValueType& vt, void* p, const json::Val
                 wrongType();
                 return;
             }
+            // 先に全部の成分を確かめる: 途中まで書いてから「既定の値で動かします」にしない
+            // (2026-12-04: [1, 2, "x"] で x と y だけ書き換わっていた)。
             for (size_t i = 0; i < n; ++i) {
-                const json::Value& c = v.At(i);
-                if (!c.IsNumber()) {
+                if (!v.At(i).IsNumber()) {
                     wrongType();
                     return;
                 }
-                F(p, i) = static_cast<float>(SanitizeNumber(f, c.AsDouble(), F(p, i)));
             }
+            for (size_t i = 0; i < n; ++i) F(p, i) = static_cast<float>(SanitizeNumber(f, v.At(i).AsDouble(), F(p, i)));
             return;
         }
         case FieldType::Enum: {

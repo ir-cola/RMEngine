@@ -60,7 +60,8 @@ struct CellRange {
 CellRange CellsIn(Vec2 mn, Vec2 mx, Vec2 cellSize);
 
 // 負の数でも下へ丸める割り算 (floor(a / b)、b > 0)。
-constexpr int FloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+// (前は -((-a + b - 1) / b): a が INT_MIN の近くであふれて、IndexInChunk が区画の外を指した。2026-12-04)
+constexpr int FloorDiv(int a, int b) { return a / b - (a % b < 0 ? 1 : 0); }
 // マスのある区画の番号。
 constexpr Cell ChunkOf(Cell c) { return {FloorDiv(c.x, kChunkSize), FloorDiv(c.y, kChunkSize)}; }
 // 区画の中のマスの番号 (下の行から、左から右へ。0〜1023)。

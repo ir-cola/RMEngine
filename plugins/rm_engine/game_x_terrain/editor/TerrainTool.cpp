@@ -91,6 +91,8 @@ public:
                 log::Info("平らにする高さ: {:.2f} m", hit->point.y);
             } else {
                 Begin(host, *s, target->asset, tool, f.shift, {hit->point.x, hit->point.z});
+                // (Begin の中の読み直しが失敗すると、置き場は地形の中身を空にする: 下の輪が空の区画を読まないよう、このフレームはここまで。2026-12-04)
+                if (s->data.chunks.empty()) return;
             }
         }
         if (stroke_ && f.held && hit && !f.pressed) {  // (押したフレームは Begin の判子だけ)

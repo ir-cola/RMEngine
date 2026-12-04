@@ -235,6 +235,18 @@ RM_TEST(Reflect_WrongTypesKeepTheValue) {
         back = Save(k, &u);
         CHECK(back.Get("window").IsObject() && back.Get("window").Get("width").AsInt() == 800);
     }
+    // 成分の途中に別の種類の値: 手前の成分も書き換えない (2026-12-04: x と y だけ書き換わっていた)。
+    {
+        Settings half;
+        json::Value ha = json::Value::MakeArray();
+        ha.Push(1.0);
+        ha.Push(2.0);
+        ha.Push("x");
+        json::Value hv = json::Value::MakeObject();
+        hv.Set("gravity", ha);
+        Load(half, hv, nullptr, nullptr);
+        CHECK(half.gravity.x == 0 && half.gravity.y == -9.8f && half.gravity.z == 0);
+    }
     // float が持てる範囲を超える数: 有限でないものとして扱う (null になり、その後は既定値になる)。
     Settings big;
     json::Value bv = Save(big);

@@ -114,9 +114,10 @@ namespace {
 
 float CellSizeOf(float s) { return std::isfinite(s) ? std::clamp(s, kMinCellSize, kMaxCellSize) : 4.f; }
 
+constexpr int kCellEdge = 1000000000;  // マスの番号はこの中 (幅を足しても int があふれない)
 int FloorCell(double v) {
     const double f = std::floor(v);
-    return f < -1e9 ? -1000000000 : f > 1e9 ? 1000000000 : static_cast<int>(f);
+    return f < -kCellEdge ? -kCellEdge : f > kCellEdge ? kCellEdge : static_cast<int>(f);
 }
 
 size_t CellIndex(int i, int j, int width) { return static_cast<size_t>(j) * static_cast<size_t>(width) + static_cast<size_t>(i); }
@@ -208,6 +209,8 @@ PaintGrid PaintOf(const ClimateMap& map, MapLayer layer) {
     const LayerFields f = FieldsOf(const_cast<ClimateMap&>(map), layer);
     PaintGrid g;
     if (*f.width <= 0 || *f.depth <= 0 || *f.width > kMaxPaintCells || *f.depth > kMaxPaintCells) return g;
+    // (最初のマスはファイルから来る: 塗るときの範囲 (FloorCell) の外なら壊れたファイル。そのまま使うと GrowTo の足し算があふれる。2026-12-04)
+    if (*f.x < -kCellEdge || *f.x > kCellEdge || *f.z < -kCellEdge || *f.z > kCellEdge) return g;
     g.cellX = *f.x;
     g.cellZ = *f.z;
     g.width = *f.width;

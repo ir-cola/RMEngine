@@ -91,9 +91,15 @@ public:
             std::vector<std::string> told;
             world_.globals.Reset(settings_.globals, &told);
             for (const auto& w : told) host_.Log(1, w);
-            wchar_t exe[MAX_PATH] = {};
-            const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-            world_.saveFolder = GameSaveFolder(std::filesystem::path(std::wstring(exe, n)).stem().native());
+            // 長いパスでも切れないように、入りきるまで伸ばす (切れるとセーブのフォルダ名が変わる - 2026-12-04)。
+            std::wstring exe(MAX_PATH, L'\0');
+            DWORD n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+            while (n != 0 && n >= exe.size() && exe.size() < 32768) {
+                exe.resize(exe.size() * 2);
+                n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+            }
+            exe.resize(std::min<size_t>(n, exe.size()));
+            world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);

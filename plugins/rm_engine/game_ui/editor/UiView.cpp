@@ -850,7 +850,12 @@ private:
         const float parentTurn = std::atan2(parentSelf.b, parentSelf.a) * 180.f / 3.14159265f;
         for (const Edited& e : edits_) {
             UiRect* t = Target(e);
-            if (!t || !inv) continue;
+            if (!t) continue;
+            if (!inv) {
+                // 拡大縮小が 0 の親など: 移せない。ドラッグ中に書いた配置を、コマンドなしで残さない (2026-12-04)。
+                *t = e.start;
+                continue;
+            }
             const UiBox box = PlaceBox(*t, e.parentBox);
             const Vec2 pivotOnPanel = Apply(e.parentToDc, PivotPoint(*t, box));
             const float oldTurn = std::atan2(e.parentToDc.b, e.parentToDc.a) * 180.f / 3.14159265f;

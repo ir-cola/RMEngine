@@ -174,6 +174,12 @@ RM_TEST(Climate_PaintGrid) {
     PaintGrid none;
     SetPaint(map, none);
     CHECK(map.width == 0 && map.depth == 0 && map.cells.empty() && PaintOf(map).Empty());
+    // 壊れた地図 (最初のマスが範囲の外: 幅を足すと int があふれる): 塗っていないものとして読む。
+    ClimateMap far;
+    far.cellX = 2147483000, far.width = 4, far.depth = 1, far.cells = "1*4";
+    CHECK(PaintOf(far).Empty());
+    far.cellX = 5;
+    CHECK(PaintOf(far).At(5, 0) == 1);
     // マスの大きさを変える: 同じ所が塗られたまま (4 m -> 2 m: 1 マスが 4 マス)。
     PaintGrid one;
     PaintCircle(one, 4, {6, 6}, 0, 3);  // マス (1, 1) = 4..8 m

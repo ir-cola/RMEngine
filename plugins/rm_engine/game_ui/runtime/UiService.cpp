@@ -651,6 +651,8 @@ void StepMotion(game_production::Scene& scene, float dt, UiMotionWorld& world) {
         if (place) place->live = live;
         if (canvas) canvas->live = live;
     }
+    // 消されたエンティティのトゥイーンは手放す (UI を作っては消すゲームで、少しずつ増えていた - 2026-12-04)。
+    if (!world.tweens.empty()) std::erase_if(world.tweens, [&](const auto& kv) { return scene.Find(kv.first) == nullptr; });
 }
 
 bool StartTween(game_production::Scene& scene, UiMotionWorld& world, int entity, UiTweenKind kind, Vec2 to, float seconds, UiEase ease) {

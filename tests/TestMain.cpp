@@ -51,5 +51,11 @@ int main(int argc, char** argv) {
         std::fflush(stdout);  // (途中で落ちたとき、最後に出た行が本当に最後に終わったテスト)
     }
     std::printf("\n%zu tests, %d checks, %d failures\n", ran, g_checks, g_failures);
+    // 名前で絞ったのに 1 つも合わなかった: 何も確かめていないので成功にしない (2026-12-04: テストの名前を変えたり
+    // RM_VS_ONLY を打ち間違えたりすると、tools/check_vs_debug.ps1 が何も走らせずに成功になっていた)。
+    if (only && ran == 0) {
+        std::printf("no test has \"%s\" in its name\n", only);
+        return 2;
+    }
     return g_failures == 0 ? 0 : 1;
 }

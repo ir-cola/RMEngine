@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace rm::weather {
 
@@ -19,6 +20,14 @@ using game_production::ScriptWorld;
 Weather* WeatherOf(void* ctx) {
     auto* w = static_cast<ScriptWorld*>(ctx);
     return w && w->scene ? w->scene->Setting<Weather>() : nullptr;
+}
+
+// インスペクターの欄の上限 (Weather.h の Max=)。スクリプトだけ別の上限を持たない (憲法 2)。
+float MostOf(std::string_view field, float fallback) {
+    for (const reflect::FieldDesc& f : reflect::TypeOf<Weather>().fields) {
+        if (f.hasMax && field == f.name) return static_cast<float>(f.max);
+    }
+    return fallback;
 }
 
 int SetWeather(void* ctx, int preset, float seconds) {
@@ -42,7 +51,8 @@ int SetValue(void* ctx, int which, float value, float seconds) {
         case 1: w->precipitation = tenths(value, 100.f); break;
         case 2: w->fogAmount = tenths(value, 100.f); break;
         case 3: w->windDirection = std::fmod(value, 360.f); break;  // (フェードは短いほうへ回す: NowOf がベクトルを混ぜる)
-        case 4: w->windStrength = std::clamp(value, 0.f, 100.f); break;
+        // (2026-12-04: ここだけ 100 までで、インスペクターの 40 を超える風が入っていた)
+        case 4: w->windStrength = std::clamp(value, 0.f, MostOf("windStrength", 40.f)); break;
         case 5: w->snowing = value != 0; break;
         case 6: w->lightning = value != 0; break;
         case 8: w->snowDepthCm = std::trunc(std::clamp(value, 0.f, kMostSnowDepth * 100.f) + 1e-4f); break;  // (cm、整数)

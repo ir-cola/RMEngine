@@ -29,7 +29,8 @@ float Dist(Vec3 a, Vec3 b) {
 
 dtCrowdAgentParams ParamsOf(const AgentParams& p) {
     dtCrowdAgentParams d{};
-    d.radius = std::max(0.f, std::isfinite(p.radius) ? p.radius : 0.3f);
+    // (半径 0 は許さない: DetourCrowd が「半径 x 2」で割るので、速さが NaN になる。2026-12-04)
+    d.radius = std::max(0.01f, std::isfinite(p.radius) ? p.radius : 0.3f);
     d.height = std::max(0.05f, std::isfinite(p.height) ? p.height : 1.8f);
     d.maxSpeed = std::max(0.f, std::isfinite(p.maxSpeed) ? p.maxSpeed : 0.f);
     d.maxAcceleration = std::max(0.f, std::isfinite(p.maxAcceleration) ? p.maxAcceleration : 0.f);

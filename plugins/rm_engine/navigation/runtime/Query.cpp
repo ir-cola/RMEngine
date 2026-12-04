@@ -1,5 +1,6 @@
 #include "rm_engine/navigation/runtime/Query.h"
 
+#include "rm_engine/navigation/runtime/Bake.h"
 #include "rm_engine/navigation/runtime/DetourShared.h"
 
 #pragma warning(push, 0)
@@ -59,6 +60,24 @@ Vec3 Get(const float* f) { return {f[0], f[1], f[2]}; }
 float Dist(Vec3 a, Vec3 b) {
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
     return std::sqrt(x * x + y * y + z * z);
+}
+
+// 区画のデータの長さが、頭に書いてある個数と合うか。dtNavMesh::addTile は印と版しか見ずに個数どおりに読むので、
+// 壊れた .rmnav で外を読まないように先に確かめる (並びは addTile と同じ。2026-12-04)。
+bool TileFits(const std::string& data) {
+    if (data.size() < sizeof(dtMeshHeader)) return false;
+    dtMeshHeader h;
+    std::memcpy(&h, data.data(), sizeof h);
+    if (h.magic != DT_NAVMESH_MAGIC || h.version != DT_NAVMESH_VERSION) return false;
+    const auto part = [](size_t each, int count) { return (static_cast<uint64_t>(each) * static_cast<uint64_t>(count) + 3) & ~uint64_t{3}; };
+    for (const int n : {h.polyCount, h.vertCount, h.maxLinkCount, h.detailMeshCount, h.detailVertCount, h.detailTriCount, h.bvNodeCount, h.offMeshConCount}) {
+        if (n < 0) return false;
+    }
+    const uint64_t need = part(sizeof(dtMeshHeader), 1) + part(sizeof(float) * 3, h.vertCount) + part(sizeof(dtPoly), h.polyCount) +
+                          part(sizeof(dtLink), h.maxLinkCount) + part(sizeof(dtPolyDetail), h.detailMeshCount) + part(sizeof(float) * 3, h.detailVertCount) +
+                          part(sizeof(unsigned char) * 4, h.detailTriCount) + part(sizeof(dtBVNode), h.bvNodeCount) +
+                          part(sizeof(dtOffMeshConnection), h.offMeshConCount);
+    return need <= data.size();
 }
 
 // でたらめな点の種 (Detour は状態の無い関数を求める): このスレッドの 1 回の問いの間だけ。
@@ -149,7 +168,10 @@ bool NavMesh::Load(const NavData& data, std::string* error) {
     params.orig[0] = data.bounds.min.x, params.orig[1] = data.bounds.min.y, params.orig[2] = data.bounds.min.z;
     params.tileWidth = data.tileSize;
     params.tileHeight = data.tileSize;
-    params.maxTiles = std::max(1, std::max(data.tilesX * data.tilesZ, static_cast<int>(data.tiles.size())));
+    // (tilesX / tilesZ はファイルから来る: 掛け算は 64 ビットでして、焼くときの上限 (Bake.h) で切る。壊れたファイルの
+    //  あふれた数や大きな数で、区画の表を取らない。2026-12-04)
+    const long long grid = std::min(static_cast<long long>(std::max(0, data.tilesX)) * std::max(0, data.tilesZ), static_cast<long long>(kMaxTilesPerSide) * kMaxTilesPerSide);
+    params.maxTiles = std::max(1, std::max(static_cast<int>(grid), static_cast<int>(data.tiles.size())));
     params.maxPolys = std::max(1, data.maxPolysPerTile);
     std::unique_ptr<dtNavMesh, Deleter> mesh(dtAllocNavMesh());
     if (!mesh || !(data.tileSize > 0) || dtStatusFailed(mesh->init(&params))) {
@@ -159,6 +181,10 @@ bool NavMesh::Load(const NavData& data, std::string* error) {
     size_t polys = 0;
     for (const NavTile& t : data.tiles) {
         if (t.data.empty()) continue;
+        if (!TileFits(t.data)) {
+            if (error) *error = "ナビメッシュを読めません (区画が壊れています)";
+            return false;
+        }
         auto* copy = static_cast<unsigned char*>(dtAlloc(static_cast<int>(t.data.size()), DT_ALLOC_PERM));
         if (!copy) {
             if (error) *error = "ナビメッシュを読めません (メモリが足りません)";
@@ -360,7 +386,8 @@ NavPath NavMesh::FindPath(Vec3 start, Vec3 end, const NavFilter& filter, Vec3 se
     int n = 0;
     const dtStatus st = impl_->query->findPath(sRef, eRef, sNear, eNear, &f, path.data(), &n, kMaxPath);
     if (dtStatusFailed(st) || n <= 0) {
-        out.status = NavPath::Status::StartOff;
+        // (2026-12-04: ここで StartOff を返していて、始めがメッシュの上なのに「始めが外」と出ていた)
+        out.status = NavPath::Status::NotFound;
         return out;
     }
     float target[3];

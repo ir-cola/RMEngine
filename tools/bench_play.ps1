@@ -52,17 +52,27 @@ if ($Many -gt 1) {
 $project = Join-Path $dir 'Project\Project.rmpf'
 $hub = Join-Path $env:APPDATA 'RM_Engine\hub.json'
 $hubBackup = Join-Path ([IO.Path]::GetTempPath()) 'rm_bench_hub.json'
-if (Test-Path $hub) { Copy-Item $hub $hubBackup -Force }
-$env:RM_BENCH_PLAY = "$Frames"
-$env:RM_BENCH_VIEW = $View
-if ($Debug) { $env:RM_BENCH_DEBUG = '1' }
-$p = Start-Process -FilePath $engine -ArgumentList @('--project', "`"$project`"") -PassThru
-Remove-Item Env:RM_BENCH_PLAY
-Remove-Item Env:RM_BENCH_VIEW
-if ($Debug) { Remove-Item Env:RM_BENCH_DEBUG }
-$done = $p.WaitForExit(180000)
-if (-not $done) { $p.Kill(); $p.WaitForExit(10000) | Out-Null }
-if (Test-Path $hubBackup) { Copy-Item $hubBackup $hub -Force; Remove-Item $hubBackup }
+# (途中で止めても (Ctrl+C) 戻すように finally で。もともと hub.json が無い PC では、終わったら消す)
+$hadHub = Test-Path $hub
+if ($hadHub) { Copy-Item $hub $hubBackup -Force }
+$done = $false
+try {
+    $env:RM_BENCH_PLAY = "$Frames"
+    $env:RM_BENCH_VIEW = $View
+    if ($Debug) { $env:RM_BENCH_DEBUG = '1' }
+    $p = Start-Process -FilePath $engine -ArgumentList @('--project', "`"$project`"") -PassThru
+    Remove-Item Env:RM_BENCH_PLAY
+    Remove-Item Env:RM_BENCH_VIEW
+    if ($Debug) { Remove-Item Env:RM_BENCH_DEBUG }
+    $done = $p.WaitForExit(180000)
+    if (-not $done) { $p.Kill(); $p.WaitForExit(10000) | Out-Null }
+} finally {
+    if ($hadHub) {
+        if (Test-Path $hubBackup) { Copy-Item $hubBackup $hub -Force; Remove-Item $hubBackup }
+    } elseif (Test-Path $hub) {
+        Remove-Item $hub
+    }
+}
 if (-not $done) { Write-Host '3 分で終わらなかったので止めました'; exit 1 }
 $log = Join-Path $env:LOCALAPPDATA 'RM_Engine\Logs\editor.log'
 Get-Content $log -Encoding UTF8 | Where-Object { $_ -match '計測:|Play|ERROR|WARN' }

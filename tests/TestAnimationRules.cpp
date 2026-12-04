@@ -82,6 +82,15 @@ RM_TEST(Animation_Condition) {
     const Condition fn = Condition::Parse("sqrt(4)");
     CHECK(!fn.ok() && fn.column() == 1);
     CHECK(!Condition::Parse("min(1)").ok() && !Condition::Parse("1 2").ok());
+    // 深すぎる式 (壊れたファイル): スタックをあふれさせずに、間違いにする。ふつうの深さは通る。
+    CHECK(Eval(std::string(20, '(') + "1" + std::string(20, ')')) == 1 && Eval(std::string(20, '!') + "1") == 1);
+    CHECK(!Condition::Parse(std::string(5000, '(') + "1" + std::string(5000, ')')).ok());
+    CHECK(!Condition::Parse(std::string(5000, '!') + "1").ok());
+    std::string chain = "1";
+    for (int i = 0; i < 100; ++i) chain += " + 1";
+    CHECK(Eval(chain) == 101);
+    for (int i = 0; i < 5000; ++i) chain += " + 1";
+    CHECK(!Condition::Parse(chain).ok());
 }
 
 RM_TEST(Animation_Rules) {

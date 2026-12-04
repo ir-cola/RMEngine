@@ -179,6 +179,10 @@ std::string ResolveUrl(std::string_view base, std::string_view ref) {
         if (scheme != std::string_view::npos) {
             const size_t host = base.find('/', scheme + 3);
             out = std::string(base.substr(0, host == std::string_view::npos ? base.size() : host));
+        } else {
+            // 手元のフォルダーの一覧には「サイトの根」が無い: 一覧のあるフォルダーからの相対として読む
+            // (2026-12-04: "C:\site\/x.zip" のような、見つからない場所になっていた)。
+            ref.remove_prefix(std::min(ref.find_first_not_of("/\\"), ref.size()));
         }
     }
     out += ref;

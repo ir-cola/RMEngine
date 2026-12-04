@@ -128,7 +128,9 @@ struct Strip {
     // ブレンドシェイプの小さな絵
     space3d::Preview3D preview;
     std::shared_ptr<const space3d::GpuMesh> previewMesh;
-    const space3d::MeshData* previewOf = nullptr;
+    // (生のポインターでなく持っておく: 読み直しで前のものが解放され、新しいものが同じ番地に確保されると、
+    //  古い絵のまま新しい形の数で描いてしまう - 2026-12-04)
+    std::shared_ptr<const space3d::MeshData> previewOf;
     uint64_t previewGeneration = 0;
     std::vector<space3d::DrawMaterial> previewMaterials;
     std::vector<space3d::BoneMatrix> previewBones;
@@ -426,11 +428,11 @@ void DrawMorphs(ui::Context& c, const Rect& r, Strip& s, const MorphView& view) 
     const Rect pic{r.x, top, std::min(kMorphPicture, r.w * 0.4f), kMorphPicture};
     platform::Gfx* gfx = s.access.graphics ? s.access.graphics() : nullptr;
     if (gfx) {
-        if (space3d::Renderer* gpu = s.preview.Gpu(*gfx); gpu && (!s.previewMesh || s.previewGeneration != s.preview.Generation() || s.previewOf != view.mesh.get())) {
+        if (space3d::Renderer* gpu = s.preview.Gpu(*gfx); gpu && (!s.previewMesh || s.previewGeneration != s.preview.Generation() || s.previewOf != view.mesh)) {
             std::string err;
             s.previewMesh = gpu->Upload(mesh, &err);
             s.previewGeneration = s.preview.Generation();
-            s.previewOf = view.mesh.get();
+            s.previewOf = view.mesh;
             s.previewMaterials.clear();
             for (const space3d::MeshMaterial& m : mesh.materials) s.previewMaterials.push_back(space3d::MaterialNumbers(m));
             if (s.previewMesh) {

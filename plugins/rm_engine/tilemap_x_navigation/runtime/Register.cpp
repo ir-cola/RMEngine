@@ -82,7 +82,8 @@ public:
             const uint32_t key = tilemap::MakeTile(t.source, t.column, t.row);
             if (!key) continue;
             if (std::find(t.tags.begin(), t.tags.end(), kBlockedTag) != t.tags.end()) r.tagged.insert(key), r.blocked.insert(key);
-            if (t.shape != tilemap::TileShape::None) r.blocked.insert(key);
+            // 当たりの表にある形だけ (点が足りない「自分で描く」形は物理でもナビメッシュでも当たらない: マス目でだけ壁にしない。2026-12-04)
+            if (r.collision.Find(key)) r.blocked.insert(key);
             for (const tilemap::TileDataValue& d : t.data) {
                 if (d.name == kCostField) r.cost[key] = ParseCost(d.value, r.defaultCost);
             }

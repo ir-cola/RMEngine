@@ -322,9 +322,10 @@ WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabRead
                     warnings.push_back(std::format("「{}」の部品「{}」は 2 つ持てないので飛ばします", name, type));
                     continue;
                 }
-                while (e->CountComponents(type) <= nth && scene.AddComponent(id, *t)) {
-                }
-                there = e->FindComponent(type, nth);
+                // 足した部品の既定値がエンティティを作ることがある (スクリプト): 並びが動くので、足す
+                // たびに探し直す (2026-12-04。前は古い e を使い続けていた)。
+                while (e && e->CountComponents(type) <= nth && scene.AddComponent(id, *t)) e = scene.Find(id);
+                there = e ? e->FindComponent(type, nth) : nullptr;
             }
             if (!there || !there->Known()) {
                 warnings.push_back(std::format("「{}」の部品「{}」に値を当てられないので飛ばします", name, type));

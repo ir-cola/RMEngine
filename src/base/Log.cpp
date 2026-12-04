@@ -50,13 +50,22 @@ void Call(State& s, const std::shared_ptr<SinkRec>& rec, const Entry& e) {
         if (rec->removed) return;
         rec->callers.push_back(me);
     }
+    // シンクが例外を投げても、呼んでいる印は必ず消す (2026-12-04: 残ると、別のスレッドの RemoveSink が
+    // いつまでも待っていた)。
+    struct Leave {
+        State& s;
+        SinkRec& rec;
+        std::thread::id me;
+        ~Leave() {
+            {
+                std::lock_guard lock(s.mtx);
+                rec.callers.erase(std::find(rec.callers.begin(), rec.callers.end(), me));
+            }
+            s.idle.notify_all();
+        }
+    } leave{s, *rec, me};
     // ロックの外で: シンクが自分でログを書いたり Snapshot() を読んだりしてもよい。
     rec->fn(e);
-    {
-        std::lock_guard lock(s.mtx);
-        rec->callers.erase(std::find(rec->callers.begin(), rec->callers.end(), me));
-    }
-    s.idle.notify_all();
 }
 
 // `now` を、地方時の 1970-01-01 0:00 からのミリ秒に。

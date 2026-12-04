@@ -328,7 +328,13 @@ std::optional<std::string> ReadFileBytes(const std::filesystem::path& path, std:
         return std::nullopt;
     }
     LARGE_INTEGER size{};
-    GetFileSizeEx(f, &size);
+    if (!GetFileSizeEx(f, &size)) {
+        // (大きさが分からない: 0 バイトの「読めた」にしない)
+        const DWORD sizeErr = GetLastError();
+        CloseHandle(f);
+        if (error) *error = ErrorText(sizeErr);
+        return std::nullopt;
+    }
     if (static_cast<uint64_t>(size.QuadPart) > kMaxFileBytes) {
         CloseHandle(f);
         if (error) *error = std::format("ファイルが大きすぎます ({} MB / 読める上限 {} MB)", size.QuadPart >> 20, kMaxFileBytes >> 20);
@@ -339,8 +345,13 @@ std::optional<std::string> ReadFileBytes(const std::filesystem::path& path, std:
     const BOOL ok = data.empty() || ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr);
     const DWORD err = GetLastError();
     CloseHandle(f);
-    if (!ok || read != data.size()) {
+    if (!ok) {
         if (error) *error = ErrorText(err);
+        return std::nullopt;
+    }
+    if (read != data.size()) {
+        // (ReadFile は成功している: GetLastError の文は「正しく終了しました」になってしまう)
+        if (error) *error = std::format("途中までしか読めませんでした ({} / {} バイト。ほかのプログラムが書いている途中かもしれません)", read, data.size());
         return std::nullopt;
     }
     return data;

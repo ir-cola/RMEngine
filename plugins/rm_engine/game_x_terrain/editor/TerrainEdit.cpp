@@ -96,6 +96,10 @@ AssetRef CreateTerrainFile(editor::SoftwareHost& host, std::string name) {
         file = dir / PathFromUtf8(n == 1 ? name + terrain::kTerrainExtension : std::format("{} {}{}", name, n, terrain::kTerrainExtension));
         if (!fs::exists(file, ec)) break;
     }
+    if (fs::exists(file, ec)) {  // (999 まで全部ある: 最後の候補を上書きして、前からある地形を消さない。2026-12-04)
+        log::Error("地形を作れません: 「{}」という名前の地形が多すぎます (名前を変えるか、使わない地形を消してください)", name);
+        return {};
+    }
     std::string err;
     if (!platform::WriteFileAtomic(file, NewTerrainBytes(), &err)) {
         log::Error("地形を作れません ({}): {}", PathToUtf8(file), err);

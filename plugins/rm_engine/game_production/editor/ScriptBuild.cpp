@@ -41,7 +41,9 @@ std::string Dir(const fs::path& p) {
 }
 
 bool IsScriptFile(const fs::path& p) {
-    const std::wstring e = p.extension().native();
+    // 大文字の拡張子 (Foo.CPP) も MSBuild はビルドする: 見張りも同じに数える (2026-12-04)。
+    std::wstring e = p.extension().native();
+    for (wchar_t& ch : e) ch = static_cast<wchar_t>(std::towlower(ch));
     return e == L".h" || e == L".cpp" || e == L".hpp" || e == L".inl";
 }
 
@@ -390,6 +392,10 @@ ScriptBuildResult BuildScripts(const ScriptBuildRequest& r) {
         fs::remove(outFolder / L"Scripts.pdb", e0);
         cmd += L" -p:RmForExport=true" + folderArg("-p:IntDir=", folder / L"ObjExport");
     }
+    // 前のビルドのログを先に消す: MSBuild を始められなかったときに、古いエラーを今回のものとして
+    // 出さない (2026-12-04)。
+    std::error_code old;
+    fs::remove(log, old);
     const int code = Run(cmd, folder, nullptr);
     const std::string text = ReadText(log);
     res.errors = ErrorLines(text);

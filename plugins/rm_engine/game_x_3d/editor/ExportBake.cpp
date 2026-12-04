@@ -27,6 +27,7 @@
 #include <chrono>
 #include <format>
 #include <map>
+#include <set>
 #include <thread>
 #include <tuple>
 
@@ -124,6 +125,9 @@ BakeResult Bake(const game_production::ExportAsset& a, game_production::ExportBa
     std::map<std::tuple<int, int, bool>, std::pair<std::string, space3d::TextureSampling>> made;  // (画像, 使い道, srgb) -> そのパスと読み方
     std::vector<space3d::BakedPictures> pictures(mesh->materials.size());
     int fromCache = 0, total = 0;
+    // 焼けなかった絵 (壊れている・Assets の外)。書き出しは続けるが、黙って絵なしにしない (2026-12-04)。
+    std::set<std::tuple<int, int, bool>> unreadable;
+    std::string unreadableWhy;  // (最初の 1 つの理由)
     for (size_t m = 0; m < mesh->materials.size(); ++m) {
         const auto slots = space3d::PictureSlots(mesh->materials[m]);
         for (size_t slot = 0; slot < slots.size(); ++slot) {
@@ -143,7 +147,10 @@ BakeResult Bake(const game_production::ExportAsset& a, game_production::ExportBa
                 s.image = ps.image;
             } else {
                 s.file = space3d::RelatedFile(a.file, img.file, assets);
-                if (s.file.empty()) continue;  // プロジェクトの Assets/ の外: それなしで描く (エディターと同じ)
+                if (s.file.empty()) {  // プロジェクトの Assets/ の外: それなしで描く (エディターと同じ)
+                    unreadable.insert(key);
+                    continue;
+                }
             }
             s.use = ps.use;
             s.srgb = ps.srgb;
@@ -153,7 +160,10 @@ BakeResult Bake(const game_production::ExportAsset& a, game_production::ExportBa
             space3d::TextureSampling sampling;
             std::string pwhy;
             const auto pixels = MakePicture(decoder, s, &cached, &pwhy, &sampling);
-            if (!pixels) continue;  // それなしで描く (エディターと同じ)
+            if (!pixels) {  // それなしで描く (エディターと同じ)
+                if (unreadable.insert(key).second && unreadableWhy.empty()) unreadableWhy = pwhy;
+                continue;
+            }
             const std::string path = std::format("Baked/{}/{}.dds", a.id, made.size());
             out.files.push_back({path, DdsText(*pixels)});
             made[key] = {path, sampling};
@@ -189,8 +199,13 @@ BakeResult Bake(const game_production::ExportAsset& a, game_production::ExportBa
     }
     out.path = "Baked/" + a.id + ".rmmesh";
     out.files.insert(out.files.begin(), {out.path, space3d::WriteBakedMesh(*mesh, pictures)});
-    out.note = std::format("モデルを焼きました: {} (三角形 {}・材質 {}・絵 {}、うちキャッシュから {}{})", a.rel, mesh->indices.size() / 3,
-                           mesh->materials.size(), total, fromCache, clipNote);
+    std::string pictureNote;
+    if (!unreadable.empty()) {
+        pictureNote = std::format("・読めない絵 {}", unreadable.size());
+        if (!unreadableWhy.empty()) pictureNote += std::format(" ({})", unreadableWhy);
+    }
+    out.note = std::format("モデルを焼きました: {} (三角形 {}・材質 {}・絵 {}、うちキャッシュから {}{}{})", a.rel, mesh->indices.size() / 3,
+                           mesh->materials.size(), total, fromCache, pictureNote, clipNote);
     return BakeResult::Done;
 }
 

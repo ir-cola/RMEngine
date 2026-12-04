@@ -30,8 +30,20 @@ if ($code -ne 0) {
 Write-Host "BUILD OK ($Config)"
 
 if (-not $NoTest) {
-    & (Join-Path $root "build\bin\x64\$Config\RMTests.exe")
-    $code = $LASTEXITCODE
+    # テストの exe を起こせなかったとき (無い・握られている・ウイルス対策に止められた) は失敗にする。前は
+    # $LASTEXITCODE が直前の MSBuild の 0 のままで、テストを 1 つも走らせずに「成功」で進んだ (2026-12-04)。
+    $tests = Join-Path $root "build\bin\x64\$Config\RMTests.exe"
+    if (-not (Test-Path $tests)) {
+        Write-Host "TESTS FAILED (RMTests.exe was not built: $tests)"
+        exit 3
+    }
+    $code = 3
+    try {
+        & $tests
+        $code = $LASTEXITCODE
+    } catch {
+        Write-Host "TESTS FAILED (RMTests.exe could not start: $_)"
+    }
     if ($code -ne 0) {
         Write-Host "TESTS FAILED (exit $code)"
         exit $code

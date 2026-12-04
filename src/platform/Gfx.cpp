@@ -215,6 +215,9 @@ void SwapTarget::Resize(UINT width, UINT height) {
     const HRESULT hr = swap_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
     if (FAILED(hr)) {
         log::Error("スワップチェーンの大きさを変えられませんでした (0x{:08X})", static_cast<uint32_t>(hr));
+        // 描画先を外したままにしない: 前の大きさのバッファーへつなぎ直す (つなげなければ、描いても
+        // 何も出ないだけ。デバイスを失っていたときは Present が知らせる)。
+        CreateTargetBitmap();
         return;
     }
     width_ = width;

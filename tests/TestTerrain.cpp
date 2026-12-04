@@ -256,6 +256,8 @@ RM_TEST(Terrain_BakedRoundTripSkipsUnknownChunks) {
     TerrainData half = t;
     half.chunks.pop_back();
     CHECK(!ReadBakedTerrain(WriteBakedTerrain(half), &err));
+    // TERR が 2 つ (頭の 12 バイトの後ろをもう一度つなぐ): 2 つ目で大きさを変えさせない。
+    CHECK(!ReadBakedTerrain(baked + baked.substr(12), &err) && err.find("TERR が 2 つ") != std::string::npos);
 }
 
 RM_TEST(Terrain_QuantizeClampsToTheRange) {

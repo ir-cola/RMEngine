@@ -490,6 +490,13 @@ struct PhysicsWorld::Impl {
         bool seen = false;
     };
     std::map<std::pair<int, uint64_t>, StaticRec> statics;
+    // 形を作れなかった区画 (同じ鍵): 版か大きさが変わるまで試し直さない (2026-12-04: statics に入らないので、
+    // 固定ステップごとに作り直しを試み、そのたびに警告を出していた。全部が穴の区画も毎回高さを詰め直していた)。
+    struct StaticFailed {
+        uint64_t version = 0, scale = 0;
+        bool seen = false;
+    };
+    std::map<std::pair<int, uint64_t>, StaticFailed> staticsFailed;
     std::vector<std::unique_ptr<StaticShapeSource>> sources;
     bool sourcesMade = false;
     std::vector<StaticContact> reports;  // このステップの知らせ
@@ -903,6 +910,7 @@ struct PhysicsWorld::Impl {
         }
         if (sources.empty() && statics.empty()) return;
         for (auto& [k, s] : statics) s.seen = false;
+        for (auto& [k, f] : staticsFailed) f.seen = false;
         std::vector<StaticOwner> owners;
         for (const auto& src : sources) src->Collect(scene, assets, owners);
         JPH::BodyInterface& bi = system.GetBodyInterface();
@@ -925,8 +933,16 @@ struct PhysicsWorld::Impl {
                     it = statics.end();
                 }
                 if (it == statics.end()) {
+                    if (const auto failed = staticsFailed.find(key);
+                        failed != staticsFailed.end() && failed->second.version == piece.version && failed->second.scale == scale) {
+                        failed->second.seen = true;
+                        continue;  // (前に作れなかったのと同じ中身)
+                    }
                     JPH::RefConst<JPH::Shape> shape = StaticShapeOf(*piece.geometry, pose.scale);
-                    if (!shape) continue;
+                    if (!shape) {
+                        staticsFailed[key] = StaticFailed{piece.version, scale, true};
+                        continue;
+                    }
                     JPH::BodyCreationSettings s(shape, J(pose.position), turn, JPH::EMotionType::Static, Layer::kStatic);
                     s.mUserData = static_cast<JPH::uint64>(o.entity);
                     s.mFriction = piece.geometry->friction;
@@ -968,6 +984,7 @@ struct PhysicsWorld::Impl {
             if (!it->second.seen) RemoveStatic(it);
             it = next;
         }
+        std::erase_if(staticsFailed, [](const auto& kv) { return !kv.second.seen; });
         if (!toldStatics && !statics.empty()) log::Info("物理: ほかのプラグインの動かない形を {} 個作りました (タイルの区画・地形の区画など)", statics.size());
         toldStatics = toldStatics || !statics.empty();
     }

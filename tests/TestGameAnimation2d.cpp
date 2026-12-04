@@ -187,6 +187,17 @@ RM_TEST(SpriteAnim_NoRulesPauseAndTime) {
     // 別のエンティティに写った部品は、新しい再生。
     SpriteAnimator b = a;
     CHECK(&RunOf(b, 2) != a.run.get());
+    // 「1 秒のコマ数」が 0 の止め絵 (長さ 0) は、1 回のクリップでも「終わった」にならない (ended のルールがすぐ抜けない)。
+    auto stills = std::make_shared<FrameClipSet>();
+    stills->columns = 4;
+    stills->rows = 2;
+    stills->clips = {Clip("still", {3}, 0, false)};
+    SpriteAnimator still;
+    still.clip = "still";
+    SpriteAnimatorRun& stillRun = RunOf(still, 3);
+    BindSet(stillRun, stills);
+    StepSprite(stillRun, still, 0.5f, fired);
+    CHECK(!Looping(stillRun, still) && Duration(stillRun) == 0 && !Ended(stillRun, still));
 }
 
 RM_TEST(SpriteAnim_SystemWritesSprite) {

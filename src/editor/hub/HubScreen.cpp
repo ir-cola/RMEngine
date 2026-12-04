@@ -1076,6 +1076,7 @@ void HubScreen::DrawPluginPrompt(ui::Context& c) {
             if (w::Button(c, "pp.cancel", left, Tr(L"やめる")) || esc) {
                 modal_ = Modal::NewProject;
             } else if (w::Button(c, "pp.install", right, Tr(L"インストールして作成"), w::ButtonKind::Primary) || enter) {
+                close();  // (先に閉じる: Enter の連打で 2 回積まない。失敗したら MakeNewProject / ShowError が出し直す)
                 Defer([this, ids = pr.toInstall] {
                     std::string err;
                     if (app_.InstallPlugins(ids, &err)) {

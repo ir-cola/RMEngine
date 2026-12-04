@@ -3,6 +3,108 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.87",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 確認で見つけた細かい不具合 約 70 件 (落ちる・固まる・増え続ける・黙って失敗する、の類)",
+          "en": "Fixed: about 70 small defects found in review (crashes, hangs, slow leaks and silent failures)"
+        },
+        {
+          "ja": "直した: 歩いている最中にルートモーションを「動かす」から替えると、キャラクターが最後の速さのまま滑り続けました",
+          "en": "Fixed: switching root motion away from \"Move\" while walking left the character sliding at its last speed"
+        },
+        {
+          "ja": "直した: 「1 秒のコマ数」が 0 の止め絵のスプライトアニメーションが、最初のフレームで「終わった」になっていました",
+          "en": "Fixed: a still sprite animation (0 frames per second) counted as \"ended\" on its first frame"
+        },
+        {
+          "ja": "直した: ギズモを引いたまま Play を始めると、Play 中も編集のシーンを書き換え続けました (ドラッグを取り消します)",
+          "en": "Fixed: starting Play while dragging a gizmo kept editing the scene during Play (the drag is now cancelled)"
+        },
+        {
+          "ja": "直した: 一時停止のコマ送りのたびに、止める前のクリックがゲームの UI にもう一度届いていました",
+          "en": "Fixed: each frame step while paused delivered the click from before the pause to the game UI again"
+        },
+        {
+          "ja": "直した: Assets/Scenes がまだ無いプロジェクトで、シーンの複製が失敗していました",
+          "en": "Fixed: duplicating a scene failed in a project that had no Assets/Scenes folder yet"
+        },
+        {
+          "ja": "直した: スクリプトのビルドを始められなかったとき、前のビルドのエラーが今回のものとして出ていました。大文字の拡張子 (.CPP) のスクリプトも見張ります",
+          "en": "Fixed: when a script build could not start, the previous build's errors were shown as this one's. Scripts with upper-case extensions (.CPP) are watched too"
+        },
+        {
+          "ja": "直した: ブレンドツリーの点を枠の端まで引いて離すと、離したことにならないことがありました",
+          "en": "Fixed: dragging a blend tree point to the edge and releasing could fail to count as a release"
+        },
+        {
+          "ja": "直した: ツリーで上下キーと左右キーを同じフレームに押すと、動く前の行が開閉していました",
+          "en": "Fixed: pressing up/down and left/right in the same frame in a tree expanded or collapsed the row from before the move"
+        },
+        {
+          "ja": "直した: 切り離したパネルで文字を打っている最中に、自動保存が走っていました",
+          "en": "Fixed: autosave could run while you were typing in a detached panel"
+        },
+        {
+          "ja": "直した: 保存に失敗して閉じなかったあとも、Windows に「終了を妨げています」と言い続けていました",
+          "en": "Fixed: after a failed save kept the editor open, it kept telling Windows it was blocking shutdown"
+        },
+        {
+          "ja": "直した: 落ちたときの記録を書けない落ち方 (メモリの管理の中) で、プロセスが終わらずに固まっていました (30 秒であきらめて終わります)",
+          "en": "Fixed: a crash inside the heap could hang forever while writing the crash report (it now gives up after 30 seconds)"
+        },
+        {
+          "ja": "直した: アセットのフォルダを最後まで読めなかったとき、「調べています」が出たままでした",
+          "en": "Fixed: when the asset folder could not be read to the end, \"Looking…\" stayed on screen"
+        },
+        {
+          "ja": "直した: 手元のフォルダーのプラグイン一覧で、「/」で始まる zip の場所が見つかりませんでした",
+          "en": "Fixed: in a plugin index in a local folder, a zip location starting with \"/\" was not found"
+        },
+        {
+          "ja": "変えた: ナビの経路の確認で、始めも終わりもナビメッシュの上なのに道が無いときは「道を探せませんでした」と出ます (前は「始めがナビメッシュの外です」)",
+          "en": "Changed: in the navigation path check, when both ends are on the navmesh but no path exists it says \"Could not find a path\" (it used to say the start was off the navmesh)"
+        },
+        {
+          "ja": "変えた: スクリプトから風の強さを 40 より大きくしても、インスペクターと同じ 40 までになります",
+          "en": "Changed: wind strength set from a script is capped at 40, the same as the inspector"
+        },
+        {
+          "ja": "直した: 点が足りない「自分で描く」当たりのタイルが、マス目のナビでだけ壁になっていました",
+          "en": "Fixed: a tile whose custom collision shape has too few points was a wall for grid navigation only"
+        },
+        {
+          "ja": "直した: 外のファイルに区画を出したタイルマップで、ゲームを更新したあと古いセーブを読むと、区画の一覧が古いものに戻っていました",
+          "en": "Fixed: for a tilemap with chunks in external files, loading an old save after a game update brought back the old chunk list"
+        },
+        {
+          "ja": "直した: 同じ名前の地形や「状態とルール」のファイルが 999 個あると、最後の 1 つを上書きしていました (エラーを出して作りません)",
+          "en": "Fixed: with 999 terrain or state-and-rule files of the same name, the last one was overwritten (it now reports an error instead)"
+        },
+        {
+          "ja": "直した: 作っては消すパーティクルや UI のトゥイーンの記録が、Play の間に増え続けていました",
+          "en": "Fixed: records for particles and UI tweens that are created and destroyed kept growing during Play"
+        },
+        {
+          "ja": "直した: 形を作れない地形やタイルの区画で、物理が毎ステップ作り直しを試みて警告を出し続けていました",
+          "en": "Fixed: for a terrain or tile chunk whose shape could not be built, physics retried and warned every step"
+        },
+        {
+          "ja": "直した: モデルの書き出しで読めない絵があっても、何も言わずに絵なしで焼いていました (ログに数と理由を出します)",
+          "en": "Fixed: exporting a model with an unreadable picture baked it without the picture silently (the log now shows the count and reason)"
+        },
+        {
+          "ja": "直した: 壊れた .rmnav・.rmmesh・焼いた地形・アニメーションの式で、範囲の外を読んだり落ちたりする所を塞ぎました",
+          "en": "Fixed: closed out-of-range reads and crashes on damaged .rmnav, .rmmesh, baked terrain files and animation expressions"
+        },
+        {
+          "ja": "直した: ビルドと検査の道具 (テストを起こせなくても成功になる、名前の合わないテストの絞り込みが成功になる、山かっこの include が層の検査を通り抜ける、など)",
+          "en": "Fixed: build and check tools (a test exe that failed to start counted as success, a test filter matching nothing counted as success, angle-bracket includes slipped past the layer check, and more)"
+        }
+      ]
+    },
+    {
       "version": "0.0.86",
       "date": "2026-12-04",
       "items": [

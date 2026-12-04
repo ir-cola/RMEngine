@@ -88,7 +88,9 @@ foreach ($authorDir in Get-ChildItem (Join-Path $Root 'plugins') -Directory) {
         $rt = Join-Path $pluginDir.FullName 'runtime'
         if (Test-Path $rt) {
             foreach ($f in Get-ChildItem $rt -Recurse -Filter *.cpp) {
-                if ([IO.File]::ReadAllText($f.FullName, $utf8) -match 'RM_RUNTIME_ENTRY\(') { $entry = $true; break }
+                # 行の頭に書いたものだけ (コメントや文字列の中のマクロ名で entry ありにしない: 書き出しの生成 main が
+                # 無い入口を呼んでリンクエラーになる)。
+                if ([IO.File]::ReadAllText($f.FullName, $utf8) -match '(?m)^[ \t]*RM_RUNTIME_ENTRY\(') { $entry = $true; break }
             }
         }
         $licenses = @()

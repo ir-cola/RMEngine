@@ -70,6 +70,10 @@ RM_TEST(TilemapChunkOfAndIndexInChunk) {
     CHECK((ChunkOf({-1, -1}) == Cell{-1, -1}) && (ChunkOf({-32, -33}) == Cell{-1, -2}));
     CHECK(IndexInChunk({0, 0}) == 0 && IndexInChunk({1, 0}) == 1 && IndexInChunk({0, 1}) == 32);  // (下の行から、左から右へ)
     CHECK(IndexInChunk({-1, -1}) == 1023 && IndexInChunk({-32, -32}) == 0);
+    // int の端 (スクリプトが渡せる): あふれずに、番号は区画の中。
+    constexpr int kLow = -2147483647 - 1, kHigh = 2147483647;
+    CHECK(FloorDiv(kLow, 32) == -67108864 && FloorDiv(kLow + 1, 32) == -67108864 && FloorDiv(kHigh, 32) == 67108863 && FloorDiv(-33, 32) == -2);
+    CHECK(IndexInChunk({kLow, kLow}) == 0 && IndexInChunk({kLow + 31, 0}) == 31 && IndexInChunk({kHigh, kHigh}) == 1023);
     for (const Cell c : {Cell{5, 7}, Cell{-1, -40}, Cell{100, -3}}) CHECK((CellOfIndex(ChunkOf(c), IndexInChunk(c)) == c));
 }
 

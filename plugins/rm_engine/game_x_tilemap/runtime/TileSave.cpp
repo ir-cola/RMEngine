@@ -17,11 +17,16 @@ using game_production::SceneEntity;
 
 std::string ChunkKey(int x, int y) { return std::format("{},{}", x, y); }
 
+// 区画の欄を除く。外のファイルの区画の一覧 (external) も: セーブに入れると、ゲームを更新した後に古いセーブを読んだとき
+// 一覧が古い指紋に戻り、区画の出し入れ (RunTileStream の「指紋が同じなら手放す」) が効かなくなる (2026-12-04)。
+void StripChunks(json::Value& v) {
+    for (const char* key : {"chunks", "chunk", "external", "externalFolder"}) v.Erase(key);
+}
+
 // 層の欄 (区画は除く)。
 json::Value Fields(const TileLayer& layer) {
     json::Value v = reflect::Save(layer, nullptr);
-    v.Erase("chunks");
-    v.Erase("chunk");
+    StripChunks(v);
     return v;
 }
 
@@ -107,7 +112,9 @@ void Apply(Scene& scene, const json::Value& data, std::vector<std::string>& warn
         auto& layer = *static_cast<TileLayer*>(c->value.Get());
         if (fields && fields->IsObject()) {
             reflect::Warnings more;
-            reflect::Load(layer, *fields, nullptr, &more);  // (区画の欄は無いので、そのまま)
+            json::Value plain = *fields;
+            StripChunks(plain);  // (前の版のセーブには external が入っている)
+            reflect::Load(layer, plain, nullptr, &more);  // (区画の欄は無いので、そのまま)
             for (const auto& w : more) warnings.push_back(w);
         }
         for (const json::Value& ch : rec.Get("chunks").Items()) {

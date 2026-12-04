@@ -145,6 +145,8 @@ void Prune(const fs::path& folder) {
 CrashHandlerOptions* g_options = nullptr;  // (終わりまで持つ: 落ちるのは静的な物の後始末の中でもある)
 std::mutex g_dialogMutex;
 volatile LONG g_handling = 0;
+volatile LONG g_written = 0;           // 記録を書き終えた (残りはダイアログだけ)
+constexpr DWORD kWriteWaitMs = 30000;  // 記録を書くのを待つ上限
 
 struct Report {
     EXCEPTION_POINTERS* pointers;
@@ -166,6 +168,7 @@ DWORD WINAPI WriteThread(void* p) {
         const std::lock_guard lock(g_dialogMutex);
         dialog = g_options->dialog;
     }
+    InterlockedExchange(&g_written, 1);
     if (!dialog.empty()) {
         if (const size_t at = dialog.find(L"{}"); at != std::wstring::npos) dialog.replace(at, 2, report.native());
         MessageBoxW(nullptr, dialog.c_str(), g_options->product.c_str(), MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND);
@@ -187,7 +190,13 @@ void Handle(EXCEPTION_POINTERS* p, unsigned long code) {
     }
     HANDLE thread = CreateThread(nullptr, 0, &WriteThread, &report, 0, nullptr);
     if (thread) {
-        WaitForSingleObject(thread, INFINITE);
+        // 記録を書くのは上限つきで待つ: ヒープの中で落ちたときは、このスレッドがヒープのロックを持った
+        // ままなので、書く側 (確保をする) が永久に止まる - そのときは記録をあきらめて終わる
+        // (2026-12-04: プロセスが終わらずに固まっていた)。ダイアログは、閉じるまで待つ。
+        if (WaitForSingleObject(thread, kWriteWaitMs) == WAIT_TIMEOUT) {
+            if (InterlockedCompareExchange(&g_written, 0, 0) == 0) TerminateProcess(GetCurrentProcess(), 3);
+            WaitForSingleObject(thread, INFINITE);
+        }
         CloseHandle(thread);
     }
 }

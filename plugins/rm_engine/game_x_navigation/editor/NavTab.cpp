@@ -122,6 +122,7 @@ std::wstring PathText(const navigation::NavPath& p) {
         case navigation::NavPath::Status::Partial: return TrF(L"行き先まで行けません: 一番近い所まで {:.1f} m", p.length);
         case navigation::NavPath::Status::StartOff: return Tr(L"始めがナビメッシュの外です");
         case navigation::NavPath::Status::EndOff: return Tr(L"終わりがナビメッシュの外です");
+        case navigation::NavPath::Status::NotFound: return Tr(L"道を探せませんでした");
         default: return Tr(L"ナビメッシュがありません (先に焼いてください)");
     }
 }

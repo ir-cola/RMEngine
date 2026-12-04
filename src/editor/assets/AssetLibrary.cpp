@@ -144,7 +144,11 @@ void AssetLibrary::Refresh() {
         asset::Plan plan = asset::Look(root, previous, &box->cache, stop, &stopped, &problem);
         if (!problem.empty()) {
             // フォルダー全体ではない: id はそのまま (フォルダーが変わるとまた調べる)。
-            post([problem] { log::Warn("アセットのフォルダを最後まで読めませんでした (今のままにします): {}", problem); });
+            // (`this` は post の中でだけ使う。「調べています」は下ろす - 2026-12-04: 次にフォルダーが変わるまで出たままだった)
+            post([this, number, problem] {
+                if (looks_.Current(number)) looking_ = false;
+                log::Warn("アセットのフォルダを最後まで読めませんでした (今のままにします): {}", problem);
+            });
             return;
         }
         if (stopped) return;

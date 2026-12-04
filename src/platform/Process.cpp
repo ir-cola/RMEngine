@@ -3,6 +3,7 @@
 #include "platform/Shell.h"
 #include "platform/Win.h"
 
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -113,10 +114,12 @@ ProcessResult RunProcess(const std::wstring& commandLine, const std::filesystem:
     r.started = true;
     // 出力は専用のスレッドで読む。パイプを持ったまま残っているプロセス (バックグラウンドの子) が
     // これを待たせ続けないように: パイプは、下でジョブを閉じたときに閉じる。
-    std::thread reader([&r, readPipe] {
+    std::atomic<bool> readerDone{false};
+    std::thread reader([&r, &readerDone, readPipe] {
         char buf[4096];
         DWORD got = 0;
         while (ReadFile(readPipe, buf, sizeof(buf), &got, nullptr) && got > 0) r.output.append(buf, got);
+        readerDone = true;
     });
     WaitForSingleObject(pi.hProcess, INFINITE);
     GetExitCodeProcess(pi.hProcess, &r.exitCode);
@@ -124,7 +127,13 @@ ProcessResult RunProcess(const std::wstring& commandLine, const std::filesystem:
         TerminateJobObject(job, 1);  // 残っているものは今終わる
         CloseHandle(job);
     } else {
-        CancelIoEx(readPipe, nullptr);  // (ジョブが無い: 残ったものがパイプを持ち続ける - とにかく読むのをやめる)
+        // (ジョブが無い: 残ったものがパイプを持ち続ける - とにかく読むのをやめる)
+        // 読み手が ReadFile と ReadFile の間に居ると 1 回の取り消しは空振りする: 終わるまで繰り返す
+        // (2026-12-04: 空振りすると下の join が戻らなかった)。
+        while (!readerDone) {
+            CancelIoEx(readPipe, nullptr);
+            Sleep(10);
+        }
     }
     reader.join();
     CloseHandle(readPipe);

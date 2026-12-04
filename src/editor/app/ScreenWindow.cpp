@@ -289,13 +289,14 @@ void ScreenWindow::RunFrame() {
     static const uint32_t kMain = profile::Intern("エディター", profile::Category::Editor);
     static const uint32_t kOther = profile::Intern("別のウィンドウ", profile::Category::Editor);
     std::optional<profile::Scope> drawing(std::in_place, role == ProfileRole::Main ? kMain : kOther);
-    ID2D1DeviceContext* dc = target_.Context();
+    // (参照を持つ: OnFrame の中で画面が閉じて target_ が空になっても、下の EndDraw まで生きている)
+    const Microsoft::WRL::ComPtr<ID2D1DeviceContext> dc = target_.Context();
     const float scale = window_.Scale();
     const float w = target_.Width() / scale;
     const float h = target_.Height() / scale;
 
     dc->BeginDraw();
-    painter_.Begin(dc);
+    painter_.Begin(dc.Get());
     // このフレームの入力はここで取り、1 フレームだけ生きる物 (押した、ホイール、打ったキー) は
     // ウィンドウ自身の記録からすぐ消す。フレームを描いている間に届いたメッセージ (その中の呼び出しが
     // メッセージキューを回すことがある) は次のフレームで数える。見られないまま、このフレームと

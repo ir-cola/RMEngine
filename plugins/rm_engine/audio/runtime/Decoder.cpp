@@ -167,6 +167,13 @@ public:
         while (done < n) {
             if (at_ < left_.size()) {
                 const size_t take = std::min((left_.size() - at_) / ch, n - done);
+                if (take == 0) {
+                    // 残りがチャンネル数に足りない (サンプルの数がチャンネル数の倍数でなかった): 捨てて次のサンプルへ
+                    // (2026-12-04: そのまま continue していて、音のスレッドがここを回り続ける形だった)。
+                    left_.clear();
+                    at_ = 0;
+                    continue;
+                }
                 std::memcpy(out + done * ch, left_.data() + at_, take * ch * sizeof(float));
                 at_ += take * ch;
                 done += take;

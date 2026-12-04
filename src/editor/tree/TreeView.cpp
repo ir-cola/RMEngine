@@ -210,7 +210,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
 
     // --- キーボード (最後のクリックがこのツリーで、どのテキストフィールドもキーを持っていないとき) ---
     if (st.hasKeys && c.Focused() == 0 && st.renaming == 0 && !st.dragging && c.InputEnabled() && !in.keys.empty()) {
-        const size_t fr = RowOf(items, rows, st.sel.focus);
+        size_t fr = RowOf(items, rows, st.sel.focus);
         auto moveTo = [&](size_t r, bool extend) {
             if (r >= rows.size()) return;
             const ItemId id = items[rows[r].item].id;
@@ -230,6 +230,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
             if (c.KeyPressed(ui::Key::End) || c.KeyPressed(ui::Key::End, false, true)) moveTo(rows.size() - 1, shift);
             if (c.KeyPressed(ui::Key::A, true)) SelectAll(st.sel, items, rows);
         }
+        fr = RowOf(items, rows, st.sel.focus);  // (同じフレームの上下キーで動いたあとの行で、左右キーを見る)
         if (fr != npos && st.filter.empty()) {
             const Row& row = rows[fr];
             const Item& it = items[row.item];

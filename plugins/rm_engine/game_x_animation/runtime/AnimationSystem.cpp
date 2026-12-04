@@ -111,11 +111,9 @@ void MatchSpeed(game_production::SystemContext& ctx, const SceneEntity& e, const
 void ApplyRootMotion(game_production::SystemContext& ctx, SceneEntity& e, const Animator& a, AnimatorRun& run) {
     run.rootWorld = space3d::TransformDirection(game_x_3d::WorldMatrixOf(ctx.scene, e.data.id), run.root.move);
     run.rootDt = ctx.dt;
-    if (a.rootMotion != RootMotionUse::Move) {
-        run.rootMoved = false;
-        return;
-    }
-    const bool active = run.rootActive;
+    // 「動かす」でなくなったフレームも、止まったフレームと同じに扱う: 行き先に 0 を 1 度渡す (2026-12-04: 渡さずに
+    // 戻っていたので、歩いている最中に「その場で」へ替えると、キャラクターが最後の速さのまま滑り続けた)。
+    const bool active = a.rootMotion == RootMotionUse::Move && run.rootActive;
     if (!active && !run.rootMoved) return;
     // 行き先に尋ねる (止まったフレームは 0 で 1 度だけ)。
     bool taken = false;

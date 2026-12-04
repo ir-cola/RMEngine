@@ -143,10 +143,13 @@ bool TextEdit::InsertRaw(std::wstring_view s) {
     }
     bool changed = DeleteSelection();
     const size_t room = text_.size() < maxLength_ ? maxLength_ - text_.size() : 0;
-    if (clean.size() > room) {
+    // 上限でペアを割らない。ペアの前半と後半が別々の呼び出しで届くこともある (WM_CHAR 2 つ): 前半で
+    // ちょうど一杯になるなら前半も入れず、前半の無い後半も入れない (2026-12-04: 前半だけが残っていた)。
+    if (clean.size() >= room) {
         clean.resize(room);
         if (!clean.empty() && IsHigh(clean.back())) clean.pop_back();
     }
+    if (!clean.empty() && IsLow(clean.front()) && (caret_ == 0 || !IsHigh(text_[caret_ - 1]))) clean.erase(clean.begin());
     if (clean.empty()) return changed;
     text_.insert(caret_, clean);
     caret_ += clean.size();

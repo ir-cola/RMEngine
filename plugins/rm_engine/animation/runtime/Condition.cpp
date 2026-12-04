@@ -123,8 +123,16 @@ private:
         ++pos_;
         return true;
     }
+    // 木の深さの上限 (2026-12-04: 上限が無く、壊れた .rmanim の式に「(」「!」や「1 + 1 + …」が数千個並ぶと、
+    // ここ (かっこ・!) か Eval (左に深い木) の再帰でスタックがあふれた)。人が書く式は 10 にも届かない。
+    static constexpr int kMaxNesting = 64;  // かっこ・関数・! と単項の - の重なり (1 つで再帰が 8 段ほど)
+    static constexpr int kMaxDepth = 256;   // 木の深さ (「a && b && …」のつながりも 1 つずつ深くなる)
+    int DepthOf(int node) const { return node >= 0 && static_cast<size_t>(node) < depth_.size() ? depth_[static_cast<size_t>(node)] : 0; }
     int Add(Condition::Node n) {
+        const int depth = 1 + std::max(DepthOf(n.a), DepthOf(n.b));
+        if (depth > kMaxDepth) Fail(Peek().at, "式が深すぎます (短く分けてください)");
         c_.nodes_.push_back(n);
+        depth_.push_back(depth);
         return static_cast<int>(c_.nodes_.size()) - 1;
     }
     int Binary(Condition::Op op, int a, int b) { return Add({op, 0, -1, a, b}); }
@@ -184,9 +192,25 @@ private:
         return a;
     }
     int Unary() {
-        if (Accept(Tok::Not)) return Add({Condition::Op::Not, 0, -1, Unary(), -1});
-        if (Accept(Tok::Minus)) return Add({Condition::Op::Neg, 0, -1, Unary(), -1});
-        return Primary();
+        // (再帰はどれもここを通る: かっこ・関数の中身・! と単項の - の重なり)
+        if (failed_) return -1;
+        if (nesting_ >= kMaxNesting) {
+            Fail(Peek().at, "式が深すぎます (短く分けてください)");
+            return -1;
+        }
+        ++nesting_;
+        int out = -1;
+        if (Accept(Tok::Not)) {
+            const int inner = Unary();
+            out = Add({Condition::Op::Not, 0, -1, inner, -1});
+        } else if (Accept(Tok::Minus)) {
+            const int inner = Unary();
+            out = Add({Condition::Op::Neg, 0, -1, inner, -1});
+        } else {
+            out = Primary();
+        }
+        --nesting_;
+        return out;
     }
     int Primary() {
         if (failed_) return -1;
@@ -245,6 +269,8 @@ private:
     std::vector<Token> toks_;
     size_t pos_ = 0;
     bool failed_ = false;
+    int nesting_ = 0;         // 今いる Unary の重なり
+    std::vector<int> depth_;  // nodes_ と同じ並び: その節の下の木の深さ
 };
 
 Condition Condition::Parse(std::string_view text) {

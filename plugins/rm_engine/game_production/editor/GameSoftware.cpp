@@ -591,7 +591,9 @@ public:
         json::Value openDoc = saved.Save();
         std::vector<SceneDataFile> openData;
         SplitSceneData(openDoc, host_.Registry(), slot_.guid.empty() ? std::string("open") : slot_.guid, openData);
-        ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, SlotNow().path, SceneFileText(openDoc),
+        // (SlotNow は slot_ を書き換える: 引数の中で slot_.guid と並べると、どちらが先か決まっていない。先に取る)
+        const std::string openPath = SlotNow().path;
+        ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, openPath, SceneFileText(openDoc),
                                               [this, &check](const AssetRef& ref) -> std::optional<std::pair<std::string, std::string>> {
                                                   const fs::path file = host_.AssetFile(ref);
                                                   std::string err;
@@ -1701,6 +1703,9 @@ private:
         if (!Running() || !playScene_) return;
         play_ = PlayState::Paused;
         services_.SetPaused(true);
+        // 押下 / 離しは Tick の Playing の枝でしか更新しない: 止まる前のフレームのクリックを、コマ送りの
+        // たびにゲーム UI へもう一度届けない (2026-12-04)。
+        pointerWentDown_ = pointerWentUp_ = false;
         AdvancePlay(1.0 / std::max(1, settings_.targetFps));
         lastTick_ = c.Time();
         host_.Redraw();
@@ -2855,6 +2860,9 @@ private:
                 }
             }
         }
+        // (Assets/Scenes がまだ無いプロジェクトで、保存していないシーンを複製するとき: フォルダを先に作る)
+        std::error_code mk;
+        fs::create_directories(FullPath(to).parent_path(), mk);
         if (!platform::WriteFileAtomic(FullPath(to), *text, &err)) {
             log::Error("シーンの複製 ({}) を書けませんでした: {}", to, err);
             return;

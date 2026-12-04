@@ -750,6 +750,12 @@ private:
                 AbandonGizmo();
                 drag_ = Drag::Cancelled;
             }
+            // ボタンを押したまま Play を始めた (Ctrl+P): ドラッグは編集のシーンを書き続けるので、元に戻して
+            // やめる (Play 中は編集しない - 2026-12-04)。
+            if (drag_ == Drag::Gizmo && host.playing) {
+                CancelGizmo();
+                drag_ = Drag::Cancelled;
+            }
             const bool held = in.down[dragButton_];
             if (!held) {
                 if (drag_ == Drag::Click && std::hypot(in.mouseX - pressX_, in.mouseY - pressY_) < kClickSlop) Pick(r, host);

@@ -58,7 +58,8 @@ void Painter::Begin(ID2D1DeviceContext* dc) {
     clips_.clear();
     shaped_.NextFrame();
     widths_.NextFrame();
-    if (brushOwner_ != dc) {
+    // (ブラシを作れなかったフレームの次は、もう一度作ってみる)
+    if (brushOwner_ != dc || !brush_) {
         brush_.Reset();
         gradients_.clear();  // ブラシはデバイスコンテキストに属する
         grains_.clear();
@@ -80,6 +81,9 @@ void Painter::End() {
 }
 
 ID2D1SolidColorBrush* Painter::Brush(Color c) {
+    // ブラシを作れなかった (デバイスを失った直後・メモリ不足): 呼ぶ側は何も描かない。
+    // 2026-12-04: ここで null を踏んで落ちていた。
+    if (!brush_) return nullptr;
     brush_->SetColor(ToD2D(c));
     return brush_.Get();
 }
@@ -88,27 +92,28 @@ void Painter::Clear(Color c) { dc_->Clear(ToD2D(c)); }
 
 void Painter::FillRect(const Rect& r, Color c) {
     if (r.w <= 0 || r.h <= 0) return;
-    dc_->FillRectangle(ToD2D(r), Brush(c));
+    if (ID2D1Brush* b = Brush(c)) dc_->FillRectangle(ToD2D(r), b);
 }
 
 void Painter::FillRoundRect(const Rect& r, float radius, Color c) {
     if (r.w <= 0 || r.h <= 0) return;
-    dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(r), radius, radius), Brush(c));
+    if (ID2D1Brush* b = Brush(c)) dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(r), radius, radius), b);
 }
 
 void Painter::StrokeRect(const Rect& r, Color c, float width) {
     const float h = width * 0.5f;
-    dc_->DrawRectangle(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), Brush(c), width);
+    if (ID2D1Brush* b = Brush(c)) dc_->DrawRectangle(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), b, width);
 }
 
 void Painter::StrokeRoundRect(const Rect& r, float radius, Color c, float width) {
     const float h = width * 0.5f;
-    dc_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), radius, radius),
-                              Brush(c), width);
+    ID2D1Brush* b = Brush(c);
+    if (!b) return;
+    dc_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), radius, radius), b, width);
 }
 
 void Painter::Line(float x1, float y1, float x2, float y2, Color c, float width) {
-    dc_->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), Brush(c), width);
+    if (ID2D1Brush* b = Brush(c)) dc_->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), b, width);
 }
 
 void Painter::Polyline(std::span<const Vec2> points, Color c, float width) {
@@ -122,11 +127,11 @@ void Painter::Polyline(std::span<const Vec2> points, Color c, float width) {
     for (size_t i = 1; i < points.size(); ++i) sink->AddLine(D2D1::Point2F(points[i].x, points[i].y));
     sink->EndFigure(D2D1_FIGURE_END_OPEN);
     if (FAILED(sink->Close())) return;
-    dc_->DrawGeometry(geo.Get(), Brush(c), width);
+    if (ID2D1Brush* b = Brush(c)) dc_->DrawGeometry(geo.Get(), b, width);
 }
 
 void Painter::FillCircle(float cx, float cy, float radius, Color c) {
-    dc_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), Brush(c));
+    if (ID2D1Brush* b = Brush(c)) dc_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), b);
 }
 
 ID2D1LinearGradientBrush* Painter::Gradient(Color top, Color bottom, float y0, float y1) {
@@ -404,7 +409,7 @@ void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
     if (text.empty() || r.w <= 0 || r.h <= 0) return;
     // (DrawText と同じ: 四角の大きさで並べて、四角で切り取る。並べ方は覚えておく)
     if (IDWriteTextLayout* layout = ShapedText(text, st, r.w, r.h)) {
-        dc_->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout, Brush(st.color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (ID2D1Brush* b = Brush(st.color)) dc_->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 }
 
@@ -443,7 +448,7 @@ float Painter::RichText(const Rect& r, std::wstring_view text, float size, Color
     if (!layout) return 0.f;
     DWRITE_TEXT_METRICS m{};
     layout->GetMetrics(&m);
-    if (draw) dc_->DrawTextLayout({r.x, r.y}, layout.Get(), Brush(color), D2D1_DRAW_TEXT_OPTIONS_NONE);
+    if (ID2D1Brush* b = draw ? Brush(color) : nullptr) dc_->DrawTextLayout({r.x, r.y}, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
     return m.height;
 }
 

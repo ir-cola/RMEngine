@@ -1096,6 +1096,10 @@ private:
             file = dir / ((n == 1 ? base : std::format(L"{} {}", base, n)) + Utf8ToWide(animation::kControllerExtension));
             if (!fs::exists(file, ec)) break;
         }
+        if (fs::exists(file, ec)) {  // (999 まで全部ある: 最後の候補を上書きして、前からあるファイルを消さない。2026-12-04)
+            log::Error("状態とルールのファイルを作れません: 同じ名前のファイルが多すぎます ({})", PathToUtf8(file.wstring()));
+            return;
+        }
         // 見本: speed で 待機 ↔ 動く。クリップはモデルの 1 つ目と 2 つ目 (無ければ空)。
         const std::vector<std::string> clips = ClipNames(host, t.entity);
         AnimController sample;

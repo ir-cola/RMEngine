@@ -788,6 +788,10 @@ RM_TEST(Anim3d_SolveTwoBone) {
     // 届かない: まっすぐ伸ばす (長さは変えない)
     const TwoBonePoints far = SolveTwoBone(a, b, c, {0, -5, 0}, {0, 0, 1});
     CHECK(Near(Dist(far.end, a), Dist(b, a) + Dist(c, b), 1e-3f) && far.end.y < 0);
+    // ほぼ長さ 0 の骨 (補助の骨): 届く範囲の 下 > 上 にならず (Debug の std::clamp が止まらない)、有限の答えを返す
+    const TwoBonePoints tiny = SolveTwoBone(a, {0, 0.5f, 0}, {0, 0.49995f, 0}, {0, 0.2f, 0.3f}, {0, 0, 1});
+    CHECK(std::isfinite(tiny.mid.x + tiny.mid.y + tiny.mid.z + tiny.end.x + tiny.end.y + tiny.end.z));
+    CHECK(Near(Dist(tiny.mid, a), 0.5f, 1e-3f));
 }
 
 RM_TEST(Anim3d_ApplyTwoBoneAndLookAt) {

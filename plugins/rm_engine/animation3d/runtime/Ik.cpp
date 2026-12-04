@@ -71,7 +71,9 @@ TwoBonePoints SolveTwoBone(Vec3 a, Vec3 b, Vec3 c, Vec3 target, Vec3 pole) {
     const float d = Length(toT);
     Vec3 dir = d > kEps ? toT * (1.f / d) : Normalize(c - a);
     if (Length(dir) < kEps) dir = Normalize(b - a);
-    const float reach = std::clamp(d, std::abs(l1 - l2) + 1e-4f, l1 + l2 - 1e-4f);
+    // (短いほうの骨が 1e-4 より短いと 下 > 上 になる: std::clamp は未定義で、Debug では assert で止まる。2026-12-04)
+    const float nearest = std::abs(l1 - l2) + 1e-4f;
+    const float reach = std::clamp(d, nearest, std::max(nearest, l1 + l2 - 1e-4f));
     const float cosA = std::clamp((l1 * l1 + reach * reach - l2 * l2) / (2.f * l1 * reach), -1.f, 1.f);
     const float sinA = std::sqrt(std::max(0.f, 1.f - cosA * cosA));
     // 曲げる向き: pole (無ければ今の中の向き) の、a → 目標の線に直角な成分。

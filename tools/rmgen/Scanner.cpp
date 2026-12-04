@@ -117,6 +117,39 @@ std::vector<Token> Tokenize(std::string_view s, const std::string& file, std::ve
         Token t;
         t.line = line;
         t.col = col;
+        // 生文字列 R"区切り( ... )区切り" (前に L / u / U / u8 が付いてもよい): 中の " や改行では終わらない。前は R を
+        // 名前、続きを普通の文字列として読み、中に " や改行があると RM0007 が出るか、後ろのトークンがずれた (2026-12-04)。
+        // 中身は読まない 1 つのリテラルとして渡す (Tok::Char と同じ扱い: エスケープの決まりが普通の文字列と違うので、
+        // 属性の値には使えないままにする)。
+        {
+            size_t r = i;
+            if (s.substr(r, 2) == "u8") {
+                r += 2;
+            } else if (s[r] == 'L' || s[r] == 'u' || s[r] == 'U') {
+                r += 1;
+            }
+            if (r + 1 < s.size() && s[r] == 'R' && s[r + 1] == '"') {
+                size_t open = r + 2;  // 区切りは 16 文字まで。空白・括弧・\ は入らない
+                while (open < s.size() && open - (r + 2) <= 16 && s[open] != '(' && s[open] != ')' && s[open] != '"' &&
+                       s[open] != '\\' && s[open] != ' ' && s[open] != '\n') {
+                    ++open;
+                }
+                if (open < s.size() && s[open] == '(') {
+                    const std::string close = ")" + std::string(s.substr(r + 2, open - (r + 2))) + "\"";
+                    const size_t at = s.find(close, open + 1);
+                    if (at == std::string_view::npos) {
+                        diags.push_back({file, t.line, t.col, "RM0007", "文字列が閉じていません"});
+                        advance(s.size() - i);
+                    } else {
+                        advance(at + close.size() - i);
+                    }
+                    t.kind = Tok::Char;
+                    t.cond = static_cast<int>(conds.size());
+                    out.push_back(std::move(t));
+                    continue;
+                }
+            }
+        }
         size_t prefix = std::string_view::npos;  // u8"..." / L"..." は普通の文字列として読む
         if (c == '"') {
             prefix = 0;

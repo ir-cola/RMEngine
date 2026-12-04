@@ -159,7 +159,11 @@ void SetTime(SpriteAnimatorRun& run, float seconds) {
 bool Ended(const SpriteAnimatorRun& run, const SpriteAnimator& a) {
     const space2d::FrameClip* c = CurrentClip(run);
     if (!c || !run.started || Looping(run, a)) return false;
-    return Speed(a) < 0 ? run.time <= 0 : run.time >= Duration(run) - 1e-6;
+    // 長さが 0 (「1 秒のコマ数」が 0 の止め絵): 終わりは無い (2026-12-04: 最初のフレームから「終わった」になり、
+    // ended を条件にしたルールが止め絵の状態からすぐ抜けていた)。
+    const float length = Duration(run);
+    if (!(length > 0)) return false;
+    return Speed(a) < 0 ? run.time <= 0 : run.time >= length - 1e-6;
 }
 
 float StateFraction(const SpriteAnimatorRun& run, const SpriteAnimator& a) {

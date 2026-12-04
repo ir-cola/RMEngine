@@ -97,6 +97,8 @@ std::optional<TerrainData> ReadBakedTerrain(std::string_view bytes, std::string*
         if (step == ChunkStep::Broken) return fail("焼いた地形が壊れています (途中で切れています)");
         ByteReader c(body);
         if (tag == "TERR") {
+            // (2 つ目の TERR は大きさを変えてしまい、前の HGHT の区画が古い幅のまま残る: 断る。2026-12-04)
+            if (head) return fail("焼いた地形の TERR が 2 つあります");
             uint32_t cx = 0, cz = 0, layers = 0;
             bool ok = c.Get(t.size.cell) && c.Get(cx) && c.Get(cz) && c.Get(t.size.low) && c.Get(t.size.high) && c.Count(layers, 16);
             t.size.chunksX = static_cast<int>(std::min<uint32_t>(cx, 1u << 16));

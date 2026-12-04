@@ -1,6 +1,7 @@
 #include "base/WorkQueue.h"
 
 #include <algorithm>
+#include <exception>
 
 namespace rm {
 
@@ -42,7 +43,20 @@ bool WorkQueue::RunChunk() {
     }
     const bool was = t_inside;
     t_inside = true;
-    (*fn)(begin, end);
+    try {
+        (*fn)(begin, end);
+    } catch (...) {
+        // 本体が投げた: この区切りは終わったことにし、残りはもう配らない (ParallelFor が、動いている
+        // 区切りの終わりを待ってから投げ直す)。
+        t_inside = was;
+        {
+            std::lock_guard lock(mutex_);
+            finished_ += 1 + (chunks_ - next_);
+            next_ = chunks_;
+            if (finished_ == chunks_) done_.notify_all();
+        }
+        throw;
+    }
     t_inside = was;
     {
         std::lock_guard lock(mutex_);
@@ -71,7 +85,12 @@ void WorkQueue::ParallelFor(size_t n, const std::function<void(size_t, size_t)>&
     if (workers_.empty() || t_inside || n == 1) {
         const bool was = t_inside;
         t_inside = true;
-        fn(0, n);
+        try {
+            fn(0, n);
+        } catch (...) {
+            t_inside = was;
+            throw;
+        }
         t_inside = was;
         return;
     }
@@ -87,11 +106,21 @@ void WorkQueue::ParallelFor(size_t n, const std::function<void(size_t, size_t)>&
         ++generation_;
     }
     wake_.notify_all();
-    while (RunChunk()) {
+    // 呼んだスレッドで本体が投げても、作業スレッドが `fn` (呼んだ側のローカルを指す) を使い終わるまで
+    // ここを抜けない (2026-12-04: そのまま抜けて、巻き戻し中のローカルを参照していた)。
+    std::exception_ptr thrown;
+    try {
+        while (RunChunk()) {
+        }
+    } catch (...) {
+        thrown = std::current_exception();
     }
-    std::unique_lock lock(mutex_);
-    done_.wait(lock, [&] { return finished_ == chunks_; });
-    fn_ = nullptr;  // (遅れて起きた作業スレッドは、区切りが無いのでそのまま待ちに戻る)
+    {
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [&] { return finished_ == chunks_; });
+        fn_ = nullptr;  // (遅れて起きた作業スレッドは、区切りが無いのでそのまま待ちに戻る)
+    }
+    if (thrown) std::rethrow_exception(thrown);
 }
 
 WorkQueue& SharedWorkQueue() {

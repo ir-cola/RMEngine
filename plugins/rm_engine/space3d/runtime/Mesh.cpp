@@ -959,6 +959,8 @@ private:
                 const std::vector<int>& map = meshMorphs_[weightUse[w].second];
                 const Curve& c = weightCurves[w];
                 buf.resize(static_cast<size_t>(c.comps));
+                // 形の重みのトラックも数える (骨のトラックと同じ: 細工したファイルが上限を素通りしていた - 2026-12-04)。
+                if (!budget_.Take(0, uint64_t{clip.frames} * map.size() * sizeof(float), error_)) return false;
                 std::vector<MorphTrack> tracksOf(map.size());
                 for (uint32_t k = 0; k < clip.frames; ++k) {
                     c.Sample(std::min(static_cast<float>(k) / clip.rate, duration), buf.data());

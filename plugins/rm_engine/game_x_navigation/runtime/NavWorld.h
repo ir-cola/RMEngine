@@ -83,6 +83,7 @@ public:
         navigation::AgentView view;
         float remaining = 0;
         bool warnedOff = false;
+        bool warnedType = false;    // 型の合わないナビメッシュを歩いていると知らせた
         const NavMoverInfo* mover = nullptr;  // 動かす道 (null: ナビが Transform を)
         const NavMoverInfo* noted = nullptr;  // 知らせた道
         float yaw = 0;                               // 体の向き (ワールドの Y の角度。度。+Z が 0)

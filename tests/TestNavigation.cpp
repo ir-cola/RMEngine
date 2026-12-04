@@ -94,6 +94,19 @@ RM_TEST(NavBakeFlatFloorIsOneWalkableSurface) {
     const NavPath path = mesh.FindPath({-4, 0, -4}, {4, 0, 4});
     CHECK(path.status == NavPath::Status::Found);
     CHECK(Near(path.length, std::sqrt(2.f) * 8, 0.3f));
+    // 壊れた区画 (途中で切れた: 頭の個数より短い) は読まない (Detour は長さを確かめずに個数どおりに読む)。
+    NavData cut = d;
+    CHECK(!cut.tiles.empty());
+    if (!cut.tiles.empty()) {
+        cut.tiles[0].data.resize(cut.tiles[0].data.size() / 2);
+        NavMesh broken;
+        std::string why;
+        CHECK(!broken.Load(cut, &why) && !why.empty());
+        // 区画の数があふれる頭 (壊れたファイル) でも、区画そのものが正しければ読める。
+        NavData big = d;
+        big.tilesX = big.tilesZ = 2000000000;
+        CHECK(broken.Load(big, &why) && !broken.Empty());
+    }
 }
 
 RM_TEST(NavBakeSteepSlopeIsNotWalkable) {

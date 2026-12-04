@@ -283,6 +283,7 @@ private:
             for (size_t slot = 0; slot < slots.size(); ++slot) {
                 if (slots[slot].image < 0) continue;
                 const size_t image = static_cast<size_t>(slots[slot].image);
+                if (image >= mesh->images.size()) continue;  // (壊れた .rmmesh: 絵の外を指す番号は絵なしに。ExportBake と同じ)
                 if (auto tex = BakedPicture(f, mesh->images[image].file, image < sampling.size() ? sampling[image] : space3d::TextureSampling{}, "モデル")) {
                     space3d::SetPicture(d, slot, std::move(tex));
                     ++pictures;

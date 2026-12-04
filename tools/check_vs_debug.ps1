@@ -12,17 +12,38 @@ $bin = Join-Path $root "build\bin\x64\$Config"
 $engine = Join-Path $bin 'RM_Engine.exe'
 $tests = Join-Path $bin 'RMTests.exe'
 if (-not (Test-Path $engine) -or -not (Test-Path $tests)) { Write-Host "check_vs_debug: 先に tools\build.ps1 -Config $Config"; exit 2 }
-$work = Join-Path $env:TEMP 'rm_vs_check'
+# (作業フォルダの名前にこのリポジトリの場所の印を付ける: worktree を並べて同時に走らせても、互いのフォルダを消さない。
+# 印は場所で決まるので、走らせるたびに増えない - tests/Test.h の rmtest::TempPath と同じ考え)
+$mark = ([BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))) -replace '-', '').Substring(0, 8).ToLowerInvariant()
+$work = Join-Path $env:TEMP "rm_vs_check_$mark"
 $log = Join-Path $env:LOCALAPPDATA 'RM_Engine\Logs\editor.log'
 $hub = Join-Path $env:APPDATA 'RM_Engine\hub.json'
-$hubCopy = Join-Path $env:TEMP 'rm_vs_check_hub.json'
+$hubCopy = Join-Path $env:TEMP "rm_vs_check_hub_$mark.json"
 $utf8 = New-Object System.Text.UTF8Encoding $false
-if (Test-Path $hub) { Copy-Item $hub $hubCopy -Force }
+# (もともと hub.json が無い PC では、終わったら消す: 確かめ用のプロジェクトを「最近のプロジェクト」に残さない)
+$hadHub = Test-Path $hub
+if ($hadHub) { Copy-Item $hub $hubCopy -Force }
+# 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
+# 返さずに永久に待った (2026-12-04)。上限を超えたら止めて、終了コード -1 (= NG) にする。
+function Wait-Limited {
+    param([Parameter(ValueFromPipeline = $true)]$Process, [int]$Seconds)
+    process {
+        $code = -1
+        if ($Process.WaitForExit($Seconds * 1000)) {
+            $code = $Process.ExitCode
+        } else {
+            Write-Host "NG  $Seconds 秒で終わらなかったので止めました: $($Process.StartInfo.FileName)"
+            try { $Process.Kill() } catch { }
+            [void]$Process.WaitForExit(10000)
+        }
+        return [pscustomobject]@{ ExitCode = $code }
+    }
+}
 
 $code = 1
 try {
     if (Test-Path $work) { Remove-Item -Recurse -Force $work }
-    $p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$work`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$work`"") -PassThru | Wait-Limited -Seconds 1800
     $project = Join-Path $work 'Project'
     $rmpf = Join-Path $project 'Project.rmpf'
     if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) { Write-Host "NG  プロジェクトを作れませんでした。$log を見てください"; exit 1 }
@@ -40,7 +61,7 @@ try {
     $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
     [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $work 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     if ($p.ExitCode -ne 0) { Write-Host "NG  書き出せませんでした。$log を見てください"; exit 1 }
 
     $env:RM_VS_PROJECT = $project
@@ -50,6 +71,10 @@ try {
     & $tests $only
     $code = $LASTEXITCODE
 } finally {
-    if (Test-Path $hubCopy) { Copy-Item $hubCopy $hub -Force; Remove-Item $hubCopy }
+    if ($hadHub) {
+        if (Test-Path $hubCopy) { Copy-Item $hubCopy $hub -Force; Remove-Item $hubCopy }
+    } elseif (Test-Path $hub) {
+        Remove-Item $hub
+    }
 }
 exit $code

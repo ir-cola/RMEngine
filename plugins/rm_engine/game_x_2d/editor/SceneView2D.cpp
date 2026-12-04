@@ -496,6 +496,12 @@ private:
                 AbandonEdit();
                 drag_ = Drag::Cancelled;
             }
+            // ボタンを押したまま Play を始めた (Ctrl+P): ドラッグは編集のシーンを書き続けるので、元に戻して
+            // やめる (Play 中は編集しない - 2026-12-04)。
+            if ((drag_ == Drag::Gizmo || drag_ == Drag::Body) && host.playing) {
+                CancelEdit();
+                drag_ = Drag::Cancelled;
+            }
             const bool held = drag_ == Drag::PanRight ? in.down[1] : drag_ == Drag::PanMiddle ? in.down[2] : in.down[0];
             if (!held) {
                 if (drag_ == Drag::Press) Click(host, r, in.ctrl);

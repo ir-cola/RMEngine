@@ -12,6 +12,7 @@
   "行き先まで行けません: 一番近い所まで {:.1f} m": "Can't reach the goal: {:.1f} m to the closest point",
   "始めがナビメッシュの外です": "The start is off the navmesh",
   "終わりがナビメッシュの外です": "The goal is off the navmesh",
+  "道を探せませんでした": "Could not find a path",
   "ナビメッシュがありません (先に焼いてください)": "There is no navmesh (bake first)",
   "2D のナビメッシュは、これから作ります (段階 5)。今は 3D のシーンだけです。": "2D navmeshes come later (stage 5). For now this works in 3D scenes only.",
   "このシーンにはナビの設定がありません。": "This scene has no navigation settings.",

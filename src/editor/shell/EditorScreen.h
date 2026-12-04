@@ -89,6 +89,7 @@ private:
     void RequestClose(CloseAction action);
     void FinishClose(CloseAction action);
     void EndShutdownBlock();  // 尋ねている間に Windows へ伝える理由 (ShutdownBlockReasonCreate)
+    void DropAsk();           // Modal::Ask を別のダイアログで置き換える前に: 待っている側へ -1 を返す
     bool Save();
     void SetDirty(bool dirty);
     void RefreshDirty();  // どれかの履歴が保存した位置に無ければ未保存

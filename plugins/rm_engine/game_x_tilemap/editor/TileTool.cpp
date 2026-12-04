@@ -241,7 +241,7 @@ private:
         if (!t.object) return;
         const auto& layer = *static_cast<const TileLayer*>(t.object);
         if (layer.chunk != tilemap::kChunkSize) {
-            log::Warn("タイル: この層の区画の大きさ ({}) は、この版では塗れません (読んで描くことはできます)", layer.chunk);
+            log::Warn("タイル: この層の区画の大きさ ({}) は、この版では塗れません", layer.chunk);  // (描き手 TileDraw も 32 x 32 として解くので「描ける」とは言わない)
             return;
         }
         action_ = ActionOf(mode, shift, alt);

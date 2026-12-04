@@ -75,7 +75,8 @@ RM_TEST(DebugPanel_CpuAndMemory) {
     const DWORD until = GetTickCount() + 120;
     while (GetTickCount() < until) sink = sink + 1.0;
     const auto use = meter.Sample();
-    CHECK(use && use->pc >= 0 && use->pc <= 100 && use->thisProcess > 0 && use->thisProcess <= use->pc + 1e-6);
+    // (PC 全体とこのプロセスの時間は別々の刻み (約 15 ms) で進むので、120 ms の 1 回の計測では少し逆転しうる: 余裕を持たせる)
+    CHECK(use && use->pc >= 0 && use->pc <= 100 && use->thisProcess > 0 && use->thisProcess <= use->pc + 15.0);
 }
 
 RM_TEST(DebugPanel_PadNamesAndParticles) {

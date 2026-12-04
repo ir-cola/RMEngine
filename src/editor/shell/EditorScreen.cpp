@@ -146,7 +146,8 @@ void EditorScreen::OnLookChanged() {
 void EditorScreen::OnTimer(UINT_PTR id) {
     if (id != kAutoSaveTimer || !dirty_) return;
     // 作業の途中では保存しない: ダイアログ、開いているメニュー、入力中、ドラッグ中 (ボタンを押している間)。
-    if (modal_ != Modal::None || menuPopup_.open || ctx_.Focused() != 0) return;
+    // (入力中は、切り離したパネルのウィンドウで打っているときも含む)
+    if (modal_ != Modal::None || menuPopup_.open || ctx_.Focused() != 0 || ui::Context::AnyTyping()) return;
     if (GetKeyState(VK_LBUTTON) < 0 || GetKeyState(VK_RBUTTON) < 0 || GetKeyState(VK_MBUTTON) < 0) return;
     const double minutes = Minutes(app_.Settings().GetOptions().autoSave);
     if (platform::NowSeconds() - dirtySince_ < minutes * 60.0) return;
@@ -162,6 +163,7 @@ void EditorScreen::Close() {
 }
 
 void EditorScreen::ShowError(std::wstring message) {
+    DropAsk();
     modalText_ = std::move(message);
     modal_ = Modal::Error;
     Invalidate();
@@ -737,6 +739,7 @@ bool EditorScreen::Save() {
     StoreSoftwareData(files);
     auto fail = [&](const std::string& err) {
         log::Error("{}", err);
+        DropAsk();
         modalText_ = Utf8ToWide(err);
         modal_ = Modal::Error;
         return false;
@@ -817,6 +820,7 @@ void EditorScreen::OnCloseRequested() { RequestClose(CloseAction::ToHub); }
 
 void EditorScreen::RequestClose(CloseAction action) {
     if (dirty_) {
+        DropAsk();
         pendingClose_ = action;
         modal_ = Modal::UnsavedChanges;
         Invalidate();
@@ -836,6 +840,7 @@ bool EditorScreen::OnQueryEndSession() {
         ShutdownBlockReasonCreate(Hwnd(), Tr(L"RM Engine: 保存されていない変更があります").c_str());
         shutdownBlocked_ = true;
     }
+    DropAsk();
     pendingClose_ = CloseAction::Quit;
     modal_ = Modal::UnsavedChanges;
     log::Warn("Windows の終了を待ってもらいました (保存されていない変更があるため): {}", project_.Name());
@@ -853,6 +858,17 @@ void EditorScreen::EndShutdownBlock() {
     if (!shutdownBlocked_) return;
     ShutdownBlockReasonDestroy(Hwnd());
     shutdownBlocked_ = false;
+}
+
+void EditorScreen::DropAsk() {
+    // 尋ねている途中で別のダイアログ (エラー・未保存の確認) に替わる: 答えを待っている側には
+    // 「閉じた」(-1) を返す (SoftwareHost::Ask の約束。2026-12-04: 答えが返らないままだった)。
+    if (modal_ != Modal::Ask) return;
+    auto done = std::move(askDone_);
+    askDone_ = nullptr;
+    askButtons_.clear();
+    modal_ = Modal::None;
+    if (done) done(-1);
 }
 
 void EditorScreen::FinishClose(CloseAction action) {
@@ -1397,7 +1413,11 @@ void EditorScreen::DrawModal(ui::Context& c) {
             FinishClose(pendingClose_);
         } else if (w::Button(c, "uc.save", save, Tr(L"保存して閉じる"), w::ButtonKind::Primary) || key(ui::Key::Enter)) {
             modal_ = Modal::None;
-            if (Save()) FinishClose(pendingClose_);  // 失敗したら Save() がエラーを出し、エディターは開いたまま
+            if (Save()) {
+                FinishClose(pendingClose_);  // 失敗したら Save() がエラーを出し、エディターは開いたまま
+            } else {
+                EndShutdownBlock();  // (閉じない: Windows に「終了を妨げています」と言い続けない)
+            }
         }
         return;
     }

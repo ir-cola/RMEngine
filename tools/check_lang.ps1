@@ -15,8 +15,12 @@ param([string]$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path)
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
+# 日本語の文字が鍵の表: 大文字小文字を区別する (実行時のカタログと同じ)。PowerShell の @{} は区別しないので、
+# Tr(L"fps を表示") と en.json の "FPS を表示" のようなずれが「ある」と判定されてしまう。
+function New-TextTable { return New-Object System.Collections.Hashtable ([StringComparer]::Ordinal) }
+
 function Read-Catalog([string]$file) {
-    $map = @{}
+    $map = New-TextTable
     if (Test-Path $file) {
         $obj = [IO.File]::ReadAllText($file, $utf8) | ConvertFrom-Json
         foreach ($p in $obj.PSObject.Properties) { $map[$p.Name] = [string]$p.Value }
@@ -40,7 +44,7 @@ function Catalog-For([string]$rel) {
 }
 
 $missing = New-Object System.Collections.Generic.List[string]
-$used = @{}
+$used = New-TextTable
 function Need([string]$rel, [int]$line, [string]$text) {
     if ($text -notmatch '[^\x00-\x7F]') { return }  # 日本語が入っていない
     $c = Catalog-For $rel
@@ -105,7 +109,7 @@ foreach ($hr in $helpRoots) {
 # 英語の表は実行時に 1 つにまとめる (核のと、すべてのプラグインの): 同じ日本語に 2 つの違う
 # 英語があると、どこかで違うほうが出る (ウィンドウ メニューが表示モードの言葉の "Windowed" に
 # なった)。意味が違うなら日本語も変える。
-$firstOf = @{}
+$firstOf = New-TextTable
 $tableFiles = @((Join-Path $Root 'resources/lang/en.json')) + @(Get-ChildItem (Join-Path $Root 'plugins') -Recurse -Filter en.json | Where-Object { $_.Directory.Name -eq 'lang' } | ForEach-Object { $_.FullName })
 foreach ($tf in $tableFiles) {
     $table = Read-Catalog $tf

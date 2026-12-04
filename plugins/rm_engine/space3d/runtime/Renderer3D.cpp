@@ -764,7 +764,8 @@ std::shared_ptr<const GpuTexture> Renderer::UploadTexture(const TexturePixels& p
         if (error) *error = why;
         return nullptr;
     };
-    if (!device_) return fail("3D の描画が始まっていません");
+    // (Init が途中で失敗すると device_ だけ残る: 共有物も見る。下で shared_->streamMutex を使う)
+    if (!device_ || !shared_) return fail("3D の描画が始まっていません");
     if (pixels.levels.empty()) return fail("画像が空です");
     const platform::Image& top = pixels.levels[0];
     if (top.width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || top.height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) {

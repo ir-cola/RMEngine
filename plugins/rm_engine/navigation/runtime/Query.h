@@ -39,6 +39,7 @@ struct NavPath {
         StartOff,   // 始めがナビメッシュの外
         EndOff,     // 終わりがナビメッシュの外
         NoMesh,     // ナビメッシュが無い (焼いていない・歩ける所が無い)
+        NotFound,   // 始めも終わりもナビメッシュの上だが、道を探せなかった (Detour が失敗を返した)
     };
     Status status = Status::NoMesh;
     std::vector<Vec3> points;  // 角の点 (始め、曲がる所、終わり)

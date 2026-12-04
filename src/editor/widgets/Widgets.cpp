@@ -1300,7 +1300,9 @@ PlotResult BlendPlot(ui::Context& c, std::string_view idStr, const Rect& r, std:
         const Vec2 s = toScreen(pt.at);
         const float rad = 5.f + 4.f * std::clamp(pt.weight, 0.f, 1.f);
         const Rect hit{s.x - 9, s.y - 9, 18, 18};
-        const auto b = c.ButtonBehavior(c.MakeId(key + "#p" + std::to_string(i)), hit);
+        const ui::Id pointId = c.MakeId(key + "#p" + std::to_string(i));
+        const bool wasActive = c.Active() == pointId;
+        const auto b = c.ButtonBehavior(pointId, hit);
         if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
         if (b.held) {
             Vec2 v = toValue(std::clamp(c.In().mouseX, area.x, area.Right()), std::clamp(c.In().mouseY, area.y, area.Bottom()));
@@ -1308,7 +1310,8 @@ PlotResult BlendPlot(ui::Context& c, std::string_view idStr, const Rect& r, std:
             out.dragged = static_cast<int>(i);
             out.to = v;
         }
-        if (b.clicked) out.released = true;
+        // (点の当たりの外で離しても「離した」: 枠の端まで引くと、カーソルは点の上に居ない)
+        if (b.clicked || (wasActive && c.In().released[0])) out.released = true;
         const ui::Color fill = pt.weight > 0.001f ? theme::Accent : theme::TextDim;
         p.FillCircle(s.x, s.y, rad, b.held || b.hovered ? theme::Text : fill);
         const float lw = std::min(120.f, p.TextWidth(pt.label, 11) + 4);
@@ -1786,7 +1789,7 @@ bool TileBits(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap
     auto at = [&](float mx, float my, TileBitHit& out) {
         const float sx = (cut.cellW + cut.spacing) * z, sy = (cut.cellH + cut.spacing) * z;
         const float lx = mx - r.x - cut.margin * z, ly = my - r.y - cut.margin * z;
-        if (sx <= 0 || sy <= 0 || lx < 0 || ly < 0) return false;
+        if (sx <= 0 || sy <= 0 || lx < 0 || ly < 0 || cut.cellW <= 0 || cut.cellH <= 0) return false;  // (0 で割らない)
         const int col = static_cast<int>(lx / sx), row = static_cast<int>(ly / sy);
         const float fx = (lx - static_cast<float>(col) * sx) / (cut.cellW * z), fy = (ly - static_cast<float>(row) * sy) / (cut.cellH * z);
         if (col >= cut.columns || row >= cut.rows || fx >= 1 || fy >= 1) return false;
