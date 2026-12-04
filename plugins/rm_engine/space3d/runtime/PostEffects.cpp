@@ -13,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 namespace rm::space3d {
 
@@ -26,6 +27,11 @@ cbuffer Post : register(b0) {
     float4 postAuto2;  // x: 暗さに慣れる速さ、y: まぶしさに慣れる速さ、z: 明るさの絵の最後のミップ、w: 明るさの絵の 1 テクセル (uv)
     float4 postBloom;  // rgb: ブルームに掛ける色 x 強さ (0: 足さない)、w: しきい値
     float4 postBloom2; // x: しきい値のやわらかさ (割合)
+    float4 postGrade;  // rgb: 白の釣り合い x 色を掛ける、w: コントラスト
+    float4 postGrade2; // x: 彩度、y: ビネットの強さ、z: ビネットの指数 (VignettePower)、w: 絵の横 / 縦
+    float4 postVignette; // rgb: ビネットの色 (線形)、w: 色の表の強さ (0: 使わない)
+    float4 postLut;    // xyz: 色の表の端 (DOMAIN_MIN)、w: 色の表の 1 辺の点の数
+    float4 postLut2;   // xyz: 1 / (DOMAIN_MAX - DOMAIN_MIN)
 };
 // ブルームの段ごと (BloomDownPS / BloomUpPS)。
 cbuffer BloomStep : register(b1) {
@@ -42,6 +48,7 @@ Texture2D<float> lumMap : register(t3);    // log2 の明るさ (ミップマッ
 Texture2D<float> evBefore : register(t4);  // 1 x 1: 前のフレームの EV
 Texture2D<float4> bloomMap : register(t5);  // ブルームの一番大きい段 (1/2)
 Texture2D<float4> bloomFrom : register(t6); // ブルームの段が読む絵
+Texture3D<float4> lutMap : register(t7);    // 色の表 (.cube)
 SamplerState linearClamp : register(s0);
 
 static const float kNeutralStart = 0.76;
@@ -86,21 +93,48 @@ float Exposure() {
     return scale;
 }
 
+// PostMath.cpp の Grade と同じ (色の調整: 掛ける色・コントラスト・彩度)。
+float3 Grade(float3 c) {
+    c = max(c, 0) * postGrade.rgb;
+    c = kMiddleGray * pow(max(c, 1e-10) / kMiddleGray, postGrade.w);
+    float l = Luminance(c);
+    return max(l + (c - l) * postGrade2.x, 0);
+}
+// サンプル 1 つ: 露出 + ブルーム -> 色の調整 -> トーンマップ -> ビネット -> 色の表 (線形の 0..1)。
+float3 FinishOne(float3 c, float3 glow, float scale, float vignette) {
+    float3 t = ToneMap(Grade(max(c, 0) * scale + glow), postTone.x);
+    t = lerp(t, postVignette.rgb, vignette);
+    if (postVignette.w > 0) {
+        float3 screen = ToScreen(t);
+        float n = postLut.w;
+        float3 at = saturate((screen - postLut.xyz) * postLut2.xyz) * ((n - 1) / n) + 0.5 / n;
+        float3 table = lutMap.SampleLevel(linearClamp, at, 0).rgb;
+        t = ToLinear(saturate(lerp(screen, table, postVignette.w)));
+    }
+    return t;
+}
+
 float4 FinishPS(FullOut i) : SV_Target {
     float scale = Exposure();
     // ブルーム (露出を掛けた後の明るさで取り出したもの): どのサンプルにも同じだけ足す。
     float3 glow = dot(postBloom.rgb, 1) > 0 ? bloomMap.SampleLevel(linearClamp, i.uv, 0).rgb * postBloom.rgb : 0;
+    // ビネット (PostMath.cpp の VignetteAmount と同じ)。
+    float vignette = 0;
+    if (postGrade2.y > 0) {
+        float2 d = (i.uv - 0.5) * 2 * float2(postGrade2.w, 1);
+        vignette = postGrade2.y * pow(saturate(length(d) / sqrt(postGrade2.w * postGrade2.w + 1)), postGrade2.z);
+    }
     int2 p = int2(i.pos.xy);
     float4 sum = 0;
 #if SAMPLES > 1
     [unroll] for (int s = 0; s < SAMPLES; ++s) {
         float4 c = hdr.Load(p, s);
-        sum += float4(ToneMap(max(c.rgb, 0) * scale + glow, postTone.x), c.a);
+        sum += float4(FinishOne(c.rgb, glow, scale, vignette), c.a);
     }
     sum /= SAMPLES;
 #else
     float4 c = hdr.Load(int3(p, 0));
-    sum = float4(ToneMap(max(c.rgb, 0) * scale + glow, postTone.x), c.a);
+    sum = float4(FinishOne(c.rgb, glow, scale, vignette), c.a);
 #endif
     return float4(ToScreen(sum.rgb), saturate(sum.a));
 }
@@ -182,6 +216,11 @@ struct PostConstants {
     float autoB[4];
     float bloom[4];
     float bloom2[4];
+    float grade[4];
+    float grade2[4];
+    float vignette[4];
+    float lut[4];
+    float lut2[4];
 };
 struct BloomStepConstants {
     float step[4];
@@ -392,6 +431,54 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     }
     k.bloom[3] = s.bloomThreshold;
     k.bloom2[0] = s.bloomKnee;
+    auto finite = [](float v, float otherwise) { return std::isfinite(v) ? v : otherwise; };
+    k.grade[0] = std::max(finite(s.colorScale.x, 1), 0.f);
+    k.grade[1] = std::max(finite(s.colorScale.y, 1), 0.f);
+    k.grade[2] = std::max(finite(s.colorScale.z, 1), 0.f);
+    k.grade[3] = std::max(finite(s.contrast, 1), 0.f);
+    k.grade2[0] = std::max(finite(s.saturation, 1), 0.f);
+    k.grade2[1] = std::clamp(finite(s.vignette, 0), 0.f, 1.f);
+    k.grade2[2] = VignettePower(s.vignetteSoftness);
+    k.grade2[3] = static_cast<float>(in.width) / static_cast<float>(in.height);
+    k.vignette[0] = std::max(finite(s.vignetteColor.x, 0), 0.f);
+    k.vignette[1] = std::max(finite(s.vignetteColor.y, 0), 0.f);
+    k.vignette[2] = std::max(finite(s.vignetteColor.z, 0), 0.f);
+    // 色の表: 変わったときだけ GPU へ (3D の絵。R32G32B32A32_FLOAT)。
+    if (s.lut != lut_) {
+        lut_ = s.lut;
+        lutView_.Reset();
+        if (lut_ && lut_->size >= 2 && lut_->data.size() == static_cast<size_t>(lut_->size) * lut_->size * lut_->size) {
+            std::vector<float> texels(lut_->data.size() * 4);
+            for (size_t t = 0; t < lut_->data.size(); ++t) {
+                texels[t * 4 + 0] = lut_->data[t].x;
+                texels[t * 4 + 1] = lut_->data[t].y;
+                texels[t * 4 + 2] = lut_->data[t].z;
+                texels[t * 4 + 3] = 1.f;
+            }
+            D3D11_TEXTURE3D_DESC td{};
+            td.Width = td.Height = td.Depth = lut_->size;
+            td.MipLevels = 1;
+            td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+            td.Usage = D3D11_USAGE_IMMUTABLE;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            const D3D11_SUBRESOURCE_DATA init{texels.data(), lut_->size * 16u, lut_->size * lut_->size * 16u};
+            Ptr<ID3D11Texture3D> tex;
+            if (FAILED(device->CreateTexture3D(&td, &init, &tex)) || FAILED(device->CreateShaderResourceView(tex.Get(), nullptr, &lutView_))) {
+                lutView_.Reset();
+                log::Warn("色の表 (LUT) を GPU に置けませんでした ({} x {} x {})", lut_->size, lut_->size, lut_->size);
+            }
+        }
+    }
+    if (lutView_ && in.settings) {
+        k.vignette[3] = std::clamp(finite(s.lutAmount, 1), 0.f, 1.f);
+        k.lut[0] = lut_->domainMin.x;
+        k.lut[1] = lut_->domainMin.y;
+        k.lut[2] = lut_->domainMin.z;
+        k.lut[3] = static_cast<float>(lut_->size);
+        k.lut2[0] = 1.f / (lut_->domainMax.x - lut_->domainMin.x);
+        k.lut2[1] = 1.f / (lut_->domainMax.y - lut_->domainMin.y);
+        k.lut2[2] = 1.f / (lut_->domainMax.z - lut_->domainMin.z);
+    }
     ctx->UpdateSubresource(p.constants.Get(), 0, nullptr, &k, 0, 0);
 
     ID3D11Buffer* cb = p.constants.Get();
@@ -405,7 +492,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->RSSetState(nullptr);
-    ID3D11ShaderResourceView* none7[7] = {};
+    ID3D11ShaderResourceView* noViews[8] = {};
 
     // 自動露出とブルームが読む、1 サンプルの HDR。
     ID3D11ShaderResourceView* src = in.hdrView;
@@ -424,7 +511,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->PSSetShader(p.lum.Get(), nullptr, 0);
         ctx->Draw(3, 0);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
-        ctx->PSSetShaderResources(2, 1, none7);
+        ctx->PSSetShaderResources(2, 1, noViews);
         ctx->GenerateMips(lumView_.Get());
 
         const int next = 1 - evNow_;
@@ -439,7 +526,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->PSSetShader(p.adapt.Get(), nullptr, 0);
         ctx->Draw(3, 0);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
-        ctx->PSSetShaderResources(3, 2, none7);
+        ctx->PSSetShaderResources(3, 2, noViews);
         evNow_ = next;
         history_ = true;
     } else {
@@ -462,7 +549,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
             ctx->PSSetShaderResources(6, 1, &from);
             ctx->Draw(3, 0);
             ctx->OMSetRenderTargets(0, nullptr, nullptr);
-            ctx->PSSetShaderResources(6, 1, none7);
+            ctx->PSSetShaderResources(6, 1, noViews);
         };
         ctx->PSSetShader(p.bloomDown.Get(), nullptr, 0);
         for (uint32_t l = 0; l < levels; ++l) {
@@ -484,11 +571,11 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetRenderTargets(1, &in.target, nullptr);
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
-    ID3D11ShaderResourceView* views[6] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr};
-    ctx->PSSetShaderResources(0, 6, views);
+    ID3D11ShaderResourceView* views[8] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr, lutView_.Get()};
+    ctx->PSSetShaderResources(0, 8, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);
-    ctx->PSSetShaderResources(0, 7, none7);
+    ctx->PSSetShaderResources(0, 8, noViews);
     return true;
 }
 

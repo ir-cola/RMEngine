@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.89",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 3): 色の調整 (色温度・色かぶり・コントラスト・彩度・色を掛ける)・ビネット (画面の端を暗く)・色の表 (.cube の LUT)。シーンの設定「仕上げ」で、夕方の暖かい色や寒い色、映画のような色を作れます",
+          "en": "3D finish (stage 3): color adjustment (temperature, tint, contrast, saturation, color filter), vignette (darker screen edges) and color tables (.cube LUTs). Use the scene's \"Finish\" setting to make warm evening colors, cold colors or a filmic look"
+        }
+      ]
+    },
+    {
       "version": "0.0.88",
       "date": "2026-12-04",
       "items": [

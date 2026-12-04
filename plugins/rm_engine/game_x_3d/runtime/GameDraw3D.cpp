@@ -148,6 +148,13 @@ public:
         // 仕上げ (トーンマップ・露出): カメラが上書きしていればカメラの、でなければシーンの (エディターのゲームビューと同じ)。
         const Finish* finish = FinishOf(&eye->first, f.scene);
         post_ = finish ? PostSettingsOf(*finish) : std::nullopt;
+        if (post_) {
+            LutReader::Sources sources;
+            sources.text = [&](const AssetRef& ref) { return f.asset(ref); };
+            sources.name = [](const AssetRef& ref) { return ref.guid; };
+            sources.readEvery = -1;  // ゲームのファイルは変わらない
+            post_->lut = lut_.Read(finish->color.lut, sources);
+        }
         frame.post = post_ ? &*post_ : nullptr;
         frame.dt = f.dt;
         // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
@@ -380,6 +387,7 @@ private:
     SkyPainter sky_;
     SkyLook look_;  // このフレームのもの (レンダラーが雨 / 雪を読む)
     std::optional<space3d::PostSettings> post_;  // このフレームの仕上げ (RenderFrame::post が指す)
+    LutReader lut_;                              // 仕上げの色の表 (.cube)
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
     std::vector<space3d::MeshDraw> meshes_;
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)

@@ -1,5 +1,6 @@
 // 絵の仕上げ (docs/POST_EFFECTS.md): トーンマップの式 (ニュートラルは丸め始めまで恒等・どれも単調で 1 を超えない)・
-// 自動露出の式 (中間の灰色に合わせる・範囲で切る・慣れる速さ)・ブルームの段の数とやわらかいしきい値・設定「仕上げ」からレンダラーの数へ・カメラの上書き・
+// 自動露出の式 (中間の灰色に合わせる・範囲で切る・慣れる速さ)・ブルームの段の数とやわらかいしきい値・
+// 色の調整 (白の釣り合い・コントラスト・彩度)・ビネット・色の表 (.cube の読み取りと読み直し)・設定「仕上げ」からレンダラーの数へ・カメラの上書き・
 // 仕上げのシェーダーと、線形の光を書くようにした場面のシェーダーがコンパイルできる (描くときと同じやり方)。
 
 #include "Test.h"
@@ -16,6 +17,7 @@
 #include <wrl/client.h>
 
 #include <cmath>
+#include <format>
 #include <string>
 
 #pragma comment(lib, "d3dcompiler.lib")
@@ -114,6 +116,120 @@ RM_TEST(Post_BloomLevelsAndThreshold) {
     CHECK(Near(SrgbToLinear(1), 1) && SrgbToLinear(0) == 0 && Near(SrgbToLinear(0.5f), 0.2140f, 1e-3f));
 }
 
+// 色の調整: 既定はそのまま。白の釣り合いは明るさを変えない。コントラストは中間の灰色を動かさない。彩度 0 は灰色。
+RM_TEST(Post_GradeAndVignette) {
+    const PostSettings plain;
+    for (const Vec3 c : {Vec3{0, 0, 0}, Vec3{0.18f, 0.18f, 0.18f}, Vec3{0.7f, 0.1f, 0.05f}, Vec3{3, 2, 1}}) {
+        const Vec3 g = Grade(c, plain);
+        CHECK(Near(g.x, c.x, 1e-4f) && Near(g.y, c.y, 1e-4f) && Near(g.z, c.z, 1e-4f));
+    }
+    const Vec3 neutral = WhiteBalance(0, 0);
+    CHECK(Near(neutral.x, 1) && Near(neutral.y, 1) && Near(neutral.z, 1));
+    const Vec3 warm = WhiteBalance(100, 0), cold = WhiteBalance(-100, 0), magenta = WhiteBalance(0, 100);
+    CHECK(warm.x > warm.z && cold.z > cold.x && magenta.y < magenta.x);
+    CHECK(Near(Luminance(warm), 1) && Near(Luminance(cold), 1) && Near(Luminance(magenta), 1));
+    CHECK(Near(WhiteBalance(1000, 0).x, warm.x));  // 範囲で切る
+
+    PostSettings s;
+    s.contrast = 1.5f;
+    CHECK(Near(Grade({kMiddleGray, kMiddleGray, kMiddleGray}, s).x, kMiddleGray, 1e-4f));
+    CHECK(Grade({0.5f, 0.5f, 0.5f}, s).x > 0.5f && Grade({0.05f, 0.05f, 0.05f}, s).x < 0.05f);  // 明るい所はより明るく、暗い所はより暗く
+    s = {};
+    s.saturation = 0;
+    const Vec3 gray = Grade({0.7f, 0.1f, 0.05f}, s);
+    CHECK(Near(gray.x, gray.y) && Near(gray.y, gray.z) && Near(gray.x, Luminance({0.7f, 0.1f, 0.05f})));
+    s.saturation = 2;
+    const Vec3 rich = Grade({0.7f, 0.1f, 0.05f}, s);
+    CHECK(rich.x > 0.7f && rich.y >= 0 && rich.z >= 0);
+    const Vec3 bad = Grade({std::nanf(""), -1, 0.5f}, PostSettings{});
+    CHECK(bad.x == 0 && bad.y == 0 && Near(bad.z, 0.5f, 1e-4f));
+
+    // ビネット: 真ん中 0、四隅で強さ、外へ行くほど強い。やわらかいほど真ん中寄りから効く。
+    CHECK(VignetteAmount(0.5f, 0.5f, 16.f / 9, 0.8f, 0.5f) == 0);
+    CHECK(Near(VignetteAmount(0, 0, 16.f / 9, 0.8f, 0.5f), 0.8f));
+    CHECK(Near(VignetteAmount(1, 1, 16.f / 9, 0.8f, 0), 0.8f));
+    float before = 0;
+    for (int i = 0; i <= 50; ++i) {
+        const float v = VignetteAmount(0.5f + i * 0.01f, 0.5f, 16.f / 9, 1, 0.5f);
+        CHECK(v >= before);
+        before = v;
+    }
+    CHECK(VignetteAmount(0.8f, 0.5f, 1, 1, 1) > VignetteAmount(0.8f, 0.5f, 1, 1, 0));
+    CHECK(VignetteAmount(0, 0, 1, 0, 0.5f) == 0);
+    CHECK(Near(VignettePower(0), 8) && Near(VignettePower(1), 1));
+}
+
+namespace {
+// 何もしない色の表 (各点がその場所の色)。
+std::string IdentityCube(int n, const char* head = "") {
+    std::string text = std::format("# test\nTITLE \"id\"\n{}LUT_3D_SIZE {}\n", head, n);
+    for (int b = 0; b < n; ++b)
+        for (int g = 0; g < n; ++g)
+            for (int r = 0; r < n; ++r) text += std::format("{} {} {}\r\n", r / float(n - 1), g / float(n - 1), b / float(n - 1));
+    return text;
+}
+}  // namespace
+
+// .cube: 3D の表を読む (赤が一番速く回る・コメント・見出し・DOMAIN)。数の合わない表・1D の表・数でない行は読まない。
+RM_TEST(Post_CubeLutParses) {
+    std::string error;
+    const auto lut = ParseCube(IdentityCube(3), &error);
+    CHECK(lut.has_value());
+    if (lut) {
+        CHECK(lut->size == 3 && lut->data.size() == 27);
+        CHECK(Near(lut->data[1].x, 0.5f) && lut->data[1].y == 0);  // r が一番速い
+        CHECK(Near(lut->data[3].y, 0.5f) && lut->data[3].x == 0);
+        CHECK(lut->data[26].x == 1 && lut->data[26].y == 1 && lut->data[26].z == 1);
+        CHECK(lut->domainMin.x == 0 && lut->domainMax.z == 1);
+    }
+    const auto ranged = ParseCube(IdentityCube(2, "DOMAIN_MIN 0 0 0\nDOMAIN_MAX 2 2 2\n"), &error);
+    CHECK(ranged && ranged->domainMax.y == 2);
+    CHECK(ParseCube("\xEF\xBB\xBF" + IdentityCube(2), &error).has_value());  // (BOM 付き)
+
+    error.clear();
+    CHECK(!ParseCube("LUT_1D_SIZE 4\n0 0 0\n", &error) && !error.empty());
+    CHECK(!ParseCube("LUT_3D_SIZE 2\n0 0 0\n1 1 1\n", &error));    // 8 個のはず
+    CHECK(!ParseCube("LUT_3D_SIZE 1\n0 0 0\n", &error));            // 小さすぎ
+    CHECK(!ParseCube("LUT_3D_SIZE 2.5\n", &error));
+    CHECK(!ParseCube("0 0 0\n", &error));                            // 大きさが無い
+    CHECK(!ParseCube("", &error));
+    std::string broken = IdentityCube(2);
+    broken.replace(broken.rfind("1 1 1"), 5, "1 x 1");
+    CHECK(!ParseCube(broken, &error));
+    CHECK(!ParseCube(IdentityCube(2, "DOMAIN_MIN 1 0 0\nDOMAIN_MAX 1 1 1\n"), &error));  // 幅 0
+}
+
+// 色の表を読む係: 中身が変わったときだけ読み直す。無い・読めない: null。参照を外す: null。
+RM_TEST(Post_LutReaderRereadsOnlyWhenChanged) {
+    std::optional<std::string> file = IdentityCube(2);
+    int reads = 0;
+    game_x_3d::LutReader reader;
+    game_x_3d::LutReader::Sources src;
+    src.text = [&](const AssetRef&) {
+        ++reads;
+        return file;
+    };
+    src.readEvery = 1;
+    const AssetRef ref{"lut-guid"};
+    const auto first = reader.Read(ref, src);
+    CHECK(first && first->size == 2);
+    src.now = 0.5;
+    CHECK(reader.Read(ref, src) == first && reads == 1);  // (間隔の前は読まない)
+    src.now = 1.5;
+    CHECK(reader.Read(ref, src) == first && reads == 2);  // 読んだが同じ中身: 同じもの
+    file = IdentityCube(3);
+    src.now = 3;
+    const auto second = reader.Read(ref, src);
+    CHECK(second && second != first && second->size == 3);
+    file = "not a cube";
+    src.now = 5;
+    CHECK(reader.Read(ref, src) == nullptr);
+    file.reset();
+    src.now = 7;
+    CHECK(reader.Read(ref, src) == nullptr);
+    CHECK(reader.Read(AssetRef{}, src) == nullptr);
+}
+
 // 設定「仕上げ」-> レンダラーの数。使わない: 無し。カメラが上書きしていればカメラの仕上げ。
 RM_TEST(Post_FinishSettingsAndCameraOverride) {
     game_x_3d::Finish finish;
@@ -134,6 +250,17 @@ RM_TEST(Post_FinishSettingsAndCameraOverride) {
     CHECK(Near(s->bloomTint.x, SrgbToLinear(0.5f)) && s->bloomTint.y == 1 && s->bloomTint.z == 0 && s->bloomScatter == 0.2f);
     finish.bloom.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish)->bloom);
+    // 色の調整とビネット: 既定はそのまま (掛ける色 1・コントラスト 1・彩度 1・ビネット 0)。
+    CHECK(Near(s->colorScale.x, 1) && Near(s->colorScale.z, 1) && s->contrast == 1 && s->saturation == 1 && s->vignette == 0 && !s->lut);
+    finish.color.temperature = 50;
+    finish.color.filter = {0.5f, 1, 1, 1};
+    finish.color.contrast = 1.2f;
+    finish.vignette.intensity = 0.4f;
+    finish.vignette.color = {1, 0, 0, 1};
+    s = game_x_3d::PostSettingsOf(finish);
+    const Vec3 warm = WhiteBalance(50, 0);
+    CHECK(Near(s->colorScale.x, warm.x * SrgbToLinear(0.5f)) && Near(s->colorScale.z, warm.z));
+    CHECK(s->contrast == 1.2f && s->vignette == 0.4f && s->vignetteColor.x == 1 && s->vignetteColor.y == 0);
     finish.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish).has_value());
 

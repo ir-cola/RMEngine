@@ -6,8 +6,9 @@
 //              フレームの EV (1 x 1 の絵。このオブジェクトが覚える) から近づける (PostMath.h の AdaptEv)
 //   ブルーム   1 サンプルの HDR を 1/2, 1/4 ... と縮め (最初の段で露出を掛けてしきい値: PostMath.h の BloomPart。13 か所を
 //              読む縮め方)、戻りながら 3 x 3 のテントで広げて「広がり」の割合で混ぜる (BloomLevels 段。R11G11B10_FLOAT)
-//   仕上げ     各サンプルに露出を掛け、ブルームを足してトーンマップし (PostMath.h の ToneMap)、平均して sRGB で書く
-//              (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
+//   仕上げ     各サンプルに露出を掛け、ブルームを足し、色の調整 (PostMath.h の Grade) をしてトーンマップし (ToneMap)、
+//              ビネット (VignetteAmount) と色の表 (LUT。3D の絵 R32G32B32A32_FLOAT。画面の色で引く) を掛け、平均して
+//              sRGB で書く (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
 //
 // Renderer が 1 つずつ持つ (自動露出の慣れはレンダラーごと)。シェーダーはデバイスとサンプル数ごとに 1 回
 // コンパイルし、そのデバイスの全部で共有する。
@@ -69,6 +70,9 @@ private:
     Ptr<ID3D11RenderTargetView> bloomTarget_[kBloomLevels];
     Ptr<ID3D11ShaderResourceView> bloomView_[kBloomLevels];
     uint32_t bloomLevels_ = 0, bloomWidth_ = 0, bloomHeight_ = 0;
+    // 色の表 (今 GPU にあるもの: lut_ の中身)。
+    std::shared_ptr<const CubeLut> lut_;
+    Ptr<ID3D11ShaderResourceView> lutView_;
     bool history_ = false;  // ev_[evNow_] に前のフレームの EV がある
 };
 

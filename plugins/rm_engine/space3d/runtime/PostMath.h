@@ -8,6 +8,11 @@
 #include "base/Math.h"
 
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace rm::space3d {
 
@@ -25,6 +30,18 @@ inline constexpr float kMiddleGray = 0.18f;
 // 自動露出が見る明るさの下限 (真っ暗な所で露出が上がりすぎない)。
 inline constexpr float kDarkestLuminance = 1e-4f;
 
+// 色の表 (LUT。.cube ファイル: Adobe / Resolve の形式。docs/POST_EFFECTS.md 段階 3)。画面の色 (sRGB) の
+// 立方体の格子に、置き換える色を持つ。並びは赤が一番速く回る (data[r + g * size + b * size * size])。
+struct CubeLut {
+    uint32_t size = 0;            // 1 辺の点の数 (2 .. kLutLargest)
+    Vec3 domainMin{0, 0, 0};      // 格子の端が表す色 (ふつう 0 と 1)
+    Vec3 domainMax{1, 1, 1};
+    std::vector<Vec3> data;       // size^3 個
+};
+inline constexpr uint32_t kLutLargest = 128;
+// .cube のテキストを読む。読めない (1D の表・数の足りない行・点の数が合わない など): nullopt と *error (日本語)。
+std::optional<CubeLut> ParseCube(std::string_view text, std::string* error);
+
 // レンダラーに渡す仕上げの数 (RenderFrame::post)。ゲーム制作 × 3D の設定「仕上げ」(game_x_3d/runtime/Finish.h) から作る。
 struct PostSettings {
     ToneCurve tone = ToneCurve::Neutral;
@@ -40,6 +57,17 @@ struct PostSettings {
     float bloomKnee = 0.5f;       // しきい値のやわらかさ (しきい値に対する割合: 0 くっきり .. 1)
     float bloomScatter = 0.7f;    // 広がり (0: 近くだけ .. 1: 遠くまで)
     Vec3 bloomTint{1, 1, 1};      // にじむ光に掛ける色 (線形)
+    // 色の調整 (露出とブルームの後、トーンマップの前。線形の光。Grade)。
+    Vec3 colorScale{1, 1, 1};  // 白の釣り合い x 色を掛ける (線形。WhiteBalance)
+    float contrast = 1;        // 中間の灰色 (kMiddleGray) を中心に log で広げる (1: そのまま)
+    float saturation = 1;      // 0: 白黒、1: そのまま
+    // ビネット (トーンマップの後: 画面の端をこの色へ寄せる。VignetteAmount)。
+    float vignette = 0;              // 強さ (0: なし .. 1)
+    float vignetteSoftness = 0.5f;   // 0: 端だけ .. 1: 真ん中からなだらかに
+    Vec3 vignetteColor{0, 0, 0};     // (線形)
+    // 色の表: トーンマップとビネットの後の画面の色 (sRGB) を置き換える。null: なし。
+    std::shared_ptr<const CubeLut> lut;
+    float lutAmount = 1;  // 0: 元の色 .. 1: 表の色
 };
 
 // ブルームが縮める段の数 (1/2, 1/4, ...): 短い辺が kBloomSmallest ピクセルを切る前まで、最大 kBloomLevels 段。
@@ -53,6 +81,15 @@ uint32_t BloomSize(uint32_t size, uint32_t level);
 float BloomPart(float brightness, float threshold, float knee);
 // 画面の色 (sRGB。色を選ぶ部品の値) を線形の光へ (シェーダーの ToLinear と同じ式)。
 float SrgbToLinear(float c);
+
+// 白の釣り合いの倍率 (線形): 色温度 (-100 冷たい .. 100 暖かい)・色かぶり (-100 緑 .. 100 赤紫)。明るさ (Luminance) は 1 のまま。
+Vec3 WhiteBalance(float temperature, float tint);
+// 色の調整 1 つ (線形の光 -> 線形の光。負にならない): colorScale を掛け、コントラスト、彩度。
+Vec3 Grade(Vec3 c, const PostSettings& s);
+// ビネットの強さ (0..vignette): 絵の中の場所 (u, v: 0..1)、絵の横 / 縦 (aspect)。真ん中 0、四隅で強さ。
+float VignetteAmount(float u, float v, float aspect, float intensity, float softness);
+// ビネットの広がりの指数 (softness 0: 8 .. 1: 1)。シェーダーにはこの数を渡す。
+float VignettePower(float softness);
 
 // 色 1 つのトーンマップ (露出を掛けた後の線形の光 -> 0..1)。負の成分は 0 として扱う。
 Vec3 ToneMap(ToneCurve curve, Vec3 c);

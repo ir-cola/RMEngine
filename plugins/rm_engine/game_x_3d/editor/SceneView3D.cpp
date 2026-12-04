@@ -135,6 +135,7 @@ struct Picture {
     std::vector<space3d::ExtraDraw> extras;
     game_x_3d::SkyPainter sky;  // この絵が描くシーンの 空
     std::optional<space3d::PostSettings> post;  // この絵の仕上げ (RenderFrame::post が指す)
+    game_x_3d::LutReader lut;                   // 仕上げの色の表 (.cube)
     // 骨のあるモデルの姿勢を決めるもの (MeshPose.h: アニメーター)。最初のフレームで作る。
     std::vector<std::unique_ptr<MeshPoser>> posers;
     bool posersMade = false;
@@ -1171,6 +1172,13 @@ private:
             const game_x_3d::Finish* finish = nullptr;
             if (!overhead_ && (!ownCamera || state_.post)) finish = game_x_3d::FinishOf(ownCamera ? nullptr : camera, host.scene);
             pic.post = finish ? game_x_3d::PostSettingsOf(*finish) : std::nullopt;
+            if (pic.post) {
+                game_x_3d::LutReader::Sources sources;
+                sources.text = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); };
+                sources.name = [&host](const AssetRef& ref) { return PathToUtf8(host.host.AssetFile(ref).filename().wstring()); };
+                sources.now = now_;
+                pic.post->lut = pic.lut.Read(finish->color.lut, sources);
+            }
             f.post = pic.post ? &*pic.post : nullptr;
         }
         // この絵の時間: 前に描いたときからの秒数 (Play 中はゲームの時間の速さを掛ける)。他のプラグインの絵と

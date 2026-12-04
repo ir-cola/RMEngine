@@ -9,10 +9,15 @@
 //
 // 純粋 - tests/TestPostEffects.cpp でテストする。
 
+#include "base/Ref.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/space3d/runtime/PostMath.h"
 
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
+#include <unordered_set>
 
 namespace rm::game_production {
 class Scene;
@@ -50,6 +55,24 @@ struct FinishBloom {
     RM_PROPERTY(Edit, Label="色", Tooltip="にじむ光に掛ける色 (白: そのままの色)", Min=0, Max=1, ShowIf="enabled") Color tint{1, 1, 1, 1};
 };
 
+RM_STRUCT(Label="色の調整")
+struct FinishColor {
+    RM_PROPERTY(Edit, Label="色温度", Tooltip="- で青っぽく冷たい色、+ で黄色っぽく暖かい色 (夕方など)", Min=-100, Max=100, Step=1) float temperature = 0.f;
+    RM_PROPERTY(Edit, Label="色かぶり", Tooltip="- で緑っぽく、+ で赤紫っぽく", Min=-100, Max=100, Step=1) float tint = 0.f;
+    RM_PROPERTY(Edit, Label="コントラスト", Tooltip="明るい所と暗い所の差。1 でそのまま、大きいほどくっきり", Min=0, Max=2, Step=0.01) float contrast = 1.f;
+    RM_PROPERTY(Edit, Label="彩度", Tooltip="色の濃さ。0 で白黒、1 でそのまま、2 で倍", Min=0, Max=2, Step=0.01) float saturation = 1.f;
+    RM_PROPERTY(Edit, Label="色を掛ける", Tooltip="絵全体に掛ける色 (白: そのまま)", Min=0, Max=1) Color filter{1, 1, 1, 1};
+    RM_PROPERTY(Edit, Label="色の表 (LUT)", Tooltip="色を置き換える表のファイル (.cube。3D の表)。写真や動画の編集ソフトで作ったものが使えます。トーンマップの後の画面の色に掛けます", AssetKind=".cube") AssetRef lut;
+    RM_PROPERTY(Edit, Label="色の表の強さ", Tooltip="0: 元の色 / 1: 表の色", Min=0, Max=1, Step=0.05) float lutAmount = 1.f;
+};
+
+RM_STRUCT(Label="ビネット")
+struct FinishVignette {
+    RM_PROPERTY(Edit, Label="強さ", Tooltip="画面の端を暗く (下の色に) します。0 でなし", Min=0, Max=1, Step=0.05) float intensity = 0.f;
+    RM_PROPERTY(Edit, Label="やわらかさ", Tooltip="0: 端だけ / 1: 真ん中からなだらかに", Min=0, Max=1, Step=0.05) float softness = 0.5f;
+    RM_PROPERTY(Edit, Label="色", Tooltip="端に寄せる色 (ふつうは黒)", Min=0, Max=1) Color color{0, 0, 0, 1};
+};
+
 RM_STRUCT(Label="仕上げ")
 struct Finish {
     RM_PROPERTY(Edit, Label="使う", Tooltip="外すと、露出 0・トーンマップなし (明るすぎる所は白く切れる) で描きます")
@@ -59,10 +82,33 @@ struct Finish {
     RM_PROPERTY(Edit, Label="露出 (EV)", Tooltip="絵の明るさ。1 上げると 2 倍、1 下げると半分", Min=-10, Max=10, Step=0.1, ShowIf="enabled") float exposure = 0.f;
     RM_PROPERTY(Edit, Label="自動露出", ShowIf="enabled") FinishAutoExposure autoExposure;
     RM_PROPERTY(Edit, Label="ブルーム", ShowIf="enabled") FinishBloom bloom;
+    RM_PROPERTY(Edit, Label="色の調整", ShowIf="enabled") FinishColor color;
+    RM_PROPERTY(Edit, Label="ビネット", ShowIf="enabled") FinishVignette vignette;
 };
 
-// レンダラーに渡す数 (RenderFrame::post)。使わない (enabled でない): nullopt。
+// レンダラーに渡す数 (RenderFrame::post)。使わない (enabled でない): nullopt。色の表 (lut) は入れない
+// (ファイルを読むのは LutReader。呼ぶ側が PostSettings::lut に入れる)。
 std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish);
+
+// 色の表 (.cube) を読んで覚える。絵の持ち主ごとに 1 つ。テキストが変わったときだけ読み直す。
+// 読めない・無いとき: null (ログに 1 度だけ知らせる)。
+class LutReader {
+public:
+    struct Sources {
+        std::function<std::optional<std::string>(const AssetRef&)> text;  // ファイルの中身。無いとき nullopt
+        std::function<std::string(const AssetRef&)> name;                 // メッセージ用の名前
+        double readEvery = 0.25;  // 読み直す間隔 (秒。テキストエディターの編集が出る)。< 0: 1 度だけ
+        double now = 0;           // 秒 (readEvery 用)
+    };
+    std::shared_ptr<const space3d::CubeLut> Read(const AssetRef& ref, const Sources& sources);
+
+private:
+    std::string guid_;
+    double readAt_ = -1e9;
+    std::optional<std::string> text_;
+    std::shared_ptr<const space3d::CubeLut> lut_;
+    std::unordered_set<std::string> told_;
+};
 // このカメラで見る仕上げ: カメラが上書きしていればカメラの、でなければシーンのもの (無ければ null)。
 // camera が null (シーンビュー自身のカメラ): シーンのもの。
 const Finish* FinishOf(const Camera* camera, const game_production::Scene& scene);
