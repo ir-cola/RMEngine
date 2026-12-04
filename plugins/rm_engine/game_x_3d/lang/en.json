@@ -266,5 +266,15 @@
   "MSAA 4x (物のふちがきれい)": "MSAA 4x (clean object edges)",
   "MSAA 4x + FXAA (細い光や模様のふちも)": "MSAA 4x + FXAA (also thin lights and pattern edges)",
   "FXAA だけ (軽い。少しぼやける)": "FXAA only (light; slightly blurry)",
-  "物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)": "How to reduce jagged edges. MSAA: draws edges finely (clean, uses memory) / FXAA: smooths edges in the finished picture (light, also works on thin lights and patterns, but slightly blurry)"
+  "物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)": "How to reduce jagged edges. MSAA: draws edges finely (clean, uses memory) / FXAA: smooths edges in the finished picture (light, also works on thin lights and patterns, but slightly blurry)",
+  "被写界深度": "Depth of field",
+  "カメラのピントの外 (遠く・近く) をぼかします": "Blurs what is out of the camera's focus (far and near)",
+  "ピントの距離 (m)": "Focus distance (m)",
+  "カメラからこの距離の物がくっきり見えます": "Objects at this distance from the camera look sharp",
+  "ピントの合う幅 (m)": "Focus range (m)",
+  "ピントの距離を真ん中に、この幅の中はぼけません": "Nothing within this range around the focus distance is blurred",
+  "ぼけの強さ": "Blur strength",
+  "一番ぼけた所のぼけの大きさ (1: 画面の高さの 1%)": "Size of the blur where it is strongest (1: 1% of the screen height)",
+  "手前もぼかす": "Blur near side too",
+  "外すと、ピントより奥だけをぼかします": "When off, only what is beyond the focus is blurred"
 }

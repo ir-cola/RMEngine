@@ -9,6 +9,8 @@
 //   仕上げ     各サンプルに露出を掛け、ブルームを足し、色の調整 (PostMath.h の Grade) をしてトーンマップし (ToneMap)、
 //              ビネット (VignetteAmount) と色の表 (LUT。3D の絵 R32G32B32A32_FLOAT。画面の色で引く) を掛け、平均して
 //              sRGB で書く (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
+//   被写界深度 (使うとき) 場面の深度から、ピントからどれだけ外れているか (PostMath.h の DofAmount) を出し、半分の大きさの
+//              HDR を、外れた点だけを集める円のぼかし (24 か所) でぼかす。仕上げで、外れた点ほどぼかした色に置き換える
 //   FXAA       (使うとき) 仕上げを 1 サンプルの 8 ビットの絵に書き、その明るさのふちを探してなめらかにしてから描き先へ
 //              (FXAA 3.11 の形。ふちに沿って最大 12 歩探す)
 //
@@ -16,6 +18,7 @@
 // コンパイルし、そのデバイスの全部で共有する。
 
 #include "rm_engine/space3d/runtime/PostMath.h"
+#include "rm_engine/space3d/runtime/Transform.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -26,7 +29,7 @@
 namespace rm::space3d {
 
 // 仕上げのシェーダーの HLSL 全体 (`samples`: HDR の絵のサンプル数。1 か 2 以上)。テストがコンパイルを確かめる。
-// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS・BloomDownPS・BloomUpPS・FxaaPS (ps_4_0)。
+// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS・BloomDownPS・BloomUpPS・FxaaPS・DofDownPS・DofBlurPS (ps_4_0)。
 std::string PostShaderText(unsigned samples);
 
 class PostEffects {
@@ -39,6 +42,8 @@ public:
         ID3D11RenderTargetView* target = nullptr;  // 8 ビットの描き先 (B8G8R8A8。同じサンプル数・大きさ)
         const PostSettings* settings = nullptr;    // null: 仕上げなし (露出 0・切る)
         float dt = 0;                              // 前のフレームからの秒 (0 以下: 自動露出はすぐ合わせる)
+        ID3D11ShaderResourceView* depthView = nullptr;  // 場面の深度 (同じサンプル数。null: 被写界深度は使えない)
+        Mat4 projection;                                 // 目 -> クリップ (深度から距離を戻す)
     };
     // 仕上げて `target` に書く。できない (シェーダーや絵が作れない) とき false と *error (`target` はそのまま)。
     // 終わったとき、描き先・ビューポート・シェーダー・ブレンド・ラスタライザーは変わっている (呼ぶ側が戻す)。
@@ -81,6 +86,11 @@ private:
     // 色の表 (今 GPU にあるもの: lut_ の中身)。
     std::shared_ptr<const CubeLut> lut_;
     Ptr<ID3D11ShaderResourceView> lutView_;
+    // 被写界深度 (半分の大きさ、R16G16B16A16_FLOAT。0: 縮めた色と a にぼけの割合、1: ぼかした色)。
+    Ptr<ID3D11Texture2D> dof_[2];
+    Ptr<ID3D11RenderTargetView> dofTarget_[2];
+    Ptr<ID3D11ShaderResourceView> dofView_[2];
+    uint32_t dofWidth_ = 0, dofHeight_ = 0;  // 作ったときの絵の大きさ
     bool history_ = false;  // ev_[evNow_] に前のフレームの EV がある
 };
 

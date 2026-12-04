@@ -174,6 +174,21 @@ std::optional<CubeLut> ParseCube(std::string_view text, std::string* error) {
     return lut;
 }
 
+float DofAmount(float distance, float focus, float range, bool near) {
+    if (!std::isfinite(distance)) return 1;
+    focus = std::isfinite(focus) ? std::max(focus, 0.f) : 0.f;
+    const float half = (std::isfinite(range) ? std::max(range, 0.f) : 0.f) * 0.5f;
+    const float farEdge = focus + half, nearEdge = std::max(focus - half, 0.f);
+    if (distance > farEdge) return Clip01((distance - farEdge) / std::max(focus, 0.01f));
+    if (near && distance < nearEdge) return Clip01((nearEdge - distance) / std::max(nearEdge, 0.01f));
+    return 0;
+}
+
+float DofRadius(uint32_t height, float strength) {
+    const float h = static_cast<float>(height);
+    return std::min(0.01f * h * (std::isfinite(strength) ? std::max(strength, 0.f) : 1.f), 0.06f * h);
+}
+
 uint32_t AoSize(uint32_t size) { return std::max(1u, (size + 1) / 2); }
 
 uint32_t BloomSize(uint32_t size, uint32_t level) { return std::max(1u, size >> (level + 1)); }

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.92",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 6): 被写界深度。カメラのピントの外 (遠く・近く) がぼけます。シーンの設定「仕上げ」の「被写界深度」で、ピントの距離・合う幅・ぼけの強さを決めます (最初はオフ)",
+          "en": "3D finish (stage 6): depth of field. What is out of the camera's focus (far and near) gets blurred. Set focus distance, focus range and blur strength under \"Depth of field\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
       "version": "0.0.91",
       "date": "2026-12-04",
       "items": [

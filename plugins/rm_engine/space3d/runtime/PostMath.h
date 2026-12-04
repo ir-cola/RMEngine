@@ -75,7 +75,19 @@ struct PostSettings {
     // ギザギザ取り: MSAA (4x。描き先を作り直す) と FXAA (仕上げの後に、絵の明るさのふちをなめらかに)。
     bool msaa = true;
     bool fxaa = false;
+    // 被写界深度 (ピントの外をぼかす。DofAmount)。距離は目からの長さ (メートル)。
+    bool dof = false;
+    float dofFocus = 10;     // ピントの距離
+    float dofRange = 3;      // ピントの合う幅 (ピントの距離を真ん中に)
+    float dofStrength = 1;   // ぼけの強さ (一番大きいぼけ: DofRadius)
+    bool dofNear = true;     // ピントより手前もぼかす
 };
+
+// 被写界深度: ピントからどれだけ外れているか (0: 合っている .. 1: 一番ぼける)。奥は (幅の端から) ピントの距離だけ離れると 1、
+// 手前は (幅の端から) 目に近づくほど 1 へ。near が false なら手前はぼかさない。
+float DofAmount(float distance, float focus, float range, bool near);
+// 一番大きいぼけの半径 (絵のピクセル): 絵の高さの 1% x 強さ (絵の高さの 6% まで)。
+float DofRadius(uint32_t height, float strength);
 
 // AO の絵の大きさ (場面の半分。1 以上)。
 uint32_t AoSize(uint32_t size);

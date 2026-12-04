@@ -4,11 +4,13 @@
 
 #include "base/Log.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
+#include "rm_engine/space3d/runtime/View.h"
 
 #include <d3dcompiler.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <map>
 #include <mutex>
@@ -33,6 +35,9 @@ cbuffer Post : register(b0) {
     float4 postLut;    // xyz: 色の表の端 (DOMAIN_MIN)、w: 色の表の 1 辺の点の数
     float4 postLut2;   // xyz: 1 / (DOMAIN_MAX - DOMAIN_MIN)
     float4 postFxaa;   // xy: 絵の 1 ピクセル (uv)
+    float4 postDof;    // x: 1 = 被写界深度を使う、y: ピントの距離、z: ピントの合う幅、w: 1 = 手前もぼかす
+    float4 postDof2;   // x: 一番大きいぼけの半径 (半分の絵のピクセル)、y: ... (絵のピクセル)、zw: 絵の大きさ
+    float4x4 postInvProj;  // クリップ -> 目 (深度から距離を戻す)
 };
 // ブルームの段ごと (BloomDownPS / BloomUpPS)。
 cbuffer BloomStep : register(b1) {
@@ -50,6 +55,14 @@ Texture2D<float> evBefore : register(t4);  // 1 x 1: 前のフレームの EV
 Texture2D<float4> bloomMap : register(t5);  // ブルームの一番大きい段 (1/2)
 Texture2D<float4> bloomFrom : register(t6); // ブルームの段が読む絵
 Texture3D<float4> lutMap : register(t7);    // 色の表 (.cube)
+#if SAMPLES > 1
+Texture2DMS<float, SAMPLES> sceneDepth : register(t8);  // 場面の深度
+float DepthAt(int2 p) { return sceneDepth.Load(p, 0); }
+#else
+Texture2D<float> sceneDepth : register(t8);
+float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
+#endif
+Texture2D<float4> dofMap : register(t9);    // ぼかした色 (半分の大きさ)
 SamplerState linearClamp : register(s0);
 
 static const float kNeutralStart = 0.76;
@@ -86,6 +99,22 @@ float3 ToneMap(float3 c, float curve) {
     return saturate(c);
 }
 float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+// 絵のピクセル p の、目からの距離 (深度と射影の逆行列から)。
+float DistanceAt(int2 p) {
+    p = clamp(p, int2(0, 0), int2(postDof2.zw) - 1);
+    float2 uv = (p + 0.5) / postDof2.zw;
+    float4 v = mul(postInvProj, float4(uv.x * 2 - 1, 1 - uv.y * 2, DepthAt(p), 1));
+    return length(v.xyz / v.w);
+}
+// PostMath.cpp の DofAmount と同じ (ピントからどれだけ外れているか: 0..1)。
+float DofAmount(float distance) {
+    float halfRange = max(postDof.z, 0) * 0.5;
+    float farEdge = postDof.y + halfRange, nearEdge = max(postDof.y - halfRange, 0);
+    if (distance > farEdge) return saturate((distance - farEdge) / max(postDof.y, 0.01));
+    if (postDof.w > 0.5 && distance < nearEdge) return saturate((nearEdge - distance) / max(nearEdge, 0.01));
+    return 0;
+}
 
 // 露出 (手で決めた倍率 x 自動の EV)。
 float Exposure() {
@@ -126,18 +155,61 @@ float4 FinishPS(FullOut i) : SV_Target {
         vignette = postGrade2.y * pow(saturate(length(d) / sqrt(postGrade2.w * postGrade2.w + 1)), postGrade2.z);
     }
     int2 p = int2(i.pos.xy);
+    // 被写界深度: ピントから外れた点ほど、ぼかした色に置き換える (どのサンプルも同じだけ)。
+    float3 blurred = 0;
+    float blurMix = 0;
+    if (postDof.x > 0.5) {
+        blurMix = smoothstep(0.5, 2, DofAmount(DistanceAt(p)) * postDof2.y);
+        blurred = dofMap.SampleLevel(linearClamp, i.uv, 0).rgb;
+    }
     float4 sum = 0;
 #if SAMPLES > 1
     [unroll] for (int s = 0; s < SAMPLES; ++s) {
         float4 c = hdr.Load(p, s);
-        sum += float4(FinishOne(c.rgb, glow, scale, vignette), c.a);
+        sum += float4(FinishOne(lerp(max(c.rgb, 0), blurred, blurMix), glow, scale, vignette), c.a);
     }
     sum /= SAMPLES;
 #else
     float4 c = hdr.Load(int3(p, 0));
-    sum = float4(FinishOne(c.rgb, glow, scale, vignette), c.a);
+    sum = float4(FinishOne(lerp(max(c.rgb, 0), blurred, blurMix), glow, scale, vignette), c.a);
 #endif
     return float4(ToScreen(sum.rgb), saturate(sum.a));
+}
+
+)";
+// (続き。1 つのリテラルは 16 KB まで)
+constexpr char kPostHlsl2[] = R"(
+// 被写界深度 1: 半分の大きさへ縮め、a にぼけの割合 (DofAmount) を入れる (source: 1 サンプルの HDR)。
+float4 DofDownPS(FullOut i) : SV_Target {
+    int2 p = int2(i.pos.xy) * 2;
+    float3 c = 0;
+    float amount = 0;
+    [unroll] for (int k = 0; k < 4; ++k) {
+        int2 at = min(p + int2(k & 1, k >> 1), int2(postDof2.zw) - 1);
+        c += max(source.Load(int3(at, 0)).rgb, 0);
+        amount += DofAmount(DistanceAt(at));
+    }
+    return float4(c * 0.25, amount * 0.25);
+}
+// 被写界深度 2: 円の中の 24 か所 (黄金角のらせん) を集める。その点のぼけが届く所 (ぼけの半径 >= 距離) だけを数える
+// (ピントの合った手前の物の色が、ぼけた奥へにじまない)。bloomFrom: 縮めた絵。
+float4 DofBlurPS(FullOut i) : SV_Target {
+    float2 size = max(floor((postDof2.zw + 1) * 0.5), 1);
+    float2 at = floor(i.pos.xy) + 0.5;
+    float4 center = bloomFrom.SampleLevel(linearClamp, at / size, 0);
+    float maxRadius = postDof2.x;
+    float3 sum = center.rgb;
+    float total = 1;
+    [unroll] for (int k = 0; k < 24; ++k) {
+        float r = sqrt((k + 0.5) / 24) * maxRadius;
+        float angle = k * 2.3999632;
+        float2 o = float2(cos(angle), sin(angle)) * r;
+        float4 s = bloomFrom.SampleLevel(linearClamp, (at + o) / size, 0);
+        float w = saturate(s.a * maxRadius - r + 1);
+        sum += s.rgb * w;
+        total += w;
+    }
+    return float4(sum / total, center.a);
 }
 
 // FXAA (3.11 の形。source: 仕上げた 1 サンプルの絵、sRGB の値)。明るさの差の大きいふちを見つけ、ふちに沿って両側へ
@@ -289,6 +361,9 @@ struct PostConstants {
     float lut[4];
     float lut2[4];
     float fxaa[4];
+    float dof[4];
+    float dof2[4];
+    float invProj[16];
 };
 struct BloomStepConstants {
     float step[4];
@@ -301,12 +376,12 @@ constexpr uint32_t kLumLevels = 8;  // 128 .. 1
 }  // namespace
 
 std::string PostShaderText(unsigned samples) {
-    return std::format("#define SAMPLES {}\n", samples > 1 ? samples : 1) + kColorHlsl + kPostHlsl;
+    return std::format("#define SAMPLES {}\n", samples > 1 ? samples : 1) + kColorHlsl + kPostHlsl + kPostHlsl2;
 }
 
 struct PostEffects::Programs {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants, bloomStep;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     Microsoft::WRL::ComPtr<ID3D11BlendState> mix;  // 書く値 x 割合 + 今ある値 x (1 - 割合) (割合はブレンドの係数)
@@ -346,7 +421,7 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
     }
     const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt},
                                                                                      {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp},
-                                                                                     {"FxaaPS", &p->fxaa}};
+                                                                                     {"FxaaPS", &p->fxaa}, {"DofDownPS", &p->dofDown}, {"DofBlurPS", &p->dofBlur}};
     for (const auto& [entry, ps] : pixel) {
         if (!CompileOne(device, text, entry, "ps_4_0", code, error) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, ps->GetAddressOf()))) {
@@ -417,7 +492,32 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
     }
     const bool wantAuto = in.settings && in.settings->autoExposure;
     const uint32_t levels = in.settings && in.settings->bloom ? BloomLevels(in.width, in.height) : 0;
-    if (!wantAuto && levels == 0) return true;
+    const bool wantDof = in.settings && in.settings->dof && in.depthView;
+    if (wantDof && (!dof_[0] || dofWidth_ != in.width || dofHeight_ != in.height)) {
+        dofWidth_ = dofHeight_ = 0;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = std::max(1u, (in.width + 1) / 2);
+        td.Height = std::max(1u, (in.height + 1) / 2);
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (int k = 0; k < 2; ++k) {
+            dof_[k].Reset();
+            dofTarget_[k].Reset();
+            dofView_[k].Reset();
+            if (FAILED(device->CreateTexture2D(&td, nullptr, &dof_[k])) || FAILED(device->CreateRenderTargetView(dof_[k].Get(), nullptr, &dofTarget_[k])) ||
+                FAILED(device->CreateShaderResourceView(dof_[k].Get(), nullptr, &dofView_[k]))) {
+                dof_[0].Reset();
+                if (error) *error = "被写界深度の絵を作れませんでした";
+                return false;
+            }
+        }
+        dofWidth_ = in.width;
+        dofHeight_ = in.height;
+    }
+    if (!wantAuto && levels == 0 && !wantDof) return true;
     if (in.samples > 1 && (!resolved_ || width_ != in.width || height_ != in.height)) {
         resolved_.Reset();
         resolvedView_.Reset();
@@ -563,6 +663,19 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     }
     k.fxaa[0] = 1.f / static_cast<float>(in.width);
     k.fxaa[1] = 1.f / static_cast<float>(in.height);
+    const bool dof = in.settings && s.dof && in.depthView && dof_[0] && dofWidth_ == in.width && dofHeight_ == in.height;
+    const float dofRadius = DofRadius(in.height, s.dofStrength);
+    if (dof) {
+        k.dof[0] = 1;
+        k.dof[1] = std::max(std::isfinite(s.dofFocus) ? s.dofFocus : 10.f, 0.f);
+        k.dof[2] = std::max(std::isfinite(s.dofRange) ? s.dofRange : 3.f, 0.f);
+        k.dof[3] = s.dofNear ? 1.f : 0.f;
+        k.dof2[0] = dofRadius * 0.5f;
+        k.dof2[1] = dofRadius;
+    }
+    k.dof2[2] = static_cast<float>(in.width);
+    k.dof2[3] = static_cast<float>(in.height);
+    if (const auto inverse = Inverse(in.projection)) std::memcpy(k.invProj, &inverse->m[0][0], sizeof(k.invProj));
     if (lutView_ && in.settings) {
         k.vignette[3] = std::clamp(finite(s.lutAmount, 1), 0.f, 1.f);
         k.lut[0] = lut_->domainMin.x;
@@ -586,11 +699,11 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->RSSetState(nullptr);
-    ID3D11ShaderResourceView* noViews[8] = {};
+    ID3D11ShaderResourceView* noViews[10] = {};
 
     // 自動露出とブルームが読む、1 サンプルの HDR。
     ID3D11ShaderResourceView* src = in.hdrView;
-    if ((autoExposure || levels > 0) && in.samples > 1) {
+    if ((autoExposure || levels > 0 || dof) && in.samples > 1) {
         ctx->ResolveSubresource(resolved_.Get(), 0, in.hdr, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
         src = resolvedView_.Get();
     }
@@ -661,17 +774,40 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
 
+    // 被写界深度: 縮めて (ぼけの割合を a に)、円の中を集めてぼかす。
+    if (dof) {
+        const D3D11_VIEWPORT hv{0, 0, static_cast<float>(std::max(1u, (in.width + 1) / 2)), static_cast<float>(std::max(1u, (in.height + 1) / 2)), 0, 1};
+        ctx->RSSetViewports(1, &hv);
+        ID3D11RenderTargetView* t0 = dofTarget_[0].Get();
+        ctx->OMSetRenderTargets(1, &t0, nullptr);
+        ctx->PSSetShaderResources(2, 1, &src);
+        ctx->PSSetShaderResources(8, 1, &in.depthView);
+        ctx->PSSetShader(p.dofDown.Get(), nullptr, 0);
+        ctx->Draw(3, 0);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(2, 1, noViews);
+        ID3D11RenderTargetView* t1 = dofTarget_[1].Get();
+        ctx->OMSetRenderTargets(1, &t1, nullptr);
+        ID3D11ShaderResourceView* down = dofView_[0].Get();
+        ctx->PSSetShaderResources(6, 1, &down);
+        ctx->PSSetShader(p.dofBlur.Get(), nullptr, 0);
+        ctx->Draw(3, 0);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(6, 1, noViews);
+    }
+
     // 仕上げ: 8 ビットの描き先へ (FXAA のときは、まず 1 サンプルの絵へ)。
     const bool fxaa = in.settings && s.fxaa && ldrView_ && ldrWidth_ == in.width && ldrHeight_ == in.height;
     ID3D11RenderTargetView* finishTarget = fxaa ? ldrTarget_.Get() : in.target;
     ctx->OMSetRenderTargets(1, &finishTarget, nullptr);
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
-    ID3D11ShaderResourceView* views[8] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr, lutView_.Get()};
-    ctx->PSSetShaderResources(0, 8, views);
+    ID3D11ShaderResourceView* views[10] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr, lutView_.Get(),
+                                           dof ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr};
+    ctx->PSSetShaderResources(0, 10, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);
-    ctx->PSSetShaderResources(0, 8, noViews);
+    ctx->PSSetShaderResources(0, 10, noViews);
     if (fxaa) {
         ctx->OMSetRenderTargets(1, &in.target, nullptr);
         ID3D11ShaderResourceView* ldr = ldrView_.Get();

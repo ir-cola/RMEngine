@@ -2050,6 +2050,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         in.target = rtv_.Get();
         in.settings = f.post;
         in.dt = f.dt;
+        in.depthView = depthSrv_.Get();
+        in.projection = f.projection;
         std::string why;
         if (!post_.Run(device_.Get(), ctx, in, &why)) {
             if (!postWarned_) log::Error("絵の仕上げができません (絵は黒くなります): {}", why);

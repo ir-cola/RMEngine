@@ -160,6 +160,24 @@ RM_TEST(Post_GradeAndVignette) {
     CHECK(Near(VignettePower(0), 8) && Near(VignettePower(1), 1));
 }
 
+// 被写界深度: ピントの幅の中は 0、奥はピントの距離だけ離れると 1、手前は目に近づくほど 1。外へ行くほど強い。
+RM_TEST(Post_DepthOfFieldAmount) {
+    CHECK(DofAmount(10, 10, 3, true) == 0);
+    CHECK(DofAmount(11.4f, 10, 3, true) == 0 && DofAmount(8.6f, 10, 3, true) == 0);  // 幅の中 (8.5 .. 11.5)
+    CHECK(Near(DofAmount(21.5f, 10, 3, true), 1) && DofAmount(1000, 10, 3, true) == 1);
+    CHECK(Near(DofAmount(16.5f, 10, 3, true), 0.5f));
+    CHECK(Near(DofAmount(0, 10, 3, true), 1) && Near(DofAmount(4.25f, 10, 3, true), 0.5f));
+    CHECK(DofAmount(2, 10, 3, false) == 0);  // 手前はぼかさない
+    float before = 0;
+    for (int i = 0; i <= 100; ++i) {
+        const float a = DofAmount(11.5f + i * 0.2f, 10, 3, true);
+        CHECK(a >= before);
+        before = a;
+    }
+    CHECK(DofAmount(std::nanf(""), 10, 3, true) == 1);  // (深度の無い所: 空と同じく一番遠い)
+    CHECK(Near(DofRadius(1080, 1), 10.8f) && Near(DofRadius(1080, 100), 0.06f * 1080) && DofRadius(1080, 0) == 0);
+}
+
 namespace {
 // 何もしない色の表 (各点がその場所の色)。
 std::string IdentityCube(int n, const char* head = "") {
@@ -278,6 +296,13 @@ RM_TEST(Post_FinishSettingsAndCameraOverride) {
     finish.antiAlias = game_x_3d::FinishAntiAlias::None;
     CHECK(!game_x_3d::PostSettingsOf(finish)->msaa && !game_x_3d::PostSettingsOf(finish)->fxaa);
     CHECK(PostSettings{}.msaa && !PostSettings{}.fxaa);
+    // 被写界深度: 最初は使わない。入れると数が渡る。
+    CHECK(!s->dof);
+    finish.depthOfField.enabled = true;
+    finish.depthOfField.focusDistance = 5;
+    finish.depthOfField.nearBlur = false;
+    s = game_x_3d::PostSettingsOf(finish);
+    CHECK(s->dof && s->dofFocus == 5 && s->dofRange == 3 && !s->dofNear);
     CHECK(AoSize(1920) == 960 && AoSize(1081) == 541 && AoSize(1) == 1 && AoSize(0) == 1);
     finish.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish).has_value());
@@ -302,6 +327,8 @@ RM_TEST(Post_ShadersCompile) {
         CHECK(Compiles(text, "BloomDownPS", "ps_4_0", &error));
         CHECK(Compiles(text, "BloomUpPS", "ps_4_0", &error));
         CHECK(Compiles(text, "FxaaPS", "ps_4_0", &error));
+        CHECK(Compiles(text, "DofDownPS", "ps_4_0", &error));
+        CHECK(Compiles(text, "DofBlurPS", "ps_4_0", &error));
     }
     const std::string ao = AoShaderText();
     CHECK(Compiles(ao, "FullVS", "vs_4_0", &error));

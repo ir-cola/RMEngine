@@ -44,6 +44,16 @@ struct FinishAutoExposure {
     RM_PROPERTY(Edit, Label="まぶしさに慣れる速さ", Tooltip="明るい所へ出たとき、まぶしさが引く速さ (1 秒あたり)", Min=0, Max=50, Step=0.1, ShowIf="enabled") float brightSpeed = 3.f;
 };
 
+RM_STRUCT(Label="被写界深度")
+struct FinishDof {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="カメラのピントの外 (遠く・近く) をぼかします")
+    bool enabled = false;
+    RM_PROPERTY(Edit, Label="ピントの距離 (m)", Tooltip="カメラからこの距離の物がくっきり見えます", Min=0, Max=100000, Step=0.1, ShowIf="enabled") float focusDistance = 10.f;
+    RM_PROPERTY(Edit, Label="ピントの合う幅 (m)", Tooltip="ピントの距離を真ん中に、この幅の中はぼけません", Min=0, Max=100000, Step=0.1, ShowIf="enabled") float focusRange = 3.f;
+    RM_PROPERTY(Edit, Label="ぼけの強さ", Tooltip="一番ぼけた所のぼけの大きさ (1: 画面の高さの 1%)", Min=0, Max=6, Step=0.05, ShowIf="enabled") float strength = 1.f;
+    RM_PROPERTY(Edit, Label="手前もぼかす", Tooltip="外すと、ピントより奥だけをぼかします", ShowIf="enabled") bool nearBlur = true;
+};
+
 RM_ENUM(Label="ギザギザ取り")
 enum class FinishAntiAlias {
     RM_ITEM(Label="なし") None,
@@ -101,6 +111,7 @@ struct Finish {
     RM_PROPERTY(Edit, Label="色の調整", ShowIf="enabled") FinishColor color;
     RM_PROPERTY(Edit, Label="ビネット", ShowIf="enabled") FinishVignette vignette;
     RM_PROPERTY(Edit, Label="すき間の影 (AO)", ShowIf="enabled") FinishAo ao;
+    RM_PROPERTY(Edit, Label="被写界深度", ShowIf="enabled") FinishDof depthOfField;
     RM_PROPERTY(Edit, Label="ギザギザ取り", Tooltip="物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)", ShowIf="enabled")
     FinishAntiAlias antiAlias = FinishAntiAlias::Msaa;
 };
