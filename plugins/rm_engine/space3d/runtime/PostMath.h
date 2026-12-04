@@ -72,6 +72,9 @@ struct PostSettings {
     bool ao = false;
     float aoIntensity = 1;   // 強さ (遮られていない割合をこの数で累乗。0: なし)
     float aoRadius = 0.5f;   // 調べる半径 (ワールドの長さ。メートル)
+    // ギザギザ取り: MSAA (4x。描き先を作り直す) と FXAA (仕上げの後に、絵の明るさのふちをなめらかに)。
+    bool msaa = true;
+    bool fxaa = false;
 };
 
 // AO の絵の大きさ (場面の半分。1 以上)。

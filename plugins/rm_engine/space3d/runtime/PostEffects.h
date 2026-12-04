@@ -9,6 +9,8 @@
 //   仕上げ     各サンプルに露出を掛け、ブルームを足し、色の調整 (PostMath.h の Grade) をしてトーンマップし (ToneMap)、
 //              ビネット (VignetteAmount) と色の表 (LUT。3D の絵 R32G32B32A32_FLOAT。画面の色で引く) を掛け、平均して
 //              sRGB で書く (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
+//   FXAA       (使うとき) 仕上げを 1 サンプルの 8 ビットの絵に書き、その明るさのふちを探してなめらかにしてから描き先へ
+//              (FXAA 3.11 の形。ふちに沿って最大 12 歩探す)
 //
 // Renderer が 1 つずつ持つ (自動露出の慣れはレンダラーごと)。シェーダーはデバイスとサンプル数ごとに 1 回
 // コンパイルし、そのデバイスの全部で共有する。
@@ -24,7 +26,7 @@
 namespace rm::space3d {
 
 // 仕上げのシェーダーの HLSL 全体 (`samples`: HDR の絵のサンプル数。1 か 2 以上)。テストがコンパイルを確かめる。
-// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS・BloomDownPS・BloomUpPS (ps_4_0)。
+// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS・BloomDownPS・BloomUpPS・FxaaPS (ps_4_0)。
 std::string PostShaderText(unsigned samples);
 
 class PostEffects {
@@ -52,6 +54,7 @@ private:
     bool Ensure(ID3D11Device* device, const Input& in, std::string* error);
 
     std::shared_ptr<Programs> programs_;
+    unsigned programsSamples_ = 0;  // programs_ を作ったサンプル数 (MSAA を切り替えると変わる)
     ID3D11Device* device_ = nullptr;
     uint32_t width_ = 0, height_ = 0;
     // 1 サンプルにした HDR (MSAA のとき。自動露出が読む)。
@@ -70,6 +73,11 @@ private:
     Ptr<ID3D11RenderTargetView> bloomTarget_[kBloomLevels];
     Ptr<ID3D11ShaderResourceView> bloomView_[kBloomLevels];
     uint32_t bloomLevels_ = 0, bloomWidth_ = 0, bloomHeight_ = 0;
+    // FXAA の前の仕上げ (1 サンプル、R8G8B8A8_UNORM。sRGB の値)。
+    Ptr<ID3D11Texture2D> ldr_;
+    Ptr<ID3D11RenderTargetView> ldrTarget_;
+    Ptr<ID3D11ShaderResourceView> ldrView_;
+    uint32_t ldrWidth_ = 0, ldrHeight_ = 0;
     // 色の表 (今 GPU にあるもの: lut_ の中身)。
     std::shared_ptr<const CubeLut> lut_;
     Ptr<ID3D11ShaderResourceView> lutView_;

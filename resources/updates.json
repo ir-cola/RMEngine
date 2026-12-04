@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.91",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 5): ギザギザ取りを選べます (なし / MSAA 4x / MSAA 4x + FXAA / FXAA だけ)。FXAA は細い光や模様のふちのギザギザも減らします。シーンの設定「仕上げ」の「ギザギザ取り」",
+          "en": "3D finish (stage 5): choose the anti-aliasing (None / MSAA 4x / MSAA 4x + FXAA / FXAA only). FXAA also smooths thin lights and pattern edges. See \"Anti-aliasing\" in the scene's \"Finish\" setting"
+        }
+      ]
+    },
+    {
       "version": "0.0.90",
       "date": "2026-12-04",
       "items": [

@@ -260,5 +260,11 @@
   "物のすき間・角・足元を暗くします (光の当たっている所は暗くならない)。物の深度を先にもう 1 回描くので、少し重くなります": "Darkens gaps, corners and the ground around objects (lit areas stay bright). Objects' depth is drawn once more beforehand, so it costs a little",
   "暗くする量。1 がふつう、大きいほど濃い": "How much to darken. 1 is normal; larger is darker",
   "半径 (m)": "Radius (m)",
-  "どこまで離れた物を「すき間」として見るか。小さいと細かい角だけ、大きいと物のまわりが広く暗くなる": "How far away objects count as forming a gap. Small: only fine corners / large: wide darkening around objects"
+  "どこまで離れた物を「すき間」として見るか。小さいと細かい角だけ、大きいと物のまわりが広く暗くなる": "How far away objects count as forming a gap. Small: only fine corners / large: wide darkening around objects",
+  "ギザギザ取り": "Anti-aliasing",
+  "なし": "None",
+  "MSAA 4x (物のふちがきれい)": "MSAA 4x (clean object edges)",
+  "MSAA 4x + FXAA (細い光や模様のふちも)": "MSAA 4x + FXAA (also thin lights and pattern edges)",
+  "FXAA だけ (軽い。少しぼやける)": "FXAA only (light; slightly blurry)",
+  "物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)": "How to reduce jagged edges. MSAA: draws edges finely (clean, uses memory) / FXAA: smooths edges in the finished picture (light, also works on thin lights and patterns, but slightly blurry)"
 }

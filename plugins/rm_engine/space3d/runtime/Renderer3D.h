@@ -519,6 +519,7 @@ private:
     Stats stats_;
 
     UINT samples_ = 1;
+    bool msaa_ = true;  // MSAA を使う (RenderFrame::post の msaa。null: 使う)。使えない GPU では samples_ は 1 のまま
     uint32_t width_ = 0, height_ = 0;
     Ptr<ID3D11Texture2D> picture_;      // 返す絵 (リゾルブ済み)
     Ptr<ID3D11Texture2D> multisample_;  // samples_ > 1 のとき、これに描く

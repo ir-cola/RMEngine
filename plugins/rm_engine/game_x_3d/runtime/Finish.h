@@ -44,6 +44,14 @@ struct FinishAutoExposure {
     RM_PROPERTY(Edit, Label="まぶしさに慣れる速さ", Tooltip="明るい所へ出たとき、まぶしさが引く速さ (1 秒あたり)", Min=0, Max=50, Step=0.1, ShowIf="enabled") float brightSpeed = 3.f;
 };
 
+RM_ENUM(Label="ギザギザ取り")
+enum class FinishAntiAlias {
+    RM_ITEM(Label="なし") None,
+    RM_ITEM(Label="MSAA 4x (物のふちがきれい)") Msaa,
+    RM_ITEM(Label="MSAA 4x + FXAA (細い光や模様のふちも)") MsaaFxaa,
+    RM_ITEM(Label="FXAA だけ (軽い。少しぼやける)") Fxaa,
+};
+
 RM_STRUCT(Label="ブルーム")
 struct FinishBloom {
     RM_PROPERTY(Edit, Label="使う", Tooltip="とても明るい所 (太陽・光る物・火花) の光を、まわりへにじませます")
@@ -93,6 +101,8 @@ struct Finish {
     RM_PROPERTY(Edit, Label="色の調整", ShowIf="enabled") FinishColor color;
     RM_PROPERTY(Edit, Label="ビネット", ShowIf="enabled") FinishVignette vignette;
     RM_PROPERTY(Edit, Label="すき間の影 (AO)", ShowIf="enabled") FinishAo ao;
+    RM_PROPERTY(Edit, Label="ギザギザ取り", Tooltip="物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)", ShowIf="enabled")
+    FinishAntiAlias antiAlias = FinishAntiAlias::Msaa;
 };
 
 // レンダラーに渡す数 (RenderFrame::post)。使わない (enabled でない): nullopt。色の表 (lut) は入れない

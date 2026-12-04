@@ -944,7 +944,7 @@ bool Renderer::Resize(uint32_t width, uint32_t height) {
     td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;  // シェーダーリソース: Direct2D が描く
     if (FAILED(device_->CreateTexture2D(&td, nullptr, &picture_))) return false;
     ID3D11Texture2D* target = picture_.Get();
-    samples_ = shared_->samples;
+    samples_ = msaa_ ? shared_->samples : 1;
     if (samples_ > 1) {
         td.SampleDesc.Count = samples_;
         td.BindFlags = D3D11_BIND_RENDER_TARGET;
@@ -1235,6 +1235,11 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
 }
 
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
+    // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
+    if (const bool msaa = !frame.post || frame.post->msaa; msaa != msaa_) {
+        msaa_ = msaa;
+        picture_.Reset();
+    }
     if (!Ready() || frame.width == 0 || frame.height == 0 || !Resize(frame.width, frame.height)) return nullptr;
     RM_PROFILE("3D の描画", profile::Category::Draw);
     // パスごとの時間 (CPU と GPU)。

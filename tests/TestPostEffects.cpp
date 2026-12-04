@@ -269,6 +269,15 @@ RM_TEST(Post_FinishSettingsAndCameraOverride) {
     finish.ao.radius = 1.5f;
     s = game_x_3d::PostSettingsOf(finish);
     CHECK(s->ao && s->aoIntensity == 2 && s->aoRadius == 1.5f);
+    // ギザギザ取り: 最初は MSAA 4x だけ (前と同じ)。4 つの選び方。
+    CHECK(s->msaa && !s->fxaa);
+    finish.antiAlias = game_x_3d::FinishAntiAlias::MsaaFxaa;
+    CHECK(game_x_3d::PostSettingsOf(finish)->msaa && game_x_3d::PostSettingsOf(finish)->fxaa);
+    finish.antiAlias = game_x_3d::FinishAntiAlias::Fxaa;
+    CHECK(!game_x_3d::PostSettingsOf(finish)->msaa && game_x_3d::PostSettingsOf(finish)->fxaa);
+    finish.antiAlias = game_x_3d::FinishAntiAlias::None;
+    CHECK(!game_x_3d::PostSettingsOf(finish)->msaa && !game_x_3d::PostSettingsOf(finish)->fxaa);
+    CHECK(PostSettings{}.msaa && !PostSettings{}.fxaa);
     CHECK(AoSize(1920) == 960 && AoSize(1081) == 541 && AoSize(1) == 1 && AoSize(0) == 1);
     finish.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish).has_value());
@@ -292,6 +301,7 @@ RM_TEST(Post_ShadersCompile) {
         CHECK(Compiles(text, "AdaptPS", "ps_4_0", &error));
         CHECK(Compiles(text, "BloomDownPS", "ps_4_0", &error));
         CHECK(Compiles(text, "BloomUpPS", "ps_4_0", &error));
+        CHECK(Compiles(text, "FxaaPS", "ps_4_0", &error));
     }
     const std::string ao = AoShaderText();
     CHECK(Compiles(ao, "FullVS", "vs_4_0", &error));

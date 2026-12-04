@@ -32,6 +32,7 @@ cbuffer Post : register(b0) {
     float4 postVignette; // rgb: ビネットの色 (線形)、w: 色の表の強さ (0: 使わない)
     float4 postLut;    // xyz: 色の表の端 (DOMAIN_MIN)、w: 色の表の 1 辺の点の数
     float4 postLut2;   // xyz: 1 / (DOMAIN_MAX - DOMAIN_MIN)
+    float4 postFxaa;   // xy: 絵の 1 ピクセル (uv)
 };
 // ブルームの段ごと (BloomDownPS / BloomUpPS)。
 cbuffer BloomStep : register(b1) {
@@ -139,6 +140,72 @@ float4 FinishPS(FullOut i) : SV_Target {
     return float4(ToScreen(sum.rgb), saturate(sum.a));
 }
 
+// FXAA (3.11 の形。source: 仕上げた 1 サンプルの絵、sRGB の値)。明るさの差の大きいふちを見つけ、ふちに沿って両側へ
+// 端を探し、端からの距離でふちに垂直な向きへ少しずらして読む。小さな点 (1 ピクセルの光) は、まわりの平均へ寄せる。
+float FxaaLuma(float2 uv) { return dot(source.SampleLevel(linearClamp, uv, 0).rgb, float3(0.299, 0.587, 0.114)); }
+float4 FxaaPS(FullOut i) : SV_Target {
+    const float2 px = postFxaa.xy;
+    const float2 uv = (floor(i.pos.xy) + 0.5) * px;
+    float4 center = source.SampleLevel(linearClamp, uv, 0);
+    float lumaM = dot(center.rgb, float3(0.299, 0.587, 0.114));
+    float lumaD = FxaaLuma(uv + float2(0, -px.y)), lumaU = FxaaLuma(uv + float2(0, px.y));
+    float lumaL = FxaaLuma(uv + float2(-px.x, 0)), lumaR = FxaaLuma(uv + float2(px.x, 0));
+    float lumaMin = min(lumaM, min(min(lumaD, lumaU), min(lumaL, lumaR)));
+    float lumaMax = max(lumaM, max(max(lumaD, lumaU), max(lumaL, lumaR)));
+    float range = lumaMax - lumaMin;
+    if (range < max(0.0312, lumaMax * 0.125)) return center;  // ふちではない
+    float lumaDL = FxaaLuma(uv + float2(-px.x, -px.y)), lumaUR = FxaaLuma(uv + float2(px.x, px.y));
+    float lumaUL = FxaaLuma(uv + float2(-px.x, px.y)), lumaDR = FxaaLuma(uv + float2(px.x, -px.y));
+    float lumaDU = lumaD + lumaU, lumaLR = lumaL + lumaR;
+    float cornersL = lumaDL + lumaUL, cornersD = lumaDL + lumaDR, cornersR = lumaDR + lumaUR, cornersU = lumaUR + lumaUL;
+    float edgeH = abs(-2 * lumaL + cornersL) + abs(-2 * lumaM + lumaDU) * 2 + abs(-2 * lumaR + cornersR);
+    float edgeV = abs(-2 * lumaU + cornersU) + abs(-2 * lumaM + lumaLR) * 2 + abs(-2 * lumaD + cornersD);
+    bool horizontal = edgeH >= edgeV;
+    float luma1 = horizontal ? lumaD : lumaL, luma2 = horizontal ? lumaU : lumaR;
+    float gradient1 = luma1 - lumaM, gradient2 = luma2 - lumaM;
+    bool steep1 = abs(gradient1) >= abs(gradient2);
+    float gradientScaled = 0.25 * max(abs(gradient1), abs(gradient2));
+    float stepLength = horizontal ? px.y : px.x;
+    float lumaAverage;
+    if (steep1) {
+        stepLength = -stepLength;
+        lumaAverage = 0.5 * (luma1 + lumaM);
+    } else {
+        lumaAverage = 0.5 * (luma2 + lumaM);
+    }
+    float2 edgeUv = uv;
+    if (horizontal) edgeUv.y += stepLength * 0.5; else edgeUv.x += stepLength * 0.5;
+    float2 offset = horizontal ? float2(px.x, 0) : float2(0, px.y);
+    float2 uv1 = edgeUv - offset, uv2 = edgeUv + offset;
+    float end1 = FxaaLuma(uv1) - lumaAverage, end2 = FxaaLuma(uv2) - lumaAverage;
+    bool reached1 = abs(end1) >= gradientScaled, reached2 = abs(end2) >= gradientScaled;
+    if (!reached1) uv1 -= offset;
+    if (!reached2) uv2 += offset;
+    const float steps[12] = {1, 1, 1, 1, 1, 1.5, 2, 2, 2, 2, 4, 8};
+    [loop] for (int k = 2; k < 12 && !(reached1 && reached2); ++k) {
+        if (!reached1) end1 = FxaaLuma(uv1) - lumaAverage;
+        if (!reached2) end2 = FxaaLuma(uv2) - lumaAverage;
+        reached1 = abs(end1) >= gradientScaled;
+        reached2 = abs(end2) >= gradientScaled;
+        if (!reached1) uv1 -= offset * steps[k];
+        if (!reached2) uv2 += offset * steps[k];
+    }
+    float distance1 = horizontal ? uv.x - uv1.x : uv.y - uv1.y;
+    float distance2 = horizontal ? uv2.x - uv.x : uv2.y - uv.y;
+    bool nearer1 = distance1 < distance2;
+    float edgeOffset = -min(distance1, distance2) / (distance1 + distance2) + 0.5;
+    bool centerSmaller = lumaM < lumaAverage;
+    if (((nearer1 ? end1 : end2) < 0) == centerSmaller) edgeOffset = 0;  // (端の向きが合わない)
+    // 1 ピクセルの細かいもの: まわりの平均との差で寄せる。
+    float around = (2 * (lumaDU + lumaLR) + cornersL + cornersR) / 12;
+    float sub = saturate(abs(around - lumaM) / range);
+    sub = (-2 * sub + 3) * sub * sub;
+    float finalOffset = max(edgeOffset, sub * sub * 0.75);
+    float2 at = uv;
+    if (horizontal) at.y += finalOffset * stepLength; else at.x += finalOffset * stepLength;
+    return float4(source.SampleLevel(linearClamp, at, 0).rgb, center.a);
+}
+
 // 明るさの絵の 1 テクセルに、元の絵の 4 か所の log2 の明るさの平均。
 float LumPS(FullOut i) : SV_Target {
     float t = postAuto2.w * 0.25;
@@ -221,6 +288,7 @@ struct PostConstants {
     float vignette[4];
     float lut[4];
     float lut2[4];
+    float fxaa[4];
 };
 struct BloomStepConstants {
     float step[4];
@@ -238,7 +306,7 @@ std::string PostShaderText(unsigned samples) {
 
 struct PostEffects::Programs {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants, bloomStep;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     Microsoft::WRL::ComPtr<ID3D11BlendState> mix;  // 書く値 x 割合 + 今ある値 x (1 - 割合) (割合はブレンドの係数)
@@ -277,7 +345,8 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
         return nullptr;
     }
     const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt},
-                                                                                     {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp}};
+                                                                                     {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp},
+                                                                                     {"FxaaPS", &p->fxaa}};
     for (const auto& [entry, ps] : pixel) {
         if (!CompileOne(device, text, entry, "ps_4_0", code, error) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, ps->GetAddressOf()))) {
@@ -319,9 +388,32 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
         *this = PostEffects{};
         device_ = device;
     }
-    if (!programs_) {
+    if (!programs_ || programsSamples_ != in.samples) {
         programs_ = ProgramsFor(device, in.samples, error);
         if (!programs_) return false;
+        programsSamples_ = in.samples;
+    }
+    if (in.settings && in.settings->fxaa && (!ldr_ || ldrWidth_ != in.width || ldrHeight_ != in.height)) {
+        ldr_.Reset();
+        ldrTarget_.Reset();
+        ldrView_.Reset();
+        ldrWidth_ = ldrHeight_ = 0;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = in.width;
+        td.Height = in.height;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&td, nullptr, &ldr_)) || FAILED(device->CreateRenderTargetView(ldr_.Get(), nullptr, &ldrTarget_)) ||
+            FAILED(device->CreateShaderResourceView(ldr_.Get(), nullptr, &ldrView_))) {
+            ldr_.Reset();
+            if (error) *error = "FXAA の絵を作れませんでした";
+            return false;
+        }
+        ldrWidth_ = in.width;
+        ldrHeight_ = in.height;
     }
     const bool wantAuto = in.settings && in.settings->autoExposure;
     const uint32_t levels = in.settings && in.settings->bloom ? BloomLevels(in.width, in.height) : 0;
@@ -469,6 +561,8 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
             }
         }
     }
+    k.fxaa[0] = 1.f / static_cast<float>(in.width);
+    k.fxaa[1] = 1.f / static_cast<float>(in.height);
     if (lutView_ && in.settings) {
         k.vignette[3] = std::clamp(finite(s.lutAmount, 1), 0.f, 1.f);
         k.lut[0] = lut_->domainMin.x;
@@ -567,8 +661,10 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
 
-    // 仕上げ: 8 ビットの描き先へ。
-    ctx->OMSetRenderTargets(1, &in.target, nullptr);
+    // 仕上げ: 8 ビットの描き先へ (FXAA のときは、まず 1 サンプルの絵へ)。
+    const bool fxaa = in.settings && s.fxaa && ldrView_ && ldrWidth_ == in.width && ldrHeight_ == in.height;
+    ID3D11RenderTargetView* finishTarget = fxaa ? ldrTarget_.Get() : in.target;
+    ctx->OMSetRenderTargets(1, &finishTarget, nullptr);
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
     ID3D11ShaderResourceView* views[8] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr, lutView_.Get()};
@@ -576,6 +672,14 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);
     ctx->PSSetShaderResources(0, 8, noViews);
+    if (fxaa) {
+        ctx->OMSetRenderTargets(1, &in.target, nullptr);
+        ID3D11ShaderResourceView* ldr = ldrView_.Get();
+        ctx->PSSetShaderResources(2, 1, &ldr);
+        ctx->PSSetShader(p.fxaa.Get(), nullptr, 0);
+        ctx->Draw(3, 0);
+        ctx->PSSetShaderResources(2, 1, noViews);
+    }
     return true;
 }
 
