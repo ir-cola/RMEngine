@@ -19,6 +19,7 @@
 #include "rm_engine/game_x_3d/runtime/Register.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
+#include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
@@ -144,6 +145,11 @@ public:
         frame.meshes = meshes_;
         frame.ambient = amb.value_or(space3d::Ambient{});
         frame.shadows = true;
+        // 仕上げ (トーンマップ・露出): カメラが上書きしていればカメラの、でなければシーンの (エディターのゲームビューと同じ)。
+        const Finish* finish = FinishOf(&eye->first, f.scene);
+        post_ = finish ? PostSettingsOf(*finish) : std::nullopt;
+        frame.post = post_ ? &*post_ : nullptr;
+        frame.dt = f.dt;
         // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
         seconds_ += f.dt;
         const Sky* sky = f.scene.Setting<Sky>();
@@ -373,6 +379,7 @@ private:
     size_t usedStores_ = 0;
     SkyPainter sky_;
     SkyLook look_;  // このフレームのもの (レンダラーが雨 / 雪を読む)
+    std::optional<space3d::PostSettings> post_;  // このフレームの仕上げ (RenderFrame::post が指す)
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
     std::vector<space3d::MeshDraw> meshes_;
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)

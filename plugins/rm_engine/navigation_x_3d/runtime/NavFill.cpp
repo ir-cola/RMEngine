@@ -46,7 +46,9 @@ FillOut FillVS(FillIn i) {
     return o;
 }
 float4 FillPS(FillOut i) : SV_Target {
-    return i.color;
+    // (色は画面の色。描き先は 3D の HDR の絵 (線形の光) なので直す)
+    float3 c = saturate(i.color.rgb);
+    return float4(c <= 0.04045 ? c / 12.92 : pow(abs((c + 0.055) / 1.055), 2.4), i.color.a);
 }
 )";
 

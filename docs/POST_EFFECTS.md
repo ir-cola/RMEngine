@@ -206,4 +206,22 @@ GPU のプロファイラに「仕上げ」のパスを足し、`tools/bench_pla
 
 ## 12. 作ったもの
 
-(段階ごとに書く)
+### 段階 1 (HDR・トーンマップ・露出) で作ったもの (2026-12-04、版 0.0.87)
+
+| 何 | どこ |
+|---|---|
+| 式 (トーンマップ・目指す EV・慣れ) | `space3d/runtime/PostMath.{h,cpp}` (`ToneMap`・`AcesTone`・`TargetEv`・`AdaptEv`・`PostSettings`) |
+| 仕上げの描画 | `space3d/runtime/PostEffects.{h,cpp}` (シェーダーのテキストも同じファイル: `PostShaderText`。入口 `FullVS`・`FinishPS`・`LumPS`・`AdaptPS`) |
+| 描き先と流れ | `Renderer3D.{h,cpp}`: `hdr_` / `hdrRtv_` / `hdrSrv_`・`post_`・`RenderFrame::post` / `dt`。GPU のパス「仕上げ」と「線」 |
+| 線形の光を書くシェーダー | `RendererShaders.cpp` (`MeshPS`・`TerrainPS`・`FloorPS`)・`SkyShader.cpp` (`SkyPS`)・`weather/runtime/Falling.cpp`・`particles/runtime/ParticleShader.cpp`・`navigation_x_3d/runtime/NavFill.cpp` |
+| 設定 | `game_x_3d/runtime/Finish.{h,cpp}` (`Finish`・`FinishAutoExposure`・`PostSettingsOf`・`FinishOf`)、`Camera.h` の `ownFinish` / `finish`、`Register.cpp` (シーンの設定)、`SceneViewState.h` の `post` |
+| 使う所 | `GameDraw3D.cpp` (書き出したゲーム)・`SceneView3D.cpp` (シーンビュー・ゲームビュー・カメラのプレビュー。真上から見た地図は仕上げなし) |
+| テスト | `tests/TestPostEffects.cpp` |
+
+計画と違うところ:
+
+- `ExtraDrawContext` に「描き先の形式」の印は足さなかった。プラグインの絵は全部このリポジトリの中にあり、全部を線形の光に
+  直した。約束は `Renderer3D.h` の `ExtraDraw` のコメントに書いた
+- グリッドの線は前は透ける物の前に描いていたが、仕上げの後 (8 ビットの絵) に移したので、透ける物とパーティクルの手前に出る
+- サムネイルとプレビュー (`Preview3D`・`Thumbnail`・マテリアル・アニメーションのタブ) は `RenderFrame::post = null`
+  (仕上げなし = 前と同じ見え方)

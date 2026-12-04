@@ -24,6 +24,11 @@
 // シェーダーは Renderer3D.cpp に HLSL で書き、レンダラーの起動時にコンパイルする (D3DCompile。
 // Windows 10 / 11 なら必ずある)。GPU が対応していれば 4x マルチサンプリングで描く。
 //
+// 描き先 (docs/POST_EFFECTS.md 5 章): 場面 (空・モデル・プラグインの絵) は HDR の絵 (R16G16B16A16_FLOAT) に
+// 線形の光のまま描く (1 より明るくてよい)。そのあと仕上げ (PostEffects.h: 露出とトーンマップ - RenderFrame::post) が
+// 8 ビットの絵にし、その上に線 (グリッド・ギズモ・デバッグ線) を画面の色のまま描く。プラグインが描くもの
+// (ExtraDraw) も HDR の絵に、線形の光で描くこと。
+//
 // 影: シャドウマップ - 影を落とすものを、まず光から見た深度の絵に描く (Lighting.h: 太陽の 1 枚は
 // 影を落とすものに合わせるか、視点に沿ったカスケードにする。スポットは 1 枚、点光源は 6 枚)。
 // 各ピクセルは、その絵を見て、自分と光の間に何かあるかを調べる。3 x 3 か所を、GPU の比較フィルター
@@ -57,6 +62,7 @@
 #include "rm_engine/space3d/runtime/DrawOrder.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
+#include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
 #include "rm_engine/space3d/runtime/Skinning.h"
@@ -274,6 +280,7 @@ struct SurfaceTouch {
 // プラグインが自分で絵に描くもの (パーティクル): 透ける部品の後、デバッグの線の前に、自分の
 // シェーダーと状態で描く。絵のレンダーターゲットと深度バッファは結んである (MSAA。深度テストは
 // オンで、深度は書かないこと)。変えたものは、終わった後で元に戻される。
+// 絵は HDR (R16G16B16A16_FLOAT): 色は線形の光で書く (画面の色なら ToLinear してから。1 より明るくてよい)。
 struct ExtraDrawContext {
     ID3D11DeviceContext* ctx = nullptr;
     const Mat4& view;
@@ -345,6 +352,10 @@ struct RenderFrame {
     // 下から見る)。mapDirections より短くてよい: 残りは全部を見る。
     std::span<const uint8_t> mapMovingOnly;
     const SurfaceTouch* surface = nullptr;  // プラグインが全部の面に加える手 (null: 無し)
+    // 絵の仕上げ (PostEffects.h): 露出とトーンマップ。null: 仕上げなし (露出 0・1 より明るい所は切る)。
+    // Render の間だけ読む。
+    const PostSettings* post = nullptr;
+    float dt = 0;  // 前のフレームからの秒 (自動露出が慣れる。0: すぐ合わせる - サムネイル)
 };
 
 class Renderer {
@@ -514,6 +525,12 @@ private:
     Ptr<ID3D11Texture2D> depthTex_;
     Ptr<ID3D11DepthStencilView> dsv_;
     Ptr<ID3D11ShaderResourceView> depthSrv_;  // シェーダー用の深度 (ExtraDrawContext::depth)。null: 無し
+    // 場面を描く HDR の絵 (R16G16B16A16_FLOAT、samples_)。仕上げ (post_) がそこから rtv_ (8 ビット) を作る。
+    Ptr<ID3D11Texture2D> hdr_;
+    Ptr<ID3D11RenderTargetView> hdrRtv_;
+    Ptr<ID3D11ShaderResourceView> hdrSrv_;
+    PostEffects post_;
+    bool postWarned_ = false;  // 仕上げができないことを 1 回だけ知らせた
     // 空の雲の地図 (SkyDraw::clouds) を送る絵 (R32G32B32A32_FLOAT。一辺 cloudSize_。大きさが変わったら作り直す)。
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;

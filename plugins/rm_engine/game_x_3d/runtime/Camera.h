@@ -7,6 +7,7 @@
 // ものを持たない限りゲーム設定の 背景の色 (自分の背景の色を使う で持てる)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 namespace rm::game_x_3d {
@@ -27,6 +28,9 @@ struct Camera {
     RM_PROPERTY(Edit, Label="遠い面", Tooltip="これより遠い物は映りません (近い面より遠く)", Min=0.01, Max=1000000) float farClip = 1000.f;
     RM_PROPERTY(Edit, Label="自分の背景の色を使う", Tooltip="外すと、ゲームの設定の「背景の色」で塗ります") bool ownBackground = false;
     RM_PROPERTY(Edit, Label="背景の色", Tooltip="「自分の背景の色を使う」のとき", Min=0, Max=1) Color background{0.10f, 0.10f, 0.12f, 1};
+    RM_PROPERTY(Edit, Label="仕上げを上書きする", Tooltip="外すと、シーンの設定の「仕上げ」(トーンマップ・露出など) で描きます。入れると、このカメラで見るときだけ下の仕上げを使います")
+    bool ownFinish = false;
+    RM_PROPERTY(Edit, Label="仕上げ", ShowIf="ownFinish") Finish finish;
 };
 
 // 縦横比 `aspect` (幅 / 高さ) の絵のためのカメラの射影。near より遠くない far は、少しだけ

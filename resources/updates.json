@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.87",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 1): 明るすぎる所 (太陽・光る物・雷) が白く切れずに丸まります (トーンマップ)。シーンの設定「仕上げ」で、トーンマップ (ニュートラル / ACES / なし)・露出・自動露出を選べます。カメラごとに上書きもできます",
+          "en": "3D finish (stage 1): too-bright areas (sun, glowing things, lightning) are rounded off instead of clipping to white (tone mapping). The scene's \"Finish\" setting chooses tone mapping (Neutral / ACES / None), exposure and auto exposure. Cameras can override it"
+        },
+        {
+          "ja": "シーンビューの上の帯に「仕上げ」ボタン (シーンの仕上げをシーンビューにもかけるか)。グリッドやギズモの線は仕上げの後に描くので、色が変わりません",
+          "en": "A \"Finish\" button in the scene view's top strip (whether the scene's finish also applies to the scene view). Grid and gizmo lines are drawn after the finish, so their colors stay the same"
+        }
+      ]
+    },
+    {
       "version": "0.0.86",
       "date": "2026-12-04",
       "items": [

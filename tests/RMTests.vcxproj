@@ -81,6 +81,7 @@
     <ClCompile Include="TestProcess.cpp" />
     <ClCompile Include="TestSpace3d.cpp" />
     <ClCompile Include="TestSky.cpp" />
+    <ClCompile Include="TestPostEffects.cpp" />
     <ClCompile Include="TestSkyClouds.cpp" />
     <ClCompile Include="TestMaterial.cpp" />
     <ClCompile Include="TestWeather.cpp" />
@@ -225,6 +226,7 @@
     <ClCompile Include="..\src\platform\Image.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Spin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Sky.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Finish.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Material.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialSlots.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\SkyShader.cpp" />
@@ -283,6 +285,8 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\RendererShaders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Renderer3D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostEffects.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />

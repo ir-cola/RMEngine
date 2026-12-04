@@ -134,6 +134,7 @@ struct Picture {
     std::optional<double> drawnAt;
     std::vector<space3d::ExtraDraw> extras;
     game_x_3d::SkyPainter sky;  // この絵が描くシーンの 空
+    std::optional<space3d::PostSettings> post;  // この絵の仕上げ (RenderFrame::post が指す)
     // 骨のあるモデルの姿勢を決めるもの (MeshPose.h: アニメーター)。最初のフレームで作る。
     std::vector<std::unique_ptr<MeshPoser>> posers;
     bool posersMade = false;
@@ -1119,7 +1120,8 @@ private:
 
     // Build が作ったものを `pic` に描き、r に見せる (このウィンドウのピクセルで: 高 DPI の画面でも
     // くっきり)。
-    void Show(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame f) {
+    // camera: シーンのカメラ越しの絵ならそのカメラ (仕上げを上書きしているか見る)。null: シーンビュー自身のカメラ。
+    void Show(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame f, const Camera* camera = nullptr) {
         ID2D1DeviceContext* dc = c.P().DC();
         float dpiX = 96, dpiY = 96;
         dc->GetDpi(&dpiX, &dpiY);
@@ -1163,10 +1165,19 @@ private:
             game_x_3d::FollowSky(look, frameLights_, f.ambient);
         }
         f.lights = frameLights_;
+        // 仕上げ (トーンマップ・露出): シーンビュー自身のカメラはシーンのもの (上の帯の「仕上げ」で切れる)、カメラ越しの絵は
+        // そのカメラが上書きしていればカメラのもの (書き出したゲームと同じ FinishOf)。真上から見た地図は仕上げなし。
+        {
+            const game_x_3d::Finish* finish = nullptr;
+            if (!overhead_ && (!ownCamera || state_.post)) finish = game_x_3d::FinishOf(ownCamera ? nullptr : camera, host.scene);
+            pic.post = finish ? game_x_3d::PostSettingsOf(*finish) : std::nullopt;
+            f.post = pic.post ? &*pic.post : nullptr;
+        }
         // この絵の時間: 前に描いたときからの秒数 (Play 中はゲームの時間の速さを掛ける)。他のプラグインの絵と
         // 骨の姿勢は、その分だけ進む。
         const float dt = (pic.drawnAt ? static_cast<float>(std::clamp(now_ - *pic.drawnAt, 0.0, 0.1)) : 0.f) * (host.playing ? host.timeScale : 1.f);
         pic.drawnAt = now_;
+        f.dt = dt;  // (自動露出が慣れる)
         const char* pictureName = host.game ? "game" : &pic == &main_ ? "scene" : "preview";
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
         if (overhead_) {
@@ -1344,7 +1355,7 @@ private:
             return;
         }
         Build(host, true);
-        Show(c, Fit(r, host.aspect), host, main_, CameraFrame(*cam, host));
+        Show(c, Fit(r, host.aspect), host, main_, CameraFrame(*cam, host), &*cam->camera);
     }
 
     // --- 真上から見た地図 (SceneViewHost::overhead) -----------------------------------------
@@ -1563,7 +1574,7 @@ private:
         c.P().Text({at.x + 2, at.y - 22, at.w - 4, 20}, TrF(L"カメラのプレビュー: {}", Utf8ToWide(e->data.name)), ts);
         if (!Start(preview_, host)) return;
         Build(host, true);
-        Show(c, at, host, preview_, CameraFrame(*p, host));
+        Show(c, at, host, preview_, CameraFrame(*p, host), &*p->camera);
     }
 
     // その物自身の空間にある箱 (単位立方体か、モデルの境界) の 12 本の辺を、置いて描く。
@@ -1712,7 +1723,7 @@ private:
     }
 
     // 絵の上の帯 (`r` の上から取る。ビューが狭いときは 2 行目、3 行目に回る): 3D / 2D (同じシーンを
-    // 遠近法か、正面から平行投影で)、ローカル / ワールド、それぞれ / 中心、影、空、デバッグ、形。
+    // 遠近法か、正面から平行投影で)、ローカル / ワールド、それぞれ / 中心、影、空、仕上げ、デバッグ、形。
     // それぞれの幅は文字に合わせる (英語でも切れない)。
     void DrawStrip(ui::Context& c, Rect& r) {
         const std::wstring d3 = Tr(L"3D"), d2 = Tr(L"2D");
@@ -1729,7 +1740,7 @@ private:
         const std::wstring centerTip = Tr(L"選んだ物全部の真ん中にギズモを出し、そこを中心に回す・大きさを変える (Z で切り替え)");
         const std::array<std::wstring_view, 2> pivots{each, center};
         const std::array<std::wstring_view, 2> pivotTips{eachTip, centerTip};
-        const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), debug = Tr(L"デバッグ");
+        const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), finish = Tr(L"仕上げ"), debug = Tr(L"デバッグ");
         const std::wstring shapesSel = Tr(L"形: 選択"), shapesAll = Tr(L"形: 全部");
         // 並べる: 幅を測り、左から右へ、入らなければ次の行。3D / 2D の後ろは少し広く空ける。
         const float widths[] = {w::SegmentedWidth(c, views),
@@ -1737,6 +1748,7 @@ private:
                                 w::SegmentedWidth(c, pivots),
                                 w::ButtonWidth(c, shadow),
                                 w::ButtonWidth(c, sky),
+                                w::ButtonWidth(c, finish),
                                 w::ButtonWidth(c, debug),
                                 std::max(w::ButtonWidth(c, shapesSel), w::ButtonWidth(c, shapesAll))};
         constexpr size_t kItems = std::size(widths);
@@ -1775,16 +1787,21 @@ private:
             state_.sky = !state_.sky;
         }
         if (c.IsHovered(at[4])) w::Tooltip(c, Tr(L"シーンの「空」をこのシーンビューの後ろにも描く (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつも出る。押すと切り替え)"));
+        // 仕上げ: シーンの「仕上げ」(トーンマップ・露出) をこのビューにもかける (ゲームビューは常に)。
+        if (w::Button(c, "scene_finish", at[5], finish, state_.post ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            state_.post = !state_.post;
+        }
+        if (c.IsHovered(at[5])) w::Tooltip(c, Tr(L"シーンの「仕上げ」(トーンマップ・露出) をこのシーンビューにもかける (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつもかかる。押すと切り替え)"));
         // デバッグ: ゲームのスクリプトが動く間に描く線 (rm::Debug) を、このビューに出す。
-        if (w::Button(c, "scene_debug_draw", at[5], debug, state_.debugDraw ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+        if (w::Button(c, "scene_debug_draw", at[6], debug, state_.debugDraw ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.debugDraw = !state_.debugDraw;
         }
-        if (c.IsHovered(at[5])) w::Tooltip(c, Tr(L"Play 中にスクリプトが rm::Debug で描く線を、このシーンビューに出す (押すと切り替え。ゲームビューにはいつも出る)"));
+        if (c.IsHovered(at[6])) w::Tooltip(c, Tr(L"Play 中にスクリプトが rm::Debug で描く線を、このシーンビューに出す (押すと切り替え。ゲームビューにはいつも出る)"));
         // 形: プラグインがシーンの上に見せる線 (物理: コライダー) - 選んだものか、すべてか。
-        if (w::Button(c, "scene_shapes", at[6], state_.allShapes ? shapesAll : shapesSel, w::ButtonKind::Secondary)) {
+        if (w::Button(c, "scene_shapes", at[7], state_.allShapes ? shapesAll : shapesSel, w::ButtonKind::Secondary)) {
             state_.allShapes = !state_.allShapes;
         }
-        if (c.IsHovered(at[6])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
+        if (c.IsHovered(at[7])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
     }
 
     // ギズモの刻み: 1 回に移動・回転・拡大縮小がどれだけ進むか。それと、常にそうかどうか。

@@ -30,6 +30,8 @@ struct SceneViewState {
     RM_PROPERTY() bool shadows = true;
     // シーンビューにも出すシーンの 空 (ゲームビューとプレビューは常に出す): 空。
     RM_PROPERTY() bool sky = true;
+    // シーンビューにもかけるシーンの 仕上げ (トーンマップ・露出。ゲームビューは常に): 仕上げ。
+    RM_PROPERTY() bool post = true;
     // Play 中: ゲームのスクリプトが描く線 (rm::Debug) - デバッグ ボタン。
     RM_PROPERTY() bool debugDraw = true;
     // プラグインがシーンの上に見せる線 (物理: コライダー) を、選んだものだけでなくすべての物に出す - 形。

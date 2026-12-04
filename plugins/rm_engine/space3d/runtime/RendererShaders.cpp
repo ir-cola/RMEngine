@@ -18,7 +18,7 @@ cbuffer Frame : register(b0) {
     float4 eye;              // xyz: カメラの位置 (ワールド)
     float4 fog;              // rgb: 色 (線形)、a: 濃さ (1 m あたり。0: 無し) - RenderFrame::fog
 };
-// 霧 (RenderFrame::fog): 遠いほどその色 (線形。ToScreen の前) が増える。
+// 霧 (RenderFrame::fog): 遠いほどその色 (線形) が増える。
 float3 Fogged(float3 c, float3 wpos) {
     if (fog.a <= 0) return c;
     return lerp(fog.rgb, c, exp(-fog.a * distance(wpos, eye.xyz)));
@@ -311,9 +311,10 @@ float4 MeshPS(MeshOut i) : SV_Target {
     Surface(base.rgb, rough, metal, i.wpos, shape);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
     rough = clamp(rough, 0.04, 1);
     float3 glow = emissive.rgb * (emissive.w > 0.5 ? emissionMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));
-    float3 rgb = ToScreen(Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos));
+    // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。
+    float3 rgb = Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos);
     // 選択中: 縁 (面が目から背を向ける所) が光り、色は変わらない。
-    return float4(lerp(rgb, highlight.rgb, rim), base.a);
+    return float4(lerp(rgb, ToLinear(highlight.rgb), rim), base.a);
 }
 
 // 床: 自分の色は無く、影だけ (上から見た) - 届いている光のうち一番暗いもの。
@@ -330,7 +331,8 @@ float4 FloorPS(MeshOut i) : SV_Target {
         float r = saturate(saturate(dot(up, toLight)) * fade * 4);
         if (r > 0) dark = max(dark, (1 - ShadowOf(l, i.wpos, up)) * r);
     }
-    return float4(color.rgb, color.a * dark);
+    // (色と濃さは画面の色で決めたもの。線形の光の上で同じ暗さに見えるよう、残る光 1 - a を 2.2 乗する)
+    return float4(ToLinear(color.rgb), 1 - pow(saturate(1 - color.a * dark), 2.2));
 }
 
 float4 ShadowVS(MeshIn i) : SV_Position {
@@ -440,8 +442,8 @@ float4 TerrainPS(MeshOut i) : SV_Target {
     rough = clamp(rough, 0.04, 1);
     Surface(base, rough, metal, i.wpos, shape);  // プラグインの手 (天候の濡れ): モデルと同じ
     rough = clamp(rough, 0.04, 1);
-    const float3 rgb = ToScreen(Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos));
-    return float4(lerp(rgb, highlight.rgb, rim), 1);
+    const float3 rgb = Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos);  // (線形の光: MeshPS と同じ)
+    return float4(lerp(rgb, ToLinear(highlight.rgb), rim), 1);
 }
 )";
 

@@ -1,0 +1,68 @@
+#pragma once
+// 3D 空間 - 絵の仕上げ (ポストエフェクト。docs/POST_EFFECTS.md 5 章): レンダラーが場面を描いた HDR の絵
+// (R16G16B16A16_FLOAT。線形の光。MSAA のこともある) から、8 ビットの描き先 (同じサンプル数) を作る。
+//
+//   自動露出   HDR を 1 サンプルにした絵の log の明るさを 128 x 128 に描き、ミップマップで平均し、前の
+//              フレームの EV (1 x 1 の絵。このオブジェクトが覚える) から近づける (PostMath.h の AdaptEv)
+//   仕上げ     各サンプルに露出を掛けてトーンマップし (PostMath.h の ToneMap)、平均して sRGB で書く
+//              (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
+//
+// Renderer が 1 つずつ持つ (自動露出の慣れはレンダラーごと)。シェーダーはデバイスとサンプル数ごとに 1 回
+// コンパイルし、そのデバイスの全部で共有する。
+
+#include "rm_engine/space3d/runtime/PostMath.h"
+
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <memory>
+#include <string>
+
+namespace rm::space3d {
+
+// 仕上げのシェーダーの HLSL 全体 (`samples`: HDR の絵のサンプル数。1 か 2 以上)。テストがコンパイルを確かめる。
+// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS (ps_4_0)。
+std::string PostShaderText(unsigned samples);
+
+class PostEffects {
+public:
+    struct Input {
+        ID3D11Texture2D* hdr = nullptr;            // 場面の絵 (R16G16B16A16_FLOAT)
+        ID3D11ShaderResourceView* hdrView = nullptr;  // ... を読む口 (samples > 1: Texture2DMS)
+        unsigned samples = 1;
+        uint32_t width = 0, height = 0;
+        ID3D11RenderTargetView* target = nullptr;  // 8 ビットの描き先 (B8G8R8A8。同じサンプル数・大きさ)
+        const PostSettings* settings = nullptr;    // null: 仕上げなし (露出 0・切る)
+        float dt = 0;                              // 前のフレームからの秒 (0 以下: 自動露出はすぐ合わせる)
+    };
+    // 仕上げて `target` に書く。できない (シェーダーや絵が作れない) とき false と *error (`target` はそのまま)。
+    // 終わったとき、描き先・ビューポート・シェーダー・ブレンド・ラスタライザーは変わっている (呼ぶ側が戻す)。
+    bool Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error);
+    // 自動露出の慣れを忘れる (次は、すぐ合わせる)。
+    void Forget() { history_ = false; }
+
+    struct Programs;
+
+private:
+    template <class T>
+    using Ptr = Microsoft::WRL::ComPtr<T>;
+    bool Ensure(ID3D11Device* device, const Input& in, std::string* error);
+
+    std::shared_ptr<Programs> programs_;
+    ID3D11Device* device_ = nullptr;
+    uint32_t width_ = 0, height_ = 0;
+    // 1 サンプルにした HDR (MSAA のとき。自動露出が読む)。
+    Ptr<ID3D11Texture2D> resolved_;
+    Ptr<ID3D11ShaderResourceView> resolvedView_;
+    // log の明るさ (R16_FLOAT、ミップマップ付き) と、EV (R32_FLOAT 1 x 1 を 2 枚: 前と今)。
+    Ptr<ID3D11Texture2D> lum_;
+    Ptr<ID3D11RenderTargetView> lumTarget_;
+    Ptr<ID3D11ShaderResourceView> lumView_;
+    Ptr<ID3D11Texture2D> ev_[2];
+    Ptr<ID3D11RenderTargetView> evTarget_[2];
+    Ptr<ID3D11ShaderResourceView> evView_[2];
+    int evNow_ = 0;
+    bool history_ = false;  // ev_[evNow_] に前のフレームの EV がある
+};
+
+}  // namespace rm::space3d
