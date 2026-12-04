@@ -56,6 +56,7 @@ struct WorldMeshesFrame {
     std::function<std::optional<WorldModel>(const AssetRef&)> model;
     Color plain = kPlainShapeColor;  // マテリアルの無い物の色 (エディターのシーンビューはテーマの色)
     double now = 0;                       // 秒 (ファイルを見直す間隔・使わない物を捨てる)
+    double seconds = 0;                   // ゲームの時間 (草の揺れ。エディターでは Play まで止まる: WorldDrawFrame::seconds と同じ)
     bool assetsChange = true;             // アセットの中身が変わりうる (エディター)。false: ゲーム (1 回読めばよい)
     space3d::Mat4 view, projection;       // この絵のカメラ (遠くを粗くする: 地形の段階 5)
     float viewHeight = 0;                 // この絵の縦のピクセル数 (遠くを粗くする。0: 分からない - 一番細かく)

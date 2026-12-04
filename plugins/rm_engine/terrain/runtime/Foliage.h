@@ -91,6 +91,16 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance);
 // 生やした草木 1 本の、草木の空間 -> 地形の空間の行列 (大きさ・Y の回りの向き・場所。草の束の頂点シェーダーと同じ回し方)。
 space3d::Mat4 PlantMatrix(const PlantPlace& p);
 
+// 草の揺れ (段階 9): 風 `wind` (m/s、ワールドの x z) と部品の「草の揺れ」`sway` (0..1) から、曲げる向き × 強さ (草の高さの
+// 何倍まで横へ動くか) と揺れの速さ (1 秒の回数)。無風でも `sway` の分だけそよぐ (向きは北東)。風が強いほど強く速い
+// (kWindFull m/s で一番)。`sway` が 0: 揺らさない。
+inline constexpr float kWindFull = 12.f;
+struct GrassSway {
+    Vec2 bend{0, 0};
+    float speed = 0;
+};
+GrassSway SwayOf(Vec2 wind, float sway);
+
 // 種類を足す (新しい番号: 今の一番大きい番号 + 1)。kMaxFoliage ある: nullopt。
 std::optional<int> AddFoliage(TerrainData& t, const AssetRef& kind);
 // 種類を消す: どの区画でも、その種類の濃さと 1 本ずつの草木を消す (変わった区画は新しい写し)。無い番号: false。

@@ -182,6 +182,19 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance) {
     return std::min(total, static_cast<uint32_t>(std::ceil(static_cast<float>(total) * keep)));
 }
 
+GrassSway SwayOf(Vec2 wind, float sway) {
+    GrassSway out;
+    sway = std::isfinite(sway) ? std::clamp(sway, 0.f, 1.f) : 0.f;
+    if (sway <= 0) return out;
+    const float speed = std::isfinite(wind.x) && std::isfinite(wind.y) ? std::sqrt(wind.x * wind.x + wind.y * wind.y) : 0.f;
+    const float t = std::min(speed / kWindFull, 1.f);
+    const float strength = sway * (0.12f + 0.38f * t);
+    const Vec2 dir = speed > 0.05f ? Vec2{wind.x / speed, wind.y / speed} : Vec2{0.70710678f, 0.70710678f};
+    out.bend = {dir.x * strength, dir.y * strength};
+    out.speed = 0.35f + 0.9f * t;
+    return out;
+}
+
 space3d::Mat4 PlantMatrix(const PlantPlace& p) {
     const float c = std::cos(p.yaw), s = std::sin(p.yaw), k = p.scale;
     space3d::Mat4 m;

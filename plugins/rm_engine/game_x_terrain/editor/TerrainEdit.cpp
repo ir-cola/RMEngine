@@ -3,9 +3,11 @@
 #include "base/FileName.h"
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/asset/AssetIndex.h"
 #include "editor/assets/AssetContentCommand.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
+#include "platform/Image.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
@@ -101,6 +103,36 @@ void EditTerrainLayers(editor::SoftwareHost& host, const AssetRef& ref, const st
     if (after == *before) return;
     const uint64_t key = merge != 0 ? merge ^ editor::AssetContentCommand::MergeKey(ref.guid) : 0;
     host.History().Push(std::make_unique<TerrainContentCommand>(host, ref, *before, std::move(after), label, key), false);
+}
+
+std::optional<terrain::HeightImage> ReadHeightImageFile(const std::filesystem::path& file, std::string* error) {
+    const auto bytes = platform::ReadFileBytes(file, error);
+    if (!bytes) return std::nullopt;
+    const std::string ext = asset::Extension(PathToUtf8(file.filename()));
+    if (ext == ".raw" || ext == ".r16") return terrain::ReadRaw16(*bytes, error);
+    const auto gray = platform::DecodeGray16(platform::ThreadImagingFactory(),
+                                             std::span(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()), error);
+    if (!gray) return std::nullopt;
+    terrain::HeightImage out;
+    out.width = static_cast<int>(gray->width);
+    out.height = static_cast<int>(gray->height);
+    out.pixels = std::move(gray->pixels);
+    return out;
+}
+
+std::optional<std::string> HeightImagePng(const terrain::TerrainData& t, float black, float white, std::string* error) {
+    terrain::HeightImage image = terrain::HeightImageOf(t, black, white);
+    platform::Gray16 gray;
+    gray.width = static_cast<uint32_t>(image.width);
+    gray.height = static_cast<uint32_t>(image.height);
+    gray.pixels = std::move(image.pixels);
+    return platform::EncodeGray16Png(platform::ThreadImagingFactory(), gray, error);
+}
+
+std::string TerrainBytesFromImage(const terrain::HeightImage& image) {
+    const terrain::TerrainSize fresh;
+    const terrain::TerrainData blank = terrain::NewTerrain(terrain::SizeForImage(image, 1.f, fresh.low, fresh.high), editor::TrU8("土"));
+    return terrain::WriteTerrainFile(terrain::EncodeTerrain(terrain::ApplyHeightImage(blank, image, 0.f, kHeightImageWhite)));
 }
 
 std::string NewTerrainBytes() { return terrain::WriteTerrainFile(terrain::EncodeTerrain(terrain::NewTerrain({}, editor::TrU8("土")))); }

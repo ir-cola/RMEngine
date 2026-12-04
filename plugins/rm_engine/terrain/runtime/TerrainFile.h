@@ -49,6 +49,8 @@ struct TerrainLayer {
     float tile = 4.f;
     RM_PROPERTY(Edit, Label="エリアの名前", Tooltip="ナビ (歩ける所の地図) が使う名前 (水・溶岩 など)。空: ふつうの地面")
     std::string area;
+    RM_PROPERTY(Edit, Label="崖で伸ばさない", Tooltip="急な坂 (崖) では、絵を横からも貼って、縦に伸びないようにします (少し重いので、岩場の層などだけに)")
+    bool triplanar = false;
 };
 
 // 地形が使う草木の種類 (段階 6)。種類の中身は別のアセット .rmfoliage (Foliage.h: いくつもの地形で使い回す)。

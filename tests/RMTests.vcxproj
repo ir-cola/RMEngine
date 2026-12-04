@@ -300,6 +300,7 @@
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />
     <ClCompile Include="TestTerrainNav.cpp" />
+    <ClCompile Include="TestTerrainFinish.cpp" />
     <ClCompile Include="TestTerrainSplat.cpp" />
     <ClCompile Include="TestTerrainLod.cpp" />
     <ClCompile Include="TestTerrainFoliage.cpp" />
@@ -326,6 +327,7 @@
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Foliage.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Brush.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Splat.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Heightmap.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\TerrainStore.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileCell.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileStore.cpp" />
@@ -395,6 +397,7 @@
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\DrawOrder.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Mesh.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Skeleton.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Impostor.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Primitives.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Fbx.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Inflate.cpp" />

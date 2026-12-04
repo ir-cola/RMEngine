@@ -4,6 +4,7 @@
 #include "base/Utf.h"
 #include "core/asset/ImportSettings.h"
 #include "core/reflect/Data.h"
+#include "editor/assets/AssetAction.h"
 #include "editor/assets/AssetChildren.h"
 #include "editor/assets/AssetFileType.h"
 #include "editor/assets/AssetGrid.h"
@@ -387,6 +388,41 @@ std::vector<w::Action> AssetPanel::ActionsFor(const std::vector<std::string>& gu
         // 音: ここで聞く (音プラグインのプレビュー)。
         if (const asset::Entry* e = lib_.Index().ByGuid(guids[0])) {
             for (w::Action& a : PreviewActions(lib_, PreviewFor(*registry_, asset::KindOf(e->path, e->folder)), guids[0])) list.push_back(std::move(a));
+        }
+        // プラグインの操作 (AssetAction.h): 拡張子が合う物だけ。
+        if (const asset::Entry* e = lib_.Index().ByGuid(guids[0]); e && !e->folder) {
+            std::string ext = PathToUtf8(PathFromUtf8(e->path).extension());
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch); });
+            for (const auto& t : registry_->Contributions<AssetAction>(kAssetActionPoint)) {
+                const AssetAction* act = t.item;
+                if (!act->run || !act->label || ext.empty()) continue;
+                bool match = false;
+                std::string_view rest = act->extensions ? act->extensions : "";
+                while (!rest.empty() && !match) {
+                    const size_t comma = rest.find(',');
+                    match = rest.substr(0, comma) == ext;
+                    rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+                }
+                if (!match) continue;
+                w::Action a;
+                a.label = Tr(act->label);
+                a.run = [this, act, guid = guids[0], made] {
+                    const asset::Entry* now = lib_.Index().ByGuid(guid);
+                    if (!now) return;  // (消えた)
+                    AssetActionContext ctx;
+                    ctx.file = lib_.FullPath(*now);
+                    ctx.guid = guid;
+                    ctx.newFile = [this, guid, made](const std::string& base, const std::string& extension, const std::string& bytes) {
+                        std::string m;
+                        const std::wstring problem = lib_.NewFile(guid, "", base, extension, bytes, &m);
+                        Report(problem);
+                        if (problem.empty() && !m.empty() && made) made(m);  // (選ぶ)
+                        return problem;
+                    };
+                    act->run(ctx);
+                };
+                list.push_back(std::move(a));
+            }
         }
     }
     // アセットの詳細と取り込みの設定をインスペクターに出す (選んだときの出し方と同じ - その後

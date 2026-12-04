@@ -177,6 +177,7 @@ public:
             },
             .plain = kPlainShapeColor,
             .now = seconds_,
+            .seconds = seconds_,
             .assetsChange = false,  // (ゲームのファイルは変わらない)
             .view = frame.view,
             .projection = frame.projection,

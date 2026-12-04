@@ -55,6 +55,7 @@
 #include "base/Math.h"
 #include "platform/Image.h"
 #include "rm_engine/space3d/runtime/DrawOrder.h"
+#include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -207,12 +208,15 @@ private:
 // 繰り返しの大きさ。ピクセルシェーダー (TerrainPS) は、重みが 0 でない層だけ、その層の絵をワールドの (x, -z) ÷ 繰り返しの
 // 大きさ (x 材質の uvScale + uvOffset) で読み、色・金属・ラフネス・法線・発光を重みで混ぜてから、モデルと同じ Surface()
 // (天候の濡れ) と Shade() で光を当てる。層の材質のアルファとサンプラーは使わない (いつも不透明・繰り返し・滑らか)。
+// `triplanar` の bit の立った層は、急な面 (崖) で横 (X・Z の向き) からも絵を貼り、面の向きで混ぜる (縦に伸びない。
+// その層だけ 3 回読む。ほぼ平らな所は上からの 1 回だけ)。
 inline constexpr uint32_t kTerrainLayers = 8;
 struct TerrainLook {
     std::shared_ptr<GpuWeights> weights;  // null: どこも層 0
     std::array<DrawMaterial, kTerrainLayers> layers;
     std::array<float, kTerrainLayers> tile{4, 4, 4, 4, 4, 4, 4, 4};  // m (絵 1 枚が地面の何 m 四方)
     uint32_t count = 1;  // 使う層の数 (1..8。これより後の層の重みは 0 として読む)
+    uint32_t triplanar = 0;  // 崖で横からも貼る層 (bit k = 層 k)
 };
 // 草の束 (RenderFrame::bundles。地形の草: docs/TERRAIN.md 5-4) の置き場所 1 つ。束の空間 (BundleDraw::world の前) の場所
 // と、Y の回りの向き (ラジアン。上から見て時計回り: x' = cos x + sin z、z' = -sin x + cos z) と大きさ。
@@ -242,6 +246,14 @@ struct BundleDraw {
     Color color{1, 1, 1, 1};                  // 全材質に掛ける
     std::span<const DrawMaterial> materials;  // MeshPart::material で引く
     Vec3 min, max;                            // 束の空間で、全部の草が入る箱 (カメラに映らない束は描かない)
+    // 風で揺らす (地形の草の揺れ): 曲げる向き × 強さ (束の空間の x z。0: 揺らさない)・揺れの速さ (1 秒の回数)・メッシュの高さ
+    // (メッシュの単位。頂点の高さ ÷ これ の 2 乗で曲げる: 根元は動かない)・時間 (秒)。頂点は高さ × 強さまで動く。
+    Vec2 sway{0, 0};
+    float swaySpeed = 0, swayTop = 1, time = 0;
+    // 遠い木の絵 (Impostor.h): 0 でないとき、`mesh` は BoardQuad、材質 0 の絵は BakeImpostor の絵で、置き場所ごとにカメラへ
+    // 向けた板を描く (この数の方向から撮った絵の、一番近い向きの四角)。`board` はモデルの板の大きさ (置き場所の大きさを掛ける)。
+    uint32_t boardDirections = 0;
+    BoardShape board;
 };
 
 // TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
@@ -401,6 +413,11 @@ public:
                                             std::string* error);
     // 草の束の置き場所の列を GPU に 1 回だけ置く (BundleDraw::places)。空・できない: null (と *error)。
     std::shared_ptr<const GpuPlaces> UploadPlaces(std::span<const BundlePlace> places, std::string* error);
+    // 遠い木の絵 (Impostor.h): `mesh` (材質 `materials`) を真横の `directions` 方向から撮り、横に並べた 1 枚 (1 方向 `cell`
+    // ピクセル四方・ミップマップ付き・sRGB・端で止める) を GPU に作る。別のレンダラーで撮るので、このレンダラーの絵は変えない。
+    // UI のスレッドで (即時のコンテキストを使う)。できない: null と *error。
+    std::shared_ptr<const GpuTexture> BakeImpostor(const GpuMesh& mesh, std::span<const DrawMaterial> materials, int directions, uint32_t cell,
+                                                   std::string* error);
     // 空の HLSL 全体 (AssembleSky) から空のシェーダーを作る: デバイスとテキストごとに 1 回
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。

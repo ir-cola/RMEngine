@@ -109,8 +109,13 @@ struct SkyWeatherInfo {
     // 空が見せる、`seconds` (ゲームの時間) のときのシーンの天気 (`eye`: 見ているカメラの場所。場所ごとの
     // 雲の地図はそのまわり)。false: 天気が無い。
     bool (*of)(const RuntimeRegistry& registry, const game_production::Scene& scene, double seconds, Vec3 eye, SkyWeather& out) = nullptr;
+    // 省略可: 今の風だけ (m/s、ワールドの x z。軽く: 雲の地図を作らない)。地形の草の揺れ (docs/TERRAIN.md 段階 9) が毎フレーム聞く。
+    // false: 天気が無い。
+    bool (*wind)(const game_production::Scene& scene, Vec2& out) = nullptr;
 };
 SkyWeather SkyWeatherOf(const RuntimeRegistry* registry, const game_production::Scene& scene, double seconds, Vec3 eye = {0, 0, 0});
+// シーンの今の風 (m/s、ワールドの x z)。天気が無い: 0。
+Vec2 WindOf(const RuntimeRegistry* registry, const game_production::Scene& scene);
 
 // このフレームの空: 描くコード (組み込みのもの。nullopt: ユーザーの .rmsky か無し)、その数、
 // それに従う光。

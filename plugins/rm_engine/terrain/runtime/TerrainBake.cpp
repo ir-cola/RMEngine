@@ -34,6 +34,7 @@ std::string WriteBakedTerrain(const TerrainData& data) {
             o.Str(l.material.guid);
             o.Put<float>(l.tile);
             o.Str(l.area);  // (形式 2 から)
+            o.Put<uint32_t>(l.triplanar ? 1u : 0u);  // (形式 3 から)
         }
     });
     o.Chunk("HGHT", [&] {
@@ -150,8 +151,10 @@ std::optional<TerrainData> ReadBakedTerrain(std::string_view bytes, std::string*
             for (uint32_t i = 0; ok && i < layers; ++i) {
                 TerrainLayer l;
                 int32_t id = 0;
-                ok = c.Get(id) && c.Str(l.name) && c.Str(l.material.guid) && c.Get(l.tile) && (format < 2 || c.Str(l.area));
+                uint32_t triplanar = 0;
+                ok = c.Get(id) && c.Str(l.name) && c.Str(l.material.guid) && c.Get(l.tile) && (format < 2 || c.Str(l.area)) && (format < 3 || c.Get(triplanar));
                 l.id = id;
+                l.triplanar = triplanar != 0;
                 t.layers.push_back(std::move(l));
             }
             if (!ok) return fail("焼いた地形の TERR が壊れています");

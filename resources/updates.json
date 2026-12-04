@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.92",
+      "date": "2026-12-05",
+      "items": [
+        {
+          "ja": "3D の地形: 層の「崖で伸ばさない」で崖の絵が縦に伸びなくなります。16 ビットの高さの絵 (PNG・RAW) から地形を作れ、地形を絵に書き出せます。草が天候の風で揺れ、遠い木は 8 方向から撮った絵で軽く描きます",
+          "en": "3D terrain: a layer's \"No stretching on cliffs\" stops textures stretching down cliffs. Make terrains from 16-bit height images (PNG / RAW) and write terrains out as images. Grass sways in the weather's wind, and far trees are drawn as pictures taken from 8 directions"
+        }
+      ]
+    },
+    {
       "version": "0.0.91",
       "date": "2026-12-04",
       "items": [

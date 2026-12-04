@@ -7,6 +7,7 @@
 #include "editor/lang/Lang.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
+#include "platform/Shell.h"
 #include "rm_engine/game_x_terrain/editor/TerrainEdit.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/space3d/runtime/Transform.h"
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
@@ -122,6 +124,8 @@ private:
         Size(c, x, y, width, host, *s);
         y += kGap;
         Range(c, x, y, width, host, *target, *s);
+        y += kGap;
+        HeightImage(c, x, y, width, host, *target, *s);
     }
 
     void Title(ui::Context& c, float x, float& y, float width, const std::wstring& title, const std::wstring& entity) {
@@ -494,6 +498,87 @@ private:
         log::Info("地形の高さの範囲を {} 〜 {} m にしました", low, high);
     }
 
+    // 高さの絵 (段階 9): 選んだ絵の高さを地形に読む (中身全体の Undo の 1 件) / 地形の高さを絵に書く (地形と同じフォルダに
+    // 新しい 16 ビットの PNG)。欄 (絵・黒と白の高さ) は道具の設定: Undo に積まない (筆の設定と同じ)。
+    void HeightImage(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const TerrainTarget& target, const StoredTerrain& s) {
+        HeightImageSettings& hi = Editing().heightImage;
+        inspector::Block b;
+        b.type = &reflect::TypeOf<HeightImageSettings>();
+        b.object = &hi;
+        b.title = Tr(L"高さの絵");
+        b.readOnly = host.playing;
+        std::vector<inspector::Block> blocks;
+        blocks.push_back(std::move(b));
+        inspector::Refs refs;
+        host.host.FillInspectorRefs(refs);
+        const float h = std::max(90.f, heightInspector_.contentHeight + 4);
+        if (const auto edit = inspector::Draw(c, heightInspector_, {x, y, width, h}, blocks, {}, {}, &refs); edit && !host.playing) {
+            const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<HeightImageSettings>(), &hi, nullptr, edit->path);
+            if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+            c.RequestRedraw();
+        }
+        y += h + 4;
+        const std::wstring read = Tr(L"絵から高さを読む"), write = Tr(L"高さの絵に書く");
+        const float rw = w::ButtonWidth(c, read), ww = w::ButtonWidth(c, write);
+        const bool range = hi.white != hi.black;
+        if (w::Button(c, "terrain.image.read", {x, y, rw, kRow}, read, w::ButtonKind::Secondary, !host.playing && s.editable && range && !hi.image.Empty())) {
+            ReadImage(host, target);
+        }
+        if (w::Button(c, "terrain.image.write", {x + rw + 8, y, ww, kRow}, write, w::ButtonKind::Secondary, !host.playing && range)) {
+            WriteImage(host, target, s);
+        }
+        y += kRow + 4;
+        y += Note(c, x, y, width,
+                  Tr(L"「絵から高さを読む」は地形の高さを全部、絵の高さにします (大きさが違えば絵を地形全体に引き伸ばします)。「高さの絵に書く」は地形の高さを、地形と同じフォルダの 16 ビットの PNG にします。アセットのパネルで絵を右クリックして「高さの絵から地形を作る」と、新しい地形にもなります。"));
+    }
+
+    void ReadImage(SceneViewHost& host, const TerrainTarget& target) {
+        const HeightImageSettings hi = Editing().heightImage;
+        StoredTerrain* s = EditTerrain(host.host, target.asset, Terrains().Now(), true);
+        if (!s || !s->editable || host.playing) return;
+        const std::filesystem::path file = host.host.AssetFile(hi.image);
+        std::string why;
+        const auto image = ReadHeightImageFile(file, &why);
+        if (!image) {
+            log::Warn("高さの絵 {} を読めません: {}", PathToUtf8(file), why);
+            return;
+        }
+        const auto before = host.host.AssetContent(target.asset);
+        if (!before) return;
+        const terrain::TerrainData next = terrain::ApplyHeightImage(s->data, *image, hi.black, hi.white);
+        host.host.History().Push(std::make_unique<TerrainContentCommand>(host.host, target.asset, *before,
+                                                                          terrain::WriteTerrainFile(terrain::EncodeTerrain(next), &s->unknowns),
+                                                                          "高さの絵から地形の高さを読む"),
+                                 false);
+        log::Info("高さの絵 {} ({} x {} 画素) を地形の高さにしました", PathToUtf8(file.filename()), image->width, image->height);
+    }
+
+    // 地形と同じフォルダに「<地形の名前>_高さ.png」(使われていれば 2、3 …)。書いた絵を欄に入れる (すぐ読み戻せるように)。
+    void WriteImage(SceneViewHost& host, const TerrainTarget& target, const StoredTerrain& s) {
+        namespace fs = std::filesystem;
+        const HeightImageSettings hi = Editing().heightImage;
+        std::string why;
+        const auto png = HeightImagePng(s.data, hi.black, hi.white, &why);
+        if (!png) {
+            log::Warn("地形の高さを絵にできません: {}", why);
+            return;
+        }
+        const fs::path terrainFile = host.host.AssetFile(target.asset);
+        const std::string stem = PathToUtf8(terrainFile.stem()) + TrU8("_高さ");
+        std::error_code ec;
+        fs::path file;
+        for (int n = 1; n < 1000; ++n) {
+            file = terrainFile.parent_path() / PathFromUtf8(n == 1 ? stem + ".png" : std::format("{} {}.png", stem, n));
+            if (!fs::exists(file, ec)) break;
+        }
+        if (!platform::WriteFileAtomic(file, *png, &why)) {
+            log::Error("高さの絵を書けません ({}): {}", PathToUtf8(file), why);
+            return;
+        }
+        if (const AssetRef ref = host.host.AssetOf(file); !ref.Empty()) Editing().heightImage.image = ref;
+        log::Info("地形の高さを絵に書きました: {} ({} x {} 画素)", PathToUtf8(file), s.data.PointsX(), s.data.PointsZ());
+    }
+
     // 「地形を作る」: Assets/Terrains に新しい地形を書き、部品「地形」の付いたエンティティを置く (Undo の 1 件。ファイルは残る)。
     static void MakeTerrain(SceneViewHost& host) {
         if (host.playing || !host.editScene) return;
@@ -517,6 +602,7 @@ private:
     inspector::State layerInspector_;
     terrain::TerrainFoliage foliageCopy_;  // 選んだ草木の欄に見せる写し
     inspector::State foliageInspector_;
+    inspector::State heightInspector_;
     w::Popup growMenu_;
 };
 

@@ -54,5 +54,7 @@
   "種類": "Type",
   "草木の種類 (.rmfoliage)。形・モデル・大きさ・当たりはそのアセットで": "The foliage kind (.rmfoliage). Its shape, model, size and collision are set in that asset",
   "草木": "Foliage",
-  "使う草木の種類 (.rmfoliage)。32 まで。塗る・置くのは「地形」タブの「草木」と「1 本ずつ」で": "The foliage kinds used (.rmfoliage), up to 32. Paint or place them with the Terrain tab's Foliage and One by one tools"
+  "使う草木の種類 (.rmfoliage)。32 まで。塗る・置くのは「地形」タブの「草木」と「1 本ずつ」で": "The foliage kinds used (.rmfoliage), up to 32. Paint or place them with the Terrain tab's Foliage and One by one tools",
+  "崖で伸ばさない": "No stretching on cliffs",
+  "急な坂 (崖) では、絵を横からも貼って、縦に伸びないようにします (少し重いので、岩場の層などだけに)": "On steep slopes (cliffs), also project the texture from the sides so it doesn't stretch vertically (a bit heavier, so use it only on layers such as rock)"
 }

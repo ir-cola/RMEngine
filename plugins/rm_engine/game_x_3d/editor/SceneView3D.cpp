@@ -1237,6 +1237,7 @@ private:
             },
             .plain = gameLook ? kPlainShapeColor : theme::SceneObject(),
             .now = now_,
+            .seconds = skySeconds_,
             .view = view,
             .projection = projection,
             .viewHeight = viewHeight,

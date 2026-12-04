@@ -2,8 +2,10 @@
 
 #include "base/Log.h"
 #include "base/Profiler.h"
+#include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
+#include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/View.h"
 #include "rm_engine/terrain/runtime/ChunkMesh.h"
 #include "rm_engine/terrain/runtime/Foliage.h"
@@ -29,6 +31,7 @@ namespace {
 constexpr double kBuildBudgetMs = 2.0;  // エディター: 1 フレームに区画のメッシュを作る時間 (残りは次のフレーム)
 constexpr double kKindLookSeconds = 0.5;  // エディター: 草木の種類 (.rmfoliage) の中身を見直す間
 constexpr double kModelWaitSeconds = 10.0;  // エディター: モデルが読めるのを待って描き直しを頼む間
+constexpr double kImpostorRetakeSeconds = 2.0;  // 遠い木の絵を撮り直す間 (形や材質の絵が変わったとき。読み込み中に何度も撮らない)
 
 // 板 2 枚を十字に組んだ形 (幅 w・高さ h。根元が原点・上が +Y)。法線は上向き (どちらの面も同じ明るさ)。
 space3d::MeshData BoardMesh(float w, float h) {
@@ -59,6 +62,13 @@ public:
     void Prepare(const game_x_3d::WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out, std::vector<space3d::BundleDraw>& bundles) override {
         if (f.renderer.Id() != rendererId_) {  // (GPU を作り直した: 前のデバイスの上のものは使えない)
             built_.clear();
+            boardQuad_.reset();
+            for (auto& [id, k] : kinds_) {
+                k.impostor.reset();
+                k.impostorMaterials.clear();
+                k.impostorOf = 0;
+                k.impostorAt = -1e9;
+            }
             rendererId_ = f.renderer.Id();
         }
         ++frame_;
@@ -137,7 +147,57 @@ private:
         uint64_t frame = 0;  // mesh / materials を決めたフレーム
         std::shared_ptr<const space3d::GpuMesh> mesh;  // このフレームの形 (null: 描かない)
         std::vector<space3d::DrawMaterial> materials;
+        // 遠い木の絵 (段階 9: Impostor.h)。impostorOf: 撮った形と材質の絵の印 (変われば撮り直す)。
+        std::shared_ptr<const space3d::GpuTexture> impostor;
+        std::vector<space3d::DrawMaterial> impostorMaterials;
+        space3d::BoardShape boardShape;
+        uint64_t impostorOf = 0;
+        double impostorAt = -1e9;
+        bool impostorTold = false;
     };
+
+    // 遠い木の絵 (種類ごと・このレンダラーで。形か材質の絵が変わったら撮り直す: kImpostorRetakeSeconds に 1 回まで)。
+    // 使える絵が無い: false (モデルで描く)。
+    bool Impostor(const game_x_3d::WorldMeshesFrame& f, Kind& k) {
+        if (!k.mesh || k.mesh->skinned) return false;
+        if (!boardQuad_) {
+            std::string err;
+            boardQuad_ = f.renderer.Upload(space3d::BoardQuad(), &err);
+            if (!boardQuad_) {
+                if (!k.impostorTold) log::Warn("遠い木の板を GPU に上げられません: {}", err);
+                k.impostorTold = true;
+                return false;
+            }
+        }
+        uint64_t of = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(k.mesh.get()));
+        for (const space3d::DrawMaterial& m : k.materials) {
+            of = (of ^ static_cast<uint64_t>(reinterpret_cast<uintptr_t>(m.texture.get()))) * 1099511628211ull;
+            of = (of ^ std::bit_cast<uint32_t>(m.color.r) ^ (static_cast<uint64_t>(std::bit_cast<uint32_t>(m.color.g)) << 32)) * 1099511628211ull;
+        }
+        if (of == k.impostorOf || f.now - k.impostorAt < kImpostorRetakeSeconds) return k.impostor != nullptr;
+        if (f.assetsChange && OverBudget()) {  // (エディター: 次のフレームで)
+            pending_ = true;
+            return k.impostor != nullptr;
+        }
+        k.impostorOf = of;
+        k.impostorAt = f.now;
+        std::string err;
+        auto picture = f.renderer.BakeImpostor(*k.mesh, k.materials, space3d::kBoardDirections, space3d::kBoardCell, &err);
+        if (!picture) {
+            if (!k.impostorTold) log::Warn("遠い木の絵を撮れません (モデルのまま描きます): {}", err);
+            k.impostorTold = true;
+            return k.impostor != nullptr;
+        }
+        k.impostor = std::move(picture);
+        space3d::DrawMaterial m;
+        m.texture = k.impostor;
+        m.alpha = space3d::AlphaMode::Mask;
+        m.alphaCutoff = 0.5f;
+        m.roughness = 1.f;
+        k.impostorMaterials = {m};
+        k.boardShape = space3d::BoardShapeOf(k.mesh->min, k.mesh->max);
+        return true;
+    }
 
     bool OverBudget() const {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count();
@@ -178,6 +238,7 @@ private:
         space3d::TerrainLook& look = b.look;
         look.weights = b.weights;
         look.count = static_cast<uint32_t>(std::clamp<size_t>(t.layers.size(), 1, space3d::kTerrainLayers));
+        look.triplanar = 0;
         space3d::DrawMaterial plain;  // (マテリアルの無い物の色: 画面の色を線形の光に)
         plain.color = {space3d::ScreenToLinear(f.plain.r), space3d::ScreenToLinear(f.plain.g), space3d::ScreenToLinear(f.plain.b), 1};
         for (size_t k = 0; k < space3d::kTerrainLayers; ++k) {
@@ -185,6 +246,7 @@ private:
             const space3d::DrawMaterial* m = layer && !layer->material.Empty() && f.material ? f.material(layer->material) : nullptr;
             look.layers[k] = m ? *m : plain;
             look.tile[k] = layer ? std::max(layer->tile, 0.01f) : 4.f;
+            if (layer && layer->triplanar) look.triplanar |= 1u << k;
         }
     }
 
@@ -266,6 +328,7 @@ private:
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
         const bool budget = f.assetsChange;
+        const terrain::GrassSway sway = terrain::SwayOf(game_x_3d::WindOf(f.registry, f.scene), tr.grassSway);
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
         place.m[3][1] = origin.y;
@@ -310,7 +373,7 @@ private:
                             p.lo = {std::min(p.lo.x, q.x), std::min(p.lo.y, q.y), std::min(p.lo.z, q.z)};
                             p.hi = {std::max(p.hi.x, q.x), std::max(p.hi.y, q.y), std::max(p.hi.z, q.z)};
                         }
-                        if (!tree && !p.places.empty()) {
+                        if (!p.places.empty()) {  // (木も: 遠い木の板)
                             std::vector<space3d::BundlePlace> gpu;
                             gpu.reserve(p.places.size());
                             for (const terrain::PlantPlace& q : p.places) gpu.push_back({q.x, q.y, q.z, q.yaw, q.scale});
@@ -322,7 +385,21 @@ private:
                 }
                 const uint32_t n = terrain::FarCount(static_cast<uint32_t>(p.places.size()), d, distance);
                 if (n == 0) continue;
-                if (tree) {
+                const float boardFrom = tree ? tr.treeBoardDistance : 0.f;
+                if (tree && boardFrom > 0 && d >= boardFrom && p.gpu && Impostor(f, *k)) {
+                    // 遠い区画の木: 撮った絵の板 (影は落とさない)。
+                    space3d::BundleDraw bd;
+                    bd.mesh = boardQuad_.get();
+                    bd.places = p.gpu.get();
+                    bd.count = n;
+                    bd.world = place;
+                    bd.materials = k->impostorMaterials;
+                    bd.min = {p.lo.x - side, p.lo.y - reach, p.lo.z - side};
+                    bd.max = {p.hi.x + side, p.hi.y + reach, p.hi.z + side};
+                    bd.boardDirections = space3d::kBoardDirections;
+                    bd.board = k->boardShape;
+                    bundles.push_back(bd);
+                } else if (tree) {
                     for (uint32_t j = 0; j < n; ++j) {
                         terrain::PlantPlace q = p.places[j];
                         q.x += origin.x;
@@ -344,6 +421,10 @@ private:
                     bd.materials = k->materials;
                     bd.min = {p.lo.x - side, p.lo.y - reach, p.lo.z - side};
                     bd.max = {p.hi.x + side, p.hi.y + reach, p.hi.z + side};
+                    bd.sway = sway.bend;
+                    bd.swaySpeed = sway.speed;
+                    bd.swayTop = std::max(k->mesh->max.y, 0.01f);
+                    bd.time = static_cast<float>(std::fmod(f.seconds, 3600.0));
                     bundles.push_back(bd);
                 }
             }
@@ -473,6 +554,7 @@ private:
     std::vector<std::shared_ptr<const space3d::GpuMesh>> retired_;
     std::vector<std::shared_ptr<const space3d::GpuPlaces>> retiredPlaces_;  // (草の置き場所も同じ)
     std::unordered_map<std::string, Kind> kinds_;  // 草木の種類 (アセットの id ごと)
+    std::shared_ptr<const space3d::GpuMesh> boardQuad_;  // 遠い木の板 (Impostor.h の BoardQuad)
     std::chrono::steady_clock::time_point start_;
 };
 

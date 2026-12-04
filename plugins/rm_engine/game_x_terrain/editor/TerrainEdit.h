@@ -20,7 +20,9 @@
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
 #include "rm_engine/terrain/runtime/Brush.h"
 #include "rm_engine/terrain/runtime/Foliage.h"
+#include "rm_engine/terrain/runtime/Heightmap.h"
 
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <span>
@@ -40,9 +42,20 @@ struct TerrainTabState {
     RM_PROPERTY() int foliage = 1;                      // 塗る・置く草木の番号 (TerrainFoliage::id。地形に無ければ 1 つ目)
 };
 
+inline constexpr float kHeightImageWhite = 200.f;  // 高さの絵の白の高さの既定 (m)
+// 「地形」タブの「高さの絵」の欄 (段階 9。どこにも残さない: 開き直すと既定に戻る)。
+RM_STRUCT()
+struct HeightImageSettings {
+    RM_PROPERTY(Edit, Label="高さの絵", Tooltip="外の地形ツールが書いた 16 ビットの灰色の絵 (.png) か RAW (.raw / .r16)。絵の上が地形の奥 (+Z)", AssetKind="image,.raw,.r16")
+    AssetRef image;
+    RM_PROPERTY(Edit, Label="黒の高さ (m)", Tooltip="絵の真っ黒の所の高さ (地形の角から)") float black = 0.f;
+    RM_PROPERTY(Edit, Label="白の高さ (m)", Tooltip="絵の真っ白の所の高さ (地形の角から)") float white = kHeightImageWhite;
+};
+
 // タブとシーンビューの筆が一緒に見る物 (プログラムに 1 つ)。
 struct TerrainEditing {
     TerrainTabState settings;
+    HeightImageSettings heightImage;
     reflect::Unknowns unknowns;  // 新しい版のキー (そのまま書き戻す)
     int tool = -1;               // 選んだ道具 (terrain::BrushTool の番号。-1: 無し)
     terrain::BrushSettings Brush() const;
@@ -80,6 +93,13 @@ void WriteTerrain(editor::SoftwareHost& host, const AssetRef& ref, StoredTerrain
 // しない)、中身全体の前と後を Undo の 1 件に積む (TerrainContentCommand。`merge` != 0: 同じ欄に打ち続ける間は 1 件)。
 void EditTerrainLayers(editor::SoftwareHost& host, const AssetRef& ref, const std::string& label, uint64_t merge,
                        const std::function<bool(terrain::TerrainData&)>& change);
+
+// 高さの絵のファイルを読む (.png などの絵: WIC で 16 ビットの灰色に / .raw・.r16: RAW)。読めない: nullopt と *error (日本語)。
+std::optional<terrain::HeightImage> ReadHeightImageFile(const std::filesystem::path& file, std::string* error);
+// 地形の高さを 16 ビットの灰色の PNG に (black..white)。作れない: nullopt と *error。
+std::optional<std::string> HeightImagePng(const terrain::TerrainData& t, float black, float white, std::string* error);
+// 高さの絵から新しい地形の中身 (1 画素 = 1 点・マス 1 m・黒 0 m・白 200 m・高さの範囲は新しい地形と同じ。層 1 つ「土」)。
+std::string TerrainBytesFromImage(const terrain::HeightImage& image);
 
 // 新しい地形の中身: 既定の大きさ (8 x 8 区画 = マス 1 m で 512 m 四方・高さ -100〜400 m) に見本の起伏と層 1 つ「土」。
 std::string NewTerrainBytes();

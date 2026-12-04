@@ -151,6 +151,78 @@ std::shared_ptr<const GpuPlaces> Renderer::UploadPlaces(std::span<const BundlePl
     return out;
 }
 
+std::shared_ptr<const GpuTexture> Renderer::BakeImpostor(const GpuMesh& mesh, std::span<const DrawMaterial> materials, int directions, uint32_t cell,
+                                                         std::string* error) {
+    auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return nullptr;
+    };
+    if (!device_) return fail("3D の描画の準備ができていません");
+    if (directions < 1 || directions > 16 || cell < 16 || cell * static_cast<uint32_t>(directions) > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+        return fail("遠い木の絵の大きさが範囲の外です");
+    }
+    Ptr<ID3D11DeviceContext> ctx;
+    device_->GetImmediateContext(&ctx);
+    // 並べる 1 枚: 撮った絵 (B8G8R8A8_UNORM: 色は sRGB のまま) を写し、sRGB として読む。ミップマップは GPU に作らせる。
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = cell * static_cast<uint32_t>(directions);
+    td.Height = cell;
+    td.MipLevels = 0;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_TYPELESS;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    Ptr<ID3D11Texture2D> atlas;
+    auto out = std::make_shared<GpuTexture>();
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+    vd.Format = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    vd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    vd.Texture2D.MipLevels = static_cast<UINT>(-1);
+    if (FAILED(device_->CreateTexture2D(&td, nullptr, &atlas)) || FAILED(device_->CreateShaderResourceView(atlas.Get(), &vd, &out->view))) {
+        return fail("遠い木の絵を GPU に作れません");
+    }
+    // 撮る (別のレンダラー: このレンダラーの絵と影の地図はそのまま)。光は環境光だけ (白)。
+    Renderer camera;
+    if (!camera.Init(device_.Get(), error)) return nullptr;
+    const BoardShape b = BoardShapeOf(mesh.min, mesh.max);
+    const float reach = std::max(b.radius, b.top - b.bottom) * 2.f + 1.f;
+    MeshDraw md;
+    md.mesh = &mesh;
+    md.materials = materials;
+    md.castShadow = false;
+    Light dark;
+    dark.intensity = 0;
+    dark.castShadow = false;
+    for (int k = 0; k < directions; ++k) {
+        RenderFrame f;
+        f.width = f.height = cell;
+        f.clear = {0, 0, 0, 0};
+        const Vec3 d = BoardDirection(k, directions);
+        f.view = LookAt({d.x * reach, 0, d.z * reach}, {0, 0, 0}, {0, 1, 0});
+        f.projection = Orthographic(-b.radius, b.radius, b.bottom, b.top, 0.01f, reach * 2.f);
+        f.meshes = std::span(&md, 1);
+        f.lights = std::span(&dark, 1);
+        f.ambient.sky = f.ambient.ground = {1, 1, 1, 1};
+        f.ambient.intensity = 1.f;
+        ID3D11Texture2D* picture = camera.Render(ctx.Get(), f);
+        if (!picture) return fail("遠い木の絵を撮れません");
+        ctx->CopySubresourceRegion(atlas.Get(), 0, static_cast<UINT>(k) * cell, 0, 0, picture, 0, nullptr);
+    }
+    ctx->GenerateMips(out->view.Get());
+    out->width = td.Width;
+    out->height = td.Height;
+    out->srgb = true;
+    out->sampling.wrap = asset::TextureWrap::Clamp;
+    uint32_t levels = 1;
+    for (uint32_t s = std::max(td.Width, td.Height); s > 1; s /= 2) ++levels;
+    out->levels = levels;
+    out->bytes = static_cast<size_t>(td.Width) * td.Height * 4 * 4 / 3;
+    out->madeBy = id_;
+    return out;
+}
+
 struct Renderer::Shared {
     template <class T>
     using Ptr = Microsoft::WRL::ComPtr<T>;
@@ -1090,7 +1162,7 @@ uint32_t Renderer::AddMaterial(const DrawMaterial& m) {
 uint32_t Renderer::AddTerrain(const TerrainLook& look) {
     if (const auto it = terrainLooks_.find(&look); it != terrainLooks_.end()) return it->second;
     const auto at = static_cast<uint32_t>(things_.size());
-    things_.push_back({static_cast<float>(std::clamp<uint32_t>(look.count, 1, kTerrainLayers)), 0, 0, 0});
+    things_.push_back({static_cast<float>(std::clamp<uint32_t>(look.count, 1, kTerrainLayers)), static_cast<float>(look.triplanar & 0xFFu), 0, 0});
     things_.push_back({look.tile[0], look.tile[1], look.tile[2], look.tile[3]});
     things_.push_back({look.tile[4], look.tile[5], look.tile[6], look.tile[7]});
     for (const DrawMaterial& m : look.layers) AddMaterial(m);
@@ -1675,7 +1747,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     }
     if (!bundleCmds_.empty() && !bundleCb_) {
         D3D11_BUFFER_DESC cd{};
-        cd.ByteWidth = 16;
+        cd.ByteWidth = 64;  // (uint4 物と材質・float4 揺れ・float4 時間・float4 板)
         cd.Usage = D3D11_USAGE_DEFAULT;
         cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         if (FAILED(device_->CreateBuffer(&cd, nullptr, &bundleCb_))) bundleCmds_.clear();
@@ -1973,8 +2045,16 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             BindMesh(ctx, b.mesh->vertices.Get(), b.mesh->indices.Get(), nullptr);
             for (size_t k = 0; k < b.mesh->parts.size(); ++k) {
                 const MeshPart& part = b.mesh->parts[k];
-                const uint32_t draw[4] = {bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0};
-                ctx->UpdateSubresource(bcb, 0, nullptr, draw, 0, 0);
+                struct {
+                    uint32_t draw[4];
+                    float sway[4];
+                    float time[4];
+                    float board[4];
+                } cb{{bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0},
+                     {b.sway.x, b.swaySpeed, b.sway.y, std::max(b.swayTop, 1e-3f)},
+                     {std::isfinite(b.time) ? b.time : 0.f, 0, 0, 0},
+                     {b.board.radius, b.board.bottom, b.board.top, static_cast<float>(std::min(b.boardDirections, 16u))}};
+                ctx->UpdateSubresource(bcb, 0, nullptr, &cb, 0, 0);
                 const DrawMaterial& mat = part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite;
                 auto view = [](const GpuTexture* t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
                 ID3D11ShaderResourceView* views[4] = {view(mat.texture.get()), view(mat.metalRough.get()), view(mat.normal.get()), view(mat.emission.get())};

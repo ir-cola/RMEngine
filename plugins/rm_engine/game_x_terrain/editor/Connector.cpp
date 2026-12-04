@@ -4,6 +4,7 @@
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "core/asset/AssetIndex.h"
+#include "editor/assets/AssetAction.h"
 #include "editor/assets/AssetFileType.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
@@ -87,6 +88,22 @@ game_production::BakeResult BakeTerrain(const game_production::ExportAsset& a, g
     return game_production::BakeResult::Done;
 }
 
+// アセットのパネルの右クリック「高さの絵から地形を作る」: 絵と同じフォルダに <絵の名前>.rmterrain (1 画素 = 1 点・マス 1 m)。
+void MakeTerrainFromImage(const editor::AssetActionContext& ctx) {
+    std::string why;
+    const auto image = ReadHeightImageFile(ctx.file, &why);
+    if (!image) {
+        log::Warn("高さの絵 {} を読めません: {}", PathToUtf8(ctx.file), why);
+        return;
+    }
+    const std::wstring problem = ctx.newFile(PathToUtf8(ctx.file.stem()), terrain::kTerrainExtension, TerrainBytesFromImage(*image));
+    if (!problem.empty()) {
+        log::Warn("高さの絵から地形を作れません: {}", WideToUtf8(problem));
+        return;
+    }
+    log::Info("高さの絵 {} ({} x {} 画素) から地形を作りました", PathToUtf8(ctx.file.filename()), image->width, image->height);
+}
+
 }  // namespace
 
 void RegisterEditor(editor::PluginRegistry& registry) {
@@ -121,6 +138,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .fresh = &NewFoliageBytes,
     };
     registry.Contribute(editor::kAssetFileTypePoint, kFoliage);
+    // 高さの絵 (16 ビットの PNG・RAW) の右クリックで、新しい地形 (段階 9)。
+    static const editor::AssetAction kFromImage{".png,.raw,.r16", TrKey(L"高さの絵から地形を作る"), &MakeTerrainFromImage};
+    registry.Contribute(editor::kAssetActionPoint, kFromImage);
     // 書き出したゲームには焼いた形で入れる。
     static const game_production::ExportBaker kBaker{&BakeTerrain};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
