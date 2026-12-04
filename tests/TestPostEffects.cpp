@@ -8,6 +8,7 @@
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
+#include "rm_engine/space3d/runtime/AmbientOcclusion.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/PostMath.h"
 #include "rm_engine/space3d/runtime/RendererShaders.h"
@@ -261,6 +262,14 @@ RM_TEST(Post_FinishSettingsAndCameraOverride) {
     const Vec3 warm = WhiteBalance(50, 0);
     CHECK(Near(s->colorScale.x, warm.x * SrgbToLinear(0.5f)) && Near(s->colorScale.z, warm.z));
     CHECK(s->contrast == 1.2f && s->vignette == 0.4f && s->vignetteColor.x == 1 && s->vignetteColor.y == 0);
+    // AO: 最初は使わない (重さ)。入れると強さと半径が渡る。
+    CHECK(!s->ao);
+    finish.ao.enabled = true;
+    finish.ao.intensity = 2;
+    finish.ao.radius = 1.5f;
+    s = game_x_3d::PostSettingsOf(finish);
+    CHECK(s->ao && s->aoIntensity == 2 && s->aoRadius == 1.5f);
+    CHECK(AoSize(1920) == 960 && AoSize(1081) == 541 && AoSize(1) == 1 && AoSize(0) == 1);
     finish.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish).has_value());
 
@@ -284,6 +293,10 @@ RM_TEST(Post_ShadersCompile) {
         CHECK(Compiles(text, "BloomDownPS", "ps_4_0", &error));
         CHECK(Compiles(text, "BloomUpPS", "ps_4_0", &error));
     }
+    const std::string ao = AoShaderText();
+    CHECK(Compiles(ao, "FullVS", "vs_4_0", &error));
+    CHECK(Compiles(ao, "AoPS", "ps_4_0", &error));
+    CHECK(Compiles(ao, "AoBlurPS", "ps_4_0", &error));
     const std::string scene = RendererShaderText();
     CHECK(Compiles(scene, "MeshPS", "ps_4_0", &error));
     CHECK(Compiles(scene, "TerrainPS", "ps_4_0", &error));

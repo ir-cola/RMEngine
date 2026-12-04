@@ -59,6 +59,7 @@
 
 #include "base/Math.h"
 #include "platform/Image.h"
+#include "rm_engine/space3d/runtime/AmbientOcclusion.h"
 #include "rm_engine/space3d/runtime/DrawOrder.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
@@ -531,6 +532,8 @@ private:
     Ptr<ID3D11ShaderResourceView> hdrSrv_;
     PostEffects post_;
     bool postWarned_ = false;  // 仕上げができないことを 1 回だけ知らせた
+    AmbientOcclusion ao_;      // 仕上げの AO (すき間の影)
+    bool aoWarned_ = false;
     // 空の雲の地図 (SkyDraw::clouds) を送る絵 (R32G32B32A32_FLOAT。一辺 cloudSize_。大きさが変わったら作り直す)。
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;

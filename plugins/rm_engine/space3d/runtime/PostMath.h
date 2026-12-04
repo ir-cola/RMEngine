@@ -68,7 +68,14 @@ struct PostSettings {
     // 色の表: トーンマップとビネットの後の画面の色 (sRGB) を置き換える。null: なし。
     std::shared_ptr<const CubeLut> lut;
     float lutAmount = 1;  // 0: 元の色 .. 1: 表の色
+    // AO (すき間の影。AmbientOcclusion.h): 不透明な物の深度を先に描き、環境光にだけ掛ける。
+    bool ao = false;
+    float aoIntensity = 1;   // 強さ (遮られていない割合をこの数で累乗。0: なし)
+    float aoRadius = 0.5f;   // 調べる半径 (ワールドの長さ。メートル)
 };
+
+// AO の絵の大きさ (場面の半分。1 以上)。
+uint32_t AoSize(uint32_t size);
 
 // ブルームが縮める段の数 (1/2, 1/4, ...): 短い辺が kBloomSmallest ピクセルを切る前まで、最大 kBloomLevels 段。
 inline constexpr uint32_t kBloomLevels = 6;

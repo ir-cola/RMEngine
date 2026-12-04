@@ -35,6 +35,9 @@ std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish) {
     s.lutAmount = finish.color.lutAmount;
     s.vignette = finish.vignette.intensity;
     s.vignetteSoftness = finish.vignette.softness;
+    s.ao = finish.ao.enabled;
+    s.aoIntensity = finish.ao.intensity;
+    s.aoRadius = finish.ao.radius;
     s.vignetteColor = {space3d::SrgbToLinear(finish.vignette.color.r), space3d::SrgbToLinear(finish.vignette.color.g), space3d::SrgbToLinear(finish.vignette.color.b)};
     return s;
 }

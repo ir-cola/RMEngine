@@ -34,6 +34,7 @@ struct FrameConstants {
     float lightViewProj[16];
     float eye[4];
     float fog[4];  // rgb: 色 (リニア)、a: 濃さ (1 メートルあたり)
+    float ao[4];   // x: 1 = AO の絵 (t9) を環境光に掛ける、yz: AO の絵の大きさ (ピクセル)
 };
 static_assert(sizeof(FrameConstants) % 16 == 0);
 
@@ -487,6 +488,7 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     hdrRtv_.Reset();
     hdrSrv_.Reset();
     post_ = PostEffects{};
+    ao_ = AmbientOcclusion{};
     cloudTex_.Reset();
     cloudSrv_.Reset();
     cloudSize_ = 0;
@@ -1238,7 +1240,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // パスごとの時間 (CPU と GPU)。
     static const uint32_t kPrepare = profile::Intern("準備 (見える物・並べ替え・送る)"), kDeform = profile::Intern("頂点を動かす (Compute)"),
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
-                          kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"),
+                          kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
                           kLines = profile::Intern("線");
     std::optional<platform::PassScope> pass;
     pass.emplace(kPrepare);
@@ -1734,7 +1736,9 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetSamplers(1, 2, samplers);
         terrainBound = true;
     };
-    auto run = [&](size_t first, size_t end, bool painted, ID3D11VertexShader* plainVs, ID3D11VertexShader* skinnedVs, ID3D11VertexShader* deformedVs) {
+    // solidOnly: 不透明の材質のものだけ (AO の深度。穴の開く材質・透ける材質は描かない)。
+    auto run = [&](size_t first, size_t end, bool painted, ID3D11VertexShader* plainVs, ID3D11VertexShader* skinnedVs, ID3D11VertexShader* deformedVs,
+                   bool solidOnly = false) {
         const DrawMaterial* pictures = nullptr;
         bool any = false;
         const TerrainLook* terrainNow = nullptr;
@@ -1742,6 +1746,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         for (size_t k = first; k < end; ++k) {
             const Cmd& cmd = cmds_[k];
             if (painted && cmd.terrain && !terrainPs) continue;  // (塗り分けのシェーダーが作れない: 描かない)
+            if (solidOnly && !cmd.terrain && cmd.material && cmd.material->alpha != AlphaMode::Opaque) continue;
             const bool vsSkin = cmd.mesh->skinned && !csSkinning;  // (Compute Shader で掛けた物: 動かした頂点を読むだけ)
             ID3D11VertexShader* vs = !cmd.mesh->skinned ? plainVs : vsSkin ? skinnedVs : deformedVs;
             if (vs != vsNow) {
@@ -1838,6 +1843,39 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     for (const Holds& h : holds) (*h.of)[h.tile] = h.value;
     ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
 
+    // 1-2. AO (仕上げの「すき間の影」。AmbientOcclusion.h): 不透明な物の深度だけを先に 1 サンプルの絵へ描き、半分の大きさの
+    // AO を作る。モデルと地形のシェーダーが t9 で読み、環境光にだけ掛ける。
+    ID3D11ShaderResourceView* aoView = nullptr;
+    if (f.post && f.post->ao && f.post->aoIntensity > 0 && opaqueEnd > opaqueFirst) {
+        pass.emplace(kAo);
+        std::string why;
+        if (ao_.BeginDepth(device_.Get(), ctx, f.width, f.height, &why)) {
+            ctx->RSSetState(s.raster.Get());
+            ctx->OMSetDepthStencilState(s.depth.Get(), 0);
+            ctx->PSSetShader(nullptr, nullptr, 0);  // 深度だけ
+            run(opaqueFirst, opaqueEnd, false, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get(), true);
+            AmbientOcclusion::Input ai;
+            ai.projection = f.projection;
+            ai.radius = f.post->aoRadius;
+            ai.intensity = f.post->aoIntensity;
+            aoView = ao_.Compute(device_.Get(), ctx, ai, &why);
+        }
+        if (!aoView && !aoWarned_) {
+            log::Warn("AO (すき間の影) を作れません (AO なしで描きます): {}", why);
+            aoWarned_ = true;
+        }
+        // (こちらのものを戻す: AO は入力レイアウト・PS の b0 を変えた)
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->PSSetConstantBuffers(0, 3, cbs);
+        if (aoView) {
+            fc.ao[0] = 1;
+            fc.ao[1] = static_cast<float>(ao_.AoWidth());
+            fc.ao[2] = static_cast<float>(ao_.AoHeight());
+            ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
+        }
+    }
+
     // 2. 絵。
     pass.emplace(kSky);
     // 場面は HDR の絵に、線形の光で (仕上げが 8 ビットの rtv_ にする)。
@@ -1921,6 +1959,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetConstantBuffers(5, 2, extraCbs);
     ID3D11ShaderResourceView* surfaceSrv = f.surface ? f.surface->texture : nullptr;
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
+    ctx->PSSetShaderResources(9, 1, &aoView);  // (無い: 外す。frame の ao.x が 0)
     ctx->PSSetShader(meshPs, nullptr, 0);
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
@@ -1948,6 +1987,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetShaderResources(6, 1, &thingsView);
         ctx->VSSetShaderResources(10, 1, &bonesView);
         ctx->VSSetShaderResources(11, 1, &deformedView);
+        ctx->PSSetShaderResources(9, 1, &aoView);
         ctx->PSSetShader(meshPs, nullptr, 0);
         bound = nullptr;
     }
@@ -2078,7 +2118,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // こちらのものは何も結んだまま残らない (次に Direct2D が絵を描く)。
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ctx->PSSetShaderResources(0, 8, noSrvs);
-    ctx->PSSetShaderResources(8, 1, noSrvs);
+    ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
     ctx->PSSetShaderResources(10, 1, noSrvs);
     if (terrainBound) {
         const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};

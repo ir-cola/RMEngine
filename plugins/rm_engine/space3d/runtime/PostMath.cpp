@@ -174,6 +174,8 @@ std::optional<CubeLut> ParseCube(std::string_view text, std::string* error) {
     return lut;
 }
 
+uint32_t AoSize(uint32_t size) { return std::max(1u, (size + 1) / 2); }
+
 uint32_t BloomSize(uint32_t size, uint32_t level) { return std::max(1u, size >> (level + 1)); }
 
 uint32_t BloomLevels(uint32_t width, uint32_t height) {

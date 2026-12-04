@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.90",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 4): すき間の影 (AO)。物のすき間・角・足元が暗くなり、物が浮いて見えなくなります。光の当たっている所は暗くなりません。シーンの設定「仕上げ」の「すき間の影 (AO)」で入れます (最初はオフ)",
+          "en": "3D finish (stage 4): ambient occlusion (AO). Gaps, corners and the ground around objects get darker so objects no longer look like they float. Lit areas stay bright. Turn it on under \"Ambient occlusion (AO)\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
       "version": "0.0.89",
       "date": "2026-12-04",
       "items": [

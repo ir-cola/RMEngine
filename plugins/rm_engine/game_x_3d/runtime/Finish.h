@@ -73,6 +73,14 @@ struct FinishVignette {
     RM_PROPERTY(Edit, Label="色", Tooltip="端に寄せる色 (ふつうは黒)", Min=0, Max=1) Color color{0, 0, 0, 1};
 };
 
+RM_STRUCT(Label="すき間の影 (AO)")
+struct FinishAo {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="物のすき間・角・足元を暗くします (光の当たっている所は暗くならない)。物の深度を先にもう 1 回描くので、少し重くなります")
+    bool enabled = false;
+    RM_PROPERTY(Edit, Label="強さ", Tooltip="暗くする量。1 がふつう、大きいほど濃い", Min=0, Max=4, Step=0.05, ShowIf="enabled") float intensity = 1.f;
+    RM_PROPERTY(Edit, Label="半径 (m)", Tooltip="どこまで離れた物を「すき間」として見るか。小さいと細かい角だけ、大きいと物のまわりが広く暗くなる", Min=0.05, Max=5, Step=0.05, ShowIf="enabled") float radius = 0.5f;
+};
+
 RM_STRUCT(Label="仕上げ")
 struct Finish {
     RM_PROPERTY(Edit, Label="使う", Tooltip="外すと、露出 0・トーンマップなし (明るすぎる所は白く切れる) で描きます")
@@ -84,6 +92,7 @@ struct Finish {
     RM_PROPERTY(Edit, Label="ブルーム", ShowIf="enabled") FinishBloom bloom;
     RM_PROPERTY(Edit, Label="色の調整", ShowIf="enabled") FinishColor color;
     RM_PROPERTY(Edit, Label="ビネット", ShowIf="enabled") FinishVignette vignette;
+    RM_PROPERTY(Edit, Label="すき間の影 (AO)", ShowIf="enabled") FinishAo ao;
 };
 
 // レンダラーに渡す数 (RenderFrame::post)。使わない (enabled でない): nullopt。色の表 (lut) は入れない

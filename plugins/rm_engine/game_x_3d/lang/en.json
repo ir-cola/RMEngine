@@ -255,5 +255,10 @@
   "画面の端を暗く (下の色に) します。0 でなし": "Darkens the screen edges (toward the color below). 0 for none",
   "やわらかさ": "Softness",
   "0: 端だけ / 1: 真ん中からなだらかに": "0: only the edges / 1: gradually from the center",
-  "端に寄せる色 (ふつうは黒)": "Color the edges move toward (usually black)"
+  "端に寄せる色 (ふつうは黒)": "Color the edges move toward (usually black)",
+  "すき間の影 (AO)": "Ambient occlusion (AO)",
+  "物のすき間・角・足元を暗くします (光の当たっている所は暗くならない)。物の深度を先にもう 1 回描くので、少し重くなります": "Darkens gaps, corners and the ground around objects (lit areas stay bright). Objects' depth is drawn once more beforehand, so it costs a little",
+  "暗くする量。1 がふつう、大きいほど濃い": "How much to darken. 1 is normal; larger is darker",
+  "半径 (m)": "Radius (m)",
+  "どこまで離れた物を「すき間」として見るか。小さいと細かい角だけ、大きいと物のまわりが広く暗くなる": "How far away objects count as forming a gap. Small: only fine corners / large: wide darkening around objects"
 }
