@@ -289,6 +289,7 @@ public:
         }
         ComputeBounds(out_);
         SortByMaterial(out_, triangleMaterial_);
+        for (MorphTarget& m : out_.morphs) SortMorph(m, out_.vertices.size());  // (同名の形をまとめた形)
         if (skinned_) {
             if (!LoadClips()) return std::nullopt;
             ReadSprings();

@@ -194,15 +194,6 @@ struct Edited {
     std::function<reflect::EditTarget()> resolve;
 };
 
-const char* FieldOf(gizmo::Tool t) {
-    switch (t) {
-        case gizmo::Tool::Move: return "position";
-        case gizmo::Tool::Rotate: return "rotation";
-        case gizmo::Tool::Scale: return "scale";
-    }
-    return "position";
-}
-
 std::optional<size_t> FieldIndex(const char* name) {
     const auto fields = reflect::TypeOf<Transform>().fields;
     for (size_t i = 0; i < fields.size(); ++i) {
@@ -905,11 +896,14 @@ private:
 
     // 編集 = Undo の 1 つ = 未保存 (憲法 7): 何を動かしても、ドラッグ全体で 1 つ。
     void EndGizmo(game_production::SceneViewHost& host) {
-        const auto index = FieldIndex(FieldOf(dragTool_));
         const char* label = dragTool_ == gizmo::Tool::Move ? "移動" : dragTool_ == gizmo::Tool::Rotate ? "回転" : "拡大縮小";
         auto group = std::make_unique<CommandGroup>(label);
-        if (index) {
-            const reflect::TypeDesc& type = reflect::TypeOf<Transform>();
+        const reflect::TypeDesc& type = reflect::TypeOf<Transform>();
+        // 道具の項目だけではない: 「中心」のまわりに回す / 拡大縮小すると位置も変わる (gizmo::Apply)。変わった項目を
+        // 全部積む (回転だけを積んでいて、元に戻しても位置が戻らなかった - 2026-12-04)。
+        for (const char* name : {"position", "rotation", "scale"}) {
+            const auto index = FieldIndex(name);
+            if (!index) continue;
             const reflect::FieldDesc& field = type.fields[*index];
             for (const Edited& e : edited_) {
                 const reflect::EditTarget t = e.resolve();

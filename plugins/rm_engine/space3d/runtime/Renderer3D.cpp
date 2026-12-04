@@ -137,7 +137,7 @@ struct Renderer::Shared {
     Ptr<ID3D11InputLayout> lineLayout, meshLayout, skinnedLayout;
     Ptr<ID3D11Buffer> frame, lights, shadows;  // 定数バッファー (b0, b1, b2)
     std::shared_ptr<const GpuMesh> cube, floor;
-    std::array<std::shared_ptr<const GpuMesh>, 5> shapes;  // Shape ごと (箱は `cube`)
+    std::array<std::shared_ptr<const GpuMesh>, kShapeCount> shapes;  // Shape ごと (箱は `cube`)
     Ptr<ID3D11RasterizerState> raster, shadowRaster;
     // 床の影: 少し奥に押す (床と同じ高さ y = 0 に置いた平面の後ろに必ず隠れる。押さないと、平面と
     // 床が同じ深さで z ファイティングし、カメラの向きで平面の影の上に床の影が重なったり重ならなかったりして、
@@ -612,11 +612,21 @@ std::shared_ptr<const GpuMesh> Renderer::Upload(const MeshData& mesh, std::strin
             GpuMesh::MorphRange r;
             r.offset = static_cast<uint32_t>(deltas.size());
             const size_t n = std::min(t.vertices.size(), t.position.size());
-            if (n > 0 && t.vertices[n - 1] < mesh.vertices.size()) {
-                r.first = t.vertices.front();
-                r.count = t.vertices[n - 1] - r.first + 1;
+            // 範囲は一番小さい番号から一番大きい番号まで (並びを信じない: プラグインが直接作ったメッシュは小さい順とは
+            // 限らない。頂点の外を指す番号は読まない)。
+            uint32_t lo = std::numeric_limits<uint32_t>::max(), hi = 0;
+            bool any = false;
+            for (size_t i = 0; i < n; ++i) {
+                if (t.vertices[i] >= mesh.vertices.size()) continue;
+                lo = std::min(lo, t.vertices[i]), hi = std::max(hi, t.vertices[i]);
+                any = true;
+            }
+            if (any) {
+                r.first = lo;
+                r.count = hi - lo + 1;
                 deltas.resize(deltas.size() + static_cast<size_t>(r.count) * 6, 0.f);
                 for (size_t i = 0; i < n; ++i) {
+                    if (t.vertices[i] >= mesh.vertices.size()) continue;
                     float* d = &deltas[r.offset + static_cast<size_t>(t.vertices[i] - r.first) * 6];
                     d[0] = t.position[i].x, d[1] = t.position[i].y, d[2] = t.position[i].z;
                     if (i < t.normal.size()) d[3] = t.normal[i].x, d[4] = t.normal[i].y, d[5] = t.normal[i].z;

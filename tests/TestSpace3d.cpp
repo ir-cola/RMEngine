@@ -2416,6 +2416,8 @@ RM_TEST(Space3d_Shapes) {
         {Shape::Cone, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
         {Shape::Pyramid, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
     };
+    // レンダラーが形ごとに持つメッシュの数 (足りないと、後ろの形が描かれない)。
+    static_assert(std::size(wants) == rm::space3d::kShapeCount);
     auto near = [](rm::Vec3 a, rm::Vec3 b) { return std::fabs(a.x - b.x) < 1e-4f && std::fabs(a.y - b.y) < 1e-4f && std::fabs(a.z - b.z) < 1e-4f; };
     for (const Want& w : wants) {
         const rm::space3d::MeshData m = rm::space3d::ShapeMesh(w.shape);

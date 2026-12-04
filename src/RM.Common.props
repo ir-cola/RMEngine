@@ -19,7 +19,7 @@
       <SDLCheck>true</SDLCheck>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <!-- /FS: 並んで動くコンパイラー (UseMultiToolTask、../Directory.Build.props) が 1 つの PDB を共有する -->
-      <AdditionalOptions>/utf-8 /Zc:__cplusplus /FS %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/utf-8 /Zc:__cplusplus /FS /bigobj %(AdditionalOptions)</AdditionalOptions>
       <!-- JPH_*: Jolt Physics の設定 (RMJolt.vcxproj)。全プロジェクト・両方の構成で同じにする
            (Jolt はライブラリと、それを使うコードの設定が合っているか調べる)。結果が CPU によらない
            (同じ手順なら、どの PC でも同じ位置になる) ので、リプレイとテストが正しく保てる。

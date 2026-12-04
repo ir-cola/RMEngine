@@ -222,7 +222,24 @@ JPH::RefConst<JPH::Shape> HeightGridShape(const StaticHeightGrid& g, Vec3 scale)
         s.mMaterials.assign(all.begin(), all.begin() + most + 1);
     }
     // 高さを縮めたときのずれを maxError m 以下に (Jolt の数は格子の中の値: 大きさ Y で割る)。
-    s.mBitsPerSample = s.CalculateBitsPerSampleForError(std::max(g.maxError, 1e-5f) / std::max(std::fabs(scale.y), 1e-6f));
+    // CalculateBitsPerSampleForError は点の数がブロックの倍数だと決めてかかる (65 点だと端のブロックで配列の外を読む:
+    // Debug では Jolt の確認で止まり、Release では黙ってごみを読んでいた - 2026-12-04)。Create がするのと同じように、
+    // 倍数に切り上げて「当たり無し」で埋めた写しで数える。
+    const float maxError = std::max(g.maxError, 1e-5f) / std::max(std::fabs(scale.y), 1e-6f);
+    const JPH::uint32 block = s.mBlockSize, count = s.mSampleCount;
+    const JPH::uint32 padded = (count + block - 1) / block * block;
+    if (padded == count) {
+        s.mBitsPerSample = s.CalculateBitsPerSampleForError(maxError);
+    } else {
+        JPH::HeightFieldShapeSettings p;
+        p.mSampleCount = padded;
+        p.mBlockSize = block;
+        p.mHeightSamples.resize(static_cast<size_t>(padded) * padded, JPH::HeightFieldShapeConstants::cNoCollisionValue);
+        for (JPH::uint32 y = 0; y < count; ++y) {
+            for (JPH::uint32 x = 0; x < count; ++x) p.mHeightSamples[static_cast<size_t>(y) * padded + x] = s.mHeightSamples[static_cast<size_t>(y) * count + x];
+        }
+        s.mBitsPerSample = p.CalculateBitsPerSampleForError(maxError);
+    }
     const JPH::ShapeSettings::ShapeResult made = s.Create();
     if (made.HasError()) {
         log::Warn("物理: 高さの格子を作れません: {}", made.GetError().c_str());

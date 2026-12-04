@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.84",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 3D オブジェクトの「円錐」と「四角錐」が描かれませんでした",
+          "en": "Fixed: the 3D objects \"Cone\" and \"Pyramid\" were not drawn"
+        },
+        {
+          "ja": "直した: 3D のシーンビューで「中心」のまわりに回す・拡大縮小したあと、元に戻しても位置が戻りませんでした",
+          "en": "Fixed: in the 3D scene view, Undo after rotating or scaling around the \"Center\" pivot did not restore positions"
+        },
+        {
+          "ja": "直した: 同じ名前のブレンドシェイプが 2 つあるモデル (FBX / glTF / VRM) を読むと落ちることがありました",
+          "en": "Fixed: models (FBX / glTF / VRM) with two blend shapes of the same name could crash on load"
+        },
+        {
+          "ja": "直した: 同じ地形をシーンに 2 つ置いて筆で塗ると落ちることがありました",
+          "en": "Fixed: painting a terrain placed twice in the scene could crash"
+        }
+      ]
+    },
+    {
       "version": "0.0.83",
       "date": "2026-12-04",
       "items": [

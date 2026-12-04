@@ -33,6 +33,45 @@ float MorphReach(const MorphTarget& target) {
     return best;
 }
 
+void SortMorph(MorphTarget& target, size_t vertexCount) {
+    const size_t n = std::min(target.vertices.size(), target.position.size());
+    const bool normals = !target.normal.empty();
+    bool sorted = target.vertices.size() == n && target.position.size() == n && (!normals || target.normal.size() == n);
+    for (size_t i = 0; sorted && i < n; ++i) {
+        sorted = target.vertices[i] < vertexCount && (i == 0 || target.vertices[i - 1] < target.vertices[i]);
+    }
+    if (sorted) return;
+    std::vector<size_t> order;
+    order.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        if (target.vertices[i] < vertexCount) order.push_back(i);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return target.vertices[a] < target.vertices[b]; });
+    MorphTarget out;
+    out.vertices.reserve(order.size());
+    out.position.reserve(order.size());
+    if (normals) out.normal.reserve(order.size());
+    for (const size_t i : order) {
+        const Vec3 p = target.position[i];
+        const Vec3 e = i < target.normal.size() ? target.normal[i] : Vec3{};
+        if (!out.vertices.empty() && out.vertices.back() == target.vertices[i]) {
+            Vec3& q = out.position.back();
+            q = {q.x + p.x, q.y + p.y, q.z + p.z};
+            if (normals) {
+                Vec3& f = out.normal.back();
+                f = {f.x + e.x, f.y + e.y, f.z + e.z};
+            }
+            continue;
+        }
+        out.vertices.push_back(target.vertices[i]);
+        out.position.push_back(p);
+        if (normals) out.normal.push_back(e);
+    }
+    target.vertices = std::move(out.vertices);
+    target.position = std::move(out.position);
+    target.normal = std::move(out.normal);
+}
+
 int FindMorph(std::span<const MorphTarget> targets, std::string_view name) {
     for (size_t i = 0; i < targets.size(); ++i) {
         if (targets[i].name == name) return static_cast<int>(i);

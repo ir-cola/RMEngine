@@ -62,6 +62,7 @@ private:
         std::vector<int> weightLayers;
         space3d::TerrainLook look;
         uint64_t lookFrame = 0;
+        uint64_t builtFrame = 0;                                   // メッシュを作り直したフレーム (フレームに 1 回)
         double usedAt = 0;
     };
 
@@ -146,7 +147,10 @@ private:
             Weights(f, t, b);
             Look(f, t, b);
         }
-        {
+        // メッシュを作り直すのも、同じ地形についてフレームに 1 回 (同じ地形を置いた 2 つ目の部品が作り直すと、
+        // 1 つ目の部品がもう `out` に入れたメッシュを消してしまう: 消したメッシュを描いていた - 2026-12-04)。
+        if (b.builtFrame != frame_) {
+            b.builtFrame = frame_;
             RM_PROFILE("地形の区画のメッシュ", profile::Category::Draw);
             const bool budget = f.assetsChange;  // (ゲームは 1 回読むだけ: 全部をすぐ作る)
             std::vector<uint64_t> keys(count);

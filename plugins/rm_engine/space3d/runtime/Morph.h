@@ -41,6 +41,11 @@ void MorphVertex(uint32_t index, Vec3& position, Vec3& normal, std::span<const f
 // 形の差の一番大きな長さ (見えるかの判定の箱を、重み x これだけ広げる)。
 float MorphReach(const MorphTarget& target);
 
+// 形の頂点を小さい順に並べ直す (MorphVertex・GPU の差の並び・.rmmesh は小さい順を前提にする)。名前の同じ形を
+// 1 つにまとめて読むと、後から足した分が前の番号に戻ることがある (同じメッシュに同名の形が 2 つ)。同じ頂点が
+// 2 度あれば差を足して 1 つにし、`vertexCount` 以上の番号は捨てる。もう揃っていれば何もしない。
+void SortMorph(MorphTarget& target, size_t vertexCount);
+
 // 形の名前の番号 (無い: -1)。
 int FindMorph(std::span<const MorphTarget> targets, std::string_view name);
 

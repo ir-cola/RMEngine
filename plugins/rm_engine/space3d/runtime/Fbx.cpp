@@ -506,6 +506,7 @@ public:
         }
         SortByMaterial(out_, triangleMaterial_);
         ComputeBounds(out_);
+        for (MorphTarget& m : out_.morphs) SortMorph(m, out_.vertices.size());  // (同名のチャンネルをまとめた形)
         return std::move(out_);
     }
 

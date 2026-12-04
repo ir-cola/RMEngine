@@ -21,6 +21,9 @@
 namespace rm::space3d {
 
 enum class Shape { Box, Sphere, Cylinder, Capsule, Plane, Cone, Pyramid };
+// 形の数 (レンダラーは形ごとに GPU のメッシュを 1 つ持つ)。形を足したら、最後の形の名前をここに書く
+// (5 のままで円錐と四角錐が描かれなかった - 2026-12-04)。
+inline constexpr size_t kShapeCount = static_cast<size_t>(Shape::Pyramid) + 1;
 
 MeshData ShapeMesh(Shape shape);
 

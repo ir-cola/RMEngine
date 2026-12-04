@@ -552,6 +552,34 @@ RM_TEST(GltfSkin_SampleBlendShapes) {
     CHECK(MorphReach(m->morphs[1]) > 0.19f && FindMorph(m->morphs, "Lean") == 1 && FindMorph(m->morphs, "無い") == -1);
 }
 
+// 名前の同じ形をまとめて読んだあとの並べ直し: 小さい順にし、同じ頂点は足し、頂点の外は捨てる
+// (並んでいないと、GPU に載せるときに範囲の外へ書いていた - 2026-12-04)。
+RM_TEST(GltfSkin_SortMorph) {
+    MorphTarget t;
+    t.name = "Smile";
+    t.vertices = {4, 7, 2, 4, 99};  // (2 つ目のチャンネルが前の番号に戻る。99 は頂点の外)
+    t.position = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {2, 0, 0}, {9, 9, 9}};
+    t.normal = {{0, 1, 0}, {}, {}, {0, 0, 1}};  // (短い: 足りない分は 0)
+    SortMorph(t, 10);
+    CHECK(t.vertices == std::vector<uint32_t>({2, 4, 7}));
+    CHECK(t.position.size() == 3 && t.normal.size() == 3);
+    if (t.position.size() == 3 && t.normal.size() == 3) {
+        CHECK(t.position[0] == Vec3(0, 0, 1) && t.position[1] == Vec3(3, 0, 0) && t.position[2] == Vec3(0, 1, 0));
+        CHECK(t.normal[1] == Vec3(0, 1, 1) && t.normal[0] == Vec3(0, 0, 0));
+    }
+    // CPU の式 (二分探索) が後から足した頂点も見つける
+    Vec3 p{}, n{0, 1, 0};
+    const float w[] = {1.f};
+    MorphVertex(2, p, n, w, std::span<const MorphTarget>(&t, 1));
+    CHECK(p == Vec3(0, 0, 1));
+    // もう揃っている形はそのまま (法線の無い形は無いまま)
+    MorphTarget s;
+    s.vertices = {1, 3};
+    s.position = {{1, 0, 0}, {0, 1, 0}};
+    SortMorph(s, 4);
+    CHECK(s.vertices == std::vector<uint32_t>({1, 3}) && s.position.size() == 2 && s.normal.empty());
+}
+
 // Compute Shader (ブレンドシェイプを混ぜる) が fxc でコンパイルできる。
 RM_TEST(GltfSkin_MorphShaderCompiles) {
     Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
