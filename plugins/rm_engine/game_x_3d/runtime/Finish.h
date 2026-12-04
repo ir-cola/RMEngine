@@ -39,6 +39,17 @@ struct FinishAutoExposure {
     RM_PROPERTY(Edit, Label="まぶしさに慣れる速さ", Tooltip="明るい所へ出たとき、まぶしさが引く速さ (1 秒あたり)", Min=0, Max=50, Step=0.1, ShowIf="enabled") float brightSpeed = 3.f;
 };
 
+RM_STRUCT(Label="ブルーム")
+struct FinishBloom {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="とても明るい所 (太陽・光る物・火花) の光を、まわりへにじませます")
+    bool enabled = true;
+    RM_PROPERTY(Edit, Label="強さ", Tooltip="にじんだ光を足す量。0 で足さない", Min=0, Max=4, Step=0.05, ShowIf="enabled") float intensity = 0.3f;
+    RM_PROPERTY(Edit, Label="しきい値", Tooltip="露出を掛けた後の明るさがこれを超えた所がにじみます (1 = 白。下げると、ふつうの明るさの物もにじむ)", Min=0, Max=10, Step=0.05, ShowIf="enabled") float threshold = 1.f;
+    RM_PROPERTY(Edit, Label="しきい値のやわらかさ", Tooltip="0: しきい値でくっきり分ける / 1: しきい値の少し下から少しずつにじむ", Min=0, Max=1, Step=0.05, ShowIf="enabled") float knee = 0.5f;
+    RM_PROPERTY(Edit, Label="広がり", Tooltip="0: 明るい物のすぐ近くだけ / 1: 遠くまで大きくにじむ", Min=0, Max=1, Step=0.05, ShowIf="enabled") float scatter = 0.7f;
+    RM_PROPERTY(Edit, Label="色", Tooltip="にじむ光に掛ける色 (白: そのままの色)", Min=0, Max=1, ShowIf="enabled") Color tint{1, 1, 1, 1};
+};
+
 RM_STRUCT(Label="仕上げ")
 struct Finish {
     RM_PROPERTY(Edit, Label="使う", Tooltip="外すと、露出 0・トーンマップなし (明るすぎる所は白く切れる) で描きます")
@@ -47,6 +58,7 @@ struct Finish {
     FinishTone tone = FinishTone::Neutral;
     RM_PROPERTY(Edit, Label="露出 (EV)", Tooltip="絵の明るさ。1 上げると 2 倍、1 下げると半分", Min=-10, Max=10, Step=0.1, ShowIf="enabled") float exposure = 0.f;
     RM_PROPERTY(Edit, Label="自動露出", ShowIf="enabled") FinishAutoExposure autoExposure;
+    RM_PROPERTY(Edit, Label="ブルーム", ShowIf="enabled") FinishBloom bloom;
 };
 
 // レンダラーに渡す数 (RenderFrame::post)。使わない (enabled でない): nullopt。

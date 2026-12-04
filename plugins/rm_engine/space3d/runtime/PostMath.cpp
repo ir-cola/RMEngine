@@ -55,4 +55,26 @@ float AdaptEv(float current, float target, float dt, float darkSpeed, float brig
     return current + (target - current) * (1.f - std::exp(-dt * speed));
 }
 
+float SrgbToLinear(float c) {
+    if (!std::isfinite(c) || c <= 0) return 0;
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+uint32_t BloomSize(uint32_t size, uint32_t level) { return std::max(1u, size >> (level + 1)); }
+
+uint32_t BloomLevels(uint32_t width, uint32_t height) {
+    uint32_t n = 0;
+    while (n < kBloomLevels && std::min(BloomSize(width, n), BloomSize(height, n)) >= kBloomSmallest) ++n;
+    return n;
+}
+
+float BloomPart(float brightness, float threshold, float knee) {
+    if (!(brightness > 0) || !std::isfinite(brightness)) return 0;
+    threshold = std::max(threshold, 0.f);
+    const float k = threshold * std::clamp(knee, 0.f, 1.f) + 1e-5f;
+    float soft = std::clamp(brightness - threshold + k, 0.f, 2 * k);
+    soft = soft * soft / (4 * k);
+    return std::clamp(std::max(soft, brightness - threshold) / brightness, 0.f, 1.f);
+}
+
 }  // namespace rm::space3d

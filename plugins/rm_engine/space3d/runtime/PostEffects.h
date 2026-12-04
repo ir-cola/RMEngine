@@ -4,7 +4,9 @@
 //
 //   自動露出   HDR を 1 サンプルにした絵の log の明るさを 128 x 128 に描き、ミップマップで平均し、前の
 //              フレームの EV (1 x 1 の絵。このオブジェクトが覚える) から近づける (PostMath.h の AdaptEv)
-//   仕上げ     各サンプルに露出を掛けてトーンマップし (PostMath.h の ToneMap)、平均して sRGB で書く
+//   ブルーム   1 サンプルの HDR を 1/2, 1/4 ... と縮め (最初の段で露出を掛けてしきい値: PostMath.h の BloomPart。13 か所を
+//              読む縮め方)、戻りながら 3 x 3 のテントで広げて「広がり」の割合で混ぜる (BloomLevels 段。R11G11B10_FLOAT)
+//   仕上げ     各サンプルに露出を掛け、ブルームを足してトーンマップし (PostMath.h の ToneMap)、平均して sRGB で書く
 //              (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
 //
 // Renderer が 1 つずつ持つ (自動露出の慣れはレンダラーごと)。シェーダーはデバイスとサンプル数ごとに 1 回
@@ -21,7 +23,7 @@
 namespace rm::space3d {
 
 // 仕上げのシェーダーの HLSL 全体 (`samples`: HDR の絵のサンプル数。1 か 2 以上)。テストがコンパイルを確かめる。
-// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS (ps_4_0)。
+// 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS・BloomDownPS・BloomUpPS (ps_4_0)。
 std::string PostShaderText(unsigned samples);
 
 class PostEffects {
@@ -62,6 +64,11 @@ private:
     Ptr<ID3D11RenderTargetView> evTarget_[2];
     Ptr<ID3D11ShaderResourceView> evView_[2];
     int evNow_ = 0;
+    // ブルームの段 (1/2 から。R11G11B10_FLOAT)。bloomWidth_ / bloomHeight_: 作ったときの絵の大きさ。
+    Ptr<ID3D11Texture2D> bloom_[kBloomLevels];
+    Ptr<ID3D11RenderTargetView> bloomTarget_[kBloomLevels];
+    Ptr<ID3D11ShaderResourceView> bloomView_[kBloomLevels];
+    uint32_t bloomLevels_ = 0, bloomWidth_ = 0, bloomHeight_ = 0;
     bool history_ = false;  // ev_[evNow_] に前のフレームの EV がある
 };
 

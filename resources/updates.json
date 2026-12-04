@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.88",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 2): ブルーム。太陽・光る物・雷・火花など、とても明るい所の光がまわりへにじみます。シーンの設定「仕上げ」の「ブルーム」で、強さ・しきい値・広がり・色を変えられます",
+          "en": "3D finish (stage 2): bloom. Light from very bright areas (sun, glowing things, lightning, sparks) bleeds into its surroundings. Change intensity, threshold, spread and color under \"Bloom\" in the scene's \"Finish\" setting"
+        }
+      ]
+    },
+    {
       "version": "0.0.87",
       "date": "2026-12-04",
       "items": [

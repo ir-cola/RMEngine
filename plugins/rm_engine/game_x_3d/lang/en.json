@@ -225,5 +225,15 @@
   "絵の明るさ。1 上げると 2 倍、1 下げると半分": "Picture brightness. +1 doubles it, -1 halves it",
   "仕上げを上書きする": "Override finish",
   "外すと、シーンの設定の「仕上げ」(トーンマップ・露出など) で描きます。入れると、このカメラで見るときだけ下の仕上げを使います": "When off, draws with the scene's \"Finish\" setting (tone mapping, exposure, ...). When on, the finish below is used only when looking through this camera",
-  "シーンの「仕上げ」(トーンマップ・露出) をこのシーンビューにもかける (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつもかかる。押すと切り替え)": "Also apply the scene's \"Finish\" (tone mapping, exposure) to this scene view (set it by selecting the top row of the hierarchy; the game view always uses it; click to toggle)"
+  "シーンの「仕上げ」(トーンマップ・露出) をこのシーンビューにもかける (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつもかかる。押すと切り替え)": "Also apply the scene's \"Finish\" (tone mapping, exposure) to this scene view (set it by selecting the top row of the hierarchy; the game view always uses it; click to toggle)",
+  "ブルーム": "Bloom",
+  "とても明るい所 (太陽・光る物・火花) の光を、まわりへにじませます": "Makes the light of very bright areas (sun, glowing things, sparks) bleed into their surroundings",
+  "にじんだ光を足す量。0 で足さない": "How much of the bled light to add. 0 adds none",
+  "しきい値": "Threshold",
+  "露出を掛けた後の明るさがこれを超えた所がにじみます (1 = 白。下げると、ふつうの明るさの物もにじむ)": "Areas brighter than this after exposure bleed (1 = white; lower it and normally lit things bleed too)",
+  "しきい値のやわらかさ": "Threshold softness",
+  "0: しきい値でくっきり分ける / 1: しきい値の少し下から少しずつにじむ": "0: sharp cut at the threshold / 1: starts bleeding gradually a little below the threshold",
+  "広がり": "Spread",
+  "0: 明るい物のすぐ近くだけ / 1: 遠くまで大きくにじむ": "0: only right around bright things / 1: bleeds widely, far away",
+  "にじむ光に掛ける色 (白: そのままの色)": "Color multiplied into the bled light (white: unchanged)"
 }

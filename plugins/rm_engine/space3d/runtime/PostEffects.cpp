@@ -7,6 +7,7 @@
 
 #include <d3dcompiler.h>
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <map>
@@ -23,6 +24,12 @@ cbuffer Post : register(b0) {
     float4 postTone;   // x: トーンマップ (0 なし、1 ニュートラル、2 ACES)、y: 手で決めた明るさの倍率 (2^EV)、z: 1 = 自動露出の EV を掛ける
     float4 postAuto;   // x: dt (秒)、y: 最小の EV、z: 最大の EV、w: 1 = 前の EV が無い (すぐ合わせる)
     float4 postAuto2;  // x: 暗さに慣れる速さ、y: まぶしさに慣れる速さ、z: 明るさの絵の最後のミップ、w: 明るさの絵の 1 テクセル (uv)
+    float4 postBloom;  // rgb: ブルームに掛ける色 x 強さ (0: 足さない)、w: しきい値
+    float4 postBloom2; // x: しきい値のやわらかさ (割合)
+};
+// ブルームの段ごと (BloomDownPS / BloomUpPS)。
+cbuffer BloomStep : register(b1) {
+    float4 bloomStep;  // xy: 読む絵の 1 テクセル (uv)、z: 1 = 最初の段 (露出を掛けてしきい値)
 };
 #if SAMPLES > 1
 Texture2DMS<float4, SAMPLES> hdr : register(t0);
@@ -33,6 +40,8 @@ Texture2D<float> evNow : register(t1);     // 1 x 1: 自動露出の EV
 Texture2D<float4> source : register(t2);   // 1 サンプルの HDR (自動露出が読む)
 Texture2D<float> lumMap : register(t3);    // log2 の明るさ (ミップマップ)
 Texture2D<float> evBefore : register(t4);  // 1 x 1: 前のフレームの EV
+Texture2D<float4> bloomMap : register(t5);  // ブルームの一番大きい段 (1/2)
+Texture2D<float4> bloomFrom : register(t6); // ブルームの段が読む絵
 SamplerState linearClamp : register(s0);
 
 static const float kNeutralStart = 0.76;
@@ -70,20 +79,28 @@ float3 ToneMap(float3 c, float curve) {
 }
 float Luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 
-float4 FinishPS(FullOut i) : SV_Target {
+// 露出 (手で決めた倍率 x 自動の EV)。
+float Exposure() {
     float scale = postTone.y;
     if (postTone.z > 0.5) scale *= exp2(evNow.Load(int3(0, 0, 0)));
+    return scale;
+}
+
+float4 FinishPS(FullOut i) : SV_Target {
+    float scale = Exposure();
+    // ブルーム (露出を掛けた後の明るさで取り出したもの): どのサンプルにも同じだけ足す。
+    float3 glow = dot(postBloom.rgb, 1) > 0 ? bloomMap.SampleLevel(linearClamp, i.uv, 0).rgb * postBloom.rgb : 0;
     int2 p = int2(i.pos.xy);
     float4 sum = 0;
 #if SAMPLES > 1
     [unroll] for (int s = 0; s < SAMPLES; ++s) {
         float4 c = hdr.Load(p, s);
-        sum += float4(ToneMap(c.rgb * scale, postTone.x), c.a);
+        sum += float4(ToneMap(max(c.rgb, 0) * scale + glow, postTone.x), c.a);
     }
     sum /= SAMPLES;
 #else
     float4 c = hdr.Load(int3(p, 0));
-    sum = float4(ToneMap(c.rgb * scale, postTone.x), c.a);
+    sum = float4(ToneMap(max(c.rgb, 0) * scale + glow, postTone.x), c.a);
 #endif
     return float4(ToScreen(sum.rgb), saturate(sum.a));
 }
@@ -98,6 +115,54 @@ float LumPS(FullOut i) : SV_Target {
         l += log2(max(Luminance(max(c, 0)), kDarkestLuminance));
     }
     return l * 0.25;
+}
+
+// PostMath.cpp の BloomPart と同じ (やわらかいしきい値)。
+float BloomPart(float brightness, float threshold, float knee) {
+    if (!(brightness > 0)) return 0;
+    threshold = max(threshold, 0);
+    float k = threshold * saturate(knee) + 1e-5;
+    float soft = clamp(brightness - threshold + k, 0, 2 * k);
+    soft = soft * soft / (4 * k);
+    return saturate(max(soft, brightness - threshold) / brightness);
+}
+float3 BloomTap(float2 uv) { return max(bloomFrom.SampleLevel(linearClamp, uv, 0).rgb, 0); }
+// 13 か所を読んで 1/2 に縮める (重なる 4 つの 2 x 2 の箱と真ん中の箱)。最初の段は箱ごとに明るさで重みを付けて
+// (1 / (1 + 明るさ))、明るい 1 点がちらつかないようにし、露出を掛けてしきい値で光を取り出す。
+float4 BloomDownPS(FullOut i) : SV_Target {
+    float2 t = bloomStep.xy;
+    float2 uv = i.uv;
+    float3 a = BloomTap(uv + t * float2(-2, -2)), b = BloomTap(uv + t * float2(0, -2)), c = BloomTap(uv + t * float2(2, -2));
+    float3 d = BloomTap(uv + t * float2(-1, -1)), e = BloomTap(uv + t * float2(1, -1));
+    float3 f = BloomTap(uv + t * float2(-2, 0)), g = BloomTap(uv), h = BloomTap(uv + t * float2(2, 0));
+    float3 j = BloomTap(uv + t * float2(-1, 1)), k = BloomTap(uv + t * float2(1, 1));
+    float3 l = BloomTap(uv + t * float2(-2, 2)), m = BloomTap(uv + t * float2(0, 2)), n = BloomTap(uv + t * float2(2, 2));
+    float3 box[5] = {(d + e + j + k) * 0.25, (a + b + f + g) * 0.25, (b + c + g + h) * 0.25, (f + g + l + m) * 0.25, (g + h + m + n) * 0.25};
+    const float part[5] = {0.5, 0.125, 0.125, 0.125, 0.125};
+    float3 sum = 0;
+    if (bloomStep.z > 0.5) {
+        float scale = Exposure(), total = 0;
+        [unroll] for (int q = 0; q < 5; ++q) {
+            float3 v = box[q] * scale;
+            float w = part[q] / (1 + Luminance(v));
+            sum += v * w;
+            total += w;
+        }
+        sum /= max(total, 1e-6);
+        float bright = max(sum.r, max(sum.g, sum.b));
+        sum *= BloomPart(bright, postBloom.w, postBloom2.x);
+    } else {
+        [unroll] for (int q = 0; q < 5; ++q) sum += box[q] * part[q];
+    }
+    return float4(sum, 1);
+}
+// 1 つ小さい段を 3 x 3 のテントで広げる (ブレンドが、この段の値と「広がり」の割合で混ぜる)。
+float4 BloomUpPS(FullOut i) : SV_Target {
+    float2 t = bloomStep.xy;
+    float3 s = BloomTap(i.uv) * 4;
+    s += (BloomTap(i.uv + float2(-t.x, 0)) + BloomTap(i.uv + float2(t.x, 0)) + BloomTap(i.uv + float2(0, -t.y)) + BloomTap(i.uv + float2(0, t.y))) * 2;
+    s += BloomTap(i.uv + float2(-t.x, -t.y)) + BloomTap(i.uv + float2(t.x, -t.y)) + BloomTap(i.uv + float2(-t.x, t.y)) + BloomTap(i.uv + float2(t.x, t.y));
+    return float4(s / 16, 1);
 }
 
 // PostMath.cpp の TargetEv / AdaptEv と同じ。
@@ -115,6 +180,11 @@ struct PostConstants {
     float tone[4];
     float autoA[4];
     float autoB[4];
+    float bloom[4];
+    float bloom2[4];
+};
+struct BloomStepConstants {
+    float step[4];
 };
 static_assert(sizeof(PostConstants) % 16 == 0);
 
@@ -129,9 +199,10 @@ std::string PostShaderText(unsigned samples) {
 
 struct PostEffects::Programs {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt;
-    Microsoft::WRL::ComPtr<ID3D11Buffer> constants;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> constants, bloomStep;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> mix;  // 書く値 x 割合 + 今ある値 x (1 - 割合) (割合はブレンドの係数)
 };
 
 namespace {
@@ -166,7 +237,8 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
         FAILED(device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &p->vs))) {
         return nullptr;
     }
-    const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt}};
+    const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt},
+                                                                                     {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp}};
     for (const auto& [entry, ps] : pixel) {
         if (!CompileOne(device, text, entry, "ps_4_0", code, error) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, ps->GetAddressOf()))) {
@@ -181,7 +253,19 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     sd.MaxLOD = D3D11_FLOAT32_MAX;
-    if (FAILED(device->CreateBuffer(&bd, nullptr, &p->constants)) || FAILED(device->CreateSamplerState(&sd, &p->sampler))) {
+    D3D11_BUFFER_DESC sb = bd;
+    sb.ByteWidth = sizeof(BloomStepConstants);
+    D3D11_BLEND_DESC mix{};
+    mix.RenderTarget[0].BlendEnable = TRUE;
+    mix.RenderTarget[0].SrcBlend = D3D11_BLEND_BLEND_FACTOR;
+    mix.RenderTarget[0].DestBlend = D3D11_BLEND_INV_BLEND_FACTOR;
+    mix.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    mix.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    mix.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    mix.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    mix.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    if (FAILED(device->CreateBuffer(&bd, nullptr, &p->constants)) || FAILED(device->CreateBuffer(&sb, nullptr, &p->bloomStep)) ||
+        FAILED(device->CreateSamplerState(&sd, &p->sampler)) || FAILED(device->CreateBlendState(&mix, &p->mix))) {
         if (error) *error = "仕上げの定数バッファーを作れませんでした";
         return nullptr;
     }
@@ -201,7 +285,8 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
         if (!programs_) return false;
     }
     const bool wantAuto = in.settings && in.settings->autoExposure;
-    if (!wantAuto) return true;
+    const uint32_t levels = in.settings && in.settings->bloom ? BloomLevels(in.width, in.height) : 0;
+    if (!wantAuto && levels == 0) return true;
     if (in.samples > 1 && (!resolved_ || width_ != in.width || height_ != in.height)) {
         resolved_.Reset();
         resolvedView_.Reset();
@@ -221,6 +306,33 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
         width_ = in.width;
         height_ = in.height;
     }
+    if (levels > 0 && (bloomLevels_ != levels || bloomWidth_ != in.width || bloomHeight_ != in.height)) {
+        bloomLevels_ = 0;
+        for (uint32_t k = 0; k < kBloomLevels; ++k) {
+            bloom_[k].Reset();
+            bloomTarget_[k].Reset();
+            bloomView_[k].Reset();
+        }
+        D3D11_TEXTURE2D_DESC td{};
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R11G11B10_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (uint32_t k = 0; k < levels; ++k) {
+            td.Width = BloomSize(in.width, k);
+            td.Height = BloomSize(in.height, k);
+            if (FAILED(device->CreateTexture2D(&td, nullptr, &bloom_[k])) || FAILED(device->CreateRenderTargetView(bloom_[k].Get(), nullptr, &bloomTarget_[k])) ||
+                FAILED(device->CreateShaderResourceView(bloom_[k].Get(), nullptr, &bloomView_[k]))) {
+                if (error) *error = "ブルームの絵を作れませんでした";
+                return false;
+            }
+        }
+        bloomLevels_ = levels;
+        bloomWidth_ = in.width;
+        bloomHeight_ = in.height;
+    }
+    if (!wantAuto) return true;
     if (!lum_) {
         D3D11_TEXTURE2D_DESC td{};
         td.Width = td.Height = kLumSize;
@@ -257,6 +369,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     const PostSettings none{.tone = ToneCurve::None};
     const PostSettings& s = in.settings ? *in.settings : none;
     const bool autoExposure = in.settings && s.autoExposure && lum_;
+    const uint32_t levels = in.settings && s.bloom && s.bloomIntensity > 0 && bloomLevels_ == BloomLevels(in.width, in.height) ? bloomLevels_ : 0;
     Programs& p = *programs_;
 
     PostConstants k{};
@@ -271,6 +384,14 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     k.autoB[1] = s.brightSpeed;
     k.autoB[2] = static_cast<float>(kLumLevels - 1);
     k.autoB[3] = 1.f / kLumSize;
+    if (levels > 0) {
+        const float strength = std::max(s.bloomIntensity, 0.f);
+        k.bloom[0] = std::max(s.bloomTint.x, 0.f) * strength;
+        k.bloom[1] = std::max(s.bloomTint.y, 0.f) * strength;
+        k.bloom[2] = std::max(s.bloomTint.z, 0.f) * strength;
+    }
+    k.bloom[3] = s.bloomThreshold;
+    k.bloom2[0] = s.bloomKnee;
     ctx->UpdateSubresource(p.constants.Get(), 0, nullptr, &k, 0, 0);
 
     ID3D11Buffer* cb = p.constants.Get();
@@ -284,15 +405,17 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->RSSetState(nullptr);
-    ID3D11ShaderResourceView* none5[5] = {};
+    ID3D11ShaderResourceView* none7[7] = {};
+
+    // 自動露出とブルームが読む、1 サンプルの HDR。
+    ID3D11ShaderResourceView* src = in.hdrView;
+    if ((autoExposure || levels > 0) && in.samples > 1) {
+        ctx->ResolveSubresource(resolved_.Get(), 0, in.hdr, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        src = resolvedView_.Get();
+    }
 
     // 自動露出: log の明るさ -> 平均 -> 前の EV から近づける。
     if (autoExposure) {
-        ID3D11ShaderResourceView* src = in.hdrView;
-        if (in.samples > 1) {
-            ctx->ResolveSubresource(resolved_.Get(), 0, in.hdr, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-            src = resolvedView_.Get();
-        }
         ID3D11RenderTargetView* lumTarget = lumTarget_.Get();
         ctx->OMSetRenderTargets(1, &lumTarget, nullptr);
         const D3D11_VIEWPORT lv{0, 0, static_cast<float>(kLumSize), static_cast<float>(kLumSize), 0, 1};
@@ -301,7 +424,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->PSSetShader(p.lum.Get(), nullptr, 0);
         ctx->Draw(3, 0);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
-        ctx->PSSetShaderResources(2, 1, none5);
+        ctx->PSSetShaderResources(2, 1, none7);
         ctx->GenerateMips(lumView_.Get());
 
         const int next = 1 - evNow_;
@@ -316,22 +439,56 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->PSSetShader(p.adapt.Get(), nullptr, 0);
         ctx->Draw(3, 0);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
-        ctx->PSSetShaderResources(3, 2, none5);
+        ctx->PSSetShaderResources(3, 2, none7);
         evNow_ = next;
         history_ = true;
     } else {
         history_ = false;  // (次に自動露出をオンにしたら、すぐ合わせる)
     }
 
+    // ブルーム: 縮めて (最初の段で露出としきい値)、戻りながら広げて混ぜる。
+    ID3D11ShaderResourceView* evView = autoExposure ? evView_[evNow_].Get() : nullptr;
+    if (levels > 0) {
+        ID3D11Buffer* stepCb = p.bloomStep.Get();
+        ctx->PSSetConstantBuffers(1, 1, &stepCb);
+        ctx->PSSetShaderResources(1, 1, &evView);
+        auto step = [&](uint32_t into, ID3D11ShaderResourceView* from, uint32_t fromW, uint32_t fromH, bool first) {
+            const BloomStepConstants b{{1.f / static_cast<float>(fromW), 1.f / static_cast<float>(fromH), first ? 1.f : 0.f, 0.f}};
+            ctx->UpdateSubresource(p.bloomStep.Get(), 0, nullptr, &b, 0, 0);
+            ID3D11RenderTargetView* t = bloomTarget_[into].Get();
+            ctx->OMSetRenderTargets(1, &t, nullptr);
+            const D3D11_VIEWPORT bv{0, 0, static_cast<float>(BloomSize(in.width, into)), static_cast<float>(BloomSize(in.height, into)), 0, 1};
+            ctx->RSSetViewports(1, &bv);
+            ctx->PSSetShaderResources(6, 1, &from);
+            ctx->Draw(3, 0);
+            ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            ctx->PSSetShaderResources(6, 1, none7);
+        };
+        ctx->PSSetShader(p.bloomDown.Get(), nullptr, 0);
+        for (uint32_t l = 0; l < levels; ++l) {
+            if (l == 0) {
+                step(0, src, in.width, in.height, true);
+            } else {
+                step(l, bloomView_[l - 1].Get(), BloomSize(in.width, l - 1), BloomSize(in.height, l - 1), false);
+            }
+        }
+        ctx->PSSetShader(p.bloomUp.Get(), nullptr, 0);
+        const float scatter = std::clamp(std::isfinite(s.bloomScatter) ? s.bloomScatter : 0.7f, 0.f, 1.f);
+        const float factor[4] = {scatter, scatter, scatter, scatter};
+        ctx->OMSetBlendState(p.mix.Get(), factor, 0xFFFFFFFF);
+        for (uint32_t l = levels - 1; l-- > 0;) step(l, bloomView_[l + 1].Get(), BloomSize(in.width, l + 1), BloomSize(in.height, l + 1), false);
+        ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    }
+
     // 仕上げ: 8 ビットの描き先へ。
     ctx->OMSetRenderTargets(1, &in.target, nullptr);
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
-    ID3D11ShaderResourceView* views[2] = {in.hdrView, autoExposure ? evView_[evNow_].Get() : nullptr};
-    ctx->PSSetShaderResources(0, 2, views);
+    ID3D11ShaderResourceView* views[6] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr};
+    ctx->PSSetShaderResources(0, 6, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);
-    ctx->PSSetShaderResources(0, 5, none5);
+    ctx->PSSetShaderResources(0, 7, none7);
     return true;
 }
 

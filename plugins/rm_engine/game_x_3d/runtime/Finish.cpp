@@ -19,6 +19,12 @@ std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish) {
     s.autoMax = finish.autoExposure.maxEv;
     s.darkSpeed = finish.autoExposure.darkSpeed;
     s.brightSpeed = finish.autoExposure.brightSpeed;
+    s.bloom = finish.bloom.enabled;
+    s.bloomIntensity = finish.bloom.intensity;
+    s.bloomThreshold = finish.bloom.threshold;
+    s.bloomKnee = finish.bloom.knee;
+    s.bloomScatter = finish.bloom.scatter;
+    s.bloomTint = {space3d::SrgbToLinear(finish.bloom.tint.r), space3d::SrgbToLinear(finish.bloom.tint.g), space3d::SrgbToLinear(finish.bloom.tint.b)};
     return s;
 }
 

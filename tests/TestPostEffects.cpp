@@ -1,5 +1,5 @@
 // 絵の仕上げ (docs/POST_EFFECTS.md): トーンマップの式 (ニュートラルは丸め始めまで恒等・どれも単調で 1 を超えない)・
-// 自動露出の式 (中間の灰色に合わせる・範囲で切る・慣れる速さ)・設定「仕上げ」からレンダラーの数へ・カメラの上書き・
+// 自動露出の式 (中間の灰色に合わせる・範囲で切る・慣れる速さ)・ブルームの段の数とやわらかいしきい値・設定「仕上げ」からレンダラーの数へ・カメラの上書き・
 // 仕上げのシェーダーと、線形の光を書くようにした場面のシェーダーがコンパイルできる (描くときと同じやり方)。
 
 #include "Test.h"
@@ -86,6 +86,34 @@ RM_TEST(Post_AutoExposureTargetsMiddleGrayAndAdapts) {
     CHECK(Near(ev, 2, 1e-3f));
 }
 
+// ブルーム: 段は短い辺が 8 ピクセルを切る前まで (最大 6)。大きさは半分ずつ (0 にならない)。
+// しきい値: 下は 0、上は 1 に近づき、間は単調。やわらかさ 0 はくっきり。
+RM_TEST(Post_BloomLevelsAndThreshold) {
+    CHECK(BloomLevels(1920, 1080) == kBloomLevels);
+    CHECK(BloomLevels(64, 64) == 3);  // 32, 16, 8
+    CHECK(BloomLevels(15, 900) == 0);
+    CHECK(BloomLevels(0, 0) == 0);
+    CHECK(BloomSize(1920, 0) == 960 && BloomSize(1080, 2) == 135);
+    CHECK(BloomSize(3, 5) == 1);
+    for (uint32_t l = 0; l < BloomLevels(1280, 720); ++l) CHECK(BloomSize(720, l) >= kBloomSmallest);
+
+    CHECK(BloomPart(0, 1, 0.5f) == 0);
+    CHECK(BloomPart(0.3f, 1, 0.5f) == 0);  // やわらかさの範囲 (0.5 .. 1) より下
+    CHECK(BloomPart(0.8f, 1, 0.5f) > 0);   // しきい値の少し下から
+    CHECK(BloomPart(0.8f, 1, 0) == 0);      // くっきり: しきい値まで 0
+    CHECK(Near(BloomPart(2, 1, 0), 0.5f));  // 超えた分だけ
+    CHECK(BloomPart(100, 1, 0.5f) > 0.98f);
+    CHECK(BloomPart(std::nanf(""), 1, 0.5f) == 0);
+    float before = 0;
+    for (int i = 1; i <= 400; ++i) {
+        const float b = i * 0.01f;  // 0 .. 4 の明るさ x (明るさに対する割合) = 取り出す光
+        const float out = BloomPart(b, 1, 0.5f) * b;
+        CHECK(out >= before - 1e-6f);
+        before = out;
+    }
+    CHECK(Near(SrgbToLinear(1), 1) && SrgbToLinear(0) == 0 && Near(SrgbToLinear(0.5f), 0.2140f, 1e-3f));
+}
+
 // 設定「仕上げ」-> レンダラーの数。使わない: 無し。カメラが上書きしていればカメラの仕上げ。
 RM_TEST(Post_FinishSettingsAndCameraOverride) {
     game_x_3d::Finish finish;
@@ -99,6 +127,13 @@ RM_TEST(Post_FinishSettingsAndCameraOverride) {
     finish.autoExposure.minEv = -2;
     s = game_x_3d::PostSettingsOf(finish);
     CHECK(s->tone == ToneCurve::Aces && s->exposure == 1.5f && s->autoExposure && s->autoMin == -2);
+    CHECK(s->bloom && s->bloomIntensity == 0.3f && s->bloomThreshold == 1.f);  // ブルームは最初から使う
+    finish.bloom.tint = {0.5f, 1, 0, 1};
+    finish.bloom.scatter = 0.2f;
+    s = game_x_3d::PostSettingsOf(finish);
+    CHECK(Near(s->bloomTint.x, SrgbToLinear(0.5f)) && s->bloomTint.y == 1 && s->bloomTint.z == 0 && s->bloomScatter == 0.2f);
+    finish.bloom.enabled = false;
+    CHECK(!game_x_3d::PostSettingsOf(finish)->bloom);
     finish.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish).has_value());
 
@@ -119,6 +154,8 @@ RM_TEST(Post_ShadersCompile) {
         CHECK(Compiles(text, "FinishPS", "ps_4_0", &error));
         CHECK(Compiles(text, "LumPS", "ps_4_0", &error));
         CHECK(Compiles(text, "AdaptPS", "ps_4_0", &error));
+        CHECK(Compiles(text, "BloomDownPS", "ps_4_0", &error));
+        CHECK(Compiles(text, "BloomUpPS", "ps_4_0", &error));
     }
     const std::string scene = RendererShaderText();
     CHECK(Compiles(scene, "MeshPS", "ps_4_0", &error));
