@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.86",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 地形の筆が、強さや半径が小さいと何度押しても効きませんでした (上げる・下げる・ならす・平ら・塗る)。押し続ければ少しずつ効きます",
+          "en": "Fixed: terrain brushes with a small strength or radius did nothing however long you held them (raise, lower, smooth, flatten, paint). They now build up while you keep painting"
+        }
+      ]
+    },
+    {
       "version": "0.0.85",
       "date": "2026-12-04",
       "items": [

@@ -146,6 +146,7 @@ private:
         bool invert = false;
         terrain::BrushSettings brush;  // (押したときの設定のまま)
         terrain::StrokePath path;
+        terrain::StampCarry carry;     // 丸めて書けなかった分 (弱い筆・小さい筆でも、押し続ければ効く)
         std::map<int, std::shared_ptr<const terrain::TerrainChunk>> before;  // 区画の番号 -> 筆の前の写し
         std::map<int, uint64_t> mine;                                        // ... -> 筆が最後に作った写しの版
     };
@@ -173,7 +174,7 @@ private:
 
     void Stamp(StoredTerrain& s, const std::vector<Vec2>& stamps) {
         for (const Vec2& p : stamps) {
-            for (terrain::ChunkSwap& sw : terrain::ApplyStamp(s.data, stroke_->tool, stroke_->brush, stroke_->invert, p)) {
+            for (terrain::ChunkSwap& sw : terrain::ApplyStamp(s.data, stroke_->tool, stroke_->brush, stroke_->invert, p, &stroke_->carry)) {
                 stroke_->before.try_emplace(sw.index, std::move(sw.before));
                 stroke_->mine[sw.index] = s.data.chunks[static_cast<size_t>(sw.index)]->version;
             }

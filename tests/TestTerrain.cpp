@@ -452,6 +452,42 @@ RM_TEST(Terrain_RaiseLowerFlattenAndClamp) {
     CHECK(ApplyStamp(top, BrushTool::Raise, b, false, {-500, -500}).empty());  // (地形の外)
 }
 
+// 弱い筆・小さい筆: 1 回の量が 16 ビットの半目盛りに届かなくても、なぞりの端数 (StampCarry) を持ち越せば効く。持つ値は
+// いつも丸めた値のまま。
+RM_TEST(Terrain_WeakBrushAddsUpOverAStroke) {
+    const TerrainSize size{1.f, 1, 1, -10.f, 30.f};  // 1 目盛り = 40 / 65535 = 約 0.61 mm
+    BrushSettings b;
+    b.radius = 0.5f;
+    b.strength = 0.01f;  // 1 回の量 = 0.5 x 0.05 x 0.01 = 0.25 mm (半目盛り 0.31 mm より小さい)
+    b.soft = 0.f;
+    TerrainData plain = Flat(size, 0.f);
+    const float start = plain.Point(10, 10);
+    for (int i = 0; i < 40; ++i) CHECK(ApplyStamp(plain, BrushTool::Raise, b, false, {10, 10}).empty());  // (持ち越さない: 変わらない)
+    TerrainData t = Flat(size, 0.f);
+    StampCarry carry;
+    for (int i = 0; i < 40; ++i) ApplyStamp(t, BrushTool::Raise, b, false, {10, 10}, &carry);
+    CHECK(Near(t.Point(10, 10) - start, 40 * 0.00025f, 0.0007f));  // (40 回で 1 cm。ずれは 1 目盛りまで)
+    CHECK(t.Point(10, 10) == Dequantize(Quantize(t.Point(10, 10), size.low, size.high), size.low, size.high));
+    CHECK(t.Point(12, 10) == start);  // (筆の外)
+    // 下げても同じだけ戻る。
+    for (int i = 0; i < 40; ++i) ApplyStamp(t, BrushTool::Lower, b, false, {10, 10}, &carry);
+    CHECK(Near(t.Point(10, 10), start, 0.0007f));
+    // 平ら: 弱くても、決めた高さへ寄り続けて越えない。
+    b.strength = 0.002f;
+    b.target = 0.05f;
+    StampCarry flat;
+    for (int i = 0; i < 4000; ++i) ApplyStamp(t, BrushTool::Flatten, b, false, {10, 10}, &flat);
+    CHECK(t.Point(10, 10) > start + 0.04f && t.Point(10, 10) <= 0.05f + 0.0007f);
+    // 範囲の上の端: 切り詰めた分は持ち越さない (端に着いたあと、下げればすぐ下がる)。
+    TerrainData top = Flat(size, 30.f);
+    b.radius = 4.f;
+    b.strength = 1.f;
+    StampCarry edge;
+    for (int i = 0; i < 5; ++i) ApplyStamp(top, BrushTool::Raise, b, false, {10, 10}, &edge);
+    ApplyStamp(top, BrushTool::Lower, b, false, {10, 10}, &edge);
+    CHECK(Near(top.Point(10, 10), 30.f - 4.f * kRaisePerRadius, 1e-3f));
+}
+
 RM_TEST(Terrain_SmoothPullsTowardTheAverage) {
     TerrainData t = MakeTerrain({1.f, 1, 1, -10.f, 30.f}, [](int px, int pz) { return px == 10 && pz == 10 ? 9.f : 0.f; });
     BrushSettings b;

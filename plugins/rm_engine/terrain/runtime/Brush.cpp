@@ -58,7 +58,8 @@ std::vector<Vec2> StrokePath::Move(Vec2 at, float dt, float spacing) {
 namespace {
 
 // 塗る: 点ごとに、持ち主の区画の写しの重みを変える。中身の変わった区画だけ差し替える。
-std::vector<ChunkSwap> PaintStamp(TerrainData& t, const BrushSettings& b, float strength, bool invert, int x0, int x1, int z0, int z1, Vec2 at) {
+std::vector<ChunkSwap> PaintStamp(TerrainData& t, const BrushSettings& b, float strength, bool invert, int x0, int x1, int z0, int z1, Vec2 at,
+                                  StampCarry* carry) {
     std::vector<ChunkSwap> swaps;
     if (t.LayerIndex(b.layer) < 0) return swaps;  // (無い層は塗らない)
     const float s = t.size.cell;
@@ -78,7 +79,12 @@ std::vector<ChunkSwap> PaintStamp(TerrainData& t, const BrushSettings& b, float 
             const int to = invert && b.layer != first ? EnsureChunkLayer(*copy, first, first) : 0;  // (薄くした分を受ける層)
             const size_t n = copy->layers.size();
             const size_t p = static_cast<size_t>((pz - copy->z * kChunkCells) * copy->width + (px - copy->x * kChunkCells));
-            const float amount = (invert ? -1.f : 1.f) * strength * w;
+            float amount = (invert ? -1.f : 1.f) * strength * w;
+            if (carry) {  // 重みの 1 目盛り (1 / 255) に届かなかった分を持ち越す
+                float& rest = carry->rest[static_cast<int64_t>(pz) * t.PointsX() + px];
+                amount = std::clamp(amount + rest, -1.f, 1.f);
+                rest = amount - std::round(amount * static_cast<float>(kFullWeight)) / static_cast<float>(kFullWeight);
+            }
             if (AddWeight(std::span<uint8_t>(copy->weights.data() + p * n, n), static_cast<size_t>(k), amount, static_cast<size_t>(to))) changed[index] = true;
         }
     }
@@ -95,7 +101,7 @@ std::vector<ChunkSwap> PaintStamp(TerrainData& t, const BrushSettings& b, float 
 
 }  // namespace
 
-std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at) {
+std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at, StampCarry* carry) {
     std::vector<ChunkSwap> swaps;
     if (!std::isfinite(at.x) || !std::isfinite(at.y) || t.chunks.empty()) return swaps;
     BrushSettings brush = b;
@@ -105,7 +111,7 @@ std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSet
     const int x0 = std::max(0, static_cast<int>(std::ceil((at.x - r) / s))), x1 = std::min(t.PointsX() - 1, static_cast<int>(std::floor((at.x + r) / s)));
     const int z0 = std::max(0, static_cast<int>(std::ceil((at.y - r) / s))), z1 = std::min(t.PointsZ() - 1, static_cast<int>(std::floor((at.y + r) / s)));
     if (x0 > x1 || z0 > z1) return swaps;
-    if (tool == BrushTool::Paint) return PaintStamp(t, brush, strength, invert, x0, x1, z0, z1, at);
+    if (tool == BrushTool::Paint) return PaintStamp(t, brush, strength, invert, x0, x1, z0, z1, at, carry);
     const float low = t.size.low, high = t.size.high;
     const float amount = r * kRaisePerRadius;
     // まず新しい値を全部出す (ならすの平均は判子の前の高さで)、それから書く。
@@ -120,7 +126,10 @@ std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSet
             const float ddx = static_cast<float>(px) * s - at.x, ddz = static_cast<float>(pz) * s - at.y;
             const float w = BrushWeight(brush, std::sqrt(ddx * ddx + ddz * ddz));
             if (w <= 0.f) continue;
-            const float h = t.Point(px, pz);
+            // 持っている高さ (16 ビットに丸めた値) と、なぞりが持ち越している端数を足した「本当の」高さから計算する。
+            const float stored = t.Point(px, pz);
+            float* rest = carry && tool != BrushTool::Hole ? &carry->rest[static_cast<int64_t>(pz) * t.PointsX() + px] : nullptr;
+            const float h = stored + (rest ? *rest : 0.f);
             float next = h;
             int hole = -1;
             switch (tool) {
@@ -150,8 +159,11 @@ std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSet
                     break;
                 case BrushTool::Paint: break;  // (上の PaintStamp)
             }
+            const float wanted = next;
             next = Dequantize(Quantize(next, low, high), low, high);  // (範囲に切り詰め、ファイルと同じ 16 ビットの値に)
-            const bool heightChanged = next != h;
+            // 丸めて書けなかった分を次の判子へ (範囲の端で切り詰めた分は持ち越さない: 端に貼り付いたあとすぐ戻れる)。
+            if (rest) *rest = std::isfinite(wanted) && wanted >= low && wanted <= high ? wanted - next : 0.f;
+            const bool heightChanged = next != stored;
             const bool holeChanged = hole >= 0 && (hole != 0) != t.Hole(px, pz);
             if (heightChanged || holeChanged) changes.push_back({px, pz, next, holeChanged ? hole : -1});
         }

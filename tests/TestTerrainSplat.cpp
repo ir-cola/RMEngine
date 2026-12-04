@@ -175,6 +175,18 @@ RM_TEST(TerrainSplat_PaintBrushRaisesTheChosenLayer) {
     CHECK(u.chunks[0]->layers.empty() && u.chunks[0]->weights.empty());
 }
 
+// とても弱い「塗る」: 1 回の量が重みの半目盛り (0.5 / 255) に届かなくても、なぞりの端数を持ち越せば塗れる。
+RM_TEST(TerrainSplat_WeakPaintAddsUpOverAStroke) {
+    TerrainData t = ThreeLayers({1.f, 1, 1, -10.f, 30.f});
+    const BrushSettings weak = PaintBrush(2, 3.f, 0.001f);
+    for (int i = 0; i < 100; ++i) ApplyStamp(t, BrushTool::Paint, weak, false, {20.f, 20.f});
+    CHECK(t.chunks[0]->layers.empty());  // (持ち越さない: 何度押しても変わらない)
+    StampCarry carry;
+    for (int i = 0; i < 100; ++i) ApplyStamp(t, BrushTool::Paint, weak, false, {20.f, 20.f}, &carry);
+    const int painted = WeightsAt(t, 20, 20)[1];
+    CHECK(painted >= 24 && painted <= 27 && AllSumsAre255(t));  // (100 x 0.001 x 255 = 25.5)
+}
+
 // .rmterrain (layers + weights の base64)・焼いた形 (SPLT)・Undo の詰めたバイト列の往復。塗っていない区画は何も持たない。
 // 壊れた重み (base64 でない・数が合わない・同じ層が 2 つ) は読まない。
 RM_TEST(TerrainSplat_FileBakeAndPackedRoundTrip) {

@@ -19,7 +19,9 @@
 #include "base/Math.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
+#include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace rm::terrain {
@@ -66,8 +68,15 @@ struct ChunkSwap {
     std::shared_ptr<const TerrainChunk> before;
 };
 
+// 1 回のなぞり (押してから離すまで) が持ち越す端数: 点ごとに、丸めて書けなかった分 (高さ: m。塗る: 重み 0..1)。
+// 判子ごとに 16 ビット (高さ) / 8 ビット (重み) に丸めるので、弱い筆・小さい筆は 1 回の量が半目盛りに届かず、何度押しても
+// 何も変わらなかった (2026-12-04)。端数を次の判子に足せば、押し続けるうちに目盛りを越える。持つ値はいつも丸めた値のまま。
+struct StampCarry {
+    std::unordered_map<int64_t, float> rest;  // 点の番号 (pz x PointsX + px) -> 持ち越す分
+};
+
 // 地形の (x, z) に判子を 1 つ押す (`invert`: Shift。上げる <-> 下げる、穴を消す)。中身の変わった区画だけを新しい写しに
-// 差し替え、その番号と前の写しを返す (何も変わらなければ空)。
-std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at);
+// 差し替え、その番号と前の写しを返す (何も変わらなければ空)。`carry`: なぞりの間の端数 (無ければ持ち越さない)。
+std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at, StampCarry* carry = nullptr);
 
 }  // namespace rm::terrain
