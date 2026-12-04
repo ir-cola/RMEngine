@@ -309,4 +309,38 @@ std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSet
     return swaps;
 }
 
+std::vector<ChunkSwap> ShapeTerrain(TerrainData& t, BrushTool tool, Vec2 at, float radius, float amount, float target, bool invert) {
+    std::vector<ChunkSwap> swaps;
+    if (!std::isfinite(radius) || !std::isfinite(amount) || t.chunks.empty()) return swaps;
+    BrushSettings b;
+    b.radius = std::clamp(radius, kMinBrushRadius, kMaxBrushRadius);
+    b.target = target;
+    int stamps = 1;
+    switch (tool) {
+        case BrushTool::Raise:
+        case BrushTool::Lower: {
+            if (amount < 0) {
+                amount = -amount;
+                invert = !invert;
+            }
+            const float per = b.radius * kRaisePerRadius;
+            stamps = std::clamp(static_cast<int>(std::ceil(amount / per - 1e-4f)), 1, kMaxScriptStamps);
+            b.strength = std::min(amount / (per * static_cast<float>(stamps)), 1.f);
+            break;
+        }
+        case BrushTool::Smooth:
+        case BrushTool::Flatten: b.strength = std::clamp(amount, 0.f, 1.f); break;
+        case BrushTool::Hole: b.strength = 1.f; break;
+        default: return swaps;
+    }
+    if (!(b.strength > 0)) return swaps;
+    StampCarry carry;
+    std::map<int, std::shared_ptr<const TerrainChunk>> before;  // (番号ごとに一番前の写し)
+    for (int k = 0; k < stamps; ++k) {
+        for (ChunkSwap& s : ApplyStamp(t, tool, b, invert, at, &carry)) before.try_emplace(s.index, std::move(s.before));
+    }
+    for (auto& [index, chunk] : before) swaps.push_back({index, std::move(chunk)});
+    return swaps;
+}
+
 }  // namespace rm::terrain

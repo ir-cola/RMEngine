@@ -424,12 +424,9 @@ private:
             log::Warn("地形をこれ以上広げられません (1 辺 {} マスまで)", terrain::kMaxCellsPerSide);
             return;
         }
-        const auto before = host.host.AssetContent(target.asset);
-        if (!before) return;
         const char* label = "地形に区画を足す";
         auto group = std::make_unique<CommandGroup>(label);
-        group->Add(std::make_unique<TerrainContentCommand>(host.host, target.asset, *before,
-                                                           terrain::WriteTerrainFile(terrain::EncodeTerrain(*next), &s->unknowns), label));
+        group->Add(std::make_unique<TerrainContentCommand>(host.host, target.asset, s->data, std::move(*next), label));
         if ((west > 0 || south > 0) && host.component) {
             const reflect::TypeDesc& type = reflect::TypeOf<space3d::Transform>();
             auto resolve = host.component(target.entity, type.name);
@@ -485,16 +482,12 @@ private:
     void ChangeRange(SceneViewHost& host, const TerrainTarget& target, float low, float high) {
         StoredTerrain* s = EditTerrain(host.host, target.asset, Terrains().Now(), true);
         if (!s || !s->editable || host.playing) return;
-        const auto next = terrain::ChangeHeightRange(s->data, low, high);
-        const auto before = host.host.AssetContent(target.asset);
-        if (!next || !before) {
+        auto next = terrain::ChangeHeightRange(s->data, low, high);
+        if (!next) {
             log::Warn("地形の高さの範囲を {} 〜 {} m にできません", low, high);
             return;
         }
-        host.host.History().Push(std::make_unique<TerrainContentCommand>(host.host, target.asset, *before,
-                                                                          terrain::WriteTerrainFile(terrain::EncodeTerrain(*next), &s->unknowns),
-                                                                          "地形の高さの範囲を変える"),
-                                 false);
+        host.host.History().Push(std::make_unique<TerrainContentCommand>(host.host, target.asset, s->data, std::move(*next), "地形の高さの範囲を変える"), false);
         log::Info("地形の高さの範囲を {} 〜 {} m にしました", low, high);
     }
 
@@ -543,13 +536,8 @@ private:
             log::Warn("高さの絵 {} を読めません: {}", PathToUtf8(file), why);
             return;
         }
-        const auto before = host.host.AssetContent(target.asset);
-        if (!before) return;
-        const terrain::TerrainData next = terrain::ApplyHeightImage(s->data, *image, hi.black, hi.white);
-        host.host.History().Push(std::make_unique<TerrainContentCommand>(host.host, target.asset, *before,
-                                                                          terrain::WriteTerrainFile(terrain::EncodeTerrain(next), &s->unknowns),
-                                                                          "高さの絵から地形の高さを読む"),
-                                 false);
+        terrain::TerrainData next = terrain::ApplyHeightImage(s->data, *image, hi.black, hi.white);
+        host.host.History().Push(std::make_unique<TerrainContentCommand>(host.host, target.asset, s->data, std::move(next), "高さの絵から地形の高さを読む"), false);
         log::Info("高さの絵 {} ({} x {} 画素) を地形の高さにしました", PathToUtf8(file.filename()), image->width, image->height);
     }
 

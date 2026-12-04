@@ -231,6 +231,7 @@ struct Renderer::Shared {
     Ptr<ID3D11VertexShader> skinnedMeshVs, skinnedShadowVs;  // 骨のあるメッシュ (MeshVS / ShadowVS + スキニング)
     Ptr<ID3D11VertexShader> deformedMeshVs, deformedShadowVs;  // ... Compute Shader で動かした頂点を読む (段階 7)
     Ptr<ID3D11VertexShader> bundleVs;  // 草の束 (置き場所の列から: RenderFrame::bundles)
+    Ptr<ID3D11VertexShader> patchVs;   // CDLOD の地形 (高さの絵と節の列から: RenderFrame::patches)
     Ptr<ID3D11PixelShader> linePs, meshPs, floorPs, copyPs;
     // プラグインの手が入った MeshPS (RenderFrame::surface) と、地形の塗り分けの TerrainPS (初めて描くときに作る)。入口の名前と
     // そのコードで引く (null: コンパイルできない - 1 回だけ知らせる)。
@@ -326,13 +327,13 @@ std::atomic<uint64_t> g_meshSerial{0};  // GpuMesh::serial: 同じ値は 2 度�
 }  // namespace
 
 bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
-    Ptr<ID3DBlob> lvs, lps, mvs, mps, fps, svs, cvs, cps, kvs, ksvs, dvs, dsvs, bvs;
+    Ptr<ID3DBlob> lvs, lps, mvs, mps, fps, svs, cvs, cps, kvs, ksvs, dvs, dsvs, bvs, pvs;
     if (!Compile("LineVS", "vs_4_0", lvs, error) || !Compile("LinePS", "ps_4_0", lps, error) || !Compile("MeshVS", "vs_4_0", mvs, error) ||
         !Compile("MeshPS", "ps_4_0", mps, error) || !Compile("FloorPS", "ps_4_0", fps, error) || !Compile("ShadowVS", "vs_4_0", svs, error) ||
         !Compile("ClearVS", "vs_4_0", cvs, error) || !Compile("CopyDepthPS", "ps_4_0", cps, error) ||
         !Compile("SkinnedMeshVS", "vs_4_0", kvs, error) || !Compile("SkinnedShadowVS", "vs_4_0", ksvs, error) ||
         !Compile("DeformedMeshVS", "vs_4_0", dvs, error) || !Compile("DeformedShadowVS", "vs_4_0", dsvs, error) ||
-        !Compile("BundleVS", "vs_4_0", bvs, error)) {
+        !Compile("BundleVS", "vs_4_0", bvs, error) || !Compile("PatchVS", "vs_4_0", pvs, error)) {
         return false;
     }
     auto fail = [&](const char* what) {
@@ -351,7 +352,8 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
         FAILED(device->CreateVertexShader(ksvs->GetBufferPointer(), ksvs->GetBufferSize(), nullptr, &skinnedShadowVs)) ||
         FAILED(device->CreateVertexShader(dvs->GetBufferPointer(), dvs->GetBufferSize(), nullptr, &deformedMeshVs)) ||
         FAILED(device->CreateVertexShader(dsvs->GetBufferPointer(), dsvs->GetBufferSize(), nullptr, &deformedShadowVs)) ||
-        FAILED(device->CreateVertexShader(bvs->GetBufferPointer(), bvs->GetBufferSize(), nullptr, &bundleVs))) {
+        FAILED(device->CreateVertexShader(bvs->GetBufferPointer(), bvs->GetBufferSize(), nullptr, &bundleVs)) ||
+        FAILED(device->CreateVertexShader(pvs->GetBufferPointer(), pvs->GetBufferSize(), nullptr, &patchVs))) {
         return fail("シェーダー");
     }
     const D3D11_INPUT_ELEMENT_DESC lineIn[] = {
@@ -600,6 +602,11 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     deformedUav_.Reset();
     deformedCapacity_ = 0;
     bundleCb_.Reset();
+    patchCb_.Reset();
+    patchNodes_.Reset();
+    patchNodesView_.Reset();
+    patchNodesCapacity_ = 0;
+    patchGrid_.reset();
     if (device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0) {
         // ブレンドシェイプとスキニングの Compute Shader (できなければ、形を動かさずに・骨は頂点シェーダーで描く: 止めない)。
         Ptr<ID3DBlob> cs;
@@ -942,6 +949,48 @@ std::shared_ptr<GpuWeights> Renderer::MakeWeights(uint32_t width, uint32_t heigh
     return out;
 }
 
+void GpuHeightField::Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holeBytes) {
+    const size_t n = static_cast<size_t>(w) * h;
+    if (w == 0 || h == 0 || x >= width || y >= height || w > width - x || h > height - y || heights.size() != n) return;
+    if (holes ? holeBytes.size() != n : !holeBytes.empty()) return;
+    std::erase_if(pending_, [&](const Box& b) { return b.x == x && b.y == y && b.width == w && b.height == h; });
+    pending_.push_back({x, y, w, h, std::move(heights), std::move(holeBytes)});
+}
+
+std::shared_ptr<GpuHeightField> Renderer::MakeHeightField(uint32_t width, uint32_t height, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
+                                                          std::string* error) {
+    auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return nullptr;
+    };
+    if (!device_) return fail("3D の描画の準備ができていません");
+    if (width == 0 || height == 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) return fail("高さの絵の大きさが範囲の外です");
+    const size_t n = static_cast<size_t>(width) * height;
+    if (heights.size() != n || (!holes.empty() && holes.size() != n)) return fail("高さの絵の数が合いません");
+    auto out = std::make_shared<GpuHeightField>();
+    out->width = width;
+    out->height = height;
+    out->holes = !holes.empty();
+    out->madeBy = id_;
+    for (int k = 0; k < (out->holes ? 2 : 1); ++k) {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = width;
+        td.Height = height;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = k == 0 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;  // (UpdateSubresource で四角だけ書き直す)
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init{};
+        init.pSysMem = k == 0 ? static_cast<const void*>(heights.data()) : static_cast<const void*>(holes.data());
+        init.SysMemPitch = width * (k == 0 ? 2 : 1);
+        if (FAILED(device_->CreateTexture2D(&td, &init, &out->textures_[k])) || FAILED(device_->CreateShaderResourceView(out->textures_[k].Get(), nullptr, &out->views_[k]))) {
+            return fail("高さの絵を GPU に作れません");
+        }
+    }
+    return out;
+}
+
 void Renderer::Stream(const RenderFrame& f, const Vec3& eye) {
     Shared& s = *shared_;
     std::vector<std::shared_ptr<const GpuTexture>> all;
@@ -1106,6 +1155,33 @@ void BindMesh(ID3D11DeviceContext* ctx, ID3D11Buffer* vb, ID3D11Buffer* ib, ID3D
 std::atomic<uint64_t> g_poseVersion{0};
 
 void Put(std::array<float, 4>& out, Color c) { out = {c.r, c.g, c.b, c.a}; }
+
+// CDLOD の格子 (PatchDraw): (kPatchQuads + 1)^2 頂点 (位置 = 格子の番号 (i, 0, j))。部品 0 = 全部のマス、部品 1 = 左下の
+// 半分 x 半分のマス (子の場所を親の段で描く節)。マスは (i, j) と (i + 1, j + 1) を結ぶ対角線で分ける (TerrainData.h と同じ)。
+MeshData PatchGridMesh() {
+    MeshData m;
+    const uint32_t n = kPatchQuads + 1;
+    for (uint32_t j = 0; j < n; ++j) {
+        for (uint32_t i = 0; i < n; ++i) {
+            MeshVertex v;
+            v.position = {static_cast<float>(i), 0, static_cast<float>(j)};
+            v.normal = {0, 1, 0};
+            m.vertices.push_back(v);
+        }
+    }
+    for (const uint32_t quads : {kPatchQuads, kPatchQuads / 2}) {
+        const auto first = static_cast<uint32_t>(m.indices.size());
+        for (uint32_t j = 0; j < quads; ++j) {
+            for (uint32_t i = 0; i < quads; ++i) {
+                const uint32_t a = j * n + i, b = a + 1, c = a + n, d = c + 1;  // a (i, j)・b (i + 1, j)・c (i, j + 1)・d (i + 1, j + 1)
+                m.indices.insert(m.indices.end(), {a, d, b, a, c, d});
+            }
+        }
+        m.parts.push_back(MeshPart{first, static_cast<uint32_t>(m.indices.size()) - first, 0});
+    }
+    ComputeBounds(m);
+    return m;
+}
 
 // `bytes` 以上の大きさの動的バッファー (足りなければ、より大きく作り直す)。
 bool EnsureDynamic(ID3D11Device* device, Microsoft::WRL::ComPtr<ID3D11Buffer>& buffer, size_t& capacity, size_t bytes, UINT bind) {
@@ -1348,6 +1424,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         it.draw = static_cast<int>(mi);
         it.moving = m.moving;
         it.terrain = m.terrain;
+        it.picture = m.picture;
         if (!m.bones.empty() && m.bones.size() != m.mesh->boneCount) ++stats_.wrongBoneCounts;  // (休みの姿勢で描く)
         if (!m.mesh->skinned) continue;
         ++stats_.skinnedDraws;
@@ -1412,7 +1489,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
         if (it.reach > 0) lo = lo - Vec3{it.reach, it.reach, it.reach}, hi = hi + Vec3{it.reach, it.reach, it.reach};
         it.bounds = WorldBounds(*it.world, lo, hi);
-        it.seen = BoxInFrustum(camera, it.bounds);
+        it.seen = it.picture && BoxInFrustum(camera, it.bounds);  // (影だけの物: 絵には描かない)
         if (it.seen) ++stats_.drawn;
     }
     // 画面の上の高さの割合 (囲む球の半径 x 投影の縦の倍率 / 奥行き。遠い物の姿勢を間引く)。
@@ -1753,11 +1830,74 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         if (FAILED(device_->CreateBuffer(&cd, nullptr, &bundleCb_))) bundleCmds_.clear();
     }
 
+    // CDLOD の地形: カメラに映るものの物と見た目 (フレームの数値) と、節の列。
+    patchCmds_.clear();
+    patchNodeList_.clear();
+    for (const PatchDraw& p : f.patches) {
+        if (!p.field || p.field->madeBy != id_ || !p.look || p.nodes.empty()) continue;
+        if (!BoxInFrustum(camera, WorldBounds(p.world, p.min, p.max))) continue;
+        PatchCmd pc{&p, AddThing(p.world, {1, 1, 1, 1}, {0, 0, 0, 0}), AddTerrain(*p.look), static_cast<uint32_t>(patchNodeList_.size()), 0, 0};
+        for (const PatchNode& n : p.nodes) {
+            if (n.quads >= static_cast<float>(kPatchQuads)) ++pc.full;
+        }
+        pc.half = static_cast<uint32_t>(p.nodes.size()) - pc.full;
+        patchNodeList_.insert(patchNodeList_.end(), p.nodes.begin(), p.nodes.end());
+        ++stats_.patches;
+        stats_.patchNodes += p.nodes.size();
+        stats_.triangles += (static_cast<size_t>(pc.full) * kPatchQuads * kPatchQuads + static_cast<size_t>(pc.half) * kPatchQuads * kPatchQuads / 4) * 2;
+        stats_.drawCalls += (pc.full > 0 ? 1 : 0) + (pc.half > 0 ? 1 : 0);
+        patchCmds_.push_back(pc);
+    }
+    if (!patchCmds_.empty()) {
+        std::string why;
+        if (!patchGrid_) patchGrid_ = Upload(PatchGridMesh(), &why);
+        if (!patchCb_) {
+            D3D11_BUFFER_DESC cd{};
+            cd.ByteWidth = 48;  // (uint4 物と見た目と最初の節・float4 マスと高さ・float4 点の数と穴)
+            cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            if (FAILED(device_->CreateBuffer(&cd, nullptr, &patchCb_))) patchCb_.Reset();
+        }
+        const size_t bytes = patchNodeList_.size() * sizeof(PatchNode);
+        const bool grew = !patchNodes_ || patchNodesCapacity_ < bytes;
+        bool ok = patchGrid_ && patchCb_ && EnsureDynamic(device_.Get(), patchNodes_, patchNodesCapacity_, bytes, D3D11_BIND_SHADER_RESOURCE);
+        if (ok && (grew || !patchNodesView_)) {
+            D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
+            sv.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+            sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+            sv.Buffer.FirstElement = 0;
+            sv.Buffer.NumElements = static_cast<UINT>(patchNodesCapacity_ / (sizeof(float) * 4));
+            patchNodesView_.Reset();
+            ok = SUCCEEDED(device_->CreateShaderResourceView(patchNodes_.Get(), &sv, &patchNodesView_));
+        }
+        if (!ok || !Fill(ctx, patchNodes_.Get(), patchNodeList_.data(), bytes)) patchCmds_.clear();
+    }
+
     // フレームの数を一度に GPU へ送る。
     if (!UploadFrame(ctx)) return nullptr;
     // 塗り分けの重みの絵: 書き直した四角だけ (UpdateSubresource の箱)。
     for (const Item& it : items_) {
         GpuWeights* w = it.terrain ? it.terrain->weights.get() : nullptr;
+        if (!w || w->madeBy != id_ || w->pending_.empty()) continue;
+        for (const GpuWeights::Box& b : w->pending_) {
+            const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
+            ctx->UpdateSubresource(w->textures_[0].Get(), 0, &box, b.first.data(), b.width * 4, 0);
+            ctx->UpdateSubresource(w->textures_[1].Get(), 0, &box, b.second.data(), b.width * 4, 0);
+            ++stats_.weightBoxes;
+        }
+        w->pending_.clear();
+    }
+    // CDLOD の地形: 高さの絵と重みの絵の書き直した四角。
+    for (const PatchCmd& pc : patchCmds_) {
+        GpuHeightField* hf = const_cast<GpuHeightField*>(pc.draw->field);  // (送るのは Render: GpuWeights と同じ)
+        for (const GpuHeightField::Box& b : hf->pending_) {
+            const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
+            ctx->UpdateSubresource(hf->textures_[0].Get(), 0, &box, b.heights.data(), b.width * 2, 0);
+            if (hf->holes && hf->textures_[1]) ctx->UpdateSubresource(hf->textures_[1].Get(), 0, &box, b.holes.data(), b.width, 0);
+            ++stats_.heightBoxes;
+        }
+        hf->pending_.clear();
+        GpuWeights* w = pc.draw->look->weights.get();
         if (!w || w->madeBy != id_ || w->pending_.empty()) continue;
         for (const GpuWeights::Box& b : w->pending_) {
             const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
@@ -1790,6 +1930,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ID3D11PixelShader* meshPs = s.PsFor("MeshPS", surfaceCode);
     // 塗り分けのシェーダー (描く物があるフレームだけ。初めてのときに作る)。
     ID3D11PixelShader* terrainPs = stats_.terrainDraws > 0 ? s.PsFor("TerrainPS", surfaceCode) : nullptr;
+    ID3D11PixelShader* patchPs = !patchCmds_.empty() ? s.PsFor("PatchPS", surfaceCode) : nullptr;
     ID3D11Buffer* frameCb = s.frame.Get();
     ID3D11Buffer* cbs[3] = {frameCb, s.lights.Get(), s.shadows.Get()};
     ctx->VSSetConstantBuffers(0, 1, &frameCb);
@@ -2029,6 +2170,49 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
     ctx->PSSetShader(meshPs, nullptr, 0);
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
+    // CDLOD の地形: 格子 1 つを節ごとに (インスタンス)。頂点シェーダー (PatchVS) が高さの絵 (t46) と節の列 (t13) を読み、
+    // ピクセルシェーダー (PatchPS) が穴の絵 (t47) で穴を捨てて塗り分ける。描く物ごとの数は b8。
+    if (!patchCmds_.empty() && patchPs) {
+        ctx->VSSetShader(s.patchVs.Get(), nullptr, 0);
+        ctx->PSSetShader(patchPs, nullptr, 0);
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ID3D11Buffer* pcb = patchCb_.Get();
+        ctx->VSSetConstantBuffers(8, 1, &pcb);
+        ctx->PSSetConstantBuffers(8, 1, &pcb);
+        ID3D11ShaderResourceView* nodesView = patchNodesView_.Get();
+        ctx->VSSetShaderResources(13, 1, &nodesView);
+        BindMesh(ctx, patchGrid_->vertices.Get(), patchGrid_->indices.Get(), nullptr);
+        for (const PatchCmd& pc : patchCmds_) {
+            const PatchDraw& p = *pc.draw;
+            bindTerrain(*p.look);
+            ID3D11ShaderResourceView* heightView = p.field->views_[0].Get();
+            ID3D11ShaderResourceView* holeView = p.field->holes ? p.field->views_[1].Get() : nullptr;
+            ctx->VSSetShaderResources(46, 1, &heightView);
+            ctx->PSSetShaderResources(47, 1, &holeView);
+            const float range = std::isfinite(p.high - p.low) ? p.high - p.low : 0.f;
+            for (const bool full : {true, false}) {
+                const uint32_t count = full ? pc.full : pc.half;
+                if (count == 0) continue;
+                struct {
+                    uint32_t draw[4];
+                    float grid[4];
+                    float size[4];
+                } cb{{pc.thing, pc.look, pc.first + (full ? 0 : pc.full), 0},
+                     {p.cell, p.low, range, 0},
+                     {static_cast<float>(p.field->width), static_cast<float>(p.field->height), p.field->holes ? 1.f : 0.f, 0}};
+                ctx->UpdateSubresource(pcb, 0, nullptr, &cb, 0, 0);
+                const MeshPart& part = patchGrid_->parts[full ? 0 : 1];
+                ctx->DrawIndexedInstanced(part.indexCount, count, part.firstIndex, 0, 0);
+            }
+        }
+        ID3D11ShaderResourceView* none = nullptr;
+        ctx->VSSetShaderResources(13, 1, &none);
+        ctx->VSSetShaderResources(46, 1, &none);
+        ctx->PSSetShaderResources(47, 1, &none);
+        ctx->VSSetShader(s.meshVs.Get(), nullptr, 0);
+        ctx->PSSetShader(meshPs, nullptr, 0);
+        bound = nullptr;
+    }
     // 草の束: 置き場所の列を頂点シェーダー (BundleVS) が読む。物と材質の場所は束ごとの数 (b7)。
     if (!bundleCmds_.empty()) {
         if (terrainBound) {  // (塗り分けの後: ふつうのシェーダーに戻す)

@@ -21,8 +21,9 @@ struct AssetActionContext {
     std::filesystem::path file;  // 選んだファイル
     std::string guid;            // そのアセットの ID
     // 選んだファイルと同じフォルダに、新しいファイル "<baseName><extension>" (使われていれば 2、3 …) を中身 `bytes` で作る。
-    // 空: 作れた。そうでなければその理由 (画面の言語で。パネルにも出る)。
-    std::function<std::wstring(const std::string& baseNameUtf8, const std::string& extension, const std::string& bytes)> newFile;
+    // 空: 作れた (`made` があれば、作ったファイルの場所: その隣に別のファイルを置くとき)。そうでなければその理由
+    // (画面の言語で。パネルにも出る)。
+    std::function<std::wstring(const std::string& baseNameUtf8, const std::string& extension, const std::string& bytes, std::filesystem::path* made)> newFile;
 };
 
 struct AssetAction {

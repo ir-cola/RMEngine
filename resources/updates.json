@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.93",
+      "date": "2026-12-05",
+      "items": [
+        {
+          "ja": "3D の地形: 1 辺 8192 マス (8 km 四方) までの大きな地形を作れます。遠くは CDLOD で軽く描き、近づくと少しずつ細かくなります。区画は別のファイルに分けて保存し、書き出したゲームはカメラの近くから読みます。スクリプトの rm::Terrain::Raise / Lower / Flatten / Dig などで Play 中に地形を変えられます",
+          "en": "3D terrain: make large terrains up to 8192 cells per side (8 km square). Far terrain is drawn cheaply with CDLOD and gets finer smoothly as you approach. Chunks are saved in separate files, and exported games load them starting near the camera. Scripts can reshape the terrain during Play with rm::Terrain::Raise / Lower / Flatten / Dig and more"
+        }
+      ]
+    },
+    {
       "version": "0.0.92",
       "date": "2026-12-05",
       "items": [

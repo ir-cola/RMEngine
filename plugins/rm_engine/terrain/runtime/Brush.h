@@ -87,4 +87,14 @@ struct StampCarry {
 // 差し替え、その番号と前の写しを返す (何も変わらなければ空)。`carry`: なぞりの間の端数 (無ければ持ち越さない)。
 std::vector<ChunkSwap> ApplyStamp(TerrainData& t, BrushTool tool, const BrushSettings& b, bool invert, Vec2 at, StampCarry* carry = nullptr);
 
+// スクリプトが地形を変える (段階 10。スクリプトの RMTerrain.h): 筆の式 (ApplyStamp。縁のやわらかさは筆の初めの値) をそのまま
+// 使う。`at` は地形の (x, z)、`radius` は m。
+//   Raise / Lower    真ん中で `amount` m 上げる / 下げる (負: 反対)。1 回の量 (半径 x kRaisePerRadius) を超えれば判子を
+//                    重ねる (kMaxScriptStamps まで。端数は持ち越す)
+//   Smooth / Flatten 強さ `amount` (0..1) で 1 回。Flatten の高さは `target` (地形の角の高さから m)
+//   Hole             穴を開ける (`invert`: 埋める)
+// 塗る・草木は無し (空を返す)。差し替えた区画 (番号ごとに 1 つ、変える前の写し。番号の順) を返す。
+inline constexpr int kMaxScriptStamps = 1000;
+std::vector<ChunkSwap> ShapeTerrain(TerrainData& t, BrushTool tool, Vec2 at, float radius, float amount, float target, bool invert);
+
 }  // namespace rm::terrain

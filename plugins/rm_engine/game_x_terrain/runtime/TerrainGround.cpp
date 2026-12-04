@@ -7,13 +7,15 @@
 #include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
+#include <cmath>
+#include <limits>
 #include <string>
 
 namespace rm::game_x_terrain {
 
 TerrainStore::Reader ReaderOf(const game_production::AssetAccess* assets) {
     if (!assets || (!assets->bytes && !assets->file)) return {};  // (読めない: 読んである物だけ)
-    return [assets](const AssetRef& ref) -> std::optional<std::string> {
+    auto asset = [assets](const AssetRef& ref) -> std::optional<std::string> {
         if (assets->bytes) {
             if (auto bytes = assets->bytes(ref)) return bytes;
         }
@@ -26,6 +28,11 @@ TerrainStore::Reader ReaderOf(const game_production::AssetAccess* assets) {
         }
         return std::nullopt;
     };
+    std::function<std::filesystem::path(const AssetRef&)> file;
+    if (assets->file) file = [assets](const AssetRef& ref) { return assets->file(ref); };
+    std::function<std::optional<std::string>(std::string_view)> path;
+    if (assets->path) path = [assets](std::string_view p) { return assets->path(p); };
+    return TerrainStore::Reader{std::move(asset), PartReader(std::move(file), std::move(path))};
 }
 
 std::vector<PlacedTerrain> PlacedTerrains(const game_production::Scene& scene, const TerrainStore::Reader& read) {
@@ -105,6 +112,38 @@ void AnswerGround(const game_production::Scene& scene, const game_production::As
         const auto g = TerrainGroundAt(terrains, xz[i].x, xz[i].y);
         if (g && (!out[i] || out[i]->height < g->height)) out[i] = g;
     }
+}
+
+bool ShapeTerrainAt(const game_production::Scene& scene, const TerrainStore::Reader& read, terrain::BrushTool tool, Vec3 at, float radius, float amount,
+                    float height, bool invert) {
+    if (!std::isfinite(at.x) || !std::isfinite(at.z) || !std::isfinite(radius) || !(radius > 0)) return false;
+    const std::vector<PlacedTerrain> terrains = PlacedTerrains(scene, read);
+    const PlacedTerrain* pick = nullptr;
+    float best = std::numeric_limits<float>::lowest();
+    bool ground = false;
+    for (const PlacedTerrain& p : terrains) {
+        const terrain::TerrainData& t = p.stored->data;
+        const float x = at.x - p.origin.x, z = at.z - p.origin.z;
+        if (x < -radius || z < -radius || x > t.Width() + radius || z > t.Depth() + radius) continue;  // (筆がかからない)
+        const auto g = TerrainGroundAt(std::span<const PlacedTerrain>(&p, 1), at.x, at.z);
+        if (g ? !ground || g->height > best : !ground && !pick) {
+            pick = &p;
+            if (g) {
+                ground = true;
+                best = g->height;
+            }
+        }
+    }
+    if (!pick) return false;
+    StoredTerrain* s = Terrains().Loaded(AssetRef{pick->stored->guid});
+    if (!s) return false;
+    const Vec2 here{at.x - pick->origin.x, at.z - pick->origin.z};
+    TerrainStore::LoadAround(*s, here, radius);  // (まだ読んでいない区画: 先に読む)
+    std::optional<terrain::TerrainData> before;
+    if (!s->beforePlay) before = s->data;  // (区画は写しを指すだけ: 軽い)
+    if (terrain::ShapeTerrain(s->data, tool, here, radius, amount, height - pick->origin.y, invert).empty()) return false;
+    if (before) s->beforePlay = std::move(before);
+    return true;
 }
 
 }  // namespace rm::game_x_terrain

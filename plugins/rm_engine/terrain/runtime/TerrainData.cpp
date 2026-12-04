@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <limits>
 #include <numbers>
 
@@ -120,24 +121,33 @@ void Tidy(std::vector<uint8_t>& holes) {
 
 }  // namespace
 
-std::optional<TerrainData> DecodeTerrain(const TerrainFile& file, std::string* error) {
-    auto fail = [&](std::string why) -> std::optional<TerrainData> {
-        if (error) *error = std::move(why);
-        return std::nullopt;
-    };
+std::optional<TerrainData> DecodeTerrainHeader(const TerrainFile& file, std::string* error) {
     TerrainData t;
     t.size = SizeOf(file);
-    if (auto problem = SizeProblem(t.size)) return fail(std::move(*problem));
+    if (auto problem = SizeProblem(t.size)) {
+        if (error) *error = std::move(*problem);
+        return std::nullopt;
+    }
     t.layers = file.layers;
     t.foliage = file.foliage;
-    if (t.foliage.size() > static_cast<size_t>(kMaxFoliage)) return fail(std::format("草木の種類が多すぎます ({} / {} まで)", t.foliage.size(), kMaxFoliage));
+    if (t.foliage.size() > static_cast<size_t>(kMaxFoliage)) {
+        if (error) *error = std::format("草木の種類が多すぎます ({} / {} まで)", t.foliage.size(), kMaxFoliage);
+        return std::nullopt;
+    }
     t.chunks.resize(static_cast<size_t>(t.size.chunksX * t.size.chunksZ));
-    for (const TerrainChunkFile& cf : file.chunks) {
-        if (cf.x < 0 || cf.z < 0 || cf.x >= t.size.chunksX || cf.z >= t.size.chunksZ) {
-            return fail(std::format("区画 ({}, {}) が地形の外にあります (区画は {} x {})", cf.x, cf.z, t.size.chunksX, t.size.chunksZ));
-        }
-        auto& slot = t.chunks[static_cast<size_t>(cf.z * t.size.chunksX + cf.x)];
-        if (slot) return fail(std::format("区画 ({}, {}) が 2 つあります", cf.x, cf.z));
+    return t;
+}
+
+std::shared_ptr<TerrainChunk> DecodeChunk(const TerrainData& head, const TerrainChunkFile& cf, std::string* error) {
+    auto fail = [&](std::string why) -> std::shared_ptr<TerrainChunk> {
+        if (error) *error = std::move(why);
+        return nullptr;
+    };
+    const TerrainData& t = head;
+    if (cf.x < 0 || cf.z < 0 || cf.x >= t.size.chunksX || cf.z >= t.size.chunksZ) {
+        return fail(std::format("区画 ({}, {}) が地形の外にあります (区画は {} x {})", cf.x, cf.z, t.size.chunksX, t.size.chunksZ));
+    }
+    {
         const auto bytes = DecodeBase64(cf.heights);
         if (!bytes) return fail(std::format("区画 ({}, {}) の高さが base64 として読めません", cf.x, cf.z));
         auto c = std::make_shared<TerrainChunk>();
@@ -195,6 +205,24 @@ std::optional<TerrainData> DecodeTerrain(const TerrainFile& file, std::string* e
             c->plants.push_back({pf.id, pf.x, pf.z, pf.yaw, pf.scale});
         }
         c->version = NextChunkVersion();
+        return c;
+    }
+}
+
+std::optional<TerrainData> DecodeTerrain(const TerrainFile& file, std::string* error) {
+    auto fail = [&](std::string why) -> std::optional<TerrainData> {
+        if (error) *error = std::move(why);
+        return std::nullopt;
+    };
+    auto head = DecodeTerrainHeader(file, error);
+    if (!head) return std::nullopt;
+    TerrainData& t = *head;
+    if (file.chunks.empty()) return fail("区画が別のファイルにある地形です (区画のファイルを一緒に読みます)");
+    for (const TerrainChunkFile& cf : file.chunks) {
+        auto c = DecodeChunk(t, cf, error);
+        if (!c) return std::nullopt;
+        auto& slot = t.chunks[static_cast<size_t>(cf.z * t.size.chunksX + cf.x)];
+        if (slot) return fail(std::format("区画 ({}, {}) が 2 つあります", cf.x, cf.z));
         slot = std::move(c);
     }
     for (int cz = 0; cz < t.size.chunksZ; ++cz) {
@@ -626,6 +654,96 @@ std::optional<TerrainHit> Raycast(const TerrainData& t, Vec3 origin, Vec3 dir, f
         }
     }
     return std::nullopt;
+}
+
+std::optional<TerrainData> DecodeSplitTerrain(const TerrainFile& head, const std::function<std::optional<std::string>(int x, int z)>& part,
+                                              std::string* error) {
+    if (!head.chunks.empty()) return DecodeTerrain(head, error);
+    auto t = DecodeTerrainHeader(head, error);
+    if (!t) return std::nullopt;
+    for (int cz = 0; cz < t->size.chunksZ; ++cz) {
+        for (int cx = 0; cx < t->size.chunksX; ++cx) {
+            const auto bytes = part ? part(cx, cz) : std::nullopt;
+            if (!bytes) {
+                if (error) *error = std::format("区画のファイル {}{} がありません", ChunkPartName(cx, cz), kChunkPartExtension);
+                return std::nullopt;
+            }
+            std::string why;
+            const auto cf = ReadChunkPart(*bytes, &why);
+            if (!cf) {
+                if (error) *error = std::format("区画のファイル {}{} を読めません: {}", ChunkPartName(cx, cz), kChunkPartExtension, why);
+                return std::nullopt;
+            }
+            if (cf->x != cx || cf->z != cz) {
+                if (error) *error = std::format("区画のファイル {}{} の中身が別の区画 ({}, {}) です", ChunkPartName(cx, cz), kChunkPartExtension, cf->x, cf->z);
+                return std::nullopt;
+            }
+            auto c = DecodeChunk(*t, *cf, error);
+            if (!c) return std::nullopt;
+            t->chunks[static_cast<size_t>(cz * t->size.chunksX + cx)] = std::move(c);
+        }
+    }
+    return t;
+}
+
+std::string EncodeStamps(std::span<const uint64_t> stamps) {
+    std::string raw(stamps.size() * 8, '\0');
+    for (size_t i = 0; i < stamps.size(); ++i) {
+        for (int b = 0; b < 8; ++b) raw[i * 8 + static_cast<size_t>(b)] = static_cast<char>((stamps[i] >> (8 * b)) & 0xFF);
+    }
+    return EncodeBase64(raw);
+}
+
+std::vector<uint64_t> DecodeStamps(std::string_view text, size_t count) {
+    std::vector<uint64_t> out(count, 0);
+    const auto raw = DecodeBase64(text);
+    if (!raw || raw->size() != count * 8) return out;
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t v = 0;
+        for (int b = 0; b < 8; ++b) v |= static_cast<uint64_t>(static_cast<uint8_t>((*raw)[i * 8 + static_cast<size_t>(b)])) << (8 * b);
+        out[i] = v;
+    }
+    return out;
+}
+
+TerrainOverview MakeOverview(const TerrainData& t) {
+    TerrainOverview o;
+    o.width = t.size.chunksX * (kChunkCells / kOverviewStep) + 1;
+    o.depth = t.size.chunksZ * (kChunkCells / kOverviewStep) + 1;
+    o.heights.resize(static_cast<size_t>(o.width) * static_cast<size_t>(o.depth));
+    for (int j = 0; j < o.depth; ++j) {
+        for (int i = 0; i < o.width; ++i) {
+            o.heights[static_cast<size_t>(j * o.width + i)] = Quantize(t.Point(i * kOverviewStep, j * kOverviewStep), t.size.low, t.size.high);
+        }
+    }
+    return o;
+}
+
+std::shared_ptr<TerrainChunk> PlaceholderChunk(const TerrainSize& size, const TerrainOverview& o, int cx, int cz) {
+    auto c = std::make_shared<TerrainChunk>();
+    c->x = cx;
+    c->z = cz;
+    c->width = OwnedPoints(cx, size.chunksX);
+    c->depth = OwnedPoints(cz, size.chunksZ);
+    c->heights.resize(static_cast<size_t>(c->width) * static_cast<size_t>(c->depth));
+    auto at = [&](int i, int j) {
+        i = std::clamp(i, 0, std::max(o.width - 1, 0));
+        j = std::clamp(j, 0, std::max(o.depth - 1, 0));
+        const size_t k = static_cast<size_t>(j) * static_cast<size_t>(o.width) + static_cast<size_t>(i);
+        return k < o.heights.size() ? Dequantize(o.heights[k], size.low, size.high) : size.low;
+    };
+    for (int j = 0; j < c->depth; ++j) {
+        for (int i = 0; i < c->width; ++i) {
+            const int px = cx * kChunkCells + i, pz = cz * kChunkCells + j;
+            const int oi = px / kOverviewStep, oj = pz / kOverviewStep;
+            const float fx = static_cast<float>(px - oi * kOverviewStep) / kOverviewStep, fz = static_cast<float>(pz - oj * kOverviewStep) / kOverviewStep;
+            const float south = at(oi, oj) + (at(oi + 1, oj) - at(oi, oj)) * fx;
+            const float north = at(oi, oj + 1) + (at(oi + 1, oj + 1) - at(oi, oj + 1)) * fx;
+            c->heights[static_cast<size_t>(j * c->width + i)] = south + (north - south) * fz;
+        }
+    }
+    c->version = NextChunkVersion();
+    return c;
 }
 
 }  // namespace rm::terrain

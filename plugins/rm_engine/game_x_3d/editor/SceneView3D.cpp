@@ -1191,6 +1191,7 @@ private:
         meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: meshOwners_ より後ろ)
         f.meshes = meshes_;
         f.bundles = worldBundles_;
+        f.patches = worldPatches_;
 
         // Direct2D のここまでの描画をまず GPU に送り、そのあと Direct3D が自分の絵に描く。
         {
@@ -1242,8 +1243,9 @@ private:
             .projection = projection,
             .viewHeight = viewHeight,
             .registry = &host.host.Registry(),
+            .assetFile = [&host](const AssetRef& ref) { return host.host.AssetFile(ref); },
         };
-        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_);
+        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_, worldPatches_);
         return worldMeshSet_.Pending();
     }
 
@@ -1385,6 +1387,12 @@ private:
         }
         for (const space3d::MeshDraw& m : worldMeshes_) {
             const space3d::Bounds b = space3d::WorldBounds(m.world, m.mesh->min, m.mesh->max);
+            if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;
+            top = std::max(top, b.max.y);
+            bottom = std::min(bottom, b.min.y);
+        }
+        for (const space3d::PatchDraw& p : worldPatches_) {  // (CDLOD の地形: 近くの区画のメッシュしか無い)
+            const space3d::Bounds b = space3d::WorldBounds(p.world, p.min, p.max);
             if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;
             top = std::max(top, b.max.y);
             bottom = std::min(bottom, b.min.y);
@@ -1874,6 +1882,7 @@ private:
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
     std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこの絵に描くもの (Show が meshes_ の後ろに足す)
     std::vector<space3d::BundleDraw> worldBundles_;  // ... の草の束
+    std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)

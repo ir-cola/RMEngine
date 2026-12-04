@@ -412,10 +412,14 @@ std::vector<w::Action> AssetPanel::ActionsFor(const std::vector<std::string>& gu
                     AssetActionContext ctx;
                     ctx.file = lib_.FullPath(*now);
                     ctx.guid = guid;
-                    ctx.newFile = [this, guid, made](const std::string& base, const std::string& extension, const std::string& bytes) {
+                    ctx.newFile = [this, guid, made](const std::string& base, const std::string& extension, const std::string& bytes, std::filesystem::path* where) {
                         std::string m;
                         const std::wstring problem = lib_.NewFile(guid, "", base, extension, bytes, &m);
                         Report(problem);
+                        if (where) {
+                            const asset::Entry* e = problem.empty() && !m.empty() ? lib_.Index().ByGuid(m) : nullptr;
+                            *where = e ? lib_.FullPath(*e) : std::filesystem::path{};
+                        }
                         if (problem.empty() && !m.empty() && made) made(m);  // (選ぶ)
                         return problem;
                     };

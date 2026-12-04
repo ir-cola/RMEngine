@@ -523,6 +523,70 @@ float4 TerrainPS(MeshOut i) : SV_Target {
 }
 )";
 
+// CDLOD の地形 (Renderer3D.h の PatchDraw。docs/TERRAIN.md 段階 10)。格子の頂点 (i, 0, j) を節 (patchNodes: float4 2 つ。
+// x, z 角の点・step 格子の 1 マスの点の数・quads / 寄せ始め・寄せ終わりの距離) の点へ動かし、高さの絵 (R16: 0..1 を
+// low..low + range に) で持ち上げる。目までの距離で奇数の格子点を 1 つ粗い格子へ寄せる (Strugar)。高さは点 4 つの間を
+// 線形に (寄せの途中は点の間に来る)。向きは点 1 つ離れた差から。uv は地形全体の 0..1 (重みの絵の場所: 区画のメッシュと同じ)。
+// patchDraw: x 物、y 地形の数値 (TerrainPS の DRAW.y)、z この描画の最初の節。patchGrid: x マス (m)、y 低い、z 範囲 (m)。
+// patchSize: xy 点の数、z 1 = 穴の絵あり。
+constexpr char kPatchHlsl[] = R"(
+cbuffer Patch : register(b8) { uint4 patchDraw; float4 patchGrid; float4 patchSize; };
+Buffer<float4> patchNodes : register(t13);
+Texture2D<float> heightMap : register(t46);
+Texture2D<float> holeMap : register(t47);
+
+float HeightPoint(int2 p) {
+    const int2 last = int2(patchSize.xy) - 1;
+    return heightMap.Load(int3(clamp(p, int2(0, 0), last), 0));
+}
+float HeightAt(float2 p) {
+    const float2 c = floor(p), f = p - c;
+    const int2 q = int2(c);
+    const float h0 = lerp(HeightPoint(q), HeightPoint(q + int2(1, 0)), f.x);
+    const float h1 = lerp(HeightPoint(q + int2(0, 1)), HeightPoint(q + int2(1, 1)), f.x);
+    return lerp(h0, h1, f.y) * patchGrid.z + patchGrid.y;
+}
+
+MeshOut PatchVS(MeshIn i, uint iid : SV_InstanceID) {
+    LoadPlace(patchDraw.x);
+    const uint node = (patchDraw.z + iid) * 2;
+    const float4 a = patchNodes.Load(node), b = patchNodes.Load(node + 1);
+    const float2 last = patchSize.xy - 1;
+    float2 g = i.pos.xz;
+    float2 p = min(a.xy + g * a.z, last);
+    // 寄せ: 寄せる前の場所の目までの距離で。
+    const float3 before = mul(world, float4(p.x * patchGrid.x, HeightAt(p), p.y * patchGrid.x, 1)).xyz;
+    const float k = b.y > b.x ? saturate((distance(before, eye.xyz) - b.x) / (b.y - b.x)) : 0;
+    g -= frac(g * 0.5) * 2 * k;
+    p = min(a.xy + g * a.z, last);
+    const float h = HeightAt(p);
+    const float hx = HeightAt(p + float2(1, 0)) - HeightAt(p - float2(1, 0));
+    const float hz = HeightAt(p + float2(0, 1)) - HeightAt(p - float2(0, 1));
+    MeshOut o;
+    const float4 w = mul(world, float4(p.x * patchGrid.x, h, p.y * patchGrid.x, 1));
+    o.pos = mul(viewProj, w);
+    o.nrm = mul(normalWorld, normalize(float3(-hx, 2 * patchGrid.x, -hz)));
+    o.wpos = w.xyz;
+    o.uv = p / max(last, 1);
+    o.draw = patchDraw.xy;
+    return o;
+}
+
+// 穴: その場所の三角形 (TerrainData.h と同じ分け方: x の割合 >= z の割合なら (c, c + (1, 1), c + (1, 0))、他は
+// (c, c + (0, 1), c + (1, 1))) の角に穴の点があれば捨てる。粗い節でも点 1 つの細かさで穴が開く。
+bool HolePoint(int2 p) { return holeMap.Load(int3(clamp(p, int2(0, 0), int2(patchSize.xy) - 1), 0)) > 0.5; }
+float4 PatchPS(MeshOut i) : SV_Target {
+    if (patchSize.z > 0.5) {
+        const float2 p = i.uv * (patchSize.xy - 1);
+        const float2 c = floor(p), f = p - c;
+        const int2 q = int2(c);
+        const int2 third = f.x >= f.y ? int2(1, 0) : int2(0, 1);
+        if (HolePoint(q) || HolePoint(q + int2(1, 1)) || HolePoint(q + third)) discard;
+    }
+    return TerrainPS(i);
+}
+)";
+
 // プラグインの手は無し: 面はそのまま。
 constexpr char kNoSurface[] = R"(
 void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n) {}
@@ -645,6 +709,7 @@ std::string RendererShaderText(std::string_view surface) {
     text += "\n";
     text += kShadersLast;
     text += kTerrainHlsl;
+    text += kPatchHlsl;
     return text;
 }
 

@@ -7,6 +7,8 @@
 //   地面       地形の三角形 (描く三角形と同じ分け方: terrain::HeightAt / NormalAt)。地形の外・穴: 無い
 //   重なり     いくつもの地形が同じ (x, z) に答えるときは、一番高い地面 (口 ground の決まりと同じ)
 //   層         その一番高い地面の地形の、(x, z) の層の重み (terrain::LayerWeightsAt: 描く絵と同じ混ぜ方)
+//   変える     スクリプトの rm::Terrain::Raise など (段階 10。ShapeTerrainAt): その所の地面が一番高い地形 (地面が無い - 穴 -
+//              なら、筆がかかる最初の地形) を筆の式で。Play の間だけ (置き場が変える前を覚え、Play を止めると戻す)
 // 置き場はエディターのビューが読んだ物をそのまま使う (読み直さない: recheck = false)。まだ無ければ `read` で読む。
 // UI のスレッドだけ (置き場と同じ)。
 
@@ -15,6 +17,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_3d/runtime/Ground.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
+#include "rm_engine/terrain/runtime/Brush.h"
 
 #include <array>
 #include <string_view>
@@ -50,5 +53,10 @@ std::optional<LayersHere> TerrainLayersAt(std::span<const PlacedTerrain> terrain
 // 口 ground の答え (GroundInfo::at)。
 void AnswerGround(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::span<const Vec2> xz,
                   std::span<std::optional<game_x_3d::GroundHere>> out);
+
+// スクリプトが地形を変える (上の「変える」)。`at`: ワールドの点 (x と z)、`radius`: m、`amount`: terrain::ShapeTerrain と同じ
+// (上げる / 下げる: m、ならす / 平ら: 強さ)、`height`: 平らにする高さ (ワールドの Y)。何か変わった: true。
+bool ShapeTerrainAt(const game_production::Scene& scene, const TerrainStore::Reader& read, terrain::BrushTool tool, Vec3 at, float radius, float amount,
+                    float height, bool invert);
 
 }  // namespace rm::game_x_terrain

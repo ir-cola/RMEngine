@@ -21,9 +21,13 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // 地面の高さと向き (天候 × 気候の濡れの地図のマス・後でナビ): ゲーム制作 × 3D の口 ground。
     static const game_x_3d::GroundInfo kGround{&AnswerGround};
     registry.Contribute(game_x_3d::kGroundPoint, kGround);
-    // スクリプト: 地面の高さと向きと層 (sdk/RMTerrain.h。版 1 のスクリプトにも同じ表の頭を渡す)。
+    // スクリプト: 地面の高さと向きと層、地形を変える (sdk/RMTerrain.h。版 1・2 のスクリプトにも同じ表の頭を渡す)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPartVersion2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPartVersion1());
+    // スクリプトが変えた地形を、Play を止めたら戻す。
+    static const game_production::PlayServiceInfo kEdits{"rm_engine.game_x_terrain.play_edits", &CreatePlayTerrainEdits};
+    registry.Contribute(game_production::kPlayServicePoint, kEdits);
 }
 
 }  // namespace rm::game_x_terrain

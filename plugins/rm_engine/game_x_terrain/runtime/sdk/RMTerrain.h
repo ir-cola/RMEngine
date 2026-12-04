@@ -6,10 +6,14 @@
 //   float y = rm::Terrain::HeightAt(pos);               // 地面の高さ (地面が無い所は 0。確かめるときは GroundAt)
 //   std::string layer = rm::Terrain::LayerAt(pos);     // 一番濃い層の名前 (足音・砂ぼこり)。地面が無い: 空
 //   float grass = rm::Terrain::LayerWeight(pos, "草地"); // その層の濃さ 0..1 (地面が無い・無い名前: 0)
+//   rm::Terrain::Lower(pos, 3.f, 1.5f);                 // 半径 3 m を 真ん中で 1.5 m 下げる (爆発の穴・掘る)
+//   rm::Terrain::Raise(pos, 5.f, 2.f);                  // 上げる。Smooth (ならす)・Flatten (平らに)・Dig / Fill (穴) も
 //
 // 地面は、シーンに置いた地形 (有効な部品「地形」) の三角形 (描く三角形・物理の当たりと同じ)。いくつもの地形が重なる所は
 // 一番高い地面 (層もその地形のもの)。pos は x と z を使う。層の濃さは描く絵と同じ混ぜ方 (まわりの 4 点から線形に)。
-// 使い道: 物を地面に置く・NPC を地面に沿わせる・足音や砂ぼこりを層で変える。
+// 使い道: 物を地面に置く・NPC を地面に沿わせる・足音や砂ぼこりを層で変える。爆発で地面をえぐる・道を平らにする。
+// 地形を変えるのは Play の間だけ (Play を止める・シーンを切り替えると元に戻る。ファイルには書かない)。式はエディターの筆と
+// 同じ (縁はなめらかに薄く)。物理の当たり・描く形・ナビ (焼き直すまでは前のまま) は変わった区画から作り直す。
 // 光線で調べるときは物理の rm::Physics::Raycast (RMPhysics.h) がそのまま地形に当たる。
 // プラグイン ゲーム制作 × 地形がない (2D のゲーム) と、どれも地面なしを返す。
 #pragma once
@@ -61,6 +65,26 @@ inline float LayerWeight(Vec3 pos, const std::string& name) {
     const RmTerrainApi* a = detail::Api();
     return a ? a->layerWeight(rm::Api()->ctx, at, name.c_str()) : 0.f;
 }
+// --- 地形を変える (版 3)。何か変わった: true。地形が無い・何も変わらない (範囲の外・高さの範囲の端): false。 ---
+namespace detail {
+inline bool Shape(int tool, Vec3 pos, float radius, float amount, float height) {
+    const float at[3] = {pos.x, pos.y, pos.z};
+    const RmTerrainApi* a = Api();
+    return a && a->shape(rm::Api()->ctx, tool, at, radius, amount, height) != 0;
+}
+}  // namespace detail
+// `pos` を真ん中に半径 `radius` m を、真ん中で `meters` m 上げる (縁ほど少なく)。
+inline bool Raise(Vec3 pos, float radius, float meters) { return detail::Shape(0, pos, radius, meters, 0); }
+// ... 下げる。
+inline bool Lower(Vec3 pos, float radius, float meters) { return detail::Shape(1, pos, radius, meters, 0); }
+// まわりの高さの平均へ寄せる (`strength` 0..1)。
+inline bool Smooth(Vec3 pos, float radius, float strength = 1.f) { return detail::Shape(2, pos, radius, strength, 0); }
+// 高さ `height` (ワールドの Y) へ寄せる (`strength` 0..1。1: 真ん中はその高さに)。
+inline bool Flatten(Vec3 pos, float radius, float height, float strength = 1.f) { return detail::Shape(3, pos, radius, strength, height); }
+// 穴を開ける (筆の内側半分の点)。地面が無くなり、物は落ちる。
+inline bool Dig(Vec3 pos, float radius) { return detail::Shape(4, pos, radius, 1, 0); }
+// 穴を埋める。
+inline bool Fill(Vec3 pos, float radius) { return detail::Shape(5, pos, radius, 1, 0); }
 }  // namespace Terrain
 
 }  // namespace rm

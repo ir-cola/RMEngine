@@ -42,7 +42,15 @@ const wchar_t* NameProblem(const std::string& name) {
     return nullptr;
 }
 
+// ファイルの隣の「<ファイル>~」フォルダー (アセットの一覧に出ない。そのファイルの一部: 地形の区画のファイル)。
+fs::path PartsOf(const fs::path& file) {
+    fs::path p = file;
+    p += L"~";
+    return p;
+}
+
 // `from` を `to` に、その .meta と一緒に改名し (id は引き継ぐ)、新しい名前を .meta に記録する。
+// 隣の「<ファイル>~」フォルダーもついて行く (ついて行けなければ、そう書き残す: ファイルは動いている)。
 // その .meta が行く場所にもう .meta があるときは断る (上書きされるか、動かしたファイルの
 // ものと見なされてしまう)。.meta がついて行けないときはファイルを元に戻し、2 つが離れない
 // ようにする。それさえ失敗したらそう伝える。何が悪かったかを (使っている言語で) 返す。空 = 済んだ。
@@ -71,6 +79,12 @@ std::wstring MoveWithMeta(const fs::path& from, const fs::path& to, const std::w
             }
             return Problem(TrKey(L"「{}」の .meta を動かせなかったので、動かしていません: {}"), name, Why(metaEc));
         }
+    }
+    if (const fs::path parts = PartsOf(from); !fs::equivalent(parts, PartsOf(to), ec) && fs::is_directory(parts, ec)) {
+        std::error_code partsEc;
+        fs::rename(parts, PartsOf(to), partsEc);
+        if (partsEc) log::Error("「{}」の隣のフォルダー {} を動かせませんでした (エクスプローラーで {} へ動かしてください): {}", WideToUtf8(name), PathToUtf8(parts),
+                                PathToUtf8(PartsOf(to)), partsEc.message());
     }
     asset::RecordName(to);  // (そのコピーにはない名前)
     return {};
@@ -420,6 +434,7 @@ std::wstring AssetLibrary::Delete(std::span<const std::string> guids) {
         fs::path meta = FullPath(*e);
         meta += L".meta";
         if (fs::exists(meta, ec)) one.paths.push_back(meta);
+        if (const fs::path parts = PartsOf(FullPath(*e)); fs::is_directory(parts, ec)) one.paths.push_back(parts);  // (ファイルの一部)
         one.name = e->path;
         items.push_back(std::move(one));
     }

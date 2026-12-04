@@ -532,8 +532,9 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     game_production::ScriptWorld world;
     world.scene = &s;
     const auto* api = static_cast<const RmTerrainApi*>(game_x_terrain::ScriptTerrainPart().table);
-    CHECK(game_x_terrain::ScriptTerrainPart().version == 2u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
-          game_x_terrain::ScriptTerrainPartVersion1().table == api);
+    CHECK(game_x_terrain::ScriptTerrainPart().version == 3u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
+          game_x_terrain::ScriptTerrainPartVersion1().table == api && game_x_terrain::ScriptTerrainPartVersion2().version == 2u &&
+          game_x_terrain::ScriptTerrainPartVersion2().table == api);
     char name[64] = {};
     const float at[3] = {origin.x + 20.f, 0.f, origin.z + 20.f};
     CHECK(api->layerAt(&world, at, name, sizeof(name)) == static_cast<int>(std::string("草地").size()) && std::string(name) == "草地");
@@ -549,5 +550,46 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 2, 0);
     TerrainData fewer = t;
     CHECK(RemoveLayer(fewer, 2) && terrain_x_physics::ChunkGridVersion(fewer, 2, 0) != version);
+    Terrains().Clear();
+}
+
+// スクリプトが地形を変える (段階 10。RMTerrain.h の版 3): 筆と同じ式で下げる・上げる・平らに・穴を開けて埋める。物理の当たりも
+// 次のステップで変わる。地形の外・知らない道具は何もしない。Play のサービスが消える (Play を止める) と元の地形に戻る。
+RM_TEST(TerrainScript_ShapesTheGroundOnlyWhilePlaying) {
+    Terrains().Clear();
+    const std::string guid = "77776666555544443333222211110000";
+    const TerrainData t = MakeTerrain({1.f, 2, 2, -50.f, 150.f}, [](int, int) { return 5.f; });
+    const Vec3 origin{-10.f, 2.f, 3.f};
+    Scene s = NewScene();
+    PlaceTerrain(s, t, guid, origin);
+    RuntimeRegistry registry;
+    game_x_terrain::RegisterRuntime(registry);
+    terrain_x_physics::RegisterRuntime(registry);
+    physics::PhysicsWorld w;
+    Run(w, s, registry, 1);
+    game_production::ScriptWorld world;
+    world.scene = &s;
+    const auto* api = static_cast<const RmTerrainApi*>(game_x_terrain::ScriptTerrainPart().table);
+    const float center[3] = {origin.x + 64.f, 0.f, origin.z + 64.f};  // (4 つの区画の角)
+    const uint64_t first = Stored(guid).Chunk(0, 0).version;
+    CHECK(api->shape(&world, 1, center, 6.f, 2.5f, 0.f) == 1);  // 下げる: 真ん中だけ 2.5 m。縁の外はそのまま
+    CHECK(Near(*HeightAt(Stored(guid), 64.f, 64.f), 2.5f, 0.01f) && Near(*HeightAt(Stored(guid), 64.f, 75.f), 5.f) && Stored(guid).Chunk(0, 0).version != first);
+    Run(w, s, registry, 1);
+    const auto dug = DownHit(w, center[0], center[2]);
+    CHECK(dug && Near(*dug, origin.y + 2.5f, 0.02f));
+    CHECK(api->shape(&world, 0, center, 6.f, 1.f, 0.f) == 1 && Near(*HeightAt(Stored(guid), 64.f, 64.f), 3.5f, 0.01f));  // 上げる
+    CHECK(api->shape(&world, 3, center, 6.f, 1.f, origin.y + 10.f) == 1 && Near(*HeightAt(Stored(guid), 64.f, 64.f), 10.f, 0.01f));  // 平らに
+    CHECK(api->shape(&world, 4, center, 4.f, 1.f, 0.f) == 1 && !HeightAt(Stored(guid), 64.f, 64.f));  // 穴
+    CHECK(api->shape(&world, 4, center, 4.f, 1.f, 0.f) == 0);  // (もう穴: 何も変わらない)
+    CHECK(api->shape(&world, 5, center, 4.f, 1.f, 0.f) == 1 && HeightAt(Stored(guid), 64.f, 64.f));  // 埋める
+    const float outside[3] = {origin.x - 50.f, 0.f, origin.z};
+    CHECK(api->shape(&world, 1, outside, 6.f, 1.f, 0.f) == 0 && api->shape(&world, 9, center, 6.f, 1.f, 0.f) == 0);
+    CHECK(Terrains().Loaded(AssetRef{guid})->beforePlay.has_value());
+    // Play を止める (サービスが消える): 元の地形に。当たりも戻る。
+    { auto service = game_x_terrain::CreatePlayTerrainEdits({}); }
+    CHECK(Near(*HeightAt(Stored(guid), 64.f, 64.f), 5.f) && !Terrains().Loaded(AssetRef{guid})->beforePlay);
+    Run(w, s, registry, 1);
+    const auto back = DownHit(w, center[0], center[2]);
+    CHECK(back && Near(*back, origin.y + 5.f, 0.02f));
     Terrains().Clear();
 }

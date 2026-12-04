@@ -19,8 +19,10 @@
 #include "rm_engine/terrain/runtime/TerrainFile.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -104,12 +106,34 @@ inline int OwnerChunk(int point, int chunks) { return point / kChunkCells < chun
 uint16_t Quantize(float height, float low, float high);
 float Dequantize(uint16_t value, float low, float high);
 
-// 大きさと範囲の決まり (マス 0.1〜8 m・1 辺 2048 マスまで・下 < 上)。守れていなければその理由 (日本語)。
+// 大きさと範囲の決まり (マス 0.1〜8 m・1 辺 8192 マスまで・下 < 上)。守れていなければその理由 (日本語)。
 std::optional<std::string> SizeProblem(const TerrainSize& size);
 
 // TerrainFile -> 解いた地形。大きさが決まりの外・base64 が壊れている・高さの数が区画と合わない・区画が足りない /
-// 重なる / 外にある: nullopt と *error (日本語)。
+// 重なる / 外にある・区画が別のファイル (chunks が空): nullopt と *error (日本語)。
 std::optional<TerrainData> DecodeTerrain(const TerrainFile& file, std::string* error);
+// 見出しだけ (大きさ・層・草木の種類。chunks は数だけ並べて null)。大きさが決まりの外: nullopt と *error。
+std::optional<TerrainData> DecodeTerrainHeader(const TerrainFile& file, std::string* error);
+// 区画 1 つ (`head` の大きさで解く。版は新しい番号)。壊れている・外にある: null と *error。
+std::shared_ptr<TerrainChunk> DecodeChunk(const TerrainData& head, const TerrainChunkFile& chunk, std::string* error);
+// 区画を別のファイルに分けた見出し (形式 2) と、区画 (x, z) のファイルの中身を読む `part` -> 解いた地形 (区画が中に
+// ある見出しは DecodeTerrain と同じ)。区画のファイルが無い・壊れている・別の区画: nullopt と *error。
+std::optional<TerrainData> DecodeSplitTerrain(const TerrainFile& head, const std::function<std::optional<std::string>(int x, int z)>& part,
+                                              std::string* error);
+// 区画のファイルの中身の印の並び (TerrainFile::stamps) <-> base64。数の合わない・壊れた物: 全部 0 (どれも読み直す)。
+std::string EncodeStamps(std::span<const uint64_t> stamps);
+std::vector<uint64_t> DecodeStamps(std::string_view text, size_t count);
+
+// 遠くの粗い高さ (段階 10。書き出したゲームが区画を順に読む間、まだ読んでいない区画の代わりに使う): kOverviewStep 点ごとの
+// 16 ビットの高さ。1 辺 区画の数 x (64 / kOverviewStep) + 1 点 (8192 マスで 513 x 513)。
+inline constexpr int kOverviewStep = 16;
+struct TerrainOverview {
+    int width = 0, depth = 0;
+    std::vector<uint16_t> heights;  // z の小さい行から
+};
+TerrainOverview MakeOverview(const TerrainData& t);
+// 粗い高さから作る区画 (粗い点の間は 2 つの向きに直線で混ぜる。穴・層・草木は無し。版は新しい番号)。
+std::shared_ptr<TerrainChunk> PlaceholderChunk(const TerrainSize& size, const TerrainOverview& overview, int cx, int cz);
 // 解いた地形 -> TerrainFile (見出し・層・全部の区画)。
 TerrainFile EncodeTerrain(const TerrainData& data);
 // 区画 1 つ -> ファイルの形 (高さの base64・穴のランレングス)。EncodeTerrain と、変わった区画だけを作り直す置き場

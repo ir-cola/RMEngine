@@ -1,9 +1,10 @@
 // 地形の仕上げ (docs/TERRAIN.md 段階 9): 崖で伸ばさない層 (triplanar) の保存と焼いた形・高さの絵 (RAW・向き・往復・大きさ)・
-// 草の揺れ・遠い木の絵 (撮る向きと選ぶ四角・GPU で撮って板で描く)。
+// 草の揺れ・遠い木の絵 (撮る向きと選ぶ四角・GPU で撮って板で描く)。段階 10: CDLOD の地形を GPU で描く (高さの絵・穴・書き直し)。
 
 #include "Test.h"
 
 #include "platform/Image.h"
+#include "rm_engine/terrain/runtime/Cdlod.h"
 #include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
@@ -265,5 +266,79 @@ RM_TEST(TerrainFinish_ImpostorIsTakenAndDrawnAsBoards) {
         const auto side = PixelAt(device.Get(), ctx.Get(), shot, kSize - 3, kSize / 2);
         CHECK(middle[3] > 200 && middle[2] > 60);
         CHECK(side[3] == 0);
+    }
+}
+
+// CDLOD の地形 (PatchDraw): 高さの絵で持ち上げた格子が真上から見えて、穴の点の三角形は抜ける。高さの絵の四角の書き直しは、次の
+// Render が送る。
+RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
+    using namespace rm::space3d;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = FinishDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    TerrainData t = Slope();
+    for (int pz = 30; pz <= 34; ++pz) {  // 真ん中に穴
+        auto c = std::make_shared<TerrainChunk>(*t.chunks[0]);
+        if (c->holes.empty()) c->holes.assign(c->heights.size(), 0);
+        for (int px = 30; px <= 34; ++px) c->holes[static_cast<size_t>(pz * c->width + px)] = 1;
+        c->version = NextChunkVersion();
+        t.chunks[0] = std::move(c);
+    }
+    constexpr int kSize = 64;
+    RenderFrame f;
+    f.width = f.height = kSize;
+    f.clear = {0, 0, 0, 0};
+    f.projection = Perspective(60, 1, 0.5f, 1000);
+    f.view = LookAt({32, 300, 32}, {32, 0, 32.01f}, {0, 0, 1});
+    const PatchBounds bounds = BuildPatchBounds(t);
+    LodView v;
+    v.eye = {32, 300, 32};
+    v.pixelsPerMeter = 0.5f * kSize * f.projection.m[1][1];
+    const std::vector<PatchPick> picks = SelectPatches(bounds, t, {0, 0, 0}, v, FrustumOf(f.projection * f.view));
+    CHECK(!picks.empty());
+    std::vector<PatchNode> nodes;
+    for (const bool full : {true, false}) {
+        for (const PatchPick& p : picks) {
+            if ((p.quads == terrain::kPatchQuads) == full) nodes.push_back({static_cast<float>(p.x), static_cast<float>(p.z), static_cast<float>(p.step), static_cast<float>(p.quads), p.morphStart, p.morphEnd, 0, 0});
+        }
+    }
+    for (const bool holes : {false, true}) {
+        std::vector<uint16_t> heights;
+        std::vector<uint8_t> holeBytes;
+        PackHeights(t, holes, heights, holeBytes);
+        const auto field = r.MakeHeightField(65, 65, heights, holeBytes, &error);
+        CHECK(field && field->holes == holes);
+        CHECK(!r.MakeHeightField(65, 64, heights, holeBytes, &error) && !error.empty());  // (数が合わない)
+        if (!field) return;
+        TerrainLook look;
+        PatchDraw pd;
+        pd.field = field.get();
+        pd.look = &look;
+        pd.cell = t.size.cell;
+        pd.low = t.size.low;
+        pd.high = t.size.high;
+        pd.nodes = nodes;
+        pd.min = {0, 0, 0};
+        pd.max = {64, 100, 64};
+        f.patches = std::span<const PatchDraw>(&pd, 1);
+        ID3D11Texture2D* shot = r.Render(ctx.Get(), f);
+        CHECK(shot && r.LastStats().patches == 1 && r.LastStats().patchNodes == nodes.size());
+        if (!shot) return;
+        const auto middle = PixelAt(device.Get(), ctx.Get(), shot, kSize / 2, kSize / 2);
+        const auto ground = PixelAt(device.Get(), ctx.Get(), shot, kSize / 2 + 3, kSize / 2 + 3);
+        const auto corner = PixelAt(device.Get(), ctx.Get(), shot, 1, 1);
+        CHECK(ground[3] > 200 && corner[3] == 0);   // (地形の外は何も無い)
+        CHECK(holes ? middle[3] == 0 : middle[3] > 200);
+        // 四角を書き直す: 次の Render が送る。
+        std::vector<uint16_t> box(4, 65535);
+        field->Write(10, 10, 2, 2, box, holes ? std::vector<uint8_t>(4, 0) : std::vector<uint8_t>{});
+        CHECK(field->Pending() == 1);
+        r.Render(ctx.Get(), f);
+        CHECK(field->Pending() == 0 && r.LastStats().heightBoxes == 1);
     }
 }

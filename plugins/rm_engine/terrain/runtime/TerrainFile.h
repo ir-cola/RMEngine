@@ -1,9 +1,9 @@
 #pragma once
 // 地形 - アセット .rmterrain の中身 (docs/TERRAIN.md 4-2)。全体をこの RM_STRUCT 1 つで書く (憲法 9) 自己記述の JSON
-// ({"kind": "rm_engine.terrain", "format": 1, …})。知らないキーは捨てずに書き戻す (憲法 6)。
+// ({"kind": "rm_engine.terrain", "format": 2, …})。知らないキーは捨てずに書き戻す (憲法 6)。
 //
 //   マスの大きさ cell (m)          点と点の間。0.1〜8
-//   区画の数 chunksX / chunksZ     区画 1 つ = 64 x 64 マス (決まった数)。1 辺 2048 マスまで (= 32 区画)
+//   区画の数 chunksX / chunksZ     区画 1 つ = 64 x 64 マス (決まった数)。1 辺 8192 マスまで (= 128 区画。段階 10)
 //   高さの範囲 low / high (m)      16 ビットの高さが表す範囲。0 が low、65535 が high
 //   層 layers                      マテリアル (.rmmat) と繰り返しの大きさ・エリアの名前。8 つまで (段階 4 から塗り分ける)
 //   区画 chunks                    区画ごとの高さ (16 ビット・小さい桁が先・z の小さい行から) の base64 と、穴の点の
@@ -14,6 +14,14 @@
 //                                  点ごとの濃さ (density: 点ごとに foliage の数だけの 8 ビット。0 = 無し、255 = 一番濃い) の
 //                                  base64 と、1 本ずつ置いた草木 (plants: 種類の番号・地形の角からの x, z (m)・向き・大きさ。
 //                                  その場所の点を持つ区画が持つ) を持つ
+//   区画のファイル (形式 2。段階 10) エディターが書くファイルは、区画を見出しの中に入れず、隣のフォルダー
+//                                  「<ファイル>~」に区画 1 つずつのファイル「x_z.rmchunk」({"kind": "rm_engine.terrain_chunk",
+//                                  "format": 1, "chunk": {…}}) として置く (大きい地形でも、変えた区画のファイルだけを書く)。
+//                                  見出しの stamps は区画ごとのファイルの中身の印 (8 バイトずつの base64。z の小さい行から):
+//                                  見出しだけ変わったとき (層をインスペクターで変えた) に、印の同じ区画を読み直さない。
+//                                  名前の最後が「~」のフォルダーはアセットの一覧に出ない (AssetIndex の Ignored)。改名・
+//                                  移動・ごみ箱はファイルと一緒に動く (AssetLibrary)。chunks のある見出し (形式 1・新しい地形・
+//                                  テスト) は区画が中にある: 読めて、次に書くときに分ける
 //
 // 同じ点を 2 つの区画に持たない (憲法 2): 点の数は 1 辺 区画の数 x 64 + 1。区画 (i, j) は点 i x 64 〜 i x 64 + 63 を
 // 持ち、一番東 (+X) と北 (+Z) の端の 1 列は、端の区画が 1 列多く持つ (OwnedPoints)。
@@ -31,9 +39,13 @@ namespace rm::terrain {
 
 inline constexpr char kTerrainExtension[] = ".rmterrain";
 inline constexpr char kTerrainKind[] = "rm_engine.terrain";
-inline constexpr int kTerrainFormat = 1;
+inline constexpr int kTerrainFormat = 2;       // 2: 区画を別のファイルに分けられる (段階 10)
+inline constexpr char kChunkPartKind[] = "rm_engine.terrain_chunk";
+inline constexpr char kChunkPartExtension[] = ".rmchunk";
+inline constexpr int kChunkPartFormat = 1;
+inline constexpr char kPartsSuffix[] = "~";      // 区画のファイルを置くフォルダー = ファイルの名前 + これ
 inline constexpr int kChunkCells = 64;          // 区画 1 つの 1 辺のマスの数 (決まった数)
-inline constexpr int kMaxCellsPerSide = 2048;  // 地形の 1 辺のマスの上限 (ファイルの上限 256 MB に余裕を残す)
+inline constexpr int kMaxCellsPerSide = 8192;  // 地形の 1 辺のマスの上限 (段階 10。点 6700 万・高さだけで 270 MB)
 inline constexpr int kMaxChunksPerSide = kMaxCellsPerSide / kChunkCells;
 inline constexpr int kMaxLayers = 8;
 inline constexpr int kMaxFoliage = 32;  // 草木の種類の上限 (1 つの地形の中)
@@ -95,16 +107,32 @@ struct TerrainFile {
     RM_PROPERTY() std::string kind = kTerrainKind;  // ファイルの種類 (インスペクターには出ない)
     RM_PROPERTY() int format = kTerrainFormat;
     RM_PROPERTY(ReadOnly, Label="マスの大きさ (m)", Tooltip="高さの点と点の間", Min=0.1, Max=8) float cell = 1.f;
-    RM_PROPERTY(ReadOnly, Label="区画の数 (X)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=32) int chunksX = 8;
-    RM_PROPERTY(ReadOnly, Label="区画の数 (Z)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=32) int chunksZ = 8;
+    RM_PROPERTY(ReadOnly, Label="区画の数 (X)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=128) int chunksX = 8;
+    RM_PROPERTY(ReadOnly, Label="区画の数 (Z)", Tooltip="区画 1 つは 64 x 64 マス", Min=1, Max=128) int chunksZ = 8;
     RM_PROPERTY(ReadOnly, Label="高さの下 (m)", Tooltip="一番低くできる高さ") float low = -100.f;
     RM_PROPERTY(ReadOnly, Label="高さの上 (m)", Tooltip="一番高くできる高さ") float high = 400.f;
     RM_PROPERTY(Edit, Label="層", Tooltip="地面の見た目 (マテリアルと繰り返しの大きさ)。8 つまで。塗り分けは「地形」タブの「塗る」で")
     std::vector<TerrainLayer> layers;
     RM_PROPERTY(Edit, Label="草木", Tooltip="使う草木の種類 (.rmfoliage)。32 まで。塗る・置くのは「地形」タブの「草木」と「1 本ずつ」で")
     std::vector<TerrainFoliage> foliage;
-    RM_PROPERTY() std::vector<TerrainChunkFile> chunks;
+    RM_PROPERTY() std::vector<TerrainChunkFile> chunks;  // 空: 区画は別のファイル (形式 2)
+    RM_PROPERTY() std::string stamps;  // 区画のファイルの中身の印 (u64 ずつ・小さい桁が先の base64。区画が中にあるときは空)
 };
+
+// 区画 1 つのファイル「<地形のファイル>~/x_z.rmchunk」(段階 10)。
+RM_STRUCT()
+struct TerrainChunkPart {
+    RM_PROPERTY() std::string kind = kChunkPartKind;
+    RM_PROPERTY() int format = kChunkPartFormat;
+    RM_PROPERTY() TerrainChunkFile chunk;
+};
+
+// 区画 (x, z) のファイルの名前 (拡張子なし: "3_5")。エディターのファイルは + kChunkPartExtension、書き出した
+// ゲームの中は焼いた形 (TerrainBake.h)。
+std::string ChunkPartName(int x, int z);
+// 区画のファイルの中身 -> 区画 (ファイルの形)。JSON でない・区画のファイルでない・新しい形式: nullopt と *error。
+std::optional<TerrainChunkFile> ReadChunkPart(std::string_view bytes, std::string* error, reflect::Unknowns* unknowns = nullptr);
+std::string WriteChunkPart(const TerrainChunkFile& chunk, const reflect::Unknowns* unknowns = nullptr);
 
 // 端の区画は 1 列多く持つ: 区画 `chunk` (0 〜 chunks - 1) が 1 辺に持つ点の数。
 inline int OwnedPoints(int chunk, int chunks) { return kChunkCells + (chunk == chunks - 1 ? 1 : 0); }

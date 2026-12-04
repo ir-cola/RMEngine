@@ -25,6 +25,8 @@
 #include <filesystem>
 #include <format>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace rm::game_x_terrain {
 
@@ -77,14 +79,29 @@ game_production::BakeResult BakeTerrain(const game_production::ExportAsset& a, g
     if (asset::Extension(PathToUtf8(a.file.filename())) != terrain::kTerrainExtension) return game_production::BakeResult::NotMine;
     std::string why;
     const auto bytes = platform::ReadFileBytes(a.file, &why);
-    const auto data = bytes ? terrain::ReadTerrain(*bytes, &why) : std::nullopt;
+    const auto file = bytes ? terrain::ReadTerrainFile(*bytes, &why) : std::nullopt;
+    const auto data = file ? terrain::DecodeSplitTerrain(
+                                 *file,
+                                 [&a](int x, int z) {
+                                     std::string err;
+                                     return platform::ReadFileBytes(ChunkPartFile(a.file, x, z), &err);
+                                 },
+                                 &why)
+                           : std::nullopt;
     if (!data) {
         if (error) *error = std::format("地形 {} を読めません: {}", a.rel, why);
         return game_production::BakeResult::Failed;
     }
     out.path = "Baked/" + a.id + terrain::kTerrainExtension;
-    out.files.push_back({out.path, terrain::WriteBakedTerrain(*data)});
-    out.note = std::format("地形を焼きました: {} ({} x {} 区画)", a.rel, data->size.chunksX, data->size.chunksZ);
+    if (terrain::StreamWhenBaked(data->size)) {
+        // 大きい地形 (段階 10): 見出し (粗い高さ) と区画 1 つずつ。ゲームはカメラに近い区画から順に読む。
+        out.files.push_back({out.path, terrain::WriteBakedTerrainHeader(*data)});
+        for (const auto& c : data->chunks) out.files.push_back({BakedPartPath(a.id, c->x, c->z), terrain::WriteBakedChunk(*data, *c)});
+        out.note = std::format("地形を焼きました: {} ({} x {} 区画・区画を順に読む)", a.rel, data->size.chunksX, data->size.chunksZ);
+    } else {
+        out.files.push_back({out.path, terrain::WriteBakedTerrain(*data)});
+        out.note = std::format("地形を焼きました: {} ({} x {} 区画)", a.rel, data->size.chunksX, data->size.chunksZ);
+    }
     return game_production::BakeResult::Done;
 }
 
@@ -96,7 +113,26 @@ void MakeTerrainFromImage(const editor::AssetActionContext& ctx) {
         log::Warn("高さの絵 {} を読めません: {}", PathToUtf8(ctx.file), why);
         return;
     }
-    const std::wstring problem = ctx.newFile(PathToUtf8(ctx.file.stem()), terrain::kTerrainExtension, TerrainBytesFromImage(*image));
+    // 区画は区画のファイルに (段階 10): 先に全部の中身を作り、見出しのファイルを作ってからその隣に置く。
+    StoredTerrain made;
+    made.data = TerrainFromImage(*image);
+    made.editable = true;
+    std::vector<std::tuple<int, int, std::string>> parts;
+    const std::string head = TerrainStore::Write(made, [&parts](int x, int z, std::string_view bytes) {
+        parts.emplace_back(x, z, std::string(bytes));
+        return true;
+    });
+    std::filesystem::path file;
+    std::wstring problem = ctx.newFile(PathToUtf8(ctx.file.stem()), terrain::kTerrainExtension, head, &file);
+    if (problem.empty()) {
+        const TerrainStore::PartWriter write = PartWriterFor(file);
+        for (const auto& [x, z, bytes] : parts) {
+            if (!write || !write(x, z, bytes)) {
+                problem = editor::Tr(L"地形の区画のファイルを書けませんでした");
+                break;
+            }
+        }
+    }
     if (!problem.empty()) {
         log::Warn("高さの絵から地形を作れません: {}", WideToUtf8(problem));
         return;

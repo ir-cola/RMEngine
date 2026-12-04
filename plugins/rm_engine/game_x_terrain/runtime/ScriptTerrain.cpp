@@ -1,5 +1,6 @@
 #include "rm_engine/game_x_terrain/runtime/ScriptTerrain.h"
 
+#include "base/Log.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainGround.h"
 #include "rm_engine/game_x_terrain/runtime/sdk/RMTerrainAbi.h"
 
@@ -61,7 +62,29 @@ float LayerWeight(void* ctx, const float at[3], const char* name) {
     return here ? here->Weight(name) : 0.f;
 }
 
-constexpr RmTerrainApi kTable{&GroundAt, &LayerAt, &LayerWeight};
+int Shape(void* ctx, int tool, const float at[3], float radius, float amount, float height) {
+    const ScriptWorld& w = *static_cast<const ScriptWorld*>(ctx);
+    if (!Usable(w, at)) return 0;
+    terrain::BrushTool brush = terrain::BrushTool::Raise;
+    bool invert = false;
+    switch (tool) {
+        case 0: brush = terrain::BrushTool::Raise; break;
+        case 1: brush = terrain::BrushTool::Lower; break;
+        case 2: brush = terrain::BrushTool::Smooth; break;
+        case 3: brush = terrain::BrushTool::Flatten; break;
+        case 4: brush = terrain::BrushTool::Hole; break;
+        case 5:
+            brush = terrain::BrushTool::Hole;
+            invert = true;
+            break;
+        default: return 0;
+    }
+    TerrainStore::Reader read;
+    if (w.asset) read = [&w](const AssetRef& ref) { return w.asset(ref); };
+    return ShapeTerrainAt(*w.scene, read, brush, {at[0], at[1], at[2]}, radius, amount, height, invert) ? 1 : 0;
+}
+
+constexpr RmTerrainApi kTable{&GroundAt, &LayerAt, &LayerWeight, &Shape};
 
 }  // namespace
 
@@ -70,10 +93,36 @@ const game_production::ScriptApiPart& ScriptTerrainPart() {
     return part;
 }
 
+const game_production::ScriptApiPart& ScriptTerrainPartVersion2() {
+    // 版 2 の表は、今の版の頭 (shape の無い前の SDK で作ったスクリプト)。
+    static const game_production::ScriptApiPart part{RM_PART_TERRAIN, 2u, &kTable};
+    return part;
+}
+
 const game_production::ScriptApiPart& ScriptTerrainPartVersion1() {
     // 版 1 の表は、今の版の頭 (groundAt が同じ場所にある)。
     static const game_production::ScriptApiPart part{RM_PART_TERRAIN, 1u, &kTable};
     return part;
+}
+
+namespace {
+
+class PlayTerrainEdits final : public game_production::PlayService {
+public:
+    ~PlayTerrainEdits() override { Undo(); }
+    void SceneSwitched() override { Undo(); }
+
+private:
+    static void Undo() {
+        if (const int n = Terrains().UndoPlayEdits()) log::Info("スクリプトが変えた地形を {} つ元に戻しました", n);
+    }
+};
+
+}  // namespace
+
+std::unique_ptr<game_production::PlayService> CreatePlayTerrainEdits(const game_production::PlayHost& host) {
+    (void)host;
+    return std::make_unique<PlayTerrainEdits>();
 }
 
 }  // namespace rm::game_x_terrain

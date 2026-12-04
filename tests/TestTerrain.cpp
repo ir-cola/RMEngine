@@ -146,15 +146,15 @@ RM_TEST(Terrain_BrokenFilesAreRefused) {
         CHECK(!DecodeTerrain(f, &err) && err.find("外") != std::string::npos);
     }
     {  // 大きさの決まり
-        CHECK(SizeProblem({1.f, 32, 32, -100.f, 400.f}) == std::nullopt);
-        CHECK(SizeProblem({1.f, 33, 1, -100.f, 400.f}).has_value());  // 1 辺 2048 マスを超える
+        CHECK(SizeProblem({1.f, 128, 128, -100.f, 400.f}) == std::nullopt);
+        CHECK(SizeProblem({1.f, 129, 1, -100.f, 400.f}).has_value());  // 1 辺 8192 マスを超える (段階 10)
         CHECK(SizeProblem({0.05f, 1, 1, -100.f, 400.f}).has_value());
         CHECK(SizeProblem({9.f, 1, 1, -100.f, 400.f}).has_value());
         CHECK(SizeProblem({1.f, 1, 1, 10.f, 10.f}).has_value());
     }
     // 地形のファイルでない・新しい版・JSON でない。
     CHECK(!ReadTerrainFile(R"({"kind": "rm_engine.material"})", &err));
-    CHECK(!ReadTerrainFile(R"({"kind": "rm_engine.terrain", "format": 2})", &err) && err.find("新しい版") != std::string::npos);
+    CHECK(!ReadTerrainFile(R"({"kind": "rm_engine.terrain", "format": 3})", &err) && err.find("新しい版") != std::string::npos);
     CHECK(!ReadTerrainFile("{broken", &err));
     CHECK(!ReadTerrain("RMTERR", &err));
 }
@@ -572,7 +572,7 @@ RM_TEST(Terrain_GrowKeepsTheGroundInPlace) {
     for (const auto& c : g->chunks) CHECK(c->width == OwnedPoints(c->x, 3) && c->depth == OwnedPoints(c->z, 3));
     const auto e = GrowTerrain(t, 0, 1, 0, 0);  // 東: 点の番号は変わらない
     CHECK(e && e->Point(100, 50) == t.Point(100, 50) && e->Point(150, 50) == t.Point(128, 50));
-    CHECK(!GrowTerrain(t, 31, 0, 0, 0) && !GrowTerrain(t, -1, 0, 0, 0));  // 1 辺 2048 マスを超える
+    CHECK(!GrowTerrain(t, 127, 0, 0, 0) && !GrowTerrain(t, -1, 0, 0, 0));  // 1 辺 8192 マスを超える
 }
 
 RM_TEST(Terrain_ChangeHeightRangeKeepsMetersAndClamps) {
