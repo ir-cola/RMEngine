@@ -12,6 +12,9 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $sources = @(
     'tools\bench3d\Bench3D.cpp',
     'plugins\rm_engine\space3d\runtime\Renderer3D.cpp',
+    'plugins\rm_engine\space3d\runtime\AmbientOcclusion.cpp',
+    'plugins\rm_engine\space3d\runtime\PostEffects.cpp',
+    'plugins\rm_engine\space3d\runtime\PostMath.cpp',
     'plugins\rm_engine\space3d\runtime\DrawOrder.cpp',
     'plugins\rm_engine\space3d\runtime\Lighting.cpp',
     'plugins\rm_engine\space3d\runtime\View.cpp',

@@ -3,6 +3,80 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.95",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 7): 動きのブレ。カメラを速く動かしたり回したりすると、絵が動く向きに流れます。シーンの設定「仕上げ」の「動きのブレ」(最初はオフ)",
+          "en": "3D finish (stage 7): motion blur. When the camera moves or turns quickly, the picture streaks in the direction of motion. See \"Motion blur\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.94",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 6): 被写界深度。カメラのピントの外 (遠く・近く) がぼけます。シーンの設定「仕上げ」の「被写界深度」で、ピントの距離・合う幅・ぼけの強さを決めます (最初はオフ)",
+          "en": "3D finish (stage 6): depth of field. What is out of the camera's focus (far and near) gets blurred. Set focus distance, focus range and blur strength under \"Depth of field\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.93",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 5): ギザギザ取りを選べます (なし / MSAA 4x / MSAA 4x + FXAA / FXAA だけ)。FXAA は細い光や模様のふちのギザギザも減らします。シーンの設定「仕上げ」の「ギザギザ取り」",
+          "en": "3D finish (stage 5): choose the anti-aliasing (None / MSAA 4x / MSAA 4x + FXAA / FXAA only). FXAA also smooths thin lights and pattern edges. See \"Anti-aliasing\" in the scene's \"Finish\" setting"
+        }
+      ]
+    },
+    {
+      "version": "0.0.92",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 4): すき間の影 (AO)。物のすき間・角・足元が暗くなり、物が浮いて見えなくなります。光の当たっている所は暗くなりません。シーンの設定「仕上げ」の「すき間の影 (AO)」で入れます (最初はオフ)",
+          "en": "3D finish (stage 4): ambient occlusion (AO). Gaps, corners and the ground around objects get darker so objects no longer look like they float. Lit areas stay bright. Turn it on under \"Ambient occlusion (AO)\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.91",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 3): 色の調整 (色温度・色かぶり・コントラスト・彩度・色を掛ける)・ビネット (画面の端を暗く)・色の表 (.cube の LUT)。シーンの設定「仕上げ」で、夕方の暖かい色や寒い色、映画のような色を作れます",
+          "en": "3D finish (stage 3): color adjustment (temperature, tint, contrast, saturation, color filter), vignette (darker screen edges) and color tables (.cube LUTs). Use the scene's \"Finish\" setting to make warm evening colors, cold colors or a filmic look"
+        }
+      ]
+    },
+    {
+      "version": "0.0.90",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 2): ブルーム。太陽・光る物・雷・火花など、とても明るい所の光がまわりへにじみます。シーンの設定「仕上げ」の「ブルーム」で、強さ・しきい値・広がり・色を変えられます",
+          "en": "3D finish (stage 2): bloom. Light from very bright areas (sun, glowing things, lightning, sparks) bleeds into its surroundings. Change intensity, threshold, spread and color under \"Bloom\" in the scene's \"Finish\" setting"
+        }
+      ]
+    },
+    {
+      "version": "0.0.89",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 1): 明るすぎる所 (太陽・光る物・雷) が白く切れずに丸まります (トーンマップ)。シーンの設定「仕上げ」で、トーンマップ (ニュートラル / ACES / なし)・露出・自動露出を選べます。カメラごとに上書きもできます",
+          "en": "3D finish (stage 1): too-bright areas (sun, glowing things, lightning) are rounded off instead of clipping to white (tone mapping). The scene's \"Finish\" setting chooses tone mapping (Neutral / ACES / None), exposure and auto exposure. Cameras can override it"
+        },
+        {
+          "ja": "シーンビューの上の帯に「仕上げ」ボタン (シーンの仕上げをシーンビューにもかけるか)。グリッドやギズモの線は仕上げの後に描くので、色が変わりません",
+          "en": "A \"Finish\" button in the scene view's top strip (whether the scene's finish also applies to the scene view). Grid and gizmo lines are drawn after the finish, so their colors stay the same"
+        }
+      ]
+    },
+    {
       "version": "0.0.88",
       "date": "2026-12-04",
       "items": [

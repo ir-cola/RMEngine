@@ -153,7 +153,7 @@ float4 FallPS(PrecipOut i) : SV_Target {
         float heavy = camRight.w, big = 1 - smoothstep(0.03, 0.12, heavy);
         a = snow ? saturate((1 - length(i.uv)) * 2.5) * 0.9 : (1 - abs(i.uv.x)) * (0.55 - 0.25 * i.uv.y * i.uv.y) * lerp(0.32 + 0.4 * heavy, 0.6, big);
     }
-    return float4(ToScreen(precipLight.rgb * (snow ? 1.0 : 0.85)), saturate(a) * i.fade);
+    return float4(precipLight.rgb * (snow ? 1.0 : 0.85), saturate(a) * i.fade);  // (線形の光: 描き先は HDR の絵)
 }
 )";
 
@@ -581,7 +581,7 @@ float4 SnowLayerPS(SnowOut i) : SV_Target {
     float3 n = normalize(i.nrm);
     float3 v = normalize(eye.xyz - i.wpos);
     float grain = (WetNoise(i.wpos.xz * 40) - 0.5) * 0.05;  // (少し不均一に: プラスチックのようにしない)
-    return float4(ToScreen(Fogged(Shade(kSnowWhite + grain, 0, 0.75, n, v, i.wpos), i.wpos)), 1);
+    return float4(Fogged(Shade(kSnowWhite + grain, 0, 0.75, n, v, i.wpos), i.wpos), 1);  // (線形の光: モデルと同じ)
 }
 )";
 

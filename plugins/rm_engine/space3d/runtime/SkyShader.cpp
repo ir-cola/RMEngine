@@ -141,7 +141,7 @@ float4 SkyPS(SkyOut o) : SV_Target {
     i.color = skyParam[1];
     i.eye = skyInfo.yzw;
     float3 c = Sky(i) * skyInfo.x;
-    return float4(ToScreen(c), 1);
+    return float4(max(c, 0), 1);  // (線形の光のまま: 描き先は HDR の絵。仕上げがトーンマップする)
 }
 )";
 

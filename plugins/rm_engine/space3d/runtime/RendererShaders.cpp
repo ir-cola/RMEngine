@@ -17,8 +17,9 @@ cbuffer Frame : register(b0) {
     float4x4 lightViewProj;  // ShadowVS: ワールド -> 描いている途中のシャドウマップ (x, y -1..1、深度 0..1)
     float4 eye;              // xyz: カメラの位置 (ワールド)
     float4 fog;              // rgb: 色 (線形)、a: 濃さ (1 m あたり。0: 無し) - RenderFrame::fog
+    float4 aoInfo;           // x: 1 = AO の絵 (t9) を環境光に掛ける、yz: AO の絵の大きさ (場面の半分。AmbientOcclusion.h)
 };
-// 霧 (RenderFrame::fog): 遠いほどその色 (線形。ToScreen の前) が増える。
+// 霧 (RenderFrame::fog): 遠いほどその色 (線形) が増える。
 float3 Fogged(float3 c, float3 wpos) {
     if (fog.a <= 0) return c;
     return lerp(fog.rgb, c, exp(-fog.a * distance(wpos, eye.xyz)));
@@ -79,6 +80,23 @@ Texture2D metalRoughMap : register(t2);  // b: 金属、g: 粗さ
 Texture2D normalMap : register(t3);      // 接線空間 (x 右、y 上、z 手前)
 Texture2D emissionMap : register(t4);    // sRGB
 SamplerState baseSampler : register(s1);
+Texture2D aoMap : register(t9);          // AO (r: 遮られていない割合。半分の大きさ)
+
+// この点の AO (1: 遮られない)。画面のピクセル (SV_Position) から、半分の大きさの絵を 4 点で線形に読む。
+float AmbientOcclusionAt(float4 svpos) {
+    if (aoInfo.x < 0.5) return 1;
+    float2 f = svpos.xy * 0.5 - 0.5;
+    int2 b = (int2)floor(f);
+    float2 t = f - b;
+    int2 top = int2(aoInfo.yz) - 1;
+    float a = aoMap.Load(int3(clamp(b, int2(0, 0), top), 0)).r;
+    float c = aoMap.Load(int3(clamp(b + int2(1, 0), int2(0, 0), top), 0)).r;
+    float d = aoMap.Load(int3(clamp(b + int2(0, 1), int2(0, 0), top), 0)).r;
+    float e = aoMap.Load(int3(clamp(b + int2(1, 1), int2(0, 0), top), 0)).r;
+    return saturate(lerp(lerp(a, c, t.x), lerp(d, e, t.x), t.y));
+}
+// 描いている点の AO (MeshPS・TerrainPS が Shade の前に決める。環境光にだけ掛ける)。
+static float aoNow = 1;
 
 static const float PI = 3.14159265;
 
@@ -242,6 +260,7 @@ float3 Shade(float3 albedo, float metal, float rough, float3 n, float3 v, float3
     float3 fSky = f0 + (max(float3(1 - rough, 1 - rough, 1 - rough), f0) - f0) * pow(1 - nv, 5);
     // 環境光 (線形): 下からの地面のもの .. 上からの空のもの。
     float3 c = diffuse * lerp(ambientGround.rgb, ambientSky.rgb, sky) + fSky * lerp(ambientGround.rgb, ambientSky.rgb, skyMirror) * (1 - 0.6 * rough);
+    c *= aoNow;  // すき間の影は環境光にだけ (光の当たる所は暗くならない)
     int count = (int)lightInfo.x;
     [loop] for (int l = 0; l < count; ++l) {
         float3 toLight;
@@ -293,6 +312,7 @@ float4 Paint(MeshOut i) {
 
 float4 MeshPS(MeshOut i) : SV_Target {
     LoadLook(i.draw);
+    aoNow = paint.y < 0.5 ? AmbientOcclusionAt(i.pos) : 1;  // (AO の深度は不透明の材質だけ: 穴の開く・透ける材質には掛けない)
     i.uv = i.uv * uvMove.xy + uvMove.zw;  // 材質の絵の繰り返しとずらし (どの絵も、法線の向きの計算も、この uv で)
     float4 base = Paint(i);
     // 見える側は、目に向いている側 (開いたモデルの裏側は、その側の面として光を受ける)。
@@ -311,9 +331,10 @@ float4 MeshPS(MeshOut i) : SV_Target {
     Surface(base.rgb, rough, metal, i.wpos, shape);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
     rough = clamp(rough, 0.04, 1);
     float3 glow = emissive.rgb * (emissive.w > 0.5 ? emissionMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));
-    float3 rgb = ToScreen(Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos));
+    // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。
+    float3 rgb = Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos);
     // 選択中: 縁 (面が目から背を向ける所) が光り、色は変わらない。
-    return float4(lerp(rgb, highlight.rgb, rim), base.a);
+    return float4(lerp(rgb, ToLinear(highlight.rgb), rim), base.a);
 }
 
 // 床: 自分の色は無く、影だけ (上から見た) - 届いている光のうち一番暗いもの。
@@ -330,7 +351,8 @@ float4 FloorPS(MeshOut i) : SV_Target {
         float r = saturate(saturate(dot(up, toLight)) * fade * 4);
         if (r > 0) dark = max(dark, (1 - ShadowOf(l, i.wpos, up)) * r);
     }
-    return float4(color.rgb, color.a * dark);
+    // (色と濃さは画面の色で決めたもの。線形の光の上で同じ暗さに見えるよう、残る光 1 - a を 2.2 乗する)
+    return float4(ToLinear(color.rgb), 1 - pow(saturate(1 - color.a * dark), 2.2));
 }
 
 float4 ShadowVS(MeshIn i) : SV_Position {
@@ -374,6 +396,7 @@ float3 AlongGround(float3 axis, float3 n, float3 other) {
 
 float4 TerrainPS(MeshOut i) : SV_Target {
     LoadLook(i.draw);  // (物の色と縁の光。層の材質はここで層ごとに読む)
+    aoNow = AmbientOcclusionAt(i.pos);
     const uint at = i.draw.y;
     const float4 head = things.Load(at);
     const float4 tileA = things.Load(at + 1), tileB = things.Load(at + 2);
@@ -440,8 +463,8 @@ float4 TerrainPS(MeshOut i) : SV_Target {
     rough = clamp(rough, 0.04, 1);
     Surface(base, rough, metal, i.wpos, shape);  // プラグインの手 (天候の濡れ): モデルと同じ
     rough = clamp(rough, 0.04, 1);
-    const float3 rgb = ToScreen(Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos));
-    return float4(lerp(rgb, highlight.rgb, rim), 1);
+    const float3 rgb = Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos);  // (線形の光: MeshPS と同じ)
+    return float4(lerp(rgb, ToLinear(highlight.rgb), rim), 1);
 }
 )";
 

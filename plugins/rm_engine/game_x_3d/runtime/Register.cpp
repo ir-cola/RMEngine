@@ -5,6 +5,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/CameraCycle.h"
+#include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/ScriptDebug3D.h"
@@ -61,6 +62,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // シーンの 空 (シーンの設定: 3D のゲームで出る)。と、地球の空の 時刻 を進めるシステム。
     static const game_production::SceneSettingInfo kSky{.type = &reflect::TypeOf<Sky>, .space = "3d"};
     registry.Contribute(game_production::kSceneSettingPoint, kSky);
+    // シーンの 仕上げ (トーンマップ・露出 ...: 3D のゲームで出る。カメラが上書きできる)。
+    static const game_production::SceneSettingInfo kFinish{.type = &reflect::TypeOf<Finish>, .space = "3d"};
+    registry.Contribute(game_production::kSceneSettingPoint, kFinish);
     static const game_production::SystemInfo kSkyClock{"空の時刻", game_production::SystemPhase::Frame, 0, &RunSkyClock};
     registry.Contribute(game_production::kSystemPoint, kSkyClock);
     // スクリプト: 3D の Transform (sdk/RM3D.h)。

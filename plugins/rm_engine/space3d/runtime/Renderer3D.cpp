@@ -34,6 +34,7 @@ struct FrameConstants {
     float lightViewProj[16];
     float eye[4];
     float fog[4];  // rgb: 色 (リニア)、a: 濃さ (1 メートルあたり)
+    float ao[4];   // x: 1 = AO の絵 (t9) を環境光に掛ける、yz: AO の絵の大きさ (ピクセル)
 };
 static_assert(sizeof(FrameConstants) % 16 == 0);
 
@@ -374,8 +375,11 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
     UINT quality = 0;
     samples = 1;
     if (SUCCEEDED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_B8G8R8A8_UNORM, 4, &quality)) && quality > 0) {
-        UINT dq = 0;
-        if (SUCCEEDED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, 4, &dq)) && dq > 0) samples = 4;
+        UINT dq = 0, hq = 0;  // (深度と、場面を描く HDR の絵も)
+        if (SUCCEEDED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, 4, &dq)) && dq > 0 &&
+            SUCCEEDED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, 4, &hq)) && hq > 0) {
+            samples = 4;
+        }
     }
     return true;
 }
@@ -480,6 +484,11 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     depthTex_.Reset();
     dsv_.Reset();
     depthSrv_.Reset();
+    hdr_.Reset();
+    hdrRtv_.Reset();
+    hdrSrv_.Reset();
+    post_ = PostEffects{};
+    ao_ = AmbientOcclusion{};
     cloudTex_.Reset();
     cloudSrv_.Reset();
     cloudSize_ = 0;
@@ -921,6 +930,9 @@ bool Renderer::Resize(uint32_t width, uint32_t height) {
     depthTex_.Reset();
     dsv_.Reset();
     depthSrv_.Reset();
+    hdr_.Reset();
+    hdrRtv_.Reset();
+    hdrSrv_.Reset();
     width_ = height_ = 0;
     D3D11_TEXTURE2D_DESC td{};
     td.Width = width;
@@ -933,7 +945,7 @@ bool Renderer::Resize(uint32_t width, uint32_t height) {
     td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;  // シェーダーリソース: Direct2D が描く
     if (FAILED(device_->CreateTexture2D(&td, nullptr, &picture_))) return false;
     ID3D11Texture2D* target = picture_.Get();
-    samples_ = shared_->samples;
+    samples_ = msaa_ ? shared_->samples : 1;
     if (samples_ > 1) {
         td.SampleDesc.Count = samples_;
         td.BindFlags = D3D11_BIND_RENDER_TARGET;
@@ -941,6 +953,17 @@ bool Renderer::Resize(uint32_t width, uint32_t height) {
         target = multisample_.Get();
     }
     if (FAILED(device_->CreateRenderTargetView(target, nullptr, &rtv_))) return false;
+    // 場面を描く HDR の絵 (線形の光。仕上げが読む)。
+    {
+        D3D11_TEXTURE2D_DESC hd = td;
+        hd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        hd.SampleDesc.Count = samples_;
+        hd.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device_->CreateTexture2D(&hd, nullptr, &hdr_)) || FAILED(device_->CreateRenderTargetView(hdr_.Get(), nullptr, &hdrRtv_)) ||
+            FAILED(device_->CreateShaderResourceView(hdr_.Get(), nullptr, &hdrSrv_))) {
+            return false;
+        }
+    }
     // 深度: typeless にして、シェーダーからも読めるようにする (パーティクルは描かれたものと衝突する)。
     td.Format = DXGI_FORMAT_R24G8_TYPELESS;
     td.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
@@ -1213,12 +1236,18 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
 }
 
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
+    // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
+    if (const bool msaa = !frame.post || frame.post->msaa; msaa != msaa_) {
+        msaa_ = msaa;
+        picture_.Reset();
+    }
     if (!Ready() || frame.width == 0 || frame.height == 0 || !Resize(frame.width, frame.height)) return nullptr;
     RM_PROFILE("3D の描画", profile::Category::Draw);
     // パスごとの時間 (CPU と GPU)。
     static const uint32_t kPrepare = profile::Intern("準備 (見える物・並べ替え・送る)"), kDeform = profile::Intern("頂点を動かす (Compute)"),
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
-                          kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kLines = profile::Intern("線 ・ 仕上げ");
+                          kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
+                          kLines = profile::Intern("線");
     std::optional<platform::PassScope> pass;
     pass.emplace(kPrepare);
     Shared& s = *shared_;
@@ -1713,7 +1742,9 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetSamplers(1, 2, samplers);
         terrainBound = true;
     };
-    auto run = [&](size_t first, size_t end, bool painted, ID3D11VertexShader* plainVs, ID3D11VertexShader* skinnedVs, ID3D11VertexShader* deformedVs) {
+    // solidOnly: 不透明の材質のものだけ (AO の深度。穴の開く材質・透ける材質は描かない)。
+    auto run = [&](size_t first, size_t end, bool painted, ID3D11VertexShader* plainVs, ID3D11VertexShader* skinnedVs, ID3D11VertexShader* deformedVs,
+                   bool solidOnly = false) {
         const DrawMaterial* pictures = nullptr;
         bool any = false;
         const TerrainLook* terrainNow = nullptr;
@@ -1721,6 +1752,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         for (size_t k = first; k < end; ++k) {
             const Cmd& cmd = cmds_[k];
             if (painted && cmd.terrain && !terrainPs) continue;  // (塗り分けのシェーダーが作れない: 描かない)
+            if (solidOnly && !cmd.terrain && cmd.material && cmd.material->alpha != AlphaMode::Opaque) continue;
             const bool vsSkin = cmd.mesh->skinned && !csSkinning;  // (Compute Shader で掛けた物: 動かした頂点を読むだけ)
             ID3D11VertexShader* vs = !cmd.mesh->skinned ? plainVs : vsSkin ? skinnedVs : deformedVs;
             if (vs != vsNow) {
@@ -1817,13 +1849,48 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     for (const Holds& h : holds) (*h.of)[h.tile] = h.value;
     ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
 
+    // 1-2. AO (仕上げの「すき間の影」。AmbientOcclusion.h): 不透明な物の深度だけを先に 1 サンプルの絵へ描き、半分の大きさの
+    // AO を作る。モデルと地形のシェーダーが t9 で読み、環境光にだけ掛ける。
+    ID3D11ShaderResourceView* aoView = nullptr;
+    if (f.post && f.post->ao && f.post->aoIntensity > 0 && opaqueEnd > opaqueFirst) {
+        pass.emplace(kAo);
+        std::string why;
+        if (ao_.BeginDepth(device_.Get(), ctx, f.width, f.height, &why)) {
+            ctx->RSSetState(s.raster.Get());
+            ctx->OMSetDepthStencilState(s.depth.Get(), 0);
+            ctx->PSSetShader(nullptr, nullptr, 0);  // 深度だけ
+            run(opaqueFirst, opaqueEnd, false, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get(), true);
+            AmbientOcclusion::Input ai;
+            ai.projection = f.projection;
+            ai.radius = f.post->aoRadius;
+            ai.intensity = f.post->aoIntensity;
+            aoView = ao_.Compute(device_.Get(), ctx, ai, &why);
+        }
+        if (!aoView && !aoWarned_) {
+            log::Warn("AO (すき間の影) を作れません (AO なしで描きます): {}", why);
+            aoWarned_ = true;
+        }
+        // (こちらのものを戻す: AO は入力レイアウト・PS の b0 を変えた)
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->PSSetConstantBuffers(0, 3, cbs);
+        if (aoView) {
+            fc.ao[0] = 1;
+            fc.ao[1] = static_cast<float>(ao_.AoWidth());
+            fc.ao[2] = static_cast<float>(ao_.AoHeight());
+            ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
+        }
+    }
+
     // 2. 絵。
     pass.emplace(kSky);
-    ID3D11RenderTargetView* rtv = rtv_.Get();
+    // 場面は HDR の絵に、線形の光で (仕上げが 8 ビットの rtv_ にする)。
+    ID3D11RenderTargetView* rtv = hdrRtv_.Get();
     ctx->OMSetRenderTargets(1, &rtv, dsv_.Get());
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(f.width), static_cast<float>(f.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
-    const float clear[4] = {f.clear.r, f.clear.g, f.clear.b, f.clear.a};  // a < 1: 何かの上に重ねる絵 (サムネイル)
+    // (クリア色は画面の色: 線形の光にする。a < 1: 何かの上に重ねる絵 - サムネイル)
+    const float clear[4] = {ScreenToLinear(f.clear.r), ScreenToLinear(f.clear.g), ScreenToLinear(f.clear.b), f.clear.a};
     ctx->ClearRenderTargetView(rtv, clear);
     ctx->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
     ctx->RSSetState(s.raster.Get());
@@ -1898,6 +1965,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetConstantBuffers(5, 2, extraCbs);
     ID3D11ShaderResourceView* surfaceSrv = f.surface ? f.surface->texture : nullptr;
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
+    ctx->PSSetShaderResources(9, 1, &aoView);  // (無い: 外す。frame の ao.x が 0)
     ctx->PSSetShader(meshPs, nullptr, 0);
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
@@ -1907,7 +1975,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         for (const ExtraDraw& draw : f.solids) {
             if (draw) draw(ec);
         }
-        ctx->OMSetRenderTargets(1, rtv_.GetAddressOf(), dsv_.Get());
+        ctx->OMSetRenderTargets(1, hdrRtv_.GetAddressOf(), dsv_.Get());
         ctx->OMSetBlendState(s.blend.Get(), factor, 0xFFFFFFFF);
         ctx->OMSetDepthStencilState(s.depth.Get(), 0);
         ctx->RSSetState(s.raster.Get());
@@ -1925,6 +1993,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetShaderResources(6, 1, &thingsView);
         ctx->VSSetShaderResources(10, 1, &bonesView);
         ctx->VSSetShaderResources(11, 1, &deformedView);
+        ctx->PSSetShaderResources(9, 1, &aoView);
         ctx->PSSetShader(meshPs, nullptr, 0);
         bound = nullptr;
     }
@@ -1937,27 +2006,6 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         run(opaqueEnd, floorEnd, false, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
         ctx->RSSetState(s.raster.Get());
         ctx->OMSetDepthStencilState(s.depth.Get(), 0);
-    }
-
-    // 線 (塗ったものの後: グリッドは透けていて、深度テストは、その後ろにあるものに隠す)。
-    if (!f.lines.empty() && LineCapacity(f.lines.size())) {
-        D3D11_MAPPED_SUBRESOURCE map{};
-        if (SUCCEEDED(ctx->Map(lineVb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
-            std::memcpy(map.pData, f.lines.data(), f.lines.size() * sizeof(LineVertex));
-            ctx->Unmap(lineVb_.Get(), 0);
-            ctx->IASetInputLayout(s.lineLayout.Get());
-            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
-            const UINT stride = sizeof(LineVertex), offset = 0;
-            ID3D11Buffer* vb = lineVb_.Get();
-            ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
-            bound = nullptr;
-            ctx->VSSetShader(s.lineVs.Get(), nullptr, 0);
-            ctx->PSSetShader(s.linePs.Get(), nullptr, 0);
-            // (深度テストはするが書かない: 深度を読むもの - 衝突するパーティクル - にはグリッドが見えない)
-            ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
-            ctx->Draw(static_cast<UINT>(f.lines.size() & ~size_t{1}), 0);
-            ctx->OMSetDepthStencilState(s.depth.Get(), 0);
-        }
     }
 
     // 3. 透けるもの: ほかのすべての上に、深度は書かない (ほかの透けるパーツの後ろにあるものも、
@@ -1979,7 +2027,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         for (const ExtraDraw& draw : f.extras) {
             if (draw) draw(ec);
         }
-        ctx->OMSetRenderTargets(1, rtv_.GetAddressOf(), dsv_.Get());
+        ctx->OMSetRenderTargets(1, hdrRtv_.GetAddressOf(), dsv_.Get());
         ctx->OMSetBlendState(s.blend.Get(), factor, 0xFFFFFFFF);
         ctx->OMSetDepthStencilState(s.depth.Get(), 0);
         ctx->RSSetState(s.raster.Get());
@@ -1989,8 +2037,64 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         bound = nullptr;
     }
 
+    // 4. 仕上げ (PostEffects.h): HDR の絵 -> 8 ビットの rtv_ (同じサンプル数)。シェーダーが読むので、HDR の絵を描き先から外す。
+    pass.emplace(kPost);
+    {
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(0, 8, noSrvs);  // (仕上げの読む口と重なる、場面の絵たち)
+        PostEffects::Input in;
+        in.hdr = hdr_.Get();
+        in.hdrView = hdrSrv_.Get();
+        in.samples = samples_;
+        in.width = f.width;
+        in.height = f.height;
+        in.target = rtv_.Get();
+        in.settings = f.post;
+        in.dt = f.dt;
+        in.depthView = depthSrv_.Get();
+        in.projection = f.projection;
+        in.view = f.view;
+        std::string why;
+        if (!post_.Run(device_.Get(), ctx, in, &why)) {
+            if (!postWarned_) log::Error("絵の仕上げができません (絵は黒くなります): {}", why);
+            postWarned_ = true;
+            const float black[4] = {0, 0, 0, 1};
+            ctx->ClearRenderTargetView(rtv_.Get(), black);
+        }
+        // 線のために、こちらのものを戻す。
+        ctx->OMSetRenderTargets(1, rtv_.GetAddressOf(), dsv_.Get());
+        ctx->RSSetViewports(1, &vp);
+        ctx->OMSetBlendState(s.blend.Get(), factor, 0xFFFFFFFF);
+        ctx->OMSetDepthStencilState(s.depth.Get(), 0);
+        ctx->RSSetState(s.raster.Get());
+        ctx->PSSetConstantBuffers(0, 3, cbs);
+        bound = nullptr;
+    }
+
     pass.emplace(kLines);
-    // 4. デバッグ線をすべての上に: 何も隠していない部分はそのまま、隠れた部分は薄く (同じ線をもう
+    // 5. 線は仕上げの後に、画面の色のまま (グリッドやギズモがにじんだり色が変わったりしない)。深度テストは場面の深度で。
+    // グリッドなどの線 (透けていて、深度テストは、その後ろにあるものに隠す)。
+    if (!f.lines.empty() && LineCapacity(f.lines.size())) {
+        D3D11_MAPPED_SUBRESOURCE map{};
+        if (SUCCEEDED(ctx->Map(lineVb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
+            std::memcpy(map.pData, f.lines.data(), f.lines.size() * sizeof(LineVertex));
+            ctx->Unmap(lineVb_.Get(), 0);
+            ctx->IASetInputLayout(s.lineLayout.Get());
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            const UINT stride = sizeof(LineVertex), offset = 0;
+            ID3D11Buffer* vb = lineVb_.Get();
+            ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+            bound = nullptr;
+            ctx->VSSetShader(s.lineVs.Get(), nullptr, 0);
+            ctx->PSSetShader(s.linePs.Get(), nullptr, 0);
+            // (深度テストはするが書かない: 深度を読むもの - 衝突するパーティクル - にはグリッドが見えない)
+            ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
+            ctx->Draw(static_cast<UINT>(f.lines.size() & ~size_t{1}), 0);
+            ctx->OMSetDepthStencilState(s.depth.Get(), 0);
+        }
+    }
+
+    // デバッグ線をすべての上に: 何も隠していない部分はそのまま、隠れた部分は薄く (同じ線をもう
     // 一度、4 分の 1 の強さで、深度テストが手前に何かあると言う所に)。
     if (const size_t n = f.debugLines.size() & ~size_t{1}; n > 0 && LineCapacity(n * 2)) {
         D3D11_MAPPED_SUBRESOURCE map{};
@@ -2023,7 +2127,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // こちらのものは何も結んだまま残らない (次に Direct2D が絵を描く)。
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ctx->PSSetShaderResources(0, 8, noSrvs);
-    ctx->PSSetShaderResources(8, 1, noSrvs);
+    ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
     ctx->PSSetShaderResources(10, 1, noSrvs);
     if (terrainBound) {
         const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
