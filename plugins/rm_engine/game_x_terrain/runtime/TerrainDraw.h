@@ -10,6 +10,13 @@
 // 塗り分け (段階 4): 区画ごとの MeshDraw に塗り分けの見た目 (space3d::TerrainLook: 層ごとのマテリアルと繰り返しの大きさ・
 // 重みの絵) を付ける。重みの絵は地形全体で 1 組 (terrain::PackWeights)。版の変わった区画は、その区画が持つ点の四角だけを
 // GPU に書き直す (GpuWeights::Write -> 次の Render の UpdateSubresource の箱)。層の並びが変わったら全部作り直す。
+// 草木 (段階 6): 地形の草木の種類 (.rmfoliage) ごと・区画ごとに、生やす場所 (terrain::ScatterChunk) を作って覚える (区画の
+// まわり 3 x 3 の版・種類の中身・草の濃さが変わったら作り直す。エディターは区画のメッシュと同じ 2 ms の中で)。カメラから区画の
+// 箱までが部品の「木 / 草を描く距離」より近い区画だけ。遠い区画は先頭から一部だけ (terrain::FarCount)。
+//   木   1 本ずつ MeshDraw (同じモデルの木はレンダラーが 1 回のインスタンス描画にまとめる。影を落とす・天候の形にも入る)
+//   草   区画ごとに置き場所を GPU に 1 回だけ置き (space3d::GpuPlaces)、草の束 (BundleDraw) で描く (影なし)
+// 形はモデル (WorldMeshesFrame::model) か、板のマテリアルを 2 枚十字に組んだ板 (幅・高さごとに 1 つ GPU に上げる。材質が不透明
+// なら切り抜きにする)。モデルがまだ読めていない間は描かない (エディター: 10 秒まで描き直しを頼む)。
 
 #include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 

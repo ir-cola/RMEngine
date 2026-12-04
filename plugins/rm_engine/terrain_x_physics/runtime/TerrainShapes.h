@@ -10,13 +10,19 @@
 //   材質       マスの材質の番号 = そのマスの一番濃い層の場所 (terrain::DominantLayer。0..7)。光線の RayHit::material で
 //              当たった所の層が分かる (足音)。塗っていない区画も全部 0 で持つ (材質の無い格子の光線は -1 になるため)
 //   版         区画とその東・北・北東の区画の版と、層の並びを混ぜた物 (ChunkGridVersion)。変わった区画だけ物理が作り直す
+//   木 (段階 6) 区画ごとにもう 1 つの物体: 「当たり」がオンの木の種類 (.rmfoliage) の、その区画の木 (濃さで生やした物も
+//              1 本ずつ置いた物も。描くのと同じ terrain::ScatterChunk) の幹のカプセル。根元から高さ (幹の高さ x 大きさ)・
+//              半径 (幹の半径 x 大きさ)。区画のまわり 3 x 3 の版と種類の中身が変わったら作り直す
 // 純粋 (Jolt を知らない) - tests/TestTerrainPhysics.cpp。
 
 #include "rm_engine/physics/runtime/StaticShapes.h"
+#include "rm_engine/terrain/runtime/Foliage.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <utility>
 
 namespace rm::terrain_x_physics {
 
@@ -28,6 +34,10 @@ physics::StaticGeometry ChunkGeometry(const terrain::TerrainData& t, int cx, int
 uint64_t ChunkGridVersion(const terrain::TerrainData& t, int cx, int cz);
 // 物理の口の鍵 (区画の番号)。
 uint64_t ChunkKey(int cx, int cz);
+// 区画 (cx, cz) の木の幹のカプセル。`kinds`: 地形の草木の種類の番号と中身 (当たりの無い種類・草は飛ばす)。
+physics::StaticGeometry ChunkTrees(const terrain::TerrainData& t, int cx, int cz, std::span<const std::pair<int, terrain::FoliageFile>> kinds);
+// 木の物体の鍵 (区画の高さの格子の鍵と重ならない)。
+uint64_t TreesKey(int cx, int cz);
 
 // 物理のワールド (Play のコピー) ごとに 1 つ: シーンの地形の区画の形 (版の変わった区画だけ作り直して覚えておく)。
 std::unique_ptr<physics::StaticShapeSource> CreateTerrainShapes();

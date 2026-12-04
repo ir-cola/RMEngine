@@ -34,6 +34,16 @@ struct TerrainSize {
     float low = -100.f, high = 400.f;
 };
 
+// 1 本ずつ置いた草木 (段階 6。Foliage.h)。場所は地形の角から (m)。その場所 (x / マス, z / マス を切り捨てた点) を持つ
+// 区画が持つ。
+struct Plant {
+    int id = 1;         // 種類の番号 (TerrainFoliage::id)
+    float x = 0, z = 0;
+    float yaw = 0;      // Y の回りの向き (ラジアン)
+    float scale = 1;    // 種類の大きさに掛ける
+    bool operator==(const Plant&) const = default;
+};
+
 // 区画 1 つが持つ点 (OwnedPoints)。
 struct TerrainChunk {
     int x = 0, z = 0;           // 区画の番号
@@ -44,6 +54,11 @@ struct TerrainChunk {
     // weights[p x layers.size() + k]。点の順は heights と同じ)。空: 塗っていない (全部 1 つ目の層)。
     std::vector<int> layers;
     std::vector<uint8_t> weights;
+    // 濃さを塗った草木 (段階 6。Foliage.h): 種類の番号の並びと、点ごとにその数だけの濃さ (0..255。点 p の k 番目は
+    // density[p x foliage.size() + k])。空: 塗っていない。
+    std::vector<int> foliage;
+    std::vector<uint8_t> density;
+    std::vector<Plant> plants;   // 1 本ずつ置いた草木
     uint64_t version = 0;        // NextChunkVersion: 中身が変わると新しい番号
 
     bool Hole(int i, int j) const { return !holes.empty() && holes[static_cast<size_t>(j * width + i)] != 0; }
@@ -55,6 +70,7 @@ uint64_t NextChunkVersion();
 struct TerrainData {
     TerrainSize size;
     std::vector<TerrainLayer> layers;
+    std::vector<TerrainFoliage> foliage;  // 使う草木の種類 (段階 6)
     std::vector<std::shared_ptr<const TerrainChunk>> chunks;  // z x chunksX + x の順
 
     int PointsX() const { return size.chunksX * kChunkCells + 1; }
@@ -72,6 +88,10 @@ struct TerrainData {
     int FirstLayerId() const { return layers.empty() ? 0 : layers.front().id; }
     // 層の番号 -> layers の中の場所 (無い: -1)。
     int LayerIndex(int id) const;
+    // 草木の種類の番号 -> foliage の中の場所 (無い: -1)。
+    int FoliageIndex(int id) const;
+    // 地形の中の (x, z) (m) の点を持つ区画の番号 (chunks の中。外: 一番近い端の区画)。
+    int ChunkAt(float x, float z) const;
 };
 
 // 点の持ち主の区画を探す (OwnedPoints の決まり: 端の 1 列は端の区画)。
@@ -93,8 +113,8 @@ TerrainFile EncodeTerrain(const TerrainData& data);
 // (ゲーム制作 × 地形の TerrainStore) が使う。
 TerrainChunkFile EncodeChunk(const TerrainData& data, const TerrainChunk& chunk);
 
-// 区画 1 つの中身を詰めたバイト列 (Undo が持つ「前と後」: 16 ビットの高さ、穴があればその後に点ごとに 1 バイト、塗って
-// あればその後に 層の数 (1 バイト)・層の番号 (4 バイトずつ)・重み (点ごとに層の数だけ))。
+// 区画 1 つの中身を詰めたバイト列 (Undo が持つ「前と後」。キー付きのチャンク: base/ByteChunks.h。HGHT 16 ビットの高さ・
+// HOLE 穴 (点ごとに 1 バイト)・SPLT 塗った層 (数・番号・重み)・FOLI 草木の濃さ (数・番号・濃さ)・PLNT 1 本ずつの草木)。
 std::string PackChunk(const TerrainChunk& chunk, const TerrainSize& size);
 // その逆。区画 (cx, cz) の大きさ (OwnedPoints) と合わない: null。版は新しい番号。
 std::shared_ptr<TerrainChunk> UnpackChunk(std::string_view bytes, const TerrainSize& size, int cx, int cz);

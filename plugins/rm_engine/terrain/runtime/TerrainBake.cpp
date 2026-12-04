@@ -2,6 +2,7 @@
 
 #include "base/ByteChunks.h"
 #include "core/paint/Runs.h"
+#include "rm_engine/terrain/runtime/Foliage.h"
 #include "rm_engine/terrain/runtime/Splat.h"
 
 #include <algorithm>
@@ -70,6 +71,51 @@ std::string WriteBakedTerrain(const TerrainData& data) {
                 o.Put<uint32_t>(static_cast<uint32_t>(c->layers.size()));
                 for (const int id : c->layers) o.Put<int32_t>(id);
                 o.Str(std::string_view(reinterpret_cast<const char*>(c->weights.data()), c->weights.size()));
+            }
+        });
+    }
+    if (!data.foliage.empty()) {
+        o.Chunk("FOLK", [&] {
+            o.Put<uint32_t>(static_cast<uint32_t>(data.foliage.size()));
+            for (const TerrainFoliage& f : data.foliage) {
+                o.Put<int32_t>(f.id);
+                o.Str(f.kind.guid);
+            }
+        });
+    }
+    uint32_t dense = 0, planted = 0;
+    for (const auto& c : data.chunks) {
+        dense += c->foliage.empty() ? 0u : 1u;
+        planted += c->plants.empty() ? 0u : 1u;
+    }
+    if (dense > 0) {
+        o.Chunk("DENS", [&] {
+            o.Put<uint32_t>(dense);
+            for (const auto& c : data.chunks) {
+                if (c->foliage.empty()) continue;
+                o.Put<uint32_t>(static_cast<uint32_t>(c->x));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->z));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->foliage.size()));
+                for (const int id : c->foliage) o.Put<int32_t>(id);
+                o.Str(std::string_view(reinterpret_cast<const char*>(c->density.data()), c->density.size()));
+            }
+        });
+    }
+    if (planted > 0) {
+        o.Chunk("PLNT", [&] {
+            o.Put<uint32_t>(planted);
+            for (const auto& c : data.chunks) {
+                if (c->plants.empty()) continue;
+                o.Put<uint32_t>(static_cast<uint32_t>(c->x));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->z));
+                o.Put<uint32_t>(static_cast<uint32_t>(c->plants.size()));
+                for (const Plant& p : c->plants) {
+                    o.Put<int32_t>(p.id);
+                    o.Put<float>(p.x);
+                    o.Put<float>(p.z);
+                    o.Put<float>(p.yaw);
+                    o.Put<float>(p.scale);
+                }
             }
         });
     }
@@ -186,6 +232,53 @@ std::optional<TerrainData> ReadBakedTerrain(std::string_view bytes, std::string*
                 if (!c.Str(weights) || weights.size() != chunk->heights.size() * count) return fail(std::format("焼いた地形の区画 ({}, {}) の重みの数が合いません", x, z));
                 chunk->weights.assign(weights.begin(), weights.end());
                 TidyWeights(*chunk, t.FirstLayerId());
+                chunk->version = NextChunkVersion();
+                slot = std::move(chunk);
+            }
+        } else if (tag == "FOLK") {  // 草木の種類 (段階 6)
+            uint32_t n = 0;
+            if (!c.Count(n, 8) || n > static_cast<uint32_t>(kMaxFoliage)) return fail("焼いた地形の FOLK が壊れています");
+            for (uint32_t k = 0; k < n; ++k) {
+                TerrainFoliage f;
+                int32_t id = 0;
+                if (!(c.Get(id) && c.Str(f.kind.guid))) return fail("焼いた地形の FOLK が壊れています");
+                f.id = id;
+                t.foliage.push_back(std::move(f));
+            }
+        } else if (tag == "DENS" || tag == "PLNT") {  // 草木の濃さ・1 本ずつの草木 (段階 6)
+            if (!heights) return fail(std::format("焼いた地形の {} が HGHT より前にあります", tag));
+            uint32_t n = 0;
+            if (!c.Count(n, 12)) return fail(std::format("焼いた地形の {} が壊れています", tag));
+            for (uint32_t k = 0; k < n; ++k) {
+                uint32_t x = 0, z = 0, count = 0;
+                if (!(c.Get(x) && c.Get(z) && c.Get(count))) return fail(std::format("焼いた地形の {} が壊れています", tag));
+                if (x >= static_cast<uint32_t>(t.size.chunksX) || z >= static_cast<uint32_t>(t.size.chunksZ)) return fail("焼いた地形の草木の区画が地形の外にあります");
+                auto& slot = t.chunks[static_cast<size_t>(z * static_cast<uint32_t>(t.size.chunksX) + x)];
+                if (!slot) return fail("焼いた地形の草木の区画に高さがありません");
+                auto chunk = std::make_shared<TerrainChunk>(*slot);
+                if (tag == "DENS") {
+                    if (count == 0 || count > static_cast<uint32_t>(kMaxFoliage)) return fail("焼いた地形の DENS が壊れています");
+                    chunk->foliage.clear();
+                    for (uint32_t i = 0; i < count; ++i) {
+                        int32_t id = 0;
+                        if (!c.Get(id)) return fail("焼いた地形の DENS が壊れています");
+                        chunk->foliage.push_back(id);
+                    }
+                    std::string density;
+                    if (!c.Str(density) || density.size() != chunk->heights.size() * count) return fail(std::format("焼いた地形の区画 ({}, {}) の草木の濃さの数が合いません", x, z));
+                    chunk->density.assign(density.begin(), density.end());
+                    TidyFoliage(*chunk);
+                } else {
+                    if (static_cast<uint64_t>(count) * 20 > c.Rest().size()) return fail("焼いた地形の PLNT が壊れています");
+                    chunk->plants.clear();
+                    for (uint32_t i = 0; i < count; ++i) {
+                        Plant p;
+                        int32_t id = 0;
+                        if (!(c.Get(id) && c.Get(p.x) && c.Get(p.z) && c.Get(p.yaw) && c.Get(p.scale))) return fail("焼いた地形の PLNT が壊れています");
+                        p.id = id;
+                        chunk->plants.push_back(p);
+                    }
+                }
                 chunk->version = NextChunkVersion();
                 slot = std::move(chunk);
             }

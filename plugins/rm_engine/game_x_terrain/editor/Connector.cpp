@@ -16,6 +16,7 @@
 #include "rm_engine/game_x_terrain/editor/TerrainTab.h"
 #include "rm_engine/game_x_terrain/editor/TerrainTool.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
+#include "rm_engine/terrain/runtime/Foliage.h"
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
@@ -108,6 +109,18 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .fresh = &NewTerrainBytes,
     };
     registry.Contribute(editor::kAssetFileTypePoint, kFile);
+    // 「作成 ▸ 草木の種類」とインスペクター (段階 6: 地形の「草木」が指す)。
+    static const editor::AssetFileType kFoliage{
+        .extension = terrain::kFoliageExtension,
+        .kind = terrain::kFoliageKind,
+        .type = &reflect::TypeOf<terrain::FoliageFile>,
+        .label = TrKey(L"草木の種類"),
+        .newName = TrKey(L"新しい草木"),
+        .folder = "Foliage",
+        .note = TrKey(L"地形の「草木」に入れると、「地形」タブの「草木」「1 本ずつ」で地面に生やせます"),
+        .fresh = &NewFoliageBytes,
+    };
+    registry.Contribute(editor::kAssetFileTypePoint, kFoliage);
     // 書き出したゲームには焼いた形で入れる。
     static const game_production::ExportBaker kBaker{&BakeTerrain};
     registry.Contribute(game_production::kExportBakePoint, kBaker);

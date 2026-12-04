@@ -10,6 +10,10 @@
 //                                  ランレングスと、塗った層 (layers: 層の番号の並び) と点ごとの重み (weights: 点ごとに
 //                                  layers の数だけの 8 ビット。点の順は heights と同じ。合計 255) の base64。塗っていない
 //                                  区画は layers が空 (全部 1 つ目の層)。インスペクターに出さない
+//   草木 foliage                   使う草木の種類 (番号と .rmfoliage。段階 6)。区画は、濃さを塗った種類の番号 (foliage) と
+//                                  点ごとの濃さ (density: 点ごとに foliage の数だけの 8 ビット。0 = 無し、255 = 一番濃い) の
+//                                  base64 と、1 本ずつ置いた草木 (plants: 種類の番号・地形の角からの x, z (m)・向き・大きさ。
+//                                  その場所の点を持つ区画が持つ) を持つ
 //
 // 同じ点を 2 つの区画に持たない (憲法 2): 点の数は 1 辺 区画の数 x 64 + 1。区画 (i, j) は点 i x 64 〜 i x 64 + 63 を
 // 持ち、一番東 (+X) と北 (+Z) の端の 1 列は、端の区画が 1 列多く持つ (OwnedPoints)。
@@ -32,6 +36,7 @@ inline constexpr int kChunkCells = 64;          // 区画 1 つの 1 辺のマ�
 inline constexpr int kMaxCellsPerSide = 2048;  // 地形の 1 辺のマスの上限 (ファイルの上限 256 MB に余裕を残す)
 inline constexpr int kMaxChunksPerSide = kMaxCellsPerSide / kChunkCells;
 inline constexpr int kMaxLayers = 8;
+inline constexpr int kMaxFoliage = 32;  // 草木の種類の上限 (1 つの地形の中)
 inline constexpr float kMinCell = 0.1f, kMaxCell = 8.f;
 
 RM_STRUCT(Label="地形の層")
@@ -44,6 +49,24 @@ struct TerrainLayer {
     float tile = 4.f;
     RM_PROPERTY(Edit, Label="エリアの名前", Tooltip="ナビ (歩ける所の地図) が使う名前 (水・溶岩 など)。空: ふつうの地面")
     std::string area;
+};
+
+// 地形が使う草木の種類 (段階 6)。種類の中身は別のアセット .rmfoliage (Foliage.h: いくつもの地形で使い回す)。
+RM_STRUCT(Label="地形の草木")
+struct TerrainFoliage {
+    RM_PROPERTY() int id = 1;  // 種類の番号 (並べ替えても消しても、ほかの種類の番号は変わらない。画面では変えない)
+    RM_PROPERTY(Edit, Label="種類", Tooltip="草木の種類 (.rmfoliage)。形・モデル・大きさ・当たりはそのアセットで", AssetKind=".rmfoliage")
+    AssetRef kind;
+};
+
+// 1 本ずつ置いた草木 (ファイルの形。段階 6)。
+RM_STRUCT()
+struct TerrainPlantFile {
+    RM_PROPERTY() int id = 1;        // 種類の番号 (TerrainFoliage::id)
+    RM_PROPERTY() float x = 0;       // 地形の角から (m)
+    RM_PROPERTY() float z = 0;
+    RM_PROPERTY() float yaw = 0;     // Y の回りの向き (ラジアン)
+    RM_PROPERTY() float scale = 1;   // 大きさ (種類の大きさに掛ける)
 };
 
 // 区画 1 つ (ファイルの形)。
@@ -59,6 +82,10 @@ struct TerrainChunkFile {
     // (全部 1 つ目の層。段階 4 から。前の版のファイルには無い)。
     RM_PROPERTY() std::vector<int> layers;
     RM_PROPERTY() std::string weights;
+    // 濃さを塗った草木の番号 (TerrainFoliage::id) と、点ごとにその数だけの濃さ (8 ビット) の base64。空: 塗っていない (段階 6)。
+    RM_PROPERTY() std::vector<int> foliage;
+    RM_PROPERTY() std::string density;
+    RM_PROPERTY() std::vector<TerrainPlantFile> plants;  // 1 本ずつ置いた草木 (段階 6)
 };
 
 RM_STRUCT(Label="地形")
@@ -72,6 +99,8 @@ struct TerrainFile {
     RM_PROPERTY(ReadOnly, Label="高さの上 (m)", Tooltip="一番高くできる高さ") float high = 400.f;
     RM_PROPERTY(Edit, Label="層", Tooltip="地面の見た目 (マテリアルと繰り返しの大きさ)。8 つまで。塗り分けは「地形」タブの「塗る」で")
     std::vector<TerrainLayer> layers;
+    RM_PROPERTY(Edit, Label="草木", Tooltip="使う草木の種類 (.rmfoliage)。32 まで。塗る・置くのは「地形」タブの「草木」と「1 本ずつ」で")
+    std::vector<TerrainFoliage> foliage;
     RM_PROPERTY() std::vector<TerrainChunkFile> chunks;
 };
 

@@ -549,7 +549,7 @@ RM_TEST(Terrain_PackedChunksRoundTrip) {
     for (size_t i = 0; i < t.chunks.size(); ++i) {
         const TerrainChunk& c = *t.chunks[i];
         const std::string bytes = PackChunk(c, t.size);
-        CHECK(bytes.size() == c.heights.size() * (c.holes.empty() ? 2 : 3));
+        CHECK(bytes.size() >= c.heights.size() * (c.holes.empty() ? 2 : 3));  // (キー付きのチャンク: 高さ 2 バイト・穴 1 バイト + 見出し)
         const auto back = UnpackChunk(bytes, t.size, c.x, c.z);
         CHECK(back && back->heights == c.heights && back->holes == c.holes && back->version != c.version);
     }

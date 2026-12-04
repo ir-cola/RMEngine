@@ -107,6 +107,29 @@ MeshOut MeshVS(MeshIn i) {
     return o;
 }
 
+// 草の束 (Renderer3D.h の BundleDraw)。束ごとの数 (b7: x 物、y 材質) と、置き場所の列 (t12: 1 つ = float4 2 つ。
+// xyz 場所、w Y の回りの向き / x 大きさ)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
+// (DRAW のスロットは読まない)
+cbuffer Bundle : register(b7) { uint4 bundleDraw; };
+Buffer<float4> places : register(t12);
+MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
+    LoadPlace(bundleDraw.x);
+    const float4 a = places.Load(iid * 2), b = places.Load(iid * 2 + 1);
+    float s, c;
+    sincos(a.w, s, c);
+    const float3 p = i.pos * b.x;
+    const float3 placed = float3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + a.xyz;
+    const float3 n = float3(c * i.nrm.x + s * i.nrm.z, i.nrm.y, -s * i.nrm.x + c * i.nrm.z);
+    MeshOut o;
+    float4 w = mul(world, float4(placed, 1));
+    o.pos = mul(viewProj, w);
+    o.nrm = mul(normalWorld, n);
+    o.wpos = w.xyz;
+    o.uv = i.uv;
+    o.draw = bundleDraw.xy;
+    return o;
+}
+
 // GPU スキニング (骨のあるメッシュ: Renderer3D.h の MeshDraw::bones)。骨の行列はフレームの全部の
 // 描画の分を 1 回書く (Renderer3D.cpp の bones_)。1 本 = float4 3 つ (BoneMatrix: 3x4 の行。
 // dot(行, float4(p, 1)))。頂点の骨とウェイトは 2 本目の頂点バッファ (スロット 2: R16G16B16A16_UINT と

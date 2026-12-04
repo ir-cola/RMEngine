@@ -11,7 +11,12 @@
 //         holes と同じ)。HGHT の後
 //   SPLT  (塗った区画だけ。段階 4) 区画の数 u32、区画ごとに x、z、層の数 (u32)、層の番号 (i32 ずつ) と重みのバイト列
 //         (Str: 点ごとに層の数だけ。.rmterrain の weights と同じ並び)。HGHT の後
-// まだ無いもの (後の段階): GRAS (草)・TREE (木)。
+//   FOLK  (草木の種類のある地形だけ。段階 6) 種類の数 u32、種類ごとに id (i32)・.rmfoliage のアセット ID
+//   DENS  (草木の濃さを塗った区画だけ) 区画の数 u32、区画ごとに x、z、種類の数 (u32)、種類の番号 (i32 ずつ) と濃さのバイト列
+//         (Str: 点ごとに種類の数だけ。.rmterrain の density と同じ並び)。HGHT の後
+//   PLNT  (1 本ずつの草木のある区画だけ) 区画の数 u32、区画ごとに x、z、本数 (u32)、1 本ずつ id (i32)・x・z・yaw・scale
+//         (float)。HGHT の後
+// 前の版のゲームは FOLK・DENS・PLNT を知らないタグとして飛ばす (草木なしで描く)。
 
 #include "rm_engine/terrain/runtime/TerrainData.h"
 

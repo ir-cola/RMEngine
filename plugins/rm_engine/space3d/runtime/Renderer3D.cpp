@@ -123,6 +123,34 @@ struct SkyProgram {
     Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
 };
 
+std::shared_ptr<const GpuPlaces> Renderer::UploadPlaces(std::span<const BundlePlace> places, std::string* error) {
+    auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return nullptr;
+    };
+    if (!device_) return fail("3D の描画の準備ができていません");
+    if (places.empty() || places.size() > (1u << 24)) return fail("草の置き場所の数が範囲の外です");
+    static_assert(sizeof(BundlePlace) == 32);
+    auto out = std::make_shared<GpuPlaces>();
+    out->count = static_cast<uint32_t>(places.size());
+    out->madeBy = id_;
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth = static_cast<UINT>(places.size() * sizeof(BundlePlace));
+    bd.Usage = D3D11_USAGE_IMMUTABLE;  // (1 回だけ置く: 変わった区画は新しい列を作る)
+    bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{};
+    init.pSysMem = places.data();
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+    vd.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;  // (置き場所 1 つ = float4 2 つ)
+    vd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    vd.Buffer.FirstElement = 0;
+    vd.Buffer.NumElements = static_cast<UINT>(places.size() * 2);
+    if (FAILED(device_->CreateBuffer(&bd, &init, &out->buffer_)) || FAILED(device_->CreateShaderResourceView(out->buffer_.Get(), &vd, &out->view_))) {
+        return fail("草の置き場所を GPU に作れません");
+    }
+    return out;
+}
+
 struct Renderer::Shared {
     template <class T>
     using Ptr = Microsoft::WRL::ComPtr<T>;
@@ -130,6 +158,7 @@ struct Renderer::Shared {
     Ptr<ID3D11VertexShader> lineVs, meshVs, shadowVs, clearVs;
     Ptr<ID3D11VertexShader> skinnedMeshVs, skinnedShadowVs;  // 骨のあるメッシュ (MeshVS / ShadowVS + スキニング)
     Ptr<ID3D11VertexShader> deformedMeshVs, deformedShadowVs;  // ... Compute Shader で動かした頂点を読む (段階 7)
+    Ptr<ID3D11VertexShader> bundleVs;  // 草の束 (置き場所の列から: RenderFrame::bundles)
     Ptr<ID3D11PixelShader> linePs, meshPs, floorPs, copyPs;
     // プラグインの手が入った MeshPS (RenderFrame::surface) と、地形の塗り分けの TerrainPS (初めて描くときに作る)。入口の名前と
     // そのコードで引く (null: コンパイルできない - 1 回だけ知らせる)。
@@ -225,12 +254,13 @@ std::atomic<uint64_t> g_meshSerial{0};  // GpuMesh::serial: 同じ値は 2 度�
 }  // namespace
 
 bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
-    Ptr<ID3DBlob> lvs, lps, mvs, mps, fps, svs, cvs, cps, kvs, ksvs, dvs, dsvs;
+    Ptr<ID3DBlob> lvs, lps, mvs, mps, fps, svs, cvs, cps, kvs, ksvs, dvs, dsvs, bvs;
     if (!Compile("LineVS", "vs_4_0", lvs, error) || !Compile("LinePS", "ps_4_0", lps, error) || !Compile("MeshVS", "vs_4_0", mvs, error) ||
         !Compile("MeshPS", "ps_4_0", mps, error) || !Compile("FloorPS", "ps_4_0", fps, error) || !Compile("ShadowVS", "vs_4_0", svs, error) ||
         !Compile("ClearVS", "vs_4_0", cvs, error) || !Compile("CopyDepthPS", "ps_4_0", cps, error) ||
         !Compile("SkinnedMeshVS", "vs_4_0", kvs, error) || !Compile("SkinnedShadowVS", "vs_4_0", ksvs, error) ||
-        !Compile("DeformedMeshVS", "vs_4_0", dvs, error) || !Compile("DeformedShadowVS", "vs_4_0", dsvs, error)) {
+        !Compile("DeformedMeshVS", "vs_4_0", dvs, error) || !Compile("DeformedShadowVS", "vs_4_0", dsvs, error) ||
+        !Compile("BundleVS", "vs_4_0", bvs, error)) {
         return false;
     }
     auto fail = [&](const char* what) {
@@ -248,7 +278,8 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
         FAILED(device->CreateVertexShader(kvs->GetBufferPointer(), kvs->GetBufferSize(), nullptr, &skinnedMeshVs)) ||
         FAILED(device->CreateVertexShader(ksvs->GetBufferPointer(), ksvs->GetBufferSize(), nullptr, &skinnedShadowVs)) ||
         FAILED(device->CreateVertexShader(dvs->GetBufferPointer(), dvs->GetBufferSize(), nullptr, &deformedMeshVs)) ||
-        FAILED(device->CreateVertexShader(dsvs->GetBufferPointer(), dsvs->GetBufferSize(), nullptr, &deformedShadowVs))) {
+        FAILED(device->CreateVertexShader(dsvs->GetBufferPointer(), dsvs->GetBufferSize(), nullptr, &deformedShadowVs)) ||
+        FAILED(device->CreateVertexShader(bvs->GetBufferPointer(), bvs->GetBufferSize(), nullptr, &bundleVs))) {
         return fail("シェーダー");
     }
     const D3D11_INPUT_ELEMENT_DESC lineIn[] = {
@@ -496,6 +527,7 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     deformedView_.Reset();
     deformedUav_.Reset();
     deformedCapacity_ = 0;
+    bundleCb_.Reset();
     if (device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0) {
         // ブレンドシェイプとスキニングの Compute Shader (できなければ、形を動かさずに・骨は頂点シェーダーで描く: 止めない)。
         Ptr<ID3DBlob> cs;
@@ -1623,6 +1655,32 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
 
+    // 草の束: カメラに映るものの物と、部品ごとの材質 (フレームの数値)。
+    bundleCmds_.clear();
+    for (const BundleDraw& b : f.bundles) {
+        if (!b.mesh || !b.places || b.places->madeBy != id_ || b.mesh->indexCount == 0) continue;
+        const uint32_t count = std::min(b.count, b.places->count);
+        if (count == 0 || !BoxInFrustum(camera, WorldBounds(b.world, b.min, b.max))) continue;
+        BundleCmd bc{&b, AddThing(b.world, b.color, {0, 0, 0, 0}), static_cast<uint32_t>(things_.size())};
+        for (const MeshPart& part : b.mesh->parts) {
+            DrawMaterial m = part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite;
+            if (m.alpha == AlphaMode::Blend) m.alpha = AlphaMode::Mask;  // (不透明のパスで描く: 切り抜きにする)
+            AddMaterial(m);
+            stats_.triangles += static_cast<size_t>(part.indexCount / 3) * count;
+        }
+        stats_.drawCalls += b.mesh->parts.size();
+        ++stats_.bundles;
+        stats_.bundlePlants += count;
+        bundleCmds_.push_back(bc);
+    }
+    if (!bundleCmds_.empty() && !bundleCb_) {
+        D3D11_BUFFER_DESC cd{};
+        cd.ByteWidth = 16;
+        cd.Usage = D3D11_USAGE_DEFAULT;
+        cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (FAILED(device_->CreateBuffer(&cd, nullptr, &bundleCb_))) bundleCmds_.clear();
+    }
+
     // フレームの数を一度に GPU へ送る。
     if (!UploadFrame(ctx)) return nullptr;
     // 塗り分けの重みの絵: 書き直した四角だけ (UpdateSubresource の箱)。
@@ -1899,6 +1957,37 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
     ctx->PSSetShader(meshPs, nullptr, 0);
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
+    // 草の束: 置き場所の列を頂点シェーダー (BundleVS) が読む。物と材質の場所は束ごとの数 (b7)。
+    if (!bundleCmds_.empty()) {
+        if (terrainBound) {  // (塗り分けの後: ふつうのシェーダーに戻す)
+            ctx->PSSetShader(meshPs, nullptr, 0);
+        }
+        ctx->VSSetShader(s.bundleVs.Get(), nullptr, 0);
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ID3D11Buffer* bcb = bundleCb_.Get();
+        ctx->VSSetConstantBuffers(7, 1, &bcb);
+        for (const BundleCmd& bc : bundleCmds_) {
+            const BundleDraw& b = *bc.draw;
+            ID3D11ShaderResourceView* placesView = b.places->view_.Get();
+            ctx->VSSetShaderResources(12, 1, &placesView);
+            BindMesh(ctx, b.mesh->vertices.Get(), b.mesh->indices.Get(), nullptr);
+            for (size_t k = 0; k < b.mesh->parts.size(); ++k) {
+                const MeshPart& part = b.mesh->parts[k];
+                const uint32_t draw[4] = {bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0};
+                ctx->UpdateSubresource(bcb, 0, nullptr, draw, 0, 0);
+                const DrawMaterial& mat = part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite;
+                auto view = [](const GpuTexture* t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
+                ID3D11ShaderResourceView* views[4] = {view(mat.texture.get()), view(mat.metalRough.get()), view(mat.normal.get()), view(mat.emission.get())};
+                ctx->PSSetShaderResources(1, 4, views);
+                ID3D11SamplerState* sampler = s.samplers[mat.texture ? SamplerIndex(mat.texture->sampling) : 0].Get();
+                ctx->PSSetSamplers(1, 1, &sampler);
+                ctx->DrawIndexedInstanced(part.indexCount, std::min(b.count, b.places->count), part.firstIndex, 0, 0);
+            }
+        }
+        ID3D11ShaderResourceView* none = nullptr;
+        ctx->VSSetShaderResources(12, 1, &none);
+        bound = nullptr;
+    }
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
     // その後、こちらのものをもう一度設定する。
     if (!f.solids.empty()) {

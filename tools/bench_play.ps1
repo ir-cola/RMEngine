@@ -7,7 +7,7 @@
 # -Many N は大きなシーンを測る: シーンの最後の「絵を持つ物」(子の無い MeshRenderer / Sprite) を N 個に増やして格子に並べる
 # -TerrainChunks N は広い地形を測る (地形の見本 game_x_terrain/terrain_3d と一緒に): 見本の .rmterrain を N x N 区画
 #   (区画 1 つ = 64 マス。見本のマスは 2 m なので 16 で 2 km 四方) の、山と谷の起伏 (決まった式) に作り直し、地形の
-#   真ん中を原点に置く
+#   真ん中を原点に置く。見本が草木を持っていれば、草木の濃さも決まった式で塗る (1 つ目の種類 = 林のまとまり、ほか = 一面)
 # Hub の設定 (最近のプロジェクトの一覧) は、終わったら元に戻す (計るためのプロジェクトを残さない)
 param([string]$Template = 'game_x_3d/game_3d', [int]$Frames = 300, [string]$Config = 'Release', [ValidateSet('scene', 'game')][string]$View = 'game', [switch]$Debug, [int]$Many = 0,
     [int]$TerrainChunks = 0)
@@ -42,16 +42,37 @@ public static class RmBenchTerrain {
         }
         return Convert.ToBase64String(b);
     }
+    // 草木の濃さ (点ごとに種類の数だけ 8 ビット。docs/TERRAIN.md 段階 6): 1 つ目の種類は林のまとまり、ほかは一面に 5〜10 割。
+    public static string Density(int cx, int cz, int chunks, double cell, int kinds) {
+        int w = cx == chunks - 1 ? 65 : 64, d = cz == chunks - 1 ? 65 : 64;
+        byte[] b = new byte[w * d * kinds];
+        for (int j = 0; j < d; ++j) {
+            for (int i = 0; i < w; ++i) {
+                double x = (cx * 64 + i) * cell, z = (cz * 64 + j) * cell;
+                double patch = 0.5 + 0.5 * Math.Sin(x / 37 + 1.3) * Math.Sin(z / 29 + 0.7);
+                double wood = Math.Min(1, Math.Max(0, (patch - 0.45) * 2.2));
+                double field = 0.75 + 0.25 * Math.Sin(x / 41) * Math.Cos(z / 53);
+                for (int k = 0; k < kinds; ++k) b[(j * w + i) * kinds + k] = (byte)Math.Round((k == 0 ? wood : field) * 255);
+            }
+        }
+        return Convert.ToBase64String(b);
+    }
 }
 '@
     $file = Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmterrain' | Select-Object -First 1
     $terrain = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
     $terrain.chunksX = $TerrainChunks
     $terrain.chunksZ = $TerrainChunks
+    $kinds = @($terrain.foliage | Where-Object { $_ } | ForEach-Object { [int]$_.id })
     $chunks = [Collections.ArrayList]::new()
     for ($cz = 0; $cz -lt $TerrainChunks; $cz++) {
         for ($cx = 0; $cx -lt $TerrainChunks; $cx++) {
-            [void]$chunks.Add([pscustomobject]@{ x = $cx; z = $cz; heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high) })
+            $c = [ordered]@{ x = $cx; z = $cz; heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high) }
+            if ($kinds.Count -gt 0) {
+                $c.foliage = $kinds
+                $c.density = [RmBenchTerrain]::Density($cx, $cz, $TerrainChunks, $terrain.cell, $kinds.Count)
+            }
+            [void]$chunks.Add([pscustomobject]$c)
         }
     }
     $terrain.chunks = $chunks.ToArray()

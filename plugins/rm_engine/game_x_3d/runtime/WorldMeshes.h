@@ -3,7 +3,8 @@
 // シーンビュー・ゲームビュー・カメラのプレビュー・真上の地図 (SceneView3D.cpp) と書き出したゲーム (GameDraw3D.cpp) が、
 // 寄せられた物ごとに描き手を 1 つ作り (WorldMeshSet)、絵ごとに 1 フレーム 1 回、その絵に描くメッシュを尋ねる。
 // もらった MeshDraw は RenderFrame::meshes に足し (影・見える物だけ・影の地図の使い回しが、そのまま効く)、
-// WorldDrawFrame::worldMeshes でほかの描き手 (天候: 雨と雪が当たる形・積もる所) にも渡す。
+// WorldDrawFrame::worldMeshes でほかの描き手 (天候: 雨と雪が当たる形・積もる所) にも渡す。草の束 (BundleDraw: 地形の草。
+// 段階 6) は RenderFrame::bundles に足す (影・天候の形には入らない)。
 //
 //   // コネクターの runtime/Register.cpp で:
 //   static const game_x_3d::WorldMeshesInfo kTerrain{&CreateTerrainMeshes};
@@ -32,6 +33,12 @@ namespace rm::game_x_3d {
 // RuntimeRegistry の口: 中身は WorldMeshesInfo (static)。
 inline constexpr char kWorldMeshesPoint[] = "rm_engine.game_x_3d.world_meshes";
 
+// モデルのアセットの GPU のメッシュと材質 (WorldMeshesFrame::model)。
+struct WorldModel {
+    std::shared_ptr<const space3d::GpuMesh> mesh;
+    std::vector<space3d::DrawMaterial> materials;  // MeshPart::material で引く
+};
+
 struct WorldMeshesFrame {
     const game_production::Scene& scene;
     // GPU にメッシュを上げる先 (エディター: シーンビューのもの。ゲーム: ゲームのもの)。
@@ -44,6 +51,9 @@ struct WorldMeshesFrame {
     std::function<std::string(const AssetRef&)> name;
     // マテリアル (.rmmat) の描き方 (エディターとゲームの今の読み方: メッシュの部品の欄と同じ)。null: 空・読めない。
     std::function<const space3d::DrawMaterial*(const AssetRef&)> material;
+    // モデルのアセットの GPU のメッシュと材質 (エディター: シーンビューのモデルと同じ読み方。ゲーム: 焼いたモデル)。null・
+    // nullopt: 空・まだ読んでいる・読めない (地形の草木: 段階 6)。
+    std::function<std::optional<WorldModel>(const AssetRef&)> model;
     Color plain = kPlainShapeColor;  // マテリアルの無い物の色 (エディターのシーンビューはテーマの色)
     double now = 0;                       // 秒 (ファイルを見直す間隔・使わない物を捨てる)
     bool assetsChange = true;             // アセットの中身が変わりうる (エディター)。false: ゲーム (1 回読めばよい)
@@ -55,8 +65,8 @@ struct WorldMeshesFrame {
 class WorldMeshes {
 public:
     virtual ~WorldMeshes() = default;
-    // この絵に描くメッシュを `out` に足す。
-    virtual void Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out) = 0;
+    // この絵に描くメッシュを `out` に、草の束を `bundles` に足す。
+    virtual void Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out, std::vector<space3d::BundleDraw>& bundles) = 0;
     // 前の Prepare でやり残したことがある (地形: 1 フレームの時間で作りきれなかった区画のメッシュ)。エディターの
     // ビューは、そのあいだ次のフレームも描く。
     virtual bool Pending() const { return false; }
@@ -69,8 +79,8 @@ struct WorldMeshesInfo {
 // 寄せられた描き手の組 (画面ごとに 1 つ)。エディターとゲームの「ほかのプラグインのメッシュを描く」道はこれ 1 本。
 class WorldMeshSet {
 public:
-    // 最初に呼んだときに描き手を作り、全部に尋ねて `out` を作り直す。
-    void Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out);
+    // 最初に呼んだときに描き手を作り、全部に尋ねて `out` と `bundles` を作り直す。
+    void Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out, std::vector<space3d::BundleDraw>& bundles);
     // どれかの描き手がやり残している (WorldMeshes::Pending)。
     bool Pending() const {
         for (const auto& m : meshes_) {

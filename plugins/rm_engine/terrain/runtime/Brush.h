@@ -11,6 +11,9 @@
 //            穴       w > 0.5 の点を穴にする。反対で穴を消す
 //            塗る     選んだ層 (BrushSettings::layer) の重みを 強さ x w x 255 だけ増やし、ほかの層を減らす (合計 255:
 //                     Splat.h の AddWeight)。反対 (Shift) でその層を薄くする (ほかの層へ。ほかが無ければ 1 つ目の層へ)
+//            草木     選んだ草木の種類 (BrushSettings::foliage) の濃さを 強さ x w x 255 だけ増やす。反対で減らす (Foliage.h)
+//            1 本ずつ 判子ごとに、筆の中の乱数の場所に 1 本置く (同じ種類の 1 本ずつの草木から間隔より近い所・穴には置かない。
+//                     向きと大きさは BrushSettings の種類の値でばらす)。反対で筆の中のその種類の 1 本ずつの草木を消す
 //   高さは高さの範囲 (low / high) に切り詰め、16 ビットに丸めた値で持つ (ファイルと同じ: Undo の後も同じ値)。
 //
 // 判子は区画を書き換えない: 変わった区画を新しい写し (新しい版) に差し替え、前の写しを返す (Undo が持つ前の区画・
@@ -26,8 +29,8 @@
 
 namespace rm::terrain {
 
-enum class BrushTool : int { Raise = 0, Lower = 1, Smooth = 2, Flatten = 3, Hole = 4, Paint = 5 };
-inline constexpr int kBrushTools = 6;
+enum class BrushTool : int { Raise = 0, Lower = 1, Smooth = 2, Flatten = 3, Hole = 4, Paint = 5, Foliage = 6, Plant = 7 };
+inline constexpr int kBrushTools = 8;
 
 inline constexpr float kStampSpacing = 0.3f;     // なぞった線の上の判子の間 (半径の割合)
 inline constexpr float kStampsPerSecond = 10.f;  // 止めている間の判子 (1 秒に)
@@ -40,6 +43,11 @@ struct BrushSettings {
     float soft = 70.f;      // 縁のやわらかさ (%: 0 = くっきり、100 = 中心からなめらか)
     float target = 0.f;     // 平らにする高さ (m。地形の角の高さから)
     int layer = 1;          // 塗る層の番号 (TerrainLayer::id)
+    // 草木・1 本ずつ (段階 6): 種類の番号 (TerrainFoliage::id) と、その種類 (.rmfoliage) の間隔・大きさの幅・向きをばらすか。
+    int foliage = 1;
+    float spacing = 4.f;
+    float scaleMin = 1.f, scaleMax = 1.f;
+    bool randomYaw = true;
 };
 
 // 中心から `distance` m の重み (0..1)。

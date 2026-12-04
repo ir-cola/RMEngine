@@ -98,11 +98,16 @@ foreach ($t in $templates) {
     # 物理に作った。スクリプト (TerrainWalker: RMTerrain.h・RMPhysics.h) のキャラクターが地面に立ち、光線が地面に当たった (game.log)。
     # 塗り分け (段階 4): 焼いた地形の SPLT を読み、スクリプトの LayerAt が足元 (土の道の始まり) を「土」と答えた。層の 3 つの
     # マテリアル (.rmterrain が名指す .rmmat と、その絵) が書き出しに入り、ゲームが絵つきで GPU に上げた。
+    # 草木 (段階 6): .rmterrain が名指す 2 つの .rmfoliage (木: OBJ のモデル・草: 板のマテリアル) が書き出しに入り、ゲームが
+    # 両方を描き、木の幹の当たり (区画ごとに 1 つ) を物理に作った (区画の高さの格子 16 個 + 木のある区画の数)。
     if ($t[2] -eq 'terrain_3d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
         $lacks = @()
         if ($gameLog -notmatch '地形「.+」を読みました') { $lacks += '地形を読んでいません' }
-        if ($gameLog -notmatch '物理: ほかのプラグインの動かない形を 16 個作りました') { $lacks += '地形の区画の当たり (16 個) を物理に作っていません' }
+        $statics = [regex]::Match($gameLog, '物理: ほかのプラグインの動かない形を (\d+) 個作りました')
+        if (-not $statics.Success -or [int]$statics.Groups[1].Value -le 16) { $lacks += "地形の区画の当たり (16 個) と木の幹の当たりを物理に作っていません ($($statics.Groups[1].Value) 個)" }
+        if ($gameLog -notmatch '草木の種類「.+」を描きます \(木・モデル\)') { $lacks += '草木の木 (モデル) を描いていません' }
+        if ($gameLog -notmatch '草木の種類「.+」を描きます \(草・板\)') { $lacks += '草木の草 (板) を描いていません' }
         if ($gameLog -notmatch '地形: 足元の地面の高さは .+ m です') { $lacks += 'スクリプトが地面の高さ (RMTerrain.h) を聞けていません' }
         if ($gameLog -notmatch '地形: キャラクターが地面に立ちました') { $lacks += 'キャラクターが地形に立っていません' }
         if ($gameLog -notmatch '地形: 光線が地面に当たりました') { $lacks += '光線 (rm::Physics::Raycast) が地形に当たっていません' }
@@ -115,7 +120,7 @@ foreach ($t in $templates) {
             $failed++
             continue
         }
-        $sound = '。焼いた地形 (塗り分けた 3 つの層) を読んで描き、物理の当たり (区画 16 個) の上にキャラクターが立ち、足元の層は「土」でした'
+        $sound = "。焼いた地形 (塗り分けた 3 つの層と草木の木・草) を読んで描き、物理の当たり (区画 16 個 + 木の幹 $([int]$statics.Groups[1].Value - 16) 区画) の上にキャラクターが立ち、足元の層は「土」でした"
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

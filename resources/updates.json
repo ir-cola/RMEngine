@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.89",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: 木と草を生やせます (草木の種類のアセット .rmfoliage。「地形」タブの「草木」で濃さを塗るか、「1 本ずつ」で置く。木は影と当たり付き、草は束で軽く描きます)",
+          "en": "3D terrain: grow trees and grass (foliage kind assets .rmfoliage; paint their density with \"Foliage\" in the Terrain tab or place them with \"One by one\". Trees cast shadows and collide; grass is drawn in light bundles)"
+        }
+      ]
+    },
+    {
       "version": "0.0.88",
       "date": "2026-12-04",
       "items": [

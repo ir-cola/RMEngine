@@ -1190,6 +1190,7 @@ private:
         }
         meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: meshOwners_ より後ろ)
         f.meshes = meshes_;
+        f.bundles = worldBundles_;
 
         // Direct2D のここまでの描画をまず GPU に送り、そのあと Direct3D が自分の絵に描く。
         {
@@ -1227,6 +1228,13 @@ private:
             .asset = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); },
             .name = [&host](const AssetRef& ref) { return PathToUtf8(host.host.AssetFile(ref).filename().wstring()); },
             .material = [this, &host](const AssetRef& ref) { return MaterialOf(ref, host); },
+            .model = [this, &host](const AssetRef& ref) -> std::optional<WorldModel> {
+                bool loading = false;
+                ModelEntry* m = Model(ref, host, loading);
+                if (!m || !m->gpu) return std::nullopt;
+                const auto materials = m->paint.Materials(main_.renderer, textures_, now_);
+                return WorldModel{m->gpu, {materials.begin(), materials.end()}};
+            },
             .plain = gameLook ? kPlainShapeColor : theme::SceneObject(),
             .now = now_,
             .view = view,
@@ -1234,7 +1242,7 @@ private:
             .viewHeight = viewHeight,
             .registry = &host.host.Registry(),
         };
-        worldMeshSet_.Prepare(mf, worldMeshes_);
+        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_);
         return worldMeshSet_.Pending();
     }
 
@@ -1864,6 +1872,7 @@ private:
     std::vector<space3d::MeshDraw> meshes_;
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
     std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこの絵に描くもの (Show が meshes_ の後ろに足す)
+    std::vector<space3d::BundleDraw> worldBundles_;  // ... の草の束
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)

@@ -5,6 +5,8 @@
 #include "rm_engine/terrain/runtime/Splat.h"
 
 #include <algorithm>
+#include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -67,6 +69,24 @@ uint64_t ChunkGridVersion(const terrain::TerrainData& t, int cx, int cz) {
 
 uint64_t ChunkKey(int cx, int cz) { return (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz); }
 
+uint64_t TreesKey(int cx, int cz) { return ChunkKey(cx, cz) ^ (1ull << 63); }
+
+physics::StaticGeometry ChunkTrees(const terrain::TerrainData& t, int cx, int cz, std::span<const std::pair<int, terrain::FoliageFile>> kinds) {
+    physics::StaticGeometry g;
+    for (const auto& [id, kind] : kinds) {
+        if (kind.shape != terrain::FoliageShape::Tree || !kind.collision) continue;
+        for (const terrain::PlantPlace& p : terrain::ScatterChunk(t, cx, cz, id, kind)) {
+            const float radius = std::max(kind.trunkRadius * p.scale, 0.01f), height = std::max(kind.trunkHeight * p.scale, 2.f * radius + 0.02f);
+            physics::StaticCapsule c;
+            c.center = {p.x, p.y + 0.5f * height, p.z};
+            c.halfHeight = 0.5f * height - radius;  // (円柱の部分の半分。両端に半径の半球)
+            c.radius = radius;
+            g.capsules.push_back(c);
+        }
+    }
+    return g;
+}
+
 namespace {
 
 class TerrainShapes final : public physics::StaticShapeSource {
@@ -86,8 +106,32 @@ public:
             owner.entity = p.entity;
             owner.positionOnly = true;  // (地形は場所だけ: 描くのと同じ)
             owner.pieces.reserve(t.chunks.size());
+            // 当たりのある木の種類 (中身を読む: 読めない種類は飛ばす) と、その中身の印。
+            std::vector<std::pair<int, terrain::FoliageFile>> kinds;
+            uint64_t kindsHash = 0;
+            if (!t.foliage.empty()) {
+                const auto read = game_x_terrain::ReaderOf(assets);
+                for (const terrain::TerrainFoliage& fo : t.foliage) {
+                    const std::optional<std::string> bytes = read && !fo.kind.Empty() ? read(fo.kind) : std::nullopt;
+                    std::optional<terrain::FoliageFile> kind = bytes ? terrain::ReadFoliageFile(*bytes, nullptr) : std::nullopt;
+                    if (!kind || kind->shape != terrain::FoliageShape::Tree || !kind->collision) continue;
+                    kindsHash = (kindsHash ^ std::hash<std::string>{}(*bytes) ^ static_cast<uint32_t>(fo.id)) * 1099511628211ull;
+                    kinds.emplace_back(fo.id, std::move(*kind));
+                }
+            }
+            if (m.trees.size() != t.chunks.size()) m.trees.assign(t.chunks.size(), {});
             for (int cz = 0; cz < t.size.chunksZ; ++cz) {
                 for (int cx = 0; cx < t.size.chunksX; ++cx) {
+                    if (!kinds.empty()) {  // 木の幹 (区画のまわり 3 x 3 の版と種類の中身が変わったら作り直す)
+                        physics::StaticPiece& trees = m.trees[static_cast<size_t>(cz * t.size.chunksX + cx)];
+                        const uint64_t version = (terrain::ChunkMeshKey(t, cx, cz) ^ kindsHash) | 1;
+                        if (!trees.geometry || trees.version != version) {
+                            trees.key = TreesKey(cx, cz);
+                            trees.version = version;
+                            trees.geometry = std::make_shared<const physics::StaticGeometry>(ChunkTrees(t, cx, cz, kinds));
+                        }
+                        if (!trees.geometry->Empty()) owner.pieces.push_back(trees);
+                    }
                     physics::StaticPiece& piece = m.pieces[static_cast<size_t>(cz * t.size.chunksX + cx)];
                     const uint64_t version = ChunkGridVersion(t, cx, cz);
                     if (!piece.geometry || piece.version != version) {  // (変わった区画だけ作り直す)
@@ -107,6 +151,7 @@ private:
     struct Made {
         uint64_t generation = 0;                 // 作った地形の全体の番号 (置き場の generation)
         std::vector<physics::StaticPiece> pieces;  // 区画ごと
+        std::vector<physics::StaticPiece> trees;   // 区画ごとの木の幹 (段階 6)
     };
     std::unordered_map<std::string, Made> made_;  // 地形のアセットの ID ごと (同じ地形を置いた部品どうしで同じ形)
 };

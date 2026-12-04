@@ -11,6 +11,7 @@
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/Brush.h"
+#include "rm_engine/terrain/runtime/Foliage.h"
 #include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
 
@@ -116,6 +117,8 @@ private:
         y += kGap;
         Layers(c, x, y, width, host, *target, *s);
         y += kGap;
+        Foliage(c, x, y, width, host, *target, *s);
+        y += kGap;
         Size(c, x, y, width, host, *s);
         y += kGap;
         Range(c, x, y, width, host, *target, *s);
@@ -131,15 +134,18 @@ private:
     // 道具: 押すとシーンビューの左ドラッグがその筆になる (もう一度押すと外す)。
     void Tools(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const StoredTerrain& s) {
         TerrainEditing& ed = Editing();
-        const std::array<std::wstring, terrain::kBrushTools> names{Tr(L"上げる"), Tr(L"下げる"), Tr(L"ならす"), Tr(L"平ら"), Tr(L"穴"), Tr(L"塗る")};
+        const std::array<std::wstring, terrain::kBrushTools> names{Tr(L"上げる"), Tr(L"下げる"), Tr(L"ならす"), Tr(L"平ら"),
+                                                                   Tr(L"穴"),     Tr(L"塗る"),   Tr(L"草木"),   Tr(L"1 本ずつ")};
         const std::array<std::wstring, terrain::kBrushTools> tips{
             Tr(L"上げる: 左ドラッグで地面を盛る (Shift で下げる)"), Tr(L"下げる: 左ドラッグで地面を削る (Shift で上げる)"),
             Tr(L"ならす: 左ドラッグで、まわりの高さの平均へ寄せる (でこぼこをなめらかに)"),
             Tr(L"平ら: 左ドラッグで「平らにする高さ」へ寄せる (Ctrl + クリックでその所の高さを拾う)"),
             Tr(L"穴: 左ドラッグで地面に穴をあける (Shift でふさぐ。穴の所は描かず、当たりも無い)"),
-            Tr(L"塗る: 左ドラッグで、下の「層」で選んだ層を塗る (Shift で薄くする)")};
-        constexpr const char* kIds[terrain::kBrushTools] = {"terrain.tool.raise",   "terrain.tool.lower", "terrain.tool.smooth",
-                                                            "terrain.tool.flatten", "terrain.tool.hole",  "terrain.tool.paint"};
+            Tr(L"塗る: 左ドラッグで、下の「層」で選んだ層を塗る (Shift で薄くする)"),
+            Tr(L"草木: 左ドラッグで、下の「草木」で選んだ種類を濃く塗る (Shift で薄くする)。濃い所ほどたくさん生えます"),
+            Tr(L"1 本ずつ: 左ドラッグで、下の「草木」で選んだ種類を 1 本ずつ置く (種類の「間隔」より近くには置きません。Shift で消す)")};
+        constexpr const char* kIds[terrain::kBrushTools] = {"terrain.tool.raise", "terrain.tool.lower",   "terrain.tool.smooth",  "terrain.tool.flatten",
+                                                            "terrain.tool.hole",  "terrain.tool.paint",   "terrain.tool.foliage", "terrain.tool.plant"};
         Label(c, {x, y, kLabelW, kRow}, Tr(L"道具"));
         const bool editable = !host.playing && s.editable;
         float bx = x + kLabelW;
@@ -256,6 +262,96 @@ private:
             c.RequestRedraw();
         }
         y += h;
+    }
+
+    // 草木の一覧 (塗る・置く種類を選ぶ・足す・消す) と、選んだ草木の欄 (種類のアセット)。どの編集も中身全体の前と後の Undo の
+    // 1 件 (EditTerrainLayers)。種類の中身 (形・モデル・大きさ・当たり) は .rmfoliage のアセットのインスペクターで。
+    void Foliage(ui::Context& c, float x, float& y, float width, SceneViewHost& host, const TerrainTarget& target, const StoredTerrain& s) {
+        const terrain::TerrainData& t = s.data;
+        const bool editable = !host.playing && s.editable;
+        TerrainTabState& st = Editing().settings;
+        const terrain::TerrainFoliage* chosen = PaintFoliage(t);
+        if (chosen) st.foliage = chosen->id;
+        const std::wstring add = Tr(L"＋ 草木を足す");
+        const float aw = w::ButtonWidth(c, add);
+        Label(c, {x, y, std::max(0.f, width - aw - 8), kRow}, TrF(L"草木 ({} / {})", t.foliage.size(), terrain::kMaxFoliage), true);
+        const Rect addRect{x + width - aw, y, aw, kRow};
+        if (w::Button(c, "terrain.foliage.add", addRect, add, w::ButtonKind::Secondary, editable && t.foliage.size() < static_cast<size_t>(terrain::kMaxFoliage))) {
+            AddFoliage(host, target);
+        }
+        if (c.IsHovered(addRect)) {
+            w::Tooltip(c, Tr(L"草木を足します。足したら下の「種類」で草木の種類 (.rmfoliage) を選びます。種類はアセットのパネルの「作成 ▸ 草木の種類」で作れます"));
+        }
+        y += kRow + 4;
+        if (t.foliage.empty()) {
+            y += Note(c, x, y, width, Tr(L"草木がありません。「＋ 草木を足す」で足し、道具の「草木」(濃さで塗る) か「1 本ずつ」で地面に生やします。"));
+            return;
+        }
+        ui::TextStyle dim;
+        dim.color = theme::TextDim;
+        dim.h = ui::HAlign::Right;
+        for (const terrain::TerrainFoliage& fo : t.foliage) {
+            const Rect row{x, y, width - kRow - 4, kRow};
+            if (w::Selectable(c, std::format("terrain.foliage.{}", fo.id), row, chosen && chosen->id == fo.id).clicked) st.foliage = fo.id;
+            Label(c, {row.x + 8, row.y, row.w * 0.55f, row.h}, FoliageName(host.host, fo));
+            std::wstring kindText = Tr(L"(種類が空)");
+            if (const auto kind = ReadKind(host.host, fo.kind)) {
+                kindText = kind->shape == terrain::FoliageShape::Tree ? Tr(L"木") : Tr(L"草");
+                kindText += kind->model.Empty() ? Tr(L" ・ 板") : Tr(L" ・ モデル");
+            } else if (!fo.kind.Empty()) {
+                kindText = Tr(L"(読めません)");
+            }
+            c.P().Text({row.x + row.w * 0.55f, row.y, row.w * 0.45f - 8, row.h}, kindText, dim);
+            const Rect remove{row.Right() + 4, y, kRow, kRow};
+            if (w::IconButton(c, std::format("terrain.foliage.remove.{}", fo.id), remove, w::Icon::Close, editable)) RemoveFoliage(host, target, fo);
+            if (c.IsHovered(remove)) w::Tooltip(c, Tr(L"この草木を地形から外します (塗った濃さと 1 本ずつ置いた物も消えます)"));
+            y += kRow + 2;
+        }
+        if (!chosen) return;
+        y += 4;
+        foliageCopy_ = *chosen;
+        inspector::Block b;
+        b.type = &reflect::TypeOf<terrain::TerrainFoliage>();
+        b.object = &foliageCopy_;
+        b.title = TrF(L"草木「{}」", FoliageName(host.host, *chosen));
+        b.readOnly = !editable;
+        std::vector<inspector::Block> blocks;
+        blocks.push_back(std::move(b));
+        inspector::Refs refs;
+        host.host.FillInspectorRefs(refs);
+        const float h = std::max(60.f, foliageInspector_.contentHeight + 4);
+        if (const auto edit = inspector::Draw(c, foliageInspector_, {x, y, width, h}, blocks, {}, {}, &refs); edit && editable) {
+            const int id = chosen->id;
+            EditTerrainLayers(host.host, target.asset, edit->label, edit->merge, [&](terrain::TerrainData& d) {
+                const int at = d.FoliageIndex(id);
+                if (at < 0) return false;
+                terrain::TerrainFoliage& fo = d.foliage[static_cast<size_t>(at)];
+                const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<terrain::TerrainFoliage>(), &fo, nullptr, edit->path);
+                if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+                fo.id = id;  // (番号は変えない)
+                return true;
+            });
+            c.RequestRedraw();
+        }
+        y += h;
+        y += Note(c, x, y, width, Tr(L"種類の形・モデル・大きさ・間隔・当たりは、その .rmfoliage をアセットのパネルで選ぶとインスペクターで変えられます。描く距離と草の濃さは部品「地形」の欄です。"));
+    }
+
+    // 草木を足す (Undo の 1 件)。足した草木を選ぶ。
+    static void AddFoliage(SceneViewHost& host, const TerrainTarget& target) {
+        int added = 0;
+        EditTerrainLayers(host.host, target.asset, "地形の草木を足す", 0, [&](terrain::TerrainData& d) {
+            const auto id = terrain::AddFoliage(d, {});
+            added = id.value_or(0);
+            return id.has_value();
+        });
+        if (added > 0) Editing().settings.foliage = added;
+    }
+
+    // 草木を消す (Undo の 1 件)。
+    static void RemoveFoliage(SceneViewHost& host, const TerrainTarget& target, const terrain::TerrainFoliage& foliage) {
+        const int id = foliage.id;
+        EditTerrainLayers(host.host, target.asset, "地形の草木を外す", 0, [id](terrain::TerrainData& d) { return terrain::RemoveFoliage(d, id); });
     }
 
     // 層を足す (Undo の 1 件)。足した層を選ぶ。
@@ -419,6 +515,8 @@ private:
     uint64_t rangeGeneration_ = 0;
     terrain::TerrainLayer layerCopy_;  // 選んだ層の欄に見せる写し (インスペクターは書かない: 変更は Edit で返る)
     inspector::State layerInspector_;
+    terrain::TerrainFoliage foliageCopy_;  // 選んだ草木の欄に見せる写し
+    inspector::State foliageInspector_;
     w::Popup growMenu_;
 };
 

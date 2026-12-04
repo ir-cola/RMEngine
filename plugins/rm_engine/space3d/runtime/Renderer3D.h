@@ -214,6 +214,36 @@ struct TerrainLook {
     std::array<float, kTerrainLayers> tile{4, 4, 4, 4, 4, 4, 4, 4};  // m (絵 1 枚が地面の何 m 四方)
     uint32_t count = 1;  // 使う層の数 (1..8。これより後の層の重みは 0 として読む)
 };
+// 草の束 (RenderFrame::bundles。地形の草: docs/TERRAIN.md 5-4) の置き場所 1 つ。束の空間 (BundleDraw::world の前) の場所
+// と、Y の回りの向き (ラジアン。上から見て時計回り: x' = cos x + sin z、z' = -sin x + cos z) と大きさ。
+struct BundlePlace {
+    float x = 0, y = 0, z = 0, yaw = 0;
+    float scale = 1, pad0 = 0, pad1 = 0, pad2 = 0;
+};
+// GPU に置いたままの置き場所の列 (Renderer::UploadPlaces。1 回だけ置き、描くときは数だけ言う)。
+class GpuPlaces {
+public:
+    uint32_t count = 0;
+    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> buffer_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view_;
+};
+// 草の束 1 つ: 同じメッシュを、置き場所の列の先頭から `count` 本、1 回のインスタンス描画で描く。不透明のパスで、
+// 光の当て方はモデルと同じ (MeshPS)。材質のアルファが「ブレンド」でもマスク (切り抜き) として描く。影は落とさない・
+// 影の地図と向きの地図には入らない (草)。選べない (縁の光なし)。
+struct BundleDraw {
+    const GpuMesh* mesh = nullptr;
+    const GpuPlaces* places = nullptr;
+    uint32_t count = 0;                       // 先頭から何本 (places->count まで)
+    Mat4 world;                               // 束の空間 -> ワールド
+    Color color{1, 1, 1, 1};                  // 全材質に掛ける
+    std::span<const DrawMaterial> materials;  // MeshPart::material で引く
+    Vec3 min, max;                            // 束の空間で、全部の草が入る箱 (カメラに映らない束は描かない)
+};
+
 // TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
 inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
 // TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
@@ -317,6 +347,7 @@ struct RenderFrame {
     std::span<const LineVertex> debugLines;
     std::span<const Box> boxes;
     std::span<const MeshDraw> meshes;
+    std::span<const BundleDraw> bundles;  // 草の束 (不透明のモデルの後に描く。影は落とさない)
     // 光 (Lighting.h: 最大 kMaxLights)。無いとき: 白い向きのある光が `lightDirection` の向きに
     // 進む (上から、少し手前から)。
     std::span<const Light> lights;
@@ -368,6 +399,8 @@ public:
     // できないときは null と *error。
     std::shared_ptr<GpuWeights> MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
                                             std::string* error);
+    // 草の束の置き場所の列を GPU に 1 回だけ置く (BundleDraw::places)。空・できない: null (と *error)。
+    std::shared_ptr<const GpuPlaces> UploadPlaces(std::span<const BundlePlace> places, std::string* error);
     // 空の HLSL 全体 (AssembleSky) から空のシェーダーを作る: デバイスとテキストごとに 1 回
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
@@ -403,6 +436,8 @@ public:
         size_t deformDispatches = 0; // 頂点を動かす Compute Shader を回した数 (メッシュごとに 1 回。約 419 万頂点ごとに 1 回増える)
         size_t terrainDraws = 0;     // 塗り分けの見た目 (MeshDraw::terrain) で描いた描画 (絵のパス)
         size_t weightBoxes = 0;      // GPU に書き直した重みの絵の四角 (GpuWeights::Write)
+        size_t bundles = 0;          // 描いた草の束 (カメラに映らない束は数えない)
+        size_t bundlePlants = 0;     // ... の草の数
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -504,6 +539,12 @@ private:
     std::vector<std::pair<size_t, const MeshPart*>> seeThrough_;  // 最後に、奥から手前の順に描く (item, part)
     std::vector<Vec3> centers_;
     std::unordered_map<const TerrainLook*, uint32_t> terrainLooks_;  // このフレームの塗り分けの見た目 -> その数値の場所
+    struct BundleCmd {
+        const BundleDraw* draw;
+        uint32_t thing, firstMaterial;  // フレームの数値の場所 (物・部品ごとの材質の最初)
+    };
+    std::vector<BundleCmd> bundleCmds_;  // このフレームに描く草の束 (カメラに映るもの)
+    Ptr<ID3D11Buffer> bundleCb_;          // 草の束ごとの数 (b7: 物と材質の場所)
     Stats stats_;
 
     UINT samples_ = 1;

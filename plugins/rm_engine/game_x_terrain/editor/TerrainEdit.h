@@ -19,6 +19,7 @@
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
 #include "rm_engine/terrain/runtime/Brush.h"
+#include "rm_engine/terrain/runtime/Foliage.h"
 
 #include <functional>
 #include <optional>
@@ -36,6 +37,7 @@ struct TerrainTabState {
     RM_PROPERTY(Min=0, Max=100) float soft = 70.f;      // 縁のやわらかさ (%)
     RM_PROPERTY() float flatHeight = 0.f;               // 平らにする高さ (m。地形の角の高さから)
     RM_PROPERTY() int layer = 1;                        // 塗る層の番号 (TerrainLayer::id。地形に無ければ 1 つ目の層)
+    RM_PROPERTY() int foliage = 1;                      // 塗る・置く草木の番号 (TerrainFoliage::id。地形に無ければ 1 つ目)
 };
 
 // タブとシーンビューの筆が一緒に見る物 (プログラムに 1 つ)。
@@ -59,6 +61,15 @@ std::optional<TerrainTarget> FindTarget(const game_production::Scene& scene, std
 const terrain::TerrainLayer* PaintLayer(const terrain::TerrainData& t);
 // 画面に出す層の名前 (空: 「層 番号」)。
 std::wstring LayerName(const terrain::TerrainLayer& layer);
+
+// 塗る・置く草木: 選んだ草木 (Editing().settings.foliage) が地形にあればそれ、無ければ 1 つ目。草木が無い: null。
+const terrain::TerrainFoliage* PaintFoliage(const terrain::TerrainData& t);
+// 画面に出す草木の名前 (種類のファイルの名前。空: 「草木 番号」)。
+std::wstring FoliageName(editor::SoftwareHost& host, const terrain::TerrainFoliage& foliage);
+// 草木の種類 (.rmfoliage) の今の中身 (インスペクターの書いていない編集も)。空・読めない: nullopt。
+std::optional<terrain::FoliageFile> ReadKind(editor::SoftwareHost& host, const AssetRef& ref);
+// 新しい草木の種類の中身 (アセットのパネルの「作成 ▸ 草木の種類」: 木・モデル無し・板 1 x 1 m)。
+std::string NewFoliageBytes();
 
 // 置き場の地形 (エディターの今の中身で)。`force`: 今すぐ中身の印を比べる (Undo の命令・筆を始めるとき)。
 StoredTerrain* EditTerrain(editor::SoftwareHost& host, const AssetRef& ref, double now, bool force);

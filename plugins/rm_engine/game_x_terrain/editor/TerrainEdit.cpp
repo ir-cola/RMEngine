@@ -38,6 +38,26 @@ std::wstring LayerName(const terrain::TerrainLayer& layer) {
     return layer.name.empty() ? editor::TrF(L"層 {}", layer.id) : Utf8ToWide(layer.name);
 }
 
+const terrain::TerrainFoliage* PaintFoliage(const terrain::TerrainData& t) {
+    if (t.foliage.empty()) return nullptr;
+    const int at = t.FoliageIndex(Editing().settings.foliage);
+    return &t.foliage[static_cast<size_t>(std::max(at, 0))];
+}
+
+std::wstring FoliageName(editor::SoftwareHost& host, const terrain::TerrainFoliage& foliage) {
+    if (foliage.kind.Empty()) return editor::TrF(L"草木 {}", foliage.id);
+    const std::wstring stem = host.AssetFile(foliage.kind).stem().wstring();
+    return stem.empty() ? editor::TrF(L"草木 {}", foliage.id) : stem;
+}
+
+std::optional<terrain::FoliageFile> ReadKind(editor::SoftwareHost& host, const AssetRef& ref) {
+    if (ref.Empty()) return std::nullopt;
+    const auto bytes = host.AssetContent(ref);
+    return bytes ? terrain::ReadFoliageFile(*bytes, nullptr) : std::nullopt;
+}
+
+std::string NewFoliageBytes() { return terrain::WriteFoliageFile(terrain::FoliageFile{}); }
+
 TerrainEditing& Editing() {
     static TerrainEditing editing;
     return editing;
