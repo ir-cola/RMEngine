@@ -1069,6 +1069,10 @@ public:
                   intervals.empty() ? 0.f : intervals.back(), slow);
         if (bench_.debugWindow) {
             log::Info("計測: デバッグの窓 {} 回描いた (Play の {} コマの間)・1 回 {:.2f} ms", bench_.debugDraws, bench_.seen, bench_.debugMs / std::max(1, bench_.debugDraws));
+            // ビューが最後に描いた物 (描いた物・ドローコール・三角形 …: デバッグの窓の「描画とカメラ」と同じ)。
+            for (const ViewReport& v : RecentViews(5.0)) {
+                for (const DebugInfoLine& line : v.lines) log::Info("計測: {}  {}  {}", WideToUtf8(v.title), WideToUtf8(line.label), WideToUtf8(line.value));
+            }
         }
         // GPU の区切り (測れたコマの平均)。
         std::map<uint32_t, float> gpuParts;

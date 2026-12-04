@@ -3,6 +3,8 @@
   "地形": "Terrain",
   "地形のアセット (.rmterrain)。空なら上の「新しい地形を作る」で作れます。アセットのパネルの「作成 ▸ 地形」でも作れます": "The terrain asset (.rmterrain). If empty, make one with \"Make a new terrain\" above. You can also make one with Create ▸ Terrain in the Assets panel",
   "影を落とす": "Cast shadows",
+  "細かさ (px)": "Detail (px)",
+  "遠くの地面を粗く描くときに許す、画面の上のずれ (ピクセル)。小さいほどきれいで重くなります": "How far (in screen pixels) the ground may shift when distant ground is drawn coarser. Smaller looks better but is heavier",
   "土": "Soil",
   "Transform の位置に地形の角を置きます (回転と大きさは使いません)": "The terrain's corner is placed at the Transform's position (rotation and scale are not used)",
   "新しい地形を作る": "Make a new terrain",

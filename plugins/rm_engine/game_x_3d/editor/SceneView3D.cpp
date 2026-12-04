@@ -1134,7 +1134,9 @@ private:
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h)。ゲームの見え方の絵は、マテリアルの無い物をゲームと同じ色で。
         {
             RM_PROFILE("ほかのプラグインのメッシュ", profile::Category::Draw);
-            if (PrepareWorldMeshes(host, host.game || &pic != &main_ || overhead_, f.view, f.projection)) c.RequestAnimation();  // (作り残した区画)
+            if (PrepareWorldMeshes(host, host.game || &pic != &main_ || overhead_, f.view, f.projection, static_cast<float>(f.height))) {
+                c.RequestAnimation();  // (作り残した区画)
+            }
         }
         // シーンの 空 は何よりも後ろ (シーンビュー自身のカメラ: 空 がオンのとき)。それに従う光も
         // 同じ - シーンビューでもゲームでも同じになる。
@@ -1214,7 +1216,7 @@ private:
     // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。
     // GPU に上げる先はシーンビューのレンダラー (プレビューの絵とも共有する: モデルと同じ)。マテリアルはメッシュの部品の欄と同じ読み方。
     // やり残しがある (地形の区画のメッシュを作りきれなかった: 次のフレームも描く) とき true。
-    bool PrepareWorldMeshes(game_production::SceneViewHost& host, bool gameLook, const Mat4& view, const Mat4& projection) {
+    bool PrepareWorldMeshes(game_production::SceneViewHost& host, bool gameLook, const Mat4& view, const Mat4& projection, float viewHeight) {
         WorldMeshesFrame mf{
             .scene = host.scene,
             .renderer = main_.renderer,
@@ -1229,6 +1231,7 @@ private:
             .now = now_,
             .view = view,
             .projection = projection,
+            .viewHeight = viewHeight,
             .registry = &host.host.Registry(),
         };
         worldMeshSet_.Prepare(mf, worldMeshes_);
@@ -1363,7 +1366,14 @@ private:
             bottom = std::min(bottom, b.min.y);
         }
         Build(host, true);
-        if (PrepareWorldMeshes(host, true, {}, {})) c.RequestAnimation();  // (地形の高さも、深度と影の地図の範囲に入れる)
+        {
+            // (地形の高さも、深度と影の地図の範囲に入れる。遠くを粗くする段は平行投影なら場所によらないので、下で描くときと
+            //  同じ段を選ぶよう、同じ横と縦の幅と絵のピクセル数を渡す: Show と同じ DPI)
+            float dpiX = 96, dpiY = 96;
+            c.P().DC()->GetDpi(&dpiX, &dpiY);
+            const float pixels = std::max(1.f, std::round(r.h * dpiX / 96.f));
+            if (PrepareWorldMeshes(host, true, {}, space3d::Orthographic(-halfW, halfW, -halfH, halfH, 0.5f, 1.f), pixels)) c.RequestAnimation();
+        }
         for (const space3d::MeshDraw& m : worldMeshes_) {
             const space3d::Bounds b = space3d::WorldBounds(m.world, m.mesh->min, m.mesh->max);
             if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;

@@ -175,6 +175,7 @@ public:
             .assetsChange = false,  // (ゲームのファイルは変わらない)
             .view = frame.view,
             .projection = frame.projection,
+            .viewHeight = static_cast<float>(frame.height),
             .registry = f.registry,
         };
         worldMeshSet_.Prepare(mf, worldMeshes_);

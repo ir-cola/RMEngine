@@ -13,6 +13,8 @@ struct TerrainRenderer {
     RM_PROPERTY(Edit, Label="地形", Tooltip="地形のアセット (.rmterrain)。空なら上の「新しい地形を作る」で作れます。アセットのパネルの「作成 ▸ 地形」でも作れます", AssetKind=".rmterrain")
     AssetRef terrain;
     RM_PROPERTY(Edit, Label="影を落とす") bool castShadows = true;
+    RM_PROPERTY(Edit, Label="細かさ (px)", Tooltip="遠くの地面を粗く描くときに許す、画面の上のずれ (ピクセル)。小さいほどきれいで重くなります", Min=0.25, Max=64, Step=0.25)
+    float detail = 2.f;
 };
 
 }  // namespace rm::game_x_terrain

@@ -297,6 +297,8 @@
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />
     <ClCompile Include="TestTerrainSplat.cpp" />
+    <ClCompile Include="TestTerrainLod.cpp" />
+    <ClCompile Include="TestTerrainLod.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Ground.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\TerrainGround.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\ScriptTerrain.cpp" />
@@ -312,6 +314,7 @@
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\TerrainData.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\TerrainBake.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\ChunkMesh.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Lod.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Brush.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Splat.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_terrain\runtime\TerrainStore.cpp" />

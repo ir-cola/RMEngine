@@ -47,7 +47,8 @@ struct WorldMeshesFrame {
     Color plain = kPlainShapeColor;  // マテリアルの無い物の色 (エディターのシーンビューはテーマの色)
     double now = 0;                       // 秒 (ファイルを見直す間隔・使わない物を捨てる)
     bool assetsChange = true;             // アセットの中身が変わりうる (エディター)。false: ゲーム (1 回読めばよい)
-    space3d::Mat4 view, projection;       // この絵のカメラ (遠くを粗くする: 段階 5)
+    space3d::Mat4 view, projection;       // この絵のカメラ (遠くを粗くする: 地形の段階 5)
+    float viewHeight = 0;                 // この絵の縦のピクセル数 (遠くを粗くする。0: 分からない - 一番細かく)
     const RuntimeRegistry* registry = nullptr;
 };
 

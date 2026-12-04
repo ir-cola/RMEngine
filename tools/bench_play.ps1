@@ -5,8 +5,12 @@
 # -View は前に出すタブ: game (ゲームビュー。Play で見るもの) / scene (シーンビュー)
 # -Debug はデバッグの窓も開いて、それを描く時間も計る
 # -Many N は大きなシーンを測る: シーンの最後の「絵を持つ物」(子の無い MeshRenderer / Sprite) を N 個に増やして格子に並べる
+# -TerrainChunks N は広い地形を測る (地形の見本 game_x_terrain/terrain_3d と一緒に): 見本の .rmterrain を N x N 区画
+#   (区画 1 つ = 64 マス。見本のマスは 2 m なので 16 で 2 km 四方) の、山と谷の起伏 (決まった式) に作り直し、地形の
+#   真ん中を原点に置く
 # Hub の設定 (最近のプロジェクトの一覧) は、終わったら元に戻す (計るためのプロジェクトを残さない)
-param([string]$Template = 'game_x_3d/game_3d', [int]$Frames = 300, [string]$Config = 'Release', [ValidateSet('scene', 'game')][string]$View = 'game', [switch]$Debug, [int]$Many = 0)
+param([string]$Template = 'game_x_3d/game_3d', [int]$Frames = 300, [string]$Config = 'Release', [ValidateSet('scene', 'game')][string]$View = 'game', [switch]$Debug, [int]$Many = 0,
+    [int]$TerrainChunks = 0)
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
@@ -16,6 +20,55 @@ $dir = Join-Path ([IO.Path]::GetTempPath()) ("rm_bench_" + $id)
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 $p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', $plugin, $id, "`"$dir`"") -Wait -PassThru
 if ($p.ExitCode -ne 0) { Write-Host "見本から作れませんでした: $Template"; exit 1 }
+if ($TerrainChunks -gt 0) {
+    # 高さは 16 ビット (小さい桁が先) の base64 (docs/TERRAIN.md 4-2)。数が多いので C# で作る。
+    Add-Type -TypeDefinition @'
+using System;
+public static class RmBenchTerrain {
+    public static string Heights(int cx, int cz, int chunks, double cell, double low, double high) {
+        int w = cx == chunks - 1 ? 65 : 64, d = cz == chunks - 1 ? 65 : 64;
+        byte[] b = new byte[w * d * 2];
+        for (int j = 0; j < d; ++j) {
+            for (int i = 0; i < w; ++i) {
+                double x = (cx * 64 + i) * cell, z = (cz * 64 + j) * cell;
+                double h = 40 * Math.Sin(x / 180) * Math.Cos(z / 230) + 25 * Math.Sin(x / 67 + 1.3) * Math.Sin(z / 91)
+                         + 8 * Math.Sin(x / 23) * Math.Cos(z / 29 + 0.7) + 2 * Math.Sin(x / 7.1) * Math.Sin(z / 6.3) + 0.5 * Math.Sin(x / 2.3 + z / 3.1);
+                double t = Math.Min(1, Math.Max(0, (h - low) / (high - low)));
+                int q = (int)Math.Round(t * 65535);
+                int k = (j * w + i) * 2;
+                b[k] = (byte)(q & 255);
+                b[k + 1] = (byte)(q >> 8);
+            }
+        }
+        return Convert.ToBase64String(b);
+    }
+}
+'@
+    $file = Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmterrain' | Select-Object -First 1
+    $terrain = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $terrain.chunksX = $TerrainChunks
+    $terrain.chunksZ = $TerrainChunks
+    $chunks = [Collections.ArrayList]::new()
+    for ($cz = 0; $cz -lt $TerrainChunks; $cz++) {
+        for ($cx = 0; $cx -lt $TerrainChunks; $cx++) {
+            [void]$chunks.Add([pscustomobject]@{ x = $cx; z = $cz; heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high) })
+        }
+    }
+    $terrain.chunks = $chunks.ToArray()
+    [IO.File]::WriteAllText($file.FullName, ($terrain | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    $half = $TerrainChunks * 64 * [double]$terrain.cell / 2
+    foreach ($sf in Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmscene') {
+        $scene = [IO.File]::ReadAllText($sf.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        foreach ($e in $scene.entities) {
+            if (-not ($e.components | Where-Object { $_.type -match 'TerrainRenderer$' })) { continue }
+            foreach ($c in $e.components) {
+                if ($c.type -match 'Transform$') { $c.data.position = @(-$half, 0, -$half) }
+            }
+        }
+        [IO.File]::WriteAllText($sf.FullName, ($scene | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+    }
+    Write-Host "$($file.Name): $TerrainChunks x $TerrainChunks 区画 ($($half * 2) m 四方)"
+}
 if ($Many -gt 1) {
     # 見本のシーンの最後の「絵を持つ物」を複製する (ID は nextId から。部品はそのまま、場所だけずらす)
     foreach ($file in Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmscene') {

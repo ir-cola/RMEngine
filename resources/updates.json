@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.88",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: 遠くの地面を粗く描いて軽くします (区画ごとに 5 段。部品「地形」の「細かさ (px)」で、許す画面のずれを決めます)",
+          "en": "3D terrain: distant ground is drawn coarser to stay light (5 levels per chunk; the Terrain component's \"Detail (px)\" sets how far the screen may shift)"
+        }
+      ]
+    },
+    {
       "version": "0.0.86",
       "date": "2026-12-04",
       "items": [
