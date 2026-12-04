@@ -81,7 +81,16 @@ struct PostSettings {
     float dofRange = 3;      // ピントの合う幅 (ピントの距離を真ん中に)
     float dofStrength = 1;   // ぼけの強さ (一番大きいぼけ: DofRadius)
     bool dofNear = true;     // ピントより手前もぼかす
+    // 動きのブレ (カメラの動きから。MotionScale・MotionLimit)。
+    bool motionBlur = false;
+    float motionStrength = 0.5f;  // 1: 1/60 秒のあいだの動きだけブレる (フレームの速さによらない)
+    float motionMax = 4;          // 一番長いブレ (絵の高さの %)
 };
+
+// 動きのブレ: 1 フレームの画面の動きに掛ける数 (1/60 秒あたりにそろえる。dt 0 以下: 0 = ブレない)。0 .. 8。
+float MotionScale(float strength, float dt);
+// 一番長いブレ (ピクセル): 絵の高さ x percent / 100 (0 .. 25%)。
+float MotionLimit(uint32_t height, float percent);
 
 // 被写界深度: ピントからどれだけ外れているか (0: 合っている .. 1: 一番ぼける)。奥は (幅の端から) ピントの距離だけ離れると 1、
 // 手前は (幅の端から) 目に近づくほど 1 へ。near が false なら手前はぼかさない。

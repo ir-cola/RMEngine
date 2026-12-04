@@ -189,6 +189,16 @@ float DofRadius(uint32_t height, float strength) {
     return std::min(0.01f * h * (std::isfinite(strength) ? std::max(strength, 0.f) : 1.f), 0.06f * h);
 }
 
+float MotionScale(float strength, float dt) {
+    if (!(dt > 0) || !std::isfinite(dt) || !std::isfinite(strength) || strength <= 0) return 0;
+    return std::min(strength * (1.f / 60.f) / std::max(dt, 1e-3f), 8.f);
+}
+
+float MotionLimit(uint32_t height, float percent) {
+    const float p = std::isfinite(percent) ? std::clamp(percent, 0.f, 25.f) : 4.f;
+    return static_cast<float>(height) * p / 100.f;
+}
+
 uint32_t AoSize(uint32_t size) { return std::max(1u, (size + 1) / 2); }
 
 uint32_t BloomSize(uint32_t size, uint32_t level) { return std::max(1u, size >> (level + 1)); }

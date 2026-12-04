@@ -276,5 +276,10 @@
   "ぼけの強さ": "Blur strength",
   "一番ぼけた所のぼけの大きさ (1: 画面の高さの 1%)": "Size of the blur where it is strongest (1: 1% of the screen height)",
   "手前もぼかす": "Blur near side too",
-  "外すと、ピントより奥だけをぼかします": "When off, only what is beyond the focus is blurred"
+  "外すと、ピントより奥だけをぼかします": "When off, only what is beyond the focus is blurred",
+  "動きのブレ": "Motion blur",
+  "カメラを速く動かしたり回したりしたとき、絵が動く向きに流れてブレます (物だけが動くときはブレません)": "When the camera moves or turns quickly, the picture streaks in the direction of motion (objects moving on their own are not blurred)",
+  "1: 1/60 秒のあいだに動いた分だけブレる (フレームの速さによらない)": "1: blurs by the motion over 1/60 of a second (independent of the frame rate)",
+  "一番長いブレ (%)": "Longest blur (%)",
+  "ブレの長さの上限 (画面の高さに対する %)": "Upper limit of the blur length (% of the screen height)"
 }

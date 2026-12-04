@@ -160,6 +160,14 @@ RM_TEST(Post_GradeAndVignette) {
     CHECK(Near(VignettePower(0), 8) && Near(VignettePower(1), 1));
 }
 
+// 動きのブレ: 1/60 秒あたりにそろえる (60 fps で強さそのまま、120 fps で 2 倍)。時間が進まないとブレない。上限。
+RM_TEST(Post_MotionBlurScale) {
+    CHECK(Near(MotionScale(1, 1.f / 60), 1) && Near(MotionScale(0.5f, 1.f / 120), 1) && Near(MotionScale(1, 1.f / 30), 0.5f));
+    CHECK(MotionScale(1, 0) == 0 && MotionScale(1, -1) == 0 && MotionScale(0, 1.f / 60) == 0 && MotionScale(1, std::nanf("")) == 0);
+    CHECK(MotionScale(4, 1e-6f) == 8);
+    CHECK(Near(MotionLimit(1000, 4), 40) && Near(MotionLimit(1000, 100), 250) && MotionLimit(1000, -1) == 0);
+}
+
 // 被写界深度: ピントの幅の中は 0、奥はピントの距離だけ離れると 1、手前は目に近づくほど 1。外へ行くほど強い。
 RM_TEST(Post_DepthOfFieldAmount) {
     CHECK(DofAmount(10, 10, 3, true) == 0);
@@ -303,6 +311,12 @@ RM_TEST(Post_FinishSettingsAndCameraOverride) {
     finish.depthOfField.nearBlur = false;
     s = game_x_3d::PostSettingsOf(finish);
     CHECK(s->dof && s->dofFocus == 5 && s->dofRange == 3 && !s->dofNear);
+    // 動きのブレ: 最初は使わない。
+    CHECK(!s->motionBlur);
+    finish.motionBlur.enabled = true;
+    finish.motionBlur.strength = 1;
+    s = game_x_3d::PostSettingsOf(finish);
+    CHECK(s->motionBlur && s->motionStrength == 1 && s->motionMax == 4);
     CHECK(AoSize(1920) == 960 && AoSize(1081) == 541 && AoSize(1) == 1 && AoSize(0) == 1);
     finish.enabled = false;
     CHECK(!game_x_3d::PostSettingsOf(finish).has_value());

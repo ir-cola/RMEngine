@@ -54,6 +54,14 @@ struct FinishDof {
     RM_PROPERTY(Edit, Label="手前もぼかす", Tooltip="外すと、ピントより奥だけをぼかします", ShowIf="enabled") bool nearBlur = true;
 };
 
+RM_STRUCT(Label="動きのブレ")
+struct FinishMotionBlur {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="カメラを速く動かしたり回したりしたとき、絵が動く向きに流れてブレます (物だけが動くときはブレません)")
+    bool enabled = false;
+    RM_PROPERTY(Edit, Label="強さ", Tooltip="1: 1/60 秒のあいだに動いた分だけブレる (フレームの速さによらない)", Min=0, Max=4, Step=0.05, ShowIf="enabled") float strength = 0.5f;
+    RM_PROPERTY(Edit, Label="一番長いブレ (%)", Tooltip="ブレの長さの上限 (画面の高さに対する %)", Min=0, Max=25, Step=0.5, ShowIf="enabled") float maxLength = 4.f;
+};
+
 RM_ENUM(Label="ギザギザ取り")
 enum class FinishAntiAlias {
     RM_ITEM(Label="なし") None,
@@ -112,6 +120,7 @@ struct Finish {
     RM_PROPERTY(Edit, Label="ビネット", ShowIf="enabled") FinishVignette vignette;
     RM_PROPERTY(Edit, Label="すき間の影 (AO)", ShowIf="enabled") FinishAo ao;
     RM_PROPERTY(Edit, Label="被写界深度", ShowIf="enabled") FinishDof depthOfField;
+    RM_PROPERTY(Edit, Label="動きのブレ", ShowIf="enabled") FinishMotionBlur motionBlur;
     RM_PROPERTY(Edit, Label="ギザギザ取り", Tooltip="物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)", ShowIf="enabled")
     FinishAntiAlias antiAlias = FinishAntiAlias::Msaa;
 };

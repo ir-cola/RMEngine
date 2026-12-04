@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.93",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 7): 動きのブレ。カメラを速く動かしたり回したりすると、絵が動く向きに流れます。シーンの設定「仕上げ」の「動きのブレ」(最初はオフ)",
+          "en": "3D finish (stage 7): motion blur. When the camera moves or turns quickly, the picture streaks in the direction of motion. See \"Motion blur\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
       "version": "0.0.92",
       "date": "2026-12-04",
       "items": [

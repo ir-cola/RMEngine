@@ -38,6 +38,9 @@ cbuffer Post : register(b0) {
     float4 postDof;    // x: 1 = 被写界深度を使う、y: ピントの距離、z: ピントの合う幅、w: 1 = 手前もぼかす
     float4 postDof2;   // x: 一番大きいぼけの半径 (半分の絵のピクセル)、y: ... (絵のピクセル)、zw: 絵の大きさ
     float4x4 postInvProj;  // クリップ -> 目 (深度から距離を戻す)
+    float4 postMotion;     // x: 1 = 動きのブレを使う、y: 動きに掛ける数 (MotionScale)、z: 一番長いブレ (ピクセル)
+    float4x4 postInvViewProj;   // クリップ -> ワールド (今のフレーム)
+    float4x4 postPrevViewProj;  // ワールド -> クリップ (前のフレーム)
 };
 // ブルームの段ごと (BloomDownPS / BloomUpPS)。
 cbuffer BloomStep : register(b1) {
@@ -162,16 +165,38 @@ float4 FinishPS(FullOut i) : SV_Target {
         blurMix = smoothstep(0.5, 2, DofAmount(DistanceAt(p)) * postDof2.y);
         blurred = dofMap.SampleLevel(linearClamp, i.uv, 0).rgb;
     }
+    // 動きのブレ: 前のフレームのカメラで映した場所からの動きに沿って、1 サンプルの HDR (source) を 8 か所読む。
+    float3 moving = 0;
+    float moveMix = 0;
+    if (postMotion.x > 0.5) {
+        float4 world = mul(postInvViewProj, float4(i.uv.x * 2 - 1, 1 - i.uv.y * 2, DepthAt(p), 1));
+        float4 before = mul(postPrevViewProj, float4(world.xyz / world.w, 1));
+        if (before.w > 1e-5) {
+            float2 beforeUv = float2(before.x / before.w * 0.5 + 0.5, 0.5 - before.y / before.w * 0.5);
+            float2 move = (i.uv - beforeUv) * postDof2.zw * postMotion.y;  // (ピクセル)
+            float len = length(move);
+            if (len > postMotion.z) move *= postMotion.z / len;
+            len = min(len, postMotion.z);
+            moveMix = smoothstep(0.5, 1.5, len);
+            if (moveMix > 0) {
+                float2 stride = move / postDof2.zw;
+                [unroll] for (int k = 0; k < 8; ++k) moving += max(source.SampleLevel(linearClamp, i.uv + stride * ((k + 0.5) / 8 - 0.5), 0).rgb, 0);
+                moving /= 8;
+            }
+        }
+    }
     float4 sum = 0;
 #if SAMPLES > 1
     [unroll] for (int s = 0; s < SAMPLES; ++s) {
         float4 c = hdr.Load(p, s);
-        sum += float4(FinishOne(lerp(max(c.rgb, 0), blurred, blurMix), glow, scale, vignette), c.a);
+        float3 v = lerp(lerp(max(c.rgb, 0), blurred, blurMix), moving, moveMix);
+        sum += float4(FinishOne(v, glow, scale, vignette), c.a);
     }
     sum /= SAMPLES;
 #else
     float4 c = hdr.Load(int3(p, 0));
-    sum = float4(FinishOne(lerp(max(c.rgb, 0), blurred, blurMix), glow, scale, vignette), c.a);
+    float3 v = lerp(lerp(max(c.rgb, 0), blurred, blurMix), moving, moveMix);
+    sum = float4(FinishOne(v, glow, scale, vignette), c.a);
 #endif
     return float4(ToScreen(sum.rgb), saturate(sum.a));
 }
@@ -364,6 +389,9 @@ struct PostConstants {
     float dof[4];
     float dof2[4];
     float invProj[16];
+    float motion[4];
+    float invViewProj[16];
+    float prevViewProj[16];
 };
 struct BloomStepConstants {
     float step[4];
@@ -517,7 +545,8 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
         dofWidth_ = in.width;
         dofHeight_ = in.height;
     }
-    if (!wantAuto && levels == 0 && !wantDof) return true;
+    const bool wantMotion = in.settings && in.settings->motionBlur && in.depthView;
+    if (!wantAuto && levels == 0 && !wantDof && !wantMotion) return true;
     if (in.samples > 1 && (!resolved_ || width_ != in.width || height_ != in.height)) {
         resolved_.Reset();
         resolvedView_.Reset();
@@ -676,6 +705,23 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     k.dof2[2] = static_cast<float>(in.width);
     k.dof2[3] = static_cast<float>(in.height);
     if (const auto inverse = Inverse(in.projection)) std::memcpy(k.invProj, &inverse->m[0][0], sizeof(k.invProj));
+    // 動きのブレ: 前のフレームのカメラがあるときだけ (無い・時間が進まない: ブレない。今のカメラを覚える)。
+    const Mat4 viewProj = in.projection * in.view;
+    const float motionScale = MotionScale(s.motionStrength, in.dt);
+    const bool motion = in.settings && s.motionBlur && in.depthView && hasPrevious_ && motionScale > 0;
+    if (motion) {
+        if (const auto inverse = Inverse(viewProj)) {
+            k.motion[0] = 1;
+            k.motion[1] = motionScale;
+            k.motion[2] = MotionLimit(in.height, s.motionMax);
+            std::memcpy(k.invViewProj, &inverse->m[0][0], sizeof(k.invViewProj));
+            std::memcpy(k.prevViewProj, &previousViewProj_.m[0][0], sizeof(k.prevViewProj));
+        }
+    }
+    if (in.dt > 0 || !hasPrevious_) {
+        previousViewProj_ = viewProj;
+        hasPrevious_ = true;
+    }
     if (lutView_ && in.settings) {
         k.vignette[3] = std::clamp(finite(s.lutAmount, 1), 0.f, 1.f);
         k.lut[0] = lut_->domainMin.x;
@@ -703,7 +749,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
 
     // 自動露出とブルームが読む、1 サンプルの HDR。
     ID3D11ShaderResourceView* src = in.hdrView;
-    if ((autoExposure || levels > 0 || dof) && in.samples > 1) {
+    if ((autoExposure || levels > 0 || dof || k.motion[0] > 0) && in.samples > 1) {
         ctx->ResolveSubresource(resolved_.Get(), 0, in.hdr, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
         src = resolvedView_.Get();
     }
@@ -802,8 +848,9 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetRenderTargets(1, &finishTarget, nullptr);
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
-    ID3D11ShaderResourceView* views[10] = {in.hdrView, evView, nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr, lutView_.Get(),
-                                           dof ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr};
+    const bool depthUsed = dof || k.motion[0] > 0;
+    ID3D11ShaderResourceView* views[10] = {in.hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
+                                           lutView_.Get(), depthUsed ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr};
     ctx->PSSetShaderResources(0, 10, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);

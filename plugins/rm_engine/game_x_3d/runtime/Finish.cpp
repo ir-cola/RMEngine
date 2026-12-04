@@ -42,6 +42,9 @@ std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish) {
     s.dofRange = finish.depthOfField.focusRange;
     s.dofStrength = finish.depthOfField.strength;
     s.dofNear = finish.depthOfField.nearBlur;
+    s.motionBlur = finish.motionBlur.enabled;
+    s.motionStrength = finish.motionBlur.strength;
+    s.motionMax = finish.motionBlur.maxLength;
     s.ao = finish.ao.enabled;
     s.aoIntensity = finish.ao.intensity;
     s.aoRadius = finish.ao.radius;

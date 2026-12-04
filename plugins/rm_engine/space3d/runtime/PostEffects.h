@@ -11,6 +11,8 @@
 //              sRGB で書く (サンプルごとに丸めるので、明るい物のふちがギザギザにならない)
 //   被写界深度 (使うとき) 場面の深度から、ピントからどれだけ外れているか (PostMath.h の DofAmount) を出し、半分の大きさの
 //              HDR を、外れた点だけを集める円のぼかし (24 か所) でぼかす。仕上げで、外れた点ほどぼかした色に置き換える
+//   動きのブレ (使うとき) 各点の深度から世界の場所を戻し、前のフレームのカメラで映した場所との差 (画面の動き) に沿って
+//              1 サンプルの HDR を 8 か所読んで平均する (カメラの動きだけ。物ごとの動きは見ない)
 //   FXAA       (使うとき) 仕上げを 1 サンプルの 8 ビットの絵に書き、その明るさのふちを探してなめらかにしてから描き先へ
 //              (FXAA 3.11 の形。ふちに沿って最大 12 歩探す)
 //
@@ -30,6 +32,7 @@ namespace rm::space3d {
 
 // 仕上げのシェーダーの HLSL 全体 (`samples`: HDR の絵のサンプル数。1 か 2 以上)。テストがコンパイルを確かめる。
 // 入口: FullVS (vs_4_0)、FinishPS・LumPS・AdaptPS・BloomDownPS・BloomUpPS・FxaaPS・DofDownPS・DofBlurPS (ps_4_0)。
+// (動きのブレは FinishPS の中)
 std::string PostShaderText(unsigned samples);
 
 class PostEffects {
@@ -44,12 +47,16 @@ public:
         float dt = 0;                              // 前のフレームからの秒 (0 以下: 自動露出はすぐ合わせる)
         ID3D11ShaderResourceView* depthView = nullptr;  // 場面の深度 (同じサンプル数。null: 被写界深度は使えない)
         Mat4 projection;                                 // 目 -> クリップ (深度から距離を戻す)
+        Mat4 view;                                       // ワールド -> 目 (動きのブレ: 前のフレームと比べる)
     };
     // 仕上げて `target` に書く。できない (シェーダーや絵が作れない) とき false と *error (`target` はそのまま)。
     // 終わったとき、描き先・ビューポート・シェーダー・ブレンド・ラスタライザーは変わっている (呼ぶ側が戻す)。
     bool Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error);
-    // 自動露出の慣れを忘れる (次は、すぐ合わせる)。
-    void Forget() { history_ = false; }
+    // 自動露出の慣れと、前のフレームのカメラを忘れる (次は、すぐ合わせる・ブレない)。
+    void Forget() {
+        history_ = false;
+        hasPrevious_ = false;
+    }
 
     struct Programs;
 
@@ -92,6 +99,9 @@ private:
     Ptr<ID3D11ShaderResourceView> dofView_[2];
     uint32_t dofWidth_ = 0, dofHeight_ = 0;  // 作ったときの絵の大きさ
     bool history_ = false;  // ev_[evNow_] に前のフレームの EV がある
+    // 前のフレームのカメラ (ワールド -> クリップ。動きのブレ)。
+    Mat4 previousViewProj_;
+    bool hasPrevious_ = false;
 };
 
 }  // namespace rm::space3d
