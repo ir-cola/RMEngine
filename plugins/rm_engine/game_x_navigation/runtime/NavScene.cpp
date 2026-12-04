@@ -143,6 +143,7 @@ bool SourceOn(const NavSourceInfo& s, const NavVolume& v) {
     if (id == "meshes") return v.volume.meshes;
     if (id == "colliders") return v.volume.colliders;
     if (id == "tiles") return v.tiles;
+    if (id == "terrain") return v.volume.terrain;
     return true;
 }
 
@@ -451,8 +452,17 @@ std::optional<NavVolume> FindVolume(const Scene& scene, const Worlds& worlds, in
     return std::nullopt;
 }
 
+std::vector<std::shared_ptr<const void>> HoldSources(const Scene& scene, std::span<const NavSourceInfo* const> sources,
+                                                     const game_production::AssetAccess* assets) {
+    std::vector<std::shared_ptr<const void>> out;
+    out.reserve(sources.size());
+    for (const NavSourceInfo* s : sources) out.push_back(s->hold ? s->hold(scene, assets) : nullptr);
+    return out;
+}
+
 bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& volume, std::span<const NavSourceInfo* const> sources,
-                  const game_production::AssetAccess* assets, std::stop_token stop, navigation::NavInput& out) {
+                  const game_production::AssetAccess* assets, std::stop_token stop, navigation::NavInput& out,
+                  std::span<const std::shared_ptr<const void>> held) {
     out = {};
     const std::unordered_map<int, Rule> rules = RulesOf(scene, sources);
     // 範囲のすぐ外の壁も、区画のふちの計算に要る。
@@ -469,10 +479,19 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
         out.AddTriangle(a, b, c, navigation::kAreaNormal);
         out.AddTriangle(a, c, d, navigation::kAreaNormal);
     }
-    for (const NavSourceInfo* s : sources) {
+    for (size_t si = 0; si < sources.size(); ++si) {
+        const NavSourceInfo* s = sources[si];
         if (stop.stop_requested()) return false;
         if (!s->collect || !SourceOn(*s, volume)) continue;
         shapes.clear();
+        // (写しが渡されなかった: 同じスレッドなので、今ここで写す)
+        std::shared_ptr<const void> mine;
+        if (si < held.size()) {
+            ctx.held = held[si].get();
+        } else {
+            if (s->hold) mine = s->hold(scene, assets);
+            ctx.held = mine.get();
+        }
         s->collect(ctx, shapes);
         for (const NavShape& shape : shapes) {
             const auto r = rules.find(shape.entity);
@@ -489,11 +508,14 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
                 v.area = area ? code : navigation::kAreaNone;
                 (area ? out.volumes : out.walls).push_back(std::move(v));
             }
+            // 三角形ごとのエリア (口が決めた物): 物の部品「ナビの形」がエリアを決めていなければ、それを使う。
+            const bool own = !shape.areas.empty() && !(r != rules.end() && r->second.mode);
             for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
                 const uint32_t a = shape.indices[i], b = shape.indices[i + 1], c = shape.indices[i + 2];
                 if (a >= shape.points.size() || b >= shape.points.size() || c >= shape.points.size()) continue;
                 if (!Touches(near, shape.points[a], shape.points[b], shape.points[c])) continue;
-                out.AddTriangle(shape.points[a], shape.points[b], shape.points[c], code);
+                const size_t t = i / 3;
+                out.AddTriangle(shape.points[a], shape.points[b], shape.points[c], own && t < shape.areas.size() ? shape.areas[t] : code);
             }
         }
     }

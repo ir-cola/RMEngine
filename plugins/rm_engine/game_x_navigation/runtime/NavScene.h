@@ -91,9 +91,14 @@ std::vector<NavVolume> Volumes(const game_production::Scene& scene, const Worlds
 std::optional<NavVolume> FindVolume(const game_production::Scene& scene, const Worlds& worlds, int entity);
 
 // 焼く物を集める。`sources` は口 source に差し出されたもの (ボリュームの欄で切ってある物は飛ばす)。
-// `stop` が立ったら false。
+// `stop` が立ったら false。`held`: 口ごとの hold の写し (sources と同じ並び。HoldSources)。空: hold を今ここで呼ぶ
+// (同じスレッドで集めるとき。作業スレッドで集めるなら、先に UI スレッドで HoldSources を作って渡す)。
 bool CollectInput(const game_production::Scene& scene, const Worlds& worlds, const NavVolume& volume, std::span<const NavSourceInfo* const> sources,
-                  const game_production::AssetAccess* assets, std::stop_token stop, navigation::NavInput& out);
+                  const game_production::AssetAccess* assets, std::stop_token stop, navigation::NavInput& out,
+                  std::span<const std::shared_ptr<const void>> held = {});
+// 口ごとの hold の写し (UI スレッドで。hold の無い口は null)。
+std::vector<std::shared_ptr<const void>> HoldSources(const game_production::Scene& scene, std::span<const NavSourceInfo* const> sources,
+                                                     const game_production::AssetAccess* assets);
 
 // 形の指紋 (体の形・範囲・焼く物の部品とその位置・ナビの形とエリアの部品)。
 uint64_t Fingerprint(const game_production::Scene& scene, const Worlds& worlds, const NavVolume& volume, const NavAgentType& type,

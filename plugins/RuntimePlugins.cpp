@@ -18,6 +18,8 @@
 #include "rm_engine/game_x_terrain/runtime/Register.h"
 #include "rm_engine/terrain_x_physics/runtime/Id.h"
 #include "rm_engine/terrain_x_physics/runtime/Register.h"
+#include "rm_engine/terrain_x_navigation/runtime/Id.h"
+#include "rm_engine/terrain_x_navigation/runtime/Register.h"
 #include "rm_engine/game_x_tilemap/runtime/Id.h"
 #include "rm_engine/game_x_tilemap/runtime/Register.h"
 #include "rm_engine/tilemap_x_navigation/runtime/Id.h"
@@ -66,6 +68,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterRuntime},
         {game_x_terrain::kPluginId, &game_x_terrain::RegisterRuntime},
         {terrain_x_physics::kPluginId, &terrain_x_physics::RegisterRuntime},
+        {terrain_x_navigation::kPluginId, &terrain_x_navigation::RegisterRuntime},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterRuntime},
         {physics::kPluginId, &physics::RegisterRuntime},
         {game_x_audio::kPluginId, &game_x_audio::RegisterRuntime},

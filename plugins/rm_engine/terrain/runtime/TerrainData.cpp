@@ -28,6 +28,32 @@ int TerrainData::OwnerOf(int px, int pz) const {
     return OwnerChunk(pz, size.chunksZ) * size.chunksX + OwnerChunk(px, size.chunksX);
 }
 
+uint64_t ChunkContentHash(const TerrainChunk& c) {
+    uint64_t h = 1469598103934665603ull;  // (FNV-1a。並びの前に長さを混ぜる: 境目のずれで同じにならない)
+    auto bytes = [&h](const void* p, size_t n) {
+        const auto* b = static_cast<const unsigned char*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+    };
+    auto num = [&](int64_t v) { bytes(&v, sizeof v); };
+    auto list = [&](const auto& v) {
+        num(static_cast<int64_t>(v.size()));
+        if (!v.empty()) bytes(v.data(), v.size() * sizeof(v[0]));
+    };
+    num(c.x), num(c.z), num(c.width), num(c.depth);
+    list(c.heights);
+    list(c.holes);
+    list(c.layers);
+    list(c.weights);
+    list(c.foliage);
+    list(c.density);
+    num(static_cast<int64_t>(c.plants.size()));
+    for (const Plant& p : c.plants) {
+        num(p.id);
+        for (const float f : {p.x, p.z, p.yaw, p.scale}) bytes(&f, sizeof f);
+    }
+    return h;
+}
+
 float TerrainData::Point(int px, int pz) const {
     px = std::clamp(px, 0, PointsX() - 1);
     pz = std::clamp(pz, 0, PointsZ() - 1);

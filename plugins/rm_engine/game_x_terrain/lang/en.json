@@ -71,7 +71,7 @@
   "この層を消します (塗った所はほかの層になります)": "Removes this layer (where it was painted becomes the other layers)",
   "層「{}」": "Layer \"{}\"",
   "新しい層": "New layer",
-  "起伏のある地形 (512 m 四方。草地・土の道・岩場の 3 つの層で塗り分け、草地に木と草が生えている) の上を、矢印か WASD でキャラクターが歩き (Space で跳ぶ)、球と箱が転がる 3D のゲーム (スクリプト TerrainWalker・物理)。シーンの「天候」で雪にすると、地形に積もります。": "A 3D game where a character walks over a hilly terrain (512 m square, painted with three layers: grass, a soil path and rocky ground, with trees and grass growing on the grass) with the arrow keys or WASD (Space jumps) while a ball and a box roll down (the TerrainWalker script and physics). Set the scene's Weather to snow and it piles up on the terrain.",
+  "起伏のある地形 (512 m 四方。草地・土の道・岩場の 3 つの層で塗り分け、草地に木と草が生えている) の上を、矢印か WASD でキャラクターが歩き (Space で跳ぶ)、球と箱が転がる 3D のゲーム (スクリプト TerrainWalker・物理)。敵が地形の上のナビメッシュを歩いて追いかけてきます (TerrainChaser。地形と木の幹を焼いてあります)。シーンの「天候」で雪にすると、地形に積もります。": "A 3D game where a character walks over a hilly terrain (512 m square, painted with three layers: grass, a soil path and rocky ground, with trees and grass growing on the grass) with the arrow keys or WASD (Space jumps) while a ball and a box roll down (the TerrainWalker script and physics). An enemy chases you over a navmesh on the terrain (TerrainChaser; the terrain and the tree trunks are baked). Set the scene's Weather to snow and it piles up on the terrain.",
   "草木の種類": "Foliage kind",
   "新しい草木": "New foliage",
   "地形の「草木」に入れると、「地形」タブの「草木」「1 本ずつ」で地面に生やせます": "Add it to a terrain's Foliage list, then grow it on the ground with the Terrain tab's Foliage and One by one tools",

@@ -69,6 +69,8 @@ struct NavMeshVolume {
     RM_PROPERTY(Edit, Label="エージェントの型", Tooltip="この型の体の形で焼きます。型は「ナビ」タブで足せます") std::string agentType = "1";
     RM_PROPERTY(Edit, Label="メッシュを焼く", Tooltip="範囲の中のメッシュ (3D モデル・箱などの形) を焼く物に入れます") bool meshes = true;
     RM_PROPERTY(Edit, Label="コライダーを焼く", Tooltip="範囲の中の動かないコライダー (剛体の無い物・動き方が「動かない」の物) を焼く物に入れます") bool colliders = true;
+    RM_PROPERTY(Edit, Label="地形を焼く", Tooltip="範囲の中の地形 (部品「地形」) の地面と、当たりのある木の幹を焼く物に入れます。層の「エリアの名前」が「ナビ」タブのエリアの種類の名前と同じなら、そのエリアになります")
+    bool terrain = true;
     RM_PROPERTY(Edit, Label="焼いた物", Tooltip="「ナビ」タブの「焼く」で作るファイル (.rmnav)。シーンと一緒に保存され、書き出したゲームに入ります", AssetKind=".rmnav")
     AssetRef baked;
     RM_PROPERTY(Edit, Label="動く障害物を使う", Tooltip="「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)")

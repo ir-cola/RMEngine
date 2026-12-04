@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@ struct BakeJob {
     NavVolume volume;
     NavAgentType type;
     std::vector<const NavSourceInfo*> sources;              // (差し出された static な物)
+    std::vector<std::shared_ptr<const void>> held;          // 口ごとの hold の写し (UI スレッドで作る: HoldSources)
     std::map<std::string, std::filesystem::path> files;     // シーンが使うアセットの id -> ファイル
     std::filesystem::path out;                              // 書く .rmnav
     navigation::NavFileHead head;                           // 版・型・指紋 (書く前に前のファイルの知らないキーを足す)

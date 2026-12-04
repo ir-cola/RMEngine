@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.91",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: ナビメッシュに地形を焼けます (穴は歩けない・当たりのある木の幹は回る・層の「エリアの名前」でナビのエリアに)。「地形の見本」の敵が山道を追いかけてきます",
+          "en": "3D terrain: bake terrains into navmeshes (holes are not walkable, colliding tree trunks are walked around, and a layer's \"Area name\" maps to a navigation area). The enemy in the Terrain Sample chases you up the hills"
+        }
+      ]
+    },
+    {
       "version": "0.0.90",
       "date": "2026-12-04",
       "items": [

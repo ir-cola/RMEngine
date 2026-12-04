@@ -51,6 +51,7 @@
 #include "rm_engine/game_x_terrain/editor/Connector.h"
 #include "rm_engine/game_x_terrain/runtime/Id.h"
 #include "rm_engine/terrain_x_physics/runtime/Id.h"
+#include "rm_engine/terrain_x_navigation/runtime/Id.h"
 #include "rm_engine/climate_x_3d/runtime/Id.h"
 #include "rm_engine/terrain/runtime/Id.h"
 #include "rm_engine/game_x_tilemap/editor/Connector.h"
@@ -107,6 +108,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {terrain::kPluginId, nullptr},  // 地形のデータと計算 (高さ・区画のメッシュ・焼いた形。ゲーム制作を知らない)
         {game_x_terrain::kPluginId, &game_x_terrain::RegisterEditor},
         {terrain_x_physics::kPluginId, nullptr},  // 地形の区画を物理の高さの格子に (ランタイムだけ)
+        {terrain_x_navigation::kPluginId, nullptr},  // 地形の三角形と木の幹をナビの焼く物に (ランタイムだけ)
         {tilemap::kPluginId, &tilemap::RegisterEditor},  // タイルセット (.rmtileset) と純粋な計算 (ゲーム制作を知らない)
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterEditor},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線

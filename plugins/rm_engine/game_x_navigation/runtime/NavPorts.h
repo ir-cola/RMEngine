@@ -2,7 +2,7 @@
 // ゲーム制作 × ナビゲーション - ほかのプラグインに開く口 (設計 docs/NAVIGATION.md 4-3)。
 //
 //   rm_engine.game_x_navigation.source  焼く物を差し出す (ナビ × 3D: メッシュ・ナビ × 物理: 動かないコライダー・
-//                                       あとで 地形 × ナビ / タイルマップ × ナビ)
+//                                       地形 × ナビ: 地形の三角形と木の幹 / タイルマップ × ナビ)
 //   rm_engine.game_x_navigation.mover   動く者を動かす道を差し出す (ナビ × 物理: キャラクターの PhysicsWorld::Move・
 //                                       ナビ × アニメーション: ルートモーションで動く物は、ナビが位置を書かない)
 //   rm_engine.game_x_navigation.body    体の形を持つ物 (ナビ × 物理: キャラクターの半径・高さ・坂・段差)。型と違えば
@@ -24,6 +24,7 @@
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
+#include <memory>
 #include <stop_token>
 #include <unordered_map>
 #include <unordered_set>
@@ -36,11 +37,14 @@ using Worlds = std::unordered_map<int, space3d::Mat4>;
 
 // 焼く物 1 つ: ワールドの三角形 (表はエンジンの決まり: 外から見て反時計回り)。どのエンティティのものか。
 // 2D の焼く物 (space "2d") は `polygons`: 平面の上の壁 (X, Y。凸でなくてよい)。
+// `areas` (省略可): 三角形ごとのエリアの番号 (indices の 3 つごとに 1 つ。navigation::kAreaNormal / 1..62 / kAreaNone)。
+// 空: 全部ふつう。物の部品「ナビの形」がエリアを決めるときは、そちらが勝つ。
 struct NavShape {
     int entity = 0;
     std::vector<Vec3> points;
     std::vector<uint32_t> indices;
     std::vector<std::vector<Vec2>> polygons;
+    std::vector<uint8_t> areas;
 };
 
 // 焼く物を集めるときに渡すもの (作業スレッドで: UI スレッドで写したシーンだけを読む)。
@@ -51,6 +55,7 @@ struct NavSourceContext {
     navigation::NavBounds bounds;                         // この箱に触れる物だけでよい (ワールド)
     const game_production::AssetAccess* assets = nullptr;  // モデルのファイル (null: 読めない)
     std::stop_token stop;
+    const void* held = nullptr;  // その口の hold が UI スレッドで写した物 (hold の無い口: null)
 };
 
 inline constexpr char kNavSourcePoint[] = "rm_engine.game_x_navigation.source";
@@ -67,6 +72,10 @@ struct NavSourceInfo {
                         const std::unordered_set<int>& skip, navigation::Hasher& h) = nullptr;
     // 省略可: このエンティティは動く (焼かない: よける相手か障害物にする)。物理の剛体・キャラクター。
     bool (*moves)(const game_production::SceneEntity& e) = nullptr;
+    // 省略可: シーンの外にあって作業スレッドでは読めない物 (地形の置き場の区画) を、UI スレッドで写す。collect は
+    // ctx.held でそれを読む。写しは軽く (変えない区画の shared_ptr を持つだけ。コピーしない)。null の答え: 何も無い。
+    // 呼ぶのは焼く人 (エディター: 焼き始める前に UI スレッドで。ゲームの中: 集める前に同じスレッドで)。
+    std::shared_ptr<const void> (*hold)(const game_production::Scene& scene, const game_production::AssetAccess* assets) = nullptr;
 };
 
 inline constexpr char kNavMoverPoint[] = "rm_engine.game_x_navigation.mover";

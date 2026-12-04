@@ -66,6 +66,9 @@ struct TerrainChunk {
 
 // 新しい区画の版の番号 (プログラム全体で 2 度出ない。0 は出ない。どのスレッドからでもよい)。
 uint64_t NextChunkVersion();
+// 区画の中身の印 (番号・点の数・高さ・穴・塗った層と重み・草木の濃さ・1 本ずつの草木。版は混ぜない: 読み直しても
+// 次に起動しても同じ中身なら同じ値)。ナビの「古い」の印に使う (段階 8)。
+uint64_t ChunkContentHash(const TerrainChunk& c);
 
 struct TerrainData {
     TerrainSize size;

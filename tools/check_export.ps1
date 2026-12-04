@@ -55,6 +55,7 @@ foreach ($t in $templates) {
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
     if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
     $licenses = if (Test-Path $licenseFile) { [IO.File]::ReadAllText($licenseFile, (New-Object System.Text.UTF8Encoding $false)) } else { '' }
@@ -100,6 +101,7 @@ foreach ($t in $templates) {
     # マテリアル (.rmterrain が名指す .rmmat と、その絵) が書き出しに入り、ゲームが絵つきで GPU に上げた。
     # 草木 (段階 6): .rmterrain が名指す 2 つの .rmfoliage (木: OBJ のモデル・草: 板のマテリアル) が書き出しに入り、ゲームが
     # 両方を描き、木の幹の当たり (区画ごとに 1 つ) を物理に作った (区画の高さの格子 16 個 + 木のある区画の数)。
+    # ナビ (段階 8): 地形と木の幹を焼いたナビメッシュを読み、敵 (TerrainChaser) がキャラクターまでの道を見つけた。
     if ($t[2] -eq 'terrain_3d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
         $lacks = @()
@@ -112,6 +114,9 @@ foreach ($t in $templates) {
         if ($gameLog -notmatch '地形: キャラクターが地面に立ちました') { $lacks += 'キャラクターが地形に立っていません' }
         if ($gameLog -notmatch '地形: 光線が地面に当たりました') { $lacks += '光線 (rm::Physics::Raycast) が地形に当たっていません' }
         if ($gameLog -notmatch '地形: 足元の層は「土」です') { $lacks += 'スクリプトの LayerAt (RMTerrain.h) が足元の層を「土」と答えていません (焼いた地形の塗り分け SPLT)' }
+        # ナビ (段階 8): 地形と木の幹を焼いたナビメッシュを読み、敵がキャラクターまでの道を見つけた。
+        if ($gameLog -notmatch 'ナビ: ナビメッシュ「.+」を読みました') { $lacks += '地形のナビメッシュを読んでいません' }
+        if ($gameLog -notmatch '敵: プレイヤーまでの道が見つかりました') { $lacks += '敵が地形の上でキャラクターまでの道を見つけていません' }
         $layerMaterials = ([regex]::Matches($gameLog, 'マテリアルを GPU に上げました: 7a3e5c1d9b2f4e6a8c0d1e2f3a4b5c6[123] \(絵 1\)')).Count
         if ($layerMaterials -lt 3) { $lacks += "地形の層のマテリアル 3 つ (絵つき) を読んでいません ($layerMaterials 個)" }
         if ($lacks.Count -gt 0) {
@@ -120,7 +125,7 @@ foreach ($t in $templates) {
             $failed++
             continue
         }
-        $sound = "。焼いた地形 (塗り分けた 3 つの層と草木の木・草) を読んで描き、物理の当たり (区画 16 個 + 木の幹 $([int]$statics.Groups[1].Value - 16) 区画) の上にキャラクターが立ち、足元の層は「土」でした"
+        $sound = "。焼いた地形 (塗り分けた 3 つの層と草木の木・草) を読んで描き、物理の当たり (区画 16 個 + 木の幹 $([int]$statics.Groups[1].Value - 16) 区画) の上にキャラクターが立ち、足元の層は「土」でした。地形のナビメッシュの上で敵がキャラクターまでの道を見つけました"
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

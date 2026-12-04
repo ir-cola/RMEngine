@@ -362,6 +362,7 @@ private:
         job.head.agentType = type->id;
         job.head.agentName = type->name;
         job.head.fingerprint = navigation::FingerprintText(Fingerprint(host.scene, worlds_, *v, *type, job.sources, &assets));
+        job.held = HoldSources(host.scene, job.sources, &assets);  // (地形の区画など: 作業スレッドは置き場を読めない)
         job.partial = partial;
         errors_.erase(entity);
         notes_.erase(entity);
@@ -810,6 +811,11 @@ private:
             } else {
                 b.fields = {"agentType", "meshes", "colliders", "obstacles", "autoLinks", "autoDrop", "autoGap", "runtimeBake", "streamRadius", "size",
                             "offset"};
+                // (地形 × ナビが入っているときだけ「地形を焼く」)
+                const auto sources = Sources(host);
+                if (std::any_of(sources.begin(), sources.end(), [](const NavSourceInfo* s) { return s->id && std::string_view(s->id) == "terrain"; })) {
+                    b.fields.insert(b.fields.begin() + 3, "terrain");
+                }
             }
             const NavSettings* s = &settings;
             b.choices = [s, type = &volumeType](const reflect::FieldPath& path) -> std::optional<std::vector<inspector::Choice>> {
