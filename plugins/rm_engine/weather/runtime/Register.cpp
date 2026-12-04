@@ -34,6 +34,15 @@ bool SkyWeatherFor(const RuntimeRegistry& registry, const game_production::Scene
     return true;
 }
 
+// 今の風だけ (地形の草の揺れ: 毎フレーム。シーン全体の天気の風)。
+bool WindFor(const game_production::Scene& scene, Vec2& out) {
+    const Weather* w = scene.Setting<Weather>();
+    if (!w) return false;
+    const WeatherNow now = NowOf(*w, false);
+    out = {now.windX, now.windZ};
+    return true;
+}
+
 }  // namespace
 
 void RegisterRuntime(RuntimeRegistry& registry) {
@@ -43,7 +52,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const game_production::SystemInfo kWeatherSystem{"天候", game_production::SystemPhase::Frame, 0, &RunWeather};
     registry.Contribute(game_production::kSystemPoint, kWeatherSystem);
     // 空の雲、雷、風 (ゲーム制作 × 3D の 地球の空)。
-    static const game_x_3d::SkyWeatherInfo kSky{&SkyWeatherFor};
+    static const game_x_3d::SkyWeatherInfo kSky{&SkyWeatherFor, &WindFor};
     registry.Contribute(game_x_3d::kSkyWeatherPoint, kSky);
     // 3D の絵の中の雨、雪、濡れ: シーンビュー、ゲームビュー、書き出したゲーム。
     static const game_x_3d::WorldDrawInfo kDraw{&CreateWeatherDraw};

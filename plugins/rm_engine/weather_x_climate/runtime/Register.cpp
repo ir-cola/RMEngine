@@ -43,14 +43,17 @@ void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds&
     CloudMapFor(out, climate::ClimateField(scene), eye, CloudDriftOf(scene));
 }
 
-const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds};
+void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye);
+
+const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells};
 
 // 濡れと積雪の地図のマス (Weather::placeCells)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) がいれば、マスの
 // 真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。答える者がいない・地面の無いマスは、今までどおり
-// カメラの高さ (PlaceCellsFor と同じ)。
-void PlaceCells(weather::Weather& w, const game_production::SystemContext& ctx, Vec3 eye) {
-    if (!game_x_3d::HasGround(ctx.registry)) {
-        weather::PlaceCellsFor(w, ctx.scene, eye, kPlace);
+// カメラの高さ (PlaceCellsFor と同じ)。Play の間 (RunPlace) と、エディターの「はじめから積もっている雪」の見本 (天候の口の
+// cells) が使う。
+void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye) {
+    if (!game_x_3d::HasGround(registry)) {
+        weather::PlaceCellsFor(w, scene, eye, kPlace);
         return;
     }
     constexpr int n = weather::kWetMapCells;
@@ -63,9 +66,9 @@ void PlaceCells(weather::Weather& w, const game_production::SystemContext& ctx, 
         }
     }
     std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
-    game_x_3d::GroundAt(ctx.registry, ctx.scene, ctx.assets, xz, ground);
-    const climate::ClimateField field(ctx.scene);
-    const Vec2 drift = CloudDriftOf(ctx.scene);
+    game_x_3d::GroundAt(registry, scene, assets, xz, ground);
+    const climate::ClimateField field(scene);
+    const Vec2 drift = CloudDriftOf(scene);
     const float cameraY = std::isfinite(eye.y) ? eye.y : 0.f;
     w.placeCells.assign(xz.size(), weather::WeatherPlace{});
     for (size_t i = 0; i < xz.size(); ++i) {
@@ -89,7 +92,7 @@ void RunPlace(game_production::SystemContext& ctx) {
     climate::ClimateHere here = field.At(at);
     DriftedClouds(field, {at.x, at.z}, {w->driftX, w->driftZ}, here);
     Approach(w->placeSnow, w->placeMore, w->placeLocal, PlaceOf(here), dt);
-    PlaceCells(*w, ctx, at);
+    Cells(*w, ctx.scene, ctx.registry, ctx.assets, at);
     if (field.HasClouds()) {
         ApproachClouds(w->placeClouds, w->placeCloudShare, here.cloudWeight, here.cloudAmount, dt);
     } else {

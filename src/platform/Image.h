@@ -34,6 +34,16 @@ std::optional<Image> DecodeImage(IWICImagingFactory* wic, std::span<const uint8_
 std::optional<Image> LoadImageFile(IWICImagingFactory* wic, const std::filesystem::path& file, PixelOrder order, Fit fit,
                                    std::string* error);
 
+// 16 ビットの灰色の画像 (高さの絵: 地形の取り込み・書き出し。docs/TERRAIN.md 段階 9)。行は上から。
+struct Gray16 {
+    uint32_t width = 0, height = 0;
+    std::vector<uint16_t> pixels;
+};
+// 画像を 16 ビットの灰色に (8 ビットの絵・色の絵は明るさを 16 ビットに広げる)。nullopt: *error に理由 (日本語)。
+std::optional<Gray16> DecodeGray16(IWICImagingFactory* wic, std::span<const uint8_t> bytes, std::string* error);
+// 16 ビットの灰色の PNG のバイト列。nullopt: *error に理由 (日本語)。
+std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16& image, std::string* error);
+
 // 画像のピクセルでの大きさ。ヘッダーだけを読む (デコードしない)。WIC が読めないものなら nullopt。
 std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* wic, const std::filesystem::path& file);
 

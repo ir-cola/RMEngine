@@ -2,8 +2,11 @@
 
 namespace rm::game_x_3d {
 
-void WorldMeshSet::Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out) {
+void WorldMeshSet::Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshDraw>& out, std::vector<space3d::BundleDraw>& bundles,
+                           std::vector<space3d::PatchDraw>& patches) {
     out.clear();
+    bundles.clear();
+    patches.clear();
     if (!made_) {
         made_ = true;
         if (f.registry) {
@@ -12,7 +15,7 @@ void WorldMeshSet::Prepare(const WorldMeshesFrame& f, std::vector<space3d::MeshD
             }
         }
     }
-    for (const auto& m : meshes_) m->Prepare(f, out);
+    for (const auto& m : meshes_) m->Prepare(f, out, bundles, patches);
 }
 
 }  // namespace rm::game_x_3d

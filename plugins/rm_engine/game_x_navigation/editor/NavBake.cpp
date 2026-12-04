@@ -36,7 +36,7 @@ BakeOutcome RunBake(const BakeJob& job, std::stop_token stop, const std::functio
     };
     const Worlds worlds = WorldsOf(job.scene);
     navigation::NavInput input;
-    if (!CollectInput(job.scene, worlds, job.volume, job.sources, &assets, stop, input)) {
+    if (!CollectInput(job.scene, worlds, job.volume, job.sources, &assets, stop, input, job.held)) {
         r.stopped = true;
         return r;
     }

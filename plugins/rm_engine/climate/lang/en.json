@@ -120,5 +120,11 @@
   "嵐": "Storm",
   "雨の濃さを {:.0f} % に": "Set the rain strength to {:.0f} %",
   "形のぼかし (%)": "Shape's soften (%)",
-  "ぼかし (%)": "Soften (%)"
+  "ぼかし (%)": "Soften (%)",
+  "基準の高さ": "Base height",
+  "地面の高さ": "Ground height",
+  "気候の「基準の高さ」での気温 (塗った気温そのまま)": "The temperature at the climate's base height (the painted temperature as it is)",
+  "その場所の地面 (地形) の高さでの気温 (高さで冷える を引いたもの)。0 ℃ より寒い所に雪が積もります": "The temperature at the height of the ground (terrain) there (with Cooling with height taken off). Snow piles up where it is colder than 0 °C",
+  "気温 (地面の高さ)": "Temperature (ground height)",
+  " (地面 {:.0f} m)": " (ground {:.0f} m)"
 }

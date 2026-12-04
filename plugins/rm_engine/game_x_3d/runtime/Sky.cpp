@@ -88,6 +88,15 @@ SkyWeather SkyWeatherOf(const RuntimeRegistry* registry, const game_production::
     return w;
 }
 
+Vec2 WindOf(const RuntimeRegistry* registry, const game_production::Scene& scene) {
+    Vec2 out{0, 0};
+    if (!registry) return out;
+    for (const auto& c : registry->Contributions<SkyWeatherInfo>(kSkyWeatherPoint)) {
+        if (c.item->wind && c.item->wind(scene, out)) break;
+    }
+    return out;
+}
+
 Vec3 SunDirection(const Sky& sky) {
     const float a = std::clamp(sky.sunHeight, -90.f, 90.f) * kDegrees;
     const Vec3 noon{0, std::sin(a), std::cos(a)};  // +Z 側、sunHeight の分だけ上

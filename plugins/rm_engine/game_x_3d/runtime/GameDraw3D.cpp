@@ -183,14 +183,22 @@ public:
             .asset = f.asset,
             .name = [](const AssetRef& ref) { return ref.guid; },
             .material = [this, &f](const AssetRef& ref) { return MaterialOf(f, ref); },
+            .model = [this, &f](const AssetRef& ref) -> std::optional<WorldModel> {
+                const Model* m = ModelOf(f, ref);
+                if (!m) return std::nullopt;
+                return WorldModel{m->gpu, m->materials};
+            },
             .plain = kPlainShapeColor,
             .now = seconds_,
+            .seconds = seconds_,
             .assetsChange = false,  // (ゲームのファイルは変わらない)
             .view = frame.view,
             .projection = frame.projection,
+            .viewHeight = static_cast<float>(frame.height),
             .registry = f.registry,
+            .path = f.file,
         };
-        worldMeshSet_.Prepare(mf, worldMeshes_);
+        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_, worldPatches_);
         // 他のプラグインが世界に自分で描くもの (パーティクル: WorldDraw.h)。
         if (!drawersMade_ && f.registry) {
             drawersMade_ = true;
@@ -239,6 +247,8 @@ public:
         ApplyPoses(posers_, pf, owners_, meshes_);
         meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: owners_ より後ろ)
         frame.meshes = meshes_;
+        frame.bundles = worldBundles_;
+        frame.patches = worldPatches_;
         f.dc->Flush();  // 先に Direct2D の描画、そのあと Direct3D の絵
         ID3D11Texture2D* picture = renderer_.Render(f.gfx.D3DContext(), frame);
         ReportSeen(posers_, owners_, renderer_.MeshScreenSizes());  // (遠い物の姿勢を間引く)
@@ -393,6 +403,8 @@ private:
     std::vector<space3d::MeshDraw> meshes_;
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
     std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこのフレームに描くもの
+    std::vector<space3d::BundleDraw> worldBundles_;  // ... の草の束
+    std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     uint64_t generation_ = 0;
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::Light> lights_;

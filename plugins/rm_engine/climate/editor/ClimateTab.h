@@ -34,6 +34,7 @@ struct ClimateTabState {
     RM_PROPERTY() int tool = 0;      // 0: 筆 / 1: 消しゴム / 2: ペン (囲む) / 3: 選ぶ (形を直す)。気候と天候で同じ
     RM_PROPERTY() int weatherLayer = 1;  // 天候の側で描く層: 0 雲 / 1 雨雲 (気候の側は気候の層)
     RM_PROPERTY() int view = 0;      // 見る: 0 塗り / 1 気温 / 2 湿り気 / 3 雲 / 4 雨
+    RM_PROPERTY() bool heatGround = false;  // 気温を地面の高さで見る (地面に答える者 = 地形がいるとき。docs/TERRAIN.md 段階 7)
     RM_PROPERTY(Min=0.1, Max=10000) float brush = 8.f;  // 筆の半径 (m)
     RM_PROPERTY() int kind = 1;      // 塗る気候の種類 (ClimateKind::id)
     RM_PROPERTY(Min=0, Max=100) float clouds = 80.f;  // 塗る雲の量 (%)

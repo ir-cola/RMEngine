@@ -3,6 +3,66 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.101",
+      "date": "2026-12-05",
+      "items": [
+        {
+          "ja": "3D の地形: 1 辺 8192 マス (8 km 四方) までの大きな地形を作れます。遠くは CDLOD で軽く描き、近づくと少しずつ細かくなります。区画は別のファイルに分けて保存し、書き出したゲームはカメラの近くから読みます。スクリプトの rm::Terrain::Raise / Lower / Flatten / Dig などで Play 中に地形を変えられます",
+          "en": "3D terrain: make large terrains up to 8192 cells per side (8 km square). Far terrain is drawn cheaply with CDLOD and gets finer smoothly as you approach. Chunks are saved in separate files, and exported games load them starting near the camera. Scripts can reshape the terrain during Play with rm::Terrain::Raise / Lower / Flatten / Dig and more"
+        }
+      ]
+    },
+    {
+      "version": "0.0.100",
+      "date": "2026-12-05",
+      "items": [
+        {
+          "ja": "3D の地形: 層の「崖で伸ばさない」で崖の絵が縦に伸びなくなります。16 ビットの高さの絵 (PNG・RAW) から地形を作れ、地形を絵に書き出せます。草が天候の風で揺れ、遠い木は 8 方向から撮った絵で軽く描きます",
+          "en": "3D terrain: a layer's \"No stretching on cliffs\" stops textures stretching down cliffs. Make terrains from 16-bit height images (PNG / RAW) and write terrains out as images. Grass sways in the weather's wind, and far trees are drawn as pictures taken from 8 directions"
+        }
+      ]
+    },
+    {
+      "version": "0.0.99",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: ナビメッシュに地形を焼けます (穴は歩けない・当たりのある木の幹は回る・層の「エリアの名前」でナビのエリアに)。「地形の見本」の敵が山道を追いかけてきます",
+          "en": "3D terrain: bake terrains into navmeshes (holes are not walkable, colliding tree trunks are walked around, and a layer's \"Area name\" maps to a navigation area). The enemy in the Terrain Sample chases you up the hills"
+        }
+      ]
+    },
+    {
+      "version": "0.0.98",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: Play の前のシーンビューでも、はじめから積もっている雪が地面の高さで決まります (山の上だけ白い)。気候タブの気温を「地面の高さ」でも見られます",
+          "en": "3D terrain: before Play, the snow that lies from the start is also decided by the ground height (white only up the mountains). The Climate tab can show temperature at the ground height too"
+        }
+      ]
+    },
+    {
+      "version": "0.0.97",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: 木と草を生やせます (草木の種類のアセット .rmfoliage。「地形」タブの「草木」で濃さを塗るか、「1 本ずつ」で置く。木は影と当たり付き、草は束で軽く描きます)",
+          "en": "3D terrain: grow trees and grass (foliage kind assets .rmfoliage; paint their density with \"Foliage\" in the Terrain tab or place them with \"One by one\". Trees cast shadows and collide; grass is drawn in light bundles)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.96",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: 遠くの地面を粗く描いて軽くします (区画ごとに 5 段。部品「地形」の「細かさ (px)」で、許す画面のずれを決めます)",
+          "en": "3D terrain: distant ground is drawn coarser to stay light (5 levels per chunk; the Terrain component's \"Detail (px)\" sets how far the screen may shift)"
+        }
+      ]
+    },
+    {
       "version": "0.0.95",
       "date": "2026-12-04",
       "items": [

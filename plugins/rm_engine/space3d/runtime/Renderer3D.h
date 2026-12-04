@@ -61,6 +61,7 @@
 #include "platform/Image.h"
 #include "rm_engine/space3d/runtime/AmbientOcclusion.h"
 #include "rm_engine/space3d/runtime/DrawOrder.h"
+#include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
@@ -214,13 +215,97 @@ private:
 // 繰り返しの大きさ。ピクセルシェーダー (TerrainPS) は、重みが 0 でない層だけ、その層の絵をワールドの (x, -z) ÷ 繰り返しの
 // 大きさ (x 材質の uvScale + uvOffset) で読み、色・金属・ラフネス・法線・発光を重みで混ぜてから、モデルと同じ Surface()
 // (天候の濡れ) と Shade() で光を当てる。層の材質のアルファとサンプラーは使わない (いつも不透明・繰り返し・滑らか)。
+// `triplanar` の bit の立った層は、急な面 (崖) で横 (X・Z の向き) からも絵を貼り、面の向きで混ぜる (縦に伸びない。
+// その層だけ 3 回読む。ほぼ平らな所は上からの 1 回だけ)。
 inline constexpr uint32_t kTerrainLayers = 8;
 struct TerrainLook {
     std::shared_ptr<GpuWeights> weights;  // null: どこも層 0
     std::array<DrawMaterial, kTerrainLayers> layers;
     std::array<float, kTerrainLayers> tile{4, 4, 4, 4, 4, 4, 4, 4};  // m (絵 1 枚が地面の何 m 四方)
     uint32_t count = 1;  // 使う層の数 (1..8。これより後の層の重みは 0 として読む)
+    uint32_t triplanar = 0;  // 崖で横からも貼る層 (bit k = 層 k)
 };
+// 草の束 (RenderFrame::bundles。地形の草: docs/TERRAIN.md 5-4) の置き場所 1 つ。束の空間 (BundleDraw::world の前) の場所
+// と、Y の回りの向き (ラジアン。上から見て時計回り: x' = cos x + sin z、z' = -sin x + cos z) と大きさ。
+struct BundlePlace {
+    float x = 0, y = 0, z = 0, yaw = 0;
+    float scale = 1, pad0 = 0, pad1 = 0, pad2 = 0;
+};
+// GPU に置いたままの置き場所の列 (Renderer::UploadPlaces。1 回だけ置き、描くときは数だけ言う)。
+class GpuPlaces {
+public:
+    uint32_t count = 0;
+    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> buffer_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view_;
+};
+// 草の束 1 つ: 同じメッシュを、置き場所の列の先頭から `count` 本、1 回のインスタンス描画で描く。不透明のパスで、
+// 光の当て方はモデルと同じ (MeshPS)。材質のアルファが「ブレンド」でもマスク (切り抜き) として描く。影は落とさない・
+// 影の地図と向きの地図には入らない (草)。選べない (縁の光なし)。
+struct BundleDraw {
+    const GpuMesh* mesh = nullptr;
+    const GpuPlaces* places = nullptr;
+    uint32_t count = 0;                       // 先頭から何本 (places->count まで)
+    Mat4 world;                               // 束の空間 -> ワールド
+    Color color{1, 1, 1, 1};                  // 全材質に掛ける
+    std::span<const DrawMaterial> materials;  // MeshPart::material で引く
+    Vec3 min, max;                            // 束の空間で、全部の草が入る箱 (カメラに映らない束は描かない)
+    // 風で揺らす (地形の草の揺れ): 曲げる向き × 強さ (束の空間の x z。0: 揺らさない)・揺れの速さ (1 秒の回数)・メッシュの高さ
+    // (メッシュの単位。頂点の高さ ÷ これ の 2 乗で曲げる: 根元は動かない)・時間 (秒)。頂点は高さ × 強さまで動く。
+    Vec2 sway{0, 0};
+    float swaySpeed = 0, swayTop = 1, time = 0;
+    // 遠い木の絵 (Impostor.h): 0 でないとき、`mesh` は BoardQuad、材質 0 の絵は BakeImpostor の絵で、置き場所ごとにカメラへ
+    // 向けた板を描く (この数の方向から撮った絵の、一番近い向きの四角)。`board` はモデルの板の大きさ (置き場所の大きさを掛ける)。
+    uint32_t boardDirections = 0;
+    BoardShape board;
+};
+
+// 地形の高さの絵 (Renderer::MakeHeightField。CDLOD の PatchDraw: docs/TERRAIN.md 段階 10): 16 ビットの高さ (R16_UNORM。0 が
+// 高さの下、65535 が上) と、穴 (R8。穴のある地形だけ) の絵。テクセル 1 つ = 点 1 つ。一部を書き直すときは Write に四角を
+// 渡し、次の Render が UpdateSubresource の箱でその四角だけを GPU に送る (GpuWeights と同じ)。UI のスレッドだけで使う。
+class GpuHeightField {
+public:
+    uint32_t width = 0, height = 0;
+    bool holes = false;   // 穴の絵がある (作るときに決まる)
+    uint64_t madeBy = 0;  // 作った Renderer::Id
+    // 四角 (x, y から w x h テクセル) を書き直す: heights は w x h 個、holes は w x h バイト (穴の絵が無い: 空)。
+    void Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holes);
+    size_t Pending() const { return pending_.size(); }
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[2];
+    struct Box {
+        uint32_t x = 0, y = 0, width = 0, height = 0;
+        std::vector<uint16_t> heights;
+        std::vector<uint8_t> holes;
+    };
+    std::vector<Box> pending_;
+};
+// CDLOD の節 1 つ (PatchDraw::nodes。terrain の Cdlod.h が選ぶ): 角の点 (x, z)・格子の 1 マスの点の数・格子のマスの数
+// (kPatchQuads か その半分)・頂点を 1 つ粗い格子へ寄せる距離 (m。ワールド)。float4 2 つ。
+inline constexpr uint32_t kPatchQuads = 32;
+struct PatchNode {
+    float x = 0, z = 0, step = 1, quads = kPatchQuads;
+    float morphStart = 0, morphEnd = 0, pad0 = 0, pad1 = 0;
+};
+// 地形を CDLOD で描く (RenderFrame::patches)。同じ 32 x 32 マスの格子を節ごとに 1 つ (インスタンス描画) 描き、頂点シェーダー
+// (PatchVS) が高さの絵を読んで持ち上げ、目までの距離で 1 つ粗い格子へ寄せる。向きは高さの絵の点 1 つの間の差から (粗い節でも
+// 細かい陰影)。ピクセルシェーダー (PatchPS) は穴の三角形を捨て (TerrainData.h と同じ決まり: 穴の点を角に持つ三角形)、
+// TerrainPS で塗り分ける。影は落とさない (近くの影は呼ぶ側が影だけのメッシュで: MeshDraw::picture)。
+struct PatchDraw {
+    const GpuHeightField* field = nullptr;
+    const TerrainLook* look = nullptr;
+    Mat4 world;                  // 地形の空間 (角が原点の m) -> ワールド (場所だけ)
+    float cell = 1, low = 0, high = 1;  // マスの大きさ (m) と高さの範囲 (m)
+    std::span<const PatchNode> nodes;   // 32 マスの節を先に、16 マスの節を後に
+    Vec3 min, max;                      // 地形の空間で全部の節が入る箱
+};
+
 // TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
 inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
 // TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
@@ -256,6 +341,8 @@ struct MeshDraw {
     // 塗り分けの見た目 (地形)。null: ふつうの材質 (materials)。あるとき: どの部品もこれで描く (materials は使わない。
     // いつも不透明)。Render の間だけ読む。重みの絵の書き直し (GpuWeights::Write) は、その Render で GPU に送る。
     const TerrainLook* terrain = nullptr;
+    // false: 絵には描かず、影だけを落とす (CDLOD で描く地形の、近くの影: docs/TERRAIN.md 段階 10)。
+    bool picture = true;
 };
 // MeshDraw::poseVersion の新しい番号 (0 は出ない。どのスレッドからでもよい)。
 uint64_t NextPoseVersion();
@@ -325,6 +412,8 @@ struct RenderFrame {
     std::span<const LineVertex> debugLines;
     std::span<const Box> boxes;
     std::span<const MeshDraw> meshes;
+    std::span<const BundleDraw> bundles;  // 草の束 (不透明のモデルの後に描く。影は落とさない)
+    std::span<const PatchDraw> patches;   // CDLOD の地形 (不透明のモデルの後・草の前。影は落とさない)
     // 光 (Lighting.h: 最大 kMaxLights)。無いとき: 白い向きのある光が `lightDirection` の向きに
     // 進む (上から、少し手前から)。
     std::span<const Light> lights;
@@ -380,6 +469,17 @@ public:
     // できないときは null と *error。
     std::shared_ptr<GpuWeights> MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
                                             std::string* error);
+    // 地形の高さの絵 (GpuHeightField) を作る: heights は width x height 個 (行ごと)、holes は width x height バイト (空: 穴の絵を
+    // 作らない)。できないときは null と *error。
+    std::shared_ptr<GpuHeightField> MakeHeightField(uint32_t width, uint32_t height, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
+                                                    std::string* error);
+    // 草の束の置き場所の列を GPU に 1 回だけ置く (BundleDraw::places)。空・できない: null (と *error)。
+    std::shared_ptr<const GpuPlaces> UploadPlaces(std::span<const BundlePlace> places, std::string* error);
+    // 遠い木の絵 (Impostor.h): `mesh` (材質 `materials`) を真横の `directions` 方向から撮り、横に並べた 1 枚 (1 方向 `cell`
+    // ピクセル四方・ミップマップ付き・sRGB・端で止める) を GPU に作る。別のレンダラーで撮るので、このレンダラーの絵は変えない。
+    // UI のスレッドで (即時のコンテキストを使う)。できない: null と *error。
+    std::shared_ptr<const GpuTexture> BakeImpostor(const GpuMesh& mesh, std::span<const DrawMaterial> materials, int directions, uint32_t cell,
+                                                   std::string* error);
     // 空の HLSL 全体 (AssembleSky) から空のシェーダーを作る: デバイスとテキストごとに 1 回
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
@@ -415,6 +515,11 @@ public:
         size_t deformDispatches = 0; // 頂点を動かす Compute Shader を回した数 (メッシュごとに 1 回。約 419 万頂点ごとに 1 回増える)
         size_t terrainDraws = 0;     // 塗り分けの見た目 (MeshDraw::terrain) で描いた描画 (絵のパス)
         size_t weightBoxes = 0;      // GPU に書き直した重みの絵の四角 (GpuWeights::Write)
+        size_t bundles = 0;          // 描いた草の束 (カメラに映らない束は数えない)
+        size_t bundlePlants = 0;     // ... の草の数
+        size_t patches = 0;          // CDLOD で描いた地形 (PatchDraw)
+        size_t patchNodes = 0;       // ... の節の数
+        size_t heightBoxes = 0;      // GPU に書き直した高さの絵の四角 (GpuHeightField::Write)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -454,6 +559,7 @@ private:
         uint32_t csBones = kNoBones; // ... Compute Shader で骨を掛けたとき、その骨の行列の行 (置き場所が作れないときに戻す)
         float reach = 0;             // 形の差で広がる長さ (見えるかの判定)
         const TerrainLook* terrain = nullptr;  // MeshDraw::terrain (あるとき firstMaterial はその見た目の数値: AddTerrain)
+        bool picture = true;                   // MeshDraw::picture (false: 影だけ)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -516,6 +622,25 @@ private:
     std::vector<std::pair<size_t, const MeshPart*>> seeThrough_;  // 最後に、奥から手前の順に描く (item, part)
     std::vector<Vec3> centers_;
     std::unordered_map<const TerrainLook*, uint32_t> terrainLooks_;  // このフレームの塗り分けの見た目 -> その数値の場所
+    struct BundleCmd {
+        const BundleDraw* draw;
+        uint32_t thing, firstMaterial;  // フレームの数値の場所 (物・部品ごとの材質の最初)
+    };
+    std::vector<BundleCmd> bundleCmds_;  // このフレームに描く草の束 (カメラに映るもの)
+    Ptr<ID3D11Buffer> bundleCb_;          // 草の束ごとの数 (b7: 物と材質の場所)
+    // CDLOD の地形 (RenderFrame::patches): 描く物ごとの物と見た目の場所・節の列の最初と数。節はフレームの全部を 1 つの列
+    // (patchNodes_: Buffer<float4>) に入れる。格子 (patchGrid_: 33 x 33 頂点。部品 0 = 32 x 32 マス、部品 1 = 16 x 16 マス)。
+    struct PatchCmd {
+        const PatchDraw* draw;
+        uint32_t thing, look;
+        uint32_t first, full, half;  // patchNodes_ の最初の節 (float4 2 つで 1 つ)・32 マスの節の数・16 マスの節の数
+    };
+    std::vector<PatchCmd> patchCmds_;
+    std::vector<PatchNode> patchNodeList_;
+    std::shared_ptr<const GpuMesh> patchGrid_;
+    Ptr<ID3D11Buffer> patchCb_, patchNodes_;  // 節ごとの数 (b8) と節の列
+    Ptr<ID3D11ShaderResourceView> patchNodesView_;
+    size_t patchNodesCapacity_ = 0;
     Stats stats_;
 
     UINT samples_ = 1;

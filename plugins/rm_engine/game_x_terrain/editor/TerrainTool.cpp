@@ -32,6 +32,8 @@ const char* StrokeLabel(BrushTool tool, bool invert) {
         case BrushTool::Flatten: return "地形を平らにする";
         case BrushTool::Hole: return invert ? "地形の穴をふさぐ" : "地形に穴をあける";
         case BrushTool::Paint: return invert ? "地形の層を薄くする" : "地形を塗る";
+        case BrushTool::Foliage: return invert ? "地形の草木を減らす" : "地形に草木を塗る";
+        case BrushTool::Plant: return invert ? "地形の草木を消す" : "地形に草木を置く";
     }
     return "地形の筆";
 }
@@ -124,6 +126,17 @@ public:
                 const terrain::TerrainLayer* layer = s ? PaintLayer(s->data) : nullptr;
                 return TrF(L"地形: 塗る (「{}」) ・ 左ドラッグで塗る (Shift: 薄くする) ・ Esc: やめる", layer ? LayerName(*layer) : std::wstring{});
             }
+            case BrushTool::Foliage:
+            case BrushTool::Plant: {
+                const auto target = FindTarget(host.scene, host.selection);
+                const StoredTerrain* s = target && !target->asset.Empty() ? Terrains().Loaded(target->asset) : nullptr;
+                const terrain::TerrainFoliage* fo = s ? PaintFoliage(s->data) : nullptr;
+                const std::wstring name = fo ? FoliageName(host.host, *fo) : Tr(L"(草木がありません)");
+                if (static_cast<BrushTool>(Editing().tool) == BrushTool::Foliage) {
+                    return TrF(L"地形: 草木 (「{}」) ・ 左ドラッグで濃く塗る (Shift: 薄くする) ・ Esc: やめる", name);
+                }
+                return TrF(L"地形: 1 本ずつ (「{}」) ・ 左ドラッグで置く (Shift: 消す) ・ Esc: やめる", name);
+            }
         }
         return {};
     }
@@ -163,6 +176,20 @@ private:
             const terrain::TerrainLayer* layer = PaintLayer(s.data);
             if (!layer) return;
             brush.layer = layer->id;
+        }
+        if (tool == BrushTool::Foliage || tool == BrushTool::Plant) {  // 草木 (選んだ草木が無い地形: 1 つ目)
+            const terrain::TerrainFoliage* fo = PaintFoliage(s.data);
+            if (!fo) {
+                log::Warn("この地形には草木がありません。「地形」タブの「草木」で種類を足してから塗ります");
+                return;
+            }
+            brush.foliage = fo->id;
+            if (const auto kind = ReadKind(host.host, fo->kind)) {  // (間隔・大きさ・向きは種類のもの)
+                brush.spacing = kind->spacing;
+                brush.scaleMin = kind->scaleMin;
+                brush.scaleMax = kind->scaleMax;
+                brush.randomYaw = kind->randomYaw;
+            }
         }
         stroke_.emplace();
         stroke_->asset = asset;

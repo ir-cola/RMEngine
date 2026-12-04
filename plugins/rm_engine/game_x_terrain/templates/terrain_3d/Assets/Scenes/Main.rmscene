@@ -1,7 +1,7 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 8,
+  "nextId": 11,
   "entities": [
     {
       "id": 5,
@@ -40,7 +40,8 @@
             "jump": 5
           }
         }
-      ]
+      ],
+      "tag": "Player"
     },
     {
       "id": 6,
@@ -264,6 +265,119 @@
           "type": "rm::physics::Rigidbody",
           "data": {
             "motion": "Dynamic"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "ナビの範囲",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              -55
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavMeshVolume",
+          "data": {
+            "size": [
+              60,
+              16,
+              60
+            ],
+            "baked": "5d1c7a9e3b2f4c6e8a0b1c2d3e4f5a66"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "敵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              20,
+              3,
+              -35
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavAgent",
+          "data": {
+            "speed": 3
+          }
+        },
+        {
+          "type": "TerrainChaser",
+          "data": {
+            "interval": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.6,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.6,
+              1.2,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
           }
         }
       ]

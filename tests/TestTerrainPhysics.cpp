@@ -27,6 +27,8 @@
 #include "rm_engine/terrain_x_physics/runtime/TerrainShapes.h"
 #include "rm_engine/weather/runtime/Weather.h"
 #include "rm_engine/weather_x_climate/runtime/Register.h"
+#include "rm_engine/climate/runtime/ClimateGround.h"
+#include "rm_engine/climate_x_3d/runtime/Register.h"
 
 #include <algorithm>
 #include <chrono>
@@ -445,6 +447,54 @@ RM_TEST(TerrainGround_WeatherAsksTheGroundHeightForWetMapCells) {
     Terrains().Clear();
 }
 
+// 段階 7: エディターの「はじめから積もっている雪」の見本 (天候の口の cells) も、Play と同じくマスの地面の高さで聞く。気候のタブが
+// 気温を地面の高さで見せるための口 rm_engine.climate.ground (気候 × 3D が答える): 地形の上は地面の高さ、外は答え無し。
+RM_TEST(TerrainGround_EditorSnowPreviewAndClimateMapAskTheGround) {
+    Terrains().Clear();
+    Scene s = NewScene();
+    s.SetSettingTypes({&reflect::TypeOf<climate::ClimateSettings>(), &reflect::TypeOf<weather::Weather>()});
+    climate::ClimateSettings& c = *s.Setting<climate::ClimateSettings>();
+    c.temperature = 6.f;
+    c.lapse = 0.6f;
+    const TerrainData plateau = MakeTerrain({1.f, 1, 1, -50.f, 150.f}, [](int, int) { return 0.f; });
+    PlaceTerrain(s, plateau, "abcdefabcdefabcdefabcdefabcdef12", {0.f, 1500.f, 0.f});  // (x, z: 0..64)
+    const auto preview = [&](const RuntimeRegistry& reg) {
+        weather::Weather ask;
+        const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+        CHECK(places.size() == 1 && places[0].item->cells);
+        if (places.empty() || !places[0].item->cells) return std::pair{-1.f, -1.f};
+        places[0].item->cells(ask, s, &reg, nullptr, {0.f, 0.f, 0.f});  // (カメラは 0 m: 6 ℃)
+        const auto cell = [&](float x, float z) {
+            const int i = static_cast<int>(std::floor(x / weather::kWetMapCell)) - ask.placeFirstX, j = static_cast<int>(std::floor(z / weather::kWetMapCell)) - ask.placeFirstZ;
+            return ask.placeCells[static_cast<size_t>(j * weather::kWetMapCells + i)].snow;
+        };
+        return std::pair{cell(20.f, 20.f), cell(-20.f, -20.f)};
+    };
+    RuntimeRegistry climateOnly;
+    weather_x_climate::RegisterRuntime(climateOnly);
+    const auto [overBefore, outsideBefore] = preview(climateOnly);
+    CHECK(overBefore == 0.f && outsideBefore == 0.f);
+    CHECK(!climate::HasClimateGround(&climateOnly));
+    RuntimeRegistry all;
+    weather_x_climate::RegisterRuntime(all);
+    game_x_terrain::RegisterRuntime(all);
+    const auto [over, outside] = preview(all);
+    CHECK(over == 1.f && outside == 0.f);
+    // 気候の地図の地面: 気候 × 3D が入ると、地形の上だけ答える (地形が無ければ答え無し)。
+    CHECK(!climate::HasClimateGround(&all));
+    climate_x_3d::RegisterRuntime(all);
+    CHECK(climate::HasClimateGround(&all));
+    const Vec2 xz[] = {{20.f, 20.f}, {-20.f, -20.f}};
+    std::optional<float> heights[2] = {7.f, 7.f};
+    climate::ClimateGroundAt(&all, s, nullptr, xz, heights);
+    CHECK(heights[0] && Near(*heights[0], 1500.f, 0.01f) && !heights[1]);
+    RuntimeRegistry noTerrain;
+    climate_x_3d::RegisterRuntime(noTerrain);
+    climate::ClimateGroundAt(&noTerrain, s, nullptr, xz, heights);
+    CHECK(!heights[0] && !heights[1]);
+    Terrains().Clear();
+}
+
 // 段階 4 (塗り分け): 物理のマスの材質 = そのマスの一番濃い層の場所 (光線の RayHit::material で当たった所の層が分かる)。塗って
 // いない区画も 0 (光線は -1 にならない)。スクリプトの RMTerrain.h (版 2) の LayerAt / LayerWeight と、版 1 の表も渡すこと。
 // 層の並びが変わると区画の形の版も変わる (マスの材質の場所が変わるので作り直す)。
@@ -482,8 +532,9 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     game_production::ScriptWorld world;
     world.scene = &s;
     const auto* api = static_cast<const RmTerrainApi*>(game_x_terrain::ScriptTerrainPart().table);
-    CHECK(game_x_terrain::ScriptTerrainPart().version == 2u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
-          game_x_terrain::ScriptTerrainPartVersion1().table == api);
+    CHECK(game_x_terrain::ScriptTerrainPart().version == 3u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
+          game_x_terrain::ScriptTerrainPartVersion1().table == api && game_x_terrain::ScriptTerrainPartVersion2().version == 2u &&
+          game_x_terrain::ScriptTerrainPartVersion2().table == api);
     char name[64] = {};
     const float at[3] = {origin.x + 20.f, 0.f, origin.z + 20.f};
     CHECK(api->layerAt(&world, at, name, sizeof(name)) == static_cast<int>(std::string("草地").size()) && std::string(name) == "草地");
@@ -499,5 +550,46 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 2, 0);
     TerrainData fewer = t;
     CHECK(RemoveLayer(fewer, 2) && terrain_x_physics::ChunkGridVersion(fewer, 2, 0) != version);
+    Terrains().Clear();
+}
+
+// スクリプトが地形を変える (段階 10。RMTerrain.h の版 3): 筆と同じ式で下げる・上げる・平らに・穴を開けて埋める。物理の当たりも
+// 次のステップで変わる。地形の外・知らない道具は何もしない。Play のサービスが消える (Play を止める) と元の地形に戻る。
+RM_TEST(TerrainScript_ShapesTheGroundOnlyWhilePlaying) {
+    Terrains().Clear();
+    const std::string guid = "77776666555544443333222211110000";
+    const TerrainData t = MakeTerrain({1.f, 2, 2, -50.f, 150.f}, [](int, int) { return 5.f; });
+    const Vec3 origin{-10.f, 2.f, 3.f};
+    Scene s = NewScene();
+    PlaceTerrain(s, t, guid, origin);
+    RuntimeRegistry registry;
+    game_x_terrain::RegisterRuntime(registry);
+    terrain_x_physics::RegisterRuntime(registry);
+    physics::PhysicsWorld w;
+    Run(w, s, registry, 1);
+    game_production::ScriptWorld world;
+    world.scene = &s;
+    const auto* api = static_cast<const RmTerrainApi*>(game_x_terrain::ScriptTerrainPart().table);
+    const float center[3] = {origin.x + 64.f, 0.f, origin.z + 64.f};  // (4 つの区画の角)
+    const uint64_t first = Stored(guid).Chunk(0, 0).version;
+    CHECK(api->shape(&world, 1, center, 6.f, 2.5f, 0.f) == 1);  // 下げる: 真ん中だけ 2.5 m。縁の外はそのまま
+    CHECK(Near(*HeightAt(Stored(guid), 64.f, 64.f), 2.5f, 0.01f) && Near(*HeightAt(Stored(guid), 64.f, 75.f), 5.f) && Stored(guid).Chunk(0, 0).version != first);
+    Run(w, s, registry, 1);
+    const auto dug = DownHit(w, center[0], center[2]);
+    CHECK(dug && Near(*dug, origin.y + 2.5f, 0.02f));
+    CHECK(api->shape(&world, 0, center, 6.f, 1.f, 0.f) == 1 && Near(*HeightAt(Stored(guid), 64.f, 64.f), 3.5f, 0.01f));  // 上げる
+    CHECK(api->shape(&world, 3, center, 6.f, 1.f, origin.y + 10.f) == 1 && Near(*HeightAt(Stored(guid), 64.f, 64.f), 10.f, 0.01f));  // 平らに
+    CHECK(api->shape(&world, 4, center, 4.f, 1.f, 0.f) == 1 && !HeightAt(Stored(guid), 64.f, 64.f));  // 穴
+    CHECK(api->shape(&world, 4, center, 4.f, 1.f, 0.f) == 0);  // (もう穴: 何も変わらない)
+    CHECK(api->shape(&world, 5, center, 4.f, 1.f, 0.f) == 1 && HeightAt(Stored(guid), 64.f, 64.f));  // 埋める
+    const float outside[3] = {origin.x - 50.f, 0.f, origin.z};
+    CHECK(api->shape(&world, 1, outside, 6.f, 1.f, 0.f) == 0 && api->shape(&world, 9, center, 6.f, 1.f, 0.f) == 0);
+    CHECK(Terrains().Loaded(AssetRef{guid})->beforePlay.has_value());
+    // Play を止める (サービスが消える): 元の地形に。当たりも戻る。
+    { auto service = game_x_terrain::CreatePlayTerrainEdits({}); }
+    CHECK(Near(*HeightAt(Stored(guid), 64.f, 64.f), 5.f) && !Terrains().Loaded(AssetRef{guid})->beforePlay);
+    Run(w, s, registry, 1);
+    const auto back = DownHit(w, center[0], center[2]);
+    CHECK(back && Near(*back, origin.y + 5.f, 0.02f));
     Terrains().Clear();
 }

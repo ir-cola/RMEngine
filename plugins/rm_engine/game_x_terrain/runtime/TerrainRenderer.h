@@ -13,6 +13,18 @@ struct TerrainRenderer {
     RM_PROPERTY(Edit, Label="地形", Tooltip="地形のアセット (.rmterrain)。空なら上の「新しい地形を作る」で作れます。アセットのパネルの「作成 ▸ 地形」でも作れます", AssetKind=".rmterrain")
     AssetRef terrain;
     RM_PROPERTY(Edit, Label="影を落とす") bool castShadows = true;
+    RM_PROPERTY(Edit, Label="細かさ (px)", Tooltip="遠くの地面を粗く描くときに許す、画面の上のずれ (ピクセル)。小さいほどきれいで重くなります", Min=0.25, Max=64, Step=0.25)
+    float detail = 2.f;
+    RM_PROPERTY(Edit, Label="木を描く距離 (m)", Tooltip="カメラからこれより遠い木は描きません (描く距離の半分から先は少しずつ減らします)", Min=0, Max=100000, Step=10)
+    float treeDistance = 400.f;
+    RM_PROPERTY(Edit, Label="木を絵にする距離 (m)", Tooltip="カメラからこれより遠い木は、モデルを 8 方向から撮った絵 (板) で描きます (軽くなります)。0: いつもモデルで", Min=0, Max=100000, Step=10)
+    float treeBoardDistance = 240.f;
+    RM_PROPERTY(Edit, Label="草を描く距離 (m)", Tooltip="カメラからこれより遠い草は描きません (描く距離の半分から先は少しずつ減らします)", Min=0, Max=100000, Step=5)
+    float grassDistance = 80.f;
+    RM_PROPERTY(Edit, Label="草の濃さ", Tooltip="濃さで塗った草の数に掛ける倍率 (遅い PC では小さく)", Min=0, Max=1, Step=0.05)
+    float grassAmount = 1.f;
+    RM_PROPERTY(Edit, Label="草の揺れ", Tooltip="草が風で揺れる強さ。天候の風が強いほど大きく速く揺れます (風が無くても少しそよぎます)。0 で止まります", Min=0, Max=1, Step=0.05)
+    float grassSway = 0.3f;
 };
 
 }  // namespace rm::game_x_terrain

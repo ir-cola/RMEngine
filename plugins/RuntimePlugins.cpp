@@ -18,6 +18,8 @@
 #include "rm_engine/game_x_terrain/runtime/Register.h"
 #include "rm_engine/terrain_x_physics/runtime/Id.h"
 #include "rm_engine/terrain_x_physics/runtime/Register.h"
+#include "rm_engine/terrain_x_navigation/runtime/Id.h"
+#include "rm_engine/terrain_x_navigation/runtime/Register.h"
 #include "rm_engine/game_x_tilemap/runtime/Id.h"
 #include "rm_engine/game_x_tilemap/runtime/Register.h"
 #include "rm_engine/tilemap_x_navigation/runtime/Id.h"
@@ -44,6 +46,8 @@
 #include "rm_engine/climate/runtime/Register.h"
 #include "rm_engine/weather_x_climate/runtime/Id.h"
 #include "rm_engine/weather_x_climate/runtime/Register.h"
+#include "rm_engine/climate_x_3d/runtime/Id.h"
+#include "rm_engine/climate_x_3d/runtime/Register.h"
 #include "rm_engine/game_x_navigation/runtime/Id.h"
 #include "rm_engine/game_x_navigation/runtime/Register.h"
 #include "rm_engine/navigation_x_3d/runtime/Id.h"
@@ -64,6 +68,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterRuntime},
         {game_x_terrain::kPluginId, &game_x_terrain::RegisterRuntime},
         {terrain_x_physics::kPluginId, &terrain_x_physics::RegisterRuntime},
+        {terrain_x_navigation::kPluginId, &terrain_x_navigation::RegisterRuntime},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterRuntime},
         {physics::kPluginId, &physics::RegisterRuntime},
         {game_x_audio::kPluginId, &game_x_audio::RegisterRuntime},
@@ -76,6 +81,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {weather_x_physics::kPluginId, &weather_x_physics::RegisterRuntime},
         {climate::kPluginId, &climate::RegisterRuntime},
         {weather_x_climate::kPluginId, &weather_x_climate::RegisterRuntime},
+        {climate_x_3d::kPluginId, &climate_x_3d::RegisterRuntime},
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterRuntime},
         {navigation_x_3d::kPluginId, &navigation_x_3d::RegisterRuntime},
         {navigation_x_physics::kPluginId, &navigation_x_physics::RegisterRuntime},
