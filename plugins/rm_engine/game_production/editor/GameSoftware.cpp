@@ -1457,6 +1457,7 @@ private:
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();
         NoteSceneLoaded(world, *playScene_);  // 世界のセーブ: これ以上の id は Play の中で作った物・口の印
+        world.playerPad = kPadsInOrder;       // (パッド n = n P から)
         scripts_.StartInput();
         for (size_t i = 0; i < playScenes_.size(); ++i) {
             world.sceneNames.push_back(SceneTitle(playScenes_[i]));
@@ -1496,6 +1497,8 @@ private:
         dt *= world.timeScale;
         world.unscaledDt = static_cast<float>(realDt);
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
+        world.confirm = settings_.confirmButton;
+        world.padStyle = settings_.padStyle;
         world.SetPointer(pointer_, GameScreen());
         RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
@@ -2202,7 +2205,7 @@ private:
             case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
             case 1: b.fields = {"tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
-            default: b.fields = {"input", "keyboardPlayer"}; break;
+            default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;
         }
         ui::TextStyle ts;
         ts.size = 12;

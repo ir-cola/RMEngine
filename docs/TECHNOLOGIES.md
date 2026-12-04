@@ -1660,10 +1660,18 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **測る道具: 大きなシーンと、一番長いコマ** — `tools/bench_play.ps1 -Many 2000` は、見本のシーンの絵を持つ物を 2000 個に増やして測る (JSON を `ConvertFrom-Json` / `ConvertTo-Json` で書き換える)。Play を始めた直後の一番長いコマは、その 1 コマのプロファイラの木をログに出す
 - **プロファイラの時間がどこに付くか** — Direct2D は命令を溜めて、溜まったときや途中の決まった命令でまとめて GPU へ送る。その時間は、そのとき描いていたパネル (例: コンソール) に付く。パネルごとの重さを正しく見たいときは、パネルの前後で `Flush` して測る (調べるときだけ。いつもやると遅くなる)
 
+### PlayStation・Switch のパッド: Windows.Gaming.Input・C++/WinRT・HID の並び (2026-12-04)
+- **Windows.Gaming.Input** — Windows 10 からある、ゲームのコントローラーを読む仕組み (WinRT の API)。Xbox 型のパッドは `Gamepad`、それ以外 (PlayStation・Switch・ハンドル・アーケードスティック …) は **`RawGameController`** で、ボタン (bool の並び)・スイッチ (十字キー: 真ん中 / 上 / 右上 … の 9 つ)・軸 (0〜1 の double。真ん中は 0.5) を生のまま読む。どれがどのボタンかはパッドが言わないので、**メーカーと製品の番号** (USB の Vendor ID / Product ID: Sony 0x054C、任天堂 0x057E) で表を選ぶ。表の番号は HID (USB のパッドの共通の決まり) の並び: DualShock 4 / DualSense は □ × ○ △ L1 R1 L2 R2 …、軸は 左x 左y 右x L2 R2 右y。つないだ / 抜いたは `RawGameControllerAdded` / `Removed` の知らせ (別のスレッドに来るのでロックの後ろに持つ)。電池は `TryGetBatteryReport` (残り mWh / 満タンの mWh)。`plugins/rm_engine/game_production/runtime/PadsWgi.cpp`
+- **C++/WinRT** — WinRT の API を C++ のふつうのクラスとして使うための、Windows SDK に入っているヘッダーだけのライブラリ (`#include <winrt/Windows.Gaming.Input.h>`)。COM の参照数や文字列 (`hstring`) を自分で包んでくれ、失敗は例外 (`winrt::hresult_error`) になる。使うスレッドは COM を始めている必要がある (エディターもゲームも UI のスレッドで `CoInitializeEx` 済み)。リンクは `windowsapp.lib` (WinRT の起動の関数。`#pragma comment(lib, …)` で書き出したゲームにも運ぶ)
+- **XInput と両方で読むときの重なり** — Xbox のパッドは Windows.Gaming.Input にも出る。`Gamepad::FromGameController` が値を返すもの (XInput で読めるもの) とマイクロソフト (0x045E) のものは XInput に任せて飛ばす
+- **ボタンを「場所」で持つ** — PS の × と Switch の B と Xbox の A は、どれも 4 つのボタンの**下**。エンジンは場所で読み (`PadA` = 下)、見せるときだけ種類の名前に変える (`ControlLabel`)。だから割り当ては 1 つで全部のパッドに効く。決定ボタンの文化の違い (任天堂は右の A で決定) は、UI のアクションを読むときだけ下と右を入れ替えて吸収する
+- **パッドの番号を保つ** — 「今あるパッドの id の一覧」と「前の番号ごとの id」から、前からあるものはそのまま、新しいものは空きへ、を毎フレーム決める (`AssignSlots`。純粋な計算なのでテストできる)。プレイヤーとパッドの対応は 0〜3 の**並べ替え** (入れ替えで作るので、2 人が同じパッドを持つことがない)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-04 | PlayStation・Switch のパッド (Windows.Gaming.Input の RawGameController・C++/WinRT と windowsapp.lib・メーカーと製品の番号で選ぶ HID の並びの表・XInput との重なりを除く・ボタンを場所で持ち名前は見せるときだけ・パッドの番号を保つ純粋な計算・入れ替えで作る並べ替え) |
 | 2026-12-04 | 高精度の待ちタイマー (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: vsync なしのフレームの待ちを OS の刻みに丸めない) |
 | 2026-12-04 | 地形の塗り分け (スプラット: 重みの合計 255 と最大剰余法・RGBA 2 枚で 8 層・テクセルの真ん中に合わせた読み方・テクスチャの配列を使わない絵の配列の宣言・分かれ道の中の SampleGrad・ワールドの場所で貼る・UpdateSubresource の箱・物理のマスの材質・スクリプトの部分の版 2) |
 | 2026-12-04 | 地形を歩く (Jolt の HeightFieldShape・点の数の切り上げ・ずれの上限から量子化のビット数・描く三角形と当たる三角形のテスト・マスの材質の番号・場所だけで置く・版での作り直し・地面の口とスクリプトの地面) |

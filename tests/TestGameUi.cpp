@@ -396,9 +396,11 @@ RM_TEST(GameUi_Keys_MoveTheFocusAndPress) {
 
     // アクション (UIUp ... UICancel) を通してだけ読む: パッドの十字、左スティック、矢印キー。
     const std::vector<game_production::InputAction> actions = game_production::DefaultInputActions();
+    // (読み取り器と同じく、スティックの向き (PadLeftStickUp ...) も軸から埋める)
     auto pad = [](InputControl c, float v) {
         InputFrame f;
         f.pad[static_cast<size_t>(static_cast<int>(c) - game_production::kPadControlBase)] = v;
+        game_production::FillStickWays(f.pad);
         return f;
     };
     InputFrame none;
@@ -416,6 +418,7 @@ RM_TEST(GameUi_Keys_MoveTheFocusAndPress) {
     // 斜めのスティックは、強いほうの向きだけになる。
     InputFrame aslant = pad(InputControl::PadLeftStickX, 0.9f);
     aslant.pad[static_cast<size_t>(static_cast<int>(InputControl::PadLeftStickY) - game_production::kPadControlBase)] = 0.6f;
+    game_production::FillStickWays(aslant.pad);
     k = ReadUiKeys(actions, aslant, none);
     CHECK(k.dx == 1 && k.dy == 0);
     // UI のアクションができる前のゲーム (入力にない): その標準のもの。

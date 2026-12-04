@@ -38,8 +38,7 @@ namespace {
 
 void GameScripts::StartInput() {
     input_.Forget();
-    world_.inputNow = world_.readInput ? world_.readInput() : InputFrame{};
-    world_.inputBefore = world_.inputNow;
+    world_.StartInput();
 }
 
 GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std::make_unique<ScriptModule>()) {

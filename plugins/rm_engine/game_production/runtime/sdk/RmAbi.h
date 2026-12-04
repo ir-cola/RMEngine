@@ -276,6 +276,26 @@ typedef struct RmInputApi2 {
     uint32_t (*controlName)(void* ctx, int32_t control, char* buf, uint32_t cap);
 } RmInputApi2;
 
+/* 入力、版 3: 版 2 のすべて (先頭に同じ並びで) と、パッドの種類・ボタンの表示・プレイヤーとパッドの
+ * 付け替え。パッドの種類: 0 なし、1 Xbox、2 PlayStation、3 Switch、4 ほかのパッド。 */
+#define RM_PART_INPUT_VERSION3 3u
+typedef struct RmInputApi3 {
+    RmInputApi2 v2;
+    /* プレイヤー (-1: 誰でも - つないでいる最初のパッド) のパッドの種類。0: つないでいない。 */
+    int32_t (*padKind)(void* ctx, int32_t player);
+    /* ボタンの名前を見せる種類 (ゲームの設定の ボタンの表示。自動: そのパッドの種類、ほか / なし: Xbox)。1..3。 */
+    int32_t (*shownPadKind)(void* ctx, int32_t player);
+    /* control の、プレイヤーに見せる名前 (UTF-8。パッド: "×"、"A" ...、キー: controlName と同じ)。getName と同じようにコピーする。 */
+    uint32_t (*controlLabel)(void* ctx, int32_t control, int32_t player, char* buf, uint32_t cap);
+    /* アクションのボタンの名前 (パッドをつないでいればパッドの最初の割り当て - UI のアクションは決定ボタンの
+       入れ替えのとおり -、でなければ最初のキー)。 */
+    uint32_t (*actionLabel)(void* ctx, const char* action, int32_t player, char* buf, uint32_t cap);
+    /* プレイヤーにパッドの番号 (0..3) を付ける。それまでそのパッドを使っていた人とは入れ替え。0: 範囲の外。 */
+    int (*setPlayerPad)(void* ctx, int32_t player, int32_t pad);
+    /* プレイヤーのパッドの番号 (0..3)。-1: 範囲の外。 */
+    int32_t (*playerPad)(void* ctx, int32_t player);
+} RmInputApi3;
+
 /* ゲームの画面にあるマウス: "rm_engine.game_production.mouse"、1。画面はゲームの設定の 画面
  * (DIP、左上が (0, 0)、y は下向き) - エディターのゲームビューはそれに合わせて拡大・縮小される。 */
 #define RM_PART_MOUSE "rm_engine.game_production.mouse"

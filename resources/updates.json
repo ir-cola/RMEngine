@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.87",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "PlayStation (DualShock 4・DualSense) と Switch の Pro コントローラーで遊べるようになりました (Windows.Gaming.Input)。ボタンはどのパッドでも場所で同じ (下・右・左・上)。デバッグの窓のコントローラーのタブに、パッドの種類と × ○ / A B の名前が出ます",
+          "en": "PlayStation (DualShock 4, DualSense) and Switch Pro controllers now work in games (Windows.Gaming.Input). Buttons are the same by place on every pad (lower, right, left, upper). The debug window's Controllers tab shows each pad's kind and its × ○ / A B names"
+        },
+        {
+          "ja": "ゲームの設定 ▸ 入力設定 に「決定ボタン」(自動: Switch のパッドだけ右の A で決定 / いつも下 / いつも右) と「ボタンの表示」(自動 / Xbox / PlayStation / Switch) を足しました",
+          "en": "Game settings ▸ Input now has \"Confirm button\" (Auto: only Switch pads confirm with the right A / always lower / always right) and \"Button names\" (Auto / Xbox / PlayStation / Switch)"
+        },
+        {
+          "ja": "スクリプト: rm::Input::ControlLabel・ActionLabel (「× で決定」のような案内に)・PadKind・SetPlayerPad (ボタンを押した人を 1P にする) を足しました。パッドの番号はつないだ順で、抜くまで変わりません",
+          "en": "Scripts: added rm::Input::ControlLabel, ActionLabel (for hints such as \"× to confirm\"), PadKind and SetPlayerPad (make whoever pressed a button player 1). Pads are numbered in the order they were connected and keep their number until unplugged"
+        },
+        {
+          "ja": "新しいゲームの UIUp / UIDown / UILeft / UIRight は、左スティックの「向き」を割り当てます (上へ倒したときに UIDown が押されたことにならない)",
+          "en": "In new games, UIUp / UIDown / UILeft / UIRight use the left stick's directions (pushing up no longer counts as UIDown being held)"
+        }
+      ]
+    },
+    {
       "version": "0.0.86",
       "date": "2026-12-04",
       "items": [
