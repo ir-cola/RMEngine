@@ -55,6 +55,8 @@ struct Pass {
     bool menusOk = false;
     // 文字のフィールドの選択肢 (Block::choices)。
     const std::function<std::optional<std::vector<Choice>>(const reflect::FieldPath&)>* choices = nullptr;
+    // 配列の要素の中を描いている間: 選択肢に渡す道の頭 (配列のフィールドの道 + 要素の番号。外: 空)。
+    reflect::FieldPath choicePrefix;
 
     void Put(Edit e) {
         if (!wrap) {
@@ -66,6 +68,9 @@ struct Pass {
 };
 
 // 入力・ドラッグの 1 回ごとに独自のマージキーを持つ (プログラム内で一意: 2 つのインスペクターは同じものを共有しない)。
+// いっしょに編集している全オブジェクトで値が同じでないフィールドに出す。
+constexpr char kMixed[] = "\xE2\x80\x94";  // —
+
 uint64_t NewSession() {
     static uint64_t next = 0;
     return ++next;
@@ -97,6 +102,11 @@ std::optional<std::string> LiveField(Pass& x, std::string_view id, const Rect& r
         c.ClearFocus();
         x.st.editing = 0;
         buf = x.st.original;
+        // 値の違う欄: 「—」を全部に入れない。持ち主が、打った分の Undo の項目を戻す。
+        if (x.st.original == kMixed) {
+            x.st.revertTyping = x.st.session;
+            return std::nullopt;
+        }
         return x.st.original != shown ? std::optional<std::string>(x.st.original) : std::nullopt;
     }
     if (enter || (wasEditing && !focusedNow)) {
@@ -141,8 +151,6 @@ std::optional<double> Scrub(Pass& x, std::string_view id, const Rect& handle, do
     return v != current ? std::optional<double>(v) : std::nullopt;
 }
 
-// いっしょに編集している全オブジェクトで値が同じでないフィールドに出す。
-constexpr char kMixed[] = "\xE2\x80\x94";  // —
 
 using Others = std::span<const void* const>;
 
@@ -219,7 +227,12 @@ void DrawRef(Pass& x, const Spot& s, const Put& put) {
     const Refs* refs = x.refs;
     const auto accepts = [&](const w::DragThing& t) {
         if (t.values.empty()) return false;
-        if (!isAsset) return t.kind == "item";
+        if (!isAsset) {
+            // 階層の行にあるエンティティだけ (シーンの一覧の行も "item" で運ばれるが、その ID はエンティティではない)。
+            if (t.kind != "item") return false;
+            const uint64_t id = static_cast<uint64_t>(RefJson(FieldType::EntityRef, t.values[0]).AsInt());
+            return id != 0 && (!refs->item || refs->item(id).has_value());
+        }
         if (t.kind != "asset" || !refs->asset) return false;
         const auto a = refs->asset(t.values[0]);
         const auto k = a ? asset::KindFromKey(a->kind) : std::nullopt;
@@ -292,6 +305,24 @@ void DrawChoices(Pass& x, const Spot& s, const std::string& cur, bool differ) {
         x.st.popup.OpenAt(s.r.x, s.r.Bottom() + 2);
         x.st.popupId = popupId;
         x.st.pickSearch.clear();
+    }
+    // 名前のドラッグ (アセットのパネルの子のタイル: モデルのクリップなど。w::kDragName): 選べるものの中に
+    // あるときだけ受け取る。選んだのと同じ 1 件の編集 (Undo)。
+    if (s.enabled && w::DraggedThing()) {
+        auto accepts = [&](const w::DragThing& d) {
+            return d.kind == w::kDragName && d.values.size() == 1 &&
+                   std::any_of(list.begin(), list.end(), [&](const Choice& ch) { return ch.value == d.values[0]; });
+        };
+        if (const w::DragThing* t = w::DropTarget(c, s.r, accepts)) {
+            Edit ed = s.editFor(json::Value(t->values[0]));
+            if (ed.before != ed.after || !s.others.empty()) {
+                if (x.wrap) {
+                    if (auto outer = x.wrap(std::move(ed))) x.st.pending = std::move(*outer);
+                } else {
+                    x.st.pending = std::move(ed);
+                }
+            }
+        }
     }
     if (!x.st.popup.open || x.st.popupId != popupId) return;
     State* st = &x.st;
@@ -375,9 +406,17 @@ void DrawValue(Pass& x, const Spot& s) {
         case FieldType::Vec2:
         case FieldType::Vec3:
         case FieldType::Color: {
-            const size_t n = Components(s.vt.type);
             const float* values = static_cast<const float*>(s.value);
             const bool isColor = s.vt.type == FieldType::Color;
+            // Rgb の色: R G B だけを 0 .. 255 の整数で (A はそのまま残す)。欄の数と、欄の値の目盛りが変わるだけ。
+            const bool rgb = isColor && s.f.rgb;
+            const size_t n = rgb ? 3 : Components(s.vt.type);
+            const float shown = rgb ? 255.f : 1.f;
+            reflect::FieldDesc channel = s.f;  // (欄の値の決まり: Rgb なら 0 .. 255 の整数)
+            if (rgb) {
+                channel.hasMin = channel.hasMax = channel.hasStep = true;
+                channel.min = 0, channel.max = 255, channel.step = 1, channel.decimals = 0;
+            }
             Rect area = s.r;
             if (isColor) {
                 const Rect swatch = ui::TakeLeft(area, 26);
@@ -403,13 +442,15 @@ void DrawValue(Pass& x, const Spot& s) {
                 const bool differ = std::any_of(s.others.begin(), s.others.end(), [&](const void* o) { return static_cast<const float*>(o)[i] != values[i]; });
                 auto withComponent = [&](double v) {
                     json::Value arr = json::Value::MakeArray();
-                    for (size_t k = 0; k < n; ++k) arr.Push(static_cast<double>(k == i ? static_cast<float>(v) : values[k]));
+                    const size_t all = Components(s.vt.type);  // (Rgb でも A を含めて全部書く)
+                    for (size_t k = 0; k < all; ++k) arr.Push(static_cast<double>(k == i ? static_cast<float>(v / shown) : values[k]));
                     return arr;
                 };
+                const double here = rgb ? std::round(values[i] * shown) : values[i];
                 c.PushId(kIds[i]);
-                if (auto v = Scrub(x, "scrub", handle, values[i], s.f, s.enabled, merge)) put(withComponent(*v), merge, static_cast<int>(i));
-                if (auto typed = LiveField(x, "v", box, differ ? kMixed : reflect::FormatNumber(s.f, values[i]), s.enabled, merge)) {
-                    if (auto v = reflect::NumberFromInput(s.f, *typed, values[i])) put(withComponent(*v), merge, static_cast<int>(i));
+                if (auto v = Scrub(x, "scrub", handle, here, channel, s.enabled, merge)) put(withComponent(*v), merge, static_cast<int>(i));
+                if (auto typed = LiveField(x, "v", box, differ ? kMixed : reflect::FormatNumber(channel, here), s.enabled, merge)) {
+                    if (auto v = reflect::NumberFromInput(channel, *typed, here)) put(withComponent(*v), merge, static_cast<int>(i));
                 }
                 c.PopId();
             }
@@ -590,9 +631,13 @@ void DrawArray(Pass& x, const TypeDesc& ownerType, const FieldDesc& f, const voi
             return e;
         };
         if (elemStruct) {
-            // 構造体: 要素の行の下にそのフィールド。
+            // 構造体: 要素の行の下にそのフィールド。選択肢には「配列の道 + 要素の番号 + 要素の中の道」を渡す。
             FieldPath inner;
+            const FieldPath outerPrefix = x.choicePrefix;
+            x.choicePrefix.insert(x.choicePrefix.end(), path.begin(), path.end());
+            x.choicePrefix.push_back(i);
             DrawStruct(x, *elemStruct, elem, {}, nullptr, inner, indent + 2 * kIndent);
+            x.choicePrefix = outerPrefix;
         } else {
             Spot s{f, ops.element, elem};
             s.enabled = enabled;
@@ -717,7 +762,11 @@ void DrawField(Pass& x, const TypeDesc& ownerType, const FieldDesc& f, size_t in
             // 単独の数: ラベルがドラッグのつまみ。
             if (f.value.type == FieldType::Int || f.value.type == FieldType::Float) s.scrub = labelR;
             s.editFor = editFor;
-            if (f.value.type == FieldType::String && !x.wrap && x.choices && *x.choices) s.choices = (*x.choices)(path);
+            if (f.value.type == FieldType::String && x.choices && *x.choices) {
+                FieldPath full = x.choicePrefix;
+                full.insert(full.end(), path.begin(), path.end());
+                s.choices = (*x.choices)(full);
+            }
             DrawValue(x, s);
             break;
         }

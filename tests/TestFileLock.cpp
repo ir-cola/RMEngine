@@ -12,7 +12,7 @@ using platform::FileLock;
 namespace fs = std::filesystem;
 
 RM_TEST(FileLock_OneHolderAtATime) {
-    const fs::path dir = fs::temp_directory_path() / L"rm_lock_test";
+    const fs::path dir = rmtest::TempPath(L"rm_lock_test");
     std::error_code ec;
     fs::create_directories(dir, ec);
     const fs::path file = dir / L"Game.rmpf.lock";

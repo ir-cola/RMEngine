@@ -161,6 +161,18 @@ void Unknowns::ForgetKept(std::string_view field) {
 // 数
 // ---------------------------------------------------------------------------
 
+namespace {
+// Decimals=N の切り捨て (0 のほうへ。12.39 は 12.3)。先に少しだけ足す: float の 33.3 は 33.2999992... なので、
+// 決まった小ささ (1e-6) では 332.99999 のまま 33.2 になる。大きさに比べた分 (float の精度より大きく、
+// 1 桁より十分小さい) を足す。
+double CutDecimals(double v, int decimals) {
+    const double scale = std::pow(10.0, std::min(decimals, 9));
+    const double scaled = v * scale;
+    const double nudge = 1e-6 + std::fabs(scaled) * 1e-6;
+    return std::trunc(scaled + (v >= 0 ? nudge : -nudge)) / scale;
+}
+}  // namespace
+
 double SanitizeNumber(const FieldDesc& f, double v, double fallback) {
     // 有限でない、または float のフィールドが持てる大きさを超える (1e39: 無限大になり、次の保存で
     // null になり、それから既定値になる - 2026-11-19): 今の値にする。
@@ -172,8 +184,7 @@ double SanitizeNumber(const FieldDesc& f, double v, double fallback) {
     if (floats && f.decimals >= 0) {
         // Decimals=N: 残りは切り捨てる (0 のほうへ。12.39 は 12.3)。それからまた Min / Max の範囲に収める。
         // (先に少しだけ足す: 0.3 は float では 0.29999... だが、0.3 のままにしたい。)
-        const double scale = std::pow(10.0, std::min(f.decimals, 9));
-        v = std::trunc(v * scale + (v >= 0 ? 1e-6 : -1e-6)) / scale;
+        v = CutDecimals(v, f.decimals);
         if (f.hasMin) v = std::max(v, f.min);
         if (f.hasMax) v = std::min(v, f.max);
     }
@@ -207,8 +218,7 @@ std::string FormatNumber(const FieldDesc& f, double v) {
     if (f.decimals >= 0 && std::isfinite(v)) {
         // Decimals=N: いつもその桁数 ("12.0")。SanitizeNumber が保つ通りに切り捨てる。
         const int d = std::min(f.decimals, 9);
-        const double scale = std::pow(10.0, d);
-        const double cut = std::trunc(v * scale + (v >= 0 ? 1e-6 : -1e-6)) / scale;
+        const double cut = CutDecimals(v, d);
         return std::format("{:.{}f}", cut == 0 ? 0.0 : cut, d);
     }
     char buf[64];
@@ -421,14 +431,15 @@ void LoadValue(const FieldDesc& f, const ValueType& vt, void* p, const json::Val
                 wrongType();
                 return;
             }
+            // 先に全部の成分を確かめる: 途中まで書いてから「既定の値で動かします」にしない
+            // (2026-12-04: [1, 2, "x"] で x と y だけ書き換わっていた)。
             for (size_t i = 0; i < n; ++i) {
-                const json::Value& c = v.At(i);
-                if (!c.IsNumber()) {
+                if (!v.At(i).IsNumber()) {
                     wrongType();
                     return;
                 }
-                F(p, i) = static_cast<float>(SanitizeNumber(f, c.AsDouble(), F(p, i)));
             }
+            for (size_t i = 0; i < n; ++i) F(p, i) = static_cast<float>(SanitizeNumber(f, v.At(i).AsDouble(), F(p, i)));
             return;
         }
         case FieldType::Enum: {

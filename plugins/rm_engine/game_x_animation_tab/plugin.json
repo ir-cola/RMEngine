@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "game_x_animation_tab",
+  "displayName": "ゲーム制作 × アニメーション タブ",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "game_production" },
+  "requires": [
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "animation" }
+  ]
+}

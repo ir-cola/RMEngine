@@ -105,6 +105,22 @@ RM_TEST(Space2d_DrawOrder_BackToFront) {
     CHECK(out == want);
 }
 
+RM_TEST(Space2d_BoxOnScreen_SkipsOnlyWhatIsOutside) {
+    const ScreenRect r{100, 50, 400, 300};
+    CHECK(BoxOnScreen(Translation({150, 100}), {10, 10}, r));   // 中
+    CHECK(BoxOnScreen(Translation({95, 45}), {10, 10}, r));     // 角に掛かる
+    CHECK(BoxOnScreen(Translation({90, 100}), {9, 10}, r));     // 縁のすぐ外 (ぼかしの分は描く)
+    CHECK(!BoxOnScreen(Translation({80, 100}), {10, 10}, r));   // 左の外
+    CHECK(!BoxOnScreen(Translation({150, 360}), {10, 10}, r));  // 下の外
+    CHECK(BoxOnScreen(Translation({0, 0}), {1000, 1000}, r));   // 全部を覆う
+    // 回した箱: 外接する四角で見る。
+    CHECK(BoxOnScreen(Translation({95, 200}) * Rotation(45), {10, 10}, r));
+    CHECK(!BoxOnScreen(Translation({80, 200}) * Rotation(45), {10, 10}, r));
+    // 裏返し (Y が下向きの画面の行列) でも同じ。
+    CHECK(BoxOnScreen(Mat3{1, 0, 0, -1, 150, 100}, {10, 10}, r));
+    CHECK(!BoxOnScreen(Mat3{1, 0, 0, -1, 150, 40}, {10, 10}, r));
+}
+
 RM_TEST(Space2d_Camera_ScreenAndBack) {
     Camera2D cam;
     cam.center = {2, 1};
@@ -303,6 +319,8 @@ RM_TEST(Space2d_GameCamera_WhatItSees) {
     const ScreenRect r{0, 0, 600, 400};
     CHECK(Near(ToScreen(view, r, {3, 3}), {300, 0}));     // 見えているものの上の端
     CHECK(Near(game_x_2d::HalfExtent(cam, 1.5f), {7.5f, 5}));
+    cam.size = 1000;  // 見える大きさがビューの高さより大きい: kMinZoom で切らず、そのとおり広く映す
+    CHECK(Near(game_x_2d::ViewOf(cam, world, 400).zoom, 0.2f));
     cam.size = 0;  // (読み込んだあとは 0 にならない。それでも 0 で割らない)
     CHECK(std::isfinite(game_x_2d::ViewOf(cam, world, 400).zoom));
     const Color game{0.1f, 0.2f, 0.3f, 1};
@@ -334,6 +352,10 @@ RM_TEST(Space2d_Camera_Turned) {
     game_x_2d::Camera2D gc;
     const Camera2D v = game_x_2d::ViewOf(gc, LocalMatrix(Make({0, 0}, 30, {2, 2})), 100);
     CHECK(Near(v.rotation, 30) && Near(v.zoom, 10));  // その拡大は見えるものを変えない
+    // 親が左右反転 (大きさ X = -1) でも上下逆さまにならない。反転した親の下で 30 度回すと、ワールドでは -30 度。
+    const Mat3 mirror = Scaling({-1, 1});
+    CHECK(Near(game_x_2d::ViewOf(gc, mirror * LocalMatrix(Make({0, 0}, 0, {1, 1})), 100).rotation, 0));
+    CHECK(Near(game_x_2d::CameraRotation(mirror * LocalMatrix(Make({0, 0}, 30, {1, 1}))), -30));
 }
 
 RM_TEST(Space2d_Gizmo_AboutTheMiddle) {

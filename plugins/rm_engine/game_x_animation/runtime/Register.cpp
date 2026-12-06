@@ -16,6 +16,12 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kComponentPoint, kAnimator);
     static const game_production::ComponentInfo kAttach{.type = &reflect::TypeOf<BoneAttach>, .folder = "3D"};
     registry.Contribute(game_production::kComponentPoint, kAttach);
+    // IK (アニメーターと同じエンティティ。足を坂に・手を物に・顔を向ける)。
+    static const game_production::ComponentInfo kIk{.type = &reflect::TypeOf<AnimatorIk>, .folder = "3D"};
+    registry.Contribute(game_production::kComponentPoint, kIk);
+    // 揺れる骨 (髪・スカート。VRM の揺れの設定も使える)。
+    static const game_production::ComponentInfo kSprings{.type = &reflect::TypeOf<SpringBones>, .folder = "3D"};
+    registry.Contribute(game_production::kComponentPoint, kSprings);
     // ゲームが動いている間: 進める (クリップのイベントも) → 骨に付ける (AnimationSystem.h)。
     static const game_production::SystemInfo kAnimation{"アニメーション", game_production::SystemPhase::Frame, 100, &RunAnimation};
     registry.Contribute(game_production::kSystemPoint, kAnimation);
@@ -26,6 +32,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_x_3d::kMeshPosePoint, kPose);
     // スクリプト: クリップを流す / 骨の位置 (sdk/RMAnim.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorRulesPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorRootPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorIkPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorMorphPart());
 }
 
 }  // namespace rm::game_x_animation

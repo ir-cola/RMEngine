@@ -1,5 +1,6 @@
 #include "rm_engine/climate/editor/ClimateTab.h"
 
+#include "base/Log.h"
 #include "base/Utf.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
@@ -11,6 +12,7 @@
 #include "rm_engine/climate/editor/ClimatePages.h"
 #include "rm_engine/climate/editor/ZoneLines.h"
 #include "rm_engine/climate/runtime/Climate.h"
+#include "rm_engine/climate/runtime/ClimateGround.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
@@ -43,6 +45,7 @@ constexpr float kCellChoices[] = {1, 2, 4, 8, 16};  // マスの大きさ (m) �
 constexpr float kHeatColdest = -20.f, kHeatHottest = 40.f;  // 見る = 気温: 色の段の両端 (℃)
 constexpr float kToolSquare = 37.f, kToolGap = 4.f;  // 地図の左上の道具のボタン (シーンビューの左の列と同じ大きさ)
 constexpr int kTools = 4;
+constexpr float kSamePointDip = 6.f;  // 画面でこれより近い 2 点は同じ点 (ダブルクリックの 1 回目で点が二重にならないように)
 
 float CellSizeOf(const ClimateMap& map) { return std::isfinite(map.cellSize) ? std::clamp(map.cellSize, kMinCellSize, kMaxCellSize) : 4.f; }
 
@@ -264,10 +267,36 @@ private:
     MapLayer Layer() const { return state_.mode != 1 ? MapLayer::Climate : state_.weatherLayer == 0 ? MapLayer::Clouds : MapLayer::Rain; }
     // 地図の左上の道具の列 (シーンビューの左の列と同じ所)。
     static Rect ToolsRect(const Rect& map) { return {map.x + 7, map.y + 7, kToolSquare, kTools * kToolSquare + (kTools - 1) * kToolGap}; }
-    bool OverTools(ui::Context& c, const Rect& map) const { return ToolsRect(map).Contains(c.In().mouseX, c.In().mouseY); }
+    bool OverTools(ui::Context& c, const Rect& map) const {
+        const float x = c.In().mouseX, y = c.In().mouseY;
+        return ToolsRect(map).Contains(x, y) || (ShowsGroundToggle(map) && GroundToggleRect(map).Contains(x, y));
+    }
+    // 見る = 気温のとき、地図の右下 (色の目盛りの上) に「基準の高さ / 地面の高さ」。地面に答える者 (気候 × 3D: 地形) がいるときだけ。
+    static Rect GroundToggleRect(const Rect& map) { return {map.Right() - 196, map.Bottom() - 136, 186, 26}; }
+    bool ShowsGroundToggle(const Rect& map) const { return ground_ && state_.view == 1 && map.w >= 260 && map.h >= 172; }
+    bool HeatOnGround() const { return ground_ && state_.view == 1 && state_.heatGround; }
+    game_production::AssetAccess UiAssets(const SceneViewHost& host) const {
+        game_production::AssetAccess a;
+        editor::SoftwareHost* h = &host.host;
+        a.file = [h](const AssetRef& ref) { return h->AssetFile(ref); };
+        return a;
+    }
+    void DrawGroundToggle(ui::Context& c, const Rect& map) {
+        if (!ShowsGroundToggle(map)) return;
+        const std::wstring labels[] = {Tr(L"基準の高さ"), Tr(L"地面の高さ")};
+        const std::wstring tips[] = {Tr(L"気候の「基準の高さ」での気温 (塗った気温そのまま)"),
+                                     Tr(L"その場所の地面 (地形) の高さでの気温 (高さで冷える を引いたもの)。0 ℃ より寒い所に雪が積もります")};
+        const std::wstring_view l[] = {labels[0], labels[1]};
+        const std::wstring_view t[] = {tips[0], tips[1]};
+        if (const int picked = w::Segmented(c, "climate.heat_ground", GroundToggleRect(map), l, state_.heatGround ? 1 : 0, t); picked >= 0) {
+            state_.heatGround = picked == 1;
+            c.RequestRedraw();
+        }
+    }
 
     void DrawMap(ui::Context& c, const Rect& r, SceneViewHost& host, const ClimateMap& map) {
         if (r.w < 20 || r.h < 20) return;
+        ground_ = HasClimateGround(&host.host.Registry());
         if (state_.tool != 2) pen_.clear();
         ValidateSelection(map);
         HandleInput(c, r, host, map);
@@ -294,7 +323,7 @@ private:
         if (state_.view == 0) {
             DrawPaint(c, r, map);
         } else {
-            DrawHeat(c, r, field);
+            DrawHeat(c, r, host, field);
         }
         DrawShapes(c, r, map);
         DrawZones(c, r, field);
@@ -302,8 +331,9 @@ private:
         const ui::Input& in = c.In();
         const bool hovered = c.IsHovered(r) && !OverTools(c, r);
         if (CanEdit(host) && hovered && !panning_ && state_.tool <= 1) DrawBrushAt(c, v, in.mouseX, in.mouseY);
-        if (hovered && !panning_) DrawReadout(c, r, v, field, in.mouseX, in.mouseY);
+        if (hovered && !panning_) DrawReadout(c, r, host, v, field, in.mouseX, in.mouseY);
         DrawLegend(c, r);
+        DrawGroundToggle(c, r);
         // 下に、縮尺と使い方。上に、描けないわけ。
         ui::TextStyle ts;
         ts.size = 11;
@@ -417,11 +447,20 @@ private:
         if (down && (erase || layer != MapLayer::Climate || FindKind(map, id))) {
             const Vec2 at = v.ToWorld(in.mouseX, in.mouseY);
             const float cs = CellSizeOf(map);
+            // 1 回押した所に塗る (雨雲の筆: 真ん中ほど濃く、ぼかし)。
+            const bool soft = !erase && layer == MapLayer::Rain;
+            const auto stamp = [&](Vec2 p) {
+                if (soft) {
+                    PaintCircleSoft(stroke_, cs, p, state_.brush, state_.rain, state_.soft / 100.f);
+                } else {
+                    PaintCircle(stroke_, cs, p, state_.brush, id);
+                }
+            };
             if (!stroking_) {
                 stroking_ = true;
                 strokeLayer_ = layer;
                 stroke_ = PaintOf(map, layer);
-                PaintCircle(stroke_, cs, at, state_.brush, id);
+                stamp(at);
             } else {
                 // 前の場所から今の場所まで、筆の半径の 3 割ごとに塗る (速く動かしても途切れない)。
                 const float dx = at.x - last_.x, dz = at.y - last_.y;
@@ -429,7 +468,7 @@ private:
                 const int n = std::clamp(static_cast<int>(std::ceil(std::sqrt(dx * dx + dz * dz) / step)), 1, 10000);
                 for (int i = 1; i <= n; ++i) {
                     const float t = static_cast<float>(i) / static_cast<float>(n);
-                    PaintCircle(stroke_, cs, {last_.x + dx * t, last_.y + dz * t}, state_.brush, id);
+                    stamp({last_.x + dx * t, last_.y + dz * t});
                 }
             }
             last_ = at;
@@ -459,7 +498,8 @@ private:
             if (pen_.size() >= 3 && (b.doubleClicked || closeTo(pen_.front(), 9.f))) {
                 ClosePen(host, map);
             } else if (pen_.size() < kMaxShapePoints) {
-                pen_.push_back(v.ToWorld(mouse.x, mouse.y));
+                // (前の点に重なるクリックは捨てる: 置いた点でダブルクリックして閉じても、最後の点が二重にならない)
+                if (pen_.empty() || !closeTo(pen_.back(), kSamePointDip)) pen_.push_back(v.ToWorld(mouse.x, mouse.y));
                 penDragging_ = true;
             }
             c.RequestRedraw();
@@ -502,12 +542,31 @@ private:
         return -1;
     }
 
+    // `skip` 番を除いた点のうち、画面で重ならないものの数 (隣どうし・最後と最初が kSamePointDip 以内なら 1 つ)。
+    static size_t DistinctPoints(const std::vector<Vec2>& points, const MapView& v, size_t skip) {
+        size_t n = 0;
+        bool any = false;
+        Vec2 first{}, prev{};
+        for (size_t i = 0; i < points.size(); ++i) {
+            if (i == skip) continue;
+            const Vec2 s = v.ToScreen(points[i].x, points[i].y);
+            if (any && std::hypot(s.x - prev.x, s.y - prev.y) <= kSamePointDip) continue;
+            if (!any) first = s;
+            any = true;
+            prev = s;
+            ++n;
+        }
+        if (n > 1 && std::hypot(prev.x - first.x, prev.y - first.y) <= kSamePointDip) --n;
+        return n;
+    }
+
     bool RemovePointAt(SceneViewHost& host, const ClimateMap& map, const MapView& v, float x, float y) {
         const ClimateShape* s = Selected(map);
         if (!s) return false;
         const int at = PointAt(*s, v, x, y);
         if (at < 0) return false;
-        if (s->points.size() <= 3) return true;  // (3 点は残す。右クリックは使った)
+        // (重ならない点を 3 つは残す。右クリックは使った。二重の点の片方は消せる)
+        if (DistinctPoints(s->points, v, static_cast<size_t>(at)) < 3) return true;
         const size_t index = static_cast<size_t>(selected_);
         EditMap(host, "形の点を消す", 0, [index, at](ClimateMap& m) {
             if (index < m.shapes.size() && static_cast<size_t>(at) < m.shapes[index].points.size()) {
@@ -668,22 +727,35 @@ private:
     }
 
     // 見る = 気温 / 湿り気 / 雲 / 雨: 地図の上に、8 DIP ごとの値の色 (ClimateField が答えるもの: 塗った気候・形・
-    // 気候エリア・境目の幅。気温は基準の高さでの値)。雲と雨は描いた所だけ (描いた割合の濃さで)。
-    void DrawHeat(ui::Context& c, const Rect& r, const ClimateField& field) {
+    // 気候エリア・境目の幅。気温は基準の高さでの値。「地面の高さ」のときは、地面のある所はその高さでの値)。雲と雨は描いた
+    // 所だけ (描いた割合の濃さで)。
+    void DrawHeat(ui::Context& c, const Rect& r, const SceneViewHost& host, const ClimateField& field) {
         constexpr float kStep = 8.f;
         const MapView v = ViewOf(r);
-        const float height = field.Settings().baseHeight;
+        const float base = std::isfinite(field.Settings().baseHeight) ? field.Settings().baseHeight : 0.f;
+        std::vector<Rect> cells;
+        std::vector<Vec2> xz;
         for (float y = r.y; y < r.Bottom(); y += kStep) {
             for (float x = r.x; x < r.Right(); x += kStep) {
                 const Rect cell{x, y, std::min(kStep, r.Right() - x), std::min(kStep, r.Bottom() - y)};
+                cells.push_back(cell);
                 const Vec2 at = v.ToWorld(x + cell.w * 0.5f, y + cell.h * 0.5f);
-                const ClimateHere h = field.At({at.x, std::isfinite(height) ? height : 0.f, at.y});
-                switch (state_.view) {
-                    case 1: w::DrawMapHeat(c, cell, theme::MapTemperature((h.temperature - kHeatColdest) / (kHeatHottest - kHeatColdest))); break;
-                    case 2: w::DrawMapHeat(c, cell, theme::MapHumidity(h.humidity / 100.f)); break;
-                    case 4: w::DrawMapHeat(c, cell, theme::MapRain(h.rainAmount / 100.f), h.rainWeight); break;
-                    default: w::DrawMapHeat(c, cell, theme::MapClouds(h.cloudAmount / 100.f), h.cloudWeight); break;
-                }
+                xz.push_back({at.x, at.y});
+            }
+        }
+        std::vector<std::optional<float>> ground(xz.size());
+        if (HeatOnGround()) {
+            const game_production::AssetAccess assets = UiAssets(host);
+            ClimateGroundAt(&host.host.Registry(), host.scene, &assets, xz, ground);
+        }
+        for (size_t i = 0; i < cells.size(); ++i) {
+            const Rect& cell = cells[i];
+            const ClimateHere h = field.At({xz[i].x, ground[i] ? *ground[i] : base, xz[i].y});
+            switch (state_.view) {
+                case 1: w::DrawMapHeat(c, cell, theme::MapTemperature((h.temperature - kHeatColdest) / (kHeatHottest - kHeatColdest))); break;
+                case 2: w::DrawMapHeat(c, cell, theme::MapHumidity(h.humidity / 100.f)); break;
+                case 4: w::DrawMapHeat(c, cell, theme::MapRain(h.rainAmount / 100.f), h.rainWeight); break;
+                default: w::DrawMapHeat(c, cell, theme::MapClouds(h.cloudAmount / 100.f), h.cloudWeight); break;
             }
         }
     }
@@ -692,7 +764,7 @@ private:
         if (state_.view == 0 || r.w < 260 || r.h < 140) return;
         const Rect box{r.Right() - 196, r.Bottom() - 104, 186, 56};
         switch (state_.view) {
-            case 1: w::DrawMapLegend(c, box, Tr(L"気温 (基準の高さ)"), &theme::MapTemperature, std::format(L"{:g} ℃", kHeatColdest), std::format(L"{:g} ℃", kHeatHottest)); break;
+            case 1: w::DrawMapLegend(c, box, HeatOnGround() ? Tr(L"気温 (地面の高さ)") : Tr(L"気温 (基準の高さ)"), &theme::MapTemperature, std::format(L"{:g} ℃", kHeatColdest), std::format(L"{:g} ℃", kHeatHottest)); break;
             case 2: w::DrawMapLegend(c, box, Tr(L"湿り気"), &theme::MapHumidity, Tr(L"0 % (からから)"), Tr(L"100 % (じめじめ)")); break;
             case 4: w::DrawMapLegend(c, box, Tr(L"雨の濃さ (雨雲の所)"), &theme::MapRain, Tr(L"0 %"), Tr(L"100 % (嵐)")); break;
             default: w::DrawMapLegend(c, box, Tr(L"雲の量 (塗った所)"), &theme::MapClouds, Tr(L"0 % (晴れ)"), Tr(L"100 % (厚い雲)")); break;
@@ -700,11 +772,19 @@ private:
     }
 
     // カーソルの所の値。
-    void DrawReadout(ui::Context& c, const Rect& r, const MapView& v, const ClimateField& field, float sx, float sy) const {
+    void DrawReadout(ui::Context& c, const Rect& r, const SceneViewHost& host, const MapView& v, const ClimateField& field, float sx, float sy) const {
         const Vec2 at = v.ToWorld(sx, sy);
-        const float height = std::isfinite(field.Settings().baseHeight) ? field.Settings().baseHeight : 0.f;
+        float height = std::isfinite(field.Settings().baseHeight) ? field.Settings().baseHeight : 0.f;
+        std::optional<float> ground;
+        if (HeatOnGround()) {
+            const game_production::AssetAccess assets = UiAssets(host);
+            const Vec2 xz[] = {at};
+            ClimateGroundAt(&host.host.Registry(), host.scene, &assets, xz, std::span<std::optional<float>>(&ground, 1));
+            if (ground) height = *ground;
+        }
         const ClimateHere h = field.At({at.x, height, at.y});
         std::wstring text = TrF(L"{:.1f} ℃ ・ 湿り気 {:.0f} %", h.temperature, h.humidity);
+        if (ground) text += TrF(L" (地面 {:.0f} m)", *ground);
         text += h.cloudWeight > 0.005f ? TrF(L" ・ 雲 {:.0f} % ({:.0f} % 塗った所)", h.cloudAmount, h.cloudWeight * 100.f) : Tr(L" ・ 雲: 天気のまま");
         if (h.rainWeight > 0.005f) text += TrF(L" ・ 雨雲 {:.0f} % ({:.0f} % 描いた所)", h.rainAmount, h.rainWeight * 100.f);
         const float x = std::min(sx + 16.f, r.Right() - 320.f), y = std::min(sy + 18.f, r.Bottom() - 64.f);
@@ -786,15 +866,23 @@ private:
             const int pick = w::Segmented(c, "climate.cell", {r.x + labelW, y, r.w - labelW, kRow}, labels, sel, tips);
             if (pick >= 0 && canEdit && kCellChoices[pick] != map.cellSize) {
                 const float to = kCellChoices[pick];
-                EditMap(host, std::format("マスの大きさを {:g} m に", to), 0, [to](ClimateMap& m) {
-                    const PaintGrid g = Resample(PaintOf(m), m.cellSize, to);
-                    const PaintGrid clouds = Resample(PaintOf(m, MapLayer::Clouds), m.cellSize, to);
-                    const PaintGrid rain = Resample(PaintOf(m, MapLayer::Rain), m.cellSize, to);
-                    m.cellSize = to;
-                    SetPaint(m, g);
-                    SetPaint(m, clouds, MapLayer::Clouds);
-                    SetPaint(m, rain, MapLayer::Rain);
-                });
+                // 塗った所がその細かさの表に入りきらないと端が消えるので、変えずに知らせる。
+                const bool fits = ResampleFits(PaintOf(map), map.cellSize, to) && ResampleFits(PaintOf(map, MapLayer::Clouds), map.cellSize, to) &&
+                                  ResampleFits(PaintOf(map, MapLayer::Rain), map.cellSize, to);
+                if (!fits) {
+                    log::Warn("気候の地図: 塗った所が広すぎて、マスの大きさを {:g} m にできません (塗った所の一辺が {:g} m までなら変えられます)", to,
+                              to * static_cast<float>(kMaxPaintCells));
+                } else {
+                    EditMap(host, std::format("マスの大きさを {:g} m に", to), 0, [to](ClimateMap& m) {
+                        const PaintGrid g = Resample(PaintOf(m), m.cellSize, to);
+                        const PaintGrid clouds = Resample(PaintOf(m, MapLayer::Clouds), m.cellSize, to);
+                        const PaintGrid rain = Resample(PaintOf(m, MapLayer::Rain), m.cellSize, to);
+                        m.cellSize = to;
+                        SetPaint(m, g);
+                        SetPaint(m, clouds, MapLayer::Clouds);
+                        SetPaint(m, rain, MapLayer::Rain);
+                    });
+                }
             }
         }
         y += kRow + 12;
@@ -903,7 +991,7 @@ private:
             if (pick >= 0) amount = kSteps[pick], amountChanged = true;
         }
         y += kRow + 6;
-        if (shape || state_.tool == 2) {  // (ぼかしはペンで囲んだ形だけ)
+        if (shape || state_.tool == 0 || state_.tool == 2) {  // (ぼかしは筆とペン)
             Label(c, {r.x, y, labelW, kRow}, shape ? Tr(L"形のぼかし (%)") : Tr(L"ぼかし (%)"));
             softChanged = w::NumberField(c, shape ? "climate.shape.soft" : "climate.soft", {r.x + labelW, y, r.w - labelW, kRow}, soft, 0.f, 100.f,
                                          shape ? shapeSoftText_ : softText_);
@@ -927,7 +1015,7 @@ private:
         }
         w::DrawSwatch(c, {r.x, y + 3, 16, 16}, theme::MapRain(amount / 100.f));
         Note(c, {r.x + 24, y, r.w - 24, 132},
-             Tr(L"雨雲を描いた所だけ、この濃さで降ります (シーン全体の降水量が 0 でも)。目盛りは降水量と同じです。ペンで囲んだ形は、真ん中がこの濃さで、縁に向かってだんだん弱くなります (ぼかし: 縁から真ん中までのうち、弱くなる幅。0 % で縁まで同じ濃さ)。筆はぼかしません。雨か雪かはその場所の気温で決まり、空もその上だけ厚い雲になります。"));
+             Tr(L"雨雲を描いた所だけ、この濃さで降ります (シーン全体の降水量が 0 でも)。目盛りは降水量と同じです。ペンで囲んだ形と筆の円は、真ん中がこの濃さで、縁に向かってだんだん弱くなります (ぼかし: 縁から真ん中までのうち、弱くなる幅。0 % で縁まで同じ濃さ)。重ねて塗った所は濃いほうです (薄くするときは消しゴム)。雨か雪かはその場所の気温で決まり、空もその上だけ厚い雲になります。"));
         return y + 138;
     }
 
@@ -1085,6 +1173,7 @@ private:
     reflect::Unknowns unknowns_;
     std::unique_ptr<game_production::SceneView> view_;  // 3D のシーンビュー (真上から描かせる)
     bool madeView_ = false;
+    bool ground_ = false;  // 地面の高さに答える者がいる (このフレーム)
     bool panning_ = false;
     bool stroking_ = false;  // 塗っている (左ボタンを離すと Undo の 1 件)
     MapLayer strokeLayer_ = MapLayer::Climate;

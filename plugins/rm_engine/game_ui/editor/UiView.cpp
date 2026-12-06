@@ -21,9 +21,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -100,9 +102,24 @@ public:
         const Rect game{fit.x + fit.w * 0.5f + state_.pan.x - screen.x * scale * 0.5f, fit.y + fit.h * 0.5f + state_.pan.y - screen.y * scale * 0.5f,
                         screen.x * scale, screen.y * scale};
         const Affine toDc = Translate({game.x, game.y}) * Scaling(scale, scale);
+        // 絵とフォントのファイルが変わったときだけ読み直す (2 秒ごとに全部の絵を読み直していて、絵の多い UI で
+        // 引っかかっていた - 2026-12-04)。見るのはファイルの場所と更新の時刻。
         if (c.Time() - forgotAt_ > kForgetSeconds) {
-            renderer_.Forget();
             forgotAt_ = c.Time();
+            uint64_t stamp = 14695981039346656037ull;
+            auto mix = [&](uint64_t v) { stamp = (stamp ^ v) * 1099511628211ull; };
+            for (const std::string& id : renderer_.Loaded()) {
+                const std::filesystem::path file = host.host.AssetFile(AssetRef{id});
+                std::error_code ec;
+                const auto t = file.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, ec);
+                mix(std::hash<std::string>{}(id));
+                mix(std::hash<std::wstring>{}(file.native()));
+                mix(ec ? 0 : static_cast<uint64_t>(t.time_since_epoch().count()));
+            }
+            if (stamp != assetStamp_) {
+                assetStamp_ = stamp;
+                renderer_.Forget();
+            }
         }
 
         c.P().PushClip(r);
@@ -264,6 +281,7 @@ private:
                 const Vec2 last = pts.empty() ? Vec2{0, 0} : pts.back();
                 const Vec2 before = pts.size() >= 2 ? pts[pts.size() - 2] : Vec2{last.x - 80, last.y};
                 pts.push_back({last.x + (last.x - before.x), last.y + (last.y - before.y)});  // (進んできた方向へ)
+                pathEntity_ = single->entity;
                 pathPoint_ = static_cast<int>(pts.size()) - 1;
                 SetPath(host, single->entity, path->points, pts, "道に点を足す");
             }
@@ -271,7 +289,9 @@ private:
             const bool canRemove = path->points.size() > 2;
             if (w::Button(c, "ui_path_remove", remove, Tr(L"点を消す"), w::ButtonKind::Secondary, canRemove)) {
                 std::vector<Vec2> pts = path->points;
-                const size_t i = pathPoint_ >= 0 && static_cast<size_t>(pathPoint_) < pts.size() ? static_cast<size_t>(pathPoint_) : pts.size() - 1;
+                // (選んだ点は、それを選んだ 道 のものだけ: 別の 道 の同じ番号の点を消さない)
+                const bool chosen = pathEntity_ == single->entity && pathPoint_ >= 0 && static_cast<size_t>(pathPoint_) < pts.size();
+                const size_t i = chosen ? static_cast<size_t>(pathPoint_) : pts.size() - 1;
                 pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(i));
                 pathPoint_ = -1;
                 SetPath(host, single->entity, path->points, pts, "道の点を消す");
@@ -465,6 +485,10 @@ private:
         const reflect::EditTarget t = textResolve_ ? textResolve_() : reflect::EditTarget{};
         auto* text = static_cast<UiText*>(t.object);
         if (!n || !text) {
+            // 打っている途中で対象がツリーから消えた: 文字がまだあれば、打ったところまでを履歴に入れる
+            // (入れないと、変わったまま Undo にも未保存にもならない。憲法 7)。
+            if (text) FinishTextEdit(host, *text);
+            if (c.Focused() == c.MakeId("ui_text_edit")) c.ClearFocus();
             textEntity_ = 0;
             return;
         }
@@ -485,17 +509,21 @@ private:
         if (focused) return;
         // 離れたとき (Enter、ほかの所のクリック): 変更が履歴に入る。Esc: 元どおり。
         if (c.KeyPressed(ui::Key::Escape)) textNow_ = textBefore_;
-        text->text = textBefore_;
-        if (textNow_ != textBefore_) {
-            const reflect::TypeDesc& type = reflect::TypeOf<UiText>();
-            for (size_t i = 0; i < type.fields.size(); ++i) {
-                if (std::string_view(type.fields[i].name) != "text") continue;
-                host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, json::Value(textBefore_), json::Value(textNow_),
-                                                                                   textResolve_, "文字を変更"),
-                                         false);
-            }
-        }
+        FinishTextEdit(host, *text);
         textEntity_ = 0;
+    }
+
+    // 打った文字を元に戻してから、変わっていれば履歴の 1 件として当て直す (Undo に積む = 未保存)。
+    void FinishTextEdit(game_production::SceneViewHost& host, UiText& text) {
+        text.text = textBefore_;
+        if (textNow_ == textBefore_) return;
+        const reflect::TypeDesc& type = reflect::TypeOf<UiText>();
+        for (size_t i = 0; i < type.fields.size(); ++i) {
+            if (std::string_view(type.fields[i].name) != "text") continue;
+            host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, json::Value(textBefore_), json::Value(textNow_),
+                                                                               textResolve_, "文字を変更"),
+                                     false);
+        }
     }
 
     void DrawAlignBar(ui::Context& c, const Rect& s, game_production::SceneViewHost& host) {
@@ -579,20 +607,22 @@ private:
     }
 
     // 選んだ UI のもの (キャンバスは除く)。ツリーの順。それと、ギズモが付くもの (1 つだけ選んだとき)。
-    std::vector<const UiNode*> SelectedNodes(const game_production::SceneViewHost& host) const {
+    std::vector<const UiNode*> SelectedNodes(const game_production::SceneViewHost& host) const { return SelectedNodes(host.selection); }
+    std::vector<const UiNode*> SelectedNodes(std::span<const int> selection) const {
         std::vector<const UiNode*> out;
         for (const UiNode& n : tree_.nodes) {
-            if (n.place && n.parent >= 0 && std::find(host.selection.begin(), host.selection.end(), n.entity) != host.selection.end()) out.push_back(&n);
+            if (n.place && n.parent >= 0 && std::find(selection.begin(), selection.end(), n.entity) != selection.end()) out.push_back(&n);
         }
         return out;
     }
     // 選んだもののうち、ほかの選んだものの下にないもの (親と一緒に動く)。
-    std::vector<const UiNode*> OutermostSelected(const game_production::SceneViewHost& host) const {
+    std::vector<const UiNode*> OutermostSelected(const game_production::SceneViewHost& host) const { return OutermostSelected(host.selection); }
+    std::vector<const UiNode*> OutermostSelected(std::span<const int> selection) const {
         std::vector<const UiNode*> out;
-        for (const UiNode* n : SelectedNodes(host)) {
+        for (const UiNode* n : SelectedNodes(selection)) {
             bool parentSelected = false;
             for (int k = n->parent; k >= 0 && !parentSelected; k = tree_.nodes[static_cast<size_t>(k)].parent) {
-                parentSelected = std::find(host.selection.begin(), host.selection.end(), tree_.nodes[static_cast<size_t>(k)].entity) != host.selection.end();
+                parentSelected = std::find(selection.begin(), selection.end(), tree_.nodes[static_cast<size_t>(k)].entity) != selection.end();
             }
             if (!parentSelected) out.push_back(n);
         }
@@ -707,7 +737,12 @@ private:
                 drag_ = Drag::Cancelled;
             } else if (pressed_) {
                 // 選んであるもののどれかの上: そのまま保つ (ドラッグで全部動く)。そうでなければそれだけ。
-                if (std::find(sel.begin(), sel.end(), pressed_) == sel.end()) host.select({pressed_});
+                if (std::find(sel.begin(), sel.end(), pressed_) == sel.end()) {
+                    sel = {pressed_};
+                    host.select(sel);
+                }
+                // (host.selection に届くのは階層パネルを描いた後: すぐドラッグしても、ここで決めたものを動かす)
+                pressSel_ = sel;
                 drag_ = Drag::Press;
             } else {
                 // 何もない所: 範囲で選ぶ枠 (Shift / Ctrl: 選んであるものに加える)。
@@ -761,7 +796,7 @@ private:
         }
         if (drag_ == Drag::Press && Distance(mouse, press_) >= kClickSlop) {
             // 選んだものがすべて動く (動くほかのものの下にあるものは別: 親と一緒に動く)。
-            for (const UiNode* n : OutermostSelected(host)) Begin(host, *n);
+            for (const UiNode* n : OutermostSelected(pressSel_)) Begin(host, *n);
             if (edits_.empty()) {
                 drag_ = Drag::Cancelled;
             } else {
@@ -815,7 +850,12 @@ private:
         const float parentTurn = std::atan2(parentSelf.b, parentSelf.a) * 180.f / 3.14159265f;
         for (const Edited& e : edits_) {
             UiRect* t = Target(e);
-            if (!t || !inv) continue;
+            if (!t) continue;
+            if (!inv) {
+                // 拡大縮小が 0 の親など: 移せない。ドラッグ中に書いた配置を、コマンドなしで残さない (2026-12-04)。
+                *t = e.start;
+                continue;
+            }
             const UiBox box = PlaceBox(*t, e.parentBox);
             const Vec2 pivotOnPanel = Apply(e.parentToDc, PivotPoint(*t, box));
             const float oldTurn = std::atan2(e.parentToDc.b, e.parentToDc.a) * 180.f / 3.14159265f;
@@ -1132,7 +1172,7 @@ private:
             }
             for (size_t i = 0; i < path->points.size(); ++i) {
                 const Vec2 pt = PathPointOnPanel(*n, toDc, path->points[i]);
-                const bool lit = static_cast<int>(i) == pathPoint_ || (drag_ == Drag::None && hot_.part == Part::PathPoint && hot_.point == static_cast<int>(i));
+                const bool lit = (pathEntity_ == n->entity && static_cast<int>(i) == pathPoint_) || (drag_ == Drag::None && hot_.part == Part::PathPoint && hot_.point == static_cast<int>(i));
                 p.FillCircle(pt.x, pt.y, 5.5f, lit ? theme::GizmoHot() : theme::AxisY());
                 p.FillCircle(pt.x, pt.y, 2.5f, theme::SceneBackground());
             }
@@ -1199,6 +1239,7 @@ private:
     Affine lastToDc_;
     Rect fit_;
     double forgotAt_ = 0;
+    uint64_t assetStamp_ = 0;  // 持っている絵とフォントのファイルの印 (変わったら読み直す)
     Drag drag_ = Drag::None;
     Vec2 press_{0, 0};
     Vec2 panFrom_{0, 0};
@@ -1214,6 +1255,7 @@ private:
     std::optional<float> snapX_, snapY_;  // ドラッグが吸着した線 (パネル上)
     std::optional<UiBox> marquee_;        // 選ぶためにドラッグしている枠 (パネル上)
     std::vector<int> marqueeFrom_;        // その前に選んであったもの (Shift / Ctrl: 残す)
+    std::vector<int> pressSel_;           // 押したときに決めた選択 (Press から動かすもの)
     std::string gridText_;                // 打っている間の格子の間隔
     int editCanvas_ = 0;                  // 作っているキャンバス (0: 全部)
     w::Popup canvasMenu_, anchorMenu_;

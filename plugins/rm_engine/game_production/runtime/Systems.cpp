@@ -1,17 +1,23 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 
+#include "base/Profiler.h"
+
 #include <algorithm>
 #include <limits>
-
-#include <chrono>
 
 namespace rm::game_production {
 
 void ForEachComponent(Scene& scene, std::string_view type, const std::function<void(SceneEntity&, Component&)>& fn) {
+    // その型を持つエンティティだけを見る。1 つも無ければ木を組まずに戻る (多くのシステムは、多くのシーンで
+    // 何もしない。2026-12-03: 物が 2000 個のシーンで、何もしないシステムが 1 つ 0.1 ms ずつかかっていた)。
+    const auto has = [&](const SceneEntity& e) {
+        return std::any_of(e.components.begin(), e.components.end(), [&](const Component& c) { return c.type == type && c.Known(); });
+    };
+    if (std::none_of(scene.Entities().begin(), scene.Entities().end(), has)) return;
     // TreeOrder が動くエンティティを返す。id で持つのは、システムがシーンのリストを変えるかもしれないから。
     std::vector<int> ids;
     for (const TreeEntry& t : scene.TreeOrder()) {
-        if (t.activeInHierarchy) ids.push_back(t.entity->data.id);
+        if (t.activeInHierarchy && has(*t.entity)) ids.push_back(t.entity->data.id);
     }
     for (const int id : ids) {
         SceneEntity* e = scene.Find(id);
@@ -84,23 +90,15 @@ void SystemRunner::Reset() {
 }
 
 void SystemRunner::Run(size_t index, SystemContext& ctx) {
-    if (!timing_) {
-        systems_[index]->run(ctx);
-        return;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
+    const profile::Scope one(systems_[index]->name, profile::Category::Inherit);
     systems_[index]->run(ctx);
-    SystemTime& t = times_[index];
-    t.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    ++t.runs;
 }
 
 int SystemRunner::Advance(Scene& scene, double dt, float fixedStep) {
+    RM_PROFILE("システム", profile::Category::Systems);
     dt = std::max(0.0, dt);
     hooks_.clear();
     events_.clear();
-    times_.assign(timing_ ? systems_.size() : 0, {});
-    for (size_t i = 0; i < times_.size(); ++i) times_[i].system = systems_[i];
     int steps = 0;
     if (fixedStep > 0) {
         carry_ += dt;
@@ -109,7 +107,7 @@ int SystemRunner::Advance(Scene& scene, double dt, float fixedStep) {
         while (carry_ + eps >= fixedStep && steps < kMaxFixedSteps) {
             for (size_t i = 0; i < systems_.size(); ++i) {
                 if (systems_[i]->phase != SystemPhase::Fixed) continue;
-                SystemContext ctx{scene, fixedStep, fixedTime_, frames_, camera_, &hooks_, &assets_, &events_};
+                SystemContext ctx{scene, fixedStep, fixedTime_, frames_, camera_, &hooks_, &assets_, &events_, registry_};
                 Run(i, ctx);
                 camera_ = ctx.camera;
             }
@@ -122,7 +120,7 @@ int SystemRunner::Advance(Scene& scene, double dt, float fixedStep) {
     }
     for (size_t i = 0; i < systems_.size(); ++i) {
         if (systems_[i]->phase != SystemPhase::Frame) continue;
-        SystemContext ctx{scene, static_cast<float>(dt), time_, frames_, camera_, &hooks_, &assets_, &events_};
+        SystemContext ctx{scene, static_cast<float>(dt), time_, frames_, camera_, &hooks_, &assets_, &events_, registry_};
         Run(i, ctx);
         camera_ = ctx.camera;
     }

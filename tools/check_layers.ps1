@@ -13,12 +13,27 @@
 #   * plugins/RuntimePlugins.cpp (ゲームの exe がリンクする一覧) は、エディターだけのものを include しない
 param([string]$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path)
 
+# 読めなかったファイル (Visual Studio やウイルス対策が握っている) は、飛ばさずに止める: 前はエラーを表示するだけで
+# その include を調べないまま LAYER CHECK OK になった (2026-12-04)。
+$ErrorActionPreference = 'Stop'
+
+# include の行: "a/b.h" も <a/b.h> も同じ規則で見る (山かっこで書いても柵を通り抜けない)。
+$includeLine = '^\s*#\s*include\s+["<]([^">]+)[">]'
+# 上へ戻る include (#include "../editor/X.h") は、どのフォルダを指すか分からないので書かせない。
+function Test-Climbs([string]$inc) { return $inc -match '(^|/)\.\.(/|$)' }
+
 $layers = @{}
 $ships = @{}
 foreach ($line in Get-Content (Join-Path $Root 'layers.txt') -Encoding UTF8) {
     $l = ($line -replace '#.*$', '').Trim()
     if ($l -eq '') { continue }
     $parts = $l -split '\s+'
+    # 3 列 (フォルダ・層の番号・yes / no) でない行は、黙って層 0・no にしない。
+    if ($parts.Count -ne 3 -or $parts[1] -notmatch '^\d+$' -or ($parts[2] -ne 'yes' -and $parts[2] -ne 'no')) {
+        Write-Host "layers.txt: write <folder> <layer number> <yes|no>: $l"
+        Write-Host 'LAYER CHECK FAILED (layers.txt)'
+        exit 1
+    }
     $layers[$parts[0]] = [int]$parts[1]
     $ships[$parts[0]] = ($parts[2] -eq 'yes')
 }
@@ -76,7 +91,7 @@ function Visit([string]$k, [string[]]$path) {
     $state[$k] = 'done'
 }
 foreach ($k in @($plugins.Keys)) { Visit $k @() }
-Get-ChildItem $src -Recurse -Include *.h, *.cpp | ForEach-Object {
+Get-ChildItem $src -Recurse -Include *.h, *.cpp, *.hpp, *.inl | ForEach-Object {
     $rel = $_.FullName.Substring($src.Length + 1) -replace '\\', '/'
     $folder = $rel.Split('/')[0]
     if (-not $layers.ContainsKey($folder)) {
@@ -87,9 +102,14 @@ Get-ChildItem $src -Recurse -Include *.h, *.cpp | ForEach-Object {
     $n = 0
     foreach ($text in Get-Content $_.FullName -Encoding UTF8) {
         $n++
-        if ($text -notmatch '^\s*#\s*include\s+"([^"]+)"') { continue }
+        if ($text -notmatch $includeLine) { continue }
         $inc = $Matches[1]
         if ($inc -notmatch '/') { continue }
+        if (Test-Climbs $inc) {
+            Write-Host "${rel}:${n}: write the include from src/ (no ..): $inc"
+            $script:errors++
+            continue
+        }
         $target = $inc.Split('/')[0]
         if ($authors.ContainsKey($target)) {
             Write-Host "${rel}:${n}: the core (src/) must not include a plugin: $inc"
@@ -121,7 +141,7 @@ if (Test-Path $pluginsRoot) {
             $errors++
         }
     }
-    Get-ChildItem $pluginsRoot -Recurse -Include *.h, *.cpp | ForEach-Object {
+    Get-ChildItem $pluginsRoot -Recurse -Include *.h, *.cpp, *.hpp, *.inl | ForEach-Object {
         $rel = $_.FullName.Substring($pluginsRoot.Length + 1) -replace '\\', '/'
         if ($rel -match '(^|/)templates/') { return }  # テンプレートのスクリプトはゲームのもの (それ自身の DLL に入る)
         if ($rel -eq 'BuiltinPlugins.cpp') { return }  # すべてのプラグインの一覧
@@ -130,8 +150,13 @@ if (Test-Path $pluginsRoot) {
             $n = 0
             foreach ($text in Get-Content $_.FullName -Encoding UTF8) {
                 $n++
-                if ($text -notmatch '^\s*#\s*include\s+"([^"]+)"') { continue }
+                if ($text -notmatch $includeLine) { continue }
                 $inc = $Matches[1]
+                if (Test-Climbs $inc) {
+                    Write-Host "plugins/${rel}:${n}: write the include from src/ or plugins/ (no ..): $inc"
+                    $script:errors++
+                    continue
+                }
                 $segs = $inc.Split('/')
                 if (($layers.ContainsKey($segs[0]) -and -not $ships[$segs[0]]) -or ($authors.ContainsKey($segs[0]) -and ($segs.Count -lt 4 -or $segs[2] -ne 'runtime'))) {
                     Write-Host "plugins/${rel}:${n}: the runtime list ships in games and must include only runtime parts: $inc"
@@ -151,9 +176,14 @@ if (Test-Path $pluginsRoot) {
         $n = 0
         foreach ($text in Get-Content $_.FullName -Encoding UTF8) {
             $n++
-            if ($text -notmatch '^\s*#\s*include\s+"([^"]+)"') { continue }
+            if ($text -notmatch $includeLine) { continue }
             $inc = $Matches[1]
             if ($inc -notmatch '/') { continue }
+            if (Test-Climbs $inc) {
+                Write-Host "plugins/${rel}:${n}: write the include from src/ or plugins/ (no ..): $inc"
+                $script:errors++
+                continue
+            }
             $segs = $inc.Split('/')
             if ($layers.ContainsKey($segs[0])) {
                 if ($part -eq 'runtime' -and -not $ships[$segs[0]]) {

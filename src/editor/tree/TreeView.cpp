@@ -173,6 +173,9 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
         }
         st.pendingRename = false;
         if (!st.sel.ids.empty()) st.hasKeys = true;  // Delete / F2 が、作ったばかりのものに効く
+        // 選択が変わった: もう 1 フレーム描く (このフレームで先に描いたインスペクターなどが、新しい選択を見るように。
+        // フレームの途中の Invalidate は消えるので、マウスを動かすまで古いままだった)。
+        if (st.sel.ids != before) c.RequestRedraw();
     }
     Prune(st.sel, items);
     if (st.renaming != 0 && !index.Has(st.renaming)) st.renaming = 0;
@@ -207,7 +210,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
 
     // --- キーボード (最後のクリックがこのツリーで、どのテキストフィールドもキーを持っていないとき) ---
     if (st.hasKeys && c.Focused() == 0 && st.renaming == 0 && !st.dragging && c.InputEnabled() && !in.keys.empty()) {
-        const size_t fr = RowOf(items, rows, st.sel.focus);
+        size_t fr = RowOf(items, rows, st.sel.focus);
         auto moveTo = [&](size_t r, bool extend) {
             if (r >= rows.size()) return;
             const ItemId id = items[rows[r].item].id;
@@ -227,6 +230,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
             if (c.KeyPressed(ui::Key::End) || c.KeyPressed(ui::Key::End, false, true)) moveTo(rows.size() - 1, shift);
             if (c.KeyPressed(ui::Key::A, true)) SelectAll(st.sel, items, rows);
         }
+        fr = RowOf(items, rows, st.sel.focus);  // (同じフレームの上下キーで動いたあとの行で、左右キーを見る)
         if (fr != npos && st.filter.empty()) {
             const Row& row = rows[fr];
             const Item& it = items[row.item];
@@ -330,7 +334,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
     }
 
     // --- 行 ------------------------------------------------------------------------------------
-    bool rowPressed = false, rowRightClicked = topRightClicked, renameDrawn = false;
+    bool rowPressed = false, rowRightClicked = topRightClicked, renameDrawn = false, selectedByMenu = false;
     const std::unordered_set<ItemId> selectedSet = st.sel.Set();  // 行ごとではなく 1 度だけ
     for (size_t r = 0; r < rows.size(); ++r) {
         const Rect row = rowRect(r);
@@ -381,7 +385,10 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
         }
         if (hovered && c.MousePressed(ui::Mouse::Right)) {
             rowRightClicked = true;
-            if (!selected) SelectOnly(st.sel, it.id);
+            if (!selected) {
+                SelectOnly(st.sel, it.id);
+                selectedByMenu = true;
+            }
             st.menuActions = MenuFor(src, st, items);
             if (!st.menuActions.empty()) st.menu.OpenAt(in.mouseX, in.mouseY);
         }
@@ -536,7 +543,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
     // --- 右クリックメニュー (フレームの終わりに: パネルで切られないように) -----------------
     w::ActionMenu(c, st.menu, st.menuActions);
 
-    if (st.sel.ids != before || reselected) src.SelectionChanged(st.sel.ids);
+    if (st.sel.ids != before || reselected) src.SelectionChangedBy(st.sel.ids, selectedByMenu);
     if (topClicked) src.TopClicked();
 }
 

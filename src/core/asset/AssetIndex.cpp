@@ -175,7 +175,11 @@ std::optional<std::string> GuidInMeta(std::string_view text) {
 
 std::string MetaText(std::string_view old, const std::string& guid, std::string_view name) {
     json::Value doc = json::Value::MakeObject();
-    if (auto v = json::Parse(old); v && v->IsObject()) doc = std::move(*v);  // 他のキーは残る
+    if (auto v = json::Parse(old); v && v->IsObject()) {
+        doc = std::move(*v);  // 他のキーは残る
+    } else {
+        doc.Set(kModelFrontKey, json::Value(int64_t{1}));  // 新しい .meta: モデルの前の向きは今の読み方 (ImportSettings.h)
+    }
     doc.Set("guid", guid);
     if (!name.empty()) doc.Set("name", std::string(name));
     return json::Write(doc) + "\n";

@@ -123,6 +123,11 @@ constexpr RmTransform2DApi2 kTable2{&Get, &Set, &WorldGet, &WorldSet, &LookAt};
 
 }  // namespace
 
+space2d::Mat3 WorldMatrix2D(game_production::Scene& scene, int entity) {
+    int order = 0;
+    return ChainMatrix(scene, entity, true, order);
+}
+
 void KeepWorld2D(game_production::Scene& scene, int entity, int newParent) {
     space2d::Transform2D* t = TransformIn(scene, entity);
     if (!t) return;

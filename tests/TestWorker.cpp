@@ -85,7 +85,7 @@ RM_TEST(Worker_GoneWorkerDropsPosts) {
 RM_TEST(FolderWatch_WakesAndTellsWhenTheFolderIsGone) {
     namespace fs = std::filesystem;
     SetUiThread();
-    const fs::path dir = fs::temp_directory_path() / L"rm_folder_watch_test";
+    const fs::path dir = rmtest::TempPath(L"rm_folder_watch_test");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);

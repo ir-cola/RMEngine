@@ -7,6 +7,7 @@
 //
 // 計算は純粋 (tests/TestClimate.cpp)。シーンからエリアを集めるのは ClimateField (同じファイル)。
 
+#include "core/paint/Runs.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -172,10 +173,9 @@ struct PaintGrid {
     int At(int x, int z) const;
     bool Empty() const { return ids.empty(); }
 };
-// 番号の並び -> "1*12,0*3,2" (続く同じ番号をまとめる)。
-std::string EncodeRuns(std::span<const int> ids);
-// その逆。`count` 個にそろえる (足りない分は 0、多い分は捨てる)。読めない所は 0。
-std::vector<int> DecodeRuns(std::string_view text, size_t count);
+// 番号の並び <-> "1*12,0*3,2" (ランレングス): 核の 1 か所 (core/paint/Runs.h。タイルマップも使う)。
+using paint::DecodeRuns;
+using paint::EncodeRuns;
 // 層 `layer` の筆の塗り (気候: 種類の番号 / 雲: 雲の量 + 1 / 雨雲: 降る量 + 1)。
 PaintGrid PaintOf(const ClimateMap& map, MapLayer layer = MapLayer::Climate);
 // `grid` を地図の層 `layer` に書く (塗った所だけを囲む長方形に縮める。何も塗っていない: 幅 0)。
@@ -202,8 +202,15 @@ bool InsideShape(std::span<const Vec2> points, Vec2 p);
 // (0: 消す)。円が小さくてもその真ん中のマス 1 つは塗る。長方形はいるだけ広げる (一辺 kMaxPaintCells
 // まで。それより外は塗らない)。変わったら true。
 bool PaintCircle(PaintGrid& grid, float cellSize, Vec2 center, float radius, int id);
+// 雨雲の筆: PaintCircle と同じマスを、筆の真ん中ほど濃く塗る。真ん中が `amount` (%)、半径 x (1 − `soft`
+// (0..1)) より内側は `amount` のまま、その外は円の縁へなめらかに薄くなる (FillShapeSoft と同じ曲線)。
+// 今のマスより濃い所だけ塗る (重ねて塗っても薄くならない)。1 % より薄くなるマスは塗らない。
+bool PaintCircleSoft(PaintGrid& grid, float cellSize, Vec2 center, float radius, float amount, float soft);
 // `from` m のマスで塗ったものを、`to` m のマスで塗り直す (新しいマスの真ん中が入る古いマスの番号)。
+// 長方形が一辺 kMaxPaintCells に入らないと、入らない所 (東と北の端) は捨てる: 先に ResampleFits で確かめる。
 PaintGrid Resample(const PaintGrid& grid, float from, float to);
+// `grid` を `to` m のマスで塗り直しても、長方形が一辺 kMaxPaintCells に入るか (何も塗っていない: true)。
+bool ResampleFits(const PaintGrid& grid, float from, float to);
 // 地図に足す種類の新しい番号 (今の一番大きいものの次)。
 int NewKindId(const ClimateMap& map);
 // 種類 `id` と、それで塗ったマスと、その種類の形を消す。

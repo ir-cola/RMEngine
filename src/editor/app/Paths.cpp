@@ -18,8 +18,13 @@ fs::path InstalledPlugins() { return LocalRoot() / L"Engines" / PathFromUtf8(Eng
 fs::path LegacyInstalledPlugins() { return LocalRoot() / L"Plugins"; }
 fs::path LogFolder() { return LocalRoot() / L"Logs"; }
 fs::path LogFile() { return LogFolder() / L"editor.log"; }
+fs::path CrashFolder() { return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"Crashes"; }
 fs::path HubSettingsFile() { return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"hub.json"; }
 fs::path SharedLayoutsFile() { return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"Layouts.json"; }
+fs::path PluginSettingsFile(const PluginId& plugin) {
+    return platform::GetKnownFolder(platform::KnownFolder::RoamingAppData) / L"RM_Engine" / L"PluginSettings" /
+           PathFromUtf8(plugin.author + "." + plugin.name + ".json");
+}
 fs::path LangFolder() { return platform::ExeDirectory() / L"Lang"; }
 fs::path HelpFolder() { return platform::ExeDirectory() / L"Help"; }
 fs::path FileList() { return platform::ExeDirectory() / L"RM_Engine.files.json"; }

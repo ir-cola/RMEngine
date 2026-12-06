@@ -237,7 +237,7 @@ RM_TEST(MeshBake_SkinFormatAndBroken) {
 
 // 本物のモデルを、エディターが読むとおりに読み (LoadMeshFile: 取り込みの設定を適用)、焼いて読む。
 RM_TEST(MeshBake_ARealModel) {
-    const std::filesystem::path file = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "house.gltf";
+    const std::filesystem::path file = rmtest::RepoRoot() / "docs" / "samples" / "models" / "house.gltf";
     std::string err;
     const auto mesh = LoadMeshFile(file, &err);
     CHECK(mesh.has_value());
@@ -256,10 +256,10 @@ RM_TEST(MeshBake_ARealModel) {
 
 // 骨のある見本のモデル (取り込みの設定を掛けたもの) を焼いて読む: 骨もクリップも同じ。
 RM_TEST(MeshBake_ASkinnedModel) {
-    const std::filesystem::path file = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "skinned_arm.gltf";
+    const std::filesystem::path file = rmtest::RepoRoot() / "docs" / "samples" / "models" / "skinned_arm.gltf";
     std::string err;
     const auto mesh = LoadMeshFile(file, &err);
-    CHECK(mesh && mesh->skin && mesh->clips.size() == 2);
+    CHECK(mesh && mesh->skin && mesh->clips.size() == 4);
     if (!mesh || !mesh->skin) return;
     const auto back = ReadBakedMesh(WriteBakedMesh(*mesh, {}), &err);
     CHECK(back && back->skin && SameSkin(*back->skin, *mesh->skin) && SameClips(back->clips, mesh->clips));
@@ -314,5 +314,95 @@ RM_TEST(MeshBake_ClipEventsRoundTrip) {
     if (!back || back->clips.size() != 2) return;
     CHECK(back->clips[0].events.empty());
     CHECK(back->clips[1].events == m.clips[1].events);
+    CHECK(WriteBakedMesh(*back, {}) == bytes);
+}
+
+// ルートモーションの設定 (docs/ANIMATION.md 7-1): .meta の "clips" の "root" を欄の決まりで読む。無い欄は既定の値。
+RM_TEST(ClipSettings_ReadsRootMotion) {
+    std::vector<Clip> clips(2);
+    clips[0].name = "歩く";
+    clips[1].name = "待つ";
+    clips[1].root.enabled = true;  // ("root" が無いクリップはそのまま)
+    const auto import = json::Parse(R"({"clips": {"歩く": {"root": {"enabled": true, "bone": "Hips", "vertical": true, "turn": false, "未来": 1}}}})");
+    CHECK(import.has_value());
+    if (!import) return;
+    ApplyClipSettings(clips, *import);
+    CHECK(clips[0].root.enabled && clips[0].root.bone == "Hips" && clips[0].root.horizontal && clips[0].root.vertical && !clips[0].root.turn);
+    CHECK(clips[1].root.enabled && clips[1].root.bone.empty());
+}
+
+// ルートモーションは ROOT のチャンクに入り、同じに読み戻す。使うクリップが無ければ書かない。形式は 3 (1・2 も読める)。
+RM_TEST(MeshBake_RootMotionRoundTrip) {
+    MeshData m = SkinnedSample();
+    const std::string plain = WriteBakedMesh(m, {});
+    CHECK(plain.find("ROOT") == std::string::npos);
+    m.clips[0].root = {true, "腰", true, false, true};
+    m.clips[1].root.bone = "使わないけれど残す";
+    const std::string bytes = WriteBakedMesh(m, {});
+    CHECK(bytes.find("ROOT") != std::string::npos);
+    uint32_t format = 0;
+    std::memcpy(&format, bytes.data() + 8, 4);
+    CHECK(format == kBakedMeshFormat && kBakedMeshFormat >= 3);  // (4: 段階 7 の CPAK・CLPF)
+    std::string err;
+    const auto back = ReadBakedMesh(bytes, &err);
+    CHECK(back && back->clips.size() == 2);
+    if (!back || back->clips.size() != 2) return;
+    CHECK(back->clips[0].root == m.clips[0].root && back->clips[1].root == m.clips[1].root);
+    CHECK(WriteBakedMesh(*back, {}) == bytes);
+    // 形式 2 のファイル (ROOT の前) も読める: ルートモーションは使わない
+    std::string two = plain;
+    const uint32_t v2 = 2;
+    std::memcpy(two.data() + 8, &v2, 4);
+    const auto old = ReadBakedMesh(two, &err);
+    CHECK(old && !old->clips.empty() && !old->clips[0].root.enabled);
+}
+
+// ブレンドシェイプは MRPH と MANI のチャンクに入り、同じに読み戻す。
+RM_TEST(MeshBake_BlendShapesRoundTrip) {
+    MeshData m = SkinnedSample();
+    const std::string plain = WriteBakedMesh(m, {});
+    CHECK(plain.find("MRPH") == std::string::npos && plain.find("MANI") == std::string::npos);
+    MorphTarget t;
+    t.name = "まばたき";
+    t.vertices = {0, 2};
+    t.position = {{0, 0.1f, 0}, {0.2f, 0, 0}};
+    t.normal = {{0, 0, 1}, {1, 0, 0}};
+    m.morphs = {t};
+    m.morphDefaults = {0.25f};
+    m.clips[1].morphs = {{"まばたき", {0.5f}}};
+    const std::string bytes = WriteBakedMesh(m, {});
+    std::string err;
+    const auto back = ReadBakedMesh(bytes, &err);
+    CHECK(back && back->morphs.size() == 1);
+    if (!back || back->morphs.size() != 1) return;
+    CHECK(back->morphs[0].name == "まばたき" && back->morphs[0].vertices == t.vertices && back->morphs[0].position == t.position &&
+          back->morphs[0].normal == t.normal);
+    CHECK(back->morphDefaults.size() == 1 && back->morphDefaults[0] == 0.25f);
+    CHECK(back->clips[0].morphs.empty() && back->clips[1].morphs.size() == 1 && back->clips[1].morphs[0].weights == std::vector<float>{0.5f});
+    CHECK(WriteBakedMesh(*back, {}) == bytes);
+    // 頂点の外を指す形は断る
+    m.morphs[0].vertices = {0, 999};
+    CHECK(!ReadBakedMesh(WriteBakedMesh(m, {}), &err));
+}
+
+// 揺れる骨の設定は SPRG のチャンクに入り、同じに読み戻す。
+RM_TEST(MeshBake_SpringBonesRoundTrip) {
+    MeshData m = SkinnedSample();
+    CHECK(WriteBakedMesh(m, {}).find("SPRG") == std::string::npos);
+    SpringChainSetting ch;
+    ch.name = "髪";
+    ch.below = true;
+    ch.joints.push_back({m.skin->skeleton.bones[0].name, 0.8f, 0.3f, 0.5f, 0.03f, {0, -1, 0}});
+    m.skin->springs = {ch};
+    m.skin->springColliders = {{m.skin->skeleton.bones[0].name, {0, 0.1f, 0}, 0.2f}};
+    const std::string bytes = WriteBakedMesh(m, {});
+    CHECK(bytes.find("SPRG") != std::string::npos);
+    std::string err;
+    const auto back = ReadBakedMesh(bytes, &err);
+    CHECK(back && back->skin && back->skin->springs.size() == 1 && back->skin->springColliders.size() == 1);
+    if (!back || !back->skin || back->skin->springs.size() != 1) return;
+    const SpringChainSetting& b = back->skin->springs[0];
+    CHECK(b.name == "髪" && b.below && b.joints.size() == 1 && b.joints[0].stiffness == 0.8f && b.joints[0].radius == 0.03f);
+    CHECK(back->skin->springColliders[0].radius == 0.2f);
     CHECK(WriteBakedMesh(*back, {}) == bytes);
 }

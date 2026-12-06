@@ -5,7 +5,9 @@
 #include "rm_engine/game_x_animation/runtime/ScriptAnimator.h"
 
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
+#include "rm_engine/game_x_animation/runtime/AnimatorIk.h"
 #include "rm_engine/game_x_animation/runtime/AnimatorLogic.h"
+#include "rm_engine/game_x_animation/runtime/AnimatorSprings.h"
 #include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
 #include "rm_engine/game_x_animation/runtime/sdk/RMAnimAbi.h"
 
@@ -116,6 +118,108 @@ int Bone(void* ctx, uint64_t id, const char* name, float* position, float* rotat
     return bone ? 1 : 0;
 }
 
+// 状態とルール。
+int SetParam(void* ctx, uint64_t id, const char* name, float value, int trigger) {
+    const Found f = AnimatorOf(ctx, id);
+    if (!f.a) return 0;
+    return SetRuleParam(RunOf(*f.a, f.id), name ? name : "", value, trigger != 0) ? 1 : 0;
+}
+float Param(void* ctx, uint64_t id, const char* name) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && f.a->run ? RuleParam(*f.a->run, name ? name : "") : 0.f;
+}
+uint32_t State(void* ctx, uint64_t id, char* buf, uint32_t cap) {
+    const Found f = AnimatorOf(ctx, id);
+    if (!f.a || !f.a->run) return 0;
+    const std::string_view s = StateName(*f.a->run);
+    if (buf && cap > 0) std::memcpy(buf, s.data(), std::min<size_t>(s.size(), cap));
+    return static_cast<uint32_t>(s.size());
+}
+float StateTimeOf(void* ctx, uint64_t id) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && f.a->run ? StateFraction(*f.a->run) : 0.f;
+}
+int PlayStateOf(void* ctx, uint64_t id, const char* state, float fade) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && PlayState(RunOf(*f.a, f.id), *f.a, state ? state : "", fade) ? 1 : 0;
+}
+constexpr RmAnimRulesApi kRules{&SetParam, &Param, &State, &StateTimeOf, &PlayStateOf};
+
+// ルートモーションとレイヤーの重み。
+void SetRootUse(void* ctx, uint64_t id, int use) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a && use >= 0 && use <= static_cast<int>(RootMotionUse::Script)) f.a->rootMotion = static_cast<RootMotionUse>(use);
+}
+int RootUse(void* ctx, uint64_t id) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a ? static_cast<int>(f.a->rootMotion) : 0;
+}
+int RootDeltaOf(void* ctx, uint64_t id, float* move) {
+    const Found f = AnimatorOf(ctx, id);
+    const Vec3 d = f.a && f.a->run ? f.a->run->rootWorld : Vec3{0, 0, 0};
+    if (move) {
+        move[0] = d.x;
+        move[1] = d.y;
+        move[2] = d.z;
+    }
+    return f.a && f.a->run && f.a->run->rootActive ? 1 : 0;
+}
+float RootTurnOf(void* ctx, uint64_t id) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && f.a->run ? f.a->run->root.turn * 57.29577951308232f : 0.f;
+}
+void SetLayerWeightOf(void* ctx, uint64_t id, const char* layer, float weight) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) SetLayerWeight(RunOf(*f.a, f.id), layer ? layer : "", weight);
+}
+float LayerWeightOfApi(void* ctx, uint64_t id, const char* layer) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && f.a->run ? LayerWeightOf(*f.a->run, layer ? layer : "") : 0.f;
+}
+constexpr RmAnimRootApi kRoot{&SetRootUse, &RootUse, &RootDeltaOf, &RootTurnOf, &SetLayerWeightOf, &LayerWeightOfApi};
+
+// IK。
+Vec3 Point(const float* p) { return p ? Vec3{p[0], p[1], p[2]} : Vec3{0, 0, 0}; }
+void SetIkTargetOf(void* ctx, uint64_t id, const char* chain, const float* position, float weight) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) SetIkTarget(RunOf(*f.a, f.id), chain ? chain : "", Point(position), weight);
+}
+void SetIkWeightOf(void* ctx, uint64_t id, const char* chain, float weight) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) SetIkWeight(RunOf(*f.a, f.id), chain ? chain : "", weight);
+}
+void LookAtOf(void* ctx, uint64_t id, const float* position, float weight) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) SetLookAt(RunOf(*f.a, f.id), Point(position), weight);
+}
+void ResetSpringsOf(void* ctx, uint64_t id) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) ResetSprings(RunOf(*f.a, f.id));
+}
+constexpr RmAnimIkApi kIk{&SetIkTargetOf, &SetIkWeightOf, &LookAtOf, &ResetSpringsOf};
+
+// ブレンドシェイプ。
+void SetBlendShapeOf(void* ctx, uint64_t id, const char* name, float weight) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) SetBlendShape(RunOf(*f.a, f.id), name ? name : "", weight);
+}
+float BlendShapeOfApi(void* ctx, uint64_t id, const char* name) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && f.a->run ? BlendShapeOf(*f.a->run, name ? name : "") : 0.f;
+}
+uint32_t BlendShapeCount(void* ctx, uint64_t id) {
+    const Found f = AnimatorOf(ctx, id);
+    return f.a && f.a->run && f.a->run->skin ? static_cast<uint32_t>(f.a->run->skin->morphs.size()) : 0u;
+}
+uint32_t BlendShapeName(void* ctx, uint64_t id, uint32_t index, char* buf, uint32_t cap) {
+    const Found f = AnimatorOf(ctx, id);
+    if (!f.a || !f.a->run || !f.a->run->skin || index >= f.a->run->skin->morphs.size()) return 0;
+    const std::string& s = f.a->run->skin->morphs[index];
+    if (buf && cap > 0) std::memcpy(buf, s.data(), std::min<size_t>(s.size(), cap));
+    return static_cast<uint32_t>(s.size());
+}
+constexpr RmAnimMorphApi kMorph{&SetBlendShapeOf, &BlendShapeOfApi, &BlendShapeCount, &BlendShapeName};
+
 constexpr RmAnimApi kTable{&Has,   &Play, &HasClip, &ClipName, &SetPaused, &Paused, &Speed,      &SetSpeed,
                            &Loop,  &SetLoop, &Time, &SetTime,  &ClipDuration, &ClipEnded, &Bone};
 
@@ -123,6 +227,26 @@ constexpr RmAnimApi kTable{&Has,   &Play, &HasClip, &ClipName, &SetPaused, &Paus
 
 const game_production::ScriptApiPart& ScriptAnimatorPart() {
     static const game_production::ScriptApiPart part{RM_PART_ANIM, RM_PART_ANIM_VERSION, &kTable};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptAnimatorRulesPart() {
+    static const game_production::ScriptApiPart part{RM_PART_ANIM_RULES, RM_PART_ANIM_RULES_VERSION, &kRules};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptAnimatorRootPart() {
+    static const game_production::ScriptApiPart part{RM_PART_ANIM_ROOT, RM_PART_ANIM_ROOT_VERSION, &kRoot};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptAnimatorMorphPart() {
+    static const game_production::ScriptApiPart part{RM_PART_ANIM_MORPH, RM_PART_ANIM_MORPH_VERSION, &kMorph};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptAnimatorIkPart() {
+    static const game_production::ScriptApiPart part{RM_PART_ANIM_IK, RM_PART_ANIM_IK_VERSION, &kIk};
     return part;
 }
 

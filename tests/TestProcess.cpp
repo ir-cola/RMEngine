@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 // プログラムが動かしたままにしたもの (MSBuild のワーカーノード。ここではバックグラウンドで始めたコマンド)
 // は、そのプログラムといっしょに終わる: 呼び出しはそれを待たず、その後に何かをすることもない。
 RM_TEST(Process_WhatItLeftRunningEndsWithIt) {
-    const fs::path dir = fs::temp_directory_path() / L"rm_process_test";
+    const fs::path dir = rmtest::TempPath(L"rm_process_test");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);
@@ -39,7 +39,7 @@ RM_TEST(Process_WhatItLeftRunningEndsWithIt) {
 
 // まだ無いフォルダー (書き出しの出力先) は、その上の一番近いフォルダーを開く。
 RM_TEST(Shell_ExistingFolderAtOrAbove) {
-    const fs::path dir = fs::temp_directory_path() / L"rm_folder_test";
+    const fs::path dir = rmtest::TempPath(L"rm_folder_test");
     std::error_code ec;
     fs::create_directories(dir, ec);
     CHECK(platform::ExistingFolderAtOrAbove(dir) == dir.lexically_normal());

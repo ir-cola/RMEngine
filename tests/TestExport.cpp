@@ -201,6 +201,27 @@ RM_TEST(Export_UsedPluginsFromComponents) {
     CHECK(game_production::PluginsOffering(types, offered).size() == 1);
 }
 
+RM_TEST(Export_UsedPluginsFromSceneSettings) {
+    // シーン設定 (天候 ...): どのシーンも持つので、既定値から変えたものだけが、それを出すプラグインを使う。
+    // (ここでは Transform を設定の型の代わりにする)
+    static const game_production::SceneSettingInfo kInfo{.type = &reflect::TypeOf<space3d::Transform>};
+    const std::vector<Contributed<game_production::SceneSettingInfo>> offered{{Id("weather"), &kInfo}};
+    game_production::Scene s;
+    s.SetSettingTypes({&reflect::TypeOf<space3d::Transform>()});
+    std::vector<PluginId> used;
+    game_production::PluginsWithChangedSettings(s.Save(), offered, used);
+    CHECK(used.empty());
+    s.Setting<space3d::Transform>()->position.x = 5;
+    game_production::PluginsWithChangedSettings(s.Save(), offered, used);
+    CHECK((used == std::vector<PluginId>{Id("weather")}));
+    game_production::PluginsWithChangedSettings(s.Save(), offered, used);  // (2 つ目のシーン: 1 回だけ)
+    CHECK(used.size() == 1);
+    // 足りないキー・知らないキーだけでは、変えたことにしない。
+    used.clear();
+    game_production::PluginsWithChangedSettings(Parse(R"({"settings": [{"type": "rm::space3d::Transform", "data": {"newKey": 1}}]})"), offered, used);
+    CHECK(used.empty());
+}
+
 RM_TEST(Export_GameMain) {
     std::vector<GameLib> libs;
     libs.push_back({std::nullopt, false, {"T_rm__asset__ModelImport"}, {"E_rm__asset__ModelAxes"}});

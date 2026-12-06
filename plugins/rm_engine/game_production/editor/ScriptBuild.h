@@ -35,6 +35,11 @@ struct ScriptBuildRequest {
     std::vector<GlobalVariable> globals;
     // 変わったものだけでなく、すべてのオブジェクトを作り直す (MSBuild の Rebuild ターゲット。ビルドし直す)。
     bool rebuild = false;
+    // デバッガー用: 最適化なし (/Od /Ob0) とマイ コードのみ。C ランタイムは変えない (同じエンジンが読める)。
+    // 書き出し (forExport) では Scripts.pdb も作る (DLL にこの PC のパスは入れない: /PDBALTPATH)。
+    bool debuggable = false;
+    // プロジェクトの .rmpf (空: なし)。Visual Studio の F5 が、このプロジェクトを開いたエディターを始める。
+    std::filesystem::path projectFile;
 };
 
 struct ScriptBuildResult {
@@ -42,6 +47,8 @@ struct ScriptBuildResult {
     bool noVisualStudio = false;     // MSBuild が見つからなかった (1 行で伝える。他には何もしない)
     bool nothingToBuild = false;     // Assets/Scripts に .cpp / .h がない
     std::filesystem::path dll;       // 成功: 新しい DLL
+    bool debuggable = false;         // 最適化なしで作った
+    std::filesystem::path pdb;       // 書き出しのデバッグ用: dll の Scripts.pdb (ほかは空)
     std::vector<std::string> errors; // コンパイラーや rmgen の "error" を含む行 (UTF-8)
     std::string summary;             // コンソール用の 1 行 (日本語)
 };
@@ -78,6 +85,8 @@ std::filesystem::path GlobalsHeaderFile(const std::filesystem::path& project);
 // `skipped` に入れて知らせる (値は名前でなら使える: rm::GlobalVar<int>("名前"))。
 std::string GlobalsHeader(const std::vector<GlobalVariable>& globals, std::vector<std::string>* skipped = nullptr);
 
+// `dll` は最適化なしで作った物か (隣の Scripts_0007.noopt の印。ビルドが書く)。
+bool IsDebuggableDll(const std::filesystem::path& dll);
 // Visual Studio の MSBuild.exe (vswhere: MSBuild のある一番新しいインストール)。なければ空。
 std::filesystem::path FindMSBuild();
 // スクリプトを ScriptDllFolder/Scripts_<次の番号>.dll にビルドする。MSBuild が終わるまで止まる。

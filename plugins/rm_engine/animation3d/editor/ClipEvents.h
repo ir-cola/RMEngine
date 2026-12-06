@@ -50,4 +50,19 @@ json::Value MoveClipEvent(const json::Value& clips, std::string_view clip, size_
 // 番号 `index` のイベントを消す。
 json::Value RemoveClipEvent(const json::Value& clips, std::string_view clip, size_t index);
 
+// --- ルートモーション (docs/ANIMATION.md 7-1): クリップの "root" (ClipRootMotion の欄の決まり) ---
+using space3d::ClipRootMotion;
+// クリップ `clip` のルートモーションの設定 (無い: 既定 = 使わない)。
+ClipRootMotion ReadClipRoot(const json::Value& clips, std::string_view clip);
+// クリップ `clip` の "root" を `root` に (知らないキーは残す。既定の値で知らないキーも無ければ "root" を消し、
+// 空になったクリップと "clips" も消す)。
+json::Value SetClipRoot(const json::Value& clips, std::string_view clip, const ClipRootMotion& root);
+
+// --- 書き出し (docs/ANIMATION.md 7-3): クリップの "bake" (ClipBake の欄の決まり: 圧縮・いつも入れる) ---
+using space3d::ClipBake;
+// クリップ `clip` の書き出しの設定 (無い: 既定 = 圧縮ふつう・いつも入れない)。
+ClipBake ReadClipBake(const json::Value& clips, std::string_view clip);
+// クリップ `clip` の "bake" を `bake` に (SetClipRoot と同じ決まり)。
+json::Value SetClipBake(const json::Value& clips, std::string_view clip, const ClipBake& bake);
+
 }  // namespace rm::animation3d

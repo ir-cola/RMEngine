@@ -44,8 +44,12 @@ struct ScriptOrderEntry {
 
 // --- Input: 名前つきのアクション (スクリプトは rm::Input::Down("Jump") と聞き、キーは決して使わない) ---
 // 押したり動かしたりできるもの。キーやマウスのボタンの値は Windows の仮想キーコード
-// (GetAsyncKeyState)。ゲームパッドは 0x100 から (runtime/Input.cpp が XInput で読む)。名前
-// ("Space"、"PadA" ...) で保存する。
+// (GetAsyncKeyState)。ゲームパッドは 0x100 から (runtime/Input.cpp: Xbox のパッドは XInput、
+// PlayStation・Switch・ほかのパッドは Windows.Gaming.Input で読む)。名前 ("Space"、"PadA" ...) で保存する。
+// パッドのボタンは「場所」の名前で、どの種類のパッドでも同じ (名前は Xbox のもの): PadA = 4 つの
+// ボタンの下、PadB = 右、PadX = 左、PadY = 上。LB / RB = L1 / R1 (L / R)、LT / RT = L2 / R2 (ZL / ZR)、
+// PadBack = セレクト (View / Create / −)、PadStart = スタート (Menu / Options / ＋)。
+// それぞれの種類での表示 (×、○ ...): ControlLabel (Input.h)。
 RM_ENUM(Label="入力")
 enum class InputControl {
     RM_ITEM(Label="(なし)") None = 0,
@@ -84,26 +88,36 @@ enum class InputControl {
     RM_ITEM(Label="9") D9,
     A = 0x41, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
     F1 = 0x70, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
-    RM_ITEM(Label="パッドの A") PadA = 0x100,
-    RM_ITEM(Label="パッドの B") PadB,
-    RM_ITEM(Label="パッドの X") PadX,
-    RM_ITEM(Label="パッドの Y") PadY,
-    RM_ITEM(Label="パッドの LB") PadLB,
-    RM_ITEM(Label="パッドの RB") PadRB,
-    RM_ITEM(Label="パッドの BACK") PadBack,
-    RM_ITEM(Label="パッドの START") PadStart,
+    RM_ITEM(Label="パッドの下のボタン (Xbox A・PS ×・Switch B)") PadA = 0x100,
+    RM_ITEM(Label="パッドの右のボタン (Xbox B・PS ○・Switch A)") PadB,
+    RM_ITEM(Label="パッドの左のボタン (Xbox X・PS □・Switch Y)") PadX,
+    RM_ITEM(Label="パッドの上のボタン (Xbox Y・PS △・Switch X)") PadY,
+    RM_ITEM(Label="パッドの L1 (LB・L)") PadLB,
+    RM_ITEM(Label="パッドの R1 (RB・R)") PadRB,
+    RM_ITEM(Label="パッドのセレクト (View・Create・−)") PadBack,
+    RM_ITEM(Label="パッドのスタート (Menu・Options・＋)") PadStart,
     RM_ITEM(Label="パッドの左スティックの押し込み") PadLeftThumb,
     RM_ITEM(Label="パッドの右スティックの押し込み") PadRightThumb,
     RM_ITEM(Label="パッドの十字キーの上") PadUp,
     RM_ITEM(Label="パッドの十字キーの下") PadDown,
     RM_ITEM(Label="パッドの十字キーの左") PadLeft,
     RM_ITEM(Label="パッドの十字キーの右") PadRight,
-    RM_ITEM(Label="パッドの LT (0〜1)") PadLT,
-    RM_ITEM(Label="パッドの RT (0〜1)") PadRT,
+    RM_ITEM(Label="パッドの L2 (LT・ZL。0〜1)") PadLT,
+    RM_ITEM(Label="パッドの R2 (RT・ZR。0〜1)") PadRT,
     RM_ITEM(Label="パッドの左スティックの左右 (-1〜1)") PadLeftStickX,
     RM_ITEM(Label="パッドの左スティックの上下 (-1〜1)") PadLeftStickY,
     RM_ITEM(Label="パッドの右スティックの左右 (-1〜1)") PadRightStickX,
     RM_ITEM(Label="パッドの右スティックの上下 (-1〜1)") PadRightStickY,
+    // スティックの向きごと (0〜1。ボタンのように使う: UIUp やメニュー。-1〜1 の軸は動かすためのもの -
+    // 軸をそのまま割り当てると、反対へ倒しても rm::Input::Down が「押している」になる)。
+    RM_ITEM(Label="パッドの左スティックを上へ (0〜1)") PadLeftStickUp,
+    RM_ITEM(Label="パッドの左スティックを下へ (0〜1)") PadLeftStickDown,
+    RM_ITEM(Label="パッドの左スティックを左へ (0〜1)") PadLeftStickLeft,
+    RM_ITEM(Label="パッドの左スティックを右へ (0〜1)") PadLeftStickRight,
+    RM_ITEM(Label="パッドの右スティックを上へ (0〜1)") PadRightStickUp,
+    RM_ITEM(Label="パッドの右スティックを下へ (0〜1)") PadRightStickDown,
+    RM_ITEM(Label="パッドの右スティックを左へ (0〜1)") PadRightStickLeft,
+    RM_ITEM(Label="パッドの右スティックを右へ (0〜1)") PadRightStickRight,
 };
 
 // アクションを動かす 1 つのもの。その値 (ボタン: 0 か 1、スティック: -1..1) に `scale` をかける。
@@ -124,6 +138,25 @@ struct InputAction {
 // 新しいゲームが最初に持つ一覧 (MoveX / MoveY: 矢印、WASD、左スティック、パッドの十字。
 // Jump。Fire。そしてゲーム UI の UIUp / UIDown / UILeft / UIRight / UISubmit / UICancel - Input.h)。
 std::vector<InputAction> DefaultInputActions();
+
+// ゲーム UI の決定と戻る (名前が UI で始まるアクション) を、パッドのどのボタンで読むか。割り当ては
+// 下 (UISubmit = PadA) で決定・右 (UICancel = PadB) で戻る。右で決定するパッドは、UI のアクション
+// だけ下と右を入れ替えて読む (ジャンプなど、ほかのアクションは入れ替えない)。キーボードは変わらない。
+RM_ENUM(Label="決定ボタン")
+enum class ConfirmButton {
+    RM_ITEM(Label="自動 (Switch のパッドだけ右の A で決定)") Auto,
+    RM_ITEM(Label="いつも下のボタンで決定 (Xbox A・PS ×)") Lower,
+    RM_ITEM(Label="いつも右のボタンで決定 (Xbox B・PS ○・Switch A)") Right,
+};
+
+// パッドのボタンをどの種類の名前で見せるか (rm::Input::ControlLabel: × ○ □ △ / A B X Y)。
+RM_ENUM(Label="ボタンの表示")
+enum class PadStyle {
+    RM_ITEM(Label="自動 (つないだパッドのとおり)") Auto,
+    RM_ITEM(Label="Xbox (A B X Y)") Xbox,
+    RM_ITEM(Label="PlayStation (× ○ □ △)") PlayStation,
+    RM_ITEM(Label="Switch (B A Y X)") Switch,
+};
 
 // --- グローバル変数: ゲーム全体の値 (シーンを切り替えても残る。rm::Save がそれを書く)。
 // スクリプトは Global::score として使う (この一覧から書かれるヘッダー: GlobalsHeader)。
@@ -178,6 +211,8 @@ struct GameSettings {
     // 複数のプレイヤー (rm::Input::Axis("MoveX", player)): それぞれが自分のスロットのゲームパッドを
     // 持つ。キーボードとマウスはこのプレイヤーに行く (1 = 1P)。
     RM_PROPERTY(Edit, Label="キーボードとマウスのプレイヤー", Tooltip="何人かで遊ぶとき、キーボードとマウスを使う人 (1 = 1P)。ほかの人はゲームパッドだけ。プレイヤーを指定しない読み方 (rm::Input::Axis(\"MoveX\")) は今までどおり全部を読みます", Min=1, Max=4) int keyboardPlayer = 1;
+    RM_PROPERTY(Edit, Label="決定ボタン", Tooltip="ゲーム UI の決定と戻る (名前が UI で始まるアクション) をパッドのどのボタンで読むか。Switch は右の A で決定するのが任天堂の決まりです") ConfirmButton confirmButton = ConfirmButton::Auto;
+    RM_PROPERTY(Edit, Label="ボタンの表示", Tooltip="スクリプトの rm::Input::ControlLabel が返すボタンの名前の種類。自動: そのプレイヤーがつないだパッドのとおり (つないでいないときは Xbox)") PadStyle padStyle = PadStyle::Auto;
     // ゲーム全体の値: Play のたびに (そして止まったときに) ここに戻る。rm::Save がこれを書く。
     RM_PROPERTY(Edit, Label="グローバル変数", Tooltip="ゲーム全体の値 (シーンを切り替えても残る)。スクリプトからは Global::名前。rm::Save::Write で保存できます") std::vector<GlobalVariable> globals;
     RM_PROPERTY(Edit, Label="音量", Tooltip="全体・BGM・効果音の大きさ。Play 中に変えるとすぐ聞こえ方が変わります") AudioVolumes volume;

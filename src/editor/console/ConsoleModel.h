@@ -70,6 +70,8 @@ std::string ClockText(int64_t clockMs);
 std::string_view LevelTag(log::Level level);
 // "HH:MM:SS [Warn] 本文"
 std::string CopyLine(const log::Entry& e);
+// 行に見せる本文: 改行 ("\r\n" / "\n" / "\r") を空白 2 つにして 1 行に (上下の行に重ならない)。コピーは元のまま。
+std::string RowText(std::string_view text);
 
 struct Selection {
     std::vector<uint64_t> seqs;  // 選んだ項目の seq (小さい順 = 表示順。重ならない)

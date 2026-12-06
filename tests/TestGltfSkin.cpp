@@ -5,11 +5,19 @@
 
 #include "Test.h"
 
+#include "base/Base64.h"
+#include "rm_engine/animation3d/runtime/RootMotion.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
+#include "rm_engine/space3d/runtime/Morph.h"
+#include "rm_engine/space3d/runtime/RendererShaders.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/View.h"
 
 #include <cmath>
+#include <algorithm>
+#include <cstdio>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -24,19 +32,6 @@ namespace {
 bool NearV(Vec3 a, Vec3 b, float eps = 1e-4f) { return std::abs(a.x - b.x) < eps && std::abs(a.y - b.y) < eps && std::abs(a.z - b.z) < eps; }
 bool SameRotation(Quat a, Quat b) { return std::abs(std::abs(QuatDot(a, b)) - 1.f) < 1e-4f; }
 constexpr float kPi = std::numbers::pi_v<float>;
-
-std::string Base64(const std::vector<uint8_t>& b) {
-    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (size_t i = 0; i < b.size(); i += 3) {
-        const uint32_t n = (uint32_t{b[i]} << 16) | (i + 1 < b.size() ? uint32_t{b[i + 1]} << 8 : 0u) | (i + 2 < b.size() ? uint32_t{b[i + 2]} : 0u);
-        out += k[(n >> 18) & 63];
-        out += k[(n >> 12) & 63];
-        out += i + 1 < b.size() ? k[(n >> 6) & 63] : '=';
-        out += i + 2 < b.size() ? k[n & 63] : '=';
-    }
-    return out;
-}
 
 std::span<const uint8_t> Bytes(const std::string& s) { return {reinterpret_cast<const uint8_t*>(s.data()), s.size()}; }
 
@@ -62,7 +57,7 @@ public:
     // `rest`: "nodes"・"meshes"・"skins" などのキー (前後の {} は無し)。
     std::string Doc(const std::string& rest) const {
         return R"({"asset":{"version":"2.0"},)" + rest + R"(,"buffers":[{"byteLength":)" + std::to_string(bin_.size()) +
-               R"(,"uri":"data:application/octet-stream;base64,)" + Base64(bin_) + R"("}],"bufferViews":[)" + views_ + R"(],"accessors":[)" +
+               R"(,"uri":"data:application/octet-stream;base64,)" + EncodeBase64(bin_) + R"("}],"bufferViews":[)" + views_ + R"(],"accessors":[)" +
                accessors_ + "]}";
     }
 
@@ -116,7 +111,7 @@ std::vector<Vec3> Skinned(const MeshData& m, const std::vector<BoneTRS>& pose) {
 }
 
 std::optional<MeshData> ReadSample(std::string* error) {
-    const auto file = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "skinned_arm.gltf";
+    const auto file = rmtest::RepoRoot() / "docs" / "samples" / "models" / "skinned_arm.gltf";
     std::ifstream in(file, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return ParseGltf(Bytes(text), nullptr, error);
@@ -179,8 +174,8 @@ RM_TEST(GltfSkin_SampleArm) {
     for (size_t i = 0; i < rest.size(); ++i) same = same && NearV(rest[i], m->vertices[i].position);
     CHECK(same);
     // クリップ: 名前・長さ・サンプルの数。回るだけ (位置・大きさのトラックは無い)。ループする (最初と最後が同じ)。
-    CHECK(m->clips.size() == 2);
-    if (m->clips.size() != 2) return;
+    CHECK(m->clips.size() == 4);  // Wave・Idle・Walk (根が前へ進む: ルートモーション)・Puff (形の重みだけ)
+    if (m->clips.size() != 4) return;
     const Clip& wave = m->clips[0];
     const Clip& idle = m->clips[1];
     CHECK(wave.name == "Wave" && std::abs(wave.duration - 2.f) < 1e-5f && wave.rate == kDefaultClipRate && wave.frames == 61);
@@ -204,8 +199,8 @@ RM_TEST(GltfSkin_SampleArm) {
 RM_TEST(GltfSkin_ImportSettingsMoveBonesLikeVertices) {
     std::string error;
     const auto raw = ReadSample(&error);
-    CHECK(raw && raw->skin && raw->clips.size() == 2);
-    if (!raw || !raw->skin || raw->clips.size() != 2) return;
+    CHECK(raw && raw->skin && raw->clips.size() == 4);
+    if (!raw || !raw->skin || raw->clips.size() != 4) return;
     struct Setting {
         ModelBasis basis;
         bool turn;
@@ -298,7 +293,8 @@ RM_TEST(GltfSkin_SamplersAreResampled) {
     bool sameSide = true;
     for (size_t i = 1; i < ro.tracks[0].r.size(); ++i) sameSide = sameSide && QuatDot(ro.tracks[0].r[i - 1], ro.tracks[0].r[i]) > 0;
     CHECK(sameSide);
-    CHECK(HasWarning(*m, "モーフ"));
+    // weights のチャンネル: 形 (targets) の無いメッシュを指すものは黙って飛ばす (形の重みは段階 6 から読む)。
+    CHECK(!HasWarning(*m, "モーフ"));
 }
 
 // JOINTS_0 が unsigned byte、WEIGHTS_0 が正規化した unsigned byte / short。スキンの joints の番号から骨の番号へ
@@ -496,4 +492,113 @@ RM_TEST(GltfSkin_BrokenFilesAreToldWhy) {
                                       R"("channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]}])");
         CHECK(!ParseGltf(Bytes(doc), nullptr, &error) && error.find("時刻") != std::string::npos);
     }
+}
+
+// 見本のクリップ Walk (make_skinned_sample.py): 根の骨 Base が 1 秒で前へ 0.8 m。ルートモーションの自動の根は Base。
+RM_TEST(GltfSkin_SampleWalkHasRootMotion) {
+    std::string err;
+    const auto m = ReadSample(&err);
+    CHECK(m && m->skin);
+    if (!m || !m->skin) return;
+    const Skeleton& skel = m->skin->skeleton;
+    const Clip* walk = nullptr;
+    for (const Clip& c : m->clips) {
+        if (c.name == "Walk") walk = &c;
+    }
+    CHECK(walk != nullptr);
+    if (!walk) return;
+    const int root = animation3d::RootBone(skel, "");
+    CHECK(root >= 0 && skel.bones[static_cast<size_t>(root)].name == "Base");
+    ClipRootMotion set;
+    set.enabled = true;
+    const animation3d::RootDelta d = animation3d::RootTotals(*walk, animation3d::BindClip(*walk, skel), skel, root, set);
+    CHECK(std::abs(d.move.z - 0.8f) < 1e-3f && std::abs(d.move.x) < 1e-3f && std::abs(d.move.y) < 1e-6f && std::abs(d.turn) < 1e-3f);
+}
+
+// ブレンドシェイプ (docs/ANIMATION.md 7-2-2): 見本の形 Fat・Lean と、形の重みだけのクリップ Puff。
+RM_TEST(GltfSkin_SampleBlendShapes) {
+    std::string err;
+    const auto m = ReadSample(&err);
+    CHECK(m && m->morphs.size() == 2);
+    if (!m || m->morphs.size() != 2) return;
+    CHECK(m->morphs[0].name == "Fat" && m->morphs[1].name == "Lean");
+    CHECK(m->morphDefaults.size() == 2 && m->morphDefaults[0] == 0.f);
+    // 動く頂点だけを持つ (Fat は上の段だけ)。番号は小さい順。
+    CHECK(!m->morphs[0].vertices.empty() && m->morphs[0].vertices.size() < m->vertices.size());
+    CHECK(std::is_sorted(m->morphs[0].vertices.begin(), m->morphs[0].vertices.end()));
+    // CPU の式: Fat を 1 で、上の段の頂点が横へ 0.1 m
+    const uint32_t v = m->morphs[0].vertices.front();
+    Vec3 p = m->vertices[v].position, n = m->vertices[v].normal;
+    const Vec3 before = p;
+    const float w[] = {1.f, 0.f};
+    MorphVertex(v, p, n, w, m->morphs);
+    CHECK(std::abs(std::abs(p.x - before.x) + std::abs(p.z - before.z) - 0.1f) < 1e-4f || std::abs(Length(p - before) - 0.1f) < 0.05f);
+    CHECK(std::abs(p.y - before.y) < 1e-6f);
+    // 重み 0 なら動かない
+    Vec3 q = before, qn = m->vertices[v].normal;
+    const float none[] = {0.f, 0.f};
+    MorphVertex(v, q, qn, none, m->morphs);
+    CHECK(q == before);
+    // Puff: 形の重みの曲線だけ (骨のトラックは無い)。1 秒で Fat が 1
+    const Clip* puff = nullptr;
+    for (const Clip& c : m->clips) {
+        if (c.name == "Puff") puff = &c;
+    }
+    CHECK(puff && puff->tracks.empty() && !puff->morphs.empty());
+    if (puff && !puff->morphs.empty()) {
+        CHECK(puff->morphs[0].target == "Fat" && puff->morphs[0].weights.size() == puff->frames);
+        CHECK(std::abs(puff->morphs[0].weights[puff->frames / 2] - 1.f) < 1e-3f);
+    }
+    CHECK(MorphReach(m->morphs[1]) > 0.19f && FindMorph(m->morphs, "Lean") == 1 && FindMorph(m->morphs, "無い") == -1);
+}
+
+// 名前の同じ形をまとめて読んだあとの並べ直し: 小さい順にし、同じ頂点は足し、頂点の外は捨てる
+// (並んでいないと、GPU に載せるときに範囲の外へ書いていた - 2026-12-04)。
+RM_TEST(GltfSkin_SortMorph) {
+    MorphTarget t;
+    t.name = "Smile";
+    t.vertices = {4, 7, 2, 4, 99};  // (2 つ目のチャンネルが前の番号に戻る。99 は頂点の外)
+    t.position = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {2, 0, 0}, {9, 9, 9}};
+    t.normal = {{0, 1, 0}, {}, {}, {0, 0, 1}};  // (短い: 足りない分は 0)
+    SortMorph(t, 10);
+    CHECK(t.vertices == std::vector<uint32_t>({2, 4, 7}));
+    CHECK(t.position.size() == 3 && t.normal.size() == 3);
+    if (t.position.size() == 3 && t.normal.size() == 3) {
+        CHECK(t.position[0] == Vec3(0, 0, 1) && t.position[1] == Vec3(3, 0, 0) && t.position[2] == Vec3(0, 1, 0));
+        CHECK(t.normal[1] == Vec3(0, 1, 1) && t.normal[0] == Vec3(0, 0, 0));
+    }
+    // CPU の式 (二分探索) が後から足した頂点も見つける
+    Vec3 p{}, n{0, 1, 0};
+    const float w[] = {1.f};
+    MorphVertex(2, p, n, w, std::span<const MorphTarget>(&t, 1));
+    CHECK(p == Vec3(0, 0, 1));
+    // もう揃っている形はそのまま (法線の無い形は無いまま)
+    MorphTarget s;
+    s.vertices = {1, 3};
+    s.position = {{1, 0, 0}, {0, 1, 0}};
+    SortMorph(s, 4);
+    CHECK(s.vertices == std::vector<uint32_t>({1, 3}) && s.position.size() == 2 && s.normal.empty());
+}
+
+// Compute Shader (ブレンドシェイプを混ぜる) が fxc でコンパイルできる。
+RM_TEST(GltfSkin_MorphShaderCompiles) {
+    Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
+    const HRESULT hr = D3DCompile(kMorphCsHlsl, std::strlen(kMorphCsHlsl), "morph", nullptr, nullptr, "MorphCS", "cs_5_0", 0, 0, &code, &errors);
+    CHECK(SUCCEEDED(hr));
+    if (FAILED(hr) && errors) std::printf("%s\n", static_cast<const char*>(errors->GetBufferPointer()));
+}
+
+// 揺れる骨の設定 (VRM 1.0 の VRMC_springBone): 見本の鎖 Middle → Top と、Base の当たりの球。
+RM_TEST(GltfSkin_SampleSpringBones) {
+    std::string err;
+    const auto m = ReadSample(&err);
+    CHECK(m && m->skin);
+    if (!m || !m->skin) return;
+    const SkinData& skin = *m->skin;
+    CHECK(skin.springs.size() == 1 && skin.springColliders.size() == 1);
+    if (skin.springs.size() != 1 || skin.springColliders.size() != 1) return;
+    const SpringChainSetting& ch = skin.springs[0];
+    CHECK(ch.name == "Top" && !ch.below && ch.joints.size() == 2 && ch.joints[0].bone == "Middle" && ch.joints[1].bone == "Top");
+    CHECK(std::abs(ch.joints[0].gravity - 0.5f) < 1e-6f && std::abs(ch.joints[0].drag - 0.4f) < 1e-6f && NearV(ch.joints[0].gravityDir, {0, -1, 0}));
+    CHECK(skin.springColliders[0].bone == "Base" && std::abs(skin.springColliders[0].radius - 0.1f) < 1e-6f);
 }

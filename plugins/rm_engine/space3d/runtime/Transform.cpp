@@ -123,13 +123,27 @@ Transform FromWorld(const Transform& current, const Mat4& parentWorld, const Wor
     if (!toParent) return t;  // スケール 0 の親: 何もどこにも置けない
     const WorldPlacement now = Decompose(parentWorld * LocalMatrix(current), current.rotation);
     if (!(want.position == now.position)) t.position = TransformPoint(*toParent, want.position);
+    // 負のスケール (鏡写し) の符号。Decompose は鏡写しを全部 X に寄せるので、自分の Y / Z や親の鏡写しは、
+    // ワールドの回転に「2 軸を裏返す 180 度」として混ざる。ワールド行列 = 親の回転 * 親の符号 * 自分の回転 *
+    // 自分の符号 * (正のスケール) で、Decompose が出すワールドの回転 = 親の回転 * 親の符号 * 自分の回転 *
+    // 自分の符号 * ワールドの符号 (X だけ、行列式が負のとき -1)。
+    auto signOf = [](float v) { return v < 0 ? -1.f : 1.f; };
     if (!(want.rotation == now.rotation)) {
-        // 親の回転だけ (スケールは抜いた) を元に戻す。残った回転がそのものの回転。
-        const auto parentTurn = Inverse(RotationMatrix(Decompose(parentWorld).rotation));
-        if (parentTurn) t.rotation = EulerFromRotation(*parentTurn * RotationMatrix(want.rotation), current.rotation);
+        // 親の回転と鏡写し (スケールは抜いた) を元に戻し、右から自分の符号 * ワールドの符号を掛ける。
+        // 残った回転がそのものの回転。符号の積は X が 親 * 自分の Y * 自分の Z、Y / Z は自分のもの。
+        const WorldPlacement parentNow = Decompose(parentWorld);
+        const float parentFlip = signOf(parentNow.scale.x);
+        Mat4 parentSign, ownSign;
+        parentSign.m[0][0] = parentFlip;
+        const float sy = signOf(current.scale.y), sz = signOf(current.scale.z);
+        ownSign.m[0][0] = parentFlip * sy * sz, ownSign.m[1][1] = sy, ownSign.m[2][2] = sz;
+        const auto parentTurn = Inverse(RotationMatrix(parentNow.rotation) * parentSign);
+        if (parentTurn) t.rotation = EulerFromRotation(*parentTurn * RotationMatrix(want.rotation) * ownSign, current.rotation);
     }
     if (!(want.scale == now.scale)) {
         // 軸のワールドスケール = 自分のスケール x 親がその (回転した) 軸をどれだけ伸ばすか。
+        // 符号: 大きさだけ打ち直したなら自分の符号のまま (鏡写しを保つ)。ワールドの符号を裏返したときだけ
+        // 自分のその軸を裏返す (回転はそのまま)。
         const Mat4 turned = parentWorld * RotationMatrix(t.rotation);
         const float w[3] = {want.scale.x, want.scale.y, want.scale.z}, n[3] = {now.scale.x, now.scale.y, now.scale.z};
         float* own[3] = {&t.scale.x, &t.scale.y, &t.scale.z};
@@ -137,7 +151,7 @@ Transform FromWorld(const Transform& current, const Mat4& parentWorld, const Wor
             if (w[i] == n[i]) continue;
             const float c0 = turned.m[i][0], c1 = turned.m[i][1], c2 = turned.m[i][2];
             const float stretch = std::sqrt(c0 * c0 + c1 * c1 + c2 * c2);
-            if (stretch > 0) *own[i] = w[i] / stretch;
+            if (stretch > 0) *own[i] = signOf(*own[i]) * signOf(n[i]) * w[i] / stretch;
         }
     }
     return t;

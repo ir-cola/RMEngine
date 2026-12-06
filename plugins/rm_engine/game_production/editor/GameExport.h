@@ -11,6 +11,8 @@
 #include "core/PluginId.h"
 #include "core/reflect/Reflect.h"
 #include "editor/export/Exporter.h"
+#include "editor/plugin/Software.h"
+#include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/editor/ScriptBuild.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 
@@ -29,12 +31,13 @@ struct ExportSettings {
 };
 
 // 書き出しパネルが見せて編集するもの: ゲームの名前 (= ゲームの設定の ゲームの名前)、exe の名前、
-// 出力先。描くたびにデータから埋める。編集は値のある所へ行く。
+// 出力先、デバッグ用。描くたびにデータから埋める。編集は値のある所へ行く。
 RM_STRUCT(Label="書き出し")
 struct ExportView {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="ウィンドウのタイトルと exe の説明に使います (ゲームの設定の「ゲームの名前」と同じもの)") std::string title;
     RM_PROPERTY(Edit, Label="exe の名前", Tooltip="書き出す exe のファイルの名前 (.exe は付けない)。空にするとゲームの名前から作ります") std::string exeName;
     RM_PROPERTY(Edit, Label="出力先", Tooltip="書き出すフォルダ。この PC の設定で、プロジェクトのデータには入りません") std::string output;
+    RM_PROPERTY(Edit, Label="デバッグ用", Tooltip="スクリプトを最適化なしで作り、Scripts.pdb を付けます (Visual Studio でブレークポイントを置ける。<ゲーム>.exe --wait-debugger でつなぐのを待てます)。PDB にはこの PC のパスが入るので、配るときは切ります") bool debug = false;
 };
 
 // 1 回の書き出しの材料 (開いているプロジェクトの今の状態 - 保存されたものだけではない)。
@@ -46,6 +49,8 @@ struct GameExportInput {
     // シーン: プロジェクトのフォルダからのパス ("Assets/Scenes/Main.rmscene") とファイルの中身を、
     // 一覧の順に (ScenesForExport)。ゲームは `first` から始まる。
     std::vector<std::pair<std::string, std::string>> scenes;
+    // シーンの外のファイル (SceneData/…: runtime/SceneData.h) のパスと中身。同じパスで入れる。
+    std::vector<std::pair<std::string, std::string>> sceneData;
     size_t first = 0;
     AssetRef icon;
     std::vector<PluginId> plugins;          // ExportPlugins の順
@@ -83,6 +88,9 @@ struct ExportAsset {
     // このゲームに入るアセット全部の id -> ファイル (CollectAssets が作る。ほかのアセットを名指すアセット -
     // マテリアルの絵 - を焼くときに引く。ワーカーのスレッドでも読める写し)。
     std::shared_ptr<const std::map<std::string, std::filesystem::path>> files;
+    // このゲームに入る文書の中身: シーン・エンジンの JSON のアセット (.rm… : Prefab・状態とルール …)・スクリプトのソース
+    // (Assets/Scripts の .h / .cpp)。ほかのアセットの中の物を名前で指していないかを見るのに (3D モデル: 使っているクリップだけ焼く)。
+    std::shared_ptr<const std::vector<std::string>> documents;
 };
 enum class BakeResult { NotMine, Done, Failed };
 struct ExportBaked {
@@ -101,6 +109,13 @@ struct ExportBaker {
     // 部品がなくても (スクリプトの欄)、ゲームはそのプラグインで鳴らす)。そのプラグインがゲームに入る。
     // null: 決して (ゲームがどのみち持つプラグイン: 空間のもの)。UI スレッドで。
     bool (*needsPlugin)(const ExportAsset& asset) = nullptr;
+};
+
+// 書き出す前の確かめ (UI スレッド。書き出しは止めない: 足した行を警告としてログに出す)。ゲームに入るシーンごとに、
+// エディターのシーン (部品の型が分かる形) で呼ぶ。
+inline constexpr char kExportCheckPoint[] = "rm_engine.game_production.export_check";
+struct ExportCheck {
+    void (*check)(editor::SoftwareHost& host, const Scene& scene, std::vector<std::string>& warnings) = nullptr;
 };
 
 // シーンが使うすべてのアセット (置く Prefab、たどったもの、そのアセットも)を、今のファイルと

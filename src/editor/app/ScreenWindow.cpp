@@ -1,8 +1,10 @@
 #include "editor/app/ScreenWindow.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "editor/app/App.h"
 #include "editor/widgets/Theme.h"
+#include "platform/GpuProfiler.h"
 #include "platform/Shell.h"
 
 #include <imm.h>
@@ -21,6 +23,7 @@ constexpr UINT kWmDeferred = WM_APP + 1;
 constexpr UINT_PTR kCaretTimer = 1;
 constexpr UINT_PTR kDeviceTimer = 2;  // GPU を作り直せなかった: 少し後にもう一度やってみる
 constexpr UINT kDeviceRetryMs = 1000;
+constexpr UINT_PTR kTickTimer = 3;  // ゆっくり動く物 (Context::RequestFrameAfter: テーマの動く絵) の次のフレーム
 
 ui::Key MapKey(WPARAM vk) {
     switch (vk) {
@@ -42,7 +45,11 @@ ui::Key MapKey(WPARAM vk) {
         case VK_F5: return ui::Key::F5;
         case VK_SPACE: return ui::Key::Space;
         case 'A': return ui::Key::A;
+        case 'B': return ui::Key::B;
         case 'C': return ui::Key::C;
+        case 'G': return ui::Key::G;
+        case 'I': return ui::Key::I;
+        case 'U': return ui::Key::U;
         case 'D': return ui::Key::D;
         case 'E': return ui::Key::E;
         case 'F': return ui::Key::F;
@@ -81,12 +88,41 @@ LPCWSTR CursorResource(ui::Cursor c) {
 
 }  // namespace
 
-ScreenWindow::~ScreenWindow() { Close(); }
+namespace {
+// 開いているウィンドウ (UI のスレッドだけが触る): 描き直す時刻を過ぎたものを、ほかのフレームのついでに描く。
+std::vector<ScreenWindow*>& AllWindows() {
+    static std::vector<ScreenWindow*> all;
+    return all;
+}
+}  // namespace
+
+ScreenWindow::ScreenWindow(App& app) : app_(app) { AllWindows().push_back(this); }
+
+ScreenWindow::~ScreenWindow() {
+    Close();
+    std::erase(AllWindows(), this);
+}
+
+void ScreenWindow::RedrawAfter(double seconds) {
+    const double at = platform::NowSeconds() + std::max(seconds, 0.0);
+    dueAt_ = dueAt_ > 0 ? std::min(dueAt_, at) : at;
+}
+
+void ScreenWindow::RedrawDueOthers() {
+    const double now = platform::NowSeconds();
+    for (ScreenWindow* w : AllWindows()) {
+        if (w == this || w->dueAt_ <= 0 || now < w->dueAt_ || !w->alive_ || !w->Hwnd()) continue;
+        w->dueAt_ = 0;
+        w->Invalidate();
+    }
+}
 
 void ScreenWindow::Close() {
     alive_ = false;
     if (caretTimer_ && Hwnd()) KillTimer(Hwnd(), kCaretTimer);
     caretTimer_ = false;
+    if (tickTimer_ && Hwnd()) KillTimer(Hwnd(), kTickTimer);
+    tickTimer_ = false;
     target_.Reset();
     window_.Destroy();
 }
@@ -238,13 +274,29 @@ bool ScreenWindow::EnsureDevice() {
 void ScreenWindow::RunFrame() {
     if (!alive_ || inFrame_ || !EnsureDevice() || !target_.Context()) return;
     inFrame_ = true;
-    ID2D1DeviceContext* dc = target_.Context();
+    dueAt_ = 0;  // (今描いている)
+    // 続きでないフレーム (タイマー・別の糸からの知らせ・他の窓から) は、続ける回数を数え直す:
+    // そうしないと、入力のあとで 4 回使い切ると、次の入力まで RequestRedraw が効かない。
+    if (!chainAsked_) chainedFrames_ = 0;
+    chainAsked_ = false;
+    const ProfileRole role = Profiled();
+    std::optional<profile::Suppress> quiet;
+    if (role == ProfileRole::Hidden) quiet.emplace();
+    if (role == ProfileRole::Main) {
+        const uint64_t frame = profile::NewFrame();
+        platform::GpuProfiler::Get().BeginFrame(app_.Gfx().D3D(), app_.Gfx().D3DContext(), frame);
+    }
+    static const uint32_t kMain = profile::Intern("エディター", profile::Category::Editor);
+    static const uint32_t kOther = profile::Intern("別のウィンドウ", profile::Category::Editor);
+    std::optional<profile::Scope> drawing(std::in_place, role == ProfileRole::Main ? kMain : kOther);
+    // (参照を持つ: OnFrame の中で画面が閉じて target_ が空になっても、下の EndDraw まで生きている)
+    const Microsoft::WRL::ComPtr<ID2D1DeviceContext> dc = target_.Context();
     const float scale = window_.Scale();
     const float w = target_.Width() / scale;
     const float h = target_.Height() / scale;
 
     dc->BeginDraw();
-    painter_.Begin(dc);
+    painter_.Begin(dc.Get());
     // このフレームの入力はここで取り、1 フレームだけ生きる物 (押した、ホイール、打ったキー) は
     // ウィンドウ自身の記録からすぐ消す。フレームを描いている間に届いたメッセージ (その中の呼び出しが
     // メッセージキューを回すことがある) は次のフレームで数える。見られないまま、このフレームと
@@ -267,8 +319,19 @@ void ScreenWindow::RunFrame() {
     ctx_.RunOverlays();
     ctx_.EndFrame();
     painter_.End();
-    const HRESULT drawn = dc->EndDraw();
-    const bool shown = target_.Present();
+    HRESULT drawn = S_OK;
+    {
+        // (Direct2D は描く命令をためておき、ここで GPU に渡す形にする: 文字と図形の CPU の仕事の多くはここ)
+        RM_PROFILE("2D の描画を GPU へ送る (EndDraw)", profile::Category::Draw);
+        drawn = dc->EndDraw();
+    }
+    drawing.reset();
+    if (role == ProfileRole::Main) platform::GpuProfiler::Get().EndFrame();  // (Direct2D の分も流した後)
+    bool shown = false;
+    {
+        RM_PROFILE("画面に出す (垂直同期を待つ)", profile::Category::Wait);
+        shown = target_.Present();
+    }
     // このフレームの間に GPU がなくなった: 次のフレームの前に全部作り直す。
     if (drawn == D2DERR_RECREATE_TARGET || (!shown && app_.Gfx().Lost())) {
         app_.Gfx().MarkLost();
@@ -291,9 +354,37 @@ void ScreenWindow::RunFrame() {
     }
     // 状態を変えたフレーム (メニューを開いた、ボタンを押したなど) の後にはもう 1 フレーム続け、
     // フレームの前のほうで描いた物も新しい状態を見られるようにする。回数に上限がある。
-    if ((ctx_.RedrawRequested() || hadInput) && ++chainedFrames_ < 4) Invalidate();
+    if ((ctx_.RedrawRequested() || hadInput) && ++chainedFrames_ < 4) {
+        chainAsked_ = true;
+        Invalidate();
+    }
     // 何かが勝手に動いている (飛んでいるカメラ): フレームを続けて描く。
     if (ctx_.AnimationRequested()) Invalidate();
+    ScheduleTick(ctx_.AnimationRequested() ? 0 : ctx_.FrameAfterRequested());
+    RedrawDueOthers();
+}
+
+namespace {
+// 前にいるウィンドウがこのアプリの物 (メインでもパネルのウィンドウでも)。
+bool AppInFront() {
+    DWORD pid = 0;
+    if (HWND f = GetForegroundWindow()) GetWindowThreadProcessId(f, &pid);
+    return pid == GetCurrentProcessId();
+}
+}  // namespace
+
+void ScreenWindow::ScheduleTick(double seconds) {
+    HWND h = Hwnd();
+    // 見えないとき・ほかのアプリを使っている間は待たない (動く絵は止まる)。戻ってきたら WM_SIZE / WM_PAINT /
+    // WM_ACTIVATEAPP がまたフレームを描き、そのフレームがまた求める。
+    if (seconds <= 0 || !IsWindowVisible(h) || IsIconic(h) || !AppInFront()) {
+        if (tickTimer_) KillTimer(h, kTickTimer);
+        tickTimer_ = false;
+        return;
+    }
+    SetTimer(h, kTickTimer, std::max<UINT>(USER_TIMER_MINIMUM, static_cast<UINT>(std::lround(seconds * 1000.0))), nullptr);
+    tickTimer_ = true;
+    RedrawAfter(seconds);  // (ほかのウィンドウが毎フレーム描いている間は、タイマーが届かない)
 }
 
 void ScreenWindow::UpdateIme() {
@@ -363,6 +454,10 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
             return 0;
         case WM_DPICHANGED:
             target_.SetDpi(static_cast<float>(HIWORD(wp)));
+            Invalidate();
+            return 0;
+        case WM_MOVE:
+            // 画面の上の位置はフレームごとに窓の位置から求める (季節の飾りなど): 動かしたら描き直す。
             Invalidate();
             return 0;
         case WM_MOUSEMOVE:
@@ -493,6 +588,10 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
         case WM_TIMER:
             if (wp == kCaretTimer) {
                 Invalidate();
+            } else if (wp == kTickTimer) {
+                KillTimer(h, kTickTimer);
+                tickTimer_ = false;
+                Invalidate();
             } else if (wp == kDeviceTimer) {
                 KillTimer(h, kDeviceTimer);
                 Invalidate();  // 次のフレームでもう一度 GPU を試す
@@ -507,6 +606,11 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
             return OnQueryEndSession() ? TRUE : FALSE;
         case WM_ENDSESSION:
             if (wp) OnEndSession();
+            return 0;
+        case WM_ACTIVATEAPP:
+            if (wp) Invalidate();  // このアプリに戻ってきた: 止めていた動く絵をまた動かす
+            OnOtherMessage(m, wp, lp);
+            handled = false;
             return 0;
         case kWmDeferred:
             RunDeferred();

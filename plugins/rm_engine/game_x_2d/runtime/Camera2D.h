@@ -28,6 +28,9 @@ struct Camera2D {
 
 // `world` (場所と回転) に置いたカメラ越しに、`viewHeight` DIP の絵をどう見るか。
 space2d::Camera2D ViewOf(const Camera2D& camera, const space2d::Mat3& world, float viewHeight);
+// `world` に置いたカメラの回転 (度)。反転した親の下 (大きさ X が -1 など) では Y 軸 (上) から取る
+// (X 軸から取ると 180 度回り、ゲームの絵が上下逆さまになる)。
+float CameraRotation(const space2d::Mat3& world);
 // `aspect` (幅 / 高さ) の絵に対してカメラが (平面で) 見る範囲: その半分の大きさ。
 Vec2 HalfExtent(const Camera2D& camera, float aspect);
 // 何かを描く前に絵を塗りつぶす色。

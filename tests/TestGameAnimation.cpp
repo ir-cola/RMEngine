@@ -11,11 +11,20 @@
 #include "rm_engine/game_x_animation/runtime/AnimatorPoser.h"
 #include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
 #include "rm_engine/game_x_animation/runtime/AnimationSystem.h"
+#include "rm_engine/game_x_animation/runtime/AnimatorIk.h"
+#include "rm_engine/game_x_animation/runtime/AnimatorSprings.h"
+#include "rm_engine/game_x_animation/runtime/RootMotionSink.h"
+#include "rm_engine/animation3d/runtime/RootMotion.h"
+#include "rm_engine/space3d/runtime/View.h"
+#include "core/RuntimeRegistry.h"
+#include "base/WorkQueue.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "core/asset/ImportSettings.h"
 #include "base/Json.h"
+#include "rm_engine/animation/runtime/Rules.h"
+#include "rm_engine/animation3d/runtime/Pose.h"
 
 #include <cmath>
 #include <filesystem>
@@ -308,6 +317,166 @@ RM_TEST(GameAnim_RunCrossfadesAndSwitches) {
     CHECK(Ended(run, a) && Near(run.player.Time(), 1.f));
 }
 
+// 状態とルール (.rmanim): 1 つ目の状態から始まり、パラメーターでルールが状態を変え、そのクリップ・ループ・速さで流す。
+RM_TEST(GameAnim_RulesDriveTheClip) {
+    const game_x_3d::SkinnedModel m = ArmWithTwoClips();
+    animation::AnimController ctl;
+    ctl.params = {{"speed", animation::ParamType::Float, 0}, {"wave", animation::ParamType::Trigger, 0}};
+    ctl.states = {{"Idle", "Still", true, 1, animation::StateExit::Free},
+                  {"Move", "Turn", true, 2, animation::StateExit::Free},
+                  {"Wave", "Turn", false, 1, animation::StateExit::OwnUntilEnd}};
+    ctl.rules = {{"", "wave", "Wave", 0.f, false, false},
+                 {"Wave", "ended", "Idle", 0.f, false, false},
+                 {"", "speed > 0.1", "Move", 0.4f, false, false},
+                 {"", "", "Idle", 0.2f, false, false}};
+    Animator a;
+    AnimatorRun run;
+    BindModel(run, m.skin, m.clips);
+    // スクリプトがルールを読む前に入れた値は、読んだときに入る。
+    CHECK(SetRuleParam(run, "speed", 0.f, false));
+    BindRules(run, a, std::make_shared<const animation::CompiledController>(animation::Compile(ctl)));
+    CHECK(StateName(run) == "Idle" && a.clip == "Still" && a.loop);
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimatorRules(run, a, 0.1f);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(StateName(run) == "Idle" && run.player.ClipIndex() == 1);
+    // 速さ → Move (0.4 秒のフェード)。状態の速さ 2 が欄に入る。
+    CHECK(SetRuleParam(run, "speed", 3.f, false) && RuleParam(run, "speed") == 3.f);
+    StepAnimatorRules(run, a, 0.1f);
+    CHECK(StateName(run) == "Move" && a.clip == "Turn" && a.speed == 2.f && run.rule == 2);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.player.ClipIndex() == 0 && run.player.FadeWeight() < 1.f);
+    CHECK(run.checks.size() == 4 && run.checks[2] == animation::RuleCheck::Chosen);
+    // トリガー → Wave (1 回)。終わるまで自分のルールだけ: speed があっても Move に戻らない。終わったら Idle。
+    CHECK(SetRuleParam(run, "wave", 1.f, true));
+    StepAnimatorRules(run, a, 0.1f);
+    CHECK(StateName(run) == "Wave" && !a.loop && RuleParam(run, "wave") == 0.f);
+    StepAnimator(run, a, 0.5f, fired, &NextForTest);
+    StepAnimatorRules(run, a, 0.5f);
+    CHECK(StateName(run) == "Wave" && StateFraction(run) > 0.4f && StateFraction(run) < 0.6f);
+    StepAnimator(run, a, 1.f, fired, &NextForTest);
+    StepAnimatorRules(run, a, 0.016f);
+    CHECK(StateName(run) == "Idle");
+    StepAnimatorRules(run, a, 0.016f);
+    CHECK(StateName(run) == "Move");
+    // スクリプトの Play: ルールを飛ばしてその状態へ。無い名前は false。
+    CHECK(PlayState(run, a, "Wave", 0.1f) && StateName(run) == "Wave" && !PlayState(run, a, "Fly", 0.f));
+    CHECK(!SetRuleParam(run, "nothing", 1.f, false));
+    // 外す: 状態は無くなり、欄のクリップのまま。
+    BindRules(run, a, nullptr);
+    CHECK(StateName(run).empty() && !run.rules);
+}
+
+// 流し始める前 (スクリプトの Start) に PlayClip で頼んだクリップは、状態とルールを読んでも上書きされない。
+RM_TEST(GameAnim_RulesKeepClipAskedBeforeStart) {
+    const game_x_3d::SkinnedModel m = ArmWithTwoClips();
+    animation::AnimController ctl;
+    ctl.params = {{"speed", animation::ParamType::Float, 0}};
+    ctl.states = {{"Idle", "Still", true, 1, animation::StateExit::Free}, {"Move", "Still", true, 2, animation::StateExit::Free}};
+    ctl.rules = {{"", "speed > 0.1", "Move", 0.f, false, false}};
+    Animator a;
+    AnimatorRun run;
+    CHECK(PlayClip(run, a, "Turn", 0));  // (Start: まだモデルもルールも読んでいない)
+    BindModel(run, m.skin, m.clips);
+    BindRules(run, a, std::make_shared<const animation::CompiledController>(animation::Compile(ctl)));
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimatorRules(run, a, 0.1f);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(StateName(run) == "Idle" && a.clip == "Turn" && run.player.ClipIndex() == 0);
+    // ルールが移れば、その状態のクリップ
+    CHECK(SetRuleParam(run, "speed", 3.f, false));
+    StepAnimatorRules(run, a, 0.1f);
+    CHECK(StateName(run) == "Move" && a.clip == "Still" && a.speed == 2.f);
+}
+
+namespace {
+
+// 腕の骨 (1 番) の Y まわりの角度 (度)。
+float ArmDegrees(const AnimatorRun& run) {
+    const animation3d::Pose& pose = run.player.CurrentPose();
+    if (pose.size() < 2) return -999.f;
+    const space3d::Quat q = pose[1].r;
+    return 2.f * std::atan2(q.y, q.w) * 57.29578f;
+}
+
+}  // namespace
+
+// 混ぜる (1D): パラメーターで Still と Turn を混ぜる。重ねる: 腕だけのレイヤー (マスク) を重みで重ねる・足す。
+RM_TEST(GameAnim_BlendAndLayers) {
+    // 骨の木と、そのマスク・上書き・足す (Pose.h)。
+    {
+        const game_x_3d::SkinnedModel m = ArmWithTwoClips();
+        const auto& sk = m.skin->skeleton;
+        const std::vector<std::string> arm{"Arm"};
+        CHECK(animation3d::BoneMask(sk, arm) == std::vector<float>({0.f, 1.f}));
+        CHECK(animation3d::BoneMask(sk, {}) == std::vector<float>({1.f, 1.f}));
+        animation3d::Pose base = animation3d::RestPose(sk), layer = base;
+        layer[0].t = {5, 0, 0};
+        layer[1].r = space3d::QuatAxisAngle({0, 1, 0}, 1.5707963f);
+        animation3d::Pose over = base;
+        animation3d::OverlayPose(over, layer, 0.5f, animation3d::BoneMask(sk, arm));
+        CHECK(Near(over[0].t.x, 0.f) && Near(2.f * std::atan2(over[1].r.y, over[1].r.w) * 57.29578f, 45.f));
+        animation3d::Pose add = base;
+        add[1].r = space3d::QuatAxisAngle({0, 1, 0}, 0.5235988f);  // (30 度から)
+        animation3d::AddPose(add, layer, animation3d::RestPose(sk), 1.f, {});
+        CHECK(Near(add[0].t.x, 5.f) && Near(2.f * std::atan2(add[1].r.y, add[1].r.w) * 57.29578f, 120.f));
+    }
+    const game_x_3d::SkinnedModel m = ArmWithTwoClips();
+    animation::AnimController ctl;
+    ctl.params = {{"speed", animation::ParamType::Float, 0}, {"wave", animation::ParamType::Float, 0}};
+    animation::AnimState move{"Move", "", true, 1, animation::StateExit::Free};
+    move.kind = animation::StateKind::Blend1D;
+    move.paramX = "speed";
+    move.motions = {{"Still", 0, 0}, {"Turn", 1, 0}};
+    ctl.states = {move};
+    Animator a;
+    AnimatorRun run;
+    BindModel(run, m.skin, m.clips);
+    BindRules(run, a, std::make_shared<const animation::CompiledController>(animation::Compile(ctl)));
+    std::vector<const space3d::ClipEvent*> fired;
+    // speed 0: Still だけ (休みの姿勢)。
+    StepAnimatorRules(run, a, 0.f);
+    StepAnimator(run, a, 0.5f, fired, &NextForTest);
+    CHECK(run.blend.size() == 2 && Near(run.blend[0], 1.f) && Near(ArmDegrees(run), 0.f));
+    // speed 1: Turn だけ。足をそろえる時計は Still (1 秒) の割合: 0.5 秒進めると Turn の 0.5 → 45 度。
+    SetRuleParam(run, "speed", 1.f, false);
+    StepAnimatorRules(run, a, 0.f);
+    StepAnimator(run, a, 0.f, fired, &NextForTest);
+    CHECK(Near(run.blend[1], 1.f) && Near(ArmDegrees(run), 45.f));
+    // speed 0.5: 半分ずつ → 22.5 度。
+    SetRuleParam(run, "speed", 0.5f, false);
+    StepAnimatorRules(run, a, 0.f);
+    StepAnimator(run, a, 0.f, fired, &NextForTest);
+    CHECK(Near(run.blend[0], 0.5f) && Near(ArmDegrees(run), 22.5f));
+
+    // 重ねる: 体は Still、腕だけ (マスク Arm) のレイヤーで Turn。重みはパラメーター wave。
+    animation::AnimController lay;
+    lay.params = ctl.params;
+    lay.states = {{"Idle", "Still", true, 1, animation::StateExit::Free}};
+    animation::AnimLayer arm;
+    arm.name = "腕";
+    arm.weightParam = "wave";
+    arm.mask = {"Arm"};
+    arm.states = {{"Wave", "Turn", true, 1, animation::StateExit::Free}};
+    lay.layers = {arm};
+    Animator b;
+    AnimatorRun lr;
+    BindModel(lr, m.skin, m.clips);
+    BindRules(lr, b, std::make_shared<const animation::CompiledController>(animation::Compile(lay)));
+    CHECK(lr.layers.size() == 1 && lr.layers[0].mask == std::vector<float>({0.f, 1.f}));
+    StepAnimatorRules(lr, b, 0.f);
+    StepAnimator(lr, b, 0.5f, fired, &NextForTest);
+    CHECK(Near(ArmDegrees(lr), 0.f));  // (重み 0: 重ねない)
+    SetRuleParam(lr, "wave", 1.f, false);
+    StepAnimatorRules(lr, b, 0.f);
+    StepAnimator(lr, b, 0.f, fired, &NextForTest);
+    CHECK(Near(lr.layers[0].weight, 1.f) && Near(ArmDegrees(lr), 45.f));  // (レイヤーの Turn は 0.5 秒進んでいる)
+    SetRuleParam(lr, "wave", 0.5f, false);
+    StepAnimatorRules(lr, b, 0.f);
+    StepAnimator(lr, b, 0.f, fired, &NextForTest);
+    CHECK(Near(ArmDegrees(lr), 22.5f));
+}
+
 RM_TEST(GameAnim_RunWaitsWithoutPlayOnStart) {
     const game_x_3d::SkinnedModel m = TurningArm();
     Animator a;
@@ -372,8 +541,8 @@ RM_TEST(GameAnim_BoneMatrixAndAttachedTransform) {
 // 見本のモデル (skinned_arm.gltf) を、.meta にイベントを書いて、システム「アニメーション」「骨に付ける」で動かす。
 RM_TEST(GameAnim_SystemsPlayTheSampleAndAttach) {
     namespace fs = std::filesystem;
-    const fs::path src = fs::path(__FILE__).parent_path().parent_path() / "docs" / "samples" / "models" / "skinned_arm.gltf";
-    const fs::path dir = fs::temp_directory_path() / L"rm_anim_system_test";
+    const fs::path src = rmtest::RepoRoot() / "docs" / "samples" / "models" / "skinned_arm.gltf";
+    const fs::path dir = rmtest::TempPath(L"rm_anim_system_test");
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);
@@ -435,4 +604,385 @@ RM_TEST(GameAnim_SystemsPlayTheSampleAndAttach) {
         CHECK(top->m[3][1] > 0.5f);
     }
     fs::remove_all(dir, ec);
+}
+
+// --- ルートモーション (docs/ANIMATION.md 7-1) ---
+
+namespace {
+
+// 根 Root が 1 秒で Z へ 1 m 進む「Walk」(ルートモーションを使う) と、動かない「Still」。
+game_x_3d::SkinnedModel WalkingBody() {
+    game_x_3d::SkinnedModel m = TurningArm();
+    auto clips = std::make_shared<std::vector<space3d::Clip>>();
+    space3d::Clip walk = NamedClip("Walk", 1);
+    space3d::BoneTrack t;
+    t.bone = "Root";
+    for (uint32_t i = 0; i < walk.frames; ++i) t.t.push_back({0, 0, static_cast<float>(i) / static_cast<float>(walk.frames - 1)});
+    walk.tracks.push_back(t);
+    walk.root.enabled = true;
+    clips->push_back(walk);
+    clips->push_back(NamedClip("Still", 1));
+    return {m.skin, clips};
+}
+
+std::vector<Vec3> g_taken;
+bool g_takes = false;
+bool TakeForTest(Scene&, int, Vec3 move, float) {
+    g_taken.push_back(move);
+    return g_takes;
+}
+
+Vec3 Add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+bool NearV(Vec3 a, Vec3 b, float eps = 1e-3f) { return Near(a.x, b.x, eps) && Near(a.y, b.y, eps) && Near(a.z, b.z, eps); }
+
+}  // namespace
+
+RM_TEST(GameAnim_RootMotionTransform) {
+    space3d::Transform t;
+    t.position = {1, 2, 3};
+    t.rotation = {0, 30, 0};
+    const space3d::Transform r = RootMotionTransform(t, space3d::Mat4{}, {1, 0, 0}, 1.5707963f);
+    CHECK(NearV(r.position, {2, 2, 3}));
+    // 自分の Y のまわりに、クリップの根と同じ向きに 90 度 (前が、前の向きで右へ回る)
+    const Vec3 fwd = space3d::TransformDirection(space3d::LocalMatrix(r), {0, 0, 1});
+    CHECK(NearV(fwd, space3d::TransformDirection(space3d::LocalMatrix(t), animation3d::RotateY({0, 0, 1}, 1.5707963f))));
+    CHECK(NearV(r.scale, t.scale));
+    // 位置を書かない (物理のキャラクターが受け取った)
+    CHECK(NearV(RootMotionTransform(t, space3d::Mat4{}, {5, 0, 0}, 0.f, false).position, t.position));
+}
+
+RM_TEST(GameAnim_RootMotionMovesTheEntity) {
+    const game_x_3d::SkinnedModel m = WalkingBody();
+    const reflect::TypeDesc& transform = reflect::TypeOf<space3d::Transform>();
+    const reflect::TypeDesc& mesh = reflect::TypeOf<game_x_3d::MeshRenderer>();
+    const reflect::TypeDesc& animator = reflect::TypeOf<Animator>();
+    Scene scene;
+    scene.SetComponentTypes({&transform, &mesh, &animator});
+    const int body = scene.Create("body");
+    CHECK(scene.AddComponent(body, transform) && scene.AddComponent(body, mesh) && scene.AddComponent(body, animator));
+    auto& mr = *static_cast<game_x_3d::MeshRenderer*>(scene.Find(body)->FindComponent(mesh.name)->value.Get());
+    mr.shape = game_x_3d::MeshShape::Model;
+    mr.model.guid = "e0e0e0e0f1f1f1f1a2a2a2a2b3b3b3b3";
+    auto& an = *static_cast<Animator*>(scene.Find(body)->FindComponent(animator.name)->value.Get());
+    an.clip = "Walk";
+    auto& at = *static_cast<space3d::Transform*>(scene.Find(body)->FindComponent(transform.name)->value.Get());
+    at.rotation = {0, 90, 0};
+    at.scale = {2, 2, 2};
+    // (モデルはもう読んだものとしてつなぐ: ファイルを読まない)
+    AnimatorRun& run = RunOf(an, body);
+    run.model = mr.model.guid;
+    BindModel(run, m.skin, m.clips);
+
+    static const game_production::SystemInfo kAnim{"アニメーション", game_production::SystemPhase::Frame, 100, &RunAnimation};
+    const game_production::SystemInfo* systems[] = {&kAnim};
+    game_production::SystemRunner runner;
+    runner.SetSystems(systems);
+    RuntimeRegistry registry;
+    runner.SetRegistry(&registry);
+
+    // 動かす: 0.5 秒で 0.5 m (エンティティの向きと大きさで)。姿勢の根は動かない
+    const space3d::Transform before = at;
+    runner.Advance(scene, 0.5, 0);
+    const Vec3 want = space3d::TransformDirection(space3d::LocalMatrix(before), {0, 0, 0.5f});
+    CHECK(NearV(at.position, Add(before.position, want)));
+    CHECK(Near(std::hypot(want.x, want.z), 1.f));  // (大きさ 2)
+    CHECK(an.run && NearV(an.run->rootWorld, want) && an.run->rootActive);
+    CHECK(an.run && Near(an.run->player.CurrentPose()[0].t.z, 0.f));
+    CHECK(DrivenByRootMotion(scene, body));
+    // その場で: 取り出して捨てる
+    an.rootMotion = RootMotionUse::InPlace;
+    const Vec3 p1 = at.position;
+    runner.Advance(scene, 0.25, 0);
+    CHECK(NearV(at.position, p1) && !DrivenByRootMotion(scene, body));
+    // スクリプトに渡す: 動かさず、動いた分だけ持つ
+    an.rootMotion = RootMotionUse::Script;
+    runner.Advance(scene, 0.25, 0);
+    CHECK(NearV(at.position, p1) && an.run && NearV(an.run->rootWorld, space3d::TransformDirection(space3d::LocalMatrix(at), {0, 0, 0.25f})));
+    // 行き先 (物理のキャラクター) が受け取ると、位置は書かない
+    static const RootMotionSinkInfo kSink{&TakeForTest};
+    registry.Contribute(kRootMotionPoint, kSink);
+    an.rootMotion = RootMotionUse::Move;
+    g_taken.clear();
+    g_takes = true;
+    runner.Advance(scene, 0.25, 0);
+    CHECK(g_taken.size() == 1 && g_taken.size() == 1 && std::hypot(g_taken[0].x, g_taken[0].z) > 0.4f);
+    CHECK(NearV(at.position, p1));
+    // 動かすクリップが止まった: 1 度だけ 0 を渡す (キャラクターが滑り続けない)、その後は尋ねない
+    an.clip = "Still";
+    runner.Advance(scene, 0.25, 0);
+    CHECK(g_taken.size() == 2 && NearV(g_taken[1], {0, 0, 0}));
+    runner.Advance(scene, 0.25, 0);
+    CHECK(g_taken.size() == 2);
+    g_takes = false;
+}
+
+RM_TEST(GameAnim_LayerWeightFromScript) {
+    AnimatorRun run;
+    SetLayerWeight(run, "上半身", 0.3f);
+    CHECK(Near(LayerWeightOf(run, "上半身"), 0.3f));
+    SetLayerWeight(run, "上半身", 2.f);  // (1 まで)
+    CHECK(Near(LayerWeightOf(run, "上半身"), 1.f));
+    SetLayerWeight(run, "上半身", -1.f);  // 外す
+    CHECK(run.layerWeights.empty() && Near(LayerWeightOf(run, "上半身"), 0.f));
+}
+
+// --- IK (docs/ANIMATION.md 7-2-1。AnimatorIk.h) ---
+
+namespace {
+
+// 腰 → 腿 → 膝 → 足首 (左右 2 本)。足首は高さ 0.1。
+game_x_3d::SkinnedModel Legs() {
+    auto skin = std::make_shared<space3d::SkinData>();
+    auto bone = [](const char* name, int parent, Vec3 t) {
+        space3d::Bone b;
+        b.name = name;
+        b.parent = parent;
+        b.rest.t = t;
+        return b;
+    };
+    skin->skeleton.bones = {bone("Hips", -1, {0, 1, 0}),         bone("LThigh", 0, {-0.1f, 0, 0}), bone("LKnee", 1, {0, -0.45f, 0}),
+                            bone("LFoot", 2, {0, -0.45f, 0}),    bone("RThigh", 0, {0.1f, 0, 0}),  bone("RKnee", 4, {0, -0.45f, 0}),
+                            bone("RFoot", 5, {0, -0.45f, 0}),    bone("Head", 0, {0, 0.6f, 0})};
+    skin->inverseBind.assign(skin->skeleton.bones.size(), space3d::Mat4{});
+    auto clips = std::make_shared<std::vector<space3d::Clip>>();
+    clips->push_back(NamedClip("Stand", 1));
+    return {skin, clips};
+}
+
+IkChain Foot(const char* name, const char* bone) {
+    IkChain c;
+    c.name = name;
+    c.bone = bone;
+    c.goal = IkGoal::Ground;
+    return c;
+}
+
+Vec3 Pos(const std::vector<space3d::Mat4>& m, int bone) { return {m[bone].m[3][0], m[bone].m[3][1], m[bone].m[3][2]}; }
+
+}  // namespace
+
+RM_TEST(GameAnim_IkFeetOnStepsAndPelvis) {
+    const game_x_3d::SkinnedModel m = Legs();
+    AnimatorRun run;
+    BindModel(run, m.skin, m.clips);
+    AnimatorIk ik;
+    ik.chains = {Foot("左足", "LFoot"), Foot("右足", "RFoot")};
+    ik.pelvis = "Hips";
+    IkWorld world;
+    world.dt = 1.f;  // (ならさずに、すぐ目標へ)
+    // 左の下は段 (高さ 0.2)、右の下は穴 (高さ -0.15)
+    world.ground = [](Vec3 from, Vec3, float) -> std::optional<GroundHit> { return GroundHit{{from.x, from.x < 0 ? 0.2f : -0.15f, from.z}, {0, 1, 0}}; };
+    animation3d::Pose pose = animation3d::RestPose(m.skin->skeleton);
+    CHECK(ApplyAnimatorIk(run, ik, world, pose));
+    std::vector<space3d::Mat4> model;
+    animation3d::ModelMatrices(m.skin->skeleton, pose, model);
+    CHECK(Near(Pos(model, 3).y, 0.3f, 2e-3f));    // 左の足首: 段の分だけ上がる
+    CHECK(Near(Pos(model, 6).y, -0.05f, 2e-3f));  // 右の足首: 穴の分だけ下がる
+    CHECK(Near(Pos(model, 0).y, 0.85f, 1e-3f));   // 腰は低い方の足の分 (0.15) 下がる
+    // 平らな地面: 何も変わらない
+    world.ground = [](Vec3 from, Vec3, float) -> std::optional<GroundHit> { return GroundHit{{from.x, 0.f, from.z}, {0, 1, 0}}; };
+    AnimatorRun flat;
+    BindModel(flat, m.skin, m.clips);
+    pose = animation3d::RestPose(m.skin->skeleton);
+    ApplyAnimatorIk(flat, ik, world, pose);
+    animation3d::ModelMatrices(m.skin->skeleton, pose, model);
+    CHECK(Near(Pos(model, 3).y, 0.1f, 1e-3f) && Near(Pos(model, 0).y, 1.f, 1e-3f));
+    // 地面が分からない (物理が無い): 何もしない
+    world.ground = nullptr;
+    pose = animation3d::RestPose(m.skin->skeleton);
+    CHECK(!ApplyAnimatorIk(flat, ik, world, pose));
+    // 重み 0 (スクリプトの SetIkWeight): かけない
+    world.ground = [](Vec3 from, Vec3, float) -> std::optional<GroundHit> { return GroundHit{{from.x, 0.3f, from.z}, {0, 1, 0}}; };
+    SetIkWeight(flat, "左足", 0.f);
+    SetIkWeight(flat, "右足", 0.f);
+    pose = animation3d::RestPose(m.skin->skeleton);
+    CHECK(!ApplyAnimatorIk(flat, ik, world, pose));
+}
+
+RM_TEST(GameAnim_IkScriptAndEntityTargets) {
+    const game_x_3d::SkinnedModel m = Legs();
+    AnimatorRun run;
+    BindModel(run, m.skin, m.clips);
+    AnimatorIk ik;
+    IkChain hand;
+    hand.name = "手";
+    hand.bone = "RFoot";  // (2 本の骨なら何でも)
+    hand.goal = IkGoal::Script;
+    IkChain look;
+    look.name = "頭";
+    look.kind = IkKind::LookAt;
+    look.bone = "Head";
+    look.goal = IkGoal::Script;
+    look.maxAngle = 90;
+    ik.chains = {hand, look};
+    IkWorld world;
+    space3d::Transform at;
+    at.position = {10, 0, 0};  // エンティティはワールドの x = 10
+    world.entityWorld = space3d::LocalMatrix(at);
+    animation3d::Pose pose = animation3d::RestPose(m.skin->skeleton);
+    CHECK(!ApplyAnimatorIk(run, ik, world, pose));  // 目標がまだ無い
+    SetIkTarget(run, "手", {10.1f, 0.4f, 0.3f}, 1.f);  // ワールド
+    SetLookAt(run, {10, 1.6f, 5}, 1.f);
+    CHECK(ApplyAnimatorIk(run, ik, world, pose));
+    std::vector<space3d::Mat4> model;
+    animation3d::ModelMatrices(m.skin->skeleton, pose, model);
+    CHECK(Near(Pos(model, 6).x, 0.1f, 2e-3f) && Near(Pos(model, 6).y, 0.4f, 2e-3f) && Near(Pos(model, 6).z, 0.3f, 2e-3f));
+    CHECK(Near(IkWeight(run, look), 1.f));
+    // 目標がエンティティ: その位置 (ずれはそのエンティティの向きで)
+    ik.chains[0].goal = IkGoal::Entity;
+    ik.chains[0].target.id = 7;
+    ik.chains[0].offset = {0, 0.1f, 0};
+    world.entity = [](const EntityRef& t, Vec3 offset) -> std::optional<Vec3> {
+        if (t.id != 7) return std::nullopt;
+        return Vec3{10.1f + offset.x, 0.3f + offset.y, 0.2f + offset.z};
+    };
+    pose = animation3d::RestPose(m.skin->skeleton);
+    CHECK(ApplyAnimatorIk(run, ik, world, pose));
+    animation3d::ModelMatrices(m.skin->skeleton, pose, model);
+    CHECK(Near(Pos(model, 6).y, 0.4f, 2e-3f) && Near(Pos(model, 6).z, 0.2f, 2e-3f));
+}
+
+// ブレンドシェイプ: クリップの重みが答えに入り、スクリプトの SetBlendShape がクリップより強い。
+RM_TEST(GameAnim_BlendShapesFromClipAndScript) {
+    game_x_3d::SkinnedModel m = TurningArm();
+    auto skin = std::make_shared<space3d::SkinData>(*m.skin);
+    skin->morphs = {"まばたき", "あ"};
+    skin->morphDefaults = {0.f, 0.f};
+    auto clips = std::make_shared<std::vector<space3d::Clip>>(*m.clips);
+    (*clips)[0].morphs = {{"あ", {0.4f}}};
+    Animator a;
+    AnimatorRun run;
+    BindModel(run, skin, clips);
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.morphs.size() == 2 && Near(run.morphs[0], 0.f) && Near(run.morphs[1], 0.4f));
+    SetBlendShape(run, "まばたき", 1.f);
+    SetBlendShape(run, "あ", 0.f);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(Near(run.morphs[0], 1.f) && Near(run.morphs[1], 0.f));
+    CHECK(Near(BlendShapeOf(run, "まばたき"), 1.f) && Near(BlendShapeOf(run, "無い"), 0.f));
+    SetBlendShape(run, "あ", -1.f);  // 外す: クリップの値
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(Near(run.morphs[1], 0.4f));
+}
+
+// 揺れる骨 (AnimatorSprings.h): 部品の鎖とモデルの VRM の設定から鎖を作り、姿勢を揺らす。部品が変わったら作り直す。
+RM_TEST(GameAnim_SpringBonesFromComponentAndModel) {
+    const game_x_3d::SkinnedModel m = Legs();
+    auto skin = std::make_shared<space3d::SkinData>(*m.skin);
+    // モデルの設定: Hips → RThigh → RKnee の並び (2 つ目から動く)
+    space3d::SpringChainSetting ch;
+    ch.joints = {{"RThigh", 1, 0.4f, 0, 0.02f, {0, -1, 0}}, {"RKnee", 1, 0.4f, 0, 0.02f, {0, -1, 0}}};
+    skin->springs = {ch};
+    AnimatorRun run;
+    BindModel(run, skin, m.clips);
+    SpringBones sb;
+    SpringChain mine;
+    mine.bone = "LThigh";  // 左の腿の下 (膝・足) を揺らす
+    sb.chains = {mine};
+    animation3d::Pose pose = animation3d::RestPose(skin->skeleton);
+    ApplyAnimatorSprings(run, sb, space3d::Mat4{}, 1.f / 60.f, pose);
+    CHECK(run.springs.joints.size() == 3);  // LKnee・LFoot (部品) と RKnee (モデル)
+    // モデルの設定を使わない: 部品の鎖だけ
+    sb.useModel = false;
+    ApplyAnimatorSprings(run, sb, space3d::Mat4{}, 1.f / 60.f, pose);
+    CHECK(run.springs.joints.size() == 2);
+    // 重力で垂れる (エンティティが横へ動くと、足は遅れてついて行く)
+    sb.chains[0].gravity = 0;
+    sb.chains[0].stiffness = 0;
+    space3d::Transform at;
+    for (int i = 0; i < 10; ++i) {
+        at.position.x = 0.05f * static_cast<float>(i);
+        pose = animation3d::RestPose(skin->skeleton);
+        ApplyAnimatorSprings(run, sb, space3d::LocalMatrix(at), 1.f / 60.f, pose);
+    }
+    std::vector<space3d::Mat4> model;
+    animation3d::ModelMatrices(skin->skeleton, pose, model);
+    CHECK(Pos(model, 3).x < -0.1f - 0.01f);  // (休みの姿勢なら -0.1: 左の足首は遅れて後ろ)
+    // ResetSprings: 次で始め直す (休みの形)
+    ResetSprings(run);
+    pose = animation3d::RestPose(skin->skeleton);
+    ApplyAnimatorSprings(run, sb, space3d::LocalMatrix(at), 0.f, pose);
+    animation3d::ModelMatrices(skin->skeleton, pose, model);
+    CHECK(Near(Pos(model, 3).x, -0.1f, 1e-3f));
+}
+
+// 間引いたフレーム・見えない物 (段階 7): 姿勢は前のまま (版も同じ) だが、時刻・イベント・ルートモーションは進む。
+RM_TEST(GameAnim_SkippedPoseStillAdvances) {
+    const game_x_3d::SkinnedModel m = WalkingBody();
+    auto clips = std::make_shared<std::vector<space3d::Clip>>(*m.clips);
+    (*clips)[0].events = {{0.3f, "Step", 0, ""}};
+    Animator a;
+    a.clip = "Walk";
+    AnimatorRun run;
+    BindModel(run, m.skin, clips);
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    const uint64_t v = run.version;
+    const auto bones = run.bones;
+    run.skipPose = true;
+    fired.clear();
+    StepAnimator(run, a, 0.3f, fired, &NextForTest);  // 0.1 → 0.4: Step を通る
+    CHECK(run.version == v && run.bones.size() == bones.size() && !run.moving && run.skippedPoses == 1);
+    CHECK(fired.size() == 1 && Near(run.player.Time(), 0.4f) && Near(run.root.move.z, 0.3f, 1e-3f));
+    run.skipPose = false;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.version != v);
+}
+
+// 間引いたフレームに頼んだ変更 (止めている間の SetBlendShape) は捨てず、次に作るフレームで姿勢に出る。
+// 揺れる骨・IK のならしの秒数 (poseDt) は、間引いたフレームの分も足す (遅く揺れない)。
+RM_TEST(GameAnim_SkippedPoseKeepsChangesAndTime) {
+    const game_x_3d::SkinnedModel m = WalkingBody();
+    Animator a;
+    a.clip = "Walk";
+    a.playOnStart = false;  // (止まっている: 時刻では作り直さない)
+    AnimatorRun run;
+    BindModel(run, m.skin, m.clips);
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    const uint64_t v = run.version;
+    CHECK(v != 0 && run.paused);
+    run.skipPose = true;
+    SetBlendShape(run, "Smile", 1.f);
+    StepAnimator(run, a, 0.2f, fired, &NextForTest);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.version == v && run.skippedPoses == 2);
+    run.skipPose = false;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(run.version != v);                      // (前は dirty を間引きで使ってしまい、古い姿勢のままだった)
+    CHECK(Near(run.poseDt, 0.4f) && run.skippedDt == 0.f);
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    CHECK(Near(run.poseDt, 0.1f));
+}
+
+// 1 本と作業の列で、骨の行列もイベントも同じ。
+RM_TEST(GameAnim_ParallelPosesMatchSerial) {
+    const game_x_3d::SkinnedModel m = WalkingBody();
+    constexpr size_t kCount = 48;
+    std::vector<Animator> as(kCount);
+    std::vector<AnimatorRun> serial(kCount), parallel(kCount);
+    for (size_t i = 0; i < kCount; ++i) {
+        as[i].clip = i % 2 ? "Walk" : "Still";
+        as[i].speed = 0.5f + static_cast<float>(i) * 0.05f;
+        BindModel(serial[i], m.skin, m.clips);
+        BindModel(parallel[i], m.skin, m.clips);
+    }
+    std::vector<std::vector<const space3d::ClipEvent*>> fs(kCount), fp(kCount);
+    for (int frame = 0; frame < 5; ++frame) {
+        for (size_t i = 0; i < kCount; ++i) StepAnimator(serial[i], as[i], 1.f / 30.f, fs[i], &space3d::NextPoseVersion);
+        SharedWorkQueue().ParallelFor(kCount, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i) StepAnimator(parallel[i], as[i], 1.f / 30.f, fp[i], &space3d::NextPoseVersion);
+        });
+    }
+    bool same = true;
+    for (size_t i = 0; i < kCount; ++i) {
+        same = same && serial[i].bones.size() == parallel[i].bones.size() && fs[i].size() == fp[i].size();
+        for (size_t k = 0; same && k < serial[i].bones.size(); ++k) {
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 4; ++c) same = same && serial[i].bones[k].row[r][c] == parallel[i].bones[k].row[r][c];
+            }
+        }
+    }
+    CHECK(same);
 }

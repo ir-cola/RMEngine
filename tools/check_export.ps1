@@ -11,7 +11,10 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
 if (-not (Test-Path $engine)) { Write-Host "check_export: エンジンがありません (先に tools\build.ps1): $engine"; exit 2 }
-$work = Join-Path $env:TEMP 'rm_export_check'
+# (作業フォルダの名前にこのリポジトリの場所の印を付ける: worktree を並べて同時に走らせても、互いのフォルダを消さない。
+# 印は場所で決まるので、走らせるたびに増えない - tests/Test.h の rmtest::TempPath と同じ考え)
+$mark = ([BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))) -replace '-', '').Substring(0, 8).ToLowerInvariant()
+$work = Join-Path $env:TEMP "rm_export_check_$mark"
 $log = Join-Path $env:LOCALAPPDATA 'RM_Engine\Logs\editor.log'
 
 # 作者のプラグイン id: 検査するテンプレート
@@ -19,9 +22,28 @@ $templates = @(
     @('rm_engine', 'game_production', 'game'),
     @('rm_engine', 'game_x_2d', 'game_2d'),
     @('rm_engine', 'game_x_3d', 'game_3d'),
-    @('rm_engine', 'physics', 'physics_3d')
+    @('rm_engine', 'physics', 'physics_3d'),
+    @('rm_engine', 'game_x_navigation', 'nav_3d'),
+    @('rm_engine', 'game_x_navigation', 'nav_2d'),
+    @('rm_engine', 'game_x_terrain', 'terrain_3d')
 )
 $failed = 0
+# 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
+# 返さずに永久に待った (2026-12-04)。上限を超えたら止めて、終了コード -1 (= NG) にする。
+function Wait-Limited {
+    param([Parameter(ValueFromPipeline = $true)]$Process, [int]$Seconds)
+    process {
+        $code = -1
+        if ($Process.WaitForExit($Seconds * 1000)) {
+            $code = $Process.ExitCode
+        } else {
+            Write-Host "NG  $Seconds 秒で終わらなかったので止めました: $($Process.StartInfo.FileName)"
+            try { $Process.Kill() } catch { }
+            [void]$Process.WaitForExit(10000)
+        }
+        return [pscustomobject]@{ ExitCode = $code }
+    }
+}
 # 書いたファイルにこの PC のパス (リポジトリ、書き出し先のフォルダ、ユーザーの) があるか。UTF-8 でも
 # UTF-16 でも調べる。あればそのパス、なければ $null。
 function Find-PcPath([string]$file, [string]$dir) {
@@ -37,7 +59,7 @@ function Find-PcPath([string]$file, [string]$dir) {
 foreach ($t in $templates) {
     $dir = Join-Path $work $t[2]
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export-template', $t[0], $t[1], $t[2], "`"$dir`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export-template', $t[0], $t[1], $t[2], "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
     if ($p.ExitCode -ne 0) {
         Write-Host "NG  $($t[2]): 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
@@ -51,7 +73,9 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
-    if ($t[2] -eq 'physics_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
+    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
     $licenses = if (Test-Path $licenseFile) { [IO.File]::ReadAllText($licenseFile, (New-Object System.Text.UTF8Encoding $false)) } else { '' }
     $lacking = @($needs | Where-Object { -not $licenses.Contains($_) })
@@ -59,7 +83,7 @@ foreach ($t in $templates) {
     # exe (プロジェクトの、エンジンの) にこの PC のパスがない。UTF-8 でも UTF-16 でも調べる。
     $leak = Find-PcPath $exe[0].FullName $dir
     if ($leak) { Write-Host "NG  $($t[2]): exe にこの PC のパスが残っています: $leak"; $failed++; continue }
-    $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+    $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
     if ($r.ExitCode -ne 0) {
         Write-Host "NG  $($t[2]): ゲームが --smoke で失敗しました (終了コード $($r.ExitCode))"
         Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
@@ -79,6 +103,49 @@ foreach ($t in $templates) {
         }
         $sound = '。BGM (bgm.wav) を読んで鳴らしました'
     }
+    # ナビの見本: 焼いたナビメッシュを .rmpak から読み、敵のスクリプトが道を見つけた (game.log)。
+    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -notmatch 'ナビ: ナビメッシュ「.+」を読みました' -or $gameLog -notmatch '敵: プレイヤーまでの道が見つかりました') {
+            Write-Host "NG  $($t[2]): ナビメッシュを読んで道を探していません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。焼いたナビメッシュを読み、敵が道を見つけました'
+    }
+    # 地形の見本: 焼いた地形を .rmpak から読んで、区画を描いた。地形 × 物理 (つなぎ) が自動で入り、区画 16 個の高さの格子を
+    # 物理に作った。スクリプト (TerrainWalker: RMTerrain.h・RMPhysics.h) のキャラクターが地面に立ち、光線が地面に当たった (game.log)。
+    # 塗り分け (段階 4): 焼いた地形の SPLT を読み、スクリプトの LayerAt が足元 (土の道の始まり) を「土」と答えた。層の 3 つの
+    # マテリアル (.rmterrain が名指す .rmmat と、その絵) が書き出しに入り、ゲームが絵つきで GPU に上げた。
+    # 草木 (段階 6): .rmterrain が名指す 2 つの .rmfoliage (木: OBJ のモデル・草: 板のマテリアル) が書き出しに入り、ゲームが
+    # 両方を描き、木の幹の当たり (区画ごとに 1 つ) を物理に作った (区画の高さの格子 16 個 + 木のある区画の数)。
+    # ナビ (段階 8): 地形と木の幹を焼いたナビメッシュを読み、敵 (TerrainChaser) がキャラクターまでの道を見つけた。
+    if ($t[2] -eq 'terrain_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch '地形「.+」を読みました') { $lacks += '地形を読んでいません' }
+        $statics = [regex]::Match($gameLog, '物理: ほかのプラグインの動かない形を (\d+) 個作りました')
+        if (-not $statics.Success -or [int]$statics.Groups[1].Value -le 16) { $lacks += "地形の区画の当たり (16 個) と木の幹の当たりを物理に作っていません ($($statics.Groups[1].Value) 個)" }
+        if ($gameLog -notmatch '草木の種類「.+」を描きます \(木・モデル\)') { $lacks += '草木の木 (モデル) を描いていません' }
+        if ($gameLog -notmatch '草木の種類「.+」を描きます \(草・板\)') { $lacks += '草木の草 (板) を描いていません' }
+        if ($gameLog -notmatch '地形: 足元の地面の高さは .+ m です') { $lacks += 'スクリプトが地面の高さ (RMTerrain.h) を聞けていません' }
+        if ($gameLog -notmatch '地形: キャラクターが地面に立ちました') { $lacks += 'キャラクターが地形に立っていません' }
+        if ($gameLog -notmatch '地形: 光線が地面に当たりました') { $lacks += '光線 (rm::Physics::Raycast) が地形に当たっていません' }
+        if ($gameLog -notmatch '地形: 足元の層は「土」です') { $lacks += 'スクリプトの LayerAt (RMTerrain.h) が足元の層を「土」と答えていません (焼いた地形の塗り分け SPLT)' }
+        # ナビ (段階 8): 地形と木の幹を焼いたナビメッシュを読み、敵がキャラクターまでの道を見つけた。
+        if ($gameLog -notmatch 'ナビ: ナビメッシュ「.+」を読みました') { $lacks += '地形のナビメッシュを読んでいません' }
+        if ($gameLog -notmatch '敵: プレイヤーまでの道が見つかりました') { $lacks += '敵が地形の上でキャラクターまでの道を見つけていません' }
+        $layerMaterials = ([regex]::Matches($gameLog, 'マテリアルを GPU に上げました: 7a3e5c1d9b2f4e6a8c0d1e2f3a4b5c6[123] \(絵 1\)')).Count
+        if ($layerMaterials -lt 3) { $lacks += "地形の層のマテリアル 3 つ (絵つき) を読んでいません ($layerMaterials 個)" }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = "。焼いた地形 (塗り分けた 3 つの層と草木の木・草) を読んで描き、物理の当たり (区画 16 個 + 木の幹 $([int]$statics.Groups[1].Value - 16) 区画) の上にキャラクターが立ち、足元の層は「土」でした。地形のナビメッシュの上で敵がキャラクターまでの道を見つけました"
+    }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
     Write-Host "OK  $($t[2]): $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB) を書き出し、--smoke で起動して閉じました$sound"
@@ -89,7 +156,7 @@ foreach ($t in $templates) {
 # (Scripts.dll を読んで走らせた)。
 $dir = Join-Path $work 'game_scripts'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_scripts: プロジェクトを作れませんでした。$log を見てください"
@@ -109,7 +176,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
     [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_scripts: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
@@ -125,7 +192,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         Write-Host 'NG  game_scripts: .pdb が入っています'
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $ticked = [regex]::Match($gameLog, '「Player」: (\d+) コマ動きました')
         if ($r.ExitCode -ne 0 -or -not $gameLog.Contains('「Player」を矢印キー・WASD・ゲームパッドで動かせます') -or -not $ticked.Success -or [int]$ticked.Groups[1].Value -lt 1) {
@@ -145,7 +212,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # (本物のスクリプトの DLL・%LOCALAPPDATA%\<exe>\Saves のファイル・書き出したゲームの切り替え)。
 $dir = Join-Path $work 'game_world_save'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_world_save: プロジェクトを作れませんでした。$log を見てください"
@@ -175,7 +242,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
     [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
         Write-Host "NG  game_world_save: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
@@ -184,7 +251,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         # (このゲームのセーブの置き場所。前の検査の残りを消してから走らせ、終わったら消す)
         $save = Join-Path $env:LOCALAPPDATA "$($exe[0].BaseName)\Saves\save_check.json"
         Remove-Item $save -ErrorAction SilentlyContinue
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $wroteWorld = (Test-Path $save) -and ([IO.File]::ReadAllText($save, $utf8) -match '"world"')
         Remove-Item $save -ErrorAction SilentlyContinue
@@ -205,7 +272,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # モデルとして GPU に載せなければならず (game.log)、箱を描いてはいけない。
 $dir = Join-Path $work 'game_model'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_model: プロジェクトを作れませんでした。$log を見てください"
@@ -227,13 +294,13 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $scene.nextId = $id + 1
     [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_model: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $up = [regex]::Match($gameLog, "モデルを GPU に上げました: $guid \(三角形 (\d+)・材質 (\d+)・絵 (\d+)\)")
         if ($r.ExitCode -ne 0 -or -not $up.Success -or [int]$up.Groups[1].Value -lt 1 -or [int]$up.Groups[3].Value -lt 1 -or $gameLog.Contains('箱で描きます')) {
@@ -254,7 +321,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # 上げ、アニメーターが時間でクリップを流して骨の行列を計算しなければならない (game.log)。
 $dir = Join-Path $work 'game_anim'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_anim: プロジェクトを作れませんでした。$log を見てください"
@@ -265,7 +332,8 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     New-Item -ItemType Directory -Force $models | Out-Null
     Copy-Item (Join-Path $root 'docs\samples\models\skinned_arm.gltf') $models
     $guid = [Guid]::NewGuid().ToString('N')
-    [IO.File]::WriteAllText((Join-Path $models 'skinned_arm.gltf.meta'), "{`"guid`": `"$guid`", `"name`": `"skinned_arm.gltf`"}", $utf8)
+    # (クリップ Walk はルートモーションを使う: .meta の "clips" の "root"。焼くと .rmmesh の ROOT に入る)
+    [IO.File]::WriteAllText((Join-Path $models 'skinned_arm.gltf.meta'), "{`"guid`": `"$guid`", `"name`": `"skinned_arm.gltf`", `"import`": {`"clips`": {`"Walk`": {`"root`": {`"enabled`": true}}}}}", $utf8)
     $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Main.rmscene'
     $scene = [IO.File]::ReadAllText($sceneFile, $utf8) | ConvertFrom-Json
     $id = [int]$scene.nextId
@@ -273,8 +341,13 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         [ordered]@{ type = 'rm::space3d::Transform'; data = [ordered]@{ position = @(0, 0, 0) } },
         [ordered]@{ type = 'rm::game_x_3d::MeshRenderer'; data = [ordered]@{ model = $guid } },
         [ordered]@{ type = 'rm::game_x_animation::Animator'; data = [ordered]@{ clip = 'Wave' } }) }
-    $scene.entities = @($scene.entities) + @($arm)
-    $scene.nextId = $id + 1
+    # 歩く物: クリップ Walk のルートモーションで Transform が前へ動く (docs/ANIMATION.md 7-1)。
+    $walker = [ordered]@{ id = $id + 1; parent = 0; name = 'Walker'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space3d::Transform'; data = [ordered]@{ position = @(3, 0, 0) } },
+        [ordered]@{ type = 'rm::game_x_3d::MeshRenderer'; data = [ordered]@{ model = $guid } },
+        [ordered]@{ type = 'rm::game_x_animation::Animator'; data = [ordered]@{ clip = 'Walk' } }) }
+    $scene.entities = @($scene.entities) + @($arm) + @($walker)
+    $scene.nextId = $id + 2
     [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
     # (エディターでアニメーターを使うプロジェクトは、使うプラグインを .rmpf に記録する。書き出しの確かめは記録された
     # プラグインを入れてから書き出す)
@@ -282,22 +355,23 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $project.plugins = @($project.plugins) + @([ordered]@{ author = 'rm_engine'; name = 'game_x_animation' })
     [IO.File]::WriteAllText($rmpf, ($project | ConvertTo-Json -Depth 30), $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_anim: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $skinned = [regex]::Match($gameLog, "骨のあるモデルです: $guid \(骨 (\d+) 本・クリップ (\d+) 個\)")
         $moved = [regex]::Match($gameLog, 'アニメーター: 「Arm」がクリップ「Wave」で骨 (\d+) 本を動かしました \(([\d.]+) 秒\)')
-        if ($r.ExitCode -ne 0 -or -not $skinned.Success -or -not $moved.Success -or [int]$moved.Groups[1].Value -lt 1 -or $gameLog.Contains('箱で描きます')) {
+        $walked = [regex]::Match($gameLog, 'アニメーター: 「Walker」をルートモーションで ([\d.]+) m 動かしました')
+        if ($r.ExitCode -ne 0 -or -not $skinned.Success -or -not $moved.Success -or [int]$moved.Groups[1].Value -lt 1 -or -not $walked.Success -or $gameLog.Contains('箱で描きます')) {
             Write-Host "NG  game_anim: アニメーターが骨を動かしていません (終了コード $($r.ExitCode))"
             $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
             $failed++
         } else {
-            Write-Host "OK  game_anim: 骨のあるモデル (骨 $($skinned.Groups[1].Value) 本・クリップ $($skinned.Groups[2].Value) 個) を上げ、アニメーターがクリップ Wave で骨 $($moved.Groups[1].Value) 本を動かしました ($($moved.Groups[2].Value) 秒)"
+            Write-Host "OK  game_anim: 骨のあるモデル (骨 $($skinned.Groups[1].Value) 本・クリップ $($skinned.Groups[2].Value) 個) を上げ、アニメーターがクリップ Wave で骨 $($moved.Groups[1].Value) 本を動かしました ($($moved.Groups[2].Value) 秒)。Walker はルートモーションで $($walked.Groups[1].Value) m 進みました"
         }
     }
 }
@@ -307,7 +381,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # それを読んで、絵つきで GPU に載せなければならない (game.log)。
 $dir = Join-Path $work 'game_material'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_material: プロジェクトを作れませんでした。$log を見てください"
@@ -334,13 +408,13 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $scene.nextId = $id + 1
     [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_material: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $up = [regex]::Match($gameLog, "マテリアルを GPU に上げました: $matGuid \(絵 (\d+)\)")
         if ($r.ExitCode -ne 0 -or -not $up.Success -or [int]$up.Groups[1].Value -lt 1 -or $gameLog.Contains('マテリアルを読めない') -or $gameLog.Contains('マテリアルの絵を')) {
@@ -360,7 +434,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # 大きさも知っている。
 $dir = Join-Path $work 'game_sprite'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'game_2d', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'game_2d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_sprite: プロジェクトを作れませんでした。$log を見てください"
@@ -382,13 +456,13 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $scene.nextId = $id + 1
     [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_sprite: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $read = [regex]::Match($gameLog, "画像を読みました: $guid \((\d+) x (\d+)・くっきり・(\d+) x (\d+) に縮めて\)")
         $fits = $read.Success -and [int]$read.Groups[1].Value -gt 64 -and [Math]::Max([int]$read.Groups[3].Value, [int]$read.Groups[4].Value) -le 64
@@ -404,12 +478,177 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# 2D のコマ送り (docs/ANIMATION.md 7-4): コマのクリップ集 (.rmframes) と状態とルール (.rmanim) を持つスプライトの
+# アニメーター。画像はクリップ集だけが指す (書き出しが中の参照をたどって入れる)。
+$dir = Join-Path $work 'game_anim2d'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'game_2d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_anim2d: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $anims = Join-Path $dir 'Project\Assets\Animations'
+    New-Item -ItemType Directory -Force $anims | Out-Null
+    Copy-Item (Join-Path $root 'docs\samples\models\house_walls.png') (Join-Path $anims 'sheet.png')
+    $image = [Guid]::NewGuid().ToString('N')
+    $frames = [Guid]::NewGuid().ToString('N')
+    $rules = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $anims 'sheet.png.meta'), "{`"guid`": `"$image`", `"name`": `"sheet.png`"}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmframes'), "{`"kind`": `"rm_engine.frame_clips`", `"image`": `"$image`", `"columns`": 4, `"rows`": 2, `"clips`": [{`"name`": `"idle`", `"frames`": [0]}, {`"name`": `"walk`", `"frames`": [2, 3, 4, 5], `"framesPerSecond`": 30}]}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmframes.meta'), "{`"guid`": `"$frames`", `"name`": `"hero.rmframes`"}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmanim'), '{"kind": "rm_engine.animator_rules", "states": [{"name": "Move", "clip": "walk"}]}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $anims 'hero.rmanim.meta'), "{`"guid`": `"$rules`", `"name`": `"hero.rmanim`"}", $utf8)
+    $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Main.rmscene'
+    $scene = [IO.File]::ReadAllText($sceneFile, $utf8) | ConvertFrom-Json
+    $id = [int]$scene.nextId
+    $hero = [ordered]@{ id = $id; parent = 0; name = 'Hero'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(0, 0) } },
+        [ordered]@{ type = 'rm::game_x_2d::Sprite'; data = [ordered]@{} },
+        [ordered]@{ type = 'rm::game_x_animation2d::SpriteAnimator'; data = [ordered]@{ rules = $rules; clips = $frames } }) }
+    $scene.entities = @($scene.entities) + @($hero)
+    $scene.nextId = $id + 1
+    [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
+    $project = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $project.plugins = @($project.plugins) + @([ordered]@{ author = 'rm_engine'; name = 'game_x_animation2d' })
+    [IO.File]::WriteAllText($rmpf, ($project | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  game_anim2d: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $moved = [regex]::Match($gameLog, 'スプライトのアニメーター: 「Hero」がクリップ「walk」のコマ (\d+) を見せました \(([\d.]+) 秒\)')
+        $image2 = $gameLog -match "画像を読みました: $image"
+        if ($r.ExitCode -ne 0 -or -not $moved.Success -or -not $image2) {
+            Write-Host "NG  game_anim2d: コマ送りが動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_anim2d: .rmframes と .rmanim を読み、状態 Move のクリップ walk のコマ $($moved.Groups[1].Value) を見せました ($($moved.Groups[2].Value) 秒)"
+        }
+    }
+}
+
+# タイルマップ (docs/TILEMAP.md 段階 1): 2D のゲームに、見本のタイルセット (docs/samples/tiles) と、グリッドと
+# 塗った層を置いて書き出す。.rmtileset はシーンが名指すアセットとして入り、その中の画像も (CollectAssets が
+# アセットの中の ID をたどる) 焼いて入る。ゲームは層を描くときにタイルセットとその画像を読む (game.log)。
+$dir = Join-Path $work 'game_tilemap'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'game_2d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_tilemap: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    # プロジェクトが使うプラグインに「タイルマップ」を記録する (書き出しが入れる。つなぎ「ゲーム制作 × タイルマップ」も一緒に)。
+    $proj = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $proj.plugins = @($proj.plugins) + @([ordered]@{ author = 'rm_engine'; name = 'tilemap' }, [ordered]@{ author = 'rm_engine'; name = 'physics' },
+        [ordered]@{ author = 'rm_engine'; name = 'navigation' }, [ordered]@{ author = 'rm_engine'; name = 'game_x_navigation' })
+    [IO.File]::WriteAllText($rmpf, ($proj | ConvertTo-Json -Depth 20), $utf8)
+    $tiles = Join-Path $dir 'Project\Assets\Tiles'
+    New-Item -ItemType Directory -Force $tiles | Out-Null
+    Copy-Item (Join-Path $root 'docs\samples\tiles\sample_tiles_16px.png') $tiles
+    $imageGuid = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $tiles 'sample_tiles_16px.png.meta'), "{`"guid`": `"$imageGuid`", `"name`": `"sample_tiles_16px.png`", `"import`": {`"sharp`": true}}", $utf8)
+    $setGuid = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $tiles 'Ground.rmtileset'), "{`"kind`": `"rm_engine.tileset`", `"format`": 1, `"sources`": [{`"id`": 1, `"name`": `"見本`", `"image`": `"$imageGuid`", `"tileWidth`": 16, `"tileHeight`": 16}], `"tiles`": [{`"source`": 1, `"column`": 0, `"row`": 0, `"shape`": `"Full`"}]}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $tiles 'Ground.rmtileset.meta'), "{`"guid`": `"$setGuid`", `"name`": `"Ground.rmtileset`"}", $utf8)
+    $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Main.rmscene'
+    $scene = [IO.File]::ReadAllText($sceneFile, $utf8) | ConvertFrom-Json
+    $id = [int]$scene.nextId
+    # 区画 (0, 0) の下の 2 行: 草 (絵の元 1 の 0 列 0 行 = 65536) と土 (1 列 = 65537)。区画 (-1, 0) にも草を 1 行。
+    $grid = [ordered]@{ id = $id; parent = 0; name = 'Tilemap'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-8, -4) } },
+        [ordered]@{ type = 'rm::game_x_tilemap::TileGrid'; data = [ordered]@{ cellSize = @(1, 1); externalData = $true } }) }
+    $layer = [ordered]@{ id = $id + 1; parent = $id; name = 'Ground'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{} },
+        [ordered]@{ type = 'rm::game_x_tilemap::TileLayer'; data = [ordered]@{ tileset = $setGuid; chunk = 32; chunks = @(
+            [ordered]@{ x = -1; y = 0; cells = '65536*32,0*992' },
+            [ordered]@{ x = 0; y = 0; cells = '65537*32,65536*32,0*960' }) } }) }
+    # 段階 2: 草 (0 列 0 行) は当たりの形「全部」。その上に落ちる箱 (物理): 区画の当たりが物理の動かない形になる。
+    $box = [ordered]@{ id = $id + 2; parent = 0; name = 'Crate'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-3, 0) } },
+        [ordered]@{ type = 'rm::physics::Collider2D'; data = [ordered]@{} },
+        [ordered]@{ type = 'rm::physics::Rigidbody'; data = [ordered]@{} }) }
+    # ナビ 段階 5: マス目の動く者 (タイルマップ × ナビがタイルからマス目を作る)。
+    $walker = [ordered]@{ id = $id + 3; parent = 0; name = 'Walker'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space2d::Transform2D'; data = [ordered]@{ position = @(-7.5, -3.5) } },
+        [ordered]@{ type = 'rm::game_x_navigation::NavGridAgent'; data = [ordered]@{} }) }
+    $scene.entities = @($scene.entities) + @($grid, $layer, $box, $walker)
+    $scene.nextId = $id + 4
+    [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  game_tilemap: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        # 当たりは物理の固定の刻みで作る (--smoke はゲームの時間を 0.1 秒は進めるので刻みは来る)。
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $collided = $gameLog -match '物理: ほかのプラグインの動かない形を 2 個作りました'
+        $readSet = $gameLog -match "タイルの層: タイルセット \($setGuid\) を読みました \(絵の元 1 枚\)"
+        $readImage = $gameLog -match "画像を読みました: $imageGuid \(64 x 48・くっきり"
+        $gridRead = $gameLog -match 'ナビ: マス目を読みました \(1 個'
+        # 段階 6: 区画は SceneData のファイルに出て .rmpak に入り、ゲームはまわりの区画だけを読む。
+        $streamed = $gameLog -match 'タイル: 外のファイルから区画を 2 個読みました'
+        if ($r.ExitCode -ne 0 -or -not $readSet -or -not $readImage -or -not $collided -or -not $gridRead -or -not $streamed) {
+            Write-Host "NG  game_tilemap: タイルの層のタイルセット・画像・当たり・ナビのマス目・外の区画を読めていません (終了コード $($r.ExitCode)・タイルセット $readSet・画像 $readImage・当たり $collided・マス目 $gridRead・区画 $streamed)"
+            $gameLog -split "`n" | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            $size = [Math]::Round($exe[0].Length / 1KB)
+            $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB)
+            Write-Host "OK  game_tilemap: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。タイルの層がタイルセットとその画像 (64 x 48) を読み、外のファイルに出した 2 つの区画を読んで当たりが物理の動かない形になり、ナビのマス目ができました"
+        }
+    }
+}
+
+# テンプレート「タイルマップの見本 (2D)」: スクリプト (Hero2D: RMTilemap.h) がビルドでき、タイルと仕掛けと
+# 2D のキャラクターのあるゲームが書き出して起動する。
+$dir = Join-Path $work 'game_tilemap_sample'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_tilemap', 'tilemap_2d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_tilemap_sample: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  game_tilemap_sample: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $ok = $r.ExitCode -eq 0 -and $gameLog -match 'タイルの層: タイルセット \(e63d40bf91c55e7ab203142536475869\) を読みました \(絵の元 2 枚\)' -and
+              $gameLog -match '物理: ほかのプラグインの動かない形を' -and -not ($gameLog -match '使えない|読めません|落ちました')
+        if (-not $ok) {
+            Write-Host "NG  game_tilemap_sample: タイルや仕掛けが動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_tilemap_sample: 見本のテンプレートを書き出し、タイルと当たり (仕掛け) とスクリプトのゲームが起動しました"
+        }
+    }
+}
+
 # シーンが 2 つ (テンプレート 「シーンを切り替える見本」: Title -> Stage、スクリプトの GoToScene):
 # どちらも入り、ゲームは最初のシーンで始まり、書き出したゲームでスクリプトの Game::LoadScene が
 # 切り替える (「自動で切り替える (秒)」 をここで決めるので、--smoke はキーなしで切り替わる)。
 $dir = Join-Path $work 'game_scenes'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'scenes_2d', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_2d', 'scenes_2d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_scenes: プロジェクトを作れませんでした。$log を見てください"
@@ -420,13 +659,13 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $text = [IO.File]::ReadAllText($sceneFile, $utf8) -replace '"after": 0', '"after": 0.000001'
     [IO.File]::WriteAllText($sceneFile, $text, $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_scenes: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 2 個。最初のシーン: Title') -and $gameLog.Contains('シーンを切り替えました: Title → Stage') -and
               $gameLog.Contains('シーン「Title」を出ます') -and $gameLog.Contains('シーン「Stage」(2 / 2)')
@@ -446,7 +685,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # 決める: --smoke はキーを押さないので、スクリプトが自分の OnClick を呼ぶ)。
 $dir = Join-Path $work 'game_ui'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_ui', 'ui_sample', "`"$dir`"") -Wait -PassThru
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_ui', 'ui_sample', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
 $rmpf = Join-Path $dir 'Project\Project.rmpf'
 if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     Write-Host "NG  game_ui: プロジェクトを作れませんでした。$log を見てください"
@@ -457,13 +696,13 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $text = [IO.File]::ReadAllText($sceneFile, $utf8) -replace '"after": 0', '"after": 0.000001'
     [IO.File]::WriteAllText($sceneFile, $text, $utf8)
     $game = Join-Path $dir 'Game'
-    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -Wait -PassThru
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
         Write-Host "NG  game_ui: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
         $failed++
     } else {
-        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -Wait -PassThru
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         # 入力の部品 (入力欄・スライダー・トグル・スクロール) も読めて、スクリプトの rm::UI がその値を読める (見本の ControlValue)。
         $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 2 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and

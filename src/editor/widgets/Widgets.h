@@ -59,6 +59,13 @@ struct OrnamentInfo {
     void (*window)(ui::Context& c, const ui::Rect& window, bool floating);
     // パネル自身の地 (夏: 砂の粒)。パネルを塗った後、ウィンドウの絵より先に描く (絵が上になる)。null でもよい。
     void (*panel)(ui::Context& c, const ui::Rect& r, float corner);
+    // パネルとバーの上にもう一度描く絵 (null: `window` を r で切り取って描く)。動く絵 (MovingBackdrop.h) は
+    // ここで、同じフレームの絵を r に弱く足す (2026-11-26)。
+    void (*surface)(ui::Context& c, const ui::Rect& r, float corner, bool floating) = nullptr;
+    // マウスを乗せた物・選んだ物の枠を光らせる (null: ふつうの見た目)。ボタン・メニューの項目・行・タブ・カードが、
+    // 乗せている間と選んでいる間に呼ぶ。描いたときは、その物のアクセントの印 (行の棒・タブの下線・カードの枠) は
+    // 描かない (2026-11-26: ゲーミングの虹)。
+    void (*glow)(ui::Context& c, const ui::Rect& r, float corner) = nullptr;
 };
 inline constexpr char kOrnamentPoint[] = "core.theme_ornament";
 // フレームの最初、ウィンドウをクリアした後: 背景にテーマの絵を描く。
@@ -66,6 +73,14 @@ void DrawBackdrop(ui::Context& c, bool floating);
 // 塗ったばかりの面にもう一度絵を描く (DrawPanelFrame / DrawBar がやる)。`r` に切り取る。
 // (`panelThings`) 先にパックのパネル用の地 (夏: 砂の粒) も描く - バーには描かない。
 void DrawBackdropOn(ui::Context& c, const ui::Rect& r, float corner = 0, bool panelThings = true);
+// 箱を描かない間のボタン (メニューの項目・薄いボタン・絵だけのボタン・選んでいないタブ) の場所: テーマの絵はそこには描かない (2026-11-26: 文字の後ろの絵で
+// ボタンが見づらかった)。ボタンを描く関数が毎フレーム呼ぶ。絵を描くのはボタンより先なので、前のフレームの場所を使う。
+void KeepOrnamentOff(ui::Context& c, const ui::Rect& r);
+// テーマの絵の上に直に置く文字 (Hub の見出し・説明など、箱の無い所): 文字のある所だけに半透明の板を敷いて
+// 読めるようにする (絵は板の周りに見えたまま)。テーマの絵が無いときは、ふつうの文字と同じ。箱の上の文字には使わない。
+void PlateText(ui::Context& c, const ui::Rect& r, std::wstring_view text, const ui::TextStyle& ts);
+// 今のテーマが光る枠 (OrnamentInfo::glow) を持っていれば `r` に描いて true。
+bool DrawThemeGlow(ui::Context& c, const ui::Rect& r, float corner);
 
 // ウィンドウの枠の帯 (メニューバー、ステータスバー、サイドバー): 穏やかなグラデーション、枠なし。
 void DrawBar(ui::Context& c, const ui::Rect& r, ui::Color base);
@@ -91,6 +106,13 @@ enum class Icon {
     BoneMoveX, BoneMoveY, BoneMoveZ, BoneRotateX, BoneRotateY, BoneRotateZ,
     // 線で描く印 (絵が無い): 描く道具 - 筆・消しゴム・ペン (点をつないで囲む)。気候のタブの地図の左の列
     Brush, Eraser, Pen,
+    // 経路を試す (ナビのタブの地図の左の列): 2 つの点と、その間を曲がって結ぶ線。
+    Route,
+    // タイルの道具 (2D のシーンビューの帯): 四角で塗る (角に点のある四角)・スポイト (マスのタイルを取る)・
+    // 塗りつぶし (傾けたバケツとしずく)・さいころ (ランダムの筆)。
+    TileRect, Picker, Fill, Dice,
+    // 虫 (デバッガーをつなぐ。ゲーム制作の再生ボタンの隣)
+    Bug,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -137,10 +159,16 @@ void DrawTile(ui::Context& c, const ui::Rect& r, bool selected, bool hovered, bo
 void DragTag(ui::Context& c, std::wstring text, bool inside);
 // クリックできる行 (ImGui の Selectable)。行を描く。行の上にあるものは呼び出し側が描く。
 ui::Context::ButtonResult Selectable(ui::Context& c, std::string_view id, const ui::Rect& r, bool selected, bool flat = false);
+// テーマの見本の 1 つ分: その色と、区切りの下の方に出す短い名前 (空: 出さない)、左の区切りの線を引くか。
+struct ThemeSlice {
+    const theme::Palette* palette = nullptr;
+    std::wstring_view label;
+    bool line = true;
+};
 // 選ぶテーマ 1 つ (テーマの画面): そのテーマ自身の色で描いた小さなウィンドウと、その下に名前。
-// 選んだものはアクセントで縁取ってチェックを付ける。palette = nullptr: "PC の設定に合わせる"
-// (半分が暗く、半分が明るい)。
-ui::Context::ButtonResult ThemeCard(ui::Context& c, std::string_view id, const ui::Rect& r, const theme::Palette* palette,
+// `slices` が 2 つ以上: 見本を縦に等しく区切り、それぞれをその色で描く ("PC の設定に合わせる" は 黒｜白、
+// "季節で切り替える" は 春｜夏｜秋｜冬)。選んだものはアクセントで縁取ってチェックを付ける。
+ui::Context::ButtonResult ThemeCard(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const ThemeSlice> slices,
                                     std::wstring_view name, bool selected);
 // サイドバーのページへのリンク: 平らな行 (行の間の線は呼び出し側が描く)。クリックされたら true。
 bool NavItem(ui::Context& c, std::string_view id, const ui::Rect& r, std::wstring_view label, bool selected);
@@ -159,6 +187,32 @@ ui::Context::ButtonResult ComboBox(ui::Context& c, std::string_view id, const ui
 
 // どこまで進んだか: 沈んだ溝を、`fraction` (0..1) までアクセントで塗る。
 void ProgressBar(ui::Context& c, const ui::Rect& r, float fraction);
+
+// --- プロファイラ (デバッグの窓) --------------------------------------------------------------
+// 積み上げ棒: 1 本が 1 フレーム。`columns[i]` の値を下から順に `colors` の色で積む。`top` が上端の値、
+// `guides` は横線。`selected` の棒は縁取る。押された棒の番号 (無ければ -1) を返す。
+inline constexpr size_t kBarParts = 6;
+struct BarColumn {
+    float v[kBarParts] = {};
+};
+int StackedBars(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const BarColumn> columns,
+                std::span<const ui::Color> colors, float top, std::span<const float> guides, int selected);
+// 色の四角と名前を横に並べた凡例。使った幅を返す。
+float Legend(ui::Context& c, const ui::Rect& r, std::span<const std::pair<ui::Color, std::wstring>> items);
+// 木の表の 1 行: 字下げ (`depth`)、子があれば開閉の印、色の印 (`mark`。透明なら無し)、名前、右側の数の列
+// (`columns`、1 列の幅 `columnW`)。行を押すと true (開閉は呼び出し側)。
+bool TreeRow(ui::Context& c, std::string_view id, const ui::Rect& r, int depth, bool hasChildren, bool open, ui::Color mark,
+             std::wstring_view name, std::span<const std::wstring> columns, float columnW, bool header = false);
+// 時間の帯: `lane` の段に、`start` から `length` の箱 (0 .. total を r の横幅に)。`guides` は縦線。
+// マウスの下の箱の番号 (無ければ -1) を返す。
+struct TimeBlock {
+    float start = 0, length = 0;
+    int lane = 0;
+    ui::Color color;
+    std::wstring label;
+};
+inline constexpr float kTimeLaneH = 20;
+int Timeline(ui::Context& c, const ui::Rect& r, std::span<const TimeBlock> blocks, float total, std::span<const float> guides);
 
 // リストの事実 1 つ (デバッグパネル): 名前が左に薄く (`labelWidth`)、値が右に。
 // `lit`: 値をアクセントで (押されているボタン、オンになっているもの)。
@@ -201,6 +255,12 @@ void DrawMapLegend(ui::Context& c, const ui::Rect& r, std::wstring_view title, u
 // `hot`: 印を大きくする点 (マウスが上にある。-1: 無し)。
 void DrawMapShape(ui::Context& c, std::span<const Vec2> points, bool closed, ui::Color fill, bool selected, int hot = -1,
                   const Vec2* tail = nullptr);
+// ナビメッシュの多角形 1 つを、真上から見た地図に薄く塗る (縁は描かない: DrawMapLine で)。`color`: エリアの色。
+void DrawMapFill(ui::Context& c, std::span<const Vec2> points, ui::Color color);
+// 地図の上の道 (経路を試す): 角の点を結ぶ太い線と、始め・終わりの丸。点が 1 つなら始めの丸だけ。
+void DrawMapRoute(ui::Context& c, std::span<const Vec2> points);
+// 地図の上のナビの動く者: 体の丸 (`radius` DIP) と、進む向き (`dx`, `dy`: 画面の向き。0 なら向きなし)。
+void DrawMapAgent(ui::Context& c, float x, float y, float radius, float dx, float dy);
 // カーソルの所の値 (地図の上の小さな札)。
 void DrawMapReadout(ui::Context& c, float x, float y, std::wstring_view text);
 // 縦の区切り線 (並んだ 2 つの部分の間: アセット パネルの木と並び)。
@@ -231,6 +291,22 @@ float CheckboxCountWidth(ui::Context& c, std::wstring_view label, std::wstring_v
 // 文字、それ以外は値 (`text` がフレームの間それを持つ)。`value` が変わったら true: 数が
 // 打たれた (min .. max に収める); 数でない文字は何も変えない。
 bool NumberField(ui::Context& c, std::string_view id, const ui::Rect& r, float& value, float min, float max, std::string& text);
+// 混ぜる図 (アニメーションの 1D / 2D のブレンド): 数直線 (twoD = false) か平面の上の点と、試す印 (1D: ▼ / 2D: ＋)。
+// 点も印もドラッグで動かせる。点の丸は重み (0..1) が大きいほどアクセントの色で大きい。範囲は点と印が入るように
+// 自分で決める (少し余白)。点を動かしている間は `result.dragged` にその番号と新しい場所、印を動かしたら `markerMoved`。
+struct PlotPoint {
+    Vec2 at;                 // (1D: x だけ)
+    std::wstring_view label;
+    float weight = 0;        // 今の重み (0..1)
+};
+struct PlotResult {
+    int dragged = -1;        // 動かしている点 (-1: 無し)
+    Vec2 to{};               // その新しい場所
+    bool released = false;   // 点を離した (編集の終わり)
+    bool markerMoved = false;
+};
+PlotResult BlendPlot(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const PlotPoint> points, bool twoD, Vec2& marker,
+                     bool markerEditable = true);
 // 中のものを選ぶためにドラッグして作る四角 (シーンビュー): 薄いアクセントと、その縁。
 void DrawSelectionBand(ui::Context& c, const ui::Rect& r);
 // 携帯電話のようなスイッチ: 長い丸い溝と、オンのときに右へ滑る丸いつまみ (溝はアクセントの色に
@@ -241,6 +317,62 @@ bool Switch(ui::Context& c, std::string_view id, float x, float y, bool& on, std
             std::wstring_view onLabel = {});
 float SwitchWidth(ui::Context& c, std::wstring_view offLabel = {}, std::wstring_view onLabel = {});
 inline constexpr float kSwitchH = 22.f;
+
+// タイルの格子 (パネル「タイル」のパレットとタイルセット): 画像 `bitmap` を `r` いっぱいに描き (`crisp`:
+// 最近傍で拡大。ドット絵)、切ったセルの線と、選んだ四角を重ねる。セルの場所はピクセルで (`r` は画像全体を
+// `zoom` 倍したもの)。クリックで 1 つ、ドラッグで四角を選ぶ: 離したフレームに true を返し `selection` を
+// 新しい値にする。`selection` の幅が 0: 選んでいない (枠を出さない)。`pick` が false なら見せるだけ。
+struct TileGridCut {
+    int columns = 0, rows = 0;            // セルの数
+    float cellW = 16, cellH = 16;         // セルの大きさ (ピクセル)
+    float margin = 0, spacing = 0;        // 画像の縁の余白・セルの間 (ピクセル)
+    float zoom = 1;                       // 1 ピクセル = zoom DIP
+};
+struct TileSelection {
+    int column = 0, row = 0, width = 0, height = 0;
+    bool operator==(const TileSelection&) const = default;
+};
+// セルの上に重ねる形 (タイルの当たり・オートタイルの印): セルの中の点 (0〜1、Y が上) の凸の多角形。
+struct TileMark {
+    int column = 0, row = 0;
+    std::vector<Vec2> points;
+    ui::Color color{0, 0, 0, 0};  // 透明: 当たりの色 (縁も引く)。色を持つ: その色で塗るだけ (印)
+};
+bool TilePalette(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, const TileGridCut& cut,
+                 TileSelection& selection, bool pick = true, std::span<const TileMark> marks = {});
+// タイルを `parts` x `parts` の小さなますに分けて塗る (オートタイルの印)。`sx` は左から、`sy` は上から。
+struct TileBitHit {
+    int column = 0, row = 0, sx = 0, sy = 0;
+    bool operator==(const TileBitHit&) const = default;
+};
+// TilePalette と同じ絵と格子と `marks` を描き、押してドラッグした小さなますを集める。離したフレームに true で、
+// `hits` に通った順 (重なりなし)。
+bool TileBits(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, const TileGridCut& cut,
+              std::span<const TileMark> marks, int parts, std::vector<TileBitHit>& hits);
+// 形の点を置く (タイルの当たりの「自分で描く」): `r` (正方形) に画像 `bitmap` の一部 `source` (ピクセル) を拡大して描き、
+// 包む形 `outline` (点 0〜1、Y が上。呼ぶ側が凸にしたもの) と点 `points` を重ねる。左クリック: 点を足す (点の上なら
+// つかんで動かす)・右クリック: 近い点を消す。変わり終えた (離した・消した) フレームに true。ドラッグの間も
+// `points` は動く (呼ぶ側の写しを渡す)。
+bool ShapePoints(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, const ui::Rect& source, bool crisp,
+                 std::span<const Vec2> outline, std::vector<Vec2>& points);
+
+// コマの帯 (コマのクリップ集の並び): 画像の一部 (`cells`: ビットマップのピクセル) を左から右へ (幅で折り返す) 小さく並べ、
+// 下にコマの番号 `labels`。`current`: 強調する番号 (-1: 無し。再生の今のコマ)。× (マウスを載せると出る) か右クリックで
+// 外す・ドラッグして別の位置に離すと動かす・クリックで選ぶ。返り値は、このフレームに起きたこと (-1: 無し)。
+// 高さは FrameStripHeight。
+struct FrameStripResult {
+    int clicked = -1, removed = -1, moveFrom = -1, moveTo = -1;
+};
+inline constexpr float kFrameStripCell = 40.f;
+float FrameStripHeight(float width, size_t count);
+FrameStripResult FrameStrip(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, std::span<const ui::Rect> cells,
+                            std::span<const int> labels, int current = -1);
+
+// 部品の大きな絵のボタン (タイルの部品の一覧): 画像の一部 `source` (ビットマップのピクセル) を形を保って四角に入れ、
+// 下に名前。`selected` は強い枠。押されたら true。`hovered`: マウスが上にある。
+inline constexpr float kPartButtonW = 68.f, kPartButtonH = 84.f;
+bool PartButton(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, const ui::Rect& source,
+                std::wstring_view name, bool selected, bool* hovered = nullptr);
 
 // ファイルの小さな絵 (アセットパネルのサムネイル): 薄い四角の上に、形を保って `r` の中に収める。
 // `dimmed` のときは薄く。
@@ -365,9 +497,12 @@ int PickerPopup(ui::Context& c, Popup& popup, std::string_view id, std::string& 
 // エディターがそのウィンドウに場所を伝え (SetDragElsewhere)、そこの受け取る所も光って
 // ものを受け取る (独立したウィンドウに出したパネル)。
 struct DragThing {
-    std::string kind;                 // それが何か: "asset" (values: id) / "item" (values: 階層の項目の id)
+    std::string kind;                 // それが何か: "asset" (values: id) / "item" (values: 階層の項目の id) / kDragName
     std::vector<std::string> values;  // 1 つ以上
 };
+// 名前を渡すドラッグの kind (values[0]: 名前。アセットのパネルの子のタイル: モデルのクリップなど)。インスペクターの選ぶ欄は、
+// 落とした名前が選べるものの中にあれば受け取る。
+inline constexpr char kDragName[] = "name";
 void SetDragThing(DragThing thing);
 // このフレームの最後にドラッグを終わらせる: 同じフレームで後から描く場所には、離されたことが見える。
 void EndDragThing(ui::Context& c);

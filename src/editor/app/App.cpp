@@ -11,11 +11,15 @@
 #include "platform/Http.h"
 #include "editor/lang/Lang.h"
 #include "editor/widgets/Theme.h"
+#include "editor/widgets/ThemeSettings.h"
 #include "editor/widgets/ThemeFile.h"
 #include "editor/widgets/Widgets.h"
 #include "editor/shell/EditorScreen.h"
+#include "platform/Crash.h"
+#include "platform/GpuProfiler.h"
 #include "platform/Shell.h"
 
+#include <ctime>
 #include <format>
 #include <tuple>
 #include <algorithm>
@@ -130,6 +134,8 @@ int App::Run(const LaunchOptions& options) {
     LoadThemes();
     ApplyOptions();  // 選んだテーマはパックのものかもしれない
     if (!options.exportTemplate.empty() || !options.newFromTemplate.empty() || !options.exportProject.empty()) return RunExportCheck(options);
+    crashDialog_ = true;
+    ApplyOptions();  // (落ちた時の知らせの文)
     StartCatalog();  // ダウンロードできるプラグインの一覧 (立ち上げたときだけ)
     if (!options.projectFile.empty()) {
         RequestOpenProject(options.projectFile);
@@ -137,6 +143,9 @@ int App::Run(const LaunchOptions& options) {
         RequestHub();
     }
     ApplyPending();
+    if (const auto report = platform::TakeLastCrashReport(paths::CrashFolder()); !report.empty()) {
+        log::Warn("前に RM Engine が止まりました。記録: {} (同じ名前の .dmp を Visual Studio で開くと、止まった所が分かります)", PathToUtf8(report));
+    }
 
     // ウィンドウ用のログ (キューに入れるシンク) はここ、このスレッドで渡す。別のスレッドで書いた
     // ログは、ループを起こしてここに回す。
@@ -154,6 +163,7 @@ int App::Run(const LaunchOptions& options) {
     log::SetWake({});
     if (screen_) screen_->Close();
     screen_.reset();
+    platform::GpuProfiler::Get().Release();  // (GPU より先に)
     return 0;
 }
 
@@ -272,6 +282,8 @@ void App::StartCatalog() {
     catalogWorker_.Run([this, url](std::stop_token stop, const Worker::Post& post) {
         platform::FetchResult r = platform::Fetch(url, kMaxIndexBytes, stop);
         post([this, r = std::move(r)] {
+            // 一覧の欄 (「読んでいます…」) を描き直す。InvalidateRect は描くのを頼むだけで、描くのはこの後。
+            if (screen_) screen_->Invalidate();
             if (!r.body) {
                 catalog_.state = PluginCatalog::State::Failed;
                 catalog_.error = DescribeFetch(r);
@@ -375,9 +387,27 @@ void App::ApplyDownloadIfReady() {
     }
 }
 
+namespace {
+
+// ソフトを立ち上げた時の日時。最初に聞いた時のまま (季節で切り替えるテーマは、立ち上げた日付と時刻で決まる)。
+const std::tm& LaunchTime() {
+    static const std::tm when = [] {
+        const std::time_t now = std::time(nullptr);
+        std::tm local{};
+        if (localtime_s(&local, &now) != 0) local.tm_hour = 12;  // (読めないとき: 1 月の昼)
+        return local;
+    }();
+    return when;
+}
+int LaunchMonth() { return LaunchTime().tm_mon + 1; }  // 1 .. 12
+int LaunchHour() { return LaunchTime().tm_hour; }      // 0 .. 23
+
+}  // namespace
+
 void App::LoadThemes() {
     theme::SetPackThemes({});  // 組み込みの 3 つだけ。パックを読む間
     const auto ornaments = plugins_.Registry().Contributions<w::OrnamentInfo>(w::kOrnamentPoint);
+    const auto settings = plugins_.Registry().Contributions<w::ThemeSettingsInfo>(w::kThemeSettingsPoint);
     std::vector<theme::ThemeInfo> themes;
     int group = 0;
     for (const Plugins::Entry& e : plugins_.Entries()) {
@@ -417,9 +447,24 @@ void App::LoadThemes() {
                 }
                 if (!t.info.ornament) log::Warn("テーマ {} の絵 \"{}\" がありません ({})", t.info.id, t.ornament, e.status.id.Text());
             }
+            // パックが自分で持つ色 (マイカラー): テーマのファイルの色の上に重ねる。
+            for (const auto& s : settings) {
+                if (s.plugin == e.status.id && t.info.id == s.item->themeId && s.item->palette && t.info.palette) s.item->palette(*t.info.palette);
+            }
             t.info.group = group;
             t.info.pack = Utf8ToWide(e.status.displayName);
             themes.push_back(std::move(t.info));
+        }
+    }
+    // ほかのテーマに従うテーマ (季節で切り替える): 立ち上げた日付の季節の、立ち上げた時刻が朝なら朝用・夜なら夜用のテーマ。
+    std::vector<std::string> missing;
+    const theme::DayPart part = theme::DayPartOfHour(LaunchHour());
+    theme::ResolveFollowing(themes, theme::SeasonOfMonth(LaunchMonth()), part, &missing);
+    for (const std::string& id : missing) log::Warn("テーマ {} が従うテーマがありません (使いません)", id);
+    for (const theme::ThemeInfo& t : themes) {
+        if (t.follow) {
+            log::Info("テーマ {}: {} 月の{} ({} 時) なので「{}」", t.id, LaunchMonth(), part == theme::DayPart::Night ? "夜" : "朝",
+                      LaunchHour(), WideToUtf8(t.followed));
         }
     }
     log::Info("テーマ: パックから {} 個", themes.size());
@@ -440,6 +485,7 @@ void App::ApplyOptions() {
     const Options& o = settings_.GetOptions();
     theme::ApplyTheme(theme::FindTheme(o.theme), platform::SystemPrefersLight());
     lang::SetLanguage(o.language == UiLanguage::English ? lang::Language::English : lang::Language::Japanese);
+    if (crashDialog_) platform::SetCrashDialogText(Tr(L"RM Engine が止まりました。記録を書きました:\n{}"));
     if (screen_) screen_->OnLookChanged();
 }
 

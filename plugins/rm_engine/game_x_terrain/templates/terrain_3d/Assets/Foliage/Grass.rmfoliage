@@ -1,0 +1,17 @@
+{
+  "kind": "rm_engine.foliage",
+  "format": 1,
+  "shape": "Grass",
+  "model": "",
+  "board": "5d1c7a9e3b2f4c6e8a0b1c2d3e4f5a63",
+  "boardWidth": 0.9,
+  "boardHeight": 0.6,
+  "scaleMin": 0.7,
+  "scaleMax": 1.3,
+  "randomYaw": true,
+  "spacing": 0.8,
+  "sink": 0.05,
+  "collision": false,
+  "trunkRadius": 0.3,
+  "trunkHeight": 4
+}

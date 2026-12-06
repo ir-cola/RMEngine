@@ -85,5 +85,7 @@
   "{} 本": "{}",
   "カメラの中心": "Camera centre",
   "カメラの拡大": "Camera zoom",
-  "1 単位 = {:.1f} DIP ・ 回転 {:.1f} 度": "1 unit = {:.1f} DIP · turned {:.1f} degrees"
+  "1 単位 = {:.1f} DIP ・ 回転 {:.1f} 度": "1 unit = {:.1f} DIP · turned {:.1f} degrees",
+  "Y で並べる": "Sort by Y",
+  "同じ並び順の「Y で並べる」物と、足元が上の物ほど奥に描きます (キャラクターが木の後ろに回る)": "Among things of the same order that sort by Y, those whose feet are higher are drawn behind (characters walk behind trees)"
 }

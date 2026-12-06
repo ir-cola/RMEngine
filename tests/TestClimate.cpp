@@ -149,7 +149,7 @@ RM_TEST(Climate_PaintGrid) {
     CHECK(DecodeRuns("1*2", 4) == (std::vector<int>{1, 1, 0, 0}));       // (足りない分は 0)
     CHECK(DecodeRuns("3*9", 2) == (std::vector<int>{3, 3}));             // (多い分は捨てる)
     CHECK(DecodeRuns("x,-1,2*y,4", 4) == (std::vector<int>{0, 0, 4, 0}));  // (読めない: 0。数の読めない続きは 0 個)
-    CHECK(EncodeRuns({}).empty() && DecodeRuns("", 2) == (std::vector<int>{0, 0}));
+    CHECK(EncodeRuns(std::span<const int>{}).empty() && DecodeRuns("", 2) == (std::vector<int>{0, 0}));
     // 塗る: 4 m のマス。真ん中 (10, 10)、半径 4 m: 真ん中が円に入るマス。
     PaintGrid g;
     CHECK(PaintCircle(g, 4, {10, 10}, 4, 2));
@@ -174,6 +174,12 @@ RM_TEST(Climate_PaintGrid) {
     PaintGrid none;
     SetPaint(map, none);
     CHECK(map.width == 0 && map.depth == 0 && map.cells.empty() && PaintOf(map).Empty());
+    // 壊れた地図 (最初のマスが範囲の外: 幅を足すと int があふれる): 塗っていないものとして読む。
+    ClimateMap far;
+    far.cellX = 2147483000, far.width = 4, far.depth = 1, far.cells = "1*4";
+    CHECK(PaintOf(far).Empty());
+    far.cellX = 5;
+    CHECK(PaintOf(far).At(5, 0) == 1);
     // マスの大きさを変える: 同じ所が塗られたまま (4 m -> 2 m: 1 マスが 4 マス)。
     PaintGrid one;
     PaintCircle(one, 4, {6, 6}, 0, 3);  // マス (1, 1) = 4..8 m
@@ -181,6 +187,12 @@ RM_TEST(Climate_PaintGrid) {
     CHECK(fine.At(2, 2) == 3 && fine.At(3, 3) == 3 && fine.At(1, 2) == 0 && fine.At(4, 3) == 0);
     const PaintGrid coarse = Resample(fine, 2, 8);  // (8 m のマス (0, 0) の真ん中 = (4, 4) は塗ってある)
     CHECK(coarse.At(0, 0) == 3);
+    // 細かくすると表に入りきらない広さ (16 m で 200 マス = 3200 m -> 1 m で 3200 マス) は ResampleFits が断る。
+    PaintGrid wide;
+    PaintCircle(wide, 16, {8.f, 8.f}, 0, 1);
+    PaintCircle(wide, 16, {3192.f, 8.f}, 0, 1);  // (マス 199)
+    CHECK(wide.width == 200 && ResampleFits(wide, 16, 2) && !ResampleFits(wide, 16, 1) && ResampleFits(PaintGrid{}, 16, 1));
+    CHECK(ResampleFits(wide, 16, 1) == (Resample(wide, 16, 1).At(3199, 0) == 1));  // (入らないと東の端が消える)
     // 種類: 新しい番号・消すとそのマスも消える。
     ClimateMap m2;
     CHECK(m2.kinds.size() == 4 && NewKindId(m2) == 5 && FindKind(m2, 2) && FindKind(m2, 2)->temperature < 0);
@@ -359,6 +371,18 @@ RM_TEST(Climate_RainSoft) {
     PaintGrid none;
     CHECK(!FillShapeSoft(none, 1.f, square, 0.f, 1.f) && none.Empty());
     CHECK(!FillShapeSoft(none, 1.f, std::vector<Vec2>{{0, 0}, {NAN, 0}, {1, 1}}, 50.f, 1.f));
+    // 雨雲の筆: 真ん中が濃さ、円の縁へ薄く。重ねても薄くならない。
+    PaintGrid brush;
+    CHECK(PaintCircleSoft(brush, 1.f, {0.5f, 0.5f}, 10.f, 60.f, 1.f));
+    const auto bat = [&brush](int x, int z) { return CloudsOfCell(brush.At(x, z)); };
+    CHECK(Near(bat(0, 0), 60) && bat(0, 0) > bat(3, 0) && bat(3, 0) > bat(6, 0) && bat(6, 0) > bat(9, 0) && bat(9, 0) >= 0);
+    CHECK(bat(3, 0) == bat(-3, 0) && bat(3, 0) == bat(0, 3) && bat(12, 0) == 0);
+    CHECK(!PaintCircleSoft(brush, 1.f, {0.5f, 0.5f}, 10.f, 30.f, 1.f) && Near(bat(0, 0), 60));
+    PaintGrid flatBrush;
+    PaintCircleSoft(flatBrush, 1.f, {0.5f, 0.5f}, 10.f, 60.f, 0.f);
+    CHECK(CloudsOfCell(flatBrush.At(9, 0)) == 60 && CloudsOfCell(flatBrush.At(0, 0)) == 60);
+    PaintGrid tiny;  // (マスより小さい筆でも真ん中のマスは濃さ)
+    CHECK(PaintCircleSoft(tiny, 4.f, {1, 1}, 0.5f, 40.f, 1.f) && CloudsOfCell(tiny.At(0, 0)) == 40);
     // 地図の雨雲の形: 焼くとぼかす (ほかの層の形はぼかさない)。
     ClimateMap map;
     map.cellSize = 1;
@@ -498,17 +522,6 @@ RM_TEST(Climate_CloudWeather) {
     under.rainWeight = 0.5f;
     under.rainAmount = 80;
     CHECK(Near(PlaceOf(under).local, 0.4f));
-    // 雨雲の空の雲: 70 % 〜 100 %。塗った雲と重ねる。
-    CHECK(Near(RainCloudsOf(0), 70) && Near(RainCloudsOf(100), 100) && Near(RainCloudsOf(50), 85));
-    float mw = 0, ma = 0;
-    MixRainClouds(mw, ma, 1.f, 100.f);
-    CHECK(Near(mw, 1) && Near(ma, 100));
-    mw = 0.5f, ma = 20;
-    MixRainClouds(mw, ma, 0.5f, 100.f);
-    CHECK(Near(mw, 0.75f) && Near(ma, 60));
-    mw = 0.4f, ma = 30;
-    MixRainClouds(mw, ma, 0.f, 0.f);
-    CHECK(Near(mw, 0.4f) && Near(ma, 30));
     // 天候: その場所で降る量 = max(降水量 x 倍率, その場所だけ降る量)。降水量 0 でも雨雲の所は降る。
     float rain = 0, snow = 0;
     weather::PlacedShare(0.f, {0.f, 1.f, 0.6f}, rain, snow);
@@ -537,6 +550,7 @@ RM_TEST(Climate_CloudWeather) {
     w.placeMore = 1;
     w.placeLocal = 0.5f;
     CHECK(Near(weather::TargetOf(w).rain, 0.5f));
+    CHECK(weather::TargetOf(w, false).rain == 0.f);  // (シーン全体の天気: その場所だけのものは入れない)
     w.placeSnow = -1;
     w.placeLocal = 0;
     // シーン: 雲を (0, 0) のまわりに塗る。カメラがそこにいると、システムが雲と雲の地図を書く。
@@ -562,6 +576,26 @@ RM_TEST(Climate_CloudWeather) {
     places[0].item->grid(sc, {150, 0, 0}, 150.f, 3, grid);  // (x: 0, 150, 300)
     CHECK(Near(grid[3].more, 1.f) && grid[3].local == 0.f && grid[4].local == 0.f && Near(grid[5].local, 0.7f));
     CHECK(places[0].item->mostLocal && Near(places[0].item->mostLocal(sc), 0.7f));
+    // 雨は描いた境目の外へにじまない (縁 x = 320 のすぐ内と外)。
+    weather::WeatherPlace edge[1];
+    places[0].item->grid(sc, {319, 0, 0}, 1.f, 1, edge);
+    CHECK(Near(edge[0].local, 0.7f));
+    places[0].item->grid(sc, {321, 0, 0}, 1.f, 1, edge);
+    CHECK(edge[0].local == 0.f);
+    // 風で運ばれる: 天候が足し合わせた風 (driftX) の分だけ、雨雲と雨は風下にある。
+    sc.Setting<weather::Weather>()->driftX = 100;
+    CHECK(CloudDriftOf(sc).x == 100.f);
+    places[0].item->grid(sc, {350, 0, 0}, 50.f, 3, grid);  // (x: 300, 350, 400)
+    CHECK(grid[3].local == 0.f && Near(grid[5].local, 0.7f));
+    {
+        weather::PlaceClouds moved;
+        places[0].item->clouds(sc, {0, 0, 0}, moved);
+        const size_t mid = weather::kCloudMapCells / 2;
+        const size_t at400 = mid * weather::kCloudMapCells + static_cast<size_t>(std::lround((400.f - moved.firstX) / weather::kCloudMapCell));
+        const size_t at300 = mid * weather::kCloudMapCells + static_cast<size_t>(std::lround((300.f - moved.firstX) / weather::kCloudMapCell));
+        CHECK(moved.rains[at400] > 0.5f && moved.rains[at300] == 0.f);
+    }
+    sc.Setting<weather::Weather>()->driftX = 0;
     const int cam = sc.Create("カメラ");
     Add<space3d::Transform>(sc, cam).position = {0, 0, 0};
     game_production::SystemContext ctx{sc, 0.016f};
@@ -569,22 +603,31 @@ RM_TEST(Climate_CloudWeather) {
     for (const auto& sys : reg.Contributions<game_production::SystemInfo>(game_production::kSystemPoint)) sys.item->run(ctx);
     const weather::Weather& ww = *sc.Setting<weather::Weather>();
     CHECK(Near(ww.placeClouds, 10) && Near(ww.placeCloudShare, 1));
+    // 空に描く雲の地図 (口の clouds: カメラのまわり)。
+    CHECK(places[0].item->clouds != nullptr);
+    weather::PlaceClouds cm;
+    places[0].item->clouds(sc, {0, 0, 0}, cm);
     constexpr size_t n = weather::kCloudMapCells;
-    CHECK(ww.cloudCells.size() == n * n && ww.cloudShares.size() == n * n);
-    // カメラのマス (真ん中の 1 つ前後) は塗った所、端は塗っていない。
+    CHECK(cm.shares.size() == n * n && cm.amounts.size() == n * n && cm.rains.size() == n * n);
+    // カメラのマス (真ん中) は塗った雲 (10 %)・雨雲なし、端は塗っていない。
     const size_t center = (n / 2) * n + n / 2;
-    CHECK(Near(ww.cloudShares[center], 1) && Near(ww.cloudCells[center], 10) && ww.cloudShares[0] == 0.f);
-    CHECK(Near(ww.cloudFirstX, (-static_cast<float>(n / 2) + 0.5f) * weather::kCloudMapCell));
-    // 雨雲の所は厚い雲 (雲の地図の x = 300 のマス)。
-    {
-        const float fx = (300.f - ww.cloudFirstX) / weather::kCloudMapCell;
-        const size_t col = static_cast<size_t>(std::lround(fx));
-        const size_t at = (n / 2) * n + col;
-        CHECK(col < n && ww.cloudShares[at] > 0.1f && ww.cloudCells[at] > 85.f);
-    }
-    // 雲も雨雲も描いていない地図: 書かない (今までどおり)。
+    CHECK(Near(cm.shares[center], 1) && Near(cm.amounts[center], 0.1f) && cm.rains[center] == 0.f && cm.shares[0] == 0.f);
+    CHECK(Near(cm.firstX, (-static_cast<float>(n / 2) + 0.5f) * weather::kCloudMapCell));
+    // 雨雲の所 (x = 300 のマス): その場所だけ降る量 (雨雲 0.7 x マスの箱のうち雨雲の割合)。
+    const size_t col = static_cast<size_t>(std::lround((300.f - cm.firstX) / weather::kCloudMapCell));
+    CHECK(col < n && cm.rains[(n / 2) * n + col] > 0.5f && cm.rains[(n / 2) * n + col] <= 0.701f);  // (マスの箱の 5 / 6 が雨雲)
+    // 空: 雨雲の所はそこで降る量の雨雲 (まわりへ広げる)、ほかはシーン全体 (降水量 0: 雨雲なし)。塗った雲 10 % の
+    // 所 (カメラ: 雨雲から 288 m) は、雨雲のまわりの白い雲で少し増える。地図の隅は変わらない。
+    const game_x_3d::SkyWeather sky = weather::SkyWeatherOf(ww, 0, &cm);
+    CHECK(sky.cloudCells == weather::kCloudMapCells && sky.cloudRains.size() == n * n && sky.rain == 0.f);
+    CHECK(sky.cloudRains[(n / 2) * n + col] >= cm.rains[(n / 2) * n + col] && sky.cloudRains[(n / 2) * n + col - 2] > 0.1f);
+    CHECK(sky.cloudRains[0] == 0.f && sky.cloudRains[center] == 0.f);
+    CHECK(sky.cloudCovers[center] >= 0.1f - 1e-4f && sky.cloudNears[center] > 0.f && sky.cloudNears[center] < sky.cloudNears[(n / 2) * n + col]);
+    CHECK(sky.cloudCovers[0] == sky.cover && sky.cloudNears[0] == 0.f);
+    // 雲も雨雲も描いていない地図: 地図は空 (今までどおり)。
     SetPaint(map, PaintGrid{}, MapLayer::Clouds);
     map.shapes.clear();
     for (const auto& sys : reg.Contributions<game_production::SystemInfo>(game_production::kSystemPoint)) sys.item->run(ctx);
-    CHECK(ww.placeClouds == -1.f && ww.cloudCells.empty() && ww.cloudShares.empty());
+    places[0].item->clouds(sc, {0, 0, 0}, cm);
+    CHECK(ww.placeClouds == -1.f && cm.shares.empty() && cm.rains.empty());
 }

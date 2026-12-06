@@ -16,6 +16,9 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "base/Profiler.h"
+#include "platform/Win.h"
+#include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
 #include "rm_engine/game_production/editor/GameScripts.h"
@@ -24,6 +27,7 @@
 #include "rm_engine/game_production/runtime/Id.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/SceneData.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/SceneRecord.h"
 #include "rm_engine/game_production/runtime/Systems.h"
@@ -32,6 +36,8 @@
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 
+#include <cstdlib>
+#include <functional>
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
@@ -62,7 +68,6 @@ constexpr char kSceneView[] = "scene_view";
 constexpr char kGameView[] = "game_view";
 constexpr char kScenesPanel[] = "scenes";
 constexpr size_t kMaxPrefabRows = 20;  // "Prefab を置く" の行数 (階層のメニュー)
-constexpr float kSpaceStripH = 34.f;   // ゲームビューの上の帯 (止まっています ...)
 
 // 1 つの空間のビュー (SceneViewInfo): シーンビューと、Play 中にゲームを映すゲームビュー
 // (同じ種類のビュー)。
@@ -210,6 +215,7 @@ public:
         for (const auto& l : host.Registry().Contributions<SceneSettingLook>(kSceneSettingLookPoint)) settingLooks_.push_back(l.item);
         // ... Play 中にそれを動かすシステムも同じ。
         runner_.SetSystems(RegisteredSystems(host.Registry()));
+        runner_.SetRegistry(&host.Registry());
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
         runner_.SetAssets({nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }});
         cameraTypes_ = CameraTypes(host.Registry());
@@ -217,6 +223,7 @@ public:
 
     // スクリプトのオブジェクトは、その DLL より先に消す (scripts_ はシーンより先に壊れる)。
     ~GameSoftware() override {
+        ProfilerView::StopRecording();
         playScene_.reset();
         scene_.Load(json::Value());
     }
@@ -269,9 +276,14 @@ public:
         spec.shape = [](float w, float h) { return FolderWindowShape(w, h); };
         spec.hit = [](float x, float y, float w, float h) { return HitFolderWindow(LayoutFolderWindow(w, h), x, y); };
         spec.draw = [this](ui::Context& c, float w, float h) {
+            const double t0 = bench_.frames > 0 ? platform::NowSeconds() : 0.0;
             debugPanel_.DrawWindow(c, w, h, MakeDebugView(), [this] {
                 if (debugWindow_) debugWindow_->Close();
             });
+            if (bench_.frames > 0 && bench_.seen >= 0) {  // (計る: デバッグの窓を描いた時間。Play の間)
+                bench_.debugMs += (platform::NowSeconds() - t0) * 1000.0;
+                ++bench_.debugDraws;
+            }
         };
         debugWindow_ = host_.OpenToolWindow(std::move(spec));
         if (!debugWindow_) log::Warn("デバッグの窓を作れませんでした");
@@ -301,15 +313,13 @@ public:
         v.scriptsBuilding = scripts_.Building();
         v.rebuildScripts = [this] { scripts_.Build(true); };
         v.reloadScripts = [this] { scripts_.Reload(); };
-        if (v.playing) {
-            v.playTimes = playTimes_;
-            v.scriptTimes = scriptTimes_;
-            v.systemTimes = systemTimes_;
-            v.fixedSteps = runner_.LastSteps();
-        }
+        v.debuggerAttached = scripts_.DebuggerAttached();
+        v.debuggerBusy = scripts_.DebuggerBusy();
+        v.scriptsDebuggable = scripts_.Debuggable();
+        v.toggleDebugger = [this] { scripts_.ToggleDebugger(); };
+        if (v.playing) v.fixedSteps = runner_.LastSteps();
         v.playGraph = playGraph_;
         v.sceneGraph = sceneGraph_;
-        debugShownAt_ = now;
         return v;
     }
 
@@ -334,6 +344,7 @@ public:
         editor::dock::Layout l;
         // プラグインのパネル (UI ビュー) は、シーンとゲームの隣のタブになる。
         std::vector<std::string> views{kSceneView, kGameView};
+        if (bench_.gameView) std::swap(views[0], views[1]);  // (計る: ゲームビューを前に。RM_BENCH_VIEW=game)
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
             if (p.item->create && p.item->id && *p.item->id) views.push_back(p.item->id);
         }
@@ -456,7 +467,8 @@ public:
                                reflect::Equals(reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportDefaults) && exportUnknowns_.Empty();
         if (!hadData_ && untouched && scene_.Empty()) return false;
         gave_ = true;
-        data.Set("settings", reflect::Save(settings_, &unknowns_));
+        // Play 中は Play の前の設定を書く (Play 中にゲームの設定の窓で変えた値は ■ で戻るので、ファイルに残さない)。
+        data.Set("settings", SettingsToKeep());
         if (data.Find("export") || !reflect::Equals(reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportDefaults) || !exportUnknowns_.Empty()) {
             data.Set("export", reflect::Save(exportSettings_, &exportUnknowns_));
         }
@@ -467,7 +479,21 @@ public:
         Scene saved = scene_;
         UpdateOverrides(saved);
         const SceneSlot slot = SlotNow();
-        ScenePlan plan = PlanSceneSave(saved.Save(), slot, asset::NewGuid());
+        // 重い部分 (大きなタイルマップの区画) はシーンのファイルの外に。変わったファイルだけを書く。
+        const std::string newGuid = asset::NewGuid();
+        const std::string sceneGuid = slot.guid.empty() ? newGuid : slot.guid;
+        json::Value doc = saved.Save();
+        std::vector<SceneDataFile> dataFiles;
+        SplitSceneData(doc, host_.Registry(), sceneGuid, dataFiles);
+        ScenePlan plan = PlanSceneSave(doc, slot, newGuid);
+        for (SceneDataFile& f : dataFiles) {
+            if (!f.bytes) continue;
+            std::string err;
+            const auto now = platform::ReadFileBytes(FullPath(f.path), &err);
+            if (!now || *now != *f.bytes) files.push_back({f.path, *f.bytes});  // (シーンより先に書く)
+        }
+        staleData_ = {sceneGuid, {}};
+        for (const SceneDataFile& f : dataFiles) staleData_.second.push_back(f.path);
         if (oldForm_) {
             // .rmpf の元のまま (シーンが中にある形)。新しい形で書く前に、隣に一度だけ取っておく。
             const fs::path rmpf = host_.GetProject().file;
@@ -518,29 +544,57 @@ public:
         if (!o.empty()) return PathFromUtf8(o);
         return host_.GetProject().Root() / L"Build" / PathFromUtf8(ExeNameNow());
     }
+    // デバッグ用の書き出し (スクリプトの PDB 付き): これもこの PC の選び方。
+    bool ExportDebugNow() const { return view_.Get("export").Get("debug").AsBool(); }
+
+    // ファイルと書き出しに入れるゲームの設定: Play 中は Play の前のもの (Play 中に変えた値は ■ で戻る)。
+    json::Value SettingsToKeep() const { return settingsBeforePlay_.IsNull() ? reflect::Save(settings_, &unknowns_) : settingsBeforePlay_; }
 
     // 書き出しの元: 今のプロジェクトそのまま (編集中のシーンで、保存済みだけではない)。
     bool ExportInput(const fs::path& outDir, GameExportInput& in, std::string* error) {
-        in.title = settings_.title;
+        // (Play 中に書き出すときも、Play の前の設定で: Play 中に変えた値は ■ で戻る物)
+        GameSettings kept = settings_;
+        if (!settingsBeforePlay_.IsNull()) {
+            kept = GameSettings{};
+            reflect::Load(kept, settingsBeforePlay_);
+        }
+        in.title = kept.title;
         in.exeName = ExeNameNow();
         if (const std::string p = editor::exporter::ExeNameProblem(in.exeName); !p.empty()) {
             if (error) *error = p;
             return false;
         }
         in.outDir = outDir;
-        in.settings = reflect::Save(settings_, &unknowns_);
-        in.icon = settings_.icon;
-        in.iconFile = settings_.icon.Empty() ? fs::path() : host_.AssetFile(settings_.icon);
+        in.settings = SettingsToKeep();
+        in.icon = kept.icon;
+        in.iconFile = kept.icon.Empty() ? fs::path() : host_.AssetFile(kept.icon);
         in.projectRoot = host_.GetProject().Root();
         in.assetFile = [this](const AssetRef& r) { return host_.AssetFile(r); };
         in.scripts = ScriptRequestFor(host_);
-        in.scripts.globals = settings_.globals;
+        in.scripts.globals = kept.globals;
+        // (コマンドラインの書き出し (ExportNow) は配る形: パネルで書き出すときだけ デバッグ用 を見る)
+        in.scripts.debuggable = exporting_ && ExportDebugNow();
         // 一覧のシーン (見せているものは今の状態) を、一覧の順に。ゲームは一覧の 最初のシーン
         // から始まる。
         Scene saved = scene_;
         UpdateOverrides(saved);
-        ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, SlotNow().path, SceneFileText(saved.Save()),
-                                              [this](const AssetRef& ref) -> std::optional<std::pair<std::string, std::string>> {
+        // 書き出す前の確かめ (古いナビメッシュなど。止めない)。
+        auto check = [this](const Scene& scene, const std::string& path) {
+            std::vector<std::string> warnings;
+            for (const auto& c : host_.Registry().Contributions<ExportCheck>(kExportCheckPoint)) {
+                if (c.item->check) c.item->check(host_, scene, warnings);
+            }
+            for (const std::string& w : warnings) log::Warn("書き出し: {}: {}", path, w);
+        };
+        check(saved, SlotNow().path);
+        // 開いているシーンの重い部分は、書き出しでも外のファイルに (ゲームはまわりだけを読む)。
+        json::Value openDoc = saved.Save();
+        std::vector<SceneDataFile> openData;
+        SplitSceneData(openDoc, host_.Registry(), slot_.guid.empty() ? std::string("open") : slot_.guid, openData);
+        // (SlotNow は slot_ を書き換える: 引数の中で slot_.guid と並べると、どちらが先か決まっていない。先に取る)
+        const std::string openPath = SlotNow().path;
+        ExportScenes scenes = ScenesForExport(sceneList_, AssetRef{slot_.guid}, openPath, SceneFileText(openDoc),
+                                              [this, &check](const AssetRef& ref) -> std::optional<std::pair<std::string, std::string>> {
                                                   const fs::path file = host_.AssetFile(ref);
                                                   std::string err;
                                                   auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
@@ -552,11 +606,27 @@ public:
                                                       other.Load(*doc, &warnings);
                                                       RefreshPrefabsIn(other, warnings);
                                                       for (const auto& w : warnings) log::Warn("書き出し: {}: {}", RelativePath(file), w);
+                                                      if (ref.guid != slot_.guid) check(other, RelativePath(file));
                                                       return std::make_pair(RelativePath(file), SceneFileText(other.Save()));
                                                   }
                                                   return std::make_pair(RelativePath(file), std::move(*bytes));
                                               });
         for (const std::string& id : scenes.unread) log::Warn("書き出し: シーン ({}) を読めないので入れません", id);
+        // シーンが指す外のファイル: 開いているシーンの分は今の中身、ほかはディスクから。
+        for (const auto& [path, text] : scenes.scenes) {
+            std::string why;
+            const auto doc = ReadSceneFile(text, &why, &host_.Registry());
+            if (!doc) continue;
+            for (const std::string& p : SceneDataPaths(*doc, host_.Registry())) {
+                std::optional<std::string> bytes;
+                for (const SceneDataFile& f : openData) {
+                    if (f.path == p && f.bytes) bytes = *f.bytes;
+                }
+                if (!bytes) bytes = platform::ReadFileBytes(FullPath(p), &why);
+                if (!bytes) log::Warn("書き出し: シーンの外のファイル {} を読めないので入れません", p);
+                else in.sceneData.push_back({p, std::move(*bytes)});
+            }
+        }
         in.scenes = std::move(scenes.scenes);
         in.first = scenes.first;
         // プラグイン: 記録されたもの、シーンが使うもの、ゲームの空間を描くもの。それから
@@ -572,10 +642,16 @@ public:
         for (const PluginId& id : UsedPlugins()) add(id);
         // ... ゲームのほかのシーンすべて (その部品のプラグインも)。
         std::vector<std::string> types;
+        std::vector<PluginId> settingPlugins;  // (既定値から変えたシーン設定: 天候 ...)
+        const auto settingsOffered = host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint);
         for (const auto& s : in.scenes) {
-            if (const auto doc = json::Parse(s.second)) ComponentTypesIn(*doc, types);
+            if (const auto doc = json::Parse(s.second)) {
+                ComponentTypesIn(*doc, types);
+                PluginsWithChangedSettings(*doc, settingsOffered, settingPlugins);
+            }
         }
         for (const PluginId& id : PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint))) add(id);
+        for (const PluginId& id : settingPlugins) add(id);
         // ... ゲームが使うアセットが必要とするプラグインも (音: スクリプトが鳴らす音で、どのシーンにも 音源 がないもの)。
         const std::vector<ExportAsset> assets = CollectAssets(in);
         // ... ゲームが置くかもしれない Prefab すべての部品 (どのシーンにも置かれていない Prefab を
@@ -644,7 +720,10 @@ public:
         exportRun_ = run;
         GameExportInput in;
         std::string err;
-        if (!ExportInput(OutputNow(), in, &err)) {
+        exporting_ = true;
+        const bool ready = ExportInput(OutputNow(), in, &err);
+        exporting_ = false;
+        if (!ready) {
             run->lines.push_back(err);
             run->ok = false;
             log::Error("書き出し: {}", err);
@@ -679,9 +758,9 @@ public:
         const auto& fields = reflect::TypeOf<ExportView>().fields;
         if (edit.path.empty() || edit.path[0] >= fields.size()) return;
         const std::string_view name = fields[edit.path[0]].name;
-        if (name == "output") {
+        if (name == "output" || name == "debug") {
             json::Value e = view_.Get("export").IsObject() ? view_.Get("export") : json::Value::MakeObject();
-            e.Set("output", edit.after.AsString());
+            e.Set(std::string(name), edit.after);
             view_.Set("export", std::move(e));
             return;
         }
@@ -719,7 +798,7 @@ public:
         const float off = editor::w::BeginScroll(c, "export.scroll", r, contentH);
         const Rect area = Rect{r.x, r.y - off, r.w, std::max(r.h, contentH)}.Inset(14, 10, 14, 10);
         const float top = area.y;
-        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow())};
+        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow()), ExportDebugNow()};
         constexpr float kBrowseW = 150;
         const bool browseBeside = area.w >= 460;  // (狭いとき: ボタンは欄の下に行く)
         // 名前 (インスペクターが描くとおりに)、それから 出力先 とそのボタン。
@@ -743,7 +822,12 @@ public:
                 view_.Set("export", std::move(e));
             });
         }
-        y = std::max(whereBox.Bottom(), browse.Bottom()) + 8;
+        y = std::max(whereBox.Bottom(), browse.Bottom()) + 2;
+        editor::inspector::Block how{&reflect::TypeOf<ExportView>(), &v, nullptr, {}, {}, {}};
+        how.fields = {"debug"};
+        const Rect howBox{area.x - 12, y, area.w + 12, std::max(30.f + 10, debugInspector_.contentHeight)};
+        if (auto edit = editor::inspector::Draw(c, debugInspector_, howBox, std::span(&how, 1))) ApplyExportEdit(*edit);
+        y = howBox.Bottom() + 8;
         ui::TextStyle ts;
         ts.size = 12;
         ts.color = theme::TextDim;
@@ -820,9 +904,13 @@ public:
     // それをリンクする)。
     std::vector<PluginId> UsedPlugins() const override {
         std::vector<std::string> types;
-        ComponentTypesIn(scene_.Save(), types);
+        const json::Value scene = scene_.Save();
+        ComponentTypesIn(scene, types);
         for (const auto& [guid, prefab] : prefabs_) ComponentTypesIn(prefab, types);
-        return PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint));
+        std::vector<PluginId> out = PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint));
+        // ... と、既定値から変えたシーン設定 (天候 ...) を出すプラグイン。
+        PluginsWithChangedSettings(scene, host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint), out);
+        return out;
     }
 
     void Saved() override {
@@ -833,6 +921,7 @@ public:
         slot_ = pending_->slot;
         sceneList_ = std::move(pending_->list);
         pending_.reset();
+        RemoveStaleSceneData();
         if (oldForm_) log::Info("シーンを .rmpf から {} に分けました", slot_.path);
         oldForm_ = false;
         sceneUnread_ = false;
@@ -848,6 +937,8 @@ public:
         if (!Running()) scripts_.SetGlobals(settings_.globals);
         scripts_.Poll(c);
         if (debugWindow_ && !debugWindow_->IsOpen()) debugWindow_.reset();  // (× / Alt+F4 で閉じた)
+        if (!debugWindow_ && bench_.frames == 0) ProfilerView::StopRecording();
+        if (bench_.frames > 0) BenchTick(c);
         if (settingsWindow_ && !settingsWindow_->IsOpen()) settingsWindow_.reset();
         // (Play 中: Stop で、またはすぐ - ゲーム設定の Play 中のビルド)
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
@@ -863,8 +954,9 @@ public:
         scripts_.mouseInGame = [this] { return mouseInGame_; };
         if (play_ == PlayState::Playing && playScene_) {
             // 前のフレームからの時間 (最大 4 分の 1 秒: 時間がかかったフレーム -
-            // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように)。
-            const double dt = std::clamp(c.Time() - lastTick_, 0.0, 0.25);
+            // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように。
+            // ブレークポイントで止まった後は 1 コマ分だけ: core/FrameStep.h)。
+            const double dt = PlayStep(c.Time() - lastTick_, scripts_.DebuggerAttached(), settings_.targetFps);
             lastTick_ = c.Time();
             // このフレームの左ボタンの押下 (ウィンドウのメッセージ: フレームより短いクリックも)
             // - 押すのはゲームビューの上だけ。
@@ -879,10 +971,130 @@ public:
         }
     }
 
+    // 計る (環境変数 RM_BENCH_PLAY=コマ数。tools/bench_play.ps1): プロジェクトを開いたら Play を始め、
+    // 始めの 60 コマを飛ばしてから、そのコマ数の時間の内訳 (プロファイラ) をログに書いて、エディターを閉じる。
+    // 画面を見ずに Play の重さを調べるためのもの (保存はしない)。
+    struct Bench {
+        int frames = 0;  // 0: 計らない
+        int seen = -1;   // Play を始めてからのコマ (-1: まだ始めていない)
+        int idle = 0;    // スクリプトのビルドが終わってからのコマ (読み込みを待つ)
+        double start = 0, playMs = 0;
+        bool gameView = false;  // 新しいプロジェクトの並びで、ゲームビューを前のタブにする
+        bool debugWindow = false;  // デバッグの窓を開いて計る (RM_BENCH_DEBUG=1)
+        double debugMs = 0;
+        int debugDraws = 0;
+    } bench_ = [] {
+        Bench b;
+        char* v = nullptr;
+        size_t len = 0;
+        if (_dupenv_s(&v, &len, "RM_BENCH_PLAY") == 0 && v) {
+            b.frames = std::clamp(std::atoi(v), 0, static_cast<int>(profile::kHistory));
+            free(v);
+        }
+        v = nullptr;
+        if (_dupenv_s(&v, &len, "RM_BENCH_VIEW") == 0 && v) {
+            b.gameView = std::string_view(v) == "game";
+            free(v);
+        }
+        v = nullptr;
+        if (_dupenv_s(&v, &len, "RM_BENCH_DEBUG") == 0 && v) {
+            b.debugWindow = std::string_view(v) == "1";
+            free(v);
+        }
+        return b;
+    }();
+    // プロファイラの木を「計測:」の行に (0.05 ms より短い物と、深すぎる物は出さない)。
+    static void LogTree(const profile::Tree& tree, std::string_view head) {
+        std::function<void(int)> line = [&](int i) {
+            const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
+            if (n.ms < 0.05f || n.depth > 6) return;
+            log::Info("計測: {}{}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", head, std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms,
+                      n.selfMs, n.calls);
+            for (const int ch : n.children) line(ch);
+        };
+        for (const int r : tree.roots) line(r);
+    }
+
+    void BenchTick(ui::Context& c) {
+        constexpr int kWarm = 60;
+        c.RequestAnimation();
+        if (bench_.seen < 0) {
+            // (開いた直後・スクリプトのビルド中は待つ。ビルドが終わってからも、読み込むまで 30 コマ待つ)
+            if (scripts_.Building() || c.Time() < 3.0 || Running() || ++bench_.idle < 30) return;
+            if (bench_.debugWindow && !debugWindow_) ToggleDebugWindow();
+            StartPlay(c);
+            bench_.seen = 0;
+            profile::SetRecording(true);
+            return;
+        }
+        if (!Running()) return;
+        ++bench_.seen;
+        if (bench_.seen == kWarm) {
+            // Play を始めた直後のコマ (最初の Advance で物理の世界を作る ... の重さ)。
+            std::string first;
+            for (const profile::Frame& f : profile::History()) {
+                if (first.size() > 120) break;
+                first += std::format("{}{:.1f}", first.empty() ? "" : " ", f.intervalMs);
+            }
+            log::Info("計測: Play を始めた直後のコマの間 (ms): {}", first);
+            // その中で一番長いコマの内訳 (ときどき長くなるコマを探す)。
+            const profile::Frame* longest = nullptr;
+            for (const profile::Frame& f : profile::History()) {
+                if (!longest || f.intervalMs > longest->intervalMs) longest = &f;
+            }
+            if (longest) {
+                log::Info("計測: 直後で一番長いコマ {:.1f} ms の内訳:", longest->intervalMs);
+                LogTree(profile::BuildTree(*longest), "直後 ");
+            }
+            profile::Clear();
+            bench_.start = platform::NowSeconds();
+            bench_.playMs = 0;
+            return;
+        }
+        if (bench_.seen < kWarm + bench_.frames) return;
+        const double wall = (platform::NowSeconds() - bench_.start) * 1000.0 / bench_.frames;
+        std::vector<const profile::Frame*> frames;
+        std::vector<float> intervals;
+        float gpu = 0;
+        int gpuCount = 0;
+        for (const profile::Frame& f : profile::History()) {
+            frames.push_back(&f);
+            intervals.push_back(f.intervalMs);
+            if (f.gpuMs >= 0) gpu += f.gpuMs, ++gpuCount;
+        }
+        std::sort(intervals.begin(), intervals.end());
+        const auto at = [&](double q) { return intervals.empty() ? 0.f : intervals[std::min(intervals.size() - 1, static_cast<size_t>(q * static_cast<double>(intervals.size())))]; };
+        const auto slow = std::count_if(intervals.begin(), intervals.end(), [&](float ms) { return ms > static_cast<float>(wall) * 1.5f; });
+        log::Info("計測: {} コマ、1 コマ {:.2f} ms ({:.0f} fps)、GPU {:.2f} ms、記録したコマ {}", bench_.frames, wall, 1000.0 / std::max(wall, 0.001),
+                  gpuCount ? gpu / static_cast<float>(gpuCount) : -1.f, frames.size());
+        log::Info("計測: コマの間 中央 {:.2f} ms・99% {:.2f} ms・一番長い {:.2f} ms・平均の 1.5 倍を超えたコマ {}", at(0.5), at(0.99),
+                  intervals.empty() ? 0.f : intervals.back(), slow);
+        if (bench_.debugWindow) {
+            log::Info("計測: デバッグの窓 {} 回描いた (Play の {} コマの間)・1 回 {:.2f} ms", bench_.debugDraws, bench_.seen, bench_.debugMs / std::max(1, bench_.debugDraws));
+            // ビューが最後に描いた物 (描いた物・ドローコール・三角形 …: デバッグの窓の「描画とカメラ」と同じ)。
+            for (const ViewReport& v : RecentViews(5.0)) {
+                for (const DebugInfoLine& line : v.lines) log::Info("計測: {}  {}  {}", WideToUtf8(v.title), WideToUtf8(line.label), WideToUtf8(line.value));
+            }
+        }
+        // GPU の区切り (測れたコマの平均)。
+        std::map<uint32_t, float> gpuParts;
+        for (const profile::Frame* f : frames) {
+            if (f->gpuMs < 0) continue;
+            for (const profile::GpuSample& g : f->gpu) gpuParts[g.name] += g.ms;
+        }
+        for (const auto& [name, ms] : gpuParts) {
+            log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
+        }
+        LogTree(profile::BuildTree(frames), "");
+        bench_.frames = 0;
+        StopPlay();
+        PostQuitMessage(0);
+    }
+
     // ▶ ⏸ ⏭ ■ をタブの行の真ん中に置く。その隣に、今していることも出す。
     void DrawToolbar(ui::Context& c, const Rect& r) override {
-        constexpr float kB = 30, kGap = 4;
-        const float groupW = kB * 4 + kGap * 3;
+        constexpr float kB = 30, kGap = 4, kApart = 12;
+        const float groupW = kB * 5 + kGap * 3 + kApart;
         float x = std::max(r.x, r.x + (r.w - groupW) * 0.5f);
         const float y = r.y + (r.h - 26) * 0.5f;
         auto next = [&] {
@@ -909,6 +1121,14 @@ public:
         if (editor::w::IconToggle(c, "stop", next(), editor::w::Icon::Stop, false, running, Tr(L"停止 (Play の前に戻る)"))) {
             StopPlay();
         }
+        // デバッガー: 少し離して。つながっている間は押し込んだまま。
+        x += kApart - kGap;
+        const bool attached = scripts_.DebuggerAttached();
+        if (editor::w::IconToggle(c, "debugger", next(), editor::w::Icon::Bug, attached, !scripts_.DebuggerBusy(),
+                                  attached ? Tr(L"Visual Studio のデバッガーを外す")
+                                           : Tr(L"Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)"))) {
+            scripts_.ToggleDebugger();
+        }
         if (r.Right() - x > 80) {
             ui::TextStyle ts;
             ts.size = 12;
@@ -920,6 +1140,11 @@ public:
             }
             // Play 中にビルドしたスクリプト: Stop から使う。
             if (running && scripts_.WaitingForStop()) text = Tr(L"スクリプトをビルドしました — Stop で反映されます");
+            if (scripts_.DebuggerBusy()) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガーを準備しています…");
+            } else if (attached && !running) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガー接続中 (スクリプトは最適化なし)");
+            }
             if (scripts_.Building()) text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
             if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
         }
@@ -928,12 +1153,35 @@ public:
     bool Running() const override { return play_ != PlayState::Stopped; }
 
     // エディターの デバッグ メニュー: ゲームデバッグ がデバッグ ウィンドウを開く / 閉じる。
+    // ファイル メニュー: ゲームの設定 (前はゲームビューの上の帯のボタン)。
+    std::vector<MenuRow> FileMenu() override {
+        MenuRow settings;
+        settings.label = Tr(L"ゲームの設定を開く");
+        settings.run = [this] { InspectSettings(); };
+        return {std::move(settings)};
+    }
+    // 編集 メニュー: スクリプト (前はゲームビューの上の帯のボタン)。
+    std::vector<MenuRow> EditMenu() override {
+        MenuRow build;
+        build.label = scripts_.Building() ? Tr(L"ビルドしています…") : Tr(L"スクリプトをビルド");
+        build.enabled = !scripts_.Building();
+        build.run = [this] { scripts_.Build(); };
+        MenuRow vs;
+        vs.label = Tr(L"Visual Studio で開く");
+        vs.run = [this] { scripts_.OpenVisualStudio(); };
+        return {std::move(build), std::move(vs)};
+    }
+
     std::vector<DebugMenuItem> DebugMenu() override {
         DebugMenuItem item;
         item.label = Tr(L"ゲームデバッグ");
         item.checked = debugWindow_ && debugWindow_->IsOpen();
         item.run = [this] { ToggleDebugWindow(); };
-        return {std::move(item)};
+        DebugMenuItem debugger;
+        debugger.label = scripts_.DebuggerAttached() ? Tr(L"Visual Studio のデバッガーを外す") : Tr(L"Visual Studio のデバッガーをつなぐ");
+        debugger.checked = scripts_.DebuggerAttached();
+        debugger.run = [this] { scripts_.ToggleDebugger(); };
+        return {std::move(item), std::move(debugger)};
     }
 
     // --- tree::Source (the 階層) ----------------------------------------------------------------
@@ -1189,6 +1437,7 @@ private:
             log::Info("ドラッグ中は Play を始めません (ボタンを離してから)");
             return;
         }
+        const double startedAt = platform::NowSeconds();
         playScene_ = std::make_unique<Scene>(scene_);  // 動かすコピー (部品はディープコピー)
         runner_.Reset();
         runner_.SetCamera(SceneCamera(*playScene_, cameraTypes_, settings_.startCamera.id));  // システムが切り替えてよい (SystemContext::camera)
@@ -1209,9 +1458,12 @@ private:
         world.sceneIndex = -1;
         world.sceneAsked = -1;
         world.quitAsked = false;
+        world.told.clear();  // (1 回だけの知らせ: Play ごとにもう一度)
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
-        world.sceneBase = playScene_->NextId();  // (世界のセーブ: これ以上の id は Play の中で作った物)
+        world.registry = &host_.Registry();
+        NoteSceneLoaded(world, *playScene_);  // 世界のセーブ: これ以上の id は Play の中で作った物・口の印
+        world.playerPad = kPadsInOrder;       // (パッド n = n P から)
         scripts_.StartInput();
         for (size_t i = 0; i < playScenes_.size(); ++i) {
             world.sceneNames.push_back(SceneTitle(playScenes_[i]));
@@ -1220,6 +1472,7 @@ private:
         }
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
+        scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
         settingsBeforePlay_ = reflect::Save(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
         ResetGlobals(true);  // すべてのグローバル変数が 初めの値 に。rm::Save は Library/Saves へ
         {
@@ -1233,7 +1486,8 @@ private:
         play_ = PlayState::Playing;
         lastTick_ = c.Time();
         EnsureViews();  // ゲームビューは、ゲーム設定の 最初のカメラ を通して見る
-        log::Info("▶ Play (システム {} 個)。止めると Play の前のシーンに戻ります", runner_.Systems().size());
+        log::Info("▶ Play (システム {} 個・始めるのに {:.1f} ms)。止めると Play の前のシーンに戻ります", runner_.Systems().size(),
+                  (platform::NowSeconds() - startedAt) * 1000.0);
         c.RequestAnimation();
         host_.Redraw();
     }
@@ -1249,29 +1503,17 @@ private:
         dt *= world.timeScale;
         world.unscaledDt = static_cast<float>(realDt);
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
+        world.confirm = settings_.confirmButton;
+        world.padStyle = settings_.padStyle;
         world.SetPointer(pointer_, GameScreen());
-        // (デバッグ パネルを出しているとき: 各部分の時間を測る - スクリプトは型ごとに、システムは 1 つずつ)
-        const bool timing = platform::NowSeconds() - debugShownAt_ < 1.0;
-        scripts_.Runner().SetTiming(timing);
-        runner_.SetTiming(timing);
-        PlayTimes times;
-        double mark = platform::NowSeconds();
-        auto lap = [&](double& into) {
-            const double t = platform::NowSeconds();
-            into += (t - mark) * 1000.0;
-            mark = t;
-        };
-        const double start = mark;
+        RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
-        lap(times.scripts);
         runner_.SetCamera(world.camera);
         runner_.Advance(*playScene_, dt, settings_.fixedTimestep);
         QueueSystemEvents(world, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
-        lap(times.systems);
         // システムの固定ステップがスクリプトに伝えること (物理の接触 ...)。
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, runner_.Hooks());
-        lap(times.hooks);
         // サービス (音、ゲーム UI ...): ゲーム画面はゲーム設定の 画面 のとおり、マウスは
         // ゲームビューの上のもの。サービスが頼むフック (ボタンの OnClick) は、今スクリプトへ渡す。
         std::vector<HookCall> asked;
@@ -1295,15 +1537,7 @@ private:
         typed_.chars.clear();
         typed_.keys.clear();
         typed_.imeResult.clear();
-        lap(times.services);
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, asked);
-        lap(times.hooks);
-        times.total = (platform::NowSeconds() - start) * 1000.0;
-        playTimes_ = times;
-        if (timing) {
-            scriptTimes_ = scripts_.Runner().Times();
-            systemTimes_ = runner_.Times();
-        }
         if (std::exchange(world.quitAsked, false)) {
             // ゲームを終わる: ゲームが閉じることになる - Play が止まる (■ と同じ)。
             log::Info("ゲームを終わる → Play を止めます (書き出したゲームではウィンドウが閉じます)");
@@ -1350,11 +1584,12 @@ private:
         const fs::path file = host_.AssetFile(ref);
         std::string err;
         const auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
-        const auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
+        auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
         if (!scene) {
             if (error) *error = std::format("{}: {}", SceneTitle(ref), file.empty() ? TrU8("ファイルが Assets に見つかりません") : err);
             return false;
         }
+        JoinData(*scene);
         reflect::Warnings warnings;
         into.Load(*scene, &warnings);
         reflect::Warnings prefabWarnings;
@@ -1373,8 +1608,6 @@ private:
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
         scripts_.World().services = nullptr;
         scripts_.StopInput();  // (すべてのパッドを静止)
-        scriptTimes_.clear();
-        systemTimes_.clear();
         scripts_.World().playerActions.reset();
         scripts_.World().timeScale = 1;
         services_.Stop();    // すべての音が止まる (■: これ以後ゲームの音は何も聞こえない)
@@ -1427,14 +1660,16 @@ private:
         scripts_.World().services = &services_;
     }
 
-    // エディターの保存 (Library/Saves/save_*.json) をごみ箱へ。
+    // エディターの保存 (Library/Saves/save_*.json) と、プレイヤーのキー割り当て (input.json: 残すと
+    // ゲーム設定で変えた割り当てが Play に効かない) をごみ箱へ。
     void DeleteSaves() {
         const fs::path folder = ProjectSaveFolder(host_.GetProject().Root());
         std::vector<fs::path> files;
         std::error_code ec;
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             const std::wstring name = it->path().filename().native();
-            if (name.starts_with(L"save_") && it->path().extension() == L".json") files.push_back(it->path());
+            const bool save = name.starts_with(L"save_") && it->path().extension() == L".json";
+            if (save || name == ScriptWorld::kBindingsFileName) files.push_back(it->path());
         }
         if (files.empty()) {
             log::Info("消すセーブはありません ({})", PathToUtf8(folder));
@@ -1464,6 +1699,8 @@ private:
         if (!Running()) return;
         play_ = play_ == PlayState::Paused ? PlayState::Playing : PlayState::Paused;
         services_.SetPaused(play_ == PlayState::Paused);  // (音は位置を保つ)
+        // 再開: 一時停止の間に押したキーは、再開の最初のフレームで「押した」にしない (押したままのものは押したまま)。
+        if (play_ == PlayState::Playing) scripts_.StartInput();
         lastTick_ = c.Time();  // 一時停止していた時間は数えない
         c.RequestAnimation();
     }
@@ -1473,6 +1710,9 @@ private:
         if (!Running() || !playScene_) return;
         play_ = PlayState::Paused;
         services_.SetPaused(true);
+        // 押下 / 離しは Tick の Playing の枝でしか更新しない: 止まる前のフレームのクリックを、コマ送りの
+        // たびにゲーム UI へもう一度届けない (2026-12-04)。
+        pointerWentDown_ = pointerWentUp_ = false;
         AdvancePlay(1.0 / std::max(1, settings_.targetFps));
         lastTick_ = c.Time();
         host_.Redraw();
@@ -1564,28 +1804,6 @@ private:
     }
 
     // ゲームビューの上 (停止中): 止まっていること、それとゲーム設定 (最初のカメラ ...)。
-    void DrawStoppedStrip(ui::Context& c, const Rect& strip) {
-        editor::w::DrawBar(c, strip, theme::Bg);
-        constexpr float kButtonW = 150;
-        const Rect button{strip.Right() - 8 - kButtonW, strip.y + 4, kButtonW, strip.h - 8};
-        ui::TextStyle ts;
-        ts.size = 12;
-        ts.color = theme::TextDim;
-        ts.v = ui::VAlign::Center;
-        c.P().Text({strip.x + 10, strip.y, button.x - strip.x - 18, strip.h}, Tr(L"止まっています (▶ / Ctrl+P で Play)。最初のカメラから見たシーン"), ts);
-        if (editor::w::Button(c, "game_settings", button, Tr(L"ゲームの設定を開く"))) InspectSettings();
-        // スクリプト: 今ビルドする、Visual Studio で書く。
-        const Rect vs{button.x - 6 - kButtonW, button.y, kButtonW, button.h};
-        const Rect build{vs.x - 6 - kButtonW, button.y, kButtonW, button.h};
-        if (build.x > strip.x + 200) {
-            if (editor::w::Button(c, "build_scripts", build, scripts_.Building() ? Tr(L"ビルドしています…") : Tr(L"スクリプトをビルド"),
-                                  editor::w::ButtonKind::Secondary, !scripts_.Building())) {
-                scripts_.Build();
-            }
-            if (editor::w::Button(c, "open_vs", vs, Tr(L"Visual Studio で開く"))) scripts_.OpenVisualStudio();
-        }
-    }
-
     // 部品の型: プラグインのものとスクリプトのもの (スクリプトは何度でも付けてよい)。
     void UseScriptTypes() {
         std::vector<const reflect::TypeDesc*> types = baseTypes_, multiple = baseMultiple_;
@@ -1625,7 +1843,6 @@ private:
             host_.History().Clear();
             log::Info("スクリプトを読み直したので、元に戻す (Undo) の履歴を消しました");
         }
-        scriptTimes_.clear();  // (古い DLL の型を指している)
         scripts_.Swap(std::move(next));
         UseScriptTypes();
         reflect::Warnings warnings;
@@ -1663,6 +1880,8 @@ private:
                         [this](int id, const std::string& type) { return ResolveComponent(id, type); }};
         h.playing = Running();
         h.timeScale = play_ == PlayState::Playing ? scripts_.World().timeScale : Running() ? 0.f : 1.f;
+        h.playTime = Running() ? scripts_.World().time : 0;
+        h.playComponent = [this](int id, const std::string& type) { return ResolveComponent(id, type, 0, true); };
         h.game = game;
         h.background = settings_.clearColor;
         h.camera = Running() ? runner_.Camera() : SceneCamera(scene_, cameraTypes_, settings_.startCamera.id);  // Play 中: システムが残したとおりに
@@ -1693,12 +1912,13 @@ private:
             return;
         }
         SceneViewHost h = ViewHost(false);
+        RM_PROFILE("シーンの画面", profile::Category::Draw);
         Current()->scene->Draw(c, panel, h);  // (上の帯はビューが自分で描く: 3D は 3D / 2D と見え方)
         if (play_ == PlayState::Playing) c.RequestAnimation();  // このパネルは専用のウィンドウにあるかもしれない
     }
 
-    // ゲーム自身が見る自分: Play 中は動いているコピー、そうでなければシーンそのもの (上の
-    // 帯がそう言い、設定へ行く道も出す)。
+    // ゲーム自身が見る自分: Play 中は動いているコピー、そうでなければシーンそのもの (ゲームの設定は
+    // ファイル メニュー、スクリプトは編集 メニュー: 前は上の帯のボタン)。
     void DrawGameView(ui::Context& c, const Rect& panel) {
         EnsureViews();
         View* view = Current();
@@ -1709,9 +1929,9 @@ private:
             return;
         }
         Rect r = panel;
-        if (!Running() && r.h > 120) DrawStoppedStrip(c, ui::TakeTop(r, kSpaceStripH));
         mouseInGame_ = c.IsHovered(r);  // (ゲームのマウスボタン: ここの上だけ - 次のフレームが読む)
         SceneViewHost h = ViewHost(true);
+        RM_PROFILE("ゲームの画面", profile::Category::Draw);
         view->game->Draw(c, r, h);
         // その上にほかの空間を、その順に (3D のゲームの上に 2D。それを映すカメラがあるとき)。
         for (View& other : views_) {
@@ -1725,7 +1945,10 @@ private:
         if (mouseInGame_ && game.Contains(in.mouseX, in.mouseY) && game.w > 0 && game.h > 0) {
             pointer_ = Vec2{(in.mouseX - game.x) / game.w * screen.x, (in.mouseY - game.y) / game.h * screen.y};
         }
-        DrawScreen(c, game, screen);
+        {
+            RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
+            DrawScreen(c, game, screen);
+        }
         TypeIntoGame(c, game, screen);
         if (play_ == PlayState::Playing) c.RequestAnimation();
     }
@@ -1991,7 +2214,7 @@ private:
             case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
             case 1: b.fields = {"tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
-            default: b.fields = {"input", "keyboardPlayer"}; break;
+            default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;
         }
         ui::TextStyle ts;
         ts.size = 12;
@@ -2340,6 +2563,16 @@ private:
                     if (const ComponentLook* info = LookOf(c.type); info && info->choices && !b.onEdit) {
                         b.choices = [this, id, info](const reflect::FieldPath& path) { return info->choices(host_, Shown(), id, path); };
                     }
+                    if (const ComponentLook* info = LookOf(c.type); info && info->note) {
+                        if (const std::wstring extra = info->note(host_, Shown(), id); !extra.empty()) b.note = b.note.empty() ? extra : b.note + L" ・ " + extra;
+                    }
+                    if (const ComponentLook* info = LookOf(c.type); info && info->fixes && !play) {
+                        ComponentFixHost fh;
+                        fh.host = &host_;
+                        fh.edit = [this](std::string label, std::function<void(Scene&)> change) { Edit(std::move(label), [&] { change(scene_); }); };
+                        b.presets = info->fixes(fh, Shown(), id);
+                        if (!b.presets.empty()) b.presetLabel = info->fixLabel ? info->fixLabel() : std::wstring();
+                    }
                     if (const ComponentLook* info = LookOf(c.type); info && info->adjust && !b.onEdit) {
                         b.onEdit = [this, id, type, nth, info, play](editor::InspectBlock::Change ch) {
                             EditAdjusted(id, type, nth, info, std::move(ch), play);
@@ -2608,6 +2841,35 @@ private:
             return fs::exists(FullPath(p), ec);
         });
         std::string err;
+        // 外のファイルを持つシーン (大きなマップ): 中身を戻して、複製の id の下に分け直す (元と分け合わない)。
+        if (auto doc = ReadSceneFile(*text, &err, &host_.Registry())) {
+            if (!SceneDataPaths(*doc, host_.Registry()).empty() || isOpen) {
+                JoinData(*doc);
+                json::Value out = *doc;
+                const std::string guid = asset::NewGuid();
+                std::vector<SceneDataFile> data;
+                SplitSceneData(out, host_.Registry(), guid, data);
+                if (!data.empty()) {
+                    const ScenePlan plan = PlanSceneSave(out, SceneSlot{"", to, 0}, guid);
+                    for (const SceneDataFile& f : data) {
+                        if (!f.bytes) continue;
+                        std::error_code ec;
+                        fs::create_directories(FullPath(f.path).parent_path(), ec);
+                        if (!platform::WriteFileAtomic(FullPath(f.path), *f.bytes, &err)) {
+                            log::Error("シーンの複製: {} を書けませんでした: {}", f.path, err);
+                            return;
+                        }
+                    }
+                    for (const FileWrite& f : plan.files) {
+                        if (f.path == to) *text = f.text;
+                        else if (!platform::WriteFileAtomic(FullPath(f.path), f.text, &err)) log::Error("シーンの複製: {}: {}", f.path, err);
+                    }
+                }
+            }
+        }
+        // (Assets/Scenes がまだ無いプロジェクトで、保存していないシーンを複製するとき: フォルダを先に作る)
+        std::error_code mk;
+        fs::create_directories(FullPath(to).parent_path(), mk);
         if (!platform::WriteFileAtomic(FullPath(to), *text, &err)) {
             log::Error("シーンの複製 ({}) を書けませんでした: {}", to, err);
             return;
@@ -2775,8 +3037,9 @@ private:
             g_.KeepOpenSceneChosen();
         }
         // 行を選んだ: ボタンを離したときに開く (その行でドラッグが始まったときは開かない)。
-        void SelectionChanged(std::span<const editor::tree::ItemId> ids) override {
-            if (ids.size() != 1) return;
+        // (右クリックで選んだときは開かない: メニューの「開く」で開く)
+        void SelectionChangedBy(std::span<const editor::tree::ItemId> ids, bool byMenu) override {
+            if (ids.size() != 1 || byMenu) return;
             const auto r = RefOf(ids[0]);
             if (r && *r != AssetRef{g_.slot_.guid}) g_.sceneToOpen_ = *r;
         }
@@ -2938,6 +3201,7 @@ private:
         } else if (auto bytes = platform::ReadFileBytes(file, &err)) {
             scene = ReadSceneFile(*bytes, &err, &host_.Registry());
             if (scene) slot_ = {open.guid, RelativePath(file), TextSign(*bytes)};
+            if (scene) JoinData(*scene);
         }
         if (!scene) {
             sceneUnread_ = true;
@@ -2949,13 +3213,40 @@ private:
         scene_.Load(*scene, &warnings);
     }
 
+    // シーンの外のファイル (SceneData/…) を読んで戻す。
+    void JoinData(json::Value& doc) {
+        std::vector<std::string> warnings;
+        JoinSceneData(doc, host_.Registry(), [this](const std::string& path) -> std::optional<std::string> {
+            std::string err;
+            return platform::ReadFileBytes(FullPath(path), &err);
+        }, warnings);
+        for (const auto& w : warnings) log::Warn("シーン: {}", w);
+    }
+
+    // 保存の後: このシーンの SceneData のうち、どこからも指されなくなったファイルを消す (中身はシーンに持っている)。
+    void RemoveStaleSceneData() {
+        const auto [guid, keep] = std::exchange(staleData_, {});
+        if (guid.empty()) return;
+        const fs::path folder = FullPath(SceneDataFolderOf(guid));
+        std::error_code ec;
+        if (!fs::exists(folder, ec)) return;
+        std::vector<fs::path> gone;
+        for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec) || it->path().extension() != kSceneDataExtension) continue;
+            const std::string rel = RelativePath(it->path());
+            if (std::find(keep.begin(), keep.end(), rel) == keep.end()) gone.push_back(it->path());
+        }
+        for (const fs::path& p : gone) fs::remove(p, ec);
+    }
+
     // 今のシーンの置き場所: その後に動かしたり名前を変えたりしたファイルは id で見つかる。その後に
     // 消されたものは新しいシーンとして書き直す (新しいファイルと id で、一覧の同じ場所に)。
     SceneSlot SlotNow() {
         if (slot_.guid.empty()) {
             // 読んだときではなく、今決める: その後に置かれたファイル (ごみ箱から戻した Main.rmscene)
-            // には、決して上書きしない。
-            slot_ = {"", NewSceneFile(), 0};
+            // には、決して上書きしない。名前は今のまま (「新しいシーン」の Scene や、保存の前に付けた名前が
+            // Main に戻っていた - 2026-12-04)。
+            slot_ = {"", NewSceneFile(NameForNewFile()), 0};
             return slot_;
         }
         if (const fs::path file = host_.AssetFile(AssetRef{slot_.guid}); !file.empty()) {
@@ -2964,8 +3255,13 @@ private:
         }
         log::Warn("シーンのファイルが無くなっていたので、新しいファイルに保存します: {}", slot_.path);
         replaces_ = slot_.guid;
-        slot_ = {"", NewSceneFile(), 0};
+        slot_ = {"", NewSceneFile(NameForNewFile()), 0};
         return slot_;
+    }
+    // 今のシーンをこれから新しいファイルに書くときの名前 (今の置き場所の名前。無ければ Main)。
+    std::string NameForNewFile() const {
+        std::string name = SceneNameOf(slot_.path);
+        return name.empty() ? std::string("Main") : name;
     }
 
     // Prefab の名前 (.rmprefab を除いたファイルの名前) と、そのファイルの場所。画面用。
@@ -3541,6 +3837,7 @@ private:
         SceneList list;
     };
     std::optional<Pending> pending_;  // SaveData が出したもの。Saved() が取り込む
+    std::pair<std::string, std::vector<std::string>> staleData_;  // (シーンの id, 残す SceneData のファイル)
     std::vector<std::string> sceneFiles_;  // SceneFiles()
     double sceneFilesTime_ = 0;
     // 書き出し (GameExport.h): プロジェクト側の部分、パネル、ワーカーで走る書き出し。
@@ -3581,15 +3878,13 @@ private:
     int settingsTab_ = 0;
     std::array<editor::inspector::State, 4> settingsInspectors_;
     editor::inspector::State outputInspector_;
+    editor::inspector::State debugInspector_;
+    bool exporting_ = false;  // 書き出し ボタンの依頼を作っている (デバッグ用を見る)
     editor::w::Popup firstScenePopup_;
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」
     FrameMeter sceneMeter_, gameMeter_, updateMeter_;
     json::Value settingsBeforePlay_;  // Play が始まったときのゲーム設定 (null: Play 中ではない)
-    double debugShownAt_ = -1e9;  // そのときウィンドウを描いた (見せている間は Play の各部分の時間を測る)
     FrameGraph playGraph_, sceneGraph_;
-    PlayTimes playTimes_;
-    std::vector<ScriptRunner::ScriptTime> scriptTimes_;
-    std::vector<SystemRunner::SystemTime> systemTimes_;
     std::optional<Vec2> sceneMouse_;
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)

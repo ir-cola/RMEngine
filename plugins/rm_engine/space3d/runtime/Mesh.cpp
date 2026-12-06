@@ -1,5 +1,6 @@
 #include "rm_engine/space3d/runtime/Mesh.h"
 
+#include "base/Base64.h"
 #include "base/Json.h"
 #include "rm_engine/space3d/runtime/Fbx.h"
 #include "rm_engine/space3d/runtime/View.h"
@@ -181,6 +182,7 @@ struct Curve {
     std::vector<float> values;  // キーごとに comps 個 (CUBICSPLINE: 入りの接線・値・出の接線 の 3 組ずつ)
     int comps = 0;              // 0: まだ読んでいない
     Interp interp = Interp::Linear;
+    bool quat = false;          // 回転 (球面線形補間・長さを 1 に)。ブレンドシェイプの重みが 4 つでも回転ではない
 
     const float* Key(size_t k, int which) const {  // which: 0 入りの接線、1 値、2 出の接線
         return interp == Interp::Cubic ? &values[(k * 3 + static_cast<size_t>(which)) * static_cast<size_t>(comps)]
@@ -204,7 +206,7 @@ struct Curve {
             if (interp == Interp::Step) {
                 copy(a);
             } else if (interp == Interp::Linear) {
-                if (comps == 4) {  // 回転
+                if (quat) {  // 回転
                     const Quat q = Slerp({a[0], a[1], a[2], a[3]}, {b[0], b[1], b[2], b[3]}, s);
                     out[0] = q.x, out[1] = q.y, out[2] = q.z, out[3] = q.w;
                 } else {
@@ -219,7 +221,7 @@ struct Curve {
                 for (size_t i = 0; i < c; ++i) out[i] = h00 * a[i] + h10 * td * outTangent[i] + h01 * b[i] + h11 * td * inTangent[i];
             }
         }
-        if (comps == 4) {
+        if (quat) {
             const Quat q = QuatNormalize({out[0], out[1], out[2], out[3]});
             out[0] = q.x, out[1] = q.y, out[2] = q.z, out[3] = q.w;
         }
@@ -287,8 +289,10 @@ public:
         }
         ComputeBounds(out_);
         SortByMaterial(out_, triangleMaterial_);
+        for (MorphTarget& m : out_.morphs) SortMorph(m, out_.vertices.size());  // (同名の形をまとめた形)
         if (skinned_) {
             if (!LoadClips()) return std::nullopt;
+            ReadSprings();
             if (dropped_ > 0) out_.warnings.push_back(std::format("頂点 {} 個に 5 本以上の骨が付いています (重い 4 本だけで動かします)", dropped_));
             std::vector<Vec3> positions(out_.vertices.size());
             for (size_t i = 0; i < positions.size(); ++i) positions[i] = out_.vertices[i].position;
@@ -660,8 +664,73 @@ private:
     bool Mesh(int64_t index, const Mat4& world, int64_t skin, int bone) {
         const json::Value& meshes = doc_.Get("meshes");
         if (index < 0 || static_cast<size_t>(index) >= meshes.Size()) return Fail(error_, std::format("メッシュ {} がありません", index));
+        mesh_ = index;
         for (const json::Value& prim : meshes.At(static_cast<size_t>(index)).Get("primitives").Items()) {
             if (!Primitive(prim, world, skin, bone)) return false;
+        }
+        return true;
+    }
+
+    // --- ブレンドシェイプ (primitives の targets。docs/ANIMATION.md 7-2-2) ------------------------------------
+    // メッシュ `mesh_` の形 k の、モデルの中の形の番号 (名前の同じ形は 1 つにまとめる)。上限を超えた: -1。
+    int MorphOf(size_t k) {
+        auto& map = meshMorphs_[mesh_];
+        if (k < map.size() && map[k] != -2) return map[k];
+        if (map.size() <= k) map.resize(k + 1, -2);
+        const json::Value& m = doc_.Get("meshes").At(static_cast<size_t>(mesh_));
+        const json::Value& names = m.Get("extras").Get("targetNames");
+        std::string name = k < names.Size() ? names.At(k).AsString() : std::string();
+        if (name.empty()) name = std::format("形 {}", k);
+        int at = FindMorph(out_.morphs, name);
+        if (at < 0) {
+            if (out_.morphs.size() >= kMaxMorphTargets) {
+                if (!toldMorphs_) out_.warnings.push_back(std::format("ブレンドシェイプが多すぎます ({} より後は読みません)", kMaxMorphTargets));
+                toldMorphs_ = true;
+                map[k] = -1;
+                return -1;
+            }
+            at = static_cast<int>(out_.morphs.size());
+            out_.morphs.push_back({name, {}, {}, {}});
+            out_.morphDefaults.push_back(Number(m.Get("weights"), k, 0.f));
+        }
+        map[k] = at;
+        return at;
+    }
+
+    // プリミティブの形を、モデルに足した頂点 (`base` から `count` 個。置いた行列 `placed`) の差として読む。
+    bool Targets(const json::Value& prim, const Mat4& placed, uint32_t base, size_t count) {
+        const json::Value& targets = prim.Get("targets");
+        if (!targets.IsArray() || targets.Size() == 0) return true;
+        const auto inv = Inverse(placed);
+        const Mat4 normalM = inv ? *inv : Mat4{};
+        for (size_t k = 0; k < targets.Size(); ++k) {
+            const int mi = MorphOf(k);
+            if (mi < 0) continue;
+            MorphTarget& m = out_.morphs[static_cast<size_t>(mi)];
+            const json::Value& t = targets.At(k);
+            Accessor dp, dn;
+            const json::Value* pi = t.Find("POSITION");
+            const json::Value* ni = t.Find("NORMAL");
+            if (pi && !Open(pi->AsInt(-1), 3, dp)) return false;
+            if (ni && !Open(ni->AsInt(-1), 3, dn)) return false;
+            if ((pi && dp.count < count) || (ni && dn.count < count)) return Fail(error_, "ブレンドシェイプ (targets) の数が頂点より少なすぎます");
+            if (!budget_.Take(0, uint64_t{count} * (sizeof(uint32_t) + 2 * sizeof(Vec3)), error_)) return false;
+            // 法線の差を持つ形は、全部の頂点に法線の列を揃える (形ごとに同じ長さ)。
+            const bool normals = ni != nullptr || !m.normal.empty();
+            if (normals && m.normal.size() < m.vertices.size()) m.normal.resize(m.vertices.size());
+            for (size_t i = 0; i < count; ++i) {
+                const Vec3 d = pi ? Vec3{dp.Float(i, 0), dp.Float(i, 1), dp.Float(i, 2)} : Vec3{};
+                const Vec3 e = ni ? Vec3{dn.Float(i, 0), dn.Float(i, 1), dn.Float(i, 2)} : Vec3{};
+                if (d.x == 0 && d.y == 0 && d.z == 0 && e.x == 0 && e.y == 0 && e.z == 0) continue;
+                if (m.vertices.size() >= kMaxMorphVertices) break;
+                m.vertices.push_back(base + static_cast<uint32_t>(i));
+                m.position.push_back(TransformDirection(placed, d));
+                if (normals) {
+                    m.normal.push_back({normalM.m[0][0] * e.x + normalM.m[0][1] * e.y + normalM.m[0][2] * e.z,
+                                        normalM.m[1][0] * e.x + normalM.m[1][1] * e.y + normalM.m[1][2] * e.z,
+                                        normalM.m[2][0] * e.x + normalM.m[2][1] * e.y + normalM.m[2][2] * e.z});
+                }
+            }
         }
         return true;
     }
@@ -736,6 +805,8 @@ private:
             }
         }
         if (!hasNormals) ComputeNormals(part);
+        const uint32_t base = static_cast<uint32_t>(out_.vertices.size());
+        Mat4 placed = world;
         if (!skinned_) {
             Append(part, world);
         } else if (skin >= 0) {
@@ -743,6 +814,7 @@ private:
             std::vector<SkinVertex> weights;
             if (!SkinOf(attrs, pos.count, skin, weights)) return false;
             Append(part, Mat4{});
+            placed = Mat4{};
             skin_.vertices.insert(skin_.vertices.end(), weights.begin(), weights.end());
         } else {
             // スキンの無いメッシュ: 一番近い祖先の骨 (無ければ動かない骨) にウェイト 1 で付ける。休みの
@@ -757,13 +829,14 @@ private:
             if (unbind && unrest) place = *unbind * *unrest * world;
             if (!budget_.Take(0, uint64_t{pos.count} * sizeof(SkinVertex), error_)) return false;
             Append(part, place);
+            placed = place;
             SkinVertex one;
             one.bone[0] = static_cast<uint16_t>(b);
             one.weight[0] = 65535;
             skin_.vertices.resize(out_.vertices.size(), one);
         }
         triangleMaterial_.resize(out_.indices.size() / 3, material);
-        return true;
+        return Targets(prim, placed, base, pos.count);
     }
 
     // ノードの位置を頂点に反映する (モデルの空間での 1 つのメッシュ)。
@@ -777,20 +850,28 @@ private:
         if (!anims.IsArray()) return true;
         const Skeleton& sk = skin_.skeleton;
         const size_t bones = sk.bones.size();
-        bool morph = false;
         std::vector<bool> animated(bones, false);
         for (size_t ai = 0; ai < anims.Size(); ++ai) {
             const json::Value& a = anims.At(ai);
             const json::Value& samplers = a.Get("samplers");
-            // 骨ごと、位置・回転・大きさのそれぞれのサンプラー (-1: 無い)。
+            // 骨ごと、位置・回転・大きさのそれぞれのサンプラー (-1: 無い)。形の重みのチャンネル (サンプラー・メッシュ)。
             std::vector<std::array<int64_t, 3>> use(bones, {-1, -1, -1});
+            std::vector<std::pair<int64_t, int64_t>> weightUse;
             bool any = false;
             for (const json::Value& ch : a.Get("channels").Items()) {
                 if (!budget_.Step(error_)) return false;
                 const json::Value& target = ch.Get("target");
                 const std::string& path = target.Get("path").AsString();
                 if (path == "weights") {
-                    morph = true;
+                    const int64_t node = target.Get("node").AsInt(-1);
+                    const int64_t si = ch.Get("sampler").AsInt(-1);
+                    const json::Value& nodes = doc_.Get("nodes");
+                    if (node < 0 || static_cast<size_t>(node) >= nodes.Size() || si < 0 || static_cast<size_t>(si) >= samplers.Size()) continue;
+                    const int64_t mesh = nodes.At(static_cast<size_t>(node)).Get("mesh").AsInt(-1);
+                    const auto mm = meshMorphs_.find(mesh);
+                    if (mm == meshMorphs_.end() || mm->second.empty()) continue;
+                    weightUse.push_back({si, mesh});
+                    any = true;
                     continue;
                 }
                 const int p = path == "translation" ? 0 : path == "rotation" ? 1 : path == "scale" ? 2 : -1;
@@ -815,9 +896,17 @@ private:
                     const int comps = p == 1 ? 4 : 3;
                     if (c.comps == 0 && !LoadCurve(samplers.At(static_cast<size_t>(si)), comps, c, ai, si)) return false;
                     if (c.comps != comps) return Fail(error_, std::format("アニメーション {} のサンプラー {} が、違う種類のチャンネルに使われています", ai, si));
+                    if (p == 1) c.quat = true;
                     duration = std::max(duration, c.times.back());
                 }
                 tracks += moved ? 1 : 0;
+            }
+            // 形の重み: 出力はキーごとに「そのメッシュの形の数」個のスカラー。
+            std::vector<Curve> weightCurves(weightUse.size());
+            for (size_t w = 0; w < weightUse.size(); ++w) {
+                const size_t n = meshMorphs_[weightUse[w].second].size();
+                if (!LoadWeights(samplers.At(static_cast<size_t>(weightUse[w].first)), n, weightCurves[w], ai, weightUse[w].first)) return false;
+                duration = std::max(duration, weightCurves[w].times.back());
             }
             Clip clip;
             clip.name = a.Get("name").AsString();
@@ -865,9 +954,27 @@ private:
                 Squash(track.s, CloseV);
                 clip.tracks.push_back(std::move(track));
             }
+            std::vector<float> buf;
+            for (size_t w = 0; w < weightUse.size(); ++w) {
+                const std::vector<int>& map = meshMorphs_[weightUse[w].second];
+                const Curve& c = weightCurves[w];
+                buf.resize(static_cast<size_t>(c.comps));
+                // 形の重みのトラックも数える (骨のトラックと同じ: 細工したファイルが上限を素通りしていた - 2026-12-04)。
+                if (!budget_.Take(0, uint64_t{clip.frames} * map.size() * sizeof(float), error_)) return false;
+                std::vector<MorphTrack> tracksOf(map.size());
+                for (uint32_t k = 0; k < clip.frames; ++k) {
+                    c.Sample(std::min(static_cast<float>(k) / clip.rate, duration), buf.data());
+                    for (size_t j = 0; j < map.size(); ++j) tracksOf[j].weights.push_back(j < buf.size() ? buf[j] : 0.f);
+                }
+                for (size_t j = 0; j < map.size(); ++j) {
+                    if (map[j] < 0) continue;
+                    tracksOf[j].target = out_.morphs[static_cast<size_t>(map[j])].name;
+                    Squash(tracksOf[j].weights, Close);
+                    if (FindMorphTrack(clip, tracksOf[j].target) < 0) clip.morphs.push_back(std::move(tracksOf[j]));
+                }
+            }
             out_.clips.push_back(std::move(clip));
         }
-        if (morph) out_.warnings.push_back("モーフ (weights) のアニメーションはまだ読みません");
         // クリップは骨を名前で指す: 同じ名前の骨があると、動くのは最初の骨だけ。
         size_t ambiguous = 0;
         for (size_t b = 0; b < bones; ++b) {
@@ -882,6 +989,118 @@ private:
         if (ambiguous > 0) {
             out_.warnings.push_back(std::format("動く骨のうち {} 本は、同じ名前の骨がほかにあります (クリップは名前で骨を指すので、その名前の最初の骨が動きます)", ambiguous));
         }
+        return true;
+    }
+
+    // --- 揺れる骨の設定 (VRM。docs/ANIMATION.md 7-2-3) ---------------------------------------------------------
+    // VRM 1.0 の extensions.VRMC_springBone (springs の joints を順に) と、VRM 0.x の extensions.VRM.secondaryAnimation
+    // (boneGroups の bones: その骨と下全部)。当たりは球だけ (カプセルは頭の球にして、警告)。当たりのグループは
+    // 分けずに、どの鎖も全部の当たりを見る。VRM 0.x の値は Unity の向き (X が反対) なので X を返す。
+    void ReadSprings() {
+        const json::Value& ext = doc_.Get("extensions");
+        auto boneOf = [&](const json::Value& node) -> std::string {
+            const int64_t n = node.AsInt(-1);
+            if (n < 0 || static_cast<size_t>(n) >= boneOfNode_.size() || boneOfNode_[static_cast<size_t>(n)] < 0) return {};
+            return skin_.skeleton.bones[static_cast<size_t>(boneOfNode_[static_cast<size_t>(n)])].name;
+        };
+        auto vec = [](const json::Value& v, Vec3 def) {
+            if (v.IsArray() && v.Size() >= 3) return Vec3{Number(v, 0, def.x), Number(v, 1, def.y), Number(v, 2, def.z)};
+            if (v.IsObject()) return Vec3{static_cast<float>(v.Get("x").AsDouble(def.x)), static_cast<float>(v.Get("y").AsDouble(def.y)), static_cast<float>(v.Get("z").AsDouble(def.z))};
+            return def;
+        };
+        bool capsule = false;
+        if (const json::Value* sb = ext.Find("VRMC_springBone"); sb && sb->IsObject()) {
+            for (const json::Value& c : sb->Get("colliders").Items()) {
+                SpringColliderSetting s;
+                s.bone = boneOf(c.Get("node"));
+                const json::Value& shape = c.Get("shape");
+                const json::Value* sphere = shape.Find("sphere");
+                const json::Value* cap = shape.Find("capsule");
+                if (cap) capsule = true;
+                const json::Value* use = sphere ? sphere : cap;
+                if (s.bone.empty() || !use) continue;
+                s.offset = vec(use->Get("offset"), {});
+                s.radius = static_cast<float>(use->Get("radius").AsDouble(0.1));
+                skin_.springColliders.push_back(std::move(s));
+            }
+            for (const json::Value& sp : sb->Get("springs").Items()) {
+                SpringChainSetting chain;
+                chain.name = sp.Get("name").AsString();
+                for (const json::Value& j : sp.Get("joints").Items()) {
+                    SpringJointSetting js;
+                    js.bone = boneOf(j.Get("node"));
+                    if (js.bone.empty()) continue;
+                    js.stiffness = static_cast<float>(j.Get("stiffness").AsDouble(1.0));
+                    js.drag = static_cast<float>(j.Get("dragForce").AsDouble(0.5));
+                    js.gravity = static_cast<float>(j.Get("gravityPower").AsDouble(0.0));
+                    js.radius = static_cast<float>(j.Get("hitRadius").AsDouble(0.0));
+                    js.gravityDir = vec(j.Get("gravityDir"), {0, -1, 0});
+                    chain.joints.push_back(std::move(js));
+                }
+                if (chain.joints.size() >= 2) skin_.springs.push_back(std::move(chain));
+            }
+        } else if (const json::Value* v0 = ext.Find("VRM"); v0 && v0->IsObject()) {
+            const json::Value& sa = v0->Get("secondaryAnimation");
+            auto unity = [](Vec3 v) { return Vec3{-v.x, v.y, v.z}; };
+            for (const json::Value& g : sa.Get("colliderGroups").Items()) {
+                const std::string bone = boneOf(g.Get("node"));
+                if (bone.empty()) continue;
+                for (const json::Value& c : g.Get("colliders").Items()) {
+                    SpringColliderSetting s;
+                    s.bone = bone;
+                    s.offset = unity(vec(c.Get("offset"), {}));
+                    s.radius = static_cast<float>(c.Get("radius").AsDouble(0.1));
+                    skin_.springColliders.push_back(std::move(s));
+                }
+            }
+            for (const json::Value& g : sa.Get("boneGroups").Items()) {
+                for (const json::Value& b : g.Get("bones").Items()) {
+                    SpringChainSetting chain;
+                    chain.name = g.Get("comment").AsString();
+                    chain.below = true;
+                    SpringJointSetting js;
+                    js.bone = boneOf(b);
+                    if (js.bone.empty()) continue;
+                    js.stiffness = static_cast<float>(g.Get("stiffiness").AsDouble(1.0));  // (VRM 0.x の綴りのまま)
+                    js.drag = static_cast<float>(g.Get("dragForce").AsDouble(0.4));
+                    js.gravity = static_cast<float>(g.Get("gravityPower").AsDouble(0.0));
+                    js.radius = static_cast<float>(g.Get("hitRadius").AsDouble(0.02));
+                    js.gravityDir = unity(vec(g.Get("gravityDir"), {0, -1, 0}));
+                    chain.joints.push_back(std::move(js));
+                    skin_.springs.push_back(std::move(chain));
+                }
+            }
+        }
+        if (capsule) out_.warnings.push_back("VRM の揺れの当たりのカプセルは、頭の球として使います");
+    }
+
+    static int FindMorphTrack(const Clip& clip, std::string_view name) {
+        for (size_t i = 0; i < clip.morphs.size(); ++i) {
+            if (clip.morphs[i].target == name) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    // 形の重みのサンプラー: 出力はスカラーの列 (キーごとに n 個)。Curve の comps を n にして持つ。
+    bool LoadWeights(const json::Value& s, size_t n, Curve& c, size_t ai, int64_t si) {
+        const std::string& mode = s.Get("interpolation").AsString();
+        c.interp = mode == "STEP" ? Interp::Step : mode == "CUBICSPLINE" ? Interp::Cubic : Interp::Linear;
+        Accessor in, out;
+        if (!Open(s.Get("input").AsInt(-1), 1, in) || !Open(s.Get("output").AsInt(-1), 1, out)) return false;
+        if (in.componentType != 5126 || in.count == 0) return Fail(error_, std::format("アニメーション {} のサンプラー {} の時刻が正しくありません", ai, si));
+        const size_t values = in.count * (c.interp == Interp::Cubic ? 3 : 1) * n;
+        if (out.count < values) return Fail(error_, std::format("アニメーション {} のサンプラー {} の形の重みの数が足りません", ai, si));
+        if (!budget_.Take(0, (uint64_t{in.count} + values) * sizeof(float), error_)) return false;
+        c.times.resize(in.count);
+        for (size_t i = 0; i < in.count; ++i) {
+            c.times[i] = in.Float(i, 0);
+            if (!std::isfinite(c.times[i]) || c.times[i] < 0 || (i > 0 && c.times[i] < c.times[i - 1])) {
+                return Fail(error_, std::format("アニメーション {} のサンプラー {} の時刻が正しくありません (0 以上で、増えていく数)", ai, si));
+            }
+        }
+        c.values.resize(values);
+        for (size_t i = 0; i < values; ++i) c.values[i] = out.Float(i, 0);
+        c.comps = static_cast<int>(n);
         return true;
     }
 
@@ -935,7 +1154,8 @@ private:
         if (!view) return false;
         const int64_t stride = doc_.Get("bufferViews").At(static_cast<size_t>(vi)).Get("byteStride").AsInt(0);
         const int64_t offset = a.Get("byteOffset").AsInt(0);
-        if (offset < 0 || stride < 0) return Fail(error_, std::format("アクセサー {} がバッファービューからはみ出しています", index));
+        // (byteStride は glTF では 4..252。大きな数だと下の掛け算があふれて、確かめをすり抜けて外を読んだ - 2026-12-04)
+        if (offset < 0 || stride < 0 || stride > 4096 || static_cast<uint64_t>(offset) > view->size()) return Fail(error_, std::format("アクセサー {} がバッファービューからはみ出しています", index));
         out.stride = stride > 0 ? static_cast<size_t>(stride) : element;
         if (out.count > 0) {
             const uint64_t end = static_cast<uint64_t>(offset) + static_cast<uint64_t>(out.count - 1) * out.stride + element;
@@ -965,6 +1185,10 @@ private:
     std::vector<BoneTRS> nodeRest_;            // 骨ごと: ノードそのものの値 (クリップの、チャンネルが無いもの)
     std::vector<Mat4> restModel_;              // 骨ごと: 休みの姿勢の骨の行列 (モデルの空間)
     int staticBone_ = -1;                      // 骨の下に無いメッシュの付く、動かない骨
+    // ブレンドシェイプ: 今読んでいるメッシュ・メッシュごとの (形 k -> out_.morphs の番号。-1: 捨てた・-2: まだ)
+    int64_t mesh_ = -1;
+    std::unordered_map<int64_t, std::vector<int>> meshMorphs_;
+    bool toldMorphs_ = false;
     size_t dropped_ = 0;                       // 5 本以上の骨が付いていた頂点の数
 };
 
@@ -1451,6 +1675,11 @@ void ApplyModelImport(MeshData& mesh, const ModelBasis& basis, bool turnAround, 
         v.position = {Dot(p, right) * turn * scale, Dot(p, up) * scale, Dot(p, depth) * turn * scale};
         v.normal = {Dot(n, right) * turn, Dot(n, up), Dot(n, depth) * turn};
     }
+    // ブレンドシェイプの差は向き: 同じ軸の入れ替えと大きさを掛ける (ずらしは掛けない。法線の差は大きさを掛けない)。
+    for (MorphTarget& m : mesh.morphs) {
+        for (Vec3& d : m.position) d = {Dot(d, right) * turn * scale, Dot(d, up) * scale, Dot(d, depth) * turn * scale};
+        for (Vec3& d : m.normal) d = {Dot(d, right) * turn, Dot(d, up), Dot(d, depth) * turn};
+    }
     if (!basis.leftHanded) {
         // 鏡に映した: 三角形を裏返して、表 (反時計回り) を保つ。
         for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
@@ -1494,6 +1723,17 @@ void ApplyModelImport(MeshData& mesh, const ModelBasis& basis, bool turnAround, 
         std::vector<Vec3> positions(mesh.vertices.size());
         for (size_t i = 0; i < positions.size(); ++i) positions[i] = mesh.vertices[i].position;
         ComputeBoneBounds(skin, positions);
+        // 揺れる骨の設定: 骨の空間の位置は骨と同じにはさみ (mapT)、向きは軸だけ、半径は大きさを掛ける。
+        for (SpringColliderSetting& col : skin.springColliders) {
+            col.offset = mapT(col.offset);
+            col.radius *= scale;
+        }
+        for (SpringChainSetting& ch : skin.springs) {
+            for (SpringJointSetting& j : ch.joints) {
+                j.radius *= scale;
+                j.gravityDir = {Dot(j.gravityDir, right) * turn, Dot(j.gravityDir, up), Dot(j.gravityDir, depth) * turn};
+            }
+        }
     }
     for (Clip& clip : mesh.clips) {
         for (BoneTrack& track : clip.tracks) {
@@ -1515,39 +1755,6 @@ void ComputeBounds(MeshData& mesh) {
         mesh.min = {std::min(mesh.min.x, p.x), std::min(mesh.min.y, p.y), std::min(mesh.min.z, p.z)};
         mesh.max = {std::max(mesh.max.x, p.x), std::max(mesh.max.y, p.y), std::max(mesh.max.z, p.z)};
     }
-}
-
-std::optional<std::vector<uint8_t>> DecodeBase64(std::string_view text) {
-    auto value = [](char ch) -> int {
-        if (ch >= 'A' && ch <= 'Z') return ch - 'A';
-        if (ch >= 'a' && ch <= 'z') return ch - 'a' + 26;
-        if (ch >= '0' && ch <= '9') return ch - '0' + 52;
-        if (ch == '+' || ch == '-') return 62;
-        if (ch == '/' || ch == '_') return 63;
-        return -1;
-    };
-    std::vector<uint8_t> out;
-    out.reserve(text.size() / 4 * 3);
-    uint32_t acc = 0;
-    int bits = 0;
-    bool ended = false;
-    for (const char ch : text) {
-        if (ch == '=') {
-            ended = true;
-            continue;
-        }
-        if (ch == '\r' || ch == '\n' || ch == ' ') continue;
-        const int v = value(ch);
-        if (v < 0 || ended) return std::nullopt;  // base64 ではない、またはパディングの後に何かある
-        acc = (acc << 6) | static_cast<uint32_t>(v);
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            out.push_back(static_cast<uint8_t>((acc >> bits) & 0xFF));
-        }
-    }
-    if (bits >= 6) return std::nullopt;  // 1 文字だけではバイトにならない
-    return out;
 }
 
 std::string DecodePercent(std::string_view uri) {

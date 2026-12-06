@@ -2,10 +2,12 @@
 
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/weather/runtime/Falling.h"
+#include "rm_engine/weather/runtime/Lightning.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 
 namespace rm::weather {
 
@@ -20,16 +22,6 @@ float Smooth(float edge0, float edge1, float x) {
 float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
 float Unit(float percent) { return std::isfinite(percent) ? std::clamp(percent / 100.f, 0.f, 1.f) : 0.f; }
-
-// 0 .. 1 の数を、ある数から毎回同じになるように作る (雷の起きる時と明るさ)。
-float Hash01(uint32_t x) {
-    x ^= x >> 16;
-    x *= 0x7feb352du;
-    x ^= x >> 15;
-    x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return static_cast<float>(x & 0xFFFFFFu) / 16777216.f;
-}
 
 Vec3 TurnY(Vec3 d, float degrees) {
     const float c = std::cos(degrees * kDegrees), s = std::sin(degrees * kDegrees);
@@ -93,22 +85,38 @@ void PlacedShare(float precipitation, const WeatherPlace& place, float& rain, fl
 
 float SnowMostOf(const Weather& w) { return std::isfinite(w.snowDepthCm) ? std::clamp(w.snowDepthCm / 100.f, 0.f, kMostSnowDepth) : 0.f; }
 
-WeatherNow TargetOf(const Weather& w) {
-    WeatherNow n;
-    const float p = Unit(w.precipitation), x = SnowInOf(w);
-    n.clouds = Unit(w.cloudAmount);
+namespace {
+
+// シーン全体の天候 `n` (降水量 `p`: 0 .. 1) に場所の分を入れる: `place` のときはカメラのいる所の塗った雲と、
+// 場所の降り方 (雨と雪の分け方。`place` のときは倍率 (湿り気) と雨雲も)。場所の降り方が無い: 雨と雪は n のまま。
+void ApplyPlace(WeatherNow& n, const Weather& w, float p, bool place, const WeatherPlace* here) {
     // 場所ごとの雲 (つなぎが書いた、カメラのいる所の塗った雲): 塗った割合の分だけその量へ。
-    if (std::isfinite(w.placeClouds) && w.placeClouds >= 0 && std::isfinite(w.placeCloudShare)) {
+    if (place && std::isfinite(w.placeClouds) && w.placeClouds >= 0 && std::isfinite(w.placeCloudShare)) {
         const float share = std::clamp(w.placeCloudShare, 0.f, 1.f);
         n.clouds += (Unit(w.placeClouds) - n.clouds) * share;
     }
-    if (std::isfinite(w.placeSnow) && w.placeSnow >= 0) {
-        // 場所の降り方 (つなぎが書いた、カメラのいる所): その割合で雨と雪に分ける (みぞれは両方)。
-        PlacedShare(p, {w.placeSnow, w.placeMore, w.placeLocal}, n.rain, n.snow);
-    } else {
-        n.rain = p * RainShare(x);
-        n.snow = p * SnowShare(x);
+    // 場所の降り方 (つなぎが書いた、カメラのいる所。まだ書いていない Play の前は `here`)。
+    const bool written = std::isfinite(w.placeSnow) && w.placeSnow >= 0;
+    if (!written && !here) return;
+    WeatherPlace at = written ? WeatherPlace{w.placeSnow, w.placeMore, w.placeLocal} : *here;
+    if (!place) {
+        // シーン全体の空: カメラのいる所の倍率 (湿り気) と雨雲は入れない (砂漠に入っても空全体の雨雲は薄れない)。
+        at.more = 1;
+        at.local = 0;
     }
+    // その割合で雨と雪に分ける (みぞれは両方)。
+    PlacedShare(p, at, n.rain, n.snow);
+}
+
+}  // namespace
+
+WeatherNow TargetOf(const Weather& w, bool place, const WeatherPlace* here) {
+    WeatherNow n;
+    const float p = Unit(w.precipitation), x = SnowInOf(w);
+    n.clouds = Unit(w.cloudAmount);
+    n.rain = p * RainShare(x);
+    n.snow = p * SnowShare(x);
+    ApplyPlace(n, w, p, place, here);
     n.fog = Unit(w.fogAmount);
     n.snowSpeed = std::isfinite(w.snowSpeedCm) ? std::clamp(w.snowSpeedCm, 0.f, 1000.f) / 100.f / 60.f : 0.f;
     const Vec3 wind = WindOf(w.windDirection, w.windStrength);
@@ -117,11 +125,14 @@ WeatherNow TargetOf(const Weather& w) {
     return n;
 }
 
-WeatherNow NowOf(const Weather& w) {
-    WeatherNow to = TargetOf(w);
+WeatherNow NowOf(const Weather& w, bool place, const WeatherPlace* here) {
+    WeatherNow to = TargetOf(w, place, here);
     if (!(w.fadeSeconds > 0) || !(w.fadeElapsed < w.fadeSeconds)) return to;
     const float t = Smooth(0.f, 1.f, std::max(w.fadeElapsed, 0.f) / w.fadeSeconds);  // 緩急つき
-    const WeatherNow& a = w.fadeFrom;
+    // 始まり (BeginFade) はシーン全体の天候: 場所の分 (塗った雲・雨雲・湿り気) は今いる所のものを入れる
+    // (雨雲の下で始めたフェードが、雨雲の無い所にまで雨を降らせない)。
+    WeatherNow a = w.fadeFrom;
+    if (place) ApplyPlace(a, w, std::clamp(a.rain + a.snow, 0.f, 1.f), true, here);
     to.clouds = Lerp(a.clouds, to.clouds, t);
     to.rain = Lerp(a.rain, to.rain, t);
     to.snow = Lerp(a.snow, to.snow, t);
@@ -129,6 +140,13 @@ WeatherNow NowOf(const Weather& w) {
     to.windX = Lerp(a.windX, to.windX, t);  // (風はベクトルとして混ぜる: 近い回り方で向きが変わる)
     to.windZ = Lerp(a.windZ, to.windZ, t);
     return to;
+}
+
+bool HerePlaceOf(const Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, WeatherPlace& out) {
+    if (!info.grid || (std::isfinite(w.placeSnow) && w.placeSnow >= 0)) return false;
+    const Vec3 at{std::isfinite(eye.x) ? eye.x : 0.f, std::isfinite(eye.y) ? eye.y : 0.f, std::isfinite(eye.z) ? eye.z : 0.f};
+    info.grid(scene, at, 0.f, 1, &out);  // (1 点: その場所)
+    return true;
 }
 
 float PrecipitationNow(const Weather& w) {
@@ -139,7 +157,7 @@ float PrecipitationNow(const Weather& w) {
 }
 
 void BeginFade(Weather& w, float seconds) {
-    w.fadeFrom = NowOf(w);
+    w.fadeFrom = NowOf(w, false);  // (シーン全体: 場所の分は NowOf が入れる)
     w.fadeSeconds = std::isfinite(seconds) && seconds > 0 ? seconds : 0.f;
     w.fadeElapsed = 0;
 }
@@ -170,37 +188,103 @@ Vec3 WindOf(float directionDegrees, float strength) {
     return {d.x * strength, 0, d.z * strength};
 }
 
-game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds) {
-    const WeatherNow now = NowOf(w);
-    const float c = std::clamp(now.clouds, 0.f, 1.f), r = RainNow(now), sn = SnowNow(now);
-    // 雨や雪が降ると、頼んだ雲が少なくても雲が出る。雨は雲を暗い雨雲にし、雪の雲は
-    // 淡くかすむ。雲が多いと太陽が暗くなる。
-    const float falling = Smooth(0.f, 0.15f, std::max(r, sn));
-    const float cover = std::max(c, falling * (0.75f + 0.25f * std::max(r, sn)));
+namespace {
+
+// 雨や雪が降ると、頼んだ雲が少なくても雲が出る。降る量は雨と雪を足したもの (みぞれで雲が薄れない)。
+float CoverOf(const WeatherNow& n) {
+    const float c = std::clamp(n.clouds, 0.f, 1.f), falls = std::min(RainNow(n) + SnowNow(n), 1.f);
+    return std::max(c, Smooth(0.f, 0.15f, falls) * (0.75f + 0.25f * falls));
+}
+
+}  // namespace
+
+float SkyCoverOf(const Weather& w) { return CoverOf(NowOf(w, false)); }
+
+bool LightningOn(const Weather& w) { return w.lightning && SkyCoverOf(w) > 0.5f; }
+
+void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<float>& out) {
+    out.clear();
+    if (cells <= 0 || in.size() != static_cast<size_t>(cells) * static_cast<size_t>(cells)) return;
+    const int r = std::isfinite(reach) && reach > 0 ? static_cast<int>(std::ceil(reach)) : 0;
+    std::vector<float> fall(static_cast<size_t>(r) + 1, 1.f);
+    for (int d = 1; d <= r; ++d) fall[static_cast<size_t>(d)] = 1 - Smooth(0.f, reach, static_cast<float>(d));
+    auto pass = [&](const std::vector<float>& from, std::vector<float>& to, bool rows) {
+        to.assign(from.size(), 0.f);
+        for (int a = 0; a < cells; ++a) {
+            for (int b = 0; b < cells; ++b) {
+                float most = 0;
+                for (int d = -r; d <= r; ++d) {
+                    const int c = b + d;
+                    if (c < 0 || c >= cells) continue;
+                    const size_t at = rows ? static_cast<size_t>(a) * cells + static_cast<size_t>(c) : static_cast<size_t>(c) * cells + static_cast<size_t>(a);
+                    most = std::max(most, from[at] * fall[static_cast<size_t>(std::abs(d))]);
+                }
+                to[rows ? static_cast<size_t>(a) * cells + static_cast<size_t>(b) : static_cast<size_t>(b) * cells + static_cast<size_t>(a)] = most;
+            }
+        }
+    };
+    std::vector<float> first(in.begin(), in.end());
+    for (float& v : first) v = std::isfinite(v) ? std::max(v, 0.f) : 0.f;
+    std::vector<float> across;
+    pass(first, across, true);
+    pass(across, out, false);
+}
+
+game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds, const WeatherPlace* here) {
+    // 雨は雲を暗い雨雲にし、雪の雲は淡くかすむ。雲が多いと太陽が暗くなる。
+    const auto coverOf = [](const WeatherNow& n) { return CoverOf(n); };
+    const WeatherNow scene = NowOf(w, false, here);  // シーン全体: 空の雲・暗さ・雨雲 (場所ごとのものは地図で)
+    const WeatherNow now = NowOf(w, true, here);     // カメラのいる所: 日の光の弱まり・もや
+    const float r = RainNow(scene), sn = SnowNow(scene);
+    const float cover = coverOf(scene), coverHere = coverOf(now);
+    const float rHere = RainNow(now), snHere = SnowNow(now);
     game_x_3d::SkyWeather s;
     s.cover = cover;
     s.dark = std::clamp((0.15f * cover + 0.45f * Smooth(0.45f, 1.f, cover) + 0.5f * r * (0.5f + 0.5f * cover)) * (1 - 0.35f * sn), 0.f, 1.f);
-    s.haze = std::clamp(0.02f + 0.15f * cover * cover + 0.45f * r * r + 0.5f * sn + 0.6f * std::clamp(now.fog, 0.f, 1.f), 0.f, 1.f);
-    s.through = std::clamp(1 - 0.75f * Smooth(0.3f, 1.f, cover) - 0.35f * r - 0.15f * sn, 0.06f, 1.f);
-    // 雷: ときどき (一度に 8 分の 1 秒ほど) 光る。時間が進んでいる間だけ。
-    if (w.lightning && cover > 0.5f && seconds > 0) {
-        const auto tick = static_cast<uint32_t>(seconds * 8);
-        if (Hash01(tick * 2u) > 0.975f) s.flash = 0.5f + 0.5f * Hash01(tick * 2u + 1u);
+    s.haze = std::clamp(0.02f + 0.15f * coverHere * coverHere + 0.45f * rHere * rHere + 0.5f * snHere + 0.6f * std::clamp(now.fog, 0.f, 1.f), 0.f, 1.f);
+    s.through = std::clamp(1 - 0.75f * Smooth(0.3f, 1.f, coverHere) - 0.35f * rHere - 0.15f * snHere, 0.06f, 1.f);
+    s.rain = std::clamp(r + sn, 0.f, 1.f);  // 雨雲 (降るものの上)
+    s.snow = r + sn > 0 ? std::clamp(sn / (r + sn), 0.f, 1.f) : 0.f;
+    // 雷: ときどき光る (稲妻と同じ時: Lightning.h)。時間が進んでいる間だけ。
+    if (w.lightning && cover > 0.5f) {
+        if (const auto strike = StrikeAt(seconds)) s.flash = strike->strength * FlashGlow(strike->age);
     }
     s.driftX = w.driftX;
     s.driftZ = w.driftZ;
     s.windX = now.windX;
     s.windZ = now.windZ;
-    // 場所ごとの雲 (つなぎ 天候 × 気候 が書いた地図): 空がその向きの雲を描く。
+    // 場所ごとの雲と雨雲 (つなぎ 天候 × 気候 の地図): 空がその向きの雲を描く。塗っていないマスは
+    // シーン全体と同じ値 (割合 0・降る量 0 なら cover / rain そのもの)。
     constexpr size_t kCount = static_cast<size_t>(kCloudMapCells) * kCloudMapCells;
-    if (w.cloudCells.size() == kCount && w.cloudShares.size() == kCount) {
-        s.cloudShares = w.cloudShares;
-        s.cloudAmounts.resize(kCount);
-        for (size_t k = 0; k < kCount; ++k) s.cloudAmounts[k] = Unit(w.cloudCells[k]);
+    if (clouds && clouds->shares.size() == kCount && clouds->amounts.size() == kCount && clouds->rains.size() == kCount &&
+        std::isfinite(clouds->firstX) && std::isfinite(clouds->firstZ)) {
+        auto unit = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0.f; };
+        s.cloudCovers.resize(kCount);
+        s.cloudRains.resize(kCount);
+        s.cloudNears.assign(kCount, 0.f);
+        // 描いた雨雲: 雨雲は広げ、そのまわりには白い雲 (雨雲に近いほど少し暗い)。
+        std::vector<float> local(kCount), there(kCount), spread, halo;
+        bool any = false;
+        for (size_t k = 0; k < kCount; ++k) {
+            local[k] = unit(clouds->rains[k]);
+            there[k] = Smooth(0.f, 0.15f, local[k]);  // (小雨でも、まわりの雲は増える)
+            any = any || local[k] > 0;
+        }
+        if (any) {
+            SpreadMax(local, kCloudMapCells, kRainCloudSpread / kCloudMapCell, spread);
+            SpreadMax(there, kCloudMapCells, kRainHaloSpread / kCloudMapCell, halo);
+        }
+        for (size_t k = 0; k < kCount; ++k) {
+            const float base = cover + (unit(clouds->amounts[k]) - cover) * unit(clouds->shares[k]);
+            const float nearby = any ? halo[k] : 0.f;
+            s.cloudCovers[k] = std::max(base, kRainHaloCover * nearby);
+            s.cloudRains[k] = std::max(s.rain, any ? spread[k] : 0.f);
+            s.cloudNears[k] = nearby;
+        }
         s.cloudCells = kCloudMapCells;
         s.cloudCell = kCloudMapCell;
-        s.cloudFirstX = w.cloudFirstX;
-        s.cloudFirstZ = w.cloudFirstZ;
+        s.cloudFirstX = clouds->firstX;
+        s.cloudFirstZ = clouds->firstZ;
     }
     return s;
 }
@@ -439,12 +523,36 @@ const WetCell* WetCellAt(const WetMap& map, float x, float z) {
     return &map.cells[index(z, map.firstZ) * n + index(x, map.firstX)];
 }
 
+namespace {
+
+float CellSnow(const WetCell& c) {
+    float all = 0;
+    for (const WetLevel& l : c) all += Finite0(l.snow);
+    return all;
+}
+
+}  // namespace
+
 float WetMapMostSnow(const WetMap& map) {
     float most = 0;
-    for (const WetCell& c : map.cells) {
-        float all = 0;
-        for (const WetLevel& l : c) all += Finite0(l.snow);
-        most = std::max(most, all);
+    for (const WetCell& c : map.cells) most = std::max(most, CellSnow(c));
+    return most;
+}
+
+float WetMapMostSnowNear(const WetMap& map, float x, float z, float reach) {
+    const size_t n = size_t{kWetMapCells};
+    if (map.cells.size() != n * n) return 0;
+    const float r = std::isfinite(reach) ? std::max(reach, 0.f) : 0.f;
+    // (地図の外は一番近いマス: WetCellAt と同じ)
+    auto cell = [](float v, int first) {
+        const float c = std::isfinite(v) ? std::floor(v / kWetMapCell) - static_cast<float>(first) : 0.f;
+        return static_cast<size_t>(std::clamp(c, 0.f, static_cast<float>(kWetMapCells - 1)));
+    };
+    const size_t x0 = cell(x - r, map.firstX), x1 = cell(x + r, map.firstX);
+    const size_t z0 = cell(z - r, map.firstZ), z1 = cell(z + r, map.firstZ);
+    float most = 0;
+    for (size_t j = z0; j <= z1; ++j) {
+        for (size_t i = x0; i <= x1; ++i) most = std::max(most, CellSnow(map.cells[j * n + i]));
     }
     return most;
 }

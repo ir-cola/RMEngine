@@ -34,6 +34,7 @@ public:
         animating_ = false;
         if (f.gfx.Generation() != generation_ || f.playing != playing_) {
             running_.clear();  // (新しいデバイス、Play の開始か停止: すべて始めから)
+            if (f.playing != playing_) done_.clear();  // (Play のコピーの数は 0 から数え直す)
             view_ = {};
             generation_ = f.gfx.Generation();
             playing_ = f.playing;
@@ -44,6 +45,7 @@ public:
         const std::string type = reflect::TypeOf<ParticleSystem>().name;
         const double now = NowSeconds();
         for (auto& [id, r] : running_) r.seen = false;
+        for (auto& [id, d] : done_) d.seen = false;
         // ぶつかる相手: 形 (最初に動くパーティクルで集める) と、この絵の最後のフレームの
         // 深度 (描いている間に取る: 下の ViewTaker)。
         bool gathered = false;
@@ -78,8 +80,16 @@ public:
             const size_t nth = one.nth;
             const auto& ps = *one.system;
             // Play 中: パーティクルを出しているものと、スクリプトが止めて残りが消えていくもの。
-            const auto there = running_.find(RunKey(e.data.id, nth));
-            if (f.playing ? !Emitting(ps) && (there == running_.end() || there->second.player.Finished())
+            const uint64_t key = RunKey(e.data.id, nth);
+            const auto there = running_.find(key);
+            // スクリプトのまだやっていない頼み (Emit・Restart)。「始めから出す」を外して Emit だけ呼ぶときも、
+            // ここでプレイヤーを作る。やり終えた数は running_ の外に持つ (プレイヤーが消えても、前の Emit を出し直さない)。
+            // (読むだけ: 欄は作らない。2026-12-04: done_[key] で読んでいて、止まっているパーティクルにも欄ができていた)
+            const auto doneAt = done_.find(key);
+            if (doneAt != done_.end()) doneAt->second.seen = true;
+            const Done done = doneAt != done_.end() ? doneAt->second : Done{};
+            const bool asked = ps.emitted != done.emitted || ps.restarts != done.restarts;
+            if (f.playing ? !Emitting(ps) && !asked && (there == running_.end() || there->second.player.Finished())
                           : std::find(f.selection.begin(), f.selection.end(), e.data.id) == f.selection.end()) {
                 continue;
             }
@@ -92,7 +102,7 @@ public:
             }
             std::shared_ptr<const ParticleEffect> effect = EffectOf(ps.effect, f, now);
             if (!effect) continue;
-            Running& r = running_[RunKey(e.data.id, nth)];
+            Running& r = running_[key];
             r.seen = true;
             r.player.Set(effect, [&](const particles::ParticleModule& m, std::string& file) { return modules_.Find(m, file, f.asset, f.name, !f.playing); });
             if (!gathered) {
@@ -108,10 +118,12 @@ public:
             if (f.playing) {
                 // 前のフレームからスクリプトが頼んだこと (それぞれ 1 回)。
                 r.player.SetEmitting(Emitting(ps));
-                if (ps.restarts != r.restarts) r.player.Restart();
-                if (ps.emitted != r.emitted) r.player.Emit(ps.emitted - r.emitted);
-                r.restarts = ps.restarts;
-                r.emitted = ps.emitted;
+                Done& d = done_[key];
+                d.seen = true;
+                if (ps.restarts != d.restarts) r.player.Restart();
+                if (ps.emitted != d.emitted) r.player.Emit(ps.emitted - d.emitted);
+                d.restarts = ps.restarts;
+                d.emitted = ps.emitted;
             }
             const float speed = f.playing && ps.paused ? 0.f : std::max(ps.speed, 0.f);
             r.player.Advance(device, ctx, &world->m[0][0], f.dt * speed, &collide);
@@ -122,6 +134,9 @@ public:
             animating_ = true;
         }
         std::erase_if(running_, [](const auto& kv) { return !kv.second.seen; });
+        // シーンから居なくなった物の欄を消す (2026-12-04: Play の終わりまで残していたので、弾やヒットのエフェクトを
+        // 作っては消すゲームで増え続けた)。オフにしただけの物は木に居るので残る (オンに戻しても前の Emit を出し直さない)。
+        std::erase_if(done_, [](const auto& kv) { return !kv.second.seen; });
         // この絵が再生しているもの。デバッグパネル用。
         PictureParticles stats;
         stats.picture = f.picture ? f.picture : "";
@@ -174,7 +189,10 @@ private:
     struct Running {
         EffectPlayer player;
         bool seen = false;
+    };
+    struct Done {
         uint32_t restarts = 0, emitted = 0;  // スクリプトの頼みをやり終えた数 (ParticleSystem の数)
+        bool seen = false;                   // このフレームにシーンに居た (居なくなった物の欄は消す)
     };
     struct Loaded {
         std::shared_ptr<const ParticleEffect> effect;
@@ -215,6 +233,7 @@ private:
 
     static uint64_t RunKey(int entity, size_t nth) { return (static_cast<uint64_t>(static_cast<uint32_t>(entity)) << 32) | static_cast<uint32_t>(nth); }
     std::unordered_map<uint64_t, Running> running_;  // エンティティと、その何番目の パーティクル か (RunKey) ごと
+    std::unordered_map<uint64_t, Done> done_;        // 同じ鍵。Play の間はプレイヤーが消えても、物がシーンに居る間は残す
     std::unordered_map<std::string, Loaded> effects_;  // アセット id ごと
     ModuleFiles modules_;
     ParticleImages images_;

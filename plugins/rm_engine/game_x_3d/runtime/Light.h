@@ -10,6 +10,8 @@
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
+#include <optional>
+
 namespace rm::game_x_3d {
 
 RM_ENUM(Label="光の種類")
@@ -44,5 +46,17 @@ struct AmbientLight {
 };
 
 space3d::Ambient ToRenderAmbient(const AmbientLight& ambient);
+
+}  // namespace rm::game_x_3d
+
+namespace rm::game_production {
+struct TreeEntry;
+}
+
+namespace rm::game_x_3d {
+
+// シーンの環境光の決め方 (シーンビューと書き出したゲームで同じにする: 決め方は 1 か所)。Scene::TreeOrder の
+// 順に 1 つずつ渡す: `ambient` がまだ無く、`t` が有効で環境光を持てば、それで決める (位置 (Transform) は要らない)。
+void TakeAmbient(const game_production::TreeEntry& t, std::optional<space3d::Ambient>& ambient);
 
 }  // namespace rm::game_x_3d

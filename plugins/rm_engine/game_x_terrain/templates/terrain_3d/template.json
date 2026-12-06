@@ -1,0 +1,61 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "terrain_3d",
+  "path": [
+    "game",
+    "3d",
+    "terrain"
+  ],
+  "name": "地形の見本",
+  "description": "起伏のある地形 (512 m 四方。草地・土の道・岩場の 3 つの層で塗り分け、草地に木と草が生えている) の上を、矢印か WASD でキャラクターが歩き (Space で跳ぶ)、球と箱が転がる 3D のゲーム (スクリプト TerrainWalker・物理)。敵が地形の上のナビメッシュを歩いて追いかけてきます (TerrainChaser。地形と木の幹を焼いてあります)。シーンの「天候」で雪にすると、地形に積もります。",
+  "order": 30,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "terrain"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "navigation"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "e2a4c6e8f0b1d3f5a7c9e1b3d5f7a9c1"
+            ],
+            "open": "e2a4c6e8f0b1d3f5a7c9e1b3d5f7a9c1"
+          }
+        }
+      }
+    ]
+  }
+}

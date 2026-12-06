@@ -6,10 +6,15 @@
 #include "editor/project/Project.h"
 #include "platform/Shell.h"
 #include "platform/Win.h"
+#include "ui/Context.h"
 #include "rm_engine/game_production/editor/ScriptBuild.h"
+#include "rm_engine/game_production/editor/VsDebugger.h"
 
 #include <shellapi.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <system_error>
 
 namespace rm::game_production {
@@ -22,6 +27,7 @@ ScriptBuildRequest ScriptRequestFor(const editor::SoftwareHost& host) {
 #ifdef _DEBUG
     r.debug = true;  // この exe と同じ C ランタイム (/MDd)
 #endif
+    r.projectFile = host.GetProject().file;
     return r;
 }
 
@@ -32,8 +38,7 @@ namespace {
 
 void GameScripts::StartInput() {
     input_.Forget();
-    world_.inputNow = world_.readInput ? world_.readInput() : InputFrame{};
-    world_.inputBefore = world_.inputNow;
+    world_.StartInput();
 }
 
 GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std::make_unique<ScriptModule>()) {
@@ -42,6 +47,18 @@ GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std:
     // (書き出したゲームと同じ読み取り器)。
     world_.readInput = [this] {
         InputFrame f = input_.Read();
+        // エディターの欄 (インスペクター・設定の窓・コンソール) に打っているキーはゲームのものではない。
+        // 打っている間に押したキーは、離すまで落とす (欄を閉じた Enter が、次のフレームでゲームのボタンを押さない)。
+        const bool typing = ui::Context::AnyTyping();
+        for (size_t k = 0; k < f.keys.size(); ++k) {
+            if (k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON || k == VK_XBUTTON1 || k == VK_XBUTTON2) continue;
+            if (!f.keys[k]) {
+                heldFromTyping_[k] = 0;
+                continue;
+            }
+            if (typing) heldFromTyping_[k] = 1;
+            if (heldFromTyping_[k]) f.keys[k] = 0;
+        }
         if (!mouseInGame || !mouseInGame()) {
             DropMouseButtons(f);  // (ほかのパネルのクリックはゲームのものではない)
             f.wheel = 0;          // (その上で回したホイールも)
@@ -60,11 +77,27 @@ GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std:
         }
     };
     api_ = MakeScriptApi(world_);
+    debuggerWatch_ = std::jthread([wake = wake_.Signal()](std::stop_token stop) {
+        std::mutex m;
+        std::condition_variable_any cv;
+        bool was = IsDebuggerPresent() != FALSE;
+        while (!stop.stop_requested()) {
+            std::unique_lock lock(m);
+            cv.wait_for(lock, stop, std::chrono::seconds(1), [] { return false; });
+            const bool now = IsDebuggerPresent() != FALSE;
+            if (now != was) {
+                was = now;
+                wake();
+            }
+        }
+    });
 }
 
 ScriptBuildRequest GameScripts::Request() const {
     ScriptBuildRequest r = ScriptRequestFor(host_);
     r.globals = globals_;
+    // デバッガーがつながっている間は最適化なしで (エンジンが Debug なら、もともと最適化なし)。
+    r.debuggable = wantDebuggable_ && !r.debug;
     return r;
 }
 
@@ -82,6 +115,7 @@ void GameScripts::SetGlobals(const std::vector<GlobalVariable>& globals) {
 
 void GameScripts::Open() {
     globalsChangedAt_ = -1;  // (Open が今の一覧のままヘッダーを書く)
+    wantDebuggable_ = DebuggerAttached();  // (Visual Studio の F5 で始めた)
     const ScriptBuildRequest r = Request();
     std::string why;
     if (!WriteScriptProject(r, &why)) log::Warn("スクリプトの Visual Studio のプロジェクト: {}", why);
@@ -92,11 +126,12 @@ void GameScripts::Open() {
     if (sources != 0 && !dll.empty()) {
         if (auto m = LoadModule(dll)) Swap(std::move(m));
     }
+    builtDebuggable_ = IsDebuggableDll(dll);
     if (sources == 0) return;
     // その後に書かれたものより前にビルドした (または一度もビルドしていない): 今ビルドする。
     std::error_code ec;
     const auto built = dll.empty() ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(dll, ec);
-    if (dll.empty() || ec || built.time_since_epoch().count() < sources - 1000) Build();
+    if (dll.empty() || ec || built.time_since_epoch().count() < sources - 1000 || builtDebuggable_ != r.debuggable) Build();
 }
 
 void GameScripts::Build(bool rebuild) {
@@ -138,6 +173,7 @@ void GameScripts::Finished(const ScriptBuildResult& r) {
         }
     } else if (r.ok) {
         log::Info("{}", r.summary);
+        builtDebuggable_ = r.debuggable;
         ready_ = r.dll;
     } else {
         for (const std::string& e : r.errors) log::Error("{}", e);
@@ -173,9 +209,50 @@ void GameScripts::OpenVisualStudio() {
     });
 }
 
+bool GameScripts::DebuggerAttached() const { return IsDebuggerPresent() != FALSE; }
+
+void GameScripts::ToggleDebugger() {
+    if (debuggerBusy_) return;
+    const std::filesystem::path sln = ScriptSolution(host_.GetProject().Root());
+    const bool detach = DebuggerAttached();
+    if (!detach) {
+        std::string why;
+        if (!WriteScriptProject(Request(), &why)) {
+            log::Error("Visual Studio のプロジェクトを書けませんでした: {}", why);
+            return;
+        }
+        log::Info("Visual Studio のデバッガーをつないでいます…");
+    }
+    debuggerBusy_ = true;
+    const DWORD pid = GetCurrentProcessId();
+    debuggerWorker_.Run([this, sln, pid, detach](std::stop_token stop, const editor::Worker::Post& post) {
+        const VsResult result = detach ? DetachVisualStudio(pid, stop)
+                                       : AttachVisualStudio(sln, pid, stop, [&post](std::string text) { post([text] { log::Info("{}", text); }); });
+        post([this, result] {
+            debuggerBusy_ = false;
+            if (result.ok) {
+                log::Info("{}", result.message);
+            } else {
+                log::Warn("{}", result.message);
+            }
+            host_.Redraw();  // (次のフレームの Poll がスクリプトを作り直す)
+        });
+    });
+    host_.Redraw();
+}
+
 void GameScripts::Poll(ui::Context& c) {
     const double now = platform::NowSeconds();
     const std::filesystem::path root = host_.GetProject().Root();
+    // デバッガーがつながった / 外れた (どこからつないでも): 最適化なし / ありに作り直す。
+    if (const bool attached = DebuggerAttached(); attached != wantDebuggable_) {
+        wantDebuggable_ = attached;
+        if (Request().debuggable != builtDebuggable_ && ScriptSourcesTime(root) != 0) {
+            log::Info("{}", attached ? "デバッガーがつながったので、スクリプトを最適化なしで作り直します (Play 中なら ■ で入れ替わります)"
+                                     : "デバッガーが外れたので、スクリプトを最適化ありに戻します");
+            Build();
+        }
+    }
     // グローバル変数の名前か型が変わった: RmGlobals.h をもう一度 (Visual Studio が新しい名前を見る)、
     // スクリプトがあればビルドも - 一覧が 1 秒じっとしてから。
     if (globalsChangedAt_ >= 0) {

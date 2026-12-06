@@ -8,6 +8,7 @@
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Shapes.h"
+#include "rm_engine/physics/runtime/StaticShapes.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
@@ -26,15 +27,20 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
@@ -43,6 +49,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -51,6 +59,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -75,6 +84,19 @@ Jolt& JoltOnce() {
     static std::once_flag once;
     std::call_once(once, [] {
         JPH::RegisterDefaultAllocator();
+        // Jolt の文 (と Debug での Jolt の確認の失敗) をログへ。前は何も書かずにブレークで止まっていた。
+        JPH::Trace = [](const char* fmt, ...) {
+            char text[512];
+            va_list args;
+            va_start(args, fmt);
+            std::vsnprintf(text, sizeof text, fmt, args);
+            va_end(args);
+            log::Info("物理 (Jolt): {}", text);
+        };
+        JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = [](const char* expression, const char* message, const char* file, JPH::uint line) {
+            log::Error("物理 (Jolt) の確認に失敗しました: {} {} ({}:{})", expression, message ? message : "", file, line);
+            return true;  // (デバッガーで止める)
+        };)
         JPH::Factory::sInstance = new JPH::Factory();
         JPH::RegisterTypes();
         if (!JPH::VerifyJoltVersionID()) log::Error("物理: Jolt Physics のライブラリとヘッダーの設定が合っていません (RM.Common.props の JPH_*)");
@@ -153,11 +175,133 @@ struct Fingerprint {
 
 uint32_t Key(JPH::BodyID id) { return id.GetIndexAndSequenceNumber(); }
 
+// 高さの格子のマスの材質 (StaticHeightGrid::materials の番号 0〜255): 番号ごとに 1 つの Jolt の材質。光線が当たった
+// 材質から番号に戻す (PhysicsWorld::RayHit::material)。プログラムが終わるまで生かしておく (Jolt と同じ)。
+const JPH::PhysicsMaterialList& GridMaterials() {
+    static const JPH::PhysicsMaterialList* list = [] {
+        auto* l = new JPH::PhysicsMaterialList();
+        for (int i = 0; i < 256; ++i) l->push_back(new JPH::PhysicsMaterial());
+        return l;
+    }();
+    return *list;
+}
+
+int GridMaterialIndex(const JPH::PhysicsMaterial* m) {
+    const JPH::PhysicsMaterialList& list = GridMaterials();
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (list[i] == m) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// 高さの格子 -> Jolt の HeightFieldShape (持ち主の大きさ `scale` を掛ける)。点の数はブロック (4 点。小さい格子は 2 点) の
+// 倍数に Jolt が切り上げる (65 -> 68): 足された点は Jolt が「当たり無し」で埋めるので、格子の外に三角形は増えない
+// (tests/TestTerrainPhysics.cpp が端の区画の縁で確かめる)。全部が穴・数が合わない: null。
+JPH::RefConst<JPH::Shape> HeightGridShape(const StaticHeightGrid& g, Vec3 scale) {
+    const int n = g.samples;
+    if (n < 3 || g.heights.size() != static_cast<size_t>(n) * static_cast<size_t>(n)) return nullptr;
+    const bool holes = g.holes.size() == g.heights.size();
+    JPH::HeightFieldShapeSettings s;
+    s.mOffset = JPH::Vec3(g.offset.x * scale.x, g.offset.y * scale.y, g.offset.z * scale.z);
+    s.mScale = JPH::Vec3(g.cell * std::fabs(scale.x), std::fabs(scale.y), g.cell * std::fabs(scale.z));
+    s.mSampleCount = static_cast<JPH::uint32>(n);
+    s.mBlockSize = n > 8 ? 4 : 2;  // (ブロックが 2 つ以上要る: 点 3 つから)
+    s.mHeightSamples.resize(g.heights.size());
+    bool any = false;
+    for (size_t i = 0; i < g.heights.size(); ++i) {
+        const bool hole = (holes && g.holes[i] != 0) || !std::isfinite(g.heights[i]);
+        s.mHeightSamples[i] = hole ? JPH::HeightFieldShapeConstants::cNoCollisionValue : g.heights[i];
+        any = any || !hole;
+    }
+    if (!any) return nullptr;
+    const size_t cells = static_cast<size_t>(n - 1) * static_cast<size_t>(n - 1);
+    if (g.materials.size() == cells) {
+        const uint8_t most = *std::max_element(g.materials.begin(), g.materials.end());
+        s.mMaterialIndices.assign(g.materials.begin(), g.materials.end());
+        const JPH::PhysicsMaterialList& all = GridMaterials();
+        s.mMaterials.assign(all.begin(), all.begin() + most + 1);
+    }
+    // 高さを縮めたときのずれを maxError m 以下に (Jolt の数は格子の中の値: 大きさ Y で割る)。
+    // CalculateBitsPerSampleForError は点の数がブロックの倍数だと決めてかかる (65 点だと端のブロックで配列の外を読む:
+    // Debug では Jolt の確認で止まり、Release では黙ってごみを読んでいた - 2026-12-04)。Create がするのと同じように、
+    // 倍数に切り上げて「当たり無し」で埋めた写しで数える。
+    const float maxError = std::max(g.maxError, 1e-5f) / std::max(std::fabs(scale.y), 1e-6f);
+    const JPH::uint32 block = s.mBlockSize, count = s.mSampleCount;
+    const JPH::uint32 padded = (count + block - 1) / block * block;
+    if (padded == count) {
+        s.mBitsPerSample = s.CalculateBitsPerSampleForError(maxError);
+    } else {
+        JPH::HeightFieldShapeSettings p;
+        p.mSampleCount = padded;
+        p.mBlockSize = block;
+        p.mHeightSamples.resize(static_cast<size_t>(padded) * padded, JPH::HeightFieldShapeConstants::cNoCollisionValue);
+        for (JPH::uint32 y = 0; y < count; ++y) {
+            for (JPH::uint32 x = 0; x < count; ++x) p.mHeightSamples[static_cast<size_t>(y) * padded + x] = s.mHeightSamples[static_cast<size_t>(y) * count + x];
+        }
+        s.mBitsPerSample = p.CalculateBitsPerSampleForError(maxError);
+    }
+    const JPH::ShapeSettings::ShapeResult made = s.Create();
+    if (made.HasError()) {
+        log::Warn("物理: 高さの格子を作れません: {}", made.GetError().c_str());
+        return nullptr;
+    }
+    return made.Get();
+}
+
+// 特別な動かない形 (口 static_shapes: すり抜け床・コンベアー・知らせ)。ステップの外でだけ書き換える。
+struct Surface {
+    bool oneWay = false, report = false;
+    JPH::Vec3 up = JPH::Vec3::sAxisY();
+    JPH::Vec3 velocity = JPH::Vec3::sZero();  // 表面の速さ (ワールド)
+    int owner = 0;
+    uint64_t key = 0;
+};
+
 // 1 ステップの間に何が触れ、何が離れたか (Jolt がそのジョブのスレッドから呼ぶ)。
 class Contacts final : public JPH::ContactListener {
 public:
-    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&, JPH::ContactSettings&) override {
+    std::unordered_map<uint32_t, Surface> surfaces;  // 物体ごと
+
+    // すり抜け床: 上から落ちてきた (浅くめり込んだ) 物だけを受け止める。
+    JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult& r) override {
+        if (const Surface* s = Of(a.GetID()); s && s->oneWay && !Solid(*s, b, r.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()), r.mPenetrationDepth)) {
+            return JPH::ValidateResult::RejectContact;
+        }
+        if (const Surface* s = Of(b.GetID()); s && s->oneWay && !Solid(*s, a, -r.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()), r.mPenetrationDepth)) {
+            return JPH::ValidateResult::RejectContact;
+        }
+        return JPH::ValidateResult::AcceptContact;
+    }
+    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& m, JPH::ContactSettings& settings) override {
         Count(a.GetID(), b.GetID(), +1);
+        Belt(a, b, settings);
+        Note(a, b, m, true);
+        Note(b, a, m, false);
+    }
+    void OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&, JPH::ContactSettings& settings) override { Belt(a, b, settings); }
+    // キャラクター (物体ではない) からの知らせ。相手の物体は持たないので、エンティティをそのまま。
+    void Report(const StaticContact& c) {
+        std::lock_guard lock(mu_);
+        for (const StaticContact& r : characterReports_) {
+            if (r.owner == c.owner && r.key == c.key && r.other == c.other) return;
+        }
+        characterReports_.push_back(c);
+    }
+    void TakeCharacterReports(std::vector<StaticContact>& out) {
+        std::lock_guard lock(mu_);
+        out.insert(out.end(), characterReports_.begin(), characterReports_.end());
+        characterReports_.clear();
+    }
+    const Surface* Of(JPH::BodyID id) const {
+        const auto it = surfaces.find(Key(id));
+        return it == surfaces.end() ? nullptr : &it->second;
+    }
+    void TakeReports(std::vector<StaticContact>& out, std::vector<uint32_t>& others) {
+        std::lock_guard lock(mu_);
+        out = std::move(reports_);
+        others = std::move(reportOthers_);
+        reports_.clear();
+        reportOthers_.clear();
     }
     void OnContactRemoved(const JPH::SubShapeIDPair& pair) override { Count(pair.GetBody1ID(), pair.GetBody2ID(), -1); }
 
@@ -182,6 +326,41 @@ public:
     }
 
 private:
+    std::vector<StaticContact> characterReports_;
+    // `normal`: 形から相手へ。
+    static bool Solid(const Surface& s, const JPH::Body& other, JPH::Vec3 normal, float depth) {
+        return normal.Dot(s.up) > 0.5f && other.GetLinearVelocity().Dot(s.up) <= 0.5f && depth <= 0.25f;
+    }
+    void Belt(const JPH::Body& a, const JPH::Body& b, JPH::ContactSettings& settings) const {
+        // Jolt の決まり: 相対の表面の速さ = 物体 2 の表面の速さ - 物体 1 の表面の速さ。
+        if (const Surface* s = Of(a.GetID()); s && !s->velocity.IsNearZero()) settings.mRelativeLinearSurfaceVelocity -= s->velocity;
+        if (const Surface* s = Of(b.GetID()); s && !s->velocity.IsNearZero()) settings.mRelativeLinearSurfaceVelocity += s->velocity;
+    }
+    void Note(const JPH::Body& piece, const JPH::Body& other, const JPH::ContactManifold& m, bool pieceIsFirst) {
+        const Surface* s = Of(piece.GetID());
+        if (!s || !s->report || m.mRelativeContactPointsOn1.empty()) return;
+        const JPH::Vec3 normal = pieceIsFirst ? m.mWorldSpaceNormal : -m.mWorldSpaceNormal;
+        const JPH::RVec3 point = pieceIsFirst ? m.GetWorldSpaceContactPointOn1(0) : m.GetWorldSpaceContactPointOn2(0);
+        StaticContact c;
+        c.owner = s->owner;
+        c.key = s->key;
+        c.point = {static_cast<float>(point.GetX()), static_cast<float>(point.GetY()), static_cast<float>(point.GetZ())};
+        c.normal = {normal.GetX(), normal.GetY(), normal.GetZ()};
+        const JPH::RVec3 center = other.GetCenterOfMassPosition();
+        c.otherCenter = {static_cast<float>(center.GetX()), static_cast<float>(center.GetY()), static_cast<float>(center.GetZ())};
+        c.speed = std::max(0.f, -(other.GetLinearVelocity() - piece.GetLinearVelocity()).Dot(normal));
+        std::lock_guard lock(mu_);
+        for (size_t i = 0; i < reports_.size(); ++i) {  // (同じ組の何枚もの面は 1 つに)
+            if (reportOthers_[i] == Key(other.GetID()) && reports_[i].owner == c.owner && reports_[i].key == c.key) {
+                if (c.speed > reports_[i].speed) reports_[i] = c;
+                return;
+            }
+        }
+        reports_.push_back(c);
+        reportOthers_.push_back(Key(other.GetID()));
+    }
+    std::vector<StaticContact> reports_;
+    std::vector<uint32_t> reportOthers_;  // reports_ と同じ並びの相手の物体
     // 接触はサブ形状 (メッシュの三角形など) の組ごとに来る: 物体の組は、どれかが触れている間は触れている。
     void Count(JPH::BodyID x, JPH::BodyID y, int d) {
         uint32_t a = Key(x), b = Key(y);
@@ -205,22 +384,58 @@ private:
     std::set<std::pair<uint32_t, uint32_t>> began_, ended_;
 };
 
-// レイはトリガーを飛ばす。
-class NotSensors final : public JPH::BodyFilter {
+// キャラクター (CharacterVirtual) と特別な形: すり抜け床・ベルトコンベアー・仕掛けの知らせ・天井に当たった印。
+class CharacterSurfaces final : public JPH::CharacterContactListener {
 public:
-    bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+    explicit CharacterSurfaces(Contacts& contacts) : contacts_(contacts) {}
+    std::unordered_set<int> hitHead;  // このステップで天井に当たったキャラクター
+
+    void OnAdjustBodyVelocity(const JPH::CharacterVirtual*, const JPH::Body& body, JPH::Vec3& linear, JPH::Vec3&) override {
+        if (const Surface* s = contacts_.Of(body.GetID())) linear += s->velocity;
+    }
+    // すり抜け床: 足元より下の面で、上向きに動いていないときだけ当たる。
+    bool OnContactValidate(const JPH::CharacterVirtual* ch, const JPH::CharacterContact& c) override {
+        const Surface* s = contacts_.Of(c.mBodyB);
+        if (!s || !s->oneWay) return true;
+        const float feet = static_cast<float>(ch->GetPosition().GetY());
+        return c.mContactNormal.Dot(s->up) > 0.5f && ch->GetLinearVelocity().Dot(s->up) <= 0.5f && static_cast<float>(c.mPosition.GetY()) <= feet + 0.25f;
+    }
+    void OnContactAdded(const JPH::CharacterVirtual* ch, const JPH::CharacterContact& c, JPH::CharacterContactSettings&) override {
+        const int entity = static_cast<int>(ch->GetUserData());
+        const JPH::Vec3 normal = c.mContactNormal;  // キャラクターへ向く
+        if (normal.GetY() < -0.7f) hitHead.insert(entity);
+        const Surface* s = contacts_.Of(c.mBodyB);
+        if (!s || !s->report) return;
+        StaticContact k;
+        k.owner = s->owner;
+        k.key = s->key;
+        k.other = entity;
+        k.point = {static_cast<float>(c.mPosition.GetX()), static_cast<float>(c.mPosition.GetY()), static_cast<float>(c.mPosition.GetZ())};
+        k.normal = {normal.GetX(), normal.GetY(), normal.GetZ()};
+        const JPH::RVec3 center = ch->GetCenterOfMassPosition();
+        k.otherCenter = {static_cast<float>(center.GetX()), static_cast<float>(center.GetY()), static_cast<float>(center.GetZ())};
+        k.speed = std::max(0.f, -ch->GetLinearVelocity().Dot(normal));
+        contacts_.Report(k);
+    }
+
+private:
+    Contacts& contacts_;
 };
 
-// エンティティの メッシュ (3D モデル) のモデル: メッシュコライダーの形。型の名前とフィールドの名前で
-// 読む: 物理 は ゲーム制作 × 3D を必要としない。空: 無し。
-AssetRef ModelOf(const game_production::SceneEntity& e) {
-    const game_production::Component* mr = e.FindComponent("rm::game_x_3d::MeshRenderer");
-    if (!mr || !mr->Known()) return {};
-    for (const reflect::FieldDesc& f : mr->value.Type()->fields) {
-        if (std::string_view(f.name) == "model") return *static_cast<const AssetRef*>(f.Get(mr->value.Get()));
+// キャラクターは、同じエンティティの物体 (同じ物に付けたコライダー) には当たらない
+// (当たると自分の中から押し出され続けて、震えたり浮いたりする)。
+class NotOwnBodies final : public JPH::BodyFilter {
+public:
+    NotOwnBodies(const std::unordered_map<uint32_t, int>& owner, int self) : owner_(owner), self_(self) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override {
+        const auto o = owner_.find(Key(id));
+        return o == owner_.end() || o->second != self_;
     }
-    return {};
-}
+
+private:
+    const std::unordered_map<uint32_t, int>& owner_;
+    int self_;
+};
 
 }  // namespace
 
@@ -230,6 +445,7 @@ struct PhysicsWorld::Impl {
     ObjectVsBroadPhase objectVsBp;
     ObjectPairs pairs;
     Contacts contacts;
+    CharacterSurfaces characterSurfaces{contacts};
     JPH::PhysicsSystem system;
     const game_production::AssetAccess* assets = nullptr;
     Vec3 gravityNow{0, 0, 0};  // システムが持っている重力 (違っていれば Step で設定する)
@@ -251,6 +467,8 @@ struct PhysicsWorld::Impl {
         Character values;
         Vec3 walk{0, 0, 0};    // Move: 欲しい水平方向の速さ
         float jump = 0;        // Jump: 次のステップに頼んだ (0: 無し)
+        float launch = 0;      // Launch (ばね): 次のステップに地面に関係なく上へ
+        bool flat = false;     // 2D (Transform 2D): 平面の中を動く
         Vec3 wrotePosition{0, 0, 0};
         bool seen = false;
     };
@@ -263,6 +481,25 @@ struct PhysicsWorld::Impl {
     };
     std::unordered_map<std::string, MeshEntry> meshes;  // メッシュコライダーのモデル、アセット ID ごと
     std::unordered_set<int> told;                       // 知らせたエンティティ (1 つにつき 1 度)
+    // ほかのプラグインの動かない形 (口 static_shapes): 持ち主・鍵ごとの物体。
+    struct StaticRec {
+        JPH::BodyID id;
+        uint64_t version = 0, scale = 0;
+        Vec3 position{0, 0, 0};
+        JPH::Quat turn = JPH::Quat::sIdentity();
+        bool seen = false;
+    };
+    std::map<std::pair<int, uint64_t>, StaticRec> statics;
+    // 形を作れなかった区画 (同じ鍵): 版か大きさが変わるまで試し直さない (2026-12-04: statics に入らないので、
+    // 固定ステップごとに作り直しを試み、そのたびに警告を出していた。全部が穴の区画も毎回高さを詰め直していた)。
+    struct StaticFailed {
+        uint64_t version = 0, scale = 0;
+        bool seen = false;
+    };
+    std::map<std::pair<int, uint64_t>, StaticFailed> staticsFailed;
+    std::vector<std::unique_ptr<StaticShapeSource>> sources;
+    bool sourcesMade = false;
+    std::vector<StaticContact> reports;  // このステップの知らせ
 
     Impl() {
         JoltOnce();
@@ -277,6 +514,10 @@ struct PhysicsWorld::Impl {
             bi.DestroyBody(b.id);
         }
         chars.clear();  // (その内側の物体も一緒に消える)
+        for (auto& [k, s] : statics) {
+            bi.RemoveBody(s.id);
+            bi.DestroyBody(s.id);
+        }
     }
 
     void TellOnce(int entity, const std::string& text) {
@@ -284,22 +525,59 @@ struct PhysicsWorld::Impl {
     }
 
     // --- 形 -------------------------------------------------------------------------------
-    JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e) {
-        const AssetRef model = ModelOf(e);
-        if (model.Empty()) return nullptr;
-        auto [it, first] = meshes.try_emplace(model.guid);
+    // エンティティのメッシュ (モデルか、ファイル無しの形: Shapes.h の MeshOf) の当たりの形。`hull`: それを包む凸の
+    // 形 (凸包。動く物: Jolt の三角形のメッシュは動かない物だけ - 2026-11-26)。作ったものは覚えておく。
+    JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e, bool hull) {
+        const MeshSource src = MeshOf(e);
+        if (!src.present || (!src.primitive && src.model.Empty())) return nullptr;
+        const std::string what = src.primitive ? std::format("形 {}", static_cast<int>(*src.primitive)) : src.model.guid;
+        auto [it, first] = meshes.try_emplace(what + (hull ? " (凸包)" : ""));
         if (!first) return it->second.shape;
         std::string err;
         std::optional<space3d::MeshData> mesh;
-        if (assets && assets->file) {
-            if (const auto file = assets->file(model); !file.empty()) mesh = space3d::LoadMeshFile(file, &err);
+        if (src.primitive) {
+            mesh = space3d::ShapeMesh(*src.primitive);
+        } else {
+            if (assets && assets->file) {
+                if (const auto file = assets->file(src.model); !file.empty()) mesh = space3d::LoadMeshFile(file, &err);
+            }
+            if (!mesh && assets && assets->bytes) {
+                if (const auto bytes = assets->bytes(src.model)) mesh = space3d::ReadBakedMesh(*bytes, &err);
+            }
         }
-        if (!mesh && assets && assets->bytes) {
-            if (const auto bytes = assets->bytes(model)) mesh = space3d::ReadBakedMesh(*bytes, &err);
+        if (!mesh && !src.primitive && !assets) {
+            // アセットをまだ読めない (最初の Step の前にスクリプトが力を加えた・動かした): 「無い」と覚えない。
+            // 次に聞かれたときにもう一度読む (覚えてしまい、その Play の間ずっと形が無かった - 2026-12-04)。
+            meshes.erase(it);
+            return nullptr;
         }
         if (!mesh || mesh->indices.size() < 3) {
-            log::Warn("物理: メッシュのコライダーのモデルを読めません ({}): {}", model.guid, err.empty() ? std::string("モデルがありません") : err);
+            log::Warn("物理: メッシュのコライダーのモデルを読めません ({}): {}", what, err.empty() ? std::string("モデルがありません") : err);
             return nullptr;
+        }
+        if (hull) {
+            JPH::Array<JPH::Vec3> points;
+            points.reserve(mesh->vertices.size());
+            Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+            for (const auto& v : mesh->vertices) {
+                points.push_back(JPH::Vec3(v.position.x, v.position.y, v.position.z));
+                lo = {std::min(lo.x, v.position.x), std::min(lo.y, v.position.y), std::min(lo.z, v.position.z)};
+                hi = {std::max(hi.x, v.position.x), std::max(hi.y, v.position.y), std::max(hi.z, v.position.z)};
+            }
+            const float extent = std::min({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+            JPH::ConvexHullShapeSettings settings(points, std::min(JPH::cDefaultConvexRadius, std::max(extent, 0.f) * 0.25f));
+            const JPH::ShapeSettings::ShapeResult made = settings.Create();
+            if (!made.HasError()) {
+                it->second.shape = made.Get();
+                return it->second.shape;
+            }
+            // 平ら (平面) などで凸の形にできない: それを囲む箱で当てる (薄くても 0.02)。
+            log::Info("物理: メッシュ ({}) を包む凸の形を作れないので、囲む箱で当てます: {}", what, made.GetError().c_str());
+            const Vec3 half{std::max((hi.x - lo.x) * 0.5f, 0.01f), std::max((hi.y - lo.y) * 0.5f, 0.01f), std::max((hi.z - lo.z) * 0.5f, 0.01f)};
+            const Vec3 center{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+            JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(J(half), std::min({half.x, half.y, half.z, JPH::cDefaultConvexRadius}) * 0.5f);
+            it->second.shape = new JPH::RotatedTranslatedShape(J(center), JPH::Quat::sIdentity(), box);
+            return it->second.shape;
         }
         JPH::VertexList vertices;
         vertices.reserve(mesh->vertices.size());
@@ -311,14 +589,14 @@ struct PhysicsWorld::Impl {
         JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
         const JPH::ShapeSettings::ShapeResult made = settings.Create();
         if (made.HasError()) {
-            log::Warn("物理: メッシュのコライダーを作れません ({}): {}", model.guid, made.GetError().c_str());
+            log::Warn("物理: メッシュのコライダーを作れません ({}): {}", what, made.GetError().c_str());
             return nullptr;
         }
         it->second.shape = made.Get();
         return it->second.shape;
     }
 
-    JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e) {
+    JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e, bool hull) {
         JPH::RefConst<JPH::Shape> s;
         switch (d.kind) {
             case ShapeDims::Kind::Box: s = new JPH::BoxShape(J(d.half), std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f); break;
@@ -330,8 +608,25 @@ struct PhysicsWorld::Impl {
             case ShapeDims::Kind::Cylinder:
                 s = new JPH::CylinderShape(d.halfHeight, d.radius, std::min({d.halfHeight, d.radius, JPH::cDefaultConvexRadius}) * 0.5f);
                 break;
+            case ShapeDims::Kind::Cone: {
+                // 先の半径が 0 の、先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。
+                const JPH::ShapeSettings::ShapeResult made = JPH::TaperedCylinderShapeSettings(d.halfHeight, 0.f, d.radius, 0.f).Create();
+                if (made.HasError()) return nullptr;
+                s = made.Get();
+                break;
+            }
+            case ShapeDims::Kind::Pyramid: {
+                // 5 つの角を包む凸の形 (凸包): 四角錐はちょうどその形。
+                JPH::Array<JPH::Vec3> points;
+                for (const Vec3& p : PyramidPoints(d)) points.push_back(JPH::Vec3(p.x, p.y, p.z));
+                const float radius = std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f;
+                const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, radius).Create();
+                if (made.HasError()) return nullptr;
+                s = made.Get();
+                break;
+            }
             case ShapeDims::Kind::Mesh: {
-                JPH::RefConst<JPH::Shape> mesh = MeshShapeOf(e);
+                JPH::RefConst<JPH::Shape> mesh = MeshShapeOf(e, hull);
                 if (!mesh) return nullptr;
                 const Vec3 k = d.meshScale;
                 s = std::fabs(k.x - 1) + std::fabs(k.y - 1) + std::fabs(k.z - 1) < 1e-5f ? mesh
@@ -385,18 +680,20 @@ struct PhysicsWorld::Impl {
         const Pose pose = flat ? PoseOf(place.world2) : PoseOf(place.world3);
         const ShapeDims dims = c3 ? DimsOf(*c3, pose.scale) : DimsOf(*c2, pose.scale);
         const bool trigger = c3 ? c3->trigger : c2->trigger;
-        Motion motion = rb ? rb->motion : Motion::Static;
-        if (dims.kind == ShapeDims::Kind::Mesh && motion != Motion::Static) {
-            TellOnce(id, std::format("「{}」のメッシュのコライダーは動かない物だけです (動かない物として扱います)", e.data.name));
-            motion = Motion::Static;
-        }
+        const Motion motion = rb ? rb->motion : Motion::Static;
+        // メッシュのコライダー: 動かない物は三角形のまま、動く物 (キネマティックも) はそれを包む凸の形 (2026-11-26。
+        // 前は動かない物として扱っていた)。
+        const bool hull = dims.kind == ShapeDims::Kind::Mesh && motion != Motion::Static;
         // 物体を作り直す条件 (別の種類の物体) / そのまま変える部分 - 形と数値 (2026-11-19: 前は、どんな変更でも
         // 作り直していた: OnHit / OnTriggerEnter が終了なしにまた来て、動く物体が止まった)。
         Fingerprint fp;
         fp.Add(flat).Add(trigger).Add(static_cast<int>(motion));
         Fingerprint shapeFp;
         shapeFp.Add(static_cast<int>(dims.kind)).Add(dims.half).Add(dims.radius).Add(dims.halfHeight).Add(dims.offset).Add(dims.meshScale);
-        if (dims.kind == ShapeDims::Kind::Mesh) shapeFp.Add(ModelOf(e).guid);
+        if (dims.kind == ShapeDims::Kind::Mesh) {
+            const MeshSource src = MeshOf(e);
+            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull);
+        }
         Fingerprint numbersFp;
         if (rb) numbersFp.Add(rb->mass).Add(rb->friction).Add(rb->bounciness).Add(rb->gravityScale).Add(rb->lockRotationX).Add(rb->lockRotationY).Add(rb->lockRotationZ);
         // 平面では: X、Y と Z まわりの回転だけ。3D では: 固定していない回転。
@@ -414,7 +711,7 @@ struct PhysicsWorld::Impl {
             found = bodies.end();
         }
         if (found == bodies.end()) {
-            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e);
+            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e, hull);
             if (!shape) return false;
             // 何も動かさないトリガーはキネマティックにする (動かないものも見える)。
             const JPH::EMotionType type = motion == Motion::Dynamic   ? JPH::EMotionType::Dynamic
@@ -430,7 +727,10 @@ struct PhysicsWorld::Impl {
             if (type == JPH::EMotionType::Dynamic) {
                 s.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 s.mMassPropertiesOverride.mMass = std::max(rb->mass, 0.001f);
-                s.mMotionQuality = JPH::EMotionQuality::LinearCast;  // 速いもの (弾) は壁を抜けない
+                // 速いもの (弾) は壁を抜けない (LinearCast)。ただし形の内側の半径が 0 の物 (円錐: 先の半径が 0、
+                // 凸包にしないメッシュ、つぶれた凸包) は Jolt がこれを扱えない (Debug では Jolt の確認で止まっていた:
+                // 2026-11-26) ので、ふつうの動き (Discrete) にする。
+                s.mMotionQuality = shape->GetInnerRadius() > 0.f ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
             }
             if (type == JPH::EMotionType::Dynamic) s.mAllowedDOFs = dofs;
             const JPH::BodyID body = bi.CreateAndAddBody(s, type == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
@@ -458,7 +758,7 @@ struct PhysicsWorld::Impl {
         // 形か数値が変わった (脈打つ大きさ、再生中に設定した摩擦): その場で変える - 触れているものと
         // 動き方はそのまま。
         if (r.shape != shapeFp.h) {
-            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e);
+            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e, hull);
             if (!shape) {
                 Remove(id);
                 return false;
@@ -501,14 +801,14 @@ struct PhysicsWorld::Impl {
     void SyncCharacter(SceneEntity& e, const EntityPlace& place) {
         const int id = e.data.id;
         const Component* cc = e.FindComponent(reflect::TypeOf<Character>().name);
-        if (place.flat || !cc || !cc->Known()) {
+        if (!cc || !cc->Known()) {
             RemoveCharacter(id);
             return;
         }
         const Character& c = *static_cast<const Character*>(cc->value.Get());
         Fingerprint fp;
-        fp.Add(c.radius).Add(c.height).Add(c.maxSlope).Add(c.stepHeight).Add(c.mass);
-        const Pose pose = PoseOf(place.world3);
+        fp.Add(c.radius).Add(c.height).Add(c.maxSlope).Add(c.stepHeight).Add(c.mass).Add(place.flat);
+        const Pose pose = place.flat ? PoseOf(place.world2) : PoseOf(place.world3);
         auto found = chars.find(id);
         if (found != chars.end() && found->second.settings != fp.h) {
             RemoveCharacter(id);
@@ -527,7 +827,9 @@ struct PhysicsWorld::Impl {
             CharRec r;
             r.ch = new JPH::CharacterVirtual(&s, J(pose.position), JPH::Quat::sIdentity(), static_cast<JPH::uint64>(id), &system);
             r.settings = fp.h;
+            r.flat = place.flat;
             r.wrotePosition = pose.position;
+            r.ch->SetListener(&characterSurfaces);
             const JPH::BodyID inner = r.ch->GetInnerBodyID();
             if (!inner.IsInvalid()) owner[Key(inner)] = id;
             found = chars.emplace(id, std::move(r)).first;
@@ -540,6 +842,153 @@ struct PhysicsWorld::Impl {
             r.ch->SetPosition(J(p));  // スクリプトがどこかに置いた
         }
     }
+
+    // --- ほかのプラグインの動かない形 (口 static_shapes) -------------------------------------------------
+    void RemoveStatic(std::map<std::pair<int, uint64_t>, StaticRec>::iterator it) {
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        bi.RemoveBody(it->second.id);
+        bi.DestroyBody(it->second.id);
+        contacts.Forget(Key(it->second.id));
+        contacts.surfaces.erase(Key(it->second.id));
+        owner.erase(Key(it->second.id));
+        statics.erase(it);
+    }
+
+    // 形の中身を、持ち主の大きさ `scale` を掛けた Jolt の形の寄せ集めに (形が 1 つ: そのまま。何も無い: null)。
+    static JPH::RefConst<JPH::Shape> StaticShapeOf(const StaticGeometry& g, Vec3 scale) {
+        std::vector<std::pair<JPH::Vec3, JPH::RefConst<JPH::Shape>>> parts;  // (場所, 形)
+        for (const StaticBox2D& b : g.boxes2D) {
+            const Vec2 lo{b.min.x * scale.x, b.min.y * scale.y}, hi{b.max.x * scale.x, b.max.y * scale.y};
+            const Vec3 half{std::max(std::fabs(hi.x - lo.x) * 0.5f, 0.005f), std::max(std::fabs(hi.y - lo.y) * 0.5f, 0.005f), kPlaneHalfDepth};
+            const float radius = std::min({half.x, half.y, half.z, JPH::cDefaultConvexRadius}) * 0.5f;
+            parts.emplace_back(JPH::Vec3((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, 0), new JPH::BoxShape(J(half), radius));
+        }
+        for (const std::vector<Vec2>& poly : g.polygons2D) {
+            if (poly.size() < 3) continue;
+            JPH::Array<JPH::Vec3> points;
+            for (const Vec2& p : poly) {
+                points.push_back(JPH::Vec3(p.x * scale.x, p.y * scale.y, -kPlaneHalfDepth));
+                points.push_back(JPH::Vec3(p.x * scale.x, p.y * scale.y, kPlaneHalfDepth));
+            }
+            const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, 0.01f).Create();
+            if (made.HasError()) continue;  // (つぶれた形: 当てない)
+            parts.emplace_back(JPH::Vec3::sZero(), made.Get());
+        }
+        for (const StaticHeightGrid& grid : g.heightGrids) {
+            if (JPH::RefConst<JPH::Shape> s = HeightGridShape(grid, scale)) parts.emplace_back(JPH::Vec3::sZero(), s);
+        }
+        for (const StaticCapsule& c : g.capsules) {
+            const float radius = std::max(c.radius * std::max(std::fabs(scale.x), std::fabs(scale.z)), 0.005f);
+            const float half = std::max(c.halfHeight * std::fabs(scale.y), 0.f);
+            JPH::RefConst<JPH::Shape> s = half > 1e-4f ? JPH::RefConst<JPH::Shape>(new JPH::CapsuleShape(half, radius)) : JPH::RefConst<JPH::Shape>(new JPH::SphereShape(radius));
+            parts.emplace_back(JPH::Vec3(c.center.x * scale.x, c.center.y * scale.y, c.center.z * scale.z), s);
+        }
+        if (parts.empty()) return nullptr;
+        if (parts.size() == 1) {  // (寄せ集めにしない: 高さの格子をそのまま物体の形に)
+            if (parts[0].first.IsNearZero(0)) return parts[0].second;
+            return new JPH::RotatedTranslatedShape(parts[0].first, JPH::Quat::sIdentity(), parts[0].second);
+        }
+        JPH::StaticCompoundShapeSettings compound;
+        for (const auto& [at, s] : parts) compound.AddShape(at, JPH::Quat::sIdentity(), s);
+        const JPH::ShapeSettings::ShapeResult made = compound.Create();
+        if (made.HasError()) {
+            log::Warn("物理: ほかのプラグインの動かない形を作れません: {}", made.GetError().c_str());
+            return nullptr;
+        }
+        return made.Get();
+    }
+
+    // 口 static_shapes の形を尋ねて、持ち主・鍵ごとの物体を作る / 保つ / 動かす / 消す (SyncAll の後: 持ち主の場所が要る)。
+    void SyncStatic(Scene& scene, const RuntimeRegistry* registry) {
+        if (!sourcesMade && registry) {
+            sourcesMade = true;
+            for (const auto& c : registry->Contributions<StaticShapesInfo>(kStaticShapesPoint)) {
+                if (c.item->create) {
+                    if (auto made = c.item->create()) sources.push_back(std::move(made));
+                }
+            }
+        }
+        if (sources.empty() && statics.empty()) return;
+        for (auto& [k, s] : statics) s.seen = false;
+        for (auto& [k, f] : staticsFailed) f.seen = false;
+        std::vector<StaticOwner> owners;
+        for (const auto& src : sources) src->Collect(scene, assets, owners);
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (const StaticOwner& o : owners) {
+            const auto place = placesCache.find(o.entity);
+            if (place == placesCache.end()) continue;  // (場所を持たない持ち主)
+            Pose pose = place->second.flat ? PoseOf(place->second.world2) : PoseOf(place->second.world3);
+            if (o.positionOnly) {  // (地形: 場所だけ。向きと大きさは使わない)
+                pose.turn = space3d::Mat4{};
+                pose.scale = {1, 1, 1};
+            }
+            const uint64_t scale = Fingerprint().Add(pose.scale).h;
+            const JPH::Quat turn = QuatOf(pose.turn);
+            for (const StaticPiece& piece : o.pieces) {
+                if (!piece.geometry || piece.geometry->Empty()) continue;
+                const std::pair<int, uint64_t> key{o.entity, piece.key};
+                auto it = statics.find(key);
+                if (it != statics.end() && (it->second.version != piece.version || it->second.scale != scale)) {
+                    RemoveStatic(it);
+                    it = statics.end();
+                }
+                if (it == statics.end()) {
+                    if (const auto failed = staticsFailed.find(key);
+                        failed != staticsFailed.end() && failed->second.version == piece.version && failed->second.scale == scale) {
+                        failed->second.seen = true;
+                        continue;  // (前に作れなかったのと同じ中身)
+                    }
+                    JPH::RefConst<JPH::Shape> shape = StaticShapeOf(*piece.geometry, pose.scale);
+                    if (!shape) {
+                        staticsFailed[key] = StaticFailed{piece.version, scale, true};
+                        continue;
+                    }
+                    JPH::BodyCreationSettings s(shape, J(pose.position), turn, JPH::EMotionType::Static, Layer::kStatic);
+                    s.mUserData = static_cast<JPH::uint64>(o.entity);
+                    s.mFriction = piece.geometry->friction;
+                    s.mRestitution = piece.geometry->bounciness;
+                    s.mEnhancedInternalEdgeRemoval = true;  // (区画の境目・長方形の境目で引っかかりにくい)
+                    const JPH::BodyID body = bi.CreateAndAddBody(s, JPH::EActivation::DontActivate);
+                    if (body.IsInvalid()) {
+                        TellOnce(o.entity, "物の数が多すぎて体を作れません (65536 まで)");
+                        continue;
+                    }
+                    owner[Key(body)] = o.entity;
+                    it = statics.emplace(key, StaticRec{body, piece.version, scale, pose.position, turn, false}).first;
+                    const StaticGeometry& g = *piece.geometry;
+                    if (g.oneWay || g.report || g.surfaceVelocity.x != 0 || g.surfaceVelocity.y != 0) {
+                        Surface f;
+                        f.oneWay = g.oneWay;
+                        f.report = g.report;
+                        f.up = turn * JPH::Vec3::sAxisY();
+                        f.velocity = turn * JPH::Vec3(g.surfaceVelocity.x, g.surfaceVelocity.y, 0);
+                        f.owner = o.entity;
+                        f.key = piece.key;
+                        contacts.surfaces[Key(body)] = f;
+                    }
+                }
+                StaticRec& r = it->second;
+                r.seen = true;
+                const bool moved = std::fabs(pose.position.x - r.position.x) + std::fabs(pose.position.y - r.position.y) +
+                                       std::fabs(pose.position.z - r.position.z) > 1e-4f ||
+                                   std::fabs(turn.Dot(r.turn)) < 1 - 1e-5f;
+                if (moved) {  // (スクリプトが層を動かした)
+                    bi.SetPositionAndRotation(r.id, J(pose.position), turn, JPH::EActivation::DontActivate);
+                    r.position = pose.position;
+                    r.turn = turn;
+                }
+            }
+        }
+        for (auto it = statics.begin(); it != statics.end();) {
+            auto next = std::next(it);
+            if (!it->second.seen) RemoveStatic(it);
+            it = next;
+        }
+        std::erase_if(staticsFailed, [](const auto& kv) { return !kv.second.seen; });
+        if (!toldStatics && !statics.empty()) log::Info("物理: ほかのプラグインの動かない形を {} 個作りました (タイルの区画・地形の区画など)", statics.size());
+        toldStatics = toldStatics || !statics.empty();
+    }
+    bool toldStatics = false;  // (初めて作ったことを 1 度だけコンソールに)
 
     // すべてのエンティティの位置 (親が先)、そして部品の通りに、すべての物体を作る / 保つ / 消す。
     void SyncAll(Scene& scene, float dt) {
@@ -616,7 +1065,7 @@ struct PhysicsWorld::Impl {
             SceneEntity* e = scene.Find(id);
             if (place == placesCache.end() || !e) continue;
             const Vec3 p = R(r.ch->GetPosition());
-            const Pose now = PoseOf(place->second.world3);
+            const Pose now = r.flat ? PoseOf(place->second.world2) : PoseOf(place->second.world3);
             WritePose(*e, place->second, p, QuatOf(now.turn), t3, t2);
             r.wrotePosition = p;
         }
@@ -665,13 +1114,27 @@ struct PhysicsWorld::Impl {
             vertical += g * dt;
             if (r.jump > 0 && ground) vertical += ch.GetUp() * r.jump;
             r.jump = 0;
-            const JPH::Vec3 walk(r.walk.x, 0, r.walk.z);
+            if (r.launch > 0) vertical = JPH::Vec3(0, r.launch, 0);
+            r.launch = 0;
+            // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー)。2D は奥行き (Z) は動かない。
+            const JPH::Vec3 carry = ground ? ch.GetGroundVelocity() : JPH::Vec3::sZero();
+            const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + carry.GetX(), 0, 0) : JPH::Vec3(r.walk.x + carry.GetX(), 0, r.walk.z + carry.GetZ());
             ch.SetLinearVelocity(JPH::Vec3(walk.GetX(), vertical.GetY(), walk.GetZ()));
             JPH::CharacterVirtual::ExtendedUpdateSettings s;
             s.mWalkStairsStepUp = JPH::Vec3(0, std::max(r.values.stepHeight, 0.f), 0);
             const JPH::DefaultBroadPhaseLayerFilter bpFilter(objectVsBp, Layer::kMoving);
             const JPH::DefaultObjectLayerFilter layerFilter(pairs, Layer::kMoving);
-            ch.ExtendedUpdate(dt, g, s, bpFilter, layerFilter, JPH::BodyFilter(), JPH::ShapeFilter(), *JoltOnce().temp);
+            const NotOwnBodies bodyFilter(owner, id);
+            ch.ExtendedUpdate(dt, g, s, bpFilter, layerFilter, bodyFilter, JPH::ShapeFilter(), *JoltOnce().temp);
+            // 天井に当たった: 上向きの速さを止める (次のステップで張り付かないように)。
+            if (characterSurfaces.hitHead.erase(id) && ch.GetLinearVelocity().GetY() > 0) {
+                const JPH::Vec3 now = ch.GetLinearVelocity();
+                ch.SetLinearVelocity(JPH::Vec3(now.GetX(), 0, now.GetZ()));
+            }
+            if (r.flat) {  // 平面の中に戻す
+                const JPH::RVec3 p = ch.GetPosition();
+                if (std::fabs(p.GetZ()) > 1e-6) ch.SetPosition(JPH::RVec3(p.GetX(), p.GetY(), 0));
+            }
         }
     }
 
@@ -715,10 +1178,12 @@ struct PhysicsWorld::Impl {
 PhysicsWorld::PhysicsWorld() : impl_(std::make_unique<Impl>()) {}
 PhysicsWorld::~PhysicsWorld() = default;
 
-void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCall>* hooks, const game_production::AssetAccess* assets) {
+void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCall>* hooks, const game_production::AssetAccess* assets,
+                        const RuntimeRegistry* registry) {
     Impl& w = *impl_;
     if (assets) w.assets = assets;
     w.SyncAll(scene, dt);
+    w.SyncStatic(scene, registry);
     if (dt <= 0) return;
     if (gravity.x != w.gravityNow.x || gravity.y != w.gravityNow.y || gravity.z != w.gravityNow.z) {
         // 新しい重力 (シーンの 重力 が変わった): 止まっている物体は、それを感じるよう起きる。
@@ -729,6 +1194,12 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
             if (b.motion == Motion::Dynamic) bi.ActivateBody(b.id);
         }
     }
+    // すり抜け床は毎ステップ調べ直す (Jolt が前の当たりを覚えて使い回さないように)。
+    for (const auto& [k, s] : w.statics) {
+        if (const auto f = w.contacts.surfaces.find(Key(s.id)); f != w.contacts.surfaces.end() && f->second.oneWay) {
+            w.system.GetBodyInterface().InvalidateContactCache(s.id);
+        }
+    }
     w.StepCharacters(dt, gravity);
     Jolt& j = JoltOnce();
     const auto t0 = std::chrono::steady_clock::now();
@@ -736,6 +1207,34 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     w.stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     w.WriteBack(scene);
     w.Tell(hooks);
+    std::vector<uint32_t> others;
+    w.contacts.TakeReports(w.reports, others);
+    for (size_t i = 0; i < w.reports.size(); ++i) {
+        const auto o = w.owner.find(others[i]);
+        w.reports[i].other = o != w.owner.end() ? o->second : 0;
+    }
+    std::erase_if(w.reports, [](const StaticContact& c) { return c.other == 0; });
+    w.contacts.TakeCharacterReports(w.reports);
+    std::sort(w.reports.begin(), w.reports.end(), [](const StaticContact& a, const StaticContact& b) {  // (いつも同じ順に)
+        return std::tie(a.owner, a.key, a.other) < std::tie(b.owner, b.key, b.other);
+    });
+}
+
+const std::vector<StaticContact>& PhysicsWorld::StaticContacts() const { return impl_->reports; }
+
+bool PhysicsWorld::Launch(Scene& scene, int entity, Vec3 velocity) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return false;
+    if (const auto c = w.chars.find(entity); c != w.chars.end()) {
+        c->second.launch = std::max(velocity.y, 0.f);
+        return true;
+    }
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion != Motion::Dynamic) return false;
+    JPH::BodyInterface& bi = w.system.GetBodyInterface();
+    bi.ActivateBody(it->second.id);
+    bi.SetLinearVelocity(it->second.id, J(velocity));
+    return true;
 }
 
 bool PhysicsWorld::AddForce(Scene& scene, int entity, Vec3 force, bool impulse) {
@@ -774,15 +1273,35 @@ bool PhysicsWorld::SetVelocity(Scene& scene, int entity, Vec3 velocity) {
     return true;
 }
 
-std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 direction, float maxDistance) const {
+namespace {
+
+// レイはトリガーと、除くエンティティ (自分のキャラクターの体) の物体を飛ばす。
+class RayFilter final : public JPH::BodyFilter {
+public:
+    RayFilter(const std::unordered_map<uint32_t, int>& owner, int ignore) : owner_(owner), ignore_(ignore) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override {
+        if (ignore_ == 0) return true;
+        const auto o = owner_.find(Key(id));
+        return o == owner_.end() || o->second != ignore_;
+    }
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+
+private:
+    const std::unordered_map<uint32_t, int>& owner_;
+    int ignore_;
+};
+
+}  // namespace
+
+std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 direction, float maxDistance, int ignoreEntity) const {
     const Impl& w = *impl_;
     const Vec3 d = space3d::Normalize(direction);
     if (space3d::Length(d) == 0 || !(maxDistance > 0)) return std::nullopt;
     const float reach = std::min(maxDistance, 1e6f);
     const JPH::RRayCast ray(J(origin), J(d) * reach);
     JPH::RayCastResult hit;
-    const NotSensors notSensors;
-    if (!w.system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, notSensors)) return std::nullopt;
+    const RayFilter filter(w.owner, ignoreEntity);
+    if (!w.system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, filter)) return std::nullopt;
     RayHit out;
     const JPH::RVec3 point = ray.GetPointOnRay(hit.mFraction);
     out.point = R(point);
@@ -792,6 +1311,7 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 dire
         const JPH::Body& body = lock.GetBody();
         out.normal = R(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point));
         out.entity = static_cast<int>(body.GetUserData());
+        out.material = GridMaterialIndex(body.GetShape()->GetMaterial(hit.mSubShapeID2));
     }
     if (const auto o = w.owner.find(Key(hit.mBodyID)); o != w.owner.end()) out.entity = o->second;
     return out;
@@ -828,6 +1348,7 @@ std::optional<Vec3> PhysicsWorld::GroundNormal(int entity) const {
 
 size_t PhysicsWorld::Bodies() const { return impl_->bodies.size(); }
 size_t PhysicsWorld::Characters() const { return impl_->chars.size(); }
+size_t PhysicsWorld::StaticPieces() const { return impl_->statics.size(); }
 size_t PhysicsWorld::ActiveBodies() const { return impl_->system.GetNumActiveBodies(JPH::EBodyType::RigidBody); }
 size_t PhysicsWorld::TouchingPairs() const { return impl_->contacts.Touching(); }
 double PhysicsWorld::LastStepMs() const { return impl_->stepMs; }
@@ -838,7 +1359,7 @@ PhysicsWorld& WorldOf(Scene& scene) { return scene.PlayState<PhysicsWorld>("rm_e
 
 void RunPhysics(game_production::SystemContext& ctx) {
     const PhysicsSettings* settings = ctx.scene.Setting<PhysicsSettings>();
-    WorldOf(ctx.scene).Step(ctx.scene, ctx.dt, settings ? settings->gravity : PhysicsSettings{}.gravity, ctx.hooks, ctx.assets);
+    WorldOf(ctx.scene).Step(ctx.scene, ctx.dt, settings ? settings->gravity : PhysicsSettings{}.gravity, ctx.hooks, ctx.assets, ctx.registry);
 }
 
 }  // namespace rm::physics

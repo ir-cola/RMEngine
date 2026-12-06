@@ -10,6 +10,8 @@
 // 順番は関係ない: ローダーが requires を先に有効にする。
 
 #include "editor/plugin/Software.h"
+#include "rm_engine/animation/editor/Register.h"
+#include "rm_engine/animation/runtime/Id.h"
 #include "rm_engine/animation3d/editor/Register.h"
 #include "rm_engine/animation3d/runtime/Id.h"
 #include "rm_engine/audio/editor/Preview.h"
@@ -18,6 +20,7 @@
 #include "rm_engine/game_x_particles/editor/Connector.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
+#include "rm_engine/animation_x_physics/runtime/Id.h"
 #include "rm_engine/weather/editor/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
 #include "rm_engine/weather_x_physics/runtime/Id.h"
@@ -32,7 +35,32 @@
 #include "rm_engine/game_x_animation/editor/Connector.h"
 #include "rm_engine/game_x_animation/runtime/Id.h"
 #include "rm_engine/game_x_2d/editor/Connector.h"
+#include "rm_engine/game_x_animation2d/editor/Connector.h"
+#include "rm_engine/game_x_animation_tab/editor/Register.h"
+#include "rm_engine/game_x_animation_tab/runtime/Id.h"
+#include "rm_engine/game_x_animation2d/runtime/Id.h"
+#include "rm_engine/game_x_navigation/editor/Connector.h"
+#include "rm_engine/game_x_navigation/runtime/Id.h"
+#include "rm_engine/navigation/runtime/Id.h"
+#include "rm_engine/navigation_x_2d/editor/Register.h"
+#include "rm_engine/navigation_x_2d/runtime/Id.h"
+#include "rm_engine/navigation_x_3d/runtime/Id.h"
+#include "rm_engine/navigation_x_animation/runtime/Id.h"
+#include "rm_engine/navigation_x_physics/runtime/Id.h"
 #include "rm_engine/game_x_2d/runtime/Id.h"
+#include "rm_engine/game_x_terrain/editor/Connector.h"
+#include "rm_engine/game_x_terrain/runtime/Id.h"
+#include "rm_engine/terrain_x_physics/runtime/Id.h"
+#include "rm_engine/terrain_x_navigation/runtime/Id.h"
+#include "rm_engine/climate_x_3d/runtime/Id.h"
+#include "rm_engine/terrain/runtime/Id.h"
+#include "rm_engine/game_x_tilemap/editor/Connector.h"
+#include "rm_engine/game_x_tilemap/runtime/Id.h"
+#include "rm_engine/tilemap/editor/Register.h"
+#include "rm_engine/tilemap/runtime/Id.h"
+#include "rm_engine/tilemap_x_physics/editor/Register.h"
+#include "rm_engine/tilemap_x_navigation/runtime/Id.h"
+#include "rm_engine/tilemap_x_physics/runtime/Id.h"
 #include "rm_engine/physics/editor/Connector.h"
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
@@ -43,6 +71,12 @@
 #include "rm_engine/space3d/editor/Thumbnail.h"
 #include "rm_engine/space3d/runtime/Id.h"
 #include "rm_engine/theme_colors/runtime/Id.h"
+#include "rm_engine/theme_explore/editor/Explore.h"
+#include "rm_engine/theme_explore/runtime/Id.h"
+#include "rm_engine/theme_gaming/editor/Gaming.h"
+#include "rm_engine/theme_gaming/runtime/Id.h"
+#include "rm_engine/theme_mycolor/editor/MyColor.h"
+#include "rm_engine/theme_mycolor/runtime/Id.h"
 #include "rm_engine/theme_paper/runtime/Id.h"
 #include "rm_engine/theme_seasons/editor/Seasons.h"
 #include "rm_engine/theme_seasons/runtime/Id.h"
@@ -60,18 +94,40 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {weather_x_physics::kPluginId, nullptr},
         {climate::kPluginId, &climate::RegisterEditor},
         {weather_x_climate::kPluginId, &weather_x_climate::RegisterEditor},
+        {climate_x_3d::kPluginId, nullptr},  // 気候の地図の点の地面の高さ (ゲーム制作 × 3D の ground に聞く。ランタイムだけ)
         {space3d::kPluginId, &space3d::RegisterEditor},
+        {animation::kPluginId, &animation::RegisterEditor},  // 状態とルール (.rmanim) とその計算 (3D も 2D も知らない)
         {animation3d::kPluginId, &animation3d::RegisterEditor},  // 姿勢の計算 (ランタイム) と、モデルのクリップの帯 (エディター)
         {game_x_3d::kPluginId, &game_x_3d::RegisterEditor},
+        {game_x_animation_tab::kPluginId, &game_x_animation_tab::RegisterEditor},  // アニメーション タブ (3D・2D が答える)
         {game_x_animation::kPluginId, &game_x_animation::RegisterEditor},
+        {animation_x_physics::kPluginId, nullptr},  // ルートモーションを物理のキャラクターの速さに (ランタイムだけ)
         {space2d::kPluginId, nullptr},
         {game_x_2d::kPluginId, &game_x_2d::RegisterEditor},
+        {game_x_animation2d::kPluginId, &game_x_animation2d::RegisterEditor},
+        {terrain::kPluginId, nullptr},  // 地形のデータと計算 (高さ・区画のメッシュ・焼いた形。ゲーム制作を知らない)
+        {game_x_terrain::kPluginId, &game_x_terrain::RegisterEditor},
+        {terrain_x_physics::kPluginId, nullptr},  // 地形の区画を物理の高さの格子に (ランタイムだけ)
+        {terrain_x_navigation::kPluginId, nullptr},  // 地形の三角形と木の幹をナビの焼く物に (ランタイムだけ)
+        {tilemap::kPluginId, &tilemap::RegisterEditor},  // タイルセット (.rmtileset) と純粋な計算 (ゲーム制作を知らない)
+        {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterEditor},
+        {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線
         {physics::kPluginId, &physics::RegisterEditor},
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
+        {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
+        {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},
+        {navigation_x_3d::kPluginId, nullptr},
+        {navigation_x_physics::kPluginId, nullptr},
+        {navigation_x_animation::kPluginId, nullptr},
+        {navigation_x_2d::kPluginId, &navigation_x_2d::RegisterEditor},
+        {tilemap_x_navigation::kPluginId, nullptr},
         {theme_colors::kPluginId, nullptr},  // テーマのファイルだけ (themes/*.json)
         {theme_paper::kPluginId, nullptr},
         {theme_seasons::kPluginId, &theme_seasons::RegisterEditor},
+        {theme_explore::kPluginId, &theme_explore::RegisterEditor},  // 宇宙・深海・火山 (テーマのファイルと絵)
+        {theme_gaming::kPluginId, &theme_gaming::RegisterEditor},
+        {theme_mycolor::kPluginId, &theme_mycolor::RegisterEditor},  // 自分で色を決めるテーマ (色の設定の画面も)
     };
     return kPlugins;
 }

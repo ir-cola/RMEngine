@@ -1,6 +1,7 @@
 #include "rm_engine/game_x_3d/editor/SceneView3D.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/asset/ImportSettings.h"
 #include "core/reflect/Data.h"
@@ -14,6 +15,7 @@
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_x_3d/editor/SceneOverlay.h"
+#include "rm_engine/game_x_3d/editor/SceneTool.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
@@ -23,6 +25,7 @@
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/game_x_3d/runtime/SkyPaint.h"
 #include "rm_engine/game_x_3d/runtime/WorldDraw.h"
+#include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 #include "rm_engine/space3d/editor/Gizmo.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
@@ -71,6 +74,7 @@ constexpr int kGridHalf = 20;      // 格子は -20 から 20 まで (1 本ご�
 // (2026-11-25: 左上に浮かんでいた 28 の高さのボタンをこの帯に移し、小さくした)
 // (2026-11-25: 一度 28 / 22 / 6 と 30 / 3 まで小さくしたが小さすぎたので、前 (28 / 44 / 4) との中ほどに)
 constexpr float kStripH = 31.f, kStripItemH = 25.f, kStripGap = 7.f;
+constexpr float kTurnButtonW = 64.f;  // 2D の向きの箱の、90 度回すボタンの幅
 constexpr float kToolSquare = 37.f, kToolGap = 4.f;   // 左の縦の列の正方形のボタン (最初は 44 / 4、小さすぎた 30 / 3)
 constexpr float kSnapBoxW = 260.f, kSnapRowH = 30.f;  // グリッドの箱 (グリッド配置 の横)
 constexpr double kModelCheckSeconds = 1.0;    // モデルのファイルを調べ直す間隔 (ディスクで変わったか)
@@ -130,6 +134,8 @@ struct Picture {
     std::optional<double> drawnAt;
     std::vector<space3d::ExtraDraw> extras;
     game_x_3d::SkyPainter sky;  // この絵が描くシーンの 空
+    std::optional<space3d::PostSettings> post;  // この絵の仕上げ (RenderFrame::post が指す)
+    game_x_3d::LutReader lut;                   // 仕上げの色の表 (.cube)
     // 骨のあるモデルの姿勢を決めるもの (MeshPose.h: アニメーター)。最初のフレームで作る。
     std::vector<std::unique_ptr<MeshPoser>> posers;
     bool posersMade = false;
@@ -190,15 +196,6 @@ struct Edited {
     std::function<reflect::EditTarget()> resolve;
 };
 
-const char* FieldOf(gizmo::Tool t) {
-    switch (t) {
-        case gizmo::Tool::Move: return "position";
-        case gizmo::Tool::Rotate: return "rotation";
-        case gizmo::Tool::Scale: return "scale";
-    }
-    return "position";
-}
-
 std::optional<size_t> FieldIndex(const char* name) {
     const auto fields = reflect::TypeOf<Transform>().fields;
     for (size_t i = 0; i < fields.size(); ++i) {
@@ -232,8 +229,11 @@ public:
         skySeconds_ = host.playing ? skySeconds_ + std::clamp(c.Time() - now_, 0.0, 0.1) * std::max(host.timeScale, 0.f) : 0.0;
         now_ = c.Time();
         if (!looksMade_) MakeLooks(host);
-        Place(host);
-        ForgetUnusedModels();
+        {
+            RM_PROFILE("物を並べる (シーンから)", profile::Category::Draw);
+            Place(host);
+            ForgetUnusedModels();
+        }
         // 他のスレッドで読み込み中のモデル (と画像) が届くまで描き直す。
         if (loader_.Pending() > 0 || textures_.Waiting(now_) > 0) c.RequestAnimation();
         if (host.overhead) {  // 真上から見た地図 (気候のタブ): 絵だけ。入力は持ち主のもの
@@ -249,16 +249,30 @@ public:
         const std::optional<BarLayout> bar = Bar(r);
         if (!bar) snapOpen_ = false;
         previewAt_ = PreviewRect(r, host);  // プレビューへのクリックはシーンに届かない
+        turnAt_ = TurnBox(c, r);            // 2D の向きの箱も
         OverlayAreas(r, host);              // ほかのプラグインの操作 (アニメーターのプレビュー) も
+        SyncTool(host);                     // ほかのプラグインの道具 (地形の筆: SceneTool.h)
         if (HandleInput(c, r, host, bar)) Place(host);  // このフレームにギズモのドラッグで物が動いた
-        Build(host, false);
+        {
+            RM_PROFILE("描く物を組む", profile::Category::Draw);
+            Build(host, false);
+        }
         Show(c, r, host, main_, SceneFrame(r));
-        DrawMarks(c, r, host);
-        DrawGizmo(c, r, host);
+        {
+            RM_PROFILE("印とギズモ", profile::Category::Draw);
+            DrawMarks(c, r, host);
+            DrawGizmo(c, r, host);
+        }
         previewAt_ = PreviewRect(r, host);
         if (previewAt_) DrawPreview(c, *previewAt_, host);
+        if (turnAt_) DrawTurnBox(c, *turnAt_);
         OverlayAreas(r, host);
         for (const auto& [o, at] : overlays_) o->draw(c, at, host);
+        if (tool_ && !toolHint_.empty()) {  // 道具の説明 (左の列の右)
+            c.P().PushClip(r);
+            w::DrawMapReadout(c, r.x + 7 + (bar ? kToolSquare + 8 : 0), r.y + 7, toolHint_);
+            c.P().PopClip();
+        }
         if (bar) DrawBar(c, *bar);
         if (bar && snapOpen_) DrawSnapBox(c, SnapBox(r, *bar));
     }
@@ -269,11 +283,10 @@ public:
         reflect::Warnings warnings;
         if (s.IsObject()) reflect::Load(state_, s, &unknowns_, &warnings);
         for (const auto& w : warnings) log::Warn("シーンビューの見え方: {}", w);
-        // 3D のカメラは遠近法、2D のカメラは正面からの平行投影 (ファイルに何が書かれていても)。
+        // 3D のカメラは遠近法、2D のカメラは平行投影 (ファイルに何が書かれていても)。2D の向き (正面・横・上・回した
+        // 向き) は覚えている (2026-12-03 から。前は正面だけ)。
         state_.camera.orthographic = false;
         state_.flatCamera.orthographic = true;
-        state_.flatCamera.yaw = 0;
-        state_.flatCamera.pitch = 0;
     }
     json::Value SaveState() const override { return reflect::Save(state_, &unknowns_); }
 
@@ -298,6 +311,7 @@ private:
         textures_.Clear();
         main_ = Picture{};
         preview_ = Picture{};
+        worldMeshSet_.Reset();
     }
 
     static bool Start(Picture& pic, game_production::SceneViewHost& host) {
@@ -331,10 +345,10 @@ private:
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
         for (const auto& t : scene.TreeOrder()) {
             const auto& e = *t.entity;
-            // 環境光: 最初に動くものが決める (そのエンティティに位置は要らない)。
+            // 環境光: 最初に動くものが決める (そのエンティティに位置は要らない。書き出したゲームと同じ TakeAmbient)。
             const game_production::Component* ac = e.FindComponent(ambientType_);
             const bool hasAmbient = ac && ac->Known();
-            if (hasAmbient && t.activeInHierarchy && !ambient_) ambient_ = ToRenderAmbient(*static_cast<const AmbientLight*>(ac->value.Get()));
+            TakeAmbient(t, ambient_);
             const auto it = world.find(e.data.parent);
             const Mat4 parent = it != world.end() ? it->second : Mat4{};
             const game_production::Component* comp = e.FindComponent(transformType_);
@@ -585,8 +599,86 @@ private:
         }
     }
 
+    // ほかのプラグインの道具 (SceneTool.h): 最初に作り、今使うもの (Active) を決める。使えなくなった道具を押している
+    // 途中なら元に戻す。左の列のボタンで道具をやめる (leaveTool_)。
+    void SyncTool(game_production::SceneViewHost& host) {
+        if (!toolsMade_) {
+            toolsMade_ = true;
+            for (const auto& t : host.host.Registry().Contributions<SceneToolInfo>(kSceneToolPoint)) {
+                if (!t.item->create) continue;
+                if (auto made = t.item->create()) tools_.push_back(std::move(made));
+            }
+        }
+        SceneTool* now = nullptr;
+        if (!host.playing && !host.game && !host.overhead) {
+            for (const auto& t : tools_) {
+                if (t->Active(host)) {
+                    now = t.get();
+                    break;
+                }
+            }
+        }
+        if (now && leaveTool_) {
+            now->Leave(host);
+            now = nullptr;
+        }
+        leaveTool_ = false;
+        if (tool_ && tool_ != now) {
+            tool_->Cancel(host);
+            if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
+        }
+        tool_ = now;
+        toolLines_.clear();
+        if (!tool_) toolHint_.clear();
+    }
+
+    // マウスの下の光線 (ワールド)。
+    std::optional<space3d::Ray> MouseRay(const Rect& r, float x, float y) const {
+        const auto inv = space3d::Inverse(ViewProjection(r));
+        if (!inv) return std::nullopt;
+        return space3d::ScreenRay(*inv, (x - r.x) / r.w * 2.f - 1.f, 1.f - (y - r.y) / r.h * 2.f);
+    }
+
+    // 道具にこのフレームの入力を渡し、筆の輪と説明をもらう。道具が自分でやめたら (Esc) 外す。
+    void ToolInput(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, bool hovered, bool pressed, bool released, float dt) {
+        if (!tool_) return;
+        const ui::Input& in = c.In();
+        SceneToolFrame tf{c, r, host, MouseRay(r, in.mouseX, in.mouseY), [this](int id) -> const Mat4* {
+                              const Placed* p = FindPlaced(id);
+                              return p && p->active ? &p->world : nullptr;
+                          }};
+        tf.hovered = hovered;
+        tf.pressed = pressed;
+        tf.held = drag_ == Drag::Tool;
+        tf.released = released;
+        tf.escape = c.Focused() == 0 && c.KeyPressed(ui::Key::Escape) && (hovered || drag_ == Drag::Tool);
+        tf.shift = in.shift;
+        tf.ctrl = in.ctrl;
+        tf.dt = dt;
+        tool_->Input(tf);
+        if (!tool_->Active(host)) {  // (Esc でやめた)
+            tool_ = nullptr;
+            toolHint_.clear();
+            if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
+            return;
+        }
+        tool_->Lines(tf, toolLines_);
+        toolHint_ = tool_->Hint(host);
+    }
+
+    // 道具をやめる (左の列のボタン・Q / W / E / R)。
+    void LeaveTool(game_production::SceneViewHost& host) {
+        if (!tool_) return;
+        tool_->Leave(host);
+        tool_ = nullptr;
+        toolLines_.clear();
+        toolHint_.clear();
+        if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
+    }
+
     bool OverBar(const Rect& r, const std::optional<BarLayout>& bar, float x, float y) const {
         if (previewAt_ && previewAt_->Inset(-4, -24, -4, -4).Contains(x, y)) return true;  // カメラプレビュー
+        if (turnAt_ && turnAt_->Contains(x, y)) return true;                                // 2D の向きの箱
         for (const auto& [o, at] : overlays_) {
             if (at.Contains(x, y)) return true;
         }
@@ -619,8 +711,9 @@ private:
         bool changed = false;
 
         const std::optional<gizmo::Screen> screen = gizmo::MakeScreen(ViewProjection(r), r.x, r.y, r.w, r.h);
-        // Play ではシーンは遊ぶ側のコピー: 見せるだけで編集しない (ギズモなし)。
-        const std::optional<gizmo::Frame> frame = host.playing ? std::nullopt : GizmoFrame(r, host);
+        // Play ではシーンは遊ぶ側のコピー: 見せるだけで編集しない (ギズモなし)。道具 (地形の筆) の間もギズモなし。
+        const std::optional<gizmo::Frame> frame = host.playing || tool_ ? std::nullopt : GizmoFrame(r, host);
+        bool toolPressed = false, toolReleased = false;
         // マウスの下のハンドル (黄色)。ほかに何も起きていないとき。
         if (drag_ == Drag::None) {
             hot_ = hovered && !in.alt && frame && screen
@@ -631,7 +724,7 @@ private:
         }
 
         // ドラッグを始める (ビューの中だけ)。ボタンを離すまで、外に出ても続く。
-        // 2D (平行投影の正面): 回さない - 右ドラッグと Alt + 左ドラッグもずらす。
+        // 2D (平行投影): 右ドラッグはずらす。Alt + 左ドラッグは回す (3D と同じ。右上の向きの箱で正面・横・上へ戻せる)。
         if (drag_ == Drag::None && hovered) {
             dragButton_ = 0;
             if (c.MousePressed(ui::Mouse::Right)) {
@@ -641,7 +734,10 @@ private:
                 drag_ = Drag::Pan;
                 dragButton_ = 2;
             } else if (c.MousePressed() && in.alt) {
-                drag_ = state_.flat ? Drag::Pan : Drag::Orbit;
+                drag_ = Drag::Orbit;
+            } else if (c.MousePressed() && tool_) {  // 左ボタンは道具のもの (選ばない・ギズモなし)
+                drag_ = Drag::Tool;
+                toolPressed = true;
             } else if (c.MousePressed() && hot_ != gizmo::Handle::None && BeginGizmo(host, *frame, *screen, mouse)) {
                 drag_ = Drag::Gizmo;
             } else if (c.MousePressed()) {
@@ -656,10 +752,17 @@ private:
                 AbandonGizmo();
                 drag_ = Drag::Cancelled;
             }
+            // ボタンを押したまま Play を始めた (Ctrl+P): ドラッグは編集のシーンを書き続けるので、元に戻して
+            // やめる (Play 中は編集しない - 2026-12-04)。
+            if (drag_ == Drag::Gizmo && host.playing) {
+                CancelGizmo();
+                drag_ = Drag::Cancelled;
+            }
             const bool held = in.down[dragButton_];
             if (!held) {
                 if (drag_ == Drag::Click && std::hypot(in.mouseX - pressX_, in.mouseY - pressY_) < kClickSlop) Pick(r, host);
                 if (drag_ == Drag::Gizmo) EndGizmo(host);
+                if (drag_ == Drag::Tool) toolReleased = true;
                 drag_ = Drag::None;
             } else if (drag_ == Drag::Look) {
                 space3d::Look(Cam(), -dx * kLookDegreesPerDip, dy * kLookDegreesPerDip);
@@ -687,11 +790,14 @@ private:
         // 回す / 動かすのは画面の端で止まらない: カーソルは隠れ、ドラッグを始めた所に留まり
         // (最初のフレームから)、ボタンを離すとそこへ戻る。
         if (drag_ == Drag::Look || drag_ == Drag::Pan || drag_ == Drag::Orbit) c.LockMouse();
+        ToolInput(c, r, host, hovered, toolPressed, toolReleased, dt);
         // ホイール: 3D は近づく / 遠ざかる。2D は見える大きさを変え、マウスの下の点はそこに残る。
         if (hovered && in.wheel != 0.f) {
             space3d::ZoomAt(Cam(), in.wheel, (in.mouseX - r.x) / r.w * 2.f - 1.f, 1.f - (in.mouseY - r.y) / r.h * 2.f, r.w / r.h);
         }
-        if (hovered && c.Focused() == 0 && drag_ != Drag::Look && drag_ != Drag::Gizmo) {
+        if (hovered && c.Focused() == 0 && drag_ != Drag::Look && drag_ != Drag::Gizmo && drag_ != Drag::Tool) {
+            // (道具の間: 選択・移動・回転・拡縮のキーは道具をやめる)
+            if (c.KeyPressed(ui::Key::Q) || c.KeyPressed(ui::Key::W) || c.KeyPressed(ui::Key::E) || c.KeyPressed(ui::Key::R)) LeaveTool(host);
             if (c.KeyPressed(ui::Key::F)) FrameSelection(host);
             if (c.KeyPressed(ui::Key::Q)) state_.selecting = true;
             if (c.KeyPressed(ui::Key::W)) PickTool(gizmo::Tool::Move);
@@ -798,11 +904,14 @@ private:
 
     // 編集 = Undo の 1 つ = 未保存 (憲法 7): 何を動かしても、ドラッグ全体で 1 つ。
     void EndGizmo(game_production::SceneViewHost& host) {
-        const auto index = FieldIndex(FieldOf(dragTool_));
         const char* label = dragTool_ == gizmo::Tool::Move ? "移動" : dragTool_ == gizmo::Tool::Rotate ? "回転" : "拡大縮小";
         auto group = std::make_unique<CommandGroup>(label);
-        if (index) {
-            const reflect::TypeDesc& type = reflect::TypeOf<Transform>();
+        const reflect::TypeDesc& type = reflect::TypeOf<Transform>();
+        // 道具の項目だけではない: 「中心」のまわりに回す / 拡大縮小すると位置も変わる (gizmo::Apply)。変わった項目を
+        // 全部積む (回転だけを積んでいて、元に戻しても位置が戻らなかった - 2026-12-04)。
+        for (const char* name : {"position", "rotation", "scale"}) {
+            const auto index = FieldIndex(name);
+            if (!index) continue;
             const reflect::FieldDesc& field = type.fields[*index];
             for (const Edited& e : edited_) {
                 const reflect::EditTarget t = e.resolve();
@@ -906,14 +1015,20 @@ private:
             lines_.push_back({a, col});
             lines_.push_back({b, col});
         };
-        // 床 (y = 0) の格子と、真ん中を通る軸。2D (正面から) は、カメラの方を向く XY の面 (z = 0) の格子。
+        // 床 (y = 0) の格子と、真ん中を通る軸。2D は見ている向きに一番向かい合う面: 正面 (Z を見る) は XY の面 (z = 0)、
+        // 横 (X を見る) は YZ の面 (x = 0)、上から (Y を見る) は床。
         const float h = static_cast<float>(kGridHalf);
+        const Vec3 look = state_.flatCamera.Forward();
+        const int facing = !state_.flat ? 1 : std::fabs(look.y) >= std::max(std::fabs(look.x), std::fabs(look.z)) ? 1 : std::fabs(look.x) > std::fabs(look.z) ? 0 : 2;
         for (int i = -kGridHalf; i <= kGridHalf && !gameLook; ++i) {
             const float v = static_cast<float>(i);
             const ui::Color minor = i % 10 == 0 ? theme::SceneGridMajor() : theme::SceneGrid();
-            if (state_.flat) {
+            if (state_.flat && facing == 2) {
                 line({v, -h, 0}, {v, h, 0}, i == 0 ? theme::AxisY() : minor);  // Y に沿って (線 x = 0 が Y 軸)
                 line({-h, v, 0}, {h, v, 0}, i == 0 ? theme::AxisX() : minor);  // X に沿って
+            } else if (state_.flat && facing == 0) {
+                line({0, -h, v}, {0, h, v}, i == 0 ? theme::AxisY() : minor);  // Y に沿って (線 z = 0 が Y 軸)
+                line({0, v, -h}, {0, v, h}, i == 0 ? theme::AxisZ() : minor);  // Z に沿って
             } else {
                 line({v, 0, -h}, {v, 0, h}, i == 0 ? theme::AxisZ() : minor);  // Z に沿って (線 x = 0 が Z 軸)
                 line({-h, 0, v}, {h, 0, v}, i == 0 ? theme::AxisX() : minor);  // X に沿って
@@ -933,13 +1048,15 @@ private:
         if (!gameLook) {
             sceneLines_.Clear();
             for (const auto& l : host.host.Registry().Contributions<game_production::SceneLinesInfo>(game_production::kSceneLinesPoint)) {
-                l.item->lines(host.scene, host.selection, state_.allShapes, sceneLines_);
+                if (l.item->lines) l.item->lines(host.scene, host.selection, state_.allShapes, sceneLines_);
+                if (l.item->hostLines) l.item->hostLines(host.host, host.scene, host.selection, state_.allShapes, sceneLines_);
             }
             for (const game_production::DebugLine& l : sceneLines_.Lines()) {
                 if (l.space != game_production::DebugSpace::Space3D) continue;
                 debugLines_.push_back({l.a, l.color});
                 debugLines_.push_back({l.b, l.color});
             }
+            debugLines_.insert(debugLines_.end(), toolLines_.begin(), toolLines_.end());  // 道具の線 (地形の筆の輪)
         }
 
         NoteMotion();
@@ -951,8 +1068,11 @@ private:
             if (!gameLook && p.light) LightLines(p, selected);
             if (p.marker) continue;
             if (p.mesh && p.plain) {
-                // 単純な形: 箱の色。
-                const ui::Color col = selected ? theme::SceneObjectSelected() : p.active ? theme::SceneObject() : theme::SceneObjectInactive();
+                // 単純な形: 箱の色 (ゲームビューは書き出したゲームと同じ色: テーマで変わらない)。
+                const ui::Color col = gameLook   ? kPlainShapeColor
+                                      : selected ? theme::SceneObjectSelected()
+                                      : p.active ? theme::SceneObject()
+                                                 : theme::SceneObjectInactive();
                 meshes_.push_back({p.mesh, p.world, col, p.castShadow, {}, {0, 0, 0, 0}, Moving(p.id)});
                 meshOwners_.push_back({p.id, nullptr});
             } else if (p.mesh) {
@@ -962,7 +1082,10 @@ private:
                                    selected ? glow : glow.Alpha(0), Moving(p.id)});
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
-                const ui::Color col = selected ? theme::SceneObjectSelected() : p.active ? theme::SceneObject() : theme::SceneObjectInactive();
+                const ui::Color col = gameLook   ? kPlainShapeColor
+                                      : selected ? theme::SceneObjectSelected()
+                                      : p.active ? theme::SceneObject()
+                                                 : theme::SceneObjectInactive();
                 boxes_.push_back({p.world, col, p.castShadow, Moving(p.id)});
             }
             if (selected) Outline(p.world, p.min, p.max, theme::Accent);
@@ -998,13 +1121,14 @@ private:
         f.projection = ProjectionOf(*cam.camera, host.aspect);
         f.clear = BackgroundOf(*cam.camera, host.background);
         f.shadows = true;  // 光が決める (影を落とす)
-        f.shadowColor = theme::SceneShadow();
+        // 影の濃さは RenderFrame の既定のまま (書き出したゲームと同じ。テーマの色にしない)。
         return f;
     }
 
     // Build が作ったものを `pic` に描き、r に見せる (このウィンドウのピクセルで: 高 DPI の画面でも
     // くっきり)。
-    void Show(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame f) {
+    // camera: シーンのカメラ越しの絵ならそのカメラ (仕上げを上書きしているか見る)。null: シーンビュー自身のカメラ。
+    void Show(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame f, const Camera* camera = nullptr) {
         ID2D1DeviceContext* dc = c.P().DC();
         float dpiX = 96, dpiY = 96;
         dc->GetDpi(&dpiX, &dpiY);
@@ -1016,6 +1140,13 @@ private:
         f.boxes = boxes_;
         f.meshes = meshes_;
         f.ambient = ambient_.value_or(space3d::Ambient{});
+        // エンティティの部品でないメッシュ (地形: WorldMeshes.h)。ゲームの見え方の絵は、マテリアルの無い物をゲームと同じ色で。
+        {
+            RM_PROFILE("ほかのプラグインのメッシュ", profile::Category::Draw);
+            if (PrepareWorldMeshes(host, host.game || &pic != &main_ || overhead_, f.view, f.projection, static_cast<float>(f.height))) {
+                c.RequestAnimation();  // (作り残した区画)
+            }
+        }
         // シーンの 空 は何よりも後ろ (シーンビュー自身のカメラ: 空 がオンのとき)。それに従う光も
         // 同じ - シーンビューでもゲームでも同じになる。
         frameLights_ = lights_;
@@ -1023,7 +1154,10 @@ private:
         const game_x_3d::Sky* sky = overhead_ ? nullptr : host.scene.Setting<game_x_3d::Sky>();
         const bool ownCamera = &pic == &main_ && !host.game;
         if (sky && sky->kind != game_x_3d::SkyKind::None) {
-            skyLook_ = game_x_3d::LookOf(*sky, skySeconds_, game_x_3d::SkyWeatherOf(&host.host.Registry(), host.scene, skySeconds_));
+            RM_PROFILE("空の準備", profile::Category::Draw);
+            Vec3 eye{0, 0, 0};  // (場所ごとの雲の地図はカメラのまわり)
+            if (const auto toWorld = space3d::Inverse(f.view)) eye = space3d::TransformPoint(*toWorld, {0, 0, 0});
+            skyLook_ = game_x_3d::LookOf(*sky, skySeconds_, game_x_3d::SkyWeatherOf(&host.host.Registry(), host.scene, skySeconds_, eye));
             const game_x_3d::SkyLook& look = skyLook_;
             if (!ownCamera || state_.sky) {
                 game_x_3d::SkyPainter::Sources sources;
@@ -1040,15 +1174,32 @@ private:
             game_x_3d::FollowSky(look, frameLights_, f.ambient);
         }
         f.lights = frameLights_;
+        // 仕上げ (トーンマップ・露出): シーンビュー自身のカメラはシーンのもの (上の帯の「仕上げ」で切れる)、カメラ越しの絵は
+        // そのカメラが上書きしていればカメラのもの (書き出したゲームと同じ FinishOf)。真上から見た地図は仕上げなし。
+        {
+            const game_x_3d::Finish* finish = nullptr;
+            if (!overhead_ && (!ownCamera || state_.post)) finish = game_x_3d::FinishOf(ownCamera ? nullptr : camera, host.scene);
+            pic.post = finish ? game_x_3d::PostSettingsOf(*finish) : std::nullopt;
+            if (pic.post) {
+                game_x_3d::LutReader::Sources sources;
+                sources.text = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); };
+                sources.name = [&host](const AssetRef& ref) { return PathToUtf8(host.host.AssetFile(ref).filename().wstring()); };
+                sources.now = now_;
+                pic.post->lut = pic.lut.Read(finish->color.lut, sources);
+            }
+            f.post = pic.post ? &*pic.post : nullptr;
+        }
         // この絵の時間: 前に描いたときからの秒数 (Play 中はゲームの時間の速さを掛ける)。他のプラグインの絵と
         // 骨の姿勢は、その分だけ進む。
         const float dt = (pic.drawnAt ? static_cast<float>(std::clamp(now_ - *pic.drawnAt, 0.0, 0.1)) : 0.f) * (host.playing ? host.timeScale : 1.f);
         pic.drawnAt = now_;
+        f.dt = dt;  // (自動露出が慣れる)
         const char* pictureName = host.game ? "game" : &pic == &main_ ? "scene" : "preview";
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
         if (overhead_) {
             pic.extras.clear();
         } else {
+            RM_PROFILE("ほかのプラグインの絵の準備", profile::Category::Draw);
             PrepareExtras(c, host, pic, f, sky && sky->kind != game_x_3d::SkyKind::None ? &skyLook_ : nullptr, !ownCamera || state_.sky, dt, pictureName);
         }
         f.extras = pic.extras;
@@ -1058,12 +1209,22 @@ private:
             pic.posers = MakePosers(&host.host.Registry());
         }
         const MeshPoseFrame pf{host.scene, dt, host.playing, host.selection, skySeconds_, pictureName, &host.host.Registry()};
-        if (ApplyPoses(pic.posers, pf, meshOwners_, meshes_)) c.RequestAnimation();
+        {
+            RM_PROFILE("骨の姿勢", profile::Category::Draw);
+            if (ApplyPoses(pic.posers, pf, meshOwners_, meshes_)) c.RequestAnimation();
+        }
+        meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: meshOwners_ より後ろ)
         f.meshes = meshes_;
+        f.bundles = worldBundles_;
+        f.patches = worldPatches_;
 
         // Direct2D のここまでの描画をまず GPU に送り、そのあと Direct3D が自分の絵に描く。
-        dc->Flush();
+        {
+            RM_PROFILE("2D の描画を GPU へ送る (Flush)", profile::Category::Draw);
+            dc->Flush();
+        }
         ID3D11Texture2D* picture = pic.renderer.Render(host.host.Graphics().D3DContext(), f);
+        ReportSeen(pic.posers, meshOwners_, pic.renderer.MeshScreenSizes());  // (遠い物の姿勢を間引く)
         if (game_production::ViewReportsWanted() && !overhead_ && (host.game || &pic == &main_)) ReportDrawing(host, pic, f);
         if (!picture) return;
         if (picture != pic.texture || dc != pic.dc || !pic.bitmap) {
@@ -1077,6 +1238,40 @@ private:
             pic.dc = dc;
         }
         c.P().Image(pic.bitmap.Get(), r);
+    }
+
+    // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。
+    // GPU に上げる先はシーンビューのレンダラー (プレビューの絵とも共有する: モデルと同じ)。マテリアルはメッシュの部品の欄と同じ読み方。
+    // やり残しがある (地形の区画のメッシュを作りきれなかった: 次のフレームも描く) とき true。
+    bool PrepareWorldMeshes(game_production::SceneViewHost& host, bool gameLook, const Mat4& view, const Mat4& projection, float viewHeight) {
+        WorldMeshesFrame mf{
+            .scene = host.scene,
+            .renderer = main_.renderer,
+            .world = [this](int id) -> const Mat4* {
+                const Placed* p = FindPlaced(id);
+                return p && p->active ? &p->world : nullptr;
+            },
+            .asset = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); },
+            .name = [&host](const AssetRef& ref) { return PathToUtf8(host.host.AssetFile(ref).filename().wstring()); },
+            .material = [this, &host](const AssetRef& ref) { return MaterialOf(ref, host); },
+            .model = [this, &host](const AssetRef& ref) -> std::optional<WorldModel> {
+                bool loading = false;
+                ModelEntry* m = Model(ref, host, loading);
+                if (!m || !m->gpu) return std::nullopt;
+                const auto materials = m->paint.Materials(main_.renderer, textures_, now_);
+                return WorldModel{m->gpu, {materials.begin(), materials.end()}};
+            },
+            .plain = gameLook ? kPlainShapeColor : theme::SceneObject(),
+            .now = now_,
+            .seconds = skySeconds_,
+            .view = view,
+            .projection = projection,
+            .viewHeight = viewHeight,
+            .registry = &host.host.Registry(),
+            .assetFile = [&host](const AssetRef& ref) { return host.host.AssetFile(ref); },
+        };
+        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_, worldPatches_);
+        return worldMeshSet_.Pending();
     }
 
     // デバッグ ▸ 描画とカメラ: 最後の Render が描いたものと、カメラの位置。
@@ -1135,6 +1330,7 @@ private:
             return p && p->active ? p->mesh : nullptr;
         };
         wf.shape = [&pic](space3d::Shape s) { return pic.renderer.ShapeOf(s); };
+        wf.worldMeshes = worldMeshes_;
         // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
         for (const auto& d : pic.drawers) {
             FrameAdditions add;
@@ -1187,7 +1383,7 @@ private:
             return;
         }
         Build(host, true);
-        Show(c, Fit(r, host.aspect), host, main_, CameraFrame(*cam, host));
+        Show(c, Fit(r, host.aspect), host, main_, CameraFrame(*cam, host), &*cam->camera);
     }
 
     // --- 真上から見た地図 (SceneViewHost::overhead) -----------------------------------------
@@ -1205,9 +1401,29 @@ private:
             top = std::max(top, b.max.y);
             bottom = std::min(bottom, b.min.y);
         }
+        Build(host, true);
+        {
+            // (地形の高さも、深度と影の地図の範囲に入れる。遠くを粗くする段は平行投影なら場所によらないので、下で描くときと
+            //  同じ段を選ぶよう、同じ横と縦の幅と絵のピクセル数を渡す: Show と同じ DPI)
+            float dpiX = 96, dpiY = 96;
+            c.P().DC()->GetDpi(&dpiX, &dpiY);
+            const float pixels = std::max(1.f, std::round(r.h * dpiX / 96.f));
+            if (PrepareWorldMeshes(host, true, {}, space3d::Orthographic(-halfW, halfW, -halfH, halfH, 0.5f, 1.f), pixels)) c.RequestAnimation();
+        }
+        for (const space3d::MeshDraw& m : worldMeshes_) {
+            const space3d::Bounds b = space3d::WorldBounds(m.world, m.mesh->min, m.mesh->max);
+            if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;
+            top = std::max(top, b.max.y);
+            bottom = std::min(bottom, b.min.y);
+        }
+        for (const space3d::PatchDraw& p : worldPatches_) {  // (CDLOD の地形: 近くの区画のメッシュしか無い)
+            const space3d::Bounds b = space3d::WorldBounds(p.world, p.min, p.max);
+            if (!std::isfinite(b.min.y) || !std::isfinite(b.max.y)) continue;
+            top = std::max(top, b.max.y);
+            bottom = std::min(bottom, b.min.y);
+        }
         const float eyeY = top + 10.f;
         const Vec3 eye{o.center.x, eyeY, o.center.y};
-        Build(host, true);
         space3d::RenderFrame f;
         f.view = space3d::LookAt(eye, {eye.x, eye.y - 1.f, eye.z}, {0, 0, 1});
         f.projection = space3d::Orthographic(-halfW, halfW, -halfH, halfH, 0.5f, eyeY - bottom + 10.f);
@@ -1328,6 +1544,52 @@ private:
     }
 
     // 選んだカメラの絵を、右下に小さく (ゲーム画面の形で)。
+    // --- 2D (平行投影) の向きの箱: 右上。正面・横 (X 軸から)・上から、と 90 度ずつ回す -------------------------
+    static std::array<std::wstring, 3> TurnLabels() { return {Tr(L"正面"), Tr(L"横 (X)"), Tr(L"上")}; }
+    std::optional<Rect> TurnBox(ui::Context& c, const Rect& r) const {
+        if (!state_.flat) return std::nullopt;
+        const auto names = TurnLabels();
+        const std::wstring_view labels[] = {names[0], names[1], names[2]};
+        const float w = std::max(w::SegmentedWidth(c, labels), 2 * kTurnButtonW + 6);
+        if (r.w < w + kToolSquare + 60 || r.h < 2 * kStripH + 40) return std::nullopt;
+        return Rect{r.Right() - w - 10, r.y + 8, w, 2 * kStripItemH + 6};
+    }
+    // 今の向きがどれか (正面 0・横 1・上 2。回して途中なら -1)。
+    int TurnPreset() const {
+        const space3d::OrbitView& v = state_.flatCamera;
+        const float yaw = std::fmod(std::fmod(v.yaw, 360.f) + 360.f, 360.f);
+        auto same = [](float a, float b) { return std::fabs(a - b) < 0.5f; };
+        if (same(v.pitch, 90)) return 2;
+        if (!same(v.pitch, 0)) return -1;
+        if (same(yaw, 0) || same(yaw, 360)) return 0;
+        return same(yaw, 90) || same(yaw, 270) ? 1 : -1;
+    }
+    void DrawTurnBox(ui::Context& c, const Rect& box) {
+        space3d::OrbitView& v = state_.flatCamera;
+        const auto names = TurnLabels();
+        const std::wstring_view labels[] = {names[0], names[1], names[2]};
+        const std::wstring tipText[] = {Tr(L"正面から見る (Z の向きに)"), Tr(L"横から見る (X 軸の向きに)"), Tr(L"上から見下ろす (地図のように)")};
+        const std::wstring_view tips[] = {tipText[0], tipText[1], tipText[2]};
+        const Rect top{box.x, box.y, box.w, kStripItemH};
+        if (const int i = w::Segmented(c, "flat_turn", top, labels, TurnPreset(), tips); i >= 0) {
+            // (上から: 今の回した向きのまま見下ろす。正面・横: 水平に)
+            const float snapped = std::round(v.yaw / 90.f) * 90.f;
+            v.yaw = i == 0 ? 0.f : i == 1 ? 90.f : snapped;
+            v.pitch = i == 2 ? 90.f : 0.f;
+            drag_ = Drag::None;
+        }
+        // 90 度ずつ回す (上からなら地図が回る。正面・横なら回り込む)。
+        const float bw = (box.w - 6) * 0.5f;
+        const Rect left{box.x, top.Bottom() + 6, bw, kStripItemH}, right{left.Right() + 6, left.y, bw, kStripItemH};
+        auto turn = [&](float degrees) {
+            v.yaw = std::round(v.yaw / 90.f) * 90.f + degrees;
+            v.yaw = std::fmod(v.yaw, 360.f);
+            drag_ = Drag::None;
+        };
+        if (w::Button(c, "flat_turn_left", left, Tr(L"⟲ 90°"))) turn(-90.f);
+        if (w::Button(c, "flat_turn_right", right, Tr(L"⟳ 90°"))) turn(90.f);
+    }
+
     std::optional<Rect> PreviewRect(const Rect& r, const game_production::SceneViewHost& host) const {
         const Placed* p = Primary(host);
         if (!p || !p->camera) return std::nullopt;
@@ -1353,7 +1615,7 @@ private:
         c.P().Text({at.x + 2, at.y - 22, at.w - 4, 20}, TrF(L"カメラのプレビュー: {}", Utf8ToWide(e->data.name)), ts);
         if (!Start(preview_, host)) return;
         Build(host, true);
-        Show(c, at, host, preview_, CameraFrame(*p, host));
+        Show(c, at, host, preview_, CameraFrame(*p, host), &*p->camera);
     }
 
     // その物自身の空間にある箱 (単位立方体か、モデルの境界) の 12 本の辺を、置いて描く。
@@ -1371,7 +1633,7 @@ private:
 
     // 絵の上のギズモ。常に手前 (gizmo:: の形から画面に描く: 描いたものがつかめるもの)。
     void DrawGizmo(ui::Context& c, const Rect& r, const game_production::SceneViewHost& host) {
-        if (host.playing) return;  // Play: 編集しない
+        if (host.playing || tool_) return;  // Play: 編集しない。道具 (地形の筆) の間も出さない
         const auto frame = GizmoFrame(r, host);
         const auto screen = gizmo::MakeScreen(ViewProjection(r), r.x, r.y, r.w, r.h);
         if (!frame || !screen) return;
@@ -1481,20 +1743,28 @@ private:
         const auto grid = w::ToolSquare(c, "tool_grid", bar.grid, w::Icon::Grid, state_.snapAlways, Tr(L"グリッド配置 (右クリックで幅)"));
         if (grid.clicked) state_.snapAlways = !state_.snapAlways;
         if (grid.rightClicked) snapOpen_ = !snapOpen_;
-        if (w::ToolSquare(c, "tool_select", bar.select, w::Icon::Cursor, state_.selecting, Tr(L"選択 (Q)")).clicked) state_.selecting = true;
-        if (w::ToolSquare(c, "tool_move", bar.move, w::Icon::Move, !state_.selecting && state_.tool == gizmo::Tool::Move, Tr(L"移動 (W)")).clicked) {
+        // (ほかのプラグインの道具 - 地形の筆 - を使っている間は、どれも押されていない。押すと道具をやめる: 次のフレーム)
+        const bool own = !tool_;
+        if (w::ToolSquare(c, "tool_select", bar.select, w::Icon::Cursor, own && state_.selecting, Tr(L"選択 (Q)")).clicked) {
+            state_.selecting = true;
+            leaveTool_ = true;
+        }
+        if (w::ToolSquare(c, "tool_move", bar.move, w::Icon::Move, own && !state_.selecting && state_.tool == gizmo::Tool::Move, Tr(L"移動 (W)")).clicked) {
             PickTool(gizmo::Tool::Move);
+            leaveTool_ = true;
         }
-        if (w::ToolSquare(c, "tool_rotate", bar.rotate, w::Icon::Rotate, !state_.selecting && state_.tool == gizmo::Tool::Rotate, Tr(L"回転 (E)")).clicked) {
+        if (w::ToolSquare(c, "tool_rotate", bar.rotate, w::Icon::Rotate, own && !state_.selecting && state_.tool == gizmo::Tool::Rotate, Tr(L"回転 (E)")).clicked) {
             PickTool(gizmo::Tool::Rotate);
+            leaveTool_ = true;
         }
-        if (w::ToolSquare(c, "tool_scale", bar.scale, w::Icon::Scale, !state_.selecting && state_.tool == gizmo::Tool::Scale, Tr(L"拡縮 (R)")).clicked) {
+        if (w::ToolSquare(c, "tool_scale", bar.scale, w::Icon::Scale, own && !state_.selecting && state_.tool == gizmo::Tool::Scale, Tr(L"拡縮 (R)")).clicked) {
             PickTool(gizmo::Tool::Scale);
+            leaveTool_ = true;
         }
     }
 
     // 絵の上の帯 (`r` の上から取る。ビューが狭いときは 2 行目、3 行目に回る): 3D / 2D (同じシーンを
-    // 遠近法か、正面から平行投影で)、ローカル / ワールド、それぞれ / 中心、影、空、デバッグ、形。
+    // 遠近法か、正面から平行投影で)、ローカル / ワールド、それぞれ / 中心、影、空、仕上げ、デバッグ、形。
     // それぞれの幅は文字に合わせる (英語でも切れない)。
     void DrawStrip(ui::Context& c, Rect& r) {
         const std::wstring d3 = Tr(L"3D"), d2 = Tr(L"2D");
@@ -1511,7 +1781,7 @@ private:
         const std::wstring centerTip = Tr(L"選んだ物全部の真ん中にギズモを出し、そこを中心に回す・大きさを変える (Z で切り替え)");
         const std::array<std::wstring_view, 2> pivots{each, center};
         const std::array<std::wstring_view, 2> pivotTips{eachTip, centerTip};
-        const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), debug = Tr(L"デバッグ");
+        const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), finish = Tr(L"仕上げ"), debug = Tr(L"デバッグ");
         const std::wstring shapesSel = Tr(L"形: 選択"), shapesAll = Tr(L"形: 全部");
         // 並べる: 幅を測り、左から右へ、入らなければ次の行。3D / 2D の後ろは少し広く空ける。
         const float widths[] = {w::SegmentedWidth(c, views),
@@ -1519,6 +1789,7 @@ private:
                                 w::SegmentedWidth(c, pivots),
                                 w::ButtonWidth(c, shadow),
                                 w::ButtonWidth(c, sky),
+                                w::ButtonWidth(c, finish),
                                 w::ButtonWidth(c, debug),
                                 std::max(w::ButtonWidth(c, shapesSel), w::ButtonWidth(c, shapesAll))};
         constexpr size_t kItems = std::size(widths);
@@ -1539,7 +1810,7 @@ private:
         if (const int i = w::Segmented(c, "scene_view_mode", at[0], views, state_.flat ? 1 : 0, viewTips); i >= 0 && (i == 1) != state_.flat) {
             state_.flat = i == 1;
             drag_ = Drag::None;  // (始めていたドラッグは、前のカメラのもの)
-            log::Info("シーンビュー: {} で見ます", state_.flat ? "2D (正面からの平行投影)" : "3D (遠近法)");
+            log::Info("シーンビュー: {} で見ます", state_.flat ? "2D (平行投影)" : "3D (遠近法)");
         }
         if (const int i = w::Segmented(c, "gizmo_space", at[1], spaces, static_cast<int>(state_.space), spaceTips); i >= 0) {
             state_.space = static_cast<gizmo::Space>(i);
@@ -1557,16 +1828,21 @@ private:
             state_.sky = !state_.sky;
         }
         if (c.IsHovered(at[4])) w::Tooltip(c, Tr(L"シーンの「空」をこのシーンビューの後ろにも描く (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつも出る。押すと切り替え)"));
+        // 仕上げ: シーンの「仕上げ」(トーンマップ・露出) をこのビューにもかける (ゲームビューは常に)。
+        if (w::Button(c, "scene_finish", at[5], finish, state_.post ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            state_.post = !state_.post;
+        }
+        if (c.IsHovered(at[5])) w::Tooltip(c, Tr(L"シーンの「仕上げ」(トーンマップ・露出) をこのシーンビューにもかける (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつもかかる。押すと切り替え)"));
         // デバッグ: ゲームのスクリプトが動く間に描く線 (rm::Debug) を、このビューに出す。
-        if (w::Button(c, "scene_debug_draw", at[5], debug, state_.debugDraw ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+        if (w::Button(c, "scene_debug_draw", at[6], debug, state_.debugDraw ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.debugDraw = !state_.debugDraw;
         }
-        if (c.IsHovered(at[5])) w::Tooltip(c, Tr(L"Play 中にスクリプトが rm::Debug で描く線を、このシーンビューに出す (押すと切り替え。ゲームビューにはいつも出る)"));
+        if (c.IsHovered(at[6])) w::Tooltip(c, Tr(L"Play 中にスクリプトが rm::Debug で描く線を、このシーンビューに出す (押すと切り替え。ゲームビューにはいつも出る)"));
         // 形: プラグインがシーンの上に見せる線 (物理: コライダー) - 選んだものか、すべてか。
-        if (w::Button(c, "scene_shapes", at[6], state_.allShapes ? shapesAll : shapesSel, w::ButtonKind::Secondary)) {
+        if (w::Button(c, "scene_shapes", at[7], state_.allShapes ? shapesAll : shapesSel, w::ButtonKind::Secondary)) {
             state_.allShapes = !state_.allShapes;
         }
-        if (c.IsHovered(at[6])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
+        if (c.IsHovered(at[7])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
     }
 
     // ギズモの刻み: 1 回に移動・回転・拡大縮小がどれだけ進むか。それと、常にそうかどうか。
@@ -1602,7 +1878,7 @@ private:
         w::Checkbox(c, "snap_always", {box.x + 12, y + 2, box.w - 24, 24}, state_.snapAlways, Tr(L"グリッド配置"));
     }
 
-    enum class Drag { None, Look, Pan, Orbit, Click, Gizmo, Cancelled };
+    enum class Drag { None, Look, Pan, Orbit, Click, Gizmo, Tool, Cancelled };
 
     SceneViewState state_;       // 選んだカメラとギズモ (UserSettings に残す)
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
@@ -1610,8 +1886,15 @@ private:
     Picture main_;     // ビュー
     Picture preview_;  // 選んだカメラの絵 (最初に必要になったときに始める)
     std::optional<Rect> previewAt_;
+    std::optional<Rect> turnAt_;  // 2D の向きの箱 (右上。2D の間だけ)
     std::optional<std::vector<const SceneOverlayInfo*>> overlayInfos_;           // 寄せられた操作 (最初に集める)
     std::vector<std::pair<const SceneOverlayInfo*, Rect>> overlays_;             // ... このフレームに出すものと場所
+    std::vector<std::unique_ptr<SceneTool>> tools_;  // ほかのプラグインの道具 (SceneTool.h。最初に作る)
+    bool toolsMade_ = false;
+    SceneTool* tool_ = nullptr;                    // ... このフレームに使っているもの (null: ギズモと選択)
+    std::vector<space3d::LineVertex> toolLines_;   // ... が描く線 (筆の輪)
+    std::wstring toolHint_;                        // ... の説明 (左上)
+    bool leaveTool_ = false;                       // 左の列のボタンで道具をやめる (次の SyncTool)
     std::string transformType_, meshType_, cameraType_, lightType_, ambientType_;
     std::unordered_map<std::string, w::Icon> markOf_;  // 部品の型 -> その印 (MakeLooks)
     std::vector<space3d::Light> frameLights_;          // 絵が描くとおりの lights_ (空の光)
@@ -1627,6 +1910,10 @@ private:
     game_production::DebugDraw sceneLines_;          // このフレームのプラグインのシーンの線 (SceneLinesInfo)
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::MeshDraw> meshes_;
+    WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
+    std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこの絵に描くもの (Show が meshes_ の後ろに足す)
+    std::vector<space3d::BundleDraw> worldBundles_;  // ... の草の束
+    std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)

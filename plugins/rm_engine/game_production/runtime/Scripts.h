@@ -45,6 +45,10 @@
 
 namespace rm::game_production {
 
+struct ScriptWorld;
+// シーンを読んだ (Play の始め・切り替え): 世界のセーブの base と口の印を決める (world.registry を先に)。
+void NoteSceneLoaded(ScriptWorld& world, const Scene& scene);
+
 // --- API のうち、プラグインの部品 (RmApi::part) ------------------------------------------------
 // RuntimeRegistry の口: 項目は ScriptApiPart (static)。つなぎ役が、空間を知っているものを渡す:
 // 「ゲーム制作 × 3D」は 3D の Transform (RM3D.h)、「ゲーム制作 × 2D」は 2D の Transform (RM2D.h)。
@@ -113,8 +117,13 @@ struct ScriptWorld {
     std::optional<std::vector<InputAction>> playerActions;
     // 誰がキーボードとマウスを持つか (0 = 1P: ゲーム設定の キーボードとマウスのプレイヤー - 1)。
     int keyboardPlayer = 0;
-    // プレイヤーのパッドを震わせる (ホストの InputReader::Vibrate)。空: 震えない。
-    std::function<void(int player, float low, float high, float seconds)> vibrate;
+    // ゲーム設定の 決定ボタン と ボタンの表示 (ホストが入れる。Play 中に変えてもよい: 次のフレームから)。
+    ConfirmButton confirm = ConfirmButton::Auto;
+    PadStyle padStyle = PadStyle::Auto;
+    // プレイヤーごとのパッドの番号 (rm::Input::SetPlayerPad)。始めは パッド n = n P。
+    PlayerPads playerPad = kPadsInOrder;
+    // パッドを震わせる (ホストの InputReader::Vibrate。`pad`: パッドの番号 0..3)。空: 震えない。
+    std::function<void(int pad, float low, float high, float seconds)> vibrate;
     // スクリプトのメッセージ (レベル 0 情報 / 1 警告 / 2 エラー)。
     std::function<void(int level, std::string_view text)> log;
     // API のうち、プラグインの部品 (kScriptApiPoint で渡されたもの: ScriptApiParts)。
@@ -133,7 +142,10 @@ struct ScriptWorld {
     // ゲームが終了を頼んだ (ゲーム UI のボタンの ゲームを終わる): ホストはこのフレームの後で終える
     // (書き出したゲームはウィンドウを閉じ、エディターの Play は ■ のように止まる)。
     bool quitAsked = false;
+    // スクリプトと UI が読むもの (プレイヤーの順に並べ、決定ボタンを入れたもの) と、読んだままのもの
+    // (パッドの番号の順。SetPlayerPad はここから並べ直す: 前のフレームも同じ並びで比べる)。
     InputFrame inputNow, inputBefore;
+    InputFrame rawNow, rawBefore;
     std::unordered_set<std::string> told;  // 頼まれたが無い名前 (それぞれ 1 回だけ知らせる)
     // ゲームのグローバル変数 (ゲーム全体で 1 つの置き場: シーンを切り替えても残る。ホストは Play / Stop /
     // ゲームの開始時に、設定からこれを Reset する) と、rm::Save がそれを書く場所
@@ -144,6 +156,8 @@ struct ScriptWorld {
     // Scene::NextId (これ以上の id はゲームの中で作った物。0: 分からない)。ホストが Play / ゲームの始めに、
     // SwitchAskedScene が切り替えのたびに決める。
     int sceneBase = 0;
+    // 読んだときの口ごとの印 (WorldSave.h の WorldBaselines)。NoteSceneLoaded が決める。
+    json::Value sceneBaselines;
     // ReadWorld が頼んだ世界と、そのシーン (world.sceneNames での位置)。SwitchAskedScene がシーンを
     // 読み直した後で当てる (null: 頼まれていない)。
     json::Value worldAsked;
@@ -151,6 +165,11 @@ struct ScriptWorld {
     // rm::Spawn(prefab): Prefab のファイル (ホストのもの: エディターは Assets、ゲームは .rmpak)。空:
     // Prefab を出しても何も出ない。
     PrefabReader prefab;
+    // アセットの中身 (ホストのもの: エディターは今の内容、ゲームは .rmpak)。プラグインの API が読む
+    // (タイルセット …)。空: 読めない。
+    std::function<std::optional<std::string>(const AssetRef&)> asset;
+    // 書き出したゲームの中のファイルをパスで (SceneData/… の区画。エディターの Play では空: 全部読んである)。
+    std::function<std::optional<std::string>(const std::string& path)> dataFile;
     // ゲームが Play される間にプラグインが持つもの (音 ...: PlayServices.h)。ホストのもの。無いとき
     // (テスト) は null: それを使う部品は何もしない。
     PlayServices* services = nullptr;
@@ -169,6 +188,11 @@ struct ScriptWorld {
 
     // 入力を 1 フレームに 1 回読む (押した / 離したは前のフレームと比べる)。
     void ReadInput();
+    // Play の始めと再開: 今の入力を前のフレームのものにもする (始めた瞬間に押していたものは「押した」に
+    // ならない)。パッドの付け替え (playerPad) はそのまま: Play の始めはホストが kPadsInOrder に戻す。
+    void StartInput();
+    // rawNow / rawBefore から inputNow / inputBefore を作り直す (プレイヤーの順・決定ボタン)。
+    void ArrangeInput();
     // このフレームのマウス (ホストのもの: ゲーム画面の上にあるかどうか) と画面の大きさ。
     void SetPointer(std::optional<Vec2> at, Vec2 screenSize);
     // 使っている入力アクション: プレイヤーのもの (playerActions) か、ゲーム設定のもの。
@@ -178,6 +202,7 @@ struct ScriptWorld {
     bool LoadBindings(std::string* why = nullptr);
     bool SaveBindings(std::string* why = nullptr);
     std::filesystem::path BindingsFile() const;
+    static constexpr wchar_t kBindingsFileName[] = L"input.json";  // (saveFolder の中の)
     // コルーチン: 1 つ始める (最初の待ちまで今すぐ動かす。id を返す。すぐ終わったら 0)、1 つ止める /
     // スクリプトのすべてを止める / 全部止める (スクリプトの DLL を手放す前)。ResumeCoroutines: Tick の後に、
     // 待ちが終わったコルーチンすべてを続きへ進める。
@@ -325,16 +350,6 @@ public:
     void Reset();
     size_t Crashed() const { return crashed_.size(); }
 
-    // 最後の Frame (とその後の Deliver) でスクリプトにかかった時間。型ごとに (多い順)、Tick の後に
-    // 続きを動かしたコルーチンも。頼まれている間だけ測る (デバッグ パネル)。
-    struct ScriptTime {
-        const ScriptType* type = nullptr;  // null: コルーチン
-        double ms = 0;
-        int calls = 0;
-    };
-    void SetTiming(bool on) { timing_ = on; }
-    std::vector<ScriptTime> Times() const;
-
 private:
     struct Instance {
         int entity;
@@ -350,8 +365,6 @@ private:
 
     std::unordered_set<void*> started_;
     std::unordered_set<void*> crashed_;
-    bool timing_ = false;
-    std::unordered_map<const ScriptType*, ScriptTime> times_;  // (null のキー: コルーチン)
 };
 
 // --- シーンの切り替え (Game::LoadScene) ---------------------------------------------------------
@@ -365,6 +378,10 @@ enum class SceneSwitch { None, Switched, Failed };
 SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& runner, const ScriptModule& module,
                              std::span<const ScriptOrderEntry> order, const std::function<bool(size_t index, Scene& into, std::string* error)>& load,
                              std::string* error);
+
+// このスレッドで最後に受け止めた例外 (`code` はその Call… が返したもの) を言葉にする: 何が起きたかと、
+// スクリプトのソースの場所 (PDB があれば "Chaser.cpp(23) Chaser::Tick")。
+std::string ScriptFaultText(unsigned long code);
 
 // フック。__try / __except の中で呼ぶ (ScriptGuard.cpp)。0 = 問題なし、それ以外は例外コード。
 // hook: 0 = BeginPlay、1 = Tick、2 = EndPlay。

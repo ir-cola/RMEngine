@@ -2,7 +2,7 @@
 // レンダラーのシェーダー (HLSL のテキスト。Renderer3D.cpp がコンパイルする。
 // tests/TestRendererShaders.cpp でテストする):
 // 線、モデル (MeshVS / MeshPS。骨のあるモデルは SkinnedMeshVS / SkinnedShadowVS: 式は Skinning.h)、
-// 床の影、シャドウマップ - と、プラグインが加われるもの:
+// 地形の塗り分け (TerrainPS: Renderer3D.h の TerrainLook)、床の影、シャドウマップ - と、プラグインが加われるもの:
 //
 //   向きの地図   RenderFrame::mapDirections / mapShapes: 描かれない形 (天候: コライダー) の深度を
 //                ある向きから見たもの。MapPast で読む (kDirectionMapHlsl: プラグイン自身の
@@ -30,6 +30,8 @@ inline constexpr uint32_t kSurfaceData = 16;
 
 // cbuffer、テクスチャ (t8)、MapPast / MapPastAt。
 extern const char kDirectionMapHlsl[];
+// ブレンドシェイプの Compute Shader (入口 MorphCS。cs_5_0)。Renderer が使う。
+extern const char kMorphCsHlsl[];
 // レンダラーのテキスト全体: ToScreen / ToLinear、そのシェーダー、地図の部分、そして `surface` -
 // Surface(...) を定義するプラグインのコード (空: 無し。面はそのまま)。
 std::string RendererShaderText(std::string_view surface = {});

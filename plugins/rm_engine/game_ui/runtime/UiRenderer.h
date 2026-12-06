@@ -21,6 +21,7 @@
 
 #include "base/Ref.h"
 #include "platform/Gfx.h"
+#include "ui/FrameCache.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiVideo.h"
 
@@ -54,9 +55,14 @@ public:
     void Fill(ID2D1DeviceContext* dc, const UiBox& box, Color color);
     // 次に描くときに絵とフォントを読み直す (ファイルが変わった)。
     void Forget();
+    // 今持っている絵とフォントのアセットの id (エディター: そのファイルが変わったときだけ Forget する)。
+    std::vector<std::string> Loaded() const;
     // ゲームが動いている (エディターの Play、書き出したゲーム): 動画 はそのとき再生する - そうでなければ
     // 最初の絵で止まり、音もなし。
     void SetPlaying(bool playing);
+    // 動画を最初から (次に描くときに開き直す): Play を始めたとき・やめたとき (エディターでは同じレンダラーを
+    // 次の Play でも使うので、前の Play の続きや終わりの絵にならないように)。
+    void ResetVideos();
     // ツリーの何かが自分で動く (動画、虹色): 毎フレーム描き直す。
     static bool Animates(const UiTree& tree);
     // 画像のファイルのピクセルでの大きさ (0, 0: まだ読んでいない / 絵ではない)。
@@ -117,6 +123,8 @@ private:
     // コマンドリストへの記録: 描いたブラシとエフェクトを (コピーでなく) そのまま持つので、描くたびに
     // 専用のものを使う (リストを描くまでここに保つ)。
     bool fresh_ = false;
+    // 並べた文字 (DrawText。並べ方を決めるものを並べたバイト列ごと)。DirectWrite の物は GPU に無いので、デバイスが変わっても使える。
+    ui::FrameCache<std::string, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_{120, 1024};
     bool playing_ = false;
     bool showClipped_ = false;
     double time_ = 0;  // seconds (虹色)

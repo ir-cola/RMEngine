@@ -181,7 +181,7 @@ RM_TEST(Asset_Index) {
 RM_TEST(Asset_FilesOnDisk) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_test" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_test") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root / L"モデル", ec);
     auto write = [](const fs::path& p, const char* text) { std::ofstream(p, std::ios::binary) << text; };
@@ -271,7 +271,7 @@ RM_TEST(Asset_ImportSettings_OldSharpIsTheFilter) {
 RM_TEST(Asset_ImportSettingsOnDisk) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_import_test";
+    const fs::path root = rmtest::TempPath(L"rm_asset_import_test");
     fs::remove_all(root, ec);
     fs::create_directories(root, ec);
     const fs::path file = root / L"木.obj";
@@ -297,8 +297,43 @@ RM_TEST(Asset_ImportSettingsOnDisk) {
     fs::remove_all(root, ec);
 }
 
+// 0.0.72 より前の .meta (印 modelFront が無い): 右手系は「前後を反転」を入れ替えて、前と同じ見た目のまま。
+RM_TEST(Asset_ModelFrontMigration) {
+    // 新しい .meta には印が付き、設定を書いた .meta にも付く。
+    const auto fresh = json::Parse(asset::MetaText("", "0123456789abcdef0123456789abcdef"));
+    CHECK(fresh && !fresh->Get(asset::kModelFrontKey).IsNull());
+    const auto written = json::Parse(asset::MetaWithImport(R"({"guid":"0123456789abcdef0123456789abcdef"})", json::Value::MakeObject()));
+    CHECK(written && !written->Get(asset::kModelFrontKey).IsNull());
+    const auto kept = json::Parse(asset::MetaText(R"({"guid":"x","import":{}})", "0123456789abcdef0123456789abcdef"));
+    CHECK(kept && kept->Get(asset::kModelFrontKey).IsNull());  // (前からある .meta には足さない: 読み方が変わる)
+    // 入れ替える: 自動 (書いていない)・Y が上・右手系・Z が上・右手系。左手系と細かく指定はそのまま。
+    json::Value imp = json::Value::MakeObject();
+    CHECK(asset::MigrateModelFront(imp) && imp.Get("turnAround").AsBool());
+    imp = json::Value::MakeObject();
+    imp.Set("axes", json::Value(std::string("ZUpRight")));
+    imp.Set("turnAround", json::Value(true));
+    CHECK(asset::MigrateModelFront(imp) && !imp.Get("turnAround").AsBool());
+    imp.Set("axes", json::Value(std::string("YUpLeft")));
+    CHECK(!asset::MigrateModelFront(imp) && !imp.Get("turnAround").AsBool());
+    // 入れ替えた設定で読んだ形 = 前の読み方 (奥を反転) の形: 見た目もルートの動きも同じ。
+    for (const asset::ModelAxes axes : {asset::ModelAxes::YUpRight, asset::ModelAxes::ZUpRight}) {
+        asset::ModelImport now;
+        now.axes = axes;
+        space3d::ModelBasis before = space3d::BasisOf(now);
+        before.depth = {-before.depth.x, -before.depth.y, -before.depth.z};  // (前の読み方)
+        space3d::MeshData a, b;
+        a.vertices.push_back({{1, 2, 3}, {0, 0, 1}, {0, 0}});
+        b = a;
+        space3d::ApplyModelImport(a, before, false, 1.f);
+        space3d::ApplyModelImport(b, space3d::BasisOf(now), true, 1.f);
+        CHECK(std::fabs(a.vertices[0].position.x - b.vertices[0].position.x) < 1e-5f && std::fabs(a.vertices[0].position.y - b.vertices[0].position.y) < 1e-5f &&
+              std::fabs(a.vertices[0].position.z - b.vertices[0].position.z) < 1e-5f);
+    }
+}
+
 RM_TEST(Asset_ModelImportApplied) {
-    // モデルの座標系をこのエンジン (Y が上・左手系: 右・上・奥が +) へ。右手系は Z で写し、三角形を裏返す。
+    // モデルの座標系をこのエンジン (Y が上・左手系: 右・上・奥が +) へ。右手系は左右 (X) で写し、三角形を裏返す
+    // (作ったソフトの前がこのエンジンの前 +Z に。0.0.72 から)。
     auto one = [](Vec3 p, Vec3 n) {
         space3d::MeshData m;
         m.vertices.push_back({p, n, {0, 0}});
@@ -310,16 +345,16 @@ RM_TEST(Asset_ModelImportApplied) {
     };
     auto same = [](Vec3 a, Vec3 b) { return std::fabs(a.x - b.x) < 1e-5f && std::fabs(a.y - b.y) < 1e-5f && std::fabs(a.z - b.z) < 1e-5f; };
     asset::ModelImport imp;
-    // 自動 / Y が上・右手系 (glTF): Z だけ反転 (前のエンジンと同じ見た目)、三角形は裏返す。
+    // 自動 / Y が上・右手系 (glTF): 前 (+Z) はそのまま前、X だけ反転、三角形は裏返す。
     space3d::MeshData m = one({1, 2, 3}, {0, 0, 1});
     space3d::ApplyModelImport(m, space3d::BasisOf(imp), false, 1.f);
-    CHECK(same(m.vertices[0].position, {1, 2, -3}) && same(m.vertices[0].normal, {0, 0, -1}) && m.indices[1] == 2 && m.indices[2] == 1);
-    // Z が上・右手系 (Blender): 上の Z が Y に、Blender の前 (-Y) は手前 (-Z) に。2 倍。
+    CHECK(same(m.vertices[0].position, {-1, 2, 3}) && same(m.vertices[0].normal, {0, 0, 1}) && m.indices[1] == 2 && m.indices[2] == 1);
+    // Z が上・右手系 (Blender): 上の Z が Y に、Blender の前 (-Y) は前 (+Z) に。2 倍。
     imp.axes = asset::ModelAxes::ZUpRight;
-    m = one({1, 2, 3}, {0, 0, 1});
+    m = one({1, 2, 3}, {0, -1, 0});
     space3d::ApplyModelImport(m, space3d::BasisOf(imp), false, 2.f);
-    CHECK(same(m.vertices[0].position, {2, 6, 4}) && same(m.vertices[0].normal, {0, 1, 0}));
-    CHECK(m.max.y == 6 && m.max.z == 4);
+    CHECK(same(m.vertices[0].position, {-2, 6, -4}) && same(m.vertices[0].normal, {0, 0, 1}));
+    CHECK(m.max.y == 6 && m.min.z == -4);
     // Z が上・左手系 (Unreal: X が前、Y が右): 前は奥 (+Z)、右は右。裏返さない。
     imp.axes = asset::ModelAxes::ZUpLeft;
     m = one({1, 2, 3}, {1, 0, 0});
@@ -330,7 +365,7 @@ RM_TEST(Asset_ModelImportApplied) {
     m = one({1, 2, 3}, {0, 0, 1});
     space3d::ApplyModelImport(m, space3d::BasisOf(imp), true, 1.f);
     CHECK(same(m.vertices[0].position, {-1, 2, -3}) && same(m.vertices[0].normal, {0, 0, -1}) && m.indices[1] == 1);
-    // 細かく指定: 上 +Z、奥 +Y、右手系 = Blender と同じ。上と奥が同じ向きなら Y が上・右手系。
+    // 細かく指定: 上 +Z、奥 +Y、右手系 (0.0.72 より前の Blender の読み方)。上と奥が同じ向きなら +Y と -Z。
     imp.axes = asset::ModelAxes::Custom;
     imp.upAxis = asset::AxisDir::PosZ;
     imp.depthAxis = asset::AxisDir::PosY;
@@ -432,7 +467,7 @@ RM_TEST(Asset_Reconcile_CopyDoesNotTakeTheId) {
 RM_TEST(Asset_FilesOnDisk_BrokenAndLockedMetaStay) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_safety" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_safety") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     auto write = [](const fs::path& p, const std::string& text) { std::ofstream(p, std::ios::binary) << text; };
@@ -483,7 +518,7 @@ RM_TEST(Asset_FilesOnDisk_BrokenAndLockedMetaStay) {
 RM_TEST(Asset_FilesOnDisk_CopiedWhileClosed) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_copy" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_copy") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     std::ofstream(root / L"X.png", std::ios::binary) << "x";
@@ -553,7 +588,7 @@ RM_TEST(Asset_Reconcile_BigFolderIsFast) {
 RM_TEST(Asset_ScanReadsOnlyChangedMeta) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_cache" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_cache") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     for (int i = 0; i < 50; ++i) std::ofstream(root / std::format(L"f{}.png", i), std::ios::binary) << "x";
@@ -595,7 +630,7 @@ RM_TEST(Asset_LookNumber_OnlyTheNewestCounts) {
 RM_TEST(Asset_Look_WritesNothingAndStops) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_look" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_look") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     for (int i = 0; i < 600; ++i) std::ofstream(root / std::format(L"f{}.png", i), std::ios::binary) << "x";
@@ -623,7 +658,7 @@ RM_TEST(Asset_LookOnWorker_OvertakenResultIsDropped) {
     // 番号が最新のときだけ使われる。
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_look_worker" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_look_worker") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     std::ofstream(root / L"a.png", std::ios::binary) << "a";
@@ -679,7 +714,7 @@ RM_TEST(Asset_Look_CaseOfANameDoesNotCount) {
     // 見え、その .meta (tree.png.meta) は今も自分のもの - ID は保ち、何も上書きしない。
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path root = fs::temp_directory_path() / L"rm_asset_case" / L"Assets";
+    const fs::path root = rmtest::TempPath(L"rm_asset_case") / L"Assets";
     fs::remove_all(root.parent_path(), ec);
     fs::create_directories(root, ec);
     std::ofstream(root / L"Tree.png", std::ios::binary) << "x";

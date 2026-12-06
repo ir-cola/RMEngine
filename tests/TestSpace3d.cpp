@@ -6,7 +6,9 @@
 
 #include <cstring>
 
+#include "base/Base64.h"
 #include "core/reflect/Data.h"
+#include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
@@ -141,6 +143,21 @@ RM_TEST(Space3d_OrbitView_Moves) {
     CHECK(Near(v.pivot, pivot) && NearF(Length(v.Eye() - v.pivot), v.distance));
     Orbit(v, 0, 500);
     CHECK(v.pitch == 89.f);  // 真上は越えない
+    // 真下を見る (2D の「上から」): yaw の向きが画面の上、右は yaw の右。90 度回すと画面の上が変わる。
+    {
+        OrbitView top;
+        top.orthographic = true;
+        top.pitch = 90, top.yaw = 0;
+        CHECK(Near(top.Forward(), {0, -1, 0}) && Near(top.Right(), {1, 0, 0}) && Near(top.Up(), {0, 0, 1}));
+        const Vec3 seen = TransformPoint(top.ViewMatrix(), {0, 0, 1});  // 奥 (+Z) は画面の上
+        CHECK(seen.y > 0.5f && std::fabs(seen.x) < 1e-4f);
+        top.yaw = 90;  // 90 度回す: 画面の上は -X
+        CHECK(Near(top.Up(), {-1, 0, 0}) && Near(top.Right(), {0, 0, 1}));
+        // 横から (X 軸から: yaw 90 は -X を向く)
+        OrbitView side;
+        side.yaw = 90, side.pitch = 0;
+        CHECK(Near(side.Forward(), {-1, 0, 0}) && Near(side.Up(), {0, 1, 0}));
+    }
     const float d = v.distance;
     Dolly(v, 1);
     CHECK(v.distance < d);
@@ -238,6 +255,38 @@ RM_TEST(Space3d_FromWorld_ChangesOnlyWhatWasTyped) {
     const Transform scaled = FromWorld(child, pw, want);
     CHECK(Near(scaled.scale, {3, 1, 1}));
     CHECK(Near(Decompose(WorldMatrix(pw, scaled)).scale, {6, 2, 2}));
+}
+
+RM_TEST(Space3d_FromWorld_KeepsTheMirror) {
+    // 自分の Y が負 (鏡写し): ワールドの回転を打ち直しても 180 度跳ばず、大きさを打ち直しても鏡写しのまま。
+    Transform parent;
+    parent.rotation = {0, 90, 0};
+    parent.scale = {2, 2, 2};
+    const Mat4 pw = LocalMatrix(parent);
+    Transform child;
+    child.rotation = {0, 30, 0};
+    child.scale = {1, -1, 1};
+    const WorldPlacement now = Decompose(WorldMatrix(pw, child), child.rotation);
+    WorldPlacement want = now;
+    want.rotation.x += 10;
+    const Transform turned = FromWorld(child, pw, want);
+    CHECK(turned.scale == child.scale);
+    CHECK(NearM(RotationMatrix(Decompose(WorldMatrix(pw, turned)).rotation), RotationMatrix(want.rotation)));
+    want = now;
+    want.scale.y = 6;  // 鏡写しは X に寄せて見せる: (-2, 2, 2)
+    const Transform scaled = FromWorld(child, pw, want);
+    CHECK(Near(scaled.scale, {1, -3, 1}));
+    CHECK(Near(Decompose(WorldMatrix(pw, scaled)).scale, {-2, 6, 2}));
+    // 鏡写しの親 (X が -1) の下でも、ワールドの回転は打ったとおり。
+    Transform mirror;
+    mirror.scale = {-1, 1, 1};
+    const Mat4 mw = LocalMatrix(mirror);
+    Transform plain;
+    plain.rotation = {20, 0, 0};
+    want = Decompose(WorldMatrix(mw, plain), plain.rotation);
+    want.rotation = {10, 20, 30};
+    const Transform under = FromWorld(plain, mw, want);
+    CHECK(NearM(RotationMatrix(Decompose(WorldMatrix(mw, under)).rotation), RotationMatrix({10, 20, 30})));
 }
 
 RM_TEST(Space3d_Decompose_WorldPlacement) {
@@ -412,6 +461,12 @@ RM_TEST(Gizmo_WorksInOrthographic) {
     const gizmo::Frame r = *gizmo::MakeFrame(Mat4{}, Tool::Rotate, gizmo::Space::World, v, 600);
     const float d = 90.f * 0.70710678f;
     CHECK(gizmo::HitTest(Tool::Rotate, r, s, v.EyeFor(r.origin), {400 + d, 300 - d}) == Handle::Z);
+    // 球の内側: 遠近法と同じく、右へドラッグすると手前が右へ回る = -Y まわり (光線の向きがどれも同じでも)。
+    const auto ball = gizmo::BeginDrag(Tool::Rotate, Handle::Free, r, s, v.EyeFor(r.origin), {430, 320});
+    CHECK(ball.has_value());
+    if (!ball) return;
+    const auto turned = gizmo::Update(*ball, s, {430 + 90.f * 3.14159265f / 2.f, 320}, gizmo::Snap{});
+    CHECK(turned && std::abs(turned->degrees - 90) < 0.5f && Near(turned->worldAxis, {0, -1, 0}));
 }
 
 RM_TEST(Gizmo_DragMovesRotatesScales) {
@@ -592,7 +647,7 @@ RM_TEST(SceneViewState_KeepsCameraAndTool) {
     reflect::Unknowns u;
     game_x_3d::SceneViewState clamped;
     reflect::Load(clamped, j, &u);
-    CHECK(clamped.camera.pitch == 89);
+    CHECK(clamped.camera.pitch == 90);  // (真下まで: 2D の「上から」)
     j.Set("snapDegrees", 0.0);  // 刻みが 0 だと動かない: 最小値まで引き上げる
     game_x_3d::SceneViewState least;
     reflect::Load(least, j);
@@ -603,19 +658,6 @@ RM_TEST(SceneViewState_KeepsCameraAndTool) {
 // --- モデル (space3d/runtime/Mesh) と、シーンビューがその境界で行うこと -------------
 
 namespace {
-
-std::string Base64(const std::vector<uint8_t>& b) {
-    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (size_t i = 0; i < b.size(); i += 3) {
-        const uint32_t n = (uint32_t{b[i]} << 16) | (i + 1 < b.size() ? uint32_t{b[i + 1]} << 8 : 0u) | (i + 2 < b.size() ? uint32_t{b[i + 2]} : 0u);
-        out += k[(n >> 18) & 63];
-        out += k[(n >> 12) & 63];
-        out += i + 1 < b.size() ? k[(n >> 6) & 63] : '=';
-        out += i + 2 < b.size() ? k[n & 63] : '=';
-    }
-    return out;
-}
 
 template <class T>
 void PutBytes(std::vector<uint8_t>& out, std::initializer_list<T> values) {
@@ -643,19 +685,13 @@ std::string TriangleGltf(const std::string& buffer, const std::string& node = "\
            R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
 }
 
-std::string Embedded(const std::vector<uint8_t>& bin) { return ",\"uri\":\"data:application/octet-stream;base64," + Base64(bin) + "\""; }
+std::string Embedded(const std::vector<uint8_t>& bin) { return ",\"uri\":\"data:application/octet-stream;base64," + EncodeBase64(bin) + "\""; }
 
 std::span<const uint8_t> Bytes(const std::string& s) { return {reinterpret_cast<const uint8_t*>(s.data()), s.size()}; }
 
 }  // namespace
 
-RM_TEST(Mesh_Base64AndPercent) {
-    const std::vector<uint8_t> data{0, 1, 2, 250, 251, 252, 'a'};
-    const auto back = DecodeBase64(Base64(data));
-    CHECK(back && *back == data);
-    CHECK(DecodeBase64("TWFu") == std::vector<uint8_t>({'M', 'a', 'n'}));
-    CHECK(!DecodeBase64("TW*u"));   // base64 ではない
-    CHECK(!DecodeBase64("TWFuT"));  // 1 文字だけ
+RM_TEST(Mesh_Percent) {
     CHECK(DecodePercent("my%20model.bin") == "my model.bin");
     CHECK(DecodePercent("100%") == "100%");  // コードではない: そのまま残す
 }
@@ -1919,6 +1955,25 @@ RM_TEST(Light_Ambient_ToRender) {
     CHECK(NearF(game_x_3d::ToRenderAmbient(a).intensity, 3));
 }
 
+// シーンの環境光 (TakeAmbient: エディターのビューと書き出したゲームが同じに使う): 最初の有効なものが決める。
+// 位置 (Transform) は要らない (前は書き出したゲームだけ、Transform の無いエンティティの環境光を見なかった)。
+RM_TEST(Light_Ambient_FirstActiveWithoutTransform) {
+    game_production::Scene s;
+    const reflect::TypeDesc& type = reflect::TypeOf<game_x_3d::AmbientLight>();
+    const int off = s.Create("Off");
+    s.AddComponent(off, type);
+    static_cast<game_x_3d::AmbientLight*>(s.Find(off)->FindComponent(type.name)->value.Get())->intensity = 5;
+    s.Find(off)->data.active = false;
+    const int on = s.Create("On");  // (Transform なし)
+    s.AddComponent(on, type);
+    static_cast<game_x_3d::AmbientLight*>(s.Find(on)->FindComponent(type.name)->value.Get())->intensity = 2;
+    const int later = s.Create("Later");
+    s.AddComponent(later, type);
+    std::optional<Ambient> amb;
+    for (const auto& t : s.TreeOrder()) game_x_3d::TakeAmbient(t, amb);
+    CHECK(amb.has_value() && NearF(amb->intensity, 2));
+}
+
 // --- 細工したファイル: クラッシュせず、固まらず、メモリを埋めない (ReadBudget) --------
 
 namespace {
@@ -2358,7 +2413,11 @@ RM_TEST(Space3d_Shapes) {
         {Shape::Cylinder, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
         {Shape::Capsule, {-0.5f, -1.f, -0.5f}, {0.5f, 1.f, 0.5f}},
         {Shape::Plane, {-5.f, 0.f, -5.f}, {5.f, 0.f, 5.f}},
+        {Shape::Cone, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
+        {Shape::Pyramid, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
     };
+    // レンダラーが形ごとに持つメッシュの数 (足りないと、後ろの形が描かれない)。
+    static_assert(std::size(wants) == rm::space3d::kShapeCount);
     auto near = [](rm::Vec3 a, rm::Vec3 b) { return std::fabs(a.x - b.x) < 1e-4f && std::fabs(a.y - b.y) < 1e-4f && std::fabs(a.z - b.z) < 1e-4f; };
     for (const Want& w : wants) {
         const rm::space3d::MeshData m = rm::space3d::ShapeMesh(w.shape);
@@ -2392,6 +2451,24 @@ RM_TEST(Space3d_Shapes) {
         round = round && std::fabs(std::sqrt(v.position.x * v.position.x + v.position.y * v.position.y + v.position.z * v.position.z) - 0.5f) < 1e-4f;
     }
     CHECK(round);
+    // 円錐: 側面の点は、高さに合わせて軸から (0.5 - y) / 2 (先は軸の上、底の輪は 0.5)。四角錐: 先は 1 点、底の角は 4 つ。
+    bool cone = true;
+    for (const auto& v : rm::space3d::ShapeMesh(Shape::Cone).vertices) {
+        if (v.normal.y < -0.99f) continue;  // (底のふた)
+        const float r = std::sqrt(v.position.x * v.position.x + v.position.z * v.position.z);
+        cone = cone && std::fabs(r - (0.5f - v.position.y) * 0.5f) < 1e-4f;
+    }
+    CHECK(cone);
+    const rm::space3d::MeshData pyramid = rm::space3d::ShapeMesh(Shape::Pyramid);
+    CHECK(pyramid.indices.size() == 18);
+    bool corners = true;
+    for (const auto& v : pyramid.vertices) {
+        corners = corners && (near(v.position, {0, 0.5f, 0}) || (std::fabs(v.position.y + 0.5f) < 1e-5f && std::fabs(std::fabs(v.position.x) - 0.5f) < 1e-5f &&
+                                                                  std::fabs(std::fabs(v.position.z) - 0.5f) < 1e-5f));
+    }
+    CHECK(corners);
+    CHECK(rm::game_x_3d::ShapeOf(rm::game_x_3d::MeshShape::Cone) == Shape::Cone);
+    CHECK(rm::game_x_3d::ShapeOf(rm::game_x_3d::MeshShape::Pyramid) == Shape::Pyramid);
     CHECK(!rm::game_x_3d::ShapeOf(rm::game_x_3d::MeshShape::Model));
     CHECK(rm::game_x_3d::ShapeOf(rm::game_x_3d::MeshShape::Cylinder) == Shape::Cylinder);
     // 形 が加わる前に書いた メッシュ は、モデルとして読む (描いていたとおり)。

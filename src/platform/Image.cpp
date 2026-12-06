@@ -79,6 +79,90 @@ std::optional<Image> DecodeImage(IWICImagingFactory* wic, std::span<const uint8_
     return img;
 }
 
+std::optional<Gray16> DecodeGray16(IWICImagingFactory* wic, std::span<const uint8_t> bytes, std::string* error) {
+    if (!wic) {
+        Fail(error, "画像を開く準備ができていません (WIC)");
+        return std::nullopt;
+    }
+    if (bytes.empty() || bytes.size() > kMaxFileBytes) {
+        Fail(error, bytes.empty() ? "画像が空です" : "画像が大きすぎます");
+        return std::nullopt;
+    }
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (FAILED(wic->CreateStream(&stream)) ||
+        FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()))) ||
+        FAILED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame))) {
+        Fail(error, "画像の形式が分からないか、壊れています (PNG などが読めます)");
+        return std::nullopt;
+    }
+    UINT w = 0, h = 0;
+    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || static_cast<uint64_t>(w) * h > kMaxPixels) {
+        Fail(error, std::format("画像の大きさが正しくありません ({} x {})", w, h));
+        return std::nullopt;
+    }
+    // (16 ビットの灰色はそのまま。ほかの形式は WIC が明るさにして 16 ビットに広げる)
+    ComPtr<IWICFormatConverter> conv;
+    if (FAILED(wic->CreateFormatConverter(&conv)) ||
+        FAILED(conv->Initialize(frame.Get(), GUID_WICPixelFormat16bppGray, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+        Fail(error, "画像を 16 ビットの灰色にできませんでした");
+        return std::nullopt;
+    }
+    Gray16 img;
+    img.width = w;
+    img.height = h;
+    img.pixels.resize(static_cast<size_t>(w) * h);
+    if (FAILED(conv->CopyPixels(nullptr, w * 2, static_cast<UINT>(img.pixels.size() * 2), reinterpret_cast<BYTE*>(img.pixels.data())))) {
+        Fail(error, "画像を読み切れませんでした (途中で壊れています)");
+        return std::nullopt;
+    }
+    return img;
+}
+
+std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16& image, std::string* error) {
+    if (!wic) {
+        Fail(error, "画像を書く準備ができていません (WIC)");
+        return std::nullopt;
+    }
+    if (image.width == 0 || image.height == 0 || image.pixels.size() != static_cast<size_t>(image.width) * image.height) {
+        Fail(error, "書く画像の大きさが正しくありません");
+        return std::nullopt;
+    }
+    ComPtr<IStream> memory;
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &memory))) {
+        Fail(error, "画像を書く場所を作れませんでした");
+        return std::nullopt;
+    }
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    WICPixelFormatGUID format = GUID_WICPixelFormat16bppGray;
+    if (FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) || FAILED(encoder->Initialize(memory.Get(), WICBitmapEncoderNoCache)) ||
+        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(image.width, image.height)) ||
+        FAILED(frame->SetPixelFormat(&format)) || format != GUID_WICPixelFormat16bppGray ||
+        FAILED(frame->WritePixels(image.height, image.width * 2, static_cast<UINT>(image.pixels.size() * 2),
+                                  reinterpret_cast<BYTE*>(const_cast<uint16_t*>(image.pixels.data())))) ||
+        FAILED(frame->Commit()) || FAILED(encoder->Commit())) {
+        Fail(error, "16 ビットの PNG を書けませんでした");
+        return std::nullopt;
+    }
+    STATSTG stat{};
+    HGLOBAL global = nullptr;
+    if (FAILED(memory->Stat(&stat, STATFLAG_NONAME)) || FAILED(GetHGlobalFromStream(memory.Get(), &global))) {
+        Fail(error, "書いた PNG を取り出せませんでした");
+        return std::nullopt;
+    }
+    const void* data = GlobalLock(global);
+    if (!data) {
+        Fail(error, "書いた PNG を取り出せませんでした");
+        return std::nullopt;
+    }
+    std::string out(static_cast<const char*>(data), static_cast<size_t>(stat.cbSize.QuadPart));
+    GlobalUnlock(global);
+    return out;
+}
+
 std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* wic, const std::filesystem::path& file) {
     if (!wic) return std::nullopt;
     Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;

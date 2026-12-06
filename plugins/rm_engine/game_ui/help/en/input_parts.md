@@ -15,7 +15,7 @@ The input field, slider and toggle are selected through the "Button (UI)" on the
 | ← → Home End | Move the caret (Shift selects, Ctrl moves by word) |
 | Ctrl+A / C / X / V | Select all / copy / cut / paste |
 | Enter | Confirm ("UISubmitted" to scripts) |
-| Esc / pad B | Go back to the text from before typing |
+| Esc / pad back (Xbox B, PS ○, Switch B; see Confirm button in the game settings) | Go back to the text from before typing |
 | Click elsewhere | Stop typing |
 
 The size, color, font and alignment of the text come from the "Text (UI)" on the same entity. While typing, arrows and Enter do not select or press buttons.

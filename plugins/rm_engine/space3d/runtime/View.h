@@ -99,7 +99,7 @@ RM_STRUCT()
 struct OrbitView {
     RM_PROPERTY() Vec3 pivot{0, 0, 0};
     RM_PROPERTY(Min=-100000, Max=100000) float yaw = 35.f;  // Y まわりの度。0 は +Z を向く (増やすと左へ)
-    RM_PROPERTY(Min=-89, Max=89) float pitch = 25.f;        // 度。正は下を向く
+    RM_PROPERTY(Min=-90, Max=90) float pitch = 25.f;        // 度。正は下を向く (±90: 真下 / 真上。マウスで回すのは ±89 まで)
     RM_PROPERTY(Min=0.05, Max=10000) float distance = 9.f;  // 目からピボットまで (平行投影: 見える大きさ)
     RM_PROPERTY(Min=10, Max=120) float fovY = 60.f;         // 度
     RM_PROPERTY() bool orthographic = false;                // 平行投影
@@ -115,7 +115,8 @@ struct OrbitView {
     Vec3 EyeFor(Vec3 p) const;
     // 平行投影で見える縦の半分 (ワールドの長さ)。
     float OrthoHalfHeight() const;
-    Mat4 ViewMatrix() const { return LookAt(Eye(), pivot, {0, 1, 0}); }
+    // (上の向きは Up(): 真下 / 真上を見ても yaw の向きが画面の上になる。それ以外は世界の上と同じ結果)
+    Mat4 ViewMatrix() const { return LookAt(Eye(), pivot, Up()); }
     Mat4 ProjectionMatrix(float aspect) const;
     // `viewHeight` ピクセルの高さの絵の 1 ピクセルが、点 p でどれだけの長さか (距離に関係なく画面で
     // 同じ大きさに描くもの: ギズモ)。p が目の後ろなら 0。平行投影はどこでも同じ。

@@ -1,15 +1,20 @@
 // 3D アニメーション (plugins/rm_engine/animation3d/runtime) のテスト: クリップのサンプル (補間・ループの継ぎ目・
 // 止める・四元数の反対側・トラックの無い骨)・名前でつなぐ (日本語・同じ名前)・混ぜる (クロスフェードと重みの和)・
-// 親の順の骨の行列・休みの姿勢でスキンの行列が単位行列・時刻を進める・通ったイベント・Player。
+// 親の順の骨の行列・休みの姿勢でスキンの行列が単位行列・時刻を進める・通ったイベント・Player・ルートモーション。
 
 #include "Test.h"
 
 #include "rm_engine/animation3d/runtime/ClipTime.h"
+#include "rm_engine/animation3d/runtime/Ik.h"
 #include "rm_engine/animation3d/runtime/Player.h"
 #include "rm_engine/animation3d/runtime/Pose.h"
+#include "rm_engine/animation3d/runtime/RootMotion.h"
+#include "rm_engine/animation3d/runtime/Spring.h"
+#include "rm_engine/animation3d/runtime/Thinning.h"
 #include "rm_engine/space3d/runtime/View.h"
 
 #include <cmath>
+#include <algorithm>
 #include <numbers>
 
 using namespace rm;
@@ -546,4 +551,475 @@ RM_TEST(Anim3d_PlayerCrossfadeAndEvents) {
     // 範囲の外の番号も止める
     p.Play(5);
     CHECK(p.ClipIndex() == -1);
+}
+
+// --- ルートモーション (docs/ANIMATION.md 7-1。RootMotion.h) ---
+
+namespace {
+
+// 根 (腰) が 1 秒で Z へ `meters` 進むクリップ (刻み 4: サンプル 5 つ)。腰の下に腕 1 本。
+Clip WalkClip(const char* name, float meters) {
+    Clip c = MakeClip(1.f, 4.f);
+    c.name = name;
+    BoneTrack t;
+    t.bone = "腰";
+    for (uint32_t i = 0; i < c.frames; ++i) t.t.push_back({0, 1, meters * static_cast<float>(i) / static_cast<float>(c.frames - 1)});
+    c.tracks.push_back(t);
+    c.root.enabled = true;
+    return c;
+}
+
+// 1 秒で前へ進みながら Y のまわりに 90 度曲がるクリップ (根の位置は四分円)。
+Clip TurnClip() {
+    Clip c = MakeClip(1.f, 8.f);
+    c.name = "曲がる";
+    BoneTrack t;
+    t.bone = "腰";
+    for (uint32_t i = 0; i < c.frames; ++i) {
+        const float a = 0.5f * kPi * static_cast<float>(i) / static_cast<float>(c.frames - 1);
+        t.t.push_back({1.f - std::cos(a), 1, std::sin(a)});
+        t.r.push_back(RotY(90.f * static_cast<float>(i) / static_cast<float>(c.frames - 1)));
+    }
+    c.tracks.push_back(t);
+    c.root.enabled = true;
+    return c;
+}
+
+bool NearDelta(const RootDelta& a, const RootDelta& b, float eps = 1e-3f) { return NearV(a.move, b.move, eps) && Near(a.turn, b.turn, eps); }
+
+}  // namespace
+
+RM_TEST(Anim3d_RootBoneAndYaw) {
+    Skeleton s = Chain();
+    CHECK(RootBone(s, "") == 0);
+    CHECK(RootBone(s, "腰") == 0);
+    CHECK(RootBone(s, "腕") == -1);  // 親がある骨は選べない
+    CHECK(RootBone(s, "無い") == -1);
+    // 自動は「(骨の外)」を飛ばす
+    Skeleton t;
+    t.bones.push_back(MakeBone("(骨の外)", -1, {}));
+    t.bones.push_back(MakeBone("Hips", -1, {}));
+    CHECK(RootBone(t, "") == 1);
+    // Y のまわりのひねりだけを取る (傾きは見ない)
+    CHECK(Near(YawOf(RotY(90)), kPi / 2));
+    CHECK(Near(YawOf(RotY(-30)), -kPi / 6));
+    CHECK(Near(YawOf(RotY(40) * QuatAxisAngle({1, 0, 0}, 0.5f)), 40.f * kPi / 180.f));
+    CHECK(NearV(RotateY({0, 0, 1}, kPi / 2), QuatRotate(RotY(90), {0, 0, 1})));
+}
+
+RM_TEST(Anim3d_RootDeltaStraightAndSeams) {
+    const Skeleton s = Chain();
+    const Clip walk = WalkClip("歩く", 2.f);  // 2 m / 秒
+    const ClipBinding b = BindClip(walk, s);
+    const ClipRootMotion& set = walk.root;
+    // まっすぐ: 0.25 秒で 0.5 m
+    CHECK(NearDelta(RootDeltaBetween(walk, b, s, 0, set, 0.f, AdvanceTime(0.f, 0.25f, 1, 1, true), 1, true), {{0, 0, 0.5f}, 0}));
+    // ループの継ぎ目をまたぐ: 0.75 → 0.25 で 1 m (根が始めに戻る所で飛ばない)
+    CHECK(NearDelta(RootDeltaBetween(walk, b, s, 0, set, 0.75f, AdvanceTime(0.75f, 0.5f, 1, 1, true), 1, true), {{0, 0, 1.f}, 0}));
+    // 1 フレームで何周も: 2.5 秒で 5 m
+    CHECK(NearDelta(RootDeltaBetween(walk, b, s, 0, set, 0.f, AdvanceTime(0.f, 2.5f, 1, 1, true), 1, true), {{0, 0, 5.f}, 0}));
+    // 逆再生: 0.25 → 0.75 (継ぎ目をまたいで戻る) で -1 m
+    CHECK(NearDelta(RootDeltaBetween(walk, b, s, 0, set, 0.25f, AdvanceTime(0.25f, 0.5f, -1, 1, true), -1, true), {{0, 0, -1.f}, 0}));
+    // ループでない: 端で止まる
+    CHECK(NearDelta(RootDeltaBetween(walk, b, s, 0, set, 0.75f, AdvanceTime(0.75f, 1.f, 1, 1, false), 1, false), {{0, 0, 0.5f}, 0}));
+    // 横を外すと動かない・縦は既定で取らない
+    ClipRootMotion noH = set;
+    noH.horizontal = false;
+    CHECK(NearDelta(RootSegment(walk, b, s, 0, noH, 0, 1), {}));
+    CHECK(NearDelta(RootTotals(walk, b, s, 0, set), {{0, 0, 2.f}, 0}));
+    // 使わない設定・根が無い: 0
+    ClipRootMotion off = set;
+    off.enabled = false;
+    CHECK(NearDelta(RootSegment(walk, b, s, 0, off, 0, 1), {}));
+    CHECK(NearDelta(RootSegment(walk, b, s, -1, set, 0, 1), {}));
+}
+
+RM_TEST(Anim3d_RootDeltaTurningClip) {
+    const Skeleton s = Chain();
+    const Clip turn = TurnClip();
+    const ClipBinding b = BindClip(turn, s);
+    // 1 回で 90 度回り、モデルの空間で (1, 0, 1) へ
+    const RootDelta whole = RootTotals(turn, b, s, 0, turn.root);
+    CHECK(NearDelta(whole, {{1, 0, 1}, kPi / 2}, 2e-3f));
+    // 半分ずつ足しても同じ (後の半分は、前の半分で回った向きから見たもの)
+    const RootDelta first = RootSegment(turn, b, s, 0, turn.root, 0.f, 0.5f);
+    const RootDelta second = RootSegment(turn, b, s, 0, turn.root, 0.5f, 1.f);
+    CHECK(Near(first.turn, kPi / 4, 2e-3f));
+    CHECK(NearDelta(AppendDelta(first, second), whole, 2e-3f));
+    // 後の半分を自分の向きから見ると、前へ進んで右 (+X) へ寄る (左手系: X が右、Z が前)
+    CHECK(second.move.z > 0.3f && second.move.x > 0.05f);
+    // 回転を取らないと、モデルの空間のまま
+    ClipRootMotion noTurn = turn.root;
+    noTurn.turn = false;
+    CHECK(NearDelta(RootSegment(turn, b, s, 0, noTurn, 0.f, 1.f), {{1, 0, 1}, 0}, 2e-3f));
+    // 2 周 (ループ) すると 180 度
+    CHECK(Near(RootDeltaBetween(turn, b, s, 0, turn.root, 0.f, AdvanceTime(0.f, 2.f, 1, 1, true), 1, true).turn, kPi, 4e-3f));
+}
+
+RM_TEST(Anim3d_StripRootKeepsTilt) {
+    Skeleton s = Chain();
+    Pose pose = RestPose(s);
+    BoneTRS start;
+    start.t = {0, 1, 0};
+    const Quat tilt = QuatAxisAngle({1, 0, 0}, 0.4f);
+    pose[0].t = {3, 1.2f, 4};
+    pose[0].r = RotY(70) * tilt;
+    ClipRootMotion set;
+    set.enabled = true;
+    StripRoot(pose, 0, set, start);
+    CHECK(NearV(pose[0].t, {0, 1.2f, 0}));        // 横だけ始めの値に (縦はそのまま)
+    CHECK(SameRotation(pose[0].r, tilt));         // Y のひねりだけ外れ、傾きは残る
+    CHECK(NearV(pose[1].t, s.bones[1].rest.t));   // ほかの骨はそのまま
+    set.vertical = true;
+    StripRoot(pose, 0, set, start);
+    CHECK(Near(pose[0].t.y, 1.f));
+}
+
+RM_TEST(Anim3d_MixRootDelta) {
+    const RootDelta a{{0, 0, 1}, 0.2f}, b{{0, 0, 3}, 0.f};
+    const RootDelta ds[] = {a, b};
+    const float half[] = {1, 1};
+    CHECK(NearDelta(MixRootDelta(ds, half), {{0, 0, 2}, 0.1f}));
+    const float onlyB[] = {0, 2};
+    CHECK(NearDelta(MixRootDelta(ds, onlyB), b));
+    const float none[] = {0, -1};
+    CHECK(NearDelta(MixRootDelta(ds, none), {}));
+}
+
+RM_TEST(Anim3d_PlayerRootMotion) {
+    SkinData skin;
+    skin.skeleton = Chain();
+    {
+        std::vector<Mat4> model;
+        ModelMatrices(skin.skeleton, RestPose(skin.skeleton), model);
+        for (const Mat4& m : model) skin.inverseBind.push_back(*Inverse(m));
+    }
+    std::vector<Clip> clips{WalkClip("歩く", 1.f), WalkClip("走る", 3.f), MakeClip(1.f, 4.f)};
+    clips[2].name = "待つ";  // (ルートモーションなし)
+    Player p;
+    p.Bind(skin.skeleton, clips);
+    std::vector<BoneMatrix> bones;
+    // 歩く: 0.5 秒で 0.5 m。姿勢の根は始めの所のまま (その場で歩く)
+    p.Play(0);
+    p.Tick(0.5f);
+    CHECK(NearDelta(p.RootStep(), {{0, 0, 0.5f}, 0}) && p.RootActive());
+    p.Evaluate(skin, bones);
+    CHECK(NearV(p.CurrentPose()[0].t, {0, 1, 0}));
+    // 消さないと、根はクリップどおり
+    p.stripRoot = false;
+    p.Evaluate(skin, bones);
+    CHECK(NearV(p.CurrentPose()[0].t, {0, 1, 0.5f}));
+    p.stripRoot = true;
+    // 時間のつまみは動かさない
+    p.SetTime(0.9f);
+    CHECK(NearDelta(p.RootStep(), {}));
+    // 速さを合わせる (アニメーター): クリップの速さと、倍率をかけた進み。
+    p.Play(0);
+    CHECK(Near(p.NaturalSpeed(), 1.f));
+    p.paceScale = 2.f;
+    p.Tick(0.25f);
+    CHECK(NearDelta(p.RootStep(), {{0, 0, 0.5f}, 0}));
+    p.paceScale = 1.f;
+    {
+        const Player::Motion half[] = {{0, 1}, {1, 1}};
+        p.SetBlend(half);
+        CHECK(Near(p.NaturalSpeed(), 2.f));
+        p.SetBlend({});
+    }
+    p.Play(2);
+    CHECK(p.NaturalSpeed() == 0);  // (根の動きを使わないクリップ)
+    // 混ぜる: 歩く (1 m/s) と走る (3 m/s) を半分ずつ → 2 m/s (足をそろえる: 割合は混ぜた長さで進む)
+    const Player::Motion mix[] = {{0, 1}, {1, 1}};
+    p.Play(0);
+    p.SetBlend(mix);
+    p.Tick(0.25f);
+    CHECK(NearDelta(p.RootStep(), {{0, 0, 0.5f}, 0}));
+    p.SetBlend({});
+    // フェード: 2 m/s で歩いている所から、動かない「待つ」へ 1 秒で。半分の所の 0.5 秒は 2 x 0.5 x (1 - 重み)
+    p.Play(1);
+    p.Tick(0.5f);  // 走る: 1.5 m (3 m/s)
+    CHECK(NearDelta(p.RootStep(), {{0, 0, 1.5f}, 0}));
+    p.Play(2, 1.f);
+    p.Tick(0.5f);
+    CHECK(Near(p.FadeWeight(), 0.5f));
+    CHECK(NearDelta(p.RootStep(), {{0, 0, 3.f * 0.5f * 0.5f}, 0}) && p.RootActive());
+    p.Tick(0.5f);  // フェードが終わった: 動かない
+    CHECK(NearDelta(p.RootStep(), {}) && !p.RootActive());
+    CHECK(p.RootBoneOf(0) == 0 && p.RootBoneOf(2) == -1);
+    CHECK(NearDelta(p.RootTotalsOf(1), {{0, 0, 3.f}, 0}));
+}
+
+// --- IK (docs/ANIMATION.md 7-2-1。Ik.h) ---
+
+namespace {
+
+// 腰 (根、高さ 1) → 腿 → 膝 → 足首 (下へ 0.45 ずつ)。
+Skeleton Leg() {
+    Skeleton s;
+    s.bones.push_back(MakeBone("腰", -1, {0, 1, 0}));
+    s.bones.push_back(MakeBone("腿", 0, {0.1f, 0, 0}));
+    s.bones.push_back(MakeBone("膝", 1, {0, -0.45f, 0}));
+    s.bones.push_back(MakeBone("足首", 2, {0, -0.45f, 0}));
+    return s;
+}
+
+float Dist(Vec3 a, Vec3 b) { return Length(a - b); }
+
+}  // namespace
+
+RM_TEST(Anim3d_FromToAndLimit) {
+    CHECK(NearV(QuatRotate(FromTo({1, 0, 0}, {0, 1, 0}), {1, 0, 0}), {0, 1, 0}));
+    CHECK(NearV(QuatRotate(FromTo({0, 0, 1}, {0, 0, -1}), {0, 0, 1}), {0, 0, -1}));  // 反対向き
+    CHECK(SameRotation(FromTo({0, 0, 0}, {1, 0, 0}), Quat{}));
+    const Quat big = QuatAxisAngle({0, 1, 0}, 2.f);
+    CHECK(SameRotation(LimitAngle(big, 0.5f), QuatAxisAngle({0, 1, 0}, 0.5f)));
+    CHECK(SameRotation(Partial(big, 0.f), Quat{}) && SameRotation(Partial(big, 1.f), big));
+}
+
+RM_TEST(Anim3d_SolveTwoBone) {
+    const Vec3 a{0, 1, 0}, b{0, 0.5f, 0.01f}, c{0, 0, 0};
+    // 届く目標: 先がちょうど着き、骨の長さは変わらない
+    const TwoBonePoints p = SolveTwoBone(a, b, c, {0, 0.4f, 0.3f}, {0, 0, 1});
+    CHECK(NearV(p.end, {0, 0.4f, 0.3f}, 1e-3f));
+    CHECK(Near(Dist(p.mid, a), Dist(b, a), 1e-4f) && Near(Dist(p.end, p.mid), Dist(c, b), 1e-3f));
+    // 曲げる向き (pole) の側に曲がる
+    CHECK(SolveTwoBone(a, b, c, {0, 0.3f, 0}, {0, 0, 1}).mid.z > 0.1f);
+    CHECK(SolveTwoBone(a, b, c, {0, 0.3f, 0}, {0, 0, -1}).mid.z < -0.1f);
+    // 届かない: まっすぐ伸ばす (長さは変えない)
+    const TwoBonePoints far = SolveTwoBone(a, b, c, {0, -5, 0}, {0, 0, 1});
+    CHECK(Near(Dist(far.end, a), Dist(b, a) + Dist(c, b), 1e-3f) && far.end.y < 0);
+    // ほぼ長さ 0 の骨 (補助の骨): 届く範囲の 下 > 上 にならず (Debug の std::clamp が止まらない)、有限の答えを返す
+    const TwoBonePoints tiny = SolveTwoBone(a, {0, 0.5f, 0}, {0, 0.49995f, 0}, {0, 0.2f, 0.3f}, {0, 0, 1});
+    CHECK(std::isfinite(tiny.mid.x + tiny.mid.y + tiny.mid.z + tiny.end.x + tiny.end.y + tiny.end.z));
+    CHECK(Near(Dist(tiny.mid, a), 0.5f, 1e-3f));
+}
+
+RM_TEST(Anim3d_ApplyTwoBoneAndLookAt) {
+    const Skeleton s = Leg();
+    Pose pose = RestPose(s);
+    std::vector<Mat4> model;
+    // 足首を前と上へ: 着いて、膝は前に曲がる
+    CHECK(ApplyTwoBone(pose, s, model, 3, {0.1f, 0.3f, 0.2f}, {0, 0, 1}, 1.f));
+    CHECK(NearV(BonePosition(model, 3), {0.1f, 0.3f, 0.2f}, 2e-3f));
+    CHECK(BonePosition(model, 2).z > 0.1f);
+    // 重み 0: 変わらない。骨が足りない (腿は親の親が無い): false
+    Pose still = RestPose(s);
+    CHECK(!ApplyTwoBone(still, s, model, 3, {0, 0.5f, 0}, {0, 0, 1}, 0.f));
+    CHECK(!ApplyTwoBone(still, s, model, 1, {0, 0.5f, 0}, {0, 0, 1}, 1.f));
+    for (size_t i = 0; i < still.size(); ++i) CHECK(SameRotation(still[i].r, s.bones[i].rest.r));
+    // 向ける: 前 (+Z) を右 (+X) へ。上限 30 度なら 30 度だけ
+    Pose head = RestPose(s);
+    const Vec3 fwd = RestForward(s, 0);
+    CHECK(NearV(fwd, {0, 0, 1}));
+    CHECK(ApplyLookAt(head, s, model, 0, fwd, {5, 1, 0}, 3.f, 1.f));
+    CHECK(NearV(QuatRotate(head[0].r, {0, 0, 1}), {1, 0, 0}, 1e-3f));
+    head = RestPose(s);
+    ApplyLookAt(head, s, model, 0, fwd, {5, 1, 0}, 30.f * kPi / 180.f, 1.f);
+    CHECK(Near(std::acos(std::clamp(Dot(QuatRotate(head[0].r, {0, 0, 1}), {0, 0, 1}), -1.f, 1.f)), 30.f * kPi / 180.f, 1e-3f));
+    // 足を面に: 上を傾いた法線へ (上限まで)
+    Pose foot = RestPose(s);
+    const Vec3 n = Normalize({0, 1, 1});
+    CHECK(AlignToNormal(foot, s, model, 3, n, 1.f, 1.f));
+    CHECK(NearV(TransformDirection(model[3], {0, 1, 0}), n, 1e-3f));
+}
+
+// ブレンドシェイプの重み (docs/ANIMATION.md 7-2-2): クリップの曲線を姿勢と一緒に読み、混ぜる・フェードも同じ重みで。
+RM_TEST(Anim3d_PlayerMorphWeights) {
+    SkinData skin;
+    skin.skeleton = Chain();
+    std::vector<Clip> clips(3);
+    clips[0] = MakeClip(1.f, 4.f);
+    clips[0].name = "笑う";
+    clips[0].morphs = {{"口", {0, 0.25f, 0.5f, 0.75f, 1.f}}};
+    clips[1] = MakeClip(1.f, 4.f);
+    clips[1].name = "怒る";
+    clips[1].morphs = {{"眉", {1.f}}};
+    clips[2] = MakeClip(1.f, 4.f);
+    clips[2].name = "何もしない";
+    const std::string names[] = {"口", "眉", "目"};
+    const float defaults[] = {0.f, 0.f, 0.3f};
+    Player p;
+    p.Bind(skin.skeleton, clips);
+    p.BindMorphs(names, defaults);
+    p.Play(0);
+    p.Tick(0.5f);
+    p.EvaluatePose(skin.skeleton);
+    CHECK(Near(p.MorphWeights()[0], 0.5f) && Near(p.MorphWeights()[1], 0.f) && Near(p.MorphWeights()[2], 0.3f));  // 曲線の無い形は初めの値
+    CHECK(p.MorphAnimated(0) && !p.MorphAnimated(1));
+    // 混ぜる: 同じ割合の時刻で読み、重みで混ぜる (笑う 0.5 と 怒る の眉 1 を半分ずつ)
+    const Player::Motion mix[] = {{0, 1}, {1, 1}};
+    p.SetBlend(mix);
+    p.EvaluatePose(skin.skeleton);
+    CHECK(Near(p.MorphWeights()[0], 0.25f) && Near(p.MorphWeights()[1], 0.5f));
+    p.SetBlend({});
+    // フェード: 止めた重みから新しいクリップの重みへ
+    p.Play(0);
+    p.Tick(1.f);  // (ループで 0 に戻る手前ではなく、時刻 0)
+    p.SetTime(1.f - 1e-4f);
+    p.EvaluatePose(skin.skeleton);
+    const float start = p.MorphWeights()[0];
+    p.Play(2, 1.f);
+    p.Tick(0.5f);
+    p.EvaluatePose(skin.skeleton);
+    CHECK(Near(p.MorphWeights()[0], start * 0.5f, 1e-3f));
+    // 形の無いモデル: 空
+    Player none;
+    none.Bind(skin.skeleton, clips);
+    none.Play(0);
+    none.EvaluatePose(skin.skeleton);
+    CHECK(none.MorphWeights().empty());
+}
+
+// 足すレイヤーの基準「クリップの最初のコマ」(7-5): 今のクリップの始めの姿勢と形の重み。
+RM_TEST(Anim3d_PlayerFirstFrame) {
+    SkinData skin;
+    skin.skeleton = Chain();
+    std::vector<Clip> clips{WalkClip("歩く", 2.f)};
+    clips[0].root.enabled = false;  // (根を消さない: 始めの姿勢そのもの)
+    clips[0].morphs = {{"口", {0.2f, 0.4f, 0.6f, 0.8f, 1.f}}};
+    const std::string names[] = {"口"};
+    const float defaults[] = {0.f};
+    Player p;
+    p.Bind(skin.skeleton, clips);
+    p.BindMorphs(names, defaults);
+    Pose first;
+    std::vector<float> morphs;
+    p.FirstFrame(skin.skeleton, first, morphs);  // クリップが無い: 休みの姿勢
+    CHECK(NearV(first[0].t, {0, 1, 0}) && morphs.size() == 1 && Near(morphs[0], 0.f));
+    p.Play(0);
+    p.Tick(0.5f);
+    p.FirstFrame(skin.skeleton, first, morphs);
+    CHECK(NearV(first[0].t, {0, 1, 0}) && Near(morphs[0], 0.2f));  // 今の時刻 (0.5 秒) ではなく始め
+}
+
+// --- 揺れる骨 (docs/ANIMATION.md 7-2-3。Spring.h) ---
+
+namespace {
+
+// 根 → 1 → 2 (+X へ 1 ずつ、横に寝た鎖)。
+Skeleton Tail() {
+    Skeleton s;
+    s.bones.push_back(MakeBone("根", -1, {0, 0, 0}));
+    s.bones.push_back(MakeBone("一", 0, {1, 0, 0}));
+    s.bones.push_back(MakeBone("二", 1, {1, 0, 0}));
+    return s;
+}
+
+Vec3 Tip(const Skeleton& s, const Pose& pose) {
+    std::vector<Mat4> m;
+    ModelMatrices(s, pose, m);
+    return BonePosition(m, 2);
+}
+
+}  // namespace
+
+RM_TEST(Anim3d_SpringsSagAndKeepLength) {
+    const Skeleton s = Tail();
+    SpringState st;
+    SpringJoint set;
+    set.stiffness = 0;
+    set.gravity = 9.8f;
+    AddSpringChain(s, 0, set, st.joints);
+    CHECK(st.joints.size() == 2 && st.joints[0].bone == 1 && st.joints[1].parent == 1);
+    std::vector<Mat4> model;
+    Pose pose;
+    for (int i = 0; i < 120; ++i) {
+        pose = RestPose(s);
+        StepSprings(st, s, pose, model, Mat4{}, 1.f / 60.f, false);
+    }
+    const Vec3 tip = Tip(s, pose);
+    CHECK(tip.y < -1.f);                                              // 重力で垂れる
+    CHECK(Near(Length(BonePosition(model, 1)), 1.f, 1e-3f));          // 長さは変わらない
+    CHECK(Near(Length(tip - BonePosition(model, 1)), 1.f, 1e-3f));
+    // 戻る強さだけにすると、アニメーションの向き (横) へ戻っていく
+    for (SpringJoint& j : st.joints) j.gravity = 0, j.stiffness = 4.f;
+    for (int i = 0; i < 240; ++i) {
+        pose = RestPose(s);
+        StepSprings(st, s, pose, model, Mat4{}, 1.f / 60.f, false);
+    }
+    CHECK(Tip(s, pose).y > tip.y + 0.5f);
+}
+
+RM_TEST(Anim3d_SpringsCollideWarpAndFrameRate) {
+    const Skeleton s = Tail();
+    SpringJoint set;
+    set.stiffness = 0;
+    set.gravity = 0;
+    // 当たりの球: 先 (2, 0, 0) を囲む。押し出されて、球の外 (半径 + 太さ) に出る
+    SpringState st;
+    AddSpringChain(s, 0, set, st.joints);
+    st.spheres.push_back({0, {2, 0, 0.2f}, 0.5f});
+    std::vector<Mat4> model;
+    Pose pose = RestPose(s);
+    StepSprings(st, s, pose, model, Mat4{}, 1.f / 60.f, false);
+    CHECK(Length(Tip(s, pose) - Vec3{2, 0, 0.2f}) > 0.45f);  // (長さに戻すので、ほぼ球の外)
+    // ワープ: エンティティが遠くへ飛んだら、始め直す (アニメーションの形のまま)
+    SpringState w;
+    SpringJoint g = set;
+    g.gravity = 9.8f;
+    AddSpringChain(s, 0, g, w.joints);
+    for (int i = 0; i < 30; ++i) {
+        pose = RestPose(s);
+        StepSprings(w, s, pose, model, Mat4{}, 1.f / 60.f, false);
+    }
+    const Mat4 far = space3d::LocalMatrix({{50, 0, 0}, {0, 0, 0}, {1, 1, 1}});
+    pose = RestPose(s);
+    StepSprings(w, s, pose, model, far, 0.f, false);
+    CHECK(NearV(Tip(s, pose), {2, 0, 0}, 1e-3f));
+    // 30 fps と 60 fps でほぼ同じ形 (刻みは 1/60 秒ずつ)
+    SpringState a, b;
+    AddSpringChain(s, 0, g, a.joints);
+    AddSpringChain(s, 0, g, b.joints);
+    Pose pa, pb;
+    for (int i = 0; i < 30; ++i) {
+        pa = RestPose(s);
+        StepSprings(a, s, pa, model, Mat4{}, 1.f / 30.f, false);
+    }
+    for (int i = 0; i < 60; ++i) {
+        pb = RestPose(s);
+        StepSprings(b, s, pb, model, Mat4{}, 1.f / 60.f, false);
+    }
+    CHECK(Length(Tip(s, pa) - Tip(s, pb)) < 0.02f);
+}
+
+// 枝分かれ: 根に揺れる子が 2 つ (+X と -X の 2 本の鎖)。根は回さず、2 本ともその先が垂れる (最後の子だけに合わせない)。
+RM_TEST(Anim3d_SpringsBranch) {
+    Skeleton s;
+    s.bones.push_back(MakeBone("根", -1, {0, 0, 0}));
+    s.bones.push_back(MakeBone("右", 0, {1, 0, 0}));
+    s.bones.push_back(MakeBone("右先", 1, {1, 0, 0}));
+    s.bones.push_back(MakeBone("左", 0, {-1, 0, 0}));
+    s.bones.push_back(MakeBone("左先", 3, {-1, 0, 0}));
+    SpringState st;
+    SpringJoint set;
+    set.stiffness = 0;
+    set.gravity = 9.8f;
+    AddSpringChain(s, 0, set, st.joints);
+    CHECK(st.joints.size() == 4);
+    std::vector<Mat4> model;
+    Pose pose;
+    for (int i = 0; i < 120; ++i) {
+        pose = RestPose(s);
+        StepSprings(st, s, pose, model, Mat4{}, 1.f / 60.f, false);
+    }
+    CHECK(SameRotation(pose[0].r, Quat{}));                    // 根は回らない
+    CHECK(NearV(BonePosition(model, 1), {1, 0, 0}, 1e-3f));   // 枝の根元はアニメーションのまま
+    CHECK(NearV(BonePosition(model, 3), {-1, 0, 0}, 1e-3f));
+    CHECK(BonePosition(model, 2).y < -0.5f && BonePosition(model, 4).y < -0.5f);  // 2 本とも垂れる
+    CHECK(Near(Length(BonePosition(model, 2) - BonePosition(model, 1)), 1.f, 1e-3f));
+    CHECK(Near(Length(BonePosition(model, 4) - BonePosition(model, 3)), 1.f, 1e-3f));
+}
+
+// 遠い物を間引く (docs/ANIMATION.md 7-3。Thinning.h): 画面の上の大きさ → 何フレームに 1 回。見えない物は 0。
+RM_TEST(Anim3d_ThinningRule) {
+    CHECK(PoseInterval(0.5f, true) == 1 && PoseInterval(kThinNear, true) == 1);
+    CHECK(PoseInterval(0.1f, true) == 2 && PoseInterval(0.01f, true) == 4);
+    CHECK(PoseInterval(0.01f, false) == 1);  // 間引かない
+    CHECK(PoseInterval(0.f, true) == 0 && PoseInterval(0.f, false) == 0 && PoseInterval(-1.f, true) == 0);  // 見えない
+    int made = 0;
+    for (unsigned long long f = 0; f < 40; ++f) made += PoseThisFrame(4, f, 3) ? 1 : 0;
+    CHECK(made == 10);
+    CHECK(PoseThisFrame(1, 7, 5) && !PoseThisFrame(0, 7, 5));
+    // ずらし: 同じフレームに集まらない
+    CHECK(PoseThisFrame(2, 10, 0) != PoseThisFrame(2, 10, 1));
 }

@@ -14,7 +14,13 @@ MeshLoader::MeshLoader(LoadFn load)
 MeshLoader::~MeshLoader() {
     if (worker_.joinable()) {
         worker_.request_stop();
-        stopReading_ = true;  // 読んでいるファイルは、次に確かめるときに止まる (request_stop の後: Run を見る)
+        {
+            // 読んでいるファイルは、次に確かめるときに止まる (request_stop の後: Run を見る)。
+            // ロックの中で立てる: Run が次のファイルを取り出して stopReading_ を戻すのと入れ違うと、
+            // 取り消しが上書きされて、そのファイルを読み終わるまで閉じられない。
+            std::lock_guard lock(mu_);
+            stopReading_ = true;
+        }
         wake_.notify_all();
         worker_.join();  // 今読んでいるファイルがあれば、それを待つ
     }

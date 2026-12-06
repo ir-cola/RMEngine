@@ -189,7 +189,10 @@ void ComputeBoneBounds(SkinData& skin, const std::vector<Vec3>& positions) {
 
 uint32_t ClipFrames(float duration, float rate) {
     if (!(duration > 0.f) || !(rate > 0.f)) return 1;
-    return static_cast<uint32_t>(std::lround(duration * rate)) + 1;
+    // 先に上限で切ってから丸める: 範囲の外の lround は結果が決まっていない (MSVC の long は 32 ビット。
+    // LocalStop が極端に大きい FBX - 2026-12-04)。
+    const double n = std::min(static_cast<double>(duration) * static_cast<double>(rate), 2147483646.0);
+    return static_cast<uint32_t>(std::llround(n)) + 1;
 }
 
 }  // namespace rm::space3d

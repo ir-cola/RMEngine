@@ -305,6 +305,12 @@ StructuredBuffer<float4> DrawnTrails : register(t4);
 Texture2D DotImage : register(t5);
 SamplerState DotSampler : register(s0);
 
+// 粒の色と絵は画面の色 (sRGB)。描き先は 3D の HDR の絵 (線形の光) なので、書く前に直す。
+float3 ParticleLight(float3 c) {
+    c = saturate(c);
+    return c <= 0.04045 ? c / 12.92 : pow(abs((c + 0.055) / 1.055), 2.4);
+}
+
 struct ParticleOut {
     float4 position : SV_Position;
     float4 color : COLOR0;
@@ -361,7 +367,7 @@ float4 ParticlePS(ParticleOut i) : SV_Target {
         float2 cell = float2(f % cols, f / cols);
         float2 uv = (cell + float2(i.uv.x * 0.5 + 0.5, 0.5 - i.uv.y * 0.5)) / float2(cols, rows);
         float4 t = DotImage.Sample(DotSampler, uv);
-        return float4(i.color.rgb * t.rgb, saturate(i.color.a * t.a));
+        return float4(ParticleLight(i.color.rgb * t.rgb), saturate(i.color.a * t.a));
     }
     float d2 = dot(i.uv, i.uv);
     float a = 1;
@@ -378,7 +384,7 @@ float4 ParticlePS(ParticleOut i) : SV_Target {
         float n = Noise2(i.uv * 2.5 + float(i.seed % 997) * 0.37) * 0.6 + Noise2(i.uv * 5 + float(i.seed % 331)) * 0.4;
         a = saturate(1 - d2) * saturate(n * 1.4 - 0.15);
     }
-    return float4(i.color.rgb, saturate(i.color.a * a));
+    return float4(ParticleLight(i.color.rgb), saturate(i.color.a * a));
 }
 
 // トレイル: 粒がいた所 (新しい順; 0 が今いる所)。
@@ -415,7 +421,7 @@ ParticleOut TrailVS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
 
 float4 TrailPS(ParticleOut i) : SV_Target {
     float a = saturate(1 - i.uv.x * i.uv.x);
-    return float4(i.color.rgb, saturate(i.color.a * a));
+    return float4(ParticleLight(i.color.rgb), saturate(i.color.a * a));
 }
 )";
 

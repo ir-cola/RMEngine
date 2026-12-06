@@ -33,6 +33,16 @@ void MigrateImport(json::Value& import) {
     }
 }
 
+bool MigrateModelFront(json::Value& import) {
+    if (!import.IsObject()) return false;
+    const json::Value& axes = import.Get("axes");
+    const std::string a = axes.IsString() ? axes.AsString() : std::string("Auto");
+    if (a != "Auto" && a != "YUpRight" && a != "ZUpRight") return false;  // (左手系・細かく指定は前と同じ)
+    const json::Value& turn = import.Get("turnAround");
+    import.Set("turnAround", json::Value(!(turn.IsBool() && turn.AsBool())));
+    return true;
+}
+
 json::Value ImportInMeta(std::string_view metaText) {
     if (auto v = json::Parse(metaText); v && v->IsObject()) {
         json::Value imp = v->Get("import");
@@ -48,6 +58,7 @@ std::string MetaWithImport(std::string_view metaText, const json::Value& import)
     json::Value doc = json::Value::MakeObject();
     if (auto v = json::Parse(metaText); v && v->IsObject()) doc = std::move(*v);
     doc.Set("import", import);
+    doc.Set(kModelFrontKey, json::Value(int64_t{1}));  // (書く設定は、いつも今の読み方のもの)
     return json::Write(doc) + "\n";
 }
 
@@ -71,7 +82,13 @@ bool ReadText(const fs::path& p, std::string& out) {
 json::Value ReadImportJson(const fs::path& file) {
     std::string text;
     if (!ReadText(MetaOf(file), text)) return json::Value::MakeObject();
-    return ImportInMeta(text);
+    json::Value imp = ImportInMeta(text);
+    // 0.0.72 より前のモデルの .meta: 前と同じ見た目のまま読む (kModelFrontKey)。
+    if (KindOf(PathToUtf8(file.filename()), false) == Kind::Model) {
+        const auto doc = json::Parse(text);
+        if (!doc || !doc->IsObject() || doc->Get(kModelFrontKey).IsNull()) MigrateModelFront(imp);
+    }
+    return imp;
 }
 
 bool WriteImportJson(const fs::path& file, const json::Value& import, const std::string& guid) {

@@ -20,7 +20,7 @@ cbuffer Fall : register(b4) {
     float4 precipWind;   // xy: 今の風 (m/s、ワールドの x z)、zw: 風が運んだ距離
     float4 precipFall;   // x: 最小の落下 (m/s)、y: それぞれがさらに速くなれる量、z: 風がどれだけ運ぶか (Falling.h の FallOf)
     float4 precipPlace;  // 場所ごとの降り方: x: 格子の間隔 (m)、y: 一辺の点の数、z: 1 = 使う。w: 積もった雪の深さ (m)
-    float4 precipPlaceSnow[13];  // 格子の点ごとの雪の割合 (4 つずつ。行が z、列が x)
+    float4 precipPlaceSnow[43];  // 格子の点ごとの雪の割合 (4 つずつ。行が z、列が x)
 };
 float PlaceCell(int k) { return precipPlaceSnow[k >> 2][k & 3]; }
 // 目からの横のずれ `rel` (x z) の場所で、降るもののうち雪の割合 (格子を線形に補間)。
@@ -153,7 +153,7 @@ float4 FallPS(PrecipOut i) : SV_Target {
         float heavy = camRight.w, big = 1 - smoothstep(0.03, 0.12, heavy);
         a = snow ? saturate((1 - length(i.uv)) * 2.5) * 0.9 : (1 - abs(i.uv.x)) * (0.55 - 0.25 * i.uv.y * i.uv.y) * lerp(0.32 + 0.4 * heavy, 0.6, big);
     }
-    return float4(ToScreen(precipLight.rgb * (snow ? 1.0 : 0.85)), saturate(a) * i.fade);
+    return float4(precipLight.rgb * (snow ? 1.0 : 0.85), saturate(a) * i.fade);  // (線形の光: 描き先は HDR の絵)
 }
 )";
 
@@ -581,7 +581,7 @@ float4 SnowLayerPS(SnowOut i) : SV_Target {
     float3 n = normalize(i.nrm);
     float3 v = normalize(eye.xyz - i.wpos);
     float grain = (WetNoise(i.wpos.xz * 40) - 0.5) * 0.05;  // (少し不均一に: プラスチックのようにしない)
-    return float4(ToScreen(Fogged(Shade(kSnowWhite + grain, 0, 0.75, n, v, i.wpos), i.wpos)), 1);
+    return float4(Fogged(Shade(kSnowWhite + grain, 0, 0.75, n, v, i.wpos), i.wpos), 1);  // (線形の光: モデルと同じ)
 }
 )";
 

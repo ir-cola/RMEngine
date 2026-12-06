@@ -12,6 +12,8 @@
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/View.h"
 #include "rm_engine/weather/runtime/Falling.h"
+#include "rm_engine/weather/runtime/Lightning.h"
+#include "rm_engine/weather/runtime/RainShafts.h"
 #include "rm_engine/weather/runtime/Weather.h"
 
 #include <Windows.h>
@@ -156,6 +158,128 @@ RM_TEST(Weather_SkyLook) {
     CHECK(SnowCoverNow(Of(WeatherPreset::Snow)) == 0.f);
 }
 
+// 稲妻 (Lightning.h、2026-11-26): 空の閃光と同じ時に起き、光ってから kBoltLife 秒で消える。明るさは強く光る →
+// 暗く → もう一度 → 残光。形は雲の下から地面までつながった幹と、細く暗い枝。場所はカメラから遠すぎず近すぎない。
+// 遠くの雨の幕: 降る所だけ・近すぎる所と遠すぎる所は無し・遠い順・カメラの方を向いて風下へ傾く・シェーダー。
+RM_TEST(Weather_RainShafts) {
+    constexpr int n = 8;
+    constexpr float cell = 24.f;
+    PlaceClouds map;
+    map.firstX = 0, map.firstZ = 0;
+    map.rains.assign(n * n, 0.f);
+    map.rains[0] = 1.f;           // (0, 0): カメラの真下 -> 近すぎる (雨粒が見える)
+    map.rains[2 * n + 5] = 0.6f;  // (120, 48)
+    map.rains[6 * n + 1] = 0.3f;  // (24, 144)
+    map.rains[7 * n + 7] = 0.01f; // 少なすぎる
+    std::vector<RainShaft> shafts;
+    RainShaftsOf(map, n, cell, {0, 2, 0}, shafts);
+    CHECK(shafts.size() == 2);
+    if (shafts.size() == 2) {
+        CHECK(shafts[0].x == 24.f && shafts[0].z == 144.f && Near(shafts[0].rain, 0.3f));  // 遠いほうが先
+        CHECK(shafts[1].x == 120.f && shafts[1].z == 48.f && Near(shafts[1].rain, 0.6f) && shafts[1].width > cell);
+    }
+    // ずれた地図でも、同じ所は同じ模様。
+    PlaceClouds moved = map;
+    moved.firstX = -cell;
+    moved.rains.assign(n * n, 0.f);
+    moved.rains[2 * n + 6] = 0.6f;  // (同じ x 120)
+    std::vector<RainShaft> again;
+    RainShaftsOf(moved, n, cell, {0, 2, 0}, again);
+    CHECK(again.size() == 1 && shafts.size() == 2 && again[0].seed == shafts[1].seed);
+    PlaceClouds distant = map;
+    distant.firstX = kShaftReach + 100;
+    RainShaftsOf(distant, n, cell, {0, 2, 0}, again);
+    CHECK(again.empty());
+    map.rains.pop_back();
+    RainShaftsOf(map, n, cell, {0, 2, 0}, again);
+    CHECK(again.empty());
+    // 板: カメラの方を向き (横の向きはカメラへの向きに直角)、下から上へ、上は風上へずれる。
+    const RainShaft one{100, 0, 20, 0.5f, 7};
+    std::vector<ShaftVertex> quads;
+    ShaftQuads(std::span<const RainShaft>(&one, 1), {0, 2, 0}, -10, 170, {0, 0}, quads);
+    CHECK(quads.size() == 6);
+    CHECK(Near(quads[0].position, {100, -10, 10}) && Near(quads[1].position, {100, -10, -10}) && Near(quads[2].position, {100, 170, -10}));
+    CHECK(quads[2].v == 1.f && quads[0].v == 0.f && Near(quads[0].away, 100) && quads[0].rain == 0.5f);
+    ShaftQuads(std::span<const RainShaft>(&one, 1), {0, 2, 0}, -10, 170, {9, 0}, quads);
+    CHECK(Near(quads[2].position.x, 100 - 180) && Near(quads[1].position.x, 100));  // (風 9 m/s、高さ 180 m: 180 m 風上へ)
+    CHECK(Compiles(kRainShaftHlsl, "ShaftVS", "vs_4_0") && Compiles(kRainShaftHlsl, "ShaftPS", "ps_4_0"));
+}
+
+RM_TEST(Weather_LightningBolt) {
+    // 起きる時: 空が光っている時は、いつも稲妻も見えている (同じ数から決まる)。
+    Weather storm = Of(WeatherPreset::Storm);
+    CHECK(LightningOn(storm) && !LightningOn(Of(WeatherPreset::Clear)));
+    int strikes = 0;
+    for (int k = 1; k < 4000; ++k) {
+        const double t = k * 0.05;
+        const auto s = StrikeAt(t);
+        const float flash = SkyWeatherOf(storm, t).flash;
+        if (flash > 0) CHECK(s && Near(flash, s->strength * FlashGlow(s->age)));
+        if (s) {
+            ++strikes;
+            CHECK(s->age >= 0 && s->age < kBoltLife && s->strength >= 0.5f && s->strength <= 1.f);
+            // 同じ時間なら同じ稲妻。少し後でも、消えるまでは同じ稲妻 (年だけ進む)。
+            const auto again = StrikeAt(t);
+            CHECK(again && again->seed == s->seed && again->age == s->age);
+            if (s->age + 0.02f < kBoltLife) {
+                const auto later = StrikeAt(t + 0.02);
+                CHECK(later && later->seed >= s->seed);
+            }
+        }
+    }
+    CHECK(strikes > 20 && strikes < 3000);
+    CHECK(!StrikeAt(0) && !StrikeAt(-1));
+    // 明るさ: 落ちた瞬間が一番明るく、一度暗くなり、もう一度光ってから残光で消える。
+    CHECK(BoltGlow(0) == 1 && BoltGlow(0.07f) < BoltGlow(0.12f) && BoltGlow(0.12f) > BoltGlow(0.3f) && BoltGlow(0.3f) > BoltGlow(0.6f));
+    CHECK(BoltGlow(0.6f) > 0 && BoltGlow(kBoltLife) == 0 && BoltGlow(-0.1f) == 0);
+    CHECK(FlashGlow(0) == 1 && FlashGlow(0.45f) == 0 && FlashGlow(0.3f) < BoltGlow(0.3f) + 0.3f);
+    // 場所: 地面に、カメラから kBoltNear .. kBoltFar。上の端は雲の下 (地面から kBoltHeight)。
+    for (uint32_t seed = 1; seed < 200; ++seed) {
+        Vec3 top, bottom;
+        BoltPlace(seed, {10, 2, -5}, 0, top, bottom);
+        const float d = std::sqrt((bottom.x - 10) * (bottom.x - 10) + (bottom.z + 5) * (bottom.z + 5));
+        CHECK(d >= kBoltNear - 0.01f && d <= kBoltFar + 0.01f && bottom.y == 0 && Near(top.y, kBoltHeight));
+    }
+    // 形: 幹は top から bottom へつながる (128 本)。ぶれは長さの 3 割より小さい。枝は 2 〜 4 本で、細く暗い。
+    const Vec3 top{0, 260, 0}, bottom{30, 0, 200};
+    const std::vector<BoltSegment> path = BoltPath(7, top, bottom);
+    CHECK(path.size() > 128);
+    bool joined = Near(path[0].a.x, top.x) && Near(path[0].a.y, top.y) && Near(path[127].b.x, bottom.x) && Near(path[127].b.z, bottom.z);
+    const float len = std::sqrt(30.f * 30.f + 260.f * 260.f + 200.f * 200.f);
+    bool hugsLine = true;
+    for (size_t i = 0; i < 128; ++i) {
+        if (i > 0) joined = joined && path[i].a.x == path[i - 1].b.x && path[i].a.y == path[i - 1].b.y && path[i].a.z == path[i - 1].b.z;
+        // 線 top-bottom からの距離
+        const Vec3 p = path[i].b;
+        const Vec3 d{bottom.x - top.x, bottom.y - top.y, bottom.z - top.z};
+        const Vec3 q{p.x - top.x, p.y - top.y, p.z - top.z};
+        const Vec3 c{q.y * d.z - q.z * d.y, q.z * d.x - q.x * d.z, q.x * d.y - q.y * d.x};
+        hugsLine = hugsLine && std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z) / len < 0.3f * len;
+        CHECK(path[i].width == 1 && path[i].glow == 1);
+    }
+    CHECK(joined && hugsLine);
+    const size_t twigs = path.size() - 128;
+    CHECK(twigs % 32 == 0 && twigs / 32 >= 2 && twigs / 32 <= 4);
+    bool thin = true;
+    for (size_t i = 128; i < path.size(); ++i) thin = thin && path[i].width < 1 && path[i].glow < 1 && path[i].glow > 0;
+    CHECK(thin);
+    // 同じ種なら同じ形、違う種なら違う形。
+    const std::vector<BoltSegment> same = BoltPath(7, top, bottom), other = BoltPath(8, top, bottom);
+    CHECK(same.size() == path.size() && same[60].b.x == path[60].b.x && other[60].b.x != path[60].b.x);
+    CHECK(BoltPath(1, top, top).empty());
+    // 帯: 1 本につき 12 個の頂点 (芯とにじみ)。カメラの方を向く (帯の横の向きは見る向きと直角)。
+    std::vector<BoltVertex> verts;
+    const Vec3 eye{0, 2, -50};
+    BoltRibbons(path, eye, 1.4f, 10.f, verts);
+    CHECK(verts.size() == path.size() * 12);
+    const Vec3 side{verts[1].position.x - verts[0].position.x, verts[1].position.y - verts[0].position.y, verts[1].position.z - verts[0].position.z};
+    const Vec3 mid{(path[0].a.x + path[0].b.x) / 2 - eye.x, (path[0].a.y + path[0].b.y) / 2 - eye.y, (path[0].a.z + path[0].b.z) / 2 - eye.z};
+    const float sideLen = std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z);
+    const float midLen = std::sqrt(mid.x * mid.x + mid.y * mid.y + mid.z * mid.z);
+    CHECK(Near(sideLen, 1.4f) && std::fabs(side.x * mid.x + side.y * mid.y + side.z * mid.z) / (sideLen * midLen) < 1e-3f);
+    CHECK(verts[0].across == -1 && verts[1].across == 1 && verts[6].light < verts[0].light);
+}
+
 // 雷: ときどき光る。時間が進んでいるときだけ (雲が多いときだけ)。
 RM_TEST(Weather_Lightning) {
     Weather storm = Of(WeatherPreset::Storm);
@@ -208,6 +332,21 @@ RM_TEST(Weather_Fade) {
     BeginFade(now, 0);
     now.cloudAmount = 75;
     CHECK(Near(NowOf(now).clouds, 0.75f));
+}
+
+// 雨雲の下で始めたフェード (SetWeather(快晴) ...) は、始まりに雨雲の雨を持ち込まない: 雨雲の無い所には降らない。
+RM_TEST(Weather_FadeUnderRainCloudStaysThere) {
+    Weather sky = Of(WeatherPreset::Clear);
+    sky.placeSnow = 0;
+    sky.placeMore = 1;
+    sky.placeLocal = 0.8f;  // (カメラのいる所に雨雲)
+    BeginFade(sky, 10);
+    ApplyPreset(sky, WeatherPreset::Clear);
+    sky.fadeElapsed = 2;
+    CHECK(Near(RainNow(NowOf(sky)), 0.8f));  // 雨雲の下: 雨雲の雨のまま
+    CHECK(RainNow(NowOf(sky, false)) == 0.f);  // シーン全体: 降らない
+    sky.placeLocal = 0;  // (雨雲の無い所へ)
+    CHECK(RainNow(NowOf(sky)) == 0.f);
 }
 
 // 風: 向き (0 で正面の -Z、+ で左) と強さをベクトルで持つ。雲の流れと雨粒の傾きは風で決まる。
@@ -489,6 +628,21 @@ void FakeGrid(const game_production::Scene&, Vec3 center, float step, int count,
 
 }  // namespace
 
+// 雪片の止まる高さ: カメラのまわりで一番深い積雪 (地図全体の一番深い所ではない)。
+RM_TEST(Weather_WetMapMostSnowNear) {
+    WetMap map;
+    std::vector<WetWay> ways;
+    MoveWetMap(map, ways, -32, -32);  // (-64 .. 64 m)
+    const size_t n = kWetMapCells;
+    map.cells[57 * n + 57][0].snow = 0.5f;  // (50, 50) の深い雪
+    map.cells[32 * n + 33][1].snow = 0.1f;  // (3, 0) の浅い雪
+    CHECK(Near(WetMapMostSnow(map), 0.5f));
+    CHECK(Near(WetMapMostSnowNear(map, 0, 0, 18), 0.1f));
+    CHECK(Near(WetMapMostSnowNear(map, 50, 50, 1), 0.5f));
+    CHECK(WetMapMostSnowNear(map, -40, -40, 5) == 0.f);
+    CHECK(WetMapMostSnowNear(WetMap{}, 0, 0, 5) == 0.f);
+}
+
 // 場所ごとの濡れと積雪 (段階 2): カメラのまわりのマス目の地図。雪の所だけ積もり、雨の所だけ濡れ、
 // 雨の所の雪は溶ける。どこでも同じ降り方なら、シーン全体で 1 つのとき (StepWet) とまったく同じ。
 RM_TEST(Weather_WetMap) {
@@ -606,6 +760,32 @@ RM_TEST(Weather_WetMapRun) {
     game_production::SystemContext first{scene, 0.f};
     RunWeather(first);
     CHECK(WetMapNow(w) != nullptr && WetMapMostSnow(w.wetMap) == 0.f && WetCellAt(w.wetMap, -20, 0)->at(0).sun == 0.f);
+}
+
+// 場所の降り方と空: シーン全体の空 (place false) はカメラのいる所の倍率 (湿り気) で薄れず、みぞれでも雲が
+// 減らない (砂漠に入っても雨雲と雷はそのまま)。Play の前は、カメラのいる所の降り方 (here) で雨か雪かが
+// 決まり、隠れた「雪にする」は使わない (15 ℃ で「大雪」: 雨の霧)。答える者が書いたら here は使わない。
+RM_TEST(Weather_PlaceSky) {
+    Weather w = Of(WeatherPreset::Storm);
+    w.cloudAmount = 0;
+    w.placeSnow = 0;
+    w.placeMore = 0.1f;  // (砂漠)
+    CHECK(Near(TargetOf(w).rain, 0.1f) && Near(TargetOf(w, false).rain, 1.f) && LightningOn(w));
+    w.placeSnow = 0.5f;  // (みぞれ)
+    w.placeMore = 1;
+    CHECK(Near(TargetOf(w, false).rain, 0.5f) && Near(TargetOf(w, false).snow, 0.5f) && Near(SkyCoverOf(w), 1.f));
+    Weather heavy = Of(WeatherPreset::HeavySnow);  // (雪にする: 入り)
+    const WeatherPlace warm{0.f, 1.f, 0.f};          // (15 ℃: 雨)
+    CHECK(TargetOf(heavy, true, &warm).snow == 0.f && Near(TargetOf(heavy, true, &warm).rain, 0.8f));
+    CHECK(FogColorOf(NowOf(heavy, true, &warm), {1, 1, 1, 1}).r < FogColorOf(NowOf(heavy), {1, 1, 1, 1}).r);  // (雪の白い霧ではない)
+    heavy.placeSnow = 1;  // (Play: 答える者が書いた)
+    CHECK(Near(TargetOf(heavy, true, &warm).snow, 0.8f));
+    game_production::Scene scene;
+    WeatherPlace here;
+    CHECK(!HerePlaceOf(heavy, scene, {5, 0, 0}, WeatherPlaceInfo{&FakeGrid}, here));
+    heavy.placeSnow = -1;
+    CHECK(HerePlaceOf(heavy, scene, {5, 2, 0}, WeatherPlaceInfo{&FakeGrid}, here) && here.snow == 1.f && Near(gAskedCenter, {5, 2, 0}));
+    CHECK(!HerePlaceOf(heavy, scene, {5, 2, 0}, WeatherPlaceInfo{}, here));
 }
 
 // はじめから積もっている (既定): Play の最初のフレームで、雪の降る所に積もる高さいっぱいの雪。

@@ -14,6 +14,7 @@
 #include "editor/project/Project.h"
 #include "editor/project/ProjectRename.h"
 #include "editor/widgets/Theme.h"
+#include "editor/widgets/ThemeSettings.h"
 #include "platform/Shell.h"
 #include "resource.h"
 
@@ -331,6 +332,45 @@ void HubScreen::BeginRename(const Row& row) {
     Invalidate();
 }
 
+void HubScreen::BeginDelete(const Row& row) {
+    deleteFile_ = row.file;
+    deleteName_ = row.name;
+    deleteError_.clear();
+    modal_ = Modal::Delete;
+    Invalidate();
+}
+
+// プロジェクトをごみ箱へ: プロジェクトの名前のフォルダ (新規作成で作ったもの) ならフォルダごと、そうでなければ
+// .rmpf だけ (同じフォルダのほかの物はユーザーのもの)。ごみ箱へ入れられない場所では消さない。
+void HubScreen::RunDelete() {
+    {
+        platform::FileLock probe;
+        if (probe.Take(ProjectLockFile(deleteFile_), nullptr) == platform::FileLock::Result::HeldByOther) {
+            deleteError_ = Tr(L"このプロジェクトは別の RM Engine で開いているので、消せません。そちらを閉じてからにしてください。");
+            return;
+        }
+    }  // (消す前に手放す)
+    const bool wholeFolder = ProjectOwnsFolder(deleteFile_, WideToUtf8(deleteName_));
+    const fs::path target = wholeFolder ? deleteFile_.parent_path() : deleteFile_;
+    std::error_code ec;
+    if (fs::exists(target, ec)) {
+        std::string why;
+        bool notRecyclable = false;
+        const fs::path paths[] = {target};
+        if (!platform::MoveToRecycleBin(paths, &why, &notRecyclable)) {
+            deleteError_ = notRecyclable ? Tr(L"ごみ箱に入れられない場所 (USB メモリ・ネットワーク・ごみ箱より大きい) なので、消していません。消すならエクスプローラーで消してください。")
+                                         : TrF(L"ごみ箱へ移せませんでした: {}", Utf8ToWide(why));
+            return;
+        }
+        log::Info("プロジェクトをごみ箱へ移しました: {}", PathToUtf8(target));
+    }
+    app_.Settings().Remove(deleteFile_);
+    app_.Settings().Save();
+    if (SamePath(selected_, deleteFile_)) selected_.clear();
+    modal_ = Modal::None;
+    Refresh();
+}
+
 void HubScreen::RunRename() {
     const FileNameError ne = ValidateFileName(renameName_);
     if (ne != FileNameError::None) {
@@ -397,10 +437,36 @@ void HubScreen::OnFrame(ui::Context& c, float width, float height) {
     if (rowMenu_.open) DrawRowMenu(c);
     if (modal_ == Modal::NewProject) DrawNewProject(c);
     if (modal_ == Modal::Rename) DrawRename(c);
+    if (modal_ == Modal::Delete) DrawDelete(c);
     if (modal_ == Modal::Error) DrawError(c);
     if (modal_ == Modal::Plugin) DrawPluginPrompt(c);
     if (modal_ == Modal::Integrity) DrawIntegrity(c);
     if (modal_ == Modal::Theme) DrawThemePicker(c);
+    if (modal_ == Modal::ThemeSettings) DrawThemeSettings(c);
+}
+
+const w::ThemeSettingsInfo* HubScreen::ThemeSettingsFor(const std::string& themeId) const {
+    for (const auto& s : app_.GetPlugins().Registry().Contributions<w::ThemeSettingsInfo>(w::kThemeSettingsPoint)) {
+        if (s.item->themeId == themeId && s.item->dialog) return s.item;
+    }
+    return nullptr;
+}
+
+void HubScreen::DrawThemeSettings(ui::Context& c) {
+    // パックのダイアログ (色を決める画面)。色を変えたら、パックにもう一度色を聞いてテーマを差し替え、すぐ反映する。
+    const w::ThemeSettingsInfo* s = themeSettings_;
+    const std::string id = app_.Settings().GetOptions().theme;
+    if (!s || ThemeSettingsFor(id) != s) {  // (テーマかパックが変わった)
+        modal_ = Modal::None;
+        return;
+    }
+    bool changed = false;
+    const bool open = s->dialog(c, changed);
+    if (changed && s->palette) {
+        theme::Palette palette = theme::PaletteOf(theme::FindTheme(id), platform::SystemPrefersLight());
+        if (s->palette(palette) && theme::SetThemePalette(id, palette)) app_.ApplyOptions();
+    }
+    if (!open) modal_ = Modal::None;
 }
 
 void HubScreen::DrawSidebar(ui::Context& c, Rect r) {
@@ -438,12 +504,17 @@ void HubScreen::DrawSidebar(ui::Context& c, Rect r) {
     y += kNavH;
     w::Separator(c, r.x, y, r.w - 1);
 
-    p.Text({r.x + 28, r.Bottom() - 44, r.w - 56, 20}, TrF(L"バージョン {}", std::wstring(kEngineVersionW)), Style(12, theme::TextFaint));
+    // 下の端の文字の後ろには、テーマの絵を出さない (クリスマスの積もった白い雪の上で読めなかった)。
+    const std::wstring version = TrF(L"バージョン {}", std::wstring(kEngineVersionW));
+    const float versionW = std::min(p.TextWidth(version, 12), std::max(r.w - 56, 0.f));
+    w::KeepOrnamentOff(c, {r.x + 22, r.Bottom() - 44, versionW + 12, 20});
+    p.Text({r.x + 28, r.Bottom() - 44, r.w - 56, 20}, version, Style(12, theme::TextFaint));
     // 一覧 (立ち上げたときに読んだ) のエンジンの版が今のより新しい: 知らせる。
     const PluginCatalog& catalog = app_.Catalog();
     if (catalog.index && EngineUpdateAvailable(*catalog.index, kEngineVersion)) {
         ui::TextStyle ts = Style(12, theme::Warn, true);
         ts.wrap = true;
+        w::KeepOrnamentOff(c, {r.x + 22, r.Bottom() - 84, r.w - 44, 40});
         p.Text({r.x + 28, r.Bottom() - 84, r.w - 56, 40}, TrF(L"新しい版 {} があります", Utf8ToWide(catalog.index->engine->version)), ts);
     }
 }
@@ -451,7 +522,7 @@ void HubScreen::DrawSidebar(ui::Context& c, Rect r) {
 void HubScreen::DrawProjects(ui::Context& c, Rect area) {
     auto& p = c.P();
     const Rect header = ui::TakeTop(area, 40);
-    p.Text(header, Tr(L"プロジェクト"), Style(24, theme::Text, true));
+    w::PlateText(c, header, Tr(L"プロジェクト"), Style(24, theme::Text, true));
     const Rect btnNew{header.Right() - 132, header.y + 2, 132, 36};
     const Rect btnOpen{btnNew.x - 12 - 112, header.y + 2, 112, 36};
     if (w::Button(c, "hub.new", btnNew, Tr(L"新規作成"), w::ButtonKind::Primary)) BeginNewProject();
@@ -474,7 +545,7 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
         const Rect cell{x, head.y, wdt, head.h};
         const auto b = c.ButtonBehavior(c.MakeId(id), cell);
         const ui::Color ink = b.hovered || sortColumn_ == column ? theme::Text : theme::TextDim;
-        p.Text(cell.Inset(18, 0, 8, 0), label, Style(13, ink, true));
+        w::PlateText(c, cell.Inset(18, 0, 8, 0), label, Style(13, ink, true));
         if (sortColumn_ == column) {
             const float lw = p.TextWidth(label, 13, true);
             w::DrawIcon(c, {cell.x + 18 + lw + 4, cell.y, 16, cell.h}, sortAscending_ ? w::Icon::ChevronUp : w::Icon::ChevronDown, ink);
@@ -500,7 +571,7 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
                                                : Tr(L"検索に一致するプロジェクトはありません。");
         ui::TextStyle ts = Style(14, theme::TextDim, false, ui::HAlign::Center);
         ts.wrap = true;
-        p.Text(table.Inset(40, 0, 40, 40), msg, ts);
+        w::PlateText(c, table.Inset(40, 0, 40, 40), msg, ts);
         return;
     }
 
@@ -541,12 +612,14 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
     }
     w::EndScroll(c, "hub.rows", view, content);
 
-    if (!selected_.empty() && c.Focused() == 0 && (c.KeyPressed(ui::Key::Enter) || c.KeyPressed(ui::Key::F2))) {
-        const bool open = c.KeyPressed(ui::Key::Enter);
+    if (!selected_.empty() && c.Focused() == 0 && (c.KeyPressed(ui::Key::Enter) || c.KeyPressed(ui::Key::F2) || c.KeyPressed(ui::Key::Delete))) {
+        const bool open = c.KeyPressed(ui::Key::Enter), remove = c.KeyPressed(ui::Key::Delete);
         for (const auto& row : rows_) {
             if (!SamePath(row.file, selected_)) continue;
             if (open) {
                 OpenRow(row);
+            } else if (remove) {
+                if (!row.missing) BeginDelete(row);
             } else {
                 BeginRename(row);
             }
@@ -558,11 +631,11 @@ void HubScreen::DrawProjects(ui::Context& c, Rect area) {
 void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
     auto& p = c.P();
     const Plugins& plugins = app_.GetPlugins();
-    p.Text(ui::TakeTop(area, 40), Tr(L"プラグイン"), Style(24, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 40), Tr(L"プラグイン"), Style(24, theme::Text, true));
     ui::TextStyle note = Style(13, theme::TextDim);
     note.wrap = true;
     note.v = ui::VAlign::Top;
-    p.Text(ui::TakeTop(area, 44),
+    w::PlateText(c, ui::TakeTop(area, 44),
            Tr(L"インストールしたプラグインは、すべてのプロジェクトで使えます。前提のプラグインは一緒にインストールされます。削除はここだけでできます。"),
            note);
     ui::TakeTop(area, 4);
@@ -575,7 +648,7 @@ void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
         const std::vector<std::wstring_view> labels(texts.begin(), texts.end());
         if (pluginFilter_ < 0 || pluginFilter_ >= static_cast<int>(labels.size())) pluginFilter_ = 0;
         const Rect row = ui::TakeTop(area, 32);
-        p.Text({row.x, row.y, 110, row.h}, Tr(L"ソフトで絞る"), Style(12, theme::TextDim));
+        w::PlateText(c, {row.x, row.y, 110, row.h}, Tr(L"ソフトで絞る"), Style(12, theme::TextDim));
         const float segW = std::min(row.w - 110, 104.f * static_cast<float>(labels.size()));
         const int picked = w::Segmented(c, "plg.filter", {row.x + 110, row.y, segW, row.h}, labels, pluginFilter_);
         if (picked >= 0) pluginFilter_ = picked;
@@ -661,7 +734,7 @@ void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
             p.Text(status, TrF(L"⚠ 使えません: {}", Utf8ToWide(st.reason)), Style(12, theme::Danger, false, ui::HAlign::Right));
         }
     }
-    if (!anyShown) p.Text(ui::TakeTop(content, 40), Tr(L"このソフトで使うプラグインはありません。"), Style(13, theme::TextDim));
+    if (!anyShown) w::PlateText(c, ui::TakeTop(content, 40), Tr(L"このソフトで使うプラグインはありません。"), Style(13, theme::TextDim));
     DrawConnectors(c, content, view);
     contentH = content.y - top;
     w::EndScroll(c, "plg.scroll", view, contentH);
@@ -674,7 +747,7 @@ void HubScreen::DrawDownloads(ui::Context& c, Rect& area, const Rect& view) {
     const PluginCatalog& catalog = app_.Catalog();
     auto outside = [&](const Rect& row) { return row.Bottom() < view.y || row.y > view.Bottom(); };
     if (catalog.state == PluginCatalog::State::Loading) {
-        p.Text(ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグインの一覧を読んでいます…"), Style(13, theme::TextFaint));
+        w::PlateText(c, ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグインの一覧を読んでいます…"), Style(13, theme::TextFaint));
         ui::TakeTop(area, 8);
         return;
     }
@@ -682,13 +755,13 @@ void HubScreen::DrawDownloads(ui::Context& c, Rect& area, const Rect& view) {
         ui::TextStyle ts = Style(12, theme::Warn);
         ts.wrap = true;
         ts.v = ui::VAlign::Top;
-        p.Text(ui::TakeTop(area, 36), TrF(L"ダウンロードできるプラグインの一覧を読めませんでした: {}", catalog.error), ts);
+        w::PlateText(c, ui::TakeTop(area, 36), TrF(L"ダウンロードできるプラグインの一覧を読めませんでした: {}", catalog.error), ts);
         ui::TakeTop(area, 8);
         return;
     }
     const std::vector<PluginOffer> offers = app_.PluginOffersNow();
     if (offers.empty()) return;
-    p.Text(ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグイン"), Style(16, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 28), Tr(L"ダウンロードできるプラグイン"), Style(16, theme::Text, true));
     ui::TakeTop(area, 4);
     for (const PluginOffer& offer : offers) {
         const Rect row = ui::TakeTop(area, 72);
@@ -732,11 +805,11 @@ void HubScreen::DrawConnectors(ui::Context& c, Rect& area, const Rect& view) {
                                  [&](const Plugins::Entry& e) { return e.connector && PluginShown(e.status.id); });
     if (!any) return;
     ui::TakeTop(area, 10);
-    p.Text(ui::TakeTop(area, 28), Tr(L"つなぎのプラグイン"), Style(16, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 28), Tr(L"つなぎのプラグイン"), Style(16, theme::Text, true));
     ui::TextStyle note = Style(12, theme::TextDim);
     note.wrap = true;
     note.v = ui::VAlign::Top;
-    p.Text(ui::TakeTop(area, 36), Tr(L"2 つのプラグインをつなぐものです。つなぐ両方が入っていると自動で入り、自分で選ぶことはありません。"), note);
+    w::PlateText(c, ui::TakeTop(area, 36), Tr(L"2 つのプラグインをつなぐものです。つなぐ両方が入っていると自動で入り、自分で選ぶことはありません。"), note);
     for (const Plugins::Entry& e : plugins.Entries()) {
         if (!e.connector || !PluginShown(e.status.id)) continue;
         const PluginStatus& st = e.status;
@@ -853,7 +926,8 @@ void HubScreen::AskLimitedPlugins(const fs::path& project, const std::vector<Plu
     pr.project = project;
     pr.limited = limited;
     pr.title = Tr(L"お知らせ");
-    for (const PluginId& id : limited) AppendUnique(pr.toInstall, app_.GetPlugins().InstallPlan(id, nullptr));
+    std::vector<PluginId> unavailable;
+    for (const PluginId& id : limited) AppendUnique(pr.toInstall, app_.GetPlugins().InstallPlan(id, &unavailable));
     const bool onlyRequirements = std::all_of(limited.begin(), limited.end(), [&](const PluginId& id) {
         const Plugins::Entry* e = app_.GetPlugins().Find(id);
         return e && LacksRequirement(e->status.state);
@@ -862,7 +936,13 @@ void HubScreen::AskLimitedPlugins(const fs::path& project, const std::vector<Plu
                                 : Tr(L"使えないプラグインがあるため、その機能が制限されます。")) +
               L"\n";
     for (const PluginId& id : limited) pr.body += PluginLine(id) + L"\n";
-    if (!pr.toInstall.empty()) pr.body += L"\n" + Tr(L"「インストール」で次のプラグインを入れてから開きます。") + L"\n" + PluginNames(pr.toInstall);
+    if (!unavailable.empty()) {
+        // 一部だけ入れて開くことはしない (AskBlockingPlugins と同じ): 出せるのは「このまま開く」だけ。
+        pr.toInstall.clear();
+        pr.body += L"\n" + Tr(L"このエンジンには次のプラグインがありません。エンジンを新しい版にしてください。") + L"\n" + PluginNames(unavailable);
+    } else if (!pr.toInstall.empty()) {
+        pr.body += L"\n" + Tr(L"「インストール」で次のプラグインを入れてから開きます。") + L"\n" + PluginNames(pr.toInstall);
+    }
     ShowPrompt(std::move(pr));
 }
 
@@ -996,6 +1076,7 @@ void HubScreen::DrawPluginPrompt(ui::Context& c) {
             if (w::Button(c, "pp.cancel", left, Tr(L"やめる")) || esc) {
                 modal_ = Modal::NewProject;
             } else if (w::Button(c, "pp.install", right, Tr(L"インストールして作成"), w::ButtonKind::Primary) || enter) {
+                close();  // (先に閉じる: Enter の連打で 2 回積まない。失敗したら MakeNewProject / ShowError が出し直す)
                 Defer([this, ids = pr.toInstall] {
                     std::string err;
                     if (app_.InstallPlugins(ids, &err)) {
@@ -1023,26 +1104,25 @@ void HubScreen::DrawPluginPrompt(ui::Context& c) {
 }
 
 void HubScreen::DrawOptions(ui::Context& c, Rect area) {
-    auto& p = c.P();
-    p.Text(ui::TakeTop(area, 40), Tr(L"オプション"), Style(24, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 40), Tr(L"オプション"), Style(24, theme::Text, true));
     ui::TakeTop(area, 22);
     float y = area.y;
     const float labelW = 230, buttonW = 190;
     auto section = [&](std::wstring_view title) {
-        p.Text({area.x, y, area.w, 24}, title, Style(15, theme::Text, true));
+        w::PlateText(c, {area.x, y, area.w, 24}, title, Style(15, theme::Text, true));
         y += 30;
         w::Separator(c, area.x, y - 4, area.w);
         y += 6;
     };
     auto note = [&](std::wstring_view text) {
-        p.Text({area.x, y, area.w, 20}, text, Style(12, theme::TextFaint));
+        w::PlateText(c, {area.x, y, area.w, 20}, text, Style(12, theme::TextFaint));
         y += 26;
     };
     // ディスク上の場所と、あればエクスプローラーで見せるボタン。
     auto place = [&](std::string_view id, std::wstring_view label, const fs::path& path) {
         const Rect row{area.x, y, area.w, 36};
-        p.Text({row.x, row.y, labelW, row.h}, label, Style(13, theme::TextDim));
-        p.Text({row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, path.native(), Style(12, theme::Text));
+        w::PlateText(c, {row.x, row.y, labelW, row.h}, label, Style(13, theme::TextDim));
+        w::PlateText(c, {row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, path.native(), Style(12, theme::Text));
         std::error_code ec;
         const bool exists = fs::exists(path, ec);
         if (w::Button(c, id, {row.Right() - buttonW, row.y + 2, buttonW, row.h - 4}, exists ? Tr(L"エクスプローラーで表示") : Tr(L"まだありません"),
@@ -1065,12 +1145,26 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
     {
         // テーマ: 専用の画面で選ぶ (たくさんできる予定)。ここには今使っているものを出す。
         const Rect row{area.x, y, area.w, 36};
-        p.Text({row.x, row.y, labelW, row.h}, Tr(L"色のテーマ"), Style(13, theme::TextDim));
-        p.Text({row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, Tr(theme::FindTheme(opts.theme).name), Style(13, theme::Text));
+        w::PlateText(c, {row.x, row.y, labelW, row.h}, Tr(L"色のテーマ"), Style(13, theme::TextDim));
+        // (季節で切り替える: 今従っているテーマも)
+        const theme::ThemeInfo& now = theme::FindTheme(opts.theme);
+        const std::wstring name = now.followed.empty() ? Tr(now.name) : TrF(L"{} (いまは {})", Tr(now.name), Tr(now.followed));
+        w::PlateText(c, {row.x + labelW, row.y, row.w - labelW - buttonW - 16, row.h}, name, Style(13, theme::Text));
         if (w::Button(c, "opt.theme", {row.Right() - buttonW, row.y + 2, buttonW, row.h - 4}, Tr(L"テーマを変更…"), w::ButtonKind::Secondary)) {
             modal_ = Modal::Theme;
         }
         y += 46;
+        // そのテーマのパックが設定の画面を持っている (マイカラー): 使っている間だけ、その下に行とボタン。
+        if (const w::ThemeSettingsInfo* s = ThemeSettingsFor(now.id)) {
+            const Rect more{area.x, y, area.w, 36};
+            w::PlateText(c, {more.x, more.y, labelW, more.h}, Tr(L"テーマの色"), Style(13, theme::TextDim));
+            w::PlateText(c, {more.x + labelW, more.y, more.w - labelW - buttonW - 16, more.h}, Tr(L"このテーマの色を自分で決められます"), Style(13, theme::TextDim));
+            if (w::Button(c, "opt.themeColors", {more.Right() - buttonW, more.y + 2, buttonW, more.h - 4}, Tr(s->button), w::ButtonKind::Secondary)) {
+                themeSettings_ = s;
+                modal_ = Modal::ThemeSettings;
+            }
+            y += 46;
+        }
     }
     reflect::Unknowns& unknowns = app_.Settings().OptionsUnknowns();
     const inspector::Block block{&reflect::TypeOf<Options>(), &opts, &unknowns, {}, {}, {}};
@@ -1090,7 +1184,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
     y += 14;
 
     section(Tr(L"エディターの整合性"));
-    p.Text({area.x, y, area.w - buttonW - 16, 36}, Tr(L"エンジンのファイルが欠けていないか・壊れていないかを調べます。入れたプラグインが古い・壊れているときは直せます。"),
+    w::PlateText(c, {area.x, y, area.w - buttonW - 16, 36}, Tr(L"エンジンのファイルが欠けていないか・壊れていないかを調べます。入れたプラグインが古い・壊れているときは直せます。"),
            Style(13, theme::TextDim));
     if (w::Button(c, "opt.integrity", {area.Right() - buttonW, y + 2, buttonW, 32}, Tr(L"確認する"))) RunIntegrityCheck();
     y += 56;
@@ -1109,7 +1203,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
 
     section(Tr(L"お知らせ"));
     const bool hidden = app_.Settings().HasHiddenNotice();
-    p.Text({area.x, y, area.w - buttonW - 16, 36},
+    w::PlateText(c, {area.x, y, area.w - buttonW - 16, 36},
            hidden ? Tr(L"「この状態が変わるまで表示しない」にしたプラグインのお知らせがあります。") : Tr(L"表示しないことにしたお知らせはありません。"),
            Style(13, theme::TextDim));
     if (w::Button(c, "opt.notices", {area.Right() - buttonW, y + 2, buttonW, 32}, Tr(L"また表示する"), w::ButtonKind::Secondary, hidden)) {
@@ -1120,9 +1214,9 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
     y += 56;
 
     section(Tr(L"このエンジンについて"));
-    p.Text({area.x, y, area.w, 22}, TrF(L"RM Engine  バージョン {}", std::wstring(kEngineVersionW)), Style(13, theme::TextDim));
+    w::PlateText(c, {area.x, y, area.w, 22}, TrF(L"RM Engine  バージョン {}", std::wstring(kEngineVersionW)), Style(13, theme::TextDim));
     y += 26;
-    p.Text({area.x, y, area.w, 22}, TrF(L"エンジンのフォルダ: {}", platform::EngineDirectory().native()), Style(12, theme::TextFaint));
+    w::PlateText(c, {area.x, y, area.w, 22}, TrF(L"エンジンのフォルダ: {}", platform::EngineDirectory().native()), Style(12, theme::TextFaint));
     y += 34;
 
     contentH = y - top;
@@ -1131,7 +1225,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
 
 void HubScreen::DrawUpdates(ui::Context& c, Rect area) {
     auto& p = c.P();
-    p.Text(ui::TakeTop(area, 40), Tr(L"アップデート情報"), Style(24, theme::Text, true));
+    w::PlateText(c, ui::TakeTop(area, 40), Tr(L"アップデート情報"), Style(24, theme::Text, true));
     ui::TakeTop(area, 22);
     static const json::Value doc = [] {
         const auto bytes = platform::ResourceBytes(IDR_UPDATES);
@@ -1146,14 +1240,14 @@ void HubScreen::DrawUpdates(ui::Context& c, Rect area) {
     float y = area.y - off;
     const float top = y;
     if (entries.empty()) {
-        p.Text({area.x, y, area.w, 24}, Tr(L"アップデート情報はありません。"), Style(13, theme::TextDim));
+        w::PlateText(c, {area.x, y, area.w, 24}, Tr(L"アップデート情報はありません。"), Style(13, theme::TextDim));
         y += 30;
     }
     ui::TextStyle item = Style(13, theme::Text);
     item.wrap = true;
     item.v = ui::VAlign::Top;
     for (const UpdateEntry& e : entries) {
-        p.Text({area.x, y, area.w, 26}, TrF(L"バージョン {}  ({})", Utf8ToWide(e.version), Utf8ToWide(e.date)), Style(16, theme::Text, true));
+        w::PlateText(c, {area.x, y, area.w, 26}, TrF(L"バージョン {}  ({})", Utf8ToWide(e.version), Utf8ToWide(e.date)), Style(16, theme::Text, true));
         y += 32;
         w::Separator(c, area.x, y - 4, area.w);
         y += 8;
@@ -1163,7 +1257,7 @@ void HubScreen::DrawUpdates(ui::Context& c, Rect area) {
             const float width = area.w - 28;
             const float lines = std::max(1.f, std::ceil(p.TextWidth(text, 13) / std::max(1.f, width)));
             p.FillCircle(area.x + 8.5f, y + 10.5f, 2.5f, theme::Accent);
-            p.Text({area.x + 22, y, width, 22 * lines}, text, item);
+            w::PlateText(c, {area.x + 22, y, width, 22 * lines}, text, item);
             y += 22 * lines + 6;
         }
         y += 22;
@@ -1308,7 +1402,17 @@ void HubScreen::DrawThemePicker(ui::Context& c) {
         }
         const Rect card{cr.x + cell.col * (cardW + kGap), top, cardW, kCardH};
         c.PushId(static_cast<uint64_t>(i));
-        const bool clicked = w::ThemeCard(c, "card", card, t.palette ? &*t.palette : nullptr, Tr(t.name), &t == &current).clicked;
+        // 見本: 季節で切り替える = 春 夏 秋 冬 の色を並べる (区切りの線と名前は無し: 2026-11-26 ユーザーの希望)、
+        // PC の設定に合わせる = 黒｜白、ほかは 1 つ。
+        std::vector<w::ThemeSlice> slices;
+        if (t.seasons.size() == 4) {
+            for (size_t k = 0; k < 4; ++k) slices.push_back({&t.seasons[k], {}, false});
+        } else if (t.palette) {
+            slices.push_back({&*t.palette, {}});
+        } else {
+            slices = {{&theme::kDark, {}}, {&theme::kLight, {}}};
+        }
+        const bool clicked = w::ThemeCard(c, "card", card, slices, Tr(t.name), &t == &current).clicked;
         c.PopId();
         if (clicked && &t != &current) {
             // プロジェクトのデータではない: すぐ反映し、hub.json に保存し、Undo はできない (ほかのオプションと同じ)。
@@ -1386,6 +1490,7 @@ void HubScreen::DrawRowMenu(ui::Context& c) {
         {Tr(L"エクスプローラーで表示"), L"", !row->missing},
         {L"", L"", true, true},
         {Tr(L"一覧から外す (ファイルは消しません)")},
+        {Tr(L"削除 (ごみ箱へ)…"), L"Delete", !row->missing},
     };
     const int picked = w::MenuPopup(c, rowMenu_, items, 280);
     if (picked == 0) {
@@ -1399,6 +1504,8 @@ void HubScreen::DrawRowMenu(ui::Context& c) {
         app_.Settings().Save();
         if (SamePath(selected_, row->file)) selected_.clear();
         Refresh();
+    } else if (picked == 5) {
+        BeginDelete(*row);
     }
 }
 
@@ -1604,6 +1711,44 @@ void HubScreen::DrawRename(ui::Context& c) {
         return;
     }
     if (w::Button(c, "rn.ok", ok, Tr(L"変更"), w::ButtonKind::Primary) || c.KeyPressed(ui::Key::Enter)) RunRename();
+}
+
+void HubScreen::DrawDelete(ui::Context& c) {
+    auto& p = c.P();
+    const Rect cr = w::BeginModal(c, 600, 300, Tr(L"プロジェクトを削除"));
+    const bool wholeFolder = ProjectOwnsFolder(deleteFile_, WideToUtf8(deleteName_));
+    ui::TextStyle ts = Style(13, theme::Text);
+    ts.wrap = true;
+    ts.v = ui::VAlign::Top;
+    float y = cr.y;
+    p.Text({cr.x, y, cr.w, 44}, TrF(L"「{}」をごみ箱へ移します。ごみ箱から元に戻せます。", deleteName_), ts);
+    y += 46;
+    ui::TextStyle faint = Style(12, theme::TextDim);
+    faint.wrap = true;
+    faint.v = ui::VAlign::Top;
+    if (wholeFolder) {
+        p.Text({cr.x, y, cr.w, 40}, TrF(L"フォルダごと (アセット・シーン・スクリプトも全部): {}", deleteFile_.parent_path().native()), faint);
+    } else {
+        p.Text({cr.x, y, cr.w, 40},
+               TrF(L"ファイル {} だけ (プロジェクトの名前のフォルダではないので、同じフォルダのほかの物は残します): {}", deleteFile_.filename().native(),
+                   deleteFile_.parent_path().native()),
+               faint);
+    }
+    y += 50;
+    if (!deleteError_.empty()) {
+        ui::TextStyle es = Style(12, theme::Danger);
+        es.wrap = true;
+        es.v = ui::VAlign::Top;
+        p.Text({cr.x, y, cr.w, cr.Bottom() - 44 - y}, deleteError_, es);
+    }
+    const Rect ok{cr.Right() - 160, cr.Bottom() - 36, 160, 36};
+    const Rect cancel{ok.x - 12 - 110, ok.y, 110, 36};
+    if (w::Button(c, "del.cancel", cancel, Tr(L"キャンセル")) || c.KeyPressed(ui::Key::Escape)) {
+        modal_ = Modal::None;
+        return;
+    }
+    // (Enter では消さない: ボタンを押したときだけ)
+    if (w::Button(c, "del.ok", ok, Tr(L"ごみ箱へ移す"), w::ButtonKind::Primary)) RunDelete();
 }
 
 void HubScreen::DrawError(ui::Context& c) {

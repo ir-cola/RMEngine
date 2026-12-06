@@ -7,6 +7,7 @@
 // プレイヤーごとの入力とプレイヤーのキー割り当て (保存して読み戻す)、
 // スプライトのアニメーション、スクリプトからのパーティクル。
 
+#include "base/Profiler.h"
 #include "Test.h"
 
 #include "core/reflect/Data.h"
@@ -539,7 +540,7 @@ RM_TEST(Abi7_SpriteAnimation_AndParticles_FromScripts) {
     CHECK(particles::EmitterBirths(clock, em, 0.1f, true, 1000) == 50);
 }
 
-RM_TEST(Abi7_ScriptTimes_OnlyWhenAsked) {
+RM_TEST(Abi7_Scripts_InTheProfiler) {
     ScriptModule m;
     m.Adopt(kModule);
     Scene s = SceneWith(m);
@@ -550,11 +551,32 @@ RM_TEST(Abi7_ScriptTimes_OnlyWhenAsked) {
     g_api = &api;
     ScriptRunner r;
     Step(r, s, w, m, 0.1f);
-    CHECK(r.Times().empty());
-    r.SetTiming(true);
+    // プロファイラ: 「スクリプト」の下に型ごと (画面の名前) にまとまる。
+    profile::Clear();
+    profile::SetRecording(true);
+    profile::NewFrame();
     Step(r, s, w, m, 0.1f);
-    const auto times = r.Times();
-    CHECK(times.size() == 1 && times[0].type == m.Find("ev::Listener") && times[0].calls == 2 && times[0].ms >= 0);
+    profile::NewFrame();
+    CHECK(profile::History().size() == 1);
+    if (!profile::History().empty()) {
+        const profile::Tree tree = profile::BuildTree(profile::History().back());
+        const std::string label = m.Find("ev::Listener")->desc.label;
+        int calls = 0;
+        bool underScripts = false;
+        for (const profile::Node& n : tree.nodes) {
+            if (profile::NameOf(n.name) != label) continue;
+            calls += n.calls;
+            underScripts = n.parent >= 0 && profile::NameOf(tree.nodes[static_cast<size_t>(n.parent)].name) == "スクリプト";
+        }
+        CHECK(calls == 2 && underScripts);
+    }
+    profile::SetRecording(false);
+    profile::Clear();
+    // フックが 1 つも無い Deliver でも、溜まったイベント (システムやサービスが送ったもの) は届く。
+    g_log.clear();
+    w.events.push_back({"FromSystem", 0, 0, "", 0, 0, 0});
+    r.Deliver(s, w, m, {}, {});
+    CHECK(g_log.find("FromSystem") != std::string::npos && w.events.empty());
     r.Stop(s, w, m, {});
     g_api = nullptr;
 }

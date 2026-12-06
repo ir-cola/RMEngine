@@ -3,12 +3,1502 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.101",
+      "date": "2026-12-05",
+      "items": [
+        {
+          "ja": "3D の地形: 1 辺 8192 マス (8 km 四方) までの大きな地形を作れます。遠くは CDLOD で軽く描き、近づくと少しずつ細かくなります。区画は別のファイルに分けて保存し、書き出したゲームはカメラの近くから読みます。スクリプトの rm::Terrain::Raise / Lower / Flatten / Dig などで Play 中に地形を変えられます",
+          "en": "3D terrain: make large terrains up to 8192 cells per side (8 km square). Far terrain is drawn cheaply with CDLOD and gets finer smoothly as you approach. Chunks are saved in separate files, and exported games load them starting near the camera. Scripts can reshape the terrain during Play with rm::Terrain::Raise / Lower / Flatten / Dig and more"
+        }
+      ]
+    },
+    {
+      "version": "0.0.100",
+      "date": "2026-12-05",
+      "items": [
+        {
+          "ja": "3D の地形: 層の「崖で伸ばさない」で崖の絵が縦に伸びなくなります。16 ビットの高さの絵 (PNG・RAW) から地形を作れ、地形を絵に書き出せます。草が天候の風で揺れ、遠い木は 8 方向から撮った絵で軽く描きます",
+          "en": "3D terrain: a layer's \"No stretching on cliffs\" stops textures stretching down cliffs. Make terrains from 16-bit height images (PNG / RAW) and write terrains out as images. Grass sways in the weather's wind, and far trees are drawn as pictures taken from 8 directions"
+        }
+      ]
+    },
+    {
+      "version": "0.0.99",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: ナビメッシュに地形を焼けます (穴は歩けない・当たりのある木の幹は回る・層の「エリアの名前」でナビのエリアに)。「地形の見本」の敵が山道を追いかけてきます",
+          "en": "3D terrain: bake terrains into navmeshes (holes are not walkable, colliding tree trunks are walked around, and a layer's \"Area name\" maps to a navigation area). The enemy in the Terrain Sample chases you up the hills"
+        }
+      ]
+    },
+    {
+      "version": "0.0.98",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: Play の前のシーンビューでも、はじめから積もっている雪が地面の高さで決まります (山の上だけ白い)。気候タブの気温を「地面の高さ」でも見られます",
+          "en": "3D terrain: before Play, the snow that lies from the start is also decided by the ground height (white only up the mountains). The Climate tab can show temperature at the ground height too"
+        }
+      ]
+    },
+    {
+      "version": "0.0.97",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: 木と草を生やせます (草木の種類のアセット .rmfoliage。「地形」タブの「草木」で濃さを塗るか、「1 本ずつ」で置く。木は影と当たり付き、草は束で軽く描きます)",
+          "en": "3D terrain: grow trees and grass (foliage kind assets .rmfoliage; paint their density with \"Foliage\" in the Terrain tab or place them with \"One by one\". Trees cast shadows and collide; grass is drawn in light bundles)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.96",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形: 遠くの地面を粗く描いて軽くします (区画ごとに 5 段。部品「地形」の「細かさ (px)」で、許す画面のずれを決めます)",
+          "en": "3D terrain: distant ground is drawn coarser to stay light (5 levels per chunk; the Terrain component's \"Detail (px)\" sets how far the screen may shift)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.95",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 7): 動きのブレ。カメラを速く動かしたり回したりすると、絵が動く向きに流れます。シーンの設定「仕上げ」の「動きのブレ」(最初はオフ)",
+          "en": "3D finish (stage 7): motion blur. When the camera moves or turns quickly, the picture streaks in the direction of motion. See \"Motion blur\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.94",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 6): 被写界深度。カメラのピントの外 (遠く・近く) がぼけます。シーンの設定「仕上げ」の「被写界深度」で、ピントの距離・合う幅・ぼけの強さを決めます (最初はオフ)",
+          "en": "3D finish (stage 6): depth of field. What is out of the camera's focus (far and near) gets blurred. Set focus distance, focus range and blur strength under \"Depth of field\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.93",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 5): ギザギザ取りを選べます (なし / MSAA 4x / MSAA 4x + FXAA / FXAA だけ)。FXAA は細い光や模様のふちのギザギザも減らします。シーンの設定「仕上げ」の「ギザギザ取り」",
+          "en": "3D finish (stage 5): choose the anti-aliasing (None / MSAA 4x / MSAA 4x + FXAA / FXAA only). FXAA also smooths thin lights and pattern edges. See \"Anti-aliasing\" in the scene's \"Finish\" setting"
+        }
+      ]
+    },
+    {
+      "version": "0.0.92",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 4): すき間の影 (AO)。物のすき間・角・足元が暗くなり、物が浮いて見えなくなります。光の当たっている所は暗くなりません。シーンの設定「仕上げ」の「すき間の影 (AO)」で入れます (最初はオフ)",
+          "en": "3D finish (stage 4): ambient occlusion (AO). Gaps, corners and the ground around objects get darker so objects no longer look like they float. Lit areas stay bright. Turn it on under \"Ambient occlusion (AO)\" in the scene's \"Finish\" setting (off by default)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.91",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 3): 色の調整 (色温度・色かぶり・コントラスト・彩度・色を掛ける)・ビネット (画面の端を暗く)・色の表 (.cube の LUT)。シーンの設定「仕上げ」で、夕方の暖かい色や寒い色、映画のような色を作れます",
+          "en": "3D finish (stage 3): color adjustment (temperature, tint, contrast, saturation, color filter), vignette (darker screen edges) and color tables (.cube LUTs). Use the scene's \"Finish\" setting to make warm evening colors, cold colors or a filmic look"
+        }
+      ]
+    },
+    {
+      "version": "0.0.90",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 2): ブルーム。太陽・光る物・雷・火花など、とても明るい所の光がまわりへにじみます。シーンの設定「仕上げ」の「ブルーム」で、強さ・しきい値・広がり・色を変えられます",
+          "en": "3D finish (stage 2): bloom. Light from very bright areas (sun, glowing things, lightning, sparks) bleeds into its surroundings. Change intensity, threshold, spread and color under \"Bloom\" in the scene's \"Finish\" setting"
+        }
+      ]
+    },
+    {
+      "version": "0.0.89",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の絵の仕上げ (段階 1): 明るすぎる所 (太陽・光る物・雷) が白く切れずに丸まります (トーンマップ)。シーンの設定「仕上げ」で、トーンマップ (ニュートラル / ACES / なし)・露出・自動露出を選べます。カメラごとに上書きもできます",
+          "en": "3D finish (stage 1): too-bright areas (sun, glowing things, lightning) are rounded off instead of clipping to white (tone mapping). The scene's \"Finish\" setting chooses tone mapping (Neutral / ACES / None), exposure and auto exposure. Cameras can override it"
+        },
+        {
+          "ja": "シーンビューの上の帯に「仕上げ」ボタン (シーンの仕上げをシーンビューにもかけるか)。グリッドやギズモの線は仕上げの後に描くので、色が変わりません",
+          "en": "A \"Finish\" button in the scene view's top strip (whether the scene's finish also applies to the scene view). Grid and gizmo lines are drawn after the finish, so their colors stay the same"
+        }
+      ]
+    },
+    {
+      "version": "0.0.88",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "PlayStation (DualShock 4・DualSense) と Switch の Pro コントローラーで遊べるようになりました (Windows.Gaming.Input)。ボタンはどのパッドでも場所で同じ (下・右・左・上)。デバッグの窓のコントローラーのタブに、パッドの種類と × ○ / A B の名前が出ます",
+          "en": "PlayStation (DualShock 4, DualSense) and Switch Pro controllers now work in games (Windows.Gaming.Input). Buttons are the same by place on every pad (lower, right, left, upper). The debug window's Controllers tab shows each pad's kind and its × ○ / A B names"
+        },
+        {
+          "ja": "ゲームの設定 ▸ 入力設定 に「決定ボタン」(自動: Switch のパッドだけ右の A で決定 / いつも下 / いつも右) と「ボタンの表示」(自動 / Xbox / PlayStation / Switch) を足しました",
+          "en": "Game settings ▸ Input now has \"Confirm button\" (Auto: only Switch pads confirm with the right A / always lower / always right) and \"Button names\" (Auto / Xbox / PlayStation / Switch)"
+        },
+        {
+          "ja": "スクリプト: rm::Input::ControlLabel・ActionLabel (「× で決定」のような案内に)・PadKind・SetPlayerPad (ボタンを押した人を 1P にする) を足しました。パッドの番号はつないだ順で、抜くまで変わりません",
+          "en": "Scripts: added rm::Input::ControlLabel, ActionLabel (for hints such as \"× to confirm\"), PadKind and SetPlayerPad (make whoever pressed a button player 1). Pads are numbered in the order they were connected and keep their number until unplugged"
+        },
+        {
+          "ja": "新しいゲームの UIUp / UIDown / UILeft / UIRight は、左スティックの「向き」を割り当てます (上へ倒したときに UIDown が押されたことにならない)",
+          "en": "In new games, UIUp / UIDown / UILeft / UIRight use the left stick's directions (pushing up no longer counts as UIDown being held)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.87",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 確認で見つけた細かい不具合 約 70 件 (落ちる・固まる・増え続ける・黙って失敗する、の類)",
+          "en": "Fixed: about 70 small defects found in review (crashes, hangs, slow leaks and silent failures)"
+        },
+        {
+          "ja": "直した: 歩いている最中にルートモーションを「動かす」から替えると、キャラクターが最後の速さのまま滑り続けました",
+          "en": "Fixed: switching root motion away from \"Move\" while walking left the character sliding at its last speed"
+        },
+        {
+          "ja": "直した: 「1 秒のコマ数」が 0 の止め絵のスプライトアニメーションが、最初のフレームで「終わった」になっていました",
+          "en": "Fixed: a still sprite animation (0 frames per second) counted as \"ended\" on its first frame"
+        },
+        {
+          "ja": "直した: ギズモを引いたまま Play を始めると、Play 中も編集のシーンを書き換え続けました (ドラッグを取り消します)",
+          "en": "Fixed: starting Play while dragging a gizmo kept editing the scene during Play (the drag is now cancelled)"
+        },
+        {
+          "ja": "直した: 一時停止のコマ送りのたびに、止める前のクリックがゲームの UI にもう一度届いていました",
+          "en": "Fixed: each frame step while paused delivered the click from before the pause to the game UI again"
+        },
+        {
+          "ja": "直した: Assets/Scenes がまだ無いプロジェクトで、シーンの複製が失敗していました",
+          "en": "Fixed: duplicating a scene failed in a project that had no Assets/Scenes folder yet"
+        },
+        {
+          "ja": "直した: スクリプトのビルドを始められなかったとき、前のビルドのエラーが今回のものとして出ていました。大文字の拡張子 (.CPP) のスクリプトも見張ります",
+          "en": "Fixed: when a script build could not start, the previous build's errors were shown as this one's. Scripts with upper-case extensions (.CPP) are watched too"
+        },
+        {
+          "ja": "直した: ブレンドツリーの点を枠の端まで引いて離すと、離したことにならないことがありました",
+          "en": "Fixed: dragging a blend tree point to the edge and releasing could fail to count as a release"
+        },
+        {
+          "ja": "直した: ツリーで上下キーと左右キーを同じフレームに押すと、動く前の行が開閉していました",
+          "en": "Fixed: pressing up/down and left/right in the same frame in a tree expanded or collapsed the row from before the move"
+        },
+        {
+          "ja": "直した: 切り離したパネルで文字を打っている最中に、自動保存が走っていました",
+          "en": "Fixed: autosave could run while you were typing in a detached panel"
+        },
+        {
+          "ja": "直した: 保存に失敗して閉じなかったあとも、Windows に「終了を妨げています」と言い続けていました",
+          "en": "Fixed: after a failed save kept the editor open, it kept telling Windows it was blocking shutdown"
+        },
+        {
+          "ja": "直した: 落ちたときの記録を書けない落ち方 (メモリの管理の中) で、プロセスが終わらずに固まっていました (30 秒であきらめて終わります)",
+          "en": "Fixed: a crash inside the heap could hang forever while writing the crash report (it now gives up after 30 seconds)"
+        },
+        {
+          "ja": "直した: アセットのフォルダを最後まで読めなかったとき、「調べています」が出たままでした",
+          "en": "Fixed: when the asset folder could not be read to the end, \"Looking…\" stayed on screen"
+        },
+        {
+          "ja": "直した: 手元のフォルダーのプラグイン一覧で、「/」で始まる zip の場所が見つかりませんでした",
+          "en": "Fixed: in a plugin index in a local folder, a zip location starting with \"/\" was not found"
+        },
+        {
+          "ja": "変えた: ナビの経路の確認で、始めも終わりもナビメッシュの上なのに道が無いときは「道を探せませんでした」と出ます (前は「始めがナビメッシュの外です」)",
+          "en": "Changed: in the navigation path check, when both ends are on the navmesh but no path exists it says \"Could not find a path\" (it used to say the start was off the navmesh)"
+        },
+        {
+          "ja": "変えた: スクリプトから風の強さを 40 より大きくしても、インスペクターと同じ 40 までになります",
+          "en": "Changed: wind strength set from a script is capped at 40, the same as the inspector"
+        },
+        {
+          "ja": "直した: 点が足りない「自分で描く」当たりのタイルが、マス目のナビでだけ壁になっていました",
+          "en": "Fixed: a tile whose custom collision shape has too few points was a wall for grid navigation only"
+        },
+        {
+          "ja": "直した: 外のファイルに区画を出したタイルマップで、ゲームを更新したあと古いセーブを読むと、区画の一覧が古いものに戻っていました",
+          "en": "Fixed: for a tilemap with chunks in external files, loading an old save after a game update brought back the old chunk list"
+        },
+        {
+          "ja": "直した: 同じ名前の地形や「状態とルール」のファイルが 999 個あると、最後の 1 つを上書きしていました (エラーを出して作りません)",
+          "en": "Fixed: with 999 terrain or state-and-rule files of the same name, the last one was overwritten (it now reports an error instead)"
+        },
+        {
+          "ja": "直した: 作っては消すパーティクルや UI のトゥイーンの記録が、Play の間に増え続けていました",
+          "en": "Fixed: records for particles and UI tweens that are created and destroyed kept growing during Play"
+        },
+        {
+          "ja": "直した: 形を作れない地形やタイルの区画で、物理が毎ステップ作り直しを試みて警告を出し続けていました",
+          "en": "Fixed: for a terrain or tile chunk whose shape could not be built, physics retried and warned every step"
+        },
+        {
+          "ja": "直した: モデルの書き出しで読めない絵があっても、何も言わずに絵なしで焼いていました (ログに数と理由を出します)",
+          "en": "Fixed: exporting a model with an unreadable picture baked it without the picture silently (the log now shows the count and reason)"
+        },
+        {
+          "ja": "直した: 壊れた .rmnav・.rmmesh・焼いた地形・アニメーションの式で、範囲の外を読んだり落ちたりする所を塞ぎました",
+          "en": "Fixed: closed out-of-range reads and crashes on damaged .rmnav, .rmmesh, baked terrain files and animation expressions"
+        },
+        {
+          "ja": "直した: ビルドと検査の道具 (テストを起こせなくても成功になる、名前の合わないテストの絞り込みが成功になる、山かっこの include が層の検査を通り抜ける、など)",
+          "en": "Fixed: build and check tools (a test exe that failed to start counted as success, a test filter matching nothing counted as success, angle-bracket includes slipped past the layer check, and more)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.86",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 地形の筆が、強さや半径が小さいと何度押しても効きませんでした (上げる・下げる・ならす・平ら・塗る)。押し続ければ少しずつ効きます",
+          "en": "Fixed: terrain brushes with a small strength or radius did nothing however long you held them (raise, lower, smooth, flatten, paint). They now build up while you keep painting"
+        }
+      ]
+    },
+    {
+      "version": "0.0.85",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 別のフォルダーに出来るアセット (マテリアルなど) を作ったあと、アセットの並びで Delete / F2 / Ctrl+A が効かなくなることがありました",
+          "en": "Fixed: after creating an asset that lands in another folder (such as a material), Delete / F2 / Ctrl+A could stop working in the asset grid"
+        },
+        {
+          "ja": "直した: 新しいシーンや、保存の前に名前を変えたシーンが、保存すると「Main」の名前になっていました",
+          "en": "Fixed: a new scene, or a scene renamed before its first save, was saved under the name \"Main\""
+        },
+        {
+          "ja": "直した: UI タブが 2 秒ごとに全部の絵を読み直して引っかかっていました (ファイルが変わったときだけ読み直します)",
+          "en": "Fixed: the UI tab reloaded every image every 2 seconds and hitched (it now reloads only when a file changes)"
+        },
+        {
+          "ja": "直した: 書き出したゲームで垂直同期を外すと、目標のフレーム数に届かないことがありました (待ちが粗かった)",
+          "en": "Fixed: exported games with vsync off could fall short of the target frame rate (the frame wait was too coarse)"
+        },
+        {
+          "ja": "直した: ナビ — 行けない行き先を指定すると前の行き先へ歩き続けていました。複製した範囲を焼くと元の範囲のナビメッシュを上書きしていました",
+          "en": "Fixed: navigation — an unreachable destination left the agent walking to the previous one, and baking a duplicated volume overwrote the original volume's navmesh"
+        },
+        {
+          "ja": "直した: タイルマップ — 動かないスプライトのまわりの区画まで読んだままでした (大きなマップ)。別のタイルセットの層に、前に拾ったスタンプで違う絵が塗れてしまいました",
+          "en": "Fixed: tilemap — chunks around sprites that never move stayed loaded (large maps), and a stamp picked from another tileset could paint wrong tiles"
+        },
+        {
+          "ja": "直した: 最初の物理の刻みより前にスクリプトが物を動かすと、メッシュのコライダーがその Play の間できませんでした。ルールの無いアニメーターにパラメーターを送り続けるとメモリーが増え続けました",
+          "en": "Fixed: a script moving a body before the first physics step left its mesh collider missing for that Play, and sending parameters to an animator without rules kept growing memory"
+        }
+      ]
+    },
+    {
+      "version": "0.0.84",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "直した: 3D オブジェクトの「円錐」と「四角錐」が描かれませんでした",
+          "en": "Fixed: the 3D objects \"Cone\" and \"Pyramid\" were not drawn"
+        },
+        {
+          "ja": "直した: 3D のシーンビューで「中心」のまわりに回す・拡大縮小したあと、元に戻しても位置が戻りませんでした",
+          "en": "Fixed: in the 3D scene view, Undo after rotating or scaling around the \"Center\" pivot did not restore positions"
+        },
+        {
+          "ja": "直した: 同じ名前のブレンドシェイプが 2 つあるモデル (FBX / glTF / VRM) を読むと落ちることがありました",
+          "en": "Fixed: models (FBX / glTF / VRM) with two blend shapes of the same name could crash on load"
+        },
+        {
+          "ja": "直した: 同じ地形をシーンに 2 つ置いて筆で塗ると落ちることがありました",
+          "en": "Fixed: painting a terrain placed twice in the scene could crash"
+        }
+      ]
+    },
+    {
+      "version": "0.0.83",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "物が多いシーンの Play を軽くしました: 使っていない部品のシステムはシーンをなめない・親子の並びを速く組む (物が 2000 個でシステムの時間が約半分)",
+          "en": "Play is lighter in scenes with many objects: systems whose components are not used no longer scan the scene, and the parent-child order is built faster (about half the system time with 2000 objects)"
+        },
+        {
+          "ja": "2D: 画面の外にあるスプライトは描かないようにしました (見た目は同じ。物が 2000 個で 2D の描画が約 1.5 ms → 0.1 ms)",
+          "en": "2D: sprites outside the screen are no longer drawn (nothing looks different; with 2000 objects, 2D drawing went from about 1.5 ms to 0.1 ms)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.82",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "エディターの画面を描く時間を約半分にしました (文字の並べ方・角の丸い四角・色を付けた印を覚えておき、毎フレーム作り直さない)。見た目は変わりません",
+          "en": "Drawing the editor now takes about half the time (text layouts, rounded boxes and tinted icons are kept instead of being rebuilt every frame). Nothing looks different"
+        },
+        {
+          "ja": "ゲームの UI の文字も、変わらない間は並べ直さないようにして軽くしました",
+          "en": "Game UI text is no longer laid out again while it stays the same, so it draws faster"
+        },
+        {
+          "ja": "Play を始めた瞬間の約 30 ms の止まりを無くしました (音の装置を裏のスレッドで開く)",
+          "en": "Removed the roughly 30 ms hitch when Play starts (the sound device now opens on a background thread)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.81",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 4): 層の塗り分けができました。8 層まで、層ごとにマテリアルと繰り返しの大きさを決め、「塗る」筆でシーンビューの上に塗れます (雨の濡れと影もそのまま)",
+          "en": "3D terrain (stage 4): layer painting. Up to 8 layers, each with a material and tiling size, painted in the scene view with the 「塗る」 brush (rain wetness and shadows still apply)"
+        },
+        {
+          "ja": "スクリプト: RMTerrain.h の LayerAt / LayerWeight で足元の層が分かります (足音を変えるなど)。物理の光線も当たった所の層を返します。見本「地形の見本」は草地・土・岩の 3 層に塗りました",
+          "en": "Scripts: LayerAt / LayerWeight in RMTerrain.h tell which layer is underfoot (for footsteps and more), and physics raycasts report the layer they hit. The 「地形の見本」 template is now painted with grass, soil and rock"
+        }
+      ]
+    },
+    {
+      "version": "0.0.80",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 3): 地形を歩けるようになりました。キャラクターが起伏を歩き、物が坂を転がり、穴に落ちます。光線も地形に当たります (書き出したゲームでも)",
+          "en": "3D terrain (stage 3): terrain is now walkable. Characters walk over hills, objects roll down slopes and fall through holes, and raycasts hit the terrain (also in exported games)"
+        },
+        {
+          "ja": "天候: 雨か雪か・積もるかを、カメラの高さではなく地面の高さで決めるようになりました (山の上だけ雪、谷は雨)",
+          "en": "Weather: rain vs snow and accumulation are now decided at the ground's height instead of the camera's (snow on the peaks, rain in the valleys)"
+        },
+        {
+          "ja": "スクリプト: RMTerrain.h (GroundAt / HeightAt) で地面の高さと向きを聞けます。見本「地形の見本」にキャラクターと転がる物を足しました",
+          "en": "Scripts: RMTerrain.h (GroundAt / HeightAt) gives the ground's height and normal. The 「地形の見本」 template now has a character and rolling objects"
+        }
+      ]
+    },
+    {
+      "version": "0.0.79",
+      "date": "2026-12-04",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 2): 「地形」タブと筆ができました。シーンビューの上で、上げる・下げる・ならす・平らにする・穴をあける ができます (筆 1 回が元に戻すの 1 件)",
+          "en": "3D terrain (stage 2): new 「地形」 tab and brushes. Raise, lower, smooth, flatten and cut holes right in the scene view (one brush stroke is one Undo step)"
+        },
+        {
+          "ja": "地形の区画を東西南北に足したり、高さの範囲を変えたりできます",
+          "en": "Terrain chunks can be added on any side, and the height range can be changed"
+        }
+      ]
+    },
+    {
+      "version": "0.0.78",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "3D の地形 (段階 1): 部品「地形」と地形のファイル (.rmterrain) を作りました。起伏のある地面がシーンビュー・ゲームビュー・書き出したゲームに映り、影が落ち、雪が積もります",
+          "en": "3D terrain (stage 1): new 「地形」 component and terrain file (.rmterrain). Hilly ground shows in the scene view, game view and exported games, casts shadows and collects snow"
+        },
+        {
+          "ja": "階層の「追加 ▸ 3D オブジェクト ▸ 地形」・アセットの「作成 ▸ 地形」・インスペクターの「新しい地形を作る」で地形を作れます。新しい見本「地形の見本」",
+          "en": "Create terrain from 階層 ▸ 追加 ▸ 3D オブジェクト ▸ 地形, the asset panel's 作成 ▸ 地形, or 「新しい地形を作る」 in the inspector. New template 「地形の見本」"
+        }
+      ]
+    },
+    {
+      "version": "0.0.77",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "Hub: プロジェクトを削除 (ごみ箱へ) できるようになりました。行の「…」メニューか Delete キーで、確かめてからごみ箱へ移します",
+          "en": "Hub: projects can now be deleted (to the Recycle Bin) from the row's \"…\" menu or with the Delete key, after a confirmation"
+        },
+        {
+          "ja": "ゲームビューの上の帯をなくしました。「ゲームの設定を開く」はファイル メニュー、「スクリプトをビルド」「Visual Studio で開く」は編集 メニューにあります",
+          "en": "The strip above the game view is gone: \"Open game settings\" is in the File menu, and \"Build scripts\" and \"Open in Visual Studio\" are in the Edit menu"
+        },
+        {
+          "ja": "シーンビューの 2D (平行投影) を回せるようにしました。右上の箱で正面・横 (X)・上からを選び、90 度ずつ回せます。Alt + 左ドラッグでも回ります",
+          "en": "The scene view's 2D (orthographic) mode can now be rotated: the box at the top right switches between front, side (X) and top views and turns 90° at a time, and Alt + left drag rotates freely"
+        }
+      ]
+    },
+    {
+      "version": "0.0.76",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "デバッグの窓: Play 中も 1 秒に約 30 回描き直すようになりました (前は 1 秒に約 7 回で、フレームの速さの数とグラフがカクカクしていました)",
+          "en": "Debug window: it now redraws about 30 times per second during Play (before, only about 7, so the frame rate numbers and graph were choppy)"
+        },
+        {
+          "ja": "デバッグの窓: 1 回描く時間を約半分にしました。PC の情報は「PC 情報」のタブを見ている間だけ読み、1 秒に 1 回エディターが少し止まっていたのを直しました",
+          "en": "Debug window: drawing takes about half the time, and PC information is read only while the PC Info tab is open, fixing a short editor stall once per second"
+        },
+        {
+          "ja": "ほかの窓が毎フレーム描いている間も、タイマーで描き直す窓 (デバッグの窓・ゲームの設定の窓・動くテーマ) が遅れないようにしました",
+          "en": "Windows that redraw on a timer (the debug window, the game settings window, animated themes) no longer fall behind while another window redraws every frame"
+        }
+      ]
+    },
+    {
+      "version": "0.0.75",
+      "date": "2026-12-03",
+      "items": [
+        {
+          "ja": "内蔵の GPU と別の GPU を持つノート PC で、高性能な GPU (NVIDIA など) で描くようにしました。前は画面がつながっている内蔵の GPU で描いていて、3D の Play が重くなっていました (エディターも書き出したゲームも)",
+          "en": "On laptops with both a built-in GPU and a separate one, drawing now uses the high-performance GPU (NVIDIA and others). Before, it used the built-in GPU the screen is connected to, which made 3D Play heavy (in the editor and exported games)"
+        },
+        {
+          "ja": "プロファイラ: シーンビューとゲームビューの 3D の絵の準備を、細かい区切りで見られるようにしました",
+          "en": "Profiler: the 3D picture preparation of the scene and game views now shows finer sections"
+        }
+      ]
+    },
+    {
+      "version": "0.0.74",
+      "date": "2026-12-01",
+      "items": [
+        {
+          "ja": "コンソールで、改行を含むログが上下の行に重ならなくなりました",
+          "en": "Console: log entries with line breaks no longer overlap the rows above and below"
+        },
+        {
+          "ja": "Hub: ダウンロードできるプラグインの一覧が、マウスを動かさなくても出るようになりました",
+          "en": "Hub: the list of downloadable plugins now appears without moving the mouse"
+        },
+        {
+          "ja": "Hub: 前提のプラグインの一部がエンジンに無いとき、一部だけ入れて開いてしまっていたのを直しました",
+          "en": "Hub: no longer installs only some prerequisite plugins when others are missing from the engine"
+        },
+        {
+          "ja": "混ぜる状態の ▼ が、下半分を押しても掴めるようになりました",
+          "en": "The ▼ marker of a blend state can now be grabbed anywhere on it"
+        },
+        {
+          "ja": "エンティティ参照の欄に、シーンの一覧の行を落とせないようにしました",
+          "en": "Entity reference fields no longer accept scene-list rows"
+        },
+        {
+          "ja": "窓を動かしたとき、季節のテーマの雪だるまがすぐ付いてくるようになりました",
+          "en": "The seasons theme's snowman now follows when a window is moved"
+        },
+        {
+          "ja": "冬と夏のテーマで、ステータスバーなどの薄い文字を濃くして読みやすくしました",
+          "en": "Winter and summer themes: faint text such as in the status bar is darker and easier to read"
+        },
+        {
+          "ja": "マイカラーテーマ: 保存ファイルに無い色が黒になっていたのを直しました。数のドラッグ中は書き込まず、離したときに保存します",
+          "en": "My Color theme: colors missing from the save file no longer turn black, and dragging a number saves once when released"
+        },
+        {
+          "ja": "ゲーム制作: 一時停止中に押したキーが、再開した最初のフレームで押したことになっていたのを直しました",
+          "en": "Game production: keys pressed while paused no longer count as pressed on the first frame after resuming"
+        },
+        {
+          "ja": "ゲーム制作: 既定から変えたシーンの設定 (天候など) のプラグインも、書き出しに入るようになりました",
+          "en": "Game production: plugins for scene settings changed from their defaults (such as weather) are now included in exports"
+        },
+        {
+          "ja": "デバッグの窓: 日本語入力のキーが押したままに見えていたのを直しました (ゲームも読みません)",
+          "en": "Debug window: Japanese input keys no longer appear stuck (the game ignores them too)"
+        },
+        {
+          "ja": "「セーブを消す」で、キーの割り当てのファイルも消すようにしました。2 回目以降の Play でもスクリプトの知らせが出ます",
+          "en": "\"Delete saves\" now also removes the key bindings file, and script notices show again on later Plays"
+        },
+        {
+          "ja": "3D: 一部の FBX で読み込み中にエディターが落ちていたのを直しました。とても大きな骨付きのメッシュも変形します",
+          "en": "3D: fixed an editor crash while loading some FBX files, and very large skinned meshes now deform"
+        },
+        {
+          "ja": "3D: ゲームビューの無地の色・影の濃さ・環境光が、書き出したゲームと同じになりました",
+          "en": "3D: the game view's plain color, shadow strength and ambient light now match the exported game"
+        },
+        {
+          "ja": "アニメーション: 間引き中や画面の外の表情・時間の変更が映るようになり、揺れる骨と IK も正しい速さになりました",
+          "en": "Animation: blend shape and time changes made off-screen or while thinned now show, and spring bones and IK run at the right speed"
+        },
+        {
+          "ja": "UI: すぐドラッグしたとき前に選んでいた物が動く・道の別の物の点が消える件を直しました",
+          "en": "UI: dragging right away no longer moves the previous selection, and deleting a path point no longer affects another path"
+        },
+        {
+          "ja": "UI: 日本語入力のまま数の欄にマイナスや小数点を打てるようになりました。整数の上限・下限、手前の窓に隠れたスクロールも直しました",
+          "en": "UI: minus signs and decimal points can now be typed into number fields with Japanese input on; integer limits and scroll areas hidden behind front windows are fixed"
+        },
+        {
+          "ja": "2D: カメラの見える大きさを大きくしたとき、ゲームビューも広く映るようになりました。書き出したゲームで、ズームアウトしても区画が欠けません",
+          "en": "2D: the game view now shows wider when the camera's size is large, and exported games no longer leave chunks missing when zoomed out"
+        },
+        {
+          "ja": "ナビ: 見本のプレイヤーの体が焼き込まれて穴があいていたのを直しました。穴をあけない障害物が動く者の枠を使わなくなり、横の者は跳ぶ途中で止めても着地してから止まります",
+          "en": "Navigation: the sample player's body is no longer baked into the navmesh, non-carving obstacles no longer use agent slots, and side-view agents stopped mid-jump land first"
+        },
+        {
+          "ja": "2D ナビの形・タイルの塗りを、ドラッグ中の Ctrl+Z や ▶ で変なまま残さないようにしました",
+          "en": "2D nav shapes and tile painting no longer get left half-changed by Ctrl+Z or Play during a drag"
+        },
+        {
+          "ja": "気候: ペンのダブルクリックで最後の点が二重になっていたのを直しました (三角形の点を消して線になることもありません)",
+          "en": "Climate: double-clicking to close a pen shape no longer duplicates the last point (a triangle can no longer become a line)"
+        },
+        {
+          "ja": "天候: 雨雲の下で天気を変えると雨雲の無い所にも降る・雪片が止まる高さ・遠くの嵐で近くの雨が太く見える件を直しました",
+          "en": "Weather: changing the weather under a rain cloud no longer makes rain fall elsewhere; snowflake stop height and rain thickness now follow the nearby area"
+        },
+        {
+          "ja": "パーティクル: 止めた後の粒が、寿命の長いものでも 30 秒で消えていたのを直しました",
+          "en": "Particles: after Stop, long-lived particles are no longer cut off at 30 seconds"
+        },
+        {
+          "ja": "音: MP3 などのループの継ぎ目で音が重なりにくくしました。Play 中に音源の設定を変えるとすぐ変わり、始めに一時停止した音源も鳴らせます",
+          "en": "Audio: less overlap at the loop seam of MP3 and similar files; audio source changes during Play take effect right away, and sources paused at the start can play again"
+        }
+      ]
+    },
+    {
+      "version": "0.0.73",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "Hub: テーマの絵 (ゲーミングの太陽・火山の火口など) の上で読みにくかった見出しや説明の文字の下に、半透明の板を敷きました (絵は周りに見えたまま)",
+          "en": "Hub: headings and descriptions that were hard to read over theme pictures (the gaming sun, a volcano crater and more) now sit on a translucent plate, with the picture still visible around them"
+        }
+      ]
+    },
+    {
+      "version": "0.0.72",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "3D モデル: 座標系が「自動」「Y が上・右手系」「Z が上・右手系」のモデル (glTF・Mixamo・Blender など) が後ろを向いて取り込まれていたのを直しました。作ったソフトの前が、このエンジンの前 (+Z) を向きます。クリップの「前へ」もプラスになります",
+          "en": "3D models: models with the \"Auto\", \"Y up, right-handed\" or \"Z up, right-handed\" axes (glTF, Mixamo, Blender and more) were imported facing backwards. Their front now faces this engine's front (+Z), and a clip's \"forward\" distance is now positive"
+        },
+        {
+          "ja": "前の版で取り込んであったモデルは、「前後を反転」を入れ替えて読むので、向きは変わりません",
+          "en": "Models imported with earlier versions keep their orientation (\"Turn around\" is flipped for them when read)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.71",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "3D: Y や Z の大きさがマイナス (鏡写し) の物で、ワールドの回転・大きさを打ち直すと 180° 跳んだり鏡写しが外れたりしていたのを直しました",
+          "en": "3D: retyping the world rotation or scale of a mirrored object (negative Y or Z scale) no longer flips it 180° or drops the mirroring"
+        },
+        {
+          "ja": "3D: 平行投影で、回転ギズモの球の内側をドラッグしても回らなかったのを直しました",
+          "en": "3D: dragging inside the rotate gizmo's sphere now works in orthographic view"
+        },
+        {
+          "ja": "物理: 3D のキャラクターが動く床やベルトコンベアーに運ばれるようになりました",
+          "en": "Physics: 3D characters are now carried by moving platforms and conveyor belts"
+        },
+        {
+          "ja": "物理: キャラクターと同じエンティティにコライダーを付けると震えたり浮いたりしていたのを直しました",
+          "en": "Physics: a character with a collider on the same entity no longer jitters or floats"
+        },
+        {
+          "ja": "季節のテーマ: 雪だるまや雪の吹きだまりが、スライダーやステータスバーの「保存済み」などを隠さないようにしました",
+          "en": "Seasons theme: the snowman and snowdrifts no longer hide sliders or the status bar's saved state"
+        },
+        {
+          "ja": "テーマの絵を毎フレーム作り直していたのをやめ、軽くしました",
+          "en": "Theme pictures are no longer rebuilt every frame, making them lighter"
+        },
+        {
+          "ja": "UI タブ: 範囲で選んだあと、インスペクターがマウスを動かすまで古いままだったのを直しました",
+          "en": "UI tab: the inspector now updates right after a box selection"
+        },
+        {
+          "ja": "UI タブ: 文字を直接打っている途中で対象がツリーから消えても、打った分が元に戻すに入り、未保存になるようにしました",
+          "en": "UI tab: text typed directly is now kept in Undo and marked unsaved even if its object disappears from the tree while typing"
+        },
+        {
+          "ja": "UI の動画: 2 回目以降の Play で途中から始まったり終わりの絵のままだったりしたのを直しました",
+          "en": "UI videos: from the second Play on, videos now start from the beginning"
+        },
+        {
+          "ja": "横から見るナビ: 段差の手前に立てず、段差や坂で「行けません」になっていたのを直しました",
+          "en": "Side-view navigation: agents can now stand in front of steps and walk up steps and slopes"
+        },
+        {
+          "ja": "タイルセット: 絵の元を消して足すと、前の絵で塗ったマスが新しい絵で描かれ、前の当たりや仕掛けが残っていたのを直しました",
+          "en": "Tilesets: removing an image source and adding another no longer makes old tiles draw with the new image or keep the old collision and gimmicks"
+        },
+        {
+          "ja": "2D: 「画像を読んでいます…」がマウスを動かすまで残っていたのを直しました",
+          "en": "2D: \"Loading images…\" no longer stays until you move the mouse"
+        },
+        {
+          "ja": "タイルマップの見本: ベルトコンベアーの絵の矢印を、運ぶ向きに合わせました",
+          "en": "Tilemap sample: the conveyor belt art's arrows now point the way it carries"
+        },
+        {
+          "ja": "タイルマップ: 左右を反転して置いたベルトコンベアーが、反対向きに運ぶようになりました",
+          "en": "Tilemap: conveyor belts placed flipped horizontally now carry the other way"
+        },
+        {
+          "ja": "2D: 親の大きさ X が -1 のとき、カメラの絵が上下逆さまになっていたのを直しました",
+          "en": "2D: the camera image is no longer upside down when a parent has X scale -1"
+        },
+        {
+          "ja": "2D: Y で並べる物をクリックすると、手前の物ではなく奥の物が選ばれていたのを直しました",
+          "en": "2D: clicking Y-sorted objects now selects the one drawn in front"
+        },
+        {
+          "ja": "気候: マスを細かくすると、塗った所の東と北の端が黙って消えていたのを直しました (入りきらない大きさにはせず、ログで知らせます)",
+          "en": "Climate: making cells finer no longer silently cuts off the east and north edges of painted areas (sizes that don't fit are refused with a log message)"
+        },
+        {
+          "ja": "天候: 砂漠などに入るとシーン全体の雨雲が薄れ雷が止まっていたのを直しました。Play の前も、霧と空が気温どおりの雨か雪に合うようになりました",
+          "en": "Weather: entering a desert no longer thins the whole sky's rain clouds or stops lightning. Before Play, fog and sky now match whether it rains or snows at that temperature"
+        },
+        {
+          "ja": "天候: エディターの見本の積雪が、原点のまわりではなくカメラのまわりで決まるようになりました",
+          "en": "Weather: the editor's snow cover preview is now centred on the camera instead of the origin"
+        },
+        {
+          "ja": "アニメーション タブ: 3D のプレビューがあっても、混ぜる状態の ▼ をドラッグできるようになりました",
+          "en": "Animation tab: the ▼ marker of a blend state can now be dragged even with a 3D preview"
+        },
+        {
+          "ja": "アニメーション タブ: パラメーターや状態の名前を変えるとき、打っている途中でルールが書き換わっていたのを直しました (確定したときに 1 回だけ)",
+          "en": "Animation tab: renaming a parameter or state no longer rewrites rules while you type (only once when you confirm)"
+        },
+        {
+          "ja": "揺れる骨: 枝分かれする鎖で、根の骨まで回ったり最後の枝にしか合わなかったりしたのを直しました",
+          "en": "Spring bones: branching chains no longer rotate the root bone or fit only the last branch"
+        },
+        {
+          "ja": "アニメーション: 足を地面に合わせる体が 2 体以上いると、まれに落ちることがあったのを直しました",
+          "en": "Animation: fixed a rare crash with two or more characters using foot IK on the ground"
+        },
+        {
+          "ja": "アニメーション: 状態とルールがあると、Start で PlayClip したクリップが最初のフレームで上書きされていたのを直しました",
+          "en": "Animation: with states and rules, a clip played in Start is no longer overwritten on the first frame"
+        }
+      ]
+    },
+    {
+      "version": "0.0.70",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "元に戻す / やり直すで保存した所まで戻ると、「未保存」の印が消えるようになりました",
+          "en": "Undoing or redoing back to the last save now clears the unsaved mark"
+        },
+        {
+          "ja": "入力欄の中で Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) が効くようになりました (その欄で打った文字を戻す)",
+          "en": "Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) now work inside text fields (undoing what was typed in that field)"
+        },
+        {
+          "ja": "ゲームの設定の窓でも Ctrl+S・Ctrl+Z・F1 が効くようになりました",
+          "en": "Ctrl+S, Ctrl+Z and F1 now work in the game settings window too"
+        },
+        {
+          "ja": "サブフォルダーにあるシーンやアセットを消せなかったのを直しました",
+          "en": "Fixed scenes and assets in subfolders that could not be deleted"
+        },
+        {
+          "ja": "アセットの名前を変えるとき、拡張子の前だけが選ばれるようになりました。拡張子を打たなくても元の拡張子のままになります",
+          "en": "When renaming an asset, only the part before the extension is selected, and the extension is kept if you leave it out"
+        },
+        {
+          "ja": "フォルダーとその中の物を一緒に選んで動かすと、失敗したりフォルダーの外へ出たりしていたのを直しました",
+          "en": "Fixed moving a folder together with items inside it, which failed or moved the items out of the folder"
+        },
+        {
+          "ja": "アセットの名前の変更で使えない名前を Enter で決めると、エラーの窓がすぐ閉じて見えなかったのを直しました",
+          "en": "Fixed the error box closing immediately when confirming an invalid asset name with Enter"
+        },
+        {
+          "ja": "複数を選んで値の違う欄 (「—」) に打ってから Esc を押すと、全部が「—」になっていたのを直しました (それぞれ元の値に戻ります)",
+          "en": "Fixed pressing Esc after typing into a field with differing values (\"—\") across a multi-selection, which set them all to \"—\" (each now returns to its own value)"
+        },
+        {
+          "ja": "小数 1 桁の欄で 33.3 などが 33.2 になっていたのを直しました",
+          "en": "Fixed one-decimal fields turning values such as 33.3 into 33.2"
+        },
+        {
+          "ja": "長いヒントが切れたり、ウィンドウの外へはみ出したりしていたのを直しました (折り返して中に収めます)",
+          "en": "Long tooltips are no longer cut off or pushed outside the window (they wrap and stay inside)"
+        },
+        {
+          "ja": "シーンの一覧で右クリックすると、そのシーンが開いてしまっていたのを直しました",
+          "en": "Right-clicking a scene in the scene list no longer opens it"
+        },
+        {
+          "ja": "Play 中にインスペクターや設定の窓の欄で打ったキーが、ゲームにも届いていたのを直しました",
+          "en": "Keys typed into the inspector or the settings window during Play no longer reach the game"
+        },
+        {
+          "ja": "別の窓に出したインスペクターで編集しても、メインの窓の表示が古いままだったのを直しました",
+          "en": "Edits in an inspector moved to a separate window now update the main window right away"
+        },
+        {
+          "ja": "焼く・読むなど、裏で進む処理の表示が、マウスを動かすまで止まって見えることがあったのを直しました",
+          "en": "Progress shown for background work (baking, loading) no longer appears frozen until you move the mouse"
+        }
+      ]
+    },
+    {
+      "version": "0.0.69",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "パーティクル: 「始めから出す」を切っていても、スクリプトの Emit で粒が出るようになりました",
+          "en": "Particles: Emit from a script now spawns particles even when \"Start emitting\" is off"
+        },
+        {
+          "ja": "アセットパネル: 名前を変える・フォルダーへ動かす・ショートカットのあとに、まれに落ちることがあったのを直しました",
+          "en": "Asset panel: fixed a rare crash after renaming, moving into a folder or using a shortcut"
+        },
+        {
+          "ja": "アニメーションタブ: 「＋ レイヤー」を押すと落ちることがあったのを直しました",
+          "en": "Animation tab: fixed a crash when pressing \"+ Layer\""
+        },
+        {
+          "ja": "ナビゲーション: 動く者や焼かない物を動かしただけで、ナビメッシュが「古い」になっていたのを直しました (この版に上げた直後は一度だけ「古い」と出ます)",
+          "en": "Navigation: moving agents or objects that are not baked no longer marks the navmesh as out of date (it shows as out of date once right after updating to this version)"
+        },
+        {
+          "ja": "ゲーム制作: Play 中に保存・書き出しをすると、Play 中に変えたゲームの設定が入っていたのを直しました (Play の前の設定が入ります)",
+          "en": "Game production: saving or exporting during Play no longer stores settings changed during Play (the settings from before Play are used)"
+        },
+        {
+          "ja": "3D: 骨で動くモデルの影が、動きについてこず元の姿勢のままだったのを直しました",
+          "en": "3D: shadows of skinned models now follow their animation instead of staying in the rest pose"
+        }
+      ]
+    },
+    {
+      "version": "0.0.68",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "新しいテーマパック「マイカラーテーマパック」: 色を全部自分で決めるテーマ。使っている間だけ、Hub のオプションの「色のテーマ」の下に「色を決める…」が出て、メインカラー・選択カラー・選択不可カラーなど、すべての色を R G B (0〜255) で決められます (すぐ反映・自動で保存)",
+          "en": "New theme pack \"My Color Theme Pack\": a theme whose colors you choose yourself. While it is in use, \"Choose colors…\" appears under \"Color theme\" in the Hub's options, where every color (main, selection, disabled and more) can be set as R G B (0–255). Changes apply right away and are saved automatically"
+        }
+      ]
+    },
+    {
+      "version": "0.0.67",
+      "date": "2026-11-30",
+      "items": [
+        {
+          "ja": "書き出したゲームの --wait-debugger: Visual Studio をつなぐと、待ちの窓が自分で閉じて始まります",
+          "en": "--wait-debugger in an exported game: the waiting box closes by itself and the game starts as soon as Visual Studio attaches"
+        },
+        {
+          "ja": "Visual Studio の側からエディターにつないだとき、何も操作しなくてもすぐにスクリプトを最適化なしで作り直します",
+          "en": "When Visual Studio attaches to the editor from its side, the scripts are rebuilt without optimization right away, without touching the editor"
+        }
+      ]
+    },
+    {
+      "version": "0.0.66",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "テンプレート「タイルマップの見本 (2D)」(ゲーム ▸ 2D ▸ タイルマップ): すり抜け床・ばね・ベルトコンベアー・壊せるレンガ・中身の箱・動く水・木と、歩いて跳ぶ主人公",
+          "en": "Template Tilemap sample (2D) (Game ▸ 2D ▸ Tilemap): one-way floor, spring, conveyor, breakable bricks, item box, animated water, trees and a hero who walks and jumps"
+        },
+        {
+          "ja": "選んだタイルの層は塗った所の枠が出て F で寄れます。インスペクターに区画とマスの数。タイルを何枚も選ぶと違う値は「—」",
+          "en": "A selected tile layer shows a frame around its painted area (F focuses it); the Inspector shows chunk and cell counts; with several tiles selected, differing values show —"
+        }
+      ]
+    },
+    {
+      "version": "0.0.65",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "タイルマップの形: ひし形 (アイソメ)・ずらしたひし形・六角 (とがりが上 / 平らが上)。グリッドの「形」で選ぶか、追加 ▸ 2D オブジェクトの「タイルマップ (アイソメ / 六角)」から。塗る道具・当たり・オートタイルも形に合わせて動きます",
+          "en": "Tilemap shapes: isometric, staggered and hexagonal (pointy or flat top). Choose on the grid's Shape, or add a Tilemap (isometric / hexagonal). Painting tools, colliders and autotiles follow the shape"
+        },
+        {
+          "ja": "背の高い絵 (木・壁) をマスの下にそろえて置けます。層とスプライトの「Y で並べる」で、キャラクターが木の後ろに回ります",
+          "en": "Tall art (trees, walls) sits bottom-aligned on cells. Sort by Y on layers and sprites lets characters walk behind trees"
+        }
+      ]
+    },
+    {
+      "version": "0.0.64",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "とても大きなマップ: グリッドの「区画を外のファイルに出す」を入れると、区画が SceneData の小さなファイルに分かれ、書き出したゲームはカメラと動く物のまわりだけを読みます",
+          "en": "Very large maps: turn on Keep chunks in separate files on the grid and chunks are split into small files under SceneData; the exported game reads only around the camera and moving things"
+        },
+        {
+          "ja": "大きく縮めて見るとき、タイルは何マスかおきに描くので軽くなりました",
+          "en": "Zoomed far out, tiles are drawn every few cells, so it stays light"
+        }
+      ]
+    },
+    {
+      "version": "0.0.63",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のキャラクター: 部品「キャラクター」が Transform 2D のエンティティでも効きます。坂と段を歩き、ジャンプし (rm::Character)、すり抜け床・ベルトコンベアー・ばね・壊せるタイルにも反応します",
+          "en": "2D characters: the Character component now works on Transform 2D entities. They walk slopes and steps, jump (rm::Character), and react to one-way floors, conveyor belts, springs and breakable tiles"
+        }
+      ]
+    },
+    {
+      "version": "0.0.62",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "仕掛けのタイル: 壊せる・叩くと中身が出る箱・ばね・ベルトコンベアー。タイルセットの「タイル」でタイルを選んで「仕掛け」を決め、置くだけで働きます (物理が要ります)",
+          "en": "Gimmick tiles: breakable, item box, spring and conveyor belt. Pick a tile on the tileset's Tiles page, choose its Gimmick, and it works as placed (needs Physics)"
+        },
+        {
+          "ja": "タイルごとの摩擦・跳ね返りと、上からだけ乗れるすり抜け床",
+          "en": "Per-tile friction and bounciness, and one-way floors you can only land on from above"
+        }
+      ]
+    },
+    {
+      "version": "0.0.61",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "動くタイル: タイルセットでコマの並びをなぞって「動くタイルにする」と、置くだけで水や旗が動きます。止まっている間はシーンビューの帯の ▶ で動かして見られます",
+          "en": "Animated tiles: drag over a run of frames on the tileset and press Make animated, then water and flags move wherever you place them. While stopped, the Scene view's bar button previews the motion"
+        },
+        {
+          "ja": "タブ「タイルパレット」: 動くタイル・オートタイルの種類・名前を付けたタイルを大きな絵で並べ、選ぶと筆になります",
+          "en": "Tile palette tab: animated tiles, autotile kinds and named tiles as big pictures; picking one switches to the brush"
+        },
+        {
+          "ja": "遊びながら置けます (再生中もシーンビューで塗れます。■ で止めると消えます)。スクリプトの RMTilemap.h でタイルを読み書きでき、層に「セーブする」を付けると変えた区画だけが世界のセーブに残ります",
+          "en": "Paint while playing (the Scene view works during Play; ■ discards it). Scripts read and write tiles with RMTilemap.h, and layers with a Saveable component keep only changed chunks in world saves"
+        }
+      ]
+    },
+    {
+      "version": "0.0.60",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "新しい見本「ナビの見本 (2D)」と、ナビゲーションのヘルプのページ",
+          "en": "A new \"Navigation sample (2D)\" project and a Navigation help page"
+        },
+        {
+          "ja": "書き出すときに、焼いていない・古いナビメッシュがあると知らせます (書き出しは止めません)",
+          "en": "Exporting now warns about navmeshes that aren't baked or are out of date (the export still continues)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.59",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "横スクロール用の「横から見るナビ」: タイルとコライダーから足場を作り、「横の動く者」が歩く・跳ぶ・落ちるで行き先へ。「ナビ」タブで足場と跳ぶ線を見て経路を試せます",
+          "en": "Side-view navigation for platformers: platforms are built from tiles and colliders, and side agents walk, jump and drop to their destination. The Navigation tab shows the platforms and jumps and can test paths"
+        }
+      ]
+    },
+    {
+      "version": "0.0.58",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D でも「つなぎの線」(歩く・跳ぶ・スクリプト) と、止まると穴をあける「ナビの障害物」が使えます",
+          "en": "Nav links (walk, jump, script) and Nav obstacles that cut a hole when they stop now work in 2D too"
+        },
+        {
+          "ja": "3D のナビメッシュに「自動のつなぎの線」: 焼くときに飛び降りる段差と跳び越えるすき間を見つけて線を作ります",
+          "en": "3D navmeshes gain \"Automatic links\": baking finds ledges to drop off and gaps to jump and makes links for them"
+        }
+      ]
+    },
+    {
+      "version": "0.0.57",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "ナビメッシュをゲームの中で焼き直せるように (範囲の「ゲームの中で焼き直す」と rm::Nav::Rebake): 壁を壊したり地図を作ったりしても、裏で変わった区画だけ焼いて差し替えます",
+          "en": "The navmesh can now be rebaked in the game (\"Rebake in the game\" on a volume, or rm::Nav::Rebake): break walls or build maps, and only the changed tiles are baked in the background and swapped in"
+        },
+        {
+          "ja": "広いマップでは「遠い区画を捨てる半径」で、動く者と「ナビの中心」のまわりだけを残せます。動く者が多いときは群れの計算を裏のスレッドで",
+          "en": "On large maps, \"Unload tiles farther than\" keeps only the tiles around agents and \"Nav center\" objects. With many agents, the crowd is computed on a background thread"
+        }
+      ]
+    },
+    {
+      "version": "0.0.56",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "ナビの動く者に「ルートモーションで歩く」: ナビは道と欲しい速さだけを出し、アニメーションのクリップの動きで歩きます (歩き始めで飛びません)",
+          "en": "Nav agents can now walk with root motion: navigation only gives the path and wanted speed, and the animation clip moves the body (no jump when starting to walk)"
+        },
+        {
+          "ja": "アニメーターに「速さを合わせる」: 実際に動いた速さに合わせて再生の速さを変え、足がすべるのを減らします",
+          "en": "The Animator gains \"Match speed\": playback speed follows how fast the entity actually moves, so feet slide less"
+        }
+      ]
+    },
+    {
+      "version": "0.0.55",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "プロファイラ: デバッグの窓の「パフォーマンス」で、1 フレームのどこに時間がかかっているか (スクリプトの型ごと・物理などのシステム・3D の影や不透明・エディターのパネル・GPU) をグラフと表で見られます",
+          "en": "Profiler: the debug window's Performance tab shows where each frame's time goes (per script type, systems such as physics, 3D shadows and opaque passes, editor panels, GPU) as a graph and a table"
+        },
+        {
+          "ja": "グラフの棒を押すとそのフレームを、タイムラインに切り替えると 1 フレームの中の順番と長さを見られます",
+          "en": "Click a bar to inspect that frame, or switch to the timeline to see the order and length of everything inside one frame"
+        }
+      ]
+    },
+    {
+      "version": "0.0.54",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "スクリプトのデバッグ: 再生ボタンの隣の虫のボタンで Visual Studio 2022 をつなぎ、C++ スクリプトにブレークポイントを置いて止められます (つないでいる間は最適化なしで作ります)。Visual Studio で Scripts.sln を開いて F5 でも始められます",
+          "en": "Script debugging: the bug button next to Play attaches Visual Studio 2022 so you can stop your C++ scripts at breakpoints (scripts are built without optimization while attached). Pressing F5 on Scripts.sln in Visual Studio works too"
+        },
+        {
+          "ja": "スクリプトが落ちると、何が起きたかとソースのファイルと行がコンソールに出ます。エディターやゲームが落ちたときは記録 (ミニダンプ) を残します",
+          "en": "When a script crashes, the console says what happened and the source file and line. If the editor or the game itself crashes, a report (minidump) is written"
+        },
+        {
+          "ja": "書き出しの「デバッグ用」で、書き出したゲームのスクリプトもデバッグできます (<ゲーム>.exe --wait-debugger)",
+          "en": "The export option \"For debugging\" lets you debug the scripts of an exported game (<game>.exe --wait-debugger)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.53",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "オートタイル: 草や水などの「種類」で塗ると、まわりを見て縁のつながる絵を自動で置きます (3x3 の 47 枚・2x2 の角 16 枚・辺だけ 16 枚)。消すとまわりも直ります",
+          "en": "Autotiles: paint a kind (grass, water and so on) and edges that join are chosen from the neighbours (3x3 with 47 tiles, 2x2 corners with 16, sides only with 16). Erasing fixes the neighbours too"
+        },
+        {
+          "ja": "タイルセットの「オートタイル」で印を塗るか、決まった並びの素材なら「並びを当てる」で一度に付けられます。見本の画像は docs/samples/tiles/sample_autotiles_16px.png",
+          "en": "On the tileset's Autotile page, paint the marks, or apply a standard layout to a sheet in one go. Sample sheet: docs/samples/tiles/sample_autotiles_16px.png"
+        },
+        {
+          "ja": "塗りつぶし (G。オートタイルは同じ種類)・ランダムの筆 (重みつき)・置く前のタイルの反転と回転 (X / Y / Z)",
+          "en": "Fill (G; by kind for autotiles), a weighted random brush, and flipping / turning the tiles before placing (X / Y / Z)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.52",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のナビゲーション (段階 5): 部品「ナビメッシュ 2D」の長方形を焼き、2D のコライダー・当たりのあるタイル・多角形で描いた壁を避けて歩きます。「ナビ」タブは 2D のゲームでも地図と経路の試しが使え、シーンビューに歩ける面を塗ります",
+          "en": "2D navigation (stage 5): bake the rectangle of a NavMesh 2D component, and agents walk around 2D colliders, solid tiles and polygon walls you draw. The Navigation tab works in 2D games (map and path testing), and the scene view fills the walkable area"
+        },
+        {
+          "ja": "マスごとに動く「マス目の動く者」: タイルマップの上を 4 / 8 / 16 方向で歩き、ほかの者とマスを予約してぶつかりません。タイルの「移動コスト」と「通れない」タグが効きます",
+          "en": "Grid agents move cell by cell on tilemaps in 4, 8 or 16 directions, reserving cells so they don't collide. The tiles' movement cost data and the impassable tag apply"
+        },
+        {
+          "ja": "2D のシーンビューに「多角形の点」の道具: 壁やエリアの形を点を置いて描けます (1 回のドラッグが Undo の 1 件)",
+          "en": "A new polygon-points tool in the 2D scene view: draw wall and area shapes by placing points (one drag is one Undo step)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.51",
+      "date": "2026-11-29",
+      "items": [
+        {
+          "ja": "2D のコマ送り: コマのクリップ集 (.rmframes) を作って、部品「スプライトのアニメーター」で動かせます。3D と同じアニメーション タブと状態とルールで切り替えます (RMAnim2D.h)",
+          "en": "2D frame animation: make frame clips (.rmframes) and play them with the Sprite Animator component, switched by the same Animation tab and state rules as 3D (RMAnim2D.h)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.50",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "タイルに当たり: 「タイル」タブの「タイルセット」で、絵の上に当たりの形 (全部・半分・斜め・自分で描く) を塗ると、物理で物が床の上を転がり、壁で止まります",
+          "en": "Tile colliders: paint collision shapes (full, halves, slopes, custom) over the picture on the Tiles tab's Tileset page, and physics objects roll on the floor and stop at walls"
+        },
+        {
+          "ja": "つながった当たりは大きな箱にまとめて物理に渡します (床一面 = 箱 1 つ)。シーンビューの「形」で当たりの線が出ます",
+          "en": "Connected colliders are merged into large boxes for physics (a whole floor = one box). The Scene view's Shapes switch shows their outlines"
+        },
+        {
+          "ja": "タイルに名前・タグ・独自データ (真偽・整数・数・文字の欄) を持たせられます",
+          "en": "Tiles can have a name, tags and custom data (bool, integer, number and text fields)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.49",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "ナビゲーション (段階 4): 部品「つなぎの線」で、すき間や段差をつなげます (歩く・跳ぶ・スクリプトにまかせる)。「ナビのエリア」の「閉じている」で扉に、「ナビの障害物」は止まるとナビメッシュに穴をあけます",
+          "en": "Navigation (stage 4): the new Nav link component joins gaps and ledges (walk, jump, or leave it to a script). A Nav area's Closed makes it a door, and a Nav obstacle cuts a hole in the navmesh when it stops"
+        },
+        {
+          "ja": "「ナビ」タブに「変わった所だけ」(変わった区画だけ焼き直す) と、部品「ナビメッシュ」の「自動で焼き直す」。シーンビューで焼いた面をエリアの色で塗って見せます",
+          "en": "The Navigation tab gains \"Only what changed\" (rebakes only the changed tiles), and the NavMesh component gains \"Rebake automatically\". The scene view fills the baked faces in their area colors"
+        }
+      ]
+    },
+    {
+      "version": "0.0.48",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "アセットのパネルで、モデルのタイルの ▸ を押すと中のクリップが並びます。アニメーターの「クリップ」の欄やアニメーションのタブへドラッグできます",
+          "en": "In the Assets panel, the ▸ on a model tile lists its clips. Drag them onto the animator's Clip field or into the Animation tab"
+        }
+      ]
+    },
+    {
+      "version": "0.0.47",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "書き出したゲームには、使っているクリップだけが入ります (アニメーター・状態とルール・スクリプトが名前で指すもの。クリップの書き出しの「いつも入れる」でほかも)",
+          "en": "Exported games only contain the clips in use (named by animators, state rules or scripts; Always include in Clip export adds others)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.46",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "骨のアニメーションのクリップを圧縮: 既定の「ふつう」で骨の先のずれ 1 mm まで、大きさが 4 割ほどに (インスペクターの「クリップの書き出し」で しない / ふつう / 強く)",
+          "en": "Bone animation clips are compressed: the default Normal keeps bone tips within 1 mm at about 40% of the size (Off / Normal / Strong in the inspector's Clip export)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.45",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "骨のアニメーションのスキニングを Compute Shader で 1 フレームに 1 回に: 影の地図を何枚描いても骨の計算は 1 回で、同じモデルはまとめて描いたままです",
+          "en": "Skinning now runs once per frame in a compute shader: bones are applied once however many shadow maps are drawn, and characters with the same model are still drawn together"
+        }
+      ]
+    },
+    {
+      "version": "0.0.44",
+      "date": "2026-11-27",
+      "items": [
+        {
+          "ja": "骨のアニメーションを速く: アニメーターの姿勢を作業スレッドで並べて作ります (300 体で姿勢の時間が 1/4 ほどに)",
+          "en": "Faster bone animation: animator poses are built in parallel on worker threads (about a quarter of the pose time with 300 characters)"
+        },
+        {
+          "ja": "アニメーターに「遠いと間引く」と「見えないとき」: 遠い物は姿勢を 2 / 4 フレームに 1 回、見えない物は時間だけ進めます",
+          "en": "Animator fields Thin out when far and When unseen: far characters update their pose every 2 or 4 frames, unseen ones only advance time"
+        }
+      ]
+    },
+    {
+      "version": "0.0.43",
+      "date": "2026-11-28",
+      "items": [
+        {
+          "ja": "2D のタイルマップ: 画像を切ったタイルセット (.rmtileset) を作り、追加 ▸ 2D オブジェクト ▸ タイルマップで置いた層に、シーンビューの筆・四角・消しゴム・スポイトで塗れます (1 回のドラッグが Undo の 1 件)",
+          "en": "2D tilemaps: make a tileset (.rmtileset) by cutting an image, add a layer with Add ▸ 2D Object ▸ Tilemap, and paint it in the Scene view with the brush, rectangle, eraser and picker (one drag is one Undo step)"
+        },
+        {
+          "ja": "新しい「タイル」タブ: パレットでタイルを選び (ドラッグでスタンプ)、タイルセットの画像・タイルの大きさ・余白・間をその場で変えられます",
+          "en": "A new Tiles tab: choose tiles in the palette (drag for a stamp), and change the tileset's images, tile size, margin and spacing right there"
+        },
+        {
+          "ja": "タイルは 32 x 32 マスの区画ごとに Direct2D のスプライトの束でまとめて描き、スプライトと同じ並び順で前後に並びます。書き出したゲームでも同じに描きます",
+          "en": "Tiles are drawn in 32 x 32 chunks with Direct2D sprite batches, ordered with sprites by the same order. Exported games draw them the same way"
+        }
+      ]
+    },
+    {
+      "version": "0.0.42",
+      "date": "2026-11-27",
+      "items": [
+        {
+          "ja": "ナビゲーション (段階 3): 動く者がお互いをよけてすれ違い、物理のキャラクターがあればキャラクターで歩くように。アニメーターの「パラメーターの送り手」でナビの速さや向きの差を状態とルールに入れられます。「ナビ」タブで型を増やせ、キャラクターと型の体の形が違うとインスペクターに印と「合わせる」",
+          "en": "Navigation (stage 3): agents now avoid each other and pass, and walk with the physics Character when they have one. The Animator's new parameter feeds put the navigation speed, turn angle and more into states and rules. The Navigation tab can add agent types, and the inspector marks a Character whose body differs from the type, with a one-click match"
+        }
+      ]
+    },
+    {
+      "version": "0.0.41",
+      "date": "2026-11-27",
+      "items": [
+        {
+          "ja": "骨のアニメーションに「揺れる骨」: 髪やスカートが動きに遅れて揺れます (重力・戻る強さ・当たりの球)",
+          "en": "Spring bones for bone animation: hair and skirts sway behind the motion (gravity, stiffness, collider spheres)"
+        },
+        {
+          "ja": "VRoid などの VRM の揺れの設定 (VRMC_springBone・secondaryAnimation) を読んで、そのまま使えます。スクリプトの rm::Animator に ResetSprings",
+          "en": "VRM spring settings (VRMC_springBone, secondaryAnimation) from VRoid and others are read and used as is. Scripts: rm::Animator gains ResetSprings"
+        }
+      ]
+    },
+    {
+      "version": "0.0.40",
+      "date": "2026-11-27",
+      "items": [
+        {
+          "ja": "骨のアニメーションにブレンドシェイプ (表情): glTF の形と FBX の BlendShape を読み、クリップの曲線で動かします (GPU の Compute Shader で足すので、形の数に上限はありません)",
+          "en": "Blend shapes (facial expressions) for bone animation: glTF morph targets and FBX blend shapes are read and driven by clip curves (added on the GPU with a compute shader, so there is no limit on the number of shapes)"
+        },
+        {
+          "ja": "モデルのインスペクターに「ブレンドシェイプ」: つまみで形を試せて、小さな絵とシーンビューの選んだ物に映ります",
+          "en": "A Blend shapes block in the model inspector: try shapes with sliders, shown in a small preview and on the selected objects in the scene view"
+        },
+        {
+          "ja": "足すレイヤーの基準を「クリップの最初のコマ」にも。スクリプトの rm::Animator に SetBlendShape・ClearBlendShape・BlendShape",
+          "en": "Additive layers can take their base from the clip's first frame. Scripts: rm::Animator gains SetBlendShape, ClearBlendShape and BlendShape"
+        }
+      ]
+    },
+    {
+      "version": "0.0.39",
+      "date": "2026-11-27",
+      "items": [
+        {
+          "ja": "骨のアニメーションに IK: 新しい部品「IK」で、足を坂や段に合わせる (物理の光線)・手をエンティティへ届かせる・顔を向ける",
+          "en": "IK for bone animation: the new IK component fits feet to slopes and steps (physics rays), reaches hands to an entity and turns heads"
+        },
+        {
+          "ja": "骨を選ぶ ▾ が骨の木の形に (IK の骨・レイヤーのマスク)。マスクはチェックで入れる / 外す",
+          "en": "Bone dropdowns now show the bone tree (IK bones, layer masks). Masks are checked on and off in the tree"
+        },
+        {
+          "ja": "スクリプトの rm::Animator に SetIkTarget・SetIkWeight・LookAt",
+          "en": "Scripts: rm::Animator gains SetIkTarget, SetIkWeight and LookAt"
+        }
+      ]
+    },
+    {
+      "version": "0.0.38",
+      "date": "2026-11-27",
+      "items": [
+        {
+          "ja": "ナビゲーション (段階 2): 部品「ナビの動く者」を付けた物が、焼いたナビメッシュの上を壁を回って行き先まで歩くように (スクリプトの RMNav.h で行き先を決め、着くと NavArrived)。Play 中は「ナビ」タブの地図に動く者と道と一覧。見本「ナビの見本 (3D)」(追いかける敵・うろうろ歩く村人)",
+          "en": "Navigation (stage 2): entities with the new Nav agent component walk around walls to their destination on the baked navmesh (scripts set it with RMNav.h and get NavArrived on arrival). During Play the Navigation tab shows the agents, their paths and a list. New sample \"Navigation sample (3D)\" (an enemy that chases you and a wandering villager)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.37",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "骨のアニメーションのルートモーション: クリップの根の骨の動きでエンティティが動きます (足が滑らない)。モデルのインスペクターの「クリップとイベント」で、クリップごとに「使う」を入れます",
+          "en": "Root motion for bone animation: the clip's root bone motion now moves the entity (no foot sliding). Turn on Use per clip under Clips and events in the model's inspector"
+        },
+        {
+          "ja": "アニメーターの「ルートモーション」の欄 (動かす / その場で / スクリプトに渡す)。物理のキャラクターがあれば、その速さで歩きます",
+          "en": "The animator's Root motion field (Move / In place / Give to script). With a physics character, it walks at that velocity"
+        },
+        {
+          "ja": "アニメーション タブの中にプレビュー: 止まっていてもルールが動き、パラメーターを変えて試せます。その場で / 動かす で床が流れます",
+          "en": "A preview inside the Animation tab: the rules run even when stopped, so you can try parameters. In place / Move makes the floor scroll"
+        },
+        {
+          "ja": "スクリプトの rm::Animator に SetRootMotion・RootDelta・RootTurn・SetLayerWeight",
+          "en": "Scripts: rm::Animator gains SetRootMotion, RootDelta, RootTurn and SetLayerWeight"
+        }
+      ]
+    },
+    {
+      "version": "0.0.36",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "ナビゲーション (段階 1): 部品「ナビメッシュ」で範囲を決めて、「ナビ」タブで床と壁から歩ける所を焼き、地図の 2 か所をクリックして壁を回る道を試せるように。エリアの種類 (沼・立入禁止) と、形が変わったときの「古い」の印も",
+          "en": "Navigation (stage 1): set an area with the NavMesh component, bake the walkable area from floors and walls in the new Navigation tab, and click two places on its map to try a path around the walls. Area types (swamp, no entry) and an \"out of date\" mark when the shapes change"
+        }
+      ]
+    },
+    {
+      "version": "0.0.35",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "探検テーマパック (宇宙・深海・火山) とゲーミングが、本物らしく動く背景に。流れる星雲と輪のある惑星・ゆらめく光の筋と泡・噴煙と流れる溶岩と火の粉・流れるネオンの格子と縞の太陽 (約 30 fps。最小化中やほかのアプリを使っている間は止まります)",
+          "en": "The Exploration Theme Pack (Space, Deep Sea, Volcano) and Gaming now have realistic, moving backgrounds: drifting nebulae and a ringed planet, shimmering light rays and bubbles, volcanic smoke with flowing lava and embers, a scrolling neon grid with a striped sun (about 30 fps; paused while minimized or while you use another app)"
+        },
+        {
+          "ja": "ゲーミングは、ウィンドウの縁と各パネルの縁を虹が流れます",
+          "en": "Gaming: a rainbow flows around the window edges and every panel's border"
+        },
+        {
+          "ja": "季節のテーマ: 砂のお城を小さく (左下に飛び出ていた砂を外した)、花火の提灯を 1 色に、クリスマスのツリーの星を黄色に",
+          "en": "Season themes: the sand castle is smaller (the sand sticking out at its lower left is gone), the Fireworks lantern is one color, and the Christmas tree's star is yellow"
+        },
+        {
+          "ja": "ゲーミング: 虹に光るのはマウスを乗せた物と選んだ物の枠だけに (ボタン・メニュー・行・タブ・カード)。パネルの縁と線は紫。ウィンドウの縁の虹はいつもくっきり (Hub でも)",
+          "en": "Gaming: only the frames of hovered and selected things (buttons, menus, rows, tabs, cards) glow rainbow now; panel borders and lines are purple. The rainbow around the window edge is always crisp (in the Hub too)"
+        },
+        {
+          "ja": "テーマの画面: 季節テーマパックの「季節で切り替える」を最後のカードに",
+          "en": "Theme picker: \"Switch by season\" is now the last card of the Seasons Theme Pack"
+        }
+      ]
+    },
+    {
+      "version": "0.0.34",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "季節のテーマ: スプリングと夜桜の花びらが風に吹かれて飛ぶように (朝は左から右、夜は右から左)。夜桜の団子は串の端に寄せ、提灯はいったん外しました",
+          "en": "Season themes: Spring and Night Sakura petals now fly on the wind (left to right in the morning, right to left at night). Night Sakura's dango sit at the end of the skewer, and the lanterns are gone for now"
+        },
+        {
+          "ja": "花火のテーマ: リアル調の花火 (菊・柳・牡丹) が画面の上のほう全体に。右下に砂浜と夜の海、左下に金魚。サマーにも下に海",
+          "en": "Fireworks theme: realistic fireworks (chrysanthemum, willow, peony) across the top of the screen, a beach and night sea at the bottom right, and a goldfish at the bottom left. Summer also gets a sea along the bottom"
+        },
+        {
+          "ja": "クリスマスのテーマ: 冷たい青の地、左上へ飛ぶサンタとトナカイ、緑のツリー、高く積もった雪とかまくら。お月見は月を暗くして文字を読みやすく",
+          "en": "Christmas theme: a cold blue background, Santa and reindeer flying to the upper left, a green tree, deeper snow and a snow hut (kamakura). Moon Viewing's moon is dimmer so text stays readable"
+        },
+        {
+          "ja": "どのテーマでも選んだ所の色がはっきり分かるように (背景と同じにならない決まり)。テーマの絵はメニューやボタンの後ろには出しません。季節で切り替えるの見本から区切りの線と文字を外しました",
+          "en": "Selected rows now stand out clearly in every theme (never the same as the background). Theme pictures no longer show behind menus and buttons. The \"Switch by season\" preview no longer has divider lines or labels"
+        },
+        {
+          "ja": "夜桜の左下の影をぼんぼりに。テーマの絵の半透明の所が黒くなっていた (夏の夜の海が真っ黒) のを直しました",
+          "en": "Night Sakura's corner silhouette is now a bonbori lamp. Fixed translucent parts of theme pictures turning black (the summer night sea was pitch black)"
+        },
+        {
+          "ja": "積もった雪がボタンのまわりで四角く欠けていたのを直しました。花火のテーマの花火をかなり薄く、クリスマスのサンタを小さく",
+          "en": "Fixed piled-up snow getting cut into rectangles around buttons. The Fireworks theme's fireworks are much fainter and Christmas's Santa is smaller"
+        },
+        {
+          "ja": "花火のテーマの左下の影を、持ち手の付いたまるい提灯に。夜の海が真っ黒だったのを直し、砂浜を少し高く (サマーも)",
+          "en": "The Fireworks theme's corner silhouette is now a round paper lantern with a handle. Fixed the night sea being pitch black, and raised the beach a little (Summer too)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.33",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "季節テーマパックに夜用の 4 つ: 夜桜 (提灯と花見団子)・花火 (花火と夜の海)・お月見 (満月とススキ)・クリスマス (電球とツリー)。「季節で切り替える」は立ち上げた時刻で朝用と夜用を選びます (18 時〜翌 5 時台は夜用)",
+          "en": "Four night themes in the Seasons Theme Pack: Night Sakura (lanterns and dango), Fireworks (fireworks over the night sea), Moon Viewing (full moon and susuki grass), Christmas (string lights and a tree). \"Switch by season\" now picks the morning or night theme by the time you start the app (6 PM to 5 AM is night)"
+        },
+        {
+          "ja": "新しいテーマパック「探検テーマパック」(宇宙・深海・火山) と「ゲーミング」(虹色の帯とネオンの格子)。Hub の「プラグイン」で入れると、テーマの画面に出ます",
+          "en": "New theme packs: \"Exploration Theme Pack\" (Space, Deep Sea, Volcano) and \"Gaming\" (rainbow bands and a neon grid). Install them from the Hub's Plugins page and they appear in the theme picker"
+        }
+      ]
+    },
+    {
+      "version": "0.0.32",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "アニメーションの「混ぜる」: 状態を 1D / 2D で混ぜる状態にでき、クリップを数直線や平面の図に置いてドラッグで動かせます (歩き ↔ 走り・8 方向の移動)。足はそろいます",
+          "en": "Animation blending: a state can blend clips in 1D or 2D; place them on a number line or plane diagram and drag them around (walk ↔ run, 8-way movement). Feet stay in step"
+        },
+        {
+          "ja": "アニメーションの「重ねる」: レイヤーのタブで、体の上に自分の状態とルールを持つレイヤーを重ねられます (重み・上書き / 足す・骨のマスク)。走りながら上半身で撃つ・呼吸を足す",
+          "en": "Animation layers: layer tabs stack layers with their own states and rules on top of the body (weight, override / additive, bone mask). Shoot with the upper body while running, add breathing"
+        }
+      ]
+    },
+    {
+      "version": "0.0.31",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "アニメーションの「状態とルール」(.rmanim) と「アニメーション」タブ: ルールを上から調べ、当たった行の状態のクリップを流します (待機 → 歩く → 跳ぶ → 着地 → 攻撃をコードなしで)。Play 中は今の状態と当たった行が光り、パラメーターを変えて試せます",
+          "en": "Animation \"states and rules\" (.rmanim) and the \"Animation\" tab: rules are checked from the top and the matching row's state plays its clip (idle → walk → jump → land → attack without code). During Play the current state and matching row light up, and you can try parameter values"
+        },
+        {
+          "ja": "スクリプトの rm::Animator に SetFloat / SetBool / SetTrigger / State / Play (状態とルールを動かす)",
+          "en": "Scripts: rm::Animator gains SetFloat / SetBool / SetTrigger / State / Play (to drive states and rules)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.30",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "テーマの画面の「季節で切り替える」のカードを、春｜夏｜秋｜冬 の 4 つに区切った見本にしました (前は今の季節の色だけ)",
+          "en": "The \"Switch by season\" card in the theme screen now shows a preview split into Spring | Summer | Fall | Winter (before, it showed only the current season's colors)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.29",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "描いた雨雲 (と、その雨) が、Play 中に風に運ばれて動くように (風が強いほど速い)。空の雨雲をさらに大きく (まわり 200 m)、白い雲は 700 m まで",
+          "en": "Drawn rain clouds (and their rain) now drift with the wind during Play (faster in stronger wind). Rain clouds in the sky are bigger still (200 m around), with white clouds out to 700 m"
+        },
+        {
+          "ja": "雨が描いた雨雲の境目の外へにじんで降っていたのを直しました。離れた所の雨も、縦に流れる雨の幕で見えるように",
+          "en": "Fixed rain spilling outside the edge of drawn rain clouds. Rain far away is now visible as streaked rain curtains"
+        }
+      ]
+    },
+    {
+      "version": "0.0.28",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "空の雨雲を、描いた所よりまわり 90 m ほど大きく広げました。小雨でも暗い灰色の厚い雲になり、大雨ほどさらに黒ずみます",
+          "en": "Rain clouds in the sky now spread about 90 m beyond the drawn area. Even light rain gives thick dark grey clouds, and heavier rain gets darker still"
+        },
+        {
+          "ja": "雨雲のまわり 400 m ほどに白い雲が増え、雨雲に近い雲ほど少し暗くなります",
+          "en": "White clouds now gather within about 400 m of rain clouds, getting slightly darker the closer they are"
+        }
+      ]
+    },
+    {
+      "version": "0.0.27",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "雨雲のかたまりをやめ、雨の降る所の上空に、今までの天候の空の雲が低く・厚く・暗く出るようにしました (降る量に比例: 小雨は切れ切れの灰色の雲、嵐は切れ目のない黒ずんだ厚い雲)",
+          "en": "Replaced the rain cloud puffs: the sky's usual weather clouds now appear low, thick and dark above where rain falls (following the amount: broken grey clouds for light rain, an unbroken blackish layer for a storm)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.26",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "雨雲を描いた所の上空に、低い雨雲のかたまりが出るように。降る量に比例して、小雨は明るく薄い膜、嵐は黒ずんだ 3 段の厚い雲になります",
+          "en": "Low rain cloud puffs now appear in the sky right above drawn rain clouds. They follow the amount falling: a bright thin film for light rain, thick blackish clouds in three tiers for a storm"
+        }
+      ]
+    },
+    {
+      "version": "0.0.25",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "季節テーマパックに「季節で切り替える」を足しました。ソフトを立ち上げた日付で、春 (3〜5 月)・夏 (6〜8 月)・秋 (9〜11 月)・冬 (12〜2 月) のテーマになります",
+          "en": "Added \"Switch by season\" to the Seasons Theme Pack. It picks the spring (March-May), summer (June-August), fall (September-November) or winter (December-February) theme from the date you start the app"
+        },
+        {
+          "ja": "季節のテーマは 1 つの季節に朝用と夜用を持てる形にしました (今のテーマは全部朝用。夜用は予定です)",
+          "en": "Season themes can now have a morning and a night version for each season (today's themes are all morning ones; the night ones are planned)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.24",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "天候の「雷」をオンにすると、空から地面へ走る稲妻が見えるように。曲がりくねった幹と細い枝で、2 度光ってから残光でゆっくり消えます (雲と場面が光るのも同じ時)",
+          "en": "With \"Lightning\" on in the weather, you now see lightning bolts running from the sky to the ground. A winding trunk with thin branches flashes twice, then fades out slowly as an afterglow (the clouds and scene flash at the same moment)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.23",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "空 (地球の空・宇宙など) があるシーンで、メッシュが 1 つも描かれなくなっていたのを直しました (版 0.0.16 から)",
+          "en": "Fixed meshes not being drawn at all in scenes with a sky (Earth sky, Space, ...) (since version 0.0.16)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.22",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "コライダーの形に「円錐」と「四角錐」を足しました。追加 ▸ 3D オブジェクトの円錐・四角錐には、その形のコライダーが付きます。円錐は横に倒れるとなめらかに転がります",
+          "en": "Added \"Cone\" and \"Pyramid\" collider shapes. Cones and pyramids from Add ▸ 3D Object get a collider of that shape. A cone on its side rolls smoothly"
+        },
+        {
+          "ja": "コライダーの形「メッシュ」が、動く物にも使えるように (メッシュを包む凸の形で当たります)。モデルだけでなく、箱・球・円錐などの形のメッシュでも使えます",
+          "en": "The \"Mesh\" collider shape now works for moving objects too (they collide with the convex shape wrapping the mesh). It also works for shape meshes such as boxes, spheres and cones, not only models"
+        },
+        {
+          "ja": "箱・円錐などのメッシュで、コライダーの「形」を選び直すと、大きさがメッシュの形に合うように",
+          "en": "On box, cone and other shape meshes, picking the collider's \"Shape\" again sizes it to fit the mesh"
+        }
+      ]
+    },
+    {
+      "version": "0.0.21",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "3D の形に「円錐」と「四角錐」を足しました。階層の 追加 ▸ 3D オブジェクト から作れ、メッシュの「形」でも選べます",
+          "en": "Added \"Cone\" and \"Pyramid\" 3D shapes. Create them from Add ▸ 3D Object in the Hierarchy, or pick them in the Mesh's \"Shape\""
+        }
+      ]
+    },
+    {
+      "version": "0.0.20",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "ゲームデバッグの「マウス」を「基本情報」から「コントローラー」のタブへ移しました (キーボード・コントローラーと並びます)",
+          "en": "Moved \"Mouse\" in Game Debug from the \"Basics\" tab to the \"Controllers\" tab (next to the keyboard and controllers)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.19",
+      "date": "2026-11-26",
+      "items": [
+        {
+          "ja": "雨を描いた所の空に雨雲が出るように。雨雲は降る量に比例して、小雨や天気雨では明るい薄い膜、どしゃぶりや嵐では黒ずんだ分厚い雲になります (シーン全体の雨も同じ)。シーンビューの空にも出ます",
+          "en": "Rain clouds now appear in the sky above drawn rain. They follow the amount falling: a bright thin film for drizzle or a sunshower, thick blackish clouds for a downpour or storm (whole-scene rain too). They show in the Scene view sky as well"
+        },
+        {
+          "ja": "雨雲の外の空は暗くならないように (前はカメラが雨雲に入ると空全体が暗くなっていました)",
+          "en": "The sky outside rain clouds no longer darkens (before, the whole sky got dark when the camera entered a rain cloud)"
+        }
+      ]
+    },
+    {
       "version": "0.0.18",
       "date": "2026-11-26",
       "items": [
         {
-          "ja": "雨雲の「雨の濃さ」を目安 (ぽつぽつ・小雨・雨・大雨・嵐) か数で選べるように。ペンで囲んだ雨雲は、真ん中がその濃さで、縁に向かってだんだん弱くなります (「ぼかし」で弱くなる幅を変えられます)",
-          "en": "Rain clouds now have a \"Rain strength\" you can pick from presets (Sprinkle, Drizzle, Rain, Heavy, Storm) or as a number. Rain clouds drawn with the pen are at that strength in the center and get gradually weaker toward the edge (\"Soften\" sets how wide the fade is)"
+          "ja": "雨雲の「雨の濃さ」を目安 (ぽつぽつ・小雨・雨・大雨・嵐) か数で選べるように。ペンで囲んだ雨雲と筆で塗った雨雲は、真ん中がその濃さで、縁に向かってだんだん弱くなります (「ぼかし」で弱くなる幅を変えられます)",
+          "en": "Rain clouds now have a \"Rain strength\" you can pick from presets (Sprinkle, Drizzle, Rain, Heavy, Storm) or as a number. Rain clouds drawn with the pen or painted with the brush are at that strength in the center and get gradually weaker toward the edge (\"Soften\" sets how wide the fade is)"
         }
       ]
     },

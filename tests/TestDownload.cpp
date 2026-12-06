@@ -225,6 +225,7 @@ RM_TEST(PluginIndex_UrlsAndHashes) {
     CHECK(ResolveUrl("https://ir-cola.github.io/rm_engine/index.json", "https://github.com/x/a.zip") == "https://github.com/x/a.zip");
     CHECK(ResolveUrl("C:\\site\\rm_engine\\index.json", "plugins/a.zip") == "C:\\site\\rm_engine\\plugins/a.zip");
     CHECK(ResolveUrl("C:\\site\\index.json", "D:\\other\\a.zip") == "D:\\other\\a.zip");
+    CHECK(ResolveUrl("C:\\site\\rm_engine\\index.json", "/plugins/a.zip") == "C:\\site\\rm_engine\\plugins/a.zip");  // (手元の一覧: 相対として)
     const std::string h = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     CHECK(SameSha256(h, "00112233445566778899AABBCCDDEEFF00112233445566778899aabbccddeeff"));
     CHECK(!SameSha256(h, h.substr(1)) && !SameSha256(h, "") && !SameSha256(std::string(64, 'g'), std::string(64, 'g')));
@@ -248,7 +249,7 @@ RM_TEST(PluginIndex_ZipPaths) {
 }
 
 RM_TEST(PluginDownload_Extract) {
-    const fs::path root = fs::temp_directory_path() / L"rm_download_test";
+    const fs::path root = rmtest::TempPath(L"rm_download_test");
     std::error_code ec;
     fs::remove_all(root, ec);
     const PackageFetch ok = ExtractPackage(FromHex(kZipHex), root / L"a");
@@ -281,7 +282,7 @@ RM_TEST(Http_LocalFiles) {
     CHECK(platform::LocalPathOf("C:\\site\\index.json") == L"C:\\site\\index.json");
     CHECK(platform::LocalPathOf("https://ir-cola.github.io/rm_engine/index.json").empty());
     CHECK(platform::LocalPathOf("index.json").empty());
-    const fs::path file = fs::temp_directory_path() / L"rm_http_test.json";
+    const fs::path file = rmtest::TempPath(L"rm_http_test.json");
     std::ofstream(file, std::ios::binary) << "{\"a\":1}";
     const auto read = platform::Fetch(PathToUtf8(file), 100);
     CHECK(read.body && *read.body == "{\"a\":1}");

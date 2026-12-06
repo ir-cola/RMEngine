@@ -6,6 +6,11 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "rm_engine/game_production/editor/SceneView.h"
+#include "core/reflect/FieldCommand.h"
+#include "rm_engine/game_x_animation/editor/TabPreview.h"
+#include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
+#include "rm_engine/game_x_animation_tab/editor/TabProvider.h"
 #include "rm_engine/game_x_3d/editor/SceneOverlay.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_animation/runtime/Animator.h"
@@ -41,6 +46,7 @@ struct ClipList {
     bool ok = false;      // ... そして読めた
     std::vector<std::pair<std::string, float>> clips;  // 名前と長さ (秒)
     std::vector<std::string> bones;                    // 骨の名前 (親が先)
+    std::vector<int> parents;                          // bones と同じ並び: 親の番号 (bones の。-1: 根)
 };
 
 const ClipList* ClipsOf(editor::SoftwareHost& host, const AssetRef& ref) {
@@ -64,14 +70,22 @@ const ClipList* ClipsOf(editor::SoftwareHost& host, const AssetRef& ref) {
     l.time = time;
     l.clips.clear();
     l.bones.clear();
+    l.parents.clear();
     std::string err;  // (読めないことはシーンビューがコンソールに出す)
     const auto mesh = space3d::LoadMeshFile(file, &err);
     l.ok = mesh.has_value();
     if (mesh) {
         for (const space3d::Clip& c : mesh->clips) l.clips.emplace_back(c.name, c.duration);
         if (mesh->skin) {
-            for (const space3d::Bone& b : mesh->skin->skeleton.bones) {
-                if (b.name != space3d::kStaticBoneName) l.bones.push_back(b.name);
+            // (「(骨の外)」は出さない。番号は詰めた並びで引き直す)
+            const auto& bones = mesh->skin->skeleton.bones;
+            std::vector<int> at(bones.size(), -1);
+            for (size_t i = 0; i < bones.size(); ++i) {
+                if (bones[i].name == space3d::kStaticBoneName) continue;
+                at[i] = static_cast<int>(l.bones.size());
+                l.bones.push_back(bones[i].name);
+                const int p = bones[i].parent;
+                l.parents.push_back(p >= 0 && static_cast<size_t>(p) < i ? at[static_cast<size_t>(p)] : -1);
             }
         }
     }
@@ -99,6 +113,13 @@ AssetRef ModelOn(const game_production::SceneEntity& e) {
 // 読めないときは、ふつうの文字の欄 (名前を打てる)。
 std::optional<std::vector<editor::inspector::Choice>> ClipChoices(editor::SoftwareHost& host, const game_production::Scene& scene, int entity,
                                                                   const reflect::FieldPath& path) {
+    // パラメーターの送り手の「入れるもの」: 入っているプラグインが差し出した値 (口 param_feed)。
+    if (path.size() == 3 && path[0] == FieldOf<Animator>("feeds") && path[2] == FieldOf<ParamFeed>("source")) {
+        std::vector<editor::inspector::Choice> out;
+        out.push_back({"", Tr(L"(なし)")});
+        for (const auto& f : host.Registry().Contributions<ParamFeedInfo>(kParamFeedPoint)) out.push_back({f.item->id, Utf8ToWide(editor::TrU8(f.item->label))});
+        return out;
+    }
     if (path.size() != 1 || path[0] != FieldOf<Animator>("clip")) return std::nullopt;
     const game_production::SceneEntity* e = scene.Find(entity);
     const ClipList* list = e ? ClipsOf(host, ModelOn(*e)) : nullptr;
@@ -128,6 +149,53 @@ std::optional<std::vector<editor::inspector::Choice>> BoneChoices(editor::Softwa
         return out;
     }
     return std::nullopt;
+}
+
+// 骨の木 (深さつき)。
+std::vector<BoneRow> BoneRows(const ClipList& list) {
+    std::vector<BoneRow> out;
+    for (size_t i = 0; i < list.bones.size(); ++i) {
+        const int p = i < list.parents.size() ? list.parents[i] : -1;
+        out.push_back({list.bones[i], p, p >= 0 && static_cast<size_t>(p) < out.size() ? out[static_cast<size_t>(p)].depth + 1 : 0});
+    }
+    return out;
+}
+
+// 骨の木を、深さで字下げした選択肢に (T1: ▾ で骨の木。docs/ANIMATION.md 段階 6)。先頭は `none`。
+std::vector<editor::inspector::Choice> BoneTreeChoices(const ClipList& list, std::wstring none) {
+    std::vector<editor::inspector::Choice> out;
+    out.push_back({"", std::move(none)});
+    for (const BoneRow& b : BoneRows(list)) out.push_back({b.name, BoneTreeLabel(b)});
+    return out;
+}
+
+std::optional<std::vector<editor::inspector::Choice>> BoneTreeOf(editor::SoftwareHost& host, const game_production::Scene& scene, int entity,
+                                                                 std::wstring none);
+
+// IK の鎖の骨と腰の骨: 同じエンティティのメッシュのモデルの骨の木。モデルが無い・読めないときは文字の欄。
+std::optional<std::vector<editor::inspector::Choice>> IkChoices(editor::SoftwareHost& host, const game_production::Scene& scene, int entity,
+                                                                const reflect::FieldPath& path) {
+    const bool chainBone = path.size() == 3 && path[0] == FieldOf<AnimatorIk>("chains") && path[2] == FieldOf<IkChain>("bone");
+    const bool pelvis = path.size() == 1 && path[0] == FieldOf<AnimatorIk>("pelvis");
+    if (!chainBone && !pelvis) return std::nullopt;
+    return BoneTreeOf(host, scene, entity, pelvis ? Tr(L"(下げない)") : Tr(L"(選んでいない)"));
+}
+
+// 揺れる骨の鎖と当たりの骨: 同じエンティティのメッシュのモデルの骨の木。
+std::optional<std::vector<editor::inspector::Choice>> SpringChoices(editor::SoftwareHost& host, const game_production::Scene& scene, int entity,
+                                                                    const reflect::FieldPath& path) {
+    const bool chainBone = path.size() == 3 && path[0] == FieldOf<SpringBones>("chains") && path[2] == FieldOf<SpringChain>("bone");
+    const bool colliderBone = path.size() == 3 && path[0] == FieldOf<SpringBones>("colliders") && path[2] == FieldOf<SpringCollider>("bone");
+    if (!chainBone && !colliderBone) return std::nullopt;
+    return BoneTreeOf(host, scene, entity, Tr(L"(選んでいない)"));
+}
+
+std::optional<std::vector<editor::inspector::Choice>> BoneTreeOf(editor::SoftwareHost& host, const game_production::Scene& scene, int entity,
+                                                                 std::wstring none) {
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const ClipList* list = e ? ClipsOf(host, ModelOn(*e)) : nullptr;
+    if (!list || list->bones.empty()) return std::nullopt;
+    return BoneTreeChoices(*list, std::move(none));
 }
 
 // --- シーンビューのプレビュー --------------------------------------------------------------
@@ -191,13 +259,84 @@ void DrawPreviewBar(ui::Context& c, const ui::Rect& at, game_production::SceneVi
 
 }  // namespace
 
+std::vector<std::string> ModelClipNames(editor::SoftwareHost& host, const game_production::Scene& scene, int entity) {
+    std::vector<std::string> out;
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const ClipList* list = e ? ClipsOf(host, ModelOn(*e)) : nullptr;
+    if (list) {
+        for (const auto& [name, seconds] : list->clips) out.push_back(name);
+    }
+    return out;
+}
+
+std::vector<std::string> ModelBoneNames(editor::SoftwareHost& host, const game_production::Scene& scene, int entity) {
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const ClipList* list = e ? ClipsOf(host, ModelOn(*e)) : nullptr;
+    return list ? list->bones : std::vector<std::string>{};
+}
+
+std::vector<BoneRow> ModelBoneTree(editor::SoftwareHost& host, const game_production::Scene& scene, int entity) {
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const ClipList* list = e ? ClipsOf(host, ModelOn(*e)) : nullptr;
+    return list ? BoneRows(*list) : std::vector<BoneRow>{};
+}
+
+// --- アニメーション タブの口 (TabProvider.h) ----------------------------------------------------------------
+std::optional<game_x_animation_tab::TabTarget> FindAnimator(const game_production::SceneViewHost& host) {
+    const std::string type = reflect::TypeOf<Animator>().name;
+    for (const int id : host.selection) {
+        const game_production::SceneEntity* e = host.scene.Find(id);
+        const game_production::Component* comp = e ? e->FindComponent(type) : nullptr;
+        if (!comp || !comp->Known()) continue;
+        const auto& a = *static_cast<const Animator*>(comp->value.Get());
+        return game_x_animation_tab::TabTarget{id, e->data.name, a.rules, a.run.get()};
+    }
+    return std::nullopt;
+}
+float AnimatorFraction(const game_production::SceneViewHost&, int, const animation::RulesRun& run) {
+    return StateFraction(static_cast<const AnimatorRun&>(run));
+}
+std::vector<std::string> AnimatorClips(game_production::SceneViewHost& host, int entity) { return ModelClipNames(host.host, host.scene, entity); }
+void SetAnimatorRules(game_production::SceneViewHost& host, int entity, const AssetRef& ref) {
+    const reflect::TypeDesc& type = reflect::TypeOf<Animator>();
+    host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{FieldOf<Animator>("rules")}, json::Value(std::string()),
+                                                                       json::Value(ref.guid), host.component(entity, type.name), "状態とルールを作る", 0),
+                             false);
+}
+std::vector<game_x_animation_tab::TabLayer> AnimatorLayers(const animation::RulesRun& run) {
+    std::vector<game_x_animation_tab::TabLayer> out;
+    for (const AnimatorRun::Layer& l : static_cast<const AnimatorRun&>(run).layers) out.push_back({&l, l.weight});
+    return out;
+}
+std::vector<game_x_animation_tab::TabBone> AnimatorBones(game_production::SceneViewHost& host, int entity) {
+    std::vector<game_x_animation_tab::TabBone> out;
+    for (const BoneRow& b : ModelBoneTree(host.host, host.scene, entity)) out.push_back({b.name, b.parent, b.depth});
+    return out;
+}
+std::unique_ptr<game_x_animation_tab::TabPreviewer> MakeTabPreview() { return std::make_unique<TabPreview>(); }
+
+std::wstring BoneTreeLabel(const BoneRow& row) {
+    std::wstring out;
+    for (int k = 0; k < row.depth; ++k) out += L"\u3000";
+    return out + Utf8ToWide(row.name);
+}
+
 void RegisterEditor(editor::PluginRegistry& registry) {
+    // アニメーション タブ (ゲーム制作 × アニメーション タブ) に、選んだ 3D のアニメーターを答える。
+    static const game_x_animation_tab::TabProvider kTabProvider{&FindAnimator, &AnimatorFraction, &AnimatorClips, &SetAnimatorRules,
+                                                               &AnimatorLayers, &AnimatorBones, &MakeTabPreview, true};
+    registry.Contribute(game_x_animation_tab::kTabProviderPoint, kTabProvider);
     // アニメーターのクリップの欄: モデルのクリップから選ぶ。
     static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<Animator>, .choices = &ClipChoices};
     registry.Contribute(game_production::kComponentLookPoint, kLook);
     // 骨に付ける の骨の欄: 祖先のアニメーターのモデルの骨から選ぶ。
     static const game_production::ComponentLook kAttachLook{.type = &reflect::TypeOf<BoneAttach>, .choices = &BoneChoices};
     registry.Contribute(game_production::kComponentLookPoint, kAttachLook);
+    // IK の鎖の骨・腰の骨: 同じエンティティのモデルの骨の木から。
+    static const game_production::ComponentLook kIkLook{.type = &reflect::TypeOf<AnimatorIk>, .choices = &IkChoices};
+    registry.Contribute(game_production::kComponentLookPoint, kIkLook);
+    static const game_production::ComponentLook kSpringLook{.type = &reflect::TypeOf<SpringBones>, .choices = &SpringChoices};
+    registry.Contribute(game_production::kComponentLookPoint, kSpringLook);
     // 止まっているシーンビューで、選んだアニメーターを流して見る。
     static const game_x_3d::SceneOverlayInfo kOverlay{&PreviewArea, &DrawPreviewBar};
     registry.Contribute(game_x_3d::kSceneOverlayPoint, kOverlay);

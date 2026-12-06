@@ -19,6 +19,8 @@ ID2D1SolidColorBrush* Renderer2D::Brush(ID2D1DeviceContext* dc, Color c) {
     if (owner_ != dc) {
         brush_.Reset();
         tint_.Reset();
+        dc3_.Reset();
+        dc->QueryInterface(IID_PPV_ARGS(&dc3_));  // (無ければ束は描かない)
         owner_ = dc;
     }
     if (!brush_ && FAILED(dc->CreateSolidColorBrush(ToD2D(c), &brush_))) return nullptr;
@@ -56,6 +58,39 @@ void Renderer2D::DrawBatched(ID2D1DeviceContext* dc, const RenderFrame2D& f, std
     }
 }
 
+void Renderer2D::DrawFills(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
+    if (f.fills.empty()) return;
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+    dc->GetFactory(&factory);
+    if (!factory) return;
+    const D2D1_ANTIALIAS_MODE aa = dc->GetAntialiasMode();
+    dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);  // (隣り合う多角形の境目に線が出ないように)
+    for (size_t first = 0; first < f.fills.size();) {
+        size_t end = first + 1;
+        while (end < f.fills.size() && f.fills[end].color == f.fills[first].color) ++end;
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
+        Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+        ID2D1SolidColorBrush* br = Brush(dc, f.fills[first].color);
+        if (br && SUCCEEDED(factory->CreatePathGeometry(&path)) && SUCCEEDED(path->Open(&sink))) {
+            sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+            for (size_t k = first; k < end; ++k) {
+                const std::vector<Vec2>& pts = f.fills[k].points;
+                if (pts.size() < 3) continue;
+                const Vec2 a = ToScreen(f.camera, f.viewport, pts[0]);
+                sink->BeginFigure({a.x, a.y}, D2D1_FIGURE_BEGIN_FILLED);
+                for (size_t i = 1; i < pts.size(); ++i) {
+                    const Vec2 p = ToScreen(f.camera, f.viewport, pts[i]);
+                    sink->AddLine({p.x, p.y});
+                }
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+            if (SUCCEEDED(sink->Close())) dc->FillGeometry(path.Get(), br);
+        }
+        first = end;
+    }
+    dc->SetAntialiasMode(aa);
+}
+
 void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
     if (!dc || f.viewport.w <= 0 || f.viewport.h <= 0) return;
     D2D1_MATRIX_3X2_F old;
@@ -69,6 +104,20 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
 
     const Mat3 screen = ScreenMatrix(f.camera, f.viewport);
     for (const SpriteDraw& s : f.sprites) {
+        if (s.batch) {
+            // 束: 四角は平面の単位で並んでいる。束の決まりで、描く間だけ角のぼかしを切る (ALIASED)。
+            // 四角は自分の元の四角の外を読まない (CLAMP: 隣のタイルの色がにじまない)。
+            Brush(dc, s.color);  // (dc3_ がこのコンテキストのものであることを確かめる)
+            if (!dc3_ || !s.image) continue;
+            dc->SetTransform(ToD2D(screen * s.world) * old);
+            const D2D1_ANTIALIAS_MODE aa = dc->GetAntialiasMode();
+            dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+            dc3_->DrawSpriteBatch(s.batch, s.image,
+                                  s.crisp ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                                  D2D1_SPRITE_OPTIONS_CLAMP_TO_SOURCE_RECTANGLE);
+            dc->SetAntialiasMode(aa);
+            continue;
+        }
         const float fx = s.flipX ? -1.f : 1.f, fy = s.flipY ? -1.f : 1.f;
         // 描くもの (画像の DIP のままか、単位の正方形) -> スプライト自身の空間:
         // 中心が原点、Y が上、幅 `size` 単位 (反転しているときは裏返す)。
@@ -87,7 +136,9 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
             h = std::max(source.bottom - source.top, 1e-3f);
         }
         const Mat3 own{s.size.x * fx / w, 0, 0, -s.size.y * fy / h, -0.5f * s.size.x * fx, 0.5f * s.size.y * fy};
-        dc->SetTransform(ToD2D(screen * s.world * own) * old);
+        const Mat3 placed = screen * s.world * own;
+        if (!BoxOnScreen(placed, {w, h}, f.viewport)) continue;  // 画面の外: 描かない (2026-12-03)
+        dc->SetTransform(ToD2D(placed) * old);
         const D2D1_RECT_F rect = D2D1::RectF(0, 0, w, h);
         if (!s.image) {
             if (ID2D1SolidColorBrush* br = Brush(dc, s.color)) dc->FillRectangle(rect, br);
@@ -119,6 +170,7 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
         tint_->SetInput(0, nullptr);
     }
     dc->SetTransform(old);
+    DrawFills(dc, f);
     DrawLines(dc, f, f.overlay);
     DrawBatched(dc, f, f.debug);
 }

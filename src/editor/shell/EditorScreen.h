@@ -73,6 +73,7 @@ public:
 
 protected:
     void OnFrame(ui::Context& c, float width, float height) override;
+    ProfileRole Profiled() const override { return ProfileRole::Main; }
     void OnCloseRequested() override;
     bool OnQueryEndSession() override;  // 未保存の変更: 尋ねる (閉じるときと同じダイアログ)
     void OnEndSession() override;
@@ -88,8 +89,10 @@ private:
     void RequestClose(CloseAction action);
     void FinishClose(CloseAction action);
     void EndShutdownBlock();  // 尋ねている間に Windows へ伝える理由 (ShutdownBlockReasonCreate)
+    void DropAsk();           // Modal::Ask を別のダイアログで置き換える前に: 待っている側へ -1 を返す
     bool Save();
     void SetDirty(bool dirty);
+    void RefreshDirty();  // どれかの履歴が保存した位置に無ければ未保存
     void UpdateTitle();
     std::wstring TitleText() const;
     // インスペクターの参照フィールドが出すもの (アセット、表示中のソフトの 階層 の項目)。
@@ -147,9 +150,8 @@ private:
         bool SaveProject() override { return editor_.Save(); }
         void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) override;
         void ClearHistory() override {
-            const bool was = editor_.dirty_;
-            history.Clear();
-            editor_.SetDirty(was);
+            history.Clear();  // (保存した位置にいたかどうかは残る)
+            editor_.RefreshDirty();
         }
         std::wstring RenameAsset(const AssetRef& ref, const std::string& newNameUtf8) override;
         std::wstring DeleteAsset(const AssetRef& ref) override;
@@ -168,6 +170,7 @@ private:
         std::unique_ptr<Software> software;
         Inspectable inspected;  // インスペクターが見せているもの
         inspector::State inspectorState;
+        uint64_t typedMerge = 0, typedChanges = 0;  // 最後にインスペクターから積んだ項目のマージキーと、そのときの履歴
         double inspectSince_ = 0;  // この 1 秒間に頼まれた Inspect: 回数 (多すぎるときは 1 度だけ知らせる)
         int inspectCount_ = 0;
         bool inspectTold_ = false;
@@ -235,6 +238,7 @@ private:
     double dirtySince_ = 0;  // 最初の未保存の変更の platform::NowSeconds()
 
     Modal modal_ = Modal::None;
+    Modal modalSeen_ = Modal::None;  // 前のフレームで描いたダイアログ
     CloseAction pendingClose_ = CloseAction::None;
     bool shutdownBlocked_ = false;
     std::wstring modalText_;

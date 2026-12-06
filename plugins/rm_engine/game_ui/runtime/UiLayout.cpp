@@ -494,9 +494,13 @@ bool InsideClips(const UiTree& tree, const UiNode& n, Vec2 p) {
 }
 
 int ScrollAt(const UiTree& tree, Vec2 p) {
-    for (size_t i = tree.nodes.size(); i-- > 0;) {
-        const UiNode& n = tree.nodes[i];
-        if (n.scroll && !n.closing && Hits(n, p) && InsideClips(tree, n, p)) return static_cast<int>(i);
+    // マウスを受ける一番手前のもの (TopAt) か、その上のスクロール: 手前の窓に隠れた奥のスクロールは動かない。
+    const int top = TopAt(tree, p);
+    size_t guard = 0;
+    for (const UiNode* n = top ? tree.Find(top) : nullptr; n && guard++ <= tree.nodes.size();) {
+        if (n->scroll && !n->closing && Hits(*n, p) && InsideClips(tree, *n, p)) return static_cast<int>(n - tree.nodes.data());
+        if (n->parent < 0 || n->parent >= static_cast<int>(tree.nodes.size())) break;
+        n = &tree.nodes[static_cast<size_t>(n->parent)];
     }
     return -1;
 }

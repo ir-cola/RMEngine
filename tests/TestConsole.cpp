@@ -161,6 +161,12 @@ RM_TEST(Console_CopyLine) {
     CHECK(console::CopyLine(e) == "08:30:01 [Info] Texture が見つかりません");
 }
 
+RM_TEST(Console_RowTextIsOneLine) {
+    CHECK(console::RowText("一行") == "一行");
+    CHECK(console::RowText("a\nb\r\nc\rd") == "a  b  c  d");
+    CHECK(console::RowText("終わり\n") == "終わり  ");
+}
+
 RM_TEST(Console_ClickSelects) {
     const std::vector<uint64_t> order{1, 2, 3, 4, 5};
     console::Selection sel;

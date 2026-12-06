@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace rm::editor::w {
 
@@ -35,5 +36,9 @@ std::string_view IconPicture(Icon icon);
 std::optional<Icon> IconNamed(std::string_view picture);
 // 表に並んだすべての絵の名前 (テスト: 1 枚の画像にそろっているか)。
 std::span<const std::string_view> IconPictures();
+
+// 白 1 色の絵 (Direct2D の形: 先に掛けた BGRA) を色 `c` で塗った絵。形 (アルファ) だけを残し、アルファに c.a を掛ける
+// (Painter::ImageTinted の色の行列と同じ式)。色ごとに 1 回作って覚えておき、毎フレーム効果で塗らない (2026-12-03)。
+std::vector<uint8_t> TintPixels(std::span<const uint8_t> premultipliedBgra, ui::Color c);
 
 }  // namespace rm::editor::w

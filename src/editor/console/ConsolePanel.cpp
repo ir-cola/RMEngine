@@ -329,7 +329,7 @@ void ConsolePanel::Draw(ui::Context& c, const Rect& r) {
         if (selected || hovered) w::DrawRow(c, row, {selected, hovered, follow.hasKeys});
         p.Text({timeX, y, timeW, kLineH}, Utf8ToWide(console::ClockText(e.clockMs)), LineStyle(theme::TextFaint));
         if (const auto mark = LevelMark(e.level)) w::DrawIcon(c, {markX, y, kMarkW, kLineH}, *mark, theme::Text, 13);
-        p.Text({textX, y, std::max(0.f, row.Right() - 6 - textX), kLineH}, Utf8ToWide(e.text), LineStyle(LevelColor(e.level)));
+        p.Text({textX, y, std::max(0.f, row.Right() - 6 - textX), kLineH}, Utf8ToWide(console::RowText(e.text)), LineStyle(LevelColor(e.level)));
     }
     w::EndScroll(c, kScrollId, view, content);
     follow.atEnd = w::ScrollAtEnd(c, kScrollId, view, content);

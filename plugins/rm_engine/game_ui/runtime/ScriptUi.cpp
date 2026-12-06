@@ -38,10 +38,16 @@ Color ColorOf(const float v[4]) { return {v[0], v[1], v[2], v[3]}; }
 game_production::SceneEntity* Window(void* ctx, const char* name) {
     ScriptWorld& w = World(ctx);
     if (!w.scene || !name) return nullptr;
+    // ウィンドウ (別のキャンバスの中にないキャンバス) だけ: 中のキャンバスへ切り替えると、ウィンドウが全部隠れる。
+    bool inner = false;
     for (const auto& t : w.scene->TreeOrder()) {
-        if (t.entity->data.name == name && t.entity->FindComponent(reflect::TypeOf<UiCanvas>().name)) return w.scene->Find(t.entity->data.id);
+        if (t.entity->data.name != name || !t.entity->FindComponent(reflect::TypeOf<UiCanvas>().name)) continue;
+        if (IsWindow(*w.scene, t.entity->data.id)) return w.scene->Find(t.entity->data.id);
+        inner = true;
     }
-    w.TellOnce(std::string("ui:") + name, std::format("rm::UI: 「{}」という名前のキャンバス (UI のウィンドウ) がシーンにありません", name));
+    w.TellOnce(std::string("ui:") + name,
+               inner ? std::format("rm::UI: 「{}」は別のキャンバスの中にあるキャンバス (ウィンドウの一部) です。一番外のキャンバスの名前を渡します", name)
+                     : std::format("rm::UI: 「{}」という名前のキャンバス (UI のウィンドウ) がシーンにありません", name));
     return nullptr;
 }
 
@@ -128,7 +134,9 @@ int WindowShown(void* ctx, const char* name) {
     ScriptWorld& w = World(ctx);
     if (!w.scene || !name) return 0;
     for (const auto& t : w.scene->TreeOrder()) {
-        if (t.entity->data.name == name && t.entity->FindComponent(reflect::TypeOf<UiCanvas>().name)) return t.activeInHierarchy ? 1 : 0;
+        if (t.entity->data.name == name && t.entity->FindComponent(reflect::TypeOf<UiCanvas>().name) && IsWindow(*w.scene, t.entity->data.id)) {
+            return t.activeInHierarchy ? 1 : 0;
+        }
     }
     return 0;
 }

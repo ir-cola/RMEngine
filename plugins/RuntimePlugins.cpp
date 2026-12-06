@@ -10,8 +10,22 @@
 #include "rm_engine/game_x_3d/runtime/Register.h"
 #include "rm_engine/game_x_animation/runtime/Id.h"
 #include "rm_engine/game_x_animation/runtime/Register.h"
+#include "rm_engine/game_x_animation2d/runtime/Id.h"
+#include "rm_engine/game_x_animation2d/runtime/Register.h"
 #include "rm_engine/game_x_2d/runtime/Id.h"
 #include "rm_engine/game_x_2d/runtime/Register.h"
+#include "rm_engine/game_x_terrain/runtime/Id.h"
+#include "rm_engine/game_x_terrain/runtime/Register.h"
+#include "rm_engine/terrain_x_physics/runtime/Id.h"
+#include "rm_engine/terrain_x_physics/runtime/Register.h"
+#include "rm_engine/terrain_x_navigation/runtime/Id.h"
+#include "rm_engine/terrain_x_navigation/runtime/Register.h"
+#include "rm_engine/game_x_tilemap/runtime/Id.h"
+#include "rm_engine/game_x_tilemap/runtime/Register.h"
+#include "rm_engine/tilemap_x_navigation/runtime/Id.h"
+#include "rm_engine/tilemap_x_navigation/runtime/Register.h"
+#include "rm_engine/tilemap_x_physics/runtime/Id.h"
+#include "rm_engine/tilemap_x_physics/runtime/Register.h"
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/physics/runtime/Register.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
@@ -22,6 +36,8 @@
 #include "rm_engine/game_x_particles/runtime/Register.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Register.h"
+#include "rm_engine/animation_x_physics/runtime/Id.h"
+#include "rm_engine/animation_x_physics/runtime/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
 #include "rm_engine/weather/runtime/Register.h"
 #include "rm_engine/weather_x_physics/runtime/Id.h"
@@ -30,6 +46,16 @@
 #include "rm_engine/climate/runtime/Register.h"
 #include "rm_engine/weather_x_climate/runtime/Id.h"
 #include "rm_engine/weather_x_climate/runtime/Register.h"
+#include "rm_engine/climate_x_3d/runtime/Id.h"
+#include "rm_engine/climate_x_3d/runtime/Register.h"
+#include "rm_engine/game_x_navigation/runtime/Id.h"
+#include "rm_engine/game_x_navigation/runtime/Register.h"
+#include "rm_engine/navigation_x_3d/runtime/Id.h"
+#include "rm_engine/navigation_x_3d/runtime/Register.h"
+#include "rm_engine/navigation_x_physics/runtime/Id.h"
+#include "rm_engine/navigation_x_physics/runtime/Register.h"
+#include "rm_engine/navigation_x_animation/runtime/Id.h"
+#include "rm_engine/navigation_x_animation/runtime/Register.h"
 
 namespace rm {
 
@@ -38,16 +64,29 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_production::kPluginId, &game_production::RegisterRuntime},
         {game_x_3d::kPluginId, &game_x_3d::RegisterRuntime},
         {game_x_2d::kPluginId, &game_x_2d::RegisterRuntime},
+        {game_x_animation2d::kPluginId, &game_x_animation2d::RegisterRuntime},
+        {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterRuntime},
+        {game_x_terrain::kPluginId, &game_x_terrain::RegisterRuntime},
+        {terrain_x_physics::kPluginId, &terrain_x_physics::RegisterRuntime},
+        {terrain_x_navigation::kPluginId, &terrain_x_navigation::RegisterRuntime},
+        {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterRuntime},
         {physics::kPluginId, &physics::RegisterRuntime},
         {game_x_audio::kPluginId, &game_x_audio::RegisterRuntime},
         {game_ui::kPluginId, &game_ui::RegisterRuntime},
         {game_x_particles::kPluginId, &game_x_particles::RegisterRuntime},
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},
+        {animation_x_physics::kPluginId, &animation_x_physics::RegisterRuntime},
         {weather::kPluginId, &weather::RegisterRuntime},
         {weather_x_physics::kPluginId, &weather_x_physics::RegisterRuntime},
         {climate::kPluginId, &climate::RegisterRuntime},
         {weather_x_climate::kPluginId, &weather_x_climate::RegisterRuntime},
+        {climate_x_3d::kPluginId, &climate_x_3d::RegisterRuntime},
+        {game_x_navigation::kPluginId, &game_x_navigation::RegisterRuntime},
+        {navigation_x_3d::kPluginId, &navigation_x_3d::RegisterRuntime},
+        {navigation_x_physics::kPluginId, &navigation_x_physics::RegisterRuntime},
+        {tilemap_x_navigation::kPluginId, &tilemap_x_navigation::RegisterRuntime},
+        {navigation_x_animation::kPluginId, &navigation_x_animation::RegisterRuntime},
     };
     return kPlugins;
 }

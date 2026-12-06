@@ -13,6 +13,7 @@
 #include "ui/TextEdit.h"
 #include "ui/Types.h"
 
+#include <atomic>
 #include <functional>
 #include <span>
 #include <string_view>
@@ -25,6 +26,17 @@ using Id = uint64_t;
 
 class Context {
 public:
+    Context() = default;
+    Context(const Context&) = delete;
+    Context& operator=(const Context&) = delete;
+    ~Context() {
+        if (countedTyping_) typing_.fetch_sub(1, std::memory_order_relaxed);
+    }
+
+    // このアプリのどれかのウィンドウで、テキスト欄に打っている (前のフレームの終わりで)。
+    // エディターの中で遊んでいるゲームは、その間のキーを読まない (インスペクターで打った文字でプレイヤーが動かない)。
+    static bool AnyTyping() { return typing_.load(std::memory_order_relaxed) > 0; }
+
     void BeginFrame(Painter* painter, const Input* input, Rect viewport, double timeSec);
     void EndFrame();
 
@@ -102,6 +114,13 @@ public:
     // 毎フレーム求められている間ずっと。これが無いと、画面は入力があったときだけ描く。
     void RequestAnimation() { animate_ = true; }
     bool AnimationRequested() const { return animate_; }
+    // ゆっくり動き続ける物 (テーマの動く絵): 約 `seconds` 秒あとに次のフレームを描く (入力が無くても)。
+    // RequestAnimation と違い、ウィンドウはタイマーで待つ (30 fps くらいでよい物向け)。最小化中・隠れている間・
+    // ほかのアプリが前にいる間は、ウィンドウが止める。毎フレーム求める (求めないフレームの後は止まる)。
+    void RequestFrameAfter(double seconds) {
+        if (seconds > 0 && (frameAfter_ <= 0 || seconds < frameAfter_)) frameAfter_ = seconds;
+    }
+    double FrameAfterRequested() const { return frameAfter_; }  // 0 = 求められていない
     // 回り続ける / 滑り続けるもの (カメラ) をドラッグしている間: カーソルを隠してドラッグを始めた所に
     // 留めるので、画面の端で止まらない。In().mouseDX / mouseDY がマウスの動いた量を伝える。
     // ドラッグ中は毎フレーム求める。求められなくなったら、カーソルは戻る。
@@ -120,6 +139,8 @@ public:
     std::function<void(const std::wstring&)> setClipboardText;
 
 private:
+    inline static std::atomic<int> typing_{0};  // 打っているウィンドウの数
+    bool countedTyping_ = false;
     Painter* painter_ = nullptr;
     const Input* in_ = nullptr;
     Rect viewport_;
@@ -145,6 +166,7 @@ private:
     std::vector<std::function<void()>> overlays_;
     bool redraw_ = false;
     bool animate_ = false;
+    double frameAfter_ = 0;
     bool lockMouse_ = false;
     Cursor cursor_ = Cursor::Arrow;
 };

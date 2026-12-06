@@ -13,6 +13,7 @@
 
 #include "base/Math.h"
 #include "core/reflect/Reflect.h"
+#include "rm_engine/space3d/runtime/Morph.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <array>
@@ -89,6 +90,24 @@ struct SkinVertex {
 // ウェイトが全部 0 (や負) のときは骨 `fallback` にウェイト 1。
 SkinVertex PackInfluences(std::vector<std::pair<uint32_t, float>> influences, uint32_t fallback, bool* dropped = nullptr);
 
+// 揺れる骨の設定 (docs/ANIMATION.md 7-2-3)。モデルのファイル (VRM の VRMC_springBone / secondaryAnimation) から読む。
+// 部品「揺れる骨」の「モデルの揺れの設定を使う」で使われる。値は VRM と同じ意味 (Spring.h の式)。
+struct SpringJointSetting {
+    std::string bone;
+    float stiffness = 1.f, drag = 0.4f, gravity = 0.f, radius = 0.02f;
+    Vec3 gravityDir{0, -1, 0};
+};
+struct SpringChainSetting {
+    std::string name;
+    std::vector<SpringJointSetting> joints;  // below: 1 つ目の骨の下全部をその設定で。でなければ並びのとおり (2 つ目から動く)
+    bool below = false;
+};
+struct SpringColliderSetting {
+    std::string bone;
+    Vec3 offset{0, 0, 0};  // 骨の空間
+    float radius = 0.1f;
+};
+
 struct SkinData {
     Skeleton skeleton;
     std::vector<SkinVertex> vertices;  // MeshData::vertices と同じ数・同じ順
@@ -96,6 +115,13 @@ struct SkinData {
     // 骨ごと: その骨が動かす頂点 (ウェイト > 0) を、バインドしたときの骨の空間で囲む箱
     // (見えるかの判定: 今の骨の行列で動かした箱の和)。動かす頂点が無い骨は min > max。
     std::vector<Vec3> boundsMin, boundsMax;
+    // ブレンドシェイプの名前と初めの重み (MeshData::morphs の並び)。姿勢を作る側 (アニメーション) がクリップの曲線を
+    // 名前で引くのに使う。読み込み・焼いたものは空のまま: GPU に上げた後で game_x_3d::TakeSkinned が入れる。
+    std::vector<std::string> morphs;
+    std::vector<float> morphDefaults;
+    // 揺れる骨の設定 (VRM から読んだもの。無ければ空)。焼くと .rmmesh の SPRG。
+    std::vector<SpringChainSetting> springs;
+    std::vector<SpringColliderSetting> springColliders;
 };
 // 頂点と inverseBind から boundsMin / boundsMax を作る。
 void ComputeBoneBounds(SkinData& skin, const std::vector<Vec3>& positions);
@@ -126,13 +152,73 @@ inline bool operator==(const ClipEvent& a, const ClipEvent& b) {
     return a.time == b.time && a.name == b.name && a.number == b.number && a.text == b.text;
 }
 
+// クリップのルートモーション (docs/ANIMATION.md 3-5・7-1): 根の骨の動いた分を取り出して姿勢からは消し、
+// エンティティを動かす (足が滑らない・攻撃で踏み込む)。置くのはイベントと同じモデルの .meta の "clips"
+// (ClipSettings.h)。保存・読み込み・欄はこの定義から (憲法 9)。計算は 3D アニメーションの RootMotion.h。
+RM_STRUCT(Label="ルートモーション")
+struct ClipRootMotion {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="根の骨の動きを姿勢から取り出して、エンティティを動かします (アニメーターの「ルートモーション」の欄で、動かす / その場で / スクリプトに渡す を選べます)")
+    bool enabled = false;
+    RM_PROPERTY(Edit, Label="根の骨", Tooltip="動きを取り出す骨 (親の無い骨だけ)。空: 自動 (親の無い骨のうち「(骨の外)」でない最初のもの)")
+    std::string bone;
+    RM_PROPERTY(Edit, Label="横の移動 (XZ)", Tooltip="前後・左右の動きを取り出します") bool horizontal = true;
+    RM_PROPERTY(Edit, Label="縦の移動 (Y)", Tooltip="上下の動きを取り出します (物理のキャラクターがあるときは使いません: 重力とジャンプは物理)") bool vertical = false;
+    RM_PROPERTY(Edit, Label="Y のまわりの回転", Tooltip="向きの変わり (曲がる・振り向く) を取り出して、エンティティを回します") bool turn = true;
+};
+inline bool operator==(const ClipRootMotion& a, const ClipRootMotion& b) {
+    return a.enabled == b.enabled && a.bone == b.bone && a.horizontal == b.horizontal && a.vertical == b.vertical && a.turn == b.turn;
+}
+
+// クリップの圧縮 (docs/ANIMATION.md 7-3)。誤差は骨の先の位置で: ふつう 1 mm・強く 4 mm (ClipPack.h)。
+RM_ENUM(Label="圧縮")
+enum class ClipCompression {
+    RM_ITEM(Label="しない") None,
+    RM_ITEM(Label="ふつう") Normal,
+    RM_ITEM(Label="強く") Strong,
+};
+
+// クリップの書き出しの設定 (モデルの .meta の "clips" の "bake"。ClipSettings.h)。保存・読み込み・欄はこの定義から (憲法 9)。
+RM_STRUCT(Label="書き出し")
+struct ClipBake {
+    RM_PROPERTY(Edit, Label="圧縮", Tooltip="クリップを小さくします。ふつう: 骨の先が 1 mm より動かないように、強く: 4 mm まで。しない: そのまま (エディターの再生もこの設定で)")
+    ClipCompression compression = ClipCompression::Normal;
+    RM_PROPERTY(Edit, Label="いつも入れる", Tooltip="書き出したゲームに、どのアニメーターも使っていなくても入れます (スクリプトがクリップの名前で流すときに)")
+    bool always = false;
+};
+inline bool operator==(const ClipBake& a, const ClipBake& b) { return a.compression == b.compression && a.always == b.always; }
+
+// 圧縮した列 1 つ (位置・回転・大きさのどれか。ClipPack.h)。サンプルの全部ではなく「鍵」の刻みだけを持ち、間は直線で戻す。
+struct PackedChannel {
+    enum class Kind : uint8_t {
+        Empty,      // 動かない (休みの姿勢のまま)
+        Constant,   // ずっと同じ値 (constant)
+        Keys16,     // 鍵ごとに 16 ビット x 3 (位置・大きさ: lo + q x step、回転: 大きい成分を除いた 3 つ = 48 ビット)
+        KeysFloat,  // 鍵ごとに float x 3 / 4 (16 ビットでは誤差に収まらない大きな動き)
+    };
+    Kind kind = Kind::Empty;
+    std::array<float, 4> constant{0, 0, 0, 1};
+    std::vector<uint16_t> keys;  // 鍵の刻み (0 から frames - 1 まで、増える順。最初は 0、最後は frames - 1)
+    std::vector<uint16_t> q;     // Keys16: 鍵ごとに 3 つ
+    std::vector<float> f;        // KeysFloat: 鍵ごとに 3 つ (位置・大きさ) か 4 つ (回転)
+    Vec3 lo{0, 0, 0}, step{0, 0, 0};  // Keys16 の位置・大きさ
+};
+struct PackedTrack {
+    PackedChannel t, r, s;
+};
+
 struct Clip {
     std::string name;
     float duration = 0;              // 秒
     float rate = kDefaultClipRate;   // 1 秒のサンプル数
     uint32_t frames = 1;             // サンプルの数 = round(duration x rate) + 1
+    // 骨の動き。圧縮したクリップ (packed が空でない) は、tracks には骨の名前だけが残り (t / r / s は空)、
+    // packed[i] が tracks[i] の動き。
     std::vector<BoneTrack> tracks;
+    std::vector<PackedTrack> packed;
+    ClipBake bake;                   // 書き出しの設定 (.meta から。焼いたモデルには入らない: 焼くときにはもう圧縮してある)
     std::vector<ClipEvent> events;   // 時刻の順
+    ClipRootMotion root;             // ルートモーション (既定: 使わない)
+    std::vector<MorphTrack> morphs;  // ブレンドシェイプの重みの曲線 (Morph.h。形は名前で指す)
 };
 // duration と rate からサンプルの数。
 uint32_t ClipFrames(float duration, float rate);

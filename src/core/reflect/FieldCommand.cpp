@@ -32,6 +32,13 @@ void SetFieldCommand::Apply(const json::Value& v) {
     if (!target.object) return;
     const PathTarget t = Resolve(type_, target.object, target.unknowns, path_);
     if (!t.field) return;
+    // 途中の構造体 (window.width の window) に別の種類の値が残してあると、保存はそちらを書く (中の欄の
+    // 編集が消える)。中の欄を設定した = その構造体を設定した: 途中の階層の残してあった値も捨てる。
+    for (size_t depth = 1; depth < path_.size(); ++depth) {
+        const FieldPath outer(path_.begin(), path_.begin() + static_cast<std::ptrdiff_t>(depth));
+        const PathTarget o = Resolve(type_, target.object, target.unknowns, outer);
+        if (o.field && o.unknowns) o.unknowns->ForgetKept(o.field->name);
+    }
     // ユーザーが選んだ値は、残してあった知らない enum の名前を置き換える (ユーザー自身の選択)。
     // `before` が持っているので、Undo すると残してあった名前が戻る。
     if (t.unknowns) {

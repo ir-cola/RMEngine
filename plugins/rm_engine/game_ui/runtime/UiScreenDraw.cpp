@@ -6,6 +6,11 @@
 namespace rm::game_ui {
 
 void UiScreenDrawer::Draw(const game_production::ScreenDrawFrame& f) {
+    // Play を始めた / やめた: 動画は最初から (一時停止では変えない。2 回目の Play が前の続きにならないように)。
+    if (f.playing != wasPlaying_) {
+        wasPlaying_ = f.playing;
+        renderer_.ResetVideos();
+    }
     if (f.screen.x <= 0 || f.screen.y <= 0 || f.width <= 0 || f.height <= 0) return;
     const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen));
     if (tree.nodes.empty()) return;

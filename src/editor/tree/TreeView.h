@@ -77,6 +77,12 @@ public:
     }
     // 選択が変わった (選択項目が消えたときも。例: Undo のあと)。
     virtual void SelectionChanged(std::span<const ItemId> ids) { (void)ids; }
+    // 同じ。byMenu = 右クリックでメニューを出すために選んだ (開く・切り替えるなどはしないほうがよい)。
+    // 既定では SelectionChanged を呼ぶ。
+    virtual void SelectionChangedBy(std::span<const ItemId> ids, bool byMenu) {
+        (void)byMenu;
+        SelectionChanged(ids);
+    }
     // 右クリックのメニューの行 (何もない所では選択は空) とそのショートカット。
     virtual std::vector<Action> Actions(std::span<const ItemId> selection) {
         (void)selection;

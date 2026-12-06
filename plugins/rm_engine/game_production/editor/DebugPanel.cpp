@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <format>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -56,14 +57,29 @@ std::wstring FramesText(const FrameMeter::Summary& s) {
     return TrF(L"{:.0f} FPS ・ 平均 {:.1f} ms ・ 最長 {:.1f} ms ・ 描く時間 {:.2f} ms", s.fps, s.meanMs, s.worstMs, s.workMs);
 }
 
-// パッドのボタンをその位置で (PadA ..): "A", "LB", "Start" ...
-std::wstring PadControlName(size_t i) {
-    std::string n = ControlName(kPadControlBase + static_cast<int>(i));
-    if (n.rfind("Pad", 0) == 0) n.erase(0, 3);
-    return Utf8ToWide(n);
+// パッドのボタン (PadA ..) の、その種類のパッドでの名前: "A" / "×" / "B"、"LB" / "L1" / "L" ...
+std::wstring PadControlLabel(size_t i, PadKind kind) {
+    return Utf8ToWide(ControlLabel(static_cast<InputControl>(kPadControlBase + static_cast<int>(i)), kind));
 }
 
-bool KeyHeld(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+std::wstring PadKindText(PadKind k) {
+    switch (k) {
+        case PadKind::Xbox: return L"Xbox";
+        case PadKind::PlayStation: return L"PlayStation";
+        case PadKind::Switch: return L"Switch";
+        default: return Tr(L"ほかのパッド");
+    }
+}
+
+std::wstring ConfirmText(ConfirmButton c) {
+    switch (c) {
+        case ConfirmButton::Lower: return Tr(L"いつも下のボタンで決定");
+        case ConfirmButton::Right: return Tr(L"いつも右のボタンで決定");
+        default: return Tr(L"自動 (Switch のパッドだけ右で決定)");
+    }
+}
+
+bool KeyHeld(int vk) { return !KeyStateUnreadable(vk) && (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
 }  // namespace
 
@@ -102,11 +118,20 @@ void DebugPanel::DrawWindow(ui::Context& c, float width, float height, const Deb
 
 void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
     const double now = platform::NowSeconds();
+    if (tab_ != 3) ProfilerView::StopRecording();  // (計るのはパフォーマンスを見ている間だけ)
     WantViewReports();  // (表示中は、ビューが描いたものを知らせてくる)
     padState_ = pads_.Read();
-    if (!system_ || now - systemAt_ > 1.0) {
+    // PC の情報は「PC 情報」のタブを見ている間だけ、1 秒ごとに読む (2026-12-03: どのタブでも毎秒読み、
+    // モニターの名前 (画面の設定を問い合わせる) とスレッドの一覧で、1 秒に 1 回エディターが約 40 ms 止まっていた)。
+    // モニターは 5 秒ごと (つなぎ替えはめったにない)。
+    if (tab_ == 2 && (!system_ || now - systemAt_ > 1.0)) {
         auto s = std::make_shared<System>();
-        s->monitors = platform::Monitors(platform::ThisThreadsWindow());
+        if (!system_ || now - monitorsAt_ > 5.0) {
+            s->monitors = platform::Monitors(platform::ThisThreadsWindow());
+            monitorsAt_ = now;
+        } else {
+            s->monitors = system_->monitors;
+        }
         if (v.gfx) s->gpu = platform::GpuOf(v.gfx->D3D());
         s->memory = platform::MemoryOfThisProcess();
         s->pcMemory = platform::MemoryOfThePc();
@@ -168,30 +193,9 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
         gap();
     }
 
-    // --- Play の 1 フレームの時間の行き先 ---------------------------------------------------------
-    if (header(3, Tr(L"時間の内訳 (Play の 1 フレーム)"))) {
-        if (!v.playing) {
-            row(L"", Tr(L"Play 中に出ます (スクリプトの種類ごと・システムごとの時間)"));
-        } else {
-            const PlayTimes& t = v.playTimes;
-            auto ms = [](double value) { return std::format(L"{:.2f} ms", value); };
-            row(Tr(L"合計"), ms(t.total), t.total > 1000.0 / 60.0);
-            row(Tr(L"スクリプト"), ms(t.scripts));
-            for (size_t i = 0; i < v.scriptTimes.size() && i < 8; ++i) {
-                const ScriptRunner::ScriptTime& s = v.scriptTimes[i];
-                const std::wstring name = s.type ? Utf8ToWide(TrU8(s.type->desc.label)) : Tr(L"(コルーチン)");
-                row(L"    " + name, s.type ? TrF(L"{:.3f} ms ・ {} 回", s.ms, s.calls) : TrF(L"{:.3f} ms ・ {} 個", s.ms, s.calls));
-            }
-            row(Tr(L"システム (物理など)"), ms(t.systems));
-            std::vector<SystemRunner::SystemTime> systems = v.systemTimes;
-            std::sort(systems.begin(), systems.end(), [](const auto& a, const auto& b) { return a.ms > b.ms; });
-            for (size_t i = 0; i < systems.size() && i < 8; ++i) {
-                if (systems[i].runs == 0) continue;
-                row(L"    " + Utf8ToWide(TrU8(systems[i].system->name)), TrF(L"{:.3f} ms ・ {} 回", systems[i].ms, systems[i].runs));
-            }
-            row(Tr(L"フックを届ける (OnHit ・ OnClick)"), ms(t.hooks));
-            row(Tr(L"サービス (音 ・ ゲーム UI)"), ms(t.services));
-        }
+    // --- プロファイラ: 1 フレームの時間の行き先 (CPU と GPU) --------------------------------------
+    if (header(3, Tr(L"時間の内訳 (プロファイラ)"))) {
+        y = profiler_.Draw(c, x + 10, y, width - 10, v.playing);
         gap();
     }
 
@@ -205,7 +209,9 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
             row(Tr(L"時間の速さ"), TrF(L"{:.2f} 倍", wd.timeScale), wd.timeScale != 1);
             row(Tr(L"コルーチン"), TrF(L"{} 個", std::count_if(wd.coroutines.begin(), wd.coroutines.end(), [](const CoroutineSlot& s) { return !s.dead; })));
             if (v.runner && v.scene) {
-                const SceneEntity* cam = v.runner->Camera() ? v.scene->Find(static_cast<int>(v.runner->Camera())) : nullptr;
+                // (int に入らない id は、切り詰めて別のエンティティに当てない: SceneCamera と同じ確かめ)
+                const uint64_t camId = v.runner->Camera();
+                const SceneEntity* cam = camId > 0 && camId <= static_cast<uint64_t>(std::numeric_limits<int>::max()) ? v.scene->Find(static_cast<int>(camId)) : nullptr;
                 row(Tr(L"ゲームのカメラ"), cam ? Utf8ToWide(cam->data.name) : Tr(L"(なし)"));
             }
         }
@@ -255,6 +261,18 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
         }
         y += kButtonH + 8;
         row(L"", v.playing ? Tr(L"Play 中にビルド・読み込みしたスクリプトは、■ で止めたときに入れ替わります") : Tr(L"ビルドし直す: 全部作り直します ・ 読み込み直す: いちばん新しい DLL をもう一度読みます"));
+        // Visual Studio のデバッガー (再生ボタンの隣の虫と同じ)。
+        row(Tr(L"デバッガー"),
+            v.debuggerBusy      ? Tr(L"準備しています…")
+            : v.debuggerAttached ? (v.scriptsDebuggable ? Tr(L"つながっています (スクリプトは最適化なし)") : Tr(L"つながっています (スクリプトを作り直しています)"))
+                                 : Tr(L"つながっていません"),
+            v.debuggerAttached);
+        const Rect attach{x + 10 + kLabelW, y + 3, kButtonW, kButtonH};
+        if (w::Button(c, "debug.debugger", attach, v.debuggerAttached ? Tr(L"デバッガーを外す") : Tr(L"デバッガーをつなぐ"), w::ButtonKind::Secondary,
+                      !v.debuggerBusy && v.toggleDebugger != nullptr)) {
+            v.toggleDebugger();
+        }
+        y += kButtonH + 8;
         gap();
     }
 
@@ -270,8 +288,8 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
         gap();
     }
 
-    // --- マウス ---------------------------------------------------------------------------------
-    if (header(0, Tr(L"マウス"))) {
+    // --- マウス (コントローラーのタブ) ---------------------------------------------------------------------------------
+    if (header(1, Tr(L"マウス"))) {
         POINT cursor{};
         GetCursorPos(&cursor);
         row(Tr(L"画面 (ピクセル)"), std::format(L"{}, {}", cursor.x, cursor.y));
@@ -308,27 +326,44 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
     }
 
     // --- ゲームパッド -------------------------------------------------------------------------------
-    if (header(1, Tr(L"コントローラー (XInput)"))) {
+    if (header(1, Tr(L"コントローラー"))) {
+        const PadStyle style = v.settings ? v.settings->padStyle : PadStyle::Auto;
+        const ConfirmButton confirm = v.settings ? v.settings->confirmButton : ConfirmButton::Auto;
         for (int p = 0; p < kPlayers; ++p) {
             const PadState& s = padState_[static_cast<size_t>(p)];
-            const std::wstring who = TrF(L"{}P (パッド {})", p + 1, p + 1);
+            // このパッドを使うプレイヤー (Play 中は、スクリプトの rm::Input::SetPlayerPad のとおり)。
+            int player = p;
+            if (v.playing && v.world) {
+                const auto& pads = v.world->playerPad;
+                player = static_cast<int>(std::find(pads.begin(), pads.end(), p) - pads.begin());
+            }
+            const std::wstring who = TrF(L"パッド {} ({}P)", p + 1, player + 1);
             if (!s.connected) {
                 row(who, Tr(L"つながっていません"));
                 continue;
             }
+            const PadKind shown = ShownKind(style, s.kind);
             std::wstring held;
-            for (size_t i = 0; i < 14; ++i) {
-                if (s.values[i] >= 0.5f) held += (held.empty() ? L"" : L" ") + PadControlName(i);
+            for (size_t i = 0; i < kPadButtons; ++i) {
+                if (s.values[i] >= 0.5f) held += (held.empty() ? L"" : L" ") + PadControlLabel(i, shown);
             }
-            std::wstring state = held.empty() ? Tr(L"つながっています (押していません)") : TrF(L"押している: {}", held);
+            std::wstring state = std::format(L"{} ({})", Utf8ToWide(s.name), PadKindText(s.kind));
+            state += held.empty() ? Tr(L" ・ 押していません") : TrF(L" ・ 押している: {}", held);
             if (s.battery >= 0) state += TrF(L" ・ 電池 {}/3", s.battery);
             row(who, state, !held.empty());
+            // 決定と戻るのボタン (UI のアクションの既定の割り当て: 下で決定・右で戻る。右で決定するパッドは入れ替え)。
+            const bool swapped = SwapsConfirm(confirm, s.kind);
+            row(L"", TrF(L"決定 {} ・ 戻る {}", PadControlLabel(swapped ? 1 : 0, shown), PadControlLabel(swapped ? 0 : 1, shown)));
             const auto& vals = s.values;
             row(L"", TrF(L"左スティック ({:+.2f}, {:+.2f}) ・ 右スティック ({:+.2f}, {:+.2f}) ・ LT {:.2f} ・ RT {:.2f}", vals[16], vals[17], vals[18], vals[19],
                          vals[14], vals[15]),
                 std::fabs(vals[16]) + std::fabs(vals[17]) + std::fabs(vals[18]) + std::fabs(vals[19]) + vals[14] + vals[15] > 0);
         }
-        if (v.settings) row(Tr(L"キーボードとマウス"), TrF(L"{}P (ゲームの設定)", v.settings->keyboardPlayer));
+        if (PadWatcher::RawPadsUnavailable()) row(L"", Tr(L"PlayStation・Switch のパッドは読めません (Windows.Gaming.Input が使えません)"));
+        if (v.settings) {
+            row(Tr(L"キーボードとマウス"), TrF(L"{}P (ゲームの設定)", v.settings->keyboardPlayer));
+            row(Tr(L"決定ボタン"), ConfirmText(confirm));
+        }
         gap();
     }
 

@@ -2,33 +2,79 @@
 
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_x_3d/runtime/Ground.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/weather/runtime/Weather.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <vector>
 
 namespace rm::weather_x_climate {
 
 namespace {
 
+// 1 点の降り方 (その場所の気温・湿り気と、流れてきた雲・雨雲)。
+weather::WeatherPlace PlaceHere(const climate::ClimateField& field, Vec2 drift, Vec3 at) {
+    climate::ClimateHere here = field.At(at);
+    DriftedClouds(field, {at.x, at.z}, drift, here);
+    return PlaceOf(here);
+}
+
 // 天候の口: カメラのまわりの格子の降り方 (気候のエリアは 1 回だけ集める)。
 void Grid(const game_production::Scene& scene, Vec3 center, float step, int count, weather::WeatherPlace* out) {
     if (!out || count <= 0) return;
     const climate::ClimateField field(scene);
+    const Vec2 drift = CloudDriftOf(scene);
     const float half = static_cast<float>(count - 1) * 0.5f;
     for (int z = 0; z < count; ++z) {
         for (int x = 0; x < count; ++x) {
             const Vec3 at{center.x + (static_cast<float>(x) - half) * step, center.y, center.z + (static_cast<float>(z) - half) * step};
-            out[z * count + x] = PlaceOf(field.At(at));
+            out[z * count + x] = PlaceHere(field, drift, at);
         }
     }
 }
 
 float MostLocal(const game_production::Scene& scene) { return MostLocalOf(scene); }
 
-const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal};
+void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds& out) {
+    CloudMapFor(out, climate::ClimateField(scene), eye, CloudDriftOf(scene));
+}
+
+void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye);
+
+const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells};
+
+// 濡れと積雪の地図のマス (Weather::placeCells)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) がいれば、マスの
+// 真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。答える者がいない・地面の無いマスは、今までどおり
+// カメラの高さ (PlaceCellsFor と同じ)。Play の間 (RunPlace) と、エディターの「はじめから積もっている雪」の見本 (天候の口の
+// cells) が使う。
+void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye) {
+    if (!game_x_3d::HasGround(registry)) {
+        weather::PlaceCellsFor(w, scene, eye, kPlace);
+        return;
+    }
+    constexpr int n = weather::kWetMapCells;
+    weather::WetMapFirst(eye, w.placeFirstX, w.placeFirstZ);
+    std::vector<Vec2> xz(size_t{n} * n);
+    for (int z = 0; z < n; ++z) {
+        for (int x = 0; x < n; ++x) {
+            xz[static_cast<size_t>(z) * n + x] = {(static_cast<float>(w.placeFirstX + x) + 0.5f) * weather::kWetMapCell,
+                                                  (static_cast<float>(w.placeFirstZ + z) + 0.5f) * weather::kWetMapCell};
+        }
+    }
+    std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
+    game_x_3d::GroundAt(registry, scene, assets, xz, ground);
+    const climate::ClimateField field(scene);
+    const Vec2 drift = CloudDriftOf(scene);
+    const float cameraY = std::isfinite(eye.y) ? eye.y : 0.f;
+    w.placeCells.assign(xz.size(), weather::WeatherPlace{});
+    for (size_t i = 0; i < xz.size(); ++i) {
+        w.placeCells[i] = PlaceHere(field, drift, {xz[i].x, ground[i] ? ground[i]->height : cameraY, xz[i].y});
+    }
+}
 
 // システム: Play の間、ゲームのカメラのいる所の降り方を、天候の今の天候に (天候のシステムの前)。
 // カメラのまわりの地図のマスごとの降り方も (天候が場所ごとの濡れと積雪を進める)。
@@ -43,21 +89,31 @@ void RunPlace(game_production::SystemContext& ctx) {
     }
     const climate::ClimateField field(ctx.scene);
     const float dt = std::isfinite(ctx.dt) ? std::max(ctx.dt, 0.f) : 0.f;
-    const climate::ClimateHere here = field.At(at);
+    climate::ClimateHere here = field.At(at);
+    DriftedClouds(field, {at.x, at.z}, {w->driftX, w->driftZ}, here);
     Approach(w->placeSnow, w->placeMore, w->placeLocal, PlaceOf(here), dt);
-    weather::PlaceCellsFor(*w, ctx.scene, at, kPlace);
-    if (field.HasClouds() || field.HasRain()) {
-        float weight = here.cloudWeight, amount = here.cloudAmount;
-        MixRainClouds(weight, amount, here.rainWeight, here.rainAmount);
-        ApproachClouds(w->placeClouds, w->placeCloudShare, weight, amount, dt);
+    Cells(*w, ctx.scene, ctx.registry, ctx.assets, at);
+    if (field.HasClouds()) {
+        ApproachClouds(w->placeClouds, w->placeCloudShare, here.cloudWeight, here.cloudAmount, dt);
     } else {
         w->placeClouds = -1;
         w->placeCloudShare = 0;
     }
-    CloudCellsFor(*w, field, at);
 }
 
 }  // namespace
+
+Vec2 CloudDriftOf(const game_production::Scene& scene) {
+    const weather::Weather* w = scene.Setting<weather::Weather>();
+    if (!w || !std::isfinite(w->driftX) || !std::isfinite(w->driftZ)) return {0, 0};
+    return {w->driftX, w->driftZ};
+}
+
+void DriftedClouds(const climate::ClimateField& field, Vec2 xz, Vec2 drift, climate::ClimateHere& here) {
+    const Vec2 from{xz.x - drift.x, xz.y - drift.y};
+    field.CloudsAt(from, -1.f, here.cloudWeight, here.cloudAmount);
+    field.RainAt(from, 0.f, here.rainWeight, here.rainAmount);
+}
 
 float SnowShareOf(float celsius) {
     if (!std::isfinite(celsius)) return 0.f;
@@ -74,19 +130,6 @@ weather::WeatherPlace PlaceOf(const climate::ClimateHere& c) {
     const float weight = std::isfinite(c.rainWeight) ? std::clamp(c.rainWeight, 0.f, 1.f) : 0.f;
     const float amount = std::isfinite(c.rainAmount) ? std::clamp(c.rainAmount, 0.f, 100.f) : 0.f;
     return {SnowShareOf(c.temperature), MoreOf(c.humidity), weight * amount / 100.f};
-}
-
-float RainCloudsOf(float rain) {
-    const float r = std::isfinite(rain) ? std::clamp(rain, 0.f, 100.f) : 0.f;
-    return 70.f + 0.3f * r;
-}
-
-void MixRainClouds(float& weight, float& amount, float rainWeight, float rainAmount) {
-    const float w = std::isfinite(weight) ? std::clamp(weight, 0.f, 1.f) : 0.f;
-    const float a = std::isfinite(amount) ? std::clamp(amount, 0.f, 100.f) : 0.f;
-    const float rw = std::isfinite(rainWeight) ? std::clamp(rainWeight, 0.f, 1.f) : 0.f;
-    weight = 1.f - (1.f - w) * (1.f - rw);
-    amount = w + rw > 0 ? (w * a + rw * RainCloudsOf(rainAmount)) / (w + rw) : a;
 }
 
 float MostLocalOf(const game_production::Scene& scene) {
@@ -125,29 +168,30 @@ void ApproachClouds(float& placeClouds, float& placeShare, float weight, float a
     if (weight > 0) ApproachValue(placeClouds, amount, dt);
 }
 
-void CloudCellsFor(weather::Weather& w, const climate::ClimateField& field, Vec3 eye) {
-    if (!(field.HasClouds() || field.HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) {
-        w.cloudCells.clear();
-        w.cloudShares.clear();
-        return;
-    }
+void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, Vec3 eye, Vec2 drift) {
+    out.shares.clear();
+    out.amounts.clear();
+    out.rains.clear();
+    if (!(field.HasClouds() || field.HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) return;
     constexpr int n = weather::kCloudMapCells;
     constexpr float cell = weather::kCloudMapCell;
     const float firstX = (std::floor(eye.x / cell) - static_cast<float>(n / 2) + 0.5f) * cell;
     const float firstZ = (std::floor(eye.z / cell) - static_cast<float>(n / 2) + 0.5f) * cell;
-    w.cloudFirstX = firstX;
-    w.cloudFirstZ = firstZ;
-    w.cloudCells.assign(size_t{n} * n, 0.f);
-    w.cloudShares.assign(size_t{n} * n, 0.f);
+    out.firstX = firstX;
+    out.firstZ = firstZ;
+    out.shares.assign(size_t{n} * n, 0.f);
+    out.amounts.assign(size_t{n} * n, 0.f);
+    out.rains.assign(size_t{n} * n, 0.f);
     for (int z = 0; z < n; ++z) {
         for (int x = 0; x < n; ++x) {
-            const Vec2 at{firstX + static_cast<float>(x) * cell, firstZ + static_cast<float>(z) * cell};
+            const Vec2 at{firstX + static_cast<float>(x) * cell - drift.x, firstZ + static_cast<float>(z) * cell - drift.y};
             float share = 0, amount = 0, rainShare = 0, rain = 0;
             field.CloudsAt(at, cell * 0.5f, share, amount);
             field.RainAt(at, cell * 0.5f, rainShare, rain);
-            MixRainClouds(share, amount, rainShare, rain);
-            w.cloudShares[static_cast<size_t>(z) * n + static_cast<size_t>(x)] = share;
-            w.cloudCells[static_cast<size_t>(z) * n + static_cast<size_t>(x)] = amount;
+            const size_t k = static_cast<size_t>(z) * n + static_cast<size_t>(x);
+            out.shares[k] = share;
+            out.amounts[k] = std::clamp(amount / 100.f, 0.f, 1.f);
+            out.rains[k] = std::clamp(rainShare * rain / 100.f, 0.f, 1.f);
         }
     }
 }

@@ -1,0 +1,245 @@
+#include "rm_engine/terrain/runtime/Foliage.h"
+
+#include "base/Json.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <format>
+#include <numbers>
+
+namespace rm::terrain {
+
+std::optional<FoliageFile> ReadFoliageFile(std::string_view bytes, std::string* error, reflect::Unknowns* unknowns) {
+    json::ParseError pe;
+    const auto v = json::Parse(bytes, &pe);
+    if (!v) {
+        if (error) *error = std::format("JSON として読めません ({} 行目: {})", pe.line, pe.message);
+        return std::nullopt;
+    }
+    if (!v->IsObject() || v->Get("kind").AsString() != kFoliageKind) {
+        if (error) *error = "草木の種類のファイルではありません";
+        return std::nullopt;
+    }
+    if (const json::Value* f = v->Find("format"); f && f->AsInt() > kFoliageFormat) {
+        if (error) *error = std::format("新しい版で作った草木の種類です (形式 {} / この版は {} まで)", f->AsInt(), kFoliageFormat);
+        return std::nullopt;
+    }
+    FoliageFile out;
+    reflect::Unknowns u;
+    reflect::Load(out, *v, &u);
+    if (unknowns) *unknowns = std::move(u);
+    return out;
+}
+
+std::string WriteFoliageFile(const FoliageFile& file, const reflect::Unknowns* unknowns) {
+    FoliageFile out = file;
+    out.kind = kFoliageKind;
+    return json::Write(reflect::Save(out, unknowns));
+}
+
+int ChunkFoliageSlot(const TerrainChunk& c, int id) {
+    for (size_t i = 0; i < c.foliage.size(); ++i) {
+        if (c.foliage[i] == id) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int EnsureChunkFoliage(TerrainChunk& c, int id) {
+    if (const int k = ChunkFoliageSlot(c, id); k >= 0) return k;
+    const size_t n = c.foliage.size(), points = c.heights.size();
+    std::vector<uint8_t> next(points * (n + 1), 0);
+    for (size_t p = 0; p < points; ++p) std::copy_n(c.density.begin() + static_cast<ptrdiff_t>(p * n), n, next.begin() + static_cast<ptrdiff_t>(p * (n + 1)));
+    c.foliage.push_back(id);
+    c.density = std::move(next);
+    return static_cast<int>(n);
+}
+
+void TidyFoliage(TerrainChunk& c) {
+    const size_t n = c.foliage.size(), points = c.heights.size();
+    if (n == 0 || c.density.size() != points * n) {
+        c.foliage.clear();
+        c.density.clear();
+        return;
+    }
+    std::vector<size_t> keep;
+    for (size_t k = 0; k < n; ++k) {
+        for (size_t p = 0; p < points; ++p) {
+            if (c.density[p * n + k] != 0) {
+                keep.push_back(k);
+                break;
+            }
+        }
+    }
+    if (keep.size() == n) return;
+    std::vector<int> ids;
+    std::vector<uint8_t> next(points * keep.size());
+    for (const size_t k : keep) ids.push_back(c.foliage[k]);
+    for (size_t p = 0; p < points; ++p) {
+        for (size_t i = 0; i < keep.size(); ++i) next[p * keep.size() + i] = c.density[p * n + keep[i]];
+    }
+    c.foliage = std::move(ids);
+    c.density = std::move(next);
+}
+
+uint8_t PointDensity(const TerrainData& t, int id, int px, int pz) {
+    px = std::clamp(px, 0, t.PointsX() - 1);
+    pz = std::clamp(pz, 0, t.PointsZ() - 1);
+    const TerrainChunk& c = *t.chunks[static_cast<size_t>(t.OwnerOf(px, pz))];
+    const int k = ChunkFoliageSlot(c, id);
+    if (k < 0) return 0;
+    const size_t p = static_cast<size_t>((pz - c.z * kChunkCells) * c.width + (px - c.x * kChunkCells));
+    return c.density[p * c.foliage.size() + static_cast<size_t>(k)];
+}
+
+float DensityAt(const TerrainData& t, int id, float x, float z) {
+    const float s = t.size.cell;
+    if (!std::isfinite(x) || !std::isfinite(z) || x < 0 || z < 0 || x > t.Width() || z > t.Depth()) return 0.f;
+    const float gx = x / s, gz = z / s;
+    const int ix = std::min(static_cast<int>(gx), t.PointsX() - 2), iz = std::min(static_cast<int>(gz), t.PointsZ() - 2);
+    const float fx = std::clamp(gx - static_cast<float>(ix), 0.f, 1.f), fz = std::clamp(gz - static_cast<float>(iz), 0.f, 1.f);
+    auto d = [&](int i, int j) { return static_cast<float>(PointDensity(t, id, i, j)); };
+    const float a = d(ix, iz) + fx * (d(ix + 1, iz) - d(ix, iz));
+    const float b = d(ix, iz + 1) + fx * (d(ix + 1, iz + 1) - d(ix, iz + 1));
+    return (a + fz * (b - a)) / 255.f;
+}
+
+namespace {
+
+// 決まった種の乱数 (splitmix64: 同じ入力でいつも同じ 64 ビット)。
+uint64_t Mix(uint64_t v) {
+    v += 0x9E3779B97F4A7C15ull;
+    v = (v ^ (v >> 30)) * 0xBF58476D1CE4E5B9ull;
+    v = (v ^ (v >> 27)) * 0x94D049BB133111EBull;
+    return v ^ (v >> 31);
+}
+uint64_t Hash(int64_t a, int64_t b, int64_t c, uint64_t salt) {
+    return Mix(Mix(Mix(static_cast<uint64_t>(a) ^ salt) ^ static_cast<uint64_t>(b)) ^ static_cast<uint64_t>(c));
+}
+// 乱数の 16 ビットずつを 0..1 に。
+float Unit(uint64_t h, int part) { return static_cast<float>((h >> (part * 16)) & 0xFFFF) / 65536.f; }
+
+constexpr int kMaxCandidatesPerSide = 256;  // 区画 1 つの 1 辺の候補のマスの上限 (間隔が小さすぎても 6 万 5 千本まで)
+
+}  // namespace
+
+std::vector<PlantPlace> ScatterChunk(const TerrainData& t, int cx, int cz, int id, const FoliageFile& kind, float amount) {
+    struct Keyed {
+        uint64_t key;
+        PlantPlace place;
+    };
+    std::vector<Keyed> out;
+    if (cx < 0 || cz < 0 || cx >= t.size.chunksX || cz >= t.size.chunksZ) return {};
+    const int self = cz * t.size.chunksX + cx;
+    const float span = t.size.cell * static_cast<float>(kChunkCells);
+    const float lo = std::min(kind.scaleMin, kind.scaleMax), hi = std::max(kind.scaleMin, kind.scaleMax);
+    const float sink = std::isfinite(kind.sink) ? kind.sink : 0.f;
+    constexpr float kTwoPi = 2.f * std::numbers::pi_v<float>;
+    // 濃さで生やす: まわり 3 x 3 の区画のどれかがこの種類を塗っているときだけ (縁の点の濃さはとなりの区画も持つ)。
+    bool painted = false;
+    for (int z = std::max(cz - 1, 0); z <= std::min(cz + 1, t.size.chunksZ - 1) && !painted; ++z) {
+        for (int x = std::max(cx - 1, 0); x <= std::min(cx + 1, t.size.chunksX - 1) && !painted; ++x) painted = ChunkFoliageSlot(t.Chunk(x, z), id) >= 0;
+    }
+    if (painted && amount > 0 && std::isfinite(amount)) {
+        const float sp = std::max({std::isfinite(kind.spacing) ? kind.spacing : 1.f, 0.05f, span / static_cast<float>(kMaxCandidatesPerSide)});
+        const float x0 = static_cast<float>(cx) * span, z0 = static_cast<float>(cz) * span;
+        const auto g0x = static_cast<int64_t>(std::floor(x0 / sp)), g1x = static_cast<int64_t>(std::ceil((x0 + span) / sp));
+        const auto g0z = static_cast<int64_t>(std::floor(z0 / sp)), g1z = static_cast<int64_t>(std::ceil((z0 + span) / sp));
+        for (int64_t gz = g0z; gz < g1z; ++gz) {
+            for (int64_t gx = g0x; gx < g1x; ++gx) {
+                const uint64_t h = Hash(gx, gz, id, 0x5EEDF0115A6Eull);
+                const float x = (static_cast<float>(gx) + Unit(h, 0)) * sp, z = (static_cast<float>(gz) + Unit(h, 1)) * sp;
+                if (x < 0 || z < 0 || x > t.Width() || z > t.Depth() || t.ChunkAt(x, z) != self) continue;
+                if (Unit(h, 2) >= DensityAt(t, id, x, z) * amount) continue;
+                const std::optional<float> y = HeightAt(t, x, z);
+                if (!y) continue;  // (穴)
+                const uint64_t h2 = Mix(h);
+                PlantPlace p{x, *y - sink, z, kind.randomYaw ? Unit(h2, 0) * kTwoPi : 0.f, lo + (hi - lo) * Unit(h2, 1)};
+                out.push_back({h2, p});
+            }
+        }
+    }
+    // 1 本ずつ置いたもの (向き・大きさは置いたときのまま)。
+    for (const Plant& pl : t.Chunk(cx, cz).plants) {
+        if (pl.id != id) continue;
+        const std::optional<float> y = HeightAt(t, pl.x, pl.z);
+        if (!y) continue;
+        const uint64_t key = Hash(std::bit_cast<uint32_t>(pl.x), std::bit_cast<uint32_t>(pl.z), id, 0x91A47ull);
+        out.push_back({key, PlantPlace{pl.x, *y - sink, pl.z, pl.yaw, pl.scale}});
+    }
+    std::sort(out.begin(), out.end(), [](const Keyed& a, const Keyed& b) { return a.key < b.key; });
+    std::vector<PlantPlace> places;
+    places.reserve(out.size());
+    for (const Keyed& k : out) places.push_back(k.place);
+    return places;
+}
+
+uint32_t FarCount(uint32_t total, float distance, float drawDistance) {
+    if (!(drawDistance > 0) || !(distance < drawDistance)) return 0;
+    const float half = 0.5f * drawDistance;
+    if (distance <= half) return total;
+    const float keep = (drawDistance - distance) / half;  // 1 (半分) .. 0 (描く距離)
+    return std::min(total, static_cast<uint32_t>(std::ceil(static_cast<float>(total) * keep)));
+}
+
+GrassSway SwayOf(Vec2 wind, float sway) {
+    GrassSway out;
+    sway = std::isfinite(sway) ? std::clamp(sway, 0.f, 1.f) : 0.f;
+    if (sway <= 0) return out;
+    const float speed = std::isfinite(wind.x) && std::isfinite(wind.y) ? std::sqrt(wind.x * wind.x + wind.y * wind.y) : 0.f;
+    const float t = std::min(speed / kWindFull, 1.f);
+    const float strength = sway * (0.12f + 0.38f * t);
+    const Vec2 dir = speed > 0.05f ? Vec2{wind.x / speed, wind.y / speed} : Vec2{0.70710678f, 0.70710678f};
+    out.bend = {dir.x * strength, dir.y * strength};
+    out.speed = 0.35f + 0.9f * t;
+    return out;
+}
+
+space3d::Mat4 PlantMatrix(const PlantPlace& p) {
+    const float c = std::cos(p.yaw), s = std::sin(p.yaw), k = p.scale;
+    space3d::Mat4 m;
+    m.m[0][0] = c * k;
+    m.m[0][2] = -s * k;
+    m.m[1][1] = k;
+    m.m[2][0] = s * k;
+    m.m[2][2] = c * k;
+    m.m[3][0] = p.x;
+    m.m[3][1] = p.y;
+    m.m[3][2] = p.z;
+    return m;
+}
+
+std::optional<int> AddFoliage(TerrainData& t, const AssetRef& kind) {
+    if (t.foliage.size() >= static_cast<size_t>(kMaxFoliage)) return std::nullopt;
+    int id = 0;
+    for (const TerrainFoliage& f : t.foliage) id = std::max(id, f.id);
+    TerrainFoliage f;
+    f.id = id + 1;
+    f.kind = kind;
+    t.foliage.push_back(std::move(f));
+    return id + 1;
+}
+
+bool RemoveFoliage(TerrainData& t, int id) {
+    const int index = t.FoliageIndex(id);
+    if (index < 0) return false;
+    t.foliage.erase(t.foliage.begin() + index);
+    for (auto& slot : t.chunks) {
+        const bool painted = ChunkFoliageSlot(*slot, id) >= 0;
+        const bool placed = std::any_of(slot->plants.begin(), slot->plants.end(), [&](const Plant& p) { return p.id == id; });
+        if (!painted && !placed) continue;
+        auto c = std::make_shared<TerrainChunk>(*slot);
+        if (painted) {
+            const int k = ChunkFoliageSlot(*c, id);
+            const size_t n = c->foliage.size();
+            for (size_t p = 0; p < c->heights.size(); ++p) c->density[p * n + static_cast<size_t>(k)] = 0;
+            TidyFoliage(*c);
+        }
+        std::erase_if(c->plants, [&](const Plant& p) { return p.id == id; });
+        c->version = NextChunkVersion();
+        slot = std::move(c);
+    }
+    return true;
+}
+
+}  // namespace rm::terrain

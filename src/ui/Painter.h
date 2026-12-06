@@ -4,11 +4,12 @@
 // UI の中で Direct2D に触るのはこのファイルだけ: 1 つのものを描く道は 1 本
 // (憲法 7: 「同じものを描くコードを 2 本書かない」)。
 
+#include "ui/FrameCache.h"
 #include "ui/Path.h"
 #include "ui/Grain.h"
 #include "ui/Types.h"
 
-#include <d2d1_1.h>
+#include <d2d1_2.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -55,6 +56,8 @@ public:
     void StrokeRect(const Rect& r, Color c, float width = 1.f);
     void StrokeRoundRect(const Rect& r, float radius, Color c, float width = 1.f);
     void Line(float x1, float y1, float x2, float y2, Color c, float width = 1.f);
+    // 点を順につなぐ折れ線 (閉じない)。点の多いグラフは、Line を何百回も呼ぶより 1 つの形で描くほうが速い。
+    void Polyline(std::span<const Vec2> points, Color c, float width = 1.f);
     void FillCircle(float cx, float cy, float radius, Color c);
     // 縦のグラデーション: 上の端が top、下の端が bottom の色。
     void FillRectGradient(const Rect& r, Color top, Color bottom);
@@ -65,6 +68,11 @@ public:
     // どんな形でも (ui/Path.h)、1 色で塗る。重なって同じ向きに回る図形は、
     // つながる (巻き数で塗る)。
     void FillPath(const Path& path, Color c);
+    // FillPath の形だけを先に作る (止まった絵を毎フレーム作り直さない: w::DrawOrnamentPicture が覚えておく)。
+    // 形は GPU のデバイスに結び付かない (ファクトリーのもの) ので、デバイスが作り直されても使える。作れないときは null。
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> PathShape(const Path& path);
+    // PathShape で作った形を 1 色で塗る (null なら何もしない)。
+    void FillShape(ID2D1Geometry* shape, Color c);
     // 角丸の矩形のまわりのやわらかい影 (少しずつ広がる数層。箱より先に描く)。
     void Shadow(const Rect& r, float radius, Color c, float size);
 
@@ -83,15 +91,24 @@ public:
     size_t HitTest(std::wstring_view text, float x, float size, bool bold = false);
 
     void Image(ID2D1Bitmap* bmp, const Rect& dst, float opacity = 1.f);
+    // ピクセルをぼかさずに (最近傍で) 拡大する: ドット絵のタイルのパレット。
+    void ImageCrisp(ID2D1Bitmap* bmp, const Rect& dst, float opacity = 1.f);
+    // 画像の一部 `source` (ビットマップのピクセル) を `dst` に。`crisp`: 最近傍で。
+    void ImagePart(ID2D1Bitmap* bmp, const Rect& dst, const Rect& source, bool crisp, float opacity = 1.f);
     // 1 色の画像: 形 (アルファ) だけを残し、すべてのピクセルを `c` で塗る
     // (1 色のロゴやアイコンを、背景やテーマに合わせた色で出す)。
     void ImageTinted(ID2D1Bitmap* bmp, const Rect& dst, Color c);
 
     void PushClip(const Rect& r);
-    void PopClip();
+    // `r` に切り取り、さらに `holes` の四角の中には描かない (2026-11-26: テーマの絵をボタンの下に出さない)。
+    // 重なった穴の重なりの所は穴にならない (ふつうは重ならない)。PopClip で戻す。
+    void PushClipExcept(const Rect& r, std::span<const Rect> holes);
+    void PopClip();  // (いちばん新しい切り取りを戻す: PushClip のものも PushClipExcept のものも)
 
 private:
     IDWriteTextFormat* Format(float size, bool bold);
+    // Text の並べた文字 (同じ文字・書式・四角なら毎フレーム作り直さない: 2026-12-03)。
+    IDWriteTextLayout* ShapedText(std::wstring_view text, const TextStyle& style, float width, float height);
     Microsoft::WRL::ComPtr<IDWriteTextLayout> Layout(std::wstring_view text, float size, bool bold);
     // 色の付いた部分のブラシは `brushes` に持たせる (描き終わるまで生きている)。
     Microsoft::WRL::ComPtr<IDWriteTextLayout> RichLayout(std::wstring_view text, float size, float width, std::span<const TextRun> runs,
@@ -99,6 +116,7 @@ private:
     ID2D1SolidColorBrush* Brush(Color c);
     ID2D1LinearGradientBrush* Gradient(Color top, Color bottom, float y0, float y1);
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> RoundRectPath(const Rect& r, Corners radii);
+    bool CornersShape(const Rect& r, Corners radii, float stroke, Color top, Color bottom);
     Microsoft::WRL::ComPtr<ID2D1Effect> tint_;  // ImageTinted (デバイスコンテキストごとに 1 回作る)
     ID2D1DeviceContext* tintOwner_ = nullptr;
 
@@ -113,7 +131,29 @@ private:
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1BitmapBrush>> grains_;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<IDWriteInlineObject>> ellipsis_;
-    int clipDepth_ = 0;
+    // 文字の並べ方 (Text) と幅 (TextWidth) の覚え書き。DirectWrite の物は GPU の上にないので、デバイスが変わっても使える。
+    struct TextKey {
+        std::wstring text;
+        uint32_t size = 0, flags = 0;  // flags: 太字・揃え・折り返し・"…"
+        float width = 0, height = 0;
+        bool operator==(const TextKey&) const = default;
+    };
+    struct TextKeyHash {
+        size_t operator()(const TextKey& k) const;
+    };
+    FrameCache<TextKey, Microsoft::WRL::ComPtr<IDWriteTextLayout>, TextKeyHash> shaped_;
+    FrameCache<TextKey, float, TextKeyHash> widths_;
+    // 角ごとの半径の四角の下ごしらえ (CornersShape)。こちらは GPU のデバイスのもの。
+    struct ShapeKey {
+        float w = 0, h = 0, tl = 0, tr = 0, br = 0, bl = 0, stroke = 0, dpi = 0;
+        bool operator==(const ShapeKey&) const = default;
+    };
+    struct ShapeKeyHash {
+        size_t operator()(const ShapeKey& k) const;
+    };
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext1> dc1_;
+    FrameCache<ShapeKey, Microsoft::WRL::ComPtr<ID2D1GeometryRealization>, ShapeKeyHash> shapes_{120, 1024};
+    std::vector<bool> clips_;  // 切り取りの重なり: true = レイヤー (PushClipExcept)、false = 四角 (PushClip)
 };
 
 }  // namespace rm::ui

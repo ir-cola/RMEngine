@@ -2,6 +2,7 @@
 // いないビュー)、PC のモニターと Direct3D デバイスの GPU (platform/SystemInfo)、パッドの
 // 操作の名前、そして各画面が報告するパーティクル。
 
+#include "base/Profiler.h"
 #include "Test.h"
 
 #include "base/Log.h"
@@ -74,7 +75,8 @@ RM_TEST(DebugPanel_CpuAndMemory) {
     const DWORD until = GetTickCount() + 120;
     while (GetTickCount() < until) sink = sink + 1.0;
     const auto use = meter.Sample();
-    CHECK(use && use->pc >= 0 && use->pc <= 100 && use->thisProcess > 0 && use->thisProcess <= use->pc + 1e-6);
+    // (PC 全体とこのプロセスの時間は別々の刻み (約 15 ms) で進むので、120 ms の 1 回の計測では少し逆転しうる: 余裕を持たせる)
+    CHECK(use && use->pc >= 0 && use->pc <= 100 && use->thisProcess > 0 && use->thisProcess <= use->pc + 15.0);
 }
 
 RM_TEST(DebugPanel_PadNamesAndParticles) {
@@ -97,7 +99,7 @@ RM_TEST(DebugPanel_PadNamesAndParticles) {
     CHECK(game_x_particles::RecentParticles(-1).empty());  // (今より新しいものはない)
 }
 
-RM_TEST(DebugPanel_SystemsTimed_FixedSteps) {
+RM_TEST(DebugPanel_SystemsProfiled_FixedSteps) {
     using namespace rm::game_production;
     static int fixedRuns = 0;
     static const SystemInfo kFixed{"fixed", SystemPhase::Fixed, 0, [](SystemContext&) { ++fixedRuns; }};
@@ -107,12 +109,26 @@ RM_TEST(DebugPanel_SystemsTimed_FixedSteps) {
     r.SetSystems(list);
     Scene s;
     r.Advance(s, 0.1, 0.02f);
-    CHECK(r.Times().empty() && r.LastSteps() == 5);  // (頼まれない限り時間は計らない)
-    r.SetTiming(true);
+    CHECK(r.LastSteps() == 5);
+    // プロファイラ: 「システム」の下にシステムごと。固定のものは 2 回、フレームのものは 1 回走った。
+    profile::Clear();
+    profile::SetRecording(true);
+    profile::NewFrame();
     r.Advance(s, 0.04, 0.02f);
-    // システムの順 (Fixed が先): 固定のものは 2 回、フレームのものは 1 回走った。
-    CHECK(r.Times().size() == 2 && r.Times()[0].system == &kFixed && r.Times()[0].runs == 2 && r.Times()[1].runs == 1 && r.LastSteps() == 2);
-    CHECK(r.Times()[0].ms >= 0);
+    profile::NewFrame();
+    CHECK(r.LastSteps() == 2 && profile::History().size() == 1);
+    if (!profile::History().empty()) {
+        const profile::Tree tree = profile::BuildTree(profile::History().back());
+        CHECK(tree.roots.size() == 1 && profile::NameOf(tree.nodes[static_cast<size_t>(tree.roots[0])].name) == "システム");
+        int fixed = 0, frame = 0;
+        for (const profile::Node& n : tree.nodes) {
+            if (profile::NameOf(n.name) == "fixed") fixed = n.calls;
+            if (profile::NameOf(n.name) == "frame") frame = n.calls;
+        }
+        CHECK(fixed == 2 && frame == 1);
+    }
+    profile::SetRecording(false);
+    profile::Clear();
     r.Advance(s, 1.0, 0.02f);  // 大きく遅れた: 最大のステップ数まで、それ以上は進まない
     CHECK(r.LastSteps() == SystemRunner::kMaxFixedSteps);
 }

@@ -7,16 +7,39 @@
 #include "rm_engine/weather/runtime/ScriptWeather.h"
 #include "rm_engine/weather/runtime/Weather.h"
 #include "rm_engine/weather/runtime/WeatherDraw.h"
+#include "rm_engine/weather/runtime/WeatherPlace.h"
 
 namespace rm::weather {
 
 namespace {
 
-// シーンの 天候 が、その空にすること (地球の空の雲、雷、雲が流れる風)。
-bool SkyWeatherFor(const game_production::Scene& scene, double seconds, game_x_3d::SkyWeather& out) {
+// シーンの 天候 が、その空にすること (地球の空の雲、雨雲、雷、雲が流れる風)。場所ごとの雲と雨雲は、
+// 場所の口に答える者 (つなぎ 天候 × 気候) に、カメラのまわりの地図を聞く。
+bool SkyWeatherFor(const RuntimeRegistry& registry, const game_production::Scene& scene, double seconds, Vec3 eye, game_x_3d::SkyWeather& out) {
     const Weather* w = scene.Setting<Weather>();
     if (!w) return false;
-    out = SkyWeatherOf(*w, seconds);
+    PlaceClouds clouds;
+    for (const auto& c : registry.Contributions<WeatherPlaceInfo>(kWeatherPlacePoint)) {
+        if (!c.item->clouds) continue;
+        c.item->clouds(scene, eye, clouds);
+        if (!clouds.shares.empty()) break;
+    }
+    // Play の前 (答える者がまだカメラのいる所を書いていない): 空も、粒と同じくカメラのいる所の降り方で。
+    WeatherPlace here;
+    bool asked = false;
+    for (const auto& c : registry.Contributions<WeatherPlaceInfo>(kWeatherPlacePoint)) {
+        if (c.item->grid) asked = HerePlaceOf(*w, scene, eye, *c.item, here);
+    }
+    out = SkyWeatherOf(*w, seconds, clouds.shares.empty() ? nullptr : &clouds, asked ? &here : nullptr);
+    return true;
+}
+
+// 今の風だけ (地形の草の揺れ: 毎フレーム。シーン全体の天気の風)。
+bool WindFor(const game_production::Scene& scene, Vec2& out) {
+    const Weather* w = scene.Setting<Weather>();
+    if (!w) return false;
+    const WeatherNow now = NowOf(*w, false);
+    out = {now.windX, now.windZ};
     return true;
 }
 
@@ -29,7 +52,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const game_production::SystemInfo kWeatherSystem{"天候", game_production::SystemPhase::Frame, 0, &RunWeather};
     registry.Contribute(game_production::kSystemPoint, kWeatherSystem);
     // 空の雲、雷、風 (ゲーム制作 × 3D の 地球の空)。
-    static const game_x_3d::SkyWeatherInfo kSky{&SkyWeatherFor};
+    static const game_x_3d::SkyWeatherInfo kSky{&SkyWeatherFor, &WindFor};
     registry.Contribute(game_x_3d::kSkyWeatherPoint, kSky);
     // 3D の絵の中の雨、雪、濡れ: シーンビュー、ゲームビュー、書き出したゲーム。
     static const game_x_3d::WorldDrawInfo kDraw{&CreateWeatherDraw};

@@ -48,6 +48,11 @@ struct SceneViewHost {
     // Play 中のゲームの時間の進む速さ (rm::SetTimeScale。一時停止中は 0): 絵の中で自分で動くもの
     // (パーティクル) は、絵の時間にこれをかけた分だけ動く。
     float timeScale = 1;
+    // Play 中のゲームの時間 (秒。rm::Time): 自分で動く絵 (動くタイル) の今のコマ。
+    double playTime = 0;
+    // Play 中のコピーの部品がある場所 (`component` はいつも編集するシーン)。Play 中に置いたタイルのように、
+    // ■ で消える書き換えに使う。Undo には積まない。
+    std::function<std::function<reflect::EditTarget()>(int id, const std::string& type)> playComponent;
     // ゲームビュー: ゲームの絵だけ - グリッド・ツール・選択なし。ゲームのカメラ (`camera`) を通して見え、
     // その後ろにはゲーム設定の 背景の色 が出る (カメラが自分の色を持つときは除く)。
     bool game = false;
@@ -143,7 +148,7 @@ struct CreateItemInfo {
     void (*fill)(Scene& scene, int entity) = nullptr;
     bool child = false;  // 選択中のエンティティの下に作る (そうでなければ - 何も選んでいなくても - 選択の後ろに)
     // 何を作るかを、足すプラグイン (kCreatedPoint) 向けに平たく言ったもの: "box"、"sphere"、
-    // "cylinder"、"capsule"、"plane" (1 ユニットの 3D の形。plane は 10 x 10) - null: 言うことなし。
+    // "cylinder"、"capsule"、"plane"、"cone"、"pyramid" (1 ユニットの 3D の形。plane は 10 x 10) - null: 言うことなし。
     const char* made = nullptr;
 };
 
@@ -178,8 +183,11 @@ inline constexpr char kSceneLinesPoint[] = "rm_engine.game_production.scene_line
 
 struct SceneLinesInfo {
     // 選択中のエンティティ (`all` のときは全エンティティ) の線を `out` に足す (seconds: 0)。
-    // ビューのツールバーに 形: 選択 / 全部 (`all`) のスイッチがある。
-    void (*lines)(const Scene& scene, std::span<const int> selection, bool all, DebugDraw& out);
+    // ビューのツールバーに 形: 選択 / 全部 (`all`) のスイッチがある。null 可。
+    void (*lines)(const Scene& scene, std::span<const int> selection, bool all, DebugDraw& out) = nullptr;
+    // 省略可: 同じことを、ソフトの手を借りて (アセットのファイルを読んで描く物: ナビの焼いたナビメッシュ)。
+    // 重い物 (ファイルを読む) は自分で覚えておく。両方あれば両方を呼ぶ。
+    void (*hostLines)(editor::SoftwareHost& host, const Scene& scene, std::span<const int> selection, bool all, DebugDraw& out) = nullptr;
 };
 
 }  // namespace rm::game_production

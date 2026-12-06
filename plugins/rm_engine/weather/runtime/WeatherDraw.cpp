@@ -6,6 +6,8 @@
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/weather/runtime/Falling.h"
+#include "rm_engine/weather/runtime/Lightning.h"
+#include "rm_engine/weather/runtime/RainShafts.h"
 #include "rm_engine/weather/runtime/WeatherBlocks.h"
 #include "rm_engine/weather/runtime/WeatherPlace.h"
 
@@ -34,10 +36,45 @@ bool Compile(const std::string& text, const char* entry, const char* target, Ptr
     return false;
 }
 
+// 稲妻 (Lightning.h の BoltRibbons の帯): 芯は白く、にじみは淡い青。足すだけ (加算)。
+const char kBoltHlsl[] = R"(
+cbuffer Bolt : register(b4) {
+    float4x4 boltViewProj;
+    float4 boltColor;  // rgb: 一番明るい所の色 (明るさを掛けたもの)
+};
+struct BoltIn {
+    float3 pos : POSITION;
+    float2 look : TEXCOORD0;  // x: 帯を横切る場所 (-1 .. 1)、y: 明るさの割合
+};
+struct BoltOut {
+    float4 pos : SV_Position;
+    float2 look : TEXCOORD0;
+};
+BoltOut BoltVS(BoltIn i) {
+    BoltOut o;
+    o.pos = mul(boltViewProj, float4(i.pos, 1));
+    o.look = i.look;
+    return o;
+}
+float4 BoltPS(BoltOut i) : SV_Target {
+    const float a = exp(-i.look.x * i.look.x * 3.0);
+    return float4(boltColor.rgb * (i.look.y * a), 0);
+}
+)";
+
+struct BoltConstants {
+    float viewProj[16];
+    float color[4];
+};
+static_assert(sizeof(BoltConstants) % 16 == 0);
+static_assert(sizeof(BoltVertex) == 20, "BoltIn と合わせる");
+constexpr UINT kBoltVertices = 4096;  // (幹 128 本 + 枝 4 x 32 本) x 12 より多く
+
 class WeatherDraw final : public game_x_3d::WorldDrawer {
 public:
     void PrepareFrame(const game_x_3d::WorldDrawFrame& f, game_x_3d::FrameAdditions& out) override {
         directions_.clear();
+        cloudsOf_ = nullptr;
         falls_.clear();
         solids_.clear();
         movingOnly_.clear();
@@ -45,25 +82,40 @@ public:
         downMap_ = -1;
         anySnow_ = false;
         mapInfo_ = {};
+        previewMoving_ = false;
         const Weather* w = f.scene.Setting<Weather>();
         if (!w || !f.atmosphere) return;
-        const WeatherNow now = NowOf(*w);
-        const Vec3 wind{now.windX, 0, now.windZ};
         // 場所ごとの降り方 (WeatherPlace.h) に答える者: 雨も雪も降る量のぶん用意し、粒が自分の場所で決める。
         place_ = nullptr;
+        const WeatherPlaceInfo* placeInfo = nullptr;
         scene_ = &f.scene;
         float mostLocal = 0;  // (雨雲: シーンの降水量が 0 でも、その場所だけ降る)
         if (f.registry) {
             for (const auto& c : f.registry->Contributions<WeatherPlaceInfo>(kWeatherPlacePoint)) {
                 if (!c.item->grid) continue;
                 place_ = c.item->grid;
+                placeInfo = c.item;
+                cloudsOf_ = c.item->clouds;
                 const float m = c.item->mostLocal ? c.item->mostLocal(f.scene) : 0.f;
                 mostLocal = std::isfinite(m) ? std::clamp(m, 0.f, 1.f) : 0.f;
             }
         }
+        // カメラ (この絵を前に描いたときのもの: 描き手はフレームの前にはカメラを知らない)。Play の前の
+        // エディターでは、霧と積もった雪の見本をカメラのいる所で決める (粒と同じ。Play と同じ)。
+        // カメラが動いている間は次のフレームも描き直す (止まった所で合わせるため)。
+        const Vec3 eye = eyeSeen_ ? lastEye_ : Vec3{0, 0, 0};
+        if (place_ && !w->wetCounted) {
+            previewMoving_ = eyeSeen_ ? !(eye == eyeUsed_) : framesWithoutEye_++ < 3;
+            eyeUsed_ = eye;
+        }
+        WeatherPlace here;
+        const bool asked = placeInfo && HerePlaceOf(*w, f.scene, eye, *placeInfo, here);
+        const WeatherNow now = NowOf(*w, true, asked ? &here : nullptr);
+        const Vec3 wind{now.windX, 0, now.windZ};
         const float placedAmount = std::min(std::max(PrecipitationNow(*w) * kPlaceMostMore, mostLocal), 1.f);
         // 降るもの (それぞれの向きの向きの地図つき) と、濡れたもの (向きごとの地図)。
         const Color light = LightOf(f.sky);
+        shaftLight_ = light;
         // 霧 (と、どしゃぶり・吹雪のぶん): 色は天候から、空気中の光で決まる。
         if (const float fog = FogOf(now); fog > 0) {
             const Color c = FogColorOf(now, light);
@@ -94,16 +146,22 @@ public:
         // (無い: 向きの濡れと積雪がどこでも同じ - シーン全体で 1 つ)
         const WetMap* map = WetMapNow(*w);
         // エディター (Play の前と止めた後): はじめから積もっている雪を、Play の最初のフレームと同じように
-        // 見せる (場所ごとのときは、原点のまわりの地図で)。
+        // 見せる (場所ごとのときは、Play と同じくカメラのまわりの地図で。答える者がマスの地面の高さで聞く: 山の上だけ雪。
+        // 答える者が cells を持たない: カメラの高さ - PlaceCellsFor)。
         if (!w->wetCounted && w->snowFromStart) {
             previewWays_.clear();
             previewMap_ = {};
-            if (place_) {
-                int firstX = 0, firstZ = 0;
-                WetMapFirst({0, 0, 0}, firstX, firstZ);
-                const Vec3 center{static_cast<float>(firstX + kWetMapCells / 2) * kWetMapCell, 0, static_cast<float>(firstZ + kWetMapCells / 2) * kWetMapCell};
-                previewPlaces_.assign(size_t{kWetMapCells} * kWetMapCells, WeatherPlace{});
-                place_(f.scene, center, kWetMapCell, kWetMapCells, previewPlaces_.data());
+            if (place_ && placeInfo) {
+                Weather ask;  // (地図のマスを聞くだけ: placeCells / placeFirstX / Z に書く)
+                if (placeInfo->cells) {
+                    game_production::AssetAccess assets;
+                    assets.bytes = f.asset;
+                    placeInfo->cells(ask, f.scene, f.registry, &assets, eye);
+                } else {
+                    PlaceCellsFor(ask, f.scene, eye, *placeInfo);
+                }
+                const int firstX = ask.placeFirstX, firstZ = ask.placeFirstZ;
+                previewPlaces_ = std::move(ask.placeCells);
                 MoveWetMap(previewMap_, previewWays_, firstX, firstZ);
                 StartSnowMap(previewMap_, previewWays_, previewPlaces_, now, PrecipitationNow(*w), SnowMostOf(*w));
                 if (!previewWays_.empty()) map = &previewMap_;
@@ -124,10 +182,11 @@ public:
         // (0.1 mm まで: 溶けて小さくなった最後の塊まで描く)
         for (const WetWay& way : wet_) anySnow_ = anySnow_ || way.snow > 0.0001f;
         if (mapInfo_.cells > 0) anySnow_ = WetMapMostSnow(*map) > 0.0001f;  // (どこかの場所に)
-        // 雪片が落ちる高さ: 積もった雪の上 (場所ごとのときは一番深い所。雪片は雪の降る所にだけ出る)。
+        // 雪片が落ちる高さ: 積もった雪の上 (場所ごとのときは、雪片の出るカメラのまわりで一番深い所。
+        // 地図全体の一番深い所にすると、浅い所で雪片が宙に止まる)。
         float lying = 0;
         if (mapInfo_.cells > 0) {
-            lying = WetMapMostSnow(*map);
+            lying = WetMapMostSnowNear(*map, eye.x, eye.z, kSnowBox);
         } else {
             for (const WetWay& way : wet_) lying += std::isfinite(way.snow) ? std::max(way.snow, 0.f) : 0.f;
         }
@@ -157,6 +216,10 @@ public:
         } else {
             WeatherBlocksOf(f.scene, {}, f.world, f.model, shapes_);
         }
+        // エンティティでないメッシュ (地形の区画) にも当たり、積もる。
+        for (const space3d::MeshDraw& m : f.worldMeshes) {
+            if (m.mesh) shapes_.push_back({m.mesh, m.world, m.moving});
+        }
         if (shapes_.empty()) {
             for (Precipitation& p : falls_) p.map = -1;  // (当たるものなし: 地図なし - すべて開いている)
             std::fill(wetMaps_.begin(), wetMaps_.end(), -1);
@@ -181,7 +244,27 @@ public:
     }
 
     void Prepare(const game_x_3d::WorldDrawFrame& f, std::vector<space3d::ExtraDraw>& out) override {
-        animating_ = !falls_.empty() && f.playing;
+        // 雷の稲妻 (2026-11-26): ゲームが動いている間、雷が光ることのある天気なら (光っていなくても次のフレームを描く)。
+        const Weather* w = f.scene.Setting<Weather>();
+        const bool storm = w && f.atmosphere && f.playing && LightningOn(*w);
+        animating_ = (!falls_.empty() && f.playing) || storm || previewMoving_;
+        // カメラを覚える (次の PrepareFrame が、カメラのいる所の降り方と積もった雪の見本に使う)。
+        if (w && f.atmosphere && place_) {
+            out.push_back([this](const space3d::ExtraDrawContext& dc) {
+                lastEye_ = dc.eye;
+                eyeSeen_ = true;
+            });
+        }
+        if (storm) {
+            if (const auto strike = StrikeAt(f.seconds); strike && BoltReady(f.gfx)) {
+                out.push_back([this, s = *strike](const space3d::ExtraDrawContext& dc) { DrawBolt(dc, s); });
+            }
+        }
+        // 遠くの雨の幕 (描いた雨雲の下: 雨粒の見えない所)。粒より先 (遠くにある)。
+        if (cloudsOf_ && scene_ && w && f.atmosphere && ShaftReady(f.gfx)) {
+            const WeatherNow now = NowOf(*w);
+            out.push_back([this, seconds = f.seconds, wind = Vec2{now.windX, now.windZ}](const space3d::ExtraDrawContext& dc) { DrawShafts(dc, seconds, wind); });
+        }
         if (falls_.empty() || !Ready(f.gfx)) return;
         for (const Precipitation& p : falls_) {
             out.push_back([this, p](const space3d::ExtraDrawContext& dc) { DrawFall(dc, p); });
@@ -457,17 +540,20 @@ private:
             WeatherPlace grid[kPlaceGridPoints];
             place_(*scene_, dc.eye, step, kPlaceGrid, grid);
             bool any = false;
+            float rainNear = 0;  // カメラのまわりで一番強い雨 (粒の見た目: 用意した量は遠くの雨雲の分まで多い)
             for (int i = 0; i < kPlaceGridPoints; ++i) {
                 const float s = std::isfinite(grid[i].snow) ? std::clamp(grid[i].snow, 0.f, 1.f) : 0.f;
                 // その場所で降る量 (雨雲を含む) を、用意した量で割ったもの。
                 float rainHere = 0, snowHere = 0;
                 PlacedShare(p.base, grid[i], rainHere, snowHere);
+                rainNear = std::max(rainNear, rainHere);
                 const float more = p.amount > 0 ? std::clamp((rainHere + snowHere) / p.amount, 0.f, 1.f) : 0.f;
                 // (割合 x 倍率: 粒が出る割合。雨は 1 - 雪)
                 k.placeSnow[i] = snow ? s * more : 1 - (1 - s) * more;
                 any = any || (snow ? k.placeSnow[i] > 0 : k.placeSnow[i] < 1);
             }
             if (!any) return;  // (この降り方はまわりのどこにも降らない)
+            if (!snow) k.right[3] = std::clamp(rainNear, 0.f, 1.f);
             k.place[0] = step, k.place[1] = static_cast<float>(kPlaceGrid), k.place[2] = 1.f;
         }
         ID3D11DeviceContext* ctx = dc.ctx;
@@ -504,6 +590,266 @@ private:
         ctx->RSSetState(rasterBefore.Get());
     }
 
+    // 稲妻のシェーダーと頂点 (新しいデバイスのたびに作り直す)。
+    bool BoltReady(platform::Gfx& gfx) {
+        if (boltGeneration_ == gfx.Generation() && (boltVs_ || boltFailed_)) return boltVs_ != nullptr;
+        boltGeneration_ = gfx.Generation();
+        boltVs_.Reset();
+        boltPs_.Reset();
+        boltLayout_.Reset();
+        boltCb_.Reset();
+        boltVb_.Reset();
+        boltBlend_.Reset();
+        boltRaster_.Reset();
+        boltFailed_ = false;
+        boltPlaced_ = false;
+        ID3D11Device* device = gfx.D3D();
+        if (!device) return false;
+        const std::string text = kBoltHlsl;
+        Ptr<ID3DBlob> vs, ps;
+        std::string error;
+        D3D11_BUFFER_DESC cd{};
+        cd.Usage = D3D11_USAGE_DEFAULT;
+        cd.ByteWidth = sizeof(BoltConstants);
+        cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_BUFFER_DESC vd{};
+        vd.Usage = D3D11_USAGE_DYNAMIC;
+        vd.ByteWidth = kBoltVertices * sizeof(BoltVertex);
+        vd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        vd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        // 光は足すだけ (色に加算。アルファはそのまま)。
+        D3D11_BLEND_DESC bl{};
+        bl.RenderTarget[0].BlendEnable = TRUE;
+        bl.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+        bl.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+        bl.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+        bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+        bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        bl.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        D3D11_RASTERIZER_DESC rd{};
+        rd.FillMode = D3D11_FILL_SOLID;
+        rd.CullMode = D3D11_CULL_NONE;
+        rd.DepthClipEnable = TRUE;
+        rd.MultisampleEnable = TRUE;
+        const D3D11_INPUT_ELEMENT_DESC layout[] = {
+            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        };
+        if (!Compile(text, "BoltVS", "vs_4_0", vs, error) || !Compile(text, "BoltPS", "ps_4_0", ps, error) ||
+            FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &boltVs_)) ||
+            FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &boltPs_)) ||
+            FAILED(device->CreateInputLayout(layout, 2, vs->GetBufferPointer(), vs->GetBufferSize(), &boltLayout_)) ||
+            FAILED(device->CreateBuffer(&cd, nullptr, &boltCb_)) || FAILED(device->CreateBuffer(&vd, nullptr, &boltVb_)) ||
+            FAILED(device->CreateBlendState(&bl, &boltBlend_)) || FAILED(device->CreateRasterizerState(&rd, &boltRaster_))) {
+            log::Error("稲妻を描く準備ができません: {}", error);
+            boltVs_.Reset();
+            boltFailed_ = true;
+            return false;
+        }
+        return true;
+    }
+
+    // 稲妻 1 つ: 新しい稲妻なら、そのときのカメラのまわりに置いて形を作る (光っている間はそこに留まる)。
+    void DrawBolt(const space3d::ExtraDrawContext& dc, const Strike& s) {
+        if (!boltVs_) return;
+        if (!boltPlaced_ || s.seed != boltSeed_) {
+            BoltPlace(s.seed, dc.eye, std::min(0.f, dc.eye.y - 1.f), boltTop_, boltBottom_);
+            boltPath_ = BoltPath(s.seed, boltTop_, boltBottom_);
+            boltSeed_ = s.seed;
+            boltPlaced_ = true;
+        }
+        const float glow = BoltGlow(s.age) * s.strength;
+        if (!(glow > 0) || boltPath_.empty()) return;
+        BoltRibbons(boltPath_, dc.eye, 1.4f, 10.f, boltVertices_);
+        const UINT count = static_cast<UINT>(std::min<size_t>(boltVertices_.size(), kBoltVertices));
+        ID3D11DeviceContext* ctx = dc.ctx;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(ctx->Map(boltVb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+        std::memcpy(mapped.pData, boltVertices_.data(), count * sizeof(BoltVertex));
+        ctx->Unmap(boltVb_.Get(), 0);
+        BoltConstants k{};
+        const space3d::Mat4 viewProj = dc.projection * dc.view;
+        std::memcpy(k.viewProj, &viewProj.m[0][0], sizeof(k.viewProj));
+        // (芯は白く飛ぶほど明るく、にじみは淡い青)
+        k.color[0] = 3.2f * glow, k.color[1] = 3.4f * glow, k.color[2] = 4.f * glow;
+        ctx->UpdateSubresource(boltCb_.Get(), 0, nullptr, &k, 0, 0);
+        // 前の描画のステートは、描いた後に戻す (深度: ExtraDraw が受け取るとおり - テストする、書かない)。
+        Ptr<ID3D11BlendState> blendBefore;
+        Ptr<ID3D11RasterizerState> rasterBefore;
+        Ptr<ID3D11InputLayout> layoutBefore;
+        float factorBefore[4] = {};
+        UINT maskBefore = 0xFFFFFFFF;
+        ctx->OMGetBlendState(&blendBefore, factorBefore, &maskBefore);
+        ctx->RSGetState(&rasterBefore);
+        ctx->IAGetInputLayout(&layoutBefore);
+        const float factor[4] = {};
+        ctx->OMSetBlendState(boltBlend_.Get(), factor, 0xFFFFFFFF);
+        ctx->RSSetState(boltRaster_.Get());
+        ID3D11Buffer* cb = boltCb_.Get();
+        ID3D11Buffer* vb = boltVb_.Get();
+        const UINT stride = sizeof(BoltVertex), offset = 0;
+        ctx->IASetInputLayout(boltLayout_.Get());
+        ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetConstantBuffers(4, 1, &cb);
+        ctx->PSSetConstantBuffers(4, 1, &cb);
+        ctx->VSSetShader(boltVs_.Get(), nullptr, 0);
+        ctx->PSSetShader(boltPs_.Get(), nullptr, 0);
+        ctx->Draw(count, 0);
+        ID3D11Buffer* none = nullptr;
+        const UINT zero = 0;
+        ctx->VSSetConstantBuffers(4, 1, &none);
+        ctx->PSSetConstantBuffers(4, 1, &none);
+        ctx->IASetVertexBuffers(0, 1, &none, &zero, &zero);
+        ctx->IASetInputLayout(layoutBefore.Get());
+        ctx->OMSetBlendState(blendBefore.Get(), factorBefore, maskBefore);
+        ctx->RSSetState(rasterBefore.Get());
+    }
+
+    // 雨の幕のシェーダーと頂点 (新しいデバイスのたびに作り直す)。
+    bool ShaftReady(platform::Gfx& gfx) {
+        if (shaftGeneration_ == gfx.Generation() && (shaftVs_ || shaftFailed_)) return shaftVs_ != nullptr;
+        shaftGeneration_ = gfx.Generation();
+        shaftVs_.Reset();
+        shaftPs_.Reset();
+        shaftLayout_.Reset();
+        shaftCb_.Reset();
+        shaftVb_.Reset();
+        shaftBlend_.Reset();
+        shaftRaster_.Reset();
+        shaftFailed_ = false;
+        ID3D11Device* device = gfx.D3D();
+        if (!device) return false;
+        const std::string text = kRainShaftHlsl;
+        Ptr<ID3DBlob> vs, ps;
+        std::string error;
+        D3D11_BUFFER_DESC cd{};
+        cd.Usage = D3D11_USAGE_DEFAULT;
+        cd.ByteWidth = sizeof(ShaftConstants);
+        cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_BUFFER_DESC vd{};
+        vd.Usage = D3D11_USAGE_DYNAMIC;
+        vd.ByteWidth = static_cast<UINT>(kMostShafts * 6 * sizeof(ShaftVertex));
+        vd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        vd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        // 透ける (アルファで重ねる。絵のアルファは濃くなるだけ)。
+        D3D11_BLEND_DESC bl{};
+        bl.RenderTarget[0].BlendEnable = TRUE;
+        bl.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        bl.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        bl.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        bl.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        D3D11_RASTERIZER_DESC rd{};
+        rd.FillMode = D3D11_FILL_SOLID;
+        rd.CullMode = D3D11_CULL_NONE;
+        rd.DepthClipEnable = TRUE;
+        rd.MultisampleEnable = TRUE;
+        const D3D11_INPUT_ELEMENT_DESC layout[] = {
+            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        };
+        if (!Compile(text, "ShaftVS", "vs_4_0", vs, error) || !Compile(text, "ShaftPS", "ps_4_0", ps, error) ||
+            FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &shaftVs_)) ||
+            FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &shaftPs_)) ||
+            FAILED(device->CreateInputLayout(layout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), &shaftLayout_)) ||
+            FAILED(device->CreateBuffer(&cd, nullptr, &shaftCb_)) || FAILED(device->CreateBuffer(&vd, nullptr, &shaftVb_)) ||
+            FAILED(device->CreateBlendState(&bl, &shaftBlend_)) || FAILED(device->CreateRasterizerState(&rd, &shaftRaster_))) {
+            log::Error("遠くの雨を描く準備ができません: {}", error);
+            shaftVs_.Reset();
+            shaftFailed_ = true;
+            return false;
+        }
+        return true;
+    }
+
+    // 遠くの雨の幕: カメラのまわりの雲の地図を聞き、雨の降るマスに雨雲の層から地面の下まで立てて、後ろから描く。
+    void DrawShafts(const space3d::ExtraDrawContext& dc, double seconds, Vec2 wind) {
+        if (!shaftVs_ || !cloudsOf_ || !scene_) return;
+        cloudsOf_(*scene_, dc.eye, shaftMap_);
+        RainShaftsOf(shaftMap_, kCloudMapCells, kCloudMapCell, dc.eye, shafts_);
+        if (shafts_.empty()) return;
+        const float top = dc.eye.y + space3d::kRainCloudHeight;
+        const float bottom = std::min(dc.eye.y - 40.f, -5.f);  // (地面の下まで: 地面が隠す)
+        ShaftQuads(shafts_, dc.eye, bottom, top, wind, shaftVertices_);
+        const UINT count = static_cast<UINT>(std::min<size_t>(shaftVertices_.size(), kMostShafts * 6));
+        ID3D11DeviceContext* ctx = dc.ctx;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(ctx->Map(shaftVb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+        std::memcpy(mapped.pData, shaftVertices_.data(), count * sizeof(ShaftVertex));
+        ctx->Unmap(shaftVb_.Get(), 0);
+        ShaftConstants k{};
+        const space3d::Mat4 viewProj = dc.projection * dc.view;
+        std::memcpy(k.viewProj, &viewProj.m[0][0], sizeof(k.viewProj));
+        k.light[0] = shaftLight_.r, k.light[1] = shaftLight_.g, k.light[2] = shaftLight_.b;
+        k.look[0] = static_cast<float>(std::fmod(std::max(seconds, 0.0), 1000.0)), k.look[1] = 8.f, k.look[2] = 30.f, k.look[3] = kShaftReach;
+        ctx->UpdateSubresource(shaftCb_.Get(), 0, nullptr, &k, 0, 0);
+        // 前の描画のステートは、描いた後に戻す (深度: ExtraDraw が受け取るとおり - テストする、書かない)。
+        Ptr<ID3D11BlendState> blendBefore;
+        Ptr<ID3D11RasterizerState> rasterBefore;
+        Ptr<ID3D11InputLayout> layoutBefore;
+        float factorBefore[4] = {};
+        UINT maskBefore = 0xFFFFFFFF;
+        ctx->OMGetBlendState(&blendBefore, factorBefore, &maskBefore);
+        ctx->RSGetState(&rasterBefore);
+        ctx->IAGetInputLayout(&layoutBefore);
+        const float factor[4] = {};
+        ctx->OMSetBlendState(shaftBlend_.Get(), factor, 0xFFFFFFFF);
+        ctx->RSSetState(shaftRaster_.Get());
+        ID3D11Buffer* cb = shaftCb_.Get();
+        ID3D11Buffer* vb = shaftVb_.Get();
+        const UINT stride = sizeof(ShaftVertex), offset = 0;
+        ctx->IASetInputLayout(shaftLayout_.Get());
+        ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetConstantBuffers(4, 1, &cb);
+        ctx->PSSetConstantBuffers(4, 1, &cb);
+        ctx->VSSetShader(shaftVs_.Get(), nullptr, 0);
+        ctx->PSSetShader(shaftPs_.Get(), nullptr, 0);
+        ctx->Draw(count, 0);
+        ID3D11Buffer* none = nullptr;
+        const UINT zero = 0;
+        ctx->VSSetConstantBuffers(4, 1, &none);
+        ctx->PSSetConstantBuffers(4, 1, &none);
+        ctx->IASetVertexBuffers(0, 1, &none, &zero, &zero);
+        ctx->IASetInputLayout(layoutBefore.Get());
+        ctx->OMSetBlendState(blendBefore.Get(), factorBefore, maskBefore);
+        ctx->RSSetState(rasterBefore.Get());
+    }
+
+    Ptr<ID3D11VertexShader> shaftVs_;
+    Ptr<ID3D11PixelShader> shaftPs_;
+    Ptr<ID3D11InputLayout> shaftLayout_;
+    Ptr<ID3D11Buffer> shaftCb_, shaftVb_;
+    Ptr<ID3D11BlendState> shaftBlend_;
+    Ptr<ID3D11RasterizerState> shaftRaster_;
+    uint64_t shaftGeneration_ = ~uint64_t{0};
+    bool shaftFailed_ = false;
+    // 雲の地図に答える者 (null: いない)、このフレームの雨を照らす光、使い回す入れ物。
+    void (*cloudsOf_)(const game_production::Scene&, Vec3, PlaceClouds&) = nullptr;
+    Color shaftLight_{0.6f, 0.6f, 0.65f, 1};
+    PlaceClouds shaftMap_;
+    std::vector<RainShaft> shafts_;
+    std::vector<ShaftVertex> shaftVertices_;
+
+    Ptr<ID3D11VertexShader> boltVs_;
+    Ptr<ID3D11PixelShader> boltPs_;
+    Ptr<ID3D11InputLayout> boltLayout_;
+    Ptr<ID3D11Buffer> boltCb_, boltVb_;
+    Ptr<ID3D11BlendState> boltBlend_;
+    Ptr<ID3D11RasterizerState> boltRaster_;
+    uint64_t boltGeneration_ = ~uint64_t{0};
+    bool boltFailed_ = false;
+    bool boltPlaced_ = false;  // 今の稲妻 (boltSeed_) を置いた
+    uint32_t boltSeed_ = 0;
+    Vec3 boltTop_{}, boltBottom_{};
+    std::vector<BoltSegment> boltPath_;
+    std::vector<BoltVertex> boltVertices_;
+
     std::vector<Vec3> directions_;
     std::vector<Precipitation> falls_;
     std::vector<WetWay> wet_;
@@ -513,6 +859,11 @@ private:
     std::vector<WetWay> previewWays_;
     WetMap previewMap_;
     std::vector<WeatherPlace> previewPlaces_;
+    // この絵を前に描いたときのカメラ (lastEye_。eyeSeen_: 一度でも描いた) と、PrepareFrame が使ったもの。
+    // previewMoving_: Play の前で、カメラが動いた (次のフレームも描き直す)。
+    Vec3 lastEye_{}, eyeUsed_{};
+    bool eyeSeen_ = false, previewMoving_ = false;
+    int framesWithoutEye_ = 0;
     const game_production::Scene* scene_ = nullptr;
     std::vector<int> wetMaps_;
     // 場所ごとの濡れと積雪の地図 (このフレーム。cells が 0: 使わない) とその絵。

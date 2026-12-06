@@ -56,6 +56,21 @@ uint32_t EmitterBirths(EmitterClock& c, const ParticleEmitter& e, float dt, bool
     return static_cast<uint32_t>(std::min<uint64_t>(own + extra, static_cast<uint64_t>(std::max(e.capacity, 1))));
 }
 
+float ForgetDeadAfter(std::span<const ModuleInput> modules) {
+    constexpr float kAtLeast = 30;  // (寿命のわからないモジュールの粒も、これだけたてば消えている)
+    float longest = 0;
+    for (const ModuleInput& m : modules) {
+        const ModuleParam* life = m.source ? FindParam(*m.source, "life") : nullptr;
+        if (!life || life->type != ParamType::Float2) continue;
+        float y = life->value[1];
+        for (const ParticleValue& v : m.values) {
+            if (v.name == "life") y = v.y;
+        }
+        if (std::isfinite(y)) longest = std::max(longest, y);
+    }
+    return std::max(kAtLeast, longest + 1);
+}
+
 std::shared_ptr<const ModuleSource> BuiltinLookup(const ParticleModule& m, std::string& file) {
     if (m.builtin.empty()) return nullptr;
     file = m.builtin;
@@ -175,8 +190,6 @@ ComPtr<ID3D11Buffer> ConstantBuffer(ID3D11Device* device, UINT bytes) {
     device->CreateBuffer(&d, nullptr, &b);
     return b;
 }
-
-constexpr float kForgetDeadAfter = 30;  // 終わったエミッターの粒は、これだけたてば確実に消えている (秒)
 
 }  // namespace
 
@@ -496,7 +509,11 @@ void EffectPlayer::Advance(ID3D11Device* device, ID3D11DeviceContext* ctx, const
             e.cleared = true;
         }
         const uint32_t born = EmitterBirths(e.clock, *e.data, dt, emitting_, pending_);
-        if (e.clock.finished || !emitting_) e.sinceFinished += dt;  // (スクリプトが止めた: 消えていく)
+        if (born > 0) {
+            e.sinceFinished = 0;  // (止めた後に Emit で出した粒も、消えるまで待つ)
+        } else if (e.clock.finished || !emitting_) {
+            e.sinceFinished += dt;  // (スクリプトが止めた: 消えていく)
+        }
 
         EmitterConstants ec{};
         std::copy(world, world + 16, ec.world);
@@ -640,7 +657,7 @@ EffectPlayer::Census EffectPlayer::Count() const {
 
 bool EffectPlayer::Finished() const {
     for (const auto& e : emitters_) {
-        if (e->data->enabled && !e->broken && !((e->clock.finished || !emitting_) && e->sinceFinished > kForgetDeadAfter)) return false;
+        if (e->data->enabled && !e->broken && !((e->clock.finished || !emitting_) && e->sinceFinished > ForgetDeadAfter(e->inputs))) return false;
     }
     return true;
 }

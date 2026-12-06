@@ -117,6 +117,39 @@ std::vector<Token> Tokenize(std::string_view s, const std::string& file, std::ve
         Token t;
         t.line = line;
         t.col = col;
+        // 生文字列 R"区切り( ... )区切り" (前に L / u / U / u8 が付いてもよい): 中の " や改行では終わらない。前は R を
+        // 名前、続きを普通の文字列として読み、中に " や改行があると RM0007 が出るか、後ろのトークンがずれた (2026-12-04)。
+        // 中身は読まない 1 つのリテラルとして渡す (Tok::Char と同じ扱い: エスケープの決まりが普通の文字列と違うので、
+        // 属性の値には使えないままにする)。
+        {
+            size_t r = i;
+            if (s.substr(r, 2) == "u8") {
+                r += 2;
+            } else if (s[r] == 'L' || s[r] == 'u' || s[r] == 'U') {
+                r += 1;
+            }
+            if (r + 1 < s.size() && s[r] == 'R' && s[r + 1] == '"') {
+                size_t open = r + 2;  // 区切りは 16 文字まで。空白・括弧・\ は入らない
+                while (open < s.size() && open - (r + 2) <= 16 && s[open] != '(' && s[open] != ')' && s[open] != '"' &&
+                       s[open] != '\\' && s[open] != ' ' && s[open] != '\n') {
+                    ++open;
+                }
+                if (open < s.size() && s[open] == '(') {
+                    const std::string close = ")" + std::string(s.substr(r + 2, open - (r + 2))) + "\"";
+                    const size_t at = s.find(close, open + 1);
+                    if (at == std::string_view::npos) {
+                        diags.push_back({file, t.line, t.col, "RM0007", "文字列が閉じていません"});
+                        advance(s.size() - i);
+                    } else {
+                        advance(at + close.size() - i);
+                    }
+                    t.kind = Tok::Char;
+                    t.cond = static_cast<int>(conds.size());
+                    out.push_back(std::move(t));
+                    continue;
+                }
+            }
+        }
         size_t prefix = std::string_view::npos;  // u8"..." / L"..." は普通の文字列として読む
         if (c == '"') {
             prefix = 0;
@@ -383,7 +416,7 @@ private:
                                          {"Min", Attr::Kind::Number},      {"Max", Attr::Kind::Number},
                                          {"Step", Attr::Kind::Number},     {"AssetKind", Attr::Kind::String},
                                          {"ShowIf", Attr::Kind::String},  {"Decimals", Attr::Kind::Number},
-                                         {"Icon", Attr::Kind::String}};
+                                         {"Icon", Attr::Kind::String},    {"Rgb", Attr::Kind::Flag}};
         static const Rule kLabelOnly[] = {{"Label", Attr::Kind::String}};
         std::span<const Rule> rules;
         if (macro == "RM_PROPERTY") {
@@ -636,6 +669,22 @@ private:
         if (!f.transient) {
             size_t k = begin;
             if (!ParseType(k, end - 1, f.type, f.name)) f.type.kind = TypeRef::Kind::Int;
+        }
+        // 初期化子の後ろにもう 1 つ (`float x = 0, y = 0;`): 2 つ目からは黙って捨てていた (保存されないフィールドに
+        // なる - 2026-12-04)。深さ 0 の "," の次が「名前 と = { ; ,」なら、もう 1 つの宣言。
+        if (Cur().Is("=") || Cur().Is("{")) {
+            int depth = 0;
+            for (size_t k = p_; k < t_.size() && t_[k].kind != Tok::End; ++k) {
+                const Token& x = t_[k];
+                if (x.Is("(") || x.Is("{") || x.Is("[")) ++depth;
+                if (x.Is(")") || x.Is("}") || x.Is("]")) --depth;
+                if (depth < 0 || (depth == 0 && x.Is(";"))) break;
+                if (depth == 0 && x.Is(",") && k + 2 < t_.size() && t_[k + 1].kind == Tok::Ident &&
+                    (t_[k + 2].Is("=") || t_[k + 2].Is("{") || t_[k + 2].Is(";") || t_[k + 2].Is(","))) {
+                    Error(x, "RM0007", std::format("{}: 1 つの宣言に 1 つのフィールドだけ書いてください", f.name));
+                    break;
+                }
+            }
         }
         // 初期化子を飛ばす。
         SkipDeclaration();
@@ -903,6 +952,9 @@ void Validate(std::vector<Header>& headers, std::vector<Diagnostic>& diags) {
                                           std::all_of(a.value.begin(), a.value.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0; });
                         if (!word) diags.push_back({h.file, a.line, a.col, "RM0003", std::format("Icon=\"{}\": 絵の名前 (英字と数字) を書いてください", a.value)});
                     }
+                    if (a.key == "Rgb" && base.kind != TypeRef::Kind::Color) {
+                        diags.push_back({h.file, a.line, a.col, "RM0003", "Rgb は色 (Color) だけに付けられます"});
+                    }
                     if (a.key == "Decimals") {
                         const bool floats = numeric && base.kind != TypeRef::Kind::Int;
                         const bool whole = a.kind == Attr::Kind::Number && a.value.size() == 1 && a.value[0] >= '0' && a.value[0] <= '6';
@@ -1084,7 +1136,7 @@ std::string EmitHeader(const std::vector<Header>& all, const Header& h) {
                 o += std::format(
                     "    {{.name = \"{}\", .value = {}, .access = [](void* o) -> void* {{ return &static_cast<{}*>(o)->{}; }}, .array = {},\n"
                     "     .edit = {}, .readOnly = {}, .label = {}, .tooltip = {},\n"
-                    "     .hasMin = {}, .hasMax = {}, .hasStep = {}, .min = {}, .max = {}, .step = {}, .line = {}, .assetKinds = {}, .showIf = {}, .icon = {}, .decimals = {}}},\n",
+                    "     .hasMin = {}, .hasMax = {}, .hasStep = {}, .min = {}, .max = {}, .step = {}, .line = {}, .assetKinds = {}, .showIf = {}, .icon = {}, .decimals = {}, .rgb = {}}},\n",
                     f.name, ValueTypeInit(f.type), cpp, f.name, f.type.kind == TypeRef::Kind::Vector ? "&A_" + id + "_" + f.name : "nullptr",
                     attr("Edit") ? "true" : "false", attr("ReadOnly") ? "true" : "false",
                     label ? "\"" + label->value + "\"" : "nullptr", tip ? "\"" + tip->value + "\"" : "nullptr",
@@ -1095,7 +1147,8 @@ std::string EmitHeader(const std::vector<Header>& all, const Header& h) {
                     icon && icon->kind == Attr::Kind::String ? "\"" + icon->value + "\"" : std::string("nullptr"),
                     decimals && decimals->kind == Attr::Kind::Number && decimals->value.size() == 1 && decimals->value[0] >= '0' && decimals->value[0] <= '6'
                         ? decimals->value
-                        : std::string("-1"));
+                        : std::string("-1"),
+                    attr("Rgb") && f.type.kind == TypeRef::Kind::Color ? "true" : "false");
             }
             o += "};\n";
         }

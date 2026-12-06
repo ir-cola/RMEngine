@@ -17,8 +17,9 @@ cbuffer Frame : register(b0) {
     float4x4 lightViewProj;  // ShadowVS: ワールド -> 描いている途中のシャドウマップ (x, y -1..1、深度 0..1)
     float4 eye;              // xyz: カメラの位置 (ワールド)
     float4 fog;              // rgb: 色 (線形)、a: 濃さ (1 m あたり。0: 無し) - RenderFrame::fog
+    float4 aoInfo;           // x: 1 = AO の絵 (t9) を環境光に掛ける、yz: AO の絵の大きさ (場面の半分。AmbientOcclusion.h)
 };
-// 霧 (RenderFrame::fog): 遠いほどその色 (線形。ToScreen の前) が増える。
+// 霧 (RenderFrame::fog): 遠いほどその色 (線形) が増える。
 float3 Fogged(float3 c, float3 wpos) {
     if (fog.a <= 0) return c;
     return lerp(fog.rgb, c, exp(-fog.a * distance(wpos, eye.xyz)));
@@ -79,6 +80,23 @@ Texture2D metalRoughMap : register(t2);  // b: 金属、g: 粗さ
 Texture2D normalMap : register(t3);      // 接線空間 (x 右、y 上、z 手前)
 Texture2D emissionMap : register(t4);    // sRGB
 SamplerState baseSampler : register(s1);
+Texture2D aoMap : register(t9);          // AO (r: 遮られていない割合。半分の大きさ)
+
+// この点の AO (1: 遮られない)。画面のピクセル (SV_Position) から、半分の大きさの絵を 4 点で線形に読む。
+float AmbientOcclusionAt(float4 svpos) {
+    if (aoInfo.x < 0.5) return 1;
+    float2 f = svpos.xy * 0.5 - 0.5;
+    int2 b = (int2)floor(f);
+    float2 t = f - b;
+    int2 top = int2(aoInfo.yz) - 1;
+    float a = aoMap.Load(int3(clamp(b, int2(0, 0), top), 0)).r;
+    float c = aoMap.Load(int3(clamp(b + int2(1, 0), int2(0, 0), top), 0)).r;
+    float d = aoMap.Load(int3(clamp(b + int2(0, 1), int2(0, 0), top), 0)).r;
+    float e = aoMap.Load(int3(clamp(b + int2(1, 1), int2(0, 0), top), 0)).r;
+    return saturate(lerp(lerp(a, c, t.x), lerp(d, e, t.x), t.y));
+}
+// 描いている点の AO (MeshPS・TerrainPS が Shade の前に決める。環境光にだけ掛ける)。
+static float aoNow = 1;
 
 static const float PI = 3.14159265;
 
@@ -107,21 +125,87 @@ MeshOut MeshVS(MeshIn i) {
     return o;
 }
 
+// 草の束 (Renderer3D.h の BundleDraw)。束ごとの数 (b7: x 物、y 材質) と、置き場所の列 (t12: 1 つ = float4 2 つ。
+// xyz 場所、w Y の回りの向き / x 大きさ)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
+// (DRAW のスロットは読まない)。風の揺れ (bundleSway: xz 曲げる向き × 強さ、y 速さ (回 / 秒)、w メッシュの高さ。bundleTime.x 秒):
+// 頂点の高さ (メッシュの一番上で 1) の 2 乗で曲げる (根元は動かない)。いつも 6 割は傾け、残りを場所ごとにずらした波で。
+// 遠い木の板 (bundleBoard: x 半径、y 下の端、z 上の端、w 方向の数。0: 板でない。Impostor.h): メッシュは板 (x -1..1・y 0..1)。
+// 置き場所でカメラへ向けて立て、置いた向きから見た一番近い向きの四角の uv にする (BoardCell と同じ式)。
+cbuffer Bundle : register(b7) { uint4 bundleDraw; float4 bundleSway; float4 bundleTime; float4 bundleBoard; };
+Buffer<float4> places : register(t12);
+MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
+    LoadPlace(bundleDraw.x);
+    const float4 a = places.Load(iid * 2), b = places.Load(iid * 2 + 1);
+    float s, c;
+    sincos(a.w, s, c);
+    if (bundleBoard.w > 0) {
+        const float3 root = mul(world, float4(a.xyz, 1)).xyz;
+        float3 toEye = float3(eye.x - root.x, 0, eye.z - root.z);
+        const float len = length(toEye);
+        toEye = len > 1e-4 ? toEye / len : float3(0, 0, 1);
+        const float lx = c * toEye.x - s * toEye.z, lz = s * toEye.x + c * toEye.z;
+        const float n = bundleBoard.w;
+        float k = round(atan2(lx, lz) / (6.2831853 / n));
+        k -= n * floor(k / n);
+        const float3 right = float3(-toEye.z, 0, toEye.x);
+        const float3 wp = root + (right * (i.pos.x * bundleBoard.x) + float3(0, lerp(bundleBoard.y, bundleBoard.z, i.pos.y), 0)) * b.x;
+        MeshOut bo;
+        bo.pos = mul(viewProj, float4(wp, 1));
+        bo.nrm = normalize(toEye + float3(0, 1.5, 0));
+        bo.wpos = wp;
+        bo.uv = float2((k + i.uv.x) / n, i.uv.y);
+        bo.draw = bundleDraw.xy;
+        return bo;
+    }
+    const float3 p = i.pos * b.x;
+    float3 placed = float3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + a.xyz;
+    if (any(bundleSway.xz != 0)) {
+        const float h = saturate(i.pos.y / bundleSway.w);
+        const float wave = 0.6 + 0.4 * sin(bundleTime.x * bundleSway.y * 6.2831853 + (a.x + a.z) * 0.37);
+        placed.xz += bundleSway.xz * (h * h * bundleSway.w * b.x * wave);
+    }
+    const float3 n = float3(c * i.nrm.x + s * i.nrm.z, i.nrm.y, -s * i.nrm.x + c * i.nrm.z);
+    MeshOut o;
+    float4 w = mul(world, float4(placed, 1));
+    o.pos = mul(viewProj, w);
+    o.nrm = mul(normalWorld, n);
+    o.wpos = w.xyz;
+    o.uv = i.uv;
+    o.draw = bundleDraw.xy;
+    return o;
+}
+
 // GPU スキニング (骨のあるメッシュ: Renderer3D.h の MeshDraw::bones)。骨の行列はフレームの全部の
 // 描画の分を 1 回書く (Renderer3D.cpp の bones_)。1 本 = float4 3 つ (BoneMatrix: 3x4 の行。
 // dot(行, float4(p, 1)))。頂点の骨とウェイトは 2 本目の頂点バッファ (スロット 2: R16G16B16A16_UINT と
 // _UNORM)。式は Skinning.h (CPU の同じもの。テストが比べる) と同じ。
 Buffer<float4> bones : register(t10);
 static const uint kNoBones = 0xFFFFFFFF;
+// Compute Shader で動かした頂点 (MorphCS の置き場所。DRAW.w が最初の頂点、kNoBones: メッシュの頂点のまま)。
+// 頂点 1 つに float4 2 つ: (位置, 法線 x) (法線 y z, 0, 0)。
+Buffer<float4> deformed : register(t11);
+MeshIn Deformed(MeshIn i, uint vid) {
+    if (i.draw.w == kNoBones) return i;
+    const uint at = (i.draw.w + vid) * 2;
+    const float4 a = deformed.Load(at), b = deformed.Load(at + 1);
+    i.pos = a.xyz;
+    i.nrm = float3(a.w, b.x, b.y);
+    return i;
+}
+MeshOut DeformedMeshVS(MeshIn i, uint vid : SV_VertexID) { return MeshVS(Deformed(i, vid)); }
 struct SkinnedMeshIn { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD0; uint4 draw : DRAW; uint4 bone : BONES; float4 weight : WEIGHTS; };
 // 骨で動かした頂点 (モデルの空間): ウェイトで混ぜた 3x4 の行列 (Skinning.h の SkinMatrix) を掛ける。
 // 法線は 3x3 の部分で動かし、長さ 1 に直す (接線はピクセルシェーダーが作るので要らない)。
-MeshIn Skin(SkinnedMeshIn i) {
+// 形を足した頂点 (DRAW.w) があれば、それから。
+MeshIn Skin(SkinnedMeshIn i, uint vid) {
     MeshIn o;
     o.pos = i.pos;
     o.nrm = i.nrm;
     o.uv = i.uv;
     o.draw = i.draw;
+    o = Deformed(o, vid);
+    i.pos = o.pos;
+    i.nrm = o.nrm;
     if (i.draw.z == kNoBones) return o;  // 休みの姿勢 (骨の行列を渡されなかった)
     float4 r0 = 0, r1 = 0, r2 = 0;
     [unroll] for (int k = 0; k < 4; ++k) {
@@ -136,7 +220,7 @@ MeshIn Skin(SkinnedMeshIn i) {
     o.nrm = dot(n, n) > 1e-20 ? normalize(n) : i.nrm;
     return o;
 }
-MeshOut SkinnedMeshVS(SkinnedMeshIn i) { return MeshVS(Skin(i)); }
+MeshOut SkinnedMeshVS(SkinnedMeshIn i, uint vid : SV_VertexID) { return MeshVS(Skin(i, vid)); }
 
 // 1 = 光が当たる、0 = 影: `maps` のマップ `tile` (タイルは `grid` 列 x 行に並ぶ) の p での値
 // (割り算の後: x, y -1..1、深度 0..1)。3 x 3 回見る。1 回ごとに 2 x 2 テクセルをすでに混ぜている
@@ -226,6 +310,7 @@ float3 Shade(float3 albedo, float metal, float rough, float3 n, float3 v, float3
     float3 fSky = f0 + (max(float3(1 - rough, 1 - rough, 1 - rough), f0) - f0) * pow(1 - nv, 5);
     // 環境光 (線形): 下からの地面のもの .. 上からの空のもの。
     float3 c = diffuse * lerp(ambientGround.rgb, ambientSky.rgb, sky) + fSky * lerp(ambientGround.rgb, ambientSky.rgb, skyMirror) * (1 - 0.6 * rough);
+    c *= aoNow;  // すき間の影は環境光にだけ (光の当たる所は暗くならない)
     int count = (int)lightInfo.x;
     [loop] for (int l = 0; l < count; ++l) {
         float3 toLight;
@@ -277,6 +362,7 @@ float4 Paint(MeshOut i) {
 
 float4 MeshPS(MeshOut i) : SV_Target {
     LoadLook(i.draw);
+    aoNow = paint.y < 0.5 ? AmbientOcclusionAt(i.pos) : 1;  // (AO の深度は不透明の材質だけ: 穴の開く・透ける材質には掛けない)
     i.uv = i.uv * uvMove.xy + uvMove.zw;  // 材質の絵の繰り返しとずらし (どの絵も、法線の向きの計算も、この uv で)
     float4 base = Paint(i);
     // 見える側は、目に向いている側 (開いたモデルの裏側は、その側の面として光を受ける)。
@@ -295,9 +381,10 @@ float4 MeshPS(MeshOut i) : SV_Target {
     Surface(base.rgb, rough, metal, i.wpos, shape);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
     rough = clamp(rough, 0.04, 1);
     float3 glow = emissive.rgb * (emissive.w > 0.5 ? emissionMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));
-    float3 rgb = ToScreen(Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos));
+    // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。
+    float3 rgb = Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos);
     // 選択中: 縁 (面が目から背を向ける所) が光り、色は変わらない。
-    return float4(lerp(rgb, highlight.rgb, rim), base.a);
+    return float4(lerp(rgb, ToLinear(highlight.rgb), rim), base.a);
 }
 
 // 床: 自分の色は無く、影だけ (上から見た) - 届いている光のうち一番暗いもの。
@@ -314,14 +401,16 @@ float4 FloorPS(MeshOut i) : SV_Target {
         float r = saturate(saturate(dot(up, toLight)) * fade * 4);
         if (r > 0) dark = max(dark, (1 - ShadowOf(l, i.wpos, up)) * r);
     }
-    return float4(color.rgb, color.a * dark);
+    // (色と濃さは画面の色で決めたもの。線形の光の上で同じ暗さに見えるよう、残る光 1 - a を 2.2 乗する)
+    return float4(ToLinear(color.rgb), 1 - pow(saturate(1 - color.a * dark), 2.2));
 }
 
 float4 ShadowVS(MeshIn i) : SV_Position {
     LoadPlace(i.draw.x);
     return mul(lightViewProj, mul(world, float4(i.pos, 1)));
 }
-float4 SkinnedShadowVS(SkinnedMeshIn i) : SV_Position { return ShadowVS(Skin(i)); }
+float4 SkinnedShadowVS(SkinnedMeshIn i, uint vid : SV_VertexID) : SV_Position { return ShadowVS(Skin(i, vid)); }
+float4 DeformedShadowVS(MeshIn i, uint vid : SV_VertexID) : SV_Position { return ShadowVS(Deformed(i, vid)); }
 
 // シャドウマップのタイルを、残しておいた層 (動かないもの: 別のテクスチャの同じタイル) から
 // そのまま敷き戻す。動くものを上に描く前に行う。ClearVS の三角形で描く。
@@ -336,12 +425,268 @@ float4 ClearVS(uint id : SV_VertexID) : SV_Position {
 }
 )";
 
+constexpr char kTerrainHlsl[] = R"(
+// 地形の塗り分け (Renderer3D.h の TerrainLook。docs/TERRAIN.md 5-4)。分かれ道 (層の重みが 0 か) の中で絵を読むので、
+// 絵の傾き (ddx / ddy) は先に出して SampleGrad で読む。層の絵は 1 枚ずつ結ぶ (テクスチャの配列にしない: 層ごとに
+// 大きさや圧縮が違ってよい)。DRAW.y がその数値 (Renderer3D.cpp の AddTerrain): 見出し (x: 層の数)・繰り返しの大きさ
+// 2 つ (層 0..3・4..7。m)・層ごとの材質 5 つずつ (LoadLook と同じ並び: 色・絵の印・金属 / ラフネス・発光・絵の繰り返し)。
+// 見出しの y: 崖で横からも貼る層の bit (triplanar。段階 9)。
+Texture2D splatA : register(t12);              // 層 0..3 の重み (点ごとに 1 テクセル)
+Texture2D splatB : register(t13);              // 層 4..7
+Texture2D layerBase[8] : register(t14);        // 層ごとの色の絵 (sRGB)
+Texture2D layerMetalRough[8] : register(t22);  // b: 金属、g: 粗さ
+Texture2D layerNormal[8] : register(t30);      // 接線空間
+Texture2D layerEmission[8] : register(t38);    // sRGB
+SamplerState splatSampler : register(s2);      // 端で止まる・線形 (重み)
+
+// 面に沿った向き (高さの格子: 絵の右 = +X、絵の上 = +Z)。真横を向いた面でも長さ 0 にしない。
+float3 AlongGround(float3 axis, float3 n, float3 other) {
+    float3 t = axis - n * dot(n, axis);
+    return dot(t, t) > 1e-8 ? normalize(t) : normalize(cross(n, other));
+}
+
+// 層 k の絵を、場所 uv (傾き dx, dy) と、その貼り方の面に沿った向き (T: 絵の右、B: 絵の上) で読む。m: 層の材質の数値。
+void ReadLayer(uint k, uint m, float2 uv, float2 dx, float2 dy, float3 T, float3 B, float3 shape,
+               out float3 c, out float4 mr, out float3 bent, out float3 e) {
+    const float4 mColor = things.Load(m), mPaint = things.Load(m + 1), mPbr = things.Load(m + 2), mGlow = things.Load(m + 3);
+    c = mColor.rgb;
+    if (mPaint.x > 0.5) c *= layerBase[k].SampleGrad(baseSampler, uv, dx, dy).rgb;
+    mr = float4(1, 1, 1, 1);
+    if (mPbr.w > 0.5) mr = layerMetalRough[k].SampleGrad(baseSampler, uv, dx, dy);
+    if (mPbr.w > 1.5) mr = mr.rrrr;  // 1 チャンネル (BC4)
+    float3 t = float3(0, 0, 1);
+    if (mPaint.w > 0.5) {
+        t = layerNormal[k].SampleGrad(baseSampler, uv, dx, dy).xyz * 2 - 1;
+        if (mPaint.w > 1.5) t.z = sqrt(saturate(1 - dot(t.xy, t.xy)));  // 2 チャンネル (BC5)
+        t.xy *= mPbr.z;
+    }
+    bent = normalize(T * t.x + B * t.y + shape * t.z);
+    e = mGlow.rgb;
+    if (mGlow.w > 0.5) e *= layerEmission[k].SampleGrad(baseSampler, uv, dx, dy).rgb;
+}
+
+float4 TerrainPS(MeshOut i) : SV_Target {
+    LoadLook(i.draw);  // (物の色と縁の光。層の材質はここで層ごとに読む)
+    aoNow = AmbientOcclusionAt(i.pos);
+    const uint at = i.draw.y;
+    const float4 head = things.Load(at);
+    const float4 tileA = things.Load(at + 1), tileB = things.Load(at + 2);
+    const float tiles[8] = {tileA.x, tileA.y, tileA.z, tileA.w, tileB.x, tileB.y, tileB.z, tileB.w};
+    // 重み: 頂点の UV (0..1) の端と端がテクセルの真ん中 (頂点の点と同じ所)。絵が無い: どこも 0 (層 0 にする)。
+    uint ww = 0, wh = 0;
+    splatA.GetDimensions(ww, wh);
+    const float2 size = float2(max(ww, 1), max(wh, 1));
+    const float2 wuv = (i.uv * (size - 1) + 0.5) / size;
+    const float4 wa = splatA.Sample(splatSampler, wuv), wb = splatB.Sample(splatSampler, wuv);
+    float w[8] = {wa.r, wa.g, wa.b, wa.a, wb.r, wb.g, wb.b, wb.a};
+    const int count = (int)head.x;
+    float sum = 0;
+    [unroll] for (int k = 0; k < 8; ++k) {
+        if (k >= count) w[k] = 0;
+        sum += w[k];
+    }
+    if (sum < 1e-4) {
+        w[0] = 1;
+        sum = 1;
+    }
+    // 見える側と縁の光は MeshPS と同じ (形から)。
+    float3 shape = normalize(i.nrm);
+    const float3 toEye = normalize(eye.xyz - i.wpos);
+    if (dot(shape, toEye) < 0) shape = -shape;
+    const float rim = pow(1 - saturate(dot(shape, toEye)), 2.5) * highlight.a;
+    // 層の絵の場所: ワールドの (x, -z) (上から見て絵が裏返らない)。傾きは分かれ道の前に。
+    const float2 ground = float2(i.wpos.x, -i.wpos.z);
+    const float2 gx = ddx(ground), gy = ddy(ground);
+    const float3 T = AlongGround(float3(1, 0, 0), shape, float3(0, 0, 1));
+    const float3 B = AlongGround(float3(0, 0, 1), shape, float3(-1, 0, 0));  // (絵の v は -Z 向き: マップの +Y は +Z)
+    // 崖 (triplanar): 横からの 2 つの貼り方 (X の向きの面: 絵 = (z, -y)、Z の向きの面: 絵 = (x, -y))。面の向きで混ぜる。
+    const uint sideMask = (uint)head.y;
+    float3 tw = pow(abs(shape), 4);
+    tw /= max(dot(tw, float3(1, 1, 1)), 1e-6);
+    const bool steep = tw.y < 0.98;
+    const float2 sideX = float2(i.wpos.z, -i.wpos.y), sideZ = float2(i.wpos.x, -i.wpos.y);
+    const float2 sxdx = ddx(sideX), sxdy = ddy(sideX), szdx = ddx(sideZ), szdy = ddy(sideZ);
+    const float3 TX = AlongGround(float3(0, 0, 1), shape, float3(0, 1, 0)), BX = AlongGround(float3(0, 1, 0), shape, float3(0, 0, 1));
+    const float3 TZ = AlongGround(float3(1, 0, 0), shape, float3(0, 1, 0)), BZ = AlongGround(float3(0, 1, 0), shape, float3(1, 0, 0));
+    float3 albedo = 0, bent = 0, glow = 0;
+    float metal = 0, rough = 0;
+    [unroll] for (int k = 0; k < 8; ++k) {
+        const float wk = w[k] / sum;
+        [branch] if (wk > 0) {
+            const uint m = at + 3 + k * 5;
+            const float4 mPbr = things.Load(m + 2), mMove = things.Load(m + 4);
+            const float2 scale = mMove.xy / max(tiles[k], 1e-3);
+            float3 c, n, e;
+            float4 mr;
+            ReadLayer(k, m, ground * scale + mMove.zw, gx * scale, gy * scale, T, B, shape, c, mr, n, e);
+            [branch] if (steep && ((sideMask >> k) & 1u) != 0) {
+                float3 c2, n2, e2;
+                float4 mr2;
+                const float top = tw.y;
+                c *= top, mr *= top, n *= top, e *= top;
+                ReadLayer(k, m, sideX * scale + mMove.zw, sxdx * scale, sxdy * scale, TX, BX, shape, c2, mr2, n2, e2);
+                c += tw.x * c2, mr += tw.x * mr2, n += tw.x * n2, e += tw.x * e2;
+                ReadLayer(k, m, sideZ * scale + mMove.zw, szdx * scale, szdy * scale, TZ, BZ, shape, c2, mr2, n2, e2);
+                c += tw.z * c2, mr += tw.z * mr2, n += tw.z * n2, e += tw.z * e2;
+            }
+            albedo += wk * c;
+            metal += wk * mPbr.x * mr.b;
+            rough += wk * mPbr.y * mr.g;
+            bent += wk * n;
+            glow += wk * e;
+        }
+    }
+    const float3 n = dot(bent, bent) > 1e-12 ? normalize(bent) : shape;
+    float3 base = ToLinear(color.rgb) * albedo;
+    rough = clamp(rough, 0.04, 1);
+    Surface(base, rough, metal, i.wpos, shape);  // プラグインの手 (天候の濡れ): モデルと同じ
+    rough = clamp(rough, 0.04, 1);
+    const float3 rgb = Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos);  // (線形の光: MeshPS と同じ)
+    return float4(lerp(rgb, ToLinear(highlight.rgb), rim), 1);
+}
+)";
+
+// CDLOD の地形 (Renderer3D.h の PatchDraw。docs/TERRAIN.md 段階 10)。格子の頂点 (i, 0, j) を節 (patchNodes: float4 2 つ。
+// x, z 角の点・step 格子の 1 マスの点の数・quads / 寄せ始め・寄せ終わりの距離) の点へ動かし、高さの絵 (R16: 0..1 を
+// low..low + range に) で持ち上げる。目までの距離で奇数の格子点を 1 つ粗い格子へ寄せる (Strugar)。高さは点 4 つの間を
+// 線形に (寄せの途中は点の間に来る)。向きは点 1 つ離れた差から。uv は地形全体の 0..1 (重みの絵の場所: 区画のメッシュと同じ)。
+// patchDraw: x 物、y 地形の数値 (TerrainPS の DRAW.y)、z この描画の最初の節。patchGrid: x マス (m)、y 低い、z 範囲 (m)。
+// patchSize: xy 点の数、z 1 = 穴の絵あり。
+constexpr char kPatchHlsl[] = R"(
+cbuffer Patch : register(b8) { uint4 patchDraw; float4 patchGrid; float4 patchSize; };
+Buffer<float4> patchNodes : register(t13);
+Texture2D<float> heightMap : register(t46);
+Texture2D<float> holeMap : register(t47);
+
+float HeightPoint(int2 p) {
+    const int2 last = int2(patchSize.xy) - 1;
+    return heightMap.Load(int3(clamp(p, int2(0, 0), last), 0));
+}
+float HeightAt(float2 p) {
+    const float2 c = floor(p), f = p - c;
+    const int2 q = int2(c);
+    const float h0 = lerp(HeightPoint(q), HeightPoint(q + int2(1, 0)), f.x);
+    const float h1 = lerp(HeightPoint(q + int2(0, 1)), HeightPoint(q + int2(1, 1)), f.x);
+    return lerp(h0, h1, f.y) * patchGrid.z + patchGrid.y;
+}
+
+MeshOut PatchVS(MeshIn i, uint iid : SV_InstanceID) {
+    LoadPlace(patchDraw.x);
+    const uint node = (patchDraw.z + iid) * 2;
+    const float4 a = patchNodes.Load(node), b = patchNodes.Load(node + 1);
+    const float2 last = patchSize.xy - 1;
+    float2 g = i.pos.xz;
+    float2 p = min(a.xy + g * a.z, last);
+    // 寄せ: 寄せる前の場所の目までの距離で。
+    const float3 before = mul(world, float4(p.x * patchGrid.x, HeightAt(p), p.y * patchGrid.x, 1)).xyz;
+    const float k = b.y > b.x ? saturate((distance(before, eye.xyz) - b.x) / (b.y - b.x)) : 0;
+    g -= frac(g * 0.5) * 2 * k;
+    p = min(a.xy + g * a.z, last);
+    const float h = HeightAt(p);
+    const float hx = HeightAt(p + float2(1, 0)) - HeightAt(p - float2(1, 0));
+    const float hz = HeightAt(p + float2(0, 1)) - HeightAt(p - float2(0, 1));
+    MeshOut o;
+    const float4 w = mul(world, float4(p.x * patchGrid.x, h, p.y * patchGrid.x, 1));
+    o.pos = mul(viewProj, w);
+    o.nrm = mul(normalWorld, normalize(float3(-hx, 2 * patchGrid.x, -hz)));
+    o.wpos = w.xyz;
+    o.uv = p / max(last, 1);
+    o.draw = patchDraw.xy;
+    return o;
+}
+
+// 穴: その場所の三角形 (TerrainData.h と同じ分け方: x の割合 >= z の割合なら (c, c + (1, 1), c + (1, 0))、他は
+// (c, c + (0, 1), c + (1, 1))) の角に穴の点があれば捨てる。粗い節でも点 1 つの細かさで穴が開く。
+bool HolePoint(int2 p) { return holeMap.Load(int3(clamp(p, int2(0, 0), int2(patchSize.xy) - 1), 0)) > 0.5; }
+float4 PatchPS(MeshOut i) : SV_Target {
+    if (patchSize.z > 0.5) {
+        const float2 p = i.uv * (patchSize.xy - 1);
+        const float2 c = floor(p), f = p - c;
+        const int2 q = int2(c);
+        const int2 third = f.x >= f.y ? int2(1, 0) : int2(0, 1);
+        if (HolePoint(q) || HolePoint(q + int2(1, 1)) || HolePoint(q + third)) discard;
+    }
+    return TerrainPS(i);
+}
+)";
+
 // プラグインの手は無し: 面はそのまま。
 constexpr char kNoSurface[] = R"(
 void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n) {}
 )";
 
 }  // namespace
+
+// ブレンドシェイプとスキニング (docs/ANIMATION.md 7-2-2・7-3): 頂点を 1 フレームに 1 回動かす Compute Shader (cs_5_0)。
+// 頂点 1 つに 1 本のスレッド。1. 形: 形ごとに「動く頂点の範囲 (最初・数)」と差 (位置 3・法線 3 の float) の場所と重みを
+// active で受け取り、範囲に入っていれば 重み x 差 を足す。法線は足した後に長さを 1 に (space3d::MorphVertex と同じ式)。
+// 2. 骨 (仕事の z が kNoBones でない): 頂点の骨 4 本とウェイト (SkinVertex: u16 x 4 + unorm16 x 4) で、骨の行列 (3x4) を
+// 混ぜて掛ける (頂点シェーダーの Skin と同じ式)。1 回の Dispatch が 1 つのメッシュの描画全部 (y が仕事の番号)。
+// 結果はフレームの置き場所の 仕事の w + 頂点の番号 に (float4 2 つ)。描くときは DeformedMeshVS / DeformedShadowVS が
+// 読むだけ (影の地図を何回描いてもスキニングは 1 回)。
+const char kMorphCsHlsl[] = R"(
+ByteAddressBuffer baseVertices : register(t0);   // MeshVertex (位置 3・法線 3・UV 2 の float = 32 バイト)
+ByteAddressBuffer deltas : register(t1);         // 形の差 (頂点ごとに位置 3・法線 3 の float)
+Buffer<uint4> active : register(t2);             // 形ごと: 最初の頂点・頂点の数・差の場所 (float の番号)・重み (asuint)
+ByteAddressBuffer skinWeights : register(t3);    // SkinVertex (16 バイト / 頂点)
+Buffer<float4> skinBones : register(t4);          // フレームの骨の行列 (3 つの float4 で 1 本。頂点シェーダーの bones と同じ)
+Buffer<uint4> jobs : register(t5);                // 描画ごと: 形の表の最初・形の数・骨の行列の行 (kNoBones: 掛けない)・置き場所の最初の頂点
+RWBuffer<float4> outVertices : register(u0);
+static const uint kNoBones = 0xFFFFFFFF;
+cbuffer MorphFrame : register(b0) {
+    uint vertexCount;
+    uint jobFirst;
+    uint vertexFirst;  // この Dispatch の最初の頂点 (x は 65535 グループまでなので、大きなメッシュは何回かに分ける)
+    uint morphPad;
+};
+[numthreads(64, 1, 1)]
+void MorphCS(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {
+    const uint v = vertexFirst + group.x * 64 + thread.x;
+    if (v >= vertexCount) return;
+    const uint4 job = jobs[jobFirst + group.y];
+    const uint at = v * 32;
+    float3 p = asfloat(baseVertices.Load3(at));
+    float3 n = asfloat(baseVertices.Load3(at + 12));
+    float3 dn = float3(0, 0, 0);
+    bool bent = false;
+    for (uint k = job.x; k < job.x + job.y; ++k) {
+        const uint4 a = active[k];
+        if (v < a.x || v >= a.x + a.y) continue;
+        const float w = asfloat(a.w);
+        const uint o = (a.z + (v - a.x) * 6) * 4;
+        p += w * asfloat(deltas.Load3(o));
+        const float3 e = asfloat(deltas.Load3(o + 12));
+        if (any(e != 0)) {
+            dn += w * e;
+            bent = true;
+        }
+    }
+    if (bent) {
+        const float3 m = n + dn;
+        const float len = length(m);
+        if (len > 1e-6) n = m / len;
+    }
+    if (job.z != kNoBones) {
+        const uint4 sw = skinWeights.Load4(v * 16);
+        const uint bone[4] = {sw.x & 0xffff, sw.x >> 16, sw.y & 0xffff, sw.y >> 16};
+        const float weight[4] = {(sw.z & 0xffff) / 65535.0, (sw.z >> 16) / 65535.0, (sw.w & 0xffff) / 65535.0, (sw.w >> 16) / 65535.0};
+        float4 r0 = 0, r1 = 0, r2 = 0;
+        [unroll] for (int k = 0; k < 4; ++k) {
+            const uint b = job.z + bone[k] * 3;
+            r0 += weight[k] * skinBones[b];
+            r1 += weight[k] * skinBones[b + 1];
+            r2 += weight[k] * skinBones[b + 2];
+        }
+        const float4 h = float4(p, 1);
+        p = float3(dot(r0, h), dot(r1, h), dot(r2, h));
+        const float3 sn = float3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+        if (dot(sn, sn) > 1e-20) n = normalize(sn);
+    }
+    const uint o = (job.w + v) * 2;
+    outVertices[o] = float4(p, n.x);
+    outVertices[o + 1] = float4(n.y, n.z, 0, 0);
+}
+)";
 
 const char kDirectionMapHlsl[] = R"(
 // 向きの地図 (RenderFrame::mapDirections): 隠れた形 (RenderFrame::mapShapes) の深度を、各向きから
@@ -386,6 +731,8 @@ std::string RendererShaderText(std::string_view surface) {
     text += surface.empty() ? std::string_view(kNoSurface) : surface;
     text += "\n";
     text += kShadersLast;
+    text += kTerrainHlsl;
+    text += kPatchHlsl;
     return text;
 }
 

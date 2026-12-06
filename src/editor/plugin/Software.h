@@ -293,14 +293,20 @@ public:
     // ソフトが、データを変えてはいけない何かを実行している間 true (Play 中のゲーム: 写しを
     // 遊んで、止めると元に戻る)。エディターはタブの行に色を付け、その間は Undo / Redo をしない。
     virtual bool Running() const { return false; }
-    // ソフトがエディターの デバッグ メニューに足す行 (ゲームの ゲームデバッグ: そのデバッグウィンドウ)。
+    // ソフトがエディターのメニューに足す行: デバッグ (ゲームの ゲームデバッグ: そのデバッグウィンドウ)・
+    // ファイル (ゲームの設定を開く)・編集 (スクリプトをビルド)。
     // メニューを開いたときと、行を選んだときにもう一度尋ねる - 順番は同じにすること。
     struct DebugMenuItem {
         std::wstring label;
         bool checked = false;
         std::function<void()> run;
+        bool enabled = true;
+        std::wstring shortcut;  // 右に出すキー (表示だけ)
     };
+    using MenuRow = DebugMenuItem;
     virtual std::vector<DebugMenuItem> DebugMenu() { return {}; }
+    virtual std::vector<MenuRow> FileMenu() { return {}; }
+    virtual std::vector<MenuRow> EditMenu() { return {}; }
 };
 
 struct SoftwareType {

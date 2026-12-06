@@ -29,6 +29,9 @@ Vec2 ToScreen(const Camera2D& cam, const ScreenRect& r, Vec2 world);
 Vec2 ToWorld(const Camera2D& cam, const ScreenRect& r, Vec2 screen);
 // ワールド -> 画面を行列にしたもの (回転・拡大縮小した物を描くため)。
 Mat3 ScreenMatrix(const Camera2D& cam, const ScreenRect& r);
+// 箱 (0, 0)-(size) を `m` で画面へ写したものが、`r` (と縁の `margin` DIP) に少しでも掛かるか。
+// 掛からない物は描かない (見えないのに Direct2D に渡すと、物が多いシーンで重い)。
+bool BoxOnScreen(const Mat3& m, Vec2 size, const ScreenRect& r, float margin = 2.f);
 
 // 絵がマウスについてくる: 画面上で (dx, dy) DIP 動いた。
 void Pan(Camera2D& cam, float dx, float dy);

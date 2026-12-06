@@ -24,6 +24,11 @@
 // シェーダーは Renderer3D.cpp に HLSL で書き、レンダラーの起動時にコンパイルする (D3DCompile。
 // Windows 10 / 11 なら必ずある)。GPU が対応していれば 4x マルチサンプリングで描く。
 //
+// 描き先 (docs/POST_EFFECTS.md 5 章): 場面 (空・モデル・プラグインの絵) は HDR の絵 (R16G16B16A16_FLOAT) に
+// 線形の光のまま描く (1 より明るくてよい)。そのあと仕上げ (PostEffects.h: 露出とトーンマップ - RenderFrame::post) が
+// 8 ビットの絵にし、その上に線 (グリッド・ギズモ・デバッグ線) を画面の色のまま描く。プラグインが描くもの
+// (ExtraDraw) も HDR の絵に、線形の光で描くこと。
+//
 // 影: シャドウマップ - 影を落とすものを、まず光から見た深度の絵に描く (Lighting.h: 太陽の 1 枚は
 // 影を落とすものに合わせるか、視点に沿ったカスケードにする。スポットは 1 枚、点光源は 6 枚)。
 // 各ピクセルは、その絵を見て、自分と光の間に何かあるかを調べる。3 x 3 か所を、GPU の比較フィルター
@@ -54,9 +59,12 @@
 
 #include "base/Math.h"
 #include "platform/Image.h"
+#include "rm_engine/space3d/runtime/AmbientOcclusion.h"
 #include "rm_engine/space3d/runtime/DrawOrder.h"
+#include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
+#include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
 #include "rm_engine/space3d/runtime/Skinning.h"
@@ -110,11 +118,22 @@ public:
     bool skinned = false;
     uint32_t boneCount = 0;
     std::vector<BoneBox> boneBoxes;
+    // ブレンドシェイプ (MeshData::morphs): 形の数と、形ごとの一番大きな差の長さ (見えるかの判定を広げる)。
+    uint32_t morphCount = 0;
+    std::vector<float> morphReach;
+    uint32_t vertexCount = 0;
 
 private:
     friend class Renderer;
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
     Microsoft::WRL::ComPtr<ID3D11Buffer> skin;  // スロット 2 (skinned のときだけ): SkinVertex (16 バイト / 頂点)
+    // ブレンドシェイプとスキニング: 頂点 (vertices)・骨のウェイト (skin) を Compute Shader が読む口・形の差・形ごとの範囲。
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> vertexView, skinView, morphView;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> morphDeltas;
+    struct MorphRange {
+        uint32_t first = 0, count = 0, offset = 0;
+    };
+    std::vector<MorphRange> morphRanges;
 };
 
 // GPU 上の絵 (Renderer::UploadTexture)。
@@ -166,6 +185,132 @@ struct DrawMaterial {
 };
 // 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook)。
 inline constexpr uint32_t kMaterialFloat4s = 5;
+
+// 塗り分けの重みの絵 (Renderer::MakeWeights。地形の層: docs/TERRAIN.md 5-4): RGBA 8 ビットの絵 2 枚。テクセル 1 つ = 点 1 つで、
+// 1 枚目の rgba が層 0..3、2 枚目が層 4..7 の重み (0..255。合計 255)。メッシュの UV (0..1) の端と端がテクセルの真ん中に
+// 来るように読む (UV 0 = テクセル 0、UV 1 = テクセル width - 1: 頂点の点と同じ所)。一部を書き直すときは Write に四角を
+// 渡し、次の Render が UpdateSubresource の箱 (D3D11_BOX) でその四角だけを GPU に送る。UI のスレッドだけで使う。
+class GpuWeights {
+public:
+    uint32_t width = 0, height = 0;
+    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+    // 四角 (x, y から width x height テクセル) を書き直す: first / second は width x height x 4 バイト (行ごと)。
+    // 次の Render で GPU へ (絵の外にはみ出す四角は捨てる)。
+    void Write(uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::vector<uint8_t> first, std::vector<uint8_t> second);
+    // まだ GPU に送っていない四角の数。
+    size_t Pending() const { return pending_.size(); }
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[2];
+    struct Box {
+        uint32_t x = 0, y = 0, width = 0, height = 0;
+        std::vector<uint8_t> first, second;
+    };
+    std::vector<Box> pending_;
+};
+
+// 塗り分けの見た目 (MeshDraw::terrain。地形の区画): 重みの絵と、層ごとの材質 (色・金属 / ラフネス・法線・発光の絵と数) と
+// 繰り返しの大きさ。ピクセルシェーダー (TerrainPS) は、重みが 0 でない層だけ、その層の絵をワールドの (x, -z) ÷ 繰り返しの
+// 大きさ (x 材質の uvScale + uvOffset) で読み、色・金属・ラフネス・法線・発光を重みで混ぜてから、モデルと同じ Surface()
+// (天候の濡れ) と Shade() で光を当てる。層の材質のアルファとサンプラーは使わない (いつも不透明・繰り返し・滑らか)。
+// `triplanar` の bit の立った層は、急な面 (崖) で横 (X・Z の向き) からも絵を貼り、面の向きで混ぜる (縦に伸びない。
+// その層だけ 3 回読む。ほぼ平らな所は上からの 1 回だけ)。
+inline constexpr uint32_t kTerrainLayers = 8;
+struct TerrainLook {
+    std::shared_ptr<GpuWeights> weights;  // null: どこも層 0
+    std::array<DrawMaterial, kTerrainLayers> layers;
+    std::array<float, kTerrainLayers> tile{4, 4, 4, 4, 4, 4, 4, 4};  // m (絵 1 枚が地面の何 m 四方)
+    uint32_t count = 1;  // 使う層の数 (1..8。これより後の層の重みは 0 として読む)
+    uint32_t triplanar = 0;  // 崖で横からも貼る層 (bit k = 層 k)
+};
+// 草の束 (RenderFrame::bundles。地形の草: docs/TERRAIN.md 5-4) の置き場所 1 つ。束の空間 (BundleDraw::world の前) の場所
+// と、Y の回りの向き (ラジアン。上から見て時計回り: x' = cos x + sin z、z' = -sin x + cos z) と大きさ。
+struct BundlePlace {
+    float x = 0, y = 0, z = 0, yaw = 0;
+    float scale = 1, pad0 = 0, pad1 = 0, pad2 = 0;
+};
+// GPU に置いたままの置き場所の列 (Renderer::UploadPlaces。1 回だけ置き、描くときは数だけ言う)。
+class GpuPlaces {
+public:
+    uint32_t count = 0;
+    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> buffer_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view_;
+};
+// 草の束 1 つ: 同じメッシュを、置き場所の列の先頭から `count` 本、1 回のインスタンス描画で描く。不透明のパスで、
+// 光の当て方はモデルと同じ (MeshPS)。材質のアルファが「ブレンド」でもマスク (切り抜き) として描く。影は落とさない・
+// 影の地図と向きの地図には入らない (草)。選べない (縁の光なし)。
+struct BundleDraw {
+    const GpuMesh* mesh = nullptr;
+    const GpuPlaces* places = nullptr;
+    uint32_t count = 0;                       // 先頭から何本 (places->count まで)
+    Mat4 world;                               // 束の空間 -> ワールド
+    Color color{1, 1, 1, 1};                  // 全材質に掛ける
+    std::span<const DrawMaterial> materials;  // MeshPart::material で引く
+    Vec3 min, max;                            // 束の空間で、全部の草が入る箱 (カメラに映らない束は描かない)
+    // 風で揺らす (地形の草の揺れ): 曲げる向き × 強さ (束の空間の x z。0: 揺らさない)・揺れの速さ (1 秒の回数)・メッシュの高さ
+    // (メッシュの単位。頂点の高さ ÷ これ の 2 乗で曲げる: 根元は動かない)・時間 (秒)。頂点は高さ × 強さまで動く。
+    Vec2 sway{0, 0};
+    float swaySpeed = 0, swayTop = 1, time = 0;
+    // 遠い木の絵 (Impostor.h): 0 でないとき、`mesh` は BoardQuad、材質 0 の絵は BakeImpostor の絵で、置き場所ごとにカメラへ
+    // 向けた板を描く (この数の方向から撮った絵の、一番近い向きの四角)。`board` はモデルの板の大きさ (置き場所の大きさを掛ける)。
+    uint32_t boardDirections = 0;
+    BoardShape board;
+};
+
+// 地形の高さの絵 (Renderer::MakeHeightField。CDLOD の PatchDraw: docs/TERRAIN.md 段階 10): 16 ビットの高さ (R16_UNORM。0 が
+// 高さの下、65535 が上) と、穴 (R8。穴のある地形だけ) の絵。テクセル 1 つ = 点 1 つ。一部を書き直すときは Write に四角を
+// 渡し、次の Render が UpdateSubresource の箱でその四角だけを GPU に送る (GpuWeights と同じ)。UI のスレッドだけで使う。
+class GpuHeightField {
+public:
+    uint32_t width = 0, height = 0;
+    bool holes = false;   // 穴の絵がある (作るときに決まる)
+    uint64_t madeBy = 0;  // 作った Renderer::Id
+    // 四角 (x, y から w x h テクセル) を書き直す: heights は w x h 個、holes は w x h バイト (穴の絵が無い: 空)。
+    void Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holes);
+    size_t Pending() const { return pending_.size(); }
+
+private:
+    friend class Renderer;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[2];
+    struct Box {
+        uint32_t x = 0, y = 0, width = 0, height = 0;
+        std::vector<uint16_t> heights;
+        std::vector<uint8_t> holes;
+    };
+    std::vector<Box> pending_;
+};
+// CDLOD の節 1 つ (PatchDraw::nodes。terrain の Cdlod.h が選ぶ): 角の点 (x, z)・格子の 1 マスの点の数・格子のマスの数
+// (kPatchQuads か その半分)・頂点を 1 つ粗い格子へ寄せる距離 (m。ワールド)。float4 2 つ。
+inline constexpr uint32_t kPatchQuads = 32;
+struct PatchNode {
+    float x = 0, z = 0, step = 1, quads = kPatchQuads;
+    float morphStart = 0, morphEnd = 0, pad0 = 0, pad1 = 0;
+};
+// 地形を CDLOD で描く (RenderFrame::patches)。同じ 32 x 32 マスの格子を節ごとに 1 つ (インスタンス描画) 描き、頂点シェーダー
+// (PatchVS) が高さの絵を読んで持ち上げ、目までの距離で 1 つ粗い格子へ寄せる。向きは高さの絵の点 1 つの間の差から (粗い節でも
+// 細かい陰影)。ピクセルシェーダー (PatchPS) は穴の三角形を捨て (TerrainData.h と同じ決まり: 穴の点を角に持つ三角形)、
+// TerrainPS で塗り分ける。影は落とさない (近くの影は呼ぶ側が影だけのメッシュで: MeshDraw::picture)。
+struct PatchDraw {
+    const GpuHeightField* field = nullptr;
+    const TerrainLook* look = nullptr;
+    Mat4 world;                  // 地形の空間 (角が原点の m) -> ワールド (場所だけ)
+    float cell = 1, low = 0, high = 1;  // マスの大きさ (m) と高さの範囲 (m)
+    std::span<const PatchNode> nodes;   // 32 マスの節を先に、16 マスの節を後に
+    Vec3 min, max;                      // 地形の空間で全部の節が入る箱
+};
+
+// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
+inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
+// TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
+inline constexpr uint32_t kTerrainFirstSlot = 12;
+inline constexpr uint32_t kTerrainSlots = 2 + kTerrainLayers * 4;
 // 描画ごとのデータ (DRAW。スロット 1) の uint の数: 物、材質、骨の行列の最初の行、空き。
 inline constexpr uint32_t kDrawUints = 4;
 // DRAW.z の「骨の行列が無い」(休みの姿勢。シェーダーの kNoBones と同じ)。
@@ -183,6 +328,9 @@ struct MeshDraw {
     // mesh->boneCount 個。空: 休みの姿勢。違う数: 休みの姿勢 (Stats::wrongBoneCounts)。Render の
     // 間だけ読む (コピーする)。骨の無いメッシュでは使わない。
     std::span<const BoneMatrix> bones;
+    // ブレンドシェイプの重み (MeshData::morphs の並び。docs/ANIMATION.md 7-2-2)。空・全部 0: 形を動かさない。重みのある
+    // 形は Compute Shader が頂点に足してから描く (スキニングの前)。Render の間だけ読む。重みが変わる間は `moving` を立てる。
+    std::span<const float> morphWeights;
     // 姿勢の版 (影の地図の使い回し)。bones があるときだけ意味がある:
     //   0 (既定): 姿勢は毎フレーム変わるかもしれない - `moving` として扱い、その影は毎フレーム描く。
     //   0 以外: 同じメッシュで同じ番号なら同じ bones (呼ぶ側の約束)。番号はその描画の置き場所と一緒に
@@ -190,6 +338,11 @@ struct MeshDraw {
     //   取る (プログラム全体で 2 度出ない)。姿勢を変えたら新しい番号にする。このときは `moving` も
     //   呼ぶ側が決める (再生中は true にすると、動かないものの層が使い回される)。
     uint64_t poseVersion = 0;
+    // 塗り分けの見た目 (地形)。null: ふつうの材質 (materials)。あるとき: どの部品もこれで描く (materials は使わない。
+    // いつも不透明)。Render の間だけ読む。重みの絵の書き直し (GpuWeights::Write) は、その Render で GPU に送る。
+    const TerrainLook* terrain = nullptr;
+    // false: 絵には描かず、影だけを落とす (CDLOD で描く地形の、近くの影: docs/TERRAIN.md 段階 10)。
+    bool picture = true;
 };
 // MeshDraw::poseVersion の新しい番号 (0 は出ない。どのスレッドからでもよい)。
 uint64_t NextPoseVersion();
@@ -215,6 +368,7 @@ struct SurfaceTouch {
 // プラグインが自分で絵に描くもの (パーティクル): 透ける部品の後、デバッグの線の前に、自分の
 // シェーダーと状態で描く。絵のレンダーターゲットと深度バッファは結んである (MSAA。深度テストは
 // オンで、深度は書かないこと)。変えたものは、終わった後で元に戻される。
+// 絵は HDR (R16G16B16A16_FLOAT): 色は線形の光で書く (画面の色なら ToLinear してから。1 より明るくてよい)。
 struct ExtraDrawContext {
     ID3D11DeviceContext* ctx = nullptr;
     const Mat4& view;
@@ -242,8 +396,8 @@ struct SkyDraw {
     std::shared_ptr<const SkyProgram> program;
     std::array<TextureRef, kSkyTextures> textures;  // sky0 .. sky5 (null: 無い - 黒として読む)
     SkyConstants constants{};  // invViewProj とカメラの場所 (info.yzw) はレンダラーのもの (描くときに入れる)
-    // 雲の地図 (skyClouds、t6): cloudCells x cloudCells のマスごとに 2 つの数 (r, g。行が v)。
-    // レンダラーが描くたびに R32G32_FLOAT の絵にして送る。空 (または数が合わない): 何も結ばない。
+    // 雲の地図 (skyClouds、t6): cloudCells x cloudCells のマスごとに 4 つの数 (r: 雲の量, g: 降る量, b: 雨雲の近さ, a: 0。行が v)。
+    // レンダラーが描くたびに R32G32B32A32_FLOAT の絵にして送る。空 (または数が合わない): 何も結ばない。
     std::vector<float> clouds;
     uint32_t cloudCells = 0;
 };
@@ -258,6 +412,8 @@ struct RenderFrame {
     std::span<const LineVertex> debugLines;
     std::span<const Box> boxes;
     std::span<const MeshDraw> meshes;
+    std::span<const BundleDraw> bundles;  // 草の束 (不透明のモデルの後に描く。影は落とさない)
+    std::span<const PatchDraw> patches;   // CDLOD の地形 (不透明のモデルの後・草の前。影は落とさない)
     // 光 (Lighting.h: 最大 kMaxLights)。無いとき: 白い向きのある光が `lightDirection` の向きに
     // 進む (上から、少し手前から)。
     std::span<const Light> lights;
@@ -286,6 +442,10 @@ struct RenderFrame {
     // 下から見る)。mapDirections より短くてよい: 残りは全部を見る。
     std::span<const uint8_t> mapMovingOnly;
     const SurfaceTouch* surface = nullptr;  // プラグインが全部の面に加える手 (null: 無し)
+    // 絵の仕上げ (PostEffects.h): 露出とトーンマップ。null: 仕上げなし (露出 0・1 より明るい所は切る)。
+    // Render の間だけ読む。
+    const PostSettings* post = nullptr;
+    float dt = 0;  // 前のフレームからの秒 (自動露出が慣れる。0: すぐ合わせる - サムネイル)
 };
 
 class Renderer {
@@ -305,6 +465,21 @@ public:
     // ミップマップを作り終えたものでの同じ処理 (速い方: GPU へのコピーだけ)。ストリーミング: 今は
     // 小さいレベルだけを送り、Render が絵が近づくにつれて細かいレベルを足す (遠ざかると手放す)。
     std::shared_ptr<const GpuTexture> UploadTexture(const TexturePixels& pixels, std::string* error, const TextureSampling& sampling = {});
+    // 塗り分けの重みの絵 (GpuWeights) を作る: first / second は width x height x 4 バイト (行ごと。空: 全部 0)。
+    // できないときは null と *error。
+    std::shared_ptr<GpuWeights> MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
+                                            std::string* error);
+    // 地形の高さの絵 (GpuHeightField) を作る: heights は width x height 個 (行ごと)、holes は width x height バイト (空: 穴の絵を
+    // 作らない)。できないときは null と *error。
+    std::shared_ptr<GpuHeightField> MakeHeightField(uint32_t width, uint32_t height, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
+                                                    std::string* error);
+    // 草の束の置き場所の列を GPU に 1 回だけ置く (BundleDraw::places)。空・できない: null (と *error)。
+    std::shared_ptr<const GpuPlaces> UploadPlaces(std::span<const BundlePlace> places, std::string* error);
+    // 遠い木の絵 (Impostor.h): `mesh` (材質 `materials`) を真横の `directions` 方向から撮り、横に並べた 1 枚 (1 方向 `cell`
+    // ピクセル四方・ミップマップ付き・sRGB・端で止める) を GPU に作る。別のレンダラーで撮るので、このレンダラーの絵は変えない。
+    // UI のスレッドで (即時のコンテキストを使う)。できない: null と *error。
+    std::shared_ptr<const GpuTexture> BakeImpostor(const GpuMesh& mesh, std::span<const DrawMaterial> materials, int directions, uint32_t cell,
+                                                   std::string* error);
     // 空の HLSL 全体 (AssembleSky) から空のシェーダーを作る: デバイスとテキストごとに 1 回
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
@@ -335,12 +510,31 @@ public:
         size_t skinnedDraws = 0;     // 渡されたモデルのうち骨のあるメッシュのもの (休みの姿勢も)
         size_t bonesUploaded = 0;    // GPU に書いた骨の行列 (フレームの合計)
         size_t wrongBoneCounts = 0;  // MeshDraw::bones の数がメッシュの骨の数と違った (休みの姿勢で描いた)
+        size_t morphedDraws = 0;     // ブレンドシェイプを Compute Shader で足した描画
+        size_t computeSkinned = 0;   // 骨の行列を Compute Shader で掛けた描画 (段階 7)
+        size_t deformDispatches = 0; // 頂点を動かす Compute Shader を回した数 (メッシュごとに 1 回。約 419 万頂点ごとに 1 回増える)
+        size_t terrainDraws = 0;     // 塗り分けの見た目 (MeshDraw::terrain) で描いた描画 (絵のパス)
+        size_t weightBoxes = 0;      // GPU に書き直した重みの絵の四角 (GpuWeights::Write)
+        size_t bundles = 0;          // 描いた草の束 (カメラに映らない束は数えない)
+        size_t bundlePlants = 0;     // ... の草の数
+        size_t patches = 0;          // CDLOD で描いた地形 (PatchDraw)
+        size_t patchNodes = 0;       // ... の節の数
+        size_t heightBoxes = 0;      // GPU に書き直した高さの絵の四角 (GpuHeightField::Write)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
     // 持っている中身。Renderer3D.cpp。
     struct Shared;
     const Stats& LastStats() const { return stats_; }
+    // Compute Shader でブレンドシェイプを混ぜられる (機能レベル 11 以上)。できないときは形を動かさずに描く。
+    bool CanMorph() const { return morphCs_ != nullptr; }
+    // 骨のあるメッシュの頂点を、1 フレームに 1 回 Compute Shader で動かしてから描く (段階 7: 影の地図を何回描いても
+    // スキニングは 1 回)。false か Compute Shader が使えない: 頂点シェーダーで (描くたびに)。既定は true。
+    void SetComputeSkinning(bool on) { computeSkinning_ = on; }
+    bool ComputeSkinning() const { return computeSkinning_ && morphCs_ != nullptr; }
+    // 直前の Render の、RenderFrame::meshes ごとの画面の上の高さの割合 (カメラに映らなかった: 0)。遠い物の姿勢を
+    // 間引くのに使う (docs/ANIMATION.md 7-3: 口 mesh_pose の MeshPoser::Seen)。
+    std::span<const float> MeshScreenSizes() const { return screenSizes_; }
 
 private:
     struct Item {
@@ -360,6 +554,12 @@ private:
         uint32_t bones = kNoBones;   // 骨の行列 (bones_) の最初の行 (float4 単位)。kNoBones: 休みの姿勢
         std::span<const BoneMatrix> skin;  // ... そのスキンの行列 (見えるかの判定)
         uint64_t pose = 0;           // 姿勢の版 (hash に入る。0: 休みの姿勢)
+        int draw = -1;               // RenderFrame::meshes の何番目か (箱・地図の形: -1)
+        uint32_t deform = kNoBones;  // 動かした頂点 (deformed_) の最初の頂点 (DRAW.w)。kNoBones: メッシュの頂点のまま
+        uint32_t csBones = kNoBones; // ... Compute Shader で骨を掛けたとき、その骨の行列の行 (置き場所が作れないときに戻す)
+        float reach = 0;             // 形の差で広がる長さ (見えるかの判定)
+        const TerrainLook* terrain = nullptr;  // MeshDraw::terrain (あるとき firstMaterial はその見た目の数値: AddTerrain)
+        bool picture = true;                   // MeshDraw::picture (false: 影だけ)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -369,6 +569,7 @@ private:
         uint32_t slot;
         const DrawMaterial* material;  // その絵 (null: 無し - シャドウマップ、床)
         uint32_t instances = 1;        // スロット slot .. slot + instances - 1: 1 回のインスタンス描画
+        const TerrainLook* terrain = nullptr;  // 塗り分けの見た目 (TerrainPS で描く。material は使わない)
     };
 
     bool Resize(uint32_t width, uint32_t height);
@@ -377,10 +578,12 @@ private:
     bool UploadFrame(ID3D11DeviceContext* ctx);
     uint32_t AddThing(const Mat4& world, Color color, Color highlight);
     uint32_t AddMaterial(const DrawMaterial& m);
-    uint32_t AddDraw(uint32_t thing, uint32_t material, uint32_t bones = kNoBones);
+    // 塗り分けの見た目の数値 (kTerrainFloat4s: 見出し・繰り返しの大きさ・層ごとの材質)。同じ見た目はフレームに 1 回。
+    uint32_t AddTerrain(const TerrainLook& look);
+    uint32_t AddDraw(uint32_t thing, uint32_t material, uint32_t bones = kNoBones, uint32_t deform = kNoBones);
     // cmds_ に描画を足す - 直前の描画の次のインスタンスなら (同じメッシュ・部品・絵で、次の
     // スロット)、それに足す。mergeFloor_ より前の描画とはまとめない。
-    void Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material);
+    void Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material, const TerrainLook* terrain = nullptr);
     // 別々の絵の組ごとの番号 (0: 無し)。DrawKey::material 用。
     uint32_t PictureSet(const DrawMaterial* material);
     // ミップマップ・ストリーミング: ストリーミングされる各絵が、このフレームで見えるもの
@@ -418,9 +621,30 @@ private:
     std::unordered_map<std::array<const void*, 5>, uint32_t, PictureSetHash> pictureSets_;  // このフレームの分 (絵 4 つ、サンプラーの種類)
     std::vector<std::pair<size_t, const MeshPart*>> seeThrough_;  // 最後に、奥から手前の順に描く (item, part)
     std::vector<Vec3> centers_;
+    std::unordered_map<const TerrainLook*, uint32_t> terrainLooks_;  // このフレームの塗り分けの見た目 -> その数値の場所
+    struct BundleCmd {
+        const BundleDraw* draw;
+        uint32_t thing, firstMaterial;  // フレームの数値の場所 (物・部品ごとの材質の最初)
+    };
+    std::vector<BundleCmd> bundleCmds_;  // このフレームに描く草の束 (カメラに映るもの)
+    Ptr<ID3D11Buffer> bundleCb_;          // 草の束ごとの数 (b7: 物と材質の場所)
+    // CDLOD の地形 (RenderFrame::patches): 描く物ごとの物と見た目の場所・節の列の最初と数。節はフレームの全部を 1 つの列
+    // (patchNodes_: Buffer<float4>) に入れる。格子 (patchGrid_: 33 x 33 頂点。部品 0 = 32 x 32 マス、部品 1 = 16 x 16 マス)。
+    struct PatchCmd {
+        const PatchDraw* draw;
+        uint32_t thing, look;
+        uint32_t first, full, half;  // patchNodes_ の最初の節 (float4 2 つで 1 つ)・32 マスの節の数・16 マスの節の数
+    };
+    std::vector<PatchCmd> patchCmds_;
+    std::vector<PatchNode> patchNodeList_;
+    std::shared_ptr<const GpuMesh> patchGrid_;
+    Ptr<ID3D11Buffer> patchCb_, patchNodes_;  // 節ごとの数 (b8) と節の列
+    Ptr<ID3D11ShaderResourceView> patchNodesView_;
+    size_t patchNodesCapacity_ = 0;
     Stats stats_;
 
     UINT samples_ = 1;
+    bool msaa_ = true;  // MSAA を使う (RenderFrame::post の msaa。null: 使う)。使えない GPU では samples_ は 1 のまま
     uint32_t width_ = 0, height_ = 0;
     Ptr<ID3D11Texture2D> picture_;      // 返す絵 (リゾルブ済み)
     Ptr<ID3D11Texture2D> multisample_;  // samples_ > 1 のとき、これに描く
@@ -428,10 +652,40 @@ private:
     Ptr<ID3D11Texture2D> depthTex_;
     Ptr<ID3D11DepthStencilView> dsv_;
     Ptr<ID3D11ShaderResourceView> depthSrv_;  // シェーダー用の深度 (ExtraDrawContext::depth)。null: 無し
-    // 空の雲の地図 (SkyDraw::clouds) を送る絵 (R32G32_FLOAT。一辺 cloudSize_。大きさが変わったら作り直す)。
+    // 場面を描く HDR の絵 (R16G16B16A16_FLOAT、samples_)。仕上げ (post_) がそこから rtv_ (8 ビット) を作る。
+    Ptr<ID3D11Texture2D> hdr_;
+    Ptr<ID3D11RenderTargetView> hdrRtv_;
+    Ptr<ID3D11ShaderResourceView> hdrSrv_;
+    PostEffects post_;
+    bool postWarned_ = false;  // 仕上げができないことを 1 回だけ知らせた
+    AmbientOcclusion ao_;      // 仕上げの AO (すき間の影)
+    bool aoWarned_ = false;
+    // 空の雲の地図 (SkyDraw::clouds) を送る絵 (R32G32B32A32_FLOAT。一辺 cloudSize_。大きさが変わったら作り直す)。
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;
     uint32_t cloudSize_ = 0;
+    // ブレンドシェイプとスキニングの Compute Shader (段階 6・7): 形の重みの表・フレームの仕事の表 (描画ごとに 1 つ: 形の表の
+    // 範囲・骨の行列の行・置き場所の最初の頂点)・動かした頂点の置き場所 (フレームの全部の描画の分。頂点 1 つに float4 2 つ:
+    // (位置, 法線 x) (法線 y z, 0, 0))。どれも大きくなるときだけ作り直す。描くときは、まとめ描き (インスタンス) のまま
+    // 頂点シェーダーが DRAW.w の番号 + 頂点の番号で読む。
+    Ptr<ID3D11ComputeShader> morphCs_;
+    bool computeSkinning_ = true;
+    Ptr<ID3D11Buffer> morphActive_, morphCb_, deformJobs_, deformed_;
+    Ptr<ID3D11ShaderResourceView> morphActiveView_, deformJobsView_, deformedView_;
+    Ptr<ID3D11UnorderedAccessView> deformedUav_;
+    size_t morphActiveCapacity_ = 0, deformJobsCapacity_ = 0, deformedCapacity_ = 0;  // (float4 の数)
+    struct DeformJob {
+        const GpuMesh* mesh;
+        uint32_t activeFirst, activeCount;  // deformActive_ のどこからいくつ
+        uint32_t bones;                     // bones_ の行 (kNoBones: 骨は掛けない)
+        uint32_t out;                       // 置き場所の最初の頂点
+    };
+    std::vector<DeformJob> deformList_;
+    std::vector<std::array<uint32_t, 4>> deformActive_;  // 形ごと: 最初の頂点・数・差の場所・重み (asuint)
+    uint32_t deformedVertices_ = 0;
+    std::vector<float> screenSizes_;
+    bool ReserveDeform();                    // 置き場所と表を用意する (できない: false)
+    void Deform(ID3D11DeviceContext* ctx);  // deformList_ を GPU で (メッシュごとに 1 回の Dispatch)
 };
 
 }  // namespace rm::space3d

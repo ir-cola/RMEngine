@@ -155,4 +155,7 @@ RM_TEST(Skeleton_ClipFrames) {
     CHECK(ClipFrames(0.5f, 24.f) == 13);
     CHECK(ClipFrames(0.f, 30.f) == 1);
     CHECK(ClipFrames(2.f, 0.f) == 1);
+    // 極端に長いもの: 上限で切る (丸めの範囲の外へ出さない)。
+    CHECK(ClipFrames(3.0e38f, 3.0e38f) == 2147483647u);
+    CHECK(ClipFrames(1.0e12f, 30.f) == 2147483647u);
 }

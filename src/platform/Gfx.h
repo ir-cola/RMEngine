@@ -55,11 +55,14 @@ public:
     ID2D1Device* D2D() const { return d2dDevice_.Get(); }
     IDWriteFactory* DWrite() const { return dwrite_.Get(); }
     IWICImagingFactory* Wic() const { return wic_.Get(); }
+    // 描いている GPU の名前 (デバッグの窓・ログ用。ノート PC では高性能な GPU を選ぶ)。
+    const std::string& GpuName() const { return gpuName_; }
 
 private:
     bool CreateDevices();  // Direct3D、その DXGI ファクトリー、その上の Direct2D デバイス
 
     uint64_t generation_ = 0;
+    std::string gpuName_;
     bool markedLost_ = false;
     Microsoft::WRL::ComPtr<ID3D11Device> d3d_;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dContext_;

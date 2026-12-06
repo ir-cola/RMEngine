@@ -29,7 +29,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path(); }
+fs::path Repo() { return rmtest::RepoRoot(); }
 
 fs::path ExeFolder() {
     wchar_t buf[MAX_PATH];
@@ -350,15 +350,27 @@ RM_TEST(Process_HandsDownOnlyItsOwnPipe) {
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE readEnd = nullptr, writeEnd = nullptr;
     CHECK(CreatePipe(&readEnd, &writeEnd, &sa, 0));
-    std::thread child([] {
+    // 子は動き出したら印のファイルを書く: それを見てから閉じる。前は 500 ms 待つだけで、忙しい PC で子の起動が
+    // それより遅れると、閉じた後に子が作られて、不具合があっても必ず通った (2026-12-04)。
+    const fs::path mark = rmtest::TempPath(L"rm_test_pipe_child.txt");
+    std::error_code ec;
+    fs::remove(mark, ec);
+    std::thread child([&mark] {
         std::string error;
-        platform::RunProcess(L"cmd.exe /c ping -n 3 127.0.0.1", {}, {}, &error);  // 約 2 秒
+        // (cmd /c "...": 外側の引用符は cmd が外す。ping は約 2 秒)
+        platform::RunProcess(L"cmd.exe /c \"echo 1 > \"" + mark.wstring() + L"\" & ping -n 3 127.0.0.1\"", {}, {}, &error);
     });
-    Sleep(500);
+    bool started = false;
+    for (int k = 0; k < 200 && !started; ++k) {  // 10 秒まで
+        started = fs::exists(mark, ec);
+        if (!started) Sleep(50);
+    }
+    CHECK(started);
     CloseHandle(writeEnd);  // こちらの唯一の書き込み側: 子も持っていない限り、パイプは壊れる
     DWORD avail = 0;
     const BOOL peek = PeekNamedPipe(readEnd, nullptr, 0, nullptr, &avail, nullptr);
     CHECK(!peek && GetLastError() == ERROR_BROKEN_PIPE);
     child.join();
+    fs::remove(mark, ec);
     CloseHandle(readEnd);
 }

@@ -1,7 +1,9 @@
 #include "ui/Painter.h"
 
+#include <algorithm>
 #include <cstring>
 
+#include <d2d1_2.h>
 #include <d2d1effects.h>
 
 #include <cmath>
@@ -26,10 +28,24 @@ void Painter::Init(IDWriteFactory* dwrite, std::wstring fontFamily) {
     family_ = std::move(fontFamily);
     formats_.clear();
     ellipsis_.clear();
+    shaped_.Clear();
+    widths_.Clear();
+}
+
+size_t Painter::TextKeyHash::operator()(const TextKey& k) const {
+    size_t h = std::hash<std::wstring>{}(k.text);
+    auto mix = [&](uint32_t v) { h ^= v + 0x9e3779b9u + (h << 6) + (h >> 2); };
+    uint32_t w = 0, hh = 0;
+    std::memcpy(&w, &k.width, sizeof w);
+    std::memcpy(&hh, &k.height, sizeof hh);
+    mix(k.size), mix(k.flags), mix(w), mix(hh);
+    return h;
 }
 
 void Painter::DeviceChanged() {
     brush_.Reset();
+    dc1_.Reset();
+    shapes_.Clear();
     gradients_.clear();
     grains_.clear();
     brushOwner_ = nullptr;
@@ -39,25 +55,35 @@ void Painter::DeviceChanged() {
 
 void Painter::Begin(ID2D1DeviceContext* dc) {
     dc_ = dc;
-    clipDepth_ = 0;
-    if (brushOwner_ != dc) {
+    clips_.clear();
+    shaped_.NextFrame();
+    widths_.NextFrame();
+    // (ブラシを作れなかったフレームの次は、もう一度作ってみる)
+    if (brushOwner_ != dc || !brush_) {
         brush_.Reset();
         gradients_.clear();  // ブラシはデバイスコンテキストに属する
         grains_.clear();
         dc_->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush_);
         brushOwner_ = dc;
+        shapes_.Clear();  // (下ごしらえした形もデバイスのもの)
+        dc1_.Reset();
+        dc_->QueryInterface(IID_PPV_ARGS(&dc1_));  // (Windows 8.1 から。無ければ形を毎回作る)
     }
+    shapes_.NextFrame();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     dc_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
 }
 
 void Painter::End() {
-    while (clipDepth_ > 0) PopClip();
+    while (!clips_.empty()) PopClip();
     dc_ = nullptr;
 }
 
 ID2D1SolidColorBrush* Painter::Brush(Color c) {
+    // ブラシを作れなかった (デバイスを失った直後・メモリ不足): 呼ぶ側は何も描かない。
+    // 2026-12-04: ここで null を踏んで落ちていた。
+    if (!brush_) return nullptr;
     brush_->SetColor(ToD2D(c));
     return brush_.Get();
 }
@@ -66,31 +92,46 @@ void Painter::Clear(Color c) { dc_->Clear(ToD2D(c)); }
 
 void Painter::FillRect(const Rect& r, Color c) {
     if (r.w <= 0 || r.h <= 0) return;
-    dc_->FillRectangle(ToD2D(r), Brush(c));
+    if (ID2D1Brush* b = Brush(c)) dc_->FillRectangle(ToD2D(r), b);
 }
 
 void Painter::FillRoundRect(const Rect& r, float radius, Color c) {
     if (r.w <= 0 || r.h <= 0) return;
-    dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(r), radius, radius), Brush(c));
+    if (ID2D1Brush* b = Brush(c)) dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(r), radius, radius), b);
 }
 
 void Painter::StrokeRect(const Rect& r, Color c, float width) {
     const float h = width * 0.5f;
-    dc_->DrawRectangle(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), Brush(c), width);
+    if (ID2D1Brush* b = Brush(c)) dc_->DrawRectangle(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), b, width);
 }
 
 void Painter::StrokeRoundRect(const Rect& r, float radius, Color c, float width) {
     const float h = width * 0.5f;
-    dc_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), radius, radius),
-                              Brush(c), width);
+    ID2D1Brush* b = Brush(c);
+    if (!b) return;
+    dc_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.x + h, r.y + h, r.Right() - h, r.Bottom() - h), radius, radius), b, width);
 }
 
 void Painter::Line(float x1, float y1, float x2, float y2, Color c, float width) {
-    dc_->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), Brush(c), width);
+    if (ID2D1Brush* b = Brush(c)) dc_->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), b, width);
+}
+
+void Painter::Polyline(std::span<const Vec2> points, Color c, float width) {
+    if (points.size() < 2 || !dc_) return;
+    ComPtr<ID2D1Factory> factory;
+    dc_->GetFactory(&factory);
+    ComPtr<ID2D1PathGeometry> geo;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) return;
+    sink->BeginFigure(D2D1::Point2F(points[0].x, points[0].y), D2D1_FIGURE_BEGIN_HOLLOW);
+    for (size_t i = 1; i < points.size(); ++i) sink->AddLine(D2D1::Point2F(points[i].x, points[i].y));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    if (FAILED(sink->Close())) return;
+    if (ID2D1Brush* b = Brush(c)) dc_->DrawGeometry(geo.Get(), b, width);
 }
 
 void Painter::FillCircle(float cx, float cy, float radius, Color c) {
-    dc_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), Brush(c));
+    if (ID2D1Brush* b = Brush(c)) dc_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), b);
 }
 
 ID2D1LinearGradientBrush* Painter::Gradient(Color top, Color bottom, float y0, float y1) {
@@ -162,6 +203,7 @@ ComPtr<ID2D1PathGeometry> Painter::RoundRectPath(const Rect& r, Corners k) {
 
 void Painter::FillRoundRectGradient(const Rect& r, Corners radii, Color top, Color bottom) {
     if (r.w <= 0 || r.h <= 0) return;
+    if (CornersShape(r, radii, 0.f, top, bottom)) return;
     auto path = RoundRectPath(r, radii);
     ID2D1Brush* b = Gradient(top, bottom, r.y, r.Bottom());
     if (path && b) dc_->FillGeometry(path.Get(), b);
@@ -173,9 +215,55 @@ void Painter::StrokeRoundRectGradient(const Rect& r, Corners radii, Color top, C
     const Rect in{r.x + h, r.y + h, r.w - width, r.h - width};
     if (in.w <= 0 || in.h <= 0) return;
     auto shrink = [&](float k) { return std::fmax(0.f, k - h); };
-    auto path = RoundRectPath(in, {shrink(radii.tl), shrink(radii.tr), shrink(radii.br), shrink(radii.bl)});
+    const Corners k{shrink(radii.tl), shrink(radii.tr), shrink(radii.br), shrink(radii.bl)};
+    if (CornersShape(r, k, width, top, bottom)) return;
+    auto path = RoundRectPath(in, k);
     ID2D1Brush* b = Gradient(top, bottom, r.y, r.Bottom());
     if (path && b) dc_->DrawGeometry(path.Get(), b, width);
+}
+
+size_t Painter::ShapeKeyHash::operator()(const ShapeKey& k) const {
+    size_t h = 1469598103934665603ull;
+    for (const float v : {k.w, k.h, k.tl, k.tr, k.br, k.bl, k.stroke, k.dpi}) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof bits);
+        h = (h ^ bits) * 1099511628211ull;
+    }
+    return h;
+}
+
+// 角ごとの半径の四角 (塗り: stroke = 0 / 線: その幅。線は四角の内側) を、形と大きさごとに 1 回だけ三角形に
+// 分けておき (Geometry Realization)、置く所へずらして描く (2026-12-03: パネルの枠とタブを毎フレーム分け直していた)。
+// 形を分ける細かさは画面の DPI で決まる。ずらすだけなら細かさは変わらないが、拡大・回転の中では使わない
+// (false: 呼んだ側がこれまでどおりに描く)。
+bool Painter::CornersShape(const Rect& r, Corners k, float stroke, Color top, Color bottom) {
+    if (!dc1_) return false;
+    D2D1_MATRIX_3X2_F old;
+    dc_->GetTransform(&old);
+    if (old._11 != 1.f || old._22 != 1.f || old._12 != 0.f || old._21 != 0.f) return false;
+    float dpiX = 96, dpiY = 96;
+    dc_->GetDpi(&dpiX, &dpiY);
+    ShapeKey key{r.w, r.h, k.tl, k.tr, k.br, k.bl, stroke, dpiX};
+    ID2D1GeometryRealization* shape = nullptr;
+    if (ComPtr<ID2D1GeometryRealization>* found = shapes_.Find(key)) {
+        shape = found->Get();
+    } else {
+        const float h = stroke * 0.5f;
+        auto path = RoundRectPath({h, h, r.w - stroke, r.h - stroke}, k);
+        if (!path) return false;
+        const float tolerance = D2D1::ComputeFlatteningTolerance(D2D1::Matrix3x2F::Identity(), dpiX, dpiY);
+        ComPtr<ID2D1GeometryRealization> made;
+        const HRESULT hr = stroke > 0 ? dc1_->CreateStrokedGeometryRealization(path.Get(), tolerance, stroke, nullptr, &made)
+                                      : dc1_->CreateFilledGeometryRealization(path.Get(), tolerance, &made);
+        if (FAILED(hr) || !made) return false;
+        shape = shapes_.Put(std::move(key), std::move(made)).Get();
+    }
+    ID2D1Brush* b = Gradient(top, bottom, 0.f, r.h);  // (ブラシもずらした座標で: 四角の上端が 0)
+    if (!b) return false;
+    dc_->SetTransform(D2D1::Matrix3x2F::Translation(r.x, r.y) * old);
+    dc1_->DrawGeometryRealization(shape, b);
+    dc_->SetTransform(old);
+    return true;
 }
 
 void Painter::FillGrain(const Rect& r, float radius, const GrainLook& look) {
@@ -214,12 +302,22 @@ void Painter::FillGrain(const Rect& r, float radius, const GrainLook& look) {
 }
 
 void Painter::FillPath(const Path& path, Color c) {
-    if (path.steps.empty()) return;
+    const ComPtr<ID2D1PathGeometry> geo = PathShape(path);
+    FillShape(geo.Get(), c);
+}
+
+void Painter::FillShape(ID2D1Geometry* shape, Color c) {
+    if (!shape) return;
+    if (ID2D1Brush* b = Brush(c)) dc_->FillGeometry(shape, b);
+}
+
+ComPtr<ID2D1PathGeometry> Painter::PathShape(const Path& path) {
+    if (path.steps.empty() || !dc_) return nullptr;
     ComPtr<ID2D1Factory> factory;
     dc_->GetFactory(&factory);
     ComPtr<ID2D1PathGeometry> geo;
     ComPtr<ID2D1GeometrySink> sink;
-    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) return;
+    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) return nullptr;
     // 重なる図形は 1 つの形につながる (同じ向きに回っているとき)。穴は決してあけない。
     sink->SetFillMode(D2D1_FILL_MODE_WINDING);
     auto pt = [](Vec2 v) { return D2D1::Point2F(v.x, v.y); };
@@ -240,8 +338,8 @@ void Painter::FillPath(const Path& path, Color c) {
         }
     }
     if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    if (FAILED(sink->Close())) return;
-    if (ID2D1Brush* b = Brush(c)) dc_->FillGeometry(geo.Get(), b);
+    if (FAILED(sink->Close())) return nullptr;
+    return geo;
 }
 
 void Painter::Shadow(const Rect& r, float radius, Color c, float size) {
@@ -281,10 +379,13 @@ ComPtr<IDWriteTextLayout> Painter::Layout(std::wstring_view text, float size, bo
     return layout;
 }
 
-void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
-    if (text.empty() || r.w <= 0 || r.h <= 0) return;
+IDWriteTextLayout* Painter::ShapedText(std::wstring_view text, const TextStyle& st, float width, float height) {
+    TextKey key{std::wstring(text), FormatKey(st.size, st.bold),
+                static_cast<uint32_t>(st.h) | static_cast<uint32_t>(st.v) << 4 | (st.wrap ? 1u << 8 : 0u) | (st.ellipsis ? 1u << 9 : 0u), width, height};
+    if (ComPtr<IDWriteTextLayout>* found = shaped_.Find(key)) return found->Get();
     IDWriteTextFormat* fmt = Format(st.size, st.bold);
-    if (!fmt) return;
+    if (!fmt) return nullptr;
+    // (並べ方は作るときの書式から写される: 書式は太さと大きさごとに 1 つなので、毎回ここで決め直す)
     fmt->SetWordWrapping(st.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
     fmt->SetTextAlignment(st.h == HAlign::Left     ? DWRITE_TEXT_ALIGNMENT_LEADING
                           : st.h == HAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
@@ -299,8 +400,17 @@ void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
         DWRITE_TRIMMING none{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
         fmt->SetTrimming(&none, nullptr);
     }
-    dc_->DrawText(text.data(), static_cast<UINT32>(text.size()), fmt, ToD2D(r), Brush(st.color),
-                  D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dwrite_->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), fmt, width, height, &layout))) return nullptr;
+    return shaped_.Put(std::move(key), std::move(layout)).Get();
+}
+
+void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
+    if (text.empty() || r.w <= 0 || r.h <= 0) return;
+    // (DrawText と同じ: 四角の大きさで並べて、四角で切り取る。並べ方は覚えておく)
+    if (IDWriteTextLayout* layout = ShapedText(text, st, r.w, r.h)) {
+        if (ID2D1Brush* b = Brush(st.color)) dc_->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
 }
 
 ComPtr<IDWriteTextLayout> Painter::RichLayout(std::wstring_view text, float size, float width, std::span<const TextRun> runs,
@@ -338,7 +448,7 @@ float Painter::RichText(const Rect& r, std::wstring_view text, float size, Color
     if (!layout) return 0.f;
     DWRITE_TEXT_METRICS m{};
     layout->GetMetrics(&m);
-    if (draw) dc_->DrawTextLayout({r.x, r.y}, layout.Get(), Brush(color), D2D1_DRAW_TEXT_OPTIONS_NONE);
+    if (ID2D1Brush* b = draw ? Brush(color) : nullptr) dc_->DrawTextLayout({r.x, r.y}, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
     return m.height;
 }
 
@@ -354,11 +464,13 @@ std::optional<size_t> Painter::RichHitTest(const Rect& r, std::wstring_view text
 
 float Painter::TextWidth(std::wstring_view text, float size, bool bold) {
     if (text.empty()) return 0.f;
+    TextKey key{std::wstring(text), FormatKey(size, bold)};
+    if (const float* found = widths_.Find(key)) return *found;
     auto layout = Layout(text, size, bold);
     if (!layout) return 0.f;
     DWRITE_TEXT_METRICS m{};
     layout->GetMetrics(&m);
-    return m.widthIncludingTrailingWhitespace;
+    return widths_.Put(std::move(key), m.widthIncludingTrailingWhitespace);
 }
 
 float Painter::TextHeight(std::wstring_view text, float size, float width, bool bold) {
@@ -399,6 +511,20 @@ void Painter::Image(ID2D1Bitmap* bmp, const Rect& dst, float opacity) {
     dc_->DrawBitmap(bmp, ToD2D(dst), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
 }
 
+void Painter::ImageCrisp(ID2D1Bitmap* bmp, const Rect& dst, float opacity) {
+    if (!bmp) return;
+    dc_->DrawBitmap(bmp, ToD2D(dst), opacity, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nullptr, nullptr);
+}
+
+void Painter::ImagePart(ID2D1Bitmap* bmp, const Rect& dst, const Rect& source, bool crisp, float opacity) {
+    if (!bmp) return;
+    const D2D1_SIZE_F dip = bmp->GetSize();
+    const D2D1_SIZE_U px = bmp->GetPixelSize();
+    const float kx = px.width > 0 ? dip.width / static_cast<float>(px.width) : 1.f, ky = px.height > 0 ? dip.height / static_cast<float>(px.height) : 1.f;
+    const D2D1_RECT_F src = D2D1::RectF(source.x * kx, source.y * ky, (source.x + source.w) * kx, (source.y + source.h) * ky);
+    dc_->DrawBitmap(bmp, ToD2D(dst), opacity, crisp ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &src, nullptr);
+}
+
 void Painter::ImageTinted(ID2D1Bitmap* bmp, const Rect& dst, Color c) {
     if (!bmp || dst.w <= 0 || dst.h <= 0) return;
     if (tintOwner_ != dc_) {
@@ -436,13 +562,57 @@ void Painter::ImageTinted(ID2D1Bitmap* bmp, const Rect& dst, Color c) {
 
 void Painter::PushClip(const Rect& r) {
     dc_->PushAxisAlignedClip(ToD2D(r), D2D1_ANTIALIAS_MODE_ALIASED);
-    ++clipDepth_;
+    clips_.push_back(false);
+}
+
+void Painter::PushClipExcept(const Rect& r, std::span<const Rect> holes) {
+    // 穴が無い: ふつうの四角の切り取り (速い)。
+    const auto inside = [&](const Rect& h) { return h.x < r.x + r.w && h.x + h.w > r.x && h.y < r.y + r.h && h.y + h.h > r.y; };
+    if (std::none_of(holes.begin(), holes.end(), inside)) {
+        PushClip(r);
+        return;
+    }
+    // 外の四角と穴の四角を 1 つの形にし、交互の塗り (ALTERNATE) で穴をあけて、それをマスクにしたレイヤー。
+    ComPtr<ID2D1Factory> factory;
+    dc_->GetFactory(&factory);
+    ComPtr<ID2D1PathGeometry> geo;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(&geo)) || FAILED(geo->Open(&sink))) {
+        PushClip(r);
+        return;
+    }
+    sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+    auto box = [&](float x0, float y0, float x1, float y1) {
+        sink->BeginFigure(D2D1::Point2F(x0, y0), D2D1_FIGURE_BEGIN_FILLED);
+        const D2D1_POINT_2F pts[3] = {D2D1::Point2F(x1, y0), D2D1::Point2F(x1, y1), D2D1::Point2F(x0, y1)};
+        sink->AddLines(pts, 3);
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    };
+    box(r.x, r.y, r.x + r.w, r.y + r.h);
+    for (const Rect& h : holes) {
+        if (!inside(h)) continue;
+        box(std::max(h.x, r.x), std::max(h.y, r.y), std::min(h.x + h.w, r.x + r.w), std::min(h.y + h.h, r.y + r.h));
+    }
+    if (FAILED(sink->Close())) {
+        PushClip(r);
+        return;
+    }
+    // 窓の面はアルファを持たない (D2D1_ALPHA_MODE_IGNORE) ので、レイヤーは今の絵から始める (INITIALIZE_FROM_BACKGROUND)。
+    // 付けないとレイヤーは透明な黒から始まり、半透明の物が黒くなった (2026-11-26: 夏の夜の海が真っ黒)。
+    dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), geo.Get(), D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), 1.f, nullptr,
+                                          D2D1_LAYER_OPTIONS1_INITIALIZE_FROM_BACKGROUND | D2D1_LAYER_OPTIONS1_IGNORE_ALPHA),
+                   nullptr);
+    clips_.push_back(true);
 }
 
 void Painter::PopClip() {
-    if (clipDepth_ <= 0) return;
-    dc_->PopAxisAlignedClip();
-    --clipDepth_;
+    if (clips_.empty()) return;
+    if (clips_.back()) {
+        dc_->PopLayer();
+    } else {
+        dc_->PopAxisAlignedClip();
+    }
+    clips_.pop_back();
 }
 
 }  // namespace rm::ui

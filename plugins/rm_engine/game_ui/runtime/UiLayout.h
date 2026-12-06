@@ -140,7 +140,8 @@ UiTree OnlyCanvas(const UiTree& tree, int canvas);
 bool Hits(const UiNode& n, Vec2 screenPoint);
 // 点がそのノードを切り取るスクロールの枠 (上の全部) の中にある (外にはみ出した物は見えないので触れない)。
 bool InsideClips(const UiTree& tree, const UiNode& n, Vec2 screenPoint);
-// 点の下の一番内側のスクロールのノード (tree.nodes の番号。-1: なし)。
+// 点の下の一番内側のスクロールのノード (tree.nodes の番号。-1: なし)。TopAt のものか、その上の
+// スクロールだけ (手前の窓に隠れたスクロールは受けない)。
 int ScrollAt(const UiTree& tree, Vec2 screenPoint);
 // ノード `item` の箱を、スクロールのノード `scroll` の中身の単位 (動かす前) にした箱 (回したものは囲む箱)。
 UiBox BoxInScroll(const UiTree& tree, int scroll, const UiNode& item);

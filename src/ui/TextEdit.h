@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace rm::ui {
 
@@ -35,7 +36,22 @@ public:
     bool Backspace(bool word);
     bool Delete(bool word);
 
+    // このフィールドの中の元に戻す / やり直す (Ctrl+Z / Ctrl+Y)。続けて打った文字は 1 回で戻る。
+    // SetText (フォーカスし直す) で空になる。戻した・やり直したら true。
+    bool Undo();
+    bool Redo();
+
 private:
+    struct State {
+        std::wstring text;
+        size_t caret = 0, anchor = 0;
+    };
+    enum class Kind { None, Type, Erase, Other };
+    template <class Fn>
+    bool Edit(Kind kind, Fn&& fn);
+    bool InsertRaw(std::wstring_view s);
+    bool BackspaceRaw(bool word);
+    bool DeleteRaw(bool word);
     bool DeleteSelection();
     size_t PrevChar(size_t i) const;
     size_t NextChar(size_t i) const;
@@ -47,6 +63,8 @@ private:
     size_t caret_ = 0;
     size_t anchor_ = 0;
     size_t maxLength_ = 1024;
+    std::vector<State> undo_, redo_;
+    Kind last_ = Kind::None;  // 前の編集の種類 (同じ種類が続くと 1 つの戻る所にまとめる)
 };
 
 }  // namespace rm::ui

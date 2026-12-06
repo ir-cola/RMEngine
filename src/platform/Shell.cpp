@@ -20,6 +20,9 @@ namespace rm::platform {
 
 namespace {
 
+// シェルに渡す形: 区切りを '\' にそろえる ('/' が混ざると SHCreateItemFromParsingName などが失敗する)。
+std::filesystem::path ShellPath(const std::filesystem::path& p) { return p.lexically_normal().make_preferred(); }
+
 std::optional<std::wstring> ShowOpenDialog(HWND owner, FILEOPENDIALOGOPTIONS extra, std::wstring_view title,
                                            std::wstring_view initialFolder, const COMDLG_FILTERSPEC* filter) {
     ComPtr<IFileOpenDialog> dlg;
@@ -32,7 +35,7 @@ std::optional<std::wstring> ShowOpenDialog(HWND owner, FILEOPENDIALOGOPTIONS ext
     if (filter) dlg->SetFileTypes(1, filter);
     // (まだ無いフォルダ - 書き出し先 - は、その上の一番近いフォルダを開く: 別のプロジェクトで
     // ダイアログが覚えているフォルダは決して開かない)
-    if (const std::filesystem::path start = ExistingFolderAtOrAbove(std::filesystem::path(initialFolder)); !start.empty()) {
+    if (const std::filesystem::path start = ShellPath(ExistingFolderAtOrAbove(std::filesystem::path(initialFolder))); !start.empty()) {
         ComPtr<IShellItem> folder;
         if (SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
             dlg->SetFolder(folder.Get());
@@ -75,14 +78,14 @@ std::optional<std::wstring> PickOpenFile(HWND owner, std::wstring_view title, st
 }
 
 void ShowInExplorer(const std::filesystem::path& path) {
-    PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(path.c_str());
+    PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(ShellPath(path).c_str());
     if (!pidl) return;
     SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
     ILFree(pidl);
 }
 
 void OpenFolder(const std::filesystem::path& folder) {
-    ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ShellExecuteW(nullptr, L"open", ShellPath(folder).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 bool OpenWebPage(std::wstring_view url) {
@@ -91,7 +94,8 @@ bool OpenWebPage(std::wstring_view url) {
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
-bool OpenFileOutside(const std::filesystem::path& file) {
+bool OpenFileOutside(const std::filesystem::path& given) {
+    const std::filesystem::path file = ShellPath(given);
     auto r = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", file.c_str(), nullptr, file.parent_path().c_str(), SW_SHOWNORMAL));
     if (r <= 32) r = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"openas", file.c_str(), nullptr, file.parent_path().c_str(), SW_SHOWNORMAL));
     return r > 32;
@@ -166,7 +170,7 @@ bool MoveToRecycleBin(std::span<const std::filesystem::path> paths, std::string*
     }
     for (const auto& p : paths) {
         ComPtr<IShellItem> item;
-        if (FAILED(SHCreateItemFromParsingName(p.c_str(), nullptr, IID_PPV_ARGS(&item))) || FAILED(op->DeleteItem(item.Get(), nullptr))) {
+        if (FAILED(SHCreateItemFromParsingName(ShellPath(p).c_str(), nullptr, IID_PPV_ARGS(&item))) || FAILED(op->DeleteItem(item.Get(), nullptr))) {
             op->Unadvise(cookie);
             if (error) *error = "消す物を指せませんでした: " + WideToUtf8(p.native());
             return false;
@@ -324,7 +328,13 @@ std::optional<std::string> ReadFileBytes(const std::filesystem::path& path, std:
         return std::nullopt;
     }
     LARGE_INTEGER size{};
-    GetFileSizeEx(f, &size);
+    if (!GetFileSizeEx(f, &size)) {
+        // (大きさが分からない: 0 バイトの「読めた」にしない)
+        const DWORD sizeErr = GetLastError();
+        CloseHandle(f);
+        if (error) *error = ErrorText(sizeErr);
+        return std::nullopt;
+    }
     if (static_cast<uint64_t>(size.QuadPart) > kMaxFileBytes) {
         CloseHandle(f);
         if (error) *error = std::format("ファイルが大きすぎます ({} MB / 読める上限 {} MB)", size.QuadPart >> 20, kMaxFileBytes >> 20);
@@ -335,8 +345,13 @@ std::optional<std::string> ReadFileBytes(const std::filesystem::path& path, std:
     const BOOL ok = data.empty() || ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr);
     const DWORD err = GetLastError();
     CloseHandle(f);
-    if (!ok || read != data.size()) {
+    if (!ok) {
         if (error) *error = ErrorText(err);
+        return std::nullopt;
+    }
+    if (read != data.size()) {
+        // (ReadFile は成功している: GetLastError の文は「正しく終了しました」になってしまう)
+        if (error) *error = std::format("途中までしか読めませんでした ({} / {} バイト。ほかのプログラムが書いている途中かもしれません)", read, data.size());
         return std::nullopt;
     }
     return data;

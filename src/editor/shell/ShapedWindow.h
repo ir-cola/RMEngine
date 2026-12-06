@@ -25,6 +25,7 @@ public:
 
 protected:
     void OnFrame(ui::Context& c, float width, float height) override;
+    ProfileRole Profiled() const override { return ProfileRole::Hidden; }  // (プロファイラを見せる窓は計らない)
     void OnCloseRequested() override { Close(); }
     void OnTimer(UINT_PTR id) override;
     bool OnWindowMessage(UINT msg, WPARAM wp, LPARAM lp, LRESULT& result) override;

@@ -4,6 +4,7 @@
 
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/space2d/runtime/Transform2D.h"
 
 namespace rm::game_x_2d {
 
@@ -14,5 +15,7 @@ void KeepWorld2D(game_production::Scene& scene, int entity, int newParent);
 // エンティティが画面のどこにいるか (親の Transform 2D も含める。z = 0、画面の奥向き):
 // 2D の空間の ゲーム制作 の PlaceInfo (2D のゲームの音はそこから聞こえる)。
 bool Pose2D(const game_production::Scene& scene, int entity, game_production::Pose& out);
+// エンティティのワールド行列 (親の Transform 2D をたどる)。
+space2d::Mat3 WorldMatrix2D(game_production::Scene& scene, int entity);
 
 }  // namespace rm::game_x_2d

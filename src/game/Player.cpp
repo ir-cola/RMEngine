@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/FrameStep.h"
 #include "core/pak/Pak.h"
 #include "platform/Crypto.h"
 #include "platform/Shell.h"
@@ -48,6 +49,21 @@ std::wstring ReadIme(HIMC imc, DWORD type) {
     std::wstring s(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
     ImmGetCompositionStringW(imc, type, s.data(), static_cast<DWORD>(bytes));
     return s;
+}
+
+// vsync なしのフレームの待ち: 高精度の待ちタイマー (Windows 10 1803 以降) で `until` まで待つ。無ければ sleep_until
+// (こちらは OS の刻み (約 15.6 ms) に丸められ、目標 144 fps が 64 fps になったりした - 2026-12-04)。
+void WaitUntil(std::chrono::steady_clock::time_point until) {
+    static const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(until - std::chrono::steady_clock::now()).count();
+    if (left <= 0) return;
+    LARGE_INTEGER due;
+    due.QuadPart = -(left / 100);  // (負: 今からの長さ。100 ns 単位)
+    if (timer && due.QuadPart < 0 && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(timer, INFINITE);
+        return;
+    }
+    std::this_thread::sleep_until(until);
 }
 
 // exe の隣の game.log (そのフォルダに書けるとき。Program Files の下では書けない)。
@@ -105,6 +121,8 @@ public:
 
         auto last = std::chrono::steady_clock::now();
         int frames = 0;
+        double smokeTime = 0;  // --smoke: 進めたゲームの時間 (秒)
+        constexpr double kSmokeSeconds = 0.1;
         while (!quit_) {
             MSG msg;
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -122,10 +140,11 @@ public:
             }
             const auto now = std::chrono::steady_clock::now();
             // 最大でも 4 分の 1 秒まで (エディターの Play と同じ): 長くかかったフレーム (ウィンドウを
-            // ドラッグした、PC が忙しい) があっても、ものが飛ばない。
-            const double dt = std::min(std::chrono::duration<double>(now - last).count(), 0.25);
+            // ドラッグした、PC が忙しい) があっても、ものが飛ばない。ブレークポイントで止まった後は 1 コマ分。
+            const double dt = PlayStep(std::chrono::duration<double>(now - last).count(), IsDebuggerPresent() != FALSE, display_.targetFps);
             last = now;
             game_->Update(dt);
+            smokeTime += dt;
             if (!DrawFrame()) {
                 if (!Recover()) return Fail("描けませんでした (GPU が失われ、作り直せませんでした)");
                 continue;
@@ -133,12 +152,18 @@ public:
             // vsync なし: 1 秒に目標のフレーム数を超えない。
             if (!display_.vsync && display_.targetFps > 0) {
                 const auto next = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / display_.targetFps));
-                std::this_thread::sleep_until(next);
+                WaitUntil(next);
             }
-            if (smoke_ && ++frames >= 5) break;
+            // --smoke: 5 フレーム描き、ゲームの時間も 0.1 秒は進める (速い PC だと 5 フレームが 20 ms ほどで終わり、
+            // 物理の固定の刻みが 1 度も来ないことがあった: 2026-11-28 check_export の game_tilemap)。
+            if (smoke_ && ++frames >= 5 && smokeTime >= kSmokeSeconds) break;
         }
         game_->Stop();
-        log::Info("ゲームを終わりました{}", smoke_ ? " (--smoke: 5 フレーム描けました)" : "");
+        if (smoke_) {
+            log::Info("ゲームを終わりました (--smoke: {} フレーム描けました)", frames);
+        } else {
+            log::Info("ゲームを終わりました");
+        }
         window_.Destroy();
         return 0;
     }

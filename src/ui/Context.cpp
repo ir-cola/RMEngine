@@ -24,6 +24,7 @@ void Context::BeginFrame(Painter* painter, const Input* input, Rect viewport, do
     textInputThisFrame_ = false;
     redraw_ = false;
     animate_ = false;
+    frameAfter_ = 0;
     lockMouse_ = false;
     cursor_ = Cursor::Arrow;
 }
@@ -37,6 +38,10 @@ void Context::EndFrame() {
         redraw_ = true;
     }
     wantsText_ = focused_ != 0 && textInputThisFrame_;
+    if (wantsText_ != countedTyping_) {
+        typing_.fetch_add(wantsText_ ? 1 : -1, std::memory_order_relaxed);
+        countedTyping_ = wantsText_;
+    }
     clips_.clear();
     in_ = nullptr;
     painter_ = nullptr;

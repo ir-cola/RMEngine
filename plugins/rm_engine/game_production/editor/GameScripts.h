@@ -16,6 +16,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include <filesystem>
+#include <thread>
 #include <memory>
 #include <optional>
 #include <string>
@@ -43,6 +44,13 @@ public:
     const ScriptBuildOutcome& LastBuild() const { return last_; }
     // Scripts.sln を開く (Visual Studio)。このフレームの後で。
     void OpenVisualStudio();
+    // Visual Studio のデバッガーをつなぐ (つながっていれば外す)。ワーカーで (VsDebugger.h)。
+    // つながっている間、スクリプトは最適化なしで作る (Poll が見て作り直す)。
+    void ToggleDebugger();
+    bool DebuggerAttached() const;
+    bool DebuggerBusy() const { return debuggerBusy_; }
+    // 今使っているのは、最適化なしで作ったスクリプト (Debug のエンジンはいつも)。
+    bool Debuggable() const { return builtDebuggable_ || kEngineDebug; }
     // ゲームの設定の グローバル変数 (RmGlobals.h はそこから書く: Global::<name>)。Open の前と
     // 毎フレーム設定する: 名前や型が変わるとヘッダーをもう一度書いてビルドする - 一覧が 1 秒
     // じっとしてから (名前を打つのは 1 回のビルド)。
@@ -61,7 +69,7 @@ public:
 
     const ScriptModule& Module() const { return *module_; }
     ScriptWorld& World() { return world_; }
-    // Play が始まる: 前の Play からエディターで打ったものはゲームでは押されたことにしない。今
+    // Play が始まる (一時停止からの再開も): 前の Play からエディターで打ったものはゲームでは押されたことにしない。今
     // 押されているキー (Ctrl+P) は押された扱いではなく、押し続けている扱いにする (最初のフレームで)。
     void StartInput();
     // すべてのパッドの振動が止まる (■)。
@@ -77,6 +85,7 @@ private:
     editor::SoftwareHost& host_;
     std::unique_ptr<ScriptModule> module_;
     InputReader input_;
+    std::array<uint8_t, 256> heldFromTyping_{};  // 欄に打っている間に押されたキー (離すまでゲームに渡さない)
 public:
     // 今マウスがゲームビューの上にあるか (ゲームはそのときだけマウスのボタンを受け取る)。
     std::function<bool()> mouseInGame;
@@ -92,6 +101,9 @@ private:
     bool again_ = false;
     bool rebuildNext_ = false;  // 動いているビルドの次のビルドは、オブジェクトをすべて作り直す
     ScriptBuildOutcome last_;
+    bool wantDebuggable_ = false;   // デバッガーがつながっている (Poll が見る)
+    bool builtDebuggable_ = false;  // 最後に成功したビルドの作り方
+    bool debuggerBusy_ = false;
     bool toldNoVs_ = false;
     std::optional<std::filesystem::path> ready_;
     long long seenSources_ = -1;
@@ -101,6 +113,10 @@ private:
     platform::FolderWatch watch_;  // Assets/Scripts、ファイル名と中身 (wake_ の後: それを呼ぶ)
     bool watching_ = false;
     double lastAliveCheck_ = 0;
+    editor::Worker debuggerWorker_;  // (止まるのを待ってから、ほかが消える)
+    // デバッガーがつながった / 外れたのを、エディターが何も描いていない間も知る (1 秒ごとに見て、変わったら
+    // 描き直しを頼む: Poll が作り直す)。Visual Studio の側からつないだときのため。最後のメンバー。
+    std::jthread debuggerWatch_;
 };
 
 }  // namespace rm::game_production

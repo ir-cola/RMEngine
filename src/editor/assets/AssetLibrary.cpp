@@ -42,7 +42,15 @@ const wchar_t* NameProblem(const std::string& name) {
     return nullptr;
 }
 
+// ファイルの隣の「<ファイル>~」フォルダー (アセットの一覧に出ない。そのファイルの一部: 地形の区画のファイル)。
+fs::path PartsOf(const fs::path& file) {
+    fs::path p = file;
+    p += L"~";
+    return p;
+}
+
 // `from` を `to` に、その .meta と一緒に改名し (id は引き継ぐ)、新しい名前を .meta に記録する。
+// 隣の「<ファイル>~」フォルダーもついて行く (ついて行けなければ、そう書き残す: ファイルは動いている)。
 // その .meta が行く場所にもう .meta があるときは断る (上書きされるか、動かしたファイルの
 // ものと見なされてしまう)。.meta がついて行けないときはファイルを元に戻し、2 つが離れない
 // ようにする。それさえ失敗したらそう伝える。何が悪かったかを (使っている言語で) 返す。空 = 済んだ。
@@ -71,6 +79,12 @@ std::wstring MoveWithMeta(const fs::path& from, const fs::path& to, const std::w
             }
             return Problem(TrKey(L"「{}」の .meta を動かせなかったので、動かしていません: {}"), name, Why(metaEc));
         }
+    }
+    if (const fs::path parts = PartsOf(from); !fs::equivalent(parts, PartsOf(to), ec) && fs::is_directory(parts, ec)) {
+        std::error_code partsEc;
+        fs::rename(parts, PartsOf(to), partsEc);
+        if (partsEc) log::Error("「{}」の隣のフォルダー {} を動かせませんでした (エクスプローラーで {} へ動かしてください): {}", WideToUtf8(name), PathToUtf8(parts),
+                                PathToUtf8(PartsOf(to)), partsEc.message());
     }
     asset::RecordName(to);  // (そのコピーにはない名前)
     return {};
@@ -144,7 +158,11 @@ void AssetLibrary::Refresh() {
         asset::Plan plan = asset::Look(root, previous, &box->cache, stop, &stopped, &problem);
         if (!problem.empty()) {
             // フォルダー全体ではない: id はそのまま (フォルダーが変わるとまた調べる)。
-            post([problem] { log::Warn("アセットのフォルダを最後まで読めませんでした (今のままにします): {}", problem); });
+            // (`this` は post の中でだけ使う。「調べています」は下ろす - 2026-12-04: 次にフォルダーが変わるまで出たままだった)
+            post([this, number, problem] {
+                if (looks_.Current(number)) looking_ = false;
+                log::Warn("アセットのフォルダを最後まで読めませんでした (今のままにします): {}", problem);
+            });
             return;
         }
         if (stopped) return;
@@ -276,9 +294,15 @@ std::wstring AssetLibrary::FolderOf(const asset::Entry& e) const {
     return parent.empty() ? std::wstring(L"Assets") : L"Assets/" + Utf8ToWide(parent);
 }
 
-std::wstring AssetLibrary::Rename(const std::string& guid, const std::string& newName) {
+std::wstring AssetLibrary::Rename(const std::string& guid, const std::string& given) {
     const asset::Entry* e = index_.ByGuid(guid);
     if (!e) return {};
+    // 拡張子を打たなかったファイルは、前の拡張子のまま (「Red」→「Red.rmmat」: 消すと読めなくなる)
+    std::string newName = given;
+    if (!e->folder) {
+        const std::string oldExt = PathToUtf8(PathFromUtf8(asset::FileNameOf(e->path)).extension());
+        if (!oldExt.empty() && PathFromUtf8(newName).extension().empty()) newName += oldExt;
+    }
     if (const wchar_t* bad = NameProblem(newName)) return Problem(bad);
     const fs::path from = FullPath(*e);
     const fs::path to = from.parent_path() / PathFromUtf8(newName);
@@ -309,6 +333,14 @@ std::wstring AssetLibrary::Move(std::span<const std::string> guids, const std::s
     for (const std::string& g : guids) {
         if (const asset::Entry* e = index_.ByGuid(g)) moving.push_back(*e);
     }
+    // 一緒に動くフォルダーの中の物は、そのフォルダーと一緒に動く (別に動かすと、フォルダーの外へ出たり失敗したりする)。
+    std::vector<std::string> folders;
+    for (const asset::Entry& e : moving) {
+        if (e.folder) folders.push_back(e.path + "/");
+    }
+    std::erase_if(moving, [&](const asset::Entry& e) {
+        return std::any_of(folders.begin(), folders.end(), [&](const std::string& f) { return e.path.starts_with(f); });
+    });
     std::wstring problem;
     int moved = 0;
     for (const asset::Entry& e : moving) {
@@ -406,6 +438,7 @@ std::wstring AssetLibrary::Delete(std::span<const std::string> guids) {
         fs::path meta = FullPath(*e);
         meta += L".meta";
         if (fs::exists(meta, ec)) one.paths.push_back(meta);
+        if (const fs::path parts = PartsOf(FullPath(*e)); fs::is_directory(parts, ec)) one.paths.push_back(parts);  // (ファイルの一部)
         one.name = e->path;
         items.push_back(std::move(one));
     }

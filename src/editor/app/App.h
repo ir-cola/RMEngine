@@ -127,6 +127,7 @@ private:
     std::vector<PluginId> pendingInstall_;
     std::string pendingMessage_;
     bool running_ = true;
+    bool crashDialog_ = false;  // 落ちたら知らせの窓を出す (確認の実行では出さない)
     int graphicsFailures_ = 0;  // Recreate がこの回数続けて失敗した
     bool graphicsTold_ = false; // ... ユーザーには知らせた
     Worker catalogWorker_;

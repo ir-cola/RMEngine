@@ -4,7 +4,8 @@
 //
 // フレームの流れ:  入力メッセージ -> Invalidate -> WM_PAINT -> RunFrame (OnFrame + 描画 + Present)
 //                   サイズ変更    -> WM_SIZE の中で直接 RunFrame (ドラッグ中に絵が固まらない)
-// ユーザーが何もしない間は何も動かない (CPU 0%)。フォーカスのある欄のカーソル点滅タイマーだけは別。
+// ユーザーが何もしない間は何も動かない (CPU 0%)。フォーカスのある欄のカーソル点滅タイマーと、
+// 動くテーマの絵 (Context::RequestFrameAfter: 約 30 fps のタイマー。最小化中・ほかのアプリが前にいる間は止める) は別。
 
 #include "platform/Gfx.h"
 #include "platform/Window.h"
@@ -21,7 +22,10 @@ class App;
 
 class ScreenWindow : public platform::WindowListener {
 public:
-    explicit ScreenWindow(App& app) : app_(app) {}
+    // プロファイラ (base/Profiler) にとってのこのウィンドウ: Main はフレームを区切る (エディター)、
+    // Other は今のフレームに含める (外へ出したパネル)、Hidden は計らない (ソフトのツールの窓: デバッグ)。
+    enum class ProfileRole { Main, Other, Hidden };
+    explicit ScreenWindow(App& app);
     ~ScreenWindow() override;
     ScreenWindow(const ScreenWindow&) = delete;
     ScreenWindow& operator=(const ScreenWindow&) = delete;
@@ -46,9 +50,14 @@ public:
 
 protected:
     bool CreateScreenWindow(const platform::WindowDesc& desc, int showCmd);
+    // `seconds` 秒あとに描き直す。タイマー (WM_TIMER) に加えて、ほかのウィンドウのフレームのついでにも見る:
+    // WM_TIMER はメッセージの中で一番あとなので、ほかのウィンドウが毎フレーム描いている間 (Play 中のエディター)
+    // は届かない (2026-12-03: 1/30 秒ごとのデバッグの窓が、Play 中は 1 秒に 7 回しか描かれなかった)。
+    void RedrawAfter(double seconds);
 
     virtual void OnCreated() {}
     virtual void OnFrame(ui::Context& c, float width, float height) = 0;
+    virtual ProfileRole Profiled() const { return ProfileRole::Other; }
     virtual void OnCloseRequested() = 0;  // タイトルバーの X / Alt+F4
     // Windows がシャットダウン / サインアウトする (WM_QUERYENDSESSION)。false = 今はだめ (未保存の
     // 変更: 画面がユーザーに尋ねる。理由は Windows の「アプリがシャットダウンを妨げています」画面に出る)。
@@ -95,16 +104,21 @@ private:
     void UpdateModifiers();
     void UpdateIme();
     void RunDeferred();
+    void ScheduleTick(double seconds);  // Context::RequestFrameAfter (0: 止める)
+    void RedrawDueOthers();             // ほかのウィンドウで、描き直す時刻を過ぎたものを描き直す (RedrawAfter)
     bool EnsureDevice();  // GPU が使え、このウィンドウの描画が今のデバイスの上にできている
 
+    double dueAt_ = 0;  // この時刻 (platform::NowSeconds) を過ぎたら描き直す (0: 待っていない)
     bool alive_ = false;
     bool inFrame_ = false;
     bool trackingMouse_ = false;
     bool imeOn_ = true;
     bool caretTimer_ = false;
+    bool tickTimer_ = false;
     bool mouseLocked_ = false;      // Context::LockMouse: 隠して、固定位置に留める
     float anchorX_ = 0, anchorY_ = 0;  // クライアント領域の DIP
     int chainedFrames_ = 0;
+    bool chainAsked_ = false;  // 前のフレームが続きを頼んだ (このフレームはその続き)
     ui::Cursor cursor_ = ui::Cursor::Arrow;
     std::vector<std::function<void()>> deferred_;
 };

@@ -182,6 +182,9 @@ RM_TEST(Reflect_Decimals) {
     CHECK(SanitizeNumber(amount, 12.39, 0) == 12.3 && SanitizeNumber(amount, 0.3, 0) == 0.3 && SanitizeNumber(amount, 99.99, 0) == 99.9);
     CHECK(SanitizeNumber(amount, 150, 0) == 100 && SanitizeNumber(amount, -1, 0) == 0);
     CHECK(SanitizeNumber(amount, static_cast<float>(0.3f), 0) == 0.3);  // (0.3 は float では 0.29999...)
+    // 大きめの数でも float の誤差で 1 つ下がらない (33.3f は 33.2999992...: 前は 33.2 になった)
+    CHECK(SanitizeNumber(amount, static_cast<float>(33.3f), 0) == 33.3 && FormatNumber(amount, 33.3f) == "33.3");
+    CHECK(SanitizeNumber(amount, static_cast<float>(99.9f), 0) == 99.9 && FormatNumber(amount, 87.7f) == "87.7");
     CHECK(FormatNumber(amount, 12.39) == "12.3" && FormatNumber(amount, 20) == "20.0" && FormatNumber(amount, 0.3f) == "0.3");
     CHECK(FormatNumber(FieldNamed(t, "place"), -1.239) == "-1.23");
     CHECK(SanitizeNumber(FieldNamed(t, "place"), -1.239, 0) == -1.23);  // (0 に向かって)
@@ -222,6 +225,28 @@ RM_TEST(Reflect_WrongTypesKeepTheValue) {
     }
     back = Save(k, &u);
     CHECK(back.Get("speed").AsDouble() == 7 && back.Get("window").AsInt() == 3);  // (選んだもの: 選んだ値。残りはそのまま)
+    // 入れ子の中の欄 (window.width) を設定すると、途中の window に残してあった別の種類の値も置き換わる。
+    {
+        const FieldPath wp{IndexOf(t, "window"), IndexOf(TypeOf<Window>(), "width")};
+        const PathTarget wt = Resolve(t, &k, &u, wp);
+        SetFieldCommand setWidth(t, wp, SaveField(*wt.field, wt.owner, wt.unknowns), json::Value(800), [&] { return EditTarget{&k, &u}; },
+                                 "幅", false);
+        setWidth.Do();
+        back = Save(k, &u);
+        CHECK(back.Get("window").IsObject() && back.Get("window").Get("width").AsInt() == 800);
+    }
+    // 成分の途中に別の種類の値: 手前の成分も書き換えない (2026-12-04: x と y だけ書き換わっていた)。
+    {
+        Settings half;
+        json::Value ha = json::Value::MakeArray();
+        ha.Push(1.0);
+        ha.Push(2.0);
+        ha.Push("x");
+        json::Value hv = json::Value::MakeObject();
+        hv.Set("gravity", ha);
+        Load(half, hv, nullptr, nullptr);
+        CHECK(half.gravity.x == 0 && half.gravity.y == -9.8f && half.gravity.z == 0);
+    }
     // float が持てる範囲を超える数: 有限でないものとして扱う (null になり、その後は既定値になる)。
     Settings big;
     json::Value bv = Save(big);

@@ -8,31 +8,24 @@
 // 「ランダム」な散らばりは固定した種から作る: 毎フレーム同じ絵になる。
 
 #include "ui/Path.h"
+#include "ui/Shape.h"
 #include "ui/Types.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace rm::theme_seasons::ornament {
 
-// --- 部品 --------------------------------------------------------------------------
-void AddCircle(ui::Path& p, Vec2 center, float r);
-void AddEllipse(ui::Path& p, Vec2 center, float rx, float ry, float degrees);
-// 閉じた多角形。点がどちら回りに与えられても時計回りにする。
-void AddPolygon(ui::Path& p, std::span<const Vec2> points);
-// `a` から `b` への棒。a での幅が `wa`、b での幅が `wb` (枝、雪の結晶の腕)。
-void AddBar(ui::Path& p, Vec2 a, Vec2 b, float wa, float wb);
-
-// `box` の中に収まる最大の大きさで中央に置くよう、動かして拡大縮小したパス (縦横同じ倍率):
-// どの季節の角の影も、元の形に関係なく同じ箱を埋める。
-ui::Path FitInto(const ui::Path& path, const ui::Rect& box);
-
-// 種から作る、何度でも同じになる小さな乱数 (0 .. 1)。
-struct Random {
-    uint32_t state;
-    float Next();
-};
+// --- 部品 (核の ui/Shape.h。前はここにあった) ------------------------------------------------
+using ui::shape::AddBar;
+using ui::shape::AddCircle;
+using ui::shape::AddEllipse;
+using ui::shape::AddPolygon;
+using ui::shape::FitInto;
+using ui::shape::Random;
+using ui::shape::Rotate;
 
 // --- 春 -----------------------------------------------------------------------------------
 // 桜の花。1 つの影として塗る: 花びら 5 枚で、それぞれ先に切れ込みがある。回す前は、
@@ -75,7 +68,7 @@ ui::Path SandCastle(Vec2 base, float height);
 ui::Path BeachParasol(Vec2 base, float height, float degreesCcw);
 // 右下の角の夏の影 (春の桜の木のように): 低い砂の小山に、パラソルが刺さり、
 // そのそばに砂のお城。`base` = 小山の足の真ん中 (ウィンドウの下端上)、`height` = パラソルのてっぺんまで。
-ui::Path BeachScene(Vec2 base, float height);
+ui::Path BeachScene(Vec2 base, float height, bool parasol = true);  // (parasol: false = パラソル無し。夏の夜)
 // 右下の角の秋の影: ススキのひとむら。茎と細長い葉は根元からほぼまっすぐ、左へ少し傾いて立ち、
 // 上で左へ曲がる。穂は茎の先から左下へ垂れ、中心の軸から細い小穂が何本も、同じ向きに流れて垂れる。
 // `base` = 根元の真ん中 (ウィンドウの下端上)、`height` = 一番高い穂まで。
@@ -93,7 +86,7 @@ std::array<ui::Path, 4> Canopy(const ui::Rect& window, float depth, float perPix
 // 雪の結晶: 太い腕 6 本 (それぞれ先は鋭い槍先)、各腕に太くとがった枝が 2 対、
 // 中心に六角形。radius = 腕の先まで。
 ui::Path Snowflake(Vec2 center, float radius, float degreesCcw);
-// 降る雪を止めたもの: `area` に散らした、約 `size` の丸い雪片。
+// 降る雪を止めたもの: `area` に散らした、約 `size` の丸い雪片 (ui::shape::Dots)。
 ui::Path Snowfall(const ui::Rect& area, int count, float size, uint32_t seed);
 // `r` (ウィンドウ) の下に積もった雪: 下の端から最大 `depth` まで盛り上がる、なだらかに波打つ吹きだまり。
 // 左右の端まで積もり (端で下がらない。端を 2 ピクセル越えるので、描く側がウィンドウの端で切る)、
@@ -119,5 +112,71 @@ struct IcicleShapes {
     ui::Path snow, ice, shine;
 };
 IcicleShapes Icicles(const ui::Rect& window, float maxLength, uint32_t seed);
+
+// --- 夜 (2026-11-26: 季節の夜用のテーマ) ---------------------------------------------------------
+// 花見団子: 斜めの串の上の端に寄せた丸い団子が 3 つ (下は持つ所)。radius = 中心から串の端まで。`degreesCcw` 回す (0: 串がまっすぐ上を向く)。
+ui::Path HanamiDango(Vec2 center, float radius, float degreesCcw);
+// 上の端に沿ってたるむ紐 (提灯やクリスマスの電球を下げる): `window` の左端から `swing` ピクセルごとに上の端に留め、
+// 留めた所の間で `sag` だけ下へたるむ。左端から並べるので、ウィンドウの大きさを変えても形は変わらない (右の端で切れる)。
+// `points` = たるみ 1 つに `perSwing` 個ずつ、紐の上の下げる所。紐の太さは `width`。
+struct GarlandShapes {
+    ui::Path cord;
+    std::vector<Vec2> points;
+};
+GarlandShapes Garland(const ui::Rect& window, float swing, float sag, int perSwing, float width);
+// 提灯 (ちょうちん): `hang` (紐の所) から下がる。上と下の黒い枠 (`caps`) と、ふくらんだ紙の胴 (`body`)。`height` = 全体の高さ。
+void AddLantern(ui::Path& body, ui::Path& caps, Vec2 hang, float height);
+// 月見団子: 三方 (台) の上に団子を 3・2・1 と積んだもの。radius = 中心から上の団子のてっぺんまで。
+ui::Path TsukimiDango(Vec2 center, float radius);
+// クリスマスツリー: 3 段の三角の葉と幹 (`tree`)、てっぺんの星 (`star`: 別の色で塗る。2026-11-26 の 3 回目: 黄色)。
+// radius = 中心から星の先まで。
+struct ChristmasTreeShapes {
+    ui::Path tree, star;
+};
+ChristmasTreeShapes ChristmasTree(Vec2 center, float radius, float degreesCcw);
+
+// --- 2026-11-26 の 2 回目 -------------------------------------------------------------------------
+// 風に吹かれて飛ぶ桜の花びら: 風上の上の角から、いくつかの風の道すじ (うねりながら少し下がる) に沿って、風下へ
+// 散りながら流れる (風上ほど多い)。花びらの長い向きは風の向き。`wind` > 0: 左から右へ (春の朝)、< 0: 右から左へ
+// (春の夜)。`petals` は少しずつ違う 4 色、`streaks` は道すじに沿った細い風の筋。`depth` = 下へどこまで流れるか。
+struct PetalWindShapes {
+    std::array<ui::Path, 4> petals;
+    ui::Path streaks;
+};
+PetalWindShapes PetalWind(const ui::Rect& window, float depth, float perPixel, float wind, uint32_t seed);
+// 打ち上げ花火 1 発 (リアル調): 中心のまわりの光 (`glow`: 外 → 内の 2 枚。重ねて塗る)、光の筋 (`trails`:
+// 中心の近くは細く消え、外ほど太い。重さで少し垂れる)、筋の先の星ときらめく粒 (`tips`)。
+// 菊 = 放射の筋と先の星 / 柳 = 金色の長い筋が大きく垂れる / 牡丹 = 筋の無い光の粒の 2 重の球。
+enum class FireworkKind { Chrysanthemum, Willow, Peony };
+struct FireworkShapes {
+    std::array<ui::Path, 2> glow;
+    ui::Path trails, tips;
+};
+FireworkShapes FireworkShell(Vec2 center, float radius, FireworkKind kind, uint32_t seed);
+// かまくら: `base` (地面の真ん中) に立つ雪のドーム (底の幅 1.6 h、高さ h)、手前の左寄りのアーチの入り口 (`door`)、
+// その中の灯り (`light`)。`grow` = ドームを太らせる量 (輪郭)。
+struct KamakuraShapes {
+    ui::Path dome, door, light;
+};
+KamakuraShapes Kamakura(Vec2 base, float height, float grow = 0);
+// 左へ飛ぶサンタクロースとトナカイ 2 頭のシルエット (駆けるトナカイ・手綱・そり・サンタ・袋)。`size` = 全長の半分ほど。
+// `degreesCcw` 回す (負: 左が上がる = 左上へ飛ぶ)。
+ui::Path SantaSleigh(Vec2 center, float size, float degreesCcw);
+// 左下の影の案 (見本にして選んでもらう。radius = 中心から一番遠い所まで、だいたい):
+ui::Path Bonbori(Vec2 center, float radius, float degreesCcw);      // 春の夜: ぼんぼり (屋根・紙のほや・柱・台)
+ui::Path SakuraBranch(Vec2 center, float radius, float degreesCcw); // 春の夜: 花の付いた桜の枝
+ui::Path TokkuriSakazuki(Vec2 center, float radius);                // 春の夜: 徳利と、桜の花が浮かぶ盃
+ui::Path Goldfish(Vec2 center, float radius, float degreesCcw);     // 夏の夜: 金魚 (左を向く。ひらひらの尾)
+ui::Path Furin(Vec2 center, float radius);                          // 夏の夜: 風鈴 (糸・ガラスの鉢・短冊)
+ui::Path Kakigori(Vec2 center, float radius);                       // 夏の夜: かき氷 (氷の山・足の付いた器・さじ)
+ui::Path MosquitoCoil(Vec2 center, float radius);                   // 夏の夜: 蚊取り線香 (渦巻きと煙)
+// 夏の夜の別案 (2026-11-26 の 3 回目)。種・ビー玉・模様は穴 (反時計回りの図形) であける: 1 色でも何か分かる。
+ui::Path SenkoHanabi(Vec2 center, float radius);  // 線香花火 (こよりの持ち手・火の玉・松葉のように枝分かれする火花)
+ui::Path Ramune(Vec2 center, float radius);       // ラムネの瓶 (口・ビー玉のふくらみ・くびれ・胴。ビー玉と丸いラベルは穴)
+ui::Path Watermelon(Vec2 center, float radius);   // 半月に切ったスイカ (皮との境目の線と種は穴)
+ui::Path WaterYoyo(Vec2 center, float radius);    // 水ヨーヨー (風船・結び目・ゴムひもと指の輪。模様の帯は穴)
+// 提灯 (夏の夜の左下。ユーザーがくれた絵の形): 針金の持ち手・上の帯・まるい胴・下の帯。1 色。竹の骨は穴の線。
+// radius = 持ち手のてっぺんまで、だいたい。
+ui::Path Chochin(Vec2 center, float radius);
 
 }  // namespace rm::theme_seasons::ornament

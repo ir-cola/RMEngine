@@ -7,5 +7,13 @@
 namespace rm::game_x_animation {
 
 const game_production::ScriptApiPart& ScriptAnimatorPart();
+// 状態とルール (rm::Animator::SetFloat / SetTrigger / State / Play)。
+const game_production::ScriptApiPart& ScriptAnimatorRulesPart();
+// ルートモーションとレイヤーの重み (rm::Animator::SetRootMotion / RootDelta / RootTurn / SetLayerWeight)。
+const game_production::ScriptApiPart& ScriptAnimatorRootPart();
+// IK (rm::Animator::SetIkTarget / SetIkWeight / LookAt)。
+const game_production::ScriptApiPart& ScriptAnimatorIkPart();
+// ブレンドシェイプ (rm::Animator::SetBlendShape / ClearBlendShape / BlendShape)。
+const game_production::ScriptApiPart& ScriptAnimatorMorphPart();
 
 }  // namespace rm::game_x_animation

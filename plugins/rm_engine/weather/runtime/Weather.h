@@ -93,10 +93,17 @@ using WetCell = std::array<WetLevel, kWetWays>;
 // マスの値で始まる。地図の外も、描くときは一番近いマス)。
 inline constexpr int kWetMapCells = 64;
 inline constexpr float kWetMapCell = 2.f;
-// 場所ごとの雲の地図 (気候の地図に塗った雲。docs/CLIMATE.md の「気候ビュー」): カメラのまわり
-// kCloudMapCells x kCloudMapCells マス (1 マス kCloudMapCell m: 3 km 四方ほど)。空は遠くまで見えるので粗い。
-inline constexpr int kCloudMapCells = 48;
-inline constexpr float kCloudMapCell = 64.f;
+// 場所ごとの雲の地図 (気候の地図に塗った雲と雨雲。docs/CLIMATE.md の「気候ビュー」): カメラのまわり
+// kCloudMapCells x kCloudMapCells マス (1 マス kCloudMapCell m: 3 km 四方ほど)。空は遠くまで見えるので粗い
+// (それでも、描いた雨雲の上に雨雲が見えるくらいには細かく)。
+inline constexpr int kCloudMapCells = 128;
+inline constexpr float kCloudMapCell = 24.f;
+// 描いた雨雲の空: 雨雲は描いた所からまわり kRainCloudSpread m まで広げる (空で見上げると、描いた所より
+// ずっと大きい)。そのまわり kRainHaloSpread m までは白い雲 (雲の量 kRainHaloCover まで) が増え、雨雲に近い
+// ほど少し暗い (空の雲の地図の nears)。
+inline constexpr float kRainCloudSpread = 200.f;
+inline constexpr float kRainHaloSpread = 700.f;
+inline constexpr float kRainHaloCover = 0.7f;
 struct WetMap {
     int firstX = 0, firstZ = 0;  // 最初のマス (ワールドのマス番号: floor(x / kWetMapCell))
     std::vector<WetCell> cells;  // kWetMapCells^2 (行が z、z の小さい行から)。空: 地図を使わない
@@ -111,14 +118,15 @@ struct Weather {
     RM_PROPERTY(Edit, Label="積もる速さ (cm / 分)", Tooltip="降水量 100 のとき、1 分に積もる高さ。降る雪の量に比例します (降水量 50 なら半分、10 なら 10 分の 1)。積もる高さに届いたら止まります。足跡も同じ速さで埋まります", Min=0, Max=1000, Step=1, Decimals=1) float snowSpeedCm = 20.f;
     RM_PROPERTY(Edit, Label="はじめから積もっている", Tooltip="入れると、雪の降る所には、Play の始めから「積もる高さ」いっぱいに雪が積もっています (エディターのシーンビューでも見えます)。外すと、雪の無い地面から、降るにつれて積もります") bool snowFromStart = true;
     RM_PROPERTY(Edit, Label="霧の量", Tooltip="0: 無し 〜 50: 20 m ほど先がかすむ 〜 100: 数 m 先しか見えない。色は天気で変わります (晴れ・くもり: 白っぽい / 雨: 暗い灰色 / 雪: 白)。強い雨・雪では、これに加えて霧が出ます", Min=0, Max=100, Step=0.1, Decimals=1) float fogAmount = 0.f;
-    RM_PROPERTY(Edit, Label="雷", Tooltip="ときどき雲が光り、そのとき場面も一瞬明るくなります (Play 中。雲の多いとき)") bool lightning = false;
+    RM_PROPERTY(Edit, Label="雷", Tooltip="ときどき稲妻が空から地面へ走り (光ったあとも少し残ります)、雲が光って場面も一瞬明るくなります (Play 中。雲の多いとき)") bool lightning = false;
     RM_PROPERTY(Edit, Label="風の向き (度)", Tooltip="風の吹いていく向き (真上から見て)。0: 前 (+Z) へ / 90: 左 (-X) へ / -90: 右 (+X) へ。雲・雨粒・雪が流されます", Min=-360, Max=360) float windDirection = 0.f;
     RM_PROPERTY(Edit, Label="風の強さ (m/秒)", Tooltip="0: 無風 〜 30: 嵐。雲の流れる速さと、雨粒・雪の傾き", Min=0, Max=40, Step=0.5) float windStrength = 2.f;
     // ゲームが動いている間に 雪にする がどこまで来たか (0: 雨 .. 1: 雪)。約 5 秒かけて向かう
     // (Play 前のエディター: 箱の言うとおり - wetCounted)。
     RM_TRANSIENT() float snowIn = 0;
     // フェード (スクリプト: rm::Sky の SetWeather / SetRain ... に秒を付けたもの): 始まった時の天候、
-    // かかる時間、どこまで来たか。上のフィールドが行き先。
+    // かかる時間、どこまで来たか。上のフィールドが行き先。始まりはシーン全体の天候 (NowOf(w, false):
+    // 場所の分は NowOf が今いる所のものを入れる)。
     RM_TRANSIENT() WeatherNow fadeFrom{};
     RM_TRANSIENT() float fadeSeconds = 0;
     RM_TRANSIENT() float fadeElapsed = 0;
@@ -144,19 +152,10 @@ struct Weather {
     // 場所ごとの雲 (気候の地図に塗った雲): 答える者 (つなぎ 天候 × 気候) が Play の間、毎フレーム書く。
     // カメラのいる所の、雲を塗った割合 placeCloudShare (0 .. 1) とそこの雲の量 placeClouds (0 .. 100)。
     // 数秒かけて近づける。placeClouds < 0: 書く者がいない (雲の量のまま)。
-    // 今の雲の量 = (1 - 割合) x 雲の量 (天気のもの) + 割合 x placeClouds (TargetOf)。空の暗さ・日の光・
-    // 雲の厚さはこれで決まる。
+    // 今の雲の量 = (1 - 割合) x 雲の量 (天気のもの) + 割合 x placeClouds (TargetOf)。日の光の弱まりと
+    // もやはこれで決まる (空の雲の模様・暗さは、場所ごとの雲の地図とシーン全体のもの: SkyWeatherOf)。
     RM_TRANSIENT() float placeClouds = -1;
     RM_TRANSIENT() float placeCloudShare = 0;
-    // cloudCells / cloudShares: カメラのまわりの雲の地図 (kCloudMapCells x kCloudMapCells。行が z、z の
-    // 小さい行から)。そのマスの、雲を塗った割合 (cloudShares: 0 .. 1) と、塗った所の雲の量 (cloudCells:
-    // 0 .. 100)。その向きの雲の量 = (1 - 割合) x 空の雲の量 + 割合 x cloudCells (塗っていない所は天気の
-    // 雲のまま: 雨で増えた雲・テンプレートのフェードも)。最初のマスの真ん中のワールドの x, z が
-    // cloudFirstX / Z。空: 書く者がいない (空の雲はどこも同じ量)。空の絵はこれで、向きごとに雲の量を変える。
-    RM_TRANSIENT() std::vector<float> cloudCells;
-    RM_TRANSIENT() std::vector<float> cloudShares;
-    RM_TRANSIENT() float cloudFirstX = 0;
-    RM_TRANSIENT() float cloudFirstZ = 0;
     RM_TRANSIENT() WetMap wetMap;
     // ゲームが動いている間に、風が雲・粒・ひらひらをどれだけ運んだか (ワールド単位: 風を足し
     // 合わせたもの - 風が変わっても跳ばない)。
@@ -181,9 +180,16 @@ void PlacedShare(float precipitation, const WeatherPlace& place, float& rain, fl
 float SnowMostOf(const Weather& w);
 // 今の降水量 (0 .. 1。フェードの途中は緩急つき): 雨と雪に分ける前のもの (場所の降り方で、粒を用意する量)。
 float PrecipitationNow(const Weather& w);
-// フィールドの言う天候 (フェードの行き先) / 今の天候 (フェードの途中: 緩急つき)。
-WeatherNow TargetOf(const Weather& w);
-WeatherNow NowOf(const Weather& w);
+// フィールドの言う天候 (フェードの行き先) / 今の天候 (フェードの途中: 緩急つき)。`place` false: カメラの
+// いる所の塗った雲 (placeClouds) と、その場所だけ降る量 (placeLocal: 雨雲) と、降水量の倍率 (placeMore:
+// 湿り気) を入れない (シーン全体の天気: 降水量そのまま。雨と雪の分け方だけカメラのいる所)。
+// `here`: 答える者がまだ書いていないとき (placeSnow < 0: Play の前のエディター) に使う、カメラのいる所の
+// 降り方 (null: 雪にする で決める)。粒と同じく気温で雨か雪かが決まる。
+WeatherNow TargetOf(const Weather& w, bool place = true, const WeatherPlace* here = nullptr);
+WeatherNow NowOf(const Weather& w, bool place = true, const WeatherPlace* here = nullptr);
+// TargetOf の `here`: 答える者 `info` がまだカメラのいる所を書いていない (placeSnow < 0) とき、`eye` の
+// 降り方を聞いて `out` に (粒の格子と同じ高さ)。聞かなかった (もう書いてある・聞く口が無い): false。
+bool HerePlaceOf(const Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, WeatherPlace& out);
 // 今の天候から `seconds` 秒のフェードを始める: そのあとフィールドを変える (0 秒: すぐに)。
 // フェード中に始めたフェードは、そのフェードが来たところから始まる。
 void BeginFade(Weather& w, float seconds);
@@ -198,8 +204,21 @@ Color FogColorOf(const WeatherNow& w, Color light);
 // 風の向き / 風の強さ の風 (m/s、ワールド: y は 0)。
 Vec3 WindOf(float directionDegrees, float strength);
 
-// 天候が `seconds` (ゲームの時間) の空に何をするか (雷は時間が進んでいる間だけ)。
-game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds);
+// マスの値 `in` (一辺 `cells` マス) を、まわり `reach` マスまでなめらかに薄くしながら広げた最大を `out` に:
+// 横、縦の順に、離れた分だけ (1 - smoothstep(0, reach, 離れたマスの数)) を掛けた一番大きいもの。
+void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<float>& out);
+
+// 天候が `seconds` (ゲームの時間) の空に何をするか (雷は時間が進んでいる間だけ)。雲の模様・暗さ・雨雲は
+// シーン全体の天気 (NowOf(w, false))、日の光の弱まりともやはカメラのいる所 (NowOf(w))。`clouds`: 場所ごとの
+// 雲の地図 (WeatherPlaceInfo::clouds。null か数が合わない: 無し) - マスごとに、雲の量 = シーンの雲の量から
+// 塗った割合の分だけ塗った量へ (雨雲のまわりは kRainHaloCover まで増やす)、降る量 = max(シーン全体の降る量,
+// その場所だけ降る量を kRainCloudSpread m 広げたもの) (そこに雨雲が出る)、近さ = 雨雲のまわり (0 .. 1)。
+// `here`: TargetOf のもの (Play の前のエディターで、カメラのいる所の降り方)。
+game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds = nullptr, const WeatherPlace* here = nullptr);
+// シーン全体の空の雲の量 (0 .. 1: 雨や雪が降ると、頼んだ雲が少なくても増える。みぞれは雨と雪を足した量で)。
+float SkyCoverOf(const Weather& w);
+// 雷が光ることがある: 「雷」がオンで、雲が多い (SkyCoverOf が 0.5 より多い) とき。空の閃光と稲妻 (Lightning.h) はこのときだけ。
+bool LightningOn(const Weather& w);
 
 // `dt` ゲーム秒あとの 濡れ。雨の間: 今降っている向き (風で斜め) が濡れていく
 // (最後は全部: RainWetSpeed。どしゃぶりで約 25 秒、霧雨で 1 分半) - kWetWayDegrees 以内の向きが
@@ -263,6 +282,8 @@ void StartSnowMap(WetMap& map, std::vector<WetWay>& ways, std::span<const Weathe
 const WetCell* WetCellAt(const WetMap& map, float x, float z);
 // 地図の中で一番深い積雪 (全部の向きを足したもの、m)。
 float WetMapMostSnow(const WetMap& map);
+// ワールドの (x, z) から `reach` m 以内のマスで一番深い積雪 (地図の外は一番近いマス。地図が空: 0)。
+float WetMapMostSnowNear(const WetMap& map, float x, float z, float reach);
 // 描くための地図: 最初のマスの角 (ワールドの x z、m)・1 マス (m)・一辺のマス数 (0: 使わない)。
 struct WetMapInfo {
     float x = 0, z = 0, cell = 0, cells = 0;

@@ -260,6 +260,13 @@ bool Run(const Request& r, const Report& report, std::string* error) {
     } else {
         fs::remove(r.outDir / L"Scripts.dll", ec);  // (前の書き出しのもの)
     }
+    if (!r.scriptsDll.empty() && !r.scriptsPdb.empty()) {
+        fs::copy_file(r.scriptsPdb, r.outDir / L"Scripts.pdb", fs::copy_options::overwrite_existing, ec);
+        if (ec) return fail(TrU8F("スクリプトのデバッグ情報を写せませんでした: {}\n{}", PathToUtf8(r.scriptsPdb), ec.message()));
+        report(0.81f, TrU8("デバッグ用: Scripts.pdb (配るときは「デバッグ用」を切って書き出し直してください)"));
+    } else {
+        fs::remove(r.outDir / L"Scripts.pdb", ec);  // (前のデバッグ用の書き出しのもの)
+    }
     const auto dlls = RuntimeDlls(vs->root);
     for (const fs::path& d : dlls) {
         fs::copy_file(d, r.outDir / d.filename(), fs::copy_options::overwrite_existing, ec);

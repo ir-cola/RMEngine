@@ -61,6 +61,8 @@ public:
         world_.readInput = [this] { return input_.Read(); };
         world_.actions = &settings_.input;
         world_.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);
+        world_.confirm = settings_.confirmButton;
+        world_.padStyle = settings_.padStyle;
         world_.vibrate = [this](int player, float low, float high, float seconds) { input_.Vibrate(player, low, high, seconds); };
         world_.registry = &host_.Registry();
         world_.layers = &settings_.layers;
@@ -80,15 +82,26 @@ public:
             const std::optional<json::Value>& slot = prefabs_.emplace(ref.guid, std::move(doc)).first->second;
             return slot ? &*slot : nullptr;
         };
+        world_.asset = [this](const AssetRef& ref) { return ReadAsset(ref); };
+        world_.dataFile = [this](const std::string& path) {
+            std::string err;
+            return host_.Read(path, &err);
+        };
         // グローバル変数は 初めの値 で (ゲーム全体: 切り替えたシーンも引き継ぐ)。rm::Save は
         // %LOCALAPPDATA%\<exe name>\Saves に書く。
         {
             std::vector<std::string> told;
             world_.globals.Reset(settings_.globals, &told);
             for (const auto& w : told) host_.Log(1, w);
-            wchar_t exe[MAX_PATH] = {};
-            const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-            world_.saveFolder = GameSaveFolder(std::filesystem::path(std::wstring(exe, n)).stem().native());
+            // 長いパスでも切れないように、入りきるまで伸ばす (切れるとセーブのフォルダ名が変わる - 2026-12-04)。
+            std::wstring exe(MAX_PATH, L'\0');
+            DWORD n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+            while (n != 0 && n >= exe.size() && exe.size() < 32768) {
+                exe.resize(exe.size() * 2);
+                n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+            }
+            exe.resize(std::min<size_t>(n, exe.size()));
+            world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
@@ -127,13 +140,14 @@ public:
         if (first < scenePaths_.size()) {
             if (!ReadScene(first, scene_, &err)) return fail(err);
             world_.sceneIndex = static_cast<int>(first);
-            world_.sceneBase = scene_.NextId();  // (世界のセーブ: これ以上の id はゲームの中で作った物)
+            NoteSceneLoaded(world_, scene_);  // 世界のセーブ: これ以上の id はゲームの中で作った物・口の印
         }
         host_.Log(0, std::format("シーン {} 個。最初のシーン: {}", scenePaths_.size(), first < scenePaths_.size() ? world_.sceneNames[first] : std::string("(なし)")));
         cameraTypes_ = CameraTypes(host_.Registry());
 
         // システムと、ゲームの空間の描画担当。
         runner_.SetSystems(RegisteredSystems(host_.Registry()));
+        runner_.SetRegistry(&host_.Registry());
         // システムは、書き出しが入れたままの形で .rmpak からアセットを読む (メッシュコライダー: ベイクしたモデル)。
         runner_.SetAssets({[this](const AssetRef& ref) -> std::optional<std::string> {
                                const auto it = assets_.find(ref.guid);
@@ -143,7 +157,13 @@ public:
                                if (!bytes) host_.Log(1, err);
                                return bytes;
                            },
-                           nullptr});
+                           nullptr,
+                           [this](std::string_view path) -> std::optional<std::string> {
+                               std::string err;
+                               auto bytes = host_.Read(std::string(path), &err);
+                               if (!bytes) host_.Log(1, err);
+                               return bytes;
+                           }});
         runner_.SetCamera(SceneCamera(scene_, cameraTypes_, settings_.startCamera.id));
         const GameDrawInfo* chosen = nullptr;
         for (const auto& d : host_.Registry().Contributions<GameDrawInfo>(kGameDrawPoint)) {

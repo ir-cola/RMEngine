@@ -123,6 +123,22 @@ RM_TEST(Particles_Builtins_ReadWithoutErrors) {
     CHECK(FindBuiltin("no_such_module") == nullptr);
 }
 
+// 止めた後の粒を待つ時間: 「はじめの値」の寿命の長いほう + 1 秒 (少なくとも 30 秒)。
+RM_TEST(Particles_ForgetDeadAfter_WaitsForLongestLife) {
+    ParticleEmitter e;
+    ParticleModule initial;
+    initial.builtin = "initial";
+    e.modules.push_back(initial);
+    CHECK(ForgetDeadAfter(Inputs(e)) == 30);  // (初期値 1〜1.5 秒)
+    ParticleValue life;
+    life.name = "life";
+    life.x = 10;
+    life.y = 100;
+    e.modules[0].values.push_back(life);
+    CHECK(ForgetDeadAfter(Inputs(e)) == 101);
+    CHECK(ForgetDeadAfter({}) == 30);  // (寿命のわからないもの)
+}
+
 RM_TEST(Particles_Shader_PutTogetherAndCompiles) {
     // 組み込みのモジュールを全部まとめて、その後で新しいエフェクトのエミッター: 3 種類のシェーダーが全部コンパイルできる。
     ParticleEmitter all;
@@ -244,7 +260,7 @@ RM_TEST(Particles_EffectFile_KeepsWhatItDoesNotKnow) {
 RM_TEST(Particles_Export_TakesTheModulesAnEffectNames) {
     // シーンがエフェクトを指し、エフェクトがファイルのモジュールを指す: 両方ともゲームに入る。
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "rm_particles_export_test";
+    const fs::path root = rmtest::TempPath(L"rm_particles_export_test");
     std::error_code ec;
     fs::remove_all(root, ec);
     fs::create_directories(root / "Assets", ec);

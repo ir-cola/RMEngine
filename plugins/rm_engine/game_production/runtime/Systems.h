@@ -41,6 +41,8 @@ struct AssetAccess {
     std::function<std::optional<std::string>(const AssetRef&)> bytes;
     // ディスク上のファイル (エディター: プロジェクトの Assets/...)。空: なし。
     std::function<std::filesystem::path(const AssetRef&)> file;
+    // 書き出したゲームの中のパスのバイト列 (アセットの焼いた物が名指す別のファイル: "Baked/<id>/clip0.rmclip")。nullopt: なし。
+    std::function<std::optional<std::string>(std::string_view path)> path;
 };
 
 // システムが頼むスクリプトのフック (物理の接触 ...): フレームの固定の刻みの後に、`entity` の始まった
@@ -79,6 +81,8 @@ struct SystemContext {
     const AssetAccess* assets = nullptr;
     // スクリプトへのイベントの届け先 (null: 届ける者がいない)。
     std::vector<SystemEvent>* events = nullptr;
+    // ほかのプラグインの口を読む (つなぎが差し出したもの。null: 無い = テスト)。
+    const RuntimeRegistry* registry = nullptr;
 };
 
 struct SystemInfo {
@@ -90,6 +94,7 @@ struct SystemInfo {
 
 // `type` の部品すべて。動くエンティティのもの (そのエンティティも親もすべて 有効)。階層の順で。
 // その型を複数持つエンティティは、それぞれを順に返す。プラグインが無い部品は返さない。
+// 見るのは、始めたときにその型を持っていたエンティティ (fn が途中でほかのエンティティに足した物は次の回から)。
 void ForEachComponent(Scene& scene, std::string_view type, const std::function<void(SceneEntity&, Component&)>& fn);
 
 // プラグインが渡したシステム (そのランタイムの部分)。渡された順。ゲームが動かすのはこれ
@@ -127,20 +132,14 @@ public:
     uint64_t Camera() const { return camera_; }
     // システムがアセットを読む方法 (SystemContext::assets)。
     void SetAssets(AssetAccess a) { assets_ = std::move(a); }
+    // システムが口を読む registry (SystemContext::registry。ホストより長く生きるもの)。
+    void SetRegistry(const RuntimeRegistry* registry) { registry_ = registry; }
     // 最後の Advance でシステムが頼んだフック (ScriptRunner::Deliver 用)。
     const std::vector<HookCall>& Hooks() const { return hooks_; }
     // 最後の Advance でシステムが送ったイベント (ホストが QueueSystemEvents で ScriptWorld に移す)。
     const std::vector<SystemEvent>& Events() const { return events_; }
 
-    // 最後の Advance で各システムにかかった時間 (固定の刻みは合計)。頼まれている間だけ測る
-    // (エディターの デバッグ パネル)。それと、最後の Advance で動いた固定の刻みの数。
-    struct SystemTime {
-        const SystemInfo* system = nullptr;
-        double ms = 0;
-        int runs = 0;
-    };
-    void SetTiming(bool on) { timing_ = on; }
-    const std::vector<SystemTime>& Times() const { return times_; }
+    // 最後の Advance で動いた固定の刻みの数 (時間は base/Profiler に)。
     int LastSteps() const { return lastSteps_; }
 
 private:
@@ -153,10 +152,9 @@ private:
     std::vector<HookCall> hooks_;
     std::vector<SystemEvent> events_;
     AssetAccess assets_;
-    bool timing_ = false;
-    std::vector<SystemTime> times_;
+    const RuntimeRegistry* registry_ = nullptr;
     int lastSteps_ = 0;
-    // システムを 1 つ動かす (頼まれたら時間を測る)。
+    // システムを 1 つ動かす (プロファイラが記録していれば時間を測る)。
     void Run(size_t index, SystemContext& ctx);
 };
 
