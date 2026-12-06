@@ -6,6 +6,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <format>
 #include <fstream>
 #include <map>
@@ -146,6 +147,47 @@ long long ScriptSourcesTime(const fs::path& project) {
         newest = std::max<long long>(newest, it->last_write_time(e2).time_since_epoch().count());
     }
     return count == 0 ? 0 : newest + count;  // (ファイルを消したときも変わる)
+}
+
+std::string ScriptHeadersFingerprint(const fs::path& project) {
+    std::vector<std::pair<std::string, fs::path>> headers;  // (場所の文字, ファイル): 場所の順に並べて、見る順を決める
+    const fs::path root = ScriptsFolder(project);
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || !IsScriptFile(it->path())) continue;
+        std::wstring ext = it->path().extension().native();
+        for (wchar_t& ch : ext) ch = static_cast<wchar_t>(std::towlower(ch));
+        if (ext == L".cpp") continue;
+        headers.emplace_back(WideToUtf8(it->path().lexically_relative(root).generic_wstring()), it->path());
+    }
+    if (headers.empty()) return {};
+    std::sort(headers.begin(), headers.end());
+    uint64_t h = 14695981039346656037ull;  // FNV-1a (64 ビット)
+    auto mix = [&h](std::string_view bytes) {
+        for (const char c : bytes) {
+            h ^= static_cast<unsigned char>(c);
+            h *= 1099511628211ull;
+        }
+        h ^= 0xFF;  // (区切り: "ab" + "c" と "a" + "bc" を分ける)
+        h *= 1099511628211ull;
+    };
+    for (const auto& [name, file] : headers) {
+        mix(name);
+        mix(ReadText(file));
+    }
+    return std::format("{:016x}", h);
+}
+
+bool IsInsideFolder(const fs::path& path, const fs::path& folder) {
+    auto norm = [](const fs::path& p) {
+        std::wstring s = p.lexically_normal().native();
+        for (wchar_t& c : s) c = c == L'/' ? L'\\' : static_cast<wchar_t>(std::towlower(c));
+        if (!s.empty() && s.back() != L'\\') s += L'\\';
+        return s;
+    };
+    const std::wstring a = norm(path), b = norm(folder);
+    return b.size() > 1 && a.size() >= b.size() && a.compare(0, b.size(), b) == 0;
 }
 
 std::string ScriptVcxproj(const ScriptBuildRequest& r) {
@@ -385,6 +427,28 @@ ScriptBuildResult BuildScripts(const ScriptBuildRequest& r) {
                        (r.debug ? L"Debug" : L"Release") + L" -p:Platform=x64 -p:TargetName=" + name + folderArg("-p:OutDir=", outFolder) +
                        folderArg("-p:RmEngineDir=", r.engine) + L" \"-flp:LogFile=" + log.native() + L";Encoding=UTF-8;Verbosity=minimal\"";
     if (r.rebuild && !r.forExport) cmd += L" -t:Rebuild";  // (すべてのオブジェクトをもう一度)
+    // MSBuild は Windows の一時フォルダー (%TEMP%) の中のヘッダーを、ビルドの元として記録しない
+    // (MSB8029 の警告。ファイルの見張りが一時フォルダーを除く)。そこにあるプロジェクトでは、ヘッダーを
+    // 変えても、それを読む .cpp と登録 (rm_scripts.cpp: フックがあるかをヘッダーから決める) が作り直されず、
+    // 足した OnEvent・EndPlay が呼ばれなかった (2026-12-07)。ヘッダーが前のビルドから変わっていたら、
+    // オブジェクトを消して全部作り直す (ほかの場所では MSBuild が変わった物だけを作り直す)。
+    const fs::path intDir = r.forExport ? folder / L"ObjExport" : ScriptBuildFolder(r.project) / L"Obj" / (r.debug ? L"Debug" : L"Release");
+    const fs::path headerStamp = intDir / L"rm_headers.sum";
+    const std::string headers = ScriptHeadersFingerprint(r.project);
+    {
+        std::error_code te;
+        const fs::path temp = fs::weakly_canonical(fs::temp_directory_path(te), te);
+        std::error_code pe;
+        const fs::path here = fs::weakly_canonical(fs::absolute(r.project, pe), pe);
+        if (!temp.empty() && IsInsideFolder(here, temp) && ReadText(headerStamp) != headers) {
+            for (fs::directory_iterator it(intDir, te), end; !te && it != end; it.increment(te)) {
+                std::wstring ext = it->path().extension().native();
+                for (wchar_t& ch : ext) ch = static_cast<wchar_t>(std::towlower(ch));
+                std::error_code e2;
+                if (ext == L".obj") fs::remove(it->path(), e2);
+            }
+        }
+    }
     if (r.debuggable) cmd += L" -p:RmNoOptimize=true";
     if (r.forExport) {
         std::error_code e0;
@@ -406,6 +470,7 @@ ScriptBuildResult BuildScripts(const ScriptBuildRequest& r) {
         if (res.errors.empty() && code == -1) res.errors.push_back("MSBuild を始められませんでした");
         return res;
     }
+    WriteIfChanged(headerStamp, headers, nullptr);  // (このヘッダーで作り終えた)
     res.ok = true;
     res.dll = dll;
     res.debuggable = r.debuggable;
