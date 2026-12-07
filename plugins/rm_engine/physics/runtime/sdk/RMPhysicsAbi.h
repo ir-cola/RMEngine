@@ -50,6 +50,20 @@ typedef struct RmPhysicsApi2 {
     int (*characterGravity)(void* ctx, uint64_t entity, float out[3]);
 } RmPhysicsApi2;
 
+/* 物理、版 3: 版 2 のすべて (先頭に同じ並びで) と、関節 (部品「関節」。docs/PHYSICS_JOINTS.md)。
+ * n: その物の何番目の関節か (0 から)。そんな関節が無いときは 0 を返す (out は 0)。 */
+#define RM_PART_PHYSICS_VERSION3 3u
+typedef struct RmPhysicsApi3 {
+    RmPhysicsApi2 v2;
+    int (*jointCount)(void* ctx, uint64_t entity);                                    /* その物の関節の数 */
+    int (*jointBreak)(void* ctx, uint64_t entity, int n);                             /* 外す (OnJointBreak は送らない)。0: もう外れている */
+    int (*jointBroken)(void* ctx, uint64_t entity, int n);                            /* 1: 外れた */
+    int (*jointSetMotorSpeed)(void* ctx, uint64_t entity, int n, float speed);        /* ヒンジ: 度/秒、スライダー: 長さ/秒 */
+    int (*jointSetMotorTarget)(void* ctx, uint64_t entity, int n, float target);      /* ヒンジ: 度、スライダー: 長さ */
+    int (*jointAngle)(void* ctx, uint64_t entity, int n, float* out);                 /* ヒンジの今の角度 (度。Play の始めが 0) */
+    int (*jointPosition)(void* ctx, uint64_t entity, int n, float* out);              /* スライダーの今の位置 (Play の始めが 0) */
+} RmPhysicsApi3;
+
 #ifdef __cplusplus
 }
 #endif

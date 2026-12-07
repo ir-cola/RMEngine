@@ -7,6 +7,8 @@
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/Joint.h"
+#include "rm_engine/physics/runtime/JointMath.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -44,6 +46,13 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
+#include <Jolt/Physics/Collision/GroupFilter.h>
+#include <Jolt/Physics/Constraints/ConeConstraint.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
@@ -51,6 +60,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cfloat>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -59,6 +69,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <set>
 #include <string>
 #include <thread>
@@ -460,6 +471,55 @@ private:
     int self_;
 };
 
+// 関節でつないだ 2 つはぶつからない (部品「関節」の「つないだ物どうしでぶつかる」が切: docs/PHYSICS_JOINTS.md 3 章)。
+// 剛体の物体はどれも、グループ kJointGroup・サブグループ = エンティティの番号を持ち、この 1 つの決まりを共有する。
+// Jolt の GroupFilterTable (サブグループの数を先に決める表) の代わりに、外す組 (エンティティの番号の組) を持つ:
+// 物体の数が増えても表を作り直さなくてよい。組はステップの外でだけ書き換える (Jolt のジョブのスレッドが読む)。
+constexpr JPH::CollisionGroup::GroupID kJointGroup = 1;
+
+class JointPairs final : public JPH::GroupFilter {
+public:
+    std::unordered_set<uint64_t> apart;  // (小さい方 << 32) | 大きい方
+
+    static uint64_t PairOf(uint32_t a, uint32_t b) { return a < b ? (uint64_t{a} << 32) | b : (uint64_t{b} << 32) | a; }
+    bool CanCollide(const JPH::CollisionGroup& a, const JPH::CollisionGroup& b) const override {
+        if (apart.empty() || a.GetGroupID() != kJointGroup || b.GetGroupID() != kJointGroup) return true;
+        return !apart.contains(PairOf(a.GetSubGroupID(), b.GetSubGroupID()));
+    }
+};
+
+// 関節が出した、つなぐ点を保つ力積 (N·s。直近のステップの分)。壊れる力と比べる (÷ dt で力)。
+float JointImpulse(const JPH::TwoBodyConstraint& c) {
+    switch (c.GetSubType()) {
+        case JPH::EConstraintSubType::Fixed: return static_cast<const JPH::FixedConstraint&>(c).GetTotalLambdaPosition().Length();
+        case JPH::EConstraintSubType::Hinge: return static_cast<const JPH::HingeConstraint&>(c).GetTotalLambdaPosition().Length();
+        case JPH::EConstraintSubType::Point: return static_cast<const JPH::PointConstraint&>(c).GetTotalLambdaPosition().Length();
+        case JPH::EConstraintSubType::Cone: return static_cast<const JPH::ConeConstraint&>(c).GetTotalLambdaPosition().Length();
+        case JPH::EConstraintSubType::Slider: return static_cast<const JPH::SliderConstraint&>(c).GetTotalLambdaPosition().Length();
+        case JPH::EConstraintSubType::Distance: return std::fabs(static_cast<const JPH::DistanceConstraint&>(c).GetTotalLambdaPosition());
+        default: return 0;
+    }
+}
+
+constexpr float kDeg = std::numbers::pi_v<float> / 180.f;
+// 「目標へ動かす」モーターのばね (1 秒に揺れる回数・減衰の比)。Jolt の既定 (2 Hz) だと重さで目標から下がる
+// (重力で 9.81 / (2π·2)² ≈ 6 cm)。強さ (力の上限) は部品の「モーターの強さ」。
+constexpr float kMotorHz = 8.f, kMotorDamping = 1.f;
+// 関節のある島を解く回数 (Jolt の PhysicsSettings の既定は速さ 10・位置 2)。
+constexpr JPH::uint kJointVelocitySteps = 30, kJointPositionSteps = 10;
+
+// 制限 (下・上) を Jolt の決まり (下 <= 0 <= 上、`range` の内) に入れる。幅が 0 だと Jolt が困るので少し開ける。
+std::pair<float, float> LimitRange(float lo, float hi, float range) {
+    if (lo > hi) std::swap(lo, hi);
+    lo = std::clamp(lo, -range, 0.f);
+    hi = std::clamp(hi, 0.f, range);
+    if (hi - lo < 1e-3f) {
+        lo = std::max(lo - 1e-3f, -range);
+        hi = std::min(hi + 1e-3f, range);
+    }
+    return {lo, hi};
+}
+
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------
@@ -526,13 +586,33 @@ struct PhysicsWorld::Impl {
     bool sourcesMade = false;
     std::vector<StaticContact> reports;  // このステップの知らせ
 
+    // 関節 (部品「関節」ごと: (エンティティ, その物の何番目の関節か))。
+    struct JointRec {
+        JPH::Ref<JPH::TwoBodyConstraint> c;   // 物体 1 = 相手 (世界: Body::sFixedToWorld)、物体 2 = この物
+        JPH::BodyID self, other;              // other: 無効 = 世界
+        int otherEntity = 0;                  // 0: 世界
+        bool ballAsHinge = false;             // 2D の玉の関節 (平面ではヒンジと同じ)
+        bool apart = false;                   // つないだ 2 つはぶつからない
+        float startLength = 0;                // ばね: Play の始めの 2 つの点の距離
+        uint64_t made = 0, live = 0;          // 作った時の値 (違うと: 作り直す) / その場で変える値
+        bool seen = false;
+    };
+    std::map<std::pair<int, int>, JointRec> joints;
+    std::set<std::pair<int, int>> jointsTold;  // 作らない理由を知らせた関節 (1 つにつき 1 度)
+    std::vector<int> jointOwners;              // 直近の SyncAll で見つけた、部品「関節」を持つ物
+    JPH::Ref<JointPairs> jointPairs;           // (Impl() で作る: Jolt の準備の後)
+    bool toldJoints = false;                   // (初めて作ったことを 1 度だけコンソールに)
+
     Impl() {
         JoltOnce();
         system.Init(65536, 0, 65536, 20480, bpLayers, objectVsBp, pairs);
         system.SetContactListener(&contacts);
         system.SetGravity(JPH::Vec3::sZero());  // `gravityNow` の通り (Step がゲームのものに設定する)
+        jointPairs = new JointPairs();
     }
     ~Impl() {
+        for (auto& [k, j] : joints) system.RemoveConstraint(j.c);  // (関節は物体より先に: 物体を指している)
+        joints.clear();
         JPH::BodyInterface& bi = system.GetBodyInterface();
         for (auto& [e, b] : bodies) {
             bi.RemoveBody(b.id);
@@ -667,6 +747,7 @@ struct PhysicsWorld::Impl {
     void Remove(int entity) {
         const auto it = bodies.find(entity);
         if (it == bodies.end()) return;
+        RemoveJointsOn(it->second.id);  // (関節は物体を指している: 物体より先に外す。次の SyncJoints が新しい物体で作り直す)
         JPH::BodyInterface& bi = system.GetBodyInterface();
         bi.RemoveBody(it->second.id);
         bi.DestroyBody(it->second.id);
@@ -750,6 +831,8 @@ struct PhysicsWorld::Impl {
             s.mFriction = rb ? rb->friction : 0.5f;
             s.mRestitution = rb ? rb->bounciness : 0.f;
             s.mGravityFactor = rb ? rb->gravityScale : 1.f;
+            // 関節でつないだ物どうしを外す決まり (JointPairs)。サブグループはエンティティの番号。
+            s.mCollisionGroup = JPH::CollisionGroup(jointPairs, kJointGroup, static_cast<JPH::CollisionGroup::SubGroupID>(id));
             if (type == JPH::EMotionType::Dynamic) {
                 s.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 s.mMassPropertiesOverride.mMass = std::max(rb->mass, 0.001f);
@@ -1034,6 +1117,8 @@ struct PhysicsWorld::Impl {
         for (auto& [e, c] : chars) c.seen = false;
         std::unordered_map<int, EntityPlace> places;
         int created = 0;
+        jointOwners.clear();
+        const std::string jointType = reflect::TypeOf<Joint>().name;
         for (const game_production::TreeEntry& t : scene.TreeOrder()) {
             SceneEntity* e = scene.Find(t.entity->data.id);
             if (!e) continue;
@@ -1044,6 +1129,7 @@ struct PhysicsWorld::Impl {
             if (!placed || !t.activeInHierarchy) continue;  // 位置が無い / 切ってある: 物体は無い (下で外す)
             Sync(*e, p, dt, &created);
             SyncCharacter(*e, p);
+            if (e->FindComponent(jointType)) jointOwners.push_back(e->data.id);
         }
         std::vector<int> gone;
         for (auto& [e, b] : bodies) {
@@ -1085,6 +1171,315 @@ struct PhysicsWorld::Impl {
         placesCache[id] = p;
         SyncCharacter(*e, p);
         return Sync(*e, p, 0, nullptr) || chars.contains(id);
+    }
+
+    // --- 関節 (部品「関節」: Joint.h。docs/PHYSICS_JOINTS.md 3 章) ------------------------------------------
+    static Joint* JointOf(Scene& scene, int entity, int nth) {
+        SceneEntity* e = scene.Find(entity);
+        Component* c = e && nth >= 0 ? e->FindComponent(reflect::TypeOf<Joint>().name, static_cast<size_t>(nth)) : nullptr;
+        return c && c->Known() ? static_cast<Joint*>(c->value.Get()) : nullptr;
+    }
+
+    void Wake(const JointRec& r) {
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (const JPH::BodyID id : {r.self, r.other}) {
+            if (!id.IsInvalid() && bi.IsAdded(id) && bi.GetMotionType(id) != JPH::EMotionType::Static) bi.ActivateBody(id);
+        }
+    }
+
+    // 関節を物理から外す (物体は起こす: 支えが無くなった)。`joints` からは消さない。
+    void Unjoin(JointRec& r) {
+        system.RemoveConstraint(r.c);
+        Wake(r);
+        r.c = nullptr;
+    }
+
+    // 物体 `body` を指す関節を全部外す (物体を消す前)。
+    void RemoveJointsOn(JPH::BodyID body) {
+        bool any = false;
+        for (auto it = joints.begin(); it != joints.end();) {
+            if (it->second.self == body || it->second.other == body) {
+                Unjoin(it->second);
+                it = joints.erase(it);
+                any = true;
+            } else {
+                ++it;
+            }
+        }
+        if (any) RebuildApart();
+    }
+
+    // つないだ物どうしを外す組を、いまある関節から作り直す (ステップの外で)。
+    void RebuildApart() {
+        std::unordered_set<uint64_t> apart;
+        for (const auto& [k, r] : joints) {
+            if (r.apart && r.otherEntity != 0) apart.insert(JointPairs::PairOf(static_cast<uint32_t>(k.first), static_cast<uint32_t>(r.otherEntity)));
+        }
+        if (apart != jointPairs->apart) jointPairs->apart = std::move(apart);
+    }
+
+    // その場で変えられる値 (制限・ばね・モーター・ぶつかる) の指紋。
+    static uint64_t LiveOf(const Joint& j) {
+        Fingerprint fp;
+        fp.Add(j.limit).Add(j.limitMin).Add(j.limitMax).Add(j.coneAngle).Add(j.length).Add(j.stiffness).Add(j.damping);
+        fp.Add(static_cast<int>(j.motor)).Add(j.motorSpeed).Add(j.motorTarget).Add(j.motorStrength).Add(j.collideConnected);
+        return fp.h;
+    }
+
+    // 制限・ばね・モーターを、作った Jolt の関節に入れる。
+    static void ApplyLive(JointRec& r, const Joint& j) {
+        constexpr float kPiF = std::numbers::pi_v<float>;
+        r.apart = !j.collideConnected;
+        switch (r.c->GetSubType()) {
+            case JPH::EConstraintSubType::Hinge: {
+                auto& h = static_cast<JPH::HingeConstraint&>(*r.c);
+                // 2D の玉の関節: 円すいの角度が、両側に回れる角度。
+                const bool limited = r.ballAsHinge ? j.coneAngle > 0 : j.limit;
+                const auto [lo, hi] = !limited      ? std::pair{-kPiF, kPiF}
+                                      : r.ballAsHinge ? LimitRange(-j.coneAngle * kDeg, j.coneAngle * kDeg, kPiF)
+                                                      : LimitRange(j.limitMin * kDeg, j.limitMax * kDeg, kPiF);
+                h.SetLimits(lo, hi);
+                h.GetMotorSettings().SetTorqueLimit(std::max(j.motorStrength, 0.f));
+                if (r.ballAsHinge || j.motor == JointMotor::None) {
+                    h.SetMotorState(JPH::EMotorState::Off);
+                } else if (j.motor == JointMotor::Speed) {
+                    h.SetMotorState(JPH::EMotorState::Velocity);
+                    h.SetTargetAngularVelocity(j.motorSpeed * kDeg);
+                } else {
+                    h.SetMotorState(JPH::EMotorState::Position);
+                    h.SetTargetAngle(std::clamp(j.motorTarget, -180.f, 180.f) * kDeg);
+                }
+                break;
+            }
+            case JPH::EConstraintSubType::Slider: {
+                auto& s = static_cast<JPH::SliderConstraint&>(*r.c);
+                const auto [lo, hi] = j.limit ? LimitRange(j.limitMin, j.limitMax, FLT_MAX) : std::pair{-FLT_MAX, FLT_MAX};
+                s.SetLimits(lo, hi);
+                s.GetMotorSettings().SetForceLimit(std::max(j.motorStrength, 0.f));
+                if (j.motor == JointMotor::None) {
+                    s.SetMotorState(JPH::EMotorState::Off);
+                } else if (j.motor == JointMotor::Speed) {
+                    s.SetMotorState(JPH::EMotorState::Velocity);
+                    s.SetTargetVelocity(j.motorSpeed);
+                } else {
+                    s.SetMotorState(JPH::EMotorState::Position);
+                    s.SetTargetPosition(j.motorTarget);
+                }
+                break;
+            }
+            case JPH::EConstraintSubType::Distance: {
+                auto& d = static_cast<JPH::DistanceConstraint&>(*r.c);
+                const float length = j.length > 0 ? j.length : r.startLength;
+                d.SetDistance(length, length);
+                // 硬さ 0: 伸び縮みしない (棒)。Jolt のばねは「1 秒に揺れる回数」と「減衰の比」(1: すぐ止まる)。
+                d.SetLimitsSpringSettings(JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping, std::max(j.stiffness, 0.f), std::clamp(j.damping, 0.f, 1.f)));
+                break;
+            }
+            case JPH::EConstraintSubType::Cone:
+                static_cast<JPH::ConeConstraint&>(*r.c).SetHalfConeAngle(std::clamp(j.coneAngle, 0.f, 180.f) * kDeg);
+                break;
+            default: break;
+        }
+    }
+
+    // 作らない理由をコンソールに (関節 1 つにつき 1 度)。
+    void TellJoint(const SceneEntity& e, int nth, const char* why) {
+        if (jointsTold.insert({e.data.id, nth}).second) log::Warn("物理: 「{}」の関節 (番号 {}) を作りません: {}", e.data.name, nth, why);
+    }
+
+    // 部品「関節」1 つの Jolt の関節を作る / 保つ / 作り直す。
+    void SyncJoint(Scene& scene, SceneEntity& e, int nth, Joint& j) {
+        const int id = e.data.id;
+        const auto self = bodies.find(id);
+        if (self == bodies.end()) return TellJoint(e, nth, "この物に剛体 (とコライダー) がありません");
+        const int otherId = j.other.id <= static_cast<uint64_t>(std::numeric_limits<int>::max()) ? static_cast<int>(j.other.id) : -1;
+        if (otherId == id) return TellJoint(e, nth, "つなぐ相手が自分です");
+        const BodyRec* other = nullptr;
+        if (!j.other.Empty()) {
+            if (otherId < 0 || !scene.Find(otherId)) return TellJoint(e, nth, "つなぐ相手が見つかりません");
+            const auto o = bodies.find(otherId);
+            if (o == bodies.end()) return TellJoint(e, nth, "つなぐ相手に剛体 (とコライダー) がありません (切ってある物も)");
+            other = &o->second;
+        }
+        if (self->second.motion != Motion::Dynamic && (!other || other->motion != Motion::Dynamic)) {
+            return TellJoint(e, nth, "どちらも動く物ではありません (剛体の動き方が「動く」の物が 1 つは要ります)");
+        }
+        const bool flat = self->second.flat || (other && other->flat);
+        const std::pair<int, int> key{id, nth};
+        Fingerprint made;
+        made.Add(static_cast<int>(j.kind)).Add(otherId).Add(j.anchor).Add(j.axis).Add(j.otherAnchor).Add(j.coneAngle > 0).Add(flat);
+        made.Add(static_cast<int>(Key(self->second.id))).Add(other ? static_cast<int>(Key(other->id)) : 0);
+        auto found = joints.find(key);
+        if (found != joints.end() && found->second.made != made.h) {
+            Unjoin(found->second);
+            joints.erase(found);
+            found = joints.end();
+        }
+        if (found == joints.end()) {
+            JointRec r;
+            if (!MakeJoint(j, id, self->second, otherId, other, flat, r)) return TellJoint(e, nth, "物理の関節を作れません");
+            r.made = made.h;
+            found = joints.emplace(key, std::move(r)).first;
+            jointsTold.erase(key);
+        }
+        JointRec& r = found->second;
+        r.seen = true;
+        if (const uint64_t live = LiveOf(j); r.live != live) {
+            ApplyLive(r, j);
+            r.live = live;
+            Wake(r);
+        }
+    }
+
+    // Jolt の関節を作って物理に入れる (点と軸は Play の始めの = いまの 2 つの位置で、ワールドにして渡す)。
+    bool MakeJoint(const Joint& j, int id, const BodyRec& self, int otherId, const BodyRec* other, bool flat, JointRec& out) {
+        const auto selfPlace = placesCache.find(id);
+        if (selfPlace == placesCache.end()) return false;
+        const JointFrame frame = JointFrameOf(selfPlace->second);
+        Vec3 point = ToWorldPoint(frame, j.anchor);
+        Vec3 axis = ToWorldDirection(frame, j.axis).value_or(Vec3{0, 1, 0});
+        JointKind kind = j.kind;
+        if (flat) {  // 平面の中だけ: ヒンジ (と玉の関節) の軸は奥行き、スライダーの軸は X-Y の面に。
+            point.z = 0;
+            if (kind == JointKind::Ball) {
+                kind = JointKind::Hinge;
+                out.ballAsHinge = true;
+            }
+            if (kind == JointKind::Hinge) axis = {0, 0, 1};
+            if (kind == JointKind::Slider) axis = JointNormalized({axis.x, axis.y, 0}).value_or(Vec3{1, 0, 0});
+        }
+        const JPH::RVec3 p = J(point);
+        const JPH::Vec3 a = J(axis);
+        const JPH::Vec3 normal = a.GetNormalizedPerpendicular();
+        JPH::Ref<JPH::TwoBodyConstraintSettings> settings;
+        switch (kind) {
+            case JointKind::Fixed: {
+                auto* s = new JPH::FixedConstraintSettings();  // (軸は両方ワールドの X・Y: いまの向きの違いを保つ)
+                s->mPoint1 = s->mPoint2 = p;
+                settings = s;
+                break;
+            }
+            case JointKind::Hinge: {
+                auto* s = new JPH::HingeConstraintSettings();
+                s->mPoint1 = s->mPoint2 = p;
+                s->mHingeAxis1 = s->mHingeAxis2 = a;
+                s->mNormalAxis1 = s->mNormalAxis2 = normal;
+                s->mMotorSettings = JPH::MotorSettings(kMotorHz, kMotorDamping);
+                settings = s;
+                break;
+            }
+            case JointKind::Spring: {
+                // 相手の点: 相手から見た位置 (相手が世界なら、ワールドの位置)。
+                Vec3 to = j.otherAnchor;
+                if (other) {
+                    const auto otherPlace = placesCache.find(otherId);
+                    if (otherPlace == placesCache.end()) return false;
+                    to = ToWorldPoint(JointFrameOf(otherPlace->second), j.otherAnchor);
+                }
+                if (flat) to.z = 0;
+                auto* s = new JPH::DistanceConstraintSettings();
+                s->mPoint1 = J(to);  // (物体 1 = 相手)
+                s->mPoint2 = p;
+                const Vec3 d = JointSub(point, to);
+                out.startLength = std::sqrt(JointDot(d, d));
+                s->mMinDistance = s->mMaxDistance = out.startLength;
+                settings = s;
+                break;
+            }
+            case JointKind::Ball: {
+                if (j.coneAngle > 0) {
+                    auto* s = new JPH::ConeConstraintSettings();
+                    s->mPoint1 = s->mPoint2 = p;
+                    s->mTwistAxis1 = s->mTwistAxis2 = a;
+                    s->mHalfConeAngle = std::clamp(j.coneAngle, 0.f, 180.f) * kDeg;
+                    settings = s;
+                } else {
+                    auto* s = new JPH::PointConstraintSettings();
+                    s->mPoint1 = s->mPoint2 = p;
+                    settings = s;
+                }
+                break;
+            }
+            case JointKind::Slider: {
+                auto* s = new JPH::SliderConstraintSettings();
+                s->mPoint1 = s->mPoint2 = p;
+                s->mSliderAxis1 = s->mSliderAxis2 = a;
+                s->mNormalAxis1 = s->mNormalAxis2 = normal;
+                s->mMotorSettings = JPH::MotorSettings(kMotorHz, kMotorDamping);
+                settings = s;
+                break;
+            }
+        }
+        if (!settings) return false;
+        // 解く回数を増やす (その関節の島だけ)。既定 (速さ 10・位置 2) だと、重心が点から遠い物 (振り子) は制限で止まりきらず、
+        // 制限を数度越えて跳ね返り続けた (回るのだけを止める力と、点を保つ力が交互に打ち消し合う)。
+        settings->mNumVelocityStepsOverride = kJointVelocitySteps;
+        settings->mNumPositionStepsOverride = kJointPositionSteps;
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();  // (ステップの外: 誰も触っていない)
+        JPH::Body* b1 = other ? locks.TryGetBody(other->id) : &JPH::Body::sFixedToWorld;
+        JPH::Body* b2 = locks.TryGetBody(self.id);
+        if (!b1 || !b2) return false;
+        out.c = settings->Create(*b1, *b2);
+        if (!out.c) return false;
+        out.self = self.id;
+        out.other = other ? other->id : JPH::BodyID();
+        out.otherEntity = other ? otherId : 0;
+        system.AddConstraint(out.c);
+        return true;
+    }
+
+    // すべての部品「関節」の通りに、Jolt の関節を作る / 保つ / 消す (SyncAll の後: 物体と場所が要る)。
+    void SyncJoints(Scene& scene) {
+        if (jointOwners.empty() && joints.empty()) return;
+        for (auto& [k, r] : joints) r.seen = false;
+        const std::string jointType = reflect::TypeOf<Joint>().name;
+        for (const int id : jointOwners) {
+            SceneEntity* e = scene.Find(id);
+            if (!e) continue;
+            int nth = 0;
+            for (Component& c : e->components) {
+                if (c.type != jointType) continue;
+                const int n = nth++;
+                if (!c.Known()) continue;
+                Joint& j = *static_cast<Joint*>(c.value.Get());
+                if (!j.broken) SyncJoint(scene, *e, n, j);
+            }
+        }
+        for (auto it = joints.begin(); it != joints.end();) {  // (部品・物が無くなった。切った)
+            if (it->second.seen) {
+                ++it;
+                continue;
+            }
+            Unjoin(it->second);
+            it = joints.erase(it);
+        }
+        RebuildApart();
+        if (!toldJoints && !joints.empty()) log::Info("物理: 関節を {} 個作りました", joints.size());
+        toldJoints = toldJoints || !joints.empty();
+    }
+
+    // 壊れる力を超えた関節を外し (部品の broken)、スクリプトに知らせる (Update の後)。
+    void BreakJoints(Scene& scene, float dt, std::vector<game_production::SystemEvent>* events) {
+        if (joints.empty() || dt <= 0) return;
+        std::vector<std::pair<int, int>> broke;
+        for (const auto& [k, r] : joints) {
+            const Joint* j = JointOf(scene, k.first, k.second);
+            if (j && j->breakForce > 0 && JointImpulse(*r.c) / dt > j->breakForce) broke.push_back(k);
+        }
+        for (const auto& k : broke) {
+            const auto it = joints.find(k);
+            const int other = it->second.otherEntity;
+            Unjoin(it->second);
+            joints.erase(it);
+            if (Joint* j = JointOf(scene, k.first, k.second)) j->broken = true;
+            const SceneEntity* e = scene.Find(k.first);
+            log::Info("物理: 「{}」の関節 (番号 {}) が外れました (壊れる力を超えました)", e ? e->data.name : std::string(), k.second);
+            if (events) {
+                events->push_back({k.first, kJointBreakEvent, static_cast<double>(k.second), "self", other});
+                if (other != 0) events->push_back({other, kJointBreakEvent, static_cast<double>(k.second), "other", k.first});
+            }
+        }
+        if (!broke.empty()) RebuildApart();
     }
 
     // --- Transform への書き戻し ----------------------------------------------------------------
@@ -1222,11 +1617,12 @@ PhysicsWorld::PhysicsWorld() : impl_(std::make_unique<Impl>()) {}
 PhysicsWorld::~PhysicsWorld() = default;
 
 void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCall>* hooks, const game_production::AssetAccess* assets,
-                        const RuntimeRegistry* registry) {
+                        const RuntimeRegistry* registry, std::vector<game_production::SystemEvent>* events) {
     Impl& w = *impl_;
     if (assets) w.assets = assets;
     w.SyncAll(scene, dt);
     w.SyncStatic(scene, registry);
+    w.SyncJoints(scene);
     if (dt <= 0) return;
     w.stepped = true;
     if (gravity.x != w.gravityNow.x || gravity.y != w.gravityNow.y || gravity.z != w.gravityNow.z) {
@@ -1249,6 +1645,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     const auto t0 = std::chrono::steady_clock::now();
     w.system.Update(dt, 1, j.temp, j.jobs);
     w.stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    w.BreakJoints(scene, dt, events);
     w.WriteBack(scene);
     w.Tell(hooks);
     std::vector<uint32_t> others;
@@ -1538,6 +1935,58 @@ std::optional<Vec3> PhysicsWorld::CharacterGravity(Scene& scene, int entity) {
 }
 
 size_t PhysicsWorld::Bodies() const { return impl_->bodies.size(); }
+
+// --- 関節 ---------------------------------------------------------------------------------------
+size_t PhysicsWorld::Joints() const { return impl_->joints.size(); }
+
+bool PhysicsWorld::JointActive(int entity, int nth) const { return impl_->joints.contains({entity, nth}); }
+
+bool PhysicsWorld::BreakJoint(Scene& scene, int entity, int nth) {
+    Impl& w = *impl_;
+    Joint* j = Impl::JointOf(scene, entity, nth);
+    if (!j || j->broken) return false;
+    j->broken = true;
+    if (const auto it = w.joints.find({entity, nth}); it != w.joints.end()) {
+        w.Unjoin(it->second);
+        w.joints.erase(it);
+        w.RebuildApart();
+    }
+    return true;
+}
+
+std::optional<bool> PhysicsWorld::JointBroken(const Scene& scene, int entity, int nth) {
+    const SceneEntity* e = scene.Find(entity);
+    const Component* c = e && nth >= 0 ? e->FindComponent(reflect::TypeOf<Joint>().name, static_cast<size_t>(nth)) : nullptr;
+    if (!c || !c->Known()) return std::nullopt;
+    return static_cast<const Joint*>(c->value.Get())->broken;
+}
+
+bool PhysicsWorld::SetJointMotor(Scene& scene, int entity, int nth, JointMotor how, float value) {
+    Impl& w = *impl_;
+    Joint* j = Impl::JointOf(scene, entity, nth);
+    if (!j) return false;
+    j->motor = how;
+    if (how == JointMotor::Speed) j->motorSpeed = value;
+    if (how == JointMotor::Target) j->motorTarget = value;
+    if (const auto it = w.joints.find({entity, nth}); it != w.joints.end()) {  // (すぐ効かせる: 次のステップを待たない)
+        Impl::ApplyLive(it->second, *j);
+        it->second.live = Impl::LiveOf(*j);
+        w.Wake(it->second);
+    }
+    return true;
+}
+
+std::optional<float> PhysicsWorld::JointAngle(int entity, int nth) const {
+    const auto it = impl_->joints.find({entity, nth});
+    if (it == impl_->joints.end() || it->second.c->GetSubType() != JPH::EConstraintSubType::Hinge) return std::nullopt;
+    return static_cast<const JPH::HingeConstraint&>(*it->second.c).GetCurrentAngle() / kDeg;
+}
+
+std::optional<float> PhysicsWorld::JointPosition(int entity, int nth) const {
+    const auto it = impl_->joints.find({entity, nth});
+    if (it == impl_->joints.end() || it->second.c->GetSubType() != JPH::EConstraintSubType::Slider) return std::nullopt;
+    return static_cast<const JPH::SliderConstraint&>(*it->second.c).GetCurrentPosition();
+}
 size_t PhysicsWorld::Characters() const { return impl_->chars.size(); }
 size_t PhysicsWorld::StaticPieces() const { return impl_->statics.size(); }
 size_t PhysicsWorld::ActiveBodies() const { return impl_->system.GetNumActiveBodies(JPH::EBodyType::RigidBody); }
@@ -1550,7 +1999,7 @@ PhysicsWorld& WorldOf(Scene& scene) { return scene.PlayState<PhysicsWorld>("rm_e
 
 void RunPhysics(game_production::SystemContext& ctx) {
     const PhysicsSettings* settings = ctx.scene.Setting<PhysicsSettings>();
-    WorldOf(ctx.scene).Step(ctx.scene, ctx.dt, settings ? settings->gravity : PhysicsSettings{}.gravity, ctx.hooks, ctx.assets, ctx.registry);
+    WorldOf(ctx.scene).Step(ctx.scene, ctx.dt, settings ? settings->gravity : PhysicsSettings{}.gravity, ctx.hooks, ctx.assets, ctx.registry, ctx.events);
 }
 
 }  // namespace rm::physics

@@ -8,9 +8,11 @@
 //     1 部品の通りに物体を作る (作る、変わったら作り直す、エンティティ / 部品 / 有効 が無くなれば消す);
 //       スクリプトが Transform を置いたなら、物体もそこへ行く。ほかのプラグインの動かない形 (口
 //       static_shapes: タイルマップの区画・地形の区画の高さの格子) も、版の変わった物だけ作り直す (StaticShapes.h)
+//       部品「関節」の通りに Jolt の関節 (Constraint) を作る / 保つ / 消す (物体を作った後。Joint.h)
 //     2 ゲーム設定の 物理の刻み で、ゲーム設定の 重力 を使って Jolt が進む
-//     3 物体が動いた先を Transform に書き戻す (動く 物体、キャラクター)
-//     4 触れた / 離れたもの: スクリプトへ HookCall (OnHit / OnTriggerEnter / OnTriggerExit)
+//     3 壊れる力を超えた関節を外す (スクリプトの OnEvent に "OnJointBreak")
+//     4 物体が動いた先を Transform に書き戻す (動く 物体、キャラクター)
+//     5 触れた / 離れたもの: スクリプトへ HookCall (OnHit / OnTriggerEnter / OnTriggerExit)
 //
 // 2D の物体 (Transform 2D についた コライダー (2D)) は、平面に留まる Jolt の物体: X と Y に動き、
 // Z まわりにだけ回る (Jolt の AllowedDOFs) - 2D と 3D は 1 つのワールドを共有する。
@@ -19,6 +21,7 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 
 #include <cstddef>
@@ -35,6 +38,10 @@ enum class KinematicCarry {
     Place,     // 速さを持たせずに Transform の所へ置く (何も運ばない。横の物は押すというより押し出す)。上の物は呼んだ側が Carry で運ぶ
 };
 
+// 関節が壊れたときにスクリプトの OnEvent へ送るイベントの名前。e.number: 関節の番号 (その関節を持つ物の何番目か、0 から)。
+// 関節を持つ物には e.entity = 相手 (世界なら無効)・e.text = "self"、相手の物には e.entity = 関節を持つ物・e.text = "other"。
+inline constexpr const char* kJointBreakEvent = "OnJointBreak";
+
 // ワールドの枠: 原点と 3 本の軸 (長さは問わない: 向きだけ使う)。
 struct WorldFrame {
     Vec3 origin{0, 0, 0};
@@ -48,10 +55,32 @@ public:
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-    // `scene` に対する `dt` 秒の固定ステップ 1 回。`hooks` / `assets` / `registry`: SystemContext と同じ (null でもよい。
-    // `registry` が無いと、ほかのプラグインの動かない形 (口 static_shapes) は作らない)。
+    // `scene` に対する `dt` 秒の固定ステップ 1 回。`hooks` / `assets` / `registry` / `events`: SystemContext と同じ (null でもよい。
+    // `registry` が無いと、ほかのプラグインの動かない形 (口 static_shapes) は作らない。`events` が無いと、関節が壊れても
+    // スクリプトに知らせない)。
     void Step(game_production::Scene& scene, float dt, Vec3 gravity, std::vector<game_production::HookCall>* hooks,
-              const game_production::AssetAccess* assets, const RuntimeRegistry* registry = nullptr);
+              const game_production::AssetAccess* assets, const RuntimeRegistry* registry = nullptr,
+              std::vector<game_production::SystemEvent>* events = nullptr);
+
+    // --- 関節 (部品「関節」: Joint.h。docs/PHYSICS_JOINTS.md) ---------------------------------------------
+    // 関節は Step が物体を作った後に作る (Play の始めの 2 つの位置で)。`nth`: その物の何番目の関節か (0 から)。
+    // 壊れる力を超えた関節は外し (部品の broken)、スクリプトの OnEvent に "OnJointBreak" を送る (kJointBreakEvent)。
+    // いま物理の中にある関節の数 (作らなかった・壊れた関節は数えない)。
+    size_t Joints() const;
+    // その関節がいま物理の中にあるか (作らなかった・まだ作っていない・壊れた: false)。
+    bool JointActive(int entity, int nth) const;
+    // 関節を外す (部品の broken を立てる。OnJointBreak は送らない)。false: そんな関節が無い・もう外れている。
+    bool BreakJoint(game_production::Scene& scene, int entity, int nth);
+    // 外れたか (nullopt: そんな関節が無い)。
+    static std::optional<bool> JointBroken(const game_production::Scene& scene, int entity, int nth);
+    // モーターを「速さで動かす」(`value`: ヒンジは度/秒・スライダーは長さ/秒) か「目標へ動かす」(ヒンジは度・スライダーは長さ) にする。
+    // 部品の値を書き換え、物理の中の関節にもすぐ効かせる。false: そんな関節が無い。
+    bool SetJointMotor(game_production::Scene& scene, int entity, int nth, JointMotor how, float value);
+    // ヒンジ (2D の玉の関節も) の今の角度 (度。Play の始めが 0。軸のまわりに、Transform の回転と同じ向きが +)。
+    // nullopt: ヒンジでない・物理の中に無い。
+    std::optional<float> JointAngle(int entity, int nth) const;
+    // スライダーの今の位置 (Play の始めが 0。軸の向きが +)。nullopt: スライダーでない・物理の中に無い。
+    std::optional<float> JointPosition(int entity, int nth) const;
 
     // --- スクリプト用 (RMPhysics.h)。まだ物体が無いエンティティには、ここで作る (Tick で作った弾に
     // すぐ速さを与えられる)。false / nullopt: 物体が無い (コライダーが無い、力に対するトリガー ...)。

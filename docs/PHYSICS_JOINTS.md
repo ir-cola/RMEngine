@@ -40,6 +40,16 @@ RM の物理は Jolt なので、関節は Jolt の Constraint (Fixed / Hinge / 
 - **壊れる**: 固定ステップごとに、関節が出した力 (Jolt の `GetTotalLambdaPosition` ÷ dt) が「壊れる力」を超えたら外し (`broken`)、両方を起こし、スクリプトの `OnJointBreak` に知らせる (この物と相手。部品の番号つき)
 - スクリプト `rm::Joint` (`sdk/RMJoint.h` か物理の SDK に足す): `Break(e, n)`・`Broken(e, n)`・`SetMotorSpeed(e, n, v)`・`SetMotorTarget(e, n, v)`・`Angle(e, n)` (ヒンジの今の角度)・`Position(e, n)` (スライダー)。`n`: その物の何番目の関節 (0 から)
 
+### 実装メモ (2026-12-08)
+
+- `PhysicsWorld::Step` が `SyncAll` (物体) → `SyncJoints` (関節) → Jolt → `BreakJoints` の順。Jolt の関節は物体 1 = 相手 (世界は `Body::sFixedToWorld`)・物体 2 = この物 (角度・位置が「この物が相手に対して」になる)。物体を消す前に、その物体を指す関節を外す (`RemoveJointsOn`)
+- 作り直すのは、種類・相手・点・軸・相手の点・円すいの有無・2D か・物体が変わったとき。制限・ばね・モーター・ぶつかるはその場で変える (Play の始めの 0 はそのまま)
+- ヒンジ・スライダーの制限は Jolt の決まり (下 <= 0 <= 上。ヒンジは ±180 度の内) に入れ、幅 0 は少し開ける。「目標へ動かす」モーターはばね 8 Hz・減衰 1 (Jolt の既定 2 Hz だと重さで目標から下がる)。強さは力 / トルクの上限
+- 関節は 1 つずつ解く回数を増やす (速さ 30・位置 10。Jolt の既定は 10・2)。既定のままだと、重心が点から遠い物 (振り子) が制限を数度越えて跳ね返り続けた
+- ぶつからない組: `GroupFilterTable` (サブグループの数を先に決める表) ではなく、同じ考えの小さな `GroupFilter` (JointPairs) を 1 つ。剛体の物体はどれもグループ 1・サブグループ = エンティティの番号を持ち、外す組 (エンティティの番号の組) をステップの外で書き換える
+- 壊れる: 点を保つ力積 (`GetTotalLambdaPosition`: 固定・ヒンジ・玉・円すい・スライダーは Vec3 / 2 つの長さ、ばねは軸の 1 つ) ÷ dt。OnJointBreak はゲーム制作の ABI を変えずに、システムのイベント (`SystemContext::events` → スクリプトの OnEvent) で送る: 名前 "OnJointBreak"・number = 関節の番号・entity = 相手・text = "self" / "other"。スクリプトの `Break` は知らせない
+- スクリプトの API は物理の部品の版 3 (`RmPhysicsApi3`。版 2 を先頭に持つ)。点と軸をワールドにする枠は `Shapes.h` の `JointFrameOf` (3D の行列・2D の行列・EntityPlace)
+
 ## 4. エディター
 
 - 関節を持つ物を選んでいる間 (Play 中でない)、シーンビューに: つなぐ点 (印)・相手の物への線・軸 (矢印)・ヒンジの角度の制限 (扇)・玉の円すい・スライダーの範囲 (線分)・ばねの線 (ジグザグ)

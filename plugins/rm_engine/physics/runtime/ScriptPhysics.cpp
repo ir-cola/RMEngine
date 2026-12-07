@@ -1,8 +1,9 @@
-// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h)。再生しているシーンに対して働く。
+// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節。再生しているシーンに対して働く。
 // RmApi::ctx はゲーム制作の ScriptWorld。
 
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
 
+#include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/physics/runtime/sdk/RMPhysicsAbi.h"
 
@@ -130,6 +131,53 @@ int GravityApi(void* ctx, uint64_t e, float out[3]) {
 
 constexpr RmPhysicsApi2 kTable2{kTable, &RaycastIgnoringApi, &SphereCastApi, &LaunchApi, &GroundVelocityApi, &GravityApi};
 
+// 版 3: 関節。
+int JointCountApi(void* ctx, uint64_t e) {
+    game_production::Scene* s = SceneOf(ctx);
+    const game_production::SceneEntity* x = s && IdOk(e) ? s->Find(static_cast<int>(e)) : nullptr;
+    return x ? static_cast<int>(x->CountComponents(reflect::TypeOf<Joint>().name)) : 0;
+}
+
+int JointBreakApi(void* ctx, uint64_t e, int n) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).BreakJoint(*s, static_cast<int>(e), n) ? 1 : 0;
+}
+
+int JointBrokenApi(void* ctx, uint64_t e, int n) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && PhysicsWorld::JointBroken(*s, static_cast<int>(e), n).value_or(false) ? 1 : 0;
+}
+
+int JointSetMotorSpeedApi(void* ctx, uint64_t e, int n, float speed) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).SetJointMotor(*s, static_cast<int>(e), n, JointMotor::Speed, speed) ? 1 : 0;
+}
+
+int JointSetMotorTargetApi(void* ctx, uint64_t e, int n, float target) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).SetJointMotor(*s, static_cast<int>(e), n, JointMotor::Target, target) ? 1 : 0;
+}
+
+int JointAngleApi(void* ctx, uint64_t e, int n, float* out) {
+    if (out) *out = 0;
+    game_production::Scene* s = SceneOf(ctx);
+    const auto a = s && IdOk(e) ? WorldOf(*s).JointAngle(static_cast<int>(e), n) : std::nullopt;
+    if (!a) return 0;
+    if (out) *out = *a;
+    return 1;
+}
+
+int JointPositionApi(void* ctx, uint64_t e, int n, float* out) {
+    if (out) *out = 0;
+    game_production::Scene* s = SceneOf(ctx);
+    const auto p = s && IdOk(e) ? WorldOf(*s).JointPosition(static_cast<int>(e), n) : std::nullopt;
+    if (!p) return 0;
+    if (out) *out = *p;
+    return 1;
+}
+
+constexpr RmPhysicsApi3 kTable3{kTable2, &JointCountApi, &JointBreakApi, &JointBrokenApi, &JointSetMotorSpeedApi, &JointSetMotorTargetApi, &JointAngleApi, &JointPositionApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -139,6 +187,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart2() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION2, &kTable2};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart3() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION3, &kTable3};
     return part;
 }
 

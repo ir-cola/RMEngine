@@ -5,6 +5,7 @@
 
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/JointMath.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Transform.h"
@@ -25,6 +26,12 @@ struct EntityPlace {
 // 親の位置 `up` (null: 一番上) の下にある `e` の位置。false: 自分の位置は持たない
 // (Transform / Transform 2D がない): そのとき `out` は子のいる所 (親の位置) になる。
 bool PlaceUnder(const game_production::SceneEntity& e, const EntityPlace* up, EntityPlace& out);
+
+// 関節の点と軸をワールドにする枠 (JointMath.h): ワールド行列の原点と 3 本の軸 (大きさを含む)。2D (平面上) は
+// X と Y が平面の中、Z は奥行き (0, 0, 1)。Play の関節・シーンビューの線・「今の位置から決める」が使う。
+JointFrame JointFrameOf(const space3d::Mat4& world);
+JointFrame JointFrameOf(const space2d::Mat3& world);
+JointFrame JointFrameOf(const EntityPlace& place);
 
 // 分解したワールド行列: どこに、どの向きに (純粋な回転、列の長さ 1)、どれだけ大きいか。
 struct Pose {

@@ -24,6 +24,7 @@
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/game_x_navigation/runtime/Components.h"
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
@@ -326,11 +327,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 14);
+    CHECK(tree.templates.size() == 15);
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -396,8 +397,9 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<tween::Motion>());
             types.push_back(&reflect::TypeOf<rm::path::Path>());
             types.push_back(&reflect::TypeOf<rm::path::PathFollower>());
+            types.push_back(&reflect::TypeOf<physics::Joint>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
-            scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>()});
+            scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
             // リストには .meta の id で名前をつける。
             CHECK(!data.Find("scene"));

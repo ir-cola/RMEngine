@@ -23,6 +23,18 @@
 //   rm::Character::Launch(self, 5.0f);         // 地面にいなくても跳ぶ (空中ジャンプ)。版 2
 //   rm::Physics::SphereCast(from, dir, 0.2f, 4.0f, self, &hit);  // 球を飛ばす (自分は除く)。版 2
 //
+// 関節 (部品「関節」。n: その物の何番目の関節か、0 から)。版 3:
+//   rm::Joint::Break(door, 0);                     // 外す (OnJointBreak は送らない)
+//   bool gone = rm::Joint::Broken(door, 0);        // 外れたか (壊れる力を超えた / Break)
+//   rm::Joint::SetMotorSpeed(wheel, 0, 180.0f);    // モーターを速さで: ヒンジは度/秒、スライダーは長さ/秒
+//   rm::Joint::SetMotorTarget(lift, 0, 2.0f);      // モーターを目標へ: ヒンジは度、スライダーは長さ (Play の始めが 0)
+//   float deg = rm::Joint::Angle(door, 0);         // ヒンジの今の角度 (度。Play の始めが 0)
+//   float pos = rm::Joint::Position(lift, 0);      // スライダーの今の位置 (Play の始めが 0)
+// 壊れる力を超えて外れた関節は、スクリプトの OnEvent に "OnJointBreak" で知らせる (関節を持つ物と相手の両方に):
+//   void OnEvent(rm::Entity self, const rm::Event& e) {
+//       if (e.Is("OnJointBreak")) { e.number: 関節の番号、e.entity: 相手 (世界なら無効)、e.text: "self" (自分の関節) / "other" (相手の関節) }
+//   }
+//
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
 #pragma once
@@ -36,6 +48,7 @@ namespace Physics {
 namespace detail {
 inline const RmPhysicsApi* Api() { return Part<RmPhysicsApi>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION); }
 inline const RmPhysicsApi2* Api2() { return Part<RmPhysicsApi2>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION2); }
+inline const RmPhysicsApi3* Api3() { return Part<RmPhysicsApi3>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION3); }
 }  // namespace detail
 
 struct RayHit {
@@ -149,5 +162,48 @@ inline Vec3 Gravity(Entity e) {
     return {v[0], v[1], v[2]};
 }
 }  // namespace Character
+
+// 関節 (部品「関節」)。n: その物の何番目の関節か (0 から)。物理が無い・そんな関節が無いと何もせず false / 0。
+namespace Joint {
+// その物の関節の数。
+inline int Count(Entity e) {
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    return a ? a->jointCount(rm::Api()->ctx, e.id) : 0;
+}
+// 外す (スクリプトから。OnJointBreak は送らない)。false: もう外れている。
+inline bool Break(Entity e, int n = 0) {
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    return a && a->jointBreak(rm::Api()->ctx, e.id, n) != 0;
+}
+// 外れたか (壊れる力を超えた、または Break)。
+inline bool Broken(Entity e, int n = 0) {
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    return a && a->jointBroken(rm::Api()->ctx, e.id, n) != 0;
+}
+// モーターを「速さで動かす」にする: ヒンジは度/秒、スライダーは長さ/秒 (マイナスで逆)。
+inline bool SetMotorSpeed(Entity e, int n, float speed) {
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    return a && a->jointSetMotorSpeed(rm::Api()->ctx, e.id, n, speed) != 0;
+}
+// モーターを「目標へ動かす」にする: ヒンジは度、スライダーは長さ (Play の始めの所が 0)。
+inline bool SetMotorTarget(Entity e, int n, float target) {
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    return a && a->jointSetMotorTarget(rm::Api()->ctx, e.id, n, target) != 0;
+}
+// ヒンジの今の角度 (度。Play の始めが 0)。
+inline float Angle(Entity e, int n = 0) {
+    float v = 0;
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    if (a) a->jointAngle(rm::Api()->ctx, e.id, n, &v);
+    return v;
+}
+// スライダーの今の位置 (Play の始めが 0。軸の向きが +)。
+inline float Position(Entity e, int n = 0) {
+    float v = 0;
+    const RmPhysicsApi3* a = Physics::detail::Api3();
+    if (a) a->jointPosition(rm::Api()->ctx, e.id, n, &v);
+    return v;
+}
+}  // namespace Joint
 
 }  // namespace rm

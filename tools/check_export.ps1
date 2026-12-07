@@ -23,6 +23,7 @@ $templates = @(
     @('rm_engine', 'game_x_2d', 'game_2d'),
     @('rm_engine', 'game_x_3d', 'game_3d'),
     @('rm_engine', 'physics', 'physics_3d'),
+    @('rm_engine', 'physics', 'joints_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
@@ -76,7 +77,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -200,6 +201,26 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。道に沿って動き始め、見回りの敵に点のイベント「一周」が届き (テンプレートのスクリプト)、動く床が動かす間だけキネマティックになり、上の箱をしっかり運びました'
+    }
+    # 関節の見本: 部品「関節」から Jolt の関節を 9 個作り (扉・振り子・ばね・台・橋の 5 つ)、重い玉が乗った橋の真ん中の関節が
+    # 壊れる力を超えて外れ、見本のスクリプト (JointBreakLog。Scripts.dll) の OnEvent に OnJointBreak が届いた。台のスクリプト
+    # (SliderBackAndForth) が rm::Joint でモーターを動かし始めた (game.log)。
+    if ($t[2] -eq 'joints_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        $made = [regex]::Match($gameLog, '物理: 関節を (\d+) 個作りました')
+        if (-not $made.Success -or [int]$made.Groups[1].Value -ne 9) { $lacks += "関節を 9 個作っていません ($($made.Groups[1].Value) 個)" }
+        if ($gameLog -match '物理: 「.+」の関節 \(番号 \d+\) を作りません') { $lacks += '作れない関節があります' }
+        if ($gameLog -notmatch '物理: 「橋の板 3」の関節 \(番号 0\) が外れました') { $lacks += '橋の真ん中の関節が外れていません' }
+        if ($gameLog -notmatch '関節の見本: 「橋の板 3」の関節 \(番号 0\) が壊れました') { $lacks += 'スクリプトに OnJointBreak が届いていません' }
+        if ($gameLog -notmatch '関節の見本: 台をモーターで上下させます') { $lacks += '台のスクリプトが動いていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。関節を 9 個作り、重い玉で橋の真ん中の関節が外れて、スクリプトに OnJointBreak が届きました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

@@ -105,5 +105,7 @@
   "これより強く引かれると外れます (N)。スクリプトの OnJointBreak に知らせます。0: 壊れない": "Comes apart when pulled harder than this (N) and tells scripts via OnJointBreak. 0: never breaks",
   "つないだ物どうしでぶつかる": "Connected objects collide",
   "切る (ふつう): つないだ 2 つはぶつからない": "Off (usual): the two connected objects do not collide",
-  "なし": "None"
+  "なし": "None",
+  "関節の見本 (3D)": "Joints sample (3D)",
+  "部品「関節」の見本: 柱にヒンジでつないだ扉 (モーターで開き、90 度で止まる)・玉の関節の振り子・天井から吊ったばね・モーターで上下するスライダーの台 (スクリプト SliderBackAndForth)・重い玉で真ん中の関節が外れる橋 (スクリプト JointBreakLog。OnJointBreak)。": "A sample of the Joint component: a door joined to a post by a hinge (its motor opens it and it stops at 90 degrees), a pendulum on a ball joint, a spring hanging from a ceiling, a platform on a slider moved up and down by its motor (script SliderBackAndForth), and a bridge whose middle joint breaks under a heavy ball (script JointBreakLog, OnJointBreak)."
 }

@@ -1,0 +1,53 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "joints_3d",
+  "path": [
+    "game",
+    "3d",
+    "joints"
+  ],
+  "name": "関節の見本 (3D)",
+  "description": "部品「関節」の見本: 柱にヒンジでつないだ扉 (モーターで開き、90 度で止まる)・玉の関節の振り子・天井から吊ったばね・モーターで上下するスライダーの台 (スクリプト SliderBackAndForth)・重い玉で真ん中の関節が外れる橋 (スクリプト JointBreakLog。OnJointBreak)。",
+  "order": 11,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "f3c7493c7fc941f19864874f665cdaf4"
+            ],
+            "open": "f3c7493c7fc941f19864874f665cdaf4"
+          }
+        }
+      }
+    ]
+  }
+}
