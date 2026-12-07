@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.114",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "ゲーム制作: 「道に沿って動く」に「乗せる」を足しました。動く床の上の物やキャラクターを、物理で (摩擦で) か しっかり (床と同じだけ動かす) で運べます (3D と 2D)",
+          "en": "Game production: added Carry to Path Follower. Moving floors carry objects and characters on them, either physically (by friction) or firmly (moved exactly with the floor), in 3D and 2D"
+        },
+        {
+          "ja": "ゲーム制作: 「乗せる」の既定は「なし」です。道で動く剛体の上の物は、選ばない限り運ばれなくなりました (上下に動く床には乗れます)",
+          "en": "Game production: Carry defaults to None, so objects on a path-driven rigid body are no longer carried unless you choose a mode (lifts still work)"
+        }
+      ]
+    },
+    {
       "version": "0.0.113",
       "date": "2026-12-08",
       "items": [
