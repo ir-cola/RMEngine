@@ -307,6 +307,21 @@ typedef struct RmMouseApi {
     void (*screenSize)(void* ctx, float out[2]);
 } RmMouseApi;
 
+/* マウス、版 2: 版 1 の 4 つ (先頭に同じ並びで) と、カーソルを隠す・閉じ込める (FPS や TPS の視点)。
+ * setLocked(1): カーソルを隠し、ゲームの窓の真ん中に留める (書き出したゲームは ClipCursor で窓の中に
+ * 閉じ込める)。そのあいだ delta はマウスが動いた量そのもの (端で止まらない)。
+ * エンジンが放すことがある: ゲームの窓が前でなくなったとき、エディターの Play で Esc を押したとき
+ * (Esc はゲームにも届く)。そのとき locked は 0 を返す - もう一度 setLocked(1) で閉じ込め直す。
+ * setVisible(0): ゲームの上にあるあいだカーソルを描かない (閉じ込めない)。 */
+#define RM_PART_MOUSE_VERSION2 2u
+typedef struct RmMouseApi2 {
+    RmMouseApi v1;
+    void (*setVisible)(void* ctx, int visible);
+    void (*setLocked)(void* ctx, int locked);
+    int (*locked)(void* ctx);  /* いま閉じ込めている (エンジンが放したら 0) */
+    int (*visible)(void* ctx); /* setVisible の値 */
+} RmMouseApi2;
+
 /* 時間: "rm_engine.game_production.time"、1。倍率はゲームのすべての dt (スクリプトの
  * Tick、システム、物理、パーティクル) に掛かる。0 でそれらが止まる (ポーズメニュー) - Tick は呼ばれ続ける。 */
 #define RM_PART_TIME "rm_engine.game_production.time"

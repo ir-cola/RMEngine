@@ -86,6 +86,7 @@ LPCWSTR CursorResource(ui::Cursor c) {
         default: return IDC_ARROW;
     }
 }
+HCURSOR CursorHandle(ui::Cursor c) { return c == ui::Cursor::None ? nullptr : LoadCursorW(nullptr, CursorResource(c)); }
 
 }  // namespace
 
@@ -223,7 +224,7 @@ void ScreenWindow::UpdateMouseLock() {
         anchorY_ = input_.mouseY;
         SetCursor(nullptr);
     } else {
-        SetCursor(LoadCursorW(nullptr, CursorResource(cursor_)));
+        SetCursor(CursorHandle(cursor_));
     }
 }
 
@@ -354,7 +355,7 @@ void ScreenWindow::RunFrame() {
     const ui::Cursor want = ctx_.GetCursor();
     if (want != cursor_) {
         cursor_ = want;
-        if (input_.mouseInside && !mouseLocked_) SetCursor(LoadCursorW(nullptr, CursorResource(cursor_)));
+        if (input_.mouseInside && !mouseLocked_) SetCursor(CursorHandle(cursor_));
     }
     // 状態を変えたフレーム (メニューを開いた、ボタンを押したなど) の後にはもう 1 フレーム続け、
     // フレームの前のほうで描いた物も新しい状態を見られるようにする。回数に上限がある。
@@ -584,7 +585,7 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
                 return TRUE;
             }
             if (LOWORD(lp) == HTCLIENT) {
-                SetCursor(LoadCursorW(nullptr, CursorResource(cursor_)));
+                SetCursor(CursorHandle(cursor_));
                 return TRUE;
             }
             handled = false;

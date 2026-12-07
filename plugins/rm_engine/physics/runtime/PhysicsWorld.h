@@ -56,6 +56,9 @@ public:
     // (トリガーは除く)。キャラクターにも当たる (その物体に)。`ignoreEntity` (0 以外) のエンティティの物体には当たらない
     // (足の IK が自分のキャラクターの体に当たらないように)。
     std::optional<RayHit> Raycast(Vec3 origin, Vec3 direction, float maxDistance, int ignoreEntity = 0) const;
+    // 半径 `radius` の球を `origin` から `direction` へ最大 `maxDistance` 動かしたとき、最初に当たるもの (トリガーと
+    // `ignoreEntity` は除く)。distance: 球の中心が動けた距離 (始めから重なっていれば 0)。
+    std::optional<RayHit> SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity = 0) const;
 
     // キャラクター (キャラクター): `velocity` (その水平の成分) で、別の指示があるまで歩く; 地面にいる
     // 時にジャンプする; 立っている所。
@@ -63,6 +66,10 @@ public:
     bool Jump(game_production::Scene& scene, int entity, float speed);
     bool Grounded(int entity) const;
     std::optional<Vec3> GroundNormal(int entity) const;
+    // 立っている物の速さ (nullopt: キャラクターでない、何にも立っていない)。
+    std::optional<Vec3> GroundVelocity(int entity) const;
+    // そのキャラクターにかかる重力 (シーンの 重力 × 重力の倍率。まだステップしていなければ既定の重力で)。
+    std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
 
     // いま物体 / キャラクターがいくつあるか (テスト、コンソール用)。
     size_t Bodies() const;

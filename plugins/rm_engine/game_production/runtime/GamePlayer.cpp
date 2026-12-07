@@ -107,19 +107,23 @@ public:
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
         }
         api_ = MakeScriptApi(world_);
+        // プラグインのテンプレートのスクリプト (簡易移動 …: exe の中にある) と、プロジェクトのスクリプト (Scripts.dll)。
+        for (const std::string& p : scripts_.SetBuiltins(BuiltinScriptsOf(host_.Registry()), api_)) host_.Log(2, p);
         const std::filesystem::path dll = host_.Folder() / game::kScriptsDll;
         std::error_code ec;
         if (std::filesystem::exists(dll, ec)) {
             std::string why;
             if (scripts_.Load(dll, api_, &why)) {
-                for (const reflect::TypeDesc* t : scripts_.Types()) {
-                    types.push_back(t);
-                    multiple.push_back(t);
-                }
                 host_.Log(0, std::format("スクリプト: {} 個", scripts_.Types().size()));
             } else {
                 host_.Log(2, "スクリプト (Scripts.dll) を使えません: " + why);
             }
+        } else if (scripts_.Loaded()) {
+            host_.Log(0, std::format("スクリプト: テンプレートのスクリプト {} 個 (Scripts.dll なし)", scripts_.Types().size()));
+        }
+        for (const reflect::TypeDesc* t : scripts_.Types()) {
+            types.push_back(t);
+            multiple.push_back(t);
         }
         scene_.SetComponentTypes(std::move(types), std::move(multiple));
         scene_.SetSettingTypes(SettingTypes(host_.Registry()));
@@ -223,7 +227,11 @@ public:
         const double dt = realDt * world_.timeScale;
         movedFor_ += static_cast<float>(dt);
         world_.unscaledDt = static_cast<float>(realDt);
-        world_.SetPointer(host_.Pointer(), screen_);
+        // カーソル (スクリプトが前のフレームに頼んだもの)。閉じ込められなかった (窓が前にない) ときは放した
+        // ことにする: スクリプトの Locked() が false になり、クリックなどでまた SetLocked(true) を呼ぶ。
+        const std::optional<Vec2> lockedDelta = host_.CursorFrame(world_.cursorVisible, world_.CursorLocked());
+        if (world_.CursorLocked() && !lockedDelta) world_.cursorReleased = true;
+        world_.SetPointer(host_.Pointer(), screen_, lockedDelta);
         // スクリプト (キーを読む)、それからシステムと、その固定ステップ。
         if (scripts_.Loaded()) {
             world_.scene = &scene_;

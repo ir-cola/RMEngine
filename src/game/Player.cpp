@@ -160,6 +160,7 @@ public:
             if (smoke_ && ++frames >= 5 && smokeTime >= kSmokeSeconds) break;
         }
         game_->Stop();
+        ReleaseCursor();
         if (smoke_) {
             log::Info("ゲームを終わりました (--smoke: {} フレーム描けました)", frames);
         } else {
@@ -226,6 +227,33 @@ public:
         }
     }
     void Quit() override { quit_ = true; }
+    std::optional<Vec2> CursorFrame(bool visible, bool locked) override {
+        const HWND hwnd = window_.Handle();
+        cursorHidden_ = !visible || locked;
+        // --smoke (人がいない) と、ウィンドウが前にないときは閉じ込めない (ほかのアプリのマウスを取らない)。
+        const bool want = locked && hwnd && !smoke_ && GetForegroundWindow() == hwnd && !IsIconic(hwnd);
+        if (!want) {
+            ReleaseCursor();
+            return std::nullopt;
+        }
+        RECT client{};
+        GetClientRect(hwnd, &client);
+        POINT corner[2] = {{client.left, client.top}, {client.right, client.bottom}};
+        MapWindowPoints(hwnd, nullptr, corner, 2);
+        const RECT screen{corner[0].x, corner[0].y, corner[1].x, corner[1].y};
+        const POINT center{(screen.left + screen.right) / 2, (screen.top + screen.bottom) / 2};
+        Vec2 moved{0, 0};
+        POINT p{};
+        if (cursorLocked_ && GetCursorPos(&p)) {
+            const float scale = target_.Dpi() / 96.f;
+            moved = {static_cast<float>(p.x - center.x) / scale, static_cast<float>(p.y - center.y) / scale};
+        }
+        ClipCursor(&screen);  // (窓が動いたかもしれない: 毎フレーム)
+        SetCursorPos(center.x, center.y);
+        SetCursor(nullptr);
+        cursorLocked_ = true;
+        return moved;
+    }
     // クライアント領域の上のマウス (DIP。Draw に渡される大きさ)。このウィンドウが手前にあるときだけ。
     std::optional<Vec2> Pointer() const override {
         const HWND hwnd = window_.Handle();
@@ -259,6 +287,21 @@ public:
                 return 0;
             case WM_LBUTTONUP:
                 ++presses_.up;
+                return 0;
+            // スクリプトが隠したカーソル (rm::Mouse::SetVisible / SetLocked): クライアント領域の上では描かない。
+            case WM_SETCURSOR:
+                if (cursorHidden_ && LOWORD(lp) == HTCLIENT) {
+                    SetCursor(nullptr);
+                    handled = true;
+                    return TRUE;
+                }
+                return 0;
+            // 前でなくなった: 閉じ込めたカーソルを放す (ゲームは次のフレームで Locked() == false を見る)。
+            case WM_ACTIVATE:
+                if (LOWORD(wp) == WA_INACTIVE) ReleaseCursor();
+                return 0;
+            case WM_KILLFOCUS:
+                ReleaseCursor();
                 return 0;
             // ゲームの入力欄 (打っている間だけ集める。そうでないときは何もしない: Windows のまま)。
             case WM_KEYDOWN:
@@ -340,6 +383,13 @@ private:
             size, image_.build, platform::PakCipher(image_.build), &error_);
     }
 
+    // 閉じ込めたカーソルを放す (ClipCursor はシステム全体のもの: ゲームが終わる / 前でなくなるときに必ず)。
+    void ReleaseCursor() {
+        if (!cursorLocked_) return;
+        cursorLocked_ = false;
+        ClipCursor(nullptr);
+    }
+
     // 黒いだけの 1 枚 (窓を出した直後。失敗しても何もしない: 次の DrawFrame が見る)。
     void DrawBlank() {
         ID2D1DeviceContext* dc = target_.Context();
@@ -413,6 +463,8 @@ private:
     PointerPresses presses_;  // 前のフレームから今までの左ボタン (TakePointerPresses)
     ui::TypedText typed_;     // 前のフレームから今までに打たれた文字 (TakeTyped。打っている間だけ)
     bool textWanted_ = false; // ゲームが入力欄に打っている (SetTextInput): IME をつないでいる
+    bool cursorHidden_ = false;  // スクリプトがカーソルを隠した (CursorFrame)
+    bool cursorLocked_ = false;  // カーソルを窓に閉じ込めている (ClipCursor)
     bool started_ = false;   // ウィンドウがあって、ゲームが動いている
     bool drawing_ = false;   // DrawFrame の中 (その中では WM_SIZE は描き直さない)
     bool toldDraw_ = false;  // EndDraw の失敗を知らせた (1 回だけ)

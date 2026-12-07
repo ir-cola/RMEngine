@@ -11,6 +11,9 @@
 #   * plugin.json は、それが入っているフォルダの名前を書く。"requires" は輪にならない
 #   * エディター部のあるプラグインは、すべて plugins/BuiltinPlugins.cpp に載っている
 #   * plugins/RuntimePlugins.cpp (ゲームの exe がリンクする一覧) は、エディターだけのものを include しない
+#   * プラグインのテンプレートのスクリプト (<author>/<name>/scripts/: エンジンに一緒にコンパイルされる) は、ゲームの
+#     スクリプトと同じものだけを include する: 同じ scripts/ のファイル、自分か "requires" のプラグインの SDK
+#     (runtime/sdk/ のヘッダーを名前だけで: "RM.h"、"RMPhysics.h")、それと <標準のヘッダー>。エンジンのコードは見ない
 param([string]$Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path)
 
 # 読めなかったファイル (Visual Studio やウイルス対策が握っている) は、飛ばさずに止める: 前はエラーを表示するだけで
@@ -141,9 +144,41 @@ if (Test-Path $pluginsRoot) {
             $errors++
         }
     }
+    # SDK のヘッダー (名前 -> それを持つプラグイン): テンプレートのスクリプトが名前だけで include するもの。
+    $sdkOwner = @{}
+    foreach ($h in Get-ChildItem $pluginsRoot -Recurse -Filter *.h | Where-Object { ($_.FullName -replace '\\', '/') -match '/runtime/sdk/[^/]+$' }) {
+        $r = $h.FullName.Substring($pluginsRoot.Length + 1) -replace '\\', '/'
+        $sp = $r.Split('/')
+        $sdkOwner[$h.Name] = "$($sp[0])/$($sp[1])"
+    }
     Get-ChildItem $pluginsRoot -Recurse -Include *.h, *.cpp, *.hpp, *.inl | ForEach-Object {
         $rel = $_.FullName.Substring($pluginsRoot.Length + 1) -replace '\\', '/'
         if ($rel -match '(^|/)templates/') { return }  # テンプレートのスクリプトはゲームのもの (それ自身の DLL に入る)
+        $sparts = $rel.Split('/')
+        if ($sparts.Count -ge 4 -and $sparts[2] -eq 'scripts') {
+            # テンプレートのスクリプト: ゲームのスクリプトと同じ柵 (SDK と標準のヘッダーだけ)。
+            $self = "$($sparts[0])/$($sparts[1])"
+            $here = Split-Path $_.FullName -Parent
+            $n = 0
+            foreach ($text in Get-Content $_.FullName -Encoding UTF8) {
+                $n++
+                if ($text -notmatch '^\s*#\s*include\s+(["<])([^">]+)[">]') { continue }
+                $quoted = $Matches[1] -eq '"'
+                $inc = $Matches[2]
+                if (-not $quoted -and $inc -notmatch '/') { continue }  # <vector> など
+                if ($quoted -and $inc -notmatch '/' -and (Test-Path (Join-Path $here $inc))) { continue }  # 同じ scripts/ のもの
+                if ($quoted -and $inc -notmatch '/' -and $sdkOwner.ContainsKey($inc)) {
+                    $owner = $sdkOwner[$inc]
+                    if ($owner -eq $self -or ($plugins[$self] -contains $owner)) { continue }
+                    Write-Host "plugins/${rel}:${n}: $owner (the SDK header $inc) is not in the requires of $self (plugin.json)"
+                    $script:errors++
+                    continue
+                }
+                Write-Host "plugins/${rel}:${n}: a template script includes only SDK headers by name (`"RM.h`"), its own scripts/ files and <std> headers: $inc"
+                $script:errors++
+            }
+            return
+        }
         if ($rel -eq 'BuiltinPlugins.cpp') { return }  # すべてのプラグインの一覧
         if ($rel -eq 'RuntimePlugins.cpp') {
             # ランタイム部の一覧: ゲームに入るので、ゲームに入るものだけ。

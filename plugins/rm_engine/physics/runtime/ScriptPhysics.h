@@ -6,5 +6,6 @@
 namespace rm::physics {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart();
+const game_production::ScriptApiPart& ScriptPhysicsPart2();  // 版 2 (自分を除くレイ・球・跳ばす …)
 
 }  // namespace rm::physics

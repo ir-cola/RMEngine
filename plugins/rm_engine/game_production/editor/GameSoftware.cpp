@@ -22,6 +22,7 @@
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
 #include "rm_engine/game_production/editor/GameScripts.h"
+#include "rm_engine/game_production/editor/OwnScript.h"
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Id.h"
@@ -653,6 +654,11 @@ public:
             }
         }
         for (const PluginId& id : PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint))) add(id);
+        {
+            std::vector<PluginId> builtin;
+            AddBuiltinScriptPlugins(types, builtin);
+            for (const PluginId& id : builtin) add(id);
+        }
         for (const PluginId& id : settingPlugins) add(id);
         // ... ゲームが使うアセットが必要とするプラグインも (音: スクリプトが鳴らす音で、どのシーンにも 音源 がないもの)。
         const std::vector<ExportAsset> assets = CollectAssets(in);
@@ -666,6 +672,11 @@ public:
             if (const auto doc = bytes ? json::Parse(*bytes) : std::nullopt) ComponentTypesIn(*doc, prefabTypes);
         }
         for (const PluginId& id : PluginsOffering(prefabTypes, host_.Registry().Contributions<ComponentInfo>(kComponentPoint))) add(id);
+        {
+            std::vector<PluginId> builtin;
+            AddBuiltinScriptPlugins(prefabTypes, builtin);
+            for (const PluginId& id : builtin) add(id);
+        }
         for (const auto& b : host_.Registry().Contributions<ExportBaker>(kExportBakePoint)) {
             if (b.item->needsPlugin && std::any_of(assets.begin(), assets.end(), [&](const ExportAsset& a) { return b.item->needsPlugin(a); })) add(b.plugin);
         }
@@ -910,9 +921,19 @@ public:
         ComponentTypesIn(scene, types);
         for (const auto& [guid, prefab] : prefabs_) ComponentTypesIn(prefab, types);
         std::vector<PluginId> out = PluginsOffering(types, host_.Registry().Contributions<ComponentInfo>(kComponentPoint));
+        AddBuiltinScriptPlugins(types, out);
         // ... と、既定値から変えたシーン設定 (天候 ...) を出すプラグイン。
         PluginsWithChangedSettings(scene, host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint), out);
         return out;
+    }
+
+    // テンプレートのスクリプト (プラグインに一緒にコンパイルしたもの) の型: それを出すプラグインも使う
+    // (書き出したゲームはそのプラグインの runtime.lib からスクリプトをリンクする)。
+    void AddBuiltinScriptPlugins(const std::vector<std::string>& types, std::vector<PluginId>& out) const {
+        for (const std::string& t : types) {
+            const BuiltinScripts* b = scripts_.Module().BuiltinOf(t);
+            if (b && std::find(out.begin(), out.end(), b->plugin) == out.end()) out.push_back(b->plugin);
+        }
     }
 
     void Saved() override {
@@ -947,6 +968,8 @@ public:
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
         // ビルドを待っていた ▶: 新しい DLL を読んだ後 (失敗したら前のスクリプトのまま) で始める。
         if (playWhenBuilt_ && !scripts_.Pending()) StartPlay(c);
+        // 「自分のスクリプトにする」: 写したもののビルドが終わった (読み込んだ後) - 部品を置き換える。
+        if (own_ && own_->waiting && !Running() && !scripts_.Pending()) FinishOwnScript();
         if (!heldSceneWarnings_.empty() && !scripts_.Building()) {
             // ビルドに失敗した (新しい DLL がない): シーンが使えなかったものを、今知らせる。
             for (const auto& w : heldSceneWarnings_) log::Warn("シーン: {}", w);
@@ -1527,7 +1550,7 @@ private:
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
         world.confirm = settings_.confirmButton;
         world.padStyle = settings_.padStyle;
-        world.SetPointer(pointer_, GameScreen());
+        world.SetPointer(pointer_, GameScreen(), lockedDelta_);
         RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
@@ -1632,6 +1655,8 @@ private:
         scripts_.StopInput();  // (すべてのパッドを静止)
         scripts_.World().playerActions.reset();
         scripts_.World().timeScale = 1;
+        scripts_.World().ResetCursor();  // (■: 閉じ込めたカーソルを放す)
+        lockedDelta_.reset();
         services_.Stop();    // すべての音が止まる (■: これ以後ゲームの音は何も聞こえない)
         playScene_.reset();  // (Play 中にビルドしたスクリプトは次のフレームで取り込む: Play 前のシーンに対して)
         // Play の前のゲーム設定 (Play 中はインスペクターがその場で変える)。
@@ -1967,12 +1992,37 @@ private:
         if (mouseInGame_ && game.Contains(in.mouseX, in.mouseY) && game.w > 0 && game.h > 0) {
             pointer_ = Vec2{(in.mouseX - game.x) / game.w * screen.x, (in.mouseY - game.y) / game.h * screen.y};
         }
+        GameCursor(c, game, screen);
         {
             RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
             DrawScreen(c, game, screen);
         }
         TypeIntoGame(c, game, screen);
         if (play_ == PlayState::Playing) c.RequestAnimation();
+    }
+
+    // スクリプトのカーソル (rm::Mouse::SetVisible / SetLocked) をゲームビューに当てる。閉じ込めるのは
+    // マウスがゲーム画面の上にあり、エディターが前にあるときだけ (隠すのもゲーム画面の上だけ)。Esc は閉じ込めを
+    // エディターの中で放す (キーはゲームにも届く)。放したらスクリプトの Locked() が false になり、
+    // スクリプトがクリックなどで SetLocked(true) を呼べば戻る。
+    void GameCursor(ui::Context& c, const Rect& game, Vec2 screen) {
+        ScriptWorld& world = scripts_.World();
+        lockedDelta_.reset();
+        if (play_ != PlayState::Playing) return;
+        if (world.CursorLocked()) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+            const bool front = pid == GetCurrentProcessId();
+            if (!front || !pointer_ || c.KeyPressed(ui::Key::Escape)) {
+                world.cursorReleased = true;
+                return;
+            }
+            c.LockMouse();  // (隠して留める: 次のフレームの mouseDX / mouseDY が動いた量)
+            const ui::Input& in = c.In();
+            lockedDelta_ = Vec2{in.mouseDX / game.w * screen.x, in.mouseDY / game.h * screen.y};
+            return;
+        }
+        if (!world.cursorVisible && pointer_) c.SetCursor(ui::Cursor::None);
     }
 
     // ゲーム UI の入力欄に打っている間 (サービスがそう言った: textAsk_): このウィンドウのキー・文字・IME を
@@ -2467,14 +2517,224 @@ private:
         return TrF(L"Prefab「{}」を置いた物です ({})。Prefab と違う所: {} 個 (名前と置き場所を含む)", name, where, n);
     }
 
+    // --- テンプレートのスクリプト: 中を見る・自分のスクリプトにする (OwnScript.h。docs/NEXT_DESIGN.md 6-c) ---
+
+    // エンジンの Plugins/<作者>/<名前>/scripts/ にある、その型のファイル (<型の短い名前>.h と .cpp)。
+    static std::vector<fs::path> TemplateFiles(const std::string& type, const PluginId& plugin) {
+        const fs::path dir = platform::ExeDirectory() / L"Plugins" / PathFromUtf8(plugin.author) / PathFromUtf8(plugin.name) / L"scripts";
+        std::vector<fs::path> out;
+        for (const char* ext : {".h", ".cpp"}) {
+            fs::path f = dir / PathFromUtf8(std::string(ShortTypeName(type)) + ext);
+            std::error_code ec;
+            if (fs::is_regular_file(f, ec)) out.push_back(std::move(f));
+        }
+        return out;
+    }
+
+    // 読むだけで開く: プロジェクトの Library/ScriptTemplates/<作者>.<名前>/ に写し、読み取り専用にしてから
+    // Windows が .h / .cpp に割り当てているもので開く (エンジンのフォルダのものは書き換えさせない)。
+    void OpenTemplateScript(const std::string& type, const PluginId& plugin) {
+        const std::vector<fs::path> files = TemplateFiles(type, plugin);
+        if (files.empty()) {
+            log::Error("テンプレートのスクリプト {} のファイルが見つかりません (エンジンの Plugins/{}/{}/scripts/)", type, plugin.author, plugin.name);
+            return;
+        }
+        const fs::path dir = host_.GetProject().Root() / L"Library" / L"ScriptTemplates" / PathFromUtf8(plugin.author + "." + plugin.name);
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        std::vector<fs::path> copies;
+        for (const fs::path& f : files) {
+            const fs::path to = dir / f.filename();
+            SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_NORMAL);  // (前に写した、読み取り専用のもの)
+            std::error_code ce;
+            fs::copy_file(f, to, fs::copy_options::overwrite_existing, ce);
+            if (ce) {
+                log::Error("テンプレートのスクリプトを {} に写せませんでした: {}", PathToUtf8(to), ce.message());
+                return;
+            }
+            SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_READONLY);
+            copies.push_back(to);
+        }
+        log::Info("テンプレートのスクリプト {} を読むだけで開きます ({})。書き換えるときは部品の ⋮ →「自分のスクリプトにする…」", type, PathToUtf8(dir));
+        OpenScriptFiles(std::move(copies));
+    }
+
+    // スクリプトのファイルを、Windows がその種類に割り当てているもの (Visual Studio など) で開く。このフレームの後で。
+    static void OpenScriptFiles(std::vector<fs::path> files) {
+        editor::PostToUi([files = std::move(files)] {
+            for (const fs::path& f : files) {
+                if (!platform::OpenFileOutside(f)) log::Error("ファイルを開けませんでした: {}", PathToUtf8(f));
+            }
+        });
+    }
+
+    // 自分のスクリプト (プロジェクトの DLL の型) の .cpp。無ければその .h。テンプレートや DLL に無い型は空。
+    fs::path UserScriptFile(const std::string& type) const {
+        if (scripts_.Module().BuiltinOf(type)) return {};
+        const ScriptType* t = scripts_.Module().Find(type);
+        if (!t || !t->script || !t->script->header || !*t->script->header) return {};
+        // header: rmgen が見た Assets/Scripts からのパス ("Player.h"、"Enemies/Slime.h")。
+        const fs::path header = ScriptsFolder(host_.GetProject().Root()) / PathFromUtf8(t->script->header);
+        fs::path cpp = header;
+        cpp.replace_extension(L".cpp");
+        std::error_code ec;
+        if (fs::is_regular_file(cpp, ec)) return cpp;
+        return fs::is_regular_file(header, ec) ? header : fs::path();
+    }
+
+    // 新しいスクリプトに使えない名前: 今ある部品の型と、Assets/Scripts のファイルの名前。
+    std::vector<std::string> TakenScriptNames() const {
+        std::vector<std::string> out;
+        for (const reflect::TypeDesc* t : scene_.ComponentTypes()) out.push_back(t->name);
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(ScriptsFolder(host_.GetProject().Root()), ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->is_regular_file(ec)) out.push_back(PathToUtf8(it->path().stem()));
+        }
+        return out;
+    }
+
+    void StartOwnScript(int id, const std::string& type) {
+        if (Running() || !scene_.Find(id) || !scripts_.Module().BuiltinOf(type)) return;
+        own_.emplace();
+        own_->entity = id;
+        own_->from = type;
+        const std::vector<std::string> taken = TakenScriptNames();
+        own_->form.name = "My" + std::string(ShortTypeName(type));
+        for (int n = 2; n < 100 && CheckOwnScriptName(own_->form.name, taken) == OwnNameError::Taken; ++n) {
+            own_->form.name = std::format("My{}{}", ShortTypeName(type), n);
+        }
+        host_.Inspect(OwnScriptInspectable());
+        inspectingEntities_ = true;  // (階層の選択を変えると、いつものインスペクターに戻る)
+    }
+
+    // 「自分のスクリプトにする…」の欄: 名前と範囲、写して置き換える / やめる。入力は一時のもので Undo しない
+    // (置き換えた結果が 1 つの Undo になる)。
+    editor::Inspectable OwnScriptInspectable() {
+        editor::Inspectable in;
+        in.title = Tr(L"自分のスクリプトにする");
+        in.blocks = [this] {
+            std::vector<editor::InspectBlock> blocks;
+            if (!own_ || own_->waiting) return blocks;
+            const std::string error = OwnNameErrorText(CheckOwnScriptName(own_->form.name, TakenScriptNames()));
+            const reflect::TypeDesc* from = nullptr;
+            for (const reflect::TypeDesc* t : scene_.ComponentTypes()) {
+                if (t->name == own_->from) from = t;
+            }
+            const std::wstring label = from ? Utf8ToWide(TrU8(from->label)) : Utf8ToWide(own_->from);
+            editor::InspectBlock b{&reflect::TypeOf<OwnScriptForm>(),
+                                   [this] { return own_ ? reflect::EditTarget{&own_->form, &own_->unknowns} : reflect::EditTarget{}; },
+                                   {}, {}, {}};
+            b.direct = true;
+            b.note = error.empty() ? TrF(L"テンプレート「{}」を Assets/Scripts に写してビルドし、部品を置き換えます (値は引き継ぎます。Ctrl+Z で置き換えを戻せます。写したファイルは残ります)", label)
+                                   : Utf8ToWide(error);
+            editor::w::Action ok;
+            ok.label = Tr(L"写して置き換える");
+            ok.enabled = error.empty() && !Running();
+            ok.run = [this] { editor::PostToUi([this] { ConfirmOwnScript(); }); };
+            editor::w::Action cancel;
+            cancel.label = Tr(L"やめる");
+            cancel.run = [this] { editor::PostToUi([this] { CloseOwnScript(); }); };
+            b.presets = {ok, cancel};
+            blocks.push_back(std::move(b));
+            return blocks;
+        };
+        return in;
+    }
+
+    // 欄を閉じて、その物のいつものインスペクターに戻る。
+    void CloseOwnScript() {
+        const int id = own_ ? own_->entity : 0;
+        if (own_ && !own_->waiting) own_.reset();
+        if (id != 0 && scene_.Find(id)) {
+            host_.Inspect(EntityInspectable(id));
+            inspectingEntities_ = true;
+        }
+    }
+
+    // 写して、ビルドを始める。置き換えはビルドが終わってから (FinishOwnScript)。
+    void ConfirmOwnScript() {
+        if (!own_ || own_->waiting || Running()) return;
+        const std::string name = own_->form.name;
+        if (CheckOwnScriptName(name, TakenScriptNames()) != OwnNameError::None) {
+            log::Warn("自分のスクリプトにする: 名前「{}」は使えません", name);
+            return;
+        }
+        const BuiltinScripts* tpl = scripts_.Module().BuiltinOf(own_->from);
+        const std::vector<fs::path> files = tpl ? TemplateFiles(own_->from, tpl->plugin) : std::vector<fs::path>{};
+        if (files.empty()) {
+            log::Error("自分のスクリプトにする: テンプレートのスクリプト {} のファイルが見つかりません", own_->from);
+            return;
+        }
+        const TemplateOrigin origin{own_->from, tpl->plugin.author + "/" + tpl->plugin.name, tpl->info && tpl->info->version ? tpl->info->version : "1"};
+        const fs::path dir = ScriptsFolder(host_.GetProject().Root());
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        for (const fs::path& f : files) {
+            std::string err;
+            const auto bytes = platform::ReadFileBytes(f, &err);
+            const fs::path to = dir / PathFromUtf8(name + PathToUtf8(f.extension()));
+            if (!bytes || !platform::WriteFileAtomic(to, OwnScriptText(*bytes, name, origin), &err)) {
+                log::Error("自分のスクリプトにする: {} を書けませんでした: {}", PathToUtf8(to), err);
+                return;
+            }
+        }
+        own_->to = name;
+        own_->waiting = true;
+        own_->sceneGuid = slot_.guid;
+        own_->scenePath = slot_.path;
+        log::Info("自分のスクリプトにする: {} を Assets/Scripts/{}.h と .cpp に写しました。ビルドが終わったら部品を置き換えます", own_->from, name);
+        scripts_.Build();
+        host_.Inspect(EntityInspectable(own_->entity));
+        inspectingEntities_ = true;
+    }
+
+    // ビルドが終わった (毎フレーム見る): 新しい型があれば部品を置き換える (1 つの Undo)。無ければ知らせて終わる。
+    void FinishOwnScript() {
+        OwnScriptState s = std::move(*own_);
+        own_.reset();
+        if (slot_.guid != s.sceneGuid || slot_.path != s.scenePath) {
+            log::Warn("自分のスクリプトにする: シーンが変わったので部品は置き換えていません (Assets/Scripts/{}.h はあります。部品を足すから使えます)", s.to);
+            return;
+        }
+        const bool built = std::any_of(scene_.ComponentTypes().begin(), scene_.ComponentTypes().end(), [&](const reflect::TypeDesc* t) { return t->name == s.to; });
+        if (!built) {
+            log::Error("自分のスクリプトにする: 「{}」のビルドができなかったので、部品は置き換えていません (Assets/Scripts/{}.h と .cpp はあります。直してビルドすると、部品を足すから使えます)", s.to, s.to);
+            return;
+        }
+        std::vector<int> ids;
+        if (s.form.scope == OwnScriptScope::ThisEntity) {
+            ids.push_back(s.entity);
+        } else {
+            for (const SceneEntity& e : scene_.Entities()) {
+                if (e.FindComponent(s.from)) ids.push_back(e.data.id);
+            }
+        }
+        size_t done = 0, skipped = 0;
+        reflect::Warnings warnings;
+        EditTouching(ids, std::format("{} を自分のスクリプト「{}」に置き換える", s.from, s.to),
+                     [&] { done = RetypeComponents(scene_, ids, s.from, s.to, &warnings, &skipped); });
+        for (const auto& w : warnings) log::Warn("自分のスクリプトにする: {}", w);
+        log::Info("自分のスクリプトにする: {} 個の部品を「{}」に置き換えました (値は引き継ぎました。Ctrl+Z で戻せます)", done, s.to);
+        if (skipped > 0) log::Info("自分のスクリプトにする: Prefab から置いた物 {} 個はそのままです (Prefab を開いて置き換えてください)", skipped);
+        ++dataVersion_;
+        host_.Redraw();
+    }
+
     // 部品の型を 部品を足す で入れるフォルダ: そのプラグインのもの (ComponentInfo::folder、各部分を
     // 翻訳する)、スクリプトは "スクリプト"、それ以外は "その他"。
     std::wstring FolderOf(const reflect::TypeDesc& t) const {
-        if (t.kind == reflect::TypeKind::Script) return Tr(L"スクリプト");
-        const auto it = componentFolders_.find(t.name);
-        if (it == componentFolders_.end()) return Tr(L"その他");
+        std::string_view rest;
+        if (t.kind == reflect::TypeKind::Script) {
+            // テンプレートのスクリプト (プラグインに入っているもの): そのプラグインが決めたフォルダ (簡易操作)。
+            const BuiltinScripts* b = scripts_.Module().BuiltinOf(t.name);
+            if (!b || !b->info || !b->info->folder || !*b->info->folder) return Tr(L"スクリプト");
+            rest = b->info->folder;
+        } else {
+            const auto it = componentFolders_.find(t.name);
+            if (it == componentFolders_.end()) return Tr(L"その他");
+            rest = it->second;
+        }
         std::wstring out;
-        std::string_view rest = it->second;
         while (true) {
             const size_t slash = rest.find('/');
             out += Utf8ToWide(TrU8(std::string(rest.substr(0, slash))));
@@ -2488,7 +2748,10 @@ private:
     // 型のフォルダが 部品を足す でどの順に来るか: 3D, 2D, UI, 物理, 音, エフェクト、それから
     // ほかのプラグインのフォルダ、スクリプト、その他 (一覧はこれで並べる。フォルダは最初の行の順に来る)。
     int FolderRank(const reflect::TypeDesc& t) const {
-        if (t.kind == reflect::TypeKind::Script) return 100;
+        if (t.kind == reflect::TypeKind::Script) {
+            const BuiltinScripts* b = scripts_.Module().BuiltinOf(t.name);
+            return b && b->info && b->info->folder ? 60 : 100;  // (テンプレートのフォルダは、プラグインのフォルダの後・スクリプトの前)
+        }
         const auto it = componentFolders_.find(t.name);
         if (it == componentFolders_.end()) return 101;
         static constexpr std::string_view kOrder[] = {"3D", "2D", "UI", "物理", "音", "エフェクト"};
@@ -2563,6 +2826,23 @@ private:
                 editor::w::Action sep;
                 sep.separator = true;
                 std::vector<editor::w::Action> menu{up, down, sep, remove};
+                // テンプレートのスクリプト (プラグインに入っているもの): 中を見る・自分のスクリプトにする。
+                if (const BuiltinScripts* tpl = scripts_.Module().BuiltinOf(type)) {
+                    editor::w::Action open;
+                    open.label = Tr(L"スクリプトを開く (読むだけ)");
+                    open.run = [this, type, plugin = tpl->plugin] { OpenTemplateScript(type, plugin); };
+                    editor::w::Action own;
+                    own.label = Tr(L"自分のスクリプトにする…");
+                    own.enabled = !play;
+                    own.run = [this, id, type] { editor::PostToUi([this, id, type] { StartOwnScript(id, type); }); };
+                    menu.insert(menu.begin(), {open, own, sep});
+                } else if (const fs::path file = UserScriptFile(type); !file.empty()) {
+                    // 自分のスクリプト (Assets/Scripts): その .cpp を開く。
+                    editor::w::Action open;
+                    open.label = Tr(L"スクリプトを開く");
+                    open.run = [file] { OpenScriptFiles({file}); };
+                    menu.insert(menu.begin(), {open, sep});
+                }
                 if (c.Known()) {
                     // スクリプト: ほかのスクリプトの中で動く順 (ゲーム設定の スクリプトの実行順)。
                     std::wstring note;
@@ -3885,6 +4165,16 @@ private:
     bool playWhenBuilt_ = false;  // ▶ を押したがスクリプトのビルド中: 終わったら Play を始める (もう一度 ▶ でやめる)
     GameScripts scripts_;  // ゲームの C++ スクリプト (ビルド、読み込み、入れ替え。Play 中に動く)
     reflect::Warnings heldSceneWarnings_;  // 最初のビルドの後に知らせる (LoadData を見る)
+    // 「自分のスクリプトにする…」の途中 (欄を出している / 写してビルドを待っている)。
+    struct OwnScriptState {
+        int entity = 0;
+        std::string from, to;  // テンプレートの型、新しい型
+        OwnScriptForm form;
+        reflect::Unknowns unknowns;
+        bool waiting = false;  // 写した: ビルドが終わるのを待っている
+        std::string sceneGuid, scenePath;
+    };
+    std::optional<OwnScriptState> own_;
     DebugDraw debug_;      // Play 中にスクリプトが rm::Debug で描くもの (ビューが見せる。Stop で消える)
     std::vector<const reflect::TypeDesc*> baseTypes_, baseMultiple_;  // プラグインの部品の型
     std::unique_ptr<Scene> playScene_;  // 動かすコピー
@@ -3910,6 +4200,7 @@ private:
     FrameGraph playGraph_, sceneGraph_;
     std::optional<Vec2> editorMouse_;  // エディターの窓の上のマウス (Tick で。デバッグの窓が見せる)
     std::optional<Vec2> sceneMouse_;
+    std::optional<Vec2> lockedDelta_;   // スクリプトがカーソルを閉じ込めている間、ゲームビューで動いた量 (GameCursor)
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)
     ui::TypedText typed_;     // ゲームビューが集めた、ゲーム UI の入力欄に打った文字 (次の PlayFrame)

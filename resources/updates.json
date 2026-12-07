@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.109",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "ゲーム制作: 簡易移動・簡易カメラ (FPS / TPS / 固定) を足しました。プラグイン「簡易操作」を入れると「＋ 部品を足す」の 簡易操作 に出て、Visual Studio なしで、物理のキャラクターを歩かせ・走らせ・跳ばせ、カメラで追えます。見本のテンプレート「簡易操作の見本 (3D)」もあります",
+          "en": "Game production: added Easy Move and Easy Camera (FPS / TPS / fixed). With the Easy Controls plugin they appear under Easy Controls in \"+ Add Component\" and, without Visual Studio, make a physics character walk, run and jump and a camera follow it. There is also a sample template \"Easy Controls Sample (3D)\""
+        },
+        {
+          "ja": "ゲーム制作: テンプレートのスクリプトの部品の ⋮ に「スクリプトを開く (読むだけ)」と「自分のスクリプトにする…」を足しました。Assets/Scripts に名前を変えて写し、ビルドしてから部品を置き換えます (値は引き継ぎ、Ctrl+Z で戻せます)。写したカメラでも FPS で体がカメラの向きを向きます。自分のスクリプトの部品の ⋮ にも「スクリプトを開く」があり、その .cpp を開きます",
+          "en": "Game production: the ⋮ menu of a template script component now has \"Open Script (Read-Only)\" and \"Make It My Script…\". It copies the script to Assets/Scripts under a new name, builds it and then replaces the component (values are kept; Ctrl+Z undoes it). A copied camera still turns the body in FPS. The ⋮ menu of your own script components also has \"Open Script\", which opens its .cpp"
+        },
+        {
+          "ja": "スクリプト: rm::Mouse::SetVisible / SetLocked でカーソルを隠す・窓に閉じ込める (マウスで見回す) ようになりました。エディターの Play では Esc かゲームビューの外で放します。rm::Physics::SphereCast と、キャラクターの Launch・GroundVelocity・Gravity も足しました",
+          "en": "Scripts: rm::Mouse::SetVisible / SetLocked hide the cursor and lock it to the window (mouse look). In the editor's Play, Esc or leaving the game view releases it. Also added rm::Physics::SphereCast and Character Launch, GroundVelocity and Gravity"
+        }
+      ]
+    },
+    {
       "version": "0.0.108",
       "date": "2026-12-07",
       "items": [

@@ -103,6 +103,18 @@ struct ScriptWorld {
     Vec2 lastPointer{0, 0};
     Vec2 pointerDelta{0, 0};
     Vec2 screen{1280, 720};
+    // カーソル (rm::Mouse::SetVisible / SetLocked: マウスの部品の版 2)。ホストが毎フレーム見て窓に当てる。
+    // cursorReleased: ホストが閉じ込めを放した (窓が前でない、エディターの Play の Esc)。スクリプトがまた
+    // SetLocked(true) を呼ぶまで、閉じ込めない。
+    bool cursorVisible = true;
+    bool cursorLocked = false;
+    bool cursorReleased = false;
+    bool CursorLocked() const { return cursorLocked && !cursorReleased; }
+    void ResetCursor() {
+        cursorVisible = true;
+        cursorLocked = false;
+        cursorReleased = false;
+    }
     // プラグイン (世界での位置を保つ Entity::SetParent が空間に尋ねる: PlaceInfo::keepWorld)。null: なし。
     const RuntimeRegistry* registry = nullptr;
     // ゲーム設定のレイヤー名 (rm::LayerIndex: 1、2 ... はこの順)。null: なし。
@@ -193,8 +205,10 @@ struct ScriptWorld {
     void StartInput();
     // rawNow / rawBefore から inputNow / inputBefore を作り直す (プレイヤーの順・決定ボタン)。
     void ArrangeInput();
-    // このフレームのマウス (ホストのもの: ゲーム画面の上にあるかどうか) と画面の大きさ。
-    void SetPointer(std::optional<Vec2> at, Vec2 screenSize);
+    // このフレームのマウス (ホストのもの: ゲーム画面の上にあるかどうか) と画面の大きさ。lockedDelta:
+    // カーソルを閉じ込めている間 (CursorLocked) にホストが読んだ、マウスの動いた量 (画面の単位)。そのときは
+    // 位置の差ではなくそれを Delta にする (カーソルは真ん中に留まる)。
+    void SetPointer(std::optional<Vec2> at, Vec2 screenSize, std::optional<Vec2> lockedDelta = std::nullopt);
     // 使っている入力アクション: プレイヤーのもの (playerActions) か、ゲーム設定のもの。
     const std::vector<InputAction>& Actions() const;
     // プレイヤーの割り当てを <saveFolder>/input.json から読む (無ければ設定のもの)。ファイルがあるのに
@@ -225,6 +239,30 @@ RmApi MakeScriptApi(ScriptWorld& world);
 const void* FindScriptApiPart(std::span<const ScriptApiPart> parts, const char* name, uint32_t version);
 // プラグインが渡したもの (RuntimeRegistry: エディターの PluginRegistry、またはゲームのもの)。
 std::vector<ScriptApiPart> ScriptApiParts(const RuntimeRegistry& registry);
+
+// --- プラグインのテンプレートのスクリプト (scripts/) ------------------------------------------------
+// プラグインの scripts/ にある .h / .cpp は、エンジン (とゲームの exe) に一緒にコンパイルされる
+// (src/RM.ScriptTemplates.targets が rmgen --builtin を走らせる)。Visual Studio もプロジェクトのビルドも
+// 要らない。プラグインのランタイムの部分がこれを登録する:
+//   static const BuiltinScriptsInfo kScripts{&rm_builtin_scripts__<作者>__<名前>, "1", "簡易操作"};
+//   r.Contribute(game_production::kBuiltinScriptsPoint, kScripts);
+inline constexpr char kBuiltinScriptsPoint[] = "rm_engine.game_production.builtin_scripts";
+struct BuiltinScriptsInfo {
+    // rmgen --builtin が作る関数。api: スクリプトが使う表 (null: 今のまま。型の一覧だけ欲しいとき)。
+    const RmModule* (*module)(const RmApi* api) = nullptr;
+    const char* version = "1";  // テンプレートの版 (「自分のスクリプトにする」の写しに書く)
+    // 「＋ 部品を足す」で入れるフォルダ (日本語。"/" で入れ子。各部分を翻訳する: そのプラグインの lang/en.json に英語)。
+    // null: "スクリプト"。
+    const char* folder = nullptr;
+};
+struct BuiltinScripts {
+    const BuiltinScriptsInfo* info = nullptr;
+    PluginId plugin;  // 出したプラグイン (書き出しはそれを一緒に入れる、エディターはそのフォルダの scripts/ を開く)
+};
+std::vector<BuiltinScripts> BuiltinScriptsOf(const RuntimeRegistry& registry);
+// テンプレートのスクリプトの型の名前 (保存する名前: "rm::easy_controls::EasyMove") と、それを出すプラグイン。
+// 表は渡さない (一覧だけ): 書き出しが「使っているプラグイン」を決めるのに使う。
+std::vector<std::pair<std::string, PluginId>> BuiltinScriptNames(std::span<const BuiltinScripts> builtins);
 
 // --- リフレクトされた型としてのモジュールのスクリプト (純粋: テストは手で作ったモジュールを渡す) ----
 struct ScriptType {
@@ -277,10 +315,20 @@ public:
     bool Load(const std::filesystem::path& dll, const RmApi& api, std::string* why);
     // まず、これらの型のオブジェクトをすべて消しておくこと (そのコードは DLL の中にある)。
     void Unload();
-    bool Loaded() const { return module_ != nullptr; }
+    // 動かすスクリプトがある (DLL か、プラグインのテンプレートのスクリプト)。
+    bool Loaded() const { return module_ != nullptr || !builtins_.empty(); }
+    bool DllLoaded() const { return module_ != nullptr; }
     const std::filesystem::path& Path() const { return path_; }
+    // DLL の型、そのあとテンプレートのスクリプトの型。
     std::vector<const reflect::TypeDesc*> Types() const;
+    // 名前で (DLL を先に)。
     const ScriptType* Find(std::string_view name) const;
+
+    // プラグインのテンプレートのスクリプト (エンジンの中にある: DLL ではない)。Unload / Load しても残る。
+    // 使えないもの (ABI が違う …) は飛ばして、その理由を返す。
+    std::vector<std::string> SetBuiltins(std::span<const BuiltinScripts> builtins, const RmApi& api);
+    // その型を出したテンプレート (テンプレートのスクリプトでなければ null)。
+    const BuiltinScripts* BuiltinOf(std::string_view type) const;
 
     // テスト用: DLL ではないモジュール (手で作ったもの)。
     void Adopt(const RmModule& module);
@@ -290,6 +338,11 @@ private:
     const RmModule* module_ = nullptr;
     std::filesystem::path path_;
     std::vector<std::unique_ptr<ScriptType>> types_;
+    struct Builtin {
+        BuiltinScripts source;
+        std::vector<std::unique_ptr<ScriptType>> types;
+    };
+    std::vector<Builtin> builtins_;
 };
 
 // エディターが `folder` (<project>/Library/Scripts) に作った一番新しい DLL: 番号が最大の

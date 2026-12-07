@@ -17,3 +17,5 @@ editor      6      no     # L6 Hub + editor shell + editor widgets (assets/ = th
 
 # plugins/ (outside src/) is checked by the same script: plugins/<author>/<name>/runtime/ ships in games
 # (may include only "yes" folders and required plugins' runtime/), editor/ does not; src/ never includes plugins.
+# plugins/<author>/<name>/scripts/ = template scripts compiled into the engine and the game (src/RM.ScriptTemplates.targets):
+# they ship in games and may include only SDK headers by name (own or required plugins' runtime/sdk/), own scripts/ files and <std>.

@@ -1330,11 +1330,26 @@ void ValidateScripts(const std::vector<Header>& headers, std::vector<Diagnostic>
     }
 }
 
-std::string EmitScripts(const std::vector<Header>& all) {
+std::string BuiltinScriptsFunction(const BuiltinScripts& b) { return "rm_builtin_scripts__" + b.author + "__" + b.name; }
+
+std::string EmitScripts(const std::vector<Header>& all, const BuiltinScripts* builtin) {
     std::string o;
-    o += "// rmgen がスクリプトのヘッダーから作りました (スクリプトの DLL の登録)。手で直さないでください (ビルドのたびに作り直されます)。\n\n";
+    if (builtin) {
+        o += std::format("// rmgen がプラグイン {}/{} のテンプレートのスクリプト (scripts/) から作りました (エンジンに一緒にコンパイルする登録)。\n",
+                         builtin->author, builtin->name);
+        o += "// 手で直さないでください (ビルドのたびに作り直されます)。\n";
+        o += "// SDK の名前空間 rm を、このプラグインだけの名前にする: エンジンの rm::Vec3 などと、同じ名前の違う型にならないように。\n";
+        o += std::format("#define rm rm_tpl__{}__{}\n", builtin->author, builtin->name);
+        o += std::format("#define rmgen_scripts rmgen_scripts__{}__{}\n\n", builtin->author, builtin->name);
+    } else {
+        o += "// rmgen がスクリプトのヘッダーから作りました (スクリプトの DLL の登録)。手で直さないでください (ビルドのたびに作り直されます)。\n\n";
+    }
     o += "#include \"RM.h\"\n";
     for (const Header& h : all) o += std::format("#include \"{}\"\n", h.includePath);
+    if (builtin) {
+        o += "\n// テンプレートのスクリプトそのもの (この翻訳単位の中で、同じ名前空間に入れる)\n";
+        for (const std::string& s : builtin->sources) o += std::format("#include \"{}\"\n", s);
+    }
     o += "\n#include <cstring>\n#include <memory>\n#include <new>\n#include <string>\n#include <type_traits>\n#include <vector>\n\n";
     o += R"(namespace {
 const RmApi* g_rmApi = nullptr;
@@ -1474,6 +1489,21 @@ static constexpr uint32_t kRmModuleFlags = RmModuleFlag_Debug;
 static constexpr uint32_t kRmModuleFlags = 0;
 #endif
 )";
+    if (builtin) {
+        o += std::format(R"(
+// エンジン (ゲーム制作の BuiltinScriptsInfo) が呼ぶ。api: スクリプトが使う表 (null: 今のまま。一覧だけ欲しいとき)。
+extern "C" const RmModule* {}(const RmApi* api) {{
+    if (api) g_rmApi = api;
+    static const RmModule module{{RM_ABI_VERSION, kRmModuleFlags, {}u, kRmScripts, &RmStringGet, &RmStringSet}};
+    return &module;
+}}
+
+#undef rmgen_scripts
+#undef rm
+)",
+                         BuiltinScriptsFunction(*builtin), scripts.size());
+        return o;
+    }
     o += std::format(R"(
 extern "C" __declspec(dllexport) const RmModule* RmModuleInit(const RmApi* api, uint32_t abi) {{
     // The engine and this DLL must agree on the boundary (RmAbi.h); another version is refused.

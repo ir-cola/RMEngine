@@ -80,6 +80,14 @@ public:
     }
     // ゲームが終わりを求める: このフレームのあとにウィンドウが閉じる (× を押したときと同じ)。
     virtual void Quit() {}
+    // カーソル (スクリプトの rm::Mouse::SetVisible / SetLocked)。毎フレーム、スクリプトの前に呼ぶ。
+    // visible = false: クライアント領域の上では描かない。locked: 隠して窓の真ん中に留め、ClipCursor で窓の中に
+    // 閉じ込める。戻り値: 閉じ込めている間に前のフレームから動いた量 (DIP)。nullopt: 閉じ込めていない
+    // (locked = false、またはウィンドウが前にない - そのときは放す)。
+    virtual std::optional<Vec2> CursorFrame(bool visible, bool locked) {
+        (void)visible, (void)locked;
+        return std::nullopt;
+    }
 };
 
 // 1 つのゲーム (それを出すプラグインが作る)。
