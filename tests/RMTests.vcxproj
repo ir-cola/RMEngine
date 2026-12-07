@@ -116,6 +116,7 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestPath.cpp" />
+    <ClCompile Include="TestPathEditor.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />
@@ -474,6 +475,7 @@
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\ScriptPath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\paths\editor\PathEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)paths\</ObjectFileName>
     </ClCompile>

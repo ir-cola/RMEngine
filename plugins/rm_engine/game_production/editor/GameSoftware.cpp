@@ -406,6 +406,7 @@ public:
     // (SceneFile.h) から読む。前の形のプロジェクトはシーンを中に持っている。そこから読み、
     // 次の保存で分ける。
     void LoadData(const json::Value& data) override {
+        hold_.reset();  // (試し見は前のシーンのもの: 戻さずに忘れる)
         // スクリプトを先に: シーンのスクリプトは、その型の部品になる。(グローバル変数は前の形では、
         // 名前のヘッダーをプロジェクトと一緒に書く。)
         {
@@ -480,6 +481,7 @@ public:
         // 置いた各 Prefab が変えたもの。今、その Prefab と比べて求める (ファイルに持つので、プロジェクトを
         // 開くときに、変えた Prefab をその下に入れ直せる)。
         Scene saved = scene_;
+        if (hold_ && hold_->restore) hold_->restore(saved);  // 試し見の間: 元の値で書く (試し見は続く)
         UpdateOverrides(saved);
         const SceneSlot slot = SlotNow();
         // 重い部分 (大きなタイルマップの区画) はシーンのファイルの外に。変わったファイルだけを書く。
@@ -581,6 +583,7 @@ public:
         // 一覧のシーン (見せているものは今の状態) を、一覧の順に。ゲームは一覧の 最初のシーン
         // から始まる。
         Scene saved = scene_;
+        if (hold_ && hold_->restore) hold_->restore(saved);  // 試し見の間: 元の値で書く (試し見は続く)
         UpdateOverrides(saved);
         // 書き出す前の確かめ (古いナビメッシュなど。止めない)。
         auto check = [this](const Scene& scene, const std::string& path) {
@@ -962,6 +965,8 @@ public:
 
     // --- Play --------------------------------------------------------------------------------
     void Tick(ui::Context& c) override {
+        // 試し見 (ComponentPanelHost::hold) は、履歴が動いたら (Undo / Redo / 編集) 元に戻す。
+        if (hold_ && (Running() || host_.History().Changes() != hold_->changes)) ReleaseHold();
         // スクリプトをもう一度ビルドした: ここで、フレームの間に入れ替える (Play 中は入れ替えない: Stop で)。
         // (一覧の編集: ヘッダーとビルドを 1 秒後に - Play 自身の値からは決してしない: それらは
         // Stop で戻る)
@@ -1296,6 +1301,7 @@ public:
     }
 
     void SelectionChanged(std::span<const tree::ItemId> ids) override {
+        ReleaseHold();  // (試し見は選んだ物のもの)
         selection_.clear();
         for (const tree::ItemId id : ids) selection_.push_back(static_cast<int>(id));
         if (!ids.empty()) inspectingScene_ = false;
@@ -1501,6 +1507,7 @@ private:
         }
         playWhenBuilt_ = false;
         const double startedAt = platform::NowSeconds();
+        ReleaseHold();                                  // (試し見の書き換えは Play に持ち込まない)
         playScene_ = std::make_unique<Scene>(scene_);  // 動かすコピー (部品はディープコピー)
         runner_.Reset();
         runner_.SetCamera(SceneCamera(*playScene_, cameraTypes_, settings_.startCamera.id));  // システムが切り替えてよい (SystemContext::camera)
@@ -1945,6 +1952,7 @@ private:
     void ReloadScripts(const std::filesystem::path& dll) {
         std::unique_ptr<ScriptModule> next = scripts_.LoadModule(dll);
         if (!next) return;  // (知らせた) 古い DLL はそのまま動く
+        ReleaseHold();      // (シーンを書き出して読み直す: 試し見の値を持ち込まない)
         // コルーチンのフレームは古い DLL のもの: DLL が消える前に止める (OnReloaded がまた始めてよい)。
         if (!scripts_.World().coroutines.empty()) {
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
@@ -2168,6 +2176,32 @@ private:
         transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
         c.P().PopClip();
         if (preview_.Active() || scripts_.World().transition.Active()) c.RequestAnimation();
+    }
+
+    // --- 部品のパネルの試し見 (ComponentPanelHost: 道に沿って動く) ------------------------------------------
+    // Undo に積まない一時の書き換え。持てるのは 1 つ。戻すのは ReleaseHold (選択・Play・履歴・編集の前)。
+    uint64_t Hold(std::function<void(Scene&)> restore) {
+        ReleaseHold();
+        hold_ = HoldState{++holds_, std::move(restore), host_.History().Changes()};
+        return hold_->id;
+    }
+    void ReleaseHold() {
+        if (!hold_) return;
+        std::function<void(Scene&)> restore = std::move(hold_->restore);
+        hold_.reset();
+        if (restore) restore(scene_);
+        host_.Redraw();
+    }
+    ComponentPanelHost PanelHost() {
+        ComponentPanelHost h;
+        h.host = &host_;
+        h.scene = &scene_;
+        h.hold = [this](std::function<void(Scene&)> restore) { return Hold(std::move(restore)); };
+        h.holding = [this](uint64_t id) { return hold_ && hold_->id == id; };
+        h.release = [this](uint64_t id) {
+            if (hold_ && hold_->id == id) ReleaseHold();
+        };
+        return h;
     }
 
     // 切り替えの演出の試し見 (Play せずに、ゲームビューで演出だけ流す)。how: null = ゲームの設定の既定。
@@ -2996,6 +3030,16 @@ private:
                         };
                     }
                     blocks.push_back(std::move(b));
+                    // プラグインが自分で描く段 (道に沿って動く: 試し見)。Play 中は出さない。
+                    if (const ComponentLook* info = LookOf(c.type); info && info->panel && info->panelHeight && !play && nth == 0) {
+                        editor::InspectBlock panel;
+                        panel.title = info->panelTitle ? Tr(info->panelTitle) : std::wstring();
+                        panel.customHeight = [info](ui::Context& uc, float wdt) { return info->panelHeight(uc, wdt); };
+                        panel.customDraw = [this, info, id](ui::Context& uc, const Rect& r) {
+                            if (!Running()) info->panel(uc, r, PanelHost(), id);
+                        };
+                        blocks.push_back(std::move(panel));
+                    }
                 } else {
                     blocks.push_back({nullptr, {}, Utf8ToWide(label) + Tr(L" (使えない部品)") + number,
                                       Tr(L"この部品のプラグインが入っていないか、形が読めません。データはそのまま残り、保存しても消えません。"), menu});
@@ -3160,6 +3204,7 @@ private:
     // 見せるシーンが別のものになる: `ref` をそのファイルから読む (空: 新しいシーン、`newPath`)。
     // 履歴は消える (その項目は、見せていたシーンの編集だから)。
     void ShowScene(const AssetRef& ref, const std::string& newPath = {}) {
+        hold_.reset();  // (試し見はもう無いシーンのもの: 戻さずに忘れる)
         scene_.Load(json::Value());
         slot_ = {"", newPath.empty() ? NewSceneFile() : newPath, 0};
         sceneUnread_ = false;
@@ -3239,6 +3284,7 @@ private:
         std::optional<std::string> text;
         if (isOpen && !(sceneUnread_ && scene_.Empty())) {
             Scene saved = scene_;
+            if (hold_ && hold_->restore) hold_->restore(saved);  // (試し見の間: 元の値で)
             UpdateOverrides(saved);
             text = SceneFileText(saved.Save());
             if (from.empty()) from = slot_.path;  // (まだ保存していない新しいシーン: これからできるファイルの隣)
@@ -4084,6 +4130,7 @@ private:
             log::Info("Play 中は編集できません (■ で止めてから)");
             return;
         }
+        ReleaseHold();  // (試し見の値を記録に入れない)
 #ifdef _DEBUG
         const json::Value wholeBefore = ShapeOf(scene_);
 #endif
@@ -4122,6 +4169,7 @@ private:
             log::Info("Play 中は編集できません (■ で止めてから)");
             return;
         }
+        ReleaseHold();  // (試し見の値を記録に入れない)
         json::Value before = scene_.Save();
         change();
         json::Value after = scene_.Save();
@@ -4325,6 +4373,14 @@ private:
     // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
     TransitionDrawer transition_;
     TransitionRun preview_;
+    // 部品のパネルの試し見 (ComponentPanelHost::hold: 道に沿って動く)。Undo に積まない一時の書き換えと、その戻し方。
+    struct HoldState {
+        uint64_t id = 0;
+        std::function<void(Scene&)> restore;
+        uint64_t changes = 0;  // 始めたときの履歴 (UndoHistory::Changes)
+    };
+    std::optional<HoldState> hold_;
+    uint64_t holds_ = 0;
     double previewTick_ = -1;  // (前に進めた時。-1: 始めたばかり)
     uint32_t previews_ = 0;
     std::map<std::string, std::unique_ptr<SceneView>> viewPanels_;  // プラグインのパネル (ViewPanelInfo)、id ごと

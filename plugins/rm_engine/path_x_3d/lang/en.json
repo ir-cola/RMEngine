@@ -1,5 +1,8 @@
 {
   "道 × 3D": "Path × 3D",
   "見回りと周回の見本 (3D)": "Patrol and orbit sample (3D)",
-  "部品「道」と「道に沿って動く」で、角で待ちながら四角く見回る敵 (点のイベントをコンソールに出す)・中心の周りを回る箱・両端で待って往復する動く床 (上の箱を運ぶ) を動かす見本。スクリプトのビルド (Visual Studio) は要りません": "A sample that uses the \"Path\" and \"Path Follower\" components: an enemy that patrols a square and waits at the corners (writing the point events to the console), a box that goes round a centre, and a moving floor that waits at both ends and goes back and forth (carrying the box on it). No script build (Visual Studio) is needed"
+  "部品「道」と「道に沿って動く」で、角で待ちながら四角く見回る敵 (点のイベントをコンソールに出す)・中心の周りを回る箱・両端で待って往復する動く床 (上の箱を運ぶ) を動かす見本。スクリプトのビルド (Visual Studio) は要りません": "A sample that uses the \"Path\" and \"Path Follower\" components: an enemy that patrols a square and waits at the corners (writing the point events to the console), a box that goes round a centre, and a moving floor that waits at both ends and goes back and forth (carrying the box on it). No script build (Visual Studio) is needed",
+  "道の点: 横の面で動かす (Shift: 上下だけ) ・ Esc: やめる": "Path point: moves on the horizontal plane (Shift: up and down only) · Esc: cancel",
+  "クリック: ここに道の点を足す (そのままドラッグで動かせます)": "Click: add a path point here (keep dragging to move it)",
+  "道の点: ドラッグで動かす (横の面で。Shift: 上下だけ) ・ Ctrl + クリック (道の線の上): 点を足す": "Path point: drag to move (on the horizontal plane; Shift: up and down only) · Ctrl + click (on the path line): add a point"
 }

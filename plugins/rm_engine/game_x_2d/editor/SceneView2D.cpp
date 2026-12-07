@@ -460,13 +460,27 @@ private:
         bool changed = false;
 
         // ほかのプラグインの道具を選んでいる間: 左ボタンはその道具のもの (右 / 中ドラッグ・ホイールは下のまま)。
-        const bool toolWasBusy = active_ && tools_[*active_]->Busy();
+        const bool toolWasBusy = (active_ && tools_[*active_]->Busy()) || (watching_ && tools_[*watching_]->Busy());
         if (active_ && (drag_ == Drag::None || drag_ == Drag::PanRight || drag_ == Drag::PanMiddle)) {
             const SceneTool2DFrame tf{c, r, host, state_.camera, placed_, toolImages_, hovered};
             if (drag_ == Drag::None || in.down[0]) tools_[*active_]->Input(tf, mode_);
         }
+        // 選ばなくても働く道具 (道の点: SceneTool2D::Watch): 印を描かせ、印の上 (かドラッグ中) なら左ボタンをそれに渡す。
+        watchLines_.clear();
+        watching_.reset();
+        if (!active_) {
+            const bool free = drag_ == Drag::None || drag_ == Drag::Watch;
+            const SceneTool2DFrame wf{c, r, host, state_.camera, placed_, toolImages_, hovered && free};
+            for (size_t t = 0; t < tools_.size(); ++t) {
+                if (shown_[t] && tools_[t]->Watch(wf, watchLines_) && free && !watching_) watching_ = t;
+            }
+            if (watching_) {
+                tools_[*watching_]->Input(wf, kWatchMode);
+                if (drag_ == Drag::None && hovered && c.MousePressed()) drag_ = Drag::Watch;
+            }
+        }
         // Play ではシーンは動いているコピー: 見せるだけで編集しない (ギズモもなく、物をドラッグできない)。
-        const std::optional<gizmo::Frame> frame = host.playing || active_ ? std::nullopt : GizmoFrame(host, state_.tool);
+        const std::optional<gizmo::Frame> frame = host.playing || active_ || watching_ ? std::nullopt : GizmoFrame(host, state_.tool);
         if (drag_ == Drag::None) {
             hot_ = hovered && frame ? gizmo::HitTest(state_.tool, *frame, state_.camera, sr, mouse) : gizmo::Handle::None;
         }
@@ -551,7 +565,7 @@ private:
             }
         }
         if (hovered && in.wheel != 0.f) space2d::ZoomAt(state_.camera, sr, mouse, in.wheel);
-        const bool toolBusy = toolWasBusy || (active_ && tools_[*active_]->Busy());
+        const bool toolBusy = toolWasBusy || (active_ && tools_[*active_]->Busy()) || (watching_ && tools_[*watching_]->Busy()) || drag_ == Drag::Watch;
         if (hovered && c.Focused() == 0 && drag_ != Drag::Gizmo && drag_ != Drag::Body && !toolBusy) {
             if (c.KeyPressed(ui::Key::F)) FrameSelection(host, r);
             if (c.KeyPressed(ui::Key::W)) state_.tool = gizmo::Tool::Move, StopTool();
@@ -798,6 +812,7 @@ private:
             const SceneTool2DFrame tf{c, r, host, state_.camera, placed_, toolImages_, c.IsHovered(r)};
             tools_[*active_]->Draw(tf, mode_, sprites_, overlay_);
         }
+        if (!game) overlay_.insert(overlay_.end(), watchLines_.begin(), watchLines_.end());  // 選ばなくても働く道具の印 (道の線と点)
         if (!game) {
             for (const Placed& p : placed_) {
                 const bool selected = std::find(host.selection.begin(), host.selection.end(), p.id) != host.selection.end();
@@ -973,7 +988,7 @@ private:
         square(s.origin, gizmo::kCenterHalf - 2.f, colorOf(gizmo::Handle::Free, theme::Text.Alpha(0.85f)));
     }
 
-    enum class Drag { None, PanRight, PanMiddle, Press, Band, Body, Gizmo, Cancelled };
+    enum class Drag { None, PanRight, PanMiddle, Press, Band, Body, Gizmo, Watch, Cancelled };
 
     SceneViewState2D state_;      // カメラ、ツール、刻み、グリッド (UserSettings に保存)
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
@@ -997,6 +1012,8 @@ private:
     bool toolsMade_ = false;
     std::optional<size_t> active_;
     int mode_ = 0;
+    std::optional<size_t> watching_;            // このフレームに左ボタンを取る、選ばなくても働く道具 (道の点: Watch)
+    std::vector<space2d::Line2D> watchLines_;   // ... 選ばなくても働く道具の印の線 (全部の物の上)
     game_production::SceneViewHost* host_ = nullptr;  // (StopTool がドラッグを戻すため。このフレームのもの)
 
     Drag drag_ = Drag::None;

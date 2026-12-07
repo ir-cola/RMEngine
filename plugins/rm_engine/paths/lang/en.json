@@ -50,5 +50,12 @@
   "動き": "Motion",
   "道のイベントを出す": "Log path events",
   "コンソールに出す": "Write to the console",
-  "オフ: 出さない": "Off: nothing is written"
+  "オフ: 出さない": "Off: nothing is written",
+  "試し見": "Preview",
+  "「道」に道の物を選ぶと、ここで道の上に置いて見られます": "Pick a path object in \"Path\" to place this object on the path here and see it",
+  "この物と道の物に Transform (3D か 2D) が要ります": "This object and the path object need a Transform (3D or 2D)",
+  "道の点が 2 つ未満か、道に長さがありません": "The path has fewer than two points or no length",
+  "試し見をやめて元に戻す": "Stop the preview and put it back",
+  "速さで道を動かして見る": "Move along the path at its speed to see it",
+  "つまみ: 道のそこに置いて見る (離すと戻る)。▶: 速さで道を動かして見る (■ で戻る)。カメラならゲームビューもそこから見えます。Undo には入らず、保存もされません": "Slider: place it at that point of the path (goes back when you let go). ▶: move along the path at its speed (■ puts it back). For a camera the game view shows from there too. Not added to Undo and never saved"
 }

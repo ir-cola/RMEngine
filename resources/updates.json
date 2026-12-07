@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.113",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "ゲーム制作: 部品「道」と「道に沿って動く」を足しました。見回りの敵・動く床・周回 (円の道)・カメラの動きを、スクリプトを書かずに作れます。点で止まる・点ごとの速さ・点でイベント・向きの合わせ方・逆走が使えます (3D と 2D)",
+          "en": "Game production: added the Path and Path Follower components. Build patrolling enemies, moving floors, orbits (circle paths) and camera moves without scripts, with pauses, per-point speed, events at points, facing options and running backwards (3D and 2D)"
+        },
+        {
+          "ja": "ゲーム制作: 道の点はシーンビューでドラッグで動かせ、Ctrl + クリックで足せます。「道に沿って動く」のつまみと ▶ で、Play せずに道の上を試し見できます (カメラならゲームビューも)",
+          "en": "Game production: drag path points in the scene view and Ctrl + click to add them. Preview a follower on its path without Play using the slider and ▶ (the game view follows a camera)"
+        },
+        {
+          "ja": "ゲーム制作: スクリプトに rm::Path (Play・Stop・SetSpeed・SetProgress・Length・PointAt など) と、見本「見回りと周回の見本 (3D)」を足しました",
+          "en": "Game production: added rm::Path for scripts (Play, Stop, SetSpeed, SetProgress, Length, PointAt and more) and the Patrol and orbit sample (3D)"
+        }
+      ]
+    },
+    {
       "version": "0.0.112",
       "date": "2026-12-07",
       "items": [

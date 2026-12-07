@@ -50,7 +50,7 @@
 - `rm_engine.path.space` (`PathSpaceInfo`): 物のワールドの枠を読む・物をワールドの位置と向きに置く。
   道 × 3D (`path_x_3d`: Transform)、道 × 2D (`path_x_2d`: Transform 2D) が差し出す
 - `rm_engine.path.mover` (`PathMoverInfo`): 道で動かす間のこと。道 × 物理 (`path_x_physics`) がその間だけ剛体をキネマティックに
-- 道の核 (`path`) はどの空間も物理も知らない (Tween と同じ形)
+- 道の核 (`paths`) はどの空間も物理も知らない (Tween と同じ形)
 
 ## 5. 道の計算 (`runtime/PathMath.h`。純粋。テストを書く)
 
@@ -58,9 +58,9 @@
 - `PathPoseAt`: 道のりの所の位置と進む向き。**進む向きは曲線の微分** (前のエンジンは折れ線の向きでカクカクした)
 - `FacingDirection` / `TurnToward`: 向きの決まり・曲がる速さ (`1 - exp(-k dt)` でフレームの速さによらない)
 
-## 6. 段階 ①: 道と動く物 (0.0.113)
+## 6. 段階 ①: 道と動く物 (0.0.113。済)
 
-- 核 `path`: 部品 2 つ・システム「道」(毎フレーム、Tween と同じ所で動かす)・スクリプト `rm::Path` (`sdk/RMPath.h`)
+- 核 `paths` (プラグインの名前は 5 文字以上の決まりなので `paths`。C++ の名前空間と口の名前は `path` のまま): 部品 2 つ・システム「道」(毎フレーム、Tween と同じ所で動かす)・スクリプト `rm::Path` (`sdk/RMPath.h`)
   - `Play(e)` / `Stop(e)` / `Playing(e)`・`SetSpeed(e, v)` / `Speed(e)`・`SetProgress(e, 0..1)` / `Progress(e)`・
     `SetDistance(e, d)` / `Distance(e)`・`Length(道)`・`PointAt(道, 0..1)` (ワールドの位置)
 - つなぎ `path_x_3d` / `path_x_2d` / `path_x_physics`

@@ -372,6 +372,11 @@ inline Color SceneIk() { return IsLight ? Color::Hex(0xC0266D) : Color::Hex(0xF4
 inline Color SceneIkInner() { return Mix(SceneIk(), SceneBackground(), 0.5f); }
 inline Color SceneSpring() { return IsLight ? Color::Hex(0x0369A1) : Color::Hex(0x7DD3FC); }
 inline Color SceneSpringInner() { return Mix(SceneSpring(), SceneBackground(), 0.45f); }
+// 道 (シーンビュー。選んでいる間): 道の線と点の印、始めの点 (ほかの点と分ける)、円の道の中心と半径 (薄く)。
+// マウスの下・ドラッグ中の点は GizmoHot。
+inline Color ScenePath() { return IsLight ? Color::Hex(0x6D28D9) : Color::Hex(0xC4B5FD); }
+inline Color ScenePathStart() { return IsLight ? Color::Hex(0x0F766E) : Color::Hex(0x99F6E4); }
+inline Color ScenePathInner() { return Mix(ScenePath(), SceneBackground(), 0.5f); }
 // ナビ (ナビのタブとシーンビュー): ナビメッシュの範囲の箱・歩ける面の縁 (壁) と内の線 (多角形の境目・薄く)・
 // 道 (経路を試す)・つなぎの線。面の塗りは地図の上だけ (色はエリアの種類の色: ユーザーのもの)。古い印は Warn。
 inline Color SceneNavVolume() { return IsLight ? Color::Hex(0x0E8A8A) : Color::Hex(0x5FD4D4); }
