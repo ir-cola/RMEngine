@@ -115,6 +115,9 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestPathEditor.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\path\runtime\PathMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\path\editor\PathEdit.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />

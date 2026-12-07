@@ -27,6 +27,12 @@
 #include "rm_engine/tween_x_2d/runtime/Id.h"
 #include "rm_engine/tween_x_3d/runtime/Id.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
+#include "rm_engine/path/editor/Register.h"
+#include "rm_engine/path_x_2d/editor/Connector.h"
+#include "rm_engine/path_x_2d/runtime/Id.h"
+#include "rm_engine/path_x_3d/editor/Connector.h"
+#include "rm_engine/path_x_3d/runtime/Id.h"
+#include "rm_engine/path_x_physics/runtime/Id.h"
 #include "rm_engine/weather/editor/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
 #include "rm_engine/weather_x_physics/runtime/Id.h"
@@ -125,6 +131,12 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {tween_x_3d::kPluginId, nullptr},          // Tween の 3D の Transform とメッシュの色 (ランタイムだけ)
         {tween_x_2d::kPluginId, nullptr},          // Tween の Transform 2D とスプライトの色 (ランタイムだけ)
         {tween_x_physics::kPluginId, nullptr},     // Tween で動かす間だけ剛体をキネマティックに (ランタイムだけ)
+        // 道 (rm_engine/path): ID の名前 "path" は 4 文字で、プラグイン名の決まり (5 文字以上: core/PluginId.h) に合わず
+        // コンパイルできない。名前を決め直したら、ここに {path::kPluginId, &path::RegisterEditor} (道と道に沿って動く。
+        // エディター: 試し見) を入れる (と runtime/Id.h の include)。それまで道 × 3D・道 × 2D・道 × 物理は前提が無く使えない。
+        {path_x_3d::kPluginId, &path_x_3d::RegisterEditor},    // 道の 3D の Transform (エディター: シーンビューの線と点)
+        {path_x_2d::kPluginId, &path_x_2d::RegisterEditor},    // 道の Transform 2D (エディター: シーンビューの線と点)
+        {path_x_physics::kPluginId, nullptr},                  // 道で動かす間だけ剛体をキネマティックに (ランタイムだけ)
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)

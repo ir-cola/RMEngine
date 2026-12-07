@@ -1,0 +1,6 @@
+{
+  "道 × 3D": "Path × 3D",
+  "道の点: 横の面で動かす (Shift: 上下だけ) ・ Esc: やめる": "Path point: moves on the horizontal plane (Shift: up and down only) · Esc: cancel",
+  "クリック: ここに道の点を足す (そのままドラッグで動かせます)": "Click: add a path point here (keep dragging to move it)",
+  "道の点: ドラッグで動かす (横の面で。Shift: 上下だけ) ・ Ctrl + クリック (道の線の上): 点を足す": "Path point: drag to move (on the horizontal plane; Shift: up and down only) · Ctrl + click (on the path line): add a point"
+}
