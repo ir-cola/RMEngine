@@ -97,4 +97,10 @@ bool ApplyPoses(std::span<const std::unique_ptr<MeshPoser>> posers, const MeshPo
 // 描いた後 (Renderer::MeshScreenSizes。owners と同じ並び): 骨のあるモデルの物ごとに MeshPoser::Seen を知らせる。
 void ReportSeen(std::span<const std::unique_ptr<MeshPoser>> posers, std::span<const PoseOwner> owners, std::span<const float> screenSizes);
 
+// 骨ごとのワールド行列 (今の姿勢。skin.skeleton.bones と同じ並び): world * スキンの行列 * バインドしたときの骨の行列
+// (inverseBind の逆)。skinMatrices が空 (誰も答えなかった) か数が合わない: 休みの姿勢 (バインドの形)。
+// 逆にできない inverseBind の骨は world のまま。シーンビューが骨の線 (IK の鎖・揺れる骨) を描かせるのに使う (2026-12-07)。
+void PosedBoneWorlds(const space3d::SkinData& skin, std::span<const space3d::BoneMatrix> skinMatrices, const space3d::Mat4& world,
+                     std::vector<space3d::Mat4>& out);
+
 }  // namespace rm::game_x_3d

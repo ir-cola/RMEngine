@@ -367,6 +367,11 @@ inline Color SceneAreaInner() { return Mix(SceneArea(), SceneBackground(), 0.55f
 // シーンビューの上の筆の輪 (地形の筆): 半径の円と、強さの分だけ内側の円 (薄く)。
 inline Color SceneBrush() { return IsLight ? Color::Hex(0xB45309) : Color::Hex(0xFCD34D); }
 inline Color SceneBrushInner() { return Mix(SceneBrush(), SceneBackground(), 0.45f); }
+// 骨の線 (シーンビュー): IK の鎖と目標 (曲げる向き・目標への線は薄く)、揺れる骨の鎖と当たりの球 (薄く)。
+inline Color SceneIk() { return IsLight ? Color::Hex(0xC0266D) : Color::Hex(0xF472B6); }
+inline Color SceneIkInner() { return Mix(SceneIk(), SceneBackground(), 0.5f); }
+inline Color SceneSpring() { return IsLight ? Color::Hex(0x0369A1) : Color::Hex(0x7DD3FC); }
+inline Color SceneSpringInner() { return Mix(SceneSpring(), SceneBackground(), 0.45f); }
 // ナビ (ナビのタブとシーンビュー): ナビメッシュの範囲の箱・歩ける面の縁 (壁) と内の線 (多角形の境目・薄く)・
 // 道 (経路を試す)・つなぎの線。面の塗りは地図の上だけ (色はエリアの種類の色: ユーザーのもの)。古い印は Warn。
 inline Color SceneNavVolume() { return IsLight ? Color::Hex(0x0E8A8A) : Color::Hex(0x5FD4D4); }

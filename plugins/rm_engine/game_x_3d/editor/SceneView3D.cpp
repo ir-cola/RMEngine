@@ -14,6 +14,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "rm_engine/game_x_3d/editor/PoseLines.h"
 #include "rm_engine/game_x_3d/editor/SceneOverlay.h"
 #include "rm_engine/game_x_3d/editor/SceneTool.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
@@ -980,6 +981,32 @@ private:
         }
     }
 
+    // 骨のあるモデルの選んだ物 (形: 全部 のときは全部) ごとに、口 kPoseLinesPoint の線を集め、debugLines_ と合わせて
+    // poseDebugLines_ に。線があったとき true。
+    bool PoseLines(game_production::SceneViewHost& host) {
+        const auto infos = host.host.Registry().Contributions<PoseLinesInfo>(kPoseLinesPoint);
+        if (infos.empty()) return false;
+        poseLines_.Clear();
+        const size_t n = std::min(meshOwners_.size(), meshes_.size());
+        for (size_t i = 0; i < n; ++i) {
+            const PoseOwner& o = meshOwners_[i];
+            if (!o.model || !o.model->skin || (!state_.allShapes && !IsSelected(host, o.entity))) continue;
+            PosedBoneWorlds(*o.model->skin, meshes_[i].bones, meshes_[i].world, boneWorlds_);
+            const PosedModel model{o.entity, o.model->skin.get(), boneWorlds_, host.playing};
+            for (const auto& l : infos) {
+                if (l.item->lines) l.item->lines(host.scene, model, poseLines_);
+            }
+        }
+        if (poseLines_.Lines().empty()) return false;
+        poseDebugLines_ = debugLines_;
+        for (const game_production::DebugLine& l : poseLines_.Lines()) {
+            if (l.space != game_production::DebugSpace::Space3D) continue;
+            poseDebugLines_.push_back({l.a, l.color});
+            poseDebugLines_.push_back({l.b, l.color});
+        }
+        return true;
+    }
+
     static bool IsSelected(const game_production::SceneViewHost& host, int id) {
         return std::find(host.selection.begin(), host.selection.end(), id) != host.selection.end();
     }
@@ -1216,6 +1243,8 @@ private:
             RM_PROFILE("骨の姿勢", profile::Category::Draw);
             if (ApplyPoses(pic.posers, pf, meshOwners_, meshes_)) c.RequestAnimation();
         }
+        // 骨の線 (IK の鎖・揺れる骨: PoseLines.h): 姿勢を決めた後に。シーンビュー自身の絵だけ (カメラのプレビューには出さない)。
+        if (&pic == &main_ && !host.game && !overhead_ && PoseLines(host)) f.debugLines = poseDebugLines_;
         meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: meshOwners_ より後ろ)
         f.meshes = meshes_;
         f.bundles = worldBundles_;
@@ -1930,6 +1959,9 @@ private:
     std::vector<Placed> placed_;
     std::vector<space3d::LineVertex> lines_;
     std::vector<space3d::LineVertex> debugLines_;  // Play: スクリプトの rm::Debug の線 (3D)。それとプラグインのシーンの線
+    game_production::DebugDraw poseLines_;                // このフレームの骨の線 (PoseLinesInfo)
+    std::vector<space3d::Mat4> boneWorlds_;               // 1 つの物の骨のワールド行列 (PoseLines の中だけ)
+    std::vector<space3d::LineVertex> poseDebugLines_;     // debugLines_ + 骨の線 (シーンビュー自身の絵)
     game_production::DebugDraw sceneLines_;          // このフレームのプラグインのシーンの線 (SceneLinesInfo)
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::MeshDraw> meshes_;
