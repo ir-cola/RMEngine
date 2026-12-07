@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <numbers>
 #include <span>
 
@@ -230,6 +232,80 @@ void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<fl
     pass(across, out, false);
 }
 
+void NearestDistance(std::span<const float> in, int cells, float reach, std::vector<float>& out) {
+    out.clear();
+    if (cells <= 0 || in.size() != static_cast<size_t>(cells) * static_cast<size_t>(cells)) return;
+    constexpr float kFar = std::numeric_limits<float>::infinity();
+    const float most = std::isfinite(reach) && reach > 0 ? reach : 0.f;
+    const int r = static_cast<int>(std::ceil(most));
+    const size_t n = static_cast<size_t>(cells);
+    // 距離の 2 乗 = min (縦の差の 2 乗 + その行で一番近いマスまでの横の差の 2 乗): 横、縦の順に (正確な距離)。
+    std::vector<float> across(in.size(), kFar);
+    for (int z = 0; z < cells; ++z) {
+        for (int x = 0; x < cells; ++x) {
+            float best = kFar;
+            for (int d = -r; d <= r; ++d) {
+                const int c = x + d;
+                if (c < 0 || c >= cells) continue;
+                const float v = in[static_cast<size_t>(z) * n + static_cast<size_t>(c)];
+                if (std::isfinite(v) && v > 0) best = std::min(best, static_cast<float>(d * d));
+            }
+            across[static_cast<size_t>(z) * n + static_cast<size_t>(x)] = best;
+        }
+    }
+    out.assign(in.size(), kFar);
+    for (int x = 0; x < cells; ++x) {
+        for (int z = 0; z < cells; ++z) {
+            float best = kFar;
+            for (int d = -r; d <= r; ++d) {
+                const int c = z + d;
+                if (c < 0 || c >= cells) continue;
+                best = std::min(best, static_cast<float>(d * d) + across[static_cast<size_t>(c) * n + static_cast<size_t>(x)]);
+            }
+            const float distance = std::sqrt(best);
+            out[static_cast<size_t>(z) * n + static_cast<size_t>(x)] = distance <= most ? distance : kFar;
+        }
+    }
+}
+
+namespace {
+
+// 格子の点 (x, z) ごとに決まった 0 .. 1 (同じ点はいつも同じ)。
+float LatticeValue(int x, int z) {
+    uint32_t h = static_cast<uint32_t>(x) * 0x8DA6B343u ^ static_cast<uint32_t>(z) * 0xD8163841u ^ 0x2C1B3C6Du;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0xFFFFFFu);
+}
+
+// 値ノイズ (0 .. 1): 格子の点の値を、なめらかにつなぐ。
+float ValueNoise(float x, float z) {
+    if (!(std::fabs(x) < 1e6f) || !(std::fabs(z) < 1e6f)) return 0.5f;  // (数でない・遠すぎる: 真ん中)
+    const float fx = std::floor(x), fz = std::floor(z);
+    const int ix = static_cast<int>(fx), iz = static_cast<int>(fz);
+    const float tx = Smooth(0.f, 1.f, x - fx), tz = Smooth(0.f, 1.f, z - fz);
+    const float a = Lerp(LatticeValue(ix, iz), LatticeValue(ix + 1, iz), tx);
+    const float b = Lerp(LatticeValue(ix, iz + 1), LatticeValue(ix + 1, iz + 1), tx);
+    return Lerp(a, b, tz);
+}
+
+}  // namespace
+
+float RainCloudReach(float x, float z) {
+    const float k = ValueNoise(x / kRainCloudReachScale, z / kRainCloudReachScale);
+    return kRainCloudSpreadLeast + (kRainCloudSpreadMost - kRainCloudSpreadLeast) * std::clamp(k, 0.f, 1.f);
+}
+
+float RainCloudThick(float distance, float reach) {
+    if (std::isnan(distance) || std::isnan(reach)) return 0.f;
+    if (distance <= 0) return 1.f;
+    if (!(reach > 0) || !(distance < reach)) return 0.f;
+    return 1 - Smooth(0.f, reach, distance);
+}
+
 game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds, const WeatherPlace* here) {
     // 雨は雲を暗い雨雲にし、雪の雲は淡くかすむ。雲が多いと太陽が暗くなる。
     const auto coverOf = [](const WeatherNow& n) { return CoverOf(n); };
@@ -262,8 +338,10 @@ game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const Place
         s.cloudCovers.resize(kCount);
         s.cloudRains.resize(kCount);
         s.cloudNears.assign(kCount, 0.f);
-        // 描いた雨雲: 雨雲は広げ、そのまわりには白い雲 (雨雲に近いほど少し暗い)。
-        std::vector<float> local(kCount), there(kCount), spread, halo;
+        s.cloudRainThicks.assign(kCount, s.rain > 0 ? 1.f : 0.f);  // (シーン全体が降る: どこも雨雲)
+        // 描いた雨雲: 雨雲は場所ごとの幅で広げて外ほど薄く、そのまわりには白い雲 (雨雲に近いほど少し暗い)。
+        // 空の雲だけ: 降る雨・濡れ・積雪はこの地図を読まない (広げない clouds->rains の元の地図: つなぎ 天候 × 気候)。
+        std::vector<float> local(kCount), there(kCount), spread, halo, distance;
         bool any = false;
         for (size_t k = 0; k < kCount; ++k) {
             local[k] = unit(clouds->rains[k]);
@@ -271,15 +349,24 @@ game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const Place
             any = any || local[k] > 0;
         }
         if (any) {
-            SpreadMax(local, kCloudMapCells, kRainCloudSpread / kCloudMapCell, spread);
+            SpreadMax(local, kCloudMapCells, kRainCloudSpreadMost / kCloudMapCell, spread);
             SpreadMax(there, kCloudMapCells, kRainHaloSpread / kCloudMapCell, halo);
+            NearestDistance(local, kCloudMapCells, kRainCloudSpreadMost / kCloudMapCell, distance);
         }
+        // 広げる幅のノイズは気候の地図の場所で (雨雲といっしょに風で動く。カメラが動いても変わらない)。
+        const float driftX = std::isfinite(w.driftX) ? w.driftX : 0.f, driftZ = std::isfinite(w.driftZ) ? w.driftZ : 0.f;
         for (size_t k = 0; k < kCount; ++k) {
             const float base = cover + (unit(clouds->amounts[k]) - cover) * unit(clouds->shares[k]);
             const float nearby = any ? halo[k] : 0.f;
             s.cloudCovers[k] = std::max(base, kRainHaloCover * nearby);
             s.cloudRains[k] = std::max(s.rain, any ? spread[k] : 0.f);
             s.cloudNears[k] = nearby;
+            if (any && std::isfinite(distance[k])) {
+                constexpr size_t side = static_cast<size_t>(kCloudMapCells);
+                const float x = clouds->firstX + static_cast<float>(k % side) * kCloudMapCell - driftX;
+                const float z = clouds->firstZ + static_cast<float>(k / side) * kCloudMapCell - driftZ;
+                s.cloudRainThicks[k] = std::max(s.cloudRainThicks[k], RainCloudThick(distance[k] * kCloudMapCell, RainCloudReach(x, z)));
+            }
         }
         s.cloudCells = kCloudMapCells;
         s.cloudCell = kCloudMapCell;

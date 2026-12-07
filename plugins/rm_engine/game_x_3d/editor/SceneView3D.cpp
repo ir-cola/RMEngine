@@ -74,6 +74,8 @@ constexpr int kGridHalf = 20;      // 格子は -20 から 20 まで (1 本ご�
 // (2026-11-25: 左上に浮かんでいた 28 の高さのボタンをこの帯に移し、小さくした)
 // (2026-11-25: 一度 28 / 22 / 6 と 30 / 3 まで小さくしたが小さすぎたので、前 (28 / 44 / 4) との中ほどに)
 constexpr float kStripH = 31.f, kStripItemH = 25.f, kStripGap = 7.f;
+constexpr float kFlySpeedMin = 0.1f, kFlySpeedMax = 50.f;  // 移動の速さ (SceneViewState::flySpeed) の範囲
+constexpr float kFlyFieldW = 58.f;                         // ... の数の欄の幅
 constexpr float kTurnButtonW = 64.f;  // 2D の向きの箱の、90 度回すボタンの幅
 constexpr float kToolSquare = 37.f, kToolGap = 4.f;   // 左の縦の列の正方形のボタン (最初は 44 / 4、小さすぎた 30 / 3)
 constexpr float kSnapBoxW = 260.f, kSnapRowH = 30.f;  // グリッドの箱 (グリッド配置 の横)
@@ -828,9 +830,10 @@ private:
         const float up = (c.KeyDown(ui::Key::Space) || c.KeyDown(ui::Key::E) ? 1.f : 0.f) - (c.In().ctrl || c.KeyDown(ui::Key::Q) ? 1.f : 0.f);
         const Vec3 dir{axis(ui::Key::D, ui::Key::A), up, axis(ui::Key::W, ui::Key::S)};
         if (dir.x == 0 && dir.y == 0 && dir.z == 0) return;
-        // ゆっくり。細かく動かすため (2026-11-19: 前の 4 分の 1 - 少なくとも 0.4 m/s、距離の 0.15 倍)。
-        // 長い距離は Shift。
-        const float speed = std::max(0.4f, Cam().distance * 0.15f) * (c.In().shift ? 4.f : 1.f);
+        // 基本はゆっくり。細かく動かすため (2026-11-19: 前の 4 分の 1 - 少なくとも 0.4 m/s、距離の 0.15 倍)。
+        // それに上の帯の「移動の速さ」(flySpeed) を掛ける。長い距離は Shift。
+        const float factor = std::isfinite(state_.flySpeed) ? std::clamp(state_.flySpeed, kFlySpeedMin, kFlySpeedMax) : 1.f;
+        const float speed = std::max(0.4f, Cam().distance * 0.15f) * factor * (c.In().shift ? 4.f : 1.f);
         space3d::Fly(Cam(), dir * (speed * dt));
     }
 
@@ -1804,9 +1807,29 @@ private:
             at[i] = {x, y + pad, widths[i], kStripItemH};
             x += widths[i] + (i == 0 ? 2 * kStripGap : kStripGap);
         }
+        // 移動の速さ (右ドラッグで見回している間の W A S D など): 最後の行の右端に右揃え。入らなければ次の行の右端。
+        const std::wstring flyLabel = Tr(L"移動の速さ");
+        const float flyLabelW = c.P().TextWidth(flyLabel, theme::FontSize) + 8;
+        const float flyW = flyLabelW + kFlyFieldW;
+        if (x > left && x + flyW > r.Right() - 8) y += kStripH;
+        Rect fly{r.Right() - 8 - flyW, y + pad, flyW, kStripItemH};
         const Rect strip = ui::TakeTop(r, y + kStripH);
         w::DrawBar(c, strip, theme::Bg);
         for (Rect& a : at) a.y += strip.y;
+        fly.y += strip.y;
+        {
+            ui::TextStyle ts;
+            ts.size = theme::FontSize;
+            ts.color = theme::TextDim;
+            ts.v = ui::VAlign::Center;
+            c.P().Text({fly.x, fly.y, flyLabelW - 6, fly.h}, flyLabel, ts);
+            const Rect field{fly.Right() - kFlyFieldW, fly.y, kFlyFieldW, fly.h};
+            w::NumberField(c, "scene_fly_speed", field, state_.flySpeed, kFlySpeedMin, kFlySpeedMax, flyText_);
+            if (c.IsHovered(fly)) {
+                w::Tooltip(c, TrF(L"右ドラッグで見回している間の W A S D・Space・Ctrl で動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)",
+                                  kFlySpeedMin, kFlySpeedMax));
+            }
+        }
         if (const int i = w::Segmented(c, "scene_view_mode", at[0], views, state_.flat ? 1 : 0, viewTips); i >= 0 && (i == 1) != state_.flat) {
             state_.flat = i == 1;
             drag_ = Drag::None;  // (始めていたドラッグは、前のカメラのもの)
@@ -1945,6 +1968,7 @@ private:
     std::pair<size_t, size_t> history_{0, 0};  // ドラッグを始めたときの履歴の Undo / Redo の数
     bool snapOpen_ = false;                     // 刻みの箱が開いている
     std::array<std::string, 3> snapText_;       // その欄の文字
+    std::string flyText_;                       // 移動の速さの欄の文字
 };
 
 }  // namespace

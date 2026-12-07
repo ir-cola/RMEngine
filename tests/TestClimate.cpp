@@ -667,6 +667,16 @@ RM_TEST(Climate_CloudWeather) {
     CHECK(sky.cloudCells == weather::kCloudMapCells && sky.cloudRains.size() == n * n && sky.rain == 0.f);
     CHECK(sky.cloudRains[(n / 2) * n + col] >= cm.rains[(n / 2) * n + col] && sky.cloudRains[(n / 2) * n + col - 2] > 0.1f);
     CHECK(sky.cloudRains[0] == 0.f && sky.cloudRains[center] == 0.f);
+    // 広げた雨雲は雲だけ (2026-12-07): 描いた形の縁 (x = 320) から 100 m 外 (x = 420) の空には薄くなった雨雲が
+    // あるが、そこには降らない (降る雨・濡れ・積雪の口は広げない地図を読む)。
+    {
+        const size_t at420 = (n / 2) * n + col + 5;
+        CHECK(sky.cloudRainThicks.size() == n * n && sky.cloudRains[at420] > 0.f && sky.cloudRainThicks[at420] > 0.2f && sky.cloudRainThicks[at420] < 1.f);
+        CHECK(sky.cloudRainThicks[(n / 2) * n + col] == 1.f && sky.cloudRainThicks[center] == 0.f);
+        weather::WeatherPlace outside[1];
+        places[0].item->grid(sc, {420, 0, 0}, 1.f, 1, outside);
+        CHECK(outside[0].local == 0.f);
+    }
     CHECK(sky.cloudCovers[center] >= 0.1f - 1e-4f && sky.cloudNears[center] > 0.f && sky.cloudNears[center] < sky.cloudNears[(n / 2) * n + col]);
     CHECK(sky.cloudCovers[0] == sky.cover && sky.cloudNears[0] == 0.f);
     // 雲も雨雲も描いていない地図: 地図は空 (今までどおり)。

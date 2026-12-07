@@ -1386,6 +1386,7 @@ void DrawMapReadout(ui::Context& c, float x, float y, std::wstring_view text) {
 }
 
 void Tooltip(ui::Context& c, std::wstring_view text) {
+    c.NoteTooltip();
     const std::wstring tip(text);
     c.AddOverlay([&c, tip] {
         auto& p = c.P();
@@ -1404,6 +1405,12 @@ void Tooltip(ui::Context& c, std::wstring_view text) {
         ts.wrap = true;
         p.Text(r.Inset(10, 0, 10, 0), tip, ts);
     });
+}
+
+void CutTextTooltip(ui::Context& c) {
+    // (ほかの札が出ている・何かを押さえている (ドラッグ・欄名のつまみ) 間は出さない)
+    if (c.CutTextHovered().empty() || c.TooltipShown() || c.Active() != 0 || DraggedThing()) return;
+    Tooltip(c, c.CutTextHovered());
 }
 
 bool TextField(ui::Context& c, std::string_view idStr, const Rect& r, std::string& value, std::wstring_view placeholder,

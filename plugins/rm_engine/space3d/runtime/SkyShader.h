@@ -77,7 +77,8 @@ std::string AssembleSky(std::string_view code, std::string_view fileName);
 //             param[6] 雲の地図 (CloudMapPlace): xy: 最初のマスの真ん中、z: 1 マスの一辺、w: マスの数 (0: 無し)
 //             param[7] x: 降る量 (0 .. 1: 雨雲)、y: そのうち雪の割合
 //             skyClouds (t6): 雲の地図。マスごとの r: 雲の量 (0 .. 1)、g: 降る量 (0 .. 1)、b: 雨雲の近さ (0 .. 1: 雲の層の
-//             雲を少し暗く)。
+//             雲を少し暗く)、a: 雨雲の濃さ (0 .. 1: 1 は降る量のとおり。描いた雨雲を外へ広げた所は外ほど 0 へ:
+//             雲の量を減らして透けさせる。地図の外は 1)。
 //             その向きの雲の量 = lerp(param[1].x, r, CloudMapAt の weight) (雲の層で読む)、降る量 = lerp(param[7].x, g,
 //             weight) (雨雲の層 kRainCloudHeight で読む)。雨雲は今までの天候の雲と同じ描き方の厚い暗い層 (小雨でも
 //             暗い灰色、降る量が多いほどさらに黒ずむ)

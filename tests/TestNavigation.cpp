@@ -520,6 +520,18 @@ RM_TEST(NavTurnTowardTurnsTheShortWay) {
     CHECK(Near(f.x, 1) && Near(f.z, 0));
 }
 
+// 置けなかったときの知らせ: ゲームの中で焼き直す前の空のメッシュでは「外にいます」と言わない (ROADMAP 20)。
+RM_TEST(NavOffMeshNoteWaitsForTheRuntimeBake) {
+    using game_x_navigation::OffMeshNote;
+    using game_x_navigation::OffMeshNoteOf;
+    CHECK(OffMeshNoteOf(true, true, true, true, 0) == OffMeshNote::Wait);       // 空 + ゲームの中で焼く: 黙って待つ
+    CHECK(OffMeshNoteOf(true, true, true, false, 3) == OffMeshNote::Wait);
+    CHECK(OffMeshNoteOf(true, true, false, true, 0) == OffMeshNote::NotBaked);  // 空のまま: 「まだ歩ける面が無い」
+    CHECK(OffMeshNoteOf(false, false, false, false, 0) == OffMeshNote::NoMesh);
+    CHECK(OffMeshNoteOf(true, false, true, true, 0) == OffMeshNote::Off);       // 焼けた後: 本当に外
+    CHECK(OffMeshNoteOf(true, false, false, true, 2) == OffMeshNote::OffOrFull);
+}
+
 namespace {
 
 // 床と壁のシーン + 焼いた物 (バイト列) を持つ AssetAccess。

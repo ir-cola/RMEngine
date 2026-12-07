@@ -426,6 +426,28 @@ RM_TEST(Cdlod_NearIsFineFarIsCoarseAndTheTerrainIsCovered) {
     CHECK(SelectPatches(b, t, {100.f, -5.f, -200.f}, moved, all).size() == picks.size());
 }
 
+// 「細かさ」を大きくしても、範囲は節の対角線の 2 倍より短くならない (となりの段の違いを 1 までにするため)。ふつうの画面の
+// 大きさでは既定の 2 px でもうその下限なので、32 でも同じ節になる (ROADMAP 18: 三角形の数が同じなのは正しい)。
+RM_TEST(Cdlod_CoarseDetailStopsAtTheCrackFreeFloor) {
+    const TerrainData t = Hilly(8, 8);
+    const PatchBounds b = BuildPatchBounds(t);
+    const space3d::Frustum all{};
+    LodView v;
+    v.eye = {10.f, 30.f, 10.f};
+    v.pixelsPerMeter = 0.5f * 800.f * 1.732f;  // (縦 800 px・縦の視野 60 度)
+    const float minRange = 2.f * 32.f * t.size.cell * 1.4142136f;
+    LodView coarse = v;
+    v.detail = 2.f;
+    coarse.detail = 32.f;
+    CHECK(Near(PatchRange(t, v, 0), minRange, 0.01f) && Near(PatchRange(t, coarse, 0), minRange, 0.01f));
+    const std::vector<PatchPick> picks = SelectPatches(b, t, {0, 0, 0}, v, all);
+    const std::vector<PatchPick> coarsePicks = SelectPatches(b, t, {0, 0, 0}, coarse, all);
+    CHECK(picks.size() == coarsePicks.size() && WorstNeighbourGap(coarsePicks) <= 1);
+    LodView fine = v;
+    fine.detail = 0.25f;  // (下限より細かい側は効く)
+    CHECK(PatchRange(t, fine, 0) > minRange && SelectPatches(b, t, {0, 0, 0}, fine, all).size() > picks.size());
+}
+
 // 画面の外の節は選ばない。平行投影は 1 つの段で全部 (寄せない)。高さの絵の中身。
 RM_TEST(Cdlod_FrustumOrthographicAndHeightPicture) {
     const TerrainData t = Hilly(8, 8);

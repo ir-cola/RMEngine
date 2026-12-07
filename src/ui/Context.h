@@ -17,6 +17,7 @@
 #include <atomic>
 #include <functional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -143,6 +144,15 @@ public:
     void SetCursor(Cursor c) { cursor_ = c; }
     Cursor GetCursor() const { return cursor_; }
 
+    // --- "…" で切れた文字の全文 (2026-12-07 ROADMAP 16) ---
+    // Painter::Text が 1 行の文字を "…" で切って描き、マウスがその上にあった (IsHovered: 入力が止まっている間・
+    // ポップアップの下では数えない): その全文 (このフレームで最後に描いたもの)。無ければ空。窓がフレームの最後に、
+    // ほかの札が出ていなければ札で出す。
+    const std::wstring& CutTextHovered() const { return cutHovered_; }
+    // このフレームに札を出した (札を出す関数が呼ぶ): 切れた文字の札は重ねて出さない。
+    void NoteTooltip() { tooltipShown_ = true; }
+    bool TooltipShown() const { return tooltipShown_; }
+
     // フレームの最後、ほかのすべてのあとに、求めたパネルのクリップなしで描く
     // (パネルの中のドロップダウンリストが、パネルの縁で切られてはいけない)。
     void AddOverlay(std::function<void()> fn) { overlays_.push_back(std::move(fn)); }
@@ -181,6 +191,8 @@ private:
 
     std::unordered_map<Id, float> floats_;
     std::vector<std::function<void()>> overlays_;
+    std::wstring cutHovered_;
+    bool tooltipShown_ = false;
     bool redraw_ = false;
     bool animate_ = false;
     double frameAfter_ = 0;

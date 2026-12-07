@@ -2258,7 +2258,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(f.width), static_cast<float>(f.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
     // (クリア色は画面の色: 線形の光にする。a < 1: 何かの上に重ねる絵 - サムネイル)
-    const float clear[4] = {ScreenToLinear(f.clear.r), ScreenToLinear(f.clear.g), ScreenToLinear(f.clear.b), f.clear.a};
+    float clear[4] = {ScreenToLinear(f.clear.r), ScreenToLinear(f.clear.g), ScreenToLinear(f.clear.b), f.clear.a};
+    // 空が無い (背景の色) ときの霧: 背景は無限に遠いので霧の色そのもの (遠い物が霧の色へ消えるのと同じ式の果て)。
+    // しないと、霧で灰色になった地形の上に背景の色が残り、木や丘の形に切り抜かれて見えた (2026-12-07)。
+    if (!(f.sky && f.sky->program) && fc.fog[3] > 0) clear[0] = fc.fog[0], clear[1] = fc.fog[1], clear[2] = fc.fog[2];
     ctx->ClearRenderTargetView(rtv, clear);
     ctx->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
     ctx->RSSetState(s.raster.Get());

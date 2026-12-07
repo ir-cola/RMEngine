@@ -102,10 +102,15 @@ inline constexpr float kPreviewWetMapCell = 8.f;
 // (それでも、描いた雨雲の上に雨雲が見えるくらいには細かく)。
 inline constexpr int kCloudMapCells = 128;
 inline constexpr float kCloudMapCell = 24.f;
-// 描いた雨雲の空: 雨雲は描いた所からまわり kRainCloudSpread m まで広げる (空で見上げると、描いた所より
-// ずっと大きい)。そのまわり kRainHaloSpread m までは白い雲 (雲の量 kRainHaloCover まで) が増え、雨雲に近い
-// ほど少し暗い (空の雲の地図の nears)。
-inline constexpr float kRainCloudSpread = 200.f;
+// 描いた雨雲の空: 雨雲は描いた所 (雨の降る所) からまわりへ、場所ごとに kRainCloudSpreadLeast ..
+// kRainCloudSpreadMost m 広げる (遠くに置いた雨雲が、空で見上げると小さく見えないように)。広げた所は雲だけ:
+// 雨・濡れ・積雪は描いた形 (とそのぼかし) だけ (つなぎ 天候 × 気候 は広げない地図を読む。2026-12-07 ユーザー)。
+// 広げる幅は縁に沿って場所ごとに違い (RainCloudReach: 気候の地図の x z の値ノイズ - フレームごとにも、カメラが
+// 動いても変わらない)、広げた雲は外へ行くほど薄い (RainCloudThick)。そのまわり kRainHaloSpread m までは
+// 白い雲 (雲の量 kRainHaloCover まで) が増え、雨雲に近いほど少し暗い (空の雲の地図の nears)。
+inline constexpr float kRainCloudSpreadLeast = 150.f;
+inline constexpr float kRainCloudSpreadMost = 250.f;
+inline constexpr float kRainCloudReachScale = 300.f;  // 広げる幅が変わる長さ (m: 値ノイズの格子の一辺)
 inline constexpr float kRainHaloSpread = 700.f;
 inline constexpr float kRainHaloCover = 0.7f;
 struct WetMap {
@@ -212,12 +217,23 @@ Vec3 WindOf(float directionDegrees, float strength);
 // マスの値 `in` (一辺 `cells` マス) を、まわり `reach` マスまでなめらかに薄くしながら広げた最大を `out` に:
 // 横、縦の順に、離れた分だけ (1 - smoothstep(0, reach, 離れたマスの数)) を掛けた一番大きいもの。
 void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<float>& out);
+// マスの値 `in` (一辺 `cells` マス) の、0 より大きいマスのうち一番近いものまでの距離 (マスの真ん中どうし、マスの数。
+// そのマス自身: 0) を `out` に。`reach` マスより遠い (か無い): 無限大。数でない値は 0 とみなす。
+void NearestDistance(std::span<const float> in, int cells, float reach, std::vector<float>& out);
+// 描いた雨雲を、気候の地図の (x, z) (m) の所でどれだけ広げるか (m: kRainCloudSpreadLeast .. kRainCloudSpreadMost)。
+// 値ノイズ (kRainCloudReachScale m の格子): 同じ所はいつも同じ幅、となりへはなめらかに変わる。数でない: 真ん中の幅。
+float RainCloudReach(float x, float z);
+// 広げた雨雲の濃さ (0 .. 1): 描いた所から `distance` m の所、広げる幅 `reach` m のとき。描いた所 (0 以下) は 1、
+// 外へなめらかに薄くなり、`reach` で 0 (数でない・無限大の距離: 0)。
+float RainCloudThick(float distance, float reach);
 
 // 天候が `seconds` (ゲームの時間) の空に何をするか (雷は時間が進んでいる間だけ)。雲の模様・暗さ・雨雲は
 // シーン全体の天気 (NowOf(w, false))、日の光の弱まりともやはカメラのいる所 (NowOf(w))。`clouds`: 場所ごとの
 // 雲の地図 (WeatherPlaceInfo::clouds。null か数が合わない: 無し) - マスごとに、雲の量 = シーンの雲の量から
 // 塗った割合の分だけ塗った量へ (雨雲のまわりは kRainHaloCover まで増やす)、降る量 = max(シーン全体の降る量,
-// その場所だけ降る量を kRainCloudSpread m 広げたもの) (そこに雨雲が出る)、近さ = 雨雲のまわり (0 .. 1)。
+// その場所だけ降る量を kRainCloudSpreadMost m 広げたもの) (雨雲の黒さ)、雨雲の濃さ = シーン全体が降っていれば 1、
+// ほかは描いた所から RainCloudReach の幅で薄くなる RainCloudThick (そこに雨雲が出る)、近さ = 雨雲のまわり (0 .. 1)。
+// 空の雨雲だけのもの: 降る雨・濡れ・積雪は読まない。
 // `here`: TargetOf のもの (Play の前のエディターで、カメラのいる所の降り方)。
 game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds = nullptr, const WeatherPlace* here = nullptr);
 // シーン全体の空の雲の量 (0 .. 1: 雨や雪が降ると、頼んだ雲が少なくても増える。みぞれは雨と雪を足した量で)。

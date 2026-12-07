@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.107",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "シーンビュー: 上の帯の右端に「移動の速さ」を足しました。右ドラッグ中の W A S D・Space・Ctrl の速さを 0.1〜50 倍に変えられます",
+          "en": "Scene view: added \"Fly speed\" at the right end of the top strip. It scales W A S D, Space and Ctrl while right-dragging, from 0.1 to 50 times"
+        },
+        {
+          "ja": "入らない文字は字の途中で切れずに「…」で終わり、マウスを乗せると札で全部の文字が出るようにしました",
+          "en": "Text that does not fit now ends in \"…\" instead of being cut mid-letter, and hovering shows the full text in a tooltip"
+        },
+        {
+          "ja": "ナビ: 「ゲームの中で焼き直す」で焼く前に「ナビメッシュの外にいます」と出ていたのを直しました",
+          "en": "Navigation: \"outside the navmesh\" warnings no longer appear before \"Rebake in game\" has baked the mesh"
+        },
+        {
+          "ja": "地形: 「細かさ (px)」の説明に、2 ほどより大きくしても遠くは粗くならないこと (すき間を作らない上限) を書きました",
+          "en": "Terrain: the \"Detail (px)\" tooltip now says that values above about 2 don't make distant ground coarser (the limit that keeps seams gap-free)"
+        },
+        {
+          "ja": "天候: 描いた雨雲の空の雲は、縁から 150〜250 m (場所ごとに違う) 外ほど薄く広がるようにしました。広げた所には雨は降りません",
+          "en": "Weather: painted rain clouds in the sky now spread 150 to 250 m past their edge (varying by place), thinning outward. No rain falls in the spread"
+        },
+        {
+          "ja": "空を「なし」にして霧や雨を出すと、背景が黒いまま木や丘が切り抜きに見えていたのを直しました (背景が霧の色になります)",
+          "en": "With the sky set to none, fog or rain no longer leaves a black background with trees and hills as cut-outs (the background takes the fog colour)"
+        }
+      ]
+    },
+    {
       "version": "0.0.106",
       "date": "2026-12-07",
       "items": [

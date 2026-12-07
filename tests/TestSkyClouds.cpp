@@ -157,14 +157,17 @@ RM_TEST(Sky_CloudMapPacked) {
     const game_x_3d::SkyLook look = game_x_3d::LookOf(Noon(), 0, w);
     const size_t count = static_cast<size_t>(map.cells) * map.cells;
     CHECK(look.cloudCells == static_cast<uint32_t>(map.cells) && look.clouds.size() == count * 4);
-    CHECK(look.clouds[0] == 0.5f && look.clouds[1] == 0.25f && look.clouds[2] == 0.f && look.clouds[3] == 0.f);  // (近さが無い: 0)
+    CHECK(look.clouds[0] == 0.5f && look.clouds[1] == 0.25f && look.clouds[2] == 0.f && look.clouds[3] == 1.f);  // (近さが無い: 0、濃さが無い: 1)
     CHECK(look.clouds[3 * 4] == 1.f && look.clouds[4 * 4 + 1] == 0.f && look.clouds[5 * 4 + 1] == 0.f);
     {
         game_x_3d::SkyWeather withNears = w;
         withNears.cloudNears.assign(count, 0.3f);
         withNears.cloudNears[6] = 5.f;
+        withNears.cloudRainThicks.assign(count, 0.4f);
+        withNears.cloudRainThicks[7] = -2.f;
         const game_x_3d::SkyLook nl = game_x_3d::LookOf(Noon(), 0, withNears);
         CHECK(nl.clouds[2] == 0.3f && nl.clouds[6 * 4 + 2] == 1.f);
+        CHECK(nl.clouds[3] == 0.4f && nl.clouds[7 * 4 + 3] == 0.f);  // 雨雲の濃さ (4 つ目)
     }
     const float* m = look.constants.param[6];
     CHECK(m[0] == map.firstX && m[1] == map.firstZ && m[2] == map.cell && m[3] == static_cast<float>(map.cells));
@@ -217,16 +220,22 @@ RM_TEST(Sky_CloudMapFromWeather) {
     CHECK(s.cloudCovers.size() == count && s.cloudRains.size() == count && s.cloudNears.size() == count && s.rain == 0.f);
     CHECK(s.cloudCovers[0] == s.cover && s.cloudCovers[7] == 1.f && Near(s.cloudCovers[8], s.cover + (0.6f - s.cover) * 0.5f));
     CHECK(s.cloudRains[0] == 0.f && s.cloudNears[0] == 0.f);  // (雨雲が無い: 近さ 0・雲はそのまま)
+    CHECK(s.cloudRainThicks.size() == count && s.cloudRainThicks[0] == 0.f);  // (雨雲が無い: 濃さ 0)
     // 描いた雨雲 (真ん中のマス、小雨 0.3): 雨雲はまわりへ広がり (描いた所より大きい)、そのまわりは白い雲が増えて
     // 近いほど少し暗い。遠い所 (地図の隅) は変わらない。
     const int n = weather::kCloudMapCells, mid = n / 2;
     auto at = [n](int i, int j) { return static_cast<size_t>(j) * static_cast<size_t>(n) + static_cast<size_t>(i); };
     m.rains[at(mid, mid)] = 0.3f;
     s = weather::SkyWeatherOf(w, 0, &m);
-    const int spreadCells = static_cast<int>(weather::kRainCloudSpread / weather::kCloudMapCell);
+    const int spreadCells = static_cast<int>(weather::kRainCloudSpreadMost / weather::kCloudMapCell);
     CHECK(Near(s.cloudRains[at(mid, mid)], 0.3f));
     CHECK(s.cloudRains[at(mid + 2, mid)] > 0.1f && s.cloudRains[at(mid, mid - 2)] > 0.1f);              // まわり 48 m にも雨雲
     CHECK(s.cloudRains[at(mid + spreadCells + 2, mid)] == 0.f);                                         // 広げる所の外は無し
+    // 雨雲の濃さ: 描いた所は 1、広げた所は外ほど薄く、広げる幅 (多くて kRainCloudSpreadMost) の外は 0。
+    CHECK(s.cloudRainThicks[at(mid, mid)] == 1.f);
+    CHECK(s.cloudRainThicks[at(mid + 1, mid)] > s.cloudRainThicks[at(mid + 3, mid)] && s.cloudRainThicks[at(mid + 3, mid)] > s.cloudRainThicks[at(mid + 5, mid)]);
+    CHECK(s.cloudRainThicks[at(mid + 1, mid)] < 1.f && s.cloudRainThicks[at(mid + 3, mid)] > 0.3f);     // (72 m: 幅が 150 m でも半分ほど)
+    CHECK(s.cloudRainThicks[at(mid + spreadCells + 1, mid)] == 0.f && s.cloudRainThicks[at(mid, mid + spreadCells + 1)] == 0.f);
     CHECK(s.cloudNears[at(mid, mid)] > 0.99f && s.cloudNears[at(mid + 8, mid)] > 0.1f);
     CHECK(s.cloudNears[at(mid + 8, mid)] > s.cloudNears[at(mid + 12, mid)]);                            // 近いほど暗い
     CHECK(s.cloudCovers[at(mid + 8, mid)] > s.cover + 0.1f && s.cloudCovers[at(mid + 8, mid)] <= weather::kRainHaloCover + 1e-4f);  // 白い雲が増える
@@ -235,6 +244,7 @@ RM_TEST(Sky_CloudMapFromWeather) {
     w.precipitation = 50;
     s = weather::SkyWeatherOf(w, 0, &m);
     CHECK(Near(s.rain, 0.5f) && Near(s.cloudRains[0], 0.5f) && Near(s.cloudRains[at(mid, mid)], 0.5f));
+    CHECK(s.cloudRainThicks[0] == 1.f && s.cloudRainThicks[at(mid + spreadCells + 1, mid)] == 1.f);  // (どこも厚い雨雲)
     m.rains[at(mid, mid)] = 0.9f;
     CHECK(Near(weather::SkyWeatherOf(w, 0, &m).cloudRains[at(mid, mid)], 0.9f));
     // 数が違う: 渡さない。
@@ -290,6 +300,51 @@ RM_TEST(Sky_MeshInFrontOfSky) {
     const size_t at = (static_cast<size_t>(kSize / 2) * kSize + kSize / 2) * 4;
     CHECK(Differ(withBox, skyOnly, kSize, kSize / 2, kSize / 2) > 30);
     CHECK(withBox[at + 2] > withBox[at] + 20 && withBox[at + 2] > withBox[at + 1] + 20);
+}
+
+// 空が「なし (背景の色)」で霧 (天候の雨・霧): 背景も、遠い物と同じ霧の色になる (2026-12-07: 前は背景の色 (黒) の
+// まま残り、霧で灰色になった地形の上に木や丘の形の黒い切り抜きが見えた)。霧が無ければ背景の色のまま。
+RM_TEST(Sky_NoneFogsBackground) {
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = TestDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    space3d::Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    constexpr int kSize = 32;
+    space3d::RenderFrame f;
+    f.width = f.height = kSize;
+    f.view = space3d::LookAt({0, 1, -5}, {0, 1, 0}, {0, 1, 0});
+    f.projection = space3d::Perspective(60, 1, 0.1f, 200);
+    f.clear = {0, 0, 0, 1};
+    // 遠くの大きな箱 (90 m 先): 絵の左右どちらか半分を覆う。もう半分は背景。
+    space3d::Transform t;
+    t.position = {-40, 1, 85};
+    t.scale = {80, 120, 1};
+    const space3d::Box box{space3d::LocalMatrix(t), Color{1, 1, 1, 1}, false};
+    f.boxes = std::span<const space3d::Box>(&box, 1);
+    auto render = [&]() {
+        ID3D11Texture2D* picture = r.Render(ctx.Get(), f);
+        return picture ? PixelsOf(device.Get(), ctx.Get(), picture) : std::vector<uint8_t>{};
+    };
+    const std::vector<uint8_t> clearAir = render();
+    f.fog = {0.3f, 0.3f, 0.32f, 1.f};  // (1 m に 1: 90 m 先の箱は霧の色そのもの)
+    const std::vector<uint8_t> foggy = render();
+    CHECK(clearAir.size() == static_cast<size_t>(kSize) * kSize * 4 && foggy.size() == clearAir.size());
+    if (foggy.size() != clearAir.size() || clearAir.empty()) return;
+    // 霧が無い: 片方は箱 (照らされた白)、片方は背景 (黒) - 違う。霧: どちらも霧の色 (同じ)。
+    const int left = 3, right = kSize - 4, row = kSize / 2;
+    const size_t l = (static_cast<size_t>(row) * kSize + left) * 4, rr = (static_cast<size_t>(row) * kSize + right) * 4;
+    int noFog = 0, fog = 0;
+    for (size_t k = 0; k < 3; ++k) {
+        noFog = std::max(noFog, std::abs(static_cast<int>(clearAir[l + k]) - static_cast<int>(clearAir[rr + k])));
+        fog = std::max(fog, std::abs(static_cast<int>(foggy[l + k]) - static_cast<int>(foggy[rr + k])));
+    }
+    CHECK(noFog > 30);
+    CHECK(fog <= 3);
+    CHECK(foggy[rr] > 20 && foggy[l] > 20);  // (背景は黒ではない)
 }
 
 RM_TEST(Sky_CloudMapOnGpu) {
@@ -382,9 +437,10 @@ RM_TEST(Sky_CloudMapOnGpu) {
     const CloudMapPoint rainHit = CloudMapAt(dirAt(cx, cy), eye, map, space3d::kRainCloudHeight);
     CHECK(rainHit.weight > 0.99f);
     const int ri = static_cast<int>(std::floor(rainHit.u * map.cells)), rj = static_cast<int>(std::floor(rainHit.v * map.cells));
-    auto rainAt = [&](float rain) {
+    auto rainAt = [&](float rain, float thick) {
         game_x_3d::SkyWeather wet = clear;
         FillMap(wet, map, 0.f, 0.f);
+        wet.cloudRainThicks.assign(wet.cloudRains.size(), thick);
         for (int j = rj - 2; j <= rj + 2; ++j) {
             for (int i = ri - 2; i <= ri + 2; ++i) {
                 if (i >= 0 && j >= 0 && i < map.cells && j < map.cells) wet.cloudRains[static_cast<size_t>(j) * map.cells + i] = rain;
@@ -392,9 +448,12 @@ RM_TEST(Sky_CloudMapOnGpu) {
         }
         return render(wet);
     };
-    const std::vector<uint8_t> drizzle = rainAt(0.2f), storm = rainAt(1.f);
+    const std::vector<uint8_t> drizzle = rainAt(0.2f, 1.f), storm = rainAt(1.f, 1.f);
+    // 広げた雨雲 (濃さ < 1): 同じ嵐でも薄く透ける。濃さ 0: 雨雲は出ない。
+    const std::vector<uint8_t> thinStorm = rainAt(1.f, 0.3f), noStorm = rainAt(1.f, 0.f);
+    CHECK(noStorm == plain && thinStorm.size() == plain.size());
     CHECK(drizzle.size() == plain.size() && storm.size() == plain.size());
-    if (drizzle.size() == plain.size() && storm.size() == plain.size()) {
+    if (drizzle.size() == plain.size() && storm.size() == plain.size() && thinStorm.size() == plain.size()) {
         const size_t at = (static_cast<size_t>(cy) * kSize + cx) * 4;
         auto bright = [&](const std::vector<uint8_t>& p) { return static_cast<int>(p[at]) + p[at + 1] + p[at + 2]; };
         auto change = [&](const std::vector<uint8_t>& p) {
@@ -406,6 +465,7 @@ RM_TEST(Sky_CloudMapOnGpu) {
         };
         CHECK(Differ(storm, plain, kSize, cx, cy) > 20 && bright(storm) < bright(plain));  // 嵐: 真上が黒ずんだ厚い雲
         CHECK(change(drizzle) > 0 && change(storm) > change(drizzle));                    // 小雨でも雲が出る・嵐ほど変わる
+        CHECK(change(thinStorm) > 0 && change(thinStorm) < change(storm));  // (広げた雨雲: 薄い)
         // 雲の量 (cover) の地図には何も塗っていない: 上の雲の層は変わらない (変わったのは雨雲の層)。
     }
 

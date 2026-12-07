@@ -13,6 +13,7 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -76,7 +77,11 @@ public:
     // 角丸の矩形のまわりのやわらかい影 (少しずつ広がる数層。箱より先に描く)。
     void Shadow(const Rect& r, float radius, Color c, float size);
 
+    // 1 行で `style.ellipsis` の文字が入らないとき (四角の幅、左揃えなら今の切り取りの右端まで)、前から入るだけ残して
+    // "…" を付けて描く (ui/TextFit.h)。そのとき SetCutHook の関数に、見えている四角と全文を渡す (札で全文を出すため)。
     void Text(const Rect& r, std::wstring_view text, const TextStyle& style);
+    // Text が文字を "…" で切ったときに呼ぶ関数 (ui::Context がフレームの間だけ置く。空: 呼ばない)。
+    void SetCutHook(std::function<void(const Rect& shown, std::wstring_view full)> hook) { cutHook_ = std::move(hook); }
     float TextWidth(std::wstring_view text, float size, bool bold = false);
     // `width` で折り返したときの文字の高さ (Text が style.wrap で描くのと同じ)。
     float TextHeight(std::wstring_view text, float size, float width, bool bold = false);
@@ -107,8 +112,12 @@ public:
 
 private:
     IDWriteTextFormat* Format(float size, bool bold);
-    // Text の並べた文字 (同じ文字・書式・四角なら毎フレーム作り直さない: 2026-12-03)。
-    IDWriteTextLayout* ShapedText(std::wstring_view text, const TextStyle& style, float width, float height);
+    // Text の並べた文字 (同じ文字・書式・四角なら毎フレーム作り直さない: 2026-12-03)。`cut`: "…" で切った。
+    struct Shaped {
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+        bool cut = false;
+    };
+    const Shaped* ShapedText(std::wstring_view text, const TextStyle& style, float width, float height);
     Microsoft::WRL::ComPtr<IDWriteTextLayout> Layout(std::wstring_view text, float size, bool bold);
     // 色の付いた部分のブラシは `brushes` に持たせる (描き終わるまで生きている)。
     Microsoft::WRL::ComPtr<IDWriteTextLayout> RichLayout(std::wstring_view text, float size, float width, std::span<const TextRun> runs,
@@ -141,8 +150,9 @@ private:
     struct TextKeyHash {
         size_t operator()(const TextKey& k) const;
     };
-    FrameCache<TextKey, Microsoft::WRL::ComPtr<IDWriteTextLayout>, TextKeyHash> shaped_;
+    FrameCache<TextKey, Shaped, TextKeyHash> shaped_;
     FrameCache<TextKey, float, TextKeyHash> widths_;
+    std::function<void(const Rect&, std::wstring_view)> cutHook_;
     // 角ごとの半径の四角の下ごしらえ (CornersShape)。こちらは GPU のデバイスのもの。
     struct ShapeKey {
         float w = 0, h = 0, tl = 0, tr = 0, br = 0, bl = 0, stroke = 0, dpi = 0;
@@ -153,7 +163,13 @@ private:
     };
     Microsoft::WRL::ComPtr<ID2D1DeviceContext1> dc1_;
     FrameCache<ShapeKey, Microsoft::WRL::ComPtr<ID2D1GeometryRealization>, ShapeKeyHash> shapes_{120, 1024};
-    std::vector<bool> clips_;  // 切り取りの重なり: true = レイヤー (PushClipExcept)、false = 四角 (PushClip)
+    // 切り取りの重なり: layer = レイヤー (PushClipExcept) か四角 (PushClip) か。r: 外の四角 (前のものと重ねた所。
+    // Text が、切り取りの右端で切れる左揃えの文字に "…" を付けるため)。
+    struct Clip {
+        bool layer = false;
+        Rect r;
+    };
+    std::vector<Clip> clips_;
 };
 
 }  // namespace rm::ui

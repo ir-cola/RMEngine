@@ -90,6 +90,7 @@
     <ClCompile Include="TestTree.cpp" />
     <ClCompile Include="TestConsole.cpp" />
     <ClCompile Include="TestFrameCache.cpp" />
+    <ClCompile Include="TestTextFit.cpp" />
     <ClCompile Include="TestSystems.cpp" />
     <ClCompile Include="TestPhysics.cpp" />
     <ClCompile Include="TestPrefab.cpp" />

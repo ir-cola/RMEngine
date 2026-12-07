@@ -1,5 +1,6 @@
 #include "ui/Context.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace rm::ui {
@@ -30,6 +31,18 @@ void Context::BeginFrame(Painter* painter, const Input* input, Rect viewport, do
     frameAfter_ = 0;
     lockMouse_ = false;
     cursor_ = Cursor::Arrow;
+    cutHovered_.clear();
+    tooltipShown_ = false;
+    // "…" で切った文字: マウスがその上なら全文を覚える (見えている所と、今の切り取り・入力の状態で)。
+    // (とても長い文字 - ログの 1 行 - は札が画面を覆わないように頭だけ)
+    if (!painter_) return;
+    painter_->SetCutHook([this](const Rect& shown, std::wstring_view full) {
+        if (!IsHovered(shown)) return;
+        size_t keep = std::min<size_t>(full.size(), 400);
+        if (keep < full.size() && full[keep - 1] >= 0xD800 && full[keep - 1] <= 0xDBFF) --keep;  // (サロゲートペアの間で切らない)
+        cutHovered_.assign(full.substr(0, keep));
+        if (keep < full.size()) cutHovered_.push_back(L'…');
+    });
 }
 
 void Context::EndFrame() {
@@ -47,6 +60,7 @@ void Context::EndFrame() {
     }
     clips_.clear();
     in_ = nullptr;
+    if (painter_) painter_->SetCutHook({});
     painter_ = nullptr;
 }
 
