@@ -3,6 +3,7 @@
 // (テストは tests/TestPathEditor.cpp)。シーンビューの線と点 (道 × 3D・道 × 2D の道具)・点を足す所・試し見が使う。
 //
 //   ShownPaths          選んでいる物から、線を出す道の物 (道そのもの・「道に沿って動く」が選んだ道)
+//   PathLinks / LinkedPaths / DashedLine   分岐と合流のつなぎ (破線) と、つなぐ先の道 (薄く)
 //   FrameToWorld / ToLocal   道の物の枠 (PathFrame) で、道の物から見た位置 ↔ ワールド
 //   CurvePoints         曲線を線にする点 (PathPoseAt で道のりを等しく分ける: Play と同じ曲線)
 //   NearestScreenPoint / NearestOnPolyline   マウスの下の点の印・線
@@ -17,6 +18,7 @@
 
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace rm::path {
@@ -29,6 +31,24 @@ int FollowedPath(const game_production::Scene& scene, const PathFollower& follow
 
 // 選んでいる物から、シーンビューに線を出す道の物: 道を持つ物そのものと、選んだ「道に沿って動く」の道。それぞれ 1 回、見つけた順。
 std::vector<int> ShownPaths(const game_production::Scene& scene, std::span<const int> selection);
+
+// --- 分岐と合流 (段階 ③。docs/PATH.md 8 章): シーンビューのつなぎの破線 ---------------------------------
+// つなぎ 1 本: 道 `from` の点 `fromPoint` → 道 `to` の点 `toPoint`。
+struct PathLink {
+    bool merge = false;  // false: 枝 (点 → 枝の道の始めの点 0)、true: 合流 (線の道の終わりの点 → 合流する点)
+    int from = 0;
+    int fromPoint = 0;
+    int to = 0;
+    int toPoint = 0;
+};
+// 線を出す道 `shown` に関わるつなぎ (そこから出る枝と合流・そこへ来る枝と合流)。先が部品「道」を持たないものは入れない。シーンの順。
+std::vector<PathLink> PathLinks(const game_production::Scene& scene, std::span<const int> shown);
+// つなぎの先の道のうち `shown` に無いもの (薄く出す)。見つけた順に 1 回ずつ。
+std::vector<int> LinkedPaths(std::span<const PathLink> links, std::span<const int> shown);
+// 道の止まる所 `index` の、道の物から見た位置 (線・輪: 点。円: 回り始める所)。無い点: 近い方の端の点。
+Vec3 StopPosition(const Path& path, const PathLine& line, int index);
+// `a` → `b` の破線の、描く線 (長さ `dash` の線と同じ長さの隙間。多くても 256 本)。dash <= 0・a と b が同じ: 空。
+std::vector<std::pair<Vec3, Vec3>> DashedLine(const Vec3& a, const Vec3& b, float dash);
 
 // 道の物の枠で: 道の物から見た位置 → ワールド。向き (動かさない)。ワールド → 道の物から見た位置 (軸がつぶれている: nullopt)。
 Vec3 FrameToWorld(const PathFrame& f, const Vec3& local);

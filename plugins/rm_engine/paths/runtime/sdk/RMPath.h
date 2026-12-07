@@ -17,7 +17,13 @@
 //       if (e.Is("LookAround")) { ... }   // e.number: 点の番号 (0 から)、e.entity: 道の物
 //   }
 //
+// 分岐と合流 (点の「枝」・道の「合流する道」):
+//   rm::Path::SetRoute(train, sideRail);         // 次の分岐 (枝のある点) で sideRail へ (枝が別の道なら今の道のまま)
+//   rm::Path::SetRoute(train, rm::Entity());     // 次の分岐は今の道のまま (「切り替える変数」が on でも)
+//   rm::Entity on = rm::Path::CurrentPath(train); // 今走っている道の物
+//
 // - 道のりは道の物から見た長さ (道の物の大きさが 1 なら、ワールドの長さと同じ)
+// - Distance / Progress / SetDistance / SetProgress は、今走っている道 (CurrentPath) の値
 // - SetDistance / SetProgress で点の上に置くと、その点は済ませたことになる (待たない・イベントを送らない)
 // - 物を消す・Play を止めると、その動きも消える
 // プラグイン 道 がない (または部品「道に沿って動く」が無い・道が使えない) と何も起きず、false / 0 を返す。
@@ -31,6 +37,7 @@ namespace Path {
 
 namespace detail {
 inline const RmPathApi* Get() { return Part<RmPathApi>(RM_PART_PATH, RM_PART_PATH_VERSION); }
+inline const RmPathApi2* Get2() { return Part<RmPathApi2>(RM_PART_PATH, RM_PART_PATH_VERSION2); }
 }  // namespace detail
 
 // 動き出す (止めた所から。「止まる」で端に着いて止まった物は、始める所から)。
@@ -82,6 +89,19 @@ inline Vec3 PointAt(Entity path, float progress) {
     float p[3] = {0, 0, 0};
     if (t) t->pointAt(Api()->ctx, path.id, progress, p);
     return Vec3{p[0], p[1], p[2]};
+}
+
+// --- 分岐と合流 (版 2。古いエンジンでは何もせず false / 空の物) ---
+// この物の次の分岐 (枝のある点) を決める: `path` がその点の枝なら枝へ、ほか (空の物 = 0) は今の道のまま。
+// グローバル変数の「切り替える変数」より強い。1 回使うと消える (その次の分岐はまた変数のとおり)。
+inline bool SetRoute(Entity e, Entity path) {
+    const RmPathApi2* t = detail::Get2();
+    return t && t->setRoute(Api()->ctx, e.id, path.id) != 0;
+}
+// 今走っている道の物 (枝・合流で移ると変わる。始めは部品の「道」)。部品が無い・道が使えない: 空の物。
+inline Entity CurrentPath(Entity e) {
+    const RmPathApi2* t = detail::Get2();
+    return Entity{t ? t->currentPath(Api()->ctx, e.id) : 0};
 }
 
 }  // namespace Path

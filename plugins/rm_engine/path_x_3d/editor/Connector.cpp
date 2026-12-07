@@ -39,6 +39,7 @@ constexpr float kCurvePick = 6.f;   // 線 (Ctrl: 点を足す)
 constexpr float kHandle = 5.f;      // 点の印の半分の大きさ (DIP)
 constexpr float kStartHandle = 8.f;  // 始めの点
 constexpr float kSteep = 0.15f;     // 光線の上下の傾きがこれより小さいと、横の面でなく画面に向いた面で動かす
+constexpr float kDash = 6.f;        // 分岐と合流のつなぎの破線の 1 つの長さ (DIP)
 
 path::PathFrame FrameOf(const space3d::Mat4& m) {
     return {{m.m[3][0], m.m[3][1], m.m[3][2]}, {m.m[0][0], m.m[0][1], m.m[0][2]}, {m.m[1][0], m.m[1][1], m.m[1][2]}, {m.m[2][0], m.m[2][1], m.m[2][2]}};
@@ -66,6 +67,7 @@ float WorldPerDip(const SceneToolFrame& f, const Vec3& p) {
 // 1 本の道の、このフレームの形 (ワールド)。
 struct Shown {
     int entity = 0;
+    const path::Path* path = nullptr;
     path::PathFrame frame;
     path::PathLine line;
     std::vector<Vec3> curve;   // 曲線を線にする点
@@ -90,16 +92,9 @@ public:
         std::vector<Shown> shown;
         float best = kPointPick;
         for (const int id : ids) {
-            const path::Path* p = path::PathOn(scene, id);
-            if (!p || !Has3D(scene, id)) continue;
-            Shown s;
-            s.entity = id;
-            s.frame = FrameOf(game_x_3d::WorldMatrixOf(scene, id));
-            s.line = path::BakePath(*p, false);
-            for (const Vec3& local : path::CurvePoints(s.line, path::CurveSampleCount(s.line))) s.curve.push_back(path::FrameToWorld(s.frame, local));
-            if (!s.line.circle) {
-                for (const path::PathPoint& pt : p->points) s.points.push_back(path::FrameToWorld(s.frame, pt.position));
-            }
+            std::optional<Shown> made = Make(scene, id);
+            if (!made) continue;
+            Shown& s = *made;
             if (look && f.toScreen) {
                 for (size_t i = 0; i < s.points.size(); ++i) {
                     const auto at = f.toScreen(s.points[i]);
@@ -133,6 +128,7 @@ public:
             }
         }
         for (const Shown& s : shown) Draw(f, s, out);
+        DrawLinks(f, scene, ids, shown, out);
         if (insert_) Diamond(f, out, insert_->world, kHandle, theme::GizmoHot());
     }
 
@@ -238,7 +234,56 @@ private:
         return Add(o, Mul(d, t));
     }
 
-    void Line(std::vector<LineVertex>& out, const Vec3& a, const Vec3& b, Color c) const {
+    // 1 本の道の、このフレームの形 (Transform の無い物・道の無い物: なし)。
+    static std::optional<Shown> Make(const Scene& scene, int id) {
+        const path::Path* p = path::PathOn(scene, id);
+        if (!p || !Has3D(scene, id)) return std::nullopt;
+        Shown s;
+        s.entity = id;
+        s.path = p;
+        s.frame = FrameOf(game_x_3d::WorldMatrixOf(scene, id));
+        s.line = path::BakePath(*p, false);
+        for (const Vec3& local : path::CurvePoints(s.line, path::CurveSampleCount(s.line))) s.curve.push_back(path::FrameToWorld(s.frame, local));
+        if (!s.line.circle) {
+            for (const path::PathPoint& pt : p->points) s.points.push_back(path::FrameToWorld(s.frame, pt.position));
+        }
+        return s;
+    }
+
+    // 分岐と合流 (docs/PATH.md 8 章): つなぐ先の道を薄い色で、つなぎを破線で (枝: 始めの点の色、合流: 道の色)。
+    void DrawLinks(const SceneToolFrame& f, const Scene& scene, const std::vector<int>& ids, const std::vector<Shown>& shown,
+                   std::vector<LineVertex>& out) const {
+        const std::vector<path::PathLink> links = path::PathLinks(scene, ids);
+        if (links.empty()) return;
+        std::vector<Shown> others;
+        for (const int id : path::LinkedPaths(links, ids)) {
+            std::optional<Shown> s = Make(scene, id);
+            if (!s) continue;
+            for (size_t i = 0; i + 1 < s->curve.size(); ++i) Line(out, s->curve[i], s->curve[i + 1], theme::ScenePathInner());
+            others.push_back(std::move(*s));
+        }
+        auto find = [&](int id) -> const Shown* {
+            for (const Shown& s : shown) {
+                if (s.entity == id) return &s;
+            }
+            for (const Shown& s : others) {
+                if (s.entity == id) return &s;
+            }
+            return nullptr;
+        };
+        for (const path::PathLink& l : links) {
+            const Shown* a = find(l.from);
+            const Shown* b = find(l.to);
+            if (!a || !b) continue;
+            const Vec3 from = path::FrameToWorld(a->frame, path::StopPosition(*a->path, a->line, l.fromPoint));
+            const Vec3 to = path::FrameToWorld(b->frame, path::StopPosition(*b->path, b->line, l.toPoint));
+            const float dash = WorldPerDip(f, Mul(Add(from, to), 0.5f)) * kDash;
+            const Color c = l.merge ? theme::ScenePath() : theme::ScenePathStart();
+            for (const auto& [p, q] : path::DashedLine(from, to, dash)) Line(out, p, q, c);
+        }
+    }
+
+    static void Line(std::vector<LineVertex>& out, const Vec3& a, const Vec3& b, Color c) {
         out.push_back({a, c});
         out.push_back({b, c});
     }

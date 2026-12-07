@@ -30,6 +30,8 @@
 
 namespace rm::game_production {
 
+class GlobalStore;
+
 // PluginRegistry の口: 項目は SystemInfo (static)。
 inline constexpr char kSystemPoint[] = "rm_engine.game_production.system";
 
@@ -83,6 +85,8 @@ struct SystemContext {
     std::vector<SystemEvent>* events = nullptr;
     // ほかのプラグインの口を読む (つなぎが差し出したもの。null: 無い = テスト)。
     const RuntimeRegistry* registry = nullptr;
+    // ゲームのグローバル変数 (読むだけ。道の分岐の切り替え ...。null: 無い = テスト)。
+    const GlobalStore* globals = nullptr;
 };
 
 struct SystemInfo {
@@ -134,6 +138,8 @@ public:
     void SetAssets(AssetAccess a) { assets_ = std::move(a); }
     // システムが口を読む registry (SystemContext::registry。ホストより長く生きるもの)。
     void SetRegistry(const RuntimeRegistry* registry) { registry_ = registry; }
+    // システムが読むグローバル変数 (SystemContext::globals。ホストの ScriptWorld::globals: ホストより長く生きるもの)。
+    void SetGlobals(const GlobalStore* globals) { globals_ = globals; }
     // 最後の Advance でシステムが頼んだフック (ScriptRunner::Deliver 用)。
     const std::vector<HookCall>& Hooks() const { return hooks_; }
     // 最後の Advance でシステムが送ったイベント (ホストが QueueSystemEvents で ScriptWorld に移す)。
@@ -153,6 +159,7 @@ private:
     std::vector<SystemEvent> events_;
     AssetAccess assets_;
     const RuntimeRegistry* registry_ = nullptr;
+    const GlobalStore* globals_ = nullptr;
     int lastSteps_ = 0;
     // システムを 1 つ動かす (プロファイラが記録していれば時間を測る)。
     void Run(size_t index, SystemContext& ctx);

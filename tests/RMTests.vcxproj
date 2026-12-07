@@ -117,6 +117,7 @@
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestPath.cpp" />
     <ClCompile Include="TestPathCarry.cpp" />
+    <ClCompile Include="TestPathBranch.cpp" />
     <ClCompile Include="TestPathEditor.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />

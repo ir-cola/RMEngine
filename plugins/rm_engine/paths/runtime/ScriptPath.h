@@ -7,5 +7,7 @@
 namespace rm::path {
 
 const game_production::ScriptApiPart& ScriptPathPart();
+// 版 2 (分岐と合流: SetRoute・CurrentPath)。版 1 の表を先頭に持つ。
+const game_production::ScriptApiPart& ScriptPathPart2();
 
 }  // namespace rm::path

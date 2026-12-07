@@ -7,6 +7,7 @@
 
 #define RM_PART_PATH "rm_engine.path.path"
 #define RM_PART_PATH_VERSION 1u
+#define RM_PART_PATH_VERSION2 2u /* 版 2: 1 の後ろに、分岐と合流 (RmPathApi2) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,14 @@ typedef struct RmPathApi {
     float (*length)(void* ctx, uint64_t path);                  /* 道の長さ。使えない道: 0 */
     int (*pointAt)(void* ctx, uint64_t path, float progress, float out[3]); /* 道の上の所 (ワールド)。1: 答えた */
 } RmPathApi;
+
+/* 版 2 (段階 ③ 分岐と合流): 版 1 の表をそのまま先頭に持ち、後ろに足す。
+   distance / progress (版 1) は、今走っている道 (currentPath) の値。 */
+typedef struct RmPathApi2 {
+    RmPathApi v1;
+    int (*setRoute)(void* ctx, uint64_t entity, uint64_t path); /* 次の分岐: path がその点の枝なら枝へ、ほか (0) は今の道のまま。1 回で消える */
+    uint64_t (*currentPath)(void* ctx, uint64_t entity);         /* 今走っている道の物。0: 部品が無い・道が使えない */
+} RmPathApi2;
 
 #ifdef __cplusplus
 }

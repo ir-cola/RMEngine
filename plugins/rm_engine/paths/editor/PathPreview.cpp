@@ -167,7 +167,7 @@ void Begin(const ComponentPanelHost& h, Preview& st, int entity) {
 int Sign(float v) { return v < 0 ? -1 : 1; }
 
 std::wstring PanelNote() {
-    return Tr(L"つまみ: 道のそこに置いて見る (離すと戻る)。▶: 速さで道を動かして見る (■ で戻る)。カメラならゲームビューもそこから見えます。Undo には入らず、保存もされません");
+    return Tr(L"つまみ: 道のそこに置いて見る (離すと戻る)。▶: 速さで道を動かして見る (■ で戻る)。カメラならゲームビューもそこから見えます。試し見は「道」の上だけ (枝と合流へは行きません)。Undo には入らず、保存もされません");
 }
 
 float PanelHeight(ui::Context& c, float width) {

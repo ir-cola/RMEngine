@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.115",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "ゲーム制作: 道の分岐と合流を足しました。点に「枝」の道と bool のグローバル変数を選ぶと、変数が on のとき枝へ進みます。枝の終わりは「合流する道」の点へ戻れます (トロッコ・ルートの切り替え)",
+          "en": "Game production: added path branches and merges. Give a point a branch path and a bool global variable to take the branch while it is on; a branch can rejoin a point of another path (mine carts, route switches)"
+        },
+        {
+          "ja": "ゲーム制作: スクリプトに rm::Path::SetRoute (1 体だけ次の分岐を決める)・CurrentPath を足しました。シーンビューに枝と合流のつなぎが破線で出ます",
+          "en": "Game production: scripts gain rm::Path::SetRoute (choose the next branch for one follower) and CurrentPath. Branch and merge links show as dashed lines in the scene view"
+        }
+      ]
+    },
+    {
       "version": "0.0.114",
       "date": "2026-12-08",
       "items": [
