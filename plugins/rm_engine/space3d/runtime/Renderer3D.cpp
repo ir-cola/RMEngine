@@ -2062,6 +2062,97 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     };
 
+    // CDLOD の地形: 格子 1 つを節ごとに (インスタンス)。頂点シェーダー (PatchVS) が高さの絵 (t46) と節の列 (t13) を読み、
+    // ピクセルシェーダー (PatchPS) が穴の絵 (t47) で穴を捨てて塗り分ける。描く物ごとの数は b8。
+    // depthOnly: AO の深度だけ (色は塗らない。穴のある地形だけ PatchPS で穴を捨てる)。終わると PS は meshPs (depthOnly: なし)。
+    auto drawPatches = [&](bool depthOnly) {
+        if (patchCmds_.empty() || !patchPs) return;
+        ctx->VSSetShader(s.patchVs.Get(), nullptr, 0);
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ID3D11Buffer* pcb = patchCb_.Get();
+        ctx->VSSetConstantBuffers(8, 1, &pcb);
+        ctx->PSSetConstantBuffers(8, 1, &pcb);
+        ID3D11ShaderResourceView* nodesView = patchNodesView_.Get();
+        ctx->VSSetShaderResources(13, 1, &nodesView);
+        BindMesh(ctx, patchGrid_->vertices.Get(), patchGrid_->indices.Get(), nullptr);
+        for (const PatchCmd& pc : patchCmds_) {
+            const PatchDraw& p = *pc.draw;
+            const bool paint = !depthOnly || p.field->holes;
+            ctx->PSSetShader(paint ? patchPs : nullptr, nullptr, 0);
+            if (paint) bindTerrain(*p.look);
+            ID3D11ShaderResourceView* heightView = p.field->views_[0].Get();
+            ID3D11ShaderResourceView* holeView = p.field->holes ? p.field->views_[1].Get() : nullptr;
+            ctx->VSSetShaderResources(46, 1, &heightView);
+            ctx->PSSetShaderResources(47, 1, &holeView);
+            const float range = std::isfinite(p.high - p.low) ? p.high - p.low : 0.f;
+            for (const bool full : {true, false}) {
+                const uint32_t count = full ? pc.full : pc.half;
+                if (count == 0) continue;
+                struct {
+                    uint32_t draw[4];
+                    float grid[4];
+                    float size[4];
+                } cb{{pc.thing, pc.look, pc.first + (full ? 0 : pc.full), 0},
+                     {p.cell, p.low, range, 0},
+                     {static_cast<float>(p.field->width), static_cast<float>(p.field->height), p.field->holes ? 1.f : 0.f, 0}};
+                ctx->UpdateSubresource(pcb, 0, nullptr, &cb, 0, 0);
+                const MeshPart& part = patchGrid_->parts[full ? 0 : 1];
+                ctx->DrawIndexedInstanced(part.indexCount, count, part.firstIndex, 0, 0);
+            }
+        }
+        ID3D11ShaderResourceView* none = nullptr;
+        ctx->VSSetShaderResources(13, 1, &none);
+        ctx->VSSetShaderResources(46, 1, &none);
+        ctx->PSSetShaderResources(47, 1, &none);
+        ctx->VSSetShader(s.meshVs.Get(), nullptr, 0);
+        ctx->PSSetShader(depthOnly ? nullptr : meshPs, nullptr, 0);
+        bound = nullptr;
+    };
+    // 草の束: 置き場所の列を頂点シェーダー (BundleVS) が読む。物と材質の場所は束ごとの数 (b7)。
+    // solidOnly: AO の深度だけ (不透明の材質の部分だけ。草の板・遠い木の板のような穴の開く材質は描かない: run と同じ)。
+    auto drawBundles = [&](bool solidOnly) {
+        if (bundleCmds_.empty()) return;
+        if (!solidOnly && terrainBound) {  // (塗り分けの後: ふつうのシェーダーに戻す)
+            ctx->PSSetShader(meshPs, nullptr, 0);
+        }
+        ctx->VSSetShader(s.bundleVs.Get(), nullptr, 0);
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ID3D11Buffer* bcb = bundleCb_.Get();
+        ctx->VSSetConstantBuffers(7, 1, &bcb);
+        for (const BundleCmd& bc : bundleCmds_) {
+            const BundleDraw& b = *bc.draw;
+            ID3D11ShaderResourceView* placesView = b.places->view_.Get();
+            ctx->VSSetShaderResources(12, 1, &placesView);
+            BindMesh(ctx, b.mesh->vertices.Get(), b.mesh->indices.Get(), nullptr);
+            for (size_t k = 0; k < b.mesh->parts.size(); ++k) {
+                const MeshPart& part = b.mesh->parts[k];
+                const DrawMaterial& mat = part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite;
+                if (solidOnly && mat.alpha != AlphaMode::Opaque) continue;
+                struct {
+                    uint32_t draw[4];
+                    float sway[4];
+                    float time[4];
+                    float board[4];
+                } cb{{bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0},
+                     {b.sway.x, b.swaySpeed, b.sway.y, std::max(b.swayTop, 1e-3f)},
+                     {std::isfinite(b.time) ? b.time : 0.f, 0, 0, 0},
+                     {b.board.radius, b.board.bottom, b.board.top, static_cast<float>(std::min(b.boardDirections, 16u))}};
+                ctx->UpdateSubresource(bcb, 0, nullptr, &cb, 0, 0);
+                if (!solidOnly) {
+                    auto view = [](const GpuTexture* t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
+                    ID3D11ShaderResourceView* views[4] = {view(mat.texture.get()), view(mat.metalRough.get()), view(mat.normal.get()), view(mat.emission.get())};
+                    ctx->PSSetShaderResources(1, 4, views);
+                    ID3D11SamplerState* sampler = s.samplers[mat.texture ? SamplerIndex(mat.texture->sampling) : 0].Get();
+                    ctx->PSSetSamplers(1, 1, &sampler);
+                }
+                ctx->DrawIndexedInstanced(part.indexCount, std::min(b.count, b.places->count), part.firstIndex, 0, 0);
+            }
+        }
+        ID3D11ShaderResourceView* none = nullptr;
+        ctx->VSSetShaderResources(12, 1, &none);
+        bound = nullptr;
+    };
+
     // 1. 変わったシャドウマップ: まず保持した層 (動かないもの)、次に各マップのタイルを - 消して
     // (深度 1) 丸ごと描く、または層から敷き戻して、その上に動くものを描く。
     if (!layers.empty() || !work.empty()) {
@@ -2123,7 +2214,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 1-2. AO (仕上げの「すき間の影」。AmbientOcclusion.h): 不透明な物の深度だけを先に 1 サンプルの絵へ描き、半分の大きさの
     // AO を作る。モデルと地形のシェーダーが t9 で読み、環境光にだけ掛ける。
     ID3D11ShaderResourceView* aoView = nullptr;
-    if (f.post && f.post->ao && f.post->aoIntensity > 0 && opaqueEnd > opaqueFirst) {
+    if (f.post && f.post->ao && f.post->aoIntensity > 0 && (opaqueEnd > opaqueFirst || !patchCmds_.empty() || !bundleCmds_.empty())) {
         pass.emplace(kAo);
         std::string why;
         if (ao_.BeginDepth(device_.Get(), ctx, f.width, f.height, &why)) {
@@ -2131,11 +2222,15 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             ctx->OMSetDepthStencilState(s.depth.Get(), 0);
             ctx->PSSetShader(nullptr, nullptr, 0);  // 深度だけ
             run(opaqueFirst, opaqueEnd, false, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get(), true);
+            // 地形 (CDLOD) と草木の束も (無いと、地形に AO が掛からず、地形の上に立つ物の根元も暗くならない)
+            drawPatches(true);
+            drawBundles(true);
             AmbientOcclusion::Input ai;
             ai.projection = f.projection;
             ai.radius = f.post->aoRadius;
             ai.intensity = f.post->aoIntensity;
             aoView = ao_.Compute(device_.Get(), ctx, ai, &why);
+            stats_.ao = aoView != nullptr;
         }
         if (!aoView && !aoWarned_) {
             log::Warn("AO (すき間の影) を作れません (AO なしで描きます): {}", why);
@@ -2241,88 +2336,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(9, 1, &aoView);  // (無い: 外す。frame の ao.x が 0)
     ctx->PSSetShader(meshPs, nullptr, 0);
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
-    // CDLOD の地形: 格子 1 つを節ごとに (インスタンス)。頂点シェーダー (PatchVS) が高さの絵 (t46) と節の列 (t13) を読み、
-    // ピクセルシェーダー (PatchPS) が穴の絵 (t47) で穴を捨てて塗り分ける。描く物ごとの数は b8。
-    if (!patchCmds_.empty() && patchPs) {
-        ctx->VSSetShader(s.patchVs.Get(), nullptr, 0);
-        ctx->PSSetShader(patchPs, nullptr, 0);
-        ctx->IASetInputLayout(s.meshLayout.Get());
-        ID3D11Buffer* pcb = patchCb_.Get();
-        ctx->VSSetConstantBuffers(8, 1, &pcb);
-        ctx->PSSetConstantBuffers(8, 1, &pcb);
-        ID3D11ShaderResourceView* nodesView = patchNodesView_.Get();
-        ctx->VSSetShaderResources(13, 1, &nodesView);
-        BindMesh(ctx, patchGrid_->vertices.Get(), patchGrid_->indices.Get(), nullptr);
-        for (const PatchCmd& pc : patchCmds_) {
-            const PatchDraw& p = *pc.draw;
-            bindTerrain(*p.look);
-            ID3D11ShaderResourceView* heightView = p.field->views_[0].Get();
-            ID3D11ShaderResourceView* holeView = p.field->holes ? p.field->views_[1].Get() : nullptr;
-            ctx->VSSetShaderResources(46, 1, &heightView);
-            ctx->PSSetShaderResources(47, 1, &holeView);
-            const float range = std::isfinite(p.high - p.low) ? p.high - p.low : 0.f;
-            for (const bool full : {true, false}) {
-                const uint32_t count = full ? pc.full : pc.half;
-                if (count == 0) continue;
-                struct {
-                    uint32_t draw[4];
-                    float grid[4];
-                    float size[4];
-                } cb{{pc.thing, pc.look, pc.first + (full ? 0 : pc.full), 0},
-                     {p.cell, p.low, range, 0},
-                     {static_cast<float>(p.field->width), static_cast<float>(p.field->height), p.field->holes ? 1.f : 0.f, 0}};
-                ctx->UpdateSubresource(pcb, 0, nullptr, &cb, 0, 0);
-                const MeshPart& part = patchGrid_->parts[full ? 0 : 1];
-                ctx->DrawIndexedInstanced(part.indexCount, count, part.firstIndex, 0, 0);
-            }
-        }
-        ID3D11ShaderResourceView* none = nullptr;
-        ctx->VSSetShaderResources(13, 1, &none);
-        ctx->VSSetShaderResources(46, 1, &none);
-        ctx->PSSetShaderResources(47, 1, &none);
-        ctx->VSSetShader(s.meshVs.Get(), nullptr, 0);
-        ctx->PSSetShader(meshPs, nullptr, 0);
-        bound = nullptr;
-    }
-    // 草の束: 置き場所の列を頂点シェーダー (BundleVS) が読む。物と材質の場所は束ごとの数 (b7)。
-    if (!bundleCmds_.empty()) {
-        if (terrainBound) {  // (塗り分けの後: ふつうのシェーダーに戻す)
-            ctx->PSSetShader(meshPs, nullptr, 0);
-        }
-        ctx->VSSetShader(s.bundleVs.Get(), nullptr, 0);
-        ctx->IASetInputLayout(s.meshLayout.Get());
-        ID3D11Buffer* bcb = bundleCb_.Get();
-        ctx->VSSetConstantBuffers(7, 1, &bcb);
-        for (const BundleCmd& bc : bundleCmds_) {
-            const BundleDraw& b = *bc.draw;
-            ID3D11ShaderResourceView* placesView = b.places->view_.Get();
-            ctx->VSSetShaderResources(12, 1, &placesView);
-            BindMesh(ctx, b.mesh->vertices.Get(), b.mesh->indices.Get(), nullptr);
-            for (size_t k = 0; k < b.mesh->parts.size(); ++k) {
-                const MeshPart& part = b.mesh->parts[k];
-                struct {
-                    uint32_t draw[4];
-                    float sway[4];
-                    float time[4];
-                    float board[4];
-                } cb{{bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0},
-                     {b.sway.x, b.swaySpeed, b.sway.y, std::max(b.swayTop, 1e-3f)},
-                     {std::isfinite(b.time) ? b.time : 0.f, 0, 0, 0},
-                     {b.board.radius, b.board.bottom, b.board.top, static_cast<float>(std::min(b.boardDirections, 16u))}};
-                ctx->UpdateSubresource(bcb, 0, nullptr, &cb, 0, 0);
-                const DrawMaterial& mat = part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite;
-                auto view = [](const GpuTexture* t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
-                ID3D11ShaderResourceView* views[4] = {view(mat.texture.get()), view(mat.metalRough.get()), view(mat.normal.get()), view(mat.emission.get())};
-                ctx->PSSetShaderResources(1, 4, views);
-                ID3D11SamplerState* sampler = s.samplers[mat.texture ? SamplerIndex(mat.texture->sampling) : 0].Get();
-                ctx->PSSetSamplers(1, 1, &sampler);
-                ctx->DrawIndexedInstanced(part.indexCount, std::min(b.count, b.places->count), part.firstIndex, 0, 0);
-            }
-        }
-        ID3D11ShaderResourceView* none = nullptr;
-        ctx->VSSetShaderResources(12, 1, &none);
-        bound = nullptr;
-    }
+    drawPatches(false);
+    drawBundles(false);
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
     // その後、こちらのものをもう一度設定する。
     if (!f.solids.empty()) {

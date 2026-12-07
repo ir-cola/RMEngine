@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.106",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "絵の仕上げ: AO (すき間の影) が地形と草木にも掛かるようになりました (地形の上に立つ物の根元も暗くなります)。地形だけのシーンでも AO を作ります",
+          "en": "Post effects: AO now applies to terrain and plants too (objects standing on terrain get darker at their base). AO is also made for scenes with only terrain"
+        }
+      ]
+    },
+    {
       "version": "0.0.105",
       "date": "2026-12-07",
       "items": [

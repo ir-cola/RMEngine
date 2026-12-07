@@ -6,6 +6,7 @@
 #include "platform/Image.h"
 #include "rm_engine/terrain/runtime/Cdlod.h"
 #include "rm_engine/space3d/runtime/Impostor.h"
+#include "rm_engine/space3d/runtime/PostMath.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
 #include "rm_engine/space3d/runtime/View.h"
@@ -334,6 +335,28 @@ RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
         const auto corner = PixelAt(device.Get(), ctx.Get(), shot, 1, 1);
         CHECK(ground[3] > 200 && corner[3] == 0);   // (地形の外は何も無い)
         CHECK(holes ? middle[3] == 0 : middle[3] > 200);
+        if (!holes) {
+            // AO (すき間の影) を入れる: 地形だけの絵でも AO を作り (地形が AO の深度に入る: 0.0.106)、開けた坂は暗くならない
+            // (0.0.105 の前は、AO が混ぜ方を戻さず、床の影が黒く塗られて低い地形が真っ黒になった)。
+            PostSettings post;
+            post.bloom = false;
+            post.msaa = false;
+            f.post = &post;
+            ID3D11Texture2D* plain = r.Render(ctx.Get(), f);
+            CHECK(plain && !r.LastStats().ao);
+            const auto before = plain ? PixelAt(device.Get(), ctx.Get(), plain, kSize / 2 + 3, kSize / 2 + 3) : std::array<int, 4>{};
+            post.ao = true;
+            post.aoRadius = 1;
+            ID3D11Texture2D* shaded = r.Render(ctx.Get(), f);
+            CHECK(shaded && r.LastStats().ao);
+            if (shaded) {
+                const auto after = PixelAt(device.Get(), ctx.Get(), shaded, kSize / 2 + 3, kSize / 2 + 3);
+                const int sumBefore = before[0] + before[1] + before[2], sumAfter = after[0] + after[1] + after[2];
+                CHECK(after[3] > 200 && sumBefore > 30);
+                CHECK(sumAfter * 10 >= sumBefore * 7);  // (少し暗くなるのはよい。黒くはならない)
+            }
+            f.post = nullptr;
+        }
         // 四角を書き直す: 次の Render が送る。
         std::vector<uint16_t> box(4, 65535);
         field->Write(10, 10, 2, 2, box, holes ? std::vector<uint8_t>(4, 0) : std::vector<uint8_t>{});

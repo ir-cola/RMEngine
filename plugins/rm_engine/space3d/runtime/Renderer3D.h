@@ -520,6 +520,7 @@ public:
         size_t patches = 0;          // CDLOD で描いた地形 (PatchDraw)
         size_t patchNodes = 0;       // ... の節の数
         size_t heightBoxes = 0;      // GPU に書き直した高さの絵の四角 (GpuHeightField::Write)
+        bool ao = false;             // AO (すき間の影) を作った (仕上げで入れていて、描く不透明な物か地形があった)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今

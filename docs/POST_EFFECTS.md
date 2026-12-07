@@ -272,7 +272,7 @@ GPU のプロファイラに「仕上げ」のパスを足し、`tools/bench_pla
 | 何 | どこ |
 |---|---|
 | AO の描画 | `space3d/runtime/AmbientOcclusion.{h,cpp}` (深度の絵 D32 / R32・半分の大きさの AO R16G16_FLOAT 2 枚・`AoPS`・`AoBlurPS`) |
-| 流れ | `Renderer3D.cpp` の「1-2. AO」: 影の後、空の前に、不透明の材質の物と地形の深度だけを描き (`run` の `solidOnly`)、AO を作る。GPU のパス「AO」 |
+| 流れ | `Renderer3D.cpp` の「1-2. AO」: 影の後、空の前に、不透明の材質の物と地形の深度だけを描き (`run` の `solidOnly`。CDLOD の地形は `drawPatches(true)`、草木の束は不透明な部分だけ `drawBundles(true)`: 0.0.105 までは抜けていた)、AO を作る。GPU のパス「AO」 |
 | 掛ける所 | `RendererShaders.cpp`: `AmbientOcclusionAt` (t9 を 4 点で線形に読む)・`Shade` の環境光に `aoNow` を掛ける。`MeshPS` は不透明の材質だけ、`TerrainPS` はいつも。フレームの定数 `aoInfo` |
 | 設定 | `Finish.h` の `FinishAo` (使う・強さ・半径)、`PostSettings::ao*`、`AoSize` |
 | テスト | `tests/TestPostEffects.cpp` (AO のシェーダーのコンパイル・設定・`AoSize`) |
