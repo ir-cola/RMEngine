@@ -264,6 +264,8 @@ struct Surface {
 class Contacts final : public JPH::ContactListener {
 public:
     std::unordered_map<uint32_t, Surface> surfaces;  // 物体ごと
+    // 横に運ばない動く物体 (KinematicCarry::Slip)。ステップの外でだけ書き換える。
+    std::unordered_set<uint32_t> slipping;
 
     // すり抜け床: 上から落ちてきた (浅くめり込んだ) 物だけを受け止める。
     JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult& r) override {
@@ -338,6 +340,19 @@ private:
         // Jolt の決まり: 相対の表面の速さ = 物体 2 の表面の速さ - 物体 1 の表面の速さ。
         if (const Surface* s = Of(a.GetID()); s && !s->velocity.IsNearZero()) settings.mRelativeLinearSurfaceVelocity -= s->velocity;
         if (const Surface* s = Of(b.GetID()); s && !s->velocity.IsNearZero()) settings.mRelativeLinearSurfaceVelocity += s->velocity;
+        // 横に運ばない動く物体: その表面が物体の動きと逆に動くことにする (摩擦が見る、その物体の動きが 0 になる。
+        // 押す・押し上げるのはそのまま: 表面の速さは摩擦にだけ効く)。角の速さは物体 1 の重心から見たもの (Jolt の決まり)。
+        if (!slipping.empty()) {
+            if (slipping.contains(Key(a.GetID()))) {
+                settings.mRelativeLinearSurfaceVelocity += a.GetLinearVelocity();
+                settings.mRelativeAngularSurfaceVelocity += a.GetAngularVelocity();
+            }
+            if (slipping.contains(Key(b.GetID()))) {
+                const JPH::Vec3 w = b.GetAngularVelocity();
+                settings.mRelativeLinearSurfaceVelocity -= b.GetLinearVelocity() + w.Cross(JPH::Vec3(a.GetCenterOfMassPosition() - b.GetCenterOfMassPosition()));
+                settings.mRelativeAngularSurfaceVelocity -= w;
+            }
+        }
     }
     void Note(const JPH::Body& piece, const JPH::Body& other, const JPH::ContactManifold& m, bool pieceIsFirst) {
         const Surface* s = Of(piece.GetID());
@@ -393,7 +408,12 @@ public:
     explicit CharacterSurfaces(Contacts& contacts) : contacts_(contacts) {}
     std::unordered_set<int> hitHead;  // このステップで天井に当たったキャラクター
 
-    void OnAdjustBodyVelocity(const JPH::CharacterVirtual*, const JPH::Body& body, JPH::Vec3& linear, JPH::Vec3&) override {
+    void OnAdjustBodyVelocity(const JPH::CharacterVirtual*, const JPH::Body& body, JPH::Vec3& linear, JPH::Vec3& angular) override {
+        // 横に運ばない動く物体: キャラクターから見て上下の動きだけ (エレベーターには乗る)。
+        if (contacts_.slipping.contains(Key(body.GetID()))) {
+            linear = JPH::Vec3(0, linear.GetY(), 0);
+            angular = JPH::Vec3::sZero();
+        }
         if (const Surface* s = contacts_.Of(body.GetID())) linear += s->velocity;
     }
     // すり抜け床: 足元より下の面で、上向きに動いていないときだけ当たる。
@@ -485,6 +505,7 @@ struct PhysicsWorld::Impl {
     };
     std::unordered_map<std::string, MeshEntry> meshes;  // メッシュコライダーのモデル、アセット ID ごと
     std::unordered_set<int> told;                       // 知らせたエンティティ (1 つにつき 1 度)
+    std::unordered_map<int, KinematicCarry> carries;    // SetKinematicCarry (無い: Friction)。エンティティごと
     // ほかのプラグインの動かない形 (口 static_shapes): 持ち主・鍵ごとの物体。
     struct StaticRec {
         JPH::BodyID id;
@@ -650,6 +671,7 @@ struct PhysicsWorld::Impl {
         bi.RemoveBody(it->second.id);
         bi.DestroyBody(it->second.id);
         contacts.Forget(Key(it->second.id));
+        contacts.slipping.erase(Key(it->second.id));
         owner.erase(Key(it->second.id));
         triggers.erase(Key(it->second.id));
         bodies.erase(it);
@@ -792,10 +814,22 @@ struct PhysicsWorld::Impl {
                                std::fabs(pose.position.z - r.wrotePosition.z) > 1e-4f ||
                            std::fabs(turn.Dot(r.wroteTurn)) < 1 - 1e-5f;
         const bool kinematic = bi.GetMotionType(r.id) == JPH::EMotionType::Kinematic;
-        if (kinematic && dt > 0) {
+        // 動く床の運び方 (SetKinematicCarry。トリガーは何も運ばない: そのまま)。
+        const auto carry = kinematic && !trigger ? carries.find(id) : carries.end();
+        const KinematicCarry how = carry != carries.end() ? carry->second : KinematicCarry::Friction;
+        if (how == KinematicCarry::Slip) {
+            contacts.slipping.insert(Key(r.id));
+        } else if (!contacts.slipping.empty()) {
+            contacts.slipping.erase(Key(r.id));
+        }
+        if (kinematic && dt > 0 && how != KinematicCarry::Place) {
             bi.MoveKinematic(r.id, position, turn, dt);  // ステップの間に動かす (道をふさぐものを押す)
         } else if (moved) {
             bi.SetPositionAndRotation(r.id, position, turn, r.motion == Motion::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+        }
+        if (how == KinematicCarry::Place && dt > 0 &&
+            (!bi.GetLinearVelocity(r.id).IsNearZero(0) || !bi.GetAngularVelocity(r.id).IsNearZero(0))) {
+            bi.SetLinearAndAngularVelocity(r.id, JPH::Vec3::sZero(), JPH::Vec3::sZero());  // (前に MoveKinematic で持った速さ: 上の物を運ばないように)
         }
         r.wrotePosition = pose.position;
         r.wroteTurn = turn;
@@ -1026,23 +1060,28 @@ struct PhysicsWorld::Impl {
     }
     std::unordered_map<int, EntityPlace> placesCache;  // 直近の SyncAll の分 (書き戻し用)
 
+    // エンティティ 1 つのいる所 (その親の位置から、上から順に)。false: 無い・切ってある (それ自身か親が)・位置を持たない。
+    static bool PlaceOf(const Scene& scene, int id, EntityPlace& p) {
+        const SceneEntity* e = scene.Find(id);
+        if (!e) return false;
+        std::vector<const SceneEntity*> chain;
+        for (const SceneEntity* x = e; x && chain.size() <= scene.Entities().size(); x = scene.Find(x->data.parent)) chain.push_back(x);
+        std::reverse(chain.begin(), chain.end());
+        bool placed = false;
+        for (const SceneEntity* x : chain) {
+            if (!x->data.active) return false;
+            const EntityPlace up = p;
+            placed = PlaceUnder(*x, x == chain.front() ? nullptr : &up, p);
+        }
+        return placed;
+    }
+
     // エンティティ 1 つだけ (ステップが物体を作る前に、スクリプトが頼んだ時)。
     bool SyncOne(Scene& scene, int id) {
         if (bodies.contains(id) || chars.contains(id)) return true;
         SceneEntity* e = scene.Find(id);
-        if (!e) return false;
-        // その親の位置、上から順に。
-        std::vector<const SceneEntity*> chain;
-        for (const SceneEntity* x = e; x && chain.size() <= scene.Entities().size(); x = scene.Find(x->data.parent)) chain.push_back(x);
-        std::reverse(chain.begin(), chain.end());
         EntityPlace p;
-        bool placed = false;
-        for (const SceneEntity* x : chain) {
-            if (!x->data.active) return false;  // 切ってある (それ自身か親が)
-            const EntityPlace up = p;
-            placed = PlaceUnder(*x, x == chain.front() ? nullptr : &up, p);
-        }
-        if (!placed) return false;
+        if (!e || !PlaceOf(scene, id, p)) return false;
         placesCache[id] = p;
         SyncCharacter(*e, p);
         return Sync(*e, p, 0, nullptr) || chars.contains(id);
@@ -1239,6 +1278,109 @@ bool PhysicsWorld::Launch(Scene& scene, int entity, Vec3 velocity) {
     JPH::BodyInterface& bi = w.system.GetBodyInterface();
     bi.ActivateBody(it->second.id);
     bi.SetLinearVelocity(it->second.id, J(velocity));
+    return true;
+}
+
+void PhysicsWorld::SetKinematicCarry(int entity, KinematicCarry how) {
+    if (how == KinematicCarry::Friction) {
+        impl_->carries.erase(entity);
+    } else {
+        impl_->carries[entity] = how;
+    }
+}
+
+namespace {
+
+// 動く床の上の物を探す: 動く剛体 (トリガーでない) だけ。床そのものは除く。
+class DynamicOthers final : public JPH::BodyFilter {
+public:
+    explicit DynamicOthers(JPH::BodyID self) : self_(self) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override { return id != self_; }
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return body.IsDynamic() && !body.IsSensor(); }
+
+private:
+    JPH::BodyID self_;
+};
+
+// 枠の向き (軸を直交にした回転。z は x × y: 鏡に写した枠でも回転になる)。つぶれた枠: 回さない。
+JPH::Quat TurnOfFrame(const WorldFrame& f) {
+    const JPH::Vec3 x = J(f.x).NormalizedOr(JPH::Vec3::sZero());
+    JPH::Vec3 y = J(f.y);
+    y = (y - x * y.Dot(x)).NormalizedOr(JPH::Vec3::sZero());
+    if (x.IsNearZero() || y.IsNearZero()) return JPH::Quat::sIdentity();
+    const JPH::Vec3 z = x.Cross(y);
+    const JPH::Mat44 m(JPH::Vec4(x, 0), JPH::Vec4(y, 0), JPH::Vec4(z, 0), JPH::Vec4(0, 0, 0, 1));
+    return m.GetQuaternion().Normalized();
+}
+
+}  // namespace
+
+std::vector<int> PhysicsWorld::RidersOn(const Scene& scene, int entity, Vec3 up) const {
+    const Impl& w = *impl_;
+    std::vector<int> out;
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.trigger) return out;
+    const JPH::BodyID platform = it->second.id;
+    // 子孫 (親と一緒に動く) か。
+    auto under = [&](int id) {
+        size_t guard = 0;
+        for (const SceneEntity* x = scene.Find(id); x && guard++ <= scene.Entities().size(); x = scene.Find(x->data.parent)) {
+            if (x->data.parent == entity) return true;
+        }
+        return false;
+    };
+    // その物体の上に立っているキャラクター。
+    for (const auto& [id, c] : w.chars) {
+        if (c.ch->GetGroundBodyID() == platform && c.ch->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround && !under(id)) out.push_back(id);
+    }
+    // 物体に触れている動く剛体 (その物体の形を、いまの所で当てて調べる。少し離れていてもよい)。
+    JPH::RefConst<JPH::Shape> shape;
+    JPH::RMat44 at;
+    {
+        const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), platform);
+        if (!lock.Succeeded()) return out;
+        shape = lock.GetBody().GetShape();
+        at = lock.GetBody().GetCenterOfMassTransform();
+    }
+    JPH::CollideShapeSettings settings;
+    settings.mMaxSeparationDistance = 0.05f;
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+    const DynamicOthers filter(platform);
+    w.system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), at, settings, at.GetTranslation(), hits, {}, {}, filter);
+    const JPH::Vec3 n = J(up).NormalizedOr(JPH::Vec3::sAxisY());
+    for (const JPH::CollideShapeResult& h : hits.mHits) {
+        // 押し出される向き (床から相手へ) が上 45 度以内: 上に乗っている。
+        if (h.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero()).Dot(n) < 0.7071f) continue;
+        const auto o = w.owner.find(Key(h.mBodyID2));
+        if (o == w.owner.end() || o->second == entity || w.chars.contains(o->second) || under(o->second)) continue;
+        out.push_back(o->second);
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+bool PhysicsWorld::Carry(Scene& scene, int entity, const WorldFrame& from, const WorldFrame& to) {
+    Impl& w = *impl_;
+    SceneEntity* e = scene.Find(entity);
+    EntityPlace place;
+    if (!e || !Impl::PlaceOf(scene, entity, place)) return false;
+    const Pose pose = place.flat ? PoseOf(place.world2) : PoseOf(place.world3);
+    JPH::Quat d = (TurnOfFrame(to) * TurnOfFrame(from).Conjugated()).Normalized();
+    const JPH::Vec3 position = J(to.origin) + d * (J(pose.position) - J(from.origin));
+    const Component* cc = e->FindComponent(reflect::TypeOf<Character>().name);
+    if (w.chars.contains(entity) || (cc && cc->Known())) {
+        // キャラクターは立ったまま: 上 (+Y) のまわりの分だけ回す (2D は回さない)。
+        if (place.flat) {
+            d = JPH::Quat::sIdentity();
+        } else {
+            const JPH::Vec3 x = d * JPH::Vec3::sAxisX();
+            const JPH::Vec3 flat(x.GetX(), 0, x.GetZ());
+            d = flat.LengthSq() > 1e-8f ? JPH::Quat::sRotation(JPH::Vec3::sAxisY(), std::atan2(-flat.GetZ(), flat.GetX())) : JPH::Quat::sIdentity();
+        }
+    }
+    const std::string t3 = reflect::TypeOf<space3d::Transform>().name, t2 = reflect::TypeOf<space2d::Transform2D>().name;
+    Impl::WritePose(*e, place, R(position), (d * QuatOf(pose.turn)).Normalized(), t3, t2);
     return true;
 }
 

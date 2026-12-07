@@ -28,6 +28,19 @@
 
 namespace rm::physics {
 
+// キネマティックの物体 (動く床) が、上に乗った物 (触れている物) をどう運ぶか。PhysicsWorld::SetKinematicCarry。
+enum class KinematicCarry {
+    Friction,  // 既定: 速さを持たせて動かす (MoveKinematic)。上の剛体は摩擦で、キャラクターは立っている物の速さで運ばれ、ぶつかった物は押される
+    Slip,      // 速さを持たせて動かす (押す・上へ押し上げる) が、横には運ばない (摩擦とキャラクターの横の速さから、その物体の動きを除く)
+    Place,     // 速さを持たせずに Transform の所へ置く (何も運ばない。横の物は押すというより押し出す)。上の物は呼んだ側が Carry で運ぶ
+};
+
+// ワールドの枠: 原点と 3 本の軸 (長さは問わない: 向きだけ使う)。
+struct WorldFrame {
+    Vec3 origin{0, 0, 0};
+    Vec3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
+};
+
 class PhysicsWorld {
 public:
     PhysicsWorld();
@@ -80,6 +93,18 @@ public:
     const std::vector<StaticContact>& StaticContacts() const;
     // 物 (剛体) を速さ `velocity` で跳ばす。キャラクターは上の速さだけ (次のステップで地面から離れる)。
     bool Launch(game_production::Scene& scene, int entity, Vec3 velocity);
+
+    // --- 動く床 (ほかのプラグインが Transform で動かすキネマティックの物体: 道に沿って動く など) ---
+    // その物のキネマティックの物体が、上に乗った物をどう運ぶか (既定: Friction)。次の固定ステップから。
+    void SetKinematicCarry(int entity, KinematicCarry how);
+    // その物の物体の上に乗っている物 (エンティティの番号の順): 物体に触れている (0.05 離れていてもよい) 動く剛体で、
+    // 押し出される向きが `up` と 45 度以内のもの (トリガーは除く) と、その物体の上に立っているキャラクター。
+    // その物の子孫 (親と一緒に動く) は除く。直近のステップの物体の所で調べる。
+    std::vector<int> RidersOn(const game_production::Scene& scene, int entity, Vec3 up) const;
+    // 物 `entity` (動く剛体かキャラクター) を、枠 `from` に貼り付いたまま `to` へ動かす: ワールドの位置は from から見た所を
+    // to へ。向きは from → to の回転 (キャラクターは上 (+Y) のまわりの分だけ。2D のキャラクターは回さない)。
+    // Transform を書き換える (次の固定ステップで物体がそこへ行く)。false: 位置を持たない物。
+    bool Carry(game_production::Scene& scene, int entity, const WorldFrame& from, const WorldFrame& to);
     // エディターの デバッグ パネル用: 起きている (動いている: 他は眠っている) 物体、いま触れている組、
     // 直近のステップにかかった時間。
     size_t ActiveBodies() const;

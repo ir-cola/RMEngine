@@ -3,7 +3,7 @@
 //
 //   rm_engine.path.space  PathSpaceInfo   物のワールドの枠を読む・物をワールドの位置と向きに置く
 //                                         (道 × 3D: Transform、道 × 2D: Transform 2D)。答えられた最初のものを使う
-//   rm_engine.path.mover  PathMoverInfo   道で動かす間のこと (道 × 物理: その間だけ剛体をキネマティックに)
+//   rm_engine.path.mover  PathMoverInfo   道で動かす間のこと (道 × 物理: その間だけ剛体をキネマティックに。動く床に乗せる)
 //
 //   // つなぎのランタイムの部分 (runtime/Register.cpp) で:
 //   static const path::PathSpaceInfo kSpace{"3d", false, &Frame, &Place};
@@ -11,6 +11,7 @@
 
 #include "base/Math.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/paths/runtime/PathComponents.h"
 
 namespace rm::path {
 
@@ -40,6 +41,9 @@ struct PathMoverInfo {
     // 道で動き始めた / 止まった (部品が外れた・■)。物理はこの間だけ剛体をキネマティックにする。
     void (*begin)(game_production::Scene& scene, int entity) = nullptr;
     void (*end)(game_production::Scene& scene, int entity) = nullptr;
+    // 道が物を置いた (毎フレーム。待っている間も): 置く前と後のワールドの枠 (`from` → `to`) と、その物の「乗せる」。
+    // 物理: 上に乗った物の運び方を決め、「しっかり」なら乗った物を同じだけ動かす (docs/PATH.md 7 章)。
+    void (*moved)(game_production::Scene& scene, int entity, PathCarry carry, const PathFrame& from, const PathFrame& to) = nullptr;
 };
 
 }  // namespace rm::path

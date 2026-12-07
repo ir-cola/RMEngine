@@ -8,6 +8,7 @@
 //
 // 進め方は純粋な関数 (StepFollower: シーンを知らない。テストは tests/TestPath.cpp)。物の位置と向きを読む / 書くのは
 // 口 rm_engine.path.space のつなぎ (PathSpace.h)。道で動かす間は、口 rm_engine.path.mover に知らせる (物理: キネマティック)。
+// 置くたびに、置く前と後の枠も mover に知らせる (moved: 動く床に乗った物を運ぶのは物理の側。docs/PATH.md 7 章)。
 //
 // 点の決まり (docs/PATH.md 3 章):
 //   - 点に着いたら: 待つ (その点の「止まる (秒)」) → イベント (動く物のスクリプトの OnEvent。name: イベントの名前、

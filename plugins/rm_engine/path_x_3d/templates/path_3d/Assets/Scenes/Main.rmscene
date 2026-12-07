@@ -1,7 +1,7 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 13,
+  "nextId": 16,
   "entities": [
     {
       "id": 1,
@@ -547,7 +547,8 @@
               0,
               0
             ],
-            "playOnStart": true
+            "playOnStart": true,
+            "carry": "Firm"
           }
         }
       ]
@@ -563,8 +564,176 @@
           "data": {
             "position": [
               -3,
-              1.8,
+              1.41,
               6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 0,
+      "name": "動く床の道 (物理で)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1,
+              9
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::path::Path",
+          "data": {
+            "shape": "Line",
+            "points": [
+              {
+                "position": [
+                  -3,
+                  0,
+                  0
+                ],
+                "wait": 1,
+                "speed": 1,
+                "event": ""
+              },
+              {
+                "position": [
+                  3,
+                  0,
+                  0
+                ],
+                "wait": 1,
+                "speed": 1,
+                "event": ""
+              }
+            ],
+            "smooth": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 0,
+      "name": "動く床 (物理で)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              1,
+              9
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2,
+              0.3,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.8,
+              0.65,
+              0.45,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::path::PathFollower",
+          "data": {
+            "path": 13,
+            "speed": 1.5,
+            "end": "PingPong",
+            "start": 0,
+            "facing": "Keep",
+            "turnSpeed": 0,
+            "facingOffset": [
+              0,
+              0,
+              0
+            ],
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "playOnStart": true,
+            "carry": "Physics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 0,
+      "name": "乗る箱 (物理で)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              1.41,
+              9
             ],
             "rotation": [
               0,

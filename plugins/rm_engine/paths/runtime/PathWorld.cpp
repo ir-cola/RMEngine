@@ -485,8 +485,18 @@ void PathWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt,
         if (!place) continue;
         const FollowerPlacement p = PlaceOnPath(*f, *r->line, r->frame, own->flat, step);
         const Vec3 offsetDeg{Finite(f->facingOffset.x), Finite(f->facingOffset.y), Finite(f->facingOffset.z)};
+        const PathCarry carry = f->carry;
+        PathFrame from, to;
+        const bool hadFrom = own->frame(scene, id, from);
         if (!own->place(scene, id, p.position, p.face ? &*p.face : nullptr, p.up, offsetDeg)) {
             Tell(std::format("place:{}", id), std::format("「{}」を道の上に置けなくなりました", NameOf(scene, id)));
+            continue;
+        }
+        // 動いた分を知らせる (物理: 動く床に乗った物。docs/PATH.md 7 章)。
+        if (hadFrom && own->frame(scene, id, to)) {
+            for (const auto& m : movers) {
+                if (m.item->moved) m.item->moved(scene, id, carry, from, to);
+            }
         }
     }
     // 道で動かさなくなった物 (部品が外れた・道が使えなくなった・物が消えた): 動かす前に戻す (物理: 元の剛体の種類)。

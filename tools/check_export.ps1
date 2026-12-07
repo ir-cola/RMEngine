@@ -184,7 +184,7 @@ foreach ($t in $templates) {
     }
     # 道の見本: 部品「道に沿って動く」が Play で動き始め、見回りの敵が始めの点で「一周」を送り、テンプレートのスクリプト
     # (道のイベントを出す: プラグイン 道 に一緒にコンパイルしたもの。Scripts.dll は無い) が受け取った。道で動かす「動く床」
-    # (コライダーだけ) は、動かす間だけキネマティックの剛体になった (道 × 物理) (game.log)。
+    # (コライダーだけ) は、動かす間だけキネマティックの剛体になり、「乗せる」がしっかりなので上の「乗る箱」を運んだ (道 × 物理) (game.log)。
     if ($t[2] -eq 'path_3d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
         $lacks = @()
@@ -192,13 +192,14 @@ foreach ($t in $templates) {
         if ($gameLog -notmatch '道: 「.+」が道「.+」に沿って動き始めました') { $lacks += '道に沿って動き始めていません' }
         if ($gameLog -notmatch '道のイベント: 「見回りの敵」に「一周」が届きました') { $lacks += '見回りの敵に点のイベント「一周」が届いていません' }
         if ($gameLog -notmatch '道: 「動く床」の剛体を、道で動かす間だけキネマティックにします') { $lacks += '動く床がキネマティックになっていません' }
+        if ($gameLog -notmatch '道: 「動く床」が「乗る箱」を乗せて運びました') { $lacks += '動く床 (しっかり) が乗る箱を運んでいません' }
         if ($lacks.Count -gt 0) {
             Write-Host "NG  $($t[2]): $($lacks -join '・')"
             Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++
             continue
         }
-        $sound = '。道に沿って動き始め、見回りの敵に点のイベント「一周」が届き (テンプレートのスクリプト)、動く床が動かす間だけキネマティックになりました'
+        $sound = '。道に沿って動き始め、見回りの敵に点のイベント「一周」が届き (テンプレートのスクリプト)、動く床が動かす間だけキネマティックになり、上の箱をしっかり運びました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

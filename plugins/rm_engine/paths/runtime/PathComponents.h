@@ -59,6 +59,14 @@ enum class PathFacing {
     RM_ITEM(Label="道の中心 (横だけ)") CenterFlat,
 };
 
+// 動く床に乗った物の運び方 (docs/PATH.md 7 章)。運ぶのは道 × 物理 (path_x_physics): 道の核は口で「動いた」と伝えるだけ。
+RM_ENUM(Label="乗せ方")
+enum class PathCarry {
+    RM_ITEM(Label="なし") None,
+    RM_ITEM(Label="物理で") Physics,
+    RM_ITEM(Label="しっかり") Firm,
+};
+
 RM_STRUCT(Label="道に沿って動く")
 struct PathFollower {
     RM_PROPERTY(Edit, Label="道", Tooltip="「道」の部品を持つ物。1 本の道を何体でも走れます") EntityRef path;
@@ -75,6 +83,8 @@ struct PathFollower {
     Vec3 facingOffset{0, 0, 0};
     RM_PROPERTY(Edit, Label="位置のずれ", Tooltip="道から離して置く (道の物の向きで。高さを足すなど)") Vec3 offset{0, 0, 0};
     RM_PROPERTY(Edit, Label="Play で始める", Tooltip="切ると、スクリプトの rm::Path::Play(物) で動き出します") bool playOnStart = true;
+    RM_PROPERTY(Edit, Label="乗せる", Tooltip="動く床として、上に乗った物 (物理の剛体とキャラクター) を運ぶか。この物にコライダーが要ります。なし: 運ばない (床が下で滑る。上へは押し上げる) / 物理で: 摩擦と床の速さで運ぶ (押す力も自然。速い床・急に止まる床では滑ることがあります) / しっかり: 床が動いた分だけ同じに動かす (滑らない。横の物を押す力は弱い)")
+    PathCarry carry = PathCarry::None;
 
     // Play 中の値 (保存しない: PathWorld が持つ。docs/PATH.md 3 章)。
     RM_TRANSIENT() float distance = 0;   // 道の始めからの道のり

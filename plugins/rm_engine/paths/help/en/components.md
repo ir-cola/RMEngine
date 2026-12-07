@@ -30,6 +30,7 @@ Add it to the thing you want to move.
 | Facing offset (deg) | Extra rotation when the model's front is not +Z (+X in 2D) |
 | Position offset | Places it away from the path (in the path object's axes, e.g. to add height) |
 | Start on Play | When off, it does not move on Play; rm::Path::Play(object) in a script starts it (it is still placed at "Start at") |
+| Carry riders | As a moving floor, how it carries what stands on it: none / by physics / firmly (see "Carrying riders on a moving floor") |
 
 ## Pausing at points and events
 
@@ -47,6 +48,19 @@ Add it to the thing you want to move.
 | Turn back | Turns round and comes back | Turns round at the start |
 
 - On a line with a negative speed it runs from the last point to the first ("Start at" also counts from the end)
+
+## Carrying riders on a moving floor
+
+Give the moving floor a collider (or a rigid body and a collider) and choose "Carry riders". While the path moves it, its rigid body is kinematic. Riders are physics rigid bodies that move (dynamic) and physics characters. 3D and 2D both work.
+
+| Carry riders | What happens |
+|---|---|
+| None | Nothing is carried: the floor slides underneath (it still lifts things up and pushes what it bumps into) |
+| By physics | The floor moves with a speed: rigid bodies are carried by friction and characters by the speed of what they stand on. Things may slip on a fast floor, at sharp turns or sudden stops, and characters do not turn with the floor |
+| Firmly | Whatever stands on it is moved by exactly as much as the floor moved that frame (position and turn; characters turn only sideways). No slipping. The floor has no speed of its own, so it pushes things at its sides only weakly |
+
+- Children of the floor move with it anyway (they are not carried twice)
+- With "By physics", riders are moved by the physics step, so they can show one frame behind the floor. "Firmly" moves the floor and its riders in the same frame
 
 ## Paths that cannot be used
 
