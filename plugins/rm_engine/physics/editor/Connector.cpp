@@ -6,6 +6,7 @@
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/physics/editor/Chain.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 
 #include <algorithm>
@@ -129,6 +130,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(game_production::kSceneLinesPoint, kLines);
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"物理"), 20, game_production::DebugTab::Game, &PhysicsLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
+    RegisterChain(registry);  // 階層の右クリック: 鎖を作る… (Chain.h)
 }
 
 }  // namespace rm::physics

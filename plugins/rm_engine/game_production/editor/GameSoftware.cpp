@@ -50,6 +50,7 @@
 #include <thread>
 #include <tuple>
 #include <optional>
+#include <utility>
 #include <system_error>
 #include <unordered_map>
 
@@ -1021,6 +1022,7 @@ public:
             mouseInGame_ = false;  // (ゲームビューは、描かれるときにもう一度言う)
             c.RequestAnimation();
         }
+        DialogTick(c);  // (最後に: パネルを描く前に入力を止める)
     }
 
     // 計る (環境変数 RM_BENCH_PLAY=コマ数。tools/bench_play.ps1): プロジェクトを開いたら Play を始め、
@@ -1428,6 +1430,19 @@ private:
         list.push_back(std::move(pasteChild));
 
         PrefabActions(sel, list);
+
+        // プラグインが足す、選んでいる物にする行 (SelectionActionInfo。物理: 鎖を作る…)。
+        bool actionLine = false;
+        for (const auto& ci : host_.Registry().Contributions<SelectionActionInfo>(kSelectionActionPoint)) {
+            const SelectionActionInfo* info = ci.item;
+            if (!info->label || !info->run) continue;
+            if (!std::exchange(actionLine, true)) list.push_back(sep);
+            tree::Action act;
+            act.label = Tr(info->label);
+            act.enabled = !info->usable || info->usable(scene_, sel);
+            if (act.enabled) act.run = [this, sel, info] { RunSelectionAction(*info, sel); };
+            list.push_back(std::move(act));
+        }
 
         if (sel.empty()) return list;
         list.push_back(sep);
@@ -2027,9 +2042,7 @@ private:
         h.settings = &settings_;
         h.debug = Running() ? &debug_ : nullptr;
         h.editScene = [this](std::vector<int> touched, std::string label, std::function<std::vector<int>(Scene&)> change) {
-            std::vector<int> select;
-            EditTouching(std::move(touched), std::move(label), [&] { select = change(scene_); });
-            if (!select.empty()) host_.SelectInTree(std::vector<tree::ItemId>(select.begin(), select.end()));
+            EditSceneAndSelect(std::move(touched), std::move(label), change);
         };
         h.setting = [this](const std::string& type) -> std::function<reflect::EditTarget()> {
             return [this, type] {
@@ -4235,6 +4248,52 @@ private:
         if (made) host_.SelectInTree({static_cast<tree::ItemId>(made)}, true);
     }
 
+    // シーンの形を変え (Undo の 1 件)、`change` が返す物を選ぶ: SceneViewHost / SelectionActionHost の editScene。
+    void EditSceneAndSelect(std::vector<int> touched, std::string label, const std::function<std::vector<int>(Scene&)>& change) {
+        std::vector<int> select;
+        EditTouching(std::move(touched), std::move(label), [&] { select = change(scene_); });
+        if (!select.empty()) host_.SelectInTree(std::vector<tree::ItemId>(select.begin(), select.end()));
+    }
+
+    // 選んでいる物にする行 (プラグインの SelectionActionInfo) を押した。
+    void RunSelectionAction(const SelectionActionInfo& info, const std::vector<int>& sel) {
+        if (Running()) return;
+        SelectionActionHost h{host_, scene_, sel, CurrentSpace()};
+        h.editScene = [this](std::vector<int> touched, std::string label, std::function<std::vector<int>(Scene&)> change) {
+            EditSceneAndSelect(std::move(touched), std::move(label), change);
+        };
+        h.openDialog = [this](std::wstring title, Vec2 size, std::function<bool(ui::Context&, const Rect&)> draw) {
+            dialog_ = ActionDialog{std::move(title), size, std::move(draw), slot_.path, ++dialogCount_};
+            host_.Redraw();
+        };
+        info.run(h);
+    }
+
+    // 行が開いたダイアログ (SelectionActionHost::openDialog): パネルを描く前 (Tick の終わり) に、このフレームの
+    // 入力を止め (パネル・バーはマウスとキーを受けない。エディターが次のフレームで入れ直す)、最後に上に描く。
+    void DialogTick(ui::Context& c) {
+        if (!dialog_) return;
+        if (Running() || dialog_->scene != slot_.path) {  // (Play を始めた・別のシーンを開いた)
+            dialog_.reset();
+            return;
+        }
+        c.SetInputEnabled(false);
+        c.AddOverlay([this, &c] {
+            if (!dialog_) return;
+            const bool was = c.InputEnabled();
+            c.SetInputEnabled(true);
+            const Rect content = editor::w::BeginModal(c, dialog_->size.x, dialog_->size.y, dialog_->title);
+            const uint64_t shown = dialog_->id;
+            const auto draw = dialog_->draw;  // (描く中で閉じたり、別のダイアログを開いたりする)
+            const bool keep = draw && draw(c, content);
+            if (!keep && dialog_ && dialog_->id == shown) {
+                dialog_.reset();
+                host_.Redraw();
+            }
+            c.SetInputEnabled(was);
+        });
+    }
+
     // 空のエンティティ が作るエンティティ: 新しいエンティティがもらう部品 (たとえば
     // ゲームの空間の Transform)。
     int MakeEntity(std::string name, int parent, size_t index) {
@@ -4359,6 +4418,16 @@ private:
     bool exporting_ = false;  // 書き出し ボタンの依頼を作っている (デバッグ用を見る)
     editor::w::Popup firstScenePopup_;
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」
+    // 開いているダイアログ (SelectionActionHost::openDialog。DialogTick が描く)。
+    struct ActionDialog {
+        std::wstring title;
+        Vec2 size;
+        std::function<bool(ui::Context&, const Rect&)> draw;
+        std::string scene;  // 開いたときのシーンのファイル (別のシーンを開いたら閉じる)
+        uint64_t id = 0;
+    };
+    std::optional<ActionDialog> dialog_;
+    uint64_t dialogCount_ = 0;
     FrameMeter sceneMeter_, gameMeter_, updateMeter_;
     json::Value settingsBeforePlay_;  // Play が始まったときのゲーム設定 (null: Play 中ではない)
     FrameGraph playGraph_, sceneGraph_;

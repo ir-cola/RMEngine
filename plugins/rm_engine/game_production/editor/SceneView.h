@@ -159,6 +159,38 @@ struct CreatedInfo {
     void (*added)(Scene& scene, int entity, std::string_view made) = nullptr;  // `made`: CreateItemInfo::made (なければ "")
 };
 
+// PluginRegistry の口: 中身は SelectionActionInfo (static)。プラグインが階層の右クリックメニューに足す、
+// 選んでいる物にする行 (物理: 2 つを選んで「鎖を作る…」)。追加 ▸ とコピーの間に、プラグインの順で並ぶ。
+// 選んでいる物が `usable` に合わないとき・Play 中は、薄く出て押せない。押すと `run` が呼ばれる: その場で
+// シーンを変えても、ダイアログを開いて (openDialog) 後で変えてもよい。どちらもシーンを変えるのは editScene
+// を通す (Undo の 1 件 = 未保存)。
+//
+//   static const game_production::SelectionActionInfo kChain{editor::TrKey(L"鎖を作る…"), &TwoPlaced, &OpenChainDialog};
+//   registry.Contribute(game_production::kSelectionActionPoint, kChain);
+inline constexpr char kSelectionActionPoint[] = "rm_engine.game_production.selection_action";
+
+// 行を押したときに `run` が受け取るもの。コピーして持っていてよい (ダイアログの中から後で使う): 中の関数と
+// `scene` は、ゲーム制作のソフトが開いている間使える。
+struct SelectionActionHost {
+    editor::SoftwareHost& host;
+    const Scene& scene;          // 編集するシーン (Undo で中身が変わることがある: 使うたびに id で探し直す)
+    std::vector<int> selection;  // 押したときに階層で選んでいたエンティティ
+    std::string space;           // ゲームの空間 (SceneViewInfo::space: "3d"、"2d"。無ければ空)
+    // シーンの形を変える: SceneViewHost::editScene と同じ (`touched` は変わるエンティティ、作る物は自動で
+    // 見つかる。Undo は `label` の 1 件。`change` が返す物を選ぶ)。Play 中は何もしない。
+    std::function<void(std::vector<int> touched, std::string label, std::function<std::vector<int>(Scene&)> change)> editScene;
+    // エディターの上にダイアログを出す (w::BeginModal の箱。開いている間、ほかの所はマウスを受けない)。
+    // `draw` は毎フレーム、タイトルの下の内容の領域に描き、false を返すと閉じる。同時に 1 つだけ (開いている
+    // 間に開くと前のものは閉じる)。Play を始めた・別のシーンを開いたときも閉じる。
+    std::function<void(std::wstring title, Vec2 size, std::function<bool(ui::Context& c, const ui::Rect& content)> draw)> openDialog;
+};
+
+struct SelectionActionInfo {
+    const wchar_t* label = nullptr;  // TrKey の文字列 (ダイアログを開くものは "…" で終える)
+    bool (*usable)(const Scene& scene, std::span<const int> selection) = nullptr;  // null: いつでも
+    void (*run)(const SelectionActionHost& host) = nullptr;
+};
+
 // エンティティ `id` に足した型 T の部品 (2 つ持てない型で、すでにあるときはそれ。null: 今はその型を
 // 出していない)。CreateItemInfo の make / fill 用。
 template <class T>
