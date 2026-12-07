@@ -79,7 +79,7 @@ bool EditValue(editor::SoftwareHost& host, const reflect::TypeDesc& type, const 
         if (!(diff & (uint64_t{1} << i))) continue;
         const reflect::FieldDesc& f = type.fields[i];
         cmds.push_back(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, reflect::SaveField(f, t.object, t.unknowns),
-                                                                  reflect::SaveField(f, next.Get(), t.unknowns), resolve, label, merge));
+                                                                  reflect::SaveField(f, next.Get(), nullptr), resolve, label, merge));
     }
     if (cmds.size() == 1) {
         host.History().Push(std::move(cmds.front()), false);
@@ -393,6 +393,23 @@ private:
     }
 
     // 作業スレッドの結果を当てる (描画の始めに: host があるとき)。
+    // 部品の「焼いた物」が違う (初めて焼いた) ときだけ、その欄を変える = Undo の 1 件。
+    void SetBaked(SceneViewHost& host, int entity, const AssetRef& ref) {
+        if (!host.component) return;
+        const game_production::SceneEntity* e = host.scene.Find(entity);
+        if (!e) return;  // 待っている間に消えた
+        const bool flat = e->FindComponent(reflect::TypeOf<NavMeshVolume2D>().name) != nullptr;
+        const reflect::TypeDesc& type = flat ? reflect::TypeOf<NavMeshVolume2D>() : reflect::TypeOf<NavMeshVolume>();
+        const auto resolve = host.component(entity, type.name);
+        EditValue(host.host, type, resolve, "ナビメッシュを焼く", 0, [&](void* p) {
+            if (flat) {
+                static_cast<NavMeshVolume2D*>(p)->baked = ref;
+            } else {
+                static_cast<NavMeshVolume*>(p)->baked = ref;
+            }
+        });
+    }
+
     void ApplyPending(SceneViewHost& host) {
         while (!pending_.empty()) {
             BakeOutcome out = std::move(pending_.front());
@@ -424,20 +441,13 @@ private:
                           polys, out.triangles);
             }
             if (out.data.tiles.empty()) errors_[out.entity] = TrU8("歩ける所がありません (床が範囲の中にあるか、坂が急すぎないかを見てください)");
-            // 部品の「焼いた物」が違う (初めて焼いた) ときだけ、その欄を変える = Undo の 1 件。
-            if (host.component && !ref.Empty()) {
-                const game_production::SceneEntity* e = host.scene.Find(out.entity);
-                const bool flat = e && e->FindComponent(reflect::TypeOf<NavMeshVolume2D>().name);
-                const reflect::TypeDesc& type = flat ? reflect::TypeOf<NavMeshVolume2D>() : reflect::TypeOf<NavMeshVolume>();
-                const auto resolve = host.component(out.entity, type.name);
-                EditValue(host.host, type, resolve, "ナビメッシュを焼く", 0, [&](void* p) {
-                    if (flat) {
-                        static_cast<NavMeshVolume2D*>(p)->baked = ref;
-                    } else {
-                        static_cast<NavMeshVolume*>(p)->baked = ref;
-                    }
-                });
-            }
+            if (!ref.Empty()) afterPlay_.push_back({out.entity, ref});
+        }
+        // 部品の「焼いた物」の欄を変える = Undo の 1 件。Play 中は ■ まで待つ (Play の写しの Undo は ■ で消え、
+        // 写しに入れた値もそこで戻るので、焼いた物が部品に入らないままになる)。
+        if (!host.playing) {
+            for (const auto& [entity, ref] : afterPlay_) SetBaked(host, entity, ref);
+            afterPlay_.clear();
         }
         if (!worker_.Busy() && baking_ == 0 && !queue_.empty() && !host.playing) {
             const int next = queue_.front();
@@ -1067,6 +1077,8 @@ private:
     editor::Worker worker_;
     std::shared_ptr<Progress> progress_;
     std::deque<BakeOutcome> pending_;
+    // Play 中に焼き終わった物の「焼いた物」の欄: Play の写しの Undo に積まないよう、■ の後に入れる
+    std::vector<std::pair<int, AssetRef>> afterPlay_;
     std::deque<int> queue_;  // 「全部を焼く」の残り
     int baking_ = 0;
     bool hasA_ = false, hasB_ = false;

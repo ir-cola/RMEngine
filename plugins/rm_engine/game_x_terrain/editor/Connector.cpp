@@ -34,6 +34,11 @@ namespace {
 
 using game_production::Scene;
 
+// 地形の絵 (runtime/TerrainDraw.cpp) がプロファイラーに付ける区切りの名前。
+// ここに並べるのは、tools/check_lang.ps1 に英語の足し忘れを見つけさせるため (訳はプロファイラーが出すときに引く)。
+[[maybe_unused]] const wchar_t* const kProfileNames[] = {editor::TrKey(L"地形の重みの絵"), editor::TrKey(L"地形の高さの絵"),
+                                                         editor::TrKey(L"地形の節を選ぶ"), editor::TrKey(L"地形の区画のメッシュ")};
+
 // 部品のエンティティの地形 (無ければ null)。
 const TerrainRenderer* TerrainOf(const Scene& scene, int entity) {
     const game_production::SceneEntity* e = scene.Find(entity);

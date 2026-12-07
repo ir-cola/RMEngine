@@ -338,6 +338,66 @@ RM_TEST(Reflect_SetFieldCommandUndo) {
     CHECK(Save(s, &u).Get("quality").AsString() == "High");
     h.Undo();
     CHECK(Save(s, &u).Get("quality").AsString() == "Ultra");
+    CHECK(s.quality == Quality::Medium);  // (動くのは、読んだときと同じ既定値: 選んだ High のままではない)
+}
+
+// ファイルの読めない値 (数の欄に "bright") → インスペクターで 2 にする → Undo: 読んだ直後と同じになる
+// = 欄は既定値で、保存は "bright" を書き戻す。開き直したものと同じ (2026-12-07: Undo の後、ファイルは
+// "bright" なのに、メモリーの値は 2 のままだった)。配列の要素・enum も。
+RM_TEST(Reflect_SetFieldCommand_UndoBackToUnreadValue) {
+    const TypeDesc& t = TypeOf<Settings>();
+    json::Value file = Save(Settings{});
+    file.Set("speed", "bright");
+    json::Value scores = json::Value::MakeArray();
+    scores.Push(1);
+    scores.Push("x");
+    scores.Push(3);
+    file.Set("scores", scores);
+    file.Set("quality", "Ultra");
+
+    Settings s;
+    Unknowns u;
+    Load(s, file, &u);
+    CHECK(s.speed == 5.0f && s.scores == std::vector<int>({1, 0, 3}) && s.quality == Quality::Medium);
+    const std::string loaded = json::Write(Save(s, &u));
+
+    UndoHistory h;
+    auto resolve = [&] { return EditTarget{&s, &u}; };
+    auto edit = [&](const char* name, json::Value after) {
+        const FieldPath p{IndexOf(t, name)};
+        const PathTarget pt = Resolve(t, &s, &u, p);
+        h.Push(std::make_unique<SetFieldCommand>(t, p, SaveField(*pt.field, pt.owner, pt.unknowns), std::move(after), resolve, name), false);
+    };
+    edit("speed", json::Value(2));
+    json::Value seven = json::Value::MakeArray();
+    for (int n : {7, 8, 9}) seven.Push(n);
+    edit("scores", seven);
+    edit("quality", json::Value("High"));
+    CHECK(s.speed == 2.0f && s.scores == std::vector<int>({7, 8, 9}) && s.quality == Quality::High);
+    const json::Value edited = Save(s, &u);
+    CHECK(edited.Get("speed").AsDouble() == 2 && edited.Get("scores").At(1).AsInt() == 8 && edited.Get("quality").AsString() == "High");
+
+    h.Undo();
+    h.Undo();
+    h.Undo();
+    // メモリーの値: 読んだ直後と同じ (既定値で動く)
+    CHECK(s.speed == 5.0f);
+    CHECK(s.scores == std::vector<int>({1, 0, 3}));
+    CHECK(s.quality == Quality::Medium);
+    // 保存: 読めなかった値はそのまま
+    const json::Value saved = Save(s, &u);
+    CHECK(json::Write(saved) == loaded);
+    CHECK(saved.Get("speed").AsString() == "bright" && saved.Get("scores").At(1).AsString() == "x");
+    // 保存したファイルを開き直したもの = Undo の後のメモリー
+    Settings reopened;
+    Unknowns ru;
+    Load(reopened, *json::Parse(json::Write(saved)), &ru);
+    CHECK(Equals(t, &s, &reopened));
+    CHECK(json::Write(Save(reopened, &ru)) == json::Write(saved));
+
+    // Redo: また選んだ値
+    h.Redo();
+    CHECK(s.speed == 2.0f && Save(s, &u).Get("speed").AsDouble() == 2);
 }
 
 RM_TEST(Reflect_References) {

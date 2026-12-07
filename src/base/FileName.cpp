@@ -34,4 +34,23 @@ FileNameError ValidateFileName(std::string_view utf8, size_t maxChars) {
     return FileNameError::None;
 }
 
+namespace {
+constexpr std::string_view kWideSpace = "\xE3\x80\x80";  // 全角の空白 (U+3000)
+bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+}  // namespace
+
+std::string TrimPathText(std::string_view utf8) {
+    for (;;) {
+        if (utf8.starts_with(kWideSpace)) utf8.remove_prefix(kWideSpace.size());
+        else if (!utf8.empty() && IsSpace(utf8.front())) utf8.remove_prefix(1);
+        else break;
+    }
+    for (;;) {
+        if (utf8.ends_with(kWideSpace)) utf8.remove_suffix(kWideSpace.size());
+        else if (!utf8.empty() && IsSpace(utf8.back())) utf8.remove_suffix(1);
+        else break;
+    }
+    return std::string(utf8);
+}
+
 }  // namespace rm

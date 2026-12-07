@@ -117,6 +117,22 @@ RM_TEST(Post_BloomLevelsAndThreshold) {
     CHECK(Near(SrgbToLinear(1), 1) && SrgbToLinear(0) == 0 && Near(SrgbToLinear(0.5f), 0.2140f, 1e-3f));
 }
 
+// ブルームの「広がり」: 戻る段の混ぜる割合は 0 にも 1 にもならない (1 だと細かい段が捨てられ、にじみが消えた)。
+// 広がりを上げるほど増え、範囲の外と NaN は切る。
+RM_TEST(Post_BloomMixKeepsEveryLevel) {
+    CHECK(Near(BloomMix(0), kBloomMixMin) && Near(BloomMix(1), kBloomMixMax));
+    CHECK(BloomMix(1) < 1 && BloomMix(0) > 0);
+    CHECK(Near(BloomMix(5), kBloomMixMax) && Near(BloomMix(-1), kBloomMixMin));
+    const float nan = BloomMix(std::nanf(""));
+    CHECK(nan > kBloomMixMin && nan < kBloomMixMax);
+    float before = 0;
+    for (int i = 0; i <= 20; ++i) {
+        const float m = BloomMix(i * 0.05f);
+        CHECK(m > before);
+        before = m;
+    }
+}
+
 // 色の調整: 既定はそのまま。白の釣り合いは明るさを変えない。コントラストは中間の灰色を動かさない。彩度 0 は灰色。
 RM_TEST(Post_GradeAndVignette) {
     const PostSettings plain;

@@ -7,7 +7,8 @@
 // 前のエンジンの、番号つきのスライダースロットは衝突した (バグ #17)。
 //
 // オーバーレイ (ポップアップメニュー、ダイアログ) は、入力を止めた土台の画面を描き、
-// そのあとで、入力を有効にしてオーバーレイを上に描くことで動く。
+// そのあとで、入力を有効にしてオーバーレイを上に描くことで動く。土台の入力を止め忘れた画面でも、
+// 開いているポップアップの下は BlockInputUnder が守る (下のボタンがクリックを受けない)。
 
 #include "ui/Painter.h"
 #include "ui/TextEdit.h"
@@ -59,9 +60,22 @@ public:
     void SetInputEnabled(bool on) { inputEnabled_ = on; }
     bool InputEnabled() const { return inputEnabled_; }
 
+    // 開いているポップアップ (ドロップダウンのリスト・メニュー) の箱。次のフレームでは、その中のマウスは
+    // ポップアップの外のウィジェットに届かない (IsHovered / MousePressed が false)。ポップアップは土台の
+    // 画面より後に描くので、そのフレームの箱はまだ分からない: 前のフレームのものを使う。速いクリック
+    // (1 フレームで押して離す) で、リストの項目と、その下のボタンの両方が押されていた (2026-12-07)。
+    // ポップアップの中身は BeginPopup と EndPopup の間で描く (その間はふさがない)。
+    void BlockInputUnder(const Rect& r) { blockNext_.push_back(r); }
+    void BeginPopup() { ++popupDepth_; }
+    void EndPopup() {
+        if (popupDepth_ > 0) --popupDepth_;
+    }
+    // マウスが、前のフレームで開いていたポップアップの上にあり、今はそのポップアップの外を描いている。
+    bool UnderPopup() const;
+
     // これらはすべて、入力が止まっている間は false を返す。
     bool IsHovered(const Rect& r) const;
-    bool MousePressed(Mouse b = Mouse::Left) const { return inputEnabled_ && in_->pressed[static_cast<int>(b)]; }
+    bool MousePressed(Mouse b = Mouse::Left) const { return inputEnabled_ && !UnderPopup() && in_->pressed[static_cast<int>(b)]; }
     bool MouseReleased(Mouse b = Mouse::Left) const { return inputEnabled_ && in_->released[static_cast<int>(b)]; }
     // 修飾キーは完全一致: KeyPressed(Key::S, true) は Ctrl+S で、Ctrl+Shift+S ではない。
     bool KeyPressed(Key k, bool ctrl = false, bool shift = false) const;
@@ -150,6 +164,9 @@ private:
     std::vector<Id> idStack_;
     std::vector<Rect> clips_;
     bool inputEnabled_ = true;
+    std::vector<Rect> blocked_;    // 前のフレームで開いていたポップアップの箱 (このフレームでふさぐ)
+    std::vector<Rect> blockNext_;  // このフレームで開いているポップアップの箱 (次のフレームでふさぐ)
+    int popupDepth_ = 0;
 
     Id active_ = 0;
     Id focused_ = 0;

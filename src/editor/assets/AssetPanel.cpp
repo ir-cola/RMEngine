@@ -903,6 +903,15 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
     // その場で名前を変え始める (メニューはあとのフレームで実行するので、パネルの物だけを使う)。
     auto startRename = [this](const std::string& guid) {
         const asset::Entry* e = lib_.Index().ByGuid(guid);
+        // 別のフォルダーに出来た (Assets の一番上での 作成 ▸ マテリアル は Materials に出来る): そのフォルダーを
+        // 開いてから名前を打たせる。前は欄が出ないまま名前を変えるのをやめていた (2026-12-07)。
+        if (e) {
+            const std::string_view parent = asset::ParentOf(e->path);
+            if (parent != FolderPath()) {
+                const asset::Entry* p = parent.empty() ? nullptr : lib_.Index().ByPath(parent);
+                if (parent.empty() || (p && p->folder)) OpenFolder(p ? p->guid : std::string());
+            }
+        }
         grid_.search.clear();
         grid_.sel = {guid};
         grid_.anchor = guid;

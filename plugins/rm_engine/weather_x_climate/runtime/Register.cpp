@@ -112,7 +112,7 @@ Vec2 CloudDriftOf(const game_production::Scene& scene) {
 void DriftedClouds(const climate::ClimateField& field, Vec2 xz, Vec2 drift, climate::ClimateHere& here) {
     const Vec2 from{xz.x - drift.x, xz.y - drift.y};
     field.CloudsAt(from, -1.f, here.cloudWeight, here.cloudAmount);
-    field.RainAt(from, 0.f, here.rainWeight, here.rainAmount);
+    field.RainAt(from, climate::kRainHalf, here.rainWeight, here.rainAmount);
 }
 
 float SnowShareOf(float celsius) {

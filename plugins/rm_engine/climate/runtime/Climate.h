@@ -217,6 +217,10 @@ int NewKindId(const ClimateMap& map);
 void RemoveKind(ClimateMap& map, int id);
 const ClimateKind* FindKind(const ClimateMap& map, int id);
 
+// 雨雲 (その場所だけ降る量) を読むときの正方形の半分の一辺 (m)。0: その場所のマスの値 (境目の幅でならさない)。
+// 降る雨 (天候 × 気候) と、気候のタブの「見る = 雨」・カーソルの札が同じものを見る。
+inline constexpr float kRainHalf = 0.f;
+
 // 地図の塗った所の、それぞれの種類の割合の表 (積分画像 = summed-area table)。ある場所のまわりの
 // 一辺「境目の幅」の正方形の中に、それぞれの種類で塗った面積がどれだけあるかを、マスの数に
 // よらず 4 回ずつ表を引くだけで出す。1 つの地図から 1 回作り、何度でも聞ける。
@@ -225,7 +229,9 @@ public:
     explicit PaintTables(const ClimateMap& map);
     // 場所 `xz` (ワールドの x, z) の気候: 塗った割合 w の分だけ、その種類の気温と湿り気に寄せる
     // (残りの 1 - Σw は `outside`)。
-    // 雲と雨雲も入れる (cloudWeight / cloudAmount / rainWeight / rainAmount)。
+    // 雲と雨雲も入れる (cloudWeight / cloudAmount / rainWeight / rainAmount)。雲は境目の幅の正方形で
+    // ならす。雨雲はならさない (その場所のマスの値: kRainHalf。雨は描いた境目の外へにじまず、縁の
+    // 薄れは形と筆の「ぼかし」だけで決まる)。
     ClimateHere Blend(ClimateHere outside, Vec2 xz) const;
     // それぞれの種類の割合 (地図の kinds の並び。塗っていない種類は 0)。
     std::vector<float> Weights(Vec2 xz) const;

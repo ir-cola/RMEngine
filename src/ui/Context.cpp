@@ -20,6 +20,9 @@ void Context::BeginFrame(Painter* painter, const Input* input, Rect viewport, do
     clips_.clear();
     clips_.push_back(viewport);
     inputEnabled_ = true;
+    blocked_.swap(blockNext_);
+    blockNext_.clear();
+    popupDepth_ = 0;
     focusAlive_ = false;
     textInputThisFrame_ = false;
     redraw_ = false;
@@ -71,8 +74,16 @@ void Context::PopId() {
     if (!idStack_.empty()) idStack_.pop_back();
 }
 
+bool Context::UnderPopup() const {
+    if (popupDepth_ > 0 || !in_->mouseInside) return false;
+    for (const Rect& b : blocked_) {
+        if (b.Contains(in_->mouseX, in_->mouseY)) return true;
+    }
+    return false;
+}
+
 bool Context::IsHovered(const Rect& r) const {
-    if (!inputEnabled_ || !in_->mouseInside) return false;
+    if (!inputEnabled_ || !in_->mouseInside || UnderPopup()) return false;
     const float mx = in_->mouseX, my = in_->mouseY;
     return CurrentClip().Contains(mx, my) && r.Contains(mx, my);
 }

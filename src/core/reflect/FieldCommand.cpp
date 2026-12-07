@@ -1,6 +1,44 @@
 #include "core/reflect/FieldCommand.h"
 
+#include "core/reflect/Object.h"
+
+#include <algorithm>
+
 namespace rm::reflect {
+
+namespace {
+
+// "key" そのもの、または配列の要素 "key[3]" (その中も)。
+bool Covers(std::string_view k, std::string_view key) {
+    return k.starts_with(key) && (k.size() == key.size() || k[key.size()] == '[');
+}
+
+// 読めなかったのでそのまま残した値 (別の種類の値・知らない enum の名前) が、どこかにあるか。
+bool HoldsUnread(const Unknowns& u) {
+    if (!u.kept.empty() || !u.enums.empty()) return true;
+    return std::any_of(u.children.begin(), u.children.end(), [](const Unknowns::Nested& c) { return HoldsUnread(c.value); });
+}
+
+// フィールド `key` (配列の要素・入れ子の構造体の中も) に、読めずに残した値があるか。
+bool HoldsUnread(const Unknowns& u, std::string_view key) {
+    for (const auto& k : u.kept) {
+        if (Covers(k.first, key)) return true;
+    }
+    for (const auto& e : u.enums) {
+        if (Covers(e.first, key)) return true;
+    }
+    return std::any_of(u.children.begin(), u.children.end(),
+                       [&](const Unknowns::Nested& c) { return Covers(c.key, key) && HoldsUnread(c.value); });
+}
+
+// `path` のフィールドを持つ構造体の型 (Resolve と同じ道。Resolve が通った path だけに使う)。
+const TypeDesc& OwnerType(const TypeDesc& type, const FieldPath& path) {
+    const TypeDesc* cur = &type;
+    for (size_t depth = 0; depth + 1 < path.size(); ++depth) cur = cur->fields[path[depth]].value.structType;
+    return *cur;
+}
+
+}  // namespace
 
 SetFieldCommand::SetFieldCommand(const TypeDesc& type, FieldPath path, json::Value before, json::Value after,
                                  std::function<EditTarget()> resolve, std::string label, uint64_t mergeKey)
@@ -46,6 +84,15 @@ void SetFieldCommand::Apply(const json::Value& v) {
         t.unknowns->ForgetKept(t.field->name);  // (ファイルから残してあった別の種類の値: ユーザーの選択がそれを置き換える)
     }
     LoadField(*t.field, t.owner, v, t.unknowns, nullptr);
+    // `v` に読めないもの (ファイルにあった別の種類の値・知らない enum の名前: 多くは Undo の `before`) が
+    // あった: それは残して書き戻すが、LoadField はその所の値を変えない (ユーザーが入れた値のまま。
+    // 2026-12-07: brightness "bright" を 2 にして Undo すると、ファイルは "bright"・画面は 2 のままだった)。
+    // 開き直したときと同じに、既定の値の上に `v` を読み直す (読めない所は既定値で動き、値は残る)。
+    if (t.unknowns && HoldsUnread(*t.unknowns, t.field->name)) {
+        const Object fresh(OwnerType(type_, path_));
+        LoadField(*t.field, t.owner, SaveField(*t.field, fresh.Get(), nullptr), nullptr, nullptr);
+        LoadField(*t.field, t.owner, v, t.unknowns, nullptr);
+    }
 }
 
 }  // namespace rm::reflect

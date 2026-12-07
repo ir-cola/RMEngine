@@ -162,6 +162,7 @@ struct DebugView {
     const SystemRunner* runner = nullptr;   // Play 中
     FrameMeter::Summary sceneView, gameView, update;
     bool sceneViewOpen = false, gameViewOpen = false;  // (レイアウトにないビューは描かれない)
+    std::optional<Vec2> editorMouse; // エディターの窓の上 (左上からの DIP。デバッグの窓は別の窓なので、エディターが渡す)
     std::optional<Vec2> sceneMouse;  // シーンビューの上 (左上からの DIP)
     std::optional<Vec2> gameMouse;   // ゲーム画面の上 (ゲームの設定の 画面)
     size_t scriptTypes = 0;          // ビルドした DLL にあるスクリプト

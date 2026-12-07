@@ -395,6 +395,18 @@ RM_TEST(Climate_RainSoft) {
     CHECK(CloudsOfCell(baked.At(9, 9)) == 80 && CloudsOfCell(baked.At(0, 10)) < 5);
     map.shapes[0].soft = 0;
     CHECK(CloudsOfCell(BakedOf(map, MapLayer::Rain).At(0, 10)) == 80);
+    // 気候のタブの「見る = 雨」とカーソルの札 (Blend) は、境目の幅 (8 m) でならさない: ぼかし 0 は縁のマスまで濃さのまま、
+    // すぐ外は 0 (前は境目の幅の箱でならしていて、ぼかし 0 でも縁が薄く、ぼかしを変えても見た目が変わらなかった)。
+    CHECK(map.border == 8.f);
+    const auto sharp = PaintTablesOf(map);
+    CHECK(sharp != nullptr);
+    const ClimateHere edge = sharp->Blend({15, 50}, {0.5f, 10.5f}), out = sharp->Blend({15, 50}, {-0.5f, 10.5f});
+    CHECK(Near(edge.rainWeight, 1) && Near(edge.rainAmount, 80) && out.rainWeight == 0.f);
+    map.shapes[0].soft = 50;
+    const auto softer = PaintTablesOf(map);
+    CHECK(softer != nullptr && softer != sharp);
+    const ClimateHere softEdge = softer->Blend({15, 50}, {0.5f, 10.5f}), softMid = softer->Blend({15, 50}, {9.5f, 10.5f});
+    CHECK(Near(softEdge.rainWeight, 1) && softEdge.rainAmount < 40 && Near(softMid.rainAmount, 80));
     map.shapes[0].layer = MapLayer::Clouds;
     map.shapes[0].clouds = 40;
     map.shapes[0].soft = 100;

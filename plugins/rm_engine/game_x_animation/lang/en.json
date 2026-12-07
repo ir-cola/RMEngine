@@ -1,5 +1,5 @@
 {
-  "ゲーム制作 × アニメーション": "Game production × Animation",
+  "ゲーム制作 × アニメーション": "Game Production × Animation",
   "アニメーター": "Animator",
   "クリップ": "Clip",
   "流すクリップ (同じエンティティの「メッシュ (3D モデル)」のモデルが持つもの)。空なら、モデルの最初のクリップ": "The clip to play (one of the clips of the model in the same entity's Mesh (3D model)). When empty, the model's first clip",

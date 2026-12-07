@@ -76,6 +76,8 @@ public:
     void StopInput() { input_.StopVibration(); }
     ScriptRunner& Runner() { return runner_; }
     bool Building() const { return building_; }
+    // ビルドが動いているか、もうすぐ始まる (保存やグローバル変数の変更を待っている)。▶ はこれが終わるのを待つ。
+    bool Pending() const { return building_ || changedAt_ >= 0 || globalsChangedAt_ >= 0; }
     bool WaitingForStop() const { return ready_.has_value(); }
 
 private:

@@ -82,6 +82,7 @@
   "プレイヤーが動いてからカメラが追う、のように型の順番を決めます。小さいほど先": "Sets which script types run first (the player moves, then the camera follows). Smaller first",
   "スクリプトをビルドしました — Stop で反映されます": "Scripts built — they take effect when you stop",
   "スクリプトをビルドしています…": "Building the scripts…",
+  "スクリプトのビルドが終わったら Play を始めます…": "Play starts when the script build finishes…",
   "ビルドしています…": "Building…",
   "スクリプトをビルド": "Build scripts",
   "Visual Studio で開く": "Open in Visual Studio",
@@ -450,5 +451,6 @@
   "ほかのプラグインの絵の準備": "Preparing other plugins' drawing",
   "骨の姿勢": "Bone poses",
   "2D の描画を GPU へ送る (Flush)": "Sending 2D drawing to the GPU (Flush)",
-  "2D の描画を GPU へ送る (EndDraw)": "Sending 2D drawing to the GPU (EndDraw)"
+  "2D の描画を GPU へ送る (EndDraw)": "Sending 2D drawing to the GPU (EndDraw)",
+  "ほかのプラグインのメッシュ": "Meshes from other plugins"
 }

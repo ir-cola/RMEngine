@@ -306,6 +306,7 @@ public:
         v.sceneView = sceneMeter_.Over(now);
         v.gameView = gameMeter_.Over(now);
         v.update = updateMeter_.Over(now);
+        v.editorMouse = editorMouse_;
         v.sceneMouse = sceneMouse_;
         v.gameMouse = pointer_;
         v.scriptTypes = scripts_.Module().Types().size();
@@ -540,7 +541,8 @@ public:
     }
     // 出力先: この PC の選び方 (ビューのもので、プロジェクトのデータではない)。最初は <project>/Build/<exe の名前>。
     fs::path OutputNow() const {
-        const std::string& o = view_.Get("export").Get("output").AsString();
+        // 欄に書いた前後の空白は取る (Windows はフォルダー名の後ろの空白を黙って取り、別の場所を指してしまう)
+        const std::string o = TrimPathText(view_.Get("export").Get("output").AsString());
         if (!o.empty()) return PathFromUtf8(o);
         return host_.GetProject().Root() / L"Build" / PathFromUtf8(ExeNameNow());
     }
@@ -935,6 +937,7 @@ public:
         // (一覧の編集: ヘッダーとビルドを 1 秒後に - Play 自身の値からは決してしない: それらは
         // Stop で戻る)
         if (!Running()) scripts_.SetGlobals(settings_.globals);
+        editorMouse_ = c.In().mouseInside ? std::optional<Vec2>(Vec2{c.In().mouseX, c.In().mouseY}) : std::nullopt;
         scripts_.Poll(c);
         if (debugWindow_ && !debugWindow_->IsOpen()) debugWindow_.reset();  // (× / Alt+F4 で閉じた)
         if (!debugWindow_ && bench_.frames == 0) ProfilerView::StopRecording();
@@ -942,6 +945,8 @@ public:
         if (settingsWindow_ && !settingsWindow_->IsOpen()) settingsWindow_.reset();
         // (Play 中: Stop で、またはすぐ - ゲーム設定の Play 中のビルド)
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
+        // ビルドを待っていた ▶: 新しい DLL を読んだ後 (失敗したら前のスクリプトのまま) で始める。
+        if (playWhenBuilt_ && !scripts_.Pending()) StartPlay(c);
         if (!heldSceneWarnings_.empty() && !scripts_.Building()) {
             // ビルドに失敗した (新しい DLL がない): シーンが使えなかったものを、今知らせる。
             for (const auto& w : heldSceneWarnings_) log::Warn("シーン: {}", w);
@@ -1107,6 +1112,9 @@ public:
                                   running ? Tr(L"続ける (Ctrl+P で停止)") : Tr(L"Play (Ctrl+P)"))) {
             if (play_ == PlayState::Paused) {
                 TogglePause(c);
+            } else if (playWhenBuilt_) {
+                playWhenBuilt_ = false;  // (ビルドを待っている ▶ をやめる)
+                log::Info("ビルドの後の Play をやめました");
             } else if (!running) {
                 StartPlay(c);
             }
@@ -1145,7 +1153,11 @@ public:
             } else if (attached && !running) {
                 text += (text.empty() ? L"" : L"   ") + Tr(L"デバッガー接続中 (スクリプトは最適化なし)");
             }
-            if (scripts_.Building()) text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
+            if (playWhenBuilt_) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトのビルドが終わったら Play を始めます…");
+            } else if (scripts_.Building()) {
+                text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
+            }
             if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
         }
     }
@@ -1434,9 +1446,19 @@ private:
         // 行ってしまうから。
         const ui::Input& in = c.In();
         if (in.down[0] || in.down[1] || in.down[2]) {
+            if (playWhenBuilt_) return;  // (ビルドを待っていた: 離してから Tick がもう一度)
             log::Info("ドラッグ中は Play を始めません (ボタンを離してから)");
             return;
         }
+        // スクリプトのビルド中 (見本を作った直後・保存した直後): 古いスクリプトのまま始めると、シーンの
+        // スクリプトが「使えない」まま動き、新しい物は ■ の後に読まれる (2026-12-07)。終わるのを待つ。
+        if (scripts_.Pending()) {
+            if (!playWhenBuilt_) log::Info("スクリプトのビルドが終わったら Play を始めます (もう一度 ▶ でやめます)");
+            playWhenBuilt_ = true;
+            c.RequestAnimation();
+            return;
+        }
+        playWhenBuilt_ = false;
         const double startedAt = platform::NowSeconds();
         playScene_ = std::make_unique<Scene>(scene_);  // 動かすコピー (部品はディープコピー)
         runner_.Reset();
@@ -3860,6 +3882,7 @@ private:
 
     // Play
     PlayState play_ = PlayState::Stopped;
+    bool playWhenBuilt_ = false;  // ▶ を押したがスクリプトのビルド中: 終わったら Play を始める (もう一度 ▶ でやめる)
     GameScripts scripts_;  // ゲームの C++ スクリプト (ビルド、読み込み、入れ替え。Play 中に動く)
     reflect::Warnings heldSceneWarnings_;  // 最初のビルドの後に知らせる (LoadData を見る)
     DebugDraw debug_;      // Play 中にスクリプトが rm::Debug で描くもの (ビューが見せる。Stop で消える)
@@ -3885,6 +3908,7 @@ private:
     FrameMeter sceneMeter_, gameMeter_, updateMeter_;
     json::Value settingsBeforePlay_;  // Play が始まったときのゲーム設定 (null: Play 中ではない)
     FrameGraph playGraph_, sceneGraph_;
+    std::optional<Vec2> editorMouse_;  // エディターの窓の上のマウス (Tick で。デバッグの窓が見せる)
     std::optional<Vec2> sceneMouse_;
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)
