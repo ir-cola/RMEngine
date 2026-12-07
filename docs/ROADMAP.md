@@ -23,7 +23,7 @@
 | 1 | **済 (0.0.108: 線の口そのものは前からあった (`game_production` の `scene_lines`)。足りなかったのは今の姿勢の骨の場所なので、`game_x_3d` に口 `pose_lines` を足し、IK の鎖と目標・揺れる骨の鎖と当たりの球を描いた)** シーンビューに 3D の線を描く口 | RM 予定 (ANIMATION) | 中 | なし | 関節・道・IK・ばねの当たりの表示がみなこれを待つ (`scene_overlay` は 2D だけ) |
 | 2 | **済 (0.0.109。3D だけ・2D はまだ)** 簡単カメラ (追う・FPS・TPS・固定) とマウスの固定・隠す (簡易移動・簡易カメラ。NEXT_DESIGN 5・6 章) | TestEngine (CAMERA_SPLIT) | 小〜中 | なし | ほぼ全部の 3D ゲームが最初に要る。見本のスクリプトにカメラが無く、`RM.h` にマウスを閉じ込める口も無い |
 | 3 | **済 (0.0.110。docs/TWEEN.md: rm::Tween・部品「動き (Tween)」・3D / 2D / 物理のつなぎ・見本「物の Tween の見本 (3D)」)** 物の Tween (MoveTo・ScaleTo などを全部の物に) | TestEngine (作業内容 #31) | 小 | なし | UI の要素にだけある物を広げるだけ。道と演出の土台 |
-| 4 | シーンの切り替えの演出 (フェード・ワイプ) | TestEngine (SCENE_TRANSITION) | 中 | game_ui | `Game::LoadScene` は一瞬で切り替わる。どのゲームも要る |
+| 4 | **済 (0.0.111。docs/SCENE_TRANSITION.md: 8 種・幕 / のぞく・スクリプト / UI ボタン / 既定 / 試し見・演出の間は UI の入力を止める)** シーンの切り替えの演出 (フェード・ワイプ) | TestEngine (SCENE_TRANSITION) | 中 | game_ui | `Game::LoadScene` は一瞬で切り替わる。どのゲームも要る |
 | 5 | シーンを裏で読む・重ねて読む・切り替えても残す物 | RM 予定 (ARCHITECTURE) | 中 | 4 | 読み込み中の画面と、BGM やプレイヤーを残したまま次のシーンへ行くのに要る |
 | 6 | 道に沿って動く (見回り・動く床) | TestEngine (PATH_MOVE) | 中 (分岐と乗せるは後) | 1, 3 | アクションと見回りの敵の基本。今は UI にだけある (`UiPath`)。横ナビの動く床もこれを待つ |
 | 7 | 物理の関節 (固定・ヒンジ・ばね) | TestEngine (PHYS_JOINTS) | 中 | 1 | 扉・振り子・つり橋。Jolt の Constraint をまだ 1 つも使っていない。ラグドールの前提 |

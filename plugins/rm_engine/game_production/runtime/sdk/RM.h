@@ -934,6 +934,106 @@ inline int LayerIndex(std::string_view layer) {
     return t ? t->layerIndex(Api()->ctx, s.c_str()) : -1;
 }
 
+// シーンの切り替えの演出 (Game::LoadScene の 2 つ目の引数)。指定しない LoadScene はゲームの設定の既定の演出。
+//   rm::Game::LoadScene("Stage", rm::Transition::Fade(0.5f));                         // 黒へ暗くなって明るくなる
+//   rm::Game::LoadScene("Stage", rm::Transition::Wipe(0.8f, 90).Reveal());            // 上から下へ、次のシーンがのぞく
+//   rm::Game::LoadScene("Stage", rm::Transition::Iris(1.0f, true).Ease(rm::Transition::Curve::InOut));  // 星の形
+//   rm::Game::LoadScene("Stage", rm::Transition::RuleImage(rule, 1.0f, 0.2f));        // rule: RM_PROPERTY の rm::ImageRef
+// 演出は実時間で進む (SetTimeScale(0) でも止まらない)。演出の間は UI のボタンを押せず、ほかの切り替えは捨てられる
+// (Game::Transitioning() で分かる)。スクリプトは動き続ける。数はエンジンが範囲に収める (秒 0〜30 ...)。
+struct Transition {
+    enum class Kind : int { Cut = 0, Fade, CrossFade, Wipe, Iris, Slide, Mosaic, Crack, RuleImage };
+    enum class Curve : int { Linear = 0, In, Out, InOut, Bounce, Back };  // 速さの曲線
+    enum class Direction : int { Left = 0, Right, Up, Down };              // スライドで前の画面が出ていく向き
+    Kind kind = Kind::Fade;
+    float seconds = 0.6f;
+    Color color{0, 0, 0, 1};  // 幕の色 (フェード・ワイプとアイリスの単色の幕)
+    Curve curve = Curve::Linear;
+    bool reveal = false;      // ワイプ・アイリス: 次のシーンがのぞく (false: 単色の幕が閉じてから開く)
+    float angle = 0;          // ワイプ: 帯の進む向き (度。0 = 左から右、90 = 上から下)
+    bool star = false;        // アイリス: 星の形 (false: 丸)
+    Direction direction = Direction::Left;
+    float cell = 40;          // モザイク: 一番粗いときのマス目 (DIP)
+    float shardSize = 0.15f;  // 画面割れ: 破片の大きさ (画面の短い辺に対する割合。256 個まで)
+    ImageRef image;           // 絵で切る: 白黒の絵 (暗い所から順に次のシーン)
+    float softness = 0.1f;    // 絵で切る: 境目のぼかし (0 = くっきり)
+
+    static Transition Cut() { return Make(Kind::Cut, 0); }
+    static Transition Fade(float s = 0.6f, Color c = Color{0, 0, 0, 1}) {
+        Transition t = Make(Kind::Fade, s);
+        t.color = c;
+        return t;
+    }
+    static Transition CrossFade(float s = 0.6f) { return Make(Kind::CrossFade, s); }
+    static Transition Wipe(float s = 0.6f, float degrees = 0) {
+        Transition t = Make(Kind::Wipe, s);
+        t.angle = degrees;
+        return t;
+    }
+    static Transition Iris(float s = 0.8f, bool starShape = false) {
+        Transition t = Make(Kind::Iris, s);
+        t.star = starShape;
+        return t;
+    }
+    static Transition Slide(float s = 0.6f, Direction d = Direction::Left) {
+        Transition t = Make(Kind::Slide, s);
+        t.direction = d;
+        return t;
+    }
+    static Transition Mosaic(float s = 0.8f, float biggestCell = 40) {
+        Transition t = Make(Kind::Mosaic, s);
+        t.cell = biggestCell;
+        return t;
+    }
+    static Transition Crack(float s = 1.2f, float shard = 0.15f) {
+        Transition t = Make(Kind::Crack, s);
+        t.shardSize = shard;
+        return t;
+    }
+    static Transition RuleImage(const ImageRef& rule, float s = 1.0f, float soft = 0.1f) {
+        Transition t = Make(Kind::RuleImage, s);
+        t.image = rule;
+        t.softness = soft;
+        return t;
+    }
+    // 続けて書ける変え方: rm::Transition::Wipe(0.8f).Reveal().Ease(rm::Transition::Curve::Out)
+    Transition& Reveal(bool on = true) {
+        reveal = on;
+        return *this;
+    }
+    Transition& Ease(Curve c) {
+        curve = c;
+        return *this;
+    }
+    // 境目 (エンジンへ渡す形)。
+    RmTransition ToAbi() const {
+        RmTransition t{};
+        t.size = sizeof(RmTransition);
+        t.kind = static_cast<int32_t>(kind);
+        t.seconds = seconds;
+        t.color[0] = color.r, t.color[1] = color.g, t.color[2] = color.b, t.color[3] = color.a;
+        t.ease = static_cast<int32_t>(curve);
+        t.reveal = reveal ? 1 : 0;
+        t.angle = angle;
+        t.shape = star ? 1 : 0;
+        t.direction = static_cast<int32_t>(direction);
+        t.cell = cell;
+        t.shardSize = shardSize;
+        std::memcpy(t.image, image.guid, sizeof(t.image));
+        t.image[sizeof(t.image) - 1] = 0;
+        t.softness = softness;
+        return t;
+    }
+
+private:
+    static Transition Make(Kind k, float s) {
+        Transition t;
+        t.kind = k;
+        t.seconds = s;
+        return t;
+    }
+};
+
 namespace Game {
 // 今ゲームが見通すカメラと、その切り替え (カメラ部品を持つエンティティ)。
 inline Entity Camera() { return Entity(Api()->core->camera(Api()->ctx)); }
@@ -948,6 +1048,28 @@ inline bool LoadScene(std::string_view name) {
     return Api()->core->loadScene(Api()->ctx, n.c_str()) != 0;
 }
 inline bool LoadScene(int index) { return Api()->core->loadSceneAt(Api()->ctx, index) != 0; }
+// 演出つき (rm::Transition)。演出を知らない古いエンジンでは、ゲームの設定の既定の演出で切り替える。切り替えの途中
+// (Transitioning) に頼むと捨てられて false (コンソールに 1 回知らせる)。
+inline bool LoadScene(std::string_view name, const Transition& how) {
+    const std::string n(name);
+    if (const RmGameApi2* g = Part<RmGameApi2>(RM_PART_GAME, RM_PART_GAME_VERSION2)) {
+        const RmTransition t = how.ToAbi();
+        return g->loadScene(Api()->ctx, n.c_str(), &t) != 0;
+    }
+    return Api()->core->loadScene(Api()->ctx, n.c_str()) != 0;
+}
+inline bool LoadScene(int index, const Transition& how) {
+    if (const RmGameApi2* g = Part<RmGameApi2>(RM_PART_GAME, RM_PART_GAME_VERSION2)) {
+        const RmTransition t = how.ToAbi();
+        return g->loadSceneAt(Api()->ctx, index, &t) != 0;
+    }
+    return Api()->core->loadSceneAt(Api()->ctx, index) != 0;
+}
+// シーンの切り替えを頼んだ後で、その演出が終わるまで true (その間 UI のボタンは押せず、ほかの切り替えは捨てられる)。
+inline bool Transitioning() {
+    const RmGameApi2* g = Part<RmGameApi2>(RM_PART_GAME, RM_PART_GAME_VERSION2);
+    return g && g->transitioning(Api()->ctx) != 0;
+}
 // このフレームの後にゲームを終える (書き出したゲームはウィンドウが閉じ、エディターの Play は ■ のように止まる)。
 inline void Quit() {
     if (const RmGameApi* g = Part<RmGameApi>(RM_PART_GAME, RM_PART_GAME_VERSION)) g->quit(Api()->ctx);

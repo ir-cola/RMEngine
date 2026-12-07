@@ -115,6 +115,7 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />
     <ClCompile Include="TestDownload.cpp" />
     <ClCompile Include="TestHelp.cpp" />
@@ -221,6 +222,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Input.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PadsWgi.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Scripts.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Transition.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\TransitionShapes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptGuard.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\ScriptBuild.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\VsDebugger.cpp" />

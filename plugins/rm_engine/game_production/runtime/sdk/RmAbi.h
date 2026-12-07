@@ -198,7 +198,8 @@ typedef struct RmCoreApi {
     void* (*getScript)(void* ctx, RmEntityId e, const char* typeName, uint32_t nth);
     /* シーン (ABI 3)。ゲームのシーンは、ゲームの設定の一覧にある順のもの。シーンの名前は
        .rmscene を除いたファイル名。loadScene / loadSceneAt はこのフレームの終わりに切り替えを頼む
-       (このシーンの EndPlay、新しいシーンの読み込み、その BeginPlay): 1 = 頼んだ、0 = そんなシーンはない (知らせる)。 */
+       (このシーンの EndPlay、新しいシーンの読み込み、その BeginPlay): 1 = 頼んだ、0 = そんなシーンはない (知らせる)。
+       演出はゲームの設定の既定 (演出つきは RmGameApi2)。切り替えの途中に頼まれたものは捨てて 0 (知らせる)。 */
     int (*loadScene)(void* ctx, const char* nameUtf8);
     int (*loadSceneAt)(void* ctx, int32_t index);
     /* 今動いているシーン: その名前 (getName と同じようにコピーし、全体の長さを返す)、一覧での
@@ -443,6 +444,44 @@ typedef struct RmSaveApi2 {
 typedef struct RmGameApi {
     void (*quit)(void* ctx);
 } RmGameApi;
+
+/* シーンの切り替えの演出 (docs/SCENE_TRANSITION.md)。kind は RM_TRANSITION_*。数はエンジンが欄の範囲に収める
+ * (秒 0..30、色 0..1、ぼかし 0..1 ...)。`size` は sizeof(RmTransition) (後で欄を足しても古いスクリプトが読める)。 */
+#define RM_TRANSITION_CUT 0
+#define RM_TRANSITION_FADE 1
+#define RM_TRANSITION_CROSSFADE 2
+#define RM_TRANSITION_WIPE 3
+#define RM_TRANSITION_IRIS 4
+#define RM_TRANSITION_SLIDE 5
+#define RM_TRANSITION_MOSAIC 6
+#define RM_TRANSITION_CRACK 7
+#define RM_TRANSITION_RULE_IMAGE 8
+typedef struct RmTransition {
+    uint32_t size;
+    int32_t kind;
+    float seconds;
+    float color[4];   /* 幕の色 (r g b a) */
+    int32_t ease;     /* 0 一定 1 In 2 Out 3 InOut 4 Bounce 5 Back */
+    int32_t reveal;   /* ワイプ・アイリス: 0 = 単色の幕、1 = 次のシーンがのぞく */
+    float angle;      /* ワイプ: 度 (0 = 左から右、90 = 上から下) */
+    int32_t shape;    /* アイリス: 0 丸 1 星 */
+    int32_t direction; /* スライド: 0 左へ 1 右へ 2 上へ 3 下へ */
+    float cell;       /* モザイク: 一番粗いときのマス目 (DIP) */
+    float shardSize;  /* 画面割れ: 破片の大きさ (画面の短い辺に対する割合) */
+    char image[RM_ASSET_ID_SIZE]; /* 絵で切る: 画像のアセットの id ("" = なし) */
+    float softness;   /* 絵で切る: 境目のぼかし 0..1 */
+} RmTransition;
+
+/* ゲームそのもの、版 2: 版 1 の quit と、演出つきのシーンの切り替え。how が null ならゲームの設定の既定の演出
+ * (loadScene と同じ)。1 = 頼んだ、0 = そんなシーンはない / 切り替えの途中なので捨てた (どちらもコンソールに知らせる)。
+ * transitioning: 1 = 切り替えを頼んだ後で、演出が終わるまで (その間 UI のボタンは押せず、ほかの切り替えは捨てる)。 */
+#define RM_PART_GAME_VERSION2 2u
+typedef struct RmGameApi2 {
+    void (*quit)(void* ctx);
+    int (*loadScene)(void* ctx, const char* nameUtf8, const RmTransition* how);
+    int (*loadSceneAt)(void* ctx, int32_t index, const RmTransition* how);
+    int (*transitioning)(void* ctx);
+} RmGameApi2;
 
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */

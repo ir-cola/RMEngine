@@ -26,6 +26,7 @@ namespace rm::game_production {
 
 class Scene;
 struct GameSettings;
+struct SceneTransition;
 
 // PluginRegistry の口: 項目は ComponentLook (static)。
 inline constexpr char kComponentLookPoint[] = "rm_engine.game_production.component_look";
@@ -35,6 +36,8 @@ struct ComponentFixHost {
     editor::SoftwareHost* host = nullptr;
     // 開いているシーン (部品も、シーンの設定も) を `change` で変える。Undo は `label` (UTF-8・日本語) の 1 件。
     std::function<void(std::string label, std::function<void(Scene& scene)> change)> edit;
+    // シーンの切り替えの演出を、Play せずにゲームビューで流す (null: ゲームの設定の既定の演出)。
+    std::function<void(const SceneTransition* how)> previewTransition;
 };
 
 struct ComponentLook {

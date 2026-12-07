@@ -76,6 +76,8 @@ std::vector<ExportAsset> CollectAssets(const GameExportInput& in) {
         if (auto doc = json::Parse(s.second)) add(*doc);
         documents->push_back(s.second);
     }
+    // ゲームの設定が名指すもの: シーンの切り替えの演出の既定 (絵で切るの絵)。
+    add(in.settings.Get("transition"));
     std::vector<ExportAsset> out;
     for (size_t i = 0; i < ids.size(); ++i) {
         const fs::path file = in.assetFile(AssetRef{ids[i]});

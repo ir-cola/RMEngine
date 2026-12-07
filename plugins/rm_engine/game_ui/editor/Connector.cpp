@@ -13,6 +13,7 @@
 #include "rm_engine/game_ui/runtime/UiService.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 
 namespace rm::game_ui {
@@ -176,6 +177,31 @@ void KeepPlace(const Scene& scene, const game_production::GameSettings& settings
     now.size = moved.size;
 }
 
+// ボタンの欄の上の「シーンの切り替え」: 動作の「シーンを切り替える」ごとに、その演出を Play せずにゲームビューで流す
+// (演出を指定しない動作はゲームの設定の既定)。
+std::vector<editor::w::Action> ButtonFixes(const game_production::ComponentFixHost& fh, const Scene& scene, int entity) {
+    std::vector<editor::w::Action> out;
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<UiButton>().name) : nullptr;
+    if (!c || !c->Known() || !fh.previewTransition) return out;
+    const UiButton& b = *static_cast<const UiButton*>(c->value.Get());
+    size_t loads = 0;
+    for (const UiAction& a : b.actions) loads += a.kind == UiActionKind::LoadScene ? 1 : 0;
+    for (size_t i = 0; i < b.actions.size(); ++i) {
+        const UiAction& a = b.actions[i];
+        if (a.kind != UiActionKind::LoadScene) continue;
+        editor::w::Action row;
+        row.label = loads > 1 ? editor::TrF(L"{} 番目の動作の演出を試し見", i + 1) : editor::Tr(L"演出を試し見 (ゲームビュー)");
+        if (!a.ownTransition) row.label += editor::Tr(L" (ゲームの既定)");
+        const auto preview = fh.previewTransition;
+        const std::optional<game_production::SceneTransition> how = a.ownTransition ? std::optional(a.transition) : std::nullopt;
+        row.run = [preview, how] { preview(how ? &*how : nullptr); };
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+std::wstring ButtonFixLabel() { return editor::Tr(L"シーンの切り替え"); }
+
 // デバッグ ▸ ゲーム UI: どのボタンが、どのウィンドウで、キーかマウスで選ばれているか。
 void UiLines(const game_production::DebugContext& ctx, std::vector<game_production::DebugInfoLine>& out) {
     const auto* ui = ctx.playing && ctx.world && ctx.world->services ? dynamic_cast<const UiService*>(ctx.world->services->Find(kUiServiceName)) : nullptr;
@@ -223,6 +249,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         {.type = &reflect::TypeOf<UiCanvas>, .icon = "square"},
         {.type = &reflect::TypeOf<UiImage>, .icon = "image"},
         {.type = &reflect::TypeOf<UiRect>, .adjust = &KeepPlace},
+        {.type = &reflect::TypeOf<UiButton>, .fixes = &ButtonFixes, .fixLabel = &ButtonFixLabel},
     };
     for (const auto& look : kLooks) registry.Contribute(game_production::kComponentLookPoint, look);
 }
