@@ -60,8 +60,12 @@ struct FollowerPlacement {
     std::optional<Vec3> face;  // 前を向ける向き (向きの合わせ方が「変えない」: なし)
     Vec3 up{0, 1, 0};          // 3D の上
 };
-// 今の道のりの所に、位置のずれ (道の物の向きで) を足して置く。向きは f.facingNow を曲がる速さで近づける (dt <= 0: すぐ)。
-// `flat2d`: 動く物の空間が 2D。Play・エディターの試し見が同じこれを使う (憲法 3)。
+// 動く物の、道のり `distance` の所の置き方 (純粋。f は読むだけ): 位置 = 道の上 + 位置のずれ (道の物の軸の向き。
+// 大きさは掛けない)、face = 向けたい向き (曲がる速さは使わない: すぐその向き。逆に進むときは逆向き。変えない・分からない: なし)、
+// up = 3D の上 (横だけの向き・2D は +Y、ほかは道の物の +Y)。`flat2d`: 動く物の空間が 2D。
+// Play (PlaceOnPath)・エディターの試し見が同じこれを使う (憲法 3)。
+FollowerPlacement FollowerPoseAt(const PathFollower& f, const PathLine& line, const PathFrame& frame, bool flat2d, float distance);
+// Play の 1 フレーム: 今の道のり f.distance で FollowerPoseAt し、向きは f.facingNow を曲がる速さで近づける (dt <= 0: すぐ)。
 FollowerPlacement PlaceOnPath(PathFollower& f, const PathLine& line, const PathFrame& frame, bool flat2d, float dt);
 
 // --- Play の間 --------------------------------------------------------------------------------

@@ -251,9 +251,9 @@ PathPose WorldPoseAt(const PathLine& line, const PathFrame& frame, float distanc
     return out;
 }
 
-FollowerPlacement PlaceOnPath(PathFollower& f, const PathLine& line, const PathFrame& frame, bool flat2d, float dt) {
+FollowerPlacement FollowerPoseAt(const PathFollower& f, const PathLine& line, const PathFrame& frame, bool flat2d, float distance) {
     FollowerPlacement out;
-    const PathPose pose = WorldPoseAt(line, frame, f.distance, TravelSign(f));
+    const PathPose pose = WorldPoseAt(line, frame, distance, TravelSign(f));
     // 位置のずれ: 道の物の向き (大きさは掛けない: Transform と同じ単位のまま)。
     const Vec3 ax = Normalized(frame.x).value_or(Vec3{1, 0, 0});
     const Vec3 ay = Normalized(frame.y).value_or(Vec3{0, 1, 0});
@@ -263,8 +263,16 @@ FollowerPlacement PlaceOnPath(PathFollower& f, const PathLine& line, const PathF
     const bool level = f.facing == PathFacing::ForwardFlat || f.facing == PathFacing::CenterFlat;
     out.up = flat2d || level ? Vec3{0, 1, 0} : ay;
     if (f.facing == PathFacing::Keep) return out;
-    std::optional<Vec3> want = FacingDirection(f.facing, out.position, pose.tangent, frame.origin, flat2d);
-    if (want && flat2d) want = Normalized(Vec3{want->x, want->y, 0});  // (2D: 平面の中だけ)
+    out.face = FacingDirection(f.facing, out.position, pose.tangent, frame.origin, flat2d);
+    if (out.face && flat2d) out.face = Normalized(Vec3{out.face->x, out.face->y, 0});  // (2D: 平面の中だけ)
+    return out;
+}
+
+FollowerPlacement PlaceOnPath(PathFollower& f, const PathLine& line, const PathFrame& frame, bool flat2d, float dt) {
+    FollowerPlacement out = FollowerPoseAt(f, line, frame, flat2d, f.distance);
+    if (f.facing == PathFacing::Keep) return out;
+    const std::optional<Vec3> want = out.face;
+    out.face.reset();
     if (want) {
         if (!f.faced) {
             f.facingNow = *want;

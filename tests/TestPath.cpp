@@ -336,6 +336,28 @@ RM_TEST(Path_StepReverseSpeedAndStartFraction) {
     CHECK(Near(mid.distance, 20) && mid.atPoint == 2);
 }
 
+RM_TEST(Path_FollowerPoseAtIsPureAndFacesTheWayItMoves) {
+    const Path path = Straight({Point({0, 0, 0}), Point({10, 0, 0})});
+    const PathLine line = BakePath(path, false);
+    PathFrame frame;  // 道の物: (1, 2, 3) にあり、X に 2 倍
+    frame.origin = {1, 2, 3};
+    frame.x = {2, 0, 0};
+    PathFollower f = Follower(4, PathEnd::Loop);
+    f.offset = {1, 1, 0};  // 道の物の軸の向き (大きさは掛けない)
+    const FollowerPlacement p = FollowerPoseAt(f, line, frame, false, 2.5f);
+    CHECK(Near(p.position, {1 + 5 + 1, 3, 3}) && p.face && Near(*p.face, {1, 0, 0}) && Near(p.up, {0, 1, 0}));
+    CHECK(!f.faced && !f.started);  // 読むだけ
+    f.speed = -4;  // 逆に進む: 向きも逆
+    CHECK(Near(*FollowerPoseAt(f, line, frame, false, 2.5f).face, {-1, 0, 0}));
+    f.facing = PathFacing::Keep;
+    CHECK(!FollowerPoseAt(f, line, frame, false, 2.5f).face);
+    // Play の置き方 (PlaceOnPath) は、曲がる速さ 0 なら同じ所・同じ向き。
+    f.facing = PathFacing::Forward;
+    f.distance = 2.5f;
+    const FollowerPlacement q = PlaceOnPath(f, line, frame, false, 0.1f);
+    CHECK(Near(q.position, {7, 3, 3}) && q.face && Near(*q.face, {-1, 0, 0}) && f.faced);
+}
+
 // --- シーンの中で (システム「道」・つなぎ) --------------------------------------------------------
 
 RM_TEST(Path_3DFollowerMovesWithThePathObjectFacesForwardAndGetsEvents) {
