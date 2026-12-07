@@ -4,6 +4,7 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
 
@@ -31,6 +32,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kCollider2D);
     static const ComponentInfo kCharacter{.type = &reflect::TypeOf<Character>, .folder = "物理"};
     registry.Contribute(kComponentPoint, kCharacter);
+    // 関節: 1 つの物に何個でも (docs/PHYSICS_JOINTS.md)。
+    static const ComponentInfo kJoint{.type = &reflect::TypeOf<Joint>, .multiple = true, .folder = "物理"};
+    registry.Contribute(kComponentPoint, kJoint);
     // シーンの 重力 (シーンごとに自分の)。
     static const game_production::SceneSettingInfo kSettings{.type = &reflect::TypeOf<PhysicsSettings>};
     registry.Contribute(game_production::kSceneSettingPoint, kSettings);
