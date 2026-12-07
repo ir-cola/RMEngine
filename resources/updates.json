@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.110",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "ゲーム制作: 物の Tween を足しました。スクリプトの rm::Tween::MoveTo / RotateBy / ScaleTo / FadeTo などで、3D と 2D の物を時間をかけて動かす・回す・大きくする・色を変えられます (待つ・繰り返す・往復・終わると OnEvent に TweenDone)",
+          "en": "Game production: added object tweens. Script calls such as rm::Tween::MoveTo / RotateBy / ScaleTo / FadeTo move, turn, scale or recolour 3D and 2D objects over time (delay, repeat, ping-pong, and TweenDone in OnEvent when finished)"
+        },
+        {
+          "ja": "ゲーム制作: 部品「動き (Tween)」を足しました。スクリプトを書かずに、浮き沈み・回り続ける・往復を欄で決められます。剛体は動かしている間だけキネマティックになり、上に乗った物も運びます",
+          "en": "Game production: added the Motion (Tween) component. Set up bobbing, spinning or back-and-forth movement without scripts. Rigid bodies turn kinematic only while moved and carry what rides on them"
+        },
+        {
+          "ja": "3D: メッシュの部品に「色」を足しました。モデルとマテリアルの色に掛け、透明度を下げると透けて、0 で消えます",
+          "en": "3D: the Mesh component has a new Color field. It multiplies the model and material colours; lower alpha makes it see-through and 0 hides it"
+        },
+        {
+          "ja": "見本のテンプレート「物の Tween の見本 (3D)」を足しました",
+          "en": "Added the sample template \"Object Tween sample (3D)\""
+        }
+      ]
+    },
+    {
       "version": "0.0.109",
       "date": "2026-12-07",
       "items": [

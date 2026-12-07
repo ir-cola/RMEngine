@@ -69,7 +69,9 @@ void MeshPrint(const game_production::Scene& scene, const game_x_navigation::Wor
         if (skip.contains(e.data.id)) continue;  // (焼かない物: 動く者の体など)
         const Component* c = e.FindComponent(type);
         if (!c || !c->Known()) continue;
-        game_x_navigation::HashComponent(h, e, *c, worlds);
+        // (色は形に関わらない: Tween で透明にしても焼き直しは要らない)
+        static constexpr std::string_view kNotShape[] = {"color"};
+        game_x_navigation::HashComponent(h, e, *c, worlds, kNotShape);
         const auto* m = static_cast<const MeshRenderer*>(c->value.Get());
         if (m->shape != game_x_3d::MeshShape::Model || m->model.Empty() || !assets || !assets->file) continue;
         // モデルのファイルが変わった (上書きした) ときも古い。

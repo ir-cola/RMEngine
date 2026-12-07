@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <sstream>
 #include <cwctype>
@@ -177,6 +178,40 @@ std::string ScriptHeadersFingerprint(const fs::path& project) {
         mix(ReadText(file));
     }
     return std::format("{:016x}", h);
+}
+
+void QuotedIncludes(std::string_view source, std::vector<std::string>& out) {
+    size_t at = 0;
+    while (at < source.size()) {
+        size_t end = source.find('\n', at);
+        if (end == std::string_view::npos) end = source.size();
+        std::string_view line = source.substr(at, end - at);
+        at = end + 1;
+        size_t i = line.find_first_not_of(" \t");
+        if (i == std::string_view::npos || line[i] != '#') continue;
+        i = line.find_first_not_of(" \t", i + 1);
+        if (i == std::string_view::npos || line.substr(i, 7) != "include") continue;
+        const size_t open = line.find('"', i + 7);
+        if (open == std::string_view::npos || line.find_first_not_of(" \t", i + 7) != open) continue;  // (<std> は見ない)
+        const size_t close = line.find('"', open + 1);
+        if (close == std::string_view::npos) continue;
+        std::string_view name = line.substr(open + 1, close - open - 1);
+        if (const size_t slash = name.find_last_of("/\\"); slash != std::string_view::npos) name.remove_prefix(slash + 1);
+        if (!name.empty() && std::find(out.begin(), out.end(), name) == out.end()) out.emplace_back(name);
+    }
+}
+
+std::vector<std::string> ScriptIncludes(const fs::path& project) {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(ScriptsFolder(project), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || !IsScriptFile(it->path())) continue;
+        std::ifstream in(it->path(), std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        QuotedIncludes(text, out);
+    }
+    return out;
 }
 
 bool IsInsideFolder(const fs::path& path, const fs::path& folder) {

@@ -26,7 +26,8 @@ $templates = @(
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
-    @('rm_engine', 'easy_controls_x_3d', 'easy_3d')
+    @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
+    @('rm_engine', 'tween_x_3d', 'tween_3d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -74,7 +75,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -164,6 +165,21 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。テンプレートのスクリプト (簡易移動・簡易カメラ) を Scripts.dll なしで走らせ、TPS のカメラが追い、プレイヤーが地面に立ちました'
+    }
+    # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
+    # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。
+    if ($t[2] -eq 'tween_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'Tween: 「.+」の.+の Tween が終わりました') { $lacks += 'Tween が終わっていません' }
+        if ($gameLog -notmatch 'Tween: 「動く床」の剛体を、Tween で動かす間だけキネマティックにします') { $lacks += '動く床がキネマティックになっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。部品「動き」が Play で始まって終わり (TweenDone)、動く床が動かす間だけキネマティックになりました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

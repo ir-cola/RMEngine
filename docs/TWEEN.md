@@ -21,11 +21,19 @@ plugins/rm_engine/tween/             Tween の核 (ゲーム制作の上)
   runtime/TweenWorld.h/.cpp          エンティティ × つまみ (位置・回転・大きさ・色) ごとの今の Tween。システム「Tween」が毎フレーム進める
   runtime/Motion.h                   部品「動き (Tween)」(RM_STRUCT)
   runtime/sdk/RMTween.h              スクリプトの rm::Tween:: (部分 tween、版 1)
-  runtime/TweenTarget.h              口: 「つまみ」を読む・書く物 (下のつなぎが差し出す)
-plugins/rm_engine/tween_x_3d/        つなぎ Tween × 3D: Transform (3D) の位置・回転・大きさ、MeshDraw::color (色・透明度)
+  runtime/TweenTarget.h              口: 「つまみ」を読む・書く物 (rm_engine.tween.target) と、位置・回転を動かす間を知らせる先
+                                     (rm_engine.tween.mover: allow / begin / end)。下のつなぎが差し出す
+  runtime/ScriptTween.h/.cpp         スクリプトの部分 rm_engine.tween.tween (版 1) の表
+plugins/rm_engine/tween_x_3d/        つなぎ Tween × 3D: Transform (3D) の位置・回転・大きさ、メッシュの「色」(MeshRenderer::color。色・透明度)
+  templates/tween_3d/                見本のテンプレート「物の Tween の見本 (3D)」(スクリプトなし。check_export が書き出して動かす)
 plugins/rm_engine/tween_x_2d/        つなぎ Tween × 2D: Transform 2D、スプライトの色
-plugins/rm_engine/tween_x_physics/   つなぎ Tween × 物理: Tween の間だけ剛体をキネマティックに (終わったら戻す)
+plugins/rm_engine/tween_x_physics/   つなぎ Tween × 物理: Tween の間だけ剛体をキネマティックに (終わったら戻す)。キャラクターは断る
 ```
+
+- **書き出し**: 部品を使わずスクリプトだけで `rm::Tween` を使うゲームにも Tween が入るように、ゲーム制作に口
+  `rm_engine.game_production.script_header` (ScriptHeaderInfo: そのプラグインの SDK のヘッダーの名前) を足した。書き出すときに
+  Assets/Scripts のファイルの `#include "…"` を読み、そのヘッダーを出すプラグインを入れる (Tween は `RMTween.h`)。
+  ほかの SDK (RMPhysics.h など) はまだこの口を使っていない (部品から入るので今は困らない)
 
 - **核はどの空間も知らない**。Tween が動かす値は「つまみ」(位置 Vec3・回転・大きさ・色 Color) で、読む・書くのは口 `TweenTarget` に寄せられたつなぎ。
   3D と 2D の両方を持つ物は無い (同じエンティティに Transform と Transform 2D は付かない) ので、答えたつなぎが 1 つ使われる
@@ -75,16 +83,27 @@ bool moving = rm::Tween::Playing(door);
 
 ## 6. 段階
 
-1. `base/Ease.h` に曲線を移す (UI のテストが同じに通る) + TweenMath (純粋とテスト)
-2. tween の核: TweenWorld・システム・口 TweenTarget・RMTween.h・TweenDone
-3. つなぎ × 3D と × 2D (位置・回転・大きさ・色)。書き出したゲームでも動く (check_export に見本を 1 つ)
-4. 部品「動き (Tween)」(インスペクター・Undo は RM_STRUCT から)
-5. つなぎ × 物理 (キネマティック)
-6. HOW_TO_TRY・updates・ヘルプ (プラグインの help/)
+1. ✓ `base/Ease.h` に曲線を移す (UI のテストが同じに通る) + TweenMath (純粋とテスト)
+2. ✓ tween の核: TweenWorld・システム・口 TweenTarget・RMTween.h・TweenDone
+3. ✓ つなぎ × 3D と × 2D (位置・回転・大きさ・色)。書き出したゲームでも動く (check_export に見本 tween_3d)
+4. ✓ 部品「動き (Tween)」(インスペクター・Undo は RM_STRUCT から)
+5. ✓ つなぎ × 物理 (キネマティック)
+6. ✓ HOW_TO_TRY (7-60)・ヘルプ (tween/help・tween_x_physics/help)。updates は版を上げるときに
+
+テストは tests/TestTween.cpp (計算・3D の物が着いて TweenDone・スクリプトの表・部品「動き」・2D・剛体のキネマティックと運ぶ・
+書き出しのヘッダーの読み取り)。本物のスクリプトのコンパイラーで RMTween.h を通すのは TestScriptBuild の Waiter。
 
 ## 7. 気をつけること
 
-- 3D の透明度: `MeshDraw::color` のアルファは、マテリアルが不透明だと効かないかもしれない (透ける材質だけ混ぜる)。
-  段階 3 で確かめ、効かなければ「透明度の Tween の間は透ける描き方にする」か、その旨を説明に書く (決めること)
-- 2D と 3D で同じ名前の関数を 1 つにするので、2D の物に 3D の値を渡したときの扱い (z は捨てる) を説明に書く
+- **3D の透明度 (確かめた・決めた 2026-12-07)**: 描くとき (Renderer3D) は `MeshDraw::color` のアルファが 1 より小さいと、
+  マテリアルが不透明でも「透ける物」として後ろから順に混ぜて描く (シェーダーも不透明・切り抜きの材質で color.a をそのまま出す)。
+  だから**効く**。ただし色はこれまで描く側の決まった値 (形は灰色・モデルは白) で、物ごとに変えられなかったので、
+  メッシュに欄「色」(`MeshRenderer::color`、既定 白) を足し、描く色に掛ける (`Tinted`。書き出したゲーム・ゲームビュー・
+  シーンビューで同じ)。決まり:
+  - 1: これまでと同じ (不透明の材質は不透明で描く)
+  - 0 と 1 の間: 透けて描く。**影は落とす** (影の深さは不透明として描く。半分の影にはしない)。周りの暗さ (AO) には入らない
+  - 0: **描かない** (影も落とさない)。FadeTo(0) で消えた物の影だけ残らないように
+  - ナビメッシュの指紋には色を入れない (色を変えても焼き直しは要らない)
+- 2D と 3D で同じ名前の関数を 1 つにするので、2D の物に 3D の値を渡したときの扱い (z は捨てる。回転は z だけ) を
+  RMTween.h・ヘルプに書いた
 - ROADMAP 6 (道に沿って動く) はこの TweenMath (曲線・往復) を使う

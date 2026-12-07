@@ -114,6 +114,7 @@
     <ClCompile Include="TestAudioGame.cpp" />
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
+    <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />
     <ClCompile Include="TestDownload.cpp" />
     <ClCompile Include="TestHelp.cpp" />
@@ -448,6 +449,21 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\OwnScript.cpp" />
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_3d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)easy_controls_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\ScriptTween.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween_x_2d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween_x_physics\</ObjectFileName>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

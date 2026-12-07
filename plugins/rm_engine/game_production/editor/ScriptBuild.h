@@ -18,6 +18,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::game_production {
@@ -75,6 +76,12 @@ long long ScriptSourcesTime(const std::filesystem::path& project);
 // Assets/Scripts の下のヘッダー (.h / .hpp / .inl) の、場所と中身から作る指紋 (16 桁の 16 進)。
 // 1 文字でも変わる・足す・消す・名前を変えると変わる。.cpp は入らない。ヘッダーが無ければ空。
 std::string ScriptHeadersFingerprint(const std::filesystem::path& project);
+// スクリプトのソースが "..." で include するファイルの名前 (場所を除いた名前: "RMTween.h")。行の先頭の #include だけ
+// (コメントの中の例は見ない)。それぞれ 1 回、見つけた順に `out` に足す (純粋: テストする)。
+void QuotedIncludes(std::string_view source, std::vector<std::string>& out);
+// Assets/Scripts の下の全部のスクリプトの QuotedIncludes (書き出しが SDK のヘッダーからプラグインを決める:
+// Scripts.h の kScriptHeaderPoint)。
+std::vector<std::string> ScriptIncludes(const std::filesystem::path& project);
 // `path` が `folder` の中 (`folder` そのものも) にあるか。大文字小文字と / \ の違いは見ない (純粋: テストする)。
 bool IsInsideFolder(const std::filesystem::path& path, const std::filesystem::path& folder);
 

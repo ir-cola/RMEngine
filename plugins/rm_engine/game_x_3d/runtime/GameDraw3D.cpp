@@ -103,6 +103,7 @@ public:
             if (lc && lc->Known()) lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
+            if (!MeshShown(*mr)) continue;  // 色の透明度 0: 描かない (影も)
             const bool shadow = mr->castShadows;
             constexpr Color kPlain = kPlainShapeColor;  // 箱 (モデルが無い) と単純な形 (エディターのゲームビューと同じ)
             // マテリアルの欄 (MeshRenderer::materials): 形は 0 番、モデルは i 番が自身の i 番の代わり。
@@ -111,19 +112,19 @@ public:
             if (const auto shape = ShapeOf(mr->shape)) {
                 if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape)) {
                     const auto mats = MeshMaterials(true, {}, slots_, Store());
-                    meshes_.push_back({g, w, mats.empty() ? kPlain : Color{1, 1, 1, 1}, shadow, mats});
+                    meshes_.push_back({g, w, Tinted(mats.empty() ? kPlain : Color{1, 1, 1, 1}, mr->color), shadow, mats});
                     owners_.push_back({e.data.id, nullptr});
                     drawnWith_[e.data.id] = g;
                 }
                 continue;
             }
             if (const Model* model = ModelOf(f, mr->model)) {
-                meshes_.push_back({model->gpu.get(), w, Color{1, 1, 1, 1}, shadow, MeshMaterials(false, model->materials, slots_, Store())});
+                meshes_.push_back({model->gpu.get(), w, mr->color, shadow, MeshMaterials(false, model->materials, slots_, Store())});
                 owners_.push_back({e.data.id, model->skinned.skin ? &model->skinned : nullptr});
                 drawnWith_[e.data.id] = model->gpu.get();
                 continue;
             }
-            boxes_.push_back({w, kPlain, shadow});
+            boxes_.push_back({w, Tinted(kPlain, mr->color), shadow});
         }
         // (kMaxLights より多いとき: レンダラーの MakeLights が選ぶ - 影を付ける太陽は順番で切られない。)
         if (!eye) {

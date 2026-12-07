@@ -660,6 +660,13 @@ public:
             for (const PluginId& id : builtin) add(id);
         }
         for (const PluginId& id : settingPlugins) add(id);
+        // ... スクリプトが include する SDK のヘッダーのプラグイン (部品を使わずスクリプトだけで使うもの: rm::Tween)。
+        {
+            const std::vector<std::string> includes = ScriptIncludes(host_.GetProject().Root());
+            for (const auto& h : host_.Registry().Contributions<ScriptHeaderInfo>(kScriptHeaderPoint)) {
+                if (std::find(includes.begin(), includes.end(), h.item->header) != includes.end()) add(h.plugin);
+            }
+        }
         // ... ゲームが使うアセットが必要とするプラグインも (音: スクリプトが鳴らす音で、どのシーンにも 音源 がないもの)。
         const std::vector<ExportAsset> assets = CollectAssets(in);
         // ... ゲームが置くかもしれない Prefab すべての部品 (どのシーンにも置かれていない Prefab を

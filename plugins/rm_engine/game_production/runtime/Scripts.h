@@ -240,6 +240,14 @@ const void* FindScriptApiPart(std::span<const ScriptApiPart> parts, const char* 
 // プラグインが渡したもの (RuntimeRegistry: エディターの PluginRegistry、またはゲームのもの)。
 std::vector<ScriptApiPart> ScriptApiParts(const RuntimeRegistry& registry);
 
+// RuntimeRegistry の口: 項目は ScriptHeaderInfo (static)。部品を使わずスクリプトからだけ使える機能 (rm::Tween) の
+// SDK のヘッダーの名前。書き出しは、プロジェクトのスクリプト (Assets/Scripts) がそれを include していると、差し出した
+// プラグインもゲームに入れる (部品が 1 つも無くても、書き出したゲームで動く)。
+inline constexpr char kScriptHeaderPoint[] = "rm_engine.game_production.script_header";
+struct ScriptHeaderInfo {
+    const char* header = "";  // "RMTween.h"
+};
+
 // --- プラグインのテンプレートのスクリプト (scripts/) ------------------------------------------------
 // プラグインの scripts/ にある .h / .cpp は、エンジン (とゲームの exe) に一緒にコンパイルされる
 // (src/RM.ScriptTemplates.targets が rmgen --builtin を走らせる)。Visual Studio もプロジェクトのビルドも
