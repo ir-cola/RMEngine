@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.108",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "シーンビュー: IK のあるキャラクターを選ぶと鎖と目標が、揺れる骨のあるキャラクターを選ぶと揺れる鎖と当たりの球が線で出るようにしました (今の姿勢について行きます)",
+          "en": "Scene view: selecting a character with IK now shows its chains and targets, and one with spring bones shows the spring chains and collider spheres, as lines that follow the current pose"
+        }
+      ]
+    },
+    {
       "version": "0.0.107",
       "date": "2026-12-07",
       "items": [

@@ -137,6 +137,35 @@ RM_TEST(GameAnim_PreviewClock) {
     CHECK(Near(StartTime(-1, 1, false), 1) && Near(StartTime(-1, 1, true), 0) && Near(StartTime(1, 1, false), 0));
 }
 
+// シーンビューの骨の線 (PoseLines.h) が使う、骨のワールドの場所: 休みの姿勢・スキンの行列で動かした姿勢・
+// エンティティの場所 (2026-12-07。ROADMAP 作る順 1)。
+RM_TEST(GameAnim_PosedBoneWorlds) {
+    auto moved = [](float x, float y, float z) {
+        space3d::Mat4 m;
+        m.m[3][0] = x;
+        m.m[3][1] = y;
+        m.m[3][2] = z;
+        return m;
+    };
+    auto at = [](const space3d::Mat4& m) { return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; };
+    auto same = [](Vec3 a, Vec3 b) { return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z); };
+    space3d::SkinData skin;
+    skin.skeleton.bones = {{"root", -1, {}}, {"tip", 0, {}}};
+    skin.inverseBind = {space3d::Mat4{}, moved(0, -1, 0)};  // 先の骨はバインドで (0, 1, 0)
+    const space3d::Mat4 world = moved(5, 0, 0);
+    std::vector<space3d::Mat4> out;
+    game_x_3d::PosedBoneWorlds(skin, {}, world, out);  // 誰も答えない: 休みの姿勢
+    CHECK(out.size() == 2);
+    CHECK(same(at(out[0]), {5, 0, 0}));
+    CHECK(same(at(out[1]), {5, 1, 0}));
+    const std::vector<space3d::BoneMatrix> skinning{space3d::ToBoneMatrix({}), space3d::ToBoneMatrix(moved(0, 0, 2))};
+    game_x_3d::PosedBoneWorlds(skin, skinning, world, out);  // 先の骨を前へ 2
+    CHECK(same(at(out[0]), {5, 0, 0}));
+    CHECK(same(at(out[1]), {5, 1, 2}));
+    game_x_3d::PosedBoneWorlds(skin, std::span(skinning).first(1), world, out);  // 数が合わない: 休みの姿勢
+    CHECK(same(at(out[1]), {5, 1, 0}));
+}
+
 RM_TEST(GameAnim_PoseStampChangesOnlyWithThePose) {
     g_next = 0;
     PoseStamp s;

@@ -1,5 +1,7 @@
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 
+#include "rm_engine/space3d/runtime/View.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -59,6 +61,25 @@ bool ApplyPoses(std::span<const std::unique_ptr<MeshPoser>> posers, const MeshPo
     bool animating = false;
     for (const auto& p : posers) animating = animating || p->Animating();
     return animating;
+}
+
+void PosedBoneWorlds(const space3d::SkinData& skin, std::span<const space3d::BoneMatrix> skinMatrices, const space3d::Mat4& world,
+                     std::vector<space3d::Mat4>& out) {
+    const size_t n = skin.skeleton.bones.size();
+    out.assign(n, world);
+    const bool posed = skinMatrices.size() == n;
+    for (size_t i = 0; i < n && i < skin.inverseBind.size(); ++i) {
+        const auto bind = space3d::Inverse(skin.inverseBind[i]);  // バインドしたときの骨 -> モデルの空間
+        if (!bind) continue;
+        space3d::Mat4 skinning;  // (単位行列: 休みの姿勢)
+        if (posed) {
+            const space3d::BoneMatrix& b = skinMatrices[i];
+            for (int row = 0; row < 3; ++row) {
+                for (int col = 0; col < 4; ++col) skinning.m[col][row] = b.row[row][col];  // (ToBoneMatrix の逆)
+            }
+        }
+        out[i] = world * skinning * *bind;
+    }
 }
 
 }  // namespace rm::game_x_3d
