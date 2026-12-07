@@ -25,7 +25,9 @@ $templates = @(
     @('rm_engine', 'physics', 'physics_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
-    @('rm_engine', 'game_x_terrain', 'terrain_3d')
+    @('rm_engine', 'game_x_terrain', 'terrain_3d'),
+    @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
+    @('rm_engine', 'tween_x_3d', 'tween_3d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -73,7 +75,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -145,6 +147,39 @@ foreach ($t in $templates) {
             continue
         }
         $sound = "。焼いた地形 (塗り分けた 3 つの層と草木の木・草) を読んで描き、物理の当たり (区画 16 個 + 木の幹 $([int]$statics.Groups[1].Value - 16) 区画) の上にキャラクターが立ち、足元の層は「土」でした。地形のナビメッシュの上で敵がキャラクターまでの道を見つけました"
+    }
+    # 簡易操作の見本: テンプレートのスクリプト (簡易移動・簡易カメラ) はプラグインに一緒にコンパイルしたもの - Scripts.dll は
+    # 無く (Visual Studio のビルドが要らない)、ゲームがそれを読んで走らせた: カメラが TPS でプレイヤーを追い、プレイヤーが
+    # 物理のキャラクターで地面に立った (game.log)。
+    if ($t[2] -eq 'easy_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '簡易カメラ: TPS で「プレイヤー」を追います') { $lacks += '簡易カメラが動いていません' }
+        if ($gameLog -notmatch '簡易移動: 「プレイヤー」が地面に立ちました') { $lacks += '簡易移動のプレイヤーが地面に立っていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (簡易移動・簡易カメラ) を Scripts.dll なしで走らせ、TPS のカメラが追い、プレイヤーが地面に立ちました'
+    }
+    # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
+    # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。
+    if ($t[2] -eq 'tween_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'Tween: 「.+」の.+の Tween が終わりました') { $lacks += 'Tween が終わっていません' }
+        if ($gameLog -notmatch 'Tween: 「動く床」の剛体を、Tween で動かす間だけキネマティックにします') { $lacks += '動く床がキネマティックになっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。部品「動き」が Play で始まって終わり (TweenDone)、動く床が動かす間だけキネマティックになりました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
@@ -358,7 +393,11 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
-        Write-Host "NG  game_anim: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        # (エディターのログは次の書き出しが上書きする: ここで写しておく)
+        $kept = Join-Path $dir 'editor_export.log'
+        Copy-Item $log $kept -ErrorAction SilentlyContinue
+        Write-Host "NG  game_anim: 書き出せませんでした (終了コード $($p.ExitCode))。$kept を見てください"
+        Get-Content $kept -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
         $failed++
     } else {
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180

@@ -1,0 +1,153 @@
+// RMEasy.h - 簡易操作の計算 (プラグイン 簡易操作 が提供する)。速くなる・止まる・ジャンプ (コヨーテタイム・
+// 先行入力・空中ジャンプ)・高さからジャンプの速さ・カメラの向き・なめらかに追う。
+//
+// 簡易移動・簡易カメラ (3D。あとで 2D も) がこれを使う: 同じ式は 1 か所 (docs/NEXT_DESIGN.md 6-d の 4)。
+// 自分のスクリプトからも使える (RM.h の後に):
+//
+//   #include "RM.h"
+//   #include "RMEasy.h"
+//   rm::Vec2 v = rm::easy::Accelerate(v, target, 7.0f, 0.1f, 0.08f, 1.0f, dt);
+//   float up = rm::easy::JumpSpeed(1.2f, 9.81f);   // 1.2 m 跳ぶ速さ
+//
+// 角度は度。3D の向きはエンジンと同じ (左手系・+Z が前・Y が上。ヨーは Y のまわり、ピッチは + で下を向く)。
+// どの関数も純粋 (エンジンを呼ばない)。角度と長さの道具は RMMath.h のもの (rm::Math::DeltaAngle ...) を使う。
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string_view>
+
+namespace rm::easy {
+
+// --- 水平の速さ ---------------------------------------------------------------------------------------
+// 水平の速さを `target` へ (簡易移動。3D: x = X、y = Z)。topSpeed: 一番速い速さ (m/s)。accelTime: 0 から
+// topSpeed まで、decelTime: topSpeed から 0 までにかける秒 (0: すぐ)。目標の方が遅い (止まる・遅くなる) と
+// decelTime の割合、速くなる・向きを変えると accelTime の割合。control: その割合に掛ける (空中で動かせる割合。
+// 0: 変わらない)。
+inline Vec2 Accelerate(Vec2 velocity, Vec2 target, float topSpeed, float accelTime, float decelTime, float control, float dt) {
+    if (!(dt > 0) || !(control > 0)) return velocity;
+    const float share = std::min(control, 1.0f);
+    const float time = Length(target) < Length(velocity) ? decelTime : accelTime;
+    if (!(time > 0)) return MoveTowards(velocity, target, Length(target - velocity) * share);
+    const float rate = std::max(topSpeed, 0.01f) / time;  // m/s²
+    return MoveTowards(velocity, target, rate * share * dt);
+}
+
+// 高さ `height` (m) まで跳ぶのに要る上向きの速さ (m/s)。gravity: 重力の大きさ (m/s²。向きは問わない)。
+inline float JumpSpeed(float height, float gravity) {
+    const float g = std::fabs(gravity);
+    return height > 0 && g > 0 ? std::sqrt(2.0f * g * height) : 0.0f;
+}
+
+// --- ジャンプ (コヨーテタイム・先行入力・空中ジャンプ) ----------------------------------------------------
+struct JumpRules {
+    float coyoteTime = 0.1f;  // 地面を離れてからも、地面のジャンプができる秒
+    float bufferTime = 0.1f;  // 着く前に押したジャンプを覚えておく秒
+    int airJumps = 0;         // 空中で跳べる回数 (1: 2 段ジャンプ)
+    float groundLock = 0.1f;  // 跳んだ直後、物理がまだ「地面にいる」と言っても数えない秒 (2 回跳ばない)
+};
+struct JumpState {
+    float sinceGround = 1e9f;  // 最後に地面にいてからの秒
+    float sincePress = 1e9f;   // 最後にジャンプを押してからの秒 (使ったら大きく戻す)
+    int airJumpsUsed = 0;
+    float lock = 0;            // 残りの groundLock
+};
+enum class JumpKind { None, Ground, Air };
+// 1 フレーム進める。grounded: 物理のキャラクターが地面にいる。pressed: このフレームにジャンプを押した。
+// 跳ぶならその種類 (Ground: 地面・コヨーテタイム・先行入力。Air: 空中ジャンプを 1 回使った)。
+inline JumpKind StepJump(JumpState& s, const JumpRules& r, bool grounded, bool pressed, float dt) {
+    dt = std::max(dt, 0.0f);
+    if (s.lock > 0) {
+        s.lock -= dt;
+        grounded = false;
+    }
+    if (grounded) {
+        s.sinceGround = 0;
+        s.airJumpsUsed = 0;
+    } else {
+        s.sinceGround += dt;
+    }
+    s.sincePress = pressed ? 0.0f : s.sincePress + dt;
+    auto jumped = [&](JumpKind k) {
+        s.sincePress = 1e9f;
+        s.sinceGround = 1e9f;
+        s.lock = r.groundLock;
+        return k;
+    };
+    if (s.sincePress <= std::max(r.bufferTime, 0.0f) && s.sinceGround <= std::max(r.coyoteTime, 0.0f)) return jumped(JumpKind::Ground);
+    if (pressed && s.airJumpsUsed < r.airJumps) {
+        ++s.airJumpsUsed;
+        return jumped(JumpKind::Air);
+    }
+    return JumpKind::None;
+}
+
+// --- 3D の向き (左手系・+Z が前) -------------------------------------------------------------------
+// 水平の向き (x, z) のヨー (度。+Z が 0、+X が 90)。
+inline float YawOf(float x, float z) { return std::atan2(x, z) * Math::Rad2Deg; }
+// 入力 (inX: 右 +、inY: 前 +) を、ヨー `yaw` のカメラから見た水平の向き (x = X、y = Z) に。長さは 1 まで
+// (斜めに倒したスティックや W + D が速くならない)。
+inline Vec2 CameraRelative(float inX, float inY, float yaw) {
+    const float y = yaw * Math::Deg2Rad, s = std::sin(y), c = std::cos(y);
+    // 右 = (cos, -sin)、前 = (sin, cos)
+    return ClampLength(Vec2{inX * c + inY * s, -inX * s + inY * c}, 1.0f);
+}
+// ヨーとピッチ (度。ピッチ + で下を向く) で見る向き (長さ 1)。Transform の回転 (pitch, yaw, 0) の +Z。
+inline Vec3 Forward(float yaw, float pitch) {
+    const float y = yaw * Math::Deg2Rad, p = pitch * Math::Deg2Rad;
+    return {std::cos(p) * std::sin(y), -std::sin(p), std::cos(p) * std::cos(y)};
+}
+// 上下の角度を範囲に (lookUp: 見上げられる角度、lookDown: 見下ろせる角度。どちらも 0..89)。
+inline float ClampPitch(float pitch, float lookUp, float lookDown) {
+    return Math::Clamp(pitch, -Math::Clamp(lookUp, 0.0f, 89.0f), Math::Clamp(lookDown, 0.0f, 89.0f));
+}
+
+// --- 一人称のカメラと体の約束 (簡易カメラ → 簡易移動) ------------------------------------------------------
+// FPS のカメラは毎フレーム、追う物 (体) へイベント kFirstPersonEvent を送る (number = カメラのヨー、度)。体の側は
+// OnEvent で HearFirstPerson に渡し、次の Tick で TakeFirstPerson が「カメラと同じ向きを向く」かを答える。
+// 型の名前を見ない約束なので、「自分のスクリプトにする」で写して名前を変えたカメラ (MyEasyCamera) や、自分で
+// 書いたカメラでも、このイベントを送れば体が向きを合わせる:
+//   rm::Events::SendTo(body, rm::easy::kFirstPersonEvent, yaw);
+inline constexpr char kFirstPersonEvent[] = "rm.easy.FirstPerson";
+struct FirstPersonLink {
+    bool heard = false;   // 前の Tick から聞いた
+    float yaw = 0;        // そのときのカメラのヨー (度)
+    uint64_t camera = 0;  // 送ったカメラのエンティティ
+};
+// OnEvent で: 約束のイベントなら覚える (ほかのイベントは何もしない)。
+inline void HearFirstPerson(FirstPersonLink& link, std::string_view event, double yaw, uint64_t sender) {
+    if (event != kFirstPersonEvent) return;
+    link.heard = true;
+    link.yaw = static_cast<float>(yaw);
+    link.camera = sender;
+}
+// Tick で: 前の Tick から一人称のカメラが送ってきたなら true とそのヨー (1 回だけ答える)。activeCamera: 今ゲームが
+// 映しているカメラ (0: 分からない - 誰が送っても向く)。映していない FPS のカメラには向かない。
+inline bool TakeFirstPerson(FirstPersonLink& link, uint64_t activeCamera, float* yaw) {
+    const bool face = link.heard && (activeCamera == 0 || link.camera == activeCamera);
+    if (face && yaw) *yaw = link.yaw;
+    link.heard = false;
+    return face;
+}
+
+// --- 視点となめらかに追う -------------------------------------------------------------------------------
+// 視点を回す量 (度): マウス (前のフレームから動いた量) × 感度 + スティック (-1..1) × 回る速さ (度/秒) × dt。
+inline float LookDelta(float mouse, float stick, float sensitivity, float stickSpeed, float dt) {
+    return mouse * sensitivity + stick * stickSpeed * std::max(dt, 0.0f);
+}
+// 1 フレームに近づく割合 (0..1)。time: 残りが 1/e になるまでの秒 (0: すぐ = 1)。フレームの長さが変わっても
+// 同じ速さで追う。
+inline float SmoothFactor(float dt, float time) {
+    if (!(time > 0)) return 1.0f;
+    if (!(dt > 0)) return 0.0f;
+    return 1.0f - std::exp(-dt / time);
+}
+// TPS のカメラを壁の手前へ: 追う点から球を投げて `hitDistance` で当たった (hit) なら、そこまで (少なくとも
+// minDistance)。当たらなければ `distance` のまま。
+inline float PullIn(float distance, bool hit, float hitDistance, float minDistance) {
+    if (!hit) return distance;
+    return Math::Clamp(hitDistance, std::min(minDistance, distance), distance);
+}
+
+}  // namespace rm::easy

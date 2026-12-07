@@ -105,7 +105,16 @@ std::string EmitAll(const std::vector<Header>& all);
 // フィールドの型だけ。スクリプトの DLL の生成 .cpp 1 つ: スクリプトの表 (RmAbi.h) と
 // RmModuleInit。
 void ValidateScripts(const std::vector<Header>& headers, std::vector<Diagnostic>& diags);
-std::string EmitScripts(const std::vector<Header>& all);
+// プラグインに一緒にコンパイルするテンプレートのスクリプト (rmgen --scripts --builtin <作者>/<名前>:
+// プラグインの scripts/)。DLL の RmModuleInit の代わりに C の関数 rm_builtin_scripts__<作者>__<名前>(api) を書き、
+// scripts/ の .cpp をすべて同じファイルに取り込む (1 つの翻訳単位)。SDK の名前空間 rm はマクロでこのプラグイン
+// だけの名前 (rm_tpl__<作者>__<名前>) に変える: エンジンの rm::Vec3 などと同じ名前の別の型にならないように (ODR)。
+struct BuiltinScripts {
+    std::string author, name;
+    std::vector<std::string> sources;  // root からの .cpp のパス ("/" で区切る)
+};
+std::string BuiltinScriptsFunction(const BuiltinScripts& b);  // "rm_builtin_scripts__<作者>__<名前>"
+std::string EmitScripts(const std::vector<Header>& all, const BuiltinScripts* builtin = nullptr);
 // include のパスから作る生成 .cpp のファイル名: 読みやすく、パス全体のハッシュもつけて 2 つの
 // パスがぶつからないようにする ("a/b_c/D.h" と "a/b/c/D.h" がどちらも a_b_c_D になる): "a/b/C.h" -> "a_b_C.<8 hex>.reflect.cpp"。
 // Validate は、Windows と同じく大文字小文字を無視して、すべての組をなお調べる (RM0012)。

@@ -580,13 +580,17 @@ void AddMeshTo(NavShape& out, std::span<const Vec3> local, std::span<const uint3
     }
 }
 
-void HashComponent(navigation::Hasher& h, const SceneEntity& e, const Component& c, const Worlds& worlds) {
+void HashComponent(navigation::Hasher& h, const SceneEntity& e, const Component& c, const Worlds& worlds, std::span<const std::string_view> ignore) {
     h.Int(e.data.id);
     const space3d::Mat4 m = WorldOf(worlds, e.data.id);
     for (const auto& col : m.m) {
         for (const float f : col) h.Float(f);
     }
-    h.Text(json::Write(Scene::SaveComponent(c), false));
+    json::Value saved = Scene::SaveComponent(c);
+    if (json::Value* data = saved.Find("data")) {
+        for (const std::string_view key : ignore) data->Erase(key);
+    }
+    h.Text(json::Write(saved, false));
 }
 
 uint64_t Fingerprint(const Scene& scene, const Worlds& worlds, const NavVolume& volume, const NavAgentType& type,

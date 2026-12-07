@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "tween_x_2d",
+  "displayName": "Tween × 2D",
+  "version": "0.0.1",
+  "software": ["game"],
+  "connectorFor": { "author": "rm_engine", "name": "tween" },
+  "requires": [
+    { "author": "rm_engine", "name": "tween" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "game_x_2d" },
+    { "author": "rm_engine", "name": "space2d" }
+  ]
+}

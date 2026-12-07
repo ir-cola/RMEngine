@@ -58,7 +58,15 @@ struct MeshRenderer {
     // 代わり (空の欄はモデルのまま)。無い (前のデータ): 形は灰色、モデルはファイルの材質のまま。
     RM_PROPERTY(Edit, Label="マテリアル", Tooltip="見た目 (.rmmat。アセットのパネルの右クリック →「作成」→「マテリアル」で作ります)。形は 1 つ目で塗ります。モデルは i 番目がモデルの i 番目の材質の代わりで、空の欄はモデルのままです", AssetKind=".rmmat")
     std::vector<AssetRef> materials;
+    // 2026-12-07 (物の Tween の色・透明度: docs/TWEEN.md 7)。
+    RM_PROPERTY(Edit, Label="色", Tooltip="モデルとマテリアルの色に掛けます (白でそのまま)。透明度を 1 より下げると、不透明の材質も透けて描きます。0 では描きません (影も落としません)", Min=0, Max=1)
+    Color color{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="影を落とす") bool castShadows = true;
 };
+
+// 描く色: その物の色 (マテリアルが無い形は kPlainShapeColor、ほかは白) に メッシュ の 色 を掛けたもの。ゲームビュー・
+// 書き出したゲーム・シーンビューが同じに使う (アルファ 0 は描かない: MeshShown)。
+constexpr Color Tinted(Color base, Color tint) { return {base.r * tint.r, base.g * tint.g, base.b * tint.b, base.a * tint.a}; }
+inline bool MeshShown(const MeshRenderer& m) { return m.color.a > 0; }
 
 }  // namespace rm::game_x_3d

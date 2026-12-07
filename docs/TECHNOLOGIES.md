@@ -1835,12 +1835,35 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
   ほかの札が出ているフレームは出さない (札は 1 つ)
 - **測る関数を外から渡す** — 二分探索の部分は幅の測り方 (関数) を受け取るので、DirectWrite 無しでテストできる (`tests/TestTextFit.cpp`: 1 文字 10 の幅)
 
+### テンプレートのスクリプトをエンジンに一緒にコンパイルする・カーソルを閉じ込める (2026-12-07。版 0.0.109。docs/NEXT_DESIGN.md 5・6 章)
+
+- **何のため**: 簡易移動・簡易カメラは、ふつうのスクリプトと同じ書き方 (SDK のヘッダーだけ) のファイル (`plugins/rm_engine/easy_controls_x_3d/scripts/`)。
+  でも Visual Studio の無い人も使えるように、スクリプトの DLL ではなくエンジン (とゲームキット) に一緒にコンパイルする
+- **ビルドのしかた** (`src/RM.ScriptTemplates.targets`): プラグインの `scripts/` ごとに `rmgen --scripts --builtin <作者>/<名前>` が登録の
+  ファイル `rm_builtin.cpp` を作る。そのファイルは `#define rm rm_tpl__<作者>__<名前>` で SDK の名前空間を別の名前にしてから、SDK と
+  `scripts/` の .cpp を全部 `#include` する (1 つの翻訳単位。プラグインごとに名前がぶつからない)。出すのは
+  `extern "C" rm_builtin_scripts__<作者>__<名前>(const RmApi*)` 1 つで、DLL の `rm_module` と同じ `RmModule` を返す。オブジェクトはその
+  プラグインのフォルダに置くので、ゲームキットではそのプラグインの runtime.lib に入る。型の名前は `rm_tpl__…::` を `rm::` に戻して覚える
+  (保存の名前は `rm::easy_controls::EasyMove`。自分のスクリプトからも `Get<rm::easy_controls::EasyMove>()` で名前で引ける)
+- **読み込み**: ランタイムのプラグインが口 `builtin_scripts` に関数を差し出し、`ScriptModule::SetBuiltins` が DLL と同じ検査 (`CheckModule`) を
+  してから型にする。DLL を読み直しても (ホットリロード) こちらは残る。書き出したゲームは Scripts.dll が無くても動く
+- **自分のスクリプトにする**: テンプレートの .h / .cpp を Assets/Scripts に写すとき、識別子 (英字・数字・_ の並び) を 1 つずつ見て型の名前を
+  入れ替える (正規表現を使わない: UTF-8 の日本語のコメントを壊さないため)。部品は保存の形 (JSON) で型の名前だけ変えて読み直すので、
+  値は欄の名前で引き継がれる。置き換えは 1 つの Undo
+- **カーソルを閉じ込める (Win32)**: `ClipCursor` で窓の中に閉じ込め、毎フレーム `SetCursorPos` で真ん中に戻し、その差を動いた量にする
+  (画面の端で止まらない)。隠すのは `WM_SETCURSOR` で `SetCursor(nullptr)`。窓が前でなくなった (`WM_ACTIVATE`・`WM_KILLFOCUS`)・最小化・
+  ゲームの終わりでは必ず `ClipCursor(nullptr)` で放す (放し忘れると、ほかのアプリでもマウスが動かない)。エディターの Play では、ゲームビューの
+  外・Esc・エディターが前でないときに放す
+- **球を投げる (Jolt)**: TPS のカメラが壁に埋まらないように、追う点からカメラへ `SphereShape` を `NarrowPhaseQuery::CastShape` で投げ、
+  一番近い当たり (`ClosestHitCollisionCollector`) の手前に寄る
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
 | 2026-12-07 | 雨雲を広げる幅を場所ごとに (値ノイズ・届く距離だけ 2 回に分けて測る距離) |
 | 2026-12-07 | 入らない文字を "…" で切る (二分探索・サロゲートペア)・切れた文字の全文を札で出す (Painter から Context へ知らせる) |
+| 2026-12-07 | テンプレートのスクリプトをエンジンに一緒にコンパイルする (rmgen の builtin・`#define rm` で名前を分ける・runtime.lib に入れる)・カーソルを閉じ込める (ClipCursor・SetCursorPos・WM_SETCURSOR)・Jolt の球を投げる (CastShape) |
 | 2026-12-07 | 積もった雪の格子で、マスごとに対角線を選ぶ (SV_PrimitiveID) を足した |
 | 2026-12-07 | ポップアップの下の入力をふさぐ (1 フレームで押して離すクリック・前のフレームの箱でふさぐ)・コンソールの出力を 1 行ずつ UTF-8 かコードページかで読む |
 | 2026-12-07 | MSBuild の変わった物だけのビルド (FileTracker の記録・一時フォルダーは記録されない MSB8029・ヘッダーの指紋で全部作り直す) |

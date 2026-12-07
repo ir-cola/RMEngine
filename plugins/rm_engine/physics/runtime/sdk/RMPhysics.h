@@ -20,6 +20,8 @@
 //   rm::Character::Move(self, {x, 0, z});      // 歩く速さ (m/s)。変えるまで続く (重力は別)
 //   rm::Character::Jump(self, 5.0f);           // 秒速 5 m で上へ。地面にいるとき
 //   bool onGround = rm::Character::Grounded(self);
+//   rm::Character::Launch(self, 5.0f);         // 地面にいなくても跳ぶ (空中ジャンプ)。版 2
+//   rm::Physics::SphereCast(from, dir, 0.2f, 4.0f, self, &hit);  // 球を飛ばす (自分は除く)。版 2
 //
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
@@ -33,6 +35,7 @@ namespace rm {
 namespace Physics {
 namespace detail {
 inline const RmPhysicsApi* Api() { return Part<RmPhysicsApi>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION); }
+inline const RmPhysicsApi2* Api2() { return Part<RmPhysicsApi2>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION2); }
 }  // namespace detail
 
 struct RayHit {
@@ -40,6 +43,14 @@ struct RayHit {
     Vec3 point{0, 0, 0}, normal{0, 0, 0};
     float distance = 0;
 };
+namespace detail {
+inline void ReadHit(const RmRayHit& h, RayHit* hit) {
+    hit->entity = Entity(h.entity);
+    hit->point = {h.point[0], h.point[1], h.point[2]};
+    hit->normal = {h.normal[0], h.normal[1], h.normal[2]};
+    hit->distance = h.distance;
+}
+}  // namespace detail
 
 inline bool AddForce(Entity e, Vec3 force) {
     const float f[3] = {force.x, force.y, force.z};
@@ -76,6 +87,25 @@ inline bool Raycast(Vec3 origin, Vec3 direction, float maxDistance, RayHit* hit 
     }
     return true;
 }
+// Raycast と同じ。ただし `ignore` の体 (自分のキャラクター) には当たらない。
+inline bool RaycastIgnoring(Vec3 origin, Vec3 direction, float maxDistance, Entity ignore, RayHit* hit = nullptr) {
+    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    RmRayHit h{};
+    const RmPhysicsApi2* a = detail::Api2();
+    if (!a || !a->raycastIgnoring(rm::Api()->ctx, o, d, maxDistance, ignore.id, &h)) return false;
+    if (hit) detail::ReadHit(h, hit);
+    return true;
+}
+// 半径 `radius` の球を `direction` へ動かして最初に当たるもの (トリガーと `ignore` の体は除く)。distance は球の
+// 中心が動けた距離 (始めから重なっていれば 0)。カメラを壁の手前に引くときなど。
+inline bool SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, Entity ignore = {}, RayHit* hit = nullptr) {
+    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    RmRayHit h{};
+    const RmPhysicsApi2* a = detail::Api2();
+    if (!a || !a->sphereCast(rm::Api()->ctx, o, d, radius, maxDistance, ignore.id, &h)) return false;
+    if (hit) detail::ReadHit(h, hit);
+    return true;
+}
 }  // namespace Physics
 
 namespace Character {
@@ -97,6 +127,25 @@ inline Vec3 GroundNormal(Entity e) {
     float v[3] = {0, 0, 0};
     const RmPhysicsApi* a = Physics::detail::Api();
     if (a) a->characterGroundNormal(rm::Api()->ctx, e.id, v);
+    return {v[0], v[1], v[2]};
+}
+// 上へ速さ `upSpeed` (m/s) で跳ばす。地面にいなくても (空中ジャンプ、コヨーテタイム)。
+inline bool Launch(Entity e, float upSpeed) {
+    const RmPhysicsApi2* a = Physics::detail::Api2();
+    return a && a->characterLaunch(rm::Api()->ctx, e.id, upSpeed) != 0;
+}
+// 立っている物 (動く床) の速さ。何にも立っていないときは 0, 0, 0。
+inline Vec3 GroundVelocity(Entity e) {
+    float v[3] = {0, 0, 0};
+    const RmPhysicsApi2* a = Physics::detail::Api2();
+    if (a) a->characterGroundVelocity(rm::Api()->ctx, e.id, v);
+    return {v[0], v[1], v[2]};
+}
+// そのキャラクターにかかる重力 (m/s²: シーンの 重力 × 重力の倍率)。物理が無いときは (0, -9.81, 0)。
+inline Vec3 Gravity(Entity e) {
+    float v[3] = {0, -9.81f, 0};
+    const RmPhysicsApi2* a = Physics::detail::Api2();
+    if (a) a->characterGravity(rm::Api()->ctx, e.id, v);
     return {v[0], v[1], v[2]};
 }
 }  // namespace Character

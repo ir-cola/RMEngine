@@ -68,6 +68,8 @@ public:
     void Swap(std::unique_ptr<ScriptModule> next);
 
     const ScriptModule& Module() const { return *module_; }
+    // プラグインのテンプレートのスクリプト (エンジンの中にある。型の一覧はいつも Module() にある)。
+    const std::vector<BuiltinScripts>& Builtins() const { return builtins_; }
     ScriptWorld& World() { return world_; }
     // Play が始まる (一時停止からの再開も): 前の Play からエディターで打ったものはゲームでは押されたことにしない。今
     // 押されているキー (Ctrl+P) は押された扱いではなく、押し続けている扱いにする (最初のフレームで)。
@@ -82,6 +84,7 @@ public:
 
 private:
     void Finished(const struct ScriptBuildResult& r);
+    void AttachBuiltins(ScriptModule& m);
     ScriptBuildRequest Request() const;
 
     editor::SoftwareHost& host_;
@@ -97,6 +100,7 @@ private:
     double globalsChangedAt_ = -1;  // 書かれるのを待っている変更 (-1: なし)
     ScriptWorld world_;
     RmApi api_{};
+    std::vector<BuiltinScripts> builtins_;
     ScriptRunner runner_;
     editor::Worker worker_;
     bool building_ = false;

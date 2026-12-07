@@ -134,6 +134,7 @@ struct Waiter {
 #include "RM3D.h"
 #include "RMParticles.h"
 #include "RMAnim.h"
+#include "RMTween.h"
 static rm::Task Count(Waiter* w) {
     w->log += "a";
     co_await rm::NextFrame();
@@ -166,6 +167,12 @@ void Waiter::BeginPlay(rm::Entity self) {
     (void)anim.Ended();
     rm::Transform3D(self).LookAt(rm::Vec3{0, 0, -1});
     rm::Transform2D(self).LookAt(rm::Vec2{1, 0});
+    // (Tween の口が無い: 何もせず false)
+    if (rm::Tween::MoveBy(self, rm::Vec3{0, 1, 0}, 0.5f, rm::Tween::Ease::InOut, {.loop = rm::Tween::Loop::PingPong}) ||
+        rm::Tween::FadeTo(self, 0.f, 1.f) || rm::Tween::Playing(self) || rm::Tween::Play(self) != 0) {
+        steps = -1;
+    }
+    rm::Tween::Stop(self);
 }
 void Waiter::OnEvent(rm::Entity, const rm::Event& e) {
     if (!e.Is("Hello")) return;
@@ -217,7 +224,8 @@ void Waiter::OnEvent(rm::Entity, const rm::Event& e) {
     req.engine = ExeFolder();  // rmgen.exe はテストの隣にビルドされる
     req.sdk = {Repo() / L"plugins/rm_engine/game_production/runtime/sdk", Repo() / L"plugins/rm_engine/game_x_3d/runtime/sdk",
                Repo() / L"plugins/rm_engine/game_x_2d/runtime/sdk", Repo() / L"plugins/rm_engine/game_x_audio/runtime/sdk",
-               Repo() / L"plugins/rm_engine/game_x_particles/runtime/sdk", Repo() / L"plugins/rm_engine/game_x_animation/runtime/sdk"};
+               Repo() / L"plugins/rm_engine/game_x_particles/runtime/sdk", Repo() / L"plugins/rm_engine/game_x_animation/runtime/sdk",
+               Repo() / L"plugins/rm_engine/tween/runtime/sdk"};
 #ifdef _DEBUG
     req.debug = true;
 #endif

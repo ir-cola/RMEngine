@@ -237,10 +237,10 @@
   <ItemGroup>
     <!-- ソースのフォルダーごとにオブジェクトのフォルダーを 1 つ: 2 つのプラグインが両方 editor/Register.cpp を持つことがある -->
     <!-- (templates/ の中のスクリプトは除く: それはゲームのもので、ゲーム自身の DLL に組み込まれる) -->
-    <ClCompile Include="..\plugins\**\*.cpp" Exclude="..\plugins\**\templates\**">
+    <ClCompile Include="..\plugins\**\*.cpp" Exclude="..\plugins\**\templates\**;..\plugins\*\*\scripts\**">
       <ObjectFileName>$(IntDir)plugins\%(RecursiveDir)</ObjectFileName>
     </ClCompile>
-    <ClInclude Include="..\plugins\**\*.h" Exclude="..\plugins\**\templates\**" />
+    <ClInclude Include="..\plugins\**\*.h" Exclude="..\plugins\**\templates\**;..\plugins\*\*\scripts\**" />
     <None Include="..\plugins\**\plugin.json" />
   </ItemGroup>
   <PropertyGroup>
@@ -249,15 +249,20 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="RM.Reflect.targets" />
+  <Import Project="RM.ScriptTemplates.targets" />
   <!-- plugin.json ファイル (と、その英語・テーマ・テンプレートのファイル) を exe の隣に Plugins/<作者>/<名前>/... として置く (起動時に読む)。 -->
   <Target Name="CopyPluginManifests" AfterTargets="Build">
     <ItemGroup>
+      <!-- テンプレートのスクリプト (scripts/): インスペクターの「スクリプトを開く」と「自分のスクリプトにする」が読む -->
+      <PluginManifest Include="$(RMRoot)plugins\**\scripts\*.h;$(RMRoot)plugins\**\scripts\*.cpp" Exclude="$(RMRoot)plugins\**\templates\**" />
       <PluginManifest Include="$(RMRoot)plugins\**\plugin.json;$(RMRoot)plugins\**\lang\*.json;$(RMRoot)plugins\**\themes\*.json;$(RMRoot)plugins\**\templates\**\*;$(RMRoot)plugins\**\help\**\*" />
       <LangFile Include="$(RMRoot)resources\lang\*.json" />
       <!-- 核のヘルプ: <exe>/Help/ (editor/help) -->
       <HelpFile Include="$(RMRoot)resources\help\**\*" />
       <!-- ゲームのスクリプトがインクルードするヘッダー (RM.h とプラグインの部品): <exe>/Sdk/ -->
       <ScriptSdk Include="$(RMRoot)plugins\**\runtime\sdk\*.h" />
+      <!-- テンプレートのスクリプトのヘッダー (ほかのスクリプトが self.Get<rm::easy_controls::EasyMove>() で読めるように) -->
+      <ScriptSdk Include="$(RMRoot)plugins\*\*\scripts\*.h" />
     </ItemGroup>
     <Copy SourceFiles="@(ScriptSdk)" DestinationFolder="$(OutDir)Sdk" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(PluginManifest)" DestinationFiles="@(PluginManifest->'$(OutDir)Plugins\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- テンプレートのスクリプト (plugins/<作者>/<名前>/scripts/: 簡易移動・簡易カメラ ...) をプラグインに一緒にコンパイルする
+     (設計 docs/NEXT_DESIGN.md 6-0 (a)。2026-12-07)。中身はふつうのスクリプトと同じ書き方 (SDK のヘッダーだけ) なので、
+     rmgen がスクリプトの DLL と同じ登録を書き (rmgen の scripts と builtin のモード)、そのファイルが scripts/ の .cpp も取り込んで
+     1 つの翻訳単位になる。インクルードのパスは scripts/ とすべての runtime/sdk/ だけ (プリコンパイル済みヘッダーも使わない)。
+     オブジェクトはそのプラグインのフォルダーの下 (plugins\<作者>\<名前>\scripts\): ゲームキットではそのプラグインの
+     runtime.lib に入る (tools/make_gamekit.ps1)。RM_Engine と RMGameKit が取り込む。 -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="RmScriptTemplates" BeforeTargets="FixupCLCompileOptions;ClCompile" Condition="'$(DesignTimeBuild)' != 'true' and '$(RmGenSkip)' != 'true'">
+    <ItemGroup>
+      <RmTplHeader Include="$(RMRoot)plugins\*\*\scripts\*.h" />
+      <RmTplDir Include="@(RmTplHeader->'%(RootDir)%(Directory)'->Distinct())" />
+      <RmSdkHeader Include="$(RMRoot)plugins\*\*\runtime\sdk\*.h" />
+      <RmSdkDir Include="@(RmSdkHeader->'%(RootDir)%(Directory)'->Distinct())" />
+    </ItemGroup>
+    <ItemGroup>
+      <RmTplDir>
+        <!-- "rm_engine\easy_controls_x_3d\scripts\" -->
+        <Rel>$([MSBuild]::MakeRelative('$([System.IO.Path]::GetFullPath('$(RMRoot)plugins\'))', '%(Identity)'))</Rel>
+      </RmTplDir>
+      <RmTplDir>
+        <Plugin>$([System.String]::Copy('%(Rel)').Replace('\scripts\', '').Replace('\', '/'))</Plugin>
+        <Sym>$([System.String]::Copy('%(Rel)').Replace('\scripts\', '').Replace('\', '__'))</Sym>
+      </RmTplDir>
+    </ItemGroup>
+    <PropertyGroup>
+      <RmSdkIncludes>@(RmSdkDir)</RmSdkIncludes>
+    </PropertyGroup>
+    <Exec Condition="'@(RmTplDir)' != ''" Command="&quot;$(OutDir)rmgen.exe&quot; --scripts --builtin %(RmTplDir.Plugin) --root &quot;%(RmTplDir.Identity).&quot; --out &quot;$(RmGenOut)builtin\%(RmTplDir.Sym)&quot;" StdOutEncoding="UTF-8" />
+    <ItemGroup>
+      <RmTplCompile Include="@(RmTplDir->'$(RmGenOut)builtin\%(Sym)\rm_builtin.cpp')" />
+      <ClCompile Include="@(RmTplCompile)">
+        <AdditionalIncludeDirectories>$(RMRoot)plugins\%(RmTplCompile.Rel);$(RmSdkIncludes)</AdditionalIncludeDirectories>
+        <ObjectFileName>$(IntDir)plugins\%(RmTplCompile.Rel)</ObjectFileName>
+        <PrecompiledHeader>NotUsing</PrecompiledHeader>
+        <ForcedIncludeFiles></ForcedIncludeFiles>
+      </ClCompile>
+    </ItemGroup>
+  </Target>
+</Project>

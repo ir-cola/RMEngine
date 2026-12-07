@@ -39,6 +39,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kSystemPoint, kSystem);
     // スクリプト: 力、速さ、レイ、キャラクター (sdk/RMPhysics.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart2());
 }
 
 }  // namespace rm::physics

@@ -85,7 +85,7 @@
        skip-dir templates)。前は読んでから、作ったファイルを名前 (*_templates_*) で捨てていた: 名前に _templates_ の
        入ったランタイムのヘッダーまで黙って外れた (2026-12-04)。 -->
   <Target Name="RmGenKit" BeforeTargets="ClCompile">
-    <Exec Command="&quot;$(OutDir)rmgen.exe&quot; --out &quot;$(RmGenOut).&quot; --skip-dir templates $(RmGenRoots)" StdOutEncoding="UTF-8" />
+    <Exec Command="&quot;$(OutDir)rmgen.exe&quot; --out &quot;$(RmGenOut).&quot; --skip-dir templates --skip-dir scripts $(RmGenRoots)" StdOutEncoding="UTF-8" />
     <MakeDir Directories="$(IntDir)generated" />
     <ItemGroup>
       <ClCompile Include="$(RmGenOut)*.cpp" Exclude="$(RmGenOut)rm_all_types.cpp;$(RmGenOut)editor_*.cpp;$(RmGenOut)*_editor_*.cpp">
@@ -93,6 +93,7 @@
       </ClCompile>
     </ItemGroup>
   </Target>
+  <Import Project="RM.ScriptTemplates.targets" />
   <Target Name="MakeGameKit" AfterTargets="Build">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RMRoot)tools\make_gamekit.ps1&quot; -Root &quot;$(RMRoot).&quot; -ObjDir &quot;$(IntDir).&quot; -GenDir &quot;$(RmGenOut).&quot; -Out &quot;$(OutDir)GameKit&quot; -LibExe &quot;$(VCToolsInstallDir)bin\Hostx64\x64\lib.exe&quot; -Crt $(RmCrt) -ExtraCoreLibs &quot;$(OutDir)RMJolt.lib;$(OutDir)RMRecast.lib&quot;" />
   </Target>

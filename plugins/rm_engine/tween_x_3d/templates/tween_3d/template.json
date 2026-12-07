@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "tween_3d",
+  "path": [
+    "game",
+    "3d",
+    "tween"
+  ],
+  "name": "物の Tween の見本 (3D)",
+  "description": "部品「動き (Tween)」で、浮き沈みして回るコイン・往復する動く床 (上の箱を運ぶ)・透けたり戻ったりする球・ぽんと出る箱を動かす見本。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 30,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "tween"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "7b3d9e2a4c6f4a1e8d5b0c9f2e1a3d47"
+            ],
+            "open": "7b3d9e2a4c6f4a1e8d5b0c9f2e1a3d47"
+          }
+        }
+      }
+    ]
+  }
+}

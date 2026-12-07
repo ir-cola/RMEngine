@@ -101,6 +101,7 @@
     <ClCompile Include="TestScriptsMore.cpp" />
     <ClCompile Include="TestScriptsAbi7.cpp" />
     <ClCompile Include="TestScriptMath.cpp" />
+    <ClCompile Include="TestEasyControls.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
@@ -113,6 +114,7 @@
     <ClCompile Include="TestAudioGame.cpp" />
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
+    <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />
     <ClCompile Include="TestDownload.cpp" />
     <ClCompile Include="TestHelp.cpp" />
@@ -444,6 +446,25 @@
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiControls.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptUi.cpp" />
     <ClCompile Include="..\tools\rmgen\Scanner.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\editor\OwnScript.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\easy_controls_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)easy_controls_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\ScriptTween.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tween\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween_x_2d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\tween_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)tween_x_physics\</ObjectFileName>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Test.h" />
@@ -455,4 +476,5 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="..\src\RM.Reflect.targets" />
+  <Import Project="..\src\RM.ScriptTemplates.targets" />
 </Project>

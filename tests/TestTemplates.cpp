@@ -7,7 +7,11 @@
 #include "editor/project/Project.h"
 #include "editor/project/Templates.h"
 
+#include "core/RuntimeRegistry.h"
+#include "rm_engine/easy_controls_x_3d/runtime/Id.h"
+#include "rm_engine/easy_controls_x_3d/runtime/Register.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
+#include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "core/asset/AssetIndex.h"
@@ -25,6 +29,7 @@
 #include "rm_engine/game_x_tilemap/runtime/TileLayer.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/tween/runtime/Motion.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -318,11 +323,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 11);
+    CHECK(tree.templates.size() == 13);
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -337,6 +342,12 @@ RM_TEST(Template_ThePlugins) {
     // 地形の見本は地形と物理を持ってくる (つなぎ 地形 × 物理 は入れるときに一緒に来る)。
     const auto terrainSample = TemplatePlugins(tree, tree.Find({"game", "3d", "terrain"}));
     CHECK(Has(terrainSample, "terrain") && Has(terrainSample, "physics") && Has(terrainSample, "space3d"));
+    // 簡易操作の見本は簡易操作と物理を持ってくる (つなぎ 簡易操作 × 3D は入れるときに一緒に来る)。
+    const auto easy = TemplatePlugins(tree, tree.Find({"game", "3d", "easy_controls"}));
+    CHECK(Has(easy, "easy_controls") && Has(easy, "physics") && Has(easy, "space3d") && !Has(easy, "space2d"));
+    // 物の Tween の見本は Tween と物理を持ってくる (つなぎ Tween × 3D・Tween × 物理 は入れるときに一緒に来る)。
+    const auto tweenSample = TemplatePlugins(tree, tree.Find({"game", "3d", "tween"}));
+    CHECK(Has(tweenSample, "tween") && Has(tweenSample, "physics") && Has(tweenSample, "space3d") && !Has(tweenSample, "space2d"));
     // 地形の見本は地形と、そのつなぎ (ゲーム制作 × 地形。ゲーム制作 × 3D はその前提として入る) を持ってくる。
     const auto ground = TemplatePlugins(tree, tree.Find({"game", "3d", "terrain"}));
     CHECK(Has(ground, "terrain"));
@@ -346,12 +357,21 @@ RM_TEST(Template_ThePlugins) {
     for (const auto& path : std::vector<std::vector<std::string>>{{"game"}, {"game", "3d"}, {"game", "2d"}}) CHECK(Has(TemplatePlugins(tree, tree.Find(path)), "audio"));
 
     using namespace rm::game_production;
+    // プラグインに一緒にコンパイルしたテンプレートのスクリプト (簡易移動・簡易カメラ): エンジンが持つ型。
+    RuntimeRegistry registry;
+    registry.BeginPlugin(easy_controls_x_3d::kPluginId.Id());
+    easy_controls_x_3d::RegisterRuntime(registry);
+    registry.EndPlugin();
+    ScriptWorld scriptWorld;
+    const RmApi scriptApi = MakeScriptApi(scriptWorld);
+    ScriptModule builtins;
+    CHECK(builtins.SetBuiltins(BuiltinScriptsOf(registry), scriptApi).empty());
     for (const ProjectTemplate& t : tree.templates) {
         for (const auto& entry : t.project.Get("softwareData").Items()) {
             CHECK(entry.Get("plugin").AsString() == "game_production" && entry.Get("software").AsString() == "game");
             const json::Value& data = entry.Get("data");
             Scene scene;
-            scene.SetComponentTypes({&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<game_x_3d::Camera>(),
+            std::vector<const reflect::TypeDesc*> types{&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<game_x_3d::Camera>(),
                                      &reflect::TypeOf<game_x_3d::Light>(), &reflect::TypeOf<game_x_3d::MeshRenderer>(),
                                      &reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<game_x_2d::Camera2D>(),
                                      &reflect::TypeOf<game_x_2d::Sprite>(), &reflect::TypeOf<physics::Rigidbody>(),
@@ -363,7 +383,10 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>(),
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>(), &reflect::TypeOf<game_x_navigation::NavGeometry>(),
                                      &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(), &reflect::TypeOf<physics::Character>(),
-                                     &reflect::TypeOf<game_x_terrain::TerrainRenderer>()});
+                                     &reflect::TypeOf<game_x_terrain::TerrainRenderer>()};
+            types.push_back(&reflect::TypeOf<tween::Motion>());
+            for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
+            scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
             // リストには .meta の id で名前をつける。
             CHECK(!data.Find("scene"));

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "tween_x_physics",
+  "displayName": "Tween × 物理",
+  "version": "0.0.1",
+  "software": ["game"],
+  "connectorFor": { "author": "rm_engine", "name": "tween" },
+  "requires": [
+    { "author": "rm_engine", "name": "tween" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "physics" }
+  ]
+}

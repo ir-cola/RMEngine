@@ -118,6 +118,8 @@ navigation::NavAgent AgentFor(const NavAgentType& t, bool flat);
 std::vector<navigation::NavLinkInput> LinksOf(const game_production::Scene& scene, const Worlds& worlds);
 
 // 指紋に部品を足す (口 source の fingerprint が使う): エンティティの番号・ワールド行列・部品の値 (保存する形の JSON)。
-void HashComponent(navigation::Hasher& h, const game_production::SceneEntity& e, const game_production::Component& c, const Worlds& worlds);
+// `ignore`: 形に関わらないキー (メッシュの「色」など。ゲームの中で変えても焼き直しは要らない)。
+void HashComponent(navigation::Hasher& h, const game_production::SceneEntity& e, const game_production::Component& c, const Worlds& worlds,
+                   std::span<const std::string_view> ignore = {});
 
 }  // namespace rm::game_x_navigation

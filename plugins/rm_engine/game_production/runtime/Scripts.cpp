@@ -448,6 +448,16 @@ void ApiScreenSize(void* ctx, float out[2]) {
     out[1] = W(ctx).screen.y;
 }
 constexpr RmMouseApi kMouse{&ApiMousePosition, &ApiMouseDelta, &ApiMouseWheel, &ApiScreenSize};
+// カーソル (版 2): ホストが毎フレーム world の値を見て窓に当てる。
+void ApiSetCursorVisible(void* ctx, int visible) { W(ctx).cursorVisible = visible != 0; }
+void ApiSetCursorLocked(void* ctx, int locked) {
+    ScriptWorld& w = W(ctx);
+    w.cursorLocked = locked != 0;
+    w.cursorReleased = false;  // (放されていたら閉じ込め直す)
+}
+int ApiCursorLocked(void* ctx) { return W(ctx).CursorLocked() ? 1 : 0; }
+int ApiCursorVisible(void* ctx) { return W(ctx).cursorVisible ? 1 : 0; }
+constexpr RmMouseApi2 kMouse2{kMouse, &ApiSetCursorVisible, &ApiSetCursorLocked, &ApiCursorLocked, &ApiCursorVisible};
 
 // 時間。
 float ApiTimeScale(void* ctx) { return W(ctx).timeScale; }
@@ -570,6 +580,7 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_INPUT_VERSION2 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput2;
     if (name && version == RM_PART_INPUT_VERSION3 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput3;
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
+    if (name && version == RM_PART_MOUSE_VERSION2 && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse2;
     if (name && version == RM_PART_TIME_VERSION && std::strcmp(name, RM_PART_TIME) == 0) return &kTime;
     if (name && version == RM_PART_COROUTINES_VERSION && std::strcmp(name, RM_PART_COROUTINES) == 0) return &kCoroutines;
     if (name && version == RM_PART_EVENTS_VERSION && std::strcmp(name, RM_PART_EVENTS) == 0) return &kEvents;
@@ -900,9 +911,9 @@ void ScriptWorld::ArrangeInput() {
     }
 }
 
-void ScriptWorld::SetPointer(std::optional<Vec2> at, Vec2 screenSize) {
+void ScriptWorld::SetPointer(std::optional<Vec2> at, Vec2 screenSize, std::optional<Vec2> lockedDelta) {
     screen = screenSize;
-    pointerDelta = at && pointer ? Vec2{at->x - pointer->x, at->y - pointer->y} : Vec2{0, 0};
+    pointerDelta = lockedDelta ? *lockedDelta : at && pointer ? Vec2{at->x - pointer->x, at->y - pointer->y} : Vec2{0, 0};
     if (pointer) lastPointer = *pointer;
     pointer = at;
     if (at) lastPointer = *at;
@@ -1080,6 +1091,13 @@ void ScriptWorld::TellOnce(const std::string& key, std::string_view text) {
 const InputAction* ScriptWorld::Action(const char* name) {
     if (!name) return nullptr;
     if (const InputAction* a = FindAction(Actions(), name)) return a;  // (プレイヤーの割り当て。変えたとき)
+    // 後から標準に足したアクション (簡易移動・簡易カメラの Run / LookX / LookY): それより前に作ったゲームの設定には
+    // 無いので、標準の割り当てで読む (知らせない)。
+    if (actions) {
+        for (const char* later : {"Run", "LookX", "LookY"}) {
+            if (std::strcmp(name, later) == 0) return ActionOrStandard({}, name);
+        }
+    }
     if (told.insert(std::string("input:") + name).second && log) {
         log(1, std::format("入力のアクション「{}」はゲームの設定の「入力」にありません (いつも押されていない扱いです)", name));
     }
@@ -1106,6 +1124,24 @@ const void* FindScriptApiPart(std::span<const ScriptApiPart> parts, const char* 
 std::vector<ScriptApiPart> ScriptApiParts(const RuntimeRegistry& registry) {
     std::vector<ScriptApiPart> out;
     for (const auto& c : registry.Contributions<ScriptApiPart>(kScriptApiPoint)) out.push_back(*c.item);
+    return out;
+}
+
+std::vector<BuiltinScripts> BuiltinScriptsOf(const RuntimeRegistry& registry) {
+    std::vector<BuiltinScripts> out;
+    for (const auto& c : registry.Contributions<BuiltinScriptsInfo>(kBuiltinScriptsPoint)) out.push_back({c.item, c.plugin});
+    return out;
+}
+
+std::vector<std::pair<std::string, PluginId>> BuiltinScriptNames(std::span<const BuiltinScripts> builtins) {
+    std::vector<std::pair<std::string, PluginId>> out;
+    for (const BuiltinScripts& b : builtins) {
+        const RmModule* m = b.info && b.info->module ? b.info->module(nullptr) : nullptr;
+        if (!m) continue;
+        for (uint32_t i = 0; i < m->scriptCount; ++i) {
+            if (m->scripts[i].name) out.push_back({m->scripts[i].name, b.plugin});
+        }
+    }
     return out;
 }
 
@@ -1213,12 +1249,46 @@ void ScriptModule::Adopt(const RmModule& module) {
 std::vector<const reflect::TypeDesc*> ScriptModule::Types() const {
     std::vector<const reflect::TypeDesc*> out;
     for (const auto& t : types_) out.push_back(&t->desc);
+    for (const Builtin& b : builtins_) {
+        for (const auto& t : b.types) {
+            if (!Find(t->desc.name) || Find(t->desc.name) == t.get()) out.push_back(&t->desc);  // (DLL に同じ名前があればそちら)
+        }
+    }
     return out;
 }
 
 const ScriptType* ScriptModule::Find(std::string_view name) const {
     for (const auto& t : types_) {
         if (name == t->desc.name) return t.get();
+    }
+    for (const Builtin& b : builtins_) {
+        for (const auto& t : b.types) {
+            if (name == t->desc.name) return t.get();
+        }
+    }
+    return nullptr;
+}
+
+std::vector<std::string> ScriptModule::SetBuiltins(std::span<const BuiltinScripts> builtins, const RmApi& api) {
+    builtins_.clear();
+    std::vector<std::string> problems;
+    for (const BuiltinScripts& b : builtins) {
+        if (!b.info || !b.info->module) continue;
+        const RmModule* m = b.info->module(&api);
+        if (std::string problem = CheckModule(m); !problem.empty()) {
+            problems.push_back(std::format("プラグイン {} のテンプレートのスクリプト: {}", b.plugin.Text(), problem));
+            continue;
+        }
+        builtins_.push_back({b, MakeScriptTypes(*m)});
+    }
+    return problems;
+}
+
+const BuiltinScripts* ScriptModule::BuiltinOf(std::string_view type) const {
+    for (const Builtin& b : builtins_) {
+        for (const auto& t : b.types) {
+            if (type == t->desc.name) return &b.source;
+        }
     }
     return nullptr;
 }
@@ -1551,6 +1621,7 @@ SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& r
     world.sceneBase = base;
     world.sceneBaselines = std::move(baselines);
     world.scene = &playing;
+    world.ResetCursor();  // (カーソルを放す: 次のシーンのスクリプトが BeginPlay でまた決める)
     return SceneSwitch::Switched;
 }
 

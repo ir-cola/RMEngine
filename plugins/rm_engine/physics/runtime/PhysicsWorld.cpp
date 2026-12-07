@@ -30,6 +30,9 @@
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -449,6 +452,7 @@ struct PhysicsWorld::Impl {
     JPH::PhysicsSystem system;
     const game_production::AssetAccess* assets = nullptr;
     Vec3 gravityNow{0, 0, 0};  // システムが持っている重力 (違っていれば Step で設定する)
+    bool stepped = false;      // Step を 1 回でもした (gravityNow がシーンのもの)
     double stepMs = 0;         // 直近の Update にかかった時間
 
     struct BodyRec {
@@ -1185,6 +1189,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     w.SyncAll(scene, dt);
     w.SyncStatic(scene, registry);
     if (dt <= 0) return;
+    w.stepped = true;
     if (gravity.x != w.gravityNow.x || gravity.y != w.gravityNow.y || gravity.z != w.gravityNow.z) {
         // 新しい重力 (シーンの 重力 が変わった): 止まっている物体は、それを感じるよう起きる。
         w.gravityNow = gravity;
@@ -1317,6 +1322,34 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 dire
     return out;
 }
 
+std::optional<PhysicsWorld::RayHit> PhysicsWorld::SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity) const {
+    const Impl& w = *impl_;
+    const Vec3 d = space3d::Normalize(direction);
+    if (space3d::Length(d) == 0 || !(maxDistance > 0) || !(radius > 0)) return std::nullopt;
+    JoltOnce();
+    const float reach = std::min(maxDistance, 1e6f);
+    const JPH::SphereShape sphere(radius);
+    sphere.SetEmbedded();  // (スタックの上の形: 参照を数えない)
+    const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(&sphere, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(J(origin)), J(d) * reach);
+    JPH::ShapeCastSettings settings;
+    settings.mBackFaceModeTriangles = JPH::EBackFaceMode::IgnoreBackFaces;
+    settings.mBackFaceModeConvex = JPH::EBackFaceMode::IgnoreBackFaces;
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> hit;
+    const RayFilter filter(w.owner, ignoreEntity);
+    w.system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hit, {}, {}, filter);
+    if (!hit.HadHit()) return std::nullopt;
+    const JPH::ShapeCastResult& h = hit.mHit;
+    RayHit out;
+    out.distance = std::max(h.mFraction, 0.f) * reach;
+    out.point = R(h.mContactPointOn2);
+    const JPH::Vec3 axis = h.mPenetrationAxis;
+    out.normal = axis.LengthSq() > 1e-12f ? R(-axis.Normalized()) : Vec3{-d.x, -d.y, -d.z};
+    const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), h.mBodyID2);
+    if (lock.Succeeded()) out.entity = static_cast<int>(lock.GetBody().GetUserData());
+    if (const auto o = w.owner.find(Key(h.mBodyID2)); o != w.owner.end()) out.entity = o->second;
+    return out;
+}
+
 bool PhysicsWorld::Move(Scene& scene, int entity, Vec3 velocity) {
     Impl& w = *impl_;
     w.SyncOne(scene, entity);
@@ -1344,6 +1377,22 @@ std::optional<Vec3> PhysicsWorld::GroundNormal(int entity) const {
     const auto c = impl_->chars.find(entity);
     if (c == impl_->chars.end() || !c->second.ch->IsSupported()) return std::nullopt;
     return R(c->second.ch->GetGroundNormal());
+}
+
+std::optional<Vec3> PhysicsWorld::GroundVelocity(int entity) const {
+    const auto c = impl_->chars.find(entity);
+    if (c == impl_->chars.end() || !c->second.ch->IsSupported()) return std::nullopt;
+    return R(c->second.ch->GetGroundVelocity());
+}
+
+std::optional<Vec3> PhysicsWorld::CharacterGravity(Scene& scene, int entity) {
+    Impl& w = *impl_;
+    w.SyncOne(scene, entity);
+    const auto c = w.chars.find(entity);
+    if (c == w.chars.end()) return std::nullopt;
+    const Vec3 g = w.stepped ? w.gravityNow : PhysicsSettings{}.gravity;
+    const float s = c->second.values.gravityScale;
+    return Vec3{g.x * s, g.y * s, g.z * s};
 }
 
 size_t PhysicsWorld::Bodies() const { return impl_->bodies.size(); }

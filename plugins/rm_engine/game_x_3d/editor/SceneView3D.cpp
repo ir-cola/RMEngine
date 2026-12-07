@@ -106,6 +106,8 @@ struct Placed {
     std::span<const space3d::DrawMaterial> materials;  // モデルの色と画像 (メッシュのマテリアルの欄で替えたもの)
     const SkinnedModel* skinned = nullptr;  // 骨のあるモデル: 骨とクリップ (姿勢は MeshPose.h の口に尋ねる)
     bool castShadow = true;
+    Color tint{1, 1, 1, 1};  // メッシュ の 色 (描く色に掛ける)
+    bool hidden = false;     // その透明度が 0: 描かない (影も。選んだときの枠は出す)
     Vec3 min{-0.5f, -0.5f, -0.5f}, max{0.5f, 0.5f, 0.5f};
     bool loading = false;  // モデルを読んでいる最中 (それまでは箱で、上に 読み込み中 を出す)
     // その上のカメラ / ライト (このフレーム用のコピー)。`marker`: メッシュ が無い - 自分では何も
@@ -364,6 +366,8 @@ private:
                 if (mc && mc->Known()) {
                     const auto& mr = *static_cast<const MeshRenderer*>(mc->value.Get());
                     p.castShadow = p.castShadow && mr.castShadows;
+                    p.tint = mr.color;  // (書き出したゲームと同じ掛け方: Tinted / MeshShown)
+                    p.hidden = !MeshShown(mr);
                     // マテリアルの欄 (形は 0 番、モデルは i 番が自身の i 番の代わり: Material.h の MeshMaterials)。
                     slots_.clear();
                     for (const AssetRef& ref : mr.materials) slots_.push_back(MaterialOf(ref, host));
@@ -1097,26 +1101,28 @@ private:
             if (!gameLook && p.camera) CameraLines(p, selected, host.aspect);
             if (!gameLook && p.light) LightLines(p, selected);
             if (p.marker) continue;
-            if (p.mesh && p.plain) {
+            if (p.hidden) {
+                // 色の透明度 0: 描かない (書き出したゲームと同じ)。選んでいれば枠だけ。
+            } else if (p.mesh && p.plain) {
                 // 単純な形: 箱の色 (ゲームビューは書き出したゲームと同じ色: テーマで変わらない)。
                 const ui::Color col = gameLook   ? kPlainShapeColor
                                       : selected ? theme::SceneObjectSelected()
                                       : p.active ? theme::SceneObject()
                                                  : theme::SceneObjectInactive();
-                meshes_.push_back({p.mesh, p.world, col, p.castShadow, {}, {0, 0, 0, 0}, Moving(p.id)});
+                meshes_.push_back({p.mesh, p.world, Tinted(col, p.tint), p.castShadow, {}, {0, 0, 0, 0}, Moving(p.id)});
                 meshOwners_.push_back({p.id, nullptr});
             } else if (p.mesh) {
                 // モデルは自分の色を持つ: 選んだものは縁が光る (枠も付く)。
                 const ui::Color glow = theme::SceneSelectedGlow();
-                meshes_.push_back({p.mesh, p.world, p.active ? theme::SceneModel() : theme::SceneModelInactive(), p.castShadow, p.materials,
-                                   selected ? glow : glow.Alpha(0), Moving(p.id)});
+                meshes_.push_back({p.mesh, p.world, Tinted(p.active ? theme::SceneModel() : theme::SceneModelInactive(), p.tint), p.castShadow,
+                                   p.materials, selected ? glow : glow.Alpha(0), Moving(p.id)});
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
                 const ui::Color col = gameLook   ? kPlainShapeColor
                                       : selected ? theme::SceneObjectSelected()
                                       : p.active ? theme::SceneObject()
                                                  : theme::SceneObjectInactive();
-                boxes_.push_back({p.world, col, p.castShadow, Moving(p.id)});
+                boxes_.push_back({p.world, Tinted(col, p.tint), p.castShadow, Moving(p.id)});
             }
             if (selected) Outline(p.world, p.min, p.max, theme::Accent);
         }
