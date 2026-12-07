@@ -6,7 +6,7 @@
 //   ChainOptions     ダイアログで決める値 (輪の数・形・太さ・関節の種類・質量)
 //   ChainEndOf       選んだ物のワールドの位置 (親を含む) と、3D か 2D か
 //   LayOutChain      A から B までの輪の並び
-//   MakeChain        それをシーンに作る (親「鎖」の下に輪)
+//   MakeChain        それをシーンに作る (親「鎖」の下に輪、輪の子に見た目 = 3D はメッシュ・2D はスプライト)
 //
 // 輪は「この物から見た」Y が A → B の向き (カプセルの高さと同じ向き)。輪 i は A から i 番目の区間を占め、
 // 始めの端 (A の側) で前の輪 (輪 0 は A) と、終わりの端で次の輪とつながる。最後の輪は終わりの端で B とつながる。
@@ -85,6 +85,7 @@ std::optional<ChainLayout> LayOutChain(Vec3 a, Vec3 b, bool flat, const ChainOpt
 // `chainName` (2 つの真ん中) を作り、その下に輪 `linkName 1`、`linkName 2` ... (Transform か Transform 2D・剛体・
 // コライダーかコライダー (2D)・関節)。輪 0 の関節は A へ、最後の輪はもう 1 つの関節で B へ (剛体を持たない端: 世界に
 // 留める)。作った親の id (作れない - 位置を持たない・3D と 2D・同じ所・シーンが関節を 2 つ持たせない: 0、シーンは変えない)。
-int MakeChain(game_production::Scene& scene, int a, int b, const ChainOptions& options, const std::string& chainName, const std::string& linkName);
+int MakeChain(game_production::Scene& scene, int a, int b, const ChainOptions& options, const std::string& chainName, const std::string& linkName,
+              const std::string& lookName);
 
 }  // namespace rm::physics

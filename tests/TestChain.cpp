@@ -5,6 +5,8 @@
 #include "Test.h"
 
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_x_2d/runtime/Sprite.h"
+#include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/physics/editor/ChainLayout.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
@@ -28,7 +30,8 @@ Scene NewScene(bool jointsMany = true) {
     Scene s;
     const std::vector<const reflect::TypeDesc*> types{&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<space2d::Transform2D>(),
                                                       &reflect::TypeOf<Rigidbody>(),         &reflect::TypeOf<Collider>(),
-                                                      &reflect::TypeOf<Collider2D>(),        &reflect::TypeOf<Joint>()};
+                                                      &reflect::TypeOf<Collider2D>(),        &reflect::TypeOf<Joint>(),
+                                                      &reflect::TypeOf<game_x_3d::MeshRenderer>(), &reflect::TypeOf<game_x_2d::Sprite>()};
     s.SetComponentTypes(types, jointsMany ? std::vector<const reflect::TypeDesc*>{&reflect::TypeOf<Joint>()} : std::vector<const reflect::TypeDesc*>{});
     return s;
 }
@@ -189,7 +192,7 @@ RM_TEST(Chain_MakeInScene3D) {
     o.thickness = 0.2f;
     o.joint = ChainJoint::Ball;
     o.mass = 2.5f;
-    const int chain = MakeChain(s, a, b, o, "鎖", "輪");
+    const int chain = MakeChain(s, a, b, o, "鎖", "輪", "見た目");
     CHECK(chain != 0);
     if (!chain) return;
     CHECK(s.Find(chain)->data.name == "鎖" && s.Find(chain)->data.parent == 0);
@@ -216,6 +219,14 @@ RM_TEST(Chain_MakeInScene3D) {
     CHECK(s.Find(links[2])->CountComponents(reflect::TypeOf<Joint>().name) == 2);
     const Joint* toB = Get<Joint>(s, links[2], 1);
     CHECK(toB && toB->other.Empty() && Near(toB->anchor, {0, 0.5f, 0}));
+    // 見た目: 輪の子にコライダーと同じ大きさのカプセルのメッシュ (大きさ 1・高さ 2 の形を伸ばす)。
+    const std::vector<int> looks = s.Children(links[0]);
+    CHECK(looks.size() == 1);
+    if (looks.size() != 1) return;
+    CHECK(s.Find(looks[0])->data.name == "見た目" && Get<Rigidbody>(s, looks[0]) == nullptr);
+    const game_x_3d::MeshRenderer* m = Get<game_x_3d::MeshRenderer>(s, looks[0]);
+    CHECK(m && m->shape == game_x_3d::MeshShape::Capsule);
+    CHECK(Near(Get<space3d::Transform>(s, looks[0])->scale, {0.2f, 0.5f, 0.2f}));
 }
 
 RM_TEST(Chain_MakeInScene2D) {
@@ -231,7 +242,7 @@ RM_TEST(Chain_MakeInScene2D) {
     o.shape = ChainLinkShape::Sphere;
     o.thickness = 0.4f;
     o.joint = ChainJoint::Hinge;
-    const int chain = MakeChain(s, a, b, o, "鎖", "輪");
+    const int chain = MakeChain(s, a, b, o, "鎖", "輪", "見た目");
     CHECK(chain != 0);
     if (!chain) return;
     CHECK(Get<space3d::Transform>(s, chain) == nullptr && Get<space2d::Transform2D>(s, chain) != nullptr);
@@ -247,6 +258,10 @@ RM_TEST(Chain_MakeInScene2D) {
     CHECK(j && j->kind == JointKind::Hinge && Near(j->axis, {0, 0, 1}) && j->other.id == static_cast<uint64_t>(a));
     const Joint* toB = Get<Joint>(s, links[3], 1);
     CHECK(toB && toB->other.id == static_cast<uint64_t>(b));
+    // 見た目: 2D はスプライトの四角 (球: 直径 x 直径)。
+    const std::vector<int> looks = s.Children(links[0]);
+    CHECK(looks.size() == 1 && Get<game_x_2d::Sprite>(s, looks[0]) != nullptr);
+    if (looks.size() == 1) CHECK(Near(Get<space2d::Transform2D>(s, looks[0])->scale.x, 0.4f));
 }
 
 RM_TEST(Chain_MakeRefusesWithoutChangingTheScene) {
@@ -256,15 +271,15 @@ RM_TEST(Chain_MakeRefusesWithoutChangingTheScene) {
     const int b = s.Create("B");
     Add<space3d::Transform>(s, b).position = {0, -2, 0};
     const size_t before = s.TreeOrder().size();
-    CHECK(MakeChain(s, a, b, ChainOptions{}, "鎖", "輪") == 0);
+    CHECK(MakeChain(s, a, b, ChainOptions{}, "鎖", "輪", "見た目") == 0);
     Scene t = NewScene();
     const int c = t.Create("C");
     Add<space3d::Transform>(t, c);
     const int d = t.Create("D");
     Add<space2d::Transform2D>(t, d);
-    CHECK(MakeChain(t, c, d, ChainOptions{}, "鎖", "輪") == 0);  // 3D と 2D
+    CHECK(MakeChain(t, c, d, ChainOptions{}, "鎖", "輪", "見た目") == 0);  // 3D と 2D
     const int e = t.Create("E");
     Add<space3d::Transform>(t, e);
-    CHECK(MakeChain(t, c, e, ChainOptions{}, "鎖", "輪") == 0);  // 同じ所
+    CHECK(MakeChain(t, c, e, ChainOptions{}, "鎖", "輪", "見た目") == 0);  // 同じ所
     CHECK(s.TreeOrder().size() == before && t.TreeOrder().size() == 3);
 }

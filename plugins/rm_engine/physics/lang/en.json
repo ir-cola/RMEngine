@@ -132,5 +132,6 @@
   "2 つが同じ所にあるので、鎖を作れません": "The two are in the same place, so no chain can be made",
   "「{}」は剛体を持たないので、鎖のその端は世界に留めます": "“{}” has no Rigidbody, so that end of the chain is pinned to the world",
   "鎖": "Chains",
-  "輪": "Link"
+  "輪": "Link",
+  "見た目": "Visual"
 }

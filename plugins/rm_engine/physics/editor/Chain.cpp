@@ -158,10 +158,10 @@ struct Dialog {
             Remember(options);
             const ChainOptions o = options;
             const int from = a, to = b;
-            const std::string chainName = TrU8("鎖"), linkName = TrU8("輪");
+            const std::string chainName = TrU8("鎖"), linkName = TrU8("輪"), lookName = TrU8("見た目");
             int made = 0;
             host.editScene({}, "鎖を作る", [&](Scene& s) {
-                made = MakeChain(s, from, to, o, chainName, linkName);
+                made = MakeChain(s, from, to, o, chainName, linkName, lookName);
                 return made ? std::vector<int>{made} : std::vector<int>{};
             });
             if (made) {

@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.116",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "物理: 部品「関節」を足しました。固定・ヒンジ・ばね・玉の関節・スライダーで 2 つの物 (か世界) をつなぎ、角度の制限・モーター・壊れる力 (スクリプトの OnJointBreak に知らせる) を持てます。新しいプロジェクトに「関節の見本 (3D)」",
+          "en": "Physics: added the Joint component. Fixed, hinge, spring, ball and slider joints connect two objects (or an object and the world), with limits, motors and a break force (scripts get OnJointBreak). New project template: Joints sample (3D)"
+        },
+        {
+          "ja": "物理: シーンビューに関節のつなぐ点・軸・角度の制限・ばねを線で出し、点をドラッグで動かせるようにしました。インスペクターに「今の位置から決める」",
+          "en": "Physics: the scene view shows joint points, axes, limits and springs, and the points can be dragged; the inspector has 'Set from current positions'"
+        },
+        {
+          "ja": "物理: 階層で 2 つを選んで右クリック →「鎖を作る…」で、間に鎖・吊り橋を作れるようにしました (輪の数・形・太さ・関節・質量)",
+          "en": "Physics: select two objects, right-click the Hierarchy and choose 'Make a chain…' to build a chain or rope bridge between them (link count, shape, thickness, joint, mass)"
+        }
+      ]
+    },
+    {
       "version": "0.0.115",
       "date": "2026-12-08",
       "items": [

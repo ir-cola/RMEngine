@@ -1,5 +1,8 @@
 #include "rm_engine/physics/editor/ChainLayout.h"
 
+#include "rm_engine/game_x_2d/runtime/Sprite.h"
+#include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
+#include "rm_engine/physics/editor/JointEdit.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/Shapes.h"
@@ -14,24 +17,12 @@
 namespace rm::physics {
 
 std::optional<ChainEnd> ChainEndOf(const game_production::Scene& scene, int id) {
-    // 一番上の親から順に、それぞれの位置を重ねる (Shapes.h の PlaceUnder: 物理・シーンビューの線と同じ)。
-    std::vector<const game_production::SceneEntity*> path;
-    for (const game_production::SceneEntity* e = scene.Find(id); e; e = e->data.parent ? scene.Find(e->data.parent) : nullptr) {
-        if (path.size() > 100000) return std::nullopt;  // (親がめぐっている: 壊れたデータ)
-        path.push_back(e);
-    }
-    if (path.empty()) return std::nullopt;
-    EntityPlace place;
-    bool placed = false;
-    for (auto it = path.rbegin(); it != path.rend(); ++it) {
-        EntityPlace next;
-        placed = PlaceUnder(**it, it == path.rbegin() ? nullptr : &place, next);
-        place = next;
-    }
-    if (!placed) return std::nullopt;
+    // 一番上の親から順に位置を重ねる (JointEdit.h の PlaceOfEntity: 関節の線・物理と同じ PlaceUnder)。
+    const std::optional<EntityPlace> place = PlaceOfEntity(scene, id);
+    if (!place) return std::nullopt;
     ChainEnd end;
-    end.flat = place.flat;
-    end.position = place.flat ? PoseOf(place.world2).position : PoseOf(place.world3).position;
+    end.flat = place->flat;
+    end.position = place->flat ? PoseOf(place->world2).position : PoseOf(place->world3).position;
     return end;
 }
 
@@ -119,7 +110,8 @@ EntityRef BodyRef(const game_production::Scene& scene, int id) {
 
 }  // namespace
 
-int MakeChain(game_production::Scene& scene, int a, int b, const ChainOptions& options, const std::string& chainName, const std::string& linkName) {
+int MakeChain(game_production::Scene& scene, int a, int b, const ChainOptions& options, const std::string& chainName, const std::string& linkName,
+              const std::string& lookName) {
     const auto ea = ChainEndOf(scene, a), eb = ChainEndOf(scene, b);
     if (a == b || !ea || !eb || ea->flat != eb->flat) return 0;
     const std::optional<ChainLayout> layout = LayOutChain(ea->position, eb->position, ea->flat, options);
@@ -160,6 +152,29 @@ int MakeChain(game_production::Scene& scene, int a, int b, const ChainOptions& o
             c->size = layout->boxSize;
             c->radius = layout->radius;
             c->height = layout->capsuleHeight;
+        }
+        // 見た目: 輪の子に、コライダーと同じ大きさの形 (3D: メッシュの形は大きさ 1・カプセルは高さ 2。
+        // 2D: スプライトの色の四角 = 形を囲む四角)。子は剛体を持たないので輪と一緒に動く。
+        const int look = scene.Create(lookName, id);
+        const float d = layout->radius * 2;
+        if (flat) {
+            if (space2d::Transform2D* t = AddNew<space2d::Transform2D>(scene, look)) {
+                t->scale = options.shape == ChainLinkShape::Box      ? Vec2{layout->boxSize.x, layout->boxSize.y}
+                           : options.shape == ChainLinkShape::Sphere ? Vec2{d, d}
+                                                                     : Vec2{d, std::max(layout->capsuleHeight, d)};
+            }
+            AddNew<game_x_2d::Sprite>(scene, look);
+        } else {
+            if (space3d::Transform* t = AddNew<space3d::Transform>(scene, look)) {
+                t->scale = options.shape == ChainLinkShape::Box      ? layout->boxSize
+                           : options.shape == ChainLinkShape::Sphere ? Vec3{d, d, d}
+                                                                     : Vec3{d, std::max(layout->capsuleHeight, d) * 0.5f, d};
+            }
+            if (game_x_3d::MeshRenderer* m = AddNew<game_x_3d::MeshRenderer>(scene, look)) {
+                m->shape = options.shape == ChainLinkShape::Box      ? game_x_3d::MeshShape::Box
+                           : options.shape == ChainLinkShape::Sphere ? game_x_3d::MeshShape::Sphere
+                                                                     : game_x_3d::MeshShape::Capsule;
+            }
         }
         auto join = [&](EntityRef other, Vec3 anchor) {
             if (Joint* j = AddNew<Joint>(scene, id)) {
