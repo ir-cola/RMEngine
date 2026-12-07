@@ -5,7 +5,7 @@
      /p:RmGenSkip=true で生成を飛ばす (古い表でビルドが止まるかを確かめるのに使う)。 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Target Name="RmGen" Condition="'$(RmGenSkip)' != 'true'">
-    <Exec Command="&quot;$(OutDir)rmgen.exe&quot; --out &quot;$(RmGenOut).&quot; --skip-dir templates $(RmGenRoots)" StdOutEncoding="UTF-8" />
+    <Exec Command="&quot;$(OutDir)rmgen.exe&quot; --out &quot;$(RmGenOut).&quot; --skip-dir templates --skip-dir scripts $(RmGenRoots)" StdOutEncoding="UTF-8" />
   </Target>
   <!-- FixupCLCompileOptions の前に (ClCompile だけでなく): 生成ファイルにも他と同じコンパイル設定が付く。
        UseMultiToolTask では「プリコンパイル済みヘッダーの後にコンパイル」(RM.Pch.props) - 2026-11-20。

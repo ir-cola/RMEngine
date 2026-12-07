@@ -33,6 +33,23 @@ typedef struct RmPhysicsApi {
     int (*characterGroundNormal)(void* ctx, uint64_t entity, float out[3]);    /* 0: 何にも立っていない */
 } RmPhysicsApi;
 
+/* 物理、版 2: 版 1 のすべて (先頭に同じ並びで) と、自分を除くレイ・球を飛ばす・キャラクターの跳び方 (簡易移動 / 簡易カメラ)。
+ * ignore: そのエンティティの体には当たらない (0: 除かない。自分のキャラクターの内側の体から飛ばすとき)。 */
+#define RM_PART_PHYSICS_VERSION2 2u
+typedef struct RmPhysicsApi2 {
+    RmPhysicsApi v1;
+    int (*raycastIgnoring)(void* ctx, const float origin[3], const float direction[3], float maxDistance, uint64_t ignore, RmRayHit* hit);
+    /* 半径 radius の球を origin から direction へ動かして、最初に当たるもの (トリガーは除く)。distance: 球の中心が
+       動けた距離。始めから重なっているもの: distance 0 (TPS のカメラを壁の手前に引くため)。 */
+    int (*sphereCast)(void* ctx, const float origin[3], const float direction[3], float radius, float maxDistance, uint64_t ignore, RmRayHit* hit);
+    /* キャラクターを上へ速さ upSpeed で跳ばす (地面にいなくても: 空中ジャンプ・コヨーテタイム)。次のステップで。 */
+    int (*characterLaunch)(void* ctx, uint64_t entity, float upSpeed);
+    /* 立っている物の速さ (動く床)。0: 何にも立っていない (out は 0)。 */
+    int (*characterGroundVelocity)(void* ctx, uint64_t entity, float out[3]);
+    /* そのキャラクターにかかる重力 (シーンの 重力 × キャラクターの 重力の倍率、m/s²)。 */
+    int (*characterGravity)(void* ctx, uint64_t entity, float out[3]);
+} RmPhysicsApi2;
+
 #ifdef __cplusplus
 }
 #endif

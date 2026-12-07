@@ -110,7 +110,8 @@ struct Input {
     }
 };
 
-enum class Cursor : uint8_t { Arrow, Hand, IBeam, SizeWE, SizeNS };
+// None: カーソルを描かない (ゲームビューの上で、ゲームのスクリプトが隠したとき)。
+enum class Cursor : uint8_t { Arrow, Hand, IBeam, SizeWE, SizeNS, None };
 enum class HAlign : uint8_t { Left, Center, Right };
 enum class VAlign : uint8_t { Top, Center, Bottom };
 

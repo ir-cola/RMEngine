@@ -76,6 +76,11 @@ std::vector<InputAction> DefaultInputActions() {
         axis("MoveY", {{C::Down, -1}, {C::Up, 1}, {C::S, -1}, {C::W, 1}, {C::PadLeftStickY, 1}, {C::PadDown, -1}, {C::PadUp, 1}}),
         axis("Jump", {{C::Space, 1}, {C::PadA, 1}}),
         axis("Fire", {{C::MouseLeft, 1}, {C::Z, 1}, {C::PadX, 1}, {C::PadRT, 1}}),  // (Ctrl は使わない: エディターの Ctrl+P で撃ってしまう)
+        // 簡易移動・簡易カメラ (プラグイン 簡易操作) 用。走る、視点 (マウスはスクリプトが別に足す)。2026-12-07 に足した:
+        // それより前のゲームの設定には無いので、スクリプトはここの割り当てで読む (ScriptWorld::Action)。
+        axis("Run", {{C::Shift, 1}, {C::PadLeftThumb, 1}}),
+        axis("LookX", {{C::PadRightStickX, 1}}),
+        axis("LookY", {{C::PadRightStickY, 1}}),
         // ゲーム UI (rm_engine/game_ui) 用: ボタンを選ぶ (矢印、パッドの十字と左スティックの向き)、押す、戻る。
         // どのゲームにもある。その割り当ては、ほかのアクションと同じように変えてよい。決定 (下) と戻る (右) は、
         // 右で決定するパッドでは入れ替えて読む (ゲームの設定の 決定ボタン: EvaluateAction)。

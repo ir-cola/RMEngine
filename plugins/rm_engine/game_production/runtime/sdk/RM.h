@@ -181,6 +181,11 @@ std::string TypeName() {
     for (std::string_view p : {"struct ", "class "}) {
         if (t.rfind(p, 0) == 0) t.erase(0, p.size());
     }
+    // プラグインのテンプレートのスクリプト (エンジンに一緒にコンパイルしたもの) は、名前空間 rm を
+    // rm_tpl__<作者>__<名前> に置き換えてある (rmgen --builtin): 保存する名前は rm:: のまま。
+    if (t.rfind("rm_tpl__", 0) == 0) {
+        if (const size_t c = t.find("::"); c != std::string::npos) t.replace(0, c, "rm");
+    }
     return t;
 }
 }  // namespace detail
@@ -524,6 +529,7 @@ inline int PlayerPad(int player) {
 namespace Mouse {
 namespace detail {
 inline const RmMouseApi* Table() { return Part<RmMouseApi>(RM_PART_MOUSE, RM_PART_MOUSE_VERSION); }
+inline const RmMouseApi2* Table2() { return Part<RmMouseApi2>(RM_PART_MOUSE, RM_PART_MOUSE_VERSION2); }
 }  // namespace detail
 // マウスがゲームの上にある (エディターのゲームビュー、ゲームのウィンドウ)。
 inline bool OverGame() {
@@ -563,6 +569,25 @@ inline int ButtonKey(int button) { return button == 1 ? Key::MouseRight : button
 inline bool Down(int button = 0) { return Input::Down(ButtonKey(button)); }
 inline bool Pressed(int button = 0) { return Input::Pressed(ButtonKey(button)); }
 inline bool Released(int button = 0) { return Input::Released(ButtonKey(button)); }
+// カーソルを見せる / 隠す (ゲームの上にあるあいだ)。
+inline void SetVisible(bool visible) {
+    if (const RmMouseApi2* t = detail::Table2()) t->setVisible(Api()->ctx, visible ? 1 : 0);
+}
+inline bool Visible() {
+    const RmMouseApi2* t = detail::Table2();
+    return t ? t->visible(Api()->ctx) != 0 : true;
+}
+// カーソルを隠してゲームの窓に閉じ込める (FPS や TPS の視点。Delta は端で止まらない)。
+// 窓が前でなくなったときや、エディターの Play で Esc を押したときはエンジンが放す (Locked() が false に
+// なる)。閉じ込め直すには、クリックのときなどにもう一度 SetLocked(true)。
+//   if (!rm::Mouse::Locked() && rm::Mouse::Pressed()) rm::Mouse::SetLocked(true);
+inline void SetLocked(bool locked) {
+    if (const RmMouseApi2* t = detail::Table2()) t->setLocked(Api()->ctx, locked ? 1 : 0);
+}
+inline bool Locked() {
+    const RmMouseApi2* t = detail::Table2();
+    return t && t->locked(Api()->ctx) != 0;
+}
 }  // namespace Mouse
 
 // --- 時間 ---------------------------------------------------------------------------------------

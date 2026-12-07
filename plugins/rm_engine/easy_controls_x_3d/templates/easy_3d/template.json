@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "easy_3d",
+  "path": [
+    "game",
+    "3d",
+    "easy_controls"
+  ],
+  "name": "簡易操作の見本 (3D)",
+  "description": "キャラクターに簡易移動、カメラに簡易カメラ (TPS) を付けた見本。WASD で歩き、Shift で走り、Space で跳び、マウスで見回します。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 20,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "easy_controls"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "e45c0a3d7b2f4e18a6c91d2b5f7e3a10"
+            ],
+            "open": "e45c0a3d7b2f4e18a6c91d2b5f7e3a10"
+          }
+        }
+      }
+    ]
+  }
+}

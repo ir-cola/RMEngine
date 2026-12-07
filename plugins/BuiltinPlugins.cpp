@@ -21,6 +21,8 @@
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
+#include "rm_engine/easy_controls/runtime/Id.h"
+#include "rm_engine/easy_controls_x_3d/runtime/Id.h"
 #include "rm_engine/weather/editor/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
 #include "rm_engine/weather_x_physics/runtime/Id.h"
@@ -113,6 +115,8 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterEditor},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線
         {physics::kPluginId, &physics::RegisterEditor},
+        {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
+        {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)

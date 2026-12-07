@@ -1,9 +1,11 @@
-// rmgen --out <dir> --root <dir> [--root <dir> ...] [--skip-dir <name>] [--scripts]
+// rmgen --out <dir> --root <dir> [--root <dir> ...] [--skip-dir <name>] [--scripts [--builtin <author>/<name>]]
 //
 // --skip-dir: その名前のフォルダは読まない (エンジンはプラグインの templates/ を飛ばす: テンプレートの
 //             スクリプトはゲームのもので、エンジンのものではない)。
 // --scripts:  root はゲームのスクリプト (Assets/Scripts): エンジンの表の代わりに、スクリプトの DLL の
 //             登録 (RM.h) である <out>/rm_scripts.cpp を書く。
+// --builtin:  (--scripts と) root はプラグインの scripts/ (テンプレートのスクリプト): DLL の代わりにエンジンに
+//             一緒にコンパイルする <out>/rm_builtin.cpp を書く (root の .cpp もすべて取り込む: Scanner.h の BuiltinScripts)。
 //
 // root の下の .h をすべて読み、反射した型のあるヘッダーごとに <out>/<header>.reflect.cpp を、
 // さらに <out>/rm_all_types.cpp を書く。ファイルは、中身が変わったときだけ書く
@@ -20,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -156,6 +159,7 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<fs::path> roots;
     std::vector<std::wstring> skip;
     bool scripts = false;
+    std::optional<rmgen::BuiltinScripts> builtin;
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--out" && i + 1 < argc) {
@@ -166,6 +170,14 @@ int wmain(int argc, wchar_t** argv) {
             skip.emplace_back(argv[++i]);
         } else if (a == L"--scripts") {
             scripts = true;
+        } else if (a == L"--builtin" && i + 1 < argc) {
+            const std::string id = U8(fs::path(argv[++i]));
+            const size_t slash = id.find('/');
+            if (slash == std::string::npos || slash == 0 || slash + 1 >= id.size()) {
+                std::printf("rmgen: --builtin には <作者>/<名前> を渡します\n");
+                return 2;
+            }
+            builtin = rmgen::BuiltinScripts{id.substr(0, slash), id.substr(slash + 1), {}};
         } else {
             std::printf("rmgen: 使い方: rmgen --out <フォルダ> --root <フォルダ> [--root <フォルダ> ...]\n");
             return 2;
@@ -173,6 +185,10 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (out.empty() || roots.empty()) {
         std::printf("rmgen: --out と --root が必要です\n");
+        return 2;
+    }
+    if (builtin && !scripts) {
+        std::printf("rmgen: --builtin は --scripts と一緒に使います\n");
         return 2;
     }
 
@@ -186,6 +202,23 @@ int wmain(int argc, wchar_t** argv) {
         if (!ListHeaders(base, files, why, skip)) {
             std::printf("rmgen: error RM0007: フォルダの中を読めませんでした: %s (%s)\n", U8(base).c_str(), why.c_str());
             return 2;
+        }
+        if (builtin) {
+            // テンプレートの .cpp (同じ翻訳単位に取り込む): 名前の順に。
+            std::vector<std::string> sources;
+            std::error_code lec;
+            for (fs::recursive_directory_iterator it(base, fs::directory_options::skip_permission_denied, lec), end; !lec && it != end;
+                 it.increment(lec)) {
+                std::error_code entryEc;
+                if (it->path().extension() != L".cpp" || !it->is_regular_file(entryEc)) continue;
+                std::string rel = U8(it->path().lexically_relative(base));
+                for (char& c : rel) {
+                    if (c == '\\') c = '/';
+                }
+                sources.push_back(std::move(rel));
+            }
+            std::sort(sources.begin(), sources.end());
+            for (std::string& s : sources) builtin->sources.push_back(std::move(s));
         }
         for (const fs::path& file : files) {
             std::string text;
@@ -229,7 +262,9 @@ int wmain(int argc, wchar_t** argv) {
         written += wrote ? 1 : 0;
         return true;
     };
-    if (scripts) {
+    if (builtin) {
+        if (!emit("rm_builtin.cpp", rmgen::EmitScripts(headers, &*builtin))) return 2;
+    } else if (scripts) {
         if (!emit("rm_scripts.cpp", rmgen::EmitScripts(headers))) return 2;
     } else {
         for (const auto& h : headers) {

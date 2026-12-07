@@ -77,6 +77,8 @@ GameScripts::GameScripts(editor::SoftwareHost& host) : host_(host), module_(std:
         }
     };
     api_ = MakeScriptApi(world_);
+    builtins_ = BuiltinScriptsOf(host.Registry());
+    AttachBuiltins(*module_);
     debuggerWatch_ = std::jthread([wake = wake_.Signal()](std::stop_token stop) {
         std::mutex m;
         std::condition_variable_any cv;
@@ -167,7 +169,7 @@ void GameScripts::Finished(const ScriptBuildResult& r) {
         if (!toldNoVs_) log::Warn("{}", r.summary);
         toldNoVs_ = true;
     } else if (r.nothingToBuild) {
-        if (module_->Loaded()) {
+        if (module_->DllLoaded()) {
             log::Info("{}", r.summary);
             ready_ = std::filesystem::path();  // スクリプトがすべてなくなった: 何も使わない
         }
@@ -311,8 +313,13 @@ std::optional<std::filesystem::path> GameScripts::TakeReady(bool playing) {
     return r;
 }
 
+void GameScripts::AttachBuiltins(ScriptModule& m) {
+    for (const std::string& p : m.SetBuiltins(builtins_, api_)) log::Error("{}", p);
+}
+
 std::unique_ptr<ScriptModule> GameScripts::LoadModule(const std::filesystem::path& dll) {
     auto m = std::make_unique<ScriptModule>();
+    AttachBuiltins(*m);
     if (dll.empty()) return m;
     std::string why;
     if (!m->Load(dll, api_, &why)) {
