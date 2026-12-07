@@ -483,6 +483,31 @@ typedef struct RmGameApi2 {
     int (*transitioning)(void* ctx);
 } RmGameApi2;
 
+/* ゲームそのもの、版 3 (docs/SCENE_LOADING.md): 版 2 の全部と、シーンを裏で読む・重ねて読む・切り替えても残す。
+ * 名前はゲームのシーンの一覧の名前 (loadScene と同じ)。
+ * preload: 裏で読み始める (切り替えない。後の loadScene はすぐ切り替わる)。1 = 頼んだ、0 = そんなシーンはない。
+ * loadProgress: 読んでいるシーンの進み具合 0..1 (読んでいない: 1)。戻らない。
+ * loading / loadingScene: 読んでいる途中か (1) / そのシーンの名前 (sceneName と同じようにコピーし、全体の長さを返す)。
+ * addScene: 今のシーンに重ねて読む (読み終わったフレームの後で足す)。1 = 頼んだ、0 = 今のシーン・足してある・切り替えの途中 …
+ * removeScene: 重ねて読んだシーンの物を消す (フレームの終わりに EndPlay)。sceneAdded: 足し終わっているか。
+ * keep: エンティティに「シーンを切り替えても残す」を付ける / 外す (keep 0)。保存はしない。isKept: それか親に付いているか。 */
+#define RM_PART_GAME_VERSION3 3u
+typedef struct RmGameApi3 {
+    void (*quit)(void* ctx);
+    int (*loadScene)(void* ctx, const char* nameUtf8, const RmTransition* how);
+    int (*loadSceneAt)(void* ctx, int32_t index, const RmTransition* how);
+    int (*transitioning)(void* ctx);
+    int (*preload)(void* ctx, const char* nameUtf8);
+    float (*loadProgress)(void* ctx);
+    int (*loading)(void* ctx);
+    uint32_t (*loadingScene)(void* ctx, char* buf, uint32_t cap);
+    int (*addScene)(void* ctx, const char* nameUtf8);
+    int (*removeScene)(void* ctx, const char* nameUtf8);
+    int (*sceneAdded)(void* ctx, const char* nameUtf8);
+    int (*keep)(void* ctx, RmEntityId e, int keep);
+    int (*isKept)(void* ctx, RmEntityId e);
+} RmGameApi3;
+
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */
 typedef const RmModule* (*RmModuleInitFn)(const RmApi* api, uint32_t abi);

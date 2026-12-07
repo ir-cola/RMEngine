@@ -14,6 +14,7 @@
 #include "platform/Gfx.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/SceneLoad.h"
 
 #include <d2d1_1.h>
 
@@ -51,6 +52,13 @@ public:
     // 別の空間の絵の上に (3D のゲームに重ねる 2D の層: カメラ (2D)「3D の上に重ねる」)。ゲーム自身の
     // 描画担当の後に、他の空間の描画担当が描く。既定では何もしない。
     virtual void DrawOverlay(const GameDrawFrame& f) { (void)f; }
+    // 裏で読んだ、これから切り替えるシーン (`f.scene`) が使うモデル・マテリアル・画像を、`until` (LoadClock の秒) まで
+    // 今のキャッシュに入れる (GPU に上げる)。描く物は無い (f.dc に何も描かない)。描くときと同じ関数を通す (読み方を
+    // 2 つにしない: docs/SCENE_LOADING.md 3 章)。いくつ用意したかを返す。既定: 何もしない。
+    virtual PrepareCount Prepare(const GameDrawFrame& f, double until) {
+        (void)f, (void)until;
+        return {};
+    }
 };
 
 // ゲーム画面全体の上に、すべての空間の絵の後に描く (ゲーム UI: rm_engine/game_ui)。空間には属さず、

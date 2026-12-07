@@ -21,6 +21,7 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace rm::game_x_2d {
@@ -37,14 +38,36 @@ public:
     void Draw(const game_production::GameDrawFrame& f) override { DrawWith(f, false); }
     void DrawOverlay(const game_production::GameDrawFrame& f) override { DrawWith(f, true); }
 
+    // 裏で読んだシーンの画像を、描くときと同じ置き方 (PlaceScene) と Image で先に読んでおく (時間まで。後の物は次のフレーム)。
+    game_production::PrepareCount Prepare(const game_production::GameDrawFrame& f, double until) override {
+        Sync(f);
+        game_production::PrepareCount n;
+        std::unordered_set<std::string> seen;
+        const ImageLookup2D images = [&](const AssetRef& ref) -> const Image2D* {
+            if (ref.Empty() || !seen.insert(ref.guid).second) return nullptr;
+            ++n.total;
+            if (!images_.contains(ref.guid) && game_production::LoadClock() >= until) return nullptr;
+            ++n.done;
+            const Loaded* img = Image(f, ref);
+            return img ? &img->view : nullptr;
+        };
+        (void)PlaceScene(f.scene, images);
+        return n;
+    }
+
 private:
-    void DrawWith(const game_production::GameDrawFrame& f, bool overlay) {
-        if (generation_ != f.gfx.Generation() || dc_ != f.dc) {  // デバイスが作り直された: ビットマップは捨てる
+    // デバイスが作り直された (または別の dc): ビットマップは捨てる。
+    void Sync(const game_production::GameDrawFrame& f) {
+        if (generation_ != f.gfx.Generation() || dc_ != f.dc) {
             generation_ = f.gfx.Generation();
             dc_ = f.dc;
             images_.clear();
             renderer_ = {};
         }
+    }
+
+    void DrawWith(const game_production::GameDrawFrame& f, bool overlay) {
+        Sync(f);
         if (f.registry) drawers_.Sync(*f.registry);
         // 物を置く・並べるのはシーンビューと同じ 1 か所 (World2D)。画像はゲームのアセットから。
         const ImageLookup2D images = [&](const AssetRef& ref) -> const Image2D* {

@@ -42,6 +42,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace rm::game_x_3d {
@@ -52,23 +53,9 @@ class Draw3D final : public game_production::GameDrawer {
 public:
     void Draw(const game_production::GameDrawFrame& f) override {
         const Color bg = f.background;
-        if (!renderer_.Ready() || generation_ != f.gfx.Generation()) {
-            bitmap_.Reset();
-            picture_ = nullptr;
-            models_.clear();  // (もう無いデバイスの上に作ったもの)
-            pictures_.clear();
-            materials_.clear();
-            stores_.clear();
-            sky_ = SkyPainter{};
-            worldMeshSet_.Reset();
-            generation_ = f.gfx.Generation();
-            std::string err;
-            if (!renderer_.Init(f.gfx.D3D(), &err)) {
-                if (!told_) log::Error("3D の描画を始められません: {}", err);
-                told_ = true;
-                f.dc->Clear(D2D1::ColorF(bg.r, bg.g, bg.b, 1));
-                return;
-            }
+        if (!Start(f)) {
+            f.dc->Clear(D2D1::ColorF(bg.r, bg.g, bg.b, 1));
+            return;
         }
         const std::string transform = reflect::TypeOf<space3d::Transform>().name, mesh = reflect::TypeOf<MeshRenderer>().name,
                           camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name;
@@ -266,7 +253,54 @@ public:
         f.dc->DrawBitmap(bitmap_.Get(), D2D1::RectF(0, 0, f.width, f.height));
     }
 
+    // 裏で読んだシーンのモデルとマテリアルを、描くときと同じ ModelOf / MaterialOf で GPU に上げておく (時間まで)。
+    game_production::PrepareCount Prepare(const game_production::GameDrawFrame& f, double until) override {
+        game_production::PrepareCount n;
+        if (!Start(f)) return n;  // (描けない: 用意する物も無い)
+        const std::string mesh = reflect::TypeOf<MeshRenderer>().name;
+        std::unordered_set<std::string> seen;
+        auto one = [&](const std::string& guid, bool cached, auto&& make) {
+            if (guid.empty() || !seen.insert(guid).second) return;
+            ++n.total;
+            if (cached || game_production::LoadClock() < until) {
+                make();
+                ++n.done;
+            }
+        };
+        for (const game_production::SceneEntity& e : f.scene.Entities()) {
+            const game_production::Component* mc = e.FindComponent(mesh);
+            if (!mc || !mc->Known()) continue;
+            const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
+            for (const AssetRef& ref : mr->materials) {
+                one("m:" + ref.guid, ref.Empty() || materials_.contains(ref.guid), [&] { MaterialOf(f, ref); });
+            }
+            if (!ShapeOf(mr->shape) && !mr->model.Empty()) one("o:" + mr->model.guid, models_.contains(mr->model.guid), [&] { ModelOf(f, mr->model); });
+        }
+        return n;
+    }
+
 private:
+    // 3D の描画を始める (GPU のデバイスが作り直されたら、その上に作ったものを全部捨てて作り直す)。false: 描けない。
+    bool Start(const game_production::GameDrawFrame& f) {
+        if (renderer_.Ready() && generation_ == f.gfx.Generation()) return true;
+        bitmap_.Reset();
+        picture_ = nullptr;
+        models_.clear();  // (もう無いデバイスの上に作ったもの)
+        pictures_.clear();
+        materials_.clear();
+        stores_.clear();
+        sky_ = SkyPainter{};
+        worldMeshSet_.Reset();
+        generation_ = f.gfx.Generation();
+        std::string err;
+        if (!renderer_.Init(f.gfx.D3D(), &err)) {
+            if (!told_) log::Error("3D の描画を始められません: {}", err);
+            told_ = true;
+            return false;
+        }
+        return true;
+    }
+
     struct Model {
         std::shared_ptr<const space3d::GpuMesh> gpu;
         std::vector<space3d::DrawMaterial> materials;

@@ -770,7 +770,7 @@ GameSettings::space = "2d"   (プロジェクトのデータ。空 = order が�
     - **右クリックの複製・削除** (2026-11-25): シーンのパネルの行とヒエラルキーの一番上の行 (核の木に `Source::TopActions` を足した: 一番上の行の右クリックで先頭に出る行) が同じ `SceneFileActions` を出す。複製 = 元と同じフォルダーの「<名前> 2」… (`CopyScenePath`。数で終わる名前はその次から)、開いているシーンは保存と同じテキスト (今の中身)、ほかはファイルのまま。新しい ID は `AssetOf` (書いた直後に `.meta`)。一覧にあれば元のすぐ後ろ (`SceneListWithCopy`)。削除 = `SoftwareHost::Ask` で確かめてから `SoftwareHost::DeleteAsset` (= `AssetLibrary::Delete`: .meta ごとごみ箱、ごみ箱に入らない物は消さない)、一覧・ビルド・初期シーンから外す (`SceneListWithout`)。開いているシーンなら先に次のシーン (`SceneAfterDelete`: 初期シーン → 一覧の次 → 前 → 一覧に無い Assets のシーン) を開く。ほかにシーンが無ければ消させない。ファイルの操作は Undo に積まず、一覧の変更だけが `SceneListCommand` で履歴に積まれる。純粋な部分は `TestSceneFile.cpp`
     - Play: 切り替えは Play のコピーの中だけ (開いているシーンは今の中身、ほかはファイルから)。■ で開いていたシーンに戻る
     - 書き出し: `ScenesForExport` (一覧の全部、読めないものは外して警告、`first` の位置を game.json の `"first"` に)。プラグインも全部のシーンの部品から数える。テストあり (TestSceneFile・TestScripts・TestExport)
-    - ★ まだ: エンティティを残す形 (DontDestroyOnLoad)・非同期の読み込み・追加読み込み
+    - **裏で読む・残す・重ねて読む** (2026-12-07。版 0.0.112。設計は [SCENE_LOADING.md](SCENE_LOADING.md)): `SceneLoader` (`runtime/SceneLoad.h`) が 1 本の作業スレッド (`std::jthread`) でシーンのファイル・使うアセットのバイト・その先のファイル (口 `kPreloadFilesPoint`) を読み、主のスレッドで `Scene::Load` → 描き手と音の `Prepare` (1 フレーム 4 ms まで) → 切り替え。切り替える所は `SwitchAskedScene` の 1 か所のまま (幕は真ん中で待つ・のぞく演出は `TransitionPhase::Wait`)。エンティティの「シーンを切り替えても残す」(`Entity::keep`・`rm::Game::Keep`) は id のまま次のシーンへ移り (ぶつかる新しいシーンの id を変える)、スクリプトは EndPlay / BeginPlay を受けない。ゲームの設定の「いつも読むシーン」「読み込み中のシーン」。`rm::Game::AddScene / RemoveScene / SceneAdded / Preload / LoadProgress` (スクリプトの表 `RmGameApi3`)。テストは `TestSceneLoading.cpp`
 
 ### 音 (2026-11-13。設計: TestEngine `RME_PLATFORM.md` の音・`AUDIO_V2.md`)
 

@@ -42,8 +42,10 @@ public:
     void Frame(const game_production::PlayFrame& f) override;
     void SetPaused(bool paused) override;
     // シーンが切り替わった: 前のシーンのすべての 音源 が止まる (フェードつき)。その音楽は、新しい
-    // シーンが同じ音を音楽として始めるときだけ続く (次の Frame が決める)。
-    void SceneSwitched() override;
+    // シーンが同じ音を音楽として始めるときだけ続く (次の Frame が決める)。残す物 (`kept`) の音源は鳴り続ける。
+    void SceneSwitched(std::span<const int> kept) override;
+    // 裏で読んだシーンの音源の音を先に開く (鳴らすときと同じ Sound)。
+    game_production::PrepareCount Prepare(const game_production::Scene& scene, double until) override;
 
     // 他のサービスの音 (ゲームの UI のボタン): 1 回だけ、効果音のバスで。
     void PlaySound(const AssetRef& sound, float volume) override { PlayOnce(sound, volume, 1, nullptr); }

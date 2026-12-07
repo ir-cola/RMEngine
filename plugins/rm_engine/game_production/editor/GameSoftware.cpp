@@ -1537,6 +1537,12 @@ private:
             world.sceneIds.push_back(playScenes_[i].guid);
             if (playScenes_[i] == AssetRef{slot_.guid}) world.sceneIndex = static_cast<int>(i);
         }
+        // シーンを裏で読む・重ねて読む (docs/SCENE_LOADING.md): 読む道と、ゲームの設定のシーン。
+        ResetSceneLoading(world);
+        sceneLoader_.SetHost(PlayLoadHost());
+        world.loader = &sceneLoader_;
+        world.alwaysScene = SettingScene(settings_.alwaysScene, "いつも読むシーン");
+        world.loadingScene = SettingScene(settings_.loadingScene, "読み込み中のシーン");
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
         scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
@@ -1549,6 +1555,7 @@ private:
         }
         kept_.clear();       // (この値を残す: この Play のものだけ)
         keptLeft_.clear();
+        StartAlwaysScene(*playScene_, world);  // いつも読むシーン (その物は全部「残す」。スクリプトが動く前に)
         StartServices();     // 音 ... (プラグインの PlayServices): ■ まで
         play_ = PlayState::Playing;
         lastTick_ = c.Time();
@@ -1619,16 +1626,17 @@ private:
         // 切り替えた後は別のシーンのものになる)。
         // (演出があるときは、切り替える時まで待ってから: 切り替える直前に読む)
         std::vector<std::pair<Kept, json::Value>> leaving;
-        const SceneSwitch sw = SwitchAskedScene(
-            *playScene_, world, scripts_.Runner(), scripts_.Module(), settings_.scriptOrder,
-            [this](size_t index, Scene& into, std::string* why) { return ReadPlayScene(index, into, why); }, &err,
-            [this, &leaving] {
-                if (PlayingOwnScene()) leaving = ReadKept();
-            });
+        // 裏で読んだシーンの準備 (音を開く: 鳴らすときと同じ関数。1 フレームに 4 ms まで)。絵はビューが自分の読み込みの
+        // スレッドで読む (最初に描くとき)。
+        if (sceneLoader_.Busy()) sceneLoader_.Prepare([this](const Scene& s, double until) { return services_.Prepare(s, until); });
+        const SceneSwitch sw = SwitchAskedScene(*playScene_, world, scripts_.Runner(), scripts_.Module(), settings_.scriptOrder, {}, &err,
+                                                [this, &leaving] {
+                                                    if (PlayingOwnScene()) leaving = ReadKept();
+                                                });
         if (sw == SceneSwitch::Switched) {
             for (auto& kv : leaving) keptLeft_.push_back(std::move(kv));
             kept_.clear();
-            services_.SceneSwitched();
+            services_.SceneSwitched(world.switchedKept);  // (残す物の音は鳴り続ける)
             runner_.SetCamera(SceneCamera(*playScene_, cameraTypes_, settings_.startCamera.id));
             log::Info("シーンを切り替えました: {} → {} (Play の中だけ。■ で {} に戻ります)", from, world.sceneNames[static_cast<size_t>(world.sceneIndex)],
                       SceneTitle(AssetRef{slot_.guid}));
@@ -1643,31 +1651,70 @@ private:
         }
     }
 
-    // Play のために読んだゲームのシーン (Game::LoadScene): 開いているものは今の状態、ほかは
-    // そのファイルから (保存されたまま)。
-    bool ReadPlayScene(size_t index, Scene& into, std::string* error) {
-        if (index >= playScenes_.size()) return false;
-        const AssetRef& ref = playScenes_[index];
-        if (ref == AssetRef{slot_.guid}) {
-            into.Load(scene_.Save());
+    // Play のために読むゲームのシーン (Game::LoadScene・AddScene: SceneLoad.h): 開いているものは今の状態、ほかは
+    // そのファイルから (保存されたまま)。ファイルを読んで JSON にするのは裏のスレッド (ファイルの場所は Play の始めに
+    // 表で決めておく: アセットの一覧は表のもの)、Scene を作って Prefab を今のファイルに合わせるのは表。
+    SceneLoadHost PlayLoadHost() {
+        struct Source {
+            fs::path file;
+            std::string title;
+        };
+        std::vector<Source> sources;
+        for (const AssetRef& ref : playScenes_) sources.push_back({ref == AssetRef{slot_.guid} ? fs::path() : host_.AssetFile(ref), SceneTitle(ref)});
+        const std::string missing = TrU8("ファイルが Assets に見つかりません");
+        const fs::path root = host_.GetProject().Root();
+        const RuntimeRegistry* registry = &host_.Registry();
+        SceneLoadHost h;
+        h.ready = [this](size_t index) -> std::optional<json::Value> {
+            if (index < playScenes_.size() && playScenes_[index] == AssetRef{slot_.guid}) return scene_.Save();
+            return std::nullopt;
+        };
+        h.read = [sources, missing, root, registry](size_t index, std::string* error, std::vector<std::string>& warnings) -> std::optional<json::Value> {
+            if (index >= sources.size()) return std::nullopt;
+            const Source& s = sources[index];
+            std::string err;
+            const auto bytes = s.file.empty() ? std::nullopt : platform::ReadFileBytes(s.file, &err);
+            auto scene = bytes ? ReadSceneFile(*bytes, &err, registry) : std::nullopt;
+            if (!scene) {
+                if (error) *error = std::format("{}: {}", s.title, s.file.empty() ? missing : err);
+                return std::nullopt;
+            }
+            // シーンの外のファイル (SceneData/…) を戻す (JoinData と同じ)。
+            JoinSceneData(*scene, *registry, [&root](const std::string& path) -> std::optional<std::string> {
+                std::string why;
+                return platform::ReadFileBytes(root / PathFromUtf8(path), &why);
+            }, warnings);
+            return scene;
+        };
+        h.build = [this](size_t, const json::Value& doc, Scene& into, std::string*) {
+            into.SetComponentTypes(scene_.ComponentTypes(), scene_.MultipleTypes());
+            into.SetSettingTypes(scene_.SettingTypes());
+            reflect::Warnings warnings;
+            into.Load(doc, &warnings);
+            reflect::Warnings prefabWarnings;
+            RefreshPrefabsIn(into, prefabWarnings);  // (その Prefab は今のファイルのとおりに。開いたときと同じ)
+            for (const auto& w : warnings) log::Warn("シーン: {}", w);
+            for (const auto& w : prefabWarnings) log::Warn("Prefab: {}", w);
             return true;
-        }
-        const fs::path file = host_.AssetFile(ref);
-        std::string err;
-        const auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
-        auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
-        if (!scene) {
-            if (error) *error = std::format("{}: {}", SceneTitle(ref), file.empty() ? TrU8("ファイルが Assets に見つかりません") : err);
-            return false;
-        }
-        JoinData(*scene);
-        reflect::Warnings warnings;
-        into.Load(*scene, &warnings);
-        reflect::Warnings prefabWarnings;
-        RefreshPrefabsIn(into, prefabWarnings);  // (その Prefab は今のファイルのとおりに。開いたときと同じ)
-        for (const auto& w : warnings) log::Warn("シーン: {}", w);
-        for (const auto& w : prefabWarnings) log::Warn("Prefab: {}", w);
-        return true;
+        };
+        h.log = [](int level, std::string_view t) {
+            if (level >= 2) {
+                log::Error("{}", t);
+            } else if (level == 1) {
+                log::Warn("{}", t);
+            } else {
+                log::Info("{}", t);
+            }
+        };
+        return h;
+    }
+
+    // ゲームの設定が指すシーン (いつも読むシーン・読み込み中のシーン) の、Play のシーンの一覧での位置。無ければ知らせて -1。
+    int SettingScene(const AssetRef& ref, const char* what) {
+        if (ref.Empty()) return -1;
+        const int at = SceneIndexOf(scripts_.World(), ref);
+        if (at < 0) log::Warn("ゲームの設定の「{}」がゲームのシーンの一覧にない (またはビルドから外した) ので使いません", what);
+        return at;
     }
 
     void StopPlay() {
@@ -1683,6 +1730,7 @@ private:
         scripts_.World().timeScale = 1;
         scripts_.World().ResetCursor();  // (■: 閉じ込めたカーソルを放す)
         ResetTransition(scripts_.World().transition);  // (■: 演出の途中も全部捨てる。次の Play に持ち越さない)
+        ResetSceneLoading(scripts_.World());           // (読みかけ・重ねたシーンの記録も: 裏のスレッドは止めて待つ)
         transition_.Reset();
         lockedDelta_.reset();
         services_.Stop();    // すべての音が止まる (■: これ以後ゲームの音は何も聞こえない)
@@ -1907,6 +1955,11 @@ private:
         scene_.Load(saved);  // 古いスクリプトのオブジェクトが消える (読んだままに保つ)
         std::vector<ScriptRunner::RunState> running;
         json::Value playing;
+        if (sceneLoader_.Busy()) {
+            // 裏で読みかけのシーンは古いスクリプトのオブジェクトを持つ: 捨てる (切り替えを待っていれば、もう一度頼み直す)。
+            sceneLoader_.Clear();
+            scripts_.World().addAsked.clear();
+        }
         if (playScene_) {
             running = scripts_.Runner().Remember(*playScene_);
             playing = playScene_->Save();
@@ -2339,7 +2392,7 @@ private:
         editor::inspector::Block b{&reflect::TypeOf<GameSettings>(), &settings_, &unknowns_, {}, {}, {}};
         switch (tab) {
             case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
-            case 1: b.fields = {"transition", "tags", "layers"}; break;
+            case 1: b.fields = {"transition", "alwaysScene", "loadingScene", "tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
             default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;
         }
@@ -4299,6 +4352,9 @@ private:
     mutable std::pair<uint64_t, uint64_t> overridesStamp_{~uint64_t{0}, ~uint64_t{0}};
     std::vector<std::string> prefabFiles_;
     double prefabFilesTime_ = 0;
+    // Play 中にシーンを裏で読む (SceneLoad.h)。最後に置く: 先に消える (裏のスレッドを止めて待ち、読みかけのシーンの
+    // スクリプトのオブジェクトを DLL より先に消す)。
+    SceneLoader sceneLoader_;
 };
 
 }  // namespace

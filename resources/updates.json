@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.112",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "ゲーム制作: シーンを裏で読むようにしました。モデル・画像・音まで読み終えてから切り替えるので、切り替えの途中や後で止まりません。演出の幕は読み終わるまで閉じたまま待ちます",
+          "en": "Game production: scenes now load in the background. Models, images and sounds are loaded before the switch, so the game no longer stalls during or after it. A transition curtain stays closed until loading finishes"
+        },
+        {
+          "ja": "ゲーム制作: エンティティの「シーンを切り替えても残す」と、ゲームの設定の「いつも読むシーン」で、プレイヤーや BGM を次のシーンへ持っていけます。「読み込み中のシーン」を決めると、時間のかかる切り替えの間それを見せます",
+          "en": "Game production: the entity option Keep when switching scenes and the game setting Always-loaded scene carry players and music into the next scene. Set a Loading scene to show it while a slow switch loads"
+        },
+        {
+          "ja": "ゲーム制作: スクリプトに rm::Game::Preload・LoadProgress・AddScene・RemoveScene・Keep などを足しました (Play 中にシーンを重ねて読めます)",
+          "en": "Game production: scripts gain rm::Game::Preload, LoadProgress, AddScene, RemoveScene, Keep and more (scenes can be added on top while playing)"
+        }
+      ]
+    },
+    {
       "version": "0.0.111",
       "date": "2026-12-07",
       "items": [

@@ -650,7 +650,7 @@ RM_TEST(Weather_WetMapMostSnowNear) {
 // エディターの「はじめから積もっている雪」の見本は、粗く広い地図 (1 マス kPreviewWetMapCell m: 512 m 四方。ROADMAP 5: 128 m
 // 四方では、遠くの丘が地図の縁の値で塗られた)。マスを探す・描くための地図・最初のマスは、地図の 1 マスで数える。
 RM_TEST(Weather_PreviewWetMapCell) {
-    CHECK(kPreviewWetMapCell * static_cast<float>(kWetMapCells) >= 512.f);
+    static_assert(kPreviewWetMapCell * static_cast<float>(kWetMapCells) >= 512.f);
     int fx = 0, fz = 0;
     WetMapFirst({100.f, 0.f, -100.f}, fx, fz, kPreviewWetMapCell);
     CHECK(fx == 12 - kWetMapCells / 2 && fz == -13 - kWetMapCells / 2);

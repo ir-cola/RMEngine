@@ -110,7 +110,10 @@ namespace {
 class PlayTerrainEdits final : public game_production::PlayService {
 public:
     ~PlayTerrainEdits() override { Undo(); }
-    void SceneSwitched() override { Undo(); }
+    void SceneSwitched(std::span<const int> kept) override {
+        (void)kept;
+        Undo();
+    }
 
 private:
     static void Undo() {

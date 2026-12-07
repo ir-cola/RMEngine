@@ -56,8 +56,19 @@ void BeginTransition(TransitionRun& run, const SceneTransition& how, uint32_t se
     run.skipDt = true;  // (頼んだフレームの秒は、頼む前に過ぎたもの)
 }
 
+void WaitBeforeStart(TransitionRun& run) {
+    if (run.phase == TransitionPhase::Capture && !run.waited) run.phase = TransitionPhase::Wait;
+}
+
+void StartAfterWait(TransitionRun& run) {
+    if (run.phase != TransitionPhase::Wait) return;
+    run.phase = TransitionPhase::Capture;
+    run.skipDt = true;  // (待っていた時間は数えない)
+}
+
 bool StepTransition(TransitionRun& run, float realDt) {
     if (!run.Active()) return false;
+    if (run.phase == TransitionPhase::Wait) return false;  // (StartAfterWait まで: 何も進めない)
     const float dt = std::exchange(run.skipDt, false) || !std::isfinite(realDt) ? 0.f : std::max(realDt, 0.f);
     if (run.phase == TransitionPhase::Capture) {
         // 頼んだフレームの Step: 描く道がこの後で前の画面を写す。次の Step (次のフレームの初め) で切り替える。
@@ -97,7 +108,7 @@ float TransitionProgress(const TransitionRun& run) {
 
 TransitionLook LookOf(const TransitionRun& run) {
     TransitionLook look;
-    if (!run.Active()) return look;
+    if (!run.Active() || run.phase == TransitionPhase::Wait) return look;  // (待つ間: 今のシーンがそのまま見える)
     look.visible = true;
     const EaseCurve ease = EaseCurveOf(static_cast<int>(run.how.ease));
     if (run.phase == TransitionPhase::Capture) {

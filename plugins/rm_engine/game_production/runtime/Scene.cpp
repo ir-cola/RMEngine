@@ -271,6 +271,70 @@ size_t Scene::Delete(std::span<const int> ids) {
     return before - entities_.size();
 }
 
+std::vector<SceneEntity> Scene::Extract(std::span<const int> roots, size_t* lifted) {
+    const std::vector<int> tops = Roots(roots);
+    const std::unordered_set<int> inside = Subtree(tops);
+    std::vector<SceneEntity> out;
+    out.reserve(inside.size());
+    size_t up = 0;
+    for (const TreeEntry& t : TreeOrder()) {  // (親が子より先)
+        if (!inside.contains(t.entity->data.id)) continue;
+        SceneEntity& e = entities_[IndexOf(t.entity->data.id)];
+        out.push_back(std::move(e));
+    }
+    for (SceneEntity& e : out) {
+        if (e.data.parent == 0 || inside.contains(e.data.parent)) continue;
+        e.data.parent = 0;  // 親は残る物: 一番上へ
+        ++up;
+    }
+    std::erase_if(entities_, [&](const SceneEntity& e) { return inside.contains(e.data.id); });
+    Touch();
+    if (lifted) *lifted = up;
+    return out;
+}
+
+std::unordered_map<int, int> Scene::MakeRoomFor(const std::unordered_set<int>& taken) {
+    std::unordered_map<int, int> to;
+    int next = nextId_;
+    for (const int id : taken) next = std::max(next, id + 1);
+    for (SceneEntity& e : entities_) {
+        if (!taken.contains(e.data.id)) continue;
+        const int old = e.data.id;  // (`to[e.data.id] = e.data.id = …` は右が先: 新しい id が鍵になってしまう)
+        e.data.id = next++;
+        to[old] = e.data.id;
+    }
+    if (to.empty()) return to;
+    for (SceneEntity& e : entities_) {
+        if (const auto it = to.find(e.data.parent); it != to.end()) e.data.parent = it->second;
+        e.MapEntityRefs(to, false);  // (ほかの参照はそのまま)
+    }
+    nextId_ = next;
+    Touch();
+    return to;
+}
+
+std::unordered_map<int, int> Scene::Renumber(int first) {
+    std::unordered_map<int, int> to;
+    int next = std::max(first, 1);
+    for (SceneEntity& e : entities_) to[e.data.id] = next++;
+    for (SceneEntity& e : entities_) {
+        e.data.id = to[e.data.id];
+        if (const auto it = to.find(e.data.parent); it != to.end()) e.data.parent = it->second;
+        e.MapEntityRefs(to, true);  // (このシーンの外を指す参照は、何も指さない)
+    }
+    nextId_ = next;
+    Touch();
+    return to;
+}
+
+void Scene::Adopt(std::vector<SceneEntity> list) {
+    for (SceneEntity& e : list) {
+        nextId_ = std::max(nextId_, e.data.id + 1);
+        entities_.push_back(std::move(e));
+    }
+    Touch();
+}
+
 bool Scene::Move(std::span<const int> ids, int parent, size_t index) {
     if (parent != 0 && !Find(parent)) return false;
     const std::vector<int> roots = Roots(ids);

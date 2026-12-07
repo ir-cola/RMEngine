@@ -41,6 +41,9 @@ struct Entity {
     // エンティティを探したり並べたりするための名前 (スクリプト: rm::FindWithTag, Entity::Layer)。ゲームの設定が一覧にする。
     RM_PROPERTY(Edit, Label="タグ", Tooltip="スクリプトで探すときの名前 (rm::FindWithTag(\"Enemy\"))。ゲームの設定の「タグ」に一覧を書いておけます。空: なし") std::string tag;
     RM_PROPERTY(Edit, Label="レイヤー", Tooltip="ゲームの設定の「レイヤー」の名前。空: 既定 (0 番)") std::string layer;
+    // Play 中にシーンを切り替えても、その下の物ごと次のシーンへ移る (docs/SCENE_LOADING.md 4 章。スクリプトの
+    // rm::Game::Keep も同じ印を付ける: Play のコピーにだけ付くので保存されない)。
+    RM_PROPERTY(Edit, Label="シーンを切り替えても残す", Tooltip="Play 中にシーンを切り替えても、このエンティティと中のもの全部が次のシーンへ移ります (スクリプトは動き続けます)。BGM や管理役に") bool keep = false;
 };
 
 // 置いた Prefab のエンティティがどこから来たか。エンティティの "prefab" キーとして保存する (設定
@@ -233,6 +236,21 @@ public:
     // 中身はそのままにする: エディターが、それぞれのファイルからもう一度作る。false: `root` が
     // ルートではない、または `prefab` にエンティティが無い。
     bool ApplyPrefab(int root, const json::Value& prefab, const json::Value& overrides, reflect::Warnings* warnings = nullptr);
+
+    // --- シーンをまたいで物を移す (Play 中: docs/SCENE_LOADING.md) ------------------------------------
+    // 指定されたエンティティとその下の全部をこのシーンから外して返す (木の順: 親が子より先。部品のオブジェクトは
+    // 動かすだけ: スクリプトのデータの場所は変わらない)。外した物のうち、親が外さない物だったもの (ルート) は
+    // 一番上 (親 0) になる。`lifted`: そうして一番上に出した物 (親がいた物) の数。
+    std::vector<SceneEntity> Extract(std::span<const int> roots, size_t* lifted = nullptr);
+    // `taken` の id とぶつかるこのシーンの物に、新しい id を振る (NextId と `taken` の最大より後から。親と
+    // エンティティの参照も付け替える)。古い id -> 新しい id を返す。
+    std::unordered_map<int, int> MakeRoomFor(const std::unordered_set<int>& taken);
+    // このシーンの全部の物に `first` 以降の新しい id を振る (重ねて読むシーン: 足す先とぶつからない)。参照は
+    // このシーンの中の物だけを付け替え、ほかは消す (0)。古い id -> 新しい id を返す。
+    std::unordered_map<int, int> Renumber(int first);
+    // Extract が返した物を一番上の終わりに足す (id はそのまま: ぶつからないことは呼ぶ側が MakeRoomFor / Renumber で
+    // 決める)。NextId はその後ろになる。
+    void Adopt(std::vector<SceneEntity> list);
 
     // id は二度と使わない。Undo で古いシーンが戻ってきてもそう: 次の id (新しいエンティティが
     // もらうもの) は Undo のコマンドが覚えていて、KeepNextId で戻す。

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <unordered_set>
 
 namespace rm::game_x_audio {
 
@@ -147,8 +148,14 @@ void AudioService::Frame(const gp::PlayFrame& f) {
 
 void AudioService::SetPaused(bool paused) { engine_->PauseAll(paused); }
 
-void AudioService::SceneSwitched() {
+void AudioService::SceneSwitched(std::span<const int> kept) {
+    const std::unordered_set<int> stay(kept.begin(), kept.end());
+    std::unordered_map<SourceKey, Source, KeyHash> carried;  // (残す物の音源: 部品のオブジェクトも id も同じなので続く)
     for (auto& [key, s] : sources_) {
+        if (stay.contains(s.entity)) {
+            carried.emplace(key, s);
+            continue;
+        }
         if (s.voice != 0 && s.voice == music_) {
             musicOrphan_ = true;  // (次の Frame: 同じ BGM が引き継ぐか、止める)
             musicFade_ = s.fade;
@@ -157,7 +164,25 @@ void AudioService::SceneSwitched() {
         }
         StopVoice(s);
     }
-    sources_.clear();
+    sources_ = std::move(carried);
+}
+
+game_production::PrepareCount AudioService::Prepare(const game_production::Scene& scene, double until) {
+    game_production::PrepareCount n;
+    const std::string type = reflect::TypeOf<AudioSource>().name;
+    for (const gp::SceneEntity& e : scene.Entities()) {
+        for (const gp::Component& c : e.components) {
+            if (c.type != type || !c.Known()) continue;
+            const AudioSource* a = static_cast<const AudioSource*>(c.value.Get());
+            if (a->sound.Empty()) continue;
+            ++n.total;
+            if (sounds_.contains(a->sound.guid) || game_production::LoadClock() < until) {
+                Sound(a->sound);  // (開いてある物はそのまま)
+                ++n.done;
+            }
+        }
+    }
+    return n;
 }
 
 AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s, gp::Scene& scene) {

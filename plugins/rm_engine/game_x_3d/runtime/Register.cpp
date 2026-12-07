@@ -2,17 +2,20 @@
 
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
+#include "rm_engine/game_production/runtime/SceneLoad.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/CameraCycle.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/ScriptDebug3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptSky3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/game_x_3d/runtime/Spin.h"
+#include "rm_engine/space3d/runtime/MeshBake.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 namespace rm::game_x_3d {
@@ -26,6 +29,17 @@ void MirrorTransform(json::Value& data) {
     game_production::NegateJsonNumber(data, "position", 2);
     game_production::NegateJsonNumber(data, "rotation", 0);
     game_production::NegateJsonNumber(data, "rotation", 1);
+}
+
+// 裏でシーンを読むとき (SceneLoad.h): 焼いたモデルが描くときにさらに読む絵とクリップ、焼いたマテリアルの絵のパス。
+void PreloadFiles(std::string_view bytes, std::vector<std::string>& out) {
+    std::string err;
+    if (const auto mesh = space3d::ReadBakedMesh(bytes, &err)) {
+        for (const space3d::MeshImage& image : mesh->images) out.push_back(image.file);
+        for (const space3d::BakedClipFile& clip : mesh->clipFiles) out.push_back(clip.path);
+        return;
+    }
+    for (const BakedMaterialPicture& p : ReadBakedPictures(bytes)) out.push_back(p.path);
 }
 
 }  // namespace
@@ -77,6 +91,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // エンティティの位置 (3D のゲームの音は、そこから聞こえる: PlayServices.h)。
     static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D};
     registry.Contribute(game_production::kPlacePoint, kPlace);
+    static const game_production::PreloadFilesInfo kPreload{&PreloadFiles};
+    registry.Contribute(game_production::kPreloadFilesPoint, kPreload);
 }
 
 }  // namespace rm::game_x_3d

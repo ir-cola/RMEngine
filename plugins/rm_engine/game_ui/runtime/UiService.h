@@ -172,7 +172,8 @@ class UiService final : public game_production::PlayService {
 public:
     explicit UiService(const game_production::PlayHost& host) : host_(host) {}
     void Frame(const game_production::PlayFrame& f) override;
-    void SceneSwitched() override {
+    void SceneSwitched(std::span<const int> kept) override {
+        (void)kept;
         state_ = {};
         motion_ = {};
     }

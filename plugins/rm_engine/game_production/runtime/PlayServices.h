@@ -6,7 +6,8 @@
 //   Play / ゲームの開始        PlayServices::Start   出された全サービスを作る (PlayServiceInfo::create)
 //   毎フレーム                 Frame                 スクリプトとシステムのあと (動いたあとのシーン)
 //   ⏸ / ▶                      SetPaused
-//   シーンの切り替え           SceneSwitched         (Game::LoadScene: フレームの間)
+//   シーンの切り替え           SceneSwitched         (Game::LoadScene: フレームの間。残す物の id を渡す)
+//   裏で読んだシーンの準備     Prepare               (切り替える前に: 音を開く。docs/SCENE_LOADING.md)
 //   ■ / ゲームの終了           Stop                  全サービスが消える (音もいっしょに止まる)
 //
 //   // プラグインのランタイム側 (runtime/Register.cpp) で:
@@ -25,6 +26,7 @@
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/SceneLoad.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "ui/Types.h"
 
@@ -32,6 +34,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -107,8 +110,15 @@ public:
     virtual ~PlayService() = default;  // Stop: やっていることはすべてここで終わる
     virtual void Frame(const PlayFrame& f) { (void)f; }
     virtual void SetPaused(bool paused) { (void)paused; }
-    // Game::LoadScene がシーンを切り替えた (エンティティは別物になる - 同じ id がまた出ることもある)。
-    virtual void SceneSwitched() {}
+    // Game::LoadScene がシーンを切り替えた (エンティティは別物になる - 同じ id がまた出ることもある)。`kept`: 前のシーンから
+    // そのまま移った物 (シーンを切り替えても残す。id も部品のオブジェクトも同じ: 鳴っている音は続けてよい)。
+    virtual void SceneSwitched(std::span<const int> kept) { (void)kept; }
+    // 裏で読んだ、これから切り替えるシーン `scene` が使う物を、`until` (LoadClock の秒) まで先に用意する (音を開く)。
+    // 鳴らすときと同じ関数を通す (読み方を 2 つにしない)。いくつ用意したかを返す。既定: 何もしない。
+    virtual PrepareCount Prepare(const Scene& scene, double until) {
+        (void)scene, (void)until;
+        return {};
+    }
 };
 
 // 音を鳴らすサービスがほかに見せるもの (音: game_x_audio の AudioService) - ゲーム UI の
@@ -146,7 +156,8 @@ public:
     void Start(PlayHost host);
     void Frame(const PlayFrame& f);
     void SetPaused(bool paused);
-    void SceneSwitched();
+    void SceneSwitched(std::span<const int> kept = {});
+    PrepareCount Prepare(const Scene& scene, double until);
     // 全サービスを消す。最後に作ったものから。
     void Stop();
     bool Running() const { return host_ != nullptr; }

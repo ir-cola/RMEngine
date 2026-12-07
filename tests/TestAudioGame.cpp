@@ -236,21 +236,21 @@ RM_TEST(AudioGame_MusicCrossFadesAndGoesOnIntoTheNextScene) {
     p.Source(kSongB, true, AudioBus::Music);
     p.Frame();
     CHECK(a.Music() == second && p.Audio().Engine().Voices() == 1);
-    a.SceneSwitched();
+    a.SceneSwitched({});
     p.scene = Scene();
     p.scene.SetComponentTypes({&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<AudioSource>()}, {&reflect::TypeOf<AudioSource>()});
     p.Source(kSongB, true, AudioBus::Music);
     p.Frame();
     CHECK(a.Music() == second && a.Playing(second));
     // ... 別の BGM のシーンならそちらへクロスフェードし、BGM のないシーンなら音楽を手放す。
-    a.SceneSwitched();
+    a.SceneSwitched({});
     p.scene = Scene();
     p.scene.SetComponentTypes({&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<AudioSource>()}, {&reflect::TypeOf<AudioSource>()});
     p.Source(kSongA, true, AudioBus::Music);
     p.Frame();
     const auto third = a.Music();
     CHECK(third != second && a.Playing(third));
-    a.SceneSwitched();
+    a.SceneSwitched({});
     p.scene = Scene();
     p.Frame();
     CHECK(a.Music() == 0);

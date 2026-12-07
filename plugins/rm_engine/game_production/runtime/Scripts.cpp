@@ -259,7 +259,9 @@ int ApiSaveWriteWorld(void* ctx, const char* slot) {
         const std::vector<std::string> placement = w.registry ? PlacementTypes(*w.registry) : std::vector<std::string>{};
         // (このフレームの終わりに消える物は入れない: Destroy した物はもう無い物)
         const std::vector<const WorldSavePartInfo*> parts = w.registry ? WorldSaveParts(*w.registry) : std::vector<const WorldSavePartInfo*>{};
-        const json::Value world = CaptureWorld(*w.scene, w.sceneBase, placement, name, w.destroyAsked, parts, &w.sceneBaselines);
+        // (シーンを切り替えても残す物と、重ねて読んだシーンの物も入れない: このシーンに属さない。docs/SCENE_LOADING.md 4 章)
+        const std::vector<int> leaving = NotOfScene(*w.scene, w);
+        const json::Value world = CaptureWorld(*w.scene, w.sceneBase, placement, name, leaving, parts, &w.sceneBaselines);
         if (WriteSave(w.globals, w.saveFolder, s, &why, &world)) return 1;
     }
     if (w.log) w.log(1, std::format("Save::WriteWorld(\"{}\"): 書けませんでした: {}", s, why));
@@ -612,6 +614,63 @@ int ApiLoadSceneAt2(void* ctx, int32_t index, const RmTransition* t) {
 int ApiTransitioning(void* ctx) { return SceneBusy(W(ctx)) ? 1 : 0; }
 constexpr RmGameApi2 kGame2{&ApiQuit, &ApiLoadScene2, &ApiLoadSceneAt2, &ApiTransitioning};
 
+// ゲーム 版 3: シーンを裏で読む・重ねて読む・切り替えても残す (docs/SCENE_LOADING.md)。名前は一覧の名前 (LoadScene と同じ)。
+std::optional<int> SceneNamed(ScriptWorld& w, const char* name, const char* what) {
+    const std::string_view n = name ? name : "";
+    if (const auto at = FindSceneByName(w.sceneNames, n)) return static_cast<int>(*at);
+    w.TellOnce(std::format("scene:{}:{}", what, n), std::format("Game::{}(\"{}\"): そのシーンはゲームのシーンの一覧にありません (シーン パネルで足します)", what, n));
+    return std::nullopt;
+}
+int ApiPreload(void* ctx, const char* name) {
+    ScriptWorld& w = W(ctx);
+    const auto at = SceneNamed(w, name, "Preload");
+    if (!at || !w.loader) return 0;
+    if (*at != w.sceneIndex) w.loader->Request(static_cast<size_t>(*at));
+    return 1;
+}
+float ApiLoadProgress(void* ctx) { return SceneLoadProgress(W(ctx)); }
+int ApiLoading(void* ctx) { return LoadingSceneIndex(W(ctx)) >= 0 ? 1 : 0; }
+uint32_t ApiLoadingScene(void* ctx, char* buf, uint32_t cap) {
+    const ScriptWorld& w = W(ctx);
+    const int at = LoadingSceneIndex(w);
+    static const std::string kNone;
+    const std::string& name = at >= 0 && static_cast<size_t>(at) < w.sceneNames.size() ? w.sceneNames[static_cast<size_t>(at)] : kNone;
+    if (buf && cap > 0) {
+        const size_t n = std::min<size_t>(name.size(), cap - 1);
+        std::memcpy(buf, name.data(), n);
+        buf[n] = '\0';
+    }
+    return static_cast<uint32_t>(name.size());
+}
+int ApiAddScene(void* ctx, const char* name) {
+    ScriptWorld& w = W(ctx);
+    const auto at = SceneNamed(w, name, "AddScene");
+    return at && AddScene(w, *at) ? 1 : 0;
+}
+int ApiRemoveScene(void* ctx, const char* name) {
+    ScriptWorld& w = W(ctx);
+    const auto at = SceneNamed(w, name, "RemoveScene");
+    return at && w.scene && RemoveScene(*w.scene, w, *at) ? 1 : 0;
+}
+int ApiSceneAdded(void* ctx, const char* name) {
+    ScriptWorld& w = W(ctx);
+    const auto at = FindSceneByName(w.sceneNames, name ? name : "");
+    return at && SceneAdded(w, static_cast<int>(*at)) ? 1 : 0;
+}
+int ApiKeep(void* ctx, RmEntityId e, int keep) {
+    SceneEntity* x = EntityOf(ctx, e);
+    if (!x) return 0;
+    x->data.keep = keep != 0;  // (Play のシーンにだけ: 保存しない)
+    return 1;
+}
+int ApiIsKept(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    return EntityOf(ctx, e) && IsKept(*w.scene, static_cast<int>(e)) ? 1 : 0;
+}
+constexpr RmGameApi3 kGame3{&ApiQuit,        &ApiLoadScene2, &ApiLoadSceneAt2, &ApiTransitioning, &ApiPreload,
+                            &ApiLoadProgress, &ApiLoading,    &ApiLoadingScene,  &ApiAddScene,      &ApiRemoveScene,
+                            &ApiSceneAdded,   &ApiKeep,       &ApiIsKept};
+
 const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_INPUT_VERSION && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput;
     if (name && version == RM_PART_GLOBALS_VERSION && std::strcmp(name, RM_PART_GLOBALS) == 0) return &kGlobals;
@@ -619,6 +678,7 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_SAVE_VERSION2 && std::strcmp(name, RM_PART_SAVE) == 0) return &kSave2;
     if (name && version == RM_PART_GAME_VERSION && std::strcmp(name, RM_PART_GAME) == 0) return &kGame;
     if (name && version == RM_PART_GAME_VERSION2 && std::strcmp(name, RM_PART_GAME) == 0) return &kGame2;
+    if (name && version == RM_PART_GAME_VERSION3 && std::strcmp(name, RM_PART_GAME) == 0) return &kGame3;
     if (name && version == RM_PART_INPUT_VERSION2 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput2;
     if (name && version == RM_PART_INPUT_VERSION3 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput3;
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
@@ -1624,24 +1684,118 @@ void ScriptRunner::Stop(Scene& scene, ScriptWorld& world, const ScriptModule& mo
     world.scene = nullptr;
 }
 
+void ScriptRunner::EndScene(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order,
+                            const std::unordered_set<int>& keep) {
+    world.scene = &scene;
+    for (const Instance& in : Collect(scene, module, order)) {
+        if (keep.contains(in.entity)) continue;  // (残す物: 動き続ける)
+        if (started_.contains(in.data) && !crashed_.contains(in.data)) Call(world, in, 2, 0);
+    }
+    // 残す物のスクリプトだけを覚えておく (EndPlay の中で物が動いたかもしれない: 集め直す)。
+    std::unordered_set<const void*> stay;
+    for (const Instance& in : Collect(scene, module, order)) {
+        if (keep.contains(in.entity)) stay.insert(in.data);
+    }
+    std::erase_if(started_, [&](void* p) { return !stay.contains(p); });
+    std::erase_if(crashed_, [&](void* p) { return !stay.contains(p); });
+    std::vector<uint64_t> stop;
+    for (const CoroutineSlot& c : world.coroutines) {
+        if (!c.dead && !stay.contains(c.owner)) stop.push_back(c.id);  // (持ち主の無いものも: 今までどおりシーンと一緒に止まる)
+    }
+    for (const uint64_t id : stop) world.StopCoroutine(id);
+    world.events.clear();
+    world.destroyAsked.clear();
+    world.removeAsked.clear();
+    world.scene = nullptr;
+}
+
 bool SceneBusy(const ScriptWorld& world) { return world.sceneAsked >= 0 || world.transition.Active(); }
+
+namespace {
+
+uint32_t NewSeed() {
+    // 画面割れの割れ方: 毎回違う (同じ演出の中では、描く道はこの数から同じ破片を作る)。
+    static std::atomic<uint32_t> counter{0};
+    const uint64_t now = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    return static_cast<uint32_t>(now ^ (now >> 32)) ^ (++counter * 0x9E3779B9u);
+}
+
+std::string SceneNameAt(const ScriptWorld& world, int index) {
+    return index >= 0 && static_cast<size_t>(index) < world.sceneNames.size() ? world.sceneNames[static_cast<size_t>(index)] : std::string();
+}
+
+// 頼んだシーンを読み終わったか (ローダーが無い = 同期の load: いつも読み終わっている)。まだ頼んでいなければ頼む。
+SceneReady AskedReady(ScriptWorld& world, int asked) {
+    if (!world.loader || !world.loader->HasHost()) return SceneReady::Ready;
+    SceneReady r = world.loader->Status(static_cast<size_t>(asked));
+    if (r == SceneReady::None) {
+        world.loader->Request(static_cast<size_t>(asked));
+        r = world.loader->Status(static_cast<size_t>(asked));
+    }
+    return r == SceneReady::None ? SceneReady::Failed : r;
+}
+
+// 読み終わったシーンを受け取る (部品の型は playing と同じ)。
+bool TakeAsked(ScriptWorld& world, int asked, const Scene& playing, Scene& next,
+               const std::function<bool(size_t index, Scene& into, std::string* error)>& load, std::string* error) {
+    next.SetComponentTypes(playing.ComponentTypes(), playing.MultipleTypes());
+    next.SetSettingTypes(playing.SettingTypes());
+    if (world.loader && world.loader->HasHost()) return world.loader->Take(static_cast<size_t>(asked), next, error);
+    return load && load(static_cast<size_t>(asked), next, error);
+}
+
+// 切り替える (1 か所): 前のシーンのスクリプトの EndPlay (残す物は除く)、残す物を次のシーンへ移し、playing を次のシーンに。
+void SwitchTo(Scene& playing, ScriptWorld& world, ScriptRunner& runner, const ScriptModule& module, std::span<const ScriptOrderEntry> order,
+              Scene&& next, int index) {
+    std::vector<int> marked;
+    for (const SceneEntity& e : playing.Entities()) {
+        if (e.data.keep) marked.push_back(e.data.id);
+    }
+    const std::unordered_set<int> keep = playing.Subtree(marked);
+    if (module.Loaded()) {
+        runner.EndScene(playing, world, module, order, keep);  // このシーンのスクリプトの EndPlay (残す物は動き続ける)
+    } else {
+        runner.Reset();
+    }
+    const KeptMove moved = MoveKept(playing, next);
+    if (moved.lifted > 0) {
+        world.TellOnce("keep:lift", std::format("シーンを切り替えても残す物のうち {} 個は、親が残さない物なので、一番上に出して次のシーンへ移しました",
+                                                moved.lifted));
+    }
+    if (!moved.ids.empty() && world.log) world.log(0, std::format("シーンを切り替えても残す物: {} 個を次のシーンへ移しました", moved.ids.size()));
+    playing = std::move(next);
+    world.sceneIndex = index;
+    world.switchedKept = moved.ids;
+    // 重ねて読んだシーンも一緒に消える (いつも読むシーンの物は残す物なので移っている)。
+    std::erase_if(world.added, [](const ScriptWorld::AddedScene& a) { return !a.always; });
+    world.scene = &playing;
+    world.ResetCursor();  // (カーソルを放す: 次のシーンのスクリプトが BeginPlay でまた決める)
+}
+
+}  // namespace
 
 bool AskScene(ScriptWorld& world, int index, const SceneTransition* how) {
     if (SceneBusy(world)) {
         // 二重に頼めない: 後の頼みは捨てる (演出ごとに 1 回知らせる。カットの同じフレームの 2 つ目もここ)。
         if (!std::exchange(world.transition.told, true) && world.log) {
-            const std::string to = index >= 0 && static_cast<size_t>(index) < world.sceneNames.size() ? world.sceneNames[static_cast<size_t>(index)] : std::string();
-            world.log(1, std::format("シーンの切り替えの途中なので、「{}」への切り替えは捨てました (rm::Game::Transitioning() で分かります)", to));
+            world.log(1, std::format("シーンの切り替えの途中なので、「{}」への切り替えは捨てました (rm::Game::Transitioning() で分かります)",
+                                     SceneNameAt(world, index)));
         }
         return false;
     }
     const SceneTransition use = how ? Sanitized(*how) : world.defaultTransition ? Sanitized(*world.defaultTransition) : CutTransition();
-    // 画面割れの割れ方: 毎回違う (同じ演出の中では、描く道はこの数から同じ破片を作る)。
-    static std::atomic<uint32_t> counter{0};
-    const uint64_t now = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    const uint32_t seed = static_cast<uint32_t>(now ^ (now >> 32)) ^ (++counter * 0x9E3779B9u);
-    BeginTransition(world.transition, use, seed);
+    BeginTransition(world.transition, use, NewSeed());
     world.sceneAsked = index;
+    world.askedHow = use;
+    world.loadingFor = -1;
+    if (world.loader && world.loader->HasHost() && index >= 0) {
+        // 別のシーンへの切り替え: ほかの読みかけ (先に読んでいた物・重ねて読む途中の物) は捨てる。
+        world.loader->DropOthers(static_cast<size_t>(index));
+        world.addAsked.clear();
+        world.loader->Request(static_cast<size_t>(index));
+        // のぞく系は読み終わってから始める (前の画面を写すのは読み終わった時)。
+        if (world.loader->Status(static_cast<size_t>(index)) != SceneReady::Ready) WaitBeforeStart(world.transition);
+    }
     if (world.transition.Active() && world.log) world.log(0, std::format("シーンの切り替えの演出: {} ({:.2f} 秒)", TransitionName(use.kind), use.seconds));
     return true;
 }
@@ -1649,23 +1803,69 @@ bool AskScene(ScriptWorld& world, int index, const SceneTransition* how) {
 SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& runner, const ScriptModule& module,
                              std::span<const ScriptOrderEntry> order, const std::function<bool(size_t index, Scene& into, std::string* error)>& load,
                              std::string* error, const std::function<void()>& beforeSwitch) {
+    if (world.loader) world.loader->Pump();  // (裏が読み終えた物から Scene を作る)
+    if (world.sceneAsked < 0) ApplyAddedScenes(playing, world);  // 重ねて読んだシーン: 読み終わった物をここで足す
+    TransitionRun& run = world.transition;
+    const int pending = world.sceneAsked;
+    // 読み込み中のシーンで待っていた: 読み終わったら、同じ演出でもう一度幕を閉じる (カットはそのまま切り替える)。
+    if (pending >= 0 && world.loadingFor == pending && !run.Active()) {
+        if (AskedReady(world, pending) == SceneReady::Waiting) return SceneSwitch::None;
+        world.loadingFor = -1;
+        BeginTransition(run, world.askedHow, NewSeed());
+        if (run.Active()) return SceneSwitch::None;  // (次のフレームから閉じ始める)
+    }
+    const bool running = run.Active();
+    if (running && run.phase == TransitionPhase::Wait) {
+        // のぞく系: 読み終わるまで始めない (今のシーンが動き続ける)。読めなかったら演出もしない。
+        const SceneReady r = pending >= 0 ? AskedReady(world, pending) : SceneReady::Ready;
+        if (r == SceneReady::Waiting) return SceneSwitch::None;
+        if (r == SceneReady::Failed) ResetTransition(run);
+        StartAfterWait(run);
+    }
     // 演出: 実時間で進め、切り替える時 (幕: 真ん中、のぞく: 前の画面を写した次のフレーム) まで頼みを残す。
-    const bool running = world.transition.Active();
-    if (running && !StepTransition(world.transition, world.unscaledDt)) return SceneSwitch::None;
-    const int asked = std::exchange(world.sceneAsked, -1);
+    const bool stepping = run.Active();
+    if (stepping && !StepTransition(run, world.unscaledDt)) return SceneSwitch::None;
+    if (world.sceneAsked < 0) {
+        world.worldAsked = json::Value();
+        world.worldAskedScene = -1;
+        if (stepping) TransitionSwitched(run);
+        return SceneSwitch::None;
+    }
+    const int asked = world.sceneAsked;
+    // 裏で読み終わるのを待つ: 幕は真ん中で閉じたまま (StepTransition が毎フレーム true を返す)、カットは今のシーンが動き続ける。
+    if (AskedReady(world, asked) == SceneReady::Waiting) {
+        // 読み込み中のシーン: 幕が閉じても読み終わっていないときだけ (すぐ読めるシーンではちらつかない)。それ自身は同期で読む。
+        if (stepping && world.loadingScene >= 0 && world.loadingScene != asked && world.loadingFor < 0 && world.loader) {
+            Scene shown;
+            shown.SetComponentTypes(playing.ComponentTypes(), playing.MultipleTypes());
+            shown.SetSettingTypes(playing.SettingTypes());
+            std::string why;
+            if (!world.loader->LoadNow(static_cast<size_t>(world.loadingScene), shown, &why)) {
+                if (world.log) world.log(2, std::format("読み込み中のシーン「{}」を読めないので、幕を閉じたまま待ちます: {}", SceneNameAt(world, world.loadingScene), why));
+                world.loadingScene = -1;  // (この Play / ゲームでは、もう使わない)
+                return SceneSwitch::None;
+            }
+            if (beforeSwitch) beforeSwitch();
+            const int base = shown.NextId();
+            json::Value baselines = WorldBaselines(shown, world.registry ? WorldSaveParts(*world.registry) : std::vector<const WorldSavePartInfo*>{});
+            SwitchTo(playing, world, runner, module, order, std::move(shown), world.loadingScene);
+            world.sceneBase = base;
+            world.sceneBaselines = std::move(baselines);
+            world.loadingFor = asked;  // (頼みは残る: 読み終わったら、もう一度幕を閉じて切り替える)
+            TransitionSwitched(run);   // 幕を開ける
+            return SceneSwitch::Switched;
+        }
+        return SceneSwitch::None;
+    }
+    world.sceneAsked = -1;
+    world.loadingFor = -1;
     // rm::Save::ReadWorld が頼んだ世界 (この切り替えの 1 回だけ: 失敗しても次へ持ち越さない)。
     const json::Value savedWorld = std::exchange(world.worldAsked, json::Value());
     const int savedWorldScene = std::exchange(world.worldAskedScene, -1);
-    if (asked < 0) {
-        if (running) TransitionSwitched(world.transition);
-        return SceneSwitch::None;
-    }
-    // 先に読む: 読めないシーンのときは、Play 中のシーンをそのまま残す (スクリプトは動き続ける。演出は最後まで流す)。
+    // 先に読む: 読めないシーンのときは、Play 中のシーンをそのまま残す (スクリプトは動き続ける。幕は開ける)。
     Scene next;
-    next.SetComponentTypes(playing.ComponentTypes(), playing.MultipleTypes());
-    next.SetSettingTypes(playing.SettingTypes());
-    if (!load(static_cast<size_t>(asked), next, error)) {
-        if (running) TransitionSwitched(world.transition);
+    if (!TakeAsked(world, asked, playing, next, load, error)) {
+        if (stepping && run.Active()) TransitionSwitched(run);
         return SceneSwitch::Failed;
     }
     const int base = next.NextId();  // (読んだまま: 世界のセーブが作り直す物は、ゲームの中で作った物)
@@ -1686,19 +1886,209 @@ SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& r
     }
     if (beforeSwitch) beforeSwitch();
     world.sceneAsked = asked;  // (EndPlay の中の頼みは、切り替えの途中なので捨てる: 切り替えはこの 1 回)
-    if (module.Loaded()) runner.Stop(playing, world, module, order);  // このシーンのスクリプトの EndPlay
-    runner.Reset();
-    playing = std::move(next);
-    world.sceneIndex = asked;
+    SwitchTo(playing, world, runner, module, order, std::move(next), asked);
     world.sceneAsked = -1;
     world.worldAsked = json::Value();
     world.worldAskedScene = -1;
     world.sceneBase = base;
     world.sceneBaselines = std::move(baselines);
-    world.scene = &playing;
-    world.ResetCursor();  // (カーソルを放す: 次のシーンのスクリプトが BeginPlay でまた決める)
-    if (running) TransitionSwitched(world.transition);
+    if (stepping && run.Active()) TransitionSwitched(run);
     return SceneSwitch::Switched;
+}
+
+bool IsKept(const Scene& scene, int id) {
+    size_t steps = 0;
+    for (const SceneEntity* e = scene.Find(id); e && steps++ <= scene.Entities().size(); e = scene.Find(e->data.parent)) {
+        if (e->data.keep) return true;
+        if (e->data.parent == 0) break;
+    }
+    return false;
+}
+
+KeptMove MoveKept(Scene& from, Scene& into) {
+    KeptMove out;
+    std::vector<int> marked;
+    for (const SceneEntity& e : from.Entities()) {
+        if (e.data.keep) marked.push_back(e.data.id);
+    }
+    if (marked.empty()) return out;
+    std::vector<SceneEntity> list = from.Extract(marked, &out.lifted);
+    std::unordered_set<int> ids;
+    std::unordered_map<int, int> same;
+    for (const SceneEntity& e : list) {
+        ids.insert(e.data.id);
+        same[e.data.id] = e.data.id;
+        out.ids.push_back(e.data.id);
+    }
+    for (SceneEntity& e : list) e.MapEntityRefs(same, true);  // (前のシーンの残さない物を指す参照: もう無い物なので何も指さない)
+    out.remapped = into.MakeRoomFor(ids);  // 新しいシーンのぶつかる物の id を付け替える (残す物の id は変えない)
+    into.Adopt(std::move(list));
+    return out;
+}
+
+std::vector<int> MergeScene(Scene& into, Scene&& added, bool keepAll) {
+    added.Renumber(into.NextId());  // (Prefab を出すときと同じ: 足す先とぶつからない新しい id)
+    std::vector<int> roots;
+    for (const SceneEntity& e : added.Entities()) {
+        if (e.data.parent == 0) roots.push_back(e.data.id);
+    }
+    std::vector<SceneEntity> list = added.Extract(roots);
+    std::vector<int> ids;
+    ids.reserve(list.size());
+    for (SceneEntity& e : list) {
+        ids.push_back(e.data.id);
+        if (keepAll && e.data.parent == 0) e.data.keep = true;
+    }
+    into.Adopt(std::move(list));
+    return ids;
+}
+
+int SceneIndexOf(const ScriptWorld& world, const AssetRef& scene) {
+    if (scene.Empty()) return -1;
+    for (size_t i = 0; i < world.sceneIds.size(); ++i) {
+        if (world.sceneIds[i] == scene.guid) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool AddScene(ScriptWorld& world, int index) {
+    const std::string name = SceneNameAt(world, index);
+    auto refuse = [&](std::string_view why) {
+        world.TellOnce(std::format("add:{}:{}", name, why), std::format("Game::AddScene(\"{}\"): {}", name, why));
+        return false;
+    };
+    if (index < 0 || static_cast<size_t>(index) >= world.sceneNames.size()) return false;
+    if (!world.loader || !world.loader->HasHost()) return refuse("このエンジンでは重ねて読めません");
+    if (index == world.sceneIndex) return refuse("今のシーンそのものは重ねて読めません");
+    if (SceneAdded(world, index) || std::find(world.addAsked.begin(), world.addAsked.end(), index) != world.addAsked.end()) {
+        return refuse("もう重ねて読んでいます (同じシーンは 2 度足せません)");
+    }
+    if (SceneBusy(world)) return refuse("シーンの切り替えの途中なので、重ねて読みません");
+    world.addAsked.push_back(index);
+    world.loader->Request(static_cast<size_t>(index));
+    return true;
+}
+
+void ApplyAddedScenes(Scene& playing, ScriptWorld& world) {
+    if (!world.loader) return;
+    for (size_t i = 0; i < world.addAsked.size();) {
+        const int index = world.addAsked[i];
+        if (world.loader->Status(static_cast<size_t>(index)) == SceneReady::Waiting) {
+            ++i;
+            continue;
+        }
+        world.addAsked.erase(world.addAsked.begin() + static_cast<std::ptrdiff_t>(i));
+        Scene next;
+        next.SetComponentTypes(playing.ComponentTypes(), playing.MultipleTypes());
+        next.SetSettingTypes(playing.SettingTypes());
+        std::string why;
+        if (!world.loader->Take(static_cast<size_t>(index), next, &why)) {
+            if (world.log) world.log(2, std::format("シーン「{}」を重ねて読めません: {}", SceneNameAt(world, index), why.empty() ? std::string("読めませんでした") : why));
+            continue;
+        }
+        ScriptWorld::AddedScene a;
+        a.index = index;
+        a.ids = MergeScene(playing, std::move(next), false);  // (そのスクリプトは次の Frame で BeginPlay)
+        if (world.log) world.log(0, std::format("シーン「{}」を重ねて読みました (エンティティ {} 個)", SceneNameAt(world, index), a.ids.size()));
+        world.added.push_back(std::move(a));
+    }
+}
+
+bool RemoveScene(Scene& playing, ScriptWorld& world, int index) {
+    const std::string name = SceneNameAt(world, index);
+    if (const auto asked = std::find(world.addAsked.begin(), world.addAsked.end(), index); asked != world.addAsked.end()) {
+        world.addAsked.erase(asked);  // (まだ読んでいる途中: 読むのをやめる)
+        if (world.loader) world.loader->Drop(static_cast<size_t>(index));
+        return true;
+    }
+    const auto it = std::find_if(world.added.begin(), world.added.end(), [&](const ScriptWorld::AddedScene& a) { return a.index == index; });
+    if (it == world.added.end()) {
+        world.TellOnce("remove:" + name, std::format("Game::RemoveScene(\"{}\"): そのシーンは重ねて読んでいません", name));
+        return false;
+    }
+    if (it->always) {
+        world.TellOnce("remove:" + name, std::format("Game::RemoveScene(\"{}\"): いつも読むシーンは外せません (ゲームの設定)", name));
+        return false;
+    }
+    // 残す印の付いた物は消さない: 消す物の下にあれば一番上に出す。
+    std::vector<int> gone;
+    for (const int id : it->ids) {
+        const SceneEntity* e = playing.Find(id);
+        if (!e) continue;
+        if (e->data.keep) {
+            if (e->data.parent != 0 && !IsKept(playing, e->data.parent)) {
+                const int one[] = {id};
+                playing.Move(one, 0, Scene::kEnd);
+            }
+            continue;
+        }
+        if (!IsKept(playing, id)) gone.push_back(id);
+    }
+    for (const int root : playing.Roots(gone)) world.destroyAsked.push_back(root);  // (フレームの終わりに EndPlay → 消す)
+    world.added.erase(it);
+    return true;
+}
+
+bool SceneAdded(const ScriptWorld& world, int index) {
+    return std::any_of(world.added.begin(), world.added.end(), [&](const ScriptWorld::AddedScene& a) { return a.index == index; });
+}
+
+bool StartAlwaysScene(Scene& playing, ScriptWorld& world) {
+    const int index = world.alwaysScene;
+    if (index < 0 || !world.loader || !world.loader->HasHost()) return false;
+    const std::string name = SceneNameAt(world, index);
+    if (index == world.sceneIndex) {
+        if (world.log) world.log(1, std::format("いつも読むシーン「{}」は今のシーンと同じなので、重ねて読みません", name));
+        return false;
+    }
+    Scene next;
+    next.SetComponentTypes(playing.ComponentTypes(), playing.MultipleTypes());
+    next.SetSettingTypes(playing.SettingTypes());
+    std::string why;
+    if (!world.loader->LoadNow(static_cast<size_t>(index), next, &why)) {
+        if (world.log) world.log(2, std::format("いつも読むシーン「{}」を読めません: {}", name, why));
+        return false;
+    }
+    ScriptWorld::AddedScene a;
+    a.index = index;
+    a.always = true;
+    a.ids = MergeScene(playing, std::move(next), true);
+    if (world.log) world.log(0, std::format("いつも読むシーン「{}」を重ねて読みました (エンティティ {} 個。シーンを切り替えても残ります)", name, a.ids.size()));
+    world.added.push_back(std::move(a));
+    return true;
+}
+
+int LoadingSceneIndex(const ScriptWorld& world) {
+    if (!world.loader) return -1;
+    if (world.sceneAsked >= 0) {
+        const SceneReady r = world.loader->Status(static_cast<size_t>(world.sceneAsked));
+        return r == SceneReady::Waiting ? world.sceneAsked : -1;
+    }
+    const std::optional<size_t> first = world.loader->FirstWaiting();
+    return first ? static_cast<int>(*first) : -1;
+}
+
+float SceneLoadProgress(const ScriptWorld& world) {
+    if (!world.loader) return 1;
+    const int at = world.sceneAsked >= 0 ? world.sceneAsked : LoadingSceneIndex(world);
+    return at >= 0 ? world.loader->Progress(static_cast<size_t>(at)) : 1.f;
+}
+
+std::vector<int> NotOfScene(const Scene& playing, const ScriptWorld& world) {
+    std::vector<int> out = world.destroyAsked;
+    for (const SceneEntity& e : playing.Entities()) {
+        if (e.data.keep) out.push_back(e.data.id);
+    }
+    for (const ScriptWorld::AddedScene& a : world.added) out.insert(out.end(), a.ids.begin(), a.ids.end());
+    return out;
+}
+
+void ResetSceneLoading(ScriptWorld& world) {
+    if (world.loader) world.loader->Clear();
+    world.added.clear();
+    world.addAsked.clear();
+    world.switchedKept.clear();
+    world.loadingFor = -1;
 }
 
 void NoteSceneLoaded(ScriptWorld& world, const Scene& scene) {

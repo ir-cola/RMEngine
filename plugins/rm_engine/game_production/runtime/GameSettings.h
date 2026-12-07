@@ -219,6 +219,11 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="音量", Tooltip="全体・BGM・効果音の大きさ。Play 中に変えるとすぐ聞こえ方が変わります") AudioVolumes volume;
     // シーンの切り替えの演出の既定 (docs/SCENE_TRANSITION.md): スクリプトの LoadScene と UI のボタンが演出を指定しないとき。
     RM_PROPERTY(Edit, Label="シーンの切り替えの演出", Tooltip="演出を指定しないシーンの切り替え (スクリプトの rm::Game::LoadScene(名前)・UI のボタン) に使います。カットは演出なし") SceneTransition transition = CutTransition();
+    // シーンを裏で読む・重ねて読む・残す (docs/SCENE_LOADING.md)。どちらもゲームのシーンの一覧にあるシーン。空: なし。
+    RM_PROPERTY(Edit, Label="いつも読むシーン", Tooltip="ゲームの始め (Play・書き出したゲーム) に最初のシーンに重ねて読み、その物は全部シーンを切り替えても残ります。BGM や管理役を置くシーンに。空: なし", AssetKind=".rmscene")
+    AssetRef alwaysScene;
+    RM_PROPERTY(Edit, Label="読み込み中のシーン", Tooltip="切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます", AssetKind=".rmscene")
+    AssetRef loadingScene;
 };
 
 }  // namespace rm::game_production

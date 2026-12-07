@@ -523,5 +523,11 @@
   "絵": "Picture",
   "白黒の絵 (画像のアセット)。暗い所から順に次のシーンになります。画面いっぱいに伸ばして使います": "A grayscale image asset. Dark areas turn into the next scene first. It is stretched over the whole screen",
   "境目のぼかし": "Edge softness",
-  "0 でくっきり。大きいほど境目がやわらかく混ざります": "0 is a sharp edge. Larger values blend the edge more softly"
+  "0 でくっきり。大きいほど境目がやわらかく混ざります": "0 is a sharp edge. Larger values blend the edge more softly",
+  "シーンを切り替えても残す": "Keep when switching scenes",
+  "Play 中にシーンを切り替えても、このエンティティと中のもの全部が次のシーンへ移ります (スクリプトは動き続けます)。BGM や管理役に": "When the scene switches during Play, this entity and everything inside it move to the next scene (scripts keep running). For music or manager objects",
+  "いつも読むシーン": "Always-loaded scene",
+  "ゲームの始め (Play・書き出したゲーム) に最初のシーンに重ねて読み、その物は全部シーンを切り替えても残ります。BGM や管理役を置くシーンに。空: なし": "Loaded on top of the first scene when the game starts (Play and exported games); everything in it is kept across scene switches. A scene for music or manager objects. Empty: none",
+  "読み込み中のシーン": "Loading scene",
+  "切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます": "Shown only while the next scene is still loading after the transition has covered the screen (scripts can draw a progress bar with rm::Game::LoadProgress). Empty: wait with the screen covered"
 }
