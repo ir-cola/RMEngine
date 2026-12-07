@@ -105,5 +105,10 @@
   "これより強く引かれると外れます (N)。スクリプトの OnJointBreak に知らせます。0: 壊れない": "Comes apart when pulled harder than this (N) and tells scripts via OnJointBreak. 0: never breaks",
   "つないだ物どうしでぶつかる": "Connected objects collide",
   "切る (ふつう): つないだ 2 つはぶつからない": "Off (usual): the two connected objects do not collide",
-  "なし": "None"
+  "なし": "None",
+  "関節の点: 横の面で動かす (Shift: 上下だけ) ・ Esc: やめる": "Joint point: moves on the level plane (Shift: up and down only) · Esc: cancel",
+  "関節の点: ドラッグで動かす (横の面で。Shift: 上下だけ)": "Joint point: drag to move (on the level plane; Shift: up and down only)",
+  "今の位置から決める": "Set from current positions",
+  "関節の点": "Joint points",
+  "つなぐ点を 2 つの物の真ん中に置きます (相手が空: この物の所に)。ばねは、長さを今の 2 つの端の距離にします。点はシーンビューでもドラッグで動かせます": "Puts the joint point halfway between the two objects (no target: at this object). For a spring, sets the length to the current distance between its two ends. You can also drag the points in the scene view"
 }

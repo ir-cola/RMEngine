@@ -377,6 +377,10 @@ inline Color SceneSpringInner() { return Mix(SceneSpring(), SceneBackground(), 0
 inline Color ScenePath() { return IsLight ? Color::Hex(0x6D28D9) : Color::Hex(0xC4B5FD); }
 inline Color ScenePathStart() { return IsLight ? Color::Hex(0x0F766E) : Color::Hex(0x99F6E4); }
 inline Color ScenePathInner() { return Mix(ScenePath(), SceneBackground(), 0.5f); }
+// 物理の関節 (シーンビュー。選んでいる間): つなぐ点の印・軸の矢印・角度の制限の扇・玉の円すい・スライダーの範囲と、
+// 相手の物への線 (薄く)。ばねのジグザグは SceneSpring。マウスの下・ドラッグ中の点は GizmoHot。
+inline Color SceneJoint() { return IsLight ? Color::Hex(0xC2410C) : Color::Hex(0xFFA266); }
+inline Color SceneJointInner() { return Mix(SceneJoint(), SceneBackground(), 0.5f); }
 // ナビ (ナビのタブとシーンビュー): ナビメッシュの範囲の箱・歩ける面の縁 (壁) と内の線 (多角形の境目・薄く)・
 // 道 (経路を試す)・つなぎの線。面の塗りは地図の上だけ (色はエリアの種類の色: ユーザーのもの)。古い印は Warn。
 inline Color SceneNavVolume() { return IsLight ? Color::Hex(0x0E8A8A) : Color::Hex(0x5FD4D4); }
