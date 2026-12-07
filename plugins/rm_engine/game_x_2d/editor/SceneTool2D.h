@@ -10,6 +10,10 @@
 //   registry.Contribute(game_x_2d::kSceneTool2DPoint, kTool);
 //
 // 編集は道具が自分で Undo に積む (憲法 7: 1 回のドラッグ = 1 件)。
+//
+// ボタンで選ばなくても働く道具 (道の点: 選んだ道の点の上でだけ左ボタンを取る。2026-12-08): Available の間、ほかの道具を
+// 選んでいなければ毎フレーム Watch を呼ぶ。道具は印の線を足し、マウスの下に自分の印がある (かドラッグ中) なら true を
+// 返す。true のフレームは、左ボタンが Input(f, kWatchMode) に渡り、選ぶ・ギズモ・物のドラッグはしない。
 
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/SceneView.h"
@@ -70,7 +74,17 @@ public:
     virtual bool AnimatesPreview() const { return false; }
     // ほかの所 (パネル) が頼んだ、道具の切り替え。返したら 1 回で終わり。
     virtual std::optional<int> Requested() { return std::nullopt; }
+    // ボタンで選ばなくても働く道具 (上の説明): 印の線を `lines` に足し (全部の物の上に)、左ボタンを取るなら true。
+    // f.hovered は、ほかのドラッグ (ずらす・ギズモ・物のドラッグ) の間は false。既定: 何もしない。
+    virtual bool Watch(const SceneTool2DFrame& f, std::vector<space2d::Line2D>& lines) {
+        (void)f;
+        (void)lines;
+        return false;
+    }
 };
+
+// Watch が左ボタンを取ったフレームに Input へ渡す `mode` (ボタンの番号ではない)。
+inline constexpr int kWatchMode = -1;
 
 struct SceneTool2DInfo {
     std::unique_ptr<SceneTool2D> (*create)() = nullptr;

@@ -256,7 +256,7 @@ public:
         previewAt_ = PreviewRect(r, host);  // プレビューへのクリックはシーンに届かない
         turnAt_ = TurnBox(c, r);            // 2D の向きの箱も
         OverlayAreas(r, host);              // ほかのプラグインの操作 (アニメーターのプレビュー) も
-        SyncTool(host);                     // ほかのプラグインの道具 (地形の筆: SceneTool.h)
+        SyncTool(c, r, host, bar);          // ほかのプラグインの道具 (地形の筆・道の点: SceneTool.h)
         if (HandleInput(c, r, host, bar)) Place(host);  // このフレームにギズモのドラッグで物が動いた
         {
             RM_PROFILE("描く物を組む", profile::Category::Draw);
@@ -606,15 +606,26 @@ private:
         }
     }
 
-    // ほかのプラグインの道具 (SceneTool.h): 最初に作り、今使うもの (Active) を決める。使えなくなった道具を押している
-    // 途中なら元に戻す。左の列のボタンで道具をやめる (leaveTool_)。
-    void SyncTool(game_production::SceneViewHost& host) {
+    // ほかのプラグインの道具 (SceneTool.h): 最初に作り、どれにも見させ (Watch: 道の点の印)、今使うもの (Active) を
+    // 決める。使えなくなった道具を押している途中なら元に戻す。左の列のボタンで道具をやめる (leaveTool_)。
+    void SyncTool(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const std::optional<BarLayout>& bar) {
         if (!toolsMade_) {
             toolsMade_ = true;
             for (const auto& t : host.host.Registry().Contributions<SceneToolInfo>(kSceneToolPoint)) {
                 if (!t.item->create) continue;
                 if (auto made = t.item->create()) tools_.push_back(std::move(made));
             }
+        }
+        toolLines_.clear();
+        if (!host.playing && !host.game && !host.overhead && !tools_.empty()) {
+            const ui::Input& in = c.In();
+            SceneToolFrame wf = ToolFrame(c, r, host);
+            // (見回す・ずらす・ギズモのドラッグの間は、印の上と言わない: 道具が途中で左ボタンを取らないように)
+            const bool free = drag_ == Drag::None || drag_ == Drag::Tool;
+            wf.hovered = free && c.IsHovered(r) && !OverBar(r, bar, in.mouseX, in.mouseY);
+            wf.shift = in.shift;
+            wf.ctrl = in.ctrl;
+            for (const auto& t : tools_) t->Watch(wf, toolLines_);
         }
         SceneTool* now = nullptr;
         if (!host.playing && !host.game && !host.overhead) {
@@ -635,8 +646,20 @@ private:
             if (drag_ == Drag::Tool) drag_ = Drag::Cancelled;
         }
         tool_ = now;
-        toolLines_.clear();
         if (!tool_) toolHint_.clear();
+    }
+
+    // 道具に渡すこのフレームのもの (マウスの下の光線・物のワールドの行列・画面への写し)。ボタンの欄は呼んだ側が埋める。
+    SceneToolFrame ToolFrame(ui::Context& c, const Rect& r, game_production::SceneViewHost& host) const {
+        const ui::Input& in = c.In();
+        SceneToolFrame tf{c, r, host, MouseRay(r, in.mouseX, in.mouseY), [this](int id) -> const Mat4* {
+                              const Placed* p = FindPlaced(id);
+                              return p && p->active ? &p->world : nullptr;
+                          }};
+        tf.toScreen = [screen = gizmo::MakeScreen(ViewProjection(r), r.x, r.y, r.w, r.h)](const Vec3& p) -> std::optional<Vec2> {
+            return screen ? screen->ToScreen(p) : std::nullopt;
+        };
+        return tf;
     }
 
     // マウスの下の光線 (ワールド)。
@@ -650,10 +673,7 @@ private:
     void ToolInput(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, bool hovered, bool pressed, bool released, float dt) {
         if (!tool_) return;
         const ui::Input& in = c.In();
-        SceneToolFrame tf{c, r, host, MouseRay(r, in.mouseX, in.mouseY), [this](int id) -> const Mat4* {
-                              const Placed* p = FindPlaced(id);
-                              return p && p->active ? &p->world : nullptr;
-                          }};
+        SceneToolFrame tf = ToolFrame(c, r, host);
         tf.hovered = hovered;
         tf.pressed = pressed;
         tf.held = drag_ == Drag::Tool;
