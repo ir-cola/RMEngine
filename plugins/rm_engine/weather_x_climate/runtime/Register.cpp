@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -43,36 +44,43 @@ void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds&
     CloudMapFor(out, climate::ClimateField(scene), eye, CloudDriftOf(scene));
 }
 
-void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye);
+void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye,
+           float cell);
 
 const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells};
 
-// 濡れと積雪の地図のマス (Weather::placeCells)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) がいれば、マスの
-// 真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。答える者がいない・地面の無いマスは、今までどおり
-// カメラの高さ (PlaceCellsFor と同じ)。Play の間 (RunPlace) と、エディターの「はじめから積もっている雪」の見本 (天候の口の
-// cells) が使う。
-void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye) {
+// 濡れと積雪の地図のマス (Weather::placeCells。1 マス `cell` m)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) が
+// いれば、マスの真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。地面の無いマスは一番近い地面のあるマスの
+// 高さ (CellHeights。カメラの高さは使わない)。答える者がいない: 今までどおりカメラの高さ (PlaceCellsFor と同じ)。Play の間
+// (RunPlace) と、エディターの「はじめから積もっている雪」の見本 (天候の口の cells) が使う。
+void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye,
+           float cell) {
+    if (!(std::isfinite(cell) && cell > 0)) cell = weather::kWetMapCell;
     if (!game_x_3d::HasGround(registry)) {
-        weather::PlaceCellsFor(w, scene, eye, kPlace);
+        weather::PlaceCellsFor(w, scene, eye, kPlace, cell);
         return;
     }
     constexpr int n = weather::kWetMapCells;
-    weather::WetMapFirst(eye, w.placeFirstX, w.placeFirstZ);
+    weather::WetMapFirst(eye, w.placeFirstX, w.placeFirstZ, cell);
     std::vector<Vec2> xz(size_t{n} * n);
     for (int z = 0; z < n; ++z) {
         for (int x = 0; x < n; ++x) {
-            xz[static_cast<size_t>(z) * n + x] = {(static_cast<float>(w.placeFirstX + x) + 0.5f) * weather::kWetMapCell,
-                                                  (static_cast<float>(w.placeFirstZ + z) + 0.5f) * weather::kWetMapCell};
+            xz[static_cast<size_t>(z) * n + x] = {(static_cast<float>(w.placeFirstX + x) + 0.5f) * cell, (static_cast<float>(w.placeFirstZ + z) + 0.5f) * cell};
         }
     }
     std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
     game_x_3d::GroundAt(registry, scene, assets, xz, ground);
+    std::vector<std::optional<float>> heights(ground.size());
+    for (size_t i = 0; i < ground.size(); ++i) {
+        if (ground[i]) heights[i] = ground[i]->height;
+    }
     const climate::ClimateField field(scene);
+    const float base = std::isfinite(field.Settings().baseHeight) ? field.Settings().baseHeight : 0.f;
+    const std::vector<float> y = CellHeights(heights, n, base);
     const Vec2 drift = CloudDriftOf(scene);
-    const float cameraY = std::isfinite(eye.y) ? eye.y : 0.f;
     w.placeCells.assign(xz.size(), weather::WeatherPlace{});
-    for (size_t i = 0; i < xz.size(); ++i) {
-        w.placeCells[i] = PlaceHere(field, drift, {xz[i].x, ground[i] ? ground[i]->height : cameraY, xz[i].y});
+    for (size_t i = 0; i < xz.size() && i < y.size(); ++i) {
+        w.placeCells[i] = PlaceHere(field, drift, {xz[i].x, y[i], xz[i].y});
     }
 }
 
@@ -92,7 +100,7 @@ void RunPlace(game_production::SystemContext& ctx) {
     climate::ClimateHere here = field.At(at);
     DriftedClouds(field, {at.x, at.z}, {w->driftX, w->driftZ}, here);
     Approach(w->placeSnow, w->placeMore, w->placeLocal, PlaceOf(here), dt);
-    Cells(*w, ctx.scene, ctx.registry, ctx.assets, at);
+    Cells(*w, ctx.scene, ctx.registry, ctx.assets, at, weather::kWetMapCell);
     if (field.HasClouds()) {
         ApproachClouds(w->placeClouds, w->placeCloudShare, here.cloudWeight, here.cloudAmount, dt);
     } else {
@@ -194,6 +202,34 @@ void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, 
             out.rains[k] = std::clamp(rainShare * rain / 100.f, 0.f, 1.f);
         }
     }
+}
+
+std::vector<float> CellHeights(std::span<const std::optional<float>> ground, int n, float none) {
+    if (n <= 0 || ground.size() != static_cast<size_t>(n) * static_cast<size_t>(n)) return {};
+    std::vector<float> out(ground.size(), std::isfinite(none) ? none : 0.f);
+    std::vector<uint8_t> done(ground.size(), 0);
+    // 地面のあるマスから、上下左右へ 1 マスずつ広げる (幅優先: 先に届いたマスが一番近い)。
+    std::vector<size_t> queue;
+    queue.reserve(ground.size());
+    for (size_t i = 0; i < ground.size(); ++i) {
+        if (!ground[i] || !std::isfinite(*ground[i])) continue;
+        out[i] = *ground[i];
+        done[i] = 1;
+        queue.push_back(i);
+    }
+    const size_t side = static_cast<size_t>(n);
+    for (size_t head = 0; head < queue.size(); ++head) {
+        const size_t i = queue[head];
+        const size_t x = i % side, z = i / side;
+        const size_t next[4] = {x > 0 ? i - 1 : i, x + 1 < side ? i + 1 : i, z > 0 ? i - side : i, z + 1 < side ? i + side : i};
+        for (const size_t k : next) {
+            if (done[k]) continue;
+            done[k] = 1;
+            out[k] = out[i];
+            queue.push_back(k);
+        }
+    }
+    return out;
 }
 
 void RegisterRuntime(RuntimeRegistry& registry) {

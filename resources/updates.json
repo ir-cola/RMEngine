@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.105",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "絵の仕上げ: AO (すき間の影) を入れると、低い所の地形と草の下が真っ黒になっていたのを直しました。AO を入れても透ける材質が透けます",
+          "en": "Post effects: turning on AO no longer turns low terrain and the ground under grass black. See-through materials stay see-through with AO on"
+        },
+        {
+          "ja": "天候: Play の前に積もって見える雪が、シーンビューのカメラの高さで決まっていたのを直しました (地面の高さで決まります。見本の地図は 512 m 四方に)",
+          "en": "Weather: snow shown before Play no longer depends on the scene camera's height (it follows the ground height; the preview map now covers 512 m)"
+        },
+        {
+          "ja": "天候: 傾いた箱などの根元で、積もった雪の縁がのこぎりの歯のようにギザギザになっていたのを直しました",
+          "en": "Weather: the edge of settled snow at the base of tilted boxes and similar objects is no longer jagged like saw teeth"
+        }
+      ]
+    },
+    {
       "version": "0.0.104",
       "date": "2026-12-07",
       "items": [

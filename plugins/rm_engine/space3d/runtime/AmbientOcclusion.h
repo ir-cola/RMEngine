@@ -32,7 +32,8 @@ public:
         float intensity = 1;  // 強さ (遮られていない割合を この数で累乗)
     };
     // BeginDepth で描いた深度から AO を作る。返す: AO の絵 (半分の大きさ) を読む口。作れない: null (*error)。
-    // 終わったとき、描き先・ビューポート・シェーダー・入力レイアウト・PS の定数バッファー b0・t0..t1 は変わっている (呼ぶ側が戻す)。
+    // 終わったとき、描き先・ビューポート・シェーダー (GS は外す)・入力レイアウト・PS の定数バッファー b0・t0..t1・
+    // 混ぜ方 (ブレンド: 既定)・深度の比べ方・ラスタライザーは変わっている (呼ぶ側が戻す)。
     ID3D11ShaderResourceView* Compute(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error);
     uint32_t AoWidth() const { return aoWidth_; }
     uint32_t AoHeight() const { return aoHeight_; }

@@ -2141,10 +2141,12 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             log::Warn("AO (すき間の影) を作れません (AO なしで描きます): {}", why);
             aoWarned_ = true;
         }
-        // (こちらのものを戻す: AO は入力レイアウト・PS の b0 を変えた)
+        // (こちらのものを戻す: AO は入力レイアウト・PS の b0・混ぜ方を変えた。混ぜ方を戻さないと、床の影 (FloorPS: 色は影の色、
+        // 透けぐあいはアルファ) が混ぜずに塗られ、y = 0 より低い地形が影の色 (黒) で埋まった。透けるものも透けなかった)
         ctx->IASetInputLayout(s.meshLayout.Get());
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->PSSetConstantBuffers(0, 3, cbs);
+        ctx->OMSetBlendState(s.blend.Get(), factor, 0xFFFFFFFF);
         if (aoView) {
             fc.ao[0] = 1;
             fc.ao[1] = static_cast<float>(ao_.AoWidth());

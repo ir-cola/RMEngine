@@ -420,23 +420,32 @@ void StepWet(std::vector<WetWay>& ways, const WeatherNow& now, float dt, float s
     if (wetting.empty()) std::erase_if(ways, [](const WetWay& w) { return Dry({w.sun, w.shade, w.snow}); });
 }
 
-void WetMapFirst(Vec3 eye, int& firstX, int& firstZ) {
-    auto first = [](float v) {
-        const float c = std::isfinite(v) ? std::clamp(std::floor(v / kWetMapCell), -1e8f, 1e8f) : 0.f;
+namespace {
+
+// 地図の 1 マス (m。おかしな値: kWetMapCell)。
+float CellOf(float cell) { return std::isfinite(cell) && cell > 0 ? cell : kWetMapCell; }
+
+}  // namespace
+
+void WetMapFirst(Vec3 eye, int& firstX, int& firstZ, float cell) {
+    cell = CellOf(cell);
+    auto first = [cell](float v) {
+        const float c = std::isfinite(v) ? std::clamp(std::floor(v / cell), -1e8f, 1e8f) : 0.f;
         return static_cast<int>(c) - kWetMapCells / 2;
     };
     firstX = first(eye.x);
     firstZ = first(eye.z);
 }
 
-void PlaceCellsFor(Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info) {
+void PlaceCellsFor(Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, float cell) {
     if (!info.grid) return;
-    WetMapFirst(eye, w.placeFirstX, w.placeFirstZ);
+    cell = CellOf(cell);
+    WetMapFirst(eye, w.placeFirstX, w.placeFirstZ, cell);
     // (一辺が偶数: 真ん中は最初のマスから kWetMapCells / 2 マスの角。点はマスの真ん中)
-    const Vec3 center{static_cast<float>(w.placeFirstX + kWetMapCells / 2) * kWetMapCell, std::isfinite(eye.y) ? eye.y : 0.f,
-                      static_cast<float>(w.placeFirstZ + kWetMapCells / 2) * kWetMapCell};
+    const Vec3 center{static_cast<float>(w.placeFirstX + kWetMapCells / 2) * cell, std::isfinite(eye.y) ? eye.y : 0.f,
+                      static_cast<float>(w.placeFirstZ + kWetMapCells / 2) * cell};
     w.placeCells.assign(size_t{kWetMapCells} * kWetMapCells, WeatherPlace{});
-    info.grid(scene, center, kWetMapCell, kWetMapCells, w.placeCells.data());
+    info.grid(scene, center, cell, kWetMapCells, w.placeCells.data());
 }
 
 void MoveWetMap(WetMap& map, std::span<const WetWay> ways, int firstX, int firstZ) {
@@ -516,8 +525,8 @@ void StepWetMap(WetMap& map, std::vector<WetWay>& ways, std::span<const WeatherP
 const WetCell* WetCellAt(const WetMap& map, float x, float z) {
     const size_t n = size_t{kWetMapCells};
     if (map.cells.size() != n * n) return nullptr;
-    auto index = [](float v, int first) {
-        const float c = std::isfinite(v) ? std::floor(v / kWetMapCell) - static_cast<float>(first) : 0.f;
+    auto index = [cell = CellOf(map.cell)](float v, int first) {
+        const float c = std::isfinite(v) ? std::floor(v / cell) - static_cast<float>(first) : 0.f;
         return static_cast<size_t>(std::clamp(c, 0.f, static_cast<float>(kWetMapCells - 1)));
     };
     return &map.cells[index(z, map.firstZ) * n + index(x, map.firstX)];
@@ -544,8 +553,8 @@ float WetMapMostSnowNear(const WetMap& map, float x, float z, float reach) {
     if (map.cells.size() != n * n) return 0;
     const float r = std::isfinite(reach) ? std::max(reach, 0.f) : 0.f;
     // (地図の外は一番近いマス: WetCellAt と同じ)
-    auto cell = [](float v, int first) {
-        const float c = std::isfinite(v) ? std::floor(v / kWetMapCell) - static_cast<float>(first) : 0.f;
+    auto cell = [size = CellOf(map.cell)](float v, int first) {
+        const float c = std::isfinite(v) ? std::floor(v / size) - static_cast<float>(first) : 0.f;
         return static_cast<size_t>(std::clamp(c, 0.f, static_cast<float>(kWetMapCells - 1)));
     };
     const size_t x0 = cell(x - r, map.firstX), x1 = cell(x + r, map.firstX);
@@ -559,7 +568,8 @@ float WetMapMostSnowNear(const WetMap& map, float x, float z, float reach) {
 
 WetMapInfo WetMapInfoOf(const WetMap& map) {
     if (map.cells.size() != size_t{kWetMapCells} * kWetMapCells) return {};
-    return {static_cast<float>(map.firstX) * kWetMapCell, static_cast<float>(map.firstZ) * kWetMapCell, kWetMapCell, static_cast<float>(kWetMapCells)};
+    const float cell = CellOf(map.cell);
+    return {static_cast<float>(map.firstX) * cell, static_cast<float>(map.firstZ) * cell, cell, static_cast<float>(kWetMapCells)};
 }
 
 std::vector<float> WetMapTexels(const WetMap& map) {

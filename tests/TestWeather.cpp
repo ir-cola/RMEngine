@@ -21,7 +21,9 @@
 #include <wrl/client.h>
 
 #include <cmath>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #pragma comment(lib, "d3dcompiler.lib")
 
@@ -641,6 +643,52 @@ RM_TEST(Weather_WetMapMostSnowNear) {
     CHECK(Near(WetMapMostSnowNear(map, 50, 50, 1), 0.5f));
     CHECK(WetMapMostSnowNear(map, -40, -40, 5) == 0.f);
     CHECK(WetMapMostSnowNear(WetMap{}, 0, 0, 5) == 0.f);
+}
+
+// エディターの「はじめから積もっている雪」の見本は、粗く広い地図 (1 マス kPreviewWetMapCell m: 512 m 四方。ROADMAP 5: 128 m
+// 四方では、遠くの丘が地図の縁の値で塗られた)。マスを探す・描くための地図・最初のマスは、地図の 1 マスで数える。
+RM_TEST(Weather_PreviewWetMapCell) {
+    CHECK(kPreviewWetMapCell * static_cast<float>(kWetMapCells) >= 512.f);
+    int fx = 0, fz = 0;
+    WetMapFirst({100.f, 0.f, -100.f}, fx, fz, kPreviewWetMapCell);
+    CHECK(fx == 12 - kWetMapCells / 2 && fz == -13 - kWetMapCells / 2);
+    WetMapFirst({100.f, 0.f, -100.f}, fx, fz, -1.f);  // (おかしな 1 マス: kWetMapCell)
+    CHECK(fx == 50 - kWetMapCells / 2);
+    WetMap map;
+    map.cell = kPreviewWetMapCell;
+    std::vector<WetWay> ways;
+    MoveWetMap(map, ways, -32, -32);  // (-256 .. 256 m)
+    CHECK(map.cell == kPreviewWetMapCell);
+    const size_t n = kWetMapCells;
+    map.cells[(32 + 25) * n + (32 + 25)][0].snow = 0.3f;  // (200 .. 208, 200 .. 208) の雪
+    CHECK(Near(WetCellAt(map, 204, 204)->at(0).snow, 0.3f) && WetCellAt(map, 196, 204)->at(0).snow == 0.f);
+    CHECK(Near(WetMapMostSnowNear(map, 190, 190, 12), 0.3f) && WetMapMostSnowNear(map, 180, 180, 12) == 0.f);
+    const WetMapInfo info = WetMapInfoOf(map);
+    CHECK(info.x == -256.f && info.z == -256.f && info.cell == kPreviewWetMapCell && info.cells == static_cast<float>(kWetMapCells));
+}
+
+// 積雪の格子 (ROADMAP 13): 1 マスに三角形 4 つ - "/" で分けた 2 つ (三角形の番号 & 2 == 0) と "\" で分けた 2 つ。SnowLayerPS は
+// 三角形の番号 / 4 をマス (行ごと) とみなし、片方だけを残す。どちらの 2 つもマスをちょうど覆い、同じ向きに回る。
+RM_TEST(Weather_SnowLayerIndicesHaveBothDiagonals) {
+    constexpr uint32_t cells = 3, side = cells + 1;
+    const std::vector<uint32_t> idx = SnowLayerIndices(cells);
+    CHECK(idx.size() == size_t{cells} * cells * kSnowLayerIndicesPerCell && kSnowLayerIndicesPerCell == 12);
+    const auto point = [&](uint32_t v) { return Vec2{static_cast<float>(v % side), static_cast<float>(v / side)}; };
+    for (uint32_t prim = 0; prim * 3 < idx.size(); ++prim) {
+        const uint32_t cell = prim / 4, cx = cell % cells, cz = cell / cells;
+        const Vec2 a = point(idx[prim * 3]), b = point(idx[prim * 3 + 1]), c = point(idx[prim * 3 + 2]);
+        const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        CHECK(area == 1.f);  // (半マス、同じ向き)
+        for (const Vec2& p : {a, b, c}) {
+            CHECK(p.x >= static_cast<float>(cx) && p.x <= static_cast<float>(cx + 1) && p.y >= static_cast<float>(cz) && p.y <= static_cast<float>(cz + 1));
+        }
+        const auto has = [&](Vec2 p) { return (a.x == p.x && a.y == p.y) || (b.x == p.x && b.y == p.y) || (c.x == p.x && c.y == p.y); };
+        const float x0 = static_cast<float>(cx), z0 = static_cast<float>(cz);
+        // この三角形がどちらの対角線を辺に持つか。
+        const bool diagonalSlash = has({x0 + 1, z0}) && has({x0, z0 + 1});
+        const bool diagonalBackslash = has({x0, z0}) && has({x0 + 1, z0 + 1});
+        CHECK((prim & 2) == 0 ? diagonalSlash && !diagonalBackslash : diagonalBackslash && !diagonalSlash);
+    }
 }
 
 // 場所ごとの濡れと積雪 (段階 2): カメラのまわりのマス目の地図。雪の所だけ積もり、雨の所だけ濡れ、

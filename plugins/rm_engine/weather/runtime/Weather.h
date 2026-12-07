@@ -93,6 +93,10 @@ using WetCell = std::array<WetLevel, kWetWays>;
 // マスの値で始まる。地図の外も、描くときは一番近いマス)。
 inline constexpr int kWetMapCells = 64;
 inline constexpr float kWetMapCell = 2.f;
+// エディターの「はじめから積もっている雪」の見本の地図の 1 マス (m): 512 m 四方。見本は毎フレーム作り直すので粗くてよく、
+// 地図の外は一番近いマスの値になるため、128 m 四方では遠くの丘が地図の縁 (カメラの近く) の値で塗られていた
+// (2026-12-07: カメラを下げると丘まで緑、上げると全部白 - ROADMAP 5)。
+inline constexpr float kPreviewWetMapCell = 8.f;
 // 場所ごとの雲の地図 (気候の地図に塗った雲と雨雲。docs/CLIMATE.md の「気候ビュー」): カメラのまわり
 // kCloudMapCells x kCloudMapCells マス (1 マス kCloudMapCell m: 3 km 四方ほど)。空は遠くまで見えるので粗い
 // (それでも、描いた雨雲の上に雨雲が見えるくらいには細かく)。
@@ -105,8 +109,9 @@ inline constexpr float kRainCloudSpread = 200.f;
 inline constexpr float kRainHaloSpread = 700.f;
 inline constexpr float kRainHaloCover = 0.7f;
 struct WetMap {
-    int firstX = 0, firstZ = 0;  // 最初のマス (ワールドのマス番号: floor(x / kWetMapCell))
+    int firstX = 0, firstZ = 0;  // 最初のマス (ワールドのマス番号: floor(x / cell))
     std::vector<WetCell> cells;  // kWetMapCells^2 (行が z、z の小さい行から)。空: 地図を使わない
+    float cell = kWetMapCell;    // 1 マス (m)。Play の地図は kWetMapCell、エディターの見本は kPreviewWetMapCell
 };
 
 RM_STRUCT(Label="天候")
@@ -259,11 +264,11 @@ float SnowCoverNow(const Weather& w);
 void StartSnow(std::vector<WetWay>& ways, const WeatherNow& now, float most);
 
 // 場所ごとの濡れと積雪の地図 (WetMap)。
-// `eye` のまわりの地図の最初のマス (ワールドのマス番号)。
-void WetMapFirst(Vec3 eye, int& firstX, int& firstZ);
-// 答える者 (つなぎ) が Play の間、毎フレーム呼ぶ: `eye` のまわりの地図のマスの真ん中 (高さは eye.y) の
+// `eye` のまわりの地図の最初のマス (ワールドのマス番号。1 マス `cell` m)。
+void WetMapFirst(Vec3 eye, int& firstX, int& firstZ, float cell = kWetMapCell);
+// 答える者 (つなぎ) が Play の間、毎フレーム呼ぶ: `eye` のまわりの地図 (1 マス `cell` m) のマスの真ん中 (高さは eye.y) の
 // 降り方を `info` に聞いて、w.placeCells / placeFirstX / Z に書く。
-void PlaceCellsFor(Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info);
+void PlaceCellsFor(Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, float cell = kWetMapCell);
 // 地図を、最初のマスが (firstX, firstZ) になるようにずらす。新しく入るマスは地図の一番近いマスの値。
 // 地図がまだ無いときは、全部のマスが `ways` (シーン全体で 1 つの濡れ) の値で始まる。
 void MoveWetMap(WetMap& map, std::span<const WetWay> ways, int firstX, int firstZ);

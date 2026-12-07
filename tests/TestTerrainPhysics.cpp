@@ -410,8 +410,8 @@ RM_TEST(TerrainGround_AnswersHeightNormalHolesAndOverlaps) {
     Terrains().Clear();
 }
 
-// 天候 × 気候: 地面に答える者がいるとき、濡れと積雪の地図のマスの気温をマスの地面の高さで聞く (山の上だけ雪)。地面の無いマスと、
-// 答える者がいないときはカメラの高さ (前のまま)。
+// 天候 × 気候: 地面に答える者がいるとき、濡れと積雪の地図のマスの気温をマスの地面の高さで聞く (山の上だけ雪)。地面の無いマスは
+// 一番近い地面のあるマスの高さ (ROADMAP 5: カメラの高さは使わない)。答える者がいないときはカメラの高さ (前のまま)。
 RM_TEST(TerrainGround_WeatherAsksTheGroundHeightForWetMapCells) {
     Terrains().Clear();
     Scene s = NewScene();
@@ -443,7 +443,7 @@ RM_TEST(TerrainGround_WeatherAsksTheGroundHeightForWetMapCells) {
     weather_x_climate::RegisterRuntime(both);
     game_x_terrain::RegisterRuntime(both);
     const auto [over, outside] = run(both);
-    CHECK(over == 1.f && outside == 0.f);  // (地形の上は 1500 m の気温で雪。外はカメラの高さのまま)
+    CHECK(over == 1.f && outside == 1.f);  // (地形の上は 1500 m の気温で雪。外も一番近い地面 - 台地の縁 - の高さで雪)
     Terrains().Clear();
 }
 
@@ -458,28 +458,34 @@ RM_TEST(TerrainGround_EditorSnowPreviewAndClimateMapAskTheGround) {
     c.lapse = 0.6f;
     const TerrainData plateau = MakeTerrain({1.f, 1, 1, -50.f, 150.f}, [](int, int) { return 0.f; });
     PlaceTerrain(s, plateau, "abcdefabcdefabcdefabcdefabcdef12", {0.f, 1500.f, 0.f});  // (x, z: 0..64)
-    const auto preview = [&](const RuntimeRegistry& reg) {
+    // 見本の地図 (1 マス kPreviewWetMapCell m) の、カメラ `eye` のときの (x, z) のマスの雪の割合。
+    const auto preview = [&](const RuntimeRegistry& reg, Vec3 eye, float x, float z) {
         weather::Weather ask;
         const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
         CHECK(places.size() == 1 && places[0].item->cells);
-        if (places.empty() || !places[0].item->cells) return std::pair{-1.f, -1.f};
-        places[0].item->cells(ask, s, &reg, nullptr, {0.f, 0.f, 0.f});  // (カメラは 0 m: 6 ℃)
-        const auto cell = [&](float x, float z) {
-            const int i = static_cast<int>(std::floor(x / weather::kWetMapCell)) - ask.placeFirstX, j = static_cast<int>(std::floor(z / weather::kWetMapCell)) - ask.placeFirstZ;
-            return ask.placeCells[static_cast<size_t>(j * weather::kWetMapCells + i)].snow;
-        };
-        return std::pair{cell(20.f, 20.f), cell(-20.f, -20.f)};
+        if (places.empty() || !places[0].item->cells) return -1.f;
+        places[0].item->cells(ask, s, &reg, nullptr, eye, weather::kPreviewWetMapCell);
+        const int i = static_cast<int>(std::floor(x / weather::kPreviewWetMapCell)) - ask.placeFirstX;
+        const int j = static_cast<int>(std::floor(z / weather::kPreviewWetMapCell)) - ask.placeFirstZ;
+        CHECK(i >= 0 && i < weather::kWetMapCells && j >= 0 && j < weather::kWetMapCells);
+        if (i < 0 || i >= weather::kWetMapCells || j < 0 || j >= weather::kWetMapCells) return -1.f;
+        return ask.placeCells[static_cast<size_t>(j * weather::kWetMapCells + i)].snow;
     };
     RuntimeRegistry climateOnly;
     weather_x_climate::RegisterRuntime(climateOnly);
-    const auto [overBefore, outsideBefore] = preview(climateOnly);
-    CHECK(overBefore == 0.f && outsideBefore == 0.f);
+    CHECK(preview(climateOnly, {0.f, 0.f, 0.f}, 20.f, 20.f) == 0.f && preview(climateOnly, {0.f, 0.f, 0.f}, -20.f, -20.f) == 0.f);  // (カメラは 0 m: 6 ℃)
+    CHECK(preview(climateOnly, {0.f, 3000.f, 0.f}, -20.f, -20.f) == 1.f);  // (地面に答える者がいない: カメラの高さのまま)
     CHECK(!climate::HasClimateGround(&climateOnly));
     RuntimeRegistry all;
     weather_x_climate::RegisterRuntime(all);
     game_x_terrain::RegisterRuntime(all);
-    const auto [over, outside] = preview(all);
-    CHECK(over == 1.f && outside == 0.f);
+    // 地形の上は 1500 m の気温で雪。地形の外も一番近い地面 (台地の縁) の高さで雪。カメラの高さによらない (ROADMAP 5: 前は
+    // 地形の外のマスがカメラの高さで、カメラを上げ下げすると雪が変わった)。
+    for (const float y : {0.f, 3000.f, -3000.f}) {
+        CHECK(preview(all, {0.f, y, 0.f}, 20.f, 20.f) == 1.f && preview(all, {0.f, y, 0.f}, -20.f, -20.f) == 1.f);
+    }
+    // 地図の中のどこにも地面が無い (地形から遠い): 気候の基準の高さ (0 m: 6 ℃ で雨)。カメラが 3000 m (-12 ℃) でも。
+    CHECK(preview(all, {5000.f, 3000.f, 0.f}, 5000.f, 0.f) == 0.f);
     // 気候の地図の地面: 気候 × 3D が入ると、地形の上だけ答える (地形が無ければ答え無し)。
     CHECK(!climate::HasClimateGround(&all));
     climate_x_3d::RegisterRuntime(all);

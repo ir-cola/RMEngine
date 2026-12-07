@@ -91,6 +91,12 @@ extern const char kSnowLayerHlsl[];
 extern const char kSnowTrailHlsl[];
 inline constexpr uint32_t kSnowCells = 384;
 inline constexpr float kSnowCell = 0.125f;  // (48 m)
+// 積雪の格子の 1 マスの番号の数: 対角線 "/" で分けた三角形 2 つ (c, c+1, c+side / c+side, c+1, c+side+1) と、"\" で分けた
+// 2 つ (c, c+1, c+side+1 / c, c+side+1, c+side) をこの順に。SnowLayerPS が SV_PrimitiveID (マス = id / 4、"\" = id & 2) で
+// マスごとにどちらか一方を残す (SnowLayerBackslash)。
+inline constexpr uint32_t kSnowLayerIndicesPerCell = 12;
+// 一辺 `cells` マスの積雪の格子の番号 (頂点は行ごとに番号を振る: 一辺 cells + 1 個。マスは行ごと、z の小さい行から)。
+std::vector<uint32_t> SnowLayerIndices(uint32_t cells);
 inline constexpr uint32_t kTrailCells = 512;
 inline constexpr float kTrailCell = 0.09375f;  // (48 m)
 struct SnowLayerConstants {

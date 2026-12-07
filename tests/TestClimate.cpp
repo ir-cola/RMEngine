@@ -14,7 +14,10 @@
 #include "rm_engine/weather_x_climate/runtime/Register.h"
 #include "core/RuntimeRegistry.h"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 using namespace rm;
 using namespace rm::climate;
@@ -346,6 +349,36 @@ RM_TEST(Climate_WeatherPlace) {
         CHECK(weather::WetCellAt(*map, 60, 0)->at(0).sun > weather::WetCellAt(*map, 100, 0)->at(0).sun);
         CHECK(weather::WetCellAt(*map, 119, 0)->at(0).snow > 0.01f && weather::WetCellAt(*map, 125, 0)->at(0).snow == 0.f);  // (縁が 120 m: 境目 0)
     }
+}
+
+// 天候 × 気候: 濡れと積雪の地図のマスの気温を聞く高さ (ROADMAP 5)。地面の無いマスは一番近い地面のあるマスの高さ、どこにも
+// 地面が無ければ「基準の高さ」(カメラの高さは使わない)。
+RM_TEST(Climate_WetMapCellHeights) {
+    using weather_x_climate::CellHeights;
+    // 3 x 3: 真ん中だけ地面 (40 m) -> 全部 40 m。
+    std::vector<std::optional<float>> g(9);
+    g[4] = 40.f;
+    std::vector<float> h = CellHeights(g, 3, -5.f);
+    CHECK(h.size() == 9 && std::all_of(h.begin(), h.end(), [](float v) { return v == 40.f; }));
+    // 左の列が 0 m、右の列が 30 m: 真ん中の列は近いほう (同じ近さはたどった順: 左)。地面のあるマスはそのまま。
+    g.assign(9, std::nullopt);
+    for (int z = 0; z < 3; ++z) {
+        g[static_cast<size_t>(z) * 3] = 0.f;
+        g[static_cast<size_t>(z) * 3 + 2] = 30.f;
+    }
+    h = CellHeights(g, 3, -5.f);
+    CHECK(h[0] == 0.f && h[2] == 30.f && h[1] == 0.f && h[8] == 30.f);
+    // 4 x 4 の右下の角だけ地面: 遠いマスにも届く。
+    std::vector<std::optional<float>> row(16);
+    row[15] = 12.f;
+    h = CellHeights(row, 4, -5.f);
+    CHECK(h.size() == 16 && h[0] == 12.f && h[5] == 12.f);
+    // 地面がどこにも無い: 基準の高さ。おかしな数の地面は無いとみなす。数が合わない: 空。
+    std::vector<std::optional<float>> none(4);
+    none[1] = NAN;
+    h = CellHeights(none, 2, -5.f);
+    CHECK(h.size() == 4 && std::all_of(h.begin(), h.end(), [](float v) { return v == -5.f; }));
+    CHECK(CellHeights(none, 3, 0.f).empty() && CellHeights(none, 0, 0.f).empty());
 }
 
 // 雨雲の形のぼかし: 縁から一番遠いマスが濃さ、縁へなめらかに薄くなる。重なった所は濃いほう。
