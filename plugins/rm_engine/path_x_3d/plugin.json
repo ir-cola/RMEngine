@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "path_x_3d",
+  "displayName": "道 × 3D",
+  "version": "0.0.1",
+  "software": ["game"],
+  "connectorFor": { "author": "rm_engine", "name": "path" },
+  "requires": [
+    { "author": "rm_engine", "name": "path" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "game_x_3d" },
+    { "author": "rm_engine", "name": "space3d" }
+  ]
+}

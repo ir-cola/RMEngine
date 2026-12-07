@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "path_x_2d",
+  "displayName": "道 × 2D",
+  "version": "0.0.1",
+  "software": ["game"],
+  "connectorFor": { "author": "rm_engine", "name": "path" },
+  "requires": [
+    { "author": "rm_engine", "name": "path" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "game_x_2d" },
+    { "author": "rm_engine", "name": "space2d" }
+  ]
+}
