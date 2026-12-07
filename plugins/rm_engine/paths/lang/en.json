@@ -46,5 +46,9 @@
   "位置のずれ": "Position offset",
   "道から離して置く (道の物の向きで。高さを足すなど)": "Places it away from the path (in the path object's axes, e.g. to add height)",
   "Play で始める": "Start on Play",
-  "切ると、スクリプトの rm::Path::Play(物) で動き出します": "When off, it starts moving with rm::Path::Play(object) in a script"
+  "切ると、スクリプトの rm::Path::Play(物) で動き出します": "When off, it starts moving with rm::Path::Play(object) in a script",
+  "動き": "Motion",
+  "道のイベントを出す": "Log path events",
+  "コンソールに出す": "Write to the console",
+  "オフ: 出さない": "Off: nothing is written"
 }

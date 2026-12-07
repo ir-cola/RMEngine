@@ -48,6 +48,14 @@
 #include "rm_engine/tween_x_3d/runtime/Register.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
 #include "rm_engine/tween_x_physics/runtime/Register.h"
+#include "rm_engine/paths/runtime/Id.h"
+#include "rm_engine/paths/runtime/Register.h"
+#include "rm_engine/path_x_2d/runtime/Id.h"
+#include "rm_engine/path_x_2d/runtime/Register.h"
+#include "rm_engine/path_x_3d/runtime/Id.h"
+#include "rm_engine/path_x_3d/runtime/Register.h"
+#include "rm_engine/path_x_physics/runtime/Id.h"
+#include "rm_engine/path_x_physics/runtime/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
 #include "rm_engine/weather/runtime/Register.h"
 #include "rm_engine/weather_x_physics/runtime/Id.h"
@@ -102,6 +110,10 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {tween_x_3d::kPluginId, &tween_x_3d::RegisterRuntime},
         {tween_x_2d::kPluginId, &tween_x_2d::RegisterRuntime},
         {tween_x_physics::kPluginId, &tween_x_physics::RegisterRuntime},
+        {path::kPluginId, &path::RegisterRuntime},
+        {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
+        {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
+        {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
     };
     return kPlugins;
 }

@@ -1,0 +1,600 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 13,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              10,
+              -10
+            ],
+            "rotation": [
+              42,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              24,
+              0.2,
+              24
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "見回りの道",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              0,
+              1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::path::Path",
+          "data": {
+            "shape": "Loop",
+            "points": [
+              {
+                "position": [
+                  -3,
+                  0,
+                  -2
+                ],
+                "wait": 0,
+                "speed": 1,
+                "event": "一周"
+              },
+              {
+                "position": [
+                  3,
+                  0,
+                  -2
+                ],
+                "wait": 1,
+                "speed": 1,
+                "event": ""
+              },
+              {
+                "position": [
+                  3,
+                  0,
+                  2
+                ],
+                "wait": 0,
+                "speed": 2,
+                "event": ""
+              },
+              {
+                "position": [
+                  -3,
+                  0,
+                  2
+                ],
+                "wait": 1,
+                "speed": 1,
+                "event": "見回した"
+              }
+            ],
+            "smooth": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "見回りの敵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -6,
+              0.5,
+              -1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.8,
+              1,
+              0.8
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.9,
+              0.35,
+              0.3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::path::PathFollower",
+          "data": {
+            "path": 4,
+            "speed": 2,
+            "end": "Loop",
+            "start": 0.995,
+            "facing": "ForwardFlat",
+            "turnSpeed": 8,
+            "facingOffset": [
+              0,
+              0,
+              0
+            ],
+            "offset": [
+              0,
+              0.5,
+              0
+            ],
+            "playOnStart": true
+          }
+        },
+        {
+          "type": "rm::path::PathEventLog",
+          "data": {
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "name": "前の印",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.25,
+              0.55
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.3,
+              0.3,
+              0.3
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              0.9,
+              0.5,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "回る中心",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              4,
+              1,
+              2
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.4,
+              0.6,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 7,
+      "name": "周回の道",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::path::Path",
+          "data": {
+            "shape": "Circle",
+            "radius": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "周回する箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              6,
+              1,
+              2
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              0.8,
+              0.25,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::path::PathFollower",
+          "data": {
+            "path": 8,
+            "speed": 3,
+            "end": "Loop",
+            "start": 0,
+            "facing": "Forward",
+            "turnSpeed": 0,
+            "facingOffset": [
+              0,
+              0,
+              0
+            ],
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "playOnStart": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "name": "動く床の道",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1,
+              6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::path::Path",
+          "data": {
+            "shape": "Line",
+            "points": [
+              {
+                "position": [
+                  -3,
+                  0,
+                  0
+                ],
+                "wait": 1,
+                "speed": 1,
+                "event": ""
+              },
+              {
+                "position": [
+                  3,
+                  0,
+                  0
+                ],
+                "wait": 1,
+                "speed": 1,
+                "event": ""
+              }
+            ],
+            "smooth": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "name": "動く床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              1,
+              6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2,
+              0.3,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.75,
+              0.55,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::path::PathFollower",
+          "data": {
+            "path": 10,
+            "speed": 1.5,
+            "end": "PingPong",
+            "start": 0,
+            "facing": "Keep",
+            "turnSpeed": 0,
+            "facingOffset": [
+              0,
+              0,
+              0
+            ],
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "playOnStart": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "name": "乗る箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              1.8,
+              6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic"
+          }
+        }
+      ]
+    }
+  ]
+}

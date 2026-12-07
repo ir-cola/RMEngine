@@ -115,6 +115,7 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestPath.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />
@@ -469,6 +470,21 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tween_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tween_x_physics\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\paths\runtime\ScriptPath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\paths\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)paths\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\path_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)path_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\path_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)path_x_2d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\path_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)path_x_physics\</ObjectFileName>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

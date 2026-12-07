@@ -27,7 +27,8 @@ $templates = @(
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
-    @('rm_engine', 'tween_x_3d', 'tween_3d')
+    @('rm_engine', 'tween_x_3d', 'tween_3d'),
+    @('rm_engine', 'path_x_3d', 'path_3d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -75,7 +76,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -180,6 +181,24 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。部品「動き」が Play で始まって終わり (TweenDone)、動く床が動かす間だけキネマティックになりました'
+    }
+    # 道の見本: 部品「道に沿って動く」が Play で動き始め、見回りの敵が始めの点で「一周」を送り、テンプレートのスクリプト
+    # (道のイベントを出す: プラグイン 道 に一緒にコンパイルしたもの。Scripts.dll は無い) が受け取った。道で動かす「動く床」
+    # (コライダーだけ) は、動かす間だけキネマティックの剛体になった (道 × 物理) (game.log)。
+    if ($t[2] -eq 'path_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch '道: 「.+」が道「.+」に沿って動き始めました') { $lacks += '道に沿って動き始めていません' }
+        if ($gameLog -notmatch '道のイベント: 「見回りの敵」に「一周」が届きました') { $lacks += '見回りの敵に点のイベント「一周」が届いていません' }
+        if ($gameLog -notmatch '道: 「動く床」の剛体を、道で動かす間だけキネマティックにします') { $lacks += '動く床がキネマティックになっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。道に沿って動き始め、見回りの敵に点のイベント「一周」が届き (テンプレートのスクリプト)、動く床が動かす間だけキネマティックになりました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
