@@ -7,6 +7,7 @@
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/physics/editor/JointTools.h"
+#include "rm_engine/physics/editor/Chain.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 
 #include <algorithm>
@@ -131,6 +132,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"物理"), 20, game_production::DebugTab::Game, &PhysicsLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
     RegisterJointEditor(registry);  // 関節: シーンビューの点と線・ドラッグ・「今の位置から決める」(JointTools.h)
+    RegisterChain(registry);  // 階層の右クリック: 鎖を作る… (Chain.h)
 }
 
 }  // namespace rm::physics
