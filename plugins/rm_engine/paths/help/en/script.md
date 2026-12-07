@@ -14,6 +14,8 @@ float done = rm::Path::Progress(train);
 rm::Path::SetDistance(train, 2.0f);          // to 2 from the start
 float length = rm::Path::Length(rail);       // the path length (rail has the "Path" component)
 rm::Vec3 p = rm::Path::PointAt(rail, 0.25f); // the point a quarter of the way along (world)
+rm::Path::SetRoute(train, sideRail);         // take sideRail at the next branch (see Branches and merges)
+rm::Entity on = rm::Path::CurrentPath(train); // the path object it is running on now
 ```
 
 - Distances are lengths as seen from the path object (with the path object at scale 1, the same as world lengths)

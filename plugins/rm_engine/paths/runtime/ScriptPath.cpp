@@ -120,10 +120,33 @@ int PointAtApi(void* ctx, uint64_t path, float progress, float out[3]) {
 const RmPathApi kTable{&PlayApi,        &StopApi,     &PlayingApi,     &SetSpeedApi, &SpeedApi,  &SetDistanceApi,
                        &DistanceApi,    &SetProgressApi, &ProgressApi, &LengthApi,   &PointAtApi};
 
+// --- 版 2: 分岐と合流 ---------------------------------------------------------------------------
+
+int SetRouteApi(void* ctx, uint64_t entity, uint64_t path) {
+    ScriptWorld& w = World(ctx);
+    if (!w.scene || !IdOk(entity) || (path != 0 && !IdOk(path))) return 0;
+    std::string why;
+    if (PathWorldOf(*w.scene).SetRoute(*w.scene, w.registry, static_cast<int>(entity), static_cast<int>(path), &why)) return 1;
+    w.TellOnce(std::format("path:route:{}:{}", entity, path), "rm::Path::SetRoute: " + why);
+    return 0;
+}
+
+uint64_t CurrentPathApi(void* ctx, uint64_t entity) {
+    const PathFollower* f = Follower(ctx, entity);
+    return f ? static_cast<uint64_t>(CurrentPathOf(*f)) : 0;
+}
+
+const RmPathApi2 kTable2{kTable, &SetRouteApi, &CurrentPathApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPathPart() {
     static const game_production::ScriptApiPart part{RM_PART_PATH, RM_PART_PATH_VERSION, &kTable};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPathPart2() {
+    static const game_production::ScriptApiPart part{RM_PART_PATH, RM_PART_PATH_VERSION2, &kTable2};
     return part;
 }
 

@@ -14,6 +14,8 @@ float done = rm::Path::Progress(train);
 rm::Path::SetDistance(train, 2.0f);          // 始めから 2 の所へ
 float length = rm::Path::Length(rail);       // 道の長さ (rail は部品「道」を持つ物)
 rm::Vec3 p = rm::Path::PointAt(rail, 0.25f); // 道の 1/4 の所 (ワールド)
+rm::Path::SetRoute(train, sideRail);         // 次の分岐で sideRail へ (分岐と合流のページ)
+rm::Entity on = rm::Path::CurrentPath(train); // 今走っている道の物
 ```
 
 - 道のりは道の物から見た長さです (道の物の大きさが 1 なら、ワールドの長さと同じ)

@@ -1,6 +1,7 @@
 #include "rm_engine/paths/runtime/PathWorld.h"
 
 #include "base/Log.h"
+#include "rm_engine/game_production/runtime/Globals.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,21 @@ namespace rm::path {
 using game_production::Component;
 using game_production::Scene;
 using game_production::SceneEntity;
+
+int IdOf(const EntityRef& ref) { return ref.id <= static_cast<uint64_t>(std::numeric_limits<int>::max()) ? static_cast<int>(ref.id) : 0; }
+
+PathLeg LegOf(const Path& path, const PathLine& line) {
+    PathLeg leg;
+    leg.line = &line;
+    leg.points = &path.points;
+    if (path.shape == PathShape::Line) {
+        leg.mergeTo = IdOf(path.mergeTo);
+        leg.mergePoint = path.mergePoint;
+    }
+    return leg;
+}
+
+int CurrentPathOf(const PathFollower& f) { return f.onPath != 0 ? f.onPath : IdOf(f.path); }
 
 // --- 純粋: 進め方 ------------------------------------------------------------------------------
 
@@ -55,16 +71,37 @@ int SegmentOf(const PathLine& line, const std::vector<StopInfo>& stops, float d)
 // 1 回の StepFollower の中の動き。
 struct Stepper {
     PathFollower& f;
-    const PathLine& line;
-    const std::vector<StopInfo>& stops;
+    const PathRouting* routing;  // null: 道を移らない (段階 ① の StepFollower)
     std::vector<PathArrival>* arrivals;
+    PathLeg leg;                 // 今の道
+    int legEntity = 0;           // その道の物 (イベントの entity)
+    std::vector<StopInfo> stops;
     bool finished = false;
+    bool stuck = false;
+    int hops = 0;
+    int landedAt = -1;  // 道を移って着いた点 (輪と円の始めの所に着いても、1 周したことにはしない)
+    // 移ると決めた先 (Depart / End が決め、ループが移る: 枝と合流が続いても、関数を深く呼び合わないように)。
+    struct Hop {
+        int entity = 0;
+        PathLeg leg;
+        int point = 0;
+    };
+    std::optional<Hop> hop;
 
+    void Use(const PathLeg& l, int entity) {
+        leg = l;
+        legEntity = entity;
+        stops = StopsOf(*l.line, l.points);
+    }
+    const PathLine& Line() const { return *leg.line; }
     int Count() const { return static_cast<int>(stops.size()); }
     // 止まる所 `k` が、`sign` の向きに進むときの端か (線: 進む先の終わりの点。輪と円: 道のり 0 の所)。
     bool IsEnd(int k, int sign) const {
-        if (line.closed) return k == 0;
+        if (Line().closed) return k == 0;
         return sign > 0 ? k == Count() - 1 : k == 0;
+    }
+    void Tell(const std::string& key, const std::string& text) const {
+        if (routing && routing->tell) routing->tell(key, text);
     }
 
     // 止まる所 `k` (道のり `d`) に着いた: 待つ。待たないなら、すぐ発つ。
@@ -78,13 +115,58 @@ struct Stepper {
         }
     }
 
-    // 待ち終えた: イベントを送り、端なら端の決まり。
+    // 待ち終えた: イベントを送り、枝 (進む向きが始め → 終わりのときだけ)、端なら合流か端の決まり。
     void Depart() {
         const int k = f.atPoint;
         if (k < 0 || k >= Count()) return;
         const StopInfo& s = stops[static_cast<size_t>(k)];
-        if (arrivals && s.event && !s.event->empty()) arrivals->push_back({k, *s.event});
-        if (IsEnd(k, TravelSign(f))) End();
+        if (arrivals && s.event && !s.event->empty()) arrivals->push_back({k, *s.event, legEntity});
+        const int sign = TravelSign(f);
+        if (sign > 0 && Branch(k)) return;
+        if (!IsEnd(k, sign) || (Line().closed && landedAt == k)) return;
+        if (sign > 0 && Merge()) return;
+        End();
+    }
+
+    // 点 `k` の枝へ移るか: スクリプトの SetRoute (1 回使うと消える) > 「切り替える変数」 > 移らない。移る: hop を決めて true。
+    bool Branch(int k) {
+        if (!routing || Line().circle || !leg.points || k >= static_cast<int>(leg.points->size())) return false;
+        const PathPoint& p = (*leg.points)[static_cast<size_t>(k)];
+        const int target = IdOf(p.branch);
+        if (target == 0) return false;
+        bool take = false;
+        if (f.routeSet) {
+            take = f.route == target;
+            f.routeSet = false;
+            f.route = 0;
+        } else if (!p.branchSwitch.empty()) {
+            const std::optional<bool> on = routing->flag ? routing->flag(p.branchSwitch) : std::nullopt;
+            if (!on) {
+                Tell("switch:" + p.branchSwitch,
+                     std::format("枝の「切り替える変数」の「{}」という bool のグローバル変数がありません (枝へは行きません)", p.branchSwitch));
+            }
+            take = on.value_or(false);
+        }
+        if (!take) return false;
+        return Go(target, 0, std::format("点 {} の枝", k));
+    }
+
+    // 線の道の終わり: 「合流する道」の「合流する点」へ。
+    bool Merge() {
+        if (!routing || Line().closed || leg.mergeTo == 0) return false;
+        return Go(leg.mergeTo, leg.mergePoint, "合流する道");
+    }
+
+    // 道 `entity` の点 `point` へ移ると決める。false: その道が使えない (今の道のまま)。
+    bool Go(int entity, int point, const std::string& what) {
+        std::string why;
+        const PathLeg l = routing && routing->leg ? routing->leg(entity, &why) : PathLeg{};
+        if (!l.line || !l.line->Valid()) {
+            Tell(std::format("leg:{}:{}", legEntity, entity), std::format("{}へ移れません ({})", what, why.empty() ? std::string("使えない道です") : why));
+            return false;
+        }
+        hop = Hop{entity, l, point};
+        return true;
     }
 
     void End() {
@@ -96,20 +178,44 @@ struct Stepper {
             case PathEnd::PingPong: f.dir = -f.dir; break;
             case PathEnd::Loop:
                 // 線: 反対の端へ飛ぶ (その点でも待つ。同じ点ではないので 2 度待ちにはならない)。輪と円: そのまま回る。
-                if (!line.closed) {
+                // 枝の道の終わり (合流なし) から始めへ戻るのは、「道」の始め。
+                if (!Line().closed) {
                     if (TravelSign(f) > 0) {
+                        if (routing && legEntity != routing->own && Go(routing->own, 0, "「道」の始め")) break;
                         Arrive(0, 0.f);
                     } else {
-                        Arrive(Count() - 1, line.length);
+                        Arrive(Count() - 1, Line().length);
                     }
                 }
                 break;
         }
     }
 
+    // 決めた道へ移り、その点に着く (待つ・イベント・枝・端)。移った回数が上限を超えたら止める。
+    void TakeHop() {
+        const Hop h = *hop;
+        hop.reset();
+        if (++hops > kMaxHopsPerStep) {
+            stuck = true;
+            f.playing = false;
+            f.waitLeft = 0;
+            return;
+        }
+        Use(h.leg, h.entity);
+        f.onPath = routing && h.entity == routing->own ? 0 : h.entity;
+        int k = h.point;
+        if (k < 0 || k >= Count()) {
+            Tell(std::format("point:{}:{}", h.entity, k), std::format("合流する点 {} がありません (点は 0 から {})。近い方の端の点に着きます", k, Count() - 1));
+            k = std::clamp(k, 0, Count() - 1);
+        }
+        landedAt = k;
+        Arrive(k, stops[static_cast<size_t>(k)].dist);
+    }
+
     // `sign` の向きの次の止まる所 `k` と、そこまでの道のり `to` (輪と円は 0..長さ: 始めの所へ戻るのは長さ)。
     // false: 線の端にいて、その向きに先が無い。
     bool Next(int sign, int& k, float& to) {
+        const PathLine& line = Line();
         const int m = Count();
         const int a = f.atPoint;
         if (!line.closed) {
@@ -151,6 +257,70 @@ struct Stepper {
 
 float Finite(float v, float otherwise = 0.f) { return std::isfinite(v) ? v : otherwise; }
 
+// 1 フレーム進める (今の道 `leg`。`routing`: null なら道を移らない)。
+PathStep Run(PathFollower& f, const PathLeg& leg, int entity, const PathRouting* routing, float dt, std::vector<PathArrival>* arrivals) {
+    PathStep out;
+    if (!f.started || !f.playing || !leg.line || !leg.line->Valid()) return out;
+    if (f.dir != 1 && f.dir != -1) f.dir = 1;
+    if (!std::isfinite(f.distance)) f.distance = 0;
+    Stepper st{f, routing, arrivals};
+    st.Use(leg, entity);
+    if (f.atPoint >= st.Count()) f.atPoint = -1;  // (点が減った)
+    float t = std::isfinite(dt) && dt > 0 ? dt : 0.f;
+    // (1 フレームに止まる所をいくつも過ぎてよい。とても短い道をとても速く回るときは、ここで打ち切る。道を移ると増やす)
+    int budget = 4 * st.Count() + 16;
+    for (int i = 0; i < budget && f.playing; ++i) {
+        if (st.hop) {
+            st.TakeHop();
+            budget += 4 * st.Count() + 16;
+            continue;
+        }
+        if (f.waitLeft > 0) {
+            if (t < f.waitLeft) {
+                f.waitLeft -= t;
+                break;
+            }
+            t -= f.waitLeft;
+            f.waitLeft = 0;
+            st.Depart();
+            continue;
+        }
+        if (!(t > 0)) break;
+        const float speed = std::fabs(Finite(f.speed));
+        if (!(speed > 0)) break;
+        const int sign = TravelSign(f);
+        const int m = st.Count();
+        int k = 0;
+        float to = 0;
+        if (!st.Next(sign, k, to)) {  // (端に置かれていた: そのまま端の決まり)
+            st.End();
+            continue;
+        }
+        // 速さの倍率は、今通る区間の始めの点のもの (逆に進むときも同じ区間)。
+        const PathLine& line = st.Line();
+        const int segment = sign > 0 ? (line.closed ? (k - 1 + m) % m : k - 1) : k;
+        const float v = speed * st.stops[static_cast<size_t>(std::clamp(segment, 0, m - 1))].speed;
+        const float left = std::fabs(to - f.distance);
+        const float need = left / v;
+        st.landedAt = -1;  // (動いた: 着いた点を離れた)
+        if (t >= need) {
+            t -= need;
+            st.Arrive(k, line.closed && k == 0 ? 0.f : to);
+        } else {
+            f.distance += static_cast<float>(sign) * v * t;
+            t = 0;
+            f.atPoint = -1;
+        }
+    }
+    // (打ち切ったときも、決めた乗り換えは済ませる: 着いた点の待つ・イベントを落とさない)
+    while (st.hop && !st.stuck) st.TakeHop();
+    if (!st.Line().closed) f.distance = std::clamp(f.distance, 0.f, st.Line().length);
+    out.finished = st.finished;
+    out.stuck = st.stuck;
+    out.hops = st.hops;
+    return out;
+}
+
 }  // namespace
 
 int TravelSign(const PathFollower& f) {
@@ -183,59 +353,36 @@ void BeginFollower(PathFollower& f, const PathLine& line) {
     f.dir = 1;
     f.playing = f.playOnStart;
     f.faced = false;
+    f.onPath = 0;
+    f.routeSet = false;
+    f.route = 0;
     float fraction = std::clamp(Finite(f.start), 0.f, 1.f);
     if (!line.closed && f.speed < 0) fraction = 1 - fraction;  // (逆に進む線: 終わりから数える)
     PlaceFollower(f, line, fraction * line.length);
 }
 
 bool StepFollower(PathFollower& f, const PathLine& line, const std::vector<PathPoint>& points, float dt, std::vector<PathArrival>* arrivals) {
-    if (!f.started || !f.playing || !line.Valid()) return false;
-    if (f.dir != 1 && f.dir != -1) f.dir = 1;
-    if (!std::isfinite(f.distance)) f.distance = 0;
-    const std::vector<StopInfo> stops = StopsOf(line, &points);
-    if (f.atPoint >= static_cast<int>(stops.size())) f.atPoint = -1;  // (点が減った)
-    Stepper st{f, line, stops, arrivals};
-    const int m = st.Count();
-    float t = std::isfinite(dt) && dt > 0 ? dt : 0.f;
-    // (1 フレームに止まる所をいくつも過ぎてよい。とても短い道をとても速く回るときは、ここで打ち切る)
-    const int limit = 4 * m + 16;
-    for (int i = 0; i < limit && f.playing; ++i) {
-        if (f.waitLeft > 0) {
-            if (t < f.waitLeft) {
-                f.waitLeft -= t;
-                break;
-            }
-            t -= f.waitLeft;
-            f.waitLeft = 0;
-            st.Depart();
-            continue;
-        }
-        if (!(t > 0)) break;
-        const float speed = std::fabs(Finite(f.speed));
-        if (!(speed > 0)) break;
-        const int sign = TravelSign(f);
-        int k = 0;
-        float to = 0;
-        if (!st.Next(sign, k, to)) {  // (端に置かれていた: そのまま端の決まり)
-            st.End();
-            continue;
-        }
-        // 速さの倍率は、今通る区間の始めの点のもの (逆に進むときも同じ区間)。
-        const int segment = sign > 0 ? (line.closed ? (k - 1 + m) % m : k - 1) : k;
-        const float v = speed * stops[static_cast<size_t>(std::clamp(segment, 0, m - 1))].speed;
-        const float left = std::fabs(to - f.distance);
-        const float need = left / v;
-        if (t >= need) {
-            t -= need;
-            st.Arrive(k, line.closed && k == 0 ? 0.f : to);
-        } else {
-            f.distance += static_cast<float>(sign) * v * t;
-            t = 0;
-            f.atPoint = -1;
-        }
+    PathLeg leg;
+    leg.line = &line;
+    leg.points = &points;
+    return Run(f, leg, 0, nullptr, dt, arrivals).finished;
+}
+
+PathStep StepFollower(PathFollower& f, const PathRouting& routing, float dt, std::vector<PathArrival>* arrivals) {
+    if (!f.started || !f.playing || !routing.leg) return {};
+    std::string why;
+    int entity = f.onPath != 0 ? f.onPath : routing.own;
+    PathLeg leg = routing.leg(entity, &why);
+    if ((!leg.line || !leg.line->Valid()) && f.onPath != 0) {
+        // 走っていた枝の道が使えなくなった: 「道」の始めへ。
+        if (routing.tell) routing.tell(std::format("lost:{}", f.onPath), std::format("走っていた道が使えなくなったので、「道」の始めに戻ります ({})", why));
+        f.onPath = 0;
+        entity = routing.own;
+        leg = routing.leg(entity, &why);
+        if (leg.line) PlaceFollower(f, *leg.line, 0);
     }
-    if (!line.closed) f.distance = std::clamp(f.distance, 0.f, line.length);
-    return st.finished;
+    if (!leg.line || !leg.line->Valid()) return {};
+    return Run(f, leg, entity, &routing, dt, arrivals);
 }
 
 PathPose WorldPoseAt(const PathLine& line, const PathFrame& frame, float distance, int sign) {
@@ -301,8 +448,6 @@ std::string NameOf(const Scene& scene, int entity) {
     return e ? e->data.name : std::string();
 }
 
-int IdOf(const EntityRef& ref) { return ref.id <= static_cast<uint64_t>(std::numeric_limits<int>::max()) ? static_cast<int>(ref.id) : 0; }
-
 template <class T>
 T* PartOf(Scene& scene, int entity) {
     SceneEntity* e = scene.Find(entity);
@@ -317,7 +462,7 @@ std::vector<Contributed<PathMoverInfo>> Movers(const RuntimeRegistry* registry) 
     return registry ? registry->Contributions<PathMoverInfo>(kPathMoverPoint) : std::vector<Contributed<PathMoverInfo>>{};
 }
 
-// 焼き直すか: 線の形が変わった (待つ・速さ・イベントは焼かない: 毎フレーム部品から読む)。
+// 焼き直すか: 線の形が変わった (待つ・速さ・イベント・枝・合流は焼かない: 毎フレーム部品から読む)。
 bool SameShape(const Path& a, const Path& b) {
     if (a.shape != b.shape || a.smooth != b.smooth || a.radius != b.radius || a.points.size() != b.points.size()) return false;
     for (size_t i = 0; i < a.points.size(); ++i) {
@@ -364,28 +509,46 @@ std::optional<PathWorld::Resolved> PathWorld::ResolvePath(Scene& scene, const Ru
     return r;
 }
 
+std::optional<PathWorld::Resolved> PathWorld::CurrentPath(Scene& scene, const RuntimeRegistry* registry, PathFollower& f, std::string* why) {
+    if (f.onPath != 0) {
+        std::string lost;
+        if (auto r = ResolvePath(scene, registry, f.onPath, &lost)) return r;
+        Tell(std::format("lost:{}", f.onPath), std::format("走っていた道が使えなくなったので、「道」の始めに戻ります ({})", lost));
+        f.onPath = 0;
+        auto r = ResolvePath(scene, registry, IdOf(f.path), why);
+        if (r) PlaceFollower(f, *r->line, 0);
+        return r;
+    }
+    return ResolvePath(scene, registry, IdOf(f.path), why);
+}
+
 PathFollower* PathWorld::Prepare(Scene& scene, const RuntimeRegistry* registry, int entity, const PathLine** line, std::string* why) {
     PathFollower* f = PartOf<PathFollower>(scene, entity);
     if (!f) {
         if (why) *why = scene.Find(entity) ? std::format("「{}」に部品「道に沿って動く」がありません", NameOf(scene, entity)) : "その物はシーンにありません";
         return nullptr;
     }
-    const auto r = ResolvePath(scene, registry, IdOf(f->path), why);
-    if (!r) return nullptr;
+    const auto own = ResolvePath(scene, registry, IdOf(f->path), why);
+    if (!own) return nullptr;
     if (!f->started) {
-        BeginFollower(*f, *r->line);
+        BeginFollower(*f, *own->line);
         placeOnce_.insert(entity);
         finished_.erase(entity);
     }
+    const auto r = CurrentPath(scene, registry, *f, why);
+    if (!r) return nullptr;
     if (line) *line = r->line;
     return f;
 }
 
 bool PathWorld::Play(Scene& scene, const RuntimeRegistry* registry, int entity, std::string* why) {
-    const PathLine* line = nullptr;
-    PathFollower* f = Prepare(scene, registry, entity, &line, why);
+    PathFollower* f = Prepare(scene, registry, entity, nullptr, why);
     if (!f) return false;
-    if (finished_.erase(entity) > 0) BeginFollower(*f, *line);  // 端で止まっていた: 始めから
+    if (finished_.erase(entity) > 0) {  // 端で止まっていた: 「道」の始めから
+        const auto own = ResolvePath(scene, registry, IdOf(f->path), why);
+        if (!own) return false;
+        BeginFollower(*f, *own->line);
+    }
     f->playing = true;
     placeOnce_.insert(entity);
     return true;
@@ -413,7 +576,17 @@ bool PathWorld::SetDistance(Scene& scene, const RuntimeRegistry* registry, int e
     return true;
 }
 
-void PathWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt, std::vector<game_production::SystemEvent>* events) {
+bool PathWorld::SetRoute(Scene& scene, const RuntimeRegistry* registry, int entity, int path, std::string* why) {
+    PathFollower* f = Prepare(scene, registry, entity, nullptr, why);
+    if (!f) return false;
+    if (path != 0 && !ResolvePath(scene, registry, path, why)) return false;
+    f->routeSet = true;
+    f->route = path;
+    return true;
+}
+
+void PathWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt, std::vector<game_production::SystemEvent>* events,
+                        const game_production::GlobalStore* globals) {
     const auto spaces = Spaces(registry);
     const auto movers = Movers(registry);
     const float step = std::isfinite(dt) && dt > 0 ? dt : 0.f;
@@ -471,10 +644,32 @@ void PathWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt,
             }
         }
         if (f->playing) {
+            // 分岐と合流: 道を移るときに見る道・枝の「切り替える変数」・知らせ。
+            PathRouting routing;
+            routing.own = r->entity;
+            routing.leg = [&](int entity, std::string* reason) {
+                const auto leg = ResolvePath(scene, registry, entity, reason);
+                return leg ? LegOf(*leg->path, *leg->line) : PathLeg{};
+            };
+            routing.flag = [globals](const std::string& name) -> std::optional<bool> {
+                const game_production::GlobalValue* v = globals ? globals->Find(name) : nullptr;
+                if (!v || v->type != game_production::GlobalType::Bool) return std::nullopt;
+                return v->v[0] != 0;
+            };
+            routing.tell = [&](const std::string& key, const std::string& text) {
+                Tell(std::format("{}:{}", id, key), std::format("「{}」の道に沿って動く: {}", NameOf(scene, id), text));
+            };
             std::vector<PathArrival> arrivals;
-            if (StepFollower(*f, *r->line, r->path->points, step, &arrivals)) finished_.insert(id);
+            const PathStep moved = StepFollower(*f, routing, step, &arrivals);
+            if (moved.finished || moved.stuck) finished_.insert(id);
+            if (moved.stuck) {
+                Tell(std::format("stuck:{}", id),
+                     std::format("「{}」の道に沿って動く: 枝と合流が長さのほとんど無い輪になっていて、1 フレームに道を {} 回より多く移りました。止めます",
+                                 NameOf(scene, id), kMaxHopsPerStep));
+            }
             for (const PathArrival& a : arrivals) {
-                if (events) events->push_back({id, a.event, static_cast<double>(a.point), std::string(), r->entity});
+                const int at = a.path != 0 ? a.path : r->entity;
+                if (events) events->push_back({id, a.event, static_cast<double>(a.point), std::string(), at});
                 if (!toldEvent_) {
                     toldEvent_ = true;
                     log::Info("道: 「{}」が点 {} でイベント「{}」を送りました (この Play で最初のもの)", NameOf(scene, id), a.point, a.event);
@@ -483,7 +678,9 @@ void PathWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt,
             place = true;
         }
         if (!place) continue;
-        const FollowerPlacement p = PlaceOnPath(*f, *r->line, r->frame, own->flat, step);
+        const auto on = CurrentPath(scene, registry, *f);  // (分岐と合流で「道」と別のことがある)
+        if (!on) continue;
+        const FollowerPlacement p = PlaceOnPath(*f, *on->line, on->frame, own->flat, step);
         const Vec3 offsetDeg{Finite(f->facingOffset.x), Finite(f->facingOffset.y), Finite(f->facingOffset.z)};
         if (!own->place(scene, id, p.position, p.face ? &*p.face : nullptr, p.up, offsetDeg)) {
             Tell(std::format("place:{}", id), std::format("「{}」を道の上に置けなくなりました", NameOf(scene, id)));
@@ -507,6 +704,8 @@ void PathWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt,
 
 PathWorld& PathWorldOf(Scene& scene) { return scene.PlayState<PathWorld>("rm_engine.path.world"); }
 
-void RunPath(game_production::SystemContext& ctx) { PathWorldOf(ctx.scene).Advance(ctx.scene, ctx.registry, ctx.dt, ctx.events); }
+void RunPath(game_production::SystemContext& ctx) {
+    PathWorldOf(ctx.scene).Advance(ctx.scene, ctx.registry, ctx.dt, ctx.events, ctx.globals);
+}
 
 }  // namespace rm::path

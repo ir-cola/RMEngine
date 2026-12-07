@@ -24,9 +24,8 @@ const Path* PathOn(const game_production::Scene& scene, int entity) { return Com
 const PathFollower* FollowerOn(const game_production::Scene& scene, int entity) { return ComponentOf<PathFollower>(scene, entity); }
 
 int FollowedPath(const game_production::Scene& scene, const PathFollower& follower) {
-    if (follower.path.Empty() || follower.path.id > 0x7fffffffu) return 0;
-    const int id = static_cast<int>(follower.path.id);
-    return PathOn(scene, id) ? id : 0;
+    const int id = IdOf(follower.path);
+    return id > 0 && PathOn(scene, id) ? id : 0;
 }
 
 std::vector<int> ShownPaths(const game_production::Scene& scene, std::span<const int> selection) {
@@ -37,6 +36,59 @@ std::vector<int> ShownPaths(const game_production::Scene& scene, std::span<const
     for (const int id : selection) {
         if (PathOn(scene, id)) add(id);
         if (const PathFollower* f = FollowerOn(scene, id)) add(FollowedPath(scene, *f));
+    }
+    return out;
+}
+
+std::vector<PathLink> PathLinks(const game_production::Scene& scene, std::span<const int> shown) {
+    std::vector<PathLink> out;
+    auto isShown = [&](int id) { return std::find(shown.begin(), shown.end(), id) != shown.end(); };
+    auto add = [&](PathLink l) {
+        if (l.to == 0 || !PathOn(scene, l.to) || !(isShown(l.from) || isShown(l.to))) return;
+        out.push_back(l);
+    };
+    for (const game_production::SceneEntity& e : scene.Entities()) {
+        const int id = e.data.id;
+        const Path* p = PathOn(scene, id);
+        if (!p || p->shape == PathShape::Circle) continue;  // (円は点を持たない: 枝も合流も無い)
+        for (size_t i = 0; i < p->points.size(); ++i) add({false, id, static_cast<int>(i), IdOf(p->points[i].branch), 0});
+        if (p->shape == PathShape::Line && !p->points.empty()) {
+            add({true, id, static_cast<int>(p->points.size()) - 1, IdOf(p->mergeTo), p->mergePoint});
+        }
+    }
+    return out;
+}
+
+std::vector<int> LinkedPaths(std::span<const PathLink> links, std::span<const int> shown) {
+    std::vector<int> out;
+    auto add = [&](int id) {
+        if (id == 0 || std::find(shown.begin(), shown.end(), id) != shown.end() || std::find(out.begin(), out.end(), id) != out.end()) return;
+        out.push_back(id);
+    };
+    for (const PathLink& l : links) {
+        add(l.from);
+        add(l.to);
+    }
+    return out;
+}
+
+Vec3 StopPosition(const Path& path, const PathLine& line, int index) {
+    if (line.circle) return PathPoseAt(line, 0).position;
+    if (path.points.empty()) return {0, 0, 0};
+    const int i = std::clamp(index, 0, static_cast<int>(path.points.size()) - 1);
+    return path.points[static_cast<size_t>(i)].position;
+}
+
+std::vector<std::pair<Vec3, Vec3>> DashedLine(const Vec3& a, const Vec3& b, float dash) {
+    std::vector<std::pair<Vec3, Vec3>> out;
+    const Vec3 d = Sub(b, a);
+    const float len = Length(d);
+    if (!(dash > 0) || !(len > 1e-6f) || !std::isfinite(len)) return out;
+    constexpr int kMost = 256;
+    const float step = std::max(dash, len / (2.f * kMost));  // (遠くから見た長い線: 本数を抑える)
+    for (float s = 0; s < len && static_cast<int>(out.size()) < kMost; s += 2 * step) {
+        const float e = std::min(s + step, len);
+        out.emplace_back(Add(a, Mul(d, s / len)), Add(a, Mul(d, e / len)));
     }
     return out;
 }

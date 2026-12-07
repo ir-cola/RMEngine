@@ -30,6 +30,11 @@ struct PathPoint {
     RM_PROPERTY(Edit, Label="止まる (秒)", Tooltip="ここに着いたら、この秒だけ止まります", Min=0, Max=3600) float wait = 0;
     RM_PROPERTY(Edit, Label="速さの倍率", Tooltip="この点から次の点までの間、動く物の速さに掛けます (0.5: 半分の速さ)", Min=0.01, Max=100) float speed = 1;
     RM_PROPERTY(Edit, Label="イベント", Tooltip="ここに着いたら、動く物のスクリプトの OnEvent にこの名前を送ります。空: 送らない") std::string event;
+    // 分岐 (段階 ③。docs/PATH.md 8 章): ここで待ち終えて (イベントを送った後で) 枝へ移るか決める。
+    RM_PROPERTY(Edit, Label="枝", Tooltip="ここから分かれる道 (部品「道」を持つ別の物)。枝へ移ると、その道の始めから走ります。空: 分かれない")
+    EntityRef branch;
+    RM_PROPERTY(Edit, Label="切り替える変数", Tooltip="bool のグローバル変数の名前。on なら枝へ、off なら今の道のまま。空: スクリプトの rm::Path::SetRoute で決めたときだけ枝へ")
+    std::string branchSwitch;
 };
 
 RM_STRUCT(Label="道")
@@ -41,6 +46,11 @@ struct Path {
     RM_PROPERTY(Edit, Label="なめらか", Tooltip="点を曲線でつなぐ (外すと直線で、角で曲がります)", ShowIf="shape=Line|Loop") bool smooth = true;
     RM_PROPERTY(Edit, Label="半径", Tooltip="円の半径 (Transform と同じ単位)。3D は道の物の X-Z の面、2D は X-Y の面に描きます (道の物を回すと傾きます)", Min=0.001, Max=100000, ShowIf="shape=Circle")
     float radius = 3;
+    // 合流 (段階 ③): 線の道の終わりに着いたら、ほかの道の点へ移る (枝の道を本線へ戻す)。
+    RM_PROPERTY(Edit, Label="合流する道", Tooltip="終わりの点に着いたら、この道 (部品「道」を持つ物) の「合流する点」へ移って走り続けます。空: 動く物の「端に着いたら」のとおり", ShowIf="shape=Line")
+    EntityRef mergeTo;
+    RM_PROPERTY(Edit, Label="合流する点", Tooltip="合流する道の点の番号 (0 から)。着いた点でも、待つ・イベント・枝を行います", Min=0, Max=100000, ShowIf="shape=Line")
+    int mergePoint = 0;
 };
 
 RM_ENUM(Label="端に着いたら")
@@ -85,6 +95,10 @@ struct PathFollower {
     RM_TRANSIENT() bool playing = false;
     RM_TRANSIENT() bool faced = false;   // facingNow が入っている
     RM_TRANSIENT() Vec3 facingNow{0, 0, 1};
+    // 分岐と合流 (段階 ③。docs/PATH.md 8 章)。
+    RM_TRANSIENT() int onPath = 0;        // 今走っている道の物 (0: 「道」のもの。枝・合流で移ると変わる。distance と atPoint はこの道の値)
+    RM_TRANSIENT() bool routeSet = false;  // スクリプトが次の分岐を決めた (rm::Path::SetRoute。1 回使うと消える)
+    RM_TRANSIENT() int route = 0;         // ... その行き先 (枝の道の物。0: 今の道のまま)
 };
 
 }  // namespace rm::path

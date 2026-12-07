@@ -57,5 +57,13 @@
   "道の点が 2 つ未満か、道に長さがありません": "The path has fewer than two points or no length",
   "試し見をやめて元に戻す": "Stop the preview and put it back",
   "速さで道を動かして見る": "Move along the path at its speed to see it",
-  "つまみ: 道のそこに置いて見る (離すと戻る)。▶: 速さで道を動かして見る (■ で戻る)。カメラならゲームビューもそこから見えます。Undo には入らず、保存もされません": "Slider: place it at that point of the path (goes back when you let go). ▶: move along the path at its speed (■ puts it back). For a camera the game view shows from there too. Not added to Undo and never saved"
+  "つまみ: 道のそこに置いて見る (離すと戻る)。▶: 速さで道を動かして見る (■ で戻る)。カメラならゲームビューもそこから見えます。試し見は「道」の上だけ (枝と合流へは行きません)。Undo には入らず、保存もされません": "Slider: place it at that point of the path (goes back when you let go). ▶: move along the path at its speed (■ puts it back). For a camera the game view shows from there too. The preview stays on \"Path\" (it does not take branches or merges). Not added to Undo and never saved",
+  "枝": "Branch",
+  "ここから分かれる道 (部品「道」を持つ別の物)。枝へ移ると、その道の始めから走ります。空: 分かれない": "A path that branches off here (another object with a Path component). Taking the branch runs that path from its start. Empty: no branch",
+  "切り替える変数": "Switch variable",
+  "bool のグローバル変数の名前。on なら枝へ、off なら今の道のまま。空: スクリプトの rm::Path::SetRoute で決めたときだけ枝へ": "Name of a bool global variable. On: take the branch, off: stay on this path. Empty: take it only when a script decides with rm::Path::SetRoute",
+  "合流する道": "Merge into",
+  "終わりの点に着いたら、この道 (部品「道」を持つ物) の「合流する点」へ移って走り続けます。空: 動く物の「端に着いたら」のとおり": "On reaching the last point, moves to \"Merge point\" of this path (an object with a Path component) and keeps going. Empty: follows the mover's \"At the end\"",
+  "合流する点": "Merge point",
+  "合流する道の点の番号 (0 から)。着いた点でも、待つ・イベント・枝を行います": "Index of the point on the merged path (from 0). That point's pause, event and branch also apply"
 }

@@ -31,6 +31,8 @@ constexpr float kCurvePick = 6.f;    // 線 (Ctrl: 点を足す)
 constexpr float kHandle = 5.f;       // 点の印の半分の大きさ (DIP)
 constexpr float kStartHandle = 8.f;  // 始めの点
 constexpr float kWidth = 1.5f;       // 線の太さ (DIP)
+constexpr float kThin = 1.f;         // つなぐ先の道 (薄く) の線の太さ (DIP)
+constexpr float kDash = 6.f;         // 分岐と合流のつなぎの破線の 1 つの長さ (DIP)
 
 space2d::ScreenRect ScreenOf(const ui::Rect& r) { return {r.x, r.y, r.w, r.h}; }
 
@@ -43,6 +45,7 @@ float Dist(Vec2 a, Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 struct Shown {
     int entity = 0;
+    const path::Path* path = nullptr;
     path::PathFrame frame;
     path::PathLine line;
     std::vector<Vec3> curve;   // 曲線を線にする点 (ワールド)
@@ -70,17 +73,9 @@ public:
         std::vector<Shown> shown;
         float best = kPointPick;
         for (const int id : ids) {
-            const path::Path* p = path::PathOn(scene, id);
-            const game_x_2d::Placed2D* placed = p ? game_x_2d::FindPlaced(f.placed, id) : nullptr;
-            if (!placed) continue;  // (Transform 2D の無い物)
-            Shown s;
-            s.entity = id;
-            s.frame = FrameOf(placed->world);
-            s.line = path::BakePath(*p, true);
-            for (const Vec3& local : path::CurvePoints(s.line, path::CurveSampleCount(s.line))) s.curve.push_back(path::FrameToWorld(s.frame, local));
-            if (!s.line.circle) {
-                for (const path::PathPoint& pt : p->points) s.points.push_back(path::FrameToWorld(s.frame, pt.position));
-            }
+            std::optional<Shown> made = Make(f, scene, id);
+            if (!made) continue;  // (Transform 2D の無い物)
+            Shown& s = *made;
             if (look) {
                 for (size_t i = 0; i < s.points.size(); ++i) {
                     const float d = Dist(space2d::ToScreen(f.camera, sr, Flat(s.points[i])), mouse);
@@ -112,6 +107,7 @@ public:
         }
         const float unit = f.camera.zoom > 1e-6f ? 1.f / f.camera.zoom : 0.f;  // 1 DIP のワールドの長さ
         for (const Shown& s : shown) Draw(s, unit, lines);
+        DrawLinks(f, scene, ids, shown, unit, lines);
         if (insert_) Diamond(lines, Flat(insert_->world), kHandle * unit, theme::GizmoHot());
         return drag_.Active() || hover_.entity != 0 || insert_.has_value();
     }
@@ -180,6 +176,57 @@ private:
     void Anchor(const Vec3& world, Vec2 mouse) {
         anchor_ = world;
         anchorMouse_ = mouse;
+    }
+
+    // 1 本の道の、このフレームの形 (Transform 2D の無い物・道の無い物: なし)。
+    static std::optional<Shown> Make(const SceneTool2DFrame& f, const Scene& scene, int id) {
+        const path::Path* p = path::PathOn(scene, id);
+        const game_x_2d::Placed2D* placed = p ? game_x_2d::FindPlaced(f.placed, id) : nullptr;
+        if (!placed) return std::nullopt;
+        Shown s;
+        s.entity = id;
+        s.path = p;
+        s.frame = FrameOf(placed->world);
+        s.line = path::BakePath(*p, true);
+        for (const Vec3& local : path::CurvePoints(s.line, path::CurveSampleCount(s.line))) s.curve.push_back(path::FrameToWorld(s.frame, local));
+        if (!s.line.circle) {
+            for (const path::PathPoint& pt : p->points) s.points.push_back(path::FrameToWorld(s.frame, pt.position));
+        }
+        return s;
+    }
+
+    // 分岐と合流 (docs/PATH.md 8 章): つなぐ先の道を薄く、つなぎを破線で (枝: 始めの点の色、合流: 道の色)。
+    static void DrawLinks(const SceneTool2DFrame& f, const Scene& scene, const std::vector<int>& ids, const std::vector<Shown>& shown, float unit,
+                          std::vector<Line2D>& out) {
+        const std::vector<path::PathLink> links = path::PathLinks(scene, ids);
+        if (links.empty()) return;
+        std::vector<Shown> others;
+        for (const int id : path::LinkedPaths(links, ids)) {
+            std::optional<Shown> s = Make(f, scene, id);
+            if (!s) continue;
+            for (size_t i = 0; i + 1 < s->curve.size(); ++i) out.push_back({Flat(s->curve[i]), Flat(s->curve[i + 1]), theme::ScenePathInner(), kThin});
+            others.push_back(std::move(*s));
+        }
+        auto find = [&](int id) -> const Shown* {
+            for (const Shown& s : shown) {
+                if (s.entity == id) return &s;
+            }
+            for (const Shown& s : others) {
+                if (s.entity == id) return &s;
+            }
+            return nullptr;
+        };
+        for (const path::PathLink& l : links) {
+            const Shown* a = find(l.from);
+            const Shown* b = find(l.to);
+            if (!a || !b) continue;
+            const Vec3 from = path::FrameToWorld(a->frame, path::StopPosition(*a->path, a->line, l.fromPoint));
+            const Vec3 to = path::FrameToWorld(b->frame, path::StopPosition(*b->path, b->line, l.toPoint));
+            const Color c = l.merge ? theme::ScenePath() : theme::ScenePathStart();
+            for (const auto& [p, q] : path::DashedLine(Vec3{from.x, from.y, 0}, Vec3{to.x, to.y, 0}, kDash * unit)) {
+                out.push_back({Flat(p), Flat(q), c, kWidth});
+            }
+        }
     }
 
     static void Diamond(std::vector<Line2D>& out, Vec2 p, float size, Color c) {

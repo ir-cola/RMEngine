@@ -3,6 +3,7 @@
 A plugin that moves things along a path you place. Patrolling enemies, moving floors that go back and forth, things that orbit something, a camera moving along a path (cutscenes): you can make these without animation clips or scripts. It works the same way for 3D and 2D things.
 
 - [The "Path" and "Path Follower" components](components): place a path and pick it on the thing to move
+- [Branches and merges](branch): leave a path at a point onto another path and come back at the end of the branch (switched by a global variable or a script)
 - [From scripts (rm::Path)](script): Play, Stop, SetProgress and so on, and how to receive point events
 
 ## How to use

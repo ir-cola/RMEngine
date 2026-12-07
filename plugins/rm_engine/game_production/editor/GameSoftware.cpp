@@ -218,6 +218,7 @@ public:
         // ... Play 中にそれを動かすシステムも同じ。
         runner_.SetSystems(RegisteredSystems(host.Registry()));
         runner_.SetRegistry(&host.Registry());
+        runner_.SetGlobals(&scripts_.World().globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
         runner_.SetAssets({nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }});
         cameraTypes_ = CameraTypes(host.Registry());

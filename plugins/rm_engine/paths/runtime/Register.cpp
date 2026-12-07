@@ -23,6 +23,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kSystemPoint, kSystem);
     // スクリプト: rm::Path (sdk/RMPath.h)。部品を使わずスクリプトだけで使っても、書き出したゲームに入る。
     registry.Contribute(game_production::kScriptApiPoint, ScriptPathPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPathPart2());  // (版 2: 分岐と合流。古いスクリプトは版 1 を探す)
     static const game_production::ScriptHeaderInfo kHeader{"RMPath.h"};
     registry.Contribute(game_production::kScriptHeaderPoint, kHeader);
     // テンプレートのスクリプト「道のイベントを出す」。版: 中身を変えたら上げる (「自分のスクリプトにする」で写したものの先頭に書く)。
