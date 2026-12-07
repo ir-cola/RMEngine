@@ -1,48 +1,14 @@
 #include "rm_engine/game_ui/runtime/UiMotion.h"
 
+#include "base/Ease.h"
+
 #include <algorithm>
 #include <cmath>
 
 namespace rm::game_ui {
 
-float Ease(UiEase ease, float t) {
-    t = std::clamp(std::isfinite(t) ? t : 1.f, 0.f, 1.f);
-    switch (ease) {
-        case UiEase::Linear: return t;
-        case UiEase::In: return t * t * t;
-        case UiEase::Out: {
-            const float u = 1 - t;
-            return 1 - u * u * u;
-        }
-        case UiEase::InOut: {
-            if (t < 0.5f) return 4 * t * t * t;
-            const float u = -2 * t + 2;
-            return 1 - u * u * u / 2;
-        }
-        case UiEase::Bounce: {
-            // 終わりまで落ちてそこで弾み、そのたびに小さくなる。
-            constexpr float n = 7.5625f, d = 2.75f;
-            if (t < 1 / d) return n * t * t;
-            if (t < 2 / d) {
-                t -= 1.5f / d;
-                return n * t * t + 0.75f;
-            }
-            if (t < 2.5f / d) {
-                t -= 2.25f / d;
-                return n * t * t + 0.9375f;
-            }
-            t -= 2.625f / d;
-            return n * t * t + 0.984375f;
-        }
-        case UiEase::Back: {
-            // 終わりを少し通り過ぎてから戻ってくる。
-            constexpr float c1 = 1.70158f, c3 = c1 + 1;
-            const float u = t - 1;
-            return 1 + c3 * u * u * u + c1 * u * u;
-        }
-    }
-    return t;
-}
+static_assert(static_cast<int>(UiEase::Back) == static_cast<int>(EaseCurve::Back) && static_cast<int>(UiEase::Bounce) == static_cast<int>(EaseCurve::Bounce));
+float Ease(UiEase ease, float t) { return Eased(static_cast<EaseCurve>(ease), t); }  // (式は base/Ease.h: 物の Tween と同じ)
 
 UiLive Combine(const UiLive& a, const UiLive& b) {
     return {{a.offset.x + b.offset.x, a.offset.y + b.offset.y}, a.scale * b.scale, a.turn + b.turn, a.alpha * b.alpha};
