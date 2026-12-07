@@ -107,5 +107,10 @@
   "切る (ふつう): つないだ 2 つはぶつからない": "Off (usual): the two connected objects do not collide",
   "なし": "None",
   "関節の見本 (3D)": "Joints sample (3D)",
-  "部品「関節」の見本: 柱にヒンジでつないだ扉 (モーターで開き、90 度で止まる)・玉の関節の振り子・天井から吊ったばね・モーターで上下するスライダーの台 (スクリプト SliderBackAndForth)・重い玉で真ん中の関節が外れる橋 (スクリプト JointBreakLog。OnJointBreak)。": "A sample of the Joint component: a door joined to a post by a hinge (its motor opens it and it stops at 90 degrees), a pendulum on a ball joint, a spring hanging from a ceiling, a platform on a slider moved up and down by its motor (script SliderBackAndForth), and a bridge whose middle joint breaks under a heavy ball (script JointBreakLog, OnJointBreak)."
+  "部品「関節」の見本: 柱にヒンジでつないだ扉 (モーターで開き、90 度で止まる)・玉の関節の振り子・天井から吊ったばね・モーターで上下するスライダーの台 (スクリプト SliderBackAndForth)・重い玉で真ん中の関節が外れる橋 (スクリプト JointBreakLog。OnJointBreak)。": "A sample of the Joint component: a door joined to a post by a hinge (its motor opens it and it stops at 90 degrees), a pendulum on a ball joint, a spring hanging from a ceiling, a platform on a slider moved up and down by its motor (script SliderBackAndForth), and a bridge whose middle joint breaks under a heavy ball (script JointBreakLog, OnJointBreak).",
+  "関節の点: 横の面で動かす (Shift: 上下だけ) ・ Esc: やめる": "Joint point: moves on the level plane (Shift: up and down only) · Esc: cancel",
+  "関節の点: ドラッグで動かす (横の面で。Shift: 上下だけ)": "Joint point: drag to move (on the level plane; Shift: up and down only)",
+  "今の位置から決める": "Set from current positions",
+  "関節の点": "Joint points",
+  "つなぐ点を 2 つの物の真ん中に置きます (相手が空: この物の所に)。ばねは、長さを今の 2 つの端の距離にします。点はシーンビューでもドラッグで動かせます": "Puts the joint point halfway between the two objects (no target: at this object). For a spring, sets the length to the current distance between its two ends. You can also drag the points in the scene view"
 }

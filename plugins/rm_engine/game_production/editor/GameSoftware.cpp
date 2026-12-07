@@ -3032,12 +3032,15 @@ private:
                     }
                     blocks.push_back(std::move(b));
                     // プラグインが自分で描く段 (道に沿って動く: 試し見)。Play 中は出さない。
-                    if (const ComponentLook* info = LookOf(c.type); info && info->panel && info->panelHeight && !play && nth == 0) {
+                    if (const ComponentLook* info = LookOf(c.type); info && info->panel && info->panelHeight && !play && (nth == 0 || info->panelEach)) {
                         editor::InspectBlock panel;
                         panel.title = info->panelTitle ? Tr(info->panelTitle) : std::wstring();
                         panel.customHeight = [info](ui::Context& uc, float wdt) { return info->panelHeight(uc, wdt); };
-                        panel.customDraw = [this, info, id](ui::Context& uc, const Rect& r) {
-                            if (!Running()) info->panel(uc, r, PanelHost(), id);
+                        panel.customDraw = [this, info, id, nth](ui::Context& uc, const Rect& r) {
+                            if (Running()) return;
+                            ComponentPanelHost ph = PanelHost();
+                            ph.nth = nth;
+                            info->panel(uc, r, ph, id);
                         };
                         blocks.push_back(std::move(panel));
                     }

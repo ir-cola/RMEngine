@@ -120,6 +120,7 @@
     <ClCompile Include="TestPathCarry.cpp" />
     <ClCompile Include="TestPathBranch.cpp" />
     <ClCompile Include="TestPathEditor.cpp" />
+    <ClCompile Include="TestJointEditor.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />
     <ClCompile Include="TestSceneFile.cpp" />
@@ -479,6 +480,7 @@
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\ScriptPath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\editor\PathEdit.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\editor\JointEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)paths\</ObjectFileName>
     </ClCompile>

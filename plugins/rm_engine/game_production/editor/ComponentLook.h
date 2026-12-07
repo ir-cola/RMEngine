@@ -54,6 +54,7 @@ struct ComponentPanelHost {
     std::function<uint64_t(std::function<void(Scene& scene)> restore)> hold;
     std::function<bool(uint64_t id)> holding;  // その試し見がまだ続いている
     std::function<void(uint64_t id)> release;  // その試し見を戻して忘れる (もう無ければ何もしない)
+    size_t nth = 0;  // その物の同じ型の部品の何番目の段か (ComponentLook::panelEach のときだけ 0 以外)
 };
 
 struct ComponentLook {
@@ -97,6 +98,9 @@ struct ComponentLook {
     const wchar_t* panelTitle = nullptr;
     float (*panelHeight)(ui::Context& c, float width) = nullptr;
     void (*panel)(ui::Context& c, const ui::Rect& r, const ComponentPanelHost& host, int entity) = nullptr;
+    // true: 同じ型の部品が 2 つ以上あるとき、それぞれの欄の下に段を出す (host.nth がその番号。関節: 今の位置から決める)。
+    // false: 最初の部品の下にだけ。
+    bool panelEach = false;
 
     bool HasDerived() const { return derivedType && derive && underive && ownLabel && derivedLabel; }
 };
