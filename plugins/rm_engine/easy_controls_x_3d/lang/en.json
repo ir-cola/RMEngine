@@ -1,5 +1,6 @@
 {
   "簡易操作 × 3D": "Easy Controls × 3D",
+  "簡易操作": "Easy Controls",
   "簡易移動": "Easy Move",
   "入力で動かす": "Move by input",
   "オフ: 入力で動かない (止まる。重力と動く床はそのまま)": "Off: input does not move it (it stops; gravity and moving floors still apply)",

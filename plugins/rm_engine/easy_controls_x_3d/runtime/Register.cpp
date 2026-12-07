@@ -9,7 +9,7 @@ namespace rm::easy_controls_x_3d {
 
 void RegisterRuntime(RuntimeRegistry& registry) {
     // テンプレートの版: 中身を変えたら上げる (「自分のスクリプトにする」で写したものの先頭に書く)。
-    static const game_production::BuiltinScriptsInfo kScripts{&rm_builtin_scripts__rm_engine__easy_controls_x_3d, "1"};
+    static const game_production::BuiltinScriptsInfo kScripts{&rm_builtin_scripts__rm_engine__easy_controls_x_3d, "1", "簡易操作"};
     registry.Contribute(game_production::kBuiltinScriptsPoint, kScripts);
 }
 

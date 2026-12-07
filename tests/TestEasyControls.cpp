@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -32,7 +34,63 @@ namespace {
 
 bool Near(float a, float b, float eps = 1e-4f) { return std::fabs(a - b) < eps; }
 
+std::string ReadTemplateScript(const char* name) {
+    std::ifstream in(rmtest::RepoRoot() / "plugins" / "rm_engine" / "easy_controls_x_3d" / "scripts" / name, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// コメントを除いたコード (// から行の終わりまでを消す。文字列の中の // はテンプレートに無い)。
+std::string CodeOnly(const std::string& text) {
+    std::string out;
+    size_t i = 0;
+    while (i < text.size()) {
+        const size_t slash = text.find("//", i);
+        if (slash == std::string::npos) {
+            out += text.substr(i);
+            break;
+        }
+        out += text.substr(i, slash - i);
+        const size_t nl = text.find('\n', slash);
+        if (nl == std::string::npos) break;
+        i = nl;
+    }
+    return out;
+}
+
 }  // namespace
+
+// 一人称のカメラと体の約束 (RMEasy.h): イベントで向きを知らせる。型の名前を見ないので、写して名前を変えたカメラでも通じる。
+RM_TEST(Easy_FirstPersonContract) {
+    easy::FirstPersonLink link;
+    float yaw = -1;
+    CHECK(!easy::TakeFirstPerson(link, 7, &yaw) && yaw == -1);  // 何も聞いていない
+    easy::HearFirstPerson(link, "Damage", 3, 7);                   // ほかのイベント: 何もしない
+    CHECK(!easy::TakeFirstPerson(link, 7, &yaw));
+    easy::HearFirstPerson(link, easy::kFirstPersonEvent, 135, 7);
+    CHECK(easy::TakeFirstPerson(link, 7, &yaw) && Near(yaw, 135));
+    CHECK(!easy::TakeFirstPerson(link, 7, &yaw));  // 1 回だけ (カメラが送り続ける間だけ向く)
+    easy::HearFirstPerson(link, easy::kFirstPersonEvent, 20, 9);  // 映していないカメラ: 向かない
+    CHECK(!easy::TakeFirstPerson(link, 7, &yaw));
+    easy::HearFirstPerson(link, easy::kFirstPersonEvent, 20, 9);  // 映しているカメラが分からない: 向く
+    CHECK(easy::TakeFirstPerson(link, 0, &yaw) && Near(yaw, 20));
+
+    // 本物のテンプレート: 簡易カメラは約束のイベントを送り、簡易移動はそれを聞く。簡易移動のコードは簡易カメラの型を見ない。
+    const std::string camH = ReadTemplateScript("EasyCamera.h"), camCpp = ReadTemplateScript("EasyCamera.cpp");
+    const std::string moveH = ReadTemplateScript("EasyMove.h"), moveCpp = ReadTemplateScript("EasyMove.cpp");
+    CHECK(!camCpp.empty() && !moveCpp.empty());
+    CHECK(camCpp.find("rm::Events::SendTo(follow, rm::easy::kFirstPersonEvent, yaw)") != std::string::npos);
+    CHECK(moveCpp.find("rm::easy::HearFirstPerson(") != std::string::npos && moveCpp.find("rm::easy::TakeFirstPerson(") != std::string::npos);
+    CHECK(CodeOnly(moveH + moveCpp).find("EasyCamera") == std::string::npos);
+    // 「自分のスクリプトにする」で MyEasyCamera に写しても、送るものは同じ (約束は rm::easy の名前で、型の名前で変わらない)。
+    const TemplateOrigin origin{"rm::easy_controls::EasyCamera", "rm_engine/easy_controls_x_3d", "1"};
+    const std::string myCpp = OwnScriptText(camCpp, "MyEasyCamera", origin), myH = OwnScriptText(camH, "MyEasyCamera", origin);
+    CHECK(myCpp.find("rm::Events::SendTo(follow, rm::easy::kFirstPersonEvent, yaw)") != std::string::npos);
+    CHECK(myCpp.find("void MyEasyCamera::Tick(") != std::string::npos && myH.find("struct MyEasyCamera {") != std::string::npos);
+    const std::string myCode = CodeOnly(myH + myCpp);
+    for (size_t at = myCode.find("EasyCamera"); at != std::string::npos; at = myCode.find("EasyCamera", at + 1)) {
+        CHECK(at >= 2 && myCode.compare(at - 2, 2, "My") == 0);  // 残っているのは新しい名前 (MyEasyCamera・MyEasyCameraKind) だけ
+    }
+}
 
 RM_TEST(Easy_Accelerate) {
     using rm::Vec2;

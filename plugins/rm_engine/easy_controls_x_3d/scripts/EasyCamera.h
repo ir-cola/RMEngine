@@ -43,7 +43,7 @@ struct EasyCamera {
     RM_PROPERTY(Edit, Label="左右に見るアクション") std::string lookXAction = "LookX";
     RM_PROPERTY(Edit, Label="上下に見るアクション") std::string lookYAction = "LookY";
 
-    RM_TRANSIENT() float yaw = 0;              // 今の向き (度。ほかのスクリプトが読む: 簡易移動の FPS)
+    RM_TRANSIENT() float yaw = 0;              // 今の向き (度。FPS では追う物にイベントで知らせる: RMEasy.h の kFirstPersonEvent)
     RM_TRANSIENT() float pitch = 0;
     RM_TRANSIENT() RmEntityId following = 0;   // 追っている物 (BeginPlay で決める)
     RM_TRANSIENT() rm::Vec3 pivot{0, 0, 0};    // なめらかに追う点

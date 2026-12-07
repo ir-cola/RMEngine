@@ -377,7 +377,11 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
     $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
     if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
-        Write-Host "NG  game_anim: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        # (エディターのログは次の書き出しが上書きする: ここで写しておく)
+        $kept = Join-Path $dir 'editor_export.log'
+        Copy-Item $log $kept -ErrorAction SilentlyContinue
+        Write-Host "NG  game_anim: 書き出せませんでした (終了コード $($p.ExitCode))。$kept を見てください"
+        Get-Content $kept -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
         $failed++
     } else {
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180

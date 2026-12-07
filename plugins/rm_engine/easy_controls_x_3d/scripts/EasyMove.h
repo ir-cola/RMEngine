@@ -45,11 +45,13 @@ struct EasyMove {
     RM_TRANSIENT() float speed = 0;        // 今の水平の速さ (m/s)
     RM_TRANSIENT() rm::Vec2 velocity;          // 入力で決めた水平の速さ (x = X、y = Z)
     RM_TRANSIENT() rm::easy::JumpState jump;
+    RM_TRANSIENT() rm::easy::FirstPersonLink firstPersonLink;  // 一人称のカメラが知らせてきた向き (RMEasy.h)
     RM_TRANSIENT() bool toldNoCharacter = false;  // キャラクターの部品が無いと知らせた
     RM_TRANSIENT() bool toldGround = false;       // 最初に地面に立ったと知らせた
 
     void BeginPlay(rm::Entity self);
     void Tick(rm::Entity self, float dt);
+    void OnEvent(rm::Entity self, const rm::Event& e);
 };
 
 }  // namespace rm::easy_controls

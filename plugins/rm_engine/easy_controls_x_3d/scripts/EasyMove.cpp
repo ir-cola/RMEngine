@@ -4,7 +4,6 @@
 // RM-TEMPLATE-END
 #include "EasyMove.h"
 
-#include "EasyCamera.h"
 #include "RM3D.h"
 #include "RMPhysics.h"
 
@@ -16,10 +15,15 @@ namespace rm::easy_controls {
 void EasyMove::BeginPlay(rm::Entity) {
     velocity = {};
     jump = {};
+    firstPersonLink = {};
     grounded = false;
     speed = 0;
     toldNoCharacter = false;
     toldGround = false;
+}
+
+void EasyMove::OnEvent(rm::Entity, const rm::Event& e) {
+    rm::easy::HearFirstPerson(firstPersonLink, e.name, e.number, e.sender.id);
 }
 
 void EasyMove::Tick(rm::Entity self, float dt) {
@@ -33,17 +37,14 @@ void EasyMove::Tick(rm::Entity self, float dt) {
         pressed = !jumpAction.empty() && rm::Input::Pressed(jumpAction.c_str());
     }
 
-    // 前の向き: 今のゲームのカメラ (水平だけ)。FPS の簡易カメラが自分を追っているなら、体はその向きを向く。
+    // 前の向き: 今のゲームのカメラ (水平だけ)。一人称のカメラが自分を追っている (イベントで知らせてきた: RMEasy.h の
+    // 約束。簡易カメラでも、写して名前を変えたものでも) なら、体はその向きを向く。
     float cameraYaw = 0;
-    bool firstPerson = false;
-    if (const rm::Entity camera = rm::Game::Camera(); camera.Valid()) {
-        if (cameraRelative) cameraYaw = rm::Transform3D(camera).WorldRotation().y;
-        using rm::easy_controls::EasyCamera;
-        if (const EasyCamera* c = camera.Get<EasyCamera>(); c && c->kind == rm::easy_controls::EasyCameraKind::FirstPerson && c->following == self.id) {
-            firstPerson = true;
-            cameraYaw = c->yaw;
-        }
-    }
+    const rm::Entity camera = rm::Game::Camera();
+    if (camera.Valid() && cameraRelative) cameraYaw = rm::Transform3D(camera).WorldRotation().y;
+    float firstPersonYaw = 0;
+    const bool firstPerson = rm::easy::TakeFirstPerson(firstPersonLink, camera.Valid() ? camera.id : 0, &firstPersonYaw);
+    if (firstPerson) cameraYaw = firstPersonYaw;
     const rm::Vec2 dir = rm::easy::CameraRelative(inX, inY, cameraRelative ? cameraYaw : 0.0f);
 
     // 歩く・走る (速さは物理のキャラクターに渡すだけ。位置は書かない)。

@@ -2556,11 +2556,30 @@ private:
             copies.push_back(to);
         }
         log::Info("テンプレートのスクリプト {} を読むだけで開きます ({})。書き換えるときは部品の ⋮ →「自分のスクリプトにする…」", type, PathToUtf8(dir));
-        editor::PostToUi([copies] {
-            for (const fs::path& f : copies) {
+        OpenScriptFiles(std::move(copies));
+    }
+
+    // スクリプトのファイルを、Windows がその種類に割り当てているもの (Visual Studio など) で開く。このフレームの後で。
+    static void OpenScriptFiles(std::vector<fs::path> files) {
+        editor::PostToUi([files = std::move(files)] {
+            for (const fs::path& f : files) {
                 if (!platform::OpenFileOutside(f)) log::Error("ファイルを開けませんでした: {}", PathToUtf8(f));
             }
         });
+    }
+
+    // 自分のスクリプト (プロジェクトの DLL の型) の .cpp。無ければその .h。テンプレートや DLL に無い型は空。
+    fs::path UserScriptFile(const std::string& type) const {
+        if (scripts_.Module().BuiltinOf(type)) return {};
+        const ScriptType* t = scripts_.Module().Find(type);
+        if (!t || !t->script || !t->script->header || !*t->script->header) return {};
+        // header: rmgen が見た Assets/Scripts からのパス ("Player.h"、"Enemies/Slime.h")。
+        const fs::path header = ScriptsFolder(host_.GetProject().Root()) / PathFromUtf8(t->script->header);
+        fs::path cpp = header;
+        cpp.replace_extension(L".cpp");
+        std::error_code ec;
+        if (fs::is_regular_file(cpp, ec)) return cpp;
+        return fs::is_regular_file(header, ec) ? header : fs::path();
     }
 
     // 新しいスクリプトに使えない名前: 今ある部品の型と、Assets/Scripts のファイルの名前。
@@ -2704,15 +2723,18 @@ private:
     // 部品の型を 部品を足す で入れるフォルダ: そのプラグインのもの (ComponentInfo::folder、各部分を
     // 翻訳する)、スクリプトは "スクリプト"、それ以外は "その他"。
     std::wstring FolderOf(const reflect::TypeDesc& t) const {
+        std::string_view rest;
         if (t.kind == reflect::TypeKind::Script) {
-            // テンプレートのスクリプト (プラグインに入っているもの): スクリプト の中の テンプレート。
-            if (scripts_.Module().BuiltinOf(t.name)) return Tr(L"スクリプト") + L"/" + Tr(L"テンプレート");
-            return Tr(L"スクリプト");
+            // テンプレートのスクリプト (プラグインに入っているもの): そのプラグインが決めたフォルダ (簡易操作)。
+            const BuiltinScripts* b = scripts_.Module().BuiltinOf(t.name);
+            if (!b || !b->info || !b->info->folder || !*b->info->folder) return Tr(L"スクリプト");
+            rest = b->info->folder;
+        } else {
+            const auto it = componentFolders_.find(t.name);
+            if (it == componentFolders_.end()) return Tr(L"その他");
+            rest = it->second;
         }
-        const auto it = componentFolders_.find(t.name);
-        if (it == componentFolders_.end()) return Tr(L"その他");
         std::wstring out;
-        std::string_view rest = it->second;
         while (true) {
             const size_t slash = rest.find('/');
             out += Utf8ToWide(TrU8(std::string(rest.substr(0, slash))));
@@ -2726,7 +2748,10 @@ private:
     // 型のフォルダが 部品を足す でどの順に来るか: 3D, 2D, UI, 物理, 音, エフェクト、それから
     // ほかのプラグインのフォルダ、スクリプト、その他 (一覧はこれで並べる。フォルダは最初の行の順に来る)。
     int FolderRank(const reflect::TypeDesc& t) const {
-        if (t.kind == reflect::TypeKind::Script) return 100;
+        if (t.kind == reflect::TypeKind::Script) {
+            const BuiltinScripts* b = scripts_.Module().BuiltinOf(t.name);
+            return b && b->info && b->info->folder ? 60 : 100;  // (テンプレートのフォルダは、プラグインのフォルダの後・スクリプトの前)
+        }
         const auto it = componentFolders_.find(t.name);
         if (it == componentFolders_.end()) return 101;
         static constexpr std::string_view kOrder[] = {"3D", "2D", "UI", "物理", "音", "エフェクト"};
@@ -2811,6 +2836,12 @@ private:
                     own.enabled = !play;
                     own.run = [this, id, type] { editor::PostToUi([this, id, type] { StartOwnScript(id, type); }); };
                     menu.insert(menu.begin(), {open, own, sep});
+                } else if (const fs::path file = UserScriptFile(type); !file.empty()) {
+                    // 自分のスクリプト (Assets/Scripts): その .cpp を開く。
+                    editor::w::Action open;
+                    open.label = Tr(L"スクリプトを開く");
+                    open.run = [file] { OpenScriptFiles({file}); };
+                    menu.insert(menu.begin(), {open, sep});
                 }
                 if (c.Known()) {
                     // スクリプト: ほかのスクリプトの中で動く順 (ゲーム設定の スクリプトの実行順)。

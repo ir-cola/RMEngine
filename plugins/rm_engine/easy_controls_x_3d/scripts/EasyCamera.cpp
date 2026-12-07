@@ -68,6 +68,8 @@ void EasyCamera::Tick(rm::Entity self, float dt) {
     if (kind == EasyCameraKind::FirstPerson) {
         pivot = base;  // (目は体にぴったり)
         me.SetWorldPosition(pivot);
+        // 体にカメラの向きを知らせる (簡易移動はこれでカメラと同じ向きを向く。RMEasy.h の約束: 型の名前は見ない)。
+        if (hasTarget) rm::Events::SendTo(follow, rm::easy::kFirstPersonEvent, yaw);
         return;
     }
     // TPS: 見る点の後ろ。壁があればその手前 (自分の追う物の体は除く)。

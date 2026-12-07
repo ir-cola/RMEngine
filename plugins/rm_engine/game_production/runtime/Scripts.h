@@ -244,13 +244,16 @@ std::vector<ScriptApiPart> ScriptApiParts(const RuntimeRegistry& registry);
 // プラグインの scripts/ にある .h / .cpp は、エンジン (とゲームの exe) に一緒にコンパイルされる
 // (src/RM.ScriptTemplates.targets が rmgen --builtin を走らせる)。Visual Studio もプロジェクトのビルドも
 // 要らない。プラグインのランタイムの部分がこれを登録する:
-//   static const BuiltinScriptsInfo kScripts{&rm_builtin_scripts__<作者>__<名前>, "1"};
+//   static const BuiltinScriptsInfo kScripts{&rm_builtin_scripts__<作者>__<名前>, "1", "簡易操作"};
 //   r.Contribute(game_production::kBuiltinScriptsPoint, kScripts);
 inline constexpr char kBuiltinScriptsPoint[] = "rm_engine.game_production.builtin_scripts";
 struct BuiltinScriptsInfo {
     // rmgen --builtin が作る関数。api: スクリプトが使う表 (null: 今のまま。型の一覧だけ欲しいとき)。
     const RmModule* (*module)(const RmApi* api) = nullptr;
     const char* version = "1";  // テンプレートの版 (「自分のスクリプトにする」の写しに書く)
+    // 「＋ 部品を足す」で入れるフォルダ (日本語。"/" で入れ子。各部分を翻訳する: そのプラグインの lang/en.json に英語)。
+    // null: "スクリプト"。
+    const char* folder = nullptr;
 };
 struct BuiltinScripts {
     const BuiltinScriptsInfo* info = nullptr;

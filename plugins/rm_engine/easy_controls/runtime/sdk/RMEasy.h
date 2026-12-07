@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <string_view>
 
 namespace rm::easy {
 
@@ -99,6 +101,34 @@ inline Vec3 Forward(float yaw, float pitch) {
 // 上下の角度を範囲に (lookUp: 見上げられる角度、lookDown: 見下ろせる角度。どちらも 0..89)。
 inline float ClampPitch(float pitch, float lookUp, float lookDown) {
     return Math::Clamp(pitch, -Math::Clamp(lookUp, 0.0f, 89.0f), Math::Clamp(lookDown, 0.0f, 89.0f));
+}
+
+// --- 一人称のカメラと体の約束 (簡易カメラ → 簡易移動) ------------------------------------------------------
+// FPS のカメラは毎フレーム、追う物 (体) へイベント kFirstPersonEvent を送る (number = カメラのヨー、度)。体の側は
+// OnEvent で HearFirstPerson に渡し、次の Tick で TakeFirstPerson が「カメラと同じ向きを向く」かを答える。
+// 型の名前を見ない約束なので、「自分のスクリプトにする」で写して名前を変えたカメラ (MyEasyCamera) や、自分で
+// 書いたカメラでも、このイベントを送れば体が向きを合わせる:
+//   rm::Events::SendTo(body, rm::easy::kFirstPersonEvent, yaw);
+inline constexpr char kFirstPersonEvent[] = "rm.easy.FirstPerson";
+struct FirstPersonLink {
+    bool heard = false;   // 前の Tick から聞いた
+    float yaw = 0;        // そのときのカメラのヨー (度)
+    uint64_t camera = 0;  // 送ったカメラのエンティティ
+};
+// OnEvent で: 約束のイベントなら覚える (ほかのイベントは何もしない)。
+inline void HearFirstPerson(FirstPersonLink& link, std::string_view event, double yaw, uint64_t sender) {
+    if (event != kFirstPersonEvent) return;
+    link.heard = true;
+    link.yaw = static_cast<float>(yaw);
+    link.camera = sender;
+}
+// Tick で: 前の Tick から一人称のカメラが送ってきたなら true とそのヨー (1 回だけ答える)。activeCamera: 今ゲームが
+// 映しているカメラ (0: 分からない - 誰が送っても向く)。映していない FPS のカメラには向かない。
+inline bool TakeFirstPerson(FirstPersonLink& link, uint64_t activeCamera, float* yaw) {
+    const bool face = link.heard && (activeCamera == 0 || link.camera == activeCamera);
+    if (face && yaw) *yaw = link.yaw;
+    link.heard = false;
+    return face;
 }
 
 // --- 視点となめらかに追う -------------------------------------------------------------------------------
