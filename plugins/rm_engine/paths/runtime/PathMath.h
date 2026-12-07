@@ -10,7 +10,7 @@
 // 曲線は Catmull-Rom (点を必ず通る)。進む向きは曲線の微分 (折れ線の向きではないので、角でカクカクしない)。
 
 #include "base/Math.h"
-#include "rm_engine/path/runtime/PathComponents.h"
+#include "rm_engine/paths/runtime/PathComponents.h"
 
 #include <optional>
 #include <vector>

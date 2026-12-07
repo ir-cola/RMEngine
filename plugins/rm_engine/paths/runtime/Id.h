@@ -7,6 +7,6 @@
 
 namespace rm::path {
 
-inline constexpr PluginIdLiteral kPluginId{"rm_engine", "path"};
+inline constexpr PluginIdLiteral kPluginId{"rm_engine", "paths"};
 
 }  // namespace rm::path
