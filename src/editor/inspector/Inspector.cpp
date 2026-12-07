@@ -714,8 +714,13 @@ void DrawField(Pass& x, const TypeDesc& ownerType, const FieldDesc& f, size_t in
         w::DrawIcon(c, {labelR.x, labelR.y, 14, labelR.h}, *icon, enabled ? theme::TextDim : theme::TextFaint, 14);
         nameR = labelR.Inset(19, 0, 0, 0);
     }
-    p.Text(nameR, Utf8ToWide(TrU8(f.Label())), Text(12, enabled ? theme::TextDim : theme::TextFaint, f.value.type == FieldType::Struct));
-    if (f.tooltip && c.IsHovered(labelR)) x.tooltip = Utf8ToWide(TrU8(f.tooltip));
+    const std::wstring name = Utf8ToWide(TrU8(f.Label()));
+    p.Text(nameR, name, Text(12, enabled ? theme::TextDim : theme::TextFaint, f.value.type == FieldType::Struct));
+    if (f.tooltip && c.IsHovered(labelR)) {
+        // 名前が "…" で切れていれば、説明の札の頭に全部の名前も (札は 1 つ: 切れた文字の札は出ない)。
+        x.tooltip = Utf8ToWide(TrU8(f.tooltip));
+        if (c.CutTextHovered() == name) x.tooltip = name + L"\n" + x.tooltip;
+    }
     // 行を右クリック: このフィールドのブロックのメニュー (入力から直に読む: 表示だけの
     // ブロックのフィールドは入力を受けないが、これは動く)。
     if (x.fieldMenu && *x.fieldMenu && x.menusOk && !x.wrap) {

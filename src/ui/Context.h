@@ -7,7 +7,8 @@
 // 前のエンジンの、番号つきのスライダースロットは衝突した (バグ #17)。
 //
 // オーバーレイ (ポップアップメニュー、ダイアログ) は、入力を止めた土台の画面を描き、
-// そのあとで、入力を有効にしてオーバーレイを上に描くことで動く。
+// そのあとで、入力を有効にしてオーバーレイを上に描くことで動く。土台の入力を止め忘れた画面でも、
+// 開いているポップアップの下は BlockInputUnder が守る (下のボタンがクリックを受けない)。
 
 #include "ui/Painter.h"
 #include "ui/TextEdit.h"
@@ -16,6 +17,7 @@
 #include <atomic>
 #include <functional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -59,9 +61,22 @@ public:
     void SetInputEnabled(bool on) { inputEnabled_ = on; }
     bool InputEnabled() const { return inputEnabled_; }
 
+    // 開いているポップアップ (ドロップダウンのリスト・メニュー) の箱。次のフレームでは、その中のマウスは
+    // ポップアップの外のウィジェットに届かない (IsHovered / MousePressed が false)。ポップアップは土台の
+    // 画面より後に描くので、そのフレームの箱はまだ分からない: 前のフレームのものを使う。速いクリック
+    // (1 フレームで押して離す) で、リストの項目と、その下のボタンの両方が押されていた (2026-12-07)。
+    // ポップアップの中身は BeginPopup と EndPopup の間で描く (その間はふさがない)。
+    void BlockInputUnder(const Rect& r) { blockNext_.push_back(r); }
+    void BeginPopup() { ++popupDepth_; }
+    void EndPopup() {
+        if (popupDepth_ > 0) --popupDepth_;
+    }
+    // マウスが、前のフレームで開いていたポップアップの上にあり、今はそのポップアップの外を描いている。
+    bool UnderPopup() const;
+
     // これらはすべて、入力が止まっている間は false を返す。
     bool IsHovered(const Rect& r) const;
-    bool MousePressed(Mouse b = Mouse::Left) const { return inputEnabled_ && in_->pressed[static_cast<int>(b)]; }
+    bool MousePressed(Mouse b = Mouse::Left) const { return inputEnabled_ && !UnderPopup() && in_->pressed[static_cast<int>(b)]; }
     bool MouseReleased(Mouse b = Mouse::Left) const { return inputEnabled_ && in_->released[static_cast<int>(b)]; }
     // 修飾キーは完全一致: KeyPressed(Key::S, true) は Ctrl+S で、Ctrl+Shift+S ではない。
     bool KeyPressed(Key k, bool ctrl = false, bool shift = false) const;
@@ -129,6 +144,15 @@ public:
     void SetCursor(Cursor c) { cursor_ = c; }
     Cursor GetCursor() const { return cursor_; }
 
+    // --- "…" で切れた文字の全文 (2026-12-07 ROADMAP 16) ---
+    // Painter::Text が 1 行の文字を "…" で切って描き、マウスがその上にあった (IsHovered: 入力が止まっている間・
+    // ポップアップの下では数えない): その全文 (このフレームで最後に描いたもの)。無ければ空。窓がフレームの最後に、
+    // ほかの札が出ていなければ札で出す。
+    const std::wstring& CutTextHovered() const { return cutHovered_; }
+    // このフレームに札を出した (札を出す関数が呼ぶ): 切れた文字の札は重ねて出さない。
+    void NoteTooltip() { tooltipShown_ = true; }
+    bool TooltipShown() const { return tooltipShown_; }
+
     // フレームの最後、ほかのすべてのあとに、求めたパネルのクリップなしで描く
     // (パネルの中のドロップダウンリストが、パネルの縁で切られてはいけない)。
     void AddOverlay(std::function<void()> fn) { overlays_.push_back(std::move(fn)); }
@@ -150,6 +174,9 @@ private:
     std::vector<Id> idStack_;
     std::vector<Rect> clips_;
     bool inputEnabled_ = true;
+    std::vector<Rect> blocked_;    // 前のフレームで開いていたポップアップの箱 (このフレームでふさぐ)
+    std::vector<Rect> blockNext_;  // このフレームで開いているポップアップの箱 (次のフレームでふさぐ)
+    int popupDepth_ = 0;
 
     Id active_ = 0;
     Id focused_ = 0;
@@ -164,6 +191,8 @@ private:
 
     std::unordered_map<Id, float> floats_;
     std::vector<std::function<void()>> overlays_;
+    std::wstring cutHovered_;
+    bool tooltipShown_ = false;
     bool redraw_ = false;
     bool animate_ = false;
     double frameAfter_ = 0;

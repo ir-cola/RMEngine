@@ -254,6 +254,8 @@ bool HubScreen::CheckNewProject() {
         newError_ = NameErrorText(ne);
         return false;
     }
+    // 後ろの空白は Windows が黙って取るので、ここで取っておく (取らないと長さの検査と作る場所が食い違う)
+    newLocation_ = TrimPathText(newLocation_);
     const fs::path location = PathFromUtf8(newLocation_);
     if (newLocation_.empty()) {
         newError_ = Tr(L"保存先を選んでください。");

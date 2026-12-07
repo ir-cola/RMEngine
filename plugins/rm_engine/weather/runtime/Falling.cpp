@@ -575,7 +575,26 @@ SnowOut SnowLayerVS(uint id : SV_VertexID) {
     return o;
 }
 
-float4 SnowLayerPS(SnowOut i) : SV_Target {
+// 格子のマス `cell` (SV_PrimitiveID / 4。行ごと、z の小さい行から) を "\" の対角線 (角 c と c+side+1) で分けるか: その 2 つの角の
+// 下の面の高さの差が、"/" の対角線 (c+1 と c+side) の差より 12 cm 以上小さいとき (段に沿う対角線)。前はどのマスも "/" で
+// 分けていて、斜めに置かれた物の壁が "\" の向きに走る所では、1 マスおきに三角形が根元の角と物の上の角を両方持って捨てられ、
+// 根元の雪がのこぎりの歯のように欠けた (2026-12-07。ROADMAP 13)。平らな所・段の無い所は前のまま "/"。
+bool SnowLayerBackslash(uint cell) {
+    int m = (int)layerInfo.x;
+    uint n = (uint)layerGrid.w;
+    float pace = layerGrid.z;
+    float2 xz = layerGrid.xy + float2(cell % n, cell / n) * pace;
+    float g[4];  // 0: c、1: c+1、2: c+side、3: c+side+1 の下の面 (目の高さから。下に何も無い: -1e30)
+    [unroll] for (int k = 0; k < 4; ++k) {
+        float2 at = xz + float2(k % 2, k / 2) * pace;
+        g[k] = MapPastAt(m, mul(mapViewProj[m], float4(at.x, layerInfo.y, at.y, 1)));
+    }
+    return abs(g[0] - g[3]) + 0.12 < abs(g[1] - g[2]);
+}
+
+float4 SnowLayerPS(SnowOut i, uint prim : SV_PrimitiveID) : SV_Target {
+    // (マスごとに、"/" と "\" で分けた三角形の片方だけ: SnowLayerIndices)
+    if (((prim & 2) != 0) != SnowLayerBackslash(prim >> 2)) discard;
     if (i.edge.x > 0.001 && i.edge.y > 0.001) discard;  // (段をまたぐ三角形: 物の壁に張り付く雪の板になる)
     clip(SnowShape(i.wpos.xz, i.depth) - 0.02);  // (塊が立たない所: なし)
     float3 n = normalize(i.nrm);
@@ -656,6 +675,22 @@ SnowLayerConstants SnowLayerOf(Vec3 eye, std::span<const WetWay> ways, std::span
     if (trails) TrailFirstCell(eye, k.trail);
     k.trailMore[0] = static_cast<float>(trailCount);
     return k;
+}
+
+std::vector<uint32_t> SnowLayerIndices(uint32_t cells) {
+    std::vector<uint32_t> indices;
+    indices.reserve(size_t{cells} * cells * kSnowLayerIndicesPerCell);
+    const uint32_t side = cells + 1;
+    for (uint32_t y = 0; y < cells; ++y) {
+        for (uint32_t x = 0; x < cells; ++x) {
+            const uint32_t c = y * side + x;
+            for (const uint32_t i : {c, c + 1, c + side, c + side, c + 1, c + side + 1,      // "/" (c+1 と c+side を結ぶ)
+                                     c, c + 1, c + side + 1, c, c + side + 1, c + side}) {  // "\" (c と c+side+1 を結ぶ)
+                indices.push_back(i);
+            }
+        }
+    }
+    return indices;
 }
 
 SnowTrailConstants SnowTrailOf(Vec3 eye, uint32_t count, float fill, int upMap) {

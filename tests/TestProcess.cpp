@@ -47,3 +47,16 @@ RM_TEST(Shell_ExistingFolderAtOrAbove) {
     CHECK(platform::ExistingFolderAtOrAbove(fs::path()).empty());
     fs::remove_all(dir, ec);
 }
+
+// 出力に UTF-8 の行 (cl) とコンソールのコードページの行 (link) が混ざっても、UTF-8 の行は化けない
+// (前は出力全体で調べたので、1 行でも UTF-8 でなければ全部をコードページとして読んでいた)。
+RM_TEST(Process_ConsoleTextMixedLines) {
+    const std::string utf8Line = "a.cpp: \xE3\x81\x82\r\n";  // UTF-8 の「あ」
+    const std::string oemLine = "link: \x82\xA0\r\n";            // Shift_JIS の「あ」 (UTF-8 ではない)
+    CHECK(platform::ConsoleTextToUtf8(utf8Line) == utf8Line);
+    CHECK(platform::ConsoleTextToUtf8("").empty());
+    const std::string out = platform::ConsoleTextToUtf8(utf8Line + oemLine);
+    CHECK(out.starts_with(utf8Line));
+    CHECK(out.size() > utf8Line.size());
+    CHECK(out.find("link: ") == utf8Line.size());
+}

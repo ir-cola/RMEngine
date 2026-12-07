@@ -16,6 +16,10 @@
 #include "rm_engine/weather/runtime/Weather.h"
 #include "rm_engine/weather/runtime/WeatherPlace.h"
 
+#include <optional>
+#include <span>
+#include <vector>
+
 namespace rm::weather_x_climate {
 
 void RegisterRuntime(RuntimeRegistry& registry);
@@ -45,5 +49,10 @@ void DriftedClouds(const climate::ClimateField& field, Vec2 xz, Vec2 drift, clim
 // 四方の、塗った雲の割合と量・その場所だけ降る量 (雨雲の割合 x 降る量)。風で運ばれた分 `drift` だけずらす。
 // 雲も雨雲も描いていない地図: 空にする。
 void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, Vec3 eye, Vec2 drift = {0, 0});
+// 濡れと積雪の地図のマス (一辺 `n`、行が z) の気温を聞く高さ: 地面のあるマス (`ground`) はその地面の高さ。地面の無いマス
+// (地形の外・穴) は、上下左右にたどって一番近い地面のあるマスの高さ (同じ近さならたどった順の早いもの)。どのマスにも地面が
+// 無い: `none` (気候の「基準の高さ」)。カメラの高さは使わない (2026-12-07: 地形の外のマスがカメラの高さで、カメラを上げると
+// 全部白くなった - ROADMAP 5)。`ground` の数が n x n でない: 空。
+std::vector<float> CellHeights(std::span<const std::optional<float>> ground, int n, float none);
 
 }  // namespace rm::weather_x_climate

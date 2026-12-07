@@ -1386,6 +1386,7 @@ void DrawMapReadout(ui::Context& c, float x, float y, std::wstring_view text) {
 }
 
 void Tooltip(ui::Context& c, std::wstring_view text) {
+    c.NoteTooltip();
     const std::wstring tip(text);
     c.AddOverlay([&c, tip] {
         auto& p = c.P();
@@ -1404,6 +1405,12 @@ void Tooltip(ui::Context& c, std::wstring_view text) {
         ts.wrap = true;
         p.Text(r.Inset(10, 0, 10, 0), tip, ts);
     });
+}
+
+void CutTextTooltip(ui::Context& c) {
+    // (ほかの札が出ている・何かを押さえている (ドラッグ・欄名のつまみ) 間は出さない)
+    if (c.CutTextHovered().empty() || c.TooltipShown() || c.Active() != 0 || DraggedThing()) return;
+    Tooltip(c, c.CutTextHovered());
 }
 
 bool TextField(ui::Context& c, std::string_view idStr, const Rect& r, std::string& value, std::wstring_view placeholder,
@@ -2291,10 +2298,14 @@ int MenuPopup(ui::Context& c, Popup& popup, const std::vector<MenuItem>& items, 
         return -1;
     }
 
+    c.BeginPopup();
     const int clicked = MenuBox(c, box, items, fresh);
+    c.EndPopup();
     if (clicked >= 0) {
         popup.open = false;
         c.RequestRedraw();
+    } else {
+        c.BlockInputUnder(box);  // (次のフレーム: この下のボタンは、リストへのクリックを受けない)
     }
     return clicked;
 }
@@ -2428,6 +2439,7 @@ void ActionMenu(ui::Context& c, Popup& popup, const std::vector<Action>& actions
 
         const bool was = c.InputEnabled();
         c.SetInputEnabled(true);
+        c.BeginPopup();
         int picked = -1;
         std::wstring sub = levels.back().folder;
         for (size_t k = 0; k < levels.size(); ++k) {
@@ -2456,7 +2468,11 @@ void ActionMenu(ui::Context& c, Popup& popup, const std::vector<Action>& actions
                 }
             }
         }
+        c.EndPopup();
         c.SetInputEnabled(was);
+        if (picked < 0) {
+            for (const Level& l : levels) c.BlockInputUnder(l.box);  // (次のフレーム: 下のボタンはメニューへのクリックを受けない)
+        }
         if (sub != pop.sub) {
             pop.sub = std::move(sub);
             c.RequestRedraw();
@@ -2499,6 +2515,7 @@ int PickerPopup(ui::Context& c, Popup& popup, std::string_view idStr, std::strin
     }
     const bool enter = c.KeyPressed(ui::Key::Enter);
 
+    c.BeginPopup();
     DrawSurface(c, box, Surface::Popup, 6.f);
     TextField(c, "search", {box.x + kPad + 2, box.y + kPad + 4, box.w - kPad * 2 - 4, kSearchH - 10}, search, Tr(L"検索"));
     const Rect list{box.x + kPad, box.y + kPad + kSearchH, box.w - kPad * 2, listH};
@@ -2551,6 +2568,8 @@ int PickerPopup(ui::Context& c, Popup& popup, std::string_view idStr, std::strin
     if (clicked < 0 && enter && !rows.empty() && !search.empty()) clicked = 0;
     if (clicked < 0 && enter && search.empty()) close();
     if (clicked >= 0) close();
+    c.EndPopup();
+    if (popup.open) c.BlockInputUnder(box);  // (次のフレーム: 下のボタンはリストへのクリックを受けない)
     c.PopId();
     return clicked;
 }
@@ -2567,6 +2586,7 @@ void ActionPicker(ui::Context& c, Popup& popup, PickerState& state, const std::v
         const auto& in = c.In();
         const bool inputWas = c.InputEnabled();
         c.SetInputEnabled(true);
+        c.BeginPopup();
         constexpr float kHeadH = 34.f, kSearchH = 38.f, kRowH = 26.f, kIndent = 16.f;
         // 何を表示していても高さは同じ (フォルダーを開閉したり、入力したりしても、パネルが動かない)。
         const Rect& vp = c.Viewport();
@@ -2706,6 +2726,8 @@ void ActionPicker(ui::Context& c, Popup& popup, PickerState& state, const std::v
             if (run < 0 && enter && search.empty()) close();
             if (run >= 0) close();
         }
+        c.EndPopup();
+        if (pop.open) c.BlockInputUnder(box);  // (次のフレーム: 下のボタンはパネルへのクリックを受けない)
         c.PopId();
         c.SetInputEnabled(inputWas);
         if (run >= 0) {

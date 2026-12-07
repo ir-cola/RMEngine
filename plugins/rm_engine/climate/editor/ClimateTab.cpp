@@ -71,7 +71,7 @@ bool EditSetting(editor::SoftwareHost& host, const reflect::TypeDesc& type, cons
         if (!(diff & (uint64_t{1} << i))) continue;
         const reflect::FieldDesc& f = type.fields[i];
         cmds.push_back(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{i}, reflect::SaveField(f, t.object, t.unknowns),
-                                                                  reflect::SaveField(f, next.Get(), t.unknowns), resolve, label, merge));
+                                                                  reflect::SaveField(f, next.Get(), nullptr), resolve, label, merge));
     }
     if (cmds.size() == 1) {
         host.History().Push(std::move(cmds.front()), false);

@@ -4,6 +4,7 @@
 #include "base/Profiler.h"
 #include "editor/app/App.h"
 #include "editor/widgets/Theme.h"
+#include "editor/widgets/Widgets.h"
 #include "platform/GpuProfiler.h"
 #include "platform/Shell.h"
 
@@ -316,6 +317,9 @@ void ScreenWindow::RunFrame() {
         }
     }
     OnFrame(ctx_, w, h);
+    ctx_.RunOverlays();
+    // "…" で切れた文字の上にマウスがあれば、全文を札で (ポップアップの中の文字も数えた後。札も重ねて描く)。
+    w::CutTextTooltip(ctx_);
     ctx_.RunOverlays();
     ctx_.EndFrame();
     painter_.End();

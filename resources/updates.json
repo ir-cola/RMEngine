@@ -3,6 +3,128 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.107",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "シーンビュー: 上の帯の右端に「移動の速さ」を足しました。右ドラッグ中の W A S D・Space・Ctrl の速さを 0.1〜50 倍に変えられます",
+          "en": "Scene view: added \"Fly speed\" at the right end of the top strip. It scales W A S D, Space and Ctrl while right-dragging, from 0.1 to 50 times"
+        },
+        {
+          "ja": "入らない文字は字の途中で切れずに「…」で終わり、マウスを乗せると札で全部の文字が出るようにしました",
+          "en": "Text that does not fit now ends in \"…\" instead of being cut mid-letter, and hovering shows the full text in a tooltip"
+        },
+        {
+          "ja": "ナビ: 「ゲームの中で焼き直す」で焼く前に「ナビメッシュの外にいます」と出ていたのを直しました",
+          "en": "Navigation: \"outside the navmesh\" warnings no longer appear before \"Rebake in game\" has baked the mesh"
+        },
+        {
+          "ja": "地形: 「細かさ (px)」の説明に、2 ほどより大きくしても遠くは粗くならないこと (すき間を作らない上限) を書きました",
+          "en": "Terrain: the \"Detail (px)\" tooltip now says that values above about 2 don't make distant ground coarser (the limit that keeps seams gap-free)"
+        },
+        {
+          "ja": "天候: 描いた雨雲の空の雲は、縁から 150〜250 m (場所ごとに違う) 外ほど薄く広がるようにしました。広げた所には雨は降りません",
+          "en": "Weather: painted rain clouds in the sky now spread 150 to 250 m past their edge (varying by place), thinning outward. No rain falls in the spread"
+        },
+        {
+          "ja": "空を「なし」にして霧や雨を出すと、背景が黒いまま木や丘が切り抜きに見えていたのを直しました (背景が霧の色になります)",
+          "en": "With the sky set to none, fog or rain no longer leaves a black background with trees and hills as cut-outs (the background takes the fog colour)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.106",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "絵の仕上げ: AO (すき間の影) が地形と草木にも掛かるようになりました (地形の上に立つ物の根元も暗くなります)。地形だけのシーンでも AO を作ります",
+          "en": "Post effects: AO now applies to terrain and plants too (objects standing on terrain get darker at their base). AO is also made for scenes with only terrain"
+        }
+      ]
+    },
+    {
+      "version": "0.0.105",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "絵の仕上げ: AO (すき間の影) を入れると、低い所の地形と草の下が真っ黒になっていたのを直しました。AO を入れても透ける材質が透けます",
+          "en": "Post effects: turning on AO no longer turns low terrain and the ground under grass black. See-through materials stay see-through with AO on"
+        },
+        {
+          "ja": "天候: Play の前に積もって見える雪が、シーンビューのカメラの高さで決まっていたのを直しました (地面の高さで決まります。見本の地図は 512 m 四方に)",
+          "en": "Weather: snow shown before Play no longer depends on the scene camera's height (it follows the ground height; the preview map now covers 512 m)"
+        },
+        {
+          "ja": "天候: 傾いた箱などの根元で、積もった雪の縁がのこぎりの歯のようにギザギザになっていたのを直しました",
+          "en": "Weather: the edge of settled snow at the base of tilted boxes and similar objects is no longer jagged like saw teeth"
+        }
+      ]
+    },
+    {
+      "version": "0.0.104",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "書き出したゲーム: 窓を出してすぐ黒く塗ります (最初のフレームが重くても白い窓のままにしません)。大きな地形の草木と遠い木の絵は、起動の 1 フレームで全部作らず数フレームに分けます",
+          "en": "Exported games: the window is painted black right after it opens (it no longer stays white while the first frame is heavy). Grass, plants and far-tree pictures on large terrains are now built over a few frames instead of all in the first one"
+        }
+      ]
+    },
+    {
+      "version": "0.0.103",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "ゲーム制作: スクリプトのビルド中に ▶ を押すと、ビルドが終わってから Play を始めます (待っている間にもう一度 ▶ でやめます)",
+          "en": "Game Production: pressing ▶ while scripts are building now starts Play once the build finishes (press ▶ again while waiting to cancel)"
+        },
+        {
+          "ja": "▾ の一覧やメニューで項目を選んだとき、そのクリックが下のボタンにまで届いていたのを直しました",
+          "en": "Fixed clicks on items in ▾ lists and menus also reaching the button underneath"
+        },
+        {
+          "ja": "アニメーション: クリップの帯をすばやくクリックしても、足す所の線が出て「＋ イベント」がそこに入るようにしました",
+          "en": "Animation: a quick click on the clip strip now sets the insert line, and \"+ Event\" adds there"
+        },
+        {
+          "ja": "インスペクター: ファイルにあった読めない値 (別の種類の値・知らない名前) を変えて Undo したとき、画面の値と保存する値が食い違っていたのを直しました。気候とナビのタブでは、その欄を変えても変わらなかったのも直しました",
+          "en": "Inspector: after changing a value the file had in an unreadable form (another kind of value, an unknown name) and undoing, the shown and saved values no longer differ. In the Climate and Nav tabs, changing such a field now takes effect"
+        },
+        {
+          "ja": "ブルーム: 広がり 1 でにじみが全く出なかったのを直しました (1 がいちばん広いにじみになります)",
+          "en": "Bloom: spread 1 showed no glow at all. Fixed (1 is now the widest glow)"
+        },
+        {
+          "ja": "気候: タブの地図で、雨の形のぼかし 0 でも縁が薄く、値を上げても変わらなかったのを直しました",
+          "en": "Climate: in the tab's map, rain shapes had soft edges even at blur 0 and the blur value changed nothing. Fixed"
+        },
+        {
+          "ja": "ゲーム UI: 部分のスタイルで色を変えた文字の、縁取りと影まで部分の色になっていたのを直しました",
+          "en": "Game UI: outlines and shadows of text whose color was changed by a partial style no longer take that color"
+        },
+        {
+          "ja": "アセット: 作成 ▸ マテリアル などで、今のフォルダーと違う所に作ったときも名前の欄が出るようにしました",
+          "en": "Assets: the name field now appears after Create ▸ Material and similar, even when the file is made outside the current folder"
+        },
+        {
+          "ja": "デバッグの窓: 「エディターの窓 (DIP)」のマウスの位置が、エディターの上で動かなかったのを直しました",
+          "en": "Debug window: the mouse position for \"Editor window (DIP)\" now updates over the editor"
+        },
+        {
+          "ja": "英語: ヘルプの木の「Game Production」の大文字と、プロファイラーの地形などの名前の英語を直しました",
+          "en": "English: \"Game Production\" in the help tree is now capitalized, and profiler names such as the terrain ones are in English"
+        },
+        {
+          "ja": "書き出し先と新しいプロジェクトの場所の、前後の空白を取るようにしました。書き出しのリンカーの日本語が化けていたのを直しました",
+          "en": "Spaces around the export folder and the new project location are now trimmed. Japanese text from the linker during export is no longer garbled"
+        },
+        {
+          "ja": "ナビ: Play 中に焼き終わったナビメッシュが、■ の後に部品へ入るようにしました (前は Play の写しに入って消えていました)",
+          "en": "Navigation: a navmesh that finishes baking during Play is now set on the component after ■ (before, it went into the Play copy and was lost)"
+        }
+      ]
+    },
+    {
       "version": "0.0.102",
       "date": "2026-12-07",
       "items": [

@@ -169,6 +169,14 @@ RM_TEST(FileName_Validation) {
     CHECK(ValidateFileName(std::string(65, 'a')) == FileNameError::TooLong);
 }
 
+RM_TEST(FileName_TrimPathText) {
+    CHECK(TrimPathText("C:\\Games\\Out  ") == "C:\\Games\\Out");
+    CHECK(TrimPathText(" \tC:\\A B\r\n") == "C:\\A B");  // 中の空白は残す
+    CHECK(TrimPathText("\xE3\x80\x80" "C:\\X" "\xE3\x80\x80 ") == "C:\\X");  // 全角の空白も
+    CHECK(TrimPathText("   ").empty());
+    CHECK(TrimPathText("").empty());
+}
+
 RM_TEST(Json_BigObjectsStayFast) {
     // 200,000 個のキー: 読み込み、詰め、探すのを直線的に行う (キーごとにリストを探すと 2 乗に
     // なる: 4e10 回の比較、何分もかかる)。

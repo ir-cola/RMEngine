@@ -339,7 +339,9 @@ void DrawStrip(ui::Context& c, const Rect& r, const std::shared_ptr<Strip>& sp, 
         // 帯のほかの所: 押した (ドラッグした) 所が、「＋ イベント」で足す所。
         const auto b = c.ButtonBehavior(stripId, strip);
         if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
-        if (b.held) {
+        // (clicked も見る: 速いクリックやタッチパッドのタップは 1 フレームで押して離すので、held が一度も true に
+        // ならず、足す所が決まらなかった - 線も出ず、＋ イベントはいつも真ん中。2026-12-07)
+        if (b.held || b.clicked) {
             const float t = w::TimeStripTime(strip, duration, mx);
             if (t != s.cursor) {
                 s.cursor = t;

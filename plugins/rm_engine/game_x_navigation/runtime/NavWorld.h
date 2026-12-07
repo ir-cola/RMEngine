@@ -49,6 +49,22 @@ inline float JumpLift(float height, float t) {
     return 4.f * height * t * (1.f - t);
 }
 
+// 動く者を群れに置けなかったときの知らせ (2026-12-07: ゲームの中で焼き直す前の空のメッシュで「外にいます」と
+// 出ていた。空のうちは外かどうか分からない)。
+enum class OffMeshNote {
+    Wait,        // 黙って待つ (ゲームの中で焼き直す: 焼けたら置き直す)
+    NoMesh,      // 歩くナビメッシュが無い
+    NotBaked,    // ナビメッシュに歩ける面がまだ無い
+    OffOrFull,   // 外か、動く者の上限を超えた
+    Off,         // 外にいる
+};
+inline OffMeshNote OffMeshNoteOf(bool hasMesh, bool meshEmpty, bool runtimeBake, bool hasCrowd, int agents) {
+    if (!hasMesh) return OffMeshNote::NoMesh;
+    if (meshEmpty) return runtimeBake ? OffMeshNote::Wait : OffMeshNote::NotBaked;
+    if (agents >= 1 && hasCrowd) return OffMeshNote::OffOrFull;
+    return OffMeshNote::Off;
+}
+
 class CrowdWorker;  // 群れを進める裏のスレッド (NavWorld.cpp)
 struct RebakeJob;   // ゲームの中の焼き直し 1 つ (NavWorld.cpp)
 

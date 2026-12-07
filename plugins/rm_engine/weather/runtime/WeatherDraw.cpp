@@ -147,18 +147,20 @@ public:
         const WetMap* map = WetMapNow(*w);
         // エディター (Play の前と止めた後): はじめから積もっている雪を、Play の最初のフレームと同じように
         // 見せる (場所ごとのときは、Play と同じくカメラのまわりの地図で。答える者がマスの地面の高さで聞く: 山の上だけ雪。
-        // 答える者が cells を持たない: カメラの高さ - PlaceCellsFor)。
+        // 答える者が cells を持たない: カメラの高さ - PlaceCellsFor)。見本の地図は Play より粗く広い (kPreviewWetMapCell:
+        // 遠くに見える丘も、地図の縁の値ではなくその場所の値で)。
         if (!w->wetCounted && w->snowFromStart) {
             previewWays_.clear();
             previewMap_ = {};
+            previewMap_.cell = kPreviewWetMapCell;
             if (place_ && placeInfo) {
                 Weather ask;  // (地図のマスを聞くだけ: placeCells / placeFirstX / Z に書く)
                 if (placeInfo->cells) {
                     game_production::AssetAccess assets;
                     assets.bytes = f.asset;
-                    placeInfo->cells(ask, f.scene, f.registry, &assets, eye);
+                    placeInfo->cells(ask, f.scene, f.registry, &assets, eye, kPreviewWetMapCell);
                 } else {
-                    PlaceCellsFor(ask, f.scene, eye, *placeInfo);
+                    PlaceCellsFor(ask, f.scene, eye, *placeInfo, kPreviewWetMapCell);
                 }
                 const int firstX = ask.placeFirstX, firstZ = ask.placeFirstZ;
                 previewPlaces_ = std::move(ask.placeCells);
@@ -356,16 +358,9 @@ private:
             cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
             return SUCCEEDED(device->CreateBuffer(&cd, nullptr, &out));
         };
-        // 1 マスにつき三角形 2 つの格子 (頂点は行ごとに番号を振る: SnowLayerVS)。
-        std::vector<uint32_t> indices;
-        indices.reserve(size_t{kSnowCells} * kSnowCells * 6);
-        const uint32_t side = kSnowCells + 1;
-        for (uint32_t y = 0; y < kSnowCells; ++y) {
-            for (uint32_t x = 0; x < kSnowCells; ++x) {
-                const uint32_t c = y * side + x;
-                for (const uint32_t i : {c, c + 1, c + side, c + side, c + 1, c + side + 1}) indices.push_back(i);
-            }
-        }
+        // 1 マスにつき三角形 4 つの格子 (頂点は行ごとに番号を振る: SnowLayerVS): 対角線 "/" で分けた 2 つと、"\" で分けた 2 つ。
+        // SnowLayerPS がマスごとにどちらか一方だけを残す (段に沿う対角線: 物の根元がのこぎりの歯にならない - ROADMAP 13)。
+        const std::vector<uint32_t> indices = SnowLayerIndices(kSnowCells);
         D3D11_BUFFER_DESC id{};
         id.Usage = D3D11_USAGE_IMMUTABLE;
         id.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
@@ -504,7 +499,7 @@ private:
         ctx->PSSetShader(layerPs_.Get(), nullptr, 0);
         const SnowLayerConstants lk = SnowLayerOf(dc.eye, wet_, wetMaps_, downMap_, trailCount_, trailsOn_, mapInfo_);
         ctx->UpdateSubresource(cb, 0, nullptr, &lk, 0, 0);
-        ctx->DrawIndexed(kSnowCells * kSnowCells * 6, 0, 0);
+        ctx->DrawIndexed(kSnowCells * kSnowCells * kSnowLayerIndicesPerCell, 0, 0);
         ctx->VSSetConstantBuffers(4, 1, &none);
         ctx->PSSetConstantBuffers(4, 1, &none);
         ctx->VSSetConstantBuffers(6, 1, &none);

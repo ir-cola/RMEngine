@@ -20,8 +20,12 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <string>
+#include <vector>
 
 #pragma comment(lib, "d3dcompiler.lib")
 
@@ -643,6 +647,52 @@ RM_TEST(Weather_WetMapMostSnowNear) {
     CHECK(WetMapMostSnowNear(WetMap{}, 0, 0, 5) == 0.f);
 }
 
+// エディターの「はじめから積もっている雪」の見本は、粗く広い地図 (1 マス kPreviewWetMapCell m: 512 m 四方。ROADMAP 5: 128 m
+// 四方では、遠くの丘が地図の縁の値で塗られた)。マスを探す・描くための地図・最初のマスは、地図の 1 マスで数える。
+RM_TEST(Weather_PreviewWetMapCell) {
+    CHECK(kPreviewWetMapCell * static_cast<float>(kWetMapCells) >= 512.f);
+    int fx = 0, fz = 0;
+    WetMapFirst({100.f, 0.f, -100.f}, fx, fz, kPreviewWetMapCell);
+    CHECK(fx == 12 - kWetMapCells / 2 && fz == -13 - kWetMapCells / 2);
+    WetMapFirst({100.f, 0.f, -100.f}, fx, fz, -1.f);  // (おかしな 1 マス: kWetMapCell)
+    CHECK(fx == 50 - kWetMapCells / 2);
+    WetMap map;
+    map.cell = kPreviewWetMapCell;
+    std::vector<WetWay> ways;
+    MoveWetMap(map, ways, -32, -32);  // (-256 .. 256 m)
+    CHECK(map.cell == kPreviewWetMapCell);
+    const size_t n = kWetMapCells;
+    map.cells[(32 + 25) * n + (32 + 25)][0].snow = 0.3f;  // (200 .. 208, 200 .. 208) の雪
+    CHECK(Near(WetCellAt(map, 204, 204)->at(0).snow, 0.3f) && WetCellAt(map, 196, 204)->at(0).snow == 0.f);
+    CHECK(Near(WetMapMostSnowNear(map, 190, 190, 12), 0.3f) && WetMapMostSnowNear(map, 180, 180, 12) == 0.f);
+    const WetMapInfo info = WetMapInfoOf(map);
+    CHECK(info.x == -256.f && info.z == -256.f && info.cell == kPreviewWetMapCell && info.cells == static_cast<float>(kWetMapCells));
+}
+
+// 積雪の格子 (ROADMAP 13): 1 マスに三角形 4 つ - "/" で分けた 2 つ (三角形の番号 & 2 == 0) と "\" で分けた 2 つ。SnowLayerPS は
+// 三角形の番号 / 4 をマス (行ごと) とみなし、片方だけを残す。どちらの 2 つもマスをちょうど覆い、同じ向きに回る。
+RM_TEST(Weather_SnowLayerIndicesHaveBothDiagonals) {
+    constexpr uint32_t cells = 3, side = cells + 1;
+    const std::vector<uint32_t> idx = SnowLayerIndices(cells);
+    CHECK(idx.size() == size_t{cells} * cells * kSnowLayerIndicesPerCell && kSnowLayerIndicesPerCell == 12);
+    const auto point = [&](uint32_t v) { return Vec2{static_cast<float>(v % side), static_cast<float>(v / side)}; };
+    for (uint32_t prim = 0; prim * 3 < idx.size(); ++prim) {
+        const uint32_t cell = prim / 4, cx = cell % cells, cz = cell / cells;
+        const Vec2 a = point(idx[prim * 3]), b = point(idx[prim * 3 + 1]), c = point(idx[prim * 3 + 2]);
+        const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        CHECK(area == 1.f);  // (半マス、同じ向き)
+        for (const Vec2& p : {a, b, c}) {
+            CHECK(p.x >= static_cast<float>(cx) && p.x <= static_cast<float>(cx + 1) && p.y >= static_cast<float>(cz) && p.y <= static_cast<float>(cz + 1));
+        }
+        const auto has = [&](Vec2 p) { return (a.x == p.x && a.y == p.y) || (b.x == p.x && b.y == p.y) || (c.x == p.x && c.y == p.y); };
+        const float x0 = static_cast<float>(cx), z0 = static_cast<float>(cz);
+        // この三角形がどちらの対角線を辺に持つか。
+        const bool diagonalSlash = has({x0 + 1, z0}) && has({x0, z0 + 1});
+        const bool diagonalBackslash = has({x0, z0}) && has({x0 + 1, z0 + 1});
+        CHECK((prim & 2) == 0 ? diagonalSlash && !diagonalBackslash : diagonalBackslash && !diagonalSlash);
+    }
+}
+
 // 場所ごとの濡れと積雪 (段階 2): カメラのまわりのマス目の地図。雪の所だけ積もり、雨の所だけ濡れ、
 // 雨の所の雪は溶ける。どこでも同じ降り方なら、シーン全体で 1 つのとき (StepWet) とまったく同じ。
 RM_TEST(Weather_WetMap) {
@@ -786,6 +836,67 @@ RM_TEST(Weather_PlaceSky) {
     heavy.placeSnow = -1;
     CHECK(HerePlaceOf(heavy, scene, {5, 2, 0}, WeatherPlaceInfo{&FakeGrid}, here) && here.snow == 1.f && Near(gAskedCenter, {5, 2, 0}));
     CHECK(!HerePlaceOf(heavy, scene, {5, 2, 0}, WeatherPlaceInfo{}, here));
+}
+
+// 描いた雨雲を空で広げる幅 (2026-12-07): 場所ごとに 150 .. 250 m。同じ所はいつも同じ (フレームごと・カメラが
+// 動いても変わらない)、となりへはなめらか、離れた所では違う幅。数でない: 真ん中。
+RM_TEST(Weather_RainCloudReach) {
+    float least = 1e9f, most = 0;
+    for (int i = -40; i <= 40; ++i) {
+        for (int j = -40; j <= 40; ++j) {
+            const float x = static_cast<float>(i) * 37.f + 0.25f, z = static_cast<float>(j) * 41.f - 3.5f;
+            const float r = RainCloudReach(x, z);
+            CHECK(r >= kRainCloudSpreadLeast && r <= kRainCloudSpreadMost);
+            CHECK(RainCloudReach(x, z) == r);                              // (同じ所: 同じ幅)
+            CHECK(std::fabs(RainCloudReach(x + 1.f, z) - r) < 2.f);        // (1 m となり: ほとんど同じ)
+            least = std::min(least, r);
+            most = std::max(most, r);
+        }
+    }
+    CHECK(most - least > 50.f);  // (場所ごとに違う: 縁に沿って幅が変わる)
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(Near(RainCloudReach(nan, 0), (kRainCloudSpreadLeast + kRainCloudSpreadMost) * 0.5f));
+    CHECK(Near(RainCloudReach(1e30f, -1e30f), (kRainCloudSpreadLeast + kRainCloudSpreadMost) * 0.5f));
+}
+
+// 広げた雨雲の濃さ: 描いた所は 1、外へなめらかに薄く、幅で 0。
+RM_TEST(Weather_RainCloudThick) {
+    CHECK(RainCloudThick(0, 200) == 1.f && RainCloudThick(-5, 200) == 1.f);
+    CHECK(RainCloudThick(200, 200) == 0.f && RainCloudThick(300, 200) == 0.f);
+    CHECK(Near(RainCloudThick(100, 200), 0.5f));
+    float before = 1.f;
+    for (int d = 10; d < 200; d += 10) {
+        const float t = RainCloudThick(static_cast<float>(d), 200);
+        CHECK(t < before && t > 0.f);
+        before = t;
+    }
+    CHECK(RainCloudThick(5, 200) > 0.99f && RainCloudThick(195, 200) < 0.01f);  // (縁はなめらか: 段が無い)
+    const float inf = std::numeric_limits<float>::infinity(), nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(RainCloudThick(inf, 200) == 0.f && RainCloudThick(nan, 200) == 0.f && RainCloudThick(10, 0) == 0.f && RainCloudThick(10, nan) == 0.f);
+}
+
+// 一番近い塗ったマスまでの距離 (マスの数): 正確な距離 (斜めも)、reach より遠い・無い: 無限大。
+RM_TEST(Weather_NearestDistance) {
+    constexpr int n = 15;
+    auto at = [](int x, int z) { return static_cast<size_t>(z) * n + static_cast<size_t>(x); };
+    std::vector<float> in(n * n, 0.f), out;
+    in[at(7, 7)] = 0.4f;
+    in[at(8, 7)] = 0.01f;  // (薄くても描いた所)
+    NearestDistance(in, n, 5.f, out);
+    CHECK(out.size() == in.size());
+    CHECK(out[at(7, 7)] == 0.f && out[at(8, 7)] == 0.f);
+    CHECK(Near(out[at(7, 10)], 3.f) && Near(out[at(11, 7)], 3.f) && Near(out[at(3, 7)], 4.f));
+    CHECK(Near(out[at(3, 10)], 5.f));                         // (7, 7 から 4 横 3 縦: 5)
+    CHECK(Near(out[at(10, 10)], std::sqrt(4.f + 9.f)));       // (となりの 8, 7 から 2 横 3 縦)
+    CHECK(std::isinf(out[at(0, 0)]) && std::isinf(out[at(14, 7)]));  // (6 マス: reach の外)
+    // 何も塗っていない・数でない値: 無限大。数が合わない: 空。
+    std::vector<float> none(n * n, 0.f);
+    none[3] = std::numeric_limits<float>::quiet_NaN();
+    none[4] = -1.f;
+    NearestDistance(none, n, 5.f, out);
+    CHECK(out.size() == none.size() && std::isinf(out[3]) && std::isinf(out[0]));
+    NearestDistance(std::vector<float>(5, 1.f), n, 5.f, out);
+    CHECK(out.empty());
 }
 
 // はじめから積もっている (既定): Play の最初のフレームで、雪の降る所に積もる高さいっぱいの雪。

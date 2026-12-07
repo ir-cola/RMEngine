@@ -293,8 +293,8 @@ void DebugPanel::Draw(ui::Context& c, const Rect& r, const DebugView& v) {
         POINT cursor{};
         GetCursorPos(&cursor);
         row(Tr(L"画面 (ピクセル)"), std::format(L"{}, {}", cursor.x, cursor.y));
-        const ui::Input& in = c.In();
-        row(Tr(L"エディターの窓 (DIP)"), std::format(L"{:.0f}, {:.0f}", in.mouseX, in.mouseY));
+        // (c.In() はこのデバッグの窓のマウス: エディターの窓のものはエディターから。2026-12-07)
+        row(Tr(L"エディターの窓 (DIP)"), v.editorMouse ? std::format(L"{:.0f}, {:.0f}", v.editorMouse->x, v.editorMouse->y) : Tr(L"(外)"), v.editorMouse.has_value());
         row(Tr(L"シーンビューの上"), v.sceneMouse ? std::format(L"{:.0f}, {:.0f}", v.sceneMouse->x, v.sceneMouse->y) : Tr(L"(外)"), v.sceneMouse.has_value());
         const Vec2 screen = v.settings ? Vec2{static_cast<float>(v.settings->display.width), static_cast<float>(v.settings->display.height)} : Vec2{};
         row(Tr(L"ゲームの画面"),

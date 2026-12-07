@@ -354,6 +354,11 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
         const D2D1_POINT_2F at{n.box.x + t.offset.x + ox, n.box.y + t.offset.y + oy};
         if (ID2D1SolidColorBrush* b = Brush(c)) dc_->DrawTextLayout(at, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
     };
+    // 並べた物は前のフレームから使い回すので、前に付けた部分の色がまだ付いている。影と縁取りは自分の色で
+    // 描くので、先に外す (2026-12-07: 部分の色が影と縁取りにも付いていた)。
+    if (std::any_of(t.runs.begin(), t.runs.end(), [](const UiTextRun& r) { return r.setColor; })) {
+        layout->SetDrawingEffect(nullptr, {0, static_cast<UINT32>(text.size())});
+    }
     if (t.shadow.x != 0 || t.shadow.y != 0) draw(t.shadow.x, t.shadow.y, t.shadowColor);
     if (t.outline > 0) {
         // 縁取り: テキストをそのまわりに描く (8 方向、太いときはその間にさらに 8 方向)。

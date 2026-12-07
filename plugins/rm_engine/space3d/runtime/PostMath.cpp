@@ -218,4 +218,9 @@ float BloomPart(float brightness, float threshold, float knee) {
     return std::clamp(std::max(soft, brightness - threshold) / brightness, 0.f, 1.f);
 }
 
+float BloomMix(float scatter) {
+    const float s = std::isfinite(scatter) ? std::clamp(scatter, 0.f, 1.f) : 0.7f;
+    return kBloomMixMin + (kBloomMixMax - kBloomMixMin) * s;
+}
+
 }  // namespace rm::space3d

@@ -663,7 +663,7 @@ void PaintTables::Rain(Vec2 xz, float half, float& weight, float& amount) const 
 ClimateHere PaintTables::Blend(ClimateHere outside, Vec2 xz) const {
     ClimateHere c = outside;
     Clouds(xz, -1.f, c.cloudWeight, c.cloudAmount);
-    Rain(xz, -1.f, c.rainWeight, c.rainAmount);
+    Rain(xz, kRainHalf, c.rainWeight, c.rainAmount);
     if (kinds_.empty()) return c;
     const std::vector<float> w = Weights(xz);
     double total = 0, t = 0, h = 0;

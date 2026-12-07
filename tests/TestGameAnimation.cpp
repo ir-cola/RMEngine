@@ -930,6 +930,36 @@ RM_TEST(GameAnim_SkippedPoseStillAdvances) {
     CHECK(run.version != v);
 }
 
+// アニメーションのタブのプレビューと同じ流れ (TabPreview: BindModel → BindRules → 毎フレーム StepAnimatorRules →
+// StepAnimator → run.root): 状態のクリップが「ルートモーションを使う」クリップなら、根の動いた分が出る (ROADMAP 17)。
+// 「使う」の入っていないクリップ (.meta を読み直す前の物) では 0。
+RM_TEST(GameAnim_RulesStateClipGivesRootMotion) {
+    const game_x_3d::SkinnedModel m = WalkingBody();
+    animation::AnimController ctl;
+    ctl.states = {{"Idle", "Walk", true, 1, animation::StateExit::Free}};
+    const auto rules = std::make_shared<const animation::CompiledController>(animation::Compile(ctl));
+    auto walked = [&](std::shared_ptr<const std::vector<space3d::Clip>> clips) {
+        Animator a;
+        a.clip = "Still";  // (部品の欄: ルールが状態のクリップに書き換える)
+        AnimatorRun run;
+        BindModel(run, m.skin, clips);
+        BindRules(run, a, rules);
+        std::vector<const space3d::ClipEvent*> fired;
+        float moved = 0;
+        for (int i = 0; i < 10; ++i) {
+            StepAnimatorRules(run, a, 0.05f);
+            StepAnimator(run, a, 0.05f, fired, &NextForTest);
+            moved += run.root.move.z;
+        }
+        CHECK(a.clip == "Walk" && StateName(run) == "Idle");
+        return moved;
+    };
+    CHECK(Near(walked(m.clips), 0.5f, 1e-3f));  // 1 m/s で 0.5 秒
+    auto off = std::make_shared<std::vector<space3d::Clip>>(*m.clips);
+    (*off)[0].root.enabled = false;
+    CHECK(Near(walked(off), 0.f));
+}
+
 // 間引いたフレームに頼んだ変更 (止めている間の SetBlendShape) は捨てず、次に作るフレームで姿勢に出る。
 // 揺れる骨・IK のならしの秒数 (poseDt) は、間引いたフレームの分も足す (遅く揺れない)。
 RM_TEST(GameAnim_SkippedPoseKeepsChangesAndTime) {

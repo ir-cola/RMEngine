@@ -36,6 +36,9 @@ struct SceneViewState {
     RM_PROPERTY() bool debugDraw = true;
     // プラグインがシーンの上に見せる線 (物理: コライダー) を、選んだものだけでなくすべての物に出す - 形。
     RM_PROPERTY() bool allShapes = false;
+    // 右ドラッグで見回している間の W A S D・Space・Ctrl の速さに掛ける数 (上の帯の右端の「移動の速さ」。
+    // 範囲は SceneView3D.cpp の kFlySpeedMin / Max: 使うときに収める)。
+    RM_PROPERTY() float flySpeed = 1.f;
 };
 
 }  // namespace rm::game_x_3d

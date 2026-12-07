@@ -24,16 +24,31 @@ std::map<std::wstring, std::wstring> CurrentEnvironment() {
 }
 
 std::string ConsoleTextToUtf8(const std::string& bytes) {
-    if (bytes.empty()) return {};
-    // もう UTF-8 (頼めばツールは UTF-8 で出す): そのまま使う。
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0) > 0) return bytes;
+    // 1 行ずつ調べる: cl は UTF-8 で出す (頼めば) が、link や MSBuild はコンソールのコードページで出すので、
+    // 1 つの出力に両方が混ざる。全体で調べると、1 行でも UTF-8 でなければ UTF-8 の行まで化ける。
     const UINT cp = GetOEMCP();
-    const int n = MultiByteToWideChar(cp, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(cp, 0, bytes.data(), static_cast<int>(bytes.size()), w.data(), n);
-    const int m = WideCharToMultiByte(CP_UTF8, 0, w.data(), n, nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(m), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), n, out.data(), m, nullptr, nullptr);
+    std::string out;
+    out.reserve(bytes.size());
+    size_t start = 0;
+    while (start < bytes.size()) {
+        size_t end = bytes.find('\n', start);
+        end = end == std::string::npos ? bytes.size() : end + 1;
+        const char* line = bytes.data() + start;
+        const int len = static_cast<int>(end - start);
+        start = end;
+        // もう UTF-8 (ASCII だけの行も): そのまま使う。
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line, len, nullptr, 0) > 0) {
+            out.append(line, static_cast<size_t>(len));
+            continue;
+        }
+        const int n = MultiByteToWideChar(cp, 0, line, len, nullptr, 0);
+        std::wstring w(static_cast<size_t>(n), L'\0');
+        MultiByteToWideChar(cp, 0, line, len, w.data(), n);
+        const int m = WideCharToMultiByte(CP_UTF8, 0, w.data(), n, nullptr, 0, nullptr, nullptr);
+        const size_t at = out.size();
+        out.resize(at + static_cast<size_t>(m));
+        WideCharToMultiByte(CP_UTF8, 0, w.data(), n, out.data() + at, m, nullptr, nullptr);
+    }
     return out;
 }
 

@@ -396,7 +396,7 @@ struct SkyDraw {
     std::shared_ptr<const SkyProgram> program;
     std::array<TextureRef, kSkyTextures> textures;  // sky0 .. sky5 (null: 無い - 黒として読む)
     SkyConstants constants{};  // invViewProj とカメラの場所 (info.yzw) はレンダラーのもの (描くときに入れる)
-    // 雲の地図 (skyClouds、t6): cloudCells x cloudCells のマスごとに 4 つの数 (r: 雲の量, g: 降る量, b: 雨雲の近さ, a: 0。行が v)。
+    // 雲の地図 (skyClouds、t6): cloudCells x cloudCells のマスごとに 4 つの数 (r: 雲の量, g: 降る量, b: 雨雲の近さ, a: 雨雲の濃さ。行が v)。
     // レンダラーが描くたびに R32G32B32A32_FLOAT の絵にして送る。空 (または数が合わない): 何も結ばない。
     std::vector<float> clouds;
     uint32_t cloudCells = 0;
@@ -520,6 +520,7 @@ public:
         size_t patches = 0;          // CDLOD で描いた地形 (PatchDraw)
         size_t patchNodes = 0;       // ... の節の数
         size_t heightBoxes = 0;      // GPU に書き直した高さの絵の四角 (GpuHeightField::Write)
+        bool ao = false;             // AO (すき間の影) を作った (仕上げで入れていて、描く不透明な物か地形があった)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今

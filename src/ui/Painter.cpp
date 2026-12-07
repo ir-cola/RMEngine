@@ -1,5 +1,7 @@
 #include "ui/Painter.h"
 
+#include "ui/TextFit.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -379,10 +381,26 @@ ComPtr<IDWriteTextLayout> Painter::Layout(std::wstring_view text, float size, bo
     return layout;
 }
 
-IDWriteTextLayout* Painter::ShapedText(std::wstring_view text, const TextStyle& st, float width, float height) {
+const Painter::Shaped* Painter::ShapedText(std::wstring_view text, const TextStyle& st, float width, float height) {
     TextKey key{std::wstring(text), FormatKey(st.size, st.bold),
                 static_cast<uint32_t>(st.h) | static_cast<uint32_t>(st.v) << 4 | (st.wrap ? 1u << 8 : 0u) | (st.ellipsis ? 1u << 9 : 0u), width, height};
-    if (ComPtr<IDWriteTextLayout>* found = shaped_.Find(key)) return found->Get();
+    if (const Shaped* found = shaped_.Find(key)) return found;
+    // 1 行で入らない: 前から入るだけ残して "…" を付ける (2026-12-07 ROADMAP 16)。DirectWrite の切り方 (下の SetTrimming) は
+    // 測り違いのときの保険。入るかどうかの全体の幅は覚えた幅で、切る所を探す途中の長さは覚えずに測る (1 度しか使わない)。
+    std::wstring shortened;
+    bool cut = false;
+    if (st.ellipsis && !st.wrap && TextWidth(text, st.size, st.bold) > width) {
+        const auto measure = [&](std::wstring_view s) {
+            if (s.data() == text.data()) return TextWidth(s, st.size, st.bold);
+            DWRITE_TEXT_METRICS m{};
+            const ComPtr<IDWriteTextLayout> probe = Layout(s, st.size, st.bold);
+            if (probe) probe->GetMetrics(&m);
+            return m.widthIncludingTrailingWhitespace;
+        };
+        shortened = WithEllipsis(text, EllipsisKeep(text, width, measure));
+        cut = true;
+    }
+    const std::wstring_view shown = cut ? std::wstring_view(shortened) : text;
     IDWriteTextFormat* fmt = Format(st.size, st.bold);
     if (!fmt) return nullptr;
     // (並べ方は作るときの書式から写される: 書式は太さと大きさごとに 1 つなので、毎回ここで決め直す)
@@ -401,16 +419,24 @@ IDWriteTextLayout* Painter::ShapedText(std::wstring_view text, const TextStyle& 
         fmt->SetTrimming(&none, nullptr);
     }
     ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(dwrite_->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), fmt, width, height, &layout))) return nullptr;
-    return shaped_.Put(std::move(key), std::move(layout)).Get();
+    if (FAILED(dwrite_->CreateTextLayout(shown.data(), static_cast<UINT32>(shown.size()), fmt, width, height, &layout))) return nullptr;
+    return &shaped_.Put(std::move(key), Shaped{std::move(layout), cut});
 }
 
 void Painter::Text(const Rect& r, std::wstring_view text, const TextStyle& st) {
     if (text.empty() || r.w <= 0 || r.h <= 0) return;
-    // (DrawText と同じ: 四角の大きさで並べて、四角で切り取る。並べ方は覚えておく)
-    if (IDWriteTextLayout* layout = ShapedText(text, st, r.w, r.h)) {
-        if (ID2D1Brush* b = Brush(st.color)) dc_->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    // 左揃えの 1 行が今の切り取りの右端をまたぐ (広い四角を狭いパネルの中に描いた): そこで "…" にする
+    // (切り取りでいきなり字の途中で切れると、続きがあると分からない)。
+    float width = r.w;
+    if (st.ellipsis && !st.wrap && st.h == HAlign::Left && !clips_.empty()) {
+        const float right = clips_.back().r.Right();
+        if (right > r.x && right < r.Right()) width = right - r.x;
     }
+    // (DrawText と同じ: 四角の大きさで並べて、四角で切り取る。並べ方は覚えておく)
+    const Shaped* shaped = ShapedText(text, st, width, r.h);
+    if (!shaped || !shaped->layout) return;
+    if (ID2D1Brush* b = Brush(st.color)) dc_->DrawTextLayout(D2D1::Point2F(r.x, r.y), shaped->layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (shaped->cut && cutHook_) cutHook_({r.x, r.y, width, r.h}, text);
 }
 
 ComPtr<IDWriteTextLayout> Painter::RichLayout(std::wstring_view text, float size, float width, std::span<const TextRun> runs,
@@ -562,7 +588,7 @@ void Painter::ImageTinted(ID2D1Bitmap* bmp, const Rect& dst, Color c) {
 
 void Painter::PushClip(const Rect& r) {
     dc_->PushAxisAlignedClip(ToD2D(r), D2D1_ANTIALIAS_MODE_ALIASED);
-    clips_.push_back(false);
+    clips_.push_back({false, clips_.empty() ? r : clips_.back().r.Intersect(r)});
 }
 
 void Painter::PushClipExcept(const Rect& r, std::span<const Rect> holes) {
@@ -602,12 +628,12 @@ void Painter::PushClipExcept(const Rect& r, std::span<const Rect> holes) {
     dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), geo.Get(), D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), 1.f, nullptr,
                                           D2D1_LAYER_OPTIONS1_INITIALIZE_FROM_BACKGROUND | D2D1_LAYER_OPTIONS1_IGNORE_ALPHA),
                    nullptr);
-    clips_.push_back(true);
+    clips_.push_back({true, clips_.empty() ? r : clips_.back().r.Intersect(r)});
 }
 
 void Painter::PopClip() {
     if (clips_.empty()) return;
-    if (clips_.back()) {
+    if (clips_.back().layer) {
         dc_->PopLayer();
     } else {
         dc_->PopAxisAlignedClip();

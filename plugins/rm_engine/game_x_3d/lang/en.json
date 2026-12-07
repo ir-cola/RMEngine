@@ -281,5 +281,7 @@
   "カメラを速く動かしたり回したりしたとき、絵が動く向きに流れてブレます (物だけが動くときはブレません)": "When the camera moves or turns quickly, the picture streaks in the direction of motion (objects moving on their own are not blurred)",
   "1: 1/60 秒のあいだに動いた分だけブレる (フレームの速さによらない)": "1: blurs by the motion over 1/60 of a second (independent of the frame rate)",
   "一番長いブレ (%)": "Longest blur (%)",
-  "ブレの長さの上限 (画面の高さに対する %)": "Upper limit of the blur length (% of the screen height)"
+  "ブレの長さの上限 (画面の高さに対する %)": "Upper limit of the blur length (% of the screen height)",
+  "移動の速さ": "Fly speed",
+  "右ドラッグで見回している間の W A S D・Space・Ctrl で動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)": "How fast W A S D, Space and Ctrl move you while looking around with the right mouse button (1 is the original speed. {:g} to {:g}. Shift makes it 4 times faster)"
 }

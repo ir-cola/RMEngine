@@ -312,14 +312,22 @@ void NavWorld::Place(Agent& a, int entity, Vec3 at, const navigation::AgentParam
             return;
         }
     }
-    if (!a.warnedOff) {
+    const OffMeshNote note = OffMeshNoteOf(m != nullptr, m && m->mesh->Empty(), m && m->runtimeBake, m && m->crowd, m ? m->agents : 0);
+    if (note != OffMeshNote::Wait && !a.warnedOff) {  // (焼き直しを待つ間は黙る: 焼けたら置き直して、外ならそこで知らせる)
         a.warnedOff = true;
-        if (!m) {
-            log::Warn("ナビ: 「{}」が歩くナビメッシュがありません (焼いたナビメッシュの範囲の中に置いてください)", name);
-        } else if (m->agents >= 1 && m->crowd) {
-            log::Warn("ナビ: 「{}」はナビメッシュの外か、動く者の上限を超えています (ナビメッシュ「{}」)", name, m->name);
-        } else {
-            log::Warn("ナビ: 「{}」はナビメッシュ「{}」の外にいます", name, m->name);
+        switch (note) {
+            case OffMeshNote::NoMesh:
+                log::Warn("ナビ: 「{}」が歩くナビメッシュがありません (焼いたナビメッシュの範囲の中に置いてください)", name);
+                break;
+            case OffMeshNote::NotBaked:
+                log::Warn("ナビ: ナビメッシュ「{}」にはまだ歩ける面がありません (「{}」は歩きません)", m->name, name);
+                break;
+            case OffMeshNote::OffOrFull:
+                log::Warn("ナビ: 「{}」はナビメッシュの外か、動く者の上限を超えています (ナビメッシュ「{}」)", name, m->name);
+                break;
+            default:
+                log::Warn("ナビ: 「{}」はナビメッシュ「{}」の外にいます", name, m->name);
+                break;
         }
     }
     (void)entity;

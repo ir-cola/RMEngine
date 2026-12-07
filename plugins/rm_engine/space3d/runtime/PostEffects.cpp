@@ -813,8 +813,8 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
             }
         }
         ctx->PSSetShader(p.bloomUp.Get(), nullptr, 0);
-        const float scatter = std::clamp(std::isfinite(s.bloomScatter) ? s.bloomScatter : 0.7f, 0.f, 1.f);
-        const float factor[4] = {scatter, scatter, scatter, scatter};
+        const float mixUp = BloomMix(s.bloomScatter);
+        const float factor[4] = {mixUp, mixUp, mixUp, mixUp};
         ctx->OMSetBlendState(p.mix.Get(), factor, 0xFFFFFFFF);
         for (uint32_t l = levels - 1; l-- > 0;) step(l, bloomView_[l + 1].Get(), BloomSize(in.width, l + 1), BloomSize(in.height, l + 1), false);
         ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);

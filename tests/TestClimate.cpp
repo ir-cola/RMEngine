@@ -14,7 +14,10 @@
 #include "rm_engine/weather_x_climate/runtime/Register.h"
 #include "core/RuntimeRegistry.h"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
+#include <vector>
 
 using namespace rm;
 using namespace rm::climate;
@@ -348,6 +351,36 @@ RM_TEST(Climate_WeatherPlace) {
     }
 }
 
+// 天候 × 気候: 濡れと積雪の地図のマスの気温を聞く高さ (ROADMAP 5)。地面の無いマスは一番近い地面のあるマスの高さ、どこにも
+// 地面が無ければ「基準の高さ」(カメラの高さは使わない)。
+RM_TEST(Climate_WetMapCellHeights) {
+    using weather_x_climate::CellHeights;
+    // 3 x 3: 真ん中だけ地面 (40 m) -> 全部 40 m。
+    std::vector<std::optional<float>> g(9);
+    g[4] = 40.f;
+    std::vector<float> h = CellHeights(g, 3, -5.f);
+    CHECK(h.size() == 9 && std::all_of(h.begin(), h.end(), [](float v) { return v == 40.f; }));
+    // 左の列が 0 m、右の列が 30 m: 真ん中の列は近いほう (同じ近さはたどった順: 左)。地面のあるマスはそのまま。
+    g.assign(9, std::nullopt);
+    for (int z = 0; z < 3; ++z) {
+        g[static_cast<size_t>(z) * 3] = 0.f;
+        g[static_cast<size_t>(z) * 3 + 2] = 30.f;
+    }
+    h = CellHeights(g, 3, -5.f);
+    CHECK(h[0] == 0.f && h[2] == 30.f && h[1] == 0.f && h[8] == 30.f);
+    // 4 x 4 の右下の角だけ地面: 遠いマスにも届く。
+    std::vector<std::optional<float>> row(16);
+    row[15] = 12.f;
+    h = CellHeights(row, 4, -5.f);
+    CHECK(h.size() == 16 && h[0] == 12.f && h[5] == 12.f);
+    // 地面がどこにも無い: 基準の高さ。おかしな数の地面は無いとみなす。数が合わない: 空。
+    std::vector<std::optional<float>> none(4);
+    none[1] = NAN;
+    h = CellHeights(none, 2, -5.f);
+    CHECK(h.size() == 4 && std::all_of(h.begin(), h.end(), [](float v) { return v == -5.f; }));
+    CHECK(CellHeights(none, 3, 0.f).empty() && CellHeights(none, 0, 0.f).empty());
+}
+
 // 雨雲の形のぼかし: 縁から一番遠いマスが濃さ、縁へなめらかに薄くなる。重なった所は濃いほう。
 RM_TEST(Climate_RainSoft) {
     const std::vector<Vec2> square{{0, 0}, {20, 0}, {20, 20}, {0, 20}};  // (1 m のマスで 0 .. 19)
@@ -395,6 +428,18 @@ RM_TEST(Climate_RainSoft) {
     CHECK(CloudsOfCell(baked.At(9, 9)) == 80 && CloudsOfCell(baked.At(0, 10)) < 5);
     map.shapes[0].soft = 0;
     CHECK(CloudsOfCell(BakedOf(map, MapLayer::Rain).At(0, 10)) == 80);
+    // 気候のタブの「見る = 雨」とカーソルの札 (Blend) は、境目の幅 (8 m) でならさない: ぼかし 0 は縁のマスまで濃さのまま、
+    // すぐ外は 0 (前は境目の幅の箱でならしていて、ぼかし 0 でも縁が薄く、ぼかしを変えても見た目が変わらなかった)。
+    CHECK(map.border == 8.f);
+    const auto sharp = PaintTablesOf(map);
+    CHECK(sharp != nullptr);
+    const ClimateHere edge = sharp->Blend({15, 50}, {0.5f, 10.5f}), out = sharp->Blend({15, 50}, {-0.5f, 10.5f});
+    CHECK(Near(edge.rainWeight, 1) && Near(edge.rainAmount, 80) && out.rainWeight == 0.f);
+    map.shapes[0].soft = 50;
+    const auto softer = PaintTablesOf(map);
+    CHECK(softer != nullptr && softer != sharp);
+    const ClimateHere softEdge = softer->Blend({15, 50}, {0.5f, 10.5f}), softMid = softer->Blend({15, 50}, {9.5f, 10.5f});
+    CHECK(Near(softEdge.rainWeight, 1) && softEdge.rainAmount < 40 && Near(softMid.rainAmount, 80));
     map.shapes[0].layer = MapLayer::Clouds;
     map.shapes[0].clouds = 40;
     map.shapes[0].soft = 100;
@@ -622,6 +667,16 @@ RM_TEST(Climate_CloudWeather) {
     CHECK(sky.cloudCells == weather::kCloudMapCells && sky.cloudRains.size() == n * n && sky.rain == 0.f);
     CHECK(sky.cloudRains[(n / 2) * n + col] >= cm.rains[(n / 2) * n + col] && sky.cloudRains[(n / 2) * n + col - 2] > 0.1f);
     CHECK(sky.cloudRains[0] == 0.f && sky.cloudRains[center] == 0.f);
+    // 広げた雨雲は雲だけ (2026-12-07): 描いた形の縁 (x = 320) から 100 m 外 (x = 420) の空には薄くなった雨雲が
+    // あるが、そこには降らない (降る雨・濡れ・積雪の口は広げない地図を読む)。
+    {
+        const size_t at420 = (n / 2) * n + col + 5;
+        CHECK(sky.cloudRainThicks.size() == n * n && sky.cloudRains[at420] > 0.f && sky.cloudRainThicks[at420] > 0.2f && sky.cloudRainThicks[at420] < 1.f);
+        CHECK(sky.cloudRainThicks[(n / 2) * n + col] == 1.f && sky.cloudRainThicks[center] == 0.f);
+        weather::WeatherPlace outside[1];
+        places[0].item->grid(sc, {420, 0, 0}, 1.f, 1, outside);
+        CHECK(outside[0].local == 0.f);
+    }
     CHECK(sky.cloudCovers[center] >= 0.1f - 1e-4f && sky.cloudNears[center] > 0.f && sky.cloudNears[center] < sky.cloudNears[(n / 2) * n + col]);
     CHECK(sky.cloudCovers[0] == sky.cover && sky.cloudNears[0] == 0.f);
     // 雲も雨雲も描いていない地図: 地図は空 (今までどおり)。

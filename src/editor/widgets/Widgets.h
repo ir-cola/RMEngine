@@ -267,6 +267,9 @@ void DrawMapReadout(ui::Context& c, float x, float y, std::wstring_view text);
 void VSeparator(ui::Context& c, float x, float y, float height);
 // マウスの横のヒント。フレームの最後に (何よりも上に) 描く。
 void Tooltip(ui::Context& c, std::wstring_view text);
+// "…" で切れた文字 (ui::Painter::Text が切る) の上にマウスがあれば、その全文を札で出す (2026-12-07 ROADMAP 16)。
+// このフレームにほかの札が出ていれば出さない。窓がフレームの最後に 1 回呼ぶ (ポップアップを描いた後: その中の文字も)。
+void CutTextTooltip(ui::Context& c);
 
 // 1 行のテキストフィールド (IME、選択、クリップボード)。値が変わったら true を返す。
 // マウスのドラッグで選び、ダブルクリックで全部選ぶ。selectAllOnFocus: フィールドに入るクリックが

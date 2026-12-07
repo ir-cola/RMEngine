@@ -36,7 +36,7 @@ constexpr size_t kAveraged = 60;  // 最新を追う間は、直近のこの数�
     TrKey(L"ゲームの画面"), TrKey(L"シーンの画面"), TrKey(L"ゲーム UI の描画"), TrKey(L"3D の描画"), TrKey(L"準備 (見える物・並べ替え・送る)"),
     TrKey(L"頂点を動かす (Compute)"), TrKey(L"影"), TrKey(L"空"), TrKey(L"不透明"), TrKey(L"半透明 ・ パーティクル"), TrKey(L"線 ・ 仕上げ"),
     // シーンビュー / ゲームビューの 3D の絵 (game_x_3d の SceneView3D.cpp)
-    TrKey(L"物を並べる (シーンから)"), TrKey(L"描く物を組む"), TrKey(L"印とギズモ"), TrKey(L"空の準備"), TrKey(L"ほかのプラグインの絵の準備"), TrKey(L"骨の姿勢"), TrKey(L"2D の描画を GPU へ送る (Flush)"),
+    TrKey(L"物を並べる (シーンから)"), TrKey(L"描く物を組む"), TrKey(L"印とギズモ"), TrKey(L"空の準備"), TrKey(L"ほかのプラグインの絵の準備"), TrKey(L"ほかのプラグインのメッシュ"), TrKey(L"骨の姿勢"), TrKey(L"2D の描画を GPU へ送る (Flush)"),
     // エディターの窓 (src/editor/app/ScreenWindow.cpp)
     TrKey(L"2D の描画を GPU へ送る (EndDraw)")};
 

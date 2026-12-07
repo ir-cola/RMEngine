@@ -117,6 +117,7 @@ public:
         if (display_.mode != Game::Display::Mode::Windowed) CoverMonitor();
         if (!target_.Create(gfx_, window_.Handle(), window_.Dpi())) return Fail("描く場所 (スワップチェーン) を作れませんでした");
         ShowWindow(window_.Handle(), smoke_ ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+        DrawBlank();  // (最初のフレームは重いことがある: その間、白い窓のままにしない)
         started_ = true;
 
         auto last = std::chrono::steady_clock::now();
@@ -337,6 +338,15 @@ private:
                 return static_cast<size_t>(in->gcount()) == n;
             },
             size, image_.build, platform::PakCipher(image_.build), &error_);
+    }
+
+    // 黒いだけの 1 枚 (窓を出した直後。失敗しても何もしない: 次の DrawFrame が見る)。
+    void DrawBlank() {
+        ID2D1DeviceContext* dc = target_.Context();
+        if (!dc) return;
+        dc->BeginDraw();
+        dc->Clear(D2D1::ColorF(0, 0, 0, 1));
+        if (SUCCEEDED(dc->EndDraw())) target_.Present(0);
     }
 
     // GPU が失われたときは false (Recover で作り直す)。

@@ -110,6 +110,11 @@ uint32_t BloomSize(uint32_t size, uint32_t level);
 // ブルームが取り出す光の割合 (0..1): 一番明るい成分 `brightness` に対する、やわらかいしきい値 (knee: しきい値に対する割合)。
 // 光 x この値 がにじむ。
 float BloomPart(float brightness, float threshold, float knee);
+// ブルームの戻る段で、広げた絵に掛ける割合 (その段の絵には 1 - これ): 「広がり」(0..1) を kBloomMixMin..kBloomMixMax へ。
+// 1 にしない: 1 だと細かい段の光が全部捨てられ、一番小さい段だけが画面いっぱいに薄く広がって、にじみが見えなくなる。
+inline constexpr float kBloomMixMin = 0.05f;
+inline constexpr float kBloomMixMax = 0.95f;
+float BloomMix(float scatter);
 // 画面の色 (sRGB。色を選ぶ部品の値) を線形の光へ (シェーダーの ToLinear と同じ式)。
 float SrgbToLinear(float c);
 
