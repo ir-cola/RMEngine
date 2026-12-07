@@ -46,3 +46,53 @@
 2. 形: ワイプ・アイリス・スライド (幕 / のぞく)
 3. 絵: モザイク・絵で切る・画面割れ
 4. エディターで試し見・HOW_TO_TRY・ヘルプ・書き出したゲームで確かめる (check_export)
+
+## 5. 作り (2026-12-07。4 つの段階を全部入れた。画面では**未確認**)
+
+### 置き場所
+
+| 何 | どこ | 層 |
+|---|---|---|
+| 設定 (`SceneTransition`: RM_STRUCT。保存・インスペクター・Undo はリフレクションから) と、1 回の演出の進み方 (`TransitionRun`・`BeginTransition` / `StepTransition` / `TransitionSwitched` / `ResetTransition`・描く物を決める `LookOf`) | `game_production/runtime/Transition.*` | 純粋 |
+| 形 (ワイプの帯・アイリスの穴・スライドのずれ・モザイクのマス目・絵で切るのしきい値・画面割れの破片と動き) | `game_production/runtime/TransitionShapes.*` | 純粋 |
+| 描く 1 本 (`TransitionDrawer`: Direct2D) | `game_production/runtime/TransitionDraw.*` | ランタイム (エディターを知らない) |
+| 頼む 1 か所 (`AskScene`・`SceneBusy`) と、切り替える 1 か所 (`SwitchAskedScene`) | `game_production/runtime/Scripts.*` | ランタイム |
+| ゲームの既定 | `GameSettings::transition` (既定はカット: 今までのゲームは変わらない) | |
+| UI ボタン | `game_ui` の `UiAction::ownTransition` / `transition`。押した時は `AskScene`。演出の間は `UiService::Frame` が入力を渡さない | |
+| スクリプト | `RmGameApi2` (部品「game」の版 2: `loadScene(名前, 演出)`・`loadSceneAt`・`transitioning`)、`RM.h` の `rm::Transition` と `rm::Game::LoadScene(…, 演出)`・`Transitioning()`。版 1 の表と核の `loadScene` はそのまま (古いスクリプトの DLL も動く: 既定の演出) | |
+| 試し見 | エディターの `GameSoftware` (`preview_`) | エディター |
+| テスト | `tests/TestSceneTransition.cpp` | |
+| 書き出したゲームの確かめ | `tools/check_export.ps1` の game_transition | |
+
+### 流れ
+
+1. **頼む** (`AskScene`、ただ 1 つの入口): スクリプトの `LoadScene`・`Save::ReadWorld`・UI ボタン。切り替えの途中 (頼みが残っているか、演出の途中) なら捨てて false、コンソールに演出ごとに 1 回。
+   そうでなければ頼みを覚え、演出を始める (頼みの演出 → 無ければゲームの既定 → 無ければカット。数は `Sanitized` = 保存して読み直すのと同じ関数で欄の範囲に収める)
+2. **切り替える** (`SwitchAskedScene`、ただ 1 つの場所): フレームの後で、実時間 (`ScriptWorld::unscaledDt`) で演出を進め、切り替える時まで頼みを残す。
+   幕は真ん中 (またいだフレームは真ん中に引き戻す: 閉じきらずに切り替わらない)、のぞく系は前の画面を写した次のフレーム。頼んだフレームと、シーンを読んだフレームの秒は数えない (読む時間で飛ばない)。
+   読めなかったときも演出は最後まで流す (今のシーンのまま開く)。切り替えの途中に EndPlay が頼んだものは捨てる
+3. **描く** (`TransitionDrawer::Draw`、ただ 1 本): 書き出したゲーム (`GamePlayer::DrawScreen`) とエディターのゲームビュー (`GameSoftware::DrawScreen`。Play と試し見) が、ゲーム UI を描いた後で呼ぶ。
+   何を描くかは `LookOf` (純粋) が決める
+4. **■ / ▶**: `ResetTransition` と `TransitionDrawer::Reset` で全部捨てる
+
+### 描き方を Direct2D にした理由
+
+- ゲーム UI がもう Direct2D で、ゲームの画面 (3D も 2D も) はその前に同じ Direct2D のデバイスコンテキストに描き終わっている。演出はその**上に重ねるだけ**なので、
+  シェーダーや描く先 (レンダーターゲット) を新しく作らずに済み、3D・2D・UI のどれにも同じように掛かる (空間を知らない: 憲法 10 の考えのまま)
+- **前の画面を写す**: 頼んだフレームに、描き終えた画面から演出の場所を `ID2D1Bitmap1::CopyFromBitmap` で写す (GPU の中だけのコピー。先に `Flush`)。
+  エディターではゲームビューの四角だけを写す (場所は今の変換と DPI からピクセルに直す)
+- **削る・割る**: 写した絵の**ビットマップブラシ**で多角形を塗る。ワイプは画面を 2 本の半平面で切った帯、アイリスは画面の四角と穴を 1 つのパスにして
+  **偶奇の塗り** (`D2D1_FILL_MODE_ALTERNATE`) で穴を抜く。画面割れは破片 1 つずつパスを作っておき (演出ごとに 1 回)、変換 (回す・落とす) だけを毎フレーム変える
+- **モザイク**: `Scale` エフェクトで縮めて (マス目の中の平均) から、もう 1 つの `Scale` で**一番近いピクセル**で同じだけ広げる。シェーダーは要らない
+- **絵で切る**: 絵を `2DAffineTransform` で画面いっぱいに伸ばし、`ColorMatrix` で明るさを濃さに (しきい値とぼかしは `RuleThreshold` の 1 次式: 濃さ = 明るさ × scale + offset)、
+  `AlphaMask` で前の画面に掛ける。暗い所から先に次のシーンになる
+- **スライド**: 前の画面 (写したもの) と、今の画面 (毎フレーム写す) をずらして並べる
+- 形や数 (帯の多角形・穴・破片・しきい値) はすべて `TransitionShapes` の純粋な関数で作り、テストで確かめる (憲法 5)。描く側は D2D にするだけ
+- 写せなかったとき (描く先がビットマップでない) は演出なしで切り替え、1 回だけ知らせる。GPU が入れ替わったら (`Gfx::Generation`) 作った物を捨てる
+
+### 試し見をゲームの設定とボタンの欄の上に置いた理由
+
+- 演出を決める所が 2 つ (ゲームの既定・ボタン) あるので、**決めるその場所**から流せるようにした: ゲームの設定 ▸ シーン設定 の欄の上に「切り替えの演出を試し見」のボタン、
+  UI ボタンのインスペクターの欄の上に「シーンの切り替え」の行 (動作の「シーンを切り替える」ごとに 1 つ。部品の見た目の口 `ComponentLook::fixes` を使う)。スクリプトの演出は Play で見る
+- 流すのは**ゲームビュー** (演出は最終的にそこに出るので、同じ描く 1 本でそのまま見せる)。シーンは変えず、切り替えた後は「次のシーン」の面を代わりに見せる (のぞく系も見える)。
+  Play の間は出さない (本物の切り替えで見られる)。▶ で試し見は止まる

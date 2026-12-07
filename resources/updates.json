@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.111",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "ゲーム制作: シーンの切り替えに演出を付けられるようにしました (フェード・クロスフェード・ワイプ・アイリス・スライド・モザイク・画面割れ・絵で切る)。ワイプとアイリスは「単色の幕」と「次のシーンがのぞく」を選べます",
+          "en": "Game production: scene switches can now have transitions (fade, cross-fade, wipe, iris, slide, mosaic, crack and rule image). Wipe and iris can use a solid curtain or reveal the next scene"
+        },
+        {
+          "ja": "ゲーム制作: 演出はゲームの設定 ▸ シーン設定 の既定・UI ボタンの「シーンを切り替える」・スクリプトの rm::Game::LoadScene(名前, rm::Transition::…) で決められ、Play せずに試し見できます。演出の間は UI のボタンが押せません",
+          "en": "Game production: set the transition as the default in Game Settings ▸ Scenes, on a UI button's Load Scene action, or in scripts with rm::Game::LoadScene(name, rm::Transition::…), and preview it without Play. UI buttons can't be pressed during a transition"
+        },
+        {
+          "ja": "ゲーム制作: 同じフレームにシーンの切り替えを 2 回頼むと、最初の頼みが使われるようになりました (後の頼みは捨ててコンソールに知らせます)",
+          "en": "Game production: when a scene switch is asked for twice in one frame, the first request now wins (the later one is dropped with a console note)"
+        }
+      ]
+    },
+    {
       "version": "0.0.110",
       "date": "2026-12-07",
       "items": [

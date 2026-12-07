@@ -960,6 +960,20 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **無いとき** — 古い Windows ではタイマーが作れない (null)。そのときは今までどおり `sleep_until`
 - **どこ** — `src/game/Player.cpp` の `WaitUntil` (書き出したゲームの、垂直同期を外したときのフレーム制限)
 
+### シーンの切り替えの演出: 描き終えた画面を写して削る・割る (Direct2D。2026-12-07)
+
+- **画面を写す** — `ID2D1DeviceContext::GetTarget` で今の描く先 (スワップチェーンの絵) を取り、`ID2D1Bitmap1::CopyFromBitmap` で一部を別のビットマップに写す。
+  GPU の中だけのコピーで、CPU に読み戻さない。Direct2D は描く命令をためてから流すので、写す前に `Flush` を呼ぶ。場所は DIP なので、今の変換 (`GetTransform`) と DPI でピクセルに直す
+- **ビットマップブラシで形を塗る** — 写した絵を `ID2D1BitmapBrush1` にし、多角形のパス (`ID2D1PathGeometry`) を塗ると、その形に切り取った絵になる。
+  ブラシは塗るときの変換に一緒に乗るので、破片を回して落とすと中の絵も一緒に動く
+- **偶奇の塗りで穴** — 画面の四角と穴の形を 1 つのパスに入れ、`D2D1_FILL_MODE_ALTERNATE` で塗ると、重なった所 (穴) が抜ける (アイリス)
+- **半平面で切る (Sutherland–Hodgman)** — 多角形を「dot(p, n) ≤ d」の側だけ残す。ワイプの帯は画面の四角を 2 本の半平面で切ったもの
+- **放射の格子で割る** — 当たった点から放射の線 (スポーク) と輪 (リング) を引き、隣どうしで同じ点を使うので、破片は隙間も重なりもなく画面を覆う。
+  乱数は splitmix64 (種から決まる: 同じ演出の中ではどのフレームも同じ割れ方)
+- **エフェクトをつなぐ** — `Scale` (縮めるときは平均、広げるときは一番近いピクセル) でモザイク。`2DAffineTransform` で絵を伸ばし、`ColorMatrix` で明るさ (0.2126 R + 0.7152 G + 0.0722 B) を
+  透明度にし、`AlphaMask` (`d2d1effects_2.h`。Windows 8.1 から) で別の絵に掛ける (ルール画像のトランジション)
+- **どこ** — `game_production/runtime/TransitionDraw.cpp` (描く)・`TransitionShapes.cpp` (形の純粋な計算)・`Transition.cpp` (進み方)、`tests/TestSceneTransition.cpp`
+
 ## 9. これから使う予定の技術
 
 設計書 (`TestEngine/docs/RME_PLATFORM.md` など) で決めてあるもの。使い始めたら上の章へ移す。
@@ -1861,6 +1875,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-07 | シーンの切り替えの演出 (描き終えた画面を CopyFromBitmap で写す・ビットマップブラシで形を塗る・偶奇の塗りで穴・半平面で切る・放射の格子で割る・Scale / ColorMatrix / AlphaMask のエフェクト) |
 | 2026-12-07 | 雨雲を広げる幅を場所ごとに (値ノイズ・届く距離だけ 2 回に分けて測る距離) |
 | 2026-12-07 | 入らない文字を "…" で切る (二分探索・サロゲートペア)・切れた文字の全文を札で出す (Painter から Context へ知らせる) |
 | 2026-12-07 | テンプレートのスクリプトをエンジンに一緒にコンパイルする (rmgen の builtin・`#define rm` で名前を分ける・runtime.lib に入れる)・カーソルを閉じ込める (ClipCursor・SetCursorPos・WM_SETCURSOR)・Jolt の球を投げる (CastShape) |

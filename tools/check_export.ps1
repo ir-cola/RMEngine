@@ -302,6 +302,73 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# シーンの切り替えの演出 (docs/SCENE_TRANSITION.md): テンプレート 「ゲーム」 に 2 つのシーン (Main・Next) を作る。Main の
+# TransitionGo は BeginPlay で rm::Game::LoadScene("Next", rm::Transition::CrossFade(0.01f)) を頼み、すぐ 2 つ目を頼む (捨てられる)。
+# 前の画面を写した次のフレームで Next に切り替わり、その TransitionNext は BeginPlay で演出の途中 (Transitioning) を、
+# 演出が終わった後の Tick で done を game.log に書く (本物のスクリプトの DLL・版 2 の表・書き出したゲームの描く道)。
+$dir = Join-Path $work 'game_transition'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_transition: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $goHeader = "#pragma once`n#include `"RM.h`"`n`nRM_SCRIPT(Label=`"TransitionGo`")`nstruct TransitionGo {`n    void BeginPlay(rm::Entity self);`n};`n"
+    $goSource = "#include `"TransitionGo.h`"`n#include <string>`n`n" +
+                "void TransitionGo::BeginPlay(rm::Entity) {`n    const bool first = rm::Game::LoadScene(`"Next`", rm::Transition::CrossFade(0.01f));`n" +
+                "    const bool second = rm::Game::LoadScene(`"Main`", rm::Transition::Fade(0.5f));`n" +
+                "    rm::Log::Info(std::string(`"TransitionGo: first `") + (first ? `"1`" : `"0`") + `" second `" + (second ? `"1`" : `"0`") + `" busy `" + (rm::Game::Transitioning() ? `"1`" : `"0`"));`n}`n"
+    $nextHeader = "#pragma once`n#include `"RM.h`"`n`nRM_SCRIPT(Label=`"TransitionNext`")`nstruct TransitionNext {`n    RM_TRANSIENT() bool told = false;`n" +
+                  "    void BeginPlay(rm::Entity self);`n    void Tick(rm::Entity self, float dt);`n};`n"
+    $nextSource = "#include `"TransitionNext.h`"`n#include <string>`n`n" +
+                  "void TransitionNext::BeginPlay(rm::Entity) {`n    rm::Log::Info(std::string(`"TransitionNext: begin busy `") + (rm::Game::Transitioning() ? `"1`" : `"0`"));`n}`n`n" +
+                  "void TransitionNext::Tick(rm::Entity, float) {`n    if (told || rm::Game::Transitioning()) return;`n    told = true;`n    rm::Log::Info(`"TransitionNext: done`");`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'TransitionGo.h'), $goHeader, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'TransitionGo.cpp'), $goSource, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'TransitionNext.h'), $nextHeader, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'TransitionNext.cpp'), $nextSource, $utf8)
+    $mainGuid = [Guid]::NewGuid().ToString('N')
+    $nextGuid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    foreach ($s in @(@('Main', $mainGuid, 'TransitionGo'), @('Next', $nextGuid, 'TransitionNext'))) {
+        $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 2, "entities": [{"id": 1, "parent": 0, "name": "' + $s[0] + '", "active": true, "components": [' +
+                 '{"type": "rm::space3d::Transform", "data": {}}, {"type": "' + $s[2] + '", "data": {}}]}]}'
+        [IO.File]::WriteAllText((Join-Path $scenes "$($s[0]).rmscene"), $scene, $utf8)
+        [IO.File]::WriteAllText((Join-Path $scenes "$($s[0]).rmscene.meta"), "{`"guid`": `"$($s[1])`", `"name`": `"$($s[0]).rmscene`"}", $utf8)
+    }
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = @{ space = '3d' }; sceneList = [ordered]@{ scenes = @($mainGuid, $nextGuid); open = $mainGuid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_transition: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーンの切り替えの演出: クロスフェード (0.01 秒)') -and
+              $gameLog.Contains('TransitionGo: first 1 second 0 busy 1') -and $gameLog.Contains('シーンの切り替えの途中なので、「Main」への切り替えは捨てました') -and
+              $gameLog.Contains('シーンを切り替えました: Main → Next') -and $gameLog.Contains('TransitionNext: begin busy 1') -and
+              -not $gameLog.Contains('前の画面を写せない')
+        if (-not $ok) {
+            Write-Host "NG  game_transition: 演出つきの切り替えが動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 16 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            $done = if ($gameLog.Contains('TransitionNext: done')) { '・演出が終わりました' } else { '' }
+            Write-Host "OK  game_transition: スクリプトの LoadScene(名前, CrossFade) で Main から Next に切り替わり (演出の途中)、2 つ目の頼みは捨てられました$done"
+        }
+    }
+}
+
 # モデルつきの 3D のゲーム: テンプレート 「3D のゲーム」 に docs/samples/models/house.gltf (と 2 枚の
 # 絵) をエンティティにつける。書き出しはそれを焼く (エンジンの形式 + DDS)。ゲームはそれを絵つきの
 # モデルとして GPU に載せなければならず (game.log)、箱を描いてはいけない。

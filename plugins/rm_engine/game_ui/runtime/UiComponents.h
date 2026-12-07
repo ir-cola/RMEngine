@@ -13,6 +13,7 @@
 // Y が上 - UI は平面の上にない)。純粋な値 - 配置は UiLayout.h、描画は UiRenderer.h。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
 #include <vector>
@@ -369,6 +370,9 @@ struct UiAction {
     EntityRef window;
     RM_PROPERTY(Edit, Label="シーン", Tooltip="ゲームのシーンの一覧 (シーン パネル) にあるシーン。このフレームの終わりに切り替わります", AssetKind=".rmscene", ShowIf="kind=LoadScene")
     AssetRef scene;
+    RM_PROPERTY(Edit, Label="演出を指定する", Tooltip="外すとゲームの設定の「シーンの切り替えの演出」(既定) で切り替えます", ShowIf="kind=LoadScene") bool ownTransition = false;
+    RM_PROPERTY(Edit, Label="切り替えの演出", Tooltip="このボタンで切り替えるときの演出。演出の間は UI のボタンを押せません", ShowIf="kind=LoadScene&ownTransition")
+    game_production::SceneTransition transition;
     RM_PROPERTY(Edit, Label="変数", Tooltip="ゲームの設定の「グローバル変数」の名前", ShowIf="kind=SetVariable") std::string variable;
     RM_PROPERTY(Edit, Label="変え方", Tooltip="ON / OFF は ON / OFF の変数 (数の変数なら 1 / 0)。足す・入れるは数の変数", ShowIf="kind=SetVariable")
     UiVariableChange change = UiVariableChange::Toggle;

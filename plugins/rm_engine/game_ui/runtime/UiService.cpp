@@ -547,7 +547,7 @@ void RunActions(game_production::Scene& scene, int button, int window, const UiB
             case UiActionKind::LoadScene:
                 if (a.scene.Empty()) {
                     tell(1, "シーンが選ばれていません");
-                } else if (!host.loadScene || !host.loadScene(a.scene)) {
+                } else if (!host.loadScene || !host.loadScene(a.scene, a.ownTransition ? &a.transition : nullptr)) {
                     tell(1, "そのシーンはゲームのシーンの一覧にありません (シーン パネルで足します)");
                 }
                 break;
@@ -713,7 +713,10 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     UiClipboard clip;
     clip.get = [] { return platform::GetClipboardText(GetActiveWindow()); };
     clip.set = [](const std::wstring& s) { platform::SetClipboardText(GetActiveWindow(), s); };
-    const UiStep step = StepUi(f.scene, tree, f.pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_, f.typed, &clip);
+    // シーンの切り替えの演出の間は、ボタンを押せない (マウスもキーもパッドも届かない。見た目は動き続ける)。
+    const bool blocked = f.world && game_production::SceneBusy(*f.world);
+    const UiStep step = blocked ? StepUi(f.scene, tree, std::nullopt, false, false, false, {}, nullptr, nullptr, f.dt, state_, nullptr, &clip)
+                                : StepUi(f.scene, tree, f.pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_, f.typed, &clip);
     if (f.textInput) {
         f.textInput->want = step.typing != 0;
         f.textInput->x = step.typingBox.x, f.textInput->y = step.typingBox.y;
@@ -754,7 +757,7 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     UiActionHost actionHost;
     if (game_production::ScriptWorld* world = f.world) {
         actionHost.globals = &world->globals;
-        actionHost.loadScene = [this, world](const AssetRef& scene) {
+        actionHost.loadScene = [this, world](const AssetRef& scene, const game_production::SceneTransition* how) {
             // ID でのシーン (2 つのフォルダにある同じ名前の 2 つは別のもの)。なければファイル名で、
             // Game::LoadScene("…") が受け取るとおりに。
             std::optional<size_t> at;
@@ -764,7 +767,7 @@ void UiService::Frame(const game_production::PlayFrame& f) {
             const std::string file = at || !host_.name ? std::string() : host_.name(scene);
             if (!at && !file.empty()) at = game_production::FindSceneByName(world->sceneNames, game_production::SceneNameOf(file));
             if (!at) return false;
-            world->sceneAsked = static_cast<int>(*at);
+            game_production::AskScene(*world, static_cast<int>(*at), how);  // (切り替えの途中なら捨てて知らせる)
             return true;
         };
         actionHost.quit = [world] { world->quitAsked = true; };

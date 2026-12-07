@@ -155,7 +155,9 @@ bool CloseWindow(game_production::Scene& scene, UiFocus& state, int window);
 // その専用のもの。空のままなら、その種類のアクションは何もしない (知らせる)。
 struct UiActionHost {
     game_production::GlobalStore* globals = nullptr;
-    std::function<bool(const AssetRef& scene)> loadScene;           // 頼まれる。フレームの間に切り替える (false: ゲームのシーンではない)
+    // 頼まれる。フレームの間に切り替える (false: ゲームのシーンではない)。how: そのボタンの演出 (null: ゲームの既定)。
+    // 切り替えの途中に頼まれたものは捨てる (知らせるのは頼む先: true を返す)。
+    std::function<bool(const AssetRef& scene, const game_production::SceneTransition* how)> loadScene;
     std::function<void()> quit;                                    // 頼まれる。このフレームの後でゲームが終わる
     std::function<void(const AssetRef& sound, float volume)> playSound;
     std::function<void(int level, std::string_view text)> log;

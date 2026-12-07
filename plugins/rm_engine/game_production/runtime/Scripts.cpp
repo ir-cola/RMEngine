@@ -18,7 +18,9 @@
 #include <limits>
 #include <system_error>
 #include <array>
+#include <atomic>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace rm::game_production {
@@ -85,25 +87,24 @@ void* ApiGetScript(void* ctx, RmEntityId e, const char* typeName, uint32_t nth) 
     Component* c = x && typeName ? x->FindComponent(typeName, nth) : nullptr;
     return c && c->Known() ? c->value.Get() : nullptr;
 }
-int ApiLoadSceneAt(void* ctx, int32_t index) {
+// how: null = ゲームの既定の演出。
+int LoadSceneAt(void* ctx, int32_t index, const SceneTransition* how) {
     ScriptWorld& w = W(ctx);
     if (index < 0 || static_cast<size_t>(index) >= w.sceneNames.size()) {
         if (w.log) w.log(1, std::format("Game::LoadScene({}): その番号のシーンはありません (ゲームのシーンは {} 個)", index, w.sceneNames.size()));
         return 0;
     }
-    w.sceneAsked = index;
-    return 1;
+    return AskScene(w, index, how) ? 1 : 0;
 }
-int ApiLoadScene(void* ctx, const char* name) {
+int LoadSceneNamed(void* ctx, const char* name, const SceneTransition* how) {
     ScriptWorld& w = W(ctx);
     const std::string_view n = name ? name : "";
-    if (const auto at = FindSceneByName(w.sceneNames, n)) {
-        w.sceneAsked = static_cast<int>(*at);
-        return 1;
-    }
+    if (const auto at = FindSceneByName(w.sceneNames, n)) return AskScene(w, static_cast<int>(*at), how) ? 1 : 0;
     if (w.log) w.log(1, std::format("Game::LoadScene(\"{}\"): そのシーンはゲームのシーンの一覧にありません (シーン パネルで足します)", n));
     return 0;
 }
+int ApiLoadSceneAt(void* ctx, int32_t index) { return LoadSceneAt(ctx, index, nullptr); }
+int ApiLoadScene(void* ctx, const char* name) { return LoadSceneNamed(ctx, name, nullptr); }
 uint32_t ApiSceneName(void* ctx, char* buf, uint32_t cap) {
     const ScriptWorld& w = W(ctx);
     static const std::string kNone;
@@ -284,6 +285,8 @@ int ApiSaveReadWorld(void* ctx, const char* slot) {
         if (w.log) w.log(1, std::format("Save::ReadWorld(\"{}\"): セーブしたシーン「{}」がゲームのシーンの一覧にありません", s, SavedScene(*world).name));
         return 0;
     }
+    // 切り替えの途中なら捨てる (変数も戻さない)。
+    if (!AskScene(w, static_cast<int>(*at), nullptr)) return 0;
     std::vector<std::string> warnings;
     w.globals.FromSave(*doc, &warnings);
     if (w.log) {
@@ -291,7 +294,6 @@ int ApiSaveReadWorld(void* ctx, const char* slot) {
     }
     w.worldAsked = *world;
     w.worldAskedScene = static_cast<int>(*at);
-    w.sceneAsked = static_cast<int>(*at);
     return 1;
 }
 int ApiSaveHasWorld(void* ctx, const char* slot) {
@@ -571,12 +573,52 @@ constexpr RmEntityApi kEntity{&ApiGetTag,     &ApiSetTag,   &ApiGetLayer,  &ApiS
 void ApiQuit(void* ctx) { W(ctx).quitAsked = true; }
 constexpr RmGameApi kGame{&ApiQuit};
 
+// ゲーム 版 2: 演出つきのシーンの切り替え。スクリプトの数は信じない: 種類や向きは範囲の外ならやめて知らせ、数は欄の範囲に収める。
+std::optional<SceneTransition> FromAbi(ScriptWorld& w, const RmTransition* t) {
+    if (!t) return std::nullopt;
+    if (t->size < sizeof(RmTransition)) {
+        if (w.log) w.log(1, "Game::LoadScene: 演出の形が古いので、ゲームの既定の演出で切り替えます");
+        return std::nullopt;
+    }
+    const auto inRange = [](int32_t v, int32_t last) { return v >= 0 && v <= last; };
+    if (!inRange(t->kind, RM_TRANSITION_RULE_IMAGE) || !inRange(t->ease, static_cast<int32_t>(TransitionEase::Back)) || !inRange(t->shape, 1) ||
+        !inRange(t->direction, static_cast<int32_t>(SlideDirection::Down))) {
+        if (w.log) w.log(1, std::format("Game::LoadScene: 演出の種類 ({}) や向きが分からないので、ゲームの既定の演出で切り替えます", t->kind));
+        return std::nullopt;
+    }
+    SceneTransition how;
+    how.kind = static_cast<TransitionKind>(t->kind);
+    how.seconds = t->seconds;
+    how.color = Color{t->color[0], t->color[1], t->color[2], t->color[3]};
+    how.ease = static_cast<TransitionEase>(t->ease);
+    how.style = t->reveal ? TransitionStyle::Reveal : TransitionStyle::Curtain;
+    how.angle = t->angle;
+    how.shape = static_cast<IrisShape>(t->shape);
+    how.direction = static_cast<SlideDirection>(t->direction);
+    how.cell = t->cell;
+    how.shardSize = t->shardSize;
+    how.image.guid.assign(t->image, strnlen(t->image, sizeof(t->image)));
+    how.softness = t->softness;
+    return Sanitized(how);
+}
+int ApiLoadScene2(void* ctx, const char* name, const RmTransition* t) {
+    const std::optional<SceneTransition> how = FromAbi(W(ctx), t);
+    return LoadSceneNamed(ctx, name, how ? &*how : nullptr);
+}
+int ApiLoadSceneAt2(void* ctx, int32_t index, const RmTransition* t) {
+    const std::optional<SceneTransition> how = FromAbi(W(ctx), t);
+    return LoadSceneAt(ctx, index, how ? &*how : nullptr);
+}
+int ApiTransitioning(void* ctx) { return SceneBusy(W(ctx)) ? 1 : 0; }
+constexpr RmGameApi2 kGame2{&ApiQuit, &ApiLoadScene2, &ApiLoadSceneAt2, &ApiTransitioning};
+
 const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_INPUT_VERSION && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput;
     if (name && version == RM_PART_GLOBALS_VERSION && std::strcmp(name, RM_PART_GLOBALS) == 0) return &kGlobals;
     if (name && version == RM_PART_SAVE_VERSION && std::strcmp(name, RM_PART_SAVE) == 0) return &kSave;
     if (name && version == RM_PART_SAVE_VERSION2 && std::strcmp(name, RM_PART_SAVE) == 0) return &kSave2;
     if (name && version == RM_PART_GAME_VERSION && std::strcmp(name, RM_PART_GAME) == 0) return &kGame;
+    if (name && version == RM_PART_GAME_VERSION2 && std::strcmp(name, RM_PART_GAME) == 0) return &kGame2;
     if (name && version == RM_PART_INPUT_VERSION2 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput2;
     if (name && version == RM_PART_INPUT_VERSION3 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput3;
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
@@ -1582,19 +1624,50 @@ void ScriptRunner::Stop(Scene& scene, ScriptWorld& world, const ScriptModule& mo
     world.scene = nullptr;
 }
 
+bool SceneBusy(const ScriptWorld& world) { return world.sceneAsked >= 0 || world.transition.Active(); }
+
+bool AskScene(ScriptWorld& world, int index, const SceneTransition* how) {
+    if (SceneBusy(world)) {
+        // 二重に頼めない: 後の頼みは捨てる (演出ごとに 1 回知らせる。カットの同じフレームの 2 つ目もここ)。
+        if (!std::exchange(world.transition.told, true) && world.log) {
+            const std::string to = index >= 0 && static_cast<size_t>(index) < world.sceneNames.size() ? world.sceneNames[static_cast<size_t>(index)] : std::string();
+            world.log(1, std::format("シーンの切り替えの途中なので、「{}」への切り替えは捨てました (rm::Game::Transitioning() で分かります)", to));
+        }
+        return false;
+    }
+    const SceneTransition use = how ? Sanitized(*how) : world.defaultTransition ? Sanitized(*world.defaultTransition) : CutTransition();
+    // 画面割れの割れ方: 毎回違う (同じ演出の中では、描く道はこの数から同じ破片を作る)。
+    static std::atomic<uint32_t> counter{0};
+    const uint64_t now = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const uint32_t seed = static_cast<uint32_t>(now ^ (now >> 32)) ^ (++counter * 0x9E3779B9u);
+    BeginTransition(world.transition, use, seed);
+    world.sceneAsked = index;
+    if (world.transition.Active() && world.log) world.log(0, std::format("シーンの切り替えの演出: {} ({:.2f} 秒)", TransitionName(use.kind), use.seconds));
+    return true;
+}
+
 SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& runner, const ScriptModule& module,
                              std::span<const ScriptOrderEntry> order, const std::function<bool(size_t index, Scene& into, std::string* error)>& load,
-                             std::string* error) {
+                             std::string* error, const std::function<void()>& beforeSwitch) {
+    // 演出: 実時間で進め、切り替える時 (幕: 真ん中、のぞく: 前の画面を写した次のフレーム) まで頼みを残す。
+    const bool running = world.transition.Active();
+    if (running && !StepTransition(world.transition, world.unscaledDt)) return SceneSwitch::None;
     const int asked = std::exchange(world.sceneAsked, -1);
-    // rm::Save::ReadWorld が頼んだ世界 (このフレームの 1 回だけ: 失敗しても次へ持ち越さない)。
+    // rm::Save::ReadWorld が頼んだ世界 (この切り替えの 1 回だけ: 失敗しても次へ持ち越さない)。
     const json::Value savedWorld = std::exchange(world.worldAsked, json::Value());
     const int savedWorldScene = std::exchange(world.worldAskedScene, -1);
-    if (asked < 0) return SceneSwitch::None;
-    // 先に読む: 読めないシーンのときは、Play 中のシーンをそのまま残す (スクリプトは動き続ける)。
+    if (asked < 0) {
+        if (running) TransitionSwitched(world.transition);
+        return SceneSwitch::None;
+    }
+    // 先に読む: 読めないシーンのときは、Play 中のシーンをそのまま残す (スクリプトは動き続ける。演出は最後まで流す)。
     Scene next;
     next.SetComponentTypes(playing.ComponentTypes(), playing.MultipleTypes());
     next.SetSettingTypes(playing.SettingTypes());
-    if (!load(static_cast<size_t>(asked), next, error)) return SceneSwitch::Failed;
+    if (!load(static_cast<size_t>(asked), next, error)) {
+        if (running) TransitionSwitched(world.transition);
+        return SceneSwitch::Failed;
+    }
     const int base = next.NextId();  // (読んだまま: 世界のセーブが作り直す物は、ゲームの中で作った物)
     const std::vector<const WorldSavePartInfo*> parts = world.registry ? WorldSaveParts(*world.registry) : std::vector<const WorldSavePartInfo*>{};
     json::Value baselines = WorldBaselines(next, parts);  // (セーブを当てる前の、読んだままの印)
@@ -1611,17 +1684,20 @@ SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& r
             world.log(1, "世界のセーブを読む前に、別のシーンへの切り替えを頼まれたので、セーブした世界は読みませんでした");
         }
     }
+    if (beforeSwitch) beforeSwitch();
+    world.sceneAsked = asked;  // (EndPlay の中の頼みは、切り替えの途中なので捨てる: 切り替えはこの 1 回)
     if (module.Loaded()) runner.Stop(playing, world, module, order);  // このシーンのスクリプトの EndPlay
     runner.Reset();
     playing = std::move(next);
     world.sceneIndex = asked;
-    world.sceneAsked = -1;  // (EndPlay の中でまた頼まれた: 受けない。切り替えはこの 1 回)
+    world.sceneAsked = -1;
     world.worldAsked = json::Value();
     world.worldAskedScene = -1;
     world.sceneBase = base;
     world.sceneBaselines = std::move(baselines);
     world.scene = &playing;
     world.ResetCursor();  // (カーソルを放す: 次のシーンのスクリプトが BeginPlay でまた決める)
+    if (running) TransitionSwitched(world.transition);
     return SceneSwitch::Switched;
 }
 

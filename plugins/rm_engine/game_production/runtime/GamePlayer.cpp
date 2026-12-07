@@ -12,6 +12,7 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -65,6 +66,7 @@ public:
         world_.padStyle = settings_.padStyle;
         world_.vibrate = [this](int player, float low, float high, float seconds) { input_.Vibrate(player, low, high, seconds); };
         world_.registry = &host_.Registry();
+        world_.defaultTransition = &settings_.transition;  // (演出を指定しないシーンの切り替え)
         world_.layers = &settings_.layers;
         // rm::Spawn(prefab): .rmpak の中の Prefab ファイル (それぞれ 1 回だけ読む)。
         world_.prefab = [this](const AssetRef& ref) -> const json::Value* {
@@ -315,13 +317,14 @@ public:
         DrawScreen(dc, width, height);
     }
 
-    // ゲーム UI など、すべての上に: ウィンドウがゲームの画面になる。
+    // ゲーム UI など、すべての上に: ウィンドウがゲームの画面になる。その上にシーンの切り替えの演出 (エディターの
+    // ゲームビューと同じ 1 本: TransitionDrawer)。
     void DrawScreen(ID2D1DeviceContext* dc, float width, float height) {
         screen_ = {width, height};
-        if (screenDrawers_.empty()) return;
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};
         for (const auto& s : screenDrawers_) s->Draw(f);
+        transition_.Draw(f, world_.transition);
     }
 
     void Stop() override {
@@ -378,6 +381,7 @@ private:
     std::unique_ptr<GameDrawer> drawer_;
     std::vector<std::unique_ptr<GameDrawer>> overlays_;
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
+    TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
     float movedFor_ = 0;  // 最後の Draw から Update がゲームを進めた秒数 (GameDrawFrame::dt)
     ScriptRunner scriptRunner_;

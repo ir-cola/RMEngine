@@ -429,5 +429,13 @@
   "スクロール": "Scroll view",
   "中身": "Content",
   "項目 {}": "Item {}",
-  "文字を打っている欄": "Field being typed into"
+  "文字を打っている欄": "Field being typed into",
+  "{} 番目の動作の演出を試し見": "Preview the transition of action {}",
+  "演出を試し見 (ゲームビュー)": "Preview the transition (game view)",
+  " (ゲームの既定)": " (game default)",
+  "シーンの切り替え": "Scene switch",
+  "演出を指定する": "Own transition",
+  "外すとゲームの設定の「シーンの切り替えの演出」(既定) で切り替えます": "When off, the switch uses \"Scene transition\" in the game settings (the default)",
+  "切り替えの演出": "Transition",
+  "このボタンで切り替えるときの演出。演出の間は UI のボタンを押せません": "The transition used by this button. UI buttons cannot be pressed during a transition"
 }

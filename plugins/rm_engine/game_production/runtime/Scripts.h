@@ -151,6 +151,11 @@ struct ScriptWorld {
     std::vector<std::string> sceneIds;
     int sceneIndex = -1;
     int sceneAsked = -1;
+    // シーンの切り替えの演出 (Transition.h)。頼み (AskScene) が始め、SwitchAskedScene が実時間で進めて真ん中 / 初めに
+    // 切り替える。描くのはホスト (TransitionDraw.h)。defaultTransition: 演出を指定しない頼みに使うもの (ホストのゲームの
+    // 設定。null: カット)。
+    TransitionRun transition;
+    const SceneTransition* defaultTransition = nullptr;
     // ゲームが終了を頼んだ (ゲーム UI のボタンの ゲームを終わる): ホストはこのフレームの後で終える
     // (書き出したゲームはウィンドウを閉じ、エディターの Play は ■ のように止まる)。
     bool quitAsked = false;
@@ -430,15 +435,23 @@ private:
 
 // --- シーンの切り替え (Game::LoadScene) ---------------------------------------------------------
 enum class SceneSwitch { None, Switched, Failed };
+// シーンを頼む 1 つの入口 (スクリプトの LoadScene・ReadWorld・UI のボタン)。index: world.sceneNames での位置。
+// how: その頼みの演出 (null: world.defaultTransition、それも null ならカット)。切り替えの途中 (SceneBusy) なら捨てて
+// false (コンソールに演出ごとに 1 回知らせる)。
+bool AskScene(ScriptWorld& world, int index, const SceneTransition* how);
+// シーンの切り替えを頼んだ後で、まだ終わっていない (頼みが残っているか、演出の途中): UI のボタンは押せない。
+bool SceneBusy(const ScriptWorld& world);
 // フレームの間に: 今終えたフレームでスクリプトが頼んだシーン。`load` がそれ (world.sceneNames での
 // 位置) を渡されたシーン (部品の型は設定済み) に読み込む。そのあと `playing` の始まった全スクリプトの
 // EndPlay を呼び、`playing` を新しいシーンにする。そのスクリプトは次の Frame で BeginPlay を受ける。
 // None: 何も頼まれていない。失敗 (*error に理由): `playing` はそのまま続く。
+// 演出があるときは world.unscaledDt (実時間) で進め、切り替える時 (幕: 真ん中、のぞく: 写した次のフレーム) まで None。
+// beforeSwitch: 切り替える直前 (読み込めた後、前のシーンの EndPlay の前。エディターは残すものを読む)。
 // rm::Save::ReadWorld が頼んだ世界 (world.worldAsked) は、読んだシーンに当ててから切り替える
 // (ApplyWorld。飛ばしたものはコンソールに)。world.sceneBase は読んだシーンの次の id になる。
 SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& runner, const ScriptModule& module,
                              std::span<const ScriptOrderEntry> order, const std::function<bool(size_t index, Scene& into, std::string* error)>& load,
-                             std::string* error);
+                             std::string* error, const std::function<void()>& beforeSwitch = {});
 
 // このスレッドで最後に受け止めた例外 (`code` はその Call… が返したもの) を言葉にする: 何が起きたかと、
 // スクリプトのソースの場所 (PDB があれば "Chaser.cpp(23) Chaser::Tick")。

@@ -36,6 +36,7 @@
 #include "core/asset/ImportSettings.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <cstdlib>
 #include <functional>
@@ -987,6 +988,16 @@ public:
             if (c.KeyPressed(ui::Key::P, true, true) && Running()) TogglePause(c);
         }
         scripts_.mouseInGame = [this] { return mouseInGame_; };
+        if (!Running() && preview_.Active()) {
+            // 切り替えの演出の試し見: 実時間で進め、切り替える時は切り替えたことにする (シーンは変えない)。
+            const double now = c.Time();
+            const float dt = previewTick_ < 0 ? 0.f : static_cast<float>(std::clamp(now - previewTick_, 0.0, 0.25));
+            previewTick_ = now;
+            if (StepTransition(preview_, dt)) TransitionSwitched(preview_);
+            if (!preview_.Active()) log::Info("切り替えの演出の試し見が終わりました");
+            c.RequestAnimation();
+            host_.Redraw();
+        }
         if (play_ == PlayState::Playing && playScene_) {
             // 前のフレームからの時間 (最大 4 分の 1 秒: 時間がかかったフレーム -
             // ウィンドウをドラッグした、ソフトを切り替えた - でゲームが飛ばないように。
@@ -1514,6 +1525,10 @@ private:
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();
+        world.defaultTransition = &settings_.transition;  // (演出を指定しないシーンの切り替え)
+        ResetTransition(world.transition);
+        ResetTransition(preview_);  // (試し見の途中: やめる)
+        transition_.Reset();
         NoteSceneLoaded(world, *playScene_);  // 世界のセーブ: これ以上の id は Play の中で作った物・口の印
         world.playerPad = kPadsInOrder;       // (パッド n = n P から)
         scripts_.StartInput();
@@ -1602,10 +1617,14 @@ private:
         std::string err;
         // Play 前のシーンの この値を残す: 切り替えで離れるときの値 (そのエンティティの id は、
         // 切り替えた後は別のシーンのものになる)。
+        // (演出があるときは、切り替える時まで待ってから: 切り替える直前に読む)
         std::vector<std::pair<Kept, json::Value>> leaving;
-        if (world.sceneAsked >= 0 && PlayingOwnScene()) leaving = ReadKept();
-        const SceneSwitch sw = SwitchAskedScene(*playScene_, world, scripts_.Runner(), scripts_.Module(), settings_.scriptOrder,
-                                                [this](size_t index, Scene& into, std::string* why) { return ReadPlayScene(index, into, why); }, &err);
+        const SceneSwitch sw = SwitchAskedScene(
+            *playScene_, world, scripts_.Runner(), scripts_.Module(), settings_.scriptOrder,
+            [this](size_t index, Scene& into, std::string* why) { return ReadPlayScene(index, into, why); }, &err,
+            [this, &leaving] {
+                if (PlayingOwnScene()) leaving = ReadKept();
+            });
         if (sw == SceneSwitch::Switched) {
             for (auto& kv : leaving) keptLeft_.push_back(std::move(kv));
             kept_.clear();
@@ -1663,6 +1682,8 @@ private:
         scripts_.World().playerActions.reset();
         scripts_.World().timeScale = 1;
         scripts_.World().ResetCursor();  // (■: 閉じ込めたカーソルを放す)
+        ResetTransition(scripts_.World().transition);  // (■: 演出の途中も全部捨てる。次の Play に持ち越さない)
+        transition_.Reset();
         lockedDelta_.reset();
         services_.Stop();    // すべての音が止まる (■: これ以後ゲームの音は何も聞こえない)
         playScene_.reset();  // (Play 中にビルドしたスクリプトは次のフレームで取り込む: Play 前のシーンに対して)
@@ -2000,6 +2021,11 @@ private:
             pointer_ = Vec2{(in.mouseX - game.x) / game.w * screen.x, (in.mouseY - game.y) / game.h * screen.y};
         }
         GameCursor(c, game, screen);
+        if (!Running() && preview_.Active() && preview_.switched && game.w >= 1 && game.h >= 1) {
+            // 試し見: 切り替えた後は「次のシーン」の代わりの面を見せる (シーンは変えない)。演出はその上に描く。
+            editor::w::DrawSurface(c, game, editor::w::Surface::Accent, 0);
+            Placeholder(c, game, Tr(L"次のシーン"), Tr(L"切り替えの演出の試し見です (シーンは切り替わりません)"));
+        }
         {
             RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
             DrawScreen(c, game, screen);
@@ -2074,7 +2100,7 @@ private:
                 if (s->create) screenDrawers_.push_back(s->create());
             }
         }
-        if (screenDrawers_.empty() || game.w < 1 || game.h < 1) return;
+        if (game.w < 1 || game.h < 1) return;
         ScreenDrawFrame f{Shown(), settings_, host_.Graphics(), c.P().DC(), game.x, game.y, game.w, game.h, screen,
                           [this](const AssetRef& ref) -> std::optional<std::string> {
                               const std::filesystem::path file = host_.AssetFile(ref);
@@ -2085,7 +2111,29 @@ private:
         f.paused = play_ == PlayState::Paused;
         c.P().PushClip(game);
         for (const auto& s : screenDrawers_) s->Draw(f);
+        // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
+        transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
         c.P().PopClip();
+        if (preview_.Active() || scripts_.World().transition.Active()) c.RequestAnimation();
+    }
+
+    // 切り替えの演出の試し見 (Play せずに、ゲームビューで演出だけ流す)。how: null = ゲームの設定の既定。
+    void PreviewTransition(const SceneTransition* how) {
+        if (Running()) {
+            log::Info("切り替えの演出の試し見は、Play していないときにできます (Play 中は本当に切り替えて見られます)");
+            return;
+        }
+        const SceneTransition use = Sanitized(how ? *how : settings_.transition);
+        if (!HasEffect(use)) {
+            log::Info("演出が「カット」か 0 秒なので、試し見するものがありません");
+            return;
+        }
+        transition_.Reset();
+        const uint32_t seed = static_cast<uint32_t>(platform::NowSeconds() * 1000.0) ^ (++previews_ * 0x9E3779B9u);
+        BeginTransition(preview_, use, seed);
+        previewTick_ = -1;
+        log::Info("切り替えの演出を試し見します: {} ({:.2f} 秒)。ゲームビューに出ます", TransitionName(use.kind), use.seconds);
+        host_.Redraw();
     }
 
     // --- インスペクター -----------------------------------------------------------------------------
@@ -2291,7 +2339,7 @@ private:
         editor::inspector::Block b{&reflect::TypeOf<GameSettings>(), &settings_, &unknowns_, {}, {}, {}};
         switch (tab) {
             case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
-            case 1: b.fields = {"tags", "layers"}; break;
+            case 1: b.fields = {"transition", "tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
             default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;
         }
@@ -2332,6 +2380,12 @@ private:
             const float h = p.TextHeight(note, 12, r.w - 28);
             p.Text({r.x + 14, y, r.w - 28, h}, note, ts);
             y += h + 10;
+            // 下の「シーンの切り替えの演出」(既定) を、Play せずにゲームビューで流す。
+            if (editor::w::Button(c, "preview_transition", {r.x + 14, y, 300, 26}, Tr(L"切り替えの演出を試し見 (ゲームビュー)"), editor::w::ButtonKind::Secondary,
+                                  !Running())) {
+                editor::PostToUi([this] { PreviewTransition(nullptr); });
+            }
+            y += 34;
         }
         if (tab == 0) y += DrawSpaceChoice(c, r, y);
         if (tab == 2) {
@@ -2879,6 +2933,7 @@ private:
                         ComponentFixHost fh;
                         fh.host = &host_;
                         fh.edit = [this](std::string label, std::function<void(Scene&)> change) { Edit(std::move(label), [&] { change(scene_); }); };
+                        fh.previewTransition = [this](const SceneTransition* how) { PreviewTransition(how); };
                         b.presets = info->fixes(fh, Shown(), id);
                         if (!b.presets.empty()) b.presetLabel = info->fixLabel ? info->fixLabel() : std::wstring();
                     }
@@ -4214,6 +4269,11 @@ private:
     TextInputAsk textAsk_;    // 前のフレームでサービスが言った: 入力欄に打っている
     bool gameTyping_ = false; // その間、このパネルがウィンドウのキーのフォーカスを持っている
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
+    // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
+    TransitionDrawer transition_;
+    TransitionRun preview_;
+    double previewTick_ = -1;  // (前に進めた時。-1: 始めたばかり)
+    uint32_t previews_ = 0;
     std::map<std::string, std::unique_ptr<SceneView>> viewPanels_;  // プラグインのパネル (ViewPanelInfo)、id ごと
     bool screensAsked_ = false;
     std::vector<AssetRef> playScenes_;  // Play が切り替えられるシーン (始まったときの PlayScenes)

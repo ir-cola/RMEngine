@@ -797,7 +797,7 @@ RM_TEST(GameUi_ButtonActions_WhatTheyDo) {
     std::vector<std::string> done;
     UiActionHost host;
     host.globals = &globals;
-    host.loadScene = [&](const AssetRef& r) {
+    host.loadScene = [&](const AssetRef& r, const game_production::SceneTransition*) {
         done.push_back("scene");
         return r == stage;
     };
