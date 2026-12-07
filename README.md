@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  C++20 ・ Direct3D 11 / Direct2D / DirectWrite ・ Windows 10 / 11 ・ Visual Studio 2022 ・ v0.0.2
+  C++20 ・ Direct3D 11 / Direct2D / DirectWrite ・ Windows 10 / 11 ・ Visual Studio 2022 ・ v0.0.101
 </p>
 
 ---
@@ -43,9 +43,13 @@ UI ライブラリ (ImGui など) やゲームエンジンは使わず、**ウ�
 | 分野 | 中身 |
 |---|---|
 | シーン | エンティティと部品 (ECS)・階層・Prefab・Play (シーンのコピーを動かす)・Undo |
-| 3D 描画 | Direct3D 11。PBR 風の光・カスケードの影・空 (パノラマ / 6 面)・glTF / OBJ / FBX の取り込み (座標系と単位を選べる)・左手系 (Y が上) |
-| 2D 描画 | Direct2D。スプライト (アトラス)・アニメーション |
-| 天候 | 雲・雨・雪・霧を 0〜100 で。**雨の染み・雪の積もり (高さのある層)・歩いた跡が残る**・風向きで屋根の下へ吹き込む |
+| 3D 描画 | Direct3D 11。PBR 風の光・カスケードの影・絵の仕上げ (トーンマップ・ブルーム・AO・MSAA / FXAA・被写界深度・動きのブレ)・空 (パノラマ / 6 面)・glTF / OBJ / FBX の取り込み (座標系と単位を選べる)・左手系 (Y が上) |
+| 2D 描画 | Direct2D。スプライト (アトラス)・コマ送りのアニメーション |
+| アニメーション | 3D は骨のアニメーション (GPU スキニング)。状態の切り替えは、線をつなぐ図ではなく**上から順に見るルールの一覧**で書く |
+| 地形 (3D) | 高さを筆で盛る・削る、層の塗り分け、草木、その上を歩ける (物理とナビ)。遠くを粗く描いて 1 辺 8192 マスまで |
+| タイルマップ (2D) | タイルセット・層・オートタイル・動くタイル・当たり。アイソメと六角のマス目も |
+| ナビゲーション | 3D はナビメッシュを焼いて道を探す (Recast / Detour)。2D はマス目の A* (自作) |
+| 天候・気候 | 雲・雨・雪・霧を 0〜100 で。**雨の染み・雪の積もり (高さのある層)・歩いた跡が残る**・風向きで屋根の下へ吹き込む |
 | パーティクル | **GPU (Compute Shader)** で動かす。モジュールの HLSL を 1 本のシェーダーに組み立てる |
 | 物理 | Jolt Physics (剛体・当たり判定・キャラクター) |
 | 音 | XAudio2 / X3DAudio。WAV・OGG・MP3 などを読み、長い音は流して再生 |
@@ -54,7 +58,7 @@ UI ライブラリ (ImGui など) やゲームエンジンは使わず、**ウ�
 | 書き出し | エディターを含まないゲームの exe を作る。アセットは AES-256 (Windows CNG) で暗号化した `.rmpak` に |
 
 ### 5. 品質の守り方
-- **496 個のテスト (13,000 以上の確かめ)** を、ビルドのたびに全部走らせる (純粋な計算は I/O と描画から離してテストする)
+- **973 個のテスト (80,000 以上の確かめ)** を、ビルドのたびに全部走らせる (純粋な計算は I/O と描画から離してテストする)
 - 警告レベル `/W4` で**警告 0** を保つ
 - 層の柵・画面の文字の翻訳漏れも、スクリプトがビルドのたびに止める
 - 前に作ったエンジンの失敗から決めた **10 条の「憲法」** ([CLAUDE.md](CLAUDE.md)) を守って作っている
@@ -66,7 +70,7 @@ UI ライブラリ (ImGui など) やゲームエンジンは使わず、**ウ�
 | 言語 | C++20 (`/W4`・`/utf-8`) |
 | 描画 | Direct3D 11 (HLSL・Compute Shader)・Direct2D・DirectWrite |
 | OS | Win32 API・WIC・Media Foundation・XAudio2・CNG (暗号・SHA-256) |
-| 外部ライブラリ | Jolt Physics (物理。MIT)・stb_vorbis (OGG) |
+| 外部ライブラリ | Jolt Physics (物理。MIT)・Recast Navigation (ナビメッシュ。zlib)・stb_vorbis (OGG) |
 | ビルド | Visual Studio 2022 / MSBuild・PowerShell のスクリプト・自作のコード生成 `rmgen` |
 
 ## 作り (層)
@@ -83,7 +87,8 @@ plugins/rm_engine/
   game_production   ゲーム制作 (シーン・部品・Play・スクリプト・Prefab)
   space3d / space2d 3D / 2D の空間と描画
   game_x_3d / game_x_2d / game_x_audio / game_x_particles   つなぎのプラグイン
-  physics / audio / particles / weather / game_ui           機能のプラグイン
+  physics / audio / particles / weather / climate / game_ui   機能のプラグイン
+  animation / animation3d / navigation / terrain / tilemap   機能のプラグイン
   theme_*           テーマパック
 tests/        テスト (RMTests.exe)
 tools/        ビルド・層の検査・翻訳の検査・rmgen
@@ -104,7 +109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Config Rele
 ## これから
 
 - **プラグインの配布**: エンジン本体だけを配り、プラグインはダウンロードして入れる形に ([設計](docs/PLUGIN_DISTRIBUTION.md))。DLL の境目は Godot の GDExtension と同じ「C の境目 + C++ の包み」
-- アニメーション (状態のグラフ)・UI エディター
+- UI エディター (ギズモで置く・キャンバスの切り替え・動き。[設計](docs/UI_EDITOR.md))
 - イラスト・作曲・3D モデルのソフト
 
 ## ドキュメント

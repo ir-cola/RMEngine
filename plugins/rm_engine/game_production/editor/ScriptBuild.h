@@ -72,6 +72,11 @@ std::filesystem::path ScriptSolution(const std::filesystem::path& project);
 std::filesystem::path ScriptDllFolder(const std::filesystem::path& project, bool debug);
 // スクリプトファイル (Assets/Scripts の下の .h / .cpp) が最後に書かれた一番新しい時刻。1 つもなければ 0。
 long long ScriptSourcesTime(const std::filesystem::path& project);
+// Assets/Scripts の下のヘッダー (.h / .hpp / .inl) の、場所と中身から作る指紋 (16 桁の 16 進)。
+// 1 文字でも変わる・足す・消す・名前を変えると変わる。.cpp は入らない。ヘッダーが無ければ空。
+std::string ScriptHeadersFingerprint(const std::filesystem::path& project);
+// `path` が `folder` の中 (`folder` そのものも) にあるか。大文字小文字と / \ の違いは見ない (純粋: テストする)。
+bool IsInsideFolder(const std::filesystem::path& path, const std::filesystem::path& folder);
 
 // Library/Scripts/Scripts.vcxproj、Scripts.sln、Globals/RmGlobals.h を書く (中身が変わるときだけ)。
 // 書けないときは、理由つきで false。

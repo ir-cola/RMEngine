@@ -58,6 +58,32 @@ RM_TEST(ScriptBuild_ProjectText_AndErrorLines) {
     CHECK(lines.size() == 1 && lines[0] == "Mover.cpp(3,5): error C2065: 'x': undeclared identifier");
 }
 
+RM_TEST(ScriptBuild_HeaderFingerprint_AndInsideFolder) {
+    // 一時フォルダーの中のプロジェクトでヘッダーを変えたら全部作り直す (MSBuild がヘッダーを記録しない) ための 2 つ。
+    CHECK(IsInsideFolder(L"C:/Users/A/AppData/Local/Temp/p", L"c:\\users\\a\\appdata\\local\\temp\\"));
+    CHECK(IsInsideFolder(L"C:/Temp", L"C:/Temp"));
+    CHECK(!IsInsideFolder(L"C:/Temp2/p", L"C:/Temp"));  // (名前の頭が同じだけの別のフォルダ)
+    CHECK(!IsInsideFolder(L"C:/Games/p", L"C:/Temp"));
+    const fs::path project = fs::temp_directory_path() / (L"rm_fingerprint_test_" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    fs::remove_all(project, ec);
+    fs::create_directories(ScriptsFolder(project) / L"Sub", ec);
+    CHECK(ScriptHeadersFingerprint(project).empty());
+    auto write = [&](const wchar_t* name, const char* text) { std::ofstream(ScriptsFolder(project) / name, std::ios::binary) << text; };
+    write(L"A.h", "struct A { void Tick(); };");
+    write(L"A.cpp", "void A::Tick() {}");
+    const std::string first = ScriptHeadersFingerprint(project);
+    CHECK(first.size() == 16);
+    write(L"A.cpp", "void A::Tick() { int x = 0; (void)x; }");
+    CHECK(ScriptHeadersFingerprint(project) == first);  // (.cpp は MSBuild が見ている)
+    write(L"A.h", "struct A { void Tick(); void OnEvent(); };");
+    const std::string second = ScriptHeadersFingerprint(project);
+    CHECK(second != first);
+    write(L"Sub/B.hpp", "");
+    CHECK(ScriptHeadersFingerprint(project) != second);  // (空のヘッダーを足しても)
+    fs::remove_all(project, ec);
+}
+
 RM_TEST(ScriptBuild_RealMSBuild_TheSampleRuns) {
     if (FindMSBuild().empty()) {
         std::printf("    (Visual Studio 2022 が無いので、本物のビルドは飛ばしました)\n");
@@ -340,6 +366,48 @@ void Waiter::OnEvent(rm::Entity, const rm::Event& e) {
         a.join();
         b.join();
         CHECK(first.ok && second.ok && first.dll != second.dll);
+    }
+    {
+        // ヘッダーにだけ OnEvent を足して、変わった物だけのビルド: 登録 (rm_scripts.cpp) も作り直して、
+        // OnEvent が届く。このプロジェクトは一時フォルダーの中 (MSBuild がヘッダーを記録しない所:
+        // 前はここで OnEvent が登録されず、エディターの Play で届かなかった。2026-12-07)。
+        {
+            std::ofstream h(ScriptsFolder(project) / L"Scorer.h", std::ios::binary);
+            h << "#pragma once\n#include \"RM.h\"\nRM_SCRIPT()\nstruct Scorer {\n    RM_PROPERTY() int n = 0;\n    void Tick(rm::Entity self, float dt);\n"
+                 "    void OnEvent(rm::Entity self, const rm::Event& e) { if (e.Is(\"Up\")) n += static_cast<int>(e.number); }\n};\n";
+        }
+        const ScriptBuildResult changed = BuildScripts(req);
+        for (const std::string& e : changed.errors) std::printf("    %s\n", e.c_str());
+        CHECK(changed.ok);
+        if (changed.ok) {
+            ScriptWorld world;
+            world.globals.Reset(req.globals);
+            world.saveFolder = ProjectSaveFolder(project);
+            const RmApi api = MakeScriptApi(world);
+            ScriptModule module;
+            std::string why;
+            CHECK(module.Load(changed.dll, api, &why));
+            const ScriptType* scorer = module.Find("Scorer");
+            CHECK(scorer && scorer->script->onEvent != nullptr);
+            if (scorer && scorer->script->onEvent) {
+                Scene scene;
+                scene.SetComponentTypes({&scorer->desc}, {&scorer->desc});
+                const int e = scene.Create("Game");
+                scene.AddComponent(e, scorer->desc);
+                ScriptRunner runner;
+                runner.Frame(scene, world, module, {}, 0.1f);
+                QueuedEvent q;
+                q.name = "Up";
+                q.number = 4;
+                q.scope = 1;
+                q.target = e;
+                world.events.push_back(q);
+                runner.Frame(scene, world, module, {}, 0.1f);
+                const json::Value data = reflect::Save(scorer->desc, scene.Find(e)->FindComponent("Scorer")->value.Get());
+                CHECK(data.Get("n").AsInt() == 4);
+                runner.Stop(scene, world, module, {});
+            }
+        }
     }
     fs::remove_all(project, ec);
 }

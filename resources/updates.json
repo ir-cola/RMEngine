@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.102",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "スクリプト: Windows の一時フォルダーの中のプロジェクトで、ヘッダーにだけ足した OnEvent・EndPlay などがエディターの Play で呼ばれなかったのを直しました (ヘッダーが変わったら全部作り直します)",
+          "en": "Scripts: in projects inside the Windows temp folder, OnEvent, EndPlay and other hooks added only in a header were not called in editor Play. Fixed (everything is rebuilt when a header changes)"
+        }
+      ]
+    },
+    {
       "version": "0.0.101",
       "date": "2026-12-05",
       "items": [
