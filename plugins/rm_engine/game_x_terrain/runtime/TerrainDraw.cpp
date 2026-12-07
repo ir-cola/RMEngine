@@ -31,7 +31,7 @@ namespace rm::game_x_terrain {
 
 namespace {
 
-constexpr double kBuildBudgetMs = 2.0;  // エディター: 1 フレームに区画のメッシュを作る時間 (残りは次のフレーム)
+constexpr double kBuildBudgetMs = 2.0;  // 1 フレームに作る時間 (区画のメッシュはエディターだけ。草木と遠い木の絵はゲームも。残りは次のフレーム)
 constexpr double kKindLookSeconds = 0.5;  // エディター: 草木の種類 (.rmfoliage) の中身を見直す間
 constexpr double kModelWaitSeconds = 10.0;  // エディター: モデルが読めるのを待って描き直しを頼む間
 constexpr double kImpostorRetakeSeconds = 2.0;  // 遠い木の絵を撮り直す間 (形や材質の絵が変わったとき。読み込み中に何度も撮らない)
@@ -194,7 +194,7 @@ private:
             of = (of ^ std::bit_cast<uint32_t>(m.color.r) ^ (static_cast<uint64_t>(std::bit_cast<uint32_t>(m.color.g)) << 32)) * 1099511628211ull;
         }
         if (of == k.impostorOf || f.now - k.impostorAt < kImpostorRetakeSeconds) return k.impostor != nullptr;
-        if (f.assetsChange && OverBudget()) {  // (エディター: 次のフレームで)
+        if (OverBudget()) {  // (次のフレームで。ゲームも: 起動の 1 フレームで全部作ると、窓が「応答なし」になった)
             pending_ = true;
             return k.impostor != nullptr;
         }
@@ -346,7 +346,6 @@ private:
         RM_PROFILE("地形の草木", profile::Category::Draw);
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
-        const bool budget = f.assetsChange;
         const terrain::GrassSway sway = terrain::SwayOf(game_x_3d::WindOf(f.registry, f.scene), tr.grassSway);
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
@@ -381,7 +380,9 @@ private:
                 p.usedAt = f.now;
                 const uint64_t key = terrain::ChunkMeshKey(t, cx, cz) ^ (k->hash * 0x9E3779B97F4A7C15ull) ^ std::bit_cast<uint32_t>(amount);
                 if (!p.built || p.key != key) {
-                    if (budget && OverBudget()) {
+                    // (ゲームも時間で区切る: 起動の 1 フレームで全部の区画に生やすと 10 秒を超え、窓が「応答なし」になった。
+                    // 生えるのが数フレーム遅れるだけ。2026-12-07)
+                    if (OverBudget()) {
                         pending_ = true;
                         if (!p.built) continue;  // (前の場所のまま描く)
                     } else {

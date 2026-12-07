@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.104",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "書き出したゲーム: 窓を出してすぐ黒く塗ります (最初のフレームが重くても白い窓のままにしません)。大きな地形の草木と遠い木の絵は、起動の 1 フレームで全部作らず数フレームに分けます",
+          "en": "Exported games: the window is painted black right after it opens (it no longer stays white while the first frame is heavy). Grass, plants and far-tree pictures on large terrains are now built over a few frames instead of all in the first one"
+        }
+      ]
+    },
+    {
       "version": "0.0.103",
       "date": "2026-12-07",
       "items": [
