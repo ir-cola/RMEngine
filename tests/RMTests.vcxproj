@@ -95,6 +95,7 @@
     <ClCompile Include="TestPhysics.cpp" />
     <ClCompile Include="TestJoints.cpp" />
     <ClCompile Include="TestMixer.cpp" />
+    <ClCompile Include="TestAudioEffects.cpp" />
     <ClCompile Include="TestOneWay.cpp" />
     <ClCompile Include="TestPrefab.cpp" />
     <ClCompile Include="TestSceneRecord.cpp" />
@@ -221,6 +222,11 @@
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\AudioEngine.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Mixer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Effect.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Biquad.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Filters.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Reverb.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Delay.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Dynamics.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\Describer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Systems.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Prefab.cpp" />
