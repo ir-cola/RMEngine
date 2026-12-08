@@ -29,6 +29,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart2());  // (ミキサー)
     registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart3());  // (スナップショット)
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart4());  // (立体音響)
 }
 
 }  // namespace rm::game_x_audio

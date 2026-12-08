@@ -51,7 +51,7 @@ bool NeedsRestart(const AudioSource& was, const AudioSource& now) {
 // 距離の設定 (DistanceParams が埋める欄) が同じか。
 bool SameDistance(const audio::PlayParams& a, const audio::PlayParams& b) {
     if (a.spatial != b.spatial || a.minDistance != b.minDistance || a.maxDistance != b.maxDistance || a.rolloff != b.rolloff ||
-        a.airAbsorption != b.airAbsorption || a.doppler != b.doppler || a.curve.size() != b.curve.size()) {
+        a.airAbsorption != b.airAbsorption || a.doppler != b.doppler || a.hrtf != b.hrtf || a.curve.size() != b.curve.size()) {
         return false;
     }
     for (size_t i = 0; i < a.curve.size(); ++i) {
@@ -121,7 +121,16 @@ audio::PlayParams DistanceParams(const AudioSource& c) {
     p.curve = c.curve;
     p.airAbsorption = c.airAbsorption;
     p.doppler = c.doppler ? c.dopplerScale : 0.f;
+    p.hrtf = c.spatial && c.hrtf;
     return p;
+}
+
+audio::HrtfMode HrtfModeOf(gp::HrtfSetting setting) {
+    switch (setting) {
+        case gp::HrtfSetting::On: return audio::HrtfMode::On;
+        case gp::HrtfSetting::Off: return audio::HrtfMode::Off;
+        default: return audio::HrtfMode::Auto;
+    }
 }
 
 // (音を出す装置はエンジンのスレッドが開く。無かったときの知らせは、エンジンの知らせとして Frame で届く)
@@ -141,6 +150,8 @@ AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std:
     WatchMixer(true);
     engine_->SetMixer(applied_);
     mixerDirty_ = false;
+    // 立体音響 (ゲームの設定の「立体音響」)。
+    ApplyHrtf(true);
 }
 
 const audio::EffectKind* AudioService::EffectKindOf(std::string_view id) const { return FindEffectKind(host_.registry, id); }
@@ -264,6 +275,28 @@ void AudioService::FindZones(gp::Scene& scene, const Vec3* ear) {
     std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.priority != b.priority ? a.priority < b.priority : a.entity < b.entity; });
     zones_.clear();
     for (Hit& h : hits) zones_.push_back(std::move(h.layer));
+}
+
+// --- 立体音響 ----------------------------------------------------------------------------------
+void AudioService::SetHrtf(audio::HrtfMode mode) {
+    scriptHrtf_ = mode;
+    ApplyHrtf(false);
+}
+
+audio::HrtfMode AudioService::HrtfSetting() const {
+    if (scriptHrtf_) return *scriptHrtf_;
+    return host_.settings ? HrtfModeOf(host_.settings->spatialSound.use) : audio::HrtfMode::Auto;
+}
+
+bool AudioService::HrtfActive() const { return engine_->Hrtf().active; }
+
+void AudioService::ApplyHrtf(bool force) {
+    const audio::HrtfMode mode = HrtfSetting();
+    const int voices = host_.settings ? host_.settings->spatialSound.voices : gp::SpatialSoundSettings{}.voices;
+    if (!force && mode == sentHrtf_ && voices == sentHrtfVoices_) return;
+    engine_->SetHrtf(mode, voices);
+    sentHrtf_ = mode;
+    sentHrtfVoices_ = voices;
 }
 
 // --- ミキサー ----------------------------------------------------------------------------------
@@ -454,6 +487,8 @@ void AudioService::Frame(const gp::PlayFrame& f) {
     const float dt = std::isfinite(f.dt) ? std::max(0.f, f.dt) : 0.f;  // (実際の秒数: 時間の倍率を掛けない)
     // 音量: ゲーム設定のもの (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
     engine_->SetVolumes(Volume(BusVolume::Master), Volume(BusVolume::Music), Volume(BusVolume::Effects));
+    // 立体音響: ゲームの設定 (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
+    ApplyHrtf(false);
     // ミキサー: ゲームの設定で別のファイルにした・ファイルを保存した・エディターのパネルやスクリプトが変えた。
     WatchMixer(false);
     // 聞く人: ゲームのカメラ。
@@ -601,6 +636,7 @@ AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s,
         p.position = at.position;
     } else {
         p.spatial = false;  // (場所が分からない: どこでも同じに)
+        p.hrtf = false;
     }
     if (c.bus == AudioBus::Music) {
         s.voice = StartMusic(c.sound, p, c.fade, &c);
@@ -704,6 +740,7 @@ AudioService::VoiceId AudioService::PlayOnce(const AssetRef& ref, float volume, 
     if (position) {
         p.spatial = true;
         p.position = *position;
+        p.hrtf = true;  // (立体音響の候補: 音源の「立体音響」の既定と同じ)
     }
     return engine_->Play(*sound, p);
 }
@@ -911,6 +948,24 @@ float SnapshotWeightV(void* ctx, const char* name) {
 
 constexpr RmAudioApi3 kTable3{kTable2, &SetSnapshotV, &BlendSnapshotV, &SnapshotWeightV};
 
+// 版 4: 立体音響。mode: 0 = 自動、1 = いつも、2 = 使わない (audio::HrtfMode と同じ並び)。
+int SetHrtfV(void* ctx, int mode) {
+    AudioService* s = ServiceOf(ctx);
+    if (!s || mode < 0 || mode > 2) return 0;
+    s->SetHrtf(static_cast<audio::HrtfMode>(mode));
+    return 1;
+}
+int HrtfSettingV(void* ctx) {
+    AudioService* s = ServiceOf(ctx);
+    return static_cast<int>(s ? s->HrtfSetting() : audio::HrtfMode::Auto);
+}
+int HrtfActiveV(void* ctx) {
+    AudioService* s = ServiceOf(ctx);
+    return s && s->HrtfActive() ? 1 : 0;
+}
+
+constexpr RmAudioApi4 kTable4{kTable3, &SetHrtfV, &HrtfSettingV, &HrtfActiveV};
+
 }  // namespace
 
 const gp::ScriptApiPart& ScriptAudioPart() {
@@ -925,6 +980,11 @@ const gp::ScriptApiPart& ScriptAudioPart2() {
 
 const gp::ScriptApiPart& ScriptAudioPart3() {
     static const gp::ScriptApiPart part{RM_PART_AUDIO, RM_PART_AUDIO_VERSION3, &kTable3};
+    return part;
+}
+
+const gp::ScriptApiPart& ScriptAudioPart4() {
+    static const gp::ScriptApiPart part{RM_PART_AUDIO, RM_PART_AUDIO_VERSION4, &kTable4};
     return part;
 }
 
