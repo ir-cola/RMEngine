@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.117",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "物理: コライダーとコライダー (2D) に「片側からだけ当たる」と「受け止める側」を足しました。すり抜け床・一方通行の壁を、どの向きにも (物と一緒に回る)。動く台にも使えます",
+          "en": "Physics: Collider and Collider (2D) gained 'One-way' and 'Solid side'. Make jump-through floors and one-way walls facing any direction (they turn with the object), including moving platforms"
+        },
+        {
+          "ja": "タイルマップ: 「上からだけ乗れる」タイルを上下反転・回転して置くと、受け止める側も一緒に回るようにしました",
+          "en": "Tilemap: flipping or rotating a one-way tile now turns its solid side with it"
+        },
+        {
+          "ja": "物理: スクリプトの rm::Physics::DropThrough(e) で、乗っているすり抜け床から下に降りられるようにしました (0.3 秒の間すり抜ける)",
+          "en": "Physics: scripts can call rm::Physics::DropThrough(e) to drop down through a one-way floor (passes through for 0.3 s)"
+        },
+        {
+          "ja": "物理: シーンビューの当たりの線で、すり抜けの形に受け止める側の矢印を出すようにしました",
+          "en": "Physics: the scene view's collider lines show an arrow on one-way shapes pointing to the solid side"
+        }
+      ]
+    },
+    {
       "version": "0.0.116",
       "date": "2026-12-08",
       "items": [
