@@ -67,6 +67,9 @@ struct Collider {
     RM_PROPERTY(Edit, Label="高さ", Tooltip="カプセル: 端から端まで (Y の向き。半径の 2 倍より短いと球)。円柱: 上の面から下の面まで。円錐: 底から先まで", Min=0.001, Max=100000) float height = 2.f;
     RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの中心から形の中心まで (エンティティの向きで)") Vec3 offset{0, 0, 0};
     RM_PROPERTY(Edit, Label="トリガー", Tooltip="ぶつからずに通り抜け、出入りをスクリプトに知らせます (OnTriggerEnter / OnTriggerExit)") bool trigger = false;
+    // 2026-12-08 (docs/ONE_WAY.md)。
+    RM_PROPERTY(Edit, Label="片側からだけ当たる", Tooltip="片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません") bool oneWay = false;
+    RM_PROPERTY(Edit, Label="受け止める側", Tooltip="受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1, 0): 上から乗れる床", ShowIf="oneWay") Vec3 oneWayUp{0, 1, 0};
 };
 
 RM_ENUM(Label="形 (2D)")
@@ -84,6 +87,9 @@ struct Collider2D {
     RM_PROPERTY(Edit, Label="高さ", Tooltip="カプセルの端から端まで (Y の向き)", Min=0.001, Max=100000) float height = 2.f;
     RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの中心から形の中心まで (エンティティの向きで)") Vec2 offset{0, 0};
     RM_PROPERTY(Edit, Label="トリガー", Tooltip="ぶつからずに通り抜け、出入りをスクリプトに知らせます (OnTriggerEnter / OnTriggerExit)") bool trigger = false;
+    // 2026-12-08 (docs/ONE_WAY.md)。
+    RM_PROPERTY(Edit, Label="片側からだけ当たる", Tooltip="片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません") bool oneWay = false;
+    RM_PROPERTY(Edit, Label="受け止める側", Tooltip="受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1): 上から乗れる床", ShowIf="oneWay") Vec2 oneWayUp{0, 1};
 };
 
 RM_STRUCT(Label="キャラクター")

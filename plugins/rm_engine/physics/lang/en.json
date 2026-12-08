@@ -133,5 +133,10 @@
   "「{}」は剛体を持たないので、鎖のその端は世界に留めます": "“{}” has no Rigidbody, so that end of the chain is pinned to the world",
   "鎖": "Chains",
   "輪": "Link",
-  "見た目": "Visual"
+  "見た目": "Visual",
+  "片側からだけ当たる": "One-way",
+  "片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません": "Only stops things coming from one side; from other directions they pass through (jump-through floors, one-way walls). Has no effect on triggers",
+  "受け止める側": "Solid side",
+  "受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1, 0): 上から乗れる床": "The side that stops things (as seen from this object; it turns with the object; any length). Up (0, 1, 0): a floor you can land on from above",
+  "受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1): 上から乗れる床": "The side that stops things (as seen from this object; it turns with the object; any length). Up (0, 1): a floor you can land on from above"
 }
