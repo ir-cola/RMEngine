@@ -17,6 +17,7 @@
 // 自分で滑らかにする (目安 20 ms)。
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -81,5 +82,10 @@ inline constexpr char kAudioEffectPoint[] = "rm_engine.audio.effect";
 std::span<const EffectKind> BuiltinEffects();
 // id の種類 (組み込みから。無い: null)。プラグインの種類はそれを差し出した RuntimeRegistry から探す (AudioEngine が持つ)。
 const EffectKind* FindBuiltinEffect(std::string_view id);
+
+// 効果の種類を id から探す (組み込み + プラグインが差し出したもの。無い: null)。
+using EffectLookup = std::function<const EffectKind*(std::string_view id)>;
+// 種類 `kind` の欄 `name` の初期値 (EffectParam::initial。無い種類・欄: 0)。
+float EffectInitial(const EffectKind* kind, std::string_view name);
 
 }  // namespace rm::audio

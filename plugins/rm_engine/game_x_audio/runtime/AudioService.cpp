@@ -86,6 +86,14 @@ AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std:
 
 const audio::EffectKind* AudioService::EffectKindOf(std::string_view id) const { return FindEffectKind(host_.registry, id); }
 
+// --- スナップショット (土台: 段階 ② の担当が中身を書く) ------------------------------------------------
+bool AudioService::SetSnapshot(std::string_view, float) { return false; }
+bool AudioService::BlendSnapshot(std::string_view, float, float) { return false; }
+float AudioService::SnapshotWeight(std::string_view) const { return 0.f; }
+std::string AudioService::CurrentSnapshot() const { return {}; }
+std::vector<audio::SnapshotLayer> AudioService::SnapshotLayers() const { return {}; }
+void AudioService::PreviewSnapshot(std::string_view) {}
+
 // --- ミキサー ----------------------------------------------------------------------------------
 void AudioService::WatchMixer(bool force) {
     const AssetRef ref = host_.settings ? host_.settings->mixer : AssetRef{};

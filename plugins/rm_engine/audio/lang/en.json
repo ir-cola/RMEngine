@@ -99,5 +99,21 @@
   "鍵のバスが鳴っている間に下げる大きさ": "How much to lower while the key bus is playing",
   "鍵のバスがこれより大きいと下げます": "Lowers when the key bus is louder than this",
   "鍵のバスが鳴ってから下げきるまでの速さ": "How fast it lowers fully after the key bus starts",
-  "鍵のバスが止んでから元の大きさに戻るまでの速さ": "How fast it returns to normal after the key bus stops"
+  "鍵のバスが止んでから元の大きさに戻るまでの速さ": "How fast it returns to normal after the key bus stops",
+  "覚える値": "Stored value",
+  "音量": "Volume",
+  "効果の使う": "Effect on/off",
+  "スナップショットの値": "Snapshot value",
+  "スナップショット": "Snapshot",
+  "切り替えの秒数": "Switch time (s)",
+  "スクリプトで秒数を決めずに切り替えたときのフェード": "The fade used when a script switches to it without giving a time",
+  "小さくなり方": "Rolloff",
+  "現実 (近いほど急に)": "Realistic (steeper when near)",
+  "直線": "Linear",
+  "対数": "Logarithmic",
+  "なし (左右だけ)": "None (panning only)",
+  "自分で描く": "Custom",
+  "曲線の点": "Curve point",
+  "距離 (割合)": "Distance (fraction)",
+  "音の大きさ": "Volume"
 }

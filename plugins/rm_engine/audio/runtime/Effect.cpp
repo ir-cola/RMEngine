@@ -41,4 +41,12 @@ const EffectKind* FindBuiltinEffect(std::string_view id) {
     return nullptr;
 }
 
+float EffectInitial(const EffectKind* kind, std::string_view name) {
+    if (!kind) return 0.f;
+    for (const EffectParam& p : kind->params) {
+        if (p.name == name) return p.initial;
+    }
+    return 0.f;
+}
+
 }  // namespace rm::audio

@@ -755,6 +755,25 @@ bool AudioEngine::IsPlaying(VoiceId id) const {
     return it != impl_->voices.end() && !it->second->stopAsked && it->second->state != State::Done;
 }
 
+// (土台: 段階 ② の担当が中身を書く。今は値を覚えるだけ)
+void AudioEngine::SetDistanceModel(VoiceId id, const PlayParams& params) {
+    std::lock_guard lock(impl_->m);
+    if (const auto it = impl_->voices.find(id); it != impl_->voices.end()) {
+        PlayParams& p = it->second->p;
+        p.spatial = params.spatial;
+        p.minDistance = params.minDistance;
+        p.maxDistance = params.maxDistance;
+        p.rolloff = params.rolloff;
+        p.curve = params.curve;
+        p.airAbsorption = params.airAbsorption;
+        p.doppler = params.doppler;
+    }
+}
+
+void AudioEngine::SetOcclusion(VoiceId, Muffle) {}
+
+AudioEngine::SpatialFacts AudioEngine::SpatialOf(VoiceId) const { return {}; }
+
 void AudioEngine::SetListener(Vec3 position, Vec3 forward, Vec3 up) {
     std::lock_guard lock(impl_->m);
     impl_->listenerPos = position;

@@ -27,9 +27,6 @@
 
 namespace rm::audio {
 
-// 効果の種類を id から探す (組み込み + プラグインが差し出したもの。無い: null)。
-using EffectLookup = std::function<const EffectKind*(std::string_view id)>;
-
 // 1 つのバスのメーター (倍率。1 = 0 dBFS)。ピークは聞こえた最大から少しずつ下がる (約 0.3 秒)、RMS は約 0.3 秒の平均。
 struct BusMeter {
     std::string id;

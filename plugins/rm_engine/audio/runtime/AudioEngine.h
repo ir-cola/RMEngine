@@ -36,6 +36,7 @@
 #include "rm_engine/audio/runtime/Decoder.h"
 #include "rm_engine/audio/runtime/MixGraph.h"
 #include "rm_engine/audio/runtime/Mixer.h"
+#include "rm_engine/audio/runtime/Spatial.h"
 
 #include <cstdint>
 #include <memory>
@@ -73,6 +74,11 @@ struct PlayParams {
     bool spatial = false;  // `position` から聞こえる (3D / 2D 距離で減衰)
     Vec3 position{0, 0, 0};
     float minDistance = 1, maxDistance = 30;
+    // 段階 ② (Spatial.h): 小さくなり方・自分で描く曲線・空気のこもり (0..1)・ドップラー (強さ 0: なし)。spatial のときだけ。
+    Rolloff rolloff = Rolloff::Inverse;
+    std::vector<CurvePoint> curve;
+    float airAbsorption = 0;
+    float doppler = 0;
     double fadeIn = 0;   // 秒
     bool paused = false;  // 一時停止にして作る (ゲームが一時停止中の AudioSource)
 };
@@ -96,6 +102,22 @@ public:
     void SetPitch(VoiceId id, float pitch);
     void SetPosition(VoiceId id, Vec3 position);
     bool IsPlaying(VoiceId id) const;  // まだある (読み込み中、鳴っている、一時停止中、フェードアウト中)
+
+    // --- 空間 (段階 ②。docs/AUDIO_MIXER.md 8 章) ---
+    // 距離の設定 (`params` の spatial・minDistance・maxDistance・rolloff・curve・airAbsorption・doppler だけ使う) を、鳴らし
+    // 直さずに変える。
+    void SetDistanceModel(VoiceId id, const PlayParams& params);
+    // 壁 (オクルージョン / オブストラクション): 音量に掛ける倍率と、こもりの周波数 (Hz。kOpenHz 以上: こもらない)。
+    // 呼ぶ側 (AudioService) が光線から作って滑らかにした値。始めは {1, kOpenHz}。
+    void SetOcclusion(VoiceId id, Muffle muffle);
+    // 声の今の空間の値 (テスト・デバッグ): 距離の大きさ・こもり (空気と壁の小さい方)・ドップラーの倍率。無い声: 既定のまま。
+    struct SpatialFacts {
+        float distanceGain = 1;
+        float cutoffHz = kOpenHz;
+        float doppler = 1;
+        Muffle wall;
+    };
+    SpatialFacts SpatialOf(VoiceId id) const;
 
     // 聞く人 (ゲームのカメラ)。3D 空間と同じ右手系、Y が上 (2D のゲーム: z = 0)。
     void SetListener(Vec3 position, Vec3 forward, Vec3 up);

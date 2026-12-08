@@ -21,6 +21,7 @@
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
+#include "rm_engine/audio_x_physics/runtime/Id.h"
 #include "rm_engine/easy_controls/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
 #include "rm_engine/tween/runtime/Id.h"
@@ -115,6 +116,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_x_animation_tab::kPluginId, &game_x_animation_tab::RegisterEditor},  // アニメーション タブ (3D・2D が答える)
         {game_x_animation::kPluginId, &game_x_animation::RegisterEditor},
         {animation_x_physics::kPluginId, nullptr},  // ルートモーションを物理のキャラクターの速さに (ランタイムだけ)
+        {audio_x_physics::kPluginId, nullptr},      // 音の「壁でこもる」に物理の光線で答える (ランタイムだけ)
         {space2d::kPluginId, nullptr},
         {game_x_2d::kPluginId, &game_x_2d::RegisterEditor},
         {game_x_animation2d::kPluginId, &game_x_animation2d::RegisterEditor},

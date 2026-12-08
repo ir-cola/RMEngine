@@ -38,6 +38,8 @@
 #include "rm_engine/particles_x_physics/runtime/Register.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
 #include "rm_engine/animation_x_physics/runtime/Register.h"
+#include "rm_engine/audio_x_physics/runtime/Id.h"
+#include "rm_engine/audio_x_physics/runtime/Register.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Register.h"
 #include "rm_engine/tween/runtime/Id.h"
@@ -95,6 +97,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},
         {animation_x_physics::kPluginId, &animation_x_physics::RegisterRuntime},
+        {audio_x_physics::kPluginId, &audio_x_physics::RegisterRuntime},
         {weather::kPluginId, &weather::RegisterRuntime},
         {weather_x_physics::kPluginId, &weather_x_physics::RegisterRuntime},
         {climate::kPluginId, &climate::RegisterRuntime},

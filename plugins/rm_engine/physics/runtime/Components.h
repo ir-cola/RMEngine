@@ -70,6 +70,8 @@ struct Collider {
     // 2026-12-08 (docs/ONE_WAY.md)。
     RM_PROPERTY(Edit, Label="片側からだけ当たる", Tooltip="片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません") bool oneWay = false;
     RM_PROPERTY(Edit, Label="受け止める側", Tooltip="受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1, 0): 上から乗れる床", ShowIf="oneWay") Vec3 oneWayUp{0, 1, 0};
+    // 2026-12-08 (docs/AUDIO_MIXER.md 8 章。物理は使わない: 音の「壁でこもる」が光線で読む)。
+    RM_PROPERTY(Edit, Label="音を通す強さ", Tooltip="音源の「壁でこもる」で、この物の向こうの音がどれだけ届くか。0: 厚い壁 (通さない)、0.5: 薄い板・ふすま、1: 音には無いのと同じ (柵・網)", Min=0, Max=1, Step=0.01) float soundPass = 0;
 };
 
 RM_ENUM(Label="形 (2D)")
@@ -90,6 +92,7 @@ struct Collider2D {
     // 2026-12-08 (docs/ONE_WAY.md)。
     RM_PROPERTY(Edit, Label="片側からだけ当たる", Tooltip="片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません") bool oneWay = false;
     RM_PROPERTY(Edit, Label="受け止める側", Tooltip="受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1): 上から乗れる床", ShowIf="oneWay") Vec2 oneWayUp{0, 1};
+    RM_PROPERTY(Edit, Label="音を通す強さ", Tooltip="音源の「壁でこもる」で、この物の向こうの音がどれだけ届くか。0: 厚い壁 (通さない)、0.5: 薄い板・ふすま、1: 音には無いのと同じ (柵・網)", Min=0, Max=1, Step=0.01) float soundPass = 0;
 };
 
 RM_STRUCT(Label="キャラクター")

@@ -95,6 +95,7 @@
     <ClCompile Include="TestPhysics.cpp" />
     <ClCompile Include="TestJoints.cpp" />
     <ClCompile Include="TestMixer.cpp" />
+    <ClCompile Include="TestAudioSpatial.cpp" />
     <ClCompile Include="TestAudioEffects.cpp" />
     <ClCompile Include="TestMixerEditor.cpp" />
     <ClCompile Include="TestOneWay.cpp" />
@@ -230,6 +231,7 @@
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Delay.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Dynamics.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\MixGraph.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\Spatial.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\Describer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\MixerEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Systems.cpp" />
@@ -285,6 +287,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_audio\runtime\AudioService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_audio\runtime\SoundPack.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_audio\runtime\AudioZone.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ModuleSource.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\BuiltinModules.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticleShader.cpp" />
@@ -300,6 +303,9 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)animation_x_physics\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\audio_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)audio_x_physics\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\weather_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)weather_x_physics\</ObjectFileName>

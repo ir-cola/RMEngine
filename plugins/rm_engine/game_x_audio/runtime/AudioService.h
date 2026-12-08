@@ -108,6 +108,23 @@ public:
     // 効果の種類 (組み込み + プラグインが kAudioEffectPoint に差し出したもの。無い: null)。
     const audio::EffectKind* EffectKindOf(std::string_view id) const;
 
+    // --- スナップショット (段階 ②。docs/AUDIO_MIXER.md 8 章) ---
+    // 重ねる順: ファイルのミキサー → スクリプトの変更 → 切り替え (SetSnapshot) → 重ね (BlendSnapshot。頼んだ順) →
+    // 音の環境 (優先の低い順。同じ: エンティティの id 順) → エディターの試し聞き (PreviewSnapshot)。
+    // 切り替え: `idOrName` へ `fade` 秒 (負: そのスナップショットの「切り替えの秒数」) で移る (前のものは同じ秒数で抜ける)。
+    // 空: 何も掛けない状態へ。無いスナップショット: false。
+    bool SetSnapshot(std::string_view idOrName, float fade = -1);
+    // 重ね: `idOrName` の重みを `fade` 秒で `weight` (0..1) へ (0 にすると抜ける)。無い: false。
+    bool BlendSnapshot(std::string_view idOrName, float weight, float fade = -1);
+    // 今そのスナップショットが掛かっている重み (切り替え・重ね・音の環境のうち一番大きい物。無い: 0)。
+    float SnapshotWeight(std::string_view idOrName) const;
+    // 今の切り替え先 (SetSnapshot。空: なし)。
+    std::string CurrentSnapshot() const;
+    // 今掛けている層 (重ねる順。重み 0 の物は除く): デバッグ パネルとミキサーのパネルが見せる。
+    std::vector<audio::SnapshotLayer> SnapshotLayers() const;
+    // エディターのミキサーのパネル: そのスナップショットを重み 1 で一番上に掛けて聞く (空: やめる)。Play の中だけ。
+    void PreviewSnapshot(std::string_view id);
+
     audio::AudioEngine& Engine() { return *engine_; }
 
     // エディターの デバッグ パネル用: デバイス、鳴っている声、知っている 音源、音楽のファイル

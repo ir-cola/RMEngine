@@ -11,6 +11,10 @@
 // 値は毎フレーム読む: 動いている間にインスペクター (かスクリプト) で変えると、すぐその音になる。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/audio/runtime/Spatial.h"
+
+#include <string>
+#include <vector>
 
 namespace rm::game_x_audio {
 
@@ -36,6 +40,15 @@ struct AudioSource {
     RM_PROPERTY(Edit, Label="距離で小さくする", Tooltip="エンティティの位置から聞こえ、ゲームのカメラから離れるほど小さく、左右にも分かれて聞こえます") bool spatial = false;
     RM_PROPERTY(Edit, Label="そのままの大きさの距離", Min=0, Step=0.1, Tooltip="カメラからこの距離までは小さくなりません") float minDistance = 1;
     RM_PROPERTY(Edit, Label="聞こえなくなる距離", Min=0, Step=0.1, Tooltip="カメラからこの距離で音が 0 になります") float maxDistance = 30;
+    // --- 段階 ② (docs/AUDIO_MIXER.md 8 章。audio/runtime/Spatial.h) ---
+    RM_PROPERTY(Edit, Label="小さくなり方", Tooltip="離れるにつれてどう小さくなるか。現実: 近い所で急に・遠くでゆっくり。自分で描く: 下の曲線", ShowIf="spatial") audio::Rolloff rolloff = audio::Rolloff::Inverse;
+    // 自分で描く曲線 (小さくなり方が「自分で描く」。インスペクターの曲線の欄で描く。空: 現実と同じ)。
+    RM_PROPERTY() std::vector<audio::CurvePoint> curve;
+    RM_PROPERTY(Edit, Label="遠くでこもる", Min=0, Max=1, Step=0.01, Tooltip="遠いほど高い音が消えて、こもって聞こえます (空気が高い音を吸う)。0: こもらない", ShowIf="spatial") float airAbsorption = 0.5f;
+    RM_PROPERTY(Edit, Label="ドップラー効果", Tooltip="近づく音は高く、離れる音は低く聞こえます (救急車のサイレン)。音源やカメラが速く動くときに", ShowIf="spatial") bool doppler = false;
+    RM_PROPERTY(Edit, Label="ドップラーの強さ", Min=0, Max=10, Step=0.1, Tooltip="1 が現実の強さ。大きいほど、遅い動きでも高さが変わります", ShowIf="spatial&doppler") float dopplerScale = 1;
+    RM_PROPERTY(Edit, Label="壁でこもる", Tooltip="カメラとの間にコライダーがあると、小さく・こもって聞こえます (物理の光線。コライダーの「音を通す強さ」で通り具合が変わります)", ShowIf="spatial") bool occlusion = false;
+    RM_PROPERTY(Edit, Label="壁の向こうの大きさ", Min=0, Max=1, Step=0.01, Tooltip="間がすっかりふさがれたときの大きさ (1 がそのまま)", ShowIf="spatial&occlusion") float wallVolume = 0.35f;
 };
 
 }  // namespace rm::game_x_audio
