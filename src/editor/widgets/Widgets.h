@@ -419,6 +419,18 @@ struct CurveEditResult {
 };
 CurveEditResult CurveEditor(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const Vec2> points, std::span<const Vec2> line,
                             std::span<const Vec2> reference = {}, std::span<const float> guidesX = {});
+// 向きの円 (立体音響の試し聞き: docs/AUDIO_MIXER.md 9 章): 上から見た頭のまわり。`r` の真ん中に入るだけ大きい円・
+// 前後左右の薄い線・距離の輪 (`rings`: 半径に対する 0..1)・真ん中に頭の印 (鼻が上 = 前、両側に耳) と、動かせる点
+// `point` (半径 1 の円の中。x: 右、y: 前 = 画面の上)。円のどこを押してもそこへ点が来て、そのままドラッグで動く (円の外は
+// 縁に収める)。ダブルクリック: reset (呼ぶ側が前へ戻す)。
+struct DirectionPadResult {
+    bool changed = false;  // このフレームで point が変わった
+    bool held = false;     // 押している (ドラッグ中)
+    bool pressed = false;  // このフレームで押し始めた
+    bool reset = false;    // ダブルクリック
+};
+DirectionPadResult DirectionPad(ui::Context& c, std::string_view id, const ui::Rect& r, Vec2& point, std::span<const float> rings = {},
+                                bool enabled = true);
 
 // --- 時間の帯 (モデルのクリップの帯: 0 から `duration` 秒の目盛りの上に、時刻に置いた印) -----------
 // 帯は 3 段: 上が印の名前、真ん中が溝 (印の ▲ と縦の線)、下が目盛りの秒。高さは kTimeStripHeight。

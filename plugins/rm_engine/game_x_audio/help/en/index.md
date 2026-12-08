@@ -5,6 +5,7 @@ A connector plugin that comes in automatically when both Game Production and Aud
 - [Mixer](mixer): split sounds into buses and set each bus's volume and effects (equalizer, reverb ...). Snapshots (named mixer states to switch between)
 - [Distance and walls](space): how a sound gets quieter with distance (a curve you draw), muffling far away, the Doppler effect, muffling behind walls
 - [Audio zones](zone): areas that apply a snapshot when you enter (echo in a cave, muffled under water)
+- [3D audio](hrtf): sounds from above, below, in front and behind with headphones (HRTF), and the 3D audio preview
 
 ## Audio source
 

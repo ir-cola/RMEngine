@@ -130,6 +130,18 @@ void SoundLines(const game_production::DebugContext& ctx, std::vector<game_produ
     out.push_back({editor::Tr(L"音量"), editor::TrF(L"全体 {:.2f} ・ BGM {:.2f} ・ 効果音 {:.2f}", f.master, f.musicVolume, f.effects)});
     out.push_back({editor::Tr(L"スナップショット"), editor::TrF(L"{} (重ねている層 {} 個)", f.snapshot.empty() ? editor::Tr(L"(なし)") : Utf8ToWide(f.snapshot), f.layers),
                    f.layers > 0});
+    // 立体音響 (docs/AUDIO_MIXER.md 9 章): 使う (ゲームの設定・スクリプトの SetHrtf)・ヘッドホン・掛けている声の数 / 上限。
+    if (AudioService* live = AudioService::Running()) {
+        const audio::AudioEngine::HrtfStatus h = live->Engine().Hrtf();
+        const std::wstring mode = h.mode == audio::HrtfMode::On    ? editor::Tr(L"いつも")
+                                  : h.mode == audio::HrtfMode::Off ? editor::Tr(L"使わない")
+                                                                   : editor::Tr(L"自動 (ヘッドホンのとき)");
+        out.push_back({editor::Tr(L"立体音響"), editor::TrF(L"{} ・ {}", mode, h.active ? editor::Tr(L"掛けています") : editor::Tr(L"掛けていません")), h.active});
+        std::wstring phones = h.headphones ? editor::Tr(L"はい") : editor::Tr(L"いいえ");
+        if (h.outChannels != 2) phones += L" " + editor::TrF(L"(出す先が {} チャンネル: 立体音響は 2 チャンネルのときだけ)", h.outChannels);
+        out.push_back({editor::Tr(L"ヘッドホン"), phones});
+        out.push_back({editor::Tr(L"立体音響の声 (今 / 上限)"), std::format(L"{} / {}", h.voices, h.maxVoices), h.voices > 0});
+    }
 }
 
 }  // namespace

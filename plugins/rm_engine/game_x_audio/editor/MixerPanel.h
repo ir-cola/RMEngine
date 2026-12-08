@@ -28,6 +28,9 @@
 // 値を見せ、フェーダー・消音・効果の使う・効果の値の編集はそのスナップショットに覚える (覚えた値には印。右クリック
 // 「覚えた値を外す」)。バス・効果の足し引き・並べ替え・名前・鍵のバスは元のミキサーへ。選んだスナップショットは
 // パネルごとに覚える (ファイルには入れない)。「試し聞き」: Play 中、選んだスナップショットを重み 1 で聞く。
+//
+// 立体音響の試し聞き (docs/AUDIO_MIXER.md 9 章): 上の帯のボタンで、パネルの一番下に audio::HrtfPreview (audio/editor/
+// HrtfPreview.h) を開く。Play しなくてもエディターの音で鳴る。Play が始まる・閉じる・パネルが無くなると止まる。
 
 #include "rm_engine/audio/runtime/Mixer.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"

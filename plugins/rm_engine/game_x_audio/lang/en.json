@@ -113,5 +113,18 @@
   "(ミキサーにスナップショットがありません。ミキサーのパネルで足します)": "(the mixer has no snapshots; add them in the Mixer panel)",
   "{} (重ねている層 {} 個)": "{} ({} layers applied)",
   "立体音響": "3D audio (HRTF)",
-  "ヘッドホンで、左右だけでなく上下・前後からも聞こえます (HRTF)。ゲームの設定の「立体音響」が使うときだけ。大きく聞こえる順に「同時に掛ける数」まで": "With headphones, sounds come from above, below, front and back, not just left and right (HRTF). Only when the game settings' \"3D audio (HRTF)\" uses it. The loudest sounds first, up to \"Voices at once\""
+  "ヘッドホンで、左右だけでなく上下・前後からも聞こえます (HRTF)。ゲームの設定の「立体音響」が使うときだけ。大きく聞こえる順に「同時に掛ける数」まで": "With headphones, sounds come from above, below, front and back, not just left and right (HRTF). Only when the game settings' \"3D audio (HRTF)\" uses it. The loudest sounds first, up to \"Voices at once\"",
+  "立体音響の試し聞き": "3D audio preview",
+  "選んだ音を、頭のまわりの好きな向きから鳴らして、立体音響 (HRTF) の聞こえ方を確かめます。Play しなくても使えます (ヘッドホンで)": "Plays the chosen sound from any direction around the head so you can hear how 3D audio (HRTF) sounds. Works without Play (use headphones)",
+  "いつも": "Always",
+  "使わない": "Off",
+  "自動 (ヘッドホンのとき)": "Auto (with headphones)",
+  "{} ・ {}": "{} · {}",
+  "掛けています": "Applied",
+  "掛けていません": "Not applied",
+  "はい": "Yes",
+  "いいえ": "No",
+  "(出す先が {} チャンネル: 立体音響は 2 チャンネルのときだけ)": "(the output has {} channels: 3D audio works only with 2 channels)",
+  "ヘッドホン": "Headphones",
+  "立体音響の声 (今 / 上限)": "3D audio voices (now / limit)"
 }
