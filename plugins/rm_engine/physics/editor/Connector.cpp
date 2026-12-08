@@ -8,6 +8,8 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/physics/editor/JointTools.h"
 #include "rm_engine/physics/editor/Chain.h"
+#include "rm_engine/physics/editor/OneWayLines.h"
+#include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 
 #include <algorithm>
@@ -32,7 +34,8 @@ const T* Find(const SceneEntity& e) {
 }
 
 // 物理が作る形 (Shapes.h: 物体と同じ大きさ、同じ位置) を線で描く: 選んだエンティティのもの、または
-// すべて。切ってある (それ自身か親が) もの: 薄く - 切ってある間は物体が無いため。
+// すべて。切ってある (それ自身か親が) もの: 薄く - 切ってある間は物体が無いため。すり抜けの形 (トリガーでない) には
+// 受け止める側へ矢印を、その形の線と同じ色で (docs/ONE_WAY.md 4 章。向きは OneWay.h、矢印は OneWayLines.h)。
 void ShapeLines(const Scene& scene, std::span<const int> selection, bool all, DebugDraw& out) {
     if (!all && selection.empty()) return;
     std::unordered_map<int, EntityPlace> places;
@@ -55,6 +58,7 @@ void ShapeLines(const Scene& scene, std::span<const int> selection, bool all, De
             const Pose pose = PoseOf(p.world2);
             if (const Collider2D* c = Find<Collider2D>(e)) {
                 Outline(DimsOf(*c, pose.scale), pose, true, segments);
+                if (c->oneWay && !c->trigger) OneWayArrowFlat(PointsOf(segments), OneWayUpWorld(JointFrameOf(p), c->oneWayUp), segments);
                 draw(c->trigger);
             }
             if (const Character* c = Find<Character>(e)) {  // (2D のキャラクター: 立っている)
@@ -67,7 +71,14 @@ void ShapeLines(const Scene& scene, std::span<const int> selection, bool all, De
         }
         const Pose pose = PoseOf(p.world3);
         if (const Collider* c = Find<Collider>(e)) {
-            Outline(DimsOf(*c, pose.scale), pose, false, segments);
+            const ShapeDims dims = DimsOf(*c, pose.scale);
+            Outline(dims, pose, false, segments);
+            if (c->oneWay && !c->trigger) {
+                std::vector<Vec3> points = PointsOf(segments);
+                // (メッシュの形は線を持たない: 形の中心から、長さの上限で。turn は回転だけ: 点として回してよい)
+                if (points.empty()) points.push_back(JointAdd(pose.position, space3d::TransformPoint(pose.turn, dims.offset)));
+                OneWayArrow3D(points, OneWayUpWorld(JointFrameOf(p), c->oneWayUp), segments);
+            }
             draw(c->trigger);
         }
         if (const Character* c = Find<Character>(e)) {

@@ -74,7 +74,7 @@
   "跳ね返り": "Bounciness",
   "当たった物の跳ね返り (0: 跳ねない 〜 1: そのまま)": "How much things bounce (0: none - 1: fully)",
   "上からだけ乗れる": "One-way (from above)",
-  "すり抜け床: 下や横からは通り抜け、上から落ちてきた物だけを受け止めます": "Pass-through floor: things go through from below or the sides and only land from above",
+  "すり抜け床: 下や横からは通り抜け、上から落ちてきた物だけを受け止めます。マスを上下反転・回転して置くと、受け止める側も一緒に回ります": "Pass-through floor: things go through from below or the sides and only land from above. Flipping or rotating the tile turns the solid side with it",
   "置くだけで働くタイル (物理のプラグインがあるとき)": "A tile that works just by being placed (with the Physics plugin)",
   "どちらから当たったら働くか": "Which side has to hit it",
   "叩く速さ (m/s)": "Hit speed (m/s)",

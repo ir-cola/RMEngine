@@ -140,7 +140,7 @@ struct TileInfo {
     // 当たりの性質 (当たりの形のあるタイル)。
     RM_PROPERTY(Edit, Label="摩擦", Tooltip="当たった物の滑りにくさ (0: つるつる)。氷の床は小さく", Min=0, Max=10) float friction = 0.5f;
     RM_PROPERTY(Edit, Label="跳ね返り", Tooltip="当たった物の跳ね返り (0: 跳ねない 〜 1: そのまま)", Min=0, Max=1) float bounciness = 0.f;
-    RM_PROPERTY(Edit, Label="上からだけ乗れる", Tooltip="すり抜け床: 下や横からは通り抜け、上から落ちてきた物だけを受け止めます") bool oneWay = false;
+    RM_PROPERTY(Edit, Label="上からだけ乗れる", Tooltip="すり抜け床: 下や横からは通り抜け、上から落ちてきた物だけを受け止めます。マスを上下反転・回転して置くと、受け止める側も一緒に回ります") bool oneWay = false;
     // 仕掛け。
     RM_PROPERTY(Edit, Label="仕掛け", Tooltip="置くだけで働くタイル (物理のプラグインがあるとき)") TileGimmick gimmick = TileGimmick::None;
     RM_PROPERTY(Edit, Label="叩く向き", Tooltip="どちらから当たったら働くか", ShowIf="gimmick=Break|Box") TileHitFrom hitFrom = TileHitFrom::Below;
