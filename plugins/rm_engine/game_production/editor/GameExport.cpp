@@ -78,6 +78,8 @@ std::vector<ExportAsset> CollectAssets(const GameExportInput& in) {
     }
     // ゲームの設定が名指すもの: シーンの切り替えの演出の既定 (絵で切るの絵)。
     add(in.settings.Get("transition"));
+    // 音のミキサー (.rmmixer: ゲームはファイルのまま読む。docs/AUDIO_MIXER.md)。
+    add(in.settings.Get("mixer"));
     std::vector<ExportAsset> out;
     for (size_t i = 0; i < ids.size(); ++i) {
         const fs::path file = in.assetFile(AssetRef{ids[i]});

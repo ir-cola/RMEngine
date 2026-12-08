@@ -4,11 +4,13 @@
 
 #include <mmreg.h>
 #include <x3daudio.h>
+#include <xapo.h>
 #include <xaudio2.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -65,23 +67,151 @@ struct Voice {
     int nextBuffer = 0;
     // 無音: 「鳴らす」ために残っている時間 (秒。ループ中は無限)
     double silentLeft = 0;
+    // 無音の Render: 今の音量 (Apply が決める) と、読んでいる所 (フレーム。ピッチで進む)
+    float gain = 0;
+    double renderPos = 0;
 };
 
 // X3DAudio は左手系。エンジンの 3D 空間も左手系 (2026-11-20 から): そのまま渡す。
 X3DAUDIO_VECTOR Left(Vec3 v) { return {v.x, v.y, v.z}; }
+
+// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT (ksmedia.h を読まずに)。
+constexpr GUID kFloatSubtype = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+
+bool IsFloat32(const WAVEFORMATEX& f) {
+    if (f.wBitsPerSample != 32) return false;
+    if (f.wFormatTag == WAVE_FORMAT_IEEE_FLOAT) return true;
+    return f.wFormatTag == WAVE_FORMAT_EXTENSIBLE && f.cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX) &&
+           reinterpret_cast<const WAVEFORMATEXTENSIBLE&>(f).SubFormat == kFloatSubtype;
+}
+
+// --- バスの差し込み口 (XAPO) ---------------------------------------------------------------------
+// 1 つのバスのサブミックスボイスに 1 つ。XAudio2 の音のスレッドが 1 ブロック (10 ms) ごとに Process を呼び、
+// MixGraph::Process (効果を順に → 音量 → メーター) をその場で計算する。IXAPO を自分で書く (xapobase.lib の
+// CXAPOBase を使わない: 書き出したゲームのリンクに別のライブラリが要らない)。値は IXAPOParameters でなく
+// MixGraph の atomic で渡す (エンジンが持っている木なので、XAudio2 を通す必要がない)。
+// 木 (MixGraph) は shared_ptr で持つ: 木を作り直しても、XAudio2 がこの差し込み口を手放すまで古い木は残る。
+const XAPO_REGISTRATION_PROPERTIES kBusXapoRegistration = {
+    {0x5b3d9c21, 0x7a4e, 0x4f10, {0x9c, 0x2d, 0x61, 0x8e, 0x0b, 0x47, 0xa3, 0x15}},
+    L"RM Engine mixer bus",
+    L"RM Engine",
+    1,
+    0,
+    XAPO_FLAG_CHANNELS_MUST_MATCH | XAPO_FLAG_FRAMERATE_MUST_MATCH | XAPO_FLAG_BITSPERSAMPLE_MUST_MATCH | XAPO_FLAG_BUFFERCOUNT_MUST_MATCH |
+        XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED,
+    1,
+    1,
+    1,
+    1};
+
+class BusXapo final : public IXAPO {
+public:
+    BusXapo(std::shared_ptr<MixGraph> graph, int bus) : graph_(std::move(graph)), bus_(bus) {}
+
+    STDMETHOD(QueryInterface)(REFIID riid, void** out) override {
+        if (!out) return E_POINTER;
+        if (riid == __uuidof(IXAPO) || riid == __uuidof(IUnknown)) {
+            *out = static_cast<IXAPO*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    STDMETHOD_(ULONG, AddRef)() override { return ++refs_; }
+    STDMETHOD_(ULONG, Release)() override {
+        const ULONG n = --refs_;
+        if (n == 0) delete this;
+        return n;
+    }
+
+    STDMETHOD(GetRegistrationProperties)(XAPO_REGISTRATION_PROPERTIES** out) override {
+        if (!out) return E_POINTER;
+        auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(XAPOAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
+        if (!p) return E_OUTOFMEMORY;
+        *p = kBusXapoRegistration;
+        *out = p;
+        return S_OK;
+    }
+    STDMETHOD(IsInputFormatSupported)(const WAVEFORMATEX* outputFormat, const WAVEFORMATEX* requested, WAVEFORMATEX** supported) override {
+        return Supported(outputFormat, requested, supported);
+    }
+    STDMETHOD(IsOutputFormatSupported)(const WAVEFORMATEX* inputFormat, const WAVEFORMATEX* requested, WAVEFORMATEX** supported) override {
+        return Supported(inputFormat, requested, supported);
+    }
+    STDMETHOD(Initialize)(const void* data, UINT32 bytes) override {
+        (void)data, (void)bytes;
+        return S_OK;
+    }
+    STDMETHOD_(void, Reset)() override {}
+    STDMETHOD(LockForProcess)(UINT32 inCount, const XAPO_LOCKFORPROCESS_PARAMETERS* in, UINT32 outCount, const XAPO_LOCKFORPROCESS_PARAMETERS* out) override {
+        if (inCount != 1 || outCount != 1 || !in || !out || !in[0].pFormat || !IsFloat32(*in[0].pFormat)) return E_INVALIDARG;
+        channels_ = in[0].pFormat->nChannels;
+        return S_OK;
+    }
+    STDMETHOD_(void, UnlockForProcess)() override {}
+    STDMETHOD_(void, Process)(UINT32 inCount, const XAPO_PROCESS_BUFFER_PARAMETERS* in, UINT32 outCount, XAPO_PROCESS_BUFFER_PARAMETERS* out, BOOL enabled) override {
+        if (inCount != 1 || outCount != 1 || !in || !out) return;
+        auto* samples = static_cast<float*>(in[0].pBuffer);  // (その場で: 入りと出は同じ所)
+        const UINT32 frames = in[0].ValidFrameCount;
+        // 無音の印のブロックは中身が決まっていない: 0 にしてから通す (リバーブの尾・メーターが下がる)。
+        if (in[0].BufferFlags == XAPO_BUFFER_SILENT && samples) std::memset(samples, 0, static_cast<size_t>(frames) * channels_ * sizeof(float));
+        if (enabled && samples && channels_ == static_cast<UINT32>(graph_->Channels())) graph_->Process(bus_, samples, static_cast<int>(frames));
+        out[0].BufferFlags = XAPO_BUFFER_VALID;
+        out[0].ValidFrameCount = frames;
+    }
+    STDMETHOD_(UINT32, CalcInputFrames)(UINT32 frames) override { return frames; }
+    STDMETHOD_(UINT32, CalcOutputFrames)(UINT32 frames) override { return frames; }
+
+private:
+    ~BusXapo() = default;
+
+    // 32 ビット float で、もう片方とチャンネルとサンプルレートが同じもの。違えばその形を勧める。
+    static HRESULT Supported(const WAVEFORMATEX* other, const WAVEFORMATEX* requested, WAVEFORMATEX** supported) {
+        if (!requested) return E_POINTER;
+        const bool ok = IsFloat32(*requested) && (!other || (other->nChannels == requested->nChannels && other->nSamplesPerSec == requested->nSamplesPerSec));
+        if (ok) {
+            if (supported) *supported = nullptr;
+            return S_OK;
+        }
+        if (supported) {
+            auto* f = static_cast<WAVEFORMATEX*>(XAPOAlloc(sizeof(WAVEFORMATEX)));
+            if (f) {
+                *f = {};
+                f->wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+                f->nChannels = other ? other->nChannels : requested->nChannels;
+                f->nSamplesPerSec = other ? other->nSamplesPerSec : requested->nSamplesPerSec;
+                f->wBitsPerSample = 32;
+                f->nBlockAlign = static_cast<WORD>(f->nChannels * 4);
+                f->nAvgBytesPerSec = f->nSamplesPerSec * f->nBlockAlign;
+            }
+            *supported = f;
+        }
+        return XAPO_E_FORMAT_UNSUPPORTED;
+    }
+
+    std::atomic<ULONG> refs_{1};
+    std::shared_ptr<MixGraph> graph_;
+    int bus_ = 0;
+    UINT32 channels_ = 0;
+};
 
 }  // namespace
 
 struct AudioEngine::Impl {
     bool silent = true;      // 装置が無い (まだ開いていない間も)。m の下で読み書きする
     bool wantDevice = false;  // 装置を開く (AudioEngine(silent = false))
-    float volumes[3] = {1, 1, 1};  // 全体・BGM・効果音 (SetVolumes。装置を開いたときにも掛ける)
+    PlayerVolumes players;  // 遊ぶ人の音量 (SetVolumes。木を作るときにも掛ける)
     ComPtr<IXAudio2> xa;
     IXAudio2MasteringVoice* master = nullptr;
-    IXAudio2SubmixVoice* music = nullptr;
-    IXAudio2SubmixVoice* effects = nullptr;
-    UINT32 outChannels = 2;
+    UINT32 outChannels = 2, outRate = 48000;
     X3DAUDIO_HANDLE x3d{};
+    // ミキサー (SetMixer。RepairMixer 済み)・効果の種類の探し方・それから作った木と、バスごとのサブミックス
+    // (木と同じ番号。装置のあるときだけ)。
+    Mixer mixer = DefaultMixer();
+    EffectLookup lookup;
+    std::shared_ptr<MixGraph> graph;
+    std::vector<IXAudio2SubmixVoice*> busVoices;
 
     mutable std::mutex m;
     std::condition_variable_any cv;
@@ -131,32 +261,32 @@ struct AudioEngine::Impl {
     void OpenDevice() {
         ComPtr<IXAudio2> made;
         IXAudio2MasteringVoice* madeMaster = nullptr;
-        IXAudio2SubmixVoice* madeMusic = nullptr;
-        IXAudio2SubmixVoice* madeEffects = nullptr;
-        UINT32 channels = 2;
+        UINT32 channels = 2, rate = 48000;
         X3DAUDIO_HANDLE handle{};
         bool ok = false;
         if (SUCCEEDED(XAudio2Create(&made, 0, XAUDIO2_DEFAULT_PROCESSOR)) && SUCCEEDED(made->CreateMasteringVoice(&madeMaster))) {
             XAUDIO2_VOICE_DETAILS details{};
             madeMaster->GetVoiceDetails(&details);
             channels = details.InputChannels;
+            rate = details.InputSampleRate;
             DWORD mask = 0;
             madeMaster->GetChannelMask(&mask);
-            ok = SUCCEEDED(made->CreateSubmixVoice(&madeMusic, channels, details.InputSampleRate)) &&
-                 SUCCEEDED(made->CreateSubmixVoice(&madeEffects, channels, details.InputSampleRate)) &&
-                 SUCCEEDED(X3DAudioInitialize(mask, X3DAUDIO_SPEED_OF_SOUND, handle));
+            ok = SUCCEEDED(X3DAudioInitialize(mask, X3DAUDIO_SPEED_OF_SOUND, handle));
         }
         std::lock_guard lock(m);
         xa = std::move(made);
         master = madeMaster;
-        music = madeMusic;
-        effects = madeEffects;
         outChannels = channels;
+        outRate = rate;
         std::memcpy(x3d, handle, sizeof x3d);
         silent = !ok;
-        if (ok) {
-            ApplyVolumes();
-        } else {
+        // バスの木を装置の形 (サンプルレート・チャンネル) で作り直す (無音の木は捨てる)。作れない: 無音にする。
+        if (ok && !BuildGraph()) silent = true;
+        if (silent) {
+            if (master) master->DestroyVoice();
+            master = nullptr;
+            xa.Reset();
+            BuildGraph();
             messages.push_back("音を出す装置が見つからないので、音は鳴りません (ゲームはそのまま動きます。XAudio2 を使えません)");
         }
     }
@@ -166,20 +296,127 @@ struct AudioEngine::Impl {
         std::lock_guard lock(m);
         for (auto& [id, v] : voices) Destroy(*v);
         voices.clear();
-        if (music) music->DestroyVoice();
-        if (effects) effects->DestroyVoice();
+        if (graph) DestroyBusVoices(busVoices, *graph);
+        busVoices.clear();
         if (master) master->DestroyVoice();
-        music = effects = nullptr;
         master = nullptr;
         xa.Reset();
         silent = true;
     }
 
+    // --- バスの木 (m の下で) ----------------------------------------------------------------------
+    // `mixer` から木を作り、装置があればバスごとのサブミックス (差し込み口つき) も作る。鳴っている声は新しいバスへ
+    // つなぎ替え、古いサブミックスを壊す。サブミックスを作れない: false (前の木のまま)。
+    bool BuildGraph() {
+        std::vector<std::string> unknown;
+        const int rate = silent ? AudioEngine::kRenderRate : static_cast<int>(outRate);
+        const int channels = silent ? AudioEngine::kRenderChannels : static_cast<int>(outChannels);
+        auto g = std::make_shared<MixGraph>(mixer, lookup, rate, channels, &unknown);
+        g->Update(mixer, players);
+        for (const std::string& kind : unknown) {
+            Tell("fx|" + kind, std::format("ミキサーの効果「{}」を知らないので、飛ばします (音はそのまま通ります。その効果を足すプラグインが無いのかもしれません)", kind));
+        }
+        std::vector<IXAudio2SubmixVoice*> made;
+        if (!silent) {
+            made.assign(static_cast<size_t>(g->Count()), nullptr);
+            const std::span<const int> order = g->Order();
+            for (auto it = order.rbegin(); it != order.rend(); ++it) {  // 浅いバスから (親のサブミックスが先にある)
+                const int b = *it;
+                const int parent = g->Parent(b);
+                auto* xapo = new BusXapo(g, b);
+                XAUDIO2_EFFECT_DESCRIPTOR fx{xapo, TRUE, outChannels};
+                XAUDIO2_EFFECT_CHAIN chain{1, &fx};
+                XAUDIO2_SEND_DESCRIPTOR send{0, parent < 0 ? static_cast<IXAudio2Voice*>(master) : made[static_cast<size_t>(parent)]};
+                const XAUDIO2_VOICE_SENDS sends{1, &send};
+                // 処理の段: 深いほど小さい (先に計算される。サブミックスは自分より大きい段のものにしか送れない)。
+                const auto stage = static_cast<UINT32>(g->MaxDepth() - g->Depth(b));
+                const HRESULT hr = xa->CreateSubmixVoice(&made[static_cast<size_t>(b)], outChannels, outRate, 0, stage, &sends, &chain);
+                xapo->Release();  // (XAudio2 が持つ)
+                if (FAILED(hr)) {
+                    made[static_cast<size_t>(b)] = nullptr;
+                    DestroyBusVoices(made, *g);
+                    Tell("mixer|voice", std::format("ミキサーのバスを作れません (XAudio2 0x{:08X})。前のバスのまま鳴らします", static_cast<uint32_t>(hr)));
+                    return false;
+                }
+            }
+        }
+        std::vector<IXAudio2SubmixVoice*> oldVoices = std::exchange(busVoices, std::move(made));
+        const std::shared_ptr<MixGraph> oldGraph = std::exchange(graph, std::move(g));
+        for (auto& [id, v] : voices) {
+            if (v->src) Route(*v);
+        }
+        if (oldGraph) DestroyBusVoices(oldVoices, *oldGraph);
+        return true;
+    }
+
+    // サブミックスを深い方から壊す (親を先に壊すと、子がまだ送っているので断られる)。
+    static void DestroyBusVoices(std::vector<IXAudio2SubmixVoice*>& list, const MixGraph& g) {
+        for (const int b : g.Order()) {
+            const auto i = static_cast<size_t>(b);
+            if (i < list.size() && list[i]) list[i]->DestroyVoice();
+            if (i < list.size()) list[i] = nullptr;
+        }
+        for (IXAudio2SubmixVoice*& v : list) {  // (木に無い番号: 念のため)
+            if (v) v->DestroyVoice();
+            v = nullptr;
+        }
+    }
+
+    // 声の行き先のバスの番号 (mixerBus。空: BGM / 効果音。無い: 全体 = 0)。
+    int BusIndex(const PlayParams& p) const {
+        const std::string_view id = !p.mixerBus.empty() ? std::string_view(p.mixerBus) : p.bus == Bus::Music ? kMusicBusId : kEffectsBusId;
+        const int b = graph ? graph->Find(id) : -1;
+        return b < 0 ? 0 : b;
+    }
+    IXAudio2Voice* BusVoice(const PlayParams& p) const {
+        const auto b = static_cast<size_t>(BusIndex(p));
+        return b < busVoices.size() && busVoices[b] ? static_cast<IXAudio2Voice*>(busVoices[b]) : static_cast<IXAudio2Voice*>(master);
+    }
+    // 鳴っている声を今の木のバスへつなぎ替える (木を作り直したとき)。出す行列は次の Apply が掛け直す。
+    void Route(Voice& v) {
+        IXAudio2Voice* to = BusVoice(v.p);
+        XAUDIO2_SEND_DESCRIPTOR send{0, to};
+        const XAUDIO2_VOICE_SENDS sends{1, &send};
+        if (SUCCEEDED(v.src->SetOutputVoices(&sends))) {
+            v.bus = to;
+        } else {
+            v.src->SetOutputVoices(nullptr);  // (マスタリングボイスへ直に: 古いバスを壊せるように)
+            v.bus = master;
+        }
+    }
+
     void ApplyVolumes() {  // (m の下で)
-        if (silent) return;
-        master->SetVolume(Gain(volumes[0], 1, 1, 1));
-        music->SetVolume(Gain(volumes[1], 1, 1, 1));
-        effects->SetVolume(Gain(volumes[2], 1, 1, 1));
+        if (graph) graph->Update(mixer, players);
+    }
+
+    // 無音の Render: 声 1 つを、そのバスの置き場へ `n` フレーム足す (線形補間でピッチとサンプルレートを合わせる)。
+    void MixVoice(Voice& v, MixGraph& g, size_t n) {
+        if (v.state != State::Playing || v.stopAsked || !v.pcm || v.paused || pausedAll || v.total == 0 || v.format.channels == 0) return;
+        const std::vector<float>& src = v.pcm->samples;
+        const size_t srcCh = v.format.channels;
+        const auto ch = static_cast<size_t>(g.Channels());
+        const double step = static_cast<double>(ClampPitch(v.p.pitch)) * v.format.sampleRate / g.SampleRate();
+        const bool loop = v.p.loop && v.loop.end > v.loop.start;
+        const uint64_t end = loop ? v.loop.end : v.total;
+        const std::span<float> buf = g.Scratch(BusIndex(v.p), n);
+        for (size_t f = 0; f < n; ++f) {
+            double pos = v.renderPos;
+            if (pos >= static_cast<double>(end)) {
+                if (!loop) break;
+                pos = static_cast<double>(v.loop.start) + std::fmod(pos - static_cast<double>(v.loop.start), static_cast<double>(v.loop.end - v.loop.start));
+            }
+            const auto i0 = static_cast<uint64_t>(pos);
+            const auto t = static_cast<float>(pos - static_cast<double>(i0));
+            uint64_t i1 = i0 + 1;
+            if (i1 >= end) i1 = loop ? v.loop.start : i0;
+            for (size_t c = 0; c < ch; ++c) {
+                const size_t sc = std::min(c, srcCh - 1);
+                const float a = src[static_cast<size_t>(i0) * srcCh + sc];
+                const float b = src[static_cast<size_t>(i1) * srcCh + sc];
+                buf[f * ch + c] += (a + (b - a) * t) * v.gain;
+            }
+            v.renderPos = pos + step;
+        }
     }
 
     // 音を読み (ロックの外: 時間がかかるかもしれない)、そのあとデバイスに載せる。
@@ -262,8 +499,8 @@ struct AudioEngine::Impl {
         wf.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
         wf.Samples.wValidBitsPerSample = 32;
         wf.dwChannelMask = v.format.channels == 1 ? SPEAKER_FRONT_CENTER : v.format.channels == 2 ? (SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT) : 0;
-        wf.SubFormat = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};  // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
-        v.bus = v.p.bus == Bus::Music ? static_cast<IXAudio2Voice*>(music) : static_cast<IXAudio2Voice*>(effects);
+        wf.SubFormat = kFloatSubtype;
+        v.bus = BusVoice(v.p);
         XAUDIO2_SEND_DESCRIPTOR send{0, v.bus};
         const XAUDIO2_VOICE_SENDS sends{1, &send};
         // kMaxPitch までのピッチ用に作る (既定の MaxFrequencyRatio は 2 で、それ以上は断られる)。
@@ -388,6 +625,7 @@ struct AudioEngine::Impl {
                                       (v.p.position.z - listenerPos.z) * (v.p.position.z - listenerPos.z));
             g *= DistanceGain(d, v.p.minDistance, v.p.maxDistance);
         }
+        v.gain = g;
         if (silent) {
             if (running && v.state == State::Playing) v.silentLeft -= dt;
             if (v.silentLeft <= 0 && v.state == State::Playing) v.stopAsked = true;  // (終わった: Update が片づける)
@@ -429,6 +667,7 @@ AudioEngine::AudioEngine(bool silent) : impl_(std::make_unique<Impl>()) {
     Impl& s = *impl_;
     s.silent = true;
     s.wantDevice = !silent;  // (装置はエンジンのスレッドが開く: OpenDevice)
+    s.BuildGraph();          // (無音の木: 装置を開いたら、その形で作り直す)
     s.thread = std::jthread([&s](std::stop_token stop) { s.Run(stop); });
 }
 
@@ -526,10 +765,83 @@ void AudioEngine::SetListener(Vec3 position, Vec3 forward, Vec3 up) {
 void AudioEngine::SetVolumes(float master, float music, float effects) {
     Impl& s = *impl_;
     std::lock_guard lock(s.m);
-    s.volumes[0] = master;
-    s.volumes[1] = music;
-    s.volumes[2] = effects;
+    const PlayerVolumes now{master, music, effects};
+    if (now == s.players) return;  // (毎フレーム呼ばれる)
+    s.players = now;
     s.ApplyVolumes();
+}
+
+void AudioEngine::SetMixer(const Mixer& mixer) {
+    Impl& s = *impl_;
+    Mixer fixed = mixer;
+    RepairMixer(fixed);
+    std::lock_guard lock(s.m);
+    s.mixer = std::move(fixed);
+    if (s.graph && s.graph->Shape() == MixGraph::ShapeOf(s.mixer)) {
+        s.graph->Update(s.mixer, s.players);  // 値だけ: 作り直さない (効果の尾も残る)
+    } else {
+        s.BuildGraph();
+    }
+}
+
+void AudioEngine::SetEffectLookup(EffectLookup lookup) {
+    Impl& s = *impl_;
+    std::lock_guard lock(s.m);
+    s.lookup = std::move(lookup);
+    s.BuildGraph();
+}
+
+std::vector<BusMeter> AudioEngine::Meters() const {
+    std::lock_guard lock(impl_->m);
+    return impl_->graph ? impl_->graph->Meters() : std::vector<BusMeter>{};
+}
+
+BusMeter AudioEngine::Meter(std::string_view busId) const {
+    std::lock_guard lock(impl_->m);
+    const MixGraph* g = impl_->graph.get();
+    const int b = g ? g->Find(busId) : -1;
+    return b < 0 ? BusMeter{std::string(busId)} : BusMeter{std::string(busId), g->Peak(b), g->Rms(b)};
+}
+
+std::string AudioEngine::BusOf(VoiceId id) const {
+    std::lock_guard lock(impl_->m);
+    const auto it = impl_->voices.find(id);
+    return it == impl_->voices.end() || !impl_->graph ? std::string() : impl_->graph->Id(impl_->BusIndex(it->second->p));
+}
+
+float AudioEngine::PitchOf(VoiceId id) const {
+    std::lock_guard lock(impl_->m);
+    const auto it = impl_->voices.find(id);
+    return it == impl_->voices.end() ? 0.f : it->second->p.pitch;
+}
+
+size_t AudioEngine::Render(size_t frames, float* out) {
+    Impl& s = *impl_;
+    std::lock_guard lock(s.m);
+    if (!s.silent || !s.graph) return 0;
+    MixGraph& g = *s.graph;
+    constexpr size_t kBlock = 480;  // (XAudio2 の 1 ブロック = 10 ms と同じ)
+    const auto ch = static_cast<size_t>(g.Channels());
+    for (size_t done = 0; done < frames;) {
+        const size_t n = std::min(kBlock, frames - done);
+        for (int b = 0; b < g.Count(); ++b) {
+            const std::span<float> buf = g.Scratch(b, n);
+            std::fill(buf.begin(), buf.end(), 0.f);
+        }
+        for (auto& [id, v] : s.voices) s.MixVoice(*v, g, n);
+        for (const int b : g.Order()) {  // 深いバスから: 子を計算して親へ足す
+            const std::span<float> buf = g.Scratch(b, n);
+            g.Process(b, buf.data(), static_cast<int>(n));
+            if (const int parent = g.Parent(b); parent >= 0) {
+                const std::span<float> to = g.Scratch(parent, n);
+                for (size_t i = 0; i < buf.size(); ++i) to[i] += buf[i];
+            } else if (out) {
+                std::copy(buf.begin(), buf.end(), out + done * ch);
+            }
+        }
+        done += n;
+    }
+    return frames;
 }
 
 void AudioEngine::PauseAll(bool paused) {

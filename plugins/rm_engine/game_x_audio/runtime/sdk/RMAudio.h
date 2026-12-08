@@ -22,6 +22,10 @@ inline const RmAudioApi* Table() {
     static const RmAudioApi* api = Part<RmAudioApi>(RM_PART_AUDIO, RM_PART_AUDIO_VERSION);  // エンジンのもの、ずっと
     return api;
 }
+inline const RmAudioApi2* Table2() {
+    static const RmAudioApi2* api = Part<RmAudioApi2>(RM_PART_AUDIO, RM_PART_AUDIO_VERSION2);
+    return api;
+}
 }  // namespace detail
 
 enum class Bus { Master = 0, Music = 1, Effects = 2 };
@@ -60,6 +64,40 @@ inline void SetVolume(Bus bus, float volume) {
 inline float Volume(Bus bus) {
     const RmAudioApi* t = detail::Table();
     return t ? t->volume(Api()->ctx, static_cast<int>(bus)) : 0.f;
+}
+
+// --- ミキサー (ゲームの設定の「ミキサー」。バスは id か名前で指す: "music" / "BGM" …) ---
+// 変更はこの Play / ゲームの間だけ (ミキサーのファイルには書かない)。無いバス・効果: false / 0。
+//   rm::Audio::SetBusVolume("music", -12);                 // フェーダーを -12 dB に
+//   if (rm::Audio::BusLevel("voice") > 0.1f) ...           // 声のバスが鳴っている
+//   rm::Audio::SetEffectEnabled("effects", 0, false);      // 効果音のバスの 1 番目の効果を飛ばす
+inline bool SetBusVolume(std::string_view bus, float db) {
+    const std::string b(bus);
+    const RmAudioApi2* t = detail::Table2();
+    return t && t->setBusVolume(Api()->ctx, b.c_str(), db) != 0;
+}
+inline float BusVolume(std::string_view bus) {
+    const std::string b(bus);
+    const RmAudioApi2* t = detail::Table2();
+    return t ? t->busVolume(Api()->ctx, b.c_str()) : 0.f;
+}
+// 今の大きさ (ピーク。0..1、1 = 割れる手前)。音が止むと少しずつ下がる。
+inline float BusLevel(std::string_view bus) {
+    const std::string b(bus);
+    const RmAudioApi2* t = detail::Table2();
+    return t ? t->busLevel(Api()->ctx, b.c_str()) : 0.f;
+}
+// バスの `n` 番目 (0 から) の効果を使う / 飛ばす。
+inline bool SetEffectEnabled(std::string_view bus, int n, bool on) {
+    const std::string b(bus);
+    const RmAudioApi2* t = detail::Table2();
+    return t && t->setEffectEnabled(Api()->ctx, b.c_str(), n, on ? 1 : 0) != 0;
+}
+// バスの `n` 番目の効果の欄 `name` (ミキサーのパネルの欄の、保存する名前) を `value` に (範囲に収める)。
+inline bool SetEffectValue(std::string_view bus, int n, std::string_view name, float value) {
+    const std::string b(bus), v(name);
+    const RmAudioApi2* t = detail::Table2();
+    return t && t->setEffectValue(Api()->ctx, b.c_str(), n, v.c_str(), value) != 0;
 }
 }  // namespace Audio
 
