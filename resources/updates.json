@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.118",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "音: ミキサーを足しました。バスを木のように自由に足し (全体 → BGM / 効果音 …)、音源の「ミキサーのバス」で鳴らす先を選べます。ミキサーのタブでバスごとのフェーダー・消音・Play 中のメーター",
+          "en": "Audio: added a mixer. Add buses freely as a tree (Master → BGM / Sound effects …) and pick where an audio source plays with its 'Mixer bus'. The Mixer tab has a fader, mute and a live meter per bus"
+        },
+        {
+          "ja": "音: バスに効果を順に掛けられるようにしました: イコライザー・ハイパス・ローパス・リバーブ・ディレイ・コンプレッサー・リミッター・ダッキング (ほかのバスが鳴ると下げる)",
+          "en": "Audio: buses can run a chain of effects: EQ, high-pass, low-pass, reverb, delay, compressor, limiter and ducking (lowers the bus while another bus plays)"
+        },
+        {
+          "ja": "音: 音源に「ピッチのゆらぎ」(鳴らすたびに音の高さを少しばらつかせる)。スクリプトの rm::Audio::SetBusVolume / BusLevel / SetEffectEnabled / SetEffectValue",
+          "en": "Audio: audio sources gained 'Pitch variation' (varies the pitch a little on each play). Scripts: rm::Audio::SetBusVolume / BusLevel / SetEffectEnabled / SetEffectValue"
+        }
+      ]
+    },
+    {
       "version": "0.0.117",
       "date": "2026-12-08",
       "items": [
