@@ -111,6 +111,7 @@ bool RemoveBus(Mixer& mixer, std::string_view id) {
             }
         }
     }
+    SnapshotsBusRemoved(mixer, gone);
     return true;
 }
 
@@ -252,6 +253,128 @@ std::vector<EffectMenuGroup> GroupEffects(std::span<const EffectKind* const> kin
     }
     if (!other.kinds.empty()) out.push_back(std::move(other));
     return out;
+}
+
+bool RemoveEffect(Mixer& mixer, std::string_view bus, size_t i) {
+    MixerBus* b = FindBusMut(mixer, bus);
+    if (!b || i >= b->effects.size()) return false;
+    b->effects.erase(b->effects.begin() + static_cast<std::ptrdiff_t>(i));
+    SnapshotsEffectRemoved(mixer, bus, static_cast<int>(i));
+    return true;
+}
+
+bool MoveEffectIn(Mixer& mixer, std::string_view bus, size_t i, int by) {
+    MixerBus* b = FindBusMut(mixer, bus);
+    if (!b || !MoveEffect(*b, i, by)) return false;
+    const size_t j = by < 0 ? i - 1 : i + 1;
+    SnapshotsEffectsSwapped(mixer, bus, static_cast<int>(i), static_cast<int>(j));
+    return true;
+}
+
+// --- スナップショット ---------------------------------------------------------------------------
+
+MixerSnapshot* FindSnapshotMut(Mixer& mixer, std::string_view id) {
+    if (id.empty()) return nullptr;
+    for (MixerSnapshot& s : mixer.snapshots) {
+        if (s.id == id) return &s;
+    }
+    return nullptr;
+}
+
+std::string UniqueSnapshotName(const Mixer& mixer, std::string_view base) {
+    auto used = [&](std::string_view name) {
+        return std::any_of(mixer.snapshots.begin(), mixer.snapshots.end(), [&](const MixerSnapshot& s) { return s.name == name; });
+    };
+    if (!used(base)) return std::string(base);
+    for (int n = 2;; ++n) {
+        std::string name = std::format("{} {}", base, n);
+        if (!used(name)) return name;
+    }
+}
+
+std::string AddSnapshot(Mixer& mixer, std::string name) {
+    MixerSnapshot s;
+    s.id = NewSnapshotId(mixer);
+    s.name = name.empty() ? s.id : std::move(name);
+    mixer.snapshots.push_back(std::move(s));
+    return mixer.snapshots.back().id;
+}
+
+bool RemoveSnapshot(Mixer& mixer, std::string_view id) {
+    const auto it = std::find_if(mixer.snapshots.begin(), mixer.snapshots.end(), [&](const MixerSnapshot& s) { return s.id == id; });
+    if (it == mixer.snapshots.end()) return false;
+    mixer.snapshots.erase(it);
+    return true;
+}
+
+Mixer ComposedMixer(const Mixer& base, std::string_view snapshot, const EffectLookup* lookup) {
+    if (snapshot.empty() || !FindSnapshot(base, snapshot)) return base;
+    const SnapshotLayer layer{std::string(snapshot), 1.f};
+    return ApplySnapshots(base, std::span<const SnapshotLayer>(&layer, 1), lookup);
+}
+
+void RecordSnapshotValue(MixerSnapshot& snapshot, std::string_view bus, SnapshotTarget target, float value, int slot, std::string_view kind,
+                         std::string_view name) {
+    const bool ofBus = target == SnapshotTarget::Volume || target == SnapshotTarget::Mute;
+    if (const SnapshotValue* found = FindSnapshotValue(snapshot, bus, target, slot, name)) {
+        SnapshotValue& v = snapshot.values[static_cast<size_t>(found - snapshot.values.data())];
+        v.value = value;
+        if (!ofBus) v.kind = std::string(kind);
+        return;
+    }
+    SnapshotValue v;
+    v.bus = std::string(bus);
+    v.target = target;
+    v.value = value;
+    if (!ofBus) {
+        v.slot = slot;
+        v.kind = std::string(kind);
+        if (target == SnapshotTarget::EffectValue) v.name = std::string(name);
+    }
+    snapshot.values.push_back(std::move(v));
+}
+
+bool ForgetSnapshotValue(MixerSnapshot& snapshot, std::string_view bus, SnapshotTarget target, int slot, std::string_view name) {
+    const SnapshotValue* found = FindSnapshotValue(snapshot, bus, target, slot, name);
+    if (!found) return false;
+    snapshot.values.erase(snapshot.values.begin() + (found - snapshot.values.data()));
+    return true;
+}
+
+namespace {
+bool OfSlot(const SnapshotValue& v) { return v.target == SnapshotTarget::EffectEnabled || v.target == SnapshotTarget::EffectValue; }
+}  // namespace
+
+size_t ForgetSnapshotSlot(MixerSnapshot& snapshot, std::string_view bus, int slot) {
+    return static_cast<size_t>(
+        std::erase_if(snapshot.values, [&](const SnapshotValue& v) { return v.bus == bus && OfSlot(v) && v.slot == slot; }));
+}
+
+void SnapshotsEffectRemoved(Mixer& mixer, std::string_view bus, int index) {
+    for (MixerSnapshot& s : mixer.snapshots) {
+        ForgetSnapshotSlot(s, bus, index);
+        for (SnapshotValue& v : s.values) {
+            if (v.bus == bus && OfSlot(v) && v.slot > index) --v.slot;
+        }
+    }
+}
+
+void SnapshotsEffectsSwapped(Mixer& mixer, std::string_view bus, int a, int b) {
+    if (a == b) return;
+    for (MixerSnapshot& s : mixer.snapshots) {
+        for (SnapshotValue& v : s.values) {
+            if (v.bus != bus || !OfSlot(v)) continue;
+            if (v.slot == a) {
+                v.slot = b;
+            } else if (v.slot == b) {
+                v.slot = a;
+            }
+        }
+    }
+}
+
+void SnapshotsBusRemoved(Mixer& mixer, std::string_view bus) {
+    for (MixerSnapshot& s : mixer.snapshots) std::erase_if(s.values, [&](const SnapshotValue& v) { return v.bus == bus; });
 }
 
 }  // namespace rm::audio

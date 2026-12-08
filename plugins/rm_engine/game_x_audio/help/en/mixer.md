@@ -33,6 +33,24 @@ The selected bus's effects apply from the top down.
 - Values: drag the slider (frequencies are logarithmic: the low end gets more room), type a number, or double-click for the initial value
 - The "key bus" of ducking (lowers this bus while another bus plays) is chosen from the list of buses
 
+## Snapshots
+
+A **snapshot** is a named state of the mixer ("Underwater", "Pause", "Cave" ...). It stores only the values you changed; everything else stays as in the base mixer. In the game, scripts switch to snapshots (with a fade) and the "[Audio zone](zone)" component blends them in inside its area.
+
+| To | Do |
+|---|---|
+| Create one | "+" on the bar at the top (or the chooser's list ▸ Add a snapshot). You can type its name right away |
+| Edit one | Choose the snapshot in the bar's chooser. While it is chosen, moving a fader, mute, an effect's on/off or an effect's value stores it in that snapshot (the base mixer does not change) |
+| See stored values | A small round mark appears next to each stored value. Columns and effects show the values with the snapshot applied |
+| Forget a stored value | Right-click the column, the effect's heading or the field ▸ Forget the stored value (it goes back to the base mixer's value) |
+| Rename or delete | "⋯" on the bar |
+| Switch time | The fade length when a script switches without giving a time |
+| Go back to the base mixer | Choose "None (the base mixer)" |
+
+- Adding, removing and reordering buses and effects, renaming buses and the key bus (ducking) always change the base mixer, even while a snapshot is chosen. Removing or moving an effect fixes the stored values for it too
+- **Listen**: turn it on during Play to hear the chosen snapshot at full weight on top of everything. The right of the bar shows the snapshots the game applies now, with their weights (%)
+- Scripts: `rm::Audio::SetSnapshot("Underwater", seconds)` (empty name: back to none), `rm::Audio::BlendSnapshot("name", weight, seconds)`, `rm::Audio::SnapshotWeight("name")`
+
 ## Rules
 
 - Every edit can be undone (Ctrl+Z). It is written to the file when you release the slider or finish typing (and on Ctrl+S)

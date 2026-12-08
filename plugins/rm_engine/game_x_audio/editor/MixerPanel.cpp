@@ -14,6 +14,7 @@
 #include "rm_engine/audio/editor/MixerFileType.h"
 #include "rm_engine/audio/runtime/Effect.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
+#include "rm_engine/game_x_audio/editor/AudioInspector.h"
 #include "rm_engine/game_x_audio/runtime/AudioSource.h"
 
 #include <algorithm>
@@ -124,16 +125,12 @@ std::wstring SafeFileName(std::wstring s) {
     return s.empty() ? std::wstring(L"Mixer") : s;
 }
 
-// 型 `type` の欄 `name` の番号 (無い: nullopt)。
-std::optional<size_t> FieldIndex(const reflect::TypeDesc& type, std::string_view name) {
-    for (size_t i = 0; i < type.fields.size(); ++i) {
-        if (std::string_view(type.fields[i].name) == name) return i;
-    }
-    return std::nullopt;
-}
-
 class MixerPanel final : public game_production::SceneView {
 public:
+    ~MixerPanel() override {
+        if (!previewSent_.empty() && Link().preview) Link().preview({});  // (パネルを閉じた: 試し聞きをやめる)
+    }
+
     void Draw(ui::Context& c, const Rect& r, SceneViewHost& host) override {
         if (r.w < 60 || r.h < 60) return;
         host_ = &host.host;
@@ -146,20 +143,28 @@ public:
             mixer_.reset();
             meters_.clear();
             renaming_.clear();
+            snapshot_.clear();
             firstColumn_ = 0;
         }
         if (ref_.Empty()) {
+            Preview(false);
             DrawEmpty(c, r.Inset(24), host);
             Menus(c);
             return;
         }
         Load(host.host);
         if (!mixer_) {
+            Preview(false);
             Note(c, r.Inset(24), TrF(L"ミキサーのファイルを読めません: {}", Utf8ToWide(loadError_)));
             return;
         }
         if (!audio::FindBus(*mixer_, selected_)) selected_ = std::string(audio::kMasterBusId);
+        if (!snapshot_.empty() && !audio::FindSnapshotMut(*mixer_, snapshot_)) snapshot_.clear();  // (Undo で無くなった)
+        // 見せる値: スナップショットを選んでいれば、重み 1 で重ねた物 (形は同じ: 列と効果の番号はそのまま使える)。
+        const audio::EffectLookup lookup = [this](std::string_view id) { return FindKind(*host_, id); };
+        view_ = audio::ComposedMixer(*mixer_, snapshot_, &lookup);
         Live(host);
+        Preview(host.playing);
         Meters(c, host.playing);
 
         // 帯: ファイルの名前、列を送る、バスを足す。
@@ -168,7 +173,7 @@ public:
         const float addW = w::ButtonWidth(c, addLabel);
         if (w::Button(c, "mixer.add_bus", {top.Right() - addW, top.y, addW, top.h}, addLabel)) AddBusUnder(selected_);
         float right = top.Right() - addW - 6;
-        const std::vector<audio::BusColumn> columns = audio::BusColumns(*mixer_);
+        const std::vector<audio::BusColumn> columns = audio::BusColumns(view_);
         const float areaW = top.w;
         const float colW = std::clamp(areaW / static_cast<float>(std::max<size_t>(1, columns.size())), kColumnMinW, kColumnW);
         const size_t fits = std::max<size_t>(1, static_cast<size_t>((areaW + kColumnGap) / colW));
@@ -185,8 +190,12 @@ public:
         title.v = ui::VAlign::Center;
         c.P().Text({top.x, top.y, std::max(0.f, right - top.x - 6), top.h}, host.host.AssetFile(ref_).filename().wstring(), title);
 
+        // スナップショットの帯。
+        const Rect snapBar{top.x, top.Bottom() + 6, top.w, kBar};
+        DrawSnapshotBar(c, snapBar, host.playing);
+
         // 列 (上) と効果 (下)。
-        const float bodyY = top.Bottom() + 6;
+        const float bodyY = snapBar.Bottom() + 6;
         const float bodyH = r.Bottom() - kPad - bodyY;
         const float upperH = std::clamp(bodyH * 0.55f, std::min(bodyH, 200.f), 360.f);
         const Rect area{top.x, bodyY, top.w, upperH};
@@ -272,6 +281,205 @@ private:
         return k == 0 ? 1 : k;
     }
 
+    // --- スナップショット ------------------------------------------------------------------------
+
+    // 選んでいるスナップショット (読んだミキサーの。選んでいない: null)。
+    const audio::MixerSnapshot* Snap() const { return snapshot_.empty() || !mixer_ ? nullptr : audio::FindSnapshot(*mixer_, snapshot_); }
+    std::wstring SnapName(std::string_view id) const {
+        const audio::MixerSnapshot* s = mixer_ ? audio::FindSnapshot(*mixer_, id) : nullptr;
+        return s ? Utf8ToWide(s->name) : Utf8ToWide(std::string(id));
+    }
+    // 選んでいるスナップショットが覚えている値か。
+    bool Stored(std::string_view bus, audio::SnapshotTarget target, int slot = -1, std::string_view name = {}) const {
+        const audio::MixerSnapshot* s = Snap();
+        return s && audio::FindSnapshotValue(*s, bus, target, slot, name);
+    }
+
+    // 値の編集: スナップショットを選んでいれば、そこに覚える (的 = バス・何か・効果の番号と種類・欄)。いなければ元の
+    // ミキサーを `base` で変える。どちらも Undo の 1 件。
+    void EditValue(const std::string& label, uint64_t merge, const std::string& bus, audio::SnapshotTarget target, float value, int slot,
+                   const std::string& kind, const std::string& name, const std::function<bool(Mixer&)>& base) {
+        if (snapshot_.empty()) {
+            Edit(label, merge, base);
+            return;
+        }
+        const std::string snap = snapshot_;
+        Edit(std::format("{} (スナップショット「{}」に覚える)", label, WideToUtf8(SnapName(snap))), merge, [&](Mixer& m) {
+            audio::MixerSnapshot* s = audio::FindSnapshotMut(m, snap);
+            if (!s || !audio::FindBus(m, bus)) return false;
+            audio::RecordSnapshotValue(*s, bus, target, value, slot, kind, name);
+            return true;
+        });
+    }
+
+    // 覚えた値を外す (Undo の 1 件)。
+    void Forget(const std::string& bus, audio::SnapshotTarget target, int slot = -1, const std::string& name = {}) {
+        const std::string snap = snapshot_;
+        Edit("覚えた値を外す", 0, [&](Mixer& m) {
+            audio::MixerSnapshot* s = audio::FindSnapshotMut(m, snap);
+            return s && audio::ForgetSnapshotValue(*s, bus, target, slot, name);
+        });
+    }
+
+    // 試し聞き: Play 中で「試し聞き」がオンでスナップショットを選んでいる間、それをゲームの音に重ねる (変わったときだけ伝える)。
+    void Preview(bool playing) {
+        std::string want = playing && preview_ && !snapshot_.empty() ? snapshot_ : std::string();
+        if (want == previewSent_) return;
+        previewSent_ = std::move(want);
+        if (Link().preview) Link().preview(previewSent_);
+    }
+
+    // 帯: スナップショット [選ぶ ▾] [＋] [⋯] 切り替えの秒数 [  ] ☐ 試し聞き  ゲーム: 水中 100% ・ …
+    void DrawSnapshotBar(ui::Context& c, const Rect& r, bool playing) {
+        c.PushClip(r);
+        ui::TextStyle ts;
+        ts.color = theme::TextDim;
+        ts.v = ui::VAlign::Center;
+        float x = r.x;
+        const std::wstring head = Tr(L"スナップショット");
+        const float headW = c.P().TextWidth(head, theme::FontSize) + 8;
+        const Rect headR{x, r.y, headW, r.h};
+        c.P().Text(headR, head, ts);
+        if (c.IsHovered(headR)) {
+            w::Tooltip(c, Tr(L"ミキサーの状態を名前で覚えた物 (「水中」「ポーズ」など)。選ぶと、フェーダー・消音・効果の使う・効果の値を動かしたとき、元のミキサーではなくそのスナップショットに覚えます。スクリプト (rm::Audio::SetSnapshot) と部品「音の環境」が掛けます"));
+        }
+        x += headW;
+        const audio::MixerSnapshot* snap = Snap();
+        const Rect box{x, r.y + 1, std::min(200.f, std::max(80.f, r.Right() - x)), r.h - 2};
+        if (renaming_ == snapshot_ && renamingSnapshot_ && snap) {
+            DrawRename(c, box);
+        } else {
+            const std::wstring shown = snap ? Utf8ToWide(snap->name) : Tr(L"なし (元のミキサー)");
+            if (w::ComboBox(c, "mixer.snapshot", box, shown).clicked) OpenSnapshotChooser(box);
+        }
+        x = box.Right() + 4;
+        if (w::IconButton(c, "mixer.snapshot.add", {x, r.y, r.h, r.h}, w::Icon::Plus)) AddSnapshotAndRename();
+        if (c.IsHovered({x, r.y, r.h, r.h})) w::Tooltip(c, Tr(L"スナップショットを足す"));
+        x += r.h;
+        if (!snap) {
+            c.PopClip();
+            return;
+        }
+        const Rect more{x, r.y, r.h, r.h};
+        if (w::IconButton(c, "mixer.snapshot.more", more, w::Icon::Dots)) OpenSnapshotMenu(more);
+        x += r.h + 8;
+        // 切り替えの秒数。
+        const std::wstring fadeLabel = Tr(L"切り替えの秒数");
+        const float fadeW = c.P().TextWidth(fadeLabel, theme::FontSize) + 6;
+        const Rect fadeR{x, r.y, fadeW, r.h};
+        c.P().Text(fadeR, fadeLabel, ts);
+        if (c.IsHovered(fadeR)) w::Tooltip(c, Tr(L"スクリプトで秒数を決めずに切り替えたときのフェード"));
+        x += fadeW;
+        {
+            std::string& text = texts_["mixer.snapshot.fade"];
+            float fade = snap->fade;
+            if (w::NumberField(c, "mixer.snapshot.fade", {x, r.y + 1, 56, r.h - 2}, fade, 0.f, 30.f, text)) {
+                const std::string id = snapshot_;
+                const float v = std::clamp(fade, 0.f, 30.f);
+                Edit(std::format("スナップショット「{}」の切り替えの秒数を変える", snap->name), Gesture(c, "mixer.snapshot.fade"), [id, v](Mixer& m) {
+                    audio::MixerSnapshot* s = audio::FindSnapshotMut(m, id);
+                    if (!s || s->fade == v) return false;
+                    s->fade = v;
+                    return true;
+                });
+            }
+        }
+        x += 56 + 12;
+        // 試し聞き。
+        const std::wstring listen = Tr(L"試し聞き");
+        const float listenW = 26 + c.P().TextWidth(listen, theme::FontSize);
+        const Rect listenR{x, r.y + 5, listenW, r.h - 10};
+        w::Checkbox(c, "mixer.snapshot.preview", listenR, preview_, listen);
+        if (c.IsHovered(listenR)) w::Tooltip(c, Tr(L"Play 中、このスナップショットを重み 1 で一番上に掛けて聞きます (ゲームのスナップショットと音の環境の上に)"));
+        x += listenW + 12;
+        // Play 中: ゲームが今掛けているスナップショット。
+        if (playing) {
+            std::vector<audio::SnapshotLayer> layers;
+            std::wstring list;
+            if (Link().layers && Link().layers(layers)) {
+                for (const audio::SnapshotLayer& l : layers) {
+                    if (!list.empty()) list += L" ・ ";
+                    list += std::format(L"{} {:.0f}%", SnapName(l.id), std::clamp(l.weight, 0.f, 1.f) * 100.f);
+                }
+            }
+            ui::TextStyle game = ts;
+            game.size = 11;
+            game.color = theme::TextFaint;
+            c.P().Text({x, r.y, std::max(0.f, r.Right() - x), r.h}, TrF(L"ゲーム: {}", list.empty() ? Tr(L"(なし)") : list), game);
+            c.RequestAnimation();
+        }
+        c.PopClip();
+    }
+
+    // 選ぶメニュー: なし・スナップショット (ファイルの順)・足す。
+    void OpenSnapshotChooser(const Rect& at) {
+        actions_.clear();
+        w::Action none;
+        none.label = (snapshot_.empty() ? L"✓ " : L"") + Tr(L"なし (元のミキサー)");
+        none.run = [this] { snapshot_.clear(); };
+        actions_.push_back(none);
+        for (const audio::MixerSnapshot& s : mixer_->snapshots) {
+            w::Action a;
+            a.label = (s.id == snapshot_ ? L"✓ " : L"") + Utf8ToWide(s.name);
+            a.run = [this, id = s.id] { snapshot_ = id; };
+            actions_.push_back(a);
+        }
+        w::Action sep;
+        sep.separator = true;
+        actions_.push_back(sep);
+        w::Action add;
+        add.label = Tr(L"スナップショットを足す");
+        add.run = [this] { AddSnapshotAndRename(); };
+        actions_.push_back(add);
+        menu_.OpenAt(at.x, at.Bottom());
+    }
+
+    // ⋯: 名前を変える・消す。
+    void OpenSnapshotMenu(const Rect& at) {
+        const audio::MixerSnapshot* snap = Snap();
+        if (!snap) return;
+        actions_.clear();
+        const std::string id = snap->id, name = snap->name;
+        w::Action rename;
+        rename.label = Tr(L"名前を変える");
+        rename.run = [this, id, name] { StartSnapshotRename(id, name); };
+        actions_.push_back(rename);
+        w::Action sep;
+        sep.separator = true;
+        actions_.push_back(sep);
+        w::Action remove;
+        remove.label = Tr(L"消す");
+        remove.run = [this, id, name] {
+            Edit(std::format("スナップショット「{}」を消す", name), 0, [&](Mixer& m) { return audio::RemoveSnapshot(m, id); });
+            if (snapshot_ == id) snapshot_.clear();
+        };
+        actions_.push_back(remove);
+        menu_.OpenAt(at.x, at.Bottom());
+    }
+
+    // 新しいスナップショットを足して選び、名前を打てるようにする。
+    void AddSnapshotAndRename() {
+        std::string made, name;
+        const std::string base = TrU8("スナップショット");
+        Edit("スナップショットを足す", 0, [&](Mixer& m) {
+            name = audio::UniqueSnapshotName(m, base);
+            made = audio::AddSnapshot(m, name);
+            return true;
+        });
+        if (made.empty()) return;
+        snapshot_ = made;
+        StartSnapshotRename(made, name);
+    }
+
+    void StartSnapshotRename(const std::string& id, const std::string& name) {
+        renaming_ = id;
+        renamingSnapshot_ = true;
+        renameText_ = name;
+        renameFocus_ = true;
+        renameSeen_ = false;
+        snapshot_ = id;
+    }
+
     // --- ミキサーが無いとき --------------------------------------------------------------------
 
     void DrawEmpty(ui::Context& c, const Rect& r, SceneViewHost& host) {
@@ -312,7 +520,7 @@ private:
         // その欄を直に Undo の 1 件で変える (ゲームの設定の窓で選ぶのと同じ SetFieldCommand)。
         auto* settings = const_cast<game_production::GameSettings*>(host.settings);
         const reflect::TypeDesc& type = reflect::TypeOf<game_production::GameSettings>();
-        if (const auto f = FieldIndex(type, "mixer")) {
+        if (const auto f = FieldIndexOf(type, "mixer")) {
             host.host.History().Push(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{*f}, json::Value(settings->mixer.guid), json::Value(ref.guid),
                                                                                [settings] { return reflect::EditTarget{settings, nullptr}; }, "ミキサーを作る"),
                                      false);
@@ -323,7 +531,7 @@ private:
     // --- 列 (バス) -------------------------------------------------------------------------
 
     void DrawColumn(ui::Context& c, const Rect& cr, const audio::BusColumn& col) {
-        const MixerBus& b = mixer_->buses[col.index];
+        const MixerBus& b = view_.buses[col.index];  // (スナップショットを選んでいる: 重ねた値)
         const std::string id = b.id;
         const std::string key = "mixer.bus." + id;
         const bool selected = id == selected_;
@@ -343,7 +551,7 @@ private:
         y += 18;
         // 名前 (ダブルクリック: 名前を変える)。
         const Rect nameR{cr.x + 4, y, cr.w - 8, 22};
-        if (renaming_ == id) {
+        if (renaming_ == id && !renamingSnapshot_) {
             DrawRename(c, nameR);
         } else {
             const auto res = w::Selectable(c, key + ".name", nameR, false, true);
@@ -364,6 +572,7 @@ private:
             if (w::NumberField(c, key + ".db", dbR, db, audio::kFaderMinDb, audio::kFaderMaxDb, text)) {
                 SetVolume(id, b.name, db, Gesture(c, key + ".db"));
             }
+            if (Stored(id, audio::SnapshotTarget::Volume)) w::OverrideMark(c, cr.x + 3.5f, dbR.y + dbR.h * 0.5f);
         }
         y += 26;
         // フェーダーとメーター。
@@ -393,20 +602,22 @@ private:
         if (w::Button(c, key + ".mute", muteR, Tr(L"消音"), b.mute ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             const bool mute = !b.mute;
             const std::string label = mute ? std::format("バス「{}」を消音", b.name) : std::format("バス「{}」の消音をやめる", b.name);
-            Edit(label, 0, [id, mute](Mixer& m) {
+            EditValue(label, 0, id, audio::SnapshotTarget::Mute, mute ? 1.f : 0.f, -1, {}, {}, [id, mute](Mixer& m) {
                 MixerBus* bus = BusMut(m, id);
                 if (!bus) return false;
                 bus->mute = mute;
                 return true;
             });
         }
+        if (Stored(id, audio::SnapshotTarget::Mute)) w::OverrideMark(c, cr.x + 3.5f, muteR.y + muteR.h * 0.5f);
     }
 
     void SetVolume(const std::string& id, const std::string& name, float db, uint64_t merge) {
-        Edit(std::format("バス「{}」の音量を変える", name), merge, [id, db](Mixer& m) {
+        const float v = std::clamp(db, audio::kFaderMinDb, audio::kFaderMaxDb);
+        EditValue(std::format("バス「{}」の音量を変える", name), merge, id, audio::SnapshotTarget::Volume, v, -1, {}, {}, [id, v](Mixer& m) {
             MixerBus* bus = BusMut(m, id);
             if (!bus) return false;
-            bus->volumeDb = std::clamp(db, audio::kFaderMinDb, audio::kFaderMaxDb);
+            bus->volumeDb = v;
             return true;
         });
     }
@@ -428,6 +639,19 @@ private:
         if (!b) return;
         actions_.clear();
         const std::string name = b->name;
+        if (Snap()) {  // スナップショットを選んでいる: 覚えた値を外す (音量・消音)
+            const std::wstring forget = Tr(L"覚えた値を外す");
+            for (const auto& [target, what] : {std::pair{audio::SnapshotTarget::Volume, Tr(L"音量")}, std::pair{audio::SnapshotTarget::Mute, Tr(L"消音")}}) {
+                w::Action a;
+                a.label = std::format(L"{} ({})", forget, what);
+                a.enabled = Stored(id, target);
+                a.run = [this, id, t = target] { Forget(id, t); };
+                actions_.push_back(a);
+            }
+            w::Action sep;
+            sep.separator = true;
+            actions_.push_back(sep);
+        }
         w::Action rename;
         rename.label = Tr(L"名前を変える");
         rename.run = [this, id, name] { StartRename(id, name); };
@@ -467,6 +691,7 @@ private:
 
     void StartRename(const std::string& id, const std::string& name) {
         renaming_ = id;
+        renamingSnapshot_ = false;
         renameText_ = name;
         renameFocus_ = true;
         renameSeen_ = false;
@@ -496,6 +721,15 @@ private:
         const std::string id = renaming_, name = renameText_;
         renaming_.clear();
         if (cancel) return;
+        if (renamingSnapshot_) {
+            Edit(std::format("スナップショットの名前を「{}」に変える", name), 0, [&](Mixer& m) {
+                audio::MixerSnapshot* s = audio::FindSnapshotMut(m, id);
+                if (!s || name.empty() || s->name == name) return false;
+                s->name = name;
+                return true;
+            });
+            return;
+        }
         Edit(std::format("バスの名前を「{}」に変える", name), 0, [&](Mixer& m) {
             MixerBus* bus = BusMut(m, id);
             if (!bus || bus->name == name) return false;
@@ -507,7 +741,7 @@ private:
     // --- 効果 (選んだバスの) ---------------------------------------------------------------
 
     void DrawEffects(ui::Context& c, const Rect& r) {
-        const MixerBus* bus = audio::FindBus(*mixer_, selected_);
+        const MixerBus* bus = audio::FindBus(view_, selected_);  // (スナップショットを選んでいる: 重ねた値)
         if (!bus) return;
         const std::string busId = bus->id;
         ui::TextStyle head;
@@ -550,8 +784,12 @@ private:
         w::DrawRow(c, row, look);
         bool on = s.enabled;
         if (w::Checkbox(c, key + ".on", {row.x + 4, row.y + 4, 18, 18}, on, {})) {
-            EditSlot(busId, i, on ? "効果を使う" : "効果を外す", 0, [on](EffectSlot& e) { e.enabled = on; });
+            EditValue(on ? "効果を使う" : "効果を外す", 0, busId, audio::SnapshotTarget::EffectEnabled, on ? 1.f : 0.f, static_cast<int>(i), s.kind, {},
+                      SlotChange(busId, i, [on](EffectSlot& e) { e.enabled = on; }));
         }
+        if (Stored(busId, audio::SnapshotTarget::EffectEnabled, static_cast<int>(i))) w::OverrideMark(c, row.x + 25, row.y + 6);
+        // 右クリック (スナップショットを選んでいる間): 覚えた値を外す。
+        if (Snap() && c.IsHovered(row) && c.MousePressed(ui::Mouse::Right)) OpenSlotForgetMenu(c, busId, i);
         ui::TextStyle ts;
         ts.bold = true;
         ts.v = ui::VAlign::Center;
@@ -562,12 +800,8 @@ private:
         if (w::IconButton(c, key + ".up", {bx, row.y, kRow, kRow}, w::Icon::ChevronUp, i > 0)) MoveSlot(busId, i, -1);
         if (w::IconButton(c, key + ".down", {bx + kRow, row.y, kRow, kRow}, w::Icon::ChevronDown, i + 1 < count)) MoveSlot(busId, i, 1);
         if (w::IconButton(c, key + ".remove", {bx + 2 * kRow, row.y, kRow, kRow}, w::Icon::Close)) {
-            Edit("効果を消す", 0, [busId, i](Mixer& m) {
-                MixerBus* b = BusMut(m, busId);
-                if (!b || i >= b->effects.size()) return false;
-                b->effects.erase(b->effects.begin() + static_cast<std::ptrdiff_t>(i));
-                return true;
-            });
+            // (スナップショットのこの効果の覚えた値も外し、後ろの効果の番号を詰める: RemoveEffect)
+            Edit("効果を消す", 0, [busId, i](Mixer& m) { return audio::RemoveEffect(m, busId, i); });
         }
         float y = row.Bottom() + 4;
         if (!kind) return y;
@@ -588,6 +822,22 @@ private:
         if (p.tooltip && c.IsHovered(labelR)) w::Tooltip(c, Tr(p.tooltip));
         const Rect field{row.x + labelW, row.y, row.w - labelW, row.h};
         const std::string label = std::format("「{}」を変える", WideToUtf8(p.label ? Tr(p.label) : Utf8ToWide(std::string(p.name))));
+        const std::string kind = s.kind;
+        const int slot = static_cast<int>(i);
+        if (p.type != EffectParamType::Bus && Snap()) {
+            // 覚えた値の印 (欄の名前の左) と、右クリック「覚えた値を外す」。
+            const bool stored = Stored(busId, audio::SnapshotTarget::EffectValue, slot, p.name);
+            if (stored) w::OverrideMark(c, row.x - 8, row.y + row.h * 0.5f);
+            if (c.IsHovered(row) && c.MousePressed(ui::Mouse::Right)) {
+                actions_.clear();
+                w::Action a;
+                a.label = Tr(L"覚えた値を外す");
+                a.enabled = stored;
+                a.run = [this, busId, slot, name = std::string(p.name)] { Forget(busId, audio::SnapshotTarget::EffectValue, slot, name); };
+                actions_.push_back(a);
+                menu_.OpenAt(c.In().mouseX, c.In().mouseY);
+            }
+        }
         switch (p.type) {
             case EffectParamType::Number: {
                 const float v = audio::EffectValueOf(s, p);
@@ -596,16 +846,16 @@ private:
                 float pos = audio::ParamPosition(p, v);
                 if (sliderR.w > 30) {
                     if (c.IsHovered(sliderR) && c.In().pressed[0] && c.In().doubleClicked) {
-                        SetValue(busId, i, p, p.initial, label, 0);  // ダブルクリック: 初めの値
+                        SetValue(busId, i, kind, p, p.initial, label, 0);  // ダブルクリック: 初めの値
                     } else if (w::Slider(c, key, sliderR, pos, 0.f, 1.f)) {
-                        SetValue(busId, i, p, audio::ParamFromPosition(p, pos), label, Gesture(c, key));
+                        SetValue(busId, i, kind, p, audio::ParamFromPosition(p, pos), label, Gesture(c, key));
                     }
                 }
                 std::string& text = texts_[key];
                 float typed = v;
                 if (w::NumberField(c, key + ".n", {field.Right() - kNumW - kUnitW - 4, field.y + 1, kNumW, field.h - 2}, typed, std::min(p.min, p.max),
                                    std::max(p.min, p.max), text)) {
-                    SetValue(busId, i, p, typed, label, Gesture(c, key + ".n"));
+                    SetValue(busId, i, kind, p, typed, label, Gesture(c, key + ".n"));
                 }
                 ui::TextStyle unit = ts;
                 unit.color = theme::TextFaint;
@@ -614,7 +864,7 @@ private:
             }
             case EffectParamType::Toggle: {
                 bool on = audio::EffectValueOf(s, p) != 0;
-                if (w::Checkbox(c, key, {field.x, field.y + 4, 18, 18}, on, {})) SetValue(busId, i, p, on ? 1.f : 0.f, label, 0);
+                if (w::Checkbox(c, key, {field.x, field.y + 4, 18, 18}, on, {})) SetValue(busId, i, kind, p, on ? 1.f : 0.f, label, 0);
                 break;
             }
             case EffectParamType::Choice: {
@@ -627,7 +877,7 @@ private:
                         w::Action a;
                         a.label = (static_cast<int>(k) == now ? L"✓ " : L"") + Tr(p.choices[k]);
                         const float value = static_cast<float>(k);
-                        a.run = [this, busId, i, &p, value, label] { SetValue(busId, i, p, value, label, 0); };
+                        a.run = [this, busId, i, kind, &p, value, label] { SetValue(busId, i, kind, p, value, label, 0); };
                         actions_.push_back(a);
                     }
                     menu_.OpenAt(box.x, box.Bottom());
@@ -638,10 +888,12 @@ private:
                 const std::string now = audio::EffectTextOf(s, p);
                 const std::wstring shown = now.empty() ? Tr(L"(なし)") : audio::FindBus(*mixer_, now) ? BusName(*mixer_, now) : TrF(L"{} (ありません)", Utf8ToWide(now));
                 const Rect box{field.x, field.y + 1, std::min(field.w, 220.f), field.h - 2};
-                if (w::ComboBox(c, key, box, shown).clicked) {
+                // (バスを指す値はスナップショットに覚えられない: 選んでいる間は元のミキサーの値を見せるだけ)
+                if (!snapshot_.empty() && c.IsHovered(box)) w::Tooltip(c, Tr(L"バスを選ぶ欄はスナップショットに覚えられません。「なし (元のミキサー)」で変えます"));
+                if (w::ComboBox(c, key, box, shown, snapshot_.empty()).clicked) {
                     actions_.clear();
                     auto pick = [this, busId, i, &p, label](std::string bus) {
-                        EditSlot(busId, i, label, 0, [&p, bus](EffectSlot& e) { audio::SetEffectText(e, p, bus); });
+                        Edit(label, 0, SlotChange(busId, i, [&p, bus](EffectSlot& e) { audio::SetEffectText(e, p, bus); }));
                     };
                     w::Action none;
                     none.label = (now.empty() ? L"✓ " : L"") + Tr(L"(なし)");
@@ -662,24 +914,56 @@ private:
         }
     }
 
-    void SetValue(const std::string& busId, size_t i, const EffectParam& p, float value, const std::string& label, uint64_t merge) {
-        EditSlot(busId, i, label, merge, [&p, value](EffectSlot& e) { audio::SetEffectValue(e, p, value); });
+    // 欄の値を変える (スナップショットを選んでいれば覚える: 種類 `kind` の効果の `i` 番目の欄)。
+    void SetValue(const std::string& busId, size_t i, const std::string& kind, const EffectParam& p, float value, const std::string& label,
+                  uint64_t merge) {
+        EditValue(label, merge, busId, audio::SnapshotTarget::EffectValue, audio::ClampParam(p, value), static_cast<int>(i), kind, std::string(p.name),
+                  SlotChange(busId, i, [&p, value](EffectSlot& e) { audio::SetEffectValue(e, p, value); }));
     }
 
-    void EditSlot(const std::string& busId, size_t i, const std::string& label, uint64_t merge, const std::function<void(EffectSlot&)>& change) {
-        Edit(label, merge, [&](Mixer& m) {
+    // 元のミキサーのバス `busId` の `i` 番目の効果を `change` で変える編集。
+    static std::function<bool(Mixer&)> SlotChange(const std::string& busId, size_t i, std::function<void(EffectSlot&)> change) {
+        return [busId, i, change = std::move(change)](Mixer& m) {
             MixerBus* b = BusMut(m, busId);
             if (!b || i >= b->effects.size()) return false;
             change(b->effects[i]);
             return true;
-        });
+        };
     }
 
+    // 並べ替え (スナップショットの覚えた値の番号も入れ替える: MoveEffectIn)。
     void MoveSlot(const std::string& busId, size_t i, int by) {
-        Edit("効果を動かす", 0, [&](Mixer& m) {
-            MixerBus* b = BusMut(m, busId);
-            return b && audio::MoveEffect(*b, i, by);
-        });
+        Edit("効果を動かす", 0, [&](Mixer& m) { return audio::MoveEffectIn(m, busId, i, by); });
+    }
+
+    // 効果の見出しの右クリック (スナップショットを選んでいる間): 覚えた値を外す (使う)・この効果の覚えた値を全部外す。
+    void OpenSlotForgetMenu(ui::Context& c, const std::string& busId, size_t i) {
+        const audio::MixerSnapshot* snap = Snap();
+        if (!snap) return;
+        const int slot = static_cast<int>(i);
+        size_t count = 0;
+        for (const audio::SnapshotValue& v : snap->values) {
+            const bool ofSlot = v.target == audio::SnapshotTarget::EffectEnabled || v.target == audio::SnapshotTarget::EffectValue;
+            if (v.bus == busId && ofSlot && v.slot == slot) ++count;
+        }
+        actions_.clear();
+        w::Action one;
+        one.label = std::format(L"{} ({})", Tr(L"覚えた値を外す"), Tr(L"使う"));
+        one.enabled = Stored(busId, audio::SnapshotTarget::EffectEnabled, slot);
+        one.run = [this, busId, slot] { Forget(busId, audio::SnapshotTarget::EffectEnabled, slot); };
+        actions_.push_back(one);
+        w::Action all;
+        all.label = Tr(L"この効果の覚えた値を全部外す");
+        all.enabled = count > 0;
+        all.run = [this, busId, slot] {
+            const std::string snapId = snapshot_;
+            Edit("覚えた値を外す", 0, [&](Mixer& m) {
+                audio::MixerSnapshot* s = audio::FindSnapshotMut(m, snapId);
+                return s && audio::ForgetSnapshotSlot(*s, busId, slot) > 0;
+            });
+        };
+        actions_.push_back(all);
+        menu_.OpenAt(c.In().mouseX, c.In().mouseY);
     }
 
     // 「＋ 効果」: 種類をフォルダ (音色・響き・強さ …) に分けたメニュー。
@@ -753,6 +1037,11 @@ private:
     double meteredAt_ = -1;
     std::string renaming_, renameText_;
     bool renameFocus_ = false, renameSeen_ = false;
+    bool renamingSnapshot_ = false;  // renaming_ はスナップショットの id (false: バスの id)
+    std::string snapshot_;           // 選んでいるスナップショットの id (空: なし = 元のミキサーを編集)。ファイルには入れない
+    Mixer view_;                     // 見せるミキサー (スナップショットを重ねた物。毎フレーム作る)
+    bool preview_ = false;           // 「試し聞き」
+    std::string previewSent_;        // 最後に MixerPlayLink::preview へ伝えた id
     w::Popup menu_;
     std::vector<w::Action> actions_;  // 開いているメニューの行 (閉じるまで持つ)
 };
@@ -760,7 +1049,7 @@ private:
 // --- 音源の「バス」 ------------------------------------------------------------------------------
 
 // 今のミキサー (ゲームの設定の「ミキサー」。読めない・無い: 既定のミキサー)。中身が変わったときだけ読み直す。
-const Mixer& CurrentMixer(editor::SoftwareHost& host) {
+const Mixer& ReadCurrentMixer(editor::SoftwareHost& host) {
     static AssetRef ref;
     static std::string bytes;
     static Mixer mixer = audio::DefaultMixer();
@@ -790,33 +1079,18 @@ SourcePicker& Picker() {
     return p;
 }
 
-const AudioSource* SourceOn(const game_production::Scene& scene, int entity, size_t nth) {
-    const game_production::SceneEntity* e = scene.Find(entity);
-    const game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<AudioSource>().name, nth) : nullptr;
-    return c && c->Known() ? static_cast<const AudioSource*>(c->value.Get()) : nullptr;
-}
-
 // 部品「音源」の `nth` 番目の mixerBus を `bus` に (Undo の 1 件)。
 void SetSourceBus(const game_production::ComponentPanelHost& h, int entity, size_t nth, const std::string& bus) {
-    game_production::Scene* scene = h.scene;
-    editor::SoftwareHost* host = h.host;
-    const AudioSource* src = scene ? SourceOn(*scene, entity, nth) : nullptr;
-    const auto f = FieldIndex(reflect::TypeOf<AudioSource>(), "mixerBus");
-    if (!src || !host || !f || src->mixerBus == bus) return;
-    auto resolve = [scene, entity, nth]() -> reflect::EditTarget {
-        game_production::SceneEntity* e = scene->Find(entity);
-        game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<AudioSource>().name, nth) : nullptr;
-        return c && c->Known() ? reflect::EditTarget{c->value.Get(), &c->unknowns} : reflect::EditTarget{};
-    };
-    host->History().Push(std::make_unique<reflect::SetFieldCommand>(reflect::TypeOf<AudioSource>(), reflect::FieldPath{*f}, json::Value(src->mixerBus),
-                                                                    json::Value(bus), resolve, "音源のバスを変える"),
-                         false);
-    host->Redraw();
+    const AudioSource* src = h.scene ? ComponentOn<AudioSource>(*h.scene, entity, nth) : nullptr;
+    if (!src) return;
+    SetComponentField<AudioSource>(h, entity, nth, "mixerBus", json::Value(src->mixerBus), json::Value(bus), "音源のバスを変える");
 }
 
 }  // namespace
 
 void SetMixerPlayLink(const MixerPlayLink& link) { Link() = link; }
+
+const Mixer& CurrentMixer(editor::SoftwareHost& host) { return ReadCurrentMixer(host); }
 
 std::unique_ptr<game_production::SceneView> CreateMixerPanel() { return std::make_unique<MixerPanel>(); }
 
@@ -827,7 +1101,7 @@ float SourceBusPanelHeight(ui::Context& c, float width) {
 
 void DrawSourceBusPanel(ui::Context& c, const ui::Rect& r, const game_production::ComponentPanelHost& h, int entity) {
     if (!h.host || !h.scene) return;
-    const AudioSource* src = SourceOn(*h.scene, entity, h.nth);
+    const AudioSource* src = ComponentOn<AudioSource>(*h.scene, entity, h.nth);
     if (!src) return;
     const Mixer& mixer = CurrentMixer(*h.host);
     ui::TextStyle ts;
