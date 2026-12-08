@@ -120,6 +120,7 @@
     <ClCompile Include="TestAudioGame.cpp" />
     <ClCompile Include="TestAudioMixer.cpp" />
     <ClCompile Include="TestAudioVoice.cpp" />
+    <ClCompile Include="TestAudioSpaceGame.cpp" />
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />

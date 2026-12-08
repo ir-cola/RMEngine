@@ -3,8 +3,11 @@
 #include "core/reflect/Data.h"
 #include "rm_engine/audio/runtime/Sound.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_x_audio/runtime/AudioZone.h"
 #include "rm_engine/game_x_audio/runtime/SoundPack.h"
+#include "rm_engine/game_x_audio/runtime/SoundRay.h"
 #include "rm_engine/game_x_audio/runtime/sdk/RMAudioAbi.h"
+#include "rm_engine/space3d/runtime/View.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +31,11 @@ AudioService::Facts AudioService::DebugFacts() const {
     f.master = Volume(BusVolume::Master);
     f.musicVolume = Volume(BusVolume::Music);
     f.effects = Volume(BusVolume::Effects);
+    if (!switchTo_.empty()) {
+        const audio::MixerSnapshot* s = audio::FindSnapshot(composed_, switchTo_);
+        f.snapshot = s && !s->name.empty() ? s->name : switchTo_;
+    }
+    f.layers = layers_.size();
     return f;
 }
 
@@ -35,10 +43,48 @@ namespace gp = game_production;
 
 namespace {
 
-// 鳴っている声には後から変えられない値が変わった (変わったら鳴らし直す)。距離は 距離で小さくする のときだけ。
+// 鳴っている声には後から変えられない値が変わった (変わったら鳴らし直す)。距離の設定は SetDistanceModel で変える。
 bool NeedsRestart(const AudioSource& was, const AudioSource& now) {
-    return was.sound != now.sound || was.loop != now.loop || was.bus != now.bus || was.mixerBus != now.mixerBus || was.spatial != now.spatial ||
-           (now.spatial && (was.minDistance != now.minDistance || was.maxDistance != now.maxDistance));
+    return was.sound != now.sound || was.loop != now.loop || was.bus != now.bus || was.mixerBus != now.mixerBus;
+}
+
+// 距離の設定 (DistanceParams が埋める欄) が同じか。
+bool SameDistance(const audio::PlayParams& a, const audio::PlayParams& b) {
+    if (a.spatial != b.spatial || a.minDistance != b.minDistance || a.maxDistance != b.maxDistance || a.rolloff != b.rolloff ||
+        a.airAbsorption != b.airAbsorption || a.doppler != b.doppler || a.curve.size() != b.curve.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.curve.size(); ++i) {
+        if (a.curve[i].distance != b.curve[i].distance || a.curve[i].volume != b.curve[i].volume) return false;
+    }
+    return true;
+}
+
+// 壁の光線 (SoundRay.h): `from` (音源) から `to` (聞く人) へ、真ん中と、出どころを kRayOffset だけずらしたまわりの光線
+// (3D: 横 2 本・上下 2 本。`flat` (2D): 平面の中の横 2 本だけ)。光線ごとの通した割合から audio::WallMuffle。
+audio::Muffle CastWalls(const SoundRayInfo& ray, gp::Scene& scene, Vec3 from, Vec3 to, int self, bool flat, float wallVolume) {
+    using namespace space3d;  // (Vec3 の + - * と Cross ...)
+    const Vec3 d = to - from;
+    const float len = Length(d);
+    if (!(len > 1e-4f) || !std::isfinite(len)) return {};
+    const Vec3 dir = d * (1.f / len);
+    float rays[5] = {};
+    size_t n = 0;
+    rays[n++] = ray.pass(scene, from, to, self);
+    if (flat) {
+        const Vec3 side = Normalize(Vec3{-dir.y, dir.x, 0}) * kRayOffset;
+        rays[n++] = ray.pass(scene, from + side, to, self);
+        rays[n++] = ray.pass(scene, from - side, to, self);
+    } else {
+        const Vec3 helper = std::fabs(dir.y) < 0.99f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};  // (真上・真下を向く線: 横は X から)
+        const Vec3 side = Normalize(Cross(dir, helper));
+        const Vec3 up = Cross(side, dir);
+        rays[n++] = ray.pass(scene, from + side * kRayOffset, to, self);
+        rays[n++] = ray.pass(scene, from - side * kRayOffset, to, self);
+        rays[n++] = ray.pass(scene, from + up * kRayOffset, to, self);
+        rays[n++] = ray.pass(scene, from - up * kRayOffset, to, self);
+    }
+    return audio::WallMuffle(std::span<const float>(rays, n), wallVolume);
 }
 
 audio::MixerBus* FindBusIn(audio::Mixer& m, std::string_view id) {
@@ -66,6 +112,18 @@ float RandomizedPitch(float pitch, float semitones, float random01) {
     return pitch * std::exp2(u / 12.f);
 }
 
+audio::PlayParams DistanceParams(const AudioSource& c) {
+    audio::PlayParams p;
+    p.spatial = c.spatial;
+    p.minDistance = c.minDistance;
+    p.maxDistance = c.maxDistance;
+    p.rolloff = c.rolloff;
+    p.curve = c.curve;
+    p.airAbsorption = c.airAbsorption;
+    p.doppler = c.doppler ? c.dopplerScale : 0.f;
+    return p;
+}
+
 // (音を出す装置はエンジンのスレッドが開く。無かったときの知らせは、エンジンの知らせとして Frame で届く)
 namespace {
 AudioService* gRunning = nullptr;  // (AudioService::Running)
@@ -77,7 +135,8 @@ AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std:
     gRunning = this;
     // 効果の種類: 組み込みと、プラグインが差し出したもの (ミキサーのファイルは種類の id で指す)。
     const RuntimeRegistry* registry = host_.registry;
-    engine_->SetEffectLookup([registry](std::string_view id) { return FindEffectKind(registry, id); });
+    lookup_ = [registry](std::string_view id) { return FindEffectKind(registry, id); };
+    engine_->SetEffectLookup(lookup_);
     // ゲームの設定のミキサー (Play の始めに)。
     WatchMixer(true);
     engine_->SetMixer(applied_);
@@ -86,13 +145,126 @@ AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std:
 
 const audio::EffectKind* AudioService::EffectKindOf(std::string_view id) const { return FindEffectKind(host_.registry, id); }
 
-// --- スナップショット (土台: 段階 ② の担当が中身を書く) ------------------------------------------------
-bool AudioService::SetSnapshot(std::string_view, float) { return false; }
-bool AudioService::BlendSnapshot(std::string_view, float, float) { return false; }
-float AudioService::SnapshotWeight(std::string_view) const { return 0.f; }
-std::string AudioService::CurrentSnapshot() const { return {}; }
-std::vector<audio::SnapshotLayer> AudioService::SnapshotLayers() const { return {}; }
-void AudioService::PreviewSnapshot(std::string_view) {}
+// --- スナップショット ----------------------------------------------------------------------------
+void AudioService::Aim(Fade& f, float target, float seconds) {
+    f.target = target;
+    if (!(seconds > 0) || !std::isfinite(seconds)) {
+        f.weight = target;
+        f.rate = 0;
+    } else {
+        f.rate = std::fabs(target - f.weight) / seconds;  // (今の重みから `seconds` 秒でちょうど着く)
+    }
+}
+
+void AudioService::Advance(std::vector<Fade>& list, float dt) {
+    for (Fade& f : list) {
+        if (f.weight == f.target) continue;
+        const float step = f.rate > 0 ? f.rate * dt : std::fabs(f.target - f.weight);
+        f.weight = f.weight < f.target ? std::min(f.target, f.weight + step) : std::max(f.target, f.weight - step);
+    }
+    std::erase_if(list, [](const Fade& f) { return f.weight <= 0 && f.target <= 0; });
+}
+
+bool AudioService::SetSnapshot(std::string_view idOrName, float fade) {
+    const audio::MixerSnapshot* to = idOrName.empty() ? nullptr : audio::FindSnapshot(composed_, idOrName);
+    if (!idOrName.empty() && !to) return false;
+    // 秒数: 負 (決めていない) → 切り替え先の「切り替えの秒数」(空へ戻す: 今の切り替え先のもの)。
+    const audio::MixerSnapshot* own = to ? to : audio::FindSnapshot(composed_, switchTo_);
+    const float seconds = fade >= 0 && std::isfinite(fade) ? fade : own ? own->fade : 0.f;
+    const std::string id = to ? to->id : std::string();
+    Fade next{id};
+    for (auto it = switch_.begin(); it != switch_.end();) {
+        if (!id.empty() && it->id == id) {
+            next = *it;  // (抜けている途中の物へ戻る: 今の重みから)
+            it = switch_.erase(it);
+            continue;
+        }
+        Aim(*it, 0, seconds);
+        ++it;
+    }
+    if (!id.empty()) {
+        Aim(next, 1, seconds);
+        switch_.push_back(std::move(next));  // (今の物は一番上)
+    }
+    std::erase_if(switch_, [](const Fade& f) { return f.weight <= 0 && f.target <= 0; });
+    switchTo_ = id;
+    ApplyLayers(false);
+    return true;
+}
+
+bool AudioService::BlendSnapshot(std::string_view idOrName, float weight, float fade) {
+    const audio::MixerSnapshot* s = idOrName.empty() ? nullptr : audio::FindSnapshot(composed_, idOrName);
+    if (!s || !std::isfinite(weight)) return false;
+    const float seconds = fade >= 0 && std::isfinite(fade) ? fade : s->fade;
+    auto it = std::find_if(blends_.begin(), blends_.end(), [&](const Fade& f) { return f.id == s->id; });
+    if (it == blends_.end()) {
+        blends_.push_back({s->id});
+        it = blends_.end() - 1;
+    }
+    Aim(*it, std::clamp(weight, 0.f, 1.f), seconds);
+    std::erase_if(blends_, [](const Fade& f) { return f.weight <= 0 && f.target <= 0; });
+    ApplyLayers(false);
+    return true;
+}
+
+float AudioService::SnapshotWeight(std::string_view idOrName) const {
+    const audio::MixerSnapshot* s = idOrName.empty() ? nullptr : audio::FindSnapshot(composed_, idOrName);
+    if (!s) return 0.f;
+    float w = 0;
+    for (const audio::SnapshotLayer& l : layers_) {
+        if (l.id == s->id) w = std::max(w, l.weight);
+    }
+    return w;
+}
+
+std::string AudioService::CurrentSnapshot() const { return switchTo_; }
+
+std::vector<audio::SnapshotLayer> AudioService::SnapshotLayers() const { return layers_; }
+
+void AudioService::PreviewSnapshot(std::string_view id) {
+    const audio::MixerSnapshot* s = id.empty() ? nullptr : audio::FindSnapshot(composed_, id);
+    preview_ = s ? s->id : std::string();
+    ApplyLayers(false);
+}
+
+void AudioService::ApplyLayers(bool force) {
+    // 重ねる順: 切り替え → 重ね → 音の環境 → 試し聞き。重み 0 の物と、ミキサーに無いスナップショットは除く。
+    std::vector<audio::SnapshotLayer> layers;
+    layers.reserve(switch_.size() + blends_.size() + zones_.size() + 1);
+    auto add = [&](std::string_view idOrName, float weight) {
+        if (!(weight > 0)) return;
+        if (const audio::MixerSnapshot* s = audio::FindSnapshot(composed_, idOrName)) layers.push_back({s->id, std::min(weight, 1.f)});
+    };
+    for (const Fade& f : switch_) add(f.id, f.weight);
+    for (const Fade& f : blends_) add(f.id, f.weight);
+    for (const audio::SnapshotLayer& z : zones_) add(z.id, z.weight);
+    if (!preview_.empty()) add(preview_, 1);
+    if (!force && layers == layers_) return;
+    layers_ = std::move(layers);
+    applied_ = layers_.empty() ? composed_ : audio::ApplySnapshots(composed_, layers_, &lookup_);
+    mixerDirty_ = true;
+}
+
+void AudioService::FindZones(gp::Scene& scene, const Vec3* ear) {
+    struct Hit {
+        int priority = 0, entity = 0;
+        audio::SnapshotLayer layer;
+    };
+    std::vector<Hit> hits;
+    if (ear) {
+        gp::ForEachComponent(scene, reflect::TypeOf<AudioZone>().name, [&](gp::SceneEntity& e, gp::Component& c) {
+            if (!c.Known()) return;
+            const auto* z = static_cast<const AudioZone*>(c.value.Get());
+            ZonePlace place;
+            if (z->snapshot.empty() || !ZonePlaceOf(scene, e.data.id, place)) return;
+            const float w = ZoneWeightAt(*z, place, *ear);
+            if (w > 0) hits.push_back({z->priority, e.data.id, {z->snapshot, w}});
+        });
+    }
+    std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.priority != b.priority ? a.priority < b.priority : a.entity < b.entity; });
+    zones_.clear();
+    for (Hit& h : hits) zones_.push_back(std::move(h.layer));
+}
 
 // --- ミキサー ----------------------------------------------------------------------------------
 void AudioService::WatchMixer(bool force) {
@@ -147,8 +319,8 @@ void AudioService::EditMixer(const AssetRef& file, const audio::Mixer& mixer) {
 
 void AudioService::SetBaseMixer(audio::Mixer mixer) {
     base_ = std::move(mixer);
-    applied_ = Compose();
-    mixerDirty_ = true;
+    composed_ = Compose();
+    ApplyLayers(true);
 }
 
 audio::Mixer AudioService::Compose() const {
@@ -183,8 +355,8 @@ void AudioService::Edit(ScriptEdit edit) {
     } else {
         edits_.push_back(std::move(edit));
     }
-    applied_ = Compose();
-    mixerDirty_ = true;
+    composed_ = Compose();
+    ApplyLayers(true);
 }
 
 std::string AudioService::BusIdOf(std::string_view bus) const {
@@ -207,7 +379,7 @@ bool AudioService::SetBusVolumeDb(std::string_view bus, float db) {
 
 float AudioService::BusVolumeDb(std::string_view bus) const {
     const std::string id = BusIdOf(bus);
-    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(applied_, id);
+    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(composed_, id);  // (スナップショットの前)
     return b ? b->volumeDb : 0.f;
 }
 
@@ -218,7 +390,7 @@ float AudioService::BusLevel(std::string_view bus) const {
 
 bool AudioService::SetEffectEnabled(std::string_view bus, int n, bool on) {
     const std::string id = BusIdOf(bus);
-    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(applied_, id);
+    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(composed_, id);
     if (!b || n < 0 || static_cast<size_t>(n) >= b->effects.size()) return false;
     Edit({id, n, b->effects[static_cast<size_t>(n)].kind, {}, on ? 1.f : 0.f});
     return true;
@@ -226,7 +398,7 @@ bool AudioService::SetEffectEnabled(std::string_view bus, int n, bool on) {
 
 bool AudioService::SetEffectValue(std::string_view bus, int n, std::string_view name, float value) {
     const std::string id = BusIdOf(bus);
-    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(applied_, id);
+    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(composed_, id);
     if (!b || n < 0 || static_cast<size_t>(n) >= b->effects.size() || name.empty() || !std::isfinite(value)) return false;
     const std::string& kind = b->effects[static_cast<size_t>(n)].kind;
     const audio::EffectKind* k = EffectKindOf(kind);
@@ -278,19 +450,32 @@ const audio::SoundSource* AudioService::Sound(const AssetRef& ref) {
 }
 
 void AudioService::Frame(const gp::PlayFrame& f) {
+    ++frames_;
+    const float dt = std::isfinite(f.dt) ? std::max(0.f, f.dt) : 0.f;  // (実際の秒数: 時間の倍率を掛けない)
     // 音量: ゲーム設定のもの (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
     engine_->SetVolumes(Volume(BusVolume::Master), Volume(BusVolume::Music), Volume(BusVolume::Effects));
     // ミキサー: ゲームの設定で別のファイルにした・ファイルを保存した・エディターのパネルやスクリプトが変えた。
     WatchMixer(false);
+    // 聞く人: ゲームのカメラ。
+    gp::Pose ear;
+    const bool heard = f.camera != 0 && f.camera <= static_cast<uint64_t>(std::numeric_limits<int>::max()) && host_.registry &&
+                       gp::EntityPose(*host_.registry, f.scene, static_cast<int>(f.camera), ear);
+    if (heard) engine_->SetListener(ear.position, ear.forward, ear.up);
+    const Vec3* earAt = heard ? &ear.position : nullptr;
+    // スナップショット: 切り替え・重ねのフェードを進め、音の環境を見て、層を重ねる (変わったときだけエンジンへ)。
+    Advance(switch_, dt);
+    Advance(blends_, dt);
+    FindZones(f.scene, earAt);
+    ApplyLayers(false);
     if (mixerDirty_) {
         engine_->SetMixer(applied_);
         mixerDirty_ = false;
     }
-    // 聞く人: ゲームのカメラ。
-    gp::Pose ear;
-    if (f.camera != 0 && f.camera <= static_cast<uint64_t>(std::numeric_limits<int>::max()) && host_.registry &&
-        gp::EntityPose(*host_.registry, f.scene, static_cast<int>(f.camera), ear)) {
-        engine_->SetListener(ear.position, ear.forward, ear.up);
+    // 壁を調べる答え手 (つなぎ 音 × 物理。無い: 壁でこもらない)。
+    const SoundRayInfo* ray = nullptr;
+    if (host_.registry) {
+        const auto rays = host_.registry->Contributions<SoundRayInfo>(kSoundRayPoint);
+        if (!rays.empty()) ray = rays.front().item;
     }
     // 動いているエンティティの 音源 部品: 新しいものは鳴り始め、他は値に追従する。
     std::unordered_map<SourceKey, Source, KeyHash> seen;
@@ -325,10 +510,16 @@ void AudioService::Frame(const gp::PlayFrame& f) {
             } else {
                 engine_->SetVolume(s.voice, a->volume);
                 engine_->SetPitch(s.voice, a->pitch * s.pitchFactor);
+                // 距離の設定が変わった: 鳴らし直さずに渡す。
+                if (const audio::PlayParams now = DistanceParams(*a); !SameDistance(DistanceParams(s.started), now)) {
+                    engine_->SetDistanceModel(s.voice, now);
+                    s.started = *a;
+                }
                 gp::Pose at;
                 if (a->spatial && host_.registry && gp::EntityPose(*host_.registry, f.scene, e.data.id, at)) engine_->SetPosition(s.voice, at.position);
             }
         }
+        Occlude(*a, s, f.scene, earAt, ray, dt);
         seen.emplace(key, s);
     });
     // なくなったもの (削除、オフ): フェード付きで止める。
@@ -396,7 +587,7 @@ AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s,
     s.paused = false;
     s.fade = c.fade;
     s.started = c;
-    audio::PlayParams p;
+    audio::PlayParams p = DistanceParams(c);
     p.volume = c.volume;
     // ピッチのゆらぎ: 鳴らすたびに決める (鳴っている間は同じ)。
     s.pitchFactor = c.pitchRandom > 0 ? RandomizedPitch(1, c.pitchRandom, std::uniform_real_distribution<float>(0.f, 1.f)(random_)) : 1.f;
@@ -407,10 +598,9 @@ AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s,
     p.fadeIn = c.fade;
     gp::Pose at;
     if (c.spatial && host_.registry && gp::EntityPose(*host_.registry, scene, s.entity, at)) {
-        p.spatial = true;
         p.position = at.position;
-        p.minDistance = c.minDistance;
-        p.maxDistance = c.maxDistance;
+    } else {
+        p.spatial = false;  // (場所が分からない: どこでも同じに)
     }
     if (c.bus == AudioBus::Music) {
         s.voice = StartMusic(c.sound, p, c.fade, &c);
@@ -444,6 +634,54 @@ AudioService::VoiceId AudioService::StartMusic(const AssetRef& ref, audio::PlayP
     musicOwner_ = owner;
     musicFade_ = static_cast<float>(fade);
     return music_;
+}
+
+void AudioService::Occlude(const AudioSource& a, Source& s, gp::Scene& scene, const Vec3* ear, const SoundRayInfo* ray, float dt) {
+    if (s.voice == 0) return;
+    if (!(a.spatial && a.occlusion && ray && ray->pass && ear)) {
+        s.wallTarget = s.muffle = {};  // (外した・答え手が無い: すぐこもらない)
+        s.rayed = false;
+    } else {
+        // kRayEvery フレームに 1 回 (音源ごとにずらす。始めは待たない)。聞こえなくなる距離より遠い: 飛ばさない。
+        gp::Pose at;
+        if ((!s.rayed || (frames_ + static_cast<unsigned>(s.entity)) % kRayEvery == 0) && host_.registry &&
+            gp::EntityPose(*host_.registry, scene, s.entity, at)) {
+            const Vec3 d{ear->x - at.position.x, ear->y - at.position.y, ear->z - at.position.z};
+            if (std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) <= std::max(0.f, a.maxDistance)) {
+                s.wallTarget = CastWalls(*ray, scene, at.position, *ear, s.entity, IsFlatEntity(scene, s.entity), a.wallVolume);
+                s.rayed = true;
+            }
+        }
+        s.muffle = audio::SmoothMuffle(s.muffle, s.wallTarget, dt);
+        // ほとんど着いた: 目標そのものに (いつまでも小さな違いを送り続けない)。
+        if (std::fabs(s.muffle.gain - s.wallTarget.gain) < 1e-4f && std::fabs(s.muffle.cutoffHz - s.wallTarget.cutoffHz) < 0.5f) s.muffle = s.wallTarget;
+    }
+    if (s.sentVoice != s.voice) {  // (新しい声: エンジンでは こもらない から始まる)
+        s.sentVoice = s.voice;
+        s.sent = {};
+    }
+    if (s.muffle != s.sent) {
+        engine_->SetOcclusion(s.voice, s.muffle);
+        s.sent = s.muffle;
+    }
+}
+
+const AudioService::Source* AudioService::FindSource(const gp::Scene& scene, int entity) const {
+    const gp::SceneEntity* e = scene.Find(entity);
+    const gp::Component* c = e ? e->FindComponent(reflect::TypeOf<AudioSource>().name) : nullptr;
+    if (!c || !c->Known()) return nullptr;
+    const auto it = sources_.find(SourceKey{c->value.Get(), entity});
+    return it == sources_.end() ? nullptr : &it->second;
+}
+
+AudioService::VoiceId AudioService::SourceVoice(const gp::Scene& scene, int entity) const {
+    const Source* s = FindSource(scene, entity);
+    return s && s->voice != 0 && engine_->IsPlaying(s->voice) ? s->voice : 0;
+}
+
+audio::Muffle AudioService::SourceMuffle(const gp::Scene& scene, int entity) const {
+    const Source* s = FindSource(scene, entity);
+    return s ? s->sent : audio::Muffle{};
 }
 
 void AudioService::StopVoice(Source& s) {
@@ -657,6 +895,22 @@ int SetEffectValueV(void* ctx, const char* bus, int n, const char* name, float v
 
 constexpr RmAudioApi2 kTable2{kTable, &SetBusVolumeV, &BusVolumeV, &BusLevelV, &SetEffectEnabledV, &SetEffectValueV};
 
+// 版 3: スナップショット。
+int SetSnapshotV(void* ctx, const char* name, float fadeSeconds) {
+    AudioService* s = ServiceOf(ctx);
+    return s && s->SetSnapshot(Text(name), fadeSeconds) ? 1 : 0;
+}
+int BlendSnapshotV(void* ctx, const char* name, float weight, float fadeSeconds) {
+    AudioService* s = ServiceOf(ctx);
+    return s && s->BlendSnapshot(Text(name), weight, fadeSeconds) ? 1 : 0;
+}
+float SnapshotWeightV(void* ctx, const char* name) {
+    AudioService* s = ServiceOf(ctx);
+    return s ? s->SnapshotWeight(Text(name)) : 0.f;
+}
+
+constexpr RmAudioApi3 kTable3{kTable2, &SetSnapshotV, &BlendSnapshotV, &SnapshotWeightV};
+
 }  // namespace
 
 const gp::ScriptApiPart& ScriptAudioPart() {
@@ -666,6 +920,11 @@ const gp::ScriptApiPart& ScriptAudioPart() {
 
 const gp::ScriptApiPart& ScriptAudioPart2() {
     static const gp::ScriptApiPart part{RM_PART_AUDIO, RM_PART_AUDIO_VERSION2, &kTable2};
+    return part;
+}
+
+const gp::ScriptApiPart& ScriptAudioPart3() {
+    static const gp::ScriptApiPart part{RM_PART_AUDIO, RM_PART_AUDIO_VERSION3, &kTable3};
     return part;
 }
 

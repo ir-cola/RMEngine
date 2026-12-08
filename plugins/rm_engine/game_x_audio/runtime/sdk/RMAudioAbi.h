@@ -44,6 +44,20 @@ typedef struct RmAudioApi2 {
     int (*setEffectValue)(void* ctx, const char* bus, int n, const char* name, float value); /* name: 効果の欄の保存する名前 (EffectParam::name) */
 } RmAudioApi2;
 
+/* 音、版 3: 版 2 のすべて (先頭に同じ並びで) と、スナップショット (docs/AUDIO_MIXER.md 8 章)。
+ * name: ミキサーのスナップショットの id か名前 (UTF-8、0 で終わる。id を先に探す)。fadeSeconds: 負 = そのスナップショットの
+ * 「切り替えの秒数」。無いスナップショット: 0 を返す (何もしない)。 */
+#define RM_PART_AUDIO_VERSION3 3u
+typedef struct RmAudioApi3 {
+    RmAudioApi2 v2;
+    /* 切り替え: name へフェードで移る (前のものは同じ秒数で抜ける)。name が空: 何も掛けない状態へ戻す。 */
+    int (*setSnapshot)(void* ctx, const char* name, float fadeSeconds);
+    /* 重ね: name の重みを fadeSeconds 秒で weight (0..1) へ (0: 抜ける)。切り替えの上に重なる。 */
+    int (*blendSnapshot)(void* ctx, const char* name, float weight, float fadeSeconds);
+    /* 今掛かっている重み (切り替え・重ね・音の環境のうち一番大きい物。0..1) */
+    float (*snapshotWeight)(void* ctx, const char* name);
+} RmAudioApi3;
+
 #ifdef __cplusplus
 }
 #endif

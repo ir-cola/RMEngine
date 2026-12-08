@@ -28,6 +28,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // スクリプト: rm::Audio / rm::AudioSource (sdk/RMAudio.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart2());  // (ミキサー)
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAudioPart3());  // (スナップショット)
 }
 
 }  // namespace rm::game_x_audio
