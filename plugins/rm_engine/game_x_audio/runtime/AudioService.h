@@ -22,6 +22,22 @@
 // (rm::Audio::SetBusVolume ...) はその上に重ねる (ファイルを編集しても消えない。保存はしない)。
 // 音源は mixerBus のバスへ (空: 鳴らす先が BGM なら music、効果音なら effects)。ピッチのゆらぎ (pitchRandom) は
 // 鳴らすたびに ×2^(u/12)、u は [-pitchRandom, +pitchRandom] で一様。
+//
+// 段階 ② 空間と状態 (docs/AUDIO_MIXER.md 8 章):
+//   スナップショット  毎フレーム、層を 重ねる順 (下の SetSnapshot の前のコメント) に並べ、重み 0 の物を除いて
+//                     audio::ApplySnapshots で重ね、変わったときだけエンジンへ (値だけの変化: 木を作り直さない)。
+//                     切り替え・重ねのフェードは PlayFrame::dt (実際の秒数。時間の倍率を掛けない) で進む: ゲームが
+//                     自分で止まっている間 (rm::SetTimeScale(0) のポーズ画面) も「ポーズ」のスナップショットが
+//                     フェードインする。エディターの ⏸ (Frame が来ない) の間は進まない。
+//   音の環境          有効なエンティティの「音の環境」ごとに、聞く人 (ゲームのカメラ) での重み (ZoneWeightAt) で
+//                     その範囲のスナップショットを重ねる。2D の物 (Transform 2D) は z を見ない。カメラが無い: 掛けない
+//   音源の距離        小さくなり方・曲線・空気のこもり・ドップラー (DistanceParams) を鳴らすときに渡し、鳴っている間に
+//                     変わったら SetDistanceModel (鳴らし直さない。鳴らし直すのは 音・ループ・鳴らす先 が変わったとき)
+//   壁                「壁でこもる」音源は kRayEvery フレームに 1 回 (音源ごとにずらす)、口 kSoundRayPoint の最初の
+//                     答え手に光線を尋ねる: 音源 → 聞く人の真ん中 1 本と、音源を kRayOffset だけ横・上下にずらした
+//                     4 本 (2D の物: 平面の中の横 2 本だけ。計 3 本)。audio::WallMuffle が目標、毎フレーム
+//                     audio::SmoothMuffle で近づけて SetOcclusion。聞こえなくなる距離より遠い音源は光線を飛ばさない
+//                     (前の目標のまま)。答え手が無い・壁でこもるを外した: こもらない (一度だけ Muffle{} を送る)。
 
 #include "rm_engine/audio/runtime/AudioEngine.h"
 #include "rm_engine/audio/runtime/Mixer.h"
@@ -41,11 +57,18 @@
 
 namespace rm::game_x_audio {
 
+struct SoundRayInfo;  // (SoundRay.h)
+
 inline constexpr char kAudioServiceName[] = "rm_engine.game_x_audio.audio";
 inline constexpr std::chrono::milliseconds kLookMixer{500};  // ミキサーのファイルを読み直す間隔 (エディター)
+inline constexpr unsigned kRayEvery = 4;       // 壁の光線: 音源ごとにこのフレーム数に 1 回
+inline constexpr float kRayOffset = 0.5f;      // 壁の光線: まわりの光線の出どころを音源からずらす幅 (単位)
 
 // ピッチのゆらぎ: `pitch` × 2^(u/12)、u = (2 × `random01` - 1) × `semitones` (random01 は 0..1 の一様な数)。
 float RandomizedPitch(float pitch, float semitones, float random01);
+// 音源の距離の設定 (spatial・そのままの距離・聞こえなくなる距離・小さくなり方・曲線・空気のこもり・ドップラー。
+// ドップラーはオフなら 0、オンなら強さ)。鳴らすとき (PlayParams) と鳴っている間の SetDistanceModel の両方がこれを使う。
+audio::PlayParams DistanceParams(const AudioSource& source);
 
 class AudioService final : public game_production::PlayService, public game_production::SoundPlayer {
 public:
@@ -81,8 +104,13 @@ public:
     bool SourcePause(game_production::Scene& scene, int entity, bool paused);
     bool SourcePlaying(game_production::Scene& scene, int entity);
 
+    // 音源の今の声 (0: 鳴っていない・音源が無い) と、今送っている壁のこもり (テスト・デバッグ)。
+    VoiceId SourceVoice(const game_production::Scene& scene, int entity) const;
+    audio::Muffle SourceMuffle(const game_production::Scene& scene, int entity) const;
+
     // --- ミキサー (docs/AUDIO_MIXER.md) ---
-    // 今鳴らしているミキサー (ファイル、またはエディターが渡した編集中のものに、スクリプトの変更を重ねたもの)。
+    // 今鳴らしているミキサー (ファイル、またはエディターが渡した編集中のものに、スクリプトの変更と、スナップショットの
+    // 層を重ねたもの)。
     const audio::Mixer& CurrentMixer() const { return applied_; }
     // エディターのミキサーのパネル: ファイル `file` の、保存する前の編集 `mixer` を鳴らす (ゲームの設定のミキサーが
     // `file` のときだけ。ほかのファイル: 何もしない)。値だけの変化はすぐ聞こえ、バス・効果の足し引きは木を作り直す。
@@ -100,6 +128,8 @@ public:
     // バスの名前か id から id (id を先に見る。無い: 空)。
     std::string BusIdOf(std::string_view bus) const;
     // スクリプト (RMAudio.h の rm::Audio::SetBusVolume ...)。無いバス・効果・欄: false / 0。
+    // BusVolumeDb はスナップショットを掛ける前の値 (ファイル + スクリプトの変更): スクリプトが自分で変えた値を読み
+    // 戻せる (BusVolume - 3 を SetBusVolume しても、スナップショットの分が積もらない)。
     bool SetBusVolumeDb(std::string_view bus, float db);
     float BusVolumeDb(std::string_view bus) const;
     float BusLevel(std::string_view bus) const;  // 今のピーク (倍率)
@@ -116,9 +146,9 @@ public:
     bool SetSnapshot(std::string_view idOrName, float fade = -1);
     // 重ね: `idOrName` の重みを `fade` 秒で `weight` (0..1) へ (0 にすると抜ける)。無い: false。
     bool BlendSnapshot(std::string_view idOrName, float weight, float fade = -1);
-    // 今そのスナップショットが掛かっている重み (切り替え・重ね・音の環境のうち一番大きい物。無い: 0)。
+    // 今そのスナップショットが掛かっている重み (切り替え・重ね・音の環境・試し聞きのうち一番大きい物。無い: 0)。
     float SnapshotWeight(std::string_view idOrName) const;
-    // 今の切り替え先 (SetSnapshot。空: なし)。
+    // 今の切り替え先の id (SetSnapshot。空: なし)。
     std::string CurrentSnapshot() const;
     // 今掛けている層 (重ねる順。重み 0 の物は除く): デバッグ パネルとミキサーのパネルが見せる。
     std::vector<audio::SnapshotLayer> SnapshotLayers() const;
@@ -135,6 +165,8 @@ public:
         size_t sources = 0;
         std::string music;
         float master = 1, musicVolume = 1, effects = 1;
+        std::string snapshot;  // 今の切り替え先の名前 (空: なし)
+        size_t layers = 0;     // 今掛けているスナップショットの層の数 (切り替え・重ね・音の環境・試し聞き)
     };
     Facts DebugFacts() const;
     VoiceId Music() const { return music_; }
@@ -148,8 +180,17 @@ private:
         // 始めから鳴らす はもう済んだ (Frame が見た、またはスクリプトが Play / Stop した)。false: BeginPlay の
         // スクリプトが Pause で作っただけ。
         bool settled = false;
-        AudioSource started;  // 鳴らし始めたときの値 (音・ループ・鳴らす先・距離が変わったら鳴らし直す)
+        AudioSource started;  // 鳴らし始めたときの値 (音・ループ・鳴らす先が変わったら鳴らし直す。距離は SetDistanceModel)
         float pitchFactor = 1;  // 鳴らし始めたときのピッチのゆらぎ (毎フレームのピッチにも掛ける)
+        // 壁: 光線から作った目標、滑らかにした今の値、声に送った値とその声 (声が変われば送り直す)、光線を飛ばしたか。
+        audio::Muffle wallTarget, muffle, sent;
+        VoiceId sentVoice = 0;
+        bool rayed = false;
+    };
+    // 切り替え・重ねの 1 枚: スナップショットの id、今の重み、目標、1 秒に動く量 (0: すぐ)。
+    struct Fade {
+        std::string id;
+        float weight = 0, target = 0, rate = 0;
     };
     // スクリプトのミキサーの変更 (ファイルのミキサーの上に重ねる)。slot < 0: バスの音量 (dB)。name が空: 効果の使う。
     struct ScriptEdit {
@@ -174,12 +215,32 @@ private:
     void SetBaseMixer(audio::Mixer mixer);
     void Edit(ScriptEdit edit);
     audio::Mixer Compose() const;
+    // スナップショットの層を並べ直し、変わっていれば (か `force`) applied_ を作り直してエンジンへ渡す印を付ける。
+    void ApplyLayers(bool force);
+    // フェード: `f` を `seconds` 秒 (0 以下: すぐ) で `target` へ向ける / dt だけ進めて、抜けきった物を除く。
+    static void Aim(Fade& f, float target, float seconds);
+    static void Advance(std::vector<Fade>& list, float dt);
+    const Source* FindSource(const game_production::Scene& scene, int entity) const;
+    void FindZones(game_production::Scene& scene, const Vec3* ear);
+    void Occlude(const AudioSource& a, Source& s, game_production::Scene& scene, const Vec3* ear, const SoundRayInfo* ray, float dt);
 
     const game_production::PlayHost& host_;
-    // ミキサー: ファイル (かエディター) のもの、スクリプトの変更、それを重ねて鳴らしているもの。
+    // ミキサー: ファイル (かエディター) のもの、スクリプトの変更、その 2 つを重ねた物、さらにスナップショットの層を
+    // 重ねて鳴らしているもの。
     audio::Mixer base_ = audio::DefaultMixer();
     std::vector<ScriptEdit> edits_;
+    audio::Mixer composed_ = audio::DefaultMixer();
     audio::Mixer applied_ = audio::DefaultMixer();
+    audio::EffectLookup lookup_;  // 効果の種類 (組み込み + プラグイン)。エンジンと ApplySnapshots が使う
+    // スナップショット: 切り替え (抜けていく物と今の物。今の物が最後)、その id、重ね (頼んだ順)、音の環境 (毎フレーム
+    // 作る。優先の低い順)、試し聞き、今掛けている層 (重ねる順。重み 0 の物・無い id は除く)。
+    std::vector<Fade> switch_;
+    std::string switchTo_;
+    std::vector<Fade> blends_;
+    std::vector<audio::SnapshotLayer> zones_;
+    std::string preview_;
+    std::vector<audio::SnapshotLayer> layers_;
+    unsigned frames_ = 0;  // Frame の回数 (壁の光線をずらす)
     bool mixerDirty_ = false;  // applied_ をまだエンジンに渡していない
     std::string mixerGuid_;    // 読んだファイル (ゲームの設定のミキサー)
     std::string mixerBytes_;   // その中身 (変わったら読み直す)
@@ -203,5 +264,7 @@ private:
 const game_production::ScriptApiPart& ScriptAudioPart();
 // 版 2: 版 1 のすべてと、ミキサー (バスの音量・メーター・効果の使う / 値)。
 const game_production::ScriptApiPart& ScriptAudioPart2();
+// 版 3: 版 2 のすべてと、スナップショット (切り替え・重ね・今の重み)。
+const game_production::ScriptApiPart& ScriptAudioPart3();
 
 }  // namespace rm::game_x_audio

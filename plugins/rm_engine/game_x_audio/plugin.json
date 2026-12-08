@@ -7,6 +7,8 @@
   "connectorFor": { "author": "rm_engine", "name": "game_production" },
   "requires": [
     { "author": "rm_engine", "name": "game_production" },
-    { "author": "rm_engine", "name": "audio" }
+    { "author": "rm_engine", "name": "audio" },
+    { "author": "rm_engine", "name": "space3d" },
+    { "author": "rm_engine", "name": "space2d" }
   ]
 }

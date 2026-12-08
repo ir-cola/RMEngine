@@ -8,6 +8,7 @@
 
 #include "base/Math.h"
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/Scene.h"
 
 #include <string>
 
@@ -34,5 +35,22 @@ struct AudioZone {
 // 範囲の中心から見た聞く人の場所 `local` (範囲の向きで。大きさは掛けない) での重み (強さを掛ける前の 0..1)。
 // `size` (箱の幅・高さ・奥行き) と `radius` は世界の大きさ (Transform の大きさを掛けた物)。`flat` (2D): 箱は z、球は z を見ない。
 float ZoneWeight(ZoneShape shape, Vec3 local, Vec3 size, float radius, float blend, bool flat = false);
+
+// --- 世界の中で (AudioService が毎フレーム。エディターのシーンビューの範囲も同じ物を使う) ---
+// エンティティの置き場所: 世界の中心、向きの 3 軸 (長さ 1)、軸ごとの大きさ。親の Transform も掛けた世界の行列
+// (space3d::WorldMatrix / space2d::WorldMatrix) から。ゆがみ (親の不均一な大きさ × 回転) は見ない (近い値)。
+struct ZonePlace {
+    Vec3 center{0, 0, 0};
+    Vec3 axisX{1, 0, 0}, axisY{0, 1, 0}, axisZ{0, 0, 1};
+    Vec3 scale{1, 1, 1};
+    bool flat = false;  // Transform 2D の物 (2D のゲーム): z を見ない
+};
+// `entity` の置き場所 (Transform をたどる。無ければ Transform 2D)。どちらも無い・無いエンティティ: false。
+bool ZonePlaceOf(const game_production::Scene& scene, int entity, ZonePlace& out);
+// エンティティが 2D の物か (Transform 2D を持ち、Transform を持たない)。
+bool IsFlatEntity(const game_production::Scene& scene, int entity);
+// 聞く人 `listener` (世界) での `zone` の重み (強さを掛けた 0..1)。箱の大きさ・半径にはその置き場所の大きさを掛ける
+// (半径は一番大きい向き)。境のぼかしは世界の長さのまま (大きさを掛けない)。
+float ZoneWeightAt(const AudioZone& zone, const ZonePlace& place, Vec3 listener);
 
 }  // namespace rm::game_x_audio
