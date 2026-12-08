@@ -31,6 +31,10 @@ inline const RmAudioApi3* Table3() {
     static const RmAudioApi3* api = Part<RmAudioApi3>(RM_PART_AUDIO, RM_PART_AUDIO_VERSION3);
     return api;
 }
+inline const RmAudioApi4* Table4() {
+    static const RmAudioApi4* api = Part<RmAudioApi4>(RM_PART_AUDIO, RM_PART_AUDIO_VERSION4);
+    return api;
+}
 }  // namespace detail
 
 enum class Bus { Master = 0, Music = 1, Effects = 2 };
@@ -126,6 +130,25 @@ inline float SnapshotWeight(std::string_view name) {
     const std::string n(name);
     const RmAudioApi3* t = detail::Table3();
     return t ? t->snapshotWeight(Api()->ctx, n.c_str()) : 0.f;
+}
+
+// --- 立体音響 (HRTF: ヘッドホンで、左右だけでなく上下・前後からも聞こえる) ---
+// 始めはゲームの設定の「立体音響」。遊ぶ人の設定画面から変える (ゲームの設定より強い。ゲームが止まると戻る)。
+//   rm::Audio::SetHrtf(rm::Audio::Hrtf::Off);              // 使わない
+//   if (rm::Audio::HrtfActive()) ... "ヘッドホンで聞いています"
+enum class Hrtf { Auto = 0, On = 1, Off = 2 };  // 自動 (出す先がヘッドホンのとき)・いつも・使わない
+inline void SetHrtf(Hrtf mode) {
+    if (const RmAudioApi4* t = detail::Table4()) t->setHrtf(Api()->ctx, static_cast<int>(mode));
+}
+// 今の掛け方 (SetHrtf で決めた物、無ければゲームの設定の物)。
+inline Hrtf HrtfSetting() {
+    const RmAudioApi4* t = detail::Table4();
+    return t ? static_cast<Hrtf>(t->hrtfSetting(Api()->ctx)) : Hrtf::Auto;
+}
+// 今掛かっているか (自動: 出す先がヘッドホンのときだけ。いつも: 出す先が 2 チャンネルなら)。
+inline bool HrtfActive() {
+    const RmAudioApi4* t = detail::Table4();
+    return t && t->hrtfActive(Api()->ctx) != 0;
 }
 }  // namespace Audio
 

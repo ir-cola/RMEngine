@@ -58,6 +58,19 @@ typedef struct RmAudioApi3 {
     float (*snapshotWeight)(void* ctx, const char* name);
 } RmAudioApi3;
 
+/* 音、版 4: 版 3 のすべて (先頭に同じ並びで) と、立体音響 (HRTF。docs/AUDIO_MIXER.md 9 章)。
+ * mode: 0 = 自動 (出す先がヘッドホンのとき)、1 = いつも、2 = 使わない。 */
+#define RM_PART_AUDIO_VERSION4 4u
+typedef struct RmAudioApi4 {
+    RmAudioApi3 v3;
+    /* 遊ぶ人の設定: ゲームの設定の「立体音響」より強い。ゲームが止まると戻る。mode が範囲の外: 0 を返す (何もしない)。 */
+    int (*setHrtf)(void* ctx, int mode);
+    /* 今の掛け方 (setHrtf で決めた物、無ければゲームの設定の物)。 */
+    int (*hrtfSetting)(void* ctx);
+    /* 今掛かっているか (1: ヘッドホンなどで上下・前後からも聞こえている)。 */
+    int (*hrtfActive)(void* ctx);
+} RmAudioApi4;
+
 #ifdef __cplusplus
 }
 #endif

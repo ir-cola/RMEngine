@@ -38,6 +38,14 @@
 //                     4 本 (2D の物: 平面の中の横 2 本だけ。計 3 本)。audio::WallMuffle が目標、毎フレーム
 //                     audio::SmoothMuffle で近づけて SetOcclusion。聞こえなくなる距離より遠い音源は光線を飛ばさない
 //                     (前の目標のまま)。答え手が無い・壁でこもるを外した: こもらない (一度だけ Muffle{} を送る)。
+//
+// 段階 ③ 立体音響 (HRTF。docs/AUDIO_MIXER.md 9 章):
+//   いつ掛けるか      ゲームの設定の「立体音響」(使う・同時に掛ける数) を Play の始めと、変わったフレームにエンジンへ
+//                     (AudioEngine::SetHrtf)。スクリプトの SetHrtf (遊ぶ人の設定画面) はゲームの設定より強い。この Play の
+//                     間だけ (■ でサービスごと消えるので、次の Play はゲームの設定から)
+//   音源              音源の「立体音響」は、距離で小さくする音のときだけ PlayParams::hrtf に (DistanceParams)。鳴っている間に
+//                     変わったら、ほかの距離の設定と同じく SetDistanceModel (鳴らし直さない)。スクリプトの PlayAt (場所から
+//                     鳴らす 1 回の音) は いつも候補 (音源の既定と同じ)
 
 #include "rm_engine/audio/runtime/AudioEngine.h"
 #include "rm_engine/audio/runtime/Mixer.h"
@@ -67,8 +75,11 @@ inline constexpr float kRayOffset = 0.5f;      // 壁の光線: まわりの光�
 // ピッチのゆらぎ: `pitch` × 2^(u/12)、u = (2 × `random01` - 1) × `semitones` (random01 は 0..1 の一様な数)。
 float RandomizedPitch(float pitch, float semitones, float random01);
 // 音源の距離の設定 (spatial・そのままの距離・聞こえなくなる距離・小さくなり方・曲線・空気のこもり・ドップラー。
-// ドップラーはオフなら 0、オンなら強さ)。鳴らすとき (PlayParams) と鳴っている間の SetDistanceModel の両方がこれを使う。
+// ドップラーはオフなら 0、オンなら強さ。立体音響は距離で小さくするときだけ)。鳴らすとき (PlayParams) と鳴っている間の
+// SetDistanceModel の両方がこれを使う。
 audio::PlayParams DistanceParams(const AudioSource& source);
+// ゲームの設定の「立体音響」の「使う」を、エンジンの掛け方に。
+audio::HrtfMode HrtfModeOf(game_production::HrtfSetting setting);
 
 class AudioService final : public game_production::PlayService, public game_production::SoundPlayer {
 public:
@@ -155,6 +166,14 @@ public:
     // エディターのミキサーのパネル: そのスナップショットを重み 1 で一番上に掛けて聞く (空: やめる)。Play の中だけ。
     void PreviewSnapshot(std::string_view id);
 
+    // --- 立体音響 (段階 ③。docs/AUDIO_MIXER.md 9 章) ---
+    // スクリプト (遊ぶ人の設定画面): ゲームの設定の「使う」より強い。この Play の間だけ。すぐエンジンへ。
+    void SetHrtf(audio::HrtfMode mode);
+    // 今の掛け方 (スクリプトが決めた物、無ければゲームの設定の物)。
+    audio::HrtfMode HrtfSetting() const;
+    // 今掛けているか (AudioEngine::Hrtf().active: いつも → 出す先が 2 チャンネル、自動 → さらにヘッドホン)。
+    bool HrtfActive() const;
+
     audio::AudioEngine& Engine() { return *engine_; }
 
     // エディターの デバッグ パネル用: デバイス、鳴っている声、知っている 音源、音楽のファイル
@@ -223,6 +242,8 @@ private:
     const Source* FindSource(const game_production::Scene& scene, int entity) const;
     void FindZones(game_production::Scene& scene, const Vec3* ear);
     void Occlude(const AudioSource& a, Source& s, game_production::Scene& scene, const Vec3* ear, int listener, const SoundRayInfo* ray, float dt);
+    // 立体音響の掛け方と同時に掛ける数 (HrtfSetting とゲームの設定) を、前に送った物と違えばエンジンへ (`force`: いつも)。
+    void ApplyHrtf(bool force);
 
     const game_production::PlayHost& host_;
     // ミキサー: ファイル (かエディター) のもの、スクリプトの変更、その 2 つを重ねた物、さらにスナップショットの層を
@@ -251,6 +272,10 @@ private:
     std::unordered_map<std::string, std::optional<audio::SoundSource>> sounds_;  // アセット id ごと (nullopt: 読めない)
     std::unordered_map<SourceKey, Source, KeyHash> sources_;
     float scriptVolume_[3] = {-1, -1, -1};  // スクリプトが決めた値 (< 0: ゲーム設定のもの)
+    // 立体音響: スクリプトが決めた掛け方 (無い: ゲームの設定のもの) と、エンジンに送った掛け方・数。
+    std::optional<audio::HrtfMode> scriptHrtf_;
+    audio::HrtfMode sentHrtf_ = audio::HrtfMode::Auto;
+    int sentHrtfVoices_ = 0;
     // 音楽: その声、その音、始めたもの (音源のオブジェクト。null: スクリプト)、そのシーンが
     // なくなったか (SceneSwitched: 引き継がれなければ次の Frame で止める)。
     VoiceId music_ = 0;
@@ -266,5 +291,7 @@ const game_production::ScriptApiPart& ScriptAudioPart();
 const game_production::ScriptApiPart& ScriptAudioPart2();
 // 版 3: 版 2 のすべてと、スナップショット (切り替え・重ね・今の重み)。
 const game_production::ScriptApiPart& ScriptAudioPart3();
+// 版 4: 版 3 のすべてと、立体音響 (遊ぶ人の掛け方・今の掛け方・今掛けているか)。
+const game_production::ScriptApiPart& ScriptAudioPart4();
 
 }  // namespace rm::game_x_audio
