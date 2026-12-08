@@ -8,6 +8,7 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/audio/runtime/Mixer.h"
 #include "rm_engine/audio/runtime/Sound.h"
+#include "rm_engine/audio_x_physics/runtime/Register.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_x_2d/runtime/Id.h"
@@ -59,7 +60,7 @@ audio::Mixer SpaceMixer() {
 // 壁の答え手 (つなぎ 音 × 物理 の代わり): いつも gPass を返し、尋ねられた回数を数える。
 float gPass = 1;
 int gRays = 0;
-float FakePass(Scene&, Vec3, Vec3, int) {
+float FakePass(Scene&, Vec3, Vec3, int, int) {
     ++gRays;
     return gPass;
 }
@@ -425,4 +426,17 @@ RM_TEST(AudioSpaceGame_ScriptPart3) {
     // サービスがない: 何もしない。
     ScriptWorld none;
     CHECK(api->setSnapshot(&none, "水中", 0) == 0 && api->blendSnapshot(&none, "水中", 1, 0) == 0 && api->snapshotWeight(&none, "水中") == 0.f);
+}
+
+// 壁の光線は聞く人 (カメラ) とその親 (一人称のプレイヤーの体) を通り抜ける (つなぎ 音 × 物理)。
+RM_TEST(AudioSpaceGame_WallRaysSkipTheListenersBody) {
+    game_production::Scene scene;
+    const int body = scene.Create("体");
+    const int cam = scene.Create("カメラ", body);
+    const int wall = scene.Create("壁");
+    CHECK(audio_x_physics::HoldsListener(scene, body, cam));
+    CHECK(audio_x_physics::HoldsListener(scene, cam, cam));
+    CHECK(!audio_x_physics::HoldsListener(scene, wall, cam));
+    CHECK(!audio_x_physics::HoldsListener(scene, body, 0));
+    CHECK(!audio_x_physics::HoldsListener(scene, cam, body));  // (子は通り抜けない)
 }

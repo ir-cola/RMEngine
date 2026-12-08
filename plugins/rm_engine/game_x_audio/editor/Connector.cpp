@@ -63,8 +63,7 @@ void FillZone(game_production::Scene& scene, int entity) { game_production::AddC
 
 // シーンビューの線 (docs/AUDIO_MIXER.md 8 章): 選んだ音源の聞こえる範囲 (距離で小さくするとき) と、選んだ音の環境の
 // 範囲 (外の形と、全部掛かる内側)。場所と 2D / 3D はゲームの空間のプラグイン (PlaceInfo: 音を鳴らす所と同じ
-// EntityPose の順) から。2D: 場所は XY、範囲の箱は回さない (2D の場所は向きを持たない)。
-// 範囲の大きさに Transform の大きさは掛けない (PlaceInfo の Pose は大きさを持たない)。
+// EntityPose の順) から。音の環境の範囲は鳴らす所と同じ ZonePlaceOf (向き・Transform の大きさ) から。
 void RangeLines(editor::SoftwareHost& host, const game_production::Scene& scene, std::span<const int> selection, bool all,
                 game_production::DebugDraw& out) {
     if (!all && selection.empty()) return;
@@ -91,19 +90,14 @@ void RangeLines(editor::SoftwareHost& host, const game_production::Scene& scene,
         outer.clear();
         inner.clear();
         if (src && src->spatial) SourceRangeSegments(pose.position, src->minDistance, src->maxDistance, flat, outer, inner);
-        if (zone) {
+        // 音の環境: 鳴らす所と同じ置き場所 (ZonePlaceOf: 向きと Transform の大きさ。2D は平面の中で回る)。
+        if (ZonePlace zp; zone && ZonePlaceOf(scene, id, zp)) {
             LineFrame frame;
-            frame.origin = pose.position;
-            if (flat) {
-                frame.origin.z = 0;
-            } else {
-                // 右 = 上 × 前 (左手系: +Z が前、+Y が上で +X が右)。
-                const Vec3 u = pose.up, f = pose.forward;
-                frame.up = u;
-                frame.forward = f;
-                frame.right = {u.y * f.z - u.z * f.y, u.z * f.x - u.x * f.z, u.x * f.y - u.y * f.x};
-            }
-            ZoneSegments(*zone, frame, {1, 1, 1}, flat, outer, inner);
+            frame.origin = zp.center;
+            frame.right = zp.axisX;
+            frame.up = zp.axisY;
+            frame.forward = zp.axisZ;
+            ZoneSegments(*zone, frame, zp.scale, zp.flat, outer, inner);
         }
         for (const LineSeg& s : outer) out.Add(space, s.a, s.b, editor::theme::SceneSound(), 0);
         for (const LineSeg& s : inner) out.Add(space, s.a, s.b, editor::theme::SceneSoundInner(), 0);
@@ -134,6 +128,8 @@ void SoundLines(const game_production::DebugContext& ctx, std::vector<game_produ
     out.push_back({editor::Tr(L"音源の部品 (動いている)"), editor::TrF(L"{} 個", f.sources)});
     out.push_back({editor::Tr(L"BGM"), f.music.empty() ? editor::Tr(L"(なし)") : Utf8ToWide(f.music), !f.music.empty()});
     out.push_back({editor::Tr(L"音量"), editor::TrF(L"全体 {:.2f} ・ BGM {:.2f} ・ 効果音 {:.2f}", f.master, f.musicVolume, f.effects)});
+    out.push_back({editor::Tr(L"スナップショット"), editor::TrF(L"{} (重ねている層 {} 個)", f.snapshot.empty() ? editor::Tr(L"(なし)") : Utf8ToWide(f.snapshot), f.layers),
+                   f.layers > 0});
 }
 
 }  // namespace

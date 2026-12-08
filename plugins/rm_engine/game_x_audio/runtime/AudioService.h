@@ -222,7 +222,7 @@ private:
     static void Advance(std::vector<Fade>& list, float dt);
     const Source* FindSource(const game_production::Scene& scene, int entity) const;
     void FindZones(game_production::Scene& scene, const Vec3* ear);
-    void Occlude(const AudioSource& a, Source& s, game_production::Scene& scene, const Vec3* ear, const SoundRayInfo* ray, float dt);
+    void Occlude(const AudioSource& a, Source& s, game_production::Scene& scene, const Vec3* ear, int listener, const SoundRayInfo* ray, float dt);
 
     const game_production::PlayHost& host_;
     // ミキサー: ファイル (かエディター) のもの、スクリプトの変更、その 2 つを重ねた物、さらにスナップショットの層を

@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.119",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "音: ミキサーに「スナップショット」を足しました。「水中」「ポーズ」のようにバスの音量と効果の値を覚え、スクリプトの rm::Audio::SetSnapshot でフェードしながら切り替えます。ミキサーのタブでスナップショットを選んで編集し、Play 中は「試し聞き」",
+          "en": "Audio: added mixer snapshots. Store bus volumes and effect values as named states such as 'Underwater' or 'Pause' and switch between them with a fade using rm::Audio::SetSnapshot. Pick and edit a snapshot in the Mixer tab, and use 'Listen' during Play"
+        },
+        {
+          "ja": "音: 部品「音の環境」を足しました。箱か球の範囲に入ると選んだスナップショットが掛かります (洞窟でリバーブなど)。境のぼかし・強さ・優先",
+          "en": "Audio: added the 'Audio zone' component. Entering its box or sphere applies the chosen snapshot (reverb in a cave, for example), with border blend, intensity and priority"
+        },
+        {
+          "ja": "音: 音源の距離に「小さくなり方」(現実・直線・対数・なし・自分で描く曲線)・「遠くでこもる」・「ドップラー効果」を足しました。選ぶとシーンビューに聞こえる範囲の球",
+          "en": "Audio: audio sources gained 'Rolloff' (realistic, linear, logarithmic, none or a custom curve), 'Muffle with distance' and 'Doppler effect'. Selected sources show their audible range in the scene view"
+        },
+        {
+          "ja": "音: 音源の「壁でこもる」を足しました。カメラとの間のコライダーで小さく・こもって聞こえます (物理の光線)。コライダーの「音を通す強さ」で通り具合を決めます",
+          "en": "Audio: added 'Muffle behind walls' to audio sources. Colliders between the source and the camera make it quieter and muffled (physics rays); a collider's 'Sound pass-through' sets how much gets through"
+        }
+      ]
+    },
+    {
       "version": "0.0.118",
       "date": "2026-12-08",
       "items": [

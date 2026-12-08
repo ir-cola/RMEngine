@@ -16,8 +16,9 @@ inline constexpr char kSoundRayPoint[] = "rm_engine.game_x_audio.sound_ray";
 
 struct SoundRayInfo {
     // `from` から `to` までの線分を音が通る割合 (0: ふさがれた .. 1: 何も無い)。途中のコライダーの「音を通す強さ」を
-    // 掛け合わせる (トリガーは見ない)。エンティティ `ignore` (音源自身。0: なし) には当たらない。物理がまだ無い: 1。
-    float (*pass)(game_production::Scene& scene, Vec3 from, Vec3 to, int ignore) = nullptr;
+    // 掛け合わせる (トリガーは見ない)。エンティティ `ignore` (音源自身。0: なし) には当たらない。聞く人 `listener` (ゲームの
+    // カメラ。0: なし) とその親たち (一人称のカメラを持つプレイヤーの体) も見ない。物理がまだ無い: 1。
+    float (*pass)(game_production::Scene& scene, Vec3 from, Vec3 to, int ignore, int listener) = nullptr;
 };
 
 }  // namespace rm::game_x_audio

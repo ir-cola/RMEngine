@@ -22,7 +22,19 @@ float SoundPassOf(const game_production::Scene& scene, int entity) {
     return 0.f;
 }
 
-float PassAlong(game_production::Scene& scene, Vec3 from, Vec3 to, int ignore) {
+bool HoldsListener(const game_production::Scene& scene, int entity, int listener) {
+    if (entity == 0 || listener == 0) return false;
+    int at = listener;
+    for (int steps = 0; at != 0 && steps < 256; ++steps) {  // (壊れた親のめぐりでも止まる)
+        if (at == entity) return true;
+        const game_production::SceneEntity* e = scene.Find(at);
+        if (!e) return false;
+        at = e->data.parent;
+    }
+    return false;
+}
+
+float PassAlong(game_production::Scene& scene, Vec3 from, Vec3 to, int ignore, int listener) {
     const physics::PhysicsWorld* world = physics::FindWorldOf(scene);  // (まだ物理が動いていない: 何も無い)
     if (!world) return 1.f;
     const Vec3 d{to.x - from.x, to.y - from.y, to.z - from.z};
@@ -37,7 +49,7 @@ float PassAlong(game_production::Scene& scene, Vec3 from, Vec3 to, int ignore) {
     for (int i = 0; i < kMaxWalls && pass > 0.001f && left > 0; ++i) {
         const auto hit = world->Raycast(at, dir, left, skip);
         if (!hit) break;
-        pass *= SoundPassOf(scene, hit->entity);
+        if (!HoldsListener(scene, hit->entity, listener)) pass *= SoundPassOf(scene, hit->entity);
         const float step = hit->distance + kPast;
         at = {at.x + dir.x * step, at.y + dir.y * step, at.z + dir.z * step};
         left -= step;

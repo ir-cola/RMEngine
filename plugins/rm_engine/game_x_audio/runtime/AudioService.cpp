@@ -62,7 +62,7 @@ bool SameDistance(const audio::PlayParams& a, const audio::PlayParams& b) {
 
 // 壁の光線 (SoundRay.h): `from` (音源) から `to` (聞く人) へ、真ん中と、出どころを kRayOffset だけずらしたまわりの光線
 // (3D: 横 2 本・上下 2 本。`flat` (2D): 平面の中の横 2 本だけ)。光線ごとの通した割合から audio::WallMuffle。
-audio::Muffle CastWalls(const SoundRayInfo& ray, gp::Scene& scene, Vec3 from, Vec3 to, int self, bool flat, float wallVolume) {
+audio::Muffle CastWalls(const SoundRayInfo& ray, gp::Scene& scene, Vec3 from, Vec3 to, int self, int listener, bool flat, float wallVolume) {
     using namespace space3d;  // (Vec3 の + - * と Cross ...)
     const Vec3 d = to - from;
     const float len = Length(d);
@@ -70,19 +70,19 @@ audio::Muffle CastWalls(const SoundRayInfo& ray, gp::Scene& scene, Vec3 from, Ve
     const Vec3 dir = d * (1.f / len);
     float rays[5] = {};
     size_t n = 0;
-    rays[n++] = ray.pass(scene, from, to, self);
+    rays[n++] = ray.pass(scene, from, to, self, listener);
     if (flat) {
         const Vec3 side = Normalize(Vec3{-dir.y, dir.x, 0}) * kRayOffset;
-        rays[n++] = ray.pass(scene, from + side, to, self);
-        rays[n++] = ray.pass(scene, from - side, to, self);
+        rays[n++] = ray.pass(scene, from + side, to, self, listener);
+        rays[n++] = ray.pass(scene, from - side, to, self, listener);
     } else {
         const Vec3 helper = std::fabs(dir.y) < 0.99f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};  // (真上・真下を向く線: 横は X から)
         const Vec3 side = Normalize(Cross(dir, helper));
         const Vec3 up = Cross(side, dir);
-        rays[n++] = ray.pass(scene, from + side * kRayOffset, to, self);
-        rays[n++] = ray.pass(scene, from - side * kRayOffset, to, self);
-        rays[n++] = ray.pass(scene, from + up * kRayOffset, to, self);
-        rays[n++] = ray.pass(scene, from - up * kRayOffset, to, self);
+        rays[n++] = ray.pass(scene, from + side * kRayOffset, to, self, listener);
+        rays[n++] = ray.pass(scene, from - side * kRayOffset, to, self, listener);
+        rays[n++] = ray.pass(scene, from + up * kRayOffset, to, self, listener);
+        rays[n++] = ray.pass(scene, from - up * kRayOffset, to, self, listener);
     }
     return audio::WallMuffle(std::span<const float>(rays, n), wallVolume);
 }
@@ -519,7 +519,7 @@ void AudioService::Frame(const gp::PlayFrame& f) {
                 if (a->spatial && host_.registry && gp::EntityPose(*host_.registry, f.scene, e.data.id, at)) engine_->SetPosition(s.voice, at.position);
             }
         }
-        Occlude(*a, s, f.scene, earAt, ray, dt);
+        Occlude(*a, s, f.scene, earAt, heard ? static_cast<int>(f.camera) : 0, ray, dt);
         seen.emplace(key, s);
     });
     // なくなったもの (削除、オフ): フェード付きで止める。
@@ -636,7 +636,7 @@ AudioService::VoiceId AudioService::StartMusic(const AssetRef& ref, audio::PlayP
     return music_;
 }
 
-void AudioService::Occlude(const AudioSource& a, Source& s, gp::Scene& scene, const Vec3* ear, const SoundRayInfo* ray, float dt) {
+void AudioService::Occlude(const AudioSource& a, Source& s, gp::Scene& scene, const Vec3* ear, int listener, const SoundRayInfo* ray, float dt) {
     if (s.voice == 0) return;
     if (!(a.spatial && a.occlusion && ray && ray->pass && ear)) {
         s.wallTarget = s.muffle = {};  // (外した・答え手が無い: すぐこもらない)
@@ -648,7 +648,7 @@ void AudioService::Occlude(const AudioSource& a, Source& s, gp::Scene& scene, co
             gp::EntityPose(*host_.registry, scene, s.entity, at)) {
             const Vec3 d{ear->x - at.position.x, ear->y - at.position.y, ear->z - at.position.z};
             if (std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) <= std::max(0.f, a.maxDistance)) {
-                s.wallTarget = CastWalls(*ray, scene, at.position, *ear, s.entity, IsFlatEntity(scene, s.entity), a.wallVolume);
+                s.wallTarget = CastWalls(*ray, scene, at.position, *ear, s.entity, listener, IsFlatEntity(scene, s.entity), a.wallVolume);
                 s.rayed = true;
             }
         }
