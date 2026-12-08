@@ -88,5 +88,27 @@
   "強さ": "Intensity",
   "1: スナップショットのとおり。0.5: 半分だけ混ぜる": "1: exactly the snapshot. 0.5: mixed in by half",
   "優先": "Priority",
-  "重なった環境は、大きい物ほど上に掛かります (洞窟の中の小部屋を大きく)": "Where zones overlap, larger values are applied on top (give a small room inside a cave a larger value)"
+  "重なった環境は、大きい物ほど上に掛かります (洞窟の中の小部屋を大きく)": "Where zones overlap, larger values are applied on top (give a small room inside a cave a larger value)",
+
+  "スナップショット": "Snapshot",
+  "ミキサーの状態を名前で覚えた物 (「水中」「ポーズ」など)。選ぶと、フェーダー・消音・効果の使う・効果の値を動かしたとき、元のミキサーではなくそのスナップショットに覚えます。スクリプト (rm::Audio::SetSnapshot) と部品「音の環境」が掛けます": "A named state of the mixer (\"Underwater\", \"Pause\" ...). While one is chosen, moving a fader, mute, an effect's on/off or an effect's value stores it in that snapshot instead of the base mixer. Scripts (rm::Audio::SetSnapshot) and the \"Audio zone\" component apply snapshots",
+  "なし (元のミキサー)": "None (the base mixer)",
+  "スナップショットを足す": "Add a snapshot",
+  "切り替えの秒数": "Switch time (s)",
+  "スクリプトで秒数を決めずに切り替えたときのフェード": "The fade used when a script switches to it without giving a time",
+  "試し聞き": "Listen",
+  "Play 中、このスナップショットを重み 1 で一番上に掛けて聞きます (ゲームのスナップショットと音の環境の上に)": "During Play, applies this snapshot at full weight on top of everything (over the game's snapshots and audio zones) so you can hear it",
+  "ゲーム: {}": "Game: {}",
+  "覚えた値を外す": "Forget the stored value",
+  "使う": "Use",
+  "この効果の覚えた値を全部外す": "Forget all stored values of this effect",
+  "バスを選ぶ欄はスナップショットに覚えられません。「なし (元のミキサー)」で変えます": "Bus fields cannot be stored in a snapshot. Change them with \"None (the base mixer)\" chosen",
+  "バスと距離の曲線": "Bus and distance curve",
+  "距離の曲線": "Distance curve",
+  "形を戻す": "Reset shape",
+  "横が距離 (0 から聞こえなくなる距離まで)、縦が音の大きさ。点をドラッグ・何も無い所をダブルクリックで足す・点を右クリックで消す。薄い線は「現実」の形、縦の線はそのままの大きさの距離": "Across: distance (0 to the silent distance). Up: volume. Drag points, double-click an empty spot to add one, right-click a point to delete it. The faint line is the \"Realistic\" shape; the vertical line is the full volume distance",
+  "曲線を「現実」と同じ形に戻します": "Resets the curve to the \"Realistic\" shape",
+  "ゲームのカメラがこの範囲の中にいる間に掛ける、ミキサーのスナップショット (ゲームの設定の「ミキサー」のもの。ミキサーのパネルで作ります)": "The mixer snapshot applied while the game's camera is inside this area (from the game settings' \"Mixer\"; create snapshots in the Mixer panel)",
+  "{} (ミキサーにありません)": "{} (not in the mixer)",
+  "(ミキサーにスナップショットがありません。ミキサーのパネルで足します)": "(the mixer has no snapshots; add them in the Mixer panel)"
 }

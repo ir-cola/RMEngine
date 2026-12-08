@@ -2141,6 +2141,72 @@ void LevelMeter(ui::Context& c, const Rect& r, float level, float hold, float wa
     }
 }
 
+void OverrideMark(ui::Context& c, float cx, float cy) {
+    c.P().FillCircle(cx, cy, 3.5f, theme::Shadow.Alpha(0.35f));
+    c.P().FillCircle(cx, cy, 2.75f, theme::OverrideMark());
+}
+
+CurveEditResult CurveEditor(ui::Context& c, std::string_view idStr, const Rect& r, std::span<const Vec2> points, std::span<const Vec2> line,
+                            std::span<const Vec2> reference, std::span<const float> guidesX) {
+    CurveEditResult out;
+    auto& p = c.P();
+    DrawSurface(c, r, Surface::Sunken, 4.f);
+    const Rect area = r.Inset(8);
+    if (area.w < 20 || area.h < 20) return out;
+    KeepOrnamentOff(c, r);
+    auto toScreen = [&](Vec2 v) { return Vec2{area.x + std::clamp(v.x, 0.f, 1.f) * area.w, area.Bottom() - std::clamp(v.y, 0.f, 1.f) * area.h}; };
+    auto toValue = [&](float sx, float sy) {
+        return Vec2{std::clamp((sx - area.x) / area.w, 0.f, 1.f), std::clamp((area.Bottom() - sy) / area.h, 0.f, 1.f)};
+    };
+    // 目盛り (4 分の 1 ごと) と目安の縦線。
+    for (int k = 1; k < 4; ++k) {
+        const float t = static_cast<float>(k) / 4.f;
+        p.Line(area.x, area.Bottom() - t * area.h, area.Right(), area.Bottom() - t * area.h, theme::TextFaint.Alpha(0.25f));
+        p.Line(area.x + t * area.w, area.y, area.x + t * area.w, area.Bottom(), theme::TextFaint.Alpha(0.25f));
+    }
+    for (const float g : guidesX) {
+        if (g > 0 && g < 1) p.Line(area.x + g * area.w, area.y, area.x + g * area.w, area.Bottom(), theme::TextDim.Alpha(0.6f));
+    }
+    std::vector<Vec2> screen;
+    auto polyline = [&](std::span<const Vec2> v, ui::Color color, float width) {
+        if (v.size() < 2) return;
+        screen.clear();
+        for (const Vec2 q : v) screen.push_back(toScreen(q));
+        p.Polyline(screen, color, width);
+    };
+    polyline(reference, theme::TextFaint, 1.f);
+    polyline(line, theme::Accent, 2.f);
+    // 点 (当たりは丸より少し広く)。
+    const std::string key(idStr);
+    const auto bg = c.ButtonBehavior(c.MakeId(key + "#area"), area);
+    bool onPoint = false;
+    for (size_t i = 0; i < points.size(); ++i) {
+        const Vec2 s = toScreen(points[i]);
+        const Rect hit{s.x - 7, s.y - 7, 14, 14};
+        const ui::Id pid = c.MakeId(key + "#p" + std::to_string(i));
+        const bool wasActive = c.Active() == pid;
+        const auto b = c.ButtonBehavior(pid, hit);
+        onPoint = onPoint || b.hovered || b.held;
+        if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
+        if (b.held) {
+            if (c.In().pressed[0]) out.pressed = true;
+            out.dragged = static_cast<int>(i);
+            out.to = toValue(c.In().mouseX, c.In().mouseY);
+        }
+        if (b.clicked || (wasActive && c.In().released[0])) out.released = true;
+        if (b.rightClicked) out.removed = static_cast<int>(i);
+        const bool hot = b.hovered || b.held;
+        p.FillCircle(s.x, s.y, hot ? 5.5f : 4.5f, theme::Shadow.Alpha(0.35f));
+        p.FillCircle(s.x, s.y, hot ? 4.5f : 3.5f, hot ? theme::Text : theme::Accent);
+    }
+    // 何も無い所のダブルクリック: 点を足す (図の当たりは点より先に取る: 後に取った物が押したものになるので)。
+    if (bg.doubleClicked && !onPoint) {
+        out.added = true;
+        out.at = toValue(c.In().mouseX, c.In().mouseY);
+    }
+    return out;
+}
+
 namespace {
 
 constexpr float kStripLabelH = 18.f;  // 時間の帯の上の段 (印の名前)

@@ -434,6 +434,12 @@ inline Color MapShapeSelected() { return Accent; }
 inline Color MeterLow() { return IsLight ? Color::Hex(0x1F9D55) : Color::Hex(0x4ADE80); }
 inline Color MeterMid() { return IsLight ? Color::Hex(0xB7791F) : Color::Hex(0xFACC15); }
 inline Color MeterHigh() { return IsLight ? Color::Hex(0xC53030) : Color::Hex(0xF87171); }
+// ミキサーのパネルでスナップショットに覚えた値の印 (w::OverrideMark)。
+inline Color OverrideMark() { return IsLight ? Color::Hex(0xC2410C) : Color::Hex(0xFBBF24); }
+// シーンの上に描く音の範囲 (選んだ音源の聞こえなくなる距離と、音の環境の外の形) と、その内側 (そのままの大きさの
+// 距離・全部掛かる内側。薄く)。
+inline Color SceneSound() { return IsLight ? Color::Hex(0x0E7490) : Color::Hex(0x67E8F9); }
+inline Color SceneSoundInner() { return Mix(SceneSound(), SceneBackground(), 0.5f); }
 
 // --- ソフトが動いている (Play 中のゲーム): そのタブの行をアクセント色で染める -----------------
 inline Color RunningBar() { return Mix(Bg, Accent, IsLight ? 0.22f : 0.28f); }

@@ -7,6 +7,7 @@
 //   フェーダー   dB (-80 .. +12) とつまみの位置 (0 .. 1) の行き来。0 dB の辺りを広く (よく使う所を細かく)
 //   メーター     ピーク (すぐ上がり、ゆっくり下がる) と、少しの間残す最大の印
 //   効果の値     欄の値 (無い: 種類の初期値)・書く・数の欄のつまみの位置 (周波数は対数)・「足す」メニューの分け方
+//   スナップショット  足す・消す・見せる値 (重ねた物)・値を覚える / 外す・効果の並びが変わったときの番号合わせ (8 章)
 
 #include "rm_engine/audio/runtime/Effect.h"
 #include "rm_engine/audio/runtime/Mixer.h"
@@ -38,7 +39,7 @@ std::string AddBus(Mixer& mixer, std::string_view parent, std::string name);
 // バス `id` の親を `parent` に。全体・無いバス・めぐる親 (自分か自分の下): false で何もしない。
 bool SetBusParent(Mixer& mixer, std::string_view id, std::string_view parent);
 // バス `id` を消す。子は消したバスの親へつなぎ直し、そのバスを指す効果の値 (EffectValue::text) は空にする。
-// 全体・無いバス: false で何もしない。
+// スナップショットのそのバスの覚えた値も外す。全体・無いバス: false で何もしない。
 bool RemoveBus(Mixer& mixer, std::string_view id);
 // まだ使っていない名前: `base`、なければ "base 2"、"base 3" …
 std::string UniqueBusName(const Mixer& mixer, std::string_view base);
@@ -93,5 +94,38 @@ struct EffectMenuGroup {
     std::vector<const EffectKind*> kinds;
 };
 std::vector<EffectMenuGroup> GroupEffects(std::span<const EffectKind* const> kinds);
+// バス `bus` の `i` 番目の効果を消す / `by` 動かす。スナップショットの覚えた値の番号も合わせる (SnapshotsEffectRemoved /
+// SnapshotsEffectsSwapped)。無い・動かせない: false。
+bool RemoveEffect(Mixer& mixer, std::string_view bus, size_t i);
+bool MoveEffectIn(Mixer& mixer, std::string_view bus, size_t i, int by);
+
+// --- スナップショット (docs/AUDIO_MIXER.md 8 章。段階 ②) ---------------------------------------------
+// パネルでスナップショットを選んでいる間は、見せる値 = 重み 1 で重ねた物 (ComposedMixer)、編集 = そのスナップショットに
+// 覚える (RecordSnapshotValue)。バス・効果の足し引き・並べ替えは元のミキサーだけ (覚えた値の番号はここで合わせる)。
+
+// id のスナップショット (書き換えられる。無い: null)。
+MixerSnapshot* FindSnapshotMut(Mixer& mixer, std::string_view id);
+// まだ使っていないスナップショットの名前: `base`、なければ "base 2"、"base 3" …
+std::string UniqueSnapshotName(const Mixer& mixer, std::string_view base);
+// 覚えた値の無いスナップショットを足し、その id (NewSnapshotId) を返す。
+std::string AddSnapshot(Mixer& mixer, std::string name);
+// 消す。無い: false。
+bool RemoveSnapshot(Mixer& mixer, std::string_view id);
+// パネルが見せるミキサー: `snapshot` が空・無い → `base` のまま。ある → ApplySnapshots(base, {{snapshot, 1}}, lookup)。
+Mixer ComposedMixer(const Mixer& base, std::string_view snapshot, const EffectLookup* lookup = nullptr);
+// 値を覚える: 同じ的 (FindSnapshotValue と同じ見分け方) があれば値 (と種類) を書き換え、無ければ足す。
+// 効果の使う・効果の値は `slot` 番目の効果と、その種類 `kind` を覚える (並びが変わって別の効果になったら掛からない)。
+void RecordSnapshotValue(MixerSnapshot& snapshot, std::string_view bus, SnapshotTarget target, float value, int slot = -1,
+                         std::string_view kind = {}, std::string_view name = {});
+// 覚えた値を外す (元のミキサーの値に戻る)。外した: true。
+bool ForgetSnapshotValue(MixerSnapshot& snapshot, std::string_view bus, SnapshotTarget target, int slot = -1, std::string_view name = {});
+// バス `bus` の効果 `slot` についての覚えた値 (使う・欄) を全部外す。外した数。
+size_t ForgetSnapshotSlot(MixerSnapshot& snapshot, std::string_view bus, int slot);
+// 効果の並びが変わった (全部のスナップショット): バス `bus` の効果 `index` を消した → それを指す覚えた値は外し、後ろの
+// 番号を 1 つ詰める。`a` と `b` を入れ替えた → 番号も入れ替える。
+void SnapshotsEffectRemoved(Mixer& mixer, std::string_view bus, int index);
+void SnapshotsEffectsSwapped(Mixer& mixer, std::string_view bus, int a, int b);
+// バス `bus` を消した: そのバスの覚えた値を外す (RemoveBus が呼ぶ)。
+void SnapshotsBusRemoved(Mixer& mixer, std::string_view bus);
 
 }  // namespace rm::audio
