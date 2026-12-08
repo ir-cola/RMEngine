@@ -97,6 +97,7 @@
     <ClCompile Include="TestMixer.cpp" />
     <ClCompile Include="TestAudioSpatial.cpp" />
     <ClCompile Include="TestAudioHrtf.cpp" />
+    <ClCompile Include="TestAudioHrtfEngine.cpp" />
     <ClCompile Include="TestAudioEffects.cpp" />
     <ClCompile Include="TestMixerEditor.cpp" />
     <ClCompile Include="TestAudioSpaceEditor.cpp" />

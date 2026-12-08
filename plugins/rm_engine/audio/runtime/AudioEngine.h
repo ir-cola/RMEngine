@@ -29,7 +29,14 @@
 //              跳びは瞬間移動とみなして 0)。DopplerRatio をピッチに掛ける (ClampPitch)
 //   空間でない声は距離・空気・ドップラー無し (壁は呼ばれれば掛かる)。PlayParams の既定は今までと同じ音 (現実・空気 0・
 //   ドップラー 0)。SpatialOf が今の値を返す (テスト・デバッグ)
-// X3DAudio は聞こえてくる方向 (出す行列) だけに使う (その距離カーブは平ら、ドップラーも使わない)。
+// 向き (段階 ③。docs/AUDIO_MIXER.md 9 章。計算は Hrtf.h の 1 か所): 出す先が 2 チャンネルのとき、空間の声は 1 つずつ自分の
+//   「向きのサブミックス」(1 チャンネル・出す先のレート・処理の段 0。バスは 1 から) を通ってバスへ行く。声 → サブミックスは
+//   チャンネルの平均。サブミックスの差し込み口 (自分で書いた XAPO = DirectionXapo。1 → 2 チャンネル) が Spatializer で
+//   立体音響 (HRTF) か左右に振る (PanOf) を計算する (ピッチを変えた後・出す先のレートで)。HRTF を掛ける声は Update が毎フレーム
+//   選ぶ (ChooseHrtf: 大きく聞こえる順に SetHrtf の上限まで。HrtfWanted が false なら無し)。ヘッドホンかは、装置を開いたときと
+//   2 秒ごとに Windows (MMDevice の出す先の形) に尋ねる。
+// X3DAudio は出す先が 3 チャンネル以上のとき (と向きのサブミックスを作れなかったとき) の、聞こえてくる方向 (出す行列) だけに
+// 使う (その距離カーブは平ら、ドップラーも使わない)。
 // ピッチ: ボイスは kMaxPitch まで作る (XAudio2 の MaxFrequencyRatio は既定で 2 で、それ以上は
 // 断られる)。一時停止 = XAudio2 の Stop (位置を保つ) / Start。本当の停止はバッファを空にしてボイスも
 // 壊す (どちらも、それらを持つエンジンのスレッドで)。
@@ -39,6 +46,7 @@
 // Render(frames) を呼ぶと、鳴っている声 (丸ごとデコードした音。ストリームは除く) をソフトで混ぜて同じ計算に通す
 // (テストがメーターと出てきた音を見る。Update は Render を呼ばない: 装置の無い PC で余計な計算をしない)。
 // 声はバスへ足す前に、装置のときと同じこもり (VoiceFilter) を通る (kRenderRate で。ピッチはドップラーを掛けた物)。
+// 空間の声は、装置のときと同じに チャンネルの平均 → こもり → 同じ Spatializer (kRenderRate) で 2 チャンネルにしてから足す。
 //
 // 問題 (読めない音、Media Foundation が無い ...) は、呼び出し側のコンソール用に取っておく
 // (TakeMessages): 日本語で、音ごとに 1 回。
@@ -119,8 +127,8 @@ public:
     bool IsPlaying(VoiceId id) const;  // まだある (読み込み中、鳴っている、一時停止中、フェードアウト中)
 
     // --- 空間 (段階 ②。docs/AUDIO_MIXER.md 8 章) ---
-    // 距離の設定 (`params` の spatial・minDistance・maxDistance・rolloff・curve・airAbsorption・doppler だけ使う) を、鳴らし
-    // 直さずに変える。
+    // 距離の設定 (`params` の spatial・minDistance・maxDistance・rolloff・curve・airAbsorption・doppler・hrtf だけ使う) を、
+    // 鳴らし直さずに変える。
     void SetDistanceModel(VoiceId id, const PlayParams& params);
     // 壁 (オクルージョン / オブストラクション): 音量に掛ける倍率と、こもりの周波数 (Hz。kOpenHz 以上: こもらない)。
     // 呼ぶ側 (AudioService) が光線から作って滑らかにした値。始めは {1, kOpenHz}。
