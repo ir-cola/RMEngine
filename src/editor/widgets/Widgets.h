@@ -386,6 +386,24 @@ void DrawThumbnail(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, bool 
 // 値を変えている間 true を返す。
 bool Slider(ui::Context& c, std::string_view id, const ui::Rect& r, float& value, float min, float max);
 
+// --- ミキサー (音のミキサーのパネル: docs/AUDIO_MIXER.md 5 章) -----------------------------------------
+// 縦のフェーダー: 細い溝 (つまみから下がアクセント)・目盛り (`ticks`: 0..1 の位置に短い線。`detent` の所は長く)・
+// 横長のつまみ。上が 1。押してドラッグすると `position` (0..1) が動く (押した所へは飛ばず、動かした分だけ。Shift を
+// 押している間は 1/10 の細かさ)。`detent` (0..1。< 0: なし) の近くでは止まる (Shift の間は止まらない)。
+struct FaderResult {
+    bool changed = false;  // このフレームで position が変わった
+    bool held = false;     // 押している (ドラッグ中)
+    bool pressed = false;  // このフレームで押し始めた
+    bool reset = false;    // ダブルクリック (呼ぶ側が既定の値に戻す)
+    bool rightClicked = false;
+};
+FaderResult VFader(ui::Context& c, std::string_view id, const ui::Rect& r, float& position, std::span<const float> ticks,
+                   float detent = -1.f, bool enabled = true);
+// 音の大きさのメーター (縦の棒): 下から `level` (0..1) まで塗り、`hold` (0..1。< 0: なし) に短い線 (少しの間残す最大)。
+// `warn` より上は「大きい」、`clip` より上は「割れる手前」の色 (どれも 0..1 の位置)。`active` が false: 空の溝だけ
+// (Play 中でない)。
+void LevelMeter(ui::Context& c, const ui::Rect& r, float level, float hold, float warn, float clip, bool active);
+
 // --- 時間の帯 (モデルのクリップの帯: 0 から `duration` 秒の目盛りの上に、時刻に置いた印) -----------
 // 帯は 3 段: 上が印の名前、真ん中が溝 (印の ▲ と縦の線)、下が目盛りの秒。高さは kTimeStripHeight。
 inline constexpr float kTimeStripHeight = 58.f;

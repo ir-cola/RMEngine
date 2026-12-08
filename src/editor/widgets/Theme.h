@@ -429,6 +429,12 @@ inline float MapHeatAlpha() { return IsLight ? 0.62f : 0.58f; }
 inline Color MapShape() { return IsLight ? Color::Hex(0x1C2430) : Color::Hex(0xF2F5F8); }
 inline Color MapShapeSelected() { return Accent; }
 
+// --- 音のメーター (ミキサーのパネル: w::LevelMeter) ----------------------------------------------
+// ふつう・大きい (-6 dB から)・割れる手前 (0 dB から)。どのテーマでも同じ色合い (音の道具でおなじみの緑・黄・赤)。
+inline Color MeterLow() { return IsLight ? Color::Hex(0x1F9D55) : Color::Hex(0x4ADE80); }
+inline Color MeterMid() { return IsLight ? Color::Hex(0xB7791F) : Color::Hex(0xFACC15); }
+inline Color MeterHigh() { return IsLight ? Color::Hex(0xC53030) : Color::Hex(0xF87171); }
+
 // --- ソフトが動いている (Play 中のゲーム): そのタブの行をアクセント色で染める -----------------
 inline Color RunningBar() { return Mix(Bg, Accent, IsLight ? 0.22f : 0.28f); }
 

@@ -88,6 +88,12 @@ public:
     // `file` のときだけ。ほかのファイル: 何もしない)。値だけの変化はすぐ聞こえ、バス・効果の足し引きは木を作り直す。
     // ゲームの設定のミキサーが変わるまで、ファイルを読み直すよりこちらが勝つ。
     void EditMixer(const AssetRef& file, const audio::Mixer& mixer);
+    // 同じこと、Play の始めに読んだゲームの設定のミキサーのファイルへ (エディターのミキサーのパネル: パネルが開くのも
+    // ゲームの設定のミキサー)。ミキサーのファイルを選んでいなかった: 何もしない。
+    void EditPlayingMixer(const audio::Mixer& mixer) { EditMixer(AssetRef{mixerGuid_}, mixer); }
+    // 今動いている (一番新しく作った) 音のサービス。無い: null。エディターのミキサーのパネルが Play 中の音へ
+    // つなぐため (エディターの Play は 1 度に 1 つ。主のスレッドだけで使う)。
+    static AudioService* Running();
     // ミキサーのパネルのメーター (Play 中、毎フレーム呼んでよい): バスごとのピーク・RMS (倍率。1 = 0 dBFS。
     // ミキサーの並び = CurrentMixer().buses と同じ順。全体が先頭)。音が出ていない間は 0 に向かって下がる。
     std::vector<audio::BusMeter> BusLevels() const { return engine_->Meters(); }

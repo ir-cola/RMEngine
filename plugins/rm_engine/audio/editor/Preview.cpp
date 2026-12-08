@@ -9,6 +9,7 @@
 #include "platform/Shell.h"
 #include "platform/Win.h"
 #include "rm_engine/audio/editor/Describer.h"
+#include "rm_engine/audio/editor/MixerFileType.h"
 #include "rm_engine/audio/runtime/AudioEngine.h"
 
 #include <algorithm>
@@ -98,6 +99,7 @@ bool SoundPlaying() {
 void RegisterEditor(editor::PluginRegistry& registry) {
     static const editor::AssetPreview kSound{asset::Kind::Audio, &DescribeSound, &PlaySound, &StopSound, &SoundPlaying};
     registry.Contribute(editor::kAssetPreviewPoint, kSound);
+    RegisterMixerFileType(registry);  // .rmmixer (作成 ▸ ミキサー)
 }
 
 }  // namespace rm::audio

@@ -9,6 +9,7 @@
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_x_audio/editor/MixerPanel.h"
 #include "rm_engine/game_x_audio/runtime/AudioService.h"
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/editor/SceneView.h"
@@ -78,11 +79,33 @@ void SoundLines(const game_production::DebugContext& ctx, std::vector<game_produ
 
 }  // namespace
 
+// ミキサーのパネル ↔ Play 中の音 (MixerPanel.h の MixerPlayLink)。エディターの Play は 1 度に 1 つ: 今動いている音のサービス。
+bool PlayingBusLevels(std::vector<std::pair<std::string, float>>& out) {
+    const AudioService* service = AudioService::Running();
+    if (!service) return false;
+    out.clear();
+    for (const audio::BusMeter& m : service->BusLevels()) out.emplace_back(m.id, m.peak);
+    return true;
+}
+
+void ApplyPlayingMixer(const audio::Mixer& mixer) {
+    if (AudioService* service = AudioService::Running()) service->EditPlayingMixer(mixer);
+}
+
 void RegisterEditor(editor::PluginRegistry& registry) {
+    SetMixerPlayLink({.levels = &PlayingBusLevels, .apply = &ApplyPlayingMixer});
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"音"), 30, game_production::DebugTab::Game, &SoundLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
-    static const game_production::ComponentLook kSource{.type = &reflect::TypeOf<AudioSource>, .icon = "audio"};
+    // 音源: 階層の絵と、欄の下の「ミキサーのバス」(mixerBus をミキサーのバスの名前から選ぶ。MixerPanel.h)。
+    static const game_production::ComponentLook kSource{.type = &reflect::TypeOf<AudioSource>,
+                                                        .icon = "audio",
+                                                        .panelTitle = editor::TrKey(L"ミキサー"),
+                                                        .panelHeight = &SourceBusPanelHeight,
+                                                        .panel = &DrawSourceBusPanel};
     registry.Contribute(game_production::kComponentLookPoint, kSource);
+    // パネル「ミキサー」(シーンとゲームの隣のタブ)。
+    static const game_production::ViewPanelInfo kMixer{"mixer", editor::TrKey(L"ミキサー"), &CreateMixerPanel};
+    registry.Contribute(game_production::kViewPanelPoint, kMixer);
     static const game_production::ExportBaker kBaker{&Bake, &IsSound};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
     static const game_production::CreateItemInfo kItem{.label = editor::TrKey(L"音源"), .folder = editor::TrKey(L"音"), .fill = &FillSource};

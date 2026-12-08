@@ -67,7 +67,14 @@ float RandomizedPitch(float pitch, float semitones, float random01) {
 }
 
 // (音を出す装置はエンジンのスレッドが開く。無かったときの知らせは、エンジンの知らせとして Frame で届く)
+namespace {
+AudioService* gRunning = nullptr;  // (AudioService::Running)
+}  // namespace
+
+AudioService* AudioService::Running() { return gRunning; }
+
 AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std::make_unique<audio::AudioEngine>(host.silent)) {
+    gRunning = this;
     // 効果の種類: 組み込みと、プラグインが差し出したもの (ミキサーのファイルは種類の id で指す)。
     const RuntimeRegistry* registry = host_.registry;
     engine_->SetEffectLookup([registry](std::string_view id) { return FindEffectKind(registry, id); });
@@ -222,7 +229,10 @@ bool AudioService::SetEffectValue(std::string_view bus, int n, std::string_view 
     return true;
 }
 
-AudioService::~AudioService() { engine_.reset(); }  // (すべての声が止まり、デバイスが閉じる)
+AudioService::~AudioService() {
+    if (gRunning == this) gRunning = nullptr;
+    engine_.reset();  // (すべての声が止まり、デバイスが閉じる)
+}
 
 void AudioService::Tell(int level, const std::string& text) {
     if (host_.log) host_.log(level, text);
