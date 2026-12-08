@@ -170,8 +170,9 @@ RM_TEST(AudioVoice_Engine_DefaultsSoundAsBefore) {
     CHECK(WaitLoaded(e));
     const AudioEngine::SpatialFacts f = e.SpatialOf(id);
     CHECK(Near(f.distanceGain, DistanceGain(7, 1, 30), 1e-6f) && f.cutoffHz == kOpenHz && f.doppler == 1.f && f.wall == Muffle{});
+    // 空間の声は装置のときと同じ向き付けを通る (段階 ③): 前は左右に 0.707 ずつ (PanOf。自動 = ヘッドホンでないので HRTF 無し)。
     const std::vector<float> out = Listen(e);
-    CHECK(Near(out[0], 0.1f * DistanceGain(7, 1, 30), 2e-3f) && Near(out.back(), out[0], 1e-5f));
+    CHECK(Near(out[0], 0.1f * DistanceGain(7, 1, 30) * 0.70710678f, 2e-3f) && Near(out.back(), out[0], 1e-5f));
     // 無い声: 既定のまま。
     CHECK(e.SpatialOf(9999).distanceGain == 1.f && e.SpatialOf(9999).cutoffHz == kOpenHz);
 }
@@ -194,7 +195,7 @@ RM_TEST(AudioVoice_Engine_AirAndRolloff) {
     f = e.SpatialOf(id);
     CHECK(f.cutoffHz == kOpenHz && f.distanceGain == 1.f);
     const float clear = Rms(Listen(e), 0, 2);
-    CHECK(clear > 0.3f && muffled < 0.15f * clear);
+    CHECK(clear > 0.2f && muffled < 0.15f * clear);  // (前の音: 左は 0.354 × 0.707)
     // 自分で描く曲線: 距離の割合で読む。
     p.rolloff = Rolloff::Custom;
     p.curve = {{0, 1}, {1, 0.2f}};
@@ -219,7 +220,7 @@ RM_TEST(AudioVoice_Engine_Occlusion) {
     const AudioEngine::SpatialFacts f = e.SpatialOf(id);
     CHECK(f.wall == wall && f.cutoffHz == kOccludedHz && f.distanceGain == 1.f);
     const float after = Rms(Listen(e), 0, 2);
-    CHECK(before > 0.3f && after < 0.05f * before);
+    CHECK(before > 0.2f && after < 0.05f * before);  // (前の音: 左は 0.354 × 0.707)
     // 空気のほうが低ければ空気。
     p.airAbsorption = 1;
     p.position = {0, 0, 29};
