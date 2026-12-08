@@ -7,6 +7,7 @@
 #include "rm_engine/game_x_audio/runtime/sdk/RMAudioAbi.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -36,14 +37,190 @@ namespace {
 
 // 鳴っている声には後から変えられない値が変わった (変わったら鳴らし直す)。距離は 距離で小さくする のときだけ。
 bool NeedsRestart(const AudioSource& was, const AudioSource& now) {
-    return was.sound != now.sound || was.loop != now.loop || was.bus != now.bus || was.spatial != now.spatial ||
+    return was.sound != now.sound || was.loop != now.loop || was.bus != now.bus || was.mixerBus != now.mixerBus || was.spatial != now.spatial ||
            (now.spatial && (was.minDistance != now.minDistance || was.maxDistance != now.maxDistance));
+}
+
+audio::MixerBus* FindBusIn(audio::Mixer& m, std::string_view id) {
+    for (audio::MixerBus& b : m.buses) {
+        if (b.id == id) return &b;
+    }
+    return nullptr;
+}
+
+// 効果の種類: 組み込みから、無ければプラグインが kAudioEffectPoint に差し出したものから。
+const audio::EffectKind* FindEffectKind(const RuntimeRegistry* registry, std::string_view id) {
+    if (const audio::EffectKind* k = audio::FindBuiltinEffect(id)) return k;
+    if (!registry) return nullptr;
+    for (const auto& c : registry->Contributions<audio::EffectKind>(audio::kAudioEffectPoint)) {
+        if (c.item->id == id) return c.item;
+    }
+    return nullptr;
 }
 
 }  // namespace
 
+float RandomizedPitch(float pitch, float semitones, float random01) {
+    if (!(semitones > 0)) return pitch;
+    const float u = (2.f * std::clamp(random01, 0.f, 1.f) - 1.f) * semitones;
+    return pitch * std::exp2(u / 12.f);
+}
+
 // (音を出す装置はエンジンのスレッドが開く。無かったときの知らせは、エンジンの知らせとして Frame で届く)
-AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std::make_unique<audio::AudioEngine>(host.silent)) {}
+AudioService::AudioService(const gp::PlayHost& host) : host_(host), engine_(std::make_unique<audio::AudioEngine>(host.silent)) {
+    // 効果の種類: 組み込みと、プラグインが差し出したもの (ミキサーのファイルは種類の id で指す)。
+    const RuntimeRegistry* registry = host_.registry;
+    engine_->SetEffectLookup([registry](std::string_view id) { return FindEffectKind(registry, id); });
+    // ゲームの設定のミキサー (Play の始めに)。
+    WatchMixer(true);
+    engine_->SetMixer(applied_);
+    mixerDirty_ = false;
+}
+
+const audio::EffectKind* AudioService::EffectKindOf(std::string_view id) const { return FindEffectKind(host_.registry, id); }
+
+// --- ミキサー ----------------------------------------------------------------------------------
+void AudioService::WatchMixer(bool force) {
+    const AssetRef ref = host_.settings ? host_.settings->mixer : AssetRef{};
+    const auto now = std::chrono::steady_clock::now();
+    const bool other = ref.guid != mixerGuid_;
+    // 書き出したゲーム (取り込みの設定を渡さないホスト): ファイルは変わらないので、読み直さない。
+    const bool fixedFiles = !host_.import;
+    if (!force && !other && (mixerLive_ || fixedFiles || now - mixerLookedAt_ < kLookMixer)) return;
+    mixerLookedAt_ = now;
+    if (other) {
+        mixerGuid_ = ref.guid;
+        mixerBytes_.clear();
+        mixerLive_ = false;
+    }
+    if (ref.Empty()) {
+        if (other || force) SetBaseMixer(audio::DefaultMixer());
+        return;
+    }
+    std::string name = host_.name ? host_.name(ref) : std::string();
+    if (name.empty()) name = ref.guid;
+    auto bytes = host_.asset ? host_.asset(ref) : std::nullopt;
+    if (!bytes) {
+        if (other || force) {
+            Tell(1, std::format("音: ミキサー「{}」がありません (アセットが消えたか、書き出しに入っていません)。全体・BGM・効果音だけで鳴らします", name));
+            SetBaseMixer(audio::DefaultMixer());
+        }
+        return;
+    }
+    if (*bytes == mixerBytes_) return;
+    const bool first = mixerBytes_.empty();
+    mixerBytes_ = std::move(*bytes);
+    std::string error;
+    auto mixer = audio::ReadMixer(mixerBytes_, &error);
+    if (!mixer) {
+        Tell(1, std::format("音: ミキサー「{}」を読めません: {}", name, error));
+        if (first) SetBaseMixer(audio::DefaultMixer());
+        return;
+    }
+    if (first) Tell(0, std::format("音: ミキサー「{}」で鳴らします (バス {} 個)", name, mixer->buses.size()));
+    SetBaseMixer(std::move(*mixer));
+}
+
+void AudioService::EditMixer(const AssetRef& file, const audio::Mixer& mixer) {
+    WatchMixer(false);  // (ゲームの設定のミキサーが変わったか)
+    if (file.Empty() || file.guid != mixerGuid_) return;
+    audio::Mixer m = mixer;
+    audio::RepairMixer(m);
+    mixerLive_ = true;
+    SetBaseMixer(std::move(m));
+}
+
+void AudioService::SetBaseMixer(audio::Mixer mixer) {
+    base_ = std::move(mixer);
+    applied_ = Compose();
+    mixerDirty_ = true;
+}
+
+audio::Mixer AudioService::Compose() const {
+    audio::Mixer m = base_;
+    for (const ScriptEdit& e : edits_) {
+        audio::MixerBus* b = FindBusIn(m, e.bus);
+        if (!b) continue;
+        if (e.slot < 0) {
+            b->volumeDb = e.value;
+            continue;
+        }
+        if (static_cast<size_t>(e.slot) >= b->effects.size() || b->effects[static_cast<size_t>(e.slot)].kind != e.kind) continue;
+        audio::EffectSlot& s = b->effects[static_cast<size_t>(e.slot)];
+        if (e.name.empty()) {
+            s.enabled = e.value >= 0.5f;
+            continue;
+        }
+        auto v = std::find_if(s.values.begin(), s.values.end(), [&](const audio::EffectValue& x) { return x.name == e.name; });
+        if (v == s.values.end()) {
+            s.values.push_back({e.name, e.value, {}});
+        } else {
+            v->value = e.value;
+        }
+    }
+    return m;
+}
+
+void AudioService::Edit(ScriptEdit edit) {
+    const auto same = std::find_if(edits_.begin(), edits_.end(), [&](const ScriptEdit& e) { return e.bus == edit.bus && e.slot == edit.slot && e.name == edit.name; });
+    if (same != edits_.end()) {
+        *same = std::move(edit);
+    } else {
+        edits_.push_back(std::move(edit));
+    }
+    applied_ = Compose();
+    mixerDirty_ = true;
+}
+
+std::string AudioService::BusIdOf(std::string_view bus) const {
+    if (bus.empty()) return {};
+    for (const audio::MixerBus& b : applied_.buses) {
+        if (b.id == bus) return b.id;
+    }
+    for (const audio::MixerBus& b : applied_.buses) {
+        if (b.name == bus) return b.id;
+    }
+    return {};
+}
+
+bool AudioService::SetBusVolumeDb(std::string_view bus, float db) {
+    const std::string id = BusIdOf(bus);
+    if (id.empty() || !std::isfinite(db)) return false;
+    Edit({id, -1, {}, {}, std::clamp(db, -80.f, 12.f)});
+    return true;
+}
+
+float AudioService::BusVolumeDb(std::string_view bus) const {
+    const std::string id = BusIdOf(bus);
+    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(applied_, id);
+    return b ? b->volumeDb : 0.f;
+}
+
+float AudioService::BusLevel(std::string_view bus) const {
+    const std::string id = BusIdOf(bus);
+    return id.empty() ? 0.f : engine_->Meter(id).peak;
+}
+
+bool AudioService::SetEffectEnabled(std::string_view bus, int n, bool on) {
+    const std::string id = BusIdOf(bus);
+    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(applied_, id);
+    if (!b || n < 0 || static_cast<size_t>(n) >= b->effects.size()) return false;
+    Edit({id, n, b->effects[static_cast<size_t>(n)].kind, {}, on ? 1.f : 0.f});
+    return true;
+}
+
+bool AudioService::SetEffectValue(std::string_view bus, int n, std::string_view name, float value) {
+    const std::string id = BusIdOf(bus);
+    const audio::MixerBus* b = id.empty() ? nullptr : audio::FindBus(applied_, id);
+    if (!b || n < 0 || static_cast<size_t>(n) >= b->effects.size() || name.empty() || !std::isfinite(value)) return false;
+    const std::string& kind = b->effects[static_cast<size_t>(n)].kind;
+    const audio::EffectKind* k = EffectKindOf(kind);
+    if (!k) return false;
+    const auto param = std::find_if(k->params.begin(), k->params.end(), [&](const audio::EffectParam& p) { return p.name == name; });
+    if (param == k->params.end() || param->type == audio::EffectParamType::Bus) return false;  // (バスの欄は id の文字: ファイルで)
+    Edit({id, n, kind, std::string(name), value});
+    return true;
+}
 
 AudioService::~AudioService() { engine_.reset(); }  // (すべての声が止まり、デバイスが閉じる)
 
@@ -85,6 +262,12 @@ const audio::SoundSource* AudioService::Sound(const AssetRef& ref) {
 void AudioService::Frame(const gp::PlayFrame& f) {
     // 音量: ゲーム設定のもの (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
     engine_->SetVolumes(Volume(BusVolume::Master), Volume(BusVolume::Music), Volume(BusVolume::Effects));
+    // ミキサー: ゲームの設定で別のファイルにした・ファイルを保存した・エディターのパネルやスクリプトが変えた。
+    WatchMixer(false);
+    if (mixerDirty_) {
+        engine_->SetMixer(applied_);
+        mixerDirty_ = false;
+    }
     // 聞く人: ゲームのカメラ。
     gp::Pose ear;
     if (f.camera != 0 && f.camera <= static_cast<uint64_t>(std::numeric_limits<int>::max()) && host_.registry &&
@@ -123,7 +306,7 @@ void AudioService::Frame(const gp::PlayFrame& f) {
                 }
             } else {
                 engine_->SetVolume(s.voice, a->volume);
-                engine_->SetPitch(s.voice, a->pitch);
+                engine_->SetPitch(s.voice, a->pitch * s.pitchFactor);
                 gp::Pose at;
                 if (a->spatial && host_.registry && gp::EntityPose(*host_.registry, f.scene, e.data.id, at)) engine_->SetPosition(s.voice, at.position);
             }
@@ -197,8 +380,12 @@ AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s,
     s.started = c;
     audio::PlayParams p;
     p.volume = c.volume;
-    p.pitch = c.pitch;
+    // ピッチのゆらぎ: 鳴らすたびに決める (鳴っている間は同じ)。
+    s.pitchFactor = c.pitchRandom > 0 ? RandomizedPitch(1, c.pitchRandom, std::uniform_real_distribution<float>(0.f, 1.f)(random_)) : 1.f;
+    p.pitch = c.pitch * s.pitchFactor;
     p.loop = c.loop;
+    p.bus = c.bus == AudioBus::Music ? audio::Bus::Music : audio::Bus::Effects;
+    p.mixerBus = c.mixerBus;  // (空: BGM なら music、効果音なら effects)
     p.fadeIn = c.fade;
     gp::Pose at;
     if (c.spatial && host_.registry && gp::EntityPose(*host_.registry, scene, s.entity, at)) {
@@ -427,10 +614,40 @@ int SourcePlayingV(void* ctx, uint64_t entity) {
 
 constexpr RmAudioApi kTable{&Play, &StopV, &PlayingV, &PlayMusicV, &StopMusicV, &SetVolumeV, &VolumeV, &SourceV, &SourceSetV, &SourcePlayingV};
 
+// 版 2: ミキサー。
+std::string_view Text(const char* s) { return s ? std::string_view(s, strnlen(s, 256)) : std::string_view(); }
+int SetBusVolumeV(void* ctx, const char* bus, float db) {
+    AudioService* s = ServiceOf(ctx);
+    return s && s->SetBusVolumeDb(Text(bus), db) ? 1 : 0;
+}
+float BusVolumeV(void* ctx, const char* bus) {
+    AudioService* s = ServiceOf(ctx);
+    return s ? s->BusVolumeDb(Text(bus)) : 0.f;
+}
+float BusLevelV(void* ctx, const char* bus) {
+    AudioService* s = ServiceOf(ctx);
+    return s ? s->BusLevel(Text(bus)) : 0.f;
+}
+int SetEffectEnabledV(void* ctx, const char* bus, int n, int on) {
+    AudioService* s = ServiceOf(ctx);
+    return s && s->SetEffectEnabled(Text(bus), n, on != 0) ? 1 : 0;
+}
+int SetEffectValueV(void* ctx, const char* bus, int n, const char* name, float value) {
+    AudioService* s = ServiceOf(ctx);
+    return s && s->SetEffectValue(Text(bus), n, Text(name), value) ? 1 : 0;
+}
+
+constexpr RmAudioApi2 kTable2{kTable, &SetBusVolumeV, &BusVolumeV, &BusLevelV, &SetEffectEnabledV, &SetEffectValueV};
+
 }  // namespace
 
 const gp::ScriptApiPart& ScriptAudioPart() {
     static const gp::ScriptApiPart part{RM_PART_AUDIO, RM_PART_AUDIO_VERSION, &kTable};
+    return part;
+}
+
+const gp::ScriptApiPart& ScriptAudioPart2() {
+    static const gp::ScriptApiPart part{RM_PART_AUDIO, RM_PART_AUDIO_VERSION2, &kTable2};
     return part;
 }
 

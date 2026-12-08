@@ -31,6 +31,19 @@ typedef struct RmAudioApi {
     int (*sourcePlaying)(void* ctx, uint64_t entity);
 } RmAudioApi;
 
+/* 音、版 2: 版 1 のすべて (先頭に同じ並びで) と、ミキサー (docs/AUDIO_MIXER.md)。
+ * bus: ミキサーのバスの id か名前 (UTF-8、0 で終わる。id を先に探す)。n: そのバスの何番目の効果か (0 から)。
+ * 無いバス・効果・欄: 0 を返す (何もしない)。変更はこの Play / ゲームの間だけ (ファイルには書かない)。 */
+#define RM_PART_AUDIO_VERSION2 2u
+typedef struct RmAudioApi2 {
+    RmAudioApi v1;
+    int (*setBusVolume)(void* ctx, const char* bus, float db);  /* フェーダー (dB。-80 で無音、12 まで) */
+    float (*busVolume)(void* ctx, const char* bus);             /* 今のフェーダー (dB) */
+    float (*busLevel)(void* ctx, const char* bus);              /* 今の大きさ (ピーク、倍率 0..1。1 = 0 dBFS) */
+    int (*setEffectEnabled)(void* ctx, const char* bus, int n, int on);
+    int (*setEffectValue)(void* ctx, const char* bus, int n, const char* name, float value); /* name: 効果の欄の保存する名前 (EffectParam::name) */
+} RmAudioApi2;
+
 #ifdef __cplusplus
 }
 #endif

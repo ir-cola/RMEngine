@@ -9,13 +9,24 @@
 //                      長いものは開いてストリームにする)、XAudio2 のボイスを作り、各ストリームに
 //                      送り込み続ける (1/4 秒の断片を 4 つ待たせる: ゲームが 1 秒ほど止まっても途切れない)
 //
-// ボイスは 2 つのサブミックス - 効果音と BGM - を通って、マスタリングボイス (全体) に入る: ゲーム設定の
-// 3 つの音量。ピッチ: ボイスは kMaxPitch まで作る (XAudio2 の MaxFrequencyRatio は既定で 2 で、それ以上は
+// ボイスはミキサー (Mixer.h。docs/AUDIO_MIXER.md 4 章) のバスの木を通って、マスタリングボイスに入る:
+//   バス 1 つ = XAudio2 のサブミックスボイス 1 つ。子は親へ送り、一番上 (master) がマスタリングボイスへ。
+//               処理の段 (ProcessingStage) は 最も深い深さ - 深さ (子が親より先に計算される)
+//   バスの計算 = そのサブミックスの差し込み口 (自分で書いた XAPO。xapobase.lib の CXAPOBase は使わない: ゲームの
+//               exe のリンクに別のライブラリと CRT の組み合わせが要らないように) 1 つ。中身は MixGraph::Process
+//               (効果を順に → 音量 (フェーダー × 消音 × 遊ぶ人の音量) → メーター)。サブミックス自身の音量は 1 のまま
+//   値の変化   (フェーダー・消音・効果の使う / 値) は作り直さずに atomic で渡す (MixGraph::Update)
+//   形の変化   (バス・親・効果の種類と並び) は木を作り直し、鳴っている声は新しいバスへつなぎ替える (SetOutputVoices:
+//               音は途切れない。効果の尾 (リバーブの残り) は消える)。古い木は深い方から壊す
+// ボイスの行き先は PlayParams::mixerBus (空: bus が BGM なら "music"、効果音なら "effects"。無い id: 全体)。
+// ピッチ: ボイスは kMaxPitch まで作る (XAudio2 の MaxFrequencyRatio は既定で 2 で、それ以上は
 // 断られる)。一時停止 = XAudio2 の Stop (位置を保つ) / Start。本当の停止はバッファを空にしてボイスも
 // 壊す (どちらも、それらを持つエンジンのスレッドで)。
 //
 // 無音 (デバイスが無い - 音の出ない PC、テスト): ボイスは残り、鳴っているかのように時間が過ぎる
-// (音は長さが過ぎれば終わる)。何も聞こえない。
+// (音は長さが過ぎれば終わる)。何も聞こえない。バスの木 (効果とメーター) は kRenderRate・2 チャンネルで作り、
+// Render(frames) を呼ぶと、鳴っている声 (丸ごとデコードした音。ストリームは除く) をソフトで混ぜて同じ計算に通す
+// (テストがメーターと出てきた音を見る。Update は Render を呼ばない: 装置の無い PC で余計な計算をしない)。
 //
 // 問題 (読めない音、Media Foundation が無い ...) は、呼び出し側のコンソール用に取っておく
 // (TakeMessages): 日本語で、音ごとに 1 回。
@@ -23,10 +34,13 @@
 #include "base/Math.h"
 #include "core/asset/ImportSettings.h"
 #include "rm_engine/audio/runtime/Decoder.h"
+#include "rm_engine/audio/runtime/MixGraph.h"
+#include "rm_engine/audio/runtime/Mixer.h"
 
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::audio {
@@ -51,6 +65,8 @@ void ApplyImport(SoundSource& sound, const asset::SoundImport& import);
 
 struct PlayParams {
     Bus bus = Bus::Effects;
+    // ミキサーのバスの id。空: bus が BGM なら "music"、効果音なら "effects"。ミキサーに無い id: 全体 ("master")。
+    std::string mixerBus;
     float volume = 1;   // 頼まれた値 (0..4)
     float pitch = 1;
     bool loop = false;
@@ -83,10 +99,31 @@ public:
 
     // 聞く人 (ゲームのカメラ)。3D 空間と同じ右手系、Y が上 (2D のゲーム: z = 0)。
     void SetListener(Vec3 position, Vec3 forward, Vec3 up);
+    // 遊ぶ人の音量 (全体・BGM・効果音): master・music・effects のバスに、フェーダーとは別に掛ける。
     void SetVolumes(float master, float music, float effects);
     void PauseAll(bool paused);  // ゲームが一時停止 (⏸): どのボイスも位置を保つ
     void StopAll();              // すぐに (■: そのあとは何も聞こえない)
     size_t Voices() const;
+
+    // --- ミキサー (docs/AUDIO_MIXER.md 4 章) ---
+    // 鳴らすミキサー (RepairMixer してから使う)。形が同じなら値だけ渡し (すぐ聞こえる)、違えば木を作り直す。
+    // 始めは DefaultMixer。装置を開く前に呼んでもよい (開いたときにこれで作る)。
+    void SetMixer(const Mixer& mixer);
+    // 効果の種類の探し方 (組み込み + プラグインのもの)。既定: FindBuiltinEffect。変えると木を作り直す。
+    void SetEffectLookup(EffectLookup lookup);
+    // バスごとのメーター (ミキサーの並び。全体が先頭)。無いバス: peak 0。
+    std::vector<BusMeter> Meters() const;
+    BusMeter Meter(std::string_view busId) const;
+    // 声の行き先のバスの id (無い声: 空) と今のピッチ (無い声: 0)。
+    std::string BusOf(VoiceId id) const;
+    float PitchOf(VoiceId id) const;
+
+    // 無音のときだけ: 鳴っている声を `frames` フレーム (kRenderRate) 分ソフトで混ぜ、バスの木 (効果・音量・メーター) に
+    // 通す。`out` (frames × kRenderChannels、null 可) に全体の音。返す: 混ぜたフレーム数 (装置を使っているとき 0)。
+    // 声の時間は進めない (声が終わるのは今までどおり Update の時間): テストと、装置の無いときのメーター用。
+    static constexpr int kRenderRate = 48000;
+    static constexpr int kRenderChannels = 2;
+    size_t Render(size_t frames, float* out = nullptr);
 
     void Update(double dt);
     std::vector<std::string> TakeMessages();
