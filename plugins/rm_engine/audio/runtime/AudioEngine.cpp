@@ -1,6 +1,7 @@
 #include "rm_engine/audio/runtime/AudioEngine.h"
 
 #include "platform/Win.h"
+#include "rm_engine/audio/runtime/VoiceFilter.h"
 
 #include <mmreg.h>
 #include <x3daudio.h>
@@ -70,7 +71,40 @@ struct Voice {
     // 無音の Render: 今の音量 (Apply が決める) と、読んでいる所 (フレーム。ピッチで進む)
     float gain = 0;
     double renderPos = 0;
+    // 空間 (段階 ②): こもり (装置: 声の差し込み口 VoiceXapo が、無音: MixVoice が計算する。周波数は Apply が渡す)・
+    // 壁 (SetOcclusion)・動き (ドップラー)・Apply が出した今の値 (SpatialOf。ドップラーの倍率はピッチにも使う)
+    std::shared_ptr<VoiceFilter> filter = std::make_shared<VoiceFilter>();
+    Muffle wall;
+    struct Motion {
+        Vec3 last{0, 0, 0};
+        Vec3 velocity{0, 0, 0};  // 単位 / 秒 (ならした)
+        bool known = false;
+    } motion;
+    AudioEngine::SpatialFacts facts;
 };
+
+// 動き (ドップラー用): 前のフレームとの差 ÷ dt を kVelocitySeconds でならす。とても速い (kTeleportSpeed 超え) 跳びは
+// 瞬間移動: そのフレームの速さは 0 (ならした値も捨てる)。dt 0 (鳴り始め): 場所を覚えるだけ。
+constexpr float kVelocitySeconds = 0.1f;
+constexpr float kTeleportSpeed = 20.f * kSpeedOfSound;
+
+void Track(Voice::Motion& m, Vec3 pos, double dt) {
+    if (!m.known) {
+        m = {pos, {0, 0, 0}, true};
+        return;
+    }
+    if (!(dt > 0)) return;
+    const float inv = static_cast<float>(1.0 / dt);
+    const Vec3 raw{(pos.x - m.last.x) * inv, (pos.y - m.last.y) * inv, (pos.z - m.last.z) * inv};
+    m.last = pos;
+    const float speed = std::sqrt(raw.x * raw.x + raw.y * raw.y + raw.z * raw.z);
+    if (!(speed <= kTeleportSpeed)) {  // (NaN も)
+        m.velocity = {0, 0, 0};
+        return;
+    }
+    const auto k = static_cast<float>(1.0 - std::exp(-dt / kVelocitySeconds));
+    m.velocity = {m.velocity.x + (raw.x - m.velocity.x) * k, m.velocity.y + (raw.y - m.velocity.y) * k, m.velocity.z + (raw.z - m.velocity.z) * k};
+}
 
 // X3DAudio は左手系。エンジンの 3D 空間も左手系 (2026-11-20 から): そのまま渡す。
 X3DAUDIO_VECTOR Left(Vec3 v) { return {v.x, v.y, v.z}; }
@@ -85,12 +119,13 @@ bool IsFloat32(const WAVEFORMATEX& f) {
            reinterpret_cast<const WAVEFORMATEXTENSIBLE&>(f).SubFormat == kFloatSubtype;
 }
 
-// --- バスの差し込み口 (XAPO) ---------------------------------------------------------------------
-// 1 つのバスのサブミックスボイスに 1 つ。XAudio2 の音のスレッドが 1 ブロック (10 ms) ごとに Process を呼び、
-// MixGraph::Process (効果を順に → 音量 → メーター) をその場で計算する。IXAPO を自分で書く (xapobase.lib の
-// CXAPOBase を使わない: 書き出したゲームのリンクに別のライブラリが要らない)。値は IXAPOParameters でなく
-// MixGraph の atomic で渡す (エンジンが持っている木なので、XAudio2 を通す必要がない)。
-// 木 (MixGraph) は shared_ptr で持つ: 木を作り直しても、XAudio2 がこの差し込み口を手放すまで古い木は残る。
+// --- 差し込み口 (XAPO) ---------------------------------------------------------------------------
+// XAudio2 の音のスレッドが 1 ブロック (10 ms) ごとに Process を呼び、その場で計算する。IXAPO を自分で書く
+// (xapobase.lib の CXAPOBase を使わない: 書き出したゲームのリンクに別のライブラリが要らない)。値は IXAPOParameters で
+// なく atomic で渡す (エンジンが持っている物なので、XAudio2 を通す必要がない)。
+//   BusXapo    バスのサブミックスボイスに 1 つ: MixGraph::Process (効果を順に → 音量 → メーター)
+//   VoiceXapo  声 (ソースボイス) に 1 つ: VoiceFilter (こもり)。その音のサンプルレートとチャンネル数で
+// 共通の所 (COM の数え方・形の確かめ・無音の印) は InPlaceXapo。その場で計算 (入りと出は同じ所)・float 32 ビットだけ。
 const XAPO_REGISTRATION_PROPERTIES kBusXapoRegistration = {
     {0x5b3d9c21, 0x7a4e, 0x4f10, {0x9c, 0x2d, 0x61, 0x8e, 0x0b, 0x47, 0xa3, 0x15}},
     L"RM Engine mixer bus",
@@ -103,10 +138,22 @@ const XAPO_REGISTRATION_PROPERTIES kBusXapoRegistration = {
     1,
     1,
     1};
+const XAPO_REGISTRATION_PROPERTIES kVoiceXapoRegistration = {
+    {0x2c71e0a4, 0x93b5, 0x4d6e, {0xa1, 0x58, 0x3f, 0x0d, 0x6c, 0x92, 0xe4, 0x7b}},
+    L"RM Engine voice muffle",
+    L"RM Engine",
+    1,
+    0,
+    XAPO_FLAG_CHANNELS_MUST_MATCH | XAPO_FLAG_FRAMERATE_MUST_MATCH | XAPO_FLAG_BITSPERSAMPLE_MUST_MATCH | XAPO_FLAG_BUFFERCOUNT_MUST_MATCH |
+        XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED,
+    1,
+    1,
+    1,
+    1};
 
-class BusXapo final : public IXAPO {
+class InPlaceXapo : public IXAPO {
 public:
-    BusXapo(std::shared_ptr<MixGraph> graph, int bus) : graph_(std::move(graph)), bus_(bus) {}
+    explicit InPlaceXapo(const XAPO_REGISTRATION_PROPERTIES& registration) : registration_(registration) {}
 
     STDMETHOD(QueryInterface)(REFIID riid, void** out) override {
         if (!out) return E_POINTER;
@@ -129,7 +176,7 @@ public:
         if (!out) return E_POINTER;
         auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(XAPOAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
         if (!p) return E_OUTOFMEMORY;
-        *p = kBusXapoRegistration;
+        *p = registration_;
         *out = p;
         return S_OK;
     }
@@ -147,6 +194,8 @@ public:
     STDMETHOD(LockForProcess)(UINT32 inCount, const XAPO_LOCKFORPROCESS_PARAMETERS* in, UINT32 outCount, const XAPO_LOCKFORPROCESS_PARAMETERS* out) override {
         if (inCount != 1 || outCount != 1 || !in || !out || !in[0].pFormat || !IsFloat32(*in[0].pFormat)) return E_INVALIDARG;
         channels_ = in[0].pFormat->nChannels;
+        rate_ = in[0].pFormat->nSamplesPerSec;
+        Locked();
         return S_OK;
     }
     STDMETHOD_(void, UnlockForProcess)() override {}
@@ -154,18 +203,25 @@ public:
         if (inCount != 1 || outCount != 1 || !in || !out) return;
         auto* samples = static_cast<float*>(in[0].pBuffer);  // (その場で: 入りと出は同じ所)
         const UINT32 frames = in[0].ValidFrameCount;
-        // 無音の印のブロックは中身が決まっていない: 0 にしてから通す (リバーブの尾・メーターが下がる)。
+        // 無音の印のブロックは中身が決まっていない: 0 にしてから通す (リバーブ・こもりの尾、メーターが下がる)。
         if (in[0].BufferFlags == XAPO_BUFFER_SILENT && samples) std::memset(samples, 0, static_cast<size_t>(frames) * channels_ * sizeof(float));
-        if (enabled && samples && channels_ == static_cast<UINT32>(graph_->Channels())) graph_->Process(bus_, samples, static_cast<int>(frames));
+        if (enabled && samples) Run(samples, frames);
         out[0].BufferFlags = XAPO_BUFFER_VALID;
         out[0].ValidFrameCount = frames;
     }
     STDMETHOD_(UINT32, CalcInputFrames)(UINT32 frames) override { return frames; }
     STDMETHOD_(UINT32, CalcOutputFrames)(UINT32 frames) override { return frames; }
 
-private:
-    ~BusXapo() = default;
+protected:
+    virtual ~InPlaceXapo() = default;
+    // LockForProcess の後 (channels_・rate_ が決まった。音のスレッドが Process を始める前)。
+    virtual void Locked() {}
+    // 1 ブロックをその場で (`samples` は frames × channels_)。
+    virtual void Run(float* samples, UINT32 frames) = 0;
 
+    UINT32 channels_ = 0, rate_ = 0;
+
+private:
     // 32 ビット float で、もう片方とチャンネルとサンプルレートが同じもの。違えばその形を勧める。
     static HRESULT Supported(const WAVEFORMATEX* other, const WAVEFORMATEX* requested, WAVEFORMATEX** supported) {
         if (!requested) return E_POINTER;
@@ -190,10 +246,34 @@ private:
         return XAPO_E_FORMAT_UNSUPPORTED;
     }
 
+    const XAPO_REGISTRATION_PROPERTIES& registration_;
     std::atomic<ULONG> refs_{1};
+};
+
+// 木 (MixGraph) は shared_ptr で持つ: 木を作り直しても、XAudio2 がこの差し込み口を手放すまで古い木は残る。
+class BusXapo final : public InPlaceXapo {
+public:
+    BusXapo(std::shared_ptr<MixGraph> graph, int bus) : InPlaceXapo(kBusXapoRegistration), graph_(std::move(graph)), bus_(bus) {}
+
+private:
+    void Run(float* samples, UINT32 frames) override {
+        if (channels_ == static_cast<UINT32>(graph_->Channels())) graph_->Process(bus_, samples, static_cast<int>(frames));
+    }
+
     std::shared_ptr<MixGraph> graph_;
     int bus_ = 0;
-    UINT32 channels_ = 0;
+};
+
+// こもりは声 (Voice::filter) と分け持つ: 周波数はゲームのスレッドが atomic で書き、計算はここ (音のスレッド) だけ。
+class VoiceXapo final : public InPlaceXapo {
+public:
+    explicit VoiceXapo(std::shared_ptr<VoiceFilter> filter) : InPlaceXapo(kVoiceXapoRegistration), filter_(std::move(filter)) {}
+
+private:
+    void Locked() override { filter_->Prepare(static_cast<int>(rate_), static_cast<int>(channels_)); }
+    void Run(float* samples, UINT32 frames) override { filter_->Process(samples, static_cast<int>(frames)); }
+
+    std::shared_ptr<VoiceFilter> filter_;
 };
 
 }  // namespace
@@ -228,6 +308,8 @@ struct AudioEngine::Impl {
     VoiceId nextId = 1;
     bool pausedAll = false;
     Vec3 listenerPos{0, 0, 0}, listenerFront{0, 0, 1}, listenerUp{0, 1, 0};
+    Voice::Motion listenerMotion;  // 聞く人の動き (ドップラー。Update が進める)
+    std::vector<float> voiceScratch;  // 無音の Render: 声 1 つの 1 ブロック (こもりを通してからバスへ足す)
     std::jthread thread;
 
     void Tell(const std::string& key, std::string text) {
@@ -389,16 +471,18 @@ struct AudioEngine::Impl {
         if (graph) graph->Update(mixer, players);
     }
 
-    // 無音の Render: 声 1 つを、そのバスの置き場へ `n` フレーム足す (線形補間でピッチとサンプルレートを合わせる)。
+    // 無音の Render: 声 1 つを、そのバスの置き場へ `n` フレーム足す (線形補間でピッチ (ドップラーを掛けた物) と
+    // サンプルレートを合わせる)。バスへ足す前に、装置のときの差し込み口と同じこもり (VoiceFilter) に通す。
     void MixVoice(Voice& v, MixGraph& g, size_t n) {
         if (v.state != State::Playing || v.stopAsked || !v.pcm || v.paused || pausedAll || v.total == 0 || v.format.channels == 0) return;
         const std::vector<float>& src = v.pcm->samples;
         const size_t srcCh = v.format.channels;
         const auto ch = static_cast<size_t>(g.Channels());
-        const double step = static_cast<double>(ClampPitch(v.p.pitch)) * v.format.sampleRate / g.SampleRate();
+        const double step = static_cast<double>(ClampPitch(v.p.pitch * v.facts.doppler)) * v.format.sampleRate / g.SampleRate();
         const bool loop = v.p.loop && v.loop.end > v.loop.start;
         const uint64_t end = loop ? v.loop.end : v.total;
-        const std::span<float> buf = g.Scratch(BusIndex(v.p), n);
+        voiceScratch.assign(n * ch, 0.f);  // (大きさが足りれば確保しない)
+        float* tmp = voiceScratch.data();
         for (size_t f = 0; f < n; ++f) {
             double pos = v.renderPos;
             if (pos >= static_cast<double>(end)) {
@@ -413,10 +497,14 @@ struct AudioEngine::Impl {
                 const size_t sc = std::min(c, srcCh - 1);
                 const float a = src[static_cast<size_t>(i0) * srcCh + sc];
                 const float b = src[static_cast<size_t>(i1) * srcCh + sc];
-                buf[f * ch + c] += (a + (b - a) * t) * v.gain;
+                tmp[f * ch + c] = a + (b - a) * t;
             }
             v.renderPos = pos + step;
         }
+        v.filter->Prepare(g.SampleRate(), static_cast<int>(ch));
+        v.filter->Process(tmp, static_cast<int>(n));
+        const std::span<float> buf = g.Scratch(BusIndex(v.p), n);
+        for (size_t i = 0; i < n * ch; ++i) buf[i] += tmp[i] * v.gain;
     }
 
     // 音を読み (ロックの外: 時間がかかるかもしれない)、そのあとデバイスに載せる。
@@ -504,7 +592,19 @@ struct AudioEngine::Impl {
         XAUDIO2_SEND_DESCRIPTOR send{0, v.bus};
         const XAUDIO2_VOICE_SENDS sends{1, &send};
         // kMaxPitch までのピッチ用に作る (既定の MaxFrequencyRatio は 2 で、それ以上は断られる)。
-        if (FAILED(xa->CreateSourceVoice(&v.src, &wf.Format, 0, kMaxPitch, nullptr, &sends, nullptr))) {
+        // 差し込み口 = こもり (VoiceXapo。その音のサンプルレートとチャンネル数で、ピッチを変える前に計算される)。
+        auto* xapo = new VoiceXapo(v.filter);
+        XAUDIO2_EFFECT_DESCRIPTOR fx{xapo, TRUE, v.format.channels};
+        const XAUDIO2_EFFECT_CHAIN chain{1, &fx};
+        HRESULT hr = xa->CreateSourceVoice(&v.src, &wf.Format, 0, kMaxPitch, nullptr, &sends, &chain);
+        xapo->Release();  // (XAudio2 が持つ)
+        if (FAILED(hr)) {  // 差し込み口を断られた: こもり無しで鳴らす (音が出ないよりよい)
+            v.src = nullptr;
+            const HRESULT refused = hr;
+            hr = xa->CreateSourceVoice(&v.src, &wf.Format, 0, kMaxPitch, nullptr, &sends, nullptr);
+            if (SUCCEEDED(hr)) Tell("voice|fx", std::format("声のこもり (差し込み口) を作れません (XAudio2 0x{:08X})。こもり無しで鳴らします", static_cast<uint32_t>(refused)));
+        }
+        if (FAILED(hr)) {
             v.src = nullptr;
             Tell(v.sound.key + "|voice", std::format("音「{}」の声を作れません ({} Hz・{} チャンネル)", v.sound.name, v.format.sampleRate, v.format.channels));
             return false;
@@ -603,8 +703,13 @@ struct AudioEngine::Impl {
     }
 
     // --- ゲームのスレッド -------------------------------------------------------------------------
-    // 音量・ピッチ・聞こえてくる方向 (ロックの下で)。
+    // 音量・ピッチ・聞こえてくる方向・こもり (ロックの下で)。
+    //   音量 = 頼まれた値 × フェード × 距離 (RolloffGain) × 壁 (SetOcclusion)
+    //   こもり = 空気 (AirCutoffHz) と壁の周波数の小さい方 → 声の VoiceFilter (atomic)
+    //   ピッチ = 頼まれた値 × ドップラー (DopplerRatio。声と聞く人の動きから)
+    // 空間でない声: 距離・空気・ドップラーは無し (壁だけは呼ばれれば掛かる)。
     void Apply(Voice& v, double dt) {
+        Track(v.motion, v.p.position, dt);
         const bool running = !v.paused && !pausedAll;
         float g = Gain(1, 1, v.sound.assetVolume, v.p.volume);
         if (v.p.fadeIn > 0) {
@@ -619,12 +724,21 @@ struct AudioEngine::Impl {
                 if (v.src) v.src->Stop(0);
             }
         }
+        AudioEngine::SpatialFacts& f = v.facts;
+        f = {};
+        f.wall = v.wall;
+        float air = kOpenHz;
         if (v.p.spatial) {
             const float d = std::sqrt((v.p.position.x - listenerPos.x) * (v.p.position.x - listenerPos.x) +
                                       (v.p.position.y - listenerPos.y) * (v.p.position.y - listenerPos.y) +
                                       (v.p.position.z - listenerPos.z) * (v.p.position.z - listenerPos.z));
-            g *= DistanceGain(d, v.p.minDistance, v.p.maxDistance);
+            f.distanceGain = RolloffGain(v.p.rolloff, d, v.p.minDistance, v.p.maxDistance, v.p.curve);
+            air = AirCutoffHz(d, v.p.maxDistance, v.p.airAbsorption);
+            if (v.p.doppler > 0) f.doppler = DopplerRatio(v.p.position, v.motion.velocity, listenerPos, listenerMotion.velocity, v.p.doppler);
         }
+        f.cutoffHz = std::min(air, v.wall.cutoffHz);
+        v.filter->SetCutoff(f.cutoffHz);
+        g *= f.distanceGain * v.wall.gain;
         v.gain = g;
         if (silent) {
             if (running && v.state == State::Playing) v.silentLeft -= dt;
@@ -633,10 +747,10 @@ struct AudioEngine::Impl {
         }
         if (!v.src) return;
         v.src->SetVolume(g);
-        v.src->SetFrequencyRatio(ClampPitch(v.p.pitch));
+        v.src->SetFrequencyRatio(ClampPitch(v.p.pitch * f.doppler));
         if (v.p.spatial) {
             // 聞こえてくる方向 (左 / 右 ...): X3DAudio の行列。その距離カーブは平らにしてある
-            // (距離による音の大きさは上の DistanceGain: どこでも同じ。テスト済み)。
+            // (距離による音の大きさは上の RolloffGain: どこでも同じ。テスト済み)。ドップラーも X3DAudio を使わない。
             static const X3DAUDIO_DISTANCE_CURVE_POINT kFlat[2] = {{0.f, 1.f}, {1.f, 1.f}};
             static const X3DAUDIO_DISTANCE_CURVE kFlatCurve{const_cast<X3DAUDIO_DISTANCE_CURVE_POINT*>(kFlat), 2};
             X3DAUDIO_LISTENER l{};
@@ -755,7 +869,7 @@ bool AudioEngine::IsPlaying(VoiceId id) const {
     return it != impl_->voices.end() && !it->second->stopAsked && it->second->state != State::Done;
 }
 
-// (土台: 段階 ② の担当が中身を書く。今は値を覚えるだけ)
+// (次の Apply = 次の Update で掛かる)
 void AudioEngine::SetDistanceModel(VoiceId id, const PlayParams& params) {
     std::lock_guard lock(impl_->m);
     if (const auto it = impl_->voices.find(id); it != impl_->voices.end()) {
@@ -770,9 +884,20 @@ void AudioEngine::SetDistanceModel(VoiceId id, const PlayParams& params) {
     }
 }
 
-void AudioEngine::SetOcclusion(VoiceId, Muffle) {}
+void AudioEngine::SetOcclusion(VoiceId id, Muffle muffle) {
+    std::lock_guard lock(impl_->m);
+    if (const auto it = impl_->voices.find(id); it != impl_->voices.end()) {
+        Muffle& w = it->second->wall;  // (次の Apply で掛かる)
+        w.gain = std::isfinite(muffle.gain) ? std::clamp(muffle.gain, 0.f, 1.f) : 1.f;
+        w.cutoffHz = std::isfinite(muffle.cutoffHz) ? std::max(muffle.cutoffHz, 10.f) : kOpenHz;
+    }
+}
 
-AudioEngine::SpatialFacts AudioEngine::SpatialOf(VoiceId) const { return {}; }
+AudioEngine::SpatialFacts AudioEngine::SpatialOf(VoiceId id) const {
+    std::lock_guard lock(impl_->m);
+    const auto it = impl_->voices.find(id);
+    return it == impl_->voices.end() ? SpatialFacts{} : it->second->facts;
+}
 
 void AudioEngine::SetListener(Vec3 position, Vec3 forward, Vec3 up) {
     std::lock_guard lock(impl_->m);
@@ -895,6 +1020,7 @@ size_t AudioEngine::Voices() const {
 void AudioEngine::Update(double dt) {
     Impl& s = *impl_;
     std::lock_guard lock(s.m);
+    Track(s.listenerMotion, s.listenerPos, dt);  // (声より先: ドップラーが今のフレームの速さを使う)
     for (auto it = s.voices.begin(); it != s.voices.end();) {
         Voice& v = *it->second;
         if (v.state == State::Playing && !v.stopAsked) s.Apply(v, dt);

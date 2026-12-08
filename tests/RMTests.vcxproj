@@ -119,6 +119,7 @@
     <ClCompile Include="TestAudio.cpp" />
     <ClCompile Include="TestAudioGame.cpp" />
     <ClCompile Include="TestAudioMixer.cpp" />
+    <ClCompile Include="TestAudioVoice.cpp" />
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
@@ -232,6 +233,7 @@
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Dynamics.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\MixGraph.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Spatial.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\VoiceFilter.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\Describer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\MixerEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Systems.cpp" />
