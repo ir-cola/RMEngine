@@ -2207,6 +2207,69 @@ CurveEditResult CurveEditor(ui::Context& c, std::string_view idStr, const Rect& 
     return out;
 }
 
+DirectionPadResult DirectionPad(ui::Context& c, std::string_view idStr, const Rect& r, Vec2& point, std::span<const float> rings, bool enabled) {
+    DirectionPadResult out;
+    auto& p = c.P();
+    constexpr float kDot = 6.f;  // 点の半径 (縁の点がはみ出さないように円をその分小さく)
+    const float radius = std::floor(std::min(r.w, r.h) * 0.5f) - kDot - 1.f;
+    if (radius < 16.f) return out;
+    KeepOrnamentOff(c, r);
+    const float cx = std::round(r.x + r.w * 0.5f), cy = std::round(r.y + r.h * 0.5f);
+    const Rect disc{cx - radius, cy - radius, 2 * radius, 2 * radius};
+    const ui::Id id = c.MakeId(idStr);
+    ui::Context::ButtonResult b;
+    if (enabled) b = c.ButtonBehavior(id, {disc.x - kDot, disc.y - kDot, disc.w + 2 * kDot, disc.h + 2 * kDot});
+    if (b.hovered || b.held) c.SetCursor(ui::Cursor::Hand);
+    out.held = b.held;
+    out.pressed = b.held && c.In().pressed[0];
+    out.reset = b.doubleClicked;
+    if (b.held && !b.doubleClicked) {
+        float x = (c.In().mouseX - cx) / radius, y = (cy - c.In().mouseY) / radius;
+        const float len = std::sqrt(x * x + y * y);
+        if (len > 1.f) x /= len, y /= len;
+        if (x != point.x || y != point.y) {
+            point = {x, y};
+            out.changed = true;
+        }
+    }
+    // 円 (縁の暗い線の上に、くぼんだ面の色)。
+    p.FillCircle(cx, cy, radius + 1.f, theme::EdgeOuter());
+    p.FillCircle(cx, cy, radius, theme::Field);
+    // 距離の輪と、前後左右の線。
+    std::vector<Vec2> ring;
+    for (const float t : rings) {
+        if (!(t > 0.f && t < 1.f)) continue;
+        ring.clear();
+        for (int k = 0; k <= 64; ++k) {
+            const float a = static_cast<float>(k) / 64.f * 6.2831853f;
+            ring.push_back({cx + std::cos(a) * radius * t, cy + std::sin(a) * radius * t});
+        }
+        p.Polyline(ring, theme::TextFaint.Alpha(0.35f));
+    }
+    p.Line(cx, disc.y + 4, cx, disc.Bottom() - 4, theme::TextFaint.Alpha(0.35f));
+    p.Line(disc.x + 4, cy, disc.Right() - 4, cy, theme::TextFaint.Alpha(0.35f));
+    // 頭の印: 丸い頭・上 (前) に鼻・両側に耳。
+    const float head = std::clamp(radius * 0.11f, 7.f, 12.f);
+    const ui::Color headColor = theme::TextDim;
+    p.FillCircle(cx - head, cy, head * 0.32f, headColor);  // 耳
+    p.FillCircle(cx + head, cy, head * 0.32f, headColor);
+    ui::Path nose;
+    nose.Begin({cx - head * 0.45f, cy - head * 0.75f});
+    nose.Line({cx, cy - head * 1.45f});
+    nose.Line({cx + head * 0.45f, cy - head * 0.75f});
+    p.FillPath(nose, headColor);
+    p.FillCircle(cx, cy, head, headColor);
+    // 頭から点への線と、点。
+    const float px = cx + std::clamp(point.x, -1.f, 1.f) * radius, py = cy - std::clamp(point.y, -1.f, 1.f) * radius;
+    const bool hot = b.hovered || b.held;
+    const ui::Color dot = !enabled ? theme::TextFaint : hot ? theme::AccentHover : theme::Accent;
+    p.Line(cx, cy, px, py, dot.Alpha(0.6f), 1.5f);
+    p.FillCircle(px, py + 0.8f, kDot, theme::Shadow.Alpha(0.35f));
+    p.FillCircle(px, py, kDot, theme::SwitchKnob());
+    p.FillCircle(px, py, kDot - 2.5f, dot);
+    return out;
+}
+
 namespace {
 
 constexpr float kStripLabelH = 18.f;  // 時間の帯の上の段 (印の名前)

@@ -101,6 +101,7 @@
     <ClCompile Include="TestAudioEffects.cpp" />
     <ClCompile Include="TestMixerEditor.cpp" />
     <ClCompile Include="TestAudioSpaceEditor.cpp" />
+    <ClCompile Include="TestAudioHrtfEditor.cpp" />
     <ClCompile Include="TestOneWay.cpp" />
     <ClCompile Include="TestPrefab.cpp" />
     <ClCompile Include="TestSceneRecord.cpp" />
@@ -243,6 +244,7 @@
     <ClCompile Include="..\plugins\rm_engine\audio\editor\Describer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\MixerEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\CurveEdit.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\editor\HrtfPad.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_audio\editor\AudioLines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Systems.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Prefab.cpp" />

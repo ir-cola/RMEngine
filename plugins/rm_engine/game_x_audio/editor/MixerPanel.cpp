@@ -10,6 +10,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "platform/Shell.h"
+#include "rm_engine/audio/editor/HrtfPreview.h"
 #include "rm_engine/audio/editor/MixerEdit.h"
 #include "rm_engine/audio/editor/MixerFileType.h"
 #include "rm_engine/audio/runtime/Effect.h"
@@ -134,6 +135,7 @@ public:
     void Draw(ui::Context& c, const Rect& r, SceneViewHost& host) override {
         if (r.w < 60 || r.h < 60) return;
         host_ = &host.host;
+        if (host.playing) hrtf_.Stop();  // (Play が始まった: 立体音響の試し聞きを止める)
         if (held_ != 0 && c.Active() != held_ && c.Focused() != held_) held_ = 0;  // (押していた所を離した: 次は別の 1 件)
         const AssetRef ref = host.settings ? host.settings->mixer : AssetRef{};
         if (host.settings) Known() = {true, ref};
@@ -148,13 +150,23 @@ public:
         }
         if (ref_.Empty()) {
             Preview(false);
-            DrawEmpty(c, r.Inset(24), host);
+            Rect empty = r.Inset(24);
+            if (hrtfOpen_ && empty.h >= audio::HrtfPreview::kHeight + 150) {  // (ミキサーが無くても試し聞きはできる)
+                const Rect hr{empty.x, empty.Bottom() - audio::HrtfPreview::kHeight, empty.w, audio::HrtfPreview::kHeight};
+                w::Separator(c, empty.x, hr.y - kPad, empty.w);
+                if (hrtf_.Draw(c, hr, host.host, host.playing)) CloseHrtf();
+                empty.h = hr.y - 2 * kPad - empty.y;
+            } else {
+                hrtf_.Stop();
+            }
+            DrawEmpty(c, empty, host);
             Menus(c);
             return;
         }
         Load(host.host);
         if (!mixer_) {
             Preview(false);
+            hrtf_.Stop();
             Note(c, r.Inset(24), TrF(L"ミキサーのファイルを読めません: {}", Utf8ToWide(loadError_)));
             return;
         }
@@ -173,6 +185,7 @@ public:
         const float addW = w::ButtonWidth(c, addLabel);
         if (w::Button(c, "mixer.add_bus", {top.Right() - addW, top.y, addW, top.h}, addLabel)) AddBusUnder(selected_);
         float right = top.Right() - addW - 6;
+        right -= HrtfButton(c, {right, top.y, 0, top.h}) + 6;
         const std::vector<audio::BusColumn> columns = audio::BusColumns(view_);
         const float areaW = top.w;
         const float colW = std::clamp(areaW / static_cast<float>(std::max<size_t>(1, columns.size())), kColumnMinW, kColumnW);
@@ -197,7 +210,10 @@ public:
         // 列 (上) と効果 (下)。
         const float bodyY = snapBar.Bottom() + 6;
         const float bodyH = r.Bottom() - kPad - bodyY;
-        const float upperH = std::clamp(bodyH * 0.55f, std::min(bodyH, 200.f), 360.f);
+        float upperH = std::clamp(bodyH * 0.55f, std::min(bodyH, 200.f), 360.f);
+        if (hrtfOpen_ && bodyH - upperH - kPad < audio::HrtfPreview::kHeight + kPad) {  // (試し聞きの分を下に空ける)
+            upperH = std::max(std::min(bodyH, 160.f), bodyH - audio::HrtfPreview::kHeight - 2 * kPad);
+        }
         const Rect area{top.x, bodyY, top.w, upperH};
         if (c.IsHovered(area) && c.In().wheel != 0.f && maxFirst > 0) {
             firstColumn_ = c.In().wheel > 0 ? (firstColumn_ > 0 ? firstColumn_ - 1 : 0) : std::min(maxFirst, firstColumn_ + 1);
@@ -210,9 +226,22 @@ public:
         }
         c.PopClip();
         const float lowerY = area.Bottom() + kPad;
-        if (r.Bottom() - kPad - lowerY >= kBar) {
+        float lowerBottom = r.Bottom() - kPad;
+        // 立体音響の試し聞き (開いているとき: 一番下)。
+        if (hrtfOpen_) {
+            const float h = std::min(audio::HrtfPreview::kHeight, lowerBottom - lowerY);
+            if (h >= 120) {
+                const Rect hr{r.x + kPad, lowerBottom - h, r.w - 2 * kPad, h};
+                w::Separator(c, r.x + kPad, hr.y - kPad * 0.5f, r.w - 2 * kPad);
+                if (hrtf_.Draw(c, hr, host.host, host.playing)) CloseHrtf();
+                lowerBottom = hr.y - kPad;
+            } else {
+                hrtf_.Stop();  // (描けない間は鳴らさない)
+            }
+        }
+        if (lowerBottom - lowerY >= kBar) {
             w::Separator(c, r.x + kPad, lowerY - kPad * 0.5f, r.w - 2 * kPad);
-            DrawEffects(c, {r.x + kPad, lowerY, r.w - 2 * kPad, r.Bottom() - kPad - lowerY});
+            DrawEffects(c, {r.x + kPad, lowerY, r.w - 2 * kPad, lowerBottom - lowerY});
         }
         Menus(c);
     }
@@ -480,6 +509,29 @@ private:
         snapshot_ = id;
     }
 
+    // --- 立体音響の試し聞き (docs/AUDIO_MIXER.md 9 章。audio/editor/HrtfPreview.h) ------------------------
+
+    // 帯のボタン「立体音響の試し聞き」(`at` の x が右の端)。開いている間は押し込まれた色。使った幅を返す。
+    float HrtfButton(ui::Context& c, const Rect& at) {
+        const std::wstring label = Tr(L"立体音響の試し聞き");
+        const float bw = w::ButtonWidth(c, label);
+        const Rect br{at.x - bw, at.y, bw, at.h};
+        if (w::Button(c, "mixer.hrtf", br, label, hrtfOpen_ ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            if (hrtfOpen_) {
+                CloseHrtf();
+            } else {
+                hrtfOpen_ = true;
+            }
+        }
+        if (c.IsHovered(br)) w::Tooltip(c, Tr(L"選んだ音を、頭のまわりの好きな向きから鳴らして、立体音響 (HRTF) の聞こえ方を確かめます。Play しなくても使えます (ヘッドホンで)"));
+        return bw;
+    }
+
+    void CloseHrtf() {
+        hrtf_.Stop();
+        hrtfOpen_ = false;
+    }
+
     // --- ミキサーが無いとき --------------------------------------------------------------------
 
     void DrawEmpty(ui::Context& c, const Rect& r, SceneViewHost& host) {
@@ -492,6 +544,7 @@ private:
         const std::wstring open = Tr(L"ゲームの設定を開く");
         if (host.openSettings && w::Button(c, "mixer.settings", {r.x + mw + 8, r.y + 72, w::ButtonWidth(c, open), 30}, open)) host.openSettings();
         if (host.playing) Note(c, {r.x, r.y + 110, r.w, 40}, Tr(L"Play 中は作れません"));
+        HrtfButton(c, {r.Right(), r.y + 72, 0, 30});
     }
 
     // Assets/Audio/<ミキサー>.rmmixer (既定のミキサー) を作り、ゲームの設定の「ミキサー」に選ぶ (Undo の 1 件。ファイルは残る)。
@@ -1044,6 +1097,8 @@ private:
     std::string previewSent_;        // 最後に MixerPlayLink::preview へ伝えた id
     w::Popup menu_;
     std::vector<w::Action> actions_;  // 開いているメニューの行 (閉じるまで持つ)
+    audio::HrtfPreview hrtf_;         // 立体音響の試し聞き (パネルが無くなると止まる)
+    bool hrtfOpen_ = false;
 };
 
 // --- 音源の「バス」 ------------------------------------------------------------------------------
