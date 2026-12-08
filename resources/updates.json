@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.120",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "音: 立体音響 (HRTF) を足しました。ヘッドホンで、左右だけでなく上下・前後からも音が聞こえます。頭の模型で 710 方向を測ったデータ (MIT Media Lab の KEMAR) を使います。ゲームの設定の「立体音響」(自動 = ヘッドホンのとき / いつも / 使わない・同時に掛ける数) と、音源の「立体音響」で決めます",
+          "en": "Audio: added 3D audio (HRTF). With headphones, sounds come from above, below, front and back, not just left and right. It uses data measured in 710 directions on a dummy head (MIT Media Lab KEMAR). Set it with '3D audio (HRTF)' in the game settings (Auto = with headphones / Always / Off, voices at once) and on each audio source"
+        },
+        {
+          "ja": "音: ミキサーのパネルに「立体音響の試し聞き」を足しました。頭のまわりの円で点を動かし、上下のつまみで高さを変えると、選んだ音がその向きから聞こえます。Play しなくても使え、「左右だけ」と聞き比べられます",
+          "en": "Audio: added '3D audio preview' to the Mixer panel. Drag a point around the head and move the height slider to hear the chosen sound from that direction. Works without Play, and you can compare it with 'Pan only'"
+        },
+        {
+          "ja": "音: スクリプトに rm::Audio::SetHrtf・HrtfSetting・HrtfActive を足しました (遊ぶ人の設定画面で立体音響を切り替える)。デバッグ ▸ 音 に立体音響の状態が出ます。距離で小さくする音は、真ん中でも左右と同じ大きさに聞こえるようになりました (前は真ん中で少し小さかった)",
+          "en": "Audio: added rm::Audio::SetHrtf, HrtfSetting and HrtfActive for scripts (to switch 3D audio from a player settings screen). Debug ▸ Audio shows the 3D audio state. Distance-attenuated sounds are now as loud in the centre as at the sides (they used to be a little quieter in the centre)"
+        }
+      ]
+    },
+    {
       "version": "0.0.119",
       "date": "2026-12-08",
       "items": [

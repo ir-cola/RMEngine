@@ -213,3 +213,13 @@
 | エンジン | `AudioEngine` (向きのサブミックスと 1 → 2 の XAPO・選ぶ・ヘッドホンを尋ねる・無音の Render・SetHrtf / Hrtf の中身)・テスト |
 | 音のサービス | `AudioService` (ゲームの設定と音源の欄をエンジンへ・スクリプト版 4)・テスト |
 | エディター | 試し聞きの道具 (部品 `w::` を足す)・デバッグ ▸ 音・ヘルプ・テスト |
+
+### 実装メモ (2026-12-09、版 0.0.120)
+
+- **向きのサブミックス**: 処理の段 0 (バスは 1 から)。声 → サブミックスは チャンネルの平均 × `kDirectionDownmix` (= 1)。木を作り直したときはサブミックスをつなぎ替え、声と一緒に壊す。サブミックスを作れなければ、その声は X3DAudio の行列のまま。XAPO の共通の所 (COM・登録) は `XapoCommon` (その上に その場で計算する `InPlaceXapo` と、1 → 2 の `DirectionXapo`)
+- **大きさが変わった所**: 前の道 (X3DAudio のステレオの行列) は真ん中で力が半分 (3 dB 小さい) だった。今は PanOf (どの向きでも力が同じ) なので、**真ん中の音は前より 3 dB 大きい** (真横は同じ)。無音の Render の前から来る音は左右 0.707 (テスト `TestAudioVoice.cpp` を合わせた)
+- **ヘッドホン**: MMDevice の `PKEY_AudioEndpoint_FormFactor` を装置を開いたときと 2 秒ごとに (エンジンのスレッドで)
+- **音のサービス**: ゲームの設定は Play の始めと変わったときに `SetHrtf`。スクリプトの `SetHrtf` はゲームの設定より強く、数 (同時に掛ける数) はゲームの設定のまま。■ で戻る。音源の「立体音響」は `DistanceParams` → `SetDistanceModel` (変えても鳴らし直さない)。スクリプトの `PlayAt` (場所を付けて鳴らす) は立体音響の候補
+- **スクリプト版 4** (`sdk/RMAudio.h`・`RMAudioAbi.h`): `enum class rm::Audio::Hrtf { Auto, On, Off }`・`SetHrtf(Hrtf)`・`HrtfSetting()`・`HrtfActive()`
+- **試し聞き** (`audio/editor/HrtfPreview.*`・純粋な所 `HrtfPad.*`・部品 `w::DirectionPad`): アセット パネルの試聴と同じエンジン (`PreviewEngine()`)。聞く人は原点・前 +Z。距離は対数 (1..30 m)。比べる切り替えは SetHrtf で変え、止めるときに戻す。くり返しは「終わったらまた鳴らす」(隠れたタブは描かれないので、隠すとその回の終わりで止まる。長い音は 1 回分鳴り続け、つなぎ目に少し隙間が出ることがある)。止まる: ■・閉じる・Play・プロジェクトが変わる・パネルが無くなる・アセット パネルで別の音を試す
+- **データを作り直すとき**: `python -I tools/make_hrtf_kemar.py <diffuse.zip>` (zip は sound.media.mit.edu から。リポジトリには入れない)

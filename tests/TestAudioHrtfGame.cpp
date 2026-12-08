@@ -6,6 +6,9 @@
 
 #include "Test.h"
 
+#include <chrono>
+#include <thread>
+
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/audio/runtime/Sound.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
@@ -145,6 +148,30 @@ RM_TEST(AudioHrtfGame_SourceHrtf) {
     s.hrtf = true;
     p.Frame();
     CHECK(p.Audio().SourceVoice(p.scene, e) == voice);
+}
+
+RM_TEST(AudioHrtfGame_SourceHrtfReachesTheEngine) {
+    // つなぎ全体: 音源の「立体音響」→ PlayParams::hrtf → エンジンが選ぶ (いつも・無音の 2 チャンネル)。外すと左右に振るだけ。
+    Play p(HrtfSetting::On);
+    const int e = p.Entity3D({2, 0, 3});
+    AudioSource& s = p.Source(e);
+    const auto waitFor = [&](float want) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < until) {
+            p.Frame();
+            const auto voice = p.Audio().SourceVoice(p.scene, e);
+            if (voice != 0 && p.Audio().Engine().SpatialOf(voice).hrtf == want) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return false;
+    };
+    CHECK(waitFor(1.f));
+    CHECK(p.Hrtf().voices == 1);
+    const auto voice = p.Audio().SourceVoice(p.scene, e);
+    CHECK(p.Audio().Engine().SpatialOf(voice).direction.azimuth > 0);  // (右前)
+    s.hrtf = false;
+    CHECK(waitFor(0.f));
+    CHECK(p.Hrtf().voices == 0);
 }
 
 RM_TEST(AudioHrtfGame_ScriptPart4) {
