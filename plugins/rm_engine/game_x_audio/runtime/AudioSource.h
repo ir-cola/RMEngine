@@ -28,6 +28,10 @@ struct AudioSource {
     RM_PROPERTY(Edit, Label="ループ", Tooltip="終わったら始め (音の取り込みのループの点) へ戻って鳴り続けます") bool loop = false;
     RM_PROPERTY(Edit, Label="始めから鳴らす", Tooltip="Play が始まったとき (シーンが切り替わって来たとき・エンティティが有効になったとき) に鳴らします。外すとスクリプトの rm::AudioSource::Play で鳴らします") bool playOnStart = true;
     RM_PROPERTY(Edit, Label="鳴らす先") AudioBus bus = AudioBus::Effects;
+    // ミキサーのバスの id (docs/AUDIO_MIXER.md。インスペクターはミキサーのバスの名前から選ぶ)。空: 鳴らす先が BGM なら
+    // "music"、効果音なら "effects"。ミキサーに無い id: 全体へ。
+    RM_PROPERTY() std::string mixerBus;
+    RM_PROPERTY(Edit, Label="ピッチのゆらぎ (半音)", Min=0, Max=12, Step=0.1, Tooltip="鳴らすたびにピッチをこの幅 (半音) でばらつかせます (足音・打撃音のくり返しを自然に)。0: いつも同じ") float pitchRandom = 0;
     RM_PROPERTY(Edit, Label="フェード (秒)", Min=0, Max=30, Step=0.1, Tooltip="鳴り始めと止めるときに、この秒数をかけて大きく・小さくします。BGM では前の BGM とのクロスフェードの長さ") float fade = 0;
     RM_PROPERTY(Edit, Label="距離で小さくする", Tooltip="エンティティの位置から聞こえ、ゲームのカメラから離れるほど小さく、左右にも分かれて聞こえます") bool spatial = false;
     RM_PROPERTY(Edit, Label="そのままの大きさの距離", Min=0, Step=0.1, Tooltip="カメラからこの距離までは小さくなりません") float minDistance = 1;

@@ -7,5 +7,17 @@
   "モノラル": "mono",
   "{} チャンネル": "{} channels",
   "長さ {}  ·  {} Hz {}  ·  {}": "Length {}  ·  {} Hz {}  ·  {}",
-  "ゲームには WAV か OGG を勧めます (N 版の Windows では鳴りません)": "WAV or OGG is recommended for games (this does not play on the N editions of Windows)"
+  "ゲームには WAV か OGG を勧めます (N 版の Windows では鳴りません)": "WAV or OGG is recommended for games (this does not play on the N editions of Windows)",
+  "効果の値": "Effect value",
+  "効果": "Effect",
+  "使う": "Use",
+  "外すと、この効果を飛ばします (音はそのまま通ります)": "When off, this effect is skipped (the sound passes through unchanged)",
+  "バス": "Bus",
+  "名前": "Name",
+  "音量 (dB)": "Volume (dB)",
+  "このバスを通る音の大きさ。0 dB がそのまま、-6 dB で約半分": "How loud the sound through this bus is. 0 dB is unchanged, -6 dB is about half",
+  "消音": "Mute",
+  "このバス (と子のバス) の音を出しません": "Silences this bus (and its child buses)",
+  "ミキサー": "Mixer",
+  "ミキサーのファイル": "Mixer file"
 }

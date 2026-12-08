@@ -32,5 +32,7 @@
   "{} 個": "{} items",
   "音源の部品 (動いている)": "Audio sources (running)",
   "(なし)": "(none)",
-  "全体 {:.2f} ・ BGM {:.2f} ・ 効果音 {:.2f}": "master {:.2f} · music {:.2f} · effects {:.2f}"
+  "全体 {:.2f} ・ BGM {:.2f} ・ 効果音 {:.2f}": "master {:.2f} · music {:.2f} · effects {:.2f}",
+  "ピッチのゆらぎ (半音)": "Pitch variation (semitones)",
+  "鳴らすたびにピッチをこの幅 (半音) でばらつかせます (足音・打撃音のくり返しを自然に)。0: いつも同じ": "Randomly varies the pitch by up to this many semitones each time it plays (makes repeated footsteps and hits sound natural). 0: always the same"
 }

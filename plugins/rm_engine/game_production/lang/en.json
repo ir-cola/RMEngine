@@ -529,5 +529,7 @@
   "いつも読むシーン": "Always-loaded scene",
   "ゲームの始め (Play・書き出したゲーム) に最初のシーンに重ねて読み、その物は全部シーンを切り替えても残ります。BGM や管理役を置くシーンに。空: なし": "Loaded on top of the first scene when the game starts (Play and exported games); everything in it is kept across scene switches. A scene for music or manager objects. Empty: none",
   "読み込み中のシーン": "Loading scene",
-  "切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます": "Shown only while the next scene is still loading after the transition has covered the screen (scripts can draw a progress bar with rm::Game::LoadProgress). Empty: wait with the screen covered"
+  "切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます": "Shown only while the next scene is still loading after the transition has covered the screen (scripts can draw a progress bar with rm::Game::LoadProgress). Empty: wait with the screen covered",
+  "ミキサー": "Mixer",
+  "バスの木と効果 (.rmmixer。アセットのパネルの右クリック →「作成」→「ミキサー」、またはミキサーのパネルで作ります)。空: 全体の下に BGM と効果音だけ": "Bus tree and effects (.rmmixer; create one from the Assets panel's right-click → Create → Mixer, or in the Mixer panel). Empty: just BGM and Sound effects under Master"
 }

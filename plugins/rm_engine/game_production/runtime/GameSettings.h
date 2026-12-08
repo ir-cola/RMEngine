@@ -217,6 +217,8 @@ struct GameSettings {
     // ゲーム全体の値: Play のたびに (そして止まったときに) ここに戻る。rm::Save がこれを書く。
     RM_PROPERTY(Edit, Label="グローバル変数", Tooltip="ゲーム全体の値 (シーンを切り替えても残る)。スクリプトからは Global::名前。rm::Save::Write で保存できます") std::vector<GlobalVariable> globals;
     RM_PROPERTY(Edit, Label="音量", Tooltip="全体・BGM・効果音の大きさ。Play 中に変えるとすぐ聞こえ方が変わります") AudioVolumes volume;
+    // 音のバスと効果 (docs/AUDIO_MIXER.md。中身は音のプラグインが読む)。
+    RM_PROPERTY(Edit, Label="ミキサー", Tooltip="バスの木と効果 (.rmmixer。アセットのパネルの右クリック →「作成」→「ミキサー」、またはミキサーのパネルで作ります)。空: 全体の下に BGM と効果音だけ", AssetKind=".rmmixer") AssetRef mixer;
     // シーンの切り替えの演出の既定 (docs/SCENE_TRANSITION.md): スクリプトの LoadScene と UI のボタンが演出を指定しないとき。
     RM_PROPERTY(Edit, Label="シーンの切り替えの演出", Tooltip="演出を指定しないシーンの切り替え (スクリプトの rm::Game::LoadScene(名前)・UI のボタン) に使います。カットは演出なし") SceneTransition transition = CutTransition();
     // シーンを裏で読む・重ねて読む・残す (docs/SCENE_LOADING.md)。どちらもゲームのシーンの一覧にあるシーン。空: なし。
