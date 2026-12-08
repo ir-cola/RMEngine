@@ -41,10 +41,11 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // ワールドはゲーム設定の 物理の刻み で進む (スクリプトの Tick のあと; フックはその後)。
     static const game_production::SystemInfo kSystem{"物理", game_production::SystemPhase::Fixed, 0, &RunPhysics};
     registry.Contribute(game_production::kSystemPoint, kSystem);
-    // スクリプト: 力、速さ、レイ、キャラクター、関節 (sdk/RMPhysics.h)。
+    // スクリプト: 力、速さ、レイ、キャラクター、関節、下に降りる (sdk/RMPhysics.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart3());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart4());
 }
 
 }  // namespace rm::physics

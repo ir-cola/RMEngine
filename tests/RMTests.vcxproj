@@ -94,6 +94,7 @@
     <ClCompile Include="TestSystems.cpp" />
     <ClCompile Include="TestPhysics.cpp" />
     <ClCompile Include="TestJoints.cpp" />
+    <ClCompile Include="TestOneWay.cpp" />
     <ClCompile Include="TestPrefab.cpp" />
     <ClCompile Include="TestSceneRecord.cpp" />
     <ClCompile Include="TestGlobals.cpp" />

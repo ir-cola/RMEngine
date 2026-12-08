@@ -35,6 +35,9 @@
 //       if (e.Is("OnJointBreak")) { e.number: 関節の番号、e.entity: 相手 (世界なら無効)、e.text: "self" (自分の関節) / "other" (相手の関節) }
 //   }
 //
+// すり抜け (コライダーの「片側からだけ当たる」・すり抜け床のタイル) を下に降りる。版 4:
+//   if (downPressed && jumpPressed) rm::Physics::DropThrough(self);  // 0.3 秒、すり抜けの形を通り抜ける
+//
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
 #pragma once
@@ -49,6 +52,7 @@ namespace detail {
 inline const RmPhysicsApi* Api() { return Part<RmPhysicsApi>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION); }
 inline const RmPhysicsApi2* Api2() { return Part<RmPhysicsApi2>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION2); }
 inline const RmPhysicsApi3* Api3() { return Part<RmPhysicsApi3>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION3); }
+inline const RmPhysicsApi4* Api4() { return Part<RmPhysicsApi4>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION4); }
 }  // namespace detail
 
 struct RayHit {
@@ -118,6 +122,12 @@ inline bool SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDista
     if (!a || !a->sphereCast(rm::Api()->ctx, o, d, radius, maxDistance, ignore.id, &h)) return false;
     if (hit) detail::ReadHit(h, hit);
     return true;
+}
+// 下に降りる: その物 (キャラクターか剛体) は 0.3 秒、すり抜けの形 (「片側からだけ当たる」のコライダー・すり抜け床の
+// タイル) を通り抜ける。すり抜け床の上で「下 + ジャンプ」のときなどに。false: 体もキャラクターも無い。
+inline bool DropThrough(Entity e) {
+    const RmPhysicsApi4* a = detail::Api4();
+    return a && a->dropThrough(rm::Api()->ctx, e.id) != 0;
 }
 }  // namespace Physics
 

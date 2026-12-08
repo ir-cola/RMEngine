@@ -64,6 +64,15 @@ typedef struct RmPhysicsApi3 {
     int (*jointPosition)(void* ctx, uint64_t entity, int n, float* out);              /* スライダーの今の位置 (Play の始めが 0) */
 } RmPhysicsApi3;
 
+/* 物理、版 4: 版 3 のすべて (先頭に同じ並びで) と、下に降りる (すり抜け。docs/ONE_WAY.md)。 */
+#define RM_PART_PHYSICS_VERSION4 4u
+typedef struct RmPhysicsApi4 {
+    RmPhysicsApi3 v3;
+    /* その物 (キャラクターか剛体) は 0.3 秒、すり抜けの形 (片側からだけ当たるコライダー・すり抜け床のタイル) を通り抜ける。
+       0: 体もキャラクターも無い。 */
+    int (*dropThrough)(void* ctx, uint64_t entity);
+} RmPhysicsApi4;
+
 #ifdef __cplusplus
 }
 #endif

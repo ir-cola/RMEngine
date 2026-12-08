@@ -9,6 +9,7 @@
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/JointMath.h"
+#include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -148,6 +149,7 @@ public:
 
 JPH::Vec3 J(Vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
 Vec3 R(JPH::Vec3Arg v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+Vec3 RPoint(JPH::RVec3Arg p) { return {static_cast<float>(p.GetX()), static_cast<float>(p.GetY()), static_cast<float>(p.GetZ())}; }
 
 JPH::Quat QuatOf(const space3d::Mat4& turn) {
     const JPH::Mat44 m(JPH::Vec4(turn.m[0][0], turn.m[0][1], turn.m[0][2], 0), JPH::Vec4(turn.m[1][0], turn.m[1][1], turn.m[1][2], 0),
@@ -262,11 +264,13 @@ JPH::RefConst<JPH::Shape> HeightGridShape(const StaticHeightGrid& g, Vec3 scale)
     return made.Get();
 }
 
-// 特別な動かない形 (口 static_shapes: すり抜け床・コンベアー・知らせ)。ステップの外でだけ書き換える。
+// 特別な形: 口 static_shapes の形 (すり抜け床・コンベアー・知らせ) と、すり抜け (片側からだけ当たる) のコライダーを持つ物の
+// 物体 (docs/ONE_WAY.md 3 章)。ステップの外でだけ書き換える。
 struct Surface {
     bool oneWay = false, report = false;
-    JPH::Vec3 up = JPH::Vec3::sAxisY();
+    JPH::Vec3 up = JPH::Vec3::sAxisY();       // 受け止める側 (ワールド、長さ 1。OneWayUpWorld)
     JPH::Vec3 velocity = JPH::Vec3::sZero();  // 表面の速さ (ワールド)
+    JPH::BodyID body;                         // この物体 (毎ステップ当たりの覚えを捨てる)
     int owner = 0;
     uint64_t key = 0;
 };
@@ -277,13 +281,15 @@ public:
     std::unordered_map<uint32_t, Surface> surfaces;  // 物体ごと
     // 横に運ばない動く物体 (KinematicCarry::Slip)。ステップの外でだけ書き換える。
     std::unordered_set<uint32_t> slipping;
+    // 下に降りている物 (PhysicsWorld::DropThrough。エンティティ): すり抜けの形を通り抜ける。ステップの外でだけ書き換える。
+    std::unordered_set<int> dropping;
 
-    // すり抜け床: 上から落ちてきた (浅くめり込んだ) 物だけを受け止める。
+    // すり抜け: 受け止める側から来た (浅くめり込んだ) 物だけを受け止める。
     JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult& r) override {
-        if (const Surface* s = Of(a.GetID()); s && s->oneWay && !Solid(*s, b, r.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()), r.mPenetrationDepth)) {
+        if (const Surface* s = Of(a.GetID()); s && s->oneWay && !Solid(*s, a, b, r.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()), r.mPenetrationDepth)) {
             return JPH::ValidateResult::RejectContact;
         }
-        if (const Surface* s = Of(b.GetID()); s && s->oneWay && !Solid(*s, a, -r.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()), r.mPenetrationDepth)) {
+        if (const Surface* s = Of(b.GetID()); s && s->oneWay && !Solid(*s, b, a, -r.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY()), r.mPenetrationDepth)) {
             return JPH::ValidateResult::RejectContact;
         }
         return JPH::ValidateResult::AcceptContact;
@@ -343,9 +349,10 @@ public:
 
 private:
     std::vector<StaticContact> characterReports_;
-    // `normal`: 形から相手へ。
-    static bool Solid(const Surface& s, const JPH::Body& other, JPH::Vec3 normal, float depth) {
-        return normal.Dot(s.up) > 0.5f && other.GetLinearVelocity().Dot(s.up) <= 0.5f && depth <= 0.25f;
+    // `normal`: 形 (`self`) から相手へ。下に降りている相手は通す。
+    bool Solid(const Surface& s, const JPH::Body& self, const JPH::Body& other, JPH::Vec3 normal, float depth) const {
+        if (!dropping.empty() && dropping.contains(static_cast<int>(other.GetUserData()))) return false;
+        return OneWayBodyAccepts(R(s.up), R(normal), R(other.GetLinearVelocity() - self.GetLinearVelocity()), depth);
     }
     void Belt(const JPH::Body& a, const JPH::Body& b, JPH::ContactSettings& settings) const {
         // Jolt の決まり: 相対の表面の速さ = 物体 2 の表面の速さ - 物体 1 の表面の速さ。
@@ -418,6 +425,8 @@ class CharacterSurfaces final : public JPH::CharacterContactListener {
 public:
     explicit CharacterSurfaces(Contacts& contacts) : contacts_(contacts) {}
     std::unordered_set<int> hitHead;  // このステップで天井に当たったキャラクター
+    // キャラクターの体の形 (エンティティごと。すり抜けの判定が使う)。ステップの外でだけ書き換える。
+    std::unordered_map<int, ShapeDims> dims;
 
     void OnAdjustBodyVelocity(const JPH::CharacterVirtual*, const JPH::Body& body, JPH::Vec3& linear, JPH::Vec3& angular) override {
         // 横に運ばない動く物体: キャラクターから見て上下の動きだけ (エレベーターには乗る)。
@@ -427,12 +436,20 @@ public:
         }
         if (const Surface* s = contacts_.Of(body.GetID())) linear += s->velocity;
     }
-    // すり抜け床: 足元より下の面で、上向きに動いていないときだけ当たる。
+    // すり抜け: 体の受け止める側と逆の端 (上向きなら足元) の近くの当たりで、受け止める側へ動いていないときだけ当たる
+    // (docs/ONE_WAY.md 3 章)。下に降りているキャラクターは通す。
     bool OnContactValidate(const JPH::CharacterVirtual* ch, const JPH::CharacterContact& c) override {
         const Surface* s = contacts_.Of(c.mBodyB);
         if (!s || !s->oneWay) return true;
-        const float feet = static_cast<float>(ch->GetPosition().GetY());
-        return c.mContactNormal.Dot(s->up) > 0.5f && ch->GetLinearVelocity().Dot(s->up) <= 0.5f && static_cast<float>(c.mPosition.GetY()) <= feet + 0.25f;
+        const int entity = static_cast<int>(ch->GetUserData());
+        if (!contacts_.dropping.empty() && contacts_.dropping.contains(entity)) return false;
+        const auto found = dims.find(entity);
+        const ShapeDims d = found != dims.end() ? found->second : DimsOf(Character{});
+        const JPH::Quat turn = ch->GetRotation();
+        const Vec3 up = R(s->up);
+        const Vec3 center = RPoint(ch->GetPosition() + turn * J(d.offset));
+        const float lowest = CapsuleLowestAlong(center, R(turn * JPH::Vec3::sAxisY()), d.halfHeight, d.radius, up);
+        return OneWayCharacterAccepts(up, R(c.mContactNormal), R(ch->GetLinearVelocity() - c.mLinearVelocity), RPoint(c.mPosition), lowest);
     }
     void OnContactAdded(const JPH::CharacterVirtual* ch, const JPH::CharacterContact& c, JPH::CharacterContactSettings&) override {
         const int entity = static_cast<int>(ch->GetUserData());
@@ -566,6 +583,7 @@ struct PhysicsWorld::Impl {
     std::unordered_map<std::string, MeshEntry> meshes;  // メッシュコライダーのモデル、アセット ID ごと
     std::unordered_set<int> told;                       // 知らせたエンティティ (1 つにつき 1 度)
     std::unordered_map<int, KinematicCarry> carries;    // SetKinematicCarry (無い: Friction)。エンティティごと
+    std::unordered_map<int, float> dropTimers;          // DropThrough: すり抜けの形を通り抜ける残りの時間 (秒)。エンティティごと
     // ほかのプラグインの動かない形 (口 static_shapes): 持ち主・鍵ごとの物体。
     struct StaticRec {
         JPH::BodyID id;
@@ -753,6 +771,7 @@ struct PhysicsWorld::Impl {
         bi.DestroyBody(it->second.id);
         contacts.Forget(Key(it->second.id));
         contacts.slipping.erase(Key(it->second.id));
+        contacts.surfaces.erase(Key(it->second.id));
         owner.erase(Key(it->second.id));
         triggers.erase(Key(it->second.id));
         bodies.erase(it);
@@ -766,7 +785,24 @@ struct PhysicsWorld::Impl {
             contacts.Forget(Key(inner));
             owner.erase(Key(inner));
         }
+        characterSurfaces.dims.erase(entity);
         chars.erase(it);
+    }
+
+    // すり抜け (片側からだけ当たる) のコライダーを持つ物の物体の Surface を、今の向きで作る / 直す / 消す。トリガーは無視。
+    // 毎ステップ (物と一緒に回る: 動く物は前のステップの終わりの向き = 物体の向き)。
+    void SyncOneWay(int entity, JPH::BodyID body, const EntityPlace& place, const Collider* c3, const Collider2D* c2, bool trigger) {
+        const bool oneWay = !trigger && (c3 ? c3->oneWay : c2 && c2->oneWay);
+        if (!oneWay) {
+            if (!contacts.surfaces.empty()) contacts.surfaces.erase(Key(body));
+            return;
+        }
+        const JointFrame frame = JointFrameOf(place);
+        Surface& f = contacts.surfaces[Key(body)];
+        f.oneWay = true;
+        f.body = body;
+        f.owner = entity;
+        f.up = J(c3 ? OneWayUpWorld(frame, c3->oneWayUp) : OneWayUpWorld(frame, c2->oneWayUp));
     }
 
     // `e` の物体を、`place` に作る / 保つ / 動かす。`created`: 作った物体を数える (たくさん作ったら
@@ -916,6 +952,7 @@ struct PhysicsWorld::Impl {
         }
         r.wrotePosition = pose.position;
         r.wroteTurn = turn;
+        SyncOneWay(id, r.id, place, c3, c2, trigger);
         return true;
     }
 
@@ -953,6 +990,7 @@ struct PhysicsWorld::Impl {
             r.ch->SetListener(&characterSurfaces);
             const JPH::BodyID inner = r.ch->GetInnerBodyID();
             if (!inner.IsInvalid()) owner[Key(inner)] = id;
+            characterSurfaces.dims[id] = d;
             found = chars.emplace(id, std::move(r)).first;
         }
         CharRec& r = found->second;
@@ -1045,6 +1083,8 @@ struct PhysicsWorld::Impl {
             }
             const uint64_t scale = Fingerprint().Add(pose.scale).h;
             const JPH::Quat turn = QuatOf(pose.turn);
+            // すり抜けの受け止める側をワールドにする枠 (持ち主の向き。場所だけの持ち主は回さない)。
+            const JointFrame frame = o.positionOnly ? JointFrame{pose.position} : JointFrameOf(place->second);
             for (const StaticPiece& piece : o.pieces) {
                 if (!piece.geometry || piece.geometry->Empty()) continue;
                 const std::pair<int, uint64_t> key{o.entity, piece.key};
@@ -1081,8 +1121,9 @@ struct PhysicsWorld::Impl {
                         Surface f;
                         f.oneWay = g.oneWay;
                         f.report = g.report;
-                        f.up = turn * JPH::Vec3::sAxisY();
+                        f.up = J(OneWayUpWorld(frame, g.oneWayUp));
                         f.velocity = turn * JPH::Vec3(g.surfaceVelocity.x, g.surfaceVelocity.y, 0);
+                        f.body = body;
                         f.owner = o.entity;
                         f.key = piece.key;
                         contacts.surfaces[Key(body)] = f;
@@ -1097,6 +1138,9 @@ struct PhysicsWorld::Impl {
                     bi.SetPositionAndRotation(r.id, J(pose.position), turn, JPH::EActivation::DontActivate);
                     r.position = pose.position;
                     r.turn = turn;
+                    if (piece.geometry->oneWay) {  // (回したら受け止める側も回る)
+                        if (const auto f = contacts.surfaces.find(Key(r.id)); f != contacts.surfaces.end()) f->second.up = J(OneWayUpWorld(frame, piece.geometry->oneWayUp));
+                    }
                 }
             }
         }
@@ -1634,17 +1678,20 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
             if (b.motion == Motion::Dynamic) bi.ActivateBody(b.id);
         }
     }
-    // すり抜け床は毎ステップ調べ直す (Jolt が前の当たりを覚えて使い回さないように)。
-    for (const auto& [k, s] : w.statics) {
-        if (const auto f = w.contacts.surfaces.find(Key(s.id)); f != w.contacts.surfaces.end() && f->second.oneWay) {
-            w.system.GetBodyInterface().InvalidateContactCache(s.id);
-        }
+    // 下に降りている物 (DropThrough) を当たりの確かめに渡す。
+    w.contacts.dropping.clear();
+    for (const auto& [e, left] : w.dropTimers) w.contacts.dropping.insert(e);
+    // すり抜けの形は毎ステップ調べ直す (Jolt が前の当たりを覚えて使い回さないように。動く物も)。
+    for (const auto& [k, f] : w.contacts.surfaces) {
+        if (f.oneWay) w.system.GetBodyInterface().InvalidateContactCache(f.body);
     }
     w.StepCharacters(dt, gravity);
     Jolt& j = JoltOnce();
     const auto t0 = std::chrono::steady_clock::now();
     w.system.Update(dt, 1, j.temp, j.jobs);
     w.stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    for (auto& [e, left] : w.dropTimers) left -= dt;
+    std::erase_if(w.dropTimers, [](const auto& kv) { return kv.second <= 1e-6f; });
     w.BreakJoints(scene, dt, events);
     w.WriteBack(scene);
     w.Tell(hooks);
@@ -1677,6 +1724,19 @@ bool PhysicsWorld::Launch(Scene& scene, int entity, Vec3 velocity) {
     bi.SetLinearVelocity(it->second.id, J(velocity));
     return true;
 }
+
+bool PhysicsWorld::DropThrough(Scene& scene, int entity) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return false;
+    w.dropTimers[entity] = kDropThroughSeconds;
+    // 止まって眠っている剛体は起こす (眠っていると当たりを調べ直さない)。
+    if (const auto it = w.bodies.find(entity); it != w.bodies.end() && it->second.motion == Motion::Dynamic) {
+        w.system.GetBodyInterface().ActivateBody(it->second.id);
+    }
+    return true;
+}
+
+bool PhysicsWorld::DroppingThrough(int entity) const { return impl_->dropTimers.contains(entity); }
 
 void PhysicsWorld::SetKinematicCarry(int entity, KinematicCarry how) {
     if (how == KinematicCarry::Friction) {

@@ -122,6 +122,12 @@ public:
     const std::vector<StaticContact>& StaticContacts() const;
     // 物 (剛体) を速さ `velocity` で跳ばす。キャラクターは上の速さだけ (次のステップで地面から離れる)。
     bool Launch(game_production::Scene& scene, int entity, Vec3 velocity);
+    // 下に降りる (docs/ONE_WAY.md 3 章): その物 (キャラクターか剛体) は、Play の時間で kDropThroughSeconds (OneWay.h) の間、
+    // すり抜けの形 (コライダーの「片側からだけ当たる」・すり抜け床のタイル) を全部通り抜ける。呼び直すと時間は始めから。
+    // false: 物体もキャラクターも無い。
+    bool DropThrough(game_production::Scene& scene, int entity);
+    // いま下に降りている (DropThrough の時間の中) か。
+    bool DroppingThrough(int entity) const;
 
     // --- 動く床 (ほかのプラグインが Transform で動かすキネマティックの物体: 道に沿って動く など) ---
     // その物のキネマティックの物体が、上に乗った物をどう運ぶか (既定: Friction)。次の固定ステップから。

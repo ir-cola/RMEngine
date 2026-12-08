@@ -1,4 +1,4 @@
-// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節。再生しているシーンに対して働く。
+// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる。再生しているシーンに対して働く。
 // RmApi::ctx はゲーム制作の ScriptWorld。
 
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
@@ -178,6 +178,14 @@ int JointPositionApi(void* ctx, uint64_t e, int n, float* out) {
 
 constexpr RmPhysicsApi3 kTable3{kTable2, &JointCountApi, &JointBreakApi, &JointBrokenApi, &JointSetMotorSpeedApi, &JointSetMotorTargetApi, &JointAngleApi, &JointPositionApi};
 
+// 版 4: 下に降りる (すり抜け)。
+int DropThroughApi(void* ctx, uint64_t e) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).DropThrough(*s, static_cast<int>(e)) ? 1 : 0;
+}
+
+constexpr RmPhysicsApi4 kTable4{kTable3, &DropThroughApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -192,6 +200,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart2() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart3() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION3, &kTable3};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart4() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION4, &kTable4};
     return part;
 }
 
