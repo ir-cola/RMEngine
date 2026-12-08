@@ -49,6 +49,9 @@ struct AudioSource {
     RM_PROPERTY(Edit, Label="ドップラーの強さ", Min=0, Max=10, Step=0.1, Tooltip="1 が現実の強さ。大きいほど、遅い動きでも高さが変わります", ShowIf="spatial&doppler") float dopplerScale = 1;
     RM_PROPERTY(Edit, Label="壁でこもる", Tooltip="カメラとの間にコライダーがあると、小さく・こもって聞こえます (物理の光線。コライダーの「音を通す強さ」で通り具合が変わります)", ShowIf="spatial") bool occlusion = false;
     RM_PROPERTY(Edit, Label="壁の向こうの大きさ", Min=0, Max=1, Step=0.01, Tooltip="間がすっかりふさがれたときの大きさ (1 がそのまま)", ShowIf="spatial&occlusion") float wallVolume = 0.35f;
+    // 段階 ③ (docs/AUDIO_MIXER.md 9 章): ヘッドホンで上下・前後からも聞こえる (HRTF)。掛かるのはゲームの設定の「立体音響」が
+    // 使うときで、近い (大きく聞こえる) 順に「同時に掛ける数」まで。ほかは左右に振るだけ。
+    RM_PROPERTY(Edit, Label="立体音響", Tooltip="ヘッドホンで、左右だけでなく上下・前後からも聞こえます (HRTF)。ゲームの設定の「立体音響」が使うときだけ。大きく聞こえる順に「同時に掛ける数」まで", ShowIf="spatial") bool hrtf = true;
 };
 
 }  // namespace rm::game_x_audio

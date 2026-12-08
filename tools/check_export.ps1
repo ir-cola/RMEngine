@@ -74,9 +74,9 @@ foreach ($t in $templates) {
     if ($exe.Count -ne 1) { Write-Host "NG  $($t[2]): exe が 1 つではありません"; $failed++; continue }
     if (-not (Test-Path (Join-Path $game 'Game.rmpak'))) { Write-Host "NG  $($t[2]): Game.rmpak がありません"; $failed++; continue }
     if (@(Get-ChildItem $game -Filter *.pdb).Count -gt 0) { Write-Host "NG  $($t[2]): .pdb が入っています"; $failed++; continue }
-    # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
+    # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
-    if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
+    if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
     if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }

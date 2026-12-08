@@ -96,6 +96,7 @@
     <ClCompile Include="TestJoints.cpp" />
     <ClCompile Include="TestMixer.cpp" />
     <ClCompile Include="TestAudioSpatial.cpp" />
+    <ClCompile Include="TestAudioHrtf.cpp" />
     <ClCompile Include="TestAudioEffects.cpp" />
     <ClCompile Include="TestMixerEditor.cpp" />
     <ClCompile Include="TestAudioSpaceEditor.cpp" />
@@ -235,6 +236,7 @@
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Dynamics.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\MixGraph.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Spatial.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\Hrtf.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\VoiceFilter.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\Describer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\editor\MixerEdit.cpp" />

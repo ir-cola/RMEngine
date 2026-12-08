@@ -111,5 +111,7 @@
   "ゲームのカメラがこの範囲の中にいる間に掛ける、ミキサーのスナップショット (ゲームの設定の「ミキサー」のもの。ミキサーのパネルで作ります)": "The mixer snapshot applied while the game's camera is inside this area (from the game settings' \"Mixer\"; create snapshots in the Mixer panel)",
   "{} (ミキサーにありません)": "{} (not in the mixer)",
   "(ミキサーにスナップショットがありません。ミキサーのパネルで足します)": "(the mixer has no snapshots; add them in the Mixer panel)",
-  "{} (重ねている層 {} 個)": "{} ({} layers applied)"
+  "{} (重ねている層 {} 個)": "{} ({} layers applied)",
+  "立体音響": "3D audio (HRTF)",
+  "ヘッドホンで、左右だけでなく上下・前後からも聞こえます (HRTF)。ゲームの設定の「立体音響」が使うときだけ。大きく聞こえる順に「同時に掛ける数」まで": "With headphones, sounds come from above, below, front and back, not just left and right (HRTF). Only when the game settings' \"3D audio (HRTF)\" uses it. The loudest sounds first, up to \"Voices at once\""
 }

@@ -531,5 +531,14 @@
   "読み込み中のシーン": "Loading scene",
   "切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます": "Shown only while the next scene is still loading after the transition has covered the screen (scripts can draw a progress bar with rm::Game::LoadProgress). Empty: wait with the screen covered",
   "ミキサー": "Mixer",
-  "バスの木と効果 (.rmmixer。アセットのパネルの右クリック →「作成」→「ミキサー」、またはミキサーのパネルで作ります)。空: 全体の下に BGM と効果音だけ": "Bus tree and effects (.rmmixer; create one from the Assets panel's right-click → Create → Mixer, or in the Mixer panel). Empty: just BGM and Sound effects under Master"
+  "バスの木と効果 (.rmmixer。アセットのパネルの右クリック →「作成」→「ミキサー」、またはミキサーのパネルで作ります)。空: 全体の下に BGM と効果音だけ": "Bus tree and effects (.rmmixer; create one from the Assets panel's right-click → Create → Mixer, or in the Mixer panel). Empty: just BGM and Sound effects under Master",
+  "立体音響": "3D audio (HRTF)",
+  "自動 (ヘッドホンのとき)": "Auto (with headphones)",
+  "いつも": "Always",
+  "使わない": "Off",
+  "使う": "Use",
+  "同時に掛ける数": "Voices at once",
+  "ヘッドホンで上下・前後からも聞こえるようにします (HRTF)。自動: Windows が出す先をヘッドホンと言うときだけ (スピーカーでは変に聞こえるため)。遊ぶ人の設定画面からはスクリプトの rm::Audio::SetHrtf で": "Lets sounds come from above, below, front and back with headphones (HRTF). Auto: only when Windows says the output is headphones (it sounds odd on speakers). For the player's settings screen, use rm::Audio::SetHrtf in a script",
+  "立体音響を同時に掛ける音の数の上限。大きく聞こえる順に選び、ほかは左右に振るだけにします (1 つごとに計算が重くなります)": "The most sounds that get 3D audio at once. The loudest are chosen; the rest are only panned left and right (each one costs more computation)",
+  "ヘッドホンで上下・前後からも聞こえる音 (HRTF)。音源の「立体音響」の付いた、距離で小さくする音に掛かります": "Sound that comes from above, below, front and back with headphones (HRTF). Applies to distance-attenuated sounds whose audio source has \"3D audio (HRTF)\" on"
 }

@@ -187,6 +187,21 @@ struct AudioVolumes {
     RM_PROPERTY(Edit, Label="効果音", Min=0, Max=2, Step=0.01, Tooltip="BGM でない音すべて") float effects = 1;
 };
 
+// 立体音響 (HRTF。docs/AUDIO_MIXER.md 9 章)。音 プラグイン (rm_engine/game_x_audio) が使う。スクリプトは遊ぶ人の設定で変えてよい
+// (rm::Audio::SetHrtf)。
+RM_ENUM(Label="立体音響")
+enum class HrtfSetting {
+    RM_ITEM(Label="自動 (ヘッドホンのとき)") Auto,
+    RM_ITEM(Label="いつも") On,
+    RM_ITEM(Label="使わない") Off,
+};
+
+RM_STRUCT(Label="立体音響")
+struct SpatialSoundSettings {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="ヘッドホンで上下・前後からも聞こえるようにします (HRTF)。自動: Windows が出す先をヘッドホンと言うときだけ (スピーカーでは変に聞こえるため)。遊ぶ人の設定画面からはスクリプトの rm::Audio::SetHrtf で") HrtfSetting use = HrtfSetting::Auto;
+    RM_PROPERTY(Edit, Label="同時に掛ける数", Min=1, Max=128, Tooltip="立体音響を同時に掛ける音の数の上限。大きく聞こえる順に選び、ほかは左右に振るだけにします (1 つごとに計算が重くなります)") int voices = 32;
+};
+
 RM_STRUCT(Label="ゲームの設定")
 struct GameSettings {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="書き出した exe の名前とウィンドウのタイトルに使います") std::string title = "My Game";
@@ -219,6 +234,7 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="音量", Tooltip="全体・BGM・効果音の大きさ。Play 中に変えるとすぐ聞こえ方が変わります") AudioVolumes volume;
     // 音のバスと効果 (docs/AUDIO_MIXER.md。中身は音のプラグインが読む)。
     RM_PROPERTY(Edit, Label="ミキサー", Tooltip="バスの木と効果 (.rmmixer。アセットのパネルの右クリック →「作成」→「ミキサー」、またはミキサーのパネルで作ります)。空: 全体の下に BGM と効果音だけ", AssetKind=".rmmixer") AssetRef mixer;
+    RM_PROPERTY(Edit, Label="立体音響", Tooltip="ヘッドホンで上下・前後からも聞こえる音 (HRTF)。音源の「立体音響」の付いた、距離で小さくする音に掛かります") SpatialSoundSettings spatialSound;
     // シーンの切り替えの演出の既定 (docs/SCENE_TRANSITION.md): スクリプトの LoadScene と UI のボタンが演出を指定しないとき。
     RM_PROPERTY(Edit, Label="シーンの切り替えの演出", Tooltip="演出を指定しないシーンの切り替え (スクリプトの rm::Game::LoadScene(名前)・UI のボタン) に使います。カットは演出なし") SceneTransition transition = CutTransition();
     // シーンを裏で読む・重ねて読む・残す (docs/SCENE_LOADING.md)。どちらもゲームのシーンの一覧にあるシーン。空: なし。

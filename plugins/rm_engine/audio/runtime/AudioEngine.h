@@ -46,6 +46,7 @@
 #include "base/Math.h"
 #include "core/asset/ImportSettings.h"
 #include "rm_engine/audio/runtime/Decoder.h"
+#include "rm_engine/audio/runtime/Hrtf.h"
 #include "rm_engine/audio/runtime/MixGraph.h"
 #include "rm_engine/audio/runtime/Mixer.h"
 #include "rm_engine/audio/runtime/Spatial.h"
@@ -91,6 +92,8 @@ struct PlayParams {
     std::vector<CurvePoint> curve;
     float airAbsorption = 0;
     float doppler = 0;
+    // 段階 ③ (Hrtf.h): 立体音響 (HRTF) の候補。spatial のときだけ。掛かるのは SetHrtf が使うときで、大きく聞こえる順に上限まで。
+    bool hrtf = false;
     double fadeIn = 0;   // 秒
     bool paused = false;  // 一時停止にして作る (ゲームが一時停止中の AudioSource)
 };
@@ -128,9 +131,24 @@ public:
         float cutoffHz = kOpenHz;
         float doppler = 1;
         Muffle wall;
+        // 段階 ③: 聞く人から見た向きと、立体音響が掛かっているか (0: 左右に振る / 1: HRTF。選んだ目標)。
+        Direction direction;
+        float hrtf = 0;
     };
     SpatialFacts SpatialOf(VoiceId id) const;
 
+    // --- 立体音響 (段階 ③。docs/AUDIO_MIXER.md 9 章) ---
+    // いつ掛けるか (HrtfWanted: Auto は出す先がヘッドホンのとき) と、同時に掛ける声の数の上限。始めは Auto・32。
+    void SetHrtf(HrtfMode mode, int maxVoices);
+    struct HrtfStatus {
+        HrtfMode mode = HrtfMode::Auto;
+        int maxVoices = 32;
+        bool headphones = false;  // Windows が出す先をヘッドホン (ヘッドセット) と言う
+        int outChannels = 2;      // 出す先のチャンネル数
+        bool active = false;      // 今掛けている (HrtfWanted)
+        int voices = 0;           // 今 HRTF の声の数
+    };
+    HrtfStatus Hrtf() const;
     // 聞く人 (ゲームのカメラ)。3D 空間と同じ右手系、Y が上 (2D のゲーム: z = 0)。
     void SetListener(Vec3 position, Vec3 forward, Vec3 up);
     // 遊ぶ人の音量 (全体・BGM・効果音): master・music・effects のバスに、フェーダーとは別に掛ける。

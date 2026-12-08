@@ -282,6 +282,10 @@ struct AudioEngine::Impl {
     bool silent = true;      // 装置が無い (まだ開いていない間も)。m の下で読み書きする
     bool wantDevice = false;  // 装置を開く (AudioEngine(silent = false))
     PlayerVolumes players;  // 遊ぶ人の音量 (SetVolumes。木を作るときにも掛ける)
+    // 立体音響 (段階 ③。SetHrtf)。headphones は装置を開いたときに Windows に尋ねる。
+    HrtfMode hrtfMode = HrtfMode::Auto;
+    int hrtfMax = 32;
+    bool headphones = false;
     ComPtr<IXAudio2> xa;
     IXAudio2MasteringVoice* master = nullptr;
     UINT32 outChannels = 2, outRate = 48000;
@@ -897,6 +901,26 @@ AudioEngine::SpatialFacts AudioEngine::SpatialOf(VoiceId id) const {
     std::lock_guard lock(impl_->m);
     const auto it = impl_->voices.find(id);
     return it == impl_->voices.end() ? SpatialFacts{} : it->second->facts;
+}
+
+void AudioEngine::SetHrtf(HrtfMode mode, int maxVoices) {
+    std::lock_guard lock(impl_->m);
+    impl_->hrtfMode = mode;
+    impl_->hrtfMax = std::clamp(maxVoices, 1, 128);
+}
+
+AudioEngine::HrtfStatus AudioEngine::Hrtf() const {
+    const Impl& s = *impl_;
+    std::lock_guard lock(s.m);
+    HrtfStatus st;
+    st.mode = s.hrtfMode;
+    st.maxVoices = s.hrtfMax;
+    st.headphones = s.headphones;
+    st.outChannels = s.silent ? kRenderChannels : static_cast<int>(s.outChannels);
+    st.active = HrtfWanted(s.hrtfMode, s.headphones, st.outChannels);
+    for (const auto& [id, v] : s.voices)
+        if (v->facts.hrtf > 0.5f) ++st.voices;
+    return st;
 }
 
 void AudioEngine::SetListener(Vec3 position, Vec3 forward, Vec3 up) {
