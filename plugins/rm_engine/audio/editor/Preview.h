@@ -5,6 +5,7 @@
 //              更新時刻ごとに 1 回): それまでパネルは "長さを調べています…" と出す
 //   play       ファイルを取り込みの設定 (音量・ループの点 - プレビューがループするのは
 //              ループの点が設定されているときだけ) つきで、専用の AudioEngine (ゲームのものではない) で鳴らす
+// RegisterEditor はミキサーのファイルの種類 (.rmmixer: MixerFileType.h) も出す。
 
 #include "editor/plugin/Software.h"
 

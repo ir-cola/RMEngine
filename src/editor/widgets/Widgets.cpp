@@ -2060,6 +2060,87 @@ bool Slider(ui::Context& c, std::string_view idStr, const Rect& r, float& value,
     return changed;
 }
 
+FaderResult VFader(ui::Context& c, std::string_view idStr, const Rect& r, float& position, std::span<const float> ticks, float detent,
+                   bool enabled) {
+    auto& p = c.P();
+    FaderResult res;
+    const ui::Id id = c.MakeId(idStr);
+    float& raw = c.FloatState(id ^ 0xFADE0FADE0FADE01ull);  // ドラッグ中の、止まる前の位置
+    ui::Context::ButtonResult b;
+    if (enabled) b = c.ButtonBehavior(id, r);
+    if (b.hovered || b.held) c.SetCursor(ui::Cursor::SizeNS);
+    KeepOrnamentOff(c, r);
+    constexpr float knobH = 12.f;
+    const float y0 = r.y + knobH * 0.5f, y1 = r.Bottom() - knobH * 0.5f;  // 1 と 0 の所
+    const float travel = std::max(1.f, y1 - y0);
+    const bool fresh = b.held && b.hovered && c.In().pressed[0];
+    if (fresh) {
+        raw = std::clamp(position, 0.f, 1.f);
+        res.pressed = true;
+    }
+    if (b.doubleClicked) {
+        res.reset = true;
+        if (detent >= 0) raw = detent;  // (続けてドラッグすると、戻した所から)
+    }
+    res.rightClicked = b.rightClicked;
+    res.held = b.held;
+    if (b.held && !fresh && c.In().mouseDY != 0.f) {
+        const bool fine = c.In().shift;
+        raw = std::clamp(raw - c.In().mouseDY / travel * (fine ? 0.1f : 1.f), 0.f, 1.f);
+        float v = raw;
+        if (!fine && detent >= 0 && std::fabs(raw - detent) < 0.015f) v = detent;
+        if (v != position) {
+            position = v;
+            res.changed = true;
+        }
+    }
+    const float t = std::clamp(position, 0.f, 1.f);
+    const float cx = std::round(r.x + r.w * 0.5f);
+    const float ky = y1 - travel * t;
+    // 目盛り (溝の両側)。止まる所は長く、濃く。
+    for (const float tick : ticks) {
+        const float ty = std::round(y1 - travel * std::clamp(tick, 0.f, 1.f)) + 0.5f;
+        const bool main = detent >= 0 && std::fabs(tick - detent) < 1e-4f;
+        const float len = main ? r.w * 0.5f - 2.f : std::min(8.f, r.w * 0.5f - 4.f);
+        const ui::Color col = main ? theme::TextDim : theme::TextFaint;
+        p.Line(cx - 4.f - len, ty, cx - 4.f, ty, col);
+        p.Line(cx + 4.f, ty, cx + 4.f + len, ty, col);
+    }
+    const ui::Color on = !enabled ? theme::TextFaint : b.hovered || b.held ? theme::AccentHover : theme::Accent;
+    p.FillRoundRect({cx - 2, y0, 4, y1 - y0}, 2, theme::SwitchOff());
+    p.FillRoundRect({cx - 2, ky, 4, y1 - ky}, 2, on);
+    const float kw = std::min(r.w - 4.f, 30.f);
+    const Rect knob{cx - kw * 0.5f, ky - knobH * 0.5f, kw, knobH};
+    p.FillRoundRect({knob.x, knob.y + 1.f, knob.w, knob.h}, 3, theme::Shadow.Alpha(0.35f));  // その下のやわらかい影
+    p.FillRoundRect(knob, 3, theme::SwitchKnob());
+    p.Line(knob.x + 4, ky, knob.Right() - 4, ky, b.held ? theme::Accent : theme::SwitchOff(), 2.f);
+    return res;
+}
+
+void LevelMeter(ui::Context& c, const Rect& r, float level, float hold, float warn, float clip, bool active) {
+    auto& p = c.P();
+    KeepOrnamentOff(c, r);
+    p.FillRoundRect(r, 2, theme::SwitchOff());
+    if (!active || r.h <= 0) return;
+    const auto yOf = [&](float t) { return r.Bottom() - r.h * std::clamp(t, 0.f, 1.f); };
+    const float top = yOf(level);
+    // 下から: ふつう -> 大きい (warn から) -> 割れる手前 (clip から)。
+    const struct {
+        float from, to;
+        ui::Color color;
+    } zones[] = {{0.f, warn, theme::MeterLow()}, {warn, clip, theme::MeterMid()}, {clip, 1.f, theme::MeterHigh()}};
+    for (const auto& z : zones) {
+        const float a = yOf(z.to), bottom = yOf(z.from);
+        const float y = std::max(a, top);
+        if (y < bottom) p.FillRect({r.x, y, r.w, bottom - y}, z.color);
+    }
+    if (hold >= 0 && hold > 0.001f) {
+        const ui::Color hc = hold >= clip ? theme::MeterHigh() : hold >= warn ? theme::MeterMid() : theme::MeterLow();
+        const float hy = std::round(yOf(hold));
+        p.FillRect({r.x, hy - 1.f, r.w, 2.f}, hc);
+    }
+}
+
 namespace {
 
 constexpr float kStripLabelH = 18.f;  // 時間の帯の上の段 (印の名前)
