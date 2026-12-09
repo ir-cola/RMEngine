@@ -133,7 +133,8 @@ MeshOut MeshAt(MeshIn i, float3 rest, float3 restNrm) {
     return o;
 }
 MeshOut MeshVS(MeshIn i) { return MeshAt(i, i.pos, i.nrm); }
-
+)"  // (1 つのリテラルは 16 KB まで: 続きは隣のリテラルにつなぐ)
+                                   R"(
 // 草の束 (Renderer3D.h の BundleDraw)。束ごとの数 (b7: x 物、y 材質) と、置き場所の列 (t12: 1 つ = float4 2 つ。
 // xyz 場所、w Y の回りの向き / x 大きさ)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
 // (DRAW のスロットは読まない)。風の揺れ (bundleSway: xz 曲げる向き × 強さ、y 速さ (回 / 秒)、w メッシュの高さ。bundleTime.x 秒):
