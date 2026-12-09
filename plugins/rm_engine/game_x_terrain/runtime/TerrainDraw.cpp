@@ -2,6 +2,8 @@
 
 #include "base/Log.h"
 #include "base/Profiler.h"
+#include "core/asset/ImportSettings.h"
+#include "platform/Pixels.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
@@ -36,6 +38,11 @@ constexpr double kKindLookSeconds = 0.5;  // エディター: 草木の種類 (.
 constexpr double kModelWaitSeconds = 10.0;  // エディター: モデルが読めるのを待って描き直しを頼む間
 constexpr double kImpostorRetakeSeconds = 2.0;  // 遠い木の絵を撮り直す間 (形や材質の絵が変わったとき。読み込み中に何度も撮らない)
 constexpr double kStreamBudgetSeconds = 0.002;  // 書き出したゲーム: 1 フレームに区画のファイルを読む時間 (段階 10)
+// 草: 区画を 1 辺この数の四角に分けて描く (四角ごとに、カメラに映るか・何本・葉の細かさを決める)。
+constexpr int kGrassBlocks = 4;
+// 葉の束 (草の「葉」) の細かさ: 葉 1 枚の段の数と、その細かさで描く距離 (四角まで m。最後は描く距離まで)。
+constexpr int kBladeSegments[3] = {4, 2, 1};
+constexpr float kBladeLodMeters[2] = {10.f, 30.f};
 
 // 板 2 枚を十字に組んだ形 (幅 w・高さ h。根元が原点・上が +Y)。法線は上向き (どちらの面も同じ明るさ)。
 space3d::MeshData BoardMesh(float w, float h) {
@@ -68,7 +75,12 @@ public:
         if (f.renderer.Id() != rendererId_) {  // (GPU を作り直した: 前のデバイスの上のものは使えない)
             built_.clear();
             boardQuad_.reset();
+            bladeColors_.reset();
+            bladeColorsTold_ = false;
             for (auto& [id, k] : kinds_) {
+                for (auto& m : k.tuft) m.reset();
+                k.tuftW = k.tuftH = 0;
+                k.tuftBlades = 0;
                 k.impostor.reset();
                 k.impostorMaterials.clear();
                 k.impostorOf = 0;
@@ -148,9 +160,16 @@ private:
             uint64_t key = 0;  // 作ったときの印 (ChunkMeshKey・種類の中身・草の濃さ)
             bool built = false;
             std::vector<terrain::PlantPlace> places;
-            std::shared_ptr<const space3d::GpuPlaces> gpu;  // 草: GPU に置いた場所の列
+            std::shared_ptr<const space3d::GpuPlaces> gpu;  // 木: GPU に置いた場所の列 (遠い木の板)
             Vec3 lo{}, hi{};                                 // 場所の箱 (地形の空間)
             double usedAt = 0;
+            // 草: 区画を kGrassBlocks x kGrassBlocks の四角に分けた、GPU に置いた場所の列 (四角の中も乱数の順) とその箱。
+            struct Block {
+                std::shared_ptr<const space3d::GpuPlaces> gpu;
+                uint32_t count = 0;
+                Vec3 lo{}, hi{};
+            };
+            std::vector<Block> blocks;
         };
         std::unordered_map<uint64_t, Plants> plants;
     };
@@ -163,6 +182,11 @@ private:
         double checkedAt = 0, usedAt = 0, waitingSince = -1;
         std::shared_ptr<const space3d::GpuMesh> board;  // 板の形 (boardW x boardH)
         float boardW = 0, boardH = 0;
+        // 草の「葉」の束 (terrain::GrassTuftMesh。kBladeSegments の細かさごと: tuftW x tuftH・tuftBlades 枚)。
+        std::array<std::shared_ptr<const space3d::GpuMesh>, 3> tuft;
+        float tuftW = 0, tuftH = 0;
+        int tuftBlades = 0;
+        bool blades = false;  // このフレームの形は葉の束 (遠いほど tuft の粗いもの)
         uint64_t frame = 0;  // mesh / materials を決めたフレーム
         std::shared_ptr<const space3d::GpuMesh> mesh;  // このフレームの形 (null: 描かない)
         std::vector<space3d::DrawMaterial> materials;
@@ -298,6 +322,7 @@ private:
             k.frame = frame_;
             k.mesh.reset();
             k.materials.clear();
+            k.blades = false;
             const terrain::FoliageFile& kind = *k.file;
             if (!kind.model.Empty()) {
                 if (const std::optional<game_x_3d::WorldModel> m = f.model ? f.model(kind.model) : std::nullopt) {
@@ -308,6 +333,28 @@ private:
                     if (k.waitingSince < 0) k.waitingSince = f.now;
                     if (f.now - k.waitingSince < kModelWaitSeconds) pending_ = true;
                 }
+            } else if (kind.shape == terrain::FoliageShape::Grass && kind.grassMake == terrain::GrassMake::Blades) {
+                // 草の葉: 曲がった葉の束を作る (絵を切り抜かない: 縁は形のまま滑らか)。色は葉の色 x 葉の色の絵。
+                const float w = std::max(kind.boardWidth, 0.01f), h = std::max(kind.boardHeight, 0.01f);
+                const int n = std::clamp(kind.blades, 1, terrain::kMaxBlades);
+                if (k.tuftW != w || k.tuftH != h || k.tuftBlades != n) {
+                    k.tuftW = w;
+                    k.tuftH = h;
+                    k.tuftBlades = n;
+                    std::string err;
+                    for (size_t l = 0; l < k.tuft.size(); ++l) {
+                        if (k.tuft[l]) retired_.push_back(std::move(k.tuft[l]));
+                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l]), &err);
+                    }
+                    if (!k.tuft[0]) log::Warn("草の葉を GPU に上げられません: {}", err);
+                }
+                k.mesh = k.tuft[0];
+                k.blades = true;
+                space3d::DrawMaterial m;
+                m.color = {space3d::ScreenToLinear(kind.bladeColor.r), space3d::ScreenToLinear(kind.bladeColor.g), space3d::ScreenToLinear(kind.bladeColor.b), 1};
+                m.texture = BladeColors(f);
+                m.roughness = 0.85f;
+                k.materials = {m};
             } else {
                 const float w = std::max(kind.boardWidth, 0.01f), h = std::max(kind.boardHeight, 0.01f);
                 if (!k.board || k.boardW != w || k.boardH != h) {
@@ -331,10 +378,56 @@ private:
             if (k.mesh && !k.shown) {
                 k.shown = true;
                 log::Info("草木の種類「{}」を描きます ({}・{})", f.name ? f.name(ref) : ref.guid,
-                          kind.shape == terrain::FoliageShape::Tree ? "木" : "草", kind.model.Empty() ? "板" : "モデル");
+                          kind.shape == terrain::FoliageShape::Tree ? "木" : "草", !kind.model.Empty() ? "モデル" : k.blades ? "葉" : "板");
             }
         }
         return k.mesh ? &k : nullptr;
+    }
+
+    // 葉の色の絵 (terrain::GrassBladePixels。全部の種類で 1 枚): 無い: 作る。作れない: null (葉の色だけで描く)。
+    space3d::TextureRef BladeColors(const game_x_3d::WorldMeshesFrame& f) {
+        if (!bladeColors_ && !bladeColorsTold_) {
+            platform::Image image;
+            image.width = static_cast<uint32_t>(terrain::kBladeTints);
+            image.height = static_cast<uint32_t>(terrain::kBladeRows);
+            image.pixels = terrain::GrassBladePixels();
+            std::string err;
+            bladeColors_ = f.renderer.UploadTexture(image, true, &err, space3d::TextureSampling{asset::TextureFilter::Smooth, asset::TextureWrap::Clamp, false});
+            if (!bladeColors_) log::Warn("草の葉の色の絵を GPU に上げられません: {}", err);
+            bladeColorsTold_ = !bladeColors_;
+        }
+        return bladeColors_;
+    }
+
+    // 草の置き場所を区画の四角ごとに分けて GPU に置く (四角の中も乱数の順のまま: 遠い四角は先頭から一部だけ描く)。
+    std::vector<Built::Plants::Block> GrassBlocks(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, int cx, int cz,
+                                                  const std::vector<terrain::PlantPlace>& places) {
+        const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
+        const Vec3 corner = terrain::ChunkCorner(t, cx, cz);
+        std::array<std::vector<space3d::BundlePlace>, kGrassBlocks * kGrassBlocks> parts;
+        std::vector<Built::Plants::Block> out(parts.size());
+        for (Built::Plants::Block& bl : out) {
+            bl.lo = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+            bl.hi = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+        }
+        for (const terrain::PlantPlace& q : places) {
+            const int bx = std::clamp(static_cast<int>((q.x - corner.x) / span * kGrassBlocks), 0, kGrassBlocks - 1);
+            const int bz = std::clamp(static_cast<int>((q.z - corner.z) / span * kGrassBlocks), 0, kGrassBlocks - 1);
+            const size_t i = static_cast<size_t>(bz * kGrassBlocks + bx);
+            parts[i].push_back({q.x, q.y, q.z, q.yaw, q.scale});
+            Built::Plants::Block& bl = out[i];
+            bl.lo = {std::min(bl.lo.x, q.x), std::min(bl.lo.y, q.y), std::min(bl.lo.z, q.z)};
+            bl.hi = {std::max(bl.hi.x, q.x), std::max(bl.hi.y, q.y), std::max(bl.hi.z, q.z)};
+        }
+        for (size_t i = 0; i < parts.size(); ++i) {
+            if (parts[i].empty()) continue;
+            std::string err;
+            out[i].gpu = f.renderer.UploadPlaces(parts[i], &err);
+            out[i].count = out[i].gpu ? static_cast<uint32_t>(parts[i].size()) : 0;
+            if (!out[i].gpu) log::Warn("草の置き場所を GPU に置けません: {}", err);
+        }
+        std::erase_if(out, [](const Built::Plants::Block& bl) { return !bl.gpu; });
+        return out;
     }
 
     // 1 つの部品の地形の草木: 種類ごと・描く距離の中の区画ごとに、生やす場所 (無い・古い: 作る。エディターは区画のメッシュと
@@ -390,13 +483,17 @@ private:
                         p.built = true;
                         p.places = terrain::ScatterChunk(t, cx, cz, fo.id, kind, amount);
                         if (p.gpu) retiredPlaces_.push_back(std::move(p.gpu));
+                        for (Built::Plants::Block& bl : p.blocks) retiredPlaces_.push_back(std::move(bl.gpu));
+                        p.blocks.clear();
                         p.lo = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
                         p.hi = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
                         for (const terrain::PlantPlace& q : p.places) {
                             p.lo = {std::min(p.lo.x, q.x), std::min(p.lo.y, q.y), std::min(p.lo.z, q.z)};
                             p.hi = {std::max(p.hi.x, q.x), std::max(p.hi.y, q.y), std::max(p.hi.z, q.z)};
                         }
-                        if (!p.places.empty()) {  // (木も: 遠い木の板)
+                        if (!p.places.empty() && !tree) {
+                            p.blocks = GrassBlocks(f, t, cx, cz, p.places);
+                        } else if (!p.places.empty()) {  // (木: 遠い木の板)
                             std::vector<space3d::BundlePlace> gpu;
                             gpu.reserve(p.places.size());
                             for (const terrain::PlantPlace& q : p.places) gpu.push_back({q.x, q.y, q.z, q.yaw, q.scale});
@@ -435,20 +532,35 @@ private:
                         md.castShadow = tr.castShadows;
                         out.push_back(md);
                     }
-                } else if (p.gpu) {
-                    space3d::BundleDraw bd;
-                    bd.mesh = k->mesh.get();
-                    bd.places = p.gpu.get();
-                    bd.count = n;
-                    bd.world = place;
-                    bd.materials = k->materials;
-                    bd.min = {p.lo.x - side, p.lo.y - reach, p.lo.z - side};
-                    bd.max = {p.hi.x + side, p.hi.y + reach, p.hi.z + side};
-                    bd.sway = sway.bend;
-                    bd.swaySpeed = sway.speed;
-                    bd.swayTop = std::max(k->mesh->max.y, 0.01f);
-                    bd.time = static_cast<float>(std::fmod(f.seconds, 3600.0));
-                    bundles.push_back(bd);
+                } else {
+                    // 草: 区画の四角ごとに。四角までの距離で、何本 (遠いほど少なく) と葉の束の細かさを決める。
+                    const float ex = view.eye.x - origin.x, ey = view.eye.y - origin.y, ez = view.eye.z - origin.z;  // (地形の空間)
+                    for (const Built::Plants::Block& bl : p.blocks) {
+                        const float gx = std::max({bl.lo.x - side - ex, 0.f, ex - (bl.hi.x + side)});
+                        const float gy = std::max({bl.lo.y - ey, 0.f, ey - (bl.hi.y + reach)});
+                        const float gz = std::max({bl.lo.z - side - ez, 0.f, ez - (bl.hi.z + side)});
+                        const float gap = std::sqrt(gx * gx + gy * gy + gz * gz);
+                        const uint32_t count = terrain::FarCount(bl.count, gap, distance);
+                        if (count == 0) continue;
+                        const space3d::GpuMesh* mesh = k->mesh.get();
+                        if (k->blades) {
+                            const size_t lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
+                            if (k->tuft[lod]) mesh = k->tuft[lod].get();
+                        }
+                        space3d::BundleDraw bd;
+                        bd.mesh = mesh;
+                        bd.places = bl.gpu.get();
+                        bd.count = count;
+                        bd.world = place;
+                        bd.materials = k->materials;
+                        bd.min = {bl.lo.x - side, bl.lo.y - reach, bl.lo.z - side};
+                        bd.max = {bl.hi.x + side, bl.hi.y + reach, bl.hi.z + side};
+                        bd.sway = sway.bend;
+                        bd.swaySpeed = sway.speed;
+                        bd.swayTop = std::max(k->mesh->max.y, 0.01f);  // (細かさによらず同じ: 葉の先は同じ高さ)
+                        bd.time = static_cast<float>(std::fmod(f.seconds, 3600.0));
+                        bundles.push_back(bd);
+                    }
                 }
             }
         }
@@ -686,6 +798,8 @@ private:
     std::deque<std::vector<space3d::PatchNode>> nodeLists_;  // このフレームの PatchDraw::nodes が指す物 (次の Prepare まで)
     std::unordered_map<std::string, Kind> kinds_;  // 草木の種類 (アセットの id ごと)
     std::shared_ptr<const space3d::GpuMesh> boardQuad_;  // 遠い木の板 (Impostor.h の BoardQuad)
+    space3d::TextureRef bladeColors_;  // 草の葉の色の絵 (BladeColors)
+    bool bladeColorsTold_ = false;     // (作れなかった: もう作らない)
     std::chrono::steady_clock::time_point start_;
 };
 
