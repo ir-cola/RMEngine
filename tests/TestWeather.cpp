@@ -963,8 +963,15 @@ RM_TEST(Weather_ShadersCompile) {
     error.clear();
     const std::string plain = space3d::RendererShaderText();
     for (const char* entry : {"MeshPS", "FloorPS", "CopyDepthPS", "LinePS"}) CHECK(Compiles(plain, entry, "ps_4_0", &error));
-    for (const char* entry : {"MeshVS", "ShadowVS", "SkinnedMeshVS", "SkinnedShadowVS", "ClearVS", "LineVS"}) CHECK(Compiles(plain, entry, "vs_4_0", &error));
-    CHECK(Compiles(space3d::RendererShaderText(kWetSurfaceHlsl), "MeshPS", "ps_4_0", &error));
+    for (const char* entry : {"MeshVS", "ShadowVS", "SkinnedMeshVS", "SkinnedShadowVS", "DeformedMeshVS", "DeformedShadowVS", "BundleVS", "PatchVS",
+                              "ClearVS", "LineVS"}) {
+        CHECK(Compiles(plain, entry, "vs_4_0", &error));
+    }
+    // 濡れと積雪の面 (Surface: ワールドの位置と、物に付いた模様の場所 ppos・pn) は、モデル・地形 (区画のメッシュ・CDLOD) の
+    // どれにも入る。
+    const std::string wet = space3d::RendererShaderText(kWetSurfaceHlsl);
+    for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(wet, entry, "ps_4_0", &error));
+    for (const char* entry : {"MeshVS", "SkinnedMeshVS", "DeformedMeshVS", "BundleVS", "PatchVS"}) CHECK(Compiles(wet, entry, "vs_4_0", &error));
     const std::string layer = space3d::RendererShaderText(kWetSurfaceHlsl) + kSnowLayerHlsl;
     CHECK(Compiles(layer, "SnowLayerVS", "vs_4_0", &error));
     CHECK(Compiles(layer, "SnowLayerPS", "ps_4_0", &error));
