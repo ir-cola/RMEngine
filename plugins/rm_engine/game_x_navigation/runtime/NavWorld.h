@@ -100,6 +100,7 @@ public:
         float remaining = 0;
         bool warnedOff = false;
         bool warnedType = false;    // 型の合わないナビメッシュを歩いていると知らせた
+        bool warnedTarget = false;  // 行けない行き先を知らせた (行ける行き先が決まるまで、また知らせない)
         const NavMoverInfo* mover = nullptr;  // 動かす道 (null: ナビが Transform を)
         const NavMoverInfo* noted = nullptr;  // 知らせた道
         float yaw = 0;                               // 体の向き (ワールドの Y の角度。度。+Z が 0)
@@ -123,6 +124,7 @@ public:
         float remaining = 0;                          // 残りの長さ (ワールド)
         float speed = -1;                             // スクリプトが変えた速さ (マス/秒。-1: 部品のもの)
         bool placed = false, warned = false;
+        bool warnedTarget = false;                    // 行けない行き先を知らせた (行ける行き先が決まるまで、また知らせない)
     };
     // ナビの障害物: 止まっている時間・あけた穴・動いている間のよける相手 (群れの中の止まった者)。
     struct Obstacle {
@@ -144,6 +146,7 @@ public:
         Vec2 at{0, 0}, written{0, 0}, velocity{0, 0};
         float speed = -1, remaining = 0;
         bool placed = false, warned = false;
+        bool warnedTarget = false;  // 行けない行き先を知らせた (行ける行き先が決まるまで、また知らせない)
     };
     struct SideGround {
         int volume = 0;

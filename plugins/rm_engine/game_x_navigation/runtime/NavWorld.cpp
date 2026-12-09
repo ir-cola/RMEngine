@@ -416,10 +416,14 @@ void NavWorld::Step(game_production::SystemContext& ctx) {
             if (a.hasTarget && !a.stopped) {
                 a.arrived = false;
                 if (!crowd.SetTarget(a.index, a.target)) {
-                    // 行けない行き先: 前の行き先へ歩き続けない (行き先なしで止まる - 2026-12-04)。
-                    log::Warn("ナビ: 「{}」の行き先の近くにナビメッシュがありません", e.data.name);
+                    // 行けない行き先: 前の行き先へ歩き続けない (行き先なしで止まる - 2026-12-04)。知らせるのは 1 回
+                    // (スクリプトが毎秒同じ行き先を頼んでも。行ける行き先が決まったら、また外れたときに 1 回 - 2026-12-09)。
+                    if (!a.warnedTarget) log::Warn("ナビ: 「{}」の行き先の近くにナビメッシュがありません", e.data.name);
+                    a.warnedTarget = true;
                     crowd.ClearTarget(a.index);
                     a.hasTarget = false;
+                } else {
+                    a.warnedTarget = false;
                 }
             } else {
                 crowd.ClearTarget(a.index);
@@ -1038,8 +1042,11 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
             bool ok = false;
             a.path = g->graph->FindPath(g->graph->Nearest(a.at), g->graph->Nearest(a.target), &ok);
             if (!ok) {
-                log::Warn("ナビ: 「{}」はそこへ行けません (跳ぶ高さ・距離の中で足場がつながっていません)", e.data.name);
+                if (!a.warnedTarget) log::Warn("ナビ: 「{}」はそこへ行けません (跳ぶ高さ・距離の中で足場がつながっていません)", e.data.name);
+                a.warnedTarget = true;
                 a.hasTarget = false;
+            } else {
+                a.warnedTarget = false;
             }
         }
         const float speed = std::max(0.f, a.speed >= 0 ? a.speed : c.speed);
@@ -1180,10 +1187,12 @@ void NavWorld::StepGridAgents(game_production::SystemContext& ctx, Worlds& world
             a.pending = false;
             std::vector<navigation::GridCell> path = plan(false);
             if (path.empty()) {
-                log::Warn("ナビ: 「{}」はそのマスへ行けません", e.data.name);
+                if (!a.warnedTarget) log::Warn("ナビ: 「{}」はそのマスへ行けません", e.data.name);
+                a.warnedTarget = true;
                 a.hasTarget = false;
                 a.path.resize(a.moving && !a.path.empty() ? 1 : 0);
             } else {
+                a.warnedTarget = false;
                 if (!a.moving) path.erase(path.begin());  // (動いている間は、今向かっているマスを先頭に残す)
                 a.path = std::move(path);
             }
