@@ -1,5 +1,6 @@
 #include "rm_engine/weather_x_climate/runtime/Register.h"
 
+#include "base/Profiler.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_3d/runtime/Ground.h"
@@ -7,9 +8,12 @@
 #include "rm_engine/weather/runtime/Weather.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -40,8 +44,57 @@ void Grid(const game_production::Scene& scene, Vec3 center, float step, int coun
 
 float MostLocal(const game_production::Scene& scene) { return MostLocalOf(scene); }
 
+// 天候の口: 空に描く雲の地図 (空を描くたび、ビューごとに呼ぶ)。地図の中身は、塗った地図 (その表) と最初のマス
+// (CloudCornerOf) だけで決まるので、作り置く (新しく使ったものが前、4 つまで)。毎回作ると 128 x 128 マスで
+// 0.3 ms ほど、そのうえ中身が変わるたびに天候が雨雲を広げ直す (5 ms ほど) - 2026-12-09。
 void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds& out) {
-    CloudMapFor(out, climate::ClimateField(scene), eye, CloudDriftOf(scene));
+    const climate::ClimateMap* paint = scene.Setting<climate::ClimateMap>();
+    std::shared_ptr<const climate::PaintTables> tables = paint ? climate::PaintTablesOf(*paint) : nullptr;
+    const Vec2 drift = CloudDriftOf(scene);
+    if (!tables || !(tables->HasClouds() || tables->HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) {
+        out = weather::PlaceClouds{};
+        return;
+    }
+    const CloudCorner corner = CloudCornerOf(eye, drift);
+    struct Entry {
+        std::shared_ptr<const climate::PaintTables> tables;  // (持っておく: 同じ番地に別の表ができない)
+        CloudCorner corner;
+        std::shared_ptr<const weather::PlaceClouds> map;
+    };
+    static std::mutex lock;
+    static std::vector<Entry> recent;
+    static std::atomic<uint64_t> serial{0};
+    std::shared_ptr<const weather::PlaceClouds> map;
+    {
+        std::scoped_lock hold(lock);
+        for (size_t i = 0; i < recent.size(); ++i) {
+            if (recent[i].tables != tables || !(recent[i].corner == corner)) continue;
+            std::rotate(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(i), recent.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            map = recent.front().map;
+            break;
+        }
+    }
+    if (!map) {
+        auto made = std::make_shared<weather::PlaceClouds>();
+        CloudMapFor(*made, climate::ClimateField(scene), eye, drift);
+        made->key = ++serial;
+        map = made;
+        std::scoped_lock hold(lock);
+        recent.insert(recent.begin(), Entry{tables, corner, map});
+        if (recent.size() > 4) recent.pop_back();
+    }
+    const size_t count = map->rains.size();
+    if (out.key != map->key || out.shares.size() != count || out.amounts.size() != count || out.rains.size() != count) {
+        out.shares = map->shares;
+        out.amounts = map->amounts;
+        out.rains = map->rains;
+        out.snows.clear();
+        out.key = map->key;
+    }
+    out.firstX = map->firstX - map->driftX + drift.x;
+    out.firstZ = map->firstZ - map->driftZ + drift.y;
+    out.driftX = drift.x;
+    out.driftZ = drift.y;
 }
 
 void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye,
@@ -124,6 +177,7 @@ void Cells(weather::Weather& w, const game_production::Scene& scene, const Runti
 void RunPlace(game_production::SystemContext& ctx) {
     weather::Weather* w = ctx.scene.Setting<weather::Weather>();
     if (!w) return;
+    RM_PROFILE("天候 × 気候: 場所の降り方", profile::Category::Systems);
     game_production::Pose pose;
     Vec3 at{0, 0, 0};
     if (ctx.camera > 0 && ctx.camera <= static_cast<uint64_t>(std::numeric_limits<int>::max()) &&
@@ -211,24 +265,39 @@ void ApproachClouds(float& placeClouds, float& placeShare, float weight, float a
     if (weight > 0) ApproachValue(placeClouds, amount, dt);
 }
 
+CloudCorner CloudCornerOf(Vec3 eye, Vec2 drift) {
+    constexpr double cell = weather::kCloudMapCell, most = 1e9;
+    auto first = [&](float at, float moved) {
+        const double d = std::isfinite(moved) ? moved : 0.0;
+        const double i = std::isfinite(at) ? std::floor((static_cast<double>(at) - d) / cell) : 0.0;
+        return static_cast<int64_t>(std::clamp(i, -most, most)) - weather::kCloudMapCells / 2;
+    };
+    return {first(eye.x, drift.x), first(eye.z, drift.y)};
+}
+
 void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, Vec3 eye, Vec2 drift) {
     out.shares.clear();
     out.amounts.clear();
     out.rains.clear();
     out.snows.clear();  // (雪の割合は cloudSnows が書く)
+    out.key = 0;
     if (!(field.HasClouds() || field.HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) return;
     constexpr int n = weather::kCloudMapCells;
     constexpr float cell = weather::kCloudMapCell;
-    const float firstX = (std::floor(eye.x / cell) - static_cast<float>(n / 2) + 0.5f) * cell;
-    const float firstZ = (std::floor(eye.z / cell) - static_cast<float>(n / 2) + 0.5f) * cell;
-    out.firstX = firstX;
-    out.firstZ = firstZ;
+    if (!std::isfinite(drift.x) || !std::isfinite(drift.y)) drift = {0, 0};
+    const CloudCorner corner = CloudCornerOf(eye, drift);
+    // マスの真ん中の、気候の地図の上の場所 (倍精度で: 遠い所でもずれない)。
+    auto mid = [](int64_t first, int i) { return static_cast<float>((static_cast<double>(first) + i + 0.5) * cell); };
+    out.driftX = drift.x;
+    out.driftZ = drift.y;
+    out.firstX = mid(corner.x, 0) + drift.x;
+    out.firstZ = mid(corner.z, 0) + drift.y;
     out.shares.assign(size_t{n} * n, 0.f);
     out.amounts.assign(size_t{n} * n, 0.f);
     out.rains.assign(size_t{n} * n, 0.f);
     for (int z = 0; z < n; ++z) {
         for (int x = 0; x < n; ++x) {
-            const Vec2 at{firstX + static_cast<float>(x) * cell - drift.x, firstZ + static_cast<float>(z) * cell - drift.y};
+            const Vec2 at{mid(corner.x, x), mid(corner.z, z)};
             float share = 0, amount = 0, rainShare = 0, rain = 0;
             field.CloudsAt(at, cell * 0.5f, share, amount);
             field.RainAt(at, cell * 0.5f, rainShare, rain);

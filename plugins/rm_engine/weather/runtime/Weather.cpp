@@ -210,18 +210,20 @@ void SpreadMax(std::span<const float> in, int cells, float reach, std::vector<fl
     const int r = std::isfinite(reach) && reach > 0 ? static_cast<int>(std::ceil(reach)) : 0;
     std::vector<float> fall(static_cast<size_t>(r) + 1, 1.f);
     for (int d = 1; d <= r; ++d) fall[static_cast<size_t>(d)] = 1 - Smooth(0.f, reach, static_cast<float>(d));
+    // 値のあるマスから、まわり r マスへ配る (0 のマスは何も配らない: 雨雲の少ない地図はすぐ終わる。結果は、
+    // まわり r マスの最大を集めるのと同じ)。
     auto pass = [&](const std::vector<float>& from, std::vector<float>& to, bool rows) {
         to.assign(from.size(), 0.f);
+        auto at = [&](int a, int b) { return rows ? static_cast<size_t>(a) * cells + static_cast<size_t>(b) : static_cast<size_t>(b) * cells + static_cast<size_t>(a); };
         for (int a = 0; a < cells; ++a) {
-            for (int b = 0; b < cells; ++b) {
-                float most = 0;
-                for (int d = -r; d <= r; ++d) {
-                    const int c = b + d;
-                    if (c < 0 || c >= cells) continue;
-                    const size_t at = rows ? static_cast<size_t>(a) * cells + static_cast<size_t>(c) : static_cast<size_t>(c) * cells + static_cast<size_t>(a);
-                    most = std::max(most, from[at] * fall[static_cast<size_t>(std::abs(d))]);
+            for (int c = 0; c < cells; ++c) {
+                const float v = from[at(a, c)];
+                if (!(v > 0)) continue;
+                const int lo = std::max(c - r, 0), hi = std::min(c + r, cells - 1);
+                for (int b = lo; b <= hi; ++b) {
+                    float& to1 = to[at(a, b)];
+                    to1 = std::max(to1, v * fall[static_cast<size_t>(std::abs(b - c))]);
                 }
-                to[rows ? static_cast<size_t>(a) * cells + static_cast<size_t>(b) : static_cast<size_t>(b) * cells + static_cast<size_t>(a)] = most;
             }
         }
     };
@@ -240,31 +242,33 @@ void NearestDistance(std::span<const float> in, int cells, float reach, std::vec
     const int r = static_cast<int>(std::ceil(most));
     const size_t n = static_cast<size_t>(cells);
     // 距離の 2 乗 = min (縦の差の 2 乗 + その行で一番近いマスまでの横の差の 2 乗): 横、縦の順に (正確な距離)。
+    // どちらも、塗ったマス (届くマス) から、まわり r マスへ配る (塗っていない所は何もしない: 雨雲の少ない地図はすぐ終わる)。
     std::vector<float> across(in.size(), kFar);
     for (int z = 0; z < cells; ++z) {
-        for (int x = 0; x < cells; ++x) {
-            float best = kFar;
-            for (int d = -r; d <= r; ++d) {
-                const int c = x + d;
-                if (c < 0 || c >= cells) continue;
-                const float v = in[static_cast<size_t>(z) * n + static_cast<size_t>(c)];
-                if (std::isfinite(v) && v > 0) best = std::min(best, static_cast<float>(d * d));
+        for (int c = 0; c < cells; ++c) {
+            const float v = in[static_cast<size_t>(z) * n + static_cast<size_t>(c)];
+            if (!(std::isfinite(v) && v > 0)) continue;
+            for (int x = std::max(c - r, 0); x <= std::min(c + r, cells - 1); ++x) {
+                float& a = across[static_cast<size_t>(z) * n + static_cast<size_t>(x)];
+                a = std::min(a, static_cast<float>((x - c) * (x - c)));
             }
-            across[static_cast<size_t>(z) * n + static_cast<size_t>(x)] = best;
+        }
+    }
+    std::vector<float> best(in.size(), kFar);
+    for (int c = 0; c < cells; ++c) {
+        for (int x = 0; x < cells; ++x) {
+            const float a = across[static_cast<size_t>(c) * n + static_cast<size_t>(x)];
+            if (!std::isfinite(a)) continue;
+            for (int z = std::max(c - r, 0); z <= std::min(c + r, cells - 1); ++z) {
+                float& b = best[static_cast<size_t>(z) * n + static_cast<size_t>(x)];
+                b = std::min(b, static_cast<float>((z - c) * (z - c)) + a);
+            }
         }
     }
     out.assign(in.size(), kFar);
-    for (int x = 0; x < cells; ++x) {
-        for (int z = 0; z < cells; ++z) {
-            float best = kFar;
-            for (int d = -r; d <= r; ++d) {
-                const int c = z + d;
-                if (c < 0 || c >= cells) continue;
-                best = std::min(best, static_cast<float>(d * d) + across[static_cast<size_t>(c) * n + static_cast<size_t>(x)]);
-            }
-            const float distance = std::sqrt(best);
-            out[static_cast<size_t>(z) * n + static_cast<size_t>(x)] = distance <= most ? distance : kFar;
-        }
+    for (size_t k = 0; k < out.size(); ++k) {
+        const float distance = std::sqrt(best[k]);
+        if (distance <= most) out[k] = distance;
     }
 }
 
@@ -306,7 +310,39 @@ float RainCloudThick(float distance, float reach) {
     return 1 - Smooth(0.f, reach, distance);
 }
 
-game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds, const WeatherPlace* here) {
+void CloudSpreadOf(const PlaceClouds& clouds, CloudSpread& out) {
+    out.any = false;
+    out.spread.clear();
+    out.halo.clear();
+    out.thick.clear();
+    constexpr size_t kCount = static_cast<size_t>(kCloudMapCells) * kCloudMapCells;
+    if (clouds.rains.size() != kCount) return;
+    // 描いた雨雲: 雨雲は場所ごとの幅で広げて外ほど薄く、そのまわりには白い雲 (雨雲に近いほど少し暗い)。
+    // 空の雲だけ: 降る雨・濡れ・積雪はこの地図を読まない (広げない clouds.rains の元の地図: つなぎ 天候 × 気候)。
+    auto unit = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0.f; };
+    std::vector<float> local(kCount), there(kCount), distance;
+    for (size_t k = 0; k < kCount; ++k) {
+        local[k] = unit(clouds.rains[k]);
+        there[k] = Smooth(0.f, 0.15f, local[k]);  // (小雨でも、まわりの雲は増える)
+        out.any = out.any || local[k] > 0;
+    }
+    if (!out.any) return;
+    SpreadMax(local, kCloudMapCells, kRainCloudSpreadMost / kCloudMapCell, out.spread);
+    SpreadMax(there, kCloudMapCells, kRainHaloSpread / kCloudMapCell, out.halo);
+    NearestDistance(local, kCloudMapCells, kRainCloudSpreadMost / kCloudMapCell, distance);
+    // 広げる幅のノイズは気候の地図の場所で (雨雲といっしょに風で動く。カメラが動いても変わらない)。
+    const float driftX = std::isfinite(clouds.driftX) ? clouds.driftX : 0.f, driftZ = std::isfinite(clouds.driftZ) ? clouds.driftZ : 0.f;
+    out.thick.assign(kCount, 0.f);
+    constexpr size_t side = static_cast<size_t>(kCloudMapCells);
+    for (size_t k = 0; k < kCount; ++k) {
+        if (!std::isfinite(distance[k])) continue;
+        const float x = clouds.firstX + static_cast<float>(k % side) * kCloudMapCell - driftX;
+        const float z = clouds.firstZ + static_cast<float>(k / side) * kCloudMapCell - driftZ;
+        out.thick[k] = RainCloudThick(distance[k] * kCloudMapCell, RainCloudReach(x, z));
+    }
+}
+
+game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds, const WeatherPlace* here, const CloudSpread* spread) {
     // 雨は雲を暗い雨雲にし、雪の雲は淡くかすむ。雲が多いと太陽が暗くなる。
     const auto coverOf = [](const WeatherNow& n) { return CoverOf(n); };
     const WeatherNow scene = NowOf(w, false, here);  // シーン全体: 空の雲・暗さ・雨雲 (場所ごとのものは地図で)
@@ -339,34 +375,18 @@ game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const Place
         s.cloudRains.resize(kCount);
         s.cloudNears.assign(kCount, 0.f);
         s.cloudRainThicks.assign(kCount, s.rain > 0 ? 1.f : 0.f);  // (シーン全体が降る: どこも雨雲)
-        // 描いた雨雲: 雨雲は場所ごとの幅で広げて外ほど薄く、そのまわりには白い雲 (雨雲に近いほど少し暗い)。
-        // 空の雲だけ: 降る雨・濡れ・積雪はこの地図を読まない (広げない clouds->rains の元の地図: つなぎ 天候 × 気候)。
-        std::vector<float> local(kCount), there(kCount), spread, halo, distance;
-        bool any = false;
-        for (size_t k = 0; k < kCount; ++k) {
-            local[k] = unit(clouds->rains[k]);
-            there[k] = Smooth(0.f, 0.15f, local[k]);  // (小雨でも、まわりの雲は増える)
-            any = any || local[k] > 0;
-        }
-        if (any) {
-            SpreadMax(local, kCloudMapCells, kRainCloudSpreadMost / kCloudMapCell, spread);
-            SpreadMax(there, kCloudMapCells, kRainHaloSpread / kCloudMapCell, halo);
-            NearestDistance(local, kCloudMapCells, kRainCloudSpreadMost / kCloudMapCell, distance);
-        }
-        // 広げる幅のノイズは気候の地図の場所で (雨雲といっしょに風で動く。カメラが動いても変わらない)。
-        const float driftX = std::isfinite(w.driftX) ? w.driftX : 0.f, driftZ = std::isfinite(w.driftZ) ? w.driftZ : 0.f;
+        // 雨雲の広がり (重い所): 作り置きがあればそれ、無ければここで作る。
+        CloudSpread made;
+        const bool fits = spread && (!spread->any || (spread->spread.size() == kCount && spread->halo.size() == kCount && spread->thick.size() == kCount));
+        if (!fits) CloudSpreadOf(*clouds, made);
+        const CloudSpread& c = fits ? *spread : made;
         for (size_t k = 0; k < kCount; ++k) {
             const float base = cover + (unit(clouds->amounts[k]) - cover) * unit(clouds->shares[k]);
-            const float nearby = any ? halo[k] : 0.f;
+            const float nearby = c.any ? c.halo[k] : 0.f;
             s.cloudCovers[k] = std::max(base, kRainHaloCover * nearby);
-            s.cloudRains[k] = std::max(s.rain, any ? spread[k] : 0.f);
+            s.cloudRains[k] = std::max(s.rain, c.any ? c.spread[k] : 0.f);
             s.cloudNears[k] = nearby;
-            if (any && std::isfinite(distance[k])) {
-                constexpr size_t side = static_cast<size_t>(kCloudMapCells);
-                const float x = clouds->firstX + static_cast<float>(k % side) * kCloudMapCell - driftX;
-                const float z = clouds->firstZ + static_cast<float>(k / side) * kCloudMapCell - driftZ;
-                s.cloudRainThicks[k] = std::max(s.cloudRainThicks[k], RainCloudThick(distance[k] * kCloudMapCell, RainCloudReach(x, z)));
-            }
+            if (c.any) s.cloudRainThicks[k] = std::max(s.cloudRainThicks[k], c.thick[k]);
         }
         s.cloudCells = kCloudMapCells;
         s.cloudCell = kCloudMapCell;

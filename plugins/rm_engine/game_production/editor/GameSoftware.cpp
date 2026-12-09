@@ -1035,6 +1035,7 @@ public:
         double start = 0, playMs = 0;
         bool gameView = false;  // 新しいプロジェクトの並びで、ゲームビューを前のタブにする
         bool debugWindow = false;  // デバッグの窓を開いて計る (RM_BENCH_DEBUG=1)
+        bool edit = false;         // Play せずに、エディターのまま計る (RM_BENCH_EDIT=1: シーンの設定をいじっている間の重さ)
         double debugMs = 0;
         int debugDraws = 0;
     } bench_ = [] {
@@ -1053,6 +1054,11 @@ public:
         v = nullptr;
         if (_dupenv_s(&v, &len, "RM_BENCH_DEBUG") == 0 && v) {
             b.debugWindow = std::string_view(v) == "1";
+            free(v);
+        }
+        v = nullptr;
+        if (_dupenv_s(&v, &len, "RM_BENCH_EDIT") == 0 && v) {
+            b.edit = std::string_view(v) == "1";
             free(v);
         }
         return b;
@@ -1076,12 +1082,12 @@ public:
             // (開いた直後・スクリプトのビルド中は待つ。ビルドが終わってからも、読み込むまで 30 コマ待つ)
             if (scripts_.Building() || c.Time() < 3.0 || Running() || ++bench_.idle < 30) return;
             if (bench_.debugWindow && !debugWindow_) ToggleDebugWindow();
-            StartPlay(c);
+            if (!bench_.edit) StartPlay(c);
             bench_.seen = 0;
             profile::SetRecording(true);
             return;
         }
-        if (!Running()) return;
+        if (!bench_.edit && !Running()) return;
         ++bench_.seen;
         if (bench_.seen == kWarm) {
             // Play を始めた直後のコマ (最初の Advance で物理の世界を作る ... の重さ)。
@@ -1141,7 +1147,7 @@ public:
         }
         LogTree(profile::BuildTree(frames), "");
         bench_.frames = 0;
-        StopPlay();
+        if (Running()) StopPlay();
         PostQuitMessage(0);
     }
 

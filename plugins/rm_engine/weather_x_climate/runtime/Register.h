@@ -17,6 +17,7 @@
 #include "rm_engine/weather/runtime/Weather.h"
 #include "rm_engine/weather/runtime/WeatherPlace.h"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
@@ -46,8 +47,17 @@ void ApproachClouds(float& placeClouds, float& placeShare, float weight, float a
 Vec2 CloudDriftOf(const game_production::Scene& scene);
 // 場所 `xz` の、描いた雲と雨雲 (風で運ばれた分を戻した所を読む)。雨雲は点で読む (描いた境目の外へにじませない)。
 void DriftedClouds(const climate::ClimateField& field, Vec2 xz, Vec2 drift, climate::ClimateHere& here);
+// カメラ `eye` のまわりの雲の地図の最初のマス (気候の地図の上のマスの番号。マス i の真ん中は (番号 + i + 0.5) x マス)。
+// マスは気候の地図の上でそろえる: 風で運ばれた分 `drift` を戻した所 (eye - drift) のマスが地図の真ん中。だから
+// 雲が流れても、カメラがマスをまたがない間は同じ番号 (同じ中身の地図: 作り置ける - 2026-12-09)。
+struct CloudCorner {
+    int64_t x = 0, z = 0;
+    bool operator==(const CloudCorner&) const = default;
+};
+CloudCorner CloudCornerOf(Vec3 eye, Vec2 drift);
 // カメラ `eye` のまわりの雲の地図 (weather::PlaceClouds) を `field` から書く: マスの真ん中のまわり 1 マス
-// 四方の、塗った雲の割合と量・その場所だけ降る量 (雨雲の割合 x 降る量)。風で運ばれた分 `drift` だけずらす。
+// 四方の、塗った雲の割合と量・その場所だけ降る量 (雨雲の割合 x 降る量)。マスは CloudCornerOf のもの (気候の地図の上)
+// で、ワールドでは風で運ばれた分 `drift` だけずれた所 (firstX = (番号 + 0.5) x マス + drift.x)。key は 0 (作り置きは口の clouds)。
 // 雲も雨雲も描いていない地図: 空にする。
 void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, Vec3 eye, Vec2 drift = {0, 0});
 // 雲の地図 `map` (一辺 `n` マス、1 マス `cell` m。CloudMapFor が書いたもの) の、降るマス (rains > 0) の雪の割合を map.snows に

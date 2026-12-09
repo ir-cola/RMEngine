@@ -1427,7 +1427,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     static const uint32_t kPrepare = profile::Intern("準備 (見える物・並べ替え・送る)"), kDeform = profile::Intern("頂点を動かす (Compute)"),
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
                           kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
-                          kLines = profile::Intern("線");
+                          kLines = profile::Intern("線"), kDirectionMapsPass = profile::Intern("向きの地図 (天候)"),
+                          kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)");
     std::optional<platform::PassScope> pass;
     pass.emplace(kPrepare);
     Shared& s = *shared_;
@@ -2180,12 +2181,23 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
             run(w.first, w.end, false, s.shadowVs.Get(), s.skinnedShadowVs.Get(), s.deformedShadowVs.Get());
         };
+        // (向きの地図は別の区切りで測る: 天候の重さ)
+        uint32_t passNow = kShadows;
+        const auto passFor = [&](const MapWork& w) {
+            const uint32_t want = w.maps == &s.directionMaps ? kDirectionMapsPass : kShadows;
+            if (want != passNow) {
+                pass.emplace(want);
+                passNow = want;
+            }
+        };
         for (const MapWork& w : layers) {
+            passFor(w);
             begin(w.maps->layerDsv.Get(), w);
             clearTile();
             drawCasters(w);
         }
         for (const MapWork& w : work) {
+            passFor(w);
             begin(w.maps->dsv.Get(), w);
             if (w.mode == MapMode::OverLayer) {
                 // 層の深度をそのまま (CopyDepthPS)、その上に動くものを描く。(テクスチャー全体はコピーできない:
@@ -2344,6 +2356,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
     // その後、こちらのものをもう一度設定する。
     if (!f.solids.empty()) {
+        pass.emplace(kSolids);
         const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, s.directionCb.Get(), mapsSrv};
         for (const ExtraDraw& draw : f.solids) {
             if (draw) draw(ec);
@@ -2395,6 +2408,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 3-2. プラグインが自分で描くもの (パーティクル: 透けて、深度テストをし、深度は書かない)。
     // その後、こちらのものを線用にもう一度設定する。
     if (!f.extras.empty()) {
+        pass.emplace(kExtras);
         ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
         const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, depthSrv_.Get(), samples_, s.directionCb.Get(), mapsSrv};
         for (const ExtraDraw& draw : f.extras) {

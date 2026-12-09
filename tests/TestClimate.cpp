@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -685,6 +686,62 @@ RM_TEST(Climate_CloudWeather) {
     for (const auto& sys : reg.Contributions<game_production::SystemInfo>(game_production::kSystemPoint)) sys.item->run(ctx);
     places[0].item->clouds(sc, {0, 0, 0}, cm);
     CHECK(ww.placeClouds == -1.f && cm.shares.empty() && cm.rains.empty());
+}
+
+// 空に描く雲の地図 (天候の口 clouds): マスは気候の地図の上でそろえる (CloudCornerOf)。カメラがマスをまたがない間と、
+// 雲が風で流れる間は同じ中身 (同じ key。場所 firstX だけが流れた分ずれる)。またぐと別の key で、中身は 1 マスずれる。
+// 同じ key なら、渡した地図の中身 (雪の割合も) はそのまま (2026-12-09: 空を描くたびに作り直して 5 ms ほどかかった)。
+RM_TEST(Climate_CloudMapKeptWhileCloudsDrift) {
+    using namespace rm::weather_x_climate;
+    constexpr int64_t half = weather::kCloudMapCells / 2;
+    CHECK((CloudCornerOf({0, 0, 0}, {0, 0}) == CloudCorner{-half, -half}));
+    CHECK((CloudCornerOf({23, 0, -1}, {0, 0}) == CloudCorner{-half, -half - 1}));
+    CHECK((CloudCornerOf({30, 0, 0}, {10, 0}) == CloudCorner{-half, -half}));  // (30 - 10 = 20 m: 真ん中のマスのまま)
+    CHECK((CloudCornerOf({30, 0, 0}, {0, 0}) == CloudCorner{1 - half, -half}));
+    CHECK(CloudCornerOf({NAN, 0, 0}, {NAN, 0}).x == -half && CloudCornerOf({1e30f, 0, 0}, {0, 0}).x > 0);  // (数でない: 0 m、遠すぎる: 止める)
+    Scene sc = ClimateScene();
+    sc.SetSettingTypes({&reflect::TypeOf<ClimateSettings>(), &reflect::TypeOf<ClimateMap>(), &reflect::TypeOf<weather::Weather>()});
+    ClimateMap& map = *sc.Setting<ClimateMap>();
+    ClimateShape storm;
+    storm.layer = MapLayer::Rain;
+    storm.rain = 70;
+    storm.soft = 0;
+    storm.points = {{-100, -20}, {100, -20}, {100, 20}, {-100, 20}};
+    map.shapes.push_back(storm);
+    RuntimeRegistry reg;
+    RegisterRuntime(reg);
+    const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+    CHECK(places.size() == 1 && places[0].item->clouds);
+    if (places.size() != 1 || !places[0].item->clouds) return;
+    constexpr size_t n = weather::kCloudMapCells;
+    weather::PlaceClouds a, b, c;
+    places[0].item->clouds(sc, {5, 0, 5}, a);
+    CHECK(a.key != 0 && a.rains.size() == n * n && a.driftX == 0.f);
+    places[0].item->clouds(sc, {20, 3, 10}, b);  // (同じマスの中)
+    CHECK(b.key == a.key && b.firstX == a.firstX && b.firstZ == a.firstZ && b.rains == a.rains);
+    // 雲が 7 m 流れた: カメラ 12 m は気候の地図の上で 5 m (同じマス)。中身は同じで、場所が 7 m ずれる。
+    sc.Setting<weather::Weather>()->driftX = 7;
+    places[0].item->clouds(sc, {12, 0, 5}, b);
+    CHECK(b.key == a.key && Near(b.firstX, a.firstX + 7) && b.driftX == 7.f && b.rains == a.rains);
+    a.snows.assign(a.rains.size(), 0.5f);
+    places[0].item->clouds(sc, {12, 0, 5}, a);  // (同じ key: 中身は書き直さない - 雪の割合も残る)
+    CHECK(a.key == b.key && a.snows.size() == a.rains.size() && Near(a.firstX, b.firstX));
+    // マスをまたいだ (40 - 7 = 33 m): 別の key、中身は 1 マス (x) ずれる。CloudMapFor で作ったものと同じ。
+    places[0].item->clouds(sc, {40, 0, 5}, c);
+    CHECK(c.key != 0 && c.key != a.key && c.snows.empty() && Near(c.firstX, b.firstX + weather::kCloudMapCell));
+    const size_t row = (n / 2) * n;
+    CHECK(c.rains.size() == n * n && c.rains[row + 60] == b.rains[row + 61] && c.rains[row + 60] > 0.5f);
+    weather::PlaceClouds direct;
+    CloudMapFor(direct, ClimateField(sc), {40, 0, 5}, {7, 0});
+    CHECK(direct.key == 0 && direct.rains == c.rains && direct.shares == c.shares && Near(direct.firstX, c.firstX) && direct.driftX == 7.f);
+    // 雨雲の所 (気候の地図の上で x = 0 .. 100、ワールドでは流れた 7 m 先) を、ワールドの場所で引ける。
+    const size_t at50 = row + static_cast<size_t>(std::lround((57.f - c.firstX) / weather::kCloudMapCell));
+    const size_t at120 = row + static_cast<size_t>(std::lround((127.f - c.firstX) / weather::kCloudMapCell));
+    CHECK(c.rains[at50] > 0.5f && c.rains[at120] == 0.f);
+    // 描いた物が無くなった: 空 (key も 0)。
+    map.shapes.clear();
+    places[0].item->clouds(sc, {40, 0, 5}, c);
+    CHECK(c.key == 0 && c.rains.empty() && c.shares.empty());
 }
 
 // 天候 × 気候: 遠くの雨の幕の雪の割合 (雲の地図の snows: 天候の口の cloudSnows)。降る雨粒と雪と同じ決め方 (その場所の

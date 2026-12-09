@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace rm::weather {
 
@@ -106,8 +107,12 @@ void RainShaftsOf(const PlaceClouds& map, int cells, float cell, Vec3 eye, std::
             s.width = cell * kShaftWidthCells;
             s.rain = std::min(r, 1.f);
             s.snow = snows && std::isfinite(map.snows[k]) ? std::clamp(map.snows[k], 0.f, 1.f) : 0.f;
-            const auto wi = static_cast<uint32_t>(static_cast<uint64_t>(std::llround(s.x / cell)));
-            const auto wj = static_cast<uint32_t>(static_cast<uint64_t>(std::llround(s.z / cell)));
+            // マスの真ん中は、答える者によって番号ちょうどか番号 + 0.5 (CloudMapFor): どちらでもそのマスの番号に。
+            const auto index = [cell](float at, float drift) {
+                const double i = std::floor((static_cast<double>(at) - (std::isfinite(drift) ? drift : 0.f)) / cell + 0.25);
+                return static_cast<uint32_t>(static_cast<uint64_t>(static_cast<int64_t>(std::clamp(i, -1e9, 1e9))));
+            };
+            const uint32_t wi = index(s.x, map.driftX), wj = index(s.z, map.driftZ);
             s.seed = (wi * 73856093u) ^ (wj * 19349663u);
             spots.push_back({d2, s});
         }

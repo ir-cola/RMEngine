@@ -952,6 +952,125 @@ RM_TEST(Weather_NearestDistance) {
     CHECK(out.empty());
 }
 
+// 広げる (SpreadMax) と一番近い距離 (NearestDistance) は、値のあるマスから配る (2026-12-09: 速くするため)。まわりを
+// 全部集める素直な計算と同じ答え (まばらな地図・混んだ地図・数でない値)。
+RM_TEST(Weather_SpreadAndDistanceMatchTheStraightWay) {
+    constexpr int n = 23;
+    auto at = [](int x, int z) { return static_cast<size_t>(z) * n + static_cast<size_t>(x); };
+    auto smooth = [](float a, float b, float x) {
+        const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+        return t * t * (3 - 2 * t);
+    };
+    // 素直な計算 (前の作り方): どのマスも、まわり r マスを全部見る。
+    auto spreadStraight = [&](const std::vector<float>& in, float reach) {
+        const int r = static_cast<int>(std::ceil(reach));
+        std::vector<float> first(in), across(in.size(), 0.f), out(in.size(), 0.f);
+        for (float& v : first) v = std::isfinite(v) ? std::max(v, 0.f) : 0.f;
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                for (int d = -r; d <= r; ++d)
+                    if (x + d >= 0 && x + d < n) across[at(x, z)] = std::max(across[at(x, z)], first[at(x + d, z)] * (1 - smooth(0, reach, static_cast<float>(std::abs(d)))));
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                for (int d = -r; d <= r; ++d)
+                    if (z + d >= 0 && z + d < n) out[at(x, z)] = std::max(out[at(x, z)], across[at(x, z + d)] * (1 - smooth(0, reach, static_cast<float>(std::abs(d)))));
+        return out;
+    };
+    auto distanceStraight = [&](const std::vector<float>& in, float reach) {
+        std::vector<float> out(in.size(), std::numeric_limits<float>::infinity());
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                for (int j = 0; j < n; ++j)
+                    for (int i = 0; i < n; ++i) {
+                        const float v = in[at(i, j)];
+                        if (!(std::isfinite(v) && v > 0)) continue;
+                        const float d = std::sqrt(static_cast<float>((i - x) * (i - x) + (j - z) * (j - z)));
+                        if (d <= reach) out[at(x, z)] = std::min(out[at(x, z)], d);
+                    }
+        return out;
+    };
+    uint32_t seed = 12345;
+    auto next = [&seed] {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+    };
+    for (const float fill : {0.02f, 0.3f, 1.f}) {
+        std::vector<float> in(size_t{n} * n, 0.f);
+        for (float& v : in) v = next() < fill ? next() : 0.f;
+        in[at(3, 4)] = std::numeric_limits<float>::quiet_NaN();
+        in[at(5, 6)] = -0.5f;
+        for (const float reach : {2.5f, 6.f}) {
+            std::vector<float> spread, distance;
+            SpreadMax(in, n, reach, spread);
+            NearestDistance(in, n, reach, distance);
+            const std::vector<float> spreadWant = spreadStraight(in, reach), distanceWant = distanceStraight(in, reach);
+            bool same = spread.size() == spreadWant.size() && distance.size() == distanceWant.size();
+            for (size_t k = 0; same && k < spread.size(); ++k) {
+                same = Near(spread[k], spreadWant[k]) &&
+                       (std::isinf(distanceWant[k]) ? std::isinf(distance[k]) : Near(distance[k], distanceWant[k]));
+            }
+            CHECK(same);
+        }
+    }
+}
+
+// 空の雨雲の広がり (CloudSpreadOf): 作り置きを渡しても、渡さずにその場で作っても、同じ空。数の合わない作り置きは使わない。
+// 雲の流れた分 (driftX) は地図が持つ (広げる幅のノイズは気候の地図の場所: 同じ中身の地図は同じ広がり)。
+RM_TEST(Weather_CloudSpreadKept) {
+    constexpr size_t count = static_cast<size_t>(kCloudMapCells) * kCloudMapCells;
+    PlaceClouds m;
+    m.shares.assign(count, 0.f);
+    m.amounts.assign(count, 0.f);
+    m.rains.assign(count, 0.f);
+    m.rains[40 * kCloudMapCells + 50] = 0.6f;
+    m.rains[90 * kCloudMapCells + 20] = 0.2f;
+    m.firstX = -1000, m.firstZ = 300;
+    Weather w;
+    CloudSpread spread;
+    CloudSpreadOf(m, spread);
+    CHECK(spread.any && spread.spread.size() == count && spread.halo.size() == count && spread.thick.size() == count);
+    const game_x_3d::SkyWeather made = SkyWeatherOf(w, 0, &m), kept = SkyWeatherOf(w, 0, &m, nullptr, &spread);
+    CHECK(made.cloudRains == kept.cloudRains && made.cloudCovers == kept.cloudCovers && made.cloudNears == kept.cloudNears &&
+          made.cloudRainThicks == kept.cloudRainThicks);
+    CloudSpread wrong = spread;
+    wrong.thick.pop_back();
+    CHECK(SkyWeatherOf(w, 0, &m, nullptr, &wrong).cloudRainThicks == made.cloudRainThicks);
+    // 流れた地図: 中身は同じ・場所は流れた分だけずれる -> 広がりも同じ。
+    PlaceClouds moved = m;
+    moved.firstX += 37.5f, moved.driftX = 37.5f;
+    CloudSpread again;
+    CloudSpreadOf(moved, again);
+    CHECK(again.thick == spread.thick && again.spread == spread.spread);
+    // 雨雲の無い地図: 広げる物は無い。
+    PlaceClouds none = m;
+    none.rains.assign(count, 0.f);
+    CloudSpreadOf(none, again);
+    CHECK(!again.any && again.thick.empty());
+}
+
+// 遠くの雨の幕の模様の種: 気候の地図の上のマス (場所 - driftX) で決まる。雲が流れて地図の場所がずれても、マスの真ん中が
+// 番号ちょうどでも番号 + 0.5 でも (答える者による) 同じ種。
+RM_TEST(Weather_RainShaftSeedsFollowTheClouds) {
+    constexpr int n = 8;
+    constexpr float cell = 24.f;
+    PlaceClouds map;
+    map.firstX = 12, map.firstZ = 12;  // (マスの真ん中が番号 + 0.5)
+    map.rains.assign(n * n, 0.f);
+    map.rains[2 * n + 5] = 0.6f;
+    std::vector<RainShaft> before, after;
+    RainShaftsOf(map, n, cell, {0, 2, 0}, before);
+    PlaceClouds moved = map;
+    moved.firstX += 17.f, moved.driftX = 17.f;  // (流れた: 同じマスが 17 m 先に)
+    RainShaftsOf(moved, n, cell, {0, 2, 0}, after);
+    CHECK(before.size() == 1 && after.size() == 1);
+    if (before.size() == 1 && after.size() == 1) CHECK(after[0].seed == before[0].seed && Near(after[0].x, before[0].x + 17.f));
+    PlaceClouds next = moved;
+    next.rains.assign(n * n, 0.f);
+    next.rains[2 * n + 6] = 0.6f;  // (となりのマス: 別の種)
+    RainShaftsOf(next, n, cell, {0, 2, 0}, after);
+    CHECK(after.size() == 1 && before.size() == 1 && after[0].seed != before[0].seed);
+}
+
 // はじめから積もっている (既定): Play の最初のフレームで、雪の降る所に積もる高さいっぱいの雪。
 // シーン全体でも、場所ごとでも (雨の所には置かない)。雪が降っていなければ置かない。
 RM_TEST(Weather_SnowFromStart) {

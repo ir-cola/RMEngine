@@ -45,7 +45,8 @@ struct RainShaft {
 // 雲の地図 `map` (一辺 `cells` マス、1 マス `cell` m) の、その場所だけ降る量のあるマスに 1 枚ずつ。カメラ `eye` から
 // kShaftNear .. kShaftReach m (真上から見て)、近いものから kMostShafts 枚まで、並びは遠い順 (後ろから描く)。
 // 雪の割合は map.snows (数が合わない・空: 雨)。上限で切ったときは、切った遠さの 7 割から先を薄れさせる (幕が輪の形で
-// ぷつりと切れない)。模様の種はワールドのマスの番号から (カメラが動いても同じ)。地図の数が合わない: 空。
+// ぷつりと切れない)。模様の種は気候の地図の上のマスの番号 (ワールドの場所 - map.driftX / Z) から (カメラが動いても、
+// 雲が風で流れても同じ)。地図の数が合わない: 空。
 void RainShaftsOf(const PlaceClouds& map, int cells, float cell, Vec3 eye, std::vector<RainShaft>& out);
 
 // 幕 1 枚の見た目: 板 1 枚のアルファと、光 (雨雲の下の光) に掛ける明るさ。降る量 `rain` と雪の割合 `snow` から。
