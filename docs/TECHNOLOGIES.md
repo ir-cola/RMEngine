@@ -1960,10 +1960,19 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **面に沿った円盤で読む (坂の濡れ)**: 雨が届くかを 32 か所の渦巻きで読むとき、水平な円盤だと坂の上側が地面の中に入って「覆われている」になり、坂ほど乾いて見えた。面の向きに沿った 2 つの軸 (`WetAxes`) の上の円盤にする (60° より急な面は水平へ戻す: 壁は前と同じ)
 - **どこ** — `weather/runtime/RainShafts.*` (`ShaftLookOf`・`ShaftLightOf`)・`WeatherPlace.h` (`snows`・`cloudSnows`)・`weather_x_climate/runtime/Register.cpp` (`CloudSnowsFor`)・`space3d/runtime/SkyShader.cpp` (`CloudDensity`・`CloudsToward`)・`terrain/runtime/Foliage.*` (`GrassTuftMesh`・`GrassBladePixels`)・`game_x_terrain/runtime/TerrainDraw.cpp`・`space3d/runtime/RendererShaders.cpp` (`MeshAt`・`ppos` / `pnrm`・`BundleVS`)・`weather/runtime/Falling.cpp` (`WetPlane`・`WetAxes`)
 
+### 天候で重くならない: 地図を格子に揃えて覚える・雨のある所からだけ広げる・早く終える読み方 (2026-12-09。版 0.0.122)
+
+- **何か** — 空の雲の地図 (128 × 128 マス) を、空を描くたびに作り直していた (1 ビュー 5 〜 6.5 ms)。マスを気候の地図の格子に揃えると、カメラが 24 m のマスをまたぐまで中身は変わらず、風で雲が流れても地図は「ずらす」だけで済む。作った地図に鍵 (`key`) を付けて 4 つまで覚え、広げた雨雲も鍵ごとに覚える (`CloudSpreadOf`: メモ化)
+- **雨のある所からだけ広げる** — 雨雲を広げる計算と一番近い距離を、雨のあるマスから始める (結果は全部のマスで計算したのと同じ: 力ずくの計算と比べるテスト)
+- **早く終える読み方** — 濡れの「雨が届くか」を 32 か所読む前に 8 か所読み、全部同じ (空が開いている / 屋根の下) ならそこで終える。遠い (1 ピクセルが 2.5 cm より大きい) 所は 8 か所の平均、しみこみは 16 → 6 か所。真っ白な雪の所は濡れを計算しない
+- **測ってから直す** — `tools/bench_play.ps1` に天候 (`-Weather`)・雨雲 (`-RainCloud`)・エディターのまま (`-Edit`) を足し、プロファイラに天候の CPU の仕事と GPU の段 (向きの地図・積もった雪・粒と幕) の名前を足した。直す前と後をこの数で比べた
+- **どこ** — `weather_x_climate/runtime/Register.cpp` (地図を揃えて覚える)・`weather/runtime/Weather.*` (`CloudSpreadOf`)・`RainShafts.*`・`WeatherDraw.cpp`・`Falling.cpp` (`WetOpen` の早く終える読み方)・`tools/bench_play.ps1`、`tests/TestWeather.cpp`・`tests/TestClimate.cpp`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-09 | 天候で重くならない (地図を格子に揃えて鍵で覚える・メモ化・雨のある所からだけ広げる・8 か所で早く終える読み方・測ってから直す) |
 | 2026-12-09 | 天候の見た目の直し (なめらかな値ノイズ・重ねて一様になる板の形・雪の幕・雲の向こうの太陽のにじみ・曲がった葉の株と LOD・目に背を向けた法線を起こす・物に付く模様の座標・面に沿った円盤) |
 | 2026-12-09 | 立体音響 (HRTF・MIT KEMAR の測ったデータ・遅れと揃えた応答に分けて混ぜる・双線形の 4 点・SSE の畳み込みと混ぜ替え・窓付き sinc のレート変換・等しい力のパン・1 → 2 チャンネルの XAPO・MMDevice のヘッドホンの判定) |
 | 2026-12-08 | 音の空間と状態 (スナップショットの重ね・範囲の重み・距離減衰の曲線・空気の吸収・声ごとの XAPO のローパス・ドップラー・物理の光線のオクルージョン) |

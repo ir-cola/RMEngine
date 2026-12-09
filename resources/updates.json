@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.122",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 気候の地図に雨雲を描いたとき、シーンビューとゲームビューがとても重くなっていたのを直しました (空を描くたびに雲の地図を作り直していた。雲が動かない間は覚えて使い回します)。遠くの雨の幕と、エディターの「はじめから積もっている雪」も毎フレーム作り直さなくなりました",
+          "en": "Weather: fixed the Scene and Game views becoming very slow after painting rain clouds on the climate map (the cloud map was rebuilt every time the sky was drawn; it is now kept while the clouds don't move). Distant rain curtains and the editor's 'snow from the start' preview are no longer rebuilt every frame"
+        },
+        {
+          "ja": "天候: 雨と雪の濡れの計算を軽くしました (まわりが全部同じなら早く終える・遠くは読む所を減らす)。雨や雪の間の GPU の時間が 2 〜 3 割ほど減ります",
+          "en": "Weather: the rain and snow wetness calculation is lighter (it stops early when everything around agrees and reads fewer points far away). GPU time in rain or snow drops by about 20 to 30%"
+        }
+      ]
+    },
+    {
       "version": "0.0.121",
       "date": "2026-12-09",
       "items": [
