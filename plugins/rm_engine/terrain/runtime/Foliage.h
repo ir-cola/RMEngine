@@ -3,7 +3,11 @@
 // 純粋 (ファイルも GPU も画面も使わない)。tests/TestTerrainFoliage.cpp でテストする。
 //
 //   種類     .rmfoliage 1 つ = 草木の種類 1 つ (FoliageFile。いくつもの地形で使い回す)。形 (木 / 草)・モデル (空なら板の
-//            マテリアルを 2 枚十字に組んだ板)・大きさの幅・向きをばらすか・間隔・当たり (木の幹のカプセル)
+//            マテリアルを 2 枚十字に組んだ板。草は「葉」: 曲がった葉の束を作る)・大きさの幅・向きをばらすか・間隔・当たり (木の
+//            幹のカプセル)
+//   葉       モデルが空の草 (GrassMake::Blades): 根元が太く先のとがった、上へ行くほど外へ曲がる葉を何枚か、向きと傾きを
+//            ばらして束にした形 (GrassTuftMesh)。絵は使わず (切り抜きのギザギザが出ない)、葉の色の絵 (GrassBladePixels:
+//            根元が暗く先が明るい・葉ごとに少し違う色合い) に「葉の色」を掛ける
 //   地形     使う種類の並び (TerrainData::foliage: 番号と .rmfoliage)。区画ごとに、濃さを塗った種類の点ごとの濃さ (8 ビット)
 //            と、1 本ずつ置いた草木 (Plant) を持つ
 //   濃さ     決まった種の乱数でばらまく (ScatterChunk)。地形の角からの「間隔 m」の格子のマスごとに 1 本の候補を、マスの中の
@@ -18,6 +22,7 @@
 #include "base/Math.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/Reflect.h"
+#include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
@@ -39,18 +44,29 @@ enum class FoliageShape {
     RM_ITEM(Label="草") Grass,
 };
 
+RM_ENUM(Label="草の作り方")
+enum class GrassMake {
+    RM_ITEM(Label="曲がった葉") Blades,
+    RM_ITEM(Label="十字の板") Boards,
+};
+
 RM_STRUCT(Label="草木の種類")
 struct FoliageFile {
     RM_PROPERTY() std::string kind = kFoliageKind;  // ファイルの種類 (インスペクターには出ない)
     RM_PROPERTY() int format = kFoliageFormat;
     RM_PROPERTY(Edit, Label="形", Tooltip="木: 1 本ずつモデルとして描き、影を落とし、当たりを付けられます。草: たくさんを束にして描きます (影と当たりは無し)")
     FoliageShape shape = FoliageShape::Tree;
-    RM_PROPERTY(Edit, Label="モデル", Tooltip="草木の形のモデル。空なら下の板のマテリアルを 2 枚十字に組んだ板で描きます", AssetKind="model")
+    RM_PROPERTY(Edit, Label="モデル", Tooltip="草木の形のモデル。空なら、草は下の「草の作り方」で、木は下の板のマテリアルを 2 枚十字に組んだ板で描きます", AssetKind="model")
     AssetRef model;
-    RM_PROPERTY(Edit, Label="板のマテリアル", Tooltip="モデルが空のときの板の見た目 (.rmmat)。絵の透けた所は切り抜きます", AssetKind=".rmmat")
+    RM_PROPERTY(Edit, Label="草の作り方", Tooltip="モデルが空の草の形。曲がった葉: 根元が太く先のとがった、曲がった葉を束にして作ります (絵は要りません)。十字の板: 板のマテリアルを 2 枚十字に組んだ板", ShowIf="shape=Grass")
+    GrassMake grassMake = GrassMake::Blades;
+    RM_PROPERTY(Edit, Label="葉の色", Tooltip="葉の色。根元は暗く、先は少し明るくなり、葉ごとに少し色合いが違います", ShowIf="shape=Grass&grassMake=Blades")
+    Color bladeColor{0.42f, 0.66f, 0.24f, 1};
+    RM_PROPERTY(Edit, Label="葉の数", Tooltip="束 1 つの葉の枚数 (多いほど濃く見え、少し重くなります)", Min=1, Max=48, ShowIf="shape=Grass&grassMake=Blades") int blades = 14;
+    RM_PROPERTY(Edit, Label="板のマテリアル", Tooltip="モデルが空のときの板の見た目 (.rmmat)。絵の透けた所は切り抜きます (草の「曲がった葉」では使いません)", AssetKind=".rmmat")
     AssetRef board;
-    RM_PROPERTY(Edit, Label="板の幅 (m)", Tooltip="板 1 枚の幅", Min=0.01, Max=100, Step=0.05) float boardWidth = 1.f;
-    RM_PROPERTY(Edit, Label="板の高さ (m)", Tooltip="板の高さ (根元が地面)", Min=0.01, Max=100, Step=0.05) float boardHeight = 1.f;
+    RM_PROPERTY(Edit, Label="幅 (m)", Tooltip="モデルが空のときの形の幅。板: 板 1 枚の幅。葉: 葉の束の広がり (差し渡し)", Min=0.01, Max=100, Step=0.05) float boardWidth = 1.f;
+    RM_PROPERTY(Edit, Label="高さ (m)", Tooltip="モデルが空のときの形の高さ (根元が地面)。葉: 一番高い葉の高さ", Min=0.01, Max=100, Step=0.05) float boardHeight = 1.f;
     RM_PROPERTY(Edit, Label="小さいとき", Tooltip="大きさの倍率の下 (1 本ごとに、この間でばらす)", Min=0.01, Max=100, Step=0.05) float scaleMin = 0.8f;
     RM_PROPERTY(Edit, Label="大きいとき", Tooltip="大きさの倍率の上", Min=0.01, Max=100, Step=0.05) float scaleMax = 1.2f;
     RM_PROPERTY(Edit, Label="向きをばらす", Tooltip="1 本ごとに Y の回りの向きを変える") bool randomYaw = true;
@@ -90,6 +106,19 @@ std::vector<PlantPlace> ScatterChunk(const TerrainData& t, int cx, int cz, int i
 uint32_t FarCount(uint32_t total, float distance, float drawDistance);
 // 生やした草木 1 本の、草木の空間 -> 地形の空間の行列 (大きさ・Y の回りの向き・場所。草の束の頂点シェーダーと同じ回し方)。
 space3d::Mat4 PlantMatrix(const PlantPlace& p);
+
+// 葉の束 (モデルが空の草: GrassMake::Blades) の形。根元が原点・上が +Y。`width`: 束の広がり (差し渡し m)、`height`: 一番高い
+// 葉の高さ (m)、`blades`: 葉の数 (1..kMaxBlades)、`segments`: 葉 1 枚の段の数 (1..kMaxBladeSegments。近くは多く、遠くは少なく:
+// 段の数が違っても同じ葉は同じ所・同じ向き・同じ高さ)。葉は根元が太く先がとがり (先は 1 点)、上へ行くほど外へ曲がる。
+// 葉ごとの向き・傾き・高さ・根元の場所は決まった乱数 (同じ数ならいつも同じ形)。葉 1 枚 = 三角形 2 x segments - 1 個。
+// uv: u = その葉の色の列 (kBladeTints 列のどれかの真ん中)、v = 1 (根元) .. 0 (先)。法線: 葉の面に垂直な向きを上へ寄せたもの
+// (いつも上向き: 草は上からの光で明るい)。部品 1 つ (材質 0)。数がおかしい (0 以下・数でない): 空のメッシュ。
+inline constexpr int kMaxBlades = 64, kMaxBladeSegments = 8;
+space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segments);
+// 葉の色の絵 (kBladeTints x kBladeRows の RGBA。sRGB の色の絵)。列 = 葉ごとの色合い (明るさと黄色み)、行 = 上 (葉の先:
+// 明るい) から下 (根元: 暗い)。葉の色 (材質の色) に掛ける。
+inline constexpr int kBladeTints = 8, kBladeRows = 32;
+std::vector<uint8_t> GrassBladePixels();
 
 // 草の揺れ (段階 9): 風 `wind` (m/s、ワールドの x z) と部品の「草の揺れ」`sway` (0..1) から、曲げる向き × 強さ (草の高さの
 // 何倍まで横へ動くか) と揺れの速さ (1 秒の回数)。無風でも `sway` の分だけそよぐ (向きは北東)。風が強いほど強く速い

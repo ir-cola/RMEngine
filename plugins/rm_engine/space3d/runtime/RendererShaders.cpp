@@ -169,6 +169,11 @@ MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
     float4 w = mul(world, float4(placed, 1));
     o.pos = mul(viewProj, w);
     o.nrm = mul(normalWorld, n);
+    // 目から背を向けた法線は、目に垂直になるまで起こす (MeshPS は目に背を向けた法線を裏返す: 上を向いた草の法線が、
+    // 葉の裏や目より高い葉では下を向き、草が暗くなっていた。2026-12-09)。
+    const float3 nw = normalize(o.nrm), toEye = normalize(eye.xyz - w.xyz);
+    const float facing = dot(nw, toEye);
+    if (facing < 0.05) o.nrm = nw + (0.05 - facing) * toEye;
     o.wpos = w.xyz;
     o.uv = i.uv;
     o.draw = bundleDraw.xy;

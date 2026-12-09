@@ -1,7 +1,8 @@
 // 地球の空の、場所ごとの雲 (docs/CLIMATE.md の「雲の地図」→「空の絵」) のテスト:
 // 向きと雲の層の交わる所 (space3d::CloudMapAt)・空の絵へ渡す形 (LookOf の雲の地図)・天候が地図を
 // 空へ渡すこと・GPU で描いた空が CloudMapAt と同じ所に雲を出すこと (シェーダーの CloudsHere と C++ の
-// 式を結びつける)・地図が無いときと塗っていないときは今までと 1 ピクセルも変わらないこと。
+// 式を結びつける)・地図が無いときと塗っていないときは今までと 1 ピクセルも変わらないこと・薄い雨雲の向こうの太陽は
+// 縁の無いぼけた光になり、厚い雨雲では見えないこと。
 
 #include "Test.h"
 
@@ -484,4 +485,70 @@ RM_TEST(Sky_CloudMapOnGpu) {
     const std::vector<uint8_t> lowCloudy = render(everywhere);
     CHECK(lowPlain.size() == lowCloudy.size());
     if (lowPlain.size() == lowCloudy.size()) CHECK(Differ(lowCloudy, lowPlain, kSize, cx, cy) == 0);
+}
+
+RM_TEST(Sky_ThinCloudBlursTheSun) {
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = TestDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    space3d::Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    space3d::SkyDraw draw;
+    draw.program = r.MakeSky(space3d::AssembleSky(space3d::BuiltinSkyCode(space3d::BuiltinSky::Earth), "地球の空"), &error);
+    CHECK(draw.program);
+    if (!draw.program) return;
+
+    // 太陽をまっすぐ見る、狭い画角 (8 度: 太陽の円盤は半径 5 ピクセルほど)。
+    constexpr int kSize = 64;
+    const Vec3 eye{0, 2, 0};
+    const Vec3 sun = game_x_3d::SunDirection(Noon());
+    space3d::RenderFrame f;
+    f.width = f.height = kSize;
+    f.view = space3d::LookAt(eye, eye + sun * 10.f, {0, 1, 0});
+    f.projection = space3d::Perspective(8, 1, 0.1f, 100);
+    f.sky = &draw;
+    const CloudMapPlace map = MapAround(eye);
+    auto render = [&](float rain, float thick) {
+        game_x_3d::SkyWeather w;
+        w.cover = 0;
+        w.dark = 0;
+        w.haze = 0;
+        if (rain > 0) {
+            FillMap(w, map, 0.f, rain);
+            w.cloudRainThicks.assign(w.cloudRains.size(), thick);
+        }
+        const game_x_3d::SkyLook l = game_x_3d::LookOf(Noon(), 0, w);
+        draw.constants = l.constants;
+        draw.constants.info[0] = 0.02f;  // (暗く写す: 空と太陽のまわりの光は暗く、太陽の円盤だけが白い明るさ)
+        draw.clouds = l.clouds;
+        draw.cloudCells = l.cloudCells;
+        ID3D11Texture2D* picture = r.Render(ctx.Get(), f);
+        return picture ? PixelsOf(device.Get(), ctx.Get(), picture) : std::vector<uint8_t>{};
+    };
+    const std::vector<uint8_t> clear = render(0, 0), thin = render(1, 0.3f), thick = render(1, 1);
+    CHECK(clear.size() == static_cast<size_t>(kSize) * kSize * 4 && thin.size() == clear.size() && thick.size() == clear.size());
+    if (clear.size() != static_cast<size_t>(kSize) * kSize * 4 || thin.size() != clear.size() || thick.size() != clear.size()) return;
+    auto bright = [&](const std::vector<uint8_t>& p, int x, int y) {
+        const size_t at = (static_cast<size_t>(y) * kSize + x) * 4;
+        return static_cast<int>(p[at]) + p[at + 1] + p[at + 2];
+    };
+    // 縁の鋭さ: となりのピクセルとの明るさの差の一番大きいもの (真ん中の 32 x 32)。
+    auto sharpest = [&](const std::vector<uint8_t>& p) {
+        int most = 0;
+        for (int y = 16; y < 48; ++y) {
+            for (int x = 16; x < 48; ++x) most = std::max({most, std::abs(bright(p, x + 1, y) - bright(p, x, y)), std::abs(bright(p, x, y + 1) - bright(p, x, y))});
+        }
+        return most;
+    };
+    const int c = kSize / 2;
+    // 晴れ: くっきりした円盤 (真ん中は白く、縁で急に空の色)。
+    CHECK(bright(clear, c, c) > bright(clear, 2, 2) + 150 && sharpest(clear) > 120);
+    // 薄い雨雲: 太陽の所はまだ明るい (光は透ける) が、円盤の縁は無い (なめらかに暗くなる)。
+    CHECK(bright(thin, c, c) > bright(thin, 2, 2) + 40);
+    CHECK(sharpest(thin) * 3 < sharpest(clear));
+    // 厚い雨雲: 太陽は見えない (真ん中と隅がほとんど同じ)。
+    CHECK(std::abs(bright(thick, c, c) - bright(thick, 2, 2)) < 15);
 }

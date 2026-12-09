@@ -163,18 +163,29 @@ float4 CloudsHere(float3 d, float3 eye, float height, float4 scene) {
     float4 here = saturate(skyClouds.SampleLevel(skyEdge, (cell + 0.5) / m.w, 0));  // 雲の量、降る量、雨雲の近さ、雨雲の濃さ
     return lerp(scene, here, weight);
 }
-// 天候の雲 (1 つの層を斜めに見る。地平線に近いほど薄い。流れる): 向き d の、雲の量 here・暗さ dark の雲の
-// 色 (rgb) と濃さ (a)。雲の量 75 % を越えると切れ目を下から埋めはじめ、100 % で空一面の厚い層 (切れ目なし)。
-// 厚い層は地平線より下まで続け (地面の色へつながる)、地平線に明るい帯を残さない。scale: 模様の細かさ
-// (近い層ほど小さく: 模様が大きく見える)、offset: 模様をずらす (層ごとに違う模様)。
-float4 CloudLayer(SkyInput i, float3 d, float here, float dark, float scale, float offset, float3 sunLight, float3 zenith, float3 horizon, float flash) {
+// 天候の雲 (1 つの層を斜めに見る。地平線に近いほど薄い。流れる) の、向き d・雲の量 here の濃さ 0 .. 1。
+// 雲の量 75 % を越えると切れ目を下から埋めはじめ、100 % で空一面の厚い層 (切れ目なし)。厚い層は地平線より
+// 下まで続け (地面の色へつながる)、地平線に明るい帯を残さない。scale: 模様の細かさ (近い層ほど小さく: 模様が
+// 大きく見える)、offset: 模様をずらす (層ごとに違う模様)。p・n: 模様の場所とその値 (色を付けるときに使う)。
+// 色を付ける CloudLayer と、太陽の前の雲 (SunVeil) の 2 つが使う (同じ式を 2 か所に書かない)。
+float CloudDensity(SkyInput i, float3 d, float here, float scale, float offset, out float2 p, out float n) {
+    p = float2(0, 0);
+    n = 0;
     float solid = smoothstep(0.75, 1.0, here);
-    if (!((d.y > 0 || solid > 0) && here > 0.001)) return float4(0, 0, 0, 0);
-    float2 p = d.xz / (max(d.y, 0) + 0.08) * scale - skyParam[5].xy * 0.003 + offset;  // 風に運ばれる
-    float n = SkyFbm(float3(p, i.time * 0.004), 6);
+    if (!((d.y > 0 || solid > 0) && here > 0.001)) return 0;
+    p = d.xz / (max(d.y, 0) + 0.08) * scale - skyParam[5].xy * 0.003 + offset;  // 風に運ばれる
+    n = SkyFbm(float3(p, i.time * 0.004), 6);
     float edge = lerp(0.78, 0.22, here);
     float below = saturate(-d.y * 20);  // (地平線より下: 模様は使わない)
-    float density = max(smoothstep(edge, edge + 0.18, lerp(n, 0.5, below)), solid) * lerp(smoothstep(0.0, 0.1, d.y), 1, solid);
+    return max(smoothstep(edge, edge + 0.18, lerp(n, 0.5, below)), solid) * lerp(smoothstep(0.0, 0.1, d.y), 1, solid);
+}
+// 雲の層の、雲の量 here・暗さ dark の雲の色 (rgb) と濃さ (a)。
+float4 CloudLayer(SkyInput i, float3 d, float here, float dark, float scale, float offset, float3 sunLight, float3 zenith, float3 horizon, float flash) {
+    float2 p;
+    float n;
+    float density = CloudDensity(i, d, here, scale, offset, p, n);
+    if (density <= 0) return float4(0, 0, 0, 0);
+    float solid = smoothstep(0.75, 1.0, here);
     float through = SkyFbm(float3(p + i.sun.xz * 0.06, i.time * 0.004), 4);  // 太陽に近いほど薄い
     // 地平線の近く (真横から見る所) は模様が縦の筋になるので、色のむらをならす。
     float flat = 1 - smoothstep(0.0, 0.12, d.y);
@@ -185,6 +196,38 @@ float4 CloudLayer(SkyInput i, float3 d, float here, float dark, float scale, flo
     cloud *= lerp(1, 0.75 + 0.3 * shadeN, solid);  // 厚い層: 濃い所と薄い所のむら (切れ目にはしない)
     cloud += flash * float3(0.8, 0.85, 1.0) * 2.5;  // 雷 (光るとき: CPU が知らせる)
     return float4(cloud, density);
+}
+// 向き d に見える 2 つの雲の層の量。雨雲: 雨 (雪) の降る所の上の低い層 (SKY_RAIN_LAYER m 上)。今までの
+// 天候の雲と同じ描き方の、切れ目のほとんど無い厚い層。描いた雨雲を外へ広げた所 (濃さ < 1) は、外ほど雲の量を
+// 減らし (切れ目が出る)、透けさせる。
+struct CloudAmounts {
+    float upper;       // 上の層の雲の量
+    float rainNear;    // 雨雲の近さ (上の層を少し暗く)
+    float rain;        // 雨雲の層の降る量
+    float rainCover;   // 雨雲の層の雲の量
+    float rainWeight;  // 雨雲の層を重ねる強さ (0 なら雨雲は無い)
+};
+CloudAmounts CloudsToward(SkyInput i, float3 d) {
+    const float4 scene = float4(skyParam[1].x, skyParam[7].x, 0, 1);  // (シーン全体の雲の量, 降る量, 近さ, 雨雲の濃さ)
+    float4 upper = CloudsHere(d, i.eye, SKY_CLOUD_LAYER, scene);
+    float4 rainHere = CloudsHere(d, i.eye, SKY_RAIN_LAYER, scene);
+    CloudAmounts k;
+    k.upper = upper.x;
+    k.rainNear = upper.z;
+    k.rain = saturate(rainHere.y);
+    float thick = saturate(rainHere.w);
+    k.rainCover = lerp(0.55, 0.85 + 0.3 * k.rain, thick);
+    k.rainWeight = k.rain > 0.001 && thick > 0.001 ? smoothstep(0.0, 0.04, k.rain) * thick : 0;
+    return k;
+}
+// 太陽の前の雲の濃さ 0 (晴れ) .. 1 (厚い雲: 太陽は見えない)。2 つの層を重ねたもの (空の絵で太陽の所に描く雲と同じ)。
+float SunVeil(SkyInput i) {
+    CloudAmounts k = CloudsToward(i, i.sun);
+    float2 p;
+    float n;
+    float clear = 1 - CloudDensity(i, i.sun, k.upper, 0.8, 0, p, n);
+    if (k.rainWeight > 0) clear *= 1 - k.rainWeight * CloudDensity(i, i.sun, k.rainCover, 0.8 * SKY_RAIN_LAYER / SKY_CLOUD_LAYER, 37.1, p, n);
+    return 1 - clear;
 }
 float3 Sky(SkyInput i) {
     float3 d = i.dir;
@@ -217,26 +260,37 @@ float3 Sky(SkyInput i) {
     float disk = smoothstep(0.99985, 0.99992, toMoon);
     c += (disk * float3(0.9, 0.92, 1.0) * (0.55 + 0.45 * SkyNoise(d * 900)) + float3(0.5, 0.6, 0.8) * pow(saturate(toMoon), 300) * 0.12) * moonLight * clear *
          smoothstep(-0.02, 0.02, d.y);
-    // 太陽: その円盤とまわりの光。
-    float sunDisk = smoothstep(0.99990, 0.99996, toSun);
-    c += sunLight * (sunDisk * 40 + pow(saturate(toSun), 600) * 1.5 + pow(saturate(toSun), 12) * 0.1) * (1 - cover * 0.85) * smoothstep(-0.02, 0.02, d.y);
+    // 太陽: その円盤とまわりの光。雲が太陽の前にあると (veil > 0)、円盤の縁は見えず、ぼけた明るい所になる
+    // (雲を描いた後に足す)。雲が厚いほど広く暗く、厚い雲 (veil 1) では見えない。晴れ (veil 0) は円盤のまま。
+    // veil は太陽の向きの雲 (まわり 21 度ほどのピクセルだけが計算する: ぼけはその外へは届かない)。
+    float veil = toSun > 0.93 ? SunVeil(i) : 0;
+    float blur = smoothstep(0.0, 0.08, veil);  // 0: 円盤、1: ぼけた光だけ (薄い雲でも縁は見えない)
+    float sunDim = (1 - cover * 0.85) * smoothstep(-0.02, 0.02, d.y);
+    float sunDisk = smoothstep(0.99990, 0.99996, toSun) * (1 - blur);
+    c += sunLight * (sunDisk * 40 + pow(saturate(toSun), 600) * 1.5 + pow(saturate(toSun), 12) * 0.1) * sunDim;
     // 雲: 雲の量はこの向きのもの (雲の地図があれば場所ごと)。暗さ・太陽の弱まり・星はシーン全体のもの。
     // 雨雲のまわりの雲 (地図の近さ): 雲は増え (天候が地図の雲の量に入れる)、近いほど少し暗い。
-    const float4 scene = float4(cover, skyParam[7].x, 0, 1);  // (シーン全体の雲の量, 降る量, 近さ, 雨雲の濃さ)
-    float4 upper = CloudsHere(d, i.eye, SKY_CLOUD_LAYER, scene);
-    float4 high = CloudLayer(i, d, upper.x, max(dark, 0.45 * upper.z), 0.8, 0, sunLight, zenith, horizon, flash);
+    CloudAmounts amounts = CloudsToward(i, d);
+    float4 high = CloudLayer(i, d, amounts.upper, max(dark, 0.45 * amounts.rainNear), 0.8, 0, sunLight, zenith, horizon, flash);
     c = lerp(c, high.rgb, high.a);
-    // 雨雲: 雨 (雪) の降る所の上の低い層 (SKY_RAIN_LAYER m 上)。今までの天候の雲と同じ描き方の、切れ目の
-    // ほとんど無い厚い層。小雨でも暗い灰色で、降る量が多いほどさらに黒ずむ。雪の雲は少し淡い。
-    // 描いた雨雲を外へ広げた所 (濃さ < 1) は、外ほど雲の量を減らし (切れ目が出る)、透けさせる。
-    float4 rainHere = CloudsHere(d, i.eye, SKY_RAIN_LAYER, scene);
-    float rain = saturate(rainHere.y), thick = saturate(rainHere.w);
-    if (rain > 0.001 && thick > 0.001) {
-        float rainCover = lerp(0.55, 0.85 + 0.3 * rain, thick);
+    // 雨雲: 小雨でも暗い灰色で、降る量が多いほどさらに黒ずむ。雪の雲は少し淡い。
+    if (amounts.rainWeight > 0) {
+        float rain = amounts.rain;
         float rainDark = 0.95 * (1 - 0.35 * skyParam[7].y);
-        float4 low = CloudLayer(i, d, rainCover, max(dark, rainDark), 0.8 * SKY_RAIN_LAYER / SKY_CLOUD_LAYER, 37.1, sunLight, zenith, horizon, flash);
+        float4 low = CloudLayer(i, d, amounts.rainCover, max(dark, rainDark), 0.8 * SKY_RAIN_LAYER / SKY_CLOUD_LAYER, 37.1, sunLight, zenith, horizon, flash);
         low.rgb *= 1 - 0.5 * smoothstep(0.2, 1.0, rain) * (1 - 0.5 * skyParam[7].y);  // (大雨ほど黒い)
-        c = lerp(c, low.rgb, low.a * smoothstep(0.0, 0.04, rain) * thick);
+        c = lerp(c, low.rgb, low.a * amounts.rainWeight);
+    }
+    // 雲を通った太陽: 円盤 (半径 SUN_R ラジアン) を、雲が厚いほど広くぼかした丸い光 (中心から外へなめらかに
+    // 暗くなる: 縁が無い)。広がるほど、また雲が厚いほど中心は暗い (広げた分の光を全部は残さない: 白い大きな円盤に
+    // 見えないように)。
+    if (blur > 0) {
+        const float SUN_R = 0.0115;
+        float spread = lerp(0.02, 0.13, smoothstep(0.0, 0.7, veil));
+        float size2 = SUN_R * SUN_R + spread * spread;
+        float angle2 = 2 * max(1 - toSun, 0);  // 太陽からの角度の 2 乗 (小さい角度)
+        float peak = 40 * pow(SUN_R * SUN_R / size2, 0.75) * pow(saturate(1 - veil), 1.5);
+        c += sunLight * blur * peak * exp(-angle2 / size2) * sunDim;
     }
     c += flash * float3(0.25, 0.27, 0.32) * up;  // 光ると空全体が少し明るくなる
     // もや: 全体が地平線の色へ寄る。低いほど強い (雨と雪)。
