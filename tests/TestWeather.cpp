@@ -153,6 +153,11 @@ RM_TEST(Weather_SkyLook) {
     calm.fogAmount = 0;
     CHECK(FogOf(NowOf(calm)) > 0.f && FogOf(NowOf(downpour)) > FogOf(NowOf(calm)));  // (自分の霧と、霧の量 も)
     CHECK(FogOf(NowOf(Of(WeatherPreset::Storm))) > FogOf(NowOf(downpour)));
+    // どしゃぶり (テンプレート) は 20 m 先がよく見え、300 m 先はほとんどかすむ (前は 30 m 先で灰色の切り抜き - 2026-12-09)。
+    CHECK(std::exp(-FogOf(NowOf(downpour)) * 20.f) > 0.75f && std::exp(-FogOf(NowOf(downpour)) * 300.f) < 0.1f);
+    // 嵐・吹雪 (テンプレート) も 10 m 先は半分より見える。
+    CHECK(std::exp(-FogOf(NowOf(Of(WeatherPreset::Storm))) * 10.f) > 0.6f && std::exp(-FogOf(NowOf(Of(WeatherPreset::Blizzard))) * 10.f) > 0.4f);
+    CHECK(std::exp(-FogOf(NowOf(calm)) * 40.f) > 0.6f);  // (降る量 80 の雨だけ)
     // 色: 薄い。雨では暗く、雪では白い。
     const Color light{1, 1, 1, 1};
     const Color fair = FogColorOf(NowOf(misty), light), rainy = FogColorOf(NowOf(downpour), light), snowy = FogColorOf(NowOf(Of(WeatherPreset::Snow)), light);

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.124",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: どしゃぶりで 30 m 先の木や丘が灰色の平らな切り抜きになっていたのを直しました (雨と雪の分の霧を薄くし、テンプレートの霧の量を どしゃぶり 25 → 5・嵐 40 → 15・大雪 25 → 8・吹雪 50 → 25 に。テンプレートを選び直すと変わります)",
+          "en": "Weather: fixed trees and hills 30 m away turning into flat grey cut-outs in a downpour (less fog from rain and snow, and the templates' fog goes Downpour 25 → 5, Storm 40 → 15, Heavy snow 25 → 8, Blizzard 50 → 25; pick the template again to apply)"
+        }
+      ]
+    },
+    {
       "version": "0.0.123",
       "date": "2026-12-09",
       "items": [

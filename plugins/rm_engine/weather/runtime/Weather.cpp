@@ -42,6 +42,8 @@ void ApplyPreset(Weather& w, WeatherPreset preset) {
     };
     // (雲の量, 降水量, 雪にする, 霧の量, 雷, 風の強さ)
     static constexpr Look kLooks[kWeatherPresets] = {
+        // (霧の量は降る雨と雪の霧 (FogOf) に足される。2026-12-09 に どしゃぶり 25 → 5・嵐 40 → 15・大雪 25 → 8・吹雪 50 → 25:
+        //  前は 20 〜 30 m 先の木や丘が灰色の平らな切り抜きになった - 画面で確かめた)
         {0, 0, false, 0, false, 1},       // 快晴
         {20, 0, false, 0, false, 2},      // 晴れ
         {75, 0, false, 0, false, 3},      // くもり
@@ -49,12 +51,12 @@ void ApplyPreset(Weather& w, WeatherPreset preset) {
         {65, 6, false, 0, false, 2},      // ぽつぽつ雨
         {80, 22, false, 5, false, 2},     // 小雨
         {90, 50, false, 10, false, 4},    // 雨
-        {100, 80, false, 25, false, 7},   // どしゃぶり
-        {100, 100, false, 40, true, 22},  // 嵐
+        {100, 80, false, 5, false, 7},    // どしゃぶり
+        {100, 100, false, 15, true, 22},  // 嵐
         {70, 20, true, 5, false, 1},      // 小雪
         {85, 50, true, 10, false, 2},     // 雪
-        {100, 80, true, 25, false, 4},    // 大雪
-        {100, 100, true, 50, false, 18},  // 吹雪
+        {100, 80, true, 8, false, 4},     // 大雪
+        {100, 100, true, 25, false, 18},  // 吹雪
     };
     const int k = static_cast<int>(preset);
     if (k < 0 || k >= kWeatherPresets) return;
@@ -169,10 +171,12 @@ float SnowNow(const WeatherNow& w) { return std::isfinite(w.snow) ? std::clamp(w
 
 float FogOf(const WeatherNow& w) {
     // 霧の量: 100 で 1 m につき 0.5 (5 m 先で 12 分の 1 になる)、50 で 0.125 (20 m 先で
-    // 12 分の 1 になる)。55 あたりからのどしゃぶりと吹雪は、これに足される。
+    // 12 分の 1 になる)。55 あたりからのどしゃぶりと吹雪は、これに足される: 降る量 100 の雨だけで 120 m ほど先、
+    // 雪だけで 60 m ほど先が 12 分の 1 (降る量 80 の雨だけなら 80 m ほど先が半分かすむ)。
+    // (2026-12-09: 前は雨 0.2・雪 0.15 で、どしゃぶりの 30 m 先が灰色の切り抜きになった - 画面で確かめた)
     const float fog = std::isfinite(w.fog) ? std::clamp(w.fog, 0.f, 1.f) : 0.f;
     const float rain = Smooth(0.55f, 1.f, RainNow(w)), snow = Smooth(0.5f, 1.f, SnowNow(w));
-    return 0.5f * fog * fog + 0.2f * rain * std::sqrt(rain) + 0.15f * snow * std::sqrt(snow);
+    return 0.5f * fog * fog + 0.02f * rain * std::sqrt(rain) + 0.04f * snow * std::sqrt(snow);
 }
 
 Color FogColorOf(const WeatherNow& w, Color light) {
