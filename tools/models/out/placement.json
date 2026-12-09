@@ -1,0 +1,28 @@
+{
+  "note": "Y up, +Z forward, meters. Put every model under one parent at these local positions.",
+  "bike_body": [
+    0,
+    0,
+    0
+  ],
+  "robot_ride": [
+    0,
+    0,
+    0
+  ],
+  "wheel_front": [
+    0.0,
+    0.345,
+    0.74
+  ],
+  "wheel_rear": [
+    0.0,
+    0.345,
+    -0.7
+  ],
+  "antenna": [
+    0.13,
+    1.17,
+    -0.88
+  ]
+}
