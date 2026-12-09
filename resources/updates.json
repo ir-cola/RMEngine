@@ -3,6 +3,32 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.121",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 遠くの雨の幕が、縦の明るい線や帯に見えないようにしました。弱い雨はほとんど見えず、強い雨は雲の下の暗い灰色に。雪の降る所では、遠くから白いもやがゆっくり降るように見えます (前は大雨の筋でした)",
+          "en": "Weather: distant rain curtains no longer show as bright vertical lines or bands. Light rain is barely visible and heavy rain is the dark grey under a cloud. Where it snows, it now looks like a soft white haze from afar (it used to look like heavy rain)"
+        },
+        {
+          "ja": "天候: 薄い雲の向こうの太陽は、輪郭の無い明るいにじみになりました。厚い雲では見えません",
+          "en": "Weather: the sun behind thin clouds is now a soft glow with no outline. Behind thick clouds it is hidden"
+        },
+        {
+          "ja": "地形: 草を、根元が暗く先の細い曲がった葉の株で描くようにしました (近くは細かく、遠くは簡単に)。草木の種類に「草の作り方」「葉の色」「葉の数」。下から見ても暗くなりません",
+          "en": "Terrain: grass is now drawn as tufts of curved, tapered blades, darker at the root (detailed up close, simple far away). Foliage types have 'How grass is made', 'Blade colour' and 'Blade count'. Grass no longer goes dark when seen from below"
+        },
+        {
+          "ja": "天候: 濡れた点と雪のまだらが、動く物・回る物・アニメーションするキャラクターに付いて動くようにしました (前は物の上を滑った)。坂や屋根も平らな地面と同じだけ濡れ、白くなります",
+          "en": "Weather: wet spots and snow patches now stay on moving, rotating and animated objects (they used to slide across them). Slopes and roofs now get as wet and snowy as flat ground"
+        },
+        {
+          "ja": "気候とナビのタブの地図に影が出ないようにしました。ナビの「行き先の近くにナビメッシュがありません」は、毎秒ではなく 1 回だけ出ます",
+          "en": "The maps in the Climate and Navigation tabs no longer show shadows. The navigation warning about no navmesh near the destination now appears once instead of every second"
+        }
+      ]
+    },
+    {
       "version": "0.0.120",
       "date": "2026-12-09",
       "items": [
