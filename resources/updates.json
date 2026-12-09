@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.123",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 気候の地図に描いた雨雲の下の、遠くの雨の幕が薄すぎてほとんど見えなかったのを直しました (筆で描いた幅の雨雲でも、下に灰色の雨の幕が見えます。雪の所は白いもや)",
+          "en": "Weather: fixed the distant rain curtains under rain clouds painted on the climate map being too faint to see (a grey curtain now shows under brush-width rain clouds; snowy areas show a white haze)"
+        }
+      ]
+    },
+    {
       "version": "0.0.122",
       "date": "2026-12-09",
       "items": [

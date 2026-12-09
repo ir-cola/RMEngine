@@ -27,10 +27,12 @@ inline constexpr float kSnowShaftFall = 4.f;        // (雪: ゆっくり落ち�
 // 足すと、どこでも同じ濃さになる (s(p) + s(1 - p) = 1)。前の 1.4 倍・端だけ薄くする形は、板の重なる所が 2 割ほど濃くなり、
 // 等間隔の縦の帯に見えた。
 inline constexpr float kShaftWidthCells = 2.f;
-// 板 1 枚のアルファ (降る量 1、マスの 1 列ぶん): 大雨の 240 m (10 マス) 奥まで続く所が半分ほど灰色、1 km で 9 割ほど。
+// 板 1 枚のアルファ (降る量 1、マスの 1 列ぶん)。筆で描いた幅 60 m (2、3 マス) ほどの雨雲が、雨 (60 %) で 2 割ほど・大雨で 4 割ほど
+// 灰色に見え、小雨 (20 %) は 5 % ほど (遠くから雨と分かるが、縦の線にならない)。大雨の 240 m 奥まで続く所は 9 割ほど。
 // 雪は同じ量でも薄い (白いもや)。(横の濃さの形の 1 列の和は 1)
-inline constexpr float kRainShaftAlpha = 0.07f;
-inline constexpr float kSnowShaftAlpha = 0.045f;
+// (2026-12-09: 0.07 だと、描いた幅の雨雲の下の幕がほとんど見えなかった - 画面で確かめた。前の 1 枚 0.2 ほどの濃さに戻す)
+inline constexpr float kRainShaftAlpha = 0.2f;
+inline constexpr float kSnowShaftAlpha = 0.13f;
 
 // 雨の幕 1 枚: 地面の所 (x, z)、幅 (m)、降る量 (0 .. 1)、雪の割合 (0: 雨 .. 1: 雪)、板の数の上限で切る遠さの近くで
 // 薄れる分 (1: そのまま .. 0)、模様の種。
