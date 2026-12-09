@@ -1486,8 +1486,8 @@ private:
         f.view = space3d::LookAt(eye, {eye.x, eye.y - 1.f, eye.z}, {0, 0, 1});
         f.projection = space3d::Orthographic(-halfW, halfW, -halfH, halfH, 0.5f, eyeY - bottom + 10.f);
         f.clear = theme::SceneBackground();
-        f.shadows = true;
-        f.shadowColor = theme::SceneShadow();
+        // 影は描かない (地図の上の黒いしみになり、地図を動かすと影も動いた - 2026-12-09。気候とナビのタブ)。
+        f.shadows = false;
         overhead_ = true;
         Show(c, r, host, main_, f);
         overhead_ = false;
