@@ -37,9 +37,12 @@ struct WeatherPlace {
 // 行が z (z の小さい行から)。マスの真ん中のまわり 1 マス四方の、雲を塗った割合 (shares: 0 .. 1)・塗った所の
 // 雲の量 (amounts: 0 .. 1)・その場所だけ降る量 (rains: 0 .. 1: 雨雲)。最初のマスの真ん中が (firstX, firstZ)。
 // 空のまま: 地図が無い (空の雲はどこも同じ)。
+// snows: 降るマスの、降るもののうち雪の割合 (0: 雨 .. 1: 雪。間はみぞれ。並びは rains と同じ。降らないマスは 0)。
+// 答える者の cloudSnows が書く (遠くの幕を雪にする)。空: みな雨。
 struct PlaceClouds {
     float firstX = 0, firstZ = 0;
     std::vector<float> shares, amounts, rains;
+    std::vector<float> snows;
 };
 
 struct WeatherPlaceInfo {
@@ -57,6 +60,11 @@ struct WeatherPlaceInfo {
     // null: grid でカメラの高さ (PlaceCellsFor)。
     void (*cells)(Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets,
                   Vec3 eye, float cell) = nullptr;
+    // 雲の地図 `map` (clouds が書いたもの。カメラ `eye` のまわり) の、降るマスの雪の割合を map.snows に (降る雨粒と雪と
+    // 同じ決め方)。答える者は、マスの気温を地面の高さで聞いてよい (cells と同じ)。遠くの雨の幕 (RainShafts) が使う
+    // (描くたび)。null: snows は空のまま (遠くの幕はみな雨)。
+    void (*cloudSnows)(PlaceClouds& map, const game_production::Scene& scene, const RuntimeRegistry* registry,
+                       const game_production::AssetAccess* assets, Vec3 eye) = nullptr;
 };
 
 // 降水量の倍率の一番大きいもの (答える者はこれまでにする): 粒はこの倍率のぶん (と、その場所だけ降る量の
