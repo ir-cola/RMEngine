@@ -181,6 +181,15 @@ float4 WetPlace(float4 place, float2 xz, int block) {
     float4 c = lerp(surfaceMap.Load(int3(i + int2(0, 1), 0)), surfaceMap.Load(int3(i + int2(1, 1), 0)), f.x);
     return lerp(a, c, f.y);
 }
+// 積雪の地図を読む場所: (x, z) をなめらかなノイズで 1 マス半ほどまでずらす。地図はマスの真ん中の間を線形に補間するので、
+// そのまま読むと積もった雪の縁がマス目に沿ったまっすぐな線 (四角) になった (2026-12-09 - 画面で確かめた)。
+// ずらすと縁が曲がりくねる (同じ場所はいつも同じだけずれる: 面の白と雪の層 (CornerAt) が同じ所)。`cell`: 1 マス (m)。
+float2 SnowPlaceWarp(float2 xz, float cell) {
+    float2 q = xz / max(cell * 1.5, 0.5);
+    float2 a = float2(WetNoise(q + 3.1), WetNoise(q + float2(11.7, 5.9))) - 0.5;
+    float2 b = float2(WetNoise(q * 2.7 + 5.3), WetNoise(q * 2.7 + float2(19.9, 2.3))) - 0.5;
+    return xz + (a * 1.8 + b * 0.7) * cell;
+}
 // 向き `k` (0 .. 3) の値。
 float WetPick(float4 v, int k) { return dot(v, float4(k == 0, k == 1, k == 2, k == 3)); }
 
@@ -365,7 +374,7 @@ float SnowAt(float3 wpos, float3 n, float2 s, float footprint) {
     float3 p = wpos + n * 0.12;
     float4 place = surfaceData[9];
     bool placed = place.w > 1.5;
-    float4 snowHere = placed ? WetPlace(place, wpos.xz, 2) : 0;
+    float4 snowHere = placed ? WetPlace(place, SnowPlaceWarp(wpos.xz, place.z), 2) : 0;
     float depth = 0, most = 0;
     [loop] for (int k = 0; k < count; ++k) {
         float snow = placed ? WetPick(snowHere, k) : surfaceData[5 + k].x;
@@ -453,7 +462,7 @@ SnowCorner CornerAt(float2 xz, float fade) {
     if (c.none) return c;
     float3 above = float3(xz.x, c.ground + 0.05, xz.y);
     bool placed = layerPlace.w > 1.5;
-    float4 snowHere = placed ? WetPlace(layerPlace, xz, 2) : 0;
+    float4 snowHere = placed ? WetPlace(layerPlace, SnowPlaceWarp(xz, layerPlace.z), 2) : 0;
     [unroll] for (int j = 0; j < 4; ++j) {
         float snow = placed ? WetPick(snowHere, j) : layerSnow[j].x;
         if (snow > 0) c.depth += snow * OpenFor((int)layerSnow[j].y, above);

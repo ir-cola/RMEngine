@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.125",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 寒い所に積もった雪の縁が、地図のマス目に沿った四角になっていたのを直しました (縁が曲がりくねります)",
+          "en": "Weather: fixed the edges of settled snow in cold areas following the map grid as squares (the edges now meander)"
+        },
+        {
+          "ja": "天候: 描いた雨雲の所を外から見ると、雨でも奥まで幕が重なってどしゃぶりのように見えていたのを直しました (手前の数マスの濃さで止まり、雨は薄い灰色・大雨ははっきりした灰色・小雨はほとんど見えません)",
+          "en": "Weather: fixed painted rain areas looking like a downpour from outside, with curtains stacking all the way back (only the nearest few cells count now: rain is a light grey haze, heavy rain a clear grey curtain, light rain nearly invisible)"
+        }
+      ]
+    },
+    {
       "version": "0.0.124",
       "date": "2026-12-09",
       "items": [

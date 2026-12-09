@@ -214,11 +214,27 @@ RM_TEST(Weather_RainShafts) {
         constexpr int big = 64;
         PlaceClouds wide;
         wide.firstX = -32 * cell, wide.firstZ = -32 * cell;
-        wide.rains.assign(big * big, 1.f);
+        wide.rains.assign(big * big, 0.03f);  // (小雨: 手前の降るマスで薄れない)
         std::vector<RainShaft> s;
         RainShaftsOf(wide, big, cell, {0, 2, 0}, s);
         CHECK(s.size() == kMostShafts);
         if (s.size() == kMostShafts) CHECK(s.front().fade < 0.05f && s.back().fade == 1.f);  // (遠い順: 先頭が一番遠い)
+    }
+    // 広い雨の所を外から見る: 奥の板は手前の降るマスの数で薄れ、消える (灰色の壁にならない)。小雨のマスはほとんど数えない。
+    {
+        PlaceClouds row = map;
+        row.rains.assign(n * n, 0.f);
+        for (int i = 1; i < n; ++i) row.rains[i] = 1.f;  // (24, 0) .. (168, 0)
+        std::vector<RainShaft> s;
+        RainShaftsOf(row, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 6);  // (168: 手前に 6 マス - 消える)
+        if (s.size() == 6) {
+            CHECK(s.back().x == 24.f && s.back().fade == 1.f && s[2].x == 96.f && s[2].fade == 1.f);  // (手前に 3 マスまで: そのまま)
+            CHECK(s[1].x == 120.f && s[1].fade < 0.9f && s[1].fade > 0.5f && s[0].x == 144.f && s[0].fade < 0.3f && s[0].fade < s[1].fade);
+        }
+        for (int i = 1; i < 5; ++i) row.rains[i] = 0.1f;  // (手前が小雨: 奥の大雨は見える)
+        RainShaftsOf(row, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 7 && !s.empty() && s.front().x == 168.f && s.front().fade == 1.f);
     }
     PlaceClouds distant = map;
     distant.firstX = kShaftReach + 100;
@@ -245,7 +261,7 @@ RM_TEST(Weather_RainShafts) {
     CHECK(Near(quads[2].position.x, 100 - 4 * 180 / kSnowShaftFall) && quads[0].snow == 1.f);
     CHECK(Near(quads[0].alpha, ShaftLookOf(0.5f, 1).alpha * 0.5f) && Near(quads[0].tone, ShaftLookOf(0.5f, 1).tone));
     CHECK(Compiles(kRainShaftHlsl, "ShaftVS", "vs_4_0") && Compiles(kRainShaftHlsl, "ShaftPS", "ps_4_0"));
-    // 見た目: 小雨は大雨よりずっと薄い (降る量の 1.5 乗)。強い雨ほど暗い。雪は同じ量で雨より薄く、明るい。みぞれは間。
+    // 見た目: 小雨は大雨よりずっと薄い (降る量の 2 乗)。強い雨ほど暗い。雪は同じ量で雨より薄く、明るい。みぞれは間。
     const ShaftLook light = ShaftLookOf(0.1f, 0), heavy = ShaftLookOf(1, 0), snowy = ShaftLookOf(1, 1), sleet = ShaftLookOf(1, 0.5f);
     CHECK(light.alpha < heavy.alpha * 0.05f && light.alpha > 0 && Near(heavy.alpha, kRainShaftAlpha));
     CHECK(heavy.tone < light.tone && heavy.tone < 1.f && snowy.tone > 1.f);

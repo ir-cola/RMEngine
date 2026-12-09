@@ -72,7 +72,7 @@ ShaftLook ShaftLookOf(float rain, float snow) {
     const float r = std::isfinite(rain) ? std::clamp(rain, 0.f, 1.f) : 0.f;
     const float s = std::isfinite(snow) ? std::clamp(snow, 0.f, 1.f) : 0.f;
     ShaftLook look;
-    look.alpha = r * std::sqrt(r) * (kRainShaftAlpha + (kSnowShaftAlpha - kRainShaftAlpha) * s);
+    look.alpha = r * r * (kRainShaftAlpha + (kSnowShaftAlpha - kRainShaftAlpha) * s);
     const float rainTone = 0.9f - 0.35f * r;  // (強い雨ほど暗い灰色)
     const float snowTone = 1.4f - 0.2f * r;   // (雪は白く明るい)
     look.tone = rainTone + (snowTone - rainTone) * s;
@@ -106,6 +106,23 @@ void RainShaftsOf(const PlaceClouds& map, int cells, float cell, Vec3 eye, std::
             if (d2 > reach2 || d2 < near2) continue;
             s.width = cell * kShaftWidthCells;
             s.rain = std::min(r, 1.f);
+            // 手前 (カメラの方) の降るマス: 1 マスずつ kShaftFrontSteps マスまで (粒の見える近くは数えない)。
+            const float d = std::sqrt(d2);
+            float front = 0;
+            for (int step = 1; step <= kShaftFrontSteps && front < kShaftFrontTo; ++step) {
+                const float t = static_cast<float>(step) * cell;
+                if (!(t < d - kShaftNear)) break;
+                const int fi = static_cast<int>(std::lround(static_cast<float>(i) - dx / d * static_cast<float>(step)));
+                const int fj = static_cast<int>(std::lround(static_cast<float>(j) - dz / d * static_cast<float>(step)));
+                if (fi < 0 || fj < 0 || fi >= cells || fj >= cells) break;
+                const float there = map.rains[static_cast<size_t>(fj) * static_cast<size_t>(cells) + static_cast<size_t>(fi)];
+                if (std::isfinite(there) && there >= kLeastRainForShaft) front += std::clamp(there / s.rain, 0.f, 1.f) * std::clamp(there / kShaftFrontRain, 0.f, 1.f);
+            }
+            if (front >= kShaftFrontTo) continue;
+            if (front > kShaftFrontFrom) {
+                const float u = (front - kShaftFrontFrom) / (kShaftFrontTo - kShaftFrontFrom);
+                s.fade = 1.f - u * u * (3.f - 2.f * u);
+            }
             s.snow = snows && std::isfinite(map.snows[k]) ? std::clamp(map.snows[k], 0.f, 1.f) : 0.f;
             // マスの真ん中は、答える者によって番号ちょうどか番号 + 0.5 (CloudMapFor): どちらでもそのマスの番号に。
             const auto index = [cell](float at, float drift) {
@@ -126,7 +143,7 @@ void RainShaftsOf(const PlaceClouds& map, int cells, float cell, Vec3 eye, std::
             const float d = std::sqrt(s.d2);
             if (d <= from || !(last > from)) continue;
             const float t = std::clamp((d - from) / (last - from), 0.f, 1.f);
-            s.shaft.fade = 1.f - t * t * (3.f - 2.f * t);
+            s.shaft.fade *= 1.f - t * t * (3.f - 2.f * t);
         }
     }
     // 遠い順 (後ろから描く)。
