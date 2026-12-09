@@ -190,6 +190,31 @@ RM_TEST(Weather_RainShafts) {
     std::vector<RainShaft> again;
     RainShaftsOf(moved, n, cell, {0, 2, 0}, again);
     CHECK(again.size() == 1 && shafts.size() == 2 && again[0].seed == shafts[1].seed);
+    // 雪の割合 (地図の snows: 並びは rains と同じ)。空・数が合わない: 雨。
+    CHECK(shafts.size() == 2 && shafts[0].snow == 0.f && shafts[1].snow == 0.f && shafts[0].fade == 1.f);
+    {
+        PlaceClouds snowy = map;
+        snowy.snows.assign(n * n, 0.f);
+        snowy.snows[6 * n + 1] = 1.f;   // (24, 144): 雪
+        snowy.snows[2 * n + 5] = 0.4f;  // (120, 48): みぞれ
+        std::vector<RainShaft> s;
+        RainShaftsOf(snowy, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 2 && s[0].snow == 1.f && Near(s[1].snow, 0.4f));
+        snowy.snows.pop_back();
+        RainShaftsOf(snowy, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 2 && s[0].snow == 0.f && s[1].snow == 0.f);
+    }
+    // 板の数の上限で切ると、切った遠さの近くは薄れる (近い所はそのまま)。
+    {
+        constexpr int big = 64;
+        PlaceClouds wide;
+        wide.firstX = -32 * cell, wide.firstZ = -32 * cell;
+        wide.rains.assign(big * big, 1.f);
+        std::vector<RainShaft> s;
+        RainShaftsOf(wide, big, cell, {0, 2, 0}, s);
+        CHECK(s.size() == kMostShafts);
+        if (s.size() == kMostShafts) CHECK(s.front().fade < 0.05f && s.back().fade == 1.f);  // (遠い順: 先頭が一番遠い)
+    }
     PlaceClouds distant = map;
     distant.firstX = kShaftReach + 100;
     RainShaftsOf(distant, n, cell, {0, 2, 0}, again);
@@ -203,10 +228,38 @@ RM_TEST(Weather_RainShafts) {
     ShaftQuads(std::span<const RainShaft>(&one, 1), {0, 2, 0}, -10, 170, {0, 0}, quads);
     CHECK(quads.size() == 6);
     CHECK(Near(quads[0].position, {100, -10, 10}) && Near(quads[1].position, {100, -10, -10}) && Near(quads[2].position, {100, 170, -10}));
-    CHECK(quads[2].v == 1.f && quads[0].v == 0.f && Near(quads[0].away, 100) && quads[0].rain == 0.5f);
+    CHECK(quads[2].v == 1.f && quads[0].v == 0.f && Near(quads[0].away, 100) && Near(quads[0].alpha, ShaftLookOf(0.5f, 0).alpha));
+    CHECK(quads[0].snow == 0.f && Near(quads[0].tone, ShaftLookOf(0.5f, 0).tone));
     ShaftQuads(std::span<const RainShaft>(&one, 1), {0, 2, 0}, -10, 170, {9, 0}, quads);
     CHECK(Near(quads[2].position.x, 100 - 180) && Near(quads[1].position.x, 100));  // (風 9 m/s、高さ 180 m: 180 m 風上へ)
+    // 雪の幕: ゆっくり落ちるので風下へ大きく流れる。薄く、明るい。上限で切った所の近くは薄れる (fade)。
+    RainShaft flake = one;
+    flake.snow = 1;
+    flake.fade = 0.5f;
+    ShaftQuads(std::span<const RainShaft>(&flake, 1), {0, 2, 0}, -10, 170, {4, 0}, quads);
+    CHECK(Near(quads[2].position.x, 100 - 4 * 180 / kSnowShaftFall) && quads[0].snow == 1.f);
+    CHECK(Near(quads[0].alpha, ShaftLookOf(0.5f, 1).alpha * 0.5f) && Near(quads[0].tone, ShaftLookOf(0.5f, 1).tone));
     CHECK(Compiles(kRainShaftHlsl, "ShaftVS", "vs_4_0") && Compiles(kRainShaftHlsl, "ShaftPS", "ps_4_0"));
+    // 見た目: 小雨は大雨よりずっと薄い (降る量の 1.5 乗)。強い雨ほど暗い。雪は同じ量で雨より薄く、明るい。みぞれは間。
+    const ShaftLook light = ShaftLookOf(0.1f, 0), heavy = ShaftLookOf(1, 0), snowy = ShaftLookOf(1, 1), sleet = ShaftLookOf(1, 0.5f);
+    CHECK(light.alpha < heavy.alpha * 0.05f && light.alpha > 0 && Near(heavy.alpha, kRainShaftAlpha));
+    CHECK(heavy.tone < light.tone && heavy.tone < 1.f && snowy.tone > 1.f);
+    CHECK(snowy.alpha < heavy.alpha && sleet.alpha < heavy.alpha && sleet.alpha > snowy.alpha && sleet.tone > heavy.tone && sleet.tone < snowy.tone);
+    CHECK(ShaftLookOf(0, 1).alpha == 0.f && ShaftLookOf(NAN, NAN).alpha == 0.f && ShaftLookOf(5, 0).alpha == heavy.alpha && ShaftLookOf(1, NAN).tone == heavy.tone);
+    // 隣のマスの板 (幅 2 マス、横の濃さ 1 - smoothstep(0, 1, |u|): シェーダーと同じ) を足すと、どこでも同じ濃さ
+    // (等間隔の縦の帯にならない)。
+    float least = 10, most = 0;
+    for (int k = 0; k <= 20; ++k) {
+        const float p = static_cast<float>(k) / 20.f;  // (マスの真ん中 0 .. 隣の真ん中 1)
+        float sum = 0;
+        for (int m = -2; m <= 2; ++m) {
+            const float u = (p - static_cast<float>(m)) / (kShaftWidthCells * 0.5f);
+            const float t = std::min(std::fabs(u), 1.f);
+            sum += 1 - t * t * (3 - 2 * t);
+        }
+        least = std::min(least, sum), most = std::max(most, sum);
+    }
+    CHECK(most - least < 0.01f && Near(least, 1.f, 0.01f));
 }
 
 RM_TEST(Weather_LightningBolt) {

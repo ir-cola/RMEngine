@@ -47,7 +47,42 @@ void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds&
 void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye,
            float cell);
 
-const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells};
+// 天候の口: 雲の地図の降るマスの雪の割合 (遠くの雨の幕)。地面の高さに答える者がいれば、降るマスの真ん中の地面の高さで
+// 気温を聞く (Cells と同じ。地面の無いマスは一番近い地面のあるマスの高さ: CellHeights)。いない: カメラの高さ (Grid と同じ)。
+// 地面は降るマスだけ聞く (地図は 128 x 128 マス: 全部は聞かない)。
+void CloudSnows(weather::PlaceClouds& map, const game_production::Scene& scene, const RuntimeRegistry* registry,
+                const game_production::AssetAccess* assets, Vec3 eye) {
+    constexpr int n = weather::kCloudMapCells;
+    constexpr float cell = weather::kCloudMapCell;
+    const climate::ClimateField field(scene);
+    const size_t count = size_t{n} * n;
+    if (map.rains.size() != count || !game_x_3d::HasGround(registry)) {
+        CloudSnowsFor(map, n, cell, field, {}, eye.y);
+        return;
+    }
+    std::vector<Vec2> xz;
+    std::vector<size_t> which;
+    for (size_t k = 0; k < count; ++k) {
+        if (!(map.rains[k] > 0)) continue;
+        xz.push_back({map.firstX + static_cast<float>(k % n) * cell, map.firstZ + static_cast<float>(k / n) * cell});
+        which.push_back(k);
+    }
+    if (xz.empty()) {
+        CloudSnowsFor(map, n, cell, field, {}, eye.y);
+        return;
+    }
+    std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
+    game_x_3d::GroundAt(registry, scene, assets, xz, ground);
+    std::vector<std::optional<float>> heights(count);
+    for (size_t i = 0; i < which.size(); ++i) {
+        if (ground[i]) heights[which[i]] = ground[i]->height;
+    }
+    const float base = std::isfinite(field.Settings().baseHeight) ? field.Settings().baseHeight : 0.f;
+    const std::vector<float> y = CellHeights(heights, n, base);
+    CloudSnowsFor(map, n, cell, field, y, eye.y);
+}
+
+const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells, &CloudSnows};
 
 // 濡れと積雪の地図のマス (Weather::placeCells。1 マス `cell` m)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) が
 // いれば、マスの真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。地面の無いマスは一番近い地面のあるマスの
@@ -180,6 +215,7 @@ void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, 
     out.shares.clear();
     out.amounts.clear();
     out.rains.clear();
+    out.snows.clear();  // (雪の割合は cloudSnows が書く)
     if (!(field.HasClouds() || field.HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) return;
     constexpr int n = weather::kCloudMapCells;
     constexpr float cell = weather::kCloudMapCell;
@@ -201,6 +237,21 @@ void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, 
             out.amounts[k] = std::clamp(amount / 100.f, 0.f, 1.f);
             out.rains[k] = std::clamp(rainShare * rain / 100.f, 0.f, 1.f);
         }
+    }
+}
+
+void CloudSnowsFor(weather::PlaceClouds& map, int n, float cell, const climate::ClimateField& field, std::span<const float> heights, float y) {
+    map.snows.clear();
+    if (n <= 0 || map.rains.size() != static_cast<size_t>(n) * static_cast<size_t>(n)) return;
+    const bool byGround = heights.size() == map.rains.size();
+    const float fallback = std::isfinite(y) ? y : 0.f;
+    map.snows.assign(map.rains.size(), 0.f);
+    for (size_t k = 0; k < map.rains.size(); ++k) {
+        if (!(map.rains[k] > 0)) continue;
+        const float h = byGround && std::isfinite(heights[k]) ? heights[k] : fallback;
+        const Vec3 at{map.firstX + static_cast<float>(k % static_cast<size_t>(n)) * cell, h,
+                      map.firstZ + static_cast<float>(k / static_cast<size_t>(n)) * cell};
+        map.snows[k] = SnowShareOf(field.At(at).temperature);
     }
 }
 

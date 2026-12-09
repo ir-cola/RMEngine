@@ -10,6 +10,7 @@
 //   - 気候の地図に塗った雲: Play の間、カメラのいる所の雲 (Weather::placeClouds / placeCloudShare)
 //   - 空に描く雲の地図 (天候の口の clouds: 空を描くたび、エディターでも): 塗った雲と、描いた雨雲の降る量。
 //     天候は降る所の上に、降る量に比例した雨雲を描く (雨雲の無い所には降らない)
+//   - その地図の降るマスの雪の割合 (天候の口の cloudSnows: 遠くの雨の幕を雪にする。地面の高さの気温で: 山の上は雪)
 
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/climate/runtime/Climate.h"
@@ -49,6 +50,11 @@ void DriftedClouds(const climate::ClimateField& field, Vec2 xz, Vec2 drift, clim
 // 四方の、塗った雲の割合と量・その場所だけ降る量 (雨雲の割合 x 降る量)。風で運ばれた分 `drift` だけずらす。
 // 雲も雨雲も描いていない地図: 空にする。
 void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, Vec3 eye, Vec2 drift = {0, 0});
+// 雲の地図 `map` (一辺 `n` マス、1 マス `cell` m。CloudMapFor が書いたもの) の、降るマス (rains > 0) の雪の割合を map.snows に
+// (並びは rains と同じ。降らないマスは 0)。降る雨粒と雪と同じ決め方: マスの真ん中の気温の SnowShareOf (気温は風で運ばない)。
+// 気温を聞く高さは `heights` (n x n: マスの地面の高さ) のそのマスの値、`heights` の数が合わない (空) ときは `y`。
+// 地図の rains の数が n x n でない: snows は空。
+void CloudSnowsFor(weather::PlaceClouds& map, int n, float cell, const climate::ClimateField& field, std::span<const float> heights, float y);
 // 濡れと積雪の地図のマス (一辺 `n`、行が z) の気温を聞く高さ: 地面のあるマス (`ground`) はその地面の高さ。地面の無いマス
 // (地形の外・穴) は、上下左右にたどって一番近い地面のあるマスの高さ (同じ近さならたどった順の早いもの)。どのマスにも地面が
 // 無い: `none` (気候の「基準の高さ」)。カメラの高さは使わない (2026-12-07: 地形の外のマスがカメラの高さで、カメラを上げると

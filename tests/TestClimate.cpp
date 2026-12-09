@@ -686,3 +686,59 @@ RM_TEST(Climate_CloudWeather) {
     places[0].item->clouds(sc, {0, 0, 0}, cm);
     CHECK(ww.placeClouds == -1.f && cm.shares.empty() && cm.rains.empty());
 }
+
+// 天候 × 気候: 遠くの雨の幕の雪の割合 (雲の地図の snows: 天候の口の cloudSnows)。降る雨粒と雪と同じ決め方 (その場所の
+// 気温の SnowShareOf)。気温を聞く高さは地面の高さ (山の上は雪)、地面の無いとき (答える者がいない) はカメラの高さ。
+RM_TEST(Climate_CloudSnows) {
+    using namespace rm::weather_x_climate;
+    Scene sc = ClimateScene();
+    ClimateSettings& set = *sc.Setting<ClimateSettings>();
+    set.temperature = 5;  // (基準の高さ 0 m で 5 ℃、100 m で 1 ℃ 冷える: 450 m で 0.5 ℃・800 m で -3 ℃)
+    set.lapse = 1;
+    set.baseHeight = 0;
+    const ClimateField field(sc);
+    weather::PlaceClouds map;
+    map.firstX = 0, map.firstZ = 0;
+    map.rains = {0.5f, 0.5f, 0.f, 0.5f};
+    const std::vector<float> heights{0, 800, 800, 450};
+    CloudSnowsFor(map, 2, 24.f, field, heights, 0.f);
+    CHECK(map.snows.size() == 4);
+    if (map.snows.size() == 4) {
+        CHECK(map.snows[0] == 0.f && map.snows[1] == 1.f && map.snows[2] == 0.f && Near(map.snows[3], SnowShareOf(0.5f)));  // (降らないマスは 0)
+    }
+    // 高さが無い (数が合わない): `y` の高さ。
+    CloudSnowsFor(map, 2, 24.f, field, {}, 800.f);
+    CHECK(map.snows.size() == 4 && map.snows[0] == 1.f && map.snows[3] == 1.f && map.snows[2] == 0.f);
+    CloudSnowsFor(map, 2, 24.f, field, std::vector<float>{800, 800}, 0.f);
+    CHECK(map.snows.size() == 4 && map.snows[1] == 0.f);
+    // 地図の数が合わない: 空。
+    CloudSnowsFor(map, 3, 24.f, field, heights, 0.f);
+    CHECK(map.snows.empty());
+    // 寒いエリア (気候エリア: 降る雨粒と同じく、そこだけ雪)。
+    const int cold = sc.Create("雪の山");
+    Add<space3d::Transform>(sc, cold).position = {24, 0, 0};
+    ClimateZone& z = Add<ClimateZone>(sc, cold);
+    z.size = {20, 2000, 20};
+    z.border = 0;
+    z.temperature = -10;
+    CloudSnowsFor(map, 2, 24.f, ClimateField(sc), {}, 0.f);
+    CHECK(map.snows.size() == 4 && map.snows[0] == 0.f && map.snows[1] == 1.f && map.snows[3] == 0.f);
+    // 口: 雲の地図 (カメラのまわり) の降るマスに。地面に答える者がいない: カメラの高さ。雲の地図を書き直すと snows は空に戻る。
+    RuntimeRegistry reg;
+    RegisterRuntime(reg);
+    const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+    CHECK(places.size() == 1 && places[0].item->cloudSnows != nullptr);
+    if (places.size() == 1 && places[0].item->cloudSnows) {
+        constexpr size_t n = weather::kCloudMapCells;
+        weather::PlaceClouds big;
+        big.firstX = 1000, big.firstZ = 1000;
+        big.rains.assign(n * n, 0.f);
+        big.rains[5] = 0.8f;
+        places[0].item->cloudSnows(big, sc, nullptr, nullptr, {0, 800, 0});
+        CHECK(big.snows.size() == n * n && big.snows[5] == 1.f && big.snows[6] == 0.f);
+        places[0].item->cloudSnows(big, sc, nullptr, nullptr, {0, 0, 0});
+        CHECK(big.snows.size() == n * n && big.snows[5] == 0.f);
+        CloudMapFor(big, ClimateField(sc), {0, 0, 0});
+        CHECK(big.snows.empty());
+    }
+}
