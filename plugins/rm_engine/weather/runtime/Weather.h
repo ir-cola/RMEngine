@@ -235,7 +235,20 @@ float RainCloudThick(float distance, float reach);
 // ほかは描いた所から RainCloudReach の幅で薄くなる RainCloudThick (そこに雨雲が出る)、近さ = 雨雲のまわり (0 .. 1)。
 // 空の雨雲だけのもの: 降る雨・濡れ・積雪は読まない。
 // `here`: TargetOf のもの (Play の前のエディターで、カメラのいる所の降り方)。
-game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds = nullptr, const WeatherPlace* here = nullptr);
+// `spread`: `clouds` の CloudSpreadOf (作り置き。null か数が合わない: ここで作る - 128 x 128 マスを広げるので重い)。
+struct CloudSpread;
+game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const PlaceClouds* clouds = nullptr, const WeatherPlace* here = nullptr,
+                                   const CloudSpread* spread = nullptr);
+// 描いた雨雲の広がり (SkyWeatherOf の重い所): 雲の地図の雨雲 (rains) と、マスの気候の地図の上の場所 (firstX - driftX)
+// だけで決まる - 天候の値 (雲の量・降水量) には寄らない。だから同じ key の地図には作り置ける (雨雲を描いたとき、
+// 空を描くたびに作ると 1 回 5 ms ほどかかった - 2026-12-09)。
+//   any: 雨雲がある / spread: 雨雲を kRainCloudSpreadMost m 広げたもの / halo: 白い雲を kRainHaloSpread m 広げたもの /
+//   thick: 描いた所からの雨雲の濃さ (RainCloudThick。広げる幅の外: 0)
+struct CloudSpread {
+    bool any = false;
+    std::vector<float> spread, halo, thick;
+};
+void CloudSpreadOf(const PlaceClouds& clouds, CloudSpread& out);
 // シーン全体の空の雲の量 (0 .. 1: 雨や雪が降ると、頼んだ雲が少なくても増える。みぞれは雨と雪を足した量で)。
 float SkyCoverOf(const Weather& w);
 // 雷が光ることがある: 「雷」がオンで、雲が多い (SkyCoverOf が 0.5 より多い) とき。空の閃光と稲妻 (Lightning.h) はこのときだけ。
