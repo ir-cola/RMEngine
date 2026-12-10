@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.130",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "タイルマップ: Tiled (.tmx / .tmj) と LDtk (.ldtk) のマップを読めるようになりました。アセットのパネルでマップを右クリックして「タイルマップに変換」すると、タイルセットとタイルマップの Prefab ができます (層・回転と反転・当たり・プロパティ・動くタイル・オブジェクト・LDtk の IntGrid とレベル)",
+          "en": "Tilemap: Tiled (.tmx / .tmj) and LDtk (.ldtk) maps can now be read. Right-click a map in the Assets panel and choose \"Convert to tilemap\" to get a tileset and a tilemap prefab (layers, rotation and flips, collision, properties, animated tiles, objects, and LDtk IntGrid and levels)"
+        }
+      ]
+    },
+    {
       "version": "0.0.129",
       "date": "2026-12-10",
       "items": [

@@ -125,5 +125,6 @@
   "タイルセットがありません。アセットのパネルの「作成 ▸ タイルセット」で作って入れます": "No tileset. Make one with Create ▸ Tileset in the Assets panel and put it in",
   "{} 区画・{} マス": "{} chunks, {} cells",
   "タイルマップの見本 (2D)": "Tilemap sample (2D)",
-  "タイルの地面・すり抜け床・ばね・ベルトコンベアー・壊せるレンガ・中身の箱・動く水・背の高い木と、歩いて跳ぶ主人公 (← → で歩く・Space で跳ぶ・Fire で足元を掘る)。": "Tile ground, a one-way floor, a spring, a conveyor belt, breakable bricks, an item box, animated water and tall trees, with a hero who walks and jumps (Left / Right walk, Space jumps, Fire digs under your feet)."
+  "タイルの地面・すり抜け床・ばね・ベルトコンベアー・壊せるレンガ・中身の箱・動く水・背の高い木と、歩いて跳ぶ主人公 (← → で歩く・Space で跳ぶ・Fire で足元を掘る)。": "Tile ground, a one-way floor, a spring, a conveyor belt, breakable bricks, an item box, animated water and tall trees, with a hero who walks and jumps (Left / Right walk, Space jumps, Fire digs under your feet).",
+  "タイルマップに変換": "Convert to tilemap"
 }

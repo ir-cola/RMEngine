@@ -3798,6 +3798,24 @@ struct Hero2D {
 14. 新しいシーンで 追加 ▸ UI ▸ 会話の窓 → キャンバス「会話の窓」(無効) の中に枠・名前・文・顔・次への印・選択肢 1〜3 ができ、部品「会話の窓 (UI)」の欄がつながっている。スクリプトに `RM_PROPERTY(Edit) rm::DialogRef talk;` を書き、`rm::Dialog::Start(talk, self)` で始まる (`#include "RMDialog.h"`)。終わりは `OnEvent` の `e.Is("DialogEnd")`
 15. 書き出したゲーム (見本) でも 1〜2・9〜10 が同じに動く
 
+## 7-79. Tiled / LDtk のマップを読む (2026-12-10、版 0.0.130。画面では**未確認**。ビルド・テスト (`tests/TestTilemapImport.cpp`: XML・パス・当たりの形・Tiled の CSV / base64 (zlib・gzip)・外のタイルセット・ひし形・ずらした形・無限のマップ・LDtk の重なり・IntGrid・別ファイルのレベル・Prefab・見本のマップ) は通っている)
+
+見本: `docs/samples/maps` (`sample.tmx` + `sample.tsx` = Tiled、`sample.ldtk` = LDtk。絵 `tiles.png` はタイルマップの見本と同じ自作のもの)。設計: [TILEMAP.md](TILEMAP.md) 24 章。
+
+1. 2D のプロジェクト (テンプレート「タイルマップの見本 (2D)」など) を開き、`docs/samples/maps` のフォルダを丸ごと Assets の中へコピーする (エクスプローラーで)
+2. アセットのパネルで `sample.tmx` を右クリック → 「タイルマップに変換」がある (`.png` などほかのファイルには出ない)。押すと、同じフォルダに `sample.rmtileset` と `sample.rmprefab` ができ、コンソールに「タイルマップに変換しました … (グリッド 1 個・層 2 個・オブジェクト 2 個・絵の元 1 個)」
+3. `sample.rmprefab` をシーンへドラッグ → 地面 (草と土)・宙のレンガ・ばね・左向きのベルト (左右反転)・水が出る。階層は「sample ─ Ground・Objects ─ Start・Goal」
+   - Play で、草・土・レンガ・ベルトに物が当たる。ばねのタイルは下半分だけ当たる
+   - 水は 4 コマで揺れる (シーンビューの帯の「動かして見る」か Play)
+   - タブ「タイル」の「タイルセット」で、草の独自データ `kind` = grass、レンガの `breakable` (true。タグにも)・`hp` = 3
+   - Objects の Start と Goal は空のエンティティで、タグが Player / Goal。Start は 2 マス目の地面の上、Goal は右の方の宙
+4. `sample.ldtk` を右クリック → 「タイルマップに変換」→ `sample.rmtileset`・`sample.rmprefab`・`sample_intgrid.png` ができる
+   - Prefab を置くと、一番上「sample」の下にレベル 2 つ (Level_0 と、その右に少しあけて Level_1)
+   - 層は「Collisions」(自動タイルの結果: 草と土)・「Collisions (IntGrid)」(茶色と青の薄い四角が重なる)・「Decoration」(ばねと左右反転のベルト)・「Entities ─ Player」
+   - Play で、IntGrid の 0 以外 (地面・水) に当たる
+5. 変換し直し: `sample.tmx` をテキストで開いて CSV の数を 1 つ変えて保存 → もう一度「タイルマップに変換」→ ファイルは増えず (`sample 2.rmprefab` ができない)、置いた Prefab を階層の右クリック「Prefab「sample」を読み直す」で変わった所が出る
+6. 画像が無いマップ (`tiles.png` を消したフォルダ) を変換 → コンソールに「画像「tiles.png」がありません」の警告。タイルは置かれるが絵は出ない
+
 ## 8. リフレクションとインスペクター
 
 **開き方**

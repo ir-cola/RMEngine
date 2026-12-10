@@ -261,6 +261,12 @@ std::string AssetLibrary::AdoptFile(const std::string& path) {
     return guid;
 }
 
+std::string AssetLibrary::AdoptFullPath(const fs::path& file) {
+    const fs::path rel = file.lexically_normal().lexically_relative(root_.lexically_normal());
+    if (rel.empty() || rel.native().starts_with(L"..")) return {};  // Assets/ の中ではない
+    return AdoptFile(PathToUtf8(rel.generic_wstring()));
+}
+
 bool AssetLibrary::Poll() {
     const double now = platform::NowSeconds();
     // フォルダーが消された / 作り直された / 最初は監視できなかった: また監視して、調べる。

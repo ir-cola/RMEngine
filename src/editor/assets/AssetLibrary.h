@@ -74,6 +74,8 @@ public:
     // エディターが Assets/ の中に書いたばかりのファイルの id (`path` は Assets/ からの相対):
     // 調べを待たずに、すぐ与える - その .meta をここで書く。与えられないときは ""。
     std::string AdoptFile(const std::string& path);
+    // 同じ。`file` はフルパス (Assets/ の外: "")。
+    std::string AdoptFullPath(const std::filesystem::path& file);
 
     // アセットの取り込みの設定の今の姿 - まだ書かれずに待っているインスペクターでの変更も含む。
     json::Value Import(const std::string& guid) const;

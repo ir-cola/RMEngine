@@ -121,12 +121,16 @@ std::optional<Gray16> DecodeGray16(IWICImagingFactory* wic, std::span<const uint
     return img;
 }
 
-std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16& image, std::string* error) {
+namespace {
+
+// 画素の並び `pixels` (行は上から、1 行 `stride` バイト) を、WIC の形式 `format` の PNG に。nullopt: *error に理由。
+std::optional<std::string> EncodePng(IWICImagingFactory* wic, uint32_t width, uint32_t height, WICPixelFormatGUID format, uint32_t stride,
+                                     const uint8_t* pixels, size_t size, std::string_view what, std::string* error) {
     if (!wic) {
         Fail(error, "画像を書く準備ができていません (WIC)");
         return std::nullopt;
     }
-    if (image.width == 0 || image.height == 0 || image.pixels.size() != static_cast<size_t>(image.width) * image.height) {
+    if (width == 0 || height == 0 || size != static_cast<size_t>(stride) * height) {
         Fail(error, "書く画像の大きさが正しくありません");
         return std::nullopt;
     }
@@ -137,14 +141,13 @@ std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16
     }
     ComPtr<IWICBitmapEncoder> encoder;
     ComPtr<IWICBitmapFrameEncode> frame;
-    WICPixelFormatGUID format = GUID_WICPixelFormat16bppGray;
+    const WICPixelFormatGUID want = format;
     if (FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) || FAILED(encoder->Initialize(memory.Get(), WICBitmapEncoderNoCache)) ||
-        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(image.width, image.height)) ||
-        FAILED(frame->SetPixelFormat(&format)) || format != GUID_WICPixelFormat16bppGray ||
-        FAILED(frame->WritePixels(image.height, image.width * 2, static_cast<UINT>(image.pixels.size() * 2),
-                                  reinterpret_cast<BYTE*>(const_cast<uint16_t*>(image.pixels.data())))) ||
-        FAILED(frame->Commit()) || FAILED(encoder->Commit())) {
-        Fail(error, "16 ビットの PNG を書けませんでした");
+        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(width, height)) ||
+        FAILED(frame->SetPixelFormat(&format)) || format != want ||
+        FAILED(frame->WritePixels(height, stride, static_cast<UINT>(size), const_cast<BYTE*>(pixels))) || FAILED(frame->Commit()) ||
+        FAILED(encoder->Commit())) {
+        Fail(error, std::format("{}の PNG を書けませんでした", what));
         return std::nullopt;
     }
     STATSTG stat{};
@@ -161,6 +164,21 @@ std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16
     std::string out(static_cast<const char*>(data), static_cast<size_t>(stat.cbSize.QuadPart));
     GlobalUnlock(global);
     return out;
+}
+
+}  // namespace
+
+std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16& image, std::string* error) {
+    if (image.pixels.size() != static_cast<size_t>(image.width) * image.height) {
+        Fail(error, "書く画像の大きさが正しくありません");
+        return std::nullopt;
+    }
+    return EncodePng(wic, image.width, image.height, GUID_WICPixelFormat16bppGray, image.width * 2, reinterpret_cast<const uint8_t*>(image.pixels.data()),
+                     image.pixels.size() * 2, "16 ビット", error);
+}
+
+std::optional<std::string> EncodeRgbaPng(IWICImagingFactory* wic, const Image& image, std::string* error) {
+    return EncodePng(wic, image.width, image.height, GUID_WICPixelFormat32bppRGBA, image.width * 4, image.pixels.data(), image.pixels.size(), "色", error);
 }
 
 std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* wic, const std::filesystem::path& file) {
