@@ -52,9 +52,10 @@ public:
     }
 
     void Process(float* samples, int frames, const EffectContext&) override {
-        if (!samples || frames <= 0 || io_.channels < 2) return;
+        if (!samples || frames <= 0) return;
         const size_t count = io_.Count(frames);
-        CleanInput(samples, count);
+        CleanInput(samples, count);  // (1 チャンネルでも NaN は通さない)
+        if (io_.channels < 2) return;
         if (position_.Settled() && position_.Value() == 0.f) return;  // 真ん中: そのまま
         for (int f = 0; f < frames; ++f) {
             float* frame = samples + static_cast<size_t>(f) * static_cast<size_t>(io_.stride);
@@ -101,9 +102,10 @@ public:
     }
 
     void Process(float* samples, int frames, const EffectContext&) override {
-        if (!samples || frames <= 0 || io_.channels < 2) return;
+        if (!samples || frames <= 0) return;
         const size_t count = io_.Count(frames);
-        CleanInput(samples, count);
+        CleanInput(samples, count);  // (1 チャンネルでも NaN は通さない)
+        if (io_.channels < 2) return;
         for (int f = 0; f < frames; ++f) {
             if (!logFreq_.Settled() && (counter_++ % kBlock) == 0) MakeCoefs(logFreq_.Next());
             float* frame = samples + static_cast<size_t>(f) * static_cast<size_t>(io_.stride);

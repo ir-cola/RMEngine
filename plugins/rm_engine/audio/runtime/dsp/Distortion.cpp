@@ -41,9 +41,9 @@ constexpr EffectParam kSaturatorParams[] = {
 
 constexpr EffectParam kOverdriveParams[] = {kDrive(40, 18), kTone(12000, 4000), kOutput(-40, -6), kMix};
 
-constexpr const wchar_t* kDistortionTypes[] = {TrKey(L"切る"), TrKey(L"ファズ"), TrKey(L"折り返す")};
+constexpr const wchar_t* kDistortionTypes[] = {TrKey(L"切る"), TrKey(L"ファズ"), TrKey(L"折り返し (フォールド)")};
 constexpr EffectParam kDistortionParams[] = {
-    {.name = "type", .label = TrKey(L"型"), .tooltip = TrKey(L"切る: 大きい所をかっちり切る / ファズ: 片側を強く切ってジリジリ / 折り返す: 大きい所が折れて戻り、金属的に"),
+    {.name = "type", .label = TrKey(L"型"), .tooltip = TrKey(L"切る: 大きい所をかっちり切る / ファズ: 片側を強く切ってジリジリ / 折り返し: 大きい所が折れて戻り、金属的に"),
      .type = EffectParamType::Choice, .min = 0, .max = 2, .initial = 0, .step = 1, .choices = kDistortionTypes},
     kDrive(48, 24),
     kTone(16000, 6000),

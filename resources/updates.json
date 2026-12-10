@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.126",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: 効果に「色づけ」の 10 種を足しました。揺らす (コーラス・フランジャー・フェイザー・トレモロ)・歪ませる (サチュレーター・オーバードライブ・ディストーション・ビットクラッシャー)・左右 (パン・ステレオイメージャー)。歪みは中で 4 倍の細かさで計算し、高い音がザラつきにくくなっています",
+          "en": "Sound mixer: added 10 \"coloring\" effects. Modulation (chorus, flanger, phaser, tremolo), drive (saturator, overdrive, distortion, bitcrusher) and stereo (pan, stereo imager). The distortions compute at 4x internally so the highs stay clean"
+        }
+      ]
+    },
+    {
       "version": "0.0.125",
       "date": "2026-12-09",
       "items": [

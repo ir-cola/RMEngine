@@ -170,7 +170,9 @@ public:
                 lines_.Write(c, x);
                 float wet = 0;
                 for (int v = 0; v < voices; ++v) {
-                    const double ph = phase_ + static_cast<double>(v) / voices + ChannelOffset(c, T(kChSpread));
+                    // 右は声と声の間の半分 (広がり 100% で) だけずらす。声の位相は 1/声の数 ずつなので、右を半周ずらすと
+                    // 2 声では左と同じ並びになってしまう。
+                    const double ph = phase_ + (static_cast<double>(v) + ChannelOffset(c, T(kChSpread))) / voices;
                     wet += lines_.Read(c, center + 0.5f * depth * LfoValue(LfoShape::Sine, ph));
                 }
                 frame[c] = x * (1.f - mix) + wet * voiceGain * mix;
