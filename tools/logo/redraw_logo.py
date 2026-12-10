@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
 SRC, BIKE, OUT = sys.argv[1:4]
 S = 2                                   # 輪郭をたどる倍率 (座標は最後に 1 倍へ戻す)
-BIKE_CX, BIKE_CY, BIKE_W, BIKE_ROT = 452, 556, 236, 0   # ROT: 下の輪の線の傾きに合わせて後ろを上げる (度)
+BIKE_CX, BIKE_CY, BIKE_W, BIKE_ROT = 468, 544, 276, 0   # ROT: 下の輪の線の傾きに合わせて後ろを上げる (度)
 
 im = Image.open(SRC).convert('RGBA')
 W, H = im.size
