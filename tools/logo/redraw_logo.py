@@ -57,20 +57,21 @@ inside = nrm[..., 3] > 0
 LIGHT = np.array((0.5, 0.6, 0.5)); LIGHT /= np.linalg.norm(LIGHT)       # 見る向きでの光 (右上の手前から)
 shade = (nrm[..., :3] / 255 * 2 - 1) @ LIGHT                            # 面の明るさ (法線の色 → 法線 → 光との内積)
 dark = (idp[..., 0] > 200) & (idp[..., 1] < 60) & (idp[..., 2] < 60)    # 黒い部品 (風よけ・座る所・タイヤの溝)
+lit_ = (idp[..., 0] < 10) & (idp[..., 1] > 245) & (idp[..., 2] < 10)   # 影になっても白く塗る部品 (前のカウル・尾の先)。境の線も引かない
+top_ = (np.abs(idp[..., :3] - np.array([0x30, 0xff, 0xa0])).sum(-1) < 12)     # タンク・座る所・尾・泥よけ
 one_ = (np.abs(idp[..., :3] - np.array([0x30, 0xa0, 0xff])).sum(-1) < 12)     # 車体と後輪の腕 (1 つの部品として扱う。間に折れ目の線を引かない)
 crease = np.zeros(inside.shape, bool)                                   # 明るさが大きく変わる折れ目
 for ax in (0, 1):
     df = (np.abs(np.diff(shade, axis=ax)) > 0.25) & (np.diff(inside.astype(int), axis=ax) == 0)
     df &= ~((one_[:-1] & one_[1:]) if ax == 0 else (one_[:, :-1] & one_[:, 1:]))
+    df &= ~((lit_[:-1] & lit_[1:]) if ax == 0 else (lit_[:, :-1] & lit_[:, 1:]))   # 前の面 (カウルと羽) の中には折れ目の線を引かない
     if ax == 0: crease[:-1] |= df
     else: crease[:, :-1] |= df
-top_ = (np.abs(idp[..., :3] - np.array([0x30, 0xff, 0xa0])).sum(-1) < 12)     # タンク・座る所・尾・泥よけ
-lit_ = (idp[..., 0] < 10) & (idp[..., 1] > 245) & (idp[..., 2] < 10)   # 影になっても白く塗る部品 (前のカウル・尾の先)。境の線も引かない
 sl_a = {0: np.s_[:-1], 1: np.s_[:, :-1]}; sl_b = {0: np.s_[1:], 1: np.s_[:, 1:]}
 # 部品の境にも線を引く (同じ明るさの白い部品が重なると折れ目が出ず、形が溶けてしまうため。例: 車輪の横の面の上の腕)
 for ax in (0, 1):
     a_, b_ = (idp[:-1], idp[1:]) if ax == 0 else (idp[:, :-1], idp[:, 1:])
-    df = (np.abs(a_[..., :3] - b_[..., :3]).sum(-1) > 24) & (a_[..., 3] > 128) & (b_[..., 3] > 128) & ~lit_[sl_a[ax]] & ~lit_[sl_b[ax]]
+    df = (np.abs(a_[..., :3] - b_[..., :3]).sum(-1) > 24) & (a_[..., 3] > 128) & (b_[..., 3] > 128) & ~(lit_[sl_a[ax]] & lit_[sl_b[ax]]) & ~((lit_[sl_a[ax]] & top_[sl_b[ax]]) | (top_[sl_a[ax]] & lit_[sl_b[ax]]))
     df &= ~((one_[sl_a[ax]] & top_[sl_b[ax]]) | (top_[sl_a[ax]] & one_[sl_b[ax]]))   # 車体と上の部品 (タンク〜尾) の間には線を引かない
     if ax == 0: crease[:-1] |= df
     else: crease[:, :-1] |= df
