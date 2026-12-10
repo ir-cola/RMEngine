@@ -50,22 +50,20 @@ grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,58,38,false,true);
 for(const sz of [-1,1]){
   grp=0;prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
 }
-{ // 前のカウル: 正面から見ると、下が丸く上の両はしが角のように立ち上がる盾の形 (ユーザーの正面の下絵)。角の間のくぼみに風よけが載る。面はなめらかにつなぐ
-  const lerp=(P,x)=>{for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1];if(x<=a[0]&&x>=b[0])return a[1]+(b[1]-a[1])*(a[0]-x)/(a[0]-b[0])}return P[P.length-1][1]};
-  const TOP=[[44,106],[-12,122],[-34,128],[-72,132],[-122,115],[-174,89]],BOT=[[44,86],[-12,66],[-36,58],[-84,53],[-134,65],[-174,78]],X0=44,XP=-12,XT=-174,XS=-80,N=36,M=14,v=[],idx=[];
-  for(let i=0;i<=N;i++){const x=X0+(XT-X0)*i/N,t=Math.max(0,(XS-x)/(XS-XT)),yt=lerp(TOP,x),yb=lerp(BOT,x),h=yt-yb,r=Math.max(0,(x-XP)/(X0-XP)),hw=x>XP?50-30*r**1.2:50*(1-t*t*t),
-      H=x>XP?34*(1-r)**1.6:34*Math.max(0,1-(XP-x)/96)**1.3;   // 角の高さ: ハンドルの後ろ (XP) で一番高く、前へも後ろへも低くなって消える。XP より後ろは幅もタンクの幅へすぼまり、横の面が後ろへとがって流れる
-    const R=[[0.5*hw,yt],[0.76*hw,yt+0.3*H],[hw,yt+H],[0.98*hw,yb+0.6*h],[0.8*hw,yb+0.28*h],[0.45*hw,yb+0.06*h]];   // 断面の片側 (z, y): 上の面の端・角の内側・角の先・横・下の丸み
-    v.push(x,yt,0);for(const p of R)v.push(x,p[1],p[0]);v.push(x,yb,0);for(const p of [...R].reverse())v.push(x,p[1],-p[0]);
-  }
-  for(let i=0;i<N;i++)for(let j=0;j<M;j++){const p=i*M+j,q=i*M+(j+1)%M;idx.push(p,q,q+M,p,q+M,p+M)}
-  for(let j=1;j<M-1;j++)idx.push(0,j,j+1);   // 後ろの端のふた
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.setIndex(idx);g.computeVertexNormals();s.add(new THREE.Mesh(g,mat('lit',true)));
+{ // 前の装甲: 前へ下がる、角ばった厚い板 1 枚 (ハンドルを上から覆う)。後ろの辺はまん中が切れ込み、左右が後ろへ伸びる。板の左右の下に、前輪のフォークを隠す横の板
+  const yOf=x=>132+(x+10)*0.36,TH=8;   // 板の上の面の高さ (前が低い)・板の厚み
+  const P=[[-192,-16],[-192,16],[-172,40],[-70,54],[-10,54],[26,46],[26,30],[-14,30],[-34,18],[-34,-18],[-14,-30],[26,-30],[26,-46],[-10,-54],[-70,-54],[-172,-40]];   // 上から見た形 (x, z)
+  const v=[],n=P.length,tri=THREE.ShapeUtils.triangulateShape(P.map(p=>new THREE.Vector2(p[0],p[1])),[]);
+  const T=p=>[p[0],yOf(p[0]),p[1]],B=p=>[p[0],yOf(p[0])-TH,p[1]];
+  for(const t of tri){v.push(...T(P[t[0]]),...T(P[t[1]]),...T(P[t[2]]));v.push(...B(P[t[0]]),...B(P[t[1]]),...B(P[t[2]]))}
+  for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];v.push(...T(a),...T(b),...B(b),...T(a),...B(b),...B(a))}   // 板のふち
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();s.add(new THREE.Mesh(g,mat('lit')));
+  for(const sz of [-1,1])prism([[-186,yOf(-186)-TH],[-92,yOf(-92)-TH],[-84,44],[-112,14],[-160,22]],6,sz*40);   // フォークを隠す横の板
+  prism([[-150,yOf(-150)],[-96,yOf(-96)],[-96,yOf(-96)+7],[-140,yOf(-140)+5]],14,0);                            // 板の上の小さな出っ張り (立体に見せる)
 }
 shell(fine([[-102,60,44,5],[-92,66,16,19],[-62,68,-10,27],[0,68,-19,29],[70,64,-17,28],[118,54,-2,24],[138,46,20,13],[146,41,32,2]]),'#30a0ff');   // 車体 (横と下): ここだけ丸い装甲。前より低く短い
 for(const sz of [-1,1])prism([[30,34],[30,14],[218,-9],[233,-6],[240,6],[233,18],[218,21]],6,sz*25,'#30a0ff');   // 後輪の軸を支える腕: 車体から後ろへ伸びて、軸の所で丸く終わる (車体側が太い)。黒いふちは絵にする側で部品の境から付ける
 prism([[-40,70],[-36,114],[12,122],[52,96],[122,84],[165,90],[232,91],[232,69.5],[226,68],[205,64.3],[186,53.5],[150,52],[142,40],[60,60],[0,66]],42,0,'#30ffa0');   // タンク・座る所・尾・後輪の泥よけを 1 つの形に (別々の形だと境に段と線が出る)
-prism([[-118,116],[-56,156],[-44,152],[-30,127],[-72,132]],42,0,'black');                                 // 風よけ
 prism([[58,99],[122,86],[150,97],[74,109]],28,0,'black');                                       // 座る所
 { // 泥よけの先: 幅も高さも 1 点へすぼまる形 (水平より少し上向き)
   const B=[[232,91,21],[232,91,-21],[232,69.5,-21],[232,69.5,21]],A=[298,92,0],v=[];
