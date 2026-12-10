@@ -254,6 +254,8 @@ NO_BIKE = 'nobike' in sys.argv[4:]          # 4 つ目に nobike と書くと、
 bike_svg = '' if NO_BIKE else f'''<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
 <path d="{dpath(bike_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
 '''
+if 'silhouette' in sys.argv[4:]:           # 4 つ目に silhouette と書くと、バイクは全体の形だけ (中の線と黒い所は無し。文字と同じ塗りと輪郭)
+    bike_svg = f'<path d="{dpath(sil_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>\n'
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
 <defs>
 <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{H}">

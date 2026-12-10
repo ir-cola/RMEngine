@@ -8,6 +8,7 @@ const q=new URLSearchParams(location.search);
 const pass=q.get('pass')||'normal', az=+(q.get('az')||38), el=+(q.get('el')||24), VIEW=pass==='view', W=VIEW?innerWidth:3200, H=VIEW?innerHeight:2400;   // 大きく描く (小さいと、たどるときに円のきつい曲がりが「角」に見えてしまう)
 const r=new THREE.WebGLRenderer({antialias:VIEW,alpha:true,preserveDrawingBuffer:true});r.setSize(W,H);r.setClearColor(0,0);if(VIEW){r.setPixelRatio(devicePixelRatio);document.body.style.background='#20242c';document.body.style.overflow='hidden'}document.body.appendChild(r.domElement);
 const s=new THREE.Scene();let n=0,grp=1;
+{const add=s.add.bind(s);s.add=o=>{o.userData.grp=grp;return add(o)}}   // 足した物に組 (0: 前輪 / 1: 車体 / 2: 後輪) を覚えさせる (.glb で部品を分けるのに使う)
 const idc=()=>{n++;return new THREE.Color().setHSL(0.25+0.5*((n*0.381)%1),0.9,0.35+0.3*((n*0.27)%1))};
 function mat(kind,smooth){
   if(VIEW)return new THREE.MeshStandardMaterial({color:kind==='black'?0x14171d:0xe9edf5,roughness:0.55,metalness:0.1,flatShading:!smooth,side:THREE.DoubleSide});
@@ -46,7 +47,7 @@ function fine(P,n=8){const o=[],L=P.length,cr=(a,b,c,d,t)=>0.5*((2*b)+(-a+c)*t+(
   for(let i=0;i<L-1;i++){const p0=P[Math.max(i-1,0)],p1=P[i],p2=P[i+1],p3=P[Math.min(i+2,L-1)];
     for(let k=0;k<n;k++){const t=k/n;o.push(p1.map((_,m)=>cr(p0[m],p1[m],p2[m],p3[m],t)))}}
   o.push(P[L-1]);return o}
-grp=0;wheel(FW,50,34,false);grp=2;wheel(RW,50,38,false,true);
+grp=0;wheel(FW,50,34,false);grp=2;wheel(RW,50,38,false,true);grp=1;
 { // 前の装甲 (ユーザーの正面と横の下絵から): 前輪の後ろ半分を左右からはさむ板 + そこから後ろ上へ鋭く伸びる羽 + まん中の黒い風よけ。面の境 (下絵の緑の線) を折り目にする
   // face: 立体の点を結んだ 1 枚の面 (扇の形に三角に分ける)。色の番号を面ごとに変えると、絵にする側が境に線を引く
   const face=(P,kind)=>{const v=[];for(let i=1;i<P.length-1;i++)v.push(...P[0],...P[i],...P[i+1]);const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();s.add(new THREE.Mesh(g,mat(kind)))};
