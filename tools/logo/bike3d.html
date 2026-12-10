@@ -53,12 +53,17 @@ for(const sz of [-1,1]){
 { // 前の装甲: 前へ下がる、角ばった厚い板 1 枚 (ハンドルを上から覆う)。後ろの辺はまん中が切れ込み、左右が後ろへ伸びる。板の左右の下に、前輪のフォークを隠す横の板
   const yOf=x=>132+(x+10)*0.36,TH=8;   // 板の上の面の高さ (前が低い)・板の厚み
   const P=[[-192,-16],[-192,16],[-172,40],[-70,54],[-10,54],[26,46],[26,30],[-14,30],[-34,18],[-34,-18],[-14,-30],[26,-30],[26,-46],[-10,-54],[-70,-54],[-172,-40]];   // 上から見た形 (x, z)
-  const v=[],n=P.length,tri=THREE.ShapeUtils.triangulateShape(P.map(p=>new THREE.Vector2(p[0],p[1])),[]);
-  const T=p=>[p[0],yOf(p[0]),p[1]],B=p=>[p[0],yOf(p[0])-TH,p[1]];
-  for(const t of tri){v.push(...T(P[t[0]]),...T(P[t[1]]),...T(P[t[2]]));v.push(...B(P[t[0]]),...B(P[t[1]]),...B(P[t[2]]))}
-  for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];v.push(...T(a),...T(b),...B(b),...T(a),...B(b),...B(a))}   // 板のふち
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();s.add(new THREE.Mesh(g,mat('lit')));
-  for(const sz of [-1,1])prism([[-186,yOf(-186)-TH],[-92,yOf(-92)-TH],[-84,44],[-112,14],[-160,22]],6,sz*40);   // フォークを隠す横の板
+  // 断面は台形: まん中 (|z| ≤ ZC) は平ら、その外は斜めに下がる。上から見た形を z = ±ZC で 3 つに切り分けて、境に折れ目を作る
+  const ZC=22,SL=0.62,drop=z=>Math.max(0,Math.abs(z)-ZC)*SL;
+  const clip=(Q,f)=>{const o=[];for(let i=0;i<Q.length;i++){const a=Q[i],b=Q[(i+1)%Q.length],fa=f(a),fb=f(b);if(fa>=0)o.push(a);if((fa>=0)!==(fb>=0)){const t=fa/(fa-fb);o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t])}}return o};
+  const T=p=>[p[0],yOf(p[0])-drop(p[1]),p[1]],B=p=>[p[0],yOf(p[0])-drop(p[1])-TH,p[1]];
+  for(const [Q,kind] of [[clip(clip(P,p=>ZC-p[1]),p=>p[1]+ZC),'lit'],[clip(P,p=>p[1]-ZC),'#00ff28'],[clip(P,p=>-ZC-p[1]),'#00ff28']]){
+    const v=[],n=Q.length,tri=THREE.ShapeUtils.triangulateShape(Q.map(p=>new THREE.Vector2(p[0],p[1])),[]);
+    for(const t of tri){v.push(...T(Q[t[0]]),...T(Q[t[1]]),...T(Q[t[2]]));v.push(...B(Q[t[0]]),...B(Q[t[1]]),...B(Q[t[2]]))}
+    for(let i=0;i<n;i++){const a=Q[i],b=Q[(i+1)%n];v.push(...T(a),...T(b),...B(b),...T(a),...B(b),...B(a))}   // 板のふち
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();s.add(new THREE.Mesh(g,mat(kind)));
+  }
+  for(const sz of [-1,1])prism([[-176,yOf(-176)-TH-8],[-92,yOf(-92)-TH-8],[-84,44],[-112,14],[-160,22]],6,sz*40);   // フォークを隠す横の板
   prism([[-150,yOf(-150)],[-96,yOf(-96)],[-96,yOf(-96)+7],[-140,yOf(-140)+5]],14,0);                            // 板の上の小さな出っ張り (立体に見せる)
 }
 shell(fine([[-102,60,44,5],[-92,66,16,19],[-62,68,-10,27],[0,68,-19,29],[70,64,-17,28],[118,54,-2,24],[138,46,20,13],[146,41,32,2]]),'#30a0ff');   // 車体 (横と下): ここだけ丸い装甲。前より低く短い
