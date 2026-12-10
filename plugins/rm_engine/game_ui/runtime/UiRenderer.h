@@ -22,6 +22,7 @@
 #include "base/Ref.h"
 #include "platform/Gfx.h"
 #include "ui/FrameCache.h"
+#include "rm_engine/game_ui/runtime/TextTable.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiVideo.h"
 
@@ -69,6 +70,11 @@ public:
     Vec2 ImageSize(const AssetRef& ref) const;
     // スクロールの枠の外にはみ出した物も薄く描く (UI タブ: 並べるときに見えるように)。
     void SetShowClipped(bool on) { showClipped_ = on; }
+    // 文字 (UI) の「文字の表のキー」を引く表と言語 (docs/LANGUAGE_DIALOG.md)。null: キーを見ず、いつも「文字」を出す。
+    void SetLanguage(const TextBook* book, std::string language) {
+        book_ = book;
+        language_ = std::move(language);
+    }
 
 private:
     struct Picture {
@@ -127,6 +133,8 @@ private:
     ui::FrameCache<std::string, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_{120, 1024};
     bool playing_ = false;
     bool showClipped_ = false;
+    const TextBook* book_ = nullptr;
+    std::string language_;
     double time_ = 0;  // seconds (虹色)
     struct Video {
         std::unique_ptr<VideoPlayer> player;

@@ -1,0 +1,62 @@
+{
+  "kind": "rm_engine.text_table",
+  "format": 1,
+  "rows": [
+    {
+      "key": "title.hint",
+      "texts": [
+        {
+          "lang": "ja",
+          "text": "「話す」で もう一度 話しかけます"
+        },
+        {
+          "lang": "en",
+          "text": "Press \"Talk\" to talk again"
+        }
+      ],
+      "note": "画面の上の案内"
+    },
+    {
+      "key": "ui.talk",
+      "texts": [
+        {
+          "lang": "ja",
+          "text": "話す"
+        },
+        {
+          "lang": "en",
+          "text": "Talk"
+        }
+      ],
+      "note": "ボタン"
+    },
+    {
+      "key": "ui.language",
+      "texts": [
+        {
+          "lang": "ja",
+          "text": "English"
+        },
+        {
+          "lang": "en",
+          "text": "日本語"
+        }
+      ],
+      "note": "言語を切り替えるボタン (押すとなる言語で書く)"
+    },
+    {
+      "key": "dialog.thanks",
+      "texts": [
+        {
+          "lang": "ja",
+          "text": "ありがとう、{playerName}!"
+        },
+        {
+          "lang": "en",
+          "text": "Thank you, {playerName}!"
+        }
+      ],
+      "note": "会話から @dialog.thanks で引く"
+    }
+  ]
+}

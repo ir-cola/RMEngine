@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.126",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム制作: 書き出したゲームの文字を言語ごとに出せるようにしました (新しい「文字の表」タブで キー × 言語 の表を書き、文字 (UI) の「文字の表のキー」で引きます。ゲームの設定の「言語」で一覧と最初の言語を決め、遊ぶ人が選んだ言語は次も残ります。スクリプトは rm::Lang)",
+          "en": "Game making: exported games can show their text per language (write a key × language table in the new \"Text table\" tab and use it from a Text (UI)'s \"Text table key\". The game settings' \"Language\" sets the list and the first language, and the player's choice is kept for next time. Scripts use rm::Lang)"
+        },
+        {
+          "ja": "ゲーム制作: 会話の仕組みを足しました (新しいプラグイン「会話」。「会話」タブで 話す・選ぶ・もし・変数・イベント の行を上から書き、追加 ▸ UI ▸ 会話の窓 で名前・文・顔・選択肢の窓を作ります。文字送り・選択肢・文字の表の @キー・スクリプトの rm::Dialog。見本のテンプレート「会話の見本」)",
+          "en": "Game making: added dialogs (the new \"Dialog\" plugin. Write Say, Select, If, variable and event lines top to bottom in the \"Dialog\" tab, and make a window with a name, a sentence, a face and options with Add ▸ UI ▸ Dialog window. Typewriter text, options, @keys from the text table and rm::Dialog in scripts. A \"Dialog sample\" template)"
+        }
+      ]
+    },
+    {
       "version": "0.0.125",
       "date": "2026-12-09",
       "items": [

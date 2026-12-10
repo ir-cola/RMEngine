@@ -1,0 +1,575 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 19,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "画面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "firstButton": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "name": "案内",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              60
+            ],
+            "size": [
+              1600,
+              80
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "「話す」で もう一度 話しかけます",
+            "size": 40,
+            "key": "title.hint"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 2,
+      "name": "話す",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -120
+            ],
+            "size": [
+              360,
+              100
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.22,
+              0.42,
+              0.85,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "TalkStarter",
+          "data": {
+            "talk": "d1a10900c0de4b7e9a5f2c3b4d5e6f03",
+            "startAtBegin": true,
+            "autoNext": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "話す",
+            "size": 40,
+            "key": "ui.talk"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 2,
+      "name": "言語",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopRight",
+            "position": [
+              -160,
+              60
+            ],
+            "size": [
+              240,
+              72
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.25,
+              0.27,
+              0.32,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "LanguageButton",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 6,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "English",
+            "size": 32,
+            "key": "ui.language"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "会話の窓",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "order": 10
+          }
+        },
+        {
+          "type": "rm::game_dialog::DialogBox",
+          "data": {
+            "nameText": 10,
+            "bodyText": 11,
+            "nextMark": 12,
+            "choices": [
+              13,
+              15,
+              17
+            ],
+            "charsPerSecond": 40
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "name": "枠",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "StretchBottom",
+            "position": [
+              0,
+              -40
+            ],
+            "size": [
+              -160,
+              300
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.05,
+              0.06,
+              0.1,
+              0.85
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              180,
+              40
+            ],
+            "size": [
+              520,
+              48
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "名前",
+            "size": 34,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 9,
+      "name": "文",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              25
+            ],
+            "size": [
+              -200,
+              -110
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "ここに会話の文が出ます",
+            "size": 38,
+            "alignX": "Left",
+            "alignY": "Top"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 9,
+      "name": "次への印",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "BottomRight",
+            "position": [
+              -50,
+              -36
+            ],
+            "size": [
+              48,
+              48
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▼",
+            "size": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 8,
+      "name": "選択肢 1",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Right",
+            "position": [
+              -260,
+              -200
+            ],
+            "size": [
+              440,
+              90
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.22,
+              0.42,
+              0.85,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 13,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "選択肢 1",
+            "size": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 8,
+      "name": "選択肢 2",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Right",
+            "position": [
+              -260,
+              -90
+            ],
+            "size": [
+              440,
+              90
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.22,
+              0.42,
+              0.85,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 15,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "選択肢 2",
+            "size": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 8,
+      "name": "選択肢 3",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Right",
+            "position": [
+              -260,
+              20
+            ],
+            "size": [
+              440,
+              90
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.22,
+              0.42,
+              0.85,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 17,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "選択肢 3",
+            "size": 32
+          }
+        }
+      ]
+    }
+  ]
+}

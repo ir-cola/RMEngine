@@ -24,6 +24,7 @@
 
 #include "rm_engine/game_production/runtime/Globals.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiMotion.h"
@@ -171,6 +172,7 @@ void RunActions(game_production::Scene& scene, int button, int window, const UiB
 class UiService final : public game_production::PlayService {
 public:
     explicit UiService(const game_production::PlayHost& host) : host_(host) {}
+    ~UiService() override;
     void Frame(const game_production::PlayFrame& f) override;
     void SceneSwitched(std::span<const int> kept) override {
         (void)kept;
@@ -181,6 +183,13 @@ public:
     // いまのフォーカス、ウィンドウ、マウス (エディターの デバッグ パネル)。
     const UiFocus& State() const { return state_; }
     UiFocus& MutableState() { return state_; }  // (スクリプトの rm::UI::StartTyping)
+    // このゲームの言語 (docs/LANGUAGE_DIALOG.md)。始めて聞かれたときに、ゲームの設定の文字の表を読み、言語を選ぶ (遊ぶ人が前に選んだ
+    // 物は `world` のセーブの所の language.json。null: 見ない)。スクリプトの BeginPlay がサービスの最初のフレームより先に聞いてもよい。
+    GameLanguage& Language(const game_production::ScriptWorld* world);
+    // 遊ぶ人が言語を変える (一覧にある物だけ: 無い言語は false)。セーブの所があれば language.json に書く。
+    bool SetLanguage(std::string_view language, const game_production::ScriptWorld* world);
+    // 最後のフレームに押されたボタン (順に。会話の選択肢が読む: 会話のサービスはこのサービスの後に動く)。
+    const std::vector<int>& Clicked() const { return clicked_; }
     // スクリプトがボタンを選んだ (rm::UI::Focus): マウスが動くまで選ばれたものとして表示する。
     void Focus(int entity) {
         state_.focus = entity;
@@ -192,6 +201,8 @@ private:
     const game_production::PlayHost& host_;
     UiFocus state_;
     UiMotionWorld motion_;
+    GameLanguage language_;
+    std::vector<int> clicked_;
 };
 
 std::unique_ptr<game_production::PlayService> CreateUiService(const game_production::PlayHost& host);

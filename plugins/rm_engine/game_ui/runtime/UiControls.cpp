@@ -135,12 +135,12 @@ UiTypeResult TypeInto(std::wstring& text, int& caret, int& anchor, const UiInput
     return r;
 }
 
-UiInputView InputView(const UiInputField& f) {
+UiInputView InputView(const UiInputField& f, const std::string* placeholder) {
     UiInputView v;
     const std::wstring text = Utf8ToWide(f.text);
     const std::wstring comp = f.typing ? Utf8ToWide(f.composing) : std::wstring();
     if (text.empty() && comp.empty()) {
-        v.shown = Utf8ToWide(f.placeholder);
+        v.shown = Utf8ToWide(placeholder ? *placeholder : f.placeholder);
         v.placeholder = true;
         return v;
     }

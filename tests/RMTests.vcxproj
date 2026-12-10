@@ -480,6 +480,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_animation2d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="TestGameDialog.cpp" />
+    <ClCompile Include="TestGameLanguage.cpp" />
     <ClCompile Include="TestGameUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Register.cpp">
@@ -490,6 +492,15 @@
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiMotion.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiControls.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptUi.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\TextTable.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Language.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptLang.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_dialog\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Dialog.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\DialogService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\ScriptDialog.cpp" />
     <ClCompile Include="..\tools\rmgen\Scanner.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\OwnScript.cpp" />
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_3d\runtime\Register.cpp">
