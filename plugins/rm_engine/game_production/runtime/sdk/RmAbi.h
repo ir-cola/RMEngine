@@ -14,12 +14,13 @@
  * stringSet) を通して読み書きする。片側で確保して反対側で解放するものは、ほかにない。
  *
  * このファイルは自分では取り込まない: RM.h が取り込む。ここを変えたら RM_ABI_VERSION を上げる
- * (ABI 7: RmScriptDesc::onEvent。下の部品 - 時間・コルーチン・イベント・エンティティ・マウス・入力 2)。 */
+ * (ABI 7: RmScriptDesc::onEvent。下の部品 - 時間・コルーチン・イベント・エンティティ・マウス・入力 2。
+ *  ABI 8: RmScriptDesc::onCollisionExit / onFixedUpdate)。 */
 #pragma once
 
 #include <stdint.h>
 
-#define RM_ABI_VERSION 7u
+#define RM_ABI_VERSION 8u
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,7 +43,7 @@ enum RmFieldType {
     RmField_Struct = 9, /* RM_STRUCT の struct (RmFieldDesc::structDesc) */
     RmField_List = 10,  /* 上のどれかの std::vector (RmFieldDesc::list。要素の enumDesc /
                            structDesc / assetKinds がフィールドのもの) */
-    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef: char guid[RM_ASSET_ID_SIZE]
+    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef: char guid[RM_ASSET_ID_SIZE]
                            (16 進 32 桁。"" = なし) - ただのバイト列で、エンジンが読み書きする */
 };
 
@@ -136,6 +137,12 @@ typedef struct RmScriptDesc {
     /* ABI 7: rm::Events (RM.h) が送ったイベントがエンティティに届いた。そのフレームの Tick のあと
        (システム / サービスのフックのあとでもある)、開始済みのスクリプトにだけ呼ぶ。スクリプトにないときは null。 */
     void (*onEvent)(void* self, RmEntityId self_entity, const struct RmEvent* event);
+    /* ABI 8: 物理 (RMPhysics.h)。触れていた物から離れた (OnHit の対。トリガーではない)。そのフレームの固定ステップの
+       あと、開始済みのスクリプトにだけ呼ぶ。スクリプトにないときは null。 */
+    void (*onCollisionExit)(void* self, RmEntityId self_entity, RmEntityId other);
+    /* ABI 8: 固定の刻みごと (1 フレームに 0 回以上)、物理が進む直前に。dt = 固定の刻みの秒数。開始済みのスクリプトにだけ
+       呼ぶ。スクリプトにないときは null。 */
+    void (*onFixedUpdate)(void* self, RmEntityId self_entity, float dt);
 } RmScriptDesc;
 
 /* イベント (ABI 7): 名前、送った者 (0: エンジン / 誰でもない)、運んでくるもの。文字列はフックが
@@ -158,7 +165,9 @@ enum RmHook {
     RM_HOOK_TRIGGER_ENTER = 5,
     RM_HOOK_TRIGGER_EXIT = 6,
     RM_HOOK_CLICK = 7, /* ABI 6 */
-    RM_HOOK_EVENT = 8  /* ABI 7 (RmEvent を付けて呼ぶ) */
+    RM_HOOK_EVENT = 8, /* ABI 7 (RmEvent を付けて呼ぶ) */
+    RM_HOOK_COLLISION_EXIT = 9, /* ABI 8 */
+    RM_HOOK_FIXED_UPDATE = 10   /* ABI 8 (dt = 固定の刻み) */
 };
 
 enum RmModuleFlags {

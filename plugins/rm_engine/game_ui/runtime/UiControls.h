@@ -51,7 +51,8 @@ struct UiInputView {
     uint32_t selStart = 0, selEnd = 0;       // 選んでいる所 (同じなら無し)
     uint32_t compStart = 0, compLength = 0;  // IME で変換中の所 (下線)
 };
-UiInputView InputView(const UiInputField& f);
+// `placeholder`: 案内に出す文 (文字の表から引いた物。null: 欄の「空のときの案内」)。
+UiInputView InputView(const UiInputField& f, const std::string* placeholder = nullptr);
 
 // --- スライダー -------------------------------------------------------------------------------
 // `v` を最小..最大 (逆でもよい) に収め、刻みに合わせたもの。

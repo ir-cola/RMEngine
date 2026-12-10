@@ -56,8 +56,16 @@ rm::NavGridAgent(self).SetDestination(target);
 Add ▸ Navigation ▸ **Side-view navigation** and **Side agent**. Platforms are built on tiles and colliders; agents walk, jump and drop. Tune **Jump height** and **Jump distance**. No baking needed.
 
 ```cpp
-rm::NavSideAgent(self).SetDestination(target);   // NavJump when a jump or drop starts
+rm::NavSideAgent(self).SetDestination(target);   // NavJump when a jump, fall or drop-through starts (number 0 / 1 / 2)
 ```
+
+**One-way platforms**: agents also walk on 2D colliders with **One-way** and tiles with **One-way (from above)**. They jump up through such a floor from right below and drop down through it. A sideways one-way wall stops them only when they come from its receiving side.
+
+**Ladders**: place Add ▸ Navigation ▸ **Ladder (nav)**, or tag tiles with `はしご` and paint them in a column. Side agents climb up and down the middle of the ladder at **Climb speed**; `NavClimb` arrives with number 1 when they grab it and 0 when they let go. Ladders can pass through one-way floors.
+
+**Moving platforms**: agents ride platforms that have **Path Follower** and a 2D collider. They wait beside the platform's route, ride it when it arrives and get off on the side they want (`NavRide` with number 1 when they get on, 0 when they get off). To keep them off a platform, add the **Moving platform (nav)** component and turn off **Enemies can ride**. They do not wait for a stopped platform; they look for another way. Platforms are assumed not to rotate (setting **Facing** to **Keep** is recommended).
+
+**Slopes**: agents walk along slopes. A slope steeper than the agent type's **Max slope** can only be gone down: agents slide down it, speeding up with gravity (`NavSlide` arrives with number 1 when the slide starts and 0 when it ends).
 
 ## Terrain that changes in the game
 

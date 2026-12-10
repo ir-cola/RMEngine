@@ -61,6 +61,7 @@ int SetText(void* ctx, uint64_t id, const char* utf8) {
     UiText* t = PartOf<UiText>(ctx, id);
     if (!t) return 0;
     t->text = utf8 ? utf8 : "";
+    t->key.clear();  // (スクリプトが文字を決めた: 文字の表からは出さない。出し直すのは rm::Lang::SetKey)
     return 1;
 }
 

@@ -28,6 +28,9 @@ namespace rm::game_production {
 RM_STRUCT()
 struct ExportSettings {
     RM_PROPERTY() std::string exeName;  // 空: ゲームの名前から作る (欄に表示される)
+    // デバッグコンソール (プラグイン rm_engine/debug_console) をゲームに入れる。オフ (既定) ならコードごと入らない
+    // (遊ぶ人がコマンドを打てない)。入れるのは、そのプラグインのエディターの部分が出す ExportInclude。
+    RM_PROPERTY() bool debugConsole = false;
 };
 
 // 書き出しパネルが見せて編集するもの: ゲームの名前 (= ゲームの設定の ゲームの名前)、exe の名前、
@@ -38,6 +41,7 @@ struct ExportView {
     RM_PROPERTY(Edit, Label="exe の名前", Tooltip="書き出す exe のファイルの名前 (.exe は付けない)。空にするとゲームの名前から作ります") std::string exeName;
     RM_PROPERTY(Edit, Label="出力先", Tooltip="書き出すフォルダ。この PC の設定で、プロジェクトのデータには入りません") std::string output;
     RM_PROPERTY(Edit, Label="デバッグ用", Tooltip="スクリプトを最適化なしで作り、Scripts.pdb を付けます (Visual Studio でブレークポイントを置ける。<ゲーム>.exe --wait-debugger でつなぐのを待てます)。PDB にはこの PC のパスが入るので、配るときは切ります") bool debug = false;
+    RM_PROPERTY(Edit, Label="デバッグコンソールを入れる", Tooltip="書き出したゲームでも、ゲームの設定の「デバッグコンソール」のキーでコマンドとログの欄を開けるようにします (テストを頼む人に渡すとき)。オフならコードごと入らないので、遊ぶ人はコマンドを打てません。配るときは切ります") bool debugConsole = false;
 };
 
 // 1 回の書き出しの材料 (開いているプロジェクトの今の状態 - 保存されたものだけではない)。
@@ -109,6 +113,13 @@ struct ExportBaker {
     // 部品がなくても (スクリプトの欄)、ゲームはそのプラグインで鳴らす)。そのプラグインがゲームに入る。
     // null: 決して (ゲームがどのみち持つプラグイン: 空間のもの)。UI スレッドで。
     bool (*needsPlugin)(const ExportAsset& asset) = nullptr;
+};
+
+// 書き出しの設定でゲームに入れるプラグイン (デバッグコンソール): そのプラグインのエディターの部分が出す。`wanted` が true を
+// 返せば、出したプラグイン (と前提) がゲームに入る。UI スレッドで。
+inline constexpr char kExportIncludePoint[] = "rm_engine.game_production.export_include";
+struct ExportInclude {
+    bool (*wanted)(const ExportSettings& settings) = nullptr;
 };
 
 // 書き出す前の確かめ (UI スレッド。書き出しは止めない: 足した行を警告としてログに出す)。ゲームに入るシーンごとに、

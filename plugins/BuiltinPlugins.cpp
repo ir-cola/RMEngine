@@ -24,6 +24,7 @@
 #include "rm_engine/audio_x_physics/runtime/Id.h"
 #include "rm_engine/easy_controls/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Id.h"
 #include "rm_engine/tween/runtime/Id.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
 #include "rm_engine/tween_x_3d/runtime/Id.h"
@@ -34,6 +35,7 @@
 #include "rm_engine/path_x_2d/runtime/Id.h"
 #include "rm_engine/path_x_3d/editor/Connector.h"
 #include "rm_engine/path_x_3d/runtime/Id.h"
+#include "rm_engine/path_x_navigation/runtime/Id.h"
 #include "rm_engine/path_x_physics/runtime/Id.h"
 #include "rm_engine/weather/editor/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
@@ -79,8 +81,14 @@
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
+#include "rm_engine/debug_console/editor/Connector.h"
+#include "rm_engine/debug_console/runtime/Id.h"
+#include "rm_engine/game_dialog/editor/Connector.h"
+#include "rm_engine/game_dialog/runtime/Id.h"
 #include "rm_engine/game_ui/editor/Connector.h"
 #include "rm_engine/game_ui/runtime/Id.h"
+#include "rm_engine/game_ui_x_3d/editor/Connector.h"
+#include "rm_engine/game_ui_x_3d/runtime/Id.h"
 #include "rm_engine/space2d/runtime/Id.h"
 #include "rm_engine/space3d/editor/Thumbnail.h"
 #include "rm_engine/space3d/runtime/Id.h"
@@ -130,6 +138,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {physics::kPluginId, &physics::RegisterEditor},
         {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
         {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
+        {easy_controls_x_2d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動 (横から・上から)・簡易カメラ (2D。ランタイムだけ)
         {tween::kPluginId, nullptr},               // 物の Tween: 部品「動き」・システム・rm::Tween (空間を知らない。ランタイムだけ)
         {tween_x_3d::kPluginId, nullptr},          // Tween の 3D の Transform とメッシュの色 (ランタイムだけ)
         {tween_x_2d::kPluginId, nullptr},          // Tween の Transform 2D とスプライトの色 (ランタイムだけ)
@@ -138,8 +147,12 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {path_x_3d::kPluginId, &path_x_3d::RegisterEditor},    // 道の 3D の Transform (エディター: シーンビューの線と点)
         {path_x_2d::kPluginId, &path_x_2d::RegisterEditor},    // 道の Transform 2D (エディター: シーンビューの線と点)
         {path_x_physics::kPluginId, nullptr},                  // 道で動かす間だけ剛体をキネマティックに (ランタイムだけ)
+        {path_x_navigation::kPluginId, nullptr},               // 道に沿って動く床に、横から見るナビの動く者を乗せる (ランタイムだけ)
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
+        {game_ui_x_3d::kPluginId, &game_ui_x_3d::RegisterEditor},
+        {game_dialog::kPluginId, &game_dialog::RegisterEditor},  // 会話: パネル「会話」・作成 ▸ 会話・追加 ▸ UI ▸ 会話の窓
+        {debug_console::kPluginId, &debug_console::RegisterEditor},  // デバッグコンソール: Play 中の ` で開く・書き出しの「入れる」
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},
         {navigation_x_3d::kPluginId, nullptr},

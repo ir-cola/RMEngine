@@ -75,6 +75,8 @@ public:
     float Rms(int bus) const;
     float BlockPeak(int bus) const;  // 直前のブロックのピーク (サイドチェインの鍵)
     std::vector<BusMeter> Meters() const;
+    // バス `bus` の `slot` 番目の効果の見せる値 (Effect::Readout。どのスレッドからでも)。入れた数 (無い: 0)。
+    int Readout(int bus, int slot, std::span<float> out) const;
 
     // AudioEngine::Render が使う、バスごとの置き場 (ゲームのスレッド。作ったときに `frames` フレーム分を取る)。
     std::span<float> Scratch(int bus, size_t frames);

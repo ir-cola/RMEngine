@@ -1,9 +1,9 @@
-// すり抜けの矢印の純粋な計算 (plugins/rm_engine/physics/editor/OneWayLines.h。docs/ONE_WAY.md 4 章) のテスト:
+// すり抜けの矢印の純粋な計算 (plugins/rm_engine/physics/runtime/OneWayLines.h。docs/ONE_WAY.md 4 章) のテスト:
 // 長さの決まり・2D の辺の真ん中 / 角 / 円の端から外へ・物と一緒に回る向き (OneWay.h)・3D の中心から外へ。
 
 #include "Test.h"
 
-#include "rm_engine/physics/editor/OneWayLines.h"
+#include "rm_engine/physics/runtime/OneWayLines.h"
 #include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 

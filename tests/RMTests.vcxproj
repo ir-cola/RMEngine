@@ -99,6 +99,9 @@
     <ClCompile Include="TestAudioHrtf.cpp" />
     <ClCompile Include="TestAudioHrtfEngine.cpp" />
     <ClCompile Include="TestAudioEffects.cpp" />
+    <ClCompile Include="TestAudioColor.cpp" />
+    <ClCompile Include="TestAudioStrength.cpp" />
+    <ClCompile Include="TestAudioPitch.cpp" />
     <ClCompile Include="TestMixerEditor.cpp" />
     <ClCompile Include="TestAudioSpaceEditor.cpp" />
     <ClCompile Include="TestAudioHrtfEditor.cpp" />
@@ -112,9 +115,11 @@
     <ClCompile Include="TestScriptsAbi7.cpp" />
     <ClCompile Include="TestScriptMath.cpp" />
     <ClCompile Include="TestEasyControls.cpp" />
+    <ClCompile Include="TestEasyControls2D.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
+    <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
     <ClCompile Include="TestProfiler.cpp" />
@@ -135,6 +140,7 @@
     <ClCompile Include="TestPathEditor.cpp" />
     <ClCompile Include="TestJointEditor.cpp" />
     <ClCompile Include="TestOneWayLines.cpp" />
+    <ClCompile Include="TestDebugConsole.cpp" />
     <ClCompile Include="TestChain.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />
@@ -237,6 +243,13 @@
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Reverb.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Delay.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Dynamics.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Gate.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Fft.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Pitch.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Oversample.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Distortion.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Modulation.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Stereo.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\MixGraph.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Spatial.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Hrtf.cpp" />
@@ -281,7 +294,10 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptSky3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\RenderPicture.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScreenViews.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptTransform2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptCamera2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Register.cpp">
       <!-- (Register.cpp が 2 つ: それぞれ別のオブジェクトにする) -->
       <ObjectFileName>$(IntDir)game_x_2d\</ObjectFileName>
@@ -306,6 +322,7 @@
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticleEffect.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\Presets.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticlePlayer.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles\runtime\Lines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ScriptParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleStats.cpp" />
@@ -351,6 +368,7 @@
       <ObjectFileName>$(IntDir)climate_x_3d\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="TestTilemap.cpp" />
+    <ClCompile Include="TestTilemapImport.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />
     <ClCompile Include="TestTerrainNav.cpp" />
@@ -407,6 +425,11 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAuto.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAnim.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\Xml.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\MapImport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\TiledImport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\LdtkImport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\editor\TileImport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileGeometry.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileColliders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileGimmicks.cpp" />
@@ -480,7 +503,10 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_animation2d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="TestGameDialog.cpp" />
+    <ClCompile Include="TestGameLanguage.cpp" />
     <ClCompile Include="TestGameUi.cpp" />
+    <ClCompile Include="TestWorldUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_ui\</ObjectFileName>
@@ -490,10 +516,34 @@
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiMotion.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiControls.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptUi.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\TextTable.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Language.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptLang.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiPlace.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui_x_3d\runtime\WorldUi.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_ui_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_dialog\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Dialog.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\DialogService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\ScriptDialog.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)debug_console\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Console.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Commands.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\ConsoleService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\ScriptConsole.cpp" />
     <ClCompile Include="..\tools\rmgen\Scanner.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\OwnScript.cpp" />
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_3d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)easy_controls_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\easy_controls_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)easy_controls_x_2d\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenWorld.cpp" />
@@ -515,7 +565,8 @@
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\ScriptPath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\editor\PathEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\editor\JointEdit.cpp" />
-    <ClCompile Include="..\plugins\rm_engine\physics\editor\OneWayLines.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\runtime\OneWayLines.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\runtime\ShapeLines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\editor\ChainLayout.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)paths\</ObjectFileName>
@@ -528,6 +579,9 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\path_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)path_x_physics\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\path_x_navigation\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)path_x_navigation\</ObjectFileName>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

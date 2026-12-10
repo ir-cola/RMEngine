@@ -233,7 +233,7 @@ inline bool FindPath(Vec2 a, Vec2 b, std::vector<Vec2>& out, int directions = 4)
 }  // namespace NavGrid
 
 // 部品「横の動く者」のある物 (横スクロール: 行き先の下の足場へ。歩く・跳ぶ・落ちる。着いたら NavArrived、
-// 跳ぶ / 落ちる始めに NavJump: e.number 0 / 1)。部品「横から見るナビ」が要る。
+// 跳ぶ / 落ちる / すり抜け床から降りる始めに NavJump: e.number 0 / 1 / 2)。部品「横から見るナビ」が要る。
 class NavSideAgent {
 public:
     explicit NavSideAgent(Entity e) : agent_(e) {}

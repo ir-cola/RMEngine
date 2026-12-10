@@ -8,9 +8,13 @@
 //                  シェーダー、全部を動かすコンピュートシェーダー、カメラに向いた四角の描画
 //                  (ParticleShader.h)。シェーダーはテキストとデバイスごとに 1 度だけ作り、すべての
 //                  プレイヤーで共有する (同じエフェクトの松明が百本あっても、コンパイルは 1 回)。
+//                  サブエミッター (子が親の粒の知らせから出す) は GPU の中でつなぐ (ParticleShader.h)。
+//                  線のエミッター (稲妻・ビーム) は CPU で形を決め (Lines.h)、帯にして描く。
 //
 // プレイヤーは GPU のデバイスが作り直された時に作り直す (platform::Gfx::Generation: 持ち主の仕事)。
 
+#include "base/Math.h"
+#include "rm_engine/particles/runtime/Lines.h"
 #include "rm_engine/particles/runtime/ModuleSource.h"
 #include "rm_engine/particles/runtime/ParticleEffect.h"
 #include "rm_engine/particles/runtime/ParticleShader.h"
@@ -21,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -84,6 +89,8 @@ public:
     void SetEmitting(bool on);
     bool Emitting() const { return emitting_; }
     void Emit(uint32_t count) { pending_ += count; }
+    // 線 (稲妻・ビーム) の「線の終わり: 目標」が向かう所 (ワールド); nullopt: 無い (向きと長さ)。
+    void SetTarget(std::optional<Vec3> target) { target_ = target; }
     // dt だけ進める (`world` が置いたエミッターの位置から新しい粒を出す - 列優先の 4x4)。
     void Advance(ID3D11Device* device, ID3D11DeviceContext* ctx, const float world[16], float dt, const CollisionWorld* collide = nullptr);
     // 粒を描く: 呼び出し側が絵のレンダーターゲットと深度バッファーを結びつけてある。`images`:
@@ -91,6 +98,8 @@ public:
     using ImageLookup = std::function<ID3D11ShaderResourceView*(const AssetRef&)>;
     void Draw(ID3D11DeviceContext* ctx, const ViewConstants& view, const ImageLookup& images = {});
 
+    // 線のエミッターの、最後の Advance での始まりと終わり (線でない・出ていない: nullopt)。
+    std::optional<LineEnds> Line(size_t emitter) const;
     // エミッターが動かせない理由 (シェーダーがコンパイルできなかった: コンパイラーの言葉); 空: 動く。
     std::string Error(size_t emitter) const;
     // すべてのエミッターが終わった (ループしておらず、粒が消えるだけの時間もたった)。
@@ -112,12 +121,18 @@ private:
     struct Emitter;
     static bool MakeCounter(ID3D11Device* device, Emitter& e);
     static void ReadBackCount(ID3D11DeviceContext* ctx, Emitter& e);
+    void Wire();
+    void AdvanceLine(Emitter& e, const float world[16], float dt, const CollisionWorld* collide);
+    void DrawLine(ID3D11DeviceContext* ctx, Emitter& e, const ViewConstants& view);
+    // もう粒を出さず、出た粒も消えた (Finished の 1 つ分)。
+    bool EmitterDone(const Emitter& e) const;
     std::shared_ptr<const ParticleEffect> effect_;
     std::vector<std::unique_ptr<Emitter>> emitters_;
     std::vector<std::string> problems_;
     float time_ = 0;
     bool emitting_ = true;
     uint32_t pending_ = 0;
+    std::optional<Vec3> target_;
     // エミッターが当たる相手 (みんなで共有する): 形と、深度のカメラ。
     Microsoft::WRL::ComPtr<ID3D11Buffer> shapes_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shapesView_;

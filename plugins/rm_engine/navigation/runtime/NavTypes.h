@@ -50,6 +50,9 @@ struct NavAreaVolume {
     std::vector<Vec2> outline;  // (x, z)。凸
     float minY = 0, maxY = 0;
     uint8_t area = kAreaNormal;
+    // 2D の壁だけ: 片側だけの形 (すり抜け床など) の受け止める側 (平面の x, y)。(0, 0): 固い。
+    // 見るのは横から見るナビだけ (上から見る 2D の焼き方には、いつもの壁)。
+    Vec2 oneWayUp{0, 0};
 };
 
 // つなぎの線 (Detour のオフメッシュリンク): a から b へ (両方向なら b から a へも) 跳べる・歩ける線。
@@ -70,6 +73,8 @@ struct NavInput {
     std::vector<uint32_t> indices;  // 三角形ごとに 3 つ。表は外から見て反時計回り (エンジンの決まり)
     std::vector<uint8_t> areas;     // 三角形ごと (上の番号)
     std::vector<NavAreaVolume> volumes;
+    // 2D だけ: はしご (平面の多角形)。見るのは横から見るナビだけ (docs/NAVIGATION.md 18-2)。
+    std::vector<std::vector<Vec2>> ladders;
 
     size_t Triangles() const { return indices.size() / 3; }
     void AddTriangle(Vec3 a, Vec3 b, Vec3 c, uint8_t area) {

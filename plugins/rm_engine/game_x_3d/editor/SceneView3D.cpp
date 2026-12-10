@@ -14,12 +14,16 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/RenderPicture.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_x_3d/editor/PoseLines.h"
 #include "rm_engine/game_x_3d/editor/SceneOverlay.h"
 #include "rm_engine/game_x_3d/editor/SceneTool.h"
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
@@ -44,6 +48,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <cstring>
 #include <deque>
@@ -138,6 +143,7 @@ struct Picture {
     bool drawersMade = false;
     std::optional<double> drawnAt;
     std::vector<space3d::ExtraDraw> extras;
+    std::vector<space3d::ExtraDraw> overlays;  // 仕上げの後に描くもの (WorldDrawer::PrepareOverlays)
     game_x_3d::SkyPainter sky;  // この絵が描くシーンの 空
     std::optional<space3d::PostSettings> post;  // この絵の仕上げ (RenderFrame::post が指す)
     game_x_3d::LutReader lut;                   // 仕上げの色の表 (.cube)
@@ -441,7 +447,12 @@ private:
         // 絵はキャッシュから (毎フレーム頼む: 使っている間は残り、ファイルが変わると読み直される)。
         m.draw = MaterialLook(*m.material, [&](const MaterialPicture& pic, size_t) -> space3d::TextureRef {
             const std::filesystem::path file = host.host.AssetFile(pic.image);
-            return file.empty() ? nullptr : textures_.Get(main_.renderer, file, pic.use, pic.srgb, now_);
+            if (file.empty()) return nullptr;
+            if (game_production::IsRenderPictureFile(PathToUtf8(file.filename().wstring()))) {
+                // 映す絵: ゲームビューが描くカメラの今の絵 (docs/SPLIT_SCREEN.md)。
+                return live_.Get(pic.image.guid, main_.renderer, host.pictures, host.assetBytes);
+            }
+            return textures_.Get(main_.renderer, file, pic.use, pic.srgb, now_);
         });
         return &m.draw;
     }
@@ -1171,10 +1182,15 @@ private:
     }
 
     // シーンのカメラ越し。ゲームが見るとおり。
-    static space3d::RenderFrame CameraFrame(const Placed& cam, const game_production::SceneViewHost& host) {
+    static space3d::RenderFrame CameraFrame(const Placed& cam, const game_production::SceneViewHost& host) { return CameraFrame(cam, host, host.aspect, 0); }
+    // ... `aspect` の絵に。`wide` > 0: 枠がそれより縦長なら見える範囲を広げる (画面分け: ScreenView::wideAspect)。
+    static space3d::RenderFrame CameraFrame(const Placed& cam, const game_production::SceneViewHost& host, float aspect, float wide) {
+        Camera seen = *cam.camera;
+        seen.fieldOfView = game_production::WidenedFov(seen.fieldOfView, wide, aspect);
+        seen.orthographicSize = game_production::WidenedHeight(seen.orthographicSize, wide, aspect);
         space3d::RenderFrame f;
         f.view = space3d::ViewFromWorld(cam.world);
-        f.projection = ProjectionOf(*cam.camera, host.aspect);
+        f.projection = ProjectionOf(seen, aspect);
         f.clear = BackgroundOf(*cam.camera, host.background);
         f.shadows = true;  // 光が決める (影を落とす)
         // 影の濃さは RenderFrame の既定のまま (書き出したゲームと同じ。テーマの色にしない)。
@@ -1184,13 +1200,15 @@ private:
     // Build が作ったものを `pic` に描き、r に見せる (このウィンドウのピクセルで: 高 DPI の画面でも
     // くっきり)。
     // camera: シーンのカメラ越しの絵ならそのカメラ (仕上げを上書きしているか見る)。null: シーンビュー自身のカメラ。
-    void Show(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame f, const Camera* camera = nullptr) {
+    // into: 映す絵 (r には描かず、その絵に描き込む。大きさはその絵)。
+    void Show(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame f, const Camera* camera = nullptr,
+              game_production::PictureTargets::Target* into = nullptr, const std::string& intoGuid = {}) {
         ID2D1DeviceContext* dc = c.P().DC();
         float dpiX = 96, dpiY = 96;
         dc->GetDpi(&dpiX, &dpiY);
         const float scale = dpiX / 96.f;
-        f.width = static_cast<uint32_t>(std::max(1.f, std::round(r.w * scale)));
-        f.height = static_cast<uint32_t>(std::max(1.f, std::round(r.h * scale)));
+        f.width = into ? into->width : static_cast<uint32_t>(std::max(1.f, std::round(r.w * scale)));
+        f.height = into ? into->height : static_cast<uint32_t>(std::max(1.f, std::round(r.h * scale)));
         f.lines = lines_;
         f.debugLines = debugLines_;
         f.boxes = boxes_;
@@ -1254,11 +1272,13 @@ private:
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
         if (overhead_) {
             pic.extras.clear();
+            pic.overlays.clear();
         } else {
             RM_PROFILE("ほかのプラグインの絵の準備", profile::Category::Draw);
             PrepareExtras(c, host, pic, f, sky && sky->kind != game_x_3d::SkyKind::None ? &skyLook_ : nullptr, !ownCamera || state_.sky, dt, pictureName);
         }
         f.extras = pic.extras;
+        f.overlays = pic.overlays;
         // 骨のあるモデルの姿勢 (アニメーター: MeshPose.h。書き出したゲームと同じ ApplyPoses)。
         if (!pic.posersMade) {
             pic.posersMade = true;
@@ -1283,8 +1303,16 @@ private:
         }
         ID3D11Texture2D* picture = pic.renderer.Render(host.host.Graphics().D3DContext(), f);
         ReportSeen(pic.posers, meshOwners_, pic.renderer.MeshScreenSizes());  // (遠い物の姿勢を間引く)
-        if (game_production::ViewReportsWanted() && !overhead_ && (host.game || &pic == &main_)) ReportDrawing(host, pic, f);
+        if (game_production::ViewReportsWanted() && !overhead_ && (host.game || &pic == &main_) && !into) ReportDrawing(host, pic, f);
         if (!picture) return;
+        if (into) {
+            // 映す絵: その絵に写す (同じ大きさ)。同じフレームのマテリアルの絵にも。
+            ID3D11DeviceContext* ctx = host.host.Graphics().D3DContext();
+            ctx->CopyResource(into->texture.Get(), picture);
+            into->written = host.pictures ? host.pictures->Frame() : 1;
+            live_.Refresh(ctx, intoGuid, into->texture.Get());
+            return;
+        }
         if (picture != pic.texture || dc != pic.dc || !pic.bitmap) {
             pic.bitmap.Reset();
             Microsoft::WRL::ComPtr<IDXGISurface> surface;
@@ -1362,6 +1390,7 @@ private:
     void PrepareExtras(ui::Context& c, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame& frame, const SkyLook* sky,
                        bool atmosphere, float dt, const char* picture) {
         pic.extras.clear();
+        pic.overlays.clear();
         if (!pic.drawersMade) {
             pic.drawersMade = true;
             for (const auto& d : host.host.Registry().Contributions<WorldDrawInfo>(kWorldDrawPoint)) {
@@ -1389,6 +1418,7 @@ private:
         };
         wf.shape = [&pic](space3d::Shape s) { return pic.renderer.ShapeOf(s); };
         wf.worldMeshes = worldMeshes_;
+        wf.settings = host.settings;
         // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
         for (const auto& d : pic.drawers) {
             FrameAdditions add;
@@ -1405,6 +1435,7 @@ private:
         bool moving = false;
         for (const auto& d : pic.drawers) {
             d->Prepare(wf, pic.extras);
+            d->PrepareOverlays(wf, pic.overlays);
             moving = moving || d->Animating();
         }
         if (moving) c.RequestAnimation();
@@ -1412,36 +1443,66 @@ private:
 
     // --- ゲームビュー ---------------------------------------------------------------------
     // ゲーム設定の 最初のカメラ 越しに、ゲーム画面の形で描く。できないときは足りないもの
-    // (と、設定へ行く道) を出す。
+    // (と、設定へ行く道) を出す。画面分け・重ねる枠・映す絵 (SceneViewHost::views) は、一覧の順に
+    // 画面ごとの絵 (0 番目は main_) で描く (書き出したゲームと同じ順と枠: ScreenViews.h)。
     void DrawGame(ui::Context& c, const Rect& r, game_production::SceneViewHost& host) {
-        std::wstring problem;
-        const Placed* cam = nullptr;
-        const game_production::SceneEntity* e = host.camera != 0 ? host.scene.Find(static_cast<int>(host.camera)) : nullptr;
-        if (e) cam = FindPlaced(e->data.id);
-        if (host.camera == 0) {
-            problem = Tr(L"ゲームの設定の「最初のカメラ」が選ばれていません。カメラの部品を付けたエンティティを選ぶと、そこから見た絵がここに映ります。");
-        } else if (!e) {
-            problem = Tr(L"「最初のカメラ」のエンティティがシーンにありません (消されたかもしれません)。ゲームの設定で選び直してください。");
-        } else if (!cam || !cam->camera) {
-            problem = TrF(L"「{}」にカメラの部品がありません (Transform も要ります)。インスペクターの「部品を足す」でカメラを付けてください。", Utf8ToWide(e->data.name));
-        } else if (!cam->active) {
-            problem = TrF(L"カメラの「{}」が有効ではありません。有効にすると、そこから見た絵が映ります。", Utf8ToWide(e->data.name));
+        const game_production::ScreenView whole{.camera = host.camera, .area = {0, 0, host.screen.x, host.screen.y}, .player = 0};
+        const std::span<const game_production::ScreenView> views = host.views.empty() ? std::span(&whole, 1) : std::span(host.views);
+        const bool split = std::count_if(views.begin(), views.end(), [](const game_production::ScreenView& v) { return v.player >= 0; }) > 1;
+        if (!split) {
+            std::wstring problem;
+            const Placed* cam = nullptr;
+            const game_production::SceneEntity* e = host.camera != 0 ? host.scene.Find(static_cast<int>(host.camera)) : nullptr;
+            if (e) cam = FindPlaced(e->data.id);
+            if (host.camera == 0) {
+                problem = Tr(L"ゲームの設定の「最初のカメラ」が選ばれていません。カメラの部品を付けたエンティティを選ぶと、そこから見た絵がここに映ります。");
+            } else if (!e) {
+                problem = Tr(L"「最初のカメラ」のエンティティがシーンにありません (消されたかもしれません)。ゲームの設定で選び直してください。");
+            } else if (!cam || !cam->camera) {
+                problem = TrF(L"「{}」にカメラの部品がありません (Transform も要ります)。インスペクターの「部品を足す」でカメラを付けてください。", Utf8ToWide(e->data.name));
+            } else if (!cam->active) {
+                problem = TrF(L"カメラの「{}」が有効ではありません。有効にすると、そこから見た絵が映ります。", Utf8ToWide(e->data.name));
+            }
+            if (!problem.empty()) {
+                const float cy = r.y + r.h * 0.5f;
+                ui::TextStyle ts;
+                ts.size = 13;
+                ts.wrap = true;
+                ts.color = theme::TextDim;
+                ts.h = ui::HAlign::Center;
+                ts.v = ui::VAlign::Bottom;
+                c.P().Text({r.x + 24, r.y + 8, r.w - 48, cy - r.y}, problem, ts);
+                const Rect button{r.x + (r.w - 200) * 0.5f, cy + 16, 200, 36};
+                if (host.openSettings && w::Button(c, "game_camera_settings", button, Tr(L"ゲームの設定を開く"))) host.openSettings();
+                return;
+            }
         }
-        if (!problem.empty()) {
-            const float cy = r.y + r.h * 0.5f;
-            ui::TextStyle ts;
-            ts.size = 13;
-            ts.wrap = true;
-            ts.color = theme::TextDim;
-            ts.h = ui::HAlign::Center;
-            ts.v = ui::VAlign::Bottom;
-            c.P().Text({r.x + 24, r.y + 8, r.w - 48, cy - r.y}, problem, ts);
-            const Rect button{r.x + (r.w - 200) * 0.5f, cy + 16, 200, 36};
-            if (host.openSettings && w::Button(c, "game_camera_settings", button, Tr(L"ゲームの設定を開く"))) host.openSettings();
-            return;
+        if (!Start(main_, host)) return;  // (どの画面の絵も main_ の描き手でメッシュと絵を GPU に上げる)
+        const Rect at = Fit(r, host.aspect);
+        if (split) game_production::FillSplitGaps(c.P().DC(), at.x, at.y, at.w, at.h);  // (すき間とカメラの無い枠: 黒)
+        live_.Refresh(host.host.Graphics().D3DContext(), host.pictures);  // (前のフレームの映す絵)
+        for (size_t i = 0; i < views.size(); ++i) {
+            const game_production::ScreenView& v = views[i];
+            const Placed* cam = v.camera != 0 ? FindPlaced(static_cast<int>(v.camera)) : nullptr;
+            if (!cam || !cam->camera || !cam->active) continue;  // (カメラ (2D)・カメラの無い枠)
+            if (i > 0 && gamePictures_.size() < i) gamePictures_.resize(i);
+            if (i > 0 && !gamePictures_[i - 1]) gamePictures_[i - 1] = std::make_unique<Picture>();
+            Picture& pic = i == 0 ? main_ : *gamePictures_[i - 1];
+            if (!Start(pic, host)) continue;
+            Build(host, true);  // (Show が物の列に地形を足すので、絵ごとに組み直す)
+            if (!v.target.empty()) {
+                auto* into = host.pictures ? host.pictures->Get(v.target, host.assetBytes, host.host.Graphics(), c.P().DC())
+                                           : nullptr;
+                if (!into) continue;
+                const float aspect = static_cast<float>(into->width) / static_cast<float>(std::max(1u, into->height));
+                Show(c, at, host, pic, CameraFrame(*cam, host, aspect, 0), &*cam->camera, into, v.target);
+                continue;
+            }
+            const game_production::ViewArea va = game_production::Placed(v.area, host.screen, at.x, at.y, at.w, at.h);
+            if (va.w < 1 || va.h < 1) continue;
+            const Rect area{va.x, va.y, va.w, va.h};
+            Show(c, area, host, pic, CameraFrame(*cam, host, area.w / area.h, v.wideAspect), &*cam->camera);
         }
-        Build(host, true);
-        Show(c, Fit(r, host.aspect), host, main_, CameraFrame(*cam, host), &*cam->camera);
     }
 
     // --- 真上から見た地図 (SceneViewHost::overhead) -----------------------------------------
@@ -1963,6 +2024,8 @@ private:
     uint64_t generation_ = 0;  // 以下のすべてを作った GPU のデバイス (platform::Gfx::Generation)
     Picture main_;     // ビュー
     Picture preview_;  // 選んだカメラの絵 (最初に必要になったときに始める)
+    std::vector<std::unique_ptr<Picture>> gamePictures_;  // ゲームビューの 2 つ目からの画面の絵 (SceneViewHost::views の 1 番から)
+    game_x_3d::LivePictures live_;                       // マテリアルに貼る映す絵
     std::optional<Rect> previewAt_;
     std::optional<Rect> turnAt_;  // 2D の向きの箱 (右上。2D の間だけ)
     std::optional<std::vector<const SceneOverlayInfo*>> overlayInfos_;           // 寄せられた操作 (最初に集める)

@@ -3,6 +3,184 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.140",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 動く床に対応しました。「道に沿って動く」床で、敵が乗り場で待ち、乗って穴を渡り、エレベーターで上がります (NavRide の 1 / 0)。部品「動く床 (ナビ)」で乗れない床にでき、止まっている床は待たずに別の道を探します",
+          "en": "Side-view navigation: moving platforms are supported. Enemies wait for Path Follower platforms, ride them across pits and up like elevators (NavRide 1 / 0). The Moving platform (nav) component can keep them off a platform, and they look for another way instead of waiting for a stopped one"
+        }
+      ]
+    },
+    {
+      "version": "0.0.139",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 坂に対応しました。敵が坂に沿って歩き、型の「登れる坂」より急な坂は重力で速くなりながら滑り降ります (NavSlide の 1 / 0)",
+          "en": "Side-view navigation: slopes are supported. Enemies walk along slopes and slide down slopes steeper than the agent type's Max slope, speeding up with gravity (NavSlide 1 / 0)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.138",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: はしごに対応しました。追加 ▸ ナビ ▸ はしご (ナビ) か、タイルのタグ「はしご」。敵がはしごで高い足場へ登り降りします (横の動く者の「登る速さ」・NavClimb の 1 / 0)",
+          "en": "Side-view navigation: ladders are supported. Add ▸ Navigation ▸ Ladder (nav), or tag tiles with はしご. Enemies climb up and down ladders to reach high platforms (the side agent's Climb speed; NavClimb 1 / 0)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.137",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: すり抜け床に対応しました。敵がすり抜け床の上を歩き、真下から跳んで床を抜けて乗り、床の上から真下へ降ります (NavJump の number 2)。横向き・下向きの一方通行の形も向きどおりに通ります",
+          "en": "Side-view navigation: one-way platforms are supported. Enemies walk on them, jump up through them from below and drop down through them (NavJump number 2). Sideways and downward one-way shapes are passed in their direction"
+        }
+      ]
+    },
+    {
+      "version": "0.0.136",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "デバッグコンソール (新しいプラグイン): Play 中に ` キー (日本語のキーボードは @。ゲームの設定で変えられる) で開き、コマンドを打てます (時間の倍率・一時停止・シーンの切り替え・グローバル変数・当たりの形の線・FPS)。ログは色分けして出ます。スクリプトは rm::Console::Add で自分のコマンドを足せます。書き出しの「デバッグコンソールを入れる」をオンにすると、書き出したゲームでも開けます",
+          "en": "Debug console (new plugin): during Play, open it with the ` key (@ on a Japanese keyboard; changeable in the game settings) and type commands (time scale, pause, scene switching, global variables, collider lines, FPS). Logs show color-coded. Scripts can add their own commands with rm::Console::Add. Turn on \"Include the debug console\" in Export to open it in exported games too"
+        }
+      ]
+    },
+    {
+      "version": "0.0.135",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム: 画面分けとミニマップ。シーンの設定「画面分け」で 2〜4 人の画面に分け (プレイヤーごとのカメラ)、カメラの「映し方」で画面の隅に重ねたり、映す絵 (.rmrt) に描いて UI の画像やマテリアルに出したりできます。UI のキャンバスは「プレイヤーの画面」でその人の画面の中に",
+          "en": "Game: split screen and minimaps. The scene setting \"Split screen\" divides the screen for 2 to 4 players (a camera per player), and a camera's \"Output\" can overlay it in a corner of the screen or draw it into a render picture (.rmrt) shown by UI images and materials. UI canvases can be placed inside one player's screen"
+        }
+      ]
+    },
+    {
+      "version": "0.0.134",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム UI: 3D の世界に置く UI (HP バー・名札) を足しました。追加 ▸ UI ▸ 3D の世界の UI で作り、キャラクターの子にすると一緒に動きます。向き (カメラを向く・立ったまま・固定)・大きさ (画面の上で同じ・距離で小さく・下限と上限)・隠れ方 (手前・物の後ろ・薄く) が選べ、ボタンはマウスで押せます",
+          "en": "Game UI: added UI placed in the 3D world (HP bars, name tags). Create it with Add ▸ UI ▸ 3D world UI; make it a child of a character and it follows. You can choose its facing (face the camera, upright, fixed), size (same on screen, smaller with distance, with min and max) and occlusion (in front, behind objects, faded), and its buttons can be clicked with the mouse"
+        }
+      ]
+    },
+    {
+      "version": "0.0.133",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: 効果に「音の高さ」の 2 つを足しました。ピッチシフター (速さを変えずに高さを変える。和音にも) とオートチューン (声をキーと音階の一番近い音へ直す。Play 中は測った高さが出ます)",
+          "en": "Sound mixer: added 2 pitch effects. Pitch shifter (changes pitch without changing speed; works on chords) and autotune (corrects a voice to the nearest note of a key and scale; shows the measured pitch during Play)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.132",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: ダイナミクスに 4 つ足しました。ノイズゲート (小さい音を消す。鍵のバスで開け閉めも)・エキスパンダー・ディエッサー (声の「サ・シ」を抑える)・マキシマイザー (割れずに大きく)",
+          "en": "Sound mixer: added 4 dynamics effects. Noise gate (silences quiet parts; can also open and close by a key bus), expander, de-esser (tames \"s\" sounds in voices) and maximizer (louder without clipping)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.131",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: 効果に「色づけ」の 10 種を足しました。揺らす (コーラス・フランジャー・フェイザー・トレモロ)・歪ませる (サチュレーター・オーバードライブ・ディストーション・ビットクラッシャー)・左右 (パン・ステレオイメージャー)。歪みは中で 4 倍の細かさで計算し、高い音がザラつきにくくなっています",
+          "en": "Sound mixer: added 10 \"coloring\" effects. Modulation (chorus, flanger, phaser, tremolo), drive (saturator, overdrive, distortion, bitcrusher) and stereo (pan, stereo imager). The distortions compute at 4x internally so the highs stay clean"
+        }
+      ]
+    },
+    {
+      "version": "0.0.130",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "タイルマップ: Tiled (.tmx / .tmj) と LDtk (.ldtk) のマップを読めるようになりました。アセットのパネルでマップを右クリックして「タイルマップに変換」すると、タイルセットとタイルマップの Prefab ができます (層・回転と反転・当たり・プロパティ・動くタイル・オブジェクト・LDtk の IntGrid とレベル)",
+          "en": "Tilemap: Tiled (.tmx / .tmj) and LDtk (.ldtk) maps can now be read. Right-click a map in the Assets panel and choose \"Convert to tilemap\" to get a tileset and a tilemap prefab (layers, rotation and flips, collision, properties, animated tiles, objects, and LDtk IntGrid and levels)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.129",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム制作: 書き出したゲームの文字を言語ごとに出せるようにしました (新しい「文字の表」タブで キー × 言語 の表を書き、文字 (UI) の「文字の表のキー」で引きます。ゲームの設定の「言語」で一覧と最初の言語を決め、遊ぶ人が選んだ言語は次も残ります。スクリプトは rm::Lang)",
+          "en": "Game making: exported games can show their text per language (write a key × language table in the new \"Text table\" tab and use it from a Text (UI)'s \"Text table key\". The game settings' \"Language\" sets the list and the first language, and the player's choice is kept for next time. Scripts use rm::Lang)"
+        },
+        {
+          "ja": "ゲーム制作: 会話の仕組みを足しました (新しいプラグイン「会話」。「会話」タブで 話す・選ぶ・もし・変数・イベント の行を上から書き、追加 ▸ UI ▸ 会話の窓 で名前・文・顔・選択肢の窓を作ります。文字送り・選択肢・文字の表の @キー・スクリプトの rm::Dialog。見本のテンプレート「会話の見本」)",
+          "en": "Game making: added dialogs (the new \"Dialog\" plugin. Write Say, Select, If, variable and event lines top to bottom in the \"Dialog\" tab, and make a window with a name, a sentence, a face and options with Add ▸ UI ▸ Dialog window. Typewriter text, options, @keys from the text table and rm::Dialog in scripts. A \"Dialog sample\" template)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.128",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "簡易操作の 2D 版: 部品「簡易移動 (2D 横から)」(走る・押す長さで高さが変わるジャンプ・空中ジャンプ・コヨーテタイム・壁ジャンプと壁ずり・下 + ジャンプで床を降りる・進む向きへ左右反転)・「簡易移動 (2D 上から)」(8 方向 / 4 方向・低速移動と当たりの印・画面の外に出ない)・「簡易カメラ (2D)」(追う・遊びの枠・先読み・四角の範囲で止まる) を足しました",
+          "en": "Easy controls for 2D: added the components \"Easy Move (2D side view)\" (run, jump height by how long you hold, air jumps, coyote time, wall jump and wall slide, down + jump to drop through floors, flip to face the move direction), \"Easy Move (2D top-down)\" (8 / 4 directions, slow mode with a hitbox marker, stay on screen) and \"Easy Camera (2D)\" (follow, dead zone, look-ahead, stop inside a rectangle)"
+        },
+        {
+          "ja": "新しいテンプレート「簡易操作の見本 (2D)」: 横からのシーンと上からのシーンの 2 つ。Visual Studio なしで遊べます",
+          "en": "New template \"Easy controls sample (2D)\": two scenes, a side view and a top-down view. Playable without Visual Studio"
+        }
+      ]
+    },
+    {
+      "version": "0.0.127",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "パーティクル: サブエミッター。エミッターの「親」で、親の粒が生まれた・消えた・当たったときにその所から別の粒を出せます (花火・爆発の続き。GPU の中でつなぎます)",
+          "en": "Particles: sub-emitters. With an emitter's Parent, other particles can come out where a parent particle is born, dies or hits something (fireworks, what follows an explosion; connected inside the GPU)"
+        },
+        {
+          "ja": "パーティクル: エミッターの種類に「稲妻」(枝分かれする折れ線) と「ビーム」(2 点の間の線) を足しました。物に当たるとそこで止まり、当たった所から火花を出せます。終わりは向きと長さ・部品の「線の目標」・スクリプトの SetTarget で決めます",
+          "en": "Particles: added Lightning (a branching zigzag) and Beam (a line between two points) emitter kinds. They stop where they hit something and can throw sparks from there. The end comes from a direction and length, the component's Line target, or a script's SetTarget"
+        },
+        {
+          "ja": "パーティクル: プリセットに「花火」「電撃」「レーザー」を足しました。パーティクルのタブのプレビューは床から 1 m 上で出し、床に当たります",
+          "en": "Particles: added Fireworks, Electric shock and Laser presets. The Particles tab preview now emits 1 m above the floor, and the floor can be hit"
+        }
+      ]
+    },
+    {
+      "version": "0.0.126",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "物理: スクリプトから回す力 (AddTorque)・ある点を押す (AddForceAtPoint)・回る速さ・眠っているか / 起こす・重力の読み書き・球に重なる物 (OverlapSphere)・壁の手前で止まる移動 (MoveTo) を使えるようにしました",
+          "en": "Physics: scripts can now apply torque (AddTorque), push at a point (AddForceAtPoint), read and set angular velocity, check and wake sleeping bodies, read and set gravity, find objects overlapping a sphere (OverlapSphere), and move while stopping before walls (MoveTo)"
+        },
+        {
+          "ja": "スクリプト: 触れ終わり (OnCollisionExit) と、物理の刻みごとに呼ばれる OnFixedUpdate を足しました (前のプロジェクトは「スクリプトをビルド」を 1 回押してください)",
+          "en": "Scripts: added OnCollisionExit (contact ended) and OnFixedUpdate (called every physics step) (for older projects, press \"Build scripts\" once)"
+        },
+        {
+          "ja": "物理: 速い物が薄い壁を抜けにくくしました (1 刻みで通り過ぎたトリガーも届く・メッシュを裏から抜けない「両面で当たる」・円錐の先・速く回る剣やプロペラ)。剛体に「回る速さの上限」、シーンの物理に「当たりの細かさの上限」を足しました",
+          "en": "Physics: fast objects no longer pass through thin walls as easily (triggers crossed within one step are reported, meshes block from behind with \"Double-sided\", cone tips, fast-spinning swords and propellers). Added \"Max spin speed\" to rigid bodies and \"Max collision steps\" to scene physics"
+        },
+        {
+          "ja": "物理: 止まって眠った物を起こすと、触れたままなのに OnHit (トリガーなら OnTriggerEnter) がもう一度届いていたのを直しました",
+          "en": "Physics: fixed OnHit (or OnTriggerEnter for triggers) firing again when a resting, sleeping object was woken while still touching"
+        }
+      ]
+    },
+    {
       "version": "0.0.125",
       "date": "2026-12-09",
       "items": [

@@ -1,7 +1,8 @@
 // RMEasy.h - 簡易操作の計算 (プラグイン 簡易操作 が提供する)。速くなる・止まる・ジャンプ (コヨーテタイム・
 // 先行入力・空中ジャンプ)・高さからジャンプの速さ・カメラの向き・なめらかに追う。
 //
-// 簡易移動・簡易カメラ (3D。あとで 2D も) がこれを使う: 同じ式は 1 か所 (docs/NEXT_DESIGN.md 6-d の 4)。
+// 簡易移動・簡易カメラ (3D と 2D) がこれを使う: 同じ式は 1 か所 (docs/NEXT_DESIGN.md 6-d の 4)。2D の分: 押す長さで
+// ジャンプの高さ・壁で滑り落ちる・左右の向き・上から見る向き (4 / 8 方向)・箱の中に留める・カメラの遊びと動ける範囲・先読み。
 // 自分のスクリプトからも使える (RM.h の後に):
 //
 //   #include "RM.h"
@@ -148,6 +149,79 @@ inline float SmoothFactor(float dt, float time) {
 inline float PullIn(float distance, bool hit, float hitDistance, float minDistance) {
     if (!hit) return distance;
     return Math::Clamp(hitDistance, std::min(minDistance, distance), distance);
+}
+
+// --- 2D: 横から見る移動 (簡易移動 (2D 横から)。平面の X が右、Y が上) ------------------------------------------
+// 押す長さでジャンプの高さ: 上っている途中でジャンプを離したら、上向きの速さを「そこから minHeight (m) だけ上る速さ」
+// まで落とす (すぐ離せば低く、押し続ければ JumpSpeed の高さまで)。下っている・もう遅いときはそのまま。
+inline float CutJump(float upSpeed, float minHeight, float gravity) {
+    const float cut = JumpSpeed(minHeight, gravity);
+    return upSpeed > cut ? cut : upSpeed;
+}
+// 壁で滑り落ちる: 落ちる速さ (縦の速さが -) を maxFall (m/s) までにする。maxFall <= 0: 変えない。
+inline float LimitFall(float verticalSpeed, float maxFall) {
+    return maxFall > 0 && verticalSpeed < -maxFall ? -maxFall : verticalSpeed;
+}
+// 左右の向き (+1: 右、-1: 左)。入力 (input: -1..1) を倒している向き、なければ動いている向き (velocity: m/s)、
+// どちらも小さければ今の向き (facing) のまま。
+inline int FacingOf(int facing, float input, float velocity) {
+    if (std::fabs(input) > 0.1f) return input > 0 ? 1 : -1;
+    if (std::fabs(velocity) > 0.5f) return velocity > 0 ? 1 : -1;
+    return facing < 0 ? -1 : 1;
+}
+
+// --- 2D: 上から見る移動 (簡易移動 (2D 上から)) ---------------------------------------------------------------------
+// 入力 (inX: 右 +、inY: 上 +) の向き。directions: 4 (上下左右だけ。強く倒した方)・8 (斜めも。45 度ずつ)・ほか (そのまま)。
+// 長さは 1 まで (斜めに倒しても速くならない)。少し倒したスティックの長さは残す (ゆっくり歩く)。
+inline Vec2 TopDownDirection(float inX, float inY, int directions) {
+    const Vec2 v = ClampLength(Vec2{inX, inY}, 1.0f);
+    const float len = Length(v);
+    if (len < 1e-4f) return {0, 0};
+    if (directions == 4) return std::fabs(v.x) >= std::fabs(v.y) ? Vec2{v.x > 0 ? len : -len, 0} : Vec2{0, v.y > 0 ? len : -len};
+    if (directions == 8) {
+        const float step = Math::PI / 4;
+        const float a = std::round(std::atan2(v.y, v.x) / step) * step;
+        return Vec2{std::cos(a), std::sin(a)} * len;
+    }
+    return v;
+}
+// 箱の中に留める: 今 pos にいて velocity で dt 秒動くと、[lo, hi] の外へ出るなら、出ない所まで来る速さにする
+// (外にいたら中へ戻る速さ)。箱が点より狭い軸は真ん中へ。剛体 (速さで動く) にも、Transform (位置を書く) にも使える。
+inline Vec2 StayInside(Vec2 pos, Vec2 velocity, Vec2 lo, Vec2 hi, float dt) {
+    if (!(dt > 0)) return velocity;
+    auto axis = [&](float p, float v, float a, float b) {
+        const float next = a <= b ? Math::Clamp(p + v * dt, a, b) : (a + b) * 0.5f;
+        return (next - p) / dt;
+    };
+    return {axis(pos.x, velocity.x, lo.x, hi.x), axis(pos.y, velocity.y, lo.y, hi.y)};
+}
+
+// --- 2D: カメラ (簡易カメラ (2D)) ---------------------------------------------------------------------------------
+// 遊び (デッドゾーン): 見る点 focus のまわりの箱 (大きさ zoneSize、幅・高さ) の中で target が動く間は focus を動かさず、
+// 箱から出た分だけ focus を寄せる。zoneSize 0: いつも target。
+inline Vec2 FollowDeadZone(Vec2 focus, Vec2 target, Vec2 zoneSize) {
+    auto axis = [](float f, float t, float size) {
+        const float half = std::max(size, 0.0f) * 0.5f;
+        if (t > f + half) return t - half;
+        if (t < f - half) return t + half;
+        return f;
+    };
+    return {axis(focus.x, target.x, zoneSize.x), axis(focus.y, target.y, zoneSize.y)};
+}
+// 動ける範囲: カメラの真ん中 center を、見える範囲 (半分の大きさ halfExtent) が [lo, hi] の箱から出ない所に止める。
+// 箱が見える範囲より狭い軸は、箱の真ん中に置く。
+inline Vec2 ConfineCenter(Vec2 center, Vec2 halfExtent, Vec2 lo, Vec2 hi) {
+    auto axis = [](float c, float half, float a, float b) {
+        const float from = std::min(a, b) + half, to = std::max(a, b) - half;
+        return from <= to ? Math::Clamp(c, from, to) : (a + b) * 0.5f;
+    };
+    return {axis(center.x, halfExtent.x, lo.x, hi.x), axis(center.y, halfExtent.y, lo.y, hi.y)};
+}
+// 先読みの向き (1 つの軸): 追う物がこのフレームに moved 動いた。minSpeed (m/s) より速ければその向き (+1 / -1)、
+// そうでなければ今の向き (current) のまま (止まっても先読みが急に戻らない)。
+inline float LeadSign(float current, float moved, float dt, float minSpeed) {
+    if (!(dt > 0) || std::fabs(moved) / dt < minSpeed) return current;
+    return moved > 0 ? 1.0f : -1.0f;
 }
 
 }  // namespace rm::easy

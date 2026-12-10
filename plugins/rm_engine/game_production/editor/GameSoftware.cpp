@@ -6,6 +6,7 @@
 #include "core/asset/AssetIndex.h"
 #include "core/reflect/Data.h"
 #include "editor/app/Worker.h"
+#include "editor/assets/AssetFileType.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
 #include "editor/widgets/Theme.h"
@@ -693,6 +694,10 @@ public:
         for (const auto& b : host_.Registry().Contributions<ExportBaker>(kExportBakePoint)) {
             if (b.item->needsPlugin && std::any_of(assets.begin(), assets.end(), [&](const ExportAsset& a) { return b.item->needsPlugin(a); })) add(b.plugin);
         }
+        // 書き出しの設定で入れる物 (デバッグコンソールを入れる)。
+        for (const auto& x : host_.Registry().Contributions<ExportInclude>(kExportIncludePoint)) {
+            if (x.item->wanted && x.item->wanted(exportSettings_)) add(x.plugin);
+        }
         const Contributed<SceneViewInfo>* space = nullptr;
         const auto views = host_.Registry().Contributions<SceneViewInfo>(kSceneViewPoint);
         for (const auto& v : views) {
@@ -797,6 +802,10 @@ public:
             log::Info("Play 中は exe の名前を変えられません (止めてから)");
             return;
         }
+        if (Running() && name == "debugConsole") {
+            log::Info("Play 中は「デバッグコンソールを入れる」を変えられません (止めてから)");
+            return;
+        }
         auto push = [&](const reflect::TypeDesc& type, std::string_view field, void* object, reflect::Unknowns* unknowns) {
             for (size_t i = 0; i < type.fields.size(); ++i) {
                 if (type.fields[i].name != field) continue;
@@ -813,6 +822,7 @@ public:
         };
         if (name == "title") push(reflect::TypeOf<GameSettings>(), "title", &settings_, &unknowns_);
         if (name == "exeName") push(reflect::TypeOf<ExportSettings>(), "exeName", &exportSettings_, &exportUnknowns_);
+        if (name == "debugConsole") push(reflect::TypeOf<ExportSettings>(), "debugConsole", &exportSettings_, &exportUnknowns_);
     }
 
     // ゲームの設定 ▸ ビルド: ゲームの名前、exe の名前、出力先 (右に 出力先を選ぶ - ウィンドウが狭いときは
@@ -824,7 +834,7 @@ public:
         const float off = editor::w::BeginScroll(c, "export.scroll", r, contentH);
         const Rect area = Rect{r.x, r.y - off, r.w, std::max(r.h, contentH)}.Inset(14, 10, 14, 10);
         const float top = area.y;
-        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow()), ExportDebugNow()};
+        ExportView v{settings_.title, ExeNameNow(), PathToUtf8(OutputNow()), ExportDebugNow(), exportSettings_.debugConsole};
         constexpr float kBrowseW = 150;
         const bool browseBeside = area.w >= 460;  // (狭いとき: ボタンは欄の下に行く)
         // 名前 (インスペクターが描くとおりに)、それから 出力先 とそのボタン。
@@ -850,8 +860,8 @@ public:
         }
         y = std::max(whereBox.Bottom(), browse.Bottom()) + 2;
         editor::inspector::Block how{&reflect::TypeOf<ExportView>(), &v, nullptr, {}, {}, {}};
-        how.fields = {"debug"};
-        const Rect howBox{area.x - 12, y, area.w + 12, std::max(30.f + 10, debugInspector_.contentHeight)};
+        how.fields = {"debug", "debugConsole"};
+        const Rect howBox{area.x - 12, y, area.w + 12, std::max(2 * 30.f + 10, debugInspector_.contentHeight)};
         if (auto edit = editor::inspector::Draw(c, debugInspector_, howBox, std::span(&how, 1))) ApplyExportEdit(*edit);
         y = howBox.Bottom() + 8;
         ui::TextStyle ts;
@@ -1541,6 +1551,7 @@ private:
         scripts_.World().layers = &settings_.layers;
         debug_.Clear();
         scripts_.World().debug = &debug_;  // エディターが rm::Debug の線を見せる (書き出したゲームにはない)
+        scripts_.World().hostLines = &debug_;  // (デバッグコンソールの lines も同じ所に: ゲームビューとシーンビューが描く)
         // Game::LoadScene が切り替えられるシーン: ゲームの (一覧。これが一覧にないときはこれも)。
         // (書き出したゲームの番号のつけ方と同じ: ビルドから外したものはここにもない)
         playScenes_ = PlayScenes(sceneList_, AssetRef{slot_.guid});
@@ -1613,7 +1624,10 @@ private:
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
         runner_.SetCamera(world.camera);
-        runner_.Advance(*playScene_, dt, settings_.fixedTimestep);
+        // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
+        runner_.Advance(*playScene_, dt, settings_.fixedTimestep, [&](float step) {
+            scripts_.Runner().FixedStep(*playScene_, world, scripts_.Module(), settings_.scriptOrder, step);
+        });
         QueueSystemEvents(world, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
         // システムの固定ステップがスクリプトに伝えること (物理の接触 ...)。
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, runner_.Hooks());
@@ -1978,8 +1992,8 @@ private:
         // コルーチンのフレームは古い DLL のもの: DLL が消える前に止める (OnReloaded がまた始めてよい)。
         if (!scripts_.World().coroutines.empty()) {
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
-            scripts_.World().ClearCoroutines();
         }
+        scripts_.World().AllScriptsEnded();  // (コルーチンと、スクリプトが持つ物 - デバッグコンソールのコマンド - も)
         const json::Value saved = scene_.Save();
         scene_.SetComponentTypes(baseTypes_, baseMultiple_);
         scene_.Load(saved);  // 古いスクリプトのオブジェクトが消える (読んだままに保つ)
@@ -2057,6 +2071,13 @@ private:
             };
         };
         h.space = CurrentSpace();
+        h.pictures = &pictures_;
+        h.assetBytes = [this](const AssetRef& ref) { return host_.AssetContent(ref); };
+        if (game) {
+            // 何をどこに描くか (画面分け・重ねる枠・映す絵: ScreenViews.h)。枠はゲームの設定の画面の DIP。
+            h.screen = GameScreen();
+            h.views = ScreenViews(h.scene, host_.Registry(), h.camera, h.screen);
+        }
         return h;
     }
 
@@ -2086,6 +2107,7 @@ private:
         }
         Rect r = panel;
         mouseInGame_ = c.IsHovered(r);  // (ゲームのマウスボタン: ここの上だけ - 次のフレームが読む)
+        pictures_.BeginFrame(host_.Graphics(), platform::NowSeconds(), 1.0);  // (映す絵の大きさ: インスペクターの変更を 1 秒ごとに)
         SceneViewHost h = ViewHost(true);
         RM_PROFILE("ゲームの画面", profile::Category::Draw);
         view->game->Draw(c, r, h);
@@ -2190,6 +2212,9 @@ private:
                           },
                           Running()};
         f.paused = play_ == PlayState::Paused;
+        f.registry = &host_.Registry();
+        f.pictures = &pictures_;
+        f.services = Running() ? &services_ : nullptr;  // (デバッグコンソールが自分の中身を描く)
         c.P().PushClip(game);
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
@@ -4451,6 +4476,7 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
     // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
     TransitionDrawer transition_;
+    PictureTargets pictures_;  // 映す絵の GPU の絵 (ゲームビューが描き込み、ゲーム UI とマテリアルが読む)
     TransitionRun preview_;
     // 部品のパネルの試し見 (ComponentPanelHost::hold: 道に沿って動く)。Undo に積まない一時の書き換えと、その戻し方。
     struct HoldState {
@@ -4502,6 +4528,17 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         return std::make_unique<GameSoftware>(host);
     };
     registry.AddSoftware(std::move(t));
+    // 映す絵 (.rmrt): カメラの「映し方」が描き込み、UI の画像・マテリアルの絵が見せる (docs/SPLIT_SCREEN.md)。
+    static const editor::AssetFileType kRenderPictureFile{
+        .extension = kRenderPictureExtension,
+        .kind = kRenderPictureKind,
+        .type = &reflect::TypeOf<RenderPicture>,
+        .label = TrKey(L"映す絵"),
+        .newName = TrKey(L"新しい映す絵"),
+        .folder = "RenderPictures",
+        .note = TrKey(L"カメラの「映し方」の「映す絵」に選ぶと、そのカメラの絵をここに描きます。UI の画像やマテリアルの絵に選ぶと出ます (ミニマップ・監視カメラ)"),
+    };
+    registry.Contribute(editor::kAssetFileTypePoint, kRenderPictureFile);
 }
 
 }  // namespace rm::game_production

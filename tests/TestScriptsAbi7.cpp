@@ -528,6 +528,13 @@ RM_TEST(Abi7_SpriteAnimation_AndParticles_FromScripts) {
     p.pause(&w, id, RM_PARTICLES_ALL, 1);
     p.setSpeed(&w, id, RM_PARTICLES_ALL, 50);
     CHECK(first->emitted == 30 && second->emitted == 0 && first->paused && second->paused && first->speed == 10 && p.speed(&w, id, 1) == 10);
+    // 版 2: 稲妻・ビームの目標 (2026-12-10)。ClearTarget で部品の「線の目標」に戻る。
+    const auto& p2 = *static_cast<const RmParticlesApi2*>(game_x_particles::ScriptParticlesPart2().table);
+    CHECK(game_x_particles::ScriptParticlesPart2().version == RM_PART_PARTICLES_VERSION2);
+    p2.setTarget(&w, id, 1, 1, 2, 3);
+    CHECK(!first->scriptAimed && second->scriptAimed && second->scriptTarget.x == 1 && second->scriptTarget.y == 2 && second->scriptTarget.z == 3);
+    p2.clearTarget(&w, id, RM_PARTICLES_ALL);
+    CHECK(!first->scriptAimed && !second->scriptAimed);
 
     // エミッターの発生: 止まっていれば頼まれた分だけ。持っている数より多くは出ない。
     particles::ParticleEmitter em;

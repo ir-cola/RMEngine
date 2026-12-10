@@ -10,6 +10,13 @@
 //                         トレイルを持つ (TrailPoints 個の場所、リング)
 //   ParticleVS / ParticlePS  カメラに向いた四角 (または速度の向きに長く: Stretch)、点の形、その色
 //   TrailVS / TrailPS     トレイルの場所を通る帯。端へ向かって細く薄くなる
+//   EventSpawnMain (cs_5_0)  サブエミッター: 親の粒の知らせ (生まれた・消えた・当たった) 1 つから PerEvent 個。
+//                         始め方は SpawnMain と同じで、そのあと知らせの所へ移し、親の速さと色を受け継ぐ
+//   EventHeadMain  (cs_5_0)  そのあと、子の粒の置き場所の先頭 (GPU の上にある: CPU は数を知らない) を進める
+//
+// 粒の知らせ: どのエミッターも、EventMask のビットが立っていれば、粒が生まれた (SpawnMain・EventSpawnMain の
+// 終わり)、消えた (UpdateMain の終わり)、当たった (CollideShapes・CollideDepth・ParticleHit) ときに
+// その種類のバッファーに 1 つ書く (種類ごとに EventMax まで)。子は親のバッファーを読む。
 //
 // モジュールはエンジンの CollideShapes (コライダーの形: CollisionShape) と CollideDepth (絵の深度) を
 // 呼んでよい - 組み込みの 当たる モジュールはそうしている。
@@ -23,6 +30,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::particles {
@@ -66,8 +74,20 @@ struct EmitterConstants {
     uint32_t hasImage;     // 点がエミッターの絵を見せる
     uint32_t sheetCols, sheetRows;  // その絵のフレーム
     uint32_t sheetMode;    // ParticleSheet
+    // サブエミッター (2026-12-10)。
+    uint32_t eventMask;     // このエミッターが書く知らせ: 1 生まれた、2 消えた、4 当たった
+    uint32_t eventMax;      // 1 フレームに書ける知らせの数 (種類ごと)
+    uint32_t perEvent;      // 子: 知らせ 1 つから出す粒の数
+    uint32_t eventKind;     // 子: 読む知らせ (0 生まれた、1 消えた、2 当たった)
+    float inheritVelocity;  // 子: 親の粒の速さに掛けて足す
+    uint32_t inheritColor;  // 子: 親の粒の色を掛ける
+    float pad2[2] = {};
 };
-static_assert(sizeof(EmitterConstants) == 144);
+static_assert(sizeof(EmitterConstants) == 176);
+
+// 粒の知らせ 1 つ (シェーダーの ParticleEvent: 48 バイト)。
+inline constexpr uint32_t kEventBytes = 48;
+inline constexpr uint32_t kEventMax = 2048;  // 1 フレームに種類ごとに書ける知らせ
 
 struct ViewConstants {
     float viewProj[16];  // 列優先: mul(ViewProj, v)
@@ -105,5 +125,20 @@ struct CollideConstants {
     float pad = 0;
 };
 static_assert(sizeof(CollideConstants) == 160);
+
+// 線 (稲妻・ビーム) を描くシェーダー (エミッターのモジュールに関係しない: デバイスごとに 1 度だけ作る)。
+// LineVS (vs_5_0): t0 の頂点 (Lines.h の LineVertex) を SV_VertexID で読む。LinePS (ps_5_0): 芯と光のにじみ。
+std::string_view LineShaderHlsl();
+
+// LineVS / LinePS の定数バッファー (b0)。
+struct LineConstants {
+    float viewProj[16];
+    float glow[4];  // 光の色 (画面の色 sRGB)
+    float core[4];  // 芯の色
+    float coreWidth;   // 帯の太さに対する芯の割合 (0 .. 1)
+    float brightness;  // ちらつき (0 .. 1)
+    float pad[2] = {};
+};
+static_assert(sizeof(LineConstants) == 112);
 
 }  // namespace rm::particles

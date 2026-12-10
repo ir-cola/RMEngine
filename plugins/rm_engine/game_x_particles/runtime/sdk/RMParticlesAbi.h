@@ -6,6 +6,7 @@
 
 #define RM_PART_PARTICLES "rm_engine.game_x_particles.particles"
 #define RM_PART_PARTICLES_VERSION 1u
+#define RM_PART_PARTICLES_VERSION2 2u /* 線 (稲妻・ビーム) の目標: RmParticlesApi2 */
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,12 @@ typedef struct RmParticlesApi {
     float (*speed)(void* ctx, uint64_t entity, uint32_t nth);
     void (*setSpeed)(void* ctx, uint64_t entity, uint32_t nth, float speed);
 } RmParticlesApi;
+
+/* 版 2 (2026-12-10): 稲妻・ビームの「線の終わり: 目標」が向かう所 (ワールド)。ClearTarget で部品の「線の目標」に戻る。 */
+typedef struct RmParticlesApi2 {
+    void (*setTarget)(void* ctx, uint64_t entity, uint32_t nth, float x, float y, float z);
+    void (*clearTarget)(void* ctx, uint64_t entity, uint32_t nth);
+} RmParticlesApi2;
 
 #ifdef __cplusplus
 }

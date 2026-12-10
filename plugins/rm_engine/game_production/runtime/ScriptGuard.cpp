@@ -51,6 +51,12 @@ unsigned long CallHook(const RmScriptDesc& script, int hook, void* self, RmEntit
             case RM_HOOK_CLICK:
                 if (script.onClick) script.onClick(self, entity);
                 break;
+            case RM_HOOK_COLLISION_EXIT:
+                if (script.onCollisionExit) script.onCollisionExit(self, entity, other);
+                break;
+            case RM_HOOK_FIXED_UPDATE:
+                if (script.onFixedUpdate) script.onFixedUpdate(self, entity, dt);
+                break;
             case 0:
                 if (script.beginPlay) script.beginPlay(self, entity);
                 break;
@@ -116,6 +122,15 @@ unsigned long CallCopy(void (*copy)(void*, const void*), void* dst, const void* 
     }
 }
 
+unsigned long CallCommand(void (*run)(void*, uint32_t, const char* const*), void* user, uint32_t argc, const char* const* argv) {
+    __try {
+        run(user, argc, argv);
+        return 0;
+    } __except (Note(GetExceptionInformation())) {
+        return GetExceptionCode();
+    }
+}
+
 unsigned long CallInit(RmModuleInitFn init, const RmApi* api, uint32_t abi, const RmModule** out) {
     __try {
         *out = init(api, abi);
@@ -168,6 +183,11 @@ unsigned long CallCoroutineDestroy(void (*destroy)(void*), void* frame) { return
 unsigned long CallScriptConstruct(void (*construct)(void*), void* p) { return Recovered(CallConstruct(construct, p)); }
 unsigned long CallScriptDestruct(void (*destruct)(void*), void* p) { return Recovered(CallDestruct(destruct, p)); }
 unsigned long CallScriptCopy(void (*copy)(void*, const void*), void* dst, const void* src) { return Recovered(CallCopy(copy, dst, src)); }
+
+unsigned long CallScriptCommand(void (*run)(void*, uint32_t, const char* const*), void* user, uint32_t argc, const char* const* argv) {
+    return Recovered(CallCommand(run, user, argc, argv));
+}
+unsigned long CallScriptRelease(void (*release)(void*), void* user) { return Recovered(CallDestroy(release, user)); }
 
 unsigned long CallModuleInit(RmModuleInitFn init, const RmApi* api, uint32_t abi, const RmModule** out) {
     return Recovered(CallInit(init, api, abi, out));

@@ -73,6 +73,37 @@ typedef struct RmPhysicsApi4 {
     int (*dropThrough)(void* ctx, uint64_t entity);
 } RmPhysicsApi4;
 
+/* 物理、版 5: 版 4 のすべて (先頭に同じ並びで) と、回る・重なり・眠る・重力・壁の手前で止まる移動 (2026-12-10)。
+ * 角度は度 (回転の速さ: 度/秒、ワールドの軸のまわり)。トルクは N·m、角の力積は N·m·s。 */
+#define RM_PART_PHYSICS_VERSION5 5u
+typedef struct RmPhysicsApi5 {
+    RmPhysicsApi4 v4;
+    int (*addTorque)(void* ctx, uint64_t entity, const float torque[3], int impulse);   /* impulse: 1 = すぐ (N·m·s)、0 = 次のステップの間 (N·m) */
+    int (*addForceAtPoint)(void* ctx, uint64_t entity, const float force[3], const float point[3], int impulse); /* point: ワールド */
+    int (*getAngularVelocity)(void* ctx, uint64_t entity, float out[3]);                /* 度/秒。0: 剛体が無い (out は 0) */
+    int (*setAngularVelocity)(void* ctx, uint64_t entity, const float degreesPerSecond[3]);
+    int (*isSleeping)(void* ctx, uint64_t entity);                                      /* 1: 眠っている */
+    int (*wakeUp)(void* ctx, uint64_t entity);                                          /* 0: 起こせる体が無い */
+    int (*getGravity)(void* ctx, float out[3]);                                         /* シーンの「重力」(m/s²) */
+    int (*setGravity)(void* ctx, const float gravity[3]);                               /* Play 中のシーンの「重力」を変える (次のステップから) */
+    /* 球に重なる物。見つけた数を返し、out に max 個まで入れる (エンティティの番号の順)。ignore: 除く物 (0: 除かない)。
+       triggers: 1 = トリガーも入れる。 */
+    int (*overlapSphere)(void* ctx, const float center[3], float radius, uint64_t ignore, int triggers, uint64_t* out, int max);
+    /* 形を投げて position へ動かす (壁の手前で止まる)。0: 物が無い、1: 着いた、2: 途中で当たって止まった (hit に止めた物)。 */
+    int (*moveTo)(void* ctx, uint64_t entity, const float position[3], RmRayHit* hit);
+} RmPhysicsApi5;
+
+/* 物理、版 6: 版 5 のすべて (先頭に同じ並びで) と、キャラクターの大きさ・縦の速さ (簡易移動 (2D 横から) の壁ジャンプ・
+ * 壁で滑り落ちる・押す長さでジャンプの高さ。docs/NEXT_DESIGN.md 6-d)。 */
+#define RM_PART_PHYSICS_VERSION6 6u
+typedef struct RmPhysicsApi6 {
+    RmPhysicsApi5 v5;
+    /* キャラクターの体の大きさ: out[0] = 半径、out[1] = 足から頭までの高さ (部品の値に下限を掛けたもの)。0: キャラクターでない。 */
+    int (*characterSize)(void* ctx, uint64_t entity, float out[2]);
+    /* 次のステップの縦の速さを speed (m/s。上が +、下向きも入れられる) にする。地面に関係なく。0: キャラクターでない。 */
+    int (*characterSetVerticalSpeed)(void* ctx, uint64_t entity, float speed);
+} RmPhysicsApi6;
+
 #ifdef __cplusplus
 }
 #endif

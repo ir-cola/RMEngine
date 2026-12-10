@@ -6,6 +6,7 @@
 // が提供する。
 
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiRenderer.h"
 
 #include <memory>
@@ -18,6 +19,7 @@ public:
 
 private:
     UiRenderer renderer_;
+    LanguageView language_;  // 文字の表のキーを引く表と言語
     bool wasPlaying_ = false;  // 前に描いたときの ScreenDrawFrame::playing (Play の始まりと終わりを見分ける)
 };
 

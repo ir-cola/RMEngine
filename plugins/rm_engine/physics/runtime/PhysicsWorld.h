@@ -101,6 +101,33 @@ public:
     // 半径 `radius` の球を `origin` から `direction` へ最大 `maxDistance` 動かしたとき、最初に当たるもの (トリガーと
     // `ignoreEntity` は除く)。distance: 球の中心が動けた距離 (始めから重なっていれば 0)。
     std::optional<RayHit> SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity = 0) const;
+    // 中心 `center`・半径 `radius` の球に重なる物 (エンティティの番号の順、重なりなし)。`ignoreEntity` の物は除く。`triggers`:
+    // トリガーも入れる (false: 除く。Raycast と同じ)。キャラクターも入る (その体で)。
+    std::vector<int> OverlapSphere(Vec3 center, float radius, int ignoreEntity = 0, bool triggers = false) const;
+
+    // --- 回る (2026-12-10)。角度は度 (回転の速さ: 度/秒、ワールドの軸のまわり)。動く剛体だけ (キャラクターは回らない) ---
+    // トルク (N·m。次のステップの間かかる) / 角の力積 (`impulse`: N·m·s。すぐ効く)。
+    bool AddTorque(game_production::Scene& scene, int entity, Vec3 torque, bool impulse);
+    // ワールドの点 `point` に力 (N) / 力積 (`impulse`: N·s) をかける (重心からずれた所: 回りもする)。
+    bool AddForceAtPoint(game_production::Scene& scene, int entity, Vec3 force, Vec3 point, bool impulse);
+    // 回転の速さ (度/秒)。nullopt: 剛体が無い (キャラクターも)。
+    std::optional<Vec3> AngularVelocity(game_production::Scene& scene, int entity);
+    // 動かない物には効かない (false)。剛体の「回る速さの上限」で切られる。
+    bool SetAngularVelocity(game_production::Scene& scene, int entity, Vec3 degreesPerSecond);
+    // 眠っている (止まって、物理が動かしていない) か。nullopt: 動く剛体・キネマティックの体が無い (動かない物・キャラクター)。
+    std::optional<bool> Sleeping(int entity) const;
+    // 起こす (眠っていなくてもよい)。false: 動く剛体・キネマティックの体が無い (キャラクターは眠らないので true)。
+    bool WakeUp(game_production::Scene& scene, int entity);
+
+    // --- 壁の手前で止まる移動 (NEXT_DESIGN 12 章の穴 4。Transform に位置を書くのは瞬間移動のまま) ---------------------
+    // 物 `entity` を、今の所から `position` (ワールド。2D の物は z を使わない) へ、その形を投げて動かす: 途中に固い物 (トリガー・
+    // 自分は除く) があれば、その手前で止まる。向きと速さは変えない。形 (コライダーかキャラクター) が無い物は、そのまま置く。
+    struct MoveResult {
+        bool moved = false;            // false: そんな物が無い・位置を持たない (何もしない)
+        std::optional<RayHit> hit;     // 止めた物 (distance: 動けた距離)。無い: `position` まで行けた
+        Vec3 position{0, 0, 0};        // 動いた先 (ワールド)
+    };
+    MoveResult MoveTo(game_production::Scene& scene, int entity, Vec3 position);
 
     // キャラクター (キャラクター): `velocity` (その水平の成分) で、別の指示があるまで歩く; 地面にいる
     // 時にジャンプする; 立っている所。
@@ -112,6 +139,10 @@ public:
     std::optional<Vec3> GroundVelocity(int entity) const;
     // そのキャラクターにかかる重力 (シーンの 重力 × 重力の倍率。まだステップしていなければ既定の重力で)。
     std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
+    // キャラクターの体の大きさ (x = 半径、y = 足から頭までの高さ。部品の値に下限を掛けたもの)。nullopt: キャラクターでない。
+    std::optional<Vec2> CharacterSize(game_production::Scene& scene, int entity);
+    // 次のステップの縦の速さを `speed` にする (上が +。下向きも。地面に関係なく)。false: キャラクターでない。
+    bool SetVerticalSpeed(game_production::Scene& scene, int entity, float speed);
 
     // いま物体 / キャラクターがいくつあるか (テスト、コンソール用)。
     size_t Bodies() const;
@@ -145,6 +176,10 @@ public:
     size_t ActiveBodies() const;
     size_t TouchingPairs() const;
     double LastStepMs() const;
+    // 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章): 直近のステップで、回って抜けそうだった物の数と、そのステップの当たりの細かさ
+    // (Jolt の collision steps。1: ふつう)。デバッグ パネル用。
+    int SpinsAtRisk() const;
+    int CollisionStepsUsed() const;
 
     struct Impl;
 

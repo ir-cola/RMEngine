@@ -57,6 +57,9 @@ public:
         }
         world_.parts = ScriptApiParts(host_.Registry());
         world_.log = [this](int level, std::string_view t) { host_.Log(level, t); };
+        // デバッグの線の置き場 (デバッグコンソールの lines)。rm::Debug の線 (world_.debug) は、コンソールが「lines script on」で
+        // ここに向けるまで何もしない (配るゲームにスクリプトの線が出ない)。
+        world_.hostLines = &lines_;
         // キー、マウスのボタン、ゲームパッド: ゲームのウィンドウが前にあるときだけ (他のアプリに打った
         // キーでゲームが動くことはない - エディターの Play と同じ)。アクション名で読む。
         world_.readInput = [this] { return input_.Read(); };
@@ -241,6 +244,7 @@ public:
         const std::optional<Vec2> lockedDelta = host_.CursorFrame(world_.cursorVisible, world_.CursorLocked());
         if (world_.CursorLocked() && !lockedDelta) world_.cursorReleased = true;
         world_.SetPointer(host_.Pointer(), screen_, lockedDelta);
+        lines_.BeginFrame(dt);  // (前のフレームの線を消す。その後スクリプトとデバッグコンソールが今回の線を描く)
         // スクリプト (キーを読む)、それからシステムと、その固定ステップ。
         if (scripts_.Loaded()) {
             world_.scene = &scene_;
@@ -252,7 +256,10 @@ public:
         } else {
             world_.ReadInput();  // (ゲーム UI もこれを読む)
         }
-        runner_.Advance(scene_, dt, settings_.fixedTimestep);
+        // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
+        runner_.Advance(scene_, dt, settings_.fixedTimestep, [&](float step) {
+            if (scripts_.Loaded()) scriptRunner_.FixedStep(scene_, world_, scripts_, settings_.scriptOrder, step);
+        });
         QueueSystemEvents(world_, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
         // システムの固定ステップがスクリプトに伝えること (物理の接触など)。
         if (scripts_.Loaded()) scriptRunner_.Deliver(scene_, world_, scripts_, settings_.scriptOrder, runner_.Hooks());
@@ -308,12 +315,14 @@ public:
                 GameDrawFrame pf{s, 0, settings_.clearColor, host_.Graphics(), dc, width, height, [this](const AssetRef& ref) { return ReadAsset(ref); },
                                  [this](std::string_view path) { return ReadFile(path); }};
                 pf.registry = &host_.Registry();
+                pf.pictures = &pictures_;  // (映す絵を貼るマテリアル)
                 if (drawer_) n += drawer_->Prepare(pf, until);
                 for (const auto& o : overlays_) n += o->Prepare(pf, until);
                 n += services_.Prepare(s, until);
                 return n;
             });
         }
+        pictures_.BeginFrame(host_.Graphics());
         if (!drawer_) {
             const Color c = settings_.clearColor;
             dc->Clear(D2D1::ColorF(c.r, c.g, c.b, 1));
@@ -324,6 +333,12 @@ public:
                         [this](const AssetRef& ref) { return ReadAsset(ref); }, [this](std::string_view path) { return ReadFile(path); }};
         f.registry = &host_.Registry();
         f.dt = std::exchange(movedFor_, 0.f);
+        // 何をどこに描くか (画面分け・重ねる枠・映す絵: ScreenViews.h)。分けた画面のすき間とカメラの無い枠は黒。
+        views_ = ScreenViews(scene_, host_.Registry(), runner_.Camera(), {width, height});
+        f.views = views_;
+        f.pictures = &pictures_;
+        if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
+        f.debug = lines_.Lines().empty() ? nullptr : &lines_;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -335,6 +350,9 @@ public:
         screen_ = {width, height};
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};
+        f.registry = &host_.Registry();
+        f.pictures = &pictures_;
+        f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
     }
@@ -417,6 +435,7 @@ private:
     // そのコードは DLL の中にある) が、DLL を手放す前になくなる。
     InputReader input_;
     ScriptWorld world_;
+    DebugDraw lines_;  // デバッグの線 (world_.hostLines。空間の描き手が描く)
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;
@@ -433,6 +452,8 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
     TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
+    std::vector<ScreenView> views_;                             // このフレームに描くもの (GameDrawFrame::views)
+    PictureTargets pictures_;                                   // 映す絵の GPU の絵 (描き手が描き、ゲーム UI が読む)
     float movedFor_ = 0;  // 最後の Draw から Update がゲームを進めた秒数 (GameDrawFrame::dt)
     ScriptRunner scriptRunner_;
     // シーンを裏で読む (SceneLoad.h)。最後に置く: 先に消える (裏のスレッドを止めて待ち、読みかけのシーンのスクリプトの

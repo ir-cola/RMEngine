@@ -24,6 +24,9 @@ struct AssetActionContext {
     // 空: 作れた (`made` があれば、作ったファイルの場所: その隣に別のファイルを置くとき)。そうでなければその理由
     // (画面の言語で。パネルにも出る)。
     std::function<std::wstring(const std::string& baseNameUtf8, const std::string& extension, const std::string& bytes, std::filesystem::path* made)> newFile;
+    // Assets/ の中のファイル `file` (操作が今書いたものでもよい) のアセット ID。調べを待たずに今その .meta を書く。
+    // Assets/ の外・無い: 空 (タイルマップの「タイルマップに変換」: 書いたタイルセットと、マップが指す画像の ID)。
+    std::function<std::string(const std::filesystem::path& file)> idOf;
 };
 
 struct AssetAction {

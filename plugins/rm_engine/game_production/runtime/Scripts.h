@@ -144,6 +144,14 @@ struct ScriptWorld {
     // rm::Debug の行の行き先: Play 中はエディターのバッファー (DebugDraw.h)。null (書き出したゲーム) の
     // ときは、デバッグの部品は何もしない。
     DebugDraw* debug = nullptr;
+    // ホストが描く線の置き場 (エディター: debug と同じバッファー。書き出したゲーム: ゲームの描き手が描くバッファー。
+    // 毎フレーム、スクリプトの前に古い線を消す)。デバッグコンソールの「線」(lines: 物理の当たりの形 …) がここに足し、
+    // 書き出したゲームで rm::Debug の線を見せるときは debug をここに向ける。null: 線を描けない (テスト)。
+    DebugDraw* hostLines = nullptr;
+    // キーボードをほかの物 (デバッグコンソール) が使っている: ArrangeInput がスクリプトとゲーム UI に渡すキーを全部
+    // 離したことにする (マウスのボタン・ホイール・パッドはそのまま)。ゲーム UI は打った文字も受けない。rawNow / rawBefore
+    // はそのまま (使っている物が読む)。
+    bool keyboardTaken = false;
     // ゲームのシーン (Game::LoadScene): 一覧の順の名前、Play 中のもの (-1: 一覧にない) と、このフレームに
     // 頼まれたもの (-1: なし。フレームの間に切り替える: SwitchAskedScene)。
     std::vector<std::string> sceneNames;
@@ -222,6 +230,16 @@ struct ScriptWorld {
     // 今始めたコルーチンの持ち主と、今送ったイベントの送り主になる。
     const void* currentScript = nullptr;
     int currentEntity = 0;
+    // スクリプトが持つ、ほかのプラグインの物の片付け (デバッグコンソールのコマンド: 関数は DLL の中にある)。持ち主の
+    // スクリプトが終わったとき (EndPlay・止まった・エンティティと一緒に消えた) に `script`、全部が終わるとき (■・ゲームの
+    // 終わり・スクリプトの DLL を外す前) に null で呼ぶ。見張る物は自分が消える前に外す (UnwatchScriptEnd)。
+    struct ScriptEndWatch {
+        void* who = nullptr;
+        void (*ended)(void* who, const void* script) = nullptr;
+    };
+    std::vector<ScriptEndWatch> scriptEndWatches;
+    void WatchScriptEnd(void* who, void (*ended)(void* who, const void* script));
+    void UnwatchScriptEnd(void* who);
 
     // 入力を 1 フレームに 1 回読む (押した / 離したは前のフレームと比べる)。
     void ReadInput();
@@ -249,6 +267,10 @@ struct ScriptWorld {
     void StopCoroutine(uint64_t id);
     void StopCoroutinesOf(const void* owner);
     void ClearCoroutines();
+    // スクリプト `script` が終わった: そのコルーチンを止め、見張る物 (scriptEndWatches) に知らせる。
+    void ScriptEnded(const void* script);
+    // 全部のスクリプトが終わる (■・ゲームの終わり・スクリプトの DLL を外す前): コルーチンを全部止め、見張る物に null で知らせる。
+    void AllScriptsEnded();
     void ResumeCoroutines();
     bool CoroutineRunning(uint64_t id) const;
     // ゲーム設定のアクションを名前で。無ければ null (1 回だけ知らせる)。
@@ -413,6 +435,10 @@ public:
     // 順 (Tick と同じ) で呼ぶ。そのあと、それらが壊した / 外したものを片付ける (ApplyAsked)。
     void Deliver(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order,
                  std::span<const HookCall> calls);
+    // 固定の刻み 1 回 (SystemRunner::Advance の beforeFixed から、物理より前に): 始まって有効な、OnFixedUpdate を持つ
+    // スクリプトすべてに、スクリプトの順で `dt` (刻みの秒数) を渡して呼ぶ。その間 rm::DeltaTime() も `dt`。そのあと、それらが
+    // 壊した / 外したものを片付ける (ApplyAsked)。OnFixedUpdate を持つ型が無ければ何もしない。
+    void FixedStep(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order, float dt);
     // 送られたイベント (rm::Events): 届く OnEvent を持つ、始まって有効なスクリプトそれぞれに、スクリプトの
     // 順で。その間に送られたものは続けて (多くても数回)。そのあと、それらが壊したものを片付ける。
     // Frame と Deliver は、それぞれの終わりにこれを行う。
@@ -534,5 +560,13 @@ unsigned long CallCoroutineDestroy(void (*destroy)(void*), void* frame);
 unsigned long CallScriptConstruct(void (*construct)(void*), void* p);
 unsigned long CallScriptDestruct(void (*destruct)(void*), void* p);
 unsigned long CallScriptCopy(void (*copy)(void*, const void*), void* dst, const void* src);
+// スクリプトがエンジンに渡した関数 (デバッグコンソールのコマンド) と、その後片付け (DLL が確保した物を DLL が放す)。
+// 同じようにガード付き。
+unsigned long CallScriptCommand(void (*run)(void* user, uint32_t argc, const char* const* argv), void* user, uint32_t argc,
+                                const char* const* argv);
+unsigned long CallScriptRelease(void (*release)(void* user), void* user);
+
+// 時間の倍率 (rm::SetTimeScale・デバッグコンソールの timescale) を使える値に: 0〜100、数でない値は 1。
+float ClampTimeScale(float scale);
 
 }  // namespace rm::game_production

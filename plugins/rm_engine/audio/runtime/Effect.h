@@ -8,7 +8,8 @@
 //   EffectContext 計算の外から読むもの (ほかのバスの今の大きさ: ダッキング = サイドチェイン)
 //
 // 組み込みの種類は BuiltinEffects() (段階 ①: イコライザー・ハイパス・ローパス・リバーブ・ディレイ・コンプレッサー・
-// リミッター・ダッキング)。ほかのプラグインは kAudioEffectPoint に EffectKind を差し出して種類を足せる。
+// リミッター・ダッキング。④ 色づけ: コーラス・フランジャー・フェイザー・トレモロ・歪み 3 種・ビットクラッシャー・パン・
+// ステレオイメージャー)。ほかのプラグインは kAudioEffectPoint に EffectKind を差し出して種類を足せる。
 //
 // 呼ぶ順 (音のスレッドで。ゲームのスレッドからは呼ばない):
 //   Prepare(sampleRate, channels) → (Set(values) → Process(samples, frames, ctx))... → Reset() (止めたとき)
@@ -65,6 +66,12 @@ public:
     virtual void Reset() = 0;  // 尾・記憶を消す (止めた・飛ばしていた後)
     // 入力が無音になってから鳴り続ける長さ (秒。リバーブ・ディレイの尾)。0: すぐ無音。
     virtual double Tail() const { return 0; }
+    // 外へ見せる値 (例: オートチューンの測った高さ)。`out` に入れた数を返す (無い: 0)。どのスレッドからでも呼べる
+    // (効果は値を atomic で持つ)。ミキサーのパネルが Play 中に読む (MixGraph::Readout)。
+    virtual int Readout(std::span<float> out) const {
+        (void)out;
+        return 0;
+    }
 };
 
 struct EffectKind {
@@ -73,12 +80,17 @@ struct EffectKind {
     const wchar_t* folder = nullptr;  // text::TrKey (「足す」メニューの分け方: 音色・響き・強さ … null: その他)
     std::span<const EffectParam> params;
     std::unique_ptr<Effect> (*create)() = nullptr;
+    // Effect::Readout が出す値の数 (0: 見せない)。今は測った高さの並び (dsp/Pitch.h の AutotuneReadout) だけで、
+    // ミキサーのパネルが欄の下に 1 行で見せる。
+    int readouts = 0;
 };
 
 // RuntimeRegistry の口: 中身は EffectKind (static)。ほかのプラグインが効果の種類を足す。
 inline constexpr char kAudioEffectPoint[] = "rm_engine.audio.effect";
 
-// 組み込みの種類 (段階 ①)。id: "eq" "highpass" "lowpass" "reverb" "delay" "compressor" "limiter" "ducking"。
+// 組み込みの種類。段階 ①: "eq" "highpass" "lowpass" "reverb" "delay" "compressor" "limiter" "ducking"。
+// 段階 ④ 色づけ: "chorus" "flanger" "phaser" "tremolo" "saturator" "overdrive" "distortion" "bitcrusher" "pan" "imager"。
+// 段階 ⑤ 強さ: "gate" "expander" "deesser" "maximizer"。段階 ⑥ ピッチ: "pitchshift" "autotune"。
 std::span<const EffectKind> BuiltinEffects();
 // id の種類 (組み込みから。無い: null)。プラグインの種類はそれを差し出した RuntimeRegistry から探す (AudioEngine が持つ)。
 const EffectKind* FindBuiltinEffect(std::string_view id);

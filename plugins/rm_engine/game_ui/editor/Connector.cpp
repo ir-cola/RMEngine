@@ -6,10 +6,12 @@
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/game_ui/editor/TextTablePanel.h"
 #include "rm_engine/game_ui/editor/UiView.h"
 #include "rm_engine/game_ui/runtime/UiScreenDraw.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
 
 #include <algorithm>
@@ -24,6 +26,9 @@ using editor::TrKey;
 using editor::TrU8;
 using editor::TrU8F;
 using game_production::Scene;
+
+// プラグインの登録 (RegisterEditor が入れる。アンカーを変えたときの計算が、3D の世界に置くキャンバスを見分ける)。
+const RuntimeRegistry* gRegistry = nullptr;
 
 template <class T>
 T* Add(Scene& scene, int id) {
@@ -169,7 +174,8 @@ void KeepPlace(const Scene& scene, const game_production::GameSettings& settings
     if (now.anchor == was.anchor) return;
     const Vec2 screen{static_cast<float>(std::max(1, settings.display.width)), static_cast<float>(std::max(1, settings.display.height))};
     const int show[] = {entity};
-    const UiTree tree = BuildUi(scene, ScreenOf(settings, screen), show);
+    const UiElsewhere cards = CardsOf(gRegistry, screen);  // (3D の世界のキャンバス: UI タブと同じ箱)
+    const UiTree tree = BuildUi(scene, ScreenOf(settings, screen, scene.Setting<game_production::SplitScreen>()), show, &cards);
     const UiNode* n = tree.Find(entity);
     if (!n || n->parent < 0 || n->parent >= static_cast<int>(tree.nodes.size())) return;
     const UiRect moved = Reanchored(was, now.anchor, tree.nodes[static_cast<size_t>(n->parent)].box);
@@ -224,6 +230,7 @@ void UiLines(const game_production::DebugContext& ctx, std::vector<game_producti
 }  // namespace
 
 void RegisterEditor(editor::PluginRegistry& registry) {
+    gRegistry = &registry;
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"ゲーム UI"), 40, game_production::DebugTab::Game, &UiLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
     // ゲームのビューの上の UI (書き出したゲームは自分のものを登録する: UiScreenDraw.cpp)。
@@ -231,6 +238,10 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // UI ビュー: シーンとゲームの隣のタブ。
     static const game_production::ViewPanelInfo kView{"ui", TrKey(L"UI ビュー"), &CreateUiView};
     registry.Contribute(game_production::kViewPanelPoint, kView);
+    // 文字の表 (docs/LANGUAGE_DIALOG.md): パネルとファイルの種類 (作成 ▸ 文字の表)。
+    static const game_production::ViewPanelInfo kTextTable{"text_table", TrKey(L"文字の表"), &CreateTextTablePanel};
+    registry.Contribute(game_production::kViewPanelPoint, kTextTable);
+    RegisterTextTableFileType(registry);
     // 階層の 追加 ▸ UI (キャンバスは選択の後ろに、それ以外は選択中のものの下 = そのキャンバスの中に)。
     static const game_production::CreateItemInfo kItems[] = {
         {.label = TrKey(L"キャンバス"), .folder = L"UI", .make = &MakeCanvas},

@@ -1,12 +1,14 @@
 #include "rm_engine/physics/runtime/Register.h"
 
 #include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/DebugDraw.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
+#include "rm_engine/physics/runtime/ShapeLines.h"
 
 namespace rm::physics {
 
@@ -15,6 +17,9 @@ namespace {
 // 右手系のころ (2026-11-20 より前) の値を左手系へ (Z で写す): コライダーのずらしと重力の Z。
 void MirrorCollider(json::Value& data) { game_production::NegateJsonNumber(data, "offset", 2); }
 void MirrorGravity(json::Value& data) { game_production::NegateJsonNumber(data, "gravity", 2); }
+
+// Play 中と書き出したゲームの当たりの形の線 (デバッグコンソールの「lines physics on」): 全部、ゲームの色で。
+void GameShapeLines(const game_production::Scene& scene, game_production::DebugDraw& out) { ShapeLines(scene, {}, true, kGameShapeColors, out); }
 
 }  // namespace
 
@@ -46,6 +51,11 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart3());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart4());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart5());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart6());
+    // 当たりの形の線 (デバッグコンソールで出し入れする。式は ShapeLines.h の 1 本)。
+    static const game_production::PlayLinesInfo kPlayLines{"physics", "物理", &GameShapeLines};
+    registry.Contribute(game_production::kPlayLinesPoint, kPlayLines);
 }
 
 }  // namespace rm::physics

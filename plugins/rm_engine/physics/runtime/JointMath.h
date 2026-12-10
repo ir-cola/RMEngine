@@ -30,6 +30,13 @@ inline std::optional<Vec3> JointNormalized(Vec3 v) {
     return JointMul(v, 1.f / len);
 }
 
+// `axis` に垂直な長さ 1 の向き (どれか 1 つ。決まった選び方): 軸と一番向きの違う座標軸との外積。
+// (2026-12-10 に関節の編集 (editor/JointEdit) からここへ移した: ランタイムの当たりの線の矢印も使う)
+inline Vec3 PerpendicularTo(Vec3 axis) {
+    const Vec3 pick = std::fabs(axis.x) < 0.6f ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
+    return JointNormalized(JointCross(axis, pick)).value_or(Vec3{0, 0, 1});
+}
+
 // この物から見た点 → ワールド。
 inline Vec3 ToWorldPoint(const JointFrame& f, Vec3 p) {
     return JointAdd(f.origin, JointAdd(JointAdd(JointMul(f.x, p.x), JointMul(f.y, p.y)), JointMul(f.z, p.z)));

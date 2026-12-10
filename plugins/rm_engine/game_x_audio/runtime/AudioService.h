@@ -57,6 +57,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -136,6 +137,8 @@ public:
     // ミキサーのパネルのメーター (Play 中、毎フレーム呼んでよい): バスごとのピーク・RMS (倍率。1 = 0 dBFS。
     // ミキサーの並び = CurrentMixer().buses と同じ順。全体が先頭)。音が出ていない間は 0 に向かって下がる。
     std::vector<audio::BusMeter> BusLevels() const { return engine_->Meters(); }
+    // ミキサーのパネルの「測った高さ」: バス `busId` の `slot` 番目の効果の見せる値 (入れた数。無い: 0)。
+    int EffectReadout(std::string_view busId, int slot, std::span<float> out) const { return engine_->EffectReadout(busId, slot, out); }
     // バスの名前か id から id (id を先に見る。無い: 空)。
     std::string BusIdOf(std::string_view bus) const;
     // スクリプト (RMAudio.h の rm::Audio::SetBusVolume ...)。無いバス・効果・欄: false / 0。

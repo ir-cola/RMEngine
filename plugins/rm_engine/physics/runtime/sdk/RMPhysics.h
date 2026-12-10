@@ -13,8 +13,11 @@
 //
 // フック (スクリプトに書く。フレームの固定ステップのあとに呼ばれる):
 //   void OnHit(rm::Entity self, rm::Entity other);           // 触れ始めた (離れるまでは 1 回)
+//   void OnCollisionExit(rm::Entity self, rm::Entity other); // 離れた (OnHit の対)
 //   void OnTriggerEnter(rm::Entity self, rm::Entity other);  // トリガー 付きの コライダー: 入ってきた ...
-//   void OnTriggerExit(rm::Entity self, rm::Entity other);   // ... 出ていった
+//   void OnTriggerExit(rm::Entity self, rm::Entity other);   // ... 出ていった (速い弾が 1 刻みで通り過ぎても両方来る)
+// 固定の刻みごと、物理が進む直前に (1 フレームに 0 回以上。dt = 刻みの秒数。力を毎刻み同じだけかけるならここで):
+//   void OnFixedUpdate(rm::Entity self, float dt);
 //
 // キャラクター (キャラクター 部品: 坂や段を歩き、地面に立つ):
 //   rm::Character::Move(self, {x, 0, z});      // 歩く速さ (m/s)。変えるまで続く (重力は別)
@@ -38,12 +41,27 @@
 // すり抜け (コライダーの「片側からだけ当たる」・すり抜け床のタイル) を下に降りる。版 4:
 //   if (downPressed && jumpPressed) rm::Physics::DropThrough(self);  // 0.3 秒、すり抜けの形を通り抜ける
 //
+// 回る・重なり・眠る・重力・壁の手前で止まる移動。版 5 (角度は度。回転の速さは度/秒、ワールドの軸のまわり):
+//   rm::Physics::AddTorque(self, {0, 50, 0});                 // ひねる (N·m)。次の固定ステップの間
+//   rm::Physics::AddAngularImpulse(self, {0, 5, 0});          // すぐ回す (N·m·s)
+//   rm::Physics::AddForceAtPoint(self, {0, 0, 10}, edge);     // 重心からずれた所を押す (回りもする)
+//   rm::Physics::SetAngularVelocity(top, {0, 720, 0});         // こまを 1 秒に 2 回転
+//   if (rm::Physics::IsSleeping(box)) rm::Physics::WakeUp(box);
+//   for (rm::Entity e : rm::Physics::OverlapSphere(center, 3.0f, self)) { ... }  // 爆風の届く物 (トリガーは除く)
+//   rm::Physics::SetGravity({0, -1.6f, 0});                   // 月の重力 (Play の間。シーンの「重力」)
+//   if (rm::Physics::MoveTo(self, target, &hit)) { ... }      // 位置を書く代わりに: 壁の手前で止まる (true: 止まった)
+// キャラクターの大きさと縦の速さ。版 6:
+//   rm::Vec2 size = rm::Character::Size(self);         // x = 半径、y = 足から頭までの高さ (キャラクターでない: 0, 0)
+//   rm::Character::SetVerticalSpeed(self, -2.0f);      // 次のステップの縦の速さ (下向きも。壁で滑り落ちる など)
+//
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
 #pragma once
 
 #include "RM.h"
 #include "RMPhysicsAbi.h"
+
+#include <vector>
 
 namespace rm {
 
@@ -53,6 +71,8 @@ inline const RmPhysicsApi* Api() { return Part<RmPhysicsApi>(RM_PART_PHYSICS, RM
 inline const RmPhysicsApi2* Api2() { return Part<RmPhysicsApi2>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION2); }
 inline const RmPhysicsApi3* Api3() { return Part<RmPhysicsApi3>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION3); }
 inline const RmPhysicsApi4* Api4() { return Part<RmPhysicsApi4>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION4); }
+inline const RmPhysicsApi5* Api5() { return Part<RmPhysicsApi5>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION5); }
+inline const RmPhysicsApi6* Api6() { return Part<RmPhysicsApi6>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6); }
 }  // namespace detail
 
 struct RayHit {
@@ -129,6 +149,97 @@ inline bool DropThrough(Entity e) {
     const RmPhysicsApi4* a = detail::Api4();
     return a && a->dropThrough(rm::Api()->ctx, e.id) != 0;
 }
+
+// --- 版 5 ---
+// ひねる力 (トルク、N·m。ワールドの軸のまわり)。次の固定ステップの間かかる。動く剛体だけ。
+inline bool AddTorque(Entity e, Vec3 torque) {
+    const float t[3] = {torque.x, torque.y, torque.z};
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->addTorque(rm::Api()->ctx, e.id, t, 0) != 0;
+}
+// すぐ回す (角の力積、N·m·s)。
+inline bool AddAngularImpulse(Entity e, Vec3 impulse) {
+    const float t[3] = {impulse.x, impulse.y, impulse.z};
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->addTorque(rm::Api()->ctx, e.id, t, 1) != 0;
+}
+// ワールドの点 `point` を押す (N。次の固定ステップの間)。重心からずれていれば回りもする。
+inline bool AddForceAtPoint(Entity e, Vec3 force, Vec3 point) {
+    const float f[3] = {force.x, force.y, force.z}, p[3] = {point.x, point.y, point.z};
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->addForceAtPoint(rm::Api()->ctx, e.id, f, p, 0) != 0;
+}
+// ワールドの点 `point` を蹴る (N·s。すぐ効く)。
+inline bool AddImpulseAtPoint(Entity e, Vec3 impulse, Vec3 point) {
+    const float f[3] = {impulse.x, impulse.y, impulse.z}, p[3] = {point.x, point.y, point.z};
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->addForceAtPoint(rm::Api()->ctx, e.id, f, p, 1) != 0;
+}
+// 回転の速さ (度/秒、ワールドの軸のまわり)。剛体が無い (キャラクターも) と 0, 0, 0。
+inline Vec3 AngularVelocity(Entity e) {
+    float v[3] = {0, 0, 0};
+    const RmPhysicsApi5* a = detail::Api5();
+    if (a) a->getAngularVelocity(rm::Api()->ctx, e.id, v);
+    return {v[0], v[1], v[2]};
+}
+// 回転の速さを決める (度/秒)。剛体の「回る速さの上限」で切られる。動かない物は false。
+inline bool SetAngularVelocity(Entity e, Vec3 degreesPerSecond) {
+    const float v[3] = {degreesPerSecond.x, degreesPerSecond.y, degreesPerSecond.z};
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->setAngularVelocity(rm::Api()->ctx, e.id, v) != 0;
+}
+// 眠っている (止まって、物理が動かしていない) か。動かない物・キャラクターは false。
+inline bool IsSleeping(Entity e) {
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->isSleeping(rm::Api()->ctx, e.id) != 0;
+}
+// 起こす (止まっている物に、ゆっくり動く床を感じさせるときなど)。
+inline bool WakeUp(Entity e) {
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->wakeUp(rm::Api()->ctx, e.id) != 0;
+}
+// シーンの「重力」(m/s²)。物理が無いときは (0, -9.81, 0)。
+inline Vec3 Gravity() {
+    float v[3] = {0, -9.81f, 0};
+    const RmPhysicsApi5* a = detail::Api5();
+    if (a) a->getGravity(rm::Api()->ctx, v);
+    return {v[0], v[1], v[2]};
+}
+// シーンの「重力」を変える (Play の間だけ。■ で元に戻る)。次の固定ステップから効く。
+inline bool SetGravity(Vec3 gravity) {
+    const float g[3] = {gravity.x, gravity.y, gravity.z};
+    const RmPhysicsApi5* a = detail::Api5();
+    return a && a->setGravity(rm::Api()->ctx, g) != 0;
+}
+// 中心 `center`・半径 `radius` の球に重なる物 (エンティティの番号の順)。`ignore` は除く (自分など)。
+// `includeTriggers`: トリガーも入れる (既定は除く: Raycast と同じ)。
+inline std::vector<Entity> OverlapSphere(Vec3 center, float radius, Entity ignore = {}, bool includeTriggers = false) {
+    std::vector<Entity> out;
+    const RmPhysicsApi5* a = detail::Api5();
+    if (!a) return out;
+    const float c[3] = {center.x, center.y, center.z};
+    uint64_t found[64];
+    int n = a->overlapSphere(rm::Api()->ctx, c, radius, ignore.id, includeTriggers ? 1 : 0, found, 64);
+    if (n > 64) {  // (多い: 全部入る大きさでもう一度)
+        std::vector<uint64_t> all(static_cast<size_t>(n));
+        n = a->overlapSphere(rm::Api()->ctx, c, radius, ignore.id, includeTriggers ? 1 : 0, all.data(), n);
+        for (int i = 0; i < n && i < static_cast<int>(all.size()); ++i) out.push_back(Entity(all[static_cast<size_t>(i)]));
+        return out;
+    }
+    for (int i = 0; i < n; ++i) out.push_back(Entity(found[i]));
+    return out;
+}
+// 位置を書く (Transform) と瞬間移動 (途中の壁を抜ける)。これは今の所からその形を投げて `position` へ動かし、途中に固い物
+// (トリガーと自分は除く) があれば、その手前で止まる。向きと速さは変えない。true: 途中で当たって止まった (hit に止めた物。
+// distance は動けた距離)。false: `position` まで行けた (か、そんな物が無い)。キャラクターを歩かせるなら Character::Move。
+inline bool MoveTo(Entity e, Vec3 position, RayHit* hit = nullptr) {
+    const float p[3] = {position.x, position.y, position.z};
+    RmRayHit h{};
+    const RmPhysicsApi5* a = detail::Api5();
+    if (!a || a->moveTo(rm::Api()->ctx, e.id, p, &h) != 2) return false;
+    if (hit) detail::ReadHit(h, hit);
+    return true;
+}
 }  // namespace Physics
 
 namespace Character {
@@ -170,6 +281,18 @@ inline Vec3 Gravity(Entity e) {
     const RmPhysicsApi2* a = Physics::detail::Api2();
     if (a) a->characterGravity(rm::Api()->ctx, e.id, v);
     return {v[0], v[1], v[2]};
+}
+// 体の大きさ: x = 半径、y = 足から頭までの高さ (m)。キャラクターでない (か物理が古い) と 0, 0。
+inline Vec2 Size(Entity e) {
+    float v[2] = {0, 0};
+    const RmPhysicsApi6* a = Physics::detail::Api6();
+    if (a) a->characterSize(rm::Api()->ctx, e.id, v);
+    return {v[0], v[1]};
+}
+// 次のステップの縦の速さを `speed` (m/s。上が +) にする。Launch と違い、下向き (壁で滑り落ちる・急降下) も入れられる。
+inline bool SetVerticalSpeed(Entity e, float speed) {
+    const RmPhysicsApi6* a = Physics::detail::Api6();
+    return a && a->characterSetVerticalSpeed(rm::Api()->ctx, e.id, speed) != 0;
 }
 }  // namespace Character
 

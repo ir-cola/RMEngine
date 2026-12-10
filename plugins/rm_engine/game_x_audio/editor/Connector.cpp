@@ -170,8 +170,17 @@ bool PlayingSnapshotLayers(std::vector<audio::SnapshotLayer>& out) {
     return true;
 }
 
+int PlayingEffectReadout(std::string_view busId, int slot, std::span<float> out) {
+    const AudioService* service = AudioService::Running();
+    return service ? service->EffectReadout(busId, slot, out) : 0;
+}
+
 void RegisterEditor(editor::PluginRegistry& registry) {
-    SetMixerPlayLink({.levels = &PlayingBusLevels, .apply = &ApplyPlayingMixer, .preview = &PreviewPlayingSnapshot, .layers = &PlayingSnapshotLayers});
+    SetMixerPlayLink({.levels = &PlayingBusLevels,
+                      .apply = &ApplyPlayingMixer,
+                      .preview = &PreviewPlayingSnapshot,
+                      .layers = &PlayingSnapshotLayers,
+                      .readout = &PlayingEffectReadout});
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"音"), 30, game_production::DebugTab::Game, &SoundLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
     // 音源: 階層の絵と、欄の下の「ミキサーのバス」(mixerBus をミキサーのバスの名前から選ぶ) と、小さくなり方が
