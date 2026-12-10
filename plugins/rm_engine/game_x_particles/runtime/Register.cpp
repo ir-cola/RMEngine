@@ -16,6 +16,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_x_3d::kWorldDrawPoint, kDraw);
     // スクリプト: 再生 / 停止 / 出す (sdk/RMParticles.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptParticlesPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptParticlesPart2());
 }
 
 }  // namespace rm::game_x_particles
