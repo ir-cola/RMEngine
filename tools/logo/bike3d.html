@@ -21,16 +21,16 @@ function capsule(a,b,w){const d=[b[0]-a[0],b[1]-a[1]],l=Math.hypot(...d),u=[d[0]
   return pts}
 // 低く構えたスポーツバイク: 角ばったカウル・前輪は見える・長い腕の先に太い後輪・後ろの泥よけ無し
 const FW=[-150,0],RW=[192,8];
-function wheel(c,R,w){
+function wheel(c,R,w,groove=true){
   const g=new THREE.CylinderGeometry(R,R,w,64);g.rotateX(Math.PI/2);const m=new THREE.Mesh(g,mat('white',true));m.position.set(c[0],c[1],0);s.add(m);
   for(const sz of [-1,1]){
     const ring=new THREE.Mesh(new THREE.RingGeometry(R*0.62,R*0.80,64),mat('black'));ring.position.set(c[0],c[1],sz*(w/2+0.6));s.add(ring);
     const hub=new THREE.Mesh(new THREE.CircleGeometry(R*0.16,20),mat('black'));hub.position.set(c[0],c[1],sz*(w/2+0.8));s.add(hub);
   }
   // タイヤの溝 (上から見える面の黒い帯)
-  const gr=new THREE.CylinderGeometry(R+0.6,R+0.6,w*0.16,64,1,true);gr.rotateX(Math.PI/2);const mg=new THREE.Mesh(gr,mat('black',true));mg.position.set(c[0],c[1],0);s.add(mg);
+  if(groove){const gr=new THREE.CylinderGeometry(R+0.6,R+0.6,w*0.16,64,1,true);gr.rotateX(Math.PI/2);const mg=new THREE.Mesh(gr,mat('black',true));mg.position.set(c[0],c[1],0);s.add(mg);}
 }
-grp=0;wheel(FW,52,34);grp=2;wheel(RW,60,74);
+grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,60,74);
 for(const sz of [-1,1]){
   grp=0;prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
   grp=2;prism(capsule([36,6],RW,24),11,sz*45);                     // 長い後ろの腕
