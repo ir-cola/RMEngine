@@ -50,6 +50,10 @@ old = (yy >= 228) & (yy <= 372) & (np.abs(xx - np.interp(yy, UR_Y, UR_X)) <= 8) 
 old |= (yy >= 338) & (yy <= 386) & (xx > 1955.5 - (yy - 340) * 0.3) & (xx < 1985)   # 星の下の腕の右に残る、元の線のくっついた所
 sa[old] = 0
 soft = Image.fromarray(sa); d = ImageDraw.Draw(soft)
+# 星の下の腕も描き直す: 元は先が左へ曲がって横の線にくっついていた。まっすぐ下へ、鋭くとがらせる
+d.rectangle([1912, 341, 1958, 391], fill=0)
+ST_L = [(1925.5, 338), (1929.5, 350), (1933, 362), (1936, 373), (1938.6, 383), (1940.3, 391.5)]   # 左の辺 (少し内へ反る)。右の辺は x = 1940.3 で折り返した形
+star_leg = ST_L + [(2 * 1940.3 - x, y) for x, y in ST_L[-2::-1]]
 UR_P0, UR_P1, UR_P2 = np.array([2072, 228.0]), np.array([2019.2, 322.3]), np.array([1962, 403.0])   # 2 次のベジェ曲線: 元の線の向きのまま始まり、星の先の右を通って横の線の下で終わる
 ur_t = np.linspace(0, 1, 80)
 ur_c = [(1 - t) ** 2 * UR_P0 + 2 * t * (1 - t) * UR_P1 + t * t * UR_P2 for t in ur_t]
@@ -60,6 +64,7 @@ soft = soft.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))   
 big = soft.resize((W * S, H * S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.6 * S))
 white = big.point(lambda v: 255 if v >= 128 else 0)
 ImageDraw.Draw(white).polygon([(x * S, y * S) for x, y in sw_lo + sw_hi[::-1]], fill=255)
+ImageDraw.Draw(white).polygon([(x * S, y * S) for x, y in star_leg], fill=255)
 ImageDraw.Draw(white).polygon([((c[0] - h) * S, c[1] * S) for c, h in zip(ur_c, ur_h)] + [((c[0] + h) * S, c[1] * S) for c, h in zip(ur_c, ur_h)][::-1], fill=255)
 ImageDraw.Draw(white).polygon([(x * S, (UL(x) - h) * S) for x, h in zip(ul_x, ul_h)] + [(x * S, (UL(x) + h) * S) for x, h in zip(ul_x, ul_h)][::-1], fill=255)
 
