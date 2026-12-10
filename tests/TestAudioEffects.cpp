@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -105,7 +106,10 @@ float MaxStep(const std::vector<float>& s, int channels) {
 }  // namespace
 
 RM_TEST(AudioFx_BuiltinsAreWellFormed) {
-    const char* ids[] = {"eq", "highpass", "lowpass", "reverb", "delay", "compressor", "limiter", "ducking"};
+    const char* ids[] = {"eq", "highpass", "lowpass", "reverb", "delay", "compressor", "limiter", "ducking",
+                         // 段階 ④ 色づけ
+                         "chorus", "flanger", "phaser", "tremolo", "saturator", "overdrive", "distortion", "bitcrusher", "pan", "imager",
+                         "gate", "expander", "deesser", "maximizer", "pitchshift", "autotune"};
     CHECK(BuiltinEffects().size() == std::size(ids));
     for (const char* id : ids) {
         const EffectKind* k = FindBuiltinEffect(id);
@@ -146,6 +150,7 @@ RM_TEST(AudioFx_SilenceStaysSilentAndNothingMakesNaN) {
             Run(*fx, r, ch, ctx, 333);
             bool finite = true;
             for (const float x : r) finite &= std::isfinite(x) && std::abs(x) < 1e6f;
+            if (!finite) std::printf("  (%.*s %d Hz %d ch)\n", static_cast<int>(k.id.size()), k.id.data(), sr, ch);
             CHECK(finite);
             // 値を範囲の端に動かしても NaN にならない。
             std::vector<float> high;
@@ -157,6 +162,7 @@ RM_TEST(AudioFx_SilenceStaysSilentAndNothingMakesNaN) {
             fx->Set(low);
             Run(*fx, r, ch, ctx, 333);
             for (const float x : r) finite &= std::isfinite(x);
+            if (!finite) std::printf("  (%.*s %d Hz %d ch: 値の端)\n", static_cast<int>(k.id.size()), k.id.data(), sr, ch);
             CHECK(finite);
             CHECK(fx->Tail() >= 0);
         }

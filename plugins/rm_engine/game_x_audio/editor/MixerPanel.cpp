@@ -14,11 +14,13 @@
 #include "rm_engine/audio/editor/MixerEdit.h"
 #include "rm_engine/audio/editor/MixerFileType.h"
 #include "rm_engine/audio/runtime/Effect.h"
+#include "rm_engine/audio/runtime/dsp/Pitch.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_x_audio/editor/AudioInspector.h"
 #include "rm_engine/game_x_audio/runtime/AudioSource.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -178,6 +180,7 @@ public:
         Live(host);
         Preview(host.playing);
         Meters(c, host.playing);
+        playing_ = host.playing;
 
         // 帯: ファイルの名前、列を送る、バスを足す。
         const Rect top{r.x + kPad, r.y + kPad, r.w - 2 * kPad, kBar};
@@ -815,7 +818,7 @@ private:
         float content = 0;
         for (const EffectSlot& s : bus->effects) {
             const EffectKind* k = FindKind(*host_, s.kind);
-            content += kRow + 4 + (k ? static_cast<float>(k->params.size()) * (kRow + 2) : 0.f) + 8;
+            content += kRow + 4 + (k ? static_cast<float>(k->params.size()) * (kRow + 2) : 0.f) + (k && k->readouts > 0 ? kRow + 2 : 0.f) + 8;
         }
         const float scroll = w::BeginScroll(c, "mixer.effects", body, content);
         float y = body.y - scroll;
@@ -862,7 +865,34 @@ private:
             DrawParam(c, {at.x + 24, y, at.w - 24, kRow}, busId, i, s, p, key + "." + std::string(p.name));
             y += kRow + 2;
         }
+        if (kind->readouts > 0) {
+            DrawReadout(c, {at.x + 24, y, at.w - 24, kRow}, busId, i);
+            y += kRow + 2;
+        }
         return y;
+    }
+
+    // 効果の見せる値の行 (今は測った高さ: dsp/Pitch.h の AutotuneReadout の並び)。Play 中だけ読める。
+    void DrawReadout(ui::Context& c, const Rect& row, const std::string& busId, size_t i) {
+        ui::TextStyle ts;
+        ts.color = theme::TextDim;
+        ts.v = ui::VAlign::Center;
+        std::array<float, audio::dsp::kReadCount> v{};
+        const int n = playing_ && Link().readout ? Link().readout(busId, static_cast<int>(i), v) : 0;
+        std::wstring text;
+        if (n < audio::dsp::kReadCount) {
+            text = Tr(L"Play 中に測った高さが出ます");
+        } else if (v[audio::dsp::kReadVoiced] < 0.5f) {
+            text = Tr(L"声がありません");
+        } else {
+            const float midi = v[audio::dsp::kReadMidi];
+            const int note = static_cast<int>(std::lround(midi));
+            const int cents = static_cast<int>(std::lround((midi - static_cast<float>(note)) * 100.f));
+            const std::string target = audio::dsp::NoteName(static_cast<int>(std::lround(v[audio::dsp::kReadTarget])));
+            text = TrF(L"測った高さ: {} {:+} セント → {}", Utf8ToWide(audio::dsp::NoteName(note)), cents, Utf8ToWide(target));
+        }
+        c.P().Text(row, text, ts);
+        if (playing_) c.RequestAnimation();
     }
 
     void DrawParam(ui::Context& c, const Rect& row, const std::string& busId, size_t i, const EffectSlot& s, const EffectParam& p, const std::string& key) {
@@ -1081,6 +1111,7 @@ private:
     std::optional<Mixer> mixer_;
     std::string loadError_;
     bool changed_ = false, wasPlaying_ = false;
+    bool playing_ = false;  // このフレーム Play 中か (効果の見せる値を読む)
     std::string selected_ = std::string(audio::kMasterBusId);
     size_t firstColumn_ = 0;
     ui::Id held_ = 0;

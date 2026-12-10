@@ -6,12 +6,17 @@
 //   ParamValue       Set に来た値の n 番目 (無い・NaN: 初期値。min..max に収める)
 //   Undenormal       とても小さい数を 0 に (非正規化数は CPU がとても遅くなる。尾が消えていくところで出る)
 //   CleanInput / CleanOutput  入ってきた NaN・inf を 0 に / 出す音に NaN・inf があれば黙らせる (外へは出さない)
+//   Layout           Prepare に来たサンプルレートとチャンネルの形
+//   LfoValue         揺らす効果のゆっくりした波 (サイン・三角・四角)
+//   ReadDelay        遅延線を小数の位置で読む (エルミート補間)
+//   DcBlocker        直流を取る (歪みの片寄り)
 
 #include "rm_engine/audio/runtime/Effect.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace rm::audio::dsp {
@@ -75,5 +80,67 @@ inline bool CleanOutput(float* samples, size_t count) {
     if (bad) std::fill(samples, samples + count, 0.f);
     return bad;
 }
+
+// Prepare に来た形: サンプルレート・1 フレームの float の数 (stride)・計算するチャンネルの数 (kMaxChannels まで)。
+struct Layout {
+    int sampleRate = 48000, stride = 2, channels = 2;
+
+    void Prepare(int sr, int ch) {
+        sampleRate = sr > 0 ? sr : 48000;
+        stride = std::max(1, ch);
+        channels = std::min(stride, kMaxChannels);
+    }
+    size_t Count(int frames) const { return static_cast<size_t>(frames) * static_cast<size_t>(stride); }
+    float Peak(const float* frame) const {
+        float p = 0;
+        for (int c = 0; c < channels; ++c) p = std::max(p, std::abs(frame[c]));
+        return p;
+    }
+};
+
+// 揺らす効果のゆっくりした波 (LFO)。位相は 0..1 (1 周)。
+enum class LfoShape : uint8_t { Sine, Triangle, Square };
+// 位相 `phase` (0..1) の波の値 (-1..1)。四角は角を丸めた物 (ぷつっと鳴らない)。
+inline float LfoValue(LfoShape shape, double phase) {
+    phase -= std::floor(phase);
+    switch (shape) {
+        case LfoShape::Triangle: return static_cast<float>(phase < 0.5 ? 4.0 * phase - 1.0 : 3.0 - 4.0 * phase);
+        case LfoShape::Square: return static_cast<float>(std::tanh(6.0 * std::sin(2.0 * kPi * phase)) / std::tanh(6.0));
+        case LfoShape::Sine:
+        default: return static_cast<float>(std::sin(2.0 * kPi * phase));
+    }
+}
+
+// 遅延線を小数の位置で読む (4 点のエルミート補間。直線より高い音がこもらない)。`line` は長さ `size` の輪、
+// `newest` は一番新しく書いた所、`delay` はそこから何サンプル前か (1 以上、size - 3 以下)。
+inline float ReadDelay(const float* line, int size, int newest, float delay) {
+    const int whole = static_cast<int>(delay);
+    const float t = delay - static_cast<float>(whole);
+    auto at = [&](int back) {
+        int i = newest - back;
+        while (i < 0) i += size;
+        return line[i];
+    };
+    // 新しい方から y0 (back = whole - 1) … y3 (whole + 2)。t が 0 なら y1 そのもの。
+    const float y0 = at(whole - 1), y1 = at(whole), y2 = at(whole + 1), y3 = at(whole + 2);
+    const float c1 = 0.5f * (y2 - y0);
+    const float c2 = y0 - 2.5f * y1 + 2.f * y2 - 0.5f * y3;
+    const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return ((c3 * t + c2) * t + c1) * t + y1;
+}
+
+// 直流 (0 Hz のずれ) を取る 1 次のハイパス (既定 10 Hz)。歪みで上下が非対称になったときの片寄りを消す。
+// 周波数を変えれば、低い音を少し切る 1 次のハイパスにもなる。
+struct DcBlocker {
+    float x1 = 0, y1 = 0, r = 0.9987f;
+    void Prepare(int sampleRate, double hz = 10.0) { r = static_cast<float>(std::exp(-2.0 * kPi * hz / std::max(1000, sampleRate))); }
+    float Process(float x) {
+        const float y = x - x1 + r * y1;
+        x1 = x;
+        y1 = Undenormal(y);
+        return y1;
+    }
+    void Reset() { x1 = y1 = 0; }
+};
 
 }  // namespace rm::audio::dsp

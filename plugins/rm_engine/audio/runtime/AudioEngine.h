@@ -174,6 +174,8 @@ public:
     // バスごとのメーター (ミキサーの並び。全体が先頭)。無いバス: peak 0。
     std::vector<BusMeter> Meters() const;
     BusMeter Meter(std::string_view busId) const;
+    // バス `busId` の `slot` 番目の効果の見せる値 (Effect::Readout。例: オートチューンの測った高さ)。入れた数 (無い: 0)。
+    int EffectReadout(std::string_view busId, int slot, std::span<float> out) const;
     // 声の行き先のバスの id (無い声: 空) と今のピッチ (無い声: 0)。
     std::string BusOf(VoiceId id) const;
     float PitchOf(VoiceId id) const;

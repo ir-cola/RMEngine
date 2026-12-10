@@ -99,6 +99,9 @@
     <ClCompile Include="TestAudioHrtf.cpp" />
     <ClCompile Include="TestAudioHrtfEngine.cpp" />
     <ClCompile Include="TestAudioEffects.cpp" />
+    <ClCompile Include="TestAudioColor.cpp" />
+    <ClCompile Include="TestAudioStrength.cpp" />
+    <ClCompile Include="TestAudioPitch.cpp" />
     <ClCompile Include="TestMixerEditor.cpp" />
     <ClCompile Include="TestAudioSpaceEditor.cpp" />
     <ClCompile Include="TestAudioHrtfEditor.cpp" />
@@ -238,6 +241,13 @@
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Reverb.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Delay.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Dynamics.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Gate.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Fft.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Pitch.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Oversample.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Distortion.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Modulation.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\audio\runtime\dsp\Stereo.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\MixGraph.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Spatial.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Hrtf.cpp" />
