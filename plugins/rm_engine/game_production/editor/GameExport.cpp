@@ -80,6 +80,8 @@ std::vector<ExportAsset> CollectAssets(const GameExportInput& in) {
     add(in.settings.Get("transition"));
     // 音のミキサー (.rmmixer: ゲームはファイルのまま読む。docs/AUDIO_MIXER.md)。
     add(in.settings.Get("mixer"));
+    // ゲームの文字の表 (.rmtext: ゲームはファイルのまま読む。docs/LANGUAGE_DIALOG.md)。
+    add(in.settings.Get("language"));
     std::vector<ExportAsset> out;
     for (size_t i = 0; i < ids.size(); ++i) {
         const fs::path file = in.assetFile(AssetRef{ids[i]});

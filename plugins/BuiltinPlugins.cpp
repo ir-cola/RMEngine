@@ -80,6 +80,8 @@
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
+#include "rm_engine/game_dialog/editor/Connector.h"
+#include "rm_engine/game_dialog/runtime/Id.h"
 #include "rm_engine/game_ui/editor/Connector.h"
 #include "rm_engine/game_ui/runtime/Id.h"
 #include "rm_engine/space2d/runtime/Id.h"
@@ -142,6 +144,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {path_x_physics::kPluginId, nullptr},                  // 道で動かす間だけ剛体をキネマティックに (ランタイムだけ)
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
+        {game_dialog::kPluginId, &game_dialog::RegisterEditor},  // 会話: パネル「会話」・作成 ▸ 会話・追加 ▸ UI ▸ 会話の窓
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},
         {navigation_x_3d::kPluginId, nullptr},

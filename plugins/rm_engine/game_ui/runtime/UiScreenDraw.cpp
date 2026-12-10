@@ -15,6 +15,8 @@ void UiScreenDrawer::Draw(const game_production::ScreenDrawFrame& f) {
     const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen));
     if (tree.nodes.empty()) return;
     const Affine toDc = Translate({f.x, f.y}) * Scaling(f.width / f.screen.x, f.height / f.screen.y);
+    language_.Refresh(f.settings.language, f.asset, f.playing);
+    renderer_.SetLanguage(language_.Book(), language_.Current());
     renderer_.SetPlaying(f.playing && !f.paused);  // (動画 はゲームが動く間再生し - 一時停止中は待つ)
     renderer_.Draw(f.dc, f.gfx, tree, toDc, f.asset);
 }

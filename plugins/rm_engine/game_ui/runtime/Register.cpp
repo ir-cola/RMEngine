@@ -2,6 +2,8 @@
 
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_ui/runtime/ScriptLang.h"
 #include "rm_engine/game_ui/runtime/ScriptUi.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
@@ -38,6 +40,11 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptUiPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptUiPartVersion2());  // (入力の部品より前に作ったスクリプト)
     registry.Contribute(game_production::kScriptApiPoint, ScriptUiPartVersion1());  // (トゥイーンより前に作ったスクリプト)
+    // スクリプト: sdk/RMLang.h (ゲームの言語と文字の表。docs/LANGUAGE_DIALOG.md)。
+    registry.Contribute(game_production::kScriptApiPoint, ScriptLangPart());
+    // スクリプトが RMLang.h を include していれば、UI の部品が無くても書き出したゲームに入れる。
+    static const game_production::ScriptHeaderInfo kLangHeader{"RMLang.h"};
+    registry.Contribute(game_production::kScriptHeaderPoint, kLangHeader);
 }
 
 }  // namespace rm::game_ui

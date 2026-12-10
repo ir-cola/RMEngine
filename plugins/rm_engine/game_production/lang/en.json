@@ -540,5 +540,13 @@
   "同時に掛ける数": "Voices at once",
   "ヘッドホンで上下・前後からも聞こえるようにします (HRTF)。自動: Windows が出す先をヘッドホンと言うときだけ (スピーカーでは変に聞こえるため)。遊ぶ人の設定画面からはスクリプトの rm::Audio::SetHrtf で": "Lets sounds come from above, below, front and back with headphones (HRTF). Auto: only when Windows says the output is headphones (it sounds odd on speakers). For the player's settings screen, use rm::Audio::SetHrtf in a script",
   "立体音響を同時に掛ける音の数の上限。大きく聞こえる順に選び、ほかは左右に振るだけにします (1 つごとに計算が重くなります)": "The most sounds that get 3D audio at once. The loudest are chosen; the rest are only panned left and right (each one costs more computation)",
-  "ヘッドホンで上下・前後からも聞こえる音 (HRTF)。音源の「立体音響」の付いた、距離で小さくする音に掛かります": "Sound that comes from above, below, front and back with headphones (HRTF). Applies to distance-attenuated sounds whose audio source has \"3D audio (HRTF)\" on"
+  "ヘッドホンで上下・前後からも聞こえる音 (HRTF)。音源の「立体音響」の付いた、距離で小さくする音に掛かります": "Sound that comes from above, below, front and back with headphones (HRTF). Applies to distance-attenuated sounds whose audio source has \"3D audio (HRTF)\" on",
+  "言語": "Language",
+  "言語の一覧": "Languages",
+  "ゲームが出せる言語の記号 (ja・en・zh-Hans など)。上が先: 文字の表に今の言語の文が無いときは、この順に次の言語の文を出します": "The codes of the languages the game can show (ja, en, zh-Hans and so on). Top first: when the text table has no sentence in the current language, the next language in this order is used",
+  "最初の言語": "First language",
+  "遊ぶ人がまだ言語を選んでいないときの言語 (一覧の記号)。空: Windows の言語 (一覧に無ければ一覧の 1 つ目)。遊ぶ人が選んだ言語 (rm::Lang::Set) はセーブの所の language.json に残ります": "The language used before the player picks one (a code from the list). Empty: the Windows language (the first in the list if it is not there). The language the player picks (rm::Lang::Set) is kept in language.json in the save folder",
+  "文字の表": "Text table",
+  "ゲームの文字の表 (.rmtext。アセットのパネルの右クリック →「作成」→「文字の表」、またはパネル「文字の表」で作ります)。同じキーが 2 つの表にあるときは上の表の物": "The game's text tables (.rmtext. Make one from the Assets panel's right-click → \"Create\" → \"Text table\", or in the \"Text table\" panel). When two tables have the same key, the upper table wins",
+  "ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)": "Shows the game's text per language (Text (UI)'s \"Text table key\", rm::Lang in scripts, dialogs)"
 }

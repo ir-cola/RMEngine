@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <unordered_set>
 #include <utility>
 
@@ -696,8 +697,34 @@ UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size) {
     return s;
 }
 
+UiService::~UiService() {
+    if (PlayingLanguage() == &language_) SetPlayingLanguage(nullptr);
+}
+
+GameLanguage& UiService::Language(const game_production::ScriptWorld* world) {
+    if (!language_.Started() && host_.settings) {
+        const std::string saved = world ? ReadSavedLanguage(world->saveFolder) : std::string();
+        language_.Start(host_.settings->language, host_.asset, saved, OsLanguage(), host_.log);
+        SetPlayingLanguage(&language_);  // (画面の UI の描画が読む)
+        if (host_.log && !language_.Current().empty()) {
+            host_.log(0, std::format("ゲームの言語: {} (文字の表 {} 行)", language_.Current(), language_.Book().Size()));
+        }
+    }
+    return language_;
+}
+
+bool UiService::SetLanguage(std::string_view language, const game_production::ScriptWorld* world) {
+    GameLanguage& l = Language(world);
+    if (!l.Set(language)) return false;
+    std::string why;
+    if (world && !WriteSavedLanguage(world->saveFolder, l.Current(), &why) && host_.log) host_.log(1, "言語を保存できません (language.json): " + why);
+    return true;
+}
+
 void UiService::Frame(const game_production::PlayFrame& f) {
+    clicked_.clear();
     if (!host_.settings) return;
+    Language(f.world);
     StepMotion(f.scene, f.dt, motion_);  // (最初に: 去っていくものはまだ配置される - クリックはされない)
     const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen));
     // (マウスはポインター - アクションの割り当てではない)
@@ -780,6 +807,7 @@ void UiService::Frame(const game_production::PlayFrame& f) {
         const UiNode* n = tree.Find(id);
         if (b && !b->actions.empty()) RunActions(f.scene, id, n ? n->canvas : 0, *b, state_, actionHost);
     }
+    clicked_ = step.clicked;
     for (const int id : step.clicked) {
         if (f.hooks) f.hooks->push_back({id, RM_HOOK_CLICK, 0});
         const game_production::SceneEntity* e = f.scene.Find(id);

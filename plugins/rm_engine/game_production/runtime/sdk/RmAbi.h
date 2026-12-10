@@ -43,7 +43,7 @@ enum RmFieldType {
     RmField_Struct = 9, /* RM_STRUCT の struct (RmFieldDesc::structDesc) */
     RmField_List = 10,  /* 上のどれかの std::vector (RmFieldDesc::list。要素の enumDesc /
                            structDesc / assetKinds がフィールドのもの) */
-    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef: char guid[RM_ASSET_ID_SIZE]
+    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef: char guid[RM_ASSET_ID_SIZE]
                            (16 進 32 桁。"" = なし) - ただのバイト列で、エンジンが読み書きする */
 };
 

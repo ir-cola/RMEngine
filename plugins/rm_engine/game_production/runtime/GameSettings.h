@@ -202,6 +202,19 @@ struct SpatialSoundSettings {
     RM_PROPERTY(Edit, Label="同時に掛ける数", Min=1, Max=128, Tooltip="立体音響を同時に掛ける音の数の上限。大きく聞こえる順に選び、ほかは左右に振るだけにします (1 つごとに計算が重くなります)") int voices = 32;
 };
 
+// ゲームの中の言語 (docs/LANGUAGE_DIALOG.md)。ゲーム UI (rm_engine/game_ui) が使う: 文字 (UI) の「文字の表のキー」・
+// スクリプトの rm::Lang・会話。エディターの画面の言語 (Tr) とは別の物。
+RM_STRUCT(Label="言語")
+struct LanguageSettings {
+    RM_PROPERTY(Edit, Label="言語の一覧", Tooltip="ゲームが出せる言語の記号 (ja・en・zh-Hans など)。上が先: 文字の表に今の言語の文が無いときは、この順に次の言語の文を出します")
+    std::vector<std::string> list{"ja", "en"};
+    RM_PROPERTY(Edit, Label="最初の言語", Tooltip="遊ぶ人がまだ言語を選んでいないときの言語 (一覧の記号)。空: Windows の言語 (一覧に無ければ一覧の 1 つ目)。遊ぶ人が選んだ言語 (rm::Lang::Set) はセーブの所の language.json に残ります")
+    std::string start;
+    RM_PROPERTY(Edit, Label="文字の表", Tooltip="ゲームの文字の表 (.rmtext。アセットのパネルの右クリック →「作成」→「文字の表」、またはパネル「文字の表」で作ります)。同じキーが 2 つの表にあるときは上の表の物",
+                AssetKind=".rmtext")
+    std::vector<AssetRef> tables;
+};
+
 RM_STRUCT(Label="ゲームの設定")
 struct GameSettings {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="書き出した exe の名前とウィンドウのタイトルに使います") std::string title = "My Game";
@@ -242,6 +255,8 @@ struct GameSettings {
     AssetRef alwaysScene;
     RM_PROPERTY(Edit, Label="読み込み中のシーン", Tooltip="切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます", AssetKind=".rmscene")
     AssetRef loadingScene;
+    // ゲームの中の言語と文字の表 (docs/LANGUAGE_DIALOG.md)。
+    RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
 };
 
 }  // namespace rm::game_production

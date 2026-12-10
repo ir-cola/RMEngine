@@ -1,5 +1,7 @@
 #include "platform/SystemInfo.h"
 
+#include "base/Utf.h"
+
 #include <dxgi1_4.h>
 #include <mmdeviceapi.h>
 #include <psapi.h>
@@ -152,6 +154,12 @@ std::optional<GpuDesc> GpuOf(ID3D11Device* device) {
     const D3D_FEATURE_LEVEL fl = device->GetFeatureLevel();
     g.featureLevel = std::format(L"{}_{}", (static_cast<int>(fl) >> 12) & 0xF, (static_cast<int>(fl) >> 8) & 0xF);
     return g;
+}
+
+std::string UserLanguage() {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
+    if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) <= 0) return {};
+    return WideToUtf8(name);
 }
 
 std::wstring DefaultAudioOutput() {

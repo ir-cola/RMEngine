@@ -48,7 +48,7 @@
 // ■ ルール
 //   * スクリプトはただの構造体 (コンストラクターなし、基底クラスなし、private なし)。メンバーは
 //     すべて RM_PROPERTY(...) か RM_TRANSIENT() にする。欄の型: bool、int、float、std::string、rm::Vec2、
-//     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef (アセット)、
+//     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef (アセット)、
 //     RM_ENUM の enum class、RM_STRUCT の構造体 (そのメンバーも RM_PROPERTY)、
 //     そしてそれらの std::vector (vector の vector は不可)。
 //
@@ -151,6 +151,10 @@ struct ModelRef {  // 3D のモデル
     bool Empty() const { return guid[0] == 0; }
 };
 struct SoundRef {  // 音 (WAV / OGG ...): rm::Audio::Play(ref) - RMAudio.h
+    char guid[RM_ASSET_ID_SIZE] = {};
+    bool Empty() const { return guid[0] == 0; }
+};
+struct DialogRef {  // 会話 (.rmdialog): rm::Dialog::Start(ref) - RMDialog.h
     char guid[RM_ASSET_ID_SIZE] = {};
     bool Empty() const { return guid[0] == 0; }
 };

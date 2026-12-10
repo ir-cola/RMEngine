@@ -30,6 +30,8 @@
 #include "rm_engine/physics/runtime/Register.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/game_x_audio/runtime/Register.h"
+#include "rm_engine/game_dialog/runtime/Id.h"
+#include "rm_engine/game_dialog/runtime/Register.h"
 #include "rm_engine/game_ui/runtime/Id.h"
 #include "rm_engine/game_ui/runtime/Register.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
@@ -95,6 +97,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {physics::kPluginId, &physics::RegisterRuntime},
         {game_x_audio::kPluginId, &game_x_audio::RegisterRuntime},
         {game_ui::kPluginId, &game_ui::RegisterRuntime},
+        {game_dialog::kPluginId, &game_dialog::RegisterRuntime},  // 会話 (ゲーム UI の後: サービスがその後に動く)
         {game_x_particles::kPluginId, &game_x_particles::RegisterRuntime},
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},

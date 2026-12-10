@@ -1,0 +1,188 @@
+{
+  "kind": "rm_engine.dialog",
+  "format": 1,
+  "speakers": [
+    {
+      "id": "rim",
+      "name": [
+        {
+          "lang": "ja",
+          "text": "りむ"
+        },
+        {
+          "lang": "en",
+          "text": "Rim"
+        }
+      ]
+    }
+  ],
+  "lines": [
+    {
+      "kind": "Say",
+      "speaker": "rim",
+      "text": [
+        {
+          "lang": "ja",
+          "text": "こんにちは、{playerName}! 会話の見本へようこそ。"
+        },
+        {
+          "lang": "en",
+          "text": "Hello, {playerName}! Welcome to the dialog sample."
+        }
+      ]
+    },
+    {
+      "kind": "Say",
+      "speaker": "rim",
+      "text": [
+        {
+          "lang": "ja",
+          "text": "文は 1 文字ずつ出ます。決定 (Enter・クリック) で全部出て、もう一度で次へ進みます。"
+        },
+        {
+          "lang": "en",
+          "text": "Text appears one letter at a time. Confirm (Enter or click) shows it all; confirm again goes on."
+        }
+      ]
+    },
+    {
+      "kind": "Choice",
+      "options": [
+        {
+          "text": [
+            {
+              "lang": "ja",
+              "text": "コインをもらう"
+            },
+            {
+              "lang": "en",
+              "text": "Take a coin"
+            }
+          ],
+          "to": "coin"
+        },
+        {
+          "text": [
+            {
+              "lang": "ja",
+              "text": "言語を変えたい"
+            },
+            {
+              "lang": "en",
+              "text": "How do I change the language?"
+            }
+          ],
+          "to": "lang"
+        },
+        {
+          "text": [
+            {
+              "lang": "ja",
+              "text": "また今度"
+            },
+            {
+              "lang": "en",
+              "text": "Maybe later"
+            }
+          ],
+          "to": "bye"
+        }
+      ]
+    },
+    {
+      "kind": "Mark",
+      "mark": "coin"
+    },
+    {
+      "kind": "Set",
+      "variable": "coins",
+      "change": "Add",
+      "amount": 1
+    },
+    {
+      "kind": "Event",
+      "event": "GotCoin",
+      "amount": 1
+    },
+    {
+      "kind": "Say",
+      "speaker": "rim",
+      "text": [
+        {
+          "lang": "ja",
+          "text": "@dialog.thanks"
+        }
+      ]
+    },
+    {
+      "kind": "Jump",
+      "to": "bye"
+    },
+    {
+      "kind": "Mark",
+      "mark": "lang"
+    },
+    {
+      "kind": "Say",
+      "speaker": "rim",
+      "text": [
+        {
+          "lang": "ja",
+          "text": "右上の「English」のボタンで英語になります。スクリプトなら rm::Lang::Set(\"en\") です。"
+        },
+        {
+          "lang": "en",
+          "text": "The \"日本語\" button at the top right switches back. In a script, it is rm::Lang::Set(\"ja\")."
+        }
+      ]
+    },
+    {
+      "kind": "Mark",
+      "mark": "bye"
+    },
+    {
+      "kind": "If",
+      "condition": {
+        "variable": "coins",
+        "compare": "GreaterOrEqual",
+        "value": "1"
+      },
+      "to": "rich"
+    },
+    {
+      "kind": "Say",
+      "speaker": "rim",
+      "text": [
+        {
+          "lang": "ja",
+          "text": "またね!"
+        },
+        {
+          "lang": "en",
+          "text": "See you!"
+        }
+      ]
+    },
+    {
+      "kind": "End"
+    },
+    {
+      "kind": "Mark",
+      "mark": "rich"
+    },
+    {
+      "kind": "Say",
+      "speaker": "rim",
+      "text": [
+        {
+          "lang": "ja",
+          "text": "コインは {coins} 枚になりました。またね!"
+        },
+        {
+          "lang": "en",
+          "text": "You have {coins} coin(s) now. See you!"
+        }
+      ]
+    }
+  ]
+}

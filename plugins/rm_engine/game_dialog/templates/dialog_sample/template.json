@@ -1,0 +1,86 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "dialog_sample",
+  "path": [
+    "game",
+    "2d",
+    "dialog"
+  ],
+  "name": "会話の見本",
+  "description": "会話の窓 (名前・文・選択肢) と会話のファイル、文字の表 (日本語と英語)。始めるとすぐ話しかけられ、「言語」のボタンで日本語と英語を切り替えます。",
+  "order": 3,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_ui"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_dialog"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1,
+            "clearColor": [
+              0.12,
+              0.16,
+              0.22,
+              1
+            ],
+            "globals": [
+              {
+                "name": "playerName",
+                "type": "String",
+                "initial": "あなた"
+              },
+              {
+                "name": "coins",
+                "type": "Int",
+                "initial": "0"
+              }
+            ],
+            "language": {
+              "list": [
+                "ja",
+                "en"
+              ],
+              "start": "",
+              "tables": [
+                "d1a10900c0de4b7e9a5f2c3b4d5e6f02"
+              ]
+            }
+          },
+          "sceneList": {
+            "scenes": [
+              "d1a10900c0de4b7e9a5f2c3b4d5e6f01"
+            ],
+            "open": "d1a10900c0de4b7e9a5f2c3b4d5e6f01",
+            "first": "d1a10900c0de4b7e9a5f2c3b4d5e6f01"
+          }
+        }
+      }
+    ]
+  }
+}

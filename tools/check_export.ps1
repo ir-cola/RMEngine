@@ -30,7 +30,8 @@ $templates = @(
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
     @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
-    @('rm_engine', 'path_x_3d', 'path_3d')
+    @('rm_engine', 'path_x_3d', 'path_3d'),
+    @('rm_engine', 'game_dialog', 'dialog_sample')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -239,6 +240,23 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。関節を 9 個作り、重い玉で橋の真ん中の関節が外れて、スクリプトに OnJointBreak が届きました'
+    }
+    # 会話の見本 (docs/LANGUAGE_DIALOG.md): ゲームの設定の文字の表 (Texts.rmtext・4 行) を読んで言語を選び、見本のスクリプト (TalkStarter。
+    # Scripts.dll) がシーンのスクリプトの欄 (rm::DialogRef) の会話 (Hello.rmdialog・16 行) を始め、LanguageButton が rm::Lang で今の言語を聞けた (game.log)。
+    if ($t[2] -eq 'dialog_sample') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'ゲームの言語: (ja|en) \(文字の表 4 行\)') { $lacks += '文字の表 (4 行) を読んで言語を選んでいません' }
+        if ($gameLog -notmatch '会話「Hello」を始めました \(16 行\)') { $lacks += '会話 (Hello.rmdialog・16 行) を読んで始めていません' }
+        if ($gameLog -notmatch '会話の見本: 会話を始めました') { $lacks += 'スクリプトの rm::Dialog::Start が成功していません' }
+        if ($gameLog -notmatch '会話の見本: 今の言語は (ja|en)') { $lacks += 'スクリプトの rm::Lang::Current が言語を返していません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。文字の表を読んで言語を選び、スクリプトが会話を始めました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
