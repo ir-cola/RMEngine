@@ -13,6 +13,7 @@
 // Y が上 - UI は平面の上にない)。純粋な値 - 配置は UiLayout.h、描画は UiRenderer.h。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -50,6 +51,8 @@ struct UiCanvas {
     RM_PROPERTY(Edit, Label="キーとパッドで選ぶ", Tooltip="十字キー・左スティック・矢印キーでボタンを選び、決定で押し、戻るでウィンドウを戻ります (表に出ているいちばん手前のキャンバスだけ。割り当てはゲームの設定の「入力」の UIUp / UIDown / UILeft / UIRight / UISubmit / UICancel)") bool navigation = true;
     RM_PROPERTY(Edit, Label="最初に選ぶボタン", Tooltip="このウィンドウが出たときに選んでいるボタン。無ければ左上のボタン") EntityRef firstButton;
     RM_PROPERTY(Edit, Label="戻るで押すボタン", Tooltip="「戻る」でこのボタンを押します。無ければ、このウィンドウを閉じて前のウィンドウに戻ります") EntityRef cancelButton;
+    RM_PROPERTY(Edit, Label="プレイヤーの画面", Tooltip="シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)")
+    game_production::InsetScreen player = game_production::InsetScreen::Whole;
     RM_TRANSIENT() UiLive live;  // 今動いているウィンドウ (その 出る・消える動き)
 };
 
@@ -307,7 +310,7 @@ struct UiText {
 
 RM_STRUCT(Label="画像 (UI)")
 struct UiImage {
-    RM_PROPERTY(Edit, Label="画像", Tooltip="画像のアセット。無いときは色の四角", AssetKind="image") AssetRef image;
+    RM_PROPERTY(Edit, Label="画像", Tooltip="画像のアセット。無いときは色の四角。映す絵 (.rmrt) を選ぶと、そこに描くカメラの今の絵 (ミニマップ・監視カメラ)", AssetKind="image,.rmrt") AssetRef image;
     RM_PROPERTY(Edit, Label="色", Tooltip="画像の色に掛けます (白でそのまま)。透明度も効きます", Min=0, Max=1) Color color{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="9 スライス (左・上)", Tooltip="画像の左と上の縁の幅 (画像のピクセル)。縁は伸ばさず、真ん中だけを伸ばします (枠やボタンの絵)", Min=0, Max=16384)
     Vec2 sliceTopLeft{0, 0};

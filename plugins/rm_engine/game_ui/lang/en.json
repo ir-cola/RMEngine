@@ -67,7 +67,7 @@
   "影の色": "Shadow color",
   "画像 (UI)": "Image (UI)",
   "画像": "Image",
-  "画像のアセット。無いときは色の四角": "An image asset. Without one, a rectangle of the color",
+  "画像のアセット。無いときは色の四角。映す絵 (.rmrt) を選ぶと、そこに描くカメラの今の絵 (ミニマップ・監視カメラ)": "An image asset. Without one, a rectangle of the color. Choose a render picture (.rmrt) to show what the camera drawing into it sees now (minimap, security camera)",
   "画像の色に掛けます (白でそのまま)。透明度も効きます": "Multiplies the image's colors (white: as it is). Its alpha works too",
   "9 スライス (左・上)": "9-slice (left, top)",
   "画像の左と上の縁の幅 (画像のピクセル)。縁は伸ばさず、真ん中だけを伸ばします (枠やボタンの絵)": "The width of the image's left and top borders (image pixels). The borders keep their size; only the middle stretches (frames, button pictures)",
@@ -486,5 +486,7 @@
   "ポルトガル語": "Portuguese",
   "ロシア語": "Russian",
   "新しい文字の表": "New text table",
-  "中身はパネル「文字の表」で書きます (ゲームの設定の「言語」の「文字の表」に選んだ物)": "Write its contents in the \"Text table\" panel (for the tables picked in the game settings' \"Language\" → \"Text tables\")"
+  "中身はパネル「文字の表」で書きます (ゲームの設定の「言語」の「文字の表」に選んだ物)": "Write its contents in the \"Text table\" panel (for the tables picked in the game settings' \"Language\" → \"Text tables\")",
+  "プレイヤーの画面": "Player screen",
+  "シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)": "When split by the scene setting \"Split screen\", lays out the UI inside this player's screen (hidden when that screen does not exist; 1P is the whole screen when not split)"
 }

@@ -100,7 +100,8 @@ const UiRenderer::Picture* UiRenderer::PictureOf(platform::Gfx& gfx, const Asset
         p.tried = true;
         std::string why;
         const auto bytes = asset ? asset(ref) : std::nullopt;
-        const auto baked = bytes ? asset::ReadBakedImage(*bytes, &why) : std::nullopt;
+        p.live = bytes && game_production::ReadRenderPicture(*bytes, nullptr).has_value();
+        const auto baked = bytes && !p.live ? asset::ReadBakedImage(*bytes, &why) : std::nullopt;
         if (baked) {
             const std::span<const uint8_t> data(reinterpret_cast<const uint8_t*>(baked->picture.data()), baked->picture.size());
             const uint32_t most = baked->info.maxSize > 0 ? std::min(baked->info.maxSize, asset::kMaxImageSize) : asset::kMaxImageSize;
@@ -111,7 +112,14 @@ const UiRenderer::Picture* UiRenderer::PictureOf(platform::Gfx& gfx, const Asset
                 p.height = baked->info.height ? baked->info.height : image->height;
             }
         }
-        if (!p.bitmap) log::Warn("ゲーム UI: 画像 ({}) を読めないので色の四角で描きます{}", ref.guid, why.empty() ? std::string() : ": " + why);
+        if (!p.bitmap && !p.live) log::Warn("ゲーム UI: 画像 ({}) を読めないので色の四角で描きます{}", ref.guid, why.empty() ? std::string() : ": " + why);
+    }
+    if (p.live) {
+        // 映す絵: カメラがこのフレームまでに描いた絵 (まだ誰も描いていない: 色の四角)。
+        game_production::PictureTargets::Target* t = live_ ? live_->Find(ref.guid) : nullptr;
+        p.bitmap = t ? t->bitmap : nullptr;
+        p.width = t ? t->width : 0;
+        p.height = t ? t->height : 0;
     }
     return p.bitmap ? &p : nullptr;
 }

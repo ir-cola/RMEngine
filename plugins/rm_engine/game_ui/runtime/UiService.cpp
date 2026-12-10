@@ -686,9 +686,10 @@ bool PlayPath(game_production::Scene& scene, int entity, int how) {
     return true;
 }
 
-UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size) {
+UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, const game_production::SplitScreen* split) {
     UiScreen s;
     s.size = size;
+    if (split && game_production::PlayerCount(split->layout) > 1) s.players = game_production::PlayerAreas(split, size);
     // セーフエリアはゲーム設定の 画面 の DIP で決める: 描く画面に合わせて拡大縮小する。
     const float kx = settings.display.width > 0 ? size.x / static_cast<float>(settings.display.width) : 1.f;
     const float ky = settings.display.height > 0 ? size.y / static_cast<float>(settings.display.height) : 1.f;
@@ -726,7 +727,7 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     if (!host_.settings) return;
     Language(f.world);
     StepMotion(f.scene, f.dt, motion_);  // (最初に: 去っていくものはまだ配置される - クリックはされない)
-    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen));
+    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen, f.scene.Setting<game_production::SplitScreen>()));
     // (マウスはポインター - アクションの割り当てではない)
     const bool down = f.input && game_production::ControlValue(*f.input, InputControl::MouseLeft) >= 0.5f;
     const bool before = f.inputBefore && game_production::ControlValue(*f.inputBefore, InputControl::MouseLeft) >= 0.5f;

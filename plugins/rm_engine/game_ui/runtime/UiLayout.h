@@ -126,7 +126,11 @@ struct UiTree {
 struct UiScreen {
     Vec2 size{1280, 720};  // ゲームの画面 (DIP)
     Vec2 safeTopLeft{0, 0}, safeBottomRight{0, 0};
+    // プレイヤーの画面 (game_production::PlayerAreas。空: 分けない - 1P は画面全体)。キャンバスの「プレイヤーの画面」。
+    std::vector<game_production::ViewArea> players;
 };
+// キャンバスを並べる所 (画面の DIP)。null: このキャンバスは出さない (そのプレイヤーの画面が無い)。
+std::optional<UiBox> CanvasArea(const UiCanvas& canvas, const UiScreen& screen);
 
 // `screen` 上の `scene` の UI: オンのキャンバス (その親も) と、その下でオンのもの。`alsoShow`:
 // これらのエンティティを持つキャンバスは、それ (や持ち主) がオフでも配置する - UI ビューは作っている

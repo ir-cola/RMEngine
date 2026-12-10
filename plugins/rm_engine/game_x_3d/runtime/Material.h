@@ -47,7 +47,7 @@ struct Material {
     RM_PROPERTY() int format = 1;
     RM_PROPERTY(Edit, Label="色", Tooltip="表面の色。画面で選んだ色のとおりに見えます。色の絵があれば、絵に掛けます。アルファは「半透明」のときの透け具合", Min=0, Max=1)
     Color color{1, 1, 1, 1};
-    RM_PROPERTY(Edit, Label="色の絵", Tooltip="表面に貼る画像 (テクスチャ)。アセットのパネルからドラッグするか、クリックして選びます", AssetKind="image")
+    RM_PROPERTY(Edit, Label="色の絵", Tooltip="表面に貼る画像 (テクスチャ)。アセットのパネルからドラッグするか、クリックして選びます", AssetKind="image,.rmrt")
     AssetRef colorImage;
     RM_PROPERTY(Edit, Label="金属", Tooltip="0: 金属ではない (プラスチック・木・石) / 1: 金属 (周りを映し、色がつやの色になる)", Min=0, Max=1, Step=0.01)
     float metallic = 0.f;
@@ -63,7 +63,7 @@ struct Material {
     Color emission{0, 0, 0, 1};
     RM_PROPERTY(Edit, Label="発光の強さ", Tooltip="発光の色に掛ける数 (1 より大きくするとより明るく光る)", Min=0, Max=100, Step=0.1)
     float emissionStrength = 1.f;
-    RM_PROPERTY(Edit, Label="発光の絵", Tooltip="光る所と色の画像。発光の色に掛けます", AssetKind="image")
+    RM_PROPERTY(Edit, Label="発光の絵", Tooltip="光る所と色の画像。発光の色に掛けます", AssetKind="image,.rmrt")
     AssetRef emissionImage;
     RM_PROPERTY(Edit, Label="透明の扱い", Tooltip="不透明: 絵のアルファを使わない / 切り抜き: アルファがしきい値より小さい所は穴 (葉っぱ・金網) / 半透明: アルファで透ける (ガラス・水)")
     MaterialAlpha alpha = MaterialAlpha::Opaque;
@@ -115,6 +115,7 @@ RM_STRUCT()
 struct BakedMaterialPicture {
     RM_PROPERTY() std::string path;  // ゲームの中のパス ("Baked/<id>/0.dds")
     RM_PROPERTY() int sampling = 0;  // space3d::PackSampling (画像の取り込みの設定の読み方)
+    RM_PROPERTY() std::string live;  // 映す絵 (.rmrt のアセット id): 焼かず、ゲームがカメラの今の絵を貼る (path は空)
 };
 RM_STRUCT()
 struct BakedMaterialPictures {

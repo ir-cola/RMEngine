@@ -284,5 +284,7 @@
   "ブレの長さの上限 (画面の高さに対する %)": "Upper limit of the blur length (% of the screen height)",
   "移動の速さ": "Fly speed",
   "右ドラッグで見回している間の W A S D・Space・Ctrl で動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)": "How fast W A S D, Space and Ctrl move you while looking around with the right mouse button (1 is the original speed. {:g} to {:g}. Shift makes it 4 times faster)",
-  "モデルとマテリアルの色に掛けます (白でそのまま)。透明度を 1 より下げると、不透明の材質も透けて描きます。0 では描きません (影も落としません)": "Multiplies the colors of the model and its materials (white leaves them as they are). An alpha below 1 draws even opaque materials see-through. At 0 it is not drawn (and casts no shadow)"
+  "モデルとマテリアルの色に掛けます (白でそのまま)。透明度を 1 より下げると、不透明の材質も透けて描きます。0 では描きません (影も落としません)": "Multiplies the colors of the model and its materials (white leaves them as they are). An alpha below 1 draws even opaque materials see-through. At 0 it is not drawn (and casts no shadow)",
+  "映し方": "Output",
+  "ゲームのカメラでないときも画面の隅に重ねる (ミニマップ・バックミラー)・映す絵に描く (監視カメラのモニター)。画面分けはシーンの設定の「画面分け」": "Overlay in a corner of the screen even when not the game camera (minimap, rear-view mirror), or draw into a render picture (security camera monitor). Split screen is the scene setting \"Split screen\""
 }

@@ -6,6 +6,7 @@
 #include "core/asset/AssetIndex.h"
 #include "core/reflect/Data.h"
 #include "editor/app/Worker.h"
+#include "editor/assets/AssetFileType.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
 #include "editor/widgets/Theme.h"
@@ -2060,6 +2061,13 @@ private:
             };
         };
         h.space = CurrentSpace();
+        h.pictures = &pictures_;
+        h.assetBytes = [this](const AssetRef& ref) { return host_.AssetContent(ref); };
+        if (game) {
+            // 何をどこに描くか (画面分け・重ねる枠・映す絵: ScreenViews.h)。枠はゲームの設定の画面の DIP。
+            h.screen = GameScreen();
+            h.views = ScreenViews(h.scene, host_.Registry(), h.camera, h.screen);
+        }
         return h;
     }
 
@@ -2089,6 +2097,7 @@ private:
         }
         Rect r = panel;
         mouseInGame_ = c.IsHovered(r);  // (ゲームのマウスボタン: ここの上だけ - 次のフレームが読む)
+        pictures_.BeginFrame(host_.Graphics(), platform::NowSeconds(), 1.0);  // (映す絵の大きさ: インスペクターの変更を 1 秒ごとに)
         SceneViewHost h = ViewHost(true);
         RM_PROFILE("ゲームの画面", profile::Category::Draw);
         view->game->Draw(c, r, h);
@@ -2193,6 +2202,7 @@ private:
                           },
                           Running()};
         f.paused = play_ == PlayState::Paused;
+        f.pictures = &pictures_;
         c.P().PushClip(game);
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
@@ -4454,6 +4464,7 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
     // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
     TransitionDrawer transition_;
+    PictureTargets pictures_;  // 映す絵の GPU の絵 (ゲームビューが描き込み、ゲーム UI とマテリアルが読む)
     TransitionRun preview_;
     // 部品のパネルの試し見 (ComponentPanelHost::hold: 道に沿って動く)。Undo に積まない一時の書き換えと、その戻し方。
     struct HoldState {
@@ -4505,6 +4516,17 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         return std::make_unique<GameSoftware>(host);
     };
     registry.AddSoftware(std::move(t));
+    // 映す絵 (.rmrt): カメラの「映し方」が描き込み、UI の画像・マテリアルの絵が見せる (docs/SPLIT_SCREEN.md)。
+    static const editor::AssetFileType kRenderPictureFile{
+        .extension = kRenderPictureExtension,
+        .kind = kRenderPictureKind,
+        .type = &reflect::TypeOf<RenderPicture>,
+        .label = TrKey(L"映す絵"),
+        .newName = TrKey(L"新しい映す絵"),
+        .folder = "RenderPictures",
+        .note = TrKey(L"カメラの「映し方」の「映す絵」に選ぶと、そのカメラの絵をここに描きます。UI の画像やマテリアルの絵に選ぶと出ます (ミニマップ・監視カメラ)"),
+    };
+    registry.Contribute(editor::kAssetFileTypePoint, kRenderPictureFile);
 }
 
 }  // namespace rm::game_production

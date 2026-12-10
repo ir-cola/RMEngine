@@ -319,6 +319,19 @@ UiBox SafeBox(Vec2 screen, Vec2 topLeft, Vec2 bottomRight) {
     return {std::min(l, screen.x), std::min(t, screen.y), w, h};
 }
 
+std::optional<UiBox> CanvasArea(const UiCanvas& canvas, const UiScreen& screen) {
+    UiBox area = canvas.safeArea ? SafeBox(screen.size, screen.safeTopLeft, screen.safeBottomRight) : UiBox{0, 0, screen.size.x, screen.size.y};
+    if (canvas.player == game_production::InsetScreen::Whole) return area;
+    const size_t i = static_cast<size_t>(canvas.player) - 1;
+    if (screen.players.empty()) return i == 0 ? std::optional(area) : std::nullopt;
+    if (i >= screen.players.size()) return std::nullopt;
+    // そのプレイヤーの画面の、セーフエリアの中の所。
+    const game_production::ViewArea& p = screen.players[i];
+    const float l = std::max(area.x, p.x), t = std::max(area.y, p.y);
+    const float r = std::min(area.Right(), p.x + p.w), b = std::min(area.Bottom(), p.y + p.h);
+    return UiBox{l, t, std::max(0.f, r - l), std::max(0.f, b - t)};
+}
+
 const UiNode* UiTree::Find(int entity) const {
     for (const UiNode& n : nodes) {
         if (n.entity == entity) return &n;
@@ -372,7 +385,10 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
     std::stable_sort(canvases.begin(), canvases.end(), [](const CanvasAt& a, const CanvasAt& b) { return a.c->order < b.c->order; });
 
     for (const CanvasAt& ca : canvases) {
-        const UiBox area = ca.c->safeArea ? SafeBox(screen.size, screen.safeTopLeft, screen.safeBottomRight) : UiBox{0, 0, screen.size.x, screen.size.y};
+        std::optional<UiBox> placed = CanvasArea(*ca.c, screen);
+        if (!placed && forced.contains(ca.e->data.id)) placed = UiBox{0, 0, screen.size.x, screen.size.y};  // (UI ビューで作っている)
+        if (!placed) continue;  // (そのプレイヤーの画面が無い)
+        const UiBox area = *placed;
         const float k = CanvasScale(ca.c->scale, ca.c->reference, {area.w, area.h});
         UiNode root;
         root.entity = ca.e->data.id;

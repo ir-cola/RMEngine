@@ -17,7 +17,9 @@
 #include "editor/plugin/Software.h"
 #include "rm_engine/game_production/runtime/DebugDraw.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
+#include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 
 #include <cstdint>
 #include <functional>
@@ -81,6 +83,14 @@ struct SceneViewHost {
     std::function<std::function<reflect::EditTarget()>(const std::string& type)> setting;
     // ゲームの空間 (SceneViewInfo::space: "3d"、"2d"。空間のプラグインが無ければ空)。
     std::string space;
+    // ゲームビュー: 何をどこに描くか (ScreenViews.h: 映す絵 → プレイヤーの画面 → 重ねる枠)。枠は `screen` (ゲームの設定の
+    // 画面の DIP) の中の場所: ビューはゲームの画面をパネルに合わせた所 (縦横比 `aspect`) に置く。空: `camera` を全体に。
+    std::vector<ScreenView> views;
+    Vec2 screen{1280, 720};
+    // 映す絵の GPU の絵 (ゲーム 1 つに 1 組。null: 無い)。ゲームビューが描き込み、マテリアルの絵が読む。
+    PictureTargets* pictures = nullptr;
+    // アセットの中身 (映す絵の大きさを読む。null: 読めない)。
+    PictureTargets::AssetBytes assetBytes;
 
     // 真上から見た地図 (気候のタブ): あると、3D のビューはカメラの代わりに、シーンを真上からまっすぐ
     // 見下ろした絵 (正射影: 遠くても小さくならない) を、ゲームの見た目 (グリッド・ツール・ギズモ・印・

@@ -131,7 +131,7 @@ public:
         if (editCanvas_ && !host.scene.Find(editCanvas_)) editCanvas_ = 0;
         std::vector<int> show(host.selection.begin(), host.selection.end());
         if (editCanvas_) show.push_back(editCanvas_);
-        tree_ = BuildUi(host.scene, ScreenOf(gs, screen), show);
+        tree_ = BuildUi(host.scene, ScreenOf(gs, screen, host.scene.Setting<game_production::SplitScreen>()), show);
         if (editCanvas_ && !state_.otherCanvases) tree_ = OnlyCanvas(tree_, editCanvas_);
         // (動画 はここでは再生しない - ゲームのビューが再生する、音は 1 つ - 最初の絵だけ。虹色 は
         // 回る: あるあいだは毎フレーム描き直す)

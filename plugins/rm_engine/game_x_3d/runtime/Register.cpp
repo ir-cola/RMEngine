@@ -57,7 +57,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const ComponentInfo kMesh{.type = &reflect::TypeOf<MeshRenderer>, .folder = "3D"};
     registry.Contribute(kComponentPoint, kMesh);
     // カメラ (ゲームが見るもの: ゲーム設定の 最初のカメラ)、光、環境光。
-    static const ComponentInfo kCamera{.type = &reflect::TypeOf<Camera>, .camera = true, .folder = "3D"};
+    static const ComponentInfo kCamera{.type = &reflect::TypeOf<Camera>,
+                                       .camera = true,
+                                       .output = [](const void* v) { return &static_cast<const Camera*>(v)->output; },
+                                       .folder = "3D"};
     registry.Contribute(kComponentPoint, kCamera);
     static const ComponentInfo kLight{.type = &reflect::TypeOf<Light>, .folder = "3D"};
     registry.Contribute(kComponentPoint, kLight);

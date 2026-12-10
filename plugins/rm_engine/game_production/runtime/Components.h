@@ -22,6 +22,8 @@
 
 namespace rm::game_production {
 
+struct CameraOutput;
+
 // PluginRegistry の口: 中身は ComponentInfo (static)。
 inline constexpr char kComponentPoint[] = "rm_engine.game_production.component";
 
@@ -43,6 +45,8 @@ struct ComponentInfo {
     // これを持つエンティティを通して、ゲームは見られる (3D の Camera、Camera 2D): 切り替えた先の
     // シーンは、この中からカメラを選ぶ (SceneCamera)。
     bool camera = false;
+    // カメラの部品の「映し方」(ScreenViews.h: 画面に重ねる枠・映す絵) を部品の値から引く。null: 映し方の無いカメラ。
+    const CameraOutput* (*output)(const void* value) = nullptr;
     // インスペクターの 部品を足す でこれが並ぶフォルダ ("3D"、"2D"、"UI"、"物理" ... UTF-8、
     // 表示するときに翻訳する。フォルダの中のフォルダは "/" で区切る)。null: "その他"。スクリプトは
     // "スクリプト" に入る。

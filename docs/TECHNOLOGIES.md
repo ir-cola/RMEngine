@@ -2054,10 +2054,21 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **音階へ直す**: 測った周波数を MIDI の番号 (69 + 12 log2(f / 440)) にし、音階の中で一番近い音へ。境めで行ったり来たりしないよう、前の音が少し (0.1 半音) 負けているだけなら変えない
 - **どこ** — `audio/runtime/dsp/Fft.*`・`Pitch.*`、見せる値の道 `Effect::Readout` → `MixGraph::Readout` → `AudioEngine::EffectReadout` → `AudioService::EffectReadout` → `MixerPanel` (`MixerPlayLink::readout`)、`tests/TestAudioPitch.cpp`
 
+### 画面分けと映す絵: Hor+ の画角・1 フレームに何枚も描く・描いた絵をテクスチャに・D2D の別の描き場 (2026-12-10。版 0.0.134。docs/SPLIT_SCREEN.md)
+
+- **Hor+ (横を保って縦を広げる)**: 左右に分けると枠は縦長になり、同じ縦の画角では横に見える範囲が半分になる。横の画角 = 2 atan(tan(縦/2) × 縦横比) なので、枠の縦横比が画面より小さいときは tan(縦/2) に (画面の縦横比 ÷ 枠の縦横比) を掛けて縦の画角を広げると、横に見える範囲が画面全体のときと同じになる。平行投影と 2D は縦の半分の長さに同じ比を掛ける
+- **すき間の無い枠の丸め**: 枠の左と右を別々に丸めると、となりの枠と 1 ピクセル重なったりすき間が空いたりする。両端を同じ式 (round(割合 × 幅)) で丸め、幅は差で出す
+- **1 フレームに何枚も (D2D の遅れて描く仕組み)**: Direct2D は描く命令をためて後でまとめて GPU に送る。同じテクスチャに 3D で 2 回描いてから 2 回 DrawBitmap すると、2 回とも最後の絵が出る。だから画面ごとに別のテクスチャ (別の描き手) を持つ
+- **GPU の物を同じデバイスの描き手で分け合う**: 地形などの GPU の物は「作った描き手」でなく「作った GPU (デバイス)」で調べる (描き手の数え番号でなく、デバイスごとの番号)
+- **描いた絵をテクスチャに (Render Texture)**: B8G8R8A8_UNORM のテクスチャを描き先 (RTV) と読む絵 (SRV) の両方にし、`CreateBitmapFromDxgiSurface` で同じ絵を D2D のビットマップにもする (UI がそのまま描ける)。マテリアルでは sRGB として読みたいので、TYPELESS のテクスチャに UNORM_SRGB の読み口を付けた絵へ `CopyResource` で写す (同じ形・同じ大きさなら写せる)
+- **D2D の別の描き場**: 同じ `ID2D1Device` から `CreateDeviceContext` で 2 つ目のデバイスコンテキストを作り、映す絵のビットマップを `SetTarget` して BeginDraw / EndDraw。画面の描き場が描いている途中 (切り抜きを積んだまま) でも、別の絵に描ける。ビットマップやブラシは同じデバイスなら描き場をまたいで使える
+- **どこ** — `game_production/runtime/ScreenViews.*`・`RenderPicture.*`、`game_x_3d/runtime/GameDraw3D.cpp`・`LivePictures.*`、`game_x_2d/runtime/GameDraw2D.cpp`、`space3d/runtime/Renderer3D.*` (`madeOn`・`MakeLivePicture`)、`tests/TestScreenViews.cpp`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-10 | 画面分けと映す絵 (Hor+ の画角・すき間の無い枠の丸め・D2D の遅れて描く仕組みと画面ごとの描き手・GPU ごとの番号・Render Texture と TYPELESS / UNORM_SRGB の写し・D2D の別の描き場) |
 | 2026-12-10 | 速い物が薄い壁を抜けない (回る物を区切って `CollideShape` で調べる・`CastShape` で通り過ぎたトリガーを拾う・Jolt の `collisionSteps` を混むフレームだけ上げる・裏返した三角形で両面・`MoveTo`) |
 | 2026-12-10 | パーティクルのサブエミッター (GPU の知らせのバッファー・InterlockedAdd・raw のバッファー・GPU の上の先頭) と稲妻・ビーム (中点変位法・線と形の交わり・カメラを向く帯・DYNAMIC のバッファー) |
 | 2026-12-10 | ゲームの中の言語と会話 (キー × 言語の表・フォールバック・BCP 47 の記号・GetUserDefaultLocaleName・{0} と {名前}・会話の行を上から実行する小さな実行器・コードポイントで数える文字送り) |

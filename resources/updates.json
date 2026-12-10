@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.134",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム: 画面分けとミニマップ。シーンの設定「画面分け」で 2〜4 人の画面に分け (プレイヤーごとのカメラ)、カメラの「映し方」で画面の隅に重ねたり、映す絵 (.rmrt) に描いて UI の画像やマテリアルに出したりできます。UI のキャンバスは「プレイヤーの画面」でその人の画面の中に",
+          "en": "Game: split screen and minimaps. The scene setting \"Split screen\" divides the screen for 2 to 4 players (a camera per player), and a camera's \"Output\" can overlay it in a corner of the screen or draw it into a render picture (.rmrt) shown by UI images and materials. UI canvases can be placed inside one player's screen"
+        }
+      ]
+    },
+    {
       "version": "0.0.133",
       "date": "2026-12-10",
       "items": [

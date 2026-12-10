@@ -135,6 +135,7 @@ std::shared_ptr<const GpuPlaces> Renderer::UploadPlaces(std::span<const BundlePl
     auto out = std::make_shared<GpuPlaces>();
     out->count = static_cast<uint32_t>(places.size());
     out->madeBy = id_;
+    out->madeOn = gpu_;
     D3D11_BUFFER_DESC bd{};
     bd.ByteWidth = static_cast<UINT>(places.size() * sizeof(BundlePlace));
     bd.Usage = D3D11_USAGE_IMMUTABLE;  // (1 回だけ置く: 変わった区画は新しい列を作る)
@@ -224,10 +225,59 @@ std::shared_ptr<const GpuTexture> Renderer::BakeImpostor(const GpuMesh& mesh, st
     return out;
 }
 
+std::shared_ptr<const GpuTexture> Renderer::MakeLivePicture(uint32_t width, uint32_t height, std::string* error) {
+    auto fail = [&](const char* why) {
+        if (error) *error = why;
+        return nullptr;
+    };
+    if (!device_) return fail("3D の描画の準備ができていません");
+    if (width < 1 || height < 1 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+        return fail("映す絵の大きさが範囲の外です");
+    }
+    // 描いた絵 (B8G8R8A8_UNORM: 色は sRGB のまま) を写し、sRGB として読む (BakeImpostor と同じ)。
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = width;
+    td.Height = height;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_TYPELESS;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    Ptr<ID3D11Texture2D> texture;
+    auto out = std::make_shared<GpuTexture>();
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+    vd.Format = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    vd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    vd.Texture2D.MipLevels = 1;
+    if (FAILED(device_->CreateTexture2D(&td, nullptr, &texture)) || FAILED(device_->CreateShaderResourceView(texture.Get(), &vd, &out->view))) {
+        return fail("映す絵を GPU に作れません");
+    }
+    out->width = width;
+    out->height = height;
+    out->srgb = true;
+    out->sampling.wrap = asset::TextureWrap::Clamp;
+    out->levels = 1;
+    out->bytes = static_cast<size_t>(width) * height * 4;
+    out->madeBy = id_;
+    return out;
+}
+
+void Renderer::CopyLive(ID3D11DeviceContext* ctx, const GpuTexture& live, ID3D11Texture2D* from) {
+    if (!ctx || !from || !live.view) return;
+    Ptr<ID3D11Resource> to;
+    live.view->GetResource(&to);
+    D3D11_TEXTURE2D_DESC fd{};
+    from->GetDesc(&fd);
+    if (!to || fd.Width != live.width || fd.Height != live.height || fd.SampleDesc.Count != 1) return;
+    ctx->CopyResource(to.Get(), from);
+}
+
 struct Renderer::Shared {
     template <class T>
     using Ptr = Microsoft::WRL::ComPtr<T>;
     Ptr<ID3D11Device> device;
+    uint64_t gpu = 0;  // Renderer::GpuId (作るたびに違う)
     Ptr<ID3D11VertexShader> lineVs, meshVs, shadowVs, clearVs;
     Ptr<ID3D11VertexShader> skinnedMeshVs, skinnedShadowVs;  // 骨のあるメッシュ (MeshVS / ShadowVS + スキニング)
     Ptr<ID3D11VertexShader> deformedMeshVs, deformedShadowVs;  // ... Compute Shader で動かした頂点を読む (段階 7)
@@ -641,16 +691,20 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     std::erase_if(map, [](const auto& kv) { return kv.second.expired(); });
     if (auto found = map[device].lock()) {
         shared_ = std::move(found);
+        gpu_ = shared_->gpu;
         return true;
     }
     auto made = std::make_shared<Shared>();
     made->device = device;
+    static std::atomic<uint64_t> nextGpu{0};
+    made->gpu = ++nextGpu;
     if (!made->Init(*this, error)) {
         map.erase(device);
         return false;
     }
     map[device] = made;
     shared_ = std::move(made);
+    gpu_ = shared_->gpu;
     return true;
 }
 
@@ -938,6 +992,7 @@ std::shared_ptr<GpuWeights> Renderer::MakeWeights(uint32_t width, uint32_t heigh
     out->width = width;
     out->height = height;
     out->madeBy = id_;
+    out->madeOn = gpu_;
     const std::vector<uint8_t> zero(first.empty() || second.empty() ? bytes : 0, 0);
     for (int k = 0; k < 2; ++k) {
         const std::span<const uint8_t> src = k == 0 ? first : second;
@@ -982,6 +1037,7 @@ std::shared_ptr<GpuHeightField> Renderer::MakeHeightField(uint32_t width, uint32
     out->height = height;
     out->holes = !holes.empty();
     out->madeBy = id_;
+    out->madeOn = gpu_;
     for (int k = 0; k < (out->holes ? 2 : 1); ++k) {
         D3D11_TEXTURE2D_DESC td{};
         td.Width = width;
@@ -1838,7 +1894,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 草の束: カメラに映るものの物と、部品ごとの材質 (フレームの数値)。
     bundleCmds_.clear();
     for (const BundleDraw& b : f.bundles) {
-        if (!b.mesh || !b.places || b.places->madeBy != id_ || b.mesh->indexCount == 0) continue;
+        if (!b.mesh || !b.places || b.places->madeOn != gpu_ || b.mesh->indexCount == 0) continue;
         const uint32_t count = std::min(b.count, b.places->count);
         if (count == 0 || !BoxInFrustum(camera, WorldBounds(b.world, b.min, b.max))) continue;
         BundleCmd bc{&b, AddThing(b.world, b.color, {0, 0, 0, 0}), static_cast<uint32_t>(things_.size())};
@@ -1865,7 +1921,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     patchCmds_.clear();
     patchNodeList_.clear();
     for (const PatchDraw& p : f.patches) {
-        if (!p.field || p.field->madeBy != id_ || !p.look || p.nodes.empty()) continue;
+        if (!p.field || p.field->madeOn != gpu_ || !p.look || p.nodes.empty()) continue;
         if (!BoxInFrustum(camera, WorldBounds(p.world, p.min, p.max))) continue;
         PatchCmd pc{&p, AddThing(p.world, {1, 1, 1, 1}, {0, 0, 0, 0}), AddTerrain(*p.look), static_cast<uint32_t>(patchNodeList_.size()), 0, 0};
         for (const PatchNode& n : p.nodes) {
@@ -1909,7 +1965,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 塗り分けの重みの絵: 書き直した四角だけ (UpdateSubresource の箱)。
     for (const Item& it : items_) {
         GpuWeights* w = it.terrain ? it.terrain->weights.get() : nullptr;
-        if (!w || w->madeBy != id_ || w->pending_.empty()) continue;
+        if (!w || w->madeOn != gpu_ || w->pending_.empty()) continue;
         for (const GpuWeights::Box& b : w->pending_) {
             const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
             ctx->UpdateSubresource(w->textures_[0].Get(), 0, &box, b.first.data(), b.width * 4, 0);
@@ -1929,7 +1985,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
         hf->pending_.clear();
         GpuWeights* w = pc.draw->look->weights.get();
-        if (!w || w->madeBy != id_ || w->pending_.empty()) continue;
+        if (!w || w->madeOn != gpu_ || w->pending_.empty()) continue;
         for (const GpuWeights::Box& b : w->pending_) {
             const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
             ctx->UpdateSubresource(w->textures_[0].Get(), 0, &box, b.first.data(), b.width * 4, 0);
@@ -1997,7 +2053,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 重みは端で止まる・線形 (s2)。
     auto bindTerrain = [&](const TerrainLook& look) {
         std::array<ID3D11ShaderResourceView*, kTerrainSlots> views{};
-        if (look.weights && look.weights->madeBy == id_) {
+        if (look.weights && look.weights->madeOn == gpu_) {
             views[0] = look.weights->views_[0].Get();
             views[1] = look.weights->views_[1].Get();
         }
