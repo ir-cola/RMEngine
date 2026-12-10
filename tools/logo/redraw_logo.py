@@ -42,12 +42,25 @@ d.polygon([(UL_TIP - 8, UL(UL_TIP - 8) - 7), (UL_FULL, UL(UL_FULL) - 7), (UL_FUL
 ul_x = np.linspace(UL_TIP, UL_FULL + 6, 60)
 ul_h = [1.65 * min(1.0, (x - UL_TIP) / (UL_FULL - UL_TIP)) ** 0.8 for x in ul_x]            # 太さの半分
 d.rectangle([947, 493, 976, 508], fill=0)
+# 上の輪の線の右下のはし (星の所) も描き直す: 元は星の下の先にぶつかって終わる。少し右へずらして星の先をよけ、横の長い線を下へ突き抜けて細く終わらせる
+UR_Y = np.array([228, 244, 260, 276, 292, 308, 324, 340, 356, 364, 372], float)             # 元の線の中心 (測った)
+UR_X = np.array([2072, 2062, 2050, 2038, 2024.5, 2010.5, 1995, 1979.5, 1963, 1955, 1950], float)
+sa = np.array(soft); yy, xx = np.mgrid[0:H, 0:W]
+old = (yy >= 228) & (yy <= 372) & (np.abs(xx - np.interp(yy, UR_Y, UR_X)) <= 8) & ((yy < 320) | (yy > 331)) & (xx > 1958)   # 星の右の腕 (y 320〜331) は残す
+old |= (yy >= 338) & (yy <= 386) & (xx > 1955.5 - (yy - 340) * 0.3) & (xx < 1985)   # 星の下の腕の右に残る、元の線のくっついた所
+sa[old] = 0
+soft = Image.fromarray(sa); d = ImageDraw.Draw(soft)
+UR_P0, UR_P1, UR_P2 = np.array([2072, 228.0]), np.array([2019.2, 322.3]), np.array([1962, 403.0])   # 2 次のベジェ曲線: 元の線の向きのまま始まり、星の先の右を通って横の線の下で終わる
+ur_t = np.linspace(0, 1, 80)
+ur_c = [(1 - t) ** 2 * UR_P0 + 2 * t * (1 - t) * UR_P1 + t * t * UR_P2 for t in ur_t]
+ur_h = [(4.2 - 1.6 * t) if t < 0.9 else (4.2 - 1.44) * (1 - t) / 0.1 for t in ur_t]          # 太さの半分 (横向き)。最後の 1 割で先へとがる
 pb = (880, 410, 1010, 570)                                                                 # P を横切る細い暗い線を埋める
 soft.paste(soft.crop(pb).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)), pb[:2])
 soft = soft.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))             # 文字の中の小さな暗い点を埋める
 big = soft.resize((W * S, H * S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.6 * S))
 white = big.point(lambda v: 255 if v >= 128 else 0)
 ImageDraw.Draw(white).polygon([(x * S, y * S) for x, y in sw_lo + sw_hi[::-1]], fill=255)
+ImageDraw.Draw(white).polygon([((c[0] - h) * S, c[1] * S) for c, h in zip(ur_c, ur_h)] + [((c[0] + h) * S, c[1] * S) for c, h in zip(ur_c, ur_h)][::-1], fill=255)
 ImageDraw.Draw(white).polygon([(x * S, (UL(x) - h) * S) for x, h in zip(ul_x, ul_h)] + [(x * S, (UL(x) + h) * S) for x, h in zip(ul_x, ul_h)][::-1], fill=255)
 
 # --- 2. バイク: 白い塗りに、影の面と面の折れ目だけ黒く抜く (元の試作の車と同じ「一部の輪郭だけ」の調子) ---
