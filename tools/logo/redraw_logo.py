@@ -62,6 +62,12 @@ for ax in (0, 1):
     df = (np.abs(np.diff(shade, axis=ax)) > 0.25) & (np.diff(inside.astype(int), axis=ax) == 0)
     if ax == 0: crease[:-1] |= df
     else: crease[:, :-1] |= df
+# 部品の境にも線を引く (同じ明るさの白い部品が重なると折れ目が出ず、形が溶けてしまうため。例: 車輪の横の面の上の腕)
+for ax in (0, 1):
+    a_, b_ = (idp[:-1], idp[1:]) if ax == 0 else (idp[:, :-1], idp[:, 1:])
+    df = (np.abs(a_[..., :3] - b_[..., :3]).sum(-1) > 24) & (a_[..., 3] > 128) & (b_[..., 3] > 128)
+    if ax == 0: crease[:-1] |= df
+    else: crease[:, :-1] |= df
 gp = Image.fromarray((crease * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))
 bm = Image.fromarray(((inside & ~dark & (shade > 0.3) & (np.array(gp) == 0)) * 255).astype(np.uint8))
 sm = Image.fromarray((inside * 255).astype(np.uint8))
