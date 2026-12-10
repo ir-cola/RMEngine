@@ -73,6 +73,8 @@ struct NavInput {
     std::vector<uint32_t> indices;  // 三角形ごとに 3 つ。表は外から見て反時計回り (エンジンの決まり)
     std::vector<uint8_t> areas;     // 三角形ごと (上の番号)
     std::vector<NavAreaVolume> volumes;
+    // 2D だけ: はしご (平面の多角形)。見るのは横から見るナビだけ (docs/NAVIGATION.md 18-2)。
+    std::vector<std::vector<Vec2>> ladders;
 
     size_t Triangles() const { return indices.size() / 3; }
     void AddTriangle(Vec3 a, Vec3 b, Vec3 c, uint8_t area) {

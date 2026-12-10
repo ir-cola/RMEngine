@@ -792,3 +792,15 @@ void Enemy::OnEvent(rm::Entity self, const rm::Event& e) {
   - 歩いてつながる組 `Groups()` と、すり抜け床の上か `OnOneWay()` を網が持つ (エディターの線も同じ組を使う)
 - 動く者: 降りるは落ちると同じ動き (横は無し、縦は重力)。始めに `NavJump` の number 2
 - テスト: `tests/TestNavigation.cpp` の `NavSideStandsOnOneWayJumpsUpThroughAndDropsDown`・`NavSideWalksUnderALowOneWayFloor`・`NavSideOneWayWallLetsThroughOneSide`・`NavSideDownFacingOneWayIsACeilingOnlyFromBelow`、`tests/TestNavigation2D.cpp` の `NavSideCollectsOneWayCollidersAndTiles`・`NavSideAgentDropsThroughAOneWayFloor`
+
+### 18-2. ② はしご (版 0.0.135)
+
+- 決めたこと (ユーザー 2026-12-10): **登る速さは横の動く者の欄**「登る速さ」(既定 2 m/秒)。**途中の足場を貫くはしごは、そのまま行きたい高さまで一気に登る** (途中で離さない)
+- 部品「はしご (ナビ)」(`NavLadder`: 大きさ・ずらし。追加 ▸ ナビ ▸ はしご (ナビ))。タイルセットのタグ「はしご」(`tilemap_x_navigation` の `kLadderTag`): 四角のマス目で、縦に続くマスを 1 本の長方形に (区画をまたいでも。当たりを切った層も見る)
+- 口 `source` の `NavShape::ladders` → `NavInput::ladders` → `SideInput::ladders`。部品は `SideInputOf` が集め、指紋 (`SideFingerprint`) に入れる (動かすと作り直す)
+- 足場の網: はしごの囲む長方形の真ん中の X (`ladderX`) を登る。体がはしごに触れる点 (横は はしごの半分の幅 + 体の半径、縦ははしごの上下の端から体の高さの半分 `kLadderReach` まで) を高さごとに 1 つ (真ん中に一番近い) 選び、その全部の組を両向きに `SideMove::Climb` でつなぐ
+  - はしごの上は固いマスだけ見る (すり抜け床は登っても降りても抜ける。固い床は抜けない)。足場とはしごの X の間は横に歩けること
+  - 費用: 横の歩き + 縦 × 1.5 + 0.3 (途中で降りるより一気のほうが安い)
+- 動く者: はしごの X へ歩く → 登る速さで縦に → 次の点へ歩く。始めに `NavClimb` の number 1、終わりに 0。止めても はしごの上では止まらない (跳ぶと同じ)
+- 1 歩の折れ線 `SideStepPoints` (跳ぶ: 弧・落ちる: 端から下へ・登る: はしごへ・縦・次へ) を、「ナビ」タブの経路・シーンビューの足場の線・動く者の残りの道が使う (前は 3 か所で別に描いていた)。シーンビューにはしごの長方形と真ん中の線
+- テスト: `tests/TestNavigation.cpp` の `NavSideClimbsALadderBesideALedge`・`NavSideClimbsThroughAOneWayFloorButNotASolidOne`、`tests/TestNavigation2D.cpp` の `NavSideCollectsLaddersFromComponentsAndTiles`・`NavSideAgentClimbsALadder`

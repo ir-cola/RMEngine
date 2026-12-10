@@ -35,6 +35,7 @@ constexpr size_t kMaxGridCells = 4'000'000;  // マス目 1 つの範囲の上�
 struct Rules {
     std::set<uint32_t> blocked;            // 当たりの形のあるタイルと、タグ「通れない」
     std::set<uint32_t> tagged;             // タグ「通れない」(当たりの形が無くても壁)
+    std::set<uint32_t> ladders;            // タグ「はしご」
     std::map<uint32_t, float> cost;        // 既定 (1) と違うもの
     float defaultCost = 1.f;
     tilemap::CollisionTable collision;
@@ -82,6 +83,7 @@ public:
             const uint32_t key = tilemap::MakeTile(t.source, t.column, t.row);
             if (!key) continue;
             if (std::find(t.tags.begin(), t.tags.end(), kBlockedTag) != t.tags.end()) r.tagged.insert(key), r.blocked.insert(key);
+            if (std::find(t.tags.begin(), t.tags.end(), kLadderTag) != t.tags.end()) r.ladders.insert(key);
             // 当たりの表にある形だけ (点が足りない「自分で描く」形は物理でもナビメッシュでも当たらない: マス目でだけ壁にしない。2026-12-04)
             if (r.collision.Find(key)) r.blocked.insert(key);
             for (const tilemap::TileDataValue& d : t.data) {
@@ -174,7 +176,8 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
         if (ctx.stop.stop_requested()) return;
         const int id = t.entity->data.id;
         const game_x_tilemap::TileLayer* layer = game_x_tilemap::LayerOf(ctx.scene, id);
-        if (!t.activeInHierarchy || !layer || !layer->collision || layer->chunk != tilemap::kChunkSize) continue;
+        // (当たりを切った層も、はしごのマスは見る)
+        if (!t.activeInHierarchy || !layer || layer->chunk != tilemap::kChunkSize) continue;
         const Rules& r = rules.Of(layer->tileset);
         if (!r.ok) continue;
         const space2d::Mat3 world = WorldOf2D(ctx.worlds, id);
@@ -190,7 +193,8 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
             s.oneWayUps.push_back(up.x == 0 && up.y == 0 ? up : space2d::TransformDirection(world, up));
         };
         auto box = [&](Vec2 mn, Vec2 mx, Vec2 up) { add({mn, {mx.x, mn.y}, mx, {mn.x, mx.y}}, up); };  // (四角のマス目のまとめた箱)
-        for (const tilemap::TileChunk& ch : layer->chunks) {
+        static const std::vector<tilemap::TileChunk> kNoChunks;
+        for (const tilemap::TileChunk& ch : layer->collision ? layer->chunks : kNoChunks) {
             const std::vector<tilemap::TileValue> cells = paint::DecodeRunsU32(ch.cells, tilemap::kChunkCells);
             // すり抜け床のマスは受け止める側の向きごとに分けて (物理のタイルの当たりと同じ: tilemap::FlipDirection)、
             // ほかのマスとは別にまとめる。
@@ -223,7 +227,28 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
                 add(tilemap::OutlineOf(grid, c), {0, 0});
             }
         }
-        if (!s.polygons.empty()) out.push_back(std::move(s));
+        // はしご (四角のマス目だけ): 縦に続くマスを 1 本の長方形に (区画をまたいでも)。
+        if (!r.ladders.empty() && grid.shape == tilemap::GridShape::Square) {
+            std::set<std::pair<int, int>> rungs;  // (x, y)
+            EachTile(*layer, [&](tilemap::Cell c, tilemap::TileValue v) {
+                if (r.ladders.count(KeyOf(v))) rungs.insert({c.x, c.y});
+            });
+            for (auto it = rungs.begin(); it != rungs.end();) {
+                const auto [x, y0] = *it;
+                int y1 = y0;
+                while (std::next(it) != rungs.end() && *std::next(it) == std::pair{x, y1 + 1}) ++it, ++y1;
+                ++it;
+                const std::vector<Vec2> lo = tilemap::OutlineOf(grid, {x, y0}), hi = tilemap::OutlineOf(grid, {x, y1});
+                float x0 = lo[0].x, x1 = x0, bottom = lo[0].y, top = bottom;
+                for (const std::vector<Vec2>* o : {&lo, &hi}) {
+                    for (const Vec2& p : *o) x0 = std::min(x0, p.x), x1 = std::max(x1, p.x), bottom = std::min(bottom, p.y), top = std::max(top, p.y);
+                }
+                std::vector<Vec2> ladder;
+                for (const Vec2& p : {Vec2{x0, bottom}, Vec2{x1, bottom}, Vec2{x1, top}, Vec2{x0, top}}) ladder.push_back(space2d::TransformPoint(world, p));
+                s.ladders.push_back(std::move(ladder));
+            }
+        }
+        if (!s.polygons.empty() || !s.ladders.empty()) out.push_back(std::move(s));
     }
 }
 

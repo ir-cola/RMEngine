@@ -57,6 +57,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         {.label = TrKey(L"ナビの障害物 (2D)"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeObstacle2D},
         {.label = TrKey(L"横から見るナビ"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeSideVolume},
         {.label = TrKey(L"横の動く者"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeSideAgent},
+        {.label = TrKey(L"はしご (ナビ)"), .folder = TrKey(L"ナビ"), .make = &game_x_navigation::MakeLadder},
     };
     for (const auto& item : kItems) registry.Contribute(game_production::kCreateItemPoint, item);
 }

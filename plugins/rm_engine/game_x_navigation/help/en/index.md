@@ -61,6 +61,8 @@ rm::NavSideAgent(self).SetDestination(target);   // NavJump when a jump, fall or
 
 **One-way platforms**: agents also walk on 2D colliders with **One-way** and tiles with **One-way (from above)**. They jump up through such a floor from right below and drop down through it. A sideways one-way wall stops them only when they come from its receiving side.
 
+**Ladders**: place Add ▸ Navigation ▸ **Ladder (nav)**, or tag tiles with `はしご` and paint them in a column. Side agents climb up and down the middle of the ladder at **Climb speed**; `NavClimb` arrives with number 1 when they grab it and 0 when they let go. Ladders can pass through one-way floors.
+
 ## Terrain that changes in the game
 
 Turn on **Rebake in the game** on the volume and the places where walls were broken or added are rebaked in the background. A script can also call `rm::Nav::RebakeAll()`.

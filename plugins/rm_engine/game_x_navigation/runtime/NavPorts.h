@@ -48,6 +48,8 @@ struct NavShape {
     // 省略可: `polygons` ごとの片側だけの向き (すり抜け床の受け止める側。平面の x, y)。(0, 0) か足りない分: 固い。
     // 見るのは横から見るナビだけ (docs/NAVIGATION.md 18 章)。
     std::vector<Vec2> oneWayUps;
+    // 省略可: はしご (平面の多角形。タイルのタグ「はしご」)。見るのは横から見るナビだけ (18-2)。
+    std::vector<std::vector<Vec2>> ladders;
 };
 
 // 焼く物を集めるときに渡すもの (作業スレッドで: UI スレッドで写したシーンだけを読む)。

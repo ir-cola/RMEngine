@@ -35,7 +35,8 @@ namespace rm::game_x_navigation {
 
 inline constexpr char kNavArrivedEvent[] = "NavArrived";
 inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (1) / すり抜け床から降りる (2) 始め
-// 横の動く者の一歩 (歩く以外) の NavJump の number。
+inline constexpr char kNavClimbEvent[] = "NavClimb";  // 横の動く者がはしごをつかむ (number 1) / 離す (0)
+// 横の動く者の一歩 (跳ぶ・落ちる・降りる) の NavJump の number。
 constexpr double SideJumpNumber(navigation::SideMove m) {
     return m == navigation::SideMove::Fall ? 1.0 : m == navigation::SideMove::Drop ? 2.0 : 0.0;
 }

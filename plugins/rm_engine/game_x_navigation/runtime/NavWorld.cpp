@@ -1005,6 +1005,31 @@ void NavWorld::ReadSideGrounds(game_production::SystemContext& ctx, const Worlds
     }
 }
 
+namespace {
+
+// はしごの一歩の時間: 横に歩いてはしごへ・登る / 降りる・横に歩いて次の点へ。
+struct ClimbTime {
+    float in = 0, up = 0, out = 0, total = 0;
+};
+ClimbTime ClimbTimes(Vec2 from, const navigation::SideStep& s, float walk, float climb) {
+    ClimbTime t;
+    t.in = std::fabs(s.ladderX - from.x) / walk;
+    t.up = std::fabs(s.to.y - from.y) / climb;
+    t.out = std::fabs(s.to.x - s.ladderX) / walk;
+    t.total = t.in + t.up + t.out;
+    return t;
+}
+Vec2 ClimbAt(Vec2 from, const navigation::SideStep& s, const ClimbTime& t, float time) {
+    if (time < t.in) return {from.x + (s.ladderX - from.x) * (time / t.in), from.y};
+    time -= t.in;
+    if (time < t.up) return {s.ladderX, from.y + (s.to.y - from.y) * (time / t.up)};
+    time -= t.up;
+    if (time < t.out) return {s.ladderX + (s.to.x - s.ladderX) * (time / t.out), s.to.y};
+    return s.to;
+}
+
+}  // namespace
+
 void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& worlds) {
     Scene& scene = ctx.scene;
     std::unordered_set<int> seen;
@@ -1066,10 +1091,14 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                 } else if (s.move == navigation::SideMove::Jump) {
                     a.duration = std::max(0.2f, std::max(dx / move, std::sqrt(2.f * std::max(0.f, s.apex - a.from.y) / kFallGravity) +
                                                                        std::sqrt(2.f * std::max(0.f, s.apex - s.to.y) / kFallGravity)));
+                } else if (s.move == navigation::SideMove::Climb) {
+                    a.duration = std::max(1e-4f, ClimbTimes(a.from, s, move, std::max(c.climbSpeed, 0.1f)).total);
                 } else {
                     a.duration = std::max(dx / move, std::sqrt(2.f * std::max(0.f, dy) / kFallGravity));
                 }
-                if (s.move != navigation::SideMove::Walk && ctx.events) {
+                if (s.move == navigation::SideMove::Climb) {
+                    if (ctx.events) ctx.events->push_back({id, kNavClimbEvent, 1.0, std::string(), id});
+                } else if (s.move != navigation::SideMove::Walk && ctx.events) {
                     ctx.events->push_back({id, kNavJumpEvent, SideJumpNumber(s.move), std::string(), id});
                 }
             }
@@ -1081,11 +1110,14 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                 a.at = {a.from.x + (s.to.x - a.from.x) * t, a.from.y + (s.to.y - a.from.y) * t};
             } else if (s.move == navigation::SideMove::Jump) {
                 a.at = navigation::SideArc(a.from, s.to, s.apex, t);
+            } else if (s.move == navigation::SideMove::Climb) {
+                a.at = ClimbAt(a.from, s, ClimbTimes(a.from, s, std::max(speed, 0.1f), std::max(c.climbSpeed, 0.1f)), a.time);
             } else {  // 落ちる・降りる: 横は等速、縦は重力 (足りなければ最後に合わせる)
                 const float fall = std::min(a.from.y - s.to.y, 0.5f * kFallGravity * a.time * a.time);
                 a.at = {a.from.x + (s.to.x - a.from.x) * t, t >= 1 ? s.to.y : a.from.y - fall};
             }
             if (a.time >= a.duration - 1e-6f) {
+                if (s.move == navigation::SideMove::Climb && ctx.events) ctx.events->push_back({id, kNavClimbEvent, 0.0, std::string(), id});
                 a.at = s.to;
                 a.duration = 0;
                 a.path.erase(a.path.begin());

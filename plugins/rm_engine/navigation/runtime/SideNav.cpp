@@ -102,6 +102,18 @@ Vec2 SideArc(Vec2 a, Vec2 b, float apex, float t) {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + 4.f * lift * t * (1.f - t)};
 }
 
+void SideStepPoints(Vec2 from, const SideStep& s, std::vector<Vec2>& out, int arc) {
+    switch (s.move) {
+        case SideMove::Jump:
+            for (int k = 1; k <= std::max(arc, 1); ++k) out.push_back(SideArc(from, s.to, s.apex, static_cast<float>(k) / static_cast<float>(std::max(arc, 1))));
+            return;
+        case SideMove::Fall: out.push_back({s.to.x, from.y}); break;
+        case SideMove::Climb: out.push_back({s.ladderX, from.y}), out.push_back({s.ladderX, s.to.y}); break;
+        default: break;
+    }
+    out.push_back(s.to);
+}
+
 SideGraph SideGraph::Build(const std::vector<std::vector<Vec2>>& solids, Vec2 min, Vec2 max, const SideParams& params) {
     SideInput in;
     in.solids.reserve(solids.size());
@@ -266,6 +278,39 @@ SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const Sid
         const float drop = static_cast<float>(j - cells[static_cast<size_t>(m)].second) * s;
         g.links_[n].push_back({m, SideMove::Drop, drop * 0.5f + 0.3f, 0});
     }
+    // 登る: はしごごとに、体がはしごに触れる点 (はしごの高さの範囲。高さごとに、はしごの真ん中に一番近い 1 つ) の組の全部を
+    // 両向きに (途中の足場で降りずに、行きたい高さまで一気に)。はしごの上は固いマスだけ見る (すり抜け床は抜ける)。
+    for (const std::vector<Vec2>& ladder : input.ladders) {
+        if (ladder.size() < 2) continue;
+        float x0 = ladder[0].x, x1 = x0, y0 = ladder[0].y, y1 = y0;
+        for (const Vec2& v : ladder) x0 = std::min(x0, v.x), x1 = std::max(x1, v.x), y0 = std::min(y0, v.y), y1 = std::max(y1, v.y);
+        if (!std::isfinite(x0 + x1 + y0 + y1) || y1 - y0 < s * 0.5f) continue;
+        const float lx = (x0 + x1) * 0.5f, touch = (x1 - x0) * 0.5f + r, reachY = tall * kLadderReach;
+        std::map<int, int> levels;  // 高さ (マス) -> 点
+        for (size_t n = 0; n < g.nodes_.size(); ++n) {
+            const Vec2 a = g.nodes_[n];
+            if (std::fabs(a.x - lx) > touch + 1e-3f || a.y < y0 - reachY - 1e-3f || a.y > y1 + reachY + 1e-3f) continue;
+            const auto [it, fresh] = levels.try_emplace(cells[n].second, static_cast<int>(n));
+            if (!fresh && std::fabs(a.x - lx) < std::fabs(g.nodes_[static_cast<size_t>(it->second)].x - lx)) it->second = static_cast<int>(n);
+        }
+        // 足場の高さで、はしごの X と点の間を横に歩けるか。
+        auto steps = [&](Vec2 a, bool off) {
+            const float dx = off ? a.x - lx : lx - a.x;
+            const Box from = bodyCells(off ? Vec2{lx, a.y} : a);
+            return grid.Enters(std::min(a.x, lx) - r, a.y + 0.02f, std::max(a.x, lx) + r, a.y + tall, {dx, 0}, from);
+        };
+        for (const auto& [ja, na] : levels) {
+            const Vec2 a = g.nodes_[static_cast<size_t>(na)];
+            if (!steps(a, false)) continue;
+            for (const auto& [jb, nb] : levels) {
+                if (jb == ja) continue;
+                const Vec2 b = g.nodes_[static_cast<size_t>(nb)];
+                if (!steps(b, true) || !grid.Free(lx - r, std::min(a.y, b.y) + 0.02f, lx + r, std::max(a.y, b.y) + tall)) continue;
+                const float cost = std::fabs(a.x - lx) + std::fabs(b.x - lx) + std::fabs(b.y - a.y) * 1.5f + 0.3f;
+                g.links_[static_cast<size_t>(na)].push_back({nb, SideMove::Climb, cost, 0, lx});
+            }
+        }
+    }
     // 跳ぶ: どの点からも、別の組の端かすり抜け床の上へ (組ごとに一番安い 1 本)。体は動く向きで当たりを見る
     // (すり抜け床は下から抜け、上から乗る)。
     auto clear = [&](Vec2 a, Vec2 b, float apex) {
@@ -376,7 +421,7 @@ std::vector<SideStep> SideGraph::FindPath(int from, int to, bool* ok) const {
     std::vector<SideStep> steps;
     for (int i = to; i != from; i = parent[static_cast<size_t>(i)]) {
         const SideLink& l = by[static_cast<size_t>(i)];
-        steps.push_back({nodes_[static_cast<size_t>(i)], l.move, l.apex});
+        steps.push_back({nodes_[static_cast<size_t>(i)], l.move, l.apex, l.ladderX});
     }
     std::reverse(steps.begin(), steps.end());
     return steps;

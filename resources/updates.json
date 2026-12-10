@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.135",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: はしごに対応しました。追加 ▸ ナビ ▸ はしご (ナビ) か、タイルのタグ「はしご」。敵がはしごで高い足場へ登り降りします (横の動く者の「登る速さ」・NavClimb の 1 / 0)",
+          "en": "Side-view navigation: ladders are supported. Add ▸ Navigation ▸ Ladder (nav), or tag tiles with はしご. Enemies climb up and down ladders to reach high platforms (the side agent's Climb speed; NavClimb 1 / 0)"
+        }
+      ]
+    },
+    {
       "version": "0.0.134",
       "date": "2026-12-10",
       "items": [

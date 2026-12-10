@@ -206,6 +206,7 @@ std::string Tileset() {
     tilemap::TileInfo& oneWay = tile(4);  // 4 列 = すり抜け床
     oneWay.shape = tilemap::TileShape::Full;
     oneWay.oneWay = true;
+    tile(5).tags.push_back("はしご");  // 5 列 = はしご (当たりなし)
     return tilemap::WriteTileset(t);
 }
 
@@ -751,6 +752,82 @@ RM_TEST(NavSideAgentDropsThroughAOneWayFloor) {
         away = std::max(away, std::fabs(play.At(agent).x - 110));
     }
     CHECK(Near(play.At(agent).y, 3.5f, 0.05f) && away < 0.5f);
+}
+
+// はしご: 部品「はしご (ナビ)」と、タイルのタグ「はしご」(縦に続くマスで 1 本。当たりを切った層も)。
+RM_TEST(NavSideCollectsLaddersFromComponentsAndTiles) {
+    Play2D play;
+    Scene& sc = play.scene;
+    const int ladder = Put(sc, "はしご", {110, 3});
+    AddTo<NavLadder>(sc, ladder).size = {1, 4};
+    const int grid = Put(sc, "タイルマップ 2", {0, 0});
+    AddTo<game_x_tilemap::TileGrid>(sc, grid);
+    const int layer = sc.Create("はしごの層", grid, Scene::kEnd);
+    AddTo<space2d::Transform2D>(sc, layer).position = {100, 0};
+    game_x_tilemap::TileLayer& l = AddTo<game_x_tilemap::TileLayer>(sc, layer);
+    l.tileset = AssetRef{kSet};
+    l.collision = false;
+    std::vector<uint32_t> cells(tilemap::kChunkCells, 0);
+    for (int y = 0; y < 3; ++y) cells[static_cast<size_t>(y * tilemap::kChunkSize + 4)] = tilemap::MakeTile(1, 5, 0);
+    l.chunks.push_back({0, 0, paint::EncodeRuns(std::span<const uint32_t>(cells))});
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const Worlds worlds = WorldsOf(sc);
+    const std::vector<SideVolume> vols = SideVolumes(sc, worlds);
+    CHECK(vols.size() == 1);
+    if (vols.size() != 1) return;
+    const navigation::SideInput in = SideInputOf(sc, worlds, vols[0], Sources(play.reg), &play.assets);
+    CHECK(in.ladders.size() == 2);
+    bool tiles = false, part = false;
+    for (const std::vector<Vec2>& ld : in.ladders) {
+        float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (const Vec2& q : ld) x0 = std::min(x0, q.x), x1 = std::max(x1, q.x), y0 = std::min(y0, q.y), y1 = std::max(y1, q.y);
+        tiles = tiles || (Near(x0, 104) && Near(x1, 105) && Near(y0, 0) && Near(y1, 3));
+        part = part || (Near(x0, 109.5f) && Near(x1, 110.5f) && Near(y0, 1) && Near(y1, 5));
+    }
+    CHECK(tiles && part);
+    // はしごを動かすと、足場の網の指紋が変わる (作り直す)。
+    const NavSettings& settings = *sc.Setting<NavSettings>();
+    const uint64_t before = SideFingerprint(sc, worlds, vols[0], settings, Sources(play.reg), &play.assets);
+    Get<space2d::Transform2D>(sc, ladder).position = {111, 3};
+    const Worlds moved = WorldsOf(sc);
+    CHECK(SideFingerprint(sc, moved, vols[0], settings, Sources(play.reg), &play.assets) != before);
+}
+
+// 横の動く者が、はしごで高い足場へ登る (NavClimb 1 → 0)。
+RM_TEST(NavSideAgentClimbsALadder) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size) {
+        const int id = Put(sc, "床", at);
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1});
+    box({105, 4.875f}, {6, 0.25f});  // (x 102 .. 108、上が y 5)
+    const int ladder = Put(sc, "はしご", {108.5f, 3});
+    AddTo<NavLadder>(sc, ladder).size = {1, 4};
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {114, 1.5f});
+    NavSideAgent& a = AddTo<NavSideAgent>(sc, agent);
+    a.footOffset = 0.5f;
+    a.climbSpeed = 2;
+    play.Step(2);
+    NavWorldOf(sc).SetSideDestination(agent, {104, 5});
+    float highestX = 0;
+    for (int i = 0; i < 60 * 8; ++i) {
+        play.Step(1);
+        const Vec2 at = play.At(agent);
+        if (at.y > 2 && at.y < 4.5f) highestX = at.x;  // (登っている間の X)
+    }
+    CHECK(Near(play.At(agent).x, 104, 0.3f) && Near(play.At(agent).y, 5.5f, 0.05f));
+    CHECK(Near(highestX, 108.5f, 0.01f));
+    int grab = 0, release = 0;
+    for (const auto& e : play.events) {
+        if (e.name != kNavClimbEvent) continue;
+        (e.number == 1.0 ? grab : release) += 1;
+    }
+    CHECK(grab == 1 && release == 1 && play.Count(kNavArrivedEvent) == 1);
 }
 
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。

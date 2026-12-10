@@ -422,6 +422,11 @@ navigation::SideInput SideInputOf(const Scene& scene, const Worlds& worlds, cons
     CollectInput(scene, worlds, AsVolume(v), sources, assets, {}, in);
     navigation::SideInput out;
     for (navigation::NavAreaVolume& w : in.walls) out.solids.push_back({std::move(w.outline), w.oneWayUp});
+    out.ladders = std::move(in.ladders);
+    for (const game_production::TreeEntry& t : scene.TreeOrder()) {
+        const NavLadder* l = t.activeInHierarchy ? Find<NavLadder>(*t.entity) : nullptr;
+        if (l) out.ladders.push_back(LadderOutline(*l, WorldOf(worlds, t.entity->data.id)));
+    }
     return out;
 }
 
@@ -442,7 +447,24 @@ uint64_t SideFingerprint(const Scene& scene, const Worlds& worlds, const SideVol
     h.Int(static_cast<int64_t>(Fingerprint(scene, worlds, AsVolume(v), t ? *t : NavAgentType{}, sources, assets)));
     const navigation::SideParams p = SideParamsOf(v, settings);
     for (const float f : {p.radius, p.height, p.jumpHeight, p.jumpDistance, p.dropHeight, p.cell}) h.Float(f);
+    for (const game_production::TreeEntry& te : scene.TreeOrder()) {
+        const SceneEntity& e = *te.entity;
+        const Component* c = e.FindComponent(reflect::TypeOf<NavLadder>().name);
+        if (!c || !c->Known()) continue;
+        h.Int(te.activeInHierarchy ? 1 : 0);
+        HashComponent(h, e, *c, worlds);
+    }
     return h.Value();
+}
+
+std::vector<Vec2> LadderOutline(const NavLadder& l, const space3d::Mat4& world) {
+    std::vector<Vec2> out;
+    const float hx = std::fabs(l.size.x) * 0.5f, hy = std::fabs(l.size.y) * 0.5f;
+    for (const Vec2 c : {Vec2{-hx, -hy}, Vec2{hx, -hy}, Vec2{hx, hy}, Vec2{-hx, hy}}) {
+        const Vec3 w = space3d::TransformPoint(world, {l.offset.x + c.x, 0, l.offset.y + c.y});
+        out.push_back({w.x, w.z});
+    }
+    return out;
 }
 
 std::optional<NavVolume> FindVolume(const Scene& scene, const Worlds& worlds, int entity) {
@@ -510,6 +532,7 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
                 v.area = area ? code : navigation::kAreaNone;
                 (area ? out.volumes : out.walls).push_back(std::move(v));
             }
+            for (const std::vector<Vec2>& ladder : shape.ladders) out.ladders.push_back(ladder);
             // 三角形ごとのエリア (口が決めた物): 物の部品「ナビの形」がエリアを決めていなければ、それを使う。
             const bool own = !shape.areas.empty() && !(r != rules.end() && r->second.mode);
             for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {

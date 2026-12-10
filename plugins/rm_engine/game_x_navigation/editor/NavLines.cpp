@@ -280,6 +280,17 @@ void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& sce
         BoundsLines(b, v.active ? theme::SceneNavVolume() : theme::SceneNavVolume().Alpha(0.35f), flat);
         if (const navigation::SideGraph* g = FindSidePreview(host, scene, worlds, v)) SideLines(*g, flat);
     }
+    // はしご (ナビ): 長方形と、登る真ん中の線。
+    for (const game_production::TreeEntry& t : scene.TreeOrder()) {
+        const NavLadder* ladder = Find<NavLadder>(*t.entity);
+        if (!ladder || !Chosen(selection, all, t.entity->data.id)) continue;
+        const auto w = worlds.find(t.entity->data.id);
+        const std::vector<Vec2> box = LadderOutline(*ladder, w != worlds.end() ? w->second : space3d::Mat4{});
+        const Color color = t.activeInHierarchy ? theme::NavLink() : theme::NavLink().Alpha(0.35f);
+        for (size_t i = 0; i < box.size(); ++i) flat.Add(DebugSpace::Space3D, ToNav(box[i]), ToNav(box[(i + 1) % box.size()]), color, 0);
+        const Vec2 lo{(box[0].x + box[1].x) * 0.5f, (box[0].y + box[1].y) * 0.5f}, hi{(box[2].x + box[3].x) * 0.5f, (box[2].y + box[3].y) * 0.5f};
+        flat.Add(DebugSpace::Space3D, ToNav(lo), ToNav(hi), color, 0);
+    }
     // 横の動く者: Play 中は残りの道。
     if (const NavWorld* world = FindNavWorld(const_cast<game_production::Scene&>(scene))) {
         for (const game_production::TreeEntry& t : scene.TreeOrder()) {
@@ -287,9 +298,11 @@ void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& sce
             const NavWorld::SideAgent* a = world->FindSideAgent(t.entity->data.id);
             if (!a) continue;
             Vec2 prev = a->at;
+            std::vector<Vec2> line;
             for (const navigation::SideStep& s : a->path) {
-                flat.Add(DebugSpace::Space3D, ToNav(prev), ToNav(s.to), theme::NavRoute(), 0);
-                prev = s.to;
+                line.clear();
+                navigation::SideStepPoints(prev, s, line);
+                for (const Vec2& q : line) flat.Add(DebugSpace::Space3D, ToNav(prev), ToNav(q), theme::NavRoute(), 0), prev = q;
             }
         }
     }
@@ -326,19 +339,15 @@ void SideLines(const navigation::SideGraph& g, DebugDraw& out) {
             if (found == links.end() || l.cost < found->second.cost) links[key] = {i, l.to, l, l.cost};
         }
     }
+    std::vector<Vec2> line;
     for (const auto& [key, best] : links) {
-        const Vec2 a = g.Node(best.a), b = g.Node(best.b);
-        if (best.link.move == navigation::SideMove::Jump) {
-            Vec2 prev = a;
-            for (int k = 1; k <= 10; ++k) {
-                const Vec2 p = navigation::SideArc(a, b, best.link.apex, static_cast<float>(k) / 10.f);
-                out.Add(DebugSpace::Space3D, at(prev), at(p), jump, 0);
-                prev = p;
-            }
-        } else {  // 落ちる (端から出て下へ)・降りる (真下へ)
-            out.Add(DebugSpace::Space3D, at(a), at({b.x, a.y}), fall, 0);
-            out.Add(DebugSpace::Space3D, at({b.x, a.y}), at(b), fall, 0);
-        }
+        // 跳ぶ・登る: 跳ぶ線の色 / 落ちる・降りる: 落ちる線の色。
+        const navigation::SideMove move = best.link.move;
+        const Color color = move == navigation::SideMove::Jump || move == navigation::SideMove::Climb ? jump : fall;
+        Vec2 prev = g.Node(best.a);
+        line.clear();
+        navigation::SideStepPoints(prev, {g.Node(best.b), move, best.link.apex, best.link.ladderX}, line);
+        for (const Vec2& q : line) out.Add(DebugSpace::Space3D, at(prev), at(q), color, 0), prev = q;
     }
 }
 

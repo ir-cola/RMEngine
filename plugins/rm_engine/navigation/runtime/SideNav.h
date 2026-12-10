@@ -6,7 +6,7 @@
 //   2. 立てるマス (下が固いかすり抜け床で、体の幅と高さが空いている) を点にする
 //   3. 点のつながり: 歩く (隣の列。1 段の上り下りも)・落ちる (足場の端から下へ。一方通行)・
 //      跳ぶ (放物線。高さと距離の中で、体がどこにも当たらないとき。すり抜け床は下から抜けて上に乗れる)・
-//      降りる (すり抜け床の上から、その床を抜けて真下へ)
+//      降りる (すり抜け床の上から、その床を抜けて真下へ)・登る (はしごの下と上の足場の間。途中のすり抜け床も抜ける)
 //   4. 道は A*。重力は下 (-Y) の向き
 //
 // 片側だけの形の決まり (docs/ONE_WAY.md と同じ考え): 受け止める側 (上・下・左・右の近い方) から入ってくる体だけを止める。
@@ -35,16 +35,20 @@ struct SideSolid {
 
 struct SideInput {
     std::vector<SideSolid> solids;
+    // はしご (平面の多角形。囲む長方形を使う: 真ん中の X を上り下りする)。
+    std::vector<std::vector<Vec2>> ladders;
 };
 
 // 降りる (Drop) は落ちるの仲間: すり抜け床の上から、真下の足場へ。
-enum class SideMove : uint8_t { Walk, Jump, Fall, Drop };
+// 登る (Climb): 横に歩いてはしごの X へ → 縦に登る / 降りる → 横に歩いて次の点へ。
+enum class SideMove : uint8_t { Walk, Jump, Fall, Drop, Climb };
 
-// 道の 1 歩: 次の点 (足元) へ、`move` で。跳ぶときは `apex` (一番高い所の Y)。
+// 道の 1 歩: 次の点 (足元) へ、`move` で。跳ぶときは `apex` (一番高い所の Y)、登るときは `ladderX` (はしごの X)。
 struct SideStep {
     Vec2 to{0, 0};
     SideMove move = SideMove::Walk;
     float apex = 0;
+    float ladderX = 0;
 };
 
 struct SideLink {
@@ -52,7 +56,12 @@ struct SideLink {
     SideMove move = SideMove::Walk;
     float cost = 0;
     float apex = 0;
+    float ladderX = 0;
 };
+
+// はしごの範囲を登れる足場の高さ (足元)。下と上の端からこの体の高さの割合まで離れていてよい (はしごが床から少し浮いている・
+// 足場の少し下で終わる)。
+inline constexpr float kLadderReach = 0.5f;
 
 class SideGraph {
 public:
@@ -82,5 +91,8 @@ private:
 
 // 跳ぶ道の上の点 (t: 0 .. 1)。`apex` を通る放物線。
 Vec2 SideArc(Vec2 a, Vec2 b, float apex, float t);
+// 1 歩の形を折れ線で (`from` は入れずに、その後の点を `out` に足す)。線を描く所 (地図・シーンビュー) が使う。
+// 跳ぶ: 弧を `arc` 個に・落ちる: 端から出て下へ・登る: はしごへ、縦に、次の点へ・歩く / 降りる: まっすぐ。
+void SideStepPoints(Vec2 from, const SideStep& step, std::vector<Vec2>& out, int arc = 10);
 
 }  // namespace rm::navigation
