@@ -306,6 +306,7 @@
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticleEffect.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\Presets.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticlePlayer.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles\runtime\Lines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ScriptParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleStats.cpp" />

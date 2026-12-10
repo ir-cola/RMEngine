@@ -72,12 +72,28 @@ void SetSpeed(void* ctx, uint64_t id, uint32_t nth, float speed) {
     Each(ctx, id, nth, [&](ParticleSystem& ps) { ps.speed = std::clamp(speed, 0.f, 10.f); });
 }
 
+void SetTarget(void* ctx, uint64_t id, uint32_t nth, float x, float y, float z) {
+    Each(ctx, id, nth, [&](ParticleSystem& ps) {
+        ps.scriptAimed = true;
+        ps.scriptTarget = {x, y, z};
+    });
+}
+void ClearTarget(void* ctx, uint64_t id, uint32_t nth) {
+    Each(ctx, id, nth, [&](ParticleSystem& ps) { ps.scriptAimed = false; });
+}
+
 constexpr RmParticlesApi kTable{&Count, &Play, &Stop, &Pause, &Emit, &Playing, &Speed, &SetSpeed};
+constexpr RmParticlesApi2 kTable2{&SetTarget, &ClearTarget};
 
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptParticlesPart() {
     static const game_production::ScriptApiPart part{RM_PART_PARTICLES, RM_PART_PARTICLES_VERSION, &kTable};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptParticlesPart2() {
+    static const game_production::ScriptApiPart part{RM_PART_PARTICLES, RM_PART_PARTICLES_VERSION2, &kTable2};
     return part;
 }
 

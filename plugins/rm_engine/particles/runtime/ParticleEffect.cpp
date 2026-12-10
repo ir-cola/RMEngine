@@ -21,6 +21,30 @@ ParticleEffect NewEffect() {
     return effect;
 }
 
+int ParentIndex(const ParticleEffect& effect, size_t child) {
+    if (child >= effect.emitters.size()) return -1;
+    const std::string& name = effect.emitters[child].parent;
+    if (name.empty()) return -1;
+    for (size_t i = 0; i < effect.emitters.size(); ++i) {
+        if (effect.emitters[i].name == name) return i == child ? -1 : static_cast<int>(i);
+    }
+    return -1;
+}
+
+void RenameEmitter(ParticleEffect& effect, size_t index, const std::string& name) {
+    if (index >= effect.emitters.size()) return;
+    const std::string old = effect.emitters[index].name;
+    if (old == name) return;
+    // (同じ名前のエミッターがほかにもあれば、子はそちらを指したままにする。)
+    bool shared = false;
+    for (size_t i = 0; i < effect.emitters.size(); ++i) shared = shared || (i != index && effect.emitters[i].name == old);
+    effect.emitters[index].name = name;
+    if (shared || old.empty()) return;
+    for (size_t i = 0; i < effect.emitters.size(); ++i) {
+        if (i != index && effect.emitters[i].parent == old) effect.emitters[i].parent = name;
+    }
+}
+
 }  // namespace rm::particles
 
 namespace rm::particles {

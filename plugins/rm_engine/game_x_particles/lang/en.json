@@ -42,5 +42,19 @@
   "粒 {} 個": "{} particles",
   "粒 (数えています…)": "Particles (counting…)",
   "{} ・ 上限 {} 個 ・ エフェクト {} 個 ・ エミッター {} 個 ・ 部品 {} 個": "{} · at most {} · {} effects · {} emitters · {} components",
-  "3D のビューにパーティクルが出ていません (止まっているときは、選んだものだけが出ます)": "No particles in the 3D views (while stopped, only the selected ones play)"
+  "3D のビューにパーティクルが出ていません (止まっているときは、選んだものだけが出ます)": "No particles in the 3D views (while stopped, only the selected ones play)",
+  "線の目標": "Line target",
+  "稲妻・ビームの「線の終わり」が「目標」のとき、このエンティティの所まで伸ばします (スクリプトの SetTarget が先)": "When a lightning or beam's Line end is Target, it reaches to this entity (a script's SetTarget comes first)",
+  "(稲妻)": "(lightning)",
+  "(ビーム)": "(beam)",
+  "親": "Parent",
+  "← {} (生まれたとき)": "← {} (when born)",
+  "← {} (消えたとき)": "← {} (when it dies)",
+  "← {} (当たったとき)": "← {} (when it hits)",
+  "← {} (当たっている所)": "← {} (where it hits)",
+  "親なし (自分で出す)": "No parent (emits on its own)",
+  "{} が当たっている所から": "From where {} hits",
+  "{} の粒が生まれたとき": "When a particle of {} is born",
+  "{} の粒が消えたとき": "When a particle of {} dies",
+  "{} の粒が当たったとき": "When a particle of {} hits something"
 }

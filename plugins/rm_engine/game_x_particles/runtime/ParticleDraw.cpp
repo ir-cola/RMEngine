@@ -16,6 +16,8 @@
 #include <chrono>
 #include <cstring>
 #include <format>
+#include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -125,6 +127,14 @@ public:
                 d.restarts = ps.restarts;
                 d.emitted = ps.emitted;
             }
+            // 線の目標: スクリプトの SetTarget、なければ部品の「線の目標」のエンティティの所。
+            std::optional<Vec3> target;
+            if (ps.scriptAimed) {
+                target = ps.scriptTarget;
+            } else if (!ps.target.Empty() && ps.target.id <= static_cast<uint64_t>(std::numeric_limits<int>::max()) && f.world) {
+                if (const space3d::Mat4* tw = f.world(static_cast<int>(ps.target.id))) target = Vec3{tw->m[3][0], tw->m[3][1], tw->m[3][2]};
+            }
+            r.player.SetTarget(target);
             const float speed = f.playing && ps.paused ? 0.f : std::max(ps.speed, 0.f);
             r.player.Advance(device, ctx, &world->m[0][0], f.dt * speed, &collide);
             for (const std::string& p : r.player.TakeProblems()) Tell(p);

@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.126",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "パーティクル: サブエミッター。エミッターの「親」で、親の粒が生まれた・消えた・当たったときにその所から別の粒を出せます (花火・爆発の続き。GPU の中でつなぎます)",
+          "en": "Particles: sub-emitters. With an emitter's Parent, other particles can come out where a parent particle is born, dies or hits something (fireworks, what follows an explosion; connected inside the GPU)"
+        },
+        {
+          "ja": "パーティクル: エミッターの種類に「稲妻」(枝分かれする折れ線) と「ビーム」(2 点の間の線) を足しました。物に当たるとそこで止まり、当たった所から火花を出せます。終わりは向きと長さ・部品の「線の目標」・スクリプトの SetTarget で決めます",
+          "en": "Particles: added Lightning (a branching zigzag) and Beam (a line between two points) emitter kinds. They stop where they hit something and can throw sparks from there. The end comes from a direction and length, the component's Line target, or a script's SetTarget"
+        },
+        {
+          "ja": "パーティクル: プリセットに「花火」「電撃」「レーザー」を足しました。パーティクルのタブのプレビューは床から 1 m 上で出し、床に当たります",
+          "en": "Particles: added Fireworks, Electric shock and Laser presets. The Particles tab preview now emits 1 m above the floor, and the floor can be hit"
+        }
+      ]
+    },
+    {
       "version": "0.0.125",
       "date": "2026-12-09",
       "items": [
