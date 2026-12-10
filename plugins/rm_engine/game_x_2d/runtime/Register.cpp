@@ -3,6 +3,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/ScriptCamera2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptDebug2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptTransform2D.h"
 #include "rm_engine/game_x_2d/runtime/Spin2D.h"
@@ -39,6 +40,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptTransform2DPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptTransform2DPart2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptSpriteAnimationPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptCamera2DPart());  // (rm::Camera2D: 見える大きさと範囲)
     // ... とデバッグ描画 (rm::Debug: Play 中にエディターが出す線。ゲームでは何もしない)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptDebug2DPart());
     // エンティティの場所 (2D のゲームの音はそこから聞こえる: PlayServices.h)。

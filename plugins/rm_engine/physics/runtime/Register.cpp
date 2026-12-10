@@ -47,6 +47,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart3());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart4());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart5());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart6());
 }
 
 }  // namespace rm::physics

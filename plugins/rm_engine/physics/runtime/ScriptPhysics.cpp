@@ -264,6 +264,24 @@ int MoveToApi(void* ctx, uint64_t e, const float p[3], RmRayHit* hit) {
 constexpr RmPhysicsApi5 kTable5{kTable4,           &AddTorqueApi,  &AddForceAtPointApi, &GetAngularVelocityApi, &SetAngularVelocityApi, &IsSleepingApi,
                                 &WakeUpApi,        &GetGravityApi, &SetGravityApi,      &OverlapSphereApi,      &MoveToApi};
 
+// 版 6: キャラクターの大きさと縦の速さ (簡易移動 (2D 横から))。
+int CharacterSizeApi(void* ctx, uint64_t e, float out[2]) {
+    out[0] = out[1] = 0;
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s || !IdOk(e)) return 0;
+    const auto size = WorldOf(*s).CharacterSize(*s, static_cast<int>(e));
+    if (!size) return 0;
+    out[0] = size->x, out[1] = size->y;
+    return 1;
+}
+
+int SetVerticalSpeedApi(void* ctx, uint64_t e, float speed) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).SetVerticalSpeed(*s, static_cast<int>(e), speed) ? 1 : 0;
+}
+
+constexpr RmPhysicsApi6 kTable6{kTable5, &CharacterSizeApi, &SetVerticalSpeedApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -288,6 +306,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart4() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart5() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION5, &kTable5};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart6() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6, &kTable6};
     return part;
 }
 

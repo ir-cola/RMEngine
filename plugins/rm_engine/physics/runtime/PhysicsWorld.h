@@ -139,6 +139,10 @@ public:
     std::optional<Vec3> GroundVelocity(int entity) const;
     // そのキャラクターにかかる重力 (シーンの 重力 × 重力の倍率。まだステップしていなければ既定の重力で)。
     std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
+    // キャラクターの体の大きさ (x = 半径、y = 足から頭までの高さ。部品の値に下限を掛けたもの)。nullopt: キャラクターでない。
+    std::optional<Vec2> CharacterSize(game_production::Scene& scene, int entity);
+    // 次のステップの縦の速さを `speed` にする (上が +。下向きも。地面に関係なく)。false: キャラクターでない。
+    bool SetVerticalSpeed(game_production::Scene& scene, int entity, float speed);
 
     // いま物体 / キャラクターがいくつあるか (テスト、コンソール用)。
     size_t Bodies() const;

@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.128",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "簡易操作の 2D 版: 部品「簡易移動 (2D 横から)」(走る・押す長さで高さが変わるジャンプ・空中ジャンプ・コヨーテタイム・壁ジャンプと壁ずり・下 + ジャンプで床を降りる・進む向きへ左右反転)・「簡易移動 (2D 上から)」(8 方向 / 4 方向・低速移動と当たりの印・画面の外に出ない)・「簡易カメラ (2D)」(追う・遊びの枠・先読み・四角の範囲で止まる) を足しました",
+          "en": "Easy controls for 2D: added the components \"Easy Move (2D side view)\" (run, jump height by how long you hold, air jumps, coyote time, wall jump and wall slide, down + jump to drop through floors, flip to face the move direction), \"Easy Move (2D top-down)\" (8 / 4 directions, slow mode with a hitbox marker, stay on screen) and \"Easy Camera (2D)\" (follow, dead zone, look-ahead, stop inside a rectangle)"
+        },
+        {
+          "ja": "新しいテンプレート「簡易操作の見本 (2D)」: 横からのシーンと上からのシーンの 2 つ。Visual Studio なしで遊べます",
+          "en": "New template \"Easy controls sample (2D)\": two scenes, a side view and a top-down view. Playable without Visual Studio"
+        }
+      ]
+    },
+    {
       "version": "0.0.127",
       "date": "2026-12-10",
       "items": [

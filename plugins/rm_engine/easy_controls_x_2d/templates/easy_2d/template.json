@@ -1,0 +1,59 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "easy_2d",
+  "path": [
+    "game",
+    "2d",
+    "easy_controls"
+  ],
+  "name": "簡易操作の見本 (2D)",
+  "description": "シーン「Side」は横から (簡易移動 (2D 横から)): 矢印か AD で歩き、Shift で走り、Space で跳び (押す長さで高さ)、縦穴で壁ジャンプ、すり抜け床の上で 下 + Space で降ります。シーン「Top」は上から (簡易移動 (2D 上から)): 矢印か WASD で歩き、Shift の間は低速で当たりの印が出ます。どちらも簡易カメラ (2D) が追います。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 20,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "easy_controls"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "7c2e9a41d5b84f0e93a6b1c8d2e4f507",
+              "3f8b1d6a92c04e57b8a1e0d9c6f2a314"
+            ],
+            "open": "7c2e9a41d5b84f0e93a6b1c8d2e4f507",
+            "first": "7c2e9a41d5b84f0e93a6b1c8d2e4f507"
+          }
+        }
+      }
+    ]
+  }
+}

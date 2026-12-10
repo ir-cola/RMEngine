@@ -24,6 +24,7 @@
 #include "rm_engine/audio_x_physics/runtime/Id.h"
 #include "rm_engine/easy_controls/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Id.h"
 #include "rm_engine/tween/runtime/Id.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
 #include "rm_engine/tween_x_3d/runtime/Id.h"
@@ -130,6 +131,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {physics::kPluginId, &physics::RegisterEditor},
         {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
         {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
+        {easy_controls_x_2d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動 (横から・上から)・簡易カメラ (2D。ランタイムだけ)
         {tween::kPluginId, nullptr},               // 物の Tween: 部品「動き」・システム・rm::Tween (空間を知らない。ランタイムだけ)
         {tween_x_3d::kPluginId, nullptr},          // Tween の 3D の Transform とメッシュの色 (ランタイムだけ)
         {tween_x_2d::kPluginId, nullptr},          // Tween の Transform 2D とスプライトの色 (ランタイムだけ)
