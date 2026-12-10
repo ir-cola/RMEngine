@@ -364,11 +364,18 @@ def make_antenna():
     return m
 
 
-def make_robot_ride():
-    """乗った姿勢。バイクと同じ原点。"""
+# ロボットの姿勢: 形は 1 つ (make_robot) で、関節の位置だけを姿勢ごとに変える
+#   lean: 胴を前へ倒す角 / pelvis: 腰の位置 / elbow・hand・knee・foot: 右 (x が +) の位置 (左は x を反転) / foot_tilt: 足の先を上げる角 / bag: かばんの位置
+POSE_RIDE = dict(lean=math.radians(24), pelvis=(0, 0.93, -0.36), elbow=(0.30, 1.12, 0.16), hand=(0.30, 1.075, 0.415),
+                 knee=(0.205, 0.80, 0.10), foot=(0.20, 0.46, -0.08), foot_tilt=0.12, bag=(-0.265, 0.92, -0.40))      # 乗った姿勢。バイクと同じ原点
+POSE_STAND = dict(lean=0.0, pelvis=(0, 0.89, 0.0), elbow=(0.275, 1.03, -0.02), hand=(0.285, 0.78, 0.04),
+                  knee=(0.112, 0.49, 0.025), foot=(0.118, 0.085, -0.02), foot_tilt=0.0, bag=(-0.265, 0.86, -0.03))    # まっすぐ立った姿勢。原点は足元の地面・+Z を向く
+
+
+def make_robot(pose):
     m = Model()
-    lean = math.radians(24)
-    pelvis = np.array((0, 0.93, -0.36))
+    lean = pose['lean']
+    pelvis = np.array(pose['pelvis'])
     T = move(*pelvis) @ rot_x(lean)             # 胴の空間 (y = 背骨に沿って上)
 
     def tp(x, y, z):
@@ -409,8 +416,8 @@ def make_robot_ride():
     # 腕 (上は細く黒・下は太く白)
     for sx in (-1, 1):
         sh = tp(sx * 0.235, 0.40, 0.0)
-        hand = np.array((sx * 0.30, 1.075, 0.415))
-        el = np.array((sx * 0.30, 1.12, 0.16))
+        hand = np.array(pose['hand']) * (sx, 1, 1)
+        el = np.array(pose['elbow']) * (sx, 1, 1)
         m.ball('steel', sh, 0.058, n=12)
         m.limb('dark', sh, el, 0.030)
         m.ball('steel', el, 0.040, n=10)
@@ -418,16 +425,17 @@ def make_robot_ride():
         m.ball('dark', hand, 0.048, n=10)
         # 脚
         hip = tp(sx * 0.105, -0.02, 0.02)
-        knee = np.array((sx * 0.205, 0.80, 0.10))
-        foot = np.array((sx * 0.20, 0.46, -0.08))
+        knee = np.array(pose['knee']) * (sx, 1, 1)
+        foot = np.array(pose['foot']) * (sx, 1, 1)
+        ft = pose['foot_tilt']
         m.ball('steel', hip, 0.060, n=12)
         m.limb('dark', hip, knee, 0.036)
         m.ball('steel', knee, 0.048, n=10)
         m.limb('shell', knee + (foot - knee) * 0.10, foot, 0.054, 0.046)
-        m.box('dark', (0.095, 0.07, 0.22), m=move(foot[0], foot[1] - 0.025, foot[2] + 0.05) @ rot_x(0.12))
-        m.box('post', (0.097, 0.03, 0.08), m=move(foot[0], foot[1] - 0.012, foot[2] + 0.125) @ rot_x(0.12))
+        m.box('dark', (0.095, 0.07, 0.22), m=move(foot[0], foot[1] - 0.025, foot[2] + 0.05) @ rot_x(ft))
+        m.box('post', (0.097, 0.03, 0.08), m=move(foot[0], foot[1] - 0.012, foot[2] + 0.125) @ rot_x(ft))
     # かばん (左の腰) と手紙、たすき
-    bag = np.array((-0.265, 0.92, -0.40))
+    bag = np.array(pose['bag'])
     B = move(*bag) @ rot_x(lean * 0.4)
     m.box('bag', (0.10, 0.24, 0.30), m=B)
     m.box('post', (0.108, 0.10, 0.31), m=B @ move(0, 0.075, 0))            # ふた
@@ -449,7 +457,8 @@ def main():
         'wheel_front': make_wheel(0.085),
         'wheel_rear': make_wheel(0.115),
         'antenna': make_antenna(),
-        'robot_ride': make_robot_ride(),
+        'robot_ride': make_robot(POSE_RIDE),
+        'robot_stand': make_robot(POSE_STAND),
     }
     for name, m in models.items():
         m.write_glb(os.path.join(out, name + '.glb'), name)
