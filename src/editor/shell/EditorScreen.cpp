@@ -205,12 +205,8 @@ fs::path EditorScreen::Workspace::AssetFile(const AssetRef& ref) const {
 }
 
 AssetRef EditorScreen::Workspace::AssetOf(const fs::path& file) {
-    AssetLibrary& lib = *editor_.assets_;
-    const fs::path rel = file.lexically_normal().lexically_relative(lib.Root().lexically_normal());
-    if (rel.empty() || rel.native().starts_with(L"..")) return {};  // Assets/ の中ではない
-    const std::string path = PathToUtf8(rel.generic_wstring());
-    // (書いたばかりのファイル - 保存した Prefab: 調べを待たずに、今すぐ ID をもらう)
-    const std::string guid = lib.AdoptFile(path);
+    // (書いたばかりのファイル - 保存した Prefab: 調べを待たずに、今すぐ ID をもらう。Assets/ の外: 空)
+    const std::string guid = editor_.assets_->AdoptFullPath(file);
     return guid.empty() ? AssetRef{} : AssetRef{guid};
 }
 

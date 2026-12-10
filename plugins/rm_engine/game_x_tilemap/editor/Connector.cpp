@@ -1,9 +1,11 @@
 #include "rm_engine/game_x_tilemap/editor/Connector.h"
 
+#include "editor/assets/AssetAction.h"
 #include "editor/lang/Lang.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_x_2d/editor/SceneTool2D.h"
+#include "rm_engine/game_x_tilemap/editor/TileImport.h"
 #include "rm_engine/game_x_tilemap/editor/TilePanel.h"
 #include "rm_engine/game_x_tilemap/editor/TilePalettePanel.h"
 #include "rm_engine/game_x_tilemap/editor/TileTool.h"
@@ -101,6 +103,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // 2D のシーンビューの塗る道具 (タイルの層を選んでいるときだけ出る)。
     static const game_x_2d::SceneTool2DInfo kTool{&CreateTileTool};
     registry.Contribute(game_x_2d::kSceneTool2DPoint, kTool);
+    // Tiled / LDtk のマップの右クリックで、タイルセットとタイルマップの Prefab にする (docs/TILEMAP.md 24 章)。
+    static const editor::AssetAction kConvert{".tmx,.tmj,.ldtk", editor::TrKey(L"タイルマップに変換"), &ConvertMapAsset};
+    registry.Contribute(editor::kAssetActionPoint, kConvert);
 }
 
 }  // namespace rm::game_x_tilemap

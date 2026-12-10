@@ -423,6 +423,7 @@ std::vector<w::Action> AssetPanel::ActionsFor(const std::vector<std::string>& gu
                         if (problem.empty() && !m.empty() && made) made(m);  // (選ぶ)
                         return problem;
                     };
+                    ctx.idOf = [this](const std::filesystem::path& file) { return lib_.AdoptFullPath(file); };
                     act->run(ctx);
                 };
                 list.push_back(std::move(a));

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.10.2" orientation="orthogonal" renderorder="right-down" width="12" height="6" tilewidth="16" tileheight="16" infinite="0" nextlayerid="3" nextobjectid="3">
+ <tileset firstgid="1" source="sample.tsx"/>
+ <layer id="1" name="Ground" width="12" height="6">
+  <data encoding="csv">
+0,0,0,0,0,0,0,0,0,0,0,0,
+0,0,0,3,3,3,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,0,0,
+0,4,0,0,0,0,0,0,2147483653,5,0,0,
+1,1,1,1,1,1,9,9,1,1,1,1,
+2,2,2,2,2,2,2,2,2,2,2,2
+</data>
+ </layer>
+ <objectgroup id="2" name="Objects">
+  <object id="1" name="Start" type="Player" x="24" y="56"><point/></object>
+  <object id="2" name="Goal" type="Goal" x="160" y="32" width="16" height="32"/>
+ </objectgroup>
+</map>

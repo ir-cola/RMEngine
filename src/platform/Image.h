@@ -43,6 +43,8 @@ struct Gray16 {
 std::optional<Gray16> DecodeGray16(IWICImagingFactory* wic, std::span<const uint8_t> bytes, std::string* error);
 // 16 ビットの灰色の PNG のバイト列。nullopt: *error に理由 (日本語)。
 std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16& image, std::string* error);
+// 色の画像 (Rgba の並び: ストレートアルファ) の PNG のバイト列 (LDtk の IntGrid の色の絵。docs/TILEMAP.md 24 章)。nullopt: *error に理由 (日本語)。
+std::optional<std::string> EncodeRgbaPng(IWICImagingFactory* wic, const Image& image, std::string* error);
 
 // 画像のピクセルでの大きさ。ヘッダーだけを読む (デコードしない)。WIC が読めないものなら nullopt。
 std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* wic, const std::filesystem::path& file);

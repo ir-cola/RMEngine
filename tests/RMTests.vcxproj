@@ -351,6 +351,7 @@
       <ObjectFileName>$(IntDir)climate_x_3d\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="TestTilemap.cpp" />
+    <ClCompile Include="TestTilemapImport.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />
     <ClCompile Include="TestTerrainNav.cpp" />
@@ -407,6 +408,11 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAuto.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileAnim.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\Xml.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\MapImport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\TiledImport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\tilemap\editor\LdtkImport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\editor\TileImport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap\runtime\TileGeometry.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileColliders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tilemap_x_physics\runtime\TileGimmicks.cpp" />

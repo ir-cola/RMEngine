@@ -974,6 +974,27 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
   透明度にし、`AlphaMask` (`d2d1effects_2.h`。Windows 8.1 から) で別の絵に掛ける (ルール画像のトランジション)
 - **どこ** — `game_production/runtime/TransitionDraw.cpp` (描く)・`TransitionShapes.cpp` (形の純粋な計算)・`Transition.cpp` (進み方)、`tests/TestSceneTransition.cpp`
 
+### ほかのツールのマップを読む: Tiled と LDtk (XML・base64・zlib / gzip・GID の反転ビット。2026-12-10)
+
+- **Tiled** — 無料のマップエディター。マップは `.tmx` (XML) か `.tmj` (JSON)、タイルセットは別のファイル (`.tsx` / `.tsj`) にもできる。
+  中身は同じ形なので、**XML は先に JSON と同じ形 (`json::Value`) に直し、読むのは 1 本の道**にした (2 つの読み手を育てない)
+- **小さな XML の読み手** — 要素・属性・中の文字・注釈・CDATA・文字参照 (`&amp;` `&#x41;`) だけを読む 200 行ほどのもの。DTD や名前空間は読まない。
+  外のライブラリ (pugixml など) を持ち込まない: 要るのはこの範囲だけで、壊れた文書は行番号つきで断る。入れ子が深すぎる文書も断る (再帰の上限)
+- **タイルの並びの形** — CSV・`<tile gid>`・base64 (4 バイトの little endian の数の並び)。base64 は圧縮できる:
+  - zlib = 2 バイトの見出し + deflate + 4 バイトの Adler-32。見出しと終わりを外して、プラグインの zip を読むときの deflate を解く関数 (`base/Zip` の `Inflate`) にそのまま渡す
+  - gzip = 10 バイトの見出し (印 1F 8B・旗によって名前・注釈・余分なデータが続く) + deflate + 8 バイト (CRC-32 と大きさ)
+  - zstd は deflate と別の圧縮なので読まない (Tiled の設定で CSV か zlib にしてもらう)
+- **GID (全体のタイル番号) と反転のビット** — 32 ビットの上の 4 ビットが反転の印: 31 左右・30 上下・29 斜め (x と y を入れ替える)・28 六角の 120 度。
+  下の 28 ビットが番号で、タイルセットごとの始まり (`firstgid`) を引くとそのタイルセットの中の番号になる。RM のマスの値は最初から Tiled と同じ考えの反転を持つので、そのまま写せる
+- **座標の向き** — Tiled も LDtk も Y が下、RM は Y が上。マス (x, y) を (x, -y-1) にする。ひし形は軸の向きも違う (Tiled の +x は右下) ので (-y-1, -x-1)。
+  ずらした形 (六角など) は「どの行をずらすか」の偶奇が Y を逆さにすると入れ替わるので、1 行ずらして合わせる
+- **LDtk** — JSON 1 つのマップエディター。レベル (別のファイル `.ldtkl` にもできる)・層 (IntGrid = 数のマス・自動タイル・手で置いたタイル・エンティティ)。
+  自動タイルは LDtk が出した結果のタイル (`autoLayerTiles`) が JSON に入っているので、規則を解かずにそれを読む。同じマスに何枚も重なるので、重なった分は上の層に分ける
+- **色の PNG を書く (WIC)** — IntGrid の数を見せる色の四角の画像を、地形の 16 ビットの高さの絵と同じ WIC のエンコーダー (`IWICBitmapEncoder` + `GUID_WICPixelFormat32bppRGBA`) で書く。
+  2 つの形を 1 つの関数 (`platform/Image.cpp` の `EncodePng`) で書く
+- **どこ** — `tilemap/editor/Xml.cpp`・`MapImport.cpp` (共通: パス・当たりの形・組み立て)・`TiledImport.cpp`・`LdtkImport.cpp` (純粋)、
+  `game_x_tilemap/editor/TileImport.cpp` (Prefab にする・ファイルを書く)、`tests/TestTilemapImport.cpp`
+
 ## 9. これから使う予定の技術
 
 設計書 (`TestEngine/docs/RME_PLATFORM.md` など) で決めてあるもの。使い始めたら上の章へ移す。
@@ -1972,6 +1993,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-10 | ほかのツールのマップを読む (Tiled の XML を JSON の形に直して 1 本の道で読む・小さな XML の読み手・base64 と zlib / gzip の見出し・GID の反転ビット・Y の向きとずらす行の偶奇・LDtk の自動タイルの結果と重なり・WIC で色の PNG を書く) |
 | 2026-12-09 | 天候で重くならない (地図を格子に揃えて鍵で覚える・メモ化・雨のある所からだけ広げる・8 か所で早く終える読み方・測ってから直す) |
 | 2026-12-09 | 天候の見た目の直し (なめらかな値ノイズ・重ねて一様になる板の形・雪の幕・雲の向こうの太陽のにじみ・曲がった葉の株と LOD・目に背を向けた法線を起こす・物に付く模様の座標・面に沿った円盤) |
 | 2026-12-09 | 立体音響 (HRTF・MIT KEMAR の測ったデータ・遅れと揃えた応答に分けて混ぜる・双線形の 4 点・SSE の畳み込みと混ぜ替え・窓付き sinc のレート変換・等しい力のパン・1 → 2 チャンネルの XAPO・MMDevice のヘッドホンの判定) |
