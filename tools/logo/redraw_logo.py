@@ -34,15 +34,6 @@ sw_thk = np.poly1d(np.polyfit(SW_X, SW_THK, 4))
 sw_x = np.linspace(118, 914, 400)
 sw_lo = [(x, sw_bot(x)) for x in sw_x]
 sw_hi = [(x, sw_bot(x) - max(0.0, sw_thk(x) * min(1.0, (x - 118) / 30))) for x in sw_x]
-if 'ptail' in sys.argv[4:]:   # 試し: 線を P の足の下の面 (x 897〜940・y 531) から太く出して、左へ細くしていく (4 つ目より後ろに ptail と書く)
-    ss = lambda t: (lambda u: u * u * (3 - 2 * u))(np.clip(t, 0, 1))
-    pt_x = np.linspace(118, 897, 400)
-    pt_up = lambda x: sw_bot(x) - max(0.0, sw_thk(x) * min(1.0, (x - 118) / 30)) * (1 - ss((x - 500) / 300)) + 7.5 * ss((x - 700) / 197)   # 上の辺: 左は元の線の上の辺のまま、右は P の足の左下の角 (897, 531) に下から着く
-    pt_thk = lambda x: np.interp(x, [118, 160, 240, 400, 500, 640, 760, 840], [0, 2.2, 5.6, 11, 12.5, 15, 20, 26])   # 太さ (縦)。左は元と同じ、P へ向かって太くなる
-    q0, q1, q2 = np.array([840, pt_up(840) + 26]), np.array([937.7, 538.0]), np.array([940, 531.0])   # 下の辺の最後: 足の右下の角へ、足の傾きの向きで着く (2 次のベジェ曲線)
-    sw_hi = [(x, pt_up(x)) for x in pt_x] + [(903, 520)]                                     # 最後の点は P の足の中 (つなぎ目を作らない)
-    d.polygon([(860, 494), (906.3, 494), (895, 532), (860, 532)], fill=0)                     # P の足の左に残る、元の線のつなぎ目のふくらみを消す (足の左の辺をまっすぐに)
-    sw_lo = [(x, pt_up(x) + pt_thk(x)) for x in pt_x if x < 840] + [tuple((1 - t) ** 2 * q0 + 2 * t * (1 - t) * q1 + t * t * q2) for t in np.linspace(0, 1, 30)] + [(938, 520)]
 d.polygon([(100, 700), (100, 650)] + [(x, y - 14) for x, y in sw_hi[::8] if x < 896] + [(896, 540)] + [(x, y + 8) for x, y in sw_lo[::8] if x < 896][::-1], fill=0)   # 元の線を消す
 # 上の輪の線の左はし (STEL の右上に刺さる所) も、先へ細くとがらせる
 UL = lambda x: -0.3697 * x + 678.97                                                       # 線の中心の式 (綴りを直したときに測った)
