@@ -107,7 +107,7 @@
   "線の終わり": "Line end",
   "向きと長さ": "Direction and length",
   "目標 (部品・スクリプト)": "Target (component or script)",
-  "種類": "Kind",
+  "種類": "Type",
   "粒: モジュールの並びで動く粒。稲妻・ビーム: エミッターの所から終わりまでの線 (物に当たると、そこで止まれます)": "Particles: dots moved by the module list. Lightning / Beam: a line from the emitter to its end (it can stop where it hits something)",
   "親のエミッターの粒が生まれた・消えた・当たったとき、その所から出します (花火・爆発の続き)。パーティクルのタブのエミッターの行の「親」からも選べます": "Emit from where a parent emitter's particle is born, dies or hits something (fireworks, what follows an explosion). Can also be chosen with Parent on the emitter row in the Particles tab",
   "親のエミッター": "Parent emitter",

@@ -225,7 +225,9 @@ std::vector<LinePath> MakeBolt(Vec3 a, Vec3 b, const BoltSettings& s, uint32_t s
     Rng rng{seed * 2654435761u + 1};
     const int detail = std::clamp(s.detail, 1, 8);
     const float jagged = std::clamp(s.jagged, 0.f, 1.f);
+    const int branches = std::clamp(s.branches, 0, 32);
     std::vector<LinePath> out;
+    out.reserve(static_cast<size_t>(branches) + 1);  // (下の main が out[0] を指したまま足すため、増やしても動かないように)
     LinePath trunk;
     trunk.points = Zigzag(a, b, jagged, detail, rng);
     trunk.width = 1;
@@ -236,7 +238,6 @@ std::vector<LinePath> MakeBolt(Vec3 a, Vec3 b, const BoltSettings& s, uint32_t s
     const Vec3 axis = Mul(Sub(b, a), 1 / length);
     Vec3 u, v;
     Perpendiculars(axis, u, v);
-    const int branches = std::clamp(s.branches, 0, 32);
     const std::vector<Vec3>& main = out[0].points;
     for (int k = 0; k < branches && main.size() > 2; ++k) {
         // 幹の始まりの方から多く出す (先の方は短い)。
