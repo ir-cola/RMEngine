@@ -254,8 +254,22 @@ NO_BIKE = 'nobike' in sys.argv[4:]          # 4 つ目に nobike と書くと、
 bike_svg = '' if NO_BIKE else f'''<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
 <path d="{dpath(bike_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
 '''
-if 'silhouette' in sys.argv[4:]:           # 4 つ目に silhouette と書くと、バイクは全体の形だけ (中の線と黒い所は無し。文字と同じ塗りと輪郭)
-    bike_svg = f'<path d="{dpath(sil_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>\n'
+if 'silhouette' in sys.argv[4:]:           # 4 つ目に silhouette と書くと、バイクは真横から見た簡単な形になる (車体 1 つ + 車輪 2 つ。中の線は無し。文字と同じ塗りと輪郭)
+    # 立体 (bike3d.html) の横から見た形を、大きな特徴だけ残して点で書いたもの (単位は立体と同じ。前が -x・上が +y): 風よけ・羽・タンク・とがる尾・後輪の腕・腹・前の板
+    BODY = [(-129, 62), (-60, 96), (-18, 131), (-16, 99), (34, 100), (-10, 64), (41, 71), (53, 54), (140, 52), (174, 62), (261, 79), (165, 36), (125, 14),
+            (228, 12), (228, -10), (112, -9), (106, -36), (-18, -30), (-24, -12), (-125, -12)]
+    FWX, RWX, WR, SK = -150, 228, 50, 0.6                   # 車輪の軸の x・半径・縮める倍率 (前輪の前から後輪の後ろまでで約 290)
+    top = lambda x: sw_bot(x) - sw_thk(x)                   # 下の輪の線の上のふち
+    fx = BIKE_CX - 120; rx = fx                              # 前輪が線に乗る所。後輪は、軸の間の長さが合う所を探す (線が傾いているので少しずつ寄せる)
+    for _ in range(30): rx = fx + np.sqrt(max(0.0, ((RWX - FWX) * SK) ** 2 - (top(rx) - top(fx)) ** 2))
+    ang = np.arctan2(top(rx) - top(fx), rx - fx)            # 2 つの車輪が線に乗る傾き
+    ca, sa = np.cos(ang), np.sin(ang)
+    def put(x, y):                                           # 立体の点 → ロゴの点 (前輪の接地点を軸に回す。線の太さの半分だけ沈める)
+        u, v = (x - FWX) * SK, -(y + WR) * SK + 2.75
+        return fx + u * ca - v * sa, top(fx) + u * sa + v * ca
+    st = 'fill="url(#metal)" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"'
+    bike_svg = f'<path d="M' + ' L'.join('%.2f,%.2f' % put(x, y) for x, y in BODY) + f' Z" {st}/>\n'
+    for wx in (FWX, RWX): bike_svg += '<circle cx="%.2f" cy="%.2f" r="%.2f" %s/>\n' % (*put(wx, 0), WR * SK, st)
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
 <defs>
 <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{H}">
