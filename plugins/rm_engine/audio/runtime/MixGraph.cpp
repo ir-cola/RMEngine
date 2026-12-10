@@ -244,6 +244,14 @@ float MixGraph::BlockPeak(int bus) const {
     return bus >= 0 && bus < Count() ? buses_[static_cast<size_t>(bus)]->blockPeak.load(std::memory_order_relaxed) : 0.f;
 }
 
+int MixGraph::Readout(int bus, int slot, std::span<float> out) const {
+    if (bus < 0 || bus >= Count() || slot < 0) return 0;
+    const Bus& b = *buses_[static_cast<size_t>(bus)];
+    if (slot >= static_cast<int>(b.slots.size())) return 0;
+    const Slot& s = *b.slots[static_cast<size_t>(slot)];
+    return s.fx ? s.fx->Readout(out) : 0;
+}
+
 std::vector<BusMeter> MixGraph::Meters() const {
     std::vector<BusMeter> out;
     out.reserve(buses_.size());

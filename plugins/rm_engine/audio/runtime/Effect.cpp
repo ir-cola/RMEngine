@@ -6,6 +6,7 @@
 #include "rm_engine/audio/runtime/dsp/Filters.h"
 #include "rm_engine/audio/runtime/dsp/Gate.h"
 #include "rm_engine/audio/runtime/dsp/Modulation.h"
+#include "rm_engine/audio/runtime/dsp/Pitch.h"
 #include "rm_engine/audio/runtime/dsp/Reverb.h"
 #include "rm_engine/audio/runtime/dsp/Stereo.h"
 
@@ -22,6 +23,7 @@ constexpr const wchar_t* kDynamics = TrKey(L"ダイナミクス");
 constexpr const wchar_t* kModulation = TrKey(L"揺らす");
 constexpr const wchar_t* kDrive = TrKey(L"歪ませる");
 constexpr const wchar_t* kStereo = TrKey(L"左右");
+constexpr const wchar_t* kPitch = TrKey(L"音の高さ");
 
 }  // namespace
 
@@ -53,6 +55,9 @@ std::span<const EffectKind> BuiltinEffects() {
         {"expander", TrKey(L"エキスパンダー"), kDynamics, dsp::ExpanderParams(), &dsp::CreateExpander},
         {"deesser", TrKey(L"ディエッサー (歯擦音を抑える)"), kDynamics, dsp::DeesserParams(), &dsp::CreateDeesser},
         {"maximizer", TrKey(L"マキシマイザー"), kDynamics, dsp::MaximizerParams(), &dsp::CreateMaximizer},
+        // 段階 ⑥ ピッチ
+        {"pitchshift", TrKey(L"ピッチシフター"), kPitch, dsp::PitchShiftParams(), &dsp::CreatePitchShift},
+        {"autotune", TrKey(L"オートチューン"), kPitch, dsp::AutotuneParams(), &dsp::CreateAutotune, dsp::kReadCount},
     };
     return kBuiltins;
 }

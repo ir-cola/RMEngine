@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.128",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: 効果に「音の高さ」の 2 つを足しました。ピッチシフター (速さを変えずに高さを変える。和音にも) とオートチューン (声をキーと音階の一番近い音へ直す。Play 中は測った高さが出ます)",
+          "en": "Sound mixer: added 2 pitch effects. Pitch shifter (changes pitch without changing speed; works on chords) and autotune (corrects a voice to the nearest note of a key and scale; shows the measured pitch during Play)"
+        }
+      ]
+    },
+    {
       "version": "0.0.127",
       "date": "2026-12-10",
       "items": [

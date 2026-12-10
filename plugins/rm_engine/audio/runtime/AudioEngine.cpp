@@ -1265,6 +1265,12 @@ BusMeter AudioEngine::Meter(std::string_view busId) const {
     return b < 0 ? BusMeter{std::string(busId)} : BusMeter{std::string(busId), g->Peak(b), g->Rms(b)};
 }
 
+int AudioEngine::EffectReadout(std::string_view busId, int slot, std::span<float> out) const {
+    std::lock_guard lock(impl_->m);
+    const MixGraph* g = impl_->graph.get();
+    return g ? g->Readout(g->Find(busId), slot, out) : 0;
+}
+
 std::string AudioEngine::BusOf(VoiceId id) const {
     std::lock_guard lock(impl_->m);
     const auto it = impl_->voices.find(id);

@@ -89,7 +89,6 @@
   "1: スナップショットのとおり。0.5: 半分だけ混ぜる": "1: exactly the snapshot. 0.5: mixed in by half",
   "優先": "Priority",
   "重なった環境は、大きい物ほど上に掛かります (洞窟の中の小部屋を大きく)": "Where zones overlap, larger values are applied on top (give a small room inside a cave a larger value)",
-
   "スナップショット": "Snapshot",
   "ミキサーの状態を名前で覚えた物 (「水中」「ポーズ」など)。選ぶと、フェーダー・消音・効果の使う・効果の値を動かしたとき、元のミキサーではなくそのスナップショットに覚えます。スクリプト (rm::Audio::SetSnapshot) と部品「音の環境」が掛けます": "A named state of the mixer (\"Underwater\", \"Pause\" ...). While one is chosen, moving a fader, mute, an effect's on/off or an effect's value stores it in that snapshot instead of the base mixer. Scripts (rm::Audio::SetSnapshot) and the \"Audio zone\" component apply snapshots",
   "なし (元のミキサー)": "None (the base mixer)",
@@ -126,5 +125,8 @@
   "いいえ": "No",
   "(出す先が {} チャンネル: 立体音響は 2 チャンネルのときだけ)": "(the output has {} channels: 3D audio works only with 2 channels)",
   "ヘッドホン": "Headphones",
-  "立体音響の声 (今 / 上限)": "3D audio voices (now / limit)"
+  "立体音響の声 (今 / 上限)": "3D audio voices (now / limit)",
+  "Play 中に測った高さが出ます": "The measured pitch shows during Play",
+  "声がありません": "No voice",
+  "測った高さ: {} {:+} セント → {}": "Measured pitch: {} {:+} cents → {}"
 }

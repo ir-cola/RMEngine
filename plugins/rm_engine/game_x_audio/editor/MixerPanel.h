@@ -37,6 +37,7 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,6 +57,9 @@ struct MixerPlayLink {
     void (*preview)(std::string_view id) = nullptr;
     // Play 中のゲームが今掛けているスナップショットの層 (重ねる順) を `out` に。分からない (Play 中でない): false。
     bool (*layers)(std::vector<audio::SnapshotLayer>& out) = nullptr;
+    // Play 中の、バス `busId` の `slot` 番目の効果の見せる値 (Effect::Readout。オートチューンの測った高さ)。
+    // 入れた数 (分からない・無い: 0)。
+    int (*readout)(std::string_view busId, int slot, std::span<float> out) = nullptr;
 };
 void SetMixerPlayLink(const MixerPlayLink& link);
 
