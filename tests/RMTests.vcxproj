@@ -502,6 +502,7 @@
     <ClCompile Include="TestGameDialog.cpp" />
     <ClCompile Include="TestGameLanguage.cpp" />
     <ClCompile Include="TestGameUi.cpp" />
+    <ClCompile Include="TestWorldUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_ui\</ObjectFileName>
@@ -514,6 +515,11 @@
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\TextTable.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Language.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptLang.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiPlace.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui_x_3d\runtime\WorldUi.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui_x_3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_ui_x_3d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_dialog\</ObjectFileName>
     </ClCompile>

@@ -2481,6 +2481,23 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
 
+    // 仕上げの後の、画面の色のまま描くもの (3D の世界の UI)。その後、こちらのものをデバッグ線用にもう一度設定する。
+    if (!f.overlays.empty()) {
+        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, nullptr, nullptr};
+        for (const ExtraDraw& draw : f.overlays) {
+            if (draw) draw(ec);
+        }
+        ctx->OMSetRenderTargets(1, rtv_.GetAddressOf(), dsv_.Get());
+        ctx->RSSetViewports(1, &vp);
+        ctx->OMSetBlendState(s.blend.Get(), factor, 0xFFFFFFFF);
+        ctx->OMSetDepthStencilState(s.depth.Get(), 0);
+        ctx->RSSetState(s.raster.Get());
+        ctx->VSSetConstantBuffers(0, 1, &frameCb);
+        ctx->PSSetConstantBuffers(0, 3, cbs);
+        ctx->GSSetShader(nullptr, nullptr, 0);
+        bound = nullptr;
+    }
+
     // デバッグ線をすべての上に: 何も隠していない部分はそのまま、隠れた部分は薄く (同じ線をもう
     // 一度、4 分の 1 の強さで、深度テストが手前に何かあると言う所に)。
     if (const size_t n = f.debugLines.size() & ~size_t{1}; n > 0 && LineCapacity(n * 2)) {

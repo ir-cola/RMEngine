@@ -1,6 +1,7 @@
 #include "rm_engine/game_ui/runtime/UiScreenDraw.h"
 
 #include "rm_engine/game_ui/runtime/Register.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
 
 namespace rm::game_ui {
@@ -12,7 +13,8 @@ void UiScreenDrawer::Draw(const game_production::ScreenDrawFrame& f) {
         renderer_.ResetVideos();
     }
     if (f.screen.x <= 0 || f.screen.y <= 0 || f.width <= 0 || f.height <= 0) return;
-    const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen));
+    const UiElsewhere screenOnly = ScreenOnly(f.registry);  // (3D の世界に置くキャンバスは置く側が描く)
+    const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen), {}, &screenOnly);
     if (tree.nodes.empty()) return;
     const Affine toDc = Translate({f.x, f.y}) * Scaling(f.width / f.screen.x, f.height / f.screen.y);
     language_.Refresh(f.settings.language, f.asset, f.playing);

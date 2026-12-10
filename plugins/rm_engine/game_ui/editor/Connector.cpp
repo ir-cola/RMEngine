@@ -11,6 +11,7 @@
 #include "rm_engine/game_ui/runtime/UiScreenDraw.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
 
 #include <algorithm>
@@ -25,6 +26,9 @@ using editor::TrKey;
 using editor::TrU8;
 using editor::TrU8F;
 using game_production::Scene;
+
+// プラグインの登録 (RegisterEditor が入れる。アンカーを変えたときの計算が、3D の世界に置くキャンバスを見分ける)。
+const RuntimeRegistry* gRegistry = nullptr;
 
 template <class T>
 T* Add(Scene& scene, int id) {
@@ -170,7 +174,8 @@ void KeepPlace(const Scene& scene, const game_production::GameSettings& settings
     if (now.anchor == was.anchor) return;
     const Vec2 screen{static_cast<float>(std::max(1, settings.display.width)), static_cast<float>(std::max(1, settings.display.height))};
     const int show[] = {entity};
-    const UiTree tree = BuildUi(scene, ScreenOf(settings, screen), show);
+    const UiElsewhere cards = CardsOf(gRegistry, screen);  // (3D の世界のキャンバス: UI タブと同じ箱)
+    const UiTree tree = BuildUi(scene, ScreenOf(settings, screen), show, &cards);
     const UiNode* n = tree.Find(entity);
     if (!n || n->parent < 0 || n->parent >= static_cast<int>(tree.nodes.size())) return;
     const UiRect moved = Reanchored(was, now.anchor, tree.nodes[static_cast<size_t>(n->parent)].box);
@@ -225,6 +230,7 @@ void UiLines(const game_production::DebugContext& ctx, std::vector<game_producti
 }  // namespace
 
 void RegisterEditor(editor::PluginRegistry& registry) {
+    gRegistry = &registry;
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"ゲーム UI"), 40, game_production::DebugTab::Game, &UiLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
     // ゲームのビューの上の UI (書き出したゲームは自分のものを登録する: UiScreenDraw.cpp)。

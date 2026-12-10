@@ -138,6 +138,7 @@ struct Picture {
     bool drawersMade = false;
     std::optional<double> drawnAt;
     std::vector<space3d::ExtraDraw> extras;
+    std::vector<space3d::ExtraDraw> overlays;  // 仕上げの後に描くもの (WorldDrawer::PrepareOverlays)
     game_x_3d::SkyPainter sky;  // この絵が描くシーンの 空
     std::optional<space3d::PostSettings> post;  // この絵の仕上げ (RenderFrame::post が指す)
     game_x_3d::LutReader lut;                   // 仕上げの色の表 (.cube)
@@ -1254,11 +1255,13 @@ private:
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
         if (overhead_) {
             pic.extras.clear();
+            pic.overlays.clear();
         } else {
             RM_PROFILE("ほかのプラグインの絵の準備", profile::Category::Draw);
             PrepareExtras(c, host, pic, f, sky && sky->kind != game_x_3d::SkyKind::None ? &skyLook_ : nullptr, !ownCamera || state_.sky, dt, pictureName);
         }
         f.extras = pic.extras;
+        f.overlays = pic.overlays;
         // 骨のあるモデルの姿勢 (アニメーター: MeshPose.h。書き出したゲームと同じ ApplyPoses)。
         if (!pic.posersMade) {
             pic.posersMade = true;
@@ -1362,6 +1365,7 @@ private:
     void PrepareExtras(ui::Context& c, game_production::SceneViewHost& host, Picture& pic, space3d::RenderFrame& frame, const SkyLook* sky,
                        bool atmosphere, float dt, const char* picture) {
         pic.extras.clear();
+        pic.overlays.clear();
         if (!pic.drawersMade) {
             pic.drawersMade = true;
             for (const auto& d : host.host.Registry().Contributions<WorldDrawInfo>(kWorldDrawPoint)) {
@@ -1389,6 +1393,7 @@ private:
         };
         wf.shape = [&pic](space3d::Shape s) { return pic.renderer.ShapeOf(s); };
         wf.worldMeshes = worldMeshes_;
+        wf.settings = host.settings;
         // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
         for (const auto& d : pic.drawers) {
             FrameAdditions add;
@@ -1405,6 +1410,7 @@ private:
         bool moving = false;
         for (const auto& d : pic.drawers) {
             d->Prepare(wf, pic.extras);
+            d->PrepareOverlays(wf, pic.overlays);
             moving = moving || d->Animating();
         }
         if (moving) c.RequestAnimation();

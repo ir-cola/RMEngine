@@ -195,6 +195,7 @@ public:
             }
         }
         extras_.clear();
+        overlays_.clear();
         if (!drawers_.empty()) {
             WorldDrawFrame wf{f.scene, f.gfx,
                               [this](int id) -> const space3d::Mat4* {
@@ -224,8 +225,10 @@ public:
                 if (!(frame.fog.a > 0)) frame.fog = add.fog;
             }
             for (const auto& d : drawers_) d->Prepare(wf, extras_);
+            for (const auto& d : drawers_) d->PrepareOverlays(wf, overlays_);
         }
         frame.extras = extras_;
+        frame.overlays = overlays_;
         // 骨のあるモデルの姿勢 (アニメーター: MeshPose.h)。誰も答えなければ休みの姿勢。
         if (!posersMade_) {
             posersMade_ = true;
@@ -450,6 +453,7 @@ private:
     std::vector<std::unique_ptr<WorldDrawer>> drawers_;
     bool drawersMade_ = false;
     std::vector<space3d::ExtraDraw> extras_;
+    std::vector<space3d::ExtraDraw> overlays_;  // 仕上げの後に描くもの (WorldDrawer::PrepareOverlays)
     std::unordered_map<int, space3d::Mat4> shown_;
     std::unordered_map<int, const space3d::GpuMesh*> drawnWith_;  // 各エンティティを描くモデル
     // 骨のあるモデルの姿勢を決めるもの (MeshPose.h)。最初のフレームで作る。

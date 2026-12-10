@@ -2193,6 +2193,7 @@ private:
                           },
                           Running()};
         f.paused = play_ == PlayState::Paused;
+        f.registry = &host_.Registry();
         c.P().PushClip(game);
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。

@@ -11,6 +11,7 @@
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -114,6 +115,9 @@ struct UiNode {
     int clip = -1;    // 一番近い上のスクロールのノード (その枠の外は描かず、触れない)。-1: なし
     int end = 0;      // このノードとその下の全部のノードの次の番号 (nodes[自分 .. end) がこの下)
     UiBox content;    // スクロール: 子の箱を合わせたもの (自分の box と同じ単位。動かす前)。子が無ければ box
+    // 0: 画面のキャンバスのもの。1 から: 画面ではない所に置いたキャンバス (UiElsewhere) の場所の番号 - マウスは
+    // 同じ場所のものにだけ当たる (AreaAt)。
+    int area = 0;
 };
 
 // 表示されているもの全部を奥から手前へ: キャンバスは 手前の順 (次に 階層の順)、各キャンバスの中は
@@ -128,10 +132,28 @@ struct UiScreen {
     Vec2 safeTopLeft{0, 0}, safeBottomRight{0, 0};
 };
 
+// 画面ではない所に置くキャンバス (3D の世界の板: 置くのはつなぎのプラグイン。UiPlace.h・docs/WORLD_UI.md)。その
+// キャンバスの箱はいつも基準の解像度そのまま (0, 0 .. reference。セーフエリアも大きさの合わせ方も使わない)。
+struct UiElsewhere {
+    // このキャンバスは画面に置かない。null: どれも画面に。
+    std::function<bool(const game_production::SceneEntity& canvas)> owns;
+    // 置くキャンバスの単位 -> 描き先 (UiTree の点の空間)。`area` は 1 から数えたそのキャンバスの場所の番号。
+    // null: PlacedOrigin(area) へずらすだけ (マウスで触る木: 場所は AreaAt で見分ける)。nullopt: 並べない。
+    std::function<std::optional<Affine>(const game_production::SceneEntity& canvas, int area)> place;
+    bool onlyElsewhere = false;  // 画面のキャンバスは並べない (板の絵を描くとき)
+};
+// 画面ではない場所 `area` (1 から) の左上: 画面よりずっと左上。場所どうしは重ならない (間はキャンバスの最大の
+// 16384 より広い)。
+Vec2 PlacedOrigin(int area);
+// 点 (UiTree の点の空間) がどの場所にあるか。0: 画面 (右下の 4 分の 1 の外は全部画面)。
+int AreaAt(Vec2 p);
+
 // `screen` 上の `scene` の UI: オンのキャンバス (その親も) と、その下でオンのもの。`alsoShow`:
 // これらのエンティティを持つキャンバスは、それ (や持ち主) がオフでも配置する - UI ビューは作っている
 // ウィンドウを見せるため。キャンバスの下のキャンバスは、そのもののひとつ (独立したウィンドウではない)。
-UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std::span<const int> alsoShow = {});
+// `elsewhere`: 画面ではない所に置くキャンバス (null: 全部画面)。それらは画面のキャンバスより奥に並ぶ。
+UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std::span<const int> alsoShow = {},
+               const UiElsewhere* elsewhere = nullptr);
 // ツリーのキャンバス 1 つだけ (とその中身): UI タブは作っているウィンドウだけを見せる。
 UiTree OnlyCanvas(const UiTree& tree, int canvas);
 
@@ -147,6 +169,7 @@ int ScrollAt(const UiTree& tree, Vec2 screenPoint);
 UiBox BoxInScroll(const UiTree& tree, int scroll, const UiNode& item);
 // `p` の下にある、マウスを受けるいちばん手前のものの エンティティ (画像・バー・ボタン・背景・スクロール。
 // テキストは受けない: ラベルがボタンを隠すことはない。スクロールの枠の外にはみ出した物は受けない)。0: なし。
+// 点と同じ場所 (AreaAt: 画面か、画面ではない所に置いたキャンバスの 1 つ) のものだけ。
 int TopAt(const UiTree& tree, Vec2 p);
 // `entity` 自身か、それを持つ (一番近い) ボタン。0: なし。
 int ButtonOf(const UiTree& tree, int entity);
@@ -165,7 +188,8 @@ struct PointerResult {
 // 両方 (フレームより速いクリック: タップ) なら、マウスの下のボタンのクリックになる。
 PointerResult StepPointer(const UiTree& tree, std::optional<Vec2> p, bool down, bool wentDown, bool wentUp, PointerState& state);
 
-// キーが効くキャンバス: キーとパッドで選ぶ を持ち、押せるボタンがある一番手前のもの。0: なし。
+// キーが効くキャンバス: キーとパッドで選ぶ を持ち、押せるボタンがある一番手前のもの (画面のキャンバスだけ:
+// 画面ではない所に置いたものはマウスだけ)。0: なし。
 int NavigationCanvas(const UiTree& tree);
 // `canvas` で最初に選ぶボタン: `preferred` がそのボタンのうち押せるものならそれ、なければ
 // 左上のもの (上が先)。0: なし。

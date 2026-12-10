@@ -31,6 +31,7 @@ $templates = @(
     @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
+    @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample')
 )
 $failed = 0

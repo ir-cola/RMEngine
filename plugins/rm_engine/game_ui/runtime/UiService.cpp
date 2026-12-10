@@ -4,6 +4,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 
 #include "base/Utf.h"
 #include "platform/Shell.h"
@@ -726,7 +727,20 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     if (!host_.settings) return;
     Language(f.world);
     StepMotion(f.scene, f.dt, motion_);  // (最初に: 去っていくものはまだ配置される - クリックはされない)
-    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen));
+    // 3D の世界の板 (UiPlace.h): 画面ではない場所に並べ、マウスがその上ならマウスの点をその場所の点に直す。
+    const UiElsewhere elsewhere = ElsewhereOf(host_.registry);
+    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen), {}, &elsewhere);
+    std::optional<Vec2> pointer = f.pointer;
+    if (pointer && elsewhere.owns && std::any_of(tree.nodes.begin(), tree.nodes.end(), [](const UiNode& n) { return n.area != 0; })) {
+        // (押したまま動かしている物の板は、板の外でもその板の点: スライダーをつかんで動かす)
+        int held = 0;
+        for (const int id : {state_.pointer.pressed, state_.scrolling}) {
+            const UiNode* n = id ? tree.Find(id) : nullptr;
+            if (n && n->area != 0 && !held) held = n->canvas;
+        }
+        const std::vector<UiPlaceHit> hits = PlaceHits(host_.registry, UiPlaceFrame{f.scene, f.camera, f.screen, *pointer});
+        pointer = PointerInTree(tree, *pointer, hits, held);
+    }
     // (マウスはポインター - アクションの割り当てではない)
     const bool down = f.input && game_production::ControlValue(*f.input, InputControl::MouseLeft) >= 0.5f;
     const bool before = f.inputBefore && game_production::ControlValue(*f.inputBefore, InputControl::MouseLeft) >= 0.5f;
@@ -743,11 +757,14 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     // シーンの切り替えの演出の間は、ボタンを押せない (マウスもキーもパッドも届かない。見た目は動き続ける)。
     const bool blocked = f.world && game_production::SceneBusy(*f.world);
     const UiStep step = blocked ? StepUi(f.scene, tree, std::nullopt, false, false, false, {}, nullptr, nullptr, f.dt, state_, nullptr, &clip)
-                                : StepUi(f.scene, tree, f.pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_, f.typed, &clip);
+                                : StepUi(f.scene, tree, pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_, f.typed, &clip);
     if (f.textInput) {
         f.textInput->want = step.typing != 0;
-        f.textInput->x = step.typingBox.x, f.textInput->y = step.typingBox.y;
-        f.textInput->w = step.typingBox.w, f.textInput->h = step.typingBox.h;
+        // (3D の世界の板の入力欄: 箱は画面の点ではない - IME の候補の窓は画面の左上に)
+        const UiNode* typing = step.typing ? tree.Find(step.typing) : nullptr;
+        const UiBox box = typing && typing->area != 0 ? UiBox{} : step.typingBox;
+        f.textInput->x = box.x, f.textInput->y = box.y;
+        f.textInput->w = box.w, f.textInput->h = box.h;
     }
     // 値が変わった入力の部品: そのエンティティのスクリプトの OnEvent へ (このフレームの終わりに届く)。
     for (const UiChange& c : step.changes) {

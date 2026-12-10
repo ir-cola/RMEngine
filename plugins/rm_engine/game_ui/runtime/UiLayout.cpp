@@ -326,7 +326,27 @@ const UiNode* UiTree::Find(int entity) const {
     return nullptr;
 }
 
-UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std::span<const int> alsoShow) {
+namespace {
+
+constexpr float kAreaStep = 20000.f;  // 画面ではない場所の間 (キャンバスの基準の解像度の最大 16384 より広い)
+constexpr int kAreaColumns = 64;
+
+}  // namespace
+
+Vec2 PlacedOrigin(int area) {
+    const int k = std::max(area, 1) - 1;
+    return {-kAreaStep * static_cast<float>(k % kAreaColumns + 1), -kAreaStep * static_cast<float>(k / kAreaColumns + 1)};
+}
+
+int AreaAt(Vec2 p) {
+    if (!(p.x < 0) || !(p.y < 0)) return 0;
+    // 場所 k の範囲は、左上から 16384 まで: -x は (列 × 間, (列 + 1) × 間] に入る。
+    const float cx = std::ceil(-p.x / kAreaStep), cy = std::ceil(-p.y / kAreaStep);
+    if (!(cx >= 1 && cx <= kAreaColumns) || !(cy >= 1 && cy < 1e6f)) return 0;
+    return static_cast<int>(cy - 1) * kAreaColumns + static_cast<int>(cx - 1) + 1;
+}
+
+UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std::span<const int> alsoShow, const UiElsewhere* elsewhere) {
     UiTree tree;
     // 階層: 各エンティティの子を、その順に (手前の順の最後の決め手)。
     std::unordered_map<int, std::vector<const game_production::SceneEntity*>> children;
@@ -356,8 +376,10 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
     struct CanvasAt {
         const game_production::SceneEntity* e;
         const UiCanvas* c;
+        int area = 0;  // 0: 画面。1 から: 画面ではない所 (UiElsewhere)
     };
     std::vector<CanvasAt> canvases;
+    int areas = 0;
     for (const auto& t : scene.TreeOrder()) {
         const UiCanvas* c = PartOf<UiCanvas>(*t.entity);
         if (!c) continue;
@@ -367,21 +389,37 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
         }
         if (nested) continue;
         if (!forced.contains(t.entity->data.id) && !shownFully(t.entity)) continue;
-        canvases.push_back({t.entity, c});
+        const bool owned = elsewhere && elsewhere->owns && elsewhere->owns(*t.entity);
+        if (!owned && elsewhere && elsewhere->onlyElsewhere) continue;
+        canvases.push_back({t.entity, c, owned ? ++areas : 0});
     }
-    std::stable_sort(canvases.begin(), canvases.end(), [](const CanvasAt& a, const CanvasAt& b) { return a.c->order < b.c->order; });
+    // 画面ではない所のものが奥 (マウスは場所で分けるので、並びは画面の UI の手前の順だけに効く)。
+    std::stable_sort(canvases.begin(), canvases.end(), [](const CanvasAt& a, const CanvasAt& b) {
+        if ((a.area != 0) != (b.area != 0)) return a.area != 0;
+        return a.c->order < b.c->order;
+    });
 
     for (const CanvasAt& ca : canvases) {
-        const UiBox area = ca.c->safeArea ? SafeBox(screen.size, screen.safeTopLeft, screen.safeBottomRight) : UiBox{0, 0, screen.size.x, screen.size.y};
-        const float k = CanvasScale(ca.c->scale, ca.c->reference, {area.w, area.h});
+        const UiLive& wl = ca.c->live;
         UiNode root;
         root.entity = ca.e->data.id;
         root.canvas = root.entity;
-        root.box = {0, 0, area.w / k, area.h / k};
-        // 出る・消える動き が今動かしているウィンドウ: その真ん中を中心に。
-        const UiLive& wl = ca.c->live;
-        const Vec2 middle{root.box.w * 0.5f, root.box.h * 0.5f};
-        root.toScreen = root.self = Translate({area.x, area.y}) * Scaling(k, k) * Translate(wl.offset) * About(middle, wl.turn, wl.scale);
+        root.area = ca.area;
+        if (ca.area) {
+            // 画面ではない所: 箱は基準の解像度そのまま、置き方は置く側が決める。
+            const std::optional<Affine> placed = elsewhere->place ? elsewhere->place(*ca.e, ca.area) : std::optional<Affine>(Translate(PlacedOrigin(ca.area)));
+            if (!placed) continue;
+            root.box = {0, 0, std::max(ca.c->reference.x, 1.f), std::max(ca.c->reference.y, 1.f)};
+            const Vec2 middle{root.box.w * 0.5f, root.box.h * 0.5f};
+            root.toScreen = root.self = *placed * Translate(wl.offset) * About(middle, wl.turn, wl.scale);
+        } else {
+            const UiBox area = ca.c->safeArea ? SafeBox(screen.size, screen.safeTopLeft, screen.safeBottomRight) : UiBox{0, 0, screen.size.x, screen.size.y};
+            const float k = CanvasScale(ca.c->scale, ca.c->reference, {area.w, area.h});
+            root.box = {0, 0, area.w / k, area.h / k};
+            // 出る・消える動き が今動かしているウィンドウ: その真ん中を中心に。
+            const Vec2 middle{root.box.w * 0.5f, root.box.h * 0.5f};
+            root.toScreen = root.self = Translate({area.x, area.y}) * Scaling(k, k) * Translate(wl.offset) * About(middle, wl.turn, wl.scale);
+        }
         root.alpha = std::clamp(wl.alpha, 0.f, 1.f);
         root.closing = going(ca.e);
         root.canvasPart = ca.c;
@@ -427,6 +465,7 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
             UiNode n;
             n.entity = s.e->data.id;
             n.canvas = root.entity;
+            n.area = root.area;
             n.parent = s.parentNode;
             n.place = place;
             n.text = PartOf<UiText>(*s.e);
@@ -520,8 +559,10 @@ UiBox BoxInScroll(const UiTree& tree, int scroll, const UiNode& item) {
 }
 
 int TopAt(const UiTree& tree, Vec2 p) {
+    const int area = AreaAt(p);
     for (auto it = tree.nodes.rbegin(); it != tree.nodes.rend(); ++it) {
         if (it->parent < 0) continue;  // キャンバス自身は何も受け取らない (ウィンドウの一部が空でもよい)
+        if (it->area != area) continue;  // (別の場所: 画面と 3D の世界の板は重ならない)
         if (it->closing) continue;     // 消えていく途中 (消えるとき): 見えるが、触れない
         if (!(it->image || it->bar || it->button || it->video || it->scroll || (it->style && it->style->background.enabled))) continue;
         if (Hits(*it, p) && InsideClips(tree, *it, p)) return it->entity;
@@ -560,6 +601,7 @@ PointerResult StepPointer(const UiTree& tree, std::optional<Vec2> p, bool down, 
 int NavigationCanvas(const UiTree& tree) {
     for (auto it = tree.nodes.rbegin(); it != tree.nodes.rend(); ++it) {
         if (!Pressable(it->button) || it->closing) continue;  // (去っていくウィンドウはキーを受け取らない)
+        if (it->area != 0) continue;  // (画面ではない所の UI はマウスだけ)
         const UiNode* c = tree.Find(it->canvas);
         if (!c || !c->canvasPart || !c->canvasPart->navigation) continue;
         // ボタンを持つ一番手前のキャンバス: そのキャンバス自身のもの。ノードはキャンバスごとに奥から手前へ

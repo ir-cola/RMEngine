@@ -422,6 +422,10 @@ struct RenderFrame {
     bool shadows = false;  // 光の影 (どの光に影があるかは Lighting.h が決める)
     Color shadowColor{0, 0, 0, 0.4f};  // 床の影 (アルファ: 濃さ)
     std::span<const ExtraDraw> extras;  // この順 (ExtraDraw)
+    // 仕上げ (露出とトーンマップ) の後に、画面の色のまま描くもの (3D の世界の UI: 色が仕上げで変わらない)。グリッドなどの
+    // 線の後・デバッグ線の前。描き先は 8 ビットの絵 (同じサンプル数) で、深度は場面のもの (テストはしてよい。書かないこと)。
+    // ExtraDrawContext::depth は null (深度バッファを描き先に結んでいる)。変えたものは、終わった後で元に戻される。
+    std::span<const ExtraDraw> overlays;
     // モデルにかかる霧 (天候の土砂降り / 吹雪): rgb がその色 (線形)、a が濃さ (1 m あたり。
     // 距離を使って exp(-a x 距離) だけ残る。0: 無し)。RendererShaderText から作ったシェーダーでは
     // Fogged(colour, wpos) として使える。
