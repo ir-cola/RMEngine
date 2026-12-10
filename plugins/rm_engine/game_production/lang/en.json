@@ -548,5 +548,12 @@
   "遊ぶ人がまだ言語を選んでいないときの言語 (一覧の記号)。空: Windows の言語 (一覧に無ければ一覧の 1 つ目)。遊ぶ人が選んだ言語 (rm::Lang::Set) はセーブの所の language.json に残ります": "The language used before the player picks one (a code from the list). Empty: the Windows language (the first in the list if it is not there). The language the player picks (rm::Lang::Set) is kept in language.json in the save folder",
   "文字の表": "Text table",
   "ゲームの文字の表 (.rmtext。アセットのパネルの右クリック →「作成」→「文字の表」、またはパネル「文字の表」で作ります)。同じキーが 2 つの表にあるときは上の表の物": "The game's text tables (.rmtext. Make one from the Assets panel's right-click → \"Create\" → \"Text table\", or in the \"Text table\" panel). When two tables have the same key, the upper table wins",
-  "ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)": "Shows the game's text per language (Text (UI)'s \"Text table key\", rm::Lang in scripts, dialogs)"
+  "ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)": "Shows the game's text per language (Text (UI)'s \"Text table key\", rm::Lang in scripts, dialogs)",
+  "` (日本語のキーボードは @)": "` (@ on a Japanese keyboard)",
+  "デバッグコンソール": "Debug console",
+  "開くキー": "Open key",
+  "Play 中と、書き出しで「デバッグコンソールを入れる」にしたゲームで、デバッグコンソールを開く・閉じるキー。開いている間、キーボードはゲームに届きません": "The key that opens and closes the debug console during Play and in games exported with \"Include the debug console\". While it is open, the keyboard does not reach the game",
+  "Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります": "A command and log box you can open during Play (the Debug console plugin). Exported games get it only when \"Include the debug console\" is on in Export",
+  "デバッグコンソールを入れる": "Include the debug console",
+  "書き出したゲームでも、ゲームの設定の「デバッグコンソール」のキーでコマンドとログの欄を開けるようにします (テストを頼む人に渡すとき)。オフならコードごと入らないので、遊ぶ人はコマンドを打てません。配るときは切ります": "Lets the exported game open the command and log box too, with the key in the game settings' Debug console (for builds you hand to testers). When off, the code is left out entirely, so players cannot type commands. Turn it off for release"
 }

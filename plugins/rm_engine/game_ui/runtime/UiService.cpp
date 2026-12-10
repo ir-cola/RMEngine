@@ -742,9 +742,12 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     clip.set = [](const std::wstring& s) { platform::SetClipboardText(GetActiveWindow(), s); };
     // シーンの切り替えの演出の間は、ボタンを押せない (マウスもキーもパッドも届かない。見た目は動き続ける)。
     const bool blocked = f.world && game_production::SceneBusy(*f.world);
+    const bool keyboardTaken = f.world && f.world->keyboardTaken;
     const UiStep step = blocked ? StepUi(f.scene, tree, std::nullopt, false, false, false, {}, nullptr, nullptr, f.dt, state_, nullptr, &clip)
-                                : StepUi(f.scene, tree, f.pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_, f.typed, &clip);
-    if (f.textInput) {
+                                : StepUi(f.scene, tree, f.pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_,
+                                         keyboardTaken ? nullptr : f.typed, &clip);
+    // デバッグコンソールが打っている間: 打った文字は受けず、IME の欄もコンソールの物のまま。
+    if (f.textInput && !keyboardTaken) {
         f.textInput->want = step.typing != 0;
         f.textInput->x = step.typingBox.x, f.textInput->y = step.typingBox.y;
         f.textInput->w = step.typingBox.w, f.textInput->h = step.typingBox.h;

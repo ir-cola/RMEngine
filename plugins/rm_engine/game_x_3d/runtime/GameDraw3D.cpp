@@ -237,6 +237,16 @@ public:
         frame.meshes = meshes_;
         frame.bundles = worldBundles_;
         frame.patches = worldPatches_;
+        // デバッグの線 (デバッグコンソールの lines・rm::Debug): 3D の物だけ。手前に物がある所は薄く (エディターのゲームビューと同じ)。
+        debugLines_.clear();
+        if (f.debug) {
+            for (const game_production::DebugLine& l : f.debug->Lines()) {
+                if (l.space != game_production::DebugSpace::Space3D) continue;
+                debugLines_.push_back({l.a, l.color});
+                debugLines_.push_back({l.b, l.color});
+            }
+        }
+        frame.debugLines = debugLines_;
         f.dc->Flush();  // 先に Direct2D の描画、そのあと Direct3D の絵
         ID3D11Texture2D* picture = renderer_.Render(f.gfx.D3DContext(), frame);
         ReportSeen(posers_, owners_, renderer_.MeshScreenSizes());  // (遠い物の姿勢を間引く)
@@ -442,6 +452,7 @@ private:
     std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     uint64_t generation_ = 0;
     std::vector<space3d::Box> boxes_;
+    std::vector<space3d::LineVertex> debugLines_;
     std::vector<space3d::Light> lights_;
     ID3D11Texture2D* picture_ = nullptr;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;

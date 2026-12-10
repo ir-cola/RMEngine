@@ -57,6 +57,9 @@ public:
         }
         world_.parts = ScriptApiParts(host_.Registry());
         world_.log = [this](int level, std::string_view t) { host_.Log(level, t); };
+        // デバッグの線の置き場 (デバッグコンソールの lines)。rm::Debug の線 (world_.debug) は、コンソールが「lines script on」で
+        // ここに向けるまで何もしない (配るゲームにスクリプトの線が出ない)。
+        world_.hostLines = &lines_;
         // キー、マウスのボタン、ゲームパッド: ゲームのウィンドウが前にあるときだけ (他のアプリに打った
         // キーでゲームが動くことはない - エディターの Play と同じ)。アクション名で読む。
         world_.readInput = [this] { return input_.Read(); };
@@ -241,6 +244,7 @@ public:
         const std::optional<Vec2> lockedDelta = host_.CursorFrame(world_.cursorVisible, world_.CursorLocked());
         if (world_.CursorLocked() && !lockedDelta) world_.cursorReleased = true;
         world_.SetPointer(host_.Pointer(), screen_, lockedDelta);
+        lines_.BeginFrame(dt);  // (前のフレームの線を消す。その後スクリプトとデバッグコンソールが今回の線を描く)
         // スクリプト (キーを読む)、それからシステムと、その固定ステップ。
         if (scripts_.Loaded()) {
             world_.scene = &scene_;
@@ -327,6 +331,7 @@ public:
                         [this](const AssetRef& ref) { return ReadAsset(ref); }, [this](std::string_view path) { return ReadFile(path); }};
         f.registry = &host_.Registry();
         f.dt = std::exchange(movedFor_, 0.f);
+        f.debug = lines_.Lines().empty() ? nullptr : &lines_;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -338,6 +343,7 @@ public:
         screen_ = {width, height};
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};
+        f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
     }
@@ -420,6 +426,7 @@ private:
     // そのコードは DLL の中にある) が、DLL を手放す前になくなる。
     InputReader input_;
     ScriptWorld world_;
+    DebugDraw lines_;  // デバッグの線 (world_.hostLines。空間の描き手が描く)
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;

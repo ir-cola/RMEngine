@@ -31,7 +31,8 @@ $templates = @(
     @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
-    @('rm_engine', 'game_dialog', 'dialog_sample')
+    @('rm_engine', 'game_dialog', 'dialog_sample'),
+    @('rm_engine', 'debug_console', 'console_sample')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -257,6 +258,31 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。文字の表を読んで言語を選び、スクリプトが会話を始めました'
+    }
+    # デバッグコンソールの見本 (docs/DEBUG_CONSOLE.md): 書き出しの「デバッグコンソールを入れる」がオンなので、プラグインがゲームに入り、
+    # 見本のスクリプト (ConsoleSample。Scripts.dll) が rm::Console::Add でコマンドを足し、rm::Console::Run で動かせた (game.log)。
+    if ($t[2] -eq 'console_sample') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'プラグイン: rm_engine / debug_console') { $lacks += 'デバッグコンソールのプラグインがゲームに入っていません' }
+        if ($gameLog -notmatch 'コンソールの見本: コマンド hello を足しました') { $lacks += 'スクリプトの rm::Console::Add が成功していません' }
+        if ($gameLog -notmatch 'コンソールの見本: hello を 1 回動かしました \(テスト\)') { $lacks += 'rm::Console::Run でコマンドが動いていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。デバッグコンソールが入り、スクリプトがコマンドを足して動かしました'
+    }
+    # 書き出しの「デバッグコンソールを入れる」がオフ (既定) のゲームには、コンソールのコードが入らない (配るゲームでコマンドを打てない)。
+    if ($t[2] -eq 'game') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -match 'プラグイン: rm_engine / debug_console') {
+            Write-Host "NG  $($t[2]): 「デバッグコンソールを入れる」がオフなのに、デバッグコンソールがゲームに入っています"
+            $failed++
+            continue
+        }
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

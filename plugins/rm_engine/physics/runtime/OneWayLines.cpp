@@ -1,6 +1,5 @@
-#include "rm_engine/physics/editor/OneWayLines.h"
+#include "rm_engine/physics/runtime/OneWayLines.h"
 
-#include "rm_engine/physics/editor/JointEdit.h"
 #include "rm_engine/physics/runtime/JointMath.h"
 #include "rm_engine/physics/runtime/OneWay.h"
 

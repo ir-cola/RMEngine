@@ -139,6 +139,7 @@
     <ClCompile Include="TestPathEditor.cpp" />
     <ClCompile Include="TestJointEditor.cpp" />
     <ClCompile Include="TestOneWayLines.cpp" />
+    <ClCompile Include="TestDebugConsole.cpp" />
     <ClCompile Include="TestChain.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
     <ClCompile Include="TestSceneLoading.cpp" />
@@ -520,6 +521,13 @@
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Dialog.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\DialogService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\ScriptDialog.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)debug_console\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Console.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Commands.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\ConsoleService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\ScriptConsole.cpp" />
     <ClCompile Include="..\tools\rmgen\Scanner.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\OwnScript.cpp" />
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_3d\runtime\Register.cpp">
@@ -548,7 +556,8 @@
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\ScriptPath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\editor\PathEdit.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\editor\JointEdit.cpp" />
-    <ClCompile Include="..\plugins\rm_engine\physics\editor\OneWayLines.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\runtime\OneWayLines.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\runtime\ShapeLines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\editor\ChainLayout.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)paths\</ObjectFileName>

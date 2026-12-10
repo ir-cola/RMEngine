@@ -294,6 +294,23 @@ bool SetPlayerPad(PlayerPads& padOf, int player, int pad) {
     return true;
 }
 
+namespace {
+bool IsMouseButton(size_t vk) { return vk == 0x01 || vk == 0x02 || vk == 0x04 || vk == 0x05 || vk == 0x06; }
+}  // namespace
+
+void ReleaseKeyboard(InputFrame& f) {
+    for (size_t vk = 0; vk < f.keys.size(); ++vk) {
+        if (!IsMouseButton(vk)) f.keys[vk] = 0;
+    }
+}
+
+bool AnyKeyboardKeyDown(const InputFrame& f) {
+    for (size_t vk = 0; vk < f.keys.size(); ++vk) {
+        if (!IsMouseButton(vk) && f.keys[vk]) return true;
+    }
+    return false;
+}
+
 void ArrangePlayers(InputFrame& f, const PlayerPads& padOf) {
     if (padOf == kPadsInOrder) return;
     const auto pads = f.pads;

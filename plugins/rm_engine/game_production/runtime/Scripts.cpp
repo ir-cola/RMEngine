@@ -465,7 +465,7 @@ constexpr RmMouseApi2 kMouse2{kMouse, &ApiSetCursorVisible, &ApiSetCursorLocked,
 
 // 時間。
 float ApiTimeScale(void* ctx) { return W(ctx).timeScale; }
-void ApiSetTimeScale(void* ctx, float scale) { W(ctx).timeScale = std::isfinite(scale) ? std::clamp(scale, 0.0f, 100.0f) : 1.0f; }
+void ApiSetTimeScale(void* ctx, float scale) { W(ctx).timeScale = ClampTimeScale(scale); }
 float ApiUnscaledDeltaTime(void* ctx) { return W(ctx).unscaledDt; }
 double ApiUnscaledTime(void* ctx) { return W(ctx).unscaledTime; }
 uint64_t ApiFrameCount(void* ctx) { return W(ctx).frame; }
@@ -1012,6 +1012,7 @@ void ScriptWorld::ArrangeInput() {
     for (InputFrame* f : {&inputNow, &inputBefore}) {
         ArrangePlayers(*f, playerPad);
         f->confirm = confirm;
+        if (keyboardTaken) ReleaseKeyboard(*f);  // (デバッグコンソールが打っている間: ゲームにはキーが届かない)
     }
 }
 
@@ -1141,6 +1142,31 @@ void ScriptWorld::StopCoroutinesOf(const void* owner) {
     }
     if (!inCoroutinePass) std::erase_if(coroutines, [](const CoroutineSlot& c) { return c.dead && !c.running; });
 }
+
+void ScriptWorld::ScriptEnded(const void* script) {
+    if (!script) return;
+    StopCoroutinesOf(script);
+    const std::vector<ScriptEndWatch> watches = scriptEndWatches;  // (知らせた先が見張りを外してもよい)
+    for (const ScriptEndWatch& w : watches) w.ended(w.who, script);
+}
+
+void ScriptWorld::AllScriptsEnded() {
+    ClearCoroutines();
+    const std::vector<ScriptEndWatch> watches = scriptEndWatches;
+    for (const ScriptEndWatch& w : watches) w.ended(w.who, nullptr);
+}
+
+void ScriptWorld::WatchScriptEnd(void* who, void (*ended)(void* who, const void* script)) {
+    if (!who || !ended) return;
+    UnwatchScriptEnd(who);
+    scriptEndWatches.push_back({who, ended});
+}
+
+void ScriptWorld::UnwatchScriptEnd(void* who) {
+    std::erase_if(scriptEndWatches, [&](const ScriptEndWatch& w) { return w.who == who; });
+}
+
+float ClampTimeScale(float scale) { return std::isfinite(scale) ? std::clamp(scale, 0.0f, 100.0f) : 1.0f; }
 
 void ScriptWorld::ClearCoroutines() {
     for (CoroutineSlot& c : coroutines) {
@@ -1475,7 +1501,7 @@ bool ScriptRunner::Call(ScriptWorld& world, const Instance& in, int hook, float 
     }
     world.currentScript = script;
     world.currentEntity = entity;
-    if (hook == RM_HOOK_END_PLAY || code != 0) world.StopCoroutinesOf(in.data);  // (コルーチンも一緒に終わる)
+    if (hook == RM_HOOK_END_PLAY || code != 0) world.ScriptEnded(in.data);  // (コルーチンも、スクリプトが持つ物も一緒に終わる)
     if (code == 0) return true;
     crashed_.insert(in.data);
     if (world.log) {
@@ -1502,7 +1528,7 @@ void ScriptRunner::Frame(Scene& scene, ScriptWorld& world, const ScriptModule& m
     }
     // エンティティと一緒に消えた: オブジェクトも消えている (呼ぶものはない)。コルーチンも。
     for (void* p : started_) {
-        if (!present.contains(p)) world.StopCoroutinesOf(p);
+        if (!present.contains(p)) world.ScriptEnded(p);
     }
     std::erase_if(started_, [&](void* p) { return !present.contains(p); });
     std::erase_if(crashed_, [&](void* p) { return !present.contains(p); });
@@ -1696,7 +1722,7 @@ void ScriptRunner::Stop(Scene& scene, ScriptWorld& world, const ScriptModule& mo
         if (started_.contains(in.data) && !crashed_.contains(in.data)) Call(world, in, 2, 0);
     }
     Reset();
-    world.ClearCoroutines();     // (全部: EndPlay 無しで消えたスクリプトのものも)
+    world.AllScriptsEnded();     // (全部: EndPlay 無しで消えたスクリプトのものも)
     world.events.clear();
     world.destroyAsked.clear();  // (シーンごと消える)
     world.removeAsked.clear();

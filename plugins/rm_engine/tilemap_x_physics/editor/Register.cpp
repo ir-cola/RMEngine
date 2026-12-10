@@ -2,7 +2,7 @@
 
 #include "editor/widgets/Theme.h"
 #include "rm_engine/game_production/editor/SceneView.h"
-#include "rm_engine/physics/editor/OneWayLines.h"
+#include "rm_engine/physics/runtime/OneWayLines.h"
 #include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/tilemap_x_physics/runtime/TileColliders.h"

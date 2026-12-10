@@ -79,12 +79,6 @@ Vec3 RotateAround(Vec3 v, Vec3 axis, float degrees) {
     return JointAdd(JointAdd(JointMul(v, c), JointMul(JointCross(axis, v), s)), JointMul(axis, JointDot(axis, v) * (1.f - c)));
 }
 
-Vec3 PerpendicularTo(Vec3 axis) {
-    // 軸と一番向きの違う座標軸との外積。
-    const Vec3 pick = std::fabs(axis.x) < 0.6f ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
-    return JointNormalized(JointCross(axis, pick)).value_or(Vec3{0, 0, 1});
-}
-
 std::vector<Vec3> ArcPoints(Vec3 center, Vec3 axis, Vec3 from, float radius, float fromDeg, float toDeg) {
     std::vector<Vec3> out;
     if (!std::isfinite(fromDeg) || !std::isfinite(toDeg) || !std::isfinite(radius)) return out;

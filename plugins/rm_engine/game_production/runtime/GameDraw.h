@@ -12,6 +12,7 @@
 #include "base/Ref.h"
 #include "core/RuntimeRegistry.h"
 #include "platform/Gfx.h"
+#include "rm_engine/game_production/runtime/DebugDraw.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneLoad.h"
@@ -26,6 +27,8 @@
 #include <string_view>
 
 namespace rm::game_production {
+
+class PlayServices;
 
 // ゲームの 1 フレームを描くための材料。
 struct GameDrawFrame {
@@ -43,6 +46,8 @@ struct GameDrawFrame {
     // プラグインが出すもの (描画担当は、他のプラグインが自分の絵に描くものをこれで頼む)。
     const RuntimeRegistry* registry = nullptr;
     float dt = 0;  // 前に描いたフレームからゲームが進んだ秒数 (一時停止中は 0)
+    // デバッグの線 (ScriptWorld::hostLines: デバッグコンソールの lines・rm::Debug)。描き手が全部の上に描く。null: なし。
+    const DebugDraw* debug = nullptr;
 };
 
 class GameDrawer {
@@ -75,6 +80,8 @@ struct ScreenDrawFrame {
     std::function<std::optional<std::string>(const AssetRef&)> asset;  // GameDrawFrame::asset と同じ
     bool playing = false;  // ゲームが動いている (エディターでは Play) - そうでなければ作っている途中のシーン
     bool paused = false;   // ... そして一時停止中 (エディターの ⏸): 自分で動くもの (動画) は待つ
+    // 動いているゲームのサービス (PlayServices.h: デバッグコンソールは自分のサービスの中身を描く)。null: 動いていない。
+    const PlayServices* services = nullptr;
 };
 
 class ScreenDrawer {

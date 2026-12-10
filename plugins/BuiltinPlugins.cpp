@@ -80,6 +80,8 @@
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
+#include "rm_engine/debug_console/editor/Connector.h"
+#include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/game_dialog/editor/Connector.h"
 #include "rm_engine/game_dialog/runtime/Id.h"
 #include "rm_engine/game_ui/editor/Connector.h"
@@ -145,6 +147,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
         {game_dialog::kPluginId, &game_dialog::RegisterEditor},  // 会話: パネル「会話」・作成 ▸ 会話・追加 ▸ UI ▸ 会話の窓
+        {debug_console::kPluginId, &debug_console::RegisterEditor},  // デバッグコンソール: Play 中の ` で開く・書き出しの「入れる」
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},
         {navigation_x_3d::kPluginId, nullptr},

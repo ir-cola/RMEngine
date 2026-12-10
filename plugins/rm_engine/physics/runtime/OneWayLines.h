@@ -1,6 +1,6 @@
 #pragma once
 // すり抜け (片側からだけ当たる) の形に出す「受け止める側」の矢印 (docs/ONE_WAY.md 4 章)。純粋: 描かず、ファイルも
-// 触らない (テストは tests/TestOneWayLines.cpp)。物理のシーンビューの当たりの線 (Connector.cpp の ShapeLines) と
+// 触らない (テストは tests/TestOneWayLines.cpp)。物理の当たりの線 (ShapeLines.h: シーンビューとデバッグコンソールの lines physics) と
 // タイルの当たりの線 (tilemap_x_physics の TileLines) が使う。受け止める側のワールドの向きは OneWay.h の
 // OneWayUpWorld の 1 か所で作ってから渡す (ここでは向きを作らない)。
 //

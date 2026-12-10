@@ -111,6 +111,14 @@ private:
         sprites_.clear();
         for (const Drawn2D& d : drawn_) sprites_.push_back(d.draw);
         frame.sprites = sprites_;
+        // デバッグの線 (デバッグコンソールの lines・rm::Debug): 2D の物だけ、全部の上に (エディターのゲームビューと同じ太さ)。
+        debug_.clear();
+        if (f.debug) {
+            for (const game_production::DebugLine& l : f.debug->Lines()) {
+                if (l.space == game_production::DebugSpace::Space2D) debug_.push_back({{l.a.x, l.a.y}, {l.b.x, l.b.y}, l.color, 1.5f});
+            }
+        }
+        frame.debug = debug_;
         renderer_.Render(f.dc, frame);
     }
 
@@ -165,6 +173,7 @@ private:
     double clock_ = 0;        // (描き手の時計: 進んだ秒の和)
     std::vector<Drawn2D> drawn_;
     std::vector<space2d::SpriteDraw> sprites_;
+    std::vector<space2d::Line2D> debug_;
     bool told_ = false;
 };
 

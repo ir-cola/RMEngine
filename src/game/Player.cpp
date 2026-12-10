@@ -24,11 +24,17 @@ namespace rm::game {
 
 namespace {
 
-// ゲームの入力欄が使うキー (ほかのキーは集めない: ゲームはキーを GetAsyncKeyState で読む)。
+// ゲームの入力欄が使うキー (ほかのキーは集めない: ゲームはキーを GetAsyncKeyState で読む)。↑ ↓ Tab PageUp PageDown は
+// デバッグコンソール (履歴・名前の補完・ログを流す) が使う (2026-12-10。ゲーム UI の入力欄は使わない)。
 ui::Key EditKey(WPARAM vk) {
     switch (vk) {
         case VK_LEFT: return ui::Key::Left;
         case VK_RIGHT: return ui::Key::Right;
+        case VK_UP: return ui::Key::Up;
+        case VK_DOWN: return ui::Key::Down;
+        case VK_TAB: return ui::Key::Tab;
+        case VK_PRIOR: return ui::Key::PageUp;
+        case VK_NEXT: return ui::Key::PageDown;
         case VK_HOME: return ui::Key::Home;
         case VK_END: return ui::Key::End;
         case VK_BACK: return ui::Key::Backspace;
