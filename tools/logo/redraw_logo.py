@@ -50,130 +50,140 @@ for ax in (0, 1):
     else: crease[:, :-1] |= df
 gp = Image.fromarray((crease * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))
 bm = Image.fromarray(((inside & ~dark & (shade > 0.3) & (np.array(gp) == 0)) * 255).astype(np.uint8))
+sm = Image.fromarray((inside * 255).astype(np.uint8))
+sm = sm.crop(sm.getbbox())
 bm = bm.crop(Image.fromarray((inside * 255).astype(np.uint8)).getbbox())
 k = BIKE_W * S / bm.width
 bm = bm.resize((int(bm.width * k), int(bm.height * k)), Image.LANCZOS).rotate(BIKE_ROT, Image.BICUBIC, expand=True).point(lambda v: 255 if v >= 128 else 0)
 white.paste(255, (int(BIKE_CX * S - bm.width / 2), int(BIKE_CY * S - bm.height / 2)), bm)
+sm = sm.resize((int(sm.width * k), int(sm.height * k)), Image.LANCZOS).rotate(BIKE_ROT, Image.BICUBIC, expand=True).point(lambda v: 255 if v >= 128 else 0)
+sil = Image.new('L', white.size, 0)
+sil.paste(255, (int(BIKE_CX * S - sm.width / 2), int(BIKE_CY * S - sm.height / 2)), sm)
 
-# --- 3. 輪郭をたどる (画素の辺をつないで閉じた輪にする。中が右側) ---
-m = np.pad(np.array(white) > 0, 1)
-edges = {}
-def add(p, q):
-    edges.setdefault(p, []).append(q)
-ys, xs = np.nonzero(m[1:, :] & ~m[:-1, :])          # 上の辺: 左 → 右
-for y, x in zip(ys + 1, xs): add((x, y), (x + 1, y))
-ys, xs = np.nonzero(m[:-1, :] & ~m[1:, :])          # 下の辺: 右 → 左
-for y, x in zip(ys, xs): add((x + 1, y + 1), (x, y + 1))
-ys, xs = np.nonzero(m[:, 1:] & ~m[:, :-1])          # 左の辺: 下 → 上
-for y, x in zip(ys, xs + 1): add((x, y + 1), (x, y))
-ys, xs = np.nonzero(m[:, :-1] & ~m[:, 1:])          # 右の辺: 上 → 下
-for y, x in zip(ys, xs): add((x + 1, y), (x + 1, y + 1))
-loops = []
-while edges:
-    start = next(iter(edges))
-    p, prev, loop = start, None, []
-    while True:
-        outs = edges[p]
-        if len(outs) == 1 or prev is None:
-            q = outs.pop(0)
-        else:                                        # 斜めに接する所: 右へ曲がる方 (つながない)
-            dx, dy = p[0] - prev[0], p[1] - prev[1]
-            outs.sort(key=lambda t: -(dx * (t[1] - p[1]) - dy * (t[0] - p[0])))
-            q = outs.pop(0)
-        if not outs: del edges[p]
-        loop.append(p)
-        prev, p = p, q
-        if p == start: break
-    loops.append(np.array(loop, float) - 1)          # 余白の 1 を戻す
+def trace(white):
+    # --- 3. 輪郭をたどる (画素の辺をつないで閉じた輪にする。中が右側) ---
+    m = np.pad(np.array(white) > 0, 1)
+    edges = {}
+    def add(p, q):
+        edges.setdefault(p, []).append(q)
+    ys, xs = np.nonzero(m[1:, :] & ~m[:-1, :])          # 上の辺: 左 → 右
+    for y, x in zip(ys + 1, xs): add((x, y), (x + 1, y))
+    ys, xs = np.nonzero(m[:-1, :] & ~m[1:, :])          # 下の辺: 右 → 左
+    for y, x in zip(ys, xs): add((x + 1, y + 1), (x, y + 1))
+    ys, xs = np.nonzero(m[:, 1:] & ~m[:, :-1])          # 左の辺: 下 → 上
+    for y, x in zip(ys, xs + 1): add((x, y + 1), (x, y))
+    ys, xs = np.nonzero(m[:, :-1] & ~m[:, 1:])          # 右の辺: 上 → 下
+    for y, x in zip(ys, xs): add((x + 1, y), (x + 1, y + 1))
+    loops = []
+    while edges:
+        start = next(iter(edges))
+        p, prev, loop = start, None, []
+        while True:
+            outs = edges[p]
+            if len(outs) == 1 or prev is None:
+                q = outs.pop(0)
+            else:                                        # 斜めに接する所: 右へ曲がる方 (つながない)
+                dx, dy = p[0] - prev[0], p[1] - prev[1]
+                outs.sort(key=lambda t: -(dx * (t[1] - p[1]) - dy * (t[0] - p[0])))
+                q = outs.pop(0)
+            if not outs: del edges[p]
+            loop.append(p)
+            prev, p = p, q
+            if p == start: break
+        loops.append(np.array(loop, float) - 1)          # 余白の 1 を戻す
 
-def area(P):
-    x, y = P[:, 0], P[:, 1]
-    return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+    def area(P):
+        x, y = P[:, 0], P[:, 1]
+        return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
 
-def smooth_closed(P, sigma):
-    r = int(3 * sigma) + 1
-    w = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); w /= w.sum()
-    n = len(P)
-    reps = r // n + 1
-    Q = np.concatenate([P] * (2 * reps + 1))
-    out = np.stack([np.convolve(Q[:, i], w, 'same') for i in (0, 1)], 1)
-    return out[reps * n:(reps + 1) * n]
+    def smooth_closed(P, sigma):
+        r = int(3 * sigma) + 1
+        w = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); w /= w.sum()
+        n = len(P)
+        reps = r // n + 1
+        Q = np.concatenate([P] * (2 * reps + 1))
+        out = np.stack([np.convolve(Q[:, i], w, 'same') for i in (0, 1)], 1)
+        return out[reps * n:(reps + 1) * n]
 
-def resample(P, step=1.0):
-    Q = np.vstack([P, P[:1]])
-    seg = np.hypot(*np.diff(Q, axis=0).T)
-    s = np.concatenate([[0], np.cumsum(seg)])
-    n = max(8, int(s[-1] / step))
-    t = np.linspace(0, s[-1], n, endpoint=False)
-    return np.stack([np.interp(t, s, Q[:, i]) for i in (0, 1)], 1)
+    def resample(P, step=1.0):
+        Q = np.vstack([P, P[:1]])
+        seg = np.hypot(*np.diff(Q, axis=0).T)
+        s = np.concatenate([[0], np.cumsum(seg)])
+        n = max(8, int(s[-1] / step))
+        t = np.linspace(0, s[-1], n, endpoint=False)
+        return np.stack([np.interp(t, s, Q[:, i]) for i in (0, 1)], 1)
 
-def fit_line(P):
-    c = P.mean(axis=0)
-    u, sv, vt = np.linalg.svd(P - c)
-    return c, vt[0]                                   # 通る点・向き
+    def fit_line(P):
+        c = P.mean(axis=0)
+        u, sv, vt = np.linalg.svd(P - c)
+        return c, vt[0]                                   # 通る点・向き
 
-def smooth_open(P, sigma):
-    r = int(3 * sigma) + 1
-    if len(P) < 5: return P
-    r = min(r, len(P) - 1)
-    head = 2 * P[0] - P[r:0:-1]
-    tail = 2 * P[-1] - P[-2:-r - 2:-1]
-    Q = np.vstack([head, P, tail])
-    w = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); w /= w.sum()
-    out = np.stack([np.convolve(Q[:, i], w, 'same') for i in (0, 1)], 1)[r:r + len(P)]
-    out[0], out[-1] = P[0], P[-1]
-    return out
+    def smooth_open(P, sigma):
+        r = int(3 * sigma) + 1
+        if len(P) < 5: return P
+        r = min(r, len(P) - 1)
+        head = 2 * P[0] - P[r:0:-1]
+        tail = 2 * P[-1] - P[-2:-r - 2:-1]
+        Q = np.vstack([head, P, tail])
+        w = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); w /= w.sum()
+        out = np.stack([np.convolve(Q[:, i], w, 'same') for i in (0, 1)], 1)[r:r + len(P)]
+        out[0], out[-1] = P[0], P[-1]
+        return out
 
-K, CORNER, STRAIGHT = 9, math.radians(27), 3.2        # 角を見る幅・角とみなす曲がり・直線とみなすずれ (2 倍の画素)
-paths, stats = [], [0, 0, 0]
-for L in loops:
-    if area(L) < 200: continue                        # ごみと小さな穴は捨てる
-    P = resample(smooth_closed(L, 1.6))
-    n = len(P)
-    if n < 4 * K:
-        paths.append(smooth_closed(P, 2.0)); continue
-    a1 = P - np.roll(P, K, axis=0); a2 = np.roll(P, -K, axis=0) - P
-    ang = np.abs(np.arctan2(a1[:, 0] * a2[:, 1] - a1[:, 1] * a2[:, 0], (a1 * a2).sum(axis=1)))
-    corners = [i for i in range(n) if ang[i] > CORNER and ang[i] == max(ang[(i + j) % n] for j in range(-K, K + 1))]
-    corners = [c for i, c in enumerate(corners) if i == 0 or c - corners[i - 1] > 2]
-    if len(corners) < 2:
-        paths.append(smooth_closed(P, 5.0)); stats[2] += 1; continue
-    secs = []
-    for i, c0 in enumerate(corners):
-        c1 = corners[(i + 1) % len(corners)]
-        idx = [(c0 + j) % n for j in range(((c1 - c0) % n or n) + 1)]
-        Q = P[idx]
-        mrg = min(7, max(1, len(Q) // 4))
-        core = Q[mrg:len(Q) - mrg] if len(Q) > 2 * mrg + 2 else Q
-        c, dv = fit_line(core)
-        dev = np.abs((core - c) @ np.array([-dv[1], dv[0]])).max()
-        if dev < max(STRAIGHT, 0.006 * len(Q)) or len(Q) < 14:
-            angd = math.degrees(math.atan2(dv[1], dv[0])) % 180
-            if min(angd, 180 - angd) < 2.2: dv = np.array([1.0, 0.0])        # ほぼ水平 → 水平
-            elif abs(angd - 90) < 2.2: dv = np.array([0.0, 1.0])              # ほぼ垂直 → 垂直
-            secs.append(('line', c, dv, Q)); stats[0] += 1
-        else:
-            secs.append(('curve', None, None, smooth_open(Q, 7.0))); stats[1] += 1
-    out = []
-    for i, sec in enumerate(secs):
-        prv = secs[i - 1]
-        corner = sec[3][0]
-        if sec[0] == 'line' and prv[0] == 'line':
-            (c1, d1), (c2, d2) = (prv[1], prv[2]), (sec[1], sec[2])
-            den = d1[0] * d2[1] - d1[1] * d2[0]
-            if abs(den) > 0.15:
-                t = ((c2[0] - c1[0]) * d2[1] - (c2[1] - c1[1]) * d2[0]) / den
-                X = c1 + d1 * t
-                if np.hypot(*(X - corner)) < 14: corner = X
-        elif sec[0] == 'line' or prv[0] == 'line':
-            c, dv = (sec[1], sec[2]) if sec[0] == 'line' else (prv[1], prv[2])
-            corner = c + dv * ((corner - c) @ dv)
-        out.append(corner)
-        if sec[0] == 'curve':
-            Q = sec[3][1:-1]
-            out.extend(Q[::2])
-    paths.append(np.array(out))
-print('輪:', len(paths), ' 直線:', stats[0], ' 曲線:', stats[1], ' 角の無い輪:', stats[2])
+    K, CORNER, STRAIGHT = 9, math.radians(27), 3.2        # 角を見る幅・角とみなす曲がり・直線とみなすずれ (2 倍の画素)
+    paths, stats = [], [0, 0, 0]
+    for L in loops:
+        if area(L) < 200: continue                        # ごみと小さな穴は捨てる
+        P = resample(smooth_closed(L, 1.6))
+        n = len(P)
+        if n < 4 * K:
+            paths.append(smooth_closed(P, 2.0)); continue
+        a1 = P - np.roll(P, K, axis=0); a2 = np.roll(P, -K, axis=0) - P
+        ang = np.abs(np.arctan2(a1[:, 0] * a2[:, 1] - a1[:, 1] * a2[:, 0], (a1 * a2).sum(axis=1)))
+        corners = [i for i in range(n) if ang[i] > CORNER and ang[i] == max(ang[(i + j) % n] for j in range(-K, K + 1))]
+        corners = [c for i, c in enumerate(corners) if i == 0 or c - corners[i - 1] > 2]
+        if len(corners) < 2:
+            paths.append(smooth_closed(P, 5.0)); stats[2] += 1; continue
+        secs = []
+        for i, c0 in enumerate(corners):
+            c1 = corners[(i + 1) % len(corners)]
+            idx = [(c0 + j) % n for j in range(((c1 - c0) % n or n) + 1)]
+            Q = P[idx]
+            mrg = min(7, max(1, len(Q) // 4))
+            core = Q[mrg:len(Q) - mrg] if len(Q) > 2 * mrg + 2 else Q
+            c, dv = fit_line(core)
+            dev = np.abs((core - c) @ np.array([-dv[1], dv[0]])).max()
+            if dev < max(STRAIGHT, 0.006 * len(Q)) or len(Q) < 14:
+                angd = math.degrees(math.atan2(dv[1], dv[0])) % 180
+                if min(angd, 180 - angd) < 2.2: dv = np.array([1.0, 0.0])        # ほぼ水平 → 水平
+                elif abs(angd - 90) < 2.2: dv = np.array([0.0, 1.0])              # ほぼ垂直 → 垂直
+                secs.append(('line', c, dv, Q)); stats[0] += 1
+            else:
+                secs.append(('curve', None, None, smooth_open(Q, 7.0))); stats[1] += 1
+        out = []
+        for i, sec in enumerate(secs):
+            prv = secs[i - 1]
+            corner = sec[3][0]
+            if sec[0] == 'line' and prv[0] == 'line':
+                (c1, d1), (c2, d2) = (prv[1], prv[2]), (sec[1], sec[2])
+                den = d1[0] * d2[1] - d1[1] * d2[0]
+                if abs(den) > 0.15:
+                    t = ((c2[0] - c1[0]) * d2[1] - (c2[1] - c1[1]) * d2[0]) / den
+                    X = c1 + d1 * t
+                    if np.hypot(*(X - corner)) < 14: corner = X
+            elif sec[0] == 'line' or prv[0] == 'line':
+                c, dv = (sec[1], sec[2]) if sec[0] == 'line' else (prv[1], prv[2])
+                corner = c + dv * ((corner - c) @ dv)
+            out.append(corner)
+            if sec[0] == 'curve':
+                Q = sec[3][1:-1]
+                out.extend(Q[::2])
+        paths.append(np.array(out))
+    print('輪:', len(paths), ' 直線:', stats[0], ' 曲線:', stats[1], ' 角の無い輪:', stats[2])
+    return paths
+
+paths = trace(white)
+sil_paths = trace(sil)          # バイクの全体の形 (黒い所の下地と輪郭に使う)
 
 # --- 3.5 描き直す形 (横の長い線・斜めの帯) ---
 def poly(pts): paths.append(np.array(pts, float) * S)
@@ -186,7 +196,8 @@ for right, top in ((184, 410), (887, 410), (2030, 410)):                        
         x -= wdt + 9
 
 # --- 4. SVG ---
-dstr = ' '.join('M' + ' L'.join(f'{x / S:.2f},{y / S:.2f}' for x, y in P) + ' Z' for P in paths)
+def dpath(paths): return ' '.join('M' + ' L'.join(f'{x / S:.2f},{y / S:.2f}' for x, y in P) + ' Z' for P in paths)
+dstr_old = ' '.join('M' + ' L'.join(f'{x / S:.2f},{y / S:.2f}' for x, y in P) + ' Z' for P in paths)
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
 <defs>
 <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{H}">
@@ -195,6 +206,7 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
 <stop offset="{520 / H:.4f}" stop-color="#eef2f8"/><stop offset="{575 / H:.4f}" stop-color="#cfd8e6"/><stop offset="1" stop-color="#b6c2d4"/>
 </linearGradient>
 </defs>
-<path d="{dstr}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
+<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
+<path d="{dpath(paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
 </svg>'''
 open(OUT, 'w').write(svg)
