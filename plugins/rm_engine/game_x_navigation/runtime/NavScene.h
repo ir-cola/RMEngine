@@ -77,9 +77,9 @@ struct SideVolume {
     Vec2 min{0, 0}, max{0, 0};  // 平面の長方形
 };
 std::vector<SideVolume> SideVolumes(const game_production::Scene& scene, const Worlds& worlds);
-// 足場の網を作る材料 (固いもの)。`sources` は 2D の口 source。
-std::vector<std::vector<Vec2>> SideSolids(const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v,
-                                          std::span<const NavSourceInfo* const> sources, const game_production::AssetAccess* assets);
+// 足場の網を作る材料 (固いもの・すり抜け床)。`sources` は 2D の口 source。
+navigation::SideInput SideInputOf(const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v,
+                                  std::span<const NavSourceInfo* const> sources, const game_production::AssetAccess* assets);
 navigation::SideParams SideParamsOf(const SideVolume& v, const NavSettings& settings);
 // 形の指紋 (作り直すか)。
 uint64_t SideFingerprint(const game_production::Scene& scene, const Worlds& worlds, const SideVolume& v, const NavSettings& settings,

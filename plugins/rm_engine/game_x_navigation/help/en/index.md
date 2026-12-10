@@ -56,8 +56,10 @@ rm::NavGridAgent(self).SetDestination(target);
 Add ▸ Navigation ▸ **Side-view navigation** and **Side agent**. Platforms are built on tiles and colliders; agents walk, jump and drop. Tune **Jump height** and **Jump distance**. No baking needed.
 
 ```cpp
-rm::NavSideAgent(self).SetDestination(target);   // NavJump when a jump or drop starts
+rm::NavSideAgent(self).SetDestination(target);   // NavJump when a jump, fall or drop-through starts (number 0 / 1 / 2)
 ```
+
+**One-way platforms**: agents also walk on 2D colliders with **One-way** and tiles with **One-way (from above)**. They jump up through such a floor from right below and drop down through it. A sideways one-way wall stops them only when they come from its receiving side.
 
 ## Terrain that changes in the game
 

@@ -181,24 +181,46 @@ void CollectTileWalls(const game_x_navigation::NavSourceContext& ctx, std::vecto
         const tilemap::GridGeometry grid = game_x_tilemap::GridOf(ctx.scene, id);
         NavShape s;
         s.entity = id;
-        auto add = [&](const std::vector<Vec2>& local) {
+        // `up`: すり抜け床の受け止める側 (グリッドの平面。(0, 0): 固い)。
+        auto add = [&](const std::vector<Vec2>& local, Vec2 up) {
             std::vector<Vec2> poly;
             poly.reserve(local.size());
             for (const Vec2& p : local) poly.push_back(space2d::TransformPoint(world, p));
             s.polygons.push_back(std::move(poly));
+            s.oneWayUps.push_back(up.x == 0 && up.y == 0 ? up : space2d::TransformDirection(world, up));
         };
-        auto box = [&](Vec2 mn, Vec2 mx) { add({mn, {mx.x, mn.y}, mx, {mn.x, mx.y}}); };  // (四角のマス目のまとめた箱)
+        auto box = [&](Vec2 mn, Vec2 mx, Vec2 up) { add({mn, {mx.x, mn.y}, mx, {mn.x, mx.y}}, up); };  // (四角のマス目のまとめた箱)
         for (const tilemap::TileChunk& ch : layer->chunks) {
             const std::vector<tilemap::TileValue> cells = paint::DecodeRunsU32(ch.cells, tilemap::kChunkCells);
-            const tilemap::ChunkCollision col = tilemap::CollideChunk(cells, {ch.x, ch.y}, grid, r.collision);
-            for (const tilemap::CollisionBox& b : col.boxes) box(b.min, b.max);
-            for (const std::vector<Vec2>& p : col.polygons) add(p);
+            // すり抜け床のマスは受け止める側の向きごとに分けて (物理のタイルの当たりと同じ: tilemap::FlipDirection)、
+            // ほかのマスとは別にまとめる。
+            std::vector<Vec2> ups{{0, 0}};
+            std::vector<int> of(cells.size(), 0);
+            for (size_t i = 0; i < cells.size(); ++i) {
+                const tilemap::TileInfo* info = tilemap::IsEmpty(cells[i]) ? nullptr : r.collision.Find(cells[i]);
+                if (!info || !info->oneWay) continue;
+                const Vec2 up = tilemap::FlipDirection({0, 1}, tilemap::FlipsOf(cells[i]));
+                auto at = std::find_if(ups.begin(), ups.end(), [&](Vec2 u) { return u.x == up.x && u.y == up.y; });
+                if (at == ups.end()) at = ups.insert(ups.end(), up);
+                of[i] = static_cast<int>(at - ups.begin());
+            }
+            for (size_t k = 0; k < ups.size(); ++k) {
+                std::vector<tilemap::TileValue> only = cells;
+                if (ups.size() > 1) {
+                    for (size_t i = 0; i < cells.size(); ++i) {
+                        if (of[i] != static_cast<int>(k)) only[i] = 0;
+                    }
+                }
+                const tilemap::ChunkCollision col = tilemap::CollideChunk(only, {ch.x, ch.y}, grid, r.collision);
+                for (const tilemap::CollisionBox& b : col.boxes) box(b.min, b.max, ups[k]);
+                for (const std::vector<Vec2>& p : col.polygons) add(p, ups[k]);
+            }
             // タグ「通れない」(当たりの形が無くても壁): そのマス全部。
             if (r.tagged.empty()) continue;
             for (size_t i = 0; i < cells.size(); ++i) {
                 if (tilemap::IsEmpty(cells[i]) || !r.tagged.count(KeyOf(cells[i]))) continue;
                 const tilemap::Cell c = tilemap::CellOfIndex({ch.x, ch.y}, static_cast<int>(i));
-                add(tilemap::OutlineOf(grid, c));
+                add(tilemap::OutlineOf(grid, c), {0, 0});
             }
         }
         if (!s.polygons.empty()) out.push_back(std::move(s));

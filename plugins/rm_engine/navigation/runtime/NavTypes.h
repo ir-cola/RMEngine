@@ -50,6 +50,9 @@ struct NavAreaVolume {
     std::vector<Vec2> outline;  // (x, z)。凸
     float minY = 0, maxY = 0;
     uint8_t area = kAreaNormal;
+    // 2D の壁だけ: 片側だけの形 (すり抜け床など) の受け止める側 (平面の x, y)。(0, 0): 固い。
+    // 見るのは横から見るナビだけ (上から見る 2D の焼き方には、いつもの壁)。
+    Vec2 oneWayUp{0, 0};
 };
 
 // つなぎの線 (Detour のオフメッシュリンク): a から b へ (両方向なら b から a へも) 跳べる・歩ける線。

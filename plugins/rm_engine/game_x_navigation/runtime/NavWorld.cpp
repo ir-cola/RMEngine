@@ -993,7 +993,7 @@ void NavWorld::ReadSideGrounds(game_production::SystemContext& ctx, const Worlds
         g.print = print;
         g.runtime = v.comp.runtimeBake;
         g.graph = std::make_shared<const navigation::SideGraph>(
-            navigation::SideGraph::Build(SideSolids(ctx.scene, worlds, v, sources, ctx.assets), v.min, v.max, SideParamsOf(v, *settings)));
+            navigation::SideGraph::Build(SideInputOf(ctx.scene, worlds, v, sources, ctx.assets), v.min, v.max, SideParamsOf(v, *settings)));
         log::Info("ナビ: 横から見るナビ「{}」の足場を作りました (点 {})", v.name, g.graph->Nodes());
         next.push_back(std::move(g));
         changed = true;
@@ -1070,7 +1070,7 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                     a.duration = std::max(dx / move, std::sqrt(2.f * std::max(0.f, dy) / kFallGravity));
                 }
                 if (s.move != navigation::SideMove::Walk && ctx.events) {
-                    ctx.events->push_back({id, kNavJumpEvent, s.move == navigation::SideMove::Fall ? 1.0 : 0.0, std::string(), id});
+                    ctx.events->push_back({id, kNavJumpEvent, SideJumpNumber(s.move), std::string(), id});
                 }
             }
             const float step = std::min(left, a.duration - a.time);
@@ -1081,7 +1081,7 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                 a.at = {a.from.x + (s.to.x - a.from.x) * t, a.from.y + (s.to.y - a.from.y) * t};
             } else if (s.move == navigation::SideMove::Jump) {
                 a.at = navigation::SideArc(a.from, s.to, s.apex, t);
-            } else {  // 落ちる: 横は等速、縦は重力 (足りなければ最後に合わせる)
+            } else {  // 落ちる・降りる: 横は等速、縦は重力 (足りなければ最後に合わせる)
                 const float fall = std::min(a.from.y - s.to.y, 0.5f * kFallGravity * a.time * a.time);
                 a.at = {a.from.x + (s.to.x - a.from.x) * t, t >= 1 ? s.to.y : a.from.y - fall};
             }

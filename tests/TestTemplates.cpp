@@ -330,7 +330,7 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 16);
+    CHECK(tree.templates.size() == 17);
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));

@@ -56,8 +56,10 @@ rm::NavGridAgent(self).SetDestination(target);
 追加 ▸ ナビ ▸ **横から見るナビ** と**横の動く者**。タイルとコライダーの上に足場を作り、歩く・跳ぶ・落ちるで進みます。「跳ぶ高さ」「跳ぶ距離」を合わせます。焼く必要はありません。
 
 ```cpp
-rm::NavSideAgent(self).SetDestination(target);   // 跳ぶ / 落ちる始めに NavJump
+rm::NavSideAgent(self).SetDestination(target);   // 跳ぶ / 落ちる / 降りる始めに NavJump (number 0 / 1 / 2)
 ```
+
+**すり抜け床**: コライダー (2D) の「片側からだけ当たる」やタイルの「上からだけ乗れる」の上も歩きます。真下から跳んで床を抜けて乗り、床の上から真下へ降ります。横向きの一方通行の壁は、受け止める側から来たときだけ止まります。
 
 ## ゲームの中で地形が変わるとき
 

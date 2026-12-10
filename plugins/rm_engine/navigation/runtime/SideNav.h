@@ -1,12 +1,16 @@
 #pragma once
 // ナビゲーション - 横から見る 2D (横スクロール) の足場の網。ナビメッシュは使わない。純粋。tests/TestNavigation.cpp。
-// 設計 docs/NAVIGATION.md 17-4。
+// 設計 docs/NAVIGATION.md 17-4・18 章。
 //
-//   1. 固いもの (多角形。凸でなくてよい) を細かいマスに塗る
-//   2. 立てるマス (下が固く、体の幅と高さが空いている) を点にする
+//   1. 固いもの (多角形。凸でなくてよい) を細かいマスに塗る。片側だけの形 (すり抜け床・一方通行の壁) は向きも塗る
+//   2. 立てるマス (下が固いかすり抜け床で、体の幅と高さが空いている) を点にする
 //   3. 点のつながり: 歩く (隣の列。1 段の上り下りも)・落ちる (足場の端から下へ。一方通行)・
-//      跳ぶ (放物線。高さと距離の中で、体がどこにも当たらないとき)
+//      跳ぶ (放物線。高さと距離の中で、体がどこにも当たらないとき。すり抜け床は下から抜けて上に乗れる)・
+//      降りる (すり抜け床の上から、その床を抜けて真下へ)
 //   4. 道は A*。重力は下 (-Y) の向き
+//
+// 片側だけの形の決まり (docs/ONE_WAY.md と同じ考え): 受け止める側 (上・下・左・右の近い方) から入ってくる体だけを止める。
+// もう重なっている形は止めない (深く入った物は抜ける)。立つのは上向きの形の上だけ。
 
 #include "base/Math.h"
 
@@ -23,7 +27,18 @@ struct SideParams {
     float cell = 0.25f;                 // 細かさ
 };
 
-enum class SideMove : uint8_t { Walk, Jump, Fall };
+// 固いもの 1 つ (平面の x, y)。`oneWayUp` が (0, 0) でない: 片側だけ。受け止める側の向き (長さは何でもよい)。
+struct SideSolid {
+    std::vector<Vec2> outline;
+    Vec2 oneWayUp{0, 0};
+};
+
+struct SideInput {
+    std::vector<SideSolid> solids;
+};
+
+// 降りる (Drop) は落ちるの仲間: すり抜け床の上から、真下の足場へ。
+enum class SideMove : uint8_t { Walk, Jump, Fall, Drop };
 
 // 道の 1 歩: 次の点 (足元) へ、`move` で。跳ぶときは `apex` (一番高い所の Y)。
 struct SideStep {
@@ -41,12 +56,18 @@ struct SideLink {
 
 class SideGraph {
 public:
-    // `solids`: 固い多角形 (平面の x, y)。`min` .. `max`: 調べる長方形。
+    // `min` .. `max`: 調べる長方形。
+    static SideGraph Build(const SideInput& input, Vec2 min, Vec2 max, const SideParams& params);
+    // 全部固い多角形だけ。
     static SideGraph Build(const std::vector<std::vector<Vec2>>& solids, Vec2 min, Vec2 max, const SideParams& params);
 
     size_t Nodes() const { return nodes_.size(); }
     Vec2 Node(int i) const { return nodes_[static_cast<size_t>(i)]; }
     const std::vector<SideLink>& Links(int i) const { return links_[static_cast<size_t>(i)]; }
+    // この点はすり抜け床の上か。
+    bool OnOneWay(int i) const { return oneWay_[static_cast<size_t>(i)] != 0; }
+    // 歩いてつながる足場の組の番号 (点ごと)。
+    const std::vector<int>& Groups() const { return groups_; }
     // `at` (足元) に一番近い点。下にある足場を先に。無い: -1。
     int Nearest(Vec2 at) const;
     // `from` から `to` の点へ (始めは含まない)。行けない: 空で `ok` が false。
@@ -54,6 +75,8 @@ public:
 
 private:
     std::vector<Vec2> nodes_;
+    std::vector<char> oneWay_;
+    std::vector<int> groups_;
     std::vector<std::vector<SideLink>> links_;
 };
 

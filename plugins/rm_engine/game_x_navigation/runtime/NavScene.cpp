@@ -416,12 +416,12 @@ NavVolume AsVolume(const SideVolume& v) {
 
 }  // namespace
 
-std::vector<std::vector<Vec2>> SideSolids(const Scene& scene, const Worlds& worlds, const SideVolume& v, std::span<const NavSourceInfo* const> sources,
-                                          const game_production::AssetAccess* assets) {
+navigation::SideInput SideInputOf(const Scene& scene, const Worlds& worlds, const SideVolume& v, std::span<const NavSourceInfo* const> sources,
+                                  const game_production::AssetAccess* assets) {
     navigation::NavInput in;
     CollectInput(scene, worlds, AsVolume(v), sources, assets, {}, in);
-    std::vector<std::vector<Vec2>> out;
-    for (navigation::NavAreaVolume& w : in.walls) out.push_back(std::move(w.outline));
+    navigation::SideInput out;
+    for (navigation::NavAreaVolume& w : in.walls) out.solids.push_back({std::move(w.outline), w.oneWayUp});
     return out;
 }
 
@@ -499,10 +499,12 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
             if (shape.entity == volume.entity) continue;  // (ナビメッシュ自身)
             const uint8_t code = r != rules.end() && r->second.mode ? r->second.code : navigation::kAreaNormal;
             // 2D の壁: ふつうは歩けない柱。ナビの形が「エリアを決める」なら、そのエリアの床に。
-            for (const std::vector<Vec2>& poly : shape.polygons) {
+            for (size_t pi = 0; pi < shape.polygons.size(); ++pi) {
+                const std::vector<Vec2>& poly = shape.polygons[pi];
                 if (poly.size() < 3) continue;
                 navigation::NavAreaVolume v;
                 v.outline = poly;
+                if (pi < shape.oneWayUps.size()) v.oneWayUp = shape.oneWayUps[pi];
                 v.minY = -1.f, v.maxY = 1.f;
                 const bool area = r != rules.end() && r->second.mode == NavGeometryMode::Area;
                 v.area = area ? code : navigation::kAreaNone;

@@ -1329,3 +1329,90 @@ RM_TEST(NavSideWalksUpStepsAndSlopes) {
     wall.FindPath(wall.Nearest({5, 1}), wall.Nearest({15, 1}), &ok);
     CHECK(!ok);
 }
+
+// --- 横から見るナビの残り ①: すり抜け床・一方通行の壁 (docs/NAVIGATION.md 18 章) ------------------------------
+namespace {
+
+SideSolid OneWay(std::vector<Vec2> outline, Vec2 up) { return {std::move(outline), up}; }
+
+}  // namespace
+
+RM_TEST(NavSideStandsOnOneWayJumpsUpThroughAndDropsDown) {
+    // 床 (y 0 .. 1) と、真ん中の上にすり抜け床 (x 8 .. 12、上が y 3)。
+    SideInput in;
+    in.solids = {{Rect2(0, 0, 20, 1), {0, 0}}, OneWay(Rect2(8, 2.75f, 12, 3), {0, 1})};
+    SideParams p;
+    const SideGraph g = SideGraph::Build(in, {0, -2}, {20, 8}, p);
+    const int top = g.Nearest({10, 3}), below = g.Nearest({10, 1});
+    CHECK(Near(g.Node(top).y, 3, 0.01f) && g.OnOneWay(top));
+    CHECK(Near(g.Node(below).y, 1, 0.01f) && !g.OnOneWay(below));
+    bool ok = false;
+    // 真下から跳んで、床を下から抜けて上に乗る (端へ回らない)。
+    std::vector<SideStep> up = g.FindPath(below, top, &ok);
+    CHECK(ok && up.size() == 1 && up[0].move == SideMove::Jump);
+    // 上から真下へ降りる。
+    std::vector<SideStep> down = g.FindPath(top, below, &ok);
+    CHECK(ok && down.size() == 1 && down[0].move == SideMove::Drop);
+    // 同じ形が固いと: 真下からは跳べず (端から回る)、降りるも無い。
+    const SideGraph firm = SideGraph::Build(std::vector<std::vector<Vec2>>{Rect2(0, 0, 20, 1), Rect2(8, 2.75f, 12, 3)}, {0, -2}, {20, 8}, p);
+    up = firm.FindPath(firm.Nearest({10, 1}), firm.Nearest({10, 3}), &ok);
+    CHECK(ok && !up.empty());
+    for (const SideStep& s : up) CHECK(s.move != SideMove::Jump || std::fabs(s.to.x - 10) > 1.5f);
+    down = firm.FindPath(firm.Nearest({10, 3}), firm.Nearest({10, 1}), &ok);
+    CHECK(ok && !Has(down, SideMove::Drop));
+}
+
+RM_TEST(NavSideWalksUnderALowOneWayFloor) {
+    // 低いすり抜け床 (床の上 0.5) の下は、固い天井と違って頭が抜けるので歩ける。
+    SideInput in;
+    in.solids = {{Rect2(0, 0, 20, 1), {0, 0}}, OneWay(Rect2(6, 1.5f, 14, 1.75f), {0, 1})};
+    SideParams p;
+    p.jumpHeight = 0.2f;
+    const SideGraph g = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    bool ok = false;
+    const std::vector<SideStep> path = g.FindPath(g.Nearest({2, 1}), g.Nearest({18, 1}), &ok);
+    CHECK(ok && !Has(path, SideMove::Jump));
+    in.solids[1].oneWayUp = {0, 0};
+    const SideGraph firm = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    firm.FindPath(firm.Nearest({2, 1}), firm.Nearest({18, 1}), &ok);
+    CHECK(!ok);
+}
+
+RM_TEST(NavSideOneWayWallLetsThroughOneSide) {
+    // 高い一方通行の壁 (左から来た物を止める): 右から左へは歩いて抜け、左から右へは行けない。
+    SideInput in;
+    in.solids = {{Rect2(0, 0, 20, 1), {0, 0}}, OneWay(Rect2(10, 1, 10.5f, 6), {-1, 0})};
+    SideParams p;
+    const SideGraph g = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    bool ok = false;
+    const std::vector<SideStep> back = g.FindPath(g.Nearest({15, 1}), g.Nearest({5, 1}), &ok);
+    CHECK(ok && !Has(back, SideMove::Jump));
+    g.FindPath(g.Nearest({5, 1}), g.Nearest({15, 1}), &ok);
+    CHECK(!ok);
+    // 向きを逆にすると逆。
+    in.solids[1].oneWayUp = {1, 0};
+    const SideGraph other = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    other.FindPath(other.Nearest({5, 1}), other.Nearest({15, 1}), &ok);
+    CHECK(ok);
+    other.FindPath(other.Nearest({15, 1}), other.Nearest({5, 1}), &ok);
+    CHECK(!ok);
+}
+
+RM_TEST(NavSideDownFacingOneWayIsACeilingOnlyFromBelow) {
+    // 下向き (下から来た物を止める): 上の足場から落ちて抜けられるが、下から跳んでは抜けられない。立てない。
+    SideInput in;
+    in.solids = {{Rect2(0, 0, 20, 1), {0, 0}}, {Rect2(0, 4, 8, 4.25f), {0, 0}}, OneWay(Rect2(8, 2.5f, 20, 2.75f), {0, -1})};
+    SideParams p;
+    p.jumpHeight = 3.5f, p.jumpDistance = 4;
+    const SideGraph g = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    CHECK(!g.OnOneWay(g.Nearest({14, 2.75f})) && Near(g.Node(g.Nearest({14, 2.75f})).y, 1, 0.01f));
+    bool ok = false;
+    // 高い足場 (左、y 4.25) から右へ: 落ちて下向きの形を抜けて床へ。
+    g.FindPath(g.Nearest({4, 4.25f}), g.Nearest({14, 1}), &ok);
+    CHECK(ok);
+    // 下向きの形が床の上を全部ふさぐと、床から高い足場へは頭が当たって跳べない。
+    in.solids[2].outline = Rect2(0, 2.5f, 20, 2.75f);
+    const SideGraph roof = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    roof.FindPath(roof.Nearest({14, 1}), roof.Nearest({4, 4.25f}), &ok);
+    CHECK(!ok);
+}

@@ -34,7 +34,11 @@
 namespace rm::game_x_navigation {
 
 inline constexpr char kNavArrivedEvent[] = "NavArrived";
-inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (number 1) 始め
+inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (1) / すり抜け床から降りる (2) 始め
+// 横の動く者の一歩 (歩く以外) の NavJump の number。
+constexpr double SideJumpNumber(navigation::SideMove m) {
+    return m == navigation::SideMove::Fall ? 1.0 : m == navigation::SideMove::Drop ? 2.0 : 0.0;
+}
 inline constexpr char kNavLinkEvent[] = "NavLink";  // 「スクリプトにまかせる」つなぎの線の始めに来た (text: 線の名前・entity: 線)
 
 // つなぎの線を渡る 1 回 (跳ぶ: 放物線の高さを足す)。

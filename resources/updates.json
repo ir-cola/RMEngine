@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.134",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: すり抜け床に対応しました。敵がすり抜け床の上を歩き、真下から跳んで床を抜けて乗り、床の上から真下へ降ります (NavJump の number 2)。横向き・下向きの一方通行の形も向きどおりに通ります",
+          "en": "Side-view navigation: one-way platforms are supported. Enemies walk on them, jump up through them from below and drop down through them (NavJump number 2). Sideways and downward one-way shapes are passed in their direction"
+        }
+      ]
+    },
+    {
       "version": "0.0.133",
       "date": "2026-12-10",
       "items": [

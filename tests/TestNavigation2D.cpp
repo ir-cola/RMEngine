@@ -203,6 +203,9 @@ std::string Tileset() {
     tile(1).shape = tilemap::TileShape::Full;
     tile(2).data.push_back({"移動コスト", "8"});
     tile(3).tags.push_back("通れない");
+    tilemap::TileInfo& oneWay = tile(4);  // 4 列 = すり抜け床
+    oneWay.shape = tilemap::TileShape::Full;
+    oneWay.oneWay = true;
     return tilemap::WriteTileset(t);
 }
 
@@ -673,6 +676,81 @@ RM_TEST(NavSideAgentStopsOnGroundNotInTheAir) {
     play.Step(120);
     const float y = play.At(agent).y;
     CHECK(Near(y, 1.5f, 0.05f) || Near(y, 3.5f, 0.05f));
+}
+
+// すり抜け床 (コライダー (2D) の「片側からだけ当たる」とタイルの「上からだけ乗れる」) は、向きを持って横から見るナビへ。
+RM_TEST(NavSideCollectsOneWayCollidersAndTiles) {
+    Play2D play;
+    Scene& sc = play.scene;
+    const int floor = Put(sc, "すり抜け床", {110, 2});
+    physics::Collider2D& c = AddTo<physics::Collider2D>(sc, floor);
+    c.size = {4, 0.5f};
+    c.oneWay = true;
+    const int roof = Put(sc, "下向き", {110, 5});
+    Get<space2d::Transform2D>(sc, roof).rotation = 180;  // (物と一緒に回る: 上 -> 下)
+    physics::Collider2D& r = AddTo<physics::Collider2D>(sc, roof);
+    r.size = {4, 0.5f};
+    r.oneWay = true;
+    // タイル: 上下反転したすり抜け床は下向き。
+    const int grid = Put(sc, "タイルマップ 2", {0, 0});
+    AddTo<game_x_tilemap::TileGrid>(sc, grid);
+    const int layer = sc.Create("床の層", grid, Scene::kEnd);
+    AddTo<space2d::Transform2D>(sc, layer).position = {100, 0};
+    game_x_tilemap::TileLayer& l = AddTo<game_x_tilemap::TileLayer>(sc, layer);
+    l.tileset = AssetRef{kSet};
+    std::vector<uint32_t> cells(tilemap::kChunkCells, 0);
+    cells[0] = tilemap::MakeTile(1, 4, 0);
+    cells[5] = tilemap::MakeTile(1, 4, 0, tilemap::kFlipY);
+    cells[9] = tilemap::MakeTile(1, 1, 0);
+    l.chunks.push_back({0, 0, paint::EncodeRuns(std::span<const uint32_t>(cells))});
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const Worlds worlds = WorldsOf(sc);
+    const std::vector<SideVolume> vols = SideVolumes(sc, worlds);
+    CHECK(vols.size() == 1);
+    if (vols.size() != 1) return;
+    const navigation::SideInput in = SideInputOf(sc, worlds, vols[0], Sources(play.reg), &play.assets);
+    int up = 0, down = 0, firm = 0;
+    for (const navigation::SideSolid& s : in.solids) {
+        if (s.oneWayUp.x == 0 && s.oneWayUp.y == 0) ++firm;
+        else if (Near(s.oneWayUp.y, 1, 0.01f) && Near(s.oneWayUp.x, 0, 0.01f)) ++up;
+        else if (Near(s.oneWayUp.y, -1, 0.01f) && Near(s.oneWayUp.x, 0, 0.01f)) ++down;
+    }
+    CHECK(up == 2 && down == 2 && firm >= 1);
+}
+
+// 横の動く者が、すり抜け床の上から真下へ降りる (NavJump の number 2)。
+RM_TEST(NavSideAgentDropsThroughAOneWayFloor) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size, bool oneWay) {
+        const int id = Put(sc, "床", at);
+        physics::Collider2D& c = AddTo<physics::Collider2D>(sc, id);
+        c.size = size;
+        c.oneWay = oneWay;
+    };
+    box({110, 0.5f}, {20, 1}, false);
+    box({110, 2.75f}, {6, 0.5f}, true);
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {110, 3.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    CHECK(Near(play.At(agent).y, 3.5f, 0.05f));  // (すり抜け床の上に立つ)
+    NavWorldOf(sc).SetSideDestination(agent, {110, 1});
+    play.Step(60 * 3);
+    CHECK(Near(play.At(agent).x, 110, 0.3f) && Near(play.At(agent).y, 1.5f, 0.05f));
+    int drops = 0;
+    for (const auto& e : play.events) drops += e.name == kNavJumpEvent && e.number == 2.0 ? 1 : 0;
+    CHECK(drops == 1 && play.Count(kNavArrivedEvent) == 1);
+    // 上へは下から跳んで抜ける (端へ回らない: 横にほとんど動かない)。
+    NavWorldOf(sc).SetSideDestination(agent, {110, 3});
+    float away = 0;
+    for (int i = 0; i < 60 * 3; ++i) {
+        play.Step(1);
+        away = std::max(away, std::fabs(play.At(agent).x - 110));
+    }
+    CHECK(Near(play.At(agent).y, 3.5f, 0.05f) && away < 0.5f);
 }
 
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。

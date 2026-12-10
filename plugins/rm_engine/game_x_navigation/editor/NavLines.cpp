@@ -306,22 +306,7 @@ void NavSceneLines(editor::SoftwareHost& host, const game_production::Scene& sce
 
 void SideLines(const navigation::SideGraph& g, DebugDraw& out) {
     const int n = static_cast<int>(g.Nodes());
-    // 歩いてつながる組。
-    std::vector<int> group(static_cast<size_t>(n), -1);
-    int groups = 0;
-    for (int i = 0; i < n; ++i) {
-        if (group[static_cast<size_t>(i)] >= 0) continue;
-        std::vector<int> stack{i};
-        group[static_cast<size_t>(i)] = groups;
-        while (!stack.empty()) {
-            const int a = stack.back();
-            stack.pop_back();
-            for (const navigation::SideLink& l : g.Links(a)) {
-                if (l.move == navigation::SideMove::Walk && group[static_cast<size_t>(l.to)] < 0) group[static_cast<size_t>(l.to)] = groups, stack.push_back(l.to);
-            }
-        }
-        ++groups;
-    }
+    const std::vector<int>& group = g.Groups();  // 歩いてつながる組
     const Color walk = theme::SceneNavEdge(), jump = theme::NavLink(), fall = theme::SceneNavDesired();
     auto at = [](Vec2 p) { return ToNav({p.x, p.y + kLift}); };
     struct Best {
@@ -350,7 +335,7 @@ void SideLines(const navigation::SideGraph& g, DebugDraw& out) {
                 out.Add(DebugSpace::Space3D, at(prev), at(p), jump, 0);
                 prev = p;
             }
-        } else {
+        } else {  // 落ちる (端から出て下へ)・降りる (真下へ)
             out.Add(DebugSpace::Space3D, at(a), at({b.x, a.y}), fall, 0);
             out.Add(DebugSpace::Space3D, at({b.x, a.y}), at(b), fall, 0);
         }
