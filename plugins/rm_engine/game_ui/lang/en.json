@@ -447,7 +447,7 @@
   "UI とスクリプトがこの名前で文を引きます (title.start のように、. で分けると探しやすい)": "UI and scripts look up the sentence by this name (split it with dots like title.start to find it easily)",
   "メモ": "Note",
   "訳す人への説明 (ゲームには出ません)": "A note for translators (not shown in the game)",
-  "文字の表": "Text tables",
+  "文字の表": "Text table",
   "行": "Lines",
   "文字の表のファイル": "Text table file",
   "出す文字。改行もそのまま出ます。「文字の表のキー」があるときは、表に文が無いときだけ出ます": "The text to show. Line breaks are shown as they are. With a \"Text table key\", this shows only when the table has no sentence",

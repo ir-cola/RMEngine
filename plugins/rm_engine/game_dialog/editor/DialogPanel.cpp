@@ -83,7 +83,7 @@ public:
         const Rect top{r.x + kPad, r.y + kPad, r.w - 2 * kPad, kBar};
         const std::wstring make = Tr(L"＋ 新しい会話");
         const float makeW = w::ButtonWidth(c, make);
-        if (w::Button(c, "dlg.new", {top.Right() - makeW, top.y, makeW, top.h}, make, w::ButtonKind::Secondary, !host.playing)) CreateDialog();
+        if (w::Button(c, "dlg.new", {top.Right() - makeW, top.y, makeW, top.h}, make, w::ButtonKind::Secondary, !host.playing)) MakeNewDialog();
         const float fileW = std::min(260.f, top.w * 0.4f);
         const std::wstring fileName = ref_.Empty() ? Tr(L"(会話がありません)") : host_->AssetFile(ref_).filename().wstring();
         if (w::ComboBox(c, "dlg.file", {top.x, top.y, fileW, top.h}, fileName, !files_.empty()).clicked) Open(MenuFor::File, top.x, top.Bottom() + 2);
@@ -225,7 +225,7 @@ private:
         });
     }
 
-    void CreateDialog() {
+    void MakeNewDialog() {
         const fs::path dir = host_->GetProject().AssetsDir() / L"Dialogs";
         std::error_code ec;
         fs::create_directories(dir, ec);

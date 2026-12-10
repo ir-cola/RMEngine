@@ -23,3 +23,6 @@ void RegisterRuntime(RuntimeRegistry& registry) {
 }
 
 }  // namespace rm::game_dialog
+
+// 書き出したゲームの生成された main が呼ぶ (ゲーム UI の後: 会話のサービスはその後に動く)。
+RM_RUNTIME_ENTRY(rm_engine, game_dialog, rm::game_dialog::RegisterRuntime)
