@@ -341,13 +341,19 @@ void SideLines(const navigation::SideGraph& g, DebugDraw& out) {
     }
     std::vector<Vec2> line;
     for (const auto& [key, best] : links) {
-        // 跳ぶ・登る: 跳ぶ線の色 / 落ちる・降りる・滑る: 落ちる線の色。
+        // 跳ぶ・登る・乗る: 跳ぶ線の色 / 落ちる・降りる・滑る: 落ちる線の色。
         const navigation::SideMove move = best.link.move;
-        const Color color = move == navigation::SideMove::Jump || move == navigation::SideMove::Climb ? jump : fall;
+        const Color color = move == navigation::SideMove::Jump || move == navigation::SideMove::Climb || move == navigation::SideMove::Ride ? jump : fall;
         Vec2 prev = g.Node(best.a);
         line.clear();
-        navigation::SideStepPoints(prev, {g.Node(best.b), move, best.link.apex, best.link.ladderX}, line);
+        navigation::SideStepPoints(prev, {g.Node(best.b), move, best.link.apex, best.link.ladderX, best.link.platform}, line);
         for (const Vec2& q : line) out.Add(DebugSpace::Space3D, at(prev), at(q), color, 0), prev = q;
+    }
+    // 動く床の上の面の真ん中が通る所 (乗り場を作るのに使った道)。
+    for (const navigation::SidePlatform& pf : g.Platforms()) {
+        const size_t count = pf.track.size(), every = std::max<size_t>(1, count / 200);
+        for (size_t k = every; k < count; k += every) out.Add(DebugSpace::Space3D, at(pf.track[k - every]), at(pf.track[k]), jump, 0);
+        if (pf.closed && count > 1) out.Add(DebugSpace::Space3D, at(pf.track[(count - 1) / every * every]), at(pf.track[0]), jump, 0);
     }
 }
 

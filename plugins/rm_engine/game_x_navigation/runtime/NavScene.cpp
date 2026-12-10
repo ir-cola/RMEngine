@@ -427,6 +427,17 @@ navigation::SideInput SideInputOf(const Scene& scene, const Worlds& worlds, cons
         const NavLadder* l = t.activeInHierarchy ? Find<NavLadder>(*t.entity) : nullptr;
         if (l) out.ladders.push_back(LadderOutline(*l, WorldOf(worlds, t.entity->data.id)));
     }
+    // 動く床: 通る所が範囲に触れる、乗れる床 (18-4)。
+    std::vector<NavPlatform> platforms;
+    for (const NavSourceInfo* s : sources) {
+        if (s->platforms && std::string_view(s->space ? s->space : "3d") == "2d") s->platforms(scene, worlds, platforms);
+    }
+    for (NavPlatform& p : platforms) {
+        const bool inside = std::any_of(p.track.begin(), p.track.end(), [&](Vec2 q) {
+            return q.x >= v.min.x - p.half && q.x <= v.max.x + p.half && q.y >= v.min.y && q.y <= v.max.y;
+        });
+        if (p.ride && inside) out.platforms.push_back({p.entity, std::move(p.track), p.closed, p.half, p.top});
+    }
     return out;
 }
 

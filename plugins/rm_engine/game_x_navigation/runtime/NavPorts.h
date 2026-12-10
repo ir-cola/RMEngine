@@ -7,6 +7,7 @@
 //                                       ナビ × アニメーション: ルートモーションで動く物は、ナビが位置を書かない)
 //   rm_engine.game_x_navigation.body    体の形を持つ物 (ナビ × 物理: キャラクターの半径・高さ・坂・段差)。型と違えば
 //                                       インスペクターに印と「キャラクターに合わせる」(憲法 2: 値を持つのは型だけ)
+//                                       source は動く床も差し出せる (道 × ナビ: 横から見るナビが乗る。18-4)
 //   rm_engine.game_x_navigation.grid    マス目のゲームの「このマスは通れるか・費用は」(タイルマップ × ナビ)。部品
 //                                       「マス目の動く者」とスクリプトの rm::NavGrid が使う
 //
@@ -52,6 +53,16 @@ struct NavShape {
     std::vector<std::vector<Vec2>> ladders;
 };
 
+// 動く床 1 つ (横から見るナビ。docs/NAVIGATION.md 18-4)。上の面は向きを変えずに動く前提。
+struct NavPlatform {
+    int entity = 0;
+    std::vector<Vec2> track;  // 上の面の真ん中が通る所 (ワールドの平面。道に沿って細かく、道の順に)
+    bool closed = false;      // 輪 (最後から最初へもつながる)
+    float half = 0.5f;        // 上の面の半分の幅
+    Vec2 top{0, 0};           // 物の原点 (Transform 2D の位置) から上の面の真ん中まで
+    bool ride = true;         // 横の動く者が乗れる (乗れない床も足場には入れない: 動く物)
+};
+
 // 焼く物を集めるときに渡すもの (作業スレッドで: UI スレッドで写したシーンだけを読む)。
 // `worlds` は 2D の物 (Transform 2D) も持つ: 平面の (x, y) がワールドの (x, 0, y) になる行列 (NavScene.h)。
 struct NavSourceContext {
@@ -81,6 +92,11 @@ struct NavSourceInfo {
     // ctx.held でそれを読む。写しは軽く (変えない区画の shared_ptr を持つだけ。コピーしない)。null の答え: 何も無い。
     // 呼ぶのは焼く人 (エディター: 焼き始める前に UI スレッドで。ゲームの中: 集める前に同じスレッドで)。
     std::shared_ptr<const void> (*hold)(const game_production::Scene& scene, const game_production::AssetAccess* assets) = nullptr;
+    // 省略可: 動く床 (横から見るナビだけが見る。道 × ナビ)。その床は `moves` でも答える (固い物として入れない)。
+    void (*platforms)(const game_production::Scene& scene, const Worlds& worlds, std::vector<NavPlatform>& out) = nullptr;
+    // 省略可: その動く床は今動いているか (止まった・まだ動き出していない: false。待っても来ないので、横の動く者は別の道を探す)。
+    // この口の床でない: true。
+    bool (*platformMoving)(game_production::Scene& scene, int entity) = nullptr;
 };
 
 inline constexpr char kNavMoverPoint[] = "rm_engine.game_x_navigation.mover";

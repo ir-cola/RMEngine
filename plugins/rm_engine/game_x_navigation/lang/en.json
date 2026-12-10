@@ -262,5 +262,8 @@
   "はしごの大きさ": "Ladder size",
   "登れる長方形の幅と高さ。Transform 2D の位置と大きさを掛けます": "Width and height of the climbable rectangle. The Transform 2D position and scale apply",
   "登る速さ": "Climb speed",
-  "はしごを登り降りする速さ (m/秒)": "How fast it climbs up and down ladders (m/s)"
+  "はしごを登り降りする速さ (m/秒)": "How fast it climbs up and down ladders (m/s)",
+  "動く床 (ナビ)": "Moving platform (nav)",
+  "敵が乗れる": "Enemies can ride",
+  "横の動く者がこの動く床に乗って運ばれるか。切ると乗らずに別の道を探します (足場にもなりません)": "Whether side agents ride this moving platform. When off, they look for another way instead (it is not used as ground either)"
 }

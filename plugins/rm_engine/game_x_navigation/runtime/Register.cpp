@@ -36,6 +36,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kSideAgent);
     static const ComponentInfo kLadder{.type = &reflect::TypeOf<NavLadder>, .space = "2d", .folder = "ナビ"};
     registry.Contribute(kComponentPoint, kLadder);
+    static const ComponentInfo kMovingFloor{.type = &reflect::TypeOf<NavMovingFloor>, .space = "2d", .folder = "ナビ"};
+    registry.Contribute(kComponentPoint, kMovingFloor);
     // シーンの設定「ナビ」: エージェントの型とエリアの種類 (「ナビ」タブで変える)。
     static const game_production::SceneSettingInfo kSettings{.type = &reflect::TypeOf<NavSettings>};
     registry.Contribute(game_production::kSceneSettingPoint, kSettings);

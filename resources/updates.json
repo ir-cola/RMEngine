@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.137",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 動く床に対応しました。「道に沿って動く」床で、敵が乗り場で待ち、乗って穴を渡り、エレベーターで上がります (NavRide の 1 / 0)。部品「動く床 (ナビ)」で乗れない床にでき、止まっている床は待たずに別の道を探します",
+          "en": "Side-view navigation: moving platforms are supported. Enemies wait for Path Follower platforms, ride them across pits and up like elevators (NavRide 1 / 0). The Moving platform (nav) component can keep them off a platform, and they look for another way instead of waiting for a stopped one"
+        }
+      ]
+    },
+    {
       "version": "0.0.136",
       "date": "2026-12-10",
       "items": [

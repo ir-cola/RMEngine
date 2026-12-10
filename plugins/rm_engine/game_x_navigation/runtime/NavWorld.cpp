@@ -845,6 +845,7 @@ void NavWorld::SetSideDestination(int entity, Vec2 target) {
     a.target = target;
     a.hasTarget = a.pending = true;
     a.arrived = false;
+    a.avoid.clear();
 }
 
 const NavWorld::SideAgent* NavWorld::FindSideAgent(int entity) const {
@@ -1045,6 +1046,19 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
     std::unordered_set<int> seen;
     const std::string type = reflect::TypeOf<NavSideAgent>().name;
     constexpr float kFallGravity = 20.f;
+    // 動く床は今動いているか (道 × ナビが答える。答える者が無い: 動いている)。
+    std::vector<const NavSourceInfo*> platformSources;
+    if (ctx.registry) {
+        for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) {
+            if (s.item->platformMoving) platformSources.push_back(s.item);
+        }
+    }
+    auto platformMoving = [&](int platform) {
+        for (const NavSourceInfo* s : platformSources) {
+            if (!s->platformMoving(scene, platform)) return false;
+        }
+        return true;
+    };
     game_production::ForEachComponent(scene, type, [&](SceneEntity& e, Component& comp) {
         const int id = e.data.id;
         if (!seen.insert(id).second || !Transform2DOf(e)) return;
@@ -1065,7 +1079,9 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
             }
             a.graph = ground->volume;
             if (a.sliding && ctx.events) ctx.events->push_back({id, kNavSlideEvent, 0.0, std::string(), id});
+            if (a.ridePhase == 1 && ctx.events) ctx.events->push_back({id, kNavRideEvent, 0.0, std::string(), id});
             a.sliding = false;
+            a.ridePhase = 0, a.rideSeen = false;
             a.at = ground->graph->Node(ground->graph->Nearest(feet));
             a.path.clear();
             a.time = a.duration = 0;
@@ -1077,7 +1093,13 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
         if (a.pending && a.hasTarget && !a.stopped && a.duration <= 0) {
             a.pending = false;
             bool ok = false;
-            a.path = g->graph->FindPath(g->graph->Nearest(a.at), g->graph->Nearest(a.target), &ok);
+            // 止まっている動く床と、待っても来なかった床には乗らない。
+            std::vector<int> avoid = a.avoid;
+            for (const navigation::SidePlatform& pf : g->graph->Platforms()) {
+                if (!platformMoving(pf.id)) avoid.push_back(pf.id);
+            }
+            a.rideSeen = false;
+            a.path = g->graph->FindPath(g->graph->Nearest(a.at), g->graph->Nearest(a.target), &ok, avoid);
             if (!ok) {
                 if (!a.warnedTarget) log::Warn("ナビ: 「{}」はそこへ行けません (跳ぶ高さ・距離の中で足場がつながっていません)", e.data.name);
                 a.warnedTarget = true;
@@ -1093,6 +1115,70 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
         const auto going = [&] { return !a.stopped || (a.duration > 0 && a.path.front().move != navigation::SideMove::Walk); };
         for (int guard = 0; guard < 64 && left > 0 && !a.path.empty() && going(); ++guard) {
             const navigation::SideStep& s = a.path.front();
+            if (s.move == navigation::SideMove::Ride) {
+                // 動く床: 乗り場で待つ → 上の面が来たら乗る (床の上を降りる側へ歩く) → 降り場に来たら降りて次の点へ歩く。
+                const navigation::SidePlatform* pf = g->graph->Platform(s.platform);
+                if (!pf || !scene.Find(s.platform)) {  // (床が無くなった: 探し直す)
+                    if (a.ridePhase == 1 && ctx.events) ctx.events->push_back({id, kNavRideEvent, 0.0, std::string(), id});
+                    a.ridePhase = 0, a.duration = 0, a.rideSeen = false;
+                    a.path.clear();
+                    a.pending = a.hasTarget;
+                    break;
+                }
+                const navigation::SideParams& gp = g->graph->Params();
+                const Vec2 origin = FromNav(PositionOf(worlds, s.platform));
+                const Vec2 top{origin.x + pf->top.x, origin.y + pf->top.y};
+                const float level = navigation::SideRideLevel(gp), reach = navigation::SideRideReach(gp, *pf), walk = std::max(speed, 0.1f);
+                // 上の面が `at` の高さに来たか (速い床が 1 刻みで通り過ぎたのも)。
+                auto reached = [&](Vec2 at) {
+                    const float dy = top.y - at.y;
+                    const bool crossed = a.rideSeen && (a.rideLast > 0) != (dy > 0);
+                    a.rideLast = dy, a.rideSeen = true;
+                    return (std::fabs(dy) <= level || crossed) && std::fabs(top.x - at.x) <= reach;
+                };
+                if (a.ridePhase == 0) {
+                    if (!platformMoving(s.platform)) {  // (止まっている床は待たない: 別の道を探す。動き出しても、この行き先の間は乗らない)
+                        a.avoid.push_back(s.platform);
+                        a.rideSeen = false;
+                        a.path.clear();
+                        a.pending = a.hasTarget;
+                        break;
+                    }
+                    if (!reached(a.at)) {
+                        left = 0;  // (待つ)
+                        break;
+                    }
+                    a.ridePhase = 1, a.rideX = a.at.x - top.x, a.rideSeen = false;
+                    a.duration = 1e9f;  // (止めても床の上では止まらない)
+                    if (ctx.events) ctx.events->push_back({id, kNavRideEvent, 1.0, std::string(), id});
+                }
+                if (a.ridePhase == 1) {
+                    const float inner = std::max(0.f, pf->half - std::min(gp.radius, pf->half));
+                    const float want = std::clamp(s.to.x - top.x, -inner, inner), stepX = walk * left;
+                    a.rideX += std::clamp(want - a.rideX, -stepX, stepX);
+                    a.at = {top.x + a.rideX, top.y};
+                    if (!reached(s.to)) {
+                        left = 0;  // (運ばれる)
+                        break;
+                    }
+                    a.ridePhase = 2, a.from = a.at, a.time = 0;
+                    a.duration = std::max(1e-4f, std::hypot(s.to.x - a.at.x, s.to.y - a.at.y) / walk);
+                    if (ctx.events) ctx.events->push_back({id, kNavRideEvent, 0.0, std::string(), id});
+                }
+                const float step = std::min(left, a.duration - a.time);
+                a.time += step;
+                left -= step;
+                const float t = std::clamp(a.time / a.duration, 0.f, 1.f);
+                a.at = {a.from.x + (s.to.x - a.from.x) * t, a.from.y + (s.to.y - a.from.y) * t};
+                if (a.time >= a.duration - 1e-6f) {
+                    a.at = s.to;
+                    a.duration = 0;
+                    a.ridePhase = 0, a.rideSeen = false;
+                    a.path.erase(a.path.begin());
+                    if (a.pending && !a.path.empty()) a.path.clear();
+                }
+                continue;
+            }
             if (a.duration <= 0) {
                 a.from = a.at;
                 a.time = 0;
@@ -1165,6 +1251,7 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
         if (a.hasTarget && !a.stopped && !a.pending && a.path.empty()) {
             a.hasTarget = false;
             a.arrived = true;
+            a.avoid.clear();
             if (ctx.events) ctx.events->push_back({id, kNavArrivedEvent, 0.0, std::string(), id});
         }
     });

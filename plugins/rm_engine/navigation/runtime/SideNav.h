@@ -17,6 +17,7 @@
 #include "base/Math.h"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace rm::navigation {
@@ -36,23 +37,37 @@ struct SideSolid {
     Vec2 oneWayUp{0, 0};
 };
 
+// 動く床 (docs/NAVIGATION.md 18-4)。上の面は向きを変えずに動く前提。
+struct SidePlatform {
+    int id = 0;               // 持ち主の印 (エンティティ。網は中を見ない: 動く者が今の位置を読むのに)
+    std::vector<Vec2> track;  // 上の面の真ん中が通る所 (道に沿って細かく、道の順に)
+    bool closed = false;      // 輪 (最後の点から最初の点へもつながる)
+    float half = 0.5f;        // 上の面の半分の幅
+    Vec2 top{0, 0};           // 持ち主の原点から上の面の真ん中まで (動く者が使う)
+};
+
 struct SideInput {
     std::vector<SideSolid> solids;
     // はしご (平面の多角形。囲む長方形を使う: 真ん中の X を上り下りする)。
     std::vector<std::vector<Vec2>> ladders;
+    // 動く床 (足場の網には固い物として入れない: 乗り場と「乗る」だけ)。
+    std::vector<SidePlatform> platforms;
 };
 
 // 降りる (Drop) は落ちるの仲間: すり抜け床の上から、真下の足場へ。
 // 登る (Climb): 横に歩いてはしごの X へ → 縦に登る / 降りる → 横に歩いて次の点へ。
 // 滑る (Slide): 登れる坂より急な坂を下る (まっすぐ。下りだけ)。
-enum class SideMove : uint8_t { Walk, Jump, Fall, Drop, Climb, Slide };
+// 乗る (Ride): 乗り場で動く床を待ち、乗って運ばれ、降り場で降りて次の点へ歩く。
+enum class SideMove : uint8_t { Walk, Jump, Fall, Drop, Climb, Slide, Ride };
 
-// 道の 1 歩: 次の点 (足元) へ、`move` で。跳ぶときは `apex` (一番高い所の Y)、登るときは `ladderX` (はしごの X)。
+// 道の 1 歩: 次の点 (足元) へ、`move` で。跳ぶときは `apex` (一番高い所の Y)、登るときは `ladderX` (はしごの X)、
+// 乗るときは `platform` (動く床の SidePlatform::id)。
 struct SideStep {
     Vec2 to{0, 0};
     SideMove move = SideMove::Walk;
     float apex = 0;
     float ladderX = 0;
+    int platform = 0;
 };
 
 struct SideLink {
@@ -61,6 +76,7 @@ struct SideLink {
     float cost = 0;
     float apex = 0;
     float ladderX = 0;
+    int platform = 0;
 };
 
 // はしごの範囲を登れる足場の高さ (足元)。下と上の端からこの体の高さの割合まで離れていてよい (はしごが床から少し浮いている・
@@ -83,20 +99,31 @@ public:
     const std::vector<int>& Groups() const { return groups_; }
     // `at` (足元) に一番近い点。下にある足場を先に。無い: -1。
     int Nearest(Vec2 at) const;
-    // `from` から `to` の点へ (始めは含まない)。行けない: 空で `ok` が false。
-    std::vector<SideStep> FindPath(int from, int to, bool* ok = nullptr) const;
+    // `from` から `to` の点へ (始めは含まない)。行けない: 空で `ok` が false。`avoid`: 乗らない動く床 (SidePlatform::id)。
+    std::vector<SideStep> FindPath(int from, int to, bool* ok = nullptr, std::span<const int> avoid = {}) const;
+    // 動く床 (Build に渡したもの)。無い id: null。
+    const SidePlatform* Platform(int id) const;
+    const std::vector<SidePlatform>& Platforms() const { return platforms_; }
+    const SideParams& Params() const { return params_; }
 
 private:
+    SideParams params_;
+    std::vector<SidePlatform> platforms_;
     std::vector<Vec2> nodes_;
     std::vector<char> oneWay_;
     std::vector<int> groups_;
     std::vector<std::vector<SideLink>> links_;
 };
 
+// 動く床の乗り場: 上の面の高さと足元の違いがこれまで (1 段: 床に上がる・下りる) で、
+// 上の面の真ん中から横にこれまで (床の半分の幅 + 体の半径 + 1 マス) なら、乗り降りできる。網と動く者で同じ値を使う。
+float SideRideLevel(const SideParams& p);
+float SideRideReach(const SideParams& p, const SidePlatform& platform);
+
 // 跳ぶ道の上の点 (t: 0 .. 1)。`apex` を通る放物線。
 Vec2 SideArc(Vec2 a, Vec2 b, float apex, float t);
 // 1 歩の形を折れ線で (`from` は入れずに、その後の点を `out` に足す)。線を描く所 (地図・シーンビュー) が使う。
-// 跳ぶ: 弧を `arc` 個に・落ちる: 端から出て下へ・登る: はしごへ、縦に、次の点へ・歩く / 降りる: まっすぐ。
+// 跳ぶ: 弧を `arc` 個に・落ちる: 端から出て下へ・登る: はしごへ、縦に、次の点へ・歩く / 降りる / 滑る / 乗る: まっすぐ。
 void SideStepPoints(Vec2 from, const SideStep& step, std::vector<Vec2>& out, int arc = 10);
 
 }  // namespace rm::navigation

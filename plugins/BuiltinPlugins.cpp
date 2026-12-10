@@ -35,6 +35,7 @@
 #include "rm_engine/path_x_2d/runtime/Id.h"
 #include "rm_engine/path_x_3d/editor/Connector.h"
 #include "rm_engine/path_x_3d/runtime/Id.h"
+#include "rm_engine/path_x_navigation/runtime/Id.h"
 #include "rm_engine/path_x_physics/runtime/Id.h"
 #include "rm_engine/weather/editor/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
@@ -142,6 +143,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {path_x_3d::kPluginId, &path_x_3d::RegisterEditor},    // 道の 3D の Transform (エディター: シーンビューの線と点)
         {path_x_2d::kPluginId, &path_x_2d::RegisterEditor},    // 道の Transform 2D (エディター: シーンビューの線と点)
         {path_x_physics::kPluginId, nullptr},                  // 道で動かす間だけ剛体をキネマティックに (ランタイムだけ)
+        {path_x_navigation::kPluginId, nullptr},               // 道に沿って動く床に、横から見るナビの動く者を乗せる (ランタイムだけ)
         {game_x_audio::kPluginId, &game_x_audio::RegisterEditor},
         {game_ui::kPluginId, &game_ui::RegisterEditor},
         {game_dialog::kPluginId, &game_dialog::RegisterEditor},  // 会話: パネル「会話」・作成 ▸ 会話・追加 ▸ UI ▸ 会話の窓

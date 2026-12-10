@@ -814,3 +814,25 @@ void Enemy::OnEvent(rm::Entity self, const rm::Event& e) {
 - 登れる坂より急な坂: 下りだけ `SideMove::Slide`。足元が両側とも急な点からは跳ばない (跳び継いで急な坂を登らない)。63 度より急な坂は壁と同じ (点ができない)
 - 動く者: 滑る一歩はまっすぐ、坂の sin × 重力 20 で速くなる。最初の滑る一歩の始めに `NavSlide` の number 1、滑る一歩が続かなくなった所 (止めた・行き先が変わったも) で 0
 - テスト: `tests/TestNavigation.cpp` の `NavSideFeetFollowASlope`・`NavSideSlidesDownASteepSlopeButCannotClimbIt`、`tests/TestNavigation2D.cpp` の `NavSideAgentSlidesDownASteepSlope`
+
+### 18-4. ④ 動く床 (版 0.0.137)
+
+- 決めたこと (ユーザー 2026-12-10): **乗れる床は「道に沿って動く」+ コライダー (2D) (トリガーでない) の物全部**。**乗れる / 乗れないを床ごとに決める**
+  (部品「動く床 (ナビ)」の「敵が乗れる」。付けなければ乗れる)。**乗れない床・止まっている床は待たずに別の道を探し、床が後で動き出しても、
+  その行き先の間はその道のまま** (乗れる床なら来るまで待つ)。**回る床も回らない前提で運ぶ** (上の面は道の始めの形のまま見る)
+- つなぎ「道 × ナビ」(`plugins/rm_engine/path_x_navigation`。requires: 道・ゲーム制作 × ナビ・物理 ほか): ナビの口 source に
+  「動く床」を差し出す (形は出さない)。`moves` = 道に沿って動く + コライダー (2D) (足場の網・ナビメッシュに固い物として入れない)、
+  `platforms` = 上の面の真ん中が通る所 (道を 0.25 ずつたどる。点は 4000 まで)・上の面の半分の幅・原点から上の面まで・輪か・乗れるか、
+  `platformMoving` = Play の間その床は動いているか (「道に沿って動く」が動かしている・速さが 0 でない。まだ始めていない刻みは「Play で始める」)。
+  指紋は網に渡す物 (通る所と上の面) を数える (床が動いても作り直さない)。分岐・合流は見ない (「道」の道だけ)
+- 足場の網 (`SideInput::platforms`・`SideMove::Ride`): 床ごとに、通る所の横の点 (上の面と高さの違いが 1 マス + 0.06 まで・
+  上の面の真ん中から横に 床の半分の幅 + 体の半径 + 1 マスまで = `SideRideLevel` / `SideRideReach`) を、歩いてつながる組ごとに 1 つ
+  (床に一番近い) 選んで乗り場にし、別の組の乗り場へ両向きに「乗る」でつなぐ。費用 = 床が運ぶ道のり x 1.2 + 床からの離れ + 2 (待つ分)。
+  `FindPath` の `avoid` で乗らない床を外す
+- 動く者: 乗り場で待つ (止めると待つのもやめる) → 上の面が乗り場の高さに来たら乗る (速い床が 1 刻みで通り過ぎたのも見る) → 床の上を降りる側へ
+  歩き、運ばれる → 降り場に来たら降りて次の点へ歩く。乗るときに `NavRide` の number 1、降りるときに 0。道を探すとき、止まっている床と
+  待っても止まっていた床 (`SideAgent::avoid`。行き先を変える・着くと忘れる) には乗らない。床が消えたら探し直す
+- シーンビュー: 乗る線 (跳ぶ線の色) と、床の上の面の真ん中が通る所
+- 後で: 床に乗っている間に床が止まると、乗ったまま待つ (降りて別の道を探さない)。斜めに動く床・回る床の傾いた面には合わせない
+- テスト: `tests/TestNavigation.cpp` の `NavSideRidesAMovingPlatformAcrossAPit`・`NavSideRidesAnElevatorUpToALedge`、
+  `tests/TestNavigation2D.cpp` の `NavSideCollectsMovingPlatforms`・`NavSideAgentRidesAMovingPlatform`

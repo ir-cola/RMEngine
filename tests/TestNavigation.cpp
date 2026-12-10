@@ -1526,3 +1526,62 @@ RM_TEST(NavSideSlidesDownASteepSlopeButCannotClimbIt) {
     const std::vector<SideStep> up = steep.FindPath(steep.Nearest({14, 1}), steep.Nearest({3, 5}), &ok);
     CHECK(ok && Count(up, SideMove::Walk) == static_cast<int>(up.size()));
 }
+
+// --- ④ 動く床 ---------------------------------------------------------------------------------------------
+namespace {
+
+// 上の面の真ん中が a から b へまっすぐ通る床 (細かさ 0.25)。
+SidePlatform Platform(int id, Vec2 a, Vec2 b, float half) {
+    SidePlatform p;
+    p.id = id, p.half = half;
+    const int n = static_cast<int>(std::ceil(std::hypot(b.x - a.x, b.y - a.y) / 0.25f));
+    for (int k = 0; k <= n; ++k) p.track.push_back({a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n});
+    return p;
+}
+
+}  // namespace
+
+RM_TEST(NavSideRidesAMovingPlatformAcrossAPit) {
+    // 左の床 (x 0 .. 6) と右の床 (x 14 .. 20)、間は跳べない穴。床 (幅 2) が上の面 y 1 で x 7 .. 13 を行き来する。
+    SideInput in;
+    in.solids = {{Rect2(0, 0, 6, 1), {0, 0}}, {Rect2(14, 0, 20, 1), {0, 0}}};
+    SideParams p;
+    bool ok = true;
+    const SideGraph none = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    none.FindPath(none.Nearest({2, 1}), none.Nearest({18, 1}), &ok);
+    CHECK(!ok);
+    in.platforms = {Platform(42, {7, 1}, {13, 1}, 1)};
+    const SideGraph g = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    const std::vector<SideStep> across = g.FindPath(g.Nearest({2, 1}), g.Nearest({18, 1}), &ok);
+    CHECK(ok && Count(across, SideMove::Ride) == 1);
+    for (const SideStep& s : across) {
+        if (s.move == SideMove::Ride) CHECK(s.platform == 42 && s.to.x > 14 && s.to.x < 15.5f && Near(s.to.y, 1, 0.01f));
+    }
+    g.FindPath(g.Nearest({18, 1}), g.Nearest({2, 1}), &ok);
+    CHECK(ok);
+    CHECK(g.Platform(42) && g.Platform(42)->half == 1 && !g.Platform(7));
+    // 乗らない床にすると行けない。
+    const int avoid[] = {42};
+    g.FindPath(g.Nearest({2, 1}), g.Nearest({18, 1}), &ok, avoid);
+    CHECK(!ok);
+    // 通る所が足場から遠い (高さが合わない) 床は乗り場ができない。
+    in.platforms = {Platform(42, {7, 2}, {13, 2}, 1)};
+    const SideGraph high = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    high.FindPath(high.Nearest({2, 1}), high.Nearest({18, 1}), &ok);
+    CHECK(!ok);
+}
+
+RM_TEST(NavSideRidesAnElevatorUpToALedge) {
+    // 床 (上が y 1) と左の高い足場 (x 0 .. 8、上が y 5)。足場の右で床 (幅 1.5) が y 1 .. 5 を上り下りする。
+    SideInput in;
+    in.solids = {{Rect2(0, 0, 20, 1), {0, 0}}, {Rect2(0, 4.75f, 8, 5), {0, 0}}};
+    in.platforms = {Platform(5, {9, 1}, {9, 5}, 0.75f)};
+    SideParams p;
+    p.jumpHeight = 1;
+    const SideGraph g = SideGraph::Build(in, {0, 0}, {20, 8}, p);
+    bool ok = false;
+    const std::vector<SideStep> up = g.FindPath(g.Nearest({16, 1}), g.Nearest({3, 5}), &ok);
+    CHECK(ok && Count(up, SideMove::Ride) == 1);
+    const std::vector<SideStep> down = g.FindPath(g.Nearest({3, 5}), g.Nearest({16, 1}), &ok);
+    CHECK(ok && !down.empty());
+}

@@ -60,6 +60,8 @@
 #include "rm_engine/path_x_2d/runtime/Register.h"
 #include "rm_engine/path_x_3d/runtime/Id.h"
 #include "rm_engine/path_x_3d/runtime/Register.h"
+#include "rm_engine/path_x_navigation/runtime/Id.h"
+#include "rm_engine/path_x_navigation/runtime/Register.h"
 #include "rm_engine/path_x_physics/runtime/Id.h"
 #include "rm_engine/path_x_physics/runtime/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
@@ -123,6 +125,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
         {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
         {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
+        {path_x_navigation::kPluginId, &path_x_navigation::RegisterRuntime},
     };
     return kPlugins;
 }

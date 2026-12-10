@@ -21,6 +21,11 @@
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/navigation/runtime/Query.h"
 #include "rm_engine/navigation_x_physics/runtime/Register.h"
+#include "rm_engine/path_x_2d/runtime/Register.h"
+#include "rm_engine/path_x_navigation/runtime/Register.h"
+#include "rm_engine/paths/runtime/PathComponents.h"
+#include "rm_engine/paths/runtime/PathWorld.h"
+#include "rm_engine/paths/runtime/Register.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 #include "rm_engine/tilemap_x_navigation/runtime/Register.h"
@@ -28,6 +33,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -869,6 +875,126 @@ RM_TEST(NavSideAgentSlidesDownASteepSlope) {
         (e.number == 1.0 ? start : stop) += 1;
     }
     CHECK(start == 1 && stop == 1 && play.Count(kNavArrivedEvent) == 1);
+}
+
+// 動く床 (④): 部品「道に沿って動く」とコライダー (2D) を持つ物は動く物で、上の面が道に沿って通る所を差し出す。
+RM_TEST(NavSideCollectsMovingPlatforms) {
+    Play2D play;
+    Scene& sc = play.scene;
+    const int rail = Put(sc, "道", {100, 0});
+    path::Path& road = AddTo<path::Path>(sc, rail);
+    road.smooth = false;
+    road.points = {path::PathPoint{{7, 0.75f, 0}}, path::PathPoint{{13, 0.75f, 0}}};
+    const int floor = Put(sc, "動く床", {107, 0.75f});
+    AddTo<physics::Collider2D>(sc, floor).size = {2, 0.5f};
+    path::PathFollower& f = AddTo<path::PathFollower>(sc, floor);
+    f.path.id = static_cast<uint64_t>(rail);
+    const int still = Put(sc, "床", {103, 0.5f});
+    AddTo<physics::Collider2D>(sc, still).size = {6, 1};
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    CHECK(path_x_navigation::Moves(*sc.Find(floor)) && !path_x_navigation::Moves(*sc.Find(still)));
+    std::vector<NavPlatform> platforms;
+    path_x_navigation::CollectPlatforms(sc, WorldsOf(sc), platforms);
+    CHECK(platforms.size() == 1);
+    if (platforms.size() != 1) return;
+    const NavPlatform& p = platforms[0];
+    CHECK(p.entity == floor && p.ride && !p.closed && Near(p.half, 1) && Near(p.top.y, 0.25f) && p.track.size() > 20);
+    CHECK(Near(p.track.front().x, 107) && Near(p.track.front().y, 1) && Near(p.track.back().x, 113) && Near(p.track.back().y, 1));
+    // 足場の網には、動く床は固い物ではなく動く床として入る。
+    path_x_navigation::RegisterRuntime(play.reg);
+    const Worlds worlds = WorldsOf(sc);
+    const std::vector<SideVolume> sides = SideVolumes(sc, worlds);
+    CHECK(sides.size() == 1);
+    if (sides.size() != 1) return;
+    SideInput in = SideInputOf(sc, worlds, sides[0], Sources(play.reg), &play.assets);
+    // (固い物は止まっている床だけ。地図のタイルは範囲の外でも入ることがあるので、床の通る所に固い物が無いかで見る)
+    auto onRoute = [](const SideInput& x) {
+        int n = 0;
+        for (const SideSolid& s : x.solids) {
+            for (const Vec2 q : s.outline) n += q.x > 106.5f && q.x < 113.5f && q.y > -1 && q.y < 3 ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(onRoute(in) == 0 && in.platforms.size() == 1 && in.platforms[0].id == floor);
+    // 乗れない床: 固い物にも動く床にもならない。
+    AddTo<NavMovingFloor>(sc, floor).ride = false;
+    platforms.clear();
+    path_x_navigation::CollectPlatforms(sc, WorldsOf(sc), platforms);
+    CHECK(platforms.size() == 1 && !platforms[0].ride);
+    in = SideInputOf(sc, worlds, sides[0], Sources(play.reg), &play.assets);
+    CHECK(onRoute(in) == 0 && in.platforms.empty());
+    // 止まっている床。
+    CHECK(path_x_navigation::PlatformMoving(sc, floor));
+    f.playOnStart = false;
+    CHECK(!path_x_navigation::PlatformMoving(sc, floor));
+}
+
+// 横の動く者が、跳べない穴を動く床に乗って渡る (NavRide 1 → 0)。止まっている床・乗れない床には乗らない。
+RM_TEST(NavSideAgentRidesAMovingPlatform) {
+    auto scene = [](bool ride, bool play, int& agent) {
+        auto p = std::make_unique<Play2D>();
+        Scene& sc = p->scene;
+        path_x_2d::RegisterRuntime(p->reg);
+        path::RegisterRuntime(p->reg);
+        path_x_navigation::RegisterRuntime(p->reg);
+        auto box = [&](Vec2 at, Vec2 size) {
+            const int id = Put(sc, "床", at);
+            AddTo<physics::Collider2D>(sc, id).size = size;
+        };
+        box({103, 0.5f}, {6, 1});  // (x 100 .. 106)
+        box({117, 0.5f}, {6, 1});  // (x 114 .. 120)
+        const int rail = Put(sc, "道", {100, 0});
+        path::Path& road = AddTo<path::Path>(sc, rail);
+        road.smooth = false;
+        road.points = {path::PathPoint{{7, 0.75f, 0}, 0.5f}, path::PathPoint{{13, 0.75f, 0}, 0.5f}};
+        const int floor = Put(sc, "動く床", {107, 0.75f});
+        AddTo<physics::Collider2D>(sc, floor).size = {2, 0.5f};
+        path::PathFollower& f = AddTo<path::PathFollower>(sc, floor);
+        f.path.id = static_cast<uint64_t>(rail);
+        f.speed = 3;
+        f.end = path::PathEnd::PingPong;
+        f.facing = path::PathFacing::Keep;
+        f.playOnStart = play;
+        if (!ride) AddTo<NavMovingFloor>(sc, floor).ride = false;
+        const int vol = Put(sc, "横", {110, 4});
+        AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+        agent = Put(sc, "忍者", {102, 1.5f});
+        AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+        return p;
+    };
+    auto run = [](Play2D& play, int agent, int frames) {
+        bool overPit = false;
+        for (int i = 0; i < frames; ++i) {
+            game_production::SystemContext ctx{play.scene, 1.f / 60};
+            ctx.assets = &play.assets;
+            ctx.events = &play.events;
+            ctx.registry = &play.reg;
+            path::RunPath(ctx);
+            RunNavigation(ctx);
+            if (i == 1) NavWorldOf(play.scene).SetSideDestination(agent, {118, 1});
+            const Vec2 at = play.At(agent);
+            overPit = overPit || (at.x > 107.5f && at.x < 112.5f && Near(at.y, 1.5f, 0.05f));
+        }
+        return overPit;
+    };
+    int agent = 0;
+    auto play = scene(true, true, agent);
+    const bool overPit = run(*play, agent, 60 * 15);
+    CHECK(overPit);
+    CHECK(Near(play->At(agent).x, 118, 0.3f) && Near(play->At(agent).y, 1.5f, 0.05f));
+    int on = 0, off = 0;
+    for (const auto& e : play->events) {
+        if (e.name != kNavRideEvent) continue;
+        (e.number == 1.0 ? on : off) += 1;
+    }
+    CHECK(on == 1 && off == 1 && play->Count(kNavArrivedEvent) == 1);
+    // 止まっている床 (Play で始めない)・乗れない床: 乗らない (ほかに道が無いので、そこへは行けない)。
+    for (const bool ride : {true, false}) {
+        auto stay = scene(ride, !ride, agent);
+        run(*stay, agent, 60 * 4);
+        CHECK(stay->At(agent).x < 106.5f && stay->Count(kNavRideEvent) == 0);
+    }
 }
 
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。

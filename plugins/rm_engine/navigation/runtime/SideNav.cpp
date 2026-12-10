@@ -109,7 +109,7 @@ void SideStepPoints(Vec2 from, const SideStep& s, std::vector<Vec2>& out, int ar
             return;
         case SideMove::Fall: out.push_back({s.to.x, from.y}); break;
         case SideMove::Climb: out.push_back({s.ladderX, from.y}), out.push_back({s.ladderX, s.to.y}); break;
-        default: break;  // (歩く・滑る: まっすぐ)
+        default: break;  // (歩く・滑る・乗る: まっすぐ)
     }
     out.push_back(s.to);
 }
@@ -123,6 +123,8 @@ SideGraph SideGraph::Build(const std::vector<std::vector<Vec2>>& solids, Vec2 mi
 
 SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const SideParams& p) {
     SideGraph g;
+    g.params_ = p;
+    g.platforms_ = input.platforms;
     Grid grid;
     grid.min = min;
     grid.s = std::clamp(p.cell, 0.05f, 2.f);
@@ -397,6 +399,47 @@ SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const Sid
             }
         }
     }
+    // 乗る: 動く床ごとに、上の面が通る所の横の点 (乗り場: 上の面と高さがそろい、体が床の端に届く) を、歩いてつながる組ごとに
+    // 1 つ (床に一番近い) 選び、別の組の乗り場へ両向きに。費用は床が運ぶ道のり + 待つ分。
+    for (const SidePlatform& pf : input.platforms) {
+        const size_t count = pf.track.size();
+        if (count == 0) continue;
+        std::vector<float> along(count, 0.f);  // 道の始めからの道のり
+        for (size_t k = 1; k < count; ++k) along[k] = along[k - 1] + std::hypot(pf.track[k].x - pf.track[k - 1].x, pf.track[k].y - pf.track[k - 1].y);
+        const float loop = pf.closed ? along.back() + std::hypot(pf.track[0].x - pf.track.back().x, pf.track[0].y - pf.track.back().y) : 0.f;
+        const float reachX = SideRideReach(p, pf), level = SideRideLevel(p);
+        struct Station {
+            int node = -1;
+            size_t k = 0;
+            float score = 0;
+        };
+        std::map<int, Station> stations;  // 組 -> 乗り場
+        for (size_t k = 0; k < count; ++k) {
+            const Vec2 q = pf.track[k];
+            const int i0 = static_cast<int>(std::floor((q.x - reachX - min.x) / s)), i1 = static_cast<int>(std::floor((q.x + reachX - min.x) / s));
+            const int jc = static_cast<int>(std::lround((q.y - min.y) / s));
+            for (int j = jc - 1; j <= jc + 1; ++j) {
+                for (int i = i0; i <= i1; ++i) {
+                    const int n = node(i, j);
+                    if (n < 0) continue;
+                    const Vec2 a = g.nodes_[static_cast<size_t>(n)];
+                    const float dx = std::fabs(q.x - a.x), dy = std::fabs(q.y - a.y);
+                    if (dx > reachX || dy > level) continue;
+                    const auto [it, fresh] = stations.try_emplace(group[static_cast<size_t>(n)], Station{n, k, dx + dy * 4.f});
+                    if (!fresh && dx + dy * 4.f < it->second.score) it->second = {n, k, dx + dy * 4.f};
+                }
+            }
+        }
+        for (const auto& [ga, a] : stations) {
+            for (const auto& [gb, b] : stations) {
+                if (ga == gb) continue;
+                float ride = std::fabs(along[b.k] - along[a.k]);
+                if (pf.closed) ride = std::min(ride, loop - ride);
+                const float cost = ride * 1.2f + a.score + b.score + 2.f;  // (+ 待つ分)
+                g.links_[static_cast<size_t>(a.node)].push_back({b.node, SideMove::Ride, cost, 0, 0, pf.id});
+            }
+        }
+    }
     // 跳ぶ: どの点からも、別の組の端かすり抜け床の上へ (組ごとに一番安い 1 本)。体は動く向きで当たりを見る
     // (すり抜け床は下から抜け、上から乗る)。
     auto clear = [&](Vec2 a, Vec2 b, float apex) {
@@ -480,7 +523,17 @@ int SideGraph::Nearest(Vec2 point) const {
     return best;
 }
 
-std::vector<SideStep> SideGraph::FindPath(int from, int to, bool* ok) const {
+float SideRideLevel(const SideParams& p) { return std::clamp(p.cell, 0.05f, 2.f) + 0.06f; }
+float SideRideReach(const SideParams& p, const SidePlatform& platform) { return std::max(platform.half, 0.f) + std::max(p.radius, 0.05f) + std::clamp(p.cell, 0.05f, 2.f); }
+
+const SidePlatform* SideGraph::Platform(int id) const {
+    for (const SidePlatform& p : platforms_) {
+        if (p.id == id) return &p;
+    }
+    return nullptr;
+}
+
+std::vector<SideStep> SideGraph::FindPath(int from, int to, bool* ok, std::span<const int> avoid) const {
     if (ok) *ok = false;
     const int n = static_cast<int>(nodes_.size());
     if (from < 0 || to < 0 || from >= n || to >= n) return {};
@@ -500,6 +553,7 @@ std::vector<SideStep> SideGraph::FindPath(int from, int to, bool* ok) const {
         closed[static_cast<size_t>(a)] = 1;
         if (a == to) break;
         for (const SideLink& l : links_[static_cast<size_t>(a)]) {
+            if (l.move == SideMove::Ride && std::find(avoid.begin(), avoid.end(), l.platform) != avoid.end()) continue;
             const float g = best[static_cast<size_t>(a)] + l.cost;
             if (g >= best[static_cast<size_t>(l.to)] - 1e-5f) continue;
             best[static_cast<size_t>(l.to)] = g;
@@ -513,7 +567,7 @@ std::vector<SideStep> SideGraph::FindPath(int from, int to, bool* ok) const {
     std::vector<SideStep> steps;
     for (int i = to; i != from; i = parent[static_cast<size_t>(i)]) {
         const SideLink& l = by[static_cast<size_t>(i)];
-        steps.push_back({nodes_[static_cast<size_t>(i)], l.move, l.apex, l.ladderX});
+        steps.push_back({nodes_[static_cast<size_t>(i)], l.move, l.apex, l.ladderX, l.platform});
     }
     std::reverse(steps.begin(), steps.end());
     return steps;

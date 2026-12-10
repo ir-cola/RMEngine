@@ -251,6 +251,13 @@ struct NavLadder {
     RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの位置から長方形の中心まで") Vec2 offset{0, 0};
 };
 
+// 横から見るナビの動く床 (docs/NAVIGATION.md 18-4)。部品「道に沿って動く」とコライダー (2D) を持つ物は、これを付けなくても
+// 乗れる動く床 (道 × ナビ)。乗らせたくない床に付けて「敵が乗れる」を切る。
+RM_STRUCT(Label="動く床 (ナビ)")
+struct NavMovingFloor {
+    RM_PROPERTY(Edit, Label="敵が乗れる", Tooltip="横の動く者がこの動く床に乗って運ばれるか。切ると乗らずに別の道を探します (足場にもなりません)") bool ride = true;
+};
+
 RM_ENUM(Label="マス目の向き")
 enum class NavGridDirections {
     RM_ITEM(Label="4 方向") Four,
