@@ -1,0 +1,5 @@
+{
+  "デバッグコンソール": "Debug console",
+  "デバッグコンソールの見本": "Debug console sample",
+  "スクリプトがデバッグコンソールにコマンド「hello」(別名「あいさつ」) を足します。Play 中に ` キー (日本語のキーボードは @) で開き、hello や help と打ちます。書き出しの「デバッグコンソールを入れる」はオン。": "A script adds the command \"hello\" (alias \"あいさつ\") to the debug console. During Play, open it with the ` key (@ on a Japanese keyboard) and type hello or help. \"Include the debug console\" is on in Export."
+}

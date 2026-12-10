@@ -332,11 +332,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 18);  // 2D の簡易操作・会話・3D の世界の UI の見本を足した
+    CHECK(tree.templates.size() == 19);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソールの見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -348,6 +348,9 @@ RM_TEST(Template_ThePlugins) {
     // 会話の見本は会話と、その前提のゲーム UI を持ってくる。
     const auto talk = TemplatePlugins(tree, tree.Find({"game", "2d", "dialog"}));
     CHECK(Has(talk, "game_dialog") && Has(talk, "game_ui") && Has(talk, "space2d") && !Has(talk, "space3d"));
+    // デバッグコンソールの見本はデバッグコンソールを持ってくる (ゲーム UI はいらない)。
+    const auto console = TemplatePlugins(tree, tree.Find({"game", "2d", "console"}));
+    CHECK(Has(console, "debug_console") && Has(console, "space2d") && !Has(console, "space3d"));
     // ナビの見本はナビゲーションと、そのつなぎ (ゲーム制作 × ナビゲーション) を持ってくる。
     const auto nav = TemplatePlugins(tree, tree.Find({"game", "3d", "navigation"}));
     CHECK(Has(nav, "navigation") && Has(nav, "game_x_navigation") && Has(nav, "space3d"));

@@ -12,6 +12,7 @@
 #include "base/Ref.h"
 #include "core/RuntimeRegistry.h"
 #include "platform/Gfx.h"
+#include "rm_engine/game_production/runtime/DebugDraw.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -30,6 +31,8 @@
 #include <string_view>
 
 namespace rm::game_production {
+
+class PlayServices;
 
 // ゲームの 1 フレームを描くための材料。
 struct GameDrawFrame {
@@ -52,6 +55,8 @@ struct GameDrawFrame {
     std::span<const ScreenView> views;
     // 映す絵の GPU の絵 (null: 無い)。描き手が描き込み、ゲーム UI が読む。
     PictureTargets* pictures = nullptr;
+    // デバッグの線 (ScriptWorld::hostLines: デバッグコンソールの lines・rm::Debug)。描き手が全部の上に描く。null: なし。
+    const DebugDraw* debug = nullptr;
 };
 
 class GameDrawer {
@@ -88,6 +93,8 @@ struct ScreenDrawFrame {
     const RuntimeRegistry* registry = nullptr;
     // 映す絵 (RenderPicture.h: 画像の欄で .rmrt を選んだもの) の今の絵。null: 無い。
     PictureTargets* pictures = nullptr;
+    // 動いているゲームのサービス (PlayServices.h: デバッグコンソールは自分のサービスの中身を描く)。null: 動いていない。
+    const PlayServices* services = nullptr;
 };
 
 class ScreenDrawer {

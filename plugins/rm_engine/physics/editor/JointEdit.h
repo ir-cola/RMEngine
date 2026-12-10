@@ -79,8 +79,7 @@ void JointLines(const JointPose& pose, float size, Vec3 view, std::vector<JointL
 
 // 軸 `axis` (長さ 1) のまわりに `v` を `degrees` 回したもの (右手の向き: 2D の Z なら反時計回り)。
 Vec3 RotateAround(Vec3 v, Vec3 axis, float degrees);
-// `axis` に垂直な長さ 1 の向き (どれか 1 つ。決まった選び方)。
-Vec3 PerpendicularTo(Vec3 axis);
+// (`axis` に垂直な長さ 1 の向き PerpendicularTo は runtime/JointMath.h)
 // `center` のまわりの円弧の点: `from` (軸に垂直、長さ 1) を `fromDeg` から `toDeg` まで回した所 (半径 `radius`)。
 // 7.5 度ごと (少なくとも 1 区間・多くても 48 区間)。回す幅は 360 度まで。
 std::vector<Vec3> ArcPoints(Vec3 center, Vec3 axis, Vec3 from, float radius, float fromDeg, float toDeg);

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.136",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "デバッグコンソール (新しいプラグイン): Play 中に ` キー (日本語のキーボードは @。ゲームの設定で変えられる) で開き、コマンドを打てます (時間の倍率・一時停止・シーンの切り替え・グローバル変数・当たりの形の線・FPS)。ログは色分けして出ます。スクリプトは rm::Console::Add で自分のコマンドを足せます。書き出しの「デバッグコンソールを入れる」をオンにすると、書き出したゲームでも開けます",
+          "en": "Debug console (new plugin): during Play, open it with the ` key (@ on a Japanese keyboard; changeable in the game settings) and type commands (time scale, pause, scene switching, global variables, collider lines, FPS). Logs show color-coded. Scripts can add their own commands with rm::Console::Add. Turn on \"Include the debug console\" in Export to open it in exported games too"
+        }
+      ]
+    },
+    {
       "version": "0.0.135",
       "date": "2026-12-10",
       "items": [

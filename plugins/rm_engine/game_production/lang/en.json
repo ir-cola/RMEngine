@@ -589,5 +589,12 @@
   "重ねる順": "Overlay order",
   "重ねる枠どうしで、大きいほど上に描きます (同じなら階層の順)": "Among overlays, larger is drawn on top (ties follow the hierarchy order)",
   "画面を分けているとき、どのプレイヤーの画面の中に重ねるか。その画面が無いときは描きません": "When the screen is split, which player's screen to overlay in. Not drawn when that screen does not exist",
-  "映す絵 (.rmrt。アセットのパネルの右クリック →「作成」→「映す絵」) を選ぶと、そのカメラの絵をその絵に描きます。UI の画像・マテリアルの絵の欄でその絵を選ぶと出ます (監視カメラのモニター・ミニマップ)。画面には出しません (重ねる枠も)": "Choose a render picture (.rmrt; right-click in the Assets panel > Create > Render picture) to draw this camera's view into it. Choose that picture in a UI image or material picture field to show it (security camera monitor, minimap). Not shown on screen (nor as an overlay)"
+  "映す絵 (.rmrt。アセットのパネルの右クリック →「作成」→「映す絵」) を選ぶと、そのカメラの絵をその絵に描きます。UI の画像・マテリアルの絵の欄でその絵を選ぶと出ます (監視カメラのモニター・ミニマップ)。画面には出しません (重ねる枠も)": "Choose a render picture (.rmrt; right-click in the Assets panel > Create > Render picture) to draw this camera's view into it. Choose that picture in a UI image or material picture field to show it (security camera monitor, minimap). Not shown on screen (nor as an overlay)",
+  "` (日本語のキーボードは @)": "` (@ on a Japanese keyboard)",
+  "デバッグコンソール": "Debug console",
+  "開くキー": "Open key",
+  "Play 中と、書き出しで「デバッグコンソールを入れる」にしたゲームで、デバッグコンソールを開く・閉じるキー。開いている間、キーボードはゲームに届きません": "The key that opens and closes the debug console during Play and in games exported with \"Include the debug console\". While it is open, the keyboard does not reach the game",
+  "Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります": "A command and log box you can open during Play (the Debug console plugin). Exported games get it only when \"Include the debug console\" is on in Export",
+  "デバッグコンソールを入れる": "Include the debug console",
+  "書き出したゲームでも、ゲームの設定の「デバッグコンソール」のキーでコマンドとログの欄を開けるようにします (テストを頼む人に渡すとき)。オフならコードごと入らないので、遊ぶ人はコマンドを打てません。配るときは切ります": "Lets the exported game open the command and log box too, with the key in the game settings' Debug console (for builds you hand to testers). When off, the code is left out entirely, so players cannot type commands. Turn it off for release"
 }

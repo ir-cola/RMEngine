@@ -89,6 +89,8 @@ enum class InputControl {
     RM_ITEM(Label="9") D9,
     A = 0x41, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
     F1 = 0x70, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    // 英語のキーボードの 1 の左 (VK_OEM_3)。日本語のキーボードでは @ のキーが同じコード (2026-12-10: デバッグコンソールの既定)。
+    RM_ITEM(Label="` (日本語のキーボードは @)") Backquote = 0xC0,
     RM_ITEM(Label="パッドの下のボタン (Xbox A・PS ×・Switch B)") PadA = 0x100,
     RM_ITEM(Label="パッドの右のボタン (Xbox B・PS ○・Switch A)") PadB,
     RM_ITEM(Label="パッドの左のボタン (Xbox X・PS □・Switch Y)") PadX,
@@ -215,6 +217,14 @@ struct LanguageSettings {
     std::vector<AssetRef> tables;
 };
 
+// デバッグコンソール (プラグイン「デバッグコンソール」rm_engine/debug_console。docs/DEBUG_CONSOLE.md)。プラグインが無いときも
+// 書かれたまま持つ (音量・言語と同じく、ゲーム全体の設定はここに置く)。
+RM_STRUCT(Label="デバッグコンソール")
+struct DebugConsoleSettings {
+    RM_PROPERTY(Edit, Label="開くキー", Tooltip="Play 中と、書き出しで「デバッグコンソールを入れる」にしたゲームで、デバッグコンソールを開く・閉じるキー。開いている間、キーボードはゲームに届きません")
+    InputControl key = InputControl::Backquote;
+};
+
 RM_STRUCT(Label="ゲームの設定")
 struct GameSettings {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="書き出した exe の名前とウィンドウのタイトルに使います") std::string title = "My Game";
@@ -257,6 +267,8 @@ struct GameSettings {
     AssetRef loadingScene;
     // ゲームの中の言語と文字の表 (docs/LANGUAGE_DIALOG.md)。
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
+    RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
+    DebugConsoleSettings debugConsole;
 };
 
 }  // namespace rm::game_production

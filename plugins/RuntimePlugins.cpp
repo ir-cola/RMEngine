@@ -30,6 +30,8 @@
 #include "rm_engine/physics/runtime/Register.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/game_x_audio/runtime/Register.h"
+#include "rm_engine/debug_console/runtime/Id.h"
+#include "rm_engine/debug_console/runtime/Register.h"
 #include "rm_engine/game_dialog/runtime/Id.h"
 #include "rm_engine/game_dialog/runtime/Register.h"
 #include "rm_engine/game_ui/runtime/Id.h"
@@ -126,6 +128,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
         {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
         {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
+        {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;
 }

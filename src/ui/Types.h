@@ -70,7 +70,7 @@ enum class Mouse : int { Left = 0, Right = 1, Middle = 2 };
 // から、書き出したゲームはそのウィンドウが自分で集める: game::Host::TakeTyped)。
 struct TypedText {
     std::wstring chars;           // 打った文字 (WM_CHAR)
-    std::vector<KeyEvent> keys;   // 押したキー (リピートつき: ← → Home End Backspace Delete Enter Esc、Ctrl+A / C / V / X)
+    std::vector<KeyEvent> keys;   // 押したキー (リピートつき: ← → ↑ ↓ Home End PageUp PageDown Tab Backspace Delete Enter Esc、Ctrl+A / C / V / X)
     std::wstring imeResult;       // 確定した IME の文字
     std::wstring imeComposition;  // 変換中の文字 (フレームをまたいで残る)
     int imeCursor = 0;            // 変換中の文字の中のカーソル

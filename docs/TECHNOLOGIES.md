@@ -2072,6 +2072,16 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **描いた絵をテクスチャに (Render Texture)**: B8G8R8A8_UNORM のテクスチャを描き先 (RTV) と読む絵 (SRV) の両方にし、`CreateBitmapFromDxgiSurface` で同じ絵を D2D のビットマップにもする (UI がそのまま描ける)。マテリアルでは sRGB として読みたいので、TYPELESS のテクスチャに UNORM_SRGB の読み口を付けた絵へ `CopyResource` で写す (同じ形・同じ大きさなら写せる)
 - **D2D の別の描き場**: 同じ `ID2D1Device` から `CreateDeviceContext` で 2 つ目のデバイスコンテキストを作り、映す絵のビットマップを `SetTarget` して BeginDraw / EndDraw。画面の描き場が描いている途中 (切り抜きを積んだまま) でも、別の絵に描ける。ビットマップやブラシは同じデバイスなら描き場をまたいで使える
 - **どこ** — `game_production/runtime/ScreenViews.*`・`RenderPicture.*`、`game_x_3d/runtime/GameDraw3D.cpp`・`LivePictures.*`、`game_x_2d/runtime/GameDraw2D.cpp`、`space3d/runtime/Renderer3D.*` (`madeOn`・`MakeLivePicture`)、`tests/TestScreenViews.cpp`
+### デバッグコンソール: 別の DLL の関数を持ち主ごとに預かる・どのスレッドからも来るログを溜める・キーボードを横取りする (2026-12-10。版 0.0.136。docs/DEBUG_CONSOLE.md)
+
+- **DLL の関数とデータを預かる**: スクリプト (DLL) がくれたコマンドは「呼ぶ関数・データのポインター・片付ける関数」の 3 つ。データ (`std::function`) は DLL の `new` で作り、片付けも DLL の `delete` で (`release`)。別の DLL の C ランタイムで解放すると壊れるため。エンジン側は 3 つを `shared_ptr` の小さな箱に入れ、箱が消えるとき (最後の写しが消えたとき) に `release` を呼ぶ。動いている最中にコマンドが自分を外しても、呼ぶ前に写した箱が生きているので、片付けは呼び終わった後になる
+- **持ち主ごとに消す (見張り)**: スクリプトが終わったとき (EndPlay・止まった・エンティティと一緒に消えた) と全部が終わるとき (■・スクリプトの DLL を外す前) に、見張る物の関数を呼ぶ (`ScriptWorld::WatchScriptEnd`)。ゲーム制作はコンソールを知らないまま、DLL を外す前に DLL の物を全部返せる
+- **ガード付きで呼ぶ**: DLL の関数は構造化例外処理 (`__try` / `__except`) の中で呼ぶ。`__try` はデストラクターのある C++ の物と同じ関数に置けない (C2712) ので、ポインターだけを渡す小さな関数に分ける
+- **どのスレッドからも来るログ**: `log::AddSink(..., AnyThread)` は書いたスレッドで呼ばれる。mutex で守った配列に溜め、フレームの初めにまとめて行にする (多すぎる分は古いものから捨てる)。`RemoveSink` は呼ばれなくなってから戻るので、デストラクターで外せばよい
+- **キーボードを横取りする**: コンソールが開いている間、ゲームに渡す入力 (並べ直した後の物) のキーを全部「離した」にする。元の読んだまま (`rawNow`) は残すので、コンソール自身は開くキーを読める。閉じた後も、押していたキーを全部離すまでは渡さない (閉じた Esc がゲームに届かない)
+- **語の分け方**: 空白で区切り、`"…"` の中は 1 つの語。`\"` と `\\` だけをその文字にする (Windows のパスの `\` はそのまま)
+- **Tab で補う**: 名前と別名のうち前が合う物。1 つなら全部、いくつもあれば共通の所まで (UTF-8 の途中では切らない: 続きのバイトは 10xxxxxx)
+- **どこ** — `plugins/rm_engine/debug_console/runtime/Console.*`・`Commands.*`・`ConsoleService.*`・`ScriptConsole.*`・`sdk/RMConsole.h`、ゲーム制作の口 `Scripts.h` (`keyboardTaken`・`hostLines`・`WatchScriptEnd`)・`ScriptGuard.cpp` (`CallScriptCommand`)・`DebugDraw.h` (`PlayLinesInfo`)・`GameExport.h` (`ExportInclude`)
 
 ## 追記の記録
 
@@ -2079,6 +2089,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 |---|---|
 | 2026-12-10 | 3D の世界に置く UI (Direct2D で D3D のテクスチャに描く・アトラス・ミップの作成・仕上げの後に重ねる・深度を 1 点読み戻す) |
 | 2026-12-10 | 画面分けと映す絵 (Hor+ の画角・すき間の無い枠の丸め・D2D の遅れて描く仕組みと画面ごとの描き手・GPU ごとの番号・Render Texture と TYPELESS / UNORM_SRGB の写し・D2D の別の描き場) |
+| 2026-12-10 | デバッグコンソール (DLL の関数とデータを片付ける関数ごと預かる・持ち主のスクリプトが終わったら消す見張り・どのスレッドからも来るログを溜める・キーボードを横取りして離すまで返さない・"…" の語の分け方・Tab で補う) |
 | 2026-12-10 | 速い物が薄い壁を抜けない (回る物を区切って `CollideShape` で調べる・`CastShape` で通り過ぎたトリガーを拾う・Jolt の `collisionSteps` を混むフレームだけ上げる・裏返した三角形で両面・`MoveTo`) |
 | 2026-12-10 | パーティクルのサブエミッター (GPU の知らせのバッファー・InterlockedAdd・raw のバッファー・GPU の上の先頭) と稲妻・ビーム (中点変位法・線と形の交わり・カメラを向く帯・DYNAMIC のバッファー) |
 | 2026-12-10 | ゲームの中の言語と会話 (キー × 言語の表・フォールバック・BCP 47 の記号・GetUserDefaultLocaleName・{0} と {名前}・会話の行を上から実行する小さな実行器・コードポイントで数える文字送り) |

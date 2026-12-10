@@ -164,6 +164,14 @@ private:
             f.pictures->EndDrawing(*into);
             return;
         }
+        // デバッグの線 (デバッグコンソールの lines・rm::Debug): 2D の物だけ、全部の上に (エディターのゲームビューと同じ太さ)。
+        debug_.clear();
+        if (f.debug) {
+            for (const game_production::DebugLine& l : f.debug->Lines()) {
+                if (l.space == game_production::DebugSpace::Space2D) debug_.push_back({{l.a.x, l.a.y}, {l.b.x, l.b.y}, l.color, 1.5f});
+            }
+        }
+        frame.debug = debug_;
         dc->PushAxisAlignedClip(D2D1::RectF(area.x, area.y, area.x + area.w, area.y + area.h), D2D1_ANTIALIAS_MODE_ALIASED);  // (枠の外に出さない)
         renderer_.Render(dc, frame);
         dc->PopAxisAlignedClip();
@@ -221,6 +229,7 @@ private:
     double clock_ = 0;        // (描き手の時計: 進んだ秒の和)
     std::vector<Drawn2D> drawn_;
     std::vector<space2d::SpriteDraw> sprites_;
+    std::vector<space2d::Line2D> debug_;
     bool told_ = false;
 };
 
