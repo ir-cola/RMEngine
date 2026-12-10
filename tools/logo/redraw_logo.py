@@ -25,16 +25,23 @@ d.polygon(Zc([(340,500),(650,486),(650,556),(520,565),(340,567)]), fill=0)      
 d.rectangle([0, 386, W, 405], fill=0)                                                      # 横の長い線 (後で描き直す)
 for box in ([55, 402, 205, 438], [765, 402, 897, 447], [1880, 403, 2050, 466]):            # 斜めの帯 3 組 (後で描き直す)
     d.rectangle(box, fill=0)
-bot = [(118, 674.5), (160, 676.6), (200, 678), (240, 679), (300, 677.5), (360, 675), (400, 672), (440, 667), (470, 662.5)]   # 下の輪の線の左はし (先へ細くなる形に描き直す)
-thick = [0, 2.2, 4, 5.6, 8, 9.8, 11, 11.7, 12]
-d.rectangle([100, 622, 470, 700], fill=0)
-d.polygon(bot + [(x, y - t) for (x, y), t in zip(bot, thick)][::-1], fill=255)
+# 下の輪の線 (P から左下へ) は、測った点を通るなめらかな式の曲線で描き直す (元の線は細かく波打っているため)
+SW_X = np.array([118, 160, 200, 240, 300, 360, 400, 440, 470, 520, 560, 600, 640, 680, 720, 760, 800, 840, 880, 912], float)
+SW_BOT = np.array([674.5, 676.6, 678, 679, 677.5, 675, 672, 667, 662.5, 653, 644, 634, 623, 611, 597, 582, 567, 549, 531, 517], float)   # 下の辺の高さ
+SW_THK = np.array([0, 2.2, 4, 5.6, 8, 9.8, 11, 11.7, 12, 12, 12, 11.5, 11, 10.3, 9.6, 8.8, 8, 7.2, 6.4, 6], float)                       # 太さ
+sw_bot = np.poly1d(np.polyfit(SW_X, SW_BOT, 5))
+sw_thk = np.poly1d(np.polyfit(SW_X, SW_THK, 4))
+sw_x = np.linspace(118, 914, 400)
+sw_lo = [(x, sw_bot(x)) for x in sw_x]
+sw_hi = [(x, sw_bot(x) - max(0.0, sw_thk(x) * min(1.0, (x - 118) / 30))) for x in sw_x]
+d.polygon([(100, 700), (100, 650)] + [(x, y - 14) for x, y in sw_hi[::8] if x < 896] + [(896, 540)] + [(x, y + 8) for x, y in sw_lo[::8] if x < 896][::-1], fill=0)   # 元の線を消す
 d.rectangle([947, 493, 976, 508], fill=0)
 pb = (880, 410, 1010, 570)                                                                 # P を横切る細い暗い線を埋める
 soft.paste(soft.crop(pb).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)), pb[:2])
 soft = soft.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))             # 文字の中の小さな暗い点を埋める
 big = soft.resize((W * S, H * S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.6 * S))
 white = big.point(lambda v: 255 if v >= 128 else 0)
+ImageDraw.Draw(white).polygon([(x * S, y * S) for x, y in sw_lo + sw_hi[::-1]], fill=255)
 
 # --- 2. バイク: 白い塗りに、影の面と面の折れ目だけ黒く抜く (元の試作の車と同じ「一部の輪郭だけ」の調子) ---
 nrm = np.array(Image.open(BIKE + '_normal.png').convert('RGBA')).astype(float)
