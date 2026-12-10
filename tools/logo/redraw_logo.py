@@ -227,6 +227,10 @@ for right, top in ((184, 410), (887, 410), (2030, 410)):                        
 # --- 4. SVG ---
 def dpath(paths): return ' '.join('M' + ' L'.join(f'{x / S:.2f},{y / S:.2f}' for x, y in P) + ' Z' for P in paths)
 dstr_old = ' '.join('M' + ' L'.join(f'{x / S:.2f},{y / S:.2f}' for x, y in P) + ' Z' for P in paths)
+NO_BIKE = 'nobike' in sys.argv[4:]          # 4 つ目に nobike と書くと、バイクを入れないロゴになる
+bike_svg = '' if NO_BIKE else f'''<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
+<path d="{dpath(bike_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
+'''
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
 <defs>
 <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{H}">
@@ -236,7 +240,5 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
 </linearGradient>
 </defs>
 <path d="{dpath(paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
-<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
-<path d="{dpath(bike_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
-</svg>'''
+{bike_svg}</svg>'''
 open(OUT, 'w').write(svg)
