@@ -34,6 +34,12 @@ sw_thk = np.poly1d(np.polyfit(SW_X, SW_THK, 4))
 sw_x = np.linspace(118, 914, 400)
 sw_lo = [(x, sw_bot(x)) for x in sw_x]
 sw_hi = [(x, sw_bot(x) - max(0.0, sw_thk(x) * min(1.0, (x - 118) / 30))) for x in sw_x]
+if 'ptail' in sys.argv[4:]:   # 試し: 線を P の足の下のはしから太く出して、左へ細くしていく (4 つ目より後ろに ptail と書く)
+    ss = lambda t: (lambda u: u * u * (3 - 2 * u))(np.clip(t, 0, 1))
+    pt_bot = lambda x: sw_bot(x) + 14 * ss((x - 600) / 314)                                  # 下の辺を P の足の下 (y 531) へ下ろす
+    pt_thk = lambda x: np.interp(x, [118, 240, 400, 640, 800, 914], [0, 5, 9, 12.5, 17, 23])   # 太さ: P の所が一番太い
+    sw_lo = [(x, pt_bot(x)) for x in sw_x] + [(932, 531)]
+    sw_hi = [(x, pt_bot(x) - pt_thk(x)) for x in sw_x] + [(932, 504)]                        # 最後の点は P の足の中 (つなぎ目を作らない)
 d.polygon([(100, 700), (100, 650)] + [(x, y - 14) for x, y in sw_hi[::8] if x < 896] + [(896, 540)] + [(x, y + 8) for x, y in sw_lo[::8] if x < 896][::-1], fill=0)   # 元の線を消す
 # 上の輪の線の左はし (STEL の右上に刺さる所) も、先へ細くとがらせる
 UL = lambda x: -0.3697 * x + 678.97                                                       # 線の中心の式 (綴りを直したときに測った)
