@@ -30,7 +30,7 @@ function wheel(c,R,w,groove=true){
   // タイヤの溝 (上から見える面の黒い帯)
   if(groove){const gr=new THREE.CylinderGeometry(R+0.6,R+0.6,w*0.16,64,1,true);gr.rotateX(Math.PI/2);const mg=new THREE.Mesh(gr,mat('black',true));mg.position.set(c[0],c[1],0);s.add(mg);}
 }
-grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,60,74);
+grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,60,74,false);
 for(const sz of [-1,1]){
   grp=0;prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
   grp=2;prism(capsule([36,6],RW,24),11,sz*45);                     // 長い後ろの腕
