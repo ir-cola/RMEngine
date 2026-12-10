@@ -254,7 +254,7 @@ NO_BIKE = 'nobike' in sys.argv[4:]          # 4 つ目に nobike と書くと、
 bike_svg = '' if NO_BIKE else f'''<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
 <path d="{dpath(bike_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
 '''
-if 'silhouette' in sys.argv[4:]:           # 4 つ目に silhouette と書くと、バイクは真横から見た簡単な形になる (車体 1 つ + 車輪 2 つ。中の線は無し。文字と同じ塗りと輪郭)
+if 'silhouette' in sys.argv[4:]:           # 4 つ目に silhouette と書くと、バイクは真横から見た簡単な形になる (車体と車輪 2 つを合わせた 1 つのシルエット。中の線は無し。文字と同じ塗りと輪郭)
     # 立体 (bike3d.html) の横から見た形を、大きな特徴だけ残して点で書いたもの (単位は立体と同じ。前が -x・上が +y): 風よけ・羽・タンク・とがる尾・後輪の腕・腹・前の板
     BODY = [(-129, 62), (-60, 96), (-18, 131), (-16, 99), (34, 100), (-10, 64), (41, 71), (53, 54), (140, 52), (174, 62), (261, 79), (165, 36), (125, 14),
             (228, 12), (228, -10), (112, -9), (106, -36), (-18, -30), (-24, -12), (-125, -12)]
@@ -267,9 +267,9 @@ if 'silhouette' in sys.argv[4:]:           # 4 つ目に silhouette と書くと
     def put(x, y):                                           # 立体の点 → ロゴの点 (前輪の接地点を軸に回す。線の太さの半分だけ沈める)
         u, v = (x - FWX) * SK, -(y + WR) * SK + 2.75
         return fx + u * ca - v * sa, top(fx) + u * sa + v * ca
-    st = 'fill="url(#metal)" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"'
-    bike_svg = f'<path d="M' + ' L'.join('%.2f,%.2f' % put(x, y) for x, y in BODY) + f' Z" {st}/>\n'
-    for wx in (FWX, RWX): bike_svg += '<circle cx="%.2f" cy="%.2f" r="%.2f" %s/>\n' % (*put(wx, 0), WR * SK, st)
+    # 車体と車輪を 1 つのシルエットにする: 先に全部の形を黒いふち付きで描き、その上に全部の形を塗りだけで重ねる (形どうしの境の線が塗りで隠れ、外の輪郭だけ残る)
+    shapes = ['<path d="M' + ' L'.join('%.2f,%.2f' % put(x, y) for x, y in BODY) + ' Z" %s/>'] + ['<circle cx="%.2f" cy="%.2f" r="%.2f" %%s/>' % (*put(wx, 0), WR * SK) for wx in (FWX, RWX)]
+    bike_svg = ''.join(sh % st + '\n' for st in ('fill="#06080d" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round"', 'fill="url(#metal)"') for sh in shapes)
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
 <defs>
 <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{H}">
