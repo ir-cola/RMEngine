@@ -1,14 +1,16 @@
 <!doctype html><html><body style="margin:0;background:transparent">
-<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 <script type="module">
-// ロゴ用のバイク (横の形を厚みで押し出した立体) を、法線の色 / 部品の色 で描く。線は後で絵から拾う。
+// ロゴ用のバイクの立体。pass=normal (法線の色) / id (部品の色) / group で描いて、線は後で絵から拾う (redraw_logo.py)。
+// pass=view は、マウスで回して見るための表示 (make_viewer.py が 1 つの HTML にまとめる)。
 import * as THREE from 'three';
 const q=new URLSearchParams(location.search);
-const pass=q.get('pass')||'normal', az=+(q.get('az')||38), el=+(q.get('el')||24), W=3200, H=2400;   // 大きく描く (小さいと、たどるときに円のきつい曲がりが「角」に見えてしまう)
-const r=new THREE.WebGLRenderer({antialias:false,alpha:true,preserveDrawingBuffer:true});r.setSize(W,H);r.setClearColor(0,0);document.body.appendChild(r.domElement);
+const pass=q.get('pass')||'normal', az=+(q.get('az')||38), el=+(q.get('el')||24), VIEW=pass==='view', W=VIEW?innerWidth:3200, H=VIEW?innerHeight:2400;   // 大きく描く (小さいと、たどるときに円のきつい曲がりが「角」に見えてしまう)
+const r=new THREE.WebGLRenderer({antialias:VIEW,alpha:true,preserveDrawingBuffer:true});r.setSize(W,H);r.setClearColor(0,0);if(VIEW){r.setPixelRatio(devicePixelRatio);document.body.style.background='#20242c';document.body.style.overflow='hidden'}document.body.appendChild(r.domElement);
 const s=new THREE.Scene();let n=0,grp=1;
 const idc=()=>{n++;return new THREE.Color().setHSL(0.25+0.5*((n*0.381)%1),0.9,0.35+0.3*((n*0.27)%1))};
 function mat(kind,smooth){
+  if(VIEW)return new THREE.MeshStandardMaterial({color:kind==='black'?0x14171d:0xe9edf5,roughness:0.55,metalness:0.1,flatShading:!smooth,side:THREE.DoubleSide});
   if(pass==='group')return new THREE.MeshBasicMaterial({color:[0xff0000,0x00ff00,0x0000ff][grp],side:THREE.DoubleSide});
   if(pass==='normal')return new THREE.MeshNormalMaterial({flatShading:!smooth,side:THREE.DoubleSide});
   return new THREE.MeshBasicMaterial({color:kind==='black'?0xff0000:kind==='lit'?0x00ff00:kind[0]==='#'?new THREE.Color(kind):idc(),side:THREE.DoubleSide});   // lit: 影になっても白く塗る部品 / '#…': 色を決めた部品 (同じ色どうしは境に線が出ない)
@@ -72,5 +74,19 @@ prism([[58,99],[122,86],[150,97],[74,109]],28,0,'black');                       
 }
 const c=new THREE.PerspectiveCamera(26,W/H,10,5000),d=1150,a=az*Math.PI/180,e=el*Math.PI/180;
 c.position.set(36-Math.sin(a)*Math.cos(e)*d,40+Math.sin(e)*d,Math.cos(a)*Math.cos(e)*d);c.lookAt(36,40,0);
+window.scene=s;
+if(VIEW){ // 回して見る: 左ドラッグ = 回す / 右ドラッグ = ずらす / ホイール = 寄る
+  s.add(new THREE.HemisphereLight(0xffffff,0x4a5060,1.5));const dl=new THREE.DirectionalLight(0xffffff,2.2);dl.position.set(-300,500,400);s.add(dl);
+  const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
+  const oc=new OrbitControls(c,r.domElement);oc.target.set(36,40,0);oc.update();
+  const go=(az,el)=>{const a=az*Math.PI/180,e=el*Math.PI/180;c.position.set(36-Math.sin(a)*Math.cos(e)*d,40+Math.sin(e)*d,Math.cos(a)*Math.cos(e)*d);oc.target.set(36,40,0);oc.update()};
+  go(50,36);
+  const bar=document.createElement('div');bar.style.cssText='position:fixed;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;font:14px sans-serif';
+  for(const [t,az,el] of [['ロゴの向き',50,36],['正面',90,4],['横 (左)',0,4],['横 (右)',180,4],['後ろ',270,4],['上',50,88],['斜め前',60,14]]){
+    const b=document.createElement('button');b.textContent=t;b.style.cssText='padding:6px 10px;border:1px solid #556;border-radius:6px;background:#2c323d;color:#e9edf5;cursor:pointer';b.onclick=()=>go(az,el);bar.appendChild(b)}
+  document.body.appendChild(bar);
+  addEventListener('resize',()=>{r.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()});
+  r.setAnimationLoop(()=>r.render(s,c));
+}
 r.render(s,c);window.done=true;
 </script></body></html>
