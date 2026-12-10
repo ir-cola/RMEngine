@@ -42,6 +42,8 @@
 #include "rm_engine/audio_x_physics/runtime/Register.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Register.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Id.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Register.h"
 #include "rm_engine/tween/runtime/Id.h"
 #include "rm_engine/tween/runtime/Register.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
@@ -109,6 +111,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {tilemap_x_navigation::kPluginId, &tilemap_x_navigation::RegisterRuntime},
         {navigation_x_animation::kPluginId, &navigation_x_animation::RegisterRuntime},
         {easy_controls_x_3d::kPluginId, &easy_controls_x_3d::RegisterRuntime},
+        {easy_controls_x_2d::kPluginId, &easy_controls_x_2d::RegisterRuntime},
         {tween::kPluginId, &tween::RegisterRuntime},
         {tween_x_3d::kPluginId, &tween_x_3d::RegisterRuntime},
         {tween_x_2d::kPluginId, &tween_x_2d::RegisterRuntime},

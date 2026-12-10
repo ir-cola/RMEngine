@@ -38,6 +38,10 @@
 // すり抜け (コライダーの「片側からだけ当たる」・すり抜け床のタイル) を下に降りる。版 4:
 //   if (downPressed && jumpPressed) rm::Physics::DropThrough(self);  // 0.3 秒、すり抜けの形を通り抜ける
 //
+// キャラクターの大きさと縦の速さ。版 5:
+//   rm::Vec2 size = rm::Character::Size(self);         // x = 半径、y = 足から頭までの高さ (キャラクターでない: 0, 0)
+//   rm::Character::SetVerticalSpeed(self, -2.0f);      // 次のステップの縦の速さ (下向きも。壁で滑り落ちる など)
+//
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
 #pragma once
@@ -53,6 +57,7 @@ inline const RmPhysicsApi* Api() { return Part<RmPhysicsApi>(RM_PART_PHYSICS, RM
 inline const RmPhysicsApi2* Api2() { return Part<RmPhysicsApi2>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION2); }
 inline const RmPhysicsApi3* Api3() { return Part<RmPhysicsApi3>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION3); }
 inline const RmPhysicsApi4* Api4() { return Part<RmPhysicsApi4>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION4); }
+inline const RmPhysicsApi5* Api5() { return Part<RmPhysicsApi5>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION5); }
 }  // namespace detail
 
 struct RayHit {
@@ -170,6 +175,18 @@ inline Vec3 Gravity(Entity e) {
     const RmPhysicsApi2* a = Physics::detail::Api2();
     if (a) a->characterGravity(rm::Api()->ctx, e.id, v);
     return {v[0], v[1], v[2]};
+}
+// 体の大きさ: x = 半径、y = 足から頭までの高さ (m)。キャラクターでない (か物理が古い) と 0, 0。
+inline Vec2 Size(Entity e) {
+    float v[2] = {0, 0};
+    const RmPhysicsApi5* a = Physics::detail::Api5();
+    if (a) a->characterSize(rm::Api()->ctx, e.id, v);
+    return {v[0], v[1]};
+}
+// 次のステップの縦の速さを `speed` (m/s。上が +) にする。Launch と違い、下向き (壁で滑り落ちる・急降下) も入れられる。
+inline bool SetVerticalSpeed(Entity e, float speed) {
+    const RmPhysicsApi5* a = Physics::detail::Api5();
+    return a && a->characterSetVerticalSpeed(rm::Api()->ctx, e.id, speed) != 0;
 }
 }  // namespace Character
 

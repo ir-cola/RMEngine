@@ -112,6 +112,7 @@
     <ClCompile Include="TestScriptsAbi7.cpp" />
     <ClCompile Include="TestScriptMath.cpp" />
     <ClCompile Include="TestEasyControls.cpp" />
+    <ClCompile Include="TestEasyControls2D.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
@@ -282,6 +283,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptTransform2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptCamera2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Register.cpp">
       <!-- (Register.cpp が 2 つ: それぞれ別のオブジェクトにする) -->
       <ObjectFileName>$(IntDir)game_x_2d\</ObjectFileName>
@@ -494,6 +496,9 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\OwnScript.cpp" />
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_3d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)easy_controls_x_3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\easy_controls_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)easy_controls_x_2d\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenWorld.cpp" />

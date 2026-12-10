@@ -569,6 +569,7 @@ struct PhysicsWorld::Impl {
         Vec3 walk{0, 0, 0};    // Move: 欲しい水平方向の速さ
         float jump = 0;        // Jump: 次のステップに頼んだ (0: 無し)
         float launch = 0;      // Launch (ばね): 次のステップに地面に関係なく上へ
+        std::optional<float> vertical;  // SetVerticalSpeed: 次のステップの縦の速さ (下向きも)
         bool flat = false;     // 2D (Transform 2D): 平面の中を動く
         Vec3 wrotePosition{0, 0, 0};
         bool seen = false;
@@ -1598,6 +1599,8 @@ struct PhysicsWorld::Impl {
             r.jump = 0;
             if (r.launch > 0) vertical = JPH::Vec3(0, r.launch, 0);
             r.launch = 0;
+            if (r.vertical) vertical = JPH::Vec3(0, *r.vertical, 0);
+            r.vertical.reset();
             // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー)。2D は奥行き (Z) は動かない。
             const JPH::Vec3 carry = ground ? ch.GetGroundVelocity() : JPH::Vec3::sZero();
             const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + carry.GetX(), 0, 0) : JPH::Vec3(r.walk.x + carry.GetX(), 0, r.walk.z + carry.GetZ());
@@ -1992,6 +1995,24 @@ std::optional<Vec3> PhysicsWorld::CharacterGravity(Scene& scene, int entity) {
     const Vec3 g = w.stepped ? w.gravityNow : PhysicsSettings{}.gravity;
     const float s = c->second.values.gravityScale;
     return Vec3{g.x * s, g.y * s, g.z * s};
+}
+
+std::optional<Vec2> PhysicsWorld::CharacterSize(Scene& scene, int entity) {
+    Impl& w = *impl_;
+    w.SyncOne(scene, entity);
+    const auto c = w.chars.find(entity);
+    if (c == w.chars.end()) return std::nullopt;
+    const ShapeDims d = DimsOf(c->second.values);  // (体を作ったときと同じ下限)
+    return Vec2{d.radius, (d.halfHeight + d.radius) * 2};
+}
+
+bool PhysicsWorld::SetVerticalSpeed(Scene& scene, int entity, float speed) {
+    Impl& w = *impl_;
+    w.SyncOne(scene, entity);
+    const auto c = w.chars.find(entity);
+    if (c == w.chars.end() || !std::isfinite(speed)) return false;
+    c->second.vertical = speed;
+    return true;
 }
 
 size_t PhysicsWorld::Bodies() const { return impl_->bodies.size(); }

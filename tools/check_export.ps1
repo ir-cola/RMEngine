@@ -28,6 +28,7 @@ $templates = @(
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
+    @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d')
 )
@@ -77,7 +78,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -167,6 +168,23 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。テンプレートのスクリプト (簡易移動・簡易カメラ) を Scripts.dll なしで走らせ、TPS のカメラが追い、プレイヤーが地面に立ちました'
+    }
+    # 簡易操作 (2D) の見本: 最初のシーン (横から) で、テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を
+    # Scripts.dll なしで走らせ、カメラがプレイヤーを追い、プレイヤーが物理のキャラクター (2D) で地面に立った (game.log)。
+    if ($t[2] -eq 'easy_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '簡易カメラ \(2D\): 「プレイヤー」を追います') { $lacks += '簡易カメラ (2D) が動いていません' }
+        if ($gameLog -notmatch '簡易移動 \(2D 横から\): 「プレイヤー」が地面に立ちました') { $lacks += '簡易移動 (2D 横から) のプレイヤーが地面に立っていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を Scripts.dll なしで走らせ、カメラが追い、プレイヤーが地面に立ちました'
     }
     # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
     # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。

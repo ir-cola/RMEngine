@@ -10,6 +10,8 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Register.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Id.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Register.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -327,11 +329,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 15);
+    CHECK(tree.templates.size() == 16);
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -349,6 +351,9 @@ RM_TEST(Template_ThePlugins) {
     // 簡易操作の見本は簡易操作と物理を持ってくる (つなぎ 簡易操作 × 3D は入れるときに一緒に来る)。
     const auto easy = TemplatePlugins(tree, tree.Find({"game", "3d", "easy_controls"}));
     CHECK(Has(easy, "easy_controls") && Has(easy, "physics") && Has(easy, "space3d") && !Has(easy, "space2d"));
+    // 2D の見本は 2D の空間だけ (3D のプラグインは入らない: docs/NEXT_DESIGN.md 6-d の 1)。
+    const auto easy2d = TemplatePlugins(tree, tree.Find({"game", "2d", "easy_controls"}));
+    CHECK(Has(easy2d, "easy_controls") && Has(easy2d, "physics") && Has(easy2d, "space2d") && !Has(easy2d, "space3d"));
     // 物の Tween の見本は Tween と物理を持ってくる (つなぎ Tween × 3D・Tween × 物理 は入れるときに一緒に来る)。
     const auto tweenSample = TemplatePlugins(tree, tree.Find({"game", "3d", "tween"}));
     CHECK(Has(tweenSample, "tween") && Has(tweenSample, "physics") && Has(tweenSample, "space3d") && !Has(tweenSample, "space2d"));
@@ -368,6 +373,9 @@ RM_TEST(Template_ThePlugins) {
     RuntimeRegistry registry;
     registry.BeginPlugin(easy_controls_x_3d::kPluginId.Id());
     easy_controls_x_3d::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(easy_controls_x_2d::kPluginId.Id());
+    easy_controls_x_2d::RegisterRuntime(registry);
     registry.EndPlugin();
     registry.BeginPlugin(rm::path::kPluginId.Id());  // (テンプレートのスクリプト 道のイベントを出す)
     rm::path::RegisterRuntime(registry);

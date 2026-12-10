@@ -73,6 +73,17 @@ typedef struct RmPhysicsApi4 {
     int (*dropThrough)(void* ctx, uint64_t entity);
 } RmPhysicsApi4;
 
+/* 物理、版 5: 版 4 のすべて (先頭に同じ並びで) と、キャラクターの大きさ・縦の速さ (簡易移動 (2D 横から) の壁ジャンプ・
+ * 壁で滑り落ちる・押す長さでジャンプの高さ。docs/NEXT_DESIGN.md 6-d)。 */
+#define RM_PART_PHYSICS_VERSION5 5u
+typedef struct RmPhysicsApi5 {
+    RmPhysicsApi4 v4;
+    /* キャラクターの体の大きさ: out[0] = 半径、out[1] = 足から頭までの高さ (部品の値に下限を掛けたもの)。0: キャラクターでない。 */
+    int (*characterSize)(void* ctx, uint64_t entity, float out[2]);
+    /* 次のステップの縦の速さを speed (m/s。上が +、下向きも入れられる) にする。地面に関係なく。0: キャラクターでない。 */
+    int (*characterSetVerticalSpeed)(void* ctx, uint64_t entity, float speed);
+} RmPhysicsApi5;
+
 #ifdef __cplusplus
 }
 #endif
