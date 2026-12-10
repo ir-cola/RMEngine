@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.134",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム UI: 3D の世界に置く UI (HP バー・名札) を足しました。追加 ▸ UI ▸ 3D の世界の UI で作り、キャラクターの子にすると一緒に動きます。向き (カメラを向く・立ったまま・固定)・大きさ (画面の上で同じ・距離で小さく・下限と上限)・隠れ方 (手前・物の後ろ・薄く) が選べ、ボタンはマウスで押せます",
+          "en": "Game UI: added UI placed in the 3D world (HP bars, name tags). Create it with Add ▸ UI ▸ 3D world UI; make it a child of a character and it follows. You can choose its facing (face the camera, upright, fixed), size (same on screen, smaller with distance, with min and max) and occlusion (in front, behind objects, faded), and its buttons can be clicked with the mouse"
+        }
+      ]
+    },
+    {
       "version": "0.0.133",
       "date": "2026-12-10",
       "items": [

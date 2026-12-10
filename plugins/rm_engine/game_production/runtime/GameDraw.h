@@ -75,6 +75,8 @@ struct ScreenDrawFrame {
     std::function<std::optional<std::string>(const AssetRef&)> asset;  // GameDrawFrame::asset と同じ
     bool playing = false;  // ゲームが動いている (エディターでは Play) - そうでなければ作っている途中のシーン
     bool paused = false;   // ... そして一時停止中 (エディターの ⏸): 自分で動くもの (動画) は待つ
+    // プラグインが出すもの (ゲーム UI: 3D の世界に置くキャンバスは画面に描かない - game_ui/runtime/UiPlace.h)。
+    const RuntimeRegistry* registry = nullptr;
 };
 
 class ScreenDrawer {

@@ -15,6 +15,7 @@
 #include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiMotion.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 #include "rm_engine/game_ui/runtime/UiRenderer.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
 #include "ui/Path.h"
@@ -131,7 +132,9 @@ public:
         if (editCanvas_ && !host.scene.Find(editCanvas_)) editCanvas_ = 0;
         std::vector<int> show(host.selection.begin(), host.selection.end());
         if (editCanvas_) show.push_back(editCanvas_);
-        tree_ = BuildUi(host.scene, ScreenOf(gs, screen), show);
+        // (3D の世界に置くキャンバスは、基準の解像度の形のまま画面の真ん中に: UiPlace.h)
+        const UiElsewhere cards = CardsOf(&host.host.Registry(), screen);
+        tree_ = BuildUi(host.scene, ScreenOf(gs, screen), show, &cards);
         if (editCanvas_ && !state_.otherCanvases) tree_ = OnlyCanvas(tree_, editCanvas_);
         // (動画 はここでは再生しない - ゲームのビューが再生する、音は 1 つ - 最初の絵だけ。虹色 は
         // 回る: あるあいだは毎フレーム描き直す)

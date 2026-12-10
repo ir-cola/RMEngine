@@ -1,0 +1,673 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 17,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              3.5,
+              -9
+            ],
+            "rotation": [
+              15,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              20,
+              0.2,
+              20
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "キャラクター",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              0.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.35,
+              0.6,
+              0.95,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Spin",
+          "data": {
+            "degreesPerSecond": [
+              0,
+              45,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "name": "名札",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.2,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "reference": [
+              400,
+              120
+            ],
+            "navigation": false
+          }
+        },
+        {
+          "type": "rm::game_ui_x_3d::UiWorld",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "StretchTop",
+            "pivot": [
+              0.5,
+              0
+            ],
+            "size": [
+              0,
+              64
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "キャラクター",
+            "size": 44,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "outline": 3,
+            "outlineColor": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 5,
+      "name": "HP",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "StretchBottom",
+            "pivot": [
+              0.5,
+              1
+            ],
+            "size": [
+              -40,
+              36
+            ],
+            "position": [
+              0,
+              -8
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiBar",
+          "data": {
+            "value": 0.7,
+            "fill": [
+              0.85,
+              0.25,
+              0.25,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "立て札の柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3,
+              0.75,
+              1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.2,
+              1.5,
+              0.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.4,
+              0.25,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "name": "立て札",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.55,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "reference": [
+              300,
+              120
+            ],
+            "navigation": false
+          }
+        },
+        {
+          "type": "rm::game_ui_x_3d::UiWorld",
+          "data": {
+            "facing": "Upright",
+            "size": "World",
+            "depth": "Faded"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.2,
+              0.15,
+              0.1,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "この先 村",
+            "size": 48,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "outline": 3,
+            "outlineColor": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "name": "壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.5,
+              5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              8,
+              3,
+              0.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.7,
+              0.7,
+              0.72,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "name": "掲示板",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.6,
+              4.85
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "reference": [
+              600,
+              240
+            ],
+            "navigation": false
+          }
+        },
+        {
+          "type": "rm::game_ui_x_3d::UiWorld",
+          "data": {
+            "facing": "Fixed",
+            "size": "World",
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "depth": "Hidden"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 12,
+      "name": "見出し",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "StretchTop",
+            "pivot": [
+              0.5,
+              0
+            ],
+            "size": [
+              0,
+              80
+            ],
+            "position": [
+              0,
+              10
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "掲示板",
+            "size": 52,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "outline": 3,
+            "outlineColor": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 12,
+      "name": "ボタン",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "pivot": [
+              0.5,
+              1
+            ],
+            "size": [
+              320,
+              90
+            ],
+            "position": [
+              0,
+              -20
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.25,
+              0.45,
+              0.85,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 14,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "押してね",
+            "size": 40,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "outline": 3,
+            "outlineColor": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 0,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2.3,
+              1.25,
+              -2
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              2.5,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.9,
+              0.8,
+              0.3,
+              1
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

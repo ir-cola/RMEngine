@@ -2054,10 +2054,20 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **音階へ直す**: 測った周波数を MIDI の番号 (69 + 12 log2(f / 440)) にし、音階の中で一番近い音へ。境めで行ったり来たりしないよう、前の音が少し (0.1 半音) 負けているだけなら変えない
 - **どこ** — `audio/runtime/dsp/Fft.*`・`Pitch.*`、見せる値の道 `Effect::Readout` → `MixGraph::Readout` → `AudioEngine::EffectReadout` → `AudioService::EffectReadout` → `MixerPanel` (`MixerPlayLink::readout`)、`tests/TestAudioPitch.cpp`
 
+### 3D の世界に置く UI: Direct2D で描いた絵を Direct3D のテクスチャに・ミップの作成・仕上げの後に重ねる・深度を 1 点読み戻す (2026-12-10。版 0.0.134。docs/WORLD_UI.md)
+
+- **Direct2D で Direct3D のテクスチャに描く**: 同じデバイスの `ID3D11Texture2D` (B8G8R8A8・`BIND_RENDER_TARGET`) を `IDXGISurface` として `ID2D1DeviceContext::CreateBitmapFromDxgiSurface` でターゲットのビットマップにし、画面の UI と同じ `UiRenderer` で描く。Direct2D の色は**乗算済みのアルファ**なので、板を描く混ぜ方は `ONE` / `INV_SRC_ALPHA`
+- **アトラス (棚詰め)**: たくさんのキャンバスを 1 枚の絵に、左上から行ごとに詰める (行の高さはその行で一番高い物)。1 回の描画で全部の板を描ける
+- **ミップマップ** (`GenerateMips`): 絵を半分・4 分の 1… に縮めた段を GPU に作らせる (`RESOURCE_MISC_GENERATE_MIPS`)。遠くの小さな板を縮めて読むときにちらつかない (トリリニアのサンプラー)
+- **板の大きさの式**: 透視の射影で、奥行き w の所の 1 m は画面の縦の NDC で `P[1][1] / w`。「画面の上でいつも同じ」は欲しい NDC の大きさをこれで割って m に戻す。下限と上限はこの NDC の大きさを `clamp` する
+- **仕上げの後に重ねる** (`RenderFrame::overlays`): HDR の絵にトーンマップを掛けた後の 8 ビットの絵に描くと、UI の色が露出や ACES で変わらない。深度のバッファーはそのまま使える (書かずに比べるだけ)。「隠れた所を薄く」は `GREATER` の比べ方でもう 1 回描く
+- **深度を 1 点読み戻す**: マウスの所の深度を 1×1 の `R32_FLOAT` に描き写し (MSAA の深度は `Texture2DMS::Load`)、`STAGING` のテクスチャに `CopyResource` して `Map(D3D11_MAP_FLAG_DO_NOT_WAIT)`。3 つを順に回して 2 フレーム前の物を読むので、GPU を待たない。読んだ深度は逆の射影で世界の点に戻し、板までの距離と比べる
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-10 | 3D の世界に置く UI (Direct2D で D3D のテクスチャに描く・アトラス・ミップの作成・仕上げの後に重ねる・深度を 1 点読み戻す) |
 | 2026-12-10 | 速い物が薄い壁を抜けない (回る物を区切って `CollideShape` で調べる・`CastShape` で通り過ぎたトリガーを拾う・Jolt の `collisionSteps` を混むフレームだけ上げる・裏返した三角形で両面・`MoveTo`) |
 | 2026-12-10 | パーティクルのサブエミッター (GPU の知らせのバッファー・InterlockedAdd・raw のバッファー・GPU の上の先頭) と稲妻・ビーム (中点変位法・線と形の交わり・カメラを向く帯・DYNAMIC のバッファー) |
 | 2026-12-10 | ゲームの中の言語と会話 (キー × 言語の表・フォールバック・BCP 47 の記号・GetUserDefaultLocaleName・{0} と {名前}・会話の行を上から実行する小さな実行器・コードポイントで数える文字送り) |

@@ -23,9 +23,11 @@
 #include "rm_engine/game_x_audio/runtime/AudioSource.h"
 #include "rm_engine/game_dialog/runtime/DialogBox.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
+#include "rm_engine/game_ui_x_3d/runtime/WorldUi.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
+#include "rm_engine/game_x_3d/runtime/Spin.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -330,11 +332,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 17);  // 2D の簡易操作と会話の見本を足した
+    CHECK(tree.templates.size() == 18);  // 2D の簡易操作・会話・3D の世界の UI の見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -411,6 +413,8 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<rm::path::PathFollower>());
             types.push_back(&reflect::TypeOf<physics::Joint>());
             types.push_back(&reflect::TypeOf<game_dialog::DialogBox>());
+            types.push_back(&reflect::TypeOf<game_x_3d::Spin>());
+            types.push_back(&reflect::TypeOf<game_ui_x_3d::UiWorld>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
             scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。

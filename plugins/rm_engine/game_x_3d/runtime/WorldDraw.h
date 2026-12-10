@@ -15,6 +15,7 @@
 #include "base/Ref.h"
 #include "core/RuntimeRegistry.h"
 #include "platform/Gfx.h"
+#include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
 #include "rm_engine/space3d/runtime/Transform.h"
@@ -62,6 +63,9 @@ struct WorldDrawFrame {
     std::function<const space3d::GpuMesh*(space3d::Shape)> shape;
     // この絵に描く、エンティティの部品でないメッシュ (地形の区画: WorldMeshes.h)。天候はこれにも雨と雪を当てる。
     std::span<const space3d::MeshDraw> worldMeshes;
+    // ゲームの設定 (エディターのビュー: 読むだけ。言語の文字の表を引く 3D の世界の UI)。null: 分からない (書き出したゲーム:
+    // そのときはいつも動いているので、ゲームのものを見る)。
+    const game_production::GameSettings* settings = nullptr;
 };
 
 // 描き手が自分でフレームに足すもの (WorldDrawer::PrepareFrame): 描き手自身の span への参照
@@ -86,6 +90,11 @@ public:
     }
     // 1 フレームに 1 回、画面を描く前に: そこに何を描くか (`out` に入れる)。
     virtual void Prepare(const WorldDrawFrame& f, std::vector<space3d::ExtraDraw>& out) = 0;
+    // Prepare の後に: 仕上げ (トーンマップ) の後に画面の色のまま描くもの (RenderFrame::overlays。3D の世界の UI)。
+    virtual void PrepareOverlays(const WorldDrawFrame& f, std::vector<space3d::ExtraDraw>& out) {
+        (void)f;
+        (void)out;
+    }
     // 自分で動くものがある: エディターは次のフレームにもビューを描き直す。
     virtual bool Animating() const { return false; }
 };
