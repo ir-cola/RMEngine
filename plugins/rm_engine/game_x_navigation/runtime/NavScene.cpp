@@ -432,7 +432,7 @@ navigation::SideInput SideInputOf(const Scene& scene, const Worlds& worlds, cons
 
 navigation::SideParams SideParamsOf(const SideVolume& v, const NavSettings& settings) {
     navigation::SideParams p;
-    if (const NavAgentType* t = FindAgentType(settings, v.comp.agentType)) p.radius = t->radius, p.height = std::min(t->height, 100.f);
+    if (const NavAgentType* t = FindAgentType(settings, v.comp.agentType)) p.radius = t->radius, p.height = std::min(t->height, 100.f), p.maxSlope = t->maxSlope;
     p.jumpHeight = std::max(0.f, v.comp.jumpHeight);
     p.jumpDistance = std::max(0.f, v.comp.jumpDistance);
     p.dropHeight = std::max(0.f, v.comp.dropHeight);
@@ -446,7 +446,7 @@ uint64_t SideFingerprint(const Scene& scene, const Worlds& worlds, const SideVol
     navigation::Hasher h;
     h.Int(static_cast<int64_t>(Fingerprint(scene, worlds, AsVolume(v), t ? *t : NavAgentType{}, sources, assets)));
     const navigation::SideParams p = SideParamsOf(v, settings);
-    for (const float f : {p.radius, p.height, p.jumpHeight, p.jumpDistance, p.dropHeight, p.cell}) h.Float(f);
+    for (const float f : {p.radius, p.height, p.jumpHeight, p.jumpDistance, p.dropHeight, p.cell, p.maxSlope}) h.Float(f);
     for (const game_production::TreeEntry& te : scene.TreeOrder()) {
         const SceneEntity& e = *te.entity;
         const Component* c = e.FindComponent(reflect::TypeOf<NavLadder>().name);

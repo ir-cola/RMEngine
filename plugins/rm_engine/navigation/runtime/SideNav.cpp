@@ -109,7 +109,7 @@ void SideStepPoints(Vec2 from, const SideStep& s, std::vector<Vec2>& out, int ar
             return;
         case SideMove::Fall: out.push_back({s.to.x, from.y}); break;
         case SideMove::Climb: out.push_back({s.ladderX, from.y}), out.push_back({s.ladderX, s.to.y}); break;
-        default: break;
+        default: break;  // (歩く・滑る: まっすぐ)
     }
     out.push_back(s.to);
 }
@@ -150,17 +150,89 @@ SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const Sid
         }
     }
     const float r = std::max(p.radius, 0.05f), tall = std::max(p.height, 0.1f);
-    auto feet = [&](int i, int j) { return Vec2{min.x + (static_cast<float>(i) + 0.5f) * s, min.y + static_cast<float>(j) * s}; };
+    // 立てる形 (固いものと上向きのすり抜け床) を列ごとに引けるように (坂の本当の高さ)。
+    std::vector<const std::vector<Vec2>*> ground;
+    for (const SideSolid& solid : input.solids) {
+        const char kind = KindOf(solid.oneWayUp);
+        if (solid.outline.size() >= 3 && (kind == kSolid || kind == kUp)) ground.push_back(&solid.outline);
+    }
+    std::vector<std::vector<int>> byColumn(static_cast<size_t>(grid.w));
+    for (size_t k = 0; k < ground.size(); ++k) {
+        float x0 = (*ground[k])[0].x, x1 = x0;
+        for (const Vec2& v : *ground[k]) x0 = std::min(x0, v.x), x1 = std::max(x1, v.x);
+        const int i0 = std::max(0, static_cast<int>(std::floor((x0 - min.x) / s))), i1 = std::min(grid.w - 1, static_cast<int>(std::floor((x1 - min.x) / s)));
+        for (int i = i0; i <= i1; ++i) byColumn[static_cast<size_t>(i)].push_back(static_cast<int>(k));
+    }
+    // x の縦の線が立てる形の上の縁と交わる、一番高い所 (y0 .. y1 の間。すぐ上が形の中の縁 = 下の縁・埋まった縁は見ない)。無い: NaN。
+    auto surfaceAt = [&](float x, float y0, float y1) {
+        float best = NAN;
+        const int i = static_cast<int>(std::floor((x - min.x) / s));
+        if (i < 0 || i >= grid.w) return best;
+        const std::vector<int>& near = byColumn[static_cast<size_t>(i)];
+        auto buried = [&](float y) {
+            for (const int k : near) {
+                if (InPolygon(*ground[static_cast<size_t>(k)], x, y + 2e-3f)) return true;
+            }
+            return false;
+        };
+        for (const int k : near) {
+            const std::vector<Vec2>& poly = *ground[static_cast<size_t>(k)];
+            for (size_t e = 0, f = poly.size() - 1; e < poly.size(); f = e++) {
+                const Vec2 a = poly[e], b = poly[f];
+                if (a.x == b.x || x < std::min(a.x, b.x) || x > std::max(a.x, b.x)) continue;
+                const float y = a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x);
+                if (y >= y0 - 1e-4f && y <= y1 + 1e-4f && !(y <= best) && !buried(y)) best = y;
+            }
+        }
+        return best;
+    };
+    // a と b (足元) の間は坂か (真ん中の高さが 2 つの間に近い)。段差なら false。
+    auto slopeBetween = [&](Vec2 a, Vec2 b) {
+        const float lo = std::min(a.y, b.y), hi = std::max(a.y, b.y);
+        const float mid = surfaceAt((a.x + b.x) * 0.5f, lo - s * 0.25f, hi + s * 0.25f);
+        return std::isfinite(mid) && std::fabs(mid - (a.y + b.y) * 0.5f) <= (hi - lo) * 0.25f + 1e-3f;
+    };
+    // 足元 (マスの境) を、形の本当の高さに。
+    auto exact = [&](Vec2 at) {
+        const float y = surfaceAt(at.x, at.y - s * 0.5f, at.y + s * 0.5f);
+        return std::isfinite(y) ? Vec2{at.x, y} : at;
+    };
+    // 地面を xa (高さ ya) から xb へたどった高さ (細かく見て、63 度より急な所 = 段差・壁や、穴で切れたら NaN)。
+    auto follow = [&](float xa, float ya, float xb) {
+        constexpr int kSub = 4;
+        const float d = std::fabs(xb - xa) / kSub;
+        float y = ya;
+        for (int k = 1; k <= kSub && std::isfinite(y); ++k) y = surfaceAt(xa + (xb - xa) * static_cast<float>(k) / kSub, y - d * 2.f - 1e-3f, y + d * 2.f + 1e-3f);
+        return y;
+    };
+    // 体の箱の下を、どれだけ上げて見るか: 1 段 (1 マス) と、体の幅の中で坂としてつながった地面の一番高い所
+    // (マスは真ん中が形の中なら固いので、上の端は列の真ん中の高さ + 半マスまで)。
+    const float stepUp = s + 0.02f;
+    auto lift = [&](Vec2 at) {
+        const Box b = grid.Cells(at.x - r, at.y, at.x + r, at.y + s);
+        const int ic = static_cast<int>(std::floor((at.x - min.x) / s));
+        float top = at.y;
+        for (const int dir : {-1, 1}) {
+            float x = at.x, y = at.y;
+            for (int col = ic + dir; col >= b.i0 && col <= b.i1; col += dir) {
+                const float cx = min.x + (static_cast<float>(col) + 0.5f) * s;
+                y = follow(x, y, cx), x = cx;
+                if (!std::isfinite(y)) break;
+                top = std::max(top, y);
+            }
+        }
+        return std::clamp(top - at.y + s * 0.5f + 0.02f, stepUp, tall);
+    };
+    auto feet = [&](int i, int j) { return exact({min.x + (static_cast<float>(i) + 0.5f) * s, min.y + static_cast<float>(j) * s}); };
     auto body = [&](Vec2 at) { return grid.Free(at.x - r, at.y + 0.02f, at.x + r, at.y + tall); };
     auto bodyCells = [&](Vec2 at) { return grid.Cells(at.x - r, at.y + 0.02f, at.x + r, at.y + tall); };
-    // 立てるか。体の箱は足元から 1 段 (1 マス) 上から見る (歩いて 1 段は上れるので、段差の手前でも立てる)。
+    // 立てるか。体の箱は足元から 1 段 (1 マス) 上から見る (歩いて 1 段は上れるので、段差の手前でも立てる)。坂の横は坂の高さから。
     // すり抜け床の中には立たない (上の面にだけ)。
-    const float stepUp = s + 0.02f;
     auto stands = [&](int i, int j) {
         if (i < 0 || i >= grid.w || j <= 0 || j >= grid.h || !grid.Supports(i, j - 1)) return false;
         if (const char here = grid.At(i, j); here == kSolid || here == kUp) return false;
         const Vec2 at = feet(i, j);
-        return grid.Free(at.x - r, at.y + stepUp, at.x + r, at.y + tall);
+        return grid.Free(at.x - r, at.y + lift(at), at.x + r, at.y + tall);
     };
     std::map<std::pair<int, int>, int> at;
     std::vector<std::pair<int, int>> cells;
@@ -179,30 +251,44 @@ SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const Sid
         const auto it = at.find({i, j});
         return it != at.end() ? it->second : -1;
     };
-    // 歩く: 近い列から順に、同じ高さか 1 段違いの点。段差・坂の手前は体が次の段に当たって立てない列があるので、
-    // 体の幅 + 1 列まで先を見る。間の列は 1 段までの地面 (穴でも壁でもない) で、体が通れること
-    // (横向きの一方通行の壁は、受け止める側からは入れない)。
+    // 歩く: 近い列から順に、同じ高さか 1 段違い (坂なら 2 段違いも) の点。段差・坂の手前は体が次の段に当たって立てない列が
+    // あるので、体の幅 + 1 列まで先を見る。間の列は地面 (穴でも壁でもない) で、体が通れること
+    // (横向きの一方通行の壁は、受け止める側からは入れない)。坂: 登れる坂までは両向き、それより急なら下りだけ滑る。
     const int reach = static_cast<int>(std::ceil(r / s)) + 1;
-    auto passes = [&](int i, int j, int i2, int j2) {
+    const float steep = std::tan(std::clamp(p.maxSlope, 0.f, 89.f) * 3.14159265f / 180.f);
+    std::vector<float> lifts(g.nodes_.size());
+    for (size_t n = 0; n < lifts.size(); ++n) lifts[n] = lift(g.nodes_[n]);
+    auto passes = [&](size_t n, size_t m) {
+        const auto [i, j] = cells[n];
+        const auto [i2, j2] = cells[m];
         const int lo = std::min(j, j2), hi = std::max(j, j2);
         for (int c = std::min(i, i2) + 1; c < std::max(i, i2); ++c) {
-            if (!(grid.Supports(c, lo - 1) || grid.Supports(c, lo)) || grid.Solid(c, lo + 1)) return false;
+            bool ground = false;
+            for (int k = lo - 1; k <= hi && !ground; ++k) ground = grid.Supports(c, k);
+            if (!ground || grid.Solid(c, hi + 1)) return false;
         }
-        const Vec2 a = feet(i, j);
-        const float x0 = std::min(a.x, feet(i2, j2).x), x1 = std::max(a.x, feet(i2, j2).x);
-        const Box from = grid.Cells(a.x - r, a.y + stepUp, a.x + r, a.y + tall);
-        return grid.Enters(x0 - r, feet(i, hi).y + stepUp, x1 + r, feet(i, lo).y + tall, {static_cast<float>(i2 - i), 0}, from);
+        const Vec2 a = g.nodes_[n], b = g.nodes_[m];
+        const float x0 = std::min(a.x, b.x), x1 = std::max(a.x, b.x);
+        const Box from = grid.Cells(a.x - r, a.y + lifts[n], a.x + r, a.y + tall);
+        return grid.Enters(x0 - r, std::max(a.y + lifts[n], b.y + lifts[m]), x1 + r, std::min(a.y, b.y) + tall, {static_cast<float>(i2 - i), 0}, from);
     };
     for (size_t n = 0; n < cells.size(); ++n) {
         const auto [i, j] = cells[n];
+        const Vec2 a = g.nodes_[n];
         for (const int dx : {-1, 1}) {
             int m = -1;
             for (int k = 1; k <= reach && m < 0; ++k) {
-                for (const int dy : {0, 1, -1}) {
+                for (const int dy : {0, 1, -1, 2, -2}) {
                     m = node(i + dx * k, j + dy);
                     if (m < 0) continue;
-                    if (passes(i, j, i + dx * k, j + dy)) {
-                        g.links_[n].push_back({m, SideMove::Walk, std::hypot(static_cast<float>(k) * s, static_cast<float>(dy) * s), 0});
+                    const Vec2 b = g.nodes_[static_cast<size_t>(m)];
+                    const float rise = b.y - a.y, run = std::fabs(b.x - a.x), length = std::hypot(run, rise);
+                    const bool slope = std::fabs(rise) > 1e-3f && slopeBetween(a, b);
+                    if ((std::abs(dy) > 1 && !slope) || !passes(n, static_cast<size_t>(m))) break;  // (2 段の段差は歩かない)
+                    if (!slope || std::fabs(rise) <= run * steep + 1e-3f) {
+                        g.links_[n].push_back({m, SideMove::Walk, length, 0});
+                    } else if (rise < 0) {
+                        g.links_[n].push_back({m, SideMove::Slide, length * 0.5f, 0});  // (急な坂: 下りだけ)
                     }
                     break;
                 }
@@ -229,7 +315,7 @@ SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const Sid
     auto walks = [&](size_t n, int dx) {
         const float x = g.nodes_[n].x;
         for (const SideLink& l : g.links_[n]) {
-            if (l.move == SideMove::Walk && (g.nodes_[static_cast<size_t>(l.to)].x - x) * static_cast<float>(dx) > 0) return true;
+            if ((l.move == SideMove::Walk || l.move == SideMove::Slide) && (g.nodes_[static_cast<size_t>(l.to)].x - x) * static_cast<float>(dx) > 0) return true;
         }
         return false;
     };
@@ -336,9 +422,15 @@ SideGraph SideGraph::Build(const SideInput& input, Vec2 min, Vec2 max, const Sid
         float cost, apex;
     };
     std::vector<Try> tries;
+    // 足元が両側とも登れる坂より急か (坂の途中。坂の上の角・下の角は違う)。
+    auto onSteep = [&](Vec2 at) {
+        const float d = s * 0.25f, hl = follow(at.x, at.y, at.x - d), hr = follow(at.x, at.y, at.x + d);
+        return std::isfinite(hl) && std::isfinite(hr) && std::min(std::fabs(hl - at.y), std::fabs(hr - at.y)) > d * steep + 1e-4f;
+    };
     for (size_t n = 0; n < g.nodes_.size(); ++n) {
         const Vec2 a = g.nodes_[n];
         tries.clear();
+        if (onSteep(a)) continue;  // (急な坂の上からは跳ばない: 足場にならず滑るだけ)
         const auto first = std::lower_bound(targets.begin(), targets.end(), a.x - p.jumpDistance,
                                             [&](int e, float x) { return g.nodes_[static_cast<size_t>(e)].x < x; });
         for (auto it = first; it != targets.end(); ++it) {

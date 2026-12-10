@@ -63,6 +63,8 @@ rm::NavSideAgent(self).SetDestination(target);   // NavJump when a jump, fall or
 
 **Ladders**: place Add ▸ Navigation ▸ **Ladder (nav)**, or tag tiles with `はしご` and paint them in a column. Side agents climb up and down the middle of the ladder at **Climb speed**; `NavClimb` arrives with number 1 when they grab it and 0 when they let go. Ladders can pass through one-way floors.
 
+**Slopes**: agents walk along slopes. A slope steeper than the agent type's **Max slope** can only be gone down: agents slide down it, speeding up with gravity (`NavSlide` arrives with number 1 when the slide starts and 0 when it ends).
+
 ## Terrain that changes in the game
 
 Turn on **Rebake in the game** on the volume and the places where walls were broken or added are rebaked in the background. A script can also call `rm::Nav::RebakeAll()`.

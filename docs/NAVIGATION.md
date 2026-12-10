@@ -804,3 +804,13 @@ void Enemy::OnEvent(rm::Entity self, const rm::Event& e) {
 - 動く者: はしごの X へ歩く → 登る速さで縦に → 次の点へ歩く。始めに `NavClimb` の number 1、終わりに 0。止めても はしごの上では止まらない (跳ぶと同じ)
 - 1 歩の折れ線 `SideStepPoints` (跳ぶ: 弧・落ちる: 端から下へ・登る: はしごへ・縦・次へ) を、「ナビ」タブの経路・シーンビューの足場の線・動く者の残りの道が使う (前は 3 か所で別に描いていた)。シーンビューにはしごの長方形と真ん中の線
 - テスト: `tests/TestNavigation.cpp` の `NavSideClimbsALadderBesideALedge`・`NavSideClimbsThroughAOneWayFloorButNotASolidOne`、`tests/TestNavigation2D.cpp` の `NavSideCollectsLaddersFromComponentsAndTiles`・`NavSideAgentClimbsALadder`
+
+### 18-3. ③ 坂 (版 0.0.136)
+
+- 決めたこと (ユーザー 2026-12-10): **登れる角度は動く者の型の「登れる坂」** (新しい欄を作らない。上の表の「範囲に」の**変更**)。**滑る速さは重力で速くなる** (重力 20 × 坂の sin で速くなり、続けて滑る一歩は速さを持ち越す。最初の一歩は歩く速さから)。**知らせは `NavSlide`** (1 滑り始め / 0 滑り終わり)
+- 足元: 点の高さを、マスの境ではなく形の本当の高さに (`surfaceAt`: 列ごとに立てる形 (固い・上向きのすり抜け床) の縁と縦の線の交わり。すぐ上が形の中の縁 = 下の縁・ほかの形に埋まった縁は見ない)
+- 坂の横で立てるか: 体の箱の下を「1 段」と「体の幅の中で坂としてつながった地面の一番高い所 + 半マス」の高い方まで上げて見る (`lift`。地面は細かく (1/4 列ずつ) たどり、63 度より急な所 = 段差・壁で切る)。前は坂の横で箱の角が坂に当たって立てない列があった
+- 坂と段差の見分け: 2 つの点の真ん中の地面の高さが、2 つの高さの真ん中に近ければ坂 (段差なら下か上の高さになる)。段差は前と同じ (1 段まで歩く。登れる坂は効かない)。坂なら 2 段違いの隣の点へも歩く
+- 登れる坂より急な坂: 下りだけ `SideMove::Slide`。足元が両側とも急な点からは跳ばない (跳び継いで急な坂を登らない)。63 度より急な坂は壁と同じ (点ができない)
+- 動く者: 滑る一歩はまっすぐ、坂の sin × 重力 20 で速くなる。最初の滑る一歩の始めに `NavSlide` の number 1、滑る一歩が続かなくなった所 (止めた・行き先が変わったも) で 0
+- テスト: `tests/TestNavigation.cpp` の `NavSideFeetFollowASlope`・`NavSideSlidesDownASteepSlopeButCannotClimbIt`、`tests/TestNavigation2D.cpp` の `NavSideAgentSlidesDownASteepSlope`

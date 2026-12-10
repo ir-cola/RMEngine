@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.136",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 坂に対応しました。敵が坂に沿って歩き、型の「登れる坂」より急な坂は重力で速くなりながら滑り降ります (NavSlide の 1 / 0)",
+          "en": "Side-view navigation: slopes are supported. Enemies walk along slopes and slide down slopes steeper than the agent type's Max slope, speeding up with gravity (NavSlide 1 / 0)"
+        }
+      ]
+    },
+    {
       "version": "0.0.135",
       "date": "2026-12-10",
       "items": [

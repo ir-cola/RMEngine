@@ -1474,3 +1474,55 @@ RM_TEST(NavSideClimbsThroughAOneWayFloorButNotASolidOne) {
     firm.FindPath(firm.Nearest({16, 1}), firm.Nearest({3, 6}), &ok);
     CHECK(!ok);
 }
+
+// --- ③ 坂 -----------------------------------------------------------------------------------------------
+RM_TEST(NavSideFeetFollowASlope) {
+    // 床 (上が y 1)・45 度の坂 (x 8 .. 12)・高い台 (上が y 5) を 1 つの形で。
+    const std::vector<std::vector<Vec2>> solids = {{{0, 0}, {20, 0}, {20, 5}, {12, 5}, {8, 1}, {0, 1}}};
+    SideParams p;
+    p.jumpHeight = 0.5f;
+    const SideGraph g = SideGraph::Build(solids, {0, 0}, {20, 8}, p);
+    // 坂の上の点は、マスの階段ではなく坂の本当の高さ。
+    const Vec2 mid = g.Node(g.Nearest({10, 3}));
+    CHECK(mid.x > 8.5f && mid.x < 11.5f && Near(mid.y, mid.x - 7, 0.01f));
+    bool ok = false;
+    std::vector<SideStep> path = g.FindPath(g.Nearest({4, 1}), g.Nearest({16, 5}), &ok);
+    CHECK(ok && Count(path, SideMove::Walk) == static_cast<int>(path.size()));
+    path = g.FindPath(g.Nearest({16, 5}), g.Nearest({4, 1}), &ok);
+    CHECK(ok && Count(path, SideMove::Walk) == static_cast<int>(path.size()));
+    // 登れる坂が 30 度: 登れず (跳ぶには高い)、下りは滑る。
+    p.maxSlope = 30;
+    const SideGraph gentle = SideGraph::Build(solids, {0, 0}, {20, 8}, p);
+    gentle.FindPath(gentle.Nearest({4, 1}), gentle.Nearest({16, 5}), &ok);
+    CHECK(!ok);
+    path = gentle.FindPath(gentle.Nearest({16, 5}), gentle.Nearest({4, 1}), &ok);
+    CHECK(ok && Count(path, SideMove::Slide) > 4 && !Has(path, SideMove::Jump) && !Has(path, SideMove::Fall));
+    // 段差は坂ではない: 登れる坂が 5 度でも 1 段は歩いて上る。
+    p.maxSlope = 5;
+    const std::vector<std::vector<Vec2>> step = {Rect2(0, 0, 20, 1), Rect2(10, 1, 20, 1.25f)};
+    const SideGraph stairs = SideGraph::Build(step, {0, 0}, {20, 6}, p);
+    path = stairs.FindPath(stairs.Nearest({5, 1}), stairs.Nearest({15, 1.25f}), &ok);
+    CHECK(ok && Count(path, SideMove::Walk) == static_cast<int>(path.size()));
+}
+
+RM_TEST(NavSideSlidesDownASteepSlopeButCannotClimbIt) {
+    // 60 度の坂 (台の上 y 5 から床 y 1 へ)。登れる坂 45 度では、下りは滑り、登れない (坂の上で跳び継いでも登らない)。
+    const float run = 4.f / std::tan(60.f * 3.14159265f / 180.f);
+    const std::vector<std::vector<Vec2>> solids = {{{0, 0}, {20, 0}, {20, 1}, {6 + run, 1}, {6, 5}, {0, 5}}};
+    SideParams p;
+    p.jumpHeight = 0.6f;
+    const SideGraph g = SideGraph::Build(solids, {0, 0}, {20, 8}, p);
+    bool ok = false;
+    const std::vector<SideStep> down = g.FindPath(g.Nearest({3, 5}), g.Nearest({14, 1}), &ok);
+    CHECK(ok && Has(down, SideMove::Slide) && !Has(down, SideMove::Jump) && !Has(down, SideMove::Fall));
+    for (const SideStep& s : down) {
+        if (s.move == SideMove::Slide) CHECK(s.to.x > 6 && s.to.x < 6 + run + 0.3f);
+    }
+    g.FindPath(g.Nearest({14, 1}), g.Nearest({3, 5}), &ok);
+    CHECK(!ok);
+    // 登れる坂を 70 度にすると歩いて登れる。
+    p.maxSlope = 70;
+    const SideGraph steep = SideGraph::Build(solids, {0, 0}, {20, 8}, p);
+    const std::vector<SideStep> up = steep.FindPath(steep.Nearest({14, 1}), steep.Nearest({3, 5}), &ok);
+    CHECK(ok && Count(up, SideMove::Walk) == static_cast<int>(up.size()));
+}

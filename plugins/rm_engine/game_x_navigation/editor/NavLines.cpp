@@ -341,7 +341,7 @@ void SideLines(const navigation::SideGraph& g, DebugDraw& out) {
     }
     std::vector<Vec2> line;
     for (const auto& [key, best] : links) {
-        // 跳ぶ・登る: 跳ぶ線の色 / 落ちる・降りる: 落ちる線の色。
+        // 跳ぶ・登る: 跳ぶ線の色 / 落ちる・降りる・滑る: 落ちる線の色。
         const navigation::SideMove move = best.link.move;
         const Color color = move == navigation::SideMove::Jump || move == navigation::SideMove::Climb ? jump : fall;
         Vec2 prev = g.Node(best.a);

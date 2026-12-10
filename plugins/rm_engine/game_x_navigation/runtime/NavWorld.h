@@ -36,6 +36,7 @@ namespace rm::game_x_navigation {
 inline constexpr char kNavArrivedEvent[] = "NavArrived";
 inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (1) / すり抜け床から降りる (2) 始め
 inline constexpr char kNavClimbEvent[] = "NavClimb";  // 横の動く者がはしごをつかむ (number 1) / 離す (0)
+inline constexpr char kNavSlideEvent[] = "NavSlide";  // 横の動く者が急な坂を滑り始める (number 1) / 滑り終わる (0)
 // 横の動く者の一歩 (跳ぶ・落ちる・降りる) の NavJump の number。
 constexpr double SideJumpNumber(navigation::SideMove m) {
     return m == navigation::SideMove::Fall ? 1.0 : m == navigation::SideMove::Drop ? 2.0 : 0.0;
@@ -152,6 +153,8 @@ public:
         float speed = -1, remaining = 0;
         bool placed = false, warned = false;
         bool warnedTarget = false;  // 行けない行き先を知らせた (行ける行き先が決まるまで、また知らせない)
+        bool sliding = false;       // 急な坂を滑っている (続けて滑る一歩は速さを持ち越す)
+        float slideFrom = 0, slideSpeed = 0;  // 今の滑る一歩の始めの速さ / 滑り終えた速さ
     };
     struct SideGround {
         int volume = 0;

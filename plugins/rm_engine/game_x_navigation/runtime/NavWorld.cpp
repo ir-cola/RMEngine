@@ -1019,6 +1019,16 @@ ClimbTime ClimbTimes(Vec2 from, const navigation::SideStep& s, float walk, float
     t.total = t.in + t.up + t.out;
     return t;
 }
+// 滑る一歩: 坂に沿って重力で速くなる (加速 = 重力 x 坂の sin)。始めの速さ v0 で長さ L を滑る時間。
+float SlideAccel(Vec2 from, Vec2 to, float gravity) {
+    const float length = std::hypot(to.x - from.x, to.y - from.y);
+    return length > 1e-5f ? gravity * std::max(0.f, from.y - to.y) / length : 0.f;
+}
+float SlideTime(float length, float v0, float accel) {
+    if (accel <= 1e-5f) return length / std::max(v0, 0.1f);
+    return (-v0 + std::sqrt(v0 * v0 + 2.f * accel * length)) / accel;
+}
+
 Vec2 ClimbAt(Vec2 from, const navigation::SideStep& s, const ClimbTime& t, float time) {
     if (time < t.in) return {from.x + (s.ladderX - from.x) * (time / t.in), from.y};
     time -= t.in;
@@ -1054,6 +1064,8 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                 return;
             }
             a.graph = ground->volume;
+            if (a.sliding && ctx.events) ctx.events->push_back({id, kNavSlideEvent, 0.0, std::string(), id});
+            a.sliding = false;
             a.at = ground->graph->Node(ground->graph->Nearest(feet));
             a.path.clear();
             a.time = a.duration = 0;
@@ -1093,10 +1105,16 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                                                                        std::sqrt(2.f * std::max(0.f, s.apex - s.to.y) / kFallGravity)));
                 } else if (s.move == navigation::SideMove::Climb) {
                     a.duration = std::max(1e-4f, ClimbTimes(a.from, s, move, std::max(c.climbSpeed, 0.1f)).total);
+                } else if (s.move == navigation::SideMove::Slide) {
+                    a.slideFrom = a.sliding ? a.slideSpeed : move;
+                    a.duration = std::max(1e-4f, SlideTime(std::hypot(dx, dy), a.slideFrom, SlideAccel(a.from, s.to, kFallGravity)));
                 } else {
                     a.duration = std::max(dx / move, std::sqrt(2.f * std::max(0.f, dy) / kFallGravity));
                 }
-                if (s.move == navigation::SideMove::Climb) {
+                if (s.move == navigation::SideMove::Slide) {
+                    if (!a.sliding && ctx.events) ctx.events->push_back({id, kNavSlideEvent, 1.0, std::string(), id});
+                    a.sliding = true;
+                } else if (s.move == navigation::SideMove::Climb) {
                     if (ctx.events) ctx.events->push_back({id, kNavClimbEvent, 1.0, std::string(), id});
                 } else if (s.move != navigation::SideMove::Walk && ctx.events) {
                     ctx.events->push_back({id, kNavJumpEvent, SideJumpNumber(s.move), std::string(), id});
@@ -1112,6 +1130,11 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                 a.at = navigation::SideArc(a.from, s.to, s.apex, t);
             } else if (s.move == navigation::SideMove::Climb) {
                 a.at = ClimbAt(a.from, s, ClimbTimes(a.from, s, std::max(speed, 0.1f), std::max(c.climbSpeed, 0.1f)), a.time);
+            } else if (s.move == navigation::SideMove::Slide) {
+                const float accel = SlideAccel(a.from, s.to, kFallGravity), length = std::hypot(s.to.x - a.from.x, s.to.y - a.from.y);
+                const float k = length > 1e-5f ? std::min(1.f, (a.slideFrom * a.time + 0.5f * accel * a.time * a.time) / length) : 1.f;
+                a.at = {a.from.x + (s.to.x - a.from.x) * k, a.from.y + (s.to.y - a.from.y) * k};
+                a.slideSpeed = a.slideFrom + accel * a.time;
             } else {  // 落ちる・降りる: 横は等速、縦は重力 (足りなければ最後に合わせる)
                 const float fall = std::min(a.from.y - s.to.y, 0.5f * kFallGravity * a.time * a.time);
                 a.at = {a.from.x + (s.to.x - a.from.x) * t, t >= 1 ? s.to.y : a.from.y - fall};
@@ -1122,7 +1145,15 @@ void NavWorld::StepSideAgents(game_production::SystemContext& ctx, Worlds& world
                 a.duration = 0;
                 a.path.erase(a.path.begin());
                 if (a.pending && !a.path.empty()) a.path.clear();  // (行き先が変わった: 足場に着いた所で探し直す)
+                if (a.sliding && (a.path.empty() || a.path.front().move != navigation::SideMove::Slide)) {
+                    a.sliding = false;
+                    if (ctx.events) ctx.events->push_back({id, kNavSlideEvent, 0.0, std::string(), id});
+                }
             }
+        }
+        if (a.sliding && a.stopped && a.duration <= 0) {  // (止めた: 坂の途中の点で滑るのをやめる)
+            a.sliding = false;
+            if (ctx.events) ctx.events->push_back({id, kNavSlideEvent, 0.0, std::string(), id});
         }
         if (ctx.dt > 0) a.velocity = {(a.at.x - before.x) / ctx.dt, (a.at.y - before.y) / ctx.dt};
         a.remaining = 0;

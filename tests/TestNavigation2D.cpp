@@ -830,6 +830,47 @@ RM_TEST(NavSideAgentClimbsALadder) {
     CHECK(grab == 1 && release == 1 && play.Count(kNavArrivedEvent) == 1);
 }
 
+// 横の動く者が、急な坂 (60 度。回した箱) を重力で速くなりながら滑り降りる (NavSlide 1 → 0)。
+RM_TEST(NavSideAgentSlidesDownASteepSlope) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size, float degrees) {
+        const int id = Put(sc, "床", at);
+        Get<space2d::Transform2D>(sc, id).rotation = degrees;
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1}, 0);
+    box({103, 3}, {6, 4}, 0);  // (台: x 100 .. 106、上が y 5)
+    // 坂: 上の面が (106, 5) から右下へ 60 度。厚さ 1 の板の上の面の真ん中から、板の真ん中へ。
+    const float c = 0.5f, sn = -0.8660254f, length = 5.5f;
+    const Vec2 top{106 + c * length * 0.5f, 5 + sn * length * 0.5f}, normal{-sn, c};
+    box({top.x - normal.x * 0.5f, top.y - normal.y * 0.5f}, {length, 1}, -60);
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {102, 5.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    NavWorldOf(sc).SetSideDestination(agent, {114, 1});
+    float walk = 0, fastest = 0;
+    Vec2 prev = play.At(agent);
+    for (int i = 0; i < 60 * 8; ++i) {
+        play.Step(1);
+        const Vec2 at = play.At(agent);
+        const float moved = std::hypot(at.x - prev.x, at.y - prev.y);
+        if (prev.y > 5.4f && at.y > 5.4f) walk = std::max(walk, moved);       // (台の上を歩く)
+        if (prev.y < 5.2f && at.y > 1.8f) fastest = std::max(fastest, moved);  // (坂の上)
+        prev = at;
+    }
+    CHECK(Near(play.At(agent).x, 114, 0.3f) && Near(play.At(agent).y, 1.5f, 0.05f));
+    CHECK(walk > 0 && fastest > walk * 1.5f);
+    int start = 0, stop = 0;
+    for (const auto& e : play.events) {
+        if (e.name != kNavSlideEvent) continue;
+        (e.number == 1.0 ? start : stop) += 1;
+    }
+    CHECK(start == 1 && stop == 1 && play.Count(kNavArrivedEvent) == 1);
+}
+
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。
 RM_TEST(NavTemplate2DIsBaked) {
     const std::filesystem::path root = rmtest::RepoRoot() / L"plugins" / L"rm_engine" / L"game_x_navigation" /
