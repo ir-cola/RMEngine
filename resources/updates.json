@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.127",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: ダイナミクスに 4 つ足しました。ノイズゲート (小さい音を消す。鍵のバスで開け閉めも)・エキスパンダー・ディエッサー (声の「サ・シ」を抑える)・マキシマイザー (割れずに大きく)",
+          "en": "Sound mixer: added 4 dynamics effects. Noise gate (silences quiet parts; can also open and close by a key bus), expander, de-esser (tames \"s\" sounds in voices) and maximizer (louder without clipping)"
+        }
+      ]
+    },
+    {
       "version": "0.0.126",
       "date": "2026-12-10",
       "items": [

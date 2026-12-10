@@ -39,7 +39,7 @@ The selected bus's effects apply from the top down.
 |---|---|
 | Tone | Equalizer, high-pass (cuts lows), low-pass (cuts highs) |
 | Space | Reverb, delay (echo) |
-| Dynamics | Compressor, limiter, ducking |
+| Dynamics | Compressor, limiter, ducking, noise gate (silences quiet parts), expander (makes quiet parts quieter), de-esser (tames "s" sounds in voices), maximizer (louder without clipping) |
 | Modulation | Chorus (thickens and widens), flanger (sweeping whoosh), phaser (sweeping notches), tremolo (the level wobbles; offset left and right for auto-pan) |
 | Drive | Saturator (soft), overdrive (amp-like), distortion (clip / fuzz / fold), bitcrusher (retro game console grit) |
 | Stereo | Pan (left/right balance), stereo imager (width, and gathering the lows to the center) |
@@ -47,6 +47,8 @@ The selected bus's effects apply from the top down.
 - Drive effects make the sound louder; lower "Output" to match. The three distortions compute at 4x internally so the highs stay clean (this adds 0.7 ms of delay)
 - Modulation rates are in Hz (wobbles per second). "Stereo spread" offsets the wobble between left and right
 - Pan and the stereo imager work on buses with left and right (2 channels or more)
+- When you pick a "Key bus" for the noise gate or expander, it opens and closes by that bus's level (None: its own sound)
+- The limiter and maximizer look 5 ms ahead, so they delay the sound by that much
 
 ## Snapshots
 

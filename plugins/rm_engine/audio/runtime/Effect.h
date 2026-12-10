@@ -81,6 +81,7 @@ inline constexpr char kAudioEffectPoint[] = "rm_engine.audio.effect";
 
 // 組み込みの種類。段階 ①: "eq" "highpass" "lowpass" "reverb" "delay" "compressor" "limiter" "ducking"。
 // 段階 ④ 色づけ: "chorus" "flanger" "phaser" "tremolo" "saturator" "overdrive" "distortion" "bitcrusher" "pan" "imager"。
+// 段階 ⑤ 強さ: "gate" "expander" "deesser" "maximizer"。
 std::span<const EffectKind> BuiltinEffects();
 // id の種類 (組み込みから。無い: null)。プラグインの種類はそれを差し出した RuntimeRegistry から探す (AudioEngine が持つ)。
 const EffectKind* FindBuiltinEffect(std::string_view id);

@@ -4,6 +4,7 @@
 #include "rm_engine/audio/runtime/dsp/Distortion.h"
 #include "rm_engine/audio/runtime/dsp/Dynamics.h"
 #include "rm_engine/audio/runtime/dsp/Filters.h"
+#include "rm_engine/audio/runtime/dsp/Gate.h"
 #include "rm_engine/audio/runtime/dsp/Modulation.h"
 #include "rm_engine/audio/runtime/dsp/Reverb.h"
 #include "rm_engine/audio/runtime/dsp/Stereo.h"
@@ -47,6 +48,11 @@ std::span<const EffectKind> BuiltinEffects() {
         {"bitcrusher", TrKey(L"ビットクラッシャー"), kDrive, dsp::BitcrusherParams(), &dsp::CreateBitcrusher},
         {"pan", TrKey(L"パン"), kStereo, dsp::PanParams(), &dsp::CreatePan},
         {"imager", TrKey(L"ステレオイメージャー (左右の広がり)"), kStereo, dsp::ImagerParams(), &dsp::CreateImager},
+        // 段階 ⑤ 強さ
+        {"gate", TrKey(L"ノイズゲート"), kDynamics, dsp::GateParams(), &dsp::CreateGate},
+        {"expander", TrKey(L"エキスパンダー"), kDynamics, dsp::ExpanderParams(), &dsp::CreateExpander},
+        {"deesser", TrKey(L"ディエッサー (歯擦音を抑える)"), kDynamics, dsp::DeesserParams(), &dsp::CreateDeesser},
+        {"maximizer", TrKey(L"マキシマイザー"), kDynamics, dsp::MaximizerParams(), &dsp::CreateMaximizer},
     };
     return kBuiltins;
 }
