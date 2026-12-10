@@ -203,7 +203,7 @@ RM_TEST(Easy2D_PhysicsApi6) {
     const auto* api = static_cast<const RmPhysicsApi6*>(FindScriptApiPart(parts, RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6));
     CHECK(v4 != nullptr && api != nullptr);
     if (!v4 || !api) return;
-    CHECK(api->v4.dropThrough == v4->dropThrough && api->v4.v3.v2.characterLaunch == v4->v3.v2.characterLaunch);
+    CHECK(api->v5.v4.dropThrough == v4->dropThrough && api->v5.v4.v3.v2.characterLaunch == v4->v3.v2.characterLaunch);
 
     Scene s;
     s.SetComponentTypes({&reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<physics::Character>(), &reflect::TypeOf<physics::Collider2D>()});
