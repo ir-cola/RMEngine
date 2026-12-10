@@ -100,8 +100,7 @@ struct Play2D {
 
     void Frames(int n) {
         for (int i = 0; i < n; ++i) {
-            world.ReadInput();
-            runner.Frame(scene, world, module, {}, kStep);
+            runner.Frame(scene, world, module, {}, kStep);  // (入力はここで読む)
             physics::WorldOf(scene).Step(scene, kStep, kGravity, nullptr, nullptr, &registry);
         }
     }
@@ -163,8 +162,8 @@ RM_TEST(Easy2D_TopDownDirections) {
     // 8 方向: 45 度ずつ。
     const Vec2 d = easy::TopDownDirection(1, 0.8f, 8);
     CHECK(Near(d.x, d.y) && Near(Length(d), 1));
-    const Vec2 e = easy::TopDownDirection(1, 0.2f, 8);
-    CHECK(Near(e.y, 0) && Near(e.x, Length(Vec2{1, 0.2f})));
+    const Vec2 e = easy::TopDownDirection(0.8f, 0.2f, 8);
+    CHECK(Near(e.y, 0) && Near(e.x, Length(Vec2{0.8f, 0.2f})));
 }
 
 RM_TEST(Easy2D_StayInside) {
@@ -182,7 +181,7 @@ RM_TEST(Easy2D_CameraDeadZoneBoundsLead) {
     CHECK(Near(easy::FollowDeadZone({0, 0}, {3, -5}, {2, 4}), Vec2{2, -3}));
     CHECK(Near(easy::FollowDeadZone({0, 0}, {3, -5}, {0, 0}), Vec2{3, -5}));
     // 動ける範囲: 見える範囲 (半分 8 x 4.5) が [-10, 30] x [-2, 20] から出ない。
-    CHECK(Near(easy::ConfineCenter({0, 0}, {8, 4.5f}, {-10, -2}, {30, 20}), Vec2{-2, 2.5f}));
+    CHECK(Near(easy::ConfineCenter({-5, 0}, {8, 4.5f}, {-10, -2}, {30, 20}), Vec2{-2, 2.5f}));
     CHECK(Near(easy::ConfineCenter({40, 30}, {8, 4.5f}, {-10, -2}, {30, 20}), Vec2{22, 15.5f}));
     CHECK(Near(easy::ConfineCenter({5, 5}, {8, 4.5f}, {-10, -2}, {30, 20}), Vec2{5, 5}));
     CHECK(Near(easy::ConfineCenter({5, 5}, {8, 4.5f}, {0, 0}, {10, 4}), Vec2{5, 2}));  // 範囲が狭い: 真ん中
@@ -339,7 +338,9 @@ RM_TEST(Easy2D_SideWalksAndJumps) {
 // 横から: 壁ジャンプ (オン) と壁で滑り落ちる。オフなら壁では跳ばない。
 RM_TEST(Easy2D_SideWallJumpAndSlide) {
     for (const bool on : {true, false}) {
-        Play2D p(SideScene(on ? R"({"wallJump": true, "wallSlideSpeed": 1.5, "airJumps": 0})" : R"({"wallJump": false, "airJumps": 0})"));
+        // (押す長さで高さを変えない: すぐ離しても 3 m 跳び、壁で滑る間に地面まで落ちない)
+        Play2D p(SideScene(on ? R"({"wallJump": true, "wallSlideSpeed": 1.5, "airJumps": 0, "variableJump": false})"
+                              : R"({"wallJump": false, "airJumps": 0, "variableJump": false})"));
         p.Frames(30);
         // 右へ走って跳び、壁 (x 3) に張り付く。
         p.input.keys[VK_RIGHT] = 1;

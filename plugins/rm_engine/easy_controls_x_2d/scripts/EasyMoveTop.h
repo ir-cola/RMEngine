@@ -43,7 +43,7 @@ struct EasyMoveTop {
     RM_PROPERTY(Edit, Label="速さ (m/s)", Min=0, Max=100) float moveSpeed = 4.0f;
     RM_PROPERTY(Edit, Label="速くなるまで (秒)", Tooltip="止まっている所から一番速くなるまで。0: すぐ", Min=0, Max=10) float accelTime = 0.05f;
     RM_PROPERTY(Edit, Label="止まるまで (秒)", Tooltip="一番速い所から止まるまで。0: すぐ", Min=0, Max=10) float decelTime = 0.05f;
-    RM_PROPERTY(Edit, Label="向き", Tooltip="自由: スティックの向きのまま / 8 方向: 斜めも 45 度ずつ / 4 方向: 上下左右だけ") EasyDirections2D directions = EasyDirections2D::Free;
+    RM_PROPERTY(Edit, Label="動ける向き", Tooltip="自由: スティックの向きのまま / 8 方向: 斜めも 45 度ずつ / 4 方向: 上下左右だけ") EasyDirections2D directions = EasyDirections2D::Free;
     RM_PROPERTY(Edit, Label="進む向きを向く", Tooltip="左右反転: 左へ進むと Transform 2D の大きさ X を - に / 進む向きへ回す: 右 (+X) を進む向きへ") EasyFacing2D facing = EasyFacing2D::FlipX;
     RM_PROPERTY(Edit, Label="低速", Tooltip="低速のアクションを押している間、ゆっくり動く (東方のように細かくよける)") bool slowMode = false;
     RM_PROPERTY(Edit, Label="低速の速さ (m/s)", Min=0, Max=100) float slowSpeed = 1.8f;
