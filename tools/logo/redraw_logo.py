@@ -67,12 +67,10 @@ bm = Image.fromarray(((inside & ~dark & (shade > 0.3) & (np.array(gp) == 0)) * 2
 sm = Image.fromarray((inside * 255).astype(np.uint8))
 sm = sm.crop(sm.getbbox())
 bm = bm.crop(Image.fromarray((inside * 255).astype(np.uint8)).getbbox())
-k = BIKE_W * S / bm.width
-bm = bm.resize((int(bm.width * k), int(bm.height * k)), Image.LANCZOS).rotate(BIKE_ROT, Image.BICUBIC, expand=True).point(lambda v: 255 if v >= 128 else 0)
-white.paste(255, (int(BIKE_CX * S - bm.width / 2), int(BIKE_CY * S - bm.height / 2)), bm)
-sm = sm.resize((int(sm.width * k), int(sm.height * k)), Image.LANCZOS).rotate(BIKE_ROT, Image.BICUBIC, expand=True).point(lambda v: 255 if v >= 128 else 0)
-sil = Image.new('L', white.size, 0)
-sil.paste(255, (int(BIKE_CX * S - sm.width / 2), int(BIKE_CY * S - sm.height / 2)), sm)
+def pad(im):
+    o = Image.new("L", (im.width + 16, im.height + 16), 0); o.paste(im, (8, 8)); return o
+bm, sm = pad(bm), pad(sm)               # バイクは描いた大きさのまま (小さくする前) でたどる。小さくしてからたどると円がゆがむ
+BIKE_K = BIKE_W * S / (bm.width - 16)   # たどった線をロゴの大きさへ縮める倍率
 
 def trace(white):
     # --- 3. 輪郭をたどる (画素の辺をつないで閉じた輪にする。中が右側) ---
@@ -197,7 +195,11 @@ def trace(white):
     return paths
 
 paths = trace(white)
-sil_paths = trace(sil)          # バイクの全体の形 (黒い所の下地と輪郭に使う)
+def place(ps):                          # バイクの線をロゴの中の位置へ (縮めて動かす)
+    off = np.array([BIKE_CX * S - bm.width * BIKE_K / 2, BIKE_CY * S - bm.height * BIKE_K / 2])
+    return [P * BIKE_K + off for P in ps]
+bike_paths = place(trace(bm))           # バイクの白い所
+sil_paths = place(trace(sm))            # バイクの全体の形 (黒い所の下地と輪郭に使う)
 
 # --- 3.5 描き直す形 (横の長い線・斜めの帯) ---
 def poly(pts): paths.append(np.array(pts, float) * S)
@@ -220,7 +222,8 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
 <stop offset="{520 / H:.4f}" stop-color="#eef2f8"/><stop offset="{575 / H:.4f}" stop-color="#cfd8e6"/><stop offset="1" stop-color="#b6c2d4"/>
 </linearGradient>
 </defs>
-<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
 <path d="{dpath(paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
+<path d="{dpath(sil_paths)}" fill="#06080d" stroke="url(#metal)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke fill"/>
+<path d="{dpath(bike_paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
 </svg>'''
 open(OUT, 'w').write(svg)
