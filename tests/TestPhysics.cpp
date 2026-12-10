@@ -648,9 +648,20 @@ float RodAngle(Scene& s, int rod) {
     return std::atan2(p.turn.m[2][0], p.turn.m[2][2]) * 180.f / 3.14159265f;
 }
 
+// 棒の先の側の半分 (中心から +Z の端まで) が x = `x` を通る所の z。届かないときは大きな数。
+float RodZAt(Scene& s, int rod, float x) {
+    const Pose p = PoseOf(space3d::WorldMatrix(space3d::Mat4{}, Get<space3d::Transform>(s, rod)));
+    const float dx = p.turn.m[2][0], dz = p.turn.m[2][2];
+    if (dx < 1e-3f) return 1e9f;
+    const float t = (x - p.position.x) / dx;
+    return t >= 0 && t <= 1 ? p.position.z + t * dz : 1e9f;
+}
+
 }  // namespace
 
 // 速く回る棒が、薄い壁を抜けない (段 2: 回る速さを落とす)。壁が無ければ、その速さで向こうまで回る。穴 5。
+// 壁に当たった棒は押されて横にずれ、そのまま回り続けてよい (向きは 90 度を越える)。抜けたかは、壁の真ん中 (x = 0.8) で
+// 棒が壁の向こう (z が負) に出たかで見る。
 RM_TEST(Physics_Fast_SpinningRodDoesNotPassThinWall) {
     // 1 刻みに 40 度: 80 度の次は 120 度。90 度の所 (棒が +X を向く) にある厚さ 1 cm の壁を、ふつうなら飛び越える。
     constexpr float kSpin = 2400;
@@ -662,20 +673,21 @@ RM_TEST(Physics_Fast_SpinningRodDoesNotPassThinWall) {
         Run(w, s, 3);
         CHECK(RodAngle(s, rod) > 100);  // 壁が無い: 回り続ける
         const auto spin = w.AngularVelocity(s, rod);
-        CHECK(spin && Near(spin->y, kSpin, 1));
+        CHECK(spin && spin->y > kSpin * 0.99f && spin->y <= kSpin);  // (Jolt の回転の減衰で少し落ちる)
     }
     Scene s = NewScene();
     const int rod = Rod(s);
     Box3(s, "wall", {0.9f, 0, 0}, {0.6f, 0.5f, 0.01f}, std::nullopt);  // x = 0.6 〜 1.2、z = ±0.005
     PhysicsWorld w;
     CHECK(w.SetAngularVelocity(s, rod, {0, kSpin, 0}));
-    float most = 0;
+    float least = 1e9f;
     for (int i = 0; i < 30; ++i) {
         Run(w, s, 1);
-        most = std::max(most, RodAngle(s, rod));
+        least = std::min(least, RodZAt(s, rod, 0.8f));
         if (i == 0) CHECK(w.SpinsAtRisk() == 1);
     }
-    CHECK(most < 90);  // 壁の手前で止まった (向こう側へ回っていない)
+    CHECK(least > -0.005f);  // 壁 (z = ±0.005) の向こうへ出ていない
+    CHECK(std::fabs(w.AngularVelocity(s, rod)->y) < 2000);  // 壁で回る速さが落ちた
 }
 
 // 段 3: 抜けそうな物が多いフレームだけ、全体の細かさを物理の設定の上限まで上げる。上限 1 なら上げない。
@@ -764,8 +776,14 @@ RM_TEST(Physics_Api_CollisionExitOnceWhenApart) {
     const int ball = Bullet(s, {-3, 0, 0}, 0.2f);
     PhysicsWorld w;
     w.SetVelocity(s, ball, {5, 0, 0});
-    std::vector<HookCall> all = RunCollect(w, s, 60);  // 当たって止まる (まだ触れている)
+    // 当たって止まり、眠る (Jolt は眠ると「離れた」と知らせるが、触れ終わりにはしない)。
+    std::vector<HookCall> all = RunCollect(w, s, 120);
+    CHECK(w.Sleeping(ball) == true);
     CHECK(Count(all, ball, RM_HOOK_HIT) == 1 && Count(all, ball, RM_HOOK_COLLISION_EXIT) == 0);
+    // 起こすだけ (触れたまま): 触れ始めも触れ終わりも出ない。
+    CHECK(w.WakeUp(s, ball));
+    all = RunCollect(w, s, 5);
+    CHECK(Count(all, ball, RM_HOOK_HIT) == 0 && Count(all, ball, RM_HOOK_COLLISION_EXIT) == 0);
     w.SetVelocity(s, ball, {-5, 0, 0});  // 離れる
     all = RunCollect(w, s, 30);
     CHECK(Count(all, ball, RM_HOOK_COLLISION_EXIT) == 1 && Count(all, wall, RM_HOOK_COLLISION_EXIT) == 1);
@@ -880,45 +898,3 @@ RM_TEST(Physics_Hooks_FixedUpdateAndCollisionExitReachScripts) {
     g_probeWorld = nullptr;
 }
 
-// TEMP_DEBUG
-RM_TEST(ZZDebug_Fast) {
-    {
-        Scene s = NewScene();
-        const int wall = Box3(s, "wall", {0, 0, 0}, {1, 4, 4}, std::nullopt);
-        const int ball = Bullet(s, {-3, 0, 0}, 0.2f);
-        PhysicsWorld w;
-        w.SetVelocity(s, ball, {5, 0, 0});
-        for (int i = 0; i < 60; ++i) {
-            std::vector<HookCall> h;
-            w.Step(s, kStep, kGravity, &h, nullptr);
-            for (auto& c : h) std::printf("exit-case step %d: e%d hook%d other%d x=%f\n", i, c.entity, c.hook, c.other, Get<space3d::Transform>(s, ball).position.x);
-        }
-        (void)wall;
-    }
-    {
-        Scene slow = NewScene();
-        const int zone2 = Box3(slow, "zone", {0, 0, 0}, {1, 4, 4}, std::nullopt);
-        Get<Collider>(slow, zone2).trigger = true;
-        const int ball = Bullet(slow, {-3, 0, 0});
-        PhysicsWorld w2;
-        w2.SetVelocity(slow, ball, {5, 0, 0});
-        for (int i = 0; i < 120; ++i) {
-            std::vector<HookCall> h;
-            w2.Step(slow, kStep, kGravity, &h, nullptr);
-            for (auto& c : h) std::printf("trig step %d: e%d hook%d other%d x=%f\n", i, c.entity, c.hook, c.other, Get<space3d::Transform>(slow, ball).position.x);
-        }
-    }
-    {
-        Scene s = NewScene();
-        const int rod = Rod(s);
-        PhysicsWorld w;
-        w.SetAngularVelocity(s, rod, {0, 2400, 0});
-        for (int i = 0; i < 3; ++i) { Run(w, s, 1); std::printf("free rod %d: angle %f spin %f\n", i, RodAngle(s, rod), w.AngularVelocity(s, rod)->y); }
-        Scene s2 = NewScene();
-        const int rod2 = Rod(s2);
-        Box3(s2, "wall", {0.9f, 0, 0}, {0.6f, 0.5f, 0.01f}, std::nullopt);
-        PhysicsWorld w2;
-        w2.SetAngularVelocity(s2, rod2, {0, 2400, 0});
-        for (int i = 0; i < 12; ++i) { Run(w2, s2, 1); std::printf("wall rod %d: angle %f spin %f risk %d\n", i, RodAngle(s2, rod2), w2.AngularVelocity(s2, rod2)->y, w2.SpinsAtRisk()); }
-    }
-}

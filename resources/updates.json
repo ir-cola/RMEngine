@@ -17,6 +17,10 @@
         {
           "ja": "物理: 速い物が薄い壁を抜けにくくしました (1 刻みで通り過ぎたトリガーも届く・メッシュを裏から抜けない「両面で当たる」・円錐の先・速く回る剣やプロペラ)。剛体に「回る速さの上限」、シーンの物理に「当たりの細かさの上限」を足しました",
           "en": "Physics: fast objects no longer pass through thin walls as easily (triggers crossed within one step are reported, meshes block from behind with \"Double-sided\", cone tips, fast-spinning swords and propellers). Added \"Max spin speed\" to rigid bodies and \"Max collision steps\" to scene physics"
+        },
+        {
+          "ja": "物理: 止まって眠った物を起こすと、触れたままなのに OnHit (トリガーなら OnTriggerEnter) がもう一度届いていたのを直しました",
+          "en": "Physics: fixed OnHit (or OnTriggerEnter for triggers) firing again when a resting, sleeping object was woken while still touching"
         }
       ]
     },
