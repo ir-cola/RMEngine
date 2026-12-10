@@ -58,21 +58,6 @@ inline float FollowGain(float current, float target, float attackCoef, float rel
     return target + (current - target) * coef;
 }
 
-struct Layout {
-    int sampleRate = 48000, stride = 2, channels = 2;
-
-    void Prepare(int sr, int ch) {
-        sampleRate = sr > 0 ? sr : 48000;
-        stride = std::max(1, ch);
-        channels = std::min(stride, kMaxChannels);
-    }
-    float Peak(const float* frame) const {
-        float p = 0;
-        for (int c = 0; c < channels; ++c) p = std::max(p, std::abs(frame[c]));
-        return p;
-    }
-};
-
 // ---- コンプレッサー ----
 
 class Compressor final : public Effect {

@@ -105,7 +105,9 @@ float MaxStep(const std::vector<float>& s, int channels) {
 }  // namespace
 
 RM_TEST(AudioFx_BuiltinsAreWellFormed) {
-    const char* ids[] = {"eq", "highpass", "lowpass", "reverb", "delay", "compressor", "limiter", "ducking"};
+    const char* ids[] = {"eq", "highpass", "lowpass", "reverb", "delay", "compressor", "limiter", "ducking",
+                         // 段階 ④ 色づけ
+                         "chorus", "flanger", "phaser", "tremolo", "saturator", "overdrive", "distortion", "bitcrusher", "pan", "imager"};
     CHECK(BuiltinEffects().size() == std::size(ids));
     for (const char* id : ids) {
         const EffectKind* k = FindBuiltinEffect(id);

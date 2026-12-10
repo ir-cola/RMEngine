@@ -8,7 +8,8 @@
 //   EffectContext 計算の外から読むもの (ほかのバスの今の大きさ: ダッキング = サイドチェイン)
 //
 // 組み込みの種類は BuiltinEffects() (段階 ①: イコライザー・ハイパス・ローパス・リバーブ・ディレイ・コンプレッサー・
-// リミッター・ダッキング)。ほかのプラグインは kAudioEffectPoint に EffectKind を差し出して種類を足せる。
+// リミッター・ダッキング。④ 色づけ: コーラス・フランジャー・フェイザー・トレモロ・歪み 3 種・ビットクラッシャー・パン・
+// ステレオイメージャー)。ほかのプラグインは kAudioEffectPoint に EffectKind を差し出して種類を足せる。
 //
 // 呼ぶ順 (音のスレッドで。ゲームのスレッドからは呼ばない):
 //   Prepare(sampleRate, channels) → (Set(values) → Process(samples, frames, ctx))... → Reset() (止めたとき)
@@ -78,7 +79,8 @@ struct EffectKind {
 // RuntimeRegistry の口: 中身は EffectKind (static)。ほかのプラグインが効果の種類を足す。
 inline constexpr char kAudioEffectPoint[] = "rm_engine.audio.effect";
 
-// 組み込みの種類 (段階 ①)。id: "eq" "highpass" "lowpass" "reverb" "delay" "compressor" "limiter" "ducking"。
+// 組み込みの種類。段階 ①: "eq" "highpass" "lowpass" "reverb" "delay" "compressor" "limiter" "ducking"。
+// 段階 ④ 色づけ: "chorus" "flanger" "phaser" "tremolo" "saturator" "overdrive" "distortion" "bitcrusher" "pan" "imager"。
 std::span<const EffectKind> BuiltinEffects();
 // id の種類 (組み込みから。無い: null)。プラグインの種類はそれを差し出した RuntimeRegistry から探す (AudioEngine が持つ)。
 const EffectKind* FindBuiltinEffect(std::string_view id);
