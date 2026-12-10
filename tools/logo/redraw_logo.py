@@ -35,6 +35,12 @@ sw_x = np.linspace(118, 914, 400)
 sw_lo = [(x, sw_bot(x)) for x in sw_x]
 sw_hi = [(x, sw_bot(x) - max(0.0, sw_thk(x) * min(1.0, (x - 118) / 30))) for x in sw_x]
 d.polygon([(100, 700), (100, 650)] + [(x, y - 14) for x, y in sw_hi[::8] if x < 896] + [(896, 540)] + [(x, y + 8) for x, y in sw_lo[::8] if x < 896][::-1], fill=0)   # 元の線を消す
+# 上の輪の線の左はし (STEL の右上に刺さる所) も、先へ細くとがらせる
+UL = lambda x: -0.3697 * x + 678.97                                                       # 線の中心の式 (綴りを直したときに測った)
+UL_TIP, UL_FULL = 1128, 1330                                                               # とがった先・元の太さに戻る所
+d.polygon([(UL_TIP - 8, UL(UL_TIP - 8) - 7), (UL_FULL, UL(UL_FULL) - 7), (UL_FULL, UL(UL_FULL) + 7), (UL_TIP - 8, UL(UL_TIP - 8) + 7)], fill=0)
+ul_x = np.linspace(UL_TIP, UL_FULL + 6, 60)
+ul_h = [1.65 * min(1.0, (x - UL_TIP) / (UL_FULL - UL_TIP)) ** 0.8 for x in ul_x]            # 太さの半分
 d.rectangle([947, 493, 976, 508], fill=0)
 pb = (880, 410, 1010, 570)                                                                 # P を横切る細い暗い線を埋める
 soft.paste(soft.crop(pb).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)), pb[:2])
@@ -42,6 +48,7 @@ soft = soft.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))   
 big = soft.resize((W * S, H * S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.6 * S))
 white = big.point(lambda v: 255 if v >= 128 else 0)
 ImageDraw.Draw(white).polygon([(x * S, y * S) for x, y in sw_lo + sw_hi[::-1]], fill=255)
+ImageDraw.Draw(white).polygon([(x * S, (UL(x) - h) * S) for x, h in zip(ul_x, ul_h)] + [(x * S, (UL(x) + h) * S) for x, h in zip(ul_x, ul_h)][::-1], fill=255)
 
 # --- 2. バイク: 白い塗りに、影の面と面の折れ目だけ黒く抜く (元の試作の車と同じ「一部の輪郭だけ」の調子) ---
 nrm = np.array(Image.open(BIKE + '_normal.png').convert('RGBA')).astype(float)
