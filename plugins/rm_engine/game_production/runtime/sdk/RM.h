@@ -19,6 +19,9 @@
 //       void OnHit(rm::Entity self, rm::Entity other);           // `other` に触れ始めた (離れるまで 1 回)
 //       void OnTriggerEnter(rm::Entity self, rm::Entity other);  // `other` がトリガーに入った (またはこちらが入った)
 //       void OnTriggerExit(rm::Entity self, rm::Entity other);   // ... そして出た
+//       void OnCollisionExit(rm::Entity self, rm::Entity other); // `other` から離れた (OnHit の対)
+//       void OnFixedUpdate(rm::Entity self, float dt);           // 固定の刻みごと、物理が進む直前に (dt = 刻みの秒数。
+//                                                                // 1 フレームに 0 回以上。力を毎刻み同じだけかけるならここで)
 //       // ゲーム UI (RMUI.h: エンティティの ボタン) と一緒に - フレームのシステムの後:
 //       void OnClick(rm::Entity self);                           // ボタンが押された (マウス / 決定)
 //       // rm::Events (下) - フレームの Tick の後:

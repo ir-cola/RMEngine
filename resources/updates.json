@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.126",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "物理: スクリプトから回す力 (AddTorque)・ある点を押す (AddForceAtPoint)・回る速さ・眠っているか / 起こす・重力の読み書き・球に重なる物 (OverlapSphere)・壁の手前で止まる移動 (MoveTo) を使えるようにしました",
+          "en": "Physics: scripts can now apply torque (AddTorque), push at a point (AddForceAtPoint), read and set angular velocity, check and wake sleeping bodies, read and set gravity, find objects overlapping a sphere (OverlapSphere), and move while stopping before walls (MoveTo)"
+        },
+        {
+          "ja": "スクリプト: 触れ終わり (OnCollisionExit) と、物理の刻みごとに呼ばれる OnFixedUpdate を足しました (前のプロジェクトは「スクリプトをビルド」を 1 回押してください)",
+          "en": "Scripts: added OnCollisionExit (contact ended) and OnFixedUpdate (called every physics step) (for older projects, press \"Build scripts\" once)"
+        },
+        {
+          "ja": "物理: 速い物が薄い壁を抜けにくくしました (1 刻みで通り過ぎたトリガーも届く・メッシュを裏から抜けない「両面で当たる」・円錐の先・速く回る剣やプロペラ)。剛体に「回る速さの上限」、シーンの物理に「当たりの細かさの上限」を足しました",
+          "en": "Physics: fast objects no longer pass through thin walls as easily (triggers crossed within one step are reported, meshes block from behind with \"Double-sided\", cone tips, fast-spinning swords and propellers). Added \"Max spin speed\" to rigid bodies and \"Max collision steps\" to scene physics"
+        }
+      ]
+    },
+    {
       "version": "0.0.125",
       "date": "2026-12-09",
       "items": [

@@ -1,13 +1,17 @@
-// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる。再生しているシーンに対して働く。
+// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる、回る・重なり・眠る・重力・MoveTo。再生しているシーンに対して働く。
 // RmApi::ctx はゲーム制作の ScriptWorld。
 
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
 
+#include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/physics/runtime/sdk/RMPhysicsAbi.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
+#include <vector>
 
 namespace rm::physics {
 
@@ -186,6 +190,80 @@ int DropThroughApi(void* ctx, uint64_t e) {
 
 constexpr RmPhysicsApi4 kTable4{kTable3, &DropThroughApi};
 
+// 版 5: 回る・重なり・眠る・重力・壁の手前で止まる移動。
+void Write3(Vec3 v, float out[3]) { out[0] = v.x, out[1] = v.y, out[2] = v.z; }
+
+int AddTorqueApi(void* ctx, uint64_t e, const float t[3], int impulse) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).AddTorque(*s, static_cast<int>(e), {t[0], t[1], t[2]}, impulse != 0) ? 1 : 0;
+}
+
+int AddForceAtPointApi(void* ctx, uint64_t e, const float f[3], const float p[3], int impulse) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).AddForceAtPoint(*s, static_cast<int>(e), {f[0], f[1], f[2]}, {p[0], p[1], p[2]}, impulse != 0) ? 1 : 0;
+}
+
+int GetAngularVelocityApi(void* ctx, uint64_t e, float out[3]) {
+    Write3({0, 0, 0}, out);
+    game_production::Scene* s = SceneOf(ctx);
+    const auto v = s && IdOk(e) ? WorldOf(*s).AngularVelocity(*s, static_cast<int>(e)) : std::nullopt;
+    if (!v) return 0;
+    Write3(*v, out);
+    return 1;
+}
+
+int SetAngularVelocityApi(void* ctx, uint64_t e, const float v[3]) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).SetAngularVelocity(*s, static_cast<int>(e), {v[0], v[1], v[2]}) ? 1 : 0;
+}
+
+int IsSleepingApi(void* ctx, uint64_t e) {
+    game_production::Scene* s = SceneOf(ctx);
+    const PhysicsWorld* w = s ? FindWorldOf(*s) : nullptr;  // (眠っているかを聞くだけで世界を作らない)
+    return w && IdOk(e) && w->Sleeping(static_cast<int>(e)).value_or(false) ? 1 : 0;
+}
+
+int WakeUpApi(void* ctx, uint64_t e) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).WakeUp(*s, static_cast<int>(e)) ? 1 : 0;
+}
+
+int GetGravityApi(void* ctx, float out[3]) {
+    game_production::Scene* s = SceneOf(ctx);
+    const PhysicsSettings* settings = s ? s->Setting<PhysicsSettings>() : nullptr;
+    Write3(settings ? settings->gravity : PhysicsSettings{}.gravity, out);
+    return settings ? 1 : 0;
+}
+
+int SetGravityApi(void* ctx, const float g[3]) {
+    game_production::Scene* s = SceneOf(ctx);
+    PhysicsSettings* settings = s ? s->Setting<PhysicsSettings>() : nullptr;
+    if (!settings || !std::isfinite(g[0]) || !std::isfinite(g[1]) || !std::isfinite(g[2])) return 0;
+    settings->gravity = {g[0], g[1], g[2]};  // (Play のコピーのシーン: ■ で元に戻る。次のステップから効く)
+    return 1;
+}
+
+int OverlapSphereApi(void* ctx, const float c[3], float radius, uint64_t ignore, int triggers, uint64_t* out, int max) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s) return 0;
+    const std::vector<int> found = WorldOf(*s).OverlapSphere({c[0], c[1], c[2]}, radius, IgnoreOf(ignore), triggers != 0);
+    for (int i = 0; out && i < max && i < static_cast<int>(found.size()); ++i) out[i] = static_cast<uint64_t>(std::max(found[static_cast<size_t>(i)], 0));
+    return static_cast<int>(found.size());
+}
+
+int MoveToApi(void* ctx, uint64_t e, const float p[3], RmRayHit* hit) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s || !IdOk(e)) return 0;
+    const PhysicsWorld::MoveResult r = WorldOf(*s).MoveTo(*s, static_cast<int>(e), {p[0], p[1], p[2]});
+    if (!r.moved) return 0;
+    if (!r.hit) return 1;
+    WriteHit(*r.hit, hit);
+    return 2;
+}
+
+constexpr RmPhysicsApi5 kTable5{kTable4,           &AddTorqueApi,  &AddForceAtPointApi, &GetAngularVelocityApi, &SetAngularVelocityApi, &IsSleepingApi,
+                                &WakeUpApi,        &GetGravityApi, &SetGravityApi,      &OverlapSphereApi,      &MoveToApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -205,6 +283,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart3() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart4() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION4, &kTable4};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart5() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION5, &kTable5};
     return part;
 }
 

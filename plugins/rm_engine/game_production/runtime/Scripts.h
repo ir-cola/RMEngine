@@ -413,6 +413,10 @@ public:
     // 順 (Tick と同じ) で呼ぶ。そのあと、それらが壊した / 外したものを片付ける (ApplyAsked)。
     void Deliver(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order,
                  std::span<const HookCall> calls);
+    // 固定の刻み 1 回 (SystemRunner::Advance の beforeFixed から、物理より前に): 始まって有効な、OnFixedUpdate を持つ
+    // スクリプトすべてに、スクリプトの順で `dt` (刻みの秒数) を渡して呼ぶ。その間 rm::DeltaTime() も `dt`。そのあと、それらが
+    // 壊した / 外したものを片付ける (ApplyAsked)。OnFixedUpdate を持つ型が無ければ何もしない。
+    void FixedStep(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order, float dt);
     // 送られたイベント (rm::Events): 届く OnEvent を持つ、始まって有効なスクリプトそれぞれに、スクリプトの
     // 順で。その間に送られたものは続けて (多くても数回)。そのあと、それらが壊したものを片付ける。
     // Frame と Deliver は、それぞれの終わりにこれを行う。

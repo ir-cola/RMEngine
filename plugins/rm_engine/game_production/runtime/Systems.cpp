@@ -94,7 +94,7 @@ void SystemRunner::Run(size_t index, SystemContext& ctx) {
     systems_[index]->run(ctx);
 }
 
-int SystemRunner::Advance(Scene& scene, double dt, float fixedStep) {
+int SystemRunner::Advance(Scene& scene, double dt, float fixedStep, const std::function<void(float)>& beforeFixed) {
     RM_PROFILE("システム", profile::Category::Systems);
     dt = std::max(0.0, dt);
     hooks_.clear();
@@ -105,6 +105,7 @@ int SystemRunner::Advance(Scene& scene, double dt, float fixedStep) {
         // 少し余裕を持たせる。0.02 秒刻みで 0.1 秒分のフレームは 5 ステップ (丸め誤差で 4 にはしない)。
         const double eps = fixedStep * 1e-6;
         while (carry_ + eps >= fixedStep && steps < kMaxFixedSteps) {
+            if (beforeFixed) beforeFixed(fixedStep);
             for (size_t i = 0; i < systems_.size(); ++i) {
                 if (systems_[i]->phase != SystemPhase::Fixed) continue;
                 SystemContext ctx{scene, fixedStep, fixedTime_, frames_, camera_, &hooks_, &assets_, &events_, registry_, globals_};

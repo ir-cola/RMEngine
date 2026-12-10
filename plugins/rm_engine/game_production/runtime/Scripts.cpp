@@ -784,6 +784,8 @@ const char* HookName(int hook) {
         case RM_HOOK_TRIGGER_EXIT: return "OnTriggerExit";
         case RM_HOOK_CLICK: return "OnClick";
         case RM_HOOK_EVENT: return "OnEvent";
+        case RM_HOOK_COLLISION_EXIT: return "OnCollisionExit";
+        case RM_HOOK_FIXED_UPDATE: return "OnFixedUpdate";
         default: return "EndPlay";
     }
 }
@@ -1589,6 +1591,25 @@ void ScriptRunner::Deliver(Scene& scene, ScriptWorld& world, const ScriptModule&
     }
     ApplyAsked(scene, world, module, order);
     DeliverEvents(scene, world, module, order);  // (それらのフックが送ったもの)
+}
+
+void ScriptRunner::FixedStep(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order, float dt) {
+    if (!module.Loaded()) return;
+    const std::vector<const reflect::TypeDesc*> types = module.Types();
+    const bool any = std::any_of(types.begin(), types.end(), [&](const reflect::TypeDesc* t) {
+        const ScriptType* st = t ? module.Find(t->name) : nullptr;
+        return st && st->script && st->script->onFixedUpdate;
+    });
+    if (!any) return;  // (OnFixedUpdate を持つ型が無い: 毎刻みスクリプトを集めない)
+    RM_PROFILE("スクリプト (固定の刻み)", profile::Category::Scripts);
+    world.scene = &scene;
+    const float frameDt = std::exchange(world.dt, dt);
+    for (const Instance& in : Collect(scene, module, order)) {
+        if (!in.type->script->onFixedUpdate || !in.active || !started_.contains(in.data) || crashed_.contains(in.data)) continue;
+        Call(world, in, RM_HOOK_FIXED_UPDATE, dt);
+    }
+    world.dt = frameDt;
+    ApplyAsked(scene, world, module, order);
 }
 
 void ScriptRunner::ApplyAsked(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order) {
