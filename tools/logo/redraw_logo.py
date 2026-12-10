@@ -234,7 +234,7 @@ sil_paths = place(trace(sm, 900))            # バイクの全体の形 (黒い�
 
 # --- 3.5 描き直す形 (横の長い線・斜めの帯) ---
 def poly(pts): paths.append(np.array(pts, float) * S)
-poly([(28, 393), (130, 390.4), (2040, 390.4), (2142, 393), (2040, 395.6), (130, 395.6)])
+bar_paths = [np.array([(28, 393), (130, 390.4), (2040, 390.4), (2142, 393), (2040, 395.6), (130, 395.6)], float) * S]   # 横の長い線: 別の層にして、文字・星・輪の線より手前に描く (重なった所で線がまざらない)
 SH = 0.875                                                                                  # 帯の傾き (下へ 1 進むと左へ 0.875)
 for right, top in ((184, 410), (887, 410), (2030, 410)):                                    # 一番太い帯の右上の角
     x, hgt = right, 26
@@ -258,5 +258,6 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
 </linearGradient>
 </defs>
 <path d="{dpath(paths)}" fill="url(#metal)" fill-rule="evenodd" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
+<path d="{dpath(bar_paths)}" fill="url(#metal)" stroke="#06080d" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke fill"/>
 {bike_svg}</svg>'''
 open(OUT, 'w').write(svg)
