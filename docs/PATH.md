@@ -63,7 +63,7 @@
 - 核 `paths` (プラグインの名前は 5 文字以上の決まりなので `paths`。C++ の名前空間と口の名前は `path` のまま): 部品 2 つ・システム「道」(毎フレーム、Tween と同じ所で動かす)・スクリプト `rm::Path` (`sdk/RMPath.h`)
   - `Play(e)` / `Stop(e)` / `Playing(e)`・`SetSpeed(e, v)` / `Speed(e)`・`SetProgress(e, 0..1)` / `Progress(e)`・
     `SetDistance(e, d)` / `Distance(e)`・`Length(道)`・`PointAt(道, 0..1)` (ワールドの位置)
-- つなぎ `path_x_3d` / `path_x_2d` / `path_x_physics`
+- つなぎ `path_x_3d` / `path_x_2d` / `path_x_physics` / `path_x_navigation` (道 × ナビ: 道に沿って動く床に、横から見るナビの動く者を乗せる。docs/NAVIGATION.md 18-4)
 - エディター:
   - 道の線と点 (選んでいる間)。点をシーンビューでドラッグ (3D: 道具 `scene_tool`、2D: その 2D の道具)。Undo に積む
   - 点を足す / 消す (インスペクターの一覧。選んだ点の後ろに足す)

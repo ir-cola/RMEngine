@@ -416,18 +416,34 @@ NavVolume AsVolume(const SideVolume& v) {
 
 }  // namespace
 
-std::vector<std::vector<Vec2>> SideSolids(const Scene& scene, const Worlds& worlds, const SideVolume& v, std::span<const NavSourceInfo* const> sources,
-                                          const game_production::AssetAccess* assets) {
+navigation::SideInput SideInputOf(const Scene& scene, const Worlds& worlds, const SideVolume& v, std::span<const NavSourceInfo* const> sources,
+                                  const game_production::AssetAccess* assets) {
     navigation::NavInput in;
     CollectInput(scene, worlds, AsVolume(v), sources, assets, {}, in);
-    std::vector<std::vector<Vec2>> out;
-    for (navigation::NavAreaVolume& w : in.walls) out.push_back(std::move(w.outline));
+    navigation::SideInput out;
+    for (navigation::NavAreaVolume& w : in.walls) out.solids.push_back({std::move(w.outline), w.oneWayUp});
+    out.ladders = std::move(in.ladders);
+    for (const game_production::TreeEntry& t : scene.TreeOrder()) {
+        const NavLadder* l = t.activeInHierarchy ? Find<NavLadder>(*t.entity) : nullptr;
+        if (l) out.ladders.push_back(LadderOutline(*l, WorldOf(worlds, t.entity->data.id)));
+    }
+    // 動く床: 通る所が範囲に触れる、乗れる床 (18-4)。
+    std::vector<NavPlatform> platforms;
+    for (const NavSourceInfo* s : sources) {
+        if (s->platforms && std::string_view(s->space ? s->space : "3d") == "2d") s->platforms(scene, worlds, platforms);
+    }
+    for (NavPlatform& p : platforms) {
+        const bool inside = std::any_of(p.track.begin(), p.track.end(), [&](Vec2 q) {
+            return q.x >= v.min.x - p.half && q.x <= v.max.x + p.half && q.y >= v.min.y && q.y <= v.max.y;
+        });
+        if (p.ride && inside) out.platforms.push_back({p.entity, std::move(p.track), p.closed, p.half, p.top});
+    }
     return out;
 }
 
 navigation::SideParams SideParamsOf(const SideVolume& v, const NavSettings& settings) {
     navigation::SideParams p;
-    if (const NavAgentType* t = FindAgentType(settings, v.comp.agentType)) p.radius = t->radius, p.height = std::min(t->height, 100.f);
+    if (const NavAgentType* t = FindAgentType(settings, v.comp.agentType)) p.radius = t->radius, p.height = std::min(t->height, 100.f), p.maxSlope = t->maxSlope;
     p.jumpHeight = std::max(0.f, v.comp.jumpHeight);
     p.jumpDistance = std::max(0.f, v.comp.jumpDistance);
     p.dropHeight = std::max(0.f, v.comp.dropHeight);
@@ -441,8 +457,25 @@ uint64_t SideFingerprint(const Scene& scene, const Worlds& worlds, const SideVol
     navigation::Hasher h;
     h.Int(static_cast<int64_t>(Fingerprint(scene, worlds, AsVolume(v), t ? *t : NavAgentType{}, sources, assets)));
     const navigation::SideParams p = SideParamsOf(v, settings);
-    for (const float f : {p.radius, p.height, p.jumpHeight, p.jumpDistance, p.dropHeight, p.cell}) h.Float(f);
+    for (const float f : {p.radius, p.height, p.jumpHeight, p.jumpDistance, p.dropHeight, p.cell, p.maxSlope}) h.Float(f);
+    for (const game_production::TreeEntry& te : scene.TreeOrder()) {
+        const SceneEntity& e = *te.entity;
+        const Component* c = e.FindComponent(reflect::TypeOf<NavLadder>().name);
+        if (!c || !c->Known()) continue;
+        h.Int(te.activeInHierarchy ? 1 : 0);
+        HashComponent(h, e, *c, worlds);
+    }
     return h.Value();
+}
+
+std::vector<Vec2> LadderOutline(const NavLadder& l, const space3d::Mat4& world) {
+    std::vector<Vec2> out;
+    const float hx = std::fabs(l.size.x) * 0.5f, hy = std::fabs(l.size.y) * 0.5f;
+    for (const Vec2 c : {Vec2{-hx, -hy}, Vec2{hx, -hy}, Vec2{hx, hy}, Vec2{-hx, hy}}) {
+        const Vec3 w = space3d::TransformPoint(world, {l.offset.x + c.x, 0, l.offset.y + c.y});
+        out.push_back({w.x, w.z});
+    }
+    return out;
 }
 
 std::optional<NavVolume> FindVolume(const Scene& scene, const Worlds& worlds, int entity) {
@@ -499,15 +532,18 @@ bool CollectInput(const Scene& scene, const Worlds& worlds, const NavVolume& vol
             if (shape.entity == volume.entity) continue;  // (ナビメッシュ自身)
             const uint8_t code = r != rules.end() && r->second.mode ? r->second.code : navigation::kAreaNormal;
             // 2D の壁: ふつうは歩けない柱。ナビの形が「エリアを決める」なら、そのエリアの床に。
-            for (const std::vector<Vec2>& poly : shape.polygons) {
+            for (size_t pi = 0; pi < shape.polygons.size(); ++pi) {
+                const std::vector<Vec2>& poly = shape.polygons[pi];
                 if (poly.size() < 3) continue;
                 navigation::NavAreaVolume v;
                 v.outline = poly;
+                if (pi < shape.oneWayUps.size()) v.oneWayUp = shape.oneWayUps[pi];
                 v.minY = -1.f, v.maxY = 1.f;
                 const bool area = r != rules.end() && r->second.mode == NavGeometryMode::Area;
                 v.area = area ? code : navigation::kAreaNone;
                 (area ? out.volumes : out.walls).push_back(std::move(v));
             }
+            for (const std::vector<Vec2>& ladder : shape.ladders) out.ladders.push_back(ladder);
             // 三角形ごとのエリア (口が決めた物): 物の部品「ナビの形」がエリアを決めていなければ、それを使う。
             const bool own = !shape.areas.empty() && !(r != rules.end() && r->second.mode);
             for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {

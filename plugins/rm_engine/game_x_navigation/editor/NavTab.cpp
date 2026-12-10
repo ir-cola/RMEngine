@@ -745,11 +745,11 @@ private:
                 bool ok = false;
                 Vec2 prev = FromNav(a_);
                 pts.push_back(v.ToScreen(prev.x, prev.y));
+                std::vector<Vec2> line;
                 for (const navigation::SideStep& s : g->FindPath(g->Nearest(prev), g->Nearest(FromNav(b_)), &ok)) {
-                    for (int k = 1; k <= (s.move == navigation::SideMove::Jump ? 8 : 1); ++k) {
-                        const Vec2 q = s.move == navigation::SideMove::Jump ? navigation::SideArc(prev, s.to, s.apex, static_cast<float>(k) / 8.f) : s.to;
-                        pts.push_back(v.ToScreen(q.x, q.y));
-                    }
+                    line.clear();
+                    navigation::SideStepPoints(prev, s, line, 8);
+                    for (const Vec2& q : line) pts.push_back(v.ToScreen(q.x, q.y));
                     prev = s.to;
                 }
                 if (text.empty()) text = ok ? std::wstring(Tr(L"行けます")) : std::wstring(Tr(L"行けません (足場がつながっていません)"));

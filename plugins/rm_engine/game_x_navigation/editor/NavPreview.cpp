@@ -70,7 +70,7 @@ const navigation::SideGraph* FindSidePreview(editor::SoftwareHost& host, const g
     if (!s.graph || print != s.print) {
         s.print = print;
         s.graph = std::make_unique<navigation::SideGraph>(
-            navigation::SideGraph::Build(SideSolids(scene, worlds, v, sources, &assets), v.min, v.max, SideParamsOf(v, *settings)));
+            navigation::SideGraph::Build(SideInputOf(scene, worlds, v, sources, &assets), v.min, v.max, SideParamsOf(v, *settings)));
     }
     return s.graph.get();
 }

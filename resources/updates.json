@@ -3,6 +3,46 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.140",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 動く床に対応しました。「道に沿って動く」床で、敵が乗り場で待ち、乗って穴を渡り、エレベーターで上がります (NavRide の 1 / 0)。部品「動く床 (ナビ)」で乗れない床にでき、止まっている床は待たずに別の道を探します",
+          "en": "Side-view navigation: moving platforms are supported. Enemies wait for Path Follower platforms, ride them across pits and up like elevators (NavRide 1 / 0). The Moving platform (nav) component can keep them off a platform, and they look for another way instead of waiting for a stopped one"
+        }
+      ]
+    },
+    {
+      "version": "0.0.139",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 坂に対応しました。敵が坂に沿って歩き、型の「登れる坂」より急な坂は重力で速くなりながら滑り降ります (NavSlide の 1 / 0)",
+          "en": "Side-view navigation: slopes are supported. Enemies walk along slopes and slide down slopes steeper than the agent type's Max slope, speeding up with gravity (NavSlide 1 / 0)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.138",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: はしごに対応しました。追加 ▸ ナビ ▸ はしご (ナビ) か、タイルのタグ「はしご」。敵がはしごで高い足場へ登り降りします (横の動く者の「登る速さ」・NavClimb の 1 / 0)",
+          "en": "Side-view navigation: ladders are supported. Add ▸ Navigation ▸ Ladder (nav), or tag tiles with はしご. Enemies climb up and down ladders to reach high platforms (the side agent's Climb speed; NavClimb 1 / 0)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.137",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: すり抜け床に対応しました。敵がすり抜け床の上を歩き、真下から跳んで床を抜けて乗り、床の上から真下へ降ります (NavJump の number 2)。横向き・下向きの一方通行の形も向きどおりに通ります",
+          "en": "Side-view navigation: one-way platforms are supported. Enemies walk on them, jump up through them from below and drop down through them (NavJump number 2). Sideways and downward one-way shapes are passed in their direction"
+        }
+      ]
+    },
+    {
       "version": "0.0.136",
       "date": "2026-12-10",
       "items": [

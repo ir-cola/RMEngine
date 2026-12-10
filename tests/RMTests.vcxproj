@@ -580,6 +580,9 @@
     <ClCompile Include="..\plugins\rm_engine\path_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)path_x_physics\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\path_x_navigation\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)path_x_navigation\</ObjectFileName>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Test.h" />

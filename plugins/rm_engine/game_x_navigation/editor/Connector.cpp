@@ -265,6 +265,13 @@ int MakeSideAgent(Scene& scene, int parent, size_t index) {
     return id;
 }
 
+int MakeLadder(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("はしご"), parent, index);
+    game_production::AddComponentTo<space2d::Transform2D>(scene, id);
+    game_production::AddComponentTo<NavLadder>(scene, id);
+    return id;
+}
+
 int MakeLink2D(Scene& scene, int parent, size_t index) {
     const int id = scene.Create(TrU8("つなぎの線"), parent, index);
     game_production::AddComponentTo<space2d::Transform2D>(scene, id);

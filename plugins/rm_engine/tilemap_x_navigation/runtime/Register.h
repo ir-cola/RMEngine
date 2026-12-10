@@ -14,6 +14,8 @@ namespace rm::tilemap_x_navigation {
 
 inline constexpr char kBlockedTag[] = "通れない";
 inline constexpr char kCostField[] = "移動コスト";
+// タグ「はしご」: 横から見るナビの横の動く者が登り降りする (縦に続くマスで 1 本。docs/NAVIGATION.md 18-2)。
+inline constexpr char kLadderTag[] = "はしご";
 
 void RegisterRuntime(RuntimeRegistry& registry);
 

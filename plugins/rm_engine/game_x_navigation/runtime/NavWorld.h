@@ -34,7 +34,14 @@
 namespace rm::game_x_navigation {
 
 inline constexpr char kNavArrivedEvent[] = "NavArrived";
-inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (number 1) 始め
+inline constexpr char kNavJumpEvent[] = "NavJump";  // 横の動く者が跳ぶ (number 0) / 落ちる (1) / すり抜け床から降りる (2) 始め
+inline constexpr char kNavClimbEvent[] = "NavClimb";  // 横の動く者がはしごをつかむ (number 1) / 離す (0)
+inline constexpr char kNavSlideEvent[] = "NavSlide";  // 横の動く者が急な坂を滑り始める (number 1) / 滑り終わる (0)
+inline constexpr char kNavRideEvent[] = "NavRide";    // 横の動く者が動く床に乗る (number 1) / 降りる (0)
+// 横の動く者の一歩 (跳ぶ・落ちる・降りる) の NavJump の number。
+constexpr double SideJumpNumber(navigation::SideMove m) {
+    return m == navigation::SideMove::Fall ? 1.0 : m == navigation::SideMove::Drop ? 2.0 : 0.0;
+}
 inline constexpr char kNavLinkEvent[] = "NavLink";  // 「スクリプトにまかせる」つなぎの線の始めに来た (text: 線の名前・entity: 線)
 
 // つなぎの線を渡る 1 回 (跳ぶ: 放物線の高さを足す)。
@@ -147,6 +154,14 @@ public:
         float speed = -1, remaining = 0;
         bool placed = false, warned = false;
         bool warnedTarget = false;  // 行けない行き先を知らせた (行ける行き先が決まるまで、また知らせない)
+        bool sliding = false;       // 急な坂を滑っている (続けて滑る一歩は速さを持ち越す)
+        float slideFrom = 0, slideSpeed = 0;  // 今の滑る一歩の始めの速さ / 滑り終えた速さ
+        // 動く床に乗る一歩 (18-4): 0 乗り場で待つ / 1 床の上 / 2 降りて次の点へ歩く。
+        int ridePhase = 0;
+        float rideX = 0;                   // 床の上の位置 (上の面の真ん中から横に)
+        float rideLast = 0;                // 前の刻みの、上の面と待つ点 (降りる点) の高さの違い (速い床が通り過ぎたのを見る)
+        bool rideSeen = false;             // rideLast が入っている
+        std::vector<int> avoid;            // 乗らない床 (止まっていた。行き先が変わる・着くまで)
     };
     struct SideGround {
         int volume = 0;

@@ -256,5 +256,14 @@
   "ナビの見本 (2D)": "Navigation sample (2D)",
   "上から見た 2D で、敵がプレイヤーを追いかけ、村人がうろうろ歩きます (部品「ナビメッシュ 2D」「ナビの動く者」とスクリプト Chaser2D / Wanderer2D)。プレイヤーは矢印か WASD。壁は「ナビのエリア」の壁、沼は通りにくいエリアです。": "In a top-down 2D game, an enemy chases the player and a villager wanders (NavMesh 2D and Nav agent components with the Chaser2D / Wanderer2D scripts). Move the player with the arrows or WASD. The walls are Nav area walls, and the swamp is a slow area.",
   "地形を焼く": "Bake terrain",
-  "範囲の中の地形 (部品「地形」) の地面と、当たりのある木の幹を焼く物に入れます。層の「エリアの名前」が「ナビ」タブのエリアの種類の名前と同じなら、そのエリアになります": "Include the ground of the terrains (Terrain component) and the trunks of trees with collision inside the volume. A layer whose \"Area name\" matches an area kind name in the Navigation tab becomes that area"
+  "範囲の中の地形 (部品「地形」) の地面と、当たりのある木の幹を焼く物に入れます。層の「エリアの名前」が「ナビ」タブのエリアの種類の名前と同じなら、そのエリアになります": "Include the ground of the terrains (Terrain component) and the trunks of trees with collision inside the volume. A layer whose \"Area name\" matches an area kind name in the Navigation tab becomes that area",
+  "はしご (ナビ)": "Ladder (nav)",
+  "はしご": "Ladder",
+  "はしごの大きさ": "Ladder size",
+  "登れる長方形の幅と高さ。Transform 2D の位置と大きさを掛けます": "Width and height of the climbable rectangle. The Transform 2D position and scale apply",
+  "登る速さ": "Climb speed",
+  "はしごを登り降りする速さ (m/秒)": "How fast it climbs up and down ladders (m/s)",
+  "動く床 (ナビ)": "Moving platform (nav)",
+  "敵が乗れる": "Enemies can ride",
+  "横の動く者がこの動く床に乗って運ばれるか。切ると乗らずに別の道を探します (足場にもなりません)": "Whether side agents ride this moving platform. When off, they look for another way instead (it is not used as ground either)"
 }
