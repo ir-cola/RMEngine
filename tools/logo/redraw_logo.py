@@ -1,13 +1,13 @@
 # ロゴ全体をベクターで描き直す。
 #   白い形を取り出す → 輪郭をたどる → 角を見つける → 角の間を「直線」か「なめらかな曲線」に引き直す → SVG に書く
-#   python3 redraw_logo.py 綴りを直した絵.png バイクの絵(…_group.png) 出力.svg
+#   python3 redraw_logo.py 綴りを直した絵.png バイクの絵の頭(…_normal.png と …_id.png の前の部分) 出力.svg
 import sys, math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
 SRC, BIKE, OUT = sys.argv[1:4]
 S = 2                                   # 輪郭をたどる倍率 (座標は最後に 1 倍へ戻す)
-BIKE_CX, BIKE_CY, BIKE_W = 464, 573, 262
+BIKE_CX, BIKE_CY, BIKE_W, BIKE_ROT = 462, 556, 262, 0   # ROT: 下の輪の線の傾きに合わせて後ろを上げる (度)
 
 im = Image.open(SRC).convert('RGBA')
 W, H = im.size
@@ -29,27 +29,30 @@ bot = [(118, 674.5), (160, 676.6), (200, 678), (240, 679), (300, 677.5), (360, 6
 thick = [0, 2.2, 4, 5.6, 8, 9.8, 11, 11.7, 12]
 d.rectangle([100, 622, 470, 700], fill=0)
 d.polygon(bot + [(x, y - t) for (x, y), t in zip(bot, thick)][::-1], fill=255)
-d.rectangle([947, 493, 976, 508], fill=0)                                                  # P の下の細い線の切れはし
+d.rectangle([947, 493, 976, 508], fill=0)
 pb = (880, 410, 1010, 570)                                                                 # P を横切る細い暗い線を埋める
 soft.paste(soft.crop(pb).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)), pb[:2])
 soft = soft.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))             # 文字の中の小さな暗い点を埋める
 big = soft.resize((W * S, H * S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(0.6 * S))
 white = big.point(lambda v: 255 if v >= 128 else 0)
 
-# --- 2. バイクの影絵 (前輪・車体・後輪の間だけ細いすき間。中の線は描かない) ---
-g = np.array(Image.open(BIKE).convert('RGBA')).astype(int)
-inside = g[..., 3] > 0
-gap = np.zeros(inside.shape, bool)
+# --- 2. バイク: 白い塗りに、影の面と面の折れ目だけ黒く抜く (元の試作の車と同じ「一部の輪郭だけ」の調子) ---
+nrm = np.array(Image.open(BIKE + '_normal.png').convert('RGBA')).astype(float)
+idp = np.array(Image.open(BIKE + '_id.png').convert('RGBA')).astype(int)
+inside = nrm[..., 3] > 0
+LIGHT = np.array((0.5, 0.6, 0.5)); LIGHT /= np.linalg.norm(LIGHT)       # 見る向きでの光 (右上の手前から)
+shade = (nrm[..., :3] / 255 * 2 - 1) @ LIGHT                            # 面の明るさ (法線の色 → 法線 → 光との内積)
+dark = (idp[..., 0] > 200) & (idp[..., 1] < 60) & (idp[..., 2] < 60)    # 黒い部品 (風よけ・座る所・タイヤの溝)
+crease = np.zeros(inside.shape, bool)                                   # 明るさが大きく変わる折れ目
 for ax in (0, 1):
-    df = (np.abs(np.diff(g[..., :3], axis=ax)).max(axis=2) > 60) & (np.diff(g[..., 3], axis=ax) == 0)
-    if ax == 0: gap[:-1] |= df; gap[1:] |= df
-    else: gap[:, :-1] |= df; gap[:, 1:] |= df
-bm = Image.fromarray((inside * 255).astype(np.uint8))
-gp = Image.fromarray((gap * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9))
-bm = ImageChops.subtract(bm, gp)
+    df = (np.abs(np.diff(shade, axis=ax)) > 0.25) & (np.diff(inside.astype(int), axis=ax) == 0)
+    if ax == 0: crease[:-1] |= df
+    else: crease[:, :-1] |= df
+gp = Image.fromarray((crease * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))
+bm = Image.fromarray(((inside & ~dark & (shade > 0.3) & (np.array(gp) == 0)) * 255).astype(np.uint8))
 bm = bm.crop(Image.fromarray((inside * 255).astype(np.uint8)).getbbox())
 k = BIKE_W * S / bm.width
-bm = bm.resize((int(bm.width * k), int(bm.height * k)), Image.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
+bm = bm.resize((int(bm.width * k), int(bm.height * k)), Image.LANCZOS).rotate(BIKE_ROT, Image.BICUBIC, expand=True).point(lambda v: 255 if v >= 128 else 0)
 white.paste(255, (int(BIKE_CX * S - bm.width / 2), int(BIKE_CY * S - bm.height / 2)), bm)
 
 # --- 3. 輪郭をたどる (画素の辺をつないで閉じた輪にする。中が右側) ---
