@@ -6,9 +6,10 @@ import * as THREE from 'three';
 const q=new URLSearchParams(location.search);
 const pass=q.get('pass')||'normal', az=+(q.get('az')||38), el=+(q.get('el')||24), W=1600, H=1200;
 const r=new THREE.WebGLRenderer({antialias:false,alpha:true,preserveDrawingBuffer:true});r.setSize(W,H);r.setClearColor(0,0);document.body.appendChild(r.domElement);
-const s=new THREE.Scene();let n=0;
+const s=new THREE.Scene();let n=0,grp=1;
 const idc=()=>{n++;return new THREE.Color().setHSL(0.25+0.5*((n*0.381)%1),0.9,0.35+0.3*((n*0.27)%1))};
 function mat(kind,smooth){
+  if(pass==='group')return new THREE.MeshBasicMaterial({color:[0xff0000,0x00ff00,0x0000ff][grp],side:THREE.DoubleSide});
   if(pass==='normal')return new THREE.MeshNormalMaterial({flatShading:!smooth,side:THREE.DoubleSide});
   return new THREE.MeshBasicMaterial({color:kind==='black'?0xff0000:idc(),side:THREE.DoubleSide});
 }
@@ -29,12 +30,12 @@ function wheel(c,R,w){
   // タイヤの溝 (上から見える面の黒い帯)
   const gr=new THREE.CylinderGeometry(R+0.6,R+0.6,w*0.16,64,1,true);gr.rotateX(Math.PI/2);const mg=new THREE.Mesh(gr,mat('black',true));mg.position.set(c[0],c[1],0);s.add(mg);
 }
-wheel(FW,52,34);wheel(RW,60,74);
+grp=0;wheel(FW,52,34);grp=2;wheel(RW,60,74);
 for(const sz of [-1,1]){
-  prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
-  prism(capsule([36,6],RW,24),11,sz*45);                     // 長い後ろの腕
+  grp=0;prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
+  grp=2;prism(capsule([36,6],RW,24),11,sz*45);                     // 長い後ろの腕
   const b=new THREE.Mesh(new THREE.CircleGeometry(6,16),mat('black'));b.position.set(RW[0],RW[1],sz*51.2);s.add(b);
-  const z=sz*27.7;                                           // 横のカウルの切れ込み
+  grp=1;const z=sz*27.7;                                           // 横のカウルの切れ込み
   prism([[-44,30],[-4,36],[8,14],[-32,8]],1,z,'black');prism([[16,38],[34,40],[48,10],[30,8]],1,z,'black');
 }
 prism([[-160,96],[-134,70],[-84,62],[-40,70],[-36,114],[-72,128],[-122,114]],46,0);            // 前のカウル (鼻先)
