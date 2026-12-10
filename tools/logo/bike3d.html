@@ -4,7 +4,7 @@
 // ロゴ用のバイク (横の形を厚みで押し出した立体) を、法線の色 / 部品の色 で描く。線は後で絵から拾う。
 import * as THREE from 'three';
 const q=new URLSearchParams(location.search);
-const pass=q.get('pass')||'normal', az=+(q.get('az')||38), el=+(q.get('el')||24), W=1600, H=1200;
+const pass=q.get('pass')||'normal', az=+(q.get('az')||38), el=+(q.get('el')||24), W=3200, H=2400;   // 大きく描く (小さいと、たどるときに円のきつい曲がりが「角」に見えてしまう)
 const r=new THREE.WebGLRenderer({antialias:false,alpha:true,preserveDrawingBuffer:true});r.setSize(W,H);r.setClearColor(0,0);document.body.appendChild(r.domElement);
 const s=new THREE.Scene();let n=0,grp=1;
 const idc=()=>{n++;return new THREE.Color().setHSL(0.25+0.5*((n*0.381)%1),0.9,0.35+0.3*((n*0.27)%1))};
@@ -21,25 +21,23 @@ function capsule(a,b,w){const d=[b[0]-a[0],b[1]-a[1]],l=Math.hypot(...d),u=[d[0]
   return pts}
 // 低く構えたスポーツバイク: 角ばったカウル・前輪は見える・車体は後ろまで大きく・後輪は前輪と同じくらいの太さで後ろ寄り
 const FW=[-150,0],RW=[226,6];
-function wheel(c,R,w,groove=true){
-  const g=new THREE.CylinderGeometry(R,R,w,64);g.rotateX(Math.PI/2);const m=new THREE.Mesh(g,mat('white',true));m.position.set(c[0],c[1],0);s.add(m);
+function wheel(c,R,w,groove=true,darkTread=false){   // darkTread: タイヤの接地面を黒にする (光の境で角ばった切れ目が出るのを避ける)
+  const g=new THREE.CylinderGeometry(R,R,w,64);g.rotateX(Math.PI/2);const m=new THREE.Mesh(g,[mat(darkTread?'black':'white',true),mat('white',true),mat('white',true)]);m.position.set(c[0],c[1],0);s.add(m);
   for(const sz of [-1,1]){
     const ring=new THREE.Mesh(new THREE.RingGeometry(R*0.62,R*0.80,64),mat('black'));ring.position.set(c[0],c[1],sz*(w/2+0.6));s.add(ring);
-    const hub=new THREE.Mesh(new THREE.CircleGeometry(R*0.16,20),mat('black'));hub.position.set(c[0],c[1],sz*(w/2+0.8));s.add(hub);
+    if(!darkTread){const hub=new THREE.Mesh(new THREE.CircleGeometry(R*0.16,20),mat('black'));hub.position.set(c[0],c[1],sz*(w/2+0.8));s.add(hub);}
   }
   // タイヤの溝 (上から見える面の黒い帯)
   if(groove){const gr=new THREE.CylinderGeometry(R+0.6,R+0.6,w*0.16,64,1,true);gr.rotateX(Math.PI/2);const mg=new THREE.Mesh(gr,mat('black',true));mg.position.set(c[0],c[1],0);s.add(mg);}
 }
-grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,58,38,false);
+grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,58,38,false,true);
 for(const sz of [-1,1]){
   grp=0;prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
-  grp=2;prism(capsule([124,4],RW,22),11,sz*27);                     // 長い後ろの腕
-  const b=new THREE.Mesh(new THREE.CircleGeometry(6,16),mat('black'));b.position.set(RW[0],RW[1],sz*33.2);s.add(b);
 }
 prism([[-160,96],[-134,70],[-84,62],[-40,70],[-36,114],[-72,128],[-122,114]],46,0);            // 前のカウル (鼻先)
 prism([[-98,64],[-86,10],[-58,-24],[82,-28],[130,-2],[142,40],[60,66],[0,66]],54,0);                     // 横と下のカウル
 prism([[-40,70],[-36,114],[12,122],[52,96],[122,84],[152,70],[142,40],[60,60],[0,66]],42,0);             // タンクと座る所
-prism([[82,82],[122,84],[178,97],[186,87],[162,72],[152,70]],34,0);                           // 短い尾 (後輪の上は空ける)
+prism([[82,82],[122,84],[165,90],[195,86],[213.5,77],[238.5,77],[262,68.4],[281,52],[288,42],[280,37],[266,53.5],[247,64.3],[226,68],[205,64.3],[186,53.5],[140,50],[146,68]],44,0);                           // 尾と後輪の泥よけをつなげた 1 枚 (後輪の上を回り込む)
 prism([[-100,121],[-56,142],[-40,116],[-72,129]],30,0,'black');                                 // 風よけ
 prism([[58,99],[122,86],[150,97],[74,109]],28,0,'black');                                       // 座る所
 prism([[-161.5,93],[-143.5,75],[-139.5,79],[-157.5,97]],34,0,'black');                          // 細いヘッドライト

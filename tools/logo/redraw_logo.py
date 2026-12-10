@@ -62,7 +62,7 @@ for ax in (0, 1):
     df = (np.abs(np.diff(shade, axis=ax)) > 0.25) & (np.diff(inside.astype(int), axis=ax) == 0)
     if ax == 0: crease[:-1] |= df
     else: crease[:, :-1] |= df
-gp = Image.fromarray((crease * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))
+gp = Image.fromarray((crease * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))
 bm = Image.fromarray(((inside & ~dark & (shade > 0.3) & (np.array(gp) == 0)) * 255).astype(np.uint8))
 sm = Image.fromarray((inside * 255).astype(np.uint8))
 sm = sm.crop(sm.getbbox())
@@ -72,7 +72,7 @@ def pad(im):
 bm, sm = pad(bm), pad(sm)               # バイクは描いた大きさのまま (小さくする前) でたどる。小さくしてからたどると円がゆがむ
 BIKE_K = BIKE_W * S / (bm.width - 16)   # たどった線をロゴの大きさへ縮める倍率
 
-def trace(white):
+def trace(white, min_area=200):
     # --- 3. 輪郭をたどる (画素の辺をつないで閉じた輪にする。中が右側) ---
     m = np.pad(np.array(white) > 0, 1)
     edges = {}
@@ -145,7 +145,7 @@ def trace(white):
     K, CORNER, STRAIGHT = 9, math.radians(27), 3.2        # 角を見る幅・角とみなす曲がり・直線とみなすずれ (2 倍の画素)
     paths, stats = [], [0, 0, 0]
     for L in loops:
-        if area(L) < 200: continue                        # ごみと小さな穴は捨てる
+        if area(L) < min_area: continue                        # ごみと小さな穴は捨てる
         P = resample(smooth_closed(L, 1.6))
         n = len(P)
         if n < 4 * K:
@@ -198,8 +198,8 @@ paths = trace(white)
 def place(ps):                          # バイクの線をロゴの中の位置へ (縮めて動かす)
     off = np.array([BIKE_CX * S - bm.width * BIKE_K / 2, BIKE_CY * S - bm.height * BIKE_K / 2])
     return [P * BIKE_K + off for P in ps]
-bike_paths = place(trace(bm))           # バイクの白い所
-sil_paths = place(trace(sm))            # バイクの全体の形 (黒い所の下地と輪郭に使う)
+bike_paths = place(trace(bm, 900))           # バイクの白い所
+sil_paths = place(trace(sm, 900))            # バイクの全体の形 (黒い所の下地と輪郭に使う)
 
 # --- 3.5 描き直す形 (横の長い線・斜めの帯) ---
 def poly(pts): paths.append(np.array(pts, float) * S)
