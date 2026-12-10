@@ -252,7 +252,10 @@ public:
         } else {
             world_.ReadInput();  // (ゲーム UI もこれを読む)
         }
-        runner_.Advance(scene_, dt, settings_.fixedTimestep);
+        // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
+        runner_.Advance(scene_, dt, settings_.fixedTimestep, [&](float step) {
+            if (scripts_.Loaded()) scriptRunner_.FixedStep(scene_, world_, scripts_, settings_.scriptOrder, step);
+        });
         QueueSystemEvents(world_, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
         // システムの固定ステップがスクリプトに伝えること (物理の接触など)。
         if (scripts_.Loaded()) scriptRunner_.Deliver(scene_, world_, scripts_, settings_.scriptOrder, runner_.Hooks());

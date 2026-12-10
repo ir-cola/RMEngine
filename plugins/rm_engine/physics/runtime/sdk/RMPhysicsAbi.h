@@ -73,6 +73,26 @@ typedef struct RmPhysicsApi4 {
     int (*dropThrough)(void* ctx, uint64_t entity);
 } RmPhysicsApi4;
 
+/* 物理、版 5: 版 4 のすべて (先頭に同じ並びで) と、回る・重なり・眠る・重力・壁の手前で止まる移動 (2026-12-10)。
+ * 角度は度 (回転の速さ: 度/秒、ワールドの軸のまわり)。トルクは N·m、角の力積は N·m·s。 */
+#define RM_PART_PHYSICS_VERSION5 5u
+typedef struct RmPhysicsApi5 {
+    RmPhysicsApi4 v4;
+    int (*addTorque)(void* ctx, uint64_t entity, const float torque[3], int impulse);   /* impulse: 1 = すぐ (N·m·s)、0 = 次のステップの間 (N·m) */
+    int (*addForceAtPoint)(void* ctx, uint64_t entity, const float force[3], const float point[3], int impulse); /* point: ワールド */
+    int (*getAngularVelocity)(void* ctx, uint64_t entity, float out[3]);                /* 度/秒。0: 剛体が無い (out は 0) */
+    int (*setAngularVelocity)(void* ctx, uint64_t entity, const float degreesPerSecond[3]);
+    int (*isSleeping)(void* ctx, uint64_t entity);                                      /* 1: 眠っている */
+    int (*wakeUp)(void* ctx, uint64_t entity);                                          /* 0: 起こせる体が無い */
+    int (*getGravity)(void* ctx, float out[3]);                                         /* シーンの「重力」(m/s²) */
+    int (*setGravity)(void* ctx, const float gravity[3]);                               /* Play 中のシーンの「重力」を変える (次のステップから) */
+    /* 球に重なる物。見つけた数を返し、out に max 個まで入れる (エンティティの番号の順)。ignore: 除く物 (0: 除かない)。
+       triggers: 1 = トリガーも入れる。 */
+    int (*overlapSphere)(void* ctx, const float center[3], float radius, uint64_t ignore, int triggers, uint64_t* out, int max);
+    /* 形を投げて position へ動かす (壁の手前で止まる)。0: 物が無い、1: 着いた、2: 途中で当たって止まった (hit に止めた物)。 */
+    int (*moveTo)(void* ctx, uint64_t entity, const float position[3], RmRayHit* hit);
+} RmPhysicsApi5;
+
 #ifdef __cplusplus
 }
 #endif

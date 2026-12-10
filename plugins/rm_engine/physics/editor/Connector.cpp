@@ -102,6 +102,9 @@ void PhysicsLines(const game_production::DebugContext& ctx, std::vector<game_pro
     out.push_back({editor::Tr(L"キャラクター"), editor::TrF(L"{} 個", w->Characters())});
     out.push_back({editor::Tr(L"触れている組"), editor::TrF(L"{} 組", w->TouchingPairs())});
     out.push_back({editor::Tr(L"1 回の刻みの時間"), std::format(L"{:.3f} ms", w->LastStepMs())});
+    // 速い物が薄い壁を抜けない (docs/NEXT_DESIGN.md 12 章): 重くなった理由が見えるように。
+    out.push_back({editor::Tr(L"回って抜けそうな物"), editor::TrF(L"{} 個", w->SpinsAtRisk())});
+    out.push_back({editor::Tr(L"当たりの細かさ"), editor::TrF(L"{} 回に分けて調べた", w->CollisionStepsUsed())});
 }
 
 // 追加 ▸ 3D オブジェクト で作った 3D オブジェクトは、その形のコライダーを持つ (2026-11-20): 箱、球、

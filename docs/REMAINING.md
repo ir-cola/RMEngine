@@ -34,8 +34,8 @@ ROADMAP に無い物と、ROADMAP と食い違う物は末尾の「ROADMAP と�
 | ジョイント (固定・ちょうつがい・ばね・壊れる) と `Joint::` | 無い | `physics/runtime` に拘束が無い |
 | 平面 (Plane) のコライダー | 一部 | 平面のメッシュには薄い箱が付く。無限の平面の形は無い |
 | CCD を物ごとに選ぶ | 一部 | 動く物は全部自動で LinearCast (物ごとの切り替えは無い) |
-| 物理のスクリプト API の残り | 一部 | 無い: OverlapSphere・AddTorque・AddForceAtPoint・回転の速さ・IsSleeping / WakeUp・GetGravity |
-| フック「触れ終わり」(OnCollisionExit)・「固定の刻み」(OnFixedUpdate) | 無い | あるのは OnHit (触れ始め)・OnTriggerEnter / Exit・Tick ほか |
+| 物理のスクリプト API の残り | **済** (0.0.126) | OverlapSphere・AddTorque・AddForceAtPoint・回転の速さ・IsSleeping / WakeUp・Gravity / SetGravity・MoveTo。★ 無い: SphereCast / ShapeCast |
+| フック「触れ終わり」(OnCollisionExit)・「固定の刻み」(OnFixedUpdate) | **済** (0.0.126。ABI 8) | |
 
 ### 描画
 | 機能 | 状態 | 足りないもの・根拠 |
@@ -115,7 +115,7 @@ TestEngine でも未完成だった分割画面・Prefab の上書き・アセ�
 - ドット絵のプラグイン (整数倍・ピクセルに合わせる・既定・パレット・フォント・ドット絵 × 流体) — 未着手 (中身は決定済み)
 
 ### 物理と形
-- 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章、2026-12-07 設計): トリガー・メッシュの裏・とがった形・スクリプトの移動・速い回転の 5 つの穴 — 未着手
+- 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章、2026-12-07 設計): トリガー・メッシュの裏・とがった形・スクリプトの移動・速い回転の 5 つの穴 — **済** (0.0.126)。残り: 粒の当たりを線で・シーンビューの色分け・`ShapeCast` (12-c)
 - アーチ (描く形 + かけらを並べたコライダー) — 未着手
 - 楕円の円柱・円錐の当たりが外へはみ出す — 未着手
 - 物の性質 (`.rmprops`) → 燃やす・電気を流すプラグイン — 未着手 (名前と「摩擦は剛体」は決定済み)
@@ -196,7 +196,6 @@ TestEngine でも未完成だった分割画面・Prefab の上書き・アセ�
 | 物の性質 → 燃やす・電気 | NEXT_DESIGN 7 章 |
 | ドット絵のプラグイン | NEXT_DESIGN 8-b |
 | オープンワールドの土台の残り (エンティティの流し読み・遠くの数の精度) | NEXT_DESIGN 9 章 |
-| **速い物が薄い壁を抜けない** (トリガー・メッシュの裏・とがった形・`MoveTo`・速い回転と細かさの上限) | NEXT_DESIGN 12 章 |
 | **アニメ塗り (トゥーン)・輪郭線・VRM を読む** | TOON.md |
 | **物を斬って別々の物にする** (いろいろな切り口・試し斬りを残す) | SLICE.md |
 | Prefab の上書きを部品の変わらない番号で (保留) | NEXT_DESIGN 2 章 |

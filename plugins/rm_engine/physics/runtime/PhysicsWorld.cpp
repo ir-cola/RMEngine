@@ -7,6 +7,7 @@
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/FastMotion.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/JointMath.h"
 #include "rm_engine/physics/runtime/OneWay.h"
@@ -67,6 +68,7 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -331,6 +333,35 @@ public:
         std::lock_guard lock(mu_);
         return touching_.size();
     }
+    // 物体の組が、いま触れているか、このステップで触れ始めた・離れたか (Take の前に)。
+    bool Knows(uint32_t a, uint32_t b) {
+        if (a > b) std::swap(a, b);
+        std::lock_guard lock(mu_);
+        return touching_.contains({a, b}) || began_.contains({a, b}) || ended_.contains({a, b}) || dozing_.contains({a, b});
+    }
+    // Update の後、Take の前に。Jolt は物体が眠ると、触れていた組を「離れた」と知らせ、起きるとまた「触れた」と知らせる。
+    // それを触れ終わり・触れ始めにしない: 両方とも動いていない (眠った・動かない物) のに離れた組は「眠っている」で覚え、
+    // 起きて触れ直したら何も出さない。起きたのに触れ直さなかったら、そこで離れた。`active`: その物体が起きているか。
+    void Settle(const std::function<bool(uint32_t)>& active) {
+        std::lock_guard lock(mu_);
+        for (auto it = began_.begin(); it != began_.end();) it = dozing_.erase(*it) ? began_.erase(it) : std::next(it);
+        for (auto it = dozing_.begin(); it != dozing_.end();) {
+            if ((active(it->first) || active(it->second)) && !touching_.contains(*it)) {
+                ended_.insert(*it);
+                it = dozing_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = ended_.begin(); it != ended_.end();) {
+            if (!active(it->first) && !active(it->second)) {
+                dozing_.insert(*it);
+                it = ended_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     // 前に呼んでから触れ始めた / 触れなくなった (物体ごとの) 組。
     void Take(std::vector<std::pair<uint32_t, uint32_t>>& began, std::vector<std::pair<uint32_t, uint32_t>>& ended) {
         std::lock_guard lock(mu_);
@@ -345,6 +376,7 @@ public:
         std::erase_if(touching_, [&](const auto& kv) { return kv.first.first == body || kv.first.second == body; });
         std::erase_if(began_, [&](const auto& p) { return p.first == body || p.second == body; });
         std::erase_if(ended_, [&](const auto& p) { return p.first == body || p.second == body; });
+        std::erase_if(dozing_, [&](const auto& p) { return p.first == body || p.second == body; });
     }
 
 private:
@@ -418,6 +450,7 @@ private:
     std::mutex mu_;
     std::map<std::pair<uint32_t, uint32_t>, int> touching_;
     std::set<std::pair<uint32_t, uint32_t>> began_, ended_;
+    std::set<std::pair<uint32_t, uint32_t>> dozing_;  // 眠って Jolt が忘れた、触れている組 (Settle)
 };
 
 // キャラクター (CharacterVirtual) と特別な形: すり抜け床・ベルトコンベアー・仕掛けの知らせ・天井に当たった印。
@@ -519,6 +552,9 @@ float JointImpulse(const JPH::TwoBodyConstraint& c) {
 }
 
 constexpr float kDeg = std::numbers::pi_v<float> / 180.f;
+
+// 剛体の「回る速さの上限」(度/秒) を Jolt の値 (ラジアン/秒) に。
+float MaxSpinOf(const Rigidbody& rb) { return std::max(rb.maxAngularSpeed, 1.f) * kDeg; }
 // 「目標へ動かす」モーターのばね (1 秒に揺れる回数・減衰の比)。Jolt の既定 (2 Hz) だと重さで目標から下がる
 // (重力で 9.81 / (2π·2)² ≈ 6 cm)。強さ (力の上限) は部品の「モーターの強さ」。
 constexpr float kMotorHz = 8.f, kMotorDamping = 1.f;
@@ -536,6 +572,46 @@ std::pair<float, float> LimitRange(float lo, float hi, float range) {
     }
     return {lo, hi};
 }
+
+// 速く回る物が姿勢を変えて当たるか調べる相手 (NEXT_DESIGN 12 章の段 2): 自分・はじめから触れている物・トリガー・
+// 一緒にぶつからない物 (関節でつないだ)・すり抜けの形は除く。
+class SpinOthers final : public JPH::BodyFilter {
+public:
+    SpinOthers(const JPH::Body& self, const Contacts& contacts) : self_(self.GetID()), group_(self.GetCollisionGroup()), contacts_(contacts) {}
+    std::unordered_set<uint32_t> skip;
+    bool ShouldCollide(const JPH::BodyID& id) const override { return id != self_ && !skip.contains(Key(id)); }
+    bool ShouldCollideLocked(const JPH::Body& body) const override {
+        if (body.IsSensor() || !body.GetCollisionGroup().CanCollide(group_)) return false;
+        const Surface* s = contacts_.Of(body.GetID());
+        return !s || !s->oneWay;
+    }
+
+private:
+    JPH::BodyID self_;
+    JPH::CollisionGroup group_;
+    const Contacts& contacts_;
+};
+
+// 通り過ぎたトリガー (NEXT_DESIGN 12 章の穴 1): トリガーだけを見る。
+// その物体だけ。
+class OnlyBody final : public JPH::BodyFilter {
+public:
+    explicit OnlyBody(JPH::BodyID id) : id_(id) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override { return id == id_; }
+
+private:
+    JPH::BodyID id_;
+};
+
+class SensorsOnly final : public JPH::BodyFilter {
+public:
+    explicit SensorsOnly(JPH::BodyID self) : self_(self) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override { return id != self_; }
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return body.IsSensor(); }
+
+private:
+    JPH::BodyID self_;
+};
 
 }  // namespace
 
@@ -649,12 +725,13 @@ struct PhysicsWorld::Impl {
 
     // --- 形 -------------------------------------------------------------------------------
     // エンティティのメッシュ (モデルか、ファイル無しの形: Shapes.h の MeshOf) の当たりの形。`hull`: それを包む凸の
-    // 形 (凸包。動く物: Jolt の三角形のメッシュは動かない物だけ - 2026-11-26)。作ったものは覚えておく。
-    JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e, bool hull) {
+    // 形 (凸包。動く物: Jolt の三角形のメッシュは動かない物だけ - 2026-11-26)。`twoSided`: 三角形を裏返したものも足す
+    // (裏からも当たる。Jolt は三角形の裏を見ない: NEXT_DESIGN 12 章の穴 2)。作ったものは覚えておく。
+    JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e, bool hull, bool twoSided) {
         const MeshSource src = MeshOf(e);
         if (!src.present || (!src.primitive && src.model.Empty())) return nullptr;
         const std::string what = src.primitive ? std::format("形 {}", static_cast<int>(*src.primitive)) : src.model.guid;
-        auto [it, first] = meshes.try_emplace(what + (hull ? " (凸包)" : ""));
+        auto [it, first] = meshes.try_emplace(what + (hull ? " (凸包)" : twoSided ? " (両面)" : ""));
         if (!first) return it->second.shape;
         std::string err;
         std::optional<space3d::MeshData> mesh;
@@ -690,12 +767,13 @@ struct PhysicsWorld::Impl {
             const float extent = std::min({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
             JPH::ConvexHullShapeSettings settings(points, std::min(JPH::cDefaultConvexRadius, std::max(extent, 0.f) * 0.25f));
             const JPH::ShapeSettings::ShapeResult made = settings.Create();
-            if (!made.HasError()) {
+            // (つぶれた凸包 = 内側の半径がほぼ 0: すり抜け防止が使えない。厚さに下限のある箱にする: NEXT_DESIGN 12 章の穴 3)
+            if (!made.HasError() && made.Get()->GetInnerRadius() >= kMinThickness) {
                 it->second.shape = made.Get();
                 return it->second.shape;
             }
-            // 平ら (平面) などで凸の形にできない: それを囲む箱で当てる (薄くても 0.02)。
-            log::Info("物理: メッシュ ({}) を包む凸の形を作れないので、囲む箱で当てます: {}", what, made.GetError().c_str());
+            // 平ら (平面) などで凸の形にできない・薄すぎる: それを囲む箱で当てる (薄くても 0.02)。
+            log::Info("物理: メッシュ ({}) を包む凸の形を作れないので、囲む箱で当てます: {}", what, made.HasError() ? made.GetError().c_str() : "薄すぎます");
             const Vec3 half{std::max((hi.x - lo.x) * 0.5f, 0.01f), std::max((hi.y - lo.y) * 0.5f, 0.01f), std::max((hi.z - lo.z) * 0.5f, 0.01f)};
             const Vec3 center{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
             JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(J(half), std::min({half.x, half.y, half.z, JPH::cDefaultConvexRadius}) * 0.5f);
@@ -708,6 +786,8 @@ struct PhysicsWorld::Impl {
         JPH::IndexedTriangleList triangles;
         for (size_t i = 0; i + 2 < mesh->indices.size(); i += 3) {
             triangles.push_back(JPH::IndexedTriangle(mesh->indices[i], mesh->indices[i + 1], mesh->indices[i + 2], 0));
+            // 裏返した三角形 (Jolt の重なりの掃除は向きの違う三角形を同じと見ない: 残る)。
+            if (twoSided) triangles.push_back(JPH::IndexedTriangle(mesh->indices[i], mesh->indices[i + 2], mesh->indices[i + 1], 0));
         }
         JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
         const JPH::ShapeSettings::ShapeResult made = settings.Create();
@@ -719,7 +799,7 @@ struct PhysicsWorld::Impl {
         return it->second.shape;
     }
 
-    JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e, bool hull) {
+    JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e, bool hull, bool twoSided) {
         JPH::RefConst<JPH::Shape> s;
         switch (d.kind) {
             case ShapeDims::Kind::Box: s = new JPH::BoxShape(J(d.half), std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f); break;
@@ -732,8 +812,10 @@ struct PhysicsWorld::Impl {
                 s = new JPH::CylinderShape(d.halfHeight, d.radius, std::min({d.halfHeight, d.radius, JPH::cDefaultConvexRadius}) * 0.5f);
                 break;
             case ShapeDims::Kind::Cone: {
-                // 先の半径が 0 の、先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。
-                const JPH::ShapeSettings::ShapeResult made = JPH::TaperedCylinderShapeSettings(d.halfHeight, 0.f, d.radius, 0.f).Create();
+                // 先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。先はごく小さく丸める (底の半径の 1%:
+                // 見た目は尖ったまま)。先の半径が 0 だと内側の半径が 0 になり、すり抜け防止が使えない (NEXT_DESIGN 12 章の穴 3)。
+                const JPH::ShapeSettings::ShapeResult made =
+                    JPH::TaperedCylinderShapeSettings(d.halfHeight, ConeTipRadius(d.radius), d.radius, 0.f).Create();
                 if (made.HasError()) return nullptr;
                 s = made.Get();
                 break;
@@ -749,7 +831,7 @@ struct PhysicsWorld::Impl {
                 break;
             }
             case ShapeDims::Kind::Mesh: {
-                JPH::RefConst<JPH::Shape> mesh = MeshShapeOf(e, hull);
+                JPH::RefConst<JPH::Shape> mesh = MeshShapeOf(e, hull, twoSided);
                 if (!mesh) return nullptr;
                 const Vec3 k = d.meshScale;
                 s = std::fabs(k.x - 1) + std::fabs(k.y - 1) + std::fabs(k.z - 1) < 1e-5f ? mesh
@@ -827,6 +909,8 @@ struct PhysicsWorld::Impl {
         // メッシュのコライダー: 動かない物は三角形のまま、動く物 (キネマティックも) はそれを包む凸の形 (2026-11-26。
         // 前は動かない物として扱っていた)。
         const bool hull = dims.kind == ShapeDims::Kind::Mesh && motion != Motion::Static;
+        // 両面で当たる: 三角形のまま当てる物 (動かない物のメッシュ) だけ。
+        const bool twoSided = dims.kind == ShapeDims::Kind::Mesh && !hull && c3 && c3->doubleSided;
         // 物体を作り直す条件 (別の種類の物体) / そのまま変える部分 - 形と数値 (2026-11-19: 前は、どんな変更でも
         // 作り直していた: OnHit / OnTriggerEnter が終了なしにまた来て、動く物体が止まった)。
         Fingerprint fp;
@@ -835,10 +919,11 @@ struct PhysicsWorld::Impl {
         shapeFp.Add(static_cast<int>(dims.kind)).Add(dims.half).Add(dims.radius).Add(dims.halfHeight).Add(dims.offset).Add(dims.meshScale);
         if (dims.kind == ShapeDims::Kind::Mesh) {
             const MeshSource src = MeshOf(e);
-            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull);
+            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull).Add(twoSided);
         }
         Fingerprint numbersFp;
         if (rb) numbersFp.Add(rb->mass).Add(rb->friction).Add(rb->bounciness).Add(rb->gravityScale).Add(rb->lockRotationX).Add(rb->lockRotationY).Add(rb->lockRotationZ);
+        if (rb) numbersFp.Add(rb->maxAngularSpeed);
         // 平面では: X、Y と Z まわりの回転だけ。3D では: 固定していない回転。
         JPH::EAllowedDOFs dofs = flat ? (JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY | JPH::EAllowedDOFs::RotationZ)
                                       : JPH::EAllowedDOFs::All;
@@ -854,7 +939,7 @@ struct PhysicsWorld::Impl {
             found = bodies.end();
         }
         if (found == bodies.end()) {
-            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e, hull);
+            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e, hull, twoSided);
             if (!shape) return false;
             // 何も動かさないトリガーはキネマティックにする (動かないものも見える)。
             const JPH::EMotionType type = motion == Motion::Dynamic   ? JPH::EMotionType::Dynamic
@@ -872,9 +957,10 @@ struct PhysicsWorld::Impl {
             if (type == JPH::EMotionType::Dynamic) {
                 s.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 s.mMassPropertiesOverride.mMass = std::max(rb->mass, 0.001f);
-                // 速いもの (弾) は壁を抜けない (LinearCast)。ただし形の内側の半径が 0 の物 (円錐: 先の半径が 0、
-                // 凸包にしないメッシュ、つぶれた凸包) は Jolt がこれを扱えない (Debug では Jolt の確認で止まっていた:
-                // 2026-11-26) ので、ふつうの動き (Discrete) にする。
+                s.mMaxAngularVelocity = MaxSpinOf(*rb);
+                // 速いもの (弾) は壁を抜けない (LinearCast)。ただし形の内側の半径が 0 の物は Jolt がこれを扱えない (Debug では
+                // Jolt の確認で止まっていた: 2026-11-26) ので、ふつうの動き (Discrete) にする。2026-12-10 から、円錐は先を丸め、
+                // つぶれた凸包は箱にするので (NEXT_DESIGN 12 章の穴 3)、動く物でここに来る形はもう無い (念のため残す)。
                 s.mMotionQuality = shape->GetInnerRadius() > 0.f ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
             }
             if (type == JPH::EMotionType::Dynamic) s.mAllowedDOFs = dofs;
@@ -903,7 +989,7 @@ struct PhysicsWorld::Impl {
         // 形か数値が変わった (脈打つ大きさ、再生中に設定した摩擦): その場で変える - 触れているものと
         // 動き方はそのまま。
         if (r.shape != shapeFp.h) {
-            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e, hull);
+            JPH::RefConst<JPH::Shape> shape = ShapeOf(dims, e, hull, twoSided);
             if (!shape) {
                 Remove(id);
                 return false;
@@ -923,6 +1009,7 @@ struct PhysicsWorld::Impl {
                     JPH::MassProperties mass = body.GetShape()->GetMassProperties();
                     mass.ScaleToMass(std::max(rb->mass, 0.001f));
                     body.GetMotionProperties()->SetMassProperties(dofs, mass);
+                    body.GetMotionProperties()->SetMaxAngularVelocity(MaxSpinOf(*rb));
                 }
             }
             r.numbers = numbersFp.h;
@@ -1620,8 +1707,144 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    // --- 速い物が薄い壁を抜けない (docs/NEXT_DESIGN.md 12 章) ------------------------------------------------
+    int spinAtRisk = 0;      // 直近のステップで、回って抜けそうだった物の数
+    float spinWorst = 0;     // そのうち一番の「先の動き ÷ 厚さ」
+    int collisionSteps = 1;  // 直近のステップの当たりの細かさ (Jolt の collision steps)
+
+    // 動きの層の物と出会う物すべて (動かない物も)。
+    void CollideAll(const JPH::Shape& shape, JPH::RMat44Arg at, const JPH::CollideShapeSettings& settings, JPH::CollideShapeCollector& out,
+                    const JPH::BodyFilter& filter) const {
+        const JPH::DefaultBroadPhaseLayerFilter bp(objectVsBp, Layer::kMoving);
+        const JPH::DefaultObjectLayerFilter layers(pairs, Layer::kMoving);
+        system.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sReplicate(1.0f), at, settings, JPH::RVec3::sZero(), out, bp, layers, filter);
+    }
+
+    // 段 2: 速く回る物 `body` の、この刻みの間の姿勢を `n` 個調べる。はじめから触れていない物に当たる最初の姿勢の、1 つ手前まで
+    // 回れる割合を返す (1: どこにも当たらない、または回さずに動いても当たる = 平行移動のせい: すり抜け防止の仕事)。
+    float SpinRoom(const JPH::Body& body, int n, float dt) const {
+        const JPH::Shape& shape = *body.GetShape();
+        const JPH::RMat44 start = body.GetCenterOfMassTransform();
+        const JPH::Quat q0 = body.GetRotation();
+        const JPH::Vec3 w = body.GetAngularVelocity(), v = body.GetLinearVelocity();
+        const float speed = w.Length();
+        if (speed <= 0) return 1;
+        const JPH::Vec3 axis = w / speed;
+        SpinOthers filter(body, contacts);
+        JPH::CollideShapeSettings settings;
+        {
+            // はじめから触れている・すぐそばの物 (転がる車輪の地面など) は除く: 回って新しく当たる物だけを見る。
+            settings.mMaxSeparationDistance = 0.02f;
+            JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> near;
+            CollideAll(shape, start, settings, near, filter);
+            for (const JPH::CollideShapeResult& h : near.mHits) filter.skip.insert(Key(h.mBodyID2));
+            settings.mMaxSeparationDistance = 0;
+        }
+        for (int k = 1; k <= n; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(n);
+            const JPH::RVec3 p = start.GetTranslation() + v * (dt * t);
+            const JPH::Quat q = (JPH::Quat::sRotation(axis, speed * dt * t) * q0).Normalized();
+            JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> hit;
+            CollideAll(shape, JPH::RMat44::sRotationTranslation(q, p), settings, hit, filter);
+            if (!hit.HadHit()) continue;
+            JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> moved;
+            CollideAll(shape, JPH::RMat44::sRotationTranslation(q0, p), settings, moved, filter);
+            return moved.HadHit() ? 1.f : static_cast<float>(k - 1) / static_cast<float>(n);
+        }
+        return 1;
+    }
+
+    // Update の前: 回って抜けそうな物を数え (段 1 の平行移動は Jolt の LinearCast)、段 2 で回る速さを落とし、段 3 の
+    // 当たりの細かさを決める。`maxSteps`: 物理の設定「当たりの細かさの上限」。
+    void GuardFastMotion(float dt, int maxSteps) {
+        spinAtRisk = 0;
+        spinWorst = 0;
+        collisionSteps = 1;
+        JPH::BodyIDVector active;
+        system.GetActiveBodies(JPH::EBodyType::RigidBody, active);
+        if (active.empty()) return;
+        std::sort(active.begin(), active.end());  // (Jolt のスレッドに関係なく同じ順に)
+        JPH::BodyInterface& bi = system.GetBodyInterfaceNoLock();  // (ステップの外: 誰も触っていない)
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();
+        int checked = 0;
+        for (const JPH::BodyID id : active) {
+            const JPH::Body* body = locks.TryGetBody(id);
+            if (!body || !body->IsDynamic() || body->IsSensor()) continue;
+            const JPH::Vec3 w = body->GetAngularVelocity();
+            const float speed = w.Length();
+            if (speed < 1e-3f) continue;
+            const JPH::Shape& shape = *body->GetShape();
+            const JPH::AABox bounds = shape.GetLocalBounds();  // (重心のまわり)
+            const float reach = JPH::Vec3::sMax(bounds.mMin.Abs(), bounds.mMax.Abs()).Length();
+            const float thickness = std::max(shape.GetInnerRadius(), kMinThickness);
+            const float lead = SpinLead(speed, reach, dt);
+            const int n = SpinSubsteps(lead, thickness);
+            if (n == 0) continue;
+            ++spinAtRisk;
+            spinWorst = std::max(spinWorst, lead / thickness);
+            if (checked++ >= kMaxSpinBodies) continue;  // (多すぎる: 残りは段 3 に任せる)
+            if (const float keep = SpinRoom(*body, n, dt); keep < 1) bi.SetAngularVelocity(id, w * keep);
+        }
+        collisionSteps = CollisionSteps(spinAtRisk, spinWorst, maxSteps);
+    }
+
+    // 穴 1 (トリガー): Update の前の、動く物の重心の所。Update の後に、動いた道で通り過ぎたトリガーを探す。
+    struct SweepStart {
+        JPH::BodyID id;
+        JPH::RMat44 at;
+    };
+    std::vector<SweepStart> sweeps;
+
+    void NoteSweeps() {
+        sweeps.clear();
+        if (triggers.empty()) return;
+        JPH::BodyIDVector active;
+        system.GetActiveBodies(JPH::EBodyType::RigidBody, active);
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();
+        for (const JPH::BodyID id : active) {
+            const JPH::Body* body = locks.TryGetBody(id);
+            if (body && body->IsDynamic() && !body->IsSensor()) sweeps.push_back({id, body->GetCenterOfMassTransform()});
+        }
+    }
+
+    // 速く動いた物 (1 刻みで形の厚さの 3/4 より多く: Jolt のすり抜け防止と同じ決まり) が、動いた道の途中で通り過ぎた
+    // トリガー (始めにも終わりにも触れていない物)。エンティティの組 (小さい方が先)。
+    // Jolt はトリガーを刻みの初めの位置で調べる: 終わりに重なっている物は、Jolt が次の刻みで「入った」を出すので数えない。
+    std::vector<std::pair<int, int>> SweptTriggers() {
+        std::vector<std::pair<int, int>> out;
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();
+        for (const SweepStart& st : sweeps) {
+            const JPH::Body* body = locks.TryGetBody(st.id);
+            if (!body) continue;
+            const JPH::Vec3 moved = JPH::Vec3(body->GetCenterOfMassPosition() - st.at.GetTranslation());
+            const float thickness = std::max(body->GetShape()->GetInnerRadius(), kMinThickness);
+            if (moved.Length() <= thickness * 0.75f) continue;
+            const JPH::RShapeCast cast(body->GetShape(), JPH::Vec3::sReplicate(1.0f), st.at, moved);
+            JPH::ShapeCastSettings settings;
+            settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+            JPH::AllHitCollisionCollector<JPH::CastShapeCollector> hits;
+            const SensorsOnly filter(st.id);
+            system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hits, {}, {}, filter);
+            const auto self = owner.find(Key(st.id));
+            if (self == owner.end()) continue;
+            for (const JPH::ShapeCastResult& h : hits.mHits) {
+                const auto other = owner.find(Key(h.mBodyID2));
+                if (other == owner.end() || other->second == self->second || h.mFraction <= 0 || contacts.Knows(Key(st.id), Key(h.mBodyID2))) continue;
+                JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> still;
+                system.GetNarrowPhaseQuery().CollideShape(body->GetShape(), JPH::Vec3::sReplicate(1.0f), body->GetCenterOfMassTransform(), JPH::CollideShapeSettings(),
+                                                          JPH::RVec3::sZero(), still, {}, {}, OnlyBody(h.mBodyID2));
+                if (still.HadHit()) continue;
+                out.push_back({std::min(self->second, other->second), std::max(self->second, other->second)});
+            }
+        }
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+        return out;
+    }
+
     // --- 触れたもの -------------------------------------------------------------------------------
-    void Tell(std::vector<HookCall>* hooks) {
+    // `swept`: 1 刻みの間に通り過ぎたトリガーの組 (入って出た: OnTriggerEnter のあと OnTriggerExit)。
+    void Tell(std::vector<HookCall>* hooks, const std::vector<std::pair<int, int>>& swept = {}) {
         std::vector<std::pair<uint32_t, uint32_t>> began, ended;
         contacts.Take(began, ended);
         if (!hooks) return;
@@ -1633,15 +1856,15 @@ struct PhysicsWorld::Impl {
             const auto ea = owner.find(p.first), eb = owner.find(p.second);
             if (ea == owner.end() || eb == owner.end() || ea->second == eb->second) return;
             const bool trigger = triggers.contains(p.first) || triggers.contains(p.second);
-            if (!trigger && !begin) return;  // (固いものどうしが離れた: フックは無い)
-            const int kind = trigger ? (begin ? RM_HOOK_TRIGGER_ENTER : RM_HOOK_TRIGGER_EXIT) : RM_HOOK_HIT;
+            const int kind = trigger ? (begin ? RM_HOOK_TRIGGER_ENTER : RM_HOOK_TRIGGER_EXIT) : (begin ? RM_HOOK_HIT : RM_HOOK_COLLISION_EXIT);
             events.push_back({kind, std::min(ea->second, eb->second), std::max(ea->second, eb->second)});
         };
         for (const auto& p : ended) add(p, false);
         for (const auto& p : began) add(p, true);
         // Jolt のスレッドが何をしても同じ順番にする: 終了が先、そのあとエンティティ順。
         std::sort(events.begin(), events.end(), [](const Event& x, const Event& y) {
-            const int kx = x.kind == RM_HOOK_TRIGGER_EXIT ? 0 : 1, ky = y.kind == RM_HOOK_TRIGGER_EXIT ? 0 : 1;
+            auto ending = [](int kind) { return kind == RM_HOOK_TRIGGER_EXIT || kind == RM_HOOK_COLLISION_EXIT ? 0 : 1; };
+            const int kx = ending(x.kind), ky = ending(y.kind);
             if (kx != ky) return kx < ky;
             if (x.a != y.a) return x.a < y.a;
             if (x.b != y.b) return x.b < y.b;
@@ -1652,6 +1875,12 @@ struct PhysicsWorld::Impl {
         for (const Event& ev : events) {
             hooks->push_back({ev.a, ev.kind, ev.b});
             hooks->push_back({ev.b, ev.kind, ev.a});
+        }
+        for (const int kind : {RM_HOOK_TRIGGER_ENTER, RM_HOOK_TRIGGER_EXIT}) {
+            for (const auto& [a, b] : swept) {
+                hooks->push_back({a, kind, b});
+                hooks->push_back({b, kind, a});
+            }
         }
     }
 };
@@ -1686,15 +1915,23 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
         if (f.oneWay) w.system.GetBodyInterface().InvalidateContactCache(f.body);
     }
     w.StepCharacters(dt, gravity);
+    // 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章): 速く回る物 (段 2・3) と、通り過ぎるトリガー (穴 1) の支度。
+    const PhysicsSettings* settings = scene.Setting<PhysicsSettings>();
+    w.GuardFastMotion(dt, settings ? settings->maxCollisionSteps : PhysicsSettings{}.maxCollisionSteps);
+    w.NoteSweeps();
     Jolt& j = JoltOnce();
     const auto t0 = std::chrono::steady_clock::now();
-    w.system.Update(dt, 1, j.temp, j.jobs);
+    w.system.Update(dt, w.collisionSteps, j.temp, j.jobs);
     w.stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     for (auto& [e, left] : w.dropTimers) left -= dt;
     std::erase_if(w.dropTimers, [](const auto& kv) { return kv.second <= 1e-6f; });
     w.BreakJoints(scene, dt, events);
     w.WriteBack(scene);
-    w.Tell(hooks);
+    {
+        const JPH::BodyInterface& bi = w.system.GetBodyInterfaceNoLock();  // (ステップの外)
+        w.contacts.Settle([&](uint32_t key) { return bi.IsActive(JPH::BodyID(key)); });
+    }
+    w.Tell(hooks, w.SweptTriggers());
     std::vector<uint32_t> others;
     w.contacts.TakeReports(w.reports, others);
     for (size_t i = 0; i < w.reports.size(); ++i) {
@@ -1949,6 +2186,203 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::SphereCast(Vec3 origin, Vec3 d
     return out;
 }
 
+namespace {
+
+// 球に重なる物: トリガーは `triggers` のときだけ。除くエンティティの物体は飛ばす。
+class OverlapFilter final : public JPH::BodyFilter {
+public:
+    OverlapFilter(const std::unordered_map<uint32_t, int>& owner, int ignore, bool triggers) : owner_(owner), ignore_(ignore), triggers_(triggers) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override {
+        if (ignore_ == 0) return true;
+        const auto o = owner_.find(Key(id));
+        return o == owner_.end() || o->second != ignore_;
+    }
+    bool ShouldCollideLocked(const JPH::Body& body) const override { return triggers_ || !body.IsSensor(); }
+
+private:
+    const std::unordered_map<uint32_t, int>& owner_;
+    int ignore_;
+    bool triggers_;
+};
+
+}  // namespace
+
+std::vector<int> PhysicsWorld::OverlapSphere(Vec3 center, float radius, int ignoreEntity, bool triggers) const {
+    const Impl& w = *impl_;
+    std::vector<int> out;
+    if (!(radius > 0) || !std::isfinite(radius)) return out;
+    JoltOnce();
+    const JPH::SphereShape sphere(radius);
+    sphere.SetEmbedded();  // (スタックの上の形: 参照を数えない)
+    JPH::CollideShapeSettings settings;
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+    const OverlapFilter filter(w.owner, ignoreEntity, triggers);
+    w.system.GetNarrowPhaseQuery().CollideShape(&sphere, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(J(center)), settings, JPH::RVec3::sZero(),
+                                                hits, {}, {}, filter);
+    for (const JPH::CollideShapeResult& h : hits.mHits) {
+        if (const auto o = w.owner.find(Key(h.mBodyID2)); o != w.owner.end()) {
+            out.push_back(o->second);
+            continue;
+        }
+        const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), h.mBodyID2);
+        if (lock.Succeeded() && lock.GetBody().GetUserData() != 0) out.push_back(static_cast<int>(lock.GetBody().GetUserData()));
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+bool PhysicsWorld::AddTorque(Scene& scene, int entity, Vec3 torque, bool impulse) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return false;
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion != Motion::Dynamic) return false;
+    JPH::BodyInterface& bi = w.system.GetBodyInterface();
+    if (impulse) {
+        bi.ActivateBody(it->second.id);
+        bi.AddAngularImpulse(it->second.id, J(torque));
+    } else {
+        bi.AddTorque(it->second.id, J(torque));
+    }
+    return true;
+}
+
+bool PhysicsWorld::AddForceAtPoint(Scene& scene, int entity, Vec3 force, Vec3 point, bool impulse) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return false;
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion != Motion::Dynamic) return false;
+    JPH::BodyInterface& bi = w.system.GetBodyInterface();
+    if (impulse) {
+        bi.ActivateBody(it->second.id);
+        bi.AddImpulse(it->second.id, J(force), J(point));
+    } else {
+        bi.AddForce(it->second.id, J(force), J(point));
+    }
+    return true;
+}
+
+std::optional<Vec3> PhysicsWorld::AngularVelocity(Scene& scene, int entity) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return std::nullopt;
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end()) return std::nullopt;
+    const Vec3 v = R(w.system.GetBodyInterface().GetAngularVelocity(it->second.id));
+    return Vec3{v.x / kDeg, v.y / kDeg, v.z / kDeg};
+}
+
+bool PhysicsWorld::SetAngularVelocity(Scene& scene, int entity, Vec3 degreesPerSecond) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return false;
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion == Motion::Static) return false;
+    JPH::BodyInterface& bi = w.system.GetBodyInterface();
+    if (bi.GetMotionType(it->second.id) == JPH::EMotionType::Static) return false;  // (動かないトリガー)
+    bi.ActivateBody(it->second.id);
+    bi.SetAngularVelocity(it->second.id, J(degreesPerSecond) * kDeg);
+    return true;
+}
+
+std::optional<bool> PhysicsWorld::Sleeping(int entity) const {
+    const Impl& w = *impl_;
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion == Motion::Static) return std::nullopt;
+    return !w.system.GetBodyInterface().IsActive(it->second.id);
+}
+
+bool PhysicsWorld::WakeUp(Scene& scene, int entity) {
+    Impl& w = *impl_;
+    if (!w.SyncOne(scene, entity)) return false;
+    if (w.chars.contains(entity)) return true;  // (キャラクターは眠らない)
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion == Motion::Static) return false;
+    w.system.GetBodyInterface().ActivateBody(it->second.id);
+    return true;
+}
+
+PhysicsWorld::MoveResult PhysicsWorld::MoveTo(Scene& scene, int entity, Vec3 position) {
+    Impl& w = *impl_;
+    MoveResult out;
+    SceneEntity* e = scene.Find(entity);
+    EntityPlace place;
+    if (!e || !Impl::PlaceOf(scene, entity, place)) return out;
+    w.SyncOne(scene, entity);
+    const Pose pose = place.flat ? PoseOf(place.world2) : PoseOf(place.world3);
+    const Vec3 from = pose.position;
+    Vec3 to = position;
+    if (place.flat) to.z = from.z;  // (2D: 平面の中だけ)
+    const Vec3 reach{to.x - from.x, to.y - from.y, to.z - from.z};
+    const float length = space3d::Length(reach);
+    // 投げる形とその向き: キャラクターの体か、物体の形 (トリガーは止まらないので投げない)。
+    JPH::RefConst<JPH::Shape> shape;
+    JPH::Quat turn = QuatOf(pose.turn);
+    const auto ch = w.chars.find(entity);
+    const auto body = w.bodies.find(entity);
+    if (ch != w.chars.end()) {
+        shape = ch->second.ch->GetShape();
+        turn = ch->second.ch->GetRotation();
+    } else if (body != w.bodies.end() && !body->second.trigger) {
+        const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), body->second.id);
+        if (lock.Succeeded()) {
+            shape = lock.GetBody().GetShape();
+            turn = lock.GetBody().GetRotation();
+        }
+    }
+    Vec3 stop = to;
+    if (shape && length > 1e-6f) {
+        const JPH::Vec3 dir = J(reach) / length;
+        const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(shape, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sRotationTranslation(turn, J(from)), J(reach));
+        JPH::ShapeCastSettings settings;
+        settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;  // (片面の板の裏からも止まる)
+        JPH::AllHitCollisionCollector<JPH::CastShapeCollector> hits;
+        const RayFilter filter(w.owner, entity);
+        w.system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hits, {}, {}, filter);
+        const JPH::ShapeCastResult* best = nullptr;
+        for (const JPH::ShapeCastResult& h : hits.mHits) {
+            const JPH::Vec3 axis = h.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero());
+            // はじめから触れていて、離れる・沿う向きに動く (床の上を横に) なら止めない。
+            if (h.mFraction <= 1e-6f && axis.Dot(dir) <= 1e-3f) continue;
+            // すり抜けの形は、受け止める側から入るときだけ止める。
+            if (const Surface* f = w.contacts.Of(h.mBodyID2); f && f->oneWay && dir.Dot(f->up) >= 0) continue;
+            if (!best || h.mFraction < best->mFraction) best = &h;
+        }
+        if (best) {
+            const float moved = std::max(0.f, best->mFraction * length - kMoveToSkin);
+            stop = {from.x + reach.x / length * moved, from.y + reach.y / length * moved, from.z + reach.z / length * moved};
+            RayHit hit;
+            hit.distance = moved;
+            hit.point = R(best->mContactPointOn2);
+            const JPH::Vec3 axis = best->mPenetrationAxis;
+            hit.normal = axis.LengthSq() > 1e-12f ? R(-axis.Normalized()) : R(-dir);
+            const auto o = w.owner.find(Key(best->mBodyID2));
+            if (o != w.owner.end()) {
+                hit.entity = o->second;
+            } else {
+                const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), best->mBodyID2);
+                if (lock.Succeeded()) hit.entity = static_cast<int>(lock.GetBody().GetUserData());
+            }
+            out.hit = hit;
+        }
+    }
+    // 置く: Transform と、すぐ物体にも (同じフレームのレイが新しい所を見る)。キネマティックは次のステップで Transform へ
+    // 動かす (MoveKinematic: 道の物を押す)。
+    const std::string t3 = reflect::TypeOf<space3d::Transform>().name, t2 = reflect::TypeOf<space2d::Transform2D>().name;
+    Impl::WritePose(*e, place, stop, QuatOf(pose.turn), t3, t2);
+    if (ch != w.chars.end()) {
+        ch->second.ch->SetPosition(J(stop));
+        ch->second.wrotePosition = stop;
+    } else if (body != w.bodies.end()) {
+        JPH::BodyInterface& bi = w.system.GetBodyInterface();
+        if (bi.GetMotionType(body->second.id) != JPH::EMotionType::Kinematic) {
+            bi.SetPosition(body->second.id, J(stop), body->second.motion == Motion::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+            body->second.wrotePosition = stop;
+        }
+    }
+    out.moved = true;
+    out.position = stop;
+    return out;
+}
+
 bool PhysicsWorld::Move(Scene& scene, int entity, Vec3 velocity) {
     Impl& w = *impl_;
     w.SyncOne(scene, entity);
@@ -2052,6 +2486,8 @@ size_t PhysicsWorld::StaticPieces() const { return impl_->statics.size(); }
 size_t PhysicsWorld::ActiveBodies() const { return impl_->system.GetNumActiveBodies(JPH::EBodyType::RigidBody); }
 size_t PhysicsWorld::TouchingPairs() const { return impl_->contacts.Touching(); }
 double PhysicsWorld::LastStepMs() const { return impl_->stepMs; }
+int PhysicsWorld::SpinsAtRisk() const { return impl_->spinAtRisk; }
+int PhysicsWorld::CollisionStepsUsed() const { return impl_->collisionSteps; }
 
 PhysicsWorld* FindWorldOf(Scene& scene) { return static_cast<PhysicsWorld*>(scene.PlayStatesOf().Slot("rm_engine.physics.world").get()); }
 

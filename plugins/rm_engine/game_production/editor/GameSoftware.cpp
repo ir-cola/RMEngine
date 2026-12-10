@@ -1613,7 +1613,10 @@ private:
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
         runner_.SetCamera(world.camera);
-        runner_.Advance(*playScene_, dt, settings_.fixedTimestep);
+        // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
+        runner_.Advance(*playScene_, dt, settings_.fixedTimestep, [&](float step) {
+            scripts_.Runner().FixedStep(*playScene_, world, scripts_.Module(), settings_.scriptOrder, step);
+        });
         QueueSystemEvents(world, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
         // システムの固定ステップがスクリプトに伝えること (物理の接触 ...)。
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, runner_.Hooks());

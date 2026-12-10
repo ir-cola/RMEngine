@@ -51,6 +51,12 @@ unsigned long CallHook(const RmScriptDesc& script, int hook, void* self, RmEntit
             case RM_HOOK_CLICK:
                 if (script.onClick) script.onClick(self, entity);
                 break;
+            case RM_HOOK_COLLISION_EXIT:
+                if (script.onCollisionExit) script.onCollisionExit(self, entity, other);
+                break;
+            case RM_HOOK_FIXED_UPDATE:
+                if (script.onFixedUpdate) script.onFixedUpdate(self, entity, dt);
+                break;
             case 0:
                 if (script.beginPlay) script.beginPlay(self, entity);
                 break;

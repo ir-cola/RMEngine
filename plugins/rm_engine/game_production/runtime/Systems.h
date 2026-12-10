@@ -127,7 +127,8 @@ public:
     // 最初に戻す (Play をもう一度押した)。
     void Reset();
     // `dt` 秒の 1 フレーム (負: 0)。`fixedStep` <= 0: Fixed の刻みなし。動いた Fixed の刻みの数を返す。
-    int Advance(Scene& scene, double dt, float fixedStep);
+    // `beforeFixed`: Fixed の刻みごとに、その刻みのシステム (物理) より前に呼ぶ (引数は刻みの秒数。スクリプトの OnFixedUpdate)。
+    int Advance(Scene& scene, double dt, float fixedStep, const std::function<void(float)>& beforeFixed = {});
 
     double Time() const { return time_; }
     uint64_t Frames() const { return frames_; }
