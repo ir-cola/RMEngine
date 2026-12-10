@@ -30,6 +30,20 @@ function wheel(c,R,w,groove=true,darkTread=false){   // darkTread: タイヤの�
   // タイヤの溝 (上から見える面の黒い帯)
   if(groove){const gr=new THREE.CylinderGeometry(R+0.6,R+0.6,w*0.16,64,1,true);gr.rotateX(Math.PI/2);const mg=new THREE.Mesh(gr,mat('black',true));mg.position.set(c[0],c[1],0);s.add(mg);}
 }
+// 丸い殻: 断面 [x, 上, 下, 幅の半分] を前後に並べ、丸みのある四角 (スーパー楕円) の断面で面を張る。なめらかな法線
+function shell(st,kind='white',pw=2.6,M=40){
+  const v=[],idx=[],e=2/pw;
+  for(const [x,t,b,hw] of st){const cy=(t+b)/2,hy=(t-b)/2;
+    for(let j=0;j<M;j++){const a=2*Math.PI*j/M,cs=Math.cos(a),sn=Math.sin(a);
+      v.push(x,cy+hy*Math.sign(sn)*Math.abs(sn)**e,hw*Math.sign(cs)*Math.abs(cs)**e)}}
+  for(let i=0;i<st.length-1;i++)for(let j=0;j<M;j++){const p=i*M+j,q=i*M+(j+1)%M;idx.push(p,q,q+M,p,q+M,p+M)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.setIndex(idx);g.computeVertexNormals();
+  const m=new THREE.Mesh(g,mat(kind,true));s.add(m);return m}
+// 点の列をなめらかにつないで断面を細かく取る (Catmull-Rom)
+function fine(P,n=8){const o=[],L=P.length,cr=(a,b,c,d,t)=>0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);
+  for(let i=0;i<L-1;i++){const p0=P[Math.max(i-1,0)],p1=P[i],p2=P[i+1],p3=P[Math.min(i+2,L-1)];
+    for(let k=0;k<n;k++){const t=k/n;o.push(p1.map((_,m)=>cr(p0[m],p1[m],p2[m],p3[m],t)))}}
+  o.push(P[L-1]);return o}
 grp=0;wheel(FW,52,34,false);grp=2;wheel(RW,58,38,false,true);
 for(const sz of [-1,1]){
   grp=0;prism(capsule(FW,[-96,84],12),9,sz*24);                    // 前のフォーク
@@ -46,7 +60,7 @@ for(const sz of [-1,1]){
   }
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();s.add(new THREE.Mesh(g,mat('white')));
 }
-prism([[-98,64],[-86,10],[-58,-24],[82,-28],[130,-2],[142,40],[60,66],[0,66]],54,0);                     // 横と下のカウル
+shell(fine([[-102,60,44,5],[-92,66,16,19],[-62,68,-10,27],[0,68,-19,29],[70,64,-17,28],[118,54,-2,24],[138,46,20,13],[146,41,32,2]]));   // 車体 (横と下): ここだけ丸い装甲。前より低く短い
 prism([[-40,70],[-36,114],[12,122],[52,96],[122,84],[165,90],[232,91],[232,69.5],[226,68],[205,64.3],[186,53.5],[150,52],[142,40],[60,60],[0,66]],42,0);   // タンク・座る所・尾・後輪の泥よけを 1 つの形に (別々の形だと境に段と線が出る)
 prism([[-120,115],[-62,154],[-52,150],[-42,116],[-72,128]],32,0,'black');                                 // 風よけ
 prism([[58,99],[122,86],[150,97],[74,109]],28,0,'black');                                       // 座る所
