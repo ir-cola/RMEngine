@@ -22,6 +22,7 @@
 #include "base/Ref.h"
 #include "platform/Gfx.h"
 #include "ui/FrameCache.h"
+#include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_ui/runtime/TextTable.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiVideo.h"
@@ -68,6 +69,8 @@ public:
     static bool Animates(const UiTree& tree);
     // 画像のファイルのピクセルでの大きさ (0, 0: まだ読んでいない / 絵ではない)。
     Vec2 ImageSize(const AssetRef& ref) const;
+    // 映す絵 (.rmrt) の GPU の絵 (画像にそれを選んだもの: カメラが今描いた絵。null: 色の四角)。
+    void SetLivePictures(game_production::PictureTargets* pictures) { live_ = pictures; }
     // スクロールの枠の外にはみ出した物も薄く描く (UI タブ: 並べるときに見えるように)。
     void SetShowClipped(bool on) { showClipped_ = on; }
     // 文字 (UI) の「文字の表のキー」を引く表と言語 (docs/LANGUAGE_DIALOG.md)。null: キーを見ず、いつも「文字」を出す。
@@ -81,6 +84,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
         uint32_t width = 0, height = 0;  // ファイルのピクセル
         bool tried = false;
+        bool live = false;  // 映す絵 (絵は毎回 live_ から)
     };
     struct Font {
         Microsoft::WRL::ComPtr<IDWriteFontCollection> collection;
@@ -133,6 +137,7 @@ private:
     ui::FrameCache<std::string, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_{120, 1024};
     bool playing_ = false;
     bool showClipped_ = false;
+    game_production::PictureTargets* live_ = nullptr;
     const TextBook* book_ = nullptr;
     std::string language_;
     double time_ = 0;  // seconds (虹色)

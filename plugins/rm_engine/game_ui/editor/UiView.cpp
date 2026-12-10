@@ -134,7 +134,7 @@ public:
         if (editCanvas_) show.push_back(editCanvas_);
         // (3D の世界に置くキャンバスは、基準の解像度の形のまま画面の真ん中に: UiPlace.h)
         const UiElsewhere cards = CardsOf(&host.host.Registry(), screen);
-        tree_ = BuildUi(host.scene, ScreenOf(gs, screen), show, &cards);
+        tree_ = BuildUi(host.scene, ScreenOf(gs, screen, host.scene.Setting<game_production::SplitScreen>()), show, &cards);
         if (editCanvas_ && !state_.otherCanvases) tree_ = OnlyCanvas(tree_, editCanvas_);
         // (動画 はここでは再生しない - ゲームのビューが再生する、音は 1 つ - 最初の絵だけ。虹色 は
         // 回る: あるあいだは毎フレーム描き直す)

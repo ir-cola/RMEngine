@@ -175,7 +175,7 @@ void KeepPlace(const Scene& scene, const game_production::GameSettings& settings
     const Vec2 screen{static_cast<float>(std::max(1, settings.display.width)), static_cast<float>(std::max(1, settings.display.height))};
     const int show[] = {entity};
     const UiElsewhere cards = CardsOf(gRegistry, screen);  // (3D の世界のキャンバス: UI タブと同じ箱)
-    const UiTree tree = BuildUi(scene, ScreenOf(settings, screen), show, &cards);
+    const UiTree tree = BuildUi(scene, ScreenOf(settings, screen, scene.Setting<game_production::SplitScreen>()), show, &cards);
     const UiNode* n = tree.Find(entity);
     if (!n || n->parent < 0 || n->parent >= static_cast<int>(tree.nodes.size())) return;
     const UiRect moved = Reanchored(was, now.anchor, tree.nodes[static_cast<size_t>(n->parent)].box);

@@ -21,6 +21,7 @@
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
@@ -38,6 +39,8 @@
 
 #include <dxgi.h>
 
+#include <algorithm>
+#include <cmath>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -50,6 +53,21 @@ namespace rm::game_x_3d {
 namespace {
 
 class Draw3D final : public game_production::GameDrawer {
+    // (先に: RenderView の引数) 画面 (ScreenView) ごとのもの: 描き手 (0 番目は renderer_)、その絵と Direct2D のビットマップ、空、仕上げ、パーティクル。
+    struct ViewPicture {
+        space3d::Renderer own;
+        ID3D11Texture2D* picture = nullptr;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
+        SkyPainter sky;
+        SkyLook look;  // このフレームのもの (レンダラーが雨 / 雪を読む)
+        std::optional<space3d::PostSettings> post;  // このフレームの仕上げ (RenderFrame::post が指す)
+        LutReader lut;                              // 仕上げの色の表 (.cube)
+        std::vector<std::unique_ptr<WorldDrawer>> drawers;  // 他のプラグインの世界への描画 (WorldDraw.h)。最初のフレームで作る
+        bool drawersMade = false;
+        std::vector<space3d::ExtraDraw> extras;
+        std::vector<space3d::ExtraDraw> overlays;  // 仕上げの後に描くもの (WorldDrawer::PrepareOverlays)
+    };
+
 public:
     void Draw(const game_production::GameDrawFrame& f) override {
         const Color bg = f.background;
@@ -57,6 +75,192 @@ public:
             f.dc->Clear(D2D1::ColorF(bg.r, bg.g, bg.b, 1));
             return;
         }
+        // 何をどこに描くか (ScreenViews.h)。無ければ ゲームのカメラ をウィンドウ全体に (前と同じ)。
+        const game_production::ScreenView whole{.camera = f.camera, .area = {0, 0, f.width, f.height}, .player = 0};
+        const std::span<const game_production::ScreenView> views = f.views.empty() ? std::span(&whole, 1) : f.views;
+        const bool split = std::count_if(views.begin(), views.end(), [](const game_production::ScreenView& v) { return v.player >= 0; }) > 1;
+        seconds_ += f.dt;  // (空が動くもとになる時間: 1 フレームに 1 回)
+        Build(f);
+        live_.Refresh(f.gfx.D3DContext(), f.pictures);  // (前のフレームと 2D の描き手が描いた映す絵)
+        bool reported = false;
+        for (size_t i = 0; i < views.size(); ++i) {
+            const game_production::ScreenView& v = views[i];
+            const auto cam = cameras_.find(static_cast<int>(v.camera));
+            if (cam == cameras_.end()) {
+                // ゲームのカメラが 3D のカメラでない (分けていない画面だけ: 前と同じく背景を塗って知らせる)。
+                if (v.player == 0 && !split && v.target.empty()) {
+                    if (!told_) log::Warn("ゲームの設定の「最初のカメラ」がカメラの付いた有効なエンティティを指していないので、背景だけを塗ります");
+                    told_ = true;
+                    f.dc->Clear(D2D1::ColorF(bg.r, bg.g, bg.b, 1));
+                }
+                continue;  // (2D のカメラ・カメラの無い枠: ほかの描き手か、黒いまま)
+            }
+            if (i >= pictures3d_.size()) pictures3d_.push_back(std::make_unique<ViewPicture>());
+            ViewPicture& pic = *pictures3d_[i];
+            space3d::Renderer* r = i == 0 ? &renderer_ : &pic.own;
+            if (i > 0 && !pic.own.Ready()) {
+                std::string err;
+                if (!pic.own.Init(f.gfx.D3D(), &err)) continue;
+            }
+            if (RenderView(f, v, cam->second, pic, *r) && !reported && v.target.empty()) {
+                ReportSeen(posers_, owners_, r->MeshScreenSizes());  // (遠い物の姿勢を間引く: 最初の画面の大きさで)
+                reported = true;
+            }
+        }
+    }
+
+    // `v` を `eye` のカメラで描く (映す絵: その絵に。ほかは f.dc の枠に)。true: 描いた。
+    bool RenderView(const game_production::GameDrawFrame& f, const game_production::ScreenView& v, const std::pair<Camera, space3d::Mat4>& eye,
+                    ViewPicture& pic, space3d::Renderer& renderer) {
+        float dpiX = 96, dpiY = 96;
+        f.dc->GetDpi(&dpiX, &dpiY);
+        game_production::PictureTargets::Target* target = nullptr;
+        space3d::RenderFrame frame;
+        if (!v.target.empty()) {
+            target = f.pictures ? f.pictures->Get(v.target, f.asset, f.gfx, f.dc) : nullptr;
+            if (!target) return false;
+            frame.width = target->width;
+            frame.height = target->height;
+        } else {
+            if (v.area.w < 1 || v.area.h < 1) return false;
+            frame.width = static_cast<uint32_t>(std::max(1.f, std::round(v.area.w * dpiX / 96.f)));
+            frame.height = static_cast<uint32_t>(std::max(1.f, std::round(v.area.h * dpiY / 96.f)));
+        }
+        const float aspect = static_cast<float>(frame.width) / static_cast<float>(std::max(1u, frame.height));
+        Camera seen = eye.first;  // (分けた細い枠: 見える範囲を広げる - カメラの値は変えない)
+        seen.fieldOfView = game_production::WidenedFov(seen.fieldOfView, v.wideAspect, aspect);
+        seen.orthographicSize = game_production::WidenedHeight(seen.orthographicSize, v.wideAspect, aspect);
+        frame.view = space3d::ViewFromWorld(eye.second);
+        frame.projection = ProjectionOf(seen, aspect);
+        frame.clear = BackgroundOf(eye.first, f.background);
+        frame.boxes = boxes_;
+        frame.ambient = ambient_;
+        frame.shadows = true;
+        // 仕上げ (トーンマップ・露出): カメラが上書きしていればカメラの、でなければシーンの (エディターのゲームビューと同じ)。
+        const Finish* finish = FinishOf(&eye.first, f.scene);
+        pic.post = finish ? PostSettingsOf(*finish) : std::nullopt;
+        if (pic.post) {
+            LutReader::Sources sources;
+            sources.text = [&](const AssetRef& ref) { return f.asset(ref); };
+            sources.name = [](const AssetRef& ref) { return ref.guid; };
+            sources.readEvery = -1;  // ゲームのファイルは変わらない
+            pic.post->lut = pic.lut.Read(finish->color.lut, sources);
+        }
+        frame.post = pic.post ? &*pic.post : nullptr;
+        frame.dt = f.dt;
+        // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
+        frameLights_ = lights_;
+        const Sky* sky = f.scene.Setting<Sky>();
+        if (sky && sky->kind != SkyKind::None) {
+            pic.look = LookOf(*sky, seconds_, SkyWeatherOf(f.registry, f.scene, seconds_, Vec3{eye.second.m[3][0], eye.second.m[3][1], eye.second.m[3][2]}));  // (その雲: 天候のもの)
+            SkyPainter::Sources sources;
+            sources.picture = [&](const AssetRef& ref) { return PictureOf(f, ref); };
+            sources.code = [&](const AssetRef& ref) { return f.asset(ref); };
+            sources.name = [](const AssetRef& ref) { return ref.guid; };
+            sources.readEvery = -1;  // ゲームのファイルは変わらない
+            frame.sky = pic.sky.Prepare(renderer, *sky, pic.look, sources);
+            FollowSky(pic.look, frameLights_, frame.ambient);
+        }
+        frame.lights = frameLights_;
+        // エンティティの部品でないメッシュ (地形: WorldMeshes.h。エディターのビューと同じ WorldMeshSet)。このカメラから。
+        WorldMeshesFrame mf{
+            .scene = f.scene,
+            .renderer = renderer_,
+            .world = [this](int id) -> const space3d::Mat4* {
+                const auto it = shown_.find(id);
+                return it != shown_.end() ? &it->second : nullptr;
+            },
+            .asset = f.asset,
+            .name = [](const AssetRef& ref) { return ref.guid; },
+            .material = [this, &f](const AssetRef& ref) { return MaterialOf(f, ref); },
+            .model = [this, &f](const AssetRef& ref) -> std::optional<WorldModel> {
+                const Model* m = ModelOf(f, ref);
+                if (!m) return std::nullopt;
+                return WorldModel{m->gpu, m->materials};
+            },
+            .plain = kPlainShapeColor,
+            .now = seconds_,
+            .seconds = seconds_,
+            .assetsChange = false,  // (ゲームのファイルは変わらない)
+            .view = frame.view,
+            .projection = frame.projection,
+            .viewHeight = static_cast<float>(frame.height),
+            .registry = f.registry,
+            .path = f.file,
+        };
+        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_, worldPatches_);
+        // 他のプラグインが世界に自分で描くもの (パーティクル: WorldDraw.h)。画面ごとに 1 組。
+        if (!pic.drawersMade && f.registry) {
+            pic.drawersMade = true;
+            for (const auto& d : f.registry->Contributions<WorldDrawInfo>(kWorldDrawPoint)) {
+                if (d.item->create) pic.drawers.push_back(d.item->create());
+            }
+        }
+        pic.extras.clear();
+        pic.overlays.clear();
+        if (!pic.drawers.empty()) {
+            WorldDrawFrame wf{f.scene, f.gfx,
+                              [this](int id) -> const space3d::Mat4* {
+                                  const auto it = shown_.find(id);
+                                  return it != shown_.end() ? &it->second : nullptr;
+                              },
+                              f.dt, true, {}, f.asset, nullptr, f.registry};
+            wf.seconds = seconds_;
+            wf.sky = sky && sky->kind != SkyKind::None ? &pic.look : nullptr;
+            wf.model = [this](int id) -> const space3d::GpuMesh* {
+                const auto it = drawnWith_.find(id);
+                return it != drawnWith_.end() ? it->second : nullptr;
+            };
+            wf.shape = [this](space3d::Shape s) { return renderer_.ShapeOf(s); };
+            wf.worldMeshes = worldMeshes_;
+            // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
+            for (const auto& d : pic.drawers) {
+                FrameAdditions add;
+                d->PrepareFrame(wf, add);
+                if (frame.mapDirections.empty() && !add.mapDirections.empty()) {
+                    frame.mapDirections = add.mapDirections;
+                    frame.mapShapes = add.mapShapes;
+                    frame.mapMovingOnly = add.mapMovingOnly;
+                }
+                if (!frame.surface) frame.surface = add.surface;
+                if (frame.solids.empty()) frame.solids = add.solids;
+                if (!(frame.fog.a > 0)) frame.fog = add.fog;
+            }
+            for (const auto& d : pic.drawers) d->Prepare(wf, pic.extras);
+            for (const auto& d : pic.drawers) d->PrepareOverlays(wf, pic.overlays);
+        }
+        frame.extras = pic.extras;
+        frame.overlays = pic.overlays;
+        frameMeshes_.assign(meshes_.begin(), meshes_.end());  // (骨の姿勢をつけたエンティティの物: owners_ と同じ並び)
+        frameMeshes_.insert(frameMeshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い)
+        frame.meshes = frameMeshes_;
+        frame.bundles = worldBundles_;
+        frame.patches = worldPatches_;
+        f.dc->Flush();  // 先に Direct2D の描画、そのあと Direct3D の絵
+        ID3D11Texture2D* picture = renderer.Render(f.gfx.D3DContext(), frame);
+        if (!picture) return false;
+        if (target) {
+            // 映す絵: その絵に写す (同じ大きさ)。同じフレームのマテリアルにも。
+            f.gfx.D3DContext()->CopyResource(target->texture.Get(), picture);
+            target->written = f.pictures->Frame();
+            live_.Refresh(f.gfx.D3DContext(), v.target, target->texture.Get());
+            return true;
+        }
+        if (picture != pic.picture || !pic.bitmap) {
+            pic.bitmap.Reset();
+            Microsoft::WRL::ComPtr<IDXGISurface> surface;
+            if (FAILED(picture->QueryInterface(IID_PPV_ARGS(&surface)))) return false;
+            const D2D1_BITMAP_PROPERTIES1 props =
+                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), dpiX, dpiY);
+            if (FAILED(f.dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &pic.bitmap))) return false;
+            pic.picture = picture;
+        }
+        f.dc->DrawBitmap(pic.bitmap.Get(), D2D1::RectF(v.area.x, v.area.y, v.area.x + v.area.w, v.area.y + v.area.h));
+        return true;
+    }
+
+    // シーンを 1 フレームに 1 回集める: 物・光・環境光・カメラ (どの画面も同じもの)。骨のあるモデルの姿勢もここで 1 回。
+    void Build(const game_production::GameDrawFrame& f) {
         const std::string transform = reflect::TypeOf<space3d::Transform>().name, mesh = reflect::TypeOf<MeshRenderer>().name,
                           camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name;
         boxes_.clear();
@@ -64,8 +268,8 @@ public:
         owners_.clear();
         usedStores_ = 0;
         lights_.clear();
+        cameras_.clear();
         std::optional<space3d::Ambient> amb;
-        std::optional<std::pair<Camera, space3d::Mat4>> eye;
         std::unordered_map<int, space3d::Mat4> world;  // 親は TreeOrder で子より先に来る
         shown_.clear();                                 // オンのものの位置 (WorldDrawFrame::world)
         drawnWith_.clear();                             // ... と、それらを描くモデル (WorldDrawFrame::model)
@@ -86,7 +290,7 @@ public:
             const game_production::Component* cc = e.FindComponent(camera);
             const game_production::Component* lc = e.FindComponent(light);
             const game_production::Component* mc = e.FindComponent(mesh);
-            if (cc && cc->Known() && static_cast<uint64_t>(e.data.id) == f.camera) eye.emplace(*static_cast<const Camera*>(cc->value.Get()), w);
+            if (cc && cc->Known()) cameras_.try_emplace(e.data.id, *static_cast<const Camera*>(cc->value.Get()), w);
             if (lc && lc->Known()) lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
@@ -114,146 +318,14 @@ public:
             boxes_.push_back({w, Tinted(kPlain, mr->color), shadow});
         }
         // (kMaxLights より多いとき: レンダラーの MakeLights が選ぶ - 影を付ける太陽は順番で切られない。)
-        if (!eye) {
-            // 見るカメラが無い (ゲーム設定の 最初のカメラ): 背景だけ。
-            if (!told_) log::Warn("ゲームの設定の「最初のカメラ」がカメラの付いた有効なエンティティを指していないので、背景だけを塗ります");
-            told_ = true;
-            f.dc->Clear(D2D1::ColorF(bg.r, bg.g, bg.b, 1));
-            return;
-        }
-        float dpiX = 96, dpiY = 96;
-        f.dc->GetDpi(&dpiX, &dpiY);
-        space3d::RenderFrame frame;
-        frame.width = static_cast<uint32_t>(std::max(1.f, f.width * dpiX / 96.f));
-        frame.height = static_cast<uint32_t>(std::max(1.f, f.height * dpiY / 96.f));
-        frame.view = space3d::ViewFromWorld(eye->second);
-        frame.projection = ProjectionOf(eye->first, f.width / std::max(1.f, f.height));
-        frame.clear = BackgroundOf(eye->first, bg);
-        frame.boxes = boxes_;
-        frame.meshes = meshes_;
-        frame.ambient = amb.value_or(space3d::Ambient{});
-        frame.shadows = true;
-        // 仕上げ (トーンマップ・露出): カメラが上書きしていればカメラの、でなければシーンの (エディターのゲームビューと同じ)。
-        const Finish* finish = FinishOf(&eye->first, f.scene);
-        post_ = finish ? PostSettingsOf(*finish) : std::nullopt;
-        if (post_) {
-            LutReader::Sources sources;
-            sources.text = [&](const AssetRef& ref) { return f.asset(ref); };
-            sources.name = [](const AssetRef& ref) { return ref.guid; };
-            sources.readEvery = -1;  // ゲームのファイルは変わらない
-            post_->lut = lut_.Read(finish->color.lut, sources);
-        }
-        frame.post = post_ ? &*post_ : nullptr;
-        frame.dt = f.dt;
-        // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
-        seconds_ += f.dt;
-        const Sky* sky = f.scene.Setting<Sky>();
-        if (sky && sky->kind != SkyKind::None) {
-            look_ = LookOf(*sky, seconds_, SkyWeatherOf(f.registry, f.scene, seconds_, Vec3{eye->second.m[3][0], eye->second.m[3][1], eye->second.m[3][2]}));  // (その雲: 天候のもの)
-            const SkyLook& look = look_;
-            SkyPainter::Sources sources;
-            sources.picture = [&](const AssetRef& ref) { return PictureOf(f, ref); };
-            sources.code = [&](const AssetRef& ref) { return f.asset(ref); };
-            sources.name = [](const AssetRef& ref) { return ref.guid; };
-            sources.readEvery = -1;  // ゲームのファイルは変わらない
-            frame.sky = sky_.Prepare(renderer_, *sky, look, sources);
-            FollowSky(look, lights_, frame.ambient);
-        }
-        frame.lights = lights_;
-        // エンティティの部品でないメッシュ (地形: WorldMeshes.h。エディターのビューと同じ WorldMeshSet)。
-        WorldMeshesFrame mf{
-            .scene = f.scene,
-            .renderer = renderer_,
-            .world = [this](int id) -> const space3d::Mat4* {
-                const auto it = shown_.find(id);
-                return it != shown_.end() ? &it->second : nullptr;
-            },
-            .asset = f.asset,
-            .name = [](const AssetRef& ref) { return ref.guid; },
-            .material = [this, &f](const AssetRef& ref) { return MaterialOf(f, ref); },
-            .model = [this, &f](const AssetRef& ref) -> std::optional<WorldModel> {
-                const Model* m = ModelOf(f, ref);
-                if (!m) return std::nullopt;
-                return WorldModel{m->gpu, m->materials};
-            },
-            .plain = kPlainShapeColor,
-            .now = seconds_,
-            .seconds = seconds_,
-            .assetsChange = false,  // (ゲームのファイルは変わらない)
-            .view = frame.view,
-            .projection = frame.projection,
-            .viewHeight = static_cast<float>(frame.height),
-            .registry = f.registry,
-            .path = f.file,
-        };
-        worldMeshSet_.Prepare(mf, worldMeshes_, worldBundles_, worldPatches_);
-        // 他のプラグインが世界に自分で描くもの (パーティクル: WorldDraw.h)。
-        if (!drawersMade_ && f.registry) {
-            drawersMade_ = true;
-            for (const auto& d : f.registry->Contributions<WorldDrawInfo>(kWorldDrawPoint)) {
-                if (d.item->create) drawers_.push_back(d.item->create());
-            }
-        }
-        extras_.clear();
-        overlays_.clear();
-        if (!drawers_.empty()) {
-            WorldDrawFrame wf{f.scene, f.gfx,
-                              [this](int id) -> const space3d::Mat4* {
-                                  const auto it = shown_.find(id);
-                                  return it != shown_.end() ? &it->second : nullptr;
-                              },
-                              f.dt, true, {}, f.asset, nullptr, f.registry};
-            wf.seconds = seconds_;
-            wf.sky = sky && sky->kind != SkyKind::None ? &look_ : nullptr;
-            wf.model = [this](int id) -> const space3d::GpuMesh* {
-                const auto it = drawnWith_.find(id);
-                return it != drawnWith_.end() ? it->second : nullptr;
-            };
-            wf.shape = [this](space3d::Shape s) { return renderer_.ShapeOf(s); };
-            wf.worldMeshes = worldMeshes_;
-            // それらがフレームに足すもの (天候: 向きの地図、濡れ)。そのあと、それらが描くもの。
-            for (const auto& d : drawers_) {
-                FrameAdditions add;
-                d->PrepareFrame(wf, add);
-                if (frame.mapDirections.empty() && !add.mapDirections.empty()) {
-                    frame.mapDirections = add.mapDirections;
-                    frame.mapShapes = add.mapShapes;
-                    frame.mapMovingOnly = add.mapMovingOnly;
-                }
-                if (!frame.surface) frame.surface = add.surface;
-                if (frame.solids.empty()) frame.solids = add.solids;
-                if (!(frame.fog.a > 0)) frame.fog = add.fog;
-            }
-            for (const auto& d : drawers_) d->Prepare(wf, extras_);
-            for (const auto& d : drawers_) d->PrepareOverlays(wf, overlays_);
-        }
-        frame.extras = extras_;
-        frame.overlays = overlays_;
-        // 骨のあるモデルの姿勢 (アニメーター: MeshPose.h)。誰も答えなければ休みの姿勢。
+        ambient_ = amb.value_or(space3d::Ambient{});
+        // 骨のあるモデルの姿勢 (アニメーター: MeshPose.h)。誰も答えなければ休みの姿勢。どの画面も同じ姿勢。
         if (!posersMade_) {
             posersMade_ = true;
             posers_ = MakePosers(f.registry);
         }
         MeshPoseFrame pf{f.scene, f.dt, true, {}, seconds_, nullptr, f.registry};
         ApplyPoses(posers_, pf, owners_, meshes_);
-        meshes_.insert(meshes_.end(), worldMeshes_.begin(), worldMeshes_.end());  // (持ち主のエンティティは無い: owners_ より後ろ)
-        frame.meshes = meshes_;
-        frame.bundles = worldBundles_;
-        frame.patches = worldPatches_;
-        f.dc->Flush();  // 先に Direct2D の描画、そのあと Direct3D の絵
-        ID3D11Texture2D* picture = renderer_.Render(f.gfx.D3DContext(), frame);
-        ReportSeen(posers_, owners_, renderer_.MeshScreenSizes());  // (遠い物の姿勢を間引く)
-        if (!picture) return;
-        if (picture != picture_ || !bitmap_) {
-            bitmap_.Reset();
-            Microsoft::WRL::ComPtr<IDXGISurface> surface;
-            if (FAILED(picture->QueryInterface(IID_PPV_ARGS(&surface)))) return;
-            const D2D1_BITMAP_PROPERTIES1 props =
-                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), dpiX, dpiY);
-            if (FAILED(f.dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &bitmap_))) return;
-            picture_ = picture;
-        }
-        f.dc->DrawBitmap(bitmap_.Get(), D2D1::RectF(0, 0, f.width, f.height));
     }
 
     // 裏で読んだシーンのモデルとマテリアルを、描くときと同じ ModelOf / MaterialOf で GPU に上げておく (時間まで)。
@@ -286,13 +358,12 @@ private:
     // 3D の描画を始める (GPU のデバイスが作り直されたら、その上に作ったものを全部捨てて作り直す)。false: 描けない。
     bool Start(const game_production::GameDrawFrame& f) {
         if (renderer_.Ready() && generation_ == f.gfx.Generation()) return true;
-        bitmap_.Reset();
-        picture_ = nullptr;
+        pictures3d_.clear();  // (画面ごとの描き手・絵・空・パーティクル)
         models_.clear();  // (もう無いデバイスの上に作ったもの)
         pictures_.clear();
         materials_.clear();
         stores_.clear();
-        sky_ = SkyPainter{};
+        live_.Clear();
         worldMeshSet_.Reset();
         generation_ = f.gfx.Generation();
         std::string err;
@@ -392,6 +463,12 @@ private:
         const std::vector<BakedMaterialPicture> baked = ReadBakedPictures(*bytes);
         int pictures = 0;
         it->second = MaterialLook(*mat, [&](const MaterialPicture&, size_t slot) -> space3d::TextureRef {
+            if (slot < baked.size() && !baked[slot].live.empty()) {
+                // 映す絵: カメラの今の絵 (LivePictures が毎フレーム写す)。
+                auto tex = live_.Get(baked[slot].live, renderer_, f.pictures, f.asset);
+                pictures += tex ? 1 : 0;
+                return tex;
+            }
             if (slot >= baked.size() || baked[slot].path.empty()) return nullptr;  // (書き出しが焼けなかった: その絵なし。エディターと同じ)
             auto tex = BakedPicture(f, baked[slot].path, space3d::UnpackSampling(static_cast<uint8_t>(baked[slot].sampling)), "マテリアル");
             pictures += tex ? 1 : 0;
@@ -426,34 +503,29 @@ private:
         return it->second;
     }
 
-    space3d::Renderer renderer_;
+    space3d::Renderer renderer_;  // モデル・絵を GPU に置くもの (最初の画面もこれで描く)
+    std::vector<std::unique_ptr<ViewPicture>> pictures3d_;  // GameDrawFrame::views の番号ごと
     std::unordered_map<std::string, Model> models_;
     std::unordered_map<std::string, space3d::TextureRef> pictures_;  // 空の分。アセット id ごと
     std::unordered_map<std::string, std::optional<space3d::DrawMaterial>> materials_;  // .rmmat。アセット id ごと (nullopt: 読めない)
     std::vector<const space3d::DrawMaterial*> slots_;  // 今のエンティティのマテリアルの欄
     std::deque<std::vector<space3d::DrawMaterial>> stores_;  // Store (deque: 足しても前のものは動かない)
     size_t usedStores_ = 0;
-    SkyPainter sky_;
-    SkyLook look_;  // このフレームのもの (レンダラーが雨 / 雪を読む)
-    std::optional<space3d::PostSettings> post_;  // このフレームの仕上げ (RenderFrame::post が指す)
-    LutReader lut_;                              // 仕上げの色の表 (.cube)
+    LivePictures live_;  // マテリアルに貼る映す絵
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
-    std::vector<space3d::MeshDraw> meshes_;
+    std::vector<space3d::MeshDraw> meshes_;       // エンティティの物 (骨の姿勢つき。owners_ と同じ並び)
+    std::vector<space3d::MeshDraw> frameMeshes_;  // ... と、画面ごとの地形 (RenderFrame::meshes)
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)
-    std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこのフレームに描くもの
+    std::vector<space3d::MeshDraw> worldMeshes_;  // ... がこの画面に描くもの
     std::vector<space3d::BundleDraw> worldBundles_;  // ... の草の束
     std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     uint64_t generation_ = 0;
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::Light> lights_;
-    ID3D11Texture2D* picture_ = nullptr;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
+    std::vector<space3d::Light> frameLights_;  // ... を画面の空に合わせたもの
+    space3d::Ambient ambient_;
+    std::unordered_map<int, std::pair<Camera, space3d::Mat4>> cameras_;  // オンのカメラとその場所 (エンティティの id)
     bool told_ = false;
-    // 他のプラグインの世界への描画 (WorldDraw.h)。最初のフレームで作る。
-    std::vector<std::unique_ptr<WorldDrawer>> drawers_;
-    bool drawersMade_ = false;
-    std::vector<space3d::ExtraDraw> extras_;
-    std::vector<space3d::ExtraDraw> overlays_;  // 仕上げの後に描くもの (WorldDrawer::PrepareOverlays)
     std::unordered_map<int, space3d::Mat4> shown_;
     std::unordered_map<int, const space3d::GpuMesh*> drawnWith_;  // 各エンティティを描くモデル
     // 骨のあるモデルの姿勢を決めるもの (MeshPose.h)。最初のフレームで作る。

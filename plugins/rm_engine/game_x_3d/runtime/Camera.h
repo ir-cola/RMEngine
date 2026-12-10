@@ -7,6 +7,7 @@
 // ものを持たない限りゲーム設定の 背景の色 (自分の背景の色を使う で持てる)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
@@ -31,6 +32,8 @@ struct Camera {
     RM_PROPERTY(Edit, Label="仕上げを上書きする", Tooltip="外すと、シーンの設定の「仕上げ」(トーンマップ・露出など) で描きます。入れると、このカメラで見るときだけ下の仕上げを使います")
     bool ownFinish = false;
     RM_PROPERTY(Edit, Label="仕上げ", ShowIf="ownFinish") Finish finish;
+    RM_PROPERTY(Edit, Label="映し方", Tooltip="ゲームのカメラでないときも画面の隅に重ねる (ミニマップ・バックミラー)・映す絵に描く (監視カメラのモニター)。画面分けはシーンの設定の「画面分け」")
+    game_production::CameraOutput output;
 };
 
 // 縦横比 `aspect` (幅 / 高さ) の絵のためのカメラの射影。near より遠くない far は、少しだけ

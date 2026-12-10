@@ -687,9 +687,10 @@ bool PlayPath(game_production::Scene& scene, int entity, int how) {
     return true;
 }
 
-UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size) {
+UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, const game_production::SplitScreen* split) {
     UiScreen s;
     s.size = size;
+    if (split && game_production::PlayerCount(split->layout) > 1) s.players = game_production::PlayerAreas(split, size);
     // セーフエリアはゲーム設定の 画面 の DIP で決める: 描く画面に合わせて拡大縮小する。
     const float kx = settings.display.width > 0 ? size.x / static_cast<float>(settings.display.width) : 1.f;
     const float ky = settings.display.height > 0 ? size.y / static_cast<float>(settings.display.height) : 1.f;
@@ -729,7 +730,7 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     StepMotion(f.scene, f.dt, motion_);  // (最初に: 去っていくものはまだ配置される - クリックはされない)
     // 3D の世界の板 (UiPlace.h): 画面ではない場所に並べ、マウスがその上ならマウスの点をその場所の点に直す。
     const UiElsewhere elsewhere = ElsewhereOf(host_.registry);
-    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen), {}, &elsewhere);
+    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen, f.scene.Setting<game_production::SplitScreen>()), {}, &elsewhere);
     std::optional<Vec2> pointer = f.pointer;
     if (pointer && elsewhere.owns && std::any_of(tree.nodes.begin(), tree.nodes.end(), [](const UiNode& n) { return n.area != 0; })) {
         // (押したまま動かしている物の板は、板の外でもその板の点: スライダーをつかんで動かす)

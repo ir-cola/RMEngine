@@ -311,12 +311,14 @@ public:
                 GameDrawFrame pf{s, 0, settings_.clearColor, host_.Graphics(), dc, width, height, [this](const AssetRef& ref) { return ReadAsset(ref); },
                                  [this](std::string_view path) { return ReadFile(path); }};
                 pf.registry = &host_.Registry();
+                pf.pictures = &pictures_;  // (映す絵を貼るマテリアル)
                 if (drawer_) n += drawer_->Prepare(pf, until);
                 for (const auto& o : overlays_) n += o->Prepare(pf, until);
                 n += services_.Prepare(s, until);
                 return n;
             });
         }
+        pictures_.BeginFrame(host_.Graphics());
         if (!drawer_) {
             const Color c = settings_.clearColor;
             dc->Clear(D2D1::ColorF(c.r, c.g, c.b, 1));
@@ -327,6 +329,11 @@ public:
                         [this](const AssetRef& ref) { return ReadAsset(ref); }, [this](std::string_view path) { return ReadFile(path); }};
         f.registry = &host_.Registry();
         f.dt = std::exchange(movedFor_, 0.f);
+        // 何をどこに描くか (画面分け・重ねる枠・映す絵: ScreenViews.h)。分けた画面のすき間とカメラの無い枠は黒。
+        views_ = ScreenViews(scene_, host_.Registry(), runner_.Camera(), {width, height});
+        f.views = views_;
+        f.pictures = &pictures_;
+        if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -339,6 +346,7 @@ public:
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};
         f.registry = &host_.Registry();
+        f.pictures = &pictures_;
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
     }
@@ -437,6 +445,8 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
     TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
+    std::vector<ScreenView> views_;                             // このフレームに描くもの (GameDrawFrame::views)
+    PictureTargets pictures_;                                   // 映す絵の GPU の絵 (描き手が描き、ゲーム UI が読む)
     float movedFor_ = 0;  // 最後の Draw から Update がゲームを進めた秒数 (GameDrawFrame::dt)
     ScriptRunner scriptRunner_;
     // シーンを裏で読む (SceneLoad.h)。最後に置く: 先に消える (裏のスレッドを止めて待ち、読みかけのシーンのスクリプトの

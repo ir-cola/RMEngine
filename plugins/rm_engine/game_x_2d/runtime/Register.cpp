@@ -29,7 +29,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
                                                               &RunSpriteAnimation};
     registry.Contribute(game_production::kSystemPoint, kAnimationSystem);
     // ... カメラ: ゲームが見るもの (ゲーム設定の 最初のカメラ がひとつを指す)。
-    static const ComponentInfo kCamera{.type = &reflect::TypeOf<Camera2D>, .camera = true, .folder = "2D"};
+    static const ComponentInfo kCamera{.type = &reflect::TypeOf<Camera2D>,
+                                       .camera = true,
+                                       .output = [](const void* v) { return &static_cast<const Camera2D*>(v)->output; },
+                                       .folder = "2D"};
     registry.Contribute(kComponentPoint, kCamera);
     // 回り続ける (2D): ゲームが動く間エンティティを回す (複数あれば合計される)。それを動かすシステム。
     static const ComponentInfo kSpin{.type = &reflect::TypeOf<Spin2D>, .multiple = true, .folder = "2D"};

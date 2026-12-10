@@ -17,6 +17,7 @@
 #include "core/asset/AssetIndex.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/GameExport.h"
+#include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/space3d/runtime/ClipSettings.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
@@ -78,6 +79,11 @@ BakeResult BakeMaterial(const game_production::ExportAsset& a, game_production::
         }
         if (!file) {
             ++missing;  // (消えた画像・プロジェクトの外: その絵なしで描く)
+            continue;
+        }
+        if (game_production::IsRenderPictureFile(PathToUtf8(file->filename().wstring()))) {
+            baked[slot].live = pic.image.guid;  // (映す絵: ゲームがカメラの今の絵を貼る。.rmrt はそのまま入る)
+            ++total;
             continue;
         }
         space3d::PictureDecoder::Source s;

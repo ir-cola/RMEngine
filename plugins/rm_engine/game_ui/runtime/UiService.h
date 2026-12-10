@@ -207,7 +207,7 @@ private:
 
 std::unique_ptr<game_production::PlayService> CreateUiService(const game_production::PlayHost& host);
 
-// ゲームの画面とそのセーフエリア、ゲーム設定から。
-UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size);
+// ゲームの画面とそのセーフエリア、ゲーム設定から。`split`: シーンの画面分け (プレイヤーの画面。null: 分けない)。
+UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, const game_production::SplitScreen* split = nullptr);
 
 }  // namespace rm::game_ui
