@@ -64,7 +64,6 @@ crease = np.zeros(inside.shape, bool)                                   # 明る
 for ax in (0, 1):
     df = (np.abs(np.diff(shade, axis=ax)) > 0.25) & (np.diff(inside.astype(int), axis=ax) == 0)
     df &= ~((one_[:-1] & one_[1:]) if ax == 0 else (one_[:, :-1] & one_[:, 1:]))
-    df &= ~((lit_[:-1] & lit_[1:]) if ax == 0 else (lit_[:, :-1] & lit_[:, 1:]))   # 前の面 (カウルと羽) の中には折れ目の線を引かない
     if ax == 0: crease[:-1] |= df
     else: crease[:, :-1] |= df
 sl_a = {0: np.s_[:-1], 1: np.s_[:, :-1]}; sl_b = {0: np.s_[1:], 1: np.s_[:, 1:]}
