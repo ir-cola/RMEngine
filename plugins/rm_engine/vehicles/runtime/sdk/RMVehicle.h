@@ -8,7 +8,9 @@
 //   rm::Vehicle::SetInput(car, 0, 0, 1.0f);              // ブレーキ (0..1)
 //   rm::Vehicle::SetInput(car, 0, 0, 0, 1.0f);           // ハンドブレーキ (0..1。「ハンドブレーキが効く」タイヤ)
 //   rm::Vehicle::SetGear(car, 2);                        // ギアが「手で替える」のとき (1..: 前・-1: バック・0: ニュートラル)
-//   rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s)・s.rpm・s.gear・s.wheelsOnGround・s.running
+//   rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s)・s.rpm・s.gear・s.wheelsOnGround・s.running・s.kind
+//   rm::Vehicle::SetFlight(plane, 1.0f, pitch, roll, yaw); // 飛行機: 推力 0..1・機首 (+ 上げる)・傾き (+ 右)・向き (+ 右)
+//                                                          // (地上のブレーキは SetInput(plane, 0, 0, brake))。s.throttle・s.altitude
 //
 // - 入力は変えるまで続く (毎フレーム入れ直してよい)。走っている向きと逆にアクセルを押すと、止まるまではブレーキになる
 // - 様子は直近の物理の刻みの後の値
@@ -25,12 +27,17 @@ namespace detail {
 inline const RmVehicleApi* Get() { return Part<RmVehicleApi>(RM_PART_VEHICLE, RM_PART_VEHICLE_VERSION); }
 }  // namespace detail
 
+enum class Kind { Car = 0, Motorcycle = 1, Airplane = 2 };
+
 struct State {
     float speed = 0;         // 前向きの速さ (m/s。バックは -)
     float rpm = 0;           // エンジンの回転数
     int gear = 0;            // 1..: 前・-1: バック・0: ニュートラル
     int wheelsOnGround = 0;  // 地面に着いているタイヤ
     bool running = false;    // 物理の中で動いている
+    Kind kind = Kind::Car;   // 部品の種類
+    float throttle = 0;      // 飛行機: 今の推力 0..1
+    float altitude = 0;      // 飛行機: 重心の世界の Y (m)
 };
 
 inline bool SetInput(Entity vehicle, float forward, float right, float brake = 0, float handBrake = 0) {
@@ -40,6 +47,10 @@ inline bool SetInput(Entity vehicle, float forward, float right, float brake = 0
 inline bool SetGear(Entity vehicle, int gear) {
     const RmVehicleApi* t = detail::Get();
     return t && t->setGear(Api()->ctx, vehicle.id, gear) != 0;
+}
+inline bool SetFlight(Entity vehicle, float throttle, float pitch, float roll, float yaw) {
+    const RmVehicleApi* t = detail::Get();
+    return t && t->setFlight(Api()->ctx, vehicle.id, throttle, pitch, roll, yaw) != 0;
 }
 inline State GetState(Entity vehicle) {
     State s;
@@ -51,6 +62,9 @@ inline State GetState(Entity vehicle) {
     s.gear = raw.gear;
     s.wheelsOnGround = raw.wheelsOnGround;
     s.running = raw.running != 0;
+    s.kind = static_cast<Kind>(raw.kind);
+    s.throttle = raw.throttle;
+    s.altitude = raw.altitude;
     return s;
 }
 

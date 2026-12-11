@@ -71,6 +71,20 @@ int BikeOnFloor(Scene& s) {
     return bike;
 }
 
+// 床の上に飛行機 (1000 kg・胴の箱 1.2 x 1.2 x 6・着陸の脚 3 つ)。飛行機の id を返す。
+int PlaneOnFloor(Scene& s, FlightMode mode) {
+    const int floor = s.Create("床");
+    Add<space3d::Transform>(s, floor).position = {0, -0.5f, 0};
+    Add<physics::Collider>(s, floor).size = {2000, 1, 2000};
+    const int plane = s.Create("飛行機");
+    Add<space3d::Transform>(s, plane).position = {0, 1.3f, 0};
+    Add<physics::Collider>(s, plane).size = {1.2f, 1.2f, 6.0f};
+    Add<physics::Rigidbody>(s, plane).mass = 1000;
+    Vehicle& v = Add<Vehicle>(s, plane) = DefaultsOf(VehicleKind::Airplane);
+    v.flightMode = mode;
+    return plane;
+}
+
 // 物の上の向き (ワールド)。
 Vec3 UpOf(Scene& s, int id) {
     return space3d::TransformPoint(space3d::RotationMatrix(Get<space3d::Transform>(s, id).rotation), {0, 1, 0});
@@ -289,4 +303,83 @@ RM_TEST(Vehicles_MotorcycleStandsDrivesAndLeansIntoTheTurn) {
     Run(s, 60);
     CHECK(Get<space3d::Transform>(s, bike).position.x > ahead.x + 0.5f);
     CHECK(UpOf(s, bike).y > 0.5f);  // (倒れきっていない)
+}
+
+RM_TEST(Vehicles_FlightPushesLiftsAndTurns) {
+    Vehicle v = DefaultsOf(VehicleKind::Airplane);
+    FlightState st;
+    st.mass = 1000;
+    // 止まっている: 推力だけ。舵は効かない。
+    v.throttle = 1;
+    v.pitch = 1;
+    FlightPush p = FlightOf(v, st);
+    CHECK(std::fabs(p.force.z - v.thrust) < 1e-3f && std::fabs(p.force.y) < 1e-3f);
+    CHECK(p.angularAccel.x == 0 && p.angularAccel.y == 0 && p.angularAccel.z == 0);
+    // 遊びやすい: 浮く速さで重さを支えきる。機首を上げる = -X。
+    st.velocity = {0, 0, v.liftSpeed};
+    p = FlightOf(v, st);
+    CHECK(std::fabs(p.force.y - st.mass * st.gravity) < 1.0f);
+    CHECK(p.angularAccel.x < 0);
+    v.pitch = 0;
+    v.roll = 1;
+    CHECK(FlightOf(v, st).angularAccel.z < 0);  // 右へ傾ける = -Z
+    v.roll = 0;
+    v.yaw = 1;
+    CHECK(FlightOf(v, st).angularAccel.y > 0);  // 右を向く = +Y
+    v.yaw = 0;
+    // 推力いっぱいで最高速度: 前後の力がつり合う。
+    st.velocity = {0, 0, v.maxSpeed};
+    CHECK(std::fabs(FlightOf(v, st).force.z) < 1.0f);
+    // 右へ傾いて手を離す: 左へ戻す (+Z) と、右を向く (+Y)。
+    st.velocity = {0, 0, v.liftSpeed};
+    st.up = {-0.5f, 0.866f, 0};
+    p = FlightOf(v, st);
+    CHECK(p.angularAccel.z > 0 && p.angularAccel.y > 0);
+    // 本物に近い: 迎え角で揚力が増え、失速すると減る。
+    v.flightMode = FlightMode::Realistic;
+    st.up = {0, 1, 0};
+    v.throttle = 0;
+    auto liftAt = [&](float deg) {
+        const float a = deg * 3.14159265f / 180.f;
+        st.velocity = {0, -40 * std::sin(a), 40 * std::cos(a)};
+        const FlightPush f = FlightOf(v, st);
+        return f.force.y;  // (機体は水平: 上向きの力)
+    };
+    CHECK(liftAt(10) > liftAt(0));
+    CHECK(liftAt(40) < liftAt(14));
+    // 迎え角があると機首を下げる向きに戻す (+X)。
+    st.velocity = {0, -5, 40};
+    CHECK(FlightOf(v, st).angularAccel.x > 0);
+}
+
+RM_TEST(Vehicles_AirplaneTakesOffClimbsAndBanksRight) {
+    for (const FlightMode mode : {FlightMode::Arcade, FlightMode::Realistic}) {
+        Scene s = NewScene();
+        const int plane = PlaneOnFloor(s, mode);
+        Run(s, 120);  // 2 秒: 脚で立って止まる (後ろの脚が重さを多く受けるので、少し機首が上がる)
+        Vehicle& v = Get<Vehicle>(s, plane);
+        CHECK(v.running);
+        CHECK(v.wheelsOnGround == 3);
+        const float ground = v.altitude;
+        // 推力いっぱい。浮く速さを超えたら、機首が 10 度くらい上を向くまで上げる。
+        v.throttle = 1;
+        for (int i = 0; i < 600; ++i) {
+            const Vec3 nose = space3d::TransformPoint(space3d::RotationMatrix(Get<space3d::Transform>(s, plane).rotation), {0, 0, 1});
+            v.pitch = v.speed > 30 && nose.y < 0.17f ? 0.3f : 0.0f;
+            Run(s, 1);
+        }
+        CHECK(v.wheelsOnGround == 0);
+        CHECK(v.altitude > ground + 5);
+        CHECK(UpOf(s, plane).y > 0.5f);
+        // 右へ傾けて、離して機首を少し上げる: 右 (+X) へ曲がる。
+        const float x = Get<space3d::Transform>(s, plane).position.x;
+        v.pitch = 0;
+        v.roll = 1;
+        Run(s, 20);
+        CHECK(UpOf(s, plane).x > 0.1f);
+        v.roll = 0;
+        v.pitch = 0.5f;
+        Run(s, 120);
+        CHECK(Get<space3d::Transform>(s, plane).position.x > x + 3);
+    }
 }

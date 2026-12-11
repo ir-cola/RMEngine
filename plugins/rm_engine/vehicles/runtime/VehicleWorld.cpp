@@ -14,6 +14,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Body/MotionProperties.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Vehicle/MotorcycleController.h>
 #include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
@@ -117,6 +118,35 @@ struct VehicleWorld::Impl {
         r.wrappedDrop = drop;
     }
 
+    // 飛行機: 推力・揚力・抗力・舵 (FlightOf) を、次の物理の刻みに加える (Jolt は刻みの後に足した力を消す)。
+    static void Fly(JPH::PhysicsSystem& system, JPH::BodyID body, const Vehicle& v) {
+        JPH::Vec3 force, torque;
+        {
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), body);
+            if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return;
+            const JPH::Body& b = lock.GetBody();
+            const JPH::MotionProperties& m = *b.GetMotionProperties();
+            const JPH::Quat rot = b.GetRotation();
+            const JPH::Quat inv = rot.Conjugated();
+            FlightState s;
+            const JPH::Vec3 vel = inv * b.GetLinearVelocity(), ang = inv * b.GetAngularVelocity(), up = inv * JPH::Vec3::sAxisY();
+            s.velocity = {vel.GetX(), vel.GetY(), vel.GetZ()};
+            s.angularVelocity = {ang.GetX(), ang.GetY(), ang.GetZ()};
+            s.up = {up.GetX(), up.GetY(), up.GetZ()};
+            s.mass = 1.0f / std::max(m.GetInverseMass(), 1e-6f);
+            s.gravity = system.GetGravity().Length() * m.GetGravityFactor();
+            const FlightPush push = FlightOf(v, s);
+            force = rot * J(push.force);
+            // 角加速度 -> 回す力: 世界の向きの慣性 (逆の慣性の逆) を掛ける。
+            JPH::Mat44 inertia;
+            if (!inertia.SetInversed3x3(m.GetInverseInertiaForRotation(JPH::Mat44::sRotation(rot)))) inertia = JPH::Mat44::sZero();
+            torque = inertia.Multiply3x3(rot * J(push.angularAccel));
+        }
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        bi.AddForce(body, force);
+        bi.AddTorque(body, torque);
+    }
+
     // 部品の値から Jolt の乗り物を作り、物理に付ける。false: 作れない (知らせた)。
     bool Make(physics::PhysicsWorld& pw, Rec& r, const Vehicle& v, int entity, const std::string& name) {
         JPH::PhysicsSystem& system = JoltAccess::System(pw);
@@ -173,8 +203,10 @@ struct VehicleWorld::Impl {
         // 左右の組ごとにデフ (エンジンで回るタイヤだけ) と横転しにくさ (両側がある組)。
         const std::vector<Axle> axles = AxlesOf(centers);
         for (const Axle& a : axles) {
-            const int l = a.left >= 0 && v.wheels[static_cast<size_t>(a.left)].drive ? a.left : -1;
-            const int rr = a.right >= 0 && v.wheels[static_cast<size_t>(a.right)].drive ? a.right : -1;
+            // (飛行機のタイヤは着陸の脚: エンジンでは回さない)
+            const bool engine = v.kind != VehicleKind::Airplane;
+            const int l = engine && a.left >= 0 && v.wheels[static_cast<size_t>(a.left)].drive ? a.left : -1;
+            const int rr = engine && a.right >= 0 && v.wheels[static_cast<size_t>(a.right)].drive ? a.right : -1;
             if (l >= 0 || rr >= 0) {
                 JPH::VehicleDifferentialSettings d;
                 d.mLeftWheel = l;
@@ -191,7 +223,7 @@ struct VehicleWorld::Impl {
             }
         }
         for (JPH::VehicleDifferentialSettings& d : cs->mDifferentials) d.mEngineTorqueRatio = 1.0f / static_cast<float>(cs->mDifferentials.size());
-        if (cs->mDifferentials.empty()) TellOnce(entity, std::format("「{}」: 「エンジンで回る」タイヤがありません (走りません)", name));
+        if (cs->mDifferentials.empty() && v.kind != VehicleKind::Airplane) TellOnce(entity, std::format("「{}」: 「エンジンで回る」タイヤがありません (走りません)", name));
         vs.mController = cs;
         {
             JPH::BodyLockWrite lock(system.GetBodyLockInterface(), r.body);
@@ -202,7 +234,7 @@ struct VehicleWorld::Impl {
         r.c->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(JoltAccess::MovingLayer(), bike ? 1.0f : 0.05f));
         JoltAccess::Attach(pw, entity, JPH::Ref<JPH::Constraint>(r.c.GetPtr()), r.c.GetPtr());
         r.made = v;
-        if (!r.toldMade) log::Info("乗り物: 「{}」を作りました ({}・タイヤ {} 個)", name, bike ? "バイク" : "車", v.wheels.size());
+        if (!r.toldMade) log::Info("乗り物: 「{}」を作りました ({}・タイヤ {} 個)", name, bike ? "バイク" : v.kind == VehicleKind::Airplane ? "飛行機" : "車", v.wheels.size());
         r.toldMade = true;
         return true;
     }
@@ -239,8 +271,15 @@ struct VehicleWorld::Impl {
             WrapShape(system, r, v.centerOfMassDrop);
             if (changed && !Make(pw, r, v, id, e.data.name)) return;
             v.running = true;
-            // 運転の入力。
             auto& ctl = static_cast<JPH::WheeledVehicleController&>(*r.c->GetController());
+            if (v.kind == VehicleKind::Airplane) {
+                Fly(system, body, v);
+                // 地上: 前のタイヤのハンドルは向きを変える舵と一緒に、ブレーキはそのまま (エンジンは使わない)。
+                ctl.SetDriverInput(0, -std::clamp(v.yaw, -1.0f, 1.0f), std::clamp(v.brake, 0.0f, 1.0f), std::clamp(v.handBrake, 0.0f, 1.0f));
+                if (v.throttle > 0 || v.pitch != 0 || v.roll != 0 || v.yaw != 0 || v.brake != 0) bi.ActivateBody(body);
+                return;
+            }
+            // 運転の入力。
             const float speed = ForwardSpeed(bi, body);
             const bool manual = v.gearMode == GearMode::Manual;
             Pedals p = PedalsFor(v.forward, v.brake, speed, v.lastForward);
@@ -280,6 +319,7 @@ struct VehicleWorld::Impl {
             v.rpm = ctl.GetEngine().GetCurrentRPM();
             v.gear = ctl.GetTransmission().GetCurrentGear();
             v.speed = ForwardSpeed(bi, r.body);
+            v.altitude = static_cast<float>(bi.GetCenterOfMassPosition(r.body).GetY());
             v.wheelsOnGround = 0;
             for (const JPH::Wheel* w : r.c->GetWheels()) v.wheelsOnGround += w->HasContact() ? 1 : 0;
             if (!r.toldGround && v.wheelsOnGround > 0 && v.wheelsOnGround == static_cast<int>(r.c->GetWheels().size())) {

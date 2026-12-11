@@ -27,14 +27,23 @@ struct VehicleDrive {
     RM_PROPERTY(Edit, Label="ハンドルのアクション", Tooltip="+ で右") std::string steerAction = "MoveX";
     RM_PROPERTY(Edit, Label="ブレーキのアクション", Tooltip="空: ブレーキのボタンなし (逆にアクセルを押すとブレーキ)") std::string brakeAction;
     RM_PROPERTY(Edit, Label="ハンドブレーキのアクション", Tooltip="空: なし") std::string handBrakeAction = "Jump";
+    // 飛行機 (部品「乗り物」の種類が飛行機のとき。上の 4 つは使わない)
+    RM_PROPERTY(Edit, Label="推力のアクション (飛行機)", Tooltip="+ で推力を上げ、- で下げる (押している間)。- は地上のブレーキも") std::string throttleAction = "Throttle";
+    RM_PROPERTY(Edit, Label="機首のアクション (飛行機)", Tooltip="+ (W) で機首を下げる (操縦桿を押す)。「上下を逆に」で + で上げる") std::string pitchAction = "MoveY";
+    RM_PROPERTY(Edit, Label="上下を逆に (飛行機)", Tooltip="オン: 機首のアクションの + で機首を上げる") bool invertPitch = false;
+    RM_PROPERTY(Edit, Label="傾けるアクション (飛行機)", Tooltip="+ で右へ傾ける") std::string rollAction = "MoveX";
+    RM_PROPERTY(Edit, Label="向きのアクション (飛行機)", Tooltip="+ で右を向く (地上では前のタイヤのハンドルも)") std::string yawAction = "Yaw";
+    RM_PROPERTY(Edit, Label="推力を上げきる時間 (秒)", Tooltip="0 からいっぱいまで押し続ける時間", Min=0.01, Max=60) float throttleTime = 2;
 
     RM_TRANSIENT() float steer = 0;   // なめらかにしたハンドル
     RM_TRANSIENT() float speed = 0;   // 今の前向きの速さ (m/s。ほかのスクリプトが読む)
+    RM_TRANSIENT() float throttle = 0;  // 飛行機: 今の推力 0..1 (ほかのスクリプトが読む)
     RM_TRANSIENT() bool toldNoVehicle = false;
     RM_TRANSIENT() bool toldMoving = false;
 
     void BeginPlay(rm::Entity self);
     void Tick(rm::Entity self, float dt);
+    void Fly(rm::Entity self, float dt);
 };
 
 }  // namespace rm::vehicles

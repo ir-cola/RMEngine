@@ -55,11 +55,24 @@ int StateApi(void* ctx, uint64_t entity, RmVehicleState* out) {
         out->gear = v->gear;
         out->wheelsOnGround = v->wheelsOnGround;
         out->running = v->running ? 1 : 0;
+        out->kind = static_cast<int32_t>(v->kind);
+        out->throttle = v->throttle;
+        out->altitude = v->altitude;
     }
     return 1;
 }
 
-constexpr RmVehicleApi kTable{&SetInputApi, &SetGearApi, &StateApi};
+int SetFlightApi(void* ctx, uint64_t entity, float throttle, float pitch, float roll, float yaw) {
+    Vehicle* v = VehicleOf(ctx, entity);
+    if (!v) return 0;
+    v->throttle = Clean(throttle, 0, 1);
+    v->pitch = Clean(pitch, -1, 1);
+    v->roll = Clean(roll, -1, 1);
+    v->yaw = Clean(yaw, -1, 1);
+    return 1;
+}
+
+constexpr RmVehicleApi kTable{&SetInputApi, &SetGearApi, &StateApi, &SetFlightApi};
 
 }  // namespace
 

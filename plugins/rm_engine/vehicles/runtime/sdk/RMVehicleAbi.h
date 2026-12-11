@@ -19,6 +19,9 @@ typedef struct RmVehicleState {
     int32_t gear;       /* 今のギア (1..: 前・-1: バック・0: ニュートラル) */
     int32_t wheelsOnGround; /* 地面に着いているタイヤの数 */
     int32_t running;    /* 1: 物理の中で動いている (剛体・コライダー・タイヤがそろった) */
+    int32_t kind;       /* 0: 車・1: バイク・2: 飛行機 */
+    float throttle;     /* 飛行機: 今の推力 0..1 */
+    float altitude;     /* 飛行機: 重心の世界の Y (m) */
 } RmVehicleState;
 
 /* 部品「乗り物」の無い物には、どれも 0 を返す (out は 0)。 */
@@ -29,6 +32,9 @@ typedef struct RmVehicleApi {
     /* ギアが「手で替える」のとき入れるギア (1..: 前・-1: バック・0: ニュートラル)。 */
     int (*setGear)(void* ctx, uint64_t entity, int32_t gear);
     int (*state)(void* ctx, uint64_t entity, RmVehicleState* out);
+    /* 飛行機: throttle 0..1 (推力)、pitch -1..1 (+: 機首を上げる)、roll -1..1 (+: 右へ傾ける)、yaw -1..1 (+: 右を向く。
+       地上では前のタイヤのハンドルも)。地上のブレーキは setInput の brake。変えるまで続く。 */
+    int (*setFlight)(void* ctx, uint64_t entity, float throttle, float pitch, float roll, float yaw);
 } RmVehicleApi;
 
 #ifdef __cplusplus

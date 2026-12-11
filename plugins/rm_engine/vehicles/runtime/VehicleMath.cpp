@@ -84,6 +84,17 @@ Vehicle DefaultsOf(VehicleKind kind) {
         v.handBrakeTorque = 500;
         v.antiRoll = 0;
         v.maxTilt = 60;
+    } else if (kind == VehicleKind::Airplane) {
+        // 着陸の脚: 前の 1 つでハンドル、後ろの 2 つ。エンジンでは回らない (推力で進む)。
+        v.wheels = {
+            {.position = {0, -1.0f, 2.2f}, .radius = 0.25f, .width = 0.15f, .steer = true, .drive = false},
+            {.position = {-1.2f, -1.0f, -0.3f}, .radius = 0.25f, .width = 0.15f, .drive = false},
+            {.position = {1.2f, -1.0f, -0.3f}, .radius = 0.25f, .width = 0.15f, .drive = false},
+        };
+        v.maxSteerAngle = 25;
+        v.suspensionFrequency = 2.0f;
+        v.brakeTorque = 800;
+        v.centerOfMassDrop = 0;
     }
     return v;
 }
@@ -99,6 +110,79 @@ void SwitchKind(const Vehicle& before, Vehicle& after) {
         if (std::string_view(f.name) == "kind" || (edited >> i) & 1) continue;
         reflect::LoadField(f, &after, reflect::SaveField(f, &to, nullptr), nullptr, nullptr);
     }
+}
+
+namespace {
+
+constexpr float kAir = 1.225f;  // 空気の密度 (kg/m³)
+constexpr float kDegToRad = std::numbers::pi_v<float> / 180.f;
+
+float Len(Vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+
+// 本物に近い: 迎え角 (rad) に対する揚力係数。15 度までまっすぐ増え、それを超えると失速して下がる。
+float LiftCoefficient(float aoa) {
+    constexpr float kZero = 0.2f, kSlope = 5.0f, kStall = 15 * kDegToRad;
+    const float a = std::fabs(aoa);
+    if (a <= kStall) return kZero + kSlope * aoa;
+    const float top = kZero + kSlope * kStall;
+    return std::copysign(top * std::max(0.2f, 1 - (a - kStall) / 0.5f), aoa);
+}
+
+}  // namespace
+
+FlightPush FlightOf(const Vehicle& v, const FlightState& s) {
+    FlightPush out;
+    const Vec3 vel = s.velocity;
+    const float speed = Len(vel);
+    const float throttle = std::clamp(v.throttle, 0.0f, 1.0f);
+    const float pitch = std::clamp(v.pitch, -1.0f, 1.0f), roll = std::clamp(v.roll, -1.0f, 1.0f), yaw = std::clamp(v.yaw, -1.0f, 1.0f);
+    // 推力と抗力: 推力いっぱいで最高速度になる抗力 (速さの 2 乗)。
+    const float maxSpeed = std::max(v.maxSpeed, 1.0f);
+    const float drag = std::max(v.thrust, 0.0f) / (maxSpeed * maxSpeed);
+    out.force = {-drag * speed * vel.x, -drag * speed * vel.y, throttle * std::max(v.thrust, 0.0f) - drag * speed * vel.z};
+    // 舵で目指す回る速さ (+pitch: 機首を上げる = -X、+roll: 右へ傾く = -Z、+yaw: 右を向く = +Y)。
+    Vec3 want{-pitch * v.pitchRate * kDegToRad, yaw * v.yawRate * kDegToRad, -roll * v.rollRate * kDegToRad};
+    const float forward = std::max(vel.z, 0.0f);
+    if (v.flightMode == FlightMode::Arcade) {
+        // 遊びやすい: 浮く速さで重さを支えきる (傾けても沈まない)。機首の向きへ速さを寄せる。手を離すと傾きが戻り、
+        // 傾けた側へ自然に向きを変える。舵の効きは速さに比例 (止まっていると効かない)。
+        const float a = std::clamp(forward / std::max(v.liftSpeed, 0.1f), 0.0f, 1.0f);
+        const float lift = s.mass * s.gravity * a * a / std::max(s.up.y, 0.5f);
+        out.force.y += lift;
+        constexpr float kAlign = 2.0f;
+        out.force.x -= s.mass * kAlign * a * vel.x;
+        out.force.y -= s.mass * kAlign * a * vel.y;
+        if (std::fabs(roll) < 0.05f) want.z += -2.0f * s.up.x;  // (右へ傾いている = 世界の上が左: 左へ戻す)
+        want.y += -1.0f * s.up.x;                                  // (右へ傾くと右へ向く)
+        constexpr float kResponse = 4.0f;
+        out.angularAccel = {kResponse * a * (want.x - s.angularVelocity.x), kResponse * a * (want.y - s.angularVelocity.y),
+                            kResponse * a * (want.z - s.angularVelocity.z)};
+        return out;
+    }
+    // 本物に近い: 翼の迎え角から揚力 (速さの向きに直角、機体の上下の面の中)・揚力に伴う抗力・横滑りを止める力。
+    const float area = std::max(v.wingArea, 0.01f);
+    const float yz = std::sqrt(vel.y * vel.y + vel.z * vel.z);
+    const float q = 0.5f * kAir * yz * yz;
+    const float aoa = yz > 0.5f ? std::atan2(-vel.y, vel.z) : 0.0f;
+    const float cl = LiftCoefficient(aoa);
+    if (yz > 0.5f) {
+        const float lift = q * area * cl;
+        out.force.y += lift * vel.z / yz;
+        out.force.z += -lift * vel.y / yz;
+        const float induced = q * area * 0.05f * cl * cl;
+        out.force.y -= induced * vel.y / yz;
+        out.force.z -= induced * vel.z / yz;
+    }
+    out.force.x -= 0.5f * kAir * speed * vel.x * area * 0.5f;
+    // 舵の効きと空気の安定 (迎え角・横滑りを戻す) は動圧に比例: 失速の速さくらい (揚力係数 1 で重さを支える速さ) で 1。
+    const float ref = 2 * s.mass * s.gravity / (kAir * area);
+    const float k = std::clamp(yz * yz / std::max(ref, 1e-3f), 0.0f, 4.0f);
+    const float slip = forward > 0.5f ? std::atan2(vel.x, vel.z) : 0.0f;
+    constexpr float kResponse = 3.0f, kStability = 2.0f;
+    out.angularAccel = {k * (kResponse * (want.x - s.angularVelocity.x) + kStability * aoa),
+                        k * (kResponse * (want.y - s.angularVelocity.y) + kStability * slip),
+                        k * kResponse * (want.z - s.angularVelocity.z)};
+    return out;
 }
 
 Vec3 SuspensionDirection(const Vehicle& v, const VehicleWheel& w) {

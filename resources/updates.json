@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.145",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: 飛行機を足しました。部品「乗り物」の種類を「飛行機」にすると、推力で進み翼の揚力で飛びます (タイヤは着陸の脚)。飛び方は「遊びやすい」(機首の向きへ素直に飛び、手を離すと傾きが戻る) と「本物に近い」(迎え角・失速・空気の安定) から選べます。「乗り物の操作」で Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向きを変えます。見本にシーン「Plane」を足しました。スクリプトからは rm::Vehicle::SetFlight で",
+          "en": "Vehicles: added airplanes. Set the Vehicle component's type to Airplane and it moves on thrust and flies on wing lift (the wheels are landing gear). Choose the flight model: Arcade (flies where the nose points and levels when you let go) or Realistic (angle of attack, stalls, air stability). With Vehicle Drive, Shift / Space set the thrust, W/S the nose, A/D the roll and Q/E the yaw. The sample has a new Plane scene. From scripts, use rm::Vehicle::SetFlight"
+        }
+      ]
+    },
+    {
       "version": "0.0.144",
       "date": "2026-12-11",
       "items": [

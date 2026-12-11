@@ -5,6 +5,7 @@
 //   AxlesOf       タイヤを左右の組 (車軸) に分ける: デフ (エンジンの力を左右へ分ける) と横転しにくさ (アンチロールバー)
 //   DefaultsOf / SwitchKind  種類ごとの初めの値・インスペクターで種類を変えた時に初めのままの欄を新しい種類の値に
 //   SuspensionDirection / MountOf  サスペンションの向き (バイクのキャスター角) と付け根 (物理とシーンビューの線が同じ式を使う)
+//   FlightOf      飛行機に毎刻み加える力と回す速さの変わり方 (推力・揚力・抗力・舵。遊びやすい / 本物に近い)
 
 #include "base/Math.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
@@ -44,5 +45,21 @@ void SwitchKind(const Vehicle& before, Vehicle& after);
 Vec3 SuspensionDirection(const Vehicle& v, const VehicleWheel& w);
 // サスペンションの付け根 (乗り物から見た): タイヤの中心 (伸びきった時) から、伸びる向きの逆へ長さだけ。
 Vec3 MountOf(const Vehicle& v, const VehicleWheel& w);
+
+// 飛行機の今の様子 (どれも乗り物から見た向き: +X 右・+Y 上・+Z 前)。
+struct FlightState {
+    Vec3 velocity;         // 速さ (m/s)
+    Vec3 angularVelocity;  // 回る速さ (rad/s。Jolt と同じ向き: +X で機首が下がる・+Y で右を向く・+Z で左へ傾く)
+    Vec3 up{0, 1, 0};      // 世界の上 (長さ 1)
+    float mass = 1;        // kg
+    float gravity = 9.81f; // 重さの加速度の大きさ (m/s²。重力の倍率も掛けたもの)
+};
+// 加えるもの (乗り物から見た向き)。
+struct FlightPush {
+    Vec3 force;         // N (重力は物理が別に加える)
+    Vec3 angularAccel;  // rad/s² (回す力は、物の慣性を掛けて加える)
+};
+// 部品の値と入力 (throttle・pitch・roll・yaw) から、1 刻みに加える力と角加速度。空気の密度は 1.225 kg/m³。
+FlightPush FlightOf(const Vehicle& v, const FlightState& s);
 
 }  // namespace rm::vehicles

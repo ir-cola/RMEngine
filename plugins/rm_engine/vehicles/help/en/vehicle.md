@@ -6,6 +6,7 @@ Add it to a thing with a Rigidbody (motion "Dynamic") and a 3D Collider. If one 
 
 - **Car**: any number of wheels (4 to start with)
 - **Motorcycle**: a front and a rear wheel (placed in the middle, x = 0). It leans into turns to match its speed and steering, and stays up when stopped (Jolt's MotorcycleController). At speed the steering angle is limited automatically so it does not lean too far
+- **Airplane**: thrust moves it and wing lift holds it up ("Flying" below). The wheels are landing gear and are not driven by an engine. The front wheel turns together with the yaw control. The engine and gear fields are hidden
 - Changing the type sets the fields still at the old type's defaults (wheels, engine, gears, brakes and so on) to the new type's defaults. Fields you changed stay as they are (one Undo puts it back)
 
 ## Wheels and suspension
@@ -36,6 +37,20 @@ Add it to a thing with a Rigidbody (motion "Dynamic") and a 3D Collider. If one 
 | Reverse gear ratio | |
 | Shift-up / shift-down RPM | For automatic |
 | Differential ratio | The reduction from behind the gearbox to the wheels |
+
+## Flying (airplane)
+
+| Field | Meaning |
+|---|---|
+| Flight model | Arcade: flies where the nose points, holds its weight above the lift speed (does not sink when banked), levels its bank when you let go and turns toward the bank / Realistic: computes lift from the wing's angle of attack (stalls above 15 degrees), drag and stability (returns angle of attack and sideslip) |
+| Thrust | How hard the engine pushes at full throttle (N). More than the weight (mass × 9.8) and it can climb straight up |
+| Top speed | The speed flying straight at full throttle (m/s). Air drag is set to match |
+| Wing area | Realistic: bigger lifts off at a lower speed (m²) |
+| Lift speed | Arcade: at this speed the wings hold the whole weight (m/s) |
+| Pitch / roll / yaw rate | How fast it turns with full control (degrees per second). Weaker when slow, none when stopped |
+
+- Control strength changes with speed. Realistic: the field value applies at the speed where a lift coefficient of 1 holds the weight, and it works more when faster
+- Keep "Max tilt" at 180 (smaller and it cannot loop)
 
 ## Brakes and posture
 
