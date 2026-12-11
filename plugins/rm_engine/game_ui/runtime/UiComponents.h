@@ -49,6 +49,7 @@ struct UiCanvas {
     RM_PROPERTY(Edit, Label="手前の順", Tooltip="キャンバスどうしで、大きいほど手前に描き、ボタンも先に押されます", Min=-100000, Max=100000) int order = 0;
     RM_PROPERTY(Edit, Label="セーフエリアの中に", Tooltip="ゲームの設定の「画面」のセーフエリアを除いた所に UI を並べます") bool safeArea = true;
     RM_PROPERTY(Edit, Label="キーとパッドで選ぶ", Tooltip="十字キー・左スティック・矢印キーでボタンを選び、決定で押し、戻るでウィンドウを戻ります (表に出ているいちばん手前のキャンバスだけ。割り当てはゲームの設定の「入力」の UIUp / UIDown / UILeft / UIRight / UISubmit / UICancel)") bool navigation = true;
+    RM_PROPERTY(Edit, Label="選んだボタンに枠", Tooltip="キー・パッドで選んでいるボタンのまわりに白い枠を描きます。オフ: 枠を描かない (ボタンの「乗ったとき」の色・大きさ・画像だけで、選んでいることを見せる)", ShowIf="navigation") bool focusFrame = true;
     RM_PROPERTY(Edit, Label="最初に選ぶボタン", Tooltip="このウィンドウが出たときに選んでいるボタン。無ければ左上のボタン") EntityRef firstButton;
     RM_PROPERTY(Edit, Label="戻るで押すボタン", Tooltip="「戻る」でこのボタンを押します。無ければ、このウィンドウを閉じて前のウィンドウに戻ります") EntityRef cancelButton;
     RM_PROPERTY(Edit, Label="プレイヤーの画面", Tooltip="シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)")

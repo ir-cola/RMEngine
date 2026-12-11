@@ -14,6 +14,8 @@
   "セーフエリアの中に": "Inside the safe area",
   "ゲームの設定の「画面」のセーフエリアを除いた所に UI を並べます": "Lays the UI out inside the safe area of the game settings' Display",
   "キーとパッドで選ぶ": "Keys and pad navigation",
+  "選んだボタンに枠": "Frame on the selected button",
+  "キー・パッドで選んでいるボタンのまわりに白い枠を描きます。オフ: 枠を描かない (ボタンの「乗ったとき」の色・大きさ・画像だけで、選んでいることを見せる)": "Draws a white frame around the button selected with keys or a pad. Off: no frame (the button's hover color, size and image alone show that it is selected)",
   "最初に選ぶボタン": "First button",
   "戻るで押すボタン": "Cancel button",
   "固定する場所": "Anchor",

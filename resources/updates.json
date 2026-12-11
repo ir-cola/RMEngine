@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.141",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "ゲーム UI: キャンバスに「選んだボタンに枠」を足しました。オフにすると、キー・パッドで選んだボタンに白い枠を描かず、ボタンの「乗ったとき」の見た目 (色・大きさ・画像) だけで選んでいることを見せます",
+          "en": "Game UI: canvases have a new Frame on the selected button setting. Turn it off to drop the white frame around the button selected with keys or a pad, and show the selection with the button's hover look (color, size, image) alone"
+        }
+      ]
+    },
+    {
       "version": "0.0.140",
       "date": "2026-12-10",
       "items": [

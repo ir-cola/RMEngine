@@ -439,6 +439,7 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
         root.alpha = std::clamp(wl.alpha, 0.f, 1.f);
         root.closing = going(ca.e);
         root.canvasPart = ca.c;
+        root.focusFrame = !ca.c || ca.c->focusFrame;
         root.place = PartOf<UiRect>(*ca.e);
         root.text = PartOf<UiText>(*ca.e);
         root.image = PartOf<UiImage>(*ca.e);
@@ -481,6 +482,7 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
             UiNode n;
             n.entity = s.e->data.id;
             n.canvas = root.entity;
+            n.focusFrame = root.focusFrame;
             n.area = root.area;
             n.parent = s.parentNode;
             n.place = place;

@@ -274,6 +274,22 @@ RM_TEST(GameUi_Canvas_FitsTheScreen) {
     if (const UiNode* m = safe.Find(b)) CHECK(Hits(*m, {330 + 45, 180}) && !Hits(*m, {330 - 52, 180}));
 }
 
+RM_TEST(GameUi_Tree_FocusFrameComesFromTheCanvas) {
+    // キーで選んだボタンの枠: キャンバスの「選んだボタンに枠」が、その下のものすべてに渡る (既定はオン)。
+    Scene s = UiScene();
+    const int framed = s.Create("Framed");
+    Add<UiCanvas>(s, framed);
+    const int plain = s.Create("Plain");
+    Add<UiCanvas>(s, plain)->focusFrame = false;
+    const int a = MakeButton(s, framed, {0, 0}, {100, 100}, "a");
+    const int b = MakeButton(s, plain, {0, 0}, {100, 100}, "b");
+    const UiTree t = BuildUi(s, {});
+    const UiNode* na = t.Find(a);
+    const UiNode* nb = t.Find(b);
+    CHECK(na && nb);
+    if (na && nb) CHECK(na->focusFrame && !nb->focusFrame);
+}
+
 RM_TEST(GameUi_Tree_OrderAndWhatIsShown) {
     Scene s = UiScene();
     const int back = s.Create("Back");

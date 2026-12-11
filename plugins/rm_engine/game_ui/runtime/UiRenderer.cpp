@@ -888,7 +888,7 @@ void UiRenderer::DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gf
         stroke.color.a *= n.alpha;
         DrawOutline(n, full, stroke);
     }
-    if (n.button && n.button->focused && n.button->interactable) DrawFocus(n, full);
+    if (n.button && n.button->focused && n.button->interactable && n.focusFrame) DrawFocus(n, full);
 }
 
 }  // namespace rm::game_ui

@@ -109,6 +109,7 @@ struct UiNode {
     const UiSlider* slider = nullptr;
     const UiScroll* scroll = nullptr;
     float alpha = 1;       // 薄くなった割合 (自分の UiLive と親の): 描くものにかかる
+    bool focusFrame = true;  // キーで選んだときの枠を描く (そのキャンバスの UiCanvas::focusFrame)
     bool closing = false;  // オフになって消えていく (消えるとき)、またはそうなっているものの下: 描くがクリックはされない
     // 子が並ぶ単位 -> 画面 DIP: ふつうは self。スクロールは self を動かした分だけずらしたもの (中身が動く)。
     Affine inner;
