@@ -4,6 +4,7 @@
 // 次に自分の並び順、次に階層の順に)。画像がなければ色の四角。オフの物は描かない。
 // 3D のゲームの上では (DrawOverlay): 「3D の上に重ねる」の カメラ (2D) 越しに、最初のカメラ が
 // それならそれ、そうでなければ最初の有効なもの。背景は塗りつぶさない (エディターのゲームビューと同じ)。
+// 画面分け・重ねる枠・映す絵 (docs/SPLIT_SCREEN.md) は DrawWith の上に。
 
 #include "rm_engine/game_x_2d/runtime/GameDraw2D.h"
 
@@ -21,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace rm::game_x_2d {
@@ -37,14 +39,40 @@ public:
     void Draw(const game_production::GameDrawFrame& f) override { DrawWith(f, false); }
     void DrawOverlay(const game_production::GameDrawFrame& f) override { DrawWith(f, true); }
 
+    // 裏で読んだシーンの画像を、描くときと同じ置き方 (PlaceScene) と Image で先に読んでおく (時間まで。後の物は次のフレーム)。
+    game_production::PrepareCount Prepare(const game_production::GameDrawFrame& f, double until) override {
+        Sync(f);
+        game_production::PrepareCount n;
+        std::unordered_set<std::string> seen;
+        const ImageLookup2D images = [&](const AssetRef& ref) -> const Image2D* {
+            if (ref.Empty() || !seen.insert(ref.guid).second) return nullptr;
+            ++n.total;
+            if (!images_.contains(ref.guid) && game_production::LoadClock() >= until) return nullptr;
+            ++n.done;
+            const Loaded* img = Image(f, ref);
+            return img ? &img->view : nullptr;
+        };
+        (void)PlaceScene(f.scene, images);
+        return n;
+    }
+
 private:
-    void DrawWith(const game_production::GameDrawFrame& f, bool overlay) {
-        if (generation_ != f.gfx.Generation() || dc_ != f.dc) {  // デバイスが作り直された: ビットマップは捨てる
+    // デバイスが作り直された (または別の dc): ビットマップは捨てる。
+    void Sync(const game_production::GameDrawFrame& f) {
+        if (generation_ != f.gfx.Generation() || dc_ != f.dc) {
             generation_ = f.gfx.Generation();
             dc_ = f.dc;
             images_.clear();
             renderer_ = {};
+            pictureRenderer_ = {};
         }
+    }
+
+    // 画面分け・重ねる枠・映す絵 (GameDrawFrame::views: ScreenViews.h) は一覧の順に、カメラ (2D) のものだけ描く。
+    // 2D のゲーム (overlay でない): 全部。3D のゲームの上 (overlay): カメラ (2D) の重ねる枠・映す絵・プレイヤーの画面を
+    // それぞれの背景で描き、その後で「3D の上に重ねる」の層 (枠も映す絵も無いカメラ) を画面全体に (背景なし)。
+    void DrawWith(const game_production::GameDrawFrame& f, bool overlay) {
+        Sync(f);
         if (f.registry) drawers_.Sync(*f.registry);
         // 物を置く・並べるのはシーンビューと同じ 1 か所 (World2D)。画像はゲームのアセットから。
         const ImageLookup2D images = [&](const AssetRef& ref) -> const Image2D* {
@@ -52,43 +80,101 @@ private:
             return img ? &img->view : nullptr;
         };
         const std::vector<Placed2D> placed = PlaceScene(f.scene, images);
-        std::optional<std::pair<Camera2D, space2d::Mat3>> eye, firstOverlay;
+        clock_ += f.dt;
+        const auto cameraOf = [&](uint64_t id) -> const Placed2D* {
+            for (const Placed2D& p : placed) {
+                if (p.active && p.camera && static_cast<uint64_t>(p.id) == id) return &p;  // (オフ: ゲームには出ない)
+            }
+            return nullptr;
+        };
+        const game_production::ScreenView whole{.camera = f.camera, .area = {0, 0, f.width, f.height}, .player = 0};
+        const std::span<const game_production::ScreenView> views = f.views.empty() ? std::span(&whole, 1) : f.views;
+        const bool split = std::count_if(views.begin(), views.end(), [](const game_production::ScreenView& v) { return v.player >= 0; }) > 1;
+        for (const game_production::ScreenView& v : views) {
+            const Placed2D* cam = cameraOf(v.camera);
+            if (overlay) {
+                if (cam && (v.inset || !v.target.empty() || (split && v.player >= 0))) DrawView(f, *cam, v, placed, images, false);
+                continue;
+            }
+            if (!cam) {
+                if (v.player == 0 && !split && v.target.empty()) {
+                    if (!told_) log::Warn("ゲームの設定の「最初のカメラ」がカメラ (2D) の付いた有効なエンティティを指していないので、背景だけを塗ります");
+                    told_ = true;
+                    f.dc->Clear(D2D1::ColorF(f.background.r, f.background.g, f.background.b, 1));
+                }
+                continue;
+            }
+            DrawView(f, *cam, v, placed, images, false);
+        }
+        if (!overlay) return;
+        // 3D の上に重ねる層: 最初のカメラ がそれならそれ、そうでなければ最初のもの。
+        const auto layer = [](const Placed2D& p) { return p.active && p.camera && p.camera->overlay && !p.camera->output.inset && p.camera->output.target.Empty(); };
+        const Placed2D* eye = nullptr;
         for (const Placed2D& p : placed) {
-            if (!p.active || !p.camera) continue;  // オフ: ゲームには出ない
-            if (static_cast<uint64_t>(p.id) == f.camera && (!overlay || p.camera->overlay)) eye.emplace(*p.camera, p.world);
-            if (overlay && p.camera->overlay && !firstOverlay) firstOverlay.emplace(*p.camera, p.world);
+            if (!layer(p)) continue;
+            if (static_cast<uint64_t>(p.id) == f.camera) {
+                eye = &p;
+                break;
+            }
+            if (!eye) eye = &p;
         }
-        if (overlay) {
-            if (!eye) eye = firstOverlay;
-            if (!eye) return;  // 3D の絵の上に重ねる層はない
+        if (eye) DrawView(f, *eye, whole, placed, images, true);  // (3D の絵の上に重ねる層が無ければ何もしない)
+    }
+
+    // カメラ `cam` の絵を `v` の所 (映す絵ならその絵) に描く。`layer`: 背景を塗らない (下の絵の上に重ねる)。
+    void DrawView(const game_production::GameDrawFrame& f, const Placed2D& cam, const game_production::ScreenView& v, std::span<const Placed2D> placed,
+                  const ImageLookup2D& images, bool layer) {
+        game_production::PictureTargets::Target* into = nullptr;
+        if (!v.target.empty()) {
+            into = f.pictures ? f.pictures->Get(v.target, f.asset, f.gfx, f.dc) : nullptr;
+            if (!into) return;
         }
-        if (!eye) {
-            if (!told_) log::Warn("ゲームの設定の「最初のカメラ」がカメラ (2D) の付いた有効なエンティティを指していないので、背景だけを塗ります");
-            told_ = true;
-            f.dc->Clear(D2D1::ColorF(f.background.r, f.background.g, f.background.b, 1));
+        ID2D1DeviceContext* dc = into ? f.pictures->BeginDrawing(*into, f.dc) : f.dc;
+        if (!dc) return;
+        const game_production::ViewArea area =
+            into ? game_production::ViewArea{0, 0, static_cast<float>(into->width), static_cast<float>(into->height)} : v.area;
+        if (area.w < 1 || area.h < 1) {
+            if (into) f.pictures->EndDrawing(*into);
             return;
         }
+        Camera2D seen = *cam.camera;
+        seen.size = game_production::WidenedHeight(seen.size, v.wideAspect, area.w / area.h);
         space2d::RenderFrame2D frame;
-        frame.viewport = {0, 0, f.width, f.height};
-        frame.camera = ViewOf(eye->first, eye->second, f.height);
-        frame.clear = overlay ? Color{0, 0, 0, 0} : BackgroundOf(eye->first, f.background);
+        frame.viewport = {area.x, area.y, area.w, area.h};
+        frame.camera = ViewOf(seen, cam.world, area.h);
+        frame.clear = layer ? Color{0, 0, 0, 0} : BackgroundOf(seen, f.background);
         const WorldDraw2DFrame wf{.scene = f.scene,
                                   .placed = placed,
-                                  .dc = f.dc,
+                                  .dc = dc,
                                   .generation = generation_,
                                   .images = images,
                                   .asset = f.asset,
                                   .camera = frame.camera,
                                   .viewport = frame.viewport,
                                   .game = true,
-                                  .time = clock_ += f.dt,
-                                 .animate = true,
-                                 .animTime = clock_};
+                                  .time = clock_,
+                                  .animate = true,
+                                  .animTime = clock_};
         CollectDraws(wf, drawers_.All(), drawn_);
         sprites_.clear();
         for (const Drawn2D& d : drawn_) sprites_.push_back(d.draw);
         frame.sprites = sprites_;
-        renderer_.Render(f.dc, frame);
+        if (into) {
+            pictureRenderer_.Render(dc, frame);
+            f.pictures->EndDrawing(*into);
+            return;
+        }
+        // デバッグの線 (デバッグコンソールの lines・rm::Debug): 2D の物だけ、全部の上に (エディターのゲームビューと同じ太さ)。
+        debug_.clear();
+        if (f.debug) {
+            for (const game_production::DebugLine& l : f.debug->Lines()) {
+                if (l.space == game_production::DebugSpace::Space2D) debug_.push_back({{l.a.x, l.a.y}, {l.b.x, l.b.y}, l.color, 1.5f});
+            }
+        }
+        frame.debug = debug_;
+        dc->PushAxisAlignedClip(D2D1::RectF(area.x, area.y, area.x + area.w, area.y + area.h), D2D1_ANTIALIAS_MODE_ALIASED);  // (枠の外に出さない)
+        renderer_.Render(dc, frame);
+        dc->PopAxisAlignedClip();
     }
 
     // ゲームのアセットから読んだ画像: ビットマップ、ファイル自身の大きさ、くっきり。
@@ -135,6 +221,7 @@ private:
     }
 
     space2d::Renderer2D renderer_;
+    space2d::Renderer2D pictureRenderer_;  // 映す絵に描く (別の描き場: PictureTargets::BeginDrawing)
     uint64_t generation_ = 0;
     ID2D1DeviceContext* dc_ = nullptr;
     std::unordered_map<std::string, Loaded> images_;
@@ -142,6 +229,7 @@ private:
     double clock_ = 0;        // (描き手の時計: 進んだ秒の和)
     std::vector<Drawn2D> drawn_;
     std::vector<space2d::SpriteDraw> sprites_;
+    std::vector<space2d::Line2D> debug_;
     bool told_ = false;
 };
 

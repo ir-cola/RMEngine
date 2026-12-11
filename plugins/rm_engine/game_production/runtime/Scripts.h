@@ -27,6 +27,7 @@
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/SceneLoad.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 
@@ -143,6 +144,14 @@ struct ScriptWorld {
     // rm::Debug の行の行き先: Play 中はエディターのバッファー (DebugDraw.h)。null (書き出したゲーム) の
     // ときは、デバッグの部品は何もしない。
     DebugDraw* debug = nullptr;
+    // ホストが描く線の置き場 (エディター: debug と同じバッファー。書き出したゲーム: ゲームの描き手が描くバッファー。
+    // 毎フレーム、スクリプトの前に古い線を消す)。デバッグコンソールの「線」(lines: 物理の当たりの形 …) がここに足し、
+    // 書き出したゲームで rm::Debug の線を見せるときは debug をここに向ける。null: 線を描けない (テスト)。
+    DebugDraw* hostLines = nullptr;
+    // キーボードをほかの物 (デバッグコンソール) が使っている: ArrangeInput がスクリプトとゲーム UI に渡すキーを全部
+    // 離したことにする (マウスのボタン・ホイール・パッドはそのまま)。ゲーム UI は打った文字も受けない。rawNow / rawBefore
+    // はそのまま (使っている物が読む)。
+    bool keyboardTaken = false;
     // ゲームのシーン (Game::LoadScene): 一覧の順の名前、Play 中のもの (-1: 一覧にない) と、このフレームに
     // 頼まれたもの (-1: なし。フレームの間に切り替える: SwitchAskedScene)。
     std::vector<std::string> sceneNames;
@@ -156,6 +165,25 @@ struct ScriptWorld {
     // 設定。null: カット)。
     TransitionRun transition;
     const SceneTransition* defaultTransition = nullptr;
+    // シーンを裏で読む・重ねて読む (docs/SCENE_LOADING.md)。loader: ホストのもの (null: 同期で読む = SwitchAskedScene の
+    // load。テスト)。askedHow: 今の切り替えの頼みの演出 (読み込み中のシーンの後で、同じ演出でもう一度幕を閉じる)。
+    // loadingFor: 読み込み中のシーンに切り替えて読み終わりを待っているシーン (-1: なし)。
+    SceneLoader* loader = nullptr;
+    SceneTransition askedHow;
+    int loadingFor = -1;
+    // ゲームの設定の「いつも読むシーン」「読み込み中のシーン」(world.sceneNames での位置。-1: なし)。ホストが Play /
+    // ゲームの始めに決める (SceneIndexOf)。
+    int alwaysScene = -1;
+    int loadingScene = -1;
+    // 重ねて読んだシーン (rm::Game::AddScene) と、そこから来た物の id。always: いつも読むシーン (外せない)。
+    struct AddedScene {
+        int index = -1;
+        std::vector<int> ids;
+        bool always = false;
+    };
+    std::vector<AddedScene> added;
+    std::vector<int> addAsked;  // AddScene を頼まれ、裏で読んでいるシーン (読み終わったフレームの後で足す)
+    std::vector<int> switchedKept;  // 最後の切り替えで次のシーンへ移った物 (ホストが PlayServices::SceneSwitched に渡す)
     // ゲームが終了を頼んだ (ゲーム UI のボタンの ゲームを終わる): ホストはこのフレームの後で終える
     // (書き出したゲームはウィンドウを閉じ、エディターの Play は ■ のように止まる)。
     bool quitAsked = false;
@@ -202,6 +230,16 @@ struct ScriptWorld {
     // 今始めたコルーチンの持ち主と、今送ったイベントの送り主になる。
     const void* currentScript = nullptr;
     int currentEntity = 0;
+    // スクリプトが持つ、ほかのプラグインの物の片付け (デバッグコンソールのコマンド: 関数は DLL の中にある)。持ち主の
+    // スクリプトが終わったとき (EndPlay・止まった・エンティティと一緒に消えた) に `script`、全部が終わるとき (■・ゲームの
+    // 終わり・スクリプトの DLL を外す前) に null で呼ぶ。見張る物は自分が消える前に外す (UnwatchScriptEnd)。
+    struct ScriptEndWatch {
+        void* who = nullptr;
+        void (*ended)(void* who, const void* script) = nullptr;
+    };
+    std::vector<ScriptEndWatch> scriptEndWatches;
+    void WatchScriptEnd(void* who, void (*ended)(void* who, const void* script));
+    void UnwatchScriptEnd(void* who);
 
     // 入力を 1 フレームに 1 回読む (押した / 離したは前のフレームと比べる)。
     void ReadInput();
@@ -229,6 +267,10 @@ struct ScriptWorld {
     void StopCoroutine(uint64_t id);
     void StopCoroutinesOf(const void* owner);
     void ClearCoroutines();
+    // スクリプト `script` が終わった: そのコルーチンを止め、見張る物 (scriptEndWatches) に知らせる。
+    void ScriptEnded(const void* script);
+    // 全部のスクリプトが終わる (■・ゲームの終わり・スクリプトの DLL を外す前): コルーチンを全部止め、見張る物に null で知らせる。
+    void AllScriptsEnded();
     void ResumeCoroutines();
     bool CoroutineRunning(uint64_t id) const;
     // ゲーム設定のアクションを名前で。無ければ null (1 回だけ知らせる)。
@@ -393,6 +435,10 @@ public:
     // 順 (Tick と同じ) で呼ぶ。そのあと、それらが壊した / 外したものを片付ける (ApplyAsked)。
     void Deliver(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order,
                  std::span<const HookCall> calls);
+    // 固定の刻み 1 回 (SystemRunner::Advance の beforeFixed から、物理より前に): 始まって有効な、OnFixedUpdate を持つ
+    // スクリプトすべてに、スクリプトの順で `dt` (刻みの秒数) を渡して呼ぶ。その間 rm::DeltaTime() も `dt`。そのあと、それらが
+    // 壊した / 外したものを片付ける (ApplyAsked)。OnFixedUpdate を持つ型が無ければ何もしない。
+    void FixedStep(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order, float dt);
     // 送られたイベント (rm::Events): 届く OnEvent を持つ、始まって有効なスクリプトそれぞれに、スクリプトの
     // 順で。その間に送られたものは続けて (多くても数回)。そのあと、それらが壊したものを片付ける。
     // Frame と Deliver は、それぞれの終わりにこれを行う。
@@ -413,6 +459,11 @@ public:
     // 始まった全スクリプトの EndPlay (Stop)、そのあと全部忘れる。ワールドもシーンを指さなくなる
     // (シーンはこれから消える)。
     void Stop(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order);
+    // シーンの切り替え: `keep` (残す物のエンティティ) 以外の始まったスクリプトの EndPlay、そのあとそれらを忘れる。残す物の
+    // スクリプトは始まったまま (次のシーンでも BeginPlay を受けない)・そのコルーチンも続く。ほかのコルーチン・イベント・
+    // 消す頼みは捨てる。
+    void EndScene(Scene& scene, ScriptWorld& world, const ScriptModule& module, std::span<const ScriptOrderEntry> order,
+                  const std::unordered_set<int>& keep);
     void Reset();
     size_t Crashed() const { return crashed_.size(); }
 
@@ -444,7 +495,8 @@ bool SceneBusy(const ScriptWorld& world);
 // フレームの間に: 今終えたフレームでスクリプトが頼んだシーン。`load` がそれ (world.sceneNames での
 // 位置) を渡されたシーン (部品の型は設定済み) に読み込む。そのあと `playing` の始まった全スクリプトの
 // EndPlay を呼び、`playing` を新しいシーンにする。そのスクリプトは次の Frame で BeginPlay を受ける。
-// None: 何も頼まれていない。失敗 (*error に理由): `playing` はそのまま続く。
+// None: 何も頼まれていない (または読み終わるのを待っている)。失敗 (*error に理由): `playing` はそのまま続く。
+// world.loader があれば `load` は使わない: 裏で読んだシーンを受け取る (下の「シーンを裏で読む」)。
 // 演出があるときは world.unscaledDt (実時間) で進め、切り替える時 (幕: 真ん中、のぞく: 写した次のフレーム) まで None。
 // beforeSwitch: 切り替える直前 (読み込めた後、前のシーンの EndPlay の前。エディターは残すものを読む)。
 // rm::Save::ReadWorld が頼んだ世界 (world.worldAsked) は、読んだシーンに当ててから切り替える
@@ -452,6 +504,46 @@ bool SceneBusy(const ScriptWorld& world);
 SceneSwitch SwitchAskedScene(Scene& playing, ScriptWorld& world, ScriptRunner& runner, const ScriptModule& module,
                              std::span<const ScriptOrderEntry> order, const std::function<bool(size_t index, Scene& into, std::string* error)>& load,
                              std::string* error, const std::function<void()>& beforeSwitch = {});
+
+// --- シーンを裏で読む・重ねて読む・切り替えても残す (docs/SCENE_LOADING.md) ------------------------------
+// world.loader があると、SwitchAskedScene は読み終わるまで切り替えない: 幕の演出は真ん中で止まって待ち (読み込み中のシーンが
+// あれば、その下でそれに切り替えて幕を開け、読み終わったら同じ演出でもう一度閉じる)、のぞく系は読み終わってから始まり、
+// カットは今のシーンが動き続ける。重ねて読んだシーン (AddScene) も、読み終わったフレームの後でそこで足す。
+// 切り替えると、残す物 (Entity::keep。その下の物ごと) は id を保ったまま次のシーンへ移り (ぶつかる新しいシーンの物の id を
+// 付け替える)、そのスクリプトは EndPlay も BeginPlay も受けない。移った物の id は world.switchedKept。
+
+// `id` かその親のどれかに「シーンを切り替えても残す」が付いている。
+bool IsKept(const Scene& scene, int id);
+// 残す物の移し方 (純粋)。from の残す物 (とその下) を外し、前のシーンの残さない物を指す参照を消し (0)、into のぶつかる物の
+// id を付け替えてから足す。lifted: 親が残さない物だったので一番上に出した数。
+struct KeptMove {
+    std::vector<int> ids;                     // 移した物 (id はそのまま)
+    size_t lifted = 0;
+    std::unordered_map<int, int> remapped;    // into の物の 古い id -> 新しい id
+};
+KeptMove MoveKept(Scene& from, Scene& into);
+// 重ねて読むシーン `added` の物を全部 into の新しい id にして足す (参照も付け替える)。keepAll: 一番上の物に「残す」を
+// 付ける (いつも読むシーン)。足した物の id を返す。
+std::vector<int> MergeScene(Scene& into, Scene&& added, bool keepAll);
+// その AssetRef のシーンの world.sceneNames での位置 (id で探す。-1: 一覧に無い・空)。
+int SceneIndexOf(const ScriptWorld& world, const AssetRef& scene);
+// 重ねて読む (Play 中だけ)。AddScene: 裏で読み始める (今のシーン・足してある・足している途中・切り替えの途中は false で
+// 1 回知らせる)。RemoveScene: そのシーンから来た物を消す (Destroy と同じ: フレームの終わりに EndPlay。残す物は一番上に
+// 出して残す)。いつも読むシーンは外せない。SceneAdded: 足し終わっている。
+bool AddScene(ScriptWorld& world, int index);
+bool RemoveScene(Scene& playing, ScriptWorld& world, int index);
+bool SceneAdded(const ScriptWorld& world, int index);
+// 重ねて読むよう頼まれ、読み終わったシーンを playing に足す (SwitchAskedScene がフレームの後に呼ぶ)。
+void ApplyAddedScenes(Scene& playing, ScriptWorld& world);
+// Play / ゲームの始め (NoteSceneLoaded の後): いつも読むシーンを同期で読んで重ねる (その物は全部「残す」)。
+bool StartAlwaysScene(Scene& playing, ScriptWorld& world);
+// 読んでいるシーン (切り替えを待っているもの、無ければ先に読んでいるもの。-1: なし) と、その進み具合 (なし: 1)。
+int LoadingSceneIndex(const ScriptWorld& world);
+float SceneLoadProgress(const ScriptWorld& world);
+// 世界のセーブに入れない物 (このフレームに消える物・残す物・重ねて読んだシーンの物) のルート。
+std::vector<int> NotOfScene(const Scene& playing, const ScriptWorld& world);
+// ■ / ゲームの終わり / Play の始め: 読みかけ (スレッドは止めて待つ)・重ねたシーンの記録・待ちを全部捨てる。
+void ResetSceneLoading(ScriptWorld& world);
 
 // このスレッドで最後に受け止めた例外 (`code` はその Call… が返したもの) を言葉にする: 何が起きたかと、
 // スクリプトのソースの場所 (PDB があれば "Chaser.cpp(23) Chaser::Tick")。
@@ -468,5 +560,13 @@ unsigned long CallCoroutineDestroy(void (*destroy)(void*), void* frame);
 unsigned long CallScriptConstruct(void (*construct)(void*), void* p);
 unsigned long CallScriptDestruct(void (*destruct)(void*), void* p);
 unsigned long CallScriptCopy(void (*copy)(void*, const void*), void* dst, const void* src);
+// スクリプトがエンジンに渡した関数 (デバッグコンソールのコマンド) と、その後片付け (DLL が確保した物を DLL が放す)。
+// 同じようにガード付き。
+unsigned long CallScriptCommand(void (*run)(void* user, uint32_t argc, const char* const* argv), void* user, uint32_t argc,
+                                const char* const* argv);
+unsigned long CallScriptRelease(void (*release)(void* user), void* user);
+
+// 時間の倍率 (rm::SetTimeScale・デバッグコンソールの timescale) を使える値に: 0〜100、数でない値は 1。
+float ClampTimeScale(float scale);
 
 }  // namespace rm::game_production

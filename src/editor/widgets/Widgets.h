@@ -386,6 +386,52 @@ void DrawThumbnail(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, bool 
 // 値を変えている間 true を返す。
 bool Slider(ui::Context& c, std::string_view id, const ui::Rect& r, float& value, float min, float max);
 
+// --- ミキサー (音のミキサーのパネル: docs/AUDIO_MIXER.md 5 章) -----------------------------------------
+// 縦のフェーダー: 細い溝 (つまみから下がアクセント)・目盛り (`ticks`: 0..1 の位置に短い線。`detent` の所は長く)・
+// 横長のつまみ。上が 1。押してドラッグすると `position` (0..1) が動く (押した所へは飛ばず、動かした分だけ。Shift を
+// 押している間は 1/10 の細かさ)。`detent` (0..1。< 0: なし) の近くでは止まる (Shift の間は止まらない)。
+struct FaderResult {
+    bool changed = false;  // このフレームで position が変わった
+    bool held = false;     // 押している (ドラッグ中)
+    bool pressed = false;  // このフレームで押し始めた
+    bool reset = false;    // ダブルクリック (呼ぶ側が既定の値に戻す)
+    bool rightClicked = false;
+};
+FaderResult VFader(ui::Context& c, std::string_view id, const ui::Rect& r, float& position, std::span<const float> ticks,
+                   float detent = -1.f, bool enabled = true);
+// 音の大きさのメーター (縦の棒): 下から `level` (0..1) まで塗り、`hold` (0..1。< 0: なし) に短い線 (少しの間残す最大)。
+// `warn` より上は「大きい」、`clip` より上は「割れる手前」の色 (どれも 0..1 の位置)。`active` が false: 空の溝だけ
+// (Play 中でない)。
+void LevelMeter(ui::Context& c, const ui::Rect& r, float level, float hold, float warn, float clip, bool active);
+// 「この値は別の所 (スナップショット) に覚えてある」の小さな丸い印 (theme::OverrideMark)。(cx, cy) が真ん中。
+void OverrideMark(ui::Context& c, float cx, float cy);
+// 曲線の欄 (音源の距離の曲線): 0..1 x 0..1 の図 (右へ x、上へ y) に、薄い参考の折れ線 `reference`、曲線 `line`
+// (アクセント)、動かせる点 `points`、縦の目安の線 `guidesX` (x の所)。点をドラッグ (図の中に収める)・何も無い所を
+// ダブルクリックで足す・点を右クリックで消す (どれも呼ぶ側が値を変える)。
+struct CurveEditResult {
+    int dragged = -1;       // 動かしている点 (-1: 無し)
+    Vec2 to{};              // その新しい場所 (0..1)
+    bool pressed = false;   // このフレームで点を押し始めた (1 回のドラッグの始め)
+    bool released = false;  // 点を離した (編集の終わり)
+    bool added = false;     // 何も無い所をダブルクリックした
+    Vec2 at{};              // その場所 (0..1)
+    int removed = -1;       // 右クリックした点 (-1: 無し)
+};
+CurveEditResult CurveEditor(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const Vec2> points, std::span<const Vec2> line,
+                            std::span<const Vec2> reference = {}, std::span<const float> guidesX = {});
+// 向きの円 (立体音響の試し聞き: docs/AUDIO_MIXER.md 9 章): 上から見た頭のまわり。`r` の真ん中に入るだけ大きい円・
+// 前後左右の薄い線・距離の輪 (`rings`: 半径に対する 0..1)・真ん中に頭の印 (鼻が上 = 前、両側に耳) と、動かせる点
+// `point` (半径 1 の円の中。x: 右、y: 前 = 画面の上)。円のどこを押してもそこへ点が来て、そのままドラッグで動く (円の外は
+// 縁に収める)。ダブルクリック: reset (呼ぶ側が前へ戻す)。
+struct DirectionPadResult {
+    bool changed = false;  // このフレームで point が変わった
+    bool held = false;     // 押している (ドラッグ中)
+    bool pressed = false;  // このフレームで押し始めた
+    bool reset = false;    // ダブルクリック
+};
+DirectionPadResult DirectionPad(ui::Context& c, std::string_view id, const ui::Rect& r, Vec2& point, std::span<const float> rings = {},
+                                bool enabled = true);
+
 // --- 時間の帯 (モデルのクリップの帯: 0 から `duration` 秒の目盛りの上に、時刻に置いた印) -----------
 // 帯は 3 段: 上が印の名前、真ん中が溝 (印の ▲ と縦の線)、下が目盛りの秒。高さは kTimeStripHeight。
 inline constexpr float kTimeStripHeight = 58.f;

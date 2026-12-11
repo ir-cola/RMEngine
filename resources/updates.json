@@ -3,6 +3,440 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.142",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "デバッグコンソール: Debug のビルドでテストが止まっていたのを直しました (テストの中でゲームの世界がコンソールより先に消えていた。エンジンとゲームの動きは変わりません)",
+          "en": "Debug console: fixed tests stopping in Debug builds (inside the tests, the game world was destroyed before the console; the engine and games behave as before)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.141",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "ゲーム UI: キャンバスに「選んだボタンに枠」を足しました。オフにすると、キー・パッドで選んだボタンに白い枠を描かず、ボタンの「乗ったとき」の見た目 (色・大きさ・画像) だけで選んでいることを見せます",
+          "en": "Game UI: canvases have a new Frame on the selected button setting. Turn it off to drop the white frame around the button selected with keys or a pad, and show the selection with the button's hover look (color, size, image) alone"
+        }
+      ]
+    },
+    {
+      "version": "0.0.140",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 動く床に対応しました。「道に沿って動く」床で、敵が乗り場で待ち、乗って穴を渡り、エレベーターで上がります (NavRide の 1 / 0)。部品「動く床 (ナビ)」で乗れない床にでき、止まっている床は待たずに別の道を探します",
+          "en": "Side-view navigation: moving platforms are supported. Enemies wait for Path Follower platforms, ride them across pits and up like elevators (NavRide 1 / 0). The Moving platform (nav) component can keep them off a platform, and they look for another way instead of waiting for a stopped one"
+        }
+      ]
+    },
+    {
+      "version": "0.0.139",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: 坂に対応しました。敵が坂に沿って歩き、型の「登れる坂」より急な坂は重力で速くなりながら滑り降ります (NavSlide の 1 / 0)",
+          "en": "Side-view navigation: slopes are supported. Enemies walk along slopes and slide down slopes steeper than the agent type's Max slope, speeding up with gravity (NavSlide 1 / 0)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.138",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: はしごに対応しました。追加 ▸ ナビ ▸ はしご (ナビ) か、タイルのタグ「はしご」。敵がはしごで高い足場へ登り降りします (横の動く者の「登る速さ」・NavClimb の 1 / 0)",
+          "en": "Side-view navigation: ladders are supported. Add ▸ Navigation ▸ Ladder (nav), or tag tiles with はしご. Enemies climb up and down ladders to reach high platforms (the side agent's Climb speed; NavClimb 1 / 0)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.137",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "横から見るナビ: すり抜け床に対応しました。敵がすり抜け床の上を歩き、真下から跳んで床を抜けて乗り、床の上から真下へ降ります (NavJump の number 2)。横向き・下向きの一方通行の形も向きどおりに通ります",
+          "en": "Side-view navigation: one-way platforms are supported. Enemies walk on them, jump up through them from below and drop down through them (NavJump number 2). Sideways and downward one-way shapes are passed in their direction"
+        }
+      ]
+    },
+    {
+      "version": "0.0.136",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "デバッグコンソール (新しいプラグイン): Play 中に ` キー (日本語のキーボードは @。ゲームの設定で変えられる) で開き、コマンドを打てます (時間の倍率・一時停止・シーンの切り替え・グローバル変数・当たりの形の線・FPS)。ログは色分けして出ます。スクリプトは rm::Console::Add で自分のコマンドを足せます。書き出しの「デバッグコンソールを入れる」をオンにすると、書き出したゲームでも開けます",
+          "en": "Debug console (new plugin): during Play, open it with the ` key (@ on a Japanese keyboard; changeable in the game settings) and type commands (time scale, pause, scene switching, global variables, collider lines, FPS). Logs show color-coded. Scripts can add their own commands with rm::Console::Add. Turn on \"Include the debug console\" in Export to open it in exported games too"
+        }
+      ]
+    },
+    {
+      "version": "0.0.135",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム: 画面分けとミニマップ。シーンの設定「画面分け」で 2〜4 人の画面に分け (プレイヤーごとのカメラ)、カメラの「映し方」で画面の隅に重ねたり、映す絵 (.rmrt) に描いて UI の画像やマテリアルに出したりできます。UI のキャンバスは「プレイヤーの画面」でその人の画面の中に",
+          "en": "Game: split screen and minimaps. The scene setting \"Split screen\" divides the screen for 2 to 4 players (a camera per player), and a camera's \"Output\" can overlay it in a corner of the screen or draw it into a render picture (.rmrt) shown by UI images and materials. UI canvases can be placed inside one player's screen"
+        }
+      ]
+    },
+    {
+      "version": "0.0.134",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム UI: 3D の世界に置く UI (HP バー・名札) を足しました。追加 ▸ UI ▸ 3D の世界の UI で作り、キャラクターの子にすると一緒に動きます。向き (カメラを向く・立ったまま・固定)・大きさ (画面の上で同じ・距離で小さく・下限と上限)・隠れ方 (手前・物の後ろ・薄く) が選べ、ボタンはマウスで押せます",
+          "en": "Game UI: added UI placed in the 3D world (HP bars, name tags). Create it with Add ▸ UI ▸ 3D world UI; make it a child of a character and it follows. You can choose its facing (face the camera, upright, fixed), size (same on screen, smaller with distance, with min and max) and occlusion (in front, behind objects, faded), and its buttons can be clicked with the mouse"
+        }
+      ]
+    },
+    {
+      "version": "0.0.133",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: 効果に「音の高さ」の 2 つを足しました。ピッチシフター (速さを変えずに高さを変える。和音にも) とオートチューン (声をキーと音階の一番近い音へ直す。Play 中は測った高さが出ます)",
+          "en": "Sound mixer: added 2 pitch effects. Pitch shifter (changes pitch without changing speed; works on chords) and autotune (corrects a voice to the nearest note of a key and scale; shows the measured pitch during Play)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.132",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: ダイナミクスに 4 つ足しました。ノイズゲート (小さい音を消す。鍵のバスで開け閉めも)・エキスパンダー・ディエッサー (声の「サ・シ」を抑える)・マキシマイザー (割れずに大きく)",
+          "en": "Sound mixer: added 4 dynamics effects. Noise gate (silences quiet parts; can also open and close by a key bus), expander, de-esser (tames \"s\" sounds in voices) and maximizer (louder without clipping)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.131",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "音のミキサー: 効果に「色づけ」の 10 種を足しました。揺らす (コーラス・フランジャー・フェイザー・トレモロ)・歪ませる (サチュレーター・オーバードライブ・ディストーション・ビットクラッシャー)・左右 (パン・ステレオイメージャー)。歪みは中で 4 倍の細かさで計算し、高い音がザラつきにくくなっています",
+          "en": "Sound mixer: added 10 \"coloring\" effects. Modulation (chorus, flanger, phaser, tremolo), drive (saturator, overdrive, distortion, bitcrusher) and stereo (pan, stereo imager). The distortions compute at 4x internally so the highs stay clean"
+        }
+      ]
+    },
+    {
+      "version": "0.0.130",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "タイルマップ: Tiled (.tmx / .tmj) と LDtk (.ldtk) のマップを読めるようになりました。アセットのパネルでマップを右クリックして「タイルマップに変換」すると、タイルセットとタイルマップの Prefab ができます (層・回転と反転・当たり・プロパティ・動くタイル・オブジェクト・LDtk の IntGrid とレベル)",
+          "en": "Tilemap: Tiled (.tmx / .tmj) and LDtk (.ldtk) maps can now be read. Right-click a map in the Assets panel and choose \"Convert to tilemap\" to get a tileset and a tilemap prefab (layers, rotation and flips, collision, properties, animated tiles, objects, and LDtk IntGrid and levels)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.129",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "ゲーム制作: 書き出したゲームの文字を言語ごとに出せるようにしました (新しい「文字の表」タブで キー × 言語 の表を書き、文字 (UI) の「文字の表のキー」で引きます。ゲームの設定の「言語」で一覧と最初の言語を決め、遊ぶ人が選んだ言語は次も残ります。スクリプトは rm::Lang)",
+          "en": "Game making: exported games can show their text per language (write a key × language table in the new \"Text table\" tab and use it from a Text (UI)'s \"Text table key\". The game settings' \"Language\" sets the list and the first language, and the player's choice is kept for next time. Scripts use rm::Lang)"
+        },
+        {
+          "ja": "ゲーム制作: 会話の仕組みを足しました (新しいプラグイン「会話」。「会話」タブで 話す・選ぶ・もし・変数・イベント の行を上から書き、追加 ▸ UI ▸ 会話の窓 で名前・文・顔・選択肢の窓を作ります。文字送り・選択肢・文字の表の @キー・スクリプトの rm::Dialog。見本のテンプレート「会話の見本」)",
+          "en": "Game making: added dialogs (the new \"Dialog\" plugin. Write Say, Select, If, variable and event lines top to bottom in the \"Dialog\" tab, and make a window with a name, a sentence, a face and options with Add ▸ UI ▸ Dialog window. Typewriter text, options, @keys from the text table and rm::Dialog in scripts. A \"Dialog sample\" template)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.128",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "簡易操作の 2D 版: 部品「簡易移動 (2D 横から)」(走る・押す長さで高さが変わるジャンプ・空中ジャンプ・コヨーテタイム・壁ジャンプと壁ずり・下 + ジャンプで床を降りる・進む向きへ左右反転)・「簡易移動 (2D 上から)」(8 方向 / 4 方向・低速移動と当たりの印・画面の外に出ない)・「簡易カメラ (2D)」(追う・遊びの枠・先読み・四角の範囲で止まる) を足しました",
+          "en": "Easy controls for 2D: added the components \"Easy Move (2D side view)\" (run, jump height by how long you hold, air jumps, coyote time, wall jump and wall slide, down + jump to drop through floors, flip to face the move direction), \"Easy Move (2D top-down)\" (8 / 4 directions, slow mode with a hitbox marker, stay on screen) and \"Easy Camera (2D)\" (follow, dead zone, look-ahead, stop inside a rectangle)"
+        },
+        {
+          "ja": "新しいテンプレート「簡易操作の見本 (2D)」: 横からのシーンと上からのシーンの 2 つ。Visual Studio なしで遊べます",
+          "en": "New template \"Easy controls sample (2D)\": two scenes, a side view and a top-down view. Playable without Visual Studio"
+        }
+      ]
+    },
+    {
+      "version": "0.0.127",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "パーティクル: サブエミッター。エミッターの「親」で、親の粒が生まれた・消えた・当たったときにその所から別の粒を出せます (花火・爆発の続き。GPU の中でつなぎます)",
+          "en": "Particles: sub-emitters. With an emitter's Parent, other particles can come out where a parent particle is born, dies or hits something (fireworks, what follows an explosion; connected inside the GPU)"
+        },
+        {
+          "ja": "パーティクル: エミッターの種類に「稲妻」(枝分かれする折れ線) と「ビーム」(2 点の間の線) を足しました。物に当たるとそこで止まり、当たった所から火花を出せます。終わりは向きと長さ・部品の「線の目標」・スクリプトの SetTarget で決めます",
+          "en": "Particles: added Lightning (a branching zigzag) and Beam (a line between two points) emitter kinds. They stop where they hit something and can throw sparks from there. The end comes from a direction and length, the component's Line target, or a script's SetTarget"
+        },
+        {
+          "ja": "パーティクル: プリセットに「花火」「電撃」「レーザー」を足しました。パーティクルのタブのプレビューは床から 1 m 上で出し、床に当たります",
+          "en": "Particles: added Fireworks, Electric shock and Laser presets. The Particles tab preview now emits 1 m above the floor, and the floor can be hit"
+        }
+      ]
+    },
+    {
+      "version": "0.0.126",
+      "date": "2026-12-10",
+      "items": [
+        {
+          "ja": "物理: スクリプトから回す力 (AddTorque)・ある点を押す (AddForceAtPoint)・回る速さ・眠っているか / 起こす・重力の読み書き・球に重なる物 (OverlapSphere)・壁の手前で止まる移動 (MoveTo) を使えるようにしました",
+          "en": "Physics: scripts can now apply torque (AddTorque), push at a point (AddForceAtPoint), read and set angular velocity, check and wake sleeping bodies, read and set gravity, find objects overlapping a sphere (OverlapSphere), and move while stopping before walls (MoveTo)"
+        },
+        {
+          "ja": "スクリプト: 触れ終わり (OnCollisionExit) と、物理の刻みごとに呼ばれる OnFixedUpdate を足しました (前のプロジェクトは「スクリプトをビルド」を 1 回押してください)",
+          "en": "Scripts: added OnCollisionExit (contact ended) and OnFixedUpdate (called every physics step) (for older projects, press \"Build scripts\" once)"
+        },
+        {
+          "ja": "物理: 速い物が薄い壁を抜けにくくしました (1 刻みで通り過ぎたトリガーも届く・メッシュを裏から抜けない「両面で当たる」・円錐の先・速く回る剣やプロペラ)。剛体に「回る速さの上限」、シーンの物理に「当たりの細かさの上限」を足しました",
+          "en": "Physics: fast objects no longer pass through thin walls as easily (triggers crossed within one step are reported, meshes block from behind with \"Double-sided\", cone tips, fast-spinning swords and propellers). Added \"Max spin speed\" to rigid bodies and \"Max collision steps\" to scene physics"
+        },
+        {
+          "ja": "物理: 止まって眠った物を起こすと、触れたままなのに OnHit (トリガーなら OnTriggerEnter) がもう一度届いていたのを直しました",
+          "en": "Physics: fixed OnHit (or OnTriggerEnter for triggers) firing again when a resting, sleeping object was woken while still touching"
+        }
+      ]
+    },
+    {
+      "version": "0.0.125",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 寒い所に積もった雪の縁が、地図のマス目に沿った四角になっていたのを直しました (縁が曲がりくねります)",
+          "en": "Weather: fixed the edges of settled snow in cold areas following the map grid as squares (the edges now meander)"
+        },
+        {
+          "ja": "天候: 描いた雨雲の所を外から見ると、雨でも奥まで幕が重なってどしゃぶりのように見えていたのを直しました (手前の数マスの濃さで止まり、雨は薄い灰色・大雨ははっきりした灰色・小雨はほとんど見えません)",
+          "en": "Weather: fixed painted rain areas looking like a downpour from outside, with curtains stacking all the way back (only the nearest few cells count now: rain is a light grey haze, heavy rain a clear grey curtain, light rain nearly invisible)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.124",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: どしゃぶりで 30 m 先の木や丘が灰色の平らな切り抜きになっていたのを直しました (雨と雪の分の霧を薄くし、テンプレートの霧の量を どしゃぶり 25 → 5・嵐 40 → 15・大雪 25 → 8・吹雪 50 → 25 に。テンプレートを選び直すと変わります)",
+          "en": "Weather: fixed trees and hills 30 m away turning into flat grey cut-outs in a downpour (less fog from rain and snow, and the templates' fog goes Downpour 25 → 5, Storm 40 → 15, Heavy snow 25 → 8, Blizzard 50 → 25; pick the template again to apply)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.123",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 気候の地図に描いた雨雲の下の、遠くの雨の幕が薄すぎてほとんど見えなかったのを直しました (筆で描いた幅の雨雲でも、下に灰色の雨の幕が見えます。雪の所は白いもや)",
+          "en": "Weather: fixed the distant rain curtains under rain clouds painted on the climate map being too faint to see (a grey curtain now shows under brush-width rain clouds; snowy areas show a white haze)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.122",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 気候の地図に雨雲を描いたとき、シーンビューとゲームビューがとても重くなっていたのを直しました (空を描くたびに雲の地図を作り直していた。雲が動かない間は覚えて使い回します)。遠くの雨の幕と、エディターの「はじめから積もっている雪」も毎フレーム作り直さなくなりました",
+          "en": "Weather: fixed the Scene and Game views becoming very slow after painting rain clouds on the climate map (the cloud map was rebuilt every time the sky was drawn; it is now kept while the clouds don't move). Distant rain curtains and the editor's 'snow from the start' preview are no longer rebuilt every frame"
+        },
+        {
+          "ja": "天候: 雨と雪の濡れの計算を軽くしました (まわりが全部同じなら早く終える・遠くは読む所を減らす)。雨や雪の間の GPU の時間が 2 〜 3 割ほど減ります",
+          "en": "Weather: the rain and snow wetness calculation is lighter (it stops early when everything around agrees and reads fewer points far away). GPU time in rain or snow drops by about 20 to 30%"
+        }
+      ]
+    },
+    {
+      "version": "0.0.121",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "天候: 遠くの雨の幕が、縦の明るい線や帯に見えないようにしました。弱い雨はほとんど見えず、強い雨は雲の下の暗い灰色に。雪の降る所では、遠くから白いもやがゆっくり降るように見えます (前は大雨の筋でした)",
+          "en": "Weather: distant rain curtains no longer show as bright vertical lines or bands. Light rain is barely visible and heavy rain is the dark grey under a cloud. Where it snows, it now looks like a soft white haze from afar (it used to look like heavy rain)"
+        },
+        {
+          "ja": "天候: 薄い雲の向こうの太陽は、輪郭の無い明るいにじみになりました。厚い雲では見えません",
+          "en": "Weather: the sun behind thin clouds is now a soft glow with no outline. Behind thick clouds it is hidden"
+        },
+        {
+          "ja": "地形: 草を、根元が暗く先の細い曲がった葉の株で描くようにしました (近くは細かく、遠くは簡単に)。草木の種類に「草の作り方」「葉の色」「葉の数」。下から見ても暗くなりません",
+          "en": "Terrain: grass is now drawn as tufts of curved, tapered blades, darker at the root (detailed up close, simple far away). Foliage types have 'How grass is made', 'Blade colour' and 'Blade count'. Grass no longer goes dark when seen from below"
+        },
+        {
+          "ja": "天候: 濡れた点と雪のまだらが、動く物・回る物・アニメーションするキャラクターに付いて動くようにしました (前は物の上を滑った)。坂や屋根も平らな地面と同じだけ濡れ、白くなります",
+          "en": "Weather: wet spots and snow patches now stay on moving, rotating and animated objects (they used to slide across them). Slopes and roofs now get as wet and snowy as flat ground"
+        },
+        {
+          "ja": "気候とナビのタブの地図に影が出ないようにしました。ナビの「行き先の近くにナビメッシュがありません」は、毎秒ではなく 1 回だけ出ます",
+          "en": "The maps in the Climate and Navigation tabs no longer show shadows. The navigation warning about no navmesh near the destination now appears once instead of every second"
+        }
+      ]
+    },
+    {
+      "version": "0.0.120",
+      "date": "2026-12-09",
+      "items": [
+        {
+          "ja": "音: 立体音響 (HRTF) を足しました。ヘッドホンで、左右だけでなく上下・前後からも音が聞こえます。頭の模型で 710 方向を測ったデータ (MIT Media Lab の KEMAR) を使います。ゲームの設定の「立体音響」(自動 = ヘッドホンのとき / いつも / 使わない・同時に掛ける数) と、音源の「立体音響」で決めます",
+          "en": "Audio: added 3D audio (HRTF). With headphones, sounds come from above, below, front and back, not just left and right. It uses data measured in 710 directions on a dummy head (MIT Media Lab KEMAR). Set it with '3D audio (HRTF)' in the game settings (Auto = with headphones / Always / Off, voices at once) and on each audio source"
+        },
+        {
+          "ja": "音: ミキサーのパネルに「立体音響の試し聞き」を足しました。頭のまわりの円で点を動かし、上下のつまみで高さを変えると、選んだ音がその向きから聞こえます。Play しなくても使え、「左右だけ」と聞き比べられます",
+          "en": "Audio: added '3D audio preview' to the Mixer panel. Drag a point around the head and move the height slider to hear the chosen sound from that direction. Works without Play, and you can compare it with 'Pan only'"
+        },
+        {
+          "ja": "音: スクリプトに rm::Audio::SetHrtf・HrtfSetting・HrtfActive を足しました (遊ぶ人の設定画面で立体音響を切り替える)。デバッグ ▸ 音 に立体音響の状態が出ます。距離で小さくする音は、真ん中でも左右と同じ大きさに聞こえるようになりました (前は真ん中で少し小さかった)",
+          "en": "Audio: added rm::Audio::SetHrtf, HrtfSetting and HrtfActive for scripts (to switch 3D audio from a player settings screen). Debug ▸ Audio shows the 3D audio state. Distance-attenuated sounds are now as loud in the centre as at the sides (they used to be a little quieter in the centre)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.119",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "音: ミキサーに「スナップショット」を足しました。「水中」「ポーズ」のようにバスの音量と効果の値を覚え、スクリプトの rm::Audio::SetSnapshot でフェードしながら切り替えます。ミキサーのタブでスナップショットを選んで編集し、Play 中は「試し聞き」",
+          "en": "Audio: added mixer snapshots. Store bus volumes and effect values as named states such as 'Underwater' or 'Pause' and switch between them with a fade using rm::Audio::SetSnapshot. Pick and edit a snapshot in the Mixer tab, and use 'Listen' during Play"
+        },
+        {
+          "ja": "音: 部品「音の環境」を足しました。箱か球の範囲に入ると選んだスナップショットが掛かります (洞窟でリバーブなど)。境のぼかし・強さ・優先",
+          "en": "Audio: added the 'Audio zone' component. Entering its box or sphere applies the chosen snapshot (reverb in a cave, for example), with border blend, intensity and priority"
+        },
+        {
+          "ja": "音: 音源の距離に「小さくなり方」(現実・直線・対数・なし・自分で描く曲線)・「遠くでこもる」・「ドップラー効果」を足しました。選ぶとシーンビューに聞こえる範囲の球",
+          "en": "Audio: audio sources gained 'Rolloff' (realistic, linear, logarithmic, none or a custom curve), 'Muffle with distance' and 'Doppler effect'. Selected sources show their audible range in the scene view"
+        },
+        {
+          "ja": "音: 音源の「壁でこもる」を足しました。カメラとの間のコライダーで小さく・こもって聞こえます (物理の光線)。コライダーの「音を通す強さ」で通り具合を決めます",
+          "en": "Audio: added 'Muffle behind walls' to audio sources. Colliders between the source and the camera make it quieter and muffled (physics rays); a collider's 'Sound pass-through' sets how much gets through"
+        }
+      ]
+    },
+    {
+      "version": "0.0.118",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "音: ミキサーを足しました。バスを木のように自由に足し (全体 → BGM / 効果音 …)、音源の「ミキサーのバス」で鳴らす先を選べます。ミキサーのタブでバスごとのフェーダー・消音・Play 中のメーター",
+          "en": "Audio: added a mixer. Add buses freely as a tree (Master → BGM / Sound effects …) and pick where an audio source plays with its 'Mixer bus'. The Mixer tab has a fader, mute and a live meter per bus"
+        },
+        {
+          "ja": "音: バスに効果を順に掛けられるようにしました: イコライザー・ハイパス・ローパス・リバーブ・ディレイ・コンプレッサー・リミッター・ダッキング (ほかのバスが鳴ると下げる)",
+          "en": "Audio: buses can run a chain of effects: EQ, high-pass, low-pass, reverb, delay, compressor, limiter and ducking (lowers the bus while another bus plays)"
+        },
+        {
+          "ja": "音: 音源に「ピッチのゆらぎ」(鳴らすたびに音の高さを少しばらつかせる)。スクリプトの rm::Audio::SetBusVolume / BusLevel / SetEffectEnabled / SetEffectValue",
+          "en": "Audio: audio sources gained 'Pitch variation' (varies the pitch a little on each play). Scripts: rm::Audio::SetBusVolume / BusLevel / SetEffectEnabled / SetEffectValue"
+        }
+      ]
+    },
+    {
+      "version": "0.0.117",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "物理: コライダーとコライダー (2D) に「片側からだけ当たる」と「受け止める側」を足しました。すり抜け床・一方通行の壁を、どの向きにも (物と一緒に回る)。動く台にも使えます",
+          "en": "Physics: Collider and Collider (2D) gained 'One-way' and 'Solid side'. Make jump-through floors and one-way walls facing any direction (they turn with the object), including moving platforms"
+        },
+        {
+          "ja": "タイルマップ: 「上からだけ乗れる」タイルを上下反転・回転して置くと、受け止める側も一緒に回るようにしました",
+          "en": "Tilemap: flipping or rotating a one-way tile now turns its solid side with it"
+        },
+        {
+          "ja": "物理: スクリプトの rm::Physics::DropThrough(e) で、乗っているすり抜け床から下に降りられるようにしました (0.3 秒の間すり抜ける)",
+          "en": "Physics: scripts can call rm::Physics::DropThrough(e) to drop down through a one-way floor (passes through for 0.3 s)"
+        },
+        {
+          "ja": "物理: シーンビューの当たりの線で、すり抜けの形に受け止める側の矢印を出すようにしました",
+          "en": "Physics: the scene view's collider lines show an arrow on one-way shapes pointing to the solid side"
+        }
+      ]
+    },
+    {
+      "version": "0.0.116",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "物理: 部品「関節」を足しました。固定・ヒンジ・ばね・玉の関節・スライダーで 2 つの物 (か世界) をつなぎ、角度の制限・モーター・壊れる力 (スクリプトの OnJointBreak に知らせる) を持てます。新しいプロジェクトに「関節の見本 (3D)」",
+          "en": "Physics: added the Joint component. Fixed, hinge, spring, ball and slider joints connect two objects (or an object and the world), with limits, motors and a break force (scripts get OnJointBreak). New project template: Joints sample (3D)"
+        },
+        {
+          "ja": "物理: シーンビューに関節のつなぐ点・軸・角度の制限・ばねを線で出し、点をドラッグで動かせるようにしました。インスペクターに「今の位置から決める」",
+          "en": "Physics: the scene view shows joint points, axes, limits and springs, and the points can be dragged; the inspector has 'Set from current positions'"
+        },
+        {
+          "ja": "物理: 階層で 2 つを選んで右クリック →「鎖を作る…」で、間に鎖・吊り橋を作れるようにしました (輪の数・形・太さ・関節・質量)",
+          "en": "Physics: select two objects, right-click the Hierarchy and choose 'Make a chain…' to build a chain or rope bridge between them (link count, shape, thickness, joint, mass)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.115",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "ゲーム制作: 道の分岐と合流を足しました。点に「枝」の道と bool のグローバル変数を選ぶと、変数が on のとき枝へ進みます。枝の終わりは「合流する道」の点へ戻れます (トロッコ・ルートの切り替え)",
+          "en": "Game production: added path branches and merges. Give a point a branch path and a bool global variable to take the branch while it is on; a branch can rejoin a point of another path (mine carts, route switches)"
+        },
+        {
+          "ja": "ゲーム制作: スクリプトに rm::Path::SetRoute (1 体だけ次の分岐を決める)・CurrentPath を足しました。シーンビューに枝と合流のつなぎが破線で出ます",
+          "en": "Game production: scripts gain rm::Path::SetRoute (choose the next branch for one follower) and CurrentPath. Branch and merge links show as dashed lines in the scene view"
+        }
+      ]
+    },
+    {
+      "version": "0.0.114",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "ゲーム制作: 「道に沿って動く」に「乗せる」を足しました。動く床の上の物やキャラクターを、物理で (摩擦で) か しっかり (床と同じだけ動かす) で運べます (3D と 2D)",
+          "en": "Game production: added Carry to Path Follower. Moving floors carry objects and characters on them, either physically (by friction) or firmly (moved exactly with the floor), in 3D and 2D"
+        },
+        {
+          "ja": "ゲーム制作: 「乗せる」の既定は「なし」です。道で動く剛体の上の物は、選ばない限り運ばれなくなりました (上下に動く床には乗れます)",
+          "en": "Game production: Carry defaults to None, so objects on a path-driven rigid body are no longer carried unless you choose a mode (lifts still work)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.113",
+      "date": "2026-12-08",
+      "items": [
+        {
+          "ja": "ゲーム制作: 部品「道」と「道に沿って動く」を足しました。見回りの敵・動く床・周回 (円の道)・カメラの動きを、スクリプトを書かずに作れます。点で止まる・点ごとの速さ・点でイベント・向きの合わせ方・逆走が使えます (3D と 2D)",
+          "en": "Game production: added the Path and Path Follower components. Build patrolling enemies, moving floors, orbits (circle paths) and camera moves without scripts, with pauses, per-point speed, events at points, facing options and running backwards (3D and 2D)"
+        },
+        {
+          "ja": "ゲーム制作: 道の点はシーンビューでドラッグで動かせ、Ctrl + クリックで足せます。「道に沿って動く」のつまみと ▶ で、Play せずに道の上を試し見できます (カメラならゲームビューも)",
+          "en": "Game production: drag path points in the scene view and Ctrl + click to add them. Preview a follower on its path without Play using the slider and ▶ (the game view follows a camera)"
+        },
+        {
+          "ja": "ゲーム制作: スクリプトに rm::Path (Play・Stop・SetSpeed・SetProgress・Length・PointAt など) と、見本「見回りと周回の見本 (3D)」を足しました",
+          "en": "Game production: added rm::Path for scripts (Play, Stop, SetSpeed, SetProgress, Length, PointAt and more) and the Patrol and orbit sample (3D)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.112",
+      "date": "2026-12-07",
+      "items": [
+        {
+          "ja": "ゲーム制作: シーンを裏で読むようにしました。モデル・画像・音まで読み終えてから切り替えるので、切り替えの途中や後で止まりません。演出の幕は読み終わるまで閉じたまま待ちます",
+          "en": "Game production: scenes now load in the background. Models, images and sounds are loaded before the switch, so the game no longer stalls during or after it. A transition curtain stays closed until loading finishes"
+        },
+        {
+          "ja": "ゲーム制作: エンティティの「シーンを切り替えても残す」と、ゲームの設定の「いつも読むシーン」で、プレイヤーや BGM を次のシーンへ持っていけます。「読み込み中のシーン」を決めると、時間のかかる切り替えの間それを見せます",
+          "en": "Game production: the entity option Keep when switching scenes and the game setting Always-loaded scene carry players and music into the next scene. Set a Loading scene to show it while a slow switch loads"
+        },
+        {
+          "ja": "ゲーム制作: スクリプトに rm::Game::Preload・LoadProgress・AddScene・RemoveScene・Keep などを足しました (Play 中にシーンを重ねて読めます)",
+          "en": "Game production: scripts gain rm::Game::Preload, LoadProgress, AddScene, RemoveScene, Keep and more (scenes can be added on top while playing)"
+        }
+      ]
+    },
+    {
       "version": "0.0.111",
       "date": "2026-12-07",
       "items": [

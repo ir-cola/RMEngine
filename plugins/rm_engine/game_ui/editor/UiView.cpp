@@ -12,8 +12,10 @@
 #include "platform/Image.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_ui/editor/UiViewState.h"
+#include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiMotion.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 #include "rm_engine/game_ui/runtime/UiRenderer.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
 #include "ui/Path.h"
@@ -130,13 +132,18 @@ public:
         if (editCanvas_ && !host.scene.Find(editCanvas_)) editCanvas_ = 0;
         std::vector<int> show(host.selection.begin(), host.selection.end());
         if (editCanvas_) show.push_back(editCanvas_);
-        tree_ = BuildUi(host.scene, ScreenOf(gs, screen), show);
+        // (3D の世界に置くキャンバスは、基準の解像度の形のまま画面の真ん中に: UiPlace.h)
+        const UiElsewhere cards = CardsOf(&host.host.Registry(), screen);
+        tree_ = BuildUi(host.scene, ScreenOf(gs, screen, host.scene.Setting<game_production::SplitScreen>()), show, &cards);
         if (editCanvas_ && !state_.otherCanvases) tree_ = OnlyCanvas(tree_, editCanvas_);
         // (動画 はここでは再生しない - ゲームのビューが再生する、音は 1 つ - 最初の絵だけ。虹色 は
         // 回る: あるあいだは毎フレーム描き直す)
         renderer_.SetPlaying(false);
         renderer_.SetShowClipped(true);  // (スクロールの枠の外の物も薄く: 並べるため)
-        renderer_.Draw(dc, host.host.Graphics(), tree_, toDc, [&host](const AssetRef& ref) { return host.host.AssetContent(ref); });
+        const AssetBytes bytes = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); };
+        language_.Refresh(gs.language, bytes, host.playing);  // (文字の表のキー: 今の言語の文で見せる)
+        renderer_.SetLanguage(language_.Book(), language_.Current());
+        renderer_.Draw(dc, host.host.Graphics(), tree_, toDc, bytes);
         if (UiRenderer::Animates(tree_)) c.RequestAnimation();
         const std::optional<Rect> strip = Strip(r);
         const std::optional<Rect> row2 = Row2(r);
@@ -1235,6 +1242,7 @@ private:
     UiViewState state_;
     reflect::Unknowns unknowns_;
     UiRenderer renderer_;
+    LanguageView language_;
     UiTree tree_;
     Affine lastToDc_;
     Rect fit_;

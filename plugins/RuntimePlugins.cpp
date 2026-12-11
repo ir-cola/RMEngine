@@ -30,16 +30,26 @@
 #include "rm_engine/physics/runtime/Register.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/game_x_audio/runtime/Register.h"
+#include "rm_engine/debug_console/runtime/Id.h"
+#include "rm_engine/debug_console/runtime/Register.h"
+#include "rm_engine/game_dialog/runtime/Id.h"
+#include "rm_engine/game_dialog/runtime/Register.h"
 #include "rm_engine/game_ui/runtime/Id.h"
 #include "rm_engine/game_ui/runtime/Register.h"
+#include "rm_engine/game_ui_x_3d/runtime/Id.h"
+#include "rm_engine/game_ui_x_3d/runtime/Register.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/game_x_particles/runtime/Register.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Register.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
 #include "rm_engine/animation_x_physics/runtime/Register.h"
+#include "rm_engine/audio_x_physics/runtime/Id.h"
+#include "rm_engine/audio_x_physics/runtime/Register.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Id.h"
 #include "rm_engine/easy_controls_x_3d/runtime/Register.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Id.h"
+#include "rm_engine/easy_controls_x_2d/runtime/Register.h"
 #include "rm_engine/tween/runtime/Id.h"
 #include "rm_engine/tween/runtime/Register.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
@@ -48,6 +58,16 @@
 #include "rm_engine/tween_x_3d/runtime/Register.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
 #include "rm_engine/tween_x_physics/runtime/Register.h"
+#include "rm_engine/paths/runtime/Id.h"
+#include "rm_engine/paths/runtime/Register.h"
+#include "rm_engine/path_x_2d/runtime/Id.h"
+#include "rm_engine/path_x_2d/runtime/Register.h"
+#include "rm_engine/path_x_3d/runtime/Id.h"
+#include "rm_engine/path_x_3d/runtime/Register.h"
+#include "rm_engine/path_x_navigation/runtime/Id.h"
+#include "rm_engine/path_x_navigation/runtime/Register.h"
+#include "rm_engine/path_x_physics/runtime/Id.h"
+#include "rm_engine/path_x_physics/runtime/Register.h"
 #include "rm_engine/weather/runtime/Id.h"
 #include "rm_engine/weather/runtime/Register.h"
 #include "rm_engine/weather_x_physics/runtime/Id.h"
@@ -83,10 +103,13 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {physics::kPluginId, &physics::RegisterRuntime},
         {game_x_audio::kPluginId, &game_x_audio::RegisterRuntime},
         {game_ui::kPluginId, &game_ui::RegisterRuntime},
+        {game_ui_x_3d::kPluginId, &game_ui_x_3d::RegisterRuntime},
+        {game_dialog::kPluginId, &game_dialog::RegisterRuntime},  // 会話 (ゲーム UI の後: サービスがその後に動く)
         {game_x_particles::kPluginId, &game_x_particles::RegisterRuntime},
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},
         {animation_x_physics::kPluginId, &animation_x_physics::RegisterRuntime},
+        {audio_x_physics::kPluginId, &audio_x_physics::RegisterRuntime},
         {weather::kPluginId, &weather::RegisterRuntime},
         {weather_x_physics::kPluginId, &weather_x_physics::RegisterRuntime},
         {climate::kPluginId, &climate::RegisterRuntime},
@@ -98,10 +121,17 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {tilemap_x_navigation::kPluginId, &tilemap_x_navigation::RegisterRuntime},
         {navigation_x_animation::kPluginId, &navigation_x_animation::RegisterRuntime},
         {easy_controls_x_3d::kPluginId, &easy_controls_x_3d::RegisterRuntime},
+        {easy_controls_x_2d::kPluginId, &easy_controls_x_2d::RegisterRuntime},
         {tween::kPluginId, &tween::RegisterRuntime},
         {tween_x_3d::kPluginId, &tween_x_3d::RegisterRuntime},
         {tween_x_2d::kPluginId, &tween_x_2d::RegisterRuntime},
         {tween_x_physics::kPluginId, &tween_x_physics::RegisterRuntime},
+        {path::kPluginId, &path::RegisterRuntime},
+        {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
+        {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
+        {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
+        {path_x_navigation::kPluginId, &path_x_navigation::RegisterRuntime},
+        {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;
 }

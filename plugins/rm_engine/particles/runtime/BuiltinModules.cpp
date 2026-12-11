@@ -127,6 +127,7 @@ param bool vanish = false; // 当たったら消す
 
 void Update(inout Particle p, float dt, inout Random rnd) {
     if (p.position.y + p.velocity.y * dt < height && p.velocity.y < 0) {
+        if (vanish || p.velocity.y < -HitSpeed) ParticleHit(p);
         if (vanish) {
             p.alive = 0;
             return;

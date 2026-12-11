@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "easy_controls_x_2d",
+  "displayName": "簡易操作 × 2D",
+  "version": "0.0.1",
+  "software": ["game"],
+  "connectorFor": { "author": "rm_engine", "name": "easy_controls" },
+  "requires": [
+    { "author": "rm_engine", "name": "easy_controls" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "game_x_2d" },
+    { "author": "rm_engine", "name": "space2d" },
+    { "author": "rm_engine", "name": "physics" }
+  ]
+}

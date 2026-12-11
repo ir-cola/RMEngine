@@ -41,6 +41,9 @@ std::optional<GpuDesc> GpuOf(ID3D11Device* device);
 // PCI のベンダー id に対して "NVIDIA" / "AMD" / "Intel" / "Microsoft" (ソフトのもの) / ""。
 std::wstring GpuVendorName(uint32_t vendorId);
 
+// 遊ぶ人の Windows の言語と地域 ("ja-JP"・"en-US"。GetUserDefaultLocaleName)。分からない: 空。
+std::string UserLanguage();
+
 // 今 Windows が音を出している出力先 (既定のもの: "スピーカー (Realtek(R) Audio)")。空: 無い / 分からない。
 std::wstring DefaultAudioOutput();
 

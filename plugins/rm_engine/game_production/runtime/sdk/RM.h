@@ -19,6 +19,9 @@
 //       void OnHit(rm::Entity self, rm::Entity other);           // `other` に触れ始めた (離れるまで 1 回)
 //       void OnTriggerEnter(rm::Entity self, rm::Entity other);  // `other` がトリガーに入った (またはこちらが入った)
 //       void OnTriggerExit(rm::Entity self, rm::Entity other);   // ... そして出た
+//       void OnCollisionExit(rm::Entity self, rm::Entity other); // `other` から離れた (OnHit の対)
+//       void OnFixedUpdate(rm::Entity self, float dt);           // 固定の刻みごと、物理が進む直前に (dt = 刻みの秒数。
+//                                                                // 1 フレームに 0 回以上。力を毎刻み同じだけかけるならここで)
 //       // ゲーム UI (RMUI.h: エンティティの ボタン) と一緒に - フレームのシステムの後:
 //       void OnClick(rm::Entity self);                           // ボタンが押された (マウス / 決定)
 //       // rm::Events (下) - フレームの Tick の後:
@@ -45,7 +48,7 @@
 // ■ ルール
 //   * スクリプトはただの構造体 (コンストラクターなし、基底クラスなし、private なし)。メンバーは
 //     すべて RM_PROPERTY(...) か RM_TRANSIENT() にする。欄の型: bool、int、float、std::string、rm::Vec2、
-//     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef (アセット)、
+//     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef (アセット)、
 //     RM_ENUM の enum class、RM_STRUCT の構造体 (そのメンバーも RM_PROPERTY)、
 //     そしてそれらの std::vector (vector の vector は不可)。
 //
@@ -148,6 +151,10 @@ struct ModelRef {  // 3D のモデル
     bool Empty() const { return guid[0] == 0; }
 };
 struct SoundRef {  // 音 (WAV / OGG ...): rm::Audio::Play(ref) - RMAudio.h
+    char guid[RM_ASSET_ID_SIZE] = {};
+    bool Empty() const { return guid[0] == 0; }
+};
+struct DialogRef {  // 会話 (.rmdialog): rm::Dialog::Start(ref) - RMDialog.h
     char guid[RM_ASSET_ID_SIZE] = {};
     bool Empty() const { return guid[0] == 0; }
 };
@@ -1086,6 +1093,75 @@ inline std::string SceneName() {
 }
 inline int SceneIndex() { return Api()->core->sceneIndex(Api()->ctx); }
 inline int SceneCount() { return Api()->core->sceneCount(Api()->ctx); }
+
+// --- シーンを裏で読む・重ねて読む・切り替えても残す (docs/SCENE_LOADING.md) ---------------------------------
+// LoadScene は裏で読む: シーンのファイル・モデル・画像・音を読み終え、GPU に上げてから切り替わる (数フレーム後になることがある)。
+// その間、幕の演出は閉じたまま待ち (ゲームの設定の「読み込み中のシーン」があれば、その間それを見せる)、カットは今のシーンが
+// 動き続ける。
+namespace detail {
+inline const RmGameApi3* Game3() { return Part<RmGameApi3>(RM_PART_GAME, RM_PART_GAME_VERSION3); }
+}  // namespace detail
+// 先に裏で読んでおく (切り替えない)。後の LoadScene(name) はすぐ切り替わる。古いエンジンでは何もしない。
+//   void BeginPlay() { rm::Game::Preload("Stage2"); }   // ゴールに着いたら LoadScene("Stage2") がすぐ
+inline bool Preload(std::string_view name) {
+    const std::string n(name);
+    const RmGameApi3* g = detail::Game3();
+    return g && g->preload(Api()->ctx, n.c_str()) != 0;
+}
+// 読んでいるシーンの進み具合 0..1 (読んでいない: 1。戻らない)。読み込み中のシーンのバーに:
+//   const float p = rm::Game::LoadProgress();   // 0..1 をバーの幅に
+inline float LoadProgress() {
+    const RmGameApi3* g = detail::Game3();
+    return g ? g->loadProgress(Api()->ctx) : 1.0f;
+}
+// 読んでいる途中か / そのシーンの名前 ("Now Loading Stage2")。読んでいなければ false / ""。
+inline bool Loading() {
+    const RmGameApi3* g = detail::Game3();
+    return g && g->loading(Api()->ctx) != 0;
+}
+inline std::string LoadingScene() {
+    const RmGameApi3* g = detail::Game3();
+    if (!g) return {};
+    char buf[256];
+    const uint32_t n = g->loadingScene(Api()->ctx, buf, sizeof(buf));
+    if (n < sizeof(buf)) return std::string(buf, n);
+    std::string s(n + 1, '\0');
+    g->loadingScene(Api()->ctx, s.data(), n + 1);
+    s.resize(n);
+    return s;
+}
+// 今のシーンに別のシーンを重ねて読む (Play 中だけ。エディターのシーンは 1 つのまま)。裏で読み、読み終わったフレームの後で
+// 足す (その物は新しい id になり、スクリプトは BeginPlay)。今のシーン・もう足したシーン・切り替えの途中は false (コンソールに
+// 1 回)。古いエンジンでは false。LoadScene で切り替えると、足したシーンも一緒に消える (残す物を除く)。
+inline bool AddScene(std::string_view name) {
+    const std::string n(name);
+    const RmGameApi3* g = detail::Game3();
+    return g && g->addScene(Api()->ctx, n.c_str()) != 0;
+}
+// 重ねて読んだシーンの物を全部消す (フレームの終わりに EndPlay)。「残す」を付けた物は消さない。いつも読むシーンは外せない。
+inline bool RemoveScene(std::string_view name) {
+    const std::string n(name);
+    const RmGameApi3* g = detail::Game3();
+    return g && g->removeScene(Api()->ctx, n.c_str()) != 0;
+}
+// 重ねて読み終わっているか (AddScene の後、読み終わるまでは false)。
+inline bool SceneAdded(std::string_view name) {
+    const std::string n(name);
+    const RmGameApi3* g = detail::Game3();
+    return g && g->sceneAdded(Api()->ctx, n.c_str()) != 0;
+}
+// シーンを切り替えても、このエンティティ (と中のもの全部) を次のシーンへ移す (今だけ: シーンのファイルには保存しない。
+// インスペクターの「シーンを切り替えても残す」と同じ印)。移った物の id はそのまま、スクリプトは EndPlay も BeginPlay も
+// 受けずに動き続ける。keep = false で外す。同じ名前の物が 2 つになっても消さない (1 つにしたいときは IsKept などで調べる)。
+inline bool Keep(Entity e, bool keep = true) {
+    const RmGameApi3* g = detail::Game3();
+    return g && g->keep(Api()->ctx, e.id, keep ? 1 : 0) != 0;
+}
+// それか親のどれかに「シーンを切り替えても残す」が付いている。
+inline bool IsKept(Entity e) {
+    const RmGameApi3* g = detail::Game3();
+    return g && g->isKept(Api()->ctx, e.id) != 0;
+}
 }  // namespace Game
 
 // ゲーム設定の グローバル変数 にある変数を、名前で。エンジンが一覧からヘッダー

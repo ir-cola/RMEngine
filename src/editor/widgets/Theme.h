@@ -372,6 +372,15 @@ inline Color SceneIk() { return IsLight ? Color::Hex(0xC0266D) : Color::Hex(0xF4
 inline Color SceneIkInner() { return Mix(SceneIk(), SceneBackground(), 0.5f); }
 inline Color SceneSpring() { return IsLight ? Color::Hex(0x0369A1) : Color::Hex(0x7DD3FC); }
 inline Color SceneSpringInner() { return Mix(SceneSpring(), SceneBackground(), 0.45f); }
+// 道 (シーンビュー。選んでいる間): 道の線と点の印、始めの点 (ほかの点と分ける)、円の道の中心と半径 (薄く)。
+// マウスの下・ドラッグ中の点は GizmoHot。
+inline Color ScenePath() { return IsLight ? Color::Hex(0x6D28D9) : Color::Hex(0xC4B5FD); }
+inline Color ScenePathStart() { return IsLight ? Color::Hex(0x0F766E) : Color::Hex(0x99F6E4); }
+inline Color ScenePathInner() { return Mix(ScenePath(), SceneBackground(), 0.5f); }
+// 物理の関節 (シーンビュー。選んでいる間): つなぐ点の印・軸の矢印・角度の制限の扇・玉の円すい・スライダーの範囲と、
+// 相手の物への線 (薄く)。ばねのジグザグは SceneSpring。マウスの下・ドラッグ中の点は GizmoHot。
+inline Color SceneJoint() { return IsLight ? Color::Hex(0xC2410C) : Color::Hex(0xFFA266); }
+inline Color SceneJointInner() { return Mix(SceneJoint(), SceneBackground(), 0.5f); }
 // ナビ (ナビのタブとシーンビュー): ナビメッシュの範囲の箱・歩ける面の縁 (壁) と内の線 (多角形の境目・薄く)・
 // 道 (経路を試す)・つなぎの線。面の塗りは地図の上だけ (色はエリアの種類の色: ユーザーのもの)。古い印は Warn。
 inline Color SceneNavVolume() { return IsLight ? Color::Hex(0x0E8A8A) : Color::Hex(0x5FD4D4); }
@@ -419,6 +428,18 @@ inline float MapHeatAlpha() { return IsLight ? 0.62f : 0.58f; }
 // 地図に描いた形 (ペンで囲んだ所) の縁と、その点の印。
 inline Color MapShape() { return IsLight ? Color::Hex(0x1C2430) : Color::Hex(0xF2F5F8); }
 inline Color MapShapeSelected() { return Accent; }
+
+// --- 音のメーター (ミキサーのパネル: w::LevelMeter) ----------------------------------------------
+// ふつう・大きい (-6 dB から)・割れる手前 (0 dB から)。どのテーマでも同じ色合い (音の道具でおなじみの緑・黄・赤)。
+inline Color MeterLow() { return IsLight ? Color::Hex(0x1F9D55) : Color::Hex(0x4ADE80); }
+inline Color MeterMid() { return IsLight ? Color::Hex(0xB7791F) : Color::Hex(0xFACC15); }
+inline Color MeterHigh() { return IsLight ? Color::Hex(0xC53030) : Color::Hex(0xF87171); }
+// ミキサーのパネルでスナップショットに覚えた値の印 (w::OverrideMark)。
+inline Color OverrideMark() { return IsLight ? Color::Hex(0xC2410C) : Color::Hex(0xFBBF24); }
+// シーンの上に描く音の範囲 (選んだ音源の聞こえなくなる距離と、音の環境の外の形) と、その内側 (そのままの大きさの
+// 距離・全部掛かる内側。薄く)。
+inline Color SceneSound() { return IsLight ? Color::Hex(0x0E7490) : Color::Hex(0x67E8F9); }
+inline Color SceneSoundInner() { return Mix(SceneSound(), SceneBackground(), 0.5f); }
 
 // --- ソフトが動いている (Play 中のゲーム): そのタブの行をアクセント色で染める -----------------
 inline Color RunningBar() { return Mix(Bg, Accent, IsLight ? 0.22f : 0.28f); }

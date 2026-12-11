@@ -11,6 +11,7 @@
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/particles/runtime/BuiltinModules.h"
+#include "rm_engine/particles/runtime/Lines.h"
 #include "rm_engine/particles/runtime/ModuleSource.h"
 #include "rm_engine/particles/runtime/ParticleEffect.h"
 #include "rm_engine/particles/runtime/ParticlePlayer.h"
@@ -21,6 +22,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
@@ -361,10 +363,22 @@ RM_TEST(Particles_Presets_UseModulesThatExistAndCompile) {
                     if (!FindParam(*src, v.name)) std::printf("%s: %s has no %s\n", std::string(p.id).c_str(), m.builtin.c_str(), v.name.c_str());
                 }
             }
+            // サブエミッター: 親は同じエフェクトの (粒 / 線の) エミッター。
+            if (em.trigger != SpawnTrigger::Self) {
+                const size_t self = static_cast<size_t>(&em - e.emitters.data());
+                const int parent = ParentIndex(e, self);
+                CHECK(parent >= 0);
+                if (parent >= 0) CHECK(IsLine(e.emitters[static_cast<size_t>(parent)]) == (em.trigger == SpawnTrigger::ParentLineHit));
+            }
+            if (IsLine(em)) {
+                CHECK(em.modules.empty());
+                continue;
+            }
             const EmitterShader s = AssembleShader(Inputs(em));
             CHECK(s.errors.empty());
-            for (const auto& [entry, target] : {std::pair{"SpawnMain", "cs_5_0"}, std::pair{"UpdateMain", "cs_5_0"}, std::pair{"ParticleVS", "vs_5_0"},
-                                                std::pair{"ParticlePS", "ps_5_0"}, std::pair{"TrailVS", "vs_5_0"}, std::pair{"TrailPS", "ps_5_0"}}) {
+            for (const auto& [entry, target] : {std::pair{"SpawnMain", "cs_5_0"}, std::pair{"UpdateMain", "cs_5_0"}, std::pair{"EventSpawnMain", "cs_5_0"},
+                                                std::pair{"EventHeadMain", "cs_5_0"}, std::pair{"ParticleVS", "vs_5_0"}, std::pair{"ParticlePS", "ps_5_0"},
+                                                std::pair{"TrailVS", "vs_5_0"}, std::pair{"TrailPS", "ps_5_0"}}) {
                 const std::string err = Compile(s.hlsl, entry, target);
                 CHECK(err.empty());
                 if (!err.empty()) std::printf("%s %s: %s\n", std::string(p.id).c_str(), entry, err.c_str());
@@ -374,6 +388,202 @@ RM_TEST(Particles_Presets_UseModulesThatExistAndCompile) {
         const auto back = ReadEffect(WriteEffect(e), &err);
         CHECK(back && back->emitters.size() == e.emitters.size());
     }
+}
+
+RM_TEST(Particles_Presets_HaveFireworksElectricAndLaser) {
+    // 花火: 打ち上げ → (消えたとき) 花 → (消えたとき) またたき。電撃とレーザー: 線と、その当たった所の火花。
+    std::map<std::string, ParticleEffect> made;
+    for (const EffectPreset& p : EffectPresets()) made[std::string(p.id)] = p.make();
+    CHECK(made.count("fireworks") && made.count("electric") && made.count("laser"));
+    if (!made.count("fireworks") || !made.count("electric") || !made.count("laser")) return;
+    const ParticleEffect& fw = made["fireworks"];
+    CHECK(fw.emitters.size() == 3 && ParentIndex(fw, 1) == 0 && ParentIndex(fw, 2) == 1 && ParentIndex(fw, 0) == -1);
+    CHECK(fw.emitters[1].trigger == SpawnTrigger::ParentDeath && FromParentEvents(fw.emitters[1]) && fw.emitters[1].perEvent > 1);
+    const ParticleEffect& el = made["electric"];
+    CHECK(el.emitters.size() == 2 && el.emitters[0].kind == EmitterKind::Lightning && ParentIndex(el, 1) == 0);
+    CHECK(el.emitters[1].trigger == SpawnTrigger::ParentLineHit && !FromParentEvents(el.emitters[1]));
+    const ParticleEffect& la = made["laser"];
+    CHECK(la.emitters.size() == 2 && la.emitters[0].kind == EmitterKind::Beam && ParentIndex(la, 1) == 0);
+    // 保存して読むと、種類・親・線の値がそのまま。
+    std::string err;
+    const auto back = ReadEffect(WriteEffect(el), &err);
+    CHECK(back && back->emitters.size() == 2);
+    if (back && back->emitters.size() == 2) {
+        CHECK(back->emitters[0].kind == EmitterKind::Lightning && back->emitters[0].boltBranches == el.emitters[0].boltBranches);
+        CHECK(back->emitters[0].lineColor == el.emitters[0].lineColor && back->emitters[0].lineDirection == el.emitters[0].lineDirection);
+        CHECK(back->emitters[1].parent == "稲妻" && back->emitters[1].trigger == SpawnTrigger::ParentLineHit);
+    }
+}
+
+RM_TEST(Particles_SubEmitter_ParentByNameAndRename) {
+    ParticleEffect e;
+    e.emitters.resize(4);
+    e.emitters[0].name = "玉";
+    e.emitters[1].name = "花";
+    e.emitters[1].trigger = SpawnTrigger::ParentDeath;
+    e.emitters[1].parent = "玉";
+    e.emitters[2].name = "自分";
+    e.emitters[2].parent = "自分";  // (自分は親にならない)
+    e.emitters[3].name = "迷子";
+    e.emitters[3].parent = "無い";
+    CHECK(ParentIndex(e, 1) == 0 && ParentIndex(e, 2) == -1 && ParentIndex(e, 3) == -1 && ParentIndex(e, 0) == -1 && ParentIndex(e, 9) == -1);
+    // 親の名前を変えると、子が指す名前も変わる。
+    RenameEmitter(e, 0, "打ち上げ");
+    CHECK(e.emitters[0].name == "打ち上げ" && e.emitters[1].parent == "打ち上げ" && ParentIndex(e, 1) == 0);
+    // 同じ名前がほかにもある時は、子はそのまま (残ったもう 1 つを指す)。
+    e.emitters[2].name = "打ち上げ";
+    RenameEmitter(e, 0, "玉");
+    CHECK(e.emitters[1].parent == "打ち上げ" && ParentIndex(e, 1) == 2);
+}
+
+RM_TEST(Particles_Lines_RayStopsAtShapes) {
+    auto shape = [](CollisionType t, Vec3 c, float sx, float sy = 0, float sz = 0) {
+        CollisionShape s{};
+        s.type = t;
+        s.center[0] = c.x;
+        s.center[1] = c.y;
+        s.center[2] = c.z;
+        s.axisX[0] = 1;
+        s.axisY[1] = 1;
+        s.axisZ[2] = 1;
+        s.sizeX = sx;
+        s.sizeY = sy;
+        s.sizeZ = sz;
+        return s;
+    };
+    auto same = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    const Vec3 from{0, 0, 0}, ahead{0, 0, 1};
+    // 何も無い: 長さいっぱい。
+    RayHit h = CastRay({}, from, ahead, 10);
+    CHECK(!h.hit && h.distance == 10);
+    // 球: 手前の面で、法線はこちら向き。
+    const CollisionShape ball = shape(CollisionType::Sphere, {0, 0, 5}, 1);
+    h = CastRay(std::span(&ball, 1), from, ahead, 10);
+    CHECK(h.hit && same(h.distance, 4) && same(h.normal.z, -1));
+    // 長さが足りない: 当たらない。
+    CHECK(!CastRay(std::span(&ball, 1), from, ahead, 3.5f).hit);
+    // 箱 (Y で 90 度回して、x の半分の大きさ 2 がワールドの z に向く): 手前の面 (z = 1)。
+    CollisionShape box = shape(CollisionType::Box, {0, 0, 3}, 2, 1, 0.5f);
+    box.axisX[0] = 0;
+    box.axisX[2] = -1;  // (x 軸がワールドの -z)
+    box.axisZ[2] = 0;
+    box.axisZ[0] = 1;
+    h = CastRay(std::span(&box, 1), from, ahead, 10);
+    CHECK(h.hit && same(h.distance, 1) && same(h.normal.z, -1));
+    // カプセル (Y に立つ、半径 0.5、胴の半分 1): 胴に当たる。上の端の球にも当たる。
+    const CollisionShape cap = shape(CollisionType::Capsule, {0, 0, 4}, 0.5f, 1);
+    h = CastRay(std::span(&cap, 1), from, ahead, 10);
+    CHECK(h.hit && same(h.distance, 3.5f) && same(h.normal.z, -1));
+    h = CastRay(std::span(&cap, 1), {0, 1.2f, 0}, ahead, 10);
+    CHECK(h.hit && h.distance > 3.5f && h.distance < 4);
+    // 平面 (床): 上から下へ。下から (中から) は当たらない。
+    const CollisionShape ground = shape(CollisionType::Plane, {0, 0, 0}, 0);
+    h = CastRay(std::span(&ground, 1), {0, 1, 0}, {0, -1, 0}, 10);
+    CHECK(h.hit && same(h.distance, 1) && same(h.normal.y, 1));
+    CHECK(!CastRay(std::span(&ground, 1), {0, -1, 0}, {0, -1, 0}, 10).hit);
+    // 始まりが中にある形 (撃つ人のコライダー) は無視して、その先の物に当たる。
+    const CollisionShape mine = shape(CollisionType::Capsule, {0, 0, 0}, 0.5f, 1);
+    const std::vector<CollisionShape> all{mine, ball, box};
+    h = CastRay(all, from, ahead, 10);
+    CHECK(h.hit && same(h.distance, 1));  // (近い箱)
+}
+
+RM_TEST(Particles_Lines_AimDirectionTargetAndHit) {
+    ParticleEmitter e;
+    e.kind = EmitterKind::Beam;
+    e.lineDirection = {0, 0, 1};
+    e.lineLength = 6;
+    // エンティティは (1, 2, 3) にあり、Y で 90 度回っている (+Z が +X を向く)。
+    const float world[16] = {0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 2, 3, 1};
+    LineEnds l = AimLine(e, world, nullptr, {});
+    const Vec3 start{1, 2, 3};
+    CHECK(l.from == start && std::abs(l.to.x - 7) < 1e-4f && l.to.y == 2 && std::abs(l.to.z - 3) < 1e-4f && !l.hit);
+    // 目標: 線の終わりが「目標」のときだけ。
+    const Vec3 target{1, 2, -7};
+    CHECK(std::abs(AimLine(e, world, &target, {}).to.x - 7) < 1e-4f);
+    e.aim = LineAim::Target;
+    l = AimLine(e, world, &target, {});
+    CHECK(l.to == target);
+    // 物に当たると止まる (切れば通り抜ける)。
+    CollisionShape wall{};
+    wall.type = CollisionType::Sphere;
+    wall.center[0] = 1;
+    wall.center[1] = 2;
+    wall.center[2] = -2;
+    wall.sizeX = 1;
+    l = AimLine(e, world, &target, std::span(&wall, 1));
+    CHECK(l.hit && std::abs(l.to.z - (-1)) < 1e-3f && std::abs(l.normal.z - 1) < 1e-3f);
+    e.lineStops = false;
+    CHECK(!AimLine(e, world, &target, std::span(&wall, 1)).hit);
+    // 当たった所の行列: Y が面の外向き、場所が当たった所。
+    float frame[16];
+    HitFrame({4, 5, 6}, {0, 0, 1}, frame);
+    CHECK(frame[4] == 0 && frame[5] == 0 && frame[6] == 1 && frame[12] == 4 && frame[13] == 5 && frame[14] == 6 && frame[15] == 1);
+    CHECK(std::abs(frame[0] * frame[4] + frame[1] * frame[5] + frame[2] * frame[6]) < 1e-5f);  // (X と Y は直角)
+}
+
+RM_TEST(Particles_Lines_BoltIsRepeatableAndBranches) {
+    const Vec3 a{0, 0, 0}, b{0, 0, 8};
+    BoltSettings s;
+    s.detail = 4;
+    s.branches = 3;
+    s.jagged = 0.2f;
+    const auto one = MakeBolt(a, b, s, 7), again = MakeBolt(a, b, s, 7), other = MakeBolt(a, b, s, 8);
+    CHECK(one.size() == 4);  // 幹 + 枝 3 本
+    if (one.empty()) return;
+    // 幹: 2^4 本の区間、両端はそのまま、ずれは長さの割合まで。
+    CHECK(one[0].points.size() == 17 && one[0].points.front() == a && one[0].points.back() == b);
+    bool within = true;
+    for (const Vec3& p : one[0].points) within = within && std::abs(p.x) <= 0.2f * 8 * 2 && std::abs(p.y) <= 0.2f * 8 * 2;
+    CHECK(within);
+    // 同じ種なら同じ形、違う種なら違う形。
+    bool same = one.size() == again.size(), differs = false;
+    for (size_t i = 0; same && i < one.size(); ++i) same = one[i].points == again[i].points;
+    for (size_t i = 0; i < one[0].points.size() && i < other[0].points.size(); ++i) differs = differs || !(one[0].points[i] == other[0].points[i]);
+    CHECK(same && differs);
+    // 枝は幹の途中から出て、細い。
+    for (size_t k = 1; k < one.size(); ++k) {
+        bool onTrunk = false;
+        for (const Vec3& p : one[0].points) onTrunk = onTrunk || p == one[k].points.front();
+        CHECK(onTrunk && one[k].width < one[0].width && one[k].points.size() >= 3);
+    }
+    s.branches = 0;
+    CHECK(MakeBolt(a, b, s, 1).size() == 1);
+}
+
+RM_TEST(Particles_Lines_RibbonFacesTheCamera) {
+    LinePath l;
+    l.points = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}};
+    l.width = 1;
+    l.endWidth = 0.5f;
+    std::vector<LineVertex> v;
+    AppendRibbon(l, 0.4f, {1, 0, -10}, v);  // (カメラは -Z 側: 帯は Y に広がる)
+    CHECK(v.size() == 12);  // 区間 2 つ x 三角形 2 つ
+    if (v.size() != 12) return;
+    bool flat = true, sides = true;
+    for (const LineVertex& x : v) {
+        flat = flat && std::abs(x.position[2]) < 1e-5f;  // (カメラに向いている: Z へは出ない)
+        sides = sides && (x.across == -1 || x.across == 1);
+    }
+    CHECK(flat && sides);
+    // 始まりの太さ 0.4 (半分ずつ上下)、終わりは 0.5 倍。
+    CHECK(std::abs(std::abs(v[0].position[1]) - 0.2f) < 1e-4f && v[0].along == 0);
+    CHECK(std::abs(std::abs(v[6 + 2].position[1]) - 0.1f) < 1e-4f && v[6 + 2].along == 1);
+    // 点が 1 つ・太さ 0: 何も足さない。
+    LinePath dot;
+    dot.points = {{0, 0, 0}};
+    AppendRibbon(dot, 1, {0, 0, -1}, v);
+    AppendRibbon(l, 0, {0, 0, -1}, v);
+    CHECK(v.size() == 12);
+}
+
+RM_TEST(Particles_Shader_LinesCompile) {
+    const std::string hlsl(LineShaderHlsl());
+    const std::string vs = Compile(hlsl, "LineVS", "vs_5_0"), ps = Compile(hlsl, "LinePS", "ps_5_0");
+    CHECK(vs.empty() && ps.empty());
+    if (!vs.empty()) std::printf("%s\n", vs.c_str());
+    if (!ps.empty()) std::printf("%s\n", ps.c_str());
+    static_assert(sizeof(LineVertex) == 24);
 }
 
 RM_TEST(Weather_MeshesBlockRainAndSnow) {

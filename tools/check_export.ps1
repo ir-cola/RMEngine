@@ -23,11 +23,17 @@ $templates = @(
     @('rm_engine', 'game_x_2d', 'game_2d'),
     @('rm_engine', 'game_x_3d', 'game_3d'),
     @('rm_engine', 'physics', 'physics_3d'),
+    @('rm_engine', 'physics', 'joints_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
-    @('rm_engine', 'tween_x_3d', 'tween_3d')
+    @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
+    @('rm_engine', 'tween_x_3d', 'tween_3d'),
+    @('rm_engine', 'path_x_3d', 'path_3d'),
+    @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
+    @('rm_engine', 'game_dialog', 'dialog_sample'),
+    @('rm_engine', 'debug_console', 'console_sample')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -72,10 +78,10 @@ foreach ($t in $templates) {
     if ($exe.Count -ne 1) { Write-Host "NG  $($t[2]): exe が 1 つではありません"; $failed++; continue }
     if (-not (Test-Path (Join-Path $game 'Game.rmpak'))) { Write-Host "NG  $($t[2]): Game.rmpak がありません"; $failed++; continue }
     if (@(Get-ChildItem $game -Filter *.pdb).Count -gt 0) { Write-Host "NG  $($t[2]): .pdb が入っています"; $failed++; continue }
-    # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis、物理のゲームは Jolt Physics。
+    # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
-    if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'tween_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -120,7 +126,7 @@ foreach ($t in $templates) {
     # 物理に作った。スクリプト (TerrainWalker: RMTerrain.h・RMPhysics.h) のキャラクターが地面に立ち、光線が地面に当たった (game.log)。
     # 塗り分け (段階 4): 焼いた地形の SPLT を読み、スクリプトの LayerAt が足元 (土の道の始まり) を「土」と答えた。層の 3 つの
     # マテリアル (.rmterrain が名指す .rmmat と、その絵) が書き出しに入り、ゲームが絵つきで GPU に上げた。
-    # 草木 (段階 6): .rmterrain が名指す 2 つの .rmfoliage (木: OBJ のモデル・草: 板のマテリアル) が書き出しに入り、ゲームが
+    # 草木 (段階 6): .rmterrain が名指す 2 つの .rmfoliage (木: OBJ のモデル・草: 板のマテリアル。版 0.0.121 から曲がった葉の株で描く) が書き出しに入り、ゲームが
     # 両方を描き、木の幹の当たり (区画ごとに 1 つ) を物理に作った (区画の高さの格子 16 個 + 木のある区画の数)。
     # ナビ (段階 8): 地形と木の幹を焼いたナビメッシュを読み、敵 (TerrainChaser) がキャラクターまでの道を見つけた。
     if ($t[2] -eq 'terrain_3d') {
@@ -130,7 +136,7 @@ foreach ($t in $templates) {
         $statics = [regex]::Match($gameLog, '物理: ほかのプラグインの動かない形を (\d+) 個作りました')
         if (-not $statics.Success -or [int]$statics.Groups[1].Value -le 16) { $lacks += "地形の区画の当たり (16 個) と木の幹の当たりを物理に作っていません ($($statics.Groups[1].Value) 個)" }
         if ($gameLog -notmatch '草木の種類「.+」を描きます \(木・モデル\)') { $lacks += '草木の木 (モデル) を描いていません' }
-        if ($gameLog -notmatch '草木の種類「.+」を描きます \(草・板\)') { $lacks += '草木の草 (板) を描いていません' }
+        if ($gameLog -notmatch '草木の種類「.+」を描きます \(草・葉\)') { $lacks += '草木の草 (曲がった葉の株: 版 0.0.121 からの既定) を描いていません' }
         if ($gameLog -notmatch '地形: 足元の地面の高さは .+ m です') { $lacks += 'スクリプトが地面の高さ (RMTerrain.h) を聞けていません' }
         if ($gameLog -notmatch '地形: キャラクターが地面に立ちました') { $lacks += 'キャラクターが地形に立っていません' }
         if ($gameLog -notmatch '地形: 光線が地面に当たりました') { $lacks += '光線 (rm::Physics::Raycast) が地形に当たっていません' }
@@ -166,6 +172,23 @@ foreach ($t in $templates) {
         }
         $sound = '。テンプレートのスクリプト (簡易移動・簡易カメラ) を Scripts.dll なしで走らせ、TPS のカメラが追い、プレイヤーが地面に立ちました'
     }
+    # 簡易操作 (2D) の見本: 最初のシーン (横から) で、テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を
+    # Scripts.dll なしで走らせ、カメラがプレイヤーを追い、プレイヤーが物理のキャラクター (2D) で地面に立った (game.log)。
+    if ($t[2] -eq 'easy_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '簡易カメラ \(2D\): 「プレイヤー」を追います') { $lacks += '簡易カメラ (2D) が動いていません' }
+        if ($gameLog -notmatch '簡易移動 \(2D 横から\): 「プレイヤー」が地面に立ちました') { $lacks += '簡易移動 (2D 横から) のプレイヤーが地面に立っていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を Scripts.dll なしで走らせ、カメラが追い、プレイヤーが地面に立ちました'
+    }
     # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
     # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。
     if ($t[2] -eq 'tween_3d') {
@@ -180,6 +203,87 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。部品「動き」が Play で始まって終わり (TweenDone)、動く床が動かす間だけキネマティックになりました'
+    }
+    # 道の見本: 部品「道に沿って動く」が Play で動き始め、見回りの敵が始めの点で「一周」を送り、テンプレートのスクリプト
+    # (道のイベントを出す: プラグイン 道 に一緒にコンパイルしたもの。Scripts.dll は無い) が受け取った。道で動かす「動く床」
+    # (コライダーだけ) は、動かす間だけキネマティックの剛体になり、「乗せる」がしっかりなので上の「乗る箱」を運んだ (道 × 物理) (game.log)。
+    if ($t[2] -eq 'path_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch '道: 「.+」が道「.+」に沿って動き始めました') { $lacks += '道に沿って動き始めていません' }
+        if ($gameLog -notmatch '道のイベント: 「見回りの敵」に「一周」が届きました') { $lacks += '見回りの敵に点のイベント「一周」が届いていません' }
+        if ($gameLog -notmatch '道: 「動く床」の剛体を、道で動かす間だけキネマティックにします') { $lacks += '動く床がキネマティックになっていません' }
+        if ($gameLog -notmatch '道: 「動く床」が「乗る箱」を乗せて運びました') { $lacks += '動く床 (しっかり) が乗る箱を運んでいません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。道に沿って動き始め、見回りの敵に点のイベント「一周」が届き (テンプレートのスクリプト)、動く床が動かす間だけキネマティックになり、上の箱をしっかり運びました'
+    }
+    # 関節の見本: 部品「関節」から Jolt の関節を 9 個作り (扉・振り子・ばね・台・橋の 5 つ)、重い玉が乗った橋の真ん中の関節が
+    # 壊れる力を超えて外れ、見本のスクリプト (JointBreakLog。Scripts.dll) の OnEvent に OnJointBreak が届いた。台のスクリプト
+    # (SliderBackAndForth) が rm::Joint でモーターを動かし始めた (game.log)。
+    if ($t[2] -eq 'joints_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        $made = [regex]::Match($gameLog, '物理: 関節を (\d+) 個作りました')
+        if (-not $made.Success -or [int]$made.Groups[1].Value -ne 9) { $lacks += "関節を 9 個作っていません ($($made.Groups[1].Value) 個)" }
+        if ($gameLog -match '物理: 「.+」の関節 \(番号 \d+\) を作りません') { $lacks += '作れない関節があります' }
+        if ($gameLog -notmatch '物理: 「橋の板 3」の関節 \(番号 0\) が外れました') { $lacks += '橋の真ん中の関節が外れていません' }
+        if ($gameLog -notmatch '関節の見本: 「橋の板 3」の関節 \(番号 0\) が壊れました') { $lacks += 'スクリプトに OnJointBreak が届いていません' }
+        if ($gameLog -notmatch '関節の見本: 台をモーターで上下させます') { $lacks += '台のスクリプトが動いていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。関節を 9 個作り、重い玉で橋の真ん中の関節が外れて、スクリプトに OnJointBreak が届きました'
+    }
+    # 会話の見本 (docs/LANGUAGE_DIALOG.md): ゲームの設定の文字の表 (Texts.rmtext・4 行) を読んで言語を選び、見本のスクリプト (TalkStarter。
+    # Scripts.dll) がシーンのスクリプトの欄 (rm::DialogRef) の会話 (Hello.rmdialog・16 行) を始め、LanguageButton が rm::Lang で今の言語を聞けた (game.log)。
+    if ($t[2] -eq 'dialog_sample') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'ゲームの言語: (ja|en) \(文字の表 4 行\)') { $lacks += '文字の表 (4 行) を読んで言語を選んでいません' }
+        if ($gameLog -notmatch '会話「Hello」を始めました \(16 行\)') { $lacks += '会話 (Hello.rmdialog・16 行) を読んで始めていません' }
+        if ($gameLog -notmatch '会話の見本: 会話を始めました') { $lacks += 'スクリプトの rm::Dialog::Start が成功していません' }
+        if ($gameLog -notmatch '会話の見本: 今の言語は (ja|en)') { $lacks += 'スクリプトの rm::Lang::Current が言語を返していません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。文字の表を読んで言語を選び、スクリプトが会話を始めました'
+    }
+    # デバッグコンソールの見本 (docs/DEBUG_CONSOLE.md): 書き出しの「デバッグコンソールを入れる」がオンなので、プラグインがゲームに入り、
+    # 見本のスクリプト (ConsoleSample。Scripts.dll) が rm::Console::Add でコマンドを足し、rm::Console::Run で動かせた (game.log)。
+    if ($t[2] -eq 'console_sample') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'プラグイン: rm_engine / debug_console') { $lacks += 'デバッグコンソールのプラグインがゲームに入っていません' }
+        if ($gameLog -notmatch 'コンソールの見本: コマンド hello を足しました') { $lacks += 'スクリプトの rm::Console::Add が成功していません' }
+        if ($gameLog -notmatch 'コンソールの見本: hello を 1 回動かしました \(テスト\)') { $lacks += 'rm::Console::Run でコマンドが動いていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。デバッグコンソールが入り、スクリプトがコマンドを足して動かしました'
+    }
+    # 書き出しの「デバッグコンソールを入れる」がオフ (既定) のゲームには、コンソールのコードが入らない (配るゲームでコマンドを打てない)。
+    if ($t[2] -eq 'game') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -match 'プラグイン: rm_engine / debug_console') {
+            Write-Host "NG  $($t[2]): 「デバッグコンソールを入れる」がオフなのに、デバッグコンソールがゲームに入っています"
+            $failed++
+            continue
+        }
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

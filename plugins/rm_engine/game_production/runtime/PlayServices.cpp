@@ -39,8 +39,14 @@ void PlayServices::SetPaused(bool paused) {
     for (auto& [name, s] : list_) s->SetPaused(paused);
 }
 
-void PlayServices::SceneSwitched() {
-    for (auto& [name, s] : list_) s->SceneSwitched();
+void PlayServices::SceneSwitched(std::span<const int> kept) {
+    for (auto& [name, s] : list_) s->SceneSwitched(kept);
+}
+
+PrepareCount PlayServices::Prepare(const Scene& scene, double until) {
+    PrepareCount all;
+    for (auto& [name, s] : list_) all += s->Prepare(scene, until);
+    return all;
 }
 
 void PlayServices::Stop() {

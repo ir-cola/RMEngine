@@ -153,6 +153,11 @@ RM_TEST(Weather_SkyLook) {
     calm.fogAmount = 0;
     CHECK(FogOf(NowOf(calm)) > 0.f && FogOf(NowOf(downpour)) > FogOf(NowOf(calm)));  // (自分の霧と、霧の量 も)
     CHECK(FogOf(NowOf(Of(WeatherPreset::Storm))) > FogOf(NowOf(downpour)));
+    // どしゃぶり (テンプレート) は 20 m 先がよく見え、300 m 先はほとんどかすむ (前は 30 m 先で灰色の切り抜き - 2026-12-09)。
+    CHECK(std::exp(-FogOf(NowOf(downpour)) * 20.f) > 0.75f && std::exp(-FogOf(NowOf(downpour)) * 300.f) < 0.1f);
+    // 嵐・吹雪 (テンプレート) も 10 m 先は半分より見える。
+    CHECK(std::exp(-FogOf(NowOf(Of(WeatherPreset::Storm))) * 10.f) > 0.6f && std::exp(-FogOf(NowOf(Of(WeatherPreset::Blizzard))) * 10.f) > 0.4f);
+    CHECK(std::exp(-FogOf(NowOf(calm)) * 40.f) > 0.6f);  // (降る量 80 の雨だけ)
     // 色: 薄い。雨では暗く、雪では白い。
     const Color light{1, 1, 1, 1};
     const Color fair = FogColorOf(NowOf(misty), light), rainy = FogColorOf(NowOf(downpour), light), snowy = FogColorOf(NowOf(Of(WeatherPreset::Snow)), light);
@@ -190,6 +195,47 @@ RM_TEST(Weather_RainShafts) {
     std::vector<RainShaft> again;
     RainShaftsOf(moved, n, cell, {0, 2, 0}, again);
     CHECK(again.size() == 1 && shafts.size() == 2 && again[0].seed == shafts[1].seed);
+    // 雪の割合 (地図の snows: 並びは rains と同じ)。空・数が合わない: 雨。
+    CHECK(shafts.size() == 2 && shafts[0].snow == 0.f && shafts[1].snow == 0.f && shafts[0].fade == 1.f);
+    {
+        PlaceClouds snowy = map;
+        snowy.snows.assign(n * n, 0.f);
+        snowy.snows[6 * n + 1] = 1.f;   // (24, 144): 雪
+        snowy.snows[2 * n + 5] = 0.4f;  // (120, 48): みぞれ
+        std::vector<RainShaft> s;
+        RainShaftsOf(snowy, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 2 && s[0].snow == 1.f && Near(s[1].snow, 0.4f));
+        snowy.snows.pop_back();
+        RainShaftsOf(snowy, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 2 && s[0].snow == 0.f && s[1].snow == 0.f);
+    }
+    // 板の数の上限で切ると、切った遠さの近くは薄れる (近い所はそのまま)。
+    {
+        constexpr int big = 64;
+        PlaceClouds wide;
+        wide.firstX = -32 * cell, wide.firstZ = -32 * cell;
+        wide.rains.assign(big * big, 0.03f);  // (小雨: 手前の降るマスで薄れない)
+        std::vector<RainShaft> s;
+        RainShaftsOf(wide, big, cell, {0, 2, 0}, s);
+        CHECK(s.size() == kMostShafts);
+        if (s.size() == kMostShafts) CHECK(s.front().fade < 0.05f && s.back().fade == 1.f);  // (遠い順: 先頭が一番遠い)
+    }
+    // 広い雨の所を外から見る: 奥の板は手前の降るマスの数で薄れ、消える (灰色の壁にならない)。小雨のマスはほとんど数えない。
+    {
+        PlaceClouds row = map;
+        row.rains.assign(n * n, 0.f);
+        for (int i = 1; i < n; ++i) row.rains[i] = 1.f;  // (24, 0) .. (168, 0)
+        std::vector<RainShaft> s;
+        RainShaftsOf(row, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 6);  // (168: 手前に 6 マス - 消える)
+        if (s.size() == 6) {
+            CHECK(s.back().x == 24.f && s.back().fade == 1.f && s[2].x == 96.f && s[2].fade == 1.f);  // (手前に 3 マスまで: そのまま)
+            CHECK(s[1].x == 120.f && s[1].fade < 0.9f && s[1].fade > 0.5f && s[0].x == 144.f && s[0].fade < 0.3f && s[0].fade < s[1].fade);
+        }
+        for (int i = 1; i < 5; ++i) row.rains[i] = 0.1f;  // (手前が小雨: 奥の大雨は見える)
+        RainShaftsOf(row, n, cell, {0, 2, 0}, s);
+        CHECK(s.size() == 7 && !s.empty() && s.front().x == 168.f && s.front().fade == 1.f);
+    }
     PlaceClouds distant = map;
     distant.firstX = kShaftReach + 100;
     RainShaftsOf(distant, n, cell, {0, 2, 0}, again);
@@ -203,10 +249,38 @@ RM_TEST(Weather_RainShafts) {
     ShaftQuads(std::span<const RainShaft>(&one, 1), {0, 2, 0}, -10, 170, {0, 0}, quads);
     CHECK(quads.size() == 6);
     CHECK(Near(quads[0].position, {100, -10, 10}) && Near(quads[1].position, {100, -10, -10}) && Near(quads[2].position, {100, 170, -10}));
-    CHECK(quads[2].v == 1.f && quads[0].v == 0.f && Near(quads[0].away, 100) && quads[0].rain == 0.5f);
+    CHECK(quads[2].v == 1.f && quads[0].v == 0.f && Near(quads[0].away, 100) && Near(quads[0].alpha, ShaftLookOf(0.5f, 0).alpha));
+    CHECK(quads[0].snow == 0.f && Near(quads[0].tone, ShaftLookOf(0.5f, 0).tone));
     ShaftQuads(std::span<const RainShaft>(&one, 1), {0, 2, 0}, -10, 170, {9, 0}, quads);
     CHECK(Near(quads[2].position.x, 100 - 180) && Near(quads[1].position.x, 100));  // (風 9 m/s、高さ 180 m: 180 m 風上へ)
+    // 雪の幕: ゆっくり落ちるので風下へ大きく流れる。薄く、明るい。上限で切った所の近くは薄れる (fade)。
+    RainShaft flake = one;
+    flake.snow = 1;
+    flake.fade = 0.5f;
+    ShaftQuads(std::span<const RainShaft>(&flake, 1), {0, 2, 0}, -10, 170, {4, 0}, quads);
+    CHECK(Near(quads[2].position.x, 100 - 4 * 180 / kSnowShaftFall) && quads[0].snow == 1.f);
+    CHECK(Near(quads[0].alpha, ShaftLookOf(0.5f, 1).alpha * 0.5f) && Near(quads[0].tone, ShaftLookOf(0.5f, 1).tone));
     CHECK(Compiles(kRainShaftHlsl, "ShaftVS", "vs_4_0") && Compiles(kRainShaftHlsl, "ShaftPS", "ps_4_0"));
+    // 見た目: 小雨は大雨よりずっと薄い (降る量の 2 乗)。強い雨ほど暗い。雪は同じ量で雨より薄く、明るい。みぞれは間。
+    const ShaftLook light = ShaftLookOf(0.1f, 0), heavy = ShaftLookOf(1, 0), snowy = ShaftLookOf(1, 1), sleet = ShaftLookOf(1, 0.5f);
+    CHECK(light.alpha < heavy.alpha * 0.05f && light.alpha > 0 && Near(heavy.alpha, kRainShaftAlpha));
+    CHECK(heavy.tone < light.tone && heavy.tone < 1.f && snowy.tone > 1.f);
+    CHECK(snowy.alpha < heavy.alpha && sleet.alpha < heavy.alpha && sleet.alpha > snowy.alpha && sleet.tone > heavy.tone && sleet.tone < snowy.tone);
+    CHECK(ShaftLookOf(0, 1).alpha == 0.f && ShaftLookOf(NAN, NAN).alpha == 0.f && ShaftLookOf(5, 0).alpha == heavy.alpha && ShaftLookOf(1, NAN).tone == heavy.tone);
+    // 隣のマスの板 (幅 2 マス、横の濃さ 1 - smoothstep(0, 1, |u|): シェーダーと同じ) を足すと、どこでも同じ濃さ
+    // (等間隔の縦の帯にならない)。
+    float least = 10, most = 0;
+    for (int k = 0; k <= 20; ++k) {
+        const float p = static_cast<float>(k) / 20.f;  // (マスの真ん中 0 .. 隣の真ん中 1)
+        float sum = 0;
+        for (int m = -2; m <= 2; ++m) {
+            const float u = (p - static_cast<float>(m)) / (kShaftWidthCells * 0.5f);
+            const float t = std::min(std::fabs(u), 1.f);
+            sum += 1 - t * t * (3 - 2 * t);
+        }
+        least = std::min(least, sum), most = std::max(most, sum);
+    }
+    CHECK(most - least < 0.01f && Near(least, 1.f, 0.01f));
 }
 
 RM_TEST(Weather_LightningBolt) {
@@ -650,7 +724,7 @@ RM_TEST(Weather_WetMapMostSnowNear) {
 // エディターの「はじめから積もっている雪」の見本は、粗く広い地図 (1 マス kPreviewWetMapCell m: 512 m 四方。ROADMAP 5: 128 m
 // 四方では、遠くの丘が地図の縁の値で塗られた)。マスを探す・描くための地図・最初のマスは、地図の 1 マスで数える。
 RM_TEST(Weather_PreviewWetMapCell) {
-    CHECK(kPreviewWetMapCell * static_cast<float>(kWetMapCells) >= 512.f);
+    static_assert(kPreviewWetMapCell * static_cast<float>(kWetMapCells) >= 512.f);
     int fx = 0, fz = 0;
     WetMapFirst({100.f, 0.f, -100.f}, fx, fz, kPreviewWetMapCell);
     CHECK(fx == 12 - kWetMapCells / 2 && fz == -13 - kWetMapCells / 2);
@@ -899,6 +973,125 @@ RM_TEST(Weather_NearestDistance) {
     CHECK(out.empty());
 }
 
+// 広げる (SpreadMax) と一番近い距離 (NearestDistance) は、値のあるマスから配る (2026-12-09: 速くするため)。まわりを
+// 全部集める素直な計算と同じ答え (まばらな地図・混んだ地図・数でない値)。
+RM_TEST(Weather_SpreadAndDistanceMatchTheStraightWay) {
+    constexpr int n = 23;
+    auto at = [](int x, int z) { return static_cast<size_t>(z) * n + static_cast<size_t>(x); };
+    auto smooth = [](float a, float b, float x) {
+        const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+        return t * t * (3 - 2 * t);
+    };
+    // 素直な計算 (前の作り方): どのマスも、まわり r マスを全部見る。
+    auto spreadStraight = [&](const std::vector<float>& in, float reach) {
+        const int r = static_cast<int>(std::ceil(reach));
+        std::vector<float> first(in), across(in.size(), 0.f), out(in.size(), 0.f);
+        for (float& v : first) v = std::isfinite(v) ? std::max(v, 0.f) : 0.f;
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                for (int d = -r; d <= r; ++d)
+                    if (x + d >= 0 && x + d < n) across[at(x, z)] = std::max(across[at(x, z)], first[at(x + d, z)] * (1 - smooth(0, reach, static_cast<float>(std::abs(d)))));
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                for (int d = -r; d <= r; ++d)
+                    if (z + d >= 0 && z + d < n) out[at(x, z)] = std::max(out[at(x, z)], across[at(x, z + d)] * (1 - smooth(0, reach, static_cast<float>(std::abs(d)))));
+        return out;
+    };
+    auto distanceStraight = [&](const std::vector<float>& in, float reach) {
+        std::vector<float> out(in.size(), std::numeric_limits<float>::infinity());
+        for (int z = 0; z < n; ++z)
+            for (int x = 0; x < n; ++x)
+                for (int j = 0; j < n; ++j)
+                    for (int i = 0; i < n; ++i) {
+                        const float v = in[at(i, j)];
+                        if (!(std::isfinite(v) && v > 0)) continue;
+                        const float d = std::sqrt(static_cast<float>((i - x) * (i - x) + (j - z) * (j - z)));
+                        if (d <= reach) out[at(x, z)] = std::min(out[at(x, z)], d);
+                    }
+        return out;
+    };
+    uint32_t seed = 12345;
+    auto next = [&seed] {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
+    };
+    for (const float fill : {0.02f, 0.3f, 1.f}) {
+        std::vector<float> in(size_t{n} * n, 0.f);
+        for (float& v : in) v = next() < fill ? next() : 0.f;
+        in[at(3, 4)] = std::numeric_limits<float>::quiet_NaN();
+        in[at(5, 6)] = -0.5f;
+        for (const float reach : {2.5f, 6.f}) {
+            std::vector<float> spread, distance;
+            SpreadMax(in, n, reach, spread);
+            NearestDistance(in, n, reach, distance);
+            const std::vector<float> spreadWant = spreadStraight(in, reach), distanceWant = distanceStraight(in, reach);
+            bool same = spread.size() == spreadWant.size() && distance.size() == distanceWant.size();
+            for (size_t k = 0; same && k < spread.size(); ++k) {
+                same = Near(spread[k], spreadWant[k]) &&
+                       (std::isinf(distanceWant[k]) ? std::isinf(distance[k]) : Near(distance[k], distanceWant[k]));
+            }
+            CHECK(same);
+        }
+    }
+}
+
+// 空の雨雲の広がり (CloudSpreadOf): 作り置きを渡しても、渡さずにその場で作っても、同じ空。数の合わない作り置きは使わない。
+// 雲の流れた分 (driftX) は地図が持つ (広げる幅のノイズは気候の地図の場所: 同じ中身の地図は同じ広がり)。
+RM_TEST(Weather_CloudSpreadKept) {
+    constexpr size_t count = static_cast<size_t>(kCloudMapCells) * kCloudMapCells;
+    PlaceClouds m;
+    m.shares.assign(count, 0.f);
+    m.amounts.assign(count, 0.f);
+    m.rains.assign(count, 0.f);
+    m.rains[40 * kCloudMapCells + 50] = 0.6f;
+    m.rains[90 * kCloudMapCells + 20] = 0.2f;
+    m.firstX = -1000, m.firstZ = 300;
+    Weather w;
+    CloudSpread spread;
+    CloudSpreadOf(m, spread);
+    CHECK(spread.any && spread.spread.size() == count && spread.halo.size() == count && spread.thick.size() == count);
+    const game_x_3d::SkyWeather made = SkyWeatherOf(w, 0, &m), kept = SkyWeatherOf(w, 0, &m, nullptr, &spread);
+    CHECK(made.cloudRains == kept.cloudRains && made.cloudCovers == kept.cloudCovers && made.cloudNears == kept.cloudNears &&
+          made.cloudRainThicks == kept.cloudRainThicks);
+    CloudSpread wrong = spread;
+    wrong.thick.pop_back();
+    CHECK(SkyWeatherOf(w, 0, &m, nullptr, &wrong).cloudRainThicks == made.cloudRainThicks);
+    // 流れた地図: 中身は同じ・場所は流れた分だけずれる -> 広がりも同じ。
+    PlaceClouds moved = m;
+    moved.firstX += 37.5f, moved.driftX = 37.5f;
+    CloudSpread again;
+    CloudSpreadOf(moved, again);
+    CHECK(again.thick == spread.thick && again.spread == spread.spread);
+    // 雨雲の無い地図: 広げる物は無い。
+    PlaceClouds none = m;
+    none.rains.assign(count, 0.f);
+    CloudSpreadOf(none, again);
+    CHECK(!again.any && again.thick.empty());
+}
+
+// 遠くの雨の幕の模様の種: 気候の地図の上のマス (場所 - driftX) で決まる。雲が流れて地図の場所がずれても、マスの真ん中が
+// 番号ちょうどでも番号 + 0.5 でも (答える者による) 同じ種。
+RM_TEST(Weather_RainShaftSeedsFollowTheClouds) {
+    constexpr int n = 8;
+    constexpr float cell = 24.f;
+    PlaceClouds map;
+    map.firstX = 12, map.firstZ = 12;  // (マスの真ん中が番号 + 0.5)
+    map.rains.assign(n * n, 0.f);
+    map.rains[2 * n + 5] = 0.6f;
+    std::vector<RainShaft> before, after;
+    RainShaftsOf(map, n, cell, {0, 2, 0}, before);
+    PlaceClouds moved = map;
+    moved.firstX += 17.f, moved.driftX = 17.f;  // (流れた: 同じマスが 17 m 先に)
+    RainShaftsOf(moved, n, cell, {0, 2, 0}, after);
+    CHECK(before.size() == 1 && after.size() == 1);
+    if (before.size() == 1 && after.size() == 1) CHECK(after[0].seed == before[0].seed && Near(after[0].x, before[0].x + 17.f));
+    PlaceClouds next = moved;
+    next.rains.assign(n * n, 0.f);
+    next.rains[2 * n + 6] = 0.6f;  // (となりのマス: 別の種)
+    RainShaftsOf(next, n, cell, {0, 2, 0}, after);
+    CHECK(after.size() == 1 && before.size() == 1 && after[0].seed != before[0].seed);
+}
+
 // はじめから積もっている (既定): Play の最初のフレームで、雪の降る所に積もる高さいっぱいの雪。
 // シーン全体でも、場所ごとでも (雨の所には置かない)。雪が降っていなければ置かない。
 RM_TEST(Weather_SnowFromStart) {
@@ -963,8 +1156,15 @@ RM_TEST(Weather_ShadersCompile) {
     error.clear();
     const std::string plain = space3d::RendererShaderText();
     for (const char* entry : {"MeshPS", "FloorPS", "CopyDepthPS", "LinePS"}) CHECK(Compiles(plain, entry, "ps_4_0", &error));
-    for (const char* entry : {"MeshVS", "ShadowVS", "SkinnedMeshVS", "SkinnedShadowVS", "ClearVS", "LineVS"}) CHECK(Compiles(plain, entry, "vs_4_0", &error));
-    CHECK(Compiles(space3d::RendererShaderText(kWetSurfaceHlsl), "MeshPS", "ps_4_0", &error));
+    for (const char* entry : {"MeshVS", "ShadowVS", "SkinnedMeshVS", "SkinnedShadowVS", "DeformedMeshVS", "DeformedShadowVS", "BundleVS", "PatchVS",
+                              "ClearVS", "LineVS"}) {
+        CHECK(Compiles(plain, entry, "vs_4_0", &error));
+    }
+    // 濡れと積雪の面 (Surface: ワールドの位置と、物に付いた模様の場所 ppos・pn) は、モデル・地形 (区画のメッシュ・CDLOD) の
+    // どれにも入る。
+    const std::string wet = space3d::RendererShaderText(kWetSurfaceHlsl);
+    for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(wet, entry, "ps_4_0", &error));
+    for (const char* entry : {"MeshVS", "SkinnedMeshVS", "DeformedMeshVS", "BundleVS", "PatchVS"}) CHECK(Compiles(wet, entry, "vs_4_0", &error));
     const std::string layer = space3d::RendererShaderText(kWetSurfaceHlsl) + kSnowLayerHlsl;
     CHECK(Compiles(layer, "SnowLayerVS", "vs_4_0", &error));
     CHECK(Compiles(layer, "SnowLayerPS", "ps_4_0", &error));

@@ -58,7 +58,7 @@ On the Tiles tab's Tileset ▸ Tiles page, pick a tile with Select to set its co
 | Field | What it does |
 |---|---|
 | Friction, Bounciness | Low friction for ice, high bounciness for rubber |
-| One-way (from above) | A pass-through floor |
+| One-way (from above) | A pass-through floor (flipping or rotating the tile turns the solid side too; upside down: solid from below only. Drop down with `rm::Physics::DropThrough` in a script) |
 | Gimmick: Breakable | Disappears when hit fast from the chosen side |
 | Gimmick: Item box | Puts the content Prefab above and turns into the tile-after-hit |
 | Gimmick: Spring | Launches what lands on it |

@@ -113,6 +113,7 @@ const char* TransitionName(TransitionKind kind);
 
 enum class TransitionPhase {
     Idle,     // 何もしていない
+    Wait,     // (のぞく系) 次のシーンを裏で読み終わるのを待つ: まだ何も描かず、前の画面も写さない (docs/SCENE_LOADING.md 2 章)
     Capture,  // (のぞく系) この後に描くとき前の画面を写す。次の Step で切り替える
     Run,      // 進んでいる
 };
@@ -137,6 +138,10 @@ void BeginTransition(TransitionRun& run, const SceneTransition& how, uint32_t se
 // 実時間で 1 フレーム進める。true: 今シーンを切り替える (ホストは読んでから TransitionSwitched を呼ぶ。読めなくても呼ぶ)。
 bool StepTransition(TransitionRun& run, float realDt);
 void TransitionSwitched(TransitionRun& run);
+// (のぞく系) 次のシーンを読み終わるまで始めない (Wait)。読み終わったら StartAfterWait: 前の画面を写すところから。
+// 幕の系は待たない (真ん中で止まって待つ: StepTransition が読み終わるまで毎フレーム true を返す)。
+void WaitBeforeStart(TransitionRun& run);
+void StartAfterWait(TransitionRun& run);
 // ■: 全部捨てる (serial は続ける: 写した画面は使われない)。
 void ResetTransition(TransitionRun& run);
 // 進み具合 (0..1)。

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "game_dialog",
+  "displayName": "会話",
+  "version": "0.0.1",
+  "requires": [
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "game_ui" }
+  ]
+}

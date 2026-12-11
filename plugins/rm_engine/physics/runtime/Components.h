@@ -32,6 +32,9 @@ enum class Motion {
 RM_STRUCT(Label="物理")
 struct PhysicsSettings {
     RM_PROPERTY(Edit, Label="重力", Tooltip="m/s²。世界の向きで (Y が上)。2D のゲームは X と Y を使います") Vec3 gravity{0, -9.81f, 0};
+    // 2026-12-10 (docs/NEXT_DESIGN.md 12 章の段 3)。前のプロジェクトは欄が無いので 1 (今までと同じ動き)。
+    RM_PROPERTY(Edit, Label="当たりの細かさの上限", Tooltip="速く動く・回る物が多いフレームだけ、当たりを何回に分けて調べるかを上げる上限。1: 上げない (軽い)。上げると、そのフレームは重くなる", Min=1, Max=4)
+    int maxCollisionSteps = 1;
 };
 
 RM_STRUCT(Label="剛体")
@@ -45,6 +48,9 @@ struct Rigidbody {
     RM_PROPERTY(Edit, Label="回転の固定 X", Icon="RotationLock") bool lockRotationX = false;
     RM_PROPERTY(Edit, Label="回転の固定 Y", Icon="RotationLock") bool lockRotationY = false;
     RM_PROPERTY(Edit, Label="回転の固定 Z", Icon="RotationLock", Tooltip="2D の物は Z だけが回るので、これで回らなくなります") bool lockRotationZ = false;
+    // 2026-12-10 (docs/NEXT_DESIGN.md 12 章)。既定は今までの Jolt の上限と同じ。
+    RM_PROPERTY(Edit, Label="回る速さの上限 (度/秒)", Tooltip="これより速くは回りません。剣やプロペラが速く回りすぎて薄い壁を抜けるときに下げます", Min=1, Max=100000)
+    float maxAngularSpeed = 2700.f;
 };
 
 RM_ENUM(Label="形")
@@ -67,6 +73,14 @@ struct Collider {
     RM_PROPERTY(Edit, Label="高さ", Tooltip="カプセル: 端から端まで (Y の向き。半径の 2 倍より短いと球)。円柱: 上の面から下の面まで。円錐: 底から先まで", Min=0.001, Max=100000) float height = 2.f;
     RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの中心から形の中心まで (エンティティの向きで)") Vec3 offset{0, 0, 0};
     RM_PROPERTY(Edit, Label="トリガー", Tooltip="ぶつからずに通り抜け、出入りをスクリプトに知らせます (OnTriggerEnter / OnTriggerExit)") bool trigger = false;
+    // 2026-12-10 (docs/NEXT_DESIGN.md 12 章)。前のプロジェクトは欄が無いのでオン。
+    RM_PROPERTY(Edit, Label="両面で当たる", Tooltip="メッシュの三角形の裏からも当たります (片面のモデルの板・壁を裏から抜けない)。動かない物のメッシュだけに効きます。切ると三角形が半分になり少し軽くなります", ShowIf="shape=Mesh")
+    bool doubleSided = true;
+    // 2026-12-08 (docs/ONE_WAY.md)。
+    RM_PROPERTY(Edit, Label="片側からだけ当たる", Tooltip="片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません") bool oneWay = false;
+    RM_PROPERTY(Edit, Label="受け止める側", Tooltip="受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1, 0): 上から乗れる床", ShowIf="oneWay") Vec3 oneWayUp{0, 1, 0};
+    // 2026-12-08 (docs/AUDIO_MIXER.md 8 章。物理は使わない: 音の「壁でこもる」が光線で読む)。
+    RM_PROPERTY(Edit, Label="音を通す強さ", Tooltip="音源の「壁でこもる」で、この物の向こうの音がどれだけ届くか。0: 厚い壁 (通さない)、0.5: 薄い板・ふすま、1: 音には無いのと同じ (柵・網)", Min=0, Max=1, Step=0.01) float soundPass = 0;
 };
 
 RM_ENUM(Label="形 (2D)")
@@ -84,6 +98,10 @@ struct Collider2D {
     RM_PROPERTY(Edit, Label="高さ", Tooltip="カプセルの端から端まで (Y の向き)", Min=0.001, Max=100000) float height = 2.f;
     RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの中心から形の中心まで (エンティティの向きで)") Vec2 offset{0, 0};
     RM_PROPERTY(Edit, Label="トリガー", Tooltip="ぶつからずに通り抜け、出入りをスクリプトに知らせます (OnTriggerEnter / OnTriggerExit)") bool trigger = false;
+    // 2026-12-08 (docs/ONE_WAY.md)。
+    RM_PROPERTY(Edit, Label="片側からだけ当たる", Tooltip="片側から来た物だけを受け止め、ほかの向きからは通り抜けます (すり抜け床・一方通行の壁)。トリガーには効きません") bool oneWay = false;
+    RM_PROPERTY(Edit, Label="受け止める側", Tooltip="受け止める側の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。上 (0, 1): 上から乗れる床", ShowIf="oneWay") Vec2 oneWayUp{0, 1};
+    RM_PROPERTY(Edit, Label="音を通す強さ", Tooltip="音源の「壁でこもる」で、この物の向こうの音がどれだけ届くか。0: 厚い壁 (通さない)、0.5: 薄い板・ふすま、1: 音には無いのと同じ (柵・網)", Min=0, Max=1, Step=0.01) float soundPass = 0;
 };
 
 RM_STRUCT(Label="キャラクター")

@@ -1,0 +1,875 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 18,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3.5,
+              4.5,
+              -15
+            ],
+            "rotation": [
+              12,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3.5,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              30,
+              0.2,
+              14
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "扉の柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -6,
+              1.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.2,
+              3,
+              0.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "扉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -5.25,
+              1.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              2.8,
+              0.1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 5
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Hinge",
+            "other": 4,
+            "anchor": [
+              -0.5,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              1,
+              0
+            ],
+            "limit": true,
+            "limitMin": 0,
+            "limitMax": 90,
+            "motor": "Speed",
+            "motorSpeed": 30,
+            "motorStrength": 200
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "振り子の支点",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2,
+              5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.2,
+              0.2,
+              0.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "振り子",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.5,
+              4,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Sphere"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 2
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Ball",
+            "anchor": [
+              -3.0,
+              2.0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "ばねの天井",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              2,
+              5.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              0.2,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "ばねの箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              2,
+              3,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.6,
+              0.6,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Spring",
+            "other": 8,
+            "anchor": [
+              0,
+              0.5,
+              0
+            ],
+            "otherAnchor": [
+              0,
+              -0.5,
+              0
+            ],
+            "length": 1.2,
+            "stiffness": 1.5,
+            "damping": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "name": "動く台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              5,
+              0.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              0.3,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 2
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Slider",
+            "axis": [
+              0,
+              1,
+              0
+            ],
+            "limit": true,
+            "limitMin": 0,
+            "limitMax": 2.5,
+            "motor": "Speed",
+            "motorSpeed": 1,
+            "motorStrength": 500
+          }
+        },
+        {
+          "type": "SliderBackAndForth",
+          "data": {
+            "speed": 1,
+            "bottom": 0.1,
+            "top": 2.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "name": "橋の左の台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              7.5,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "name": "橋の右の台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              12.5,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 0,
+      "name": "橋の板 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              8.5,
+              1.9,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              -11.3099
+            ],
+            "scale": [
+              1.0198,
+              0.1,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Hinge",
+            "other": 11,
+            "anchor": [
+              -0.5,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 0,
+      "name": "橋の板 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              9.5,
+              1.75,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              -5.7106
+            ],
+            "scale": [
+              1.005,
+              0.1,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Hinge",
+            "other": 13,
+            "anchor": [
+              -0.5,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 0,
+      "name": "橋の板 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              10.5,
+              1.75,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              5.7106
+            ],
+            "scale": [
+              1.005,
+              0.1,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Hinge",
+            "other": 14,
+            "anchor": [
+              -0.5,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "breakForce": 300
+          }
+        },
+        {
+          "type": "JointBreakLog",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 0,
+      "name": "橋の板 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              11.5,
+              1.9,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              11.3099
+            ],
+            "scale": [
+              1.0198,
+              0.1,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Hinge",
+            "other": 15,
+            "anchor": [
+              -0.5,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Joint",
+          "data": {
+            "kind": "Hinge",
+            "other": 12,
+            "anchor": [
+              0.5,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 0,
+      "name": "重い玉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              10,
+              2.14,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.8,
+              0.8,
+              0.8
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Sphere"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 30
+          }
+        }
+      ]
+    }
+  ]
+}

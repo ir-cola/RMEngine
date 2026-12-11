@@ -108,6 +108,12 @@ bool SetPlayerPad(PlayerPads& padOf, int player, int pad);
 // padKind)。全員分の pad (一番強く押しているもの) は変わらない。
 void ArrangePlayers(InputFrame& f, const PlayerPads& padOf);
 
+// --- キーボードをほかの物が使っている間 (ScriptWorld::keyboardTaken: デバッグコンソール) ----------------------
+// マウスのボタン (左・右・中・戻る・進む) 以外のキーを全部離したことにする。パッドとホイールはそのまま。
+void ReleaseKeyboard(InputFrame& f);
+// マウスのボタン以外のキーがどれか押されているか。
+bool AnyKeyboardKeyDown(const InputFrame& f);
+
 // --- プレイヤーの割り当て (rm::Input::SetBinding ... SaveBindings): プレイヤーの PC の input.json ---
 //   { "kind": "rm_engine.input_bindings", "format": 1, "actions": [ { "name": "Jump", "bindings": [...] } ] }
 // ゲームにあるアクションだけを (名前で) 取り込む。ファイルにないアクションは、ゲームのものを保つ。

@@ -4,12 +4,14 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 
 #include "base/Utf.h"
 #include "platform/Shell.h"
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <unordered_set>
 #include <utility>
 
@@ -685,9 +687,10 @@ bool PlayPath(game_production::Scene& scene, int entity, int how) {
     return true;
 }
 
-UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size) {
+UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, const game_production::SplitScreen* split) {
     UiScreen s;
     s.size = size;
+    if (split && game_production::PlayerCount(split->layout) > 1) s.players = game_production::PlayerAreas(split, size);
     // セーフエリアはゲーム設定の 画面 の DIP で決める: 描く画面に合わせて拡大縮小する。
     const float kx = settings.display.width > 0 ? size.x / static_cast<float>(settings.display.width) : 1.f;
     const float ky = settings.display.height > 0 ? size.y / static_cast<float>(settings.display.height) : 1.f;
@@ -696,10 +699,49 @@ UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size) {
     return s;
 }
 
+UiService::~UiService() {
+    if (PlayingLanguage() == &language_) SetPlayingLanguage(nullptr);
+}
+
+GameLanguage& UiService::Language(const game_production::ScriptWorld* world) {
+    if (!language_.Started() && host_.settings) {
+        const std::string saved = world ? ReadSavedLanguage(world->saveFolder) : std::string();
+        language_.Start(host_.settings->language, host_.asset, saved, OsLanguage(), host_.log);
+        SetPlayingLanguage(&language_);  // (画面の UI の描画が読む)
+        if (host_.log && !language_.Current().empty()) {
+            host_.log(0, std::format("ゲームの言語: {} (文字の表 {} 行)", language_.Current(), language_.Book().Size()));
+        }
+    }
+    return language_;
+}
+
+bool UiService::SetLanguage(std::string_view language, const game_production::ScriptWorld* world) {
+    GameLanguage& l = Language(world);
+    if (!l.Set(language)) return false;
+    std::string why;
+    if (world && !WriteSavedLanguage(world->saveFolder, l.Current(), &why) && host_.log) host_.log(1, "言語を保存できません (language.json): " + why);
+    return true;
+}
+
 void UiService::Frame(const game_production::PlayFrame& f) {
+    clicked_.clear();
     if (!host_.settings) return;
+    Language(f.world);
     StepMotion(f.scene, f.dt, motion_);  // (最初に: 去っていくものはまだ配置される - クリックはされない)
-    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen));
+    // 3D の世界の板 (UiPlace.h): 画面ではない場所に並べ、マウスがその上ならマウスの点をその場所の点に直す。
+    const UiElsewhere elsewhere = ElsewhereOf(host_.registry);
+    const UiTree tree = BuildUi(f.scene, ScreenOf(*host_.settings, f.screen, f.scene.Setting<game_production::SplitScreen>()), {}, &elsewhere);
+    std::optional<Vec2> pointer = f.pointer;
+    if (pointer && elsewhere.owns && std::any_of(tree.nodes.begin(), tree.nodes.end(), [](const UiNode& n) { return n.area != 0; })) {
+        // (押したまま動かしている物の板は、板の外でもその板の点: スライダーをつかんで動かす)
+        int held = 0;
+        for (const int id : {state_.pointer.pressed, state_.scrolling}) {
+            const UiNode* n = id ? tree.Find(id) : nullptr;
+            if (n && n->area != 0 && !held) held = n->canvas;
+        }
+        const std::vector<UiPlaceHit> hits = PlaceHits(host_.registry, UiPlaceFrame{f.scene, f.camera, f.screen, *pointer});
+        pointer = PointerInTree(tree, *pointer, hits, held);
+    }
     // (マウスはポインター - アクションの割り当てではない)
     const bool down = f.input && game_production::ControlValue(*f.input, InputControl::MouseLeft) >= 0.5f;
     const bool before = f.inputBefore && game_production::ControlValue(*f.inputBefore, InputControl::MouseLeft) >= 0.5f;
@@ -715,12 +757,18 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     clip.set = [](const std::wstring& s) { platform::SetClipboardText(GetActiveWindow(), s); };
     // シーンの切り替えの演出の間は、ボタンを押せない (マウスもキーもパッドも届かない。見た目は動き続ける)。
     const bool blocked = f.world && game_production::SceneBusy(*f.world);
+    const bool keyboardTaken = f.world && f.world->keyboardTaken;
     const UiStep step = blocked ? StepUi(f.scene, tree, std::nullopt, false, false, false, {}, nullptr, nullptr, f.dt, state_, nullptr, &clip)
-                                : StepUi(f.scene, tree, f.pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_, f.typed, &clip);
-    if (f.textInput) {
+                                : StepUi(f.scene, tree, pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_,
+                                         keyboardTaken ? nullptr : f.typed, &clip);
+    // デバッグコンソールが打っている間: 打った文字は受けず、IME の欄もコンソールの物のまま。
+    if (f.textInput && !keyboardTaken) {
         f.textInput->want = step.typing != 0;
-        f.textInput->x = step.typingBox.x, f.textInput->y = step.typingBox.y;
-        f.textInput->w = step.typingBox.w, f.textInput->h = step.typingBox.h;
+        // (3D の世界の板の入力欄: 箱は画面の点ではない - IME の候補の窓は画面の左上に)
+        const UiNode* typing = step.typing ? tree.Find(step.typing) : nullptr;
+        const UiBox box = typing && typing->area != 0 ? UiBox{} : step.typingBox;
+        f.textInput->x = box.x, f.textInput->y = box.y;
+        f.textInput->w = box.w, f.textInput->h = box.h;
     }
     // 値が変わった入力の部品: そのエンティティのスクリプトの OnEvent へ (このフレームの終わりに届く)。
     for (const UiChange& c : step.changes) {
@@ -780,6 +828,7 @@ void UiService::Frame(const game_production::PlayFrame& f) {
         const UiNode* n = tree.Find(id);
         if (b && !b->actions.empty()) RunActions(f.scene, id, n ? n->canvas : 0, *b, state_, actionHost);
     }
+    clicked_ = step.clicked;
     for (const int id : step.clicked) {
         if (f.hooks) f.hooks->push_back({id, RM_HOOK_CLICK, 0});
         const game_production::SceneEntity* e = f.scene.Find(id);

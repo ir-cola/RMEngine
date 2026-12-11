@@ -61,6 +61,18 @@ typedef struct RmDebug2DApi {
     void (*circle)(void* ctx, const float center[2], float radius, const float color[4], float seconds);
 } RmDebug2DApi;
 
+/* カメラ (2D) (RM2D.h の rm::Camera2D)。持たないエンティティでは has: 0、ほかは 0 を返すか何もしない。 */
+#define RM_PART_CAMERA2D "rm_engine.game_x_2d.camera"
+#define RM_PART_CAMERA2D_VERSION 1u
+
+typedef struct RmCamera2DApi {
+    int (*has)(void* ctx, uint64_t entity);
+    float (*size)(void* ctx, uint64_t entity);                 /* 見える大きさ (画面の縦に映る長さの半分) */
+    void (*setSize)(void* ctx, uint64_t entity, float size);
+    /* 今のゲーム画面の形で見える範囲の半分 (out[0] = 横、out[1] = 縦。カメラの向きで。回転は含めない)。 */
+    int (*halfExtent)(void* ctx, uint64_t entity, float out[2]);
+} RmCamera2DApi;
+
 #ifdef __cplusplus
 }
 #endif

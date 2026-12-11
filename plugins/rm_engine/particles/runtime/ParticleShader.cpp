@@ -49,6 +49,13 @@ cbuffer EmitterCB : register(b0) {
     uint SheetCols;  // 絵のフレーム: 列と行
     uint SheetRows;
     uint SheetMode;  // 0: 生きている間にフレームを順に、1: 粒ごとに 1 フレーム
+    uint EventMask;  // 書く知らせ: 1 生まれた、2 消えた、4 当たった
+    uint EventMax;
+    uint PerEvent;   // 子: 知らせ 1 つから出す数
+    uint EventKind;  // 子: 読む知らせ
+    float InheritVelocity;
+    uint InheritColor;
+    float2 EmitterPad2_;
 };
 
 cbuffer ViewCB : register(b2) {
@@ -85,6 +92,41 @@ cbuffer CollideCB : register(b3) {
     uint DepthMode;    // 0 無し、1 SceneDepth、2 SceneDepthMS
     float CollidePad_;
 };
+
+// 粒の知らせ (サブエミッター): 種類ごとのバッファーと、その数 (4 バイトずつ)。EventMask のビットが
+// 立っていない種類は書かない (結びつけてもいない)。
+struct ParticleEvent {
+    float3 position;
+    float size;
+    float3 velocity;
+    float eventPad_;
+    float4 color;
+};
+RWStructuredBuffer<ParticleEvent> EventsBorn : register(u3);
+RWStructuredBuffer<ParticleEvent> EventsDied : register(u4);
+RWStructuredBuffer<ParticleEvent> EventsHit : register(u5);
+RWByteAddressBuffer EventCounts : register(u6);
+
+void SendEvent(uint kind, Particle p) {
+    if ((EventMask & (1u << kind)) == 0) return;
+    uint at;
+    EventCounts.InterlockedAdd(kind * 4, 1, at);
+    if (at >= EventMax) return;
+    ParticleEvent e;
+    e.position = p.position;
+    e.size = p.size;
+    e.velocity = p.velocity;
+    e.eventPad_ = 0;
+    e.color = p.color;
+    if (kind == 0) EventsBorn[at] = e;
+    else if (kind == 1) EventsDied[at] = e;
+    else EventsHit[at] = e;
+}
+
+// 粒が物に当たった (自分で当たりを決めるモジュールは、これで知らせる: サブエミッターの「当たったとき」)。
+void ParticleHit(Particle p) { SendEvent(2, p); }
+// これより遅く面に近づいた粒は「当たった」と知らせない (床の上で止まっている粒が毎フレーム知らせない)。
+static const float HitSpeed = 0.5;
 
 uint Hash(uint x) {
     x ^= x >> 16;
@@ -190,6 +232,7 @@ bool CollideShapes(inout Particle p, float dt, float bounce, float friction, boo
         float3 n;
         float dist = ShapeDistance(Colliders[i], p.position + p.velocity * dt, n) - radius;
         if (dist >= 0) continue;
+        if (!hit && (vanish || dot(p.velocity, n) < -HitSpeed)) ParticleHit(p);
         hit = true;
         if (vanish) {
             p.alive = 0;
@@ -229,6 +272,7 @@ bool CollideDepth(inout Particle p, float dt, float bounce, float friction, bool
     float behind = distance(q, DepthEye) - distance(surface, DepthEye);
     if (behind < 0 || behind > thickness) return false;
     if (vanish) {
+        ParticleHit(p);
         p.alive = 0;
         return true;
     }
@@ -238,6 +282,7 @@ bool CollideDepth(inout Particle p, float dt, float bounce, float friction, bool
     float len = length(n);
     n = len > 1e-9 ? n / len : normalize(DepthEye - surface);
     if (dot(n, DepthEye - surface) < 0) n = -n;
+    if (dot(p.velocity, n) < -HitSpeed) ParticleHit(p);
     p.position = surface + n * 0.01;
     Bounce(p, n, bounce, friction);
     return true;
@@ -248,11 +293,11 @@ constexpr char kKernelsHead[] = R"(
 RWStructuredBuffer<Particle> Particles : register(u0);
 RWStructuredBuffer<float4> Trails : register(u1);  // 粒ごとに TrailPoints 個 (リング: trailHead が一番新しい)
 RWByteAddressBuffer AliveCount : register(u2);      // 更新のあとに生きている粒 (数える間だけ結びつける)
+StructuredBuffer<ParticleEvent> InEvents : register(t6);  // 子: 親の知らせ (EventKind の種類)
+ByteAddressBuffer InEventCounts : register(t7);           // 子: 親の知らせの数 (種類ごとに 4 バイト)
+RWByteAddressBuffer EventHead : register(u7);             // 子: 次の粒を置く場所 (GPU の上で進める)
 
-[numthreads(64, 1, 1)]
-void SpawnMain(uint3 id : SV_DispatchThreadID) {
-    if (id.x >= SpawnCount) return;
-    LoadParams();
+Particle NewParticle(uint seed) {
     Particle p = (Particle)0;
     p.position = EmitterPosition;
     p.lifetime = 1;
@@ -261,14 +306,60 @@ void SpawnMain(uint3 id : SV_DispatchThreadID) {
     p.size = 0.1;
     p.startSize = p.size;
     p.alive = 1;
-    p.seed = Hash(SpawnSerial + id.x);
-    Random rnd;
-    rnd.state = p.seed;
+    p.seed = seed;
+    return p;
+}
+
+void SpawnModules(inout Particle p, inout Random rnd) {
 )";
 
-constexpr char kUpdateHead[] = R"(    uint slot = (SpawnStart + id.x) % Capacity;
+constexpr char kUpdateHead[] = R"(}
+
+void Place(uint slot, Particle p) {
     for (uint k = 0; k < TrailPoints; ++k) Trails[slot * TrailPoints + k] = float4(p.position, 0);
     Particles[slot] = p;
+    SendEvent(0, p);
+}
+
+[numthreads(64, 1, 1)]
+void SpawnMain(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= SpawnCount) return;
+    LoadParams();
+    Particle p = NewParticle(Hash(SpawnSerial + id.x));
+    Random rnd;
+    rnd.state = p.seed;
+    SpawnModules(p, rnd);
+    Place((SpawnStart + id.x) % Capacity, p);
+}
+
+// 子がこのフレームに出す数: 親の知らせ x PerEvent (多くても置き場所の数まで)。
+uint EventTotal() {
+    uint count = min(InEventCounts.Load(EventKind * 4), EventMax);
+    return min(count * max(PerEvent, 1u), Capacity);
+}
+
+[numthreads(64, 1, 1)]
+void EventSpawnMain(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= EventTotal()) return;
+    LoadParams();
+    uint head = EventHead.Load(0);
+    ParticleEvent ev = InEvents[id.x / max(PerEvent, 1u)];
+    Particle p = NewParticle(Hash(asuint(Time) ^ Hash(head + id.x + 0x632be5abu)));
+    Random rnd;
+    rnd.state = p.seed;
+    SpawnModules(p, rnd);
+    p.position += ev.position - EmitterPosition;
+    p.velocity += ev.velocity * InheritVelocity;
+    if (InheritColor != 0) {
+        p.color *= ev.color;
+        p.startColor *= ev.color;
+    }
+    Place((head + id.x) % Capacity, p);
+}
+
+[numthreads(1, 1, 1)]
+void EventHeadMain(uint3 id : SV_DispatchThreadID) {
+    EventHead.Store(0, (EventHead.Load(0) + EventTotal()) % max(Capacity, 1u));
 }
 
 [numthreads(64, 1, 1)]
@@ -296,6 +387,7 @@ constexpr char kDrawing[] = R"(    if (p.alive != 0) {
             }
         }
     }
+    if (p.alive == 0) SendEvent(1, p);
     Particles[id.x] = p;
     if (p.alive != 0) AliveCount.InterlockedAdd(0, 1);
 }
@@ -533,6 +625,60 @@ EmitterShader AssembleShader(std::span<const ModuleInput> modules) {
     }
     h += kDrawing;
     return out;
+}
+
+std::string_view LineShaderHlsl() {
+    static constexpr char kLine[] = R"(
+cbuffer LineCB : register(b0) {
+    float4x4 LineViewProj;
+    float4 GlowColor;
+    float4 CoreColor;
+    float CoreWidth;
+    float Brightness;
+    float2 LinePad_;
+};
+
+struct LineVertex {
+    float3 position;
+    float across;  // -1 .. 1
+    float along;   // 0 .. 1
+    float alpha;
+};
+StructuredBuffer<LineVertex> LineVertices : register(t0);
+
+struct LineOut {
+    float4 position : SV_Position;
+    float across : TEXCOORD0;
+    float alpha : TEXCOORD1;
+};
+
+LineOut LineVS(uint vertex : SV_VertexID) {
+    LineVertex v = LineVertices[vertex];
+    LineOut o;
+    o.position = mul(LineViewProj, float4(v.position, 1));
+    o.across = v.across;
+    o.alpha = v.alpha;
+    return o;
+}
+
+// 色は画面の色 (sRGB)。描き先は 3D の HDR の絵 (線形の光) なので直す (粒と同じ)。
+float3 LineLight(float3 c) {
+    c = saturate(c);
+    return c <= 0.04045 ? c / 12.92 : pow(abs((c + 0.055) / 1.055), 2.4);
+}
+
+// 真ん中の明るい芯と、外へ薄くなる光のにじみ。
+float4 LinePS(LineOut i) : SV_Target {
+    float x = abs(i.across);
+    float glow = 1 - x;
+    glow *= glow;
+    float core = CoreWidth > 0 ? 1 - smoothstep(CoreWidth * 0.6, CoreWidth, x) : 0;
+    float3 c = lerp(GlowColor.rgb, CoreColor.rgb, core);
+    float a = max(glow * GlowColor.a, core * CoreColor.a) * i.alpha * Brightness;
+    return float4(LineLight(c), saturate(a));
+}
+)";
+    return kLine;
 }
 
 std::vector<float> PackParams(std::span<const ModuleInput> modules) {

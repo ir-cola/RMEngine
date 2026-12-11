@@ -9,12 +9,14 @@
 #include "platform/Shell.h"
 #include "platform/Win.h"
 #include "rm_engine/audio/editor/Describer.h"
+#include "rm_engine/audio/editor/MixerFileType.h"
 #include "rm_engine/audio/runtime/AudioEngine.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <optional>
 #include <string_view>
 
 namespace rm::audio {
@@ -29,7 +31,7 @@ using editor::TrF;
 struct Previewer {
     Describer describer;
     std::unique_ptr<AudioEngine> engine;
-    double lastUpdate = 0;  // SoundPlaying が最後にエンジンを進めた時刻 (ボイスはそこからの経過時間で終わる)
+    double lastUpdate = 0;  // StepPreviewEngine が最後にエンジンを進めた時刻 (ボイスはそこからの経過時間で終わる)
 
     AudioEngine& Engine() {
         if (!engine) engine = std::make_unique<AudioEngine>();
@@ -48,15 +50,13 @@ Previewer& ThePreviewer() {
 
 std::wstring DescribeSound(const fs::path& file, const std::function<void()>& known) { return ThePreviewer().describer.Line(file, known); }
 
-void PlaySound(const fs::path& file, const json::Value& importJson) {
-    Previewer& p = ThePreviewer();
-    AudioEngine& engine = p.Engine();
-    engine.StopAll();
+// ファイルを、取り込みの設定 `importJson` つきの鳴らす音に (読めない: コンソールに出して nullopt)。
+std::optional<SoundSource> LoadSound(const fs::path& file, const json::Value& importJson, bool* loops) {
     std::string err;
     auto bytes = platform::ReadFileBytes(file, &err);
     if (!bytes) {
         log::Warn("音の試し: 「{}」を読めません: {}", PathToUtf8(file.filename()), err);
-        return;
+        return std::nullopt;
     }
     asset::SoundImport imp;
     reflect::Load(imp, importJson);
@@ -67,10 +67,21 @@ void PlaySound(const fs::path& file, const json::Value& importJson) {
     s.key = std::format("{}|{}|{:x}", PathToUtf8(file), s.bytes->size(), std::hash<std::string_view>{}(*s.bytes));
     s.name = PathToUtf8(file.filename());
     ApplyImport(s, imp);
+    if (loops) *loops = imp.loopEnd > 0 || imp.loopStart > 0;
+    return s;
+}
+
+void PlaySound(const fs::path& file, const json::Value& importJson) {
+    Previewer& p = ThePreviewer();
+    AudioEngine& engine = p.Engine();
+    engine.StopAll();
+    bool loops = false;
+    const std::optional<SoundSource> s = LoadSound(file, importJson, &loops);
+    if (!s) return;
     PlayParams params;
-    params.loop = imp.loopEnd > 0 || imp.loopStart > 0;  // (プレビューがループするのは、ループが設定されているときだけ)
-    engine.Play(s, params);
-    log::Info("音の試し: {}{}", s.name, params.loop ? " (ループ: 「止める」で止まります)" : "");
+    params.loop = loops;  // (プレビューがループするのは、ループが設定されているときだけ)
+    engine.Play(*s, params);
+    log::Info("音の試し: {}{}", s->name, params.loop ? " (ループ: 「止める」で止まります)" : "");
     p.TellMessages();
 }
 
@@ -80,9 +91,19 @@ void StopSound() {
 }
 
 bool SoundPlaying() {
+    StepPreviewEngine();
+    Previewer& p = ThePreviewer();
+    return p.engine && p.engine->Voices() > 0;
+}
+
+}  // namespace
+
+AudioEngine& PreviewEngine() { return ThePreviewer().Engine(); }
+
+void StepPreviewEngine() {
     Previewer& p = ThePreviewer();
     p.TellMessages();
-    if (!p.engine) return false;
+    if (!p.engine) return;
     // (終わったボイスは Update で手放す - ゲームは毎フレーム呼ぶ。ここのプレビューは、パネルが
     // 尋ねるとおり、前回からの経過時間を渡して呼ぶ。音のデバイスが無いと、ボイスは時間が経つことでしか
     // 終わらない - 2026-11-19、Update(0) ではどれも終わらなかった。)
@@ -90,14 +111,14 @@ bool SoundPlaying() {
     const double dt = p.lastUpdate > 0 ? std::clamp(now - p.lastUpdate, 0.0, 0.25) : 0.0;
     p.lastUpdate = now;
     p.engine->Update(static_cast<float>(dt));
-    return p.engine->Voices() > 0;
 }
 
-}  // namespace
+std::optional<SoundSource> PreviewSoundOf(const fs::path& file, bool* loops) { return LoadSound(file, asset::ReadImportJson(file), loops); }
 
 void RegisterEditor(editor::PluginRegistry& registry) {
     static const editor::AssetPreview kSound{asset::Kind::Audio, &DescribeSound, &PlaySound, &StopSound, &SoundPlaying};
     registry.Contribute(editor::kAssetPreviewPoint, kSound);
+    RegisterMixerFileType(registry);  // .rmmixer (作成 ▸ ミキサー)
 }
 
 }  // namespace rm::audio

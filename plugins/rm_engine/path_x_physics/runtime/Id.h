@@ -1,0 +1,11 @@
+#pragma once
+// つなぎ 道 × 物理 (docs/PATH.md 4・7 章): 道で動かす間だけ剛体をキネマティックにし、動く床に乗った物を運ぶ。
+// ID はここに 1 か所だけ書く (と plugin.json に)。
+
+#include "core/PluginId.h"
+
+namespace rm::path_x_physics {
+
+inline constexpr PluginIdLiteral kPluginId{"rm_engine", "path_x_physics"};
+
+}  // namespace rm::path_x_physics

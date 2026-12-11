@@ -181,8 +181,24 @@ float4 WetPlace(float4 place, float2 xz, int block) {
     float4 c = lerp(surfaceMap.Load(int3(i + int2(0, 1), 0)), surfaceMap.Load(int3(i + int2(1, 1), 0)), f.x);
     return lerp(a, c, f.y);
 }
+// 積雪の地図を読む場所: (x, z) をなめらかなノイズで 1 マス半ほどまでずらす。地図はマスの真ん中の間を線形に補間するので、
+// そのまま読むと積もった雪の縁がマス目に沿ったまっすぐな線 (四角) になった (2026-12-09 - 画面で確かめた)。
+// ずらすと縁が曲がりくねる (同じ場所はいつも同じだけずれる: 面の白と雪の層 (CornerAt) が同じ所)。`cell`: 1 マス (m)。
+float2 SnowPlaceWarp(float2 xz, float cell) {
+    float2 q = xz / max(cell * 1.5, 0.5);
+    float2 a = float2(WetNoise(q + 3.1), WetNoise(q + float2(11.7, 5.9))) - 0.5;
+    float2 b = float2(WetNoise(q * 2.7 + 5.3), WetNoise(q * 2.7 + float2(19.9, 2.3))) - 0.5;
+    return xz + (a * 1.8 + b * 0.7) * cell;
+}
 // 向き `k` (0 .. 3) の値。
 float WetPick(float4 v, int k) { return dot(v, float4(k == 0, k == 1, k == 2, k == 3)); }
+
+// 面の模様を貼る平面 (面がだいたい載っている 2 つの軸): 点はその上に平らに載る。`ppos`・`pn`: 物に付いた模様の
+// 場所と向き (Surface の ppos・pn。地形: ワールド)。
+float2 WetPlane(float3 ppos, float3 pn) {
+    float3 a = abs(pn);
+    return a.y >= a.x && a.y >= a.z ? ppos.xz : a.x >= a.z ? ppos.zy : ppos.xy;
+}
 
 // 雨粒が落ちた所の小さな濡れた点 (数センチ、不均一)。`density` が言う数だけ (0: なし .. 1: 全部
 // 濡れ)。細かいノイズのうち、しきい値より下の部分。遠く (点が 1、2 ピクセルより小さい) では
@@ -196,24 +212,57 @@ float WetSpecks(float2 s, float density, float footprint) {
     return max(specks, smoothstep(0.85, 1.0, density));  // (完全に濡れた: 乾いた隙間は残らない)
 }
 
+// 雨と雪が届くかを読む渦巻きの 2 つの向き (面に沿う。平らな上向きの面: ワールドの x と z)。渦巻きをこの面の上に置く: 斜面で、上り側の読み取りが
+// 地面の中に入って「覆われている」にならない (2026-12-09: 前は水平の円盤で、20 度より急な地形の斜面や屋根では
+// 上り側の読み取りが地面の中に入り、平らな所より乾いて雪も少なく見えた)。面に沿わせるのは 60 度までの斜面で、それより
+// 急な所は少しずつ水平に戻し、壁と下向きの面は前のまま水平 (壁の濡れ方は変えない)。
+void WetAxes(float3 n, out float3 tx, out float3 tz) {
+    const float3 m = normalize(lerp(float3(0, 1, 0), n, saturate(n.y * 2)));
+    tx = float3(1, 0, 0) - m * m.x;
+    if (dot(tx, tx) < 1e-4) tx = float3(0, 0, 1) - m * m.z;
+    tx = normalize(tx);
+    tz = cross(tx, m);
+}
+
 // 雨が、`k` (0 .. 1) の向きで、ある点にどれだけ届いたか: 面から少し離れた場所は、その向きでは
 // 何の向こうにもない - まわり 75 cm の渦巻き上の 32 か所で読む (真ん中を重く)。だから屋根の縁に
 // 向かって、点は 1 m ほどかけて薄くなる。本物の地面のように。それぞれの場所は「届いたか
 // 届かないか」を読むので、渦巻きを場所ごとに少しずつ回して動かす (ゆっくり、点の大きさの
 // ゆらぎで): 各読み取りの段が別の場所に落ちて重なる - 点が止まる所に帯も線も出ない
 // (2026-11-20: 5 x 5 の格子だと 5 本の直線の帯ができ、点がそれぞれの帯に沿って切れた)。
-float WetOpen(int k, float3 p, float2 s) {
+// `s`: 面に付いた模様の場所 (渦巻きの回し方)、`n`: 面の法線 (ワールド。渦巻きはその面の上: WetAxes)。
+// 先に 4 つおきの 8 か所 (内から外まで散らばる) を読み、全部同じ (空の下で全部届く・屋根の下で全部届かない: 面の
+// ほとんど) ならそれで終わる。遠い所 (1 ピクセルが kWetFar m より大きい: 渦巻きが数十ピクセルより小さい) も 8 か所の
+// 平均で (読む所はピクセルごとに回るので、点にならされる)。近くの縁だけ残りの 24 か所を読む (2026-12-09: 雨・雪の面が
+// 1 ピクセル 32 回読んで、不透明の絵が 1 〜 3 ms 重くなった)。`footprint`: 1 ピクセルで進む長さ (m)。
+static const float kWetFar = 0.025;
+float WetOpenTap(int k, float4 c, float4 ax, float4 az, float turn, int i, out float w) {
+    const float r = 0.75 * sqrt((i + 0.5) / 32.0);
+    const float a = i * 2.3999632 + turn;  // (黄金角: 円盤に均等に)
+    w = 1.05 - r / 0.75;
+    const float2 o = float2(cos(a), sin(a)) * r;
+    return saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06);
+}
+float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
+    float3 tx, tz;
+    WetAxes(n, tx, tz);
     const float2 wobble = float2(WetNoise(s * 7 + 11.3), WetNoise(s * 7 + 27.9)) * 2 - 1;
     const float turn = WetNoise(s * 0.8 + 5.1) * 6.2831853;
-    const float4 c = mul(mapViewProj[k], float4(p + float3(wobble.x, 0, wobble.y) * 0.18, 1));
-    const float4 ax = mul(mapViewProj[k], float4(1, 0, 0, 0)), az = mul(mapViewProj[k], float4(0, 0, 1, 0));
-    float open = 0, total = 0;
+    const float4 c = mul(mapViewProj[k], float4(p + (tx * wobble.x + tz * wobble.y) * 0.18, 1));
+    const float4 ax = mul(mapViewProj[k], float4(tx, 0)), az = mul(mapViewProj[k], float4(tz, 0));
+    float open = 0, total = 0, lo = 1, hi = 0, w;
+    [unroll] for (int j = 0; j < 8; ++j) {
+        const float v = WetOpenTap(k, c, ax, az, turn, j * 4 + 2, w);
+        open += v * w;
+        total += w;
+        lo = min(lo, v);
+        hi = max(hi, v);
+    }
+    [branch] if (hi - lo < 0.001) return lo;
+    [branch] if (footprint > kWetFar) return open / total;
     [unroll] for (int i = 0; i < 32; ++i) {
-        const float r = 0.75 * sqrt((i + 0.5) / 32.0);
-        const float a = i * 2.3999632 + turn;  // (黄金角: 円盤に均等に)
-        const float w = 1.05 - r / 0.75;
-        const float2 o = float2(cos(a), sin(a)) * r;
-        open += saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06) * w;
+        if ((i & 3) == 2) continue;
+        open += WetOpenTap(k, c, ax, az, turn, i, w) * w;
         total += w;
     }
     return open / total;
@@ -222,31 +271,35 @@ float WetOpen(int k, float3 p, float2 s) {
 // しみこみ: 覆われた点に、まわりから濡れがどれだけ届くか - 地面を広がる水
 // (WetWay::seep)。点のまわり `reach` の渦巻き上の 16 か所で読む: 十分な数が開いていれば濡れる。
 // `reach` の内側に向かって、点は少しずつ減る。`reach` より小さいものの下は、近くが全部開いている。
-// 屋根の下では縁だけ (2026-11-20: 球や樽のすぐ下の地面が乾いたままだった)。
-float WetSeep(int k, float3 p, float2 s, float reach) {
+// 屋根の下では縁だけ (2026-11-20: 球や樽のすぐ下の地面が乾いたままだった)。渦巻きは WetOpen と同じく面に沿って。
+// 遠い所 (WetOpen と同じ kWetFar) は 6 か所で。
+float WetSeep(int k, float3 p, float2 s, float reach, float3 n, float footprint) {
+    float3 tx, tz;
+    WetAxes(n, tx, tz);
     const float turn = WetNoise(s * 0.8 + 9.7) * 6.2831853;
     const float4 c = mul(mapViewProj[k], float4(p, 1));
-    const float4 ax = mul(mapViewProj[k], float4(1, 0, 0, 0)), az = mul(mapViewProj[k], float4(0, 0, 1, 0));
+    const float4 ax = mul(mapViewProj[k], float4(tx, 0)), az = mul(mapViewProj[k], float4(tz, 0));
+    const int taps = footprint > kWetFar ? 6 : 16;
     float open = 0;
-    [unroll] for (int i = 0; i < 16; ++i) {
-        const float r = reach * sqrt((i + 0.5) / 16.0);
+    [loop] for (int i = 0; i < taps; ++i) {
+        const float r = reach * sqrt((i + 0.5) / taps);
         const float a = i * 2.3999632 + turn;
         const float2 o = float2(cos(a), sin(a)) * r;
         open += saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06);
     }
-    return saturate(open / 16 * 4);
+    return saturate(open / taps * 4);
 }
-
+)"  // (MSVC の文字列は 1 つ 16 KB まで: 分けてつなぐ - C2026)
+R"(
 // 面がどれだけ濡れて見えるか (0 .. 1): それに届いた雨の降り方のうち一番濡れるもの (届いた
 // 場所は、雨が降る間は濡れたまま。その後の風がどうであれ)。日なたか日陰か (日陰は乾くのが
 // 遅い)。小さい点が、どんどん増えて全部濡れるまで。屋根の縁に向かって、少しずつ減る (線も波も
 // なし: 濡れ具合と同じだけの点)。上を向く所が最大で、下を向く所は 0。場所ごとの地図
 // (surfaceData[9]) があるときは、どれだけ濡れたかをその場所の値で (雨の所だけ濡れる)。
-float WetAt(float3 wpos, float3 n) {
-    // 面の 2 つの軸 (面がだいたい載っている平面): 点はその上に平らに載る。
-    float3 a = abs(n);
-    float2 s = a.y >= a.x && a.y >= a.z ? wpos.xz : a.x >= a.z ? wpos.zy : wpos.xy;
-    float footprint = max(fwidth(s.x), fwidth(s.y));  // (どの return より前: 微分は全ピクセルが要る)
+// 点とまだらは物に付いた模様の場所 (`ppos`・`pn`。WetPlane) で: 物が動いても点は物の上の同じ所に残る。
+// 届くか・日なたか・場所ごとの地図は、ワールドの `wpos`・`n` で。
+// `s`: WetPlane(ppos, pn)、`footprint`: その 1 ピクセルで進む長さ (微分は全ピクセルが走る所で: Surface が取る)。
+float WetAt(float3 wpos, float3 n, float2 s, float footprint) {
     int count = (int)surfaceData[0].x;
     if (count <= 0 || n.y < -0.3) return 0;
     float lit = shadowInfo.x > 0 ? SunShadow(wpos, n) : 1;
@@ -267,8 +320,8 @@ float WetAt(float3 wpos, float3 n) {
             wet = l;  // (地図なし: 当たるものがなく、全部開いている)
             continue;
         }
-        float open = WetOpen(m, p, s);
-        if (way.w > 0.02 && open < 0.999) open = max(open, WetSeep(m, p, s, way.w));
+        float open = WetOpen(m, p, s, n, footprint);
+        if (way.w > 0.02 && open < 0.999) open = max(open, WetSeep(m, p, s, way.w, n, footprint));
         wet = max(wet, l * open);
     }
     if (wet <= 0) return 0;
@@ -313,23 +366,22 @@ float OpenFor(int m, float3 p) {
 // 雪が立つ所が白い (積もった雪の足元は高さに合わせる - SnowLayerVS と同じ形)。(2026-11-20:
 // 前は 1 か所だけ読んでいて、屋根の下に吹き込む所は地図のマスの線が見え、範囲が一様に白かった。)
 // 場所ごとの地図があるときは、積もった深さをその場所の値で (雪の所だけ積もる)。
-float SnowAt(float3 wpos, float3 n) {
-    float3 a = abs(n);
-    float2 s = a.y >= a.x && a.y >= a.z ? wpos.xz : a.x >= a.z ? wpos.zy : wpos.xy;
-    float footprint = max(fwidth(s.x), fwidth(s.y));  // (どの return より前: 微分は全ピクセルが要る)
+// まだらは物に付いた模様の場所 (`ppos`・`pn`) で (動く物の上で滑らない)。積もった雪の足元の白 (lying) だけは
+// ワールドの x z: 高さのある雪の層 (SnowLayerVS: 地面に載る雪。ワールドに付く) と同じ所が白くなるように。
+float SnowAt(float3 wpos, float3 n, float2 s, float footprint) {
     int count = (int)surfaceData[0].x;
     if (n.y < 0.3 || count <= 0) return 0;
     float3 p = wpos + n * 0.12;
     float4 place = surfaceData[9];
     bool placed = place.w > 1.5;
-    float4 snowHere = placed ? WetPlace(place, wpos.xz, 2) : 0;
+    float4 snowHere = placed ? WetPlace(place, SnowPlaceWarp(wpos.xz, place.z), 2) : 0;
     float depth = 0, most = 0;
     [loop] for (int k = 0; k < count; ++k) {
         float snow = placed ? WetPick(snowHere, k) : surfaceData[5 + k].x;
         if (snow <= 0) continue;
         most += snow;
         int m = (int)surfaceData[1 + k].z;
-        depth += snow * (m >= 0 && mapInfo[m].x > 0.5 ? WetOpen(m, p, s) : 1);
+        depth += snow * (m >= 0 && mapInfo[m].x > 0.5 ? WetOpen(m, p, s, n, footprint) : 1);
     }
     if (depth <= 0) return 0;
     // 届く割合 (縁で 1 から 0 へ) に、雪の薄さ (1.5 cm で全部) を掛けたものが、まだらの数。
@@ -345,11 +397,13 @@ float SnowAt(float3 wpos, float3 n) {
 // すべての面の 濡れ と 積雪 (3D 空間の RenderFrame::surface): 面の中の水で暗くなり - 少しだけ
 // なめらかになる: 水たまりではなく、濡れた地面。(2026-11-19: なめらかにすると、日陰の濡れた点が
 // 空を映して乾いた地面より明るく見え、影の縁が線になった。今は点は必ず暗い。)
-// 雪はその上に積もる: 白くて艶がない。
-void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n) {
-    float wet = WetAt(wpos, n);
-    float snow = SnowAt(wpos, n);
-    wet *= 1 - snow;
+// 雪はその上に積もる: 白くて艶がない。真っ白な所は濡れが見えない: 濡れを読まない。
+void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n, float3 ppos, float3 pn) {
+    const float2 s = WetPlane(ppos, pn);
+    const float footprint = max(fwidth(s.x), fwidth(s.y));  // (どの分かれ道より前: 微分は全ピクセルが要る)
+    float snow = SnowAt(wpos, n, s, footprint);
+    float wet = 0;
+    [branch] if (snow < 0.999) wet = WetAt(wpos, n, s, footprint) * (1 - snow);
     albedo *= 1 - wet * 0.3 * (1 - metal);
     rough = lerp(rough, min(rough, max(rough * 0.85, 0.5)), wet);
     albedo = lerp(albedo, kSnowWhite, snow);
@@ -408,7 +462,7 @@ SnowCorner CornerAt(float2 xz, float fade) {
     if (c.none) return c;
     float3 above = float3(xz.x, c.ground + 0.05, xz.y);
     bool placed = layerPlace.w > 1.5;
-    float4 snowHere = placed ? WetPlace(layerPlace, xz, 2) : 0;
+    float4 snowHere = placed ? WetPlace(layerPlace, SnowPlaceWarp(xz, layerPlace.z), 2) : 0;
     [unroll] for (int j = 0; j < 4; ++j) {
         float snow = placed ? WetPick(snowHere, j) : layerSnow[j].x;
         if (snow > 0) c.depth += snow * OpenFor((int)layerSnow[j].y, above);

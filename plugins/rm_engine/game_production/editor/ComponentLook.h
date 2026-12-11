@@ -12,6 +12,7 @@
 #include "core/reflect/Data.h"
 #include "editor/inspector/Inspector.h"
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -38,6 +39,22 @@ struct ComponentFixHost {
     std::function<void(std::string label, std::function<void(Scene& scene)> change)> edit;
     // シーンの切り替えの演出を、Play せずにゲームビューで流す (null: ゲームの設定の既定の演出)。
     std::function<void(const SceneTransition* how)> previewTransition;
+};
+
+// ComponentLook::panel が描くたびに受け取るもの (2026-12-08。道に沿って動くの試し見)。
+struct ComponentPanelHost {
+    editor::SoftwareHost* host = nullptr;
+    // 編集しているシーン (panel は Play 中は呼ばれない)。直に書き換えてよいのは試し見 (hold) の間だけ。
+    Scene* scene = nullptr;
+    // 試し見: Undo に積まず、未保存にもしない一時の書き換え。hold(restore) が番号を返し、その後はシーンを直に書き換えて
+    // よい。ゲーム制作は、選んだ物が変わった・Play を始める・履歴が動いた (Undo / Redo / 編集)・シーンの形を変える前に
+    // restore(シーン) を 1 回呼んで忘れる (シーンを開き直すときは呼ばずに忘れる)。保存は、restore を当てた写しを書く
+    // (試し見は続く)。持てる試し見は 1 つ: 新しい hold は前のものを戻す。restore は、自分が書いたままの値だけを戻すこと
+    // (試し見の間にほかの所が変えた値は残す)。
+    std::function<uint64_t(std::function<void(Scene& scene)> restore)> hold;
+    std::function<bool(uint64_t id)> holding;  // その試し見がまだ続いている
+    std::function<void(uint64_t id)> release;  // その試し見を戻して忘れる (もう無ければ何もしない)
+    size_t nth = 0;  // その物の同じ型の部品の何番目の段か (ComponentLook::panelEach のときだけ 0 以外)
 };
 
 struct ComponentLook {
@@ -76,6 +93,14 @@ struct ComponentLook {
     // 行は host.edit でシーン (と設定) を変える = Undo の 1 件。空: 行なし。Play 中は出さない。
     std::vector<editor::w::Action> (*fixes)(const ComponentFixHost& host, const Scene& scene, int entity) = nullptr;
     std::wstring (*fixLabel)() = nullptr;
+    // 省略可: その部品の欄の下に、自分で描く段 (見出しは panelTitle: TrKey の文字列。道に沿って動く: 試し見のつまみと ▶)。
+    // `width` に対する高さと、その四角に描くもの。Play 中と、複数を選んでいるときは出さない。編集は自分で Undo に積む。
+    const wchar_t* panelTitle = nullptr;
+    float (*panelHeight)(ui::Context& c, float width) = nullptr;
+    void (*panel)(ui::Context& c, const ui::Rect& r, const ComponentPanelHost& host, int entity) = nullptr;
+    // true: 同じ型の部品が 2 つ以上あるとき、それぞれの欄の下に段を出す (host.nth がその番号。関節: 今の位置から決める)。
+    // false: 最初の部品の下にだけ。
+    bool panelEach = false;
 
     bool HasDerived() const { return derivedType && derive && underive && ownLabel && derivedLabel; }
 };

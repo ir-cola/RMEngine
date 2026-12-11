@@ -21,6 +21,11 @@
 #include "rm_engine/navigation/runtime/NavFile.h"
 #include "rm_engine/navigation/runtime/Query.h"
 #include "rm_engine/navigation_x_physics/runtime/Register.h"
+#include "rm_engine/path_x_2d/runtime/Register.h"
+#include "rm_engine/path_x_navigation/runtime/Register.h"
+#include "rm_engine/paths/runtime/PathComponents.h"
+#include "rm_engine/paths/runtime/PathWorld.h"
+#include "rm_engine/paths/runtime/Register.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/tilemap/runtime/Tileset.h"
 #include "rm_engine/tilemap_x_navigation/runtime/Register.h"
@@ -28,6 +33,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -203,6 +209,10 @@ std::string Tileset() {
     tile(1).shape = tilemap::TileShape::Full;
     tile(2).data.push_back({"移動コスト", "8"});
     tile(3).tags.push_back("通れない");
+    tilemap::TileInfo& oneWay = tile(4);  // 4 列 = すり抜け床
+    oneWay.shape = tilemap::TileShape::Full;
+    oneWay.oneWay = true;
+    tile(5).tags.push_back("はしご");  // 5 列 = はしご (当たりなし)
     return tilemap::WriteTileset(t);
 }
 
@@ -673,6 +683,318 @@ RM_TEST(NavSideAgentStopsOnGroundNotInTheAir) {
     play.Step(120);
     const float y = play.At(agent).y;
     CHECK(Near(y, 1.5f, 0.05f) || Near(y, 3.5f, 0.05f));
+}
+
+// すり抜け床 (コライダー (2D) の「片側からだけ当たる」とタイルの「上からだけ乗れる」) は、向きを持って横から見るナビへ。
+RM_TEST(NavSideCollectsOneWayCollidersAndTiles) {
+    Play2D play;
+    Scene& sc = play.scene;
+    const int floor = Put(sc, "すり抜け床", {110, 2});
+    physics::Collider2D& c = AddTo<physics::Collider2D>(sc, floor);
+    c.size = {4, 0.5f};
+    c.oneWay = true;
+    const int roof = Put(sc, "下向き", {110, 5});
+    Get<space2d::Transform2D>(sc, roof).rotation = 180;  // (物と一緒に回る: 上 -> 下)
+    physics::Collider2D& r = AddTo<physics::Collider2D>(sc, roof);
+    r.size = {4, 0.5f};
+    r.oneWay = true;
+    // タイル: 上下反転したすり抜け床は下向き。
+    const int grid = Put(sc, "タイルマップ 2", {0, 0});
+    AddTo<game_x_tilemap::TileGrid>(sc, grid);
+    const int layer = sc.Create("床の層", grid, Scene::kEnd);
+    AddTo<space2d::Transform2D>(sc, layer).position = {100, 0};
+    game_x_tilemap::TileLayer& l = AddTo<game_x_tilemap::TileLayer>(sc, layer);
+    l.tileset = AssetRef{kSet};
+    std::vector<uint32_t> cells(tilemap::kChunkCells, 0);
+    cells[0] = tilemap::MakeTile(1, 4, 0);
+    cells[5] = tilemap::MakeTile(1, 4, 0, tilemap::kFlipY);
+    cells[9] = tilemap::MakeTile(1, 1, 0);
+    l.chunks.push_back({0, 0, paint::EncodeRuns(std::span<const uint32_t>(cells))});
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const Worlds worlds = WorldsOf(sc);
+    const std::vector<SideVolume> vols = SideVolumes(sc, worlds);
+    CHECK(vols.size() == 1);
+    if (vols.size() != 1) return;
+    const navigation::SideInput in = SideInputOf(sc, worlds, vols[0], Sources(play.reg), &play.assets);
+    int up = 0, down = 0, firm = 0;
+    for (const navigation::SideSolid& s : in.solids) {
+        if (s.oneWayUp.x == 0 && s.oneWayUp.y == 0) ++firm;
+        else if (Near(s.oneWayUp.y, 1, 0.01f) && Near(s.oneWayUp.x, 0, 0.01f)) ++up;
+        else if (Near(s.oneWayUp.y, -1, 0.01f) && Near(s.oneWayUp.x, 0, 0.01f)) ++down;
+    }
+    CHECK(up == 2 && down == 2 && firm >= 1);
+}
+
+// 横の動く者が、すり抜け床の上から真下へ降りる (NavJump の number 2)。
+RM_TEST(NavSideAgentDropsThroughAOneWayFloor) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size, bool oneWay) {
+        const int id = Put(sc, "床", at);
+        physics::Collider2D& c = AddTo<physics::Collider2D>(sc, id);
+        c.size = size;
+        c.oneWay = oneWay;
+    };
+    box({110, 0.5f}, {20, 1}, false);
+    box({110, 2.75f}, {6, 0.5f}, true);
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {110, 3.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    CHECK(Near(play.At(agent).y, 3.5f, 0.05f));  // (すり抜け床の上に立つ)
+    NavWorldOf(sc).SetSideDestination(agent, {110, 1});
+    play.Step(60 * 3);
+    CHECK(Near(play.At(agent).x, 110, 0.3f) && Near(play.At(agent).y, 1.5f, 0.05f));
+    int drops = 0;
+    for (const auto& e : play.events) drops += e.name == kNavJumpEvent && e.number == 2.0 ? 1 : 0;
+    CHECK(drops == 1 && play.Count(kNavArrivedEvent) == 1);
+    // 上へは下から跳んで抜ける (端へ回らない: 横にほとんど動かない)。
+    NavWorldOf(sc).SetSideDestination(agent, {110, 3});
+    float away = 0;
+    for (int i = 0; i < 60 * 3; ++i) {
+        play.Step(1);
+        away = std::max(away, std::fabs(play.At(agent).x - 110));
+    }
+    CHECK(Near(play.At(agent).y, 3.5f, 0.05f) && away < 0.5f);
+}
+
+// はしご: 部品「はしご (ナビ)」と、タイルのタグ「はしご」(縦に続くマスで 1 本。当たりを切った層も)。
+RM_TEST(NavSideCollectsLaddersFromComponentsAndTiles) {
+    Play2D play;
+    Scene& sc = play.scene;
+    const int ladder = Put(sc, "はしご", {110, 3});
+    AddTo<NavLadder>(sc, ladder).size = {1, 4};
+    const int grid = Put(sc, "タイルマップ 2", {0, 0});
+    AddTo<game_x_tilemap::TileGrid>(sc, grid);
+    const int layer = sc.Create("はしごの層", grid, Scene::kEnd);
+    AddTo<space2d::Transform2D>(sc, layer).position = {100, 0};
+    game_x_tilemap::TileLayer& l = AddTo<game_x_tilemap::TileLayer>(sc, layer);
+    l.tileset = AssetRef{kSet};
+    l.collision = false;
+    std::vector<uint32_t> cells(tilemap::kChunkCells, 0);
+    for (int y = 0; y < 3; ++y) cells[static_cast<size_t>(y * tilemap::kChunkSize + 4)] = tilemap::MakeTile(1, 5, 0);
+    l.chunks.push_back({0, 0, paint::EncodeRuns(std::span<const uint32_t>(cells))});
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const Worlds worlds = WorldsOf(sc);
+    const std::vector<SideVolume> vols = SideVolumes(sc, worlds);
+    CHECK(vols.size() == 1);
+    if (vols.size() != 1) return;
+    const navigation::SideInput in = SideInputOf(sc, worlds, vols[0], Sources(play.reg), &play.assets);
+    CHECK(in.ladders.size() == 2);
+    bool tiles = false, part = false;
+    for (const std::vector<Vec2>& ld : in.ladders) {
+        float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (const Vec2& q : ld) x0 = std::min(x0, q.x), x1 = std::max(x1, q.x), y0 = std::min(y0, q.y), y1 = std::max(y1, q.y);
+        tiles = tiles || (Near(x0, 104) && Near(x1, 105) && Near(y0, 0) && Near(y1, 3));
+        part = part || (Near(x0, 109.5f) && Near(x1, 110.5f) && Near(y0, 1) && Near(y1, 5));
+    }
+    CHECK(tiles && part);
+    // はしごを動かすと、足場の網の指紋が変わる (作り直す)。
+    const NavSettings& settings = *sc.Setting<NavSettings>();
+    const uint64_t before = SideFingerprint(sc, worlds, vols[0], settings, Sources(play.reg), &play.assets);
+    Get<space2d::Transform2D>(sc, ladder).position = {111, 3};
+    const Worlds moved = WorldsOf(sc);
+    CHECK(SideFingerprint(sc, moved, vols[0], settings, Sources(play.reg), &play.assets) != before);
+}
+
+// 横の動く者が、はしごで高い足場へ登る (NavClimb 1 → 0)。
+RM_TEST(NavSideAgentClimbsALadder) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size) {
+        const int id = Put(sc, "床", at);
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1});
+    box({105, 4.875f}, {6, 0.25f});  // (x 102 .. 108、上が y 5)
+    const int ladder = Put(sc, "はしご", {108.5f, 3});
+    AddTo<NavLadder>(sc, ladder).size = {1, 4};
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {114, 1.5f});
+    NavSideAgent& a = AddTo<NavSideAgent>(sc, agent);
+    a.footOffset = 0.5f;
+    a.climbSpeed = 2;
+    play.Step(2);
+    NavWorldOf(sc).SetSideDestination(agent, {104, 5});
+    float highestX = 0;
+    for (int i = 0; i < 60 * 8; ++i) {
+        play.Step(1);
+        const Vec2 at = play.At(agent);
+        if (at.y > 2 && at.y < 4.5f) highestX = at.x;  // (登っている間の X)
+    }
+    CHECK(Near(play.At(agent).x, 104, 0.3f) && Near(play.At(agent).y, 5.5f, 0.05f));
+    CHECK(Near(highestX, 108.5f, 0.01f));
+    int grab = 0, release = 0;
+    for (const auto& e : play.events) {
+        if (e.name != kNavClimbEvent) continue;
+        (e.number == 1.0 ? grab : release) += 1;
+    }
+    CHECK(grab == 1 && release == 1 && play.Count(kNavArrivedEvent) == 1);
+}
+
+// 横の動く者が、急な坂 (60 度。回した箱) を重力で速くなりながら滑り降りる (NavSlide 1 → 0)。
+RM_TEST(NavSideAgentSlidesDownASteepSlope) {
+    Play2D play;
+    Scene& sc = play.scene;
+    auto box = [&](Vec2 at, Vec2 size, float degrees) {
+        const int id = Put(sc, "床", at);
+        Get<space2d::Transform2D>(sc, id).rotation = degrees;
+        AddTo<physics::Collider2D>(sc, id).size = size;
+    };
+    box({110, 0.5f}, {20, 1}, 0);
+    box({103, 3}, {6, 4}, 0);  // (台: x 100 .. 106、上が y 5)
+    // 坂: 上の面が (106, 5) から右下へ 60 度。厚さ 1 の板の上の面の真ん中から、板の真ん中へ。
+    const float c = 0.5f, sn = -0.8660254f, length = 5.5f;
+    const Vec2 top{106 + c * length * 0.5f, 5 + sn * length * 0.5f}, normal{-sn, c};
+    box({top.x - normal.x * 0.5f, top.y - normal.y * 0.5f}, {length, 1}, -60);
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    const int agent = Put(sc, "忍者", {102, 5.5f});
+    AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+    play.Step(2);
+    NavWorldOf(sc).SetSideDestination(agent, {114, 1});
+    float walk = 0, fastest = 0;
+    Vec2 prev = play.At(agent);
+    for (int i = 0; i < 60 * 8; ++i) {
+        play.Step(1);
+        const Vec2 at = play.At(agent);
+        const float moved = std::hypot(at.x - prev.x, at.y - prev.y);
+        if (prev.y > 5.4f && at.y > 5.4f) walk = std::max(walk, moved);       // (台の上を歩く)
+        if (prev.y < 5.2f && at.y > 1.8f) fastest = std::max(fastest, moved);  // (坂の上)
+        prev = at;
+    }
+    CHECK(Near(play.At(agent).x, 114, 0.3f) && Near(play.At(agent).y, 1.5f, 0.05f));
+    CHECK(walk > 0 && fastest > walk * 1.5f);
+    int start = 0, stop = 0;
+    for (const auto& e : play.events) {
+        if (e.name != kNavSlideEvent) continue;
+        (e.number == 1.0 ? start : stop) += 1;
+    }
+    CHECK(start == 1 && stop == 1 && play.Count(kNavArrivedEvent) == 1);
+}
+
+// 動く床 (④): 部品「道に沿って動く」とコライダー (2D) を持つ物は動く物で、上の面が道に沿って通る所を差し出す。
+RM_TEST(NavSideCollectsMovingPlatforms) {
+    Play2D play;
+    Scene& sc = play.scene;
+    const int rail = Put(sc, "道", {100, 0});
+    path::Path& road = AddTo<path::Path>(sc, rail);
+    road.smooth = false;
+    road.points = {path::PathPoint{{7, 0.75f, 0}}, path::PathPoint{{13, 0.75f, 0}}};
+    const int floor = Put(sc, "動く床", {107, 0.75f});
+    AddTo<physics::Collider2D>(sc, floor).size = {2, 0.5f};
+    path::PathFollower& f = AddTo<path::PathFollower>(sc, floor);
+    f.path.id = static_cast<uint64_t>(rail);
+    const int still = Put(sc, "床", {103, 0.5f});
+    AddTo<physics::Collider2D>(sc, still).size = {6, 1};
+    const int vol = Put(sc, "横", {110, 4});
+    AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+    CHECK(path_x_navigation::Moves(*sc.Find(floor)) && !path_x_navigation::Moves(*sc.Find(still)));
+    std::vector<NavPlatform> platforms;
+    path_x_navigation::CollectPlatforms(sc, WorldsOf(sc), platforms);
+    CHECK(platforms.size() == 1);
+    if (platforms.size() != 1) return;
+    const NavPlatform& p = platforms[0];
+    CHECK(p.entity == floor && p.ride && !p.closed && Near(p.half, 1) && Near(p.top.y, 0.25f) && p.track.size() > 20);
+    CHECK(Near(p.track.front().x, 107) && Near(p.track.front().y, 1) && Near(p.track.back().x, 113) && Near(p.track.back().y, 1));
+    // 足場の網には、動く床は固い物ではなく動く床として入る。
+    path_x_navigation::RegisterRuntime(play.reg);
+    const Worlds worlds = WorldsOf(sc);
+    const std::vector<SideVolume> sides = SideVolumes(sc, worlds);
+    CHECK(sides.size() == 1);
+    if (sides.size() != 1) return;
+    SideInput in = SideInputOf(sc, worlds, sides[0], Sources(play.reg), &play.assets);
+    // (固い物は止まっている床だけ。地図のタイルは範囲の外でも入ることがあるので、床の通る所に固い物が無いかで見る)
+    auto onRoute = [](const SideInput& x) {
+        int n = 0;
+        for (const SideSolid& s : x.solids) {
+            for (const Vec2 q : s.outline) n += q.x > 106.5f && q.x < 113.5f && q.y > -1 && q.y < 3 ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(onRoute(in) == 0 && in.platforms.size() == 1 && in.platforms[0].id == floor);
+    // 乗れない床: 固い物にも動く床にもならない。
+    AddTo<NavMovingFloor>(sc, floor).ride = false;
+    platforms.clear();
+    path_x_navigation::CollectPlatforms(sc, WorldsOf(sc), platforms);
+    CHECK(platforms.size() == 1 && !platforms[0].ride);
+    in = SideInputOf(sc, worlds, sides[0], Sources(play.reg), &play.assets);
+    CHECK(onRoute(in) == 0 && in.platforms.empty());
+    // 止まっている床。
+    CHECK(path_x_navigation::PlatformMoving(sc, floor));
+    f.playOnStart = false;
+    CHECK(!path_x_navigation::PlatformMoving(sc, floor));
+}
+
+// 横の動く者が、跳べない穴を動く床に乗って渡る (NavRide 1 → 0)。止まっている床・乗れない床には乗らない。
+RM_TEST(NavSideAgentRidesAMovingPlatform) {
+    auto scene = [](bool ride, bool play, int& agent) {
+        auto p = std::make_unique<Play2D>();
+        Scene& sc = p->scene;
+        path_x_2d::RegisterRuntime(p->reg);
+        path::RegisterRuntime(p->reg);
+        path_x_navigation::RegisterRuntime(p->reg);
+        auto box = [&](Vec2 at, Vec2 size) {
+            const int id = Put(sc, "床", at);
+            AddTo<physics::Collider2D>(sc, id).size = size;
+        };
+        box({103, 0.5f}, {6, 1});  // (x 100 .. 106)
+        box({117, 0.5f}, {6, 1});  // (x 114 .. 120)
+        const int rail = Put(sc, "道", {100, 0});
+        path::Path& road = AddTo<path::Path>(sc, rail);
+        road.smooth = false;
+        road.points = {path::PathPoint{{7, 0.75f, 0}, 0.5f}, path::PathPoint{{13, 0.75f, 0}, 0.5f}};
+        const int floor = Put(sc, "動く床", {107, 0.75f});
+        AddTo<physics::Collider2D>(sc, floor).size = {2, 0.5f};
+        path::PathFollower& f = AddTo<path::PathFollower>(sc, floor);
+        f.path.id = static_cast<uint64_t>(rail);
+        f.speed = 3;
+        f.end = path::PathEnd::PingPong;
+        f.facing = path::PathFacing::Keep;
+        f.playOnStart = play;
+        if (!ride) AddTo<NavMovingFloor>(sc, floor).ride = false;
+        const int vol = Put(sc, "横", {110, 4});
+        AddTo<NavSideVolume>(sc, vol).size = {20, 8};
+        agent = Put(sc, "忍者", {102, 1.5f});
+        AddTo<NavSideAgent>(sc, agent).footOffset = 0.5f;
+        return p;
+    };
+    auto run = [](Play2D& play, int agent, int frames) {
+        bool overPit = false;
+        for (int i = 0; i < frames; ++i) {
+            game_production::SystemContext ctx{play.scene, 1.f / 60};
+            ctx.assets = &play.assets;
+            ctx.events = &play.events;
+            ctx.registry = &play.reg;
+            path::RunPath(ctx);
+            RunNavigation(ctx);
+            if (i == 1) NavWorldOf(play.scene).SetSideDestination(agent, {118, 1});
+            const Vec2 at = play.At(agent);
+            overPit = overPit || (at.x > 107.5f && at.x < 112.5f && Near(at.y, 1.5f, 0.05f));
+        }
+        return overPit;
+    };
+    int agent = 0;
+    auto play = scene(true, true, agent);
+    const bool overPit = run(*play, agent, 60 * 15);
+    CHECK(overPit);
+    CHECK(Near(play->At(agent).x, 118, 0.3f) && Near(play->At(agent).y, 1.5f, 0.05f));
+    int on = 0, off = 0;
+    for (const auto& e : play->events) {
+        if (e.name != kNavRideEvent) continue;
+        (e.number == 1.0 ? on : off) += 1;
+    }
+    CHECK(on == 1 && off == 1 && play->Count(kNavArrivedEvent) == 1);
+    // 止まっている床 (Play で始めない)・乗れない床: 乗らない (ほかに道が無いので、そこへは行けない)。
+    for (const bool ride : {true, false}) {
+        auto stay = scene(ride, !ride, agent);
+        run(*stay, agent, 60 * 4);
+        CHECK(stay->At(agent).x < 106.5f && stay->Count(kNavRideEvent) == 0);
+    }
 }
 
 // 見本「ナビの見本 (2D)」の焼いた物は、そのシーンのものか。焼き直す: 環境変数 RM_REBAKE_NAV_TEMPLATE=1。

@@ -6,6 +6,8 @@
 #include "core/reflect/FieldCommand.h"
 #include "editor/lang/Lang.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
+#include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "platform/Gfx.h"
@@ -132,13 +134,20 @@ public:
 
     // 3D のゲームでは、3D の絵の上に 2D の絵を、「3D の上に重ねる」にした カメラ (2D) 越しに
     // 描く。使うのは 最初のカメラ がそれならそれ、そうでなければ階層で最初の有効なもの。
-    // どちらもなければ何も描かない。
+    // どちらもなければ何も描かない。その前に、カメラ (2D) の重ねる枠・映す絵・プレイヤーの画面を
+    // それぞれの背景で (書き出したゲームの GameDraw2D と同じ決まり)。
     void DrawLayer(ui::Context& c, const Rect& r, game_production::SceneViewHost& host) override {
         if (r.w < 8 || r.h < 8) return;
         DropOldGpuThings(host);  // (3D のゲームの 2D の層はここでだけ描く)
         Begin(c, host);
+        const bool split = std::count_if(host.views.begin(), host.views.end(), [](const game_production::ScreenView& v) { return v.player >= 0; }) > 1;
+        for (const game_production::ScreenView& v : host.views) {
+            if (v.inset || !v.target.empty() || (split && v.player >= 0)) DrawView(c, Fit(r, host.aspect), host, v);
+        }
         const Placed* cam = nullptr;
-        auto usable = [](const Placed& p) { return p.camera && p.camera->overlay && p.active; };
+        auto usable = [](const Placed& p) {
+            return p.camera && p.camera->overlay && p.active && !p.camera->output.inset && p.camera->output.target.Empty();
+        };
         if (const Placed* chosen = host.camera != 0 ? FindPlaced(static_cast<int>(host.camera)) : nullptr; chosen && usable(*chosen)) {
             cam = chosen;
         }
@@ -158,6 +167,7 @@ public:
         if (const uint64_t now = host.host.Graphics().Generation(); now != generation_) {
             generation_ = now;
             renderer_ = {};
+            pictureRenderer_ = {};
         }
     }
 
@@ -460,13 +470,27 @@ private:
         bool changed = false;
 
         // ほかのプラグインの道具を選んでいる間: 左ボタンはその道具のもの (右 / 中ドラッグ・ホイールは下のまま)。
-        const bool toolWasBusy = active_ && tools_[*active_]->Busy();
+        const bool toolWasBusy = (active_ && tools_[*active_]->Busy()) || (watching_ && tools_[*watching_]->Busy());
         if (active_ && (drag_ == Drag::None || drag_ == Drag::PanRight || drag_ == Drag::PanMiddle)) {
             const SceneTool2DFrame tf{c, r, host, state_.camera, placed_, toolImages_, hovered};
             if (drag_ == Drag::None || in.down[0]) tools_[*active_]->Input(tf, mode_);
         }
+        // 選ばなくても働く道具 (道の点: SceneTool2D::Watch): 印を描かせ、印の上 (かドラッグ中) なら左ボタンをそれに渡す。
+        watchLines_.clear();
+        watching_.reset();
+        if (!active_) {
+            const bool free = drag_ == Drag::None || drag_ == Drag::Watch;
+            const SceneTool2DFrame wf{c, r, host, state_.camera, placed_, toolImages_, hovered && free};
+            for (size_t t = 0; t < tools_.size(); ++t) {
+                if (shown_[t] && tools_[t]->Watch(wf, watchLines_) && free && !watching_) watching_ = t;
+            }
+            if (watching_) {
+                tools_[*watching_]->Input(wf, kWatchMode);
+                if (drag_ == Drag::None && hovered && c.MousePressed()) drag_ = Drag::Watch;
+            }
+        }
         // Play ではシーンは動いているコピー: 見せるだけで編集しない (ギズモもなく、物をドラッグできない)。
-        const std::optional<gizmo::Frame> frame = host.playing || active_ ? std::nullopt : GizmoFrame(host, state_.tool);
+        const std::optional<gizmo::Frame> frame = host.playing || active_ || watching_ ? std::nullopt : GizmoFrame(host, state_.tool);
         if (drag_ == Drag::None) {
             hot_ = hovered && frame ? gizmo::HitTest(state_.tool, *frame, state_.camera, sr, mouse) : gizmo::Handle::None;
         }
@@ -551,7 +575,7 @@ private:
             }
         }
         if (hovered && in.wheel != 0.f) space2d::ZoomAt(state_.camera, sr, mouse, in.wheel);
-        const bool toolBusy = toolWasBusy || (active_ && tools_[*active_]->Busy());
+        const bool toolBusy = toolWasBusy || (active_ && tools_[*active_]->Busy()) || (watching_ && tools_[*watching_]->Busy()) || drag_ == Drag::Watch;
         if (hovered && c.Focused() == 0 && drag_ != Drag::Gizmo && drag_ != Drag::Body && !toolBusy) {
             if (c.KeyPressed(ui::Key::F)) FrameSelection(host, r);
             if (c.KeyPressed(ui::Key::W)) state_.tool = gizmo::Tool::Move, StopTool();
@@ -718,8 +742,44 @@ private:
 
     // --- ゲームビュー --------------------------------------------------------------------
     // ゲーム設定の 最初のカメラ (Transform 2D のあるエンティティの カメラ (2D)) 越しに、
-    // ゲーム画面の形で描く。できないときは足りない物と、設定への道を出す。
+    // ゲーム画面の形で描く。できないときは足りない物と、設定への道を出す。画面分け・重ねる枠・
+    // 映す絵 (SceneViewHost::views) は一覧の順に (書き出したゲームと同じ順と枠: ScreenViews.h)。
     void DrawGame(ui::Context& c, const Rect& r, game_production::SceneViewHost& host) {
+        const game_production::ScreenView whole{.camera = host.camera, .area = {0, 0, host.screen.x, host.screen.y}, .player = 0};
+        const std::span<const game_production::ScreenView> views = host.views.empty() ? std::span(&whole, 1) : std::span(host.views);
+        const bool split = std::count_if(views.begin(), views.end(), [](const game_production::ScreenView& v) { return v.player >= 0; }) > 1;
+        if (!split && !Problem(c, r, host)) return;
+        const Rect at = Fit(r, host.aspect);
+        if (split) game_production::FillSplitGaps(c.P().DC(), at.x, at.y, at.w, at.h);  // (すき間とカメラの無い枠: 黒)
+        for (const game_production::ScreenView& v : views) DrawView(c, at, host, v);
+    }
+
+    // 1 つの画面の絵 (`at`: ゲームの画面を置いた所)。カメラ (2D) でない・オフ: 描かない。映す絵: その絵に描く。
+    void DrawView(ui::Context& c, const Rect& at, game_production::SceneViewHost& host, const game_production::ScreenView& v) {
+        const Placed* cam = v.camera != 0 ? FindPlaced(static_cast<int>(v.camera)) : nullptr;
+        if (!cam || !cam->camera || !cam->active) return;
+        Camera2D seen = *cam->camera;
+        if (!v.target.empty()) {
+            ID2D1DeviceContext* main = c.P().DC();
+            auto* into = host.pictures ? host.pictures->Get(v.target, host.assetBytes, host.host.Graphics(), main) : nullptr;
+            ID2D1DeviceContext* dc = into ? host.pictures->BeginDrawing(*into, main) : nullptr;
+            if (!dc) return;
+            const Rect pr{0, 0, static_cast<float>(into->width), static_cast<float>(into->height)};
+            Render(c, pr, host, ViewOf(seen, cam->world, pr.h), BackgroundOf(seen, host.background), dc);
+            host.pictures->EndDrawing(*into);
+            return;
+        }
+        const game_production::ViewArea va = game_production::Placed(v.area, host.screen, at.x, at.y, at.w, at.h);
+        if (va.w < 1 || va.h < 1) return;
+        const Rect area{va.x, va.y, va.w, va.h};
+        seen.size = game_production::WidenedHeight(seen.size, v.wideAspect, area.w / area.h);
+        c.P().PushClip(area);
+        Render(c, area, host, ViewOf(seen, cam->world, area.h), BackgroundOf(seen, host.background));
+        c.P().PopClip();
+    }
+
+    // 最初のカメラで描けないとき: 足りない物と、設定への道を出して false。
+    bool Problem(ui::Context& c, const Rect& r, game_production::SceneViewHost& host) {
         std::wstring problem;
         const game_production::SceneEntity* e = host.camera != 0 ? host.scene.Find(static_cast<int>(host.camera)) : nullptr;
         const Placed* cam = e ? FindPlaced(e->data.id) : nullptr;
@@ -744,18 +804,18 @@ private:
             c.P().Text({r.x + 24, r.y + 8, r.w - 48, cy - r.y}, problem, ts);
             const Rect button{r.x + (r.w - 200) * 0.5f, cy + 16, 200, 36};
             if (host.openSettings && w::Button(c, "game_camera_settings", button, Tr(L"ゲームの設定を開く"))) host.openSettings();
-            return;
+            return false;
         }
-        const Rect at = Fit(r, host.aspect);
-        c.P().PushClip(at);
-        Render(c, at, host, ViewOf(*cam->camera, cam->world, at.h), BackgroundOf(*cam->camera, host.background));
-        c.P().PopClip();
+        return true;
     }
 
     // --- 描く ---------------------------------------------------------------------------
-    // `clear` のアルファが 0: 別の空間の絵の上に重ねる層 (塗りつぶさない)。
-    void Render(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const space2d::Camera2D& view, Color clear) {
-        const bool game = host.game;
+    // `clear` のアルファが 0: 別の空間の絵の上に重ねる層 (塗りつぶさない)。`into`: 画面でなく映す絵の描き場に
+    // (PictureTargets::BeginDrawing。`r` はその絵全体)。
+    void Render(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const space2d::Camera2D& view, Color clear,
+                ID2D1DeviceContext* into = nullptr) {
+        const bool game = host.game || into;
+        ID2D1DeviceContext* dc = into ? into : c.P().DC();
         const space2d::ScreenRect sr = ToScreenRect(r);
         lines_.clear();
         overlay_.clear();
@@ -773,7 +833,7 @@ private:
         for (const auto& t : tools_) preview = preview || t->AnimatesPreview();
         const WorldDraw2DFrame wf{.scene = host.scene,
                                   .placed = placed_,
-                                  .dc = c.P().DC(),
+                                  .dc = dc,
                                   .generation = generation_,
                                   .images = toolImages_,
                                   .asset = [&host](const AssetRef& ref) { return host.host.AssetContent(ref); },
@@ -798,6 +858,7 @@ private:
             const SceneTool2DFrame tf{c, r, host, state_.camera, placed_, toolImages_, c.IsHovered(r)};
             tools_[*active_]->Draw(tf, mode_, sprites_, overlay_);
         }
+        if (!game) overlay_.insert(overlay_.end(), watchLines_.begin(), watchLines_.end());  // 選ばなくても働く道具の印 (道の線と点)
         if (!game) {
             for (const Placed& p : placed_) {
                 const bool selected = std::find(host.selection.begin(), host.selection.end(), p.id) != host.selection.end();
@@ -848,9 +909,9 @@ private:
             }
         }
         f.debug = debug_;
-        renderer_.Render(c.P().DC(), f);
+        (into ? pictureRenderer_ : renderer_).Render(dc, f);
         // デバッグ ▸ 描画とカメラ: 何を描いたか、カメラはどこか。
-        if (game_production::ViewReportsWanted() && !host.overhead) {
+        if (game_production::ViewReportsWanted() && !host.overhead && !into) {
             using editor::Tr;
             using editor::TrF;
             game_production::ViewReport rep;
@@ -973,11 +1034,12 @@ private:
         square(s.origin, gizmo::kCenterHalf - 2.f, colorOf(gizmo::Handle::Free, theme::Text.Alpha(0.85f)));
     }
 
-    enum class Drag { None, PanRight, PanMiddle, Press, Band, Body, Gizmo, Cancelled };
+    enum class Drag { None, PanRight, PanMiddle, Press, Band, Body, Gizmo, Watch, Cancelled };
 
     SceneViewState2D state_;      // カメラ、ツール、刻み、グリッド (UserSettings に保存)
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
     space2d::Renderer2D renderer_;
+    space2d::Renderer2D pictureRenderer_;  // 映す絵に描く (別の描き場: PictureTargets::BeginDrawing)
     uint64_t generation_ = 0;  // renderer_ と images_ を作った GPU のデバイス
     std::string transformType_, spriteType_, cameraType_;
     std::vector<Placed> placed_;
@@ -997,6 +1059,8 @@ private:
     bool toolsMade_ = false;
     std::optional<size_t> active_;
     int mode_ = 0;
+    std::optional<size_t> watching_;            // このフレームに左ボタンを取る、選ばなくても働く道具 (道の点: Watch)
+    std::vector<space2d::Line2D> watchLines_;   // ... 選ばなくても働く道具の印の線 (全部の物の上)
     game_production::SceneViewHost* host_ = nullptr;  // (StopTool がドラッグを戻すため。このフレームのもの)
 
     Drag drag_ = Drag::None;

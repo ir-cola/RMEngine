@@ -50,6 +50,60 @@ typedef struct RmPhysicsApi2 {
     int (*characterGravity)(void* ctx, uint64_t entity, float out[3]);
 } RmPhysicsApi2;
 
+/* 物理、版 3: 版 2 のすべて (先頭に同じ並びで) と、関節 (部品「関節」。docs/PHYSICS_JOINTS.md)。
+ * n: その物の何番目の関節か (0 から)。そんな関節が無いときは 0 を返す (out は 0)。 */
+#define RM_PART_PHYSICS_VERSION3 3u
+typedef struct RmPhysicsApi3 {
+    RmPhysicsApi2 v2;
+    int (*jointCount)(void* ctx, uint64_t entity);                                    /* その物の関節の数 */
+    int (*jointBreak)(void* ctx, uint64_t entity, int n);                             /* 外す (OnJointBreak は送らない)。0: もう外れている */
+    int (*jointBroken)(void* ctx, uint64_t entity, int n);                            /* 1: 外れた */
+    int (*jointSetMotorSpeed)(void* ctx, uint64_t entity, int n, float speed);        /* ヒンジ: 度/秒、スライダー: 長さ/秒 */
+    int (*jointSetMotorTarget)(void* ctx, uint64_t entity, int n, float target);      /* ヒンジ: 度、スライダー: 長さ */
+    int (*jointAngle)(void* ctx, uint64_t entity, int n, float* out);                 /* ヒンジの今の角度 (度。Play の始めが 0) */
+    int (*jointPosition)(void* ctx, uint64_t entity, int n, float* out);              /* スライダーの今の位置 (Play の始めが 0) */
+} RmPhysicsApi3;
+
+/* 物理、版 4: 版 3 のすべて (先頭に同じ並びで) と、下に降りる (すり抜け。docs/ONE_WAY.md)。 */
+#define RM_PART_PHYSICS_VERSION4 4u
+typedef struct RmPhysicsApi4 {
+    RmPhysicsApi3 v3;
+    /* その物 (キャラクターか剛体) は 0.3 秒、すり抜けの形 (片側からだけ当たるコライダー・すり抜け床のタイル) を通り抜ける。
+       0: 体もキャラクターも無い。 */
+    int (*dropThrough)(void* ctx, uint64_t entity);
+} RmPhysicsApi4;
+
+/* 物理、版 5: 版 4 のすべて (先頭に同じ並びで) と、回る・重なり・眠る・重力・壁の手前で止まる移動 (2026-12-10)。
+ * 角度は度 (回転の速さ: 度/秒、ワールドの軸のまわり)。トルクは N·m、角の力積は N·m·s。 */
+#define RM_PART_PHYSICS_VERSION5 5u
+typedef struct RmPhysicsApi5 {
+    RmPhysicsApi4 v4;
+    int (*addTorque)(void* ctx, uint64_t entity, const float torque[3], int impulse);   /* impulse: 1 = すぐ (N·m·s)、0 = 次のステップの間 (N·m) */
+    int (*addForceAtPoint)(void* ctx, uint64_t entity, const float force[3], const float point[3], int impulse); /* point: ワールド */
+    int (*getAngularVelocity)(void* ctx, uint64_t entity, float out[3]);                /* 度/秒。0: 剛体が無い (out は 0) */
+    int (*setAngularVelocity)(void* ctx, uint64_t entity, const float degreesPerSecond[3]);
+    int (*isSleeping)(void* ctx, uint64_t entity);                                      /* 1: 眠っている */
+    int (*wakeUp)(void* ctx, uint64_t entity);                                          /* 0: 起こせる体が無い */
+    int (*getGravity)(void* ctx, float out[3]);                                         /* シーンの「重力」(m/s²) */
+    int (*setGravity)(void* ctx, const float gravity[3]);                               /* Play 中のシーンの「重力」を変える (次のステップから) */
+    /* 球に重なる物。見つけた数を返し、out に max 個まで入れる (エンティティの番号の順)。ignore: 除く物 (0: 除かない)。
+       triggers: 1 = トリガーも入れる。 */
+    int (*overlapSphere)(void* ctx, const float center[3], float radius, uint64_t ignore, int triggers, uint64_t* out, int max);
+    /* 形を投げて position へ動かす (壁の手前で止まる)。0: 物が無い、1: 着いた、2: 途中で当たって止まった (hit に止めた物)。 */
+    int (*moveTo)(void* ctx, uint64_t entity, const float position[3], RmRayHit* hit);
+} RmPhysicsApi5;
+
+/* 物理、版 6: 版 5 のすべて (先頭に同じ並びで) と、キャラクターの大きさ・縦の速さ (簡易移動 (2D 横から) の壁ジャンプ・
+ * 壁で滑り落ちる・押す長さでジャンプの高さ。docs/NEXT_DESIGN.md 6-d)。 */
+#define RM_PART_PHYSICS_VERSION6 6u
+typedef struct RmPhysicsApi6 {
+    RmPhysicsApi5 v5;
+    /* キャラクターの体の大きさ: out[0] = 半径、out[1] = 足から頭までの高さ (部品の値に下限を掛けたもの)。0: キャラクターでない。 */
+    int (*characterSize)(void* ctx, uint64_t entity, float out[2]);
+    /* 次のステップの縦の速さを speed (m/s。上が +、下向きも入れられる) にする。地面に関係なく。0: キャラクターでない。 */
+    int (*characterSetVerticalSpeed)(void* ctx, uint64_t entity, float speed);
+} RmPhysicsApi6;
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "path_3d",
+  "path": [
+    "game",
+    "3d",
+    "path"
+  ],
+  "name": "見回りと周回の見本 (3D)",
+  "description": "部品「道」と「道に沿って動く」で、角で待ちながら四角く見回る敵 (点のイベントをコンソールに出す)・中心の周りを回る箱・両端で待って往復する動く床 2 つ (上の箱を「しっかり」と「物理で」運ぶ) を動かす見本。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 35,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "paths"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "5c2e8a417d3b4f69a1e0b7c4d9f2a618"
+            ],
+            "open": "5c2e8a417d3b4f69a1e0b7c4d9f2a618"
+          }
+        }
+      }
+    ]
+  }
+}

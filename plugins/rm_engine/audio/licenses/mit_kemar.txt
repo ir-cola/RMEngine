@@ -1,0 +1,11 @@
+MIT KEMAR HRTF (Bill Gardner, Keith Martin - MIT Media Lab) - https://sound.media.mit.edu/resources/KEMAR.html
+
+HRTF Measurements of a KEMAR Dummy-Head Microphone.
+Bill Gardner and Keith Martin, MIT Media Lab Machine Listening Group, 1994.
+(The diffuse-field equalized set, diffuse.zip, is used for the headphone 3D sound.)
+
+------------------------------------------------------------------------------
+This data is Copyright 1994 by the MIT Media Laboratory. It is provided free
+with no restrictions on use, provided the authors are cited when the data is
+used in any research or commercial application.
+------------------------------------------------------------------------------

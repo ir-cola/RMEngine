@@ -45,6 +45,26 @@ bool PlaceUnder(const game_production::SceneEntity& e, const EntityPlace* up, En
     return false;
 }
 
+JointFrame JointFrameOf(const space3d::Mat4& world) {
+    JointFrame f;
+    f.origin = {world.m[3][0], world.m[3][1], world.m[3][2]};
+    f.x = {world.m[0][0], world.m[0][1], world.m[0][2]};
+    f.y = {world.m[1][0], world.m[1][1], world.m[1][2]};
+    f.z = {world.m[2][0], world.m[2][1], world.m[2][2]};
+    return f;
+}
+
+JointFrame JointFrameOf(const space2d::Mat3& world) {
+    JointFrame f;
+    f.origin = {world.tx, world.ty, 0};
+    f.x = {world.a, world.b, 0};
+    f.y = {world.c, world.d, 0};
+    f.z = {0, 0, 1};
+    return f;
+}
+
+JointFrame JointFrameOf(const EntityPlace& place) { return place.flat ? JointFrameOf(place.world2) : JointFrameOf(place.world3); }
+
 Pose PoseOf(const space3d::Mat4& world) {
     Pose p;
     p.position = {world.m[3][0], world.m[3][1], world.m[3][2]};

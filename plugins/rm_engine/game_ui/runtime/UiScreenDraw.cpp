@@ -1,6 +1,7 @@
 #include "rm_engine/game_ui/runtime/UiScreenDraw.h"
 
 #include "rm_engine/game_ui/runtime/Register.h"
+#include "rm_engine/game_ui/runtime/UiPlace.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
 
 namespace rm::game_ui {
@@ -12,10 +13,14 @@ void UiScreenDrawer::Draw(const game_production::ScreenDrawFrame& f) {
         renderer_.ResetVideos();
     }
     if (f.screen.x <= 0 || f.screen.y <= 0 || f.width <= 0 || f.height <= 0) return;
-    const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen));
+    const UiElsewhere screenOnly = ScreenOnly(f.registry);  // (3D の世界に置くキャンバスは置く側が描く)
+    const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen, f.scene.Setting<game_production::SplitScreen>()), {}, &screenOnly);
     if (tree.nodes.empty()) return;
     const Affine toDc = Translate({f.x, f.y}) * Scaling(f.width / f.screen.x, f.height / f.screen.y);
+    language_.Refresh(f.settings.language, f.asset, f.playing);
+    renderer_.SetLanguage(language_.Book(), language_.Current());
     renderer_.SetPlaying(f.playing && !f.paused);  // (動画 はゲームが動く間再生し - 一時停止中は待つ)
+    renderer_.SetLivePictures(f.pictures);          // (画像に映す絵を選んだもの: カメラの今の絵)
     renderer_.Draw(f.dc, f.gfx, tree, toDc, f.asset);
 }
 

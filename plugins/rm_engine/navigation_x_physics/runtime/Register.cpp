@@ -3,6 +3,7 @@
 #include "base/Log.h"
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
@@ -117,6 +118,11 @@ void CollectColliders2D(const game_x_navigation::NavSourceContext& ctx, std::vec
             poly.push_back({pose.position.x + at.x, pose.position.y + at.y});
         }
         s.polygons.push_back(std::move(poly));
+        // すり抜け床・一方通行の壁: 受け止める側をワールドに (物理と同じ式。docs/ONE_WAY.md)。横から見るナビが見る。
+        if (c->oneWay) {
+            const Vec3 up = physics::OneWayUpWorld(physics::JointFrameOf(game_x_navigation::Unlift(w != ctx.worlds.end() ? w->second : space3d::Mat4{})), c->oneWayUp);
+            s.oneWayUps.push_back({up.x, up.y});
+        }
         out.push_back(std::move(s));
     }
 }

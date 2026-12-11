@@ -17,6 +17,7 @@
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 
+#include <cstdint>
 #include <vector>
 
 namespace rm::weather {
@@ -37,9 +38,19 @@ struct WeatherPlace {
 // 行が z (z の小さい行から)。マスの真ん中のまわり 1 マス四方の、雲を塗った割合 (shares: 0 .. 1)・塗った所の
 // 雲の量 (amounts: 0 .. 1)・その場所だけ降る量 (rains: 0 .. 1: 雨雲)。最初のマスの真ん中が (firstX, firstZ)。
 // 空のまま: 地図が無い (空の雲はどこも同じ)。
+// snows: 降るマスの、降るもののうち雪の割合 (0: 雨 .. 1: 雪。間はみぞれ。並びは rains と同じ。降らないマスは 0)。
+// 答える者の cloudSnows が書く (遠くの幕を雪にする)。空: みな雨。
+// driftX / Z: 地図を作ったときの、雲を運んだ風 (Weather::driftX / Z)。マスの気候の地図の上の場所は
+// (firstX + i x マス - driftX, ...): 答える者はマスを気候の地図の上でそろえる (雲が流れても中身は同じで、firstX が動くだけ)。
+// key: 地図の中身の印 (0: 無い)。同じ key の地図は同じ中身 (firstX / Z と drift だけが違ってよい): 受け取る側は、
+// それから作るもの (空の雨雲の広がり CloudSpreadOf・遠くの幕の雪の割合) を作り置ける。答える者は、渡された `out` の
+// key がもう今の地図のものなら、中身を書き直さない (場所 firstX / Z と drift だけ直す。snows はそのまま)。
 struct PlaceClouds {
     float firstX = 0, firstZ = 0;
     std::vector<float> shares, amounts, rains;
+    std::vector<float> snows;
+    float driftX = 0, driftZ = 0;
+    uint64_t key = 0;
 };
 
 struct WeatherPlaceInfo {
@@ -57,6 +68,11 @@ struct WeatherPlaceInfo {
     // null: grid でカメラの高さ (PlaceCellsFor)。
     void (*cells)(Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets,
                   Vec3 eye, float cell) = nullptr;
+    // 雲の地図 `map` (clouds が書いたもの。カメラ `eye` のまわり) の、降るマスの雪の割合を map.snows に (降る雨粒と雪と
+    // 同じ決め方)。答える者は、マスの気温を地面の高さで聞いてよい (cells と同じ)。遠くの雨の幕 (RainShafts) が使う
+    // (描くたび)。null: snows は空のまま (遠くの幕はみな雨)。
+    void (*cloudSnows)(PlaceClouds& map, const game_production::Scene& scene, const RuntimeRegistry* registry,
+                       const game_production::AssetAccess* assets, Vec3 eye) = nullptr;
 };
 
 // 降水量の倍率の一番大きいもの (答える者はこれまでにする): 粒はこの倍率のぶん (と、その場所だけ降る量の

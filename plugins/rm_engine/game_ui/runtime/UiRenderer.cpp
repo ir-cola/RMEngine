@@ -3,6 +3,7 @@
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "core/asset/BakedImage.h"
+#include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
 #include "platform/Image.h"
 #include "platform/Shell.h"
@@ -99,7 +100,8 @@ const UiRenderer::Picture* UiRenderer::PictureOf(platform::Gfx& gfx, const Asset
         p.tried = true;
         std::string why;
         const auto bytes = asset ? asset(ref) : std::nullopt;
-        const auto baked = bytes ? asset::ReadBakedImage(*bytes, &why) : std::nullopt;
+        p.live = bytes && game_production::ReadRenderPicture(*bytes, nullptr).has_value();
+        const auto baked = bytes && !p.live ? asset::ReadBakedImage(*bytes, &why) : std::nullopt;
         if (baked) {
             const std::span<const uint8_t> data(reinterpret_cast<const uint8_t*>(baked->picture.data()), baked->picture.size());
             const uint32_t most = baked->info.maxSize > 0 ? std::min(baked->info.maxSize, asset::kMaxImageSize) : asset::kMaxImageSize;
@@ -110,7 +112,14 @@ const UiRenderer::Picture* UiRenderer::PictureOf(platform::Gfx& gfx, const Asset
                 p.height = baked->info.height ? baked->info.height : image->height;
             }
         }
-        if (!p.bitmap) log::Warn("ゲーム UI: 画像 ({}) を読めないので色の四角で描きます{}", ref.guid, why.empty() ? std::string() : ": " + why);
+        if (!p.bitmap && !p.live) log::Warn("ゲーム UI: 画像 ({}) を読めないので色の四角で描きます{}", ref.guid, why.empty() ? std::string() : ": " + why);
+    }
+    if (p.live) {
+        // 映す絵: カメラがこのフレームまでに描いた絵 (まだ誰も描いていない: 色の四角)。
+        game_production::PictureTargets::Target* t = live_ ? live_->Find(ref.guid) : nullptr;
+        p.bitmap = t ? t->bitmap : nullptr;
+        p.width = t ? t->width : 0;
+        p.height = t ? t->height : 0;
     }
     return p.bitmap ? &p : nullptr;
 }
@@ -262,13 +271,14 @@ void UiRenderer::DrawImage(const UiNode& n, const Affine& full, platform::Gfx& g
 
 void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
     const UiText& t = *n.text;
-    if (t.text.empty() || n.box.w <= 0 || n.box.h <= 0) return;
+    const std::string& shown = ShownText(t, book_, language_);  // (文字の表のキーがあれば、今の言語の文)
+    if (shown.empty() || n.box.w <= 0 || n.box.h <= 0) return;
     const Font* font = FontOf(gfx, t.fontFile, asset);
     const std::wstring family = font ? font->family : Utf8ToWide(t.font.empty() ? std::string("Yu Gothic UI") : t.font);
     const float size = std::max(t.size, 1.f);
     IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, size, t.bold, t.italic);
     if (!fmt) return;
-    const std::wstring text = Utf8ToWide(t.text);
+    const std::wstring text = Utf8ToWide(shown);
     // 並べ方を決めるものが前のフレームと同じなら、並べた物をそのまま使う (2026-12-03: 毎フレーム作り直し、
     // はみ出したら縮める ではさらに 10 回測り直していた)。色は並べ方に入らない (部分の色は下で毎回付け直す)。
     std::string key;
@@ -354,11 +364,19 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
         const D2D1_POINT_2F at{n.box.x + t.offset.x + ox, n.box.y + t.offset.y + oy};
         if (ID2D1SolidColorBrush* b = Brush(c)) dc_->DrawTextLayout(at, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
     };
-    // 並べた物は前のフレームから使い回すので、前に付けた部分の色がまだ付いている。影と縁取りは自分の色で
+    // 並べた物は前のフレームから使い回すので、前に付けた部分の色 (と文字送りの透明) がまだ付いている。影と縁取りは自分の色で
     // 描くので、先に外す (2026-12-07: 部分の色が影と縁取りにも付いていた)。
-    if (std::any_of(t.runs.begin(), t.runs.end(), [](const UiTextRun& r) { return r.setColor; })) {
-        layout->SetDrawingEffect(nullptr, {0, static_cast<UINT32>(text.size())});
-    }
+    layout->SetDrawingEffect(nullptr, {0, static_cast<UINT32>(text.size())});
+    // 文字送り (会話): まだ見せない文字も並べてから透明に描く (折り返しの位置が途中で動かない)。影と縁取りも隠す。
+    const UiTextRange hidden = t.visible >= 0 ? TextRange(text, t.visible, 1 << 29) : UiTextRange{};
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> clear;
+    auto hide = [&] {
+        if (hidden.length == 0) return;
+        if (!clear && FAILED(dc_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), &clear))) return;
+        layout->SetDrawingEffect(clear.Get(), {hidden.start, hidden.length});
+        if (fresh_) keep_.push_back(clear);
+    };
+    hide();
     if (t.shadow.x != 0 || t.shadow.y != 0) draw(t.shadow.x, t.shadow.y, t.shadowColor);
     if (t.outline > 0) {
         // 縁取り: テキストをそのまわりに描く (8 方向、太いときはその間にさらに 8 方向)。
@@ -379,6 +397,7 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
         layout->SetDrawingEffect(brush.Get(), {r.start, r.length});
         if (fresh_) keep_.push_back(brush);
     }
+    hide();  // (部分の色より後: 見せない文字は透明のまま)
     draw(0, 0, Rainbowed(t.color, RainbowFor(n, &UiRainbow::text)));
     dc_->SetTransform(old);
 }
@@ -574,7 +593,7 @@ void UiRenderer::DrawToggle(const UiNode& n, const Affine& full, const UiPaint& 
 void UiRenderer::DrawInput(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
     const UiInputField& f = *n.input;
     const UiText style = n.text ? *n.text : UiText{};
-    const UiInputView v = InputView(f);
+    const UiInputView v = InputView(f, &ShownPlaceholder(f, book_, language_));
     const float pad = std::clamp(f.padding, 0.f, n.box.w * 0.5f);
     const UiBox in{n.box.x + pad, n.box.y, n.box.w - 2 * pad, n.box.h};
     if (in.w <= 0 || in.h <= 0) return;
@@ -869,7 +888,7 @@ void UiRenderer::DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gf
         stroke.color.a *= n.alpha;
         DrawOutline(n, full, stroke);
     }
-    if (n.button && n.button->focused && n.button->interactable) DrawFocus(n, full);
+    if (n.button && n.button->focused && n.button->interactable && n.focusFrame) DrawFocus(n, full);
 }
 
 }  // namespace rm::game_ui

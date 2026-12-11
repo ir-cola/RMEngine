@@ -12,6 +12,7 @@
 // 最初の有効なもの。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/space2d/runtime/View2D.h"
 
 namespace rm::game_x_2d {
@@ -24,6 +25,8 @@ struct Camera2D {
     RM_PROPERTY(Edit, Label="背景の色", Tooltip="「自分の背景の色を使う」のとき", Min=0, Max=1) Color background{0.10f, 0.10f, 0.12f, 1};
     RM_PROPERTY(Edit, Label="3D の上に重ねる", Tooltip="ゲームの空間が 3D のとき、このカメラで見た 2D の絵をゲームビューの 3D の上に重ねます (点数や体力の表示など)。背景は塗りません")
     bool overlay = true;
+    RM_PROPERTY(Edit, Label="映し方", Tooltip="ゲームのカメラでないときも画面の隅に重ねる (ミニマップ)・映す絵に描く。画面分けはシーンの設定の「画面分け」")
+    game_production::CameraOutput output;
 };
 
 // `world` (場所と回転) に置いたカメラ越しに、`viewHeight` DIP の絵をどう見るか。

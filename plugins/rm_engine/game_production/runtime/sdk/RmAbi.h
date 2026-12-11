@@ -14,12 +14,13 @@
  * stringSet) を通して読み書きする。片側で確保して反対側で解放するものは、ほかにない。
  *
  * このファイルは自分では取り込まない: RM.h が取り込む。ここを変えたら RM_ABI_VERSION を上げる
- * (ABI 7: RmScriptDesc::onEvent。下の部品 - 時間・コルーチン・イベント・エンティティ・マウス・入力 2)。 */
+ * (ABI 7: RmScriptDesc::onEvent。下の部品 - 時間・コルーチン・イベント・エンティティ・マウス・入力 2。
+ *  ABI 8: RmScriptDesc::onCollisionExit / onFixedUpdate)。 */
 #pragma once
 
 #include <stdint.h>
 
-#define RM_ABI_VERSION 7u
+#define RM_ABI_VERSION 8u
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,7 +43,7 @@ enum RmFieldType {
     RmField_Struct = 9, /* RM_STRUCT の struct (RmFieldDesc::structDesc) */
     RmField_List = 10,  /* 上のどれかの std::vector (RmFieldDesc::list。要素の enumDesc /
                            structDesc / assetKinds がフィールドのもの) */
-    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef: char guid[RM_ASSET_ID_SIZE]
+    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef: char guid[RM_ASSET_ID_SIZE]
                            (16 進 32 桁。"" = なし) - ただのバイト列で、エンジンが読み書きする */
 };
 
@@ -136,6 +137,12 @@ typedef struct RmScriptDesc {
     /* ABI 7: rm::Events (RM.h) が送ったイベントがエンティティに届いた。そのフレームの Tick のあと
        (システム / サービスのフックのあとでもある)、開始済みのスクリプトにだけ呼ぶ。スクリプトにないときは null。 */
     void (*onEvent)(void* self, RmEntityId self_entity, const struct RmEvent* event);
+    /* ABI 8: 物理 (RMPhysics.h)。触れていた物から離れた (OnHit の対。トリガーではない)。そのフレームの固定ステップの
+       あと、開始済みのスクリプトにだけ呼ぶ。スクリプトにないときは null。 */
+    void (*onCollisionExit)(void* self, RmEntityId self_entity, RmEntityId other);
+    /* ABI 8: 固定の刻みごと (1 フレームに 0 回以上)、物理が進む直前に。dt = 固定の刻みの秒数。開始済みのスクリプトにだけ
+       呼ぶ。スクリプトにないときは null。 */
+    void (*onFixedUpdate)(void* self, RmEntityId self_entity, float dt);
 } RmScriptDesc;
 
 /* イベント (ABI 7): 名前、送った者 (0: エンジン / 誰でもない)、運んでくるもの。文字列はフックが
@@ -158,7 +165,9 @@ enum RmHook {
     RM_HOOK_TRIGGER_ENTER = 5,
     RM_HOOK_TRIGGER_EXIT = 6,
     RM_HOOK_CLICK = 7, /* ABI 6 */
-    RM_HOOK_EVENT = 8  /* ABI 7 (RmEvent を付けて呼ぶ) */
+    RM_HOOK_EVENT = 8, /* ABI 7 (RmEvent を付けて呼ぶ) */
+    RM_HOOK_COLLISION_EXIT = 9, /* ABI 8 */
+    RM_HOOK_FIXED_UPDATE = 10   /* ABI 8 (dt = 固定の刻み) */
 };
 
 enum RmModuleFlags {
@@ -482,6 +491,31 @@ typedef struct RmGameApi2 {
     int (*loadSceneAt)(void* ctx, int32_t index, const RmTransition* how);
     int (*transitioning)(void* ctx);
 } RmGameApi2;
+
+/* ゲームそのもの、版 3 (docs/SCENE_LOADING.md): 版 2 の全部と、シーンを裏で読む・重ねて読む・切り替えても残す。
+ * 名前はゲームのシーンの一覧の名前 (loadScene と同じ)。
+ * preload: 裏で読み始める (切り替えない。後の loadScene はすぐ切り替わる)。1 = 頼んだ、0 = そんなシーンはない。
+ * loadProgress: 読んでいるシーンの進み具合 0..1 (読んでいない: 1)。戻らない。
+ * loading / loadingScene: 読んでいる途中か (1) / そのシーンの名前 (sceneName と同じようにコピーし、全体の長さを返す)。
+ * addScene: 今のシーンに重ねて読む (読み終わったフレームの後で足す)。1 = 頼んだ、0 = 今のシーン・足してある・切り替えの途中 …
+ * removeScene: 重ねて読んだシーンの物を消す (フレームの終わりに EndPlay)。sceneAdded: 足し終わっているか。
+ * keep: エンティティに「シーンを切り替えても残す」を付ける / 外す (keep 0)。保存はしない。isKept: それか親に付いているか。 */
+#define RM_PART_GAME_VERSION3 3u
+typedef struct RmGameApi3 {
+    void (*quit)(void* ctx);
+    int (*loadScene)(void* ctx, const char* nameUtf8, const RmTransition* how);
+    int (*loadSceneAt)(void* ctx, int32_t index, const RmTransition* how);
+    int (*transitioning)(void* ctx);
+    int (*preload)(void* ctx, const char* nameUtf8);
+    float (*loadProgress)(void* ctx);
+    int (*loading)(void* ctx);
+    uint32_t (*loadingScene)(void* ctx, char* buf, uint32_t cap);
+    int (*addScene)(void* ctx, const char* nameUtf8);
+    int (*removeScene)(void* ctx, const char* nameUtf8);
+    int (*sceneAdded)(void* ctx, const char* nameUtf8);
+    int (*keep)(void* ctx, RmEntityId e, int keep);
+    int (*isKept)(void* ctx, RmEntityId e);
+} RmGameApi3;
 
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */

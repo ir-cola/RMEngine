@@ -112,8 +112,13 @@ float4 LinePS(LineOut i) : SV_Target { return i.col; }
 
 // DRAW (描画ごと。Renderer3D.cpp の draws_): x 物、y 材質、z 骨の行列の最初の行 (kNoBones: 休みの姿勢)、w 空き。
 struct MeshIn  { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD0; uint4 draw : DRAW; };
-struct MeshOut { float4 pos : SV_Position; float3 nrm : NORMAL; float2 uv : TEXCOORD0; float3 wpos : TEXCOORD2; nointerpolation uint2 draw : DRAW; };
-MeshOut MeshVS(MeshIn i) {
+// ppos / pnrm: 物に付いた模様の場所と向き (プラグインの手 Surface の ppos・pn。天候の濡れの点や雪のまだら)。物の空間の
+// 休みの姿勢の位置に world の軸ごとの大きさを掛けたもの (メートル): 物が動いても回っても変わらない - 模様が物に付いて動く
+// (2026-12-09: 前はワールドの位置で、動く物の上を染みが滑った)。向きは同じ空間の法線 (どの面に貼るかを選ぶだけ)。
+struct MeshOut { float4 pos : SV_Position; float3 nrm : NORMAL; float2 uv : TEXCOORD0; float3 wpos : TEXCOORD2; nointerpolation uint2 draw : DRAW;
+                 float3 ppos : TEXCOORD3; float3 pnrm : TEXCOORD1; };
+// 頂点 `i` (動かした後: 骨・形) を描く。`rest` / `restNrm`: その頂点の休みの姿勢 (頂点バッファのまま。模様の場所)。
+MeshOut MeshAt(MeshIn i, float3 rest, float3 restNrm) {
     LoadPlace(i.draw.x);
     MeshOut o;
     float4 w = mul(world, float4(i.pos, 1));
@@ -122,9 +127,14 @@ MeshOut MeshVS(MeshIn i) {
     o.wpos = w.xyz;
     o.uv = i.uv;
     o.draw = i.draw.xy;
+    const float3 scale = float3(length(world._11_21_31), length(world._12_22_32), length(world._13_23_33));  // (world の列 = 物の軸)
+    o.ppos = rest * scale;
+    o.pnrm = restNrm / max(scale, 1e-6);  // (伸ばした空間の法線: 大きさの逆数を掛ける)
     return o;
 }
-
+MeshOut MeshVS(MeshIn i) { return MeshAt(i, i.pos, i.nrm); }
+)"  // (1 つのリテラルは 16 KB まで: 続きは隣のリテラルにつなぐ)
+                                   R"(
 // 草の束 (Renderer3D.h の BundleDraw)。束ごとの数 (b7: x 物、y 材質) と、置き場所の列 (t12: 1 つ = float4 2 つ。
 // xyz 場所、w Y の回りの向き / x 大きさ)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
 // (DRAW のスロットは読まない)。風の揺れ (bundleSway: xz 曲げる向き × 強さ、y 速さ (回 / 秒)、w メッシュの高さ。bundleTime.x 秒):
@@ -155,10 +165,13 @@ MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
         bo.wpos = wp;
         bo.uv = float2((k + i.uv.x) / n, i.uv.y);
         bo.draw = bundleDraw.xy;
+        bo.ppos = wp;
+        bo.pnrm = bo.nrm;
         return bo;
     }
     const float3 p = i.pos * b.x;
     float3 placed = float3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + a.xyz;
+    const float3 still = mul(world, float4(placed, 1)).xyz;  // (揺れる前: 模様は草に付いて揺れる)
     if (any(bundleSway.xz != 0)) {
         const float h = saturate(i.pos.y / bundleSway.w);
         const float wave = 0.6 + 0.4 * sin(bundleTime.x * bundleSway.y * 6.2831853 + (a.x + a.z) * 0.37);
@@ -169,9 +182,16 @@ MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
     float4 w = mul(world, float4(placed, 1));
     o.pos = mul(viewProj, w);
     o.nrm = mul(normalWorld, n);
+    // 目から背を向けた法線は、目に垂直になるまで起こす (MeshPS は目に背を向けた法線を裏返す: 上を向いた草の法線が、
+    // 葉の裏や目より高い葉では下を向き、草が暗くなっていた。2026-12-09)。
+    const float3 nw = normalize(o.nrm), toEye = normalize(eye.xyz - w.xyz);
+    const float facing = dot(nw, toEye);
+    if (facing < 0.05) o.nrm = nw + (0.05 - facing) * toEye;
     o.wpos = w.xyz;
     o.uv = i.uv;
     o.draw = bundleDraw.xy;
+    o.ppos = still;
+    o.pnrm = o.nrm;
     return o;
 }
 
@@ -192,7 +212,7 @@ MeshIn Deformed(MeshIn i, uint vid) {
     i.nrm = float3(a.w, b.x, b.y);
     return i;
 }
-MeshOut DeformedMeshVS(MeshIn i, uint vid : SV_VertexID) { return MeshVS(Deformed(i, vid)); }
+MeshOut DeformedMeshVS(MeshIn i, uint vid : SV_VertexID) { return MeshAt(Deformed(i, vid), i.pos, i.nrm); }
 struct SkinnedMeshIn { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD0; uint4 draw : DRAW; uint4 bone : BONES; float4 weight : WEIGHTS; };
 // 骨で動かした頂点 (モデルの空間): ウェイトで混ぜた 3x4 の行列 (Skinning.h の SkinMatrix) を掛ける。
 // 法線は 3x3 の部分で動かし、長さ 1 に直す (接線はピクセルシェーダーが作るので要らない)。
@@ -220,7 +240,7 @@ MeshIn Skin(SkinnedMeshIn i, uint vid) {
     o.nrm = dot(n, n) > 1e-20 ? normalize(n) : i.nrm;
     return o;
 }
-MeshOut SkinnedMeshVS(SkinnedMeshIn i, uint vid : SV_VertexID) { return MeshVS(Skin(i, vid)); }
+MeshOut SkinnedMeshVS(SkinnedMeshIn i, uint vid : SV_VertexID) { return MeshAt(Skin(i, vid), i.pos, i.nrm); }
 
 // 1 = 光が当たる、0 = 影: `maps` のマップ `tile` (タイルは `grid` 列 x 行に並ぶ) の p での値
 // (割り算の後: x, y -1..1、深度 0..1)。3 x 3 回見る。1 回ごとに 2 x 2 テクセルをすでに混ぜている
@@ -378,7 +398,7 @@ float4 MeshPS(MeshOut i) : SV_Target {
     if (pbr.w > 1.5) mr = mr.rrrr;  // 1 チャンネル (BC4): 灰色の値が両方になる
     float metal = pbr.x * (pbr.w > 0.5 ? mr.b : 1);
     float rough = clamp(pbr.y * (pbr.w > 0.5 ? mr.g : 1), 0.04, 1);
-    Surface(base.rgb, rough, metal, i.wpos, shape);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
+    Surface(base.rgb, rough, metal, i.wpos, shape, i.ppos, i.pnrm);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
     rough = clamp(rough, 0.04, 1);
     float3 glow = emissive.rgb * (emissive.w > 0.5 ? emissionMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));
     // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。
@@ -539,7 +559,8 @@ float4 TerrainPS(MeshOut i) : SV_Target {
     const float3 n = dot(bent, bent) > 1e-12 ? normalize(bent) : shape;
     float3 base = ToLinear(color.rgb) * albedo;
     rough = clamp(rough, 0.04, 1);
-    Surface(base, rough, metal, i.wpos, shape);  // プラグインの手 (天候の濡れ): モデルと同じ
+    // プラグインの手 (天候の濡れ): モデルと同じ。地形は動かないので、模様の場所もワールド (積もった雪の層とそろう)。
+    Surface(base, rough, metal, i.wpos, shape, i.wpos, shape);
     rough = clamp(rough, 0.04, 1);
     const float3 rgb = Fogged(Shade(base, metal, rough, n, toEye, i.wpos) + glow, i.wpos);  // (線形の光: MeshPS と同じ)
     return float4(lerp(rgb, ToLinear(highlight.rgb), rim), 1);
@@ -592,6 +613,8 @@ MeshOut PatchVS(MeshIn i, uint iid : SV_InstanceID) {
     o.wpos = w.xyz;
     o.uv = p / max(last, 1);
     o.draw = patchDraw.xy;
+    o.ppos = o.wpos;  // (TerrainPS はワールドの位置を使う)
+    o.pnrm = o.nrm;
     return o;
 }
 
@@ -612,7 +635,7 @@ float4 PatchPS(MeshOut i) : SV_Target {
 
 // プラグインの手は無し: 面はそのまま。
 constexpr char kNoSurface[] = R"(
-void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n) {}
+void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n, float3 ppos, float3 pn) {}
 )";
 
 }  // namespace
@@ -715,10 +738,13 @@ float MapPast(int k, float3 w) {
 
 const char kSurfaceHlsl[] = R"(
 // プラグインが全部の面に加える手 (RenderFrame::surface)。光を当てる前に働く。そのコードが
-//   void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n)
+//   void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n, float3 ppos, float3 pn)
 // を定義する
-// (albedo: 線形、rough 0.04 .. 1、wpos: ワールドでの位置、n: 面の法線 (形から))
-// し、数値はここから読む。SunShadow(wpos, n)・MapPast(k, w)・shadowInfo が使える。
+// (albedo: 線形、rough 0.04 .. 1、wpos: ワールドでの位置、n: 面の法線 (形から。ワールド)、ppos: 物に付いた
+// 模様の場所 (メートル。物の空間の休みの姿勢の位置 x 物の大きさ: 物が動いても回っても変わらない。地形: wpos)、
+// pn: その空間での法線 (長さ 1 とは限らない。地形: n))
+// し、数値はここから読む。SunShadow(wpos, n)・MapPast(k, w)・shadowInfo が使える。影や地図のような物の外の
+// ものは wpos と n で、面に付いた模様 (点・まだら) は ppos と pn で決めると、動く物の上で模様が滑らない。
 cbuffer SurfaceData : register(b5) {
     float4 surfaceData[16];
 };

@@ -89,6 +89,8 @@ enum class InputControl {
     RM_ITEM(Label="9") D9,
     A = 0x41, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
     F1 = 0x70, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    // 英語のキーボードの 1 の左 (VK_OEM_3)。日本語のキーボードでは @ のキーが同じコード (2026-12-10: デバッグコンソールの既定)。
+    RM_ITEM(Label="` (日本語のキーボードは @)") Backquote = 0xC0,
     RM_ITEM(Label="パッドの下のボタン (Xbox A・PS ×・Switch B)") PadA = 0x100,
     RM_ITEM(Label="パッドの右のボタン (Xbox B・PS ○・Switch A)") PadB,
     RM_ITEM(Label="パッドの左のボタン (Xbox X・PS □・Switch Y)") PadX,
@@ -187,6 +189,42 @@ struct AudioVolumes {
     RM_PROPERTY(Edit, Label="効果音", Min=0, Max=2, Step=0.01, Tooltip="BGM でない音すべて") float effects = 1;
 };
 
+// 立体音響 (HRTF。docs/AUDIO_MIXER.md 9 章)。音 プラグイン (rm_engine/game_x_audio) が使う。スクリプトは遊ぶ人の設定で変えてよい
+// (rm::Audio::SetHrtf)。
+RM_ENUM(Label="立体音響")
+enum class HrtfSetting {
+    RM_ITEM(Label="自動 (ヘッドホンのとき)") Auto,
+    RM_ITEM(Label="いつも") On,
+    RM_ITEM(Label="使わない") Off,
+};
+
+RM_STRUCT(Label="立体音響")
+struct SpatialSoundSettings {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="ヘッドホンで上下・前後からも聞こえるようにします (HRTF)。自動: Windows が出す先をヘッドホンと言うときだけ (スピーカーでは変に聞こえるため)。遊ぶ人の設定画面からはスクリプトの rm::Audio::SetHrtf で") HrtfSetting use = HrtfSetting::Auto;
+    RM_PROPERTY(Edit, Label="同時に掛ける数", Min=1, Max=128, Tooltip="立体音響を同時に掛ける音の数の上限。大きく聞こえる順に選び、ほかは左右に振るだけにします (1 つごとに計算が重くなります)") int voices = 32;
+};
+
+// ゲームの中の言語 (docs/LANGUAGE_DIALOG.md)。ゲーム UI (rm_engine/game_ui) が使う: 文字 (UI) の「文字の表のキー」・
+// スクリプトの rm::Lang・会話。エディターの画面の言語 (Tr) とは別の物。
+RM_STRUCT(Label="言語")
+struct LanguageSettings {
+    RM_PROPERTY(Edit, Label="言語の一覧", Tooltip="ゲームが出せる言語の記号 (ja・en・zh-Hans など)。上が先: 文字の表に今の言語の文が無いときは、この順に次の言語の文を出します")
+    std::vector<std::string> list{"ja", "en"};
+    RM_PROPERTY(Edit, Label="最初の言語", Tooltip="遊ぶ人がまだ言語を選んでいないときの言語 (一覧の記号)。空: Windows の言語 (一覧に無ければ一覧の 1 つ目)。遊ぶ人が選んだ言語 (rm::Lang::Set) はセーブの所の language.json に残ります")
+    std::string start;
+    RM_PROPERTY(Edit, Label="文字の表", Tooltip="ゲームの文字の表 (.rmtext。アセットのパネルの右クリック →「作成」→「文字の表」、またはパネル「文字の表」で作ります)。同じキーが 2 つの表にあるときは上の表の物",
+                AssetKind=".rmtext")
+    std::vector<AssetRef> tables;
+};
+
+// デバッグコンソール (プラグイン「デバッグコンソール」rm_engine/debug_console。docs/DEBUG_CONSOLE.md)。プラグインが無いときも
+// 書かれたまま持つ (音量・言語と同じく、ゲーム全体の設定はここに置く)。
+RM_STRUCT(Label="デバッグコンソール")
+struct DebugConsoleSettings {
+    RM_PROPERTY(Edit, Label="開くキー", Tooltip="Play 中と、書き出しで「デバッグコンソールを入れる」にしたゲームで、デバッグコンソールを開く・閉じるキー。開いている間、キーボードはゲームに届きません")
+    InputControl key = InputControl::Backquote;
+};
+
 RM_STRUCT(Label="ゲームの設定")
 struct GameSettings {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="書き出した exe の名前とウィンドウのタイトルに使います") std::string title = "My Game";
@@ -217,8 +255,20 @@ struct GameSettings {
     // ゲーム全体の値: Play のたびに (そして止まったときに) ここに戻る。rm::Save がこれを書く。
     RM_PROPERTY(Edit, Label="グローバル変数", Tooltip="ゲーム全体の値 (シーンを切り替えても残る)。スクリプトからは Global::名前。rm::Save::Write で保存できます") std::vector<GlobalVariable> globals;
     RM_PROPERTY(Edit, Label="音量", Tooltip="全体・BGM・効果音の大きさ。Play 中に変えるとすぐ聞こえ方が変わります") AudioVolumes volume;
+    // 音のバスと効果 (docs/AUDIO_MIXER.md。中身は音のプラグインが読む)。
+    RM_PROPERTY(Edit, Label="ミキサー", Tooltip="バスの木と効果 (.rmmixer。アセットのパネルの右クリック →「作成」→「ミキサー」、またはミキサーのパネルで作ります)。空: 全体の下に BGM と効果音だけ", AssetKind=".rmmixer") AssetRef mixer;
+    RM_PROPERTY(Edit, Label="立体音響", Tooltip="ヘッドホンで上下・前後からも聞こえる音 (HRTF)。音源の「立体音響」の付いた、距離で小さくする音に掛かります") SpatialSoundSettings spatialSound;
     // シーンの切り替えの演出の既定 (docs/SCENE_TRANSITION.md): スクリプトの LoadScene と UI のボタンが演出を指定しないとき。
     RM_PROPERTY(Edit, Label="シーンの切り替えの演出", Tooltip="演出を指定しないシーンの切り替え (スクリプトの rm::Game::LoadScene(名前)・UI のボタン) に使います。カットは演出なし") SceneTransition transition = CutTransition();
+    // シーンを裏で読む・重ねて読む・残す (docs/SCENE_LOADING.md)。どちらもゲームのシーンの一覧にあるシーン。空: なし。
+    RM_PROPERTY(Edit, Label="いつも読むシーン", Tooltip="ゲームの始め (Play・書き出したゲーム) に最初のシーンに重ねて読み、その物は全部シーンを切り替えても残ります。BGM や管理役を置くシーンに。空: なし", AssetKind=".rmscene")
+    AssetRef alwaysScene;
+    RM_PROPERTY(Edit, Label="読み込み中のシーン", Tooltip="切り替えの幕が閉じても次のシーンを読み終わっていないとき、その間だけ見せるシーン (スクリプトの rm::Game::LoadProgress で進み具合のバーを出せます)。空: 幕を閉じたまま待ちます", AssetKind=".rmscene")
+    AssetRef loadingScene;
+    // ゲームの中の言語と文字の表 (docs/LANGUAGE_DIALOG.md)。
+    RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
+    RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
+    DebugConsoleSettings debugConsole;
 };
 
 }  // namespace rm::game_production

@@ -27,6 +27,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,7 +52,7 @@ using particles::ParticleEmitter;
 using particles::ParticleModule;
 using particles::ParticleValue;
 
-constexpr float kPad = 8, kRow = 26, kIndent = 18;
+constexpr float kPad = 8, kRow = 26, kIndent = 18, kParentW = 40;
 
 // エフェクトのファイルの 1 回の編集: 前と後の中身 (1 つの欄に打つ間は 1 件)。
 class EffectCommand final : public ICommand {
@@ -125,8 +126,14 @@ editor::Inspectable EmitterInspectable(std::shared_ptr<EmitterInspect> s) {
         b.onEdit = [s](editor::InspectBlock::Change ch) {
             EditEffect(*s->host, s->ref, ch.label, ch.merge, [&](ParticleEffect& e) {
                 if (s->index >= e.emitters.size()) return;
+                const std::string before = e.emitters[s->index].name;
                 const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<ParticleEmitter>(), &e.emitters[s->index], nullptr, ch.path);
                 if (pt.field) reflect::LoadField(*pt.field, pt.owner, ch.after, nullptr, nullptr);
+                // 名前を変えた: それを親に挙げている子も新しい名前に (サブエミッターがつながったまま)。
+                if (const std::string after = e.emitters[s->index].name; after != before) {
+                    e.emitters[s->index].name = before;
+                    particles::RenameEmitter(e, s->index, after);
+                }
             });
         };
         return std::vector<editor::InspectBlock>{std::move(b)};
@@ -278,6 +285,7 @@ public:
         // メニューが前のフレームで選んだもの (そのオーバーレイは、このビューが描いたあとに動いた: そのときシーンには何もない)。
         if (const int chosen = std::exchange(chosenEmitter_, -1); chosen >= 0) AddEmitters(host, particles::EffectPresets()[static_cast<size_t>(chosen)]);
         if (const int chosen = std::exchange(chosenModule_, -1); chosen >= 0) AddModule(host, chosen);
+        if (const int chosen = std::exchange(chosenParent_, -1); chosen >= 0) SetParent(host, chosen);
         Menus(c);
     }
 
@@ -285,7 +293,7 @@ public:
     // ＋ エミッター のはプレビューの下に隠れ、＋ モジュール のはタブの下端で切れた)。
     // 選んだものを覚えるだけで、Draw が次のフレームでそれをする。
     void Menus(ui::Context& c) {
-        if (!createMenu_.open && !emitterMenu_.open && !addMenu_.open) return;
+        if (!createMenu_.open && !emitterMenu_.open && !addMenu_.open && !parentMenu_.open) return;
         c.AddOverlay([this, &c] {
             const bool was = c.InputEnabled();
             c.SetInputEnabled(true);
@@ -294,8 +302,13 @@ public:
             if (addMenu_.open) {
                 if (const int chosen = w::MenuPopup(c, addMenu_, AddMenuItems(), 240); chosen >= 0) chosenModule_ = chosen;
             }
+            if (parentMenu_.open) {
+                std::vector<w::MenuItem> items;
+                for (const ParentChoice& p : parentChoices_) items.push_back({p.label, {}, true, false, p.current});
+                if (const int chosen = w::MenuPopup(c, parentMenu_, items, 300); chosen >= 0) chosenParent_ = chosen;
+            }
             c.SetInputEnabled(was);
-            if (chosenCreate_ >= 0 || chosenEmitter_ >= 0 || chosenModule_ >= 0) c.RequestRedraw();
+            if (chosenCreate_ >= 0 || chosenEmitter_ >= 0 || chosenModule_ >= 0 || chosenParent_ >= 0) c.RequestRedraw();
         });
     }
 
@@ -372,7 +385,10 @@ private:
     // プリセットのエフェクト。エミッターの名前は画面の言語で。
     static ParticleEffect Made(const particles::EffectPreset& preset) {
         ParticleEffect e = preset.make();
-        for (ParticleEmitter& em : e.emitters) em.name = TrU8(em.name);
+        for (ParticleEmitter& em : e.emitters) {
+            em.name = TrU8(em.name);
+            if (!em.parent.empty()) em.parent = TrU8(em.parent);
+        }
         return e;
     }
 
@@ -412,7 +428,26 @@ private:
     // プリセットのエミッターを、エフェクトの終わりに足す (煙つきの火: 2 つ)。
     void AddEmitters(game_production::SceneViewHost& host, const particles::EffectPreset& preset) {
         const ParticleEffect add = Made(preset);
-        EditEffect(host.host, ref_, "エミッターを足す", 0, [&add](ParticleEffect& e) { e.emitters.insert(e.emitters.end(), add.emitters.begin(), add.emitters.end()); });
+        EditEffect(host.host, ref_, "エミッターを足す", 0, [&add](ParticleEffect& e) {
+            // 名前がもうあれば「炎 2」のように変える (足したもの同士の親子は、新しい名前でつなぎ直す)。
+            const size_t first = e.emitters.size();
+            e.emitters.insert(e.emitters.end(), add.emitters.begin(), add.emitters.end());
+            for (size_t i = first; i < e.emitters.size(); ++i) {
+                const std::string base = e.emitters[i].name;
+                std::string name = base;
+                for (int n = 2; n < 1000; ++n) {
+                    bool used = false;
+                    for (size_t j = 0; j < e.emitters.size(); ++j) used = used || (j != i && e.emitters[j].name == name);
+                    if (!used) break;
+                    name = std::format("{} {}", base, n);
+                }
+                if (name == base) continue;
+                e.emitters[i].name = name;
+                for (size_t j = first; j < e.emitters.size(); ++j) {
+                    if (j != i && e.emitters[j].parent == base) e.emitters[j].parent = name;
+                }
+            }
+        });
         emitter_ = effect_ ? effect_->emitters.size() : 0;
         module_ = -1;
     }
@@ -438,8 +473,17 @@ private:
             const float dt = drawnAt_ < 0 ? 0.f : static_cast<float>(std::clamp(now - drawnAt_, 0.0, 0.1));
             drawnAt_ = now;
             player_->Set(effect_, [&](const ParticleModule& m, std::string& file) { return Source(host, m, file); });
-            static constexpr float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            player_->Advance(gfx.D3D(), gfx.D3DContext(), kIdentity, dt);
+            // 床から 1 m 上に置き、床 (高さ 0 の平面) に当たる (2026-12-10: 稲妻・ビームが床で止まり、当たった所の
+            // 火花が見える。粒の「当たる: コライダー」も床で跳ねる)。
+            static constexpr float kAbove[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
+            particles::CollisionShape ground{};
+            ground.type = particles::CollisionType::Plane;
+            ground.axisX[0] = 1;
+            ground.axisY[1] = 1;
+            ground.axisZ[2] = 1;
+            particles::CollisionWorld collide;
+            collide.shapes = std::span<const particles::CollisionShape>(&ground, 1);
+            player_->Advance(gfx.D3D(), gfx.D3DContext(), kAbove, dt, &collide);
             for (const std::string& p : player_->TakeProblems()) {
                 if (told_.insert(p).second) log::Warn("{}", p);
             }
@@ -456,7 +500,7 @@ private:
     // エミッターとそのモジュール (上から: この順に動く)。
     void DrawList(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host) {
         float content = 0;
-        for (const ParticleEmitter& e : effect_->emitters) content += (kRow + 2) * (2 + static_cast<float>(e.modules.size())) + 6;
+        for (const ParticleEmitter& e : effect_->emitters) content += (kRow + 2) * (particles::IsLine(e) ? 1.f : 2 + static_cast<float>(e.modules.size())) + 6;
         const float scroll = w::BeginScroll(c, "particles.list", r, content);
         float y = r.y - scroll;
         ui::TextStyle ts;
@@ -466,14 +510,33 @@ private:
             const ParticleEmitter& e = emitters[i];
             const std::string key = std::format("particles.e{}", i);
             const ui::Rect row{r.x, y, r.w, kRow};
-            const auto res = w::Selectable(c, key, {row.x, row.y, row.w - kRow, row.h}, emitter_ == i && module_ < 0);
+            const float parentW = e.kind == particles::EmitterKind::Particles ? kParentW : 0.f;
+            const auto res = w::Selectable(c, key, {row.x, row.y, row.w - kRow - parentW, row.h}, emitter_ == i && module_ < 0);
             ts.bold = true;
-            c.P().Text(row.Inset(8, 0, kRow + 4, 0), e.enabled ? Utf8ToWide(e.name) : TrF(L"{} (使わない)", Utf8ToWide(e.name)), ts);
+            std::wstring title = e.enabled ? Utf8ToWide(e.name) : TrF(L"{} (使わない)", Utf8ToWide(e.name));
+            if (e.kind == particles::EmitterKind::Lightning) title += L"  " + Tr(L"(稲妻)");
+            if (e.kind == particles::EmitterKind::Beam) title += L"  " + Tr(L"(ビーム)");
+            const ui::Rect titleRect = row.Inset(8, 0, kRow + parentW + 4, 0);
+            c.P().Text(titleRect, title, ts);
             ts.bold = false;
+            // サブエミッター: 親と、いつ出すか。
+            if (e.kind == particles::EmitterKind::Particles && e.trigger != particles::SpawnTrigger::Self) {
+                ui::TextStyle ps = ts;
+                ps.color = particles::ParentIndex(*effect_, i) >= 0 ? theme::TextDim : theme::Danger;
+                ps.h = ui::HAlign::Right;
+                c.P().Text(titleRect, TriggerText(e), ps);
+            }
             if (res.clicked) {
                 emitter_ = i;
                 module_ = -1;
                 InspectEmitter(host, i);
+            }
+            if (parentW > 0) {
+                const ui::Rect pb{row.Right() - kRow - parentW, row.y, parentW, kRow};
+                if (w::Button(c, key + ".parent", pb, Tr(L"親"), w::ButtonKind::Ghost)) {
+                    OpenParentMenu(i);
+                    parentMenu_.OpenAt(pb.x, pb.Bottom());
+                }
             }
             if (w::IconButton(c, key + ".remove", {row.Right() - kRow, row.y, kRow, kRow}, w::Icon::Close)) {
                 EditEffect(host.host, ref_, "エミッターを消す", 0, [i](ParticleEffect& ef) {
@@ -483,6 +546,10 @@ private:
                 break;  // (リストが途中で変わった: 次のフレームで描き直す)
             }
             y += kRow + 2;
+            if (particles::IsLine(e)) {  // (線はモジュールを使わない: 値はインスペクターで)
+                y += 6;
+                continue;
+            }
             for (size_t j = 0; j < e.modules.size(); ++j) {
                 const ParticleModule& m = e.modules[j];
                 const std::string mkey = std::format("{}.m{}", key, j);
@@ -525,6 +592,53 @@ private:
             y += kRow + 8;
         }
         w::EndScroll(c, "particles.list", r, content);
+    }
+
+    // 子の行に出す、親といつ出すか (「← 打ち上げ (消えたとき)」)。
+    static std::wstring TriggerText(const ParticleEmitter& e) {
+        using T = particles::SpawnTrigger;
+        const std::wstring name = Utf8ToWide(e.parent);
+        switch (e.trigger) {
+            case T::ParentBirth: return TrF(L"← {} (生まれたとき)", name);
+            case T::ParentDeath: return TrF(L"← {} (消えたとき)", name);
+            case T::ParentHit: return TrF(L"← {} (当たったとき)", name);
+            case T::ParentLineHit: return TrF(L"← {} (当たっている所)", name);
+            case T::Self: break;
+        }
+        return {};
+    }
+
+    // 「親」のメニュー: 親なし、ほかの粒のエミッターの 生まれた・消えた・当たった、線のエミッターの 当たっている所。
+    void OpenParentMenu(size_t child) {
+        using T = particles::SpawnTrigger;
+        parentFor_ = child;
+        parentChoices_.clear();
+        const ParticleEmitter& me = effect_->emitters[child];
+        parentChoices_.push_back({Tr(L"親なし (自分で出す)"), T::Self, {}, me.trigger == T::Self});
+        for (size_t j = 0; j < effect_->emitters.size(); ++j) {
+            const ParticleEmitter& p = effect_->emitters[j];
+            if (j == child || p.name.empty()) continue;
+            const std::wstring name = Utf8ToWide(p.name);
+            auto add = [&](const std::wstring& label, T t) { parentChoices_.push_back({label, t, p.name, me.trigger == t && me.parent == p.name}); };
+            if (particles::IsLine(p)) {
+                add(TrF(L"{} が当たっている所から", name), T::ParentLineHit);
+            } else {
+                add(TrF(L"{} の粒が生まれたとき", name), T::ParentBirth);
+                add(TrF(L"{} の粒が消えたとき", name), T::ParentDeath);
+                add(TrF(L"{} の粒が当たったとき", name), T::ParentHit);
+            }
+        }
+    }
+
+    void SetParent(game_production::SceneViewHost& host, int chosen) {
+        if (chosen < 0 || static_cast<size_t>(chosen) >= parentChoices_.size()) return;
+        const ParentChoice choice = parentChoices_[static_cast<size_t>(chosen)];
+        const size_t i = parentFor_;
+        EditEffect(host.host, ref_, "親のエミッターを選ぶ", 0, [&](ParticleEffect& e) {
+            if (i >= e.emitters.size()) return;
+            e.emitters[i].trigger = choice.trigger;
+            e.emitters[i].parent = choice.parent;
+        });
     }
 
     // ＋ モジュール の行 `chosen` (AddMenuItems) を、それを開いたエミッターにする。
@@ -731,7 +845,16 @@ private:
     std::map<std::string, std::string> texts_;  // 打っている間の数の欄の文字
     w::Popup addMenu_;
     w::Popup createMenu_, emitterMenu_;  // プリセット: 新しいエフェクト / それに足すエミッター
-    int chosenCreate_ = -1, chosenEmitter_ = -1, chosenModule_ = -1;  // メニューが選んだもの (次の Draw でする)
+    int chosenCreate_ = -1, chosenEmitter_ = -1, chosenModule_ = -1, chosenParent_ = -1;  // メニューが選んだもの (次の Draw でする)
+    struct ParentChoice {
+        std::wstring label;
+        particles::SpawnTrigger trigger;
+        std::string parent;
+        bool current = false;
+    };
+    w::Popup parentMenu_;
+    std::vector<ParentChoice> parentChoices_;
+    size_t parentFor_ = 0;
     size_t addTo_ = 0;
     std::set<std::string> told_;
     ModuleFiles modules_;

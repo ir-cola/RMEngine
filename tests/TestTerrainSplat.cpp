@@ -324,12 +324,13 @@ RM_TEST(TerrainSplat_ShaderCompiles) {
     CHECK(Compiles(plain, "TerrainPS", "ps_4_0", &error));
     CHECK(Compiles(plain, "MeshPS", "ps_4_0", &error));
     const std::string wet = space3d::RendererShaderText(R"(
-void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n) {
+void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n, float3 ppos, float3 pn) {
     float wet = saturate(surfaceData[0].x) * saturate(n.y);
     albedo *= lerp(1, 0.5, wet);
     rough = lerp(rough, 0.1, wet);
 }
 )");
     CHECK(Compiles(wet, "TerrainPS", "ps_4_0", &error));
+    CHECK(Compiles(wet, "PatchPS", "ps_4_0", &error));
     if (!error.empty()) std::printf("%s\n", error.c_str());
 }

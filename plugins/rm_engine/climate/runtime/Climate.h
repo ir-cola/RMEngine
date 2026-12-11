@@ -326,6 +326,8 @@ public:
     ClimateHere At2D(Vec2 position) const;
     // エリアの外の気候 (シーンに設定が無ければ既定の値)。
     const ClimateSettings& Settings() const { return settings_; }
+    // 塗った地図の表 (PaintTablesOf。塗った所が無い: null)。同じ中身の地図は同じ表 (作り置きの印に使える)。
+    const std::shared_ptr<const PaintTables>& Paint() const { return paint_; }
 
     struct Zone3D {
         int entity = 0;

@@ -13,6 +13,7 @@
 // Y が上 - UI は平面の上にない)。純粋な値 - 配置は UiLayout.h、描画は UiRenderer.h。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -48,8 +49,11 @@ struct UiCanvas {
     RM_PROPERTY(Edit, Label="手前の順", Tooltip="キャンバスどうしで、大きいほど手前に描き、ボタンも先に押されます", Min=-100000, Max=100000) int order = 0;
     RM_PROPERTY(Edit, Label="セーフエリアの中に", Tooltip="ゲームの設定の「画面」のセーフエリアを除いた所に UI を並べます") bool safeArea = true;
     RM_PROPERTY(Edit, Label="キーとパッドで選ぶ", Tooltip="十字キー・左スティック・矢印キーでボタンを選び、決定で押し、戻るでウィンドウを戻ります (表に出ているいちばん手前のキャンバスだけ。割り当てはゲームの設定の「入力」の UIUp / UIDown / UILeft / UIRight / UISubmit / UICancel)") bool navigation = true;
+    RM_PROPERTY(Edit, Label="選んだボタンに枠", Tooltip="キー・パッドで選んでいるボタンのまわりに白い枠を描きます。オフ: 枠を描かない (ボタンの「乗ったとき」の色・大きさ・画像だけで、選んでいることを見せる)", ShowIf="navigation") bool focusFrame = true;
     RM_PROPERTY(Edit, Label="最初に選ぶボタン", Tooltip="このウィンドウが出たときに選んでいるボタン。無ければ左上のボタン") EntityRef firstButton;
     RM_PROPERTY(Edit, Label="戻るで押すボタン", Tooltip="「戻る」でこのボタンを押します。無ければ、このウィンドウを閉じて前のウィンドウに戻ります") EntityRef cancelButton;
+    RM_PROPERTY(Edit, Label="プレイヤーの画面", Tooltip="シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)")
+    game_production::InsetScreen player = game_production::InsetScreen::Whole;
     RM_TRANSIENT() UiLive live;  // 今動いているウィンドウ (その 出る・消える動き)
 };
 
@@ -276,7 +280,9 @@ struct UiTextRun {
 
 RM_STRUCT(Label="文字 (UI)")
 struct UiText {
-    RM_PROPERTY(Edit, Label="文字", Tooltip="出す文字。改行もそのまま出ます") std::string text = "文字";
+    RM_PROPERTY(Edit, Label="文字", Tooltip="出す文字。改行もそのまま出ます。「文字の表のキー」があるときは、表に文が無いときだけ出ます") std::string text = "文字";
+    RM_PROPERTY(Edit, Label="文字の表のキー", Tooltip="ゲームの設定の「言語」の文字の表のキー (title.start など)。空でなければ、今の言語の文を出します (表はパネル「文字の表」で書きます)。スクリプトの rm::UI::SetText で文字を決めると外れます")
+    std::string key;
     RM_PROPERTY(Edit, Label="フォント", Tooltip="Windows に入っているフォントの名前 (Yu Gothic UI・Meiryo UI・Yu Mincho など)。下の「フォントのファイル」があればそちらを使います")
     std::string font = "Yu Gothic UI";
     RM_PROPERTY(Edit, Label="フォントのファイル", Tooltip="Assets の .ttf / .otf。書き出したゲームに入るので、Windows に無いフォントも出ます", AssetKind="font")
@@ -300,11 +306,12 @@ struct UiText {
     RM_PROPERTY(Edit, Label="はみ出したら縮める", Tooltip="枠に入りきらないとき、入るまで文字を小さくします") bool shrinkToFit = false;
     RM_PROPERTY(Edit, Label="文字だけずらす", Tooltip="見た目だけ文字をずらします (枠・折り返し・マウスの当たりは動かない)", Min=-1000, Max=1000) Vec2 offset{0, 0};
     RM_PROPERTY(Edit, Label="部分のスタイル", Tooltip="一部の文字だけ太字・色・大きさなどを変えます (後ろの物が勝つ)") std::vector<UiTextRun> runs;
+    RM_TRANSIENT() int visible = -1;  // 見せる文字の数 (会話の文字送り。-1: 全部。残りも並べてから透明に描く)
 };
 
 RM_STRUCT(Label="画像 (UI)")
 struct UiImage {
-    RM_PROPERTY(Edit, Label="画像", Tooltip="画像のアセット。無いときは色の四角", AssetKind="image") AssetRef image;
+    RM_PROPERTY(Edit, Label="画像", Tooltip="画像のアセット。無いときは色の四角。映す絵 (.rmrt) を選ぶと、そこに描くカメラの今の絵 (ミニマップ・監視カメラ)", AssetKind="image,.rmrt") AssetRef image;
     RM_PROPERTY(Edit, Label="色", Tooltip="画像の色に掛けます (白でそのまま)。透明度も効きます", Min=0, Max=1) Color color{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="9 スライス (左・上)", Tooltip="画像の左と上の縁の幅 (画像のピクセル)。縁は伸ばさず、真ん中だけを伸ばします (枠やボタンの絵)", Min=0, Max=16384)
     Vec2 sliceTopLeft{0, 0};
@@ -457,6 +464,7 @@ RM_STRUCT(Label="入力欄 (UI)")
 struct UiInputField {
     RM_PROPERTY(Edit, Label="入っている文字", Tooltip="ゲームの始めに入っている文字。打った文字はここに入ります (スクリプトの rm::UI::Text)") std::string text;
     RM_PROPERTY(Edit, Label="空のときの案内", Tooltip="何も入っていないときに薄く出す文字") std::string placeholder = "ここに入力";
+    RM_PROPERTY(Edit, Label="案内の文字の表のキー", Tooltip="空でなければ、案内に文字の表の今の言語の文を出します") std::string placeholderKey;
     RM_PROPERTY(Edit, Label="案内の色", Min=0, Max=1) Color placeholderColor{1, 1, 1, 0.4f};
     RM_PROPERTY(Edit, Label="最大の文字数", Tooltip="0 なら決めない (見える 1 文字を 1 と数えます)", Min=0, Max=100000) int maxLength = 0;
     RM_PROPERTY(Edit, Label="入力できる文字", Tooltip="整数・数・英字と数字: ほかの文字は入りません (全角の数字と英字は半角にします)")

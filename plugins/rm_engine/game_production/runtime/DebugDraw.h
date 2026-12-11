@@ -22,6 +22,8 @@
 
 namespace rm::game_production {
 
+class Scene;
+
 enum class DebugSpace : uint8_t { Space3D, Space2D };
 
 struct DebugLine {
@@ -58,6 +60,17 @@ private:
     double clock_ = 0;
     size_t dropped_ = 0;
     bool noticeDue_ = false, noticeTold_ = false;
+};
+
+// --- プラグインが見せられる線 (デバッグコンソールの lines コマンド) ------------------------------------------
+// RuntimeRegistry の口: 項目は PlayLinesInfo (static)。デバッグコンソールが、オンにされた物を毎フレーム (スクリプトと
+// システムの後) ホストの線の置き場 (ScriptWorld::hostLines) に描かせる: エディターの Play はゲームビューとシーンビューに、
+// 書き出したゲームは空間の描き手が描く。線は 0 秒 (そのフレームだけ) で足す。
+inline constexpr char kPlayLinesPoint[] = "rm_engine.game_production.play_lines";
+struct PlayLinesInfo {
+    const char* name = "";   // コマンドで使う名前 (英字: "physics" → lines physics on・physics.lines on)
+    const char* label = "";  // 日本語の名前 ("物理" → 別名「物理の線」)。コンソールの一覧に出す
+    void (*lines)(const Scene& scene, DebugDraw& out) = nullptr;
 };
 
 }  // namespace rm::game_production

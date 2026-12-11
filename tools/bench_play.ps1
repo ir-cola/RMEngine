@@ -4,13 +4,22 @@
 # -Template は <プラグイン>/<テンプレートの id> (作者は rm_engine)。例: physics/physics_3d、game_x_navigation/nav_3d
 # -View は前に出すタブ: game (ゲームビュー。Play で見るもの) / scene (シーンビュー)
 # -Debug はデバッグの窓も開いて、それを描く時間も計る
+# -Edit は Play せずに、エディターのまま同じだけのコマを計る (シーンの設定をいじっている間のシーンビュー・ゲームビューの重さ)
 # -Many N は大きなシーンを測る: シーンの最後の「絵を持つ物」(子の無い MeshRenderer / Sprite) を N 個に増やして格子に並べる
 # -TerrainChunks N は広い地形を測る (地形の見本 game_x_terrain/terrain_3d と一緒に): 見本の .rmterrain を N x N 区画
 #   (区画 1 つ = 64 マス。見本のマスは 2 m なので 16 で 2 km 四方) の、山と谷の起伏 (決まった式) に作り直し、地形の
 #   真ん中を原点に置く。見本が草木を持っていれば、草木の濃さも決まった式で塗る (1 つ目の種類 = 林のまとまり、ほか = 一面)
+# -Weather W は天候を変えて測る (3D の見本): シーンの設定「天候」を、天気のテンプレートと同じ値にする
+#   (clear: 快晴 / rain: 雨 / downpour: どしゃぶり / storm: 嵐 (雷つき) / snow: 雪 / blizzard: 吹雪)。雪の 2 つは
+#   シーンの設定「気候」の気温も -5 ℃ にする (つなぎ 天候 × 気候 があると、雨か雪かは気温で決まるため)。空がオフの
+#   シーンは「地球の空」にする (天候の雲は地球の空に出る)。このエンジンにプラグイン 天候・気候 とそのつなぎが無ければ
+#   入れる (エンジンの Plugins から %LOCALAPPDATA%\RM_Engine\Engines\<このエンジン>\Plugins へ写す: Hub で入れたのと同じ。
+#   入れたままにする)
+# -RainCloud は気候の地図に雨雲 (降る量 60) を塗る: x -60..60 m・z -100..20 m (見本のキャラクターのいる所) と、
+#   z 200..320 m (遠くの雨の幕と空の雨雲)。-Weather と一緒に使える (-Weather なし: 晴れの天気に雨雲だけ)
 # Hub の設定 (最近のプロジェクトの一覧) は、終わったら元に戻す (計るためのプロジェクトを残さない)
 param([string]$Template = 'game_x_3d/game_3d', [int]$Frames = 300, [string]$Config = 'Release', [ValidateSet('scene', 'game')][string]$View = 'game', [switch]$Debug, [int]$Many = 0,
-    [int]$TerrainChunks = 0)
+    [int]$TerrainChunks = 0, [ValidateSet('', 'clear', 'rain', 'downpour', 'storm', 'snow', 'blizzard')][string]$Weather = '', [switch]$RainCloud, [switch]$Edit)
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
@@ -123,6 +132,75 @@ if ($Many -gt 1) {
         Write-Host "$($file.Name): 「$($src.name)」を $Many 個に"
     }
 }
+if ($Weather -or $RainCloud) {
+    # このエンジンの入っているプラグインの置き場 (editor/app/EngineKey.cpp と同じ名前: exe のフォルダーの FNV-1a 64)。
+    Add-Type -TypeDefinition @'
+using System;
+public static class RmBenchEngineKey {
+    public static string Of(string dir) {
+        string full = dir.Replace('/', '\\').TrimEnd('\\').ToLowerInvariant();
+        ulong h = 1469598103934665603UL;
+        foreach (char ch in full) { h ^= (ushort)ch; h = unchecked(h * 1099511628211UL); }
+        string last = System.IO.Path.GetFileName(full), name = "";
+        foreach (char ch in last) {
+            if (name.Length >= 24) break;
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_') name += ch;
+        }
+        if (name.Length == 0) name = "engine";
+        return name + "-" + h.ToString("x16");
+    }
+}
+'@
+    $exeDir = Split-Path $engine -Parent
+    $installed = Join-Path $env:LOCALAPPDATA ('RM_Engine\Engines\' + [RmBenchEngineKey]::Of($exeDir) + '\Plugins\rm_engine')
+    foreach ($name in @('weather', 'weather_x_physics', 'climate', 'climate_x_3d', 'weather_x_climate')) {
+        $to = Join-Path $installed $name
+        $from = Join-Path $exeDir "Plugins\rm_engine\$name"
+        if ((Test-Path $from) -and -not (Test-Path $to)) {
+            New-Item -ItemType Directory -Force $installed | Out-Null
+            Copy-Item $from $to -Recurse
+            Write-Host "プラグインを入れました: $name"
+        }
+    }
+    # (雲の量, 降水量, 雪にする, 霧の量, 雷, 風の強さ): Weather.cpp の ApplyPreset と同じ値
+    $looks = @{
+        ''       = @(20, 0, $false, 0, $false, 2)
+        clear    = @(0, 0, $false, 0, $false, 1)
+        rain     = @(90, 50, $false, 10, $false, 4)
+        downpour = @(100, 80, $false, 25, $false, 7)
+        storm    = @(100, 100, $false, 40, $true, 22)
+        snow     = @(85, 50, $true, 10, $false, 2)
+        blizzard = @(100, 100, $true, 50, $false, 18)
+    }
+    $l = $looks[$Weather]
+    $cold = $l[2]
+    foreach ($sf in Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmscene') {
+        $scene = [IO.File]::ReadAllText($sf.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        $list = [Collections.ArrayList]::new()
+        if ($scene.PSObject.Properties['settings']) {
+            foreach ($s in $scene.settings) {
+                if ($s.type -notin @('rm::weather::Weather', 'rm::climate::ClimateSettings', 'rm::climate::ClimateMap')) { [void]$list.Add($s) }
+            }
+        }
+        if (-not ($list | Where-Object { $_.type -eq 'rm::game_x_3d::Sky' -and $_.data.kind -ne 'None' })) {
+            $list = [Collections.ArrayList]::new(@($list | Where-Object { $_.type -ne 'rm::game_x_3d::Sky' }))
+            [void]$list.Add([pscustomobject]@{ type = 'rm::game_x_3d::Sky'; data = [ordered]@{ kind = 'Earth'; hour = 12; sunHeight = 60; driveLight = $true } })
+        }
+        [void]$list.Add([pscustomobject]@{ type = 'rm::weather::Weather'; data = [ordered]@{
+                    cloudAmount = $l[0]; precipitation = $l[1]; snowing = $l[2]; snowDepthCm = 10; snowSpeedCm = 20; snowFromStart = $true
+                    fogAmount = $l[3]; lightning = $l[4]; windDirection = 30; windStrength = $l[5] } })
+        [void]$list.Add([pscustomobject]@{ type = 'rm::climate::ClimateSettings'; data = [ordered]@{
+                    temperature = $(if ($cold) { -5 } else { 15 }); humidity = 50; lapse = 0.6; baseHeight = 0 } })
+        if ($RainCloud) {
+            # (1 マス 4 m。値は降る量 + 1)
+            [void]$list.Add([pscustomobject]@{ type = 'rm::climate::ClimateMap'; data = [ordered]@{
+                        border = 8; cellSize = 4; rainX = -15; rainZ = -25; rainWidth = 30; rainDepth = 105; rainCells = '61*900,0*1350,61*900' } })
+        }
+        $scene | Add-Member -NotePropertyName settings -NotePropertyValue $list.ToArray() -Force
+        [IO.File]::WriteAllText($sf.FullName, ($scene | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+        Write-Host "$($sf.Name): 天候 $(if ($Weather) { $Weather } else { '(晴れ)' })$(if ($RainCloud) { ' + 雨雲' })"
+    }
+}
 $project = Join-Path $dir 'Project\Project.rmpf'
 $hub = Join-Path $env:APPDATA 'RM_Engine\hub.json'
 $hubBackup = Join-Path ([IO.Path]::GetTempPath()) 'rm_bench_hub.json'
@@ -134,10 +212,12 @@ try {
     $env:RM_BENCH_PLAY = "$Frames"
     $env:RM_BENCH_VIEW = $View
     if ($Debug) { $env:RM_BENCH_DEBUG = '1' }
+    if ($Edit) { $env:RM_BENCH_EDIT = '1' }
     $p = Start-Process -FilePath $engine -ArgumentList @('--project', "`"$project`"") -PassThru
     Remove-Item Env:RM_BENCH_PLAY
     Remove-Item Env:RM_BENCH_VIEW
     if ($Debug) { Remove-Item Env:RM_BENCH_DEBUG }
+    if ($Edit) { Remove-Item Env:RM_BENCH_EDIT }
     $done = $p.WaitForExit(180000)
     if (-not $done) { $p.Kill(); $p.WaitForExit(10000) | Out-Null }
 } finally {

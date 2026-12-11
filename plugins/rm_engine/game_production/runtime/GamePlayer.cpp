@@ -57,6 +57,9 @@ public:
         }
         world_.parts = ScriptApiParts(host_.Registry());
         world_.log = [this](int level, std::string_view t) { host_.Log(level, t); };
+        // デバッグの線の置き場 (デバッグコンソールの lines)。rm::Debug の線 (world_.debug) は、コンソールが「lines script on」で
+        // ここに向けるまで何もしない (配るゲームにスクリプトの線が出ない)。
+        world_.hostLines = &lines_;
         // キー、マウスのボタン、ゲームパッド: ゲームのウィンドウが前にあるときだけ (他のアプリに打った
         // キーでゲームが動くことはない - エディターの Play と同じ)。アクション名で読む。
         world_.readInput = [this] { return input_.Read(); };
@@ -141,12 +144,18 @@ public:
             }
             world_.sceneIds.push_back(std::move(id));
         }
+        // シーンを読む道 (裏で読む: SceneLoad.h。最初のシーン・いつも読むシーンも同じ read と build を通す)。
+        loader_.SetHost(LoadHost());
+        world_.loader = &loader_;
+        world_.alwaysScene = SettingScene(settings_.alwaysScene, "いつも読むシーン");
+        world_.loadingScene = SettingScene(settings_.loadingScene, "読み込み中のシーン");
         const json::Value* firstKey = doc->Find("first");
         const size_t first = static_cast<size_t>(std::max<int64_t>(0, (firstKey ? *firstKey : doc->Get("open")).AsInt(0)));
         if (first < scenePaths_.size()) {
-            if (!ReadScene(first, scene_, &err)) return fail(err);
+            if (!loader_.LoadNow(first, scene_, &err)) return fail(err);
             world_.sceneIndex = static_cast<int>(first);
             NoteSceneLoaded(world_, scene_);  // 世界のセーブ: これ以上の id はゲームの中で作った物・口の印
+            StartAlwaysScene(scene_, world_);  // いつも読むシーン (その物は全部「残す」)
         }
         host_.Log(0, std::format("シーン {} 個。最初のシーン: {}", scenePaths_.size(), first < scenePaths_.size() ? world_.sceneNames[first] : std::string("(なし)")));
         cameraTypes_ = CameraTypes(host_.Registry());
@@ -154,6 +163,7 @@ public:
         // システムと、ゲームの空間の描画担当。
         runner_.SetSystems(RegisteredSystems(host_.Registry()));
         runner_.SetRegistry(&host_.Registry());
+        runner_.SetGlobals(&world_.globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
         // システムは、書き出しが入れたままの形で .rmpak からアセットを読む (メッシュコライダー: ベイクしたモデル)。
         runner_.SetAssets({[this](const AssetRef& ref) -> std::optional<std::string> {
                                const auto it = assets_.find(ref.guid);
@@ -234,6 +244,7 @@ public:
         const std::optional<Vec2> lockedDelta = host_.CursorFrame(world_.cursorVisible, world_.CursorLocked());
         if (world_.CursorLocked() && !lockedDelta) world_.cursorReleased = true;
         world_.SetPointer(host_.Pointer(), screen_, lockedDelta);
+        lines_.BeginFrame(dt);  // (前のフレームの線を消す。その後スクリプトとデバッグコンソールが今回の線を描く)
         // スクリプト (キーを読む)、それからシステムと、その固定ステップ。
         if (scripts_.Loaded()) {
             world_.scene = &scene_;
@@ -245,7 +256,10 @@ public:
         } else {
             world_.ReadInput();  // (ゲーム UI もこれを読む)
         }
-        runner_.Advance(scene_, dt, settings_.fixedTimestep);
+        // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
+        runner_.Advance(scene_, dt, settings_.fixedTimestep, [&](float step) {
+            if (scripts_.Loaded()) scriptRunner_.FixedStep(scene_, world_, scripts_, settings_.scriptOrder, step);
+        });
         QueueSystemEvents(world_, runner_.Events());  // (クリップのイベント ...: OnEvent へ)
         // システムの固定ステップがスクリプトに伝えること (物理の接触など)。
         if (scripts_.Loaded()) scriptRunner_.Deliver(scene_, world_, scripts_, settings_.scriptOrder, runner_.Hooks());
@@ -282,11 +296,9 @@ public:
         // スクリプトが頼んだシーン (Game::LoadScene): ここで、フレームの合間に切り替える。
         const std::string from = world_.sceneIndex >= 0 ? world_.sceneNames[static_cast<size_t>(world_.sceneIndex)] : std::string();
         std::string err;
-        const SceneSwitch sw = SwitchAskedScene(
-            scene_, world_, scriptRunner_, scripts_, settings_.scriptOrder,
-            [this](size_t index, Scene& into, std::string* why) { return ReadScene(index, into, why); }, &err);
+        const SceneSwitch sw = SwitchAskedScene(scene_, world_, scriptRunner_, scripts_, settings_.scriptOrder, {}, &err);  // (裏で読んだシーン: loader_)
         if (sw == SceneSwitch::Switched) {
-            services_.SceneSwitched();
+            services_.SceneSwitched(world_.switchedKept);  // (残す物の音は鳴り続ける)
             runner_.SetCamera(SceneCamera(scene_, cameraTypes_, settings_.startCamera.id));
             host_.Log(0, std::format("シーンを切り替えました: {} → {} (エンティティ {} 個)", from, world_.sceneNames[static_cast<size_t>(world_.sceneIndex)],
                                      scene_.Entities().size()));
@@ -296,6 +308,21 @@ public:
     }
 
     void Draw(ID2D1DeviceContext* dc, float width, float height) override {
+        // 裏で読んだシーンの準備 (GPU に上げる・音を開く): 描くときと同じ関数で、1 フレームに 4 ms まで。
+        if (loader_.Busy()) {
+            loader_.Prepare([&](const Scene& s, double until) {
+                PrepareCount n;
+                GameDrawFrame pf{s, 0, settings_.clearColor, host_.Graphics(), dc, width, height, [this](const AssetRef& ref) { return ReadAsset(ref); },
+                                 [this](std::string_view path) { return ReadFile(path); }};
+                pf.registry = &host_.Registry();
+                pf.pictures = &pictures_;  // (映す絵を貼るマテリアル)
+                if (drawer_) n += drawer_->Prepare(pf, until);
+                for (const auto& o : overlays_) n += o->Prepare(pf, until);
+                n += services_.Prepare(s, until);
+                return n;
+            });
+        }
+        pictures_.BeginFrame(host_.Graphics());
         if (!drawer_) {
             const Color c = settings_.clearColor;
             dc->Clear(D2D1::ColorF(c.r, c.g, c.b, 1));
@@ -303,15 +330,15 @@ public:
             return;
         }
         GameDrawFrame f{scene_, runner_.Camera(), settings_.clearColor, host_.Graphics(), dc, width, height,
-                        [this](const AssetRef& ref) { return ReadAsset(ref); },
-                        [this](std::string_view path) -> std::optional<std::string> {
-                            std::string err;
-                            auto bytes = host_.Read(path, &err);
-                            if (!bytes) host_.Log(1, err);
-                            return bytes;
-                        }};
+                        [this](const AssetRef& ref) { return ReadAsset(ref); }, [this](std::string_view path) { return ReadFile(path); }};
         f.registry = &host_.Registry();
         f.dt = std::exchange(movedFor_, 0.f);
+        // 何をどこに描くか (画面分け・重ねる枠・映す絵: ScreenViews.h)。分けた画面のすき間とカメラの無い枠は黒。
+        views_ = ScreenViews(scene_, host_.Registry(), runner_.Camera(), {width, height});
+        f.views = views_;
+        f.pictures = &pictures_;
+        if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
+        f.debug = lines_.Lines().empty() ? nullptr : &lines_;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -323,11 +350,15 @@ public:
         screen_ = {width, height};
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};
+        f.registry = &host_.Registry();
+        f.pictures = &pictures_;
+        f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
     }
 
     void Stop() override {
+        ResetSceneLoading(world_);  // (読みかけを捨てる: 裏のスレッドは止めて待つ)
         if (scripts_.Loaded()) scriptRunner_.Stop(scene_, world_, scripts_, settings_.scriptOrder);
         input_.StopVibration();
         world_.services = nullptr;
@@ -335,8 +366,10 @@ public:
     }
 
 private:
-    // アセットのバイト列: 書き出しがそのために .rmpak に入れたもの (ベイクしたものか、ファイルそのもの)。
+    // アセットのバイト列: 書き出しがそのために .rmpak に入れたもの (ベイクしたものか、ファイルそのもの)。裏で読んだ
+    // シーンのもの (SceneLoader が先に読んだ物) があればそれ。
     std::optional<std::string> ReadAsset(const AssetRef& ref) {
+        if (auto cached = loader_.CachedAsset(ref.guid)) return cached;
         const auto it = assets_.find(ref.guid);
         if (it == assets_.end()) return std::nullopt;
         std::string err;
@@ -344,22 +377,57 @@ private:
         if (!bytes) host_.Log(1, err);
         return bytes;
     }
-
-    // 一覧の `index` 番目のシーンを .rmpak から `into` に読む (部品の型を設定しておく)。
-    bool ReadScene(size_t index, Scene& into, std::string* error) {
-        if (index >= scenePaths_.size()) return false;
-        const std::string& path = scenePaths_[index];
+    // ゲームの中のファイルをパスで (焼いたモデルの絵 …)。同じく、先に読んだ物があればそれ。
+    std::optional<std::string> ReadFile(std::string_view path) {
+        if (auto cached = loader_.CachedFile(path)) return cached;
         std::string err;
-        const auto bytes = host_.Read(path, &err);
-        const auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
-        if (!scene) {
-            if (error) *error = std::format("シーン ({}) を読めません: {}", path, err);
-            return false;
-        }
-        reflect::Warnings warnings;
-        into.Load(*scene, &warnings);
-        for (const auto& w : warnings) host_.Log(1, "シーン: " + w);
-        return true;
+        auto bytes = host_.Read(path, &err);
+        if (!bytes) host_.Log(1, err);
+        return bytes;
+    }
+
+    // ゲームの設定が指すシーン (いつも読むシーン・読み込み中のシーン) の一覧での位置。一覧に無ければ知らせて -1。
+    int SettingScene(const AssetRef& ref, const char* what) {
+        if (ref.Empty()) return -1;
+        const int at = SceneIndexOf(world_, ref);
+        if (at < 0) host_.Log(1, std::format("ゲームの設定の「{}」がゲームのシーンの一覧にないので使いません", what));
+        return at;
+    }
+
+    // シーンを読む道 (SceneLoad.h)。read / asset / file / deps は裏のスレッドから呼ぶ: .rmpak を読む所 (host_.Read) は
+    // 鍵を掛けてあり、assets_ と scenePaths_ は読み込みの後は変わらない。ログは書かない。
+    SceneLoadHost LoadHost() {
+        SceneLoadHost h;
+        h.read = [this](size_t index, std::string* error, std::vector<std::string>&) -> std::optional<json::Value> {
+            if (index >= scenePaths_.size()) return std::nullopt;
+            const std::string& path = scenePaths_[index];
+            std::string err;
+            const auto bytes = host_.Read(path, &err);
+            auto scene = bytes ? ReadSceneFile(*bytes, &err, &host_.Registry()) : std::nullopt;
+            if (!scene && error) *error = std::format("シーン ({}) を読めません: {}", path, err);
+            return scene;
+        };
+        h.asset = [this](const AssetRef& ref) -> std::optional<std::string> {
+            const auto it = assets_.find(ref.guid);
+            if (it == assets_.end()) return std::nullopt;  // (エンティティの id など: ゲームのアセットではない)
+            std::string err;
+            return host_.Read(it->second, &err);
+        };
+        h.file = [this](const std::string& path) {
+            std::string err;
+            return host_.Read(path, &err);
+        };
+        h.deps = [this](std::string_view bytes, std::vector<std::string>& out) { out = PreloadFilesOf(host_.Registry(), bytes); };
+        h.build = [this](size_t, const json::Value& doc, Scene& into, std::string*) {
+            into.SetComponentTypes(scene_.ComponentTypes(), scene_.MultipleTypes());
+            into.SetSettingTypes(scene_.SettingTypes());
+            reflect::Warnings warnings;
+            into.Load(doc, &warnings);
+            for (const auto& w : warnings) host_.Log(1, "シーン: " + w);
+            return true;
+        };
+        h.log = [this](int level, std::string_view t) { host_.Log(level, t); };
+        return h;
     }
 
     game::Host& host_;
@@ -367,6 +435,7 @@ private:
     // そのコードは DLL の中にある) が、DLL を手放す前になくなる。
     InputReader input_;
     ScriptWorld world_;
+    DebugDraw lines_;  // デバッグの線 (world_.hostLines。空間の描き手が描く)
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;
@@ -383,8 +452,13 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
     TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
+    std::vector<ScreenView> views_;                             // このフレームに描くもの (GameDrawFrame::views)
+    PictureTargets pictures_;                                   // 映す絵の GPU の絵 (描き手が描き、ゲーム UI が読む)
     float movedFor_ = 0;  // 最後の Draw から Update がゲームを進めた秒数 (GameDrawFrame::dt)
     ScriptRunner scriptRunner_;
+    // シーンを裏で読む (SceneLoad.h)。最後に置く: 先に消える (裏のスレッドを止めて待ち、読みかけのシーンのスクリプトの
+    // オブジェクトを DLL より先に消す)。
+    SceneLoader loader_;
 };
 
 std::unique_ptr<game::Game> CreateGame(game::Host& host) { return std::make_unique<GameFromProject>(host); }

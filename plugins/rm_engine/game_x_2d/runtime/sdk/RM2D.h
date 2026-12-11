@@ -136,6 +136,32 @@ private:
     const RmSpriteAnimationApi* api_;
 };
 
+// エンティティの カメラ (2D) をスクリプトから (持たないエンティティでは何も起きない: Valid())。
+//   rm::Camera2D cam(rm::Game::Camera());
+//   cam.SetSize(cam.Size() * 0.5f);              // 2 倍に寄る
+//   rm::Vec2 half = cam.HalfExtent();            // 今のゲーム画面で見える範囲の半分 (横・縦)
+class Camera2D {
+public:
+    static constexpr const char* kComponentType = "rm::game_x_2d::Camera2D";
+    explicit Camera2D(Entity entity) : entity_(entity), api_(Part<RmCamera2DApi>(RM_PART_CAMERA2D, RM_PART_CAMERA2D_VERSION)) {}
+    bool Valid() const { return api_ && api_->has(Api()->ctx, entity_.id) != 0; }
+    // 見える大きさ: 画面の縦に映る長さの半分 (単位)。小さいほど大きく映る。
+    float Size() const { return api_ ? api_->size(Api()->ctx, entity_.id) : 0.0f; }
+    void SetSize(float size) const {
+        if (api_) api_->setSize(Api()->ctx, entity_.id, size);
+    }
+    // 今のゲーム画面の形 (幅 / 高さ) で見える範囲の半分。カメラの場所 (Transform 2D) を真ん中に、この分だけ上下左右が映る。
+    Vec2 HalfExtent() const {
+        float v[2] = {0, 0};
+        if (api_) api_->halfExtent(Api()->ctx, entity_.id, v);
+        return {v[0], v[1]};
+    }
+
+private:
+    Entity entity_;
+    const RmCamera2DApi* api_;
+};
+
 namespace Debug {
 namespace detail {
 inline const RmDebug2DApi* Api2D() {

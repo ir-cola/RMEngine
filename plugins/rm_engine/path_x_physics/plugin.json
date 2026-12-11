@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "path_x_physics",
+  "displayName": "道 × 物理",
+  "version": "0.0.1",
+  "software": ["game"],
+  "connectorFor": { "author": "rm_engine", "name": "paths" },
+  "requires": [
+    { "author": "rm_engine", "name": "paths" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "physics" }
+  ]
+}

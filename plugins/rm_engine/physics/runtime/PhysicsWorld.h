@@ -8,9 +8,11 @@
 //     1 部品の通りに物体を作る (作る、変わったら作り直す、エンティティ / 部品 / 有効 が無くなれば消す);
 //       スクリプトが Transform を置いたなら、物体もそこへ行く。ほかのプラグインの動かない形 (口
 //       static_shapes: タイルマップの区画・地形の区画の高さの格子) も、版の変わった物だけ作り直す (StaticShapes.h)
+//       部品「関節」の通りに Jolt の関節 (Constraint) を作る / 保つ / 消す (物体を作った後。Joint.h)
 //     2 ゲーム設定の 物理の刻み で、ゲーム設定の 重力 を使って Jolt が進む
-//     3 物体が動いた先を Transform に書き戻す (動く 物体、キャラクター)
-//     4 触れた / 離れたもの: スクリプトへ HookCall (OnHit / OnTriggerEnter / OnTriggerExit)
+//     3 壊れる力を超えた関節を外す (スクリプトの OnEvent に "OnJointBreak")
+//     4 物体が動いた先を Transform に書き戻す (動く 物体、キャラクター)
+//     5 触れた / 離れたもの: スクリプトへ HookCall (OnHit / OnTriggerEnter / OnTriggerExit)
 //
 // 2D の物体 (Transform 2D についた コライダー (2D)) は、平面に留まる Jolt の物体: X と Y に動き、
 // Z まわりにだけ回る (Jolt の AllowedDOFs) - 2D と 3D は 1 つのワールドを共有する。
@@ -19,6 +21,7 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 
 #include <cstddef>
@@ -28,6 +31,23 @@
 
 namespace rm::physics {
 
+// キネマティックの物体 (動く床) が、上に乗った物 (触れている物) をどう運ぶか。PhysicsWorld::SetKinematicCarry。
+enum class KinematicCarry {
+    Friction,  // 既定: 速さを持たせて動かす (MoveKinematic)。上の剛体は摩擦で、キャラクターは立っている物の速さで運ばれ、ぶつかった物は押される
+    Slip,      // 速さを持たせて動かす (押す・上へ押し上げる) が、横には運ばない (摩擦とキャラクターの横の速さから、その物体の動きを除く)
+    Place,     // 速さを持たせずに Transform の所へ置く (何も運ばない。横の物は押すというより押し出す)。上の物は呼んだ側が Carry で運ぶ
+};
+
+// 関節が壊れたときにスクリプトの OnEvent へ送るイベントの名前。e.number: 関節の番号 (その関節を持つ物の何番目か、0 から)。
+// 関節を持つ物には e.entity = 相手 (世界なら無効)・e.text = "self"、相手の物には e.entity = 関節を持つ物・e.text = "other"。
+inline constexpr const char* kJointBreakEvent = "OnJointBreak";
+
+// ワールドの枠: 原点と 3 本の軸 (長さは問わない: 向きだけ使う)。
+struct WorldFrame {
+    Vec3 origin{0, 0, 0};
+    Vec3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
+};
+
 class PhysicsWorld {
 public:
     PhysicsWorld();
@@ -35,10 +55,32 @@ public:
     PhysicsWorld(const PhysicsWorld&) = delete;
     PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-    // `scene` に対する `dt` 秒の固定ステップ 1 回。`hooks` / `assets` / `registry`: SystemContext と同じ (null でもよい。
-    // `registry` が無いと、ほかのプラグインの動かない形 (口 static_shapes) は作らない)。
+    // `scene` に対する `dt` 秒の固定ステップ 1 回。`hooks` / `assets` / `registry` / `events`: SystemContext と同じ (null でもよい。
+    // `registry` が無いと、ほかのプラグインの動かない形 (口 static_shapes) は作らない。`events` が無いと、関節が壊れても
+    // スクリプトに知らせない)。
     void Step(game_production::Scene& scene, float dt, Vec3 gravity, std::vector<game_production::HookCall>* hooks,
-              const game_production::AssetAccess* assets, const RuntimeRegistry* registry = nullptr);
+              const game_production::AssetAccess* assets, const RuntimeRegistry* registry = nullptr,
+              std::vector<game_production::SystemEvent>* events = nullptr);
+
+    // --- 関節 (部品「関節」: Joint.h。docs/PHYSICS_JOINTS.md) ---------------------------------------------
+    // 関節は Step が物体を作った後に作る (Play の始めの 2 つの位置で)。`nth`: その物の何番目の関節か (0 から)。
+    // 壊れる力を超えた関節は外し (部品の broken)、スクリプトの OnEvent に "OnJointBreak" を送る (kJointBreakEvent)。
+    // いま物理の中にある関節の数 (作らなかった・壊れた関節は数えない)。
+    size_t Joints() const;
+    // その関節がいま物理の中にあるか (作らなかった・まだ作っていない・壊れた: false)。
+    bool JointActive(int entity, int nth) const;
+    // 関節を外す (部品の broken を立てる。OnJointBreak は送らない)。false: そんな関節が無い・もう外れている。
+    bool BreakJoint(game_production::Scene& scene, int entity, int nth);
+    // 外れたか (nullopt: そんな関節が無い)。
+    static std::optional<bool> JointBroken(const game_production::Scene& scene, int entity, int nth);
+    // モーターを「速さで動かす」(`value`: ヒンジは度/秒・スライダーは長さ/秒) か「目標へ動かす」(ヒンジは度・スライダーは長さ) にする。
+    // 部品の値を書き換え、物理の中の関節にもすぐ効かせる。false: そんな関節が無い。
+    bool SetJointMotor(game_production::Scene& scene, int entity, int nth, JointMotor how, float value);
+    // ヒンジ (2D の玉の関節も) の今の角度 (度。Play の始めが 0。軸のまわりに、Transform の回転と同じ向きが +)。
+    // nullopt: ヒンジでない・物理の中に無い。
+    std::optional<float> JointAngle(int entity, int nth) const;
+    // スライダーの今の位置 (Play の始めが 0。軸の向きが +)。nullopt: スライダーでない・物理の中に無い。
+    std::optional<float> JointPosition(int entity, int nth) const;
 
     // --- スクリプト用 (RMPhysics.h)。まだ物体が無いエンティティには、ここで作る (Tick で作った弾に
     // すぐ速さを与えられる)。false / nullopt: 物体が無い (コライダーが無い、力に対するトリガー ...)。
@@ -59,6 +101,33 @@ public:
     // 半径 `radius` の球を `origin` から `direction` へ最大 `maxDistance` 動かしたとき、最初に当たるもの (トリガーと
     // `ignoreEntity` は除く)。distance: 球の中心が動けた距離 (始めから重なっていれば 0)。
     std::optional<RayHit> SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity = 0) const;
+    // 中心 `center`・半径 `radius` の球に重なる物 (エンティティの番号の順、重なりなし)。`ignoreEntity` の物は除く。`triggers`:
+    // トリガーも入れる (false: 除く。Raycast と同じ)。キャラクターも入る (その体で)。
+    std::vector<int> OverlapSphere(Vec3 center, float radius, int ignoreEntity = 0, bool triggers = false) const;
+
+    // --- 回る (2026-12-10)。角度は度 (回転の速さ: 度/秒、ワールドの軸のまわり)。動く剛体だけ (キャラクターは回らない) ---
+    // トルク (N·m。次のステップの間かかる) / 角の力積 (`impulse`: N·m·s。すぐ効く)。
+    bool AddTorque(game_production::Scene& scene, int entity, Vec3 torque, bool impulse);
+    // ワールドの点 `point` に力 (N) / 力積 (`impulse`: N·s) をかける (重心からずれた所: 回りもする)。
+    bool AddForceAtPoint(game_production::Scene& scene, int entity, Vec3 force, Vec3 point, bool impulse);
+    // 回転の速さ (度/秒)。nullopt: 剛体が無い (キャラクターも)。
+    std::optional<Vec3> AngularVelocity(game_production::Scene& scene, int entity);
+    // 動かない物には効かない (false)。剛体の「回る速さの上限」で切られる。
+    bool SetAngularVelocity(game_production::Scene& scene, int entity, Vec3 degreesPerSecond);
+    // 眠っている (止まって、物理が動かしていない) か。nullopt: 動く剛体・キネマティックの体が無い (動かない物・キャラクター)。
+    std::optional<bool> Sleeping(int entity) const;
+    // 起こす (眠っていなくてもよい)。false: 動く剛体・キネマティックの体が無い (キャラクターは眠らないので true)。
+    bool WakeUp(game_production::Scene& scene, int entity);
+
+    // --- 壁の手前で止まる移動 (NEXT_DESIGN 12 章の穴 4。Transform に位置を書くのは瞬間移動のまま) ---------------------
+    // 物 `entity` を、今の所から `position` (ワールド。2D の物は z を使わない) へ、その形を投げて動かす: 途中に固い物 (トリガー・
+    // 自分は除く) があれば、その手前で止まる。向きと速さは変えない。形 (コライダーかキャラクター) が無い物は、そのまま置く。
+    struct MoveResult {
+        bool moved = false;            // false: そんな物が無い・位置を持たない (何もしない)
+        std::optional<RayHit> hit;     // 止めた物 (distance: 動けた距離)。無い: `position` まで行けた
+        Vec3 position{0, 0, 0};        // 動いた先 (ワールド)
+    };
+    MoveResult MoveTo(game_production::Scene& scene, int entity, Vec3 position);
 
     // キャラクター (キャラクター): `velocity` (その水平の成分) で、別の指示があるまで歩く; 地面にいる
     // 時にジャンプする; 立っている所。
@@ -70,6 +139,10 @@ public:
     std::optional<Vec3> GroundVelocity(int entity) const;
     // そのキャラクターにかかる重力 (シーンの 重力 × 重力の倍率。まだステップしていなければ既定の重力で)。
     std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
+    // キャラクターの体の大きさ (x = 半径、y = 足から頭までの高さ。部品の値に下限を掛けたもの)。nullopt: キャラクターでない。
+    std::optional<Vec2> CharacterSize(game_production::Scene& scene, int entity);
+    // 次のステップの縦の速さを `speed` にする (上が +。下向きも。地面に関係なく)。false: キャラクターでない。
+    bool SetVerticalSpeed(game_production::Scene& scene, int entity, float speed);
 
     // いま物体 / キャラクターがいくつあるか (テスト、コンソール用)。
     size_t Bodies() const;
@@ -80,11 +153,33 @@ public:
     const std::vector<StaticContact>& StaticContacts() const;
     // 物 (剛体) を速さ `velocity` で跳ばす。キャラクターは上の速さだけ (次のステップで地面から離れる)。
     bool Launch(game_production::Scene& scene, int entity, Vec3 velocity);
+    // 下に降りる (docs/ONE_WAY.md 3 章): その物 (キャラクターか剛体) は、Play の時間で kDropThroughSeconds (OneWay.h) の間、
+    // すり抜けの形 (コライダーの「片側からだけ当たる」・すり抜け床のタイル) を全部通り抜ける。呼び直すと時間は始めから。
+    // false: 物体もキャラクターも無い。
+    bool DropThrough(game_production::Scene& scene, int entity);
+    // いま下に降りている (DropThrough の時間の中) か。
+    bool DroppingThrough(int entity) const;
+
+    // --- 動く床 (ほかのプラグインが Transform で動かすキネマティックの物体: 道に沿って動く など) ---
+    // その物のキネマティックの物体が、上に乗った物をどう運ぶか (既定: Friction)。次の固定ステップから。
+    void SetKinematicCarry(int entity, KinematicCarry how);
+    // その物の物体の上に乗っている物 (エンティティの番号の順): 物体に触れている (0.05 離れていてもよい) 動く剛体で、
+    // 押し出される向きが `up` と 45 度以内のもの (トリガーは除く) と、その物体の上に立っているキャラクター。
+    // その物の子孫 (親と一緒に動く) は除く。直近のステップの物体の所で調べる。
+    std::vector<int> RidersOn(const game_production::Scene& scene, int entity, Vec3 up) const;
+    // 物 `entity` (動く剛体かキャラクター) を、枠 `from` に貼り付いたまま `to` へ動かす: ワールドの位置は from から見た所を
+    // to へ。向きは from → to の回転 (キャラクターは上 (+Y) のまわりの分だけ。2D のキャラクターは回さない)。
+    // Transform を書き換える (次の固定ステップで物体がそこへ行く)。false: 位置を持たない物。
+    bool Carry(game_production::Scene& scene, int entity, const WorldFrame& from, const WorldFrame& to);
     // エディターの デバッグ パネル用: 起きている (動いている: 他は眠っている) 物体、いま触れている組、
     // 直近のステップにかかった時間。
     size_t ActiveBodies() const;
     size_t TouchingPairs() const;
     double LastStepMs() const;
+    // 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章): 直近のステップで、回って抜けそうだった物の数と、そのステップの当たりの細かさ
+    // (Jolt の collision steps。1: ふつう)。デバッグ パネル用。
+    int SpinsAtRisk() const;
+    int CollisionStepsUsed() const;
 
     struct Impl;
 

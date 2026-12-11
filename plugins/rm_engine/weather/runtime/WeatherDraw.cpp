@@ -1,6 +1,7 @@
 #include "rm_engine/weather/runtime/WeatherDraw.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/space3d/runtime/RendererShaders.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
@@ -15,7 +16,9 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <optional>
 #include <string>
 
 #pragma comment(lib, "d3dcompiler.lib")
@@ -73,8 +76,10 @@ constexpr UINT kBoltVertices = 4096;  // (幹 128 本 + 枝 4 x 32 本) x 12 よ
 class WeatherDraw final : public game_x_3d::WorldDrawer {
 public:
     void PrepareFrame(const game_x_3d::WorldDrawFrame& f, game_x_3d::FrameAdditions& out) override {
+        RM_PROFILE("天候: フレームの準備", profile::Category::Draw);
         directions_.clear();
         cloudsOf_ = nullptr;
+        snowsOf_ = nullptr;
         falls_.clear();
         solids_.clear();
         movingOnly_.clear();
@@ -96,6 +101,7 @@ public:
                 place_ = c.item->grid;
                 placeInfo = c.item;
                 cloudsOf_ = c.item->clouds;
+                snowsOf_ = c.item->cloudSnows;
                 const float m = c.item->mostLocal ? c.item->mostLocal(f.scene) : 0.f;
                 mostLocal = std::isfinite(m) ? std::clamp(m, 0.f, 1.f) : 0.f;
             }
@@ -115,7 +121,10 @@ public:
         const float placedAmount = std::min(std::max(PrecipitationNow(*w) * kPlaceMostMore, mostLocal), 1.f);
         // 降るもの (それぞれの向きの向きの地図つき) と、濡れたもの (向きごとの地図)。
         const Color light = LightOf(f.sky);
-        shaftLight_ = light;
+        shaftLight_ = ShaftLightOf(f.sky);
+        shaftRegistry_ = f.registry;
+        shaftAssets_ = {};
+        shaftAssets_.bytes = f.asset;
         // 霧 (と、どしゃぶり・吹雪のぶん): 色は天候から、空気中の光で決まる。
         if (const float fog = FogOf(now); fog > 0) {
             const Color c = FogColorOf(now, light);
@@ -150,27 +159,42 @@ public:
         // 答える者が cells を持たない: カメラの高さ - PlaceCellsFor)。見本の地図は Play より粗く広い (kPreviewWetMapCell:
         // 遠くに見える丘も、地図の縁の値ではなくその場所の値で)。
         if (!w->wetCounted && w->snowFromStart) {
-            previewWays_.clear();
-            previewMap_ = {};
-            previewMap_.cell = kPreviewWetMapCell;
-            if (place_ && placeInfo) {
-                Weather ask;  // (地図のマスを聞くだけ: placeCells / placeFirstX / Z に書く)
-                if (placeInfo->cells) {
-                    game_production::AssetAccess assets;
-                    assets.bytes = f.asset;
-                    placeInfo->cells(ask, f.scene, f.registry, &assets, eye, kPreviewWetMapCell);
+            RM_PROFILE("天候: はじめから積もった雪の見本", profile::Category::Draw);
+            // 見本の地図 (マスごとに地面の高さと気温を聞く: 1 ms ほど) は、カメラが見本のマスをまたいだとき・2 m 上下したとき
+            // (地面が無ければカメラの高さで聞く)・天候が変わったときに作り直す。そのほかは、ときどき (地形や気候を直した分:
+            // 30 フレームごと)。
+            int previewX = 0, previewZ = 0;
+            WetMapFirst(eye, previewX, previewZ, kPreviewWetMapCell);
+            const int previewY = std::isfinite(eye.y) ? static_cast<int>(std::clamp(std::floor(eye.y / 2.f), -1e6f, 1e6f)) : 0;
+            const PreviewKey key{place_ && placeInfo, previewX, previewY, previewZ, now, PrecipitationNow(*w), SnowMostOf(*w)};
+            const bool again = !(previewKey_ && SamePreview(*previewKey_, key)) || ++previewAge_ >= 30;
+            if (again) {
+                previewKey_ = key;
+                previewAge_ = 0;
+                previewWays_.clear();
+                previewMap_ = {};
+                previewMap_.cell = kPreviewWetMapCell;
+                if (place_ && placeInfo) {
+                    Weather ask;  // (地図のマスを聞くだけ: placeCells / placeFirstX / Z に書く)
+                    if (placeInfo->cells) {
+                        game_production::AssetAccess assets;
+                        assets.bytes = f.asset;
+                        placeInfo->cells(ask, f.scene, f.registry, &assets, eye, kPreviewWetMapCell);
+                    } else {
+                        PlaceCellsFor(ask, f.scene, eye, *placeInfo, kPreviewWetMapCell);
+                    }
+                    const int firstX = ask.placeFirstX, firstZ = ask.placeFirstZ;
+                    previewPlaces_ = std::move(ask.placeCells);
+                    MoveWetMap(previewMap_, previewWays_, firstX, firstZ);
+                    StartSnowMap(previewMap_, previewWays_, previewPlaces_, now, PrecipitationNow(*w), SnowMostOf(*w));
                 } else {
-                    PlaceCellsFor(ask, f.scene, eye, *placeInfo, kPreviewWetMapCell);
+                    StartSnow(previewWays_, now, SnowMostOf(*w));
                 }
-                const int firstX = ask.placeFirstX, firstZ = ask.placeFirstZ;
-                previewPlaces_ = std::move(ask.placeCells);
-                MoveWetMap(previewMap_, previewWays_, firstX, firstZ);
-                StartSnowMap(previewMap_, previewWays_, previewPlaces_, now, PrecipitationNow(*w), SnowMostOf(*w));
-                if (!previewWays_.empty()) map = &previewMap_;
-            } else {
-                StartSnow(previewWays_, now, SnowMostOf(*w));
             }
+            if (key.place && !previewWays_.empty()) map = &previewMap_;
             wet_ = previewWays_;
+        } else {
+            previewKey_.reset();
         }
         if (wet_.size() > kWetWays) wet_.resize(kWetWays);
         mapInfo_ = map && !wet_.empty() && UploadWetMap(f.gfx, *map) ? WetMapInfoOf(*map) : WetMapInfo{};
@@ -213,6 +237,7 @@ public:
         if (directions_.empty()) return;
         // それらが当たるもの: 見えているメッシュ (2026-11-25 から。前はコライダー)。どれが動くか (足跡) は
         // コネクター 天候 × 物理 が言う。
+        RM_PROFILE("天候: 当たる形を集める", profile::Category::Draw);
         if (f.registry) {
             MakeWeatherBlocks(f.scene, *f.registry, f.world, f.model, shapes_, movers_);
         } else {
@@ -282,6 +307,18 @@ private:
         const float s = sky->lightStrength * 0.9f, f = sky->flash;
         return {sky->ambientSky.r * 2 + sky->lightColor.r * s + f, sky->ambientSky.g * 2 + sky->lightColor.g * s + f,
                 sky->ambientSky.b * 2 + sky->lightColor.b * s + f, 1};
+    }
+
+    // 遠くの雨の幕を照らすもの: 雨雲の下 (雲の影) の光。空全体からの光と、雲を抜けた少しの太陽 / 月 (と雷の光)。
+    // 色みを少し抜く (雨雲の下は灰色)。日なたの光 (LightOf) で照らすと、晴れた日に白っぽく明るい帯に見えた。
+    static Color ShaftLightOf(const game_x_3d::SkyLook* sky) {
+        if (!sky) return {0.42f, 0.42f, 0.46f, 1};
+        const float s = sky->lightStrength * 0.2f, f = sky->flash;
+        const float r = sky->ambientSky.r * 2 + sky->lightColor.r * s + f, g = sky->ambientSky.g * 2 + sky->lightColor.g * s + f,
+                    b = sky->ambientSky.b * 2 + sky->lightColor.b * s + f;
+        const float grey = r * 0.3f + g * 0.59f + b * 0.11f;
+        constexpr float k = 0.35f;
+        return {r + (grey - r) * k, g + (grey - g) * k, b + (grey - b) * k, 1};
     }
 
     // 絵のデバイスの上のシェーダーと定数バッファ (新しいデバイスのたびに作り直す)。
@@ -531,6 +568,7 @@ private:
         k.place[3] = std::isfinite(p.lying) ? std::clamp(p.lying, 0.f, kMostSnowDepth) : 0.f;
         if (p.placed && place_ && scene_) {
             // カメラのまわりの格子で、場所ごとの雪の割合 (と降る量の倍率: 多いほうの倍率から減らす)。
+            RM_PROFILE("天候: 粒の場所の格子", profile::Category::Draw);
             const float step = (snow ? kSnowBox : kRainBox) / static_cast<float>(kPlaceGrid - 1);
             WeatherPlace grid[kPlaceGridPoints];
             place_(*scene_, dc.eye, step, kPlaceGrid, grid);
@@ -746,12 +784,13 @@ private:
         const D3D11_INPUT_ELEMENT_DESC layout[] = {
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
-            {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 2, DXGI_FORMAT_R32_FLOAT, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0},
         };
         if (!Compile(text, "ShaftVS", "vs_4_0", vs, error) || !Compile(text, "ShaftPS", "ps_4_0", ps, error) ||
             FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &shaftVs_)) ||
             FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &shaftPs_)) ||
-            FAILED(device->CreateInputLayout(layout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), &shaftLayout_)) ||
+            FAILED(device->CreateInputLayout(layout, 4, vs->GetBufferPointer(), vs->GetBufferSize(), &shaftLayout_)) ||
             FAILED(device->CreateBuffer(&cd, nullptr, &shaftCb_)) || FAILED(device->CreateBuffer(&vd, nullptr, &shaftVb_)) ||
             FAILED(device->CreateBlendState(&bl, &shaftBlend_)) || FAILED(device->CreateRasterizerState(&rd, &shaftRaster_))) {
             log::Error("遠くの雨を描く準備ができません: {}", error);
@@ -762,10 +801,21 @@ private:
         return true;
     }
 
-    // 遠くの雨の幕: カメラのまわりの雲の地図を聞き、雨の降るマスに雨雲の層から地面の下まで立てて、後ろから描く。
+    // 遠くの雨の幕: カメラのまわりの雲の地図と、降るマスの雪の割合 (答える者が持てば) を聞き、雨の降るマスに雨雲の層から
+    // 地面の下まで立てて、後ろから描く。
     void DrawShafts(const space3d::ExtraDrawContext& dc, double seconds, Vec2 wind) {
         if (!shaftVs_ || !cloudsOf_ || !scene_) return;
+        RM_PROFILE("天候: 遠くの雨の幕", profile::Category::Draw);
         cloudsOf_(*scene_, dc.eye, shaftMap_);
+        // 雪の割合 (降るマスごとに地面の高さと気温を聞く: 重い) は、地図の中身が変わったとき (答える者が snows を空にする)、
+        // カメラの高さが変わったとき (地面の無いマスはその高さで聞く)、そのほかはときどき (雲が流れた分・地形を直した分)。
+        if (!snowsOf_) {
+            shaftMap_.snows.clear();
+        } else if (shaftMap_.snows.size() != shaftMap_.rains.size() || !(std::fabs(dc.eye.y - shaftSnowY_) <= 2.f) || ++shaftSnowAge_ >= 60) {
+            snowsOf_(shaftMap_, *scene_, shaftRegistry_, &shaftAssets_, dc.eye);
+            shaftSnowY_ = dc.eye.y;
+            shaftSnowAge_ = 0;
+        }
         RainShaftsOf(shaftMap_, kCloudMapCells, kCloudMapCell, dc.eye, shafts_);
         if (shafts_.empty()) return;
         const float top = dc.eye.y + space3d::kRainCloudHeight;
@@ -824,10 +874,15 @@ private:
     Ptr<ID3D11RasterizerState> shaftRaster_;
     uint64_t shaftGeneration_ = ~uint64_t{0};
     bool shaftFailed_ = false;
-    // 雲の地図に答える者 (null: いない)、このフレームの雨を照らす光、使い回す入れ物。
+    // 雲の地図とその雪の割合に答える者 (null: いない)、地面を聞く口とアセット、このフレームの幕を照らす光、使い回す入れ物。
     void (*cloudsOf_)(const game_production::Scene&, Vec3, PlaceClouds&) = nullptr;
-    Color shaftLight_{0.6f, 0.6f, 0.65f, 1};
+    void (*snowsOf_)(PlaceClouds&, const game_production::Scene&, const RuntimeRegistry*, const game_production::AssetAccess*, Vec3) = nullptr;
+    const RuntimeRegistry* shaftRegistry_ = nullptr;
+    game_production::AssetAccess shaftAssets_;
+    Color shaftLight_{0.42f, 0.42f, 0.46f, 1};
     PlaceClouds shaftMap_;
+    float shaftSnowY_ = 0;  // shaftMap_ の雪の割合を聞いたときのカメラの高さと、それから何フレームか
+    int shaftSnowAge_ = 0;
     std::vector<RainShaft> shafts_;
     std::vector<ShaftVertex> shaftVertices_;
 
@@ -854,6 +909,21 @@ private:
     std::vector<WetWay> previewWays_;
     WetMap previewMap_;
     std::vector<WeatherPlace> previewPlaces_;
+    // 見本の地図を作ったときの、場所ごとか・最初のマスとカメラの高さ・天候 (同じ間は作り直さない) と、それから何フレームか。
+    struct PreviewKey {
+        bool place = false;
+        int firstX = 0, y = 0, firstZ = 0;  // (y: カメラの高さの 2 m ごとの段)
+        WeatherNow now;
+        float precipitation = 0, snowMost = 0;
+    };
+    static bool SamePreview(const PreviewKey& a, const PreviewKey& b) {
+        const WeatherNow &x = a.now, &y = b.now;
+        return a.place == b.place && a.firstX == b.firstX && a.y == b.y && a.firstZ == b.firstZ && a.precipitation == b.precipitation && a.snowMost == b.snowMost &&
+               x.clouds == y.clouds && x.rain == y.rain && x.snow == y.snow && x.fog == y.fog && x.windX == y.windX && x.windZ == y.windZ &&
+               x.snowSpeed == y.snowSpeed;
+    }
+    std::optional<PreviewKey> previewKey_;
+    int previewAge_ = 0;
     // この絵を前に描いたときのカメラ (lastEye_。eyeSeen_: 一度でも描いた) と、PrepareFrame が使ったもの。
     // previewMoving_: Play の前で、カメラが動いた (次のフレームも描き直す)。
     Vec3 lastEye_{}, eyeUsed_{};

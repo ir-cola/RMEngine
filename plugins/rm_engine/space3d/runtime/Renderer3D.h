@@ -193,7 +193,8 @@ inline constexpr uint32_t kMaterialFloat4s = 5;
 class GpuWeights {
 public:
     uint32_t width = 0, height = 0;
-    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+    uint64_t madeBy = 0;  // 作った Renderer::Id
+    uint64_t madeOn = 0;  // 作った GPU (Renderer::GpuId: 同じデバイスの描き手ならどれでも描ける)
     // 四角 (x, y から width x height テクセル) を書き直す: first / second は width x height x 4 バイト (行ごと)。
     // 次の Render で GPU へ (絵の外にはみ出す四角は捨てる)。
     void Write(uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::vector<uint8_t> first, std::vector<uint8_t> second);
@@ -235,7 +236,8 @@ struct BundlePlace {
 class GpuPlaces {
 public:
     uint32_t count = 0;
-    uint64_t madeBy = 0;  // 作った Renderer::Id (別のものでは使えない)
+    uint64_t madeBy = 0;  // 作った Renderer::Id
+    uint64_t madeOn = 0;  // 作った GPU (Renderer::GpuId: 同じデバイスの描き手ならどれでも描ける)
 
 private:
     friend class Renderer;
@@ -271,6 +273,7 @@ public:
     uint32_t width = 0, height = 0;
     bool holes = false;   // 穴の絵がある (作るときに決まる)
     uint64_t madeBy = 0;  // 作った Renderer::Id
+    uint64_t madeOn = 0;  // 作った GPU (Renderer::GpuId: 同じデバイスの描き手ならどれでも描ける)
     // 四角 (x, y から w x h テクセル) を書き直す: heights は w x h 個、holes は w x h バイト (穴の絵が無い: 空)。
     void Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holes);
     size_t Pending() const { return pending_.size(); }
@@ -422,6 +425,10 @@ struct RenderFrame {
     bool shadows = false;  // 光の影 (どの光に影があるかは Lighting.h が決める)
     Color shadowColor{0, 0, 0, 0.4f};  // 床の影 (アルファ: 濃さ)
     std::span<const ExtraDraw> extras;  // この順 (ExtraDraw)
+    // 仕上げ (露出とトーンマップ) の後に、画面の色のまま描くもの (3D の世界の UI: 色が仕上げで変わらない)。グリッドなどの
+    // 線の後・デバッグ線の前。描き先は 8 ビットの絵 (同じサンプル数) で、深度は場面のもの (テストはしてよい。書かないこと)。
+    // ExtraDrawContext::depth は null (深度バッファを描き先に結んでいる)。変えたものは、終わった後で元に戻される。
+    std::span<const ExtraDraw> overlays;
     // モデルにかかる霧 (天候の土砂降り / 吹雪): rgb がその色 (線形)、a が濃さ (1 m あたり。
     // 距離を使って exp(-a x 距離) だけ残る。0: 無し)。RendererShaderText から作ったシェーダーでは
     // Fogged(colour, wpos) として使える。
@@ -456,6 +463,9 @@ public:
     bool Ready() const { return shared_ != nullptr; }
     // Init のたびに違う (どのレンダラーでも): GpuTexture が madeBy として覚えるもの。
     uint64_t Id() const { return id_; }
+    // 同じデバイスの描き手どうしで同じ (デバイスごとの Shared の番号)。地形の高さ・塗り分け・草の置き場所 (madeOn) は、
+    // 同じ GPU の描き手ならどれでも描ける (画面分けの 2P の絵・カメラのプレビュー: 作った描き手と別のもの)。
+    uint64_t GpuId() const { return gpu_; }
     // 形は GPU に 1 回だけ送る。できないときは null (と *error に日本語)。
     std::shared_ptr<const GpuMesh> Upload(const MeshData& mesh, std::string* error);
     // 絵 (PixelOrder::Rgba) をミップマップ付きで GPU に 1 回だけ送る。できないときは null (と *error)。
@@ -480,6 +490,11 @@ public:
     // UI のスレッドで (即時のコンテキストを使う)。できない: null と *error。
     std::shared_ptr<const GpuTexture> BakeImpostor(const GpuMesh& mesh, std::span<const DrawMaterial> materials, int directions, uint32_t cell,
                                                    std::string* error);
+    // 映す絵 (カメラの絵: docs/SPLIT_SCREEN.md) をマテリアルの色の絵として読むもの: width x height の sRGB の絵 (ミップマップ
+    // なし・端で止める・滑らか)。中身は毎フレーム CopyLive で写す (それまでは黒)。できない: null と *error。
+    std::shared_ptr<const GpuTexture> MakeLivePicture(uint32_t width, uint32_t height, std::string* error);
+    // `from` (B8G8R8A8_UNORM の絵。`live` と同じ大きさ) を `live` (MakeLivePicture の絵) に写す。大きさが違えば何もしない。
+    static void CopyLive(ID3D11DeviceContext* ctx, const GpuTexture& live, ID3D11Texture2D* from);
     // 空の HLSL 全体 (AssembleSky) から空のシェーダーを作る: デバイスとテキストごとに 1 回
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
@@ -596,6 +611,7 @@ private:
     std::shared_ptr<Shared> shared_;
     Ptr<ID3D11Device> device_;
     uint64_t id_ = 0;
+    uint64_t gpu_ = 0;  // GpuId
     Ptr<ID3D11Buffer> lineVb_;
     size_t lineCapacity_ = 0;
     // 全部の物と材質の数値と、全部の描画 (物、材質) を、1 フレームに 1 回書く。

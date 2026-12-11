@@ -1,11 +1,12 @@
 // 地形の段階 6 (草木。docs/TERRAIN.md 5-3): 草木の種類のファイル (.rmfoliage の往復・知らないキー・違うファイル)・地形の
 // ファイルとの往復 (濃さ・1 本ずつ・種類の並び)・Undo の詰め方 (PackChunk)・焼いた形 (FOLK・DENS・PLNT)・ばらまき方
 // (同じ入力で同じ場所・濃さ 0 で 0 本・濃さに比例・区画の外に出ない・穴に生えない・区画の分け方によらない)・遠い区画の本数・
-// 筆 (濃さを塗る・減らす・1 本ずつ置く・間隔・消す)・種類を消す・区画を足す。
+// 筆 (濃さを塗る・減らす・1 本ずつ置く・間隔・消す)・種類を消す・区画を足す・草の葉の束の形 (GrassTuftMesh) と葉の色の絵。
 
 #include "Test.h"
 
 #include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/space3d/runtime/View.h"
 #include "rm_engine/terrain/runtime/Brush.h"
 #include "rm_engine/terrain/runtime/Foliage.h"
 #include "rm_engine/terrain/runtime/TerrainBake.h"
@@ -93,6 +94,85 @@ RM_TEST(Foliage_FileRoundTripsAndKeepsUnknownKeys) {
     CHECK(!ReadFoliageFile(R"({"kind": "rm_engine.terrain"})", &error));
     CHECK(!ReadFoliageFile(R"({"kind": "rm_engine.foliage", "format": 99})", &error) && !error.empty());
     CHECK(!ReadFoliageFile("not json", &error));
+    // 草の作り方: 書いていない (前の版のファイル) は曲がった葉。板にしたものは板のまま往復する。
+    const auto old = ReadFoliageFile(R"({"kind": "rm_engine.foliage", "format": 1, "shape": "Grass", "board": "b"})", &error);
+    CHECK(old && old->grassMake == GrassMake::Blades && old->blades == FoliageFile{}.blades);
+    FoliageFile boards;
+    boards.shape = FoliageShape::Grass;
+    boards.grassMake = GrassMake::Boards;
+    boards.blades = 7;
+    boards.bladeColor = {0.1f, 0.2f, 0.3f, 1};
+    const auto boardsBack = ReadFoliageFile(WriteFoliageFile(boards), &error);
+    CHECK(boardsBack && boardsBack->grassMake == GrassMake::Boards && boardsBack->blades == 7 && Close(boardsBack->bladeColor.g, 0.2f));
+}
+
+RM_TEST(Foliage_GrassTuftIsCurvedTaperedBlades) {
+    constexpr int kBlades = 12, kSegments = 4;
+    const space3d::MeshData m = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments);
+    constexpr size_t kB = kBlades, kPerBlade = 2 * kSegments + 1;  // 段ごとに左右 2 点 + 先 1 点
+    CHECK(m.vertices.size() == kB * kPerBlade && m.indices.size() == kB * (2 * kSegments - 1) * 3);
+    CHECK(m.parts.size() == 1 && m.parts[0].indexCount == m.indices.size() && m.parts[0].material == 0);
+    CHECK(Close(m.max.y, 0.6f) && Close(m.min.y, 0.f));  // 1 枚目の先が高さ・根元は地面
+    CHECK(std::max({-m.min.x, m.max.x, -m.min.z, m.max.z}) <= 0.45f + 0.03f);  // 広がりの中 (+ 葉の幅)
+    if (m.vertices.size() != kB * kPerBlade) return;
+    for (const uint32_t i : m.indices) CHECK(i < m.vertices.size());
+    Vec2 sum{0, 0};
+    for (size_t b = 0; b < kB; ++b) {
+        const space3d::MeshVertex* v = &m.vertices[b * kPerBlade];
+        // 法線はいつも上向き (長さ 1)。uv: 根元 v = 1・先 v = 0、u は葉の色の列の真ん中 (葉の中で同じ)。
+        for (size_t k = 0; k < kPerBlade; ++k) {
+            CHECK(Close(space3d::Length(v[k].normal), 1.f) && v[k].normal.y > 0.5f);
+            CHECK(Close(v[k].uv.x, v[0].uv.x) && v[k].uv.x > 0 && v[k].uv.x < 1);
+        }
+        CHECK(Close(v[0].uv.y, 1.f) && Close(v[kPerBlade - 1].uv.y, 0.f));
+        // 根元が太く、上ほど細い (先は 1 点)。
+        float lastWidth = 1e9f;
+        for (size_t k = 0; k < static_cast<size_t>(kSegments); ++k) {
+            const float w = space3d::Length(space3d::operator-(v[2 * k + 1].position, v[2 * k].position));
+            CHECK(w < lastWidth && w > 0);
+            lastWidth = w;
+        }
+        // 曲がっている: 下の段と上の段の向きが違い、先は根元より外にある。
+        auto mid = [&](size_t k) { return space3d::operator*(space3d::operator+(v[2 * k].position, v[2 * k + 1].position), 0.5f); };
+        const Vec3 tip = v[kPerBlade - 1].position;
+        const Vec3 low = space3d::Normalize(space3d::operator-(mid(1), mid(0))), high = space3d::Normalize(space3d::operator-(tip, mid(kPerBlade / 2 - 1)));
+        CHECK(space3d::Dot(low, high) < 0.999f && low.y > high.y);
+        const Vec3 rootMid = mid(0);
+        const Vec2 leanTo{tip.x - rootMid.x, tip.z - rootMid.z};
+        const float leanLength = std::sqrt(leanTo.x * leanTo.x + leanTo.y * leanTo.y);
+        CHECK(leanLength > 0.01f);
+        if (leanLength > 0) sum = {sum.x + leanTo.x / leanLength, sum.y + leanTo.y / leanLength};
+    }
+    CHECK(std::sqrt(sum.x * sum.x + sum.y * sum.y) < 0.3f * static_cast<float>(kBlades));  // 葉は束のまわりのいろいろな向きへ傾く (片寄らない)
+    // 同じ数ならいつも同じ形。段の数を変えても、葉の先は同じ所 (遠くの粗い束と並べても飛ばない)。
+    const space3d::MeshData again = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments), coarse = GrassTuftMesh(0.9f, 0.6f, kBlades, 1);
+    CHECK(again.vertices.size() == m.vertices.size() && again.indices == m.indices);
+    for (size_t i = 0; i < std::min(again.vertices.size(), m.vertices.size()); ++i) CHECK(again.vertices[i].position == m.vertices[i].position);
+    CHECK(coarse.vertices.size() == kB * 3 && coarse.indices.size() == kB * 3 && Close(coarse.max.y, m.max.y));
+    for (size_t b = 0; b < kB && coarse.vertices.size() == kB * 3; ++b) {
+        CHECK(space3d::Length(space3d::operator-(coarse.vertices[b * 3 + 2].position, m.vertices[b * kPerBlade + kPerBlade - 1].position)) < 1e-5f);
+    }
+    // 数がおかしい: 空。多すぎる葉と段は上限まで。
+    CHECK(GrassTuftMesh(0.f, 0.6f, 4, 2).vertices.empty() && GrassTuftMesh(1.f, std::nanf(""), 4, 2).vertices.empty());
+    CHECK(GrassTuftMesh(1.f, 1.f, 0, 2).vertices.empty() && GrassTuftMesh(1.f, 1.f, 4, 0).vertices.empty());
+    CHECK(GrassTuftMesh(1.f, 1.f, 1000, 1000).vertices.size() == static_cast<size_t>(kMaxBlades) * (2 * kMaxBladeSegments + 1));
+}
+
+RM_TEST(Foliage_GrassBladeColorsDarkAtTheFoot) {
+    const std::vector<uint8_t> px = GrassBladePixels();
+    CHECK(px.size() == static_cast<size_t>(kBladeTints) * kBladeRows * 4);
+    if (px.size() != static_cast<size_t>(kBladeTints) * kBladeRows * 4) return;
+    auto at = [&](int c, int r, int ch) { return static_cast<int>(px[(static_cast<size_t>(r) * kBladeTints + static_cast<size_t>(c)) * 4 + static_cast<size_t>(ch)]); };
+    bool differ = false;
+    for (int c = 0; c < kBladeTints; ++c) {
+        for (int r = 0; r < kBladeRows; ++r) {
+            CHECK(at(c, r, 3) == 255);
+            if (r > 0) CHECK(at(c, r, 1) <= at(c, r - 1, 1));  // 下 (根元) ほど暗い
+        }
+        CHECK(at(c, kBladeRows - 1, 1) + 60 < at(c, 0, 1));
+        if (c > 0 && at(c, 0, 1) != at(0, 0, 1)) differ = true;
+    }
+    CHECK(differ);  // 葉ごとに色合いが違う
 }
 
 RM_TEST(Foliage_TerrainFileRoundTripsDensityAndPlants) {

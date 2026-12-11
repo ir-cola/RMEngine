@@ -1,6 +1,7 @@
 #include "rm_engine/terrain/runtime/Foliage.h"
 
 #include "base/Json.h"
+#include "rm_engine/space3d/runtime/View.h"
 
 #include <algorithm>
 #include <bit>
@@ -180,6 +181,83 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance) {
     if (distance <= half) return total;
     const float keep = (drawDistance - distance) / half;  // 1 (半分) .. 0 (描く距離)
     return std::min(total, static_cast<uint32_t>(std::ceil(static_cast<float>(total) * keep)));
+}
+
+space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segments) {
+    space3d::MeshData m;
+    if (!(width > 0) || !(height > 0) || !std::isfinite(width) || !std::isfinite(height) || blades <= 0 || segments <= 0) return m;
+    blades = std::min(blades, kMaxBlades);
+    segments = std::min(segments, kMaxBladeSegments);
+    constexpr float kGolden = 2.3999632f;  // 黄金角 (ラジアン): 何枚でも束のまわりに偏らず並ぶ
+    constexpr float kTwoPi = 2.f * std::numbers::pi_v<float>;
+    const float spread = 0.5f * width;
+    m.vertices.reserve(static_cast<size_t>(blades) * (2 * segments + 1));
+    m.indices.reserve(static_cast<size_t>(blades) * (2 * segments - 1) * 3);
+    for (int b = 0; b < blades; ++b) {
+        const uint64_t h = Hash(b, 0, 0, 0x6B1ADE5ull), h2 = Mix(h);
+        // 根元は真ん中の近く (束の広がりの 3 割まで)。葉は外へ傾き、先ほど曲がる (傾きは束の広がりと葉の高さの 9 割まで)。
+        const float around = static_cast<float>(b) * kGolden + 0.6f * Unit(h, 0);
+        const Vec2 out{std::cos(around), std::sin(around)};
+        const float rootAngle = Unit(h, 1) * kTwoPi, rootR = spread * 0.3f * std::sqrt(Unit(h, 2));
+        const float tall = height * (b == 0 ? 1.f : 0.55f + 0.45f * Unit(h, 3));  // (1 枚目が一番高い: 束の高さ = height)
+        const float lean = std::min(spread - rootR, 0.9f * tall) * (0.3f + 0.7f * Unit(h2, 0));
+        const float arc = std::clamp(lean / tall, 0.f, 0.9f);  // 傾くほど先が寝る (高さの増え方が上で減る)
+        const float sideAngle = around + 0.5f * std::numbers::pi_v<float> + (Unit(h2, 1) - 0.5f) * 0.9f;  // 葉の幅の向き (少しねじる)
+        const Vec3 side{std::cos(sideAngle), 0, std::sin(sideAngle)};
+        const float halfWidth = std::max(height * 0.035f, width * 0.012f) * (0.75f + 0.5f * Unit(h2, 2));
+        const float u = (static_cast<float>((h2 >> 48) % kBladeTints) + 0.5f) / static_cast<float>(kBladeTints);
+        const Vec3 root{std::cos(rootAngle) * rootR, 0, std::sin(rootAngle) * rootR};
+        // 葉の高さ t (0 根元 .. 1 先) の所: 外へ lean x t^2、上へ tall x ((1 + arc) t - arc t^2) (t = 1 でちょうど tall)。
+        auto at = [&](float t) {
+            return Vec3{root.x + out.x * lean * t * t, tall * ((1 + arc) * t - arc * t * t), root.z + out.y * lean * t * t};
+        };
+        auto normalAt = [&](float t) {
+            const float o = 2 * lean * t, up = tall * ((1 + arc) - 2 * arc * t);  // 葉の伸びる向き (外 o・上 up)
+            const Vec3 along{out.x * o, up, out.y * o};
+            Vec3 n = space3d::Normalize(space3d::Cross(along, side));  // 葉の面に垂直
+            if (n.y < 0) n = {-n.x, -n.y, -n.z};
+            return space3d::Normalize(Vec3{n.x * 0.6f, n.y * 0.6f + 0.8f, n.z * 0.6f});  // 上へ寄せる
+        };
+        const auto base = static_cast<uint32_t>(m.vertices.size());
+        for (int k = 0; k < segments; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(segments);
+            const float w = halfWidth * (1 - std::pow(t, 1.4f));  // 根元が太く、先へ細る
+            const Vec3 c = at(t), n = normalAt(t);
+            m.vertices.push_back({{c.x - side.x * w, c.y, c.z - side.z * w}, n, {u, 1 - t}});
+            m.vertices.push_back({{c.x + side.x * w, c.y, c.z + side.z * w}, n, {u, 1 - t}});
+        }
+        m.vertices.push_back({at(1.f), normalAt(1.f), {u, 0.f}});  // 先 (1 点)
+        for (int k = 0; k + 1 < segments; ++k) {
+            const uint32_t l0 = base + 2 * static_cast<uint32_t>(k), r0 = l0 + 1, l1 = l0 + 2, r1 = l0 + 3;
+            m.indices.insert(m.indices.end(), {l0, r0, l1, r0, r1, l1});
+        }
+        const uint32_t last = base + 2 * static_cast<uint32_t>(segments - 1);
+        m.indices.insert(m.indices.end(), {last, last + 1, last + 2});
+    }
+    m.parts = {space3d::MeshPart{0, static_cast<uint32_t>(m.indices.size()), 0}};
+    space3d::ComputeBounds(m);
+    return m;
+}
+
+std::vector<uint8_t> GrassBladePixels() {
+    std::vector<uint8_t> px(static_cast<size_t>(kBladeTints) * kBladeRows * 4);
+    auto byte = [](float linear) { return static_cast<uint8_t>(std::lround(std::clamp(space3d::LinearToScreen(linear), 0.f, 1.f) * 255.f)); };
+    for (int c = 0; c < kBladeTints; ++c) {
+        const uint64_t h = Hash(c, 1, 0, 0x71A75ull);
+        const float bright = 0.75f + 0.25f * Unit(h, 0);           // 葉ごとの明るさ
+        const float yellow = 0.45f * Unit(h, 1) * Unit(h, 1);      // 葉ごとの黄色み (少しの葉だけ強い)
+        for (int r = 0; r < kBladeRows; ++r) {
+            const float t = 1 - (static_cast<float>(r) + 0.5f) / static_cast<float>(kBladeRows);  // 葉の高さ (0 根元 .. 1 先)
+            const float shade = bright * (0.3f + 0.7f * std::pow(t, 0.55f));  // 根元は暗い (ほかの葉の陰)
+            const float y = yellow * t;                                         // 先ほど黄色い
+            uint8_t* p = &px[(static_cast<size_t>(r) * kBladeTints + static_cast<size_t>(c)) * 4];
+            p[0] = byte(shade);
+            p[1] = byte(shade * (1 - 0.1f * y));
+            p[2] = byte(shade * (1 - 0.7f * y));
+            p[3] = 255;
+        }
+    }
+    return px;
 }
 
 GrassSway SwayOf(Vec2 wind, float sway) {

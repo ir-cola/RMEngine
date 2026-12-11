@@ -240,6 +240,22 @@ RM_STRUCT(Label="横の動く者")
 struct NavSideAgent {
     RM_PROPERTY(Edit, Label="歩く速さ", Min=0, Max=1000, Step=0.25, Decimals=2) float speed = 4.f;
     RM_PROPERTY(Edit, Label="足元のずれ", Tooltip="エンティティの位置 (絵の真ん中) から足元まで下へ", Min=-100, Max=100, Step=0.05, Decimals=2) float footOffset = 0.5f;
+    RM_PROPERTY(Edit, Label="登る速さ", Tooltip="はしごを登り降りする速さ (m/秒)", Min=0, Max=1000, Step=0.25, Decimals=2) float climbSpeed = 2.f;
+};
+
+// 横から見るナビのはしご (Transform 2D の物): この長方形の中を、横の動く者が真ん中の X で登り降りする
+// (docs/NAVIGATION.md 18-2)。タイルセットのタグ「はしご」のマスも同じ。
+RM_STRUCT(Label="はしご (ナビ)")
+struct NavLadder {
+    RM_PROPERTY(Edit, Label="はしごの大きさ", Tooltip="登れる長方形の幅と高さ。Transform 2D の位置と大きさを掛けます", Min=0.01, Max=100000) Vec2 size{1, 4};
+    RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの位置から長方形の中心まで") Vec2 offset{0, 0};
+};
+
+// 横から見るナビの動く床 (docs/NAVIGATION.md 18-4)。部品「道に沿って動く」とコライダー (2D) を持つ物は、これを付けなくても
+// 乗れる動く床 (道 × ナビ)。乗らせたくない床に付けて「敵が乗れる」を切る。
+RM_STRUCT(Label="動く床 (ナビ)")
+struct NavMovingFloor {
+    RM_PROPERTY(Edit, Label="敵が乗れる", Tooltip="横の動く者がこの動く床に乗って運ばれるか。切ると乗らずに別の道を探します (足場にもなりません)") bool ride = true;
 };
 
 RM_ENUM(Label="マス目の向き")

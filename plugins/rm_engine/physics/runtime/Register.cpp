@@ -1,11 +1,14 @@
 #include "rm_engine/physics/runtime/Register.h"
 
 #include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/DebugDraw.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
+#include "rm_engine/physics/runtime/ShapeLines.h"
 
 namespace rm::physics {
 
@@ -14,6 +17,9 @@ namespace {
 // 右手系のころ (2026-11-20 より前) の値を左手系へ (Z で写す): コライダーのずらしと重力の Z。
 void MirrorCollider(json::Value& data) { game_production::NegateJsonNumber(data, "offset", 2); }
 void MirrorGravity(json::Value& data) { game_production::NegateJsonNumber(data, "gravity", 2); }
+
+// Play 中と書き出したゲームの当たりの形の線 (デバッグコンソールの「lines physics on」): 全部、ゲームの色で。
+void GameShapeLines(const game_production::Scene& scene, game_production::DebugDraw& out) { ShapeLines(scene, {}, true, kGameShapeColors, out); }
 
 }  // namespace
 
@@ -31,15 +37,25 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kCollider2D);
     static const ComponentInfo kCharacter{.type = &reflect::TypeOf<Character>, .folder = "物理"};
     registry.Contribute(kComponentPoint, kCharacter);
+    // 関節: 1 つの物に何個でも (docs/PHYSICS_JOINTS.md)。
+    static const ComponentInfo kJoint{.type = &reflect::TypeOf<Joint>, .multiple = true, .folder = "物理"};
+    registry.Contribute(kComponentPoint, kJoint);
     // シーンの 重力 (シーンごとに自分の)。
     static const game_production::SceneSettingInfo kSettings{.type = &reflect::TypeOf<PhysicsSettings>};
     registry.Contribute(game_production::kSceneSettingPoint, kSettings);
     // ワールドはゲーム設定の 物理の刻み で進む (スクリプトの Tick のあと; フックはその後)。
     static const game_production::SystemInfo kSystem{"物理", game_production::SystemPhase::Fixed, 0, &RunPhysics};
     registry.Contribute(game_production::kSystemPoint, kSystem);
-    // スクリプト: 力、速さ、レイ、キャラクター (sdk/RMPhysics.h)。
+    // スクリプト: 力、速さ、レイ、キャラクター、関節、下に降りる (sdk/RMPhysics.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart2());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart3());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart4());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart5());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart6());
+    // 当たりの形の線 (デバッグコンソールで出し入れする。式は ShapeLines.h の 1 本)。
+    static const game_production::PlayLinesInfo kPlayLines{"physics", "物理", &GameShapeLines};
+    registry.Contribute(game_production::kPlayLinesPoint, kPlayLines);
 }
 
 }  // namespace rm::physics
