@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.145",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "地形の草: 風で草原一面が大きな波のようにうねるようにしました (風下へ流れる帯・曲がった所は明るさも変わる)。部品「地形」に、天候が無くても草を揺らす「草の風」と「草の風の向き」を足しました",
+          "en": "Terrain grass: wind now rolls across the whole field in big waves (bands drifting downwind, with the light shifting where the grass bends). The Terrain component has new Grass wind and Grass wind direction settings that sway grass even without weather"
+        },
+        {
+          "ja": "地形の草: 草の「間隔」を前の半分 (マス 2 m の地形で 0.25 m) まで細かくできるようにしました。芝生のように地面一面を草で埋められます",
+          "en": "Terrain grass: plant spacing can now go down to half of the old limit (0.25 m on a 2 m-cell terrain), enough to cover the ground like a lawn"
+        }
+      ]
+    },
+    {
       "version": "0.0.144",
       "date": "2026-12-11",
       "items": [

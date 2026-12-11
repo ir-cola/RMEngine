@@ -132,6 +132,9 @@ struct GrassSway {
     float speed = 0;
 };
 GrassSway SwayOf(Vec2 wind, float sway);
+// 草を揺らす風: 天候の風 `weather` (m/s) があればそれ。無ければ部品「地形」の「草の風」: 強さ `speed` (m/s、0..100) で、
+// 向き `directionDegrees` (風が吹いていく向き。0: +Z、90: +X) へ。数でない・負: 0 (無風)。
+Vec2 GrassWind(Vec2 weather, float speed, float directionDegrees);
 
 // 種類を足す (新しい番号: 今の一番大きい番号 + 1)。kMaxFoliage ある: nullopt。
 std::optional<int> AddFoliage(TerrainData& t, const AssetRef& kind);

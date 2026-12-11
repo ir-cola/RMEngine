@@ -138,7 +138,9 @@ MeshOut MeshVS(MeshIn i) { return MeshAt(i, i.pos, i.nrm); }
 // 草の束 (Renderer3D.h の BundleDraw)。束ごとの数 (b7: x 物、y 材質) と、置き場所の列 (t12: 1 つ = float4 2 つ。
 // xyz 場所、w Y の回りの向き / x 大きさ)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
 // (DRAW のスロットは読まない)。風の揺れ (bundleSway: xz 曲げる向き × 強さ、y 速さ (回 / 秒)、w メッシュの高さ。bundleTime.x 秒):
-// 頂点の高さ (メッシュの一番上で 1) の 2 乗で曲げる (根元は動かない)。いつも 6 割は傾け、残りを場所ごとにずらした波で。
+// 頂点の高さ (メッシュの一番上で 1) の 2 乗で曲げる (根元は動かない)。少しはいつも傾け、残りは風下へ流れる大きなうねり
+// (突風の帯: 草原一面がそろって波打つ。波の長さ 25 m ほど) と、束ごとの小さなそよぎ。曲がった所は法線も風下へ倒す
+// (うねりが明るさの帯になって見える)。
 // 遠い木の板 (bundleBoard: x 半径、y 下の端、z 上の端、w 方向の数。0: 板でない。Impostor.h): メッシュは板 (x -1..1・y 0..1)。
 // 置き場所でカメラへ向けて立て、置いた向きから見た一番近い向きの四角の uv にする (BoardCell と同じ式)。
 cbuffer Bundle : register(b7) { uint4 bundleDraw; float4 bundleSway; float4 bundleTime; float4 bundleBoard; };
@@ -172,12 +174,18 @@ MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
     const float3 p = i.pos * b.x;
     float3 placed = float3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + a.xyz;
     const float3 still = mul(world, float4(placed, 1)).xyz;  // (揺れる前: 模様は草に付いて揺れる)
+    float3 n = float3(c * i.nrm.x + s * i.nrm.z, i.nrm.y, -s * i.nrm.x + c * i.nrm.z);
     if (any(bundleSway.xz != 0)) {
         const float h = saturate(i.pos.y / bundleSway.w);
-        const float wave = 0.6 + 0.4 * sin(bundleTime.x * bundleSway.y * 6.2831853 + (a.x + a.z) * 0.37);
+        const float2 dir = normalize(bundleSway.xz);
+        const float along = dot(a.xz, dir), across = dot(a.xz, float2(-dir.y, dir.x));
+        const float T = bundleTime.x * bundleSway.y * 6.2831853;
+        float gust = 0.5 + 0.5 * sin(T * 0.4 - along * 0.25 + 0.9 * sin(across * 0.06 + T * 0.07));
+        gust *= gust;
+        const float wave = 0.3 + 1.1 * gust + 0.15 * sin(T * 1.9 + a.x * 1.7 + a.z * 1.3);
         placed.xz += bundleSway.xz * (h * h * bundleSway.w * b.x * wave);
+        n = normalize(n + float3(bundleSway.x, 0, bundleSway.z) * (1.6 * h * wave));
     }
-    const float3 n = float3(c * i.nrm.x + s * i.nrm.z, i.nrm.y, -s * i.nrm.x + c * i.nrm.z);
     MeshOut o;
     float4 w = mul(world, float4(placed, 1));
     o.pos = mul(viewProj, w);

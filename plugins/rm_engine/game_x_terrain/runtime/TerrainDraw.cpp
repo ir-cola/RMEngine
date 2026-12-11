@@ -440,7 +440,7 @@ private:
         RM_PROFILE("地形の草木", profile::Category::Draw);
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
-        const terrain::GrassSway sway = terrain::SwayOf(game_x_3d::WindOf(f.registry, f.scene), tr.grassSway);
+        const terrain::GrassSway sway = terrain::SwayOf(terrain::GrassWind(game_x_3d::WindOf(f.registry, f.scene), tr.grassWind, tr.grassWindDirection), tr.grassSway);
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
         place.m[3][1] = origin.y;

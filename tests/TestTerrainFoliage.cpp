@@ -263,6 +263,16 @@ RM_TEST(Foliage_ScatterIsStableFollowsDensityAndStaysInTheChunk) {
     CHECK(ScatterChunk(t, 0, 0, 7, kind).empty());
 }
 
+RM_TEST(Foliage_ScatterAllowsLawnLikeSpacing) {
+    // 芝生のような細かい間隔 (区画の 1 辺の 1/320) も、その間隔のまま生える (前は 1 辺 256 マスで頭打ち)。
+    TerrainData t = FlatWithFoliage();
+    FillAll(t, 1, 255);
+    FoliageFile kind = Grass(1.f);
+    kind.spacing = 0.2f;
+    const size_t n = ScatterChunk(t, 0, 0, 1, kind).size();
+    CHECK(n >= 319u * 319u && n <= 321u * 321u);
+}
+
 RM_TEST(Foliage_ScatterSkipsHolesAndAddsPlacedPlants) {
     TerrainData t = FlatWithFoliage();
     FillAll(t, 1, 255);

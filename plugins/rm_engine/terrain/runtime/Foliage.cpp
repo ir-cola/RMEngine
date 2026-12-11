@@ -120,7 +120,9 @@ uint64_t Hash(int64_t a, int64_t b, int64_t c, uint64_t salt) {
 // 乱数の 16 ビットずつを 0..1 に。
 float Unit(uint64_t h, int part) { return static_cast<float>((h >> (part * 16)) & 0xFFFF) / 65536.f; }
 
-constexpr int kMaxCandidatesPerSide = 256;  // 区画 1 つの 1 辺の候補のマスの上限 (間隔が小さすぎても 6 万 5 千本まで)
+// 区画 1 つの 1 辺の候補のマスの上限 (間隔が小さすぎても 26 万本まで)。256 (マス 2 m の区画で間隔 0.5 m まで) では
+// 芝生のように地面一面を埋める草が作れなかった (2026-12-12)
+constexpr int kMaxCandidatesPerSide = 512;
 
 }  // namespace
 
@@ -272,6 +274,14 @@ GrassSway SwayOf(Vec2 wind, float sway) {
     out.bend = {dir.x * strength, dir.y * strength};
     out.speed = 0.35f + 0.9f * t;
     return out;
+}
+
+Vec2 GrassWind(Vec2 weather, float speed, float directionDegrees) {
+    if (std::isfinite(weather.x) && std::isfinite(weather.y) && weather.x * weather.x + weather.y * weather.y > 0.05f * 0.05f) return weather;
+    if (!std::isfinite(speed) || !(speed > 0) || !std::isfinite(directionDegrees)) return {0, 0};
+    speed = std::min(speed, 100.f);
+    const float a = directionDegrees * (std::numbers::pi_v<float> / 180.f);
+    return {std::sin(a) * speed, std::cos(a) * speed};
 }
 
 space3d::Mat4 PlantMatrix(const PlantPlace& p) {

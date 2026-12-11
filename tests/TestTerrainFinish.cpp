@@ -156,6 +156,22 @@ RM_TEST(TerrainFinish_GrassSwayFollowsWind) {
     CHECK(std::isfinite(bad.bend.x) && std::isfinite(bad.bend.y));
 }
 
+RM_TEST(TerrainFinish_GrassWindUsesWeatherFirstThenTheOwnWind) {
+    // 天候の風があればそれ。
+    const Vec2 w = GrassWind({3, -4}, 10.f, 90.f);
+    CHECK(w.x == 3 && w.y == -4);
+    // 無ければ自分の風: 0 度は +Z、90 度は +X、強さはその長さ。
+    const Vec2 z = GrassWind({0, 0}, 6.f, 0.f), x = GrassWind({0, 0}, 6.f, 90.f);
+    CHECK(Close(z.x, 0.f, 1e-5f) && Close(z.y, 6.f, 1e-5f) && Close(x.x, 6.f, 1e-5f) && Close(x.y, 0.f, 1e-5f));
+    // 0・負・数でない: 無風 (SwayOf は少しそよぐだけ)。強すぎる風は 100 m/s まで。
+    for (const Vec2 v : {GrassWind({0, 0}, 0.f, 45.f), GrassWind({0, 0}, -3.f, 45.f), GrassWind({0, 0}, std::nanf(""), 45.f),
+                         GrassWind({0, 0}, 5.f, std::nanf("")), GrassWind({std::nanf(""), 0}, 0.f, 0.f)}) {
+        CHECK(v.x == 0 && v.y == 0);
+    }
+    const Vec2 big = GrassWind({0, 0}, 1e6f, 0.f);
+    CHECK(Close(big.y, 100.f, 1e-3f));
+}
+
 RM_TEST(TerrainFinish_BoardCellPicksTheNearestTakenDirection) {
     using namespace rm::space3d;
     const BoardShape b = BoardShapeOf({-2, -0.5f, 1}, {1.5f, 9, 3});

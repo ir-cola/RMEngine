@@ -25,6 +25,10 @@ struct TerrainRenderer {
     float grassAmount = 1.f;
     RM_PROPERTY(Edit, Label="草の揺れ", Tooltip="草が風で揺れる強さ。天候の風が強いほど大きく速く揺れます (風が無くても少しそよぎます)。0 で止まります", Min=0, Max=1, Step=0.05)
     float grassSway = 0.3f;
+    RM_PROPERTY(Edit, Label="草の風 (m/s)", Tooltip="天候の風が無いときに草を揺らす風の強さ。強いほど草原一面が大きな波のようにうねります (12 で一番)。0: 無風 (少しそよぐだけ)", Min=0, Max=40, Step=0.5)
+    float grassWind = 0.f;
+    RM_PROPERTY(Edit, Label="草の風の向き (度)", Tooltip="草の風が吹いていく向き。0: +Z (奥)、90: +X (右)", Min=-360, Max=360, Step=5)
+    float grassWindDirection = 45.f;
 };
 
 }  // namespace rm::game_x_terrain
