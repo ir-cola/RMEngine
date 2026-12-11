@@ -158,6 +158,25 @@ RM_TEST(Foliage_GrassTuftIsCurvedTaperedBlades) {
     CHECK(GrassTuftMesh(1.f, 1.f, 1000, 1000).vertices.size() == static_cast<size_t>(kMaxBlades) * (2 * kMaxBladeSegments + 1));
 }
 
+RM_TEST(Foliage_GrassTuftThicknessScalesOnlyTheBladeWidth) {
+    constexpr int kBlades = 6, kSegments = 3;
+    constexpr size_t kPerBlade = 2 * kSegments + 1;
+    const space3d::MeshData one = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments), thin = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments, 0.4f);
+    CHECK(one.vertices.size() == thin.vertices.size() && one.indices == thin.indices);
+    if (one.vertices.size() != thin.vertices.size() || one.vertices.size() != kBlades * kPerBlade) return;
+    auto mid = [](const space3d::MeshData& m, size_t i) { return space3d::operator*(space3d::operator+(m.vertices[i].position, m.vertices[i + 1].position), 0.5f); };
+    auto width = [](const space3d::MeshData& m, size_t i) { return space3d::Length(space3d::operator-(m.vertices[i + 1].position, m.vertices[i].position)); };
+    for (size_t b = 0; b < kBlades; ++b) {
+        const size_t root = b * kPerBlade, tip = root + kPerBlade - 1;
+        CHECK(Close(width(thin, root), 0.4f * width(one, root)));                                       // 幅だけ 0.4 倍
+        CHECK(space3d::Length(space3d::operator-(mid(thin, root), mid(one, root))) < 1e-5f);              // 葉の真ん中の線と先は同じ
+        CHECK(space3d::Length(space3d::operator-(thin.vertices[tip].position, one.vertices[tip].position)) < 1e-5f);
+    }
+    // 範囲の外は 0.1..3 に寄せる・数でない: 1。
+    const space3d::MeshData nan = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments, std::nanf("")), tiny = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments, 0.f);
+    CHECK(Close(width(nan, 0), width(one, 0)) && Close(width(tiny, 0), 0.1f * width(one, 0)));
+}
+
 RM_TEST(Foliage_GrassBladeColorsDarkAtTheFoot) {
     const std::vector<uint8_t> px = GrassBladePixels();
     CHECK(px.size() == static_cast<size_t>(kBladeTints) * kBladeRows * 4);

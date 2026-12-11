@@ -184,7 +184,7 @@ private:
         float boardW = 0, boardH = 0;
         // 草の「葉」の束 (terrain::GrassTuftMesh。kBladeSegments の細かさごと: tuftW x tuftH・tuftBlades 枚)。
         std::array<std::shared_ptr<const space3d::GpuMesh>, 3> tuft;
-        float tuftW = 0, tuftH = 0;
+        float tuftW = 0, tuftH = 0, tuftThick = 0;
         int tuftBlades = 0;
         bool blades = false;  // このフレームの形は葉の束 (遠いほど tuft の粗いもの)
         uint64_t frame = 0;  // mesh / materials を決めたフレーム
@@ -337,14 +337,15 @@ private:
                 // 草の葉: 曲がった葉の束を作る (絵を切り抜かない: 縁は形のまま滑らか)。色は葉の色 x 葉の色の絵。
                 const float w = std::max(kind.boardWidth, 0.01f), h = std::max(kind.boardHeight, 0.01f);
                 const int n = std::clamp(kind.blades, 1, terrain::kMaxBlades);
-                if (k.tuftW != w || k.tuftH != h || k.tuftBlades != n) {
+                if (k.tuftW != w || k.tuftH != h || k.tuftBlades != n || k.tuftThick != kind.bladeThickness) {
                     k.tuftW = w;
                     k.tuftH = h;
                     k.tuftBlades = n;
+                    k.tuftThick = kind.bladeThickness;
                     std::string err;
                     for (size_t l = 0; l < k.tuft.size(); ++l) {
                         if (k.tuft[l]) retired_.push_back(std::move(k.tuft[l]));
-                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l]), &err);
+                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l], kind.bladeThickness), &err);
                     }
                     if (!k.tuft[0]) log::Warn("草の葉を GPU に上げられません: {}", err);
                 }

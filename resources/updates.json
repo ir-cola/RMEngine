@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.144",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "地形の草: 草木の種類に「葉の太さ」を足しました。小さくすると細い葉の草になり、本物の草に近く見えます",
+          "en": "Terrain grass: plant kinds have a new Blade thickness setting. Lower it for thin blades that look closer to real grass"
+        }
+      ]
+    },
+    {
       "version": "0.0.143",
       "date": "2026-12-11",
       "items": [

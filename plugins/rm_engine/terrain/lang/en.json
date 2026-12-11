@@ -36,6 +36,8 @@
   "葉の色。根元は暗く、先は少し明るくなり、葉ごとに少し色合いが違います": "The blades' color. Darker at the foot, a little brighter at the tip, and each blade's shade differs slightly",
   "葉の数": "Blades",
   "束 1 つの葉の枚数 (多いほど濃く見え、少し重くなります)": "How many blades one tuft has (more looks thicker and is a little heavier)",
+  "葉の太さ": "Blade thickness",
+  "葉 1 枚の幅の倍率 (1: 高さに合った幅。小さいほど細い葉。細い葉をたくさんにすると本物の草に近くなります)": "How wide each blade is, as a multiplier (1: a width that suits the height. Smaller makes thinner blades. Many thin blades look closer to real grass)",
   "板のマテリアル": "Board material",
   "モデルが空のときの板の見た目 (.rmmat)。絵の透けた所は切り抜きます (草の「曲がった葉」では使いません)": "How the boards look when there is no model (.rmmat). Transparent parts of the picture are cut out (not used by grass with Curved blades)",
   "幅 (m)": "Width (m)",

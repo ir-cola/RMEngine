@@ -63,6 +63,8 @@ struct FoliageFile {
     RM_PROPERTY(Edit, Label="葉の色", Tooltip="葉の色。根元は暗く、先は少し明るくなり、葉ごとに少し色合いが違います", ShowIf="shape=Grass&grassMake=Blades")
     Color bladeColor{0.42f, 0.66f, 0.24f, 1};
     RM_PROPERTY(Edit, Label="葉の数", Tooltip="束 1 つの葉の枚数 (多いほど濃く見え、少し重くなります)", Min=1, Max=48, ShowIf="shape=Grass&grassMake=Blades") int blades = 14;
+    RM_PROPERTY(Edit, Label="葉の太さ", Tooltip="葉 1 枚の幅の倍率 (1: 高さに合った幅。小さいほど細い葉。細い葉をたくさんにすると本物の草に近くなります)", Min=0.1, Max=3, Step=0.05, ShowIf="shape=Grass&grassMake=Blades")
+    float bladeThickness = 1.f;
     RM_PROPERTY(Edit, Label="板のマテリアル", Tooltip="モデルが空のときの板の見た目 (.rmmat)。絵の透けた所は切り抜きます (草の「曲がった葉」では使いません)", AssetKind=".rmmat")
     AssetRef board;
     RM_PROPERTY(Edit, Label="幅 (m)", Tooltip="モデルが空のときの形の幅。板: 板 1 枚の幅。葉: 葉の束の広がり (差し渡し)", Min=0.01, Max=100, Step=0.05) float boardWidth = 1.f;
@@ -108,13 +110,14 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance);
 space3d::Mat4 PlantMatrix(const PlantPlace& p);
 
 // 葉の束 (モデルが空の草: GrassMake::Blades) の形。根元が原点・上が +Y。`width`: 束の広がり (差し渡し m)、`height`: 一番高い
-// 葉の高さ (m)、`blades`: 葉の数 (1..kMaxBlades)、`segments`: 葉 1 枚の段の数 (1..kMaxBladeSegments。近くは多く、遠くは少なく:
+// 葉の高さ (m)、`blades`: 葉の数 (1..kMaxBlades)、`thickness`: 葉の幅の倍率 (0.1..3。数でない: 1)、
+// `segments`: 葉 1 枚の段の数 (1..kMaxBladeSegments。近くは多く、遠くは少なく:
 // 段の数が違っても同じ葉は同じ所・同じ向き・同じ高さ)。葉は根元が太く先がとがり (先は 1 点)、上へ行くほど外へ曲がる。
 // 葉ごとの向き・傾き・高さ・根元の場所は決まった乱数 (同じ数ならいつも同じ形)。葉 1 枚 = 三角形 2 x segments - 1 個。
 // uv: u = その葉の色の列 (kBladeTints 列のどれかの真ん中)、v = 1 (根元) .. 0 (先)。法線: 葉の面に垂直な向きを上へ寄せたもの
 // (いつも上向き: 草は上からの光で明るい)。部品 1 つ (材質 0)。数がおかしい (0 以下・数でない): 空のメッシュ。
 inline constexpr int kMaxBlades = 64, kMaxBladeSegments = 8;
-space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segments);
+space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segments, float thickness = 1.f);
 // 葉の色の絵 (kBladeTints x kBladeRows の RGBA。sRGB の色の絵)。列 = 葉ごとの色合い (明るさと黄色み)、行 = 上 (葉の先:
 // 明るい) から下 (根元: 暗い)。葉の色 (材質の色) に掛ける。
 inline constexpr int kBladeTints = 8, kBladeRows = 32;
