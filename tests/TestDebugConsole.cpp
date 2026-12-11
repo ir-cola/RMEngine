@@ -290,6 +290,12 @@ struct Play {
         world.hostLines = &lines;
         world.parts = game_production::ScriptApiParts(registry);
     }
+    // サービスを世界より先に消す (本物のホストと同じ順。GamePlayer・GameSoftware は世界を先に持つ)。
+    // メンバーの順のまま消すと世界が先に消え、コンソールが消えるときに消えた世界の vector を触っていた
+    // (Debug で「vector erase iterator outside range」。2026-12-11)。
+    ~Play() { services.Stop(); }
+    Play(const Play&) = delete;
+    Play& operator=(const Play&) = delete;
     ConsoleService& Console() { return *static_cast<ConsoleService*>(services.Find(kConsoleServiceName)); }
     // 1 フレーム: `keys` を押している (前のフレームのものは rawBefore に)。
     game_production::TextInputAsk Frame(std::initializer_list<int> keys, const ui::TypedText* typed = nullptr) {

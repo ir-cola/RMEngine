@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.142",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "デバッグコンソール: Debug のビルドでテストが止まっていたのを直しました (テストの中でゲームの世界がコンソールより先に消えていた。エンジンとゲームの動きは変わりません)",
+          "en": "Debug console: fixed tests stopping in Debug builds (inside the tests, the game world was destroyed before the console; the engine and games behave as before)"
+        }
+      ]
+    },
+    {
       "version": "0.0.141",
       "date": "2026-12-11",
       "items": [
