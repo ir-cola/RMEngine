@@ -517,6 +517,30 @@ typedef struct RmGameApi3 {
     int (*isKept)(void* ctx, RmEntityId e);
 } RmGameApi3;
 
+/* 物の見た目: "rm_engine.game_production.object"、1。color: 物の「色」(掛ける色と透明度。r g b a、0..1) - 3D は
+ * メッシュ、2D はスプライトの欄 (どれが答えるかは空間のプラグイン。どちらも無い物は 0 を返し、out はそのまま)。
+ * setColor: 0..1 に収めて書く (Play のシーンの値。保存はしない)。0 = 色を持つ部品が無い。 */
+#define RM_PART_OBJECT "rm_engine.game_production.object"
+#define RM_PART_OBJECT_VERSION 1u
+typedef struct RmObjectApi {
+    int (*color)(void* ctx, RmEntityId e, float out[4]);
+    int (*setColor)(void* ctx, RmEntityId e, const float color[4]);
+} RmObjectApi;
+
+/* デバッグの文字: "rm_engine.game_production.debug_text"、1。線 (rm::Debug::Line) と同じく、動いている間は
+ * エディターのゲームビュー (と、世界の場所のものはシーンビュー) に出し、書き出したゲームではデバッグコンソールの
+ * `lines script on` の間だけ出す (そうでなければ何もしない)。where: RM_DEBUG_TEXT_*。at: 画面 = ゲームの画面の
+ * DIP (左上が 0、y は下向き。文字の左上)、3D = 世界の場所 (画面へ映した所が文字の真ん中の下)、2D = 平面の場所
+ * (同じ)。size: 文字の大きさ (DIP。0 以下: 14)。seconds <= 0: このフレームだけ。 */
+#define RM_PART_DEBUG_TEXT "rm_engine.game_production.debug_text"
+#define RM_PART_DEBUG_TEXT_VERSION 1u
+#define RM_DEBUG_TEXT_SCREEN 0
+#define RM_DEBUG_TEXT_3D 1
+#define RM_DEBUG_TEXT_2D 2
+typedef struct RmDebugTextApi {
+    void (*text)(void* ctx, int32_t where, const float at[3], const char* utf8, const float color[4], float size, float seconds);
+} RmDebugTextApi;
+
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */
 typedef const RmModule* (*RmModuleInitFn)(const RmApi* api, uint32_t abi);

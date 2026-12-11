@@ -95,6 +95,8 @@ struct ScreenDrawFrame {
     PictureTargets* pictures = nullptr;
     // 動いているゲームのサービス (PlayServices.h: デバッグコンソールは自分のサービスの中身を描く)。null: 動いていない。
     const PlayServices* services = nullptr;
+    // デバッグの線と文字 (ScriptWorld::hostLines。画面の文字は DebugTextDraw.h の ScreenDrawer が描く)。null: なし。
+    const DebugDraw* debug = nullptr;
 };
 
 class ScreenDrawer {

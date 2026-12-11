@@ -34,6 +34,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
                                        .output = [](const void* v) { return &static_cast<const Camera2D*>(v)->output; },
                                        .folder = "2D"};
     registry.Contribute(kComponentPoint, kCamera);
+    // カメラの揺れ (スクリプトの rm::Camera2D::Shake) を進める。
+    static const game_production::SystemInfo kShakeSystem{"カメラ (2D) の揺れ", game_production::SystemPhase::Frame, 100, &RunCamera2DShake};
+    registry.Contribute(game_production::kSystemPoint, kShakeSystem);
     // 回り続ける (2D): ゲームが動く間エンティティを回す (複数あれば合計される)。それを動かすシステム。
     static const ComponentInfo kSpin{.type = &reflect::TypeOf<Spin2D>, .multiple = true, .folder = "2D"};
     registry.Contribute(kComponentPoint, kSpin);
@@ -44,6 +47,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptTransform2DPart2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptSpriteAnimationPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptCamera2DPart());  // (rm::Camera2D: 見える大きさと範囲)
+    registry.Contribute(game_production::kScriptApiPoint, ScriptCamera2DPart2());  // (... と背景・揺らす・画面との行き来)
+    // スプライトの色 (rm::Object::SetColor)。
+    registry.Contribute(game_production::kObjectColorPoint, SpriteColorInfo());
     // ... とデバッグ描画 (rm::Debug: Play 中にエディターが出す線。ゲームでは何もしない)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptDebug2DPart());
     // エンティティの場所 (2D のゲームの音はそこから聞こえる: PlayServices.h)。

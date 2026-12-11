@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.143",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "スクリプト: カメラ (rm::Camera: 画角・近い / 遠い面・平行投影・背景・揺らす・向け続ける・画面との行き来) と光 (rm::Light: 色・強さ・届く距離・種類・点ける) をスクリプトから変えられるようになりました。カメラ (2D) も揺らす・画面との行き来ができます",
+          "en": "Scripts: cameras (rm::Camera: field of view, near / far planes, orthographic, background, shake, keep looking at, screen conversions) and lights (rm::Light: color, intensity, range, type, on / off) can now be changed from scripts. Camera (2D) can also shake and convert to and from the screen"
+        },
+        {
+          "ja": "スクリプト: rm::Object::SetColor で 3D の物 (メッシュ) も 2D の物 (スプライト) も色と透明度を変えられます。rm::Debug::Text (物の上) と rm::Debug::ScreenText (画面) で、ゲームビューに文字を出せます",
+          "en": "Scripts: rm::Object::SetColor changes the color and opacity of 3D objects (meshes) and 2D objects (sprites) alike. rm::Debug::Text (above an object) and rm::Debug::ScreenText (on the screen) show text in the Game view"
+        },
+        {
+          "ja": "光の部品に「点ける」を足しました。外すと、物はそのままで光だけが消えます (影も落としません)",
+          "en": "Lights have a new On setting. Turn it off to switch off just the light while the object stays (it casts no shadows either)"
+        }
+      ]
+    },
+    {
       "version": "0.0.142",
       "date": "2026-12-11",
       "items": [

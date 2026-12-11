@@ -12,8 +12,13 @@
 // 最初の有効なもの。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/CameraShake.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/space2d/runtime/View2D.h"
+
+namespace rm::game_production {
+struct SystemContext;
+}
 
 namespace rm::game_x_2d {
 
@@ -27,9 +32,12 @@ struct Camera2D {
     bool overlay = true;
     RM_PROPERTY(Edit, Label="映し方", Tooltip="ゲームのカメラでないときも画面の隅に重ねる (ミニマップ)・映す絵に描く。画面分けはシーンの設定の「画面分け」")
     game_production::CameraOutput output;
+    // Play の間だけの揺れ (スクリプトの rm::Camera2D::Shake。保存もインスペクターへの表示もしない)。ViewOf が映すときだけ足す。
+    RM_TRANSIENT() game_production::CameraShake shake;
 };
 
-// `world` (場所と回転) に置いたカメラ越しに、`viewHeight` DIP の絵をどう見るか。
+// `world` (場所と回転) に置いたカメラ越しに、`viewHeight` DIP の絵をどう見るか。揺れ (camera.shake) も含める
+// (ゲームビュー・書き出したゲームが同じに使う: 揺らす道は 1 本)。
 space2d::Camera2D ViewOf(const Camera2D& camera, const space2d::Mat3& world, float viewHeight);
 // `world` に置いたカメラの回転 (度)。反転した親の下 (大きさ X が -1 など) では Y 軸 (上) から取る
 // (X 軸から取ると 180 度回り、ゲームの絵が上下逆さまになる)。
@@ -38,5 +46,7 @@ float CameraRotation(const space2d::Mat3& world);
 Vec2 HalfExtent(const Camera2D& camera, float aspect);
 // 何かを描く前に絵を塗りつぶす色。
 Color BackgroundOf(const Camera2D& camera, Color gameBackground);
+// システム (Frame): カメラ (2D) の揺れを進める。
+void RunCamera2DShake(game_production::SystemContext& ctx);
 
 }  // namespace rm::game_x_2d

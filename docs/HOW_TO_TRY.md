@@ -3978,6 +3978,27 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 5. 床に部品 **動く床 (ナビ)** (部品の一覧の「ナビ」の中) を足して「敵が乗れる」を切ると、敵はその床に乗らない (ほかに道が無ければ行けない)。床の「Play で始める」を切る (止まっている) と、待たずに別の道を探す
 - ★ 画面で見ていない。乗る・降りるときに足がずれる・床の上で浮く、床を待つ位置がおかしいなら教えてほしい
 
+## 7-90. スクリプトのカメラ・光・物の色・デバッグの文字 (2026-12-11、版 0.0.143。画面では**未確認**。ビルド・テスト (`tests/TestCameraScript.cpp`: 揺れ (強い方が勝つ・まっすぐ弱まる・強さの中に収まる・上限・使えない値)・デバッグの文字の置き場 (このフレームだけ / 秒数・大きさ・上限)・`rm::Debug::Text` の部品 (書き出したゲームでは何もしない・3D / 2D / 画面)・`rm::Object::SetColor` (メッシュとスプライト・0..1 に収める・色の無い物)・`rm::Camera` (欄と範囲・平行投影・背景・揺れは映すときだけ・向け続ける (動く物・点・外す・消えた物)・画面との行き来)・`rm::Light` (点ける・種類・色・強さの範囲・影)・「点ける」の保存・`rm::Camera2D` 版 2 (画面との行き来・揺れ・背景)) と `tools/check_export.ps1` は通っている)
+
+スクリプトから使える道具が増えた: カメラ (`rm::Camera`)・光 (`rm::Light`)・物の色 (`rm::Object::SetColor`)・画面の文字 (`rm::Debug::Text` / `ScreenText`)。光の部品に「点ける」の欄も増えた。
+
+1. 3D のプロジェクトで、カメラの物にスクリプトを付け、Tick に次を書いて Play する:
+   ```cpp
+   rm::Camera cam = rm::Camera::Main();
+   if (rm::Input::Pressed(rm::Key::Space)) cam.Shake(0.3f, 0.5f);   // 揺れる (0.5 秒で弱まる)
+   if (rm::Input::Down(rm::Key::Z)) cam.SetFieldOfView(30); else cam.SetFieldOfView(60);   // 寄る
+   ```
+   Space で絵が揺れ、0.5 秒で静かになる。インスペクターの Transform の数は揺れの間も変わらない (揺れるのは映す絵だけ)。■ で止めると画角はインスペクターの値に戻る
+2. `cam.KeepLookingAt(rm::Find("Player"))` → プレイヤーが動いてもカメラが向き続ける (位置はそのまま)。`cam.StopLooking()` で止まる。`cam.SetOrthographic(true)` で平行投影になる
+3. `rm::Vec2 p = cam.WorldToScreen(rm::Transform3D(enemy).WorldPosition());` → 敵が映っている画面の DIP。`cam.ScreenRay(rm::Mouse::Position(), o, d)` と `rm::Physics::Raycast(o, d, 100)` でマウスの下の物が取れる
+4. 光の物で `rm::Light(self).SetEnabled(false)` → その光だけ消える (物は残る)。インスペクターの光の一番上の「点ける」を外しても同じ (シーンビューでも暗くなる。影も消える)。`SetIntensity`・`SetColor`・`SetRange`・`SetSpotAngle` も効く
+5. `rm::Object::SetColor(self, {1, 0.3f, 0.3f, 1})` → 3D の物 (メッシュ) も 2D の物 (スプライト) も赤っぽくなる。`rm::Object::SetAlpha(self, 0.3f)` で透ける
+6. `rm::Debug::Text(rm::Transform3D(self).WorldPosition() + rm::Vec3{0, 2, 0}, "HP 3", {1, 0.4f, 0.4f, 1});` → ゲームビューで物の上に文字が出る (シーンビューは上の帯の「デバッグ」がオンのとき)。`rm::Debug::ScreenText({10, 10}, "速さ 5");` → ゲームビューの左上に出る。最後の引数の秒数を付けるとその間残る
+7. 2D のプロジェクトでは `rm::Camera2D::Main().Shake(0.2f, 0.4f)`・`ScreenToWorld(rm::Mouse::Position())` (マウスの下の平面の点)・`rm::Debug::Text(pos, "…")` (平面の場所) が同じように動く
+8. 書き出したゲームでは文字は出ない。デバッグコンソールを入れて書き出し、`lines script on` で線と一緒に出る
+- ★ 画面で見ていない。揺れが速すぎる / 遅すぎる・回転が強すぎる、文字の位置が物とずれる・ゲームビューを縮めたときに大きすぎる、なら教えてほしい
+- 分かっている足りない所: 画面との行き来 (`WorldToScreen` など) はカメラが画面全体に映すときの値 (画面分け・重ねる枠では、その枠の中の位置にならない)
+
 ## 8. リフレクションとインスペクター
 
 **開き方**

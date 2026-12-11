@@ -1,5 +1,7 @@
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
 
+#include "rm_engine/game_production/runtime/Systems.h"
+
 #include <algorithm>
 
 namespace rm::game_x_2d {
@@ -11,6 +13,10 @@ space2d::Camera2D ViewOf(const Camera2D& camera, const space2d::Mat3& world, flo
     // (kMinZoom はエディターのビューで縮小するときの下限: ここでは切らない。切ると、小さいゲームビューでは
     //  書き出したゲームより狭く映る。0 で割らないよう、ごく小さい所で止めるだけ)
     view.zoom = std::clamp(viewHeight * 0.5f / std::max(camera.size, 1e-3f), 1e-6f, space2d::kMaxZoom);
+    // 揺れ: 映すときだけ場所と回転をずらす (Transform 2D は変えない)。
+    const game_production::ShakeOffset o = game_production::ShakeOffsetOf(camera.shake);
+    view.center = {view.center.x + o.move.x, view.center.y + o.move.y};
+    view.rotation += o.turnDegrees.z;
     return view;
 }
 
@@ -25,5 +31,11 @@ Vec2 HalfExtent(const Camera2D& camera, float aspect) {
 }
 
 Color BackgroundOf(const Camera2D& camera, Color gameBackground) { return camera.ownBackground ? camera.background : gameBackground; }
+
+void RunCamera2DShake(game_production::SystemContext& ctx) {
+    game_production::ForEachComponent(ctx.scene, reflect::TypeOf<Camera2D>().name, [&](game_production::SceneEntity&, game_production::Component& c) {
+        game_production::AdvanceShake(static_cast<Camera2D*>(c.value.Get())->shake, ctx.dt);
+    });
+}
 
 }  // namespace rm::game_x_2d

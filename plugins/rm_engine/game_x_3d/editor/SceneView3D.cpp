@@ -14,6 +14,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
@@ -1126,7 +1127,7 @@ private:
 
         NoteMotion();
         for (const Placed& p : placed_) {
-            if (p.light && p.active) lights_.push_back(ToRenderLight(*p.light, p.world));  // オフのライトは暗い
+            if (p.light && p.active && LightShown(*p.light)) lights_.push_back(ToRenderLight(*p.light, p.world));  // オフ・消したライトは暗い
             if (gameLook && !p.active) continue;  // オフ: ゲームには出ない
             const bool selected = !gameLook && IsSelected(host, p.id);
             if (!gameLook && p.camera) CameraLines(p, selected, host.aspect);
@@ -1189,7 +1190,7 @@ private:
         seen.fieldOfView = game_production::WidenedFov(seen.fieldOfView, wide, aspect);
         seen.orthographicSize = game_production::WidenedHeight(seen.orthographicSize, wide, aspect);
         space3d::RenderFrame f;
-        f.view = space3d::ViewFromWorld(cam.world);
+        f.view = space3d::ViewFromWorld(SeenFrom(*cam.camera, cam.world));  // (揺れ: 映すときだけ)
         f.projection = ProjectionOf(seen, aspect);
         f.clear = BackgroundOf(*cam.camera, host.background);
         f.shadows = true;  // 光が決める (影を落とす)
@@ -1324,6 +1325,17 @@ private:
             pic.dc = dc;
         }
         c.P().Image(pic.bitmap.Get(), r);
+        // スクリプトの rm::Debug::Text (3D): 絵の上の、映した所に (線と同じく、ゲームビューと「デバッグ」がオンのシーンビュー)。
+        if (host.debug && !overhead_ && (host.game || (&pic == &main_ && state_.debugDraw))) {
+            const Mat4 viewProjection = f.projection * f.view;
+            c.P().PushClip(r);
+            game_production::DrawDebugTexts(c.P(), host.debug->Texts(), game_production::DebugSpace::Space3D, [&](Vec3 p) -> std::optional<Vec2> {
+                const std::optional<Vec3> ndc = space3d::ProjectToNdc(viewProjection, p);
+                if (!ndc) return std::nullopt;
+                return Vec2{r.x + (ndc->x + 1.f) * 0.5f * r.w, r.y + (1.f - ndc->y) * 0.5f * r.h};
+            });
+            c.P().PopClip();
+        }
     }
 
     // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。

@@ -18,5 +18,8 @@ bool Pose3D(const game_production::Scene& scene, int entity, game_production::Po
 // エンティティのワールド行列: 一番上から `entity` まで (self = false: その親まで) の Transform を掛けたもの
 // (Transform の無いものは飛ばす。1 つも無ければ単位行列)。描くときと同じ (骨に付ける が使う)。
 space3d::Mat4 WorldMatrixOf(const game_production::Scene& scene, int entity, bool self = true);
+// エンティティの +Z (前) をワールドの `target` へ向け、Y をできるだけ `up` へ (親の分を補って Transform の回転を変える。
+// 位置はそのまま)。rm::Transform3D::LookAt と、向け続けるカメラ (RunCameraMotion) が使う。false: Transform が無い。
+bool TurnToward(game_production::Scene& scene, int entity, Vec3 target, Vec3 up);
 
 }  // namespace rm::game_x_3d

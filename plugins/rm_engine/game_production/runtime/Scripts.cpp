@@ -8,6 +8,7 @@
 #include "platform/Shell.h"
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
+#include "rm_engine/game_production/runtime/ScriptLook.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 
 #include <algorithm>
@@ -687,6 +688,8 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_COROUTINES_VERSION && std::strcmp(name, RM_PART_COROUTINES) == 0) return &kCoroutines;
     if (name && version == RM_PART_EVENTS_VERSION && std::strcmp(name, RM_PART_EVENTS) == 0) return &kEvents;
     if (name && version == RM_PART_ENTITY_VERSION && std::strcmp(name, RM_PART_ENTITY) == 0) return &kEntity;
+    if (name && version == RM_PART_OBJECT_VERSION && std::strcmp(name, RM_PART_OBJECT) == 0) return ScriptObjectTable();
+    if (name && version == RM_PART_DEBUG_TEXT_VERSION && std::strcmp(name, RM_PART_DEBUG_TEXT) == 0) return ScriptDebugTextTable();
     return FindScriptApiPart(W(ctx).parts, name, version);
 }
 

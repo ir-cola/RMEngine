@@ -136,26 +136,8 @@ int SetWorldRotation(void* ctx, uint64_t id, const float d[3]) {
 }
 
 int LookAt(void* ctx, uint64_t id, const float target[3], const float up[3]) {
-    space3d::Mat4 w;
-    space3d::Transform* t = WorldOf(ctx, id, w);
-    if (!t) return 0;
-    space3d::WorldPlacement want = space3d::Decompose(w, t->rotation);
-    const Vec3 forward = space3d::Normalize(space3d::operator-(Vec3{target[0], target[1], target[2]}, want.position));
-    if (space3d::Length(forward) == 0) return 1;  // (目標の所にいる: 向く方向が無い)
-    const Vec3 z = forward;  // (左手系: もの自身の +Z が前)
-    Vec3 x = space3d::Normalize(space3d::Cross(Vec3{up[0], up[1], up[2]}, z));
-    if (space3d::Length(x) == 0) x = space3d::Normalize(space3d::Cross(std::fabs(z.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, z));
-    const Vec3 y = space3d::Cross(z, x);
-    space3d::Mat4 r;
-    const Vec3 cols[3] = {x, y, z};
-    for (int c = 0; c < 3; ++c) {
-        r.m[c][0] = cols[c].x;
-        r.m[c][1] = cols[c].y;
-        r.m[c][2] = cols[c].z;
-    }
-    want.rotation = space3d::EulerFromRotation(r, want.rotation);
-    PlaceInWorld(ctx, id, *t, want);
-    return 1;
+    if (!TransformOf(ctx, id)) return 0;
+    return TurnToward(*static_cast<ScriptWorld*>(ctx)->scene, static_cast<int>(id), {target[0], target[1], target[2]}, {up[0], up[1], up[2]}) ? 1 : 0;
 }
 
 constexpr RmTransform3DApi2 kTable2{&Get, &Set, &WorldPosition, &WorldMatrix, &SetWorldPosition, &WorldRotation, &SetWorldRotation, &LookAt};
@@ -178,6 +160,31 @@ const game_production::ScriptApiPart& ScriptTransform3DPart2() {
 }
 
 space3d::Mat4 WorldMatrixOf(const game_production::Scene& scene, int entity, bool self) { return ChainMatrix(scene, entity, self); }
+
+bool TurnToward(game_production::Scene& scene, int entity, Vec3 target, Vec3 up) {
+    game_production::SceneEntity* e = scene.Find(entity);
+    game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<space3d::Transform>().name) : nullptr;
+    if (!c || !c->Known()) return false;
+    space3d::Transform& t = *static_cast<space3d::Transform*>(c->value.Get());
+    const space3d::Mat4 w = ChainMatrix(scene, entity, true);
+    space3d::WorldPlacement want = space3d::Decompose(w, t.rotation);
+    const Vec3 forward = space3d::Normalize(space3d::operator-(target, want.position));
+    if (space3d::Length(forward) == 0) return true;  // (目標の所にいる: 向く方向が無い)
+    const Vec3 z = forward;  // (左手系: もの自身の +Z が前)
+    Vec3 x = space3d::Normalize(space3d::Cross(up, z));
+    if (space3d::Length(x) == 0) x = space3d::Normalize(space3d::Cross(std::fabs(z.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, z));
+    const Vec3 y = space3d::Cross(z, x);
+    space3d::Mat4 r;
+    const Vec3 cols[3] = {x, y, z};
+    for (int k = 0; k < 3; ++k) {
+        r.m[k][0] = cols[k].x;
+        r.m[k][1] = cols[k].y;
+        r.m[k][2] = cols[k].z;
+    }
+    want.rotation = space3d::EulerFromRotation(r, want.rotation);
+    t = space3d::FromWorld(t, ChainMatrix(scene, entity, false), want);
+    return true;
+}
 
 bool Pose3D(const game_production::Scene& scene, int entity, game_production::Pose& out) {
     if (!TransformIn(scene, entity)) return false;

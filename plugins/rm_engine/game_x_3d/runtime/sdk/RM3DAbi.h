@@ -58,6 +58,62 @@ typedef struct RmSky3DApi2 {
     int (*hour)(void* ctx, float* out);
 } RmSky3DApi2;
 
+/* カメラ (RM3D.h の rm::Camera)。持たないエンティティでは has: 0、ほかは 0 を返すか何もしない。値は Play のシーンの
+   もの (保存しない)。数はインスペクターの欄の範囲に収める。 */
+#define RM_PART_CAMERA3D "rm_engine.game_x_3d.camera"
+#define RM_PART_CAMERA3D_VERSION 1u
+#define RM_CAMERA3D_FIELD_OF_VIEW 0  /* 画角 (度。透視のとき) */
+#define RM_CAMERA3D_ORTHO_SIZE 1     /* 見える大きさ (平行投影のとき。画面の縦に映る長さの半分) */
+#define RM_CAMERA3D_NEAR 2           /* 近い面 */
+#define RM_CAMERA3D_FAR 3            /* 遠い面 */
+
+typedef struct RmCamera3DApi {
+    int (*has)(void* ctx, uint64_t entity);
+    float (*get)(void* ctx, uint64_t entity, int which); /* which: RM_CAMERA3D_* */
+    void (*set)(void* ctx, uint64_t entity, int which, float value);
+    int (*orthographic)(void* ctx, uint64_t entity);
+    void (*setOrthographic)(void* ctx, uint64_t entity, int on);
+    /* 自分の背景の色を使うとき 1 (out: その色。使わないときもその欄の色)。setBackground は「自分の背景の色を使う」も入れる。 */
+    int (*background)(void* ctx, uint64_t entity, float out[4]);
+    void (*setBackground)(void* ctx, uint64_t entity, const float color[4]);
+    void (*useGameBackground)(void* ctx, uint64_t entity); /* 「自分の背景の色を使う」を外す */
+    /* 揺らす: 映すときだけ位置と少しの回転をずらす (Transform は変えない)。strength: 一番強いときのずれ (単位)。
+       seconds 秒で弱まって 0 に。揺れている間にまた呼ぶと、今の揺れより強いときだけ置き換える。 */
+    void (*shake)(void* ctx, uint64_t entity, float strength, float seconds);
+    void (*stopShake)(void* ctx, uint64_t entity);
+    float (*shaking)(void* ctx, uint64_t entity); /* 今の揺れの強さ (0: 揺れていない) */
+    /* 向け続ける: 外すまで毎フレーム、その +Z を target (0 なら point。ワールド) へ向ける (Transform の回転を変える)。 */
+    void (*keepLookingAt)(void* ctx, uint64_t entity, uint64_t target, const float point[3]);
+    void (*stopLooking)(void* ctx, uint64_t entity);
+    int (*looking)(void* ctx, uint64_t entity);
+    /* ゲームの画面 (DIP、左上が 0、y は下向き。カメラが画面全体に映すとき) との行き来。揺れは含めない。
+       worldToScreen: out[2] = カメラからの奥行き (前が +)。0: カメラの後ろ (out は 0)。
+       screenRay: その点を通る光線 (direction は長さ 1)。 */
+    int (*worldToScreen)(void* ctx, uint64_t entity, const float world[3], float out[3]);
+    int (*screenRay)(void* ctx, uint64_t entity, const float screen[2], float origin[3], float direction[3]);
+} RmCamera3DApi;
+
+/* 光 (RM3D.h の rm::Light)。持たないエンティティでは has: 0、ほかは 0 を返すか何もしない。 */
+#define RM_PART_LIGHT3D "rm_engine.game_x_3d.light"
+#define RM_PART_LIGHT3D_VERSION 1u
+#define RM_LIGHT3D_INTENSITY 0  /* 強さ */
+#define RM_LIGHT3D_RANGE 1      /* 届く距離 (点光源とスポット) */
+#define RM_LIGHT3D_SPOT_ANGLE 2 /* 円すいの角度 (度。スポット) */
+
+typedef struct RmLight3DApi {
+    int (*has)(void* ctx, uint64_t entity);
+    int (*kind)(void* ctx, uint64_t entity); /* 0 平行光、1 点光源、2 スポット */
+    void (*setKind)(void* ctx, uint64_t entity, int kind);
+    int (*color)(void* ctx, uint64_t entity, float out[4]);
+    void (*setColor)(void* ctx, uint64_t entity, const float color[4]);
+    float (*get)(void* ctx, uint64_t entity, int which); /* which: RM_LIGHT3D_* */
+    void (*set)(void* ctx, uint64_t entity, int which, float value);
+    int (*enabled)(void* ctx, uint64_t entity); /* 「点ける」 */
+    void (*setEnabled)(void* ctx, uint64_t entity, int on);
+    int (*castShadows)(void* ctx, uint64_t entity);
+    void (*setCastShadows)(void* ctx, uint64_t entity, int on);
+} RmLight3DApi;
+
 #ifdef __cplusplus
 }
 #endif

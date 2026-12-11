@@ -187,8 +187,8 @@ RM_TEST(Systems_RuntimeRegistry_TheGameReadsTheSameList) {
     const PluginId x3d = game_x_3d::kPluginId.Id();
     RegisterRuntimeParts(r, std::span<const PluginId>(&x3d, 1));
     const auto systems = RegisteredSystems(r);
-    CHECK(systems.size() == 3 && systems[0]->run == &game_x_3d::RunSpin && systems[1]->run == &game_x_3d::RunCameraCycle &&
-          systems[2]->run == &game_x_3d::RunSkyClock);
+    CHECK(systems.size() == 4 && systems[0]->run == &game_x_3d::RunSpin && systems[1]->run == &game_x_3d::RunCameraCycle &&
+          systems[2]->run == &game_x_3d::RunCameraMotion && systems[3]->run == &game_x_3d::RunSkyClock);
     // ... とシーンの 空 と 仕上げ (3D のゲームのシーンの設定)。
     const auto settings = SettingTypes(r);
     CHECK(settings.size() == 2 && settings[0] == &reflect::TypeOf<game_x_3d::Sky>() && settings[1] == &reflect::TypeOf<game_x_3d::Finish>());
@@ -202,7 +202,7 @@ RM_TEST(Systems_RuntimeRegistry_TheGameReadsTheSameList) {
     RuntimeRegistry r2;
     const PluginId x2d = game_x_2d::kPluginId.Id();
     RegisterRuntimeParts(r2, std::span<const PluginId>(&x2d, 1));
-    CHECK(r2.Contributions<ComponentInfo>(kComponentPoint).size() == 5 && RegisteredSystems(r2).size() == 2);
+    CHECK(r2.Contributions<ComponentInfo>(kComponentPoint).size() == 5 && RegisteredSystems(r2).size() == 3);
     CHECK(r.Contributions<SystemInfo>(kComponentPoint).empty());  // その位置にある別の型: 読まない
     // 有効でないプラグインは何も登録しない。
     RuntimeRegistry none;

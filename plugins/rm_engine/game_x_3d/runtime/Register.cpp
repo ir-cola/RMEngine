@@ -11,6 +11,7 @@
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/ScriptDebug3D.h"
+#include "rm_engine/game_x_3d/runtime/ScriptLook3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptSky3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
@@ -76,6 +77,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kCycle);
     static const game_production::SystemInfo kCycleSystem{"カメラを順に切り替える", game_production::SystemPhase::Frame, 0, &RunCameraCycle};
     registry.Contribute(game_production::kSystemPoint, kCycleSystem);
+    // カメラの揺れ (スクリプトの rm::Camera::Shake) を進め、向け続けるカメラを回す (スクリプトの後。物を動かすシステム
+    // (道・Tween ...) より後: 動いた後の所へ向ける)。
+    static const game_production::SystemInfo kCameraMotion{"カメラの揺れと向き", game_production::SystemPhase::Frame, 100, &RunCameraMotion};
+    registry.Contribute(game_production::kSystemPoint, kCameraMotion);
     // シーンの 空 (シーンの設定: 3D のゲームで出る)。と、地球の空の 時刻 を進めるシステム。
     static const game_production::SceneSettingInfo kSky{.type = &reflect::TypeOf<Sky>, .space = "3d"};
     registry.Contribute(game_production::kSceneSettingPoint, kSky);
@@ -91,6 +96,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptDebug3DPart());
     // ... と空 (rm::Sky: 天気と風。すぐに、またはなめらかに変える)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptSky3DPart());
+    // ... とカメラ・光 (rm::Camera / rm::Light: Play の間だけの値)、メッシュの色 (rm::Object::SetColor)。
+    registry.Contribute(game_production::kScriptApiPoint, ScriptCamera3DPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptLight3DPart());
+    registry.Contribute(game_production::kObjectColorPoint, MeshColorInfo());
     // エンティティの位置 (3D のゲームの音は、そこから聞こえる: PlayServices.h)。
     static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D};
     registry.Contribute(game_production::kPlacePoint, kPlace);
