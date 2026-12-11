@@ -501,6 +501,8 @@ public:
     std::shared_ptr<const SkyProgram> MakeSky(const std::string& hlsl, std::string* error);
     // 単純な形 (Primitives.h: 箱、球、円柱 ...)。Init が GPU に置く。Init の前は null。
     const GpuMesh* ShapeOf(Shape shape) const;
+    // ... アーチは欄 `arch` の形 (初めての欄の形はそのとき GPU に置き、デバイスごとに覚えておく)。ほかの形は上と同じ。
+    const GpuMesh* ShapeOf(Shape shape, ArchParams arch);
     // この GPU が BC7 (フィーチャーレベル 11.0) を読めるか。読めないと、アルファ付きの色は BC3 で持つ。
     bool SupportsBC7() const;
     // フレームを描いて、できた絵を返す (B8G8R8A8。Direct2D で使える)。失敗したら null。

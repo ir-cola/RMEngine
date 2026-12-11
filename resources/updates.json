@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.143",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "3D: 追加 ▸ 3D オブジェクトに「アーチ」(門の形) を足しました。太さと分ける数を変えられ、当たりも門の形のまま (くぐれる。動く物にしても埋まらない) です",
+          "en": "3D: Add ▸ 3D Object has a new Arch (a gate shape). Its thickness and segments can be changed, and it collides as the gate shape itself (things pass through it, and it stays open even as a moving body)"
+        },
+        {
+          "ja": "物理: 円柱と円錐のコライダーを X と Z で違う大きさにしたとき、楕円の形で当たるようにしました (前は大きい方の円で、描いた形より外にはみ出していました)",
+          "en": "Physics: cylinder and cone colliders scaled differently on X and Z now collide as an ellipse (before, they used the bigger circle and stuck out past the drawn shape)"
+        },
+        {
+          "ja": "2D: 部品「図形 (2D)」を足しました (長方形・円・直角三角形・半円・台形・凸の多角形。塗りと縁の色)。追加 ▸ 2D オブジェクトから作れ、コライダー (2D) の「図形に合わせる」で同じ形で当たります。コライダー (2D) だけでも直角三角形・半円・台形・凸の多角形を選べます。鏡に映した (負の大きさの) 形もそのまま当たります",
+          "en": "2D: new Figure (2D) component (rectangle, circle, right triangle, semicircle, trapezoid, convex polygon, with fill and edge colors). Create one from Add ▸ 2D Object; Collider (2D)'s Match the figure collides with the same shape. Collider (2D) alone can also be a right triangle, semicircle, trapezoid or convex polygon. Mirrored (negative-scale) shapes collide as drawn"
+        }
+      ]
+    },
+    {
       "version": "0.0.142",
       "date": "2026-12-11",
       "items": [

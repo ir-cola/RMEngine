@@ -202,7 +202,7 @@ RM_TEST(Systems_RuntimeRegistry_TheGameReadsTheSameList) {
     RuntimeRegistry r2;
     const PluginId x2d = game_x_2d::kPluginId.Id();
     RegisterRuntimeParts(r2, std::span<const PluginId>(&x2d, 1));
-    CHECK(r2.Contributions<ComponentInfo>(kComponentPoint).size() == 5 && RegisteredSystems(r2).size() == 2);
+    CHECK(r2.Contributions<ComponentInfo>(kComponentPoint).size() == 6 && RegisteredSystems(r2).size() == 2);  // (図形 (2D) を足した: 2026-12-11)
     CHECK(r.Contributions<SystemInfo>(kComponentPoint).empty());  // その位置にある別の型: 読まない
     // 有効でないプラグインは何も登録しない。
     RuntimeRegistry none;

@@ -15,7 +15,10 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace rm::navigation_x_physics {
 
@@ -45,8 +48,11 @@ void ColliderPrint(const game_production::Scene& scene, const game_x_navigation:
     for (const SceneEntity& e : scene.Entities()) {
         if (skip.contains(e.data.id)) continue;  // (焼かない物: 動く剛体・キャラクターなど)
         if (!e.FindComponent(collider) && !e.FindComponent(body) && !e.FindComponent(character)) continue;
-        // (コライダーの形が「メッシュ」なら、同じエンティティのメッシュの部品も形になる: 全部の部品を)
-        for (const Component& c : e.components) game_x_navigation::HashComponent(h, e, c, worlds);
+        // (コライダーの形が「メッシュ」なら、同じエンティティのメッシュの部品も形になる: 全部の部品を。メッシュの部品の
+        // アーチの欄はアーチのときだけ: 欄を足す前に焼いたナビが「古い」にならない - 2026-12-11)
+        static constexpr std::string_view kArch[] = {"archThickness", "archSegments"};
+        const bool arch = physics::MeshOf(e).primitive == space3d::Shape::Arch;
+        for (const Component& c : e.components) game_x_navigation::HashComponent(h, e, c, worlds, std::span(kArch).first(arch ? 0 : 2));
     }
 }
 
@@ -67,12 +73,22 @@ bool CharacterBody(const game_production::Scene& scene, int entity, game_x_navig
 
 void Collider2DPrint(const game_production::Scene& scene, const game_x_navigation::Worlds& worlds, const game_production::AssetAccess*,
                      const std::unordered_set<int>& skip, navigation::Hasher& h) {
-    const std::string collider = reflect::TypeOf<physics::Collider2D>().name, body = reflect::TypeOf<physics::Rigidbody>().name;
+    const std::string collider = reflect::TypeOf<physics::Collider2D>().name, body = reflect::TypeOf<physics::Rigidbody>().name,
+                      figure = std::string(physics::FigureTypeName());
     for (const SceneEntity& e : scene.Entities()) {
         if (skip.contains(e.data.id)) continue;
-        if (!e.FindComponent(collider)) continue;
+        const Component* cc = e.FindComponent(collider);
+        if (!cc) continue;
+        // 台形と凸の多角形の欄はその形のときだけ (欄を足す前に焼いたナビが「古い」にならない - 2026-12-11)。
+        std::vector<std::string_view> unused;
+        if (cc->Known()) {
+            const auto& c2 = *static_cast<const physics::Collider2D*>(cc->value.Get());
+            if (c2.shape != physics::Shape2D::Trapezoid) unused.insert(unused.end(), {"topRatio", "topShift"});
+            if (c2.shape != physics::Shape2D::Polygon) unused.push_back("points");
+        }
         for (const Component& c : e.components) {
-            if (c.type == collider || c.type == body) game_x_navigation::HashComponent(h, e, c, worlds);
+            // (図形に合わせる: 同じ物の図形 (2D) も形になる)
+            if (c.type == collider || c.type == body || c.type == figure) game_x_navigation::HashComponent(h, e, c, worlds, unused);
         }
     }
 }
@@ -89,8 +105,9 @@ void CollectColliders2D(const game_x_navigation::NavSourceContext& ctx, std::vec
         if (!c || c->trigger || Moves(e) || !game_x_navigation::IsFlat(e)) continue;
         const auto w = ctx.worlds.find(e.data.id);
         const physics::Pose pose = physics::PoseOf(game_x_navigation::Unlift(w != ctx.worlds.end() ? w->second : space3d::Mat4{}));
-        const physics::ShapeDims d = physics::DimsOf(*c, pose.scale);
-        // 形の点 (物理と同じ寸法: 箱・円・カプセル)。中心はずらし、向きは姿勢の回転。
+        const physics::ShapeDims d = physics::DimsOf(*c, pose.scale, &e);
+        if (physics::NoShape(d)) continue;
+        // 形の点 (物理と同じ寸法: 箱・円・カプセル・多角形)。中心はずらし、向きは姿勢の回転。
         std::vector<Vec2> local;
         auto arc = [&](Vec2 center, float r, float from, float turn, int steps) {
             for (int i = 0; i <= steps; ++i) {
@@ -105,6 +122,8 @@ void CollectColliders2D(const game_x_navigation::NavSourceContext& ctx, std::vec
             local = {{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}};
         } else if (d.kind == Kind::Sphere) {
             arc({0, 0}, std::max(d.radius, kMinHalfWall), 0, 2 * kPi * 23 / 24, 23);
+        } else if (d.kind == Kind::Polygon) {
+            local = d.polygon;
         } else {
             const float r = std::max(d.radius, kMinHalfWall);
             arc({0, d.halfHeight}, r, 0, kPi, 12);
@@ -134,11 +153,13 @@ bool Moves(const SceneEntity& e) {
 }
 
 void CollectColliders(const game_x_navigation::NavSourceContext& ctx, std::vector<NavShape>& out) {
-    std::map<int, space3d::MeshData> primitives;
+    std::map<std::tuple<int, int, int>, space3d::MeshData> primitives;  // 形ごと (アーチは欄ごと)
     std::map<std::string, std::optional<space3d::MeshData>> models;
-    auto shape = [&](space3d::Shape s) -> const space3d::MeshData& {
-        auto [it, fresh] = primitives.try_emplace(static_cast<int>(s));
-        if (fresh) it->second = space3d::ShapeMesh(s);
+    auto shape = [&](space3d::Shape s, space3d::ArchParams arch = {}) -> const space3d::MeshData& {
+        if (s != space3d::Shape::Arch) arch = {};
+        arch = space3d::Clamped(arch);
+        auto [it, fresh] = primitives.try_emplace(std::tuple{static_cast<int>(s), static_cast<int>(std::lround(arch.thickness * 100.f)), arch.segments});
+        if (fresh) it->second = space3d::ShapeMesh(s, arch);
         return it->second;
     };
     for (const SceneEntity& e : ctx.scene.Entities()) {
@@ -160,14 +181,15 @@ void CollectColliders(const game_x_navigation::NavSourceContext& ctx, std::vecto
             case Kind::Sphere: mesh = &shape(space3d::Shape::Sphere), scale = {d.radius * 2, d.radius * 2, d.radius * 2}; break;
             // (カプセルの形は直径 1・高さ 2: 横を半径に、縦を端から端に合わせる。丸い端は少しゆがむ)
             case Kind::Capsule: mesh = &shape(space3d::Shape::Capsule), scale = {d.radius * 2, d.halfHeight + d.radius, d.radius * 2}; break;
-            case Kind::Cylinder: mesh = &shape(space3d::Shape::Cylinder), scale = {d.radius * 2, d.halfHeight * 2, d.radius * 2}; break;
-            case Kind::Cone: mesh = &shape(space3d::Shape::Cone), scale = {d.radius * 2, d.halfHeight * 2, d.radius * 2}; break;
+            case Kind::Cylinder: mesh = &shape(space3d::Shape::Cylinder, {}), scale = {physics::RadiiOf(d).x * 2, d.halfHeight * 2, physics::RadiiOf(d).y * 2}; break;
+            case Kind::Cone: mesh = &shape(space3d::Shape::Cone, {}), scale = {physics::RadiiOf(d).x * 2, d.halfHeight * 2, physics::RadiiOf(d).y * 2}; break;
+            case Kind::Polygon: break;  // (平面の形: 3D のコライダーには無い)
             case Kind::Pyramid: mesh = &shape(space3d::Shape::Pyramid), scale = {d.half.x * 2, d.half.y * 2, d.half.z * 2}; break;
             case Kind::Mesh: {
                 const physics::MeshSource src = physics::MeshOf(e);
                 scale = d.meshScale;
                 if (src.primitive) {
-                    mesh = &shape(*src.primitive);
+                    mesh = &shape(*src.primitive, src.arch);
                 } else if (!src.model.Empty()) {
                     auto [it, fresh] = models.try_emplace(src.model.guid);
                     if (fresh) {

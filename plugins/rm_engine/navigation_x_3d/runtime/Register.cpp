@@ -10,11 +10,14 @@
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <system_error>
+#include <tuple>
 
 namespace rm::navigation_x_3d {
 
@@ -69,10 +72,11 @@ void MeshPrint(const game_production::Scene& scene, const game_x_navigation::Wor
         if (skip.contains(e.data.id)) continue;  // (焼かない物: 動く者の体など)
         const Component* c = e.FindComponent(type);
         if (!c || !c->Known()) continue;
-        // (色は形に関わらない: Tween で透明にしても焼き直しは要らない)
-        static constexpr std::string_view kNotShape[] = {"color"};
-        game_x_navigation::HashComponent(h, e, *c, worlds, kNotShape);
+        // (色は形に関わらない: Tween で透明にしても焼き直しは要らない。アーチの欄はアーチのときだけ: 欄を足す前に
+        // 焼いたナビが「古い」にならない - 2026-12-11)
         const auto* m = static_cast<const MeshRenderer*>(c->value.Get());
+        static constexpr std::string_view kNotShape[] = {"color", "archThickness", "archSegments"};
+        game_x_navigation::HashComponent(h, e, *c, worlds, std::span(kNotShape).first(m->shape == game_x_3d::MeshShape::Arch ? 1 : 3));
         if (m->shape != game_x_3d::MeshShape::Model || m->model.Empty() || !assets || !assets->file) continue;
         // モデルのファイルが変わった (上書きした) ときも古い。
         const std::filesystem::path file = assets->file(m->model);
@@ -88,7 +92,7 @@ void MeshPrint(const game_production::Scene& scene, const game_x_navigation::Wor
 
 void CollectMeshes(const game_x_navigation::NavSourceContext& ctx, std::vector<NavShape>& out) {
     std::map<std::string, std::optional<Local>> models;  // モデルの id ごと (1 回だけ読む)
-    std::map<int, std::optional<Local>> shapes;           // 形ごと
+    std::map<std::tuple<int, int, int>, std::optional<Local>> shapes;  // 形ごと (アーチは欄ごと: 太さ x 100、分ける数)
     for (const SceneEntity& e : ctx.scene.Entities()) {
         if (ctx.stop.stop_requested()) return;
         const MeshRenderer* m = MeshOf(e);
@@ -96,8 +100,9 @@ void CollectMeshes(const game_x_navigation::NavSourceContext& ctx, std::vector<N
         const std::optional<space3d::Shape> primitive = game_x_3d::ShapeOf(m->shape);
         const std::optional<Local>* local = nullptr;
         if (primitive) {
-            auto [it, fresh] = shapes.try_emplace(static_cast<int>(*primitive));
-            if (fresh) it->second = LocalOf(space3d::ShapeMesh(*primitive));
+            const space3d::ArchParams arch = *primitive == space3d::Shape::Arch ? game_x_3d::ArchOf(*m) : space3d::ArchParams{};
+            auto [it, fresh] = shapes.try_emplace(std::tuple{static_cast<int>(*primitive), static_cast<int>(std::lround(arch.thickness * 100.f)), arch.segments});
+            if (fresh) it->second = LocalOf(space3d::ShapeMesh(*primitive, arch));
             local = &it->second;
         } else {
             if (m->model.Empty()) continue;

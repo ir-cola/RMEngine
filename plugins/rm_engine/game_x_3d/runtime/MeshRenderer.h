@@ -28,6 +28,7 @@ enum class MeshShape {
     RM_ITEM(Label="平面") Plane,
     RM_ITEM(Label="円錐") Cone,
     RM_ITEM(Label="四角錐") Pyramid,
+    RM_ITEM(Label="アーチ") Arch,  // 2026-12-11
 };
 
 // 描く単純な形。nullopt: モデル (MeshShape::Model)。
@@ -41,6 +42,7 @@ inline std::optional<space3d::Shape> ShapeOf(MeshShape s) {
         case MeshShape::Plane: return space3d::Shape::Plane;
         case MeshShape::Cone: return space3d::Shape::Cone;
         case MeshShape::Pyramid: return space3d::Shape::Pyramid;
+        case MeshShape::Arch: return space3d::Shape::Arch;
     }
     return std::nullopt;
 }
@@ -51,8 +53,11 @@ inline constexpr Color kPlainShapeColor{0.78f, 0.80f, 0.84f, 1};
 
 RM_STRUCT(Label="メッシュ (3D モデル)")
 struct MeshRenderer {
-    RM_PROPERTY(Edit, Label="形", Tooltip="モデル: 下で選んだ 3D モデルのファイルで描きます / 箱・球・円柱・カプセル・平面・円錐・四角錐: ファイルなしで、その形で描きます (大きさは 1。カプセルは高さ 2、平面は 10 x 10)")
+    RM_PROPERTY(Edit, Label="形", Tooltip="モデル: 下で選んだ 3D モデルのファイルで描きます / 箱・球・円柱・カプセル・平面・円錐・四角錐・アーチ: ファイルなしで、その形で描きます (大きさは 1。カプセルは高さ 2、平面は 10 x 10)")
     MeshShape shape = MeshShape::Model;
+    // 2026-12-11 (docs/NEXT_DESIGN.md 3-b)。コライダーの「メッシュ」も同じ値で当たる。
+    RM_PROPERTY(Edit, Label="アーチの太さ", Tooltip="脚と弧の太さ (外の幅に対する割合)", Min=0.05, Max=0.5, Step=0.01, ShowIf="shape=Arch") float archThickness = 0.2f;
+    RM_PROPERTY(Edit, Label="アーチを分ける数", Tooltip="弧をいくつの四角に分けるか (多いほど丸い。当たりのかけらの数も同じ)", Min=4, Max=32, ShowIf="shape=Arch") int archSegments = 12;
     RM_PROPERTY(Edit, Label="モデル", Tooltip="3D モデルのアセット (.gltf / .glb / .obj / .fbx が読めます)。アセットのパネルからドラッグするか、クリックして選びます", AssetKind="model") AssetRef model;  // (形 is モデル)
     // マテリアル (Material.h の .rmmat): 形は 0 番で塗る。モデルは i 番がモデル自身の i 番の材質の
     // 代わり (空の欄はモデルのまま)。無い (前のデータ): 形は灰色、モデルはファイルの材質のまま。
@@ -68,5 +73,7 @@ struct MeshRenderer {
 // 書き出したゲーム・シーンビューが同じに使う (アルファ 0 は描かない: MeshShown)。
 constexpr Color Tinted(Color base, Color tint) { return {base.r * tint.r, base.g * tint.g, base.b * tint.b, base.a * tint.a}; }
 inline bool MeshShown(const MeshRenderer& m) { return m.color.a > 0; }
+// アーチの欄 (形がアーチでないときも値は返す: 使われない)。
+inline space3d::ArchParams ArchOf(const MeshRenderer& m) { return space3d::Clamped({m.archThickness, m.archSegments}); }
 
 }  // namespace rm::game_x_3d

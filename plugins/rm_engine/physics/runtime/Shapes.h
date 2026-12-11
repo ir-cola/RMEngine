@@ -48,8 +48,12 @@ float AngleOf(const Pose& pose);
 // 物理が作るコライダーの形: ワールドでの半分の大きさ (エンティティの拡大率を取り込む) と、
 // エンティティから見た中心の位置 (エンティティの回した軸で)。
 struct ShapeDims {
-    enum class Kind { Box, Sphere, Capsule, Mesh, Cylinder, Cone, Pyramid } kind = Kind::Box;
+    // Polygon: 平面 (2D) の凸の多角形 (直角三角形・半円・台形・凸の多角形・図形に合わせる: 2026-12-11)。
+    enum class Kind { Box, Sphere, Capsule, Mesh, Cylinder, Cone, Pyramid, Polygon } kind = Kind::Box;
     Vec3 half{0.5f, 0.5f, 0.5f};  // 箱: 各軸の大きさの半分。2D の箱もこれ (z: kPlaneHalfDepth)。四角錐: 底の幅・高さ・奥行きの半分
+                                  // 円柱・円錐: X と Z の半径 (ellipse のとき)
+    bool ellipse = false;          // 円柱・円錐: 横の大きさが X と Z で違う (楕円): 凸包 (EllipsePoints) で当てる
+    std::vector<Vec2> polygon;     // Polygon: 点 (反時計回り・凸。符号付きの大きさを掛けてある。ずらす前)
     float radius = 0.5f;           // 球 / カプセル / 円 / 円柱 / 円錐 (底)
     float halfHeight = 0.5f;       // カプセル: まっすぐな部分 (Y) の半分。0: 球。円柱・円錐: 高さの半分 (円錐の先は +Y)
     Vec3 offset{0, 0, 0};          // エンティティから見たもの。拡大率をかけてある
@@ -58,7 +62,13 @@ struct ShapeDims {
 // 2D の物体はこの厚さ (半分: Z -0.5 .. 0.5)。どれも平面 z = 0 の上にあるので、平らなもの同士のように当たる。
 inline constexpr float kPlaneHalfDepth = 0.5f;
 ShapeDims DimsOf(const Collider& c, Vec3 scale);
-ShapeDims DimsOf(const Collider2D& c, Vec3 scale);
+// `e`: 図形に合わせるとき、その「図形 (2D)」を読む物 (null: 図形が無いのと同じ = 形なし)。
+ShapeDims DimsOf(const Collider2D& c, Vec3 scale, const game_production::SceneEntity* e = nullptr);
+// 形が無い (図形に合わせるのに図形が無い・面積の無い多角形): 物体を作らない。
+bool NoShape(const ShapeDims& dims);
+// 図形に合わせるときに読む部品 (ゲーム制作 × 2D の「図形 (2D)」) の型の名前 (ゲーム制作 × 2D を知らない側が、
+// その変化を見張るため: ナビの焼き直し)。
+std::string_view FigureTypeName();
 // キャラクターの体: エンティティの位置 (足元) に立つカプセル。
 ShapeDims DimsOf(const Character& c);
 
@@ -70,6 +80,11 @@ void Outline(const ShapeDims& dims, const Pose& pose, bool flat, std::vector<Seg
 
 // 四角錐の 5 つの角 (底の 4 つ、先): 物理はこれを包む凸の形 (凸包) で当てる。形の空間 (ずらす前)。
 std::vector<Vec3> PyramidPoints(const ShapeDims& dims);
+// 楕円の円柱 (24 角の筒: 上と下の輪) / 円錐 (底の 24 点と先) の点。形の空間 (ずらす前)。
+inline constexpr int kEllipseSides = 24;
+std::vector<Vec3> EllipsePoints(const ShapeDims& dims);
+// 円柱・円錐の X と Z の半径 (楕円でなければ両方 radius)。
+Vec2 RadiiOf(const ShapeDims& dims);
 
 // --- メッシュ (3D モデル) の部品との組 (2026-11-26) -------------------------------------------------
 // 物理 は ゲーム制作 × 3D を必要としないので、メッシュの部品 (rm::game_x_3d::MeshRenderer) は型の名前と
@@ -78,13 +93,14 @@ struct MeshSource {
     bool present = false;                       // メッシュの部品がある
     std::optional<space3d::Shape> primitive;    // ファイル無しの形 (箱 / 球 / 円錐 ...)。無し: モデル
     AssetRef model;                             // モデルのとき
+    space3d::ArchParams arch;                   // アーチのとき (メッシュの部品の欄 archThickness / archSegments)
 };
 MeshSource MeshOf(const game_production::SceneEntity& e);
 // メッシュの「形」の列挙の名前 ("Box" / "Cone" ...) -> 形。"Model" や知らない名前: 無し。
 std::optional<space3d::Shape> PrimitiveNamed(std::string_view name);
 
 // ファイル無しの形 `primitive` (Primitives.h の大きさ) にぴったりのコライダーの形: 箱 -> 箱、円錐 -> 円錐 ...
-// 平面 -> 箱 (薄い板)。
+// 平面 -> 箱 (薄い板)。アーチ -> メッシュ (メッシュの部品の欄を読み、かけらを並べて当たる: 2026-12-11)。
 Shape ColliderShapeFor(space3d::Shape primitive);
 // コライダーの形を `shape` にし、大きさとずらしを形 `primitive` に合わせる (同じ形ならぴったり。違う形なら
 // 包む大きさ: 球は一番長い半分、円柱・円錐・カプセルは横の半径と高さ)。メッシュは大きさを持たない

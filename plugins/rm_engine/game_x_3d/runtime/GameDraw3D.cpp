@@ -311,7 +311,7 @@ public:
             slots_.clear();
             for (const AssetRef& ref : mr->materials) slots_.push_back(MaterialOf(f, ref));
             if (const auto shape = ShapeOf(mr->shape)) {
-                if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape)) {
+                if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape, ArchOf(*mr))) {
                     const auto mats = MeshMaterials(true, {}, slots_, Store());
                     meshes_.push_back({g, w, Tinted(mats.empty() ? kPlain : Color{1, 1, 1, 1}, mr->color), shadow, mats});
                     owners_.push_back({e.data.id, nullptr});
