@@ -8,7 +8,7 @@
     "vehicles"
   ],
   "name": "乗り物の見本 (3D)",
-  "description": "部品「乗り物」(車) と「乗り物の操作」の見本。W/S でアクセルとバック、A/D でハンドル、Space でハンドブレーキ。坂と台・倒せる箱があります。スクリプトのビルド (Visual Studio) は要りません",
+  "description": "部品「乗り物」と「乗り物の操作」の見本。シーン「Main」は車、シーン「Bike」はバイク。W/S でアクセルとバック、A/D でハンドル、Space でハンドブレーキ。坂と台・倒せる箱やコーンがあります。スクリプトのビルド (Visual Studio) は要りません",
   "order": 40,
   "plugins": [
     {
@@ -46,9 +46,11 @@
           },
           "sceneList": {
             "scenes": [
-              "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58"
+              "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58",
+              "8d41f6a2c07e4b9db5e2a3c9f1607b2e"
             ],
-            "open": "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58"
+            "open": "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58",
+            "first": "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58"
           }
         }
       }

@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
+#include <Jolt/Physics/Vehicle/MotorcycleController.h>
 #include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
@@ -127,9 +128,9 @@ struct VehicleWorld::Impl {
         std::vector<Vec3> centers;
         for (const VehicleWheel& w : v.wheels) {
             JPH::Ref<JPH::WheelSettingsWV> s = new JPH::WheelSettingsWV;
-            s->mPosition = J(w.position) + JPH::Vec3(0, length, 0);  // (付け根: 伸びきった時の中心の上)
-            s->mSuspensionDirection = JPH::Vec3(0, -1, 0);
-            s->mSteeringAxis = JPH::Vec3::sAxisY();
+            s->mPosition = J(MountOf(v, w));  // (付け根: 伸びきった時の中心から、伸びる向きの逆へ)
+            s->mSuspensionDirection = J(SuspensionDirection(v, w));
+            s->mSteeringAxis = -s->mSuspensionDirection;  // (バイクの前: フォークの向きに回る)
             s->mWheelUp = JPH::Vec3::sAxisY();
             s->mWheelForward = JPH::Vec3::sAxisZ();
             s->mSuspensionMaxLength = length;
@@ -147,7 +148,16 @@ struct VehicleWorld::Impl {
             vs.mWheels.push_back(s.GetPtr());
             centers.push_back(w.position);
         }
-        JPH::Ref<JPH::WheeledVehicleControllerSettings> cs = new JPH::WheeledVehicleControllerSettings;
+        const bool bike = v.kind == VehicleKind::Motorcycle;
+        JPH::Ref<JPH::WheeledVehicleControllerSettings> cs;
+        if (bike) {
+            // バイク: 曲がるときに内へ倒す (倒す角度は速さとハンドルから。止まっていても立てておくばね)。
+            JPH::Ref<JPH::MotorcycleControllerSettings> ms = new JPH::MotorcycleControllerSettings;
+            ms->mMaxLeanAngle = std::clamp(v.maxLean, 0.0f, 80.0f) * kDeg;
+            cs = ms.GetPtr();
+        } else {
+            cs = new JPH::WheeledVehicleControllerSettings;
+        }
         cs->mEngine.mMaxTorque = std::max(v.engineTorque, 0.0f);
         cs->mEngine.mMinRPM = std::max(v.minRpm, 0.0f);
         cs->mEngine.mMaxRPM = std::max(v.maxRpm, cs->mEngine.mMinRPM + 1);
@@ -188,10 +198,11 @@ struct VehicleWorld::Impl {
             if (!lock.Succeeded()) return false;
             r.c = new JPH::VehicleConstraint(lock.GetBody(), vs);
         }
-        r.c->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(JoltAccess::MovingLayer(), 0.05f));
+        // (タイヤの円柱で調べる。バイクは丸いタイヤ: 角の丸みを幅の半分いっぱいに = 倒れても当たり方が変わらない)
+        r.c->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(JoltAccess::MovingLayer(), bike ? 1.0f : 0.05f));
         JoltAccess::Attach(pw, entity, JPH::Ref<JPH::Constraint>(r.c.GetPtr()), r.c.GetPtr());
         r.made = v;
-        if (!r.toldMade) log::Info("乗り物: 「{}」を作りました (車・タイヤ {} 個)", name, v.wheels.size());
+        if (!r.toldMade) log::Info("乗り物: 「{}」を作りました ({}・タイヤ {} 個)", name, bike ? "バイク" : "車", v.wheels.size());
         r.toldMade = true;
         return true;
     }

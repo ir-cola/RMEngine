@@ -20,6 +20,7 @@ namespace rm::vehicles {
 RM_ENUM(Label="乗り物の種類")
 enum class VehicleKind {
     RM_ITEM(Label="車") Car,
+    RM_ITEM(Label="バイク") Motorcycle,  // 2026-12-11 (段階 ②)
 };
 
 RM_ENUM(Label="ギア")
@@ -42,7 +43,7 @@ struct VehicleWheel {
 
 RM_STRUCT(Label="乗り物")
 struct Vehicle {
-    RM_PROPERTY(Edit, Label="種類", Tooltip="車: 4 つ (いくつでも) のタイヤで走る") VehicleKind kind = VehicleKind::Car;
+    RM_PROPERTY(Edit, Label="種類", Tooltip="車: 4 つ (いくつでも) のタイヤで走る / バイク: 前と後ろの 2 つのタイヤで、曲がるときに内へ倒れる (止まっていても倒れない)。種類を変えると、初めのままの欄はその種類の初めの値になります") VehicleKind kind = VehicleKind::Car;
 
     // --- タイヤとサスペンション -------------------------------------------------------------------------
     RM_PROPERTY(Edit, Label="タイヤ", Tooltip="乗り物から見た位置で。左右の同じ前後の位置のタイヤは 1 組 (デフ・横転しにくさ) になります")
@@ -57,6 +58,9 @@ struct Vehicle {
     RM_PROPERTY(Edit, Label="縮める幅 (m)", Tooltip="サスペンションが縮める長さ (長さより短く)", Min=0, Max=10) float suspensionTravel = 0.2f;
     RM_PROPERTY(Edit, Label="サスペンションの硬さ (Hz)", Tooltip="1 秒に揺れる回数。大きいほど硬い", Min=0.1, Max=20) float suspensionFrequency = 1.5f;
     RM_PROPERTY(Edit, Label="サスペンションの減衰", Tooltip="揺れの止まりやすさ。0: ずっと揺れる 〜 1: すぐ止まる", Min=0, Max=1) float suspensionDamping = 0.5f;
+    RM_PROPERTY(Edit, Label="キャスター角 (度)", Tooltip="ハンドルで向きが変わるタイヤのサスペンション (フォーク) を後ろへ寝かせる角度。まっすぐ走りやすくなる", Min=0, Max=60, ShowIf="kind=Motorcycle")
+    float caster = 30;
+    RM_PROPERTY(Edit, Label="倒れる角度の上限 (度)", Tooltip="曲がるときに内へ倒れる角度の上限", Min=0, Max=80, ShowIf="kind=Motorcycle") float maxLean = 45;
     RM_PROPERTY(Edit, Label="タイヤのグリップ", Tooltip="タイヤの滑りにくさの倍率 (地面の剛体の摩擦も掛かります)", Min=0, Max=10) float tireGrip = 1;
 
     // --- エンジンとギア -----------------------------------------------------------------------------------

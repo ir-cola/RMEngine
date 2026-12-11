@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.144",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: バイクを足しました。部品「乗り物」の種類を「バイク」にすると、前と後ろの 2 つのタイヤで走り、曲がるときに内へ倒れます (止まっていても倒れません)。キャスター角と倒れる角度の上限を変えられます。種類を変えると、変えていない欄はその種類の初めの値になります。見本「乗り物の見本 (3D)」にシーン「Bike」を足しました",
+          "en": "Vehicles: added motorcycles. Set the Vehicle component's type to Motorcycle and it runs on a front and a rear wheel and leans into turns (and stays up when stopped). The caster angle and max lean angle can be changed. Changing the type sets the fields you have not changed to that type's defaults. The Vehicle sample (3D) template has a new Bike scene"
+        }
+      ]
+    },
+    {
       "version": "0.0.143",
       "date": "2026-12-11",
       "items": [

@@ -58,6 +58,24 @@ int CarOnFloor(Scene& s) {
     return car;
 }
 
+// 床の上にバイク (240 kg・箱 0.4 x 0.6 x 0.8・タイヤ 2 つ)。タイヤが床に触れる高さに置く。バイクの id を返す。
+int BikeOnFloor(Scene& s) {
+    const int floor = s.Create("床");
+    Add<space3d::Transform>(s, floor).position = {0, -0.5f, 0};
+    Add<physics::Collider>(s, floor).size = {400, 1, 400};
+    const int bike = s.Create("バイク");
+    Add<space3d::Transform>(s, bike).position = {0, 0.8f, 0};
+    Add<physics::Collider>(s, bike).size = {0.4f, 0.6f, 0.8f};
+    Add<physics::Rigidbody>(s, bike).mass = 240;
+    Add<Vehicle>(s, bike) = DefaultsOf(VehicleKind::Motorcycle);
+    return bike;
+}
+
+// 物の上の向き (ワールド)。
+Vec3 UpOf(Scene& s, int id) {
+    return space3d::TransformPoint(space3d::RotationMatrix(Get<space3d::Transform>(s, id).rotation), {0, 1, 0});
+}
+
 void Run(Scene& s, int steps) {
     for (int i = 0; i < steps; ++i) {
         VehicleWorldOf(s).BeforeStep(s, kStep);
@@ -200,4 +218,75 @@ RM_TEST(Vehicles_MissingBodyIsToldAndScriptTableWrites) {
     RmVehicleState st{};
     CHECK(t->state(&w, static_cast<uint64_t>(lone), &st) == 1 && st.running == 0);
     CHECK(t->setInput(&w, 999999, 1, 0, 0, 0) == 0);  // 無い物
+}
+
+RM_TEST(Vehicles_SwitchingKindKeepsWhatYouChanged) {
+    // 車 -> バイク: 初めのままの欄はバイクの値に、自分で変えた欄 (トルク) はそのまま。
+    Vehicle before;
+    before.engineTorque = 800;
+    Vehicle after = before;
+    after.kind = VehicleKind::Motorcycle;
+    SwitchKind(before, after);
+    const Vehicle bike = DefaultsOf(VehicleKind::Motorcycle);
+    CHECK(after.kind == VehicleKind::Motorcycle);
+    CHECK(after.wheels.size() == 2 && after.wheels[0].steer && !after.wheels[0].drive && after.wheels[1].drive);
+    CHECK(after.engineTorque == 800);
+    CHECK(after.maxRpm == bike.maxRpm && after.gearRatios == bike.gearRatios && after.antiRoll == 0);
+    // バイク -> 車: タイヤを動かしていなければ 4 つに戻る。
+    Vehicle back = after;
+    back.kind = VehicleKind::Car;
+    SwitchKind(after, back);
+    CHECK(back.wheels.size() == 4 && back.engineTorque == 800 && back.maxRpm == Vehicle{}.maxRpm);
+    // タイヤを自分で変えた: そのまま。
+    Vehicle moved = after;
+    moved.wheels[0].position.z = 0.9f;
+    Vehicle car = moved;
+    car.kind = VehicleKind::Car;
+    SwitchKind(moved, car);
+    CHECK(car.wheels.size() == 2 && car.wheels[0].position.z == 0.9f);
+    // 種類が同じ: 何もしない。
+    Vehicle same = before;
+    same.maxRpm = 7000;
+    SwitchKind(before, same);
+    CHECK(same.maxRpm == 7000 && same.wheels.size() == 4);
+}
+
+RM_TEST(Vehicles_CasterTiltsTheFrontFork) {
+    const Vehicle bike = DefaultsOf(VehicleKind::Motorcycle);
+    const Vec3 front = SuspensionDirection(bike, bike.wheels[0]);
+    CHECK(std::fabs(front.x) < 1e-6f && front.y < -0.8f && front.z > 0.4f);  // 30 度: 下の端が前
+    CHECK(std::fabs(front.y * front.y + front.z * front.z - 1) < 1e-5f);
+    const Vec3 rear = SuspensionDirection(bike, bike.wheels[1]);
+    CHECK(rear.y == -1 && rear.z == 0);
+    // 付け根は、伸びきった時の中心から向きの逆へ長さだけ。
+    const Vec3 mount = MountOf(bike, bike.wheels[0]);
+    CHECK(std::fabs(mount.y - (bike.wheels[0].position.y - front.y * bike.suspensionLength)) < 1e-5f);
+    CHECK(mount.z < bike.wheels[0].position.z);
+    // 車はハンドルのタイヤもまっすぐ下。
+    const Vehicle car;
+    const Vec3 down = SuspensionDirection(car, car.wheels[0]);
+    CHECK(down.y == -1 && down.z == 0);
+    CHECK(std::fabs(MountOf(car, car.wheels[0]).y - (car.wheels[0].position.y + car.suspensionLength)) < 1e-6f);
+}
+
+RM_TEST(Vehicles_MotorcycleStandsDrivesAndLeansIntoTheTurn) {
+    Scene s = NewScene();
+    const int bike = BikeOnFloor(s);
+    Run(s, 120);  // 2 秒: 立ったまま止まる
+    Vehicle& v = Get<Vehicle>(s, bike);
+    CHECK(v.running);
+    CHECK(v.wheelsOnGround == 2);
+    CHECK(UpOf(s, bike).y > 0.95f);
+    v.forward = 1;
+    Run(s, 180);
+    CHECK(v.speed > 3);
+    CHECK(UpOf(s, bike).y > 0.9f);
+    const Vec3 ahead = Get<space3d::Transform>(s, bike).position;
+    // ハンドル +: 右 (+X) へ曲がり、右へ倒れる。
+    v.right = 1;
+    Run(s, 60);
+    CHECK(UpOf(s, bike).x > 0.05f);
+    Run(s, 60);
+    CHECK(Get<space3d::Transform>(s, bike).position.x > ahead.x + 0.5f);
+    CHECK(UpOf(s, bike).y > 0.5f);  // (倒れきっていない)
 }

@@ -2,6 +2,12 @@
 
 Add it to a thing with a Rigidbody (motion "Dynamic") and a 3D Collider. If one is missing, Play says so once in the Console and the car does not run. Changing a field rebuilds the car at the next physics step (during Play too).
 
+## Type
+
+- **Car**: any number of wheels (4 to start with)
+- **Motorcycle**: a front and a rear wheel (placed in the middle, x = 0). It leans into turns to match its speed and steering, and stays up when stopped (Jolt's MotorcycleController). At speed the steering angle is limited automatically so it does not lean too far
+- Changing the type sets the fields still at the old type's defaults (wheels, engine, gears, brakes and so on) to the new type's defaults. Fields you changed stay as they are (one Undo puts it back)
+
 ## Wheels and suspension
 
 | Field | Meaning |
@@ -12,6 +18,8 @@ Add it to a thing with a Rigidbody (motion "Dynamic") and a 3D Collider. If one 
 | Suspension travel | How far the suspension compresses |
 | Suspension stiffness | Oscillations per second (Hz). Higher is stiffer |
 | Suspension damping | 0: keeps bouncing to 1: settles at once |
+| Caster angle | Motorcycle: how far the fork of the steering wheel is tilted back (degrees). Makes it run straight more easily |
+| Max lean angle | Motorcycle: the most it leans into a turn (degrees) |
 | Tire grip | A multiplier on grip. The friction of the ground's rigidbody also applies |
 
 - Left and right wheels at the same front-back position form a pair and get a differential (lets the two turn at different speeds) and an anti-roll bar

@@ -3,8 +3,11 @@
 //
 //   PedalsFor     運転の入力 (前後・ブレーキ) を、走っている向きに合わせる: 前へ走っている時に後ろへ押すとブレーキ
 //   AxlesOf       タイヤを左右の組 (車軸) に分ける: デフ (エンジンの力を左右へ分ける) と横転しにくさ (アンチロールバー)
+//   DefaultsOf / SwitchKind  種類ごとの初めの値・インスペクターで種類を変えた時に初めのままの欄を新しい種類の値に
+//   SuspensionDirection / MountOf  サスペンションの向き (バイクのキャスター角) と付け根 (物理とシーンビューの線が同じ式を使う)
 
 #include "base/Math.h"
+#include "rm_engine/vehicles/runtime/Vehicle.h"
 
 #include <span>
 #include <vector>
@@ -29,5 +32,17 @@ struct Axle {
 // タイヤの位置 (乗り物から見た) を、前後の位置 (Z) が `tolerance` 以内で左右に分かれるもの同士の組にする。組にならない
 // タイヤ (真ん中のタイヤ・バイク) は片側だけの組。前から順 (Z の大きい順)。
 std::vector<Axle> AxlesOf(std::span<const Vec3> positions, float tolerance = 0.1f);
+
+// 種類 `kind` の初めの値 (部品の既定の値は車のもの)。
+Vehicle DefaultsOf(VehicleKind kind);
+// インスペクターで種類を変えた (`before` -> `after`): 前の種類の初めの値のままの欄を、新しい種類の初めの値にする
+// (自分で変えた欄はそのまま。種類が同じなら何もしない)。
+void SwitchKind(const Vehicle& before, Vehicle& after);
+
+// サスペンションが伸びる向き (乗り物から見た、長さ 1)。真下。バイクのハンドルで向きが変わるタイヤは、キャスター角だけ
+// 前 (+Z) へ傾ける (下の端が前: フォーク)。
+Vec3 SuspensionDirection(const Vehicle& v, const VehicleWheel& w);
+// サスペンションの付け根 (乗り物から見た): タイヤの中心 (伸びきった時) から、伸びる向きの逆へ長さだけ。
+Vec3 MountOf(const Vehicle& v, const VehicleWheel& w);
 
 }  // namespace rm::vehicles
