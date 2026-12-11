@@ -52,6 +52,15 @@ Add it to a thing with a Rigidbody (motion "Dynamic") and a 3D Collider. If one 
 - Control strength changes with speed. Realistic: the field value applies at the speed where a lift coefficient of 1 holds the weight, and it works more when faster
 - Keep "Max tilt" at 180 (smaller and it cannot loop)
 
+## Riding
+
+| Field | Meaning |
+|---|---|
+| Seat position | Where the rider's feet go (m, seen from the vehicle). The rider becomes a child of the vehicle and is seen here |
+| Exit position | Where the rider's feet go on getting out (m, seen from the vehicle). Outside the vehicle. The rider faces the vehicle's forward direction |
+
+Get in and out with the template script "Ride" or rm::Vehicle::Board / Leave from scripts (the "Ride, Vehicle Camera and Engine Sound" page).
+
 ## Brakes and posture
 
 | Field | Meaning |

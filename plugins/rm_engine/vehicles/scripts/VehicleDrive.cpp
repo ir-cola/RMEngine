@@ -25,7 +25,7 @@ void VehicleDrive::Tick(rm::Entity self, float dt) {
         return;
     }
     float accel = 0, want = 0, brake = 0, hand = 0;
-    if (enabled) {
+    if (Driving(self)) {
         if (!accelAction.empty()) accel = rm::Input::Axis(accelAction.c_str());
         if (!steerAction.empty()) want = rm::Input::Axis(steerAction.c_str());
         if (!brakeAction.empty()) brake = rm::Input::Down(brakeAction.c_str()) ? 1.0f : 0.0f;
@@ -48,10 +48,15 @@ void VehicleDrive::Tick(rm::Entity self, float dt) {
     }
 }
 
+// 入力を読む: 「入力で動かす」がオンで、「乗っている時だけ」なら誰かが乗っている。
+bool VehicleDrive::Driving(rm::Entity self) const {
+    return enabled && (!onlyWithDriver || rm::Vehicle::GetState(self).driver.Valid());
+}
+
 // 飛行機: 推力は押している間に上げ下げ (離すとそのまま)。舵はアクションの値そのまま。
 void VehicleDrive::Fly(rm::Entity self, float dt) {
     float push = 0, pitch = 0, roll = 0, yaw = 0;
-    if (enabled) {
+    if (Driving(self)) {
         if (!throttleAction.empty()) push = rm::Input::Axis(throttleAction.c_str());
         if (!pitchAction.empty()) pitch = rm::Input::Axis(pitchAction.c_str()) * (invertPitch ? 1.0f : -1.0f);
         if (!rollAction.empty()) roll = rm::Input::Axis(rollAction.c_str());

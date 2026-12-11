@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.146",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "乗り物: 乗る・降りるを足しました。テンプレートのスクリプト「乗り降り」をプレイヤーに付けると、近くの乗り物に F (アクション Interact) で乗り、もう一度押すと降ります。乗っている間は座席に見え、キャラクターと簡易移動は止まります。「乗り物のカメラ」が乗った乗り物を後ろから追います",
+          "en": "Vehicles: added getting in and out. Put the template script Ride on the player to get into a nearby vehicle with F (the Interact action) and press it again to get out. While riding, the player is seen in the seat and the character and Easy Move stop. Vehicle Camera follows the vehicle from behind"
+        },
+        {
+          "ja": "乗り物 × 音: 部品「エンジンの音」を足しました。乗り物の音源のピッチと音量を、エンジンの回転数 (飛行機は推力) で変えます。見本「乗り物の見本 (3D)」のシーン Main は、歩いて車に乗る形になりました",
+          "en": "Vehicles × Audio: added the Engine Sound component. It changes a vehicle's Audio Source pitch and volume with the engine rpm (thrust for airplanes). The Main scene of the \"Vehicle sample (3D)\" now lets you walk up to the car and get in"
+        }
+      ]
+    },
+    {
       "version": "0.0.145",
       "date": "2026-12-11",
       "items": [

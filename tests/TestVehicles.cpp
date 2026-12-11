@@ -1,21 +1,30 @@
 // プラグイン 乗り物 (plugins/rm_engine/vehicles) のテスト: 純粋な計算 (PedalsFor・AxlesOf) と、物理の世界の中の車
 // (Jolt の VehicleConstraint): 床に着いて止まる・アクセルで前へ走る・ハンドルの + で右へ曲がる・逆に押すとブレーキ・
-// 物理が物体を作り直しても落ちない・タイヤの見た目が動く・スクリプトの表。
+// 物理が物体を作り直しても落ちない・タイヤの見た目が動く・スクリプトの表。乗る・降りる (Ride.h)・エンジンの音 (つなぎ
+// 乗り物 × 音)。
 
 #include "Test.h"
 
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_x_audio/runtime/AudioSource.h"
+#include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/vehicles/runtime/Ride.h"
 #include "rm_engine/vehicles/runtime/ScriptVehicle.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
 #include "rm_engine/vehicles/runtime/VehicleMath.h"
 #include "rm_engine/vehicles/runtime/VehicleWorld.h"
 #include "rm_engine/vehicles/runtime/sdk/RMVehicleAbi.h"
+#include "rm_engine/vehicles_x_audio/runtime/EngineSound.h"
+#include "rm_engine/vehicles_x_audio/runtime/Register.h"
 
 #include <cmath>
+#include <new>
+#include <typeinfo>
 #include <vector>
 
 using namespace rm;
@@ -382,4 +391,145 @@ RM_TEST(Vehicles_AirplaneTakesOffClimbsAndBanksRight) {
         Run(s, 120);
         CHECK(Get<space3d::Transform>(s, plane).position.x > x + 3);
     }
+}
+
+namespace {
+
+// スクリプトの代わり: enabled の欄を持つ「スクリプト」の型 (乗っている間オフになる)。
+struct FakeMove {
+    bool enabled = true;
+    int steps = 0;
+};
+const reflect::FieldDesc kFakeMoveFields[] = {
+    {.name = "enabled", .value = {reflect::FieldType::Bool}, .access = [](void* o) -> void* { return &static_cast<FakeMove*>(o)->enabled; }},
+    {.name = "steps", .value = {reflect::FieldType::Int}, .access = [](void* o) -> void* { return &static_cast<FakeMove*>(o)->steps; }},
+};
+const reflect::TypeDesc kFakeMove{"test::FakeMove", "動く (テスト)", reflect::TypeKind::Script, sizeof(FakeMove), kFakeMoveFields,
+                                  [](void* p) { new (p) FakeMove(); }, [](void* p) { static_cast<FakeMove*>(p)->~FakeMove(); },
+                                  [](void* d, const void* src) { *static_cast<FakeMove*>(d) = *static_cast<const FakeMove*>(src); },
+                                  []() -> const std::type_info& { return typeid(FakeMove); }, "TestVehicles.cpp"};
+
+Vec3 WorldOf(Scene& s, int id) { return space3d::TransformPoint(game_x_3d::WorldMatrixOf(s, id), {0, 0, 0}); }
+
+void RunRidesOnce(Scene& s) {
+    game_production::SystemContext ctx{s};
+    RunRides(ctx);
+}
+
+}  // namespace
+
+// 乗る: 乗り物の子になって座席に見え、体の部品 (キャラクター) を預かり、スクリプトの enabled をオフ。降りる: 降りる位置に
+// 立ち (傾き無し)、キャラクターが同じ値で戻り、enabled も戻る。乗っている間も車は走り、乗った人は一緒に動く。
+RM_TEST(Vehicles_BoardSeatsTheRiderAndLeaveGivesEverythingBack) {
+    Scene s = NewScene();
+    s.SetComponentTypes({&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<physics::Rigidbody>(), &reflect::TypeOf<physics::Collider>(),
+                         &reflect::TypeOf<physics::Character>(), &reflect::TypeOf<Vehicle>()});
+    const int car = CarOnFloor(s);
+    const int rider = s.Create("人");
+    Add<space3d::Transform>(s, rider).position = {3, 0, 0};
+    Add<physics::Character>(s, rider).radius = 0.4f;
+    {
+        game_production::Component c;
+        c.type = kFakeMove.name;
+        c.value = reflect::Object(kFakeMove);
+        s.Find(rider)->components.push_back(std::move(c));
+    }
+    Run(s, 60);
+    Vehicle& v = Get<Vehicle>(s, car);
+    CHECK(v.running && v.wheelsOnGround == 4);
+    CHECK(NearestFreeVehicle(s, WorldOf(s, rider), 2.0f) == 0);  // (3 m 離れている)
+    CHECK(NearestFreeVehicle(s, WorldOf(s, rider), 3.5f) == car);
+    CHECK(!Board(s, car, car) && !Board(s, 999, rider));
+
+    CHECK(Board(s, car, rider));
+    CHECK(s.Find(rider)->data.parent == car && v.driver == rider && VehicleOfRider(s, rider) == car);
+    CHECK(Get<space3d::Transform>(s, rider).position == v.seat);
+    CHECK(s.Find(rider)->FindComponent(reflect::TypeOf<physics::Character>().name) == nullptr);
+    CHECK(!static_cast<FakeMove*>(s.Find(rider)->FindComponent(kFakeMove.name)->value.Get())->enabled);
+    CHECK(NearestFreeVehicle(s, WorldOf(s, car), 3.5f) == 0);  // (もう乗っている)
+    const int other = s.Create("ほかの人");
+    Add<space3d::Transform>(s, other);
+    CHECK(!Board(s, car, other));
+
+    // 乗ったまま走る: 車は前へ、乗った人は一緒に。
+    const float z0 = WorldOf(s, car).z;
+    v.forward = 1;
+    Run(s, 120);
+    CHECK(v.running && WorldOf(s, car).z > z0 + 2);
+    const Vec3 seatAt = space3d::TransformPoint(game_x_3d::WorldMatrixOf(s, car), v.seat);
+    const Vec3 r = WorldOf(s, rider);
+    CHECK(std::fabs(r.x - seatAt.x) + std::fabs(r.y - seatAt.y) + std::fabs(r.z - seatAt.z) < 1e-3f);
+    v.forward = 0;
+    v.brake = 1;
+    Run(s, 60);
+
+    const Vec3 exitAt = space3d::TransformPoint(game_x_3d::WorldMatrixOf(s, car), v.exitAt);
+    CHECK(Leave(s, car) == rider);
+    CHECK(Leave(s, car) == 0);
+    CHECK(s.Find(rider)->data.parent == 0 && v.driver == 0 && VehicleOfRider(s, rider) == 0);
+    const space3d::Transform& t = Get<space3d::Transform>(s, rider);
+    CHECK(std::fabs(t.position.x - exitAt.x) + std::fabs(t.position.y - exitAt.y) + std::fabs(t.position.z - exitAt.z) < 1e-3f);
+    CHECK(std::fabs(t.rotation.x) < 1e-3f && std::fabs(t.rotation.z) < 1e-3f);
+    CHECK(Get<physics::Character>(s, rider).radius == 0.4f);
+    CHECK(static_cast<FakeMove*>(s.Find(rider)->FindComponent(kFakeMove.name)->value.Get())->enabled);
+    Run(s, 30);  // (キャラクターが物理に戻って立つ)
+    CHECK(Get<space3d::Transform>(s, rider).position.y > -0.5f);
+
+    // スクリプトは頼むだけ: システム「乗り降り」が次のフレームの初めに行う。
+    v.wantDriver = rider;
+    RunRidesOnce(s);
+    CHECK(v.driver == rider && v.wantDriver == 0 && s.Find(rider)->data.parent == car);
+    v.wantLeave = true;
+    RunRidesOnce(s);
+    CHECK(v.driver == 0 && !v.wantLeave && s.Find(rider)->data.parent == 0);
+    // 乗った人が消えた: 乗り物は空になる。
+    CHECK(Board(s, car, rider));
+    const int gone[] = {rider};
+    s.Delete(gone);
+    RunRidesOnce(s);
+    CHECK(v.driver == 0 && VehicleOfRider(s, rider) == 0);
+    CHECK(Board(s, car, other));
+}
+
+// エンジンの音: 回転数 (飛行機は推力) でアイドリングから一番高いまで。動いていない乗り物はアイドリング。乗っていない時に
+// 鳴らさない。システムは同じ物の音源に書く。
+RM_TEST(Vehicles_EngineSoundFollowsTheRevs) {
+    using vehicles_x_audio::EngineSound;
+    using vehicles_x_audio::EngineVoiceOf;
+    const EngineSound sound;
+    Vehicle v;
+    v.rpm = v.maxRpm;
+    CHECK(EngineVoiceOf(v, sound).pitch == sound.idlePitch);  // (running でない)
+    v.running = true;
+    CHECK(std::fabs(EngineVoiceOf(v, sound).pitch - sound.topPitch) < 1e-4f && std::fabs(EngineVoiceOf(v, sound).volume - sound.topVolume) < 1e-4f);
+    v.rpm = (v.minRpm + v.maxRpm) / 2;
+    CHECK(std::fabs(EngineVoiceOf(v, sound).pitch - (sound.idlePitch + sound.topPitch) / 2) < 1e-4f);
+    v.rpm = 0;
+    CHECK(EngineVoiceOf(v, sound).pitch == sound.idlePitch);
+    Vehicle plane = DefaultsOf(VehicleKind::Airplane);
+    plane.running = true;
+    plane.throttle = 1;
+    CHECK(std::fabs(EngineVoiceOf(plane, sound).pitch - sound.topPitch) < 1e-4f);
+    EngineSound quiet;
+    quiet.silentWhenEmpty = true;
+    CHECK(EngineVoiceOf(v, quiet).volume == 0);
+    v.driver = 5;
+    CHECK(EngineVoiceOf(v, quiet).volume == quiet.idleVolume);
+
+    Scene s;
+    s.SetComponentTypes({&reflect::TypeOf<Vehicle>(), &reflect::TypeOf<EngineSound>(), &reflect::TypeOf<game_x_audio::AudioSource>()});
+    const int car = s.Create("車");
+    Vehicle& cv = Add<Vehicle>(s, car);
+    Add<EngineSound>(s, car);
+    game_x_audio::AudioSource& src = Add<game_x_audio::AudioSource>(s, car);
+    cv.running = true;
+    cv.rpm = cv.maxRpm;
+    game_production::SystemContext ctx{s};
+    vehicles_x_audio::RunEngineSounds(ctx);
+    CHECK(std::fabs(src.pitch - sound.topPitch) < 1e-4f && std::fabs(src.volume - sound.topVolume) < 1e-4f);
+    const int bare = s.Create("音源の無い車");
+    Add<Vehicle>(s, bare);
+    Add<EngineSound>(s, bare);
+    vehicles_x_audio::RunEngineSounds(ctx);  // (言うだけ。落ちない)
+    CHECK(Get<EngineSound>(s, bare).toldNoSource);
 }

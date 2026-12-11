@@ -207,6 +207,7 @@ foreach ($t in $templates) {
     }
     # 乗り物の見本: 部品「乗り物」から Jolt の車 (VehicleConstraint) を作り、4 つのタイヤが床に着いた。テンプレートの
     # スクリプト「乗り物の操作」(プラグイン 乗り物 に一緒にコンパイルしたもの。Scripts.dll は無い) が車を運転し始めた (game.log)。
+    # 車の音源がエンジンの音 (Assets/Sounds/engine.wav。つなぎ 乗り物 × 音 がピッチを変える) を読んで鳴らした。
     if ($t[2] -eq 'vehicle_3d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
         $lacks = @()
@@ -214,13 +215,15 @@ foreach ($t in $templates) {
         if ($gameLog -notmatch '乗り物: 「車」を作りました \(車・タイヤ 4 個\)') { $lacks += '車を作っていません' }
         if ($gameLog -notmatch '乗り物: 「車」のタイヤ 4 個が地面に着きました') { $lacks += '車のタイヤが地面に着いていません' }
         if ($gameLog -notmatch '乗り物の操作: 「車」を運転します') { $lacks += '乗り物の操作が動いていません' }
+        if ($gameLog -notmatch '音: 「engine\.wav」を鳴らします' -or $gameLog -match '音: .*がありません') { $lacks += 'エンジンの音 (engine.wav) を鳴らしていません' }
+        if ($gameLog -match 'エンジンの音: .*がありません') { $lacks += 'エンジンの音に音源がありません' }
         if ($lacks.Count -gt 0) {
             Write-Host "NG  $($t[2]): $($lacks -join '・')"
             Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
             $failed++
             continue
         }
-        $sound = '。部品「乗り物」から Jolt の車を作り、4 つのタイヤが床に着き、テンプレートのスクリプト (乗り物の操作) が Scripts.dll なしで運転し始めました'
+        $sound = '。部品「乗り物」から Jolt の車を作り、4 つのタイヤが床に着き、テンプレートのスクリプト (乗り物の操作) が Scripts.dll なしで運転し始め、エンジンの音 (engine.wav) を鳴らしました'
     }
     # 道の見本: 部品「道に沿って動く」が Play で動き始め、見回りの敵が始めの点で「一周」を送り、テンプレートのスクリプト
     # (道のイベントを出す: プラグイン 道 に一緒にコンパイルしたもの。Scripts.dll は無い) が受け取った。道で動かす「動く床」

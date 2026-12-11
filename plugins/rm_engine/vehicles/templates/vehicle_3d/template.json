@@ -8,7 +8,7 @@
     "vehicles"
   ],
   "name": "乗り物の見本 (3D)",
-  "description": "部品「乗り物」と「乗り物の操作」の見本。シーン「Main」は車、「Bike」はバイク、「Plane」は飛行機。車とバイク: W/S でアクセルとバック、A/D でハンドル、Space でハンドブレーキ。飛行機: Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向き。スクリプトのビルド (Visual Studio) は要りません",
+  "description": "部品「乗り物」「乗り物の操作」「乗り降り」「乗り物のカメラ」「エンジンの音」の見本。シーン「Main」は歩いて車に近づき F で乗り降り (WASD で歩く)、「Bike」はバイク、「Plane」は飛行機。車とバイク: W/S でアクセルとバック、A/D でハンドル、Space でハンドブレーキ。飛行機: Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向き。スクリプトのビルド (Visual Studio) は要りません",
   "order": 40,
   "plugins": [
     {
@@ -26,6 +26,14 @@
     {
       "author": "rm_engine",
       "name": "vehicles"
+    },
+    {
+      "author": "rm_engine",
+      "name": "easy_controls"
+    },
+    {
+      "author": "rm_engine",
+      "name": "audio"
     }
   ],
   "open": {
@@ -311,6 +319,19 @@
                   },
                   {
                     "control": "PadRB",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Interact",
+                "bindings": [
+                  {
+                    "control": "F",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadY",
                     "scale": 1
                   }
                 ]

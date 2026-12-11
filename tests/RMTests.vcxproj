@@ -587,6 +587,10 @@
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles_x_audio\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)vehicles_x_audio\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)vehicles\</ObjectFileName>
     </ClCompile>

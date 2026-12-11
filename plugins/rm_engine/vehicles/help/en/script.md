@@ -12,6 +12,9 @@ rm::Vehicle::SetGear(car, 2);                        // with manual gears (1..: 
 rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s), s.rpm, s.gear, s.wheelsOnGround, s.running, s.kind
 rm::Vehicle::SetFlight(plane, 1.0f, pitch, roll, yaw); // airplane: thrust 0..1, nose (+ up), roll (+ right), yaw (+ right)
                                                        // s.throttle, s.altitude (height of the center of mass). Ground brakes: brake in SetInput
+rm::Entity car2 = rm::Vehicle::NearestFree(pos, 3.5f);   // a free vehicle nearby (center within 3.5 m. None: invalid)
+rm::Vehicle::Board(car2, self);                          // get in (at the start of the next frame). s.driver is the rider
+rm::Vehicle::Leave(rm::Vehicle::RidingIn(self));         // get out
 ```
 
 - Input stays until you change it (setting it every frame is fine)

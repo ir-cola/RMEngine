@@ -1,11 +1,11 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 23,
+  "nextId": 27,
   "entities": [
     {
       "id": 1,
-      "parent": 4,
+      "parent": 0,
       "name": "カメラ",
       "active": true,
       "components": [
@@ -13,12 +13,12 @@
           "type": "rm::space3d::Transform",
           "data": {
             "position": [
-              0,
-              2.6,
-              -7
+              3,
+              3.2,
+              -4.5
             ],
             "rotation": [
-              12,
+              15,
               0,
               0
             ],
@@ -32,6 +32,13 @@
         {
           "type": "rm::game_x_3d::Camera",
           "data": {}
+        },
+        {
+          "type": "rm::easy_controls::EasyCamera",
+          "data": {
+            "kind": "ThirdPerson",
+            "target": 23
+          }
         }
       ]
     },
@@ -103,6 +110,158 @@
         },
         {
           "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 0,
+      "name": "プレイヤー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {}
+        },
+        {
+          "type": "rm::easy_controls::EasyMove",
+          "data": {}
+        },
+        {
+          "type": "rm::vehicles::VehicleRider",
+          "data": {
+            "camera": 26
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 23,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.9,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.6,
+              1.8,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.95,
+              0.55,
+              0.25,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 23,
+      "name": "鼻",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.5,
+              0.35
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.2,
+              0.2,
+              0.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 0,
+      "name": "乗り物のカメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              3,
+              -7
+            ],
+            "rotation": [
+              12,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        },
+        {
+          "type": "rm::vehicles::VehicleCamera",
           "data": {}
         }
       ]
@@ -211,6 +370,23 @@
         },
         {
           "type": "rm::vehicles::VehicleDrive",
+          "data": {
+            "onlyWithDriver": true
+          }
+        },
+        {
+          "type": "rm::game_x_audio::AudioSource",
+          "data": {
+            "sound": "e4b7c2a9d1f04e83b6a5c7d9e0f1a2b3",
+            "volume": 0.4,
+            "pitch": 0.7,
+            "loop": true,
+            "playOnStart": true,
+            "maxDistance": 60
+          }
+        },
+        {
+          "type": "rm::vehicles_x_audio::EngineSound",
           "data": {}
         }
       ],

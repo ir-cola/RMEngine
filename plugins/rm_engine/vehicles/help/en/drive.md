@@ -5,6 +5,7 @@ Drives the "Vehicle" component on the same thing with the input actions from the
 | Field | Meaning |
 |---|---|
 | Move by input | Off: input is not read (throttle released, braking) |
+| Only with a driver | On: reads input only while someone is in it ("Ride"). Off: always |
 | Steering time (s) | Seconds from center to full lock (smooth even with keys). 0: instant |
 | Throttle action | + forward, - reverse (default: MoveY = W/S, up/down, left stick) |
 | Steering action | + right (default: MoveX = A/D, left/right) |

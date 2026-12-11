@@ -17,4 +17,4 @@ A plugin that drives cars and motorcycles on top of physics (Jolt Physics) and f
 
 ## Sample
 
-The **Vehicle sample (3D)** template, chosen when you make a new project in the Hub, is the sample (the Main scene has a car, a slope, a platform and boxes to knock over; the Bike scene has a motorcycle, cones and a slope; the Plane scene has an airplane, a runway and towers. The camera is a child of the vehicle). The airplane's thrust and yaw actions (Throttle, Yaw) are in this sample's game settings "Input"
+The **Vehicle sample (3D)** template, chosen when you make a new project in the Hub, is the sample (the Main scene has a car you walk up to and get into (F to get in and out), a slope, a platform and boxes to knock over; the Bike scene has a motorcycle, cones and a slope; the Plane scene has an airplane, a runway and towers. In Bike and Plane, the camera is a child of the vehicle). The airplane's thrust and yaw actions (Throttle, Yaw) are in this sample's game settings "Input"

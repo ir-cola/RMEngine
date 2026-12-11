@@ -81,6 +81,7 @@
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/vehicles/editor/Register.h"
 #include "rm_engine/vehicles/runtime/Id.h"
+#include "rm_engine/vehicles_x_audio/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/debug_console/editor/Connector.h"
@@ -139,6 +140,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線
         {physics::kPluginId, &physics::RegisterEditor},
         {vehicles::kPluginId, &vehicles::RegisterEditor},  // 乗り物: 部品「乗り物」・システム・rm::Vehicle・乗り物の操作 (エディター: タイヤの線)
+        {vehicles_x_audio::kPluginId, nullptr},     // 部品「エンジンの音」: 音源のピッチと音量を乗り物の回転数から (ランタイムだけ)
         {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
         {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
         {easy_controls_x_2d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動 (横から・上から)・簡易カメラ (2D。ランタイムだけ)

@@ -99,6 +99,12 @@ struct Vehicle {
     RM_PROPERTY(Edit, Label="重心を下げる (m)", Tooltip="重心をコライダーの中心からこれだけ下げます (ひっくり返りにくい)", Min=-100, Max=100) float centerOfMassDrop = 0.3f;
     RM_PROPERTY(Edit, Label="傾きの上限 (度)", Tooltip="上向きからこれより傾かない (ひっくり返らない)。180: 制限なし", Min=1, Max=180) float maxTilt = 180;
 
+    // --- 乗る (2026-12-11、段階 ④。Ride.h) -----------------------------------------------------------------
+    RM_PROPERTY(Edit, Label="座席の位置", Tooltip="乗った人の足元を置く所 (乗り物から見て m)。乗った人は乗り物の子になってここに見えます")
+    Vec3 seat{0.35f, -0.3f, -0.1f};
+    RM_PROPERTY(Edit, Label="降りる位置", Tooltip="降りた人の足元を置く所 (乗り物から見て m)。乗り物の外に")
+    Vec3 exitAt{1.8f, -0.4f, -0.1f};
+
     // --- 運転 (保存しない。rm::Vehicle::SetInput か「乗り物の操作」が入れる) -------------------------------
     RM_TRANSIENT() float forward = 0;    // -1..1: アクセル (+) / バック (-)。走っている向きと逆に押すとブレーキ
     RM_TRANSIENT() float right = 0;      // -1..1: ハンドル (+: 右)
@@ -117,6 +123,10 @@ struct Vehicle {
     RM_TRANSIENT() int wheelsOnGround = 0;
     RM_TRANSIENT() float altitude = 0;   // 飛行機: 地面からの高さではなく、世界の Y (m)
     RM_TRANSIENT() bool running = false;  // 物理の中に乗り物がある (剛体・コライダー・タイヤがそろった)
+    // --- 乗り降り (Ride.h。rm::Vehicle::Board / Leave が頼み、システム「乗り降り」が次のフレームの初めに行う) ---
+    RM_TRANSIENT() int driver = 0;       // 乗っている人 (エンティティ。0: いない)
+    RM_TRANSIENT() int wantDriver = 0;   // 乗せてほしい人 (0: 頼まれていない)
+    RM_TRANSIENT() bool wantLeave = false;  // 降ろしてほしい
 };
 
 }  // namespace rm::vehicles

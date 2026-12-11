@@ -84,6 +84,8 @@ Vehicle DefaultsOf(VehicleKind kind) {
         v.handBrakeTorque = 500;
         v.antiRoll = 0;
         v.maxTilt = 60;
+        v.seat = {0, -0.3f, -0.25f};
+        v.exitAt = {1.0f, -0.5f, 0};
     } else if (kind == VehicleKind::Airplane) {
         // 着陸の脚: 前の 1 つでハンドル、後ろの 2 つ。エンジンでは回らない (推力で進む)。
         v.wheels = {
@@ -95,6 +97,8 @@ Vehicle DefaultsOf(VehicleKind kind) {
         v.suspensionFrequency = 2.0f;
         v.brakeTorque = 800;
         v.centerOfMassDrop = 0;
+        v.seat = {0, -0.2f, 0.8f};
+        v.exitAt = {2.0f, -1.0f, 1.5f};
     }
     return v;
 }

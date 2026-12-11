@@ -2,6 +2,7 @@
 
 #include "rm_engine/vehicles/runtime/ScriptVehicle.h"
 
+#include "rm_engine/vehicles/runtime/Ride.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
 #include "rm_engine/vehicles/runtime/sdk/RMVehicleAbi.h"
 
@@ -58,6 +59,7 @@ int StateApi(void* ctx, uint64_t entity, RmVehicleState* out) {
         out->kind = static_cast<int32_t>(v->kind);
         out->throttle = v->throttle;
         out->altitude = v->altitude;
+        out->driver = static_cast<uint64_t>(v->driver);
     }
     return 1;
 }
@@ -72,7 +74,38 @@ int SetFlightApi(void* ctx, uint64_t entity, float throttle, float pitch, float 
     return 1;
 }
 
-constexpr RmVehicleApi kTable{&SetInputApi, &SetGearApi, &StateApi, &SetFlightApi};
+int BoardApi(void* ctx, uint64_t entity, uint64_t rider) {
+    Vehicle* v = VehicleOf(ctx, entity);
+    game_production::Scene* s = static_cast<ScriptWorld*>(ctx)->scene;
+    if (!v || !IdOk(rider) || !s->Find(static_cast<int>(rider)) || v->driver != 0) return 0;
+    if (static_cast<int>(rider) == v->wantDriver) return 1;
+    if (v->wantDriver != 0 || VehicleOfRider(*s, static_cast<int>(rider)) != 0) return 0;
+    v->wantDriver = static_cast<int>(rider);
+    v->wantLeave = false;
+    return 1;
+}
+
+int LeaveApi(void* ctx, uint64_t entity) {
+    Vehicle* v = VehicleOf(ctx, entity);
+    if (!v || (v->driver == 0 && v->wantDriver == 0)) return 0;
+    v->wantDriver = 0;  // (乗る前なら、やめる)
+    v->wantLeave = v->driver != 0;
+    return 1;
+}
+
+uint64_t RidingInApi(void* ctx, uint64_t rider) {
+    game_production::Scene* s = static_cast<ScriptWorld*>(ctx)->scene;
+    if (!s || !IdOk(rider)) return 0;
+    return static_cast<uint64_t>(VehicleOfRider(*s, static_cast<int>(rider)));
+}
+
+uint64_t NearestFreeApi(void* ctx, float x, float y, float z, float reach) {
+    game_production::Scene* s = static_cast<ScriptWorld*>(ctx)->scene;
+    if (!s || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(reach) || reach <= 0) return 0;
+    return static_cast<uint64_t>(NearestFreeVehicle(*s, {x, y, z}, reach));
+}
+
+constexpr RmVehicleApi kTable{&SetInputApi, &SetGearApi, &StateApi, &SetFlightApi, &BoardApi, &LeaveApi, &RidingInApi, &NearestFreeApi};
 
 }  // namespace
 

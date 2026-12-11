@@ -42,6 +42,7 @@
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles/runtime/Register.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
+#include "rm_engine/vehicles_x_audio/runtime/EngineSound.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -425,6 +426,7 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_x_3d::Spin>());
             types.push_back(&reflect::TypeOf<game_ui_x_3d::UiWorld>());
             types.push_back(&reflect::TypeOf<vehicles::Vehicle>());
+            types.push_back(&reflect::TypeOf<vehicles_x_audio::EngineSound>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
             scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。

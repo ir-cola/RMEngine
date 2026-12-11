@@ -21,6 +21,7 @@ namespace rm::vehicles {
 RM_SCRIPT(Label="乗り物の操作")
 struct VehicleDrive {
     RM_PROPERTY(Edit, Label="入力で動かす", Tooltip="オフ: 入力を読まない (アクセルを離してブレーキ)") bool enabled = true;
+    RM_PROPERTY(Edit, Label="乗っている時だけ", Tooltip="オン: 誰かが乗っている間だけ入力で動かす (乗り降り)。オフ: いつも") bool onlyWithDriver = false;
     RM_PROPERTY(Edit, Label="ハンドルを切る速さ (秒)", Tooltip="真ん中からいっぱいまで切るのにかかる時間 (キーでもなめらかに)。0: すぐ", Min=0, Max=5)
     float steerTime = 0.25f;
     RM_PROPERTY(Edit, Label="アクセルのアクション", Tooltip="ゲームの設定の「入力」のアクションの名前。+ で前・- でバック") std::string accelAction = "MoveY";
@@ -44,6 +45,7 @@ struct VehicleDrive {
     void BeginPlay(rm::Entity self);
     void Tick(rm::Entity self, float dt);
     void Fly(rm::Entity self, float dt);
+    bool Driving(rm::Entity self) const;
 };
 
 }  // namespace rm::vehicles
