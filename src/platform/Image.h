@@ -56,4 +56,11 @@ IWICImagingFactory* ThreadImagingFactory();
 // PremultipliedBgra の画像の Direct2D ビットマップ (作れないときは null)。
 Microsoft::WRL::ComPtr<ID2D1Bitmap> BitmapFromImage(ID2D1DeviceContext* dc, const Image& image);
 
+// Direct2D のエフェクト (色を掛けるなど) に入れたビットマップは、自分の DPI ではなく、描く先 (コンテキスト) の
+// DPI で読まれる。ビットマップの DIP の長さにこれを掛けると、エフェクトの出力 (DrawImage の座標) での長さになる
+// (同じ DPI なら 1)。掛けないと、画面の拡大率が 100% でない PC で、色を掛けた絵だけが小さく左上に寄った
+// (2026-12-11: 押したボタンの「乗ったときの画像」)。
+float EffectInputScale(float bitmapDpi, float contextDpi);
+float EffectInputScale(ID2D1DeviceContext* dc, ID2D1Bitmap* bitmap);
+
 }  // namespace rm::platform

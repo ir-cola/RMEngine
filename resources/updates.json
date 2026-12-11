@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.143",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "ゲーム UI と 2D: 色を掛けた絵 (押したボタンの「乗ったときの画像」・色を付けたスプライト) が、画面の拡大率が 100% でない PC で小さく左上に寄っていたのを直しました",
+          "en": "Game UI and 2D: tinted images (a pressed button's hover image, tinted sprites) no longer shrink toward the top-left on displays scaled above 100%"
+        }
+      ]
+    },
+    {
       "version": "0.0.142",
       "date": "2026-12-11",
       "items": [

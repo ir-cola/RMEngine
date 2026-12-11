@@ -1,5 +1,7 @@
 #include "rm_engine/space2d/runtime/Renderer2D.h"
 
+#include "platform/Image.h"
+
 #include <algorithm>
 
 namespace rm::space2d {
@@ -165,8 +167,12 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
         tint_->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, m);
         Microsoft::WRL::ComPtr<ID2D1Image> out;
         tint_->GetOutput(&out);
+        // エフェクトの出力は描く先の DPI で数える: source をそれに直し、その分を縮めて同じ大きさに描く
+        const float k = platform::EffectInputScale(dc, s.image);
+        const D2D1_RECT_F part{source.left * k, source.top * k, source.right * k, source.bottom * k};
+        dc->SetTransform(D2D1::Matrix3x2F::Scale(1 / k, 1 / k) * ToD2D(placed) * old);
         const D2D1_POINT_2F at{0, 0};  // 部分の左上が (0, 0) に来る
-        dc->DrawImage(out.Get(), &at, &source, mode);
+        dc->DrawImage(out.Get(), &at, &part, mode);
         tint_->SetInput(0, nullptr);
     }
     dc->SetTransform(old);

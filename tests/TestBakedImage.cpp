@@ -5,7 +5,9 @@
 #include "Test.h"
 
 #include "core/asset/BakedImage.h"
+#include "platform/Image.h"
 
+#include <cmath>
 #include <cstring>
 
 using namespace rm;
@@ -51,4 +53,14 @@ RM_TEST(BakedImage_NotBakedAndBroken) {
     newer += head + "pic";
     const auto read = ReadBakedImage(newer, &err);
     CHECK(read && read->info.width == 5 && read->info.height == 6 && read->info.sharp && read->picture == "pic");
+}
+
+// 色を掛けた絵 (押したボタンなど) はエフェクトを通る。エフェクトは絵を描く先の DPI で読むので、その分を直す。
+// 拡大率 150% (144 DPI) の画面で 96 DPI の絵: 出力では 2/3 の長さ。それで割れば元の大きさで描ける。
+RM_TEST(Image_Tinted_EffectScaleUndoesTheScreenDpi) {
+    CHECK(std::abs(rm::platform::EffectInputScale(96.f, 144.f) - 2.f / 3.f) < 1e-6f);
+    CHECK(std::abs(rm::platform::EffectInputScale(96.f, 120.f) - 0.8f) < 1e-6f);
+    CHECK(rm::platform::EffectInputScale(96.f, 96.f) == 1.f);
+    CHECK(rm::platform::EffectInputScale(0.f, 144.f) == 1.f);  // (分からないときはそのまま)
+    CHECK(rm::platform::EffectInputScale(nullptr, nullptr) == 1.f);
 }

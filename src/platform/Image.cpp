@@ -239,4 +239,14 @@ ComPtr<ID2D1Bitmap> BitmapFromImage(ID2D1DeviceContext* dc, const Image& image) 
     return bmp;
 }
 
+float EffectInputScale(float bitmapDpi, float contextDpi) { return bitmapDpi > 0 && contextDpi > 0 ? bitmapDpi / contextDpi : 1.f; }
+
+float EffectInputScale(ID2D1DeviceContext* dc, ID2D1Bitmap* bitmap) {
+    if (!dc || !bitmap) return 1.f;
+    float bx = 96.f, by = 96.f, cx = 96.f, cy = 96.f;
+    bitmap->GetDpi(&bx, &by);
+    dc->GetDpi(&cx, &cy);
+    return EffectInputScale(bx, cx);
+}
+
 }  // namespace rm::platform

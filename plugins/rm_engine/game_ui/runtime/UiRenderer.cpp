@@ -211,11 +211,13 @@ void UiRenderer::DrawPiece(ID2D1Bitmap* bitmap, const D2D1_RECT_F& src, const Ui
         tint->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, m);
         Microsoft::WRL::ComPtr<ID2D1Image> out;
         tint->GetOutput(&out);
-        // (0, 0) に描いた部分を dst に拡大縮小したもの。
-        const Affine place = full * Translate({dst.x, dst.y}) * Scaling(dst.w / sw, dst.h / sh);
+        // (0, 0) に描いた部分を dst に拡大縮小したもの。エフェクトの出力は描く先の DPI で数えるので、src をそれに直す。
+        const float f = platform::EffectInputScale(dc_, bitmap);
+        const D2D1_RECT_F part{src.left * f, src.top * f, src.right * f, src.bottom * f};
+        const Affine place = full * Translate({dst.x, dst.y}) * Scaling(dst.w / (sw * f), dst.h / (sh * f));
         dc_->SetTransform(ToD2D(place) * old);
         const D2D1_POINT_2F at{0, 0};
-        dc_->DrawImage(out.Get(), &at, &src, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        dc_->DrawImage(out.Get(), &at, &part, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         if (!fresh_) tint->SetInput(0, nullptr);
     }
     dc_->SetTransform(old);
