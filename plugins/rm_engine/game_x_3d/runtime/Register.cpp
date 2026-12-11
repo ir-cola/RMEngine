@@ -92,7 +92,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // ... と空 (rm::Sky: 天気と風。すぐに、またはなめらかに変える)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptSky3DPart());
     // エンティティの位置 (3D のゲームの音は、そこから聞こえる: PlayServices.h)。
-    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D};
+    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D};  // (と、ゴーストの位置)
     registry.Contribute(game_production::kPlacePoint, kPlace);
     static const game_production::PreloadFilesInfo kPreload{&PreloadFiles};
     registry.Contribute(game_production::kPreloadFilesPoint, kPreload);

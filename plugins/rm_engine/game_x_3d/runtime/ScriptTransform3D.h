@@ -15,6 +15,9 @@ void KeepWorld3D(game_production::Scene& scene, int entity, int newParent);
 // エンティティのワールドでの位置 (親の Transform も含める) と、見る向き (-Z、カメラと同じ):
 // 3D の空間のゲーム制作の PlaceInfo (3D のゲームの音は、そこから聞こえる)。
 bool Pose3D(const game_production::Scene& scene, int entity, game_production::Pose& out);
+// ゴースト (game_production の Ghost.h): 世界での位置・回転・大きさを読む / その値に置く (PlaceInfo)。
+bool GhostRead3D(const game_production::Scene& scene, int entity, game_production::GhostPose& out);
+bool GhostWrite3D(game_production::Scene& scene, int entity, const game_production::GhostPose& pose);
 // エンティティのワールド行列: 一番上から `entity` まで (self = false: その親まで) の Transform を掛けたもの
 // (Transform の無いものは飛ばす。1 つも無ければ単位行列)。描くときと同じ (骨に付ける が使う)。
 space3d::Mat4 WorldMatrixOf(const game_production::Scene& scene, int entity, bool self = true);

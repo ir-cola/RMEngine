@@ -107,6 +107,7 @@ public:
             }
             exe.resize(std::min<size_t>(n, exe.size()));
             world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
+            world_.random.Seed(NewRandomSeed());  // (rm::Random: ゲームごとに違う並び)
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
@@ -164,6 +165,7 @@ public:
         runner_.SetSystems(RegisteredSystems(host_.Registry()));
         runner_.SetRegistry(&host_.Registry());
         runner_.SetGlobals(&world_.globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
+        runner_.SetSaveFolder(&world_.saveFolder);  // (ゴーストのファイル)
         // システムは、書き出しが入れたままの形で .rmpak からアセットを読む (メッシュコライダー: ベイクしたモデル)。
         runner_.SetAssets({[this](const AssetRef& ref) -> std::optional<std::string> {
                                const auto it = assets_.find(ref.guid);

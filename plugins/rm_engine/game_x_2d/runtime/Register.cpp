@@ -47,7 +47,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // ... とデバッグ描画 (rm::Debug: Play 中にエディターが出す線。ゲームでは何もしない)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptDebug2DPart());
     // エンティティの場所 (2D のゲームの音はそこから聞こえる: PlayServices.h)。
-    static const game_production::PlaceInfo kPlace{"2d", &Pose2D, &KeepWorld2D};
+    static const game_production::PlaceInfo kPlace{"2d", &Pose2D, &KeepWorld2D, &GhostRead2D, &GhostWrite2D};  // (と、ゴーストの位置)
     registry.Contribute(game_production::kPlacePoint, kPlace);
 }
 

@@ -34,6 +34,7 @@
 //   rm::DeltaTime / Time / TimeScale / SetTimeScale / UnscaledDeltaTime / FrameCount
 //   rm::Task + rm::StartCoroutine (co_await rm::WaitSeconds ...)、rm::After / rm::Every (タイマー)
 //   rm::Events::Send / SendTo / SendDown、rm::Game (シーン、Quit)、Global:: (グローバル変数)、rm::Save
+//   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)
 //   RMMath.h (ここに含まれる): Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 //
 //   // Assets/Scripts/Mover.cpp
@@ -128,6 +129,7 @@ struct Color {
 
 }  // namespace rm
 
+#define RM_RANDOM_FROM_ENGINE 1  // (rm::Random の流れはエンジンのもの: 下の Random::detail::EngineNext)
 #include "RMMath.h"  // Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 
 namespace rm {
@@ -349,6 +351,26 @@ template <class T>
 const T* Part(const char* name, uint32_t version) {
     return static_cast<const T*>(Api()->part(Api()->ctx, name, version));
 }
+
+// rm::Random (RMMath.h) の流れ: エンジンが 1 本持つ (種は Play の始めにエンジンが決め、リプレイが記録する)。
+namespace Random::detail {
+inline const RmRandomApi* EngineTable() {
+    const RmApi* a = Api();
+    return a ? static_cast<const RmRandomApi*>(a->part(a->ctx, RM_PART_RANDOM, RM_PART_RANDOM_VERSION)) : nullptr;
+}
+inline bool EngineNext(uint64_t& out) {
+    const RmRandomApi* t = EngineTable();
+    if (!t) return false;
+    out = t->next(Api()->ctx);
+    return true;
+}
+inline bool EngineSeed(uint64_t seed) {
+    const RmRandomApi* t = EngineTable();
+    if (!t) return false;
+    t->seed(Api()->ctx, seed);
+    return true;
+}
+}  // namespace Random::detail
 
 // 入力。アクション名で読む: ゲーム設定の 入力 にアクション ("MoveX"、"Jump" ...) と、それぞれを
 // 動かすもの (キー、マウスのボタン、ゲームパッド) が並ぶ。だからスクリプトを変えなくてもパッドが
@@ -1315,6 +1337,76 @@ inline bool WriteWorld(int slot = 0) { return WriteWorld(detail::Slot(slot).c_st
 inline bool ReadWorld(int slot = 0) { return ReadWorld(detail::Slot(slot).c_str()); }
 inline bool HasWorld(int slot = 0) { return HasWorld(detail::Slot(slot).c_str()); }
 }  // namespace Save
+
+// --- リプレイ (エディターの「ゲーム > 記録して Play」「リプレイを再生…」) ----------------------------------------
+// 記録した入力で同じ動きをもう一度動かしている間は IsReplaying が true (セーブを書かない、「REPLAY」と出す …)。
+// 書き出したゲームでは、どれもいつも false。同じ動きにするため、乱数は rm::Random を使い、時間は rm::DeltaTime /
+// rm::Time を使う (本当の時計・ほかの乱数・PC ごとに違うファイルを使うと、再生がずれる: コンソールに出る)。
+namespace Replay {
+namespace detail {
+inline int State() {
+    const RmReplayApi* t = Part<RmReplayApi>(RM_PART_REPLAY, RM_PART_REPLAY_VERSION);
+    return t ? t->state(Api()->ctx) : 0;
+}
+}  // namespace detail
+inline bool IsRecording() { return detail::State() == 1; }
+inline bool IsReplaying() { return detail::State() == 2; }
+}  // namespace Replay
+
+// --- ゴースト (タイムアタックの前の走り) -------------------------------------------------------------------------------
+// 物の世界での位置・回転・大きさを 1 秒に 30 回記録し、別の物をその道で動かす (間はなめらかにつなぐ)。名前は英字・数字・
+// _・- だけ (セーブと同じフォルダの ghost_<名前>.json)。部品「ゴースト」(記録する / 再生する) を付けるだけでも動く。
+//   void Runner::BeginPlay(rm::Entity self) { rm::Ghost::Record(self); }
+//   void Runner::OnTriggerEnter(rm::Entity self, rm::Entity goal) {       // ゴール
+//       if (rm::Time() < best) rm::Ghost::Save(self, "best");             // 速かったら残す
+//   }
+//   void GhostCar::BeginPlay(rm::Entity self) { rm::Ghost::Play(self, "best"); }   // 半透明の車に付ける
+// false: できなかった (名前が使えない・記録が無い …。理由はコンソールに)。
+namespace Ghost {
+namespace detail {
+inline const RmGhostApi* Table() { return Part<RmGhostApi>(RM_PART_GHOST, RM_PART_GHOST_VERSION); }
+}  // namespace detail
+// `e` の記録を最初から始める (前の記録は捨てる)。
+inline bool Record(Entity e) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->record(Api()->ctx, e.id) != 0;
+}
+// `e` の今までの記録を `name` に書く (記録は続く)。
+inline bool Save(Entity e, const std::string& name) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->save(Api()->ctx, e.id, name.c_str()) != 0;
+}
+// `name` の記録で `e` を最初から動かす (終わったら最後の所で止まる)。
+inline bool Play(Entity e, const std::string& name) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->play(Api()->ctx, e.id, name.c_str()) != 0;
+}
+// `e` の記録と再生をやめる。
+inline void Stop(Entity e) {
+    if (const RmGhostApi* t = detail::Table()) t->stop(Api()->ctx, e.id);
+}
+inline bool IsPlaying(Entity e) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->playing(Api()->ctx, e.id) != 0;
+}
+inline bool IsRecording(Entity e) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->recording(Api()->ctx, e.id) != 0;
+}
+inline bool Exists(const std::string& name) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->exists(Api()->ctx, name.c_str()) != 0;
+}
+inline bool Delete(const std::string& name) {
+    const RmGhostApi* t = detail::Table();
+    return t && t->remove(Api()->ctx, name.c_str()) != 0;
+}
+// 記録の長さ (秒)。無い: 0。
+inline float Length(const std::string& name) {
+    const RmGhostApi* t = detail::Table();
+    return t ? t->length(Api()->ctx, name.c_str()) : 0.0f;
+}
+}  // namespace Ghost
 
 namespace detail {
 // rmgen の検査用: 集成体のメンバーの数。

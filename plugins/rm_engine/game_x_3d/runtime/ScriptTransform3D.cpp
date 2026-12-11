@@ -179,6 +179,27 @@ const game_production::ScriptApiPart& ScriptTransform3DPart2() {
 
 space3d::Mat4 WorldMatrixOf(const game_production::Scene& scene, int entity, bool self) { return ChainMatrix(scene, entity, self); }
 
+bool GhostRead3D(const game_production::Scene& scene, int entity, game_production::GhostPose& out) {
+    const space3d::Transform* t = TransformIn(scene, entity);
+    if (!t) return false;
+    const space3d::WorldPlacement w = space3d::Decompose(ChainMatrix(scene, entity, true), t->rotation);
+    out = {w.position, w.rotation, w.scale};
+    return true;
+}
+
+bool GhostWrite3D(game_production::Scene& scene, int entity, const game_production::GhostPose& pose) {
+    game_production::SceneEntity* e = scene.Find(entity);
+    game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<space3d::Transform>().name) : nullptr;
+    if (!c || !c->Known()) return false;
+    auto& t = *static_cast<space3d::Transform*>(c->value.Get());
+    space3d::WorldPlacement want;
+    want.position = pose.position;
+    want.rotation = pose.rotation;
+    want.scale = pose.scale;
+    t = space3d::FromWorld(t, ChainMatrix(scene, entity, false), want);
+    return true;
+}
+
 bool Pose3D(const game_production::Scene& scene, int entity, game_production::Pose& out) {
     if (!TransformIn(scene, entity)) return false;
     // 一番上の親から下へ、Transform を並べる (持たない親は飛ばす)。

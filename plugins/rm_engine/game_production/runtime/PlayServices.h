@@ -179,6 +179,15 @@ struct Pose {
     Vec3 up{0, 1, 0};
 };
 
+// ゴースト (Ghost.h) が記録する形: 世界での位置・回転 (度。その空間の Transform と同じ向き)・大きさ。2D は z = 0、
+// 回転は z (反時計回り)、大きさの z = 1。
+struct GhostPose {
+    Vec3 position{0, 0, 0};
+    Vec3 rotation{0, 0, 0};
+    Vec3 scale{1, 1, 1};
+    bool operator==(const GhostPose&) const = default;
+};
+
 // RuntimeRegistry の点: 項目は PlaceInfo (static)。
 inline constexpr char kPlacePoint[] = "rm_engine.game_production.place";
 struct PlaceInfo {
@@ -188,9 +197,16 @@ struct PlaceInfo {
     // `entity` を `newParent` の下 (0: 一番上) に入れる直前: この空間の Transform を変えて、世界での
     // 位置を保つ (Entity::SetParent(p, keepWorld))。null: 保つものは無い。
     void (*keepWorld)(Scene& scene, int entity, int newParent) = nullptr;
+    // ゴースト: 世界での位置・回転・大きさを読む / その値になるよう Transform を変える (親の下でも)。この空間の
+    // Transform が無いときは false。null: ゴーストは使えない。
+    bool (*ghostRead)(const Scene& scene, int entity, GhostPose& out) = nullptr;
+    bool (*ghostWrite)(Scene& scene, int entity, const GhostPose& pose) = nullptr;
 };
 
 // `entity` の居場所を知っている最初の空間。どれも知らないときは false (そんなエンティティが無い、Transform が無い)。
 bool EntityPose(const RuntimeRegistry& registry, const Scene& scene, int entity, Pose& out);
+// ゴーストの形を読む / 書く (その物の空間の PlaceInfo で)。どれもできないときは false。
+bool ReadGhostPose(const RuntimeRegistry& registry, const Scene& scene, int entity, GhostPose& out);
+bool WriteGhostPose(const RuntimeRegistry& registry, Scene& scene, int entity, const GhostPose& pose);
 
 }  // namespace rm::game_production
