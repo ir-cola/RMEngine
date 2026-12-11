@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "vehicle_3d",
+  "path": [
+    "game",
+    "3d",
+    "vehicles"
+  ],
+  "name": "乗り物の見本 (3D)",
+  "description": "部品「乗り物」(車) と「乗り物の操作」の見本。W/S でアクセルとバック、A/D でハンドル、Space でハンドブレーキ。坂と台・倒せる箱があります。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 40,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "vehicles"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58"
+            ],
+            "open": "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58"
+          }
+        }
+      }
+    ]
+  }
+}

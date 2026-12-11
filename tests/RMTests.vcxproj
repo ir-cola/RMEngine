@@ -134,6 +134,7 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestVehicles.cpp" />
     <ClCompile Include="TestPath.cpp" />
     <ClCompile Include="TestPathCarry.cpp" />
     <ClCompile Include="TestPathBranch.cpp" />
@@ -582,6 +583,12 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\path_x_navigation\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)path_x_navigation\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)vehicles\</ObjectFileName>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

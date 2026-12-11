@@ -1,0 +1,36 @@
+/* RM Engine - スクリプトの API の乗り物の部分 (プラグイン 乗り物 が提供する)。RmAbi.h と同じ素の C。
+ * スクリプトは RMVehicle.h を include する。これは直接 include しない。この部分は自分のバージョンを持つ:
+ * 変えたらそのバージョンを上げる (RM_ABI_VERSION は変えない)。 */
+#pragma once
+
+#include <stdint.h>
+
+#define RM_PART_VEHICLE "rm_engine.vehicles.vehicle"
+#define RM_PART_VEHICLE_VERSION 1u
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* 乗り物の今の様子 (直近の物理の刻みの後)。 */
+typedef struct RmVehicleState {
+    float speed;        /* 前向きの速さ (m/s。バックは -) */
+    float rpm;          /* エンジンの回転数 */
+    int32_t gear;       /* 今のギア (1..: 前・-1: バック・0: ニュートラル) */
+    int32_t wheelsOnGround; /* 地面に着いているタイヤの数 */
+    int32_t running;    /* 1: 物理の中で動いている (剛体・コライダー・タイヤがそろった) */
+} RmVehicleState;
+
+/* 部品「乗り物」の無い物には、どれも 0 を返す (out は 0)。 */
+typedef struct RmVehicleApi {
+    /* 運転: forward -1..1 (アクセル + / バック -)、right -1..1 (ハンドル。+ が右)、brake 0..1、handBrake 0..1。
+       変えるまで続く (毎フレーム入れ直してよい)。 */
+    int (*setInput)(void* ctx, uint64_t entity, float forward, float right, float brake, float handBrake);
+    /* ギアが「手で替える」のとき入れるギア (1..: 前・-1: バック・0: ニュートラル)。 */
+    int (*setGear)(void* ctx, uint64_t entity, int32_t gear);
+    int (*state)(void* ctx, uint64_t entity, RmVehicleState* out);
+} RmVehicleApi;
+
+#ifdef __cplusplus
+}
+#endif

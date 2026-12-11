@@ -1,0 +1,58 @@
+// RMVehicle.h - スクリプト用の乗り物 (プラグイン 乗り物 が提供する。中身は Jolt Physics の VehicleConstraint)。
+//
+// 剛体 (動く) とコライダーの付いた物に、部品「乗り物」を付ける (タイヤの位置・エンジン・ギア・サスペンション)。
+// 動かすのはテンプレートのスクリプト「乗り物の操作」(アクションで) か、自分のスクリプトから:
+//
+//   #include "RMVehicle.h"
+//   rm::Vehicle::SetInput(car, accel, steer);            // アクセル (-1..1。- でバック)・ハンドル (-1..1。+ が右)
+//   rm::Vehicle::SetInput(car, 0, 0, 1.0f);              // ブレーキ (0..1)
+//   rm::Vehicle::SetInput(car, 0, 0, 0, 1.0f);           // ハンドブレーキ (0..1。「ハンドブレーキが効く」タイヤ)
+//   rm::Vehicle::SetGear(car, 2);                        // ギアが「手で替える」のとき (1..: 前・-1: バック・0: ニュートラル)
+//   rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s)・s.rpm・s.gear・s.wheelsOnGround・s.running
+//
+// - 入力は変えるまで続く (毎フレーム入れ直してよい)。走っている向きと逆にアクセルを押すと、止まるまではブレーキになる
+// - 様子は直近の物理の刻みの後の値
+// プラグイン 乗り物 がない (または部品「乗り物」の無い物) と何も起きず、false / 0 を返す。
+#pragma once
+
+#include "RM.h"
+#include "RMVehicleAbi.h"
+
+namespace rm {
+namespace Vehicle {
+
+namespace detail {
+inline const RmVehicleApi* Get() { return Part<RmVehicleApi>(RM_PART_VEHICLE, RM_PART_VEHICLE_VERSION); }
+}  // namespace detail
+
+struct State {
+    float speed = 0;         // 前向きの速さ (m/s。バックは -)
+    float rpm = 0;           // エンジンの回転数
+    int gear = 0;            // 1..: 前・-1: バック・0: ニュートラル
+    int wheelsOnGround = 0;  // 地面に着いているタイヤ
+    bool running = false;    // 物理の中で動いている
+};
+
+inline bool SetInput(Entity vehicle, float forward, float right, float brake = 0, float handBrake = 0) {
+    const RmVehicleApi* t = detail::Get();
+    return t && t->setInput(Api()->ctx, vehicle.id, forward, right, brake, handBrake) != 0;
+}
+inline bool SetGear(Entity vehicle, int gear) {
+    const RmVehicleApi* t = detail::Get();
+    return t && t->setGear(Api()->ctx, vehicle.id, gear) != 0;
+}
+inline State GetState(Entity vehicle) {
+    State s;
+    const RmVehicleApi* t = detail::Get();
+    RmVehicleState raw{};
+    if (!t || t->state(Api()->ctx, vehicle.id, &raw) == 0) return s;
+    s.speed = raw.speed;
+    s.rpm = raw.rpm;
+    s.gear = raw.gear;
+    s.wheelsOnGround = raw.wheelsOnGround;
+    s.running = raw.running != 0;
+    return s;
+}
+
+}  // namespace Vehicle
+}  // namespace rm

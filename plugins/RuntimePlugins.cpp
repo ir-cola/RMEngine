@@ -86,6 +86,8 @@
 #include "rm_engine/navigation_x_physics/runtime/Register.h"
 #include "rm_engine/navigation_x_animation/runtime/Id.h"
 #include "rm_engine/navigation_x_animation/runtime/Register.h"
+#include "rm_engine/vehicles/runtime/Id.h"
+#include "rm_engine/vehicles/runtime/Register.h"
 
 namespace rm {
 
@@ -131,6 +133,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
         {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
         {path_x_navigation::kPluginId, &path_x_navigation::RegisterRuntime},
+        {vehicles::kPluginId, &vehicles::RegisterRuntime},
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

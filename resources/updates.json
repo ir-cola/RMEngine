@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.143",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: 新しいプラグイン「乗り物」で車を走らせられるようにしました。部品「乗り物」(タイヤの位置と大きさ・サスペンション・エンジン・ギア・ブレーキ) とテンプレートのスクリプト「乗り物の操作」(W/S・A/D・Space) を付けるだけで、物理の上を走ります。見本「乗り物の見本 (3D)」と、スクリプトの rm::Vehicle もあります",
+          "en": "Vehicles: the new Vehicles plugin drives cars. Add the Vehicle component (wheel positions and sizes, suspension, engine, gears, brakes) and the Vehicle Drive template script (W/S, A/D, Space), and the car runs on the physics. There is a Vehicle sample (3D) template and rm::Vehicle for scripts"
+        }
+      ]
+    },
+    {
       "version": "0.0.142",
       "date": "2026-12-11",
       "items": [

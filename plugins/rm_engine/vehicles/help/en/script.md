@@ -1,0 +1,18 @@
+# From scripts (rm::Vehicle)
+
+Available with `#include "RMVehicle.h"`.
+
+```cpp
+#include "RMVehicle.h"
+
+rm::Vehicle::SetInput(car, accel, steer);            // throttle (-1..1, - reverses), steering (-1..1, + is right)
+rm::Vehicle::SetInput(car, 0, 0, 1.0f);              // brake (0..1)
+rm::Vehicle::SetInput(car, 0, 0, 0, 1.0f);           // hand brake (0..1)
+rm::Vehicle::SetGear(car, 2);                        // with manual gears (1..: forward, -1: reverse, 0: neutral)
+rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s), s.rpm, s.gear, s.wheelsOnGround, s.running
+```
+
+- Input stays until you change it (setting it every frame is fine)
+- The state is the value after the latest physics step
+- On things without a "Vehicle" component, or without the Vehicles plugin, nothing happens and false / 0 is returned
+- If the same thing also has "Vehicle Drive", it sets the input every frame too. When you drive from your own script, turn off "Move by input" on "Vehicle Drive"

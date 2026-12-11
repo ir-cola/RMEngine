@@ -184,6 +184,8 @@ public:
     struct Impl;
 
 private:
+    friend struct JoltAccess;  // ほかのプラグインが Jolt を直に使う所 (JoltAccess.h: 乗り物)
+
     std::unique_ptr<Impl> impl_;
 };
 

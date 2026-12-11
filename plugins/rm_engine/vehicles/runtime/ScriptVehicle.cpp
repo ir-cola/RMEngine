@@ -1,0 +1,71 @@
+// スクリプトの API の乗り物の部分 (sdk/RMVehicle.h / RMVehicleAbi.h)。RmApi::ctx はゲーム制作の ScriptWorld。
+
+#include "rm_engine/vehicles/runtime/ScriptVehicle.h"
+
+#include "rm_engine/vehicles/runtime/Vehicle.h"
+#include "rm_engine/vehicles/runtime/sdk/RMVehicleAbi.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace rm::vehicles {
+
+namespace {
+
+using game_production::ScriptWorld;
+
+bool IdOk(uint64_t id) { return id != 0 && id <= static_cast<uint64_t>(std::numeric_limits<int>::max()); }
+
+// その物の部品「乗り物」(1 つ目)。無い: null。
+Vehicle* VehicleOf(void* ctx, uint64_t entity) {
+    game_production::Scene* s = static_cast<ScriptWorld*>(ctx)->scene;
+    if (!s || !IdOk(entity)) return nullptr;
+    game_production::SceneEntity* e = s->Find(static_cast<int>(entity));
+    game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<Vehicle>().name) : nullptr;
+    return c && c->Known() ? static_cast<Vehicle*>(c->value.Get()) : nullptr;
+}
+
+float Clean(float v, float lo, float hi) { return std::isfinite(v) ? std::clamp(v, lo, hi) : 0.0f; }
+
+int SetInputApi(void* ctx, uint64_t entity, float forward, float right, float brake, float handBrake) {
+    Vehicle* v = VehicleOf(ctx, entity);
+    if (!v) return 0;
+    v->forward = Clean(forward, -1, 1);
+    v->right = Clean(right, -1, 1);
+    v->brake = Clean(brake, 0, 1);
+    v->handBrake = Clean(handBrake, 0, 1);
+    return 1;
+}
+
+int SetGearApi(void* ctx, uint64_t entity, int32_t gear) {
+    Vehicle* v = VehicleOf(ctx, entity);
+    if (!v) return 0;
+    v->wantGear = std::max(gear, -1);
+    return 1;
+}
+
+int StateApi(void* ctx, uint64_t entity, RmVehicleState* out) {
+    const Vehicle* v = VehicleOf(ctx, entity);
+    if (out) *out = {};
+    if (!v) return 0;
+    if (out) {
+        out->speed = v->speed;
+        out->rpm = v->rpm;
+        out->gear = v->gear;
+        out->wheelsOnGround = v->wheelsOnGround;
+        out->running = v->running ? 1 : 0;
+    }
+    return 1;
+}
+
+constexpr RmVehicleApi kTable{&SetInputApi, &SetGearApi, &StateApi};
+
+}  // namespace
+
+const game_production::ScriptApiPart& ScriptVehiclePart() {
+    static const game_production::ScriptApiPart part{RM_PART_VEHICLE, RM_PART_VEHICLE_VERSION, &kTable};
+    return part;
+}
+
+}  // namespace rm::vehicles

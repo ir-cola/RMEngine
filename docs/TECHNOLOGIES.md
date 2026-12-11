@@ -2083,10 +2083,22 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **Tab で補う**: 名前と別名のうち前が合う物。1 つなら全部、いくつもあれば共通の所まで (UTF-8 の途中では切らない: 続きのバイトは 10xxxxxx)
 - **どこ** — `plugins/rm_engine/debug_console/runtime/Console.*`・`Commands.*`・`ConsoleService.*`・`ScriptConsole.*`・`sdk/RMConsole.h`、ゲーム制作の口 `Scripts.h` (`keyboardTaken`・`hostLines`・`WatchScriptEnd`)・`ScriptGuard.cpp` (`CallScriptCommand`)・`DebugDraw.h` (`PlayLinesInfo`)・`GameExport.h` (`ExportInclude`)
 
+### 乗り物: Jolt の VehicleConstraint・タイヤの光線 (円柱) の当たり・デフとアンチロールバー・重心だけをずらす形 (2026-12-11。版 0.0.143。docs/NEXT_DESIGN.md 13-6)
+
+- **VehicleConstraint**: Jolt の車は「1 つの剛体 + 拘束」。車体は 1 つの剛体のままで、タイヤは剛体にしない。物理の刻みのたびに、タイヤごとに地面までの当たりを調べ (下の「当たりの調べ方」)、サスペンションをばね (周波数と減衰) として押し、タイヤが地面を蹴る力 (前後) と横に滑らない力を、接地点で車体に加える。拘束でもあり (`AddConstraint`)、刻みの前に呼ばれる物 (`PhysicsStepListener`。`AddStepListener`) でもあるので、両方に足す
+- **WheeledVehicleController**: エンジン (トルク・回転数の幅)・変速機 (自動 / 手で。ギア比と上げ下げの回転数)・デフ (左右のタイヤに力を分ける。前後の比)・ブレーキとハンドブレーキ。運転の入力は `SetDriverInput(前, 右, ブレーキ, ハンドブレーキ)` の 4 つ。Jolt の「右」は右手系の右なので、左手系の RM では符号を逆にして渡す
+- **タイヤの摩擦の曲線**: 前後の滑り率と横の滑り角に対して、どれだけの力が出るかの折れ線 (`LinearCurve`)。「タイヤのグリップ」は曲線の値に掛ける
+- **当たりの調べ方**: `VehicleCollisionTesterCastCylinder` = タイヤの形の円柱をサスペンションの向きに動かして当てる (細い光線より段差に強い)。当たる層は物理の「動く物」の層
+- **アンチロールバー**: 左右の組のサスペンションの縮みの差に、逆向きの力をかけて傾きを抑える。左右の組は、前後の位置が同じタイヤを x の符号で分けて作る (純粋な計算 `AxlesOf`)
+- **重心だけを下げる**: `OffsetCenterOfMassShape` で元の形を包むと、当たりの形はそのままで重心だけが動く。包み直すと質量が形から計算し直されるので、元の質量に合わせて質量と慣性を掛け直す (`MassProperties::ScaleToMass`)
+- **ほかのプラグインが Jolt を直に使う**: 物理のプラグインは Jolt を隠している (`PhysicsWorld::Impl`)。乗り物のために、物体の ID と PhysicsSystem を渡す小さな入口 (`JoltAccess`。`friend`) を足した。物理が物体を作り直す・消すときに、その物体に付いた乗り物の拘束を先に外す (物理が持ち主: 外れた拘束が消えた物体を指さない)
+- **どこ** — `plugins/rm_engine/vehicles/runtime/VehicleWorld.*` (作る・入力・様子・タイヤの見た目)・`VehicleMath.*` (逆に押すとブレーキ・左右の組)・`Vehicle.h`・`ScriptVehicle.*`・`sdk/RMVehicle.h`、物理の `JoltAccess.h`・`PhysicsWorld.cpp` (`Attach` / `DetachOn`)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-11 | 乗り物 (Jolt の VehicleConstraint と WheeledVehicleController・円柱で調べるタイヤの当たり・デフとアンチロールバー・OffsetCenterOfMassShape で重心だけを下げる・物理の物体に付いた拘束を物理が外す) |
 | 2026-12-10 | 3D の世界に置く UI (Direct2D で D3D のテクスチャに描く・アトラス・ミップの作成・仕上げの後に重ねる・深度を 1 点読み戻す) |
 | 2026-12-10 | 画面分けと映す絵 (Hor+ の画角・すき間の無い枠の丸め・D2D の遅れて描く仕組みと画面ごとの描き手・GPU ごとの番号・Render Texture と TYPELESS / UNORM_SRGB の写し・D2D の別の描き場) |
 | 2026-12-10 | デバッグコンソール (DLL の関数とデータを片付ける関数ごと預かる・持ち主のスクリプトが終わったら消す見張り・どのスレッドからも来るログを溜める・キーボードを横取りして離すまで返さない・"…" の語の分け方・Tab で補う) |

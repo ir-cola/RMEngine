@@ -1,0 +1,33 @@
+#pragma once
+// 乗り物 - 純粋な計算 (Jolt も描画も知らない。tests/TestVehicles.cpp)。
+//
+//   PedalsFor     運転の入力 (前後・ブレーキ) を、走っている向きに合わせる: 前へ走っている時に後ろへ押すとブレーキ
+//   AxlesOf       タイヤを左右の組 (車軸) に分ける: デフ (エンジンの力を左右へ分ける) と横転しにくさ (アンチロールバー)
+
+#include "base/Math.h"
+
+#include <span>
+#include <vector>
+
+namespace rm::vehicles {
+
+struct Pedals {
+    float forward = 0;  // -1..1: エンジンへ (+: 前へ、-: バック)
+    float brake = 0;    // 0..1
+};
+
+// `forward` (-1..1) と `brake` (0..1) の入力を、前向きの速さ `speed` (m/s) に合わせる。`lastForward`: 前に効かせた
+// 前後の入力 (乗り物ごとに持つ。初めは 0)。走っている向きと逆に押したら、ほぼ止まるまではブレーキにする (止まったらバック /
+// 前へ。Jolt の見本と同じ決まり)。
+Pedals PedalsFor(float forward, float brake, float speed, float& lastForward);
+
+// 左右の組 (車軸)。left / right: タイヤの番号 (-1: その側に無い)。左 = 乗り物から見て -X。
+struct Axle {
+    int left = -1;
+    int right = -1;
+};
+// タイヤの位置 (乗り物から見た) を、前後の位置 (Z) が `tolerance` 以内で左右に分かれるもの同士の組にする。組にならない
+// タイヤ (真ん中のタイヤ・バイク) は片側だけの組。前から順 (Z の大きい順)。
+std::vector<Axle> AxlesOf(std::span<const Vec3> positions, float tolerance = 0.1f);
+
+}  // namespace rm::vehicles
