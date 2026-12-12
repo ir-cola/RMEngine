@@ -127,6 +127,8 @@ public:
         started_ = true;
 
         auto last = std::chrono::steady_clock::now();
+        const auto begun = last;
+        double due = 0;  // 次のフレームを始める時刻 (begun からの秒。vsync なしのとき)
         int frames = 0;
         double smokeTime = 0;  // --smoke: 進めたゲームの時間 (秒)
         constexpr double kSmokeSeconds = 0.1;
@@ -158,8 +160,9 @@ public:
             }
             // vsync なし: 1 秒に目標のフレーム数を超えない。
             if (!display_.vsync && display_.targetFps > 0) {
-                const auto next = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / display_.targetFps));
-                WaitUntil(next);
+                using Seconds = std::chrono::duration<double>;
+                due = NextFrameDue(due, Seconds(std::chrono::steady_clock::now() - begun).count(), 1.0 / display_.targetFps);
+                WaitUntil(begun + std::chrono::duration_cast<std::chrono::steady_clock::duration>(Seconds(due)));
             }
             // --smoke: 5 フレーム描き、ゲームの時間も 0.1 秒は進める (速い PC だと 5 フレームが 20 ms ほどで終わり、
             // 物理の固定の刻みが 1 度も来ないことがあった: 2026-11-28 check_export の game_tilemap)。

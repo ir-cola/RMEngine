@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.147",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "ゲーム UI: 大きな文字 (画面の 24 px 以上) が、滑って出る・拡大や縮小する間にかくかくしなくなりました (前は 1 ピクセルずつ飛んでいました)",
+          "en": "Game UI: large text (24 px or more on screen) no longer jitters while it slides in or scales (it used to jump a whole pixel at a time)"
+        },
+        {
+          "ja": "書き出したゲーム: 垂直同期がオフのとき、「目標 FPS」どおりの数で描くようにしました (前は 60 にしても 59 ほどになり、動きがときどき引っかかりました)",
+          "en": "Exported games: with vertical sync off, frames now keep exactly to Target FPS (60 used to come out as about 59, which made motion hitch now and then)"
+        }
+      ]
+    },
+    {
       "version": "0.0.146",
       "date": "2026-12-12",
       "items": [

@@ -271,6 +271,27 @@ void UiRenderer::DrawImage(const UiNode& n, const Affine& full, platform::Gfx& g
     }
 }
 
+namespace {
+
+D2D1_MATRIX_3X2_F Whole(const Affine& full, const D2D1_MATRIX_3X2_F& old) { return ToD2D(full) * old; }
+// そのものの 1 単位がデバイスの何 DIP か (半径用: 回転は数えない)。
+float UnitsToDips(const D2D1_MATRIX_3X2_F& m) { return std::sqrt(std::abs(m._11 * m._22 - m._12 * m._21)); }
+
+}  // namespace
+
+// 文字を輪郭で描く設定 (1 度だけ作る)。作れなければ false: ふつうの描き方のまま。
+bool UiRenderer::OutlineText(platform::Gfx& gfx) {
+    if (!outlineTried_) {
+        outlineTried_ = true;
+        Microsoft::WRL::ComPtr<IDWriteRenderingParams> base;
+        if (gfx.DWrite() && SUCCEEDED(gfx.DWrite()->CreateRenderingParams(&base))) {
+            gfx.DWrite()->CreateCustomRenderingParams(base->GetGamma(), base->GetEnhancedContrast(), 0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE_OUTLINE,
+                                                      &outlineText_);
+        }
+    }
+    return outlineText_ != nullptr;
+}
+
 void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
     const UiText& t = *n.text;
     const std::string& shown = ShownText(t, book_, language_);  // (文字の表のキーがあれば、今の言語の文)
@@ -358,13 +379,23 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
     }
     D2D1_MATRIX_3X2_F old;
     dc_->GetTransform(&old);
-    dc_->SetTransform(ToD2D(full) * old);
+    const D2D1_MATRIX_3X2_F whole = Whole(full, old);
+    dc_->SetTransform(whole);
+    // 大きい文字 (画面の 24 px 以上) はピクセルに揃えない: 揃えると、ゆっくり動く・大きさが変わる文字が 1 px ずつ飛んで
+    // かくかくする (2026-12-12 測った: 1 コマで 1 px)。短い文は輪郭で描く: 大きさごとの字の形の丸め (ヒンティング) も無くなり、
+    // 拡大・縮小もなめらか。縁取りのある文字は何度も重ねて描くので輪郭にしない (重い)。小さい文字は今までどおりくっきり。
+    float dpiX = 96, dpiY = 96;
+    dc_->GetDpi(&dpiX, &dpiY);
+    const bool large = size * UnitsToDips(whole) * dpiY / 96 >= 24;
+    const D2D1_DRAW_TEXT_OPTIONS options = large ? D2D1_DRAW_TEXT_OPTIONS_NO_SNAP : D2D1_DRAW_TEXT_OPTIONS_NONE;
+    const bool outlines = large && t.outline <= 0 && text.size() <= 40 && OutlineText(gfx);
+    if (outlines) dc_->SetTextRenderingParams(outlineText_.Get());
     auto draw = [&](float ox, float oy, Color c) {
         c.a *= n.alpha;  // (入っているものと一緒に薄くする)
         if (c.a <= 0) return;
         // (文字だけずらす: 描く場所だけ - 箱、折り返し、マウスはそのまま)
         const D2D1_POINT_2F at{n.box.x + t.offset.x + ox, n.box.y + t.offset.y + oy};
-        if (ID2D1SolidColorBrush* b = Brush(c)) dc_->DrawTextLayout(at, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        if (ID2D1SolidColorBrush* b = Brush(c)) dc_->DrawTextLayout(at, layout.Get(), b, options);
     };
     // 並べた物は前のフレームから使い回すので、前に付けた部分の色 (と文字送りの透明) がまだ付いている。影と縁取りは自分の色で
     // 描くので、先に外す (2026-12-07: 部分の色が影と縁取りにも付いていた)。
@@ -401,6 +432,7 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
     }
     hide();  // (部分の色より後: 見せない文字は透明のまま)
     draw(0, 0, Rainbowed(t.color, RainbowFor(n, &UiRainbow::text)));
+    if (outlines) dc_->SetTextRenderingParams(nullptr);
     dc_->SetTransform(old);
 }
 
@@ -437,9 +469,6 @@ void UiRenderer::DrawFocus(const UiNode& n, const Affine& full) {
 namespace {
 
 // 描くときの変換 (ノードのもの、次にデバイスコンテキスト自身のもの)。
-D2D1_MATRIX_3X2_F Whole(const Affine& full, const D2D1_MATRIX_3X2_F& old) { return ToD2D(full) * old; }
-// そのものの 1 単位がデバイスの何 DIP か (半径用: 回転は数えない)。
-float UnitsToDips(const D2D1_MATRIX_3X2_F& m) { return std::sqrt(std::abs(m._11 * m._22 - m._12 * m._21)); }
 D2D1_VECTOR_4F Vector(Color c) { return {c.r, c.g, c.b, std::clamp(c.a, 0.f, 1.f)}; }
 
 }  // namespace

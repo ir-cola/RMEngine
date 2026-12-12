@@ -113,6 +113,7 @@ private:
     void DrawBorder(const UiNode& n, const Affine& full, const UiStroke& stroke);
     void DrawBevel(const UiNode& n, const Affine& full, bool inset);
     ID2D1Effect* Effect(Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id);
+    bool OutlineText(platform::Gfx& gfx);
     void DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset);
     void DrawFocus(const UiNode& n, const Affine& full);
     void DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gfx, const AssetReader& asset);
@@ -148,6 +149,8 @@ private:
     };
     std::unordered_map<std::string, Video> videos_;  // エンティティとアセットごと
     std::vector<Microsoft::WRL::ComPtr<IUnknown>> keep_;
+    Microsoft::WRL::ComPtr<IDWriteRenderingParams> outlineText_;  // 文字を輪郭で描く設定 (OutlineText)
+    bool outlineTried_ = false;
     std::unordered_map<std::string, Picture> pictures_;  // アセット ID ごと
     std::unordered_map<std::string, Font> fonts_;        // アセット ID ごと
     std::map<std::tuple<std::wstring, IDWriteFontCollection*, float, bool, bool>, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
