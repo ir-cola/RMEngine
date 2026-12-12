@@ -1476,6 +1476,13 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **混ぜ方** — 形の重みは骨の姿勢と同じ道で混ぜる (混ぜる状態・フェードの止め絵・レイヤー)。足すレイヤーは「初めの重みからの差」、新しく選べる基準「クリップの最初のコマ」ではその差を最初のコマから取る
 - **どこ** — `plugins/rm_engine/space3d/runtime/Morph.*`・`Mesh.cpp` (glTF)・`Fbx.cpp` (`Shapes`)・`MeshBake.*` (`MRPH` / `MANI`)・`Renderer3D.*` (`PrepareMorphs` / `Morphed`)・`RendererShaders.cpp` (`kMorphCsHlsl`)・`animation3d/runtime/Player.*` (`BindMorphs` / `MorphWeights` / `FirstFrame`)・`MorphPreview.*`・`editor/ClipStrip.cpp` (つまみと小さな絵)・`game_x_animation/runtime/AnimatorRun.cpp`・`AnimatorPoser.cpp`、`tests/TestGltfSkin.cpp`・`TestFbxSkin.cpp`・`TestMeshBake.cpp`・`TestAnimation3d.cpp`・`TestGameAnimation.cpp`
 
+### 骨をスクリプトから置く: モデルの空間の姿勢を親から順に入れる (2026-12-12)
+
+- **何か** — クリップ (作った動き) を使わず、スクリプトが計算した場所と向きを骨に直に入れるやり方 (手続きのアニメーション)
+- **どこで使っているか** — `game_x_animation` の `ApplyBoneSets` (`AnimatorRun.cpp`)。スクリプトからは `RMAnim.h` の `SetBone`・`SetBoneRotation`・`ClearBone`
+- **どう動くか** — 骨は「親からの差」で持っているが、スクリプトは「モデルの空間」で言うほうが楽。親の姿勢の逆を掛けて差に直す。骨は親が先に並んでいるので、前から順に 1 回なめれば子もついて来る。順番は クリップ → 置いた骨 → IK → 揺れる骨
+- **なぜそれか** — 乗り物の席や地面に合わせて形が変わる動きは、決まったクリップより計算のほうが合わせやすい。後ろに IK と揺れる骨がかかるので、髪などは何もしなくても揺れる
+
 ### 揺れる骨: Verlet で骨の先を動かす・長さを保つ・球から押し出す・決まった刻み・VRM の揺れの設定 (2026-11-27)
 
 - **何か** — 髪やスカートの骨の先を、ワールドの空間で **Verlet 積分** (速さを持たず「今の位置 − 前の位置」を速さとみなす) で動かす: 次 = 今 + (今 − 前) × (1 − 止める強さ) + アニメーションの向き × 戻る強さ × 刻み + 重力の向き × 重力 × 刻み。そのあと親 (頭) からの長さに戻し、当たりの球の中にあれば外へ押し出す。最後に、親の骨をその向きへ回して姿勢に戻す (IK と同じ「モデルの空間の回転を骨の空間へ」)
@@ -2093,6 +2100,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |
 | 2026-12-10 | 3D の世界に置く UI (Direct2D で D3D のテクスチャに描く・アトラス・ミップの作成・仕上げの後に重ねる・深度を 1 点読み戻す) |
 | 2026-12-10 | 画面分けと映す絵 (Hor+ の画角・すき間の無い枠の丸め・D2D の遅れて描く仕組みと画面ごとの描き手・GPU ごとの番号・Render Texture と TYPELESS / UNORM_SRGB の写し・D2D の別の描き場) |

@@ -220,6 +220,19 @@ uint32_t BlendShapeName(void* ctx, uint64_t id, uint32_t index, char* buf, uint3
 }
 constexpr RmAnimMorphApi kMorph{&SetBlendShapeOf, &BlendShapeOfApi, &BlendShapeCount, &BlendShapeName};
 
+// 骨をスクリプトから置く。
+int SetBoneOf(void* ctx, uint64_t id, const char* bone, const float* position, const float* rotation) {
+    const Found f = AnimatorOf(ctx, id);
+    if (!f.a || !bone || !rotation) return 0;
+    const Vec3 at = Point(position);
+    return SetBone(RunOf(*f.a, f.id), bone, position ? &at : nullptr, {rotation[0], rotation[1], rotation[2], rotation[3]}) ? 1 : 0;
+}
+void ClearBoneOf(void* ctx, uint64_t id, const char* bone) {
+    const Found f = AnimatorOf(ctx, id);
+    if (f.a) ClearBone(RunOf(*f.a, f.id), bone ? bone : "");
+}
+constexpr RmAnimBoneApi kBone{&SetBoneOf, &ClearBoneOf};
+
 constexpr RmAnimApi kTable{&Has,   &Play, &HasClip, &ClipName, &SetPaused, &Paused, &Speed,      &SetSpeed,
                            &Loop,  &SetLoop, &Time, &SetTime,  &ClipDuration, &ClipEnded, &Bone};
 
@@ -242,6 +255,11 @@ const game_production::ScriptApiPart& ScriptAnimatorRootPart() {
 
 const game_production::ScriptApiPart& ScriptAnimatorMorphPart() {
     static const game_production::ScriptApiPart part{RM_PART_ANIM_MORPH, RM_PART_ANIM_MORPH_VERSION, &kMorph};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptAnimatorBonePart() {
+    static const game_production::ScriptApiPart part{RM_PART_ANIM_BONE, RM_PART_ANIM_BONE_VERSION, &kBone};
     return part;
 }
 

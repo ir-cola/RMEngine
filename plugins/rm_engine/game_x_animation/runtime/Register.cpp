@@ -36,6 +36,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorRootPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorIkPart());
     registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorMorphPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptAnimatorBonePart());
 }
 
 }  // namespace rm::game_x_animation

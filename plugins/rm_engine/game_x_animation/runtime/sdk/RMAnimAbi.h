@@ -92,6 +92,16 @@ typedef struct RmAnimMorphApi {
     uint32_t (*blendShapeName)(void* ctx, uint64_t entity, uint32_t index, char* buf, uint32_t cap);
 } RmAnimMorphApi;
 
+/* 骨をスクリプトから置く (計算で作る動き)。クリップとレイヤーより強く、その上に IK と揺れる骨がかかる。 */
+#define RM_PART_ANIM_BONE "rm_engine.game_x_animation.animator_bone"
+#define RM_PART_ANIM_BONE_VERSION 1u
+typedef struct RmAnimBoneApi {
+    /* 骨 `bone` を、モデルの空間の位置 (float 3。null: 回転だけ。位置は親の骨について行く) と回転 (四元数 x y z w) に置く。
+       clearBone まで残る。その骨が無いと 0 (モデルをまだ読んでいなければ、読んだときに効いて 1)。 */
+    int (*setBone)(void* ctx, uint64_t entity, const char* bone, const float* position, const float* rotation);
+    void (*clearBone)(void* ctx, uint64_t entity, const char* bone);   /* 空・null: 全部 */
+} RmAnimBoneApi;
+
 #ifdef __cplusplus
 }
 #endif

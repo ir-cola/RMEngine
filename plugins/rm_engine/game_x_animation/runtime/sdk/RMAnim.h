@@ -11,6 +11,7 @@
 //   anim.SetLayerWeight("上半身", 0.5f);          // レイヤーの重み (ルールより強い)
 //   anim.SetIkTarget("右手", cupPos);  anim.LookAt(enemyPos, 0.8f);   // IK (部品「IK」の鎖)
 //   anim.SetBlendShape("まばたき", 1.0f);  anim.ClearBlendShape("まばたき");   // 表情 (ブレンドシェイプ)
+//   anim.SetBone("Head", pos, rot);  anim.SetBoneRotation("Head", rot);  anim.ClearBone();   // 骨を計算で置く (モデルの空間)
 //
 // クリップのイベント (モデルのインスペクターの「クリップ」の帯で置く) は、そのエンティティのスクリプトの
 // OnEvent に届く (送り手はエンジン):
@@ -195,6 +196,26 @@ public:
         return s;
     }
 
+    // --- 骨を直に置く (クリップを使わず、計算で動きを作る) ---
+    // 骨をモデルの空間 (エンティティの中) の位置と回転に置く。クリップより強く、その上に IK と揺れる骨がかかる。
+    // 置かなかった子の骨は、置いた所からついて来る。ClearBone まで残る。無い骨: false。
+    bool SetBone(std::string_view bone, Vec3 position, Quat rotation) const {
+        const std::string b(bone);
+        const float p[3] = {position.x, position.y, position.z}, r[4] = {rotation.x, rotation.y, rotation.z, rotation.w};
+        return bone_ && bone_->setBone(Api()->ctx, entity_.id, b.c_str(), p, r) != 0;
+    }
+    // 回転だけ (位置は親の骨について行く)。
+    bool SetBoneRotation(std::string_view bone, Quat rotation) const {
+        const std::string b(bone);
+        const float r[4] = {rotation.x, rotation.y, rotation.z, rotation.w};
+        return bone_ && bone_->setBone(Api()->ctx, entity_.id, b.c_str(), nullptr, r) != 0;
+    }
+    // 置くのをやめて、クリップの姿勢に戻す (空: 全部の骨)。
+    void ClearBone(std::string_view bone = {}) const {
+        const std::string b(bone);
+        if (bone_) bone_->clearBone(Api()->ctx, entity_.id, b.c_str());
+    }
+
     // 揺れる骨 (部品「揺れる骨」) を始め直す。遠くへワープさせた後に呼ぶ (髪が大きく引っぱられない)。
     void ResetSprings() const {
         if (ik_) ik_->resetSprings(Api()->ctx, entity_.id);
@@ -221,6 +242,7 @@ private:
     const RmAnimRootApi* root_ = Part<RmAnimRootApi>(RM_PART_ANIM_ROOT, RM_PART_ANIM_ROOT_VERSION);
     const RmAnimIkApi* ik_ = Part<RmAnimIkApi>(RM_PART_ANIM_IK, RM_PART_ANIM_IK_VERSION);
     const RmAnimMorphApi* morph_ = Part<RmAnimMorphApi>(RM_PART_ANIM_MORPH, RM_PART_ANIM_MORPH_VERSION);
+    const RmAnimBoneApi* bone_ = Part<RmAnimBoneApi>(RM_PART_ANIM_BONE, RM_PART_ANIM_BONE_VERSION);
 };
 
 }  // namespace rm

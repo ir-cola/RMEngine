@@ -82,6 +82,16 @@ struct AnimatorRun : animation::RulesRun {
     std::vector<float> morphs;
     std::vector<std::pair<std::string, float>> morphOverride;
 
+    // スクリプトの SetBone (モデルの空間。クリップとレイヤーの後、IK と揺れの前に入れる。消すまで残る)。
+    struct BoneSet {
+        std::string name;
+        int bone = -1;             // 骨の番号 (BindModel の後に引く。-1: まだ・無い)
+        bool hasPosition = false;  // false: 回転だけ (位置は親の骨について行く)
+        Vec3 position{0, 0, 0};
+        space3d::Quat rotation{};
+    };
+    std::vector<BoneSet> boneSets;
+
     struct IkScript {
         std::string chain;       // 鎖の名前
         bool hasTarget = false;  // SetIkTarget した (目標はワールド)
@@ -166,5 +176,10 @@ float LayerWeightOf(const AnimatorRun& run, std::string_view layer);
 // ブレンドシェイプをスクリプトから上書き (数でない・負の数: 外してクリップの値に戻す)。今の重み (無い名前: 0)。
 void SetBlendShape(AnimatorRun& run, std::string_view name, float weight);
 float BlendShapeOf(const AnimatorRun& run, std::string_view name);
+// 骨をスクリプトから置く (モデルの空間。position が null: 回転だけ)。クリップとレイヤーの姿勢より強く、その上に IK と揺れが
+// かかる。置いた骨の子は、置いた所からついて来る。同じ値ならこのフレームの姿勢は作り直さない。数でない値は無視して false。
+bool SetBone(AnimatorRun& run, std::string_view bone, const Vec3* position, space3d::Quat rotation);
+// 置くのをやめる (空: 全部)。
+void ClearBone(AnimatorRun& run, std::string_view bone);
 
 }  // namespace rm::game_x_animation

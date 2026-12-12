@@ -1194,6 +1194,13 @@ docs/ANIMATION.md の段階 6 の 7-2-2。見本のモデル `skinned_arm.gltf` 
 
 - まだ無いもの: 骨の無いモデルの形 (今は骨のあるモデルだけ)・アニメーション タブのプレビューで形を試す (つまみはモデルのインスペクター)
 
+**骨をスクリプトから置く** (2026-12-12。版 0.0.148 から。書き出したゲームで、クリップの無い骨つきのモデルを計算だけで歩かせて画面で確かめた。エディターの ▶ Play では**未確認**。ビルド・テスト (`GameAnim_SetBoneFromScript`: モデルの空間の場所と向きになる・子はついて来る・回転だけ・数でない値と無い骨は false・やめると元に戻る) は通っている)
+
+1. 骨のあるモデルのエンティティに「アニメーター」を付ける (クリップは無くてよい)
+2. スクリプトの Tick で: `rm::Animator a(self); a.SetBone("Head", {0, 1.5f, 0}, rm::Quat::AngleAxis(30, {0, 1, 0}));` → 頭がその場所 (モデルの空間 = エンティティの中) と向きになり、子の骨はついて来る
+3. 向きだけなら `a.SetBoneRotation("Head", 向き)` (場所は親の骨について行く)。`a.ClearBone("Head")` / `a.ClearBone()` (全部) でクリップの姿勢に戻る
+4. 「揺れる骨」と「IK」を付けていれば、置いた姿勢の上にかかる (頭を振ると髪が遅れて揺れる)
+
 **揺れる骨 (髪・スカート) と VRM の揺れの設定** (2026-11-27。版 0.0.41 から。画面では**未確認**。ビルド・テスト (`Anim3d_SpringsSagAndKeepLength`: 重力で垂れる・長さが変わらない・戻る強さで戻る / `Anim3d_SpringsCollideWarpAndFrameRate`: 当たりの球から出る・ワープで始め直す・30 fps と 60 fps でほぼ同じ / `GameAnim_SpringBonesFromComponentAndModel`: 部品の鎖とモデルの設定・遅れてついて行く・ResetSprings / `GltfSkin_SampleSpringBones`: VRM 1.0 の VRMC_springBone / `MeshBake_SpringBonesRoundTrip`: SPRG) は通っている)
 
 docs/ANIMATION.md の段階 6 の 7-2-3。式は VRM の揺れ (VRMC_springBone) と同じなので、VRM の値をそのまま使える。見本のモデル `skinned_arm.gltf` に VRM 1.0 の揺れの設定 (鎖 Middle → Top・Base に当たりの球) を足した。

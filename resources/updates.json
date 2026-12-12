@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.148",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "スクリプト: 骨のあるモデルの骨を、クリップを使わずに計算で動かせるようにしました (RMAnim.h の SetBone・SetBoneRotation・ClearBone。揺れる骨と IK はその上にかかります)",
+          "en": "Scripts: bones of a skinned model can now be posed by your own code without a clip (SetBone, SetBoneRotation and ClearBone in RMAnim.h; spring bones and IK apply on top)"
+        }
+      ]
+    },
+    {
       "version": "0.0.147",
       "date": "2026-12-12",
       "items": [
