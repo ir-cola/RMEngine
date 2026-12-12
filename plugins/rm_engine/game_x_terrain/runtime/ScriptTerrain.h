@@ -11,9 +11,10 @@
 namespace rm::game_x_terrain {
 
 const game_production::ScriptApiPart& ScriptTerrainPart();
-// 版 1 (層の無い前の SDK で作ったスクリプト)・版 2 (地形を変えられない前の SDK): 同じ表の頭。
+// 版 1 (層の無い前の SDK で作ったスクリプト)・版 2 (地形を変えられない前の SDK)・版 3 (草の距離の無い前の SDK): 同じ表の頭。
 const game_production::ScriptApiPart& ScriptTerrainPartVersion1();
 const game_production::ScriptApiPart& ScriptTerrainPartVersion2();
+const game_production::ScriptApiPart& ScriptTerrainPartVersion3();
 // Play の間だけ生きるサービス: 消える (Play を止める)・シーンを切り替えたとき、スクリプトが変えた地形を元に戻す。
 std::unique_ptr<game_production::PlayService> CreatePlayTerrainEdits(const game_production::PlayHost& host);
 

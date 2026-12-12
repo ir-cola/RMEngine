@@ -79,6 +79,7 @@ public:
             bladeColorsTold_ = false;
             for (auto& [id, k] : kinds_) {
                 for (auto& m : k.tuft) m.reset();
+                for (auto& m : k.coarse) m.reset();
                 k.tuftW = k.tuftH = 0;
                 k.tuftBlades = 0;
                 k.impostor.reset();
@@ -158,6 +159,7 @@ private:
         // 草木: 区画ごと・種類ごとの生やす場所 ((区画の番号 << 32) | 種類の番号 で引く)。
         struct Plants {
             uint64_t key = 0;  // 作ったときの印 (ChunkMeshKey・種類の中身・草の濃さ)
+            int thin = 0;      // 作ったときの粗い草の段 (terrain::GrassThinLevel。場所は先頭の 1 / 4^thin だけ)
             bool built = false;
             std::vector<terrain::PlantPlace> places;
             std::shared_ptr<const space3d::GpuPlaces> gpu;  // 木: GPU に置いた場所の列 (遠い木の板)
@@ -184,6 +186,7 @@ private:
         float boardW = 0, boardH = 0;
         // 草の「葉」の束 (terrain::GrassTuftMesh。kBladeSegments の細かさごと: tuftW x tuftH・tuftBlades 枚)。
         std::array<std::shared_ptr<const space3d::GpuMesh>, 3> tuft;
+        std::array<std::shared_ptr<const space3d::GpuMesh>, terrain::kMaxGrassThin> coarse;  // 粗い草の束 (段 1 ..)
         float tuftW = 0, tuftH = 0, tuftThick = 0;
         int tuftBlades = 0;
         bool blades = false;  // このフレームの形は葉の束 (遠いほど tuft の粗いもの)
@@ -347,6 +350,10 @@ private:
                         if (k.tuft[l]) retired_.push_back(std::move(k.tuft[l]));
                         k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l], kind.bladeThickness), &err);
                     }
+                    for (size_t l = 0; l < k.coarse.size(); ++l) {
+                        if (k.coarse[l]) retired_.push_back(std::move(k.coarse[l]));
+                        k.coarse[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, 1, kind.bladeThickness, static_cast<float>(2u << l)), &err);
+                    }
                     if (!k.tuft[0]) log::Warn("草の葉を GPU に上げられません: {}", err);
                 }
                 k.mesh = k.tuft[0];
@@ -473,7 +480,9 @@ private:
                 Built::Plants& p = b.plants[slot];
                 p.usedAt = f.now;
                 const uint64_t key = terrain::ChunkMeshKey(t, cx, cz) ^ (k->hash * 0x9E3779B97F4A7C15ull) ^ std::bit_cast<uint32_t>(amount);
-                if (!p.built || p.key != key) {
+                // 粗い草の段: 区画の一番近い所の段で作る (遠い区画は少しだけ作る)。近づいて足りない・2 段以上離れて余る: 作り直す。
+                const int thin = k->blades ? terrain::GrassThinLevel(d, tr.grassCoarseFrom) : 0;
+                if (!p.built || p.key != key || thin < p.thin || thin > p.thin + 1) {
                     // (ゲームも時間で区切る: 起動の 1 フレームで全部の区画に生やすと 10 秒を超え、窓が「応答なし」になった。
                     // 生えるのが数フレーム遅れるだけ。2026-12-07)
                     if (OverBudget()) {
@@ -482,7 +491,8 @@ private:
                     } else {
                         p.key = key;
                         p.built = true;
-                        p.places = terrain::ScatterChunk(t, cx, cz, fo.id, kind, amount);
+                        p.thin = thin;
+                        p.places = terrain::ScatterChunk(t, cx, cz, fo.id, kind, amount, thin);
                         if (p.gpu) retiredPlaces_.push_back(std::move(p.gpu));
                         for (Built::Plants::Block& bl : p.blocks) retiredPlaces_.push_back(std::move(bl.gpu));
                         p.blocks.clear();
@@ -541,21 +551,24 @@ private:
                         const float gy = std::max({bl.lo.y - ey, 0.f, ey - (bl.hi.y + reach)});
                         const float gz = std::max({bl.lo.z - side - ez, 0.f, ez - (bl.hi.z + side)});
                         const float gap = std::sqrt(gx * gx + gy * gy + gz * gz);
-                        const uint32_t count = terrain::FarCount(bl.count, gap, distance);
+                        const int level = std::max(k->blades ? terrain::GrassThinLevel(gap, tr.grassCoarseFrom) : 0, p.thin);
+                        const uint32_t count = terrain::FarCount(terrain::ThinCount(bl.count, level - p.thin), gap, distance);
                         if (count == 0) continue;
                         const space3d::GpuMesh* mesh = k->mesh.get();
                         if (k->blades) {
                             const size_t lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
                             if (k->tuft[lod]) mesh = k->tuft[lod].get();
+                            if (level > 0 && k->coarse[static_cast<size_t>(level - 1)]) mesh = k->coarse[static_cast<size_t>(level - 1)].get();
                         }
+                        const float wide = level > 0 ? side * static_cast<float>(1 << level) : side;  // (粗い束は広い)
                         space3d::BundleDraw bd;
                         bd.mesh = mesh;
                         bd.places = bl.gpu.get();
                         bd.count = count;
                         bd.world = place;
                         bd.materials = k->materials;
-                        bd.min = {bl.lo.x - side, bl.lo.y - reach, bl.lo.z - side};
-                        bd.max = {bl.hi.x + side, bl.hi.y + reach, bl.hi.z + side};
+                        bd.min = {bl.lo.x - wide, bl.lo.y - reach, bl.lo.z - wide};
+                        bd.max = {bl.hi.x + wide, bl.hi.y + reach, bl.hi.z + wide};
                         bd.sway = sway.bend;
                         bd.swaySpeed = sway.speed;
                         bd.swayTop = std::max(k->mesh->max.y, 0.01f);  // (細かさによらず同じ: 葉の先は同じ高さ)

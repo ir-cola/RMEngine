@@ -293,6 +293,32 @@ RM_TEST(Foliage_ScatterSkipsHolesAndAddsPlacedPlants) {
     CHECK(std::none_of(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 40.f && p.z == 40.f; }));
 }
 
+RM_TEST(Foliage_CoarseGrassKeepsTheSamePlantsAndWidensTheTuft) {
+    CHECK(GrassThinLevel(10.f, 25.f) == 0 && GrassThinLevel(25.f, 25.f) == 1 && GrassThinLevel(49.f, 25.f) == 1 && GrassThinLevel(50.f, 25.f) == 2);
+    CHECK(GrassThinLevel(1e9f, 25.f) == kMaxGrassThin && GrassThinLevel(100.f, 0.f) == 0 && GrassThinLevel(100.f, std::nanf("")) == 0);
+    CHECK(ThinCount(1000, 0) == 1000 && ThinCount(1000, 1) == 250 && ThinCount(1001, 1) == 251 && ThinCount(1, 5) == 1 && ThinCount(0, 2) == 0);
+    // 粗い段で作った場所 = 全部の並びの先頭 (およそ 1/4 ずつ)。
+    TerrainData t = FlatWithFoliage();
+    auto chunk = std::make_shared<TerrainChunk>(t.Chunk(0, 0));
+    EnsureChunkFoliage(*chunk, 1);
+    std::fill(chunk->density.begin(), chunk->density.end(), uint8_t{255});
+    t.chunks[0] = chunk;
+    FoliageFile kind;
+    kind.spacing = 0.5f;
+    const std::vector<PlantPlace> all = ScatterChunk(t, 0, 0, 1, kind);
+    for (int thin = 1; thin <= 3; ++thin) {
+        const std::vector<PlantPlace> few = ScatterChunk(t, 0, 0, 1, kind, 1.f, thin);
+        const double want = static_cast<double>(all.size()) / std::pow(4.0, thin);
+        CHECK(!few.empty() && few.size() < all.size() && std::fabs(static_cast<double>(few.size()) - want) < 0.25 * want + 8.0);
+        CHECK(std::equal(few.begin(), few.end(), all.begin()));
+    }
+    // 粗い束: 葉の数と高さは同じ、葉の幅は 4^1.7 倍、根元は広く散る。
+    const space3d::MeshData one = GrassTuftMesh(0.7f, 0.34f, 24, 1, 0.5f), wide = GrassTuftMesh(0.7f, 0.34f, 24, 1, 0.5f, 4.f);
+    CHECK(one.vertices.size() == wide.vertices.size() && one.indices == wide.indices && Close(one.max.y, wide.max.y));
+    auto width = [](const space3d::MeshData& m) { return space3d::Length(space3d::operator-(m.vertices[1].position, m.vertices[0].position)); };
+    CHECK(Close(width(wide), std::pow(4.f, 1.7f) * width(one)) && wide.max.x > 2.f * one.max.x);
+}
+
 RM_TEST(Foliage_FarChunksDrawAPrefixAndPlantMatrixMatchesTheShader) {
     CHECK(FarCount(1000, 10.f, 80.f) == 1000 && FarCount(1000, 40.f, 80.f) == 1000);
     CHECK(FarCount(1000, 60.f, 80.f) == 500 && FarCount(1000, 80.f, 80.f) == 0 && FarCount(1000, 200.f, 80.f) == 0);

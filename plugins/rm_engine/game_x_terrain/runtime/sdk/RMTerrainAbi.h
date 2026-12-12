@@ -4,13 +4,14 @@
  * at: ワールドの点 {x, y, z} (x と z を使う)。地面 = シーンに置いた地形 (有効な部品「地形」) の三角形 (描く三角形と同じ)。
  * いくつもの地形が重なる所は一番高い地面。地形の外・穴は地面なし (0 を返し、何も書かない)。
  * 版 2 (段階 4): 層 (layerAt・layerWeight) を足した。版 1 の表は版 2 の表の頭 (同じ関数が同じ場所: 今も渡す)。
- * 版 3 (段階 10): 地形を変える (shape) を足した。版 1・2 の表も、版 3 の表の頭。 */
+ * 版 3 (段階 10): 地形を変える (shape) を足した。版 1・2 の表も、版 3 の表の頭。
+ * 版 4: 草を描く距離 (grassDistance) を足した。版 1..3 の表も、版 4 の表の頭。 */
 #pragma once
 
 #include <stdint.h>
 
 #define RM_PART_TERRAIN "rm_engine.game_x_terrain.terrain"
-#define RM_PART_TERRAIN_VERSION 3u
+#define RM_PART_TERRAIN_VERSION 4u
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +30,9 @@ typedef struct RmTerrainApi {
        height: その高さ = ワールドの Y)・4 穴を開ける・5 穴を埋める。at: 筆の真ん中 (x と z)、radius: 半径 (m)。
        何か変わった: 1。地形が無い・何も変わらない: 0。 */
     int (*shape)(void* ctx, int tool, const float at[3], float radius, float amount, float height);
+    /* 版 4: シーンの地形 (有効な部品「地形」全部) の「草を描く距離」(m) を変える (Play の間だけ。シーンを読み直すと元に戻る)。
+       meters が負か数でない: 変えない。今の距離 (変えた後。いくつもあれば最初の地形) を返す。地形が無い: -1。 */
+    float (*grassDistance)(void* ctx, float meters);
 } RmTerrainApi;
 
 #ifdef __cplusplus

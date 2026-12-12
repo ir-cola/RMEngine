@@ -538,9 +538,17 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     game_production::ScriptWorld world;
     world.scene = &s;
     const auto* api = static_cast<const RmTerrainApi*>(game_x_terrain::ScriptTerrainPart().table);
-    CHECK(game_x_terrain::ScriptTerrainPart().version == 3u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
+    CHECK(game_x_terrain::ScriptTerrainPart().version == 4u && game_x_terrain::ScriptTerrainPartVersion1().version == 1u &&
           game_x_terrain::ScriptTerrainPartVersion1().table == api && game_x_terrain::ScriptTerrainPartVersion2().version == 2u &&
-          game_x_terrain::ScriptTerrainPartVersion2().table == api);
+          game_x_terrain::ScriptTerrainPartVersion2().table == api && game_x_terrain::ScriptTerrainPartVersion3().version == 3u &&
+          game_x_terrain::ScriptTerrainPartVersion3().table == api);
+    // 草を描く距離 (版 4): 負は読むだけ。地形の無いシーンは -1。
+    CHECK(Near(api->grassDistance(&world, -1.f), 80.f) && Near(api->grassDistance(&world, 350.f), 350.f) && Near(api->grassDistance(&world, std::nanf("")), 350.f) &&
+          api->grassDistance(&world, 0.f) == 0.f);
+    Scene bare = NewScene();
+    game_production::ScriptWorld nowhere;
+    nowhere.scene = &bare;
+    CHECK(api->grassDistance(&nowhere, 50.f) == -1.f);
     char name[64] = {};
     const float at[3] = {origin.x + 20.f, 0.f, origin.z + 20.f};
     CHECK(api->layerAt(&world, at, name, sizeof(name)) == static_cast<int>(std::string("草地").size()) && std::string(name) == "草地");

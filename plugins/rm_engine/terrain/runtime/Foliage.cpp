@@ -7,6 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <numbers>
 
 namespace rm::terrain {
@@ -126,7 +127,8 @@ constexpr int kMaxCandidatesPerSide = 512;
 
 }  // namespace
 
-std::vector<PlantPlace> ScatterChunk(const TerrainData& t, int cx, int cz, int id, const FoliageFile& kind, float amount) {
+std::vector<PlantPlace> ScatterChunk(const TerrainData& t, int cx, int cz, int id, const FoliageFile& kind, float amount, int thin) {
+    const uint64_t keep = std::numeric_limits<uint64_t>::max() >> (2 * std::clamp(thin, 0, kMaxGrassThin));  // (並びの鍵がここまでの物だけ)
     struct Keyed {
         uint64_t key;
         PlantPlace place;
@@ -153,10 +155,11 @@ std::vector<PlantPlace> ScatterChunk(const TerrainData& t, int cx, int cz, int i
                 const uint64_t h = Hash(gx, gz, id, 0x5EEDF0115A6Eull);
                 const float x = (static_cast<float>(gx) + Unit(h, 0)) * sp, z = (static_cast<float>(gz) + Unit(h, 1)) * sp;
                 if (x < 0 || z < 0 || x > t.Width() || z > t.Depth() || t.ChunkAt(x, z) != self) continue;
+                const uint64_t h2 = Mix(h);
+                if (h2 > keep) continue;
                 if (Unit(h, 2) >= DensityAt(t, id, x, z) * amount) continue;
                 const std::optional<float> y = HeightAt(t, x, z);
                 if (!y) continue;  // (穴)
-                const uint64_t h2 = Mix(h);
                 PlantPlace p{x, *y - sink, z, kind.randomYaw ? Unit(h2, 0) * kTwoPi : 0.f, lo + (hi - lo) * Unit(h2, 1)};
                 out.push_back({h2, p});
             }
@@ -165,9 +168,10 @@ std::vector<PlantPlace> ScatterChunk(const TerrainData& t, int cx, int cz, int i
     // 1 本ずつ置いたもの (向き・大きさは置いたときのまま)。
     for (const Plant& pl : t.Chunk(cx, cz).plants) {
         if (pl.id != id) continue;
+        const uint64_t key = Hash(std::bit_cast<uint32_t>(pl.x), std::bit_cast<uint32_t>(pl.z), id, 0x91A47ull);
+        if (key > keep) continue;
         const std::optional<float> y = HeightAt(t, pl.x, pl.z);
         if (!y) continue;
-        const uint64_t key = Hash(std::bit_cast<uint32_t>(pl.x), std::bit_cast<uint32_t>(pl.z), id, 0x91A47ull);
         out.push_back({key, PlantPlace{pl.x, *y - sink, pl.z, pl.yaw, pl.scale}});
     }
     std::sort(out.begin(), out.end(), [](const Keyed& a, const Keyed& b) { return a.key < b.key; });
@@ -185,7 +189,19 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance) {
     return std::min(total, static_cast<uint32_t>(std::ceil(static_cast<float>(total) * keep)));
 }
 
-space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segments, float thickness) {
+int GrassThinLevel(float distance, float from) {
+    if (!(from > 0) || !(distance >= from)) return 0;
+    int level = 1;
+    for (float at = from * 2; level < kMaxGrassThin && distance >= at; at *= 2) ++level;
+    return level;
+}
+
+uint32_t ThinCount(uint32_t total, int levels) {
+    const int shift = 2 * std::clamp(levels, 0, kMaxGrassThin);
+    return static_cast<uint32_t>((static_cast<uint64_t>(total) + (1ull << shift) - 1) >> shift);
+}
+
+space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segments, float thickness, float spread) {
     space3d::MeshData m;
     if (!(width > 0) || !(height > 0) || !std::isfinite(width) || !std::isfinite(height) || blades <= 0 || segments <= 0) return m;
     blades = std::min(blades, kMaxBlades);
@@ -193,7 +209,8 @@ space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segme
     thickness = std::isfinite(thickness) ? std::clamp(thickness, 0.1f, 3.f) : 1.f;
     constexpr float kGolden = 2.3999632f;  // 黄金角 (ラジアン): 何枚でも束のまわりに偏らず並ぶ
     constexpr float kTwoPi = 2.f * std::numbers::pi_v<float>;
-    const float spread = 0.5f * width;
+    spread = std::isfinite(spread) ? std::max(spread, 1.f) : 1.f;
+    const float half = 0.5f * width, widen = std::pow(spread, 1.7f);  // (束が 1 / spread^2 に減る分を、葉の幅でほぼ埋める)
     m.vertices.reserve(static_cast<size_t>(blades) * (2 * segments + 1));
     m.indices.reserve(static_cast<size_t>(blades) * (2 * segments - 1) * 3);
     for (int b = 0; b < blades; ++b) {
@@ -201,15 +218,16 @@ space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segme
         // 根元は真ん中の近く (束の広がりの 3 割まで)。葉は外へ傾き、先ほど曲がる (傾きは束の広がりと葉の高さの 9 割まで)。
         const float around = static_cast<float>(b) * kGolden + 0.6f * Unit(h, 0);
         const Vec2 out{std::cos(around), std::sin(around)};
-        const float rootAngle = Unit(h, 1) * kTwoPi, rootR = spread * 0.3f * std::sqrt(Unit(h, 2));
+        const float rootAngle = Unit(h, 1) * kTwoPi, rootR = half * 0.3f * std::sqrt(Unit(h, 2));
+        const float rootAt = spread > 1.f ? half * spread * std::sqrt(Unit(h, 2)) : rootR;  // (粗い草: 円いっぱいに散らす)
         const float tall = height * (b == 0 ? 1.f : 0.55f + 0.45f * Unit(h, 3));  // (1 枚目が一番高い: 束の高さ = height)
-        const float lean = std::min(spread - rootR, 0.9f * tall) * (0.3f + 0.7f * Unit(h2, 0));
+        const float lean = std::min(half - rootR, 0.9f * tall) * (0.3f + 0.7f * Unit(h2, 0));
         const float arc = std::clamp(lean / tall, 0.f, 0.9f);  // 傾くほど先が寝る (高さの増え方が上で減る)
         const float sideAngle = around + 0.5f * std::numbers::pi_v<float> + (Unit(h2, 1) - 0.5f) * 0.9f;  // 葉の幅の向き (少しねじる)
         const Vec3 side{std::cos(sideAngle), 0, std::sin(sideAngle)};
-        const float halfWidth = std::max(height * 0.035f, width * 0.012f) * (0.75f + 0.5f * Unit(h2, 2)) * thickness;
+        const float halfWidth = std::max(height * 0.035f, width * 0.012f) * (0.75f + 0.5f * Unit(h2, 2)) * thickness * widen;
         const float u = (static_cast<float>((h2 >> 48) % kBladeTints) + 0.5f) / static_cast<float>(kBladeTints);
-        const Vec3 root{std::cos(rootAngle) * rootR, 0, std::sin(rootAngle) * rootR};
+        const Vec3 root{std::cos(rootAngle) * rootAt, 0, std::sin(rootAngle) * rootAt};
         // 葉の高さ t (0 根元 .. 1 先) の所: 外へ lean x t^2、上へ tall x ((1 + arc) t - arc t^2) (t = 1 でちょうど tall)。
         auto at = [&](float t) {
             return Vec3{root.x + out.x * lean * t * t, tall * ((1 + arc) * t - arc * t * t), root.z + out.y * lean * t * t};

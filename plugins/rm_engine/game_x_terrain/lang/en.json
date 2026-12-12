@@ -114,6 +114,8 @@
   "_高さ": "_height",
   "高さの絵から地形を作る": "Make terrain from height image",
   "草の揺れ": "Grass sway",
+  "草を粗くする距離 (m)": "Coarse grass distance (m)",
+  "カメラからこれより遠い草は、離れるほど束を減らして葉を太くします (見た目をほぼ変えずに軽くなり、草を描く距離を何百 m にもできます)。40〜70 ほどがおすすめです (小さいほど軽く、遠くの斜面の草がまばらに見えます)。「曲がった葉」の草だけ。0: 使わない": "Grass farther than this from the camera uses fewer tufts with wider blades the farther it is (lighter with almost the same look, so the grass distance can reach hundreds of meters). Around 40-70 works well (smaller is lighter, but grass on far slopes looks sparse). Only for Curved blades grass. 0: off",
   "草の風 (m/s)": "Grass wind (m/s)",
   "天候の風が無いときに草を揺らす風の強さ。強いほど草原一面が大きな波のようにうねります (12 で一番)。0: 無風 (少しそよぐだけ)": "How strong the wind that sways the grass is when there is no weather wind. Stronger makes the whole field roll like big waves (strongest at 12). 0: calm (just a little swaying)",
   "草の風の向き (度)": "Grass wind direction (°)",

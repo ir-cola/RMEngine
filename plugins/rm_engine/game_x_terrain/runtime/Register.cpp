@@ -23,6 +23,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_x_3d::kGroundPoint, kGround);
     // スクリプト: 地面の高さと向きと層、地形を変える (sdk/RMTerrain.h。版 1・2 のスクリプトにも同じ表の頭を渡す)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPartVersion3());
     registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPartVersion2());
     registry.Contribute(game_production::kScriptApiPoint, ScriptTerrainPartVersion1());
     // スクリプトが変えた地形を、Play を止めたら戻す。

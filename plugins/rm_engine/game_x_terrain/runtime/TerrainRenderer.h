@@ -21,6 +21,8 @@ struct TerrainRenderer {
     float treeBoardDistance = 240.f;
     RM_PROPERTY(Edit, Label="草を描く距離 (m)", Tooltip="カメラからこれより遠い草は描きません (描く距離の半分から先は少しずつ減らします)", Min=0, Max=100000, Step=5)
     float grassDistance = 80.f;
+    RM_PROPERTY(Edit, Label="草を粗くする距離 (m)", Tooltip="カメラからこれより遠い草は、離れるほど束を減らして葉を太くします (見た目をほぼ変えずに軽くなり、草を描く距離を何百 m にもできます)。40〜70 ほどがおすすめです (小さいほど軽く、遠くの斜面の草がまばらに見えます)。「曲がった葉」の草だけ。0: 使わない", Min=0, Max=1000, Step=5)
+    float grassCoarseFrom = 0.f;
     RM_PROPERTY(Edit, Label="草の濃さ", Tooltip="濃さで塗った草の数に掛ける倍率 (遅い PC では小さく)", Min=0, Max=1, Step=0.05)
     float grassAmount = 1.f;
     RM_PROPERTY(Edit, Label="草の揺れ", Tooltip="草が風で揺れる強さ。天候の風が強いほど大きく速く揺れます (風が無くても少しそよぎます)。0 で止まります", Min=0, Max=1, Step=0.05)

@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.146",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "地形の草: 見渡す限りの草原を軽く描けるようにしました。部品「地形」の「草を粗くする距離」(40〜70 ほど) を入れると、遠い草ほど束を減らして葉を太く描くので、「草を描く距離」を何百 m にもできます",
+          "en": "Terrain grass: fields can now stretch as far as the eye can see at a low cost. Set Coarse grass distance (around 40-70) on the Terrain component and farther grass uses fewer tufts with wider blades, so Grass distance can reach hundreds of meters"
+        },
+        {
+          "ja": "スクリプト: 草を描く距離をゲーム中に変えられます (RMTerrain.h の rm::Terrain::SetGrassDistance)",
+          "en": "Scripts: the grass distance can be changed while the game runs (rm::Terrain::SetGrassDistance in RMTerrain.h)"
+        }
+      ]
+    },
+    {
       "version": "0.0.145",
       "date": "2026-12-12",
       "items": [
