@@ -73,6 +73,8 @@ struct MeshRenderer {
 // 書き出したゲーム・シーンビューが同じに使う (アルファ 0 は描かない: MeshShown)。
 constexpr Color Tinted(Color base, Color tint) { return {base.r * tint.r, base.g * tint.g, base.b * tint.b, base.a * tint.a}; }
 inline bool MeshShown(const MeshRenderer& m) { return m.color.a > 0; }
+// 速度の絵が物の動きを覚える番号 (space3d::MeshDraw::motionId / Box::motionId): エンティティの番号から (0 にならない)。
+inline uint64_t MotionIdOf(int entity) { return static_cast<uint64_t>(static_cast<uint32_t>(entity)) + 1; }
 // アーチの欄 (形がアーチでないときも値は返す: 使われない)。
 inline space3d::ArchParams ArchOf(const MeshRenderer& m) { return space3d::Clamped({m.archThickness, m.archSegments}); }
 

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.156",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: 速度の絵 (各点が前のフレームから画面の上でどれだけ動いたか) を足しました。TAA と物ごとの動きのブレの土台です。「仕上げ」の「速度の絵を見る (確かめ用)」をオンにすると、動いた所が色で見えます",
+          "en": "3D finishing: added the velocity picture (how far each point moved on screen since the previous frame). It is the base for TAA and per-object motion blur. Turn on Show the velocity picture (for checking) in Finish to see moving areas in color"
+        }
+      ]
+    },
+    {
       "version": "0.0.155",
       "date": "2026-12-12",
       "items": [

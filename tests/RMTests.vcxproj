@@ -82,6 +82,7 @@
     <ClCompile Include="TestSpace3d.cpp" />
     <ClCompile Include="TestSky.cpp" />
     <ClCompile Include="TestPostEffects.cpp" />
+    <ClCompile Include="TestMotion.cpp" />
     <ClCompile Include="TestSkyClouds.cpp" />
     <ClCompile Include="TestMaterial.cpp" />
     <ClCompile Include="TestWeather.cpp" />
@@ -363,6 +364,10 @@
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\AmbientOcclusion.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostEffects.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Motion.cpp">
+      <ObjectFileName>$(IntDir)space3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Velocity.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />

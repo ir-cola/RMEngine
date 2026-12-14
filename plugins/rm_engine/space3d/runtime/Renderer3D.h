@@ -29,6 +29,11 @@
 // 8 ビットの絵にし、その上に線 (グリッド・ギズモ・デバッグ線) を画面の色のまま描く。プラグインが描くもの
 // (ExtraDraw) も HDR の絵に、線形の光で描くこと。
 //
+// 速度の絵 (TAA・動きのブレのとき。Velocity.h・Motion.h): 透ける物とプラグインの絵の後に、仕上げがカメラの動きを絵全体に書き、
+// 前のフレームから動いた物 (MeshDraw::motionId / Box::motionId で前の置き場所と骨を覚えている物。番号はレンダラーごとに覚える)
+// と揺れる草の束をもう 1 度描いて上書きする。TAA のときは、場面 (空・物・プラグインの絵) を射影を少しずらして描き
+// (Motion.h の TaaJitter)、線・overlays・デバッグ線はずらさない。
+//
 // 影: シャドウマップ - 影を落とすものを、まず光から見た深度の絵に描く (Lighting.h: 太陽の 1 枚は
 // 影を落とすものに合わせるか、視点に沿ったカスケードにする。スポットは 1 枚、点光源は 6 枚)。
 // 各ピクセルは、その絵を見て、自分と光の間に何かあるかを調べる。3 x 3 か所を、GPU の比較フィルター
@@ -64,6 +69,7 @@
 #include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
+#include "rm_engine/space3d/runtime/Motion.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
@@ -101,6 +107,8 @@ struct Box {
     // ただのヒント - 付けなくても動くものは正しく描かれる。その物が入るマップが、全部描き直される
     // だけ。
     bool moving = false;
+    // 動きを覚える番号 (速度の絵: 前のフレームと同じ物に同じ番号。0 でない)。0: 覚えない (動かない物として扱う)。
+    uint64_t motionId = 0;
 };
 
 // モデルの形が GPU にあるもの (Renderer::Upload)。描く側が持っておく。持っている間だけ生きる
@@ -346,6 +354,8 @@ struct MeshDraw {
     const TerrainLook* terrain = nullptr;
     // false: 絵には描かず、影だけを落とす (CDLOD で描く地形の、近くの影: docs/TERRAIN.md 段階 10)。
     bool picture = true;
+    // 動きを覚える番号 (Box::motionId と同じ。前のフレームの置き場所と骨の行列から、速度の絵に物の動きを書く)。
+    uint64_t motionId = 0;
 };
 // MeshDraw::poseVersion の新しい番号 (0 は出ない。どのスレッドからでもよい)。
 uint64_t NextPoseVersion();
@@ -538,6 +548,8 @@ public:
         size_t patchNodes = 0;       // ... の節の数
         size_t heightBoxes = 0;      // GPU に書き直した高さの絵の四角 (GpuHeightField::Write)
         bool ao = false;             // AO (すき間の影) を作った (仕上げで入れていて、描く不透明な物か地形があった)
+        bool velocity = false;       // 速度の絵を作った (TAA か動きのブレか速度の絵を見る)
+        size_t velocityDraws = 0;    // ... に物のパスで描いた描画 (前のフレームから動いた物・揺れる草の束)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -578,6 +590,8 @@ private:
         float reach = 0;             // 形の差で広がる長さ (見えるかの判定)
         const TerrainLook* terrain = nullptr;  // MeshDraw::terrain (あるとき firstMaterial はその見た目の数値: AddTerrain)
         bool picture = true;                   // MeshDraw::picture (false: 影だけ)
+        uint64_t motionId = 0;                 // Box / MeshDraw::motionId
+        uint32_t posedRow = kNoBones;          // 今の骨の行列 (skin) の bones_ の行 (Compute Shader で掛ける物も。速度の絵)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -599,6 +613,8 @@ private:
     // 塗り分けの見た目の数値 (kTerrainFloat4s: 見出し・繰り返しの大きさ・層ごとの材質)。同じ見た目はフレームに 1 回。
     uint32_t AddTerrain(const TerrainLook& look);
     uint32_t AddDraw(uint32_t thing, uint32_t material, uint32_t bones = kNoBones, uint32_t deform = kNoBones);
+    // 速度の絵の物のパスの「前の置き場所」の記録 (Velocity.h の kBeforeFloat4s)。場所を返す (float4 単位)。
+    uint32_t AddBefore(const Mat4& world, uint32_t beforeBones, uint32_t nowBones, uint32_t material);
     // cmds_ に描画を足す - 直前の描画の次のインスタンスなら (同じメッシュ・部品・絵で、次の
     // スロット)、それに足す。mergeFloor_ より前の描画とはまとめない。
     void Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material, const TerrainLook* terrain = nullptr);
@@ -679,6 +695,11 @@ private:
     bool postWarned_ = false;  // 仕上げができないことを 1 回だけ知らせた
     AmbientOcclusion ao_;      // 仕上げの AO (すき間の影)
     bool aoWarned_ = false;
+    // 速度の絵 (Motion.h): 物の前の置き場所と骨・草の束の前の時間 (GpuPlaces ごと)・TAA の揺らしの番号。
+    MotionMemory motion_;
+    std::unordered_map<const GpuPlaces*, float> bundleTimes_, bundleTimesNow_;
+    uint32_t jitterFrame_ = 0;
+    bool velocityWarned_ = false;
     // 空の雲の地図 (SkyDraw::clouds) を送る絵 (R32G32B32A32_FLOAT。一辺 cloudSize_。大きさが変わったら作り直す)。
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;

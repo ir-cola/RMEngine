@@ -123,6 +123,9 @@ struct Finish {
     RM_PROPERTY(Edit, Label="動きのブレ", ShowIf="enabled") FinishMotionBlur motionBlur;
     RM_PROPERTY(Edit, Label="ギザギザ取り", Tooltip="物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)", ShowIf="enabled")
     FinishAntiAlias antiAlias = FinishAntiAlias::Msaa;
+    // 2026-12-14 (docs/POST_EFFECTS.md 14 章)。
+    RM_PROPERTY(Edit, Label="速度の絵を見る (確かめ用)", Tooltip="仕上げの代わりに、各点が前のフレームからどれだけ動いたかを色で見せます (止まっている所は灰色、右へ動く所は赤く、下へ動く所は緑に)。TAA と動きのブレが使う絵です", ShowIf="enabled")
+    bool showVelocity = false;
 };
 
 // レンダラーに渡す数 (RenderFrame::post)。使わない (enabled でない): nullopt。色の表 (lut) は入れない

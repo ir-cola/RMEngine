@@ -40,7 +40,10 @@ cbuffer Post : register(b0) {
     float4x4 postInvProj;  // クリップ -> 目 (深度から距離を戻す)
     float4 postMotion;     // x: 1 = 動きのブレを使う、y: 動きに掛ける数 (MotionScale)、z: 一番長いブレ (ピクセル)
     float4x4 postInvViewProj;   // クリップ -> ワールド (今のフレーム)
-    float4x4 postPrevViewProj;  // ワールド -> クリップ (前のフレーム)
+    float4x4 postPrevViewProj;  // ワールド -> クリップ (前のフレーム。TAA の揺らしなし)
+    float4x4 postNowViewProj;   // ワールド -> クリップ (今のフレーム。TAA の揺らしなし: 速度)
+    float4 postTaa;             // x: 1 = TAA、y: くっきり (taaSharpness)、z: 1 = 前の絵がある、w: 1 = 速度の絵を見せる (確かめ用)
+    float4 postMotion2;         // x: 1 = カメラの動きでもブレる
 };
 // ブルームの段ごと (BloomDownPS / BloomUpPS)。
 cbuffer BloomStep : register(b1) {
@@ -66,6 +69,14 @@ Texture2D<float> sceneDepth : register(t8);
 float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
 #endif
 Texture2D<float4> dofMap : register(t9);    // ぼかした色 (半分の大きさ)
+// 速度の絵 (Velocity.h。絵の uv で、前のフレームの場所から今の場所への動き)。MSAA のときは最初のサンプルを読む。
+#if SAMPLES > 1
+Texture2DMS<float2, SAMPLES> velocityMap : register(t10);
+float2 VelocityAt(int2 p) { return velocityMap.Load(p, 0); }
+#else
+Texture2D<float2> velocityMap : register(t10);
+float2 VelocityAt(int2 p) { return velocityMap.Load(int3(p, 0)); }
+#endif
 SamplerState linearClamp : register(s0);
 
 static const float kNeutralStart = 0.76;
@@ -110,6 +121,22 @@ float DistanceAt(int2 p) {
     float4 v = mul(postInvProj, float4(uv.x * 2 - 1, 1 - uv.y * 2, DepthAt(p), 1));
     return length(v.xyz / v.w);
 }
+// 絵の場所 uv (深度 depth) の、カメラの動きだけの速度 (絵の uv。前のフレームの場所から今の場所へ)。深度と揺らした射影の逆行列で
+// 世界の場所を戻し、揺らしの無い今のカメラと前のカメラで映す (TAA の揺らしは動きに入らない)。
+float2 CameraVelocity(float2 uv, float depth) {
+    const float4 world = mul(postInvViewProj, float4(uv.x * 2 - 1, 1 - uv.y * 2, depth, 1));
+    if (abs(world.w) < 1e-12) return 0;
+    const float4 at = float4(world.xyz / world.w, 1);
+    const float4 now = mul(postNowViewProj, at), before = mul(postPrevViewProj, at);
+    if (now.w <= 1e-5 || before.w <= 1e-5) return 0;
+    return (now.xy / now.w - before.xy / before.w) * float2(0.5, -0.5);
+}
+// 速度の絵の、カメラの分 (絵全体。そのあとレンダラーが動いた物を上に描く)。
+float2 CameraVelocityPS(FullOut i) : SV_Target {
+    const int2 p = int2(i.pos.xy);
+    return CameraVelocity((p + 0.5) / postDof2.zw, DepthAt(p));
+}
+
 // PostMath.cpp の DofAmount と同じ (ピントからどれだけ外れているか: 0..1)。
 float DofAmount(float distance) {
     float halfRange = max(postDof.z, 0) * 0.5;
@@ -148,6 +175,10 @@ float3 FinishOne(float3 c, float3 glow, float scale, float vignette) {
 }
 
 float4 FinishPS(FullOut i) : SV_Target {
+    if (postTaa.w > 0.5) {  // 確かめ用: 速度の絵 (ピクセルの動き。止まっている所は灰色、右へ +赤、下へ +緑。32 ピクセルで端)
+        const float2 v = VelocityAt(int2(i.pos.xy)) * postDof2.zw;
+        return float4(saturate(float3(0.5 + v / 64, 0.5)), 1);
+    }
     float scale = Exposure();
     // ブルーム (露出を掛けた後の明るさで取り出したもの): どのサンプルにも同じだけ足す。
     float3 glow = dot(postBloom.rgb, 1) > 0 ? bloomMap.SampleLevel(linearClamp, i.uv, 0).rgb * postBloom.rgb : 0;
@@ -392,11 +423,26 @@ struct PostConstants {
     float motion[4];
     float invViewProj[16];
     float prevViewProj[16];
+    float nowViewProj[16];
+    float taa[4];
+    float motion2[4];
 };
 struct BloomStepConstants {
     float step[4];
 };
 static_assert(sizeof(PostConstants) % 16 == 0);
+
+// カメラの数 (速度の絵・動きのブレ・被写界深度が使う): 絵の大きさ、揺らした射影の逆行列、今と前のカメラ (揺らしなし)。
+// 前のカメラが無い (最初のフレーム): 今のもの (カメラは動いていない)。
+void FillCamera(PostConstants& k, const PostEffects::Input& in, const Mat4* previous) {
+    k.dof2[2] = static_cast<float>(in.width);
+    k.dof2[3] = static_cast<float>(in.height);
+    if (const auto inverse = Inverse(in.projection)) std::memcpy(k.invProj, &inverse->m[0][0], sizeof(k.invProj));
+    if (const auto inverse = Inverse(in.projection * in.view)) std::memcpy(k.invViewProj, &inverse->m[0][0], sizeof(k.invViewProj));
+    const Mat4 now = in.cleanProjection * in.view;
+    std::memcpy(k.nowViewProj, &now.m[0][0], sizeof(k.nowViewProj));
+    std::memcpy(k.prevViewProj, previous ? &previous->m[0][0] : &now.m[0][0], sizeof(k.prevViewProj));
+}
 
 constexpr uint32_t kLumSize = 128;
 constexpr uint32_t kLumLevels = 8;  // 128 .. 1
@@ -409,7 +455,7 @@ std::string PostShaderText(unsigned samples) {
 
 struct PostEffects::Programs {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur, cameraVelocity;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants, bloomStep;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     Microsoft::WRL::ComPtr<ID3D11BlendState> mix;  // 書く値 x 割合 + 今ある値 x (1 - 割合) (割合はブレンドの係数)
@@ -449,7 +495,8 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
     }
     const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt},
                                                                                      {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp},
-                                                                                     {"FxaaPS", &p->fxaa}, {"DofDownPS", &p->dofDown}, {"DofBlurPS", &p->dofBlur}};
+                                                                                     {"FxaaPS", &p->fxaa}, {"DofDownPS", &p->dofDown}, {"DofBlurPS", &p->dofBlur},
+                                                                                     {"CameraVelocityPS", &p->cameraVelocity}};
     for (const auto& [entry, ps] : pixel) {
         if (!CompileOne(device, text, entry, "ps_4_0", code, error) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, ps->GetAddressOf()))) {
@@ -623,6 +670,62 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
     return true;
 }
 
+ID3D11RenderTargetView* PostEffects::BeginVelocity(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error) {
+    velocityNow_ = false;
+    if (!device || !ctx || !in.depthView || in.width == 0 || in.height == 0) {
+        if (error) *error = "場面の深度を読めません";
+        return nullptr;
+    }
+    if (!Ensure(device, in, error)) return nullptr;
+    if (!velocity_ || velocityWidth_ != in.width || velocityHeight_ != in.height || velocitySamples_ != in.samples) {
+        velocity_.Reset();
+        velocityTarget_.Reset();
+        velocityView_.Reset();
+        velocityWidth_ = velocityHeight_ = 0;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = in.width;
+        td.Height = in.height;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R16G16_FLOAT;
+        td.SampleDesc.Count = std::max(1u, in.samples);
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&td, nullptr, &velocity_)) || FAILED(device->CreateRenderTargetView(velocity_.Get(), nullptr, &velocityTarget_)) ||
+            FAILED(device->CreateShaderResourceView(velocity_.Get(), nullptr, &velocityView_))) {
+            velocity_.Reset();
+            if (error) *error = "速度の絵を作れませんでした";
+            return nullptr;
+        }
+        velocityWidth_ = in.width;
+        velocityHeight_ = in.height;
+        velocitySamples_ = in.samples;
+    }
+    Programs& p = *programs_;
+    PostConstants k{};
+    FillCamera(k, in, PreviousViewProj());
+    ctx->UpdateSubresource(p.constants.Get(), 0, nullptr, &k, 0, 0);
+    ID3D11Buffer* cb = p.constants.Get();
+    ctx->IASetInputLayout(nullptr);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->VSSetShader(p.vs.Get(), nullptr, 0);
+    ctx->GSSetShader(nullptr, nullptr, 0);
+    ctx->PSSetConstantBuffers(0, 1, &cb);
+    ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    ctx->OMSetDepthStencilState(nullptr, 0);
+    ctx->RSSetState(nullptr);
+    ID3D11RenderTargetView* target = velocityTarget_.Get();
+    ctx->OMSetRenderTargets(1, &target, nullptr);
+    const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
+    ctx->RSSetViewports(1, &vp);
+    ctx->PSSetShaderResources(8, 1, &in.depthView);
+    ctx->PSSetShader(p.cameraVelocity.Get(), nullptr, 0);
+    ctx->Draw(3, 0);
+    ID3D11ShaderResourceView* none = nullptr;
+    ctx->PSSetShaderResources(8, 1, &none);
+    velocityNow_ = true;
+    return target;
+}
+
 bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error) {
     if (!device || !ctx || !in.hdr || !in.hdrView || !in.target || in.width == 0 || in.height == 0) return false;
     if (!Ensure(device, in, error)) return false;
@@ -702,26 +805,22 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         k.dof2[0] = dofRadius * 0.5f;
         k.dof2[1] = dofRadius;
     }
-    k.dof2[2] = static_cast<float>(in.width);
-    k.dof2[3] = static_cast<float>(in.height);
-    if (const auto inverse = Inverse(in.projection)) std::memcpy(k.invProj, &inverse->m[0][0], sizeof(k.invProj));
-    // 動きのブレ: 前のフレームのカメラがあるときだけ (無い・時間が進まない: ブレない。今のカメラを覚える)。
-    const Mat4 viewProj = in.projection * in.view;
+    FillCamera(k, in, PreviousViewProj());
+    // 動きのブレ: 前のフレームのカメラがあるときだけ (無い・時間が進まない: ブレない)。
     const float motionScale = MotionScale(s.motionStrength, in.dt);
     const bool motion = in.settings && s.motionBlur && in.depthView && hasPrevious_ && motionScale > 0;
     if (motion) {
-        if (const auto inverse = Inverse(viewProj)) {
-            k.motion[0] = 1;
-            k.motion[1] = motionScale;
-            k.motion[2] = MotionLimit(in.height, s.motionMax);
-            std::memcpy(k.invViewProj, &inverse->m[0][0], sizeof(k.invViewProj));
-            std::memcpy(k.prevViewProj, &previousViewProj_.m[0][0], sizeof(k.prevViewProj));
-        }
+        k.motion[0] = 1;
+        k.motion[1] = motionScale;
+        k.motion[2] = MotionLimit(in.height, s.motionMax);
     }
-    if (in.dt > 0 || !hasPrevious_) {
-        previousViewProj_ = viewProj;
-        hasPrevious_ = true;
-    }
+    // 速度の絵 (BeginVelocity がこのフレームに書いたもの)。
+    ID3D11ShaderResourceView* velocity = velocityNow_ ? velocityView_.Get() : nullptr;
+    velocityNow_ = false;
+    if (velocity && in.settings && s.showVelocity) k.taa[3] = 1;
+    // 次のフレームの「前のカメラ」(揺らしなし)。
+    previousViewProj_ = in.cleanProjection * in.view;
+    hasPrevious_ = true;
     if (lutView_ && in.settings) {
         k.vignette[3] = std::clamp(finite(s.lutAmount, 1), 0.f, 1.f);
         k.lut[0] = lut_->domainMin.x;
@@ -745,7 +844,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->RSSetState(nullptr);
-    ID3D11ShaderResourceView* noViews[10] = {};
+    ID3D11ShaderResourceView* noViews[11] = {};
 
     // 自動露出とブルームが読む、1 サンプルの HDR。
     ID3D11ShaderResourceView* src = in.hdrView;
@@ -849,12 +948,12 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
     const bool depthUsed = dof || k.motion[0] > 0;
-    ID3D11ShaderResourceView* views[10] = {in.hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
-                                           lutView_.Get(), depthUsed ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr};
-    ctx->PSSetShaderResources(0, 10, views);
+    ID3D11ShaderResourceView* views[11] = {in.hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
+                                           lutView_.Get(), depthUsed ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr, velocity};
+    ctx->PSSetShaderResources(0, 11, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);
-    ctx->PSSetShaderResources(0, 10, noViews);
+    ctx->PSSetShaderResources(0, 11, noViews);
     if (fxaa) {
         ctx->OMSetRenderTargets(1, &in.target, nullptr);
         ID3D11ShaderResourceView* ldr = ldrView_.Get();

@@ -293,5 +293,7 @@
   "アーチの太さ": "Arch thickness",
   "脚と弧の太さ (外の幅に対する割合)": "How thick the legs and the curve are (as a share of the outer width)",
   "アーチを分ける数": "Arch segments",
-  "弧をいくつの四角に分けるか (多いほど丸い。当たりのかけらの数も同じ)": "How many blocks the curve is split into (more is rounder; the collider uses the same pieces)"
+  "弧をいくつの四角に分けるか (多いほど丸い。当たりのかけらの数も同じ)": "How many blocks the curve is split into (more is rounder; the collider uses the same pieces)",
+  "速度の絵を見る (確かめ用)": "Show the velocity picture (for checking)",
+  "仕上げの代わりに、各点が前のフレームからどれだけ動いたかを色で見せます (止まっている所は灰色、右へ動く所は赤く、下へ動く所は緑に)。TAA と動きのブレが使う絵です": "Instead of the finish, shows in color how far each point moved since the previous frame (still areas are gray, motion to the right turns red, downward motion turns green). TAA and motion blur use this picture"
 }

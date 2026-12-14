@@ -1142,19 +1142,21 @@ private:
                                       : p.active ? theme::SceneObject()
                                                  : theme::SceneObjectInactive();
                 meshes_.push_back({p.mesh, p.world, Tinted(col, p.tint), p.castShadow, {}, {0, 0, 0, 0}, Moving(p.id)});
+                meshes_.back().motionId = MotionIdOf(p.id);
                 meshOwners_.push_back({p.id, nullptr});
             } else if (p.mesh) {
                 // モデルは自分の色を持つ: 選んだものは縁が光る (枠も付く)。
                 const ui::Color glow = theme::SceneSelectedGlow();
                 meshes_.push_back({p.mesh, p.world, Tinted(p.active ? theme::SceneModel() : theme::SceneModelInactive(), p.tint), p.castShadow,
                                    p.materials, selected ? glow : glow.Alpha(0), Moving(p.id)});
+                meshes_.back().motionId = MotionIdOf(p.id);
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
                 const ui::Color col = gameLook   ? kPlainShapeColor
                                       : selected ? theme::SceneObjectSelected()
                                       : p.active ? theme::SceneObject()
                                                  : theme::SceneObjectInactive();
-                boxes_.push_back({p.world, Tinted(col, p.tint), p.castShadow, Moving(p.id)});
+                boxes_.push_back({p.world, Tinted(col, p.tint), p.castShadow, Moving(p.id), MotionIdOf(p.id)});
             }
             if (selected) Outline(p.world, p.min, p.max, theme::Accent);
         }
