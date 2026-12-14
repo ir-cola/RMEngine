@@ -125,6 +125,13 @@ struct SkyProgram {
     Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
 };
 
+// 材質のシェーダー (MaterialShader.h): MeshPS に差し込む部分のテキストと、プラグインの面の塗り (RenderFrame::surface の
+// コード) ごとに作った MeshPS (null: 作れない - もう試さない。UI のスレッドだけで使う)。
+struct MaterialProgram {
+    std::string text;
+    mutable std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID3D11PixelShader>> ps;
+};
+
 std::shared_ptr<const GpuPlaces> Renderer::UploadPlaces(std::span<const BundlePlace> places, std::string* error) {
     auto fail = [&](const char* why) {
         if (error) *error = why;
@@ -315,6 +322,10 @@ struct Renderer::Shared {
     std::vector<std::weak_ptr<const GpuTexture>> streamed;
     std::mutex skyMutex;
     std::unordered_map<std::string, std::weak_ptr<const SkyProgram>> skies;
+    // 材質のシェーダー: その秒の定数バッファー (b4)、これまでにテキストから作ったプログラム。
+    Ptr<ID3D11Buffer> materialFrame;
+    std::mutex materialMutex;
+    std::unordered_map<std::string, std::weak_ptr<const MaterialProgram>> materials;
     // シャドウマップ (光から見た深度): 太陽のもの (1 枚、または kCascades 枚) と、点光源・スポットの
     // もの (kLocalShadowSlices)。最初に要るときに作る。と、上からの地図 (雨・雪・濡れ:
     // Lighting.h の PlanCover)。
@@ -327,6 +338,8 @@ struct Renderer::Shared {
     // 入口 `entry` (MeshPS / TerrainPS) のピクセルシェーダー (プラグインの手 `surface` 入り)。作れない: MeshPS は手の無い物、
     // ほかは null。
     ID3D11PixelShader* PsFor(std::string_view entry, std::string_view surface);
+    // 材質のシェーダーの MeshPS (プラグインの手 `surface` 入り)。作れない: null と *error (1 回だけ作ろうとする)。
+    ID3D11PixelShader* MaterialPs(const MaterialProgram& program, std::string_view surface, std::string* error = nullptr);
 };
 
 namespace {
@@ -368,6 +381,17 @@ bool SamePictures(const DrawMaterial* a, const DrawMaterial* b) {
     };
     for (int k = 0; k < 4; ++k) {
         if (texture(a, k) != texture(b, k)) return false;
+    }
+    // 材質のシェーダー (と、その絵の欄): 同じシェーダーでなければまとめない (数の欄は物ごとの数なので、違ってよい)。
+    const MaterialShaderDraw* sa = a ? &a->shader : nullptr;
+    const MaterialShaderDraw* sb = b ? &b->shader : nullptr;
+    const MaterialProgram* pa = sa ? sa->program.get() : nullptr;
+    const MaterialProgram* pb = sb ? sb->program.get() : nullptr;
+    if (pa != pb) return false;
+    if (pa) {
+        for (size_t k = 0; k < kMaterialShaderTextures; ++k) {
+            if (sa->textures[k] != sb->textures[k]) return false;
+        }
     }
     return true;  // (サンプラーは色の絵、つまり同じものに従う)
 }
@@ -451,6 +475,8 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
     if (FAILED(device->CreateBuffer(&cd, nullptr, &directionCb))) return fail("向きの地図");
     cd.ByteWidth = sizeof(float) * 4 * kSurfaceData;
     if (FAILED(device->CreateBuffer(&cd, nullptr, &surfaceCb))) return fail("面の塗り");
+    cd.ByteWidth = sizeof(float) * 4;
+    if (FAILED(device->CreateBuffer(&cd, nullptr, &materialFrame))) return fail("材質のシェーダーの秒");
 
     D3D11_RASTERIZER_DESC rd{};
     rd.FillMode = D3D11_FILL_SOLID;
@@ -600,6 +626,21 @@ ID3D11PixelShader* Renderer::Shared::PsFor(std::string_view entry, std::string_v
     return ps.Get();
 }
 
+ID3D11PixelShader* Renderer::Shared::MaterialPs(const MaterialProgram& program, std::string_view surface, std::string* error) {
+    const std::string key(surface);
+    if (const auto it = program.ps.find(key); it != program.ps.end()) return it->second.Get();
+    Ptr<ID3D11PixelShader>& ps = program.ps[key];  // (失敗したら null: もう試さない)
+    Ptr<ID3DBlob> code;
+    std::string why;
+    if (!Compile(RendererShaderText(surface, program.text), "material", "MeshPS", "ps_4_0", code, &why) ||
+        FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) {
+        if (why.empty()) why = "材質のシェーダーを GPU に載せられませんでした";
+        if (error) *error = why;
+        ps.Reset();
+    }
+    return ps.Get();
+}
+
 bool Renderer::Shared::EnsureLayer(ShadowMaps& maps) {
     if (maps.layerSrv) return true;
     if (!maps.texture) return false;
@@ -635,6 +676,7 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     bonesView_.Reset();
     thingsCapacity_ = drawsCapacity_ = bonesCapacity_ = 0;
     pictureSets_.clear();
+    shaderSets_.clear();
     picture_.Reset();
     multisample_.Reset();
     rtv_.Reset();
@@ -733,6 +775,25 @@ std::shared_ptr<const SkyProgram> Renderer::MakeSky(const std::string& hlsl, std
     }
     std::lock_guard lock(s.skyMutex);
     s.skies[hlsl] = program;
+    return program;
+}
+
+std::shared_ptr<const MaterialProgram> Renderer::MakeMaterial(const std::string& hlsl, std::string* error) {
+    if (!shared_) {
+        if (error) *error = "3D の描画が始まっていません";
+        return nullptr;
+    }
+    Shared& s = *shared_;
+    std::lock_guard lock(s.materialMutex);
+    std::erase_if(s.materials, [](const auto& kv) { return kv.second.expired(); });
+    if (const auto it = s.materials.find(hlsl); it != s.materials.end()) {
+        if (auto found = it->second.lock()) return found;
+    }
+    auto program = std::make_shared<MaterialProgram>();
+    program->text = hlsl;
+    // (面の塗りの無いものを今作る: 間違いはここで分かる。面の塗りがあるフレームは、初めて描くときにもう 1 つ作る)
+    if (!s.MaterialPs(*program, {}, error)) return nullptr;
+    s.materials[hlsl] = program;
     return program;
 }
 
@@ -1316,7 +1377,7 @@ uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight) {
     return at;
 }
 
-uint32_t Renderer::AddMaterial(const DrawMaterial& m) {
+uint32_t Renderer::AddMaterial(const DrawMaterial& m, bool shader) {
     const auto at = static_cast<uint32_t>(things_.size());
     const float mode = m.alpha == AlphaMode::Mask ? 1.f : m.alpha == AlphaMode::Blend ? 2.f : 0.f;
     things_.emplace_back();
@@ -1327,6 +1388,10 @@ uint32_t Renderer::AddMaterial(const DrawMaterial& m) {
     things_.push_back({m.metallic, m.roughness, m.normalScale, flag(m.metalRough, 1)});
     things_.push_back({m.emissive.r, m.emissive.g, m.emissive.b, m.emission ? 1.f : 0.f});
     things_.push_back({m.uvScale.x, m.uvScale.y, m.uvOffset.x, m.uvOffset.y});
+    if (shader && m.shader.program) {  // 材質のシェーダーの数の欄 (MaterialShader.h の AssembleMaterial が読む: kMaterialFloat4s の後ろ)
+        const size_t n = std::min<size_t>(m.shader.values.size(), kMaterialShaderValues);
+        things_.insert(things_.end(), m.shader.values.begin(), m.shader.values.begin() + static_cast<std::ptrdiff_t>(n));
+    }
     return at;
 }
 
@@ -1397,9 +1462,17 @@ void Renderer::Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCoun
 }
 
 uint32_t Renderer::PictureSet(const DrawMaterial* m) {
-    if (!m || (!m->texture && !m->metalRough && !m->normal && !m->emission)) return 0;
-    const std::array<const void*, 5> key{m->texture.get(), m->metalRough.get(), m->normal.get(), m->emission.get(),
-                                         m->texture ? static_cast<const void*>(&kSamplerMark[SamplerIndex(m->texture->sampling)]) : nullptr};
+    if (!m || (!m->texture && !m->metalRough && !m->normal && !m->emission && !m->shader.program)) return 0;
+    // 材質のシェーダーとその絵の欄の組の番号 (0: シェーダー無し)。番号をそのまま鍵の 6 つ目に入れる。
+    uintptr_t shaderSet = 0;
+    if (m->shader.program) {
+        std::array<const void*, 1 + kMaterialShaderTextures> sk{m->shader.program.get()};
+        for (size_t k = 0; k < kMaterialShaderTextures; ++k) sk[1 + k] = m->shader.textures[k].get();
+        shaderSet = shaderSets_.try_emplace(sk, static_cast<uint32_t>(shaderSets_.size() + 1)).first->second;
+    }
+    const std::array<const void*, 6> key{m->texture.get(), m->metalRough.get(), m->normal.get(), m->emission.get(),
+                                         m->texture ? static_cast<const void*>(&kSamplerMark[SamplerIndex(m->texture->sampling)]) : nullptr,
+                                         reinterpret_cast<const void*>(shaderSet)};
     const auto [it, added] = pictureSets_.try_emplace(key, static_cast<uint32_t>(pictureSets_.size() + 1));
     return it->second;
 }
@@ -1635,6 +1708,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     draws_.clear();
     cmds_.clear();
     terrainLooks_.clear();
+    partLooks_.clear();
     mergeFloor_ = 0;
     static const DrawMaterial kWhite;
     const uint32_t white = AddMaterial(kWhite);
@@ -1645,9 +1719,12 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             continue;
         }
         it.firstMaterial = static_cast<uint32_t>(things_.size());
+        it.firstLook = static_cast<uint32_t>(partLooks_.size());
         for (const MeshPart& part : it.mesh->parts) {
-            AddMaterial(part.material >= 0 && static_cast<size_t>(part.material) < it.materials.size() ? it.materials[static_cast<size_t>(part.material)]
-                                                                                                         : kWhite);
+            partLooks_.push_back(AddMaterial(part.material >= 0 && static_cast<size_t>(part.material) < it.materials.size()
+                                                 ? it.materials[static_cast<size_t>(part.material)]
+                                                 : kWhite,
+                                             true));
         }
     }
     auto materialOf = [](const Item& it, const MeshPart& part) -> const DrawMaterial& {
@@ -1659,7 +1736,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     };
     auto partDraw = [&](const Item& it, const MeshPart& part) {
         const auto k = static_cast<uint32_t>(&part - it.mesh->parts.data());
-        const uint32_t look = it.terrain ? it.firstMaterial : it.firstMaterial + k * kMaterialFloat4s;
+        const uint32_t look = it.terrain ? it.firstMaterial : partLooks_[it.firstLook + k];
         Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform), it.terrain ? nullptr : &materialOf(it, part), it.terrain);
     };
 
@@ -1833,6 +1910,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     keys_.clear();
     refs_.clear();
     pictureSets_.clear();
+    shaderSets_.clear();
     for (uint32_t i = 0; i < items_.size(); ++i) {
         const Item& it = items_[i];
         if (!it.seen) continue;
@@ -1840,7 +1918,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             const MeshPart& part = it.mesh->parts[k];
             if (isSeeThrough(it, part)) continue;
             if (it.terrain) {  // 塗り分け: シェーダーの種類 1 (ふつうの物の後に、見た目ごとにまとめて)
-                const std::array<const void*, 5> key{it.terrain, nullptr, nullptr, nullptr, &kTerrainMark};
+                const std::array<const void*, 6> key{it.terrain, nullptr, nullptr, nullptr, &kTerrainMark, nullptr};
                 const auto [set, added] = pictureSets_.try_emplace(key, static_cast<uint32_t>(pictureSets_.size() + 1));
                 keys_.push_back({1, set->second, it.mesh->serial, k});
             } else {
@@ -2086,12 +2164,37 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         terrainBound = true;
     };
     // solidOnly: 不透明の材質のものだけ (AO の深度。穴の開く材質・透ける材質は描かない)。
+    // 材質のシェーダーの MeshPS (作れない: null。わけはコンソールに 1 回: MaterialPs は同じ組を 2 度作ろうとしない)。
+    auto materialPs = [&](const MaterialProgram& program) -> ID3D11PixelShader* {
+        std::string why;
+        ID3D11PixelShader* ps = s.MaterialPs(program, surfaceCode, &why);
+        if (!ps && !why.empty()) {
+            std::replace(why.begin(), why.end(), '\n', ' ');
+            log::Error("材質のシェーダーを作れません (その材質はシェーダーなしで描きます): {}", why);
+        }
+        return ps;
+    };
+    // 材質のシェーダーが読む秒 (b4) とサンプラー (s3 なめらか・s4 くっきり。どちらも繰り返し)。絵を描くパスの前に。
+    auto bindMaterialFrame = [&] {
+        ID3D11Buffer* mcb = s.materialFrame.Get();
+        ctx->PSSetConstantBuffers(4, 1, &mcb);
+        TextureSampling sharp;
+        sharp.filter = asset::TextureFilter::Sharp;
+        ID3D11SamplerState* ms[2] = {s.samplers[SamplerIndex(TextureSampling{})].Get(), s.samplers[SamplerIndex(sharp)].Get()};
+        ctx->PSSetSamplers(3, 2, ms);
+    };
+    {
+        const float mf[4] = {std::isfinite(f.time) ? f.time : 0.f, 0, 0, 0};
+        ctx->UpdateSubresource(s.materialFrame.Get(), 0, nullptr, mf, 0, 0);
+    }
+    bool materialBound = false;  // 材質のシェーダーの絵 (t48..) を結んだ (最後に外す)
     auto run = [&](size_t first, size_t end, bool painted, ID3D11VertexShader* plainVs, ID3D11VertexShader* skinnedVs, ID3D11VertexShader* deformedVs,
                    bool solidOnly = false) {
         const DrawMaterial* pictures = nullptr;
         bool any = false;
         const TerrainLook* terrainNow = nullptr;
         ID3D11VertexShader* vsNow = nullptr;
+        ID3D11PixelShader* psNow = painted ? meshPs : nullptr;  // (呼ぶ側が絵のパスの前に meshPs を結んでいる)
         for (size_t k = first; k < end; ++k) {
             const Cmd& cmd = cmds_[k];
             if (painted && cmd.terrain && !terrainPs) continue;  // (塗り分けのシェーダーが作れない: 描かない)
@@ -2110,11 +2213,13 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             if (painted && cmd.terrain) {
                 if (cmd.terrain != terrainNow) {
                     if (!terrainNow) ctx->PSSetShader(terrainPs, nullptr, 0);
+                    psNow = terrainPs;
                     bindTerrain(*cmd.terrain);
                     terrainNow = cmd.terrain;
                 }
             } else if (painted && terrainNow) {  // (塗り分けの後のふつうの物: シェーダーと絵を戻す)
                 ctx->PSSetShader(meshPs, nullptr, 0);
+                psNow = meshPs;
                 terrainNow = nullptr;
                 any = false;
             }
@@ -2127,11 +2232,26 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 // (色の絵が決める: フィルタと端の扱いは、画像の取り込みの設定)
                 ID3D11SamplerState* sampler = s.samplers[mat.texture ? SamplerIndex(mat.texture->sampling) : 0].Get();
                 ctx->PSSetSamplers(1, 1, &sampler);
+                // 材質のシェーダー (MaterialShader.h): そのシェーダーと絵の欄。作れないシェーダー: エンジンの塗り。
+                ID3D11PixelShader* want = mat.shader.program ? materialPs(*mat.shader.program) : nullptr;
+                if (want) {
+                    ID3D11ShaderResourceView* own[kMaterialShaderTextures];
+                    for (size_t t = 0; t < kMaterialShaderTextures; ++t) own[t] = view(mat.shader.textures[t].get());
+                    ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, own);
+                    materialBound = true;
+                }
+                if (!want) want = meshPs;
+                if (want != psNow) {
+                    ctx->PSSetShader(want, nullptr, 0);
+                    psNow = want;
+                }
                 pictures = cmd.material;
                 any = true;
             }
             ctx->DrawIndexedInstanced(cmd.indexCount, cmd.instances, cmd.firstIndex, 0, cmd.slot);
         }
+        // (材質のシェーダーで終わった: 後に描く物 - 草の束・プラグインの物 - のために、ふつうの MeshPS に戻す)
+        if (painted && psNow != meshPs && psNow != terrainPs) ctx->PSSetShader(meshPs, nullptr, 0);
     };
 
     // CDLOD の地形: 格子 1 つを節ごとに (インスタンス)。頂点シェーダー (PatchVS) が高さの絵 (t46) と節の列 (t13) を読み、
@@ -2421,6 +2541,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
     ctx->PSSetShaderResources(9, 1, &aoView);  // (無い: 外す。frame の ao.x が 0)
     ctx->PSSetShader(meshPs, nullptr, 0);
+    bindMaterialFrame();
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
     drawPatches(false);
     drawBundles(false);
@@ -2472,6 +2593,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
         ctx->PSSetShader(meshPs, nullptr, 0);
+        bindMaterialFrame();  // (プラグインの固い物が変えたかもしれない)
         run(floorEnd, seeThroughEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
         ctx->OMSetDepthStencilState(s.depth.Get(), 0);
     }
@@ -2604,6 +2726,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(0, 8, noSrvs);
     ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
     ctx->PSSetShaderResources(10, 1, noSrvs);
+    if (materialBound) ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, noSrvs);
     if (terrainBound) {
         const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
         ctx->PSSetShaderResources(kTerrainFirstSlot, kTerrainSlots, none.data());
