@@ -4,6 +4,7 @@
 
 #include "Test.h"
 
+#include "base/Utf.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
@@ -1356,6 +1357,143 @@ RM_TEST(GameUi_Input_ClickTypeSubmitAndCancel) {
     // 押せない欄には打てない。
     PartIn<UiButton>(s, field).interactable = false;
     CHECK(!StartTyping(s, state, field));
+}
+
+RM_TEST(GameUi_Input_MultilineKeys) {
+    UiInputField f;
+    f.multiline = true;
+    std::wstring text;
+    int caret = 0, anchor = 0;
+    TypeInto(text, caret, anchor, f, Chars(L"ab"));
+    // Shift+Enter は改行、Enter だけは決定。
+    UiTypeResult r = TypeInto(text, caret, anchor, f, Keys({{ui::Key::Enter, false, true}}));
+    CHECK(text == L"ab\n" && caret == 3 && r.changed && !r.submitted);
+    TypeInto(text, caret, anchor, f, Chars(L"cde"));
+    CHECK(text == L"ab\ncde" && caret == 6);
+    // ↑ ↓ (並べた物が無ければ改行で分けた行の文字の数): 短い行では終わり、戻ると元の所。
+    float goal = -1;
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Up}}), {}, nullptr, &goal);
+    CHECK(caret == 2);
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Down}}), {}, nullptr, &goal);
+    CHECK(caret == 6);
+    // 並べた物 (1 文字 10・1 行 20): 横の所を DIP で保つ。Shift で選ぶ。
+    const UiTextLines lines = MonoLines(text, 10, 20);
+    goal = -1;
+    caret = anchor = 4;  // (2 行目の 1 文字目の後: x 10)
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Up, false, true}}), {}, &lines, &goal);
+    CHECK(caret == 1 && anchor == 4 && Near(goal, 10));
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Down}}), {}, &lines, &goal);
+    CHECK(caret == 4 && anchor == 4);
+    // Home End はその行、Ctrl で全体。上の行の上は頭、下の行の下は最後。
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Home}}));
+    CHECK(caret == 3);
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::End}}));
+    CHECK(caret == 6);
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Home, true}}));
+    CHECK(caret == 0);
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::Down}, {ui::Key::Down}}));
+    CHECK(caret == 6);
+    r = TypeInto(text, caret, anchor, f, Keys({{ui::Key::Enter}}));
+    CHECK(r.submitted && text == L"ab\ncde");
+    // 貼り付けの改行は改行のまま (CRLF は 1 つ)。1 行の欄・パスワードでは空白、Shift+Enter も決定。
+    UiClipboard clip;
+    clip.get = [] { return std::wstring(L"x\r\ny"); };
+    TypeInto(text, caret, anchor, f, Keys({{ui::Key::V, true}}), clip);
+    CHECK(text == L"ab\ncdex\ny");
+    UiInputField one;
+    std::wstring t1;
+    int c1 = 0, a1 = 0;
+    TypeInto(t1, c1, a1, one, Keys({{ui::Key::V, true}}), clip);
+    CHECK(t1 == L"x y");
+    one.multiline = true;
+    one.password = true;
+    CHECK(!InputMultiline(one) && TypeInto(t1, c1, a1, one, Keys({{ui::Key::Enter, false, true}})).submitted && t1 == L"x y");
+}
+
+RM_TEST(GameUi_Input_LinesHitMoveAndScroll) {
+    const UiTextLines l = MonoLines(L"ab\ncde", 10, 20);
+    CHECK(l.lines.size() == 2 && l.lines[1].start == 3 && l.lines[1].end == 6 && Near(l.size.x, 30) && Near(l.size.y, 40));
+    CHECK(LinesHit(l, {26, 30}) == 6 && LinesHit(l, {-5, -5}) == 0 && LinesHit(l, {99, 99}) == 6 && LinesHit(l, {14, 5}) == 1);
+    CHECK(Near(CaretBox(l, 6), {30, 20, 0, 20}) && LineOf(l, 3) == 1 && LineOf(l, 2) == 0);
+    float goal = -1;
+    CHECK(LinesMove(l, 6, -1, goal) == 2 && Near(goal, 30) && LinesMove(l, 2, 1, goal) == 6);
+    CHECK(LinesMove(l, 4, -5, goal) == 0 && LinesMove(l, 1, 9, goal) == 6);
+    // 折り返し (改行なし): 行の終わりは次の行の始まりなので、上の行では選ばない。
+    UiTextLines w;
+    w.shown = L"abcdef";
+    w.lines = {{0, 3, 0, 20, {0, 10, 20, 30}}, {3, 6, 20, 20, {0, 10, 20, 30}}};
+    w.size = {30, 40};
+    CHECK(LinesHit(w, {99, 5}) == 2 && LineOf(w, 3) == 1 && LinesHit(w, {99, 25}) == 6);
+    // 1 行: カーソルが右の端を越えると左へ動かし、入るなら揃えのとおり。
+    UiInputField f;
+    const UiBox box{0, 0, 200, 40};  // 余白 16: 中は 16 .. 184 (幅 168)
+    const UiTextLines longLine = MonoLines(std::wstring(40, L'a'), 10, 20);
+    Vec2 sc = FollowCaret(f, InputInner(f, box), longLine, 40, {0, 0});
+    CHECK(Near(sc.x, 400 - 166) && Near(sc.y, 0));
+    CHECK(Near(FollowCaret(f, InputInner(f, box), longLine, 3, sc).x, 30));
+    CHECK(Near(InputPlace(f, UiAlignX::Left, UiAlignY::Middle, box, longLine, sc).origin.x, 16 - 234));
+    const UiInputPlace shortPlace = InputPlace(f, UiAlignX::Center, UiAlignY::Middle, box, MonoLines(L"ab", 10, 20), {50, 0});
+    CHECK(Near(shortPlace.origin.x, 16 + (168 - 20) * 0.5f) && Near(shortPlace.origin.y, 10));
+    // 複数行: 上下の余白の中で縦に動かす。
+    f.multiline = true;
+    const UiBox tall{0, 0, 200, 100};  // 中は 8 .. 92 (高さ 84)
+    std::wstring ten;
+    for (int i = 0; i < 10; ++i) ten += i ? L"\nx" : L"x";
+    const UiTextLines many = MonoLines(ten, 10, 20);
+    sc = FollowCaret(f, InputInner(f, tall), many, static_cast<uint32_t>(ten.size()), {0, 0});
+    CHECK(Near(sc.y, 200 - 84) && Near(sc.x, 0));
+    CHECK(Near(FollowCaret(f, InputInner(f, tall), many, 0, sc).y, 0));
+    CHECK(Near(ClampInputScroll(f, InputInner(f, tall), many, {0, 999}).y, 116));
+    CHECK(Near(InputPlace(f, UiAlignX::Center, UiAlignY::Middle, tall, many, {0, 50}).origin.y, 8 - 50));
+}
+
+RM_TEST(GameUi_Input_ClickAndDragPlaceTheCaret) {
+    Scene s = ControlsScene();
+    const int canvas = Canvas1280(s);
+    const int field = MakeControl<UiInputField>(s, canvas, {0, 0}, {400, 80}, "名前");
+    PartIn<UiInputField>(s, field).text = "abcdef";
+    const UiTree t = BuildUi(s, {});
+    const UiNode* n = t.Find(field);
+    CHECK(n != nullptr);
+    if (!n) return;
+    // 描く方が出した並び (1 文字 10): その上の点を押すと、そこにカーソル。
+    PutDrawnLines(field, MonoLines(L"abcdef", 10, 20));
+    const UiInputPlace place = InputPlace(PartIn<UiInputField>(s, field), UiAlignX::Center, UiAlignY::Middle, n->box, MonoLines(L"abcdef", 10, 20), {0, 0});
+    auto at = [&](float x) { return Apply(n->self, {place.origin.x + x, place.origin.y + 5}); };
+    const auto actions = game_production::DefaultInputActions();
+    InputFrame none;
+    UiFocus state;
+    StepUi(s, t, at(31), true, true, false, actions, &none, &none, 0.016f, state);
+    UiInputField& f = PartIn<UiInputField>(s, field);
+    CHECK(state.typing == field && f.caret == 3 && f.anchor == 3);
+    // 押したまま動かす: 押した所からそこまでを選ぶ。離した後は動かない。
+    StepUi(s, t, at(52), true, false, false, actions, &none, &none, 0.016f, state);
+    CHECK(f.caret == 5 && f.anchor == 3);
+    StepUi(s, t, at(52), false, false, true, actions, &none, &none, 0.016f, state);
+    StepUi(s, t, at(0), false, false, false, actions, &none, &none, 0.016f, state);
+    CHECK(f.caret == 5 && f.anchor == 3 && state.typing == field && state.selecting == 0);
+    // 並びが今の文字のものでない (打った後・まだ描いていない): 位置は変えない。
+    f.text = "abcdefg";
+    StepUi(s, t, at(11), true, true, false, actions, &none, &none, 0.016f, state);
+    CHECK(f.caret == 5);
+    StepUi(s, t, at(11), false, false, true, actions, &none, &none, 0.016f, state);
+
+    // 複数行の欄の上のホイール: 文字を動かし、カーソルは追わない。
+    const int memo = MakeControl<UiInputField>(s, canvas, {0, 200}, {400, 80}, "メモ");  // (中の高さ 64)
+    UiInputField& m = PartIn<UiInputField>(s, memo);
+    m.multiline = true;
+    std::wstring ten;
+    for (int i = 0; i < 10; ++i) ten += i ? L"\nx" : L"x";
+    m.text = WideToUtf8(ten);
+    const UiTree t2 = BuildUi(s, {});
+    PutDrawnLines(memo, MonoLines(ten, 10, 20));
+    InputFrame wheel;
+    wheel.wheel = -1;  // (手前へ: 下を見る)
+    const UiNode* mn = t2.Find(memo);
+    if (!mn) return;
+    StepUi(s, t2, Apply(mn->self, {mn->box.x + 200, mn->box.y + 40}), false, false, false, actions, &wheel, &none, 0.016f, state);
+    CHECK(Near(m.scroll.y, 60) && !m.followCaret);
+    ForgetDrawnLines();
 }
 
 RM_TEST(GameUi_Slider_SnapDragAndKeys) {

@@ -21,6 +21,8 @@ public:
     std::wstring SelectedText() const { return text_.substr(SelStart(), SelEnd() - SelStart()); }
 
     void SetMaxLength(size_t n) { maxLength_ = n; }
+    // 改行を残す (複数行の欄。CRLF と CR は LF 1 つに)。既定は空白にする。
+    void SetKeepNewlines(bool on) { keepNewlines_ = on; }
 
     // extend = アンカーを保つ (Shift を押している)。word = Ctrl を押している。
     void SetCaret(size_t pos, bool extend);
@@ -31,7 +33,7 @@ public:
     void SelectAll();
 
     // すべて、テキストが変わったら true を返す。
-    // Insert は選択を置き換える。改行は空白になり、ほかの制御文字は捨てる。
+    // Insert は選択を置き換える。改行は空白になり (SetKeepNewlines では LF)、ほかの制御文字は捨てる。
     bool Insert(std::wstring_view s);
     bool Backspace(bool word);
     bool Delete(bool word);
@@ -63,6 +65,7 @@ private:
     size_t caret_ = 0;
     size_t anchor_ = 0;
     size_t maxLength_ = 1024;
+    bool keepNewlines_ = false;
     std::vector<State> undo_, redo_;
     Kind last_ = Kind::None;  // 前の編集の種類 (同じ種類が続くと 1 つの戻る所にまとめる)
 };

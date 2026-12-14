@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.156",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI の入力欄: 文字の途中を押すとそこにカーソルが出て、押したまま動かすと選べるようになりました。インスペクターの「複数行」をオンにすると、枠の幅で折り返し、Shift+Enter で改行、↑ ↓ で行を移り、はみ出したら縦に動きます (ホイールでも)",
+          "en": "Game UI input fields: clicking inside the text puts the caret there, and dragging selects. Turn on Multiline in the inspector to wrap at the frame width, start new lines with Shift+Enter, move between lines with Up / Down and scroll vertically when the text overflows (also with the wheel)"
+        }
+      ]
+    },
+    {
       "version": "0.0.155",
       "date": "2026-12-12",
       "items": [

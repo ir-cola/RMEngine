@@ -471,6 +471,9 @@ struct UiInputField {
     UiInputContent content = UiInputContent::Any;
     RM_PROPERTY(Edit, Label="パスワード", Tooltip="打った文字を ● で隠します (コピーもできません)") bool password = false;
     RM_PROPERTY(Edit, Label="左右の余白", Tooltip="枠の左右と文字の間 (DIP)", Min=0, Max=1000) float padding = 16;
+    RM_PROPERTY(Edit, Label="複数行", Tooltip="Shift+Enter で改行します (Enter は決定)。枠の幅で折り返し、はみ出したら縦に動きます (ホイールでも)。パスワードでは 1 行のまま")
+    bool multiline = false;
+    RM_PROPERTY(Edit, Label="上下の余白", Tooltip="枠の上下と文字の間 (DIP。複数行のとき)", Min=0, Max=1000, ShowIf="multiline") float paddingY = 8;
     RM_PROPERTY(Edit, Label="カーソルの色", Min=0, Max=1) Color caretColor{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="選んだ所の色", Min=0, Max=1) Color selectionColor{0.35f, 0.55f, 1, 0.45f};
     RM_TRANSIENT() bool typing = false;   // 今この欄に打っている (UI サービス)
@@ -478,6 +481,9 @@ struct UiInputField {
     RM_TRANSIENT() int anchor = 0;        // 選び始めた所 (caret と違えば選んでいる)
     RM_TRANSIENT() std::string composing; // IME で変換中の文字 (UTF-8。まだ text に入っていない)
     RM_TRANSIENT() int composingCaret = 0;
+    RM_TRANSIENT() Vec2 scroll{0, 0};      // 文字をどれだけ動かして見せているか (1 行は横、複数行は縦。UI サービス)
+    RM_TRANSIENT() bool followCaret = true; // カーソルが見えるように動かす (ホイールで動かすとやめ、カーソルが動くとまた)
+    RM_TRANSIENT() float goalX = -1;        // ↑ ↓ で行を移るときに保つ横の所 (-1: 今のカーソルの所)
 };
 
 RM_ENUM(Label="トグルの形")

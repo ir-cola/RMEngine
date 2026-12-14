@@ -73,6 +73,7 @@ struct UiChange {
 struct UiFocus {
     int typing = 0;              // 文字を打っている入力欄 (0: なし。その間キーとパッドで選ぶのは止まる)
     std::string typedBefore;     // 打ち始めたときの文字 (Esc で戻す)
+    int selecting = 0;           // マウスで押したまま文字を選んでいる入力欄 (0: なし)
     int scrolling = 0;           // マウスで動かしているスクロール (0: なし)
     bool thumb = false;          // ... そのスクロールバーのつまみを (縦なら thumbVertical)
     bool thumbVertical = true;
@@ -178,6 +179,7 @@ public:
         (void)kept;
         state_ = {};
         motion_ = {};
+        ForgetDrawnLines();  // (同じ番号の別の物の並びを使わない)
     }
     UiMotionWorld& Motion() { return motion_; }
     // いまのフォーカス、ウィンドウ、マウス (エディターの デバッグ パネル)。

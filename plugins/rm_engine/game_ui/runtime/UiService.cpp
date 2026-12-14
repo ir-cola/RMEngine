@@ -68,6 +68,27 @@ UiBox ScreenBox(const UiNode& n) {
 
 // --- 入力の部品の 1 フレーム (StepUi の中) ---------------------------------------------------------
 
+// 入力欄の描いた並び (今の文字のものだけ。無ければ null)。
+std::optional<UiTextLines> LinesNow(const UiInputField& f, int entity) {
+    std::optional<UiTextLines> l = DrawnLines(entity);
+    if (!l || l->lines.empty() || l->shown != InputView(f).shown) return std::nullopt;
+    return l;
+}
+
+// 入力欄 `n` の点 `pointer` (画面) の所の文字の位置 (text の UTF-16)。分からない (まだ描いていない・
+// IME で変換中) なら nullopt。
+std::optional<int> InputHit(const UiNode& n, const UiInputField& f, Vec2 pointer) {
+    if (!f.composing.empty()) return std::nullopt;
+    const std::wstring text = Utf8ToWide(f.text);
+    if (text.empty()) return 0;
+    const auto lines = LinesNow(f, n.entity);
+    const auto local = Local(n, pointer);
+    if (!lines || !local) return std::nullopt;
+    const UiText style = n.text ? *n.text : UiText{};
+    const UiInputPlace place = InputPlace(f, style.alignX, style.alignY, n.box, *lines, f.scroll);
+    return ShownToText(f, text, LinesHit(*lines, {local->x - place.origin.x, local->y - place.origin.y}));
+}
+
 // スライダーを `v` に (刻みに合わせる)。変わったら *changes に。
 void SetSlider(UiSlider& s, int entity, float v, std::vector<UiChange>& changes) {
     const float before = SliderSnap(s, s.value);
@@ -229,6 +250,8 @@ bool StartTyping(game_production::Scene& scene, UiFocus& state, int entity) {
     f->caret = f->anchor = static_cast<int>(Utf8ToWide(f->text).size());
     f->composing.clear();
     f->composingCaret = 0;
+    f->goalX = -1;
+    f->followCaret = true;
     return true;
 }
 
@@ -244,6 +267,9 @@ void StopTyping(game_production::Scene& scene, UiFocus& state, bool restore, std
         if (changes) changes->push_back({id, false, 0.0, f->text});
     }
     f->caret = f->anchor = std::min(f->caret, static_cast<int>(Utf8ToWide(f->text).size()));
+    f->goalX = -1;
+    f->followCaret = true;
+    if (!InputMultiline(*f)) f->scroll = {0, 0};  // (1 行: 打っていない欄は頭から見せる)
 }
 
 UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<Vec2> pointer, bool down, bool wentDown, bool wentUp,
@@ -261,7 +287,10 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             StopTyping(scene, state, false);
         } else if (typed) {
             std::wstring text = Utf8ToWide(f->text);
-            const UiTypeResult r = TypeInto(text, f->caret, f->anchor, *f, *typed, clip ? *clip : UiClipboard{});
+            const int caretWas = f->caret;
+            const auto lines = f->composing.empty() ? LinesNow(*f, state.typing) : std::nullopt;  // (↑ ↓ の行)
+            const UiTypeResult r = TypeInto(text, f->caret, f->anchor, *f, *typed, clip ? *clip : UiClipboard{}, lines ? &*lines : nullptr, &f->goalX);
+            if (r.changed || f->caret != caretWas) f->followCaret = true;
             if (r.changed) {
                 f->text = WideToUtf8(text);
                 step.changes.push_back({state.typing, false, 0.0, f->text});
@@ -283,7 +312,44 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
     state.lastPointer = pointer;
     // ほかの所を押した: 打つのをやめる (文字はそのまま)。
     if (state.typing && pointer && wentDown && pr.hovered != state.typing) StopTyping(scene, state, false);
-    StepScroll(scene, tree, pointer, down, wentDown, now ? now->wheel : 0.f, pr.hovered, state);
+    // 入力欄を押した: 打ち始め、押した所にカーソル。押したまま動かすと、押した所からそこまでを選ぶ。
+    if (pointer && wentDown) {
+        const UiNode* n = pr.hovered ? tree.Find(pr.hovered) : nullptr;
+        if (n && n->input && n->button && n->button->interactable && StartTyping(scene, state, n->entity)) {
+            UiInputField* f = Mutable<UiInputField>(scene, n->entity);
+            state.selecting = n->entity;
+            if (const auto at = f ? InputHit(*n, *f, *pointer) : std::nullopt) {
+                f->caret = f->anchor = *at;
+                f->goalX = -1;
+                f->followCaret = true;
+            }
+        }
+    } else if (state.selecting && pointer && down && state.typing == state.selecting) {
+        const UiNode* n = tree.Find(state.selecting);
+        UiInputField* f = n && n->input ? Mutable<UiInputField>(scene, n->entity) : nullptr;
+        if (const auto at = f ? InputHit(*n, *f, *pointer) : std::nullopt) {
+            if (f->caret != *at) f->followCaret = true;  // (枠の外へ引くと、そちらへ動いていく)
+            f->caret = *at;
+            f->goalX = -1;
+        }
+    }
+    if (!down || state.typing != state.selecting) state.selecting = 0;
+    // ホイール: 複数行の入力欄の上なら、その文字を動かす (カーソルは追わない)。
+    float wheel = now ? now->wheel : 0.f;
+    if (pointer && wheel != 0 && pr.hovered) {
+        const UiNode* n = tree.Find(pr.hovered);
+        UiInputField* f = n && n->input && InputMultiline(*n->input) ? Mutable<UiInputField>(scene, n->entity) : nullptr;
+        const auto lines = f ? LinesNow(*f, n->entity) : std::nullopt;
+        if (lines) {
+            const UiBox inner = InputInner(*f, n->box);
+            if (lines->size.y - inner.h > 0.5f) {
+                f->scroll = ClampInputScroll(*f, inner, *lines, {0, f->scroll.y - wheel * lines->lines.front().height * 3.f});
+                f->followCaret = false;
+                wheel = 0;
+            }
+        }
+    }
+    StepScroll(scene, tree, pointer, down, wentDown, wheel, pr.hovered, state);
     if (pr.clicked) {
         step.clicked.push_back(pr.clicked);
         state.focus = pr.clicked;  // (キーはそこから続ける)
@@ -444,6 +510,12 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             sc->low = r.low;
             sc->high = r.high;
         }
+    }
+    // 打っている欄: カーソルが見えるように動かす (描く方が同じ式で描いた所。並びが古ければ次のフレームに)。
+    if (const UiNode* n = state.typing ? tree.Find(state.typing) : nullptr) {
+        UiInputField* f = Mutable<UiInputField>(scene, state.typing);
+        const auto lines = f && f->followCaret ? LinesNow(*f, state.typing) : std::nullopt;
+        if (lines) f->scroll = FollowCaret(*f, InputInner(*f, n->box), *lines, InputView(*f).caret, f->scroll);
     }
     // 打っている欄 (ホストは IME をつなぎ、候補の窓をその下に出す)。
     step.typing = state.typing;
@@ -700,6 +772,7 @@ UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, cons
 }
 
 UiService::~UiService() {
+    ForgetDrawnLines();
     if (PlayingLanguage() == &language_) SetPlayingLanguage(nullptr);
 }
 

@@ -490,5 +490,9 @@
   "新しい文字の表": "New text table",
   "中身はパネル「文字の表」で書きます (ゲームの設定の「言語」の「文字の表」に選んだ物)": "Write its contents in the \"Text table\" panel (for the tables picked in the game settings' \"Language\" → \"Text tables\")",
   "プレイヤーの画面": "Player screen",
-  "シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)": "When split by the scene setting \"Split screen\", lays out the UI inside this player's screen (hidden when that screen does not exist; 1P is the whole screen when not split)"
+  "シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)": "When split by the scene setting \"Split screen\", lays out the UI inside this player's screen (hidden when that screen does not exist; 1P is the whole screen when not split)",
+  "複数行": "Multiline",
+  "Shift+Enter で改行します (Enter は決定)。枠の幅で折り返し、はみ出したら縦に動きます (ホイールでも)。パスワードでは 1 行のまま": "Shift+Enter starts a new line (Enter submits). Wraps at the frame width and scrolls vertically when the text overflows (also with the wheel). Stays one line for passwords",
+  "上下の余白": "Top / bottom padding",
+  "枠の上下と文字の間 (DIP。複数行のとき)": "Space between the top / bottom edges and the text (DIP, when multiline)"
 }

@@ -621,43 +621,88 @@ void UiRenderer::DrawToggle(const UiNode& n, const Affine& full, const UiPaint& 
     dc_->SetTransform(old);
 }
 
+namespace {
+
+// DirectWrite が並べた文字を、位置と行の UiTextLines に写す (UI サービスのクリック・↑ ↓、描くカーソル)。
+// `width`: 並べた幅 (改行の後の空の行の横の所: 揃えのとおり)。
+UiTextLines LinesOf(IDWriteTextLayout* layout, const std::wstring& shown, float width, UiAlignX alignX, bool multiline) {
+    UiTextLines out;
+    out.shown = shown;
+    UINT32 count = 0;
+    layout->GetLineMetrics(nullptr, 0, &count);
+    std::vector<DWRITE_LINE_METRICS> lm(count);
+    if (count == 0 || FAILED(layout->GetLineMetrics(lm.data(), count, &count))) lm.clear();
+    const auto xAt = [&](uint32_t pos, bool trailing) {
+        FLOAT x = 0, y = 0;
+        DWRITE_HIT_TEST_METRICS hm{};
+        layout->HitTestTextPosition(pos, trailing ? TRUE : FALSE, &x, &y, &hm);
+        return static_cast<float>(x);
+    };
+    uint32_t pos = 0;
+    float top = 0;
+    for (const DWRITE_LINE_METRICS& m : lm) {
+        UiTextLine line;
+        line.start = pos;
+        line.end = pos + m.length - std::min(m.length, m.newlineLength);
+        line.top = top;
+        line.height = m.height;
+        for (uint32_t p = line.start; p <= line.end; ++p) {
+            // (行の終わり: 最後の文字の後ろの縁。折り返しの所では次の行の始まりにならないように)
+            line.xs.push_back(p == line.end && p > line.start ? xAt(p - 1, true) : xAt(p, false));
+        }
+        out.lines.push_back(std::move(line));
+        top += m.height;
+        pos += m.length;
+    }
+    // 改行で終わる文字: その後の空の行 (DirectWrite が行を作らないとき)。
+    if (out.lines.empty() || (!shown.empty() && shown.back() == L'\n' && out.lines.back().end < shown.size())) {
+        UiTextLine line;
+        line.start = line.end = static_cast<uint32_t>(shown.size());
+        line.top = top;
+        line.height = out.lines.empty() ? 0 : out.lines.back().height;
+        const float x = !multiline || alignX == UiAlignX::Left ? 0.f : alignX == UiAlignX::Center ? width * 0.5f : width;
+        line.xs.push_back(x);
+        top += line.height;
+        out.lines.push_back(std::move(line));
+    }
+    DWRITE_TEXT_METRICS tm{};
+    layout->GetMetrics(&tm);
+    out.size = {tm.widthIncludingTrailingWhitespace, std::max(top, tm.height)};
+    return out;
+}
+
+}  // namespace
+
 void UiRenderer::DrawInput(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
     const UiInputField& f = *n.input;
     const UiText style = n.text ? *n.text : UiText{};
     const UiInputView v = InputView(f, &ShownPlaceholder(f, book_, language_));
-    const float pad = std::clamp(f.padding, 0.f, n.box.w * 0.5f);
-    const UiBox in{n.box.x + pad, n.box.y, n.box.w - 2 * pad, n.box.h};
-    if (in.w <= 0 || in.h <= 0) return;
+    const bool multi = InputMultiline(f);
+    const UiBox inner = InputInner(f, n.box);
+    if (inner.w <= 0 || inner.h <= 0) return;
     const Font* font = FontOf(gfx, style.fontFile, asset);
     const std::wstring family = font ? font->family : Utf8ToWide(style.font.empty() ? std::string("Yu Gothic UI") : style.font);
     IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, std::max(style.size, 1.f), style.bold, style.italic);
     if (!fmt) return;
+    // 1 行: 折り返さず、揃えは InputPlace が決める。複数行: 枠の幅で折り返し、横の揃えは DirectWrite。
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(gfx.DWrite()->CreateTextLayout(v.shown.c_str(), static_cast<UINT32>(v.shown.size()), fmt, 100000.f, in.h, &layout))) return;
-    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    layout->SetParagraphAlignment(style.alignY == UiAlignY::Top      ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR
-                                  : style.alignY == UiAlignY::Bottom ? DWRITE_PARAGRAPH_ALIGNMENT_FAR
-                                                                     : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (FAILED(gfx.DWrite()->CreateTextLayout(v.shown.c_str(), static_cast<UINT32>(v.shown.size()), fmt, multi ? inner.w : 100000.f, 100000.f, &layout))) return;
+    layout->SetWordWrapping(multi ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    layout->SetTextAlignment(!multi || style.alignX == UiAlignX::Left ? DWRITE_TEXT_ALIGNMENT_LEADING
+                             : style.alignX == UiAlignX::Center     ? DWRITE_TEXT_ALIGNMENT_CENTER
+                                                                    : DWRITE_TEXT_ALIGNMENT_TRAILING);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     if (v.compLength > 0) layout->SetUnderline(TRUE, {v.compStart, v.compLength});  // (IME の変換中)
-    DWRITE_TEXT_METRICS tm{};
-    layout->GetMetrics(&tm);
-    const float width = tm.widthIncludingTrailingWhitespace;
-    FLOAT caretX = 0, caretY = 0;
-    DWRITE_HIT_TEST_METRICS hm{};
-    layout->HitTestTextPosition(v.caret, FALSE, &caretX, &caretY, &hm);
-    // 横の場所: 入るなら揃えのとおり。入らなければ、打っている間はカーソルが見えるように左へずらす。
-    float x = 0;
-    if (width <= in.w) {
-        x = style.alignX == UiAlignX::Center ? (in.w - width) * 0.5f : style.alignX == UiAlignX::Right ? in.w - width : 0.f;
-    } else if (f.typing) {
-        x = -std::clamp(caretX - (in.w - 2.f), 0.f, width - in.w + 2.f);
-    }
-    const D2D1_POINT_2F at{in.x + x, in.y};
+    const UiTextLines lines = LinesOf(layout.Get(), v.shown, inner.w, style.alignX, multi);
+    // 動かした分: 打っている間はカーソルが見えるように (UI サービスも同じ式で覚える。これは描くだけ)。
+    const Vec2 scroll = f.typing && f.followCaret && !v.placeholder ? FollowCaret(f, inner, lines, v.caret, f.scroll) : f.scroll;
+    const UiInputPlace place = InputPlace(f, style.alignX, style.alignY, n.box, lines, scroll);
+    if (playing_ && n.entity) PutDrawnLines(n.entity, lines);  // (次のフレームのクリック・↑ ↓)
+    const D2D1_POINT_2F at{place.origin.x, place.origin.y};
     D2D1_MATRIX_3X2_F old;
     dc_->GetTransform(&old);
     dc_->SetTransform(ToD2D(full) * old);
-    dc_->PushAxisAlignedClip(ToD2D(in), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    dc_->PushAxisAlignedClip(ToD2D(inner), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     auto ranges = [&](uint32_t start, uint32_t length) {
         std::vector<DWRITE_HIT_TEST_METRICS> out;
         UINT32 count = 0;
@@ -680,8 +725,9 @@ void UiRenderer::DrawInput(const UiNode& n, const Affine& full, platform::Gfx& g
     if (ID2D1SolidColorBrush* b = Brush(faded(v.placeholder ? f.placeholderColor : style.color))) dc_->DrawTextLayout(at, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
     // カーソル: 打っている間、0.5 秒ごとに点滅する。
     if (f.typing && std::fmod(time_, 1.0) < 0.5) {
-        const float cx = at.x + caretX;
-        const float top = at.y + hm.top, h = hm.height > 0 ? hm.height : std::max(style.size, 1.f);
+        const UiBox c = CaretBox(lines, v.placeholder ? 0 : v.caret);
+        const float cx = at.x + c.x;
+        const float top = at.y + c.y, h = c.h > 0 ? c.h : std::max(style.size, 1.f);
         if (ID2D1SolidColorBrush* b = Brush(faded(f.caretColor))) dc_->DrawLine({cx, top}, {cx, top + h}, b, std::max(1.5f, style.size * 0.05f));
     }
     dc_->PopAxisAlignedClip();

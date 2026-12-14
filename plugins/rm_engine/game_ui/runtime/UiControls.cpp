@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <mutex>
+#include <unordered_map>
 
 namespace rm::game_ui {
 
@@ -27,6 +29,8 @@ wchar_t NarrowNumber(wchar_t c) {
 
 // `s` の UTF-16 の `units` までにある見える文字の数。
 size_t CharsBefore(std::wstring_view s, size_t units) { return CountChars(s.substr(0, std::min(units, s.size()))); }
+
+float FiniteOr(float v, float otherwise) { return std::isfinite(v) ? v : otherwise; }
 
 // 見える文字 `n` 個分の頭 (サロゲートペアを分けない)。
 std::wstring_view FirstChars(std::wstring_view s, size_t n) {
@@ -77,11 +81,24 @@ std::wstring FilterTyped(UiInputContent content, std::wstring_view before, size_
     return out;
 }
 
-UiTypeResult TypeInto(std::wstring& text, int& caret, int& anchor, const UiInputField& field, const ui::TypedText& typed, const UiClipboard& clip) {
+UiTypeResult TypeInto(std::wstring& text, int& caret, int& anchor, const UiInputField& field, const ui::TypedText& typed, const UiClipboard& clip,
+                      const UiTextLines* lines, float* goalX) {
     UiTypeResult r;
+    const bool multi = InputMultiline(field);
     ui::TextEdit edit;
     edit.SetMaxLength(std::numeric_limits<size_t>::max() / 2);  // (最大の文字数は見える文字で、下で数える)
+    edit.SetKeepNewlines(multi);
     edit.SetText(text);
+    // 行: 並べた物が今の文字のものならそれ、違えば (描く前・このフレームに打った後) 改行で分けた物 (横の所は文字の
+    // 数。並べた物が来ると単位が DIP に替わるが、文字を打つと横の所は忘れるので、ずれるのは打たずに ↑ ↓ した 1 回だけ)。
+    UiTextLines mono;
+    float ownGoal = -1;
+    float* goal = goalX ? goalX : &ownGoal;
+    auto rows = [&]() -> const UiTextLines& {
+        if (lines && lines->shown == edit.Text() && !lines->lines.empty()) return *lines;
+        mono = MonoLines(edit.Text(), 1, 1);
+        return mono;
+    };
     const auto fit = [&](int i) { return static_cast<size_t>(std::clamp(i, 0, static_cast<int>(text.size()))); };
     edit.SetCaret(fit(anchor), false);
     edit.SetCaret(fit(caret), true);
@@ -98,14 +115,41 @@ UiTypeResult TypeInto(std::wstring& text, int& caret, int& anchor, const UiInput
         if (edit.Insert(add)) r.changed = true;
     };
     for (const ui::KeyEvent& k : typed.keys) {
+        const bool vertical = multi && (k.key == ui::Key::Up || k.key == ui::Key::Down);
+        if (!vertical) *goal = -1;
         switch (k.key) {
             case ui::Key::Left: edit.MoveLeft(k.shift, k.ctrl); break;
             case ui::Key::Right: edit.MoveRight(k.shift, k.ctrl); break;
-            case ui::Key::Home: edit.Home(k.shift); break;
-            case ui::Key::End: edit.End(k.shift); break;
+            case ui::Key::Up:
+            case ui::Key::Down:
+                if (multi) {
+                    const UiTextLines& l = rows();
+                    edit.SetCaret(LinesMove(l, static_cast<uint32_t>(edit.Caret()), k.key == ui::Key::Up ? -1 : 1, *goal), k.shift);
+                }
+                break;
+            case ui::Key::Home:
+                if (multi && !k.ctrl) {
+                    edit.SetCaret(LineHome(rows(), static_cast<uint32_t>(edit.Caret())), k.shift);
+                } else {
+                    edit.Home(k.shift);
+                }
+                break;
+            case ui::Key::End:
+                if (multi && !k.ctrl) {
+                    edit.SetCaret(LineEnd(rows(), static_cast<uint32_t>(edit.Caret())), k.shift);
+                } else {
+                    edit.End(k.shift);
+                }
+                break;
             case ui::Key::Backspace: r.changed = edit.Backspace(k.ctrl) || r.changed; break;
             case ui::Key::Delete: r.changed = edit.Delete(k.ctrl) || r.changed; break;
-            case ui::Key::Enter: r.submitted = true; break;
+            case ui::Key::Enter:
+                if (multi && k.shift) {
+                    insert(L"\n");  // (Shift+Enter: 改行。Enter だけは決定)
+                } else {
+                    r.submitted = true;
+                }
+                break;
             case ui::Key::Escape: r.cancelled = true; break;
             case ui::Key::A:
                 if (k.ctrl) edit.SelectAll();
@@ -126,6 +170,7 @@ UiTypeResult TypeInto(std::wstring& text, int& caret, int& anchor, const UiInput
         if (r.submitted || r.cancelled) break;
     }
     if (!r.submitted && !r.cancelled) {
+        if (!typed.chars.empty() || !typed.imeResult.empty()) *goal = -1;
         if (!typed.chars.empty()) insert(typed.chars);
         if (!typed.imeResult.empty()) insert(typed.imeResult);
     }
@@ -164,6 +209,166 @@ UiInputView InputView(const UiInputField& f, const std::string* placeholder) {
     v.caret = static_cast<uint32_t>(caret + shownAt(comp, static_cast<size_t>(std::clamp(f.composingCaret, 0, static_cast<int>(comp.size())))));
     v.selStart = v.selEnd = v.caret;
     return v;
+}
+
+bool InputMultiline(const UiInputField& f) { return f.multiline && !f.password; }
+
+int ShownToText(const UiInputField& f, std::wstring_view text, uint32_t at) {
+    if (!f.password) return static_cast<int>(std::min<size_t>(at, text.size()));
+    return static_cast<int>(FirstChars(text, at).size());
+}
+
+UiTextLines MonoLines(std::wstring_view shown, float charWidth, float lineHeight) {
+    UiTextLines l;
+    l.shown = std::wstring(shown);
+    uint32_t start = 0;
+    for (size_t i = 0; i <= shown.size(); ++i) {
+        if (i < shown.size() && shown[i] != L'\n') continue;
+        UiTextLine line;
+        line.start = start;
+        line.end = static_cast<uint32_t>(i);
+        line.top = static_cast<float>(l.lines.size()) * lineHeight;
+        line.height = lineHeight;
+        for (uint32_t p = line.start; p <= line.end; ++p) line.xs.push_back(static_cast<float>(p - line.start) * charWidth);
+        l.size.x = std::max(l.size.x, static_cast<float>(line.end - line.start) * charWidth);
+        l.lines.push_back(std::move(line));
+        start = static_cast<uint32_t>(i + 1);
+    }
+    l.size.y = static_cast<float>(l.lines.size()) * lineHeight;
+    return l;
+}
+
+size_t LineOf(const UiTextLines& l, uint32_t at) {
+    size_t k = 0;
+    for (size_t i = 0; i < l.lines.size(); ++i) {
+        if (l.lines[i].start <= at) k = i;
+    }
+    return k;
+}
+
+namespace {
+
+// 行 `k` で横の所 `x` に一番近い位置 (折り返しの所の終わりは次の行のものなので除く)。
+uint32_t NearestIn(const UiTextLines& l, size_t k, float x) {
+    const UiTextLine& line = l.lines[k];
+    if (line.xs.empty()) return line.start;
+    size_t last = line.xs.size() - 1;
+    if (k + 1 < l.lines.size() && l.lines[k + 1].start == line.end && last > 0) --last;
+    size_t best = 0;
+    for (size_t i = 1; i <= last; ++i) {
+        if (std::abs(line.xs[i] - x) < std::abs(line.xs[best] - x)) best = i;
+    }
+    return line.start + static_cast<uint32_t>(best);
+}
+
+}  // namespace
+
+uint32_t LinesHit(const UiTextLines& l, Vec2 p) {
+    if (l.lines.empty()) return 0;
+    size_t k = l.lines.size() - 1;
+    for (size_t i = 0; i < l.lines.size(); ++i) {
+        if (p.y < l.lines[i].top + l.lines[i].height) {
+            k = i;
+            break;
+        }
+    }
+    return NearestIn(l, k, p.x);
+}
+
+UiBox CaretBox(const UiTextLines& l, uint32_t at) {
+    if (l.lines.empty()) return {};
+    const UiTextLine& line = l.lines[LineOf(l, at)];
+    const size_t i = std::min<size_t>(at > line.start ? at - line.start : 0, line.xs.empty() ? 0 : line.xs.size() - 1);
+    return {line.xs.empty() ? 0.f : line.xs[i], line.top, 0, line.height};
+}
+
+uint32_t LinesMove(const UiTextLines& l, uint32_t at, int lines, float& goalX) {
+    if (l.lines.empty()) return at;
+    if (goalX < 0) goalX = CaretBox(l, at).x;
+    const long long to = static_cast<long long>(LineOf(l, at)) + lines;
+    if (to < 0) return l.lines.front().start;
+    if (to >= static_cast<long long>(l.lines.size())) return l.lines.back().end;
+    return NearestIn(l, static_cast<size_t>(to), goalX);
+}
+
+uint32_t LineHome(const UiTextLines& l, uint32_t at) { return l.lines.empty() ? 0 : l.lines[LineOf(l, at)].start; }
+uint32_t LineEnd(const UiTextLines& l, uint32_t at) { return l.lines.empty() ? at : l.lines[LineOf(l, at)].end; }
+
+UiBox InputInner(const UiInputField& f, const UiBox& box) {
+    const float pad = std::clamp(f.padding, 0.f, std::max(0.f, box.w * 0.5f));
+    if (!InputMultiline(f)) return {box.x + pad, box.y, box.w - 2 * pad, box.h};
+    const float py = std::clamp(f.paddingY, 0.f, std::max(0.f, box.h * 0.5f));
+    return {box.x + pad, box.y + py, box.w - 2 * pad, box.h - 2 * py};
+}
+
+Vec2 ClampInputScroll(const UiInputField& f, const UiBox& inner, const UiTextLines& l, Vec2 scroll) {
+    if (InputMultiline(f)) return {0, std::clamp(FiniteOr(scroll.y, 0), 0.f, std::max(0.f, l.size.y - inner.h))};
+    // (1 行: 右の端にカーソルの 2 DIP を空ける)
+    if (l.size.x <= inner.w) return {0, 0};
+    return {std::clamp(FiniteOr(scroll.x, 0), 0.f, std::max(0.f, l.size.x - inner.w + 2.f)), 0};
+}
+
+Vec2 FollowCaret(const UiInputField& f, const UiBox& inner, const UiTextLines& l, uint32_t caret, Vec2 scroll) {
+    const UiBox c = CaretBox(l, caret);
+    if (InputMultiline(f)) {
+        if (c.Bottom() - scroll.y > inner.h) scroll.y = c.Bottom() - inner.h;
+        if (c.y - scroll.y < 0) scroll.y = c.y;
+    } else {
+        if (c.x - scroll.x > inner.w - 2.f) scroll.x = c.x - (inner.w - 2.f);
+        if (c.x - scroll.x < 0) scroll.x = c.x;
+    }
+    return ClampInputScroll(f, inner, l, scroll);
+}
+
+UiInputPlace InputPlace(const UiInputField& f, UiAlignX alignX, UiAlignY alignY, const UiBox& box, const UiTextLines& l, Vec2 scroll) {
+    UiInputPlace p;
+    p.inner = InputInner(f, box);
+    const Vec2 s = ClampInputScroll(f, p.inner, l, scroll);
+    // 縦: 入るなら揃えのとおり (1 行はいつも)。
+    float y = p.inner.y - s.y;
+    if (l.size.y <= p.inner.h) {
+        y = alignY == UiAlignY::Top ? p.inner.y : alignY == UiAlignY::Bottom ? p.inner.Bottom() - l.size.y : p.inner.y + (p.inner.h - l.size.y) * 0.5f;
+    }
+    float x = p.inner.x - s.x;
+    // 横: 複数行は並べる方が揃える (幅 = inner)。1 行は入るなら揃えのとおり。
+    if (!InputMultiline(f) && l.size.x <= p.inner.w) {
+        x = p.inner.x + (alignX == UiAlignX::Center ? (p.inner.w - l.size.x) * 0.5f : alignX == UiAlignX::Right ? p.inner.w - l.size.x : 0.f);
+    }
+    p.origin = {x, y};
+    return p;
+}
+
+namespace {
+
+struct DrawnStore {
+    std::mutex lock;
+    std::unordered_map<int, UiTextLines> lines;
+};
+DrawnStore& Drawn() {
+    static DrawnStore s;
+    return s;
+}
+
+}  // namespace
+
+void PutDrawnLines(int entity, UiTextLines lines) {
+    DrawnStore& d = Drawn();
+    std::lock_guard<std::mutex> g(d.lock);
+    d.lines[entity] = std::move(lines);
+}
+
+std::optional<UiTextLines> DrawnLines(int entity) {
+    DrawnStore& d = Drawn();
+    std::lock_guard<std::mutex> g(d.lock);
+    const auto it = d.lines.find(entity);
+    if (it == d.lines.end()) return std::nullopt;
+    return it->second;
+}
+
+void ForgetDrawnLines() {
+    DrawnStore& d = Drawn();
+    std::lock_guard<std::mutex> g(d.lock);
+    d.lines.clear();
 }
 
 // --- スライダー -------------------------------------------------------------------------------
