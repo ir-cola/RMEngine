@@ -528,12 +528,17 @@ struct UiScroll {
     RM_PROPERTY(Edit, Label="横に動く") bool horizontal = false;
     RM_PROPERTY(Edit, Label="ホイールの 1 目盛り", Tooltip="ホイールを 1 つ回すと動く長さ (DIP)", Min=0, Max=100000) float wheelStep = 80;
     RM_PROPERTY(Edit, Label="つかんで動かす", Tooltip="中身の空いた所をドラッグして動かせます (スマホのように)") bool drag = true;
+    RM_PROPERTY(Edit, Label="投げると惰性で動く", Tooltip="つかんで動かしながら離すと、その速さのまま滑り、だんだん止まります (指やマウスで投げる)", ShowIf="drag")
+    bool inertia = true;
+    RM_PROPERTY(Edit, Label="止まる早さ", Tooltip="惰性の速さが減る早さ。大きいほど早く止まります (1 秒で e の 値 乗分の 1。既定 4 で 1 秒後に約 50 分の 1)", Min=0.1, Max=50, ShowIf="drag&inertia")
+    float friction = 4;
     RM_PROPERTY(Edit, Label="選んだ物を見せる", Tooltip="キーやパッドで中のボタンを選ぶと、それが見えるまで動きます") bool followFocus = true;
     RM_PROPERTY(Edit, Label="スクロールバー", Tooltip="枠の右 (横は下) に、今どこを見ているかの帯を出します。つまみはドラッグできます") bool scrollbar = true;
     RM_PROPERTY(Edit, Label="バーの太さ", Min=1, Max=200, ShowIf="scrollbar") float barWidth = 10;
     RM_PROPERTY(Edit, Label="バーの地の色", Min=0, Max=1, ShowIf="scrollbar") Color barBack{1, 1, 1, 0.12f};
     RM_PROPERTY(Edit, Label="バーのつまみの色", Min=0, Max=1, ShowIf="scrollbar") Color barThumb{1, 1, 1, 0.55f};
     RM_TRANSIENT() Vec2 offset{0, 0};  // どれだけ動かしたか (中身が上 / 左へ動く。UI サービス)
+    RM_TRANSIENT() Vec2 velocity{0, 0};  // 惰性の速さ (offset の単位 / 秒。投げたとき)
     RM_TRANSIENT() Vec2 low{0, 0};   // 動かせる範囲 (UI サービスが毎フレーム書く: スクリプトの 0..1)
     RM_TRANSIENT() Vec2 high{0, 0};
 };

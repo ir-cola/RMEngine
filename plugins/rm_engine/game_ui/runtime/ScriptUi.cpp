@@ -253,6 +253,7 @@ int SetScroll(void* ctx, uint64_t id, float x, float y) {
     if (!s) return 0;
     auto at = [](float f, float low, float high) { return low + (high - low) * (std::isfinite(f) ? std::clamp(f, 0.f, 1.f) : 0.f); };
     s->offset = {at(x, s->low.x, s->high.x), at(y, s->low.y, s->high.y)};
+    s->velocity = {0, 0};  // (惰性で滑っていても、置いた所で止める)
     return 1;
 }
 

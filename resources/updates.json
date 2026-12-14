@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.157",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI のスクロール: 中身をつかんで動かしながら離すと、その速さのまま滑って、だんだん止まるようになりました (指やマウスで投げる)。インスペクターの「投げると惰性で動く」「止まる早さ」で変えられます",
+          "en": "Game UI scroll views: releasing the content while dragging now keeps it sliding at that speed until it slows to a stop (fling with a finger or the mouse). Change it with \"Coast after a fling\" and \"Slowdown\" in the inspector"
+        }
+      ]
+    },
+    {
       "version": "0.0.156",
       "date": "2026-12-14",
       "items": [

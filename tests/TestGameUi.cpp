@@ -1672,6 +1672,65 @@ RM_TEST(GameUi_Scroll_ClipsWheelDragAndFocus) {
     CHECK(Near(PartIn<UiScroll>(s, scroll).offset.y, 0));
 }
 
+RM_TEST(GameUi_Scroll_FlingCoastsAndStops) {
+    // 純粋: 速さは直前の動きに寄る (止めると 0 へ)。
+    Vec2 v{0, 0};
+    for (int i = 0; i < 30; ++i) v = TrackFling(v, {0, 10}, 0.016f);  // (1 フレーム 10 = 625 / 秒)
+    CHECK(Near(v.y, 625, 5) && Near(v.x, 0));
+    for (int i = 0; i < 30; ++i) v = TrackFling(v, {0, 0}, 0.016f);
+    CHECK(std::abs(v.y) < 1);
+    // 惰性: v / 止まる早さ だけ進んで止まる。端では止まる。
+    UiScrollRange r;
+    r.high = {0, 1000};
+    Vec2 vel{0, 600}, o{0, 100};
+    for (int i = 0; i < 300; ++i) o = Coast(o, vel, 4, r, 0.016f);
+    CHECK(Near(vel.y, 0) && Near(o.y, 100 + 600 / 4.f, 3));
+    vel = {300, 600};  // (横には動かない: その向きは 0)
+    o = Coast({0, 990}, vel, 4, r, 0.1f);
+    CHECK(Near(o.y, 1000) && Near(vel.y, 0) && Near(vel.x, 0) && Near(o.x, 0));
+
+    // シーン: 枠 400 x 300 に 100 ずつの行 10 (中身 1000)。空いた所をつかんで上へ投げると、離した後も動き、だんだん止まる。
+    Scene s = ControlsScene();
+    const int canvas = Canvas1280(s);
+    const int scroll = s.Create("リスト", canvas);
+    Add<UiRect>(s, scroll)->size = {400, 300};
+    Add<UiScroll>(s, scroll);
+    for (int i = 0; i < 10; ++i) {
+        const int row = s.Create("行", scroll);
+        UiRect* rr = Add<UiRect>(s, row);
+        rr->anchor = UiAnchor::TopLeft;
+        rr->pivot = {0, 0};
+        rr->position = {0, 100.f * static_cast<float>(i)};
+        rr->size = {300, 90};
+        Add<UiImage>(s, row);
+    }
+    const UiTree t = BuildUi(s, {});
+    const auto actions = game_production::DefaultInputActions();
+    UiFocus state;
+    InputFrame none;
+    UiScroll& sc = PartIn<UiScroll>(s, scroll);
+    StepUi(s, t, Vec2{800, 480}, true, true, false, actions, &none, &none, 0.016f, state);
+    for (int i = 1; i <= 5; ++i) StepUi(s, t, Vec2{800, 480 - 10.f * static_cast<float>(i)}, true, false, false, actions, &none, &none, 0.016f, state);
+    CHECK(Near(sc.offset.y, 50));
+    StepUi(s, t, Vec2{800, 430}, false, false, true, actions, &none, &none, 0.016f, state);
+    CHECK(sc.velocity.y > 100 && sc.offset.y > 50);
+    const float after = sc.offset.y;
+    for (int i = 0; i < 400; ++i) StepUi(s, t, std::nullopt, false, false, false, actions, &none, &none, 0.016f, state);
+    CHECK(sc.offset.y > after + 20 && Near(sc.velocity.y, 0));
+    // 押すと止まる・止めてから離すと投げない・惰性を切ると滑らない。
+    const float stopAt = sc.offset.y;
+    StepUi(s, t, Vec2{800, 400}, true, true, false, actions, &none, &none, 0.016f, state);
+    for (int i = 0; i < 3; ++i) StepUi(s, t, Vec2{800, 380}, true, false, false, actions, &none, &none, 0.016f, state);
+    for (int i = 0; i < 20; ++i) StepUi(s, t, Vec2{800, 380}, true, false, false, actions, &none, &none, 0.016f, state);  // (止めて待つ)
+    StepUi(s, t, Vec2{800, 380}, false, false, true, actions, &none, &none, 0.016f, state);
+    CHECK(Near(sc.velocity.y, 0) && Near(sc.offset.y, stopAt + 20));
+    sc.inertia = false;
+    StepUi(s, t, Vec2{800, 400}, true, true, false, actions, &none, &none, 0.016f, state);
+    StepUi(s, t, Vec2{800, 350}, true, false, false, actions, &none, &none, 0.016f, state);
+    StepUi(s, t, Vec2{800, 350}, false, false, true, actions, &none, &none, 0.016f, state);
+    CHECK(Near(sc.velocity.y, 0));
+}
+
 RM_TEST(GameUi_Scroll_HiddenByAFrontWindow) {
     // 奥のキャンバスのスクロール (440..840 × 210..510) の真ん中を、手前のキャンバスの画像 (590..690 × 310..410) が隠す。
     Scene s = ControlsScene();

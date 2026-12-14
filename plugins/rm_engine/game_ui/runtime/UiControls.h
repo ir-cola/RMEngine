@@ -152,5 +152,13 @@ struct UiScrollBar {
 UiScrollBar ScrollBar(const UiScroll& s, const UiBox& view, const UiBox& content, Vec2 offset, bool vertical);
 // つまみを `moved` (枠の単位) だけ動かしたときの offset の動き。
 float ThumbDrag(const UiScrollBar& bar, float moved, float low, float high, bool vertical);
+// つかんで動かしている間の速さ (offset の単位 / 秒): このフレームに `moved` 動いた。直前の 0.05 秒ほどの
+// 動きに寄せる (止めてから離すと 0 に近い)。
+Vec2 TrackFling(Vec2 velocity, Vec2 moved, float dt);
+// 離した後の惰性の 1 フレーム: offset を速さで進め、速さを `friction` で減らす。端に着いた向きと、遅く
+// なった (kCoastStop 未満) 速さは 0。範囲に収めた offset を返す。
+inline constexpr float kCoastStop = 8.f;    // これより遅い惰性は止める (DIP / 秒)
+inline constexpr float kFlingMin = 60.f;    // 離したときこれより遅ければ投げない
+Vec2 Coast(Vec2 offset, Vec2& velocity, float friction, const UiScrollRange& r, float dt);
 
 }  // namespace rm::game_ui

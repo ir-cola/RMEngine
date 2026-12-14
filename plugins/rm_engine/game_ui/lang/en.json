@@ -494,5 +494,9 @@
   "複数行": "Multiline",
   "Shift+Enter で改行します (Enter は決定)。枠の幅で折り返し、はみ出したら縦に動きます (ホイールでも)。パスワードでは 1 行のまま": "Shift+Enter starts a new line (Enter submits). Wraps at the frame width and scrolls vertically when the text overflows (also with the wheel). Stays one line for passwords",
   "上下の余白": "Top / bottom padding",
-  "枠の上下と文字の間 (DIP。複数行のとき)": "Space between the top / bottom edges and the text (DIP, when multiline)"
+  "枠の上下と文字の間 (DIP。複数行のとき)": "Space between the top / bottom edges and the text (DIP, when multiline)",
+  "投げると惰性で動く": "Coast after a fling",
+  "つかんで動かしながら離すと、その速さのまま滑り、だんだん止まります (指やマウスで投げる)": "Releasing while dragging keeps it sliding at that speed until it slows to a stop (fling with a finger or the mouse)",
+  "止まる早さ": "Slowdown",
+  "惰性の速さが減る早さ。大きいほど早く止まります (1 秒で e の 値 乗分の 1。既定 4 で 1 秒後に約 50 分の 1)": "How fast the coasting slows down. Larger stops sooner (the speed is divided by e to this power each second; the default 4 leaves about 1/50 after one second)"
 }

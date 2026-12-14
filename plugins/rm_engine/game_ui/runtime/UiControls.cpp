@@ -546,4 +546,27 @@ float ThumbDrag(const UiScrollBar& bar, float moved, float low, float high, bool
     return moved * (high - low) / room;
 }
 
+Vec2 TrackFling(Vec2 velocity, Vec2 moved, float dt) {
+    if (!(dt > 0) || !std::isfinite(dt)) return velocity;
+    const Vec2 now{moved.x / dt, moved.y / dt};
+    const float k = 1.f - std::exp(-dt / 0.05f);
+    const Vec2 v{velocity.x + (now.x - velocity.x) * k, velocity.y + (now.y - velocity.y) * k};
+    return {Finite(v.x, 0), Finite(v.y, 0)};
+}
+
+Vec2 Coast(Vec2 offset, Vec2& velocity, float friction, const UiScrollRange& r, float dt) {
+    if (!(dt > 0) || !std::isfinite(dt)) return ClampScroll(offset, r);
+    // 速さが指数で減るときの、このフレームに進む長さ (v (1 - e^-f dt) / f)。
+    const float f = std::max(Finite(friction, 4), 0.01f);
+    const float keep = std::exp(-f * dt);
+    const float travel = (1.f - keep) / f;
+    Vec2 o{offset.x + velocity.x * travel, offset.y + velocity.y * travel};
+    velocity = {velocity.x * keep, velocity.y * keep};
+    const Vec2 c = ClampScroll(o, r);
+    if (c.x != o.x || r.high.x - r.low.x <= 0) velocity.x = 0;  // (端に着いた・動かない向き)
+    if (c.y != o.y || r.high.y - r.low.y <= 0) velocity.y = 0;
+    if (std::abs(velocity.x) < kCoastStop && std::abs(velocity.y) < kCoastStop) velocity = {0, 0};
+    return c;
+}
+
 }  // namespace rm::game_ui

@@ -78,6 +78,8 @@ struct UiFocus {
     bool thumb = false;          // ... そのスクロールバーのつまみを (縦なら thumbVertical)
     bool thumbVertical = true;
     Vec2 dragFrom{0, 0}, offsetFrom{0, 0};  // つかんだ所 (スクロールの単位) と、そのときの offset
+    Vec2 dragLast{0, 0};                    // 前のフレームのつかんだ所 (投げる速さ)
+    Vec2 fling{0, 0};                       // 中身をつかんで動かしている速さ (offset の単位 / 秒)
     int shownFocus = 0;          // スクロールに見せた選んだボタン (変わったら見せ直す)
     PointerState pointer;
     int window = 0;          // 前のフレームでキーが効いたウィンドウ

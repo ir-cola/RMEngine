@@ -118,8 +118,14 @@ void PressToggle(game_production::Scene& scene, const UiTree& tree, const UiNode
 
 // ホイールとドラッグ (スクロールバーのつまみ・溝、中身の空いた所)。
 void StepScroll(game_production::Scene& scene, const UiTree& tree, std::optional<Vec2> pointer, bool down, bool wentDown, float wheel, int hoveredButton,
-                UiFocus& state) {
-    if (!down) state.scrolling = 0;
+                float dt, UiFocus& state) {
+    if (!down && state.scrolling) {
+        // 中身をつかんでいて離した: その速さで滑る (惰性)。
+        UiScroll* sc = Mutable<UiScroll>(scene, state.scrolling);
+        const bool fast = std::abs(state.fling.x) >= kFlingMin || std::abs(state.fling.y) >= kFlingMin;
+        if (sc && !state.thumb && sc->drag && sc->inertia && fast) sc->velocity = state.fling;
+        state.scrolling = 0;
+    }
     if (pointer && wheel != 0) {
         const int si = ScrollAt(tree, *pointer);
         const UiNode* n = si >= 0 ? &tree.nodes[static_cast<size_t>(si)] : nullptr;
@@ -132,6 +138,7 @@ void StepScroll(game_production::Scene& scene, const UiTree& tree, std::optional
                 sc->offset.x -= wheel * sc->wheelStep;
             }
             sc->offset = ClampScroll(sc->offset, r);
+            sc->velocity = {0, 0};  // (ホイールは惰性を止める)
         }
     }
     if (pointer && wentDown && !state.scrolling) {
@@ -140,6 +147,7 @@ void StepScroll(game_production::Scene& scene, const UiTree& tree, std::optional
         UiScroll* sc = n ? Mutable<UiScroll>(scene, n->entity) : nullptr;
         const auto local = n ? Local(*n, *pointer) : std::nullopt;
         if (sc && local) {
+            sc->velocity = {0, 0};  // (押すと滑っているのが止まる)
             const UiScrollRange r = ScrollRange(*sc, n->box, n->content);
             for (const bool vertical : {true, false}) {
                 const UiScrollBar bar = ScrollBar(*sc, n->box, n->content, sc->offset, vertical);
@@ -161,8 +169,9 @@ void StepScroll(game_production::Scene& scene, const UiTree& tree, std::optional
             if (sc->drag && !hoveredButton) {
                 state.scrolling = n->entity;
                 state.thumb = false;
-                state.dragFrom = *local;
+                state.dragFrom = state.dragLast = *local;
                 state.offsetFrom = sc->offset;
+                state.fling = {0, 0};
             }
         }
         return;
@@ -186,8 +195,10 @@ void StepScroll(game_production::Scene& scene, const UiTree& tree, std::optional
                 to.x += ThumbDrag(bar, moved.x, r.low.x, r.high.x, false);
             }
         } else {
-            // 中身をつかんでいる: マウスと一緒に動く (動かない向きは範囲が 0)。
+            // 中身をつかんでいる: マウスと一緒に動く (動かない向きは範囲が 0)。その速さを覚える (離すと投げる)。
             to = {to.x - moved.x, to.y - moved.y};
+            state.fling = TrackFling(state.fling, {state.dragLast.x - local->x, state.dragLast.y - local->y}, dt);
+            state.dragLast = *local;
         }
         sc->offset = ClampScroll(to, r);
     }
@@ -349,7 +360,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             }
         }
     }
-    StepScroll(scene, tree, pointer, down, wentDown, wheel, pr.hovered, state);
+    StepScroll(scene, tree, pointer, down, wentDown, wheel, pr.hovered, dt, state);
     if (pr.clicked) {
         step.clicked.push_back(pr.clicked);
         state.focus = pr.clicked;  // (キーはそこから続ける)
@@ -498,6 +509,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             const UiNode& sn = tree.nodes[static_cast<size_t>(c)];
             UiScroll* sc = Mutable<UiScroll>(scene, sn.entity);
             if (!sc || !sc->followFocus) continue;
+            sc->velocity = {0, 0};
             sc->offset = ScrollToShow(sc->offset, sn.box, BoxInScroll(tree, c, *focusNode), ScrollRange(*sc, sn.box, sn.content));
         }
     }
@@ -506,6 +518,9 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
         if (!n.scroll) continue;
         if (UiScroll* sc = Mutable<UiScroll>(scene, n.entity)) {
             const UiScrollRange r = ScrollRange(*sc, n.box, n.content);
+            // 投げた後: 惰性で滑る (つかんでいる間・切ってあるときは止める)。
+            if (state.scrolling == n.entity || !sc->inertia) sc->velocity = {0, 0};
+            if (sc->velocity.x != 0 || sc->velocity.y != 0) sc->offset = Coast(sc->offset, sc->velocity, sc->friction, r, dt);
             sc->offset = ClampScroll(sc->offset, r);
             sc->low = r.low;
             sc->high = r.high;
