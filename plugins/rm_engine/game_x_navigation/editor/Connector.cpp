@@ -302,7 +302,8 @@ int MakeObstacle(Scene& scene, int parent, size_t index) {
 
 void RegisterEditor(editor::PluginRegistry& registry) {
     // 「ナビ」タブ: 焼く・古い印・経路を試す・型とエリア (NavTab.h)。
-    static const game_production::ViewPanelInfo kTab{"navigation", TrKey(L"ナビ"), &CreateNavTab};
+    // 「自動で焼き直す」はタブを閉じていても (background)。
+    static const game_production::ViewPanelInfo kTab{"navigation", TrKey(L"ナビ"), &CreateNavTab, true};
     registry.Contribute(game_production::kViewPanelPoint, kTab);
     // シーンビューの線: 範囲の箱・焼いたナビメッシュの縁・エリアの形 (焼いたファイルを読むので hostLines)。
     static const game_production::SceneLinesInfo kLines{.hostLines = &NavSceneLines};

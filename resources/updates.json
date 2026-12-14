@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.158",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ナビ: ゲームの中でスクリプトが地形を変えると、その所の区画だけを、そのまわりだけを集めて裏で焼き直します (「ゲームの中で焼き直す」が切ってあっても)。広い地形でも全部を集めません",
+          "en": "Navigation: when a script changes the terrain during play, only the tiles there are baked again in the background, collecting only the area around them (even when \"Rebake in game\" is off). Large terrains are no longer collected as a whole"
+        },
+        {
+          "ja": "ナビ: 部品「ナビメッシュ」の「自動で焼き直す」が、「ナビ」タブを閉じていても効くようになりました (地形の筆を離して 1 秒たつと、変わった所を焼き直します)",
+          "en": "Navigation: \"Rebake automatically\" on the Nav Mesh component now works even when the Navigation tab is closed (the changed tiles are baked again one second after you release the terrain brush)"
+        }
+      ]
+    },
+    {
       "version": "0.0.157",
       "date": "2026-12-14",
       "items": [

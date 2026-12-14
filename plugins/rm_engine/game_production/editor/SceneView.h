@@ -109,6 +109,9 @@ class SceneView {
 public:
     virtual ~SceneView() = default;
     virtual void Draw(ui::Context& c, const ui::Rect& r, SceneViewHost& host) = 0;
+    // パネルを開いていない (閉じた・裏のタブ) フレームにも、毎フレーム (パネルを描く前に) 呼ぶ。ViewPanelInfo::background の
+    // パネルだけ。見えない所で続ける仕事 (ナビ: 自動で焼き直す) 用。既定: 何もしない。
+    virtual void Background(ui::Context& c, SceneViewHost& host) { (void)c, (void)host; }
     // 別の空間のゲームビュー (ゲーム自身の空間が先に描く): この空間の絵を、背景を塗らずにその上に
     // 重ねる (2D を 3D の上に: HUD)。ビューに、そのように出せるものがあるとき。`host.game` は true。
     // 既定: 何もしない。
@@ -138,6 +141,8 @@ struct ViewPanelInfo {
     const char* id = "";             // レイアウトでのパネルの id (ゲームのパネルの中で一意)
     const wchar_t* title = nullptr;  // TrKey の文字列
     std::unique_ptr<SceneView> (*create)() = nullptr;
+    // 開いていなくても作って、毎フレーム SceneView::Background を呼ぶ (ナビ: 自動で焼き直すをタブを閉じていても)。
+    bool background = false;
 };
 
 // PluginRegistry の口: 中身は CreateItemInfo (static)。プラグインが階層の右クリックメニュー

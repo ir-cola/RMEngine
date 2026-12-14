@@ -97,6 +97,13 @@ struct NavSourceInfo {
     // 省略可: その動く床は今動いているか (止まった・まだ動き出していない: false。待っても来ないので、横の動く者は別の道を探す)。
     // この口の床でない: true。
     bool (*platformMoving)(game_production::Scene& scene, int entity) = nullptr;
+    // 省略可: ゲームの中で、前に聞いたときから変わった所 (ワールドの箱) を `out` に足す (地形: スクリプトが変えた区画)。
+    // `state` はこの口の覚え (聞き手が持つ。最初は空)。最初に呼ばれたときは今を覚えるだけ。変わった所を箱で言えない
+    // (大きさ・層・場所が変わった・地形が増えた / 減った): true。この口の物が変わると、ナビメッシュの「ゲームの中で焼き直す」が
+    // 切ってあっても、変わった区画だけを、そのまわりだけを集めて焼き直す (docs/TERRAIN.md 12 章)。ゲームの中の焼き直しの
+    // 指紋 (fingerprint) は、初めの 1 回のあとはこの口を入れない (変わったかはこちらで見る: 広い地形の指紋は重い)。
+    bool (*changes)(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::shared_ptr<void>& state,
+                    std::vector<navigation::NavBounds>& out) = nullptr;
 };
 
 inline constexpr char kNavMoverPoint[] = "rm_engine.game_x_navigation.mover";

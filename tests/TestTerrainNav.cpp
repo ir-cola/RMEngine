@@ -1,5 +1,6 @@
 // 地形 × ナビ (docs/TERRAIN.md 5-7・段階 8): 地形の三角形 (穴を抜く・描く三角形と同じ分け方)・層のエリア・木の幹の柱・
-// 指紋・部品「ナビメッシュ」の「地形を焼く」・焼いた道。
+// 指紋・部品「ナビメッシュ」の「地形を焼く」・焼いた道。段階 10 の残り (12 章): 区画の四角だけを焼く (まわりだけ集めても全部を
+// 焼いたのと同じ)・ゲームの中でスクリプトが変えた地形の所だけを焼き直す (「ゲームの中で焼き直す」が切ってあっても)。
 
 #include "Test.h"
 
@@ -14,6 +15,8 @@
 #include "rm_engine/game_x_navigation/runtime/Components.h"
 #include "rm_engine/game_x_navigation/runtime/NavPorts.h"
 #include "rm_engine/game_x_navigation/runtime/NavScene.h"
+#include "rm_engine/game_x_navigation/runtime/NavWorld.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainGround.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
 #include "rm_engine/navigation/runtime/Bake.h"
@@ -23,6 +26,7 @@
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/navigation/runtime/Query.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/terrain/runtime/Brush.h"
 #include "rm_engine/terrain/runtime/ChunkMesh.h"
 #include "rm_engine/terrain/runtime/Foliage.h"
 #include "rm_engine/terrain/runtime/Splat.h"
@@ -324,6 +328,175 @@ RM_TEST(TerrainNav_SceneBakesTerrainAndFingerprintFollowsContent) {
     const navigation::NavPath path = mesh.FindPath(a, b);
     CHECK(path.status == navigation::NavPath::Status::Found && path.points.size() >= 3);
     CHECK(path.length > 26.f);  // (まっすぐなら 24 m)
+    Terrains().Clear();
+}
+
+// 区画の四角だけ (BakeOptions::only): 地形の一部を高くした後、その所に触れる区画の四角を、その四角のまわりだけ集めた三角形で
+// 焼くと、全部を集めて全部を焼いたのと同じ物 (区画・指紋) になる。集めた三角形は全部より少ない。前の物と形が合わなければ焼かない。
+RM_TEST(TerrainNav_OnlyTilesBakeLikeTheWhole) {
+    Terrains().Clear();
+    RuntimeRegistry reg;
+    terrain_x_navigation::RegisterRuntime(reg);
+    const auto sources = SourcesOf(reg);
+    auto slope = [](int px, int pz) { return 0.03f * static_cast<float>(px) + 0.01f * static_cast<float>(pz); };
+    const TerrainData before = Land(slope);
+    Scene s = NavTerrainScene();
+    PlaceTerrain(s, before, "nav-only-guid", {-32, 0, -32});
+    const int vol = s.Create("範囲");
+    AddTo<space3d::Transform>(s, vol).position = {0, 2, 0};
+    AddTo<game_x_navigation::NavMeshVolume>(s, vol).size = {40, 12, 40};
+    const game_x_navigation::Worlds worlds = game_x_navigation::WorldsOf(s);
+    const auto v = game_x_navigation::FindVolume(s, worlds, vol);
+    CHECK(v.has_value());
+    if (!v) return;
+    const game_x_navigation::NavAgentType type;
+    const navigation::BakeOptions o = game_x_navigation::BakeOptionsOf(*v, type);
+    std::string err;
+    navigation::NavInput in0;
+    navigation::NavData d0;
+    CHECK(game_x_navigation::CollectInput(s, worlds, *v, sources, nullptr, {}, in0) && navigation::Bake(in0, o, {}, nullptr, d0, &err));
+    // 点 (38..42, 26..30) を 3 m 高く (上がれない台)。
+    const TerrainData after = Land([&](int px, int pz) { return slope(px, pz) + (px >= 38 && px <= 42 && pz >= 26 && pz <= 30 ? 3.f : 0.f); });
+    CHECK(Terrains().Adopt(AssetRef{"nav-only-guid"}, WriteTerrainFile(EncodeTerrain(after)), &err));
+    navigation::NavInput in1;
+    navigation::NavData d1;
+    CHECK(game_x_navigation::CollectInput(s, worlds, *v, sources, nullptr, {}, in1) && navigation::Bake(in1, o, {}, nullptr, d1, &err));
+    const navigation::NavBounds box{{-32 + 37.f, -100, -32 + 25.f}, {-32 + 43.f, 100, -32 + 31.f}};
+    const navigation::TileRect r = navigation::TilesTouching(d0, box);
+    CHECK(!r.Empty() && (r.x1 - r.x0) * (r.z1 - r.z0) < d0.tilesX * d0.tilesZ);
+    game_x_navigation::NavVolume part = *v;
+    part.bounds = navigation::CollectBounds(d0, r);
+    navigation::NavInput inPart;
+    CHECK(game_x_navigation::CollectInput(s, worlds, part, sources, nullptr, {}, inPart));
+    CHECK(inPart.Triangles() > 0 && inPart.Triangles() < in1.Triangles() / 2);
+    navigation::BakeOptions po = o;
+    po.only = r;
+    po.previous = &d0;
+    int baked = 0;
+    po.bakedTiles = &baked;
+    navigation::NavData dp;
+    CHECK(navigation::Bake(inPart, po, {}, nullptr, dp, &err));
+    CHECK(dp.prints == d1.prints && dp.tiles == d1.tiles && dp.prints != d0.prints);
+    CHECK(baked > 0 && baked <= (r.x1 - r.x0) * (r.z1 - r.z0));
+    // 範囲の端の区画 (範囲より外にはみ出す): 集める所は範囲で切るので、変えていない所は前と同じ。
+    const navigation::TileRect edge = navigation::TilesTouching(d0, {{15, -100, 15}, {25, 100, 25}});
+    CHECK(!edge.Empty() && edge.x1 == d0.tilesX && edge.z1 == d0.tilesZ);
+    part.bounds = navigation::CollectBounds(d0, edge);
+    CHECK(part.bounds.max.x == v->bounds.max.x && part.bounds.max.z == v->bounds.max.z);
+    navigation::NavInput inEdge;
+    CHECK(game_x_navigation::CollectInput(s, worlds, part, sources, nullptr, {}, inEdge));
+    po.only = edge;
+    navigation::NavData de;
+    CHECK(navigation::Bake(inEdge, po, {}, nullptr, de, &err));
+    CHECK(de.prints == d0.prints && de.tiles == d0.tiles);
+    po.only = r;
+    // 前の物と形が合わない (体の形が違う): 焼かない。前の物が無い: 焼かない。
+    navigation::NavData other = d0;
+    other.agent.radius += 0.1f;
+    po.previous = &other;
+    navigation::NavData none;
+    CHECK(!navigation::Bake(inPart, po, {}, nullptr, none, &err) && !err.empty());
+    po.previous = nullptr;
+    CHECK(!navigation::Bake(inPart, po, {}, nullptr, none, &err));
+    // 触れない箱: 空の四角。
+    CHECK(navigation::TilesTouching(d0, {{500, 0, 500}, {600, 1, 600}}).Empty());
+    Terrains().Clear();
+}
+
+// ゲームの中: 焼いた物 (.rmnav) を読み、スクリプトが地形を上げる (rm::Terrain::Raise と同じ ShapeTerrainAt) と、「ゲームの中で
+// 焼き直す」が切ってあっても、その所の区画だけを裏で焼き直して差し替える (区画の指紋が変わるのは四角の中だけ)。台の上は
+// 歩けなくなり、台をまたぐ道は回り道になる。地形の口 changes は、初めは覚えるだけ・変えた区画の箱・大きさが変わると true。
+RM_TEST(TerrainNav_GameRebakesOnlyAroundAScriptEdit) {
+    Terrains().Clear();
+    RuntimeRegistry reg;
+    terrain_x_navigation::RegisterRuntime(reg);
+    const auto sources = SourcesOf(reg);
+    const TerrainData flat = Land([](int, int) { return 0.f; });
+    Scene s = NavTerrainScene();
+    const int land = PlaceTerrain(s, flat, "nav-game-guid", {-32, 0, -32});
+    const int vol = s.Create("範囲");
+    AddTo<space3d::Transform>(s, vol).position = {0, 2, 0};
+    auto& volume = AddTo<game_x_navigation::NavMeshVolume>(s, vol);
+    volume.size = {40, 12, 40};
+    volume.baked = AssetRef{"000000000000000000000000000000f7"};
+    CHECK(!volume.runtimeBake);
+    std::string baked, err;
+    {
+        const game_x_navigation::Worlds worlds = game_x_navigation::WorldsOf(s);
+        const auto v = game_x_navigation::FindVolume(s, worlds, vol);
+        navigation::NavInput in;
+        navigation::NavData d;
+        const game_x_navigation::NavAgentType type = s.Setting<game_x_navigation::NavSettings>()->agentTypes.front();
+        CHECK(v && game_x_navigation::CollectInput(s, worlds, *v, sources, nullptr, {}, in));
+        CHECK(v && navigation::Bake(in, game_x_navigation::BakeOptionsOf(*v, type), {}, nullptr, d, &err));
+        navigation::NavFileHead head;
+        head.agentType = type.id;
+        baked = navigation::WriteNavFile(d, head);
+    }
+    game_production::AssetAccess assets;
+    assets.bytes = [&baked](const AssetRef& r) -> std::optional<std::string> {
+        if (r.guid == "000000000000000000000000000000f7") return baked;
+        return std::nullopt;
+    };
+    auto step = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            game_production::SystemContext ctx{s, 1.f / 60};
+            ctx.assets = &assets;
+            ctx.registry = &reg;
+            game_x_navigation::RunNavigation(ctx);
+        }
+    };
+    step(1);
+    game_x_navigation::NavWorld& w = game_x_navigation::NavWorldOf(s);
+    CHECK(w.Meshes().size() == 1 && !w.Meshes()[0].mesh->Empty());
+    if (w.Meshes().size() != 1) return;
+    const auto first = w.Meshes()[0].data;
+    const Vec3 a{-12, 0, 0}, b{12, 0, 0};
+    const navigation::NavPath straight = w.Meshes()[0].mesh->FindPath(a, b);
+    CHECK(straight.status == navigation::NavPath::Status::Found && straight.length < 24.5f);
+    CHECK(!w.Rebaking());
+
+    // 真ん中を 6 m 上げる (半径 4 m の筆を何回か): 急な山。
+    const game_x_terrain::TerrainStore::Reader read = game_x_terrain::ReaderOf(&assets);
+    for (int i = 0; i < 40; ++i) CHECK(game_x_terrain::ShapeTerrainAt(s, read, BrushTool::Raise, {0, 0, 0}, 4.f, 1.f, 0.f, false));
+    const game_x_terrain::StoredTerrain* stored = Terrains().Loaded(AssetRef{"nav-game-guid"});
+    CHECK(stored && stored->edits == 40 && stored->editedAt.size() == 1 && stored->editedAt[0] == 40);
+    bool rebaked = false;
+    for (int i = 0; i < 600 && !rebaked; ++i) {
+        step(1);
+        w.WaitForRebakes();
+        rebaked = w.Meshes()[0].data != first && !w.Rebaking();
+    }
+    step(1);
+    CHECK(rebaked);
+    const auto& now = w.Meshes()[0];
+    CHECK(now.data->prints.size() == first->prints.size());
+    int changed = 0;
+    int x0 = 1 << 30, x1 = -1, z0 = 1 << 30, z1 = -1;
+    for (size_t i = 0; i < first->prints.size(); ++i) {
+        if (now.data->prints[i] == first->prints[i]) continue;
+        ++changed;
+        const int tx = static_cast<int>(i) % first->tilesX, tz = static_cast<int>(i) / first->tilesX;
+        x0 = std::min(x0, tx), x1 = std::max(x1, tx), z0 = std::min(z0, tz), z1 = std::max(z1, tz);
+    }
+    CHECK(changed > 0 && changed < first->tilesX * first->tilesZ);
+    const navigation::TileRect around = navigation::TilesTouching(*first, {{-6, -10, -6}, {6, 10, 6}});
+    CHECK(x0 >= around.x0 && x1 < around.x1 && z0 >= around.z0 && z1 < around.z1);
+    const navigation::NavPath detour = now.mesh->FindPath(a, b);
+    CHECK(detour.status == navigation::NavPath::Status::Found && detour.length > straight.length + 0.5f);
+
+    // 地形の口 changes: 初めは覚えるだけ。変えた区画の箱。地形を動かす: 箱で言えない (true)。
+    const game_x_navigation::NavSourceInfo* terrainSource = sources.front();
+    std::shared_ptr<void> state;
+    std::vector<navigation::NavBounds> boxes;
+    CHECK(terrainSource->changes && !terrainSource->changes(s, &assets, state, boxes) && boxes.empty());
+    CHECK(game_x_terrain::ShapeTerrainAt(s, read, BrushTool::Lower, {10, 0, 10}, 2.f, 1.f, 0.f, false));
+    CHECK(!terrainSource->changes(s, &assets, state, boxes) && boxes.size() == 1);
+    CHECK(!boxes.empty() && boxes[0].min.x <= -32.f && boxes[0].max.x >= 32.f);
+    boxes.clear();
+    CHECK(!terrainSource->changes(s, &assets, state, boxes) && boxes.empty());
+    static_cast<space3d::Transform*>(s.Find(land)->FindComponent(reflect::TypeOf<space3d::Transform>().name)->value.Get())->position = {-30, 0, -32};
+    CHECK(terrainSource->changes(s, &assets, state, boxes));
     Terrains().Clear();
 }
 

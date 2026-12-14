@@ -14,6 +14,8 @@
 //   障害物のまわりの区画だけを、層から作り直す (4 から後はそのとき)。
 //   変わった所だけ (previous): 区画ごとの指紋 (その区画に触れる三角形・エリアの形・つなぎの線・体の形) が前と同じ区画は、
 //   前に焼いた物をそのまま使う (全部焼いたときと同じバイトになる)。
+//   区画の四角だけ (only): ゲームの中で地形が変わった所。四角の外の区画は前の物のまま (指紋も数えない) なので、入力は四角の
+//   まわり (CollectBounds) の物だけでよい。広い地形でも、変えた所のまわりだけを集めて焼く (docs/TERRAIN.md 12 章)。
 //
 // 作業スレッドで呼ぶ (エディターの「焼く」)。`stop` が立つと途中でやめて false (*error は空)。
 // 純粋 (ファイルも描画もない)。tests/TestNavigation.cpp でテストする。
@@ -21,10 +23,17 @@
 #include "rm_engine/navigation/runtime/NavTypes.h"
 
 #include <functional>
+#include <optional>
 #include <stop_token>
 #include <string>
 
 namespace rm::navigation {
+
+// 区画の四角 [x0, x1) x [z0, z1) (区画の番号)。
+struct TileRect {
+    int x0 = 0, z0 = 0, x1 = 0, z1 = 0;
+    bool Empty() const { return x1 <= x0 || z1 <= z0; }
+};
 
 struct BakeOptions {
     NavAgent agent;
@@ -36,6 +45,9 @@ struct BakeOptions {
     int* bakedTiles = nullptr;     // 焼いた区画の数 (前の物を使った区画は数えない)
     float autoDrop = 0;            // 自動のつなぎの線 (AutoLinks.h): 飛び降りる高さの上限 (0: 作らない)
     float autoGap = 0;             // ... 跳び越えるすき間の上限
+    // 区画の四角だけを焼き直す (上の「区画の四角だけ」)。`previous` が要る (形が合わない・無い: 焼かずに false)。
+    // つなぎの線は前の物 (previous->links) のまま (入力の links は見ない)。自動のつなぎの線は作り直さない。
+    std::optional<TileRect> only;
 };
 
 // 区画の数の上限 (細かすぎる・広すぎるときは焼かずに理由を返す)。
@@ -43,6 +55,12 @@ inline constexpr int kMaxTilesPerSide = 512;
 
 // 体の形の値を、焼けるように直したもの (負・0・NaN を既定へ、細かさを下限へ)。
 NavAgent Sanitized(const NavAgent& a);
+
+// 焼いた物 `d` の区画のうち、焼いた形がワールドの箱 `box` (x, z) の中の物で変わりうる区画の四角 (区画のまわりの縁 - 体の
+// 半径 + 3 マス - の分も見る)。触れない: 空の四角。
+TileRect TilesTouching(const NavData& d, const NavBounds& box);
+// 区画の四角 `r` を焼き直すのに要る入力の範囲 (ワールド: 四角と縁を、焼いた範囲で切った物。高さは `d` の範囲のまま)。
+NavBounds CollectBounds(const NavData& d, const TileRect& r);
 
 // `progress(済んだ区画, 全部の区画)` は作業スレッドのどれかから呼ばれる (null 可)。
 // 歩ける所が 1 つも無いときも true (out.tiles が空)。

@@ -337,16 +337,22 @@ public:
 
     // プラグインが足したパネル: そのビューは、最初に描くときに作る (状態はシーンビューと同じく
     // "viewPanels": {id: 状態} に持つ)。
-    void DrawViewPanel(ui::Context& c, const Rect& r, const ViewPanelInfo& info) {
+    // プラグインのパネル (初めてなら作る。作れない: null)。
+    SceneView* ViewPanel(const ViewPanelInfo& info) {
         auto it = viewPanels_.find(info.id);
         if (it == viewPanels_.end()) {
             std::unique_ptr<SceneView> made = info.create();
-            if (!made) return;
+            if (!made) return nullptr;
             made->LoadState(view_.Get("viewPanels").Get(info.id));
             it = viewPanels_.emplace(info.id, std::move(made)).first;
         }
+        return it->second.get();
+    }
+    void DrawViewPanel(ui::Context& c, const Rect& r, const ViewPanelInfo& info) {
+        SceneView* panel = ViewPanel(info);
+        if (!panel) return;
         SceneViewHost h = ViewHost(false);
-        it->second->Draw(c, r, h);
+        panel->Draw(c, r, h);
         if (play_ == PlayState::Playing) c.RequestAnimation();
     }
 
@@ -1039,6 +1045,14 @@ public:
             playGraph_.Push(t0, (platform::NowSeconds() - t0) * 1000.0);
             mouseInGame_ = false;  // (ゲームビューは、描かれるときにもう一度言う)
             c.RequestAnimation();
+        }
+        // 開いていなくても続けるパネル (ナビ: 自動で焼き直す)。
+        for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
+            if (!p.item->background || !p.item->create || !p.item->id || !*p.item->id) continue;
+            if (SceneView* panel = ViewPanel(*p.item)) {
+                SceneViewHost h = ViewHost(false);
+                panel->Background(c, h);
+            }
         }
         DialogTick(c);  // (最後に: パネルを描く前に入力を止める)
     }

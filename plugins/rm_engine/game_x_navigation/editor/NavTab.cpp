@@ -133,17 +133,11 @@ public:
 
     void Draw(ui::Context& c, const Rect& r, SceneViewHost& host) override {
         if (r.w < 120 || r.h < 120) return;
+        drawnAt_ = std::chrono::steady_clock::now();
         ApplyPending(host);
         const Rect bar{r.x + kPad, r.y + kPad, r.w - 2 * kPad, kBarH};
         const Rect body{r.x + kPad, bar.Bottom() + kPad, r.w - 2 * kPad, r.Bottom() - kPad - (bar.Bottom() + kPad)};
-        if (const bool flat = host.space == "2d"; flat != flat_) {  // 空間を切り替えた: 地図と状態を作り直す
-            flat_ = flat;
-            view_.reset();
-            madeView_ = false;
-            looks_.clear();
-            ClearRoute();
-            state_.halfWidth = 0;
-        }
+        SwitchSpace(host);
         const NavSettings* settings = host.scene.Setting<NavSettings>();
         if (!settings) {
             Note(c, body, Tr(L"このシーンにはナビの設定がありません。"));
@@ -159,21 +153,7 @@ public:
                              : Tr(L"床と壁から歩ける所 (ナビメッシュ) を焼き、2 点の間の道を試します"),
                        ts);
         }
-        worlds_ = WorldsOf(host.scene);
-        volumes_ = Volumes(host.scene, worlds_);
-        std::erase_if(volumes_, [this](const NavVolume& v) { return v.flat != flat_; });
-        if (flat_) {  // 横から見るナビも一覧に (焼かない: 形から作る)
-            for (const SideVolume& s : SideVolumes(host.scene, worlds_)) {
-                NavVolume v;
-                v.entity = s.entity;
-                v.name = s.name;
-                v.active = s.active;
-                v.flat = v.side = true;
-                v.volume.agentType = s.comp.agentType;
-                v.bounds = {{s.min.x, -1, s.min.y}, {s.max.x, 2, s.max.y}};
-                volumes_.push_back(std::move(v));
-            }
-        }
+        ReadVolumes(host);
         FollowSelection(host);
         if (!FindVol(state_.volume)) state_.volume = volumes_.empty() ? 0 : volumes_.front().entity;
 
@@ -201,6 +181,35 @@ public:
         if (worker_.Busy() || host.playing) c.RequestRedraw();  // (進み具合を動かす・Play 中は動く者が動く)
     }
 
+    // タブを開いていない間 (と開いている間も): 焼いた結果を当て、部品「ナビメッシュ」の「自動で焼き直す」を続ける
+    // (地形の筆を離して 1 秒たったら、変わった所を焼き直す。docs/TERRAIN.md 12 章)。見るのは「自動で焼き直す」の範囲だけ。
+    void Background(ui::Context& c, SceneViewHost& host) override {
+        ApplyPending(host);
+        if (worker_.Busy()) c.RequestFrameAfter(0.25);  // (終わったら結果を当てる)
+        const auto now = std::chrono::steady_clock::now();
+        if (now - drawnAt_ < std::chrono::milliseconds(500)) return;  // (タブを描いている: そちらでする)
+        if (!CanEdit(host) || now - backgroundAt_ < std::chrono::milliseconds(250)) {
+            if (autoWaiting_) c.RequestFrameAfter(0.25);
+            return;
+        }
+        backgroundAt_ = now;
+        const NavSettings* settings = host.scene.Setting<NavSettings>();
+        autoWaiting_ = false;
+        if (!settings) return;
+        SwitchSpace(host);
+        bool any = false;
+        for (const NavVolume& v : Volumes(host.scene, WorldsOf(host.scene))) any = any || (v.volume.autoBake && v.flat == flat_);
+        if (!any) return;
+        ReadVolumes(host);
+        UpdateStatus(host, *settings, true);
+        AutoBake(host, *settings);
+        for (const NavVolume& v : volumes_) {
+            const auto it = looks_.find(v.entity);
+            if (v.volume.autoBake && it != looks_.end() && it->second.status == Status::Stale && it->second.autoBaked != it->second.fingerprint) autoWaiting_ = true;
+        }
+        if (autoWaiting_ || worker_.Busy()) c.RequestFrameAfter(0.25);
+    }
+
     void LoadState(const json::Value& s) override {
         state_ = {};
         unknowns_ = {};
@@ -223,6 +232,35 @@ private:
     };
 
     static bool CanEdit(const SceneViewHost& host) { return !host.playing && host.setting != nullptr; }
+    // 空間を切り替えた: 地図と状態を作り直す。
+    void SwitchSpace(const SceneViewHost& host) {
+        if (const bool flat = host.space == "2d"; flat != flat_) {
+            flat_ = flat;
+            view_.reset();
+            madeView_ = false;
+            looks_.clear();
+            ClearRoute();
+            state_.halfWidth = 0;
+        }
+    }
+    // 範囲の一覧 (この空間の物。2D は横から見るナビも: 焼かない、形から作る)。
+    void ReadVolumes(const SceneViewHost& host) {
+        worlds_ = WorldsOf(host.scene);
+        volumes_ = Volumes(host.scene, worlds_);
+        std::erase_if(volumes_, [this](const NavVolume& v) { return v.flat != flat_; });
+        if (flat_) {
+            for (const SideVolume& s : SideVolumes(host.scene, worlds_)) {
+                NavVolume v;
+                v.entity = s.entity;
+                v.name = s.name;
+                v.active = s.active;
+                v.flat = v.side = true;
+                v.volume.agentType = s.comp.agentType;
+                v.bounds = {{s.min.x, -1, s.min.y}, {s.max.x, 2, s.max.y}};
+                volumes_.push_back(std::move(v));
+            }
+        }
+    }
     static std::function<reflect::EditTarget()> SettingsTarget(const SceneViewHost& host) {
         return host.setting ? host.setting(reflect::TypeOf<NavSettings>().name) : std::function<reflect::EditTarget()>{};
     }
@@ -263,11 +301,13 @@ private:
     }
 
     // 範囲ごとの状態 (焼いていない / 焼いた / 古い ...)。指紋は少し間をあけて計り直す (軽いが毎フレームはしない)。
-    void UpdateStatus(const SceneViewHost& host, const NavSettings& settings) {
+    // `onlyAuto`: 「自動で焼き直す」の範囲だけ (タブを開いていない間)。
+    void UpdateStatus(const SceneViewHost& host, const NavSettings& settings, bool onlyAuto = false) {
         const auto now = std::chrono::steady_clock::now();
         const std::vector<const NavSourceInfo*> sources = Sources(host);
         const game_production::AssetAccess assets = UiAssets(host);
         for (const NavVolume& v : volumes_) {
+            if (onlyAuto && !v.volume.autoBake) continue;
             Look& l = looks_[v.entity];
             if (l.status != Status::None && now - l.at < std::chrono::milliseconds(300)) continue;
             l.at = now;
@@ -293,8 +333,8 @@ private:
             l.status = navigation::FingerprintText(l.fingerprint) == p->head.fingerprint ? Status::Fresh : Status::Stale;
         }
     }
-    // 部品「ナビメッシュ」の「自動で焼き直す」: 古くなって 1 秒そのまま (動かし終わった) なら、変わった所だけ焼き直す。
-    // このタブを開いている間だけ (docs/NAVIGATION.md 15)。
+    // 部品「ナビメッシュ」の「自動で焼き直す」: 古くなって 1 秒そのまま (動かし終わった・筆を離した) なら、変わった所だけ
+    // 焼き直す (docs/NAVIGATION.md 15)。タブを閉じていても (Background。docs/TERRAIN.md 12 章)。
     void AutoBake(SceneViewHost& host, const NavSettings& settings) {
         if (!CanEdit(host) || worker_.Busy() || baking_ != 0 || !queue_.empty()) return;
         const auto now = std::chrono::steady_clock::now();
@@ -1067,6 +1107,8 @@ private:
     std::unique_ptr<game_production::SceneView> view_;  // 3D のシーンビュー (真上から描かせる)
     bool madeView_ = false;
     bool flat_ = false;  // 2D のゲーム (ナビメッシュ 2D を扱う)
+    std::chrono::steady_clock::time_point drawnAt_{}, backgroundAt_{};  // タブを最後に描いた / 裏で見た時刻
+    bool autoWaiting_ = false;  // 「自動で焼き直す」の範囲が古く、1 秒たつのを待っている
     bool panning_ = false;
     Worlds worlds_;
     std::vector<NavVolume> volumes_;

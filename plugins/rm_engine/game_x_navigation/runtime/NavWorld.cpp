@@ -162,6 +162,7 @@ struct RebakeJob {
     std::shared_ptr<navigation::NavData> result = std::make_shared<navigation::NavData>();
     std::string error;
     int baked = 0;
+    bool partial = false;  // 変わった所のまわりだけ (区画の四角)
     std::atomic<bool> done{false};
     bool ok = false;
     std::jthread thread;
@@ -595,7 +596,7 @@ void NavWorld::SwapRebaked() {
                 if (o.mesh == static_cast<int>(i)) o.mesh = o.index = -1;
             }
             doorsPrint_ = ~doorsPrint_;
-            log::Info("ナビ: ナビメッシュ「{}」をゲームの中で焼き直しました (区画 {} / {})", m.name, job.baked,
+            log::Info("ナビ: ナビメッシュ「{}」をゲームの中で{}焼き直しました (区画 {} / {})", m.name, job.partial ? "変わった所だけ" : "", job.baked,
                       static_cast<size_t>(job.result->tilesX) * static_cast<size_t>(job.result->tilesZ));
             break;
         }
@@ -608,36 +609,100 @@ void NavWorld::CheckRebakes(game_production::SystemContext& ctx, const Worlds& w
     forced_.clear();
     const NavSettings* settings = ctx.scene.Setting<NavSettings>();
     if (!settings || !ctx.registry) return;
+    std::vector<const NavSourceInfo*> sources, rest;
+    for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) {
+        sources.push_back(s.item);
+        if (!s.item->changes) rest.push_back(s.item);
+    }
+    // 変わった所を知らせる口 (地形): 前に聞いてから変わった箱を、触れるナビメッシュに積む (「ゲームの中で焼き直す」が切って
+    // あっても。docs/TERRAIN.md 12 章)。
+    for (const NavSourceInfo* s : sources) {
+        if (!s->changes) continue;
+        std::vector<navigation::NavBounds> boxes;
+        const bool all = s->changes(ctx.scene, ctx.assets, changeStates_[s], boxes);
+        const bool flat = std::string_view(s->space) == "2d";
+        for (Mesh& m : meshes_) {
+            if (m.flat != flat) continue;
+            m.dirtyAll = m.dirtyAll || all;
+            for (const navigation::NavBounds& b : boxes) {
+                if (b.max.x >= m.bounds.min.x && b.min.x <= m.bounds.max.x && b.max.z >= m.bounds.min.z && b.min.z <= m.bounds.max.z) m.dirty.push_back(b);
+            }
+        }
+    }
     auto wanted = [&](const Mesh& m) {
         return std::find(forced.begin(), forced.end(), 0) != forced.end() || std::find(forced.begin(), forced.end(), m.volume) != forced.end();
     };
     bool any = false;
-    for (const Mesh& m : meshes_) any = any || m.runtimeBake || wanted(m);
+    for (const Mesh& m : meshes_) any = any || m.runtimeBake || wanted(m) || !m.dirty.empty() || m.dirtyAll;
     if (!any) return;
-    std::vector<const NavSourceInfo*> sources;
-    for (const auto& s : ctx.registry->Contributions<NavSourceInfo>(kNavSourcePoint)) sources.push_back(s.item);
     const std::vector<NavVolume> volumes = Volumes(ctx.scene, worlds);
     for (Mesh& m : meshes_) {
         const bool force = wanted(m);
-        if (!m.runtimeBake && !force) continue;
+        if (!m.runtimeBake && !force && m.dirty.empty() && !m.dirtyAll) continue;
         if (std::any_of(rebakes_.begin(), rebakes_.end(), [&](const auto& j) { return j->volume == m.volume; })) {
-            if (force) forced_.push_back(m.volume);  // (焼き終わってから)
+            if (force) forced_.push_back(m.volume);  // (焼き終わってから。変わった箱も残す)
             continue;
         }
         const auto v = std::find_if(volumes.begin(), volumes.end(), [&](const NavVolume& x) { return x.entity == m.volume; });
-        if (v == volumes.end()) continue;
-        const NavAgentType* type = FindAgentType(*settings, v->volume.agentType);
-        if (!type) continue;
-        const std::string print = navigation::FingerprintText(Fingerprint(ctx.scene, worlds, *v, *type, sources, ctx.assets));
-        if (print == m.print && !force) continue;
+        const NavAgentType* type = v != volumes.end() ? FindAgentType(*settings, v->volume.agentType) : nullptr;
+        if (!type) {
+            m.dirty.clear();
+            m.dirtyAll = false;
+            continue;
+        }
+        // 全部を焼き直すか: 頼まれた / 「ゲームの中で焼き直す」で形が変わった (初めは全部の指紋、その後は変わった所を知らせる口を
+        // 除いた指紋と、その口が箱で言えない変化)。
+        bool full = force;
+        if (m.runtimeBake) {
+            const std::string restPrint = navigation::FingerprintText(Fingerprint(ctx.scene, worlds, *v, *type, rest, ctx.assets));
+            if (!m.checked) {
+                const std::string print = navigation::FingerprintText(Fingerprint(ctx.scene, worlds, *v, *type, sources, ctx.assets));
+                full = full || print != m.print;
+                m.print = print;
+            } else {
+                full = full || restPrint != m.restPrint || m.dirtyAll;
+            }
+            m.checked = true;
+            m.restPrint = restPrint;
+        } else if (m.dirtyAll && !m.warnedPartial) {
+            m.warnedPartial = true;
+            log::Warn("ナビ: ナビメッシュ「{}」の地形の場所・大きさ・層が変わりました。変わった区画だけを焼き直すので、それは入りません "
+                      "(全部を焼き直すには、部品「ナビメッシュ」の「ゲームの中で焼き直す」をオンに)", m.name);
+        }
+        m.dirtyAll = false;
+        std::optional<navigation::TileRect> only;
+        if (!full) {
+            if (m.dirty.empty()) continue;
+            // 変わった所だけ: 箱をまとめた四角の区画を、そのまわりだけ集めて焼く。
+            navigation::NavBounds box = m.dirty.front();
+            for (const navigation::NavBounds& b : m.dirty) {
+                box.min = {std::min(box.min.x, b.min.x), std::min(box.min.y, b.min.y), std::min(box.min.z, b.min.z)};
+                box.max = {std::max(box.max.x, b.max.x), std::max(box.max.y, b.max.y), std::max(box.max.z, b.max.z)};
+            }
+            m.dirty.clear();
+            if (!m.data || m.data->prints.empty() || m.data->obstacles != v->volume.obstacles) {
+                if (!m.warnedPartial) {
+                    m.warnedPartial = true;
+                    log::Warn("ナビ: ナビメッシュ「{}」は区画ごとの指紋が無いので、変わった所だけを焼き直せません (エディターで焼き直してください)", m.name);
+                }
+                continue;
+            }
+            const navigation::TileRect r = navigation::TilesTouching(*m.data, box);
+            if (r.Empty()) continue;
+            only = r;
+        }
+        m.dirty.clear();
+        NavVolume part = *v;
+        if (only) part.bounds = navigation::CollectBounds(*m.data, *only);  // (まわりだけを集める)
         auto input = std::make_shared<navigation::NavInput>();
-        if (!CollectInput(ctx.scene, worlds, *v, sources, ctx.assets, {}, *input)) continue;
+        if (!CollectInput(ctx.scene, worlds, part, sources, ctx.assets, {}, *input)) continue;
         navigation::BakeOptions options = BakeOptionsOf(*v, *type);
         options.threads = 2;  // (ゲームを止めないように少しだけ)
+        options.only = only;
         auto job = std::make_unique<RebakeJob>();
         job->volume = m.volume;
         job->previous = m.data;
-        m.print = print;
+        job->partial = only.has_value();
         RebakeJob* j = job.get();
         job->thread = std::jthread([j, input, options](std::stop_token stop) mutable {
             if (j->previous && !j->previous->prints.empty()) {
