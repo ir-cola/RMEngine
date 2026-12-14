@@ -73,19 +73,29 @@ public static class RmBenchTerrain {
     $terrain.chunksX = $TerrainChunks
     $terrain.chunksZ = $TerrainChunks
     $kinds = @($terrain.foliage | Where-Object { $_ } | ForEach-Object { [int]$_.id })
-    $chunks = [Collections.ArrayList]::new()
+    # 区画は 1 つずつのファイル (形式 2。docs/TERRAIN.md 段階 10: <ファイル>~/x_z.rmchunk)。見出しの stamps は空 (どの区画も
+    # 読む)。前は区画を見出しの中に入れていたので、128 x 128 区画では JSON が大きすぎて書けなかった (2026-12-14)
+    $parts = $file.FullName + '~'
+    if (Test-Path $parts) { Remove-Item $parts -Recurse -Force }
+    New-Item -ItemType Directory -Force $parts | Out-Null
+    $foliage = '[' + ($kinds -join ',') + ']'
+    $utf8 = [Text.UTF8Encoding]::new($false)
     for ($cz = 0; $cz -lt $TerrainChunks; $cz++) {
         for ($cx = 0; $cx -lt $TerrainChunks; $cx++) {
-            $c = [ordered]@{ x = $cx; z = $cz; heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high) }
+            $heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high)
+            $more = ''
             if ($kinds.Count -gt 0) {
-                $c.foliage = $kinds
-                $c.density = [RmBenchTerrain]::Density($cx, $cz, $TerrainChunks, $terrain.cell, $kinds.Count)
+                $density = [RmBenchTerrain]::Density($cx, $cz, $TerrainChunks, $terrain.cell, $kinds.Count)
+                $more = ",`"foliage`":$foliage,`"density`":`"$density`""
             }
-            [void]$chunks.Add([pscustomobject]$c)
+            $json = "{`"kind`":`"rm_engine.terrain_chunk`",`"format`":1,`"chunk`":{`"x`":$cx,`"z`":$cz,`"heights`":`"$heights`"$more}}"
+            [IO.File]::WriteAllText((Join-Path $parts "${cx}_${cz}.rmchunk"), $json, $utf8)
         }
     }
-    $terrain.chunks = $chunks.ToArray()
-    [IO.File]::WriteAllText($file.FullName, ($terrain | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    $terrain.format = 2
+    $terrain.chunks = @()
+    $terrain | Add-Member -NotePropertyName stamps -NotePropertyValue '' -Force
+    [IO.File]::WriteAllText($file.FullName, ($terrain | ConvertTo-Json -Depth 8), $utf8)
     $half = $TerrainChunks * 64 * [double]$terrain.cell / 2
     foreach ($sf in Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmscene') {
         $scene = [IO.File]::ReadAllText($sf.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json

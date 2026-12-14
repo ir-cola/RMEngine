@@ -16,6 +16,7 @@
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
+#include "platform/SystemInfo.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
@@ -1163,6 +1164,10 @@ public:
             log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
         }
         LogTree(profile::BuildTree(frames), "");
+        // このソフトが使う GPU のメモリ (DXGI の今の使用量。地形の絵などの大きさを前と後で比べる)。
+        if (const auto g = platform::GpuOf(host_.Graphics().D3D()); g && g->usedBytes > 0) {
+            log::Info("計測: このソフトが使う GPU のメモリ {:.1f} MB", static_cast<double>(g->usedBytes) / (1024.0 * 1024.0));
+        }
         bench_.frames = 0;
         if (Running()) StopPlay();
         PostQuitMessage(0);

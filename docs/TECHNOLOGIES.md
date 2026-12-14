@@ -840,6 +840,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **どこ** — `plugins/rm_engine/physics/runtime/PhysicsWorld.*` (テスト: `tests/TestPhysics.cpp`。1000 個の箱で 1 回の計算の時間を測って出す)
 - **Debug での Jolt の確認** (2026-11-26) — Jolt は Debug で作ると、使い方の間違いを確かめる (`JPH_ASSERT`)。外れると `JPH::AssertFailed` を呼び、true ならブレーク命令 (`int 3`) で止まる。何もつながないと文を出さずに止まるだけなので、`JoltOnce` で `JPH::AssertFailed` と `JPH::Trace` (Jolt の文) をエンジンのログへつないだ。これで見つかった間違い: 速い物を壁で止める `EMotionQuality::LinearCast` は、形の内側の半径 (`Shape::GetInnerRadius`) が 0 の形 (先の半径が 0 の円錐 = `TaperedCylinderShape`、凸包にしないメッシュ) では使えない → その形はふつうの動き (`Discrete`) にする。Release では確認が消えるので、Debug でしか止まらなかった
 - **落ちた所の探し方 (cdb)** (2026-11-26) — Windows のコマンドのデバッガー `cdb.exe` (Windows Kits の Debuggers) で、テストの exe を `cdb -g -G -xi eh -c ".lines -e; kn 30; q" RMTests.exe` と走らせると、止まった所 (ブレーク・例外) の呼び出し履歴が文字で出る。テストを管にして走らせると標準出力がためられて、最後に出た行と本当に止まったテストが合わないので、テストは 1 つ終わるごとに `fflush` する。Debug の CRT の確認 (範囲外の添字など) は、窓を出さずに標準エラーへ (`_CrtSetReportMode` / `_CrtSetReportFile`。`tests/TestMain.cpp`)
+- **当たりを裏で作ってまとめて足す** (2026-12-14) — 大きな地形 (8 km 四方で 8192 区画) の高さの格子 (`HeightFieldShape`) を Play の最初のコマで全部作ると約 1.4 秒止まる。形を作る所 (`HeightFieldShapeSettings::Create`) は物理の世界に触らないので、**裏のスレッド** (`std::jthread` 1〜3 本と、仕事の列を `std::condition_variable_any` で待つ: 止めるときは `stop_token`) で作り、物理の刻みの終わりに受け取る。物体は 1 つずつ足す (`CreateAndAddBody`) と、そのたびに広い所の当たりの木 (**ブロードフェーズ**: 物を箱で囲んで近い物どうしだけを調べるための木) を直すので、`CreateBody` で作っておいて **`AddBodiesPrepare` / `AddBodiesFinalize` でまとめて足す** (木の枝を先に組んでから 1 度に差し込む)。少しずつ足した後は木が偏るので、全部足し終えたら `OptimizeBroadPhase` で組み直す。作り直す区画は、新しい形ができるまで前の版の物体を使う
 
 ### 穴のあいた切り取り (Direct2D のレイヤーとマスクの形)・見える色の違い (CIE L*a*b* の ΔE) (2026-11-26)
 - **穴のあいた切り取り** — Direct2D の四角の切り取り (`PushAxisAlignedClip`) は四角 1 つだけ。テーマの絵をボタンの所だけ描かないために、`ui::Painter::PushClipExcept(四角, 穴の四角たち)` を足した: 外の四角と穴の四角を 1 つのパスの形 (`ID2D1PathGeometry`) にし、**交互の塗り** (`D2D1_FILL_MODE_ALTERNATE`: 重なった数が奇数の所だけ塗る) で穴をあけ、それを**マスクにしたレイヤー** (`ID2D1DeviceContext::PushLayer` + `D2D1::LayerParameters1` の `geometricMask`) を積む。その中で描いたものは穴の所に出ない。`PopClip` は四角の切り取りかレイヤーかを覚えておいて、新しいほうから戻す。穴が無いときはふつうの四角の切り取り (速い)。**注意**: 窓の面 (スワップチェーン) はアルファを持たない (`D2D1_ALPHA_MODE_IGNORE`) ので、レイヤーは `D2D1_LAYER_OPTIONS1_INITIALIZE_FROM_BACKGROUND` (今の絵から始める) と `IGNORE_ALPHA` を付けて積む。付けないとレイヤーは透明な黒から始まり、中で描いた半透明の物が黒くなる (最初に作ったとき、夏の夜の海が真っ黒になった。ただし海が黒かった本当の原因は別: 次の項)
@@ -2140,6 +2141,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-14 | 物理の当たりを裏のスレッドで作り、物体をまとめて足す (AddBodiesPrepare / Finalize・OptimizeBroadPhase) を足した |
 | 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |
 | 2026-12-11 | 決定的なリプレイ (入力とフレームの秒数を記録・乱数を 1 本に (xorshift64*)・位置のハッシュ (FNV-1a) でずれを見つける・差分で書く・ゴーストの補間) |

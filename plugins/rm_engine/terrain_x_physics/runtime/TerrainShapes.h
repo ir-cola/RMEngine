@@ -13,6 +13,10 @@
 //   木 (段階 6) 区画ごとにもう 1 つの物体: 「当たり」がオンの木の種類 (.rmfoliage) の、その区画の木 (濃さで生やした物も
 //              1 本ずつ置いた物も。描くのと同じ terrain::ScatterChunk) の幹のカプセル。根元から高さ (幹の高さ x 大きさ)・
 //              半径 (幹の半径 x 大きさ)。区画のまわり 3 x 3 の版と種類の中身が変わったら作り直す
+//   少しずつ   (段階 10 の残り) 形の中身は物理が要るときに作る (StaticPiece::make: 地形の変えない写しを持つ)。動く物 (剛体の
+//              「動く」「キネマティック」・キャラクター) とカメラから kUrgentMeters の中の区画は急ぐ (その刻みで作る)。ほかは
+//              急がない (StaticPiece::later: 物理が裏のスレッドで、初めの注目点に近い順に作る)。大きな地形で Play の始めに全部の
+//              区画の形を作って止まらない (8 km 四方: 1.4 秒 -> 数 ms)
 // 純粋 (Jolt を知らない) - tests/TestTerrainPhysics.cpp。
 
 #include "rm_engine/physics/runtime/StaticShapes.h"
@@ -27,6 +31,9 @@
 namespace rm::terrain_x_physics {
 
 inline constexpr float kMaxError = 0.01f;  // Jolt が高さを縮めたときのずれの上限 (m)
+inline constexpr float kUrgentMeters = 32.f;  // 動く物・カメラからこの距離 (横) の中の区画は、その刻みで作る
+inline constexpr size_t kNowChunks = 64;  // 区画がこの数までの地形 (既定の 512 m) は全部をその刻みで作る (今までどおり)
+inline constexpr double kKindsSeconds = 1.0;  // 当たりのある木の種類のファイルを読み直す間隔 (秒)
 
 // 区画 (cx, cz) の形 (全部が穴: 空の形 - 物理は物体を作らない)。
 physics::StaticGeometry ChunkGeometry(const terrain::TerrainData& t, int cx, int cz);

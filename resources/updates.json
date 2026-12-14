@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.156",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "大きな地形: Play の始めに全部の区画の当たりを作って止まらないようにしました。動く物とカメラのまわりの区画はすぐ、残りは近い順に裏で作って足します (8 km 四方で止まりが約 1.4 秒から数十 ms に)",
+          "en": "Large terrain: pressing Play no longer stalls while building collision for every chunk. Chunks around moving things and the camera are built at once; the rest are built in the background, nearest first (an 8 km terrain went from about 1.4 s to tens of ms)"
+        }
+      ]
+    },
+    {
       "version": "0.0.155",
       "date": "2026-12-12",
       "items": [
