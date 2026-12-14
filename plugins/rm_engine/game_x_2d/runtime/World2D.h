@@ -12,6 +12,7 @@
 
 #include "base/Ref.h"
 #include "core/RuntimeRegistry.h"
+#include "platform/Gfx.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
 #include "rm_engine/space2d/runtime/Renderer2D.h"
@@ -78,6 +79,16 @@ struct WorldDraw2DFrame {
     // シーンビュー: 道具の「動かして見る」を入れたときだけ)。false: 止まった絵。
     bool animate = false;
     double animTime = 0;
+    // 2026-12-14 (2D のパーティクル: particles_x_2d)。GPU (null: 無い)。ゲームが動いている (エディターの Play・
+    // 書き出したゲーム: 時計は animTime)。動いていないエディター: 選ばれているもの (見るために動かしてよい)。
+    // ほかのプラグインの差し出し (当たる形)。メッセージに使うアセットの名前 (null: id)。デバッグパネルの絵の名前
+    // ("scene" / "game"。null: 書き出したゲーム)。
+    platform::Gfx* gfx = nullptr;
+    bool playing = false;
+    std::span<const int> selection;
+    const RuntimeRegistry* registry = nullptr;
+    std::function<std::string(const AssetRef&)> name;
+    const char* picture = nullptr;
 };
 
 // 描く物 1 つ。`key` はスプライトと同じ前後の順。

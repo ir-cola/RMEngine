@@ -127,6 +127,11 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
 
     const Mat3 screen = ScreenMatrix(f.camera, f.viewport);
     for (const SpriteDraw& s : f.sprites) {
+        if (s.painter) {
+            dc->SetTransform(old);
+            s.painter->Paint(dc, f.viewport, f.camera);
+            continue;
+        }
         if (s.batch) {
             // 束: 四角は平面の単位で並んでいる。束の決まりで、描く間だけ角のぼかしを切る (ALIASED)。
             // 四角は自分の元の四角の外を読まない (CLAMP: 隣のタイルの色がにじまない)。

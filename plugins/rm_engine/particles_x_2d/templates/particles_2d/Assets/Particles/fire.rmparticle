@@ -1,0 +1,120 @@
+{
+  "kind": "rm_engine.particle_effect",
+  "format": 1,
+  "effect": {
+    "emitters": [
+      {
+        "name": "炎",
+        "rate": 70,
+        "capacity": 400,
+        "modules": [
+          {
+            "builtin": "shape_cone",
+            "values": [
+              {
+                "name": "angle",
+                "x": 12
+              },
+              {
+                "name": "radius",
+                "x": 0.25
+              }
+            ]
+          },
+          {
+            "builtin": "initial",
+            "values": [
+              {
+                "name": "life",
+                "x": 0.6,
+                "y": 1.0
+              },
+              {
+                "name": "speed",
+                "x": 1.0,
+                "y": 2.0
+              },
+              {
+                "name": "scale",
+                "x": 0.45,
+                "y": 0.75
+              },
+              {
+                "name": "tint",
+                "x": 1,
+                "y": 0.55,
+                "z": 0.15,
+                "w": 1
+              },
+              {
+                "name": "angle",
+                "x": 0,
+                "y": 360
+              }
+            ]
+          },
+          {
+            "builtin": "force",
+            "values": [
+              {
+                "name": "acceleration",
+                "x": 0,
+                "y": 1.5,
+                "z": 0
+              }
+            ]
+          },
+          {
+            "builtin": "noise",
+            "values": [
+              {
+                "name": "strength",
+                "x": 1.5
+              },
+              {
+                "name": "frequency",
+                "x": 2.0
+              },
+              {
+                "name": "flow",
+                "x": 1.5
+              }
+            ]
+          },
+          {
+            "builtin": "color_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 1,
+                "y": 1,
+                "z": 0.8,
+                "w": 1
+              },
+              {
+                "name": "last",
+                "x": 1,
+                "y": 0.15,
+                "z": 0.02,
+                "w": 0
+              }
+            ]
+          },
+          {
+            "builtin": "size_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 1
+              },
+              {
+                "name": "last",
+                "x": 0.25
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

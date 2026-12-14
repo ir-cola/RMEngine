@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "particles_x_2d",
+  "displayName": "パーティクル × 2D",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "game_x_particles" },
+  "requires": [
+    { "author": "rm_engine", "name": "game_x_particles" },
+    { "author": "rm_engine", "name": "game_x_2d" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "particles" },
+    { "author": "rm_engine", "name": "space2d" },
+    { "author": "rm_engine", "name": "space3d" }
+  ]
+}

@@ -37,7 +37,18 @@ struct Fill2D {
     Color color;
 };
 
+// 自分で描く物 (2026-12-14: 2D のパーティクル。Direct3D で別の絵に描き、それを重ねる)。スプライトの列の
+// その場所で呼ばれる (変換は呼ぶ側の元のもの: ビューポートの DIP にそのまま描く)。持ち主は差し出した側で、
+// その Render が終わるまで生かしておく。
+class ScreenPainter2D {
+public:
+    virtual ~ScreenPainter2D() = default;
+    virtual void Paint(ID2D1DeviceContext* dc, const ScreenRect& viewport, const Camera2D& camera) = 0;
+};
+
 struct SpriteDraw {
+    // あると、ほかの欄は使わず、これに描かせる (ScreenPainter2D)。
+    ScreenPainter2D* painter = nullptr;
     ID2D1Bitmap* image = nullptr;  // null: `color` の四角
     PixelRect part;                // 画像の一部 (アトラスのセル、ピクセル)。空: 全部
     Mat3 world;                    // 置かれた所 (親も含む)

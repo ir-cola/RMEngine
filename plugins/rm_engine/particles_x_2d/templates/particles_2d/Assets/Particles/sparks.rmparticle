@@ -1,0 +1,101 @@
+{
+  "kind": "rm_engine.particle_effect",
+  "format": 1,
+  "effect": {
+    "emitters": [
+      {
+        "name": "火花",
+        "rate": 0,
+        "burst": 40,
+        "duration": 1.2,
+        "stretch": 0.03,
+        "capacity": 600,
+        "modules": [
+          {
+            "builtin": "shape_cone",
+            "values": [
+              {
+                "name": "angle",
+                "x": 50
+              },
+              {
+                "name": "radius",
+                "x": 0.05
+              }
+            ]
+          },
+          {
+            "builtin": "initial",
+            "values": [
+              {
+                "name": "life",
+                "x": 0.8,
+                "y": 1.4
+              },
+              {
+                "name": "speed",
+                "x": 4,
+                "y": 8
+              },
+              {
+                "name": "scale",
+                "x": 0.05,
+                "y": 0.08
+              },
+              {
+                "name": "tint",
+                "x": 1,
+                "y": 0.85,
+                "z": 0.4,
+                "w": 1
+              }
+            ]
+          },
+          {
+            "builtin": "force",
+            "values": [
+              {
+                "name": "acceleration",
+                "x": 0,
+                "y": -9.8,
+                "z": 0
+              }
+            ]
+          },
+          {
+            "builtin": "collide_shapes",
+            "values": [
+              {
+                "name": "bounce",
+                "x": 0.35
+              },
+              {
+                "name": "friction",
+                "x": 0.3
+              }
+            ]
+          },
+          {
+            "builtin": "color_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 1,
+                "y": 1,
+                "z": 1,
+                "w": 1
+              },
+              {
+                "name": "last",
+                "x": 1,
+                "y": 0.3,
+                "z": 0.05,
+                "w": 0
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

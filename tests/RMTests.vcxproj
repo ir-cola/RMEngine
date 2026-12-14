@@ -333,6 +333,12 @@
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticlePlayer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\Lines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleRunner.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles_x_2d\runtime\ParticleView2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles_x_2d\runtime\ParticleDraw2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)particles_x_2d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ScriptParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleStats.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\DebugReports.cpp" />
@@ -518,6 +524,7 @@
     <ClCompile Include="TestGameUi.cpp" />
     <ClCompile Include="TestWorldUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
+    <ClCompile Include="TestParticles2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_ui\</ObjectFileName>
     </ClCompile>

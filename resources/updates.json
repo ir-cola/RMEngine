@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.156",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "パーティクル: 2D のシーンで使えるようになりました。Transform 2D のエンティティに部品「パーティクル」を付けると、火花や煙がスプライトの並び順の間に描かれます (Transform 2D の並び順 → 部品の「並び順 (2D)」で前後が決まります)。パーティクルのタブのプレビューも 2D になり、2D のコライダーに粒が当たります。見本「パーティクルの見本 (2D)」を足しました",
+          "en": "Particles: now work in 2D scenes. Put the Particles component on an entity with Transform 2D and sparks or smoke draw between sprites by draw order (the Transform 2D order, then the component's Order (2D)). The Particles tab previews them in 2D, and particles hit 2D colliders. Added the \"Particle sample (2D)\" template"
+        }
+      ]
+    },
+    {
       "version": "0.0.155",
       "date": "2026-12-12",
       "items": [

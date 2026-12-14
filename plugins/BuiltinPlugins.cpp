@@ -20,6 +20,8 @@
 #include "rm_engine/game_x_particles/editor/Connector.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
+#include "rm_engine/particles_x_2d/editor/Connector.h"
+#include "rm_engine/particles_x_2d/runtime/Id.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
 #include "rm_engine/audio_x_physics/runtime/Id.h"
 #include "rm_engine/easy_controls/runtime/Id.h"
@@ -115,6 +117,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {particles::kPluginId, nullptr},
         {game_x_particles::kPluginId, &game_x_particles::RegisterEditor},
         {particles_x_physics::kPluginId, nullptr},
+        {particles_x_2d::kPluginId, &particles_x_2d::RegisterEditor},  // パーティクルを 2D の絵にスプライトとの前後で・タブの 2D のプレビュー
         {weather::kPluginId, &weather::RegisterEditor},
         {weather_x_physics::kPluginId, nullptr},
         {climate::kPluginId, &climate::RegisterEditor},
