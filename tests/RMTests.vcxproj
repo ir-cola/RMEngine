@@ -93,6 +93,7 @@
     <ClCompile Include="TestTextFit.cpp" />
     <ClCompile Include="TestSystems.cpp" />
     <ClCompile Include="TestPhysics.cpp" />
+    <ClCompile Include="TestMoreShapes.cpp" />
     <ClCompile Include="TestJoints.cpp" />
     <ClCompile Include="TestMixer.cpp" />
     <ClCompile Include="TestAudioSpatial.cpp" />
@@ -496,6 +497,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Camera2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\SpriteAnimation.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Atlas.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Figure.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\FrameClip.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\SpriteAnimatorRun.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\SpriteAnimationSystem.cpp" />

@@ -3,6 +3,7 @@
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/space3d/runtime/View.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -151,6 +152,69 @@ MeshData Pyramid() {
     return m;
 }
 
+// 正面から見たアーチの外の点と内の点 (同じ数: 右の脚の下・弧 segments + 1 点・左の脚の下)。k 番と k + 1 番の
+// 外と内を結んだ四角が k 番のかけら。`normals`: その点での外の面の法線 (内の面はその逆)。
+void ArchProfile(const ArchParams& p, std::vector<Vec2>& outer, std::vector<Vec2>& inner, std::vector<Vec2>* normals) {
+    const float rin = 0.5f - p.thickness;
+    auto add = [&](Vec2 o, Vec2 i, Vec2 n) {
+        outer.push_back(o);
+        inner.push_back(i);
+        if (normals) normals->push_back(n);
+    };
+    add({0.5f, -0.5f}, {rin, -0.5f}, {1, 0});
+    for (int k = 0; k <= p.segments; ++k) {
+        const float a = std::numbers::pi_v<float> * static_cast<float>(k) / static_cast<float>(p.segments);
+        // (端は正確に: 脚の上の点と同じ値にする。cos(pi) の誤差で脚とずれない)
+        const float c = k == 0 ? 1.f : k == p.segments ? -1.f : std::cos(a);
+        const float s = k == 0 || k == p.segments ? 0.f : std::sin(a);
+        add({0.5f * c, 0.5f * s}, {rin * c, rin * s}, {c, s});
+    }
+    add({-0.5f, -0.5f}, {-rin, -0.5f}, {-1, 0});
+}
+
+// アーチ: 正面と裏はかけらの四角を平らに、外と内の面は点の法線でなめらかに (脚の平らな面と弧のつなぎ目は法線が
+// 同じ)、脚の下の面。
+MeshData Arch(ArchParams p) {
+    p = Clamped(p);
+    MeshData m;
+    std::vector<Vec2> outer, inner, normals;
+    ArchProfile(p, outer, inner, &normals);
+    // 正面 (z = 0.5) と裏 (z = -0.5)。
+    for (const ArchQuad& q : ArchPieces(p)) {
+        for (const float z : {0.5f, -0.5f}) {
+            const uint32_t i = static_cast<uint32_t>(m.vertices.size());
+            for (const Vec2& v : q) m.vertices.push_back({{v.x, v.y, z}, {0, 0, z > 0 ? 1.f : -1.f}, {v.x + 0.5f, v.y + 0.5f}});
+            m.indices.insert(m.indices.end(), {i, i + 1, i + 2, i, i + 2, i + 3});
+        }
+    }
+    // 外と内の帯: 点ごとに手前と奥の 2 つ。面積の無い四角 (太さ 0.5 の内側) は作らない。
+    const size_t n = outer.size();
+    for (const bool out : {true, false}) {
+        const std::vector<Vec2>& pts = out ? outer : inner;
+        const uint32_t base = static_cast<uint32_t>(m.vertices.size());
+        for (size_t k = 0; k < n; ++k) {
+            const Vec3 nrm = out ? Vec3{normals[k].x, normals[k].y, 0} : Vec3{-normals[k].x, -normals[k].y, 0};
+            const float u = static_cast<float>(k) / static_cast<float>(n - 1);
+            m.vertices.push_back({{pts[k].x, pts[k].y, 0.5f}, nrm, {u, 0}});
+            m.vertices.push_back({{pts[k].x, pts[k].y, -0.5f}, nrm, {u, 1}});
+        }
+        for (size_t k = 0; k + 1 < n; ++k) {
+            if (std::fabs(pts[k].x - pts[k + 1].x) + std::fabs(pts[k].y - pts[k + 1].y) < 1e-6f) continue;
+            const uint32_t a = base + static_cast<uint32_t>(k) * 2;
+            m.indices.insert(m.indices.end(), {a, a + 1, a + 3, a, a + 3, a + 2});
+        }
+    }
+    // 脚の下 (外の点と内の点の間)。
+    for (const size_t k : {size_t{0}, n - 1}) {
+        const uint32_t i = static_cast<uint32_t>(m.vertices.size());
+        for (const Vec3 v : {Vec3{outer[k].x, -0.5f, 0.5f}, Vec3{inner[k].x, -0.5f, 0.5f}, Vec3{inner[k].x, -0.5f, -0.5f}, Vec3{outer[k].x, -0.5f, -0.5f}}) {
+            m.vertices.push_back({v, {0, -1, 0}, {v.x + 0.5f, v.z + 0.5f}});
+        }
+        m.indices.insert(m.indices.end(), {i, i + 1, i + 2, i, i + 2, i + 3});
+    }
+    return m;
+}
+
 MeshData Plane() {
     constexpr float s = 5.f;
     MeshData m;
@@ -160,6 +224,21 @@ MeshData Plane() {
 }
 
 }  // namespace
+
+ArchParams Clamped(ArchParams p) {
+    p.thickness = std::round(std::clamp(p.thickness, 0.05f, 0.5f) * 100.f) / 100.f;
+    p.segments = std::clamp(p.segments, 4, 32);
+    return p;
+}
+
+std::vector<ArchQuad> ArchPieces(ArchParams p) {
+    p = Clamped(p);
+    std::vector<Vec2> outer, inner;
+    ArchProfile(p, outer, inner, nullptr);
+    std::vector<ArchQuad> out;
+    for (size_t k = 0; k + 1 < outer.size(); ++k) out.push_back({outer[k], outer[k + 1], inner[k + 1], inner[k]});
+    return out;
+}
 
 void FaceOut(MeshData& m) {
     for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
@@ -172,7 +251,7 @@ void FaceOut(MeshData& m) {
     }
 }
 
-MeshData ShapeMesh(Shape shape) {
+MeshData ShapeMesh(Shape shape, ArchParams arch) {
     MeshData m;
     switch (shape) {
         case Shape::Box: m = Box(); break;
@@ -182,6 +261,7 @@ MeshData ShapeMesh(Shape shape) {
         case Shape::Plane: m = Plane(); break;
         case Shape::Cone: m = Cone(); break;
         case Shape::Pyramid: m = Pyramid(); break;
+        case Shape::Arch: m = Arch(arch); break;
     }
     FaceOut(m);  // (箱の角は、巻き方向で並べていない)
     ComputeBounds(m);

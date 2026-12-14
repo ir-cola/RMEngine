@@ -57,12 +57,14 @@ void GatherShapes(const game_production::Scene& scene, const std::function<const
                 s.sizeY = d.halfHeight;
                 break;
             case physics::ShapeDims::Kind::Cylinder:  // (粒には円柱が無い: それを囲む箱で当てる)
-            case physics::ShapeDims::Kind::Cone:      // (円錐も)
+            case physics::ShapeDims::Kind::Cone: {    // (円錐も。楕円は X と Z の半径)
+                const Vec2 r = physics::RadiiOf(d);
                 s.type = CollisionType::Box;
-                s.sizeX = d.radius;
+                s.sizeX = r.x;
                 s.sizeY = d.halfHeight;
-                s.sizeZ = d.radius;
+                s.sizeZ = r.y;
                 break;
+            }
             case physics::ShapeDims::Kind::Pyramid:  // (四角錐も: 囲む箱)
                 s.type = CollisionType::Box;
                 s.sizeX = d.half.x;
@@ -70,6 +72,7 @@ void GatherShapes(const game_production::Scene& scene, const std::function<const
                 s.sizeZ = d.half.z;
                 break;
             case physics::ShapeDims::Kind::Mesh: return;  // (メッシュの形はモデルのもの: ここでは扱わない)
+            case physics::ShapeDims::Kind::Polygon: return;  // (平面の形: 3D のコライダーには無い)
         }
         out.push_back(s);
     };

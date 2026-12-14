@@ -49,6 +49,11 @@ struct SpriteDraw {
     // タイルマップの区画)。あると `part` `size` `flip*` は使わず、束の中の四角 (その座標は `world` の前の
     // 平面の単位。色も束の中) を `world` で置いて描く。`crisp` は補間 (最近傍 / 線形)。束と画像は呼ぶ側が持つ。
     ID2D1SpriteBatch* batch = nullptr;
+    // 図形 (2026-12-11): あると画像の代わりにこの多角形 (`world` の前の平面の単位) を `color` で塗り、`edgeWidth`
+    // (同じ単位) > 0 なら縁を `edge` で描く。`size` は囲む箱 (画面の外か調べるだけ)。
+    std::vector<Vec2> polygon;
+    Color edge{0, 0, 0, 1};
+    float edgeWidth = 0;
 };
 
 struct RenderFrame2D {
@@ -72,6 +77,8 @@ private:
     // 同じ色と太さのひと続きにまとめた線。1 続きを 1 つのパスにして一度に描く (何千本でも軽い)。
     void DrawBatched(ID2D1DeviceContext* dc, const RenderFrame2D& f, std::span<const Line2D> lines);
     void DrawFills(ID2D1DeviceContext* dc, const RenderFrame2D& f);
+    // 図形 (SpriteDraw::polygon) を 1 つ。
+    void DrawPolygon(ID2D1DeviceContext* dc, const Mat3& screen, const D2D1_MATRIX_3X2_F& old, const ScreenRect& viewport, const SpriteDraw& s);
     ID2D1SolidColorBrush* Brush(ID2D1DeviceContext* dc, Color c);
 
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;

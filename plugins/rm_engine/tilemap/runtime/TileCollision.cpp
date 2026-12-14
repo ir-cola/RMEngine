@@ -1,5 +1,7 @@
 #include "rm_engine/tilemap/runtime/TileCollision.h"
 
+#include "rm_engine/space2d/runtime/Figure.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -74,28 +76,7 @@ const TileInfo* CollisionTable::Find(TileValue v) const {
     return it == shapes_.end() ? nullptr : &it->second;
 }
 
-std::vector<Vec2> ConvexHull(std::vector<Vec2> pts) {
-    std::sort(pts.begin(), pts.end(), [](Vec2 a, Vec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
-    pts.erase(std::unique(pts.begin(), pts.end()), pts.end());
-    if (pts.size() < 3) return {};
-    auto cross = [](Vec2 o, Vec2 a, Vec2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
-    std::vector<Vec2> h(pts.size() * 2);
-    size_t k = 0;
-    for (const Vec2& p : pts) {  // (下の縁)
-        while (k >= 2 && cross(h[k - 2], h[k - 1], p) <= 0) --k;
-        h[k++] = p;
-    }
-    for (size_t i = pts.size() - 1, t = k + 1; i-- > 0;) {  // (上の縁)
-        while (k >= t && cross(h[k - 2], h[k - 1], pts[i]) <= 0) --k;
-        h[k++] = pts[i];
-    }
-    h.resize(k - 1);
-    if (h.size() < 3) return {};
-    double area = 0;
-    for (size_t i = 0; i < h.size(); ++i) area += cross({0, 0}, h[i], h[(i + 1) % h.size()]);
-    if (std::abs(area) < 1e-6) return {};
-    return h;
-}
+std::vector<Vec2> ConvexHull(std::vector<Vec2> pts) { return space2d::ConvexHull(std::move(pts)); }  // (式は space2d の 1 か所: 図形と同じ)
 
 Vec2 FlipDirection(Vec2 direction, TileValue flips) {
     const Vec2 origin = Flip({0, 0}, flips), tip = Flip(direction, flips);

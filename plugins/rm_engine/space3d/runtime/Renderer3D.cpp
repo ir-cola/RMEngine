@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <map>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -291,6 +292,7 @@ struct Renderer::Shared {
     Ptr<ID3D11Buffer> frame, lights, shadows;  // 定数バッファー (b0, b1, b2)
     std::shared_ptr<const GpuMesh> cube, floor;
     std::array<std::shared_ptr<const GpuMesh>, kShapeCount> shapes;  // Shape ごと (箱は `cube`)
+    std::map<std::pair<int, int>, std::shared_ptr<const GpuMesh>> arches;  // 既定でない欄のアーチ (太さ x 100、分ける数)
     Ptr<ID3D11RasterizerState> raster, shadowRaster;
     // 床の影: 少し奥に押す (床と同じ高さ y = 0 に置いた平面の後ろに必ず隠れる。押さないと、平面と
     // 床が同じ深さで z ファイティングし、カメラの向きで平面の影の上に床の影が重なったり重ならなかったりして、
@@ -1127,6 +1129,19 @@ void Renderer::Stream(const RenderFrame& f, const Vec3& eye) {
 const GpuMesh* Renderer::ShapeOf(Shape shape) const {
     const size_t k = static_cast<size_t>(shape);
     return shared_ && k < shared_->shapes.size() ? shared_->shapes[k].get() : nullptr;
+}
+
+const GpuMesh* Renderer::ShapeOf(Shape shape, ArchParams arch) {
+    arch = Clamped(arch);
+    if (shape != Shape::Arch || arch == Clamped({}) || !shared_) return ShapeOf(shape);
+    const std::pair<int, int> key{static_cast<int>(std::lround(arch.thickness * 100.f)), arch.segments};
+    auto [it, fresh] = shared_->arches.try_emplace(key);
+    if (fresh) {
+        std::string why;
+        it->second = Upload(ShapeMesh(Shape::Arch, arch), &why);
+        if (!it->second) log::Warn("3D: アーチの形を GPU に置けません: {}", why);
+    }
+    return it->second ? it->second.get() : ShapeOf(shape);
 }
 
 bool Renderer::SupportsBC7() const { return device_ && device_->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0; }

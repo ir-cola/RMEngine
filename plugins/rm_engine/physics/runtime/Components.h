@@ -7,7 +7,8 @@
 //   コライダー (Collider)  3D での形: 箱 / 球 / カプセル / 円柱 / 円錐 / 四角錐 / メッシュ (その メッシュ部品 の
 //                         モデルか形。動かない物はその三角形のまま、動く物はそれを包む凸の形 = 凸包: 2026-11-26)、
 //                         トリガー (知らせるだけで、止めない)、エンティティから動かす
-//   コライダー (2D)        平面での形: 箱 / 円 / カプセル - 平面に留まる物体 (Z は無く、Z まわりにだけ
+//   コライダー (2D)        平面での形: 箱 / 円 / カプセル / 直角三角形 / 半円 / 台形 / 凸の多角形 / 図形に合わせる
+//                         (2026-12-11) - 平面に留まる物体 (Z は無く、Z まわりにだけ
 //                         回る)
 //   キャラクター          物体ではなく、歩く (坂、段差、地面) キャラクター
 //
@@ -16,6 +17,8 @@
 // 純粋なデータ - 物理ワールド (PhysicsWorld.h) がこれから物体を作る。
 
 #include "core/reflect/Reflect.h"
+
+#include <vector>
 
 namespace rm::physics {
 
@@ -88,14 +91,26 @@ enum class Shape2D {
     RM_ITEM(Label="箱") Box,
     RM_ITEM(Label="円") Circle,
     RM_ITEM(Label="カプセル") Capsule,
+    // 2026-12-11 (docs/NEXT_DESIGN.md 3-c)。点は space2d の Figure.h (図形 (2D) と同じ式)。
+    RM_ITEM(Label="直角三角形") RightTriangle,
+    RM_ITEM(Label="半円") SemiCircle,
+    RM_ITEM(Label="台形") Trapezoid,
+    RM_ITEM(Label="凸の多角形") Polygon,
+    RM_ITEM(Label="図形に合わせる") Figure,
 };
 
 RM_STRUCT(Label="コライダー (2D)")
 struct Collider2D {
-    RM_PROPERTY(Edit, Label="形") Shape2D shape = Shape2D::Box;
-    RM_PROPERTY(Edit, Label="箱の大きさ", Tooltip="箱の幅と高さ (Transform 2D の大きさを掛けます)", Min=0.001, Max=100000) Vec2 size{1, 1};
-    RM_PROPERTY(Edit, Label="半径", Tooltip="円とカプセル", Min=0.001, Max=100000) float radius = 0.5f;
+    RM_PROPERTY(Edit, Label="形", Tooltip="直角三角形は直角が左下、半円は平らな辺が下 (向きは Transform 2D の回転と、負の大きさで鏡に映して変えます)。図形に合わせる: 同じ物の「図形 (2D)」と同じ形で当たります")
+    Shape2D shape = Shape2D::Box;
+    RM_PROPERTY(Edit, Label="箱の大きさ", Tooltip="箱・直角三角形・台形の幅と高さ (台形は下の辺と高さ。Transform 2D の大きさを掛けます)", Min=0.001, Max=100000) Vec2 size{1, 1};
+    RM_PROPERTY(Edit, Label="半径", Tooltip="円とカプセルと半円", Min=0.001, Max=100000) float radius = 0.5f;
     RM_PROPERTY(Edit, Label="高さ", Tooltip="カプセルの端から端まで (Y の向き)", Min=0.001, Max=100000) float height = 2.f;
+    // 2026-12-11。台形と凸の多角形の欄 (図形 (2D) と同じ意味)。
+    RM_PROPERTY(Edit, Label="上の辺の割合", Tooltip="上の辺の長さ ÷ 下の辺の長さ (0: 三角形、1: 平行四辺形)", Min=0, Max=1, Step=0.01, ShowIf="shape=Trapezoid") float topRatio = 0.5f;
+    RM_PROPERTY(Edit, Label="上の辺のずれ", Tooltip="上の辺を右へずらす量 (下の辺の長さに対する割合。0: 左右対称)", Min=-0.5, Max=0.5, Step=0.01, ShowIf="shape=Trapezoid") float topShift = 0.f;
+    RM_PROPERTY(Edit, Label="点", Tooltip="エンティティから見た点 (Transform 2D の大きさを掛け、ずらしを足します)。へこんだ点は使いません (全部を包む凸の形で当たります)", ShowIf="shape=Polygon")
+    std::vector<Vec2> points{{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.2f}, {0.f, 0.5f}, {-0.5f, 0.2f}};
     RM_PROPERTY(Edit, Label="ずらし", Tooltip="エンティティの中心から形の中心まで (エンティティの向きで)") Vec2 offset{0, 0};
     RM_PROPERTY(Edit, Label="トリガー", Tooltip="ぶつからずに通り抜け、出入りをスクリプトに知らせます (OnTriggerEnter / OnTriggerExit)") bool trigger = false;
     // 2026-12-08 (docs/ONE_WAY.md)。

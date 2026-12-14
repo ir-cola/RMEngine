@@ -215,6 +215,78 @@ int GridMaterialIndex(const JPH::PhysicsMaterial* m) {
 // 高さの格子 -> Jolt の HeightFieldShape (持ち主の大きさ `scale` を掛ける)。点の数はブロック (4 点。小さい格子は 2 点) の
 // 倍数に Jolt が切り上げる (65 -> 68): 足された点は Jolt が「当たり無し」で埋めるので、格子の外に三角形は増えない
 // (tests/TestTerrainPhysics.cpp が端の区画の縁で確かめる)。全部が穴・数が合わない: null。
+// 点を包む凸の形 (つぶれていて作れない: null)。丸める半径は、囲む箱の一番短い辺の 4 分の 1 まで。
+JPH::RefConst<JPH::Shape> HullOf(const JPH::Array<JPH::Vec3>& points) {
+    if (points.size() < 4) return nullptr;
+    JPH::Vec3 lo = points[0], hi = points[0];
+    for (const JPH::Vec3& p : points) lo = JPH::Vec3::sMin(lo, p), hi = JPH::Vec3::sMax(hi, p);
+    const float extent = (hi - lo).ReduceMin();
+    const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, std::min(JPH::cDefaultConvexRadius, std::max(extent, 0.f) * 0.25f)).Create();
+    return made.HasError() ? nullptr : made.Get();
+}
+
+// アーチ (Primitives.h の ArchPieces): 四角のかけらを 1 つずつ凸の形にして並べた寄せ集め (へこんだ形: docs/NEXT_DESIGN.md 3-b)。
+// 動く物にも使える。大きさ 1 (メッシュの拡大率は呼ぶ側が ScaledShape で掛ける)。
+JPH::RefConst<JPH::Shape> ArchShape(space3d::ArchParams arch) {
+    JPH::StaticCompoundShapeSettings compound;
+    for (const space3d::ArchQuad& q : space3d::ArchPieces(arch)) {
+        JPH::Array<JPH::Vec3> points;
+        for (const Vec2& p : q) {
+            points.push_back(JPH::Vec3(p.x, p.y, -0.5f));
+            points.push_back(JPH::Vec3(p.x, p.y, 0.5f));
+        }
+        if (JPH::RefConst<JPH::Shape> piece = HullOf(points)) compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), piece);
+    }
+    const JPH::ShapeSettings::ShapeResult made = compound.Create();
+    return made.HasError() ? nullptr : made.Get();
+}
+
+// 凸の形・2D の多角形・アーチ以外のメッシュでない形 (ShapeDims の、ずらす前の形)。メッシュ: null。
+JPH::RefConst<JPH::Shape> PlainShapeOf(const ShapeDims& d) {
+    switch (d.kind) {
+        case ShapeDims::Kind::Box: return new JPH::BoxShape(J(d.half), std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f);
+        case ShapeDims::Kind::Sphere: return new JPH::SphereShape(d.radius);
+        case ShapeDims::Kind::Capsule:
+            return d.halfHeight > 1e-4f ? JPH::RefConst<JPH::Shape>(new JPH::CapsuleShape(d.halfHeight, d.radius))
+                                        : JPH::RefConst<JPH::Shape>(new JPH::SphereShape(d.radius));
+        case ShapeDims::Kind::Cylinder:
+        case ShapeDims::Kind::Cone:
+            if (d.ellipse) {
+                // 楕円 (横の大きさが X と Z で違う): 24 角の筒 / 錐の凸包 (2026-12-11。前は大きい方の円で、外へはみ出した)。
+                JPH::Array<JPH::Vec3> points;
+                for (const Vec3& p : EllipsePoints(d)) points.push_back(J(p));
+                return HullOf(points);
+            }
+            if (d.kind == ShapeDims::Kind::Cylinder) return new JPH::CylinderShape(d.halfHeight, d.radius, std::min({d.halfHeight, d.radius, JPH::cDefaultConvexRadius}) * 0.5f);
+            {
+                // 先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。先はごく小さく丸める (底の半径の 1%:
+                // 見た目は尖ったまま)。先の半径が 0 だと内側の半径が 0 になり、すり抜け防止が使えない (NEXT_DESIGN 12 章の穴 3)。
+                const JPH::ShapeSettings::ShapeResult made =
+                    JPH::TaperedCylinderShapeSettings(d.halfHeight, ConeTipRadius(d.radius), d.radius, 0.f).Create();
+                return made.HasError() ? nullptr : made.Get();
+            }
+        case ShapeDims::Kind::Pyramid: {
+            // 5 つの角を包む凸の形 (凸包): 四角錐はちょうどその形。
+            JPH::Array<JPH::Vec3> points;
+            for (const Vec3& p : PyramidPoints(d)) points.push_back(JPH::Vec3(p.x, p.y, p.z));
+            const float radius = std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f;
+            const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, radius).Create();
+            return made.HasError() ? nullptr : made.Get();
+        }
+        case ShapeDims::Kind::Polygon: {
+            // 平面の凸の多角形を、2D の物と同じ厚さ (Z -0.5 .. 0.5) に伸ばした凸の形。
+            JPH::Array<JPH::Vec3> points;
+            for (const Vec2& p : d.polygon) {
+                points.push_back(JPH::Vec3(p.x, p.y, -kPlaneHalfDepth));
+                points.push_back(JPH::Vec3(p.x, p.y, kPlaneHalfDepth));
+            }
+            return HullOf(points);
+        }
+        case ShapeDims::Kind::Mesh: return nullptr;
+    }
+    return nullptr;
+}
+
 JPH::RefConst<JPH::Shape> HeightGridShape(const StaticHeightGrid& g, Vec3 scale) {
     const int n = g.samples;
     if (n < 3 || g.heights.size() != static_cast<size_t>(n) * static_cast<size_t>(n)) return nullptr;
@@ -731,6 +803,12 @@ struct PhysicsWorld::Impl {
     JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e, bool hull, bool twoSided) {
         const MeshSource src = MeshOf(e);
         if (!src.present || (!src.primitive && src.model.Empty())) return nullptr;
+        if (src.primitive == space3d::Shape::Arch) {
+            // アーチ: 動く物も動かない物も、かけらの寄せ集め (凸包にするとくぐれなくなる。2026-12-11)。
+            auto [it, first] = meshes.try_emplace(std::format("アーチ {} {}", std::lround(src.arch.thickness * 100.f), src.arch.segments));
+            if (first) it->second.shape = ArchShape(src.arch);
+            return it->second.shape;
+        }
         const std::string what = src.primitive ? std::format("形 {}", static_cast<int>(*src.primitive)) : src.model.guid;
         auto [it, first] = meshes.try_emplace(what + (hull ? " (凸包)" : twoSided ? " (両面)" : ""));
         if (!first) return it->second.shape;
@@ -803,34 +881,6 @@ struct PhysicsWorld::Impl {
     JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e, bool hull, bool twoSided) {
         JPH::RefConst<JPH::Shape> s;
         switch (d.kind) {
-            case ShapeDims::Kind::Box: s = new JPH::BoxShape(J(d.half), std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f); break;
-            case ShapeDims::Kind::Sphere: s = new JPH::SphereShape(d.radius); break;
-            case ShapeDims::Kind::Capsule:
-                s = d.halfHeight > 1e-4f ? JPH::RefConst<JPH::Shape>(new JPH::CapsuleShape(d.halfHeight, d.radius))
-                                         : JPH::RefConst<JPH::Shape>(new JPH::SphereShape(d.radius));
-                break;
-            case ShapeDims::Kind::Cylinder:
-                s = new JPH::CylinderShape(d.halfHeight, d.radius, std::min({d.halfHeight, d.radius, JPH::cDefaultConvexRadius}) * 0.5f);
-                break;
-            case ShapeDims::Kind::Cone: {
-                // 先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。先はごく小さく丸める (底の半径の 1%:
-                // 見た目は尖ったまま)。先の半径が 0 だと内側の半径が 0 になり、すり抜け防止が使えない (NEXT_DESIGN 12 章の穴 3)。
-                const JPH::ShapeSettings::ShapeResult made =
-                    JPH::TaperedCylinderShapeSettings(d.halfHeight, ConeTipRadius(d.radius), d.radius, 0.f).Create();
-                if (made.HasError()) return nullptr;
-                s = made.Get();
-                break;
-            }
-            case ShapeDims::Kind::Pyramid: {
-                // 5 つの角を包む凸の形 (凸包): 四角錐はちょうどその形。
-                JPH::Array<JPH::Vec3> points;
-                for (const Vec3& p : PyramidPoints(d)) points.push_back(JPH::Vec3(p.x, p.y, p.z));
-                const float radius = std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f;
-                const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, radius).Create();
-                if (made.HasError()) return nullptr;
-                s = made.Get();
-                break;
-            }
             case ShapeDims::Kind::Mesh: {
                 JPH::RefConst<JPH::Shape> mesh = MeshShapeOf(e, hull, twoSided);
                 if (!mesh) return nullptr;
@@ -839,6 +889,10 @@ struct PhysicsWorld::Impl {
                                                                                            : JPH::RefConst<JPH::Shape>(new JPH::ScaledShape(mesh, J(k)));
                 break;
             }
+            default:
+                s = PlainShapeOf(d);
+                if (!s) return nullptr;
+                break;
         }
         if (d.offset.x != 0 || d.offset.y != 0 || d.offset.z != 0) s = new JPH::RotatedTranslatedShape(J(d.offset), JPH::Quat::sIdentity(), s);
         return s;
@@ -904,7 +958,11 @@ struct PhysicsWorld::Impl {
         const Component* rbc = e.FindComponent(reflect::TypeOf<Rigidbody>().name);
         const Rigidbody* rb = rbc && rbc->Known() ? static_cast<const Rigidbody*>(rbc->value.Get()) : nullptr;
         const Pose pose = flat ? PoseOf(place.world2) : PoseOf(place.world3);
-        const ShapeDims dims = c3 ? DimsOf(*c3, pose.scale) : DimsOf(*c2, pose.scale);
+        const ShapeDims dims = c3 ? DimsOf(*c3, pose.scale) : DimsOf(*c2, pose.scale, &e);
+        if (NoShape(dims)) {  // (図形に合わせるのに図形が無い・面積の無い多角形: 物体なし)
+            Remove(id);
+            return false;
+        }
         const bool trigger = c3 ? c3->trigger : c2->trigger;
         const Motion motion = rb ? rb->motion : Motion::Static;
         // メッシュのコライダー: 動かない物は三角形のまま、動く物 (キネマティックも) はそれを包む凸の形 (2026-11-26。
@@ -918,9 +976,12 @@ struct PhysicsWorld::Impl {
         fp.Add(flat).Add(trigger).Add(static_cast<int>(motion));
         Fingerprint shapeFp;
         shapeFp.Add(static_cast<int>(dims.kind)).Add(dims.half).Add(dims.radius).Add(dims.halfHeight).Add(dims.offset).Add(dims.meshScale);
+        shapeFp.Add(dims.ellipse);
+        for (const Vec2& p : dims.polygon) shapeFp.Add(p.x).Add(p.y);
         if (dims.kind == ShapeDims::Kind::Mesh) {
             const MeshSource src = MeshOf(e);
             shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull).Add(twoSided);
+            shapeFp.Add(src.arch.thickness).Add(src.arch.segments);
         }
         Fingerprint numbersFp;
         if (rb) numbersFp.Add(rb->mass).Add(rb->friction).Add(rb->bounciness).Add(rb->gravityScale).Add(rb->lockRotationX).Add(rb->lockRotationY).Add(rb->lockRotationZ);
@@ -2509,6 +2570,18 @@ size_t PhysicsWorld::TouchingPairs() const { return impl_->contacts.Touching(); 
 double PhysicsWorld::LastStepMs() const { return impl_->stepMs; }
 int PhysicsWorld::SpinsAtRisk() const { return impl_->spinAtRisk; }
 int PhysicsWorld::CollisionStepsUsed() const { return impl_->collisionSteps; }
+
+float ShapeVolume(const ShapeDims& d) {
+    JoltOnce();
+    const JPH::RefConst<JPH::Shape> s = PlainShapeOf(d);
+    return s ? s->GetVolume() : 0.f;
+}
+
+float ArchVolume(float thickness, int segments) {
+    JoltOnce();
+    const JPH::RefConst<JPH::Shape> s = ArchShape({thickness, segments});
+    return s ? s->GetVolume() : 0.f;
+}
 
 PhysicsWorld* FindWorldOf(Scene& scene) { return static_cast<PhysicsWorld*>(scene.PlayStatesOf().Slot("rm_engine.physics.world").get()); }
 

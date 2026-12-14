@@ -378,7 +378,7 @@ private:
                     slots_.clear();
                     for (const AssetRef& ref : mr.materials) slots_.push_back(MaterialOf(ref, host));
                     if (const auto shape = ShapeOf(mr.shape)) {
-                        if (const space3d::GpuMesh* g = main_.renderer.ShapeOf(*shape)) {
+                        if (const space3d::GpuMesh* g = main_.renderer.ShapeOf(*shape, ArchOf(mr))) {
                             p.mesh = g;
                             p.materials = MeshMaterials(true, {}, slots_, Store());
                             p.plain = p.materials.empty();  // マテリアルがあればモデルと同じ描き方 (選ぶと縁が光る)

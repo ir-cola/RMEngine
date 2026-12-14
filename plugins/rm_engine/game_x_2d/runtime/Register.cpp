@@ -3,6 +3,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/Figure2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptCamera2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptDebug2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptTransform2D.h"
@@ -23,6 +24,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // ... 絵 (スプライト) として描ける (手で足す)。画像のセル (アトラス) を順に切り替えられる。
     static const ComponentInfo kSprite{.type = &reflect::TypeOf<Sprite>, .folder = "2D"};
     registry.Contribute(kComponentPoint, kSprite);
+    // ... 図形 (長方形・円・直角三角形・半円・台形・凸の多角形) として描ける (2026-12-11)。
+    static const ComponentInfo kFigure{.type = &reflect::TypeOf<Figure2D>, .folder = "2D"};
+    registry.Contribute(kComponentPoint, kFigure);
     static const ComponentInfo kAnimation{.type = &reflect::TypeOf<SpriteAnimation>, .folder = "2D"};
     registry.Contribute(kComponentPoint, kAnimation);
     static const game_production::SystemInfo kAnimationSystem{"スプライトのアニメーション", game_production::SystemPhase::Frame, 0,

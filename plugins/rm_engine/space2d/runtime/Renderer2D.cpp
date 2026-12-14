@@ -93,6 +93,27 @@ void Renderer2D::DrawFills(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
     dc->SetAntialiasMode(aa);
 }
 
+void Renderer2D::DrawPolygon(ID2D1DeviceContext* dc, const Mat3& screen, const D2D1_MATRIX_3X2_F& old, const ScreenRect& viewport, const SpriteDraw& s) {
+    if (s.polygon.size() < 3) return;
+    // 囲む箱 (中心が原点・大きさ `size`) が画面の外なら描かない。
+    const Mat3 box{s.size.x, 0, 0, s.size.y, -0.5f * s.size.x, -0.5f * s.size.y};
+    if (!BoxOnScreen(screen * s.world * box, {1, 1}, viewport)) return;
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+    dc->GetFactory(&factory);
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
+    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return;
+    sink->BeginFigure({s.polygon[0].x, s.polygon[0].y}, D2D1_FIGURE_BEGIN_FILLED);
+    for (size_t i = 1; i < s.polygon.size(); ++i) sink->AddLine({s.polygon[i].x, s.polygon[i].y});
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (FAILED(sink->Close())) return;
+    dc->SetTransform(ToD2D(screen * s.world) * old);
+    if (ID2D1SolidColorBrush* br = Brush(dc, s.color); br && s.color.a > 0) dc->FillGeometry(path.Get(), br);
+    if (s.edgeWidth > 0 && s.edge.a > 0) {
+        if (ID2D1SolidColorBrush* br = Brush(dc, s.edge)) dc->DrawGeometry(path.Get(), br, s.edgeWidth);
+    }
+}
+
 void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
     if (!dc || f.viewport.w <= 0 || f.viewport.h <= 0) return;
     D2D1_MATRIX_3X2_F old;
@@ -118,6 +139,10 @@ void Renderer2D::Render(ID2D1DeviceContext* dc, const RenderFrame2D& f) {
                                   s.crisp ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                                   D2D1_SPRITE_OPTIONS_CLAMP_TO_SOURCE_RECTANGLE);
             dc->SetAntialiasMode(aa);
+            continue;
+        }
+        if (!s.polygon.empty()) {
+            DrawPolygon(dc, screen, old, f.viewport, s);
             continue;
         }
         const float fx = s.flipX ? -1.f : 1.f, fy = s.flipY ? -1.f : 1.f;

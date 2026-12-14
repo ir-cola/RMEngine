@@ -1,5 +1,7 @@
 #include "rm_engine/physics/runtime/Shapes.h"
 
+#include "rm_engine/game_x_2d/runtime/Figure2D.h"
+#include "rm_engine/space2d/runtime/Figure.h"
 #include "rm_engine/space3d/runtime/View.h"
 
 #include <algorithm>
@@ -132,11 +134,16 @@ ShapeDims DimsOf(const Collider& c, Vec3 scale) {
         }
         case Shape::Mesh: d.kind = ShapeDims::Kind::Mesh; break;
         case Shape::Cylinder:
-        case Shape::Cone:
+        case Shape::Cone: {
             d.kind = c.shape == Shape::Cone ? ShapeDims::Kind::Cone : ShapeDims::Kind::Cylinder;
             d.radius = std::max(c.radius * std::max(s.x, s.z), 0.001f);
             d.halfHeight = std::max(c.height * s.y * 0.5f, 0.001f);
+            // 横の大きさが X と Z で違う (楕円): 大きい方の円だと描く形より外へはみ出すので、楕円の凸包で当てる (2026-12-11)。
+            const float rx = std::max(c.radius * s.x, 0.001f), rz = std::max(c.radius * s.z, 0.001f);
+            d.half = {rx, d.halfHeight, rz};
+            d.ellipse = std::fabs(rx - rz) > 1e-4f * d.radius;
             break;
+        }
         case Shape::Pyramid:
             d.kind = ShapeDims::Kind::Pyramid;
             d.half = {std::max(c.size.x * s.x, 0.001f) * 0.5f, std::max(c.size.y * s.y, 0.001f) * 0.5f, std::max(c.size.z * s.z, 0.001f) * 0.5f};
@@ -145,10 +152,50 @@ ShapeDims DimsOf(const Collider& c, Vec3 scale) {
     return d;
 }
 
-ShapeDims DimsOf(const Collider2D& c, Vec3 scale) {
+ShapeDims DimsOf(const Collider2D& c, Vec3 scale, const game_production::SceneEntity* e) {
     const Vec3 s = Abs(scale);
     ShapeDims d;
     d.offset = {c.offset.x * scale.x, c.offset.y * scale.y, 0};
+    // 平面の図形 (space2d の Figure.h): 符号付きの大きさを点に掛けてから包む (鏡に映した直角三角形は直角が右下)。
+    const Vec2 signedScale{scale.x, scale.y};
+    auto figure = [&](space2d::FigureKind kind, const space2d::FigureParams& p) {
+        d.kind = ShapeDims::Kind::Polygon;
+        d.polygon = space2d::FigureOutline(kind, p, signedScale);
+    };
+    space2d::FigureParams own;
+    own.size = c.size;
+    own.topRatio = c.topRatio;
+    own.topShift = c.topShift;
+    own.points = c.points;
+    switch (c.shape) {
+        case Shape2D::RightTriangle: figure(space2d::FigureKind::RightTriangle, own); break;
+        case Shape2D::Trapezoid: figure(space2d::FigureKind::Trapezoid, own); break;
+        case Shape2D::Polygon: figure(space2d::FigureKind::Polygon, own); break;
+        case Shape2D::SemiCircle:
+            own.size = {c.radius * 2, c.radius * 2};
+            figure(space2d::FigureKind::SemiCircle, own);
+            break;
+        case Shape2D::Figure: {
+            d.kind = ShapeDims::Kind::Polygon;  // (図形が無い: 点の無い多角形 = 形なし)
+            const game_production::Component* fc = e ? e->FindComponent(reflect::TypeOf<game_x_2d::Figure2D>().name) : nullptr;
+            if (!fc || !fc->Known()) break;
+            const auto& f = *static_cast<const game_x_2d::Figure2D*>(fc->value.Get());
+            const float w = std::fabs(f.size.x * scale.x), h = std::fabs(f.size.y * scale.y);
+            if (f.shape == game_x_2d::FigureShape::Rect) {  // 長方形: 箱そのもの
+                d.kind = ShapeDims::Kind::Box;
+                d.half = {std::max(w, 0.001f) * 0.5f, std::max(h, 0.001f) * 0.5f, kPlaneHalfDepth};
+            } else if (f.shape == game_x_2d::FigureShape::Circle && std::fabs(w - h) <= 1e-4f * std::max(w, h)) {  // 丸い円: 円そのもの
+                d.kind = ShapeDims::Kind::Sphere;
+                d.radius = std::max(w * 0.5f, 0.001f);
+                d.halfHeight = 0;
+            } else {
+                d.polygon = game_x_2d::OutlineOf(f, signedScale);
+            }
+            break;
+        }
+        default: break;
+    }
+    if (d.kind == ShapeDims::Kind::Polygon) return d;
     switch (c.shape) {
         case Shape2D::Box:
             d.kind = ShapeDims::Kind::Box;
@@ -164,8 +211,28 @@ ShapeDims DimsOf(const Collider2D& c, Vec3 scale) {
             d.radius = std::max(c.radius * s.x, 0.001f);
             d.halfHeight = std::max(c.height * s.y * 0.5f - d.radius, 0.f);
             break;
+        default: break;  // (上の多角形)
     }
     return d;
+}
+
+std::string_view FigureTypeName() { return reflect::TypeOf<game_x_2d::Figure2D>().name; }
+
+bool NoShape(const ShapeDims& d) { return d.kind == ShapeDims::Kind::Polygon && d.polygon.size() < 3; }
+
+Vec2 RadiiOf(const ShapeDims& d) { return d.ellipse ? Vec2{d.half.x, d.half.z} : Vec2{d.radius, d.radius}; }
+
+std::vector<Vec3> EllipsePoints(const ShapeDims& d) {
+    const Vec2 r = RadiiOf(d);
+    std::vector<Vec3> out;
+    for (int i = 0; i < kEllipseSides; ++i) {
+        const float a = 2 * kPi * static_cast<float>(i) / kEllipseSides;
+        const float x = r.x * std::cos(a), z = r.y * std::sin(a);
+        out.push_back({x, -d.halfHeight, z});
+        if (d.kind == ShapeDims::Kind::Cylinder) out.push_back({x, d.halfHeight, z});
+    }
+    if (d.kind == ShapeDims::Kind::Cone) out.push_back({0, d.halfHeight, 0});
+    return out;
 }
 
 ShapeDims DimsOf(const Character& c) {
@@ -237,6 +304,7 @@ void Outline(const ShapeDims& dims, const Pose& pose, bool flat, std::vector<Seg
         }
         case ShapeDims::Kind::Cylinder: {
             const float r = dims.radius, hh = dims.halfHeight;
+            const Vec2 radii = RadiiOf(dims);
             if (flat) {  // (2D では使わない: 正面から見た長方形)
                 line({-r, -hh, 0}, {r, -hh, 0});
                 line({r, -hh, 0}, {r, hh, 0});
@@ -244,10 +312,10 @@ void Outline(const ShapeDims& dims, const Pose& pose, bool flat, std::vector<Seg
                 line({-r, hh, 0}, {-r, -hh, 0});
                 break;
             }
-            // 上と下の輪と、4 本の縦の線。
-            arc({0, hh, 0}, X, Z, r, 0, 1);
-            arc({0, -hh, 0}, X, Z, r, 0, 1);
-            for (const Vec3 side : {Vec3{r, 0, 0}, Vec3{-r, 0, 0}, Vec3{0, 0, r}, Vec3{0, 0, -r}}) line({side.x, hh, side.z}, {side.x, -hh, side.z});
+            // 上と下の輪と、4 本の縦の線 (楕円: 軸の長さを X と Z で変えた輪)。
+            arc({0, hh, 0}, Mul(X, radii.x / r), Mul(Z, radii.y / r), r, 0, 1);
+            arc({0, -hh, 0}, Mul(X, radii.x / r), Mul(Z, radii.y / r), r, 0, 1);
+            for (const Vec3 side : {Vec3{radii.x, 0, 0}, Vec3{-radii.x, 0, 0}, Vec3{0, 0, radii.y}, Vec3{0, 0, -radii.y}}) line({side.x, hh, side.z}, {side.x, -hh, side.z});
             break;
         }
         case ShapeDims::Kind::Cone: {
@@ -259,8 +327,17 @@ void Outline(const ShapeDims& dims, const Pose& pose, bool flat, std::vector<Seg
                 line({0, hh, 0}, {-r, -hh, 0});
                 break;
             }
-            arc({0, -hh, 0}, X, Z, r, 0, 1);
-            for (const Vec3 side : {Vec3{r, 0, 0}, Vec3{-r, 0, 0}, Vec3{0, 0, r}, Vec3{0, 0, -r}}) line({side.x, -hh, side.z}, {0, hh, 0});
+            const Vec2 radii = RadiiOf(dims);
+            arc({0, -hh, 0}, Mul(X, radii.x / r), Mul(Z, radii.y / r), r, 0, 1);
+            for (const Vec3 side : {Vec3{radii.x, 0, 0}, Vec3{-radii.x, 0, 0}, Vec3{0, 0, radii.y}, Vec3{0, 0, -radii.y}}) line({side.x, -hh, side.z}, {0, hh, 0});
+            break;
+        }
+        case ShapeDims::Kind::Polygon: {
+            const std::vector<Vec2>& p = dims.polygon;
+            for (size_t i = 0; i < p.size(); ++i) {
+                const Vec2 a = p[i], b = p[(i + 1) % p.size()];
+                line({a.x, a.y, 0}, {b.x, b.y, 0});
+            }
             break;
         }
         case ShapeDims::Kind::Pyramid: {
@@ -284,7 +361,8 @@ std::vector<Vec3> PyramidPoints(const ShapeDims& d) {
 std::optional<space3d::Shape> PrimitiveNamed(std::string_view name) {
     using P = space3d::Shape;
     static const std::pair<std::string_view, P> kNames[] = {{"Box", P::Box},   {"Sphere", P::Sphere}, {"Cylinder", P::Cylinder}, {"Capsule", P::Capsule},
-                                                            {"Plane", P::Plane}, {"Cone", P::Cone},   {"Pyramid", P::Pyramid}};
+                                                            {"Plane", P::Plane}, {"Cone", P::Cone},   {"Pyramid", P::Pyramid},
+                                                            {"Arch", P::Arch}};
     for (const auto& [n, p] : kNames) {
         if (n == name) return p;
     }
@@ -299,6 +377,8 @@ MeshSource MeshOf(const game_production::SceneEntity& e) {
     for (const reflect::FieldDesc& f : mr->value.Type()->fields) {
         const std::string_view name = f.name;
         if (name == "model" && f.value.type == reflect::FieldType::AssetRef) out.model = *static_cast<const AssetRef*>(f.Get(mr->value.Get()));
+        if (name == "archThickness" && f.value.type == reflect::FieldType::Float) out.arch.thickness = *static_cast<const float*>(f.Get(mr->value.Get()));
+        if (name == "archSegments" && f.value.type == reflect::FieldType::Int) out.arch.segments = *static_cast<const int*>(f.Get(mr->value.Get()));
         if (name == "shape" && f.value.type == reflect::FieldType::Enum && f.value.enumType) {
             const int64_t v = f.value.enumType->get(f.Get(mr->value.Get()));
             for (const reflect::EnumItem& item : f.value.enumType->items) {
@@ -306,6 +386,7 @@ MeshSource MeshOf(const game_production::SceneEntity& e) {
             }
         }
     }
+    out.arch = space3d::Clamped(out.arch);
     return out;
 }
 
@@ -318,6 +399,7 @@ Shape ColliderShapeFor(space3d::Shape primitive) {
         case space3d::Shape::Plane: return Shape::Box;
         case space3d::Shape::Cone: return Shape::Cone;
         case space3d::Shape::Pyramid: return Shape::Pyramid;
+        case space3d::Shape::Arch: return Shape::Mesh;
     }
     return Shape::Box;
 }
