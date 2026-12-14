@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.156",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "火山のテーマを作り直しました: 空も山も無い、熱を表す溶岩の絵。凹凸に光の当たる黒ずんだ岩肌、熱い所ほど光って脈打つひび割れ、くねって流れる溶岩。パネルとウィンドウの縁は、いつも赤く光る太陽の表面のような帯",
+          "en": "The Volcano theme is remade: a lava scene of pure heat with no sky or mountain. Blackened rock whose relief catches the light, cracks that glow and pulse where it is hot, and a winding lava flow. Panel and window edges glow with an always-red band like the surface of the sun"
+        }
+      ]
+    },
+    {
       "version": "0.0.155",
       "date": "2026-12-12",
       "items": [
