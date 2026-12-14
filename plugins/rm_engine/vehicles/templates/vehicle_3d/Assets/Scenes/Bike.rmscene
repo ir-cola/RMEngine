@@ -1,0 +1,965 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 23,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 4,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              2.0,
+              -5
+            ],
+            "rotation": [
+              12,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              200,
+              0.2,
+              200
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "バイク",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.8,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "size": [
+              0.4,
+              0.6,
+              0.8
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 240
+          }
+        },
+        {
+          "type": "rm::vehicles::Vehicle",
+          "data": {
+            "kind": "Motorcycle",
+            "wheels": [
+              {
+                "position": [
+                  0,
+                  -0.45,
+                  0.75
+                ],
+                "radius": 0.31,
+                "width": 0.1,
+                "steer": true,
+                "drive": false,
+                "handBrake": false,
+                "look": 5
+              },
+              {
+                "position": [
+                  0,
+                  -0.45,
+                  -0.75
+                ],
+                "radius": 0.31,
+                "width": 0.1,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 6
+              }
+            ],
+            "suspensionFrequency": 2,
+            "engineTorque": 150,
+            "maxRpm": 10000,
+            "gearRatios": [
+              2.27,
+              1.63,
+              1.3,
+              1.09,
+              0.96,
+              0.88
+            ],
+            "reverseRatio": 4,
+            "shiftUpRpm": 8000,
+            "differentialRatio": 4.8,
+            "brakeTorque": 500,
+            "handBrakeTorque": 500,
+            "antiRoll": 0,
+            "maxTilt": 60
+          }
+        },
+        {
+          "type": "rm::vehicles::VehicleDrive",
+          "data": {}
+        }
+      ],
+      "tag": "Player"
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "name": "タイヤ 前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.45,
+              0.75
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.62,
+              0.1,
+              0.62
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 4,
+      "name": "タイヤ 後ろ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.45,
+              -0.75
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.62,
+              0.1,
+              0.62
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 4,
+      "name": "車体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.6,
+              0.8
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 4,
+      "name": "座席",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.35,
+              -0.25
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.3,
+              0.1,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 4,
+      "name": "ハンドル",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.55,
+              0.45
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.06,
+              0.7,
+              0.06
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "name": "坂",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.6,
+              22
+            ],
+            "rotation": [
+              -6,
+              0,
+              0
+            ],
+            "scale": [
+              6,
+              0.2,
+              12
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "name": "コーン 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.5,
+              0.4,
+              8
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "name": "コーン 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.5,
+              0.4,
+              11
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 0,
+      "name": "コーン 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.5,
+              0.4,
+              14
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 0,
+      "name": "コーン 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.5,
+              0.4,
+              17
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 0,
+      "name": "コーン 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.5,
+              0.4,
+              20
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 0,
+      "name": "コーン 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.5,
+              0.4,
+              23
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 0,
+      "name": "コーン 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.5,
+              0.4,
+              26
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 0,
+      "name": "コーン 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.5,
+              0.4,
+              29
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cone"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cone",
+            "radius": 0.5,
+            "height": 1
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 0,
+      "name": "壁 北",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1,
+              60
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              120,
+              2,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 0,
+      "name": "壁 南",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1,
+              -60
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              120,
+              2,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 0,
+      "name": "壁 東",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              60,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              2,
+              120
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 0,
+      "name": "壁 西",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -60,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              2,
+              120
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    }
+  ]
+}

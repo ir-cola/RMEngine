@@ -58,8 +58,11 @@ void EasyMove::Tick(rm::Entity self, float dt) {
         move.z -= floor.z;
     }
     if (!rm::Character::Move(self, move)) {
-        if (!toldNoCharacter) rm::Log::Warn(std::format("簡易移動: 「{}」に部品「キャラクター」(物理) がありません。付けると動きます", self.Name()));
-        toldNoCharacter = true;
+        // (入力で動かさない間は言わない: 乗り物に乗っている間は、乗り物がキャラクターを預かっている)
+        if (!toldNoCharacter && enabled) {
+            rm::Log::Warn(std::format("簡易移動: 「{}」に部品「キャラクター」(物理) がありません。付けると動きます", self.Name()));
+            toldNoCharacter = true;
+        }
         speed = 0;
         return;
     }

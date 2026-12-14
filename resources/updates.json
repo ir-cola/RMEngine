@@ -3,6 +3,50 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.155",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "乗り物: 乗る・降りるを足しました。テンプレートのスクリプト「乗り降り」をプレイヤーに付けると、近くの乗り物に F (アクション Interact) で乗り、もう一度押すと降ります。乗っている間は座席に見え、キャラクターと簡易移動は止まります。「乗り物のカメラ」が乗った乗り物を後ろから追います",
+          "en": "Vehicles: added getting in and out. Put the template script Ride on the player to get into a nearby vehicle with F (the Interact action) and press it again to get out. While riding, the player is seen in the seat and the character and Easy Move stop. Vehicle Camera follows the vehicle from behind"
+        },
+        {
+          "ja": "乗り物 × 音: 部品「エンジンの音」を足しました。乗り物の音源のピッチと音量を、エンジンの回転数 (飛行機は推力) で変えます。見本「乗り物の見本 (3D)」のシーン Main は、歩いて車に乗る形になりました",
+          "en": "Vehicles × Audio: added the Engine Sound component. It changes a vehicle's Audio Source pitch and volume with the engine rpm (thrust for airplanes). The Main scene of the \"Vehicle sample (3D)\" now lets you walk up to the car and get in"
+        }
+      ]
+    },
+    {
+      "version": "0.0.154",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: 飛行機を足しました。部品「乗り物」の種類を「飛行機」にすると、推力で進み翼の揚力で飛びます (タイヤは着陸の脚)。飛び方は「遊びやすい」(機首の向きへ素直に飛び、手を離すと傾きが戻る) と「本物に近い」(迎え角・失速・空気の安定) から選べます。「乗り物の操作」で Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向きを変えます。見本にシーン「Plane」を足しました。スクリプトからは rm::Vehicle::SetFlight で",
+          "en": "Vehicles: added airplanes. Set the Vehicle component's type to Airplane and it moves on thrust and flies on wing lift (the wheels are landing gear). Choose the flight model: Arcade (flies where the nose points and levels when you let go) or Realistic (angle of attack, stalls, air stability). With Vehicle Drive, Shift / Space set the thrust, W/S the nose, A/D the roll and Q/E the yaw. The sample has a new Plane scene. From scripts, use rm::Vehicle::SetFlight"
+        }
+      ]
+    },
+    {
+      "version": "0.0.153",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: バイクを足しました。部品「乗り物」の種類を「バイク」にすると、前と後ろの 2 つのタイヤで走り、曲がるときに内へ倒れます (止まっていても倒れません)。キャスター角と倒れる角度の上限を変えられます。種類を変えると、変えていない欄はその種類の初めの値になります。見本「乗り物の見本 (3D)」にシーン「Bike」を足しました",
+          "en": "Vehicles: added motorcycles. Set the Vehicle component's type to Motorcycle and it runs on a front and a rear wheel and leans into turns (and stays up when stopped). The caster angle and max lean angle can be changed. Changing the type sets the fields you have not changed to that type's defaults. The Vehicle sample (3D) template has a new Bike scene"
+        }
+      ]
+    },
+    {
+      "version": "0.0.152",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: 新しいプラグイン「乗り物」で車を走らせられるようにしました。部品「乗り物」(タイヤの位置と大きさ・サスペンション・エンジン・ギア・ブレーキ) とテンプレートのスクリプト「乗り物の操作」(W/S・A/D・Space) を付けるだけで、物理の上を走ります。見本「乗り物の見本 (3D)」と、スクリプトの rm::Vehicle もあります",
+          "en": "Vehicles: the new Vehicles plugin drives cars. Add the Vehicle component (wheel positions and sizes, suspension, engine, gears, brakes) and the Vehicle Drive template script (W/S, A/D, Space), and the car runs on the physics. There is a Vehicle sample (3D) template and rm::Vehicle for scripts"
+        }
+      ]
+    },
+    {
       "version": "0.0.151",
       "date": "2026-12-11",
       "items": [

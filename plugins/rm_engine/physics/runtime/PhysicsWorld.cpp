@@ -10,6 +10,7 @@
 #include "rm_engine/physics/runtime/FastMotion.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/JointMath.h"
+#include "rm_engine/physics/runtime/JoltAccess.h"
 #include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
@@ -770,6 +771,24 @@ struct PhysicsWorld::Impl {
     JPH::Ref<JointPairs> jointPairs;           // (Impl() で作る: Jolt の準備の後)
     bool toldJoints = false;                   // (初めて作ったことを 1 度だけコンソールに)
 
+    // ほかのプラグインが物体に付けた拘束 (JoltAccess::Attach: 乗り物の VehicleConstraint)。物体を消す・作り直す前に外す。
+    struct Attachment {
+        int entity = 0;
+        JPH::Ref<JPH::Constraint> c;
+        JPH::PhysicsStepListener* listener = nullptr;
+    };
+    std::vector<Attachment> attached;
+    void Detach(Attachment& a) {
+        if (a.listener) system.RemoveStepListener(a.listener);
+        system.RemoveConstraint(a.c);
+    }
+    void DetachOn(int entity) {
+        for (Attachment& a : attached) {
+            if (a.entity == entity) Detach(a);
+        }
+        std::erase_if(attached, [&](const Attachment& a) { return a.entity == entity; });
+    }
+
     Impl() {
         JoltOnce();
         system.Init(65536, 0, 65536, 20480, bpLayers, objectVsBp, pairs);
@@ -778,6 +797,8 @@ struct PhysicsWorld::Impl {
         jointPairs = new JointPairs();
     }
     ~Impl() {
+        for (Attachment& a : attached) Detach(a);
+        attached.clear();
         for (auto& [k, j] : joints) system.RemoveConstraint(j.c);  // (関節は物体より先に: 物体を指している)
         joints.clear();
         JPH::BodyInterface& bi = system.GetBodyInterface();
@@ -903,6 +924,7 @@ struct PhysicsWorld::Impl {
         const auto it = bodies.find(entity);
         if (it == bodies.end()) return;
         RemoveJointsOn(it->second.id);  // (関節は物体を指している: 物体より先に外す。次の SyncJoints が新しい物体で作り直す)
+        DetachOn(entity);               // (ほかのプラグインの拘束も。付けた側が新しい物体で付け直す)
         JPH::BodyInterface& bi = system.GetBodyInterface();
         bi.RemoveBody(it->second.id);
         bi.DestroyBody(it->second.id);
@@ -2581,6 +2603,42 @@ float ArchVolume(float thickness, int segments) {
     JoltOnce();
     const JPH::RefConst<JPH::Shape> s = ArchShape({thickness, segments});
     return s ? s->GetVolume() : 0.f;
+}
+
+// --- JoltAccess (JoltAccess.h: 乗り物) ---------------------------------------------------------------------
+JPH::PhysicsSystem& JoltAccess::System(PhysicsWorld& world) { return world.impl_->system; }
+
+JPH::BodyID JoltAccess::DynamicBody(PhysicsWorld& world, Scene& scene, int entity) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    if (!w.SyncOne(scene, entity)) return {};
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion != Motion::Dynamic || it->second.flat || it->second.trigger) return {};
+    return it->second.id;
+}
+
+JPH::ObjectLayer JoltAccess::MovingLayer() { return Layer::kMoving; }
+
+void JoltAccess::Attach(PhysicsWorld& world, int entity, const JPH::Ref<JPH::Constraint>& c, JPH::PhysicsStepListener* listener) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    if (!c || Attached(world, c.GetPtr())) return;
+    w.system.AddConstraint(c);
+    if (listener) w.system.AddStepListener(listener);
+    w.attached.push_back({entity, c, listener});
+}
+
+void JoltAccess::Detach(PhysicsWorld& world, const JPH::Constraint* c) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    for (PhysicsWorld::Impl::Attachment& a : w.attached) {
+        if (a.c.GetPtr() == c) w.Detach(a);
+    }
+    std::erase_if(w.attached, [&](const PhysicsWorld::Impl::Attachment& a) { return a.c.GetPtr() == c; });
+}
+
+bool JoltAccess::Attached(const PhysicsWorld& world, const JPH::Constraint* c) {
+    for (const PhysicsWorld::Impl::Attachment& a : world.impl_->attached) {
+        if (a.c.GetPtr() == c) return true;
+    }
+    return false;
 }
 
 PhysicsWorld* FindWorldOf(Scene& scene) { return static_cast<PhysicsWorld*>(scene.PlayStatesOf().Slot("rm_engine.physics.world").get()); }
