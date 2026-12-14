@@ -32,6 +32,34 @@ typedef struct RmWeatherApi {
     float (*fading)(void* ctx);
 } RmWeatherApi;
 
+/* 天候、版 3 (2026-12-14): 版 2 のすべて (先頭に同じ並びで) と、場所の天気 (気候の段階 3: 場所ごとの天気・天気予報)。
+   at: 場所 pos (ワールドの x, y, z) の、今から later 秒あとの天気を out に。天気の地域 (プラグイン「気候」の地図の層「天気」) は
+   天気予報のその時の天気、シーン全体の天気は今のまま (フェードの行き先は読まない)。濡れと積雪は今の値 (カメラのまわりの地図。
+   外は地図の一番近いマス)。シーンに 天候 がない: 0 を返し、out は 0 のまま。気候 (つなぎ 天候 × 気候) が無い: シーン全体の天気。 */
+#define RM_PART_WEATHER_VERSION3 3u
+
+typedef struct RmWeatherHere {
+    float clouds;         /* 雲の量 (0 .. 100) */
+    float rain;           /* 雨として降るもの (0 .. 100) */
+    float snow;           /* 雪として降るもの (0 .. 100) */
+    float fog;            /* 霧の量 (0 .. 100) */
+    float windDirection;  /* 風の吹いていく向き (度。0: +Z、90: -X) */
+    float windStrength;   /* 風の強さ (m/s) */
+    float lightning;      /* 雷 (0 / 1: 雷が光る天気) */
+    float wetness;        /* 濡れ (0 .. 1) */
+    float snowLying;      /* 積もった雪 (cm) */
+    float land;           /* 土地の天気 (天気の地域) の割合 (0: シーン全体の天気 .. 1: その地域の天気) */
+} RmWeatherHere;
+
+typedef struct RmWeatherApi3 {
+    int (*setWeather)(void* ctx, int weather, float seconds);
+    int (*weather)(void* ctx);
+    int (*set)(void* ctx, int which, float value, float seconds);
+    int (*get)(void* ctx, int which, int now, float* out);
+    float (*fading)(void* ctx);
+    int (*at)(void* ctx, const float pos[3], float later, RmWeatherHere* out);
+} RmWeatherApi3;
+
 #ifdef __cplusplus
 }
 #endif

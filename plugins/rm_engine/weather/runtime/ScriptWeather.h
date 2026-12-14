@@ -8,5 +8,7 @@
 namespace rm::weather {
 
 const game_production::ScriptApiPart& ScriptWeatherPart();
+// 版 3 (版 2 のすべてと rm::Sky::WeatherAt)。版 2 も残す (前に作ったスクリプトのため)。
+const game_production::ScriptApiPart& ScriptWeatherPart3();
 
 }  // namespace rm::weather

@@ -96,7 +96,7 @@ void RainShaftsOf(const PlaceClouds& map, int cells, float cell, Vec3 eye, std::
     for (int j = 0; j < cells; ++j) {
         for (int i = 0; i < cells; ++i) {
             const size_t k = static_cast<size_t>(j) * static_cast<size_t>(cells) + static_cast<size_t>(i);
-            const float r = map.rains[k];
+            const float r = PlaceFallsAt(map, k);  // (描いた雨雲と、土地の天気の雨)
             if (!std::isfinite(r) || r < kLeastRainForShaft) continue;
             RainShaft s;
             s.x = map.firstX + static_cast<float>(i) * cell;
@@ -115,7 +115,7 @@ void RainShaftsOf(const PlaceClouds& map, int cells, float cell, Vec3 eye, std::
                 const int fi = static_cast<int>(std::lround(static_cast<float>(i) - dx / d * static_cast<float>(step)));
                 const int fj = static_cast<int>(std::lround(static_cast<float>(j) - dz / d * static_cast<float>(step)));
                 if (fi < 0 || fj < 0 || fi >= cells || fj >= cells) break;
-                const float there = map.rains[static_cast<size_t>(fj) * static_cast<size_t>(cells) + static_cast<size_t>(fi)];
+                const float there = PlaceFallsAt(map, static_cast<size_t>(fj) * static_cast<size_t>(cells) + static_cast<size_t>(fi));
                 if (std::isfinite(there) && there >= kLeastRainForShaft) front += std::clamp(there / s.rain, 0.f, 1.f) * std::clamp(there / kShaftFrontRain, 0.f, 1.f);
             }
             if (front >= kShaftFrontTo) continue;

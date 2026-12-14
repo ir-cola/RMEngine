@@ -62,6 +62,7 @@ struct WeatherNow {
     float fog = 0;        // 霧の量
     float windX = 0, windZ = 0;  // 風の行き先、真上から見たもの (m/s、ワールド)
     float snowSpeed = 0.2f / 60.f;  // 雪の量 1 のとき積もる速さ (m / 秒。Weather::snowSpeedCm から)
+    float lightning = 0;  // 雷 (0 .. 1: 「雷」と土地の天気の雷を混ぜたもの。0.5 より上で光る)
 };
 
 // 濡れ: 雨が降っている間にその雨が降った向き (風で斜めになる) と、その向きで雨が届いたものがどれだけ濡れているか
@@ -153,6 +154,7 @@ struct Weather {
     RM_TRANSIENT() float placeSnow = -1;
     RM_TRANSIENT() float placeMore = 1;
     RM_TRANSIENT() float placeLocal = 0;  // その場所だけ降る量 (0 .. 1: 雨雲。WeatherPlace::local)
+    RM_TRANSIENT() OwnWeather placeOwn{};  // カメラのいる所の土地の天気 (WeatherPlace::own。段階 3)
     // 場所ごとの濡れと積雪 (段階 2): 答える者が Play の間、毎フレーム、地図のマスごとの降り方を
     // placeCells に書く (PlaceCellsFor。最初のマスが placeFirstX / Z)。天候のシステムがそれを読んで
     // wetMap を進め、空にする (書く者がいない: 地図を使わず、シーン全体で 1 つ - wetWays)。
@@ -193,6 +195,8 @@ float PrecipitationNow(const Weather& w);
 // フィールドの言う天候 (フェードの行き先) / 今の天候 (フェードの途中: 緩急つき)。`place` false: カメラの
 // いる所の塗った雲 (placeClouds) と、その場所だけ降る量 (placeLocal: 雨雲) と、降水量の倍率 (placeMore:
 // 湿り気) を入れない (シーン全体の天気: 降水量そのまま。雨と雪の分け方だけカメラのいる所)。
+// カメラのいる所の土地の天気 (placeOwn: 気候の地図の天気の地域) は、どちらにも入れる (空全体もその土地の天気:
+// ユーザーの決定 2026-12-14)。フェードはフィールドの天気どうしで混ぜ、場所の分はそのあとに入れる。
 // `here`: 答える者がまだ書いていないとき (placeSnow < 0: Play の前のエディター) に使う、カメラのいる所の
 // 降り方 (null: 雪にする で決める)。粒と同じく気温で雨か雪かが決まる。
 WeatherNow TargetOf(const Weather& w, bool place = true, const WeatherPlace* here = nullptr);
@@ -200,6 +204,12 @@ WeatherNow NowOf(const Weather& w, bool place = true, const WeatherPlace* here =
 // TargetOf の `here`: 答える者 `info` がまだカメラのいる所を書いていない (placeSnow < 0) とき、`eye` の
 // 降り方を聞いて `out` に (粒の格子と同じ高さ)。聞かなかった (もう書いてある・聞く口が無い): false。
 bool HerePlaceOf(const Weather& w, const game_production::Scene& scene, Vec3 eye, const WeatherPlaceInfo& info, WeatherPlace& out);
+// 場所の降り方 `place` (その場所の土地の天気・湿り気・雨雲・塗った雲) での今の天候 (スクリプトの rm::Sky::WeatherAt)。
+// カメラのいる所の値 (placeSnow など) は使わない。
+WeatherNow NowAt(const Weather& w, const WeatherPlace& place);
+// 土地の天気 `own` を `n` に重ねる: 雲・霧・雷・風の強さを weight の分だけ own へ (降水量は PlacedShare)。風の向きは
+// `windDegrees` (n の風が無いとき)。
+void ApplyOwn(WeatherNow& n, const OwnWeather& own, float windDegrees);
 // 今の天候から `seconds` 秒のフェードを始める: そのあとフィールドを変える (0 秒: すぐに)。
 // フェード中に始めたフェードは、そのフェードが来たところから始まる。
 void BeginFade(Weather& w, float seconds);
@@ -251,7 +261,9 @@ struct CloudSpread {
 void CloudSpreadOf(const PlaceClouds& clouds, CloudSpread& out);
 // シーン全体の空の雲の量 (0 .. 1: 雨や雪が降ると、頼んだ雲が少なくても増える。みぞれは雨と雪を足した量で)。
 float SkyCoverOf(const Weather& w);
-// 雷が光ることがある: 「雷」がオンで、雲が多い (SkyCoverOf が 0.5 より多い) とき。空の閃光と稲妻 (Lightning.h) はこのときだけ。
+// 雷が光ることがある: 「雷」がオン (カメラのいる所の土地の天気の雷も) で、雲が多い (SkyCoverOf が 0.5 より多い) とき。空の閃光と
+// 稲妻 (Lightning.h) はこのときだけ。LightningIn: 天候 `n` で (雷 0.5 より上・空の雲 0.5 より上)。
+bool LightningIn(const WeatherNow& n);
 bool LightningOn(const Weather& w);
 
 // `dt` ゲーム秒あとの 濡れ。雨の間: 今降っている向き (風で斜め) が濡れていく
