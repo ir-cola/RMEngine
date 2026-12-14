@@ -366,6 +366,7 @@
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />
+    <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\ScriptClimate.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)climate\</ObjectFileName>

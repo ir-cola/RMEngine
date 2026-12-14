@@ -15,6 +15,8 @@
 // param を名前 (strength) で、attr を粒のフィールド (p.heat) として使う。`module`、`param`、`attr` の行は
 // コードから取り除く (空行にする: コンパイラーの行番号がファイルのままになる)。
 
+#include "core/shader/ShaderParams.h"
+
 #include <array>
 #include <string>
 #include <string_view>
@@ -22,20 +24,10 @@
 
 namespace rm::particles {
 
-enum class ParamType { Float, Float2, Float3, Float4, Color, Int, Bool };
-
-// この型の param が数値いくつ分か (1〜4)。
-int Components(ParamType type);
-
-struct ModuleParam {
-    std::string name;
-    ParamType type = ParamType::Float;
-    std::array<float, 4> value{};  // 初期値
-    std::string label;             // の後ろ; 空: 名前
-    bool hasRange = false;
-    float min = 0, max = 0;
-    int line = 0;  // 1 始まり
-};
+// param の行の読み方と型はマテリアルのシェーダーと同じ (core/shader/ShaderParams.h)。モジュールは絵の型を持てない。
+using ParamType = shader::ParamType;
+using ModuleParam = shader::Param;
+using shader::Components;
 
 struct ModuleAttr {
     std::string name;
