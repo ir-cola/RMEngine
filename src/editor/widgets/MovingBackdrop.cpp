@@ -548,6 +548,19 @@ void AddMovingPicture(ID2D1DeviceContext* dc, ID2D1Bitmap1* picture, const ui::R
     dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
 }
 
+bool CompileMovingLook(const MovingLook& look, std::string* error) {
+    const std::string text = std::string(kCommonHlsl) + look.hlsl + kLookMainHlsl;
+    std::string why;
+    for (const char* entry : {"FieldPS", "UpPS"}) {
+        ComPtr<ID3DBlob> code;
+        if (!Compile(text, look.name, entry, "ps_5_0", code, why)) {
+            if (error) *error = why;
+            return false;
+        }
+    }
+    return true;
+}
+
 double MovingTime(const ui::Context& c) { return LookTime(c.Time()); }
 
 void DrawMovingBackdrop(ui::Context& c, const MovingLook& look, bool floating, float strength) {

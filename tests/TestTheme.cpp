@@ -10,6 +10,9 @@
 #include "editor/widgets/ThemeFile.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/theme_explore/editor/Motion.h"
+#include "rm_engine/theme_explore/editor/Scenes.h"
+#include "rm_engine/theme_gaming/editor/Scenes.h"
+#include "editor/widgets/MovingBackdrop.h"
 #include "rm_engine/theme_gaming/editor/Motion.h"
 #include "rm_engine/theme_mycolor/editor/MyColors.h"
 #include "rm_engine/theme_seasons/editor/Ornament.h"
@@ -575,12 +578,12 @@ bool InsideAndClockwise(const rm::ui::Path& p, float x0, float y0, float x1, flo
 // 何枚かの形を 1 枚目に合わせて同じに動かす (FitOf / Transformed)。FitInto と同じ結果。
 RM_TEST(Shape_FitOfMovesTogether) {
     using namespace rm::ui::shape;
-    rm::ui::Path big, small;
+    rm::ui::Path big, little;  // (small は Windows のヘッダーのマクロなので使わない)
     AddCircle(big, {0, 0}, 2);
-    AddCircle(small, {0.5f, 0}, 0.5f);
+    AddCircle(little, {0.5f, 0}, 0.5f);
     const Fit f = FitOf(big, {100, 100, 40, 40});
     CHECK(std::fabs(f.scale - 10) < 1e-4f);
-    const Bounds b = BoundsOf(Transformed(small, f));
+    const Bounds b = BoundsOf(Transformed(little, f));
     CHECK(std::fabs(b.x0 - 120) < 0.01f && std::fabs(b.x1 - 130) < 0.01f);  // (小さい円も同じ倍率・同じずれ)
     CHECK(BoundsOf(FitInto(big, {100, 100, 40, 40})).x0 == BoundsOf(Transformed(big, f)).x0);
     CHECK(FitOf(rm::ui::Path{}, {0, 0, 10, 10}).scale == 1);
@@ -787,10 +790,10 @@ RM_TEST(Explore_VolcanoMotion) {
 // ゲーミング: 虹の色 (一回り)、縁をたどる長さ、縁の虹の流れ、漂う光の粒。
 RM_TEST(Gaming_Motion) {
     using namespace rm::theme_gaming::motion;
-    auto near = [](rm::Color a, rm::Color b) { return std::fabs(a.r - b.r) < 0.01f && std::fabs(a.g - b.g) < 0.01f && std::fabs(a.b - b.b) < 0.01f; };
-    CHECK(near(Rainbow(0), {1, 0, 0, 1}) && near(Rainbow(1.f / 6), {1, 1, 0, 1}) && near(Rainbow(2.f / 6), {0, 1, 0, 1}));
-    CHECK(near(Rainbow(3.f / 6), {0, 1, 1, 1}) && near(Rainbow(4.f / 6), {0, 0, 1, 1}) && near(Rainbow(5.f / 6), {1, 0, 1, 1}));
-    CHECK(near(Rainbow(1.f), {1, 0, 0, 1}) && near(Rainbow(-0.5f), {0, 1, 1, 1}) && Rainbow(0.3f, 0.4f).a == 0.4f);
+    auto sameColor = [](rm::Color a, rm::Color b) { return std::fabs(a.r - b.r) < 0.01f && std::fabs(a.g - b.g) < 0.01f && std::fabs(a.b - b.b) < 0.01f; };
+    CHECK(sameColor(Rainbow(0), {1, 0, 0, 1}) && sameColor(Rainbow(1.f / 6), {1, 1, 0, 1}) && sameColor(Rainbow(2.f / 6), {0, 1, 0, 1}));
+    CHECK(sameColor(Rainbow(3.f / 6), {0, 1, 1, 1}) && sameColor(Rainbow(4.f / 6), {0, 0, 1, 1}) && sameColor(Rainbow(5.f / 6), {1, 0, 1, 1}));
+    CHECK(sameColor(Rainbow(1.f), {1, 0, 0, 1}) && sameColor(Rainbow(-0.5f), {0, 1, 1, 1}) && Rainbow(0.3f, 0.4f).a == 0.4f);
     const rm::ui::Rect r{10, 20, 100, 50};
     CHECK(PerimeterAt(r, 0, 0) == 0 && PerimeterAt(r, 1, 0) == 100 && PerimeterAt(r, 2, 0) == 150 && PerimeterAt(r, 3, 0) == 250 && PerimeterAt(r, 3, 50) == 300);
     auto same = [](float a, float b) {
@@ -851,4 +854,15 @@ RM_TEST(MyColor_ColorsAndPalette) {
     MyColors fromTheme = FromPalette(theme::kLight);
     rm::reflect::Load(fromTheme, partial);
     CHECK(ToPalette(fromTheme).accent == rm::Color::Hex(0x123456) && ToPalette(fromTheme).panel == theme::kLight.panel);
+}
+
+// 動くテーマの絵のシェーダーが、どれも GPU の言葉にできる (2026-12-15: 書き間違えると、画面ではテーマの色だけに
+// なって気づけなかった)。火山の枠 (赤黒い太陽の表面) も。
+RM_TEST(Theme_MovingLooksCompile) {
+    namespace explore = rm::theme_explore::scenes;
+    namespace gaming = rm::theme_gaming::scenes;
+    for (const rm::editor::w::MovingLook* look : {&explore::kSpace, &explore::kDeepSea, &explore::kVolcano, &explore::kLavaFrame, &gaming::kGaming}) {
+        std::string error;
+        if (!rm::editor::w::CompileMovingLook(*look, &error)) rmtest::Fail(__FILE__, __LINE__, (std::string(look->name) + ": " + error).c_str());
+    }
 }

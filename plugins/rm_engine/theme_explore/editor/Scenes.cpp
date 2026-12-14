@@ -291,134 +291,168 @@ void DeepSeaFill(BackdropScene& scene, const ui::Rect& w, double t, bool floatin
 }
 
 // ================================================================================================
-// 火山: 下から赤く照らされて渦を巻く煙の空、右の火山のかげ (火口の照り・噴き上がる煙・斜面を流れ下る溶岩)、
-// 下の端の溶岩の照り、熱で揺らぐ空気。粒 = 舞い上がって冷めていく火の粉 (速いものは尾を引く)。
-// look[0] = 火山 (真ん中の x, 高さ, 裾の半分の幅, 出すなら 1)、look[1] = 火口 (x, y)。
+// 火山 (2026-12-15 に作り直し: 空も山も無い「溶岩」の絵。熱を表す): 黒ずんだ岩肌 (冷えて固まった溶岩の板) の
+// すき間のひび割れが、熱い所ほど赤く光ってゆっくり脈打つ。その中を細い溶岩の流れが 2 本、くねりながら下へ流れる
+// (表面を冷えた皮が流れていく。まわりの岩はその光で赤く照らされる)。空気は熱でゆらぐ。粒 = 舞い上がって冷めていく
+// 火の粉 (少なめ)。枠は別の絵 kLavaFrame (赤黒い太陽の表面)。
 // ================================================================================================
 constexpr char kVolcanoHlsl[] = R"(
-// 山の上の面の高さ (y、DIP)。cx = 真ん中、h = 高さ、hw = 裾の半分の幅。左右で少し違う、ごつごつした成層火山。
-float Mountain(float x, float cx, float h, float hw) {
-    float dx = (x - cx) / hw;
-    float a = abs(dx) * (dx < 0.0 ? 0.90 : 1.10);  // (左の斜面が少しなだらか)
-    const float crater = 0.085;
-    float cone = pow(saturate(1.0 - max(a - crater, 0.0) / (1.0 - crater)), 1.9);
-    cone += 0.10 * exp(-pow((dx + 0.42) / 0.16, 2.0)) * saturate(1.0 - a);  // 左の肩 (古い火口)
-    float top = 1.0 - 0.045 * smoothstep(crater, 0.0, a);  // 火口のくぼみ
-    float ridges = (Fbm(float2(x / hw * 2.6, 7.1), 4) - 0.5) * 0.22 + (Noise(float2(x / hw * 18.0, 1.3)) - 0.5) * 0.04;
-    return size.y - h * saturate(cone * top + ridges * saturate(a * 2.5) * (1.0 - a * 0.6));
-}
-// 手前の低い丘 (ウィンドウの下の端に沿って)。
-float Foothills(float x) {
-    float u = x / size.y;
-    return size.y * (1.0 - 0.035 - 0.10 * saturate(Fbm(float2(u * 2.4, 4.4), 4) - 0.35));
-}
-float2 Crater() { return look[1].xy; }  // (火口の底。C++ が Mountain と同じ式で計算して入れる)
-// 煙の空・噴煙・照り (粗い場)。
-float3 Field(float2 p) {
-    float t = time;
-    float H = size.y;
-    float y = p.y / H;
-    float2 q = p / H;
-    // 熱でゆらぐ空気: 下ほど強く、座標を少し揺らす。
-    float2 shimmer = float2(Noise(q * 9.0 + float2(0.0, t * 1.3)), Noise(q * 9.0 + float2(5.2, t * 1.1))) - 0.5;
-    float2 hq = q + shimmer * 0.012 * smoothstep(0.35, 1.0, y);
-    // 空の煙: 風に流れ、渦を巻く。下からの溶岩の光で赤く照らされる (上ほど暗い灰)。
-    float2 sq = hq * 1.4 + float2(t * 0.012, t * 0.004);
-    float2 w = float2(Fbm(sq + float2(3.1, 1.7) + t * 0.010, 4), Fbm(sq + float2(7.3, 4.4) - t * 0.008, 4));
-    float smoke = Fbm(sq + 2.0 * w, 6);
-    float clouds = smoothstep(0.35, 0.80, smoke);
-    float under = exp(-(1.0 - y) * 1.8);
-    float3 col = float3(0.32, 0.065, 0.020) * under * (0.25 + 1.2 * clouds * clouds);
-    col += float3(0.050, 0.038, 0.036) * clouds * (1.0 - y) * 0.8;
-    // 下の端: 遠くの溶岩の照り (ゆっくり揺れる)
-    float lavaGlow = exp(-(1.0 - y) * 6.0) * (0.70 + 0.30 * Fbm(float2(q.x * 2.5 + t * 0.04, t * 0.07), 3));
-    col += float3(0.62, 0.15, 0.025) * lavaGlow * 0.55;
-    if (look[0].w > 0.5) {
-        float2 crater = Crater();
-        // 噴煙: 火口から上へ、上るほど広がり、風で左へ流される。もくもくと湧き上がる。
-        float2 r = (hq * H - crater) / H;
-        float up = max(-r.y, 0.0);
-        float bend = r.x + up * up * 0.65 + up * 0.08;
-        float wdt = 0.030 + up * 0.36;
-        float plume = exp(-bend * bend / (wdt * wdt)) * smoothstep(-0.005, 0.03, up);
-        float2 pq = float2(bend * 4.0, (r.y + t * 0.035) * 4.0);
-        float puff = Fbm(pq + 1.2 * w + float2(0.0, t * 0.05), 6);
-        float dens = saturate(plume * smoothstep(0.22, 0.62, puff) * 1.3);
-        float litFrom = exp(-up * 3.5);
-        float3 ash = float3(0.045, 0.038, 0.036) * (0.6 + 0.8 * puff);
-        col = col * (1.0 - dens * 0.85) + dens * (ash + float3(0.75, 0.22, 0.05) * litFrom * (0.6 + puff));
-        // 火口の照り (ゆっくり明滅)
-        float2 dc = (p - crater) / H;
-        float beat = 0.80 + 0.20 * Noise(float2(t * 0.9, 1.0));
-        col += float3(1.0, 0.40, 0.08) * exp(-dot(dc, dc) / 0.0030) * 0.55 * beat;
-    }
-    return col;
-}
-// 山のかげと、斜面を流れ下る溶岩、手前の丘 (画面の細かさ)。look[0] = 火山 (真ん中の x, 高さ, 裾の半分の幅, 出すなら 1)。
-float3 Sharp(float2 p, float3 col) {
-    float t = time;
-    float H = size.y;
-    float aa = 0.8 / pixelScale;
-    float y = p.y / H;
-    if (y < 0.35) return col;
-    if (look[0].w > 0.5) {
-        float cx = look[0].x, h = look[0].y, hw = look[0].z;
-        float top = size.y * 2.0;  // (山の外: 計算しない。HLSL の ?: は両方を計算するので if で分ける)
-        if (abs(p.x - cx) < hw * 1.2 && p.y > size.y - h * 1.15) top = Mountain(p.x, cx, h, hw);
-        float inside = smoothstep(top - aa, top + aa, p.y);
-        if (inside > 0.0) {
-            float2 crater = Crater();
-            float below = (p.y - top) / h;
-            float3 rock = float3(0.020, 0.010, 0.008) * (0.8 + 0.6 * Fbm(p / H * 14.0, 3));
-            // 溶岩: 火口から斜面を下る数本 (くねり、下で分かれる)。光る筋の中を、模様がゆっくり下へ流れる。
-            float lava = 0.0, halo = 0.0;
-            float fall = saturate((p.y - crater.y) / h);
-            [unroll] for (int k = 0; k < 4; ++k) {
-                float side = (k == 0 ? -0.42 : (k == 1 ? -0.12 : (k == 2 ? 0.22 : 0.50)));
-                float startAt = (k == 1 || k == 3) ? 0.22 : 0.0;  // (2 本は途中から分かれる)
-                float path = cx + side * hw * pow(fall, 0.85) + (Noise(float2(fall * 5.0, k * 7.3)) - 0.5) * hw * 0.22 * fall;
-                float wdt = (0.9 + 3.2 * fall) * (0.55 + 0.9 * Noise(float2(fall * 14.0, k * 3.7)));
-                float dx = (p.x - path) / wdt;
-                float flow = Fbm(float2(dx * 0.35 + k * 3.0, (p.y - t * 7.0) / 14.0), 4);
-                float alive = smoothstep(startAt, startAt + 0.08, fall) * smoothstep(0.95, 0.55, fall + 0.25 * Noise(float2(k * 2.1, 0.5)));
-                float crust = smoothstep(0.30, 0.55, flow);  // 冷えて黒くなった皮のすき間から光る
-                lava = max(lava, exp(-dx * dx) * (0.35 + 0.9 * flow) * crust * alive);
-                halo = max(halo, exp(-dx * dx * 0.06) * alive);
+// 冷えて固まった溶岩の板 (ボロノイ): x = 一番近い点までの距離、y = 2 番目の点まで、z = その板の乱数。
+// y - x が小さい所が板の境目 (ひび割れ)。
+float3 Plates(float2 q) {
+    float2 i = floor(q), f = frac(q);
+    float d1 = 8.0, d2 = 8.0, id = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float2 g = float2(x, y);
+            float2 o = Hash22(i + g) * 0.80 + 0.10;
+            float2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+                id = Hash21(i + g + 3.7);
+            } else if (d < d2) {
+                d2 = d;
             }
-            lava = saturate(lava);
-            float3 hot = lerp(float3(0.70, 0.09, 0.01), float3(1.0, 0.66, 0.22), smoothstep(0.55, 1.0, lava));
-            float rimLight = exp(-below * 50.0) * 0.08;  // 面の縁は、空の照り返しでかすかに赤い
-            float3 mountain = rock + float3(0.60, 0.15, 0.03) * rimLight + hot * lava;
-            mountain += float3(0.30, 0.06, 0.012) * halo * 0.25;  // 溶岩のまわりの岩も、その光で照らされる
-            col = lerp(col, mountain, inside);
         }
     }
-    // 手前の丘 (ほとんど黒。上の縁だけ赤く照る)
-    if (y < 0.80) return col;
-    float hill = Foothills(p.x);
-    float near = smoothstep(hill - aa, hill + aa, p.y);
-    float edge = exp(-max(p.y - hill, 0.0) / 3.0) * near;
-    col = lerp(col, float3(0.012, 0.006, 0.005) + float3(0.35, 0.08, 0.02) * edge * 0.35, near);
+    return float3(sqrt(d1), sqrt(d2), id);
+}
+// 板の座標 (少し歪めて、板の形を不ぞろいに)。板の大きさは約 64 DIP。
+float2 PlateSpace(float2 p) {
+    float2 q = p / 64.0;
+    return q + (float2(Fbm(q * 0.45 + 2.3, 3), Fbm(q * 0.45 + 7.9, 3)) - 0.5) * 0.9;
+}
+// 溶岩の流れ k の、高さ y での真ん中の x と半分の太さ (DIP)。0 番 (本流) は上から下へ大きくくねりながら流れる。
+// 1 番は左下の岩の割れ目から湧き出し、くねって少し流れ、また岩の下へもぐる短い流れ (両端は細くなって消える)。
+float2 Channel(int k, float y) {
+    float v = y / size.y;
+    if (k == 0) return float2(size.x * (0.64 - 0.08 * v) + (Fbm(float2(v * 2.6, 3.1), 4) - 0.5) * size.x * 0.42, 6.0 + 14.0 * Fbm(float2(v * 4.0, 9.2), 3));
+    return float2(size.x * 0.22 + (Fbm(float2(v * 3.4, 7.7), 4) - 0.5) * size.x * 0.30, 3.0 + 6.0 * Fbm(float2(v * 6.0, 1.9), 3));
+}
+// 流れ k がその高さにあるか (0 .. 1。1 番は高さの 45 〜 90 % だけ。端ほど細い)。
+float ChannelAlive(int k, float y) {
+    float v = y / size.y;
+    return k == 0 ? 1.0 : smoothstep(0.45, 0.58, v) * smoothstep(0.90, 0.78, v);
+}
+// 熱さ (0 .. 1): ゆっくり変わる熱い所と冷えた所 + 溶岩の流れの近く。
+float Heat(float2 p) {
+    float h = smoothstep(0.44, 0.80, Fbm(p / size.y * 1.6 + float2(time * 0.010, -time * 0.006), 4));
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float2 c = Channel(k, p.y);
+        float d = abs(p.x - c.x) / (c.y * 7.0);
+        h = max(h, exp(-d * d) * ChannelAlive(k, p.y));
+    }
+    return saturate(h);
+}
+// 熱の色: 暗い赤 → 赤 → 橙 → 黄色。
+float3 Glow(float x) {
+    return float3(0.45, 0.04, 0.005) * smoothstep(0.0, 0.45, x) + float3(0.55, 0.20, 0.03) * smoothstep(0.35, 0.85, x) +
+           float3(0.25, 0.30, 0.12) * smoothstep(0.80, 1.0, x);
+}
+// 溶岩の色 (温度 0 .. 1): 暗い赤 → 赤橙 → 黄 → 白に近い黄。
+float3 LavaRamp(float x) {
+    return float3(0.60, 0.050, 0.004) * smoothstep(0.0, 0.40, x) + float3(0.40, 0.30, 0.03) * smoothstep(0.30, 0.80, x) +
+           float3(0.0, 0.30, 0.16) * smoothstep(0.80, 1.0, x);
+}
+// 岩の高さ (だいたい 0 .. 1): 板はひびから盛り上がり、表面は大小の凹凸でごつごつ、小さな気泡の穴 (玄武岩)。
+float RockHeight(float2 p, float3 pl) {
+    float e = (pl.y - pl.x) * 64.0;
+    float plate = smoothstep(0.0, 16.0, e) * (0.50 + 0.25 * pl.z);
+    float rough = Fbm(p / 18.0, 5) * 0.50 + Noise(p / 3.2) * 0.12 + Noise(p / 1.4) * 0.05;
+    float2 g = p / 5.5;
+    float2 gi = floor(g);
+    float hole = length(frac(g) - (Hash22(gi) * 0.6 + 0.2));
+    float pit = smoothstep(0.20, 0.0, hole) * step(0.70, Hash21(gi + 5.3));
+    return plate + rough - pit * 0.22;
+}
+// 溶岩の流れのまわりの照りと、熱いひびからにじむ光 (粗い場。Sharp が岩の上に足す)。
+float3 Field(float2 p) {
+    float t = time;
+    float2 sh = float2(Noise(p / 45.0 + float2(0.0, t * 1.1)), Noise(p / 45.0 + float2(4.1, t * 0.9))) - 0.5;
+    float2 hp = p + sh * 2.5;
+    float heat = Heat(hp);
+    float3 glow = 0.0;
+    float halo = 0.0;
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float2 c = Channel(k, hp.y);
+        float d = abs(hp.x - c.x) / max(c.y * max(ChannelAlive(k, hp.y), 0.05), 1.0);
+        halo += exp(-d * d * 0.04) * ChannelAlive(k, hp.y);
+    }
+    glow += float3(0.45, 0.07, 0.010) * saturate(halo) * 0.32;
+    float3 pl = Plates(PlateSpace(hp));
+    float e = (pl.y - pl.x) * 64.0;
+    float pulse = 0.65 + 0.35 * Noise(float2(pl.z * 37.0, t * 0.35));
+    glow += Glow(heat * pulse) * exp(-e * 0.18) * heat * heat * 0.40;
+    return glow;
+}
+// 岩 (凹凸に光を当てる)、ひび割れ、溶岩の流れ (画面の細かさ)。`glow` = 粗い場の照り。
+float3 Sharp(float2 p, float3 glow) {
+    float t = time;
+    float aa = 0.8 / pixelScale;
+    float2 sh = float2(Noise(p / 45.0 + float2(0.0, t * 1.1)), Noise(p / 45.0 + float2(4.1, t * 0.9))) - 0.5;
+    float2 hp = p + sh * 2.5;
+    float heat = Heat(hp);
+    float3 pl = Plates(PlateSpace(hp));
+    float e = (pl.y - pl.x) * 64.0;  // 板の境目までの、だいたいの距離 (DIP)
+    // 岩の面の向き: 高さの、となりのピクセルとの差 (ddx / ddy) から。
+    float h = RockHeight(hp, pl);
+    float2 grad = float2(ddx(h), ddy(h)) * pixelScale;
+    float3 n = normalize(float3(-grad * 18.0, 1.0));
+    // 黒っぽい玄武岩。弱く冷たい光が左上から、熱い所の赤い照り返しが下から (上を向く面ほど受ける)。ガラス質の小さなつや。
+    float3 albedo = float3(0.070, 0.055, 0.050) * (0.55 + 0.75 * Fbm(hp / 40.0, 3)) * (0.80 + 0.40 * pl.z);
+    float3 L = normalize(float3(-0.45, -0.55, 0.70));
+    float key = saturate(dot(n, L));
+    float3 col = albedo * (float3(0.85, 0.82, 0.92) * key * key + 0.08);
+    col += albedo * Glow(heat) * heat * (2.0 + 2.5 * n.z);
+    float spec = pow(saturate(dot(n, normalize(L + float3(0.0, 0.0, 1.0)))), 48.0);
+    col += float3(0.08, 0.07, 0.07) * spec * (0.4 + 0.6 * Noise(hp / 4.0));
+    col += glow;
+    // ひび割れ: 冷えた所は深く暗い溝、熱い所ほど太く、奥が黄色く光って脈打つ。
+    float pulse = 0.65 + 0.35 * Noise(float2(pl.z * 37.0, t * 0.35));
+    float wdt = 0.6 + 1.9 * heat;
+    float groove = smoothstep(wdt + 3.0, 0.0, e);
+    col *= 1.0 - 0.80 * groove * (1.0 - heat);
+    float core = smoothstep(wdt + aa, wdt * 0.2, e);
+    float deep = smoothstep(wdt * 0.55, 0.0, e);
+    col += LavaRamp(saturate(heat * pulse * 0.85)) * core * heat * (0.45 + 0.9 * heat) + LavaRamp(0.95) * deep * heat * heat * 0.45;
+    // 溶岩の流れ: 縁はくっきり。中は歪んだ流れの模様が下へ流れ、真ん中ほど熱く白っぽい。冷えた皮のいかだが浮いて流れ、
+    // その継ぎ目は明るく光る。
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float2 c = Channel(k, hp.y);
+        float alive = ChannelAlive(k, hp.y);
+        c.y *= max(alive, 0.05);  // (端ほど細い)
+        float dx = (hp.x - c.x) / c.y;
+        if (abs(dx) < 1.6 && alive > 0.0) {
+            float edge = smoothstep(1.0 + aa / c.y, 1.0 - aa / c.y, abs(dx));
+            float2 fq = float2((hp.x - c.x) / 14.0 + k * 5.0, (hp.y - t * 9.0) / 18.0);
+            float2 wq = fq + (float2(Fbm(fq * 1.3 + 3.1, 3), Fbm(fq * 1.3 + 8.4, 3)) - 0.5) * 1.2;
+            float flow = Fbm(wq, 5);
+            float crust = smoothstep(0.63, 0.73, flow) * smoothstep(0.30, 0.95, abs(dx));
+            float seam = smoothstep(0.56, 0.625, flow) * (1.0 - smoothstep(0.625, 0.68, flow)) * smoothstep(0.30, 0.95, abs(dx));
+            float temp = saturate(1.0 - dx * dx * 0.75 + (flow - 0.5) * 0.55);
+            float3 molten = LavaRamp(temp) * (0.85 + 0.30 * Noise(wq * 6.0 + t * 0.5));
+            float3 raft = float3(0.060, 0.030, 0.022) * (0.5 + 0.9 * Noise(hp / 1.8)) + float3(0.10, 0.012, 0.002);
+            float3 lava = lerp(molten, raft, crust * 0.92) + LavaRamp(0.85) * seam * 0.45;
+            col = lerp(col, lava, edge * alive);
+        }
+    }
     return col;
 }
 )";
 
 void VolcanoFill(BackdropScene& scene, const ui::Rect& w, double t, bool floating) {
-    const float h = std::clamp(w.h * 0.46f, 160.f, 420.f);
-    const float cx = w.x + w.w - std::max(w.w * 0.20f, 1.25f * h);
-    const bool showMountain = !floating && w.w > 2.2f * h;
-    scene.look[0] = cx, scene.look[1] = h, scene.look[2] = 1.35f * h, scene.look[3] = showMountain ? 1.f : 0.f;
-    const Vec2 crater{cx, w.y + w.h - h * 0.955f};  // (火口のくぼみの底。シェーダーの Mountain の真ん中の高さ)
-    scene.look[4] = crater.x, scene.look[5] = crater.y + 3.f;
-    const uint32_t embers = floating ? CountFor(w, 9000.f, 12, 160) : CountFor(w, 4200.f, 30, 520);
+    // 火の粉: 下から舞い上がって冷めていく (少なめ。熱の空気に乗って揺れる)。
+    const uint32_t embers = floating ? CountFor(w, 14000.f, 8, 90) : CountFor(w, 7000.f, 20, 280);
     scene.sprites.reserve(embers);
     for (uint32_t i = 0; i < embers; ++i) {
-        const motion::Ember e = motion::EmberAt(w, i, t, 0x7A01u, crater, showMountain ? 0.30f : 0.f);
+        const motion::Ember e = motion::EmberAt(w, i, t, 0x7A01u, {w.x + w.w * 0.5f, w.y + w.h}, 0.f);
         if (e.alpha <= 0.01f) continue;
         BackdropSprite b;
         b.at = e.at;
         b.radius = e.radius;
-        b.color = motion::EmberColor(e.heat).Alpha(e.alpha * (0.35f + 0.65f * e.heat));
+        b.color = motion::EmberColor(e.heat).Alpha(e.alpha * (0.30f + 0.60f * e.heat));
         const float speed = std::sqrt(e.velocity.x * e.velocity.x + e.velocity.y * e.velocity.y);
         if (speed > 60.f && e.heat > 0.5f) {  // 速くて熱い粒は、動いた跡が尾に見える
             b.shape = SpriteShape::Streak;
@@ -431,10 +465,58 @@ void VolcanoFill(BackdropScene& scene, const ui::Rect& w, double t, bool floatin
     }
 }
 
+// ================================================================================================
+// 火山の枠 (2026-12-15): 赤黒い太陽の表面 (粒状斑)。小さな対流の細胞がゆっくり湧き返り、細胞の真ん中は赤から橙に
+// 光り、細胞のすき間も暗い赤に光る (いつも赤く光る: 2026-12-15 ユーザーの希望)。大きな明るさのむらと、ゆっくり動く
+// 暗い斑点 (黒点のような所)。パネルの縁の帯と
+// ウィンドウの縁にだけ描く (Explore.cpp)。
+// ================================================================================================
+constexpr char kLavaFrameHlsl[] = R"(
+float3 Field(float2 p) {
+    float t = time;
+    // 粒状斑: 不ぞろいにうねる対流の細胞 (約 13 DIP) が、ゆっくり湧き返る。
+    float2 q = p / 13.0;
+    q += (float2(Noise(p / 24.0 + t * 0.12), Noise(p / 24.0 + 9.1 - t * 0.10)) - 0.5) * 0.95;
+    float2 i = floor(q), f = frac(q);
+    float d1 = 8.0, d2 = 8.0, id = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float2 g = float2(x, y);
+            float2 h = Hash22(i + g);
+            float2 o = 0.5 + 0.38 * sin(t * (0.30 + 0.25 * h.yx) + 6.2831 * h);
+            float2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+                id = Hash21(i + g);
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    float lane = smoothstep(0.0, 0.40, sqrt(d2) - sqrt(d1));
+    float cell = saturate(1.0 - sqrt(d1) * 0.85);
+    float gran = lerp(0.25, 1.0, cell * lane) * (0.55 + 0.45 * Hash21(float2(id * 91.0, 3.0)));
+    float fine = 0.78 + 0.40 * Fbm(p / 2.4 + float2(t * 0.25, -t * 0.18), 3);  // 細胞の中の細かな模様
+    float big = Fbm(p / 80.0 + float2(t * 0.020, -t * 0.012), 3);           // 大きなむら
+    float spot = smoothstep(0.70, 0.80, Fbm(p / 150.0 - float2(t * 0.008, t * 0.005), 3));
+    float flick = 0.88 + 0.12 * Noise(float2(id * 50.0, t * 0.8));
+    float v = gran * fine * (0.55 + 0.8 * big) * (1.0 - 0.45 * spot) * flick;
+    // いつも赤く光る: 一番暗い所 (細胞のすき間・暗い斑点) でも暗い赤。明るい所ほど橙から黄色。
+    return float3(0.30, 0.020, 0.002) + float3(0.55, 0.06, 0.008) * smoothstep(0.10, 0.60, v) + float3(0.40, 0.20, 0.03) * smoothstep(0.50, 0.95, v) +
+           float3(0.15, 0.15, 0.06) * smoothstep(0.90, 1.20, v);
+}
+float3 Sharp(float2 p, float3 col) { return col; }
+)";
+
+void NoParticles(BackdropScene&, const ui::Rect&, double, bool) {}
+
 }  // namespace
 
 const editor::w::MovingLook kSpace{"space", kSpaceHlsl, 0.35f, &SpaceFill};
 const editor::w::MovingLook kDeepSea{"deep_sea", kDeepSeaHlsl, 0.4f, &DeepSeaFill};
-const editor::w::MovingLook kVolcano{"volcano", kVolcanoHlsl, 0.35f, &VolcanoFill};
+const editor::w::MovingLook kVolcano{"volcano", kVolcanoHlsl, 0.45f, &VolcanoFill};
+const editor::w::MovingLook kLavaFrame{"lava_frame", kLavaFrameHlsl, 1.0f, &NoParticles};
 
 }  // namespace rm::theme_explore::scenes

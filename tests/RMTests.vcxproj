@@ -234,6 +234,13 @@
     <ClCompile Include="..\plugins\rm_engine\theme_gaming\editor\Motion.cpp">
       <ObjectFileName>$(IntDir)theme_gaming\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\src\editor\widgets\MovingBackdrop.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\theme_explore\editor\Scenes.cpp">
+      <ObjectFileName>$(IntDir)theme_explore\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\theme_gaming\editor\Scenes.cpp">
+      <ObjectFileName>$(IntDir)theme_gaming\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\theme_mycolor\editor\MyColors.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Scene.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Sound.cpp" />
