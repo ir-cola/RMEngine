@@ -413,7 +413,7 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_x_2d::Spin2D>(), &reflect::TypeOf<game_ui::UiCanvas>(), &reflect::TypeOf<game_ui::UiRect>(),
                                      &reflect::TypeOf<game_ui::UiText>(), &reflect::TypeOf<game_ui::UiImage>(), &reflect::TypeOf<game_ui::UiButton>(),
                                      &reflect::TypeOf<game_ui::UiBar>(), &reflect::TypeOf<game_ui::UiStyle>(), &reflect::TypeOf<game_ui::UiInputField>(),
-                                     &reflect::TypeOf<game_ui::UiToggle>(), &reflect::TypeOf<game_ui::UiSlider>(), &reflect::TypeOf<game_ui::UiScroll>(),
+                                     &reflect::TypeOf<game_ui::UiToggle>(), &reflect::TypeOf<game_ui::UiSlider>(), &reflect::TypeOf<game_ui::UiScroll>(), &reflect::TypeOf<game_ui::UiScreenKeyboard>(),
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume>(), &reflect::TypeOf<game_x_navigation::NavAgent>(),
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>(), &reflect::TypeOf<game_x_navigation::NavGeometry>(),
                                      &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(), &reflect::TypeOf<physics::Character>(),

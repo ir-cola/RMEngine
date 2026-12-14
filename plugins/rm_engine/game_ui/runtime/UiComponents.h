@@ -543,4 +543,36 @@ struct UiScroll {
     RM_TRANSIENT() Vec2 high{0, 0};
 };
 
+// 画面のキーボード: パッドだけで入力欄に打つ (docs/UI_EDITOR.md の「入力の部品の残り」)。入力欄にキーやパッドの
+// 決定で打ち始めると出て、打ち終わると消える (マウスで押したときは出ない・物理のキーボードで打つと消える)。
+// キーの並びと描き方はエンジン (UiKeyboard.h)。枠 (UI の配置) いっぱいにキーを並べる。
+RM_STRUCT(Label="画面のキーボード (UI)")
+struct UiScreenKeyboard {
+    RM_PROPERTY(Edit, Label="打つ入力欄", Tooltip="この入力欄に打つときだけ出ます。空なら、どの入力欄でも (同じウィンドウの物を先に)") EntityRef field;
+    RM_PROPERTY(Edit, Label="かな・カナ", Tooltip="ひらがなとカタカナのページ (50 音の並び。゛ ゜ 小 は前の字に付けます)") bool kana = true;
+    RM_PROPERTY(Edit, Label="漢字に変換", Tooltip="かなを下線つきの読みにため、上の列の候補 (かな・カナ・漢字) から選んで入れます。漢字は Windows の日本語の辞書 (日本語の入力が無い PC ではかなとカナだけ)。オフならかなをそのまま入れます", ShowIf="kana")
+    bool convert = true;
+    RM_PROPERTY(Edit, Label="英字と数字", Tooltip="⇧ のキーで大文字") bool latin = true;
+    RM_PROPERTY(Edit, Label="記号のページ") bool symbols = true;
+    RM_PROPERTY(Edit, Label="決定のキーの文字", Tooltip="ゲームの言語に合わせて変えてください") std::string okLabel = "決定";
+    RM_PROPERTY(Edit, Label="空白のキーの文字", Tooltip="ゲームの言語に合わせて変えてください") std::string spaceLabel = "空白";
+    RM_PROPERTY(Edit, Label="キーの間", Tooltip="キーとキーの間 (DIP)", Min=0, Max=100) float gap = 6;
+    RM_PROPERTY(Edit, Label="地の色", Min=0, Max=1) Color backColor{0.05f, 0.06f, 0.08f, 0.94f};
+    RM_PROPERTY(Edit, Label="キーの色", Min=0, Max=1) Color keyColor{0.2f, 0.22f, 0.27f, 1};
+    RM_PROPERTY(Edit, Label="特別なキーの色", Tooltip="ページ・空白・消す・決定などのキーと、候補の地", Min=0, Max=1) Color specialColor{0.12f, 0.14f, 0.18f, 1};
+    RM_PROPERTY(Edit, Label="選んだキーの色", Min=0, Max=1) Color focusColor{0.3f, 0.6f, 1, 1};
+    RM_PROPERTY(Edit, Label="キーの文字の色", Tooltip="フォントは同じエンティティの「文字 (UI)」があればそのフォント", Min=0, Max=1) Color labelColor{1, 1, 1, 1};
+    RM_TRANSIENT() bool active = false;    // 出ている (UI サービス。ゲームの動く間は、出ていなければ描かない)
+    RM_TRANSIENT() int typingField = 0;    // 打っている入力欄
+    RM_TRANSIENT() bool multiline = false;  // その欄が複数行 (改行のキー)
+    RM_TRANSIENT() int page = 0;           // UiKeyPage
+    RM_TRANSIENT() int row = 0;            // 選んでいるキーの行 (-1: 候補の列)
+    RM_TRANSIENT() int col = 0;            // ... その列
+    RM_TRANSIENT() bool caps = false;      // 英字を大文字で
+    RM_TRANSIENT() std::wstring reading;   // かなの読み (まだ欄に入っていない: 欄に下線つきで出る)
+    RM_TRANSIENT() std::vector<std::wstring> candidates;  // 読みの候補
+    RM_TRANSIENT() int candidate = 0;      // 選んでいる候補
+    RM_TRANSIENT() bool converted = false;  // 辞書の候補を足した
+};
+
 }  // namespace rm::game_ui

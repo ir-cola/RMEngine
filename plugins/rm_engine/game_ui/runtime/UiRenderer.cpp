@@ -5,6 +5,7 @@
 #include "core/asset/BakedImage.h"
 #include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
+#include "rm_engine/game_ui/runtime/UiKeyboard.h"
 #include "platform/Image.h"
 #include "platform/Shell.h"
 
@@ -557,7 +558,9 @@ void UiRenderer::DrawBody(const UiNode& n, const Affine& full, platform::Gfx& gf
     }
     if (n.slider) DrawSlider(n, full, paint);
     if (n.toggle) DrawToggle(n, full, paint);
-    if (n.input) {
+    if (n.keyboard) {
+        DrawKeyboard(n, full, gfx, asset);  // (同じエンティティの文字は、キーのフォントとして使う)
+    } else if (n.input) {
         DrawInput(n, full, gfx, asset);  // (同じエンティティの文字は、その見た目として使う)
     } else if (n.text) {
         DrawText(n, full, gfx, asset);
@@ -731,6 +734,56 @@ void UiRenderer::DrawInput(const UiNode& n, const Affine& full, platform::Gfx& g
         if (ID2D1SolidColorBrush* b = Brush(faded(f.caretColor))) dc_->DrawLine({cx, top}, {cx, top + h}, b, std::max(1.5f, style.size * 0.05f));
     }
     dc_->PopAxisAlignedClip();
+    dc_->SetTransform(old);
+}
+
+void UiRenderer::DrawKeyboard(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
+    const UiScreenKeyboard& k = *n.keyboard;
+    const UiKeyboardLayout l = KeyboardLayoutNow(k);
+    const UiKeyboardBoxes b = KeyboardBoxes(k, l, n.box);
+    const UiText style = n.text ? *n.text : UiText{};
+    const Font* font = FontOf(gfx, style.fontFile, asset);
+    const std::wstring family = font ? font->family : Utf8ToWide(style.font.empty() ? std::string("Yu Gothic UI") : style.font);
+    D2D1_MATRIX_3X2_F old;
+    dc_->GetTransform(&old);
+    dc_->SetTransform(ToD2D(full) * old);
+    auto faded = [&](Color c) {
+        c.a *= n.alpha;
+        return c;
+    };
+    const float round = std::max(2.f, std::min(k.gap, b.cell * 0.2f));
+    auto fill = [&](const UiBox& box, Color c) {
+        if (box.w <= 0 || box.h <= 0) return;
+        if (ID2D1SolidColorBrush* br = Brush(faded(c))) dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(box), round, round), br);
+    };
+    // 字: 箱の真ん中に (長い名前は箱に入る大きさまで小さく)。
+    auto label = [&](const std::wstring& text, const UiBox& box, float size) {
+        if (text.empty() || box.w <= 0 || box.h <= 0) return;
+        size = std::max(1.f, std::min(size, box.w * 0.9f / std::max<float>(1.f, static_cast<float>(CountChars(text)))));
+        IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, size, style.bold, style.italic);
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+        if (!fmt || FAILED(gfx.DWrite()->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, box.w, box.h, &layout))) return;
+        layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (ID2D1SolidColorBrush* br = Brush(faded(k.labelColor))) dc_->DrawTextLayout({box.x, box.y}, layout.Get(), br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+    };
+    fill(n.box, k.backColor);
+    // 上の列: 読みの候補 (選んでいる物は選んだキーの色)。
+    for (const UiCandidateBox& c : CandidateBoxes(k.candidates, b.strip, k.candidate)) {
+        fill(c.box, k.row < 0 && c.index == k.candidate ? k.focusColor : k.specialColor);
+        label(k.candidates[static_cast<size_t>(c.index)], c.box, b.strip.h * 0.6f);
+    }
+    const int focused = k.row >= 0 ? KeyAt(l, k.row, k.col) : -1;
+    for (size_t i = 0; i < l.keys.size() && i < b.keys.size(); ++i) {
+        const UiKey& key = l.keys[i];
+        const bool special = key.kind != UiKeyKind::Char && key.kind != UiKeyKind::Dakuten && key.kind != UiKeyKind::Handakuten && key.kind != UiKeyKind::Small;
+        const bool here = key.kind == UiKeyKind::Page && key.page == CurrentPage(k);  // (今のページ: 少し明るく)
+        Color c = static_cast<int>(i) == focused ? k.focusColor : special ? k.specialColor : k.keyColor;
+        if (here && static_cast<int>(i) != focused) c = k.keyColor;
+        fill(b.keys[i], c);
+        label(key.text, b.keys[i], b.cell * 0.5f);
+    }
     dc_->SetTransform(old);
 }
 
@@ -940,6 +993,7 @@ void UiRenderer::Draw(ID2D1DeviceContext* dc, platform::Gfx& gfx, const UiTree& 
 }
 
 void UiRenderer::DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gfx, const AssetReader& asset) {
+    if (n.keyboard && !n.keyboard->active && playing_) return;  // (画面のキーボード: ゲームでは出ている間だけ)
     const Affine full = toDc * n.self;
     const UiButtonLook look = n.button ? ButtonNow(*n.button) : UiButtonLook{};
     UiPaint paint = PaintOf(look);

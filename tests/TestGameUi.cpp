@@ -11,6 +11,7 @@
 #include "rm_engine/game_ui/runtime/ScriptUi.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
+#include "rm_engine/game_ui/runtime/UiKeyboard.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiMotion.h"
 #include "rm_engine/game_ui/runtime/UiService.h"
@@ -1153,7 +1154,7 @@ Scene ControlsScene() {
     Scene s;
     s.SetComponentTypes({&reflect::TypeOf<UiCanvas>(), &reflect::TypeOf<UiRect>(), &reflect::TypeOf<UiText>(), &reflect::TypeOf<UiImage>(),
                          &reflect::TypeOf<UiButton>(), &reflect::TypeOf<UiBar>(), &reflect::TypeOf<UiStyle>(), &reflect::TypeOf<UiInputField>(),
-                         &reflect::TypeOf<UiToggle>(), &reflect::TypeOf<UiSlider>(), &reflect::TypeOf<UiScroll>()},
+                         &reflect::TypeOf<UiToggle>(), &reflect::TypeOf<UiSlider>(), &reflect::TypeOf<UiScroll>(), &reflect::TypeOf<UiScreenKeyboard>()},
                         {});
     return s;
 }
@@ -1494,6 +1495,229 @@ RM_TEST(GameUi_Input_ClickAndDragPlaceTheCaret) {
     StepUi(s, t2, Apply(mn->self, {mn->box.x + 200, mn->box.y + 40}), false, false, false, actions, &wheel, &none, 0.016f, state);
     CHECK(Near(m.scroll.y, 60) && !m.followCaret);
     ForgetDrawnLines();
+}
+
+namespace {
+
+// 並びの中の、その種類 (とページ) のキーの番号。
+int KeyOf(const UiKeyboardLayout& l, UiKeyKind kind, UiKeyPage page = UiKeyPage::Hiragana) {
+    for (size_t i = 0; i < l.keys.size(); ++i) {
+        if (l.keys[i].kind == kind && (kind != UiKeyKind::Page || l.keys[i].page == page)) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+UiKeyboardResult PressKey(UiScreenKeyboard& k, int key, const std::wstring& text = {}, int caret = 0) {
+    UiKeyboardInput in;
+    in.key = key;
+    return StepKeyboard(k, in, text, caret);
+}
+
+}  // namespace
+
+RM_TEST(GameUi_Keyboard_LayoutKanaAndBoxes) {
+    UiScreenKeyboard k;
+    CHECK(KeyboardPages(k).size() == 4 && CurrentPage(k) == UiKeyPage::Hiragana);
+    UiKeyboardLayout l = KeyboardLayout(k, UiKeyPage::Hiragana, false, false);
+    CHECK(l.rows == 6 && l.keys[static_cast<size_t>(KeyAt(l, 0, 0))].text == L"あ" && l.keys[static_cast<size_t>(KeyAt(l, 4, 9))].text == L"」");
+    CHECK(l.keys[static_cast<size_t>(KeyAt(l, 0, 10))].kind == UiKeyKind::Dakuten && l.keys[static_cast<size_t>(KeyAt(l, 2, 10))].kind == UiKeyKind::Small);
+    // 下の行はちょうど 12 列 (ページ 4・空白・◀ ▶ ⌫・決定 2)。複数行なら改行も。
+    auto width = [](const UiKeyboardLayout& x, int row) {
+        int w = 0;
+        for (const UiKey& key : x.keys) w += key.row == row ? key.span : 0;
+        return w;
+    };
+    CHECK(width(l, 5) == 12 && KeyOf(l, UiKeyKind::Newline) < 0);
+    const UiKeyboardLayout ml = KeyboardLayout(k, UiKeyPage::Hiragana, false, true);
+    CHECK(width(ml, 5) == 12 && KeyOf(ml, UiKeyKind::Newline) >= 0);
+    CHECK(KeyboardLayout(k, UiKeyPage::Katakana, false, false).keys[0].text == L"ア");
+    const UiKeyboardLayout latin = KeyboardLayout(k, UiKeyPage::Latin, true, false);
+    CHECK(latin.keys[static_cast<size_t>(KeyAt(latin, 1, 0))].text == L"Q" && latin.keys[static_cast<size_t>(KeyAt(latin, 4, 0))].kind == UiKeyKind::Shift);
+    // 使うページを切る: 英字だけならページのキーは無い。全部切っても英字。
+    UiScreenKeyboard only;
+    only.kana = only.symbols = false;
+    CHECK(KeyboardPages(only).size() == 1 && KeyOf(KeyboardLayoutNow(only), UiKeyKind::Page, UiKeyPage::Latin) < 0);
+    only.latin = false;
+    CHECK(KeyboardPages(only).front() == UiKeyPage::Latin && CurrentPage(only) == UiKeyPage::Latin);
+    // ゛ ゜ 小 (付ける・外す・替える。カタカナも)。
+    CHECK(KanaModify(L'か', UiKeyKind::Dakuten) == L'が' && KanaModify(L'が', UiKeyKind::Dakuten) == L'か');
+    CHECK(KanaModify(L'は', UiKeyKind::Handakuten) == L'ぱ' && KanaModify(L'ぱ', UiKeyKind::Dakuten) == L'ば' && KanaModify(L'ば', UiKeyKind::Handakuten) == L'ぱ');
+    CHECK(KanaModify(L'つ', UiKeyKind::Small) == L'っ' && KanaModify(L'ゃ', UiKeyKind::Small) == L'や' && KanaModify(L'カ', UiKeyKind::Dakuten) == L'ガ');
+    CHECK(KanaModify(L'う', UiKeyKind::Dakuten) == L'ゔ' && KanaModify(L'a', UiKeyKind::Dakuten) == L'a' && KanaModify(L'か', UiKeyKind::Handakuten) == L'か');
+    CHECK(ToKatakana(L"きゃっと!") == L"キャット!" && ToHiragana(L"ネコ") == L"ねこ");
+    CHECK((ReadingCandidates(L"かな") == std::vector<std::wstring>{L"かな", L"カナ"}));
+    // 箱: 12 列・候補の列の下に 6 行。キーの真ん中を押すとそのキー。
+    const UiBox box{0, 0, 1200, 700};
+    const UiKeyboardBoxes b = KeyboardBoxes(k, l, box);
+    const float cellW = (1200 - 6 * 13) / 12.f, cellH = (700 - 6 * 8) / 6.8f;
+    CHECK(Near(b.cell, cellH) && Near(b.strip, {6, 6, 1188, cellH * 0.8f}) && Near(b.keys[0], {6, 12 + cellH * 0.8f, cellW, cellH}));
+    for (const size_t i : {size_t{0}, size_t{17}, l.keys.size() - 1}) {
+        CHECK(KeyHit(b, {b.keys[i].x + b.keys[i].w * 0.5f, b.keys[i].y + b.keys[i].h * 0.5f}) == static_cast<int>(i));
+    }
+    CHECK(KeyHit(b, {-5, -5}) == -1);
+    // 候補の列: 選んでいる候補が見えるように頭をずらす。
+    std::vector<std::wstring> many;
+    for (int i = 0; i < 30; ++i) many.push_back(L"かんじかんじ");
+    const auto shown = CandidateBoxes(many, b.strip, 20);
+    CHECK(!shown.empty() && shown.front().index > 0 && std::any_of(shown.begin(), shown.end(), [](const UiCandidateBox& c) { return c.index == 20; }));
+    CHECK(CandidateHit(shown, {shown[0].box.x + 1, shown[0].box.y + 1}) == shown[0].index);
+    CHECK(CandidateBoxes(many, b.strip, 0).front().index == 0);
+}
+
+RM_TEST(GameUi_Keyboard_TypesKanaAndConverts) {
+    UiScreenKeyboard k;
+    UiInputField f;
+    std::wstring text;
+    int caret = 0, anchor = 0;
+    // → で「か」、決定で読みに (欄にはまだ入らない: 下線の読み)。
+    UiKeyboardInput in;
+    in.dx = 1;
+    UiKeyboardResult r = StepKeyboard(k, in, text, caret);
+    CHECK(k.col == 1 && k.row == 0 && r.typed.imeResult.empty() && r.typed.keys.empty());
+    in = {};
+    in.submit = true;
+    r = StepKeyboard(k, in, text, caret);
+    CHECK(k.reading == L"か" && r.typed.imeComposition == L"か" && r.typed.imeResult.empty() && (k.candidates == std::vector<std::wstring>{L"か", L"カ"}));
+    // ゛ は読みの最後の字に。
+    const UiKeyboardLayout l = KeyboardLayoutNow(k);
+    PressKey(k, KeyAt(l, 0, 10));
+    CHECK(k.reading == L"が" && k.candidates.front() == L"が" && !k.converted);
+    // 辞書の候補 (まだ → 来たら足す。同じ物は 1 つ)。
+    bool ready = false;
+    const UiConverter conv = [&](const std::wstring& reading) -> std::optional<std::vector<std::wstring>> {
+        if (!ready) return std::nullopt;
+        return reading == L"が" ? std::vector<std::wstring>{L"蛾", L"我", L"ガ"} : std::vector<std::wstring>{};
+    };
+    CHECK(!AddConverted(k, conv) && k.candidates.size() == 2);
+    ready = true;
+    CHECK(AddConverted(k, conv) && (k.candidates == std::vector<std::wstring>{L"が", L"ガ", L"蛾", L"我"}) && !AddConverted(k, conv));
+    // ↑ で候補の列、→ 2 つで「蛾」、決定で欄に入る (キーの行へ戻る)。
+    in = {};
+    in.dy = -1;
+    StepKeyboard(k, in, text, caret);
+    in = {};
+    in.dx = 2;
+    StepKeyboard(k, in, text, caret);
+    CHECK(k.row == -1 && k.candidate == 2);
+    in = {};
+    in.submit = true;
+    r = StepKeyboard(k, in, text, caret);
+    CHECK(r.typed.imeResult == L"蛾" && k.reading.empty() && k.candidates.empty() && k.row == 0 && r.typed.imeComposition.empty());
+    TypeInto(text, caret, anchor, f, r.typed);
+    CHECK(text == L"蛾" && caret == 1);
+    // 読みがあるままページを替えると、読みを先に入れる。英字は ⇧ で大文字。
+    PressKey(k, KeyAt(l, 0, 0));
+    r = PressKey(k, KeyOf(l, UiKeyKind::Page, UiKeyPage::Latin));
+    CHECK(r.typed.imeResult == L"あ" && CurrentPage(k) == UiKeyPage::Latin && k.reading.empty());
+    TypeInto(text, caret, anchor, f, r.typed);
+    const UiKeyboardLayout latin = KeyboardLayoutNow(k);
+    PressKey(k, KeyOf(latin, UiKeyKind::Shift));
+    r = PressKey(k, KeyAt(KeyboardLayoutNow(k), 1, 0), text, caret);
+    CHECK(r.typed.imeResult == L"Q");
+    TypeInto(text, caret, anchor, f, r.typed);
+    CHECK(text == L"蛾あQ");
+    // 空白 (英字は半角)・◀ は欄のカーソル・⌫ は欄の 1 字。
+    CHECK(PressKey(k, KeyOf(latin, UiKeyKind::Space)).typed.imeResult == L" ");
+    r = PressKey(k, KeyOf(latin, UiKeyKind::Left));
+    CHECK(r.typed.keys.size() == 1 && r.typed.keys[0].key == ui::Key::Left);
+    r = PressKey(k, KeyOf(latin, UiKeyKind::Backspace), text, caret);
+    CHECK(r.typed.keys.size() == 1 && r.typed.keys[0].key == ui::Key::Backspace);
+    // 読みが無いときの ゛ は、欄のカーソルの前の字に (消して付けた字を入れる)。
+    k.page = static_cast<int>(UiKeyPage::Hiragana);
+    std::wstring t2 = L"はな";
+    int c2 = 1, a2 = 1;
+    r = PressKey(k, KeyAt(KeyboardLayoutNow(k), 1, 10), t2, c2);  // ゜
+    TypeInto(t2, c2, a2, f, r.typed);
+    CHECK(t2 == L"ぱな");
+    // 戻る: 読みがあれば 1 字、無ければ欄の 1 字、カーソルが頭なら打つのをやめる。決定 (読み無し) は欄の Enter。
+    PressKey(k, KeyAt(KeyboardLayoutNow(k), 0, 0));
+    in = {};
+    in.cancel = true;
+    r = StepKeyboard(k, in, text, caret);
+    CHECK(k.reading.empty() && r.typed.keys.empty() && !r.stop);
+    r = StepKeyboard(k, in, text, caret);
+    CHECK(r.typed.keys.size() == 1 && r.typed.keys[0].key == ui::Key::Backspace && !r.stop);
+    CHECK(StepKeyboard(k, in, text, 0).stop);
+    r = PressKey(k, KeyOf(KeyboardLayoutNow(k), UiKeyKind::Submit));
+    CHECK(r.typed.keys.size() == 1 && r.typed.keys[0].key == ui::Key::Enter && !r.typed.keys[0].shift);
+    // 漢字に変換を切ると、かなはそのまま入る。
+    k.convert = false;
+    CHECK(PressKey(k, KeyAt(KeyboardLayoutNow(k), 0, 0)).typed.imeResult == L"あ" && k.reading.empty());
+}
+
+RM_TEST(GameUi_Keyboard_ShowsOnPadAndHidesOnTyping) {
+    using game_production::InputControl;
+    Scene s = ControlsScene();
+    const int canvas = Canvas1280(s);
+    const int field = MakeControl<UiInputField>(s, canvas, {0, -250}, {400, 80}, "名前");
+    const int board = s.Create("キーボード", canvas);
+    Add<UiRect>(s, board)->size = {1100, 420};
+    PartIn<UiRect>(s, board).position = {0, 120};
+    Add<UiScreenKeyboard>(s, board);
+    const UiTree t = BuildUi(s, {});
+    const auto actions = game_production::DefaultInputActions();
+    InputFrame none, enterKey, padA, padB;
+    enterKey.keys[0x0D] = 1;
+    padA.pad[static_cast<size_t>(static_cast<int>(InputControl::PadA) - game_production::kPadControlBase)] = 1;
+    padB.pad[static_cast<size_t>(static_cast<int>(InputControl::PadB) - game_production::kPadControlBase)] = 1;
+    UiFocus state;
+    UiScreenKeyboard& kb = PartIn<UiScreenKeyboard>(s, board);
+    UiInputField& f = PartIn<UiInputField>(s, field);
+    // マウスで押して打ち始めたときは出ない。
+    StepUi(s, t, Vec2{640, 110}, false, true, true, actions, &none, &none, 0.016f, state);
+    CHECK(state.typing == field && !kb.active);
+    StopTyping(s, state, false);
+    // キー (決定) で選んで打ち始めると出る。
+    state.focus = field;
+    state.keyboard = true;
+    StepUi(s, t, std::nullopt, false, false, false, actions, &enterKey, &none, 0.016f, state);
+    CHECK(state.typing == field && kb.active && state.screenKeyboard == board && kb.typingField == field);
+    // パッドの A で「あ」を読みに: 欄に下線の読み (まだ文字ではない)。
+    ui::TypedText nothing;
+    StepUi(s, t, std::nullopt, false, false, false, actions, &padA, &none, 0.016f, state, &nothing);
+    CHECK(kb.reading == L"あ" && f.composing == "あ" && f.text.empty());
+    // 物理の矢印のキーはキーボードの中を動く (打ったことにはならない: 消えない)。
+    const ui::TypedText arrow = Keys({{ui::Key::Right}});
+    StepUi(s, t, std::nullopt, false, false, false, actions, &none, &none, 0.016f, state, &arrow);
+    CHECK(kb.active && kb.reading == L"あ" && f.text.empty());
+    // マウスで「決定」のキーを押すと読みが入る (キーボードの上を押しても打つのはやめない)。
+    const UiNode* kn = t.Find(board);
+    CHECK(kn != nullptr);
+    if (!kn) return;
+    const UiKeyboardLayout l = KeyboardLayoutNow(kb);
+    const UiKeyboardBoxes boxes = KeyboardBoxes(kb, l, kn->box);
+    const UiBox ok = boxes.keys[static_cast<size_t>(KeyOf(l, UiKeyKind::Submit))];
+    const Vec2 okAt = Apply(kn->self, {ok.x + ok.w * 0.5f, ok.y + ok.h * 0.5f});
+    UiStep step = StepUi(s, t, okAt, true, true, false, actions, &none, &none, 0.016f, state, &nothing);
+    CHECK(f.text == "あ" && f.composing.empty() && state.typing == field && kb.active);
+    CHECK(step.changes.size() == 1 && step.changes[0].text == "あ" && step.clicked.empty());
+    StepUi(s, t, okAt, false, false, true, actions, &none, &none, 0.016f, state, &nothing);
+    // パッドの B は 1 字消す。
+    StepUi(s, t, std::nullopt, false, false, false, actions, &padB, &none, 0.016f, state, &nothing);
+    CHECK(f.text.empty() && state.typing == field);
+    // マウスで押したキーが選んだキーになる (パッドはそこから続ける)。頭の「あ」に戻す。
+    CHECK(KeyAt(l, kb.row, kb.col) == KeyOf(l, UiKeyKind::Submit));
+    kb.row = kb.col = 0;
+    // 物理のキーボードで打つと消える (読みは先に欄へ)。パッドの A でまた出る。
+    StepUi(s, t, std::nullopt, false, false, false, actions, &padA, &none, 0.016f, state, &nothing);
+    CHECK(kb.reading == L"あ");
+    const ui::TypedText x = Chars(L"x");
+    StepUi(s, t, std::nullopt, false, false, false, actions, &none, &none, 0.016f, state, &x);
+    CHECK(!kb.active && state.screenKeyboard == 0 && f.text == "あx" && state.typing == field && kb.reading.empty());
+    StepUi(s, t, std::nullopt, false, false, false, actions, &padA, &none, 0.016f, state, &nothing);
+    CHECK(kb.active && state.typing == field && f.text == "あx");
+    // 決定のキー (読み無し) は欄の Enter: 決まって打つのをやめ、キーボードも消える。
+    step = StepUi(s, t, okAt, true, true, false, actions, &none, &none, 0.016f, state, &nothing);
+    CHECK(state.typing == 0 && !kb.active && step.changes.size() == 1 && step.changes[0].submitted && step.changes[0].text == "あx");
+    // 「打つ入力欄」がほかの欄なら出ない。
+    const int other = MakeControl<UiInputField>(s, canvas, {0, -350}, {400, 60}, "ほか");
+    kb.field.id = static_cast<uint64_t>(other);
+    const UiTree t2 = BuildUi(s, {});
+    StepUi(s, t2, okAt, false, false, true, actions, &none, &none, 0.016f, state);
+    state.focus = field;
+    state.keyboard = true;
+    StepUi(s, t2, std::nullopt, false, false, false, actions, &enterKey, &none, 0.016f, state);
+    CHECK(state.typing == field && !kb.active);
 }
 
 RM_TEST(GameUi_Slider_SnapDragAndKeys) {

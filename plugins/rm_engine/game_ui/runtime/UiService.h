@@ -26,6 +26,7 @@
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
+#include "rm_engine/game_ui/runtime/UiKeyboard.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 #include "rm_engine/game_ui/runtime/UiMotion.h"
 
@@ -74,6 +75,7 @@ struct UiFocus {
     int typing = 0;              // 文字を打っている入力欄 (0: なし。その間キーとパッドで選ぶのは止まる)
     std::string typedBefore;     // 打ち始めたときの文字 (Esc で戻す)
     int selecting = 0;           // マウスで押したまま文字を選んでいる入力欄 (0: なし)
+    int screenKeyboard = 0;      // 出ている画面のキーボード (0: なし。打っている欄に打つ)
     int scrolling = 0;           // マウスで動かしているスクロール (0: なし)
     bool thumb = false;          // ... そのスクロールバーのつまみを (縦なら thumbVertical)
     bool thumbVertical = true;
@@ -108,10 +110,12 @@ struct UiStep {
 // 隠していたものは再びオンになる)。入力の部品: トグルは押すと入れ替わり、スライダーはドラッグとキー、
 // スクロールはホイール (now->wheel)・ドラッグ・選んだ物を見せる、入力欄は押すと打ち始め、`typed` を
 // 打つ (`clip`: Ctrl+C / V)。打っている間は、キーとパッドでボタンを選ばない (戻るは打つのをやめる)。
+// 画面のキーボード: キーやパッドの決定で入力欄に打ち始めると出て、パッドの向き・決定・戻る・マウスで押した
+// キーを欄に打つ (`convert`: 漢字の候補。null なら かなとカナだけ)。物理のキーボードで打つと消える。
 UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<Vec2> pointer, bool down, bool wentDown, bool wentUp,
               std::span<const game_production::InputAction> actions, const game_production::InputFrame* now,
               const game_production::InputFrame* before, float dt, UiFocus& state, const ui::TypedText* typed = nullptr,
-              const UiClipboard* clip = nullptr);
+              const UiClipboard* clip = nullptr, const UiConverter* convert = nullptr);
 
 // 入力欄 `entity` に打ち始める (カーソルは最後。前に打っていた欄はやめる)。False: 押せる入力欄ではない。
 bool StartTyping(game_production::Scene& scene, UiFocus& state, int entity);

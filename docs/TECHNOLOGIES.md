@@ -2142,10 +2142,23 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **惰性**: 離した後は、速さ v が毎秒 e^(-f) 倍になる (f = 「止まる早さ」)。そのフレームに進む長さは速さを時間で積分した `v (1 - e^(-f dt)) / f` (フレームの長さによらず、全部で v / f 進んで止まる)。端に着いた向きの速さは 0、遅くなりすぎたら止める (`Coast`)。どれも純粋な計算でテストする
 - **どこ** — `plugins/rm_engine/game_ui/runtime/UiControls.*` (`TrackFling` / `Coast`)・`UiService.cpp` (`StepScroll` と毎フレームの惰性)
 
+### 画面のキーボードの漢字: Windows の TextConversionGenerator・非同期の答えをフレームごとに見に行く (2026-12-14。版 0.0.158。docs/UI_EDITOR.md「入力の部品の残り」)
+
+- **TextConversionGenerator** (`Windows.Data.Text`) — Windows 8.1 からある WinRT の API。言語 ("ja") を決めて作り、`GetCandidatesAsync(読み, 数)` に ひらがなの読みを渡すと、漢字の候補の一覧が来る。中身は Windows の日本語の入力 (IME) の辞書なので、ゲームに辞書を入れなくてよい。日本語の入力が入っていない PC では `LanguageAvailableButNotInstalled` が true (そのときは かなとカナだけにする)
+- **非同期の答えを待たない**: C++/WinRT は UI のスレッド (STA) で `.get()` で待つのを止める (固まるため)。だから `Completed` に答えを受け取る関数を渡し (別のスレッドで呼ばれる)、ロックの後ろに「読み → 候補」を置く。UI のサービスは毎フレーム「この読みの候補は来た？」と聞き、来たら候補の列の後ろに足す (`KanaCandidates`・`AddConverted`)。テストは偽物の関数を渡す
+- **50 音の並びと濁点**: キーは 12 列の格子 (1 列が あ行・か行 …)。゛ ゜ 小 は「組の表」(か ⇔ が、は ⇔ ぱ …) で前の字に付ける / 外す。カタカナは Unicode で ひらがな + 0x60 (`KanaModify` / `ToKatakana`)
+- **読みは IME の変換中と同じ道**: 打ったかなは欄の文字に入れず、ゲームの IME の「変換中の文字」(下線) として欄に出す。選んだ候補は「確定した文字」として入れる。だから入力欄の打鍵の 1 本の道 (`TypeInto`: 入れてよい文字・最大の文字数・Enter) をそのまま通る
+- **どこ** — `plugins/rm_engine/game_ui/runtime/UiKeyboard.*` (並び・箱・1 フレームの操作)・`KanaConvert.*` (Windows の辞書)・`UiService.cpp` (出す・消す・パッドとマウス)・`UiRenderer.cpp` (`DrawKeyboard`)
+
+### 入力欄の複数行とクリック: DirectWrite の行と位置を写して、描いた所 = 触れる所に (2026-12-14。版 0.0.156)
+
+- **GetLineMetrics と HitTestTextPosition** — DirectWrite の `IDWriteTextLayout` が並べた行 (文字の数・改行の数・高さ) と、文字の位置ごとの x を取り出し、純粋な表 (`UiTextLines`) に写す。クリックの所 (一番近い位置)・↑ ↓ (同じ横の所)・カーソルの所は、その表だけで決める (テストは 1 文字 10 の偽物の表)。描く方がゲームの動く間に表を出し、UI サービスが次のフレームに使う (今の文字と同じ表のときだけ)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-14 | 画面のキーボードの漢字 (Windows.Data.Text の TextConversionGenerator・非同期の答えを Completed で受けてフレームごとに見る)・50 音の並びと濁点の組の表・入力欄の複数行とクリック (DirectWrite の GetLineMetrics / HitTestTextPosition を純粋な表に写す) を足した |
 | 2026-12-14 | スクロールの惰性 (指の速さを指数の移動平均で・速さを指数で減らし、その積分で進める) を足した |
 | 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |

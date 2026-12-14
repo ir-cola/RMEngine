@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.158",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI: 部品「画面のキーボード」を足しました。入力欄をパッドやキーの決定で選んで打ち始めると画面に出て、パッドだけで名前などを打てます。かな・カナ・英字と数字・記号のページがあり、かなは Windows の日本語の辞書で漢字に変換できます (Switch のように、読みを打って上の候補から選ぶ)。「追加」→「UI」→「画面のキーボード」。見本「ゲーム UI の見本」のタイトルにも置きました",
+          "en": "Game UI: added the Screen keyboard component. It appears when you start typing into an input field by selecting it with the pad or keys, so names and such can be typed with the pad alone. It has kana, katakana, letters and digits, and symbols pages, and kana can be converted to kanji with the Windows Japanese dictionary (type the reading and pick from the candidates above, as on the Switch). Add it with Add > UI > Screen keyboard. The title screen of the \"Game UI sample\" now has one too"
+        }
+      ]
+    },
+    {
       "version": "0.0.157",
       "date": "2026-12-14",
       "items": [

@@ -1,5 +1,7 @@
 #include "rm_engine/game_ui/runtime/UiService.h"
 
+#include "rm_engine/game_ui/runtime/KanaConvert.h"
+
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 
@@ -114,6 +116,66 @@ void PressToggle(game_production::Scene& scene, const UiTree& tree, const UiNode
         }
     }
     if (t->on != was) changes.push_back({n.entity, false, t->on ? 1.0 : 0.0, {}});
+}
+
+// 押しっぱなしの向き: kRepeatDelay の後に 1 歩、その後は kRepeatEvery ごと (keys.dx / dy に入れる)。
+void RepeatKeys(UiKeys& keys, UiFocus& state, float dt) {
+    if (keys.holdDx || keys.holdDy) {
+        if (keys.dx || keys.dy || keys.holdDx != state.heldDx || keys.holdDy != state.heldDy) {
+            state.heldDx = keys.holdDx;
+            state.heldDy = keys.holdDy;
+            state.heldFor = 0;
+            state.repeatAt = kRepeatDelay;
+        } else {
+            state.heldFor += std::max(0.f, dt);
+            if (state.heldFor >= state.repeatAt) {
+                keys.dx = keys.holdDx;
+                keys.dy = keys.holdDy;
+                state.repeatAt += kRepeatEvery;
+            }
+        }
+    } else {
+        state.heldDx = state.heldDy = 0;
+    }
+}
+
+// 入力欄 `field` に打つ画面のキーボード (「打つ入力欄」がその欄か空の物。同じウィンドウの物を先に)。0: 無い。
+int KeyboardFor(const UiTree& tree, int field) {
+    const UiNode* fn = tree.Find(field);
+    int any = 0;
+    for (const UiNode& n : tree.nodes) {
+        if (!n.keyboard || n.closing) continue;
+        const int target = static_cast<int>(n.keyboard->field.id);
+        if (target && target != field) continue;
+        if (fn && n.canvas == fn->canvas) return n.entity;
+        if (!any) any = n.entity;
+    }
+    return any;
+}
+
+void HideKeyboard(game_production::Scene& scene, UiFocus& state) {
+    UiScreenKeyboard* k = Mutable<UiScreenKeyboard>(scene, std::exchange(state.screenKeyboard, 0));
+    if (!k) return;
+    k->active = false;
+    k->typingField = 0;
+    k->reading.clear();
+    k->candidates.clear();
+    k->candidate = 0;
+    k->converted = false;
+}
+
+// 打っている欄 `field` の画面のキーボードを出す (無ければ何もしない)。
+void ShowKeyboard(game_production::Scene& scene, const UiTree& tree, UiFocus& state, int field) {
+    const int id = KeyboardFor(tree, field);
+    HideKeyboard(scene, state);
+    UiScreenKeyboard* k = id ? Mutable<UiScreenKeyboard>(scene, id) : nullptr;
+    const UiInputField* f = Mutable<UiInputField>(scene, field);
+    if (!k || !f) return;
+    k->active = true;
+    k->typingField = field;
+    k->multiline = InputMultiline(*f);
+    k->row = k->col = 0;
+    state.screenKeyboard = id;
 }
 
 // ホイールとドラッグ (スクロールバーのつまみ・溝、中身の空いた所)。
@@ -267,6 +329,7 @@ bool StartTyping(game_production::Scene& scene, UiFocus& state, int entity) {
 }
 
 void StopTyping(game_production::Scene& scene, UiFocus& state, bool restore, std::vector<UiChange>* changes) {
+    HideKeyboard(scene, state);
     const int id = std::exchange(state.typing, 0);
     UiInputField* f = Mutable<UiInputField>(scene, id);
     if (!f) return;
@@ -285,9 +348,66 @@ void StopTyping(game_production::Scene& scene, UiFocus& state, bool restore, std
 
 UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<Vec2> pointer, bool down, bool wentDown, bool wentUp,
               std::span<const InputAction> actions, const InputFrame* now, const InputFrame* before, float dt, UiFocus& state,
-              const ui::TypedText* typed, const UiClipboard* clip) {
+              const ui::TypedText* typed, const UiClipboard* clip, const UiConverter* convert) {
     UiStep step;
     FollowWindows(tree, state);
+    // 画面のキーボード (パッドやキーで打ち始めた欄): このフレームのパッドの向き・決定・戻る・押したキーを、
+    // 欄に打つ物にする (下の打鍵の代わり)。物理のキーボードで打ったら消える (読みは先に欄へ)。
+    // (矢印・Enter・Esc は打つのではなく、UI の操作 (UIUp・UISubmit・UICancel …) としてキーボードが受ける)
+    const bool physical = typed && (!typed->chars.empty() || !typed->imeResult.empty() || !typed->imeComposition.empty() ||
+                                    std::any_of(typed->keys.begin(), typed->keys.end(), [](const ui::KeyEvent& k) {
+                                        return k.key != ui::Key::Up && k.key != ui::Key::Down && k.key != ui::Key::Left && k.key != ui::Key::Right &&
+                                               k.key != ui::Key::Enter && k.key != ui::Key::Escape;
+                                    }));
+    UiScreenKeyboard* kb = Mutable<UiScreenKeyboard>(scene, state.screenKeyboard);
+    const UiNode* kbNode = kb ? tree.Find(state.screenKeyboard) : nullptr;
+    if (kb && (!kbNode || kbNode->closing || !state.typing || kb->typingField != state.typing)) {
+        HideKeyboard(scene, state);
+        kb = nullptr;
+        kbNode = nullptr;
+    }
+    ui::TypedText fromKeyboard;
+    const ui::TypedText* typedNow = typed;
+    UiKeys keys;
+    bool keysRead = false;   // (このフレームの向きはもう読んで、押しっぱなしも進めた)
+    bool keyboardStop = false;
+    if (kb && physical) {
+        fromKeyboard = *typed;
+        fromKeyboard.chars = kb->reading + fromKeyboard.chars;
+        typedNow = &fromKeyboard;
+        HideKeyboard(scene, state);
+        kb = nullptr;
+        kbNode = nullptr;
+    } else if (kb) {
+        UiKeyboardInput in;
+        if (now && before) {
+            keys = ReadUiKeys(actions, *now, *before);
+            RepeatKeys(keys, state, dt);
+            keysRead = true;
+            in.dx = keys.dx, in.dy = keys.dy;
+            in.submit = keys.submit, in.cancel = keys.cancel;
+        }
+        // マウス・指で押したキーと候補。
+        if (pointer && wentDown) {
+            if (const auto local = Local(*kbNode, *pointer)) {
+                const UiKeyboardBoxes boxes = KeyboardBoxes(*kb, KeyboardLayoutNow(*kb), kbNode->box);
+                in.candidate = CandidateHit(CandidateBoxes(kb->candidates, boxes.strip, kb->candidate), *local);
+                if (in.candidate < 0) in.key = KeyHit(boxes, *local);
+            }
+        }
+        const UiInputField* f = Mutable<UiInputField>(scene, state.typing);
+        const UiKeyboardResult kr = StepKeyboard(*kb, in, f ? Utf8ToWide(f->text) : std::wstring(), f ? f->caret : 0);
+        if (convert) AddConverted(*kb, *convert);
+        fromKeyboard = kr.typed;
+        typedNow = &fromKeyboard;
+        keyboardStop = kr.stop;
+    }
+    // 出ているキーボードの上のマウスは、その下のボタン・スクロール・欄には届かない。
+    const bool overKeyboard = kbNode && pointer && [&] {
+        const auto local = Local(*kbNode, *pointer);
+        return local && kbNode->box.Contains(*local);
+    }();
+    if (overKeyboard) pointer = std::nullopt;
     // 打っている入力欄: このフレームの打鍵 (Enter で決まり、Esc で前に戻る)。押せなくなった・見えなく
     // なった欄はやめる。
     const int typingAtStart = state.typing;
@@ -296,18 +416,18 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
         UiInputField* f = Mutable<UiInputField>(scene, state.typing);
         if (!n || !f || n->closing || (n->button && !n->button->interactable)) {
             StopTyping(scene, state, false);
-        } else if (typed) {
+        } else if (typedNow) {
             std::wstring text = Utf8ToWide(f->text);
             const int caretWas = f->caret;
             const auto lines = f->composing.empty() ? LinesNow(*f, state.typing) : std::nullopt;  // (↑ ↓ の行)
-            const UiTypeResult r = TypeInto(text, f->caret, f->anchor, *f, *typed, clip ? *clip : UiClipboard{}, lines ? &*lines : nullptr, &f->goalX);
+            const UiTypeResult r = TypeInto(text, f->caret, f->anchor, *f, *typedNow, clip ? *clip : UiClipboard{}, lines ? &*lines : nullptr, &f->goalX);
             if (r.changed || f->caret != caretWas) f->followCaret = true;
             if (r.changed) {
                 f->text = WideToUtf8(text);
                 step.changes.push_back({state.typing, false, 0.0, f->text});
             }
-            f->composing = WideToUtf8(typed->imeComposition);
-            f->composingCaret = typed->imeCursor;
+            f->composing = WideToUtf8(typedNow->imeComposition);
+            f->composingCaret = typedNow->imeCursor;
             if (r.submitted) {
                 step.changes.push_back({state.typing, true, 0.0, f->text});
                 StopTyping(scene, state, false);
@@ -316,6 +436,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             }
         }
     }
+    if (keyboardStop && state.typing) StopTyping(scene, state, false);  // (画面のキーボードの戻る: 消す物が無い)
     // マウス。
     const PointerResult pr = StepPointer(tree, pointer, down, wentDown, wentUp, state.pointer);
     const bool moved = pointer && state.lastPointer && std::abs(pointer->x - state.lastPointer->x) + std::abs(pointer->y - state.lastPointer->y) > 0.5f;
@@ -388,30 +509,24 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
         state.focus = FirstFocus(tree, window, static_cast<int>(wn->canvasPart->firstButton.id));
     }
     state.scriptChose = false;
+    int keySubmitted = 0;  // キー・パッドの決定で押したボタン (入力欄なら画面のキーボードを出す)
     if (wn && now && before) {
-        UiKeys keys = ReadUiKeys(actions, *now, *before);
-        // 押しっぱなし: kRepeatDelay の後に 1 歩、その後は kRepeatEvery ごと。
-        if (keys.holdDx || keys.holdDy) {
-            if (keys.dx || keys.dy || keys.holdDx != state.heldDx || keys.holdDy != state.heldDy) {
-                state.heldDx = keys.holdDx;
-                state.heldDy = keys.holdDy;
-                state.heldFor = 0;
-                state.repeatAt = kRepeatDelay;
-            } else {
-                state.heldFor += std::max(0.f, dt);
-                if (state.heldFor >= state.repeatAt) {
-                    keys.dx = keys.holdDx;
-                    keys.dy = keys.holdDy;
-                    state.repeatAt += kRepeatEvery;
-                }
-            }
-        } else {
-            state.heldDx = state.heldDy = 0;
+        // 押しっぱなし: kRepeatDelay の後に 1 歩、その後は kRepeatEvery ごと (画面のキーボードが読んでいれば、その物)。
+        if (!keysRead) {
+            keys = ReadUiKeys(actions, *now, *before);
+            RepeatKeys(keys, state, dt);
         }
         if (typingAtStart) {
             // 文字を打っている (打ち始めたフレームも): 矢印・Enter・Space は欄のもの。戻る (パッドの B) は
-            // 打つのをやめるだけ (ウィンドウは閉じない。Esc は欄が受けた)。
-            if (keys.cancel && state.typing) StopTyping(scene, state, true, &step.changes);
+            // 打つのをやめるだけ (ウィンドウは閉じない。Esc は欄が受けた)。画面のキーボードが出ていれば、
+            // 向き・決定・戻るはそれが受けた。出ていない (物理のキーボードで打って消えた) ときの決定はまた出す。
+            if (keysRead) {
+                // (画面のキーボードの物)
+            } else if (keys.cancel && state.typing) {
+                StopTyping(scene, state, true, &step.changes);
+            } else if (keys.submit && state.typing && !physical) {
+                ShowKeyboard(scene, tree, state, state.typing);
+            }
         } else {
             if (keys.dx || keys.dy) {
                 // 選んでいるスライダーの向きのキー: 値を動かす (ほかの向きは選択が移る)。
@@ -428,6 +543,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             }
             if (keys.submit && state.focus) {
                 step.clicked.push_back(state.focus);
+                keySubmitted = state.focus;
                 state.keyboard = true;
             }
             if (keys.cancel) {
@@ -439,7 +555,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
                 }
             }
         }
-    } else if (typingAtStart && now && before && state.typing && ReadUiKeys(actions, *now, *before).cancel) {
+    } else if (typingAtStart && !keysRead && now && before && state.typing && ReadUiKeys(actions, *now, *before).cancel) {
         StopTyping(scene, state, true, &step.changes);  // (キーとパッドで選ばないウィンドウの欄)
     }
     // 押された入力の部品: トグルは入れ替わり、入力欄は打ち始める。
@@ -447,7 +563,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
         const UiNode* n = tree.Find(id);
         if (!n || !n->button || !n->button->interactable) continue;
         if (n->toggle) PressToggle(scene, tree, *n, step.changes);
-        if (n->input && id != typingAtStart) StartTyping(scene, state, id);
+        if (n->input && id != typingAtStart && StartTyping(scene, state, id) && id == keySubmitted) ShowKeyboard(scene, tree, state, id);
     }
     // このフレームの各ボタンの見た目。
     for (const UiNode& n : tree.nodes) {
@@ -843,12 +959,14 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     UiClipboard clip;
     clip.get = [] { return platform::GetClipboardText(GetActiveWindow()); };
     clip.set = [](const std::wstring& s) { platform::SetClipboardText(GetActiveWindow(), s); };
+    // 画面のキーボードの漢字の候補: Windows の日本語の辞書 (KanaConvert.h)。
+    static const UiConverter kanji = [](const std::wstring& reading) { return KanaCandidates(reading); };
     // シーンの切り替えの演出の間は、ボタンを押せない (マウスもキーもパッドも届かない。見た目は動き続ける)。
     const bool blocked = f.world && game_production::SceneBusy(*f.world);
     const bool keyboardTaken = f.world && f.world->keyboardTaken;
     const UiStep step = blocked ? StepUi(f.scene, tree, std::nullopt, false, false, false, {}, nullptr, nullptr, f.dt, state_, nullptr, &clip)
                                 : StepUi(f.scene, tree, pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_,
-                                         keyboardTaken ? nullptr : f.typed, &clip);
+                                         keyboardTaken ? nullptr : f.typed, &clip, &kanji);
     // デバッグコンソールが打っている間: 打った文字は受けず、IME の欄もコンソールの物のまま。
     if (f.textInput && !keyboardTaken) {
         f.textInput->want = step.typing != 0;

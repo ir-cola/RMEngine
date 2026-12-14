@@ -108,6 +108,7 @@ struct UiNode {
     const UiToggle* toggle = nullptr;
     const UiSlider* slider = nullptr;
     const UiScroll* scroll = nullptr;
+    const UiScreenKeyboard* keyboard = nullptr;  // 画面のキーボード
     float alpha = 1;       // 薄くなった割合 (自分の UiLive と親の): 描くものにかかる
     bool focusFrame = true;  // キーで選んだときの枠を描く (そのキャンバスの UiCanvas::focusFrame)
     bool closing = false;  // オフになって消えていく (消えるとき)、またはそうなっているものの下: 描くがクリックはされない
