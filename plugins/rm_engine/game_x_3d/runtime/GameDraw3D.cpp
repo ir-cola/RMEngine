@@ -24,6 +24,7 @@
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
@@ -149,6 +150,7 @@ public:
         }
         frame.post = pic.post ? &*pic.post : nullptr;
         frame.dt = f.dt;
+        frame.time = static_cast<float>(seconds_);  // (材質のシェーダーの i.time: ゲームの時間)
         // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
         frameLights_ = lights_;
         const Sky* sky = f.scene.Setting<Sky>();
@@ -390,6 +392,7 @@ private:
         models_.clear();  // (もう無いデバイスの上に作ったもの)
         pictures_.clear();
         materials_.clear();
+        shaders_.Clear();
         stores_.clear();
         live_.Clear();
         worldMeshSet_.Reset();
@@ -502,6 +505,25 @@ private:
             pictures += tex ? 1 : 0;
             return tex;
         });
+        // 材質のシェーダー (.rmshader): ゲームに入ったファイルをここでコンパイルする (空のシェーダーと同じ)。
+        // 絵の欄は、書き出しが焼いた絵 (baked の名前のあるもの)。
+        if (!mat->shader.Empty()) {
+            MaterialShaders::Sources sources;
+            sources.code = [&f](const AssetRef& r) { return f.asset(r); };
+            sources.name = [](const AssetRef& r) { return r.guid; };
+            sources.readEvery = -1;  // ゲームのファイルは変わらない
+            if (const LoadedMaterialShader* s = shaders_.Get(renderer_, mat->shader, sources)) {
+                ApplyMaterialShader(*it->second, *mat, *s, [&](const shader::Param& p, const AssetRef&, size_t) -> space3d::TextureRef {
+                    const auto b = std::find_if(baked.begin(), baked.end(), [&](const BakedMaterialPicture& x) { return x.name == p.name; });
+                    if (b == baked.end() || b->path.empty()) return nullptr;  // (焼けなかった: 0 として読む。エディターと同じ)
+                    auto tex = BakedPicture(f, b->path, space3d::UnpackSampling(static_cast<uint8_t>(b->sampling)), "マテリアルのシェーダー");
+                    pictures += tex ? 1 : 0;
+                    return tex;
+                });
+                log::Info("マテリアルのシェーダーで描きます: {} (シェーダー {}・数の欄 {}{})", ref.guid, mat->shader.guid, it->second->shader.values.size(),
+                          s->source.unlit ? "・光なし" : "");
+            }
+        }
         log::Info("マテリアルを GPU に上げました: {} (絵 {})", ref.guid, pictures);
         return &*it->second;
     }
@@ -540,6 +562,7 @@ private:
     std::deque<std::vector<space3d::DrawMaterial>> stores_;  // Store (deque: 足しても前のものは動かない)
     size_t usedStores_ = 0;
     LivePictures live_;  // マテリアルに貼る映す絵
+    MaterialShaders shaders_;  // マテリアルの「シェーダー」の欄 (.rmshader)
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
     std::vector<space3d::MeshDraw> meshes_;       // エンティティの物 (骨の姿勢つき。owners_ と同じ並び)
     std::vector<space3d::MeshDraw> frameMeshes_;  // ... と、画面ごとの地形 (RenderFrame::meshes)

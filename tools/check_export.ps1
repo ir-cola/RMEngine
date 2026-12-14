@@ -610,6 +610,8 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
 # マテリアルつきの 3D のゲーム: テンプレート 「3D のゲーム」 の箱に、色の絵 (docs/samples/models/house_walls.png)
 # を持つマテリアル (Assets/Materials/Red.rmmat) を付ける。書き出しはマテリアルとその絵を焼き (DDS)、ゲームは
 # それを読んで、絵つきで GPU に載せなければならない (game.log)。
+# もう 1 つの箱には、見本のシェーダー (docs/samples/shaders/Hologram.rmshader) と、その絵の欄に同じ絵を持つマテリアル
+# (Holo.rmmat)。書き出しは .rmshader をそのまま入れ、絵の欄の絵を焼く。ゲームはシェーダーをコンパイルして描く (game.log)。
 $dir = Join-Path $work 'game_material'
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
 $p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_x_3d', 'game_3d', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
@@ -629,14 +631,28 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     $mat = [ordered]@{ kind = 'rm_engine.material'; format = 1; color = @(1, 0.2, 0.2, 1); colorImage = $imageGuid; metallic = 0.3; tiling = @(2, 2) }
     [IO.File]::WriteAllText((Join-Path $materials 'Red.rmmat'), ($mat | ConvertTo-Json -Depth 5), $utf8)
     [IO.File]::WriteAllText((Join-Path $materials 'Red.rmmat.meta'), "{`"guid`": `"$matGuid`", `"name`": `"Red.rmmat`"}", $utf8)
+    $shaders = Join-Path $dir 'Project\Assets\Shaders'
+    New-Item -ItemType Directory -Force $shaders | Out-Null
+    Copy-Item (Join-Path $root 'docs\samples\shaders\Hologram.rmshader') $shaders
+    $shaderGuid = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $shaders 'Hologram.rmshader.meta'), "{`"guid`": `"$shaderGuid`", `"name`": `"Hologram.rmshader`"}", $utf8)
+    $holoGuid = [Guid]::NewGuid().ToString('N')
+    $holo = [ordered]@{ kind = 'rm_engine.material'; format = 1; alpha = 'Blend'; shader = $shaderGuid; shaderValues = @(
+        [ordered]@{ name = 'pattern'; value = @(0, 0, 0, 0); image = $imageGuid },
+        [ordered]@{ name = 'lines'; value = @(20, 0, 0, 0); image = '' }) }
+    [IO.File]::WriteAllText((Join-Path $materials 'Holo.rmmat'), ($holo | ConvertTo-Json -Depth 5), $utf8)
+    [IO.File]::WriteAllText((Join-Path $materials 'Holo.rmmat.meta'), "{`"guid`": `"$holoGuid`", `"name`": `"Holo.rmmat`"}", $utf8)
     $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Main.rmscene'
     $scene = [IO.File]::ReadAllText($sceneFile, $utf8) | ConvertFrom-Json
     $id = [int]$scene.nextId
     $box = [ordered]@{ id = $id; parent = 0; name = 'RedBox'; active = $true; components = @(
         [ordered]@{ type = 'rm::space3d::Transform'; data = [ordered]@{ position = @(-3, 0.5, 0) } },
         [ordered]@{ type = 'rm::game_x_3d::MeshRenderer'; data = [ordered]@{ shape = 'Box'; materials = @($matGuid) } }) }
-    $scene.entities = @($scene.entities) + @($box)
-    $scene.nextId = $id + 1
+    $holoBox = [ordered]@{ id = $id + 1; parent = 0; name = 'HoloBox'; active = $true; components = @(
+        [ordered]@{ type = 'rm::space3d::Transform'; data = [ordered]@{ position = @(3, 0.5, 0) } },
+        [ordered]@{ type = 'rm::game_x_3d::MeshRenderer'; data = [ordered]@{ shape = 'Box'; materials = @($holoGuid) } }) }
+    $scene.entities = @($scene.entities) + @($box) + @($holoBox)
+    $scene.nextId = $id + 2
     [IO.File]::WriteAllText($sceneFile, ($scene | ConvertTo-Json -Depth 20), $utf8)
     $game = Join-Path $dir 'Game'
     $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
@@ -648,14 +664,17 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         $up = [regex]::Match($gameLog, "マテリアルを GPU に上げました: $matGuid \(絵 (\d+)\)")
-        if ($r.ExitCode -ne 0 -or -not $up.Success -or [int]$up.Groups[1].Value -lt 1 -or $gameLog.Contains('マテリアルを読めない') -or $gameLog.Contains('マテリアルの絵を')) {
+        $holoUp = [regex]::Match($gameLog, "マテリアルを GPU に上げました: $holoGuid \(絵 (\d+)\)")
+        $shaded = $gameLog.Contains("マテリアルのシェーダーで描きます: $holoGuid (シェーダー $shaderGuid・数の欄 5・光なし)")
+        if ($r.ExitCode -ne 0 -or -not $up.Success -or [int]$up.Groups[1].Value -lt 1 -or $gameLog.Contains('マテリアルを読めない') -or $gameLog.Contains('マテリアルの絵を') -or
+            -not $holoUp.Success -or [int]$holoUp.Groups[1].Value -lt 1 -or -not $shaded -or $gameLog.Contains('マテリアルのシェーダー「') -or $gameLog.Contains('材質のシェーダーを作れません')) {
             Write-Host "NG  game_material: マテリアルが絵つきで上がっていません (終了コード $($r.ExitCode))"
             $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
             $failed++
         } else {
             $size = [Math]::Round($exe[0].Length / 1KB)
             $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB)
-            Write-Host "OK  game_material: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。マテリアル (Red.rmmat) を絵 $($up.Groups[1].Value) 枚つきで GPU に上げました"
+            Write-Host "OK  game_material: $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB)。マテリアル (Red.rmmat) を絵 $($up.Groups[1].Value) 枚つきで GPU に上げ、Holo.rmmat をシェーダー (Hologram.rmshader・絵の欄 $($holoUp.Groups[1].Value) 枚) で描きました"
         }
     }
 }

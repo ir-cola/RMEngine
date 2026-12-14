@@ -41,6 +41,17 @@ enum class MaterialAlpha {
     RM_ITEM(Label="半透明") Blend,
 };
 
+// 材質のシェーダー (.rmshader: space3d/runtime/MaterialShader.h) の欄 1 つの値。欄は名前で引く (シェーダーの欄を
+// 並べ替えても値が付いてくる。シェーダーに無い名前の値は捨てずに残す)。インスペクターには、シェーダーの宣言から
+// 作った欄として出る (game_x_3d/editor/MaterialEditor.cpp)。
+RM_STRUCT()
+struct MaterialShaderValue {
+    RM_PROPERTY() std::string name;  // シェーダーの param の名前
+    // 数の欄の値 (r g b a に x y z w。color は画面の色のまま - 描くときに線形の光に直す)。
+    RM_PROPERTY() Color value{0, 0, 0, 0};
+    RM_PROPERTY() AssetRef image;  // 絵の欄 (texture / texture_data) の画像
+};
+
 RM_STRUCT(Label="マテリアル")
 struct Material {
     RM_PROPERTY() std::string kind = kMaterialKind;  // ファイルの種類 (インスペクターには出ない)
@@ -73,7 +84,15 @@ struct Material {
     Vec2 tiling{1, 1};
     RM_PROPERTY(Edit, Label="絵のずらし", Tooltip="絵をどれだけずらすか (1 で絵 1 枚分)", Min=-1000, Max=1000, Step=0.01)
     Vec2 offset{0, 0};
+    RM_PROPERTY(Edit, Label="シェーダー", Tooltip="自分で書いたシェーダー (.rmshader)。選ぶと、表面をそのシェーダーで塗り、シェーダーの欄がこの下に出ます。空: エンジンの塗り", AssetKind=".rmshader")
+    AssetRef shader;
+    RM_PROPERTY() std::vector<MaterialShaderValue> shaderValues;  // シェーダーの欄の値 (インスペクターはシェーダーから作る)
 };
+
+// シェーダーの欄 `name` の、このマテリアルの値。null: まだ決めていない (シェーダーに書いた初期値)。
+const MaterialShaderValue* ShaderValueOf(const Material& m, std::string_view name);
+// 欄 `name` の値を書く場所 (無ければ足す)。
+MaterialShaderValue& ShaderValueFor(Material& m, std::string_view name);
 
 // .rmmat の中身 -> マテリアル。マテリアルのファイルでなければ nullopt と *error (日本語)。
 // この版の知らないキーは `unknowns` に (WriteMaterial が書き戻す)。
@@ -116,6 +135,8 @@ struct BakedMaterialPicture {
     RM_PROPERTY() std::string path;  // ゲームの中のパス ("Baked/<id>/0.dds")
     RM_PROPERTY() int sampling = 0;  // space3d::PackSampling (画像の取り込みの設定の読み方)
     RM_PROPERTY() std::string live;  // 映す絵 (.rmrt のアセット id): 焼かず、ゲームがカメラの今の絵を貼る (path は空)
+    // シェーダーの絵の欄の名前 (スロットの 4 つの後ろに、シェーダーの絵の欄の分が続く。空: スロットの絵)。
+    RM_PROPERTY() std::string name;
 };
 RM_STRUCT()
 struct BakedMaterialPictures {
