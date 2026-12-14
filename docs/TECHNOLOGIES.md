@@ -2136,10 +2136,23 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **種類を変えたら初めの値に**: 部品の欄ごとに「前の種類の初めの値から変わったか」を、リフレクションの Diff (欄ごとのビット) で調べ、変わっていない欄だけを、欄を JSON にして書き写す (SaveField / LoadField)。欄を手で並べないので、欄を足しても直す所が無い
 - **どこ** — `plugins/rm_engine/vehicles/runtime/VehicleWorld.*` (作る・入力・様子・タイヤの見た目)・`VehicleMath.*` (逆に押すとブレーキ・左右の組)・`Vehicle.h`・`ScriptVehicle.*`・`sdk/RMVehicle.h`、物理の `JoltAccess.h`・`PhysicsWorld.cpp` (`Attach` / `DetachOn`)
 
+
+### 物ごとのシェーダー: ユーザーの HLSL を決まった形の関数に差し込む・HLSL の名前空間・物ごとの数を後ろに足す・実行中に作る型の表 (2026-12-14。版 0.0.156。docs/ROADMAP.md の 23)
+
+- **差し込む所を決めた関数 (フック)**: ユーザーは頂点やライトを書かず、`void Material(MaterialInput i, inout MaterialSurface s)` の 1 つだけを書く。エンジンの MeshPS は、マテリアルの欄 (色・絵・金属・ラフネス・法線の絵・発光) から面を作った後、光を当てる前に `MaterialHook` を呼ぶ。シェーダーの無い物は中身の空の `MaterialHook` で組むので、今までと同じコードになる。光・影・骨・霧・トーンマップはエンジンのまま。`unlit;` は `static const bool kMaterialUnlit = true;` になり、コンパイラーが光の計算ごと消す
+- **HLSL の名前空間**: ユーザーの欄 (`static float4 tint;`・`Texture2D pattern : register(t48);`) とコードを `namespace UserMaterial { … }` に入れる。欄の名前がエンジンの変数 (`color`・`material`) と同じでもぶつからない。fxc (ps_4_0) は名前空間の中のテクスチャとサンプラーも受け付ける
+- **`#line`**: ユーザーのコードの前に `#line 1 "NewShader.rmshader"` を置き、param 行と unlit; の行は空行にして残す。コンパイラーのメッセージがそのファイルの行を指す (空のシェーダーと同じ)
+- **物ごとの数を後ろに足す**: 物ごとの数は 1 本の `Buffer<float4>` (t6) にある。材質 1 つは float4 5 つで、シェーダーのある材質は、その後ろに欄の数を float4 1 つずつ足す (間隔が材質ごとに変わるので、部品ごとの場所を別の表 `partLooks_` に覚える)。絵の欄は t48〜t55、秒は別の cbuffer (b4)、サンプラーは s3 (なめらか) と s4 (くっきり)。同じシェーダーと同じ絵の物はまとめて描く (インスタンシングの鍵にシェーダーと絵を足した)
+- **色の欄は線形に**: 画面で選んだ色 (sRGB) を CPU で線形の光に直してから GPU に渡す (マテリアルの「色」と同じ決まり)
+- **実行中に作る型の表 (reflect::TypeDesc)**: インスペクターはリフレクションの型の表から欄を描く。シェーダーの欄はファイルを読むまで分からないので、欄ごとに `FieldDesc` を実行中に作る。欄の場所を返す関数は関数ポインタなので、型ごとに 24 個の置き場を持つ構造体と、テンプレートで作った 24 個の関数 (`std::index_sequence`) を前もって用意し、欄 k は k 番の置き場を指す。値はマテリアルの `shaderValues` に名前で保存する (欄を並べ替えても付いてくる)
+- **param 行の読み方を 1 か所に**: パーティクルの .rmfx と同じ `param 型 名前 = 値 [最小, 最大]; // ラベル` の読み方を `src/core/shader/ShaderParams.*` に移し、両方が使う (憲法 2)
+- **どこ** — `plugins/rm_engine/space3d/runtime/MaterialShader.*` (読む・組み立てる)・`RendererShaders.cpp` (MeshPS の MaterialHook)・`Renderer3D.cpp` (MakeMaterial・PS の切り替え)、`game_x_3d/runtime/MaterialShaders.*` (読み直しとキャッシュ)・`game_x_3d/editor/MaterialShaderFields.cpp` (インスペクター)・`ExportBake.cpp` (絵の欄を焼く)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-14 | 物ごとのシェーダー (決まった形の関数に差し込む・HLSL の名前空間と #line・物ごとの数を材質の後ろに足す・実行中に作る reflect の型の表・param 行の読み方を共通に) |
 | 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |
 | 2026-12-11 | 決定的なリプレイ (入力とフレームの秒数を記録・乱数を 1 本に (xorshift64*)・位置のハッシュ (FNV-1a) でずれを見つける・差分で書く・ゴーストの補間) |

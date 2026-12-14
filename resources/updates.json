@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.156",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "物ごとのシェーダー: マテリアルに「シェーダー」の欄を足しました。HLSL の関数 1 つ (.rmshader) で表面の色・金属・ラフネス・法線・発光を自分で決められます (光・影・霧はエンジンのまま。unlit; で光なし)。param 行で宣言した色・数・絵がインスペクターの欄になり、保存するとすぐシーンビューに出ます。間違いはコンソールに出ます。書き出したゲームでも同じに見えます",
+          "en": "Per-object shaders: materials have a new Shader field. One HLSL function (.rmshader) decides the surface's color, metal, roughness, normal and emission (lighting, shadows and fog stay the engine's; write unlit; to turn lighting off). Colors, numbers and pictures declared with param lines become inspector fields, and saved edits show in the scene view at once. Errors go to the console. Exported games look the same"
+        }
+      ]
+    },
+    {
       "version": "0.0.155",
       "date": "2026-12-12",
       "items": [
