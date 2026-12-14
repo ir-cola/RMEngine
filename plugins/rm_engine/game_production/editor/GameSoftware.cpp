@@ -35,6 +35,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "core/asset/AssetFiles.h"
 #include "core/asset/ImportSettings.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
@@ -2198,6 +2199,7 @@ private:
             screensAsked_ = true;
             std::vector<const ScreenDrawInfo*> list;
             for (const auto& d : host_.Registry().Contributions<ScreenDrawInfo>(kScreenDrawPoint)) list.push_back(d.item);
+            list.push_back(&DebugTextScreenDraw());  // (rm::Debug::ScreenText)
             std::stable_sort(list.begin(), list.end(), [](const ScreenDrawInfo* a, const ScreenDrawInfo* b) { return a->order < b->order; });
             for (const ScreenDrawInfo* s : list) {
                 if (s->create) screenDrawers_.push_back(s->create());
@@ -2215,6 +2217,7 @@ private:
         f.registry = &host_.Registry();
         f.pictures = &pictures_;
         f.services = Running() ? &services_ : nullptr;  // (デバッグコンソールが自分の中身を描く)
+        f.debug = Running() ? &debug_ : nullptr;          // (rm::Debug::ScreenText)
         c.P().PushClip(game);
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。

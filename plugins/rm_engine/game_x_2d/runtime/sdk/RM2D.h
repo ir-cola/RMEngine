@@ -21,6 +21,7 @@
 //   rm::Debug::Line(a, b, {1, 0, 0, 1});             // このフレームだけ
 //   rm::Debug::Rect(center, {2, 1}, color, 2.0f);    // 2 秒間
 //   rm::Debug::Circle(center, 0.5f, color);
+//   rm::Debug::Text(pos + rm::Vec2{0, 1}, "HP 3");  // 物の上に文字
 #pragma once
 
 #include "RM.h"
@@ -136,30 +137,76 @@ private:
     const RmSpriteAnimationApi* api_;
 };
 
-// エンティティの カメラ (2D) をスクリプトから (持たないエンティティでは何も起きない: Valid())。
-//   rm::Camera2D cam(rm::Game::Camera());
+// エンティティの カメラ (2D) をスクリプトから (持たないエンティティでは何も起きない: Valid())。値は Play の間だけ。
+//   rm::Camera2D cam = rm::Camera2D::Main();     // ゲームが今見ているカメラ
 //   cam.SetSize(cam.Size() * 0.5f);              // 2 倍に寄る
 //   rm::Vec2 half = cam.HalfExtent();            // 今のゲーム画面で見える範囲の半分 (横・縦)
+//   cam.Shake(0.2f, 0.4f);                       // 0.2 単位まで、0.4 秒で弱まる揺れ
+//   rm::Vec2 p = cam.ScreenToWorld(rm::Mouse::Position());   // マウスの下の平面の点
 class Camera2D {
 public:
     static constexpr const char* kComponentType = "rm::game_x_2d::Camera2D";
-    explicit Camera2D(Entity entity) : entity_(entity), api_(Part<RmCamera2DApi>(RM_PART_CAMERA2D, RM_PART_CAMERA2D_VERSION)) {}
-    bool Valid() const { return api_ && api_->has(Api()->ctx, entity_.id) != 0; }
+    explicit Camera2D(Entity entity) : entity_(entity), api_(Part<RmCamera2DApi2>(RM_PART_CAMERA2D, RM_PART_CAMERA2D_VERSION2)) {}
+    // ゲームが今見ているカメラ (rm::Game::Camera())。
+    static Camera2D Main() { return Camera2D(Game::Camera()); }
+    bool Valid() const { return api_ && api_->v1.has(Api()->ctx, entity_.id) != 0; }
+    Entity GetEntity() const { return entity_; }
+    // ゲームがこのカメラで見る (rm::Game::SetCamera)。
+    void Use() const { Game::SetCamera(entity_); }
     // 見える大きさ: 画面の縦に映る長さの半分 (単位)。小さいほど大きく映る。
-    float Size() const { return api_ ? api_->size(Api()->ctx, entity_.id) : 0.0f; }
+    float Size() const { return api_ ? api_->v1.size(Api()->ctx, entity_.id) : 0.0f; }
     void SetSize(float size) const {
-        if (api_) api_->setSize(Api()->ctx, entity_.id, size);
+        if (api_) api_->v1.setSize(Api()->ctx, entity_.id, size);
     }
     // 今のゲーム画面の形 (幅 / 高さ) で見える範囲の半分。カメラの場所 (Transform 2D) を真ん中に、この分だけ上下左右が映る。
     Vec2 HalfExtent() const {
         float v[2] = {0, 0};
-        if (api_) api_->halfExtent(Api()->ctx, entity_.id, v);
+        if (api_) api_->v1.halfExtent(Api()->ctx, entity_.id, v);
         return {v[0], v[1]};
+    }
+    // 背景の色 (自分の色を使っていなければ、ゲームの設定の「背景の色」で塗る)。SetBackground はカメラの色に切り替える。
+    Color Background() const {
+        float c[4] = {0, 0, 0, 1};
+        if (api_) api_->background(Api()->ctx, entity_.id, c);
+        return {c[0], c[1], c[2], c[3]};
+    }
+    bool OwnBackground() const {
+        float c[4];
+        return api_ && api_->background(Api()->ctx, entity_.id, c) != 0;
+    }
+    void SetBackground(Color color) const {
+        const float c[4] = {color.r, color.g, color.b, color.a};
+        if (api_) api_->setBackground(Api()->ctx, entity_.id, c);
+    }
+    void UseGameBackground() const {
+        if (api_) api_->useGameBackground(Api()->ctx, entity_.id);
+    }
+    // 揺らす: 映すときだけずらす (Transform 2D は変えない)。`strength`: 一番強いときのずれ (単位)、`seconds` 秒で 0 に。
+    // 揺れている間にまた呼ぶと、今の揺れより強いときだけ置き換える。
+    void Shake(float strength, float seconds) const {
+        if (api_) api_->shake(Api()->ctx, entity_.id, strength, seconds);
+    }
+    void StopShake() const {
+        if (api_) api_->stopShake(Api()->ctx, entity_.id);
+    }
+    float Shaking() const { return api_ ? api_->shaking(Api()->ctx, entity_.id) : 0.0f; }
+    // 平面の点がゲームの画面のどこに映るか (DIP、左上が (0, 0)、y は下向き)、とその逆。カメラが画面全体に映すとき。
+    Vec2 WorldToScreen(Vec2 world) const {
+        const float w[2] = {world.x, world.y};
+        float out[2] = {0, 0};
+        if (api_) api_->worldToScreen(Api()->ctx, entity_.id, w, out);
+        return {out[0], out[1]};
+    }
+    Vec2 ScreenToWorld(Vec2 screen) const {
+        const float s[2] = {screen.x, screen.y};
+        float out[2] = {0, 0};
+        if (api_) api_->screenToWorld(Api()->ctx, entity_.id, s, out);
+        return {out[0], out[1]};
     }
 
 private:
     Entity entity_;
-    const RmCamera2DApi* api_;
+    const RmCamera2DApi2* api_;
 };
 
 namespace Debug {
@@ -183,6 +230,10 @@ inline void Rect(Vec2 center, Vec2 size, Color color = {}, float seconds = 0) {
 inline void Circle(Vec2 center, float radius, Color color = {}, float seconds = 0) {
     const float p[2] = {center.x, center.y}, c[4] = {color.r, color.g, color.b, color.a};
     if (const RmDebug2DApi* d = detail::Api2D()) d->circle(Api()->ctx, p, radius, c, seconds);
+}
+// 平面の `at` の上に文字 (そこが文字の真ん中の下)。`size`: 文字の大きさ (DIP)。画面の文字は RM.h の ScreenText。
+inline void Text(Vec2 at, std::string_view text, Color color = {}, float size = 14, float seconds = 0) {
+    detail::Text(RM_DEBUG_TEXT_2D, at.x, at.y, 0, text, color, size, seconds);
 }
 }  // namespace Debug
 

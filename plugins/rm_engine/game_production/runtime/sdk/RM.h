@@ -34,6 +34,7 @@
 //   rm::DeltaTime / Time / TimeScale / SetTimeScale / UnscaledDeltaTime / FrameCount
 //   rm::Task + rm::StartCoroutine (co_await rm::WaitSeconds ...)、rm::After / rm::Every (タイマー)
 //   rm::Events::Send / SendTo / SendDown、rm::Game (シーン、Quit)、Global:: (グローバル変数)、rm::Save
+//   rm::Object::SetColor (3D の物も 2D の物も)、rm::Debug::ScreenText (画面に文字。物の上は RM3D.h / RM2D.h の Debug::Text)
 //   RMMath.h (ここに含まれる): Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 //
 //   // Assets/Scripts/Mover.cpp
@@ -1163,6 +1164,64 @@ inline bool IsKept(Entity e) {
     return g && g->isKept(Api()->ctx, e.id) != 0;
 }
 }  // namespace Game
+
+// 物の見た目。3D の物 (メッシュ) も 2D の物 (スプライト) も同じ関数で (どちらかは気にしなくてよい)。
+//   rm::Object::SetColor(self, {1, 0.3f, 0.3f, 1});   // 赤っぽく (白でそのまま)
+//   rm::Object::SetAlpha(self, 0.5f);                 // 半分透ける (0 で見えない)
+namespace Object {
+namespace detail {
+inline const RmObjectApi* ApiObject() {
+    static const RmObjectApi* api = Part<RmObjectApi>(RM_PART_OBJECT, RM_PART_OBJECT_VERSION);
+    return api;
+}
+}  // namespace detail
+
+// 物の「色」: モデル・マテリアル・画像の色に掛ける色と透明度 (インスペクターのメッシュ / スプライトの「色」)。
+// 色を持つ部品が無い物は白 {1, 1, 1, 1}。
+inline Color GetColor(Entity e) {
+    float c[4] = {1, 1, 1, 1};
+    if (const RmObjectApi* o = detail::ApiObject()) o->color(Api()->ctx, e.id, c);
+    return {c[0], c[1], c[2], c[3]};
+}
+// 色を変える (0..1 に収める。Play を止めるとインスペクターの値に戻る)。false: 色を持つ部品が無い。
+inline bool SetColor(Entity e, Color color) {
+    const float c[4] = {color.r, color.g, color.b, color.a};
+    const RmObjectApi* o = detail::ApiObject();
+    return o && o->setColor(Api()->ctx, e.id, c) != 0;
+}
+// 透明度だけ (色はそのまま): 1 = そのまま、0 = 見えない。
+inline bool SetAlpha(Entity e, float alpha) {
+    Color c = GetColor(e);
+    c.a = alpha;
+    return SetColor(e, c);
+}
+}  // namespace Object
+
+// デバッグの文字 - スクリプトが何をしているかを見るための文字 (線は RM3D.h / RM2D.h の rm::Debug::Line …)。
+// 動いている間はエディターのゲームビューが出し、書き出したゲームではデバッグコンソールの `lines script on` の間だけ出す。
+//   rm::Debug::ScreenText({10, 10}, "速さ " + std::to_string(speed));   // ゲームの画面の左上から (DIP)
+//   rm::Debug::Text(pos, "HP 3", {1, 0.4f, 0.4f, 1}, 16, 2.0f);         // 物の上に (RM3D.h / RM2D.h)。16 DIP で 2 秒間
+namespace Debug {
+namespace detail {
+inline const RmDebugTextApi* ApiText() {
+    static const RmDebugTextApi* api = Part<RmDebugTextApi>(RM_PART_DEBUG_TEXT, RM_PART_DEBUG_TEXT_VERSION);
+    return api;
+}
+inline void Text(int32_t where, float x, float y, float z, std::string_view text, Color color, float size, float seconds) {
+    const RmDebugTextApi* t = ApiText();
+    if (!t) return;
+    const std::string s(text);
+    const float at[3] = {x, y, z}, c[4] = {color.r, color.g, color.b, color.a};
+    t->text(Api()->ctx, where, at, s.c_str(), c, size, seconds);
+}
+}  // namespace detail
+
+// ゲームの画面の `at` (DIP、左上が (0, 0)、y は下向き) を左上にして文字を出す。`size`: 文字の大きさ (DIP)。
+// `seconds` 秒間 (0: このフレームだけ)。
+inline void ScreenText(Vec2 at, std::string_view text, Color color = {}, float size = 14, float seconds = 0) {
+    detail::Text(RM_DEBUG_TEXT_SCREEN, at.x, at.y, 0, text, color, size, seconds);
+}
+}  // namespace Debug
 
 // ゲーム設定の グローバル変数 にある変数を、名前で。エンジンが一覧からヘッダー
 // (RmGlobals.h。このファイルの最後で include される) を書くので、スクリプトはこう書ける

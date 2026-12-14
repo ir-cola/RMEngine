@@ -120,6 +120,7 @@
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
+    <ClCompile Include="TestCameraScript.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
@@ -295,6 +296,9 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptSky3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\CameraShake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptLook.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptLook3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\RenderPicture.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScreenViews.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptTransform2D.cpp" />

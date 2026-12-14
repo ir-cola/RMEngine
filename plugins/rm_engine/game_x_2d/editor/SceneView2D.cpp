@@ -6,6 +6,7 @@
 #include "core/reflect/FieldCommand.h"
 #include "editor/lang/Lang.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "editor/widgets/Theme.h"
@@ -910,6 +911,11 @@ private:
         }
         f.debug = debug_;
         (into ? pictureRenderer_ : renderer_).Render(dc, f);
+        // スクリプトの rm::Debug::Text (2D): 線と同じく、ゲームビューと「デバッグ」がオンのシーンビュー (映す絵には描かない)。
+        if (!into && host.debug && (game || state_.debugDraw)) {
+            game_production::DrawDebugTexts(c.P(), host.debug->Texts(), game_production::DebugSpace::Space2D,
+                                            [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(view, sr, {p.x, p.y})); });
+        }
         // デバッグ ▸ 描画とカメラ: 何を描いたか、カメラはどこか。
         if (game_production::ViewReportsWanted() && !host.overhead && !into) {
             using editor::Tr;

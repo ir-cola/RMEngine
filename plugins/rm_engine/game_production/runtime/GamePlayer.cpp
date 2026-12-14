@@ -5,6 +5,7 @@
 #include "game/Player.h"
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
@@ -198,6 +199,7 @@ public:
         // 画面全体の上に、空間の後で、その順に描く (ゲーム UI)。
         std::vector<const ScreenDrawInfo*> screens;
         for (const auto& d : host_.Registry().Contributions<ScreenDrawInfo>(kScreenDrawPoint)) screens.push_back(d.item);
+        screens.push_back(&DebugTextScreenDraw());  // (rm::Debug::ScreenText: lines script のとき)
         std::stable_sort(screens.begin(), screens.end(), [](const ScreenDrawInfo* a, const ScreenDrawInfo* b) { return a->order < b->order; });
         for (const ScreenDrawInfo* s : screens) {
             if (s->create) screenDrawers_.push_back(s->create());
@@ -338,7 +340,7 @@ public:
         f.views = views_;
         f.pictures = &pictures_;
         if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
-        f.debug = lines_.Lines().empty() ? nullptr : &lines_;
+        f.debug = lines_.Empty() ? nullptr : &lines_;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -353,6 +355,7 @@ public:
         f.registry = &host_.Registry();
         f.pictures = &pictures_;
         f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
+        f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
     }

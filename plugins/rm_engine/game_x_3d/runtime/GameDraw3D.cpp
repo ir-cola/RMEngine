@@ -17,6 +17,7 @@
 #include "core/asset/BakedImage.h"
 #include "platform/Image.h"
 #include "rm_engine/game_x_3d/runtime/Register.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
@@ -266,6 +267,18 @@ public:
             pic.picture = picture;
         }
         f.dc->DrawBitmap(pic.bitmap.Get(), D2D1::RectF(v.area.x, v.area.y, v.area.x + v.area.w, v.area.y + v.area.h));
+        // スクリプトの rm::Debug::Text (3D): 絵の上の、映した所に (デバッグコンソールの lines script のとき)。
+        if (f.debug) {
+            const space3d::Mat4 viewProjection = frame.projection * frame.view;
+            const game_production::ViewArea a = v.area;
+            f.dc->PushAxisAlignedClip(D2D1::RectF(a.x, a.y, a.x + a.w, a.y + a.h), D2D1_ANTIALIAS_MODE_ALIASED);
+            texts_.Draw(f.gfx, f.dc, f.debug->Texts(), game_production::DebugSpace::Space3D, [&](Vec3 p) -> std::optional<Vec2> {
+                const std::optional<Vec3> ndc = space3d::ProjectToNdc(viewProjection, p);
+                if (!ndc) return std::nullopt;
+                return Vec2{a.x + (ndc->x + 1.f) * 0.5f * a.w, a.y + (1.f - ndc->y) * 0.5f * a.h};
+            });
+            f.dc->PopAxisAlignedClip();
+        }
         return true;
     }
 
@@ -300,8 +313,13 @@ public:
             const game_production::Component* cc = e.FindComponent(camera);
             const game_production::Component* lc = e.FindComponent(light);
             const game_production::Component* mc = e.FindComponent(mesh);
-            if (cc && cc->Known()) cameras_.try_emplace(e.data.id, *static_cast<const Camera*>(cc->value.Get()), w);
-            if (lc && lc->Known()) lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
+            if (cc && cc->Known()) {
+                const Camera& cam = *static_cast<const Camera*>(cc->value.Get());
+                cameras_.try_emplace(e.data.id, cam, SeenFrom(cam, w));  // (揺れ: 映すときだけ)
+            }
+            if (lc && lc->Known() && LightShown(*static_cast<const Light*>(lc->value.Get()))) {
+                lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
+            }
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
             if (!MeshShown(*mr)) continue;  // 色の透明度 0: 描かない (影も)
@@ -532,6 +550,7 @@ private:
     uint64_t generation_ = 0;
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::LineVertex> debugLines_;
+    game_production::DebugTextPainter texts_;  // rm::Debug::Text (3D)
     std::vector<space3d::Light> lights_;
     std::vector<space3d::Light> frameLights_;  // ... を画面の空に合わせたもの
     space3d::Ambient ambient_;

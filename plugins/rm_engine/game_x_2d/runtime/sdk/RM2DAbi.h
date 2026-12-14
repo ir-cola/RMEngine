@@ -73,6 +73,24 @@ typedef struct RmCamera2DApi {
     int (*halfExtent)(void* ctx, uint64_t entity, float out[2]);
 } RmCamera2DApi;
 
+/* カメラ (2D)、版 2: 版 1 の 4 つ (先頭に同じ並びで) と、背景・揺らす・ゲームの画面との行き来。値は Play のシーンのもの。
+   揺らす: 映すときだけ位置と少しの回転をずらす (Transform 2D は変えない)。strength: 一番強いときのずれ (単位)、seconds 秒で 0 に。
+   揺れている間にまた呼ぶと、今の揺れより強いときだけ置き換える。
+   画面: ゲームの画面の DIP (左上が 0、y は下向き。カメラが画面全体に映すとき)。揺れは含めない。 */
+#define RM_PART_CAMERA2D_VERSION2 2u
+typedef struct RmCamera2DApi2 {
+    RmCamera2DApi v1;
+    /* 自分の背景の色を使うとき 1 (out: その色)。setBackground は「自分の背景の色を使う」も入れる。 */
+    int (*background)(void* ctx, uint64_t entity, float out[4]);
+    void (*setBackground)(void* ctx, uint64_t entity, const float color[4]);
+    void (*useGameBackground)(void* ctx, uint64_t entity);
+    void (*shake)(void* ctx, uint64_t entity, float strength, float seconds);
+    void (*stopShake)(void* ctx, uint64_t entity);
+    float (*shaking)(void* ctx, uint64_t entity);
+    int (*worldToScreen)(void* ctx, uint64_t entity, const float world[2], float out[2]);
+    int (*screenToWorld)(void* ctx, uint64_t entity, const float screen[2], float out[2]);
+} RmCamera2DApi2;
+
 #ifdef __cplusplus
 }
 #endif
