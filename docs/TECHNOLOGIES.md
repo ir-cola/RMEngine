@@ -1496,6 +1496,13 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **混ぜ方** — 形の重みは骨の姿勢と同じ道で混ぜる (混ぜる状態・フェードの止め絵・レイヤー)。足すレイヤーは「初めの重みからの差」、新しく選べる基準「クリップの最初のコマ」ではその差を最初のコマから取る
 - **どこ** — `plugins/rm_engine/space3d/runtime/Morph.*`・`Mesh.cpp` (glTF)・`Fbx.cpp` (`Shapes`)・`MeshBake.*` (`MRPH` / `MANI`)・`Renderer3D.*` (`PrepareMorphs` / `Morphed`)・`RendererShaders.cpp` (`kMorphCsHlsl`)・`animation3d/runtime/Player.*` (`BindMorphs` / `MorphWeights` / `FirstFrame`)・`MorphPreview.*`・`editor/ClipStrip.cpp` (つまみと小さな絵)・`game_x_animation/runtime/AnimatorRun.cpp`・`AnimatorPoser.cpp`、`tests/TestGltfSkin.cpp`・`TestFbxSkin.cpp`・`TestMeshBake.cpp`・`TestAnimation3d.cpp`・`TestGameAnimation.cpp`
 
+### キーの割り当てを押して変える: 待つ間は入力を「離した」ことにする (2026-12-14)
+
+- **何か** — ゲームの中のキー設定の画面で「ボタンを選んで、次に押したキーに変える」やり方 (リバインド)。待つ間に押したキーは割り当てにだけ使い、ゲームにも画面の UI にも届けない
+- **どこで使っているか** — `game_production` の `KeyConfig.*` (行と列の割り当て・同じボタンを使う所を数える・`ReleaseEverything`)・`Scripts.cpp` (`ScriptWorld::holdInput` / `ArrangeInput`)・`game_ui` の `UiService.cpp` (待つ間はボタンを押せない)。スクリプトからは `RM.h` の `rm::Input::HoldInput`・`RowControl`・`SetRowControl`・`PlacesUsing`。見本はテンプレート「ゲーム UI の見本」のシーン KeyConfig
+- **どう動くか** — 待つスクリプトが毎フレーム `HoldInput` を呼ぶと、次のフレームはスクリプトと UI に渡す入力を全部離したことにし、読んだままのものは別に取っておく (`AnyPressed` だけがそれを読む)。呼ばなくなった次のフレームから元に戻る (待つ物が消えても入力が止まったままにならない)。戻ったフレームでも、押したキーは前のフレームも押していたので「押した」にならず、決定のキー (Enter・パッドの A) を割り当てても画面が先へ進まない。画面の 1 行は「アクションと向き」(MoveX の左へは -1) で、列 (キー / パッド) の割り当ては、その機器のもので向きが合う最初のもの。スティックの軸まるごとは列に出さず、押して入れたスティックは「左スティックを左へ」のような向きのものにする
+- **なぜそれか** — 割り当てたいキーが、そのまま UI の操作 (Esc で閉じる・パッドの B で戻る) になってしまうのを防ぐため。「毎フレーム呼ぶ」形にすると、止めるのを忘れることがない
+
 ### 骨をスクリプトから置く: モデルの空間の姿勢を親から順に入れる (2026-12-12)
 
 - **何か** — クリップ (作った動き) を使わず、スクリプトが計算した場所と向きを骨に直に入れるやり方 (手続きのアニメーション)
@@ -2140,6 +2147,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-14 | キーの割り当てを押して変える (待つ間は入力を「離した」ことにする・行 = アクションと向き) を足した |
 | 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |
 | 2026-12-11 | 決定的なリプレイ (入力とフレームの秒数を記録・乱数を 1 本に (xorshift64*)・位置のハッシュ (FNV-1a) でずれを見つける・差分で書く・ゴーストの補間) |

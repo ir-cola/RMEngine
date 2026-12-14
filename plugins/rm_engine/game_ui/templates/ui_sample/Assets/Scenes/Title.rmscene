@@ -1,7 +1,7 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 16,
+  "nextId": 18,
   "entities": [
     {
       "id": 1,
@@ -622,6 +622,95 @@
               1,
               1
             ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 2,
+      "name": "キー設定",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              80,
+              290
+            ],
+            "size": [
+              600,
+              88
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.3,
+              0.33,
+              0.42,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "actions": [
+              {
+                "kind": "LoadScene",
+                "scene": "c8d1c9d114d2409c8859f4b89bf1855c"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 16,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "キー設定",
+            "size": 44,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
           }
         }
       ]

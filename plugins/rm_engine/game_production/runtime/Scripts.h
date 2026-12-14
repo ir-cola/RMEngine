@@ -161,6 +161,12 @@ struct ScriptWorld {
     // 離したことにする (マウスのボタン・ホイール・パッドはそのまま)。ゲーム UI は打った文字も受けない。rawNow / rawBefore
     // はそのまま (使っている物が読む)。
     bool keyboardTaken = false;
+    // キー設定の画面が押されるのを待っている (rm::Input::HoldInput: 入力の部品の版 4): 残りのフレーム数。0 より大きい
+    // フレームは、ArrangeInput がスクリプトとゲーム UI に渡すものを全部離したことにする (ReleaseEverything)。待つ物が
+    // 読むもの (AnyPressed) は heldNow / heldBefore。ReadInput が 1 減らす (呼ばれなくなった次のフレームから元に戻る)。
+    int holdInput = 0;
+    bool inputHeld = false;  // このフレームは渡していない
+    InputFrame heldNow, heldBefore;
     // ゲームのシーン (Game::LoadScene): 一覧の順の名前、Play 中のもの (-1: 一覧にない) と、このフレームに
     // 頼まれたもの (-1: なし。フレームの間に切り替える: SwitchAskedScene)。
     std::vector<std::string> sceneNames;

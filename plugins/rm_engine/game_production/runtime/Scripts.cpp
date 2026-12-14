@@ -8,6 +8,7 @@
 #include "platform/Shell.h"
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
+#include "rm_engine/game_production/runtime/KeyConfig.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/ScriptLook.h"
@@ -394,8 +395,10 @@ int ApiLoadBindings(void* ctx) {
     return 0;
 }
 int32_t ApiAnyPressed(void* ctx, int32_t player, float* direction) {
-    const ScriptWorld& w = W(ctx);
-    return static_cast<int32_t>(AnyPressed(w.inputNow, w.inputBefore, player, w.keyboardPlayer, direction));
+    const ScriptWorld& w = W(ctx);  // (キー設定が待つ間も読める: heldNow は渡す前のもの)
+    const InputFrame& now = w.inputHeld ? w.heldNow : w.inputNow;
+    const InputFrame& before = w.inputHeld ? w.heldBefore : w.inputBefore;
+    return static_cast<int32_t>(AnyPressed(now, before, player, w.keyboardPlayer, direction));
 }
 uint32_t CopyText(const std::string& text, char* buf, uint32_t cap) {
     if (buf && cap > 0) {
@@ -436,6 +439,31 @@ int32_t ApiPlayerPad(void* ctx, int32_t player) {
     return player >= 0 && player < kPlayers ? w.playerPad[static_cast<size_t>(player)] : -1;
 }
 constexpr RmInputApi3 kInput3{kInput2, &ApiPadKind, &ApiShownPadKind, &ApiControlLabel, &ApiActionLabel, &ApiSetPlayerPad, &ApiPlayerPad};
+
+// 入力 バージョン 4: キー設定の画面 (行 = アクションと向き、列 = キー / パッド。KeyConfig.h)。
+int32_t ApiRowControl(void* ctx, const char* name, float direction, int32_t device) {
+    const InputAction* a = W(ctx).Action(name);
+    if (!a || (device != 0 && device != 1)) return 0;
+    const int at = RowBindingIndex(*a, direction, static_cast<BindDevice>(device));
+    return at >= 0 ? static_cast<int32_t>(a->bindings[static_cast<size_t>(at)].control) : 0;
+}
+int ApiSetRowControl(void* ctx, const char* name, float direction, int32_t device, int32_t control, float pressDirection) {
+    if ((device != 0 && device != 1) || !std::isfinite(direction)) return 0;
+    InputAction* a = PlayerAction(W(ctx), name);
+    return a && SetRowBinding(*a, direction, static_cast<BindDevice>(device), AsButton(static_cast<InputControl>(control), pressDirection)) ? 1 : 0;
+}
+uint32_t ApiPlacesUsing(void* ctx, int32_t control, float pressDirection, uint32_t index, char* buf, uint32_t cap, float* direction) {
+    const std::vector<BindingPlace> places = PlacesUsing(W(ctx).Actions(), AsButton(static_cast<InputControl>(control), pressDirection));
+    if (index < places.size()) {
+        CopyText(places[index].action, buf, cap);
+        if (direction) *direction = places[index].direction;
+    } else if (buf && cap > 0) {
+        buf[0] = '\0';
+    }
+    return static_cast<uint32_t>(places.size());
+}
+void ApiHoldInput(void* ctx) { W(ctx).holdInput = 1; }  // (次のフレームを渡さない: ReadInput が inputHeld にする)
+constexpr RmInputApi4 kInput4{kInput3, &ApiRowControl, &ApiSetRowControl, &ApiPlacesUsing, &ApiHoldInput};
 
 // ゲーム画面上のマウス。
 int ApiMousePosition(void* ctx, float out[2]) {
@@ -691,6 +719,7 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_GAME_VERSION3 && std::strcmp(name, RM_PART_GAME) == 0) return &kGame3;
     if (name && version == RM_PART_INPUT_VERSION2 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput2;
     if (name && version == RM_PART_INPUT_VERSION3 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput3;
+    if (name && version == RM_PART_INPUT_VERSION4 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput4;
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
     if (name && version == RM_PART_MOUSE_VERSION2 && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse2;
     if (name && version == RM_PART_TIME_VERSION && std::strcmp(name, RM_PART_TIME) == 0) return &kTime;
@@ -1012,12 +1041,16 @@ unsigned long CallModuleInit(RmModuleInitFn init, const RmApi* api, uint32_t abi
 void ScriptWorld::ReadInput() {
     rawBefore = rawNow;
     rawNow = readInput ? readInput() : InputFrame{};
+    inputHeld = holdInput > 0;  // (キー設定が待っている: 前のフレームで HoldInput が呼ばれた)
+    if (holdInput > 0) --holdInput;
     ArrangeInput();
 }
 
 void ScriptWorld::StartInput() {
     rawNow = readInput ? readInput() : InputFrame{};
     rawBefore = rawNow;
+    holdInput = 0;
+    inputHeld = false;
     ArrangeInput();
 }
 
@@ -1028,6 +1061,12 @@ void ScriptWorld::ArrangeInput() {
         ArrangePlayers(*f, playerPad);
         f->confirm = confirm;
         if (keyboardTaken) ReleaseKeyboard(*f);  // (デバッグコンソールが打っている間: ゲームにはキーが届かない)
+    }
+    heldNow = inputNow;
+    heldBefore = inputBefore;
+    if (inputHeld) {  // (キー設定が押されるのを待っている: ゲームにも UI にも届かない。待つ物は heldNow を読む)
+        ReleaseEverything(inputNow);
+        ReleaseEverything(inputBefore);
     }
 }
 

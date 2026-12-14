@@ -552,6 +552,66 @@ inline int PlayerPad(int player) {
     const RmInputApi3* t = detail::Table3();
     return t ? t->playerPad(Api()->ctx, player) : player;
 }
+
+// --- キー設定の画面 (テンプレート「ゲーム UI の見本」の KeyConfig シーン) ----------------------------
+// 画面の 1 行 = アクションと向き (MoveX の「左へ」は -1、「右へ」は 1。ジャンプのようなボタンは 1)。
+// 列 = Device::Keys (キーボードとマウスのボタン) / Device::Pad。その行と列の割り当ては、その機器のもので
+// 向きが合う最初のもの。スティックの軸まるごと (PadLeftStickX ...) は列に出ず、変えずにいつも効く。
+//   rm::Input::HoldInput();                                    // 待つ間、毎フレーム: ゲームと UI に入力を渡さない
+//   float dir = 1;
+//   if (int c = rm::Input::AnyPressed(-1, &dir); c != 0 && rm::Input::DeviceOf(c) == rm::Input::Device::Keys)
+//       rm::Input::SetRowControl("MoveX", -1, rm::Input::Device::Keys, c, dir);   // 「左へ」のキー
+//   rm::Input::ControlLabel(rm::Input::RowControl("Jump", 1, rm::Input::Device::Pad));  // "A" / "×" ...
+//   if (rm::Input::PlacesUsing(c, dir) > 1) ...                // ほかの所でも使っている (赤い枠で知らせる)
+// 変えたものは SetBinding と同じく遊ぶ人のもの: SaveBindings で残り、LoadBindings で保存したものに戻る。
+namespace detail {
+inline const RmInputApi4* Table4() { return Part<RmInputApi4>(RM_PART_INPUT, RM_PART_INPUT_VERSION4); }
+}  // namespace detail
+enum class Device : int { None = -1, Keys = 0, Pad = 1 };
+// そのコントロールの機器 (0: Device::None)。
+inline Device DeviceOf(int control) {
+    if (control > 0 && control < 0x100) return Device::Keys;
+    if (control >= Pad::A && control <= Pad::RightStickRight) return Device::Pad;
+    return Device::None;
+}
+// 行と列の割り当て (0: 無い)。
+inline int RowControl(const char* action, float direction, Device device) {
+    const RmInputApi4* t = detail::Table4();
+    return t ? t->rowControl(Api()->ctx, action, direction, static_cast<int32_t>(device)) : 0;
+}
+// 行と列に入れる (前のものと置き換える。無ければ足す)。control / pressDirection: AnyPressed が返したもの
+// (スティックは倒した向きのもの: 左に倒した -> 左スティックを左へ)。false: その列の機器のものでない。
+inline bool SetRowControl(const char* action, float direction, Device device, int control, float pressDirection = 1) {
+    const RmInputApi4* t = detail::Table4();
+    return t && t->setRowControl(Api()->ctx, action, direction, static_cast<int32_t>(device), control, pressDirection) != 0;
+}
+// そのボタンを使っている所 (アクションと向き。UI のアクション UIUp ... は数えない) の数。2 以上: ぶつかっている。
+struct Place {
+    std::string action;
+    float direction = 1;
+};
+inline int PlacesUsing(int control, float pressDirection = 1) {
+    const RmInputApi4* t = detail::Table4();
+    return t && control != 0 ? static_cast<int>(t->placesUsing(Api()->ctx, control, pressDirection, ~0u, nullptr, 0, nullptr)) : 0;
+}
+inline std::vector<Place> PlacesOf(int control, float pressDirection = 1) {
+    std::vector<Place> out;
+    const RmInputApi4* t = detail::Table4();
+    if (!t || control == 0) return out;
+    for (uint32_t i = 0;; ++i) {
+        char buf[64];
+        float d = 1;
+        const uint32_t n = t->placesUsing(Api()->ctx, control, pressDirection, i, buf, sizeof(buf), &d);
+        if (i >= n) break;
+        out.push_back({buf, d});
+    }
+    return out;
+}
+// 次のフレームの入力をゲームとゲーム UI に渡さない (キーが押されるのを待つ間、毎フレーム呼ぶ。呼ばなくなった
+// 次のフレームから元に戻る)。AnyPressed だけは読める。だから Enter・Esc・パッドの A / B も割り当てられる。
+inline void HoldInput() {
+    if (const RmInputApi4* t = detail::Table4()) t->holdInput(Api()->ctx);
+}
 }  // namespace Input
 
 // ゲーム画面上のマウス: ゲーム設定の 画面 (DIP、左上が (0, 0)、y は下向き)。

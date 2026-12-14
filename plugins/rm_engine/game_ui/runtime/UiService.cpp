@@ -755,8 +755,9 @@ void UiService::Frame(const game_production::PlayFrame& f) {
     UiClipboard clip;
     clip.get = [] { return platform::GetClipboardText(GetActiveWindow()); };
     clip.set = [](const std::wstring& s) { platform::SetClipboardText(GetActiveWindow(), s); };
-    // シーンの切り替えの演出の間は、ボタンを押せない (マウスもキーもパッドも届かない。見た目は動き続ける)。
-    const bool blocked = f.world && game_production::SceneBusy(*f.world);
+    // シーンの切り替えの演出の間と、キー設定が押されるのを待つ間 (rm::Input::HoldInput) は、ボタンを押せない
+    // (マウスもキーもパッドも届かない。見た目は動き続ける)。
+    const bool blocked = f.world && (game_production::SceneBusy(*f.world) || f.world->inputHeld);
     const bool keyboardTaken = f.world && f.world->keyboardTaken;
     const UiStep step = blocked ? StepUi(f.scene, tree, std::nullopt, false, false, false, {}, nullptr, nullptr, f.dt, state_, nullptr, &clip)
                                 : StepUi(f.scene, tree, pointer, down, wentDown, wentUp, actions, f.input, f.inputBefore, f.dt, state_,
