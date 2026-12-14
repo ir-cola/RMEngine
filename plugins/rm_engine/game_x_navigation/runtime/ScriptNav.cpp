@@ -155,8 +155,8 @@ int RandomPointApi(void* ctx, const float c[3], float radius, float out[3]) {
     const NavSettings* settings = s ? s->Setting<NavSettings>() : nullptr;
     NavWorld::Mesh* m = w ? w->MeshAt(V(c)) : nullptr;
     if (!m || !settings) return 0;
-    static uint32_t calls = 0;  // (同じフレームに何度呼んでも違う点)
-    const uint32_t seed = static_cast<uint32_t>(sw->frame * 2654435761u) ^ (++calls * 40503u);
+    // 種は rm::Random と同じエンジンの流れから (リプレイで同じ点。前は static の数で、Play をまたいで違う点になった)。
+    const uint32_t seed = static_cast<uint32_t>(sw->random.Next() >> 32);
     const auto q = m->mesh->RandomPoint(V(c), radius, seed, w->Filter(*settings));
     if (!q) return 0;
     Put(out, *q);
@@ -234,8 +234,8 @@ int RandomPoint2DApi(void* ctx, const float c[2], float radius, float out[2]) {
     const NavSettings* settings = s ? s->Setting<NavSettings>() : nullptr;
     NavWorld::Mesh* m = FlatMeshAt(ctx, ToNav({c[0], c[1]}));
     if (!m || !settings) return 0;
-    static uint32_t calls = 0;
-    const uint32_t seed = static_cast<uint32_t>(sw->frame * 2654435761u) ^ (++calls * 40503u);
+    // 種は rm::Random と同じエンジンの流れから (リプレイで同じ点。前は static の数で、Play をまたいで違う点になった)。
+    const uint32_t seed = static_cast<uint32_t>(sw->random.Next() >> 32);
     const auto q = m->mesh->RandomPoint(ToNav({c[0], c[1]}), radius, seed, FindNavWorld(*s)->Filter(*settings));
     if (!q) return 0;
     out[0] = q->x, out[1] = q->z;

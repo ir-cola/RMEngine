@@ -7,6 +7,8 @@
 #include "base/Utf.h"
 #include "platform/Shell.h"
 #include "platform/Win.h"
+#include "rm_engine/game_production/runtime/Ghost.h"
+#include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/ScriptLook.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
@@ -472,6 +474,13 @@ double ApiUnscaledTime(void* ctx) { return W(ctx).unscaledTime; }
 uint64_t ApiFrameCount(void* ctx) { return W(ctx).frame; }
 constexpr RmTimeApi kTime{&ApiTimeScale, &ApiSetTimeScale, &ApiUnscaledDeltaTime, &ApiUnscaledTime, &ApiFrameCount};
 
+// 乱数 (rm::Random の流れはエンジンの 1 本: リプレイが種を記録する) とリプレイ。
+uint64_t ApiRandomNext(void* ctx) { return W(ctx).random.Next(); }
+void ApiRandomSeed(void* ctx, uint64_t seed) { W(ctx).random.Seed(seed); }
+constexpr RmRandomApi kRandom{&ApiRandomNext, &ApiRandomSeed};
+int ApiReplayState(void* ctx) { return W(ctx).replayState; }
+constexpr RmReplayApi kReplay{&ApiReplayState};
+
 // コルーチン。
 uint64_t ApiCoStart(void* ctx, void* frame, int (*resume)(void*, RmWait*), void (*destroy)(void*)) {
     return W(ctx).StartCoroutine(frame, resume, destroy);
@@ -690,6 +699,9 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_ENTITY_VERSION && std::strcmp(name, RM_PART_ENTITY) == 0) return &kEntity;
     if (name && version == RM_PART_OBJECT_VERSION && std::strcmp(name, RM_PART_OBJECT) == 0) return ScriptObjectTable();
     if (name && version == RM_PART_DEBUG_TEXT_VERSION && std::strcmp(name, RM_PART_DEBUG_TEXT) == 0) return ScriptDebugTextTable();
+    if (name && version == RM_PART_RANDOM_VERSION && std::strcmp(name, RM_PART_RANDOM) == 0) return &kRandom;
+    if (name && version == RM_PART_REPLAY_VERSION && std::strcmp(name, RM_PART_REPLAY) == 0) return &kReplay;
+    if (name && version == RM_PART_GHOST_VERSION && std::strcmp(name, RM_PART_GHOST) == 0) return &GhostApi();
     return FindScriptApiPart(W(ctx).parts, name, version);
 }
 
@@ -1761,6 +1773,13 @@ void ScriptRunner::EndScene(Scene& scene, ScriptWorld& world, const ScriptModule
 
 bool SceneBusy(const ScriptWorld& world) { return world.sceneAsked >= 0 || world.transition.Active(); }
 
+uint64_t NewRandomSeed() {
+    static std::atomic<uint64_t> counter{0};
+    const uint64_t now = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const uint64_t c = ++counter;
+    return (now * 0x9E3779B97F4A7C15ull) ^ (c * 0xBF58476D1CE4E5B9ull) ^ (now >> 29);
+}
+
 namespace {
 
 uint32_t NewSeed() {
@@ -1774,13 +1793,19 @@ std::string SceneNameAt(const ScriptWorld& world, int index) {
     return index >= 0 && static_cast<size_t>(index) < world.sceneNames.size() ? world.sceneNames[static_cast<size_t>(index)] : std::string();
 }
 
+// 裏読みの様子 (ゲームの道が見る物は全部ここを通る): リプレイの記録 / 再生のときは門 (ReplayLoads) を通す。
+SceneReady LoadStatus(ScriptWorld& world, size_t index) {
+    const SceneReady actual = world.loader->Status(index);
+    return world.loadGate ? world.loadGate->Gate(index, actual) : actual;
+}
+
 // 頼んだシーンを読み終わったか (ローダーが無い = 同期の load: いつも読み終わっている)。まだ頼んでいなければ頼む。
 SceneReady AskedReady(ScriptWorld& world, int asked) {
     if (!world.loader || !world.loader->HasHost()) return SceneReady::Ready;
-    SceneReady r = world.loader->Status(static_cast<size_t>(asked));
+    SceneReady r = LoadStatus(world, static_cast<size_t>(asked));
     if (r == SceneReady::None) {
         world.loader->Request(static_cast<size_t>(asked));
-        r = world.loader->Status(static_cast<size_t>(asked));
+        r = LoadStatus(world, static_cast<size_t>(asked));
     }
     return r == SceneReady::None ? SceneReady::Failed : r;
 }
@@ -1844,7 +1869,7 @@ bool AskScene(ScriptWorld& world, int index, const SceneTransition* how) {
         world.addAsked.clear();
         world.loader->Request(static_cast<size_t>(index));
         // のぞく系は読み終わってから始める (前の画面を写すのは読み終わった時)。
-        if (world.loader->Status(static_cast<size_t>(index)) != SceneReady::Ready) WaitBeforeStart(world.transition);
+        if (LoadStatus(world, static_cast<size_t>(index)) != SceneReady::Ready) WaitBeforeStart(world.transition);
     }
     if (world.transition.Active() && world.log) world.log(0, std::format("シーンの切り替えの演出: {} ({:.2f} 秒)", TransitionName(use.kind), use.seconds));
     return true;
@@ -2023,7 +2048,7 @@ void ApplyAddedScenes(Scene& playing, ScriptWorld& world) {
     if (!world.loader) return;
     for (size_t i = 0; i < world.addAsked.size();) {
         const int index = world.addAsked[i];
-        if (world.loader->Status(static_cast<size_t>(index)) == SceneReady::Waiting) {
+        if (LoadStatus(world, static_cast<size_t>(index)) == SceneReady::Waiting) {
             ++i;
             continue;
         }
@@ -2111,7 +2136,8 @@ bool StartAlwaysScene(Scene& playing, ScriptWorld& world) {
 int LoadingSceneIndex(const ScriptWorld& world) {
     if (!world.loader) return -1;
     if (world.sceneAsked >= 0) {
-        const SceneReady r = world.loader->Status(static_cast<size_t>(world.sceneAsked));
+        const size_t at = static_cast<size_t>(world.sceneAsked);
+        const SceneReady r = world.loadGate ? world.loadGate->Peek(at, world.loader->Status(at)) : world.loader->Status(at);
         return r == SceneReady::Waiting ? world.sceneAsked : -1;
     }
     const std::optional<size_t> first = world.loader->FirstWaiting();

@@ -203,6 +203,11 @@ public:
     // OS のフォルダーダイアログ。このフレームの後で開く (描画中には開かない)。`done` は選んだ
     // フォルダーを受け取る (キャンセルしたときは呼ばない)。
     virtual void PickFolder(std::wstring title, std::filesystem::path start, std::function<void(std::filesystem::path)> done) = 0;
+    // ファイルを選ぶ (同じく描画の後で開く)。filterSpec の例: L"*.rmreplay"。start: 最初に開くフォルダ。
+    virtual void PickFile(std::wstring title, std::wstring filterName, std::wstring filterSpec, std::filesystem::path start,
+                          std::function<void(std::filesystem::path)> done) {
+        (void)title, (void)filterName, (void)filterSpec, (void)start, (void)done;
+    }
     // プロジェクトに保存していない変更がある (ステータスバーの ● 未保存)。
     virtual bool Unsaved() const = 0;
     // プロジェクト全体を今保存する (Ctrl+S と同じ)。失敗したら false (エラーは画面に出る)。

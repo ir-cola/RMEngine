@@ -146,6 +146,8 @@ private:
         void SetAssetContent(const AssetRef& ref, std::string bytes) override;
         std::vector<PluginManifest> PluginManifests() const override;
         void PickFolder(std::wstring title, std::filesystem::path start, std::function<void(std::filesystem::path)> done) override;
+        void PickFile(std::wstring title, std::wstring filterName, std::wstring filterSpec, std::filesystem::path start,
+                      std::function<void(std::filesystem::path)> done) override;
         bool Unsaved() const override { return editor_.dirty_; }
         bool SaveProject() override { return editor_.Save(); }
         void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) override;

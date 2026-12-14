@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.151",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "リプレイ: デバッグ メニューの「記録して Play」で Play の入力を記録し、「リプレイを再生…」「最後のリプレイを再生」で同じ動きをもう一度動かせるようにしました (プロジェクトの Replays/ に .rmreplay で保存。エディターだけ)",
+          "en": "Replays: Debug > Play and record records the Play's input, and Play a replay… / Play the latest replay runs the same motion again (saved as .rmreplay in the project's Replays/ folder; editor only)"
+        },
+        {
+          "ja": "リプレイ: 再生が記録とずれたら、そのフレームとずれた物の名前をコンソールに出します (1 秒ごとに位置を比べる)。始めのシーンが記録の時と違うときも知らせます",
+          "en": "Replays: when a replay drifts from the recording, the console names the frame and the objects that drifted (positions are compared every second). It also tells you when the starting scene differs from the recording"
+        },
+        {
+          "ja": "部品「ゴースト」とスクリプトの rm::Ghost を足しました: 物の動きを記録して、別の物をその道で動かします (タイムアタックの前の走り)",
+          "en": "Added the Ghost component and rm::Ghost for scripts: record an object's motion and move another object along it (the previous run in a time attack)"
+        },
+        {
+          "ja": "rm::Random の流れをエンジンが持つようにしました: 同じ種なら、どのスクリプトでも同じ数が出ます (リプレイが種を記録します)",
+          "en": "The engine now owns rm::Random's stream: the same seed gives the same numbers in every script (replays record the seed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.150",
       "date": "2026-12-11",
       "items": [

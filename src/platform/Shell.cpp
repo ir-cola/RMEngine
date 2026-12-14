@@ -71,10 +71,10 @@ std::optional<std::wstring> PickFolder(HWND owner, std::wstring_view title, std:
 }
 
 std::optional<std::wstring> PickOpenFile(HWND owner, std::wstring_view title, std::wstring_view filterName,
-                                         std::wstring_view filterSpec) {
+                                         std::wstring_view filterSpec, std::wstring_view initialFolder) {
     const std::wstring name(filterName), spec(filterSpec);
     const COMDLG_FILTERSPEC filter{name.c_str(), spec.c_str()};
-    return ShowOpenDialog(owner, FOS_FILEMUSTEXIST, title, {}, &filter);
+    return ShowOpenDialog(owner, FOS_FILEMUSTEXIST, title, initialFolder, &filter);
 }
 
 void ShowInExplorer(const std::filesystem::path& path) {

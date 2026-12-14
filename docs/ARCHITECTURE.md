@@ -773,6 +773,7 @@ GameSettings::space = "2d"   (プロジェクトのデータ。空 = order が�
     - Play: 切り替えは Play のコピーの中だけ (開いているシーンは今の中身、ほかはファイルから)。■ で開いていたシーンに戻る
     - 書き出し: `ScenesForExport` (一覧の全部、読めないものは外して警告、`first` の位置を game.json の `"first"` に)。プラグインも全部のシーンの部品から数える。テストあり (TestSceneFile・TestScripts・TestExport)
     - **裏で読む・残す・重ねて読む** (2026-12-07。版 0.0.112。設計は [SCENE_LOADING.md](SCENE_LOADING.md)): `SceneLoader` (`runtime/SceneLoad.h`) が 1 本の作業スレッド (`std::jthread`) でシーンのファイル・使うアセットのバイト・その先のファイル (口 `kPreloadFilesPoint`) を読み、主のスレッドで `Scene::Load` → 描き手と音の `Prepare` (1 フレーム 4 ms まで) → 切り替え。切り替える所は `SwitchAskedScene` の 1 か所のまま (幕は真ん中で待つ・のぞく演出は `TransitionPhase::Wait`)。エンティティの「シーンを切り替えても残す」(`Entity::keep`・`rm::Game::Keep`) は id のまま次のシーンへ移り (ぶつかる新しいシーンの id を変える)、スクリプトは EndPlay / BeginPlay を受けない。ゲームの設定の「いつも読むシーン」「読み込み中のシーン」。`rm::Game::AddScene / RemoveScene / SceneAdded / Preload / LoadProgress` (スクリプトの表 `RmGameApi3`)。テストは `TestSceneLoading.cpp`
+    - **リプレイとゴースト** (2026-12-11。版 0.0.151。[REPLAY.md](REPLAY.md)): リプレイはエディターだけ。`GameSoftware::AdvancePlay` がフレームの外から入る物 (秒数・`rawBefore / rawNow`・マウス・画面・打った文字) を `ReplayFrame` 1 つにまとめ、記録 / 記録の物に置き換えて `AdvanceGame` に渡す。`rm::Random` はエンジンが持つ 1 本の流れ (`ScriptWorld::random`・部分 `random` 版 1)。シーンの裏読みは門 `ScriptWorld::loadGate` (`ReplayLoads`) を通る。1 秒ごとに位置のハッシュ (`PrintWorld`) でずれを知らせる。ゴーストは部品「ゴースト」・システム「ゴースト」・部分 `ghost` 版 1 (置き場所の部品の世界の形は `PlaceInfo::ghostRead / ghostWrite`)。純粋な所は `runtime/Replay.*`・`Ghost.*`、テストは `TestReplay.cpp`
 
 ### 音 (2026-11-13。設計: TestEngine `RME_PLATFORM.md` の音・`AUDIO_V2.md`)
 

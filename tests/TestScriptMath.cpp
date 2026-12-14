@@ -11,6 +11,7 @@
 // (エンジンのヘッダーの後に: ヘッダー側の Vec3 の演算子は rm::space3d にある。ここで先に宣言する。
 // スクリプト側のものを rm に置くと、ヘッダーのインラインコードがあいまいになる)
 #include "rm_engine/game_production/runtime/sdk/RMMath.h"
+#include "rm_engine/game_production/runtime/Random.h"
 
 #include <cmath>
 
@@ -100,4 +101,16 @@ RM_TEST(ScriptMath_Random) {
     }
     CHECK(inside);
     for (int d = 1; d <= 6; ++d) CHECK(faces[d] > 800 && faces[d] < 1200);  // 各 1000 ほど
+}
+
+// エンジンが持つ流れ (Random.h: リプレイが種を記録する) と、SDK だけの流れ (エンジンの口が無いとき) は同じ並び。
+RM_TEST(ScriptMath_Random_EngineStreamIsTheSame) {
+    for (const uint64_t seed : {0ull, 7ull, 0xFFFFFFFFFFFFFFFFull}) {
+        rm::Random::Seed(seed);
+        rm::game_production::RandomStream engine;
+        engine.Seed(seed);
+        bool same = true;
+        for (int i = 0; i < 1000; ++i) same = same && rm::Random::detail::Next() == engine.Next();
+        CHECK(same);
+    }
 }

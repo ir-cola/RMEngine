@@ -51,6 +51,8 @@ struct InputFrame {
     float wheel = 0;  // 前のフレームからのマウスホイールのノッチ数 (+: 奥へ)
     // UI のアクション (名前が UI で始まる) を読むときの決定ボタン (ホストがゲームの設定から入れる)。
     ConfirmButton confirm = ConfirmButton::Auto;
+
+    bool operator==(const InputFrame&) const = default;  // (リプレイ: 前のフレームから変わった所だけを書く)
 };
 
 // フレームでの 1 つのコントロールの値: キーやボタンは 0 / 1、トリガーは 0..1、スティックは -1..1

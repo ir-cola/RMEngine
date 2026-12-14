@@ -235,6 +235,18 @@ void EditorScreen::Workspace::PickFolder(std::wstring title, fs::path start, std
     });
 }
 
+void EditorScreen::Workspace::PickFile(std::wstring title, std::wstring filterName, std::wstring filterSpec, fs::path start,
+                                       std::function<void(fs::path)> done) {
+    EditorScreen& ed = editor_;
+    ed.Defer([&ed, title = std::move(title), filterName = std::move(filterName), filterSpec = std::move(filterSpec), start = std::move(start),
+              done = std::move(done)] {
+        if (auto file = platform::PickOpenFile(ed.Hwnd(), title, filterName, filterSpec, start.native())) {
+            ed.ctx_.ClearFocus();
+            done(fs::path(*file));
+        }
+    });
+}
+
 std::unique_ptr<ToolWindow> EditorScreen::Workspace::OpenToolWindow(ToolWindowSpec spec) {
     // ソフトの窓 (ゲームの設定) でも、エディターのショートカット (Ctrl+S・Ctrl+Z・F1) が効く。
     if (spec.draw) {
@@ -966,6 +978,8 @@ std::vector<w::MenuItem> EditorScreen::MenuItems(Menu m) const {
                     w::MenuItem it;
                     it.label = d.label;
                     it.checked = d.checked;
+                    it.enabled = d.enabled;  // (リプレイ: Play 中は「記録して Play」を出せない)
+                    it.shortcut = d.shortcut;
                     items.push_back(std::move(it));
                 }
             }

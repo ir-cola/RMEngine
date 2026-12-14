@@ -38,6 +38,9 @@
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/Replay.h"
+#include "rm_engine/game_production/runtime/WorldSave.h"
+#include "base/Version.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <cstdlib>
@@ -222,6 +225,7 @@ public:
         runner_.SetSystems(RegisteredSystems(host.Registry()));
         runner_.SetRegistry(&host.Registry());
         runner_.SetGlobals(&scripts_.World().globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
+        runner_.SetSaveFolder(&scripts_.World().saveFolder);  // (ゴーストのファイル)
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
         runner_.SetAssets({nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }});
         cameraTypes_ = CameraTypes(host.Registry());
@@ -994,6 +998,8 @@ public:
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
         // ビルドを待っていた ▶: 新しい DLL を読んだ後 (失敗したら前のスクリプトのまま) で始める。
         if (playWhenBuilt_ && !scripts_.Pending()) StartPlay(c);
+        // メニューの「記録して Play」「リプレイを再生…」: フレームの間に始める (メニューは描いている途中)。
+        if (replayAsk_ != ReplayAsk::None && !Running() && !playWhenBuilt_) StartPlay(c);
         // 「自分のスクリプトにする」: 写したもののビルドが終わった (読み込んだ後) - 部品を置き換える。
         if (own_ && own_->waiting && !Running() && !scripts_.Pending()) FinishOwnScript();
         if (!heldSceneWarnings_.empty() && !scripts_.Building()) {
@@ -1180,6 +1186,8 @@ public:
                 TogglePause(c);
             } else if (playWhenBuilt_) {
                 playWhenBuilt_ = false;  // (ビルドを待っている ▶ をやめる)
+                replayAsk_ = ReplayAsk::None;
+                replayFile_.reset();
                 log::Info("ビルドの後の Play をやめました");
             } else if (!running) {
                 StartPlay(c);
@@ -1259,7 +1267,192 @@ public:
         debugger.label = scripts_.DebuggerAttached() ? Tr(L"Visual Studio のデバッガーを外す") : Tr(L"Visual Studio のデバッガーをつなぐ");
         debugger.checked = scripts_.DebuggerAttached();
         debugger.run = [this] { scripts_.ToggleDebugger(); };
-        return {std::move(item), std::move(debugger)};
+        // リプレイ (docs/REPLAY.md): 記録は Play と一緒に始まり、■ で Replays/ に保存する。
+        const bool recording = replay_.Mode() == ReplayMode::Record;
+        DebugMenuItem record;
+        record.label = recording ? Tr(L"リプレイの記録を止める (■)") : Tr(L"記録して Play");
+        record.checked = recording;
+        record.enabled = !Running() || recording;
+        record.run = [this, recording] {
+            if (recording) {
+                StopPlay();
+            } else if (!Running()) {
+                replayFile_.reset();
+                replayAsk_ = ReplayAsk::Record;
+            }
+        };
+        DebugMenuItem play;
+        play.label = Tr(L"リプレイを再生…");
+        play.enabled = !Running();
+        play.run = [this] {
+            host_.PickFile(Tr(L"リプレイを選ぶ"), Tr(L"リプレイ (*.rmreplay)"), L"*.rmreplay", ReplayFolder(),
+                           [this](fs::path file) { PlayReplayFile(file); });
+        };
+        DebugMenuItem last;
+        last.label = Tr(L"最後のリプレイを再生");
+        last.enabled = !Running();
+        last.run = [this] {
+            const fs::path file = NewestReplay();
+            if (file.empty()) {
+                log::Info("リプレイはまだありません ({})", PathToUtf8(ReplayFolder()));
+                return;
+            }
+            PlayReplayFile(file);
+        };
+        DebugMenuItem folder;
+        folder.label = Tr(L"リプレイのフォルダを開く");
+        folder.run = [this] {
+            std::error_code ec;
+            fs::create_directories(ReplayFolder(), ec);
+            platform::OpenFolder(ReplayFolder());
+        };
+        return {std::move(item), std::move(debugger), std::move(record), std::move(play), std::move(last), std::move(folder)};
+    }
+
+    // --- リプレイ (docs/REPLAY.md) ---------------------------------------------------------------
+    fs::path ReplayFolder() const { return host_.GetProject().Root() / kReplayFolder; }
+
+    // Replays/ の一番新しい .rmreplay (無い: 空)。
+    fs::path NewestReplay() const {
+        fs::path best;
+        fs::file_time_type bestTime{};
+        std::error_code ec;
+        for (fs::directory_iterator it(ReplayFolder(), ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() != kReplayExtension) continue;
+            std::error_code tec;
+            const auto t = it->last_write_time(tec);
+            if (tec) continue;
+            if (best.empty() || t > bestTime) {
+                best = it->path();
+                bestTime = t;
+            }
+        }
+        return best;
+    }
+
+    // 再生するリプレイを読む。記録したシーンが開いていなければ、それを開いてから (保存を聞く) Play を始める。
+    void PlayReplayFile(const fs::path& file) {
+        if (Running() || file.empty()) return;
+        const std::string name = PathToUtf8(file.filename());
+        std::string err;
+        const auto bytes = platform::ReadFileBytes(file, &err);
+        if (!bytes) {
+            log::Error("リプレイ ({}) を読めません: {}", name, err);
+            return;
+        }
+        const auto doc = json::Parse(*bytes);
+        if (!doc) {
+            log::Error("リプレイ ({}) を読めません: JSON が壊れています", name);
+            return;
+        }
+        auto read = ReplayFromJson(*doc, &err);
+        if (!read) {
+            log::Error("リプレイ ({}) を読めません: {}", name, err);
+            return;
+        }
+        const AssetRef scene{read->scene};
+        replayFile_ = std::move(*read);
+        replayName_ = name;
+        if (scene.guid == slot_.guid) {
+            replayAsk_ = ReplayAsk::Play;
+            return;
+        }
+        if (scene.Empty() || host_.AssetFile(scene).empty()) {
+            log::Error("リプレイ ({}) のシーン「{}」がプロジェクトにありません", name, replayFile_->sceneName);
+            replayFile_.reset();
+            return;
+        }
+        log::Info("リプレイのシーン「{}」を開きます", replayFile_->sceneName);
+        AfterAskingToSave(Tr(L"リプレイのシーンを開く"), [this, scene] {
+            ShowScene(scene);
+            replayAsk_ = ReplayAsk::Play;
+        });
+    }
+
+    // Play の始め (スクリプトが動く前): 乱数の種を決め、頼まれていれば記録 / 再生を始める。
+    void BeginReplay(ScriptWorld& world) {
+        const ReplayAsk ask = std::exchange(replayAsk_, ReplayAsk::None);
+        if (placement_.empty()) placement_ = PlacementTypes(host_.Registry());
+        world.replayState = 0;
+        world.loadGate = nullptr;
+        // 始めのシーン (保存していない変更も) とゲームの設定の中身: 記録と再生で違えば知らせる。
+        const uint64_t start = HashText(json::Write(scene_.Save(), false) + json::Write(reflect::Save(settings_, &unknowns_), false));
+        if (ask == ReplayAsk::Play && replayFile_) {
+            ReplayFile file = std::move(*replayFile_);
+            replayFile_.reset();
+            if (file.start != start) {
+                log::Warn("リプレイ: 始めのシーンかゲームの設定が、記録した時と違います (同じ動きにならないかもしれません)");
+            }
+            if (file.engine != kEngineVersion) log::Info("リプレイはエンジンの版 {} で記録したものです (今は {})", file.engine, kEngineVersion);
+            world.random.Seed(file.seed);
+            log::Info("▶ リプレイを再生します: {} ({} コマ・{:.1f} 秒・{} に記録)", replayName_, file.frames.size(), file.Seconds(), file.created);
+            replay_.StartPlaying(std::move(file));
+            world.replayState = 2;
+            // 入力は記録のもの (AdvancePlay が毎フレーム入れる)。キーボード・パッド・マウスは見ない。
+            realReadInput_ = std::move(world.readInput);
+            replayNow_ = {};
+            world.readInput = [this] { return replayNow_; };
+        } else {
+            const uint64_t seed = NewRandomSeed();
+            world.random.Seed(seed);
+            if (ask == ReplayAsk::Record) {
+                ReplayFile header;
+                header.scene = slot_.guid;
+                header.sceneName = SceneTitle(AssetRef{slot_.guid});
+                header.engine = kEngineVersion;
+                header.created = LocalTimeText(false);
+                header.seed = seed;
+                header.start = start;
+                replay_.StartRecording(std::move(header));
+                world.replayState = 1;
+                log::Info("● リプレイの記録を始めます (■ で止めると {} に保存します)", PathToUtf8(ReplayFolder()));
+            }
+        }
+        if (replay_.Mode() != ReplayMode::Off) world.loadGate = &replay_.Loads();
+    }
+
+    // Play の終わり (■): 記録を Replays/ に保存する。入力を元に戻す。
+    void EndReplay() {
+        ScriptWorld& world = scripts_.World();
+        world.replayState = 0;
+        world.loadGate = nullptr;
+        if (realReadInput_) world.readInput = std::move(realReadInput_);
+        realReadInput_ = nullptr;
+        if (replay_.Mode() == ReplayMode::Play) {
+            log::Info("リプレイの再生を終えました ({} / {} コマ)", replay_.Frame(), replay_.Frames());
+            replay_.Stop();
+            return;
+        }
+        if (replay_.Mode() != ReplayMode::Record) return;
+        ReplayFile file = replay_.Finish();
+        replay_.Stop();
+        if (file.frames.empty()) {
+            log::Info("リプレイ: 記録したコマが無いので保存しません");
+            return;
+        }
+        const fs::path folder = ReplayFolder();
+        std::error_code ec;
+        fs::create_directories(folder, ec);
+        const std::string stem = (file.sceneName.empty() ? std::string("Scene") : file.sceneName) + "_" + LocalTimeText(true);
+        fs::path path = folder / (PathFromUtf8(stem).native() + kReplayExtension);
+        for (int n = 2; fs::exists(path, ec) && n < 100; ++n) {
+            path = folder / (PathFromUtf8(std::format("{}_{}", stem, n)).native() + kReplayExtension);
+        }
+        std::string err;
+        if (!platform::WriteFileAtomic(path, json::Write(ReplayToJson(file), false), &err)) {
+            log::Error("リプレイを保存できません: {}", err);
+            return;
+        }
+        log::Info("● リプレイを保存しました: {} ({} コマ・{:.1f} 秒)。デバッグ メニューの「最後のリプレイを再生」で動かせます",
+                  PathToUtf8(path), file.frames.size(), file.Seconds());
+    }
+
+    // 今の日時 ("2026-12-11 14:03"。fileName: "20261211_140312")。
+    static std::string LocalTimeText(bool fileName) {
+        SYSTEMTIME t{};
+        GetLocalTime(&t);
+        if (fileName) return std::format("{:04}{:02}{:02}_{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        return std::format("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
     }
 
     // --- tree::Source (the 階層) ----------------------------------------------------------------
@@ -1528,6 +1721,8 @@ private:
         if (in.down[0] || in.down[1] || in.down[2]) {
             if (playWhenBuilt_) return;  // (ビルドを待っていた: 離してから Tick がもう一度)
             log::Info("ドラッグ中は Play を始めません (ボタンを離してから)");
+            replayAsk_ = ReplayAsk::None;
+            replayFile_.reset();
             return;
         }
         // スクリプトのビルド中 (見本を作った直後・保存した直後): 古いスクリプトのまま始めると、シーンの
@@ -1572,6 +1767,7 @@ private:
         transition_.Reset();
         NoteSceneLoaded(world, *playScene_);  // 世界のセーブ: これ以上の id は Play の中で作った物・口の印
         world.playerPad = kPadsInOrder;       // (パッド n = n P から)
+        BeginReplay(world);  // (乱数の種・リプレイの記録 / 再生: 入力を読む前に)
         scripts_.StartInput();
         for (size_t i = 0; i < playScenes_.size(); ++i) {
             world.sceneNames.push_back(SceneTitle(playScenes_[i]));
@@ -1607,8 +1803,52 @@ private:
         host_.Redraw();
     }
 
-    // システムの 1 フレーム。切り替えたカメラはコンソールに知らせる。
+    // Play の 1 フレーム。外から入る物 (秒数・入力・マウス・打った文字) を 1 つにまとめ、リプレイなら記録する /
+    // 記録の物に置き換える (docs/REPLAY.md)。
     void AdvancePlay(double dt) {
+        ReplayFrame in;
+        in.dt = dt;
+        in.pointer = pointer_;
+        in.lockedDelta = lockedDelta_;
+        in.screen = GameScreen();
+        in.pointerDown = pointerWentDown_;
+        in.pointerUp = pointerWentUp_;
+        in.typed = typed_;
+        typed_.chars.clear();
+        typed_.keys.clear();
+        typed_.imeResult.clear();
+        if (replay_.Mode() == ReplayMode::Play) {
+            // 記録では読み終わっていたシーンの裏読みが、まだ: ゲームは進めずに待つ (読む方だけ進める)。
+            if (replay_.Loads().MustWait(replay_.Frame(), [this](size_t i) { return sceneLoader_.Status(i); })) {
+                sceneLoader_.Pump();
+                if (sceneLoader_.Busy()) sceneLoader_.Prepare([this](const Scene& s, double until) { return services_.Prepare(s, until); });
+                return;
+            }
+            if (!replay_.BeginFrame(in)) {
+                // 記録の終わり: 一時停止して、ここからは自分で操作できる。
+                log::Info("リプレイの終わり ({} コマ)。一時停止しました (続けると自分で操作できます)", replay_.Frames());
+                const bool diverged = replay_.Diverged();
+                EndReplay();
+                if (!diverged) log::Info("リプレイ: 最後まで記録と同じ動きでした");
+                play_ = PlayState::Paused;
+                services_.SetPaused(true);
+                scripts_.StartInput();
+                return;
+            }
+            scripts_.World().rawNow = in.before;  // (ReadInput がこれを「前のフレーム」に回す)
+            replayNow_ = in.now;
+        } else if (replay_.Mode() == ReplayMode::Record) {
+            replay_.BeginFrame(in);
+        }
+        AdvanceGame(in);
+        if (replay_.Mode() != ReplayMode::Off && playScene_) {
+            if (auto told = replay_.EndFrame(*playScene_, placement_)) log::Warn("{}", *told);
+        }
+    }
+
+    // ゲームの 1 フレーム。切り替えたカメラはコンソールに知らせる。
+    void AdvanceGame(ReplayFrame& in) {
+        double dt = in.dt;
         const uint64_t before = runner_.Camera();
         // スクリプトが先 (入力 -> スクリプトの Tick -> 固定ステップ ...)。カメラもスクリプトが切り替えてよい。
         ScriptWorld& world = scripts_.World();
@@ -1620,10 +1860,11 @@ private:
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
         world.confirm = settings_.confirmButton;
         world.padStyle = settings_.padStyle;
-        world.SetPointer(pointer_, GameScreen(), lockedDelta_);
+        world.SetPointer(in.pointer, in.screen, in.lockedDelta);
         RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
+        replay_.NoteInput(world.rawBefore, world.rawNow);  // (記録: スクリプトが読んだ入力)
         runner_.SetCamera(world.camera);
         // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
         runner_.Advance(*playScene_, dt, settings_.fixedTimestep, [&](float step) {
@@ -1636,10 +1877,10 @@ private:
         // ゲームビューの上のもの。サービスが頼むフック (ボタンの OnClick) は、今スクリプトへ渡す。
         std::vector<HookCall> asked;
         PlayFrame pf{*playScene_, runner_.Camera(), static_cast<float>(realDt)};
-        pf.screen = GameScreen();
-        pf.pointer = pointer_;
-        pf.pointerWentDown = pointerWentDown_;
-        pf.pointerWentUp = pointerWentUp_;
+        pf.screen = in.screen;
+        pf.pointer = in.pointer;
+        pf.pointerWentDown = in.pointerDown;
+        pf.pointerWentUp = in.pointerUp;
         pf.input = &world.inputNow;
         pf.inputBefore = &world.inputBefore;
         pf.actions = &world.Actions();  // (プレイヤーのキー割り当て)
@@ -1647,14 +1888,11 @@ private:
         pf.world = &world;
         // ゲーム UI の入力欄に打った文字 (ゲームビューが集めた: TypeIntoGame)。サービスが「打っている」と
         // 言えば、ゲームビューがこのウィンドウの IME をつなぐ。
-        pf.typed = &typed_;
+        pf.typed = &in.typed;
         TextInputAsk textAsk;
         pf.textInput = &textAsk;
         services_.Frame(pf);
         textAsk_ = textAsk;
-        typed_.chars.clear();
-        typed_.keys.clear();
-        typed_.imeResult.clear();
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, asked);
         if (std::exchange(world.quitAsked, false)) {
             // ゲームを終わる: ゲームが閉じることになる - Play が止まる (■ と同じ)。
@@ -1768,6 +2006,7 @@ private:
         log::Info("■ 停止 ({:.2f} 秒・{} コマ)。シーンは Play の前に戻りました", runner_.Time(), runner_.Frames());
         const auto kept = TakeKept();  // (見せていたとおりに: スクリプトの EndPlay の前)
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
+        EndReplay();  // (記録: Replays/ に保存する)
         scripts_.World().services = nullptr;
         scripts_.StopInput();  // (すべてのパッドを静止)
         scripts_.World().playerActions.reset();
@@ -1990,6 +2229,10 @@ private:
         std::unique_ptr<ScriptModule> next = scripts_.LoadModule(dll);
         if (!next) return;  // (知らせた) 古い DLL はそのまま動く
         ReleaseHold();      // (シーンを書き出して読み直す: 試し見の値を持ち込まない)
+        if (Running() && replay_.Mode() != ReplayMode::Off) {
+            log::Warn("リプレイの{}中にスクリプトを入れ替えました: 同じ動きにならないかもしれません",
+                      replay_.Mode() == ReplayMode::Record ? "記録" : "再生");
+        }
         // コルーチンのフレームは古い DLL のもの: DLL が消える前に止める (OnReloaded がまた始めてよい)。
         if (!scripts_.World().coroutines.empty()) {
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
@@ -4474,6 +4717,15 @@ private:
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)
     ui::TypedText typed_;     // ゲームビューが集めた、ゲーム UI の入力欄に打った文字 (次の PlayFrame)
+    // リプレイ (docs/REPLAY.md): 今の記録 / 再生、メニューが頼んだ次の Play、再生するファイル、再生の間の入力。
+    enum class ReplayAsk : uint8_t { None, Record, Play };
+    ReplayRun replay_;
+    ReplayAsk replayAsk_ = ReplayAsk::None;
+    std::optional<ReplayFile> replayFile_;
+    std::string replayName_;
+    InputFrame replayNow_;                      // 再生: このフレームの入力 (ScriptWorld::readInput が返す)
+    std::function<InputFrame()> realReadInput_;  // 再生の間、外しておく本当の入力
+    std::vector<std::string> placement_;        // 置き場所の部品の型 (位置のハッシュ)
     TextInputAsk textAsk_;    // 前のフレームでサービスが言った: 入力欄に打っている
     bool gameTyping_ = false; // その間、このパネルがウィンドウのキーのフォーカスを持っている
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
