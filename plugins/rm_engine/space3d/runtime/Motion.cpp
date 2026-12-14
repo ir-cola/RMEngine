@@ -1,4 +1,4 @@
-// 動きの純粋な計算: Motion.h を見ること。HLSL の同じもの (PostEffects.cpp の kTaaHlsl・Velocity.cpp) と合わせる。
+// 動きの純粋な計算: Motion.h を見ること。HLSL の同じもの (PostEffects.cpp の kPostHlsl3・kPostHlsl4・Velocity.cpp) と合わせる。
 
 #include "rm_engine/space3d/runtime/Motion.h"
 

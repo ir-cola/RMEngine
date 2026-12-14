@@ -37,6 +37,8 @@ std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish) {
     s.vignetteSoftness = finish.vignette.softness;
     s.msaa = finish.antiAlias == FinishAntiAlias::Msaa || finish.antiAlias == FinishAntiAlias::MsaaFxaa;
     s.fxaa = finish.antiAlias == FinishAntiAlias::MsaaFxaa || finish.antiAlias == FinishAntiAlias::Fxaa;
+    s.taa = finish.antiAlias == FinishAntiAlias::Taa;  // (MSAA と FXAA は使わない)
+    s.taaSharpness = finish.taaSharpness;
     s.dof = finish.depthOfField.enabled;
     s.dofFocus = finish.depthOfField.focusDistance;
     s.dofRange = finish.depthOfField.focusRange;

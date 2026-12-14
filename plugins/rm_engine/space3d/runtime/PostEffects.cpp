@@ -174,6 +174,9 @@ float3 FinishOne(float3 c, float3 glow, float scale, float vignette) {
     return t;
 }
 
+// TAA の後のくっきり (kPostHlsl3)。
+float3 TaaSharpen(int2 p, float3 c);
+
 float4 FinishPS(FullOut i) : SV_Target {
     if (postTaa.w > 0.5) {  // 確かめ用: 速度の絵 (ピクセルの動き。止まっている所は灰色、右へ +赤、下へ +緑。32 ピクセルで端)
         const float2 v = VelocityAt(int2(i.pos.xy)) * postDof2.zw;
@@ -226,6 +229,7 @@ float4 FinishPS(FullOut i) : SV_Target {
     sum /= SAMPLES;
 #else
     float4 c = hdr.Load(int3(p, 0));
+    if (postTaa.x > 0.5 && postTaa.y > 0) c.rgb = TaaSharpen(p, max(c.rgb, 0));
     float3 v = lerp(lerp(max(c.rgb, 0), blurred, blurMix), moving, moveMix);
     sum = float4(FinishOne(v, glow, scale, vignette), c.a);
 #endif
@@ -405,6 +409,91 @@ float AdaptPS(FullOut i) : SV_Target {
 }
 )";
 
+// (続き。TAA と物ごとの動きのブレ: Motion.h。数は Motion.h と同じ)
+constexpr char kPostHlsl3[] = R"(
+Texture2D<float4> taaHistory : register(t11);  // 前のフレームの TAA の絵 (1 サンプルの HDR)
+#if SAMPLES > 1
+float4 HdrAt(int2 p) { return hdr.Load(p, 0); }
+#else
+float4 HdrAt(int2 p) { return hdr.Load(int3(p, 0)); }
+#endif
+static const float kTaaStill = 0.1;
+static const float kTaaMoving = 0.35;
+static const float kTaaFastPixels = 8;
+static const float kTaaBoxScale = 1.25;  // 範囲の箱の半分の幅 = 散らばり x これ
+float3 ToYCoCg(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
+float3 FromYCoCg(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+float3 TaaCompress(float3 c) { return c / (1 + max(Luminance(c), 0)); }
+float3 TaaExpand(float3 c) { return c / max(1 - Luminance(c), 1e-4); }
+float3 ClipToBox(float3 h, float3 center, float3 extent) {
+    const float3 v = h - center;
+    const float3 a = abs(v) / max(extent, 1e-6);
+    const float m = max(a.x, max(a.y, a.z));
+    return m > 1 ? center + v / m : h;
+}
+// 前の絵を Catmull-Rom で読む (5 か所の双線形。双線形 1 回よりぼけない)。
+float3 HistoryAt(float2 uv) {
+    const float2 size = postDof2.zw;
+    const float2 at = uv * size;
+    const float2 center = floor(at - 0.5) + 0.5;
+    const float2 f = at - center;
+    const float2 w0 = f * (-0.5 + f * (1 - 0.5 * f));
+    const float2 w1 = 1 + f * f * (-2.5 + 1.5 * f);
+    const float2 w2 = f * (0.5 + f * (2 - 1.5 * f));
+    const float2 w3 = f * f * (-0.5 + 0.5 * f);
+    const float2 w12 = w1 + w2;
+    const float2 t0 = (center - 1) / size, t3 = (center + 2) / size, t12 = (center + w2 / w12) / size;
+    float3 c = taaHistory.SampleLevel(linearClamp, float2(t12.x, t0.y), 0).rgb * (w12.x * w0.y);
+    c += taaHistory.SampleLevel(linearClamp, float2(t0.x, t12.y), 0).rgb * (w0.x * w12.y);
+    c += taaHistory.SampleLevel(linearClamp, t12, 0).rgb * (w12.x * w12.y);
+    c += taaHistory.SampleLevel(linearClamp, float2(t3.x, t12.y), 0).rgb * (w3.x * w12.y);
+    c += taaHistory.SampleLevel(linearClamp, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);
+    const float total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(c / total, 0);
+}
+// TAA: 揺らして描いた今の絵 (hdr) と前の TAA の絵を混ぜる。前の絵は、まわり 3 x 3 の今の色の範囲 (YCoCg・明るい点は丸めて)
+// に収め (ゴーストを消す)、速く動いた所ほど今の絵を多く混ぜる。速度は 3 x 3 の一番手前の点のもの (動く物のふちが残らない)。
+float4 TaaPS(FullOut i) : SV_Target {
+    const int2 p = int2(i.pos.xy);
+    const int2 last = int2(postDof2.zw) - 1;
+    const float4 now = HdrAt(p);
+    const float3 current = max(now.rgb, 0);
+    if (postTaa.z < 0.5) return float4(current, now.a);
+    float3 m1 = 0, m2 = 0;
+    float closest = 2;
+    int2 nearest = p;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            const int2 q = clamp(p + int2(x, y), int2(0, 0), last);
+            const float3 c = ToYCoCg(TaaCompress(max(HdrAt(q).rgb, 0)));
+            m1 += c;
+            m2 += c * c;
+            const float d = DepthAt(q);
+            if (d < closest) {
+                closest = d;
+                nearest = q;
+            }
+        }
+    }
+    const float2 v = VelocityAt(nearest);
+    const float2 beforeUv = i.uv - v;
+    if (any(beforeUv < 0) || any(beforeUv > 1)) return float4(current, now.a);  // (前は絵の外: 今の絵だけ)
+    const float3 mean = m1 / 9;
+    const float3 sigma = sqrt(max(m2 / 9 - mean * mean, 0));
+    const float3 history = FromYCoCg(ClipToBox(ToYCoCg(TaaCompress(HistoryAt(beforeUv))), mean, sigma * kTaaBoxScale));
+    const float w = lerp(kTaaStill, kTaaMoving, saturate(length(v * postDof2.zw) / kTaaFastPixels));
+    return float4(TaaExpand(max(lerp(history, TaaCompress(current), w), 0)), now.a);
+}
+// TAA の後のくっきり (仕上げ: postTaa.y)。上下左右との差を足し、まわりの範囲に収める (輪が出ない)。
+float3 TaaSharpen(int2 p, float3 c) {
+    const int2 last = int2(postDof2.zw) - 1;
+    const float3 a = max(HdrAt(clamp(p + int2(-1, 0), 0, last)).rgb, 0), b = max(HdrAt(clamp(p + int2(1, 0), 0, last)).rgb, 0);
+    const float3 d = max(HdrAt(clamp(p + int2(0, -1), 0, last)).rgb, 0), e = max(HdrAt(clamp(p + int2(0, 1), 0, last)).rgb, 0);
+    const float3 low = min(c, min(min(a, b), min(d, e))), high = max(c, max(max(a, b), max(d, e)));
+    return clamp(c + (c - (a + b + d + e) * 0.25) * postTaa.y * 2, low, high);
+}
+)";
+
 struct PostConstants {
     float tone[4];
     float autoA[4];
@@ -450,12 +539,12 @@ constexpr uint32_t kLumLevels = 8;  // 128 .. 1
 }  // namespace
 
 std::string PostShaderText(unsigned samples) {
-    return std::format("#define SAMPLES {}\n", samples > 1 ? samples : 1) + kColorHlsl + kPostHlsl + kPostHlsl2;
+    return std::format("#define SAMPLES {}\n", samples > 1 ? samples : 1) + kColorHlsl + kPostHlsl + kPostHlsl2 + kPostHlsl3;
 }
 
 struct PostEffects::Programs {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur, cameraVelocity;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur, cameraVelocity, taa;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants, bloomStep;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     Microsoft::WRL::ComPtr<ID3D11BlendState> mix;  // 書く値 x 割合 + 今ある値 x (1 - 割合) (割合はブレンドの係数)
@@ -496,7 +585,7 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
     const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt},
                                                                                      {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp},
                                                                                      {"FxaaPS", &p->fxaa}, {"DofDownPS", &p->dofDown}, {"DofBlurPS", &p->dofBlur},
-                                                                                     {"CameraVelocityPS", &p->cameraVelocity}};
+                                                                                     {"CameraVelocityPS", &p->cameraVelocity}, {"TaaPS", &p->taa}};
     for (const auto& [entry, ps] : pixel) {
         if (!CompileOne(device, text, entry, "ps_4_0", code, error) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, ps->GetAddressOf()))) {
@@ -564,6 +653,31 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
         }
         ldrWidth_ = in.width;
         ldrHeight_ = in.height;
+    }
+    if (in.settings && in.settings->taa && in.samples <= 1 && (!taa_[0] || taaWidth_ != in.width || taaHeight_ != in.height)) {
+        taaWidth_ = taaHeight_ = 0;
+        taaHistory_ = false;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = in.width;
+        td.Height = in.height;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (int k = 0; k < 2; ++k) {
+            taa_[k].Reset();
+            taaTarget_[k].Reset();
+            taaView_[k].Reset();
+            if (FAILED(device->CreateTexture2D(&td, nullptr, &taa_[k])) || FAILED(device->CreateRenderTargetView(taa_[k].Get(), nullptr, &taaTarget_[k])) ||
+                FAILED(device->CreateShaderResourceView(taa_[k].Get(), nullptr, &taaView_[k]))) {
+                taa_[0].Reset();
+                if (error) *error = "TAA の絵を作れませんでした";
+                return false;
+            }
+        }
+        taaWidth_ = in.width;
+        taaHeight_ = in.height;
     }
     const bool wantAuto = in.settings && in.settings->autoExposure;
     const uint32_t levels = in.settings && in.settings->bloom ? BloomLevels(in.width, in.height) : 0;
@@ -818,6 +932,15 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ID3D11ShaderResourceView* velocity = velocityNow_ ? velocityView_.Get() : nullptr;
     velocityNow_ = false;
     if (velocity && in.settings && s.showVelocity) k.taa[3] = 1;
+    // TAA: 1 サンプルの絵で、速度の絵があるときだけ (無いフレームは前の絵を捨てる: 次に使うときは今の絵から始める)。
+    const bool taa = in.settings && s.taa && in.samples <= 1 && velocity && in.depthView && taa_[0] && taaWidth_ == in.width && taaHeight_ == in.height;
+    if (taa) {
+        k.taa[0] = 1;
+        k.taa[1] = std::clamp(finite(s.taaSharpness, 0), 0.f, 1.f);
+        k.taa[2] = taaHistory_ ? 1.f : 0.f;
+    } else {
+        taaHistory_ = false;
+    }
     // 次のフレームの「前のカメラ」(揺らしなし)。
     previousViewProj_ = in.cleanProjection * in.view;
     hasPrevious_ = true;
@@ -844,10 +967,30 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->RSSetState(nullptr);
-    ID3D11ShaderResourceView* noViews[11] = {};
+    ID3D11ShaderResourceView* noViews[12] = {};
+
+    // TAA: 今の絵と前の TAA の絵を混ぜて、もう一方の絵へ。この後の仕上げは全部この絵を読む (揺れの無い絵)。
+    ID3D11ShaderResourceView* hdrView = in.hdrView;
+    if (taa) {
+        const int next = 1 - taaNow_;
+        ID3D11RenderTargetView* t = taaTarget_[next].Get();
+        ctx->OMSetRenderTargets(1, &t, nullptr);
+        const D3D11_VIEWPORT tv{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
+        ctx->RSSetViewports(1, &tv);
+        ID3D11ShaderResourceView* views[12] = {in.hdrView, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, in.depthView, nullptr, velocity,
+                                               taaView_[taaNow_].Get()};
+        ctx->PSSetShaderResources(0, 12, views);
+        ctx->PSSetShader(p.taa.Get(), nullptr, 0);
+        ctx->Draw(3, 0);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(0, 12, noViews);
+        taaNow_ = next;
+        taaHistory_ = true;
+        hdrView = taaView_[next].Get();
+    }
 
     // 自動露出とブルームが読む、1 サンプルの HDR。
-    ID3D11ShaderResourceView* src = in.hdrView;
+    ID3D11ShaderResourceView* src = hdrView;
     if ((autoExposure || levels > 0 || dof || k.motion[0] > 0) && in.samples > 1) {
         ctx->ResolveSubresource(resolved_.Get(), 0, in.hdr, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
         src = resolvedView_.Get();
@@ -948,7 +1091,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
     const bool depthUsed = dof || k.motion[0] > 0;
-    ID3D11ShaderResourceView* views[11] = {in.hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
+    ID3D11ShaderResourceView* views[11] = {hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
                                            lutView_.Get(), depthUsed ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr, velocity};
     ctx->PSSetShaderResources(0, 11, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);

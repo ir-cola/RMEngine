@@ -115,6 +115,13 @@ private:
     Ptr<ID3D11ShaderResourceView> velocityView_;
     uint32_t velocityWidth_ = 0, velocityHeight_ = 0;
     unsigned velocitySamples_ = 0;
+    // TAA の絵 (1 サンプルの HDR を 2 枚。今のフレームは taaNow_ に書き、次のフレームはそれを前の絵として読む)。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> taa_[2];
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> taaTarget_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> taaView_[2];
+    uint32_t taaWidth_ = 0, taaHeight_ = 0;
+    int taaNow_ = 0;
+    bool taaHistory_ = false;  // taaView_[taaNow_] に前のフレームの絵がある
     bool velocityNow_ = false;
     // 前のフレームのカメラ (ワールド -> クリップ。揺らしなし。速度の絵・動きのブレ)。Run の最後に今のものにする。
     Mat4 previousViewProj_;

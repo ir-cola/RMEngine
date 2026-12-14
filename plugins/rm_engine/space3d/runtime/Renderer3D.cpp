@@ -1540,7 +1540,7 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
 
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
-    if (const bool msaa = !frame.post || frame.post->msaa; msaa != msaa_) {
+    if (const bool msaa = !frame.post || (frame.post->msaa && !frame.post->taa); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
         msaa_ = msaa;
         picture_.Reset();
     }

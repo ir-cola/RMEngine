@@ -51,9 +51,6 @@ private:
 // 前のフレームから動いたか (置き場所か骨の行列が 1 つでも違う)。
 bool Moved(const MotionMemory::Before& before, const Mat4& world, std::span<const BoneMatrix> bones);
 
-// 速度の絵の「書いていない」印 (速度の x がこれより大きい: その点はカメラの動きだけ)。シェーダーの kNoVelocity と同じ。
-inline constexpr float kNoVelocity = 2048.f;
-
 // TAA: 今の絵を混ぜる割合 (残りは前の絵)。止まっている所 kTaaStill、速さ (ピクセル / フレーム) が kTaaFastPixels 以上で kTaaMoving。
 inline constexpr float kTaaStill = 0.1f;
 inline constexpr float kTaaMoving = 0.35f;

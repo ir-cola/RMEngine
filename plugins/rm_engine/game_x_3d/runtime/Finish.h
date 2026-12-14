@@ -68,6 +68,7 @@ enum class FinishAntiAlias {
     RM_ITEM(Label="MSAA 4x (物のふちがきれい)") Msaa,
     RM_ITEM(Label="MSAA 4x + FXAA (細い光や模様のふちも)") MsaaFxaa,
     RM_ITEM(Label="FXAA だけ (軽い。少しぼやける)") Fxaa,
+    RM_ITEM(Label="TAA (前のフレームと混ぜる。細い線や模様もちらつかない)") Taa,
 };
 
 RM_STRUCT(Label="ブルーム")
@@ -121,8 +122,10 @@ struct Finish {
     RM_PROPERTY(Edit, Label="すき間の影 (AO)", ShowIf="enabled") FinishAo ao;
     RM_PROPERTY(Edit, Label="被写界深度", ShowIf="enabled") FinishDof depthOfField;
     RM_PROPERTY(Edit, Label="動きのブレ", ShowIf="enabled") FinishMotionBlur motionBlur;
-    RM_PROPERTY(Edit, Label="ギザギザ取り", Tooltip="物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)", ShowIf="enabled")
+    RM_PROPERTY(Edit, Label="ギザギザ取り", Tooltip="物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける) / TAA: 毎フレーム少しずらして描き、前のフレームと混ぜる (細い線・草・模様のちらつきも消える。MSAA は使わない。速く動く所は少しぼやける)", ShowIf="enabled")
     FinishAntiAlias antiAlias = FinishAntiAlias::Msaa;
+    RM_PROPERTY(Edit, Label="TAA のくっきり", Tooltip="TAA は前のフレームと混ぜるので少しやわらかくなります。その分ふちを立てる強さ (0: そのまま)", Min=0, Max=1, Step=0.05, ShowIf="enabled&antiAlias=Taa")
+    float taaSharpness = 0.25f;
     // 2026-12-14 (docs/POST_EFFECTS.md 14 章)。
     RM_PROPERTY(Edit, Label="速度の絵を見る (確かめ用)", Tooltip="仕上げの代わりに、各点が前のフレームからどれだけ動いたかを色で見せます (止まっている所は灰色、右へ動く所は赤く、下へ動く所は緑に)。TAA と動きのブレが使う絵です", ShowIf="enabled")
     bool showVelocity = false;

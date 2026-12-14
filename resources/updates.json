@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.157",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: ギザギザ取りに TAA を足しました。毎フレーム少しずらして描き、前のフレームの絵と混ぜるので、細い線・草・模様のちらつきも消えます (MSAA は使いません)。「TAA のくっきり」でやわらかさを戻せます",
+          "en": "3D finishing: added TAA to Anti-aliasing. It draws slightly shifted every frame and blends with the previous frame, so thin lines, grass and patterns stop flickering too (MSAA is not used). TAA sharpness brings back crispness"
+        }
+      ]
+    },
+    {
       "version": "0.0.156",
       "date": "2026-12-14",
       "items": [

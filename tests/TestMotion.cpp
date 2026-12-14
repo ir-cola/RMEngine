@@ -185,3 +185,20 @@ RM_TEST(Motion_VelocityShadersCompile) {
     for (const unsigned samples : {1u, 4u}) CHECK(CompilesMotion(PostShaderText(samples), "CameraVelocityPS", "ps_4_0", &error));
     if (!error.empty()) std::printf("%s\n", error.c_str());
 }
+
+// TAA: 設定「仕上げ」のギザギザ取りで TAA を選ぶと、MSAA と FXAA は使わない。くっきりが渡る。TAA のシェーダーがコンパイルできる。
+RM_TEST(Motion_TaaSettingsAndShader) {
+    game_x_3d::Finish finish;
+    CHECK(!game_x_3d::PostSettingsOf(finish)->taa);
+    finish.antiAlias = game_x_3d::FinishAntiAlias::Taa;
+    finish.taaSharpness = 0.6f;
+    const auto s = game_x_3d::PostSettingsOf(finish);
+    CHECK(s->taa && !s->msaa && !s->fxaa && s->taaSharpness == 0.6f && WantsVelocity(&*s));
+    std::string error;
+    for (const unsigned samples : {1u, 4u}) {
+        const std::string text = PostShaderText(samples);
+        CHECK(CompilesMotion(text, "TaaPS", "ps_4_0", &error));
+        CHECK(CompilesMotion(text, "FinishPS", "ps_4_0", &error));
+    }
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+}
