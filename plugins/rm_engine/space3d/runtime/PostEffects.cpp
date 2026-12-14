@@ -3,6 +3,7 @@
 #include "rm_engine/space3d/runtime/PostEffects.h"
 
 #include "base/Log.h"
+#include "rm_engine/space3d/runtime/Motion.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/View.h"
 
@@ -174,8 +175,9 @@ float3 FinishOne(float3 c, float3 glow, float scale, float vignette) {
     return t;
 }
 
-// TAA の後のくっきり (kPostHlsl3)。
+// TAA の後のくっきり (kPostHlsl3)・動きのブレ (kPostHlsl4)。
 float3 TaaSharpen(int2 p, float3 c);
+float3 MotionBlurAt(int2 p, out float amount);
 
 float4 FinishPS(FullOut i) : SV_Target {
     if (postTaa.w > 0.5) {  // 確かめ用: 速度の絵 (ピクセルの動き。止まっている所は灰色、右へ +赤、下へ +緑。32 ピクセルで端)
@@ -199,26 +201,10 @@ float4 FinishPS(FullOut i) : SV_Target {
         blurMix = smoothstep(0.5, 2, DofAmount(DistanceAt(p)) * postDof2.y);
         blurred = dofMap.SampleLevel(linearClamp, i.uv, 0).rgb;
     }
-    // 動きのブレ: 前のフレームのカメラで映した場所からの動きに沿って、1 サンプルの HDR (source) を 8 か所読む。
+    // 動きのブレ: 速度の絵に沿って、1 サンプルの HDR (source) を読む (MotionBlurAt。物ごと・カメラ)。
     float3 moving = 0;
     float moveMix = 0;
-    if (postMotion.x > 0.5) {
-        float4 world = mul(postInvViewProj, float4(i.uv.x * 2 - 1, 1 - i.uv.y * 2, DepthAt(p), 1));
-        float4 before = mul(postPrevViewProj, float4(world.xyz / world.w, 1));
-        if (before.w > 1e-5) {
-            float2 beforeUv = float2(before.x / before.w * 0.5 + 0.5, 0.5 - before.y / before.w * 0.5);
-            float2 move = (i.uv - beforeUv) * postDof2.zw * postMotion.y;  // (ピクセル)
-            float len = length(move);
-            if (len > postMotion.z) move *= postMotion.z / len;
-            len = min(len, postMotion.z);
-            moveMix = smoothstep(0.5, 1.5, len);
-            if (moveMix > 0) {
-                float2 stride = move / postDof2.zw;
-                [unroll] for (int k = 0; k < 8; ++k) moving += max(source.SampleLevel(linearClamp, i.uv + stride * ((k + 0.5) / 8 - 0.5), 0).rgb, 0);
-                moving /= 8;
-            }
-        }
-    }
+    if (postMotion.x > 0.5) moving = MotionBlurAt(p, moveMix);
     float4 sum = 0;
 #if SAMPLES > 1
     [unroll] for (int s = 0; s < SAMPLES; ++s) {
@@ -494,6 +480,87 @@ float3 TaaSharpen(int2 p, float3 c) {
 }
 )";
 
+// (続き。物ごとの動きのブレ: 速度の絵を 16 x 16 の四角ごとにまとめ、ブレの向きと長さを決める。McGuire の作り方)
+constexpr char kPostHlsl4[] = R"(
+Texture2D<float2> motionTiles : register(t12);  // 四角ごとの一番長い動き (ピクセル)。MotionTilePS / MotionNeighborPS
+static const int kMotionTile = 16;               // Motion.h と同じ
+// 点 p のブレの動き (ピクセル。1/60 秒にそろえ、一番長いブレで切る)。「カメラの動きでもブレる」が切: カメラの分を引く。
+float2 BlurVelocity(int2 p) {
+    p = clamp(p, int2(0, 0), int2(postDof2.zw) - 1);
+    float2 v = VelocityAt(p);
+    if (postMotion2.x < 0.5) v -= CameraVelocity((p + 0.5) / postDof2.zw, DepthAt(p));
+    v *= postDof2.zw * postMotion.y;
+    const float len = length(v);
+    return len > postMotion.z ? v * (postMotion.z / len) : v;
+}
+// 四角 (kMotionTile x kMotionTile) の中で一番長い動き。
+float2 MotionTilePS(FullOut i) : SV_Target {
+    const int2 first = int2(i.pos.xy) * kMotionTile;
+    float2 best = 0;
+    float bestLen = 0;
+    for (int y = 0; y < kMotionTile; ++y) {
+        for (int x = 0; x < kMotionTile; ++x) {
+            const float2 v = BlurVelocity(first + int2(x, y));
+            const float l = dot(v, v);
+            if (l > bestLen) {
+                bestLen = l;
+                best = v;
+            }
+        }
+    }
+    return best;
+}
+// まわり 3 x 3 の四角で一番長い動き (となりの四角から伸びてくるブレも拾う)。
+float2 MotionNeighborPS(FullOut i) : SV_Target {
+    const int2 p = int2(i.pos.xy);
+    uint w, h;
+    motionTiles.GetDimensions(w, h);
+    float2 best = 0;
+    float bestLen = 0;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            const float2 v = motionTiles.Load(int3(clamp(p + int2(x, y), int2(0, 0), int2(w, h) - 1), 0));
+            const float l = dot(v, v);
+            if (l > bestLen) {
+                bestLen = l;
+                best = v;
+            }
+        }
+    }
+    return best;
+}
+// 手前か (a が b より手前: 1、奥: 0。目からの距離のやわらかい比べ)。
+float InFront(float a, float b) { return saturate(1 - (a - b) / (0.02 * b + 0.05)); }
+// ブレの重み: 動きの長さ `len` の物が、距離 `d` の所まで届くか。
+float Cone(float d, float len) { return saturate(1 - d / max(len, 1e-3)); }
+float Cylinder(float d, float len) { return 1 - smoothstep(0.95 * len, 1.05 * len, d); }
+// 点 p の動きのブレの色 (source: 1 サンプルの HDR)。`amount`: 元の色と混ぜる割合 (0: ブレない)。
+float3 MotionBlurAt(int2 p, out float amount) {
+    amount = 0;
+    const float2 most = motionTiles.Load(int3(p / kMotionTile, 0));
+    const float mostLen = length(most);
+    if (mostLen < 0.5) return 0;
+    amount = smoothstep(0.5, 1.5, mostLen);
+    const float2 vc = BlurVelocity(p);
+    const float lc = max(length(vc), 0.5);
+    const float zc = DistanceAt(p);
+    float3 sum = max(source.Load(int3(p, 0)).rgb, 0) / lc;
+    float total = 1 / lc;
+    const float noise = frac(52.9829189 * frac(dot(float2(p), float2(0.06711056, 0.00583715)))) - 0.5;  // (帯を消すずらし)
+    [unroll] for (int k = 0; k < 10; ++k) {
+        const float t = lerp(-1, 1, (k + 0.5 + noise) / 10);
+        const int2 q = clamp(int2(floor(p + 0.5 + most * t)), int2(0, 0), int2(postDof2.zw) - 1);
+        const float d = mostLen * abs(t);
+        const float ls = length(BlurVelocity(q));
+        const float zs = DistanceAt(q);
+        const float w = InFront(zs, zc) * Cone(d, ls) + InFront(zc, zs) * Cone(d, lc) + Cylinder(d, ls) * Cylinder(d, lc) * 2;
+        sum += max(source.Load(int3(q, 0)).rgb, 0) * w;
+        total += w;
+    }
+    return sum / total;
+}
+)";
+
 struct PostConstants {
     float tone[4];
     float autoA[4];
@@ -539,12 +606,12 @@ constexpr uint32_t kLumLevels = 8;  // 128 .. 1
 }  // namespace
 
 std::string PostShaderText(unsigned samples) {
-    return std::format("#define SAMPLES {}\n", samples > 1 ? samples : 1) + kColorHlsl + kPostHlsl + kPostHlsl2 + kPostHlsl3;
+    return std::format("#define SAMPLES {}\n", samples > 1 ? samples : 1) + kColorHlsl + kPostHlsl + kPostHlsl2 + kPostHlsl3 + kPostHlsl4;
 }
 
 struct PostEffects::Programs {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur, cameraVelocity, taa;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> finish, lum, adapt, bloomDown, bloomUp, fxaa, dofDown, dofBlur, cameraVelocity, taa, motionTile, motionNeighbor;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants, bloomStep;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
     Microsoft::WRL::ComPtr<ID3D11BlendState> mix;  // 書く値 x 割合 + 今ある値 x (1 - 割合) (割合はブレンドの係数)
@@ -585,7 +652,7 @@ std::shared_ptr<PostEffects::Programs> ProgramsFor(ID3D11Device* device, unsigne
     const std::pair<const char*, Microsoft::WRL::ComPtr<ID3D11PixelShader>*> pixel[] = {{"FinishPS", &p->finish}, {"LumPS", &p->lum}, {"AdaptPS", &p->adapt},
                                                                                      {"BloomDownPS", &p->bloomDown}, {"BloomUpPS", &p->bloomUp},
                                                                                      {"FxaaPS", &p->fxaa}, {"DofDownPS", &p->dofDown}, {"DofBlurPS", &p->dofBlur},
-                                                                                     {"CameraVelocityPS", &p->cameraVelocity}, {"TaaPS", &p->taa}};
+                                                                                     {"CameraVelocityPS", &p->cameraVelocity}, {"TaaPS", &p->taa}, {"MotionTilePS", &p->motionTile}, {"MotionNeighborPS", &p->motionNeighbor}};
     for (const auto& [entry, ps] : pixel) {
         if (!CompileOne(device, text, entry, "ps_4_0", code, error) ||
             FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, ps->GetAddressOf()))) {
@@ -678,6 +745,32 @@ bool PostEffects::Ensure(ID3D11Device* device, const Input& in, std::string* err
         }
         taaWidth_ = in.width;
         taaHeight_ = in.height;
+    }
+    const uint32_t tilesW = MotionTiles(in.width), tilesH = MotionTiles(in.height);
+    if (in.settings && in.settings->motionBlur && in.depthView && (!motionTiles_[0] || motionTilesWidth_ != tilesW || motionTilesHeight_ != tilesH)) {
+        motionTilesWidth_ = motionTilesHeight_ = 0;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = tilesW;
+        td.Height = tilesH;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R16G16_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (int k = 0; k < 2; ++k) {
+            motionTiles_[k].Reset();
+            motionTilesTarget_[k].Reset();
+            motionTilesView_[k].Reset();
+            if (FAILED(device->CreateTexture2D(&td, nullptr, &motionTiles_[k])) ||
+                FAILED(device->CreateRenderTargetView(motionTiles_[k].Get(), nullptr, &motionTilesTarget_[k])) ||
+                FAILED(device->CreateShaderResourceView(motionTiles_[k].Get(), nullptr, &motionTilesView_[k]))) {
+                motionTiles_[0].Reset();
+                if (error) *error = "動きのブレの絵を作れませんでした";
+                return false;
+            }
+        }
+        motionTilesWidth_ = tilesW;
+        motionTilesHeight_ = tilesH;
     }
     const bool wantAuto = in.settings && in.settings->autoExposure;
     const uint32_t levels = in.settings && in.settings->bloom ? BloomLevels(in.width, in.height) : 0;
@@ -920,13 +1013,15 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         k.dof2[1] = dofRadius;
     }
     FillCamera(k, in, PreviousViewProj());
-    // 動きのブレ: 前のフレームのカメラがあるときだけ (無い・時間が進まない: ブレない)。
+    // 動きのブレ: 前のフレームのカメラと、このフレームの速度の絵があるときだけ (無い・時間が進まない: ブレない)。
     const float motionScale = MotionScale(s.motionStrength, in.dt);
-    const bool motion = in.settings && s.motionBlur && in.depthView && hasPrevious_ && motionScale > 0;
+    const bool motion = in.settings && s.motionBlur && in.depthView && hasPrevious_ && motionScale > 0 && velocityNow_ && motionTiles_[0] &&
+                        motionTilesWidth_ == MotionTiles(in.width) && motionTilesHeight_ == MotionTiles(in.height);
     if (motion) {
         k.motion[0] = 1;
         k.motion[1] = motionScale;
         k.motion[2] = MotionLimit(in.height, s.motionMax);
+        k.motion2[0] = s.motionCamera ? 1.f : 0.f;
     }
     // 速度の絵 (BeginVelocity がこのフレームに書いたもの)。
     ID3D11ShaderResourceView* velocity = velocityNow_ ? velocityView_.Get() : nullptr;
@@ -967,7 +1062,7 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(nullptr, 0);
     ctx->RSSetState(nullptr);
-    ID3D11ShaderResourceView* noViews[12] = {};
+    ID3D11ShaderResourceView* noViews[13] = {};
 
     // TAA: 今の絵と前の TAA の絵を混ぜて、もう一方の絵へ。この後の仕上げは全部この絵を読む (揺れの無い絵)。
     ID3D11ShaderResourceView* hdrView = in.hdrView;
@@ -1084,6 +1179,26 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
         ctx->PSSetShaderResources(6, 1, noViews);
     }
 
+    // 動きのブレの四角: 四角ごとの一番長い動き -> まわり 3 x 3 の一番長い動き (仕上げが読む)。
+    if (motion) {
+        const D3D11_VIEWPORT mv{0, 0, static_cast<float>(motionTilesWidth_), static_cast<float>(motionTilesHeight_), 0, 1};
+        ctx->RSSetViewports(1, &mv);
+        ID3D11RenderTargetView* t0 = motionTilesTarget_[0].Get();
+        ctx->OMSetRenderTargets(1, &t0, nullptr);
+        ctx->PSSetShaderResources(8, 1, &in.depthView);
+        ctx->PSSetShaderResources(10, 1, &velocity);
+        ctx->PSSetShader(p.motionTile.Get(), nullptr, 0);
+        ctx->Draw(3, 0);
+        ID3D11RenderTargetView* t1 = motionTilesTarget_[1].Get();
+        ctx->OMSetRenderTargets(1, &t1, nullptr);
+        ID3D11ShaderResourceView* tiles = motionTilesView_[0].Get();
+        ctx->PSSetShaderResources(12, 1, &tiles);
+        ctx->PSSetShader(p.motionNeighbor.Get(), nullptr, 0);
+        ctx->Draw(3, 0);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(0, 13, noViews);
+    }
+
     // 仕上げ: 8 ビットの描き先へ (FXAA のときは、まず 1 サンプルの絵へ)。
     const bool fxaa = in.settings && s.fxaa && ldrView_ && ldrWidth_ == in.width && ldrHeight_ == in.height;
     ID3D11RenderTargetView* finishTarget = fxaa ? ldrTarget_.Get() : in.target;
@@ -1091,12 +1206,13 @@ bool PostEffects::Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Inpu
     const D3D11_VIEWPORT vp{0, 0, static_cast<float>(in.width), static_cast<float>(in.height), 0, 1};
     ctx->RSSetViewports(1, &vp);
     const bool depthUsed = dof || k.motion[0] > 0;
-    ID3D11ShaderResourceView* views[11] = {hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
-                                           lutView_.Get(), depthUsed ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr, velocity};
-    ctx->PSSetShaderResources(0, 11, views);
+    ID3D11ShaderResourceView* views[13] = {hdrView, evView, k.motion[0] > 0 ? src : nullptr, nullptr, nullptr, levels > 0 ? bloomView_[0].Get() : nullptr, nullptr,
+                                           lutView_.Get(), depthUsed ? in.depthView : nullptr, dof ? dofView_[1].Get() : nullptr, velocity,
+                                           nullptr, motion ? motionTilesView_[1].Get() : nullptr};
+    ctx->PSSetShaderResources(0, 13, views);
     ctx->PSSetShader(p.finish.Get(), nullptr, 0);
     ctx->Draw(3, 0);
-    ctx->PSSetShaderResources(0, 11, noViews);
+    ctx->PSSetShaderResources(0, 13, noViews);
     if (fxaa) {
         ctx->OMSetRenderTargets(1, &in.target, nullptr);
         ID3D11ShaderResourceView* ldr = ldrView_.Get();

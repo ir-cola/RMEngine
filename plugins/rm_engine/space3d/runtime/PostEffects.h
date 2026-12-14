@@ -122,6 +122,11 @@ private:
     uint32_t taaWidth_ = 0, taaHeight_ = 0;
     int taaNow_ = 0;
     bool taaHistory_ = false;  // taaView_[taaNow_] に前のフレームの絵がある
+    // 物ごとの動きのブレの四角 (Motion.h の kMotionTile 四方ごとの一番長い動き / そのまわり 3 x 3 の一番長い動き)。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> motionTiles_[2];
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> motionTilesTarget_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> motionTilesView_[2];
+    uint32_t motionTilesWidth_ = 0, motionTilesHeight_ = 0;
     bool velocityNow_ = false;
     // 前のフレームのカメラ (ワールド -> クリップ。揺らしなし。速度の絵・動きのブレ)。Run の最後に今のものにする。
     Mat4 previousViewProj_;

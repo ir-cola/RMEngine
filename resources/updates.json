@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.158",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: 動きのブレが、カメラだけでなく動く物 (投げた物・走るキャラクターの手足など) にも付くようになりました。「カメラの動きでもブレる」を切ると、動く物だけがブレます",
+          "en": "3D finishing: Motion Blur now also blurs moving objects (thrown objects, the arms and legs of a running character), not just the camera. Turn off Blur from camera motion too to blur only moving objects"
+        }
+      ]
+    },
+    {
       "version": "0.0.157",
       "date": "2026-12-14",
       "items": [

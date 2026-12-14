@@ -280,7 +280,7 @@
   "手前もぼかす": "Blur near side too",
   "外すと、ピントより奥だけをぼかします": "When off, only what is beyond the focus is blurred",
   "動きのブレ": "Motion blur",
-  "カメラを速く動かしたり回したりしたとき、絵が動く向きに流れてブレます (物だけが動くときはブレません)": "When the camera moves or turns quickly, the picture streaks in the direction of motion (objects moving on their own are not blurred)",
+  "速く動く物や、カメラを速く動かしたり回したりしたとき、動く向きに絵がブレます": "Fast-moving objects, or the picture when the camera moves or turns quickly, blur in the direction of motion",
   "1: 1/60 秒のあいだに動いた分だけブレる (フレームの速さによらない)": "1: blurs by the motion over 1/60 of a second (independent of the frame rate)",
   "一番長いブレ (%)": "Longest blur (%)",
   "ブレの長さの上限 (画面の高さに対する %)": "Upper limit of the blur length (% of the screen height)",
@@ -298,5 +298,7 @@
   "仕上げの代わりに、各点が前のフレームからどれだけ動いたかを色で見せます (止まっている所は灰色、右へ動く所は赤く、下へ動く所は緑に)。TAA と動きのブレが使う絵です": "Instead of the finish, shows in color how far each point moved since the previous frame (still areas are gray, motion to the right turns red, downward motion turns green). TAA and motion blur use this picture",
   "TAA (前のフレームと混ぜる。細い線や模様もちらつかない)": "TAA (blends with the previous frame; thin lines and patterns do not flicker)",
   "TAA のくっきり": "TAA sharpness",
-  "TAA は前のフレームと混ぜるので少しやわらかくなります。その分ふちを立てる強さ (0: そのまま)": "TAA blends with the previous frame, so the picture gets slightly soft. How strongly to sharpen edges to make up for it (0: as is)"
+  "TAA は前のフレームと混ぜるので少しやわらかくなります。その分ふちを立てる強さ (0: そのまま)": "TAA blends with the previous frame, so the picture gets slightly soft. How strongly to sharpen edges to make up for it (0: as is)",
+  "カメラの動きでもブレる": "Blur from camera motion too",
+  "切ると、動く物だけがブレます (カメラを回しても背景はブレない)": "When off, only moving objects blur (turning the camera does not blur the background)"
 }

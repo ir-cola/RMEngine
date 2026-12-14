@@ -47,6 +47,7 @@ std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish) {
     s.motionBlur = finish.motionBlur.enabled;
     s.motionStrength = finish.motionBlur.strength;
     s.motionMax = finish.motionBlur.maxLength;
+    s.motionCamera = finish.motionBlur.cameraMotion;
     s.showVelocity = finish.showVelocity;
     s.ao = finish.ao.enabled;
     s.aoIntensity = finish.ao.intensity;

@@ -202,3 +202,21 @@ RM_TEST(Motion_TaaSettingsAndShader) {
     }
     if (!error.empty()) std::printf("%s\n", error.c_str());
 }
+
+// 物ごとの動きのブレ: 「カメラの動きでもブレる」(既定オン) が渡る。四角のシェーダーと仕上げがコンパイルできる。
+RM_TEST(Motion_BlurSettingsAndShader) {
+    game_x_3d::Finish finish;
+    CHECK(game_x_3d::PostSettingsOf(finish)->motionCamera && PostSettings{}.motionCamera);
+    finish.motionBlur.enabled = true;
+    finish.motionBlur.cameraMotion = false;
+    const auto s = game_x_3d::PostSettingsOf(finish);
+    CHECK(s->motionBlur && !s->motionCamera && WantsVelocity(&*s));
+    std::string error;
+    for (const unsigned samples : {1u, 4u}) {
+        const std::string text = PostShaderText(samples);
+        CHECK(CompilesMotion(text, "MotionTilePS", "ps_4_0", &error));
+        CHECK(CompilesMotion(text, "MotionNeighborPS", "ps_4_0", &error));
+        CHECK(CompilesMotion(text, "FinishPS", "ps_4_0", &error));
+    }
+    if (!error.empty()) std::printf("%s\n", error.c_str());
+}

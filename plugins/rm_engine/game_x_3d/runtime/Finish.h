@@ -56,10 +56,11 @@ struct FinishDof {
 
 RM_STRUCT(Label="動きのブレ")
 struct FinishMotionBlur {
-    RM_PROPERTY(Edit, Label="使う", Tooltip="カメラを速く動かしたり回したりしたとき、絵が動く向きに流れてブレます (物だけが動くときはブレません)")
+    RM_PROPERTY(Edit, Label="使う", Tooltip="速く動く物や、カメラを速く動かしたり回したりしたとき、動く向きに絵がブレます")
     bool enabled = false;
     RM_PROPERTY(Edit, Label="強さ", Tooltip="1: 1/60 秒のあいだに動いた分だけブレる (フレームの速さによらない)", Min=0, Max=4, Step=0.05, ShowIf="enabled") float strength = 0.5f;
     RM_PROPERTY(Edit, Label="一番長いブレ (%)", Tooltip="ブレの長さの上限 (画面の高さに対する %)", Min=0, Max=25, Step=0.5, ShowIf="enabled") float maxLength = 4.f;
+    RM_PROPERTY(Edit, Label="カメラの動きでもブレる", Tooltip="切ると、動く物だけがブレます (カメラを回しても背景はブレない)", ShowIf="enabled") bool cameraMotion = true;
 };
 
 RM_ENUM(Label="ギザギザ取り")
