@@ -138,6 +138,7 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestDecals.cpp" />
     <ClCompile Include="TestPath.cpp" />
     <ClCompile Include="TestPathCarry.cpp" />
     <ClCompile Include="TestPathBranch.cpp" />
@@ -602,6 +603,16 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)vehicles\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\DecalCut.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\DecalStamps.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\ScriptDecals.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\DecalMeshes.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)decals\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\decals_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)decals_x_physics\</ObjectFileName>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

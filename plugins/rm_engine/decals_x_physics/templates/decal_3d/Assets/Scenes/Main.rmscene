@@ -1,0 +1,467 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 12,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              3.2,
+              -8
+            ],
+            "rotation": [
+              16,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        },
+        {
+          "type": "rm::decals_x_physics::DecalShooter",
+          "data": {
+            "look": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              30,
+              0.2,
+              30
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              2.5,
+              6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              16,
+              5,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.82,
+              0.76,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "弾の跡 (見本)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.5,
+              -5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::decals::Decal",
+          "data": {
+            "picture": "d3ca1e5b7f2a4c19b6e08d4a2f7c1b31",
+            "size": [
+              0.45,
+              0.3,
+              0.45
+            ],
+            "fadeStart": 70,
+            "fadeEnd": 85,
+            "placed": false,
+            "keep": 80,
+            "life": 20,
+            "fadeOut": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3.5,
+              1,
+              2
+            ],
+            "rotation": [
+              0,
+              25,
+              0
+            ],
+            "scale": [
+              2,
+              2,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.65,
+              0.8,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "球",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3.5,
+              1.2,
+              2.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2.4,
+              2.4,
+              2.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.85,
+              0.6,
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Mesh"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "道の印",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              -2.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::decals::Decal",
+          "data": {
+            "picture": "d3ca1e5b7f2a4c19b6e08d4a2f7c1b33",
+            "color": [
+              0.35,
+              0.9,
+              0.55,
+              0.9
+            ],
+            "size": [
+              1.6,
+              1,
+              1.6
+            ],
+            "roughness": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "回る台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Spin",
+          "data": {
+            "degreesPerSecond": [
+              0,
+              45,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "name": "浮かぶ球",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.6,
+              -3.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.7,
+              0.7,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.95,
+              0.85,
+              0.35,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 9,
+      "name": "影の印",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              -3.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::decals::Decal",
+          "data": {
+            "picture": "d3ca1e5b7f2a4c19b6e08d4a2f7c1b32",
+            "size": [
+              1.1,
+              1.5,
+              1.1
+            ],
+            "fadeStart": 40,
+            "fadeEnd": 70
+          }
+        }
+      ]
+    }
+  ]
+}

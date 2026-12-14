@@ -39,6 +39,9 @@
 #include "rm_engine/paths/runtime/Register.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/tween/runtime/Motion.h"
+#include "rm_engine/decals/runtime/Decal.h"
+#include "rm_engine/decals_x_physics/runtime/Id.h"
+#include "rm_engine/decals_x_physics/runtime/Register.h"
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles/runtime/Register.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
@@ -336,11 +339,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 20);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物の見本を足した
+    CHECK(tree.templates.size() == 21);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・デカールの見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "decals"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -396,6 +399,9 @@ RM_TEST(Template_ThePlugins) {
     registry.BeginPlugin(vehicles::kPluginId.Id());  // (テンプレートのスクリプト 乗り物の操作)
     vehicles::RegisterRuntime(registry);
     registry.EndPlugin();
+    registry.BeginPlugin(decals_x_physics::kPluginId.Id());  // (テンプレートのスクリプト 弾の跡を撃つ)
+    decals_x_physics::RegisterRuntime(registry);
+    registry.EndPlugin();
     ScriptWorld scriptWorld;
     const RmApi scriptApi = MakeScriptApi(scriptWorld);
     ScriptModule builtins;
@@ -427,6 +433,7 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_ui_x_3d::UiWorld>());
             types.push_back(&reflect::TypeOf<vehicles::Vehicle>());
             types.push_back(&reflect::TypeOf<vehicles_x_audio::EngineSound>());
+            types.push_back(&reflect::TypeOf<decals::Decal>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
             scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
