@@ -458,14 +458,31 @@ constexpr char kTerrainHlsl[] = R"(
 // 絵の傾き (ddx / ddy) は先に出して SampleGrad で読む。層の絵は 1 枚ずつ結ぶ (テクスチャの配列にしない: 層ごとに
 // 大きさや圧縮が違ってよい)。DRAW.y がその数値 (Renderer3D.cpp の AddTerrain): 見出し (x: 層の数)・繰り返しの大きさ
 // 2 つ (層 0..3・4..7。m)・層ごとの材質 5 つずつ (LoadLook と同じ並び: 色・絵の印・金属 / ラフネス・発光・絵の繰り返し)。
-// 見出しの y: 崖で横からも貼る層の bit (triplanar。段階 9)。
-Texture2D splatA : register(t12);              // 層 0..3 の重み (点ごとに 1 テクセル)
+// 見出しの y: 崖で横からも貼る層の bit (triplanar。段階 9)。z: 粗い絵の点の間 (stride)、w: 1 = 区画の絵がある (段階 10 の残り)。
+// 地形の絵 (Renderer3D.h の GpuTerrainMaps): 地形全体の粗い絵 (stride 点おき) と、近くの区画の絵 (区画 1 つ = 65 x 65 点を
+// テクスチャの配列の 1 枚に) と、区画の表 (区画ごとに 配列の番号 + 1。0: 無い)。区画の絵があればそれを、無ければ粗い絵を読む。
+Texture2D splatA : register(t12);              // 層 0..3 の重み (粗い絵: 粗い点ごとに 1 テクセル)
 Texture2D splatB : register(t13);              // 層 4..7
+Texture2DArray pageSplatA : register(t48);     // 区画の絵の重み (層 0..3)
+Texture2DArray pageSplatB : register(t49);     // 層 4..7
+Texture2D<uint> terrainPages : register(t50);  // 区画の表
 Texture2D layerBase[8] : register(t14);        // 層ごとの色の絵 (sRGB)
 Texture2D layerMetalRough[8] : register(t22);  // b: 金属、g: 粗さ
 Texture2D layerNormal[8] : register(t30);      // 接線空間
 Texture2D layerEmission[8] : register(t38);    // sRGB
 SamplerState splatSampler : register(s2);      // 端で止まる・線形 (重み)
+
+static const int kPagePoints = 65;  // 区画の絵の 1 辺の点 (区画の 64 マス + 1)
+// 点 p (地形の点の単位) を持つ区画と、その区画の絵の番号 + 1 (0: 無い)。区画の絵は区画の角の点から 65 点なので、点の間の
+// 線形も 1 枚の中で読める (最後の区画は 65 点を持つ: 表の端で止める)。
+uint TerrainPageAt(float2 p, out int2 chunk) {
+    uint w = 0, h = 0;
+    terrainPages.GetDimensions(w, h);
+    chunk = clamp(int2(floor(p)) / (kPagePoints - 1), int2(0, 0), int2(max(w, 1u), max(h, 1u)) - 1);
+    return w > 0 ? terrainPages.Load(int3(chunk, 0)) : 0;
+}
+// 区画の絵の中の読む場所 (テクスチャの座標と配列の番号)。
+float3 PageUv(float2 p, int2 chunk, uint page) { return float3((p - chunk * (kPagePoints - 1) + 0.5) / kPagePoints, page - 1); }
 
 // 面に沿った向き (高さの格子: 絵の右 = +X、絵の上 = +Z)。真横を向いた面でも長さ 0 にしない。
 float3 AlongGround(float3 axis, float3 n, float3 other) {
@@ -500,12 +517,24 @@ float4 TerrainPS(MeshOut i) : SV_Target {
     const float4 head = things.Load(at);
     const float4 tileA = things.Load(at + 1), tileB = things.Load(at + 2);
     const float tiles[8] = {tileA.x, tileA.y, tileA.z, tileA.w, tileB.x, tileB.y, tileB.z, tileB.w};
-    // 重み: 頂点の UV (0..1) の端と端がテクセルの真ん中 (頂点の点と同じ所)。絵が無い: どこも 0 (層 0 にする)。
+    // 重み: 頂点の UV (0..1) の端と端が地形の端の点 (テクセルの真ん中: 頂点の点と同じ所)。絵が無い: どこも 0 (層 0 にする)。
     uint ww = 0, wh = 0;
     splatA.GetDimensions(ww, wh);
     const float2 size = float2(max(ww, 1), max(wh, 1));
-    const float2 wuv = (i.uv * (size - 1) + 0.5) / size;
-    const float4 wa = splatA.Sample(splatSampler, wuv), wb = splatB.Sample(splatSampler, wuv);
+    const float stride = max(head.z, 1);
+    const float2 p = i.uv * (size - 1) * stride;  // (地形の点の単位)
+    float4 wa, wb;
+    int2 chunk;
+    const uint page = head.w > 0.5 ? TerrainPageAt(p, chunk) : 0;
+    [branch] if (page > 0) {
+        const float3 puv = PageUv(p, chunk, page);
+        wa = pageSplatA.SampleLevel(splatSampler, puv, 0);
+        wb = pageSplatB.SampleLevel(splatSampler, puv, 0);
+    } else {
+        const float2 wuv = (p / stride + 0.5) / size;
+        wa = splatA.SampleLevel(splatSampler, wuv, 0);
+        wb = splatB.SampleLevel(splatSampler, wuv, 0);
+    }
     float w[8] = {wa.r, wa.g, wa.b, wa.a, wb.r, wb.g, wb.b, wb.a};
     const int count = (int)head.x;
     float sum = 0;
@@ -576,26 +605,48 @@ float4 TerrainPS(MeshOut i) : SV_Target {
 )";
 
 // CDLOD の地形 (Renderer3D.h の PatchDraw。docs/TERRAIN.md 段階 10)。格子の頂点 (i, 0, j) を節 (patchNodes: float4 2 つ。
-// x, z 角の点・step 格子の 1 マスの点の数・quads / 寄せ始め・寄せ終わりの距離) の点へ動かし、高さの絵 (R16: 0..1 を
+// x, z 角の点・step 格子の 1 マスの点の数・quads / 寄せ始め・寄せ終わりの距離) の点へ動かし、高さ (R16: 0..1 を
 // low..low + range に) で持ち上げる。目までの距離で奇数の格子点を 1 つ粗い格子へ寄せる (Strugar)。高さは点 4 つの間を
-// 線形に (寄せの途中は点の間に来る)。向きは点 1 つ離れた差から。uv は地形全体の 0..1 (重みの絵の場所: 区画のメッシュと同じ)。
-// patchDraw: x 物、y 地形の数値 (TerrainPS の DRAW.y)、z この描画の最初の節。patchGrid: x マス (m)、y 低い、z 範囲 (m)。
-// patchSize: xy 点の数、z 1 = 穴の絵あり。
+// 線形に (寄せの途中は点の間に来る)。uv は地形全体の 0..1 (重みの絵の場所: 区画のメッシュと同じ)。
+// 高さの読み方 (段階 10 の残り): 格子の 1 マスが粗い絵の点の間 (stride) より細かい節は、区画の絵があればその点を、無ければ
+// 粗い絵の線形を読む。stride 以上の節は粗い絵だけ (頂点は stride の倍数の点: 区画の絵と同じ高さ)。向きは、細かい節は
+// 点 1 つ離れた差から、粗い節は stride 離れた差から。
+// patchDraw: x 物、y 地形の数値 (TerrainPS の DRAW.y)、z この描画の最初の節。patchGrid: x マス (m)、y 低い、z 範囲 (m)、
+// w 1 = 区画の絵がある。patchSize: xy 地形の点の数、z 1 = 穴の絵あり、w 粗い絵の点の間 (stride)。
 constexpr char kPatchHlsl[] = R"(
 cbuffer Patch : register(b8) { uint4 patchDraw; float4 patchGrid; float4 patchSize; };
 Buffer<float4> patchNodes : register(t13);
-Texture2D<float> heightMap : register(t46);
-Texture2D<float> holeMap : register(t47);
+Texture2D<float> heightMap : register(t46);        // 粗い絵の高さ
+Texture2D<float> holeMap : register(t47);          // 粗い絵の穴
+Texture2DArray<float> pageHeights : register(t51); // 区画の絵の高さ
+Texture2DArray<float> pageHoles : register(t52);   // 区画の絵の穴
 
-float HeightPoint(int2 p) {
-    const int2 last = int2(patchSize.xy) - 1;
-    return heightMap.Load(int3(clamp(p, int2(0, 0), last), 0));
+// 粗い絵の点 c (粗い点の単位) の高さ (0..1)。
+float CoarsePoint(int2 c) {
+    uint w = 0, h = 0;
+    heightMap.GetDimensions(w, h);
+    return heightMap.Load(int3(clamp(c, int2(0, 0), int2(w, h) - 1), 0));
 }
-float HeightAt(float2 p) {
+// 地形の点 q の高さ (0..1)。fine: 区画の絵を読んでよい (無ければ粗い絵の線形)。
+float HeightPoint(int2 q, bool fine) {
+    q = clamp(q, int2(0, 0), int2(patchSize.xy) - 1);
+    const float stride = max(patchSize.w, 1);
+    [branch] if (fine && patchGrid.w > 0.5) {
+        int2 chunk;
+        const uint page = TerrainPageAt(float2(q), chunk);
+        if (page > 0) return pageHeights.Load(int4(q - chunk * (kPagePoints - 1), page - 1, 0));
+    }
+    const float2 s = float2(q) / stride, c = floor(s), f = s - c;
+    const int2 k = int2(c);
+    const float h0 = lerp(CoarsePoint(k), CoarsePoint(k + int2(1, 0)), f.x);
+    const float h1 = lerp(CoarsePoint(k + int2(0, 1)), CoarsePoint(k + int2(1, 1)), f.x);
+    return lerp(h0, h1, f.y);
+}
+float HeightAt(float2 p, bool fine) {
     const float2 c = floor(p), f = p - c;
     const int2 q = int2(c);
-    const float h0 = lerp(HeightPoint(q), HeightPoint(q + int2(1, 0)), f.x);
-    const float h1 = lerp(HeightPoint(q + int2(0, 1)), HeightPoint(q + int2(1, 1)), f.x);
+    const float h0 = lerp(HeightPoint(q, fine), HeightPoint(q + int2(1, 0), fine), f.x);
+    const float h1 = lerp(HeightPoint(q + int2(0, 1), fine), HeightPoint(q + int2(1, 1), fine), f.x);
     return lerp(h0, h1, f.y) * patchGrid.z + patchGrid.y;
 }
 
@@ -604,20 +655,23 @@ MeshOut PatchVS(MeshIn i, uint iid : SV_InstanceID) {
     const uint node = (patchDraw.z + iid) * 2;
     const float4 a = patchNodes.Load(node), b = patchNodes.Load(node + 1);
     const float2 last = patchSize.xy - 1;
+    const float stride = max(patchSize.w, 1);
+    const bool fine = a.z < stride;  // (格子の 1 マスが粗い絵の点の間より細かい: 区画の絵を読む)
+    const float apart = fine ? 1 : stride;  // 向きを測る点の間
     float2 g = i.pos.xz;
     float2 p = min(a.xy + g * a.z, last);
     // 寄せ: 寄せる前の場所の目までの距離で。
-    const float3 before = mul(world, float4(p.x * patchGrid.x, HeightAt(p), p.y * patchGrid.x, 1)).xyz;
+    const float3 before = mul(world, float4(p.x * patchGrid.x, HeightAt(p, fine), p.y * patchGrid.x, 1)).xyz;
     const float k = b.y > b.x ? saturate((distance(before, eye.xyz) - b.x) / (b.y - b.x)) : 0;
     g -= frac(g * 0.5) * 2 * k;
     p = min(a.xy + g * a.z, last);
-    const float h = HeightAt(p);
-    const float hx = HeightAt(p + float2(1, 0)) - HeightAt(p - float2(1, 0));
-    const float hz = HeightAt(p + float2(0, 1)) - HeightAt(p - float2(0, 1));
+    const float h = HeightAt(p, fine);
+    const float hx = HeightAt(p + float2(apart, 0), fine) - HeightAt(p - float2(apart, 0), fine);
+    const float hz = HeightAt(p + float2(0, apart), fine) - HeightAt(p - float2(0, apart), fine);
     MeshOut o;
     const float4 w = mul(world, float4(p.x * patchGrid.x, h, p.y * patchGrid.x, 1));
     o.pos = mul(viewProj, w);
-    o.nrm = mul(normalWorld, normalize(float3(-hx, 2 * patchGrid.x, -hz)));
+    o.nrm = mul(normalWorld, normalize(float3(-hx, 2 * apart * patchGrid.x, -hz)));
     o.wpos = w.xyz;
     o.uv = p / max(last, 1);
     o.draw = patchDraw.xy;
@@ -627,15 +681,29 @@ MeshOut PatchVS(MeshIn i, uint iid : SV_InstanceID) {
 }
 
 // 穴: その場所の三角形 (TerrainData.h と同じ分け方: x の割合 >= z の割合なら (c, c + (1, 1), c + (1, 0))、他は
-// (c, c + (0, 1), c + (1, 1))) の角に穴の点があれば捨てる。粗い節でも点 1 つの細かさで穴が開く。
-bool HolePoint(int2 p) { return holeMap.Load(int3(clamp(p, int2(0, 0), int2(patchSize.xy) - 1), 0)) > 0.5; }
+// (c, c + (0, 1), c + (1, 1))) の角に穴の点があれば捨てる。粗い節でも点 1 つの細かさで穴が開く。区画の絵の無い所 (遠く) は
+// 粗い絵の点の三角形で (穴は stride 点の細かさ)。
+bool HoleOf(float2 p, uint page, int2 chunk) {
+    const float2 c = floor(p), f = p - c;
+    const int2 third = f.x >= f.y ? int2(1, 0) : int2(0, 1);
+    int2 q = int2(c);
+    if (page > 0) {
+        q = clamp(q - chunk * (kPagePoints - 1), int2(0, 0), int2(kPagePoints - 2, kPagePoints - 2));
+        const float z = page - 1;
+        return pageHoles.Load(int4(q, z, 0)) > 0.5 || pageHoles.Load(int4(q + int2(1, 1), z, 0)) > 0.5 || pageHoles.Load(int4(q + third, z, 0)) > 0.5;
+    }
+    uint w = 0, h = 0;
+    holeMap.GetDimensions(w, h);
+    const int2 top = int2(w, h) - 1;
+    return holeMap.Load(int3(clamp(q, int2(0, 0), top), 0)) > 0.5 || holeMap.Load(int3(clamp(q + int2(1, 1), int2(0, 0), top), 0)) > 0.5 ||
+           holeMap.Load(int3(clamp(q + third, int2(0, 0), top), 0)) > 0.5;
+}
 float4 PatchPS(MeshOut i) : SV_Target {
     if (patchSize.z > 0.5) {
         const float2 p = i.uv * (patchSize.xy - 1);
-        const float2 c = floor(p), f = p - c;
-        const int2 q = int2(c);
-        const int2 third = f.x >= f.y ? int2(1, 0) : int2(0, 1);
-        if (HolePoint(q) || HolePoint(q + int2(1, 1)) || HolePoint(q + third)) discard;
+        int2 chunk = int2(0, 0);
+        const uint page = patchGrid.w > 0.5 ? TerrainPageAt(p, chunk) : 0;
+        if (HoleOf(page > 0 ? p : p / max(patchSize.w, 1), page, chunk)) discard;
     }
     return TerrainPS(i);
 }

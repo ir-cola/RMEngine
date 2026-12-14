@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.157",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "大きな地形: GPU に置く地形の絵 (高さ・穴・塗り分け) を、地形全体の粗い絵とカメラの近くの区画の細かい絵に分けました。2048 マスより大きい地形で GPU のメモリが大きく減ります (2048 マスまでは今までと同じ見た目)",
+          "en": "Large terrain: the terrain maps on the GPU (height, holes, layer weights) are now a coarse map of the whole terrain plus detailed maps for the chunks near the camera. Terrains larger than 2048 cells use much less GPU memory (up to 2048 cells they look the same as before)"
+        }
+      ]
+    },
+    {
       "version": "0.0.156",
       "date": "2026-12-14",
       "items": [

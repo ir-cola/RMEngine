@@ -58,11 +58,8 @@ float PatchRange(const TerrainData& t, const LodView& v, int level);
 // 描く節を選ぶ。`origin`: 地形の角のワールドの場所。`frustum`: カメラ (画面の外の節は入れない)。
 std::vector<PatchPick> SelectPatches(const PatchBounds& b, const TerrainData& t, Vec3 origin, const LodView& v, const space3d::Frustum& frustum);
 
-// 高さの絵 (space3d の GpuHeightField) の中身: 点ごとの 16 ビットの高さ (Quantize: size.low..high) と穴 (255: 穴)。
-// `holes` が false なら穴の列は空。全部 (PointsX x PointsZ) か、区画 1 つが持つ点の四角 (ChunkPointRect) だけ。
+// 穴のある区画が 1 つでもあるか (地形の絵に穴の絵を持たせるか: TerrainMaps.h)。
 bool AnyHoles(const TerrainData& t);
-void PackHeights(const TerrainData& t, bool holes, std::vector<uint16_t>& heights, std::vector<uint8_t>& holeBytes);
-void PackChunkHeights(const TerrainData& t, int chunk, bool holes, std::vector<uint16_t>& heights, std::vector<uint8_t>& holeBytes);
 
 // 地形の空間の点 (x, z) (m) から `radius` (m) の中にかかる区画の四角 (番号 x0..x1, z0..z1。両端を含む)。かからない: false。
 bool ChunksNear(const TerrainData& t, float x, float z, float radius, int& x0, int& z0, int& x1, int& z1);

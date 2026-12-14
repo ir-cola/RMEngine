@@ -972,89 +972,118 @@ std::shared_ptr<const GpuTexture> Renderer::UploadTexture(const TexturePixels& p
     return gpu;
 }
 
-void GpuWeights::Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint8_t> first, std::vector<uint8_t> second) {
-    const size_t bytes = static_cast<size_t>(w) * h * 4;
-    if (w == 0 || h == 0 || x >= width || y >= height || w > width - x || h > height - y || first.size() != bytes || second.size() != bytes) return;
+void GpuTerrainMaps::WriteCoarse(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holeBytes,
+                                 std::vector<uint8_t> first, std::vector<uint8_t> second) {
+    const size_t n = static_cast<size_t>(w) * h;
+    if (w == 0 || h == 0 || x >= coarseWidth || y >= coarseHeight || w > coarseWidth - x || h > coarseHeight - y) return;
+    if (heights.size() != n || first.size() != n * 4 || second.size() != n * 4 || (size.holes ? holeBytes.size() != n : !holeBytes.empty())) return;
     // 同じ四角をまだ送っていなければ、前の物は要らない (筆の間は同じ区画を何度も書き直す)。
-    std::erase_if(pending_, [&](const Box& b) { return b.x == x && b.y == y && b.width == w && b.height == h; });
-    pending_.push_back({x, y, w, h, std::move(first), std::move(second)});
+    std::erase_if(pending_, [&](const Box& b) { return b.page == kNoPage && b.x == x && b.y == y && b.width == w && b.height == h; });
+    pending_.push_back({x, y, w, h, kNoPage, std::move(heights), std::move(holeBytes), std::move(first), std::move(second)});
 }
 
-std::shared_ptr<GpuWeights> Renderer::MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
-                                                  std::string* error) {
+void GpuTerrainMaps::WritePage(uint32_t page, std::vector<uint16_t> heights, std::vector<uint8_t> holeBytes, std::vector<uint8_t> first,
+                               std::vector<uint8_t> second) {
+    const size_t n = static_cast<size_t>(kTerrainPagePoints) * kTerrainPagePoints;
+    if (page >= size.pages || heights.size() != n || first.size() != n * 4 || second.size() != n * 4 || (size.holes ? holeBytes.size() != n : !holeBytes.empty())) {
+        return;
+    }
+    std::erase_if(pending_, [&](const Box& b) { return b.page == page; });
+    pending_.push_back({0, 0, kTerrainPagePoints, kTerrainPagePoints, page, std::move(heights), std::move(holeBytes), std::move(first), std::move(second)});
+}
+
+void GpuTerrainMaps::SetPage(uint32_t cx, uint32_t cz, uint32_t page) {
+    if (cx >= chunksX || cz >= chunksZ || (page != kNoPage && page >= size.pages)) return;
+    uint16_t& v = tableData_[static_cast<size_t>(cz) * chunksX + cx];
+    const auto value = static_cast<uint16_t>(page == kNoPage ? 0 : page + 1);
+    tableDirty_ = tableDirty_ || v != value;
+    v = value;
+}
+
+uint32_t GpuTerrainMaps::PageOf(uint32_t cx, uint32_t cz) const {
+    if (cx >= chunksX || cz >= chunksZ) return kNoPage;
+    const uint16_t v = tableData_[static_cast<size_t>(cz) * chunksX + cx];
+    return v == 0 ? kNoPage : v - 1u;
+}
+
+size_t GpuTerrainMaps::Bytes() const {
+    const size_t perPoint = 2 + 8 + (size.holes ? 1 : 0);
+    return static_cast<size_t>(coarseWidth) * coarseHeight * perPoint + static_cast<size_t>(size.pages) * kTerrainPagePoints * kTerrainPagePoints * perPoint +
+           tableData_.size() * 2;
+}
+
+std::shared_ptr<GpuTerrainMaps> Renderer::MakeTerrainMaps(const TerrainMapsSize& size, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
+                                                          std::span<const uint8_t> first, std::span<const uint8_t> second, std::string* error) {
     auto fail = [&](const char* why) {
         if (error) *error = why;
         return nullptr;
     };
     if (!device_) return fail("3D の描画の準備ができていません");
-    if (width == 0 || height == 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) return fail("重みの絵の大きさが範囲の外です");
-    const size_t bytes = static_cast<size_t>(width) * height * 4;
-    if ((!first.empty() && first.size() != bytes) || (!second.empty() && second.size() != bytes)) return fail("重みの絵のバイトの数が合いません");
-    auto out = std::make_shared<GpuWeights>();
-    out->width = width;
-    out->height = height;
+    if (size.width < 2 || size.height < 2 || size.stride == 0 || (size.width - 1) % size.stride != 0 || (size.height - 1) % size.stride != 0) {
+        return fail("地形の絵の大きさが合いません");
+    }
+    const uint32_t cw = (size.width - 1) / size.stride + 1, ch = (size.height - 1) / size.stride + 1;
+    if (cw > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || ch > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || size.pages > D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION) {
+        return fail("地形の絵の大きさが範囲の外です");
+    }
+    const size_t n = static_cast<size_t>(cw) * ch;
+    if (heights.size() != n || (!holes.empty() && holes.size() != n) || (!first.empty() && first.size() != n * 4) || (!second.empty() && second.size() != n * 4)) {
+        return fail("地形の絵の数が合いません");
+    }
+    auto out = std::make_shared<GpuTerrainMaps>();
+    out->size = size;
+    out->coarseWidth = cw;
+    out->coarseHeight = ch;
+    out->chunksX = (size.width - 1) / (kTerrainPagePoints - 1);
+    out->chunksZ = (size.height - 1) / (kTerrainPagePoints - 1);
     out->madeBy = id_;
     out->madeOn = gpu_;
-    const std::vector<uint8_t> zero(first.empty() || second.empty() ? bytes : 0, 0);
-    for (int k = 0; k < 2; ++k) {
-        const std::span<const uint8_t> src = k == 0 ? first : second;
+    out->tableData_.assign(static_cast<size_t>(std::max(out->chunksX, 1u)) * std::max(out->chunksZ, 1u), 0);
+    const std::vector<uint8_t> zero(n * 4, 0);
+    // (0: 高さ R16・1: 穴 R8・2, 3: 重み RGBA8)
+    const DXGI_FORMAT formats[4] = {DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM};
+    const uint32_t bytes[4] = {2, 1, 4, 4};
+    for (int k = 0; k < 4; ++k) {
+        if (k == 1 && !size.holes) continue;
+        const void* src = k == 0 ? static_cast<const void*>(heights.data())
+                          : k == 1 ? static_cast<const void*>(holes.empty() ? zero.data() : holes.data())
+                          : k == 2 ? static_cast<const void*>(first.empty() ? zero.data() : first.data())
+                                   : static_cast<const void*>(second.empty() ? zero.data() : second.data());
         D3D11_TEXTURE2D_DESC td{};
-        td.Width = width;
-        td.Height = height;
+        td.Width = cw;
+        td.Height = ch;
         td.MipLevels = td.ArraySize = 1;
-        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.Format = formats[k];
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_DEFAULT;  // (UpdateSubresource で四角だけ書き直す)
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         D3D11_SUBRESOURCE_DATA init{};
-        init.pSysMem = src.empty() ? zero.data() : src.data();
-        init.SysMemPitch = width * 4;
+        init.pSysMem = src;
+        init.SysMemPitch = cw * bytes[k];
         if (FAILED(device_->CreateTexture2D(&td, &init, &out->textures_[k])) || FAILED(device_->CreateShaderResourceView(out->textures_[k].Get(), nullptr, &out->views_[k]))) {
-            return fail("重みの絵を GPU に作れません");
+            return fail("地形の絵を GPU に作れません");
+        }
+        if (size.pages == 0) continue;
+        td.Width = td.Height = kTerrainPagePoints;
+        td.ArraySize = size.pages;
+        if (FAILED(device_->CreateTexture2D(&td, nullptr, &out->pageTextures_[k])) ||
+            FAILED(device_->CreateShaderResourceView(out->pageTextures_[k].Get(), nullptr, &out->pageViews_[k]))) {
+            return fail("地形の区画の絵を GPU に作れません");
         }
     }
-    return out;
-}
-
-void GpuHeightField::Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holeBytes) {
-    const size_t n = static_cast<size_t>(w) * h;
-    if (w == 0 || h == 0 || x >= width || y >= height || w > width - x || h > height - y || heights.size() != n) return;
-    if (holes ? holeBytes.size() != n : !holeBytes.empty()) return;
-    std::erase_if(pending_, [&](const Box& b) { return b.x == x && b.y == y && b.width == w && b.height == h; });
-    pending_.push_back({x, y, w, h, std::move(heights), std::move(holeBytes)});
-}
-
-std::shared_ptr<GpuHeightField> Renderer::MakeHeightField(uint32_t width, uint32_t height, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
-                                                          std::string* error) {
-    auto fail = [&](const char* why) {
-        if (error) *error = why;
-        return nullptr;
-    };
-    if (!device_) return fail("3D の描画の準備ができていません");
-    if (width == 0 || height == 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) return fail("高さの絵の大きさが範囲の外です");
-    const size_t n = static_cast<size_t>(width) * height;
-    if (heights.size() != n || (!holes.empty() && holes.size() != n)) return fail("高さの絵の数が合いません");
-    auto out = std::make_shared<GpuHeightField>();
-    out->width = width;
-    out->height = height;
-    out->holes = !holes.empty();
-    out->madeBy = id_;
-    out->madeOn = gpu_;
-    for (int k = 0; k < (out->holes ? 2 : 1); ++k) {
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width = width;
-        td.Height = height;
-        td.MipLevels = td.ArraySize = 1;
-        td.Format = k == 0 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
-        td.SampleDesc.Count = 1;
-        td.Usage = D3D11_USAGE_DEFAULT;  // (UpdateSubresource で四角だけ書き直す)
-        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA init{};
-        init.pSysMem = k == 0 ? static_cast<const void*>(heights.data()) : static_cast<const void*>(holes.data());
-        init.SysMemPitch = width * (k == 0 ? 2 : 1);
-        if (FAILED(device_->CreateTexture2D(&td, &init, &out->textures_[k])) || FAILED(device_->CreateShaderResourceView(out->textures_[k].Get(), nullptr, &out->views_[k]))) {
-            return fail("高さの絵を GPU に作れません");
-        }
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = std::max(out->chunksX, 1u);
+    td.Height = std::max(out->chunksZ, 1u);
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R16_UINT;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{};
+    init.pSysMem = out->tableData_.data();
+    init.SysMemPitch = td.Width * 2;
+    if (FAILED(device_->CreateTexture2D(&td, &init, &out->table_)) || FAILED(device_->CreateShaderResourceView(out->table_.Get(), nullptr, &out->tableView_))) {
+        return fail("地形の区画の表を GPU に作れません");
     }
     return out;
 }
@@ -1333,7 +1362,10 @@ uint32_t Renderer::AddMaterial(const DrawMaterial& m) {
 uint32_t Renderer::AddTerrain(const TerrainLook& look) {
     if (const auto it = terrainLooks_.find(&look); it != terrainLooks_.end()) return it->second;
     const auto at = static_cast<uint32_t>(things_.size());
-    things_.push_back({static_cast<float>(std::clamp<uint32_t>(look.count, 1, kTerrainLayers)), static_cast<float>(look.triplanar & 0xFFu), 0, 0});
+    // (見出し: 層の数・崖の bit・地形の絵の粗い絵の点の間・区画の絵がある)
+    const GpuTerrainMaps* maps = look.maps && look.maps->madeOn == gpu_ ? look.maps.get() : nullptr;
+    things_.push_back({static_cast<float>(std::clamp<uint32_t>(look.count, 1, kTerrainLayers)), static_cast<float>(look.triplanar & 0xFFu),
+                       static_cast<float>(maps ? maps->size.stride : 1), maps && maps->size.pages > 0 ? 1.f : 0.f});
     things_.push_back({look.tile[0], look.tile[1], look.tile[2], look.tile[3]});
     things_.push_back({look.tile[4], look.tile[5], look.tile[6], look.tile[7]});
     for (const DrawMaterial& m : look.layers) AddMaterial(m);
@@ -1936,7 +1968,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     patchCmds_.clear();
     patchNodeList_.clear();
     for (const PatchDraw& p : f.patches) {
-        if (!p.field || p.field->madeOn != gpu_ || !p.look || p.nodes.empty()) continue;
+        if (!p.maps || p.maps->madeOn != gpu_ || !p.look || p.nodes.empty()) continue;
         if (!BoxInFrustum(camera, WorldBounds(p.world, p.min, p.max))) continue;
         PatchCmd pc{&p, AddThing(p.world, {1, 1, 1, 1}, {0, 0, 0, 0}), AddTerrain(*p.look), static_cast<uint32_t>(patchNodeList_.size()), 0, 0};
         for (const PatchNode& n : p.nodes) {
@@ -1977,37 +2009,32 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // フレームの数を一度に GPU へ送る。
     if (!UploadFrame(ctx)) return nullptr;
-    // 塗り分けの重みの絵: 書き直した四角だけ (UpdateSubresource の箱)。
-    for (const Item& it : items_) {
-        GpuWeights* w = it.terrain ? it.terrain->weights.get() : nullptr;
-        if (!w || w->madeOn != gpu_ || w->pending_.empty()) continue;
-        for (const GpuWeights::Box& b : w->pending_) {
+    // 地形の絵: 書き直した粗い絵の四角 (UpdateSubresource の箱)・区画の絵 (配列の 1 枚)・区画の表。
+    auto sendMaps = [&](GpuTerrainMaps* m) {
+        if (!m || m->madeOn != gpu_) return;
+        for (const GpuTerrainMaps::Box& b : m->pending_) {
+            const bool page = b.page != GpuTerrainMaps::kNoPage;
             const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
-            ctx->UpdateSubresource(w->textures_[0].Get(), 0, &box, b.first.data(), b.width * 4, 0);
-            ctx->UpdateSubresource(w->textures_[1].Get(), 0, &box, b.second.data(), b.width * 4, 0);
-            ++stats_.weightBoxes;
+            const UINT sub = page ? D3D11CalcSubresource(0, b.page, 1) : 0;
+            const D3D11_BOX* where = page ? nullptr : &box;
+            const Microsoft::WRL::ComPtr<ID3D11Texture2D>* tex = page ? m->pageTextures_ : m->textures_;
+            if (!tex[0]) continue;
+            ctx->UpdateSubresource(tex[0].Get(), sub, where, b.heights.data(), b.width * 2, 0);
+            if (m->size.holes && tex[1]) ctx->UpdateSubresource(tex[1].Get(), sub, where, b.holes.data(), b.width, 0);
+            ctx->UpdateSubresource(tex[2].Get(), sub, where, b.first.data(), b.width * 4, 0);
+            ctx->UpdateSubresource(tex[3].Get(), sub, where, b.second.data(), b.width * 4, 0);
+            ++(page ? stats_.terrainPages : stats_.terrainBoxes);
         }
-        w->pending_.clear();
-    }
-    // CDLOD の地形: 高さの絵と重みの絵の書き直した四角。
+        m->pending_.clear();
+        if (m->tableDirty_ && m->table_) {
+            ctx->UpdateSubresource(m->table_.Get(), 0, nullptr, m->tableData_.data(), std::max(m->chunksX, 1u) * 2, 0);
+            m->tableDirty_ = false;
+        }
+    };
+    for (const Item& it : items_) sendMaps(it.terrain ? it.terrain->maps.get() : nullptr);
     for (const PatchCmd& pc : patchCmds_) {
-        GpuHeightField* hf = const_cast<GpuHeightField*>(pc.draw->field);  // (送るのは Render: GpuWeights と同じ)
-        for (const GpuHeightField::Box& b : hf->pending_) {
-            const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
-            ctx->UpdateSubresource(hf->textures_[0].Get(), 0, &box, b.heights.data(), b.width * 2, 0);
-            if (hf->holes && hf->textures_[1]) ctx->UpdateSubresource(hf->textures_[1].Get(), 0, &box, b.holes.data(), b.width, 0);
-            ++stats_.heightBoxes;
-        }
-        hf->pending_.clear();
-        GpuWeights* w = pc.draw->look->weights.get();
-        if (!w || w->madeOn != gpu_ || w->pending_.empty()) continue;
-        for (const GpuWeights::Box& b : w->pending_) {
-            const D3D11_BOX box{b.x, b.y, 0, b.x + b.width, b.y + b.height, 1};
-            ctx->UpdateSubresource(w->textures_[0].Get(), 0, &box, b.first.data(), b.width * 4, 0);
-            ctx->UpdateSubresource(w->textures_[1].Get(), 0, &box, b.second.data(), b.width * 4, 0);
-            ++stats_.weightBoxes;
-        }
-        w->pending_.clear();
+        sendMaps(const_cast<GpuTerrainMaps*>(pc.draw->maps));  // (送るのは Render: 描く側は書き直しを頼むだけ)
+        sendMaps(pc.draw->look->maps.get());
     }
     if (!deformList_.empty()) {
         pass.emplace(kDeform);
@@ -2064,14 +2091,19 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     const GpuMesh* bound = nullptr;
     const bool csSkinning = ComputeSkinning();
     bool terrainBound = false;  // 塗り分けの絵 (t12..) を結んだ (最後に外す)
-    // 塗り分けの見た目の絵: 重み 2 枚と、層ごとの 色・金属 / ラフネス・法線・発光。層の絵はいつも繰り返し・滑らか (s1)、
-    // 重みは端で止まる・線形 (s2)。
+    // 塗り分けの見た目の絵: 重み 2 枚 (粗い絵。区画の絵の配列と区画の表は t48..t50) と、層ごとの 色・金属 / ラフネス・法線・
+    // 発光。層の絵はいつも繰り返し・滑らか (s1)、重みは端で止まる・線形 (s2)。
     auto bindTerrain = [&](const TerrainLook& look) {
         std::array<ID3D11ShaderResourceView*, kTerrainSlots> views{};
-        if (look.weights && look.weights->madeOn == gpu_) {
-            views[0] = look.weights->views_[0].Get();
-            views[1] = look.weights->views_[1].Get();
+        ID3D11ShaderResourceView* pages[3] = {};
+        if (look.maps && look.maps->madeOn == gpu_) {
+            views[0] = look.maps->views_[2].Get();
+            views[1] = look.maps->views_[3].Get();
+            pages[0] = look.maps->pageViews_[2].Get();
+            pages[1] = look.maps->pageViews_[3].Get();
+            pages[2] = look.maps->tableView_.Get();
         }
+        ctx->PSSetShaderResources(kTerrainPageSlot, 3, pages);
         auto view = [](const TextureRef& t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
         for (uint32_t k = 0; k < std::min<uint32_t>(look.count, kTerrainLayers); ++k) {
             const DrawMaterial& m = look.layers[k];
@@ -2134,8 +2166,9 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     };
 
-    // CDLOD の地形: 格子 1 つを節ごとに (インスタンス)。頂点シェーダー (PatchVS) が高さの絵 (t46) と節の列 (t13) を読み、
-    // ピクセルシェーダー (PatchPS) が穴の絵 (t47) で穴を捨てて塗り分ける。描く物ごとの数は b8。
+    // CDLOD の地形: 格子 1 つを節ごとに (インスタンス)。頂点シェーダー (PatchVS) が高さの絵 (粗い絵 t46・区画の表 t50・区画の
+    // 絵の配列 t51) と節の列 (t13) を読み、ピクセルシェーダー (PatchPS) が穴の絵 (t47・t52) で穴を捨てて塗り分ける。描く物
+    // ごとの数は b8。
     // depthOnly: AO の深度だけ (色は塗らない。穴のある地形だけ PatchPS で穴を捨てる)。終わると PS は meshPs (depthOnly: なし)。
     auto drawPatches = [&](bool depthOnly) {
         if (patchCmds_.empty() || !patchPs) return;
@@ -2149,13 +2182,21 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         BindMesh(ctx, patchGrid_->vertices.Get(), patchGrid_->indices.Get(), nullptr);
         for (const PatchCmd& pc : patchCmds_) {
             const PatchDraw& p = *pc.draw;
-            const bool paint = !depthOnly || p.field->holes;
+            const GpuTerrainMaps& m = *p.maps;
+            const bool paint = !depthOnly || m.size.holes;
             ctx->PSSetShader(paint ? patchPs : nullptr, nullptr, 0);
             if (paint) bindTerrain(*p.look);
-            ID3D11ShaderResourceView* heightView = p.field->views_[0].Get();
-            ID3D11ShaderResourceView* holeView = p.field->holes ? p.field->views_[1].Get() : nullptr;
+            ID3D11ShaderResourceView* heightView = m.views_[0].Get();
+            ID3D11ShaderResourceView* holeView = m.size.holes ? m.views_[1].Get() : nullptr;
+            ID3D11ShaderResourceView* tableView = m.tableView_.Get();
+            ID3D11ShaderResourceView* pageHeights = m.pageViews_[0].Get();
+            ID3D11ShaderResourceView* pageHoles = m.size.holes ? m.pageViews_[1].Get() : nullptr;
             ctx->VSSetShaderResources(46, 1, &heightView);
+            ctx->VSSetShaderResources(kTerrainPageSlot + 2, 1, &tableView);
+            ctx->VSSetShaderResources(kTerrainPageSlot + 3, 1, &pageHeights);
             ctx->PSSetShaderResources(47, 1, &holeView);
+            ctx->PSSetShaderResources(kTerrainPageSlot + 4, 1, &pageHoles);
+            const float paged = m.size.pages > 0 ? 1.f : 0.f;
             const float range = std::isfinite(p.high - p.low) ? p.high - p.low : 0.f;
             for (const bool full : {true, false}) {
                 const uint32_t count = full ? pc.full : pc.half;
@@ -2165,8 +2206,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                     float grid[4];
                     float size[4];
                 } cb{{pc.thing, pc.look, pc.first + (full ? 0 : pc.full), 0},
-                     {p.cell, p.low, range, 0},
-                     {static_cast<float>(p.field->width), static_cast<float>(p.field->height), p.field->holes ? 1.f : 0.f, 0}};
+                     {p.cell, p.low, range, paged},
+                     {static_cast<float>(m.size.width), static_cast<float>(m.size.height), m.size.holes ? 1.f : 0.f, static_cast<float>(m.size.stride)}};
                 ctx->UpdateSubresource(pcb, 0, nullptr, &cb, 0, 0);
                 const MeshPart& part = patchGrid_->parts[full ? 0 : 1];
                 ctx->DrawIndexedInstanced(part.indexCount, count, part.firstIndex, 0, 0);
@@ -2176,6 +2217,9 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->VSSetShaderResources(13, 1, &none);
         ctx->VSSetShaderResources(46, 1, &none);
         ctx->PSSetShaderResources(47, 1, &none);
+        ID3D11ShaderResourceView* nones[2] = {};
+        ctx->VSSetShaderResources(kTerrainPageSlot + 2, 2, nones);
+        ctx->PSSetShaderResources(kTerrainPageSlot + 4, 1, nones);
         ctx->VSSetShader(s.meshVs.Get(), nullptr, 0);
         ctx->PSSetShader(depthOnly ? nullptr : meshPs, nullptr, 0);
         bound = nullptr;
@@ -2607,6 +2651,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     if (terrainBound) {
         const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
         ctx->PSSetShaderResources(kTerrainFirstSlot, kTerrainSlots, none.data());
+        ID3D11ShaderResourceView* pages[5] = {};
+        ctx->PSSetShaderResources(kTerrainPageSlot, 5, pages);
     }
     ctx->VSSetShaderResources(6, 1, noSrvs);
     ID3D11Buffer* noCbs[7] = {};

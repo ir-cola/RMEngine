@@ -384,6 +384,7 @@
     <ClCompile Include="TestTerrainFinish.cpp" />
     <ClCompile Include="TestTerrainLarge.cpp" />
     <ClCompile Include="TestTerrainSplat.cpp" />
+    <ClCompile Include="TestTerrainMaps.cpp" />
     <ClCompile Include="TestTerrainLod.cpp" />
     <ClCompile Include="TestTerrainFoliage.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Ground.cpp" />
@@ -407,6 +408,7 @@
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\ChunkMesh.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Lod.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Cdlod.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain\runtime\TerrainMaps.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Foliage.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Brush.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Splat.cpp" />
