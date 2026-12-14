@@ -32,6 +32,7 @@ $templates = @(
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
     @('rm_engine', 'vehicles', 'vehicle_3d'),
+    @('rm_engine', 'animation_x_physics', 'ragdoll_3d'),
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample')
@@ -82,7 +83,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'ragdoll_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -111,6 +112,19 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。BGM (bgm.wav) を読んで鳴らしました'
+    }
+    # ラグドールの見本: 骨のあるモデル (人形) を上げ、始めから崩れている人形 (全身) と、右腕だけ姿勢を追う人形の体を作った (game.log)。
+    if ($t[2] -eq 'ragdoll_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $whole = [regex]::Match($gameLog, 'ラグドール: 「人形 \(始めから崩れている\)」が体 (\d+) 個で崩れます')
+        $arm = [regex]::Match($gameLog, 'ラグドール: 「人形 \(右腕だけ・姿勢を追う\)」が体 (\d+) 個で崩れます')
+        if (-not $whole.Success -or -not $arm.Success -or [int]$whole.Groups[1].Value -lt 10 -or $gameLog.Contains('箱で描きます')) {
+            Write-Host "NG  $($t[2]): ラグドールの体を作っていません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = "。人形が体 $($whole.Groups[1].Value) 個で崩れ、右腕だけの人形は体 $($arm.Groups[1].Value) 個 (上の端はアニメーションのまま)"
     }
     # ナビの見本: 焼いたナビメッシュを .rmpak から読み、敵のスクリプトが道を見つけた (game.log)。
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') {

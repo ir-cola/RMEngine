@@ -92,6 +92,19 @@ struct AnimatorRun : animation::RulesRun {
     };
     std::vector<BoneSet> boneSets;
 
+    // 外から置く姿勢 (つなぎ アニメーション × 物理 のラグドール: docs/RAGDOLL.md 6 章)。骨の番号とモデルの空間の行列の組を、
+    // SetBone の後・IK と揺れの前に、重み `weight` (0..1) で入れる (animation3d::DriveModelPose)。置く側が毎フレーム書く。
+    // weight が 0 より大きい間は毎フレーム姿勢を作り (間引かない)、`full` (全身) ならルートモーションと IK を止める。
+    struct PoseDrive {
+        std::vector<int> bones;
+        std::vector<space3d::Mat4> model;
+        float weight = 0;
+        bool full = false;
+        // 置く前の姿勢の骨の行列 (全部の骨。モデルの空間)。drive がある間の StepAnimator が書く (パワードと一部だけが目標にする)。
+        std::vector<space3d::Mat4> before;
+        bool Active() const { return weight > 0 && !bones.empty(); }
+    } drive;
+
     struct IkScript {
         std::string chain;       // 鎖の名前
         bool hasTarget = false;  // SetIkTarget した (目標はワールド)

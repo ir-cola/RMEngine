@@ -90,6 +90,13 @@ void AddPose(Pose& base, const Pose& layer, const Pose& rest, float weight, std:
 // モデルの空間の骨の行列: 親の行列 x TRSMatrix(姿勢)。親が先に並んでいるので 1 回のループ。
 // 姿勢が骨の数より短いときは、足りない骨は休みの姿勢。親の番号が自分より後 (壊れた木) なら根として扱う。
 void ModelMatrices(const space3d::Skeleton& skeleton, const Pose& pose, std::vector<space3d::Mat4>& out);
+// --- 外から置く姿勢 (ラグドール: docs/RAGDOLL.md 6 章) ---
+// 骨 `bones[k]` を、モデルの空間の行列 `model[k]` (位置と回転を使う。大きさは姿勢のまま) へ、重み `weight` (0..1) で寄せる。
+// 親から順に、親の (置いた後の) 行列から見た姿勢に直す: 置いた骨の子 (置いていない指・首) は、置いた所からついて来る。
+// `before` (null でなければ): 置く前の姿勢の骨の行列 (全部の骨)。範囲の外の番号・同じ骨の 2 つ目は無視する。
+void DriveModelPose(const space3d::Skeleton& skeleton, std::span<const int> bones, std::span<const space3d::Mat4> model, float weight, Pose& pose,
+                    std::vector<space3d::Mat4>* before = nullptr);
+
 // スキンの行列 = 骨の行列 x 逆バインド行列 (GPU に送る 3x4)。逆バインド行列が足りない骨は骨の行列のまま。
 void SkinMatrices(std::span<const space3d::Mat4> model, std::span<const space3d::Mat4> inverseBind,
                   std::vector<space3d::BoneMatrix>& out);

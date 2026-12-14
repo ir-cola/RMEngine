@@ -138,6 +138,7 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestRagdoll.cpp" />
     <ClCompile Include="TestPath.cpp" />
     <ClCompile Include="TestPathCarry.cpp" />
     <ClCompile Include="TestPathBranch.cpp" />
@@ -339,6 +340,9 @@
     <ClCompile Include="..\plugins\rm_engine\particles_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)particles_x_physics\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\RagdollShape.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\RagdollWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\ScriptRagdoll.cpp" />
     <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)animation_x_physics\</ObjectFileName>
     </ClCompile>

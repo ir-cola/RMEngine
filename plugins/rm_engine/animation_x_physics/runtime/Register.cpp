@@ -1,6 +1,12 @@
 #include "rm_engine/animation_x_physics/runtime/Register.h"
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/animation_x_physics/runtime/Ragdoll.h"
+#include "rm_engine/animation_x_physics/runtime/RagdollWorld.h"
+#include "rm_engine/animation_x_physics/runtime/ScriptRagdoll.h"
+#include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_animation/runtime/GroundProbe.h"
 #include "rm_engine/game_x_animation/runtime/RootMotionSink.h"
 #include "rm_engine/physics/runtime/Components.h"
@@ -35,6 +41,14 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // 足の IK の地面: 物理の光線 (自分のキャラクターの体には当たらない)。
     static const game_x_animation::GroundProbeInfo kGround{&CastGround};
     registry.Contribute(game_x_animation::kGroundPoint, kGround);
+    // ラグドール (docs/RAGDOLL.md): 部品・アニメーション (100) の前に体 → 骨・物理 (0) の前にモーターと上の端・スクリプト rm::Ragdoll。
+    static const game_production::ComponentInfo kRagdoll{.type = &reflect::TypeOf<Ragdoll>, .space = "3d", .folder = "物理"};
+    registry.Contribute(game_production::kComponentPoint, kRagdoll);
+    static const game_production::SystemInfo kRagdolls{"ラグドール", game_production::SystemPhase::Frame, 95, &RunRagdolls};
+    registry.Contribute(game_production::kSystemPoint, kRagdolls);
+    static const game_production::SystemInfo kRagdollsFixed{"ラグドール (前)", game_production::SystemPhase::Fixed, -2, &RunRagdollsFixed};
+    registry.Contribute(game_production::kSystemPoint, kRagdollsFixed);
+    registry.Contribute(game_production::kScriptApiPoint, ScriptRagdollPart());
 }
 
 }  // namespace rm::animation_x_physics

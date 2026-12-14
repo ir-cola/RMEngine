@@ -1,6 +1,7 @@
 #include "rm_engine/animation3d/runtime/Pose.h"
 
 #include "rm_engine/space3d/runtime/ClipPack.h"
+#include "rm_engine/space3d/runtime/View.h"
 
 #include <algorithm>
 #include <cmath>
@@ -232,6 +233,36 @@ void ModelMatrices(const space3d::Skeleton& skeleton, const Pose& pose, std::vec
         const Mat4 local = space3d::TRSMatrix(i < pose.size() ? pose[i] : bone.rest);
         const int parent = bone.parent;
         out[i] = parent >= 0 && static_cast<size_t>(parent) < i ? out[static_cast<size_t>(parent)] * local : local;
+    }
+}
+
+void DriveModelPose(const space3d::Skeleton& skeleton, std::span<const int> bones, std::span<const Mat4> model, float weight, Pose& pose,
+                    std::vector<Mat4>* before) {
+    const size_t n = skeleton.bones.size();
+    if (before) ModelMatrices(skeleton, pose, *before);
+    const float w = std::isfinite(weight) ? std::clamp(weight, 0.f, 1.f) : 0.f;
+    if (!(w > 0) || pose.size() < n) return;
+    std::vector<const Mat4*> want(n, nullptr);
+    for (size_t k = 0; k < bones.size() && k < model.size(); ++k) {
+        const int b = bones[k];
+        if (b >= 0 && static_cast<size_t>(b) < n && !want[static_cast<size_t>(b)]) want[static_cast<size_t>(b)] = &model[k];
+    }
+    std::vector<Mat4> now(n);  // 置いた後の骨の行列 (親から順に作る)
+    for (size_t i = 0; i < n; ++i) {
+        const int up = skeleton.bones[i].parent;
+        const bool child = up >= 0 && static_cast<size_t>(up) < i;
+        if (want[i]) {
+            const Mat4 parent = child ? now[static_cast<size_t>(up)] : Mat4{};
+            if (const auto inv = space3d::Inverse(parent)) {
+                const BoneTRS local = space3d::DecomposeTRS(*inv * *want[i]);
+                BoneTRS mixed = pose[i];
+                mixed.t = Lerp(pose[i].t, local.t, w);
+                mixed.r = QuatNlerp(pose[i].r, space3d::QuatNormalize(local.r), w);
+                if (std::isfinite(mixed.t.x) && std::isfinite(mixed.t.y) && std::isfinite(mixed.t.z) && std::isfinite(mixed.r.w)) pose[i] = mixed;
+            }
+        }
+        const Mat4 local = space3d::TRSMatrix(pose[i]);
+        now[i] = child ? now[static_cast<size_t>(up)] * local : local;
     }
 }
 

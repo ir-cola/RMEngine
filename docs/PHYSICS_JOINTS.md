@@ -73,6 +73,6 @@ RM の物理は Jolt なので、関節は Jolt の Constraint (Fixed / Hinge / 
 
 ## 7. 後で
 
-- ラグドール (ROADMAP 21。玉の関節の円すいとねじれの制限 = Jolt の SwingTwist を使う)
+- ~~ラグドール (ROADMAP 21。玉の関節の円すいとねじれの制限 = Jolt の SwingTwist を使う)~~ 0.0.156 でした ([RAGDOLL.md](RAGDOLL.md))
 - 6 軸それぞれを決める関節・歯車・滑車
 - 関節ごとの「壊れるねじる力」
