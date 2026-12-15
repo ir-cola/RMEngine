@@ -92,6 +92,10 @@
 #include "rm_engine/vehicles/runtime/Register.h"
 #include "rm_engine/vehicles_x_audio/runtime/Id.h"
 #include "rm_engine/vehicles_x_audio/runtime/Register.h"
+#include "rm_engine/decals/runtime/Id.h"
+#include "rm_engine/decals/runtime/Register.h"
+#include "rm_engine/decals_x_physics/runtime/Id.h"
+#include "rm_engine/decals_x_physics/runtime/Register.h"
 
 namespace rm {
 
@@ -140,6 +144,8 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {path_x_navigation::kPluginId, &path_x_navigation::RegisterRuntime},
         {vehicles::kPluginId, &vehicles::RegisterRuntime},
         {vehicles_x_audio::kPluginId, &vehicles_x_audio::RegisterRuntime},
+        {decals::kPluginId, &decals::RegisterRuntime},
+        {decals_x_physics::kPluginId, &decals_x_physics::RegisterRuntime},
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

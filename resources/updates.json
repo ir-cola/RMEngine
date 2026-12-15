@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.164",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "デカールを足しました。部品「デカール」を置くと、その箱に入る物 (メッシュ・地形) の形に沿って絵を貼ります (道の印・影の印)。横を向いた面ほど薄くなり、貼った物が動くと一緒に動きます。箱を通る物には乗りません",
+          "en": "Added decals. Place a Decal component to paste its picture along the shapes of what is inside its box (meshes and terrain), such as road marks and blob shadows. Faces turned sideways fade, and the decal moves with what it is pasted on. Things passing through the box do not get it"
+        },
+        {
+          "ja": "スクリプトの rm::Decals::Stamp で、当たった所に弾の跡などを貼れるようにしました (残す数を超えると古い物から消え、決めた秒で消えます)。見本「デカールの見本 (3D)」とテンプレートのスクリプト「弾の跡を撃つ」を足しました",
+          "en": "Scripts can stamp bullet holes and the like where something was hit with rm::Decals::Stamp (beyond the keep count the oldest disappear, and they vanish after a set time). Added the \"Decal sample (3D)\" and the template script Shoot Bullet Holes"
+        }
+      ]
+    },
+    {
       "version": "0.0.163",
       "date": "2026-12-14",
       "items": [
