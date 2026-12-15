@@ -1,0 +1,225 @@
+// 絵のピクセルの計算 (core/paint/Raster・Stroke。docs/PAINT.md): 合成・筆の 1 押し・1 本の中で濃くならない・
+// 消しゴム・透明の所を守る・Undo のタイル・塗りつぶし・図形・反転・HSV・筆の間隔。
+
+#include "Test.h"
+
+#include "core/paint/Hsv.h"
+#include "core/paint/Raster.h"
+#include "core/paint/Stroke.h"
+
+#include <cmath>
+
+using namespace rm::paint;
+
+RM_TEST(PaintOverStraightAlpha) {
+    // 不透明な上は上の色。半分の赤を白の上 → 薄い赤。透明の上 → そのまま。
+    CHECK((Over({255, 255, 255, 255}, {10, 20, 30, 255}) == Rgba8{10, 20, 30, 255}));
+    const Rgba8 half = Over({255, 255, 255, 255}, {255, 0, 0, 255}, 0.5f);
+    CHECK(half.r == 255 && half.g == 128 && half.b == 128 && half.a == 255);
+    CHECK((Over({}, {255, 0, 0, 128}) == Rgba8{255, 0, 0, 128}));
+    CHECK((Over({1, 2, 3, 4}, {255, 0, 0, 255}, 0.f) == Rgba8{1, 2, 3, 4}));
+}
+
+RM_TEST(PaintDabCoversCircleAndStaysInside) {
+    Raster r(32, 32);
+    MaskedPaint p;
+    p.Begin(&r, {.color = {255, 0, 0, 255}});
+    p.Dab(16, 16, 4, 1, 1);
+    CHECK(r.At(16, 16).a == 255);
+    CHECK(r.At(16, 16).r == 255);
+    CHECK(r.At(16, 25).a == 0);  // 半径の外
+    CHECK(r.At(0, 0).a == 0);
+    const IRect d = p.TakeDirty();
+    CHECK(!d.Empty() && d.x0 <= 12 && d.x1 >= 20);
+    CHECK(p.TakeDirty().Empty());
+    // 絵の端からはみ出しても落ちない。
+    p.Dab(-3, 31, 6, 1, 1);
+    CHECK(r.At(0, 31).a == 255);
+}
+
+RM_TEST(PaintStrokeDoesNotBuildUpWithinOneStroke) {
+    // 不透明度 50% の筆で同じ所を何度押しても 50% のまま (マスクは大きい方)。
+    Raster r(16, 16);
+    MaskedPaint p;
+    p.Begin(&r, {.color = {0, 0, 255, 255}, .opacity = 0.5f});
+    for (int i = 0; i < 5; ++i) p.Dab(8, 8, 3, 1, 1);
+    CHECK(r.At(8, 8).a == 128);
+    p.End();
+    // 2 本目は重なる (別のストローク)。
+    p.Begin(&r, {.color = {0, 0, 255, 255}, .opacity = 0.5f});
+    p.Dab(8, 8, 3, 1, 1);
+    p.End();
+    CHECK(r.At(8, 8).a >= 191 && r.At(8, 8).a <= 192);  // 0.5 + 0.5 x 0.5 = 0.75
+}
+
+RM_TEST(PaintEraseAndLockAlpha) {
+    Raster r(8, 8, {10, 20, 30, 255});
+    r.Set(0, 0, {0, 0, 0, 0});
+    MaskedPaint p;
+    p.Begin(&r, {.erase = true});
+    p.Dab(4, 4, 2, 1, 1);
+    CHECK(r.At(4, 4).a == 0);
+    CHECK(r.At(7, 7).a == 255);
+    p.End();
+    // 透明の所を守る: 色だけ変わり、透明な所は透明のまま。
+    Raster s(8, 8, {0, 0, 0, 255});
+    s.Set(1, 1, {0, 0, 0, 0});
+    p.Begin(&s, {.color = {255, 255, 255, 255}, .lockAlpha = true});
+    p.FillRect(0, 0, 8, 8);
+    p.End();
+    CHECK((s.At(5, 5) == Rgba8{255, 255, 255, 255}));
+    CHECK(s.At(1, 1).a == 0);
+}
+
+RM_TEST(PaintTileEditUndoRedo) {
+    Raster r(200, 100, {1, 2, 3, 255});
+    const Raster before = r;
+    MaskedPaint p;
+    p.Begin(&r, {.color = {200, 0, 0, 255}});
+    p.Dab(130, 50, 10, 1, 1);  // タイル (2, 0) と (1, 0) の境目あたり
+    const Raster after = r;
+    const TileEdit e = p.End();
+    CHECK(!e.Empty());
+    CHECK(e.tiles.size() <= 4);
+    CHECK(e.Bytes() > 0);
+    e.Apply(r, false);
+    CHECK(r == before);
+    e.Apply(r, true);
+    CHECK(r == after);
+    // 何も変えないストロークは空。
+    p.Begin(&r, {.color = {0, 0, 0, 255}, .opacity = 0.f});
+    p.Dab(10, 10, 5, 1, 1);
+    CHECK(p.End().Empty());
+    // 右と下の端のタイルは小さい (200 = 64 x 3 + 8)。
+    const auto snap = SnapshotTiles(r, {190, 90, 200, 100});
+    CHECK(snap.size() == 2);
+    CHECK(snap[0].before.size() == static_cast<size_t>(64 * 36 * 4) || snap[0].before.size() == static_cast<size_t>(8 * 36 * 4));
+}
+
+RM_TEST(PaintResetAndCancelRestore) {
+    Raster r(64, 64, {9, 9, 9, 255});
+    const Raster before = r;
+    MaskedPaint p;
+    p.Begin(&r, {.color = {255, 255, 0, 255}});
+    p.FillRect(0, 0, 30, 30);
+    p.Reset();  // 図形のドラッグ: 形を描き直す前に戻す
+    CHECK(r == before);
+    p.FillEllipse(32, 32, 10, 5);
+    CHECK(r.At(32, 32).r == 255);
+    CHECK(r.At(32, 40).r == 9);
+    p.Cancel();
+    CHECK(r == before);
+    CHECK(!p.Active());
+}
+
+RM_TEST(PaintFloodMaskFillsConnectedArea) {
+    // 縦の線で 2 つに分けた絵: 左から塗ると左だけ。
+    Raster r(10, 10, {255, 255, 255, 255});
+    for (int y = 0; y < 10; ++y) r.Set(5, y, {0, 0, 0, 255});
+    IRect b;
+    const auto m = FloodMask(r, 1, 1, 0, 0, &b);
+    CHECK(m.size() == 100);
+    CHECK(m[1 * 10 + 1] == 255 && m[9 * 10 + 4] == 255);
+    CHECK(m[1 * 10 + 5] == 0 && m[1 * 10 + 7] == 0);
+    CHECK((b == IRect{0, 0, 5, 10}));
+    // 1 ピクセル広げると線にかかる。
+    const auto g = FloodMask(r, 1, 1, 0, 1, &b);
+    CHECK(g[1 * 10 + 5] == 255 && g[1 * 10 + 6] == 0);
+    // 外は空。透明どうしは同じ色。
+    CHECK(FloodMask(r, -1, 0, 0, 0, nullptr).empty());
+    Raster t(4, 4);
+    t.Set(2, 2, {9, 9, 9, 0});
+    CHECK(FloodMask(t, 0, 0, 0, 0, nullptr)[2 * 4 + 2] == 255);
+    // 許容量。
+    Raster u(3, 1, {100, 100, 100, 255});
+    u.Set(2, 0, {110, 100, 100, 255});
+    CHECK(FloodMask(u, 0, 0, 5, 0, nullptr)[2] == 0);
+    CHECK(FloodMask(u, 0, 0, 10, 0, nullptr)[2] == 255);
+    // マスクで塗る。
+    MaskedPaint p;
+    p.Begin(&r, {.color = {255, 0, 0, 255}});
+    p.CoverMask(m, b);
+    p.End();
+    CHECK((r.At(0, 0) == Rgba8{255, 0, 0, 255}));
+    CHECK((r.At(9, 9) == Rgba8{255, 255, 255, 255}));
+}
+
+RM_TEST(PaintFlipAndComposite) {
+    Raster r(3, 2);
+    r.Set(0, 0, {1, 0, 0, 255});
+    FlipHorizontal(r);
+    CHECK(r.At(2, 0).r == 1 && r.At(0, 0).a == 0);
+    FlipVertical(r);
+    CHECK(r.At(2, 1).r == 1 && r.At(2, 0).a == 0);
+    Raster base(3, 2, {0, 0, 0, 255});
+    CompositeOver(base, r, 1.f, base.Bounds());
+    CHECK((base.At(2, 1) == Rgba8{1, 0, 0, 255}));
+    CHECK((base.At(0, 0) == Rgba8{0, 0, 0, 255}));
+    // Direct2D の形 (乗算済み BGRA)。
+    Raster h(1, 1, {200, 100, 50, 128});
+    uint8_t out[4];
+    ToPremultipliedBgra(h, h.Bounds(), out, 4);
+    CHECK(out[0] == 25 && out[1] == 50 && out[2] == 100 && out[3] == 128);
+}
+
+RM_TEST(PaintHsvRoundTrip) {
+    float r, g, b;
+    HsvToRgb({0.f, 1.f, 1.f}, r, g, b);
+    CHECK(r == 1.f && g == 0.f && b == 0.f);
+    HsvToRgb({1.f / 3.f, 1.f, 1.f}, r, g, b);
+    CHECK(std::abs(g - 1.f) < 1e-5f && r < 1e-5f);
+    const Hsv h = RgbToHsv(0.2f, 0.4f, 0.8f);
+    HsvToRgb(h, r, g, b);
+    CHECK(std::abs(r - 0.2f) < 1e-5f && std::abs(g - 0.4f) < 1e-5f && std::abs(b - 0.8f) < 1e-5f);
+    const Hsv gray = RgbToHsv(0.5f, 0.5f, 0.5f);
+    CHECK(gray.s == 0.f && gray.v == 0.5f);
+}
+
+RM_TEST(PaintSpacerEvenGapsAndPressure) {
+    StrokeShape s;
+    s.size = 10;  // 間隔 = 10 x 0.1 = 1 ピクセル
+    StrokeSpacer sp;
+    sp.Begin(s);
+    std::vector<Dab> out;
+    sp.Add({0, 0, 1}, out);
+    CHECK(out.size() == 1);
+    sp.Add({10, 0, 1}, out);
+    CHECK(out.size() == 11);
+    CHECK(std::abs(out.back().x - 10.f) < 1e-3f);
+    // 小さく何度も動いても間隔は保つ (点の数に寄らない)。
+    std::vector<Dab> fine;
+    sp.Begin(s);
+    for (int i = 0; i <= 100; ++i) sp.Add({i * 0.1f, 0, 1}, fine);
+    CHECK(fine.size() >= 10 && fine.size() <= 11);  // (0.1 を足した端数で最後の 1 つが次に回ることがある)
+    // 筆圧で太さ。筆圧 0 は minSize。
+    CHECK(DabRadius(s, 1.f) == 5.f);
+    CHECK(DabRadius(s, 0.5f) == 2.5f);
+    s.minSize = 0.2f;
+    CHECK(std::abs(DabRadius(s, 0.f) - 1.f) < 1e-5f);
+    s.pressureSize = false;
+    CHECK(DabRadius(s, 0.f) == 5.f);
+    CHECK(DabStrength(s, 0.3f) == 1.f);
+    s.pressureOpacity = true;
+    CHECK(std::abs(DabStrength(s, 0.3f) - 0.3f) < 1e-5f);
+    // 補正の既定はそのまま通す。
+    StrokeFilter f;
+    std::vector<StrokePoint> pts;
+    f.Add({1, 2, 0.5f}, pts);
+    f.Finish(pts);
+    CHECK(pts.size() == 1 && pts[0].x == 1.f);
+}
+
+RM_TEST(PaintShapesAndSnap) {
+    StrokeShape s;
+    s.size = 2;
+    const auto d = PolylineDabs(s, RectOutline(0, 0, 10, 10), true);
+    CHECK(d.size() > 40);
+    CHECK(std::abs(d.back().x) < 1e-3f && std::abs(d.back().y) < 1e-3f);
+    CHECK(EllipseOutline(0, 0, 100, 50).size() == 200);
+    float x = 10, y = 1;
+    SnapTo45(0, 0, x, y);
+    CHECK(std::abs(y) < 1e-4f && std::abs(x - std::sqrt(101.f)) < 1e-3f);
+    x = 5, y = -2;
+    MakeSquare(0, 0, x, y);
+    CHECK(x == 5 && y == -5);
+}

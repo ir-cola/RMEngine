@@ -17,6 +17,7 @@
 #include "editor/shell/EditorScreen.h"
 #include "platform/Crash.h"
 #include "platform/GpuProfiler.h"
+#include "platform/PenInput.h"
 #include "platform/Shell.h"
 
 #include <ctime>
@@ -485,6 +486,9 @@ void App::ApplyOptions() {
     const Options& o = settings_.GetOptions();
     theme::ApplyTheme(theme::FindTheme(o.theme), platform::SystemPrefersLight());
     lang::SetLanguage(o.language == UiLanguage::English ? lang::Language::English : lang::Language::Japanese);
+    platform::SetPenApi(o.penInput == PenInput::WindowsInk ? platform::PenApi::WindowsInk
+                        : o.penInput == PenInput::WinTab   ? platform::PenApi::WinTab
+                                                           : platform::PenApi::Auto);
     if (crashDialog_) platform::SetCrashDialogText(Tr(L"RM Engine が止まりました。記録を書きました:\n{}"));
     if (screen_) screen_->OnLookChanged();
 }

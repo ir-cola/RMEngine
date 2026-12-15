@@ -45,6 +45,10 @@ ui::Key MapKey(WPARAM vk) {
         case VK_F2: return ui::Key::F2;
         case VK_F5: return ui::Key::F5;
         case VK_SPACE: return ui::Key::Space;
+        case VK_OEM_4: return ui::Key::BracketLeft;
+        case VK_OEM_6: return ui::Key::BracketRight;
+        case 'H': return ui::Key::H;
+        case 'L': return ui::Key::L;
         case 'A': return ui::Key::A;
         case 'B': return ui::Key::B;
         case 'C': return ui::Key::C;
@@ -215,6 +219,58 @@ void ScreenWindow::MouseMoved(LPARAM lp) {
     UpdateMouse(lp);
 }
 
+void ScreenWindow::PenPointer(WPARAM wp) {
+    if (platform::GetPenApi() == platform::PenApi::WinTab) return;
+    const UINT32 id = GET_POINTERID_WPARAM(wp);
+    POINTER_INPUT_TYPE type{};
+    if (!GetPointerType(id, &type) || type != PT_PEN) return;
+    if (!penFeedbackOff_) {
+        // 描いている間に Windows が「長押し = 右クリック」の輪やタップの波紋を出さないように。
+        penFeedbackOff_ = true;
+        BOOL off = FALSE;
+        for (FEEDBACK_TYPE f : {FEEDBACK_PEN_PRESSANDHOLD, FEEDBACK_PEN_TAP, FEEDBACK_PEN_DOUBLETAP, FEEDBACK_PEN_BARRELVISUALIZATION}) {
+            SetWindowFeedbackSetting(Hwnd(), f, 0, sizeof(off), &off);
+        }
+    }
+    POINTER_PEN_INFO history[64];
+    UINT32 count = static_cast<UINT32>(std::size(history));
+    if (!GetPointerPenInfoHistory(id, &count, history)) {
+        count = 1;
+        if (!GetPointerPenInfo(id, &history[0])) return;
+    }
+    count = std::min(count, static_cast<UINT32>(std::size(history)));
+    const float s = window_.Scale();
+    for (UINT32 i = count; i-- > 0;) {  // 履歴は新しい順: 古いものから入れる
+        const POINTER_PEN_INFO& pi = history[i];
+        if (!(pi.pointerInfo.pointerFlags & POINTER_FLAG_INCONTACT)) continue;
+        POINT p = pi.pointerInfo.ptPixelLocation;
+        ScreenToClient(Hwnd(), &p);
+        ui::PenSample smp;
+        smp.x = p.x / s;
+        smp.y = p.y / s;
+        smp.pressure = (pi.penMask & PEN_MASK_PRESSURE) ? std::clamp(pi.pressure / 1024.f, 0.f, 1.f) : 1.f;
+        smp.source = ui::PenSource::Pen;
+        smp.eraser = (pi.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED)) != 0;
+        if (input_.pen.size() < 8192) input_.pen.push_back(smp);
+    }
+    OnInput();
+}
+
+void ScreenWindow::AddMouseSample() {
+    // ペンから Windows が作ったマウスのメッセージは、その点がペンとして先に届いている (WinTab に決めたときを除く)。
+    if (mouseLocked_ || (platform::GetPenApi() != platform::PenApi::WinTab && platform::MouseMessageFromPen())) return;
+    ui::PenSample smp;
+    smp.x = input_.mouseX;
+    smp.y = input_.mouseY;
+    if (platform::GetPenApi() != platform::PenApi::WindowsInk) {
+        if (const auto pressure = wintab_.RecentPressure()) {
+            smp.pressure = *pressure;
+            smp.source = ui::PenSource::Pen;
+        }
+    }
+    if (input_.pen.size() < 8192) input_.pen.push_back(smp);
+}
+
 void ScreenWindow::UpdateMouseLock() {
     const bool want = ctx_.MouseLockRequested();
     if (want == mouseLocked_) return;
@@ -243,6 +299,7 @@ void ScreenWindow::MouseButton(int button, LPARAM lp, bool down, bool doubleClic
         }
         input_.down[button] = true;
         input_.pressed[button] = true;
+        if (button == 0) AddMouseSample();  // (動かさずに押して離しても 1 点)
         if (doubleClick && button == 0) input_.doubleClicked = true;
         SetCapture(Hwnd());
     } else {
@@ -443,6 +500,7 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
         }
     }
     handled = true;
+    if (wintab_.OnMessage(m, wp, lp)) return 0;  // WinTab の筆圧 (WT_PACKET)
     switch (m) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -468,12 +526,20 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
         case WM_MOUSEMOVE:
             MouseMoved(lp);
             UpdateModifiers();
+            if (platform::GetPenApi() != platform::PenApi::WindowsInk) wintab_.Open(h);
+            AddMouseSample();
             if (!trackingMouse_) {
                 TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, h, 0};
                 TrackMouseEvent(&tme);
                 trackingMouse_ = true;
             }
             OnInput();
+            return 0;
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+            PenPointer(wp);
+            handled = false;  // DefWindowProc: Windows がマウスのメッセージ (押す・動く・離す) も作る
             return 0;
         case WM_MOUSELEAVE:
             trackingMouse_ = false;
