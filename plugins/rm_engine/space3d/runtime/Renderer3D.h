@@ -78,6 +78,7 @@
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/TexturePixels.h"
 #include "rm_engine/space3d/runtime/TextureSampling.h"
+#include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <d3d11.h>
@@ -202,10 +203,13 @@ struct DrawMaterial {
     Vec2 uvScale{1, 1};
     Vec2 uvOffset{0, 0};
     MaterialShaderDraw shader;  // 材質のシェーダー (無い: エンジンの塗り)
+    ToonLook toon;              // 塗り方がアニメ塗り (toon.on) のときの数 (Toon.h。草の束・地形の層では使わない)
 };
-// 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook)。
-// 材質のシェーダーのある材質は、その後ろに数の欄 (MaterialShaderDraw::values) が続く。
-inline constexpr uint32_t kMaterialFloat4s = 5;
+// 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook / LoadToon):
+// 面の数 (kSurfaceFloat4s: 色・絵の印・金属 / ラフネス・発光・絵の繰り返し) とアニメ塗りの数 (kToonFloat4s)。
+// 材質のシェーダーのある材質は、その後ろに数の欄 (MaterialShaderDraw::values) が続く。地形の層は面の数だけ。
+inline constexpr uint32_t kSurfaceFloat4s = 5;
+inline constexpr uint32_t kMaterialFloat4s = kSurfaceFloat4s + kToonFloat4s;
 
 // 地形の絵 (Renderer::MakeTerrainMaps。docs/TERRAIN.md 5-4・段階 10 とその残り「区画ごとの絵」): 点ごとの 16 ビットの高さ
 // (R16_UNORM。0 が高さの下、65535 が上)・穴 (R8。穴のある地形だけ)・塗り分けの重み (RGBA 8 ビット 2 枚: 1 枚目の rgba が
@@ -333,8 +337,8 @@ struct PatchDraw {
     Vec3 min, max;                      // 地形の空間で全部の節が入る箱
 };
 
-// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
-inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
+// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質の面の数 (kSurfaceFloat4s)。
+inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kSurfaceFloat4s;
 // TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
 inline constexpr uint32_t kTerrainFirstSlot = 12;
 inline constexpr uint32_t kTerrainSlots = 2 + kTerrainLayers * 4;

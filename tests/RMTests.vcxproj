@@ -194,6 +194,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MeshPose.cpp" />
     <ClCompile Include="TestSkinning.cpp" />
+    <ClCompile Include="TestToon.cpp" />
     <ClCompile Include="TestFbxSkin.cpp" />
     <ClCompile Include="TestGltfSkin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MeshBake.cpp" />
@@ -307,6 +308,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Finish.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Material.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialSlots.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Toon.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\SkyShader.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialShader.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MaterialShaders.cpp" />

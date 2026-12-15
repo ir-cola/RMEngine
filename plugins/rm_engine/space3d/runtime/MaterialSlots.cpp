@@ -14,6 +14,7 @@ DrawMaterial MaterialNumbers(const MeshMaterial& m) {
     d.roughness = m.roughness;
     d.normalScale = m.normalScale;
     d.emissive = m.emissive;
+    d.toon = m.toon;
     return d;
 }
 

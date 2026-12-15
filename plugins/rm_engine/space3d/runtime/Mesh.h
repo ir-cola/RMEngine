@@ -36,6 +36,7 @@
 
 #include "base/Math.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
+#include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <atomic>
@@ -91,6 +92,7 @@ struct MeshMaterial {
     float normalScale = 1.f;
     Color emissive{0, 0, 0, 1};  // rgb。1 より大きくてよい (アルファは使わない)
     int emissiveImage = -1;
+    ToonLook toon;  // アニメ塗り (VRM の MToon から。Toon.h。on でなければリアル)
 };
 
 // `indices` の三角形 [firstIndex, firstIndex + indexCount)。すべて 1 つのマテリアル (-1: なし -

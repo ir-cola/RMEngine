@@ -14,6 +14,8 @@
 //         normalScale、emissive (4)、4 枚の絵 (色、金属 / ラフネス、法線、発光) を
 //         書き出したゲームのファイルのパスで (空: なし) - 絵は別に焼く (DDS)
 //   SHRP  マテリアルごとに 4 バイト: 各絵を最近傍のテクセルで描くか (くっきり: その取り込みの設定)
+//   TOON  アニメ塗り (MeshMaterial::toon。どれかのマテリアルがアニメ塗りのときだけ。古いゲームは飛ばしてリアルで描く): count u32
+//         (= マテリアルの数)、マテリアルごとに on u8、on なら Toon.h の ToonLook の欄を並びの順に (bool は u8、色は float 4)
 // 骨のあるモデル (MeshData::skin。形式 2 から。無ければ書かない):
 //   SKEL  count u32、続いて骨ごとに: name、parent i32、位置 (float 3)、回転 (四元数 x y z w: float 4)、大きさ (float 3)
 //   SKIN  count u32 (= 頂点の数)、続いて頂点ごとに 骨 u16 x 4、ウェイト u16 x 4 (unorm16)

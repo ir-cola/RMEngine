@@ -2,8 +2,12 @@
 
 #include "rm_engine/space3d/runtime/RendererShaders.h"
 
+#include "rm_engine/space3d/runtime/Renderer3D.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
+#include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/Velocity.h"
+
+#include <format>
 
 namespace rm::space3d {
 
@@ -33,7 +37,8 @@ float3 Fogged(float3 c, float3 wpos) {
 //         0 不透明 / 1 マスク / 2 ブレンド、z: マスクのしきい値、w: 1 = 法線マップあり)、
 //         pbr (x: 金属度、y: 粗さ、z: 法線マップの強さ、w: 1 = 金属 / 粗さの絵あり)、
 //         emissive (rgb: 出す光。線形、w: 1 = 発光の絵あり)、
-//         uvMove (xy: 絵の繰り返し、zw: 絵のずらし - 絵の uv = 頂点の uv * xy + zw。材質の数は kMaterialFloat4s)
+//         uvMove (xy: 絵の繰り返し、zw: 絵のずらし - 絵の uv = 頂点の uv * xy + zw。ここまでが面の数 kSurfaceFloat4s)、
+//         続いてアニメ塗りの数 (LoadToon: Toon.h の PackToon。材質の数は全部で kMaterialFloat4s)
 Buffer<float4> things : register(t6);
 static float4x4 world;
 static float3x3 normalWorld;
@@ -50,6 +55,18 @@ void LoadLook(uint2 draw) {
     pbr = things.Load(draw.y + 2);
     emissive = things.Load(draw.y + 3);
     uvMove = things.Load(draw.y + 4);
+}
+// アニメ塗りの数 (Toon.h の PackToon の並び)。toonShade.w: 0 リアル、1 影の色を自分で選ぶ、2 自動。
+static float4 toonShade, toonTint, toonBand, toonRim, toonRimShape, toonLine, toonLineColor;
+void LoadToon(uint material) {
+    const uint at = material + kSurfaceFloat4s;
+    toonShade = things.Load(at);
+    toonTint = things.Load(at + 1);
+    toonBand = things.Load(at + 2);      // x 境目、y ぼかし、z 1 = 光で明るくしすぎない、w AO の割合
+    toonRim = things.Load(at + 3);       // rgb リムの色、w 鋭さ
+    toonRimShape = things.Load(at + 4);  // x 広さ、y ぼかし、z ふだんの強さ、w 逆光の強さ
+    toonLine = things.Load(at + 5);      // x 1 = 影の側にもリム、y 線 (0 無し・1 画面・2 世界)、z 太さ、w 光で暗くする割合
+    toonLineColor = things.Load(at + 6); // rgb 線の色
 }
 // フレームの光 (Lighting.h の LightBlock: 1 フレームに 1 回入れる)。
 cbuffer Lights : register(b1) {
@@ -365,9 +382,49 @@ float3 Shade(float3 albedo, float metal, float rough, float3 n, float3 v, float3
         float3 F = f0 + (1 - f0) * pow(1 - vh, 5);                         // Schlick: 斜めから見るほどよく映す
         float3 spec = D * G * F / max(4 * nl * nv, 1e-4);
         // 強さ 1 の光が、白い面に正面から当たると 0.85 (光が入る前のシーンの見た目)。
-        c += ((1 - F) * diffuse + PI * spec) * e * (nl * 0.85);
+        c += ((1 - F) * diffuse + PI * spec) * e * (nl * kDirectLightScale);
     }
     return c;
+}
+
+// 段を決める光 (アニメ塗り): 1 つ目の向きのある光 (太陽)。無ければ 1 つ目の光。光が無い: -1。
+int ToonMainLight() {
+    const int count = (int)lightInfo.x;
+    [loop] for (int l = 0; l < count; ++l) {
+        if (lightPos[l].w < 0.5) return l;
+    }
+    return count > 0 ? 0 : -1;
+}
+// 平らな環境光 (アニメ塗り: 向きで変わらない。空と地面の真ん中)。
+float3 ToonAmbient() { return 0.5 * (ambientSky.rgb + ambientGround.rgb); }
+
+// アニメ塗り (Toon.h。LoadToon の後): 明るい色 lit と影の色 shade (線形) を、光の当たりの段で混ぜる。影の色が暗さの下限
+// (段を決める光が当たらない所も、影の色 x その光)。ほかの光は明るい色を段で足すだけ。リムは段を決める光で。
+float3 ShadeToon(float3 lit, float3 shade, float3 n, float3 v, float3 wpos, float ao) {
+    const bool cap = toonBand.z > 0.5;
+    float3 c = lit * ToonAmbient() * lerp(1, ao, saturate(toonBand.w));
+    float3 rim = 0;
+    const int key = ToonMainLight();
+    const int count = (int)lightInfo.x;
+    [loop] for (int l = 0; l < count; ++l) {
+        float3 toLight;
+        const float3 e = LightAt(l, wpos, toLight);
+        if (all(e <= 0)) continue;
+        const float nl = dot(n, toLight);
+        // (くっきりした段では自分の影のぶつぶつが目立つ: 法線の向きにもう少しずらして引く)
+        const float shadow = nl > -0.3 ? ShadowOf(l, wpos + n * (lightColor[l].w > 0.5 ? sunInfo[0].y : 0.02), n) : 1;
+        const float t = ToonBand((nl * 0.5 + 0.5) * shadow, toonBand.x, toonBand.y);
+        const float3 light = ToonLightCap(e, cap) * kDirectLightScale;
+        if (l == key) {
+            c += lerp(shade, lit, t) * light;
+            const float r = ToonRim(dot(n, v), toonRim.w, toonRimShape.x, toonRimShape.y) * ToonBacklight(toLight, v, toonRimShape.z, toonRimShape.w);
+            rim = toonRim.rgb * e * (r * (toonLine.x > 0.5 ? 1 : t));  // (光の強さに比例: 暗い所で縁だけ光らない。1 を超えてよい)
+        } else {
+            c += lit * light * t;
+        }
+    }
+    if (cap) c = min(c, max(lit, shade));
+    return c + rim;
 }
 
 // 法線マップで曲げた法線。接線は、位置と UV がピクセルごとにどう変わるかから作る
@@ -422,7 +479,19 @@ float4 MeshPS(MeshOut i) : SV_Target {
     Surface(base.rgb, rough, metal, i.wpos, shape, i.ppos, i.pnrm);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
     rough = clamp(rough, 0.04, 1);
     // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。光なしの材質 (unlit): 色そのまま。
-    float3 rgb = Fogged((kMaterialUnlit ? base.rgb : Shade(base.rgb, metal, rough, n, toEye, i.wpos)) + glow, i.wpos);
+    // アニメ塗り (Toon.h): 影の色は自分で選んだ色 x 描く色 x 色の絵、または明るい色から自動で。金属・ラフネスは使わない。
+    LoadToon(i.draw.y);
+    const float3 picked = toonShade.rgb * ToLinear(color.rgb) * material.rgb * (paint.x > 0.5 ? baseMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));  // (分かれ道の前に読む)
+    float3 lit;
+    if (kMaterialUnlit) {
+        lit = base.rgb;
+    } else if (toonShade.w > 0.5) {
+        const float3 shade = toonShade.w > 1.5 ? ToonAutoShade(base.rgb, toonTint.w, toonTint.rgb) : picked;
+        lit = ShadeToon(base.rgb, shade, n, toEye, i.wpos, aoNow);
+    } else {
+        lit = Shade(base.rgb, metal, rough, n, toEye, i.wpos);
+    }
+    float3 rgb = Fogged(lit + glow, i.wpos);
     // 選択中: 縁 (面が目から背を向ける所) が光り、色は変わらない。
     return float4(lerp(rgb, ToLinear(highlight.rgb), rim), base.a);
 }
@@ -582,7 +651,7 @@ float4 TerrainPS(MeshOut i) : SV_Target {
     [unroll] for (int k = 0; k < 8; ++k) {
         const float wk = w[k] / sum;
         [branch] if (wk > 0) {
-            const uint m = at + 3 + k * 5;
+            const uint m = at + 3 + k * kSurfaceFloat4s;
             const float4 mPbr = things.Load(m + 2), mMove = things.Load(m + 4);
             const float2 scale = mMove.xy / max(tiles[k], 1e-3);
             float3 c, n, e;
@@ -848,7 +917,9 @@ Texture2D<float4> surfaceMap : register(t10);
 )";
 
 std::string RendererShaderText(std::string_view surface, std::string_view material) {
-    std::string text = std::string(kColorHlsl) + kShadersFirst + kDirectionMapHlsl + kSurfaceHlsl;
+    // (C++ と同じ数: Renderer3D.h・Toon.h の 1 か所から)
+    std::string text = std::format("static const uint kSurfaceFloat4s = {};\nstatic const float kDirectLightScale = {};\n", kSurfaceFloat4s, kDirectLightScale);
+    text += std::string(kColorHlsl) + kToonHlsl + kShadersFirst + kDirectionMapHlsl + kSurfaceHlsl;
     text += surface.empty() ? std::string_view(kNoSurface) : surface;
     text += "\n";
     text += material.empty() ? std::string_view(kNoMaterial) : material;

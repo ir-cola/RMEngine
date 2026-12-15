@@ -1449,17 +1449,23 @@ uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight) {
     return at;
 }
 
-uint32_t Renderer::AddMaterial(const DrawMaterial& m, bool shader) {
-    const auto at = static_cast<uint32_t>(things_.size());
+// 材質の面の数 (kSurfaceFloat4s。シェーダーの LoadLook と地形の層の ReadLayer が読む)。
+static void PushSurface(std::vector<std::array<float, 4>>& things, const DrawMaterial& m) {
     const float mode = m.alpha == AlphaMode::Mask ? 1.f : m.alpha == AlphaMode::Blend ? 2.f : 0.f;
-    things_.emplace_back();
-    Put(things_.back(), m.color);
+    things.emplace_back();
+    Put(things.back(), m.color);
     // 絵のフラグ: 0 なし、1 絵あり、2 チャンネルが少ない絵 (BC5 の法線、BC4 の数)。
     auto flag = [](const TextureRef& t, int fewer) { return !t ? 0.f : ChannelsOf(t->format) == fewer ? 2.f : 1.f; };
-    things_.push_back({m.texture ? 1.f : 0.f, mode, m.alphaCutoff, flag(m.normal, 2)});
-    things_.push_back({m.metallic, m.roughness, m.normalScale, flag(m.metalRough, 1)});
-    things_.push_back({m.emissive.r, m.emissive.g, m.emissive.b, m.emission ? 1.f : 0.f});
-    things_.push_back({m.uvScale.x, m.uvScale.y, m.uvOffset.x, m.uvOffset.y});
+    things.push_back({m.texture ? 1.f : 0.f, mode, m.alphaCutoff, flag(m.normal, 2)});
+    things.push_back({m.metallic, m.roughness, m.normalScale, flag(m.metalRough, 1)});
+    things.push_back({m.emissive.r, m.emissive.g, m.emissive.b, m.emission ? 1.f : 0.f});
+    things.push_back({m.uvScale.x, m.uvScale.y, m.uvOffset.x, m.uvOffset.y});
+}
+
+uint32_t Renderer::AddMaterial(const DrawMaterial& m, bool shader) {
+    const auto at = static_cast<uint32_t>(things_.size());
+    PushSurface(things_, m);
+    for (const auto& v : PackToon(m.toon)) things_.push_back(v);  // (アニメ塗り: シェーダーの LoadToon)
     if (shader && m.shader.program) {  // 材質のシェーダーの数の欄 (MaterialShader.h の AssembleMaterial が読む: kMaterialFloat4s の後ろ)
         const size_t n = std::min<size_t>(m.shader.values.size(), kMaterialShaderValues);
         things_.insert(things_.end(), m.shader.values.begin(), m.shader.values.begin() + static_cast<std::ptrdiff_t>(n));
@@ -1476,7 +1482,7 @@ uint32_t Renderer::AddTerrain(const TerrainLook& look) {
                        static_cast<float>(maps ? maps->size.stride : 1), maps && maps->size.pages > 0 ? 1.f : 0.f});
     things_.push_back({look.tile[0], look.tile[1], look.tile[2], look.tile[3]});
     things_.push_back({look.tile[4], look.tile[5], look.tile[6], look.tile[7]});
-    for (const DrawMaterial& m : look.layers) AddMaterial(m);
+    for (const DrawMaterial& m : look.layers) PushSurface(things_, m);  // (層は面の数だけ: kTerrainFloat4s)
     terrainLooks_.emplace(&look, at);
     return at;
 }
