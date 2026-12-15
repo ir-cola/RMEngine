@@ -8,6 +8,7 @@
 //   mesh:  同じメッシュのモデル 1000 個 (MeshDraw: 三角形 480 個の球、マテリアル 1 つ、アップロードは 1 回)
 //   drag:  1000 個の箱を近づけて並べる (太陽の地図は 1 枚、カスケードなし)。カメラは動かさず、
 //          いちばん外の箱を毎フレーム少しずつ外へ引っぱる (動くものとして印をつける): 引っぱる費用
+//   -Sky:  (どの場合にも足せる) 地球の空を奥に描き、時刻を毎フレーム進める (映り込みの空の環境マップを撮り直し続ける)
 //
 // Render に使った CPU 時間の平均と中央値を出す (GPU はフレームの間に待つ。計る時間の外)。
 
@@ -22,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -36,10 +38,12 @@ int main(int argc, char** argv) {
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
     // ほかの引数の後ならどこでもよい: "fl10" = フィーチャーレベル 10.0 だけのデバイス (エンジンが
     // 要る最低限)。"debug" = Direct3D のデバッグ層つき (そのメッセージはデバッガーの出力へ行く)。
-    bool fl10 = false, debug = false;
+    // "sky" = 地球の空を奥に描き、時刻を毎フレーム進める (空がいつも変わる: 映り込みの環境マップを撮り直し続ける一番重い形)。
+    bool fl10 = false, debug = false, skyOn = false;
     for (int i = 1; i < argc; ++i) {
         fl10 = fl10 || std::string(argv[i]) == "fl10";
         debug = debug || std::string(argv[i]) == "debug";
+        skyOn = skyOn || std::string(argv[i]) == "sky";
     }
     const D3D_FEATURE_LEVEL all[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
     const D3D_FEATURE_LEVEL only10[] = {D3D_FEATURE_LEVEL_10_0};
@@ -57,6 +61,18 @@ int main(int argc, char** argv) {
     if (!r.Init(device.Get(), &error)) {
         std::printf("Init failed: %s\n", error.c_str());
         return 1;
+    }
+    SkyDraw sky;
+    if (skyOn) {
+        sky.program = r.MakeSky(AssembleSky(BuiltinSkyCode(BuiltinSky::Earth), BuiltinSkyName(BuiltinSky::Earth)), &error);
+        if (!sky.program) {
+            std::printf("MakeSky failed: %s\n", error.c_str());
+            return 1;
+        }
+        const float day[8][4] = {{1, 0.95f, 0.9f, 1}, {0.3f, 0.2f, 0.1f, 0}, {0.15f, 0.35f, 0.8f, 0}, {0.6f, 0.7f, 0.85f, 0},
+                                 {0.25f, 0.22f, 0.2f, 0.2f}, {0, 0, 2, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
+        std::memcpy(sky.constants.param, day, sizeof(day));
+        sky.constants.info[0] = 1;
     }
 
     // 40 x 25 の格子 (2 間隔) に 1000 個の箱、いくつかは積む。
@@ -234,6 +250,16 @@ int main(int argc, char** argv) {
         f.meshes = drawMeshes;
         f.lights = lights;
         f.shadows = true;
+        if (skyOn) {
+            // 時刻が進む (1 フレームに 1 分): 太陽が回り、雲が流れる。
+            const float hour = 8.f + static_cast<float>(frame) / 60.f, turn = (hour - 6.f) / 12.f * 3.14159265f;
+            const Vec3 sun = Normalize(Vec3{std::cos(turn), std::sin(turn), 0.3f});
+            sky.constants.sun[0] = sun.x, sky.constants.sun[1] = sun.y, sky.constants.sun[2] = sun.z;
+            sky.constants.sun[3] = static_cast<float>(frame) / 60.f;
+            sky.constants.moon[3] = hour;
+            f.sky = &sky;
+            f.dt = 1.f / 60.f;
+        }
         ctx->Begin(disjoint.Get());
         ctx->End(t0.Get());
         const auto start = std::chrono::steady_clock::now();
@@ -259,8 +285,9 @@ int main(int argc, char** argv) {
     double sum = 0;
     for (const double v : ms) sum += v;
     std::sort(ms.begin(), ms.end());
-    std::printf("frames %zu  average %.3f ms  median %.3f ms  (%s, 8 lights, shadows)\n", ms.size(), sum / static_cast<double>(ms.size()),
-                ms[ms.size() / 2], meshCase ? "1000 models of the same mesh" : dragCase ? "1000 boxes, the outermost dragged" : "1000 boxes");
+    std::printf("frames %zu  average %.3f ms  median %.3f ms  (%s, 8 lights, shadows%s)\n", ms.size(), sum / static_cast<double>(ms.size()),
+                ms[ms.size() / 2], meshCase ? "1000 models of the same mesh" : dragCase ? "1000 boxes, the outermost dragged" : "1000 boxes",
+                skyOn ? ", Earth sky with the hour moving" : "");
     if (!gpu.empty()) {
         std::sort(gpu.begin(), gpu.end());
         std::printf("GPU: median %.3f ms\n", gpu[gpu.size() / 2]);

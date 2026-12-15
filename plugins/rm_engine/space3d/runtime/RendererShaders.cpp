@@ -2,6 +2,7 @@
 
 #include "rm_engine/space3d/runtime/RendererShaders.h"
 
+#include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/Velocity.h"
 
@@ -342,12 +343,10 @@ float3 Shade(float3 albedo, float metal, float rough, float3 n, float3 v, float3
     float a2 = a * a;
     float nv = max(dot(n, v), 1e-4);
     float k = (rough + 1) * (rough + 1) / 8;
-    // 空: 法線の側からの拡散と、そのうす暗い反射 (角度による Fresnel)。
+    // 環境光 (線形): 法線の側からの拡散 (下からの地面のもの .. 上からの空のもの) と、映り込み (Reflections.h: 空の環境マップと
+    // 近くの反射プローブを、映った向きで粗さの段から読む)。
     float sky = 0.5 + 0.5 * n.y;
-    float skyMirror = 0.5 + 0.5 * reflect(-v, n).y;
-    float3 fSky = f0 + (max(float3(1 - rough, 1 - rough, 1 - rough), f0) - f0) * pow(1 - nv, 5);
-    // 環境光 (線形): 下からの地面のもの .. 上からの空のもの。
-    float3 c = diffuse * lerp(ambientGround.rgb, ambientSky.rgb, sky) + fSky * lerp(ambientGround.rgb, ambientSky.rgb, skyMirror) * (1 - 0.6 * rough);
+    float3 c = diffuse * lerp(ambientGround.rgb, ambientSky.rgb, sky) + Reflection(wpos, n, v, rough, f0);
     c *= aoNow;  // すき間の影は環境光にだけ (光の当たる所は暗くならない)
     int count = (int)lightInfo.x;
     [loop] for (int l = 0; l < count; ++l) {
@@ -853,6 +852,7 @@ std::string RendererShaderText(std::string_view surface, std::string_view materi
     text += "\n";
     text += material.empty() ? std::string_view(kNoMaterial) : material;
     text += "\n";
+    text += kReflectionHlsl;
     text += kShadersLast;
     text += kTerrainHlsl;
     text += kPatchHlsl;

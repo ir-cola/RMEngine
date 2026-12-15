@@ -73,6 +73,7 @@
 #include "rm_engine/space3d/runtime/Motion.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
+#include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
 #include "rm_engine/space3d/runtime/Skinning.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
@@ -570,6 +571,8 @@ public:
         bool ao = false;             // AO (すき間の影) を作った (仕上げで入れていて、描く不透明な物か地形があった)
         bool velocity = false;       // 速度の絵を作った (TAA か動きのブレか速度の絵を見る)
         size_t velocityDraws = 0;    // ... に物のパスで描いた描画 (前のフレームから動いた物・揺れる草の束)
+        int reflectionFaces = 0;     // 映り込みの環境マップに描いた面 (空: 変わったときだけ、1 フレームに 1 面。docs/REFLECTIONS.md)
+        int reflectionFilters = 0;   // ... の 6 面がそろって、粗さの段をぼかした数
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -731,6 +734,10 @@ private:
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;
     uint32_t cloudSize_ = 0;
+    // 雲の地図を cloudTex_ に送る (送れない・無い: null)。
+    ID3D11ShaderResourceView* UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky);
+    // 映り込み (Reflections.h): 空の環境マップ。
+    Reflections reflections_;
     // ブレンドシェイプとスキニングの Compute Shader (段階 6・7): 形の重みの表・フレームの仕事の表 (描画ごとに 1 つ: 形の表の
     // 範囲・骨の行列の行・置き場所の最初の頂点)・動かした頂点の置き場所 (フレームの全部の描画の分。頂点 1 つに float4 2 つ:
     // (位置, 法線 x) (法線 y z, 0, 0))。どれも大きくなるときだけ作り直す。描くときは、まとめ描き (インスタンス) のまま

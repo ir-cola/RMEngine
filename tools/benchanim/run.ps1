@@ -19,6 +19,7 @@ $sources = @(
     'plugins\rm_engine\animation3d\runtime\Thinning.cpp',
     'plugins\rm_engine\space3d\runtime\Renderer3D.cpp',
     'plugins\rm_engine\space3d\runtime\AmbientOcclusion.cpp',
+    'plugins\rm_engine\space3d\runtime\Reflections.cpp',
     'plugins\rm_engine\space3d\runtime\PostEffects.cpp',
     'plugins\rm_engine\space3d\runtime\PostMath.cpp',
     'plugins\rm_engine\space3d\runtime\Motion.cpp',

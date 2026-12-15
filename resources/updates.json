@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.172",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: つやのある物に空が映るようになりました (映り込み)。金属が暗い灰色にならず、空の色や雲・夕焼けが映ります。ざらざらな物ほどぼやけて映ります。空が「なし」のときは環境光の 2 色の空が映ります",
+          "en": "3D: shiny objects now reflect the sky (reflections). Metals are no longer dark grey; they show the sky colour, clouds and sunsets. Rougher objects show a blurrier reflection. When the sky is set to none, the two ambient colours are reflected"
+        }
+      ]
+    },
+    {
       "version": "0.0.171",
       "date": "2026-12-14",
       "items": [

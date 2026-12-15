@@ -6,6 +6,7 @@
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "base/Log.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
+#include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/RendererShaders.h"
 #include "rm_engine/space3d/runtime/TextureFile.h"
 #include "rm_engine/space3d/runtime/Velocity.h"
@@ -733,6 +734,7 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     ao_ = AmbientOcclusion{};
     cloudTex_.Reset();
     cloudSrv_.Reset();
+    reflections_.Reset();
     cloudSize_ = 0;
     width_ = height_ = 0;
     morphCs_.Reset();
@@ -1643,6 +1645,62 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
     ctx->CSSetShader(nullptr, nullptr, 0);
 }
 
+// 雲の地図 (SkyDraw::clouds) を絵にして送る (小さい: 128 x 128 マス x 4 つの数。毎フレーム)。
+ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky) {
+    const uint32_t n = sky.cloudCells;
+    if (n == 0 || sky.clouds.size() != static_cast<size_t>(n) * n * 4) return nullptr;
+    if (n != cloudSize_ || !cloudTex_) {
+        cloudTex_.Reset();
+        cloudSrv_.Reset();
+        cloudSize_ = 0;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = td.Height = n;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (SUCCEEDED(device_->CreateTexture2D(&td, nullptr, &cloudTex_)) && SUCCEEDED(device_->CreateShaderResourceView(cloudTex_.Get(), nullptr, &cloudSrv_))) {
+            cloudSize_ = n;
+        } else {
+            cloudTex_.Reset();
+            cloudSrv_.Reset();
+            return nullptr;
+        }
+    }
+    ctx->UpdateSubresource(cloudTex_.Get(), 0, nullptr, sky.clouds.data(), static_cast<UINT>(n * 4 * sizeof(float)), 0);
+    return cloudSrv_.Get();
+}
+
+namespace {
+
+// 空の中身の指紋 (映り込みの環境マップを撮り直すか): 空のシェーダー・絵・数値・雲の地図 (間引いて)。カメラの行列と場所と
+// 秒は除く (秒で動く模様だけでは撮り直さない。時刻・天気・風・色が変われば撮り直す)。
+uint64_t SkyPrint(const SkyDraw& sky) {
+    uint64_t h = 0xC0FFEE11ull;
+    auto mix = [&](uint64_t v) { h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2); };
+    auto mixFloats = [&](const float* v, size_t count) {
+        for (size_t k = 0; k < count; ++k) {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &v[k], 4);
+            mix(bits);
+        }
+    };
+    mix(reinterpret_cast<uintptr_t>(sky.program.get()));
+    for (const TextureRef& t : sky.textures) mix(reinterpret_cast<uintptr_t>(t.get()));
+    const SkyConstants& k = sky.constants;
+    mixFloats(k.sun, 3);
+    mixFloats(k.moon, 4);
+    mixFloats(k.info, 1);
+    mixFloats(&k.param[0][0], kSkyParams * 4);
+    mix(sky.cloudCells);
+    const size_t step = std::max<size_t>(1, sky.clouds.size() / 1024);
+    for (size_t i = 0; i < sky.clouds.size(); i += step) mixFloats(&sky.clouds[i], 1);
+    return h;
+}
+
+}  // namespace
+
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
     if (const bool msaa = !frame.post || (frame.post->msaa && !frame.post->taa); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
@@ -1657,7 +1715,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                           kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
                           kLines = profile::Intern("線"), kDirectionMapsPass = profile::Intern("向きの地図 (天候)"),
                           kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)"),
-                          kVelocity = profile::Intern("速度の絵");
+                          kVelocity = profile::Intern("速度の絵"), kReflections = profile::Intern("映り込み (空の環境マップ)");
     std::optional<platform::PassScope> pass;
     pass.emplace(kPrepare);
     Shared& s = *shared_;
@@ -2217,6 +2275,32 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         Deform(ctx);  // (骨の行列を送った後: Compute Shader も bones_ を読む)
         pass.emplace(kPrepare);
     }
+    // 映り込み (Reflections.h): 空の環境マップを進める (空が変わったときだけ、1 フレームに 1 面)。描き先や状態を変えるので、
+    // 絵のパスの状態を結ぶ前に。サムネイル (dt 0) は 6 面とぼかしをすぐ。
+    const bool skyOn = f.sky && f.sky->program;
+    ID3D11ShaderResourceView* skyClouds = skyOn ? UploadClouds(ctx, *f.sky) : nullptr;
+    {
+        pass.emplace(kReflections);
+        SkyFaceSource source;
+        if (skyOn) {
+            source.vs = f.sky->program->vs.Get();
+            source.ps = f.sky->program->ps.Get();
+            source.constantBuffer = s.skyFrame.Get();
+            source.constants = f.sky->constants;
+            source.constants.info[1] = eye.x, source.constants.info[2] = eye.y, source.constants.info[3] = eye.z;  // (SkyInput::eye)
+            for (size_t k = 0; k < kSkyTextures; ++k) source.views[k] = f.sky->textures[k] ? f.sky->textures[k]->view.Get() : nullptr;
+            source.views[kSkyCloudSlot] = skyClouds;
+            source.samplers = {s.samplers[0].Get(), s.edgeSampler.Get()};
+            source.fingerprint = SkyPrint(*f.sky);
+        }
+        const float* a = lights.block.ambientSky;  // (環境光の 2 色: 強さを掛けたもの。Shade と同じ)
+        const float* g = lights.block.ambientGround;
+        const Color up{a[0], a[1], a[2], 1}, down{g[0], g[1], g[2], 1};
+        reflections_.UpdateSky(device_.Get(), ctx, skyOn ? &source : nullptr, up, down, f.dt <= 0);
+        stats_.reflectionFaces = reflections_.FacesDrawn();
+        stats_.reflectionFilters = reflections_.Filtered();
+        pass.emplace(kPrepare);
+    }
     FrameConstants fc{};
     CopyMatrix(fc.viewProj, viewProj);
     fc.eye[0] = eye.x, fc.eye[1] = eye.y, fc.eye[2] = eye.z;
@@ -2240,6 +2324,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ID3D11Buffer* cbs[3] = {frameCb, s.lights.Get(), s.shadows.Get()};
     ctx->VSSetConstantBuffers(0, 1, &frameCb);
     ctx->PSSetConstantBuffers(0, 3, cbs);
+    reflections_.Bind(ctx);  // (b10・t56・s5: Shade の映り込み)
     ID3D11ShaderResourceView* noSrvs[8] = {};
     ctx->PSSetShaderResources(0, 8, noSrvs);  // マップがまだ読む用に結びついているかもしれない: 先に書く
     ctx->PSSetShaderResources(8, 1, noSrvs);
@@ -2616,7 +2701,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
     ctx->RSSetState(s.raster.Get());
     // 空は、すべての後ろ: 絵の上に三角形 1 つ、深度テストはオフ (何も書かない)。
-    if (f.sky && f.sky->program) {
+    if (skyOn) {
         SkyConstants skyK = f.sky->constants;
         skyK.info[1] = eye.x, skyK.info[2] = eye.y, skyK.info[3] = eye.z;  // (SkyInput::eye)
         Mat4 turn = f.view;  // カメラの回転だけ: 空は無限に遠い
@@ -2629,33 +2714,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             ID3D11ShaderResourceView* views[kSkyTextures] = {};
             for (size_t k = 0; k < kSkyTextures; ++k) views[k] = f.sky->textures[k] ? f.sky->textures[k]->view.Get() : nullptr;
             ctx->PSSetShaderResources(0, static_cast<UINT>(kSkyTextures), views);
-            // 雲の地図 (t6): 毎フレーム送る (小さい: 128 x 128 マス x 4 つの数)。
-            ID3D11ShaderResourceView* cloudView = nullptr;
-            const uint32_t n = f.sky->cloudCells;
-            if (n > 0 && f.sky->clouds.size() == static_cast<size_t>(n) * n * 4) {
-                if (n != cloudSize_ || !cloudTex_) {
-                    cloudTex_.Reset();
-                    cloudSrv_.Reset();
-                    cloudSize_ = 0;
-                    D3D11_TEXTURE2D_DESC td{};
-                    td.Width = td.Height = n;
-                    td.MipLevels = td.ArraySize = 1;
-                    td.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-                    td.SampleDesc.Count = 1;
-                    td.Usage = D3D11_USAGE_DEFAULT;
-                    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                    if (SUCCEEDED(device_->CreateTexture2D(&td, nullptr, &cloudTex_)) && SUCCEEDED(device_->CreateShaderResourceView(cloudTex_.Get(), nullptr, &cloudSrv_))) {
-                        cloudSize_ = n;
-                    } else {
-                        cloudTex_.Reset();
-                        cloudSrv_.Reset();
-                    }
-                }
-                if (cloudSrv_) {
-                    ctx->UpdateSubresource(cloudTex_.Get(), 0, nullptr, f.sky->clouds.data(), static_cast<UINT>(n * 4 * sizeof(float)), 0);
-                    cloudView = cloudSrv_.Get();
-                }
-            }
+            ID3D11ShaderResourceView* cloudView = skyClouds;  // (雲の地図 t6: 映り込みのところで送った)
             ctx->PSSetShaderResources(kSkyCloudSlot, 1, &cloudView);
             ID3D11SamplerState* samplers[2] = {s.samplers[0].Get(), s.edgeSampler.Get()};
             ctx->PSSetSamplers(1, 2, samplers);
@@ -3005,6 +3064,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ID3D11Buffer* noVb[2] = {};
     const UINT zero[2] = {};
     ctx->IASetVertexBuffers(1, 2, noVb, zero, zero);
+    Reflections::Unbind(ctx);
     return picture_.Get();
 }
 
