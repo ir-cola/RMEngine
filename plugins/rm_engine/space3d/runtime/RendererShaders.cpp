@@ -23,6 +23,7 @@ cbuffer Frame : register(b0) {
     float4 eye;              // xyz: カメラの位置 (ワールド)
     float4 fog;              // rgb: 色 (線形)、a: 濃さ (1 m あたり。0: 無し) - RenderFrame::fog
     float4 aoInfo;           // x: 1 = AO の絵 (t9) を環境光に掛ける、yz: AO の絵の大きさ (場面の半分。AmbientOcclusion.h)
+    float4 screenSize;       // xy: 描く絵の大きさ (ピクセル。輪郭線の太さ)
 };
 // 霧 (RenderFrame::fog): 遠いほどその色 (線形) が増える。
 float3 Fogged(float3 c, float3 wpos) {
@@ -534,6 +535,72 @@ float4 ClearVS(uint id : SV_VertexID) : SV_Position {
 }
 )";
 
+// アニメ塗りの輪郭線 (Toon.h: 裏返しの殻)。物を法線の向きに太らせ、目に背を向けた面だけを線の色で描く (前を向いた面は
+// 捨てる: 三角形の巻き方は信じない - MeshPS と同じ)。法線は同じ場所の頂点で平均したもの (頂点バッファ スロット 3 の
+// OUTLINE。平均の無いメッシュは頂点の法線そのもの)。骨・形で動いた頂点は、休みの姿勢の法線から今の法線への回転と同じだけ
+// 回す (ToonTurnLike)。太さ (toonLine): 1 画面 = 絵の高さに対する割合 (目からの距離によらない)、2 世界 = メートル。
+constexpr char kOutlineHlsl[] = R"(
+MeshOut OutlineAt(MeshIn moved, float3 restNrm, float3 edgeNrm) {
+    MeshOut o = MeshAt(moved, moved.pos, moved.nrm);
+    LoadToon(moved.draw.y);
+    const float3 s = ToonTurnLike(restNrm, moved.nrm, edgeNrm);
+    const float3 nw = normalize(mul(normalWorld, s));
+    o.nrm = nw;
+    if (toonLine.y > 1.5) {
+        o.wpos += nw * toonLine.z;
+        o.pos = mul(viewProj, float4(o.wpos, 1));
+    } else if (toonLine.y > 0.5) {
+        const float2 size = max(screenSize.xy, float2(1, 1));
+        const float2 d = mul(viewProj, float4(nw, 0)).xy * size;  // (法線の向きをピクセルの上で)
+        const float len = length(d);
+        if (len > 1e-6) o.pos.xy += d / len * (2 * toonLine.z * size.y) / size * o.pos.w;
+    }
+    return o;
+}
+struct OutlineIn { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD0; uint4 draw : DRAW; float3 edgeNrm : OUTLINE; };
+struct SkinnedOutlineIn { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD0; uint4 draw : DRAW; uint4 bone : BONES; float4 weight : WEIGHTS;
+                          float3 edgeNrm : OUTLINE; };
+MeshIn PlainOf(OutlineIn i) {
+    MeshIn m;
+    m.pos = i.pos;
+    m.nrm = i.nrm;
+    m.uv = i.uv;
+    m.draw = i.draw;
+    return m;
+}
+MeshOut OutlineVS(OutlineIn i) { return OutlineAt(PlainOf(i), i.nrm, i.edgeNrm); }
+MeshOut DeformedOutlineVS(OutlineIn i, uint vid : SV_VertexID) { return OutlineAt(Deformed(PlainOf(i), vid), i.nrm, i.edgeNrm); }
+MeshOut SkinnedOutlineVS(SkinnedOutlineIn i, uint vid : SV_VertexID) {
+    SkinnedMeshIn k;
+    k.pos = i.pos;
+    k.nrm = i.nrm;
+    k.uv = i.uv;
+    k.draw = i.draw;
+    k.bone = i.bone;
+    k.weight = i.weight;
+    return OutlineAt(Skin(k, vid), i.nrm, i.edgeNrm);
+}
+// 線の色。切り抜きの材質は同じ所に穴を開ける。「線を光で暗くする」: 段を決める光の当たり (段) と平らな環境光で暗く。
+float4 OutlinePS(MeshOut i) : SV_Target {
+    LoadLook(i.draw);
+    LoadToon(i.draw.y);
+    const float3 toEye = normalize(eye.xyz - i.wpos);
+    const float3 n = normalize(i.nrm);
+    if (dot(n, toEye) > 0) discard;  // (殻の前の面: 物を隠さない)
+    i.uv = i.uv * uvMove.xy + uvMove.zw;
+    Paint(i);  // (切り抜き: しきい値より下は穴)
+    float3 light = ToonAmbient();
+    const int key = ToonMainLight();
+    if (key >= 0) {
+        float3 toLight;
+        const float3 e = LightAt(key, i.wpos, toLight);
+        light += ToonLightCap(e, toonBand.z > 0.5) * kDirectLightScale * ToonBand(dot(n, toLight) * 0.5 + 0.5, toonBand.x, toonBand.y);
+    }
+    const float3 c = toonLineColor.rgb * lerp(float3(1, 1, 1), saturate(light), saturate(toonLine.w));
+    return float4(Fogged(c, i.wpos), 1);
+}
+)";
+
 constexpr char kTerrainHlsl[] = R"(
 // 地形の塗り分け (Renderer3D.h の TerrainLook。docs/TERRAIN.md 5-4)。分かれ道 (層の重みが 0 か) の中で絵を読むので、
 // 絵の傾き (ddx / ddy) は先に出して SampleGrad で読む。層の絵は 1 枚ずつ結ぶ (テクスチャの配列にしない: 層ごとに
@@ -925,6 +992,7 @@ std::string RendererShaderText(std::string_view surface, std::string_view materi
     text += material.empty() ? std::string_view(kNoMaterial) : material;
     text += "\n";
     text += kShadersLast;
+    text += kOutlineHlsl;
     text += kTerrainHlsl;
     text += kPatchHlsl;
     text += kVelocityHlsl;

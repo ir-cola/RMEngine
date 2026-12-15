@@ -264,6 +264,66 @@ RM_TEST(Toon_RendererShades) {
     const auto back = shoot(toon, 1, {0, 0, -1});
     CHECK(back[3][3] == 255 && back[3][0] > back[2][0] + 20);
 }
+
+RM_TEST(Toon_OutlineDraws) {
+    ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = ToonDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    // 箱 (角で頂点が分かれる: 平均の法線を持つ) と球 (分かれない: 頂点の法線)。
+    std::string why;
+    const auto box = r.Upload(ShapeMesh(Shape::Box), &why);
+    CHECK(box);
+    const GpuMesh* sphere = r.ShapeOf(Shape::Sphere);
+    CHECK(sphere);
+    if (!box || !sphere) return;
+    constexpr int kSize = 64;
+    RenderFrame f;
+    f.width = f.height = kSize;
+    f.view = LookAt({0, 0, -1.5f}, {0, 0, 0}, {0, 1, 0});
+    f.projection = Perspective(60, 1, 0.1f, 100);
+    f.clear = {0, 0, 0, 0};
+    DrawMaterial m;
+    m.color = {1, 1, 1, 1};
+    m.toon.on = true;
+    MeshDraw d;
+    d.castShadow = false;
+    d.materials = std::span<const DrawMaterial>(&m, 1);
+    f.meshes = std::span<const MeshDraw>(&d, 1);
+    const int y = kSize / 2;
+    // 球の縁 (51 列目まで) の外 2 ピクセル: 線が無いと何も無く、画面で同じ太さの線 (絵の高さの 5% = 3 ピクセル) があると線の色。
+    auto at = [&](int x) {
+        ID3D11Texture2D* picture = r.Render(ctx.Get(), f);
+        return picture ? PixelAt(device.Get(), ctx.Get(), picture, x, y) : std::array<int, 4>{-1, -1, -1, -1};
+    };
+    d.mesh = sphere;
+    const auto plain = at(53);
+    CHECK(plain[3] == 0 && r.LastStats().outlineDraws == 0);
+    m.toon.outline = ToonOutline::Screen;
+    m.toon.outlineWidth = 0.05f;
+    m.toon.outlineColor = {0, 0, 0, 1};
+    const auto lined = at(53);
+    CHECK(lined[3] == 255 && lined[0] < 30 && r.LastStats().outlineDraws == 1);
+    // 線は物を隠さない (真ん中は物の色のまま)。
+    CHECK(at(kSize / 2)[0] > 60);
+    // 世界で同じ太さ (メートル): 5 cm の殻 (この近さで約 1.5 ピクセル)。リアルの材質には線を描かない。
+    m.toon.outline = ToonOutline::World;
+    m.toon.outlineWidth = 0.05f;
+    CHECK(at(52)[3] == 255);
+    m.toon.on = false;
+    CHECK(at(53)[3] == 0 && r.LastStats().outlineDraws == 0);
+    // 箱 (平均の法線): 角の外にも線が出る (切れない)。
+    d.mesh = box.get();
+    d.world = AxisAngle({0, 1, 0}, 45);  // (縦の角が 55 列目あたり)
+    CHECK(at(60)[3] == 0);
+    m.toon.on = true;
+    m.toon.outline = ToonOutline::Screen;
+    CHECK(at(59)[3] == 255 && r.LastStats().outlineDraws == 1);
+}
 
 RM_TEST(Toon_MaterialFields) {
     // 前のファイル (塗り方の欄が無い): リアル。

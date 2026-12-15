@@ -137,6 +137,8 @@ private:
     friend class Renderer;
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
     Microsoft::WRL::ComPtr<ID3D11Buffer> skin;  // スロット 2 (skinned のときだけ): SkinVertex (16 バイト / 頂点)
+    // スロット 3: アニメ塗りの輪郭線の法線 (Toon.h の OutlineNormals: float 3 / 頂点)。角で頂点が分かれたメッシュだけ (無い: 頂点の法線)。
+    Microsoft::WRL::ComPtr<ID3D11Buffer> outline;
     // ブレンドシェイプとスキニング: 頂点 (vertices)・骨のウェイト (skin) を Compute Shader が読む口・形の差・形ごとの範囲。
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> vertexView, skinView, morphView;
     Microsoft::WRL::ComPtr<ID3D11Buffer> morphDeltas;
@@ -574,6 +576,7 @@ public:
         bool ao = false;             // AO (すき間の影) を作った (仕上げで入れていて、描く不透明な物か地形があった)
         bool velocity = false;       // 速度の絵を作った (TAA か動きのブレか速度の絵を見る)
         size_t velocityDraws = 0;    // ... に物のパスで描いた描画 (前のフレームから動いた物・揺れる草の束)
+        size_t outlineDraws = 0;     // アニメ塗りの輪郭線 (裏返しの殻) の描画 (Toon.h)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
