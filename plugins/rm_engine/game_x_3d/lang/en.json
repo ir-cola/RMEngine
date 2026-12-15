@@ -293,5 +293,15 @@
   "アーチの太さ": "Arch thickness",
   "脚と弧の太さ (外の幅に対する割合)": "How thick the legs and the curve are (as a share of the outer width)",
   "アーチを分ける数": "Arch segments",
-  "弧をいくつの四角に分けるか (多いほど丸い。当たりのかけらの数も同じ)": "How many blocks the curve is split into (more is rounder; the collider uses the same pieces)"
+  "弧をいくつの四角に分けるか (多いほど丸い。当たりのかけらの数も同じ)": "How many blocks the curve is split into (more is rounder; the collider uses the same pieces)",
+  "自分で書いたシェーダー (.rmshader)。選ぶと、表面をそのシェーダーで塗り、シェーダーの欄がこの下に出ます。空: エンジンの塗り": "Your own shader (.rmshader). When set, the surface is painted by that shader and its fields appear below. Empty: the engine's own shading",
+  "シェーダーの欄": "Shader fields",
+  "新しいシェーダーを作る": "Create a new shader",
+  "シェーダーを開く": "Open the shader",
+  "「シェーダー」に .rmshader を入れると、その面の塗り方で描き、シェーダーが宣言した欄 (色・数・絵) がここに出ます。⋮ の「新しいシェーダーを作る」で見本から始められます": "Put a .rmshader in \"Shader\" to paint the surface with it; the fields the shader declares (colors, numbers, pictures) appear here. \"Create a new shader\" in the ⋮ menu starts from an example",
+  "シェーダーのファイルが見つかりません。エンジンの塗りで描きます": "The shader file is missing. Drawing with the engine's own shading",
+  "シェーダーに間違いがあるので、エンジンの塗りで描きます (くわしくはコンソール)": "The shader has errors, so it is drawn with the engine's own shading (see the console)",
+  "このシェーダーは欄を宣言していません (param 行で足せます)": "This shader declares no fields (add them with param lines)",
+  "シェーダーが宣言した欄です。変えるとすぐシーンビューに出ます。Ctrl+Z で戻せます": "Fields declared by the shader. Changes show in the scene view at once. Ctrl+Z undoes them",
+  "光を当てない (unlit)": "Not lit (unlit)"
 }

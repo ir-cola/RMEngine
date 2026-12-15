@@ -74,6 +74,7 @@
     <ClCompile Include="core\pak\Pak.cpp" />
     <ClCompile Include="core\paint\Runs.cpp" />
     <ClCompile Include="core\paint\GridPaint.cpp" />
+    <ClCompile Include="core\shader\ShaderParams.cpp" />
     <ClCompile Include="editor\export\ExportPlan.cpp" />
     <ClCompile Include="platform\Gfx.cpp" />
     <ClCompile Include="platform\Image.cpp" />
@@ -153,6 +154,7 @@
     <ClInclude Include="core\asset\BakedImage.h" />
     <ClInclude Include="core\paint\Runs.h" />
     <ClInclude Include="core\paint\GridPaint.h" />
+    <ClInclude Include="core\shader\ShaderParams.h" />
     <ClInclude Include="platform\Crash.h" />
     <ClInclude Include="platform\GpuProfiler.h" />
     <ClInclude Include="core\FrameStep.h" />

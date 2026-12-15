@@ -31,6 +31,22 @@ std::string WriteMaterial(const Material& m, const reflect::Unknowns* unknowns) 
     return json::Write(reflect::Save(out, unknowns));
 }
 
+const MaterialShaderValue* ShaderValueOf(const Material& m, std::string_view name) {
+    for (const MaterialShaderValue& v : m.shaderValues) {
+        if (v.name == name) return &v;
+    }
+    return nullptr;
+}
+
+MaterialShaderValue& ShaderValueFor(Material& m, std::string_view name) {
+    for (MaterialShaderValue& v : m.shaderValues) {
+        if (v.name == name) return v;
+    }
+    MaterialShaderValue& v = m.shaderValues.emplace_back();
+    v.name = std::string(name);
+    return v;
+}
+
 std::array<MaterialPicture, space3d::kPictureSlots> MaterialPictures(const Material& m) {
     const AssetRef* images[space3d::kPictureSlots] = {&m.colorImage, &m.metalRoughImage, &m.normalImage, &m.emissionImage};
     std::array<MaterialPicture, space3d::kPictureSlots> out;

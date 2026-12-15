@@ -2206,6 +2206,17 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **浮かせる** — 下の面と同じ深さで混ざらない (Z ファイティング) ように、面の向きへ 4 mm + 重なりの順 × 2 mm 浮かせる
 - **どこ** — `plugins/rm_engine/decals/runtime/DecalCut.*` (切り出し、純粋)・`DecalMeshes.*` (いつ切り直すか・描く)・`DecalStamps.*` (弾の跡の数と寿命)・`ScriptDecals.*`・`sdk/RMDecals.h`
 
+### 物ごとのシェーダー: ユーザーの HLSL を決まった形の関数に差し込む・HLSL の名前空間・物ごとの数を後ろに足す・実行中に作る型の表 (2026-12-14。版 0.0.165。docs/ROADMAP.md の 23)
+
+- **差し込む所を決めた関数 (フック)**: ユーザーは頂点やライトを書かず、`void Material(MaterialInput i, inout MaterialSurface s)` の 1 つだけを書く。エンジンの MeshPS は、マテリアルの欄 (色・絵・金属・ラフネス・法線の絵・発光) から面を作った後、光を当てる前に `MaterialHook` を呼ぶ。シェーダーの無い物は中身の空の `MaterialHook` で組むので、今までと同じコードになる。光・影・骨・霧・トーンマップはエンジンのまま。`unlit;` は `static const bool kMaterialUnlit = true;` になり、コンパイラーが光の計算ごと消す
+- **HLSL の名前空間**: ユーザーの欄 (`static float4 tint;`・`Texture2D pattern : register(t48);`) とコードを `namespace UserMaterial { … }` に入れる。欄の名前がエンジンの変数 (`color`・`material`) と同じでもぶつからない。fxc (ps_4_0) は名前空間の中のテクスチャとサンプラーも受け付ける
+- **`#line`**: ユーザーのコードの前に `#line 1 "NewShader.rmshader"` を置き、param 行と unlit; の行は空行にして残す。コンパイラーのメッセージがそのファイルの行を指す (空のシェーダーと同じ)
+- **物ごとの数を後ろに足す**: 物ごとの数は 1 本の `Buffer<float4>` (t6) にある。材質 1 つは float4 5 つで、シェーダーのある材質は、その後ろに欄の数を float4 1 つずつ足す (間隔が材質ごとに変わるので、部品ごとの場所を別の表 `partLooks_` に覚える)。絵の欄は t48〜t55、秒は別の cbuffer (b4)、サンプラーは s3 (なめらか) と s4 (くっきり)。同じシェーダーと同じ絵の物はまとめて描く (インスタンシングの鍵にシェーダーと絵を足した)
+- **色の欄は線形に**: 画面で選んだ色 (sRGB) を CPU で線形の光に直してから GPU に渡す (マテリアルの「色」と同じ決まり)
+- **実行中に作る型の表 (reflect::TypeDesc)**: インスペクターはリフレクションの型の表から欄を描く。シェーダーの欄はファイルを読むまで分からないので、欄ごとに `FieldDesc` を実行中に作る。欄の場所を返す関数は関数ポインタなので、型ごとに 24 個の置き場を持つ構造体と、テンプレートで作った 24 個の関数 (`std::index_sequence`) を前もって用意し、欄 k は k 番の置き場を指す。値はマテリアルの `shaderValues` に名前で保存する (欄を並べ替えても付いてくる)
+- **param 行の読み方を 1 か所に**: パーティクルの .rmfx と同じ `param 型 名前 = 値 [最小, 最大]; // ラベル` の読み方を `src/core/shader/ShaderParams.*` に移し、両方が使う (憲法 2)
+- **どこ** — `plugins/rm_engine/space3d/runtime/MaterialShader.*` (読む・組み立てる)・`RendererShaders.cpp` (MeshPS の MaterialHook)・`Renderer3D.cpp` (MakeMaterial・PS の切り替え)、`game_x_3d/runtime/MaterialShaders.*` (読み直しとキャッシュ)・`game_x_3d/editor/MaterialShaderFields.cpp` (インスペクター)・`ExportBake.cpp` (絵の欄を焼く)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
@@ -2217,6 +2228,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 | 2026-12-14 | キーの割り当てを押して変える (待つ間は入力を「離した」ことにする・行 = アクションと向き) を足した |
 | 2026-12-14 | 画面のキーボードの漢字 (Windows.Data.Text の TextConversionGenerator・非同期の答えを Completed で受けてフレームごとに見る)・50 音の並びと濁点の組の表・入力欄の複数行とクリック (DirectWrite の GetLineMetrics / HitTestTextPosition を純粋な表に写す) を足した |
 | 2026-12-14 | スクロールの惰性 (指の速さを指数の移動平均で・速さを指数で減らし、その積分で進める) を足した |
+| 2026-12-14 | 物ごとのシェーダー (決まった形の関数に差し込む・HLSL の名前空間と #line・物ごとの数を材質の後ろに足す・実行中に作る reflect の型の表・param 行の読み方を共通に) |
 | 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |
 | 2026-12-11 | 決定的なリプレイ (入力とフレームの秒数を記録・乱数を 1 本に (xorshift64*)・位置のハッシュ (FNV-1a) でずれを見つける・差分で書く・ゴーストの補間) |

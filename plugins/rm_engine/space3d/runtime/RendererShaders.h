@@ -9,6 +9,8 @@
 //                シェーダーが自分のものの前に置く - ExtraDraw はその cbuffer とテクスチャを受け取る)
 //   面の塗り     RenderFrame::surface: 光を当てる前に全部の面に触るプラグインの HLSL
 //                (天候: 濡れ) - その `Surface` 関数と数値 (cbuffer SurfaceData, b5)
+//   材質の塗り   DrawMaterial::shader: その材質の面だけに触るユーザーの HLSL (.rmshader: MaterialShader.h) -
+//                MaterialHook。面の塗りより先に働く
 
 #include <cstdint>
 #include <string>
@@ -33,7 +35,8 @@ extern const char kDirectionMapHlsl[];
 // ブレンドシェイプの Compute Shader (入口 MorphCS。cs_5_0)。Renderer が使う。
 extern const char kMorphCsHlsl[];
 // レンダラーのテキスト全体: ToScreen / ToLinear、そのシェーダー、地図の部分、そして `surface` -
-// Surface(...) を定義するプラグインのコード (空: 無し。面はそのまま)。
-std::string RendererShaderText(std::string_view surface = {});
+// Surface(...) を定義するプラグインのコード (空: 無し。面はそのまま) と、`material` - 材質のシェーダーの部分
+// (MaterialShader.h の AssembleMaterial。空: 無し。MeshPS はエンジンの塗りのまま)。
+std::string RendererShaderText(std::string_view surface = {}, std::string_view material = {});
 
 }  // namespace rm::space3d

@@ -391,6 +391,7 @@ float4 Paint(MeshOut i) {
 float4 MeshPS(MeshOut i) : SV_Target {
     LoadLook(i.draw);
     aoNow = paint.y < 0.5 ? AmbientOcclusionAt(i.pos) : 1;  // (AO の深度は不透明の材質だけ: 穴の開く・透ける材質には掛けない)
+    const float2 meshUv = i.uv;
     i.uv = i.uv * uvMove.xy + uvMove.zw;  // 材質の絵の繰り返しとずらし (どの絵も、法線の向きの計算も、この uv で)
     float4 base = Paint(i);
     // 見える側は、目に向いている側 (開いたモデルの裏側は、その側の面として光を受ける)。
@@ -406,11 +407,12 @@ float4 MeshPS(MeshOut i) : SV_Target {
     if (pbr.w > 1.5) mr = mr.rrrr;  // 1 チャンネル (BC4): 灰色の値が両方になる
     float metal = pbr.x * (pbr.w > 0.5 ? mr.b : 1);
     float rough = clamp(pbr.y * (pbr.w > 0.5 ? mr.g : 1), 0.04, 1);
+    float3 glow = emissive.rgb * (emissive.w > 0.5 ? emissionMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));
+    MaterialHook(i, meshUv, shape, toEye, base, metal, rough, n, glow);  // 材質のシェーダー (.rmshader: MaterialShader.h。無い: 何もしない)
     Surface(base.rgb, rough, metal, i.wpos, shape, i.ppos, i.pnrm);  // プラグインが手を加える所 (RenderFrame::surface: 天候 の 濡れ)
     rough = clamp(rough, 0.04, 1);
-    float3 glow = emissive.rgb * (emissive.w > 0.5 ? emissionMap.Sample(baseSampler, i.uv).rgb : float3(1, 1, 1));
-    // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。
-    float3 rgb = Fogged(Shade(base.rgb, metal, rough, n, toEye, i.wpos) + glow, i.wpos);
+    // 描き先は HDR の絵: 線形の光のまま書く (仕上げがトーンマップして画面の色にする。Renderer3D.h)。光なしの材質 (unlit): 色そのまま。
+    float3 rgb = Fogged((kMaterialUnlit ? base.rgb : Shade(base.rgb, metal, rough, n, toEye, i.wpos)) + glow, i.wpos);
     // 選択中: 縁 (面が目から背を向ける所) が光り、色は変わらない。
     return float4(lerp(rgb, ToLinear(highlight.rgb), rim), base.a);
 }
@@ -646,6 +648,13 @@ constexpr char kNoSurface[] = R"(
 void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n, float3 ppos, float3 pn) {}
 )";
 
+// 材質のシェーダーは無し (MaterialShader.h の AssembleMaterial と同じ形): 面はそのまま、光を当てる。
+constexpr char kNoMaterial[] = R"(
+static const bool kMaterialUnlit = false;
+void MaterialHook(MeshOut i, float2 meshUv, float3 shape, float3 toEye, inout float4 base, inout float metal, inout float rough,
+                  inout float3 n, inout float3 glow) {}
+)";
+
 }  // namespace
 
 // ブレンドシェイプとスキニング (docs/ANIMATION.md 7-2-2・7-3): 頂点を 1 フレームに 1 回動かす Compute Shader (cs_5_0)。
@@ -760,9 +769,11 @@ cbuffer SurfaceData : register(b5) {
 Texture2D<float4> surfaceMap : register(t10);
 )";
 
-std::string RendererShaderText(std::string_view surface) {
+std::string RendererShaderText(std::string_view surface, std::string_view material) {
     std::string text = std::string(kColorHlsl) + kShadersFirst + kDirectionMapHlsl + kSurfaceHlsl;
     text += surface.empty() ? std::string_view(kNoSurface) : surface;
+    text += "\n";
+    text += material.empty() ? std::string_view(kNoMaterial) : material;
     text += "\n";
     text += kShadersLast;
     text += kTerrainHlsl;

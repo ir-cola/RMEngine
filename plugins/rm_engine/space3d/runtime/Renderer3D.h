@@ -63,6 +63,7 @@
 #include "rm_engine/space3d/runtime/DrawOrder.h"
 #include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
+#include "rm_engine/space3d/runtime/MaterialShader.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -167,6 +168,16 @@ private:
 // 絵は共有される: 材質は、描かれている間は自分の絵を生かしておく。その間にキャッシュが
 // ファイルを読み直して古い絵を手放しても同じ。
 using TextureRef = std::shared_ptr<const GpuTexture>;
+// 材質のシェーダー (.rmshader: MaterialShader.h) が GPU にあるもの (Renderer::MakeMaterial)。Renderer3D.cpp。
+struct MaterialProgram;
+// 材質のシェーダーで描くための物 (DrawMaterial::shader)。program が null: エンジンの塗り (今までどおり)。
+// 草の束 (BundleDraw) と地形の層 (TerrainLook) の材質では使わない (いつもエンジンの塗り)。
+struct MaterialShaderDraw {
+    std::shared_ptr<const MaterialProgram> program;
+    std::vector<std::array<float, 4>> values;                  // 数の欄 (PackMaterialValues。kMaterialShaderValues まで)
+    std::array<TextureRef, kMaterialShaderTextures> textures;  // 絵の欄 (書いた順。null: 無い - 0 として読む)
+};
+
 struct DrawMaterial {
     Color color{1, 1, 1, 1};  // 線形の光
     TextureRef texture;       // 色 (sRGB)
@@ -182,8 +193,10 @@ struct DrawMaterial {
     // (ゲーム制作 × 3D のマテリアルの「絵の繰り返し」「絵のずらし」。モデルの材質は 1 / 0 のまま)。
     Vec2 uvScale{1, 1};
     Vec2 uvOffset{0, 0};
+    MaterialShaderDraw shader;  // 材質のシェーダー (無い: エンジンの塗り)
 };
 // 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook)。
+// 材質のシェーダーのある材質は、その後ろに数の欄 (MaterialShaderDraw::values) が続く。
 inline constexpr uint32_t kMaterialFloat4s = 5;
 
 // 塗り分けの重みの絵 (Renderer::MakeWeights。地形の層: docs/TERRAIN.md 5-4): RGBA 8 ビットの絵 2 枚。テクセル 1 つ = 点 1 つで、
@@ -453,6 +466,7 @@ struct RenderFrame {
     // Render の間だけ読む。
     const PostSettings* post = nullptr;
     float dt = 0;  // 前のフレームからの秒 (自動露出が慣れる。0: すぐ合わせる - サムネイル)
+    float time = 0;  // 秒 (材質のシェーダーの MaterialInput::time。始まりはどこでもよい)
 };
 
 class Renderer {
@@ -499,6 +513,10 @@ public:
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
     std::shared_ptr<const SkyProgram> MakeSky(const std::string& hlsl, std::string* error);
+    // 材質のシェーダーの部分 (MaterialShader.h の AssembleMaterial) から材質のシェーダーを作る: デバイスとテキストごとに
+    // 1 回コンパイルし (MeshPS。プラグインの面の塗りが変わると、その組で初めて描くときにもう 1 回)、同じテキストなら同じ
+    // プログラム。作れないときは null と *error (コンパイラのメッセージ: .rmshader のファイルと行)。
+    std::shared_ptr<const MaterialProgram> MakeMaterial(const std::string& hlsl, std::string* error);
     // 単純な形 (Primitives.h: 箱、球、円柱 ...)。Init が GPU に置く。Init の前は null。
     const GpuMesh* ShapeOf(Shape shape) const;
     // ... アーチは欄 `arch` の形 (初めての欄の形はそのとき GPU に置き、デバイスごとに覚えておく)。ほかの形は上と同じ。
@@ -578,6 +596,7 @@ private:
         float reach = 0;             // 形の差で広がる長さ (見えるかの判定)
         const TerrainLook* terrain = nullptr;  // MeshDraw::terrain (あるとき firstMaterial はその見た目の数値: AddTerrain)
         bool picture = true;                   // MeshDraw::picture (false: 影だけ)
+        uint32_t firstLook = 0;                // 部品ごとの材質の数値の場所 (partLooks_ の何番目から。塗り分けでない物)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -595,7 +614,8 @@ private:
     // フレームの数値が GPU にあるもの (必要なら大きくする)。
     bool UploadFrame(ID3D11DeviceContext* ctx);
     uint32_t AddThing(const Mat4& world, Color color, Color highlight);
-    uint32_t AddMaterial(const DrawMaterial& m);
+    // `shader`: 材質のシェーダーの数の欄も後ろに書く (メッシュの部品だけ。地形の層・草の束は書かない: 決まった間隔で読む)。
+    uint32_t AddMaterial(const DrawMaterial& m, bool shader = false);
     // 塗り分けの見た目の数値 (kTerrainFloat4s: 見出し・繰り返しの大きさ・層ごとの材質)。同じ見た目はフレームに 1 回。
     uint32_t AddTerrain(const TerrainLook& look);
     uint32_t AddDraw(uint32_t thing, uint32_t material, uint32_t bones = kNoBones, uint32_t deform = kNoBones);
@@ -630,14 +650,19 @@ private:
     std::vector<DrawKey> keys_;
     std::vector<uint32_t> order_, casterOrder_, mapOrder_, mapMovingOrder_, still_, moving_;
     std::vector<std::pair<uint32_t, uint32_t>> refs_;  // 各キーの (item, part)
+    std::vector<uint32_t> partLooks_;  // 部品ごとの材質の数値の場所 (Item::firstLook から。材質のシェーダーの数の欄で間隔が変わる)
     struct PictureSetHash {
-        size_t operator()(const std::array<const void*, 5>& a) const noexcept {
+        template <size_t N>
+        size_t operator()(const std::array<const void*, N>& a) const noexcept {
             size_t h = 0;
             for (const void* p : a) h = h * 1000003u ^ std::hash<const void*>()(p);
             return h;
         }
     };
-    std::unordered_map<std::array<const void*, 5>, uint32_t, PictureSetHash> pictureSets_;  // このフレームの分 (絵 4 つ、サンプラーの種類)
+    // このフレームの分 (絵 4 つ、サンプラーの種類、材質のシェーダーの組 - shaderSets_ の番号)
+    std::unordered_map<std::array<const void*, 6>, uint32_t, PictureSetHash> pictureSets_;
+    // このフレームの、材質のシェーダーとその絵の欄の組 -> 番号 (1 から)
+    std::unordered_map<std::array<const void*, 1 + kMaterialShaderTextures>, uint32_t, PictureSetHash> shaderSets_;
     std::vector<std::pair<size_t, const MeshPart*>> seeThrough_;  // 最後に、奥から手前の順に描く (item, part)
     std::vector<Vec3> centers_;
     std::unordered_map<const TerrainLook*, uint32_t> terrainLooks_;  // このフレームの塗り分けの見た目 -> その数値の場所

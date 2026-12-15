@@ -26,6 +26,7 @@
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
@@ -246,6 +247,8 @@ public:
             Place(host);
             ForgetUnusedModels();
         }
+        // 時間で動くマテリアルのシェーダー (i.time) を描いている間は描き続ける (最後に使ってから 1 秒)。
+        if (now_ - shaderTimeAt_ < 1.0) c.RequestAnimation();
         // 他のスレッドで読み込み中のモデル (と画像) が届くまで描き直す。
         if (loader_.Pending() > 0 || textures_.Waiting(now_) > 0) c.RequestAnimation();
         if (host.overhead) {  // 真上から見た地図 (気候のタブ): 絵だけ。入力は持ち主のもの
@@ -320,6 +323,7 @@ private:
         for (auto& [guid, m] : models_) loader_.Cancel(m.ticket);
         models_.clear();
         materials_.clear();
+        materialShaders_.Clear();
         textures_.Clear();
         main_ = Picture{};
         preview_ = Picture{};
@@ -455,6 +459,22 @@ private:
             }
             return textures_.Get(main_.renderer, file, pic.use, pic.srgb, now_);
         });
+        // 材質のシェーダー (.rmshader): 保存した編集がすぐ出る (0.25 秒ごとに読み直す)。
+        if (!m.material->shader.Empty()) {
+            MaterialShaders::Sources sources;
+            sources.code = [&host](const AssetRef& r) { return host.host.AssetContent(r); };
+            sources.name = [&host](const AssetRef& r) { return PathToUtf8(host.host.AssetFile(r).filename().wstring()); };
+            sources.now = now_;
+            if (const LoadedMaterialShader* s = materialShaders_.Get(main_.renderer, m.material->shader, sources)) {
+                ApplyMaterialShader(m.draw, *m.material, *s, [&](const shader::Param& p, const AssetRef& image, size_t) -> space3d::TextureRef {
+                    const std::filesystem::path file = host.host.AssetFile(image);
+                    if (file.empty()) return nullptr;
+                    const bool data = p.type == shader::ParamType::DataTexture;
+                    return textures_.Get(main_.renderer, file, data ? space3d::TextureUse::Data : space3d::TextureUse::Color, !data, now_);
+                });
+                if (s->source.usesTime) shaderTimeAt_ = now_;
+            }
+        }
         return &m.draw;
     }
 
@@ -1249,6 +1269,8 @@ private:
             game_x_3d::FollowSky(look, frameLights_, f.ambient);
         }
         f.lights = frameLights_;
+        // 材質のシェーダーの秒 (i.time): Play 中はゲームの時間、Play の外もエディターの時計で進む (編集しながら動きが見える)。
+        f.time = static_cast<float>(host.playing ? skySeconds_ : std::fmod(now_, 3600.0));
         // 仕上げ (トーンマップ・露出): シーンビュー自身のカメラはシーンのもの (上の帯の「仕上げ」で切れる)、カメラ越しの絵は
         // そのカメラが上書きしていればカメラのもの (書き出したゲームと同じ FinishOf)。真上から見た地図は仕上げなし。
         {
@@ -2077,6 +2099,8 @@ private:
     space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
     space3d::TextureCache textures_;                      // モデルとマテリアルの画像ファイル。フルパスごと
     std::unordered_map<std::string, MaterialEntry> materials_;  // マテリアルの欄 (アセットの id) ごと
+    MaterialShaders materialShaders_;                           // マテリアルの「シェーダー」の欄 (.rmshader)
+    double shaderTimeAt_ = -1e9;                                // 時間で動くシェーダーを最後に描いた時刻 (now_)
     std::vector<const space3d::DrawMaterial*> slots_;           // Place: 今のエンティティのマテリアルの欄
     std::deque<std::vector<space3d::DrawMaterial>> stores_;     // Store (deque: 足しても前のものは動かない)
     size_t usedStores_ = 0;

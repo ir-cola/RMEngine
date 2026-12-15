@@ -369,14 +369,18 @@ float3 Sky(SkyInput i) {
 
 }  // namespace
 
-std::string AssembleSky(std::string_view code, std::string_view fileName) {
+std::string HlslLineOne(std::string_view fileName) {
     std::string name(fileName);
     for (char& ch : name) {
         if (ch == '"' || ch == '\\' || ch == '\n' || ch == '\r') ch = '_';  // (#line の引用符の中)
     }
+    return std::format("#line 1 \"{}\"\n", name);
+}
+
+std::string AssembleSky(std::string_view code, std::string_view fileName) {
     std::string out = kColorHlsl;
     out += kSkyPrelude;
-    out += std::format("#line 1 \"{}\"\n", name);
+    out += HlslLineOne(fileName);
     out += code;
     out += kSkyMain;
     return out;
