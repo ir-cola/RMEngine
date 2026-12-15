@@ -113,6 +113,35 @@ uint64_t ContentOf(const terrain::TerrainChunk& c) {
     return memo[c.version] = terrain::ChunkContentHash(c);
 }
 
+// 地形 1 つの、区画の中身より外の指紋 (場所・大きさ・層とそのエリアの名前・木の種類)。`kinds`: 木の種類のファイルの中身も
+// 見る (null: 番号と ID だけ。ゲームの中は種類のファイルが変わらない)。層にエリアの名前があれば true。
+bool HeadPrint(const game_x_terrain::PlacedTerrain& p, const game_production::AssetAccess* kinds, navigation::Hasher& h) {
+    const terrain::TerrainData& t = p.stored->data;
+    bool named = false;
+    h.Int(p.entity);
+    for (const float f : {p.origin.x, p.origin.y, p.origin.z, t.size.cell, t.size.low, t.size.high}) h.Float(f);
+    h.Int(t.size.chunksX), h.Int(t.size.chunksZ);
+    for (const terrain::TerrainLayer& l : t.layers) {
+        h.Int(l.id);
+        h.Text(l.area);
+        named = named || !l.area.empty();
+    }
+    // 木の種類: ファイルの中身が変わった (上書きした) ときも古い。
+    for (const terrain::TerrainFoliage& fo : t.foliage) {
+        h.Int(fo.id);
+        h.Text(fo.kind.guid);
+        if (kinds) h.Int(static_cast<int64_t>(KindContent(fo, kinds)));
+    }
+    return named;
+}
+
+// 層のエリアの名前を合わせる先 (エリアの種類の名前と番号)。
+void AreaKindsPrint(const game_production::Scene& scene, navigation::Hasher& h) {
+    if (const auto* s = scene.Setting<game_x_navigation::NavSettings>()) {
+        for (const game_x_navigation::NavAreaKind& a : s->areas) h.Int(a.id), h.Text(a.name);
+    }
+}
+
 void Print(const game_production::Scene& scene, const game_x_navigation::Worlds&, const game_production::AssetAccess* assets,
            const std::unordered_set<int>& skip, navigation::Hasher& h) {
     // (置き場に読んである物だけでなく、まだなら読む: 焼くときの hold と同じ地形を見る)
@@ -120,35 +149,64 @@ void Print(const game_production::Scene& scene, const game_x_navigation::Worlds&
     bool named = false;
     for (const game_x_terrain::PlacedTerrain& p : placed) {
         if (skip.contains(p.entity)) continue;
-        const terrain::TerrainData& t = p.stored->data;
-        h.Int(p.entity);
-        for (const float f : {p.origin.x, p.origin.y, p.origin.z, t.size.cell, t.size.low, t.size.high}) h.Float(f);
-        h.Int(t.size.chunksX), h.Int(t.size.chunksZ);
-        for (const terrain::TerrainLayer& l : t.layers) {
-            h.Int(l.id);
-            h.Text(l.area);
-            named = named || !l.area.empty();
-        }
-        // 木の種類: ファイルの中身が変わった (上書きした) ときも古い。
-        for (const terrain::TerrainFoliage& fo : t.foliage) {
-            h.Int(fo.id);
-            h.Text(fo.kind.guid);
-            h.Int(static_cast<int64_t>(KindContent(fo, assets)));
-        }
-        for (const auto& c : t.chunks) h.Int(static_cast<int64_t>(ContentOf(*c)));
+        named = HeadPrint(p, assets, h) || named;
+        for (const auto& c : p.stored->data.chunks) h.Int(static_cast<int64_t>(ContentOf(*c)));
     }
-    // 層のエリアの名前を合わせる先 (エリアの種類の名前と番号) が変わったときも。
-    if (named) {
-        if (const auto* s = scene.Setting<game_x_navigation::NavSettings>()) {
-            for (const game_x_navigation::NavAreaKind& a : s->areas) h.Int(a.id), h.Text(a.name);
+    // 層のエリアの名前を合わせる先が変わったときも。
+    if (named) AreaKindsPrint(scene, h);
+}
+
+// ゲームの中で変わった所 (口 source の changes): スクリプトが変えた区画 (置き場の editedAt) の箱。区画を読んだ (Stream) だけの
+// 物は数えない。場所・大きさ・層・木の種類が変わった・地形が増えた / 減った: true (箱で言えない)。
+struct Seen {
+    std::string guid;
+    uint64_t generation = 0, edits = 0, head = 0;
+};
+struct ChangeState {
+    std::unordered_map<int, Seen> terrains;  // エンティティ -> 前に見た物
+    bool primed = false;
+};
+
+bool Changes(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::shared_ptr<void>& state,
+             std::vector<navigation::NavBounds>& out) {
+    if (!state) state = std::make_shared<ChangeState>();
+    ChangeState& st = *static_cast<ChangeState*>(state.get());
+    std::unordered_map<int, Seen> now;
+    bool all = false;
+    for (const game_x_terrain::PlacedTerrain& p : game_x_terrain::PlacedTerrains(scene, game_x_terrain::ReaderOf(assets))) {
+        const game_x_terrain::StoredTerrain& s = *p.stored;
+        navigation::Hasher h;
+        if (HeadPrint(p, nullptr, h)) AreaKindsPrint(scene, h);
+        const Seen seen{s.guid, s.generation, s.edits, h.Value()};
+        const auto it = st.terrains.find(p.entity);
+        if (st.primed) {
+            if (it == st.terrains.end() || it->second.guid != seen.guid || it->second.generation != seen.generation || it->second.head != seen.head) {
+                all = true;
+            } else if (seen.edits != it->second.edits) {
+                const terrain::TerrainData& t = s.data;
+                const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
+                for (size_t i = 0; i < s.editedAt.size() && i < t.chunks.size(); ++i) {
+                    if (s.editedAt[i] <= it->second.edits) continue;
+                    const float cx = static_cast<float>(static_cast<int>(i) % t.size.chunksX), cz = static_cast<float>(static_cast<int>(i) / t.size.chunksX);
+                    // (区画の点を変えると、その点に触れる隣のマスの三角形も変わる: 1 マス広く)
+                    out.push_back({{p.origin.x + cx * span - t.size.cell, p.origin.y + t.size.low, p.origin.z + cz * span - t.size.cell},
+                                   {p.origin.x + (cx + 1) * span + t.size.cell, p.origin.y + t.size.high, p.origin.z + (cz + 1) * span + t.size.cell}});
+                }
+            }
         }
+        now[p.entity] = seen;
     }
+    if (st.primed && now.size() != st.terrains.size()) all = true;
+    st.terrains = std::move(now);
+    st.primed = true;
+    return all;
 }
 
 }  // namespace
 
 void RegisterRuntime(RuntimeRegistry& registry) {
-    static const game_x_navigation::NavSourceInfo kTerrain{"terrain", "地形", "3d", &Collect, &Print, nullptr, &Hold};
+    static const game_x_navigation::NavSourceInfo kTerrain{
+        .id = "terrain", .name = "地形", .space = "3d", .collect = &Collect, .fingerprint = &Print, .hold = &Hold, .changes = &Changes};
     registry.Contribute(game_x_navigation::kNavSourcePoint, kTerrain);
 }
 

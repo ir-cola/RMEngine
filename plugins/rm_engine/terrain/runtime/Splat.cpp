@@ -163,35 +163,6 @@ PointRect ChunkPointRect(const TerrainData& t, int chunk) {
     return {cx * kChunkCells, cz * kChunkCells, OwnedPoints(cx, t.size.chunksX), OwnedPoints(cz, t.size.chunksZ)};
 }
 
-void PackChunkWeights(const TerrainData& t, int chunk, std::vector<uint8_t>& first, std::vector<uint8_t>& second) {
-    const TerrainChunk& c = *t.chunks[static_cast<size_t>(chunk)];
-    const size_t points = static_cast<size_t>(c.width) * static_cast<size_t>(c.depth);
-    first.assign(points * 4, 0);
-    second.assign(points * 4, 0);
-    const std::vector<int> slots = ChunkSlots(t, c);
-    for (size_t k = 0; k < points; ++k) {
-        const PointWeights w = ChunkPointWeights(c, slots, k);
-        std::copy_n(w.begin(), 4, first.begin() + static_cast<ptrdiff_t>(k * 4));
-        std::copy_n(w.begin() + 4, 4, second.begin() + static_cast<ptrdiff_t>(k * 4));
-    }
-}
-
-void PackWeights(const TerrainData& t, std::vector<uint8_t>& first, std::vector<uint8_t>& second) {
-    const size_t width = static_cast<size_t>(t.PointsX()), depth = static_cast<size_t>(t.PointsZ());
-    first.assign(width * depth * 4, 0);
-    second.assign(width * depth * 4, 0);
-    std::vector<uint8_t> a, b;
-    for (int i = 0; i < static_cast<int>(t.chunks.size()); ++i) {
-        const PointRect r = ChunkPointRect(t, i);
-        PackChunkWeights(t, i, a, b);
-        for (int j = 0; j < r.depth; ++j) {
-            const size_t from = static_cast<size_t>(j * r.width) * 4, to = (static_cast<size_t>(r.z + j) * width + static_cast<size_t>(r.x)) * 4;
-            std::copy_n(a.begin() + static_cast<ptrdiff_t>(from), r.width * 4, first.begin() + static_cast<ptrdiff_t>(to));
-            std::copy_n(b.begin() + static_cast<ptrdiff_t>(from), r.width * 4, second.begin() + static_cast<ptrdiff_t>(to));
-        }
-    }
-}
-
 int DominantLayer(const TerrainData& t, int cellX, int cellZ) {
     std::array<int, kMaxLayers> sum{};
     for (const auto& [dx, dz] : {std::pair{0, 0}, {1, 0}, {0, 1}, {1, 1}}) {

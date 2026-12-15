@@ -80,7 +80,7 @@ struct NavMeshVolume {
     float autoDrop = 3.f;
     RM_PROPERTY(Edit, Label="跳び越えるすき間 (m)", Tooltip="これより狭いすき間は両方向に跳びます (0: 作らない)", Min=0, Max=1000, Step=0.1, Decimals=2, ShowIf="autoLinks")
     float autoGap = 2.f;
-    RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+    RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて (地形の筆を離して) 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを閉じていても)") bool autoBake = false;
     RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
     bool runtimeBake = false;
     RM_PROPERTY(Edit, Label="遠い区画を捨てる半径 (m)", Tooltip="動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)", Min=0, Max=100000, Step=1, Decimals=1)
@@ -101,7 +101,7 @@ struct NavMeshVolume2D {
     bool obstacles = false;
     RM_PROPERTY(Edit, Label="焼いた物", Tooltip="「ナビ」タブの「焼く」で作るファイル (.rmnav)。シーンと一緒に保存され、書き出したゲームに入ります", AssetKind=".rmnav")
     AssetRef baked;
-    RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)") bool autoBake = false;
+    RM_PROPERTY(Edit, Label="自動で焼き直す", Tooltip="形を変えて (地形の筆を離して) 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを閉じていても)") bool autoBake = false;
     RM_PROPERTY(Edit, Label="ゲームの中で焼き直す", Tooltip="ゲームの中で形 (タイル・コライダー・物の位置) が変わったら、裏のスレッドで変わった区画だけを焼き直して差し替えます。焼いた物が無くても、始めに焼きます")
     bool runtimeBake = false;
     RM_PROPERTY(Edit, Label="遠い区画を捨てる半径 (m)", Tooltip="動く者・行き先・「ナビの中心」からこれより遠い区画を外して、道探しとメモリを軽くします。0: 全部残す (動く障害物を使うときは効きません)", Min=0, Max=100000, Step=1, Decimals=1)

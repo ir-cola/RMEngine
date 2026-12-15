@@ -95,6 +95,12 @@ public:
         std::shared_ptr<const navigation::NavData> data;  // 読んだ (か焼き直した) 物: 区画の出し入れと焼き直しの元
         std::string print;                                 // `data` を焼いた形の指紋
         bool runtimeBake = false;                          // ゲームの中で焼き直す
+        // ゲームの中の焼き直し: 初めの 1 回の後は、変わった所を知らせる口 (地形) を入れない指紋 (rest) で比べる。
+        std::string restPrint;
+        bool checked = false;
+        // 変わった所を知らせる口が言った、まだ焼き直していない箱 (ワールド) / 箱で言えない変化。
+        std::vector<navigation::NavBounds> dirty;
+        bool dirtyAll = false, warnedPartial = false;
         float streamRadius = 0;                            // 遠い区画を捨てる半径 (0: 全部)
     };
     struct Agent {
@@ -252,6 +258,7 @@ private:
     std::unordered_map<int, GridAgent> gridAgents_;
     navigation::GridReservations reservations_;
     std::vector<std::unique_ptr<RebakeJob>> rebakes_;
+    std::unordered_map<const NavSourceInfo*, std::shared_ptr<void>> changeStates_;  // 口 source の changes の覚え
     std::vector<SideGround> grounds_;
     bool groundsRead_ = false;
     std::unordered_map<int, SideAgent> sideAgents_;

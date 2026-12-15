@@ -774,7 +774,7 @@ Play の間 (ARCHITECTURE.md の物理の節の順番に足す):
 計画と違うところ・決めたこと:
 
 - **絵と影を分けた**: CDLOD の節は影を落とさない (影の地図に節を描くと、カスケードごとに節を選び直すことになる)。影は近く (150 m) までしか届かないので、そこだけ今までの区画のメッシュで描く。高さの絵が作れないときは、近くの区画のメッシュで絵も描く
-- **高さの絵と重みの絵は地形全体で 1 枚**: 8192 マスでは高さの絵が約 134 MB・重みの絵が約 537 MB (GPU)。区画ごとに分けて読むのは次の課題
+- **高さの絵と重みの絵は地形全体で 1 枚**: 8192 マスでは高さの絵が約 134 MB・重みの絵が約 537 MB (GPU)。区画ごとに分けて読むのは次の課題 (→ 段階 10 の残りで、粗い絵 + 近くの区画の絵に分けた)
 - **区画を足すのは 1 列ずつ** (「地形」タブの「区画を足す」)。大きな地形を作るときは高さの絵から作るのが速い
 - **ナビ**は地形を変えても焼き直すまで前のまま (ナビの焼き直しはナビの道具で)
 - **測った数** (`tools/bench_play.ps1 -Template game_x_terrain/terrain_3d`、ゲームビュー。この日は画面が 60 Hz の垂直同期): 見本 (512 m 四方):
@@ -784,3 +784,29 @@ Play の間 (ARCHITECTURE.md の物理の節の順番に足す):
   99% 56 ms (1.5 倍を超えたコマ 19)。残りの重さは、bench が作る地形が前の形 (区画が中: 数十 MB の JSON) で、エディターが 0.5 秒ごとに
   中身の印を取り直すためと思われる (**未確認**。分けた形なら見出しだけ)。Play の直後のコマは物理が全部の区画の当たりを作る分
   (4 km: 258 ms・8 km: 971 ms) で、段階 10 では変えていない (次の課題)
+
+### 段階 10 の残り (大きな地形の残り) で作ったもの (2026-12-14)
+
+決めたこと (ユーザー、2026-12-14): 当たりは **近くから少しずつ全部** (動く物とカメラのまわりはすぐ、残りは近い順に裏で全部。遠くへの光線もやがて当たる)・
+区画の絵は **近くだけ細かく + 全体は粗く** (2048 マスまでは今と同じ見た目)・ゲーム中のナビは **いつも変えた所だけ** 焼き直す (「ゲームの中で焼き直す」が
+オフでも)・エディターの筆とナビは **「ナビ」タブが閉じていても** 「自動で焼き直す」なら焼き直す。
+
+| 何 | どこ |
+|---|---|
+| ① 当たりを少しずつ: 口 static_shapes の形 (`StaticPiece`) に「作り方」(`StaticMaker`: 地形の変えない写しを持ち、裏のスレッドで形を作れる) と「急がない」(`later`) を足した。物理は急がない形を裏の係 (`StaticBuilder`: スレッド 1〜3 本) に頼み、できた物体を刻みの終わりにまとめて足す (`AddBodiesPrepare` / `Finalize`)。作り直すときは、できるまで前の版の物体を使う。全部できたらブロードフェーズを組み直す (`OptimizeBroadPhase`)。地形は、動く物 (剛体の「動く」「キネマティック」・キャラクター) とカメラから 32 m (`kUrgentMeters`) の中の区画を急ぎ、ほかは初めの注目点に近い順に渡す。64 区画 (既定の 512 m) までの地形は今までどおり全部をすぐ作る (`kNowChunks`) | `physics/runtime/StaticShapes.h`・`PhysicsWorld.cpp` (`SyncStatic`・`SyncPiece`・`StaticBuilder`)・`terrain_x_physics/runtime/TerrainShapes.*` |
+| ① 変わった区画だけを渡す: 持ち主の `changesOnly` (載っていない形は前のまま)。地形は置いた部品ごとに区画の版を覚え、版の変わった区画のまわり 3 × 3 と、急ぐようになった区画だけを渡す (16 km 四方の 3 万 2 千個の区画を毎刻み見直すと 1 刻み 25 ms かかった) | 同じ |
+| ② 区画ごとの絵: 地形の絵 (高さ・穴・塗り分けの重み) を、地形全体の粗い絵 (stride 点おき: 1 辺 2049 点まで。2048 マスまでは 1 = 前と同じ) と、目のまわりの区画の絵 (区画 1 つ = 65 × 65 点をテクスチャの配列の 1 枚に。256 枚まで) と区画の表に分けた。シェーダーは区画の絵があればそれを、無ければ粗い絵を線形に読む。CDLOD の節は格子の 1 マスが stride 点より細かい物だけ区画の絵を読む (粗い節の頂点は stride の倍数の点: 粗い絵で正しい)。区画の絵が要る距離は細かい節の届く距離 + 区画 1.5 個 (`PageRange`)、近い順に置き、要らなくなった枚を使い回す。区画を変えると、粗い絵のその区画の点の四角と、その区画を読む区画の絵 (自分・西・南・南西: `PageKey`) を書き直す。遠く (区画の絵の無い所) の穴は粗い絵の三角形 (stride 点の細かさ) で開く | `terrain/runtime/TerrainMaps.*` (純粋: `LayoutOf`・`PackCoarse`・`CoarseRectOf`・`PackPage`・`PageKey`・`PageRange`・`WantedPages`)・`space3d/runtime/Renderer3D.*` (`GpuTerrainMaps`・`MakeTerrainMaps`)・`RendererShaders.cpp` (`TerrainPageAt`・`PatchVS`・`PatchPS`・`TerrainPS`)・`game_x_terrain/runtime/TerrainDraw.cpp` (`Maps`・`Pages`)。前の `PackHeights`・`PackWeights` (地形全体を 1 枚に) は消した |
+| ③ ゲームの中のナビ: 口 source に `changes` (前に聞いてから変わった所の箱) を足し、地形はスクリプトが変えた区画 (`ShapeTerrainAt` が置き場の `editedAt` / `edits` に印。後から読んだ区画は数えない) の箱を答える。ナビの世界は、その箱に触れる区画の四角 (`TilesTouching`: 区画のまわりの縁の分も) だけを、四角のまわり (`CollectBounds`: 焼いた範囲で切る) だけ集めて焼く (`BakeOptions::only`: 四角の外は前の物と指紋のまま・つなぎの線は前の物)。「ゲームの中で焼き直す」が切ってあっても。オンの物は、初めの 1 回の後の指紋に地形を入れない (16384 区画の指紋を 0.25 秒ごとに数えない)。地形の場所・大きさ・層が変わった (箱で言えない) ときは、オンなら全部・オフならコンソールに 1 回 | `navigation/runtime/Bake.*` (`TileRect`・`only`・`TilesTouching`・`CollectBounds`)・`game_x_navigation/runtime/NavPorts.h` (`changes`)・`NavWorld.cpp` (`CheckRebakes`)・`terrain_x_navigation/runtime/Register.cpp` (`Changes`・`HeadPrint`)・`game_x_terrain/runtime/TerrainGround.cpp` |
+| ③ エディターの筆: 部品「ナビメッシュ」の「自動で焼き直す」を「ナビ」タブを閉じていても。ゲーム制作のパネルの口に `background` を足し、そのパネルは開いていなくても作って毎フレーム `SceneView::Background` を呼ぶ。ナビのタブはそこで、0.25 秒ごとに「自動で焼き直す」の範囲だけの指紋を見て、変わらなくなって 1 秒 (筆を離して 1 秒) で変わった区画を焼き、結果を当てる (待つ間は `RequestFrameAfter` で起こす) | `game_production/editor/SceneView.h`・`GameSoftware.cpp` (`Tick`・`ViewPanel`)・`game_x_navigation/editor/NavTab.cpp` (`Background`・`SwitchSpace`・`ReadVolumes`) |
+| テスト | `tests/TestTerrainPhysics.cpp` (`TerrainPhysics_BigTerrainBuildsNearMoversNowAndTheRestLater`: キャラクターの足元はその刻み・残りは裏で全部・遠くを変えると前の当たりのまま後で新しい高さ・足元を変えるとその刻み・部品を切ると全部消える) / `TestTerrainNav.cpp` (区画の四角だけを焼いても全部と同じ・ゲームの中でスクリプトが変えた所だけ焼き直す) / `TestTerrainMaps.cpp` (広さごとの stride と GPU のバイト数・粗い絵の点と区画の四角・区画の絵のとなりの端の点・区画の絵の印・要る区画と距離)・`TestTerrainFinish.cpp` (粗い絵だけだと穴は粗い三角形、区画の絵を置くと点の細かさ・外すと戻る) |
+
+測った数 (`tools/bench_play.ps1 -Template game_x_terrain/terrain_3d -TerrainChunks N`。bench は区画を分けた形 (形式 2) で書くようにした: 前の形では
+128 × 128 区画の JSON を書けなかった。ノート PC・RTX 4060・144 Hz・ゲームビュー。止まり = Play を始めた直後の一番長いコマ。GPU = このソフトが使う GPU のメモリ):
+
+| 広さ | 前 (0.0.155) | ① ② の後 |
+|---|---|---|
+| 512 m 四方 (見本) | 止まり 23 ms・GPU 190.5 MB | (変わらない: 64 区画まで今までどおり・2048 マスまで同じ絵) |
+| 8 km 四方 (64 × 64 区画・マス 2 m) | 止まり 1380 ms (物理 1367 ms)・中央 6.94 ms・99% 8.39 ms・GPU 362.6 MB | 止まり 21 ms・残りの当たり 8188 個は裏で 0.62 秒・中央 6.95 ms・99% 7.42 ms・GPU 255.8 MB |
+| 16 km 四方 (128 × 128 区画) | 止まり 4249 ms・99% 20.13 ms (1.5 倍を超えたコマ 118)・GPU 848.4 MB | 止まり 41 ms・残りの当たり 32764 個は裏で 1.73 秒・中央 6.95 ms・99% 7.50 ms (同 2)・GPU 256.0 MB |
+
+(GPU の数はほかの絵も含む。見本の地形の無いシーンで約 120 MB。① の途中 (変わった区画だけを渡す前) は 16 km で物理の 1 刻みが 25 ms かかり、Play 中が 5 fps になった)

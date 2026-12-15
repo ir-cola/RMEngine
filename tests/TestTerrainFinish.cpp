@@ -15,6 +15,7 @@
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
+#include "rm_engine/terrain/runtime/TerrainMaps.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -286,8 +287,9 @@ RM_TEST(TerrainFinish_ImpostorIsTakenAndDrawnAsBoards) {
     }
 }
 
-// CDLOD の地形 (PatchDraw): 高さの絵で持ち上げた格子が真上から見えて、穴の点の三角形は抜ける。高さの絵の四角の書き直しは、次の
-// Render が送る。
+// CDLOD の地形 (PatchDraw): 地形の絵の高さで持ち上げた格子が真上から見えて、穴の点の三角形は抜ける。粗い絵の四角の書き直しは、
+// 次の Render が送る。区画の絵 (段階 10 の残り): 粗い絵 (2 点おき) だけでは穴が粗い三角形で開き、区画の絵を置くとその点の
+// 細かさになる (穴を消した区画の絵: 穴が無くなる)。
 RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
     using namespace rm::space3d;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
@@ -326,15 +328,22 @@ RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
     }
     for (const bool holes : {false, true}) {
         std::vector<uint16_t> heights;
-        std::vector<uint8_t> holeBytes;
-        PackHeights(t, holes, heights, holeBytes);
-        const auto field = r.MakeHeightField(65, 65, heights, holeBytes, &error);
-        CHECK(field && field->holes == holes);
-        CHECK(!r.MakeHeightField(65, 64, heights, holeBytes, &error) && !error.empty());  // (数が合わない)
+        std::vector<uint8_t> holeBytes, first, second;
+        const MapLayout layout = LayoutOf(t);
+        PackCoarse(t, layout, {0, 0, layout.coarseX, layout.coarseZ}, holes, heights, holeBytes, first, second);
+        TerrainMapsSize size;
+        size.width = size.height = 65;
+        size.holes = holes;
+        const auto field = r.MakeTerrainMaps(size, heights, holeBytes, first, second, &error);
+        CHECK(field && field->size.holes == holes && field->coarseWidth == 65);
+        TerrainMapsSize wrong = size;
+        wrong.height = 64;
+        CHECK(!r.MakeTerrainMaps(wrong, heights, holeBytes, first, second, &error) && !error.empty());  // (数が合わない)
         if (!field) return;
         TerrainLook look;
+        look.maps = field;
         PatchDraw pd;
-        pd.field = field.get();
+        pd.maps = field.get();
         pd.look = &look;
         pd.cell = t.size.cell;
         pd.low = t.size.low;
@@ -375,9 +384,60 @@ RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
         }
         // 四角を書き直す: 次の Render が送る。
         std::vector<uint16_t> box(4, 65535);
-        field->Write(10, 10, 2, 2, box, holes ? std::vector<uint8_t>(4, 0) : std::vector<uint8_t>{});
+        field->WriteCoarse(10, 10, 2, 2, box, holes ? std::vector<uint8_t>(4, 0) : std::vector<uint8_t>{}, std::vector<uint8_t>(16, 0), std::vector<uint8_t>(16, 0));
         CHECK(field->Pending() == 1);
         r.Render(ctx.Get(), f);
-        CHECK(field->Pending() == 0 && r.LastStats().heightBoxes == 1);
+        CHECK(field->Pending() == 0 && r.LastStats().terrainBoxes == 1);
+    }
+    // 区画の絵: 粗い絵は 2 点おき (33 x 33)。区画の絵が無いと穴は粗い三角形 (真ん中は抜ける)。穴を消した区画の絵を置くと、
+    // 真ん中も地面になる (ピクセルシェーダーが区画の表を引いて区画の絵を読む)。
+    {
+        MapLayout layout;
+        layout.stride = 2;
+        layout.coarseX = layout.coarseZ = 33;
+        layout.paged = true;
+        std::vector<uint16_t> heights;
+        std::vector<uint8_t> holeBytes, first, second;
+        PackCoarse(t, layout, {0, 0, 33, 33}, true, heights, holeBytes, first, second);
+        TerrainMapsSize size;
+        size.width = size.height = 65;
+        size.stride = 2;
+        size.pages = 1;
+        size.holes = true;
+        const auto maps = r.MakeTerrainMaps(size, heights, holeBytes, first, second, &error);
+        CHECK(maps && maps->coarseWidth == 33 && maps->chunksX == 1 && maps->PageOf(0, 0) == GpuTerrainMaps::kNoPage);
+        if (!maps) return;
+        TerrainLook look;
+        look.maps = maps;
+        PatchDraw pd;
+        pd.maps = maps.get();
+        pd.look = &look;
+        pd.cell = t.size.cell;
+        pd.low = t.size.low;
+        pd.high = t.size.high;
+        pd.nodes = nodes;
+        pd.min = {0, 0, 0};
+        pd.max = {64, 100, 64};
+        f.patches = std::span<const PatchDraw>(&pd, 1);
+        ID3D11Texture2D* coarse = r.Render(ctx.Get(), f);
+        CHECK(coarse && PixelAt(device.Get(), ctx.Get(), coarse, kSize / 2, kSize / 2)[3] == 0);
+        CHECK(coarse && PixelAt(device.Get(), ctx.Get(), coarse, kSize / 2 + 3, kSize / 2 + 3)[3] > 200);
+        TerrainData filled = t;
+        auto c = std::make_shared<TerrainChunk>(*filled.chunks[0]);
+        c->holes.clear();
+        c->version = NextChunkVersion();
+        filled.chunks[0] = std::move(c);
+        PackPage(filled, 0, 0, true, heights, holeBytes, first, second);
+        CHECK(heights.size() == 65u * 65u);
+        maps->WritePage(0, heights, holeBytes, first, second);
+        maps->SetPage(0, 0, 0);
+        CHECK(maps->PageOf(0, 0) == 0 && maps->Pending() == 1);
+        ID3D11Texture2D* fine = r.Render(ctx.Get(), f);
+        CHECK(fine && r.LastStats().terrainPages == 1 && maps->Pending() == 0);
+        CHECK(fine && PixelAt(device.Get(), ctx.Get(), fine, kSize / 2, kSize / 2)[3] > 200);
+        // 区画の絵を外すと粗い絵に戻る。
+        maps->SetPage(0, 0, GpuTerrainMaps::kNoPage);
+        ID3D11Texture2D* back = r.Render(ctx.Get(), f);
+        CHECK(back && PixelAt(device.Get(), ctx.Get(), back, kSize / 2, kSize / 2)[3] == 0);
     }
 }

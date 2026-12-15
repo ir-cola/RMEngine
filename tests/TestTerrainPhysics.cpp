@@ -38,6 +38,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -368,6 +369,66 @@ RM_TEST(TerrainPhysics_RebuildsOnlyChunksWhoseGridChanged) {
     s.Find(terrainId)->data.active = false;
     Run(w, s, registry, 1);
     CHECK(w.StaticPieces() == 0 && !DownHit(w, 150.5f, 10.5f));
+    Terrains().Clear();
+}
+
+// 大きな地形 (区画が kNowChunks より多い) の当たりは少しずつ (docs/TERRAIN.md 12 章): 動く物のまわりの区画はその刻みで作り、
+// ほかは物理が裏で作って後から足す。変えた区画も、急がない所は作り直すまで前の当たりのまま。変わった区画だけを物理に渡す。
+RM_TEST(TerrainPhysics_BigTerrainBuildsNearMoversNowAndTheRestLater) {
+    Terrains().Clear();
+    TerrainData t = MakeTerrain({1.f, 9, 9, -50.f, 150.f}, [](int px, int pz) { return 0.01f * static_cast<float>(px + pz); });
+    const size_t count = t.chunks.size();
+    CHECK(count > terrain_x_physics::kNowChunks);
+    Scene s = NewScene();
+    const int terrainId = PlaceTerrain(s, t, "b16b16b16b16b16b16b16b16b16b16b1", {0, 0, 0});
+    const int hero = s.Create("hero");
+    Add<space3d::Transform>(s, hero).position = {8.5f * 64.f, 20.f, 8.5f * 64.f};  // (区画 (8, 8) の真ん中)
+    Add<physics::Character>(s, hero);
+    RuntimeRegistry registry;
+    terrain_x_physics::RegisterRuntime(registry);
+    physics::PhysicsWorld w;
+    Run(w, s, registry, 1);
+    // その刻み: 足元の区画はある (キャラクターが落ちない)。全部ではない。
+    CHECK(DownHit(w, 8.5f * 64.f + 3.f, 8.5f * 64.f).has_value());
+    CHECK(w.StaticPieces() < count);
+    // 裏で残りを作って足す (待つ: 数秒まで)。
+    const auto until = [&](const std::function<bool()>& done) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (!done() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20)) {
+            Run(w, s, registry, 1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return done();
+    };
+    CHECK(until([&] { return w.StaticPieces() == count; }));
+    const auto low = DownHit(w, 10.5f, 10.5f);
+    CHECK(low && Near(*low, *HeightAt(Stored("b16b16b16b16b16b16b16b16b16b16b1"), 10.5f, 10.5f), 0.015f));
+    // 遠い区画 (0, 0) を上げる: 作り直すまで前の当たりのまま、やがて新しい高さ。区画の数は変わらない。
+    game_x_terrain::StoredTerrain& stored = *Terrains().Loaded(AssetRef{"b16b16b16b16b16b16b16b16b16b16b1"});
+    const auto raise = [&](int index) {
+        auto raised = std::make_shared<TerrainChunk>(*stored.data.chunks[static_cast<size_t>(index)]);
+        for (float& h : raised->heights) h += 4.f;
+        raised->version = NextChunkVersion();
+        stored.data.chunks[static_cast<size_t>(index)] = std::move(raised);
+    };
+    raise(0);
+    Run(w, s, registry, 1);
+    const auto mid = DownHit(w, 10.5f, 10.5f);
+    CHECK(mid && (Near(*mid, *low, 0.015f) || Near(*mid, *low + 4.f, 0.015f)) && w.StaticPieces() == count);
+    CHECK(until([&] {
+        const auto h = DownHit(w, 10.5f, 10.5f);
+        return h && Near(*h, *low + 4.f, 0.015f);
+    }));
+    // キャラクターの足元の区画を上げる: その刻みで新しい高さ。
+    const auto under = DownHit(w, 8.5f * 64.f + 3.f, 8.5f * 64.f);
+    raise(8 * 9 + 8);
+    Run(w, s, registry, 1);
+    const auto now = DownHit(w, 8.5f * 64.f + 3.f, 8.5f * 64.f);
+    CHECK(under && now && Near(*now, *under + 4.f, 0.015f) && w.StaticPieces() == count);
+    // 部品を切ると当たりも全部消える。
+    s.Find(terrainId)->data.active = false;
+    Run(w, s, registry, 1);
+    CHECK(w.StaticPieces() == 0 && !DownHit(w, 10.5f, 10.5f));
     Terrains().Clear();
 }
 

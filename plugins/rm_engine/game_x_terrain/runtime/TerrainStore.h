@@ -95,6 +95,10 @@ struct StoredTerrain {
     std::vector<int> waiting;       // 書き出したゲーム: まだ読んでいない区画 (粗い高さの代わりの物。Stream が読む)
     TerrainReader streamRead;       // ... を読む道 (Stream が受けた物を覚える: スクリプトが変える所を先に読む。待つ物が無くなったら捨てる)
     std::optional<terrain::TerrainData> beforePlay;  // Play の間にスクリプトが変えた: 変える前の地形 (UndoPlayEdits が戻す)
+    // Play の間にスクリプトが変えた区画 (ゲームの中のナビが、変わった所だけを焼き直すため): 区画ごとに、最後に変えたときの
+    // `edits` の値 (0: 変えていない)。chunks と同じ並び (数が違えば作り直す)。後から読んだ区画 (Stream) は数えない。
+    std::vector<uint64_t> editedAt;
+    uint64_t edits = 0;
     uint64_t hash = 0;  // 最後に読んだ / 書いた中身の印
     bool loaded = false, ok = false, told = false;
     double lookedAt = -1e9, usedAt = 0;

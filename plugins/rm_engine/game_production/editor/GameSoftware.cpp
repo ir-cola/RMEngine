@@ -16,6 +16,7 @@
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
+#include "platform/SystemInfo.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
@@ -336,16 +337,22 @@ public:
 
     // プラグインが足したパネル: そのビューは、最初に描くときに作る (状態はシーンビューと同じく
     // "viewPanels": {id: 状態} に持つ)。
-    void DrawViewPanel(ui::Context& c, const Rect& r, const ViewPanelInfo& info) {
+    // プラグインのパネル (初めてなら作る。作れない: null)。
+    SceneView* ViewPanel(const ViewPanelInfo& info) {
         auto it = viewPanels_.find(info.id);
         if (it == viewPanels_.end()) {
             std::unique_ptr<SceneView> made = info.create();
-            if (!made) return;
+            if (!made) return nullptr;
             made->LoadState(view_.Get("viewPanels").Get(info.id));
             it = viewPanels_.emplace(info.id, std::move(made)).first;
         }
+        return it->second.get();
+    }
+    void DrawViewPanel(ui::Context& c, const Rect& r, const ViewPanelInfo& info) {
+        SceneView* panel = ViewPanel(info);
+        if (!panel) return;
         SceneViewHost h = ViewHost(false);
-        it->second->Draw(c, r, h);
+        panel->Draw(c, r, h);
         if (play_ == PlayState::Playing) c.RequestAnimation();
     }
 
@@ -1039,6 +1046,14 @@ public:
             mouseInGame_ = false;  // (ゲームビューは、描かれるときにもう一度言う)
             c.RequestAnimation();
         }
+        // 開いていなくても続けるパネル (ナビ: 自動で焼き直す)。
+        for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
+            if (!p.item->background || !p.item->create || !p.item->id || !*p.item->id) continue;
+            if (SceneView* panel = ViewPanel(*p.item)) {
+                SceneViewHost h = ViewHost(false);
+                panel->Background(c, h);
+            }
+        }
         DialogTick(c);  // (最後に: パネルを描く前に入力を止める)
     }
 
@@ -1163,6 +1178,10 @@ public:
             log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
         }
         LogTree(profile::BuildTree(frames), "");
+        // このソフトが使う GPU のメモリ (DXGI の今の使用量。地形の絵などの大きさを前と後で比べる)。
+        if (const auto g = platform::GpuOf(host_.Graphics().D3D()); g && g->usedBytes > 0) {
+            log::Info("計測: このソフトが使う GPU のメモリ {:.1f} MB", static_cast<double>(g->usedBytes) / (1024.0 * 1024.0));
+        }
         bench_.frames = 0;
         if (Running()) StopPlay();
         PostQuitMessage(0);

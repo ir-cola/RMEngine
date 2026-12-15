@@ -9,9 +9,8 @@
 //              番号 (id) で持つ: 並べ替えても消しても、ほかの層の塗りは変わらない
 //   塗る       選んだ層の重みを 量 (0..1) x 255 だけ増やし、ほかの層を今の重みの割合で減らす (AddWeight。合計は 255 の
 //              まま。端数は余りの大きい順に 1 ずつ)。負の量は減らし、減らした分はほかの層へ (ほかが全部 0 なら 1 つ目の層へ)
-//   GPU の形   RGBA 8 ビットの絵 2 枚 (1 枚目の rgba = 層の場所 0..3、2 枚目 = 4..7)。地形全体で 1 組 (点ごとに 1 テクセル:
-//              PointsX x PointsZ)。区画ごとに、その区画が持つ点の四角だけを作れる (PackChunkWeights: 筆で変わった区画だけ
-//              GPU に書き直すため)
+//   GPU の形   RGBA 8 ビットの絵 2 枚 (1 枚目の rgba = 層の場所 0..3、2 枚目 = 4..7)。点ごとに 1 テクセル。地形の絵の
+//              粗い絵と区画の絵に詰めるのは TerrainMaps.h (PackCoarse・PackPage)
 //   マスの層   マス (点 (x, z) - (x + 1, z + 1)) の一番濃い層 = 4 隅の重みの和が一番大きい層 (同じなら場所の小さい方)。物理の
 //              マスの材質 (当たった所の層: 足音) とスクリプトの LayerAt
 //   (x, z) の重み  4 隅の点の重みを線形に混ぜたもの (GPU の絵の読み方 - 線形のフィルタ - と同じ)
@@ -53,15 +52,11 @@ PointWeights ChunkPointWeights(const TerrainChunk& c, std::span<const int> slots
 // 区画の層ごとの「層の場所」(知らない番号: 0)。
 std::vector<int> ChunkSlots(const TerrainData& t, const TerrainChunk& c);
 
-// GPU の形 (RGBA 8 ビット 2 枚): 区画 `chunk` (TerrainData::chunks の番号) が持つ点の四角 (ChunkPointRect) の重み。
-// first / second は width x depth x 4 バイト (行ごと。z の小さい行から)。
+// 区画 `chunk` (TerrainData::chunks の番号) が持つ点の四角 (OwnedPoints: 端の区画は 1 列多い)。
 struct PointRect {
     int x = 0, z = 0, width = 0, depth = 0;
 };
 PointRect ChunkPointRect(const TerrainData& t, int chunk);
-void PackChunkWeights(const TerrainData& t, int chunk, std::vector<uint8_t>& first, std::vector<uint8_t>& second);
-// 地形全体 (PointsX x PointsZ 点) の GPU の形。
-void PackWeights(const TerrainData& t, std::vector<uint8_t>& first, std::vector<uint8_t>& second);
 
 // マス (cellX, cellZ) の一番濃い層の場所 (0..7)。
 int DominantLayer(const TerrainData& t, int cellX, int cellZ);
