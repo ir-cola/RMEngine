@@ -222,7 +222,7 @@
   "明るい所へ出たとき、まぶしさが引く速さ (1 秒あたり)": "How fast the glare fades after stepping into a bright place (per second)",
   "仕上げ": "Finish",
   "外すと、露出 0・トーンマップなし (明るすぎる所は白く切れる) で描きます": "When off, draws with exposure 0 and no tone mapping (too-bright areas clip to white)",
-  "1 より明るい所 (太陽・光る物・雷) をどう丸めるか。ニュートラル: 選んだ色がそのまま出る / ACES: 映画のような暗めで濃い絵 / なし: 白く切れる": "How to round off areas brighter than 1 (sun, glowing things, lightning). Neutral: chosen colors stay as they are / ACES: darker, richer filmic look / None: clips to white",
+  "1 より明るい所 (太陽・光る物・雷) をどう丸めるか。ニュートラル: 選んだ色がそのまま出る / ACES: 映画のような暗めで濃い絵 / なし: 白く切れる。アニメ塗りの物があるときはニュートラルを勧めます (ACES は赤が橙へ寄るなど色が変わる)": "How to round off areas brighter than 1 (sun, glowing things, lightning). Neutral: chosen colors stay as they are / ACES: darker, richer filmic look / None: clips to white. With toon-shaded objects, Neutral is recommended (ACES shifts colors, such as red toward orange)",
   "露出 (EV)": "Exposure (EV)",
   "絵の明るさ。1 上げると 2 倍、1 下げると半分": "Picture brightness. +1 doubles it, -1 halves it",
   "仕上げを上書きする": "Override finish",
