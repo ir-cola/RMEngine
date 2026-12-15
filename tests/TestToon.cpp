@@ -526,3 +526,22 @@ RM_TEST(Vrm_ModelReadsMtoonAndExpressions) {
     const MorphTarget* smile = MorphNamed(*m0, "Smile");
     CHECK(joy && smile && NearV(MorphAt(*joy, 1), {0, 1, 0}) && NearV(MorphAt(*smile, 0), {0, 0, 1}));
 }
+
+RM_TEST(Vrm_BakedForTheGameKeepsToonAndExpressions) {
+    // 書き出したゲームは焼いたモデル (MeshBake.h) を読む: MToon から作ったアニメ塗りと表情の形が残ること。
+    std::string error;
+    const auto m = ParseMesh(".vrm", VrmGlb(kVrm1Material, kVrm1Ext), nullptr, &error);
+    CHECK(m.has_value());
+    if (!m) return;
+    const auto back = ReadBakedMesh(WriteBakedMesh(*m, {}), &error);
+    CHECK(back.has_value());
+    if (!back) return;
+    CHECK(back->materials.size() == 1);
+    if (back->materials.size() != 1) return;
+    const ToonLook& a = m->materials[0].toon;
+    const ToonLook& t = back->materials[0].toon;
+    CHECK(t.on && NearF(t.shade.r, a.shade.r) && NearF(t.edge, a.edge) && NearF(t.feather, a.feather) && t.outline == a.outline &&
+          NearF(t.outlineWidth, a.outlineWidth) && NearF(t.rim.g, a.rim.g) && t.rimInShadow == a.rimInShadow);
+    const MorphTarget* happy = MorphNamed(*back, "happy");
+    CHECK(back->morphs.size() == m->morphs.size() && happy && NearV(MorphAt(*happy, 1), {0, 1, 0}));
+}
