@@ -1,5 +1,5 @@
 ﻿# 書き出しの検査 (設計 NewEngineBluePrint 11-b-2、憲法 5): テンプレートごとにプロジェクトを作り、
-# 書き出し (RM_Engine.exe --export-template: ウィンドウなし)、ゲームを --smoke で起動する (数フレーム、
+# 書き出し (RM_Engine.exe --export-template: ウィンドウなし)、ゲームを --smoke で起動する (見えない窓で数フレーム。画面には出ない。
 # 終了コード 0)。書き出したフォルダも調べる: exe、Game.rmpak、.pdb がないこと、exe とスクリプトの DLL に
 # この PC のパスがないこと。終了コード 0 = どのゲームも書き出せて、走った。
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_export.ps1 [-Config Release]
