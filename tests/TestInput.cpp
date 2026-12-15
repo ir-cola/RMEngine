@@ -98,7 +98,8 @@ RM_TEST(Input_ThroughTheScriptsPart_PressedAndReleased) {
     const RmApi api = MakeScriptApi(w);
     const auto* in = static_cast<const RmInputApi*>(api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION));
     CHECK(in != nullptr && api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION2) != nullptr);
-    CHECK(api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION3) != nullptr && api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION3 + 1) == nullptr);
+    CHECK(api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION3) != nullptr && api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION4) != nullptr);
+    CHECK(api.part(api.ctx, RM_PART_INPUT, RM_PART_INPUT_VERSION4 + 1) == nullptr);
     if (!in) return;
     w.ReadInput();
     CHECK(in->down(api.ctx, "Jump") == 0 && in->pressed(api.ctx, "Jump") == 0);

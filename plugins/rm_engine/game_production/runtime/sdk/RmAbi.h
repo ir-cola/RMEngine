@@ -306,6 +306,26 @@ typedef struct RmInputApi3 {
     int32_t (*playerPad)(void* ctx, int32_t player);
 } RmInputApi3;
 
+/* 入力、版 4: 版 3 のすべて (先頭に同じ並びで) と、キー設定の画面のためのもの。画面の 1 行 = アクションと向き
+ * (direction: 0 以上 = +、負 = -。MoveX の「左へ」は -1)。列 device: 0 キー (キーボードとマウスのボタン)、1 パッド。
+ * その行と列の割り当ては、その機器のもので向きが合う最初のもの (スティックの軸まるごとは列に出さない)。
+ * 割り当ては遊ぶ人のもの (setBinding と同じ: saveBindings で残る)。 */
+#define RM_PART_INPUT_VERSION4 4u
+typedef struct RmInputApi4 {
+    RmInputApi3 v3;
+    /* 行と列の割り当ての control。0: 無い。 */
+    int32_t (*rowControl)(void* ctx, const char* action, float direction, int32_t device);
+    /* 行と列に入れる (前のものを置き換える。無ければ足す)。control / pressDirection は anyPressed が返したもの
+       (スティックの軸は、その向きのもの PadLeftStickLeft ... にして入れる)。0: その列の機器のものでない / アクションが無い。 */
+    int (*setRowControl)(void* ctx, const char* action, float direction, int32_t device, int32_t control, float pressDirection);
+    /* そのボタン (control と pressDirection: 上と同じ) を使っている所 (UI のアクションは数えない) の数。
+       index < 数 なら、その所のアクションの名前を buf に (getName と同じようにコピー) と *direction に向き (1 / -1)。 */
+    uint32_t (*placesUsing)(void* ctx, int32_t control, float pressDirection, uint32_t index, char* buf, uint32_t cap, float* direction);
+    /* 次のフレームの入力を、ゲーム (スクリプトのアクション・キー・マウスのボタン) とゲーム UI に渡さない (押されるのを
+       待つ間、毎フレーム呼ぶ。呼ばなくなった次のフレームから元に戻る)。anyPressed だけはそのまま読める。 */
+    void (*holdInput)(void* ctx);
+} RmInputApi4;
+
 /* ゲームの画面にあるマウス: "rm_engine.game_production.mouse"、1。画面はゲームの設定の 画面
  * (DIP、左上が (0, 0)、y は下向き) - エディターのゲームビューはそれに合わせて拡大・縮小される。 */
 #define RM_PART_MOUSE "rm_engine.game_production.mouse"

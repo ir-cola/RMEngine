@@ -963,7 +963,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         # 入力の部品 (入力欄・スライダー・トグル・スクロール) も読めて、スクリプトの rm::UI がその値を読める (見本の ControlValue)。
-        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 2 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 3 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and
               $gameLog.Contains('シーンを切り替えました: Title → Game') -and -not $gameLog.Contains('rm::game_ui::') -and
               $gameLog.Contains('入力の部品の見本: 名前 = 「RM」') -and $gameLog.Contains('入力の部品の見本: 音量 = 0.70') -and
               $gameLog.Contains('入力の部品の見本: 効果音 = 1.00')
@@ -973,6 +973,46 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
             $failed++
         } else {
             Write-Host "OK  game_ui: UI の見本を書き出し、UI の部品 (入力欄・スライダー・トグル・スクロールも) が読めて、はじめるの OnClick で Title から Game に切り替わりました"
+        }
+    }
+}
+
+# キー設定の画面 (「ゲーム UI の見本」のシーン KeyConfig。HOW_TO_TRY 7-100): 最初のシーンを KeyConfig にし、「自動で試す」を
+# オンにして書き出す。スクリプトは入力の部品の版 4 (rm::Input::RowControl / SetRowControl / PlacesUsing) でビルドでき、
+# ジャンプのキーを J に変え、攻撃も J にすると J を使う所が 2 か所、パッドのボタンはキーの列に入らず、既定に戻すと Space。
+$dir = Join-Path $work 'key_config'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_ui', 'ui_sample', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  key_config: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $keyGuid = 'c8d1c9d114d2409c8859f4b89bf1855c'
+    $text = [IO.File]::ReadAllText($rmpf, $utf8) -replace '"first"(\s*):(\s*)"[0-9a-f]{32}"', "`"first`"`$1:`$2`"$keyGuid`""
+    [IO.File]::WriteAllText($rmpf, $text, $utf8)
+    $sceneFile = Join-Path $dir 'Project\Assets\Scenes\KeyConfig.rmscene'
+    $text = [IO.File]::ReadAllText($sceneFile, $utf8) -replace '"selfTest": false', '"selfTest": true'
+    [IO.File]::WriteAllText($sceneFile, $text, $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  key_config: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('最初のシーン: KeyConfig') -and
+              $gameLog.Contains('キー設定の見本: ボタン 14 個。ジャンプのキー Space → J、J を使う所 2 か所、既定に戻して Space') -and
+              $gameLog.Contains('キー設定の見本: 試しました (OK)') -and -not $gameLog.Contains('rm::game_ui::') -and -not $gameLog.Contains('キー設定の画面」のスクリプトがありません')
+        if (-not $ok) {
+            Write-Host "NG  key_config: キー設定の画面の見本が動いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  key_config: キー設定の画面の見本を書き出し、スクリプトが割り当てを変えて (ジャンプのキー Space → J)、同じキーの 2 か所を数え、既定に戻しました"
         }
     }
 }
