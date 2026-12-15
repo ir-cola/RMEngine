@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.168",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: 動きのブレが、カメラだけでなく動く物 (投げた物・走るキャラクターの手足など) にも付くようになりました。「カメラの動きでもブレる」を切ると、動く物だけがブレます",
+          "en": "3D finishing: Motion Blur now also blurs moving objects (thrown objects, the arms and legs of a running character), not just the camera. Turn off Blur from camera motion too to blur only moving objects"
+        }
+      ]
+    },
+    {
+      "version": "0.0.167",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: ギザギザ取りに TAA を足しました。毎フレーム少しずらして描き、前のフレームの絵と混ぜるので、細い線・草・模様のちらつきも消えます (MSAA は使いません)。「TAA のくっきり」でやわらかさを戻せます",
+          "en": "3D finishing: added TAA to Anti-aliasing. It draws slightly shifted every frame and blends with the previous frame, so thin lines, grass and patterns stop flickering too (MSAA is not used). TAA sharpness brings back crispness"
+        }
+      ]
+    },
+    {
+      "version": "0.0.166",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: 速度の絵 (各点が前のフレームから画面の上でどれだけ動いたか) を足しました。TAA と物ごとの動きのブレの土台です。「仕上げ」の「速度の絵を見る (確かめ用)」をオンにすると、動いた所が色で見えます",
+          "en": "3D finishing: added the velocity picture (how far each point moved on screen since the previous frame). It is the base for TAA and per-object motion blur. Turn on Show the velocity picture (for checking) in Finish to see moving areas in color"
+        }
+      ]
+    },
+    {
       "version": "0.0.165",
       "date": "2026-12-14",
       "items": [

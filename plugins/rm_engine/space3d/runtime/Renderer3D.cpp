@@ -8,6 +8,7 @@
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/RendererShaders.h"
 #include "rm_engine/space3d/runtime/TextureFile.h"
+#include "rm_engine/space3d/runtime/Velocity.h"
 #include "rm_engine/space3d/runtime/View.h"
 
 #include <optional>
@@ -340,6 +341,14 @@ struct Renderer::Shared {
     ID3D11PixelShader* PsFor(std::string_view entry, std::string_view surface);
     // 材質のシェーダーの MeshPS (プラグインの手 `surface` 入り)。作れない: null と *error (1 回だけ作ろうとする)。
     ID3D11PixelShader* MaterialPs(const MaterialProgram& program, std::string_view surface, std::string* error = nullptr);
+    // 速度の絵の物のパス (Velocity.h): シェーダー・cbuffer Velocity (b9)・少し手前へ寄せるラスタライザー (場面の深度と同じ所が
+    // 必ず通る)。初めて要るときに作る (EnsureVelocity。作れない: false - もう試さない)。
+    Ptr<ID3D11VertexShader> velocityVs, skinnedVelocityVs, bundleVelocityVs;
+    Ptr<ID3D11PixelShader> velocityPs;
+    Ptr<ID3D11Buffer> velocityCb;
+    Ptr<ID3D11RasterizerState> velocityRaster;
+    bool velocityTried = false;
+    bool EnsureVelocity(std::string* error);
 };
 
 namespace {
@@ -639,6 +648,40 @@ ID3D11PixelShader* Renderer::Shared::MaterialPs(const MaterialProgram& program, 
         ps.Reset();
     }
     return ps.Get();
+}
+
+bool Renderer::Shared::EnsureVelocity(std::string* error) {
+    if (velocityPs) return true;
+    if (velocityTried) {
+        if (error) *error = "速度の絵のシェーダーを作れませんでした (前に知らせたとおり)";
+        return false;
+    }
+    velocityTried = true;
+    Ptr<ID3DBlob> vs, kvs, bvs, ps;
+    if (!Compile("VelocityVS", "vs_4_0", vs, error) || !Compile("SkinnedVelocityVS", "vs_4_0", kvs, error) || !Compile("BundleVelocityVS", "vs_4_0", bvs, error) ||
+        !Compile("VelocityPS", "ps_4_0", ps, error)) {
+        return false;
+    }
+    D3D11_BUFFER_DESC cd{};
+    cd.Usage = D3D11_USAGE_DEFAULT;
+    cd.ByteWidth = sizeof(VelocityConstants);
+    cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    D3D11_RASTERIZER_DESC rd{};
+    rd.FillMode = D3D11_FILL_SOLID;
+    rd.CullMode = D3D11_CULL_NONE;
+    rd.DepthClipEnable = TRUE;
+    rd.MultisampleEnable = TRUE;
+    rd.DepthBias = -16;  // (24 ビットの深度で 16 刻み手前: 絵のパスと同じ所は必ず通る。前にある物は通らない)
+    if (FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &velocityVs)) ||
+        FAILED(device->CreateVertexShader(kvs->GetBufferPointer(), kvs->GetBufferSize(), nullptr, &skinnedVelocityVs)) ||
+        FAILED(device->CreateVertexShader(bvs->GetBufferPointer(), bvs->GetBufferSize(), nullptr, &bundleVelocityVs)) ||
+        FAILED(device->CreateBuffer(&cd, nullptr, &velocityCb)) || FAILED(device->CreateRasterizerState(&rd, &velocityRaster)) ||
+        FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &velocityPs))) {
+        velocityPs.Reset();
+        if (error) *error = "速度の絵のシェーダーを作れませんでした";
+        return false;
+    }
+    return true;
 }
 
 bool Renderer::Shared::EnsureLayer(ShadowMaps& maps) {
@@ -1408,6 +1451,15 @@ uint32_t Renderer::AddTerrain(const TerrainLook& look) {
 
 uint64_t NextPoseVersion() { return ++g_poseVersion; }
 
+uint32_t Renderer::AddBefore(const Mat4& world, uint32_t beforeBones, uint32_t nowBones, uint32_t material) {
+    const auto at = static_cast<uint32_t>(things_.size());
+    for (int c = 0; c < 4; ++c) things_.push_back({world.m[c][0], world.m[c][1], world.m[c][2], world.m[c][3]});  // (AddThing と同じ並び)
+    const uint32_t info[4] = {beforeBones, nowBones, material, 0};
+    things_.emplace_back();
+    std::memcpy(things_.back().data(), info, sizeof(info));
+    return at;
+}
+
 uint32_t Renderer::AddDraw(uint32_t thing, uint32_t material, uint32_t bones, uint32_t deform) {
     const auto slot = static_cast<uint32_t>(draws_.size() / kDrawUints);
     draws_.insert(draws_.end(), {thing, material, bones, deform});
@@ -1561,7 +1613,7 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
 
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
-    if (const bool msaa = !frame.post || frame.post->msaa; msaa != msaa_) {
+    if (const bool msaa = !frame.post || (frame.post->msaa && !frame.post->taa); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
         msaa_ = msaa;
         picture_.Reset();
     }
@@ -1572,12 +1624,20 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
                           kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
                           kLines = profile::Intern("線"), kDirectionMapsPass = profile::Intern("向きの地図 (天候)"),
-                          kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)");
+                          kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)"),
+                          kVelocity = profile::Intern("速度の絵");
     std::optional<platform::PassScope> pass;
     pass.emplace(kPrepare);
     Shared& s = *shared_;
     stats_ = Stats{};
-    const RenderFrame& f = frame;
+    // TAA: 場面は射影を少しずらして描く (Motion.h の TaaJitter)。線・overlays・デバッグ線はずらさない (frame のまま)。
+    RenderFrame jittered;
+    const bool taa = frame.post && frame.post->taa;
+    if (taa) {
+        jittered = frame;
+        jittered.projection = JitterProjection(frame.projection, TaaJitter(jitterFrame_++), frame.width, frame.height);
+    }
+    const RenderFrame& f = taa ? jittered : frame;
 
     // 塗ったものすべて: 箱とモデル (それぞれ自分の場所と色)。骨のあるモデルは、そのスキンの行列を
     // フレームの骨の行列 (bones_) に足す (描画が DRAW.z で指す)。形の重みのある物・Compute Shader で骨を掛ける物は
@@ -1590,6 +1650,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     for (const Box& b : f.boxes) {
         items_.push_back({s.cube.get(), &b.world, b.color, b.castShadow, {}, {0, 0, 0, 0}});
         items_.back().moving = b.moving;
+        items_.back().motionId = b.motionId;
     }
     for (size_t mi = 0; mi < f.meshes.size(); ++mi) {
         const MeshDraw& m = f.meshes[mi];
@@ -1600,6 +1661,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         it.moving = m.moving;
         it.terrain = m.terrain;
         it.picture = m.picture;
+        it.motionId = m.motionId;
         if (!m.bones.empty() && m.bones.size() != m.mesh->boneCount) ++stats_.wrongBoneCounts;  // (休みの姿勢で描く)
         if (!m.mesh->skinned) continue;
         ++stats_.skinnedDraws;
@@ -1622,6 +1684,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         if (posed) {
             it.skin = m.bones;  // (見えるかの判定)
             boneRow = static_cast<uint32_t>(bones_.size() * 3);
+            it.posedRow = boneRow;
             bones_.insert(bones_.end(), m.bones.begin(), m.bones.end());
             // 姿勢の版が無い: 毎フレーム変わるかもしれない (動くもの。その影は毎フレーム描く - 2 度出ない番号)。
             it.pose = m.poseVersion != 0 ? m.poseVersion : NextPoseVersion();
@@ -1984,6 +2047,41 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
 
+    // 速度の絵 (Velocity.h): 前のフレームから動いた物の不透明な部品を、物のパスでもう 1 度描く (それ以外の所はカメラの動きだけ:
+    // 仕上げが深度から書く)。前の骨の行列もフレームの骨の行列に足す。そのあと今の置き場所を覚える (映らない物も)。
+    const bool velocity = WantsVelocity(f.post) && depthSrv_;
+    const size_t velocityFirst = cmds_.size();
+    mergeFloor_ = velocityFirst;
+    if (velocity) {
+        for (const Item& it : items_) {
+            if (!it.seen || it.motionId == 0) continue;
+            const MotionMemory::Before* before = motion_.Find(it.motionId);
+            if (!before || !Moved(*before, *it.world, it.skin)) continue;
+            uint32_t beforeBones = kNoBones, nowBones = kNoBones;
+            if (it.posedRow != kNoBones && before->bones.size() == it.skin.size()) {
+                beforeBones = static_cast<uint32_t>(bones_.size() * 3);
+                bones_.insert(bones_.end(), before->bones.begin(), before->bones.end());
+                nowBones = it.posedRow;
+            }
+            for (uint32_t k = 0; k < it.mesh->parts.size(); ++k) {
+                const MeshPart& part = it.mesh->parts[k];
+                if (isSeeThrough(it, part)) continue;
+                const uint32_t look = it.terrain ? white : it.firstMaterial + k * kMaterialFloat4s;  // (塗り分け: マスクは無い)
+                Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, AddBefore(before->world, beforeBones, nowBones, look), it.bones, it.deform),
+                     it.terrain ? nullptr : &materialOf(it, part));
+            }
+        }
+        for (const Item& it : items_) {
+            if (it.motionId != 0) motion_.Remember(it.motionId, *it.world, it.skin);
+        }
+        motion_.NextFrame();
+    } else {
+        motion_.Forget();
+    }
+    const size_t velocityEnd = cmds_.size();
+    stats_.velocity = velocity;
+    stats_.velocityDraws = velocityEnd - velocityFirst;
+
     // 草の束: カメラに映るものの物と、部品ごとの材質 (フレームの数値)。
     bundleCmds_.clear();
     for (const BundleDraw& b : f.bundles) {
@@ -2300,6 +2398,20 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetShader(depthOnly ? nullptr : meshPs, nullptr, 0);
         bound = nullptr;
     };
+    // 草の束ごとの数 (b7) を部品 `k` のものにする。`before`: 前のフレームの時間 (速度の絵の BundleVelocityVS。ほかは読まない)。
+    auto bundleConstants = [&](const BundleCmd& bc, size_t k, float before) {
+        const BundleDraw& b = *bc.draw;
+        struct {
+            uint32_t draw[4];
+            float sway[4];
+            float time[4];
+            float board[4];
+        } cb{{bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0},
+             {b.sway.x, b.swaySpeed, b.sway.y, std::max(b.swayTop, 1e-3f)},
+             {std::isfinite(b.time) ? b.time : 0.f, before, 0, 0},
+             {b.board.radius, b.board.bottom, b.board.top, static_cast<float>(std::min(b.boardDirections, 16u))}};
+        ctx->UpdateSubresource(bundleCb_.Get(), 0, nullptr, &cb, 0, 0);
+    };
     // 草の束: 置き場所の列を頂点シェーダー (BundleVS) が読む。物と材質の場所は束ごとの数 (b7)。
     // solidOnly: AO の深度だけ (不透明の材質の部分だけ。草の板・遠い木の板のような穴の開く材質は描かない: run と同じ)。
     auto drawBundles = [&](bool solidOnly) {
@@ -2320,16 +2432,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 const MeshPart& part = b.mesh->parts[k];
                 const DrawMaterial& mat = part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite;
                 if (solidOnly && mat.alpha != AlphaMode::Opaque) continue;
-                struct {
-                    uint32_t draw[4];
-                    float sway[4];
-                    float time[4];
-                    float board[4];
-                } cb{{bc.thing, bc.firstMaterial + static_cast<uint32_t>(k) * kMaterialFloat4s, 0, 0},
-                     {b.sway.x, b.swaySpeed, b.sway.y, std::max(b.swayTop, 1e-3f)},
-                     {std::isfinite(b.time) ? b.time : 0.f, 0, 0, 0},
-                     {b.board.radius, b.board.bottom, b.board.top, static_cast<float>(std::min(b.boardDirections, 16u))}};
-                ctx->UpdateSubresource(bcb, 0, nullptr, &cb, 0, 0);
+                bundleConstants(bc, k, 0.f);
                 if (!solidOnly) {
                     auto view = [](const GpuTexture* t) -> ID3D11ShaderResourceView* { return t ? t->view.Get() : nullptr; };
                     ID3D11ShaderResourceView* views[4] = {view(mat.texture.get()), view(mat.metalRough.get()), view(mat.normal.get()), view(mat.emission.get())};
@@ -2617,6 +2720,118 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         bound = nullptr;
     }
 
+    // 3-3. 速度の絵 (Velocity.h): 仕上げがカメラの動きを絵全体に書き、動いた物と揺れる草の束をもう 1 度描いて上書きする
+    // (場面の深度で、同じ所だけ)。仕上げ (TAA・動きのブレ) が読む。
+    if (velocity) {
+        pass.emplace(kVelocity);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(0, 8, noSrvs);
+        PostEffects::Input vin;
+        vin.samples = samples_;
+        vin.width = f.width;
+        vin.height = f.height;
+        vin.settings = f.post;
+        vin.dt = f.dt;
+        vin.depthView = depthSrv_.Get();
+        vin.projection = f.projection;
+        vin.view = f.view;
+        vin.cleanProjection = frame.projection;
+        std::string why;
+        ID3D11RenderTargetView* velocityTarget = post_.BeginVelocity(device_.Get(), ctx, vin, &why);
+        bundleTimesNow_.clear();
+        const bool objects = velocityEnd > velocityFirst || !bundleCmds_.empty();
+        if (velocityTarget && objects && s.EnsureVelocity(&why)) {
+            ctx->OMSetRenderTargets(1, &velocityTarget, dsv_.Get());
+            ctx->RSSetViewports(1, &vp);
+            ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+            ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
+            ctx->RSSetState(s.velocityRaster.Get());
+            VelocityConstants vc{};
+            const Mat4 now = frame.projection * frame.view;
+            CopyMatrix(vc.now, now);
+            CopyMatrix(vc.before, post_.PreviousViewProj() ? *post_.PreviousViewProj() : now);
+            ctx->UpdateSubresource(s.velocityCb.Get(), 0, nullptr, &vc, 0, 0);
+            ID3D11Buffer* vcb = s.velocityCb.Get();
+            ctx->VSSetConstantBuffers(9, 1, &vcb);
+            ctx->VSSetConstantBuffers(0, 1, &frameCb);
+            ctx->GSSetShader(nullptr, nullptr, 0);
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            {
+                const UINT stride = sizeof(uint32_t) * kDrawUints, offset = 0;
+                ID3D11Buffer* db = drawsBuffer_.Get();
+                ctx->IASetVertexBuffers(1, 1, &db, &stride, &offset);
+            }
+            ctx->VSSetShaderResources(6, 1, &thingsView);
+            ctx->PSSetShaderResources(6, 1, &thingsView);
+            ID3D11ShaderResourceView* velocityBones = bones_.empty() ? nullptr : bonesView_.Get();
+            ctx->VSSetShaderResources(10, 1, &velocityBones);
+            ctx->VSSetShaderResources(11, 1, &deformedView);
+            ctx->PSSetShader(s.velocityPs.Get(), nullptr, 0);
+            // マスクの材質: 色の絵のアルファで穴を開ける (絵のパスと同じ所)。
+            auto bindMask = [&](const DrawMaterial& mat) {
+                ID3D11ShaderResourceView* base = mat.texture ? mat.texture->view.Get() : nullptr;
+                ctx->PSSetShaderResources(1, 1, &base);
+                ID3D11SamplerState* sampler = s.samplers[mat.texture ? SamplerIndex(mat.texture->sampling) : 0].Get();
+                ctx->PSSetSamplers(1, 1, &sampler);
+            };
+            ID3D11VertexShader* vsNow = nullptr;
+            bound = nullptr;
+            for (size_t k = velocityFirst; k < velocityEnd; ++k) {
+                const Cmd& cmd = cmds_[k];
+                const bool skinned = cmd.mesh->skinned;  // (骨の頂点とウェイトを読む: 前の骨で動かした差)
+                ID3D11VertexShader* vs = skinned ? s.skinnedVelocityVs.Get() : s.velocityVs.Get();
+                if (vs != vsNow) {
+                    ctx->VSSetShader(vs, nullptr, 0);
+                    ctx->IASetInputLayout(skinned ? s.skinnedLayout.Get() : s.meshLayout.Get());
+                    vsNow = vs;
+                }
+                if (cmd.mesh != bound) {
+                    BindMesh(ctx, cmd.mesh->vertices.Get(), cmd.mesh->indices.Get(), skinned ? cmd.mesh->skin.Get() : nullptr);
+                    bound = cmd.mesh;
+                }
+                if (cmd.material && cmd.material->alpha == AlphaMode::Mask) bindMask(*cmd.material);
+                ctx->DrawIndexedInstanced(cmd.indexCount, cmd.instances, cmd.firstIndex, 0, cmd.slot);
+            }
+            // 揺れる草の束 (前のフレームの時間で揺らした場所との差。遠い木の板は揺れない)。
+            if (!bundleCmds_.empty()) {
+                ctx->VSSetShader(s.bundleVelocityVs.Get(), nullptr, 0);
+                ctx->IASetInputLayout(s.meshLayout.Get());
+                ID3D11Buffer* bcb = bundleCb_.Get();
+                ctx->VSSetConstantBuffers(7, 1, &bcb);
+                for (const BundleCmd& bc : bundleCmds_) {
+                    const BundleDraw& b = *bc.draw;
+                    const float swayTime = std::isfinite(b.time) ? b.time : 0.f;
+                    const auto found = bundleTimes_.find(b.places);
+                    const float before = found != bundleTimes_.end() ? found->second : swayTime;
+                    bundleTimesNow_[b.places] = swayTime;
+                    if (before == swayTime || (b.sway.x == 0 && b.sway.y == 0) || b.boardDirections > 0) continue;
+                    ID3D11ShaderResourceView* placesView = b.places->view_.Get();
+                    ctx->VSSetShaderResources(12, 1, &placesView);
+                    BindMesh(ctx, b.mesh->vertices.Get(), b.mesh->indices.Get(), nullptr);
+                    for (size_t k = 0; k < b.mesh->parts.size(); ++k) {
+                        const MeshPart& part = b.mesh->parts[k];
+                        bundleConstants(bc, k, before);
+                        bindMask(part.material >= 0 && static_cast<size_t>(part.material) < b.materials.size() ? b.materials[static_cast<size_t>(part.material)] : kWhite);
+                        ctx->DrawIndexedInstanced(part.indexCount, std::min(b.count, b.places->count), part.firstIndex, 0, 0);
+                        ++stats_.velocityDraws;
+                    }
+                }
+                ID3D11ShaderResourceView* none = nullptr;
+                ctx->VSSetShaderResources(12, 1, &none);
+            }
+            ID3D11Buffer* noCb = nullptr;
+            ctx->VSSetConstantBuffers(9, 1, &noCb);
+            ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            bound = nullptr;
+        }
+        if ((!velocityTarget || (objects && !s.velocityPs)) && !velocityWarned_) {
+            log::Warn("速度の絵を作れません (TAA と動きのブレは物の動きを見ません): {}", why);
+            velocityWarned_ = true;
+        }
+    }
+    std::swap(bundleTimes_, bundleTimesNow_);
+    if (!velocity) bundleTimes_.clear();
+
     // 4. 仕上げ (PostEffects.h): HDR の絵 -> 8 ビットの rtv_ (同じサンプル数)。シェーダーが読むので、HDR の絵を描き先から外す。
     pass.emplace(kPost);
     {
@@ -2634,6 +2849,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         in.depthView = depthSrv_.Get();
         in.projection = f.projection;
         in.view = f.view;
+        in.cleanProjection = frame.projection;
         std::string why;
         if (!post_.Run(device_.Get(), ctx, in, &why)) {
             if (!postWarned_) log::Error("絵の仕上げができません (絵は黒くなります): {}", why);
@@ -2652,6 +2868,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     }
 
     pass.emplace(kLines);
+    if (taa) {  // (線は揺らさない: 揺らした場面は TAA が止まって見せる)
+        CopyMatrix(fc.viewProj, frame.projection * frame.view);
+        ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
+    }
     // 5. 線は仕上げの後に、画面の色のまま (グリッドやギズモがにじんだり色が変わったりしない)。深度テストは場面の深度で。
     // グリッドなどの線 (透けていて、深度テストは、その後ろにあるものに隠す)。
     if (!f.lines.empty() && LineCapacity(f.lines.size())) {
@@ -2676,7 +2896,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // 仕上げの後の、画面の色のまま描くもの (3D の世界の UI)。その後、こちらのものをデバッグ線用にもう一度設定する。
     if (!f.overlays.empty()) {
-        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, nullptr, nullptr};
+        const ExtraDrawContext ec{ctx, frame.view, frame.projection, eye, f.width, f.height, nullptr, samples_, nullptr, nullptr};
         for (const ExtraDraw& draw : f.overlays) {
             if (draw) draw(ec);
         }

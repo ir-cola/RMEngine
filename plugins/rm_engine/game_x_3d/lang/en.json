@@ -268,7 +268,7 @@
   "MSAA 4x (物のふちがきれい)": "MSAA 4x (clean object edges)",
   "MSAA 4x + FXAA (細い光や模様のふちも)": "MSAA 4x + FXAA (also thin lights and pattern edges)",
   "FXAA だけ (軽い。少しぼやける)": "FXAA only (light; slightly blurry)",
-  "物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける)": "How to reduce jagged edges. MSAA: draws edges finely (clean, uses memory) / FXAA: smooths edges in the finished picture (light, also works on thin lights and patterns, but slightly blurry)",
+  "物のふちのギザギザを減らすやり方。MSAA: ふちを細かく描く (きれい・メモリを使う) / FXAA: 仕上げた絵のふちをなめらかにする (軽い・細い光や模様にも効くが、少しぼやける) / TAA: 毎フレーム少しずらして描き、前のフレームと混ぜる (細い線・草・模様のちらつきも消える。MSAA は使わない。速く動く所は少しぼやける)": "How to reduce jagged edges. MSAA: draws edges finely (clean, uses memory) / FXAA: smooths edges in the finished picture (light, also works on thin lights and patterns, but slightly blurry) / TAA: draws slightly shifted every frame and blends with the previous frame (also removes flicker of thin lines, grass and patterns; does not use MSAA; fast-moving areas get slightly blurry)",
   "被写界深度": "Depth of field",
   "カメラのピントの外 (遠く・近く) をぼかします": "Blurs what is out of the camera's focus (far and near)",
   "ピントの距離 (m)": "Focus distance (m)",
@@ -280,7 +280,7 @@
   "手前もぼかす": "Blur near side too",
   "外すと、ピントより奥だけをぼかします": "When off, only what is beyond the focus is blurred",
   "動きのブレ": "Motion blur",
-  "カメラを速く動かしたり回したりしたとき、絵が動く向きに流れてブレます (物だけが動くときはブレません)": "When the camera moves or turns quickly, the picture streaks in the direction of motion (objects moving on their own are not blurred)",
+  "速く動く物や、カメラを速く動かしたり回したりしたとき、動く向きに絵がブレます": "Fast-moving objects, or the picture when the camera moves or turns quickly, blur in the direction of motion",
   "1: 1/60 秒のあいだに動いた分だけブレる (フレームの速さによらない)": "1: blurs by the motion over 1/60 of a second (independent of the frame rate)",
   "一番長いブレ (%)": "Longest blur (%)",
   "ブレの長さの上限 (画面の高さに対する %)": "Upper limit of the blur length (% of the screen height)",
@@ -303,5 +303,12 @@
   "シェーダーに間違いがあるので、エンジンの塗りで描きます (くわしくはコンソール)": "The shader has errors, so it is drawn with the engine's own shading (see the console)",
   "このシェーダーは欄を宣言していません (param 行で足せます)": "This shader declares no fields (add them with param lines)",
   "シェーダーが宣言した欄です。変えるとすぐシーンビューに出ます。Ctrl+Z で戻せます": "Fields declared by the shader. Changes show in the scene view at once. Ctrl+Z undoes them",
-  "光を当てない (unlit)": "Not lit (unlit)"
+  "光を当てない (unlit)": "Not lit (unlit)",
+  "速度の絵を見る (確かめ用)": "Show the velocity picture (for checking)",
+  "仕上げの代わりに、各点が前のフレームからどれだけ動いたかを色で見せます (止まっている所は灰色、右へ動く所は赤く、下へ動く所は緑に)。TAA と動きのブレが使う絵です": "Instead of the finish, shows in color how far each point moved since the previous frame (still areas are gray, motion to the right turns red, downward motion turns green). TAA and motion blur use this picture",
+  "TAA (前のフレームと混ぜる。細い線や模様もちらつかない)": "TAA (blends with the previous frame; thin lines and patterns do not flicker)",
+  "TAA のくっきり": "TAA sharpness",
+  "TAA は前のフレームと混ぜるので少しやわらかくなります。その分ふちを立てる強さ (0: そのまま)": "TAA blends with the previous frame, so the picture gets slightly soft. How strongly to sharpen edges to make up for it (0: as is)",
+  "カメラの動きでもブレる": "Blur from camera motion too",
+  "切ると、動く物だけがブレます (カメラを回しても背景はブレない)": "When off, only moving objects blur (turning the camera does not blur the background)"
 }

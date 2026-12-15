@@ -3,6 +3,7 @@
 #include "rm_engine/space3d/runtime/RendererShaders.h"
 
 #include "rm_engine/space3d/runtime/SkyShader.h"
+#include "rm_engine/space3d/runtime/Velocity.h"
 
 namespace rm::space3d {
 
@@ -145,7 +146,8 @@ MeshOut MeshVS(MeshIn i) { return MeshAt(i, i.pos, i.nrm); }
 // 置き場所でカメラへ向けて立て、置いた向きから見た一番近い向きの四角の uv にする (BoardCell と同じ式)。
 cbuffer Bundle : register(b7) { uint4 bundleDraw; float4 bundleSway; float4 bundleTime; float4 bundleBoard; };
 Buffer<float4> places : register(t12);
-MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
+// `time`: 揺れの時間 (秒。ふつうは bundleTime.x。速度の絵は前のフレームの時間でも: Velocity.h)。
+MeshOut BundleAt(MeshIn i, uint iid, float time) {
     LoadPlace(bundleDraw.x);
     const float4 a = places.Load(iid * 2), b = places.Load(iid * 2 + 1);
     float s, c;
@@ -179,7 +181,7 @@ MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
         const float h = saturate(i.pos.y / bundleSway.w);
         const float2 dir = normalize(bundleSway.xz);
         const float along = dot(a.xz, dir), across = dot(a.xz, float2(-dir.y, dir.x));
-        const float T = bundleTime.x * bundleSway.y * 6.2831853;
+        const float T = time * bundleSway.y * 6.2831853;
         float gust = 0.5 + 0.5 * sin(T * 0.4 - along * 0.25 + 0.9 * sin(across * 0.06 + T * 0.07));
         gust *= gust;
         const float wave = 0.3 + 1.1 * gust + 0.15 * sin(T * 1.9 + a.x * 1.7 + a.z * 1.3);
@@ -202,6 +204,7 @@ MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) {
     o.pnrm = o.nrm;
     return o;
 }
+MeshOut BundleVS(MeshIn i, uint iid : SV_InstanceID) { return BundleAt(i, iid, bundleTime.x); }
 
 // GPU スキニング (骨のあるメッシュ: Renderer3D.h の MeshDraw::bones)。骨の行列はフレームの全部の
 // 描画の分を 1 回書く (Renderer3D.cpp の bones_)。1 本 = float4 3 つ (BoneMatrix: 3x4 の行。
@@ -222,6 +225,18 @@ MeshIn Deformed(MeshIn i, uint vid) {
 }
 MeshOut DeformedMeshVS(MeshIn i, uint vid : SV_VertexID) { return MeshAt(Deformed(i, vid), i.pos, i.nrm); }
 struct SkinnedMeshIn { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD0; uint4 draw : DRAW; uint4 bone : BONES; float4 weight : WEIGHTS; };
+// 頂点の骨 4 本とウェイトで混ぜた 3x4 の行列 (行 `row` からの骨の行列。Skinning.h の SkinMatrix)。
+void BlendBones(uint row, uint4 bone, float4 weight, out float4 r0, out float4 r1, out float4 r2) {
+    r0 = 0;
+    r1 = 0;
+    r2 = 0;
+    [unroll] for (int k = 0; k < 4; ++k) {
+        uint at = row + bone[k] * 3;
+        r0 += weight[k] * bones.Load(at);
+        r1 += weight[k] * bones.Load(at + 1);
+        r2 += weight[k] * bones.Load(at + 2);
+    }
+}
 // 骨で動かした頂点 (モデルの空間): ウェイトで混ぜた 3x4 の行列 (Skinning.h の SkinMatrix) を掛ける。
 // 法線は 3x3 の部分で動かし、長さ 1 に直す (接線はピクセルシェーダーが作るので要らない)。
 // 形を足した頂点 (DRAW.w) があれば、それから。
@@ -235,13 +250,8 @@ MeshIn Skin(SkinnedMeshIn i, uint vid) {
     i.pos = o.pos;
     i.nrm = o.nrm;
     if (i.draw.z == kNoBones) return o;  // 休みの姿勢 (骨の行列を渡されなかった)
-    float4 r0 = 0, r1 = 0, r2 = 0;
-    [unroll] for (int k = 0; k < 4; ++k) {
-        uint at = i.draw.z + i.bone[k] * 3;
-        r0 += i.weight[k] * bones.Load(at);
-        r1 += i.weight[k] * bones.Load(at + 1);
-        r2 += i.weight[k] * bones.Load(at + 2);
-    }
+    float4 r0, r1, r2;
+    BlendBones(i.draw.z, i.bone, i.weight, r0, r1, r2);
     float4 p = float4(i.pos, 1);
     o.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
     float3 n = float3(dot(r0.xyz, i.nrm), dot(r1.xyz, i.nrm), dot(r2.xyz, i.nrm));
@@ -778,6 +788,7 @@ std::string RendererShaderText(std::string_view surface, std::string_view materi
     text += kShadersLast;
     text += kTerrainHlsl;
     text += kPatchHlsl;
+    text += kVelocityHlsl;
     return text;
 }
 

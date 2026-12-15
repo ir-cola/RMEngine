@@ -334,6 +334,7 @@ public:
                 if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape, ArchOf(*mr))) {
                     const auto mats = MeshMaterials(true, {}, slots_, Store());
                     meshes_.push_back({g, w, Tinted(mats.empty() ? kPlain : Color{1, 1, 1, 1}, mr->color), shadow, mats});
+                    meshes_.back().motionId = MotionIdOf(e.data.id);
                     owners_.push_back({e.data.id, nullptr});
                     drawnWith_[e.data.id] = g;
                 }
@@ -341,11 +342,12 @@ public:
             }
             if (const Model* model = ModelOf(f, mr->model)) {
                 meshes_.push_back({model->gpu.get(), w, mr->color, shadow, MeshMaterials(false, model->materials, slots_, Store())});
+                meshes_.back().motionId = MotionIdOf(e.data.id);
                 owners_.push_back({e.data.id, model->skinned.skin ? &model->skinned : nullptr});
                 drawnWith_[e.data.id] = model->gpu.get();
                 continue;
             }
-            boxes_.push_back({w, Tinted(kPlain, mr->color), shadow});
+            boxes_.push_back({w, Tinted(kPlain, mr->color), shadow, false, MotionIdOf(e.data.id)});
         }
         // (kMaxLights より多いとき: レンダラーの MakeLights が選ぶ - 影を付ける太陽は順番で切られない。)
         ambient_ = amb.value_or(space3d::Ambient{});
