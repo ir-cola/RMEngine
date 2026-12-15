@@ -2152,6 +2152,14 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **変わり目** — 区切りの始めから「変わり目」の秒の間は、前の天気から今の天気へ smoothstep (3t² − 2t³) で混ぜる。端で速さが 0 なので、切り替わりが目立たない
 - **ワールドに固定のマスで作り置く** — 空の雲の地図のマスは風で流れるが、天気の地域は地面に固定。地域の割合はワールドに固定した 24 m のマスで作り置き、雲の地図のマスの真ん中が入るマスを引く (今の天気は毎フレーム掛けるだけ)
 - **どこ** — `climate/runtime/Climate.*` (`ForecastStepAt` / `ForecastAt` / `PaintTables::RegionWeights`)・`weather_x_climate/runtime/Register.*` (`RegionGridFor` / `OwnCloudsFor`)・`weather/runtime/Weather.cpp` (`ApplyOwn`・`PlacedShare`)、`tests/TestClimateRegions.cpp`
+### 2D のパーティクル: 正射影の ViewConstants・Direct3D の絵を Direct2D の並びの間に貼る・乗算済みのアルファ (2026-12-14。版 0.0.158。docs/ANIMATION_PARTICLES.md 3-5)
+
+- **何か** — 3D の GPU パーティクルを、そのまま 2D のシーン (Direct2D) のスプライトの間に描く
+- **正射影の ViewConstants** — 2D の世界を z = 0 の面に置き、2D のカメラの「世界 → 画面」の行列 (`ScreenMatrix`) を、画面のピクセル → クリップ空間 (-1〜1) に直して粒のシェーダーの viewProj にする。粒がカメラを向くための右と上の向きは、その行列の線形の部分の逆から作る (回したカメラでも画面に平行)。z は ±10000 を 0〜1 にする
+- **並びの間に貼る** — Direct2D の描く列 (`SpriteDraw`) に「自分で描く物」(`ScreenPainter2D`) を入れられるようにした。その番が来たら Direct2D の描きかけを `Flush` で GPU に送り、ビューの大きさの透明なテクスチャ (B8G8R8A8) を 0 で消して Direct3D で粒を描き、そのテクスチャを Direct2D の画像 (`CreateBitmapFromDxgiSurface`、PREMULTIPLIED) として貼る。粒の部品ごとに同じテクスチャを使い回せるのは、Flush で前の貼り付けが GPU に送られているため
+- **乗算済みのアルファ** — 透明な所 (0) に「足す」の粒 (色 = SRC_ALPHA・ONE、アルファ = ZERO・ONE) を描くと、色はアルファを掛けた値・アルファは 0 のまま: 乗算済みの絵として貼ると「光を足す」になる。「重ねる」の粒 (色 = SRC_ALPHA・INV_SRC_ALPHA、アルファ = ONE・INV_SRC_ALPHA) は普通の乗算済みの絵になる。どちらもシェーダーを変えずに Direct2D の重ね方と一致する
+- **2D の当たり** — 2D のコライダーを Z の向きに深い 3D の形にして、3D と同じ当たりの計算に渡す (円 → Z 向きのカプセル)
+- **どこ** — `plugins/rm_engine/particles_x_2d/runtime/ParticleView2D.*` (純粋。テスト `tests/TestParticles2D.cpp`)・`ParticleDraw2D.*`、`space2d/runtime/Renderer2D.*` (`ScreenPainter2D`)、`game_x_particles/runtime/ParticleRunner.*` (3D と 2D で共通の動かし方)
 
 ## 追記の記録
 
@@ -2159,6 +2167,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 |---|---|
 | 2026-12-15 | 溶岩の岩肌と太陽の表面 (セルノイズ・熱さの場・粒状斑・縁の帯だけに描く・シェーダーのテスト) |
 | 2026-12-14 | 天気予報 (時刻から直接決まるハッシュの乱数・重みつきで選ぶ・区切りの二分探索・smoothstep の変わり目・ワールドに固定のマスで作り置く) |
+| 2026-12-14 | 2D のパーティクル (正射影の ViewConstants・Direct3D の絵を Direct2D の並びの間に貼る・乗算済みのアルファ) を足した |
 | 2026-12-12 | 骨をスクリプトから置く (モデルの空間の姿勢を親から順に入れる) を足した |
 | 2026-12-12 | 動く文字をなめらかに描く (DWRITE_RENDERING_MODE_OUTLINE・NO_SNAP)・フレームの刻みを前に決めた時刻から数える |
 | 2026-12-11 | 決定的なリプレイ (入力とフレームの秒数を記録・乱数を 1 本に (xorshift64*)・位置のハッシュ (FNV-1a) でずれを見つける・差分で書く・ゴーストの補間) |

@@ -274,7 +274,7 @@ public:
 
         const float previewH = std::max(120.f, (r.h - top.h - 3 * kPad) * 0.45f);
         const ui::Rect preview{r.x + kPad, top.Bottom() + 6, r.w - 2 * kPad, previewH};
-        DrawPreview(c, preview, host);
+        DrawPreview(c, preview, host, target->entity);
         const float lowerY = preview.Bottom() + kPad;
         const float lowerH = r.Bottom() - kPad - lowerY;
         if (lowerH >= 30) {
@@ -460,13 +460,29 @@ private:
         host.host.Inspect(EmitterInspectable(std::move(s)));
     }
 
-    // 床の上で動くエフェクト。モジュールが変わるたびに、始めからやり直す。
-    void DrawPreview(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host) {
+    // 床の上で動くエフェクト。モジュールが変わるたびに、始めからやり直す。`entity` に合うプレビュー
+    // (kParticlePreviewPoint: 2D の物) があればそれが描き、無ければ 3D の床の上。
+    void DrawPreview(ui::Context& c, const ui::Rect& r, game_production::SceneViewHost& host, int entity) {
         platform::Gfx& gfx = host.host.Graphics();
         if (gfx.Generation() != generation_) {
             player_ = std::make_unique<particles::EffectPlayer>();
             generation_ = gfx.Generation();
         }
+        const game_production::SceneEntity* e = host.scene.Find(entity);
+        const ParticlePreviewInfo* flat = nullptr;
+        for (const auto& p : host.host.Registry().Contributions<ParticlePreviewInfo>(kParticlePreviewPoint)) {
+            if (e && p.item->fits && p.item->create && p.item->fits(*e)) {
+                flat = p.item;
+                break;
+            }
+        }
+        if (flat != flatFrom_) {
+            flatFrom_ = flat;
+            flat_ = flat ? flat->create() : nullptr;
+        }
+        const auto images = [this, &host, &gfx](const AssetRef& ref) {
+            return images_.Find(ref, gfx, [&host](const AssetRef& r) { return host.host.AssetContent(r); }, true);
+        };
         std::vector<space3d::ExtraDraw> extras;
         if (particles::CanRunParticles(gfx.D3D())) {
             const double now = c.Time();
@@ -487,12 +503,12 @@ private:
             for (const std::string& p : player_->TakeProblems()) {
                 if (told_.insert(p).second) log::Warn("{}", p);
             }
-            extras.push_back([this, &host, &gfx](const space3d::ExtraDrawContext& dc) {
-                player_->Draw(dc.ctx, ViewOf(dc), [&](const AssetRef& ref) {
-                    return images_.Find(ref, gfx, [&host](const AssetRef& r) { return host.host.AssetContent(r); }, true);
-                });
-            });
+            extras.push_back([this, &images](const space3d::ExtraDrawContext& dc) { player_->Draw(dc.ctx, ViewOf(dc), images); });
             c.RequestAnimation();
+        }
+        if (flat_) {
+            if (!flat_->Draw(c, r, gfx, "particles.preview", *player_, images)) Note(c, r.Inset(12), Tr(L"パーティクルを描けませんでした。くわしくはコンソールを見てください。"));
+            return;
         }
         if (!preview_.Draw(c, r, gfx, "particles.preview", {{}, extras})) Note(c, r.Inset(12), Tr(L"3D の描画を始められませんでした。くわしくはコンソールを見てください。"));
     }
@@ -859,6 +875,8 @@ private:
     std::set<std::string> told_;
     ModuleFiles modules_;
     ParticleImages images_;
+    std::unique_ptr<ParticlePreview> flat_;          // 選んだ物に合うプレビュー (2D)。無ければ preview_ (3D)
+    const ParticlePreviewInfo* flatFrom_ = nullptr;  // flat_ を作った差し出し
 };
 
 }  // namespace

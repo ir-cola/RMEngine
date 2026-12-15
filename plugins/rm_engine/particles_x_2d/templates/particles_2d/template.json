@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "particles_2d",
+  "path": [
+    "game",
+    "2d",
+    "particles"
+  ],
+  "name": "パーティクルの見本 (2D)",
+  "description": "2D のパーティクルとスプライトの前後: 木の後ろから上る煙突の煙・薪の前の焚き火の炎・地面 (コライダー (2D)) で跳ねる火花。エンティティを選ぶと「パーティクル」のタブでエフェクトを変えられます。",
+  "order": 30,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "particles"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "5d2a8c4e7f1b4a3c9e6d0b8a2f4c6e81"
+            ],
+            "open": "5d2a8c4e7f1b4a3c9e6d0b8a2f4c6e81"
+          }
+        }
+      }
+    ]
+  }
+}

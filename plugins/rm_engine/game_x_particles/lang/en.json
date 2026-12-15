@@ -56,5 +56,8 @@
   "{} が当たっている所から": "From where {} hits",
   "{} の粒が生まれたとき": "When a particle of {} is born",
   "{} の粒が消えたとき": "When a particle of {} dies",
-  "{} の粒が当たったとき": "When a particle of {} hits something"
+  "{} の粒が当たったとき": "When a particle of {} hits something",
+  "並び順 (2D)": "Order (2D)",
+  "パーティクルを描けませんでした。くわしくはコンソールを見てください。": "Could not draw the particles. See the console for details.",
+  "2D のシーンで、同じ Transform 2D の並び順の中での前後 (スプライトの並び順と比べます。大きいほど手前)。3D では使いません": "In a 2D scene, the front-to-back place among things with the same Transform 2D order (compared with sprites' Order: larger is in front). Not used in 3D"
 }

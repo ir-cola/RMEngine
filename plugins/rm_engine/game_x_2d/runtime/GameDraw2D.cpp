@@ -156,7 +156,10 @@ private:
                                   .game = true,
                                   .time = clock_,
                                   .animate = true,
-                                  .animTime = clock_};
+                                  .animTime = clock_,
+                                  .gfx = &f.gfx,
+                                  .playing = true,
+                                  .registry = f.registry};
         CollectDraws(wf, drawers_.All(), drawn_);
         sprites_.clear();
         for (const Drawn2D& d : drawn_) sprites_.push_back(d.draw);

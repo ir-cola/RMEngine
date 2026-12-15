@@ -20,6 +20,10 @@ struct ParticleSystem {
     RM_PROPERTY(Edit, Label="速さ", Tooltip="時間の進み方の倍率 (2 で倍の速さ)", Min=0, Max=10, Step=0.05) float speed = 1;
     RM_PROPERTY(Edit, Label="線の目標", Tooltip="稲妻・ビームの「線の終わり」が「目標」のとき、このエンティティの所まで伸ばします (スクリプトの SetTarget が先)")
     EntityRef target;
+    // 2D の絵 (Transform 2D の物: particles_x_2d) で、スプライトとの前後。スプライトと同じ鍵 (Transform 2D の並び順、
+    // 次にこれ、次に階層の順) で、スプライトの間に描く (2026-12-14 ユーザー)。3D の絵は使わない。
+    RM_PROPERTY(Edit, Label="並び順 (2D)", Tooltip="2D のシーンで、同じ Transform 2D の並び順の中での前後 (スプライトの並び順と比べます。大きいほど手前)。3D では使いません", Min=-100000, Max=100000)
+    int order = 0;
     // スクリプトが頼んだこと (RMParticles.h の rm::Particles) - 再生するコピーだけが持つ。描き手は
     // 数える頼み事を 1 度ずつ処理する (何回処理したかは描き手が覚える)。
     RM_TRANSIENT() int scriptPlay = 0;     // 0: 始めから出す の通り; 1: スクリプトが再生; 2: 止めた (出ているものは消えていく)
