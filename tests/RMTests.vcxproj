@@ -142,6 +142,7 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestMeshEdit.cpp" />
     <ClCompile Include="TestRagdoll.cpp" />
     <ClCompile Include="TestDecals.cpp" />
     <ClCompile Include="TestPath.cpp" />
@@ -629,6 +630,9 @@
       <ObjectFileName>$(IntDir)path_x_navigation\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\Slice.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\Polygon.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\GlbWrite.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />

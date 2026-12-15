@@ -86,6 +86,7 @@
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles_x_audio/runtime/Id.h"
 #include "rm_engine/decals/editor/Register.h"
+#include "rm_engine/mesh_edit/runtime/Id.h"
 #include "rm_engine/decals/runtime/Id.h"
 #include "rm_engine/decals_x_physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
@@ -147,6 +148,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線
         {physics::kPluginId, &physics::RegisterEditor},
         {vehicles::kPluginId, &vehicles::RegisterEditor},  // 乗り物: 部品「乗り物」・システム・rm::Vehicle・乗り物の操作 (エディター: タイヤの線)
+        {mesh_edit::kPluginId, nullptr},  // 形の加工: 斬る・切り口のふた・穴のある多角形の三角形分割 (純粋な計算だけ)
         {decals::kPluginId, &decals::RegisterEditor},  // デカール: 部品「デカール」・描き手・rm::Decals (エディター: 箱の線)
         {decals_x_physics::kPluginId, nullptr},        // テンプレートのスクリプト 弾の跡を撃つ と、その見本 (ランタイムだけ)
         {vehicles_x_audio::kPluginId, nullptr},     // 部品「エンジンの音」: 音源のピッチと音量を乗り物の回転数から (ランタイムだけ)

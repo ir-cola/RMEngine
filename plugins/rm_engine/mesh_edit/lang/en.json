@@ -1,0 +1,20 @@
+{
+  "形の加工": "Mesh editing",
+  "刃の形": "Blade shape",
+  "まっすぐ": "Straight",
+  "くの字": "Bent",
+  "波": "Wave",
+  "弧": "Arc",
+  "形": "Shape",
+  "線の長さ": "Line length",
+  "くの字・波・弧を作る幅 (m)。その外はまっすぐ伸ばすので、物はいつも全部斬れます": "The width (m) the bent, wave and arc shapes are made over. Outside it the blade goes on straight, so the object is always cut all the way through",
+  "曲がる角度 (度)": "Bend angle (degrees)",
+  "+ で表 (緑の矢印) の側へ曲がります": "+ bends toward the front side (the green arrow)",
+  "曲がる場所": "Bend position",
+  "線の始めから 0 .. 1": "0 .. 1 from the start of the line",
+  "高さ": "Height",
+  "波: 山から谷まで / 弧: 真ん中の膨らみ (m。線の長さの半分まで)": "Wave: from crest to trough / Arc: how far the middle bulges (m, up to half the line length)",
+  "波の数": "Waves",
+  "分ける数": "Segments",
+  "波 1 つ・弧を何本の直線にするか (多いほどなめらか・重い)": "How many straight pieces make one wave or the arc (more is smoother but heavier)"
+}
