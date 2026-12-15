@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.159",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ラグドールを足しました。アニメーターのある骨のモデルに部品「ラグドール」を付けると、骨ごとのカプセルと関節を自動に作り、「ラグドールにする」を入れる (かスクリプトの rm::Ragdoll::Enable) と物理で崩れます。外すと、その時の姿勢からアニメーションへフェードで戻ります。「この骨から下だけ」で腕だけ・上半身だけを崩せ、「姿勢を追う」は関節のモーターでアニメーションを追います。見本「ラグドールの見本 (3D)」",
+          "en": "Added ragdolls. Put the Ragdoll component on a model with bones that has an Animator: it builds a capsule and a joint per bone automatically, and turning on Ragdoll On (or rm::Ragdoll::Enable from a script) makes it collapse under physics. Turning it off fades from the current pose back to the animation. Only this bone and below makes just an arm or the upper body limp, and Follow the pose drives the joints with motors toward the animation. Sample: Ragdoll sample (3D)"
+        },
+        {
+          "ja": "ラグドールの体は、インスペクターの「体の一覧」の ▾ →「骨から作る」で一覧に入れて、太さ・長さ・曲がる角度を直せます。骨の欄はモデルの骨の木から選べ、選んだ物のカプセルと関節がシーンビューに線で出ます",
+          "en": "Use Bodies ▾ → Build from bones in the inspector to put the ragdoll's bodies in the list and adjust their thickness, length and bend angles. The bone fields pick from the model's bone tree, and the capsules and joints of the selected object show as lines in the scene view"
+        }
+      ]
+    },
+    {
       "version": "0.0.158",
       "date": "2026-12-14",
       "items": [

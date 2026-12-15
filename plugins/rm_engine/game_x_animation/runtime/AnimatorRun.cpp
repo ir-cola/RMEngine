@@ -70,6 +70,7 @@ void BindModel(AnimatorRun& run, std::shared_ptr<const space3d::SkinData> skin, 
     run.moving = false;
     run.dirty = false;
     run.skippedDt = 0;
+    run.drive = {};  // (骨の番号は前のモデルのもの: 置く側が読み直したモデルで作り直す)
 }
 
 namespace {
@@ -146,8 +147,10 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
     if (layered || !run.blend.empty()) changed = true;  // (混ぜている・重ねている間は、重みが変わるので毎フレーム)
     const bool hooked = post && *post;
     if (hooked) changed = true;  // (IK・揺れは目標や地面で毎フレーム変わる)
+    const bool driven = run.drive.Active();
+    if (driven) changed = true;  // (外から置く姿勢は毎フレーム変わる)
     // 遠い・見えない物 (段階 7): 前の骨の行列のまま (姿勢の版も変えない: 影も使い回す)。時刻とイベントは上で進めた。
-    if (run.skipPose && run.version != 0) {
+    if (run.skipPose && run.version != 0 && !driven) {
         ++run.skippedPoses;
         run.skippedDt += step;  // (次に作るフレームの揺れ・IK に渡す)
         // 変わったこと (SetBlendShape・SetTime・クリップの進み) は、次に姿勢を作るフレームまで持つ (捨てると、止めている
@@ -192,6 +195,11 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
             }
         }
         ApplyBoneSets(run, p.MutablePose());
+        if (driven) {
+            animation3d::DriveModelPose(run.skin->skeleton, run.drive.bones, run.drive.model, run.drive.weight, p.MutablePose(), &run.drive.before);
+        } else {
+            run.drive.before.clear();
+        }
         if (hooked) (*post)(p.MutablePose());
         p.FinishPose(*run.skin, run.bones);
         run.version = next();

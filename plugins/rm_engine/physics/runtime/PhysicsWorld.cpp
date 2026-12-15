@@ -80,6 +80,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace rm::physics {
 
@@ -778,6 +779,9 @@ struct PhysicsWorld::Impl {
         JPH::PhysicsStepListener* listener = nullptr;
     };
     std::vector<Attachment> attached;
+    // ほかのプラグインの片付け (JoltAccess::OnClose: ラグドールの体)。Jolt の世界を消す前に呼ぶ。
+    std::vector<std::pair<uint64_t, std::function<void()>>> closers;
+    uint64_t nextCloser = 1;
     void Detach(Attachment& a) {
         if (a.listener) system.RemoveStepListener(a.listener);
         system.RemoveConstraint(a.c);
@@ -797,6 +801,10 @@ struct PhysicsWorld::Impl {
         jointPairs = new JointPairs();
     }
     ~Impl() {
+        // (呼んだ先が Forget しても崩れないように、写してから呼ぶ)
+        for (auto closing = std::exchange(closers, {}); auto& [key, release] : closing) {
+            if (release) release();
+        }
         for (Attachment& a : attached) Detach(a);
         attached.clear();
         for (auto& [k, j] : joints) system.RemoveConstraint(j.c);  // (関節は物体より先に: 物体を指している)
@@ -2639,6 +2647,29 @@ bool JoltAccess::Attached(const PhysicsWorld& world, const JPH::Constraint* c) {
         if (a.c.GetPtr() == c) return true;
     }
     return false;
+}
+
+void JoltAccess::Own(PhysicsWorld& world, int entity, JPH::BodyID body) {
+    if (body.IsInvalid() || entity == 0) return;
+    world.impl_->owner[Key(body)] = entity;
+}
+
+void JoltAccess::Disown(PhysicsWorld& world, JPH::BodyID body) {
+    if (body.IsInvalid()) return;
+    PhysicsWorld::Impl& w = *world.impl_;
+    w.contacts.Forget(Key(body));
+    w.owner.erase(Key(body));
+}
+
+uint64_t JoltAccess::OnClose(PhysicsWorld& world, std::function<void()> release) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    const uint64_t key = w.nextCloser++;
+    w.closers.emplace_back(key, std::move(release));
+    return key;
+}
+
+void JoltAccess::Forget(PhysicsWorld& world, uint64_t key) {
+    std::erase_if(world.impl_->closers, [&](const auto& c) { return c.first == key; });
 }
 
 PhysicsWorld* FindWorldOf(Scene& scene) { return static_cast<PhysicsWorld*>(scene.PlayStatesOf().Slot("rm_engine.physics.world").get()); }

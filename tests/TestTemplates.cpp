@@ -44,6 +44,8 @@
 #include "rm_engine/vehicles/runtime/Vehicle.h"
 #include "rm_engine/vehicles_x_audio/runtime/EngineSound.h"
 #include "rm_engine/game_x_particles/runtime/ParticleSystem.h"
+#include "rm_engine/animation_x_physics/runtime/Ragdoll.h"
+#include "rm_engine/game_x_animation/runtime/Animator.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -337,11 +339,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 21);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクルの見本を足した
+    CHECK(tree.templates.size() == 22);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドールの見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -356,6 +358,9 @@ RM_TEST(Template_ThePlugins) {
     // デバッグコンソールの見本はデバッグコンソールを持ってくる (ゲーム UI はいらない)。
     const auto console = TemplatePlugins(tree, tree.Find({"game", "2d", "console"}));
     CHECK(Has(console, "debug_console") && Has(console, "space2d") && !Has(console, "space3d"));
+    // ラグドールの見本はつなぎ アニメーション × 物理 と、その前提 (アニメーション・物理・3D) を持ってくる。
+    const auto doll = TemplatePlugins(tree, tree.Find({"game", "3d", "ragdoll"}));
+    CHECK(Has(doll, "animation_x_physics") && Has(doll, "game_x_animation") && Has(doll, "physics") && Has(doll, "space3d") && !Has(doll, "space2d"));
     // ナビの見本はナビゲーションと、そのつなぎ (ゲーム制作 × ナビゲーション) を持ってくる。
     const auto nav = TemplatePlugins(tree, tree.Find({"game", "3d", "navigation"}));
     CHECK(Has(nav, "navigation") && Has(nav, "game_x_navigation") && Has(nav, "space3d"));
@@ -429,6 +434,8 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<vehicles::Vehicle>());
             types.push_back(&reflect::TypeOf<vehicles_x_audio::EngineSound>());
             types.push_back(&reflect::TypeOf<game_x_particles::ParticleSystem>());
+            types.push_back(&reflect::TypeOf<game_x_animation::Animator>());
+            types.push_back(&reflect::TypeOf<animation_x_physics::Ragdoll>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
             scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。

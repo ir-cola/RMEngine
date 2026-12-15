@@ -4,6 +4,8 @@
 // rm_engine.game_x_animation.root_motion) を、同じエンティティの物理の キャラクター の速さにする
 // (PhysicsWorld::Move。横だけ: 縦は重力とジャンプ = 物理)。回転はアニメーションが Transform に書く。
 // 足の IK の地面も答える (口 rm_engine.game_x_animation.ground: PhysicsWorld::Raycast。docs/ANIMATION.md 7-2-1)。
+// 部品「ラグドール」(骨ごとのカプセルと関節で崩れる。docs/RAGDOLL.md: Ragdoll.h・RagdollShape.h・RagdollWorld.h) と
+// スクリプトの部分 rm_engine.animation_x_physics.ragdoll (sdk/RMRagdoll.h) も差し出す。
 //
 // 1 フレーム遅れる: スクリプトの Tick → 物理 (Fixed) → アニメーション (Frame) の順なので、フレーム N の速さは
 // フレーム N+1 の刻みで使われる。キャラクターの速さは次に Move を呼ぶまで続くので、動かすクリップが止まった
