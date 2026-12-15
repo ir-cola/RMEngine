@@ -1,0 +1,101 @@
+#pragma once
+// 絵のソフトのデータの型 (憲法 9: 保存・インスペクター・Undo はここから作る)。設計: docs/PAINT.md 4・10 章。
+//
+//   LayerInfo      レイヤー 1 枚の性質。ファイル (.rmillust) に入り、核のインスペクターで編集する (Undo に積む)
+//   *ToolSettings  道具ごとの設定。見た目の好みなので Undo に積まず、プロジェクトのデータにしない
+//                  (UserSettings/Layout.json の「見え方」に残す: Software::SaveView)
+
+#include "core/reflect/Reflect.h"
+
+#include <string>
+
+namespace rm::illustration {
+
+RM_STRUCT(Label="レイヤー")
+struct LayerInfo {
+    RM_PROPERTY(Edit, Label="名前") std::string name = "レイヤー";
+    RM_PROPERTY(Edit, Label="表示", Tooltip="切ると見えなくなり、描けなくなります (PNG の書き出しにも入りません)") bool visible = true;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="レイヤー全体の濃さ (%)", Min=0, Max=100, Step=1) int opacity = 100;
+    RM_PROPERTY(Edit, Label="透明の所を守る", Tooltip="オンのあいだ、描いても透明な所は透明のまま (描いてある所の色だけ変わる)") bool lockAlpha = false;
+};
+
+RM_ENUM(Label="道具")
+enum class Tool {
+    RM_ITEM(Label="ペン") Pen,
+    RM_ITEM(Label="消しゴム") Eraser,
+    RM_ITEM(Label="塗りつぶし") Fill,
+    RM_ITEM(Label="図形") Shape,
+    RM_ITEM(Label="直線を引く") Line,
+    RM_ITEM(Label="手のひら") Hand,
+};
+
+// ペン・消しゴムの共通の欄 (筆と補正を後で足す所: docs/PAINT.md 7 章)。
+RM_STRUCT(Label="ペン")
+struct PenSettings {
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル)。[ と ] でも変えられます", Min=1, Max=500, Step=1) float size = 6.f;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません", Min=1, Max=100, Step=1) int opacity = 100;
+    RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 90;
+    RM_PROPERTY(Edit, Label="筆圧で太さ", Tooltip="ペンタブ・液タブの筆圧で太さが変わります (マウスはいつも一番太い)") bool pressureSize = true;
+    RM_PROPERTY(Edit, Label="一番細いとき", Tooltip="筆圧 0 のときの太さ (太さに対する %)", Min=0, Max=100, Step=1, ShowIf="pressureSize") int minSize = 10;
+    RM_PROPERTY(Edit, Label="筆圧で濃さ", Tooltip="筆圧で線の濃さが変わります") bool pressureOpacity = false;
+};
+
+RM_STRUCT(Label="消しゴム")
+struct EraserSettings {
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル)。[ と ] でも変えられます", Min=1, Max=500, Step=1) float size = 20.f;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 回で消す濃さ (%)", Min=1, Max=100, Step=1) int opacity = 100;
+    RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 80;
+    RM_PROPERTY(Edit, Label="筆圧で太さ") bool pressureSize = false;
+    RM_PROPERTY(Edit, Label="一番細いとき", Tooltip="筆圧 0 のときの太さ (太さに対する %)", Min=0, Max=100, Step=1, ShowIf="pressureSize") int minSize = 10;
+    RM_PROPERTY(Edit, Label="筆圧で濃さ") bool pressureOpacity = false;
+};
+
+RM_ENUM(Label="塗りつぶしの見る所")
+enum class FillReference {
+    RM_ITEM(Label="今のレイヤー") Layer,
+    RM_ITEM(Label="見えている全部") Visible,
+};
+
+RM_STRUCT(Label="塗りつぶし")
+struct FillSettings {
+    RM_PROPERTY(Edit, Label="見る所", Tooltip="どの絵で、つながっている同じ色の所を探すか。見えている全部: 線画のレイヤーの下の色のレイヤーに塗るとき") FillReference reference = FillReference::Layer;
+    RM_PROPERTY(Edit, Label="色の許容量", Tooltip="この差までの色を同じ色とみなします (0〜255)", Min=0, Max=255, Step=1) int tolerance = 16;
+    RM_PROPERTY(Edit, Label="広げる", Tooltip="塗る所をこのピクセルだけ外へ広げます (線の縁のにじみとのすき間を埋める)", Min=0, Max=8, Step=1) int expand = 1;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
+};
+
+RM_ENUM(Label="図形の形")
+enum class ShapeKind {
+    RM_ITEM(Label="長方形") Rect,
+    RM_ITEM(Label="楕円") Ellipse,
+};
+
+RM_STRUCT(Label="図形")
+struct ShapeSettings {
+    RM_PROPERTY(Edit, Label="形", Tooltip="Shift を押しながらドラッグすると正方形・円") ShapeKind kind = ShapeKind::Rect;
+    RM_PROPERTY(Edit, Label="中を塗る", Tooltip="オン: 中を塗る / オフ: 線だけ") bool fill = false;
+    RM_PROPERTY(Edit, Label="線の太さ", Tooltip="(ピクセル)", Min=1, Max=200, Step=1, ShowIf="!fill") float width = 4.f;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
+};
+
+RM_STRUCT(Label="直線を引く")
+struct LineSettings {
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="(ピクセル)。Shift を押しながらドラッグすると 45 度ごとの向き", Min=1, Max=200, Step=1) float width = 4.f;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
+};
+
+// 道具の設定と色 (見え方として残す)。
+RM_STRUCT(Label="道具の設定")
+struct ToolSettings {
+    RM_PROPERTY(Edit, Label="道具") Tool tool = Tool::Pen;
+    RM_PROPERTY(Edit, Label="ペン") PenSettings pen;
+    RM_PROPERTY(Edit, Label="消しゴム") EraserSettings eraser;
+    RM_PROPERTY(Edit, Label="塗りつぶし") FillSettings fill;
+    RM_PROPERTY(Edit, Label="図形") ShapeSettings shape;
+    RM_PROPERTY(Edit, Label="直線を引く") LineSettings line;
+    // 描く色ともう 1 つの色 (X で入れ替え)。0..1 の RGBA (ストレートアルファ)。
+    RM_PROPERTY(Edit, Label="描く色") Color color{0.f, 0.f, 0.f, 1.f};
+    RM_PROPERTY(Edit, Label="もう 1 つの色") Color subColor{1.f, 1.f, 1.f, 1.f};
+};
+
+}  // namespace rm::illustration

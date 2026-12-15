@@ -69,6 +69,8 @@
 #include "rm_engine/game_x_2d/runtime/Id.h"
 #include "rm_engine/game_x_terrain/editor/Connector.h"
 #include "rm_engine/game_x_terrain/runtime/Id.h"
+#include "rm_engine/illustration/editor/IllustSoftware.h"
+#include "rm_engine/illustration/runtime/Id.h"
 #include "rm_engine/terrain_x_physics/runtime/Id.h"
 #include "rm_engine/terrain_x_navigation/runtime/Id.h"
 #include "rm_engine/climate_x_3d/runtime/Id.h"
@@ -117,6 +119,7 @@ namespace rm::editor {
 std::span<const BuiltinPlugin> BuiltinPlugins() {
     static constexpr BuiltinPlugin kPlugins[] = {
         {game_production::kPluginId, &game_production::RegisterEditor},
+        {illustration::kPluginId, &illustration::RegisterEditor},
         {audio::kPluginId, &audio::RegisterEditor},
         {particles::kPluginId, nullptr},
         {game_x_particles::kPluginId, &game_x_particles::RegisterEditor},
