@@ -61,6 +61,8 @@ public:
     // プラグインのプレビューがある所 (AssetPreview.h: 音の長さ、「鳴らしてみる」)と、別のスレッドで
     // 読む行が出来たときに (UI スレッドで) 全ウィンドウを描き直させる方法。
     void SetPreviews(const PluginRegistry* registry, std::function<void()> redraw);
+    // ファイルをダブルクリックしたとき: `open` がそれを開けるソフトで開いたら true (インスペクターには出さない)。
+    void SetOpener(std::function<bool(const std::string& guid)> open) { open_ = std::move(open); }
 
     // tree::Source (左のフォルダーの木: 一番上に "Assets"、その下にフォルダーだけ)
     void Items(std::vector<tree::Item>& out) override;
@@ -106,6 +108,7 @@ private:
     };
     std::shared_ptr<ImportView> view_ = std::make_shared<ImportView>();
     std::function<void(Inspectable)> inspect_;
+    std::function<bool(const std::string& guid)> open_;
     std::function<void(std::unique_ptr<ICommand>)> push_;
     const PluginRegistry* registry_ = nullptr;
     std::unique_ptr<UiWake> described_;  // プレビューの行がわかった: 描き直す (パネルと一緒になくなる)

@@ -312,6 +312,18 @@ public:
     virtual std::vector<DebugMenuItem> DebugMenu() { return {}; }
     virtual std::vector<MenuRow> FileMenu() { return {}; }
     virtual std::vector<MenuRow> EditMenu() { return {}; }
+
+    // アセットのパネルでファイルをダブルクリックしたとき (絵のソフト: .rmillust・.png。docs/PAINT.md 11 章):
+    // このソフトがそれを開けるなら true。エディターはこのソフトのタブに切り替え、フレームの後で OpenAsset を呼ぶ。
+    // 開けるソフトが無いファイルは、これまでどおりインスペクターに出す。前のソフトから順に尋ねる。
+    virtual bool CanOpenAsset(const std::filesystem::path& file) const {
+        (void)file;
+        return false;
+    }
+    virtual void OpenAsset(const std::filesystem::path& file, const AssetRef& ref) {
+        (void)file;
+        (void)ref;
+    }
 };
 
 struct SoftwareType {

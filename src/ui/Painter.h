@@ -54,6 +54,8 @@ public:
     // 細かい粒の模様 (Grain.h: 砂のざらざら) で `r` (角の丸み `radius`) を塗る。模様はウィンドウの左上に
     // 固定 (パネルを動かしても粒は同じ所)。粒の絵は見た目ごとに 1 回だけ作り、繰り返して敷く。
     void FillGrain(const Rect& r, float radius, const GrainLook& look);
+    // 市松模様 (絵の透明な所): 一辺 `cell` DIP の 2 色のます目を、`r` の左上から敷く。ます目の絵は色の組ごとに 1 回作る。
+    void FillChecker(const Rect& r, Color light, Color dark, float cell);
     void StrokeRect(const Rect& r, Color c, float width = 1.f);
     void StrokeRoundRect(const Rect& r, float radius, Color c, float width = 1.f);
     void Line(float x1, float y1, float x2, float y2, Color c, float width = 1.f);
@@ -138,6 +140,7 @@ private:
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush>> gradients_;
     // 粒の模様の見た目ごとに 1 つ (FillGrain)。
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1BitmapBrush>> grains_;
+    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1BitmapBrush>> checkers_;  // FillChecker (色の組ごと)
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<IDWriteInlineObject>> ellipsis_;
     // 文字の並べ方 (Text) と幅 (TextWidth) の覚え書き。DirectWrite の物は GPU の上にないので、デバイスが変わっても使える。

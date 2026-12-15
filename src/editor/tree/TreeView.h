@@ -75,6 +75,8 @@ public:
         (void)parent;
         (void)index;
     }
+    // 行の右の目の印 (Item::toggle) を押した。
+    virtual void Toggle(ItemId id) { (void)id; }
     // 選択が変わった (選択項目が消えたときも。例: Undo のあと)。
     virtual void SelectionChanged(std::span<const ItemId> ids) { (void)ids; }
     // 同じ。byMenu = 右クリックでメニューを出すために選んだ (開く・切り替えるなどはしないほうがよい)。

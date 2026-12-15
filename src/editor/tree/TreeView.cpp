@@ -345,10 +345,20 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
         const float indentX = view.x + 8 + kIndent * static_cast<float>(rw.depth);
         const Rect arrow{indentX, row.y, kArrow, row.h};
         const float nameX = textX(rw.depth) + (it.icon != Icon::None ? pictureW + 2 + (pictureW > kIconW ? 4.f : 0.f) : 0.f);
-        const Rect label{nameX, row.y + (row.h - kLineH) * 0.5f, row.Right() - nameX - 4, kLineH};
+        const Rect toggle{row.Right() - 26, row.y, 24, row.h};  // 目の印 (Item::toggle)
+        const float toggleW = it.toggle ? toggle.w : 0.f;
+        const Rect label{nameX, row.y + (row.h - kLineH) * 0.5f, row.Right() - nameX - 4 - toggleW, kLineH};
         c.PushId(it.id);
 
-        bool onArrow = false;
+        bool onArrow = false, onToggle = false;
+        if (it.toggle) {
+            const auto b = c.ButtonBehavior(c.MakeId("toggle"), toggle);
+            onToggle = b.hovered;  // (行を押したことにしない)
+            if (b.clicked) {
+                src.Toggle(it.id);
+                c.RequestRedraw();
+            }
+        }
         if (rw.hasChildren) {
             const auto b = c.ButtonBehavior(c.MakeId("arrow"), arrow);
             onArrow = b.hovered;
@@ -361,7 +371,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
             }
         }
         const bool hovered = c.IsHovered(row);
-        if (hovered && !onArrow && c.MousePressed() && st.renaming != it.id) {
+        if (hovered && !onArrow && !onToggle && c.MousePressed() && st.renaming != it.id) {
             rowPressed = true;
             st.pressItem = it.id;
             st.pressX = in.mouseX;
@@ -406,6 +416,7 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
         if (rw.hasChildren) {
             w::DrawIcon(c, arrow, rw.expanded ? w::Icon::ChevronDown : w::Icon::ChevronRight, onArrow ? theme::Text : theme::TextDim);
         }
+        if (it.toggle) w::DrawIcon(c, toggle, *it.toggle ? w::Icon::Eye : w::Icon::EyeOff, c.IsHovered(toggle) ? theme::Text : theme::TextDim);
         if (it.icon != Icon::None && !src.DrawPicture(c, it, {textX(rw.depth), row.y + (row.h - pictureW) * 0.5f, pictureW, pictureW})) {
             const ui::Color col = it.dimmed ? theme::TextFaint : it.icon == Icon::Folder ? theme::Folder : theme::TextDim;
             w::DrawIcon(c, {textX(rw.depth) + (pictureW - kIconW) * 0.5f, row.y, kIconW, row.h}, PictureOf(it.icon), col);

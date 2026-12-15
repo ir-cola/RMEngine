@@ -1060,11 +1060,11 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
             grid_.pressY = in.mouseY;
             grid_.pressDeferred = false;
             if (in.doubleClicked && !in.ctrl && !in.shift) {
-                // ダブルクリック: フォルダーは中へ。ファイルはインスペクターに。
+                // ダブルクリック: フォルダーは中へ。ファイルは開けるソフトで開く (無ければインスペクターに)。
                 grid_.press.clear();
                 if (e.folder) {
                     OpenFolder(guid);
-                } else {
+                } else if (!open_ || !open_(guid)) {
                     grid_.inspect = guid;
                 }
             } else if (in.ctrl) {

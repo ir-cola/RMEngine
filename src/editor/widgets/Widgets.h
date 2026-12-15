@@ -113,6 +113,8 @@ enum class Icon {
     TileRect, Picker, Fill, Dice,
     // 虫 (デバッガーをつなぐ。ゲーム制作の再生ボタンの隣)
     Bug,
+    // 絵のソフト (docs/PAINT.md): 目 (表示している / 隠している)・直線・図形 (四角と丸)・手のひら (表示を動かす)
+    Eye, EyeOff, Line, Shapes, Hand,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -235,6 +237,22 @@ void LineGraph(ui::Context& c, const ui::Rect& r, std::span<const float> a, std:
 void Separator(ui::Context& c, float x, float y, float width);
 // 色見本 (インスペクターの色の欄、気候の種類の行): `color` (ユーザーのデータの色) の角の丸い四角と縁。
 void DrawSwatch(ui::Context& c, const ui::Rect& r, ui::Color color);
+// 透明の所の市松模様 (絵のキャンバス・色見本の後ろ)。`cell`: ます目の一辺 (DIP)。
+void DrawChecker(ui::Context& c, const ui::Rect& r, float cell = 8.f);
+// 透明度のある色見本 (後ろに市松)。
+void DrawAlphaSwatch(ui::Context& c, const ui::Rect& r, ui::Color color);
+// 色を選ぶ (絵のソフトの「色」): 左に 彩度 (横) と明るさ (縦) の四角、右に色相の帯と透明度の帯 (縦)。
+// h・s・v・a は 0..1 (h は一周)。ドラッグの間ずっと変わり、変わったフレームで true。色相は呼ぶ側が持つ
+// (灰色にしても色相を忘れない)。高さは r.h、四角は高さに合わせた正方形 (幅が足りなければ幅に)。
+bool ColorPicker(ui::Context& c, std::string_view id, const ui::Rect& r, float& h, float& s, float& v, float& a);
+
+// 絵のキャンバス (絵のソフト): 絵の後ろの面。
+void DrawCanvasBack(ui::Context& c, const ui::Rect& r);
+// 絵 (`bitmap`) を `r` に: 後ろに市松、縁に線。flipH / flipV: 見た目だけ裏返す (表示の反転)。
+// crisp: ピクセルをぼかさない (大きく拡大したとき: ドット絵が見える)。
+void DrawCanvasPicture(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, bool flipH, bool flipV);
+// 筆の大きさの輪 (マウスの所。どの色の絵の上でも見えるよう、暗い縁と明るい線の 2 重)。
+void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius);
 
 // --- 地図 (真上から見た絵の上に描くもの: 気候のタブ) ----------------------------------------
 // 塗った所 (同じ色のマスの並び 1 つ): `color` (ユーザーのデータの色) を、下の絵が透けるように。
