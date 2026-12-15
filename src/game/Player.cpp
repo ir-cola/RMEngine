@@ -128,7 +128,9 @@ public:
         ImmAssociateContextEx(window_.Handle(), nullptr, 0);  // IME は入力欄に打つ間だけ (SetTextInput)
         if (display_.mode != Game::Display::Mode::Windowed) CoverMonitor();
         if (!target_.Create(gfx_, window_.Handle(), window_.Dpi())) return Fail("描く場所 (スワップチェーン) を作れませんでした");
-        ShowWindow(window_.Handle(), smoke_ ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+        // --smoke (書き出しの確認) は窓を見せない: 見えない窓のまま同じように描く (Present は隠れていても成功する)。
+        // 確認の間に画面に窓が出て、使う人の操作のじゃまにならないように。起動のロゴも出さない。
+        if (!smoke_) ShowWindow(window_.Handle(), SW_SHOWNORMAL);
         ReadSplash();
         painter_.Init(gfx_.DWrite());
         bool loaded = false;
