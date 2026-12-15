@@ -13,6 +13,7 @@
 #include "editor/widgets/Widgets.h"
 #include "editor/export/ExportPlan.h"
 #include "editor/inspector/Inspector.h"
+#include "game/Splash.h"
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
@@ -589,6 +590,8 @@ public:
         in.settings = SettingsToKeep();
         in.icon = kept.icon;
         in.iconFile = kept.icon.Empty() ? fs::path() : host_.AssetFile(kept.icon);
+        in.splash = exportSettings_.splash;
+        for (const SplashLogoSetting& l : in.splash.logos) in.splashFiles.push_back(l.image.Empty() ? fs::path() : host_.AssetFile(l.image));
         in.projectRoot = host_.GetProject().Root();
         in.assetFile = [this](const AssetRef& r) { return host_.AssetFile(r); };
         in.scripts = ScriptRequestFor(host_);
@@ -837,6 +840,95 @@ public:
         if (name == "debugConsole") push(reflect::TypeOf<ExportSettings>(), "debugConsole", &exportSettings_, &exportUnknowns_);
     }
 
+    // 起動のロゴ (GameExport.h の SplashSettings。プロジェクトの書き出しの設定: Undo できる) と、その「試しに見る」。
+    // 返すのは、その下の y。
+    float DrawSplashSettings(ui::Context& c, const Rect& area, float y) {
+        editor::inspector::Block b{&reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportUnknowns_, {}, {}, {}};
+        b.fields = {"splash"};
+        b.readOnly = Running();  // (Play 中は変えない: 書き出しの設定は Stop で戻す物ではない)
+        editor::inspector::Refs refs;
+        host_.FillInspectorRefs(refs);
+        const Rect box{area.x - 12, y, area.w + 12, std::max(30.f + 10, splashInspector_.contentHeight)};
+        if (auto edit = editor::inspector::Draw(c, splashInspector_, box, std::span(&b, 1), {}, {}, &refs)) {
+            auto cmd = std::make_unique<reflect::SetFieldCommand>(reflect::TypeOf<ExportSettings>(), std::move(edit->path), std::move(edit->before),
+                                                                  std::move(edit->after),
+                                                                  [this] { return reflect::EditTarget{&exportSettings_, &exportUnknowns_}; },
+                                                                  std::move(edit->label), edit->merge);
+            host_.History().Push(std::move(cmd), false);
+            host_.Redraw();
+        }
+        y = box.Bottom() + 4;
+        const bool on = splashPreview_.on;
+        if (editor::w::Button(c, "splash_preview", {area.x, y, 220, 26}, on ? Tr(L"試しに見るのを止める") : Tr(L"起動のロゴを試しに見る"),
+                              editor::w::ButtonKind::Secondary)) {
+            if (on) {
+                splashPreview_.on = false;
+            } else {
+                StartSplashPreview();
+            }
+        }
+        y += 34;
+        if (!splashPreview_.on) return y;
+        // 書き出したゲームと同じ描き方 (game/Splash.h) で、16:9 の箱の中に。クリックで今のロゴを飛ばす (ゲームと同じ決まり)。
+        SplashPreview& sp = splashPreview_;
+        const double now = platform::NowSeconds();
+        sp.clock.Advance(now - sp.last, true);
+        sp.last = now;
+        const float w = std::min(area.w, 480.f);
+        const Rect view{area.x, y, w, w * 9 / 16};
+        if (c.In().pressed[0] && view.Contains(c.In().mouseX, c.In().mouseY) && sp.plan.skippable) sp.clock.Skip(true);
+        ID2D1DeviceContext* dc = c.P().DC();
+        if (sp.dc != dc || sp.generation != host_.Graphics().Generation()) {
+            sp.images.clear();
+            for (const std::string& bytes : sp.bytes) {
+                std::string why;
+                sp.images.push_back(platform::LoadBitmapFromMemory(host_.Graphics(), dc, {reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, 0, &why));
+            }
+            sp.dc = dc;
+            sp.generation = host_.Graphics().Generation();
+        }
+        const size_t i = sp.clock.Card();
+        const bool any = i < sp.plan.cards.size() && i < sp.images.size();
+        game::DrawSplash(c.P(), view, sp.plan.background, any ? sp.images[i].Get() : nullptr, any && sp.plan.cards[i].tint, sp.clock.Alpha());
+        if (sp.clock.Done()) {
+            sp.on = false;
+        } else {
+            c.RequestAnimation();
+        }
+        return view.Bottom() + 12;
+    }
+
+    // 試しに見る: 今の設定から、書き出しと同じ並び (SplashPlanOf + チームのロゴ) を作って流す。
+    void StartSplashPreview() {
+        SplashPreview& sp = splashPreview_;
+        sp = {};
+        const SplashSettings& s = exportSettings_.splash;
+        game::SplashPlan plan = SplashPlanOf(s);
+        if (!plan.cards.empty()) {
+            const std::span<const uint8_t> logo = editor::exporter::EngineLogoPng();
+            sp.bytes.emplace_back(reinterpret_cast<const char*>(logo.data()), logo.size());
+        }
+        for (const SplashLogoSetting& l : s.logos) {
+            const fs::path file = l.image.Empty() ? fs::path() : host_.AssetFile(l.image);
+            std::string err;
+            auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
+            if (!bytes) continue;
+            sp.bytes.push_back(std::move(*bytes));
+            plan.cards.push_back({PathToUtf8(file.filename()), l.seconds, false});
+        }
+        if (plan.cards.empty()) {
+            log::Info("起動のロゴ: 出すロゴがありません (エンジンのロゴがオフで、チームのロゴもありません)");
+            return;
+        }
+        std::vector<float> seconds;
+        for (const game::SplashCard& card : plan.cards) seconds.push_back(card.seconds);
+        sp.clock = game::SplashClock(std::move(seconds), plan.fade);
+        sp.plan = std::move(plan);
+        sp.last = platform::NowSeconds();
+        sp.on = true;
+        host_.Redraw();
+    }
+
     // ゲームの設定 ▸ ビルド: ゲームの名前、exe の名前、出力先 (右に 出力先を選ぶ - ウィンドウが狭いときは
     // その下)、入れるシーン、それから 書き出す と、その結果。
     void DrawBuildTab(ui::Context& c, const Rect& r) {
@@ -876,6 +968,7 @@ public:
         const Rect howBox{area.x - 12, y, area.w + 12, std::max(2 * 30.f + 10, debugInspector_.contentHeight)};
         if (auto edit = editor::inspector::Draw(c, debugInspector_, howBox, std::span(&how, 1))) ApplyExportEdit(*edit);
         y = howBox.Bottom() + 8;
+        y = DrawSplashSettings(c, area, y);
         ui::TextStyle ts;
         ts.size = 12;
         ts.color = theme::TextDim;
@@ -4714,6 +4807,19 @@ private:
     std::array<editor::inspector::State, 4> settingsInspectors_;
     editor::inspector::State outputInspector_;
     editor::inspector::State debugInspector_;
+    editor::inspector::State splashInspector_;  // 起動のロゴ
+    // 起動のロゴの「試しに見る」(DrawSplashSettings)。
+    struct SplashPreview {
+        bool on = false;
+        game::SplashPlan plan;
+        std::vector<std::string> bytes;  // plan.cards と同じ順の絵のファイル
+        std::vector<Microsoft::WRL::ComPtr<ID2D1Bitmap>> images;
+        ID2D1DeviceContext* dc = nullptr;  // images を作ったデバイスコンテキスト・GPU の世代
+        uint64_t generation = 0;
+        game::SplashClock clock;
+        double last = 0;
+    };
+    SplashPreview splashPreview_;
     bool exporting_ = false;  // 書き出し ボタンの依頼を作っている (デバッグ用を見る)
     editor::w::Popup firstScenePopup_;
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」

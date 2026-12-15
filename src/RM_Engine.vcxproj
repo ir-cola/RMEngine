@@ -88,6 +88,8 @@
     <ClCompile Include="platform\SystemInfo.cpp" />
     <ClCompile Include="platform\Http.cpp" />
     <ClCompile Include="editor\export\Exporter.cpp" />
+    <ClCompile Include="game\Splash.cpp" />
+    <ClCompile Include="game\SplashPlan.cpp" />
     <ClCompile Include="ui\Context.cpp" />
     <ClCompile Include="ui\Painter.cpp" />
     <ClCompile Include="ui\Grain.cpp" />

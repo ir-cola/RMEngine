@@ -14,10 +14,13 @@
 
 #include "core/PluginId.h"
 #include "core/pak/Pak.h"
+#include "game/SplashPlan.h"
 
 #include <filesystem>
 #include <functional>
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -33,7 +36,13 @@ struct Request {
     std::filesystem::path scriptsDll;  // 空: ゲームにスクリプトはない
     std::filesystem::path scriptsPdb;  // デバッグ用の書き出し: Scripts.pdb として置く (空: 置かない)
     std::vector<std::string> privatePaths;  // UTF-8: ゲームが名前を出してはいけないこの PC のフォルダ
+    // 起動のロゴの並び (game/SplashPlan.h)。.rmpak の game::kSplashPath に入れる。game::kEngineLogoPath の絵を使う
+    // 1 枚があれば、エンジンのロゴ (EngineLogoPng) もそこに入れる。ほかの絵は `files` に。nullopt: ロゴを出さない。
+    std::optional<game::SplashPlan> splash;
 };
+
+// エンジンのロゴ (1 色の PNG。Hub の左上と同じ絵: エディターの exe のリソース)。起動のロゴの「試しに見る」も使う。
+std::span<const uint8_t> EngineLogoPng();
 
 // 進み具合 0..1 と、ログ用の 1 行 (日本語)。
 using Report = std::function<void(float progress, const std::string& line)>;

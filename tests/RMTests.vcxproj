@@ -200,6 +200,8 @@
     <ClCompile Include="TestBakedImage.cpp" />
     <ClCompile Include="..\src\core\asset\BakedImage.cpp" />
     <ClCompile Include="TestExport.cpp" />
+    <ClCompile Include="TestSplash.cpp" />
+    <ClCompile Include="..\src\game\SplashPlan.cpp" />
     <ClCompile Include="..\src\core\pak\Pak.cpp" />
     <ClCompile Include="..\src\platform\Crypto.cpp" />
     <ClCompile Include="..\src\platform\SystemInfo.cpp" />

@@ -568,5 +568,7 @@
   "「{}」をごみ箱へ移します。ごみ箱から元に戻せます。": "\"{}\" will be moved to the Recycle Bin. You can restore it from there.",
   "フォルダごと (アセット・シーン・スクリプトも全部): {}": "The whole folder (all assets, scenes and scripts): {}",
   "ファイル {} だけ (プロジェクトの名前のフォルダではないので、同じフォルダのほかの物は残します): {}": "Only the file {} (the folder isn't named after the project, so everything else in it stays): {}",
-  "ごみ箱へ移す": "Move to Recycle Bin"
+  "ごみ箱へ移す": "Move to Recycle Bin",
+  "エンジンのロゴの絵がエディターにありません": "The engine logo image is missing from the editor",
+  "起動のロゴ: {} 枚": "Startup logos: {}"
 }
