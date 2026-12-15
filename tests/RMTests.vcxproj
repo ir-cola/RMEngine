@@ -86,6 +86,7 @@
     <ClCompile Include="TestMaterial.cpp" />
     <ClCompile Include="TestWeather.cpp" />
     <ClCompile Include="TestClimate.cpp" />
+    <ClCompile Include="TestClimateRegions.cpp" />
     <ClCompile Include="TestSpace2d.cpp" />
     <ClCompile Include="TestTree.cpp" />
     <ClCompile Include="TestConsole.cpp" />

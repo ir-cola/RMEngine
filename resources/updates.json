@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.157",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "気候: 場所ごとの天気を足しました。気候のタブの「天候」の層「天気」で天気の地域を作り、天気予報 (晴れ・雨・嵐 ... の出やすさと続く長さ) を決めて地図に塗ると、その所だけ天気が Play の時間で移り変わります。カメラが地域にいる間は空全体もその天気になります。スクリプトの rm::Sky::WeatherAt で場所の天気を読めます",
+          "en": "Climate: added weather per place. On the Climate tab's Weather side, use the Weather layer to make weather regions, set their forecast (how likely and how long clear, rain, storm ... last) and paint them on the map: the weather there changes over play time. While the camera is in a region the whole sky follows it. Scripts read the weather at a place with rm::Sky::WeatherAt"
+        }
+      ]
+    },
+    {
       "version": "0.0.156",
       "date": "2026-12-15",
       "items": [

@@ -8,6 +8,8 @@
 //   rm::Sky::SetFog(60.0f, 10.0f);                     // 濃い霧に。10 秒かけて
 //   rm::Sky::SetWind(90.0f, 12.0f, 3.0f);              // 左 (-X) へ、12 m/s、3 秒かけて
 //   float falling = rm::Sky::RainNow();                // 今この瞬間の雨の量 (0 .. 100)
+//   rm::WeatherHere h = rm::Sky::WeatherAt(pos);       // その場所の今の天気 (山の上は雪・海辺は雨 ...)
+//   rm::WeatherHere later = rm::Sky::WeatherAt(pos, 300.0f);  // 5 分あとの天気 (天気予報)
 //
 // (空の 時刻 は RM3D.h の rm::Sky::SetHour。) プラグインがない、または 天候 のないシーンでは、
 // 何も起きず、ゲッターは 0 を返す。
@@ -17,6 +19,20 @@
 #include "RMWeatherAbi.h"
 
 namespace rm {
+
+// その場所の天気 (rm::Sky::WeatherAt)。量は 0 .. 100、インスペクターに出るとおり。
+struct WeatherHere {
+    float clouds = 0;         // 雲の量
+    float rain = 0;           // 雨として降るもの
+    float snow = 0;           // 雪として降るもの (雨か雪かはその場所の気温)
+    float fog = 0;            // 霧の量
+    float windDirection = 0;  // 風の吹いていく向き (度。0: +Z、90: -X)
+    float windStrength = 0;   // 風の強さ (m/s)
+    bool lightning = false;   // 雷が光る天気
+    float wetness = 0;        // 濡れ (0 .. 1)
+    float snowLying = 0;      // 積もった雪 (cm)
+    float land = 0;           // 土地の天気 (気候の地図に塗った天気の地域) の割合 (0: シーン全体の天気 .. 1: その地域の天気)
+};
 
 // できあいの天候 (インスペクターの 天候 → テンプレート): それぞれ、雲の量、降水量、雪にする、霧の量、
 // 雷、風の強さを決める。
@@ -75,6 +91,27 @@ inline float WindStrength() { return detail::WeatherValue(4, 0, 0); }
 inline void SetLightning(bool on) { detail::SetWeatherValue(6, on ? 1.0f : 0.0f, 0); }
 // 濡れ: 雨が届くものが今どれだけ濡れているか (0 .. 1。雨の間は濡れ、そのあと乾く)。
 inline float Wetness() { return detail::WeatherValue(7, 1, 0); }
+// 場所 `position` の天気。`secondsLater` 秒あとの天気予報も読める (プラグイン「気候」の地図に塗った天気の地域は、天気予報の
+// その時の天気。シーン全体の天気と濡れ・積雪は今のまま)。気候が無いシーン: どこもシーン全体の天気。天候が無い: みな 0。
+inline WeatherHere WeatherAt(Vec3 position, float secondsLater = 0) {
+    WeatherHere h;
+    static const RmWeatherApi3* api = Part<RmWeatherApi3>(RM_PART_WEATHER, RM_PART_WEATHER_VERSION3);
+    if (!api) return h;
+    const float pos[3] = {position.x, position.y, position.z};
+    RmWeatherHere out{};
+    if (!api->at(Api()->ctx, pos, secondsLater, &out)) return h;
+    h.clouds = out.clouds;
+    h.rain = out.rain;
+    h.snow = out.snow;
+    h.fog = out.fog;
+    h.windDirection = out.windDirection;
+    h.windStrength = out.windStrength;
+    h.lightning = out.lightning != 0;
+    h.wetness = out.wetness;
+    h.snowLying = out.snowLying;
+    h.land = out.land;
+    return h;
+}
 // フェードが進んでいる (0 .. 1 でどこまで来たか。1: なし)。
 inline float Fading() {
     const RmWeatherApi* s = detail::ApiWeather();

@@ -4,8 +4,26 @@
 #include "rm_engine/climate/runtime/ScriptClimate.h"
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
+#include "rm_engine/game_production/runtime/Systems.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace rm::climate {
+
+namespace {
+
+// システム 気候の時計: Play の間、天気の地域の天気予報の時計を、ゲームの時間 (時間の倍率を掛けた、このフレームの
+// 終わりの秒数) にする。天気 (天候 × 気候) を聞く者より先に動く。
+void RunClock(game_production::SystemContext& ctx) {
+    ClimateMap* map = ctx.scene.Setting<ClimateMap>();
+    if (!map) return;
+    const double dt = std::isfinite(ctx.dt) ? std::max(static_cast<double>(ctx.dt), 0.0) : 0.0;
+    const double time = std::isfinite(ctx.time) ? std::max(ctx.time, 0.0) : 0.0;
+    map->clock = time + dt;
+}
+
+}  // namespace
 
 void RegisterRuntime(RuntimeRegistry& registry) {
     // シーンの 気候 (エリアの外の気温と湿り気: 2D でも 3D でも)。
@@ -21,6 +39,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kComponentPoint, kZone2D);
     // スクリプト: rm::Climate::TemperatureAt ... (sdk/RMClimate.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptClimatePart());
+    // 天気の地域の時計 (天候 × 気候 のシステム (-1) より前)。
+    static const game_production::SystemInfo kClock{"気候の時計", game_production::SystemPhase::Frame, -2, &RunClock};
+    registry.Contribute(game_production::kSystemPoint, kClock);
 }
 
 }  // namespace rm::climate

@@ -44,6 +44,54 @@ void Grid(const game_production::Scene& scene, Vec3 center, float step, int coun
 
 float MostLocal(const game_production::Scene& scene) { return MostLocalOf(scene); }
 
+// 地域の今の天気 (地図の時計で。Regions() の並び)。
+std::vector<climate::RegionWeather> RegionsNowOf(const climate::PaintTables& tables, const climate::ClimateMap& map) {
+    const double clock = std::isfinite(map.clock) ? std::max(map.clock, 0.0) : 0.0;
+    std::vector<climate::RegionWeather> now(tables.Regions().size());
+    for (size_t i = 0; i < now.size(); ++i) climate::ForecastAt(tables.Regions()[i], clock, now[i]);
+    return now;
+}
+
+// 空の雲の地図の、土地の天気 (天気の地域)。地域の割合の格子は、地図の中身と最初のマスで作り置く (新しく使ったものが前、
+// 4 つまで)。今の天気は毎回 (天気予報で変わる)。
+void OwnClouds(weather::PlaceClouds& out, const std::shared_ptr<const climate::PaintTables>& tables, const climate::ClimateMap& map, Vec3 eye) {
+    if (!tables || !tables->HasRegions()) {
+        out.owns.clear();
+        out.ownClouds.clear();
+        out.ownRains.clear();
+        return;
+    }
+    constexpr double cell = weather::kCloudMapCell;
+    const auto first = [](float at) {
+        const double i = std::isfinite(at) ? std::floor(static_cast<double>(at) / cell) : 0.0;
+        return static_cast<int64_t>(std::clamp(i, -1e9, 1e9)) - weather::kCloudMapCells / 2;
+    };
+    const int64_t gx = first(eye.x), gz = first(eye.z);
+    struct Entry {
+        std::shared_ptr<const climate::PaintTables> tables;
+        std::shared_ptr<const RegionGrid> grid;
+    };
+    static std::mutex lock;
+    static std::vector<Entry> recent;
+    std::shared_ptr<const RegionGrid> grid;
+    {
+        std::scoped_lock hold(lock);
+        for (size_t i = 0; i < recent.size(); ++i) {
+            if (recent[i].tables != tables || recent[i].grid->x != gx || recent[i].grid->z != gz) continue;
+            std::rotate(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(i), recent.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            grid = recent.front().grid;
+            break;
+        }
+    }
+    if (!grid) {
+        grid = std::make_shared<const RegionGrid>(RegionGridFor(tables.get(), eye));
+        std::scoped_lock hold(lock);
+        recent.insert(recent.begin(), Entry{tables, grid});
+        if (recent.size() > 4) recent.pop_back();
+    }
+    OwnCloudsFor(out, *grid, RegionsNowOf(*tables, map));
+}
+
 // 天候の口: 空に描く雲の地図 (空を描くたび、ビューごとに呼ぶ)。地図の中身は、塗った地図 (その表) と最初のマス
 // (CloudCornerOf) だけで決まるので、作り置く (新しく使ったものが前、4 つまで)。毎回作ると 128 x 128 マスで
 // 0.3 ms ほど、そのうえ中身が変わるたびに天候が雨雲を広げ直す (5 ms ほど) - 2026-12-09。
@@ -51,7 +99,7 @@ void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds&
     const climate::ClimateMap* paint = scene.Setting<climate::ClimateMap>();
     std::shared_ptr<const climate::PaintTables> tables = paint ? climate::PaintTablesOf(*paint) : nullptr;
     const Vec2 drift = CloudDriftOf(scene);
-    if (!tables || !(tables->HasClouds() || tables->HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) {
+    if (!tables || !(tables->HasClouds() || tables->HasRain() || tables->HasRegions()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) {
         out = weather::PlaceClouds{};
         return;
     }
@@ -95,6 +143,7 @@ void Clouds(const game_production::Scene& scene, Vec3 eye, weather::PlaceClouds&
     out.firstZ = map->firstZ - map->driftZ + drift.y;
     out.driftX = drift.x;
     out.driftZ = drift.y;
+    OwnClouds(out, tables, *paint, eye);  // (土地の天気: マスの今の場所で。毎回)
 }
 
 void Cells(weather::Weather& w, const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets, Vec3 eye,
@@ -116,7 +165,7 @@ void CloudSnows(weather::PlaceClouds& map, const game_production::Scene& scene, 
     std::vector<Vec2> xz;
     std::vector<size_t> which;
     for (size_t k = 0; k < count; ++k) {
-        if (!(map.rains[k] > 0)) continue;
+        if (!(weather::PlaceFallsAt(map, k) > 0)) continue;
         xz.push_back({map.firstX + static_cast<float>(k % n) * cell, map.firstZ + static_cast<float>(k / n) * cell});
         which.push_back(k);
     }
@@ -135,7 +184,13 @@ void CloudSnows(weather::PlaceClouds& map, const game_production::Scene& scene, 
     CloudSnowsFor(map, n, cell, field, y, eye.y);
 }
 
-const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells, &CloudSnows};
+// 天候の口: 場所 `at` の `later` 秒あとの降り方 (スクリプトの rm::Sky::WeatherAt。天気の地域はその時の天気予報)。
+void PlaceAt(const game_production::Scene& scene, Vec3 at, double later, weather::WeatherPlace& out) {
+    const climate::ClimateField field(scene, later);
+    out = PlaceHere(field, CloudDriftOf(scene), at);
+}
+
+const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells, &CloudSnows, &PlaceAt};
 
 // 濡れと積雪の地図のマス (Weather::placeCells。1 マス `cell` m)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) が
 // いれば、マスの真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。地面の無いマスは一番近い地面のあるマスの
@@ -188,7 +243,10 @@ void RunPlace(game_production::SystemContext& ctx) {
     const float dt = std::isfinite(ctx.dt) ? std::max(ctx.dt, 0.f) : 0.f;
     climate::ClimateHere here = field.At(at);
     DriftedClouds(field, {at.x, at.z}, {w->driftX, w->driftZ}, here);
-    Approach(w->placeSnow, w->placeMore, w->placeLocal, PlaceOf(here), dt);
+    const weather::WeatherPlace to = PlaceOf(here);
+    const bool first = !(std::isfinite(w->placeSnow) && w->placeSnow >= 0);
+    ApproachOwn(w->placeOwn, to.own, dt, first);
+    Approach(w->placeSnow, w->placeMore, w->placeLocal, to, dt);
     Cells(*w, ctx.scene, ctx.registry, ctx.assets, at, weather::kWetMapCell);
     if (field.HasClouds()) {
         ApproachClouds(w->placeClouds, w->placeCloudShare, here.cloudWeight, here.cloudAmount, dt);
@@ -226,14 +284,30 @@ float MoreOf(float humidity) {
 weather::WeatherPlace PlaceOf(const climate::ClimateHere& c) {
     const float weight = std::isfinite(c.rainWeight) ? std::clamp(c.rainWeight, 0.f, 1.f) : 0.f;
     const float amount = std::isfinite(c.rainAmount) ? std::clamp(c.rainAmount, 0.f, 100.f) : 0.f;
-    return {SnowShareOf(c.temperature), MoreOf(c.humidity), weight * amount / 100.f};
+    weather::WeatherPlace p{SnowShareOf(c.temperature), MoreOf(c.humidity), weight * amount / 100.f};
+    auto unit = [](float percent) { return std::isfinite(percent) ? std::clamp(percent / 100.f, 0.f, 1.f) : 0.f; };
+    p.own.weight = std::isfinite(c.weatherWeight) ? std::clamp(c.weatherWeight, 0.f, 1.f) : 0.f;
+    p.own.clouds = unit(c.weather.clouds);
+    p.own.rain = unit(c.weather.precipitation);
+    p.own.fog = unit(c.weather.fog);
+    p.own.lightning = std::isfinite(c.weather.lightning) ? std::clamp(c.weather.lightning, 0.f, 1.f) : 0.f;
+    p.own.wind = std::isfinite(c.weather.wind) ? std::clamp(c.weather.wind, 0.f, 100.f) : 0.f;
+    p.cloudShare = std::isfinite(c.cloudWeight) ? std::clamp(c.cloudWeight, 0.f, 1.f) : 0.f;
+    p.clouds = unit(c.cloudAmount);
+    return p;
 }
 
 float MostLocalOf(const game_production::Scene& scene) {
     const climate::ClimateMap* map = scene.Setting<climate::ClimateMap>();
     if (!map) return 0.f;
     const auto tables = climate::PaintTablesOf(*map);
-    return tables ? std::clamp(tables->MostRain() / 100.f, 0.f, 1.f) : 0.f;
+    if (!tables) return 0.f;
+    float most = std::clamp(tables->MostRain() / 100.f, 0.f, 1.f);
+    // 土地の天気の雨 (今の天気予報で一番多い地域。湿り気の倍率の一番大きいぶんまで)。
+    for (const climate::RegionWeather& r : RegionsNowOf(*tables, *map)) {
+        most = std::max(most, std::clamp(r.precipitation / 100.f * weather::kPlaceMostMore, 0.f, 1.f));
+    }
+    return most;
 }
 
 void ApproachValue(float& value, float to, float dt) {
@@ -251,6 +325,31 @@ void Approach(float& placeSnow, float& placeMore, float& placeLocal, const weath
     ApproachValue(placeSnow, to.snow, dt);
     ApproachValue(placeMore, to.more, dt);
     ApproachValue(placeLocal, to.local, dt);
+}
+
+void ApproachOwn(weather::OwnWeather& own, const weather::OwnWeather& to, float dt, bool first) {
+    auto finite = [](const weather::OwnWeather& o) {
+        return std::isfinite(o.weight) && std::isfinite(o.clouds) && std::isfinite(o.rain) && std::isfinite(o.fog) && std::isfinite(o.lightning) &&
+               std::isfinite(o.wind);
+    };
+    if (first || !finite(own)) {
+        own = to;
+        return;
+    }
+    // 天気の量は地域にいるときだけ動かす (地域の外の量は意味が無い)。ほとんど外にいた所から入ったときは、すぐにその天気
+    // (割合だけがなめらかに上がる: 量まで 0 から上げると、二重にゆっくりになる)。
+    const bool outside = !(own.weight > 1e-3f);
+    ApproachValue(own.weight, to.weight, dt);
+    if (!(to.weight > 0)) return;
+    if (outside) {
+        own = {own.weight, to.clouds, to.rain, to.fog, to.lightning, to.wind};
+        return;
+    }
+    ApproachValue(own.clouds, to.clouds, dt);
+    ApproachValue(own.rain, to.rain, dt);
+    ApproachValue(own.fog, to.fog, dt);
+    ApproachValue(own.lightning, to.lightning, dt);
+    ApproachValue(own.wind, to.wind, dt);
 }
 
 void ApproachClouds(float& placeClouds, float& placeShare, float weight, float amount, float dt) {
@@ -281,7 +380,7 @@ void CloudMapFor(weather::PlaceClouds& out, const climate::ClimateField& field, 
     out.rains.clear();
     out.snows.clear();  // (雪の割合は cloudSnows が書く)
     out.key = 0;
-    if (!(field.HasClouds() || field.HasRain()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) return;
+    if (!(field.HasClouds() || field.HasRain() || field.HasRegions()) || !std::isfinite(eye.x) || !std::isfinite(eye.z)) return;
     constexpr int n = weather::kCloudMapCells;
     constexpr float cell = weather::kCloudMapCell;
     if (!std::isfinite(drift.x) || !std::isfinite(drift.y)) drift = {0, 0};
@@ -316,7 +415,7 @@ void CloudSnowsFor(weather::PlaceClouds& map, int n, float cell, const climate::
     const float fallback = std::isfinite(y) ? y : 0.f;
     map.snows.assign(map.rains.size(), 0.f);
     for (size_t k = 0; k < map.rains.size(); ++k) {
-        if (!(map.rains[k] > 0)) continue;
+        if (!(weather::PlaceFallsAt(map, k) > 0)) continue;  // (描いた雨雲と、土地の天気の雨)
         const float h = byGround && std::isfinite(heights[k]) ? heights[k] : fallback;
         const Vec3 at{map.firstX + static_cast<float>(k % static_cast<size_t>(n)) * cell, h,
                       map.firstZ + static_cast<float>(k / static_cast<size_t>(n)) * cell};
@@ -350,6 +449,68 @@ std::vector<float> CellHeights(std::span<const std::optional<float>> ground, int
         }
     }
     return out;
+}
+
+RegionGrid RegionGridFor(const climate::PaintTables* tables, Vec3 eye) {
+    RegionGrid g;
+    if (!tables || !tables->HasRegions() || !std::isfinite(eye.x) || !std::isfinite(eye.z)) return g;
+    constexpr int n = weather::kCloudMapCells;
+    constexpr double cell = weather::kCloudMapCell;
+    const auto first = [](float at) { return static_cast<int64_t>(std::clamp(std::floor(static_cast<double>(at) / cell), -1e9, 1e9)) - n / 2; };
+    g.x = first(eye.x);
+    g.z = first(eye.z);
+    g.n = n;
+    g.regions = tables->Regions().size();
+    g.weights.assign(size_t{n} * n * g.regions, 0.f);
+    std::vector<float> w;
+    for (int z = 0; z < n; ++z) {
+        for (int x = 0; x < n; ++x) {
+            const Vec2 at{static_cast<float>((static_cast<double>(g.x + x) + 0.5) * cell), static_cast<float>((static_cast<double>(g.z + z) + 0.5) * cell)};
+            tables->RegionWeights(at, w);
+            const size_t base = (static_cast<size_t>(z) * n + static_cast<size_t>(x)) * g.regions;
+            for (size_t r = 0; r < g.regions && r < w.size(); ++r) g.weights[base + r] = w[r];
+        }
+    }
+    return g;
+}
+
+void OwnCloudsFor(weather::PlaceClouds& map, const RegionGrid& grid, std::span<const climate::RegionWeather> now) {
+    map.owns.clear();
+    map.ownClouds.clear();
+    map.ownRains.clear();
+    const size_t count = map.rains.size();
+    if (grid.n <= 0 || grid.regions == 0 || now.size() != grid.regions || grid.weights.size() != size_t{static_cast<size_t>(grid.n)} * grid.n * grid.regions ||
+        count != size_t{weather::kCloudMapCells} * weather::kCloudMapCells || !std::isfinite(map.firstX) || !std::isfinite(map.firstZ)) {
+        return;
+    }
+    constexpr int n = weather::kCloudMapCells;
+    constexpr double cell = weather::kCloudMapCell;
+    map.owns.assign(count, 0.f);
+    map.ownClouds.assign(count, 0.f);
+    map.ownRains.assign(count, 0.f);
+    const auto index = [&](float at, int64_t first) {
+        const double i = std::floor(static_cast<double>(at) / cell) - static_cast<double>(first);
+        return static_cast<size_t>(std::clamp(i, 0.0, static_cast<double>(grid.n - 1)));
+    };
+    for (int j = 0; j < n; ++j) {
+        const size_t gz = index(map.firstZ + static_cast<float>(j) * static_cast<float>(cell), grid.z);
+        for (int i = 0; i < n; ++i) {
+            const size_t gx = index(map.firstX + static_cast<float>(i) * static_cast<float>(cell), grid.x);
+            const float* w = &grid.weights[(gz * static_cast<size_t>(grid.n) + gx) * grid.regions];
+            double total = 0, clouds = 0, rain = 0;
+            for (size_t r = 0; r < grid.regions; ++r) {
+                if (!(w[r] > 0)) continue;
+                total += w[r];
+                clouds += w[r] * now[r].clouds;
+                rain += w[r] * now[r].precipitation;
+            }
+            if (!(total > 0)) continue;
+            const size_t k = static_cast<size_t>(j) * n + static_cast<size_t>(i);
+            map.owns[k] = static_cast<float>(std::min(total, 1.0));
+            map.ownClouds[k] = static_cast<float>(std::clamp(clouds / total / 100.0, 0.0, 1.0));
+            map.ownRains[k] = static_cast<float>(std::clamp(rain / total / 100.0, 0.0, 1.0));
+        }
+    }
 }
 
 void RegisterRuntime(RuntimeRegistry& registry) {
