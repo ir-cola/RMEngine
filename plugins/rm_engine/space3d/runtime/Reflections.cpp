@@ -155,14 +155,16 @@ float3 Reflection(float3 wpos, float3 n, float3 v, float rough, float3 f0) {
     float left = 1;
     int used = 0;
     const int count = (int)reflectInfo.x;
-    [unroll] for (int k = 0; k < 8; ++k) {
-        [branch] if (k < count && used < 2 && left > 0.002) {
-            const float w = ProbeWeight(wpos, probeCenter[k].xyz, probeHalf[k].xyz, probeCenter[k].w);
-            [branch] if (w > 0) {
-                const float3 d = probeHalf[k].w > 0.5 ? BoxProject(wpos, r, probeCenter[k].xyz, probeHalf[k].xyz, probeCapture[k].xyz) : r;
-                c += probeMaps[k].SampleLevel(environmentSampler, d, rough * probeLevels[k].x).rgb * (probeCapture[k].w * w * left);
-                left *= 1 - w;
-                ++used;
+    [branch] if (count > 0) {  // (プローブが無い場面: 8 回の分かれ道ごと飛ばす)
+        [unroll] for (int k = 0; k < 8; ++k) {
+            [branch] if (k < count && used < 2 && left > 0.002) {
+                const float w = ProbeWeight(wpos, probeCenter[k].xyz, probeHalf[k].xyz, probeCenter[k].w);
+                [branch] if (w > 0) {
+                    const float3 d = probeHalf[k].w > 0.5 ? BoxProject(wpos, r, probeCenter[k].xyz, probeHalf[k].xyz, probeCapture[k].xyz) : r;
+                    c += probeMaps[k].SampleLevel(environmentSampler, d, rough * probeLevels[k].x).rgb * (probeCapture[k].w * w * left);
+                    left *= 1 - w;
+                    ++used;
+                }
             }
         }
     }
