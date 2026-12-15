@@ -310,5 +310,22 @@
   "TAA のくっきり": "TAA sharpness",
   "TAA は前のフレームと混ぜるので少しやわらかくなります。その分ふちを立てる強さ (0: そのまま)": "TAA blends with the previous frame, so the picture gets slightly soft. How strongly to sharpen edges to make up for it (0: as is)",
   "カメラの動きでもブレる": "Blur from camera motion too",
-  "切ると、動く物だけがブレます (カメラを回しても背景はブレない)": "When off, only moving objects blur (turning the camera does not blur the background)"
+  "切ると、動く物だけがブレます (カメラを回しても背景はブレない)": "When off, only moving objects blur (turning the camera does not blur the background)",
+  "反射プローブ": "Reflection Probe",
+  "プローブの撮り方": "Probe capture",
+  "その場で一度": "Once, on the spot",
+  "毎フレーム少しずつ": "A little every frame",
+  "プローブの解像度": "Probe resolution",
+  "撮り方": "Capture",
+  "その場で一度: 動かない物を撮り、動かない物・光・空が変わったら撮り直す (1 秒に 1 回まで) / 毎フレーム少しずつ: 動く物も映す (1 フレームに 1 面。重い)": "Once, on the spot: captures the objects that do not move, and captures again when they, the lights or the sky change (at most once a second) / A little every frame: moving objects are reflected too (one face per frame; heavier)",
+  "箱の大きさ": "Box size",
+  "映り込みが効く範囲 (m)。エンティティの位置が真ん中。回転と大きさ (Transform) は使いません": "The area where the reflection applies (m), centred on the entity. The Transform's rotation and scale are not used",
+  "ぼかしの幅": "Blend distance",
+  "箱の内側のこの幅で、外 (ほかのプローブか空) となめらかにつなぎます (m)": "Within this distance inside the box, the reflection fades smoothly into what is outside (another probe or the sky) (m)",
+  "箱の補正": "Box projection",
+  "映った向きを箱の壁に当てて、部屋の壁や床が正しい所に映るようにします。外の広い場所ではオフ (遠い景色として映す)": "Projects the reflected direction onto the box's walls so that the room's walls and floor appear in the right place. Turn it off outdoors (reflects the surroundings as far away)",
+  "大切さ": "Importance",
+  "箱が重なったとき、大きい方が勝ちます (同じなら小さい箱が勝つ)": "Where boxes overlap, the higher one wins (if equal, the smaller box wins)",
+  "解像度": "Resolution",
+  "1 面の一辺のピクセル。大きいほどくっきり、重い": "Pixels along one side of each face. Larger is sharper and heavier"
 }

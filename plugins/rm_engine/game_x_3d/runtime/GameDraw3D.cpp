@@ -22,6 +22,7 @@
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
@@ -165,6 +166,7 @@ public:
             FollowSky(pic.look, frameLights_, frame.ambient);
         }
         frame.lights = frameLights_;
+        frame.probes = probes_;
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h。エディターのビューと同じ WorldMeshSet)。このカメラから。
         WorldMeshesFrame mf{
             .scene = f.scene,
@@ -287,12 +289,14 @@ public:
     // シーンを 1 フレームに 1 回集める: 物・光・環境光・カメラ (どの画面も同じもの)。骨のあるモデルの姿勢もここで 1 回。
     void Build(const game_production::GameDrawFrame& f) {
         const std::string transform = reflect::TypeOf<space3d::Transform>().name, mesh = reflect::TypeOf<MeshRenderer>().name,
-                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name;
+                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name,
+                          probe = reflect::TypeOf<ReflectionProbe>().name;
         boxes_.clear();
         meshes_.clear();
         owners_.clear();
         usedStores_ = 0;
         lights_.clear();
+        probes_.clear();
         cameras_.clear();
         std::optional<space3d::Ambient> amb;
         std::unordered_map<int, space3d::Mat4> world;  // 親は TreeOrder で子より先に来る
@@ -321,6 +325,9 @@ public:
             }
             if (lc && lc->Known() && LightShown(*static_cast<const Light*>(lc->value.Get()))) {
                 lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
+            }
+            if (const game_production::Component* pc = e.FindComponent(probe); pc && pc->Known()) {
+                probes_.push_back(ToProbeDraw(*static_cast<const ReflectionProbe*>(pc->value.Get()), w, e.data.id));
             }
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
@@ -578,6 +585,7 @@ private:
     game_production::DebugTextPainter texts_;  // rm::Debug::Text (3D)
     std::vector<space3d::Light> lights_;
     std::vector<space3d::Light> frameLights_;  // ... を画面の空に合わせたもの
+    std::vector<space3d::ProbeDraw> probes_;    // 反射プローブ (ReflectionProbe.h)
     space3d::Ambient ambient_;
     std::unordered_map<int, std::pair<Camera, space3d::Mat4>> cameras_;  // オンのカメラとその場所 (エンティティの id)
     bool told_ = false;

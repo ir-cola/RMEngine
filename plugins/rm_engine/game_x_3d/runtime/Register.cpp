@@ -8,6 +8,7 @@
 #include "rm_engine/game_x_3d/runtime/CameraCycle.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/ScriptDebug3D.h"
@@ -67,6 +68,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kLight);
     static const ComponentInfo kAmbient{.type = &reflect::TypeOf<AmbientLight>, .folder = "3D"};
     registry.Contribute(kComponentPoint, kAmbient);
+    // 反射プローブ (docs/REFLECTIONS.md 6 章): 箱の中のつやのある面に、その場所から撮ったまわりを映す。
+    static const ComponentInfo kProbe{.type = &reflect::TypeOf<ReflectionProbe>, .folder = "3D"};
+    registry.Contribute(kComponentPoint, kProbe);
     // 回り続ける: ゲームが動く間そのエンティティを回す (複数は足し合わさる)。それをするシステム。
     static const ComponentInfo kSpin{.type = &reflect::TypeOf<Spin>, .multiple = true, .folder = "3D"};
     registry.Contribute(kComponentPoint, kSpin);

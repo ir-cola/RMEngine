@@ -18,9 +18,12 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace rm::space3d {
@@ -57,6 +60,33 @@ float ProbeWeight(Vec3 p, Vec3 center, Vec3 half, float blend);
 // 箱の補正: 点 `p` から向き `dir` へ伸ばした線が箱の内側の壁に当たる点を、撮った点 `capture` から見た向き (長さ 1 とは限らない)。
 // `p` が箱の外: `dir` のまま。
 Vec3 BoxProject(Vec3 p, Vec3 dir, Vec3 center, Vec3 half, Vec3 capture);
+
+// 反射プローブ (docs/REFLECTIONS.md 6 章): 箱の中のつやのある面に、撮った点から見たまわりを映す。
+class GpuTexture;
+enum class ProbeUpdate : uint8_t {
+    Once,        // 動かない物 (moving でない物・地形・草) を撮る。中身か光か空が変わったら撮り直す (1 秒に 1 回まで、1 フレームに 1 面)
+    EveryFrame,  // 全部を、1 フレームに 1 面ずつ撮り続ける
+    File,        // 焼いたファイルの絵 (baked) を読む (撮らない)
+};
+struct ProbeDraw {
+    uint64_t id = 0;               // 撮った絵を覚える番号 (エンティティの番号)
+    Vec3 position{0, 0, 0};        // 撮る点 = 箱の真ん中
+    Vec3 size{10, 10, 10};         // 箱の大きさ (世界の軸にそろう)
+    float blend = 1.f;             // 箱の内側のぼかしの幅 (m)
+    bool boxProjection = true;     // 箱の補正
+    float intensity = 1.f;
+    int importance = 0;            // 重なったとき大きい方が前
+    uint32_t resolution = 128;     // 1 面の一辺
+    ProbeUpdate update = ProbeUpdate::Once;
+    std::shared_ptr<const GpuTexture> baked;  // File: ぼかし済みのキューブマップ (Renderer::UploadProbe)
+};
+inline constexpr int kProbeFacesPerFrame = 6;     // 1 フレームに撮るプローブの面 (合わせて。初めて・サムネイルは別)
+inline constexpr double kProbeRebakeSeconds = 1.0;  // 「その場で一度」の撮り直しの間 (中身が変わり続けるとき)
+
+// 点 `p` から箱までの距離 (中: 0)。
+float BoxDistance(Vec3 p, Vec3 center, Vec3 half);
+// 描くときに使うプローブを選ぶ: 箱が目に近い順に `max` 個、それを大切さの大きい順 → 箱の小さい順に並べた番号。
+std::vector<size_t> ChooseProbes(std::span<const ProbeDraw> probes, Vec3 eye, size_t max = kMaxProbesDrawn);
 
 // 映り込みのシェーダーの部分 (レンダラーのシェーダーの Lights の後につなぐ: RendererShaders.cpp)。
 //   float3 Reflection(float3 wpos, float3 n, float3 v, float rough, float3 f0)
@@ -101,6 +131,17 @@ struct EnvironmentCube {
 
 struct ReflectionKit;  // シェーダーと状態 (デバイスごとに 1 つ。Reflections.cpp)
 
+// プローブ 1 つの撮った絵と、いつ何を撮ったか (Renderer が撮る: Renderer3D.cpp の UpdateProbes)。
+struct ProbeState {
+    EnvironmentCube cube;
+    uint64_t settings = 0;  // 撮ったときの撮る点・解像度・焼き方
+    uint64_t content = 0;   // ... と中身の指紋 (その場で一度)
+    uint64_t pending = 0;   // 少しずつ撮っている間の、撮り始めの中身の指紋
+    bool slicing = false;   // 1 フレームに 1 面ずつ撮っている
+    std::chrono::steady_clock::time_point last{};  // 最後に撮り終えた時
+    bool seen = false;      // このフレームの RenderFrame::probes にある
+};
+
 class Reflections {
 public:
     // 空の環境マップを進める (Render の始めに)。`sky` が null: 環境光の 2 色の空 (`up` / `down`: 線形。強さを掛けたもの)。
@@ -113,12 +154,35 @@ public:
     // このフレームに描いた環境マップの面と、ぼかしを作った数 (Renderer::Stats)。
     int FacesDrawn() const { return facesDrawn_; }
     int Filtered() const { return filtered_; }
-    // 空の環境マップ (できていなければ null)。
+    // 空の環境マップ (できていなければ null) とその段の数。
     ID3D11ShaderResourceView* SkyView() const { return sky_.ready ? sky_.view.Get() : nullptr; }
+    uint32_t SkyLevels() const { return sky_.levelCount; }
+    // プローブを撮る中のレンダラー: 自分の空の環境マップを作らず、外のもの (`view`。null: 2 色の空の式) を借りる。
+    void BorrowSky(ID3D11ShaderResourceView* view, uint32_t levels) {
+        borrowing_ = true;
+        borrowed_ = view;
+        borrowedLevels_ = levels;
+    }
+    // プローブの絵 (`size` が変わったら作り直す: 撮っていないことになる)。作れない: null。
+    ProbeState* Probe(ID3D11Device* device, uint64_t id, uint32_t size);
+    ProbeState* FindProbe(uint64_t id) {
+        const auto it = probes_.find(id);
+        return it != probes_.end() ? &it->second : nullptr;
+    }
+    // フレームの始めと終わり: このフレームに無かったプローブの絵は捨てる。
+    void BeginProbes();
+    void EndProbes();
+    // 撮った面 (`from`: R16G16B16A16_FLOAT・1 サンプル・一辺が cube.size) を写す / 6 面がそろったらぼかす。
+    void CopyFace(ID3D11DeviceContext* ctx, ProbeState& probe, int face, ID3D11Texture2D* from);
+    void FilterProbe(ID3D11DeviceContext* ctx, ProbeState& probe) { Filter(ctx, probe.cube); }
+    // このフレームに描くプローブ (ChooseProbes の順。kMaxProbesDrawn まで): ProbeDraw と、その絵と段の数 - 1。
+    void SetDrawn(std::span<const ProbeDraw* const> probes, std::span<ID3D11ShaderResourceView* const> views, std::span<const uint32_t> levels);
+    int ProbesDrawn() const { return drawn_; }
     void Reset() { *this = Reflections{}; }
 
 private:
     bool Ready(ID3D11Device* device);
+    void Prepare(ID3D11DeviceContext* ctx);  // 面を描く・ぼかす状態 (入力なし・混ぜない・深度なし・裏も描く)
     void DrawSkyFace(ID3D11DeviceContext* ctx, const SkyFaceSource* sky, int face);
     void Filter(ID3D11DeviceContext* ctx, EnvironmentCube& cube);
 
@@ -133,6 +197,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants_;  // b10
     ReflectionConstants frame_{};
     int facesDrawn_ = 0, filtered_ = 0;
+    bool borrowing_ = false;
+    ID3D11ShaderResourceView* borrowed_ = nullptr;
+    uint32_t borrowedLevels_ = 0;
+    std::unordered_map<uint64_t, ProbeState> probes_;
+    std::array<ID3D11ShaderResourceView*, kMaxProbesDrawn> drawnViews_{};
+    int drawn_ = 0;
 };
 
 }  // namespace rm::space3d

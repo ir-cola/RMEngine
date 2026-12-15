@@ -12,6 +12,7 @@
 #include "rm_engine/space3d/runtime/Velocity.h"
 #include "rm_engine/space3d/runtime/View.h"
 
+#include <limits>
 #include <optional>
 #include <d3dcompiler.h>
 
@@ -735,6 +736,8 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     cloudTex_.Reset();
     cloudSrv_.Reset();
     reflections_.Reset();
+    probeCamera_.reset();
+    probesFailed_ = false;
     cloudSize_ = 0;
     width_ = height_ = 0;
     morphCs_.Reset();
@@ -1699,11 +1702,229 @@ uint64_t SkyPrint(const SkyDraw& sky) {
     return h;
 }
 
+// 指紋を混ぜる道具 (SkyPrint と同じ式)。
+struct Print {
+    uint64_t h = 0x9E3779B9ull;
+    void Mix(uint64_t v) { h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2); }
+    void Floats(const float* v, size_t count) {
+        for (size_t k = 0; k < count; ++k) {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &v[k], 4);
+            Mix(bits);
+        }
+    }
+    void Vec(Vec3 v) { Floats(&v.x, 1), Floats(&v.y, 1), Floats(&v.z, 1); }
+    void Col(Color c) { Floats(&c.r, 1), Floats(&c.g, 1), Floats(&c.b, 1), Floats(&c.a, 1); }
+    void Ptr(const void* p) { Mix(reinterpret_cast<uintptr_t>(p)); }
+};
+
+// 「その場で一度」のプローブが映すものの指紋: 動かない箱とモデル (形・置き場所・色・材質)・地形・草・光・環境光・空・霧。
+uint64_t StillContentPrint(const RenderFrame& f, uint64_t skyPrint) {
+    Print p;
+    for (const Box& b : f.boxes) {
+        if (b.moving) continue;
+        p.Floats(&b.world.m[0][0], 16);
+        p.Col(b.color);
+    }
+    for (const MeshDraw& m : f.meshes) {
+        if (m.moving) continue;
+        p.Ptr(m.mesh);
+        p.Floats(&m.world.m[0][0], 16);
+        p.Col(m.color);
+        p.Ptr(m.terrain);
+        for (const DrawMaterial& d : m.materials) {
+            p.Col(d.color);
+            p.Floats(&d.metallic, 1), p.Floats(&d.roughness, 1);
+            p.Col(d.emissive);
+            p.Ptr(d.texture.get());
+            p.Ptr(d.shader.program.get());
+        }
+    }
+    for (const PatchDraw& d : f.patches) p.Ptr(d.maps), p.Ptr(d.look), p.Floats(&d.world.m[0][0], 16);
+    for (const BundleDraw& d : f.bundles) p.Ptr(d.mesh), p.Ptr(d.places), p.Mix(d.count), p.Floats(&d.world.m[0][0], 16);
+    for (const Light& l : f.lights) {
+        p.Mix(static_cast<uint64_t>(l.type));
+        p.Vec(l.position);
+        p.Vec(l.direction);
+        p.Col(l.color);
+        p.Floats(&l.intensity, 1), p.Floats(&l.range, 1), p.Floats(&l.spotAngle, 1);
+        p.Mix(l.castShadow);
+    }
+    p.Vec(f.lightDirection);
+    p.Col(f.ambient.sky), p.Col(f.ambient.ground), p.Floats(&f.ambient.intensity, 1);
+    p.Col(f.clear), p.Col(f.fog);
+    p.Mix(f.shadows);
+    p.Mix(skyPrint);
+    return p.h;
+}
+
+// プローブの撮り方の指紋 (変わったら全部すぐ撮り直す): 撮る点・解像度・焼き方。
+uint64_t ProbeSettingsPrint(const ProbeDraw& d) {
+    Print p;
+    p.Vec(d.position);
+    p.Mix(d.resolution);
+    p.Mix(static_cast<uint64_t>(d.update));
+    return p.h;
+}
+
 }  // namespace
+
+// 反射プローブを撮る (RenderFrame::probes。docs/REFLECTIONS.md 6 章): 初めて・撮り方が変わったプローブは 6 面とぼかしをすぐ、
+// 「その場で一度」は中身が変わったら 1 秒に 1 回まで 1 フレームに 1 面ずつ、「毎フレーム」は 1 フレームに 1 面ずつ。合わせて
+// kProbeFacesPerFrame 面まで (サムネイル: 全部)。その後、描くときに使うものを選んで結ぶ用意をする。
+void Renderer::UpdateProbes(ID3D11DeviceContext* ctx, const RenderFrame& f, uint64_t skyPrint) {
+    if (f.hdrOnly || f.probes.empty()) {
+        reflections_.BeginProbes();
+        reflections_.EndProbes();
+        reflections_.SetDrawn({}, {}, {});
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    int budget = f.dt <= 0 ? std::numeric_limits<int>::max() : kProbeFacesPerFrame;
+    std::optional<uint64_t> still;  // (要るときに 1 回)
+    auto stillPrint = [&] {
+        if (!still) still = StillContentPrint(f, skyPrint);
+        return *still;
+    };
+    auto fullBake = [&](const ProbeDraw& d, ProbeState& st, bool staticOnly) {
+        for (int face = 0; face < kCubeFaces; ++face) {
+            if (!CaptureProbeFace(ctx, f, d, st, face, staticOnly)) return false;
+        }
+        reflections_.FilterProbe(ctx, st);
+        ++stats_.probeFilters;
+        st.settings = ProbeSettingsPrint(d);
+        st.content = staticOnly ? stillPrint() : 0;
+        st.slicing = false;
+        st.last = now;
+        budget -= kCubeFaces;
+        return true;
+    };
+    reflections_.BeginProbes();
+    // 1 周目: 初めて・撮り方が変わったもの (全部すぐ)。2 周目: 少しずつ撮るもの。
+    std::vector<std::pair<const ProbeDraw*, ProbeState*>> slices;
+    for (const ProbeDraw& d : f.probes) {
+        if (d.update == ProbeUpdate::File) continue;
+        const uint32_t size = std::clamp<uint32_t>(d.resolution, kCubeSmallest, 1024);
+        ProbeState* st = reflections_.Probe(device_.Get(), d.id, size);
+        if (!st) continue;
+        const bool staticOnly = d.update == ProbeUpdate::Once;
+        if (!st->cube.ready || st->settings != ProbeSettingsPrint(d)) {
+            if (budget >= kCubeFaces && !probesFailed_) fullBake(d, *st, staticOnly);
+            continue;
+        }
+        slices.push_back({&d, st});
+    }
+    for (auto [d, st] : slices) {
+        if (budget <= 0 || probesFailed_) break;
+        if (d->update == ProbeUpdate::Once && !st->slicing) {
+            const double since = std::chrono::duration<double>(now - st->last).count();
+            if (st->content == stillPrint() || since < kProbeRebakeSeconds) continue;
+            st->slicing = true;
+            st->cube.nextFace = 0;
+            st->pending = stillPrint();
+        }
+        const int face = st->cube.nextFace;
+        if (!CaptureProbeFace(ctx, f, *d, *st, face, d->update == ProbeUpdate::Once)) break;
+        --budget;
+        st->cube.nextFace = (face + 1) % kCubeFaces;
+        if (st->cube.nextFace == 0) {
+            reflections_.FilterProbe(ctx, *st);
+            ++stats_.probeFilters;
+            st->content = d->update == ProbeUpdate::Once ? st->pending : 0;
+            st->slicing = false;
+            st->last = now;
+        }
+    }
+    reflections_.EndProbes();
+    // 描くものを選ぶ: 撮り終えた (ぼかした) もの・焼いたファイルのもの。
+    std::vector<ProbeDraw> ready;
+    std::vector<ID3D11ShaderResourceView*> readyViews;
+    std::vector<uint32_t> readyLevels;
+    for (const ProbeDraw& d : f.probes) {
+        if (d.update == ProbeUpdate::File) {
+            if (!d.baked || !d.baked->view || d.baked->madeBy != id_) continue;
+            ready.push_back(d);
+            readyViews.push_back(d.baked->view.Get());
+            readyLevels.push_back(d.baked->levels > 0 ? d.baked->levels - 1 : 0);
+            continue;
+        }
+        ProbeState* st = reflections_.FindProbe(d.id);
+        if (!st || !st->cube.ready) continue;
+        ready.push_back(d);
+        readyViews.push_back(st->cube.view.Get());
+        readyLevels.push_back(st->cube.levelCount - 1);
+    }
+    Vec3 eye{0, 0, 0};
+    if (const auto toWorld = Inverse(f.view)) eye = TransformPoint(*toWorld, {0, 0, 0});
+    const std::vector<size_t> chosen = ChooseProbes(ready, eye);
+    std::vector<const ProbeDraw*> drawn;
+    std::vector<ID3D11ShaderResourceView*> views;
+    std::vector<uint32_t> levels;
+    for (const size_t i : chosen) {
+        drawn.push_back(&ready[i]);
+        views.push_back(readyViews[i]);
+        levels.push_back(readyLevels[i]);
+    }
+    reflections_.SetDrawn(drawn, views, levels);
+    stats_.probesDrawn = reflections_.ProbesDrawn();
+}
+
+// プローブの面 `face` を中のレンダラーで撮って、その絵に写す。`staticOnly`: 動く物 (moving) を映さない。
+bool Renderer::CaptureProbeFace(ID3D11DeviceContext* ctx, const RenderFrame& f, const ProbeDraw& p, ProbeState& state, int face, bool staticOnly) {
+    if (probesFailed_) return false;
+    if (!probeCamera_) {
+        probeCamera_ = std::make_unique<Renderer>();
+        std::string why;
+        if (!probeCamera_->Init(device_.Get(), &why)) {
+            log::Warn("反射プローブを撮るレンダラーを作れません (プローブは映りません): {}", why);
+            probesFailed_ = true;
+            probeCamera_.reset();
+            return false;
+        }
+    }
+    // 映すもの (選んだ縁の光は消す)。
+    probeBoxes_.clear();
+    probeMeshes_.clear();
+    for (const Box& b : f.boxes) {
+        if (!staticOnly || !b.moving) probeBoxes_.push_back(b);
+    }
+    for (const MeshDraw& m : f.meshes) {
+        if (staticOnly && m.moving) continue;
+        probeMeshes_.push_back(m);
+        probeMeshes_.back().highlight = Color{0, 0, 0, 0};
+    }
+    RenderFrame c;
+    c.width = c.height = state.cube.size;
+    c.view = CubeFaceView(face, p.position);
+    c.projection = CubeFaceProjection();
+    c.clear = f.clear;
+    c.boxes = probeBoxes_;
+    c.meshes = probeMeshes_;
+    c.bundles = f.bundles;
+    c.patches = f.patches;
+    c.lights = f.lights;
+    c.lightDirection = f.lightDirection;
+    c.ambient = f.ambient;
+    c.shadows = f.shadows;
+    c.shadowColor = f.shadowColor;
+    c.fog = f.fog;
+    c.sky = f.sky;
+    c.surface = f.surface;
+    c.dt = f.dt;
+    c.time = f.time;
+    c.hdrOnly = true;
+    probeCamera_->reflections_.BorrowSky(reflections_.SkyView(), reflections_.SkyLevels());
+    ID3D11Texture2D* hdr = probeCamera_->Render(ctx, c);
+    if (!hdr) return false;
+    reflections_.CopyFace(ctx, state, face, hdr);
+    ++stats_.probeFaces;
+    return true;
+}
+
 
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
-    if (const bool msaa = !frame.post || (frame.post->msaa && !frame.post->taa); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
+    if (const bool msaa = !frame.hdrOnly && (!frame.post || (frame.post->msaa && !frame.post->taa)); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
         msaa_ = msaa;
         picture_.Reset();
     }
@@ -2279,6 +2500,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 絵のパスの状態を結ぶ前に。サムネイル (dt 0) は 6 面とぼかしをすぐ。
     const bool skyOn = f.sky && f.sky->program;
     ID3D11ShaderResourceView* skyClouds = skyOn ? UploadClouds(ctx, *f.sky) : nullptr;
+    const uint64_t skyPrint = skyOn ? SkyPrint(*f.sky) : 0;
     {
         pass.emplace(kReflections);
         SkyFaceSource source;
@@ -2291,7 +2513,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             for (size_t k = 0; k < kSkyTextures; ++k) source.views[k] = f.sky->textures[k] ? f.sky->textures[k]->view.Get() : nullptr;
             source.views[kSkyCloudSlot] = skyClouds;
             source.samplers = {s.samplers[0].Get(), s.edgeSampler.Get()};
-            source.fingerprint = SkyPrint(*f.sky);
+            source.fingerprint = skyPrint;
         }
         const float* a = lights.block.ambientSky;  // (環境光の 2 色: 強さを掛けたもの。Shade と同じ)
         const float* g = lights.block.ambientGround;
@@ -2299,6 +2521,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         reflections_.UpdateSky(device_.Get(), ctx, skyOn ? &source : nullptr, up, down, f.dt <= 0);
         stats_.reflectionFaces = reflections_.FacesDrawn();
         stats_.reflectionFilters = reflections_.Filtered();
+        pass.reset();  // (中のレンダラーが自分のパスを数える)
+        UpdateProbes(ctx, f, skyPrint);
         pass.emplace(kPrepare);
     }
     FrameConstants fc{};
@@ -2823,6 +3047,36 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         bound = nullptr;
     }
 
+    // こちらのものは何も結んだまま残らない (次に Direct2D が絵を描く・外のレンダラーが続きを描く)。
+    auto unbindAll = [&] {
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        ctx->PSSetShaderResources(0, 8, noSrvs);
+        ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
+        ctx->PSSetShaderResources(10, 1, noSrvs);
+        if (materialBound) ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, noSrvs);
+        if (terrainBound) {
+            const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
+            ctx->PSSetShaderResources(kTerrainFirstSlot, kTerrainSlots, none.data());
+            ID3D11ShaderResourceView* pages[5] = {};
+            ctx->PSSetShaderResources(kTerrainPageSlot, 5, pages);
+        }
+        ctx->VSSetShaderResources(6, 1, noSrvs);
+        ID3D11Buffer* noCbs[7] = {};
+        ctx->PSSetConstantBuffers(0, 7, noCbs);
+        ctx->VSSetShaderResources(8, 1, noSrvs);
+        ctx->VSSetShaderResources(10, 1, noSrvs);
+        ID3D11Buffer* noVb[2] = {};
+        const UINT zero[2] = {};
+        ctx->IASetVertexBuffers(1, 2, noVb, zero, zero);
+        Reflections::Unbind(ctx);
+    };
+    // プローブを撮る中のレンダラー: HDR の場面の絵で終わる (仕上げ・線は無い)。
+    if (f.hdrOnly) {
+        pass.reset();
+        unbindAll();
+        return hdr_.Get();
+    }
+
     // 3-3. 速度の絵 (Velocity.h): 仕上げがカメラの動きを絵全体に書き、動いた物と揺れる草の束をもう 1 度描いて上書きする
     // (場面の深度で、同じ所だけ)。仕上げ (TAA・動きのブレ) が読む。
     if (velocity) {
@@ -3044,27 +3298,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     if (samples_ > 1) ctx->ResolveSubresource(picture_.Get(), 0, multisample_.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
     pass.reset();
-    // こちらのものは何も結んだまま残らない (次に Direct2D が絵を描く)。
-    ctx->OMSetRenderTargets(0, nullptr, nullptr);
-    ctx->PSSetShaderResources(0, 8, noSrvs);
-    ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
-    ctx->PSSetShaderResources(10, 1, noSrvs);
-    if (materialBound) ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, noSrvs);
-    if (terrainBound) {
-        const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
-        ctx->PSSetShaderResources(kTerrainFirstSlot, kTerrainSlots, none.data());
-        ID3D11ShaderResourceView* pages[5] = {};
-        ctx->PSSetShaderResources(kTerrainPageSlot, 5, pages);
-    }
-    ctx->VSSetShaderResources(6, 1, noSrvs);
-    ID3D11Buffer* noCbs[7] = {};
-    ctx->PSSetConstantBuffers(0, 7, noCbs);
-    ctx->VSSetShaderResources(8, 1, noSrvs);
-    ctx->VSSetShaderResources(10, 1, noSrvs);
-    ID3D11Buffer* noVb[2] = {};
-    const UINT zero[2] = {};
-    ctx->IASetVertexBuffers(1, 2, noVb, zero, zero);
-    Reflections::Unbind(ctx);
+    unbindAll();
     return picture_.Get();
 }
 

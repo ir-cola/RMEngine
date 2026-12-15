@@ -15,6 +15,7 @@
 #include "rm_engine/game_x_3d/editor/SceneView3D.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/space3d/runtime/Transform.h"
@@ -73,6 +74,12 @@ int MakeCamera(Scene& scene, int parent, size_t index) {
 int MakeLight(Scene& scene, int parent, size_t index) {
     const int id = MakePlaced(scene, editor::TrU8("光"), parent, index, {0, 6, 0}, {50, 30, 0});  // (斜めに照らす)
     AddComponentTo<Light>(scene, id);
+    return id;
+}
+
+int MakeProbe(Scene& scene, int parent, size_t index) {
+    const int id = MakePlaced(scene, editor::TrU8("反射プローブ"), parent, index, {0, 1.5f, 0});  // (床の少し上: 部屋の真ん中あたり)
+    AddComponentTo<ReflectionProbe>(scene, id);
     return id;
 }
 
@@ -146,6 +153,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(kComponentLookPoint, kLight);
     static const ComponentLook kAmbient{.type = &reflect::TypeOf<AmbientLight>, .icon = "light"};
     registry.Contribute(kComponentLookPoint, kAmbient);
+    static const ComponentLook kProbe{.type = &reflect::TypeOf<ReflectionProbe>, .icon = "light"};
+    registry.Contribute(kComponentLookPoint, kProbe);
     // ... シーンビューでは 3D で見える。
     static const game_production::SceneViewInfo kSceneView{&CreateSceneView3D, "3d", editor::TrKey(L"3D"), /*order*/ 0};
     registry.Contribute(game_production::kSceneViewPoint, kSceneView);
@@ -163,6 +172,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         {.label = TrKey(L"3D カメラ"), .folder = TrKey(L"カメラ"), .make = &MakeCamera},
         {.label = TrKey(L"光"), .folder = TrKey(L"ライト"), .make = &MakeLight},
         {.label = TrKey(L"環境光"), .folder = TrKey(L"ライト"), .make = &MakeAmbient},
+        {.label = TrKey(L"反射プローブ"), .folder = TrKey(L"ライト"), .make = &MakeProbe},
     };
     for (const auto& item : kItems) registry.Contribute(game_production::kCreateItemPoint, item);
     // シーンの 空: その ⋮ で元になる空のシェーダーを作る。

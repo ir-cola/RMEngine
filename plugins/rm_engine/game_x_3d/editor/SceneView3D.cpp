@@ -24,6 +24,7 @@
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
@@ -122,6 +123,7 @@ struct Placed {
     // とカメラ / ライトの線で見え (クリックもできる)。
     std::optional<Camera> camera;
     std::optional<Light> light;
+    std::optional<ReflectionProbe> probe;  // 反射プローブ (選んだときに箱の線)
     bool ambient = false;  // 環境光がある (ライトの印で示す)
     bool marker = false;
     editor::w::Icon mark = editor::w::Icon::Point;
@@ -237,6 +239,7 @@ public:
         cameraType_ = reflect::TypeOf<Camera>().name;
         lightType_ = reflect::TypeOf<Light>().name;
         ambientType_ = reflect::TypeOf<AmbientLight>().name;
+        probeType_ = reflect::TypeOf<ReflectionProbe>().name;
         // 空の時間はゲームが動く間、ゲームの時間の速さで進む (雲が流れ、星が瞬き、雨粒と雪が降る)。
         // 一時停止の間 (timeScale 0) は止まる (2026-11-22: 前は雨粒と雪が降り続けた)。Play の外は 0。
         skySeconds_ = host.playing ? skySeconds_ + std::clamp(c.Time() - now_, 0.0, 0.1) * std::max(host.timeScale, 0.f) : 0.0;
@@ -407,6 +410,9 @@ private:
                 }
                 if (const game_production::Component* lc = e.FindComponent(lightType_); lc && lc->Known()) {
                     p.light = *static_cast<const Light*>(lc->value.Get());
+                }
+                if (const game_production::Component* pc = e.FindComponent(probeType_); pc && pc->Known()) {
+                    p.probe = *static_cast<const ReflectionProbe*>(pc->value.Get());
                 }
                 p.ambient = hasAmbient;
                 p.marker = !(mc && mc->Known());
@@ -1097,6 +1103,7 @@ private:
         meshes_.clear();
         meshOwners_.clear();
         lights_.clear();
+        probes_.clear();
         auto line = [&](Vec3 a, Vec3 b, ui::Color col) {
             lines_.push_back({a, col});
             lines_.push_back({b, col});
@@ -1152,6 +1159,10 @@ private:
             const bool selected = !gameLook && IsSelected(host, p.id);
             if (!gameLook && p.camera) CameraLines(p, selected, host.aspect);
             if (!gameLook && p.light) LightLines(p, selected);
+            if (p.probe) {
+                if (p.active) probes_.push_back(game_x_3d::ToProbeDraw(*p.probe, p.world, p.id));  // (オフ: 映さない)
+                if (selected) ProbeLines(p);
+            }
             if (p.marker) continue;
             if (p.hidden) {
                 // 色の透明度 0: 描かない (書き出したゲームと同じ)。選んでいれば枠だけ。
@@ -1237,6 +1248,7 @@ private:
         f.boxes = boxes_;
         f.meshes = meshes_;
         f.ambient = ambient_.value_or(space3d::Ambient{});
+        f.probes = probes_;
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h)。ゲームの見え方の絵は、マテリアルの無い物をゲームと同じ色で。
         {
             RM_PROFILE("ほかのプラグインのメッシュ", profile::Category::Draw);
@@ -1616,6 +1628,27 @@ private:
 
     // ライトの形: 平行光 = 輪と、ライトの向きに進む光線。スポット = 届く所までの円錐。
     // 点光源 = 届く距離 (選んでいる間は輪が 3 つ)。
+    // 反射プローブの箱 (選んだとき): 効く範囲と、その内側のぼかしの幅の箱。
+    void ProbeLines(const Placed& p) {
+        const space3d::ProbeDraw d = game_x_3d::ToProbeDraw(*p.probe, p.world, p.id);
+        auto box = [&](Vec3 half, ui::Color col) {
+            const Vec3 c = d.position;
+            Vec3 k[8];
+            for (int i = 0; i < 8; ++i) k[i] = {c.x + (i & 1 ? half.x : -half.x), c.y + (i & 2 ? half.y : -half.y), c.z + (i & 4 ? half.z : -half.z)};
+            static constexpr int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            for (const auto& [a, b] : kEdges) {
+                lines_.push_back({k[a], col});
+                lines_.push_back({k[b], col});
+            }
+        };
+        const Vec3 half = d.size * 0.5f;
+        box(half, theme::Accent);
+        if (d.blend > 0) {
+            const Vec3 inner{std::max(half.x - d.blend, 0.f), std::max(half.y - d.blend, 0.f), std::max(half.z - d.blend, 0.f)};
+            box(inner, theme::Accent.Alpha(0.35f));
+        }
+    }
+
     void LightLines(const Placed& p, bool selected) {
         const ui::Color col = selected ? theme::Accent : p.active ? theme::SceneLight() : theme::SceneLight().Alpha(0.35f);
         const space3d::Light l = ToRenderLight(*p.light, p.world);
@@ -2072,7 +2105,7 @@ private:
     std::vector<space3d::LineVertex> toolLines_;   // ... が描く線 (筆の輪)
     std::wstring toolHint_;                        // ... の説明 (左上)
     bool leaveTool_ = false;                       // 左の列のボタンで道具をやめる (次の SyncTool)
-    std::string transformType_, meshType_, cameraType_, lightType_, ambientType_;
+    std::string transformType_, meshType_, cameraType_, lightType_, ambientType_, probeType_;
     std::unordered_map<std::string, w::Icon> markOf_;  // 部品の型 -> その印 (MakeLooks)
     std::vector<space3d::Light> frameLights_;          // 絵が描くとおりの lights_ (空の光)
     double skySeconds_ = 0;       // 空の時間 (SkyLook): Play 中はゲームのもの
@@ -2096,6 +2129,7 @@ private:
     std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
+    std::vector<space3d::ProbeDraw> probes_;  // 反射プローブ (オンのもの)
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)
     std::unordered_map<std::string, ModelEntry> models_;  // MeshRenderer::model (アセットの id) ごと
     space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む

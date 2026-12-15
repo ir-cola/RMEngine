@@ -1,9 +1,10 @@
 // 映り込み (docs/REFLECTIONS.md): 段の数と粗さ・立方体の面の向き (描く行列と Direct3D の読み方が合う)・環境の BRDF の近似・
 // プローブの重みと箱の補正・シェーダーがコンパイルできる・GPU で、空が金属に映る (上は空の上の色、下は下の色) と、空の
-// 環境マップを 1 フレーム 1 面ずつ描き直すこと。
+// 環境マップを 1 フレーム 1 面ずつ描き直すこと。反射プローブ: 選び方・部品からの形・GPU で部屋の壁が球に映ること。
 
 #include "Test.h"
 
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
@@ -14,7 +15,10 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -273,4 +277,138 @@ RM_TEST(Reflect_AmbientGradientWithoutSky) {
     f.ambient.sky = {1, 0, 0, 1};
     r.Render(ctx.Get(), f);
     CHECK(r.LastStats().reflectionFaces == 6);
+}
+
+// プローブを選ぶ: 箱が目に近い順に 8 つ、それを大切さ → 小さい箱の順。箱の中は距離 0。
+RM_TEST(Reflect_ChooseProbes) {
+    CHECK(Near(BoxDistance({0, 0, 0}, {0, 0, 0}, {1, 1, 1}), 0));
+    CHECK(Near(BoxDistance({4, 0, 0}, {0, 0, 0}, {1, 1, 1}), 3));
+    CHECK(Near(BoxDistance({4, 5, 0}, {0, 0, 0}, {1, 1, 1}), 5));
+    std::vector<ProbeDraw> probes(10);
+    for (size_t i = 0; i < probes.size(); ++i) {
+        probes[i].position = {static_cast<float>(i) * 20.f, 0, 0};  // 0 番が目の所。遠いほど番号が大きい
+        probes[i].size = {10, 10, 10};
+    }
+    probes[3].importance = 5;                      // 大切: 前に
+    probes[1].size = {4, 4, 4};                    // 小さい: 同じ大切さの中で前に
+    probes[0].size = {100, 100, 100};              // (目を囲む大きな箱)
+    const std::vector<size_t> chosen = ChooseProbes(probes, {0, 0, 0});
+    CHECK(chosen.size() == kMaxProbesDrawn);
+    CHECK(std::find(chosen.begin(), chosen.end(), size_t{8}) == chosen.end());  // 遠い 2 つは選ばれない
+    CHECK(std::find(chosen.begin(), chosen.end(), size_t{9}) == chosen.end());
+    CHECK(chosen[0] == 3);
+    CHECK(chosen[1] == 1);
+    CHECK(chosen.back() == 0);  // 一番大きい箱は最後 (残りを埋める)
+    CHECK(ChooseProbes({}, {0, 0, 0}).empty());
+}
+
+// 部品「反射プローブ」-> レンダラーの形: 撮る点はエンティティの位置 (回転と大きさは使わない)、解像度、撮り方。
+RM_TEST(Reflect_ProbeComponent) {
+    game_x_3d::ReflectionProbe probe;
+    probe.size = {-4, 6, 8};
+    probe.resolution = game_x_3d::ProbeResolution::High;
+    probe.bake = game_x_3d::ProbeBake::EveryFrame;
+    Mat4 world;
+    world.m[0][0] = 3;  // (大きさ: 使わない)
+    world.m[3][0] = 1, world.m[3][1] = 2, world.m[3][2] = 3;
+    const ProbeDraw d = game_x_3d::ToProbeDraw(probe, world, 42);
+    CHECK(d.id == 42);
+    CHECK(Near(d.position, {1, 2, 3}));
+    CHECK(Near(d.size, {4, 6, 8}));
+    CHECK(d.resolution == 256);
+    CHECK(d.update == ProbeUpdate::EveryFrame);
+    CHECK(game_x_3d::ProbePixels(game_x_3d::ProbeResolution::Low) == 64);
+    CHECK(game_x_3d::ToProbeDraw(game_x_3d::ReflectionProbe{}, world, 1).update == ProbeUpdate::Once);
+}
+
+// GPU: 赤い空の下、磨いた金属の球の後ろ (カメラの後ろ) に緑に光る壁がある。プローブが無いと球の真ん中は空 (赤) を映し、
+// プローブがあると壁 (緑) を映す。初めては 6 面とぼかしをすぐ、同じなら撮らない。「毎フレーム」は 1 フレームに 1 面。
+RM_TEST(Reflect_ProbeShowsTheRoom) {
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = TestDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    SkyDraw sky;
+    sky.program = r.MakeSky(AssembleSky("float3 Sky(SkyInput i) { return float3(1, 0, 0); }", "test"), &error);
+    CHECK(sky.program);
+    if (!sky.program) return;
+    sky.constants.info[0] = 1;
+    constexpr int kSize = 64;
+    RenderFrame f;
+    f.width = f.height = kSize;
+    f.view = LookAt({0, 0, -3}, {0, 0, 0}, {0, 1, 0});
+    f.projection = Perspective(45, 1, 0.1f, 100);
+    f.sky = &sky;
+    Light dark;
+    dark.intensity = 0;
+    dark.castShadow = false;
+    f.lights = std::span(&dark, 1);
+    f.ambient.sky = f.ambient.ground = {0, 0, 0, 1};
+    DrawMaterial metal;
+    metal.metallic = 1;
+    metal.roughness = 0.05f;
+    DrawMaterial glow;
+    glow.color = {0, 0, 0, 1};
+    glow.emissive = {0, 1, 0, 1};
+    std::vector<MeshDraw> meshes(2);
+    meshes[0].mesh = r.ShapeOf(Shape::Sphere);
+    meshes[0].materials = std::span(&metal, 1);
+    meshes[0].castShadow = false;
+    meshes[1].mesh = r.ShapeOf(Shape::Box);  // 壁: z = -6 に 20 x 20 m
+    meshes[1].materials = std::span(&glow, 1);
+    meshes[1].castShadow = false;
+    meshes[1].world.m[0][0] = 20, meshes[1].world.m[1][1] = 20, meshes[1].world.m[2][2] = 0.2f;
+    meshes[1].world.m[3][2] = -6;
+    f.meshes = meshes;
+    if (!meshes[0].mesh || !meshes[1].mesh) return;
+    auto centre = [&](ID3D11Texture2D* picture) {
+        const std::vector<uint8_t> px = PixelsOf(device.Get(), ctx.Get(), picture);
+        const size_t at = (static_cast<size_t>(kSize / 2) * kSize + kSize / 2) * 4;
+        return px.size() > at + 2 ? std::array<int, 3>{px[at + 2], px[at + 1], px[at]} : std::array<int, 3>{};  // (R, G, B)
+    };
+    ID3D11Texture2D* picture = r.Render(ctx.Get(), f);
+    CHECK(picture);
+    if (!picture) return;
+    const auto skyOnly = centre(picture);
+    CHECK(skyOnly[0] > 150 && skyOnly[1] < 60);  // 空 (赤)
+    CHECK(r.LastStats().probesDrawn == 0);
+
+    ProbeDraw probe;
+    probe.id = 7;
+    probe.position = {0, 0, -1.5f};  // (球の外: 球とカメラの間)
+    probe.size = {30, 30, 30};
+    probe.boxProjection = false;
+    f.probes = std::span(&probe, 1);
+    picture = r.Render(ctx.Get(), f);
+    CHECK(picture);
+    if (!picture) return;
+    CHECK(r.LastStats().probeFaces == 6);
+    CHECK(r.LastStats().probeFilters == 1);
+    CHECK(r.LastStats().probesDrawn == 1);
+    const auto room = centre(picture);
+    CHECK(room[1] > 150 && room[0] < 60);  // 壁 (緑)
+    if (!(room[1] > 150 && room[0] < 60)) std::printf("  room: %d %d %d\n", room[0], room[1], room[2]);
+    // 同じ中身: 撮らない。
+    f.dt = 1.f / 60;
+    r.Render(ctx.Get(), f);
+    CHECK(r.LastStats().probeFaces == 0);
+    CHECK(r.LastStats().probesDrawn == 1);
+    // 毎フレーム: 撮り方が変わった (全部すぐ)、その後は 1 フレームに 1 面。
+    probe.update = ProbeUpdate::EveryFrame;
+    r.Render(ctx.Get(), f);
+    CHECK(r.LastStats().probeFaces == 6);
+    for (int k = 0; k < 6; ++k) {
+        r.Render(ctx.Get(), f);
+        CHECK(r.LastStats().probeFaces == 1);
+        CHECK(r.LastStats().probeFilters == (k == 5 ? 1 : 0));
+    }
+    // プローブが無くなった: 絵を捨てて、空に戻る。
+    f.probes = {};
+    picture = r.Render(ctx.Get(), f);
+    CHECK(r.LastStats().probesDrawn == 0);
+    if (picture) CHECK(centre(picture)[0] > 150);
 }

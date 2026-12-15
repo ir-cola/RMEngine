@@ -32,6 +32,27 @@ float LevelRoughness(uint32_t level, uint32_t levels) {
     return std::min(1.f, static_cast<float>(level) / static_cast<float>(levels - 1));
 }
 
+float BoxDistance(Vec3 p, Vec3 center, Vec3 half) {
+    const float dx = std::max(std::fabs(p.x - center.x) - half.x, 0.f), dy = std::max(std::fabs(p.y - center.y) - half.y, 0.f),
+                dz = std::max(std::fabs(p.z - center.z) - half.z, 0.f);
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+std::vector<size_t> ChooseProbes(std::span<const ProbeDraw> probes, Vec3 eye, size_t max) {
+    std::vector<size_t> order(probes.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    auto half = [&](size_t i) { return probes[i].size * 0.5f; };
+    auto distance = [&](size_t i) { return BoxDistance(eye, probes[i].position, half(i)); };
+    auto volume = [&](size_t i) { return std::fabs(probes[i].size.x * probes[i].size.y * probes[i].size.z); };
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return distance(a) < distance(b); });
+    if (order.size() > max) order.resize(max);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        if (probes[a].importance != probes[b].importance) return probes[a].importance > probes[b].importance;
+        return volume(a) < volume(b);
+    });
+    return order;
+}
+
 namespace {
 
 // 面ごとの前と上 (Direct3D のキューブマップの順。+Y の面は上が -Z、-Y の面は上が +Z)。
@@ -451,7 +472,17 @@ void Reflections::DrawSkyFace(ID3D11DeviceContext* ctx, const SkyFaceSource* sky
     ++facesDrawn_;
 }
 
+void Reflections::Prepare(ID3D11DeviceContext* ctx) {
+    ctx->IASetInputLayout(nullptr);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    ctx->OMSetDepthStencilState(kit_->depthOff.Get(), 0);
+    ctx->RSSetState(kit_->raster.Get());
+    ctx->GSSetShader(nullptr, nullptr, 0);
+}
+
 void Reflections::Filter(ID3D11DeviceContext* ctx, EnvironmentCube& cube) {
+    Prepare(ctx);
     ctx->OMSetRenderTargets(0, nullptr, nullptr);
     ID3D11ShaderResourceView* none = nullptr;
     ctx->PSSetShaderResources(0, 1, &none);
@@ -495,7 +526,7 @@ void Reflections::Filter(ID3D11DeviceContext* ctx, EnvironmentCube& cube) {
 
 void Reflections::UpdateSky(ID3D11Device* device, ID3D11DeviceContext* ctx, const SkyFaceSource* sky, Color up, Color down, bool all) {
     facesDrawn_ = filtered_ = 0;
-    if (!Ready(device)) return;
+    if (borrowing_ || !Ready(device)) return;
     const uint64_t print = sky ? Mix(1, sky->fingerprint) : Mix(2, ColorsPrint(up, down));
     if (print != skyPrint_) {
         if (fromSky_ != (sky != nullptr) || !sky) all = true;  // (空と 2 色の空を行き来した・2 色の空は軽い: 全部すぐ)
@@ -506,12 +537,7 @@ void Reflections::UpdateSky(ID3D11Device* device, ID3D11DeviceContext* ctx, cons
     if (!skyDirty_) return;
     gradientUp_ = up;
     gradientDown_ = down;
-    ctx->IASetInputLayout(nullptr);
-    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-    ctx->OMSetDepthStencilState(kit_->depthOff.Get(), 0);
-    ctx->RSSetState(kit_->raster.Get());
-    ctx->GSSetShader(nullptr, nullptr, 0);
+    Prepare(ctx);
     if (all || !sky_.ready) {
         for (int f = 0; f < kCubeFaces; ++f) {
             DrawSkyFace(ctx, sky, f);
@@ -541,16 +567,74 @@ void Reflections::UpdateSky(ID3D11Device* device, ID3D11DeviceContext* ctx, cons
     skyDirty_ = std::any_of(facePrints_.begin(), facePrints_.end(), [&](uint64_t p) { return p != skyPrint_; });
 }
 
+ProbeState* Reflections::Probe(ID3D11Device* device, uint64_t id, uint32_t size) {
+    if (!Ready(device)) return nullptr;
+    ProbeState& p = probes_[id];
+    p.seen = true;
+    if (p.cube.size != size || !p.cube.view) {
+        p = ProbeState{};
+        p.seen = true;
+        std::string why;
+        if (!p.cube.Make(device, size, &why)) {
+            log::Warn("反射プローブの絵を作れません: {}", why);
+            probes_.erase(id);
+            return nullptr;
+        }
+    }
+    return &p;
+}
+
+void Reflections::BeginProbes() {
+    for (auto& [id, p] : probes_) p.seen = false;
+}
+
+void Reflections::EndProbes() {
+    std::erase_if(probes_, [](const auto& kv) { return !kv.second.seen; });
+}
+
+void Reflections::CopyFace(ID3D11DeviceContext* ctx, ProbeState& probe, int face, ID3D11Texture2D* from) {
+    ctx->CopySubresourceRegion(probe.cube.raw.Get(), D3D11CalcSubresource(0, static_cast<UINT>(face), probe.cube.rawLevels), 0, 0, 0, from, 0, nullptr);
+}
+
+void Reflections::SetDrawn(std::span<const ProbeDraw* const> probes, std::span<ID3D11ShaderResourceView* const> views, std::span<const uint32_t> levels) {
+    drawn_ = 0;
+    drawnViews_ = {};
+    for (size_t i = 0; i < probes.size() && i < views.size() && i < levels.size() && drawn_ < static_cast<int>(kMaxProbesDrawn); ++i) {
+        const ProbeDraw& p = *probes[i];
+        const size_t k = static_cast<size_t>(drawn_++);
+        const Vec3 half = p.size * 0.5f;
+        frame_.center[k][0] = p.position.x, frame_.center[k][1] = p.position.y, frame_.center[k][2] = p.position.z;
+        frame_.center[k][3] = std::max(p.blend, 0.f);
+        frame_.half[k][0] = std::fabs(half.x), frame_.half[k][1] = std::fabs(half.y), frame_.half[k][2] = std::fabs(half.z);
+        frame_.half[k][3] = p.boxProjection ? 1.f : 0.f;
+        frame_.capture[k][0] = p.position.x, frame_.capture[k][1] = p.position.y, frame_.capture[k][2] = p.position.z;
+        frame_.capture[k][3] = std::max(p.intensity, 0.f);
+        frame_.levels[k][0] = static_cast<float>(levels[i]);
+        drawnViews_[k] = views[i];
+    }
+}
+
 void Reflections::Bind(ID3D11DeviceContext* ctx) {
-    if (!constants_) return;
-    frame_.info[0] = 0;
-    frame_.info[1] = sky_.ready ? static_cast<float>(sky_.levelCount - 1) : 0.f;
-    frame_.info[2] = sky_.ready ? 1.f : 0.f;
+    if (!constants_ && !borrowing_) return;
+    if (!constants_) {  // (借りる側: 自分の定数を作る)
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = sizeof(ReflectionConstants);
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        ctx->GetDevice(&device);
+        if (FAILED(device->CreateBuffer(&bd, nullptr, &constants_))) return;
+        if (!kit_) kit_ = KitFor(device.Get(), nullptr);
+    }
+    ID3D11ShaderResourceView* view = borrowing_ ? borrowed_ : sky_.ready ? sky_.view.Get() : nullptr;
+    frame_.info[0] = static_cast<float>(drawn_);
+    frame_.info[1] = view ? static_cast<float>((borrowing_ ? borrowedLevels_ : sky_.levelCount) - 1) : 0.f;
+    frame_.info[2] = view ? 1.f : 0.f;
     ctx->UpdateSubresource(constants_.Get(), 0, nullptr, &frame_, 0, 0);
     ID3D11Buffer* cb = constants_.Get();
     ctx->PSSetConstantBuffers(kReflectionCbSlot, 1, &cb);
-    ID3D11ShaderResourceView* view = sky_.ready ? sky_.view.Get() : nullptr;
     ctx->PSSetShaderResources(kEnvironmentSlot, 1, &view);
+    ctx->PSSetShaderResources(kProbeSlot, static_cast<UINT>(kMaxProbesDrawn), drawnViews_.data());
     ID3D11SamplerState* sampler = kit_ ? kit_->sampler.Get() : nullptr;
     ctx->PSSetSamplers(kReflectionSamplerSlot, 1, &sampler);
 }

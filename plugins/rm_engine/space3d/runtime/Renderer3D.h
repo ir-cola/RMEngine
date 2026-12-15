@@ -483,6 +483,11 @@ struct RenderFrame {
     const PostSettings* post = nullptr;
     float dt = 0;  // 前のフレームからの秒 (自動露出が慣れる。0: すぐ合わせる - サムネイル)
     float time = 0;  // 秒 (材質のシェーダーの MaterialInput::time。始まりはどこでもよい)
+    // 反射プローブ (Reflections.h: docs/REFLECTIONS.md 6 章)。レンダラーが番号ごとに撮った絵を覚える (無くなった番号の絵は捨てる)。
+    std::span<const ProbeDraw> probes;
+    // 仕上げをせず、HDR の場面の絵 (R16G16B16A16_FLOAT・1 サンプル) を返す (線・overlays・デバッグ線・速度の絵も無し)。
+    // プローブを撮る中のレンダラーが使う。
+    bool hdrOnly = false;
 };
 
 class Renderer {
@@ -573,6 +578,9 @@ public:
         size_t velocityDraws = 0;    // ... に物のパスで描いた描画 (前のフレームから動いた物・揺れる草の束)
         int reflectionFaces = 0;     // 映り込みの環境マップに描いた面 (空: 変わったときだけ、1 フレームに 1 面。docs/REFLECTIONS.md)
         int reflectionFilters = 0;   // ... の 6 面がそろって、粗さの段をぼかした数
+        int probeFaces = 0;          // 反射プローブの撮った面 (このフレーム)
+        int probeFilters = 0;        // ... の 6 面がそろって、ぼかした数
+        int probesDrawn = 0;         // 絵が読んだ反射プローブ (kMaxProbesDrawn まで)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -736,8 +744,16 @@ private:
     uint32_t cloudSize_ = 0;
     // 雲の地図を cloudTex_ に送る (送れない・無い: null)。
     ID3D11ShaderResourceView* UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky);
-    // 映り込み (Reflections.h): 空の環境マップ。
+    // 映り込み (Reflections.h): 空の環境マップと反射プローブの絵。
     Reflections reflections_;
+    // 反射プローブを撮る中のレンダラー (同じデバイス: 形・絵・影の地図を共有。初めて撮るときに作る) と、「その場で一度」が
+    // 撮る動かない物。
+    std::unique_ptr<Renderer> probeCamera_;
+    bool probesFailed_ = false;
+    std::vector<Box> probeBoxes_;
+    std::vector<MeshDraw> probeMeshes_;
+    void UpdateProbes(ID3D11DeviceContext* ctx, const RenderFrame& f, uint64_t skyPrint);
+    bool CaptureProbeFace(ID3D11DeviceContext* ctx, const RenderFrame& f, const ProbeDraw& p, ProbeState& state, int face, bool staticOnly);
     // ブレンドシェイプとスキニングの Compute Shader (段階 6・7): 形の重みの表・フレームの仕事の表 (描画ごとに 1 つ: 形の表の
     // 範囲・骨の行列の行・置き場所の最初の頂点)・動かした頂点の置き場所 (フレームの全部の描画の分。頂点 1 つに float4 2 つ:
     // (位置, 法線 x) (法線 y z, 0, 0))。どれも大きくなるときだけ作り直す。描くときは、まとめ描き (インスタンス) のまま
