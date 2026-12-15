@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.173",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "エディター: 部品「刃」を置いて向きを決め、インスペクターの「試し斬り」→「斬る」で、シーンの物をその場で斬れます (1 回の Ctrl+Z で戻る)。かけらの形は Assets/Sliced に .glb で書かれ、保存しても斬ったまま残ります。部品「斬れる」の「刃を置く」で、その物を覆う刃を作れます。シーンビューに刃の面と表の向きが出ます",
+          "en": "Editor: place a Blade component, aim it, and use Test cut → Cut in the inspector to cut scene objects right away (one Ctrl+Z undoes it). The pieces' shapes are written to Assets/Sliced as .glb files, so the cut stays after saving. \"Place a blade\" on the Sliceable component makes a blade covering that object. The scene view shows the blade surface and its front direction"
+        }
+      ]
+    },
+    {
       "version": "0.0.172",
       "date": "2026-12-15",
       "items": [
