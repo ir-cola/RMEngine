@@ -102,6 +102,14 @@ foreach ($t in $templates) {
         $failed++
         continue
     }
+    # 起動のロゴ (既定: エンジンのロゴを出す): .rmpak に入り、ゲームが読んで GPU に上げられた (--smoke では見せない)。
+    $splashLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+    if (-not $splashLog.Contains('起動のロゴ: 1 枚 (--smoke では出しません)') -or $splashLog.Contains('起動のロゴの絵')) {
+        Write-Host "NG  $($t[2]): 起動のロゴ (エンジンのロゴ) を読めていません"
+        Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+        $failed++
+        continue
+    }
     # 3D / 2D のテンプレートには BGM がある (Assets/Sounds/bgm.wav の 音源): それが入り (取り込みの設定と
     # 一緒に .rmsound に焼く)、ゲームが読んだ (game.log) - 聞こえたかどうかは別 (音の出ない PC もある)。
     $sound = ''

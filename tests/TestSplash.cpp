@@ -1,13 +1,18 @@
 // 起動のロゴ (game/SplashPlan.h) の純粋な部分: 時計 (フェード・待つ・飛ばす)、ロゴを置く所、書き出しの並び
-// (game_production の SplashPlanOf / SplashLogoPath)、白か黒 (InkOn)。
+// (game_production の SplashPlanOf / SplashLogoPath / MakeRequest)、設定の保存と読み込み、白か黒 (InkOn)。
 
 #include "Test.h"
 
+#include "base/Json.h"
 #include "base/Math.h"
+#include "core/reflect/Data.h"
 #include "game/SplashPlan.h"
 #include "rm_engine/game_production/editor/GameExport.h"
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 using namespace rm;
 
@@ -106,4 +111,72 @@ RM_TEST(Splash_PlanFromSettings) {
     CHECK(InkOn(Color{0, 0, 0, 1}) == (Color{1, 1, 1, 1}));
     CHECK(InkOn(Color{1, 1, 1, 1}) == (Color{0, 0, 0, 1}));
     CHECK(InkOn(Color{0.9f, 0.85f, 0.2f, 1}) == (Color{0, 0, 0, 1}));
+}
+
+RM_TEST(Splash_SettingsSaveAndLoad) {
+    // 書き出しの設定 (.rmpf の "export") に入る起動のロゴ: 保存して読み直すと同じ。既定の値は保存しても既定のまま。
+    game_production::ExportSettings s;
+    s.splash.engineLogo = false;
+    s.splash.seconds = 3.5f;
+    s.splash.fade = 0.2f;
+    s.splash.skippable = false;
+    s.splash.background = {1, 0, 0, 1};
+    s.splash.logos.push_back({AssetRef{"0123456789abcdef"}, 1.5f});
+    const json::Value saved = reflect::Save(s);
+    game_production::ExportSettings back;
+    reflect::Load(back, *json::Parse(json::Write(saved)));
+    CHECK(reflect::Equals(reflect::TypeOf<game_production::ExportSettings>(), &s, &back));
+    CHECK(!back.splash.engineLogo && back.splash.logos.size() == 1 && back.splash.logos[0].image.guid == "0123456789abcdef");
+    // 前の版のプロジェクト ("splash" が無い): 既定 = エンジンのロゴを出す。
+    game_production::ExportSettings old;
+    reflect::Load(old, *json::Parse(R"({"exeName":"Game"})"));
+    CHECK(old.splash.engineLogo && old.splash.logos.empty() && Near(old.splash.seconds, 2));
+    // ゲームに入る並び (rm/splash.json): 書き出しが書いたものを、ゲームが同じに読む。
+    game::SplashPlan plan = game_production::SplashPlanOf(s.splash);
+    plan.cards.push_back({"rm/splash/1.png", 1.5f, false});
+    game::SplashPlan read;
+    reflect::Load(read, *json::Parse(json::Write(reflect::Save(plan))));
+    CHECK(reflect::Equals(reflect::TypeOf<game::SplashPlan>(), &plan, &read));
+}
+
+RM_TEST(Splash_ExportRequest) {
+    // 書き出しの依頼: エンジンのロゴの 1 枚 (絵はエクスポーターが入れる) と、チームのロゴ (元の画像のまま rm/splash/<n>)。
+    namespace fs = std::filesystem;
+    const fs::path root = rmtest::TempPath(L"rm_splash_export");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    {
+        std::ofstream(root / L"Team.PNG", std::ios::binary) << "png-bytes";
+    }
+    game_production::GameExportInput in;
+    in.title = "Splash";
+    in.exeName = "Splash";
+    in.outDir = root / L"Build";
+    in.projectRoot = root;
+    in.scripts.project = root;
+    in.splash.logos = {{AssetRef{"aaaaaaaaaaaaaaaa"}, 1.5f}, {AssetRef{"bbbbbbbbbbbbbbbb"}, 2.f}};
+    in.splashFiles = {root / L"Team.PNG", fs::path()};  // 2 枚目は見つからない
+    std::vector<std::string> notes;
+    editor::exporter::Request req;
+    std::string err;
+    CHECK(game_production::MakeRequest(in, {}, {}, req, [&](const std::string& n) { notes.push_back(n); }, &err));
+    CHECK(req.splash.has_value());
+    if (req.splash) {
+        CHECK(req.splash->cards.size() == 2);
+        if (req.splash->cards.size() == 2) {
+            CHECK(req.splash->cards[0].image == game::kEngineLogoPath && req.splash->cards[0].tint);
+            CHECK(req.splash->cards[1].image == "rm/splash/1.png" && !req.splash->cards[1].tint && Near(req.splash->cards[1].seconds, 1.5f));
+        }
+    }
+    const auto team = std::find_if(req.files.begin(), req.files.end(), [](const pak::Entry& e) { return e.path == "rm/splash/1.png"; });
+    CHECK(team != req.files.end() && team->bytes == "png-bytes");
+    CHECK(std::any_of(notes.begin(), notes.end(), [](const std::string& n) { return n.find("2") != std::string::npos; }));  // 見つからない 2 枚目の知らせ
+    // エンジンのロゴを切って、チームのロゴも無い: ロゴを出さない (並びを入れない)。
+    in.splash = {};
+    in.splash.engineLogo = false;
+    in.splashFiles.clear();
+    CHECK(game_production::MakeRequest(in, {}, {}, req, nullptr, &err));
+    CHECK(!req.splash.has_value());
+    fs::remove_all(root, ec);
 }
