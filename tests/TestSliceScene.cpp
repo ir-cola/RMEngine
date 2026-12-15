@@ -1,7 +1,7 @@
 // つなぎ ゲーム制作 × 形の加工 (plugins/rm_engine/game_x_mesh_edit) のテスト: Play の中でシーンの物を斬る (SliceScene.h)。
 // 元の物が裏・コピーが表のかけらになる・かけらの真ん中が Transform の位置・子は位置の側へ (ワールドの位置は変えない)・
 // 重さを体積で分ける・コライダーがメッシュになる・斬れる回数・スクリプトの表 (rm::Slice) とイベント "Sliced"・
-// 回って鏡に映った物も閉じた形のまま・かけらが時間で消える。
+// 回って鏡に映った物も閉じた形のまま・かけらが時間で消える・物理の当たりがかけらの形になる (止まった物・動く物)。
 
 #include "Test.h"
 
@@ -18,6 +18,7 @@
 #include "rm_engine/game_x_mesh_edit/runtime/sdk/RMSliceAbi.h"
 #include "rm_engine/mesh_edit/runtime/Slice.h"
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <algorithm>
@@ -231,4 +232,71 @@ RM_TEST(SliceScene_SmallPiecesAndFadingPieces) {
     CHECK(Near(Find<game_x_3d::MeshRenderer>(s, r.back)->color.a, 0.6f));
     pieces->Frame(f);  // 1.8 秒
     CHECK(w.destroyAsked.size() == 2);  // (表は消すと頼んだまま Frame を回している: 両方)
+}
+
+// かけらの当たりはかけらの形: 止まった箱を斜めに斬って表のかけらを消すと、上からのレイは斬った面に当たる (元の箱の上ではない)。
+// 動く物のかけら (凸包) は床の上で止まる (床を抜けない)。
+RM_TEST(SliceScene_PiecesCollideWithTheirOwnShape) {
+    Scene s = NewScene();
+    const int floor = s.Create("床");
+    auto& ft = Add<space3d::Transform>(s, floor);
+    ft.position = {0, -0.5f, 0};
+    ft.scale = {20, 1, 20};
+    Add<physics::Collider>(s, floor);
+    // 止まった箱: ワールドで x -1..1・y 0.5..1.5。
+    const int box = s.Create("箱");
+    auto& bt = Add<space3d::Transform>(s, box);
+    bt.position = {0, 1, 0};
+    bt.scale = {2, 1, 1};
+    Add<game_x_3d::MeshRenderer>(s, box).shape = game_x_3d::MeshShape::Box;
+    Sliceable& sl = Add<Sliceable>(s, box);
+    sl.makeDynamic = false;
+    sl.separate = 0;
+    Add<physics::Collider>(s, box);
+    physics::PhysicsWorld w;
+    const Vec3 gravity{0, -9.81f, 0};
+    w.Step(s, 1.f / 60.f, gravity, nullptr, nullptr);
+    auto topAt = [&](float x) {
+        const auto hit = w.Raycast({x, 10, 0}, {0, -1, 0}, 20);
+        return hit ? 10 - hit->distance : -100.f;
+    };
+    CHECK(Near(topAt(0.25f), 1.5f, 0.02f));
+    // 面 x + y = 1 で斬る (表は右上)。
+    WorldBlade cut;
+    cut.blade.origin = {0, 1, 0};
+    cut.blade.across = {1, -1, 0};
+    cut.blade.normal = {1, 1, 0};
+    const SplitResult r = CutInPlay(s, nullptr, box, cut);
+    CHECK(r.front != 0);
+    if (r.front == 0) return;
+    CHECK(Find<physics::Collider>(s, r.front)->shape == physics::Shape::Mesh && Find<physics::Collider>(s, r.back)->shape == physics::Shape::Mesh);
+    const int gone[] = {r.front};
+    s.Delete(gone);
+    w.Step(s, 1.f / 60.f, gravity, nullptr, nullptr);
+    CHECK(Near(topAt(0.25f), 0.75f, 0.02f));   // 裏のかけらの斬った面 (y = 1 - x)
+    CHECK(Near(topAt(-0.5f), 1.5f, 0.02f));    // 斬っていない所は元の高さ
+    CHECK(Near(topAt(0.75f), 0.0f, 0.02f));    // 表のかけらがあった所は、もう床まで何も無い
+
+    // 動く物: 高い所の箱を縦に斬ると、2 つのかけらがそれぞれ床の上に落ちて止まる。
+    const int high = s.Create("高い箱");
+    auto& ht = Add<space3d::Transform>(s, high);
+    ht.position = {6, 3, 0};
+    Add<game_x_3d::MeshRenderer>(s, high).shape = game_x_3d::MeshShape::Box;
+    Add<Sliceable>(s, high);
+    Add<physics::Collider>(s, high);
+    Add<physics::Rigidbody>(s, high).mass = 2;
+    w.Step(s, 1.f / 60.f, gravity, nullptr, nullptr);
+    WorldBlade down;
+    down.blade.origin = {6, 3, 0};
+    down.blade.across = {0, 1, 0};
+    down.blade.normal = {1, 0, 0};
+    const SplitResult d = CutInPlay(s, nullptr, high, down);
+    CHECK(d.front != 0);
+    if (d.front == 0) return;
+    for (int i = 0; i < 240; ++i) w.Step(s, 1.f / 60.f, gravity, nullptr, nullptr);
+    for (const int piece : {d.front, d.back}) {
+        const Vec3 at = WorldAt(s, piece);
+        CHECK(at.y > 0.1f && at.y < 1.0f);  // 床 (y 0) の上 (幅 0.5・高さ 1 のかけら)
+    }
+    CHECK(WorldAt(s, d.front).x > WorldAt(s, d.back).x);  // 表は +X 側
 }

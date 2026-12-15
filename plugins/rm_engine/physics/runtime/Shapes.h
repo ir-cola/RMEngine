@@ -87,8 +87,8 @@ std::vector<Vec3> EllipsePoints(const ShapeDims& dims);
 Vec2 RadiiOf(const ShapeDims& dims);
 
 // --- メッシュ (3D モデル) の部品との組 (2026-11-26) -------------------------------------------------
-// メッシュの部品 (rm::game_x_3d::MeshRenderer) は型の名前とフィールドの名前 ("shape" の列挙の名前・"model"・"made") で読む
-// (物理は前提にゲーム制作 × 3D を持つが、ここは前から名前で読んでいる)。
+// メッシュの部品 (rm::game_x_3d::MeshRenderer) は型の名前とフィールドの名前 ("shape" の列挙の名前・"model") で読む
+// (物理は前提にゲーム制作 × 3D を持つが、ここは前から名前で読んでいる)。保存しない欄 made は欄の一覧に無いので、部品から読む。
 struct MeshSource {
     bool present = false;                       // メッシュの部品がある
     std::optional<space3d::Shape> primitive;    // ファイル無しの形 (箱 / 球 / 円錐 ...)。無し: モデル
