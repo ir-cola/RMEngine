@@ -379,6 +379,7 @@ MeshSource MeshOf(const game_production::SceneEntity& e) {
         if (name == "model" && f.value.type == reflect::FieldType::AssetRef) out.model = *static_cast<const AssetRef*>(f.Get(mr->value.Get()));
         if (name == "archThickness" && f.value.type == reflect::FieldType::Float) out.arch.thickness = *static_cast<const float*>(f.Get(mr->value.Get()));
         if (name == "archSegments" && f.value.type == reflect::FieldType::Int) out.arch.segments = *static_cast<const int*>(f.Get(mr->value.Get()));
+        if (name == "made" && f.value.type == reflect::FieldType::Int) out.made = *static_cast<const int*>(f.Get(mr->value.Get()));
         if (name == "shape" && f.value.type == reflect::FieldType::Enum && f.value.enumType) {
             const int64_t v = f.value.enumType->get(f.Get(mr->value.Get()));
             for (const reflect::EnumItem& item : f.value.enumType->items) {

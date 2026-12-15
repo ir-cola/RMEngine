@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.172",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "ゲーム: 新しいプラグイン「形の加工」とつなぎ「ゲーム制作 × 形の加工」。部品「斬れる」の付いた物を、スクリプトの rm::Slice::Cut (#include \"RMSlice.h\") や部品「刃」で 2 つの物に斬れます。切り口はまっすぐ・くの字・波・弧で、ふたが付き (切り口のマテリアル)、重さは体積で分かれ、少し離れて落ちます。かけらは何度でも (「斬れる回数」まで) 斬れ、ずっと残すか時間で薄くして消すかを選べます",
+          "en": "Games: new plugin \"Mesh editing\" and connector \"Games × Mesh editing\". Objects with the Sliceable component can be cut into two objects with rm::Slice::Cut in scripts (#include \"RMSlice.h\") or a Blade component. Cuts can be straight, bent, wave or arc shaped and get capped (with the cut material); the mass is split by volume and the pieces drift apart. Pieces can be cut again (up to \"Max cuts\") and either stay or fade out after a while"
+        }
+      ]
+    },
+    {
       "version": "0.0.171",
       "date": "2026-12-14",
       "items": [

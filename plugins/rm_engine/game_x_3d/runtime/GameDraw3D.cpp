@@ -23,6 +23,7 @@
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
+#include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
@@ -297,6 +298,7 @@ public:
         std::optional<space3d::Ambient> amb;
         std::unordered_map<int, space3d::Mat4> world;  // 親は TreeOrder で子より先に来る
         shown_.clear();                                 // オンのものの位置 (WorldDrawFrame::world)
+        std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
         drawnWith_.clear();                             // ... と、それらを描くモデル (WorldDrawFrame::model)
         for (const auto& t : f.scene.TreeOrder()) {
             const auto& e = *t.entity;
@@ -330,6 +332,14 @@ public:
             // マテリアルの欄 (MeshRenderer::materials): 形は 0 番、モデルは i 番が自身の i 番の代わり。
             slots_.clear();
             for (const AssetRef& ref : mr->materials) slots_.push_back(MaterialOf(f, ref));
+            // Play の中でその場で作った形 (斬ったかけら: MadeMeshes.h)。無くなっていれば、いつもの形やモデルで。
+            if (const MadeModel* made = mr->made != 0 ? MadeOf(f, mr->made) : nullptr) {
+                meshes_.push_back({made->gpu.get(), w, mr->color, shadow, MeshMaterials(false, made->materials, slots_, Store())});
+                meshes_.back().motionId = MotionIdOf(e.data.id);
+                owners_.push_back({e.data.id, nullptr});
+                drawnWith_[e.data.id] = made->gpu.get();
+                continue;
+            }
             if (const auto shape = ShapeOf(mr->shape)) {
                 if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape, ArchOf(*mr))) {
                     const auto mats = MeshMaterials(true, {}, slots_, Store());
@@ -392,6 +402,7 @@ private:
         if (renderer_.Ready() && generation_ == f.gfx.Generation()) return true;
         pictures3d_.clear();  // (画面ごとの描き手・絵・空・パーティクル)
         models_.clear();  // (もう無いデバイスの上に作ったもの)
+        made_.clear();
         pictures_.clear();
         materials_.clear();
         shaders_.Clear();
@@ -558,6 +569,34 @@ private:
     space3d::Renderer renderer_;  // モデル・絵を GPU に置くもの (最初の画面もこれで描く)
     std::vector<std::unique_ptr<ViewPicture>> pictures3d_;  // GameDrawFrame::views の番号ごと
     std::unordered_map<std::string, Model> models_;
+    // Play の中でその場で作った形 (MadeMeshes.h の番号ごと)。元の形が捨てられたら (from が切れたら) 捨てる。
+    struct MadeModel {
+        std::weak_ptr<const space3d::MeshData> from;
+        std::shared_ptr<const space3d::GpuMesh> gpu;
+        std::vector<space3d::DrawMaterial> materials;  // 元のモデルの分は、そのモデルの絵つきのもの
+    };
+    std::unordered_map<int, MadeModel> made_;
+    const MadeModel* MadeOf(const game_production::GameDrawFrame& f, int id) {
+        const MadeMesh* src = MadeMeshOf(f.scene, id);
+        if (!src || !src->mesh) return nullptr;
+        auto [it, first] = made_.try_emplace(id);
+        MadeModel& m = it->second;
+        if (!first && m.from.lock() == src->mesh) return m.gpu ? &m : nullptr;
+        m = {};
+        m.from = src->mesh;
+        std::string err;
+        m.gpu = renderer_.Upload(*src->mesh, &err);
+        if (!m.gpu) {
+            log::Warn("斬ったかけらの形を GPU に上げられません: {}", err);
+            return nullptr;
+        }
+        const Model* model = src->source.Empty() ? nullptr : ModelOf(f, src->source);
+        for (size_t i = 0; i < src->mesh->materials.size(); ++i) {
+            const bool own = model && i < model->materials.size() && i < static_cast<size_t>(std::max(src->sourceMaterials, 0));
+            m.materials.push_back(own ? model->materials[i] : space3d::MaterialNumbers(src->mesh->materials[i]));
+        }
+        return &m;
+    }
     std::unordered_map<std::string, space3d::TextureRef> pictures_;  // 空の分。アセット id ごと
     std::unordered_map<std::string, std::optional<space3d::DrawMaterial>> materials_;  // .rmmat。アセット id ごと (nullopt: 読めない)
     std::vector<const space3d::DrawMaterial*> slots_;  // 今のエンティティのマテリアルの欄

@@ -105,6 +105,11 @@ public:
     PlayStates& operator=(PlayStates&&) noexcept = default;
     // スロット `key` (システムが何か入れるまでは空)。
     std::shared_ptr<void>& Slot(const std::string& key) { return map_[key]; }
+    // スロット `key` の中身 (まだ何も入っていない: null)。作らない。
+    void* Find(const std::string& key) const {
+        const auto it = map_.find(key);
+        return it != map_.end() ? it->second.get() : nullptr;
+    }
     void Clear() { map_.clear(); }
 
 private:
@@ -123,6 +128,15 @@ public:
         return *static_cast<T*>(slot.get());
     }
     PlayStates& PlayStatesOf() { return playStates_; }
+    // あれば (システムがまだ作っていない: null。作らない: 描き手が読むだけのとき)。`T` は PlayState<T> で作ったものと同じ型。
+    template <class T>
+    T* FindPlayState(const std::string& key) {
+        return static_cast<T*>(playStates_.Find(key));
+    }
+    template <class T>
+    const T* FindPlayState(const std::string& key) const {
+        return static_cast<const T*>(playStates_.Find(key));
+    }
 
     // 今出ている部品の型 (プラグインから)、と、その中でエンティティが複数持てるもの。読み込みは
     // それ以外を未知として読んで持ち続ける (1 つしか許さない型の 2 つ目もそうなる)。Load の前に
