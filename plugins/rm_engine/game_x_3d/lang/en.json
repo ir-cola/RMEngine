@@ -17,7 +17,7 @@
   "影": "Shadows",
   "メッシュ (3D モデル)": "Mesh (3D model)",
   "モデル": "Model",
-  "3D モデルのアセット (.gltf / .glb / .obj / .fbx が読めます)。アセットのパネルからドラッグするか、クリックして選びます": "A 3D model asset (reads .gltf / .glb / .obj / .fbx). Drag one from the Assets panel, or click to choose",
+  "3D モデルのアセット (.gltf / .glb / .vrm / .obj / .fbx が読めます)。アセットのパネルからドラッグするか、クリックして選びます": "A 3D model asset (reads .gltf / .glb / .vrm / .obj / .fbx). Drag one from the Assets panel, or click to choose",
   "影を落とす": "Cast shadows",
   "点ける": "On",
   "外すと照らさず、影も落としません (物はそのまま出ています)": "When off, it lights nothing and casts no shadows (objects still show)",

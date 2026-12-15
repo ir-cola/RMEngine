@@ -1,6 +1,7 @@
 // アニメ塗り (plugins/rm_engine/space3d/runtime/Toon.h・docs/TOON.md) のテスト: 式の HLSL (kToonHlsl) を GPU (無ければ WARP) で
 // 動かす (CPU に同じ式を 2 回書かない)・材質の数の並び・輪郭線の法線・レンダラーがアニメ塗りの材質を描くこと
-// (影が影の色より暗くならない・光で白く飛ばない・逆光で縁が光る)・マテリアル (.rmmat) の欄から描く形へ・焼いたモデルに残ること。
+// (影が影の色より暗くならない・光で白く飛ばない・逆光で縁が光る)・マテリアル (.rmmat) の欄から描く形へ・焼いたモデルに残ること・
+// VRM (Vrm.h): 利用条件・MToon からアニメ塗りへ・表情をブレンドシェイプに。
 
 #include "Test.h"
 
@@ -11,11 +12,13 @@
 #include "rm_engine/space3d/runtime/Texture.h"
 #include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/View.h"
+#include "rm_engine/space3d/runtime/Vrm.h"
 
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -364,4 +367,162 @@ RM_TEST(Toon_BakedModelKeepsToon) {
     const ToonLook& t = back->materials[1].toon;
     CHECK(t.on && t.autoShade && t.rimBack == 3.f && t.outline == ToonOutline::World && t.outlineWidth == 0.02f);
     CHECK(MaterialNumbers(back->materials[1]).toon.on);
+}
+
+// --- VRM ---------------------------------------------------------------------------------------------
+
+namespace {
+
+template <typename T>
+void PutAll(std::vector<uint8_t>& out, std::initializer_list<T> values) {
+    for (const T& v : values) {
+        const auto* p = reinterpret_cast<const uint8_t*>(&v);
+        out.insert(out.end(), p, p + sizeof(T));
+    }
+}
+
+// 三角形 1 つと形 2 つ (A: 頂点 0 を z に 1・B: 頂点 1 を y に 2) の .vrm (GLB)。`material`: マテリアル 0 の残りのキー、`ext`: 一番上の
+// extensions の中身。
+std::vector<uint8_t> VrmGlb(const std::string& material, const std::string& ext) {
+    std::vector<uint8_t> bin;
+    PutAll<float>(bin, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+    PutAll<uint16_t>(bin, {0, 1, 2, 0});
+    PutAll<float>(bin, {0, 0, 1, 0, 0, 0, 0, 0, 0});
+    PutAll<float>(bin, {0, 0, 0, 0, 2, 0, 0, 0, 0});
+    std::string json = std::string(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)") +
+                       R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0,"targets":[{"POSITION":2},{"POSITION":3}]}],)" +
+                       R"("extras":{"targetNames":["A","B"]}}],)" + R"("materials":[{"name":"Skin")" + material + "}]," +
+                       R"("buffers":[{"byteLength":)" + std::to_string(bin.size()) + "}]," +
+                       R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6},)" +
+                       R"({"buffer":0,"byteOffset":44,"byteLength":36},{"buffer":0,"byteOffset":80,"byteLength":36}],)" +
+                       R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)" +
+                       R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},)" +
+                       R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":3,"componentType":5126,"count":3,"type":"VEC3"}],)" +
+                       R"("extensions":{)" + ext + "}}";
+    while (json.size() % 4 != 0) json += ' ';
+    std::vector<uint8_t> glb;
+    PutAll<uint32_t>(glb, {0x46546C67u, 2u, static_cast<uint32_t>(12 + 8 + json.size() + 8 + bin.size())});
+    PutAll<uint32_t>(glb, {static_cast<uint32_t>(json.size()), 0x4E4F534Au});
+    glb.insert(glb.end(), json.begin(), json.end());
+    PutAll<uint32_t>(glb, {static_cast<uint32_t>(bin.size()), 0x004E4942u});
+    glb.insert(glb.end(), bin.begin(), bin.end());
+    return glb;
+}
+
+const MorphTarget* MorphNamed(const MeshData& m, std::string_view name) {
+    for (const MorphTarget& t : m.morphs) {
+        if (t.name == name) return &t;
+    }
+    return nullptr;
+}
+
+// 形 `t` の頂点 `v` の位置の差 (動かない頂点: 0)。
+Vec3 MorphAt(const MorphTarget& t, uint32_t v) {
+    for (size_t k = 0; k < t.vertices.size(); ++k) {
+        if (t.vertices[k] == v) return t.position[k];
+    }
+    return {0, 0, 0};
+}
+
+bool NearV(Vec3 a, Vec3 b) { return std::abs(a.x - b.x) < 1e-5f && std::abs(a.y - b.y) < 1e-5f && std::abs(a.z - b.z) < 1e-5f; }
+bool NearF(float a, float b) { return std::abs(a - b) < 1e-5f; }
+
+const char kVrm1Material[] =
+    R"(,"pbrMetallicRoughness":{"baseColorFactor":[0.5,0.5,0.5,1]},"extensions":{"VRMC_materials_mtoon":{"specVersion":"1.0",)"
+    R"("shadeColorFactor":[0.25,0.2,0.3],"shadingShiftFactor":-0.2,"shadingToonyFactor":0.8,"parametricRimColorFactor":[1,0.5,0],)"
+    R"("parametricRimFresnelPowerFactor":4,"rimLightingMixFactor":1,"outlineWidthMode":"worldCoordinates","outlineWidthFactor":0.01,)"
+    R"("outlineColorFactor":[0.1,0,0],"outlineLightingMixFactor":0.5}})";
+const char kVrm1Ext[] =
+    R"("VRMC_vrm":{"specVersion":"1.0","meta":{"name":"Test","version":"2","authors":["A","B"],"licenseUrl":"https://vrm.dev/licenses/1.0/",)"
+    R"("avatarPermission":"everyone","commercialUsage":"personalProfit","creditNotation":"unnecessary","modification":"allowModification"},)"
+    R"("expressions":{"preset":{"happy":{"morphTargetBinds":[{"node":0,"index":0,"weight":1},{"node":0,"index":1,"weight":0.5}]}},)"
+    R"("custom":{"wink":{"morphTargetBinds":[{"node":0,"index":1,"weight":1}]},"A":{"morphTargetBinds":[{"node":0,"index":1,"weight":1}]}}}})";
+
+}  // namespace
+
+RM_TEST(Vrm_License) {
+    // VRM 1.0: 書いていない欄は仕様の既定 (許さない側)。
+    const auto glb = VrmGlb("", kVrm1Ext);
+    // 頭の 20 バイトから、JSON のチャンクまでで足りる (絵と頂点は読まない)。
+    const size_t end = GlbJsonEnd(std::span(glb).first(20));
+    CHECK(end > 20 && end < glb.size());
+    const auto l = ReadVrmLicense(std::span(glb).first(end));
+    CHECK(l.has_value());
+    if (!l) return;
+    CHECK(l->spec == "1.0" && l->name == "Test" && l->version == "2" && l->authors == "A, B");
+    CHECK(l->avatar == VrmWho::Everyone && l->commercial == VrmCommercial::PersonalProfit && l->credit == VrmCredit::Unnecessary);
+    CHECK(l->modification == VrmModification::Allow && l->violent == VrmAllow::Disallow && l->redistribution == VrmAllow::Disallow);
+    // 途中で切れた・VRM でない glTF・GLB でない頭。
+    CHECK(!ReadVrmLicense(std::span(glb).first(end - 1)));
+    CHECK(!ReadVrmLicense(VrmGlb("", R"("KHR_x":{})")));
+    CHECK(GlbJsonEnd(std::span(glb).subspan(4, 20)) == 0);
+    // VRM 0.x: 無い欄は「書いていない」。CC のライセンスから分かる欄はそこから。
+    const auto v0 = json::Parse(R"({"extensions":{"VRM":{"meta":{"title":"Old","author":"C","allowedUserName":"ExplicitlyLicensedPerson",)"
+                                R"("sexualUssageName":"Disallow","commercialUssageName":"Allow","licenseName":"CC_BY_ND"}}}})");
+    CHECK(v0.has_value());
+    if (!v0) return;
+    const auto l0 = VrmLicenseOf(*v0);
+    CHECK(l0 && l0->spec == "0.x" && l0->name == "Old" && l0->authors == "C" && l0->avatar == VrmWho::Licensed);
+    CHECK(l0 && l0->sexual == VrmAllow::Disallow && l0->violent == VrmAllow::Unknown && l0->commercial == VrmCommercial::Corporation);
+    CHECK(l0 && l0->license == "CC_BY_ND" && l0->credit == VrmCredit::Required && l0->modification == VrmModification::Prohibited &&
+          l0->redistribution == VrmAllow::Allow);
+}
+
+RM_TEST(Vrm_MtoonBecomesToon) {
+    // VRM 1.0 (色は線形): h = dot x 0.5 + 0.5 の境目 (1 - shift) / 2・ぼかし (1 - toony) / 2。
+    const auto doc1 = json::Parse(R"({"shadeColorFactor":[0.25,0.2,0.3],"shadingShiftFactor":-0.2,"shadingToonyFactor":0.8,)"
+                                  R"("rimLightingMixFactor":1,"outlineWidthMode":"screenCoordinates","outlineWidthFactor":0.004})");
+    CHECK(doc1.has_value());
+    if (!doc1) return;
+    const ToonLook t1 = ToonFromMtoon1(*doc1);
+    CHECK(t1.on && NearF(t1.shade.g, 0.2f) && NearF(t1.edge, 0.6f) && NearF(t1.feather, 0.1f) && !t1.rimInShadow);
+    CHECK(t1.outline == ToonOutline::Screen && NearF(t1.outlineWidth, 0.004f));
+    // VRM 0.x (Unity の数。色は画面の色): 境目 (shift + 1) / 2 + (1 - toony) / 4・幅は cm -> m。
+    const auto doc0 = json::Parse(R"({"shader":"VRM/MToon","floatProperties":{"_ShadeShift":0,"_ShadeToony":0.6,"_OutlineWidthMode":1,)"
+                                  R"("_OutlineWidth":0.5},"vectorProperties":{"_ShadeColor":[0.5,0.5,0.5,1]}})");
+    CHECK(doc0.has_value());
+    if (!doc0) return;
+    const ToonLook t0 = ToonFromMtoon0(*doc0);
+    CHECK(t0.on && NearF(t0.edge, 0.6f) && NearF(t0.feather, 0.1f) && NearF(t0.shade.r, ScreenToLinear(0.5f)));
+    CHECK(t0.outline == ToonOutline::World && NearF(t0.outlineWidth, 0.005f));
+    const auto other = json::Parse(R"({"shader":"Standard"})");
+    CHECK(other && !ToonFromMtoon0(*other).on);
+}
+
+RM_TEST(Vrm_ModelReadsMtoonAndExpressions) {
+    std::string error;
+    const auto m = ParseMesh(".VRM", VrmGlb(kVrm1Material, kVrm1Ext), nullptr, &error);
+    CHECK(m.has_value());
+    if (!m) return;
+    // MToon -> アニメ塗り。影の色は色に掛かる (Toon.h) ので、色 (0.5) で割ってある。
+    CHECK(m->materials.size() == 1);
+    if (m->materials.size() != 1) return;
+    const ToonLook& t = m->materials[0].toon;
+    CHECK(t.on && NearF(t.shade.r, 0.5f) && NearF(t.shade.g, 0.4f) && NearF(t.shade.b, 0.6f));
+    CHECK(NearF(t.edge, 0.6f) && NearF(t.feather, 0.1f) && NearF(t.rimPower, 4) && NearF(t.rim.g, 0.5f));
+    CHECK(t.outline == ToonOutline::World && NearF(t.outlineWidth, 0.01f) && NearF(t.outlineLight, 0.5f));
+    // 表情 -> その名前の形 (形を重みで足す)。もうある名前 (A) は足さない。
+    CHECK(m->morphs.size() == 4 && m->morphDefaults.size() == 4);
+    const MorphTarget* happy = MorphNamed(*m, "happy");
+    const MorphTarget* wink = MorphNamed(*m, "wink");
+    CHECK(happy && wink);
+    if (!happy || !wink) return;
+    CHECK(NearV(MorphAt(*happy, 0), {0, 0, 1}) && NearV(MorphAt(*happy, 1), {0, 1, 0}) && NearV(MorphAt(*happy, 2), {0, 0, 0}));
+    CHECK(NearV(MorphAt(*wink, 1), {0, 2, 0}) && NearV(MorphAt(*wink, 0), {0, 0, 0}));
+    CHECK(std::is_sorted(happy->vertices.begin(), happy->vertices.end()));
+    const MorphTarget* a = MorphNamed(*m, "A");
+    CHECK(a && NearV(MorphAt(*a, 0), {0, 0, 1}) && NearV(MorphAt(*a, 1), {0, 0, 0}));
+
+    // VRM 0.x: materialProperties (マテリアルの名前で)・blendShapeGroups (presetName。重みは 0..100)。
+    const std::string ext0 = R"("VRM":{"meta":{"title":"Old"},"materialProperties":[{"name":"Skin","shader":"VRM/MToon",)"
+                             R"("floatProperties":{"_ShadeToony":0.6},"vectorProperties":{"_ShadeColor":[1,1,1,1]}}],)"
+                             R"("blendShapeMaster":{"blendShapeGroups":[{"name":"Joy","presetName":"joy","binds":[{"mesh":0,"index":1,"weight":50}]},)"
+                             R"({"name":"Smile","presetName":"unknown","binds":[{"mesh":0,"index":0,"weight":100}]}]}})";
+    const auto m0 = ParseMesh(".vrm", VrmGlb("", ext0), nullptr, &error);
+    CHECK(m0.has_value());
+    if (!m0) return;
+    CHECK(m0->materials.size() == 1 && m0->materials[0].toon.on && NearF(m0->materials[0].toon.feather, 0.1f));
+    const MorphTarget* joy = MorphNamed(*m0, "joy");
+    const MorphTarget* smile = MorphNamed(*m0, "Smile");
+    CHECK(joy && smile && NearV(MorphAt(*joy, 1), {0, 1, 0}) && NearV(MorphAt(*smile, 0), {0, 0, 1}));
 }

@@ -58,7 +58,7 @@ struct MeshRenderer {
     // 2026-12-11 (docs/NEXT_DESIGN.md 3-b)。コライダーの「メッシュ」も同じ値で当たる。
     RM_PROPERTY(Edit, Label="アーチの太さ", Tooltip="脚と弧の太さ (外の幅に対する割合)", Min=0.05, Max=0.5, Step=0.01, ShowIf="shape=Arch") float archThickness = 0.2f;
     RM_PROPERTY(Edit, Label="アーチを分ける数", Tooltip="弧をいくつの四角に分けるか (多いほど丸い。当たりのかけらの数も同じ)", Min=4, Max=32, ShowIf="shape=Arch") int archSegments = 12;
-    RM_PROPERTY(Edit, Label="モデル", Tooltip="3D モデルのアセット (.gltf / .glb / .obj / .fbx が読めます)。アセットのパネルからドラッグするか、クリックして選びます", AssetKind="model") AssetRef model;  // (形 is モデル)
+    RM_PROPERTY(Edit, Label="モデル", Tooltip="3D モデルのアセット (.gltf / .glb / .vrm / .obj / .fbx が読めます)。アセットのパネルからドラッグするか、クリックして選びます", AssetKind="model") AssetRef model;  // (形 is モデル)
     // マテリアル (Material.h の .rmmat): 形は 0 番で塗る。モデルは i 番がモデル自身の i 番の材質の
     // 代わり (空の欄はモデルのまま)。無い (前のデータ): 形は灰色、モデルはファイルの材質のまま。
     RM_PROPERTY(Edit, Label="マテリアル", Tooltip="見た目 (.rmmat。アセットのパネルの右クリック →「作成」→「マテリアル」で作ります)。形は 1 つ目で塗ります。モデルは i 番目がモデルの i 番目の材質の代わりで、空の欄はモデルのままです", AssetKind=".rmmat")

@@ -309,6 +309,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Material.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialSlots.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Toon.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Vrm.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\SkyShader.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialShader.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MaterialShaders.cpp" />

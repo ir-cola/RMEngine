@@ -51,7 +51,7 @@ Kind KindOf(std::string_view fileName, bool folder) {
         {".png", Kind::Image},  {".ico", Kind::Image},  {".jpg", Kind::Image},  {".jpeg", Kind::Image}, {".bmp", Kind::Image},  {".tga", Kind::Image},
         {".gif", Kind::Image},  {".psd", Kind::Image},  {".dds", Kind::Image},  {".hdr", Kind::Image},  {".exr", Kind::Image},
         {".webp", Kind::Image}, {".tif", Kind::Image},  {".tiff", Kind::Image}, {".obj", Kind::Model},  {".fbx", Kind::Model},
-        {".gltf", Kind::Model}, {".glb", Kind::Model},  {".dae", Kind::Model},  {".blend", Kind::Model}, {".3ds", Kind::Model},
+        {".gltf", Kind::Model}, {".glb", Kind::Model}, {".vrm", Kind::Model},  {".dae", Kind::Model},  {".blend", Kind::Model}, {".3ds", Kind::Model},
         {".ply", Kind::Model},  {".stl", Kind::Model},  {".wav", Kind::Audio},  {".ogg", Kind::Audio},  {".mp3", Kind::Audio},
         {".flac", Kind::Audio}, {".aif", Kind::Audio},  {".aiff", Kind::Audio}, {".mid", Kind::Audio},  {".midi", Kind::Audio},
         {".m4a", Kind::Audio},  {".aac", Kind::Audio},  {".wma", Kind::Audio},
