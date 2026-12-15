@@ -1,7 +1,7 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 18,
+  "nextId": 19,
   "entities": [
     {
       "id": 1,
@@ -712,6 +712,37 @@
             ],
             "alignX": "Center"
           }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 2,
+      "name": "画面のキーボード",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              0,
+              -24
+            ],
+            "size": [
+              1120,
+              440
+            ],
+            "pivot": [
+              0.5,
+              1
+            ],
+            "order": 10
+          }
+        },
+        {
+          "type": "rm::game_ui::UiScreenKeyboard",
+          "data": {}
         }
       ]
     }

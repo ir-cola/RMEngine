@@ -134,6 +134,19 @@ int MakeToggle(Scene& scene, int parent, size_t index) {
     return id;
 }
 
+// 画面のキーボード: 画面の下に横長の枠 (入力欄にパッドで打ち始めると出る)。
+int MakeKeyboard(Scene& scene, int parent, size_t index) {
+    const int id = scene.Create(TrU8("画面のキーボード"), parent, index);
+    if (UiRect* r = Add<UiRect>(scene, id)) {
+        r->anchor = UiAnchor::Bottom;
+        r->pivot = {0.5f, 1};
+        r->position = {0, -24};
+        r->size = {1120, 440};
+    }
+    Add<UiScreenKeyboard>(scene, id);
+    return id;
+}
+
 // スクロール: 枠と、その中の背の高い「中身」と、並んだ項目 (キーとパッドで選ぶと、見えるまで動く)。
 int MakeScroll(Scene& scene, int parent, size_t index) {
     const int id = scene.Create(TrU8("スクロール"), parent, index);
@@ -253,6 +266,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         {.label = TrKey(L"スライダー"), .folder = L"UI", .make = &MakeSlider, .child = true},
         {.label = TrKey(L"トグル"), .folder = L"UI", .make = &MakeToggle, .child = true},
         {.label = TrKey(L"スクロール"), .folder = L"UI", .make = &MakeScroll, .child = true},
+        {.label = TrKey(L"画面のキーボード"), .folder = L"UI", .make = &MakeKeyboard, .child = true},
     };
     for (const auto& item : kItems) registry.Contribute(game_production::kCreateItemPoint, item);
     // 階層に出すそれらの絵。

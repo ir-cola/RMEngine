@@ -546,6 +546,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiMotion.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiControls.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiKeyboard.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\KanaConvert.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptUi.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\TextTable.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Language.cpp" />

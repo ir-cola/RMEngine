@@ -121,6 +121,7 @@ private:
     void DrawSlider(const UiNode& n, const Affine& full, const UiPaint& paint);
     void DrawToggle(const UiNode& n, const Affine& full, const UiPaint& paint);
     void DrawScrollBars(const UiNode& n, const Affine& full);
+    void DrawKeyboard(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset);
     // そのノードを切り取るスクロールの枠 (上の全部) で切り取る / 戻す (軸に沿った切り取り: 回した枠は
     // それを囲む四角。数を返す)。
     int PushClips(const UiTree& tree, int clip, const Affine& toDc);
