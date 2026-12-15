@@ -11,6 +11,8 @@
 
 #include <algorithm>
 
+// rmgen --builtin rm_engine/game_x_mesh_edit が scripts/ から作る (src/RM.ScriptTemplates.targets)。
+extern "C" const RmModule* rm_builtin_scripts__rm_engine__game_x_mesh_edit(const RmApi* api);
 
 namespace rm::game_x_mesh_edit {
 
@@ -67,6 +69,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptSlicePart());
     static const game_production::ScriptHeaderInfo kHeader{"RMSlice.h"};
     registry.Contribute(game_production::kScriptHeaderPoint, kHeader);
+    // テンプレートのスクリプト: マウスで斬る。テンプレートの版: 中身を変えたら上げる (「自分のスクリプトにする」で写したものの先頭に書く)。
+    static const game_production::BuiltinScriptsInfo kScripts{&rm_builtin_scripts__rm_engine__game_x_mesh_edit, "1", "形の加工"};
+    registry.Contribute(game_production::kBuiltinScriptsPoint, kScripts);
 }
 
 }  // namespace rm::game_x_mesh_edit

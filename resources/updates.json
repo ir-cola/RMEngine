@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.174",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "新しいテンプレート「斬るの見本 (3D)」: 投げ上がる果物や木をマウスでなぞって斬ります。テンプレートのスクリプト「マウスで斬る」(どのプロジェクトでも部品として付けられる) つき。スクリプトのビルドは要りません",
+          "en": "New template \"Slicing sample (3D)\": swipe the mouse to cut fruit and wood thrown into the air. Comes with the template script \"Swipe to Cut\" (usable as a component in any project). No script build is needed"
+        }
+      ]
+    },
+    {
       "version": "0.0.173",
       "date": "2026-12-15",
       "items": [

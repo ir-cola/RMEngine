@@ -34,6 +34,7 @@ $templates = @(
     @('rm_engine', 'vehicles', 'vehicle_3d'),
     @('rm_engine', 'animation_x_physics', 'ragdoll_3d'),
     @('rm_engine', 'decals_x_physics', 'decal_3d'),
+    @('rm_engine', 'game_x_mesh_edit', 'slice_3d'),
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample'),
@@ -85,7 +86,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d' -or $t[2] -eq 'slice_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -259,6 +260,22 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。置いたデカール (道の印・影の印) を床と回る台に貼り、テンプレートのスクリプト (弾の跡を撃つ) が Scripts.dll なしで光線の当たった所に弾の跡を貼りました'
+    }
+    # 斬るの見本: テンプレートのスクリプト「マウスで斬る」(ゲーム制作 × 形の加工 に一緒にコンパイルしたもの。Scripts.dll は無い) が
+    # 始まってすぐ、部品「斬れる」の付いた物を rm::Slice::Cut で 2 つに斬った (その場で作った形の描き手と物理も通る) (game.log)。
+    if ($t[2] -eq 'slice_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'マウスで斬る: 初めに [1-9]\d* 個斬りました') { $lacks += 'マウスで斬るが初めに斬っていません' }
+        if ($gameLog -match '斬る: .*(読めません|斬れません)') { $lacks += '斬れない物がありました' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (マウスで斬る) が Scripts.dll なしで、部品「斬れる」の付いた物を 2 つに斬りました'
     }
     # 道の見本: 部品「道に沿って動く」が Play で動き始め、見回りの敵が始めの点で「一周」を送り、テンプレートのスクリプト
     # (道のイベントを出す: プラグイン 道 に一緒にコンパイルしたもの。Scripts.dll は無い) が受け取った。道で動かす「動く床」

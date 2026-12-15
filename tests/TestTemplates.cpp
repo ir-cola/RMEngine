@@ -42,6 +42,9 @@
 #include "rm_engine/decals/runtime/Decal.h"
 #include "rm_engine/decals_x_physics/runtime/Id.h"
 #include "rm_engine/decals_x_physics/runtime/Register.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Id.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Register.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Sliceable.h"
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles/runtime/Register.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
@@ -342,11 +345,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 23);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカールの見本を足した
+    CHECK(tree.templates.size() == 24);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -364,6 +367,9 @@ RM_TEST(Template_ThePlugins) {
     // ラグドールの見本はつなぎ アニメーション × 物理 と、その前提 (アニメーション・物理・3D) を持ってくる。
     const auto doll = TemplatePlugins(tree, tree.Find({"game", "3d", "ragdoll"}));
     CHECK(Has(doll, "animation_x_physics") && Has(doll, "game_x_animation") && Has(doll, "physics") && Has(doll, "space3d") && !Has(doll, "space2d"));
+    // 斬るの見本は形の加工と物理を持ってくる (つなぎ ゲーム制作 × 形の加工 は入れるときに一緒に来る)。
+    const auto slice = TemplatePlugins(tree, tree.Find({"game", "3d", "slice"}));
+    CHECK(Has(slice, "mesh_edit") && Has(slice, "physics") && Has(slice, "space3d") && !Has(slice, "space2d"));
     // ナビの見本はナビゲーションと、そのつなぎ (ゲーム制作 × ナビゲーション) を持ってくる。
     const auto nav = TemplatePlugins(tree, tree.Find({"game", "3d", "navigation"}));
     CHECK(Has(nav, "navigation") && Has(nav, "game_x_navigation") && Has(nav, "space3d"));
@@ -405,6 +411,9 @@ RM_TEST(Template_ThePlugins) {
     registry.BeginPlugin(vehicles::kPluginId.Id());  // (テンプレートのスクリプト 乗り物の操作)
     vehicles::RegisterRuntime(registry);
     registry.EndPlugin();
+    registry.BeginPlugin(game_x_mesh_edit::kPluginId.Id());  // (テンプレートのスクリプト マウスで斬る)
+    game_x_mesh_edit::RegisterRuntime(registry);
+    registry.EndPlugin();
     registry.BeginPlugin(decals_x_physics::kPluginId.Id());  // (テンプレートのスクリプト 弾の跡を撃つ)
     decals_x_physics::RegisterRuntime(registry);
     registry.EndPlugin();
@@ -443,6 +452,8 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_x_animation::Animator>());
             types.push_back(&reflect::TypeOf<animation_x_physics::Ragdoll>());
             types.push_back(&reflect::TypeOf<decals::Decal>());
+            types.push_back(&reflect::TypeOf<game_x_mesh_edit::Sliceable>());
+            types.push_back(&reflect::TypeOf<game_x_mesh_edit::SliceBlade>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
             scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。
