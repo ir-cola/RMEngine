@@ -189,6 +189,28 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 **何に使っているか**: デバッグの窓の「パフォーマンス」(`base/Profiler`・`platform/GpuProfiler`・`ProfilerView`)。
 
+### ペンタブ・液タブの筆圧 (Windows Ink の WM_POINTER と WinTab)
+
+**何か**: ペンの「どれだけ強く押したか」(筆圧) をアプリが受け取る仕組み。Windows には 2 つある。
+
+- **Windows Ink (Pointer Input)**: Windows 8 からの標準。ペンが触れると `WM_POINTERDOWN / UPDATE / UP` が届き、`GetPointerPenInfoHistory` で前のメッセージからの点を全部 (速く描いても途中が抜けない) と筆圧 (0〜1024)・ペンの後ろの消しゴムを取れる。`DefWindowProc` に回すと、Windows が同じ動きのマウスのメッセージも作る (そのマウスの動きは `GetMessageExtraInfo` の印 `0xFF515700` で見分けて、点を 2 回入れない)。押したままにすると右クリックになる動き (press and hold) は `SetWindowFeedbackSetting` で切る
+- **WinTab**: Wacom が昔から使う仕組み。ペンタブのドライバー (XP-Pen・Wacom・Huion) が `System32\wintab32.dll` を入れる。`WTOpen` でウィンドウに「文脈」を開くと、`WT_PACKET` で筆圧の入った小包が届く。DLL はあるときだけ `LoadLibrary` で読み、構造体はヘッダーを使わず自分で書いた (SDK を入れなくてよい)
+- どちらが来るかはドライバーの設定 (XP-Pen なら「Windows Ink」のチェック) で変わるので、**両方を読む**。自動: ペンの `WM_POINTER` が来ればそれ、来なければ 0.1 秒以内の WinTab の筆圧を、マウスの動きの点に付ける (位置はマウスと同じ DIP。タブレットの座標を画面に直さなくてよい)。オプションで片方に決め打ちできる
+
+**どこで使うか**: `platform/PenInput`・`editor/app/ScreenWindow` (`ui::Input::pen` に点を並べる)・絵のソフト。
+
+### 絵を描く計算 (ストロークのマスク・タイルの Undo)
+
+**何か**: ペンの点の並びを、レイヤーのピクセルに描くまでの流れ。
+
+- **点の間を埋める**: 点と点の間を、筆の直径 × 0.1 ごとに「1 押し」(丸いハンコ) に分ける。筆圧は間を直線でつなぐ (`paint::StrokeSpacer`)
+- **ストロークのマスク**: 1 本の線の間は、描く前のレイヤーを持っておき、各ピクセルの「濃さ」(0〜255) を**大きい方**で覚える。描く前 + マスク × 色 で毎回計算し直すので、半透明の色で 1 本の線を自分に重ねても濃くならない (CLIP STUDIO・Photoshop と同じ)。変わった四角だけを合成し直し、GPU の絵にもその四角だけを写す (`ID2D1Bitmap::CopyFromMemory`)
+- **タイルの Undo**: 絵を 64 × 64 のタイルに分け、1 本の線で触ったタイルの「前」と「後」だけを Undo の 1 件にする。4K の絵でも、小さな線は数十 KB で済む
+- **差し込む所**: 線の補正 (手ぶれ補正) は `paint::StrokeFilter`、筆先の形は `paint::BrushTip` という仮想の型にしてある。今は「そのまま」と「丸」の 1 つずつ。後で種類を足すときに流れは変えない
+- 塗りつぶしは横 1 列ずつ広げる方法 (スキャンライン) で、つながっている同じ色の所を探す
+
+**どこで使うか**: `core/paint/Raster`・`core/paint/Stroke` (純粋。`tests/TestPaint.cpp`)・`plugins/rm_engine/illustration`。
+
 ## 4. UI の作り方
 
 ### 自作の即時モード UI (ImGui は使わない)
@@ -2242,6 +2264,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-15 | ペンタブ・液タブの筆圧 (Windows Ink の WM_POINTER と WinTab)・絵を描く計算 (ストロークのマスク・タイルの Undo) を足した |
 | 2026-12-15 | 溶岩の岩肌と太陽の表面 (セルノイズ・熱さの場・粒状斑・縁の帯だけに描く・シェーダーのテスト) |
 | 2026-12-14 | 天気予報 (時刻から直接決まるハッシュの乱数・重みつきで選ぶ・区切りの二分探索・smoothstep の変わり目・ワールドに固定のマスで作り置く) |
 | 2026-12-14 | 2D のパーティクル (正射影の ViewConstants・Direct3D の絵を Direct2D の並びの間に貼る・乗算済みのアルファ) を足した |
