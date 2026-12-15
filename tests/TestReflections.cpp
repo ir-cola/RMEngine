@@ -319,6 +319,8 @@ RM_TEST(Reflect_ProbeComponent) {
     CHECK(d.update == ProbeUpdate::EveryFrame);
     CHECK(game_x_3d::ProbePixels(game_x_3d::ProbeResolution::Low) == 64);
     CHECK(game_x_3d::ToProbeDraw(game_x_3d::ReflectionProbe{}, world, 1).update == ProbeUpdate::Once);
+    probe.bake = game_x_3d::ProbeBake::File;
+    CHECK(game_x_3d::ToProbeDraw(probe, world, 1).update == ProbeUpdate::File);
 }
 
 // GPU: 赤い空の下、磨いた金属の球の後ろ (カメラの後ろ) に緑に光る壁がある。プローブが無いと球の真ん中は空 (赤) を映し、
@@ -406,9 +408,65 @@ RM_TEST(Reflect_ProbeShowsTheRoom) {
         CHECK(r.LastStats().probeFaces == 1);
         CHECK(r.LastStats().probeFilters == (k == 5 ? 1 : 0));
     }
+    // 焼く: 撮った絵を読み、ファイルにして読み直し、GPU に置いて「ファイルから」で描く (撮らない)。
+    std::string why;
+    CHECK(!r.ReadProbe(ctx.Get(), 99, &why) && !why.empty());  // (撮っていない)
+    const auto read = r.ReadProbe(ctx.Get(), probe.id, &why);
+    CHECK(read);
+    if (read) {
+        CHECK(read->size == 128 && read->levels == CubeLevels(128));
+        const auto again = ReadProbeFile(WriteProbeFile(*read), &why);
+        CHECK(again && again->pixels == read->pixels);
+        ProbeDraw baked = probe;
+        baked.id = 8;
+        baked.update = ProbeUpdate::File;
+        baked.baked = again ? r.UploadProbe(*again, &why) : nullptr;
+        CHECK(baked.baked);
+        f.probes = std::span(&baked, 1);
+        picture = r.Render(ctx.Get(), f);
+        CHECK(r.LastStats().probeFaces == 0);
+        CHECK(r.LastStats().probesDrawn == 1);
+        if (picture) {
+            const auto fromFile = centre(picture);
+            CHECK(fromFile[1] > 150 && fromFile[0] < 60);  // 壁 (緑)
+        }
+        // ほかの描き手の絵は使わない (別の GPU かもしれない)。
+        Renderer other;
+        if (other.Init(device.Get(), &error) && other.Ready()) {
+            other.Render(ctx.Get(), f);
+            CHECK(other.LastStats().probesDrawn == 0);
+        }
+    }
     // プローブが無くなった: 絵を捨てて、空に戻る。
     f.probes = {};
     picture = r.Render(ctx.Get(), f);
     CHECK(r.LastStats().probesDrawn == 0);
     if (picture) CHECK(centre(picture)[0] > 150);
+}
+
+// 焼いたプローブのファイル (DDS のキューブマップ): 書いて読むと同じ。ほかのものは読まない。
+RM_TEST(Reflect_ProbeFile) {
+    CHECK(ProbePixelBytes(4, 3) == (16 + 4 + 1) * 8 * 6);
+    ProbeFile p;
+    p.size = 4;
+    p.levels = 3;
+    p.pixels.resize(ProbePixelBytes(4, 3));
+    for (size_t i = 0; i < p.pixels.size(); ++i) p.pixels[i] = static_cast<uint8_t>(i * 7);
+    const std::vector<uint8_t> bytes = WriteProbeFile(p);
+    CHECK(bytes.size() == 148 + p.pixels.size());
+    CHECK(bytes[0] == 'D' && bytes[1] == 'D' && bytes[2] == 'S' && bytes[3] == ' ');
+    std::string why;
+    const auto back = ReadProbeFile(bytes, &why);
+    CHECK(back && back->size == 4 && back->levels == 3 && back->pixels == p.pixels);
+    CHECK(!ReadProbeFile(std::span(bytes).first(bytes.size() - 1), &why) && !why.empty());  // 切れている
+    std::vector<uint8_t> bad = bytes;
+    bad[0] = 'X';
+    CHECK(!ReadProbeFile(bad, &why));
+    bad = bytes;
+    bad[136] = 0;  // キューブマップでない
+    CHECK(!ReadProbeFile(bad, &why));
+    bad = bytes;
+    bad[28] = 9;  // 段が多すぎる (一辺 4 は 3 段まで)
+    CHECK(!ReadProbeFile(bad, &why));
+    CHECK(!ReadProbeFile({}, &why));
 }

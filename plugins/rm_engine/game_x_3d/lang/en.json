@@ -317,7 +317,7 @@
   "毎フレーム少しずつ": "A little every frame",
   "プローブの解像度": "Probe resolution",
   "撮り方": "Capture",
-  "その場で一度: 動かない物を撮り、動かない物・光・空が変わったら撮り直す (1 秒に 1 回まで) / 毎フレーム少しずつ: 動く物も映す (1 フレームに 1 面。重い)": "Once, on the spot: captures the objects that do not move, and captures again when they, the lights or the sky change (at most once a second) / A little every frame: moving objects are reflected too (one face per frame; heavier)",
+  "その場で一度: 動かない物を撮り、動かない物・光・空が変わったら撮り直す (1 秒に 1 回まで) / 毎フレーム少しずつ: 動く物も映す (1 フレームに 1 面。重い) / ファイルから: 焼いたファイルを読むだけ (ゲームで撮らない。一番軽い)": "Once, on the spot: captures the objects that do not move, and captures again when they, the lights or the sky change (at most once a second) / A little every frame: moving objects are reflected too (one face per frame; heavier) / From file: only reads the baked file (nothing is captured in the game; the lightest)",
   "箱の大きさ": "Box size",
   "映り込みが効く範囲 (m)。エンティティの位置が真ん中。回転と大きさ (Transform) は使いません": "The area where the reflection applies (m), centred on the entity. The Transform's rotation and scale are not used",
   "ぼかしの幅": "Blend distance",
@@ -327,5 +327,10 @@
   "大切さ": "Importance",
   "箱が重なったとき、大きい方が勝ちます (同じなら小さい箱が勝つ)": "Where boxes overlap, the higher one wins (if equal, the smaller box wins)",
   "解像度": "Resolution",
-  "1 面の一辺のピクセル。大きいほどくっきり、重い": "Pixels along one side of each face. Larger is sharper and heavier"
+  "1 面の一辺のピクセル。大きいほどくっきり、重い": "Pixels along one side of each face. Larger is sharper and heavier",
+  "ファイルから": "From file",
+  "焼いたファイル": "Baked file",
+  "「焼いてファイルに保存」(インスペクターの上) が作る .rmprobe。シーンビューはその場で撮って見せ、ゲームはこのファイルを読みます": "The .rmprobe made by \"Bake and save to a file\" (at the top of the Inspector). The Scene view captures on the spot to show it; the game reads this file",
+  "焼いてファイルに保存 (シーンビューの今の映り込み)": "Bake and save to a file (the Scene view's current reflection)",
+  "焼く": "Bake"
 }

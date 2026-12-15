@@ -988,6 +988,48 @@ std::shared_ptr<const GpuTexture> Renderer::UploadTexture(const platform::Image&
     return UploadTexture(MakeTexturePixels(rgba, srgb), error, sampling);
 }
 
+std::shared_ptr<const GpuTexture> Renderer::UploadProbe(const ProbeFile& probe, std::string* error) {
+    if (!device_ || probe.size == 0 || probe.levels == 0 || probe.pixels.size() < ProbePixelBytes(probe.size, probe.levels)) {
+        if (error) *error = "焼いたプローブの中身が足りません";
+        return nullptr;
+    }
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = td.Height = probe.size;
+    td.MipLevels = probe.levels;
+    td.ArraySize = kCubeFaces;
+    td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    td.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
+    std::vector<D3D11_SUBRESOURCE_DATA> init(static_cast<size_t>(kCubeFaces) * probe.levels);
+    size_t at = 0;
+    for (uint32_t face = 0; face < kCubeFaces; ++face) {
+        for (uint32_t level = 0; level < probe.levels; ++level) {
+            const size_t edge = std::max<size_t>(probe.size >> level, 1);
+            D3D11_SUBRESOURCE_DATA& d = init[D3D11CalcSubresource(level, face, probe.levels)];
+            d.pSysMem = probe.pixels.data() + at;
+            d.SysMemPitch = static_cast<UINT>(edge * 8);
+            at += edge * edge * 8;
+        }
+    }
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;  // (ビューが持ち続ける)
+    auto out = std::make_shared<GpuTexture>();
+    D3D11_SHADER_RESOURCE_VIEW_DESC vd{};
+    vd.Format = td.Format;
+    vd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
+    vd.TextureCube.MipLevels = probe.levels;
+    if (FAILED(device_->CreateTexture2D(&td, init.data(), &tex)) || FAILED(device_->CreateShaderResourceView(tex.Get(), &vd, &out->view))) {
+        if (error) *error = "焼いたプローブを GPU に置けません";
+        return nullptr;
+    }
+    out->width = out->height = probe.size;
+    out->levels = probe.levels;
+    out->bytes = probe.pixels.size();
+    out->madeBy = id_;
+    return out;
+}
+
 namespace {
 
 // ミップマップ・ストリーミング: これ以下の小さいレベルは、常に GPU にある。

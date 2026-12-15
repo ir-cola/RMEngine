@@ -219,8 +219,22 @@ std::optional<size_t> FieldIndex(const char* name) {
     return std::nullopt;
 }
 
+class SceneView3D;
+SceneView3D* g_probeView = nullptr;  // 最後に描いたシーンビュー (ゲームビューでない): ReadSceneProbe
+
 class SceneView3D final : public game_production::SceneView {
 public:
+    ~SceneView3D() override {
+        if (g_probeView == this) g_probeView = nullptr;
+    }
+    std::optional<space3d::ProbeFile> ReadProbe(int entity, std::string* error) {
+        if (!probeContext_ || !main_.renderer.Ready()) {
+            if (error) *error = "シーンビューがまだ描いていません";
+            return std::nullopt;
+        }
+        return main_.renderer.ReadProbe(probeContext_, static_cast<uint64_t>(static_cast<uint32_t>(entity)), error);
+    }
+
     void Draw(ui::Context& c, const Rect& panel, game_production::SceneViewHost& host) override {
         Rect r = panel;
         if (r.w < 8 || r.h < 8) return;
@@ -1160,7 +1174,11 @@ private:
             if (!gameLook && p.camera) CameraLines(p, selected, host.aspect);
             if (!gameLook && p.light) LightLines(p, selected);
             if (p.probe) {
-                if (p.active) probes_.push_back(game_x_3d::ToProbeDraw(*p.probe, p.world, p.id));  // (オフ: 映さない)
+                if (p.active) {  // (オフ: 映さない)
+                    probes_.push_back(game_x_3d::ToProbeDraw(*p.probe, p.world, p.id));
+                    // 「ファイルから」もその場で撮って見せる (焼くときはこの絵を書く: ReadSceneProbe)。
+                    if (probes_.back().update == space3d::ProbeUpdate::File) probes_.back().update = space3d::ProbeUpdate::Once;
+                }
                 if (selected) ProbeLines(p);
             }
             if (p.marker) continue;
@@ -1339,6 +1357,10 @@ private:
             dc->Flush();
         }
         ID3D11Texture2D* picture = pic.renderer.Render(host.host.Graphics().D3DContext(), f);
+        if (&pic == &main_ && !host.game && !into) {
+            g_probeView = this;  // (焼いてファイルに保存: ReadSceneProbe)
+            probeContext_ = host.host.Graphics().D3DContext();
+        }
         ReportSeen(pic.posers, meshOwners_, pic.renderer.MeshScreenSizes());  // (遠い物の姿勢を間引く)
         if (game_production::ViewReportsWanted() && !overhead_ && (host.game || &pic == &main_) && !into) ReportDrawing(host, pic, f);
         if (!picture) return;
@@ -2130,6 +2152,7 @@ private:
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
     std::vector<space3d::ProbeDraw> probes_;  // 反射プローブ (オンのもの)
+    ID3D11DeviceContext* probeContext_ = nullptr;  // 主の絵を描いた GPU の文脈 (ReadProbe)
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)
     std::unordered_map<std::string, ModelEntry> models_;  // MeshRenderer::model (アセットの id) ごと
     space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
@@ -2167,5 +2190,13 @@ private:
 }  // namespace
 
 std::unique_ptr<game_production::SceneView> CreateSceneView3D() { return std::make_unique<SceneView3D>(); }
+
+std::optional<space3d::ProbeFile> ReadSceneProbe(int entity, std::string* error) {
+    if (!g_probeView) {
+        if (error) *error = "シーンビューが開いていません (シーンビューを開いて、映り込みが出てから焼いてください)";
+        return std::nullopt;
+    }
+    return g_probeView->ReadProbe(entity, error);
+}
 
 }  // namespace rm::game_x_3d

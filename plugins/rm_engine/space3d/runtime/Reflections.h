@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -87,6 +88,20 @@ inline constexpr double kProbeRebakeSeconds = 1.0;  // 「その場で一度」�
 float BoxDistance(Vec3 p, Vec3 center, Vec3 half);
 // 描くときに使うプローブを選ぶ: 箱が目に近い順に `max` 個、それを大切さの大きい順 → 箱の小さい順に並べた番号。
 std::vector<size_t> ChooseProbes(std::span<const ProbeDraw> probes, Vec3 eye, size_t max = kMaxProbesDrawn);
+
+// 焼いたプローブのファイル (.rmprobe。中身は DDS のキューブマップ: R16G16B16A16_FLOAT・ぼかした段つき。
+// ほかのソフトでも開ける)。`pixels`: 面 (+X, -X, +Y, -Y, +Z, -Z) ごとに段 0 .. levels - 1 を、1 行ずつ詰めて並べる
+// (1 ピクセル 8 バイト: 半精度の RGBA)。
+inline constexpr const char* kProbeExtension = ".rmprobe";
+inline constexpr uint32_t kProbeLargest = 1024;  // 読める一辺の上限
+struct ProbeFile {
+    uint32_t size = 0, levels = 0;
+    std::vector<uint8_t> pixels;
+};
+size_t ProbePixelBytes(uint32_t size, uint32_t levels);  // pixels の長さ
+std::vector<uint8_t> WriteProbeFile(const ProbeFile& probe);
+// nullopt: 読めない (*error に理由。日本語)。
+std::optional<ProbeFile> ReadProbeFile(std::span<const uint8_t> bytes, std::string* error);
 
 // 映り込みのシェーダーの部分 (レンダラーのシェーダーの Lights の後につなぐ: RendererShaders.cpp)。
 //   float3 Reflection(float3 wpos, float3 n, float3 v, float rough, float3 f0)
@@ -175,6 +190,8 @@ public:
     // 撮った面 (`from`: R16G16B16A16_FLOAT・1 サンプル・一辺が cube.size) を写す / 6 面がそろったらぼかす。
     void CopyFace(ID3D11DeviceContext* ctx, ProbeState& probe, int face, ID3D11Texture2D* from);
     void FilterProbe(ID3D11DeviceContext* ctx, ProbeState& probe) { Filter(ctx, probe.cube); }
+    // 撮り終えたプローブのぼかした絵を CPU に読む (焼いてファイルに保存)。まだ撮っていない・読めない: nullopt。
+    std::optional<ProbeFile> ReadProbe(ID3D11DeviceContext* ctx, uint64_t id, std::string* error);
     // このフレームに描くプローブ (ChooseProbes の順。kMaxProbesDrawn まで): ProbeDraw と、その絵と段の数 - 1。
     void SetDrawn(std::span<const ProbeDraw* const> probes, std::span<ID3D11ShaderResourceView* const> views, std::span<const uint32_t> levels);
     int ProbesDrawn() const { return drawn_; }

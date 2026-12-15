@@ -510,6 +510,10 @@ public:
     // ミップマップを作り終えたものでの同じ処理 (速い方: GPU へのコピーだけ)。ストリーミング: 今は
     // 小さいレベルだけを送り、Render が絵が近づくにつれて細かいレベルを足す (遠ざかると手放す)。
     std::shared_ptr<const GpuTexture> UploadTexture(const TexturePixels& pixels, std::string* error, const TextureSampling& sampling = {});
+    // 焼いたプローブ (ReadProbeFile) を GPU のキューブマップに (ProbeDraw::baked)。できないときは null と *error。
+    std::shared_ptr<const GpuTexture> UploadProbe(const ProbeFile& probe, std::string* error);
+    // 撮り終えたプローブ (ProbeDraw::id) のぼかした絵を読む (焼いてファイルに保存)。まだ: nullopt と *error。
+    std::optional<ProbeFile> ReadProbe(ID3D11DeviceContext* ctx, uint64_t id, std::string* error) { return reflections_.ReadProbe(ctx, id, error); }
     // 地形の絵 (GpuTerrainMaps) を作る: 粗い絵の中身 (粗い点の数ぶん。heights は 1 点 1 つ、holes は 1 点 1 バイト、first /
     // second は 1 点 4 バイト。行ごと。holes / first / second は空なら全部 0)。区画の絵は空 (区画の表は全部「無い」)。
     // できないときは null と *error。

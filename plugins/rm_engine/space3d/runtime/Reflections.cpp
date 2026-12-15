@@ -8,6 +8,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -644,6 +645,124 @@ void Reflections::Unbind(ID3D11DeviceContext* ctx) {
     ctx->PSSetShaderResources(kEnvironmentSlot, static_cast<UINT>(std::size(none)), none);
     ID3D11Buffer* noCb = nullptr;
     ctx->PSSetConstantBuffers(kReflectionCbSlot, 1, &noCb);
+}
+
+// ---- 焼いたプローブのファイル (DDS) ----
+
+namespace {
+
+// DDS の見出し (Microsoft の DDS_HEADER と DDS_HEADER_DXT10)。
+constexpr uint32_t kDdsMagic = 0x20534444;  // "DDS "
+constexpr uint32_t kDx10 = 0x30315844;      // "DX10"
+constexpr uint32_t kDxgiRgba16Float = 10;   // DXGI_FORMAT_R16G16B16A16_FLOAT
+constexpr uint32_t kDimensionTexture2D = 3;
+constexpr uint32_t kMiscTextureCube = 0x4;
+constexpr size_t kDdsHeaderBytes = 4 + 124 + 20;
+constexpr size_t kPixelBytes = 8;
+
+void Put(std::vector<uint8_t>& out, size_t at, uint32_t v) { std::memcpy(out.data() + at, &v, 4); }
+uint32_t Get(std::span<const uint8_t> in, size_t at) {
+    uint32_t v = 0;
+    std::memcpy(&v, in.data() + at, 4);
+    return v;
+}
+
+}  // namespace
+
+size_t ProbePixelBytes(uint32_t size, uint32_t levels) {
+    size_t face = 0;
+    for (uint32_t l = 0; l < levels; ++l) {
+        const size_t edge = std::max<size_t>(size >> l, 1);
+        face += edge * edge * kPixelBytes;
+    }
+    return face * kCubeFaces;
+}
+
+std::vector<uint8_t> WriteProbeFile(const ProbeFile& probe) {
+    std::vector<uint8_t> out(kDdsHeaderBytes, 0);
+    Put(out, 0, kDdsMagic);
+    Put(out, 4, 124);                                  // dwSize
+    Put(out, 8, 0x1 | 0x2 | 0x4 | 0x8 | 0x1000 | 0x20000);  // CAPS | HEIGHT | WIDTH | PITCH | PIXELFORMAT | MIPMAPCOUNT
+    Put(out, 12, probe.size);                          // dwHeight
+    Put(out, 16, probe.size);                          // dwWidth
+    Put(out, 20, probe.size * static_cast<uint32_t>(kPixelBytes));  // dwPitchOrLinearSize
+    Put(out, 28, probe.levels);                        // dwMipMapCount
+    Put(out, 76, 32);                                  // ddspf.dwSize
+    Put(out, 80, 0x4);                                 // ddspf.dwFlags = FOURCC
+    Put(out, 84, kDx10);                               // ddspf.dwFourCC
+    Put(out, 108, 0x8 | 0x1000 | 0x400000);            // dwCaps = COMPLEX | TEXTURE | MIPMAP
+    Put(out, 112, 0x200 | 0xFC00);                     // dwCaps2 = CUBEMAP と 6 面
+    Put(out, 128, kDxgiRgba16Float);                   // DXT10: dxgiFormat
+    Put(out, 132, kDimensionTexture2D);                // resourceDimension
+    Put(out, 136, kMiscTextureCube);                   // miscFlag
+    Put(out, 140, 1);                                  // arraySize (キューブ 1 つ = 6 面)
+    out.insert(out.end(), probe.pixels.begin(), probe.pixels.end());
+    return out;
+}
+
+std::optional<ProbeFile> ReadProbeFile(std::span<const uint8_t> bytes, std::string* error) {
+    auto fail = [&](const char* why) -> std::optional<ProbeFile> {
+        if (error) *error = why;
+        return std::nullopt;
+    };
+    if (bytes.size() < kDdsHeaderBytes || Get(bytes, 0) != kDdsMagic || Get(bytes, 4) != 124) return fail("DDS のファイルではありません");
+    if (Get(bytes, 84) != kDx10 || Get(bytes, 128) != kDxgiRgba16Float) return fail("半精度の RGBA (R16G16B16A16_FLOAT) ではありません");
+    if ((Get(bytes, 136) & kMiscTextureCube) == 0 || Get(bytes, 140) != 1) return fail("キューブマップ 1 つではありません");
+    ProbeFile p;
+    p.size = Get(bytes, 16);
+    p.levels = std::max<uint32_t>(Get(bytes, 28), 1);
+    if (p.size != Get(bytes, 12) || p.size < 1 || p.size > kProbeLargest) return fail("面の大きさが合いません (正方形で 1024 まで)");
+    if (p.levels > static_cast<uint32_t>(std::bit_width(p.size))) return fail("段の数が多すぎます");
+    const size_t want = ProbePixelBytes(p.size, p.levels);
+    if (bytes.size() - kDdsHeaderBytes < want) return fail("途中で切れています");
+    p.pixels.assign(bytes.begin() + kDdsHeaderBytes, bytes.begin() + static_cast<std::ptrdiff_t>(kDdsHeaderBytes + want));
+    return p;
+}
+
+std::optional<ProbeFile> Reflections::ReadProbe(ID3D11DeviceContext* ctx, uint64_t id, std::string* error) {
+    const ProbeState* st = FindProbe(id);
+    if (!st || !st->cube.ready || !st->cube.filtered) {
+        if (error) *error = "まだ撮り終えていません";
+        return std::nullopt;
+    }
+    const EnvironmentCube& cube = st->cube;
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    ctx->GetDevice(&device);
+    D3D11_TEXTURE2D_DESC td{};
+    cube.filtered->GetDesc(&td);
+    td.Usage = D3D11_USAGE_STAGING;
+    td.BindFlags = 0;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    td.MiscFlags = 0;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, &staging))) {
+        if (error) *error = "読み出し用の絵を GPU に作れません";
+        return std::nullopt;
+    }
+    ctx->CopyResource(staging.Get(), cube.filtered.Get());
+    ProbeFile p;
+    p.size = cube.size;
+    p.levels = cube.levelCount;
+    p.pixels.resize(ProbePixelBytes(p.size, p.levels));
+    size_t at = 0;
+    for (UINT face = 0; face < kCubeFaces; ++face) {
+        for (UINT level = 0; level < cube.levelCount; ++level) {
+            const UINT sub = D3D11CalcSubresource(level, face, cube.levelCount);
+            D3D11_MAPPED_SUBRESOURCE m{};
+            if (FAILED(ctx->Map(staging.Get(), sub, D3D11_MAP_READ, 0, &m))) {
+                if (error) *error = "GPU の絵を読めません";
+                return std::nullopt;
+            }
+            const size_t edge = std::max<size_t>(cube.size >> level, 1);
+            const size_t row = edge * kPixelBytes;
+            for (size_t y = 0; y < edge; ++y) {
+                std::memcpy(p.pixels.data() + at, static_cast<const uint8_t*>(m.pData) + y * m.RowPitch, row);
+                at += row;
+            }
+            ctx->Unmap(staging.Get(), sub);
+        }
+    }
+    return p;
 }
 
 }  // namespace rm::space3d

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.174",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: 反射プローブを「焼いてファイルに保存」できるようにしました (インスペクターの部品の上)。撮り方「ファイルから」のプローブは、ゲームでは撮らずにファイル (.rmprobe) を読みます (一番軽い)",
+          "en": "3D: Reflection Probes can now be baked with \"Bake and save to a file\" (at the top of the component in the Inspector). Probes set to \"From file\" read the file (.rmprobe) in the game instead of capturing (the lightest)"
+        }
+      ]
+    },
+    {
       "version": "0.0.173",
       "date": "2026-12-15",
       "items": [

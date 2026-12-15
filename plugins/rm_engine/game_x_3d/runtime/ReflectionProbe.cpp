@@ -24,7 +24,9 @@ space3d::ProbeDraw ToProbeDraw(const ReflectionProbe& probe, const space3d::Mat4
     d.intensity = std::max(probe.intensity, 0.f);
     d.importance = probe.importance;
     d.resolution = ProbePixels(probe.resolution);
-    d.update = probe.bake == ProbeBake::EveryFrame ? space3d::ProbeUpdate::EveryFrame : space3d::ProbeUpdate::Once;
+    d.update = probe.bake == ProbeBake::EveryFrame ? space3d::ProbeUpdate::EveryFrame
+               : probe.bake == ProbeBake::File      ? space3d::ProbeUpdate::File
+                                                    : space3d::ProbeUpdate::Once;  // (File の絵 baked は呼ぶ側が読む)
     return d;
 }
 

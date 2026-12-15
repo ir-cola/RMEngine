@@ -1,6 +1,7 @@
 ﻿# 3D レンダラーの CPU ベンチマーク (tools/bench3d/Bench3D.cpp) を作って走らせる。GPU が要る。
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench3d\run.ps1 [-Frames 300] [-Case boxes|mesh|drag] [-Sky]
-param([int]$Frames = 300, [ValidateSet('boxes', 'mesh', 'drag')][string]$Case = 'boxes', [switch]$Sky)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench3d\run.ps1 [-Frames 300] [-Case boxes|mesh|drag] [-Sky] [-Probe none|once|every]
+param([int]$Frames = 300, [ValidateSet('boxes', 'mesh', 'drag')][string]$Case = 'boxes', [switch]$Sky,
+      [ValidateSet('none', 'once', 'every')][string]$Probe = 'none')
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -47,5 +48,6 @@ $cmd = "`"$vcvars`" >nul && cl /nologo /std:c++20 /O2 /EHsc /MT /utf-8 /DNOMINMA
        "/link d3d11.lib dxgi.lib d3dcompiler.lib d2d1.lib windowscodecs.lib ole32.lib"
 cmd /c $cmd
 if ($LASTEXITCODE -ne 0) { Write-Host 'BENCH BUILD FAILED'; exit $LASTEXITCODE }
-& (Join-Path $out 'Bench3D.exe') $Frames $Case $(if ($Sky) { 'sky' })
+$probeArg = switch ($Probe) { 'once' { 'probe' } 'every' { 'probeframe' } default { $null } }
+& (Join-Path $out 'Bench3D.exe') $Frames $Case $(if ($Sky) { 'sky' }) $probeArg
 exit $LASTEXITCODE
