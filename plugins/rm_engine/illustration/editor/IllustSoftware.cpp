@@ -25,6 +25,8 @@
 #include "editor/widgets/Widgets.h"
 #include "platform/Image.h"
 #include "platform/Shell.h"
+#include "rm_engine/illustration/editor/CanvasView.h"
+#include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/PaintSettings.h"
 #include "rm_engine/illustration/editor/Picture.h"
 
@@ -61,7 +63,6 @@ constexpr char kCanvasPanel[] = "illust.canvas";
 constexpr char kToolsPanel[] = "illust.tools";
 constexpr char kSettingsPanel[] = "illust.settings";
 constexpr char kColorPanel[] = "illust.color";
-constexpr float kMinZoom = 0.02f, kMaxZoom = 64.f;
 
 paint::Rgba8 ToRgba8(const Color& c) {
     auto ch = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
@@ -128,21 +129,6 @@ float SnapToPixel(float v, float width) {
     return odd ? std::floor(v) + 0.5f : std::round(v);
 }
 
-// Undo の 1 件: する / 戻すの 2 つの関数と、持っているメモリの量。
-class FnCommand final : public ICommand {
-public:
-    FnCommand(std::string label, std::function<void()> redo, std::function<void()> undo, size_t bytes)
-        : label_(std::move(label)), redo_(std::move(redo)), undo_(std::move(undo)), bytes_(bytes) {}
-    void Do() override { redo_(); }
-    void Undo() override { undo_(); }
-    std::string Label() const override { return label_; }
-    size_t Bytes() const override { return bytes_; }
-
-private:
-    std::string label_;
-    std::function<void()> redo_, undo_;
-    size_t bytes_ = 0;
-};
 
 // `a` にあって `b` に無い絵の量 (レイヤーの並びの Undo が、自分だけが持つ絵の分)。
 size_t RasterBytesNotIn(const std::vector<Layer>& a, const std::vector<Layer>& b) {
@@ -168,15 +154,6 @@ BrushValues BrushOf(const S& s) {
 
 enum class Drag { None, Paint, Shape, Line, Pan };
 
-struct View {
-    float zoom = 1, panX = 0, panY = 0;  // panX / panY: 絵の真ん中が、キャンバスの真ん中からどれだけずれているか (DIP)
-    bool flipH = false, flipV = false;    // 表示の反転 (見た目だけ)
-    bool fit = true;                      // 次に描くとき、絵を画面に合わせる
-};
-
-struct Pt {
-    float x = 0, y = 0;
-};
 
 class IllustSoftware final : public editor::Software, public editor::tree::Source {
 public:
@@ -276,6 +253,12 @@ public:
             }
         }
         ContinueDrag(c);
+        if (newDialog_) {
+            // ポップアップ: パネルはこのフレームの入力を受けない (エディターが次のフレームで入れ直す)。最後に上に描く
+            c.SetInputEnabled(false);
+            c.AddOverlay([this, &c] { DrawNewDialog(c); });
+            return;
+        }
         HandleKeys(c);
     }
 
@@ -283,6 +266,7 @@ public:
         const bool has = pic_.has_value();
         return {
             {Tr(L"新しい絵…"), false, [this] { AskNewPicture(); }},
+            {Tr(L"絵を開く…"), false, [this] { PickOpen(); }},
             {Tr(L"PNG をレイヤーに読み込む…"), false, [this] { PickPngLayer(); }, has},
             {Tr(L"PNG に書き出す…"), false, [this] { PickExportFolder(); }, has},
         };
@@ -497,20 +481,33 @@ private:
         log::Info("新しい絵を作りました: {} ({} x {})", PathToUtf8(path.filename()), pic_->width, pic_->height);
     }
 
+    // 新規作成: 名前と縦・横を打つポップアップを開く (DrawNewDialog)。
     void AskNewPicture() {
         ConfirmLeave([this] {
-            static constexpr std::array<std::array<int, 2>, 3> kSizes{{{1920, 1080}, {1080, 1920}, {1024, 1024}}};
-            std::vector<std::wstring> buttons;
-            for (const auto& s : kSizes) buttons.push_back(std::format(L"{} x {}", s[0], s[1]));
-            buttons.push_back(Tr(L"やめる"));
-            host_.Ask(Tr(L"新しい絵"), Tr(L"大きさ (ピクセル) を選びます。Assets/Illustrations/ に作ります。"), std::move(buttons), [this](int b) {
-                if (b < 0 || b >= static_cast<int>(kSizes.size())) return;
-                queued_ = [this, b] {
-                    Picture pic = NewPicture(kSizes[static_cast<size_t>(b)][0], kSizes[static_cast<size_t>(b)][1], TrU8("用紙"), TrU8("レイヤー 1"));
-                    CreateAndOpen(std::move(pic), UniqueFile(host_.GetProject().AssetsDir() / L"Illustrations", TrU8("新しい絵"), kIllustExtension));
-                };
-            });
+            NewDialog d;
+            d.form = lastForm_;
+            d.form.name = TrU8("新しい絵");
+            newDialog_ = std::move(d);
+            host_.Redraw();
         });
+    }
+
+    fs::path IllustrationsDir() const { return host_.GetProject().AssetsDir() / L"Illustrations"; }
+
+    // ファイルから開く: OS のダイアログ (描画の外で開く: host_.PickFile が Defer する)。
+    void PickOpen() {
+        host_.PickFile(Tr(L"絵を開く"), Tr(L"絵 (.rmillust・.png)"), L"*.rmillust;*.png", host_.GetProject().AssetsDir(),
+                       [this](fs::path f) { OpenPicked(f); });
+    }
+
+    void OpenPicked(const fs::path& file) {
+        if (LowerExtension(file) == ".png") {
+            ConfirmLeave([this, file] { MakePictureFromPng(file); });
+            return;
+        }
+        const AssetRef ref = host_.AssetOf(file);
+        if (pic_ && !ref.Empty() && ref == ref_) return;  // (もう開いている)
+        ConfirmLeave([this, file, ref] { OpenFile(file, ref); });
     }
 
     void AskPng(const fs::path& file) {
@@ -530,7 +527,9 @@ private:
         auto raster = ReadPng(file);
         if (!raster) return;
         const std::string stem = PathToUtf8(file.stem());
-        CreateAndOpen(PictureFromRaster(std::move(*raster), stem), UniqueFile(file.parent_path(), stem, kIllustExtension));
+        // (Assets/ の外の PNG: 絵は Assets/Illustrations/ に作る。プロジェクトと一緒に保存されるように)
+        const fs::path dir = host_.AssetOf(file).Empty() ? IllustrationsDir() : file.parent_path();
+        CreateAndOpen(PictureFromRaster(std::move(*raster), stem), UniqueFile(dir, stem, kIllustExtension));
     }
 
     void PickPngLayer() {
@@ -723,17 +722,12 @@ private:
     void PushPixels(uint64_t layerId, paint::TileEdit edit, std::string label) {
         if (edit.Empty()) return;
         fileDirty_ = true;
-        auto e = std::make_shared<const paint::TileEdit>(std::move(edit));
-        const size_t bytes = e->Bytes();
-        auto apply = [this, layerId, e](bool after) {
-            if (!pic_) return;
-            Layer* l = pic_->Find(layerId);
-            if (!l || !l->pixels) return;
-            e->Apply(*l->pixels, after);
+        auto find = [this, layerId]() -> Layer* { return pic_ ? pic_->Find(layerId) : nullptr; };
+        auto applied = [this](paint::IRect r) {
             fileDirty_ = true;
-            MarkDirty(e->Bounds());
+            MarkDirty(r);
         };
-        host_.History().Push(std::make_unique<FnCommand>(std::move(label), [apply] { apply(true); }, [apply] { apply(false); }, bytes));
+        host_.History().Push(MakePixelsCommand(std::move(label), std::move(find), std::move(edit), std::move(applied)));
     }
 
     // ---- 色 -------------------------------------------------------------------------------
@@ -826,38 +820,13 @@ private:
         bitmap_->CopyFromMemory(&dst, upload_.data(), static_cast<UINT32>(stride));
     }
 
-    Rect PictureRect() const {
-        const float w = pic_->width * view_.zoom, h = pic_->height * view_.zoom;
-        const float cx = canvasArea_.x + canvasArea_.w * 0.5f + view_.panX, cy = canvasArea_.y + canvasArea_.h * 0.5f + view_.panY;
-        return {cx - w * 0.5f, cy - h * 0.5f, w, h};
-    }
-
-    // 画面の点 (DIP) -> 絵の点 (ピクセル。ピクセル x は x..x+1)。表示の反転も戻す。
-    Pt ToPicture(float sx, float sy) const {
-        const Rect pr = PictureRect();
-        float u = (sx - pr.x) / view_.zoom, v = (sy - pr.y) / view_.zoom;
-        if (view_.flipH) u = pic_->width - u;
-        if (view_.flipV) v = pic_->height - v;
-        return {u, v};
-    }
-
+    // (式は CanvasView.h: 絵を描くのと同じ)
+    Rect PictureRect() const { return illustration::PictureRect(view_, canvasArea_, pic_->width, pic_->height); }
+    Pt ToPicture(float sx, float sy) const { return illustration::ToPicture(view_, canvasArea_, pic_->width, pic_->height, sx, sy); }
     void FitView() {
-        if (!pic_ || canvasArea_.w < 8 || canvasArea_.h < 8) return;
-        constexpr float kMargin = 24;
-        view_.zoom = std::clamp(std::min((canvasArea_.w - 2 * kMargin) / pic_->width, (canvasArea_.h - 2 * kMargin) / pic_->height), kMinZoom, kMaxZoom);
-        view_.panX = view_.panY = 0;
-        view_.fit = false;
+        if (pic_) illustration::FitView(view_, canvasArea_, pic_->width, pic_->height);
     }
-
-    // `factor` 倍に。(mx, my) の下の絵の点は動かない。
-    void ZoomAt(float mx, float my, float factor) {
-        const Rect pr = PictureRect();
-        const float du = (mx - pr.x) / view_.zoom, dv = (my - pr.y) / view_.zoom;
-        const float z = std::clamp(view_.zoom * factor, kMinZoom, kMaxZoom);
-        view_.panX = (mx - du * z) + pic_->width * z * 0.5f - (canvasArea_.x + canvasArea_.w * 0.5f);
-        view_.panY = (my - dv * z) + pic_->height * z * 0.5f - (canvasArea_.y + canvasArea_.h * 0.5f);
-        view_.zoom = z;
-    }
+    void ZoomAt(float mx, float my, float factor) { illustration::ZoomAt(view_, canvasArea_, pic_->width, pic_->height, mx, my, factor); }
 
     void Hint(std::wstring text) {
         hint_ = std::move(text);
@@ -904,16 +873,13 @@ private:
         tip_ = std::make_unique<paint::RoundTip>(b.hardness / 100.f);
         painter_.Begin(layer.pixels.get(), PaintFor(layer, b.opacity, erase));
         filter_->Begin();
+        smoother_.Begin();
         spacer_.Begin(shape);
         drag_ = Drag::Paint;
         dragLayer_ = layer.id;
         dragErase_ = erase;
-        // 最初の点: このフレームの最後の点 (押す前のマウスの動きは入れない)
-        if (!pen.empty()) {
-            AddPoint(ToPicture(pen.back().x, pen.back().y), pen.back().pressure);
-        } else {
-            AddPoint(p, 1.f);
-        }
+        // このフレームの、押してからの点を全部 (押す前の動きは入れない)。無ければ押した所。
+        if (!AddDownSamples(pen)) AddPoint(p, 1.f);
         MarkDirty(painter_.TakeDirty());
     }
 
@@ -923,8 +889,28 @@ private:
         StampFiltered();
     }
 
+    // 押している間の点 (ui::PenSample::down) を足す。足したら true。
+    bool AddDownSamples(const std::vector<ui::PenSample>& pen) {
+        bool any = false;
+        for (const ui::PenSample& s : pen) {
+            if (!s.down) continue;
+            AddPoint(ToPicture(s.x, s.y), s.pressure);
+            any = true;
+        }
+        return any;
+    }
+
+    // 補正した点 -> 曲線で間を埋める -> 間隔ごとの 1 押し。
     void StampFiltered() {
         for (const paint::StrokePoint& q : filtered_) {
+            smoothed_.clear();
+            smoother_.Add(q, smoothed_);
+            StampSmoothed();
+        }
+    }
+
+    void StampSmoothed() {
+        for (const paint::StrokePoint& q : smoothed_) {
             dabs_.clear();
             spacer_.Add(q, dabs_);
             for (const paint::Dab& d : dabs_) tip_->Stamp(painter_, d);
@@ -935,6 +921,9 @@ private:
         filtered_.clear();
         filter_->Finish(filtered_);
         StampFiltered();
+        smoothed_.clear();
+        smoother_.Finish(smoothed_);
+        StampSmoothed();
         MarkDirty(painter_.TakeDirty());
         PushPixels(dragLayer_, painter_.End(), dragErase_ ? "消しゴムで消す" : "ペンで描く");
         drag_ = Drag::None;
@@ -1032,7 +1021,7 @@ private:
                 if (!in.down[dragButton_]) drag_ = Drag::None;
                 break;
             case Drag::Paint:
-                for (const ui::PenSample& s : in.pen) AddPoint(ToPicture(s.x, s.y), s.pressure);
+                AddDownSamples(in.pen);
                 MarkDirty(painter_.TakeDirty());
                 if (c.KeyPressed(ui::Key::Escape)) {
                     CancelDrag();
@@ -1139,11 +1128,127 @@ private:
         const float cy = r.y + r.h * 0.42f;
         p.Text({r.x + 20, cy - 52, r.w - 40, 24}, Tr(L"絵が開かれていません"),
                {theme::FontSize + 2, true, ui::HAlign::Center, ui::VAlign::Center, false, true, theme::Text});
-        p.Text({r.x + 20, cy - 26, r.w - 40, 40}, Tr(L"新しい絵を作るか、アセットの .rmillust・.png をダブルクリックして開きます。"),
+        p.Text({r.x + 20, cy - 26, r.w - 40, 40}, Tr(L"新しい絵を作るか、絵のファイルを開きます (アセットの .rmillust・.png のダブルクリックでも開けます)。"),
                {theme::FontSize, false, ui::HAlign::Center, ui::VAlign::Top, true, false, theme::TextDim});
-        const std::wstring label = Tr(L"新しい絵…");
-        const float bw = w::ButtonWidth(c, label);
-        if (w::Button(c, "illust.new", {r.x + (r.w - bw) * 0.5f, cy + 22, bw, 28}, label, w::ButtonKind::Primary)) AskNewPicture();
+        const std::wstring create = Tr(L"新規作成…"), open = Tr(L"ファイルから開く…");
+        const float bw = std::max({w::ButtonWidth(c, create), w::ButtonWidth(c, open), 140.f});
+        constexpr float kGap = 12, kH = 32;
+        const float x0 = r.x + (r.w - (2 * bw + kGap)) * 0.5f;
+        if (w::Button(c, "illust.new", {x0, cy + 22, bw, kH}, create, w::ButtonKind::Primary)) AskNewPicture();
+        if (w::Button(c, "illust.open", {x0 + bw + kGap, cy + 22, bw, kH}, open)) PickOpen();
+    }
+
+    // ---- 新規作成のポップアップ -------------------------------------------------------------------
+    static std::wstring ProblemText(const FormCheck& chk) {
+        switch (chk.problem) {
+            case FormProblem::None: return {};
+            case FormProblem::NameEmpty: return Tr(L"名前を入れてください。");
+            case FormProblem::NameBadChar: return Tr(L"名前に、ファイル名に使えない記号があります (/ : * ? < > | など。最後の「.」も)。");
+            case FormProblem::HeightNotNumber: return Tr(L"縦に数を入れてください。");
+            case FormProblem::WidthNotNumber: return Tr(L"横に数を入れてください。");
+            case FormProblem::HeightTooSmall: return Tr(L"縦は 1 px 以上にしてください。");
+            case FormProblem::WidthTooSmall: return Tr(L"横は 1 px 以上にしてください。");
+            case FormProblem::HeightTooLarge: return TrF(L"縦は {} px までです。", paint::Raster::kMaxSide);
+            case FormProblem::WidthTooLarge: return TrF(L"横は {} px までです。", paint::Raster::kMaxSide);
+        }
+        return {};
+    }
+
+    void DrawNewDialog(ui::Context& c) {
+        if (!newDialog_) return;
+        const bool was = c.InputEnabled();
+        c.SetInputEnabled(true);
+        auto& p = c.P();
+        NewDialog& d = *newDialog_;
+        NewPictureForm& f = d.form;
+        constexpr float kField = 32, kRowGap = 8, kPresetH = 34, kPresetGap = 6;
+        const auto presets = SizePresets();
+        const int rows = static_cast<int>((presets.size() + 1) / 2);
+        const float height = 20 + 4 + kField + 14 + 2 * kField + kRowGap + 16 + 20 + 4 + rows * kPresetH + (rows - 1) * kPresetGap + 14 + 40 + 12 + 36 + 56;
+        const Rect cr = w::BeginModal(c, 580, height, Tr(L"新しい絵"));
+        const ui::TextStyle label{12, true, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
+        const ui::TextStyle unit{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
+        float y = cr.y;
+
+        // 名前 (ファイル名)
+        p.Text({cr.x, y, cr.w, 20}, Tr(L"名前"), label);
+        y += 24;
+        if (d.focusName) {
+            c.FocusText(c.MakeId("illust.new.name"), Utf8ToWide(f.name), true);
+            d.focusName = false;
+        }
+        w::TextField(c, "illust.new.name", {cr.x, y, cr.w, kField}, f.name, Tr(L"絵の名前"));
+        y += kField + 14;
+
+        // 縦・横 (上が縦、下が横)
+        constexpr float kLabelW = 36, kFieldW = 150;
+        p.Text({cr.x, y, kLabelW, kField}, Tr(L"縦"), label);
+        w::TextField(c, "illust.new.h", {cr.x + kLabelW, y, kFieldW, kField}, f.height, {}, true, true);
+        p.Text({cr.x + kLabelW + kFieldW + 8, y, 30, kField}, L"px", unit);
+        const float y2 = y + kField + kRowGap;
+        p.Text({cr.x, y2, kLabelW, kField}, Tr(L"横"), label);
+        w::TextField(c, "illust.new.w", {cr.x + kLabelW, y2, kFieldW, kField}, f.width, {}, true, true);
+        p.Text({cr.x + kLabelW + kFieldW + 8, y2, 30, kField}, L"px", unit);
+        const std::wstring swap = Tr(L"縦と横を入れ替える");
+        const float sx = cr.x + kLabelW + kFieldW + 52;
+        if (w::Button(c, "illust.new.swap", {sx, y + (kField + kRowGap) * 0.5f, std::min(w::ButtonWidth(c, swap), cr.Right() - sx), kField}, swap)) {
+            c.ClearFocus();  // (打ちかけの欄の文字ごと入れ替える)
+            f.Swap();
+        }
+        y = y2 + kField + 16;
+
+        // 大きさのテンプレート (2 列)
+        p.Text({cr.x, y, cr.w, 20}, Tr(L"大きさのテンプレート"), label);
+        y += 24;
+        const float colW = (cr.w - kPresetGap) * 0.5f;
+        for (size_t i = 0; i < presets.size(); ++i) {
+            const SizePreset& sp = presets[i];
+            const Rect b{cr.x + static_cast<float>(i % 2) * (colW + kPresetGap), y + static_cast<float>(i / 2) * (kPresetH + kPresetGap), colW, kPresetH};
+            if (w::PresetButton(c, std::format("illust.new.preset.{}", i), b, Tr(sp.name), TrF(L"横 {} x 縦 {}", sp.width, sp.height), f.Matches(sp))) {
+                c.ClearFocus();
+                f.Apply(sp);
+            }
+        }
+        y += rows * kPresetH + (rows - 1) * kPresetGap + 14;
+
+        // 作れるか・どこに作るか
+        const FormCheck chk = CheckForm(f);
+        std::wstring note;
+        ui::TextStyle noteStyle{12, false, ui::HAlign::Left, ui::VAlign::Top, true, false, theme::TextDim};
+        fs::path target;
+        if (!chk.Ok()) {
+            note = ProblemText(chk);
+            noteStyle.color = theme::Warn;
+        } else {
+            target = UniqueFile(IllustrationsDir(), chk.name, kIllustExtension);
+            const std::string stem = PathToUtf8(target.stem());
+            const uint64_t mb = (LayerBytes(chk.width, chk.height) + (1u << 20) - 1) >> 20;
+            note = TrF(L"Assets/Illustrations/{}.rmillust に作ります (白い用紙の上に透明なレイヤー)。レイヤー 1 枚で {} MB。", Utf8ToWide(stem), mb);
+            if (stem != chk.name) note += L" " + TrF(L"同じ名前の絵があるので「{}」にします。", Utf8ToWide(stem));
+            if (mb >= 64) {
+                note += L" " + Tr(L"大きな絵です。レイヤーを足すほどメモリを使い、描くのが重くなることがあります。");
+                noteStyle.color = theme::Warn;
+            }
+        }
+        p.Text({cr.x, y, cr.w, 40}, note, noteStyle);
+
+        // 戻る (左)・作成 (右)
+        const Rect create{cr.Right() - 120, cr.Bottom() - 36, 120, 36};
+        const Rect back{cr.x, create.y, 110, 36};
+        if (w::Button(c, "illust.new.back", back, Tr(L"戻る")) || c.KeyPressed(ui::Key::Escape)) {
+            c.ClearFocus();
+            newDialog_.reset();
+            c.RequestRedraw();
+        } else if ((w::Button(c, "illust.new.create", create, Tr(L"作成"), w::ButtonKind::Primary, chk.Ok()) || (chk.Ok() && c.KeyPressed(ui::Key::Enter)))) {
+            c.ClearFocus();
+            lastForm_ = f;
+            newDialog_.reset();
+            queued_ = [this, pw = chk.width, ph = chk.height, target] {
+                CreateAndOpen(NewPicture(pw, ph, TrU8("用紙"), TrU8("レイヤー 1")), target);
+            };
+            c.RequestRedraw();
+        }
+        c.SetInputEnabled(was);
     }
 
     void HandleCanvasInput(ui::Context& c, const Rect& area) {
@@ -1154,6 +1259,9 @@ private:
             c.RequestRedraw();
         }
         if (!hovered || drag_ != Drag::None) return;
+        // キャンバスを押した: 文字の欄からキーを離す (# の欄・道具の設定の数のあと、Ctrl+Z が絵の Undo に届くように。
+        // 欄は、離れたときに打った値を入れる)
+        if (c.MousePressed(ui::Mouse::Left) || c.MousePressed(ui::Mouse::Middle)) c.ClearFocus();
         const bool space = c.Focused() == 0 && c.KeyDown(ui::Key::Space);
         if (c.MousePressed(ui::Mouse::Middle) || (c.MousePressed(ui::Mouse::Left) && (tools_.tool == Tool::Hand || space))) {
             drag_ = Drag::Pan;
@@ -1284,6 +1392,12 @@ private:
     bool fileDirty_ = false;  // ファイルに書いていない変更がある (次の保存で書く)
     bool writing_ = false;    // SaveData が絵を渡した (Saved で fileDirty_ を下ろす)
     uint64_t infoSig_ = 0;
+    struct NewDialog {
+        NewPictureForm form;
+        bool focusName = true;
+    };
+    std::optional<NewDialog> newDialog_;  // 新規作成のポップアップ (開いている間)
+    NewPictureForm lastForm_{"", "4093", "2894"};  // 前に作った大きさ (最初は A4 350dpi)
     std::function<void()> queued_;  // 質問に答えた後にすること (次の Tick で。質問は同時に 1 つだけなので)
 
     // 合成した絵と、その GPU の写し
@@ -1317,8 +1431,9 @@ private:
     paint::MaskedPaint painter_;
     std::unique_ptr<paint::StrokeFilter> filter_ = std::make_unique<paint::StrokeFilter>();  // 線の補正 (今は「そのまま」。後で手ぶれ補正)
     std::unique_ptr<paint::BrushTip> tip_;                                                    // 筆先 (今は丸。後で筆の種類)
+    paint::CurveSmoother smoother_;  // 点の間を曲線で埋める (速く描いても角ばらない)
     paint::StrokeSpacer spacer_;
-    std::vector<paint::StrokePoint> filtered_;
+    std::vector<paint::StrokePoint> filtered_, smoothed_;
     std::vector<paint::Dab> dabs_;
 };
 

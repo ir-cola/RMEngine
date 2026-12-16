@@ -49,6 +49,7 @@ using WTInfoWFn = UINT(WINAPI*)(UINT, UINT, LPVOID);
 using WTOpenWFn = HANDLE(WINAPI*)(HWND, LogContextW*, BOOL);
 using WTCloseFn = BOOL(WINAPI*)(HANDLE);
 using WTPacketFn = BOOL(WINAPI*)(HANDLE, UINT, LPVOID);
+using WTOverlapFn = BOOL(WINAPI*)(HANDLE, BOOL);
 
 struct WinTabDll {
     HMODULE dll = nullptr;
@@ -56,6 +57,7 @@ struct WinTabDll {
     WTOpenWFn open = nullptr;
     WTCloseFn close = nullptr;
     WTPacketFn packet = nullptr;
+    WTOverlapFn overlap = nullptr;  // (無くてもよい)
     bool ok = false;
 };
 
@@ -69,6 +71,7 @@ const WinTabDll& Dll() {
         w.open = reinterpret_cast<WTOpenWFn>(reinterpret_cast<void*>(GetProcAddress(w.dll, "WTOpenW")));
         w.close = reinterpret_cast<WTCloseFn>(reinterpret_cast<void*>(GetProcAddress(w.dll, "WTClose")));
         w.packet = reinterpret_cast<WTPacketFn>(reinterpret_cast<void*>(GetProcAddress(w.dll, "WTPacket")));
+        w.overlap = reinterpret_cast<WTOverlapFn>(reinterpret_cast<void*>(GetProcAddress(w.dll, "WTOverlap")));
         w.ok = w.info && w.open && w.close && w.packet && w.info(0, 0, nullptr) != 0;
         if (w.ok) {
             log::Info("ペン: WinTab (wintab32.dll) があります");
@@ -86,8 +89,9 @@ void SetPenApi(PenApi api) { g_api.store(static_cast<int>(api), std::memory_orde
 PenApi GetPenApi() { return static_cast<PenApi>(g_api.load(std::memory_order_relaxed)); }
 
 bool MouseMessageFromPen() {
-    // ペン・タッチから作られたマウスのメッセージには、この印が付く (MI_WP_SIGNATURE)。
-    return (static_cast<uint64_t>(GetMessageExtraInfo()) & 0xFFFFFF00u) == 0xFF515700u;
+    // ペン・タッチから作られたマウスのメッセージには、この印が付く (MI_WP_SIGNATURE)。0x80 はタッチ
+    // (タッチはマウスとして使う: ペンのように自分では読まない)。
+    return (static_cast<uint64_t>(GetMessageExtraInfo()) & 0xFFFFFF80u) == 0xFF515700u;
 }
 
 WinTab::~WinTab() { Close(); }
@@ -109,6 +113,10 @@ void WinTab::Open(HWND hwnd) {
     if (d.info(kWtiDevices, kDvcNPressure, &pressure) && pressure.axMax > 0) maxPressure_ = static_cast<float>(pressure.axMax);
     ctx_ = d.open(hwnd, &lc, TRUE);
     if (ctx_) log::Info("ペン: WinTab を開きました (筆圧の最大 {})", static_cast<int>(maxPressure_));
+}
+
+void WinTab::BringToFront() {
+    if (ctx_ && Dll().overlap) Dll().overlap(static_cast<HANDLE>(ctx_), TRUE);
 }
 
 void WinTab::Close() {

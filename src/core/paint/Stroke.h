@@ -1,7 +1,8 @@
 #pragma once
 // ストローク (ペンで引く 1 本の線) の流れ。純粋 - tests/TestPaint.cpp でテストする。設計: docs/PAINT.md 7 章。
 //
-//   ペンの点 → StrokeFilter (線の補正) → StrokeSpacer (間隔ごとの 1 押し) → BrushTip (1 押しの形) → MaskedPaint
+//   ペンの点 → StrokeFilter (線の補正) → CurveSmoother (点の間を曲線で埋める) → StrokeSpacer (間隔ごとの 1 押し)
+//            → BrushTip (1 押しの形) → MaskedPaint
 //
 // 線の補正 (手ぶれ補正) と筆の種類は後で足す: StrokeFilter / BrushTip を受け継いだ型を足せば、絵のソフトの
 // ほかの所は変えなくてよい。今あるのは「そのまま」(StrokeFilter そのもの) と「丸」(RoundTip) だけ。
@@ -27,6 +28,26 @@ public:
     virtual void Add(const StrokePoint& p, std::vector<StrokePoint>& out) { out.push_back(p); }
     // ペンを離した: 残りの点を `out` に足す。
     virtual void Finish(std::vector<StrokePoint>& out) { (void)out; }
+};
+
+// 点と点を曲線でつなぎ、間を細かい点で埋める (向心 Catmull-Rom: 点が近くても輪や尖りができない)。
+// ペンやマウスの点は 1 秒に 100 回ほど: 速く描くと点がまばらで、直線でつなぐと角ばる。曲線は入ってきた点を
+// 必ず通る。曲がり方は次の点で決まるので 1 点遅れて出し、Finish で最後の区間を出す。筆圧は点の間で直線。
+class CurveSmoother {
+public:
+    static constexpr float kStep = 1.f;      // 埋める点の間隔 (ピクセル。これより細かくは出さない)
+    static constexpr float kMinMove = 0.2f;  // これより近い点は位置を足さない (筆圧だけ新しくする)
+
+    void Begin();
+    void Add(const StrokePoint& p, std::vector<StrokePoint>& out);
+    void Finish(std::vector<StrokePoint>& out);
+
+private:
+    // p1 から p2 までの曲線 (p1 は出さず、p2 は出す)。p0・p3 は前後の点 (曲がり方)。
+    static void Segment(StrokePoint p0, const StrokePoint& p1, const StrokePoint& p2, StrokePoint p3, std::vector<StrokePoint>& out);
+
+    StrokePoint pts_[3];  // まだ曲線にしていない、最後の点たち (古い順)
+    int count_ = 0;
 };
 
 // 1 押し。

@@ -14,6 +14,73 @@ float DabRadius(const StrokeShape& s, float pressure) {
 
 float DabStrength(const StrokeShape& s, float pressure) { return s.pressureOpacity ? std::clamp(pressure, 0.f, 1.f) : 1.f; }
 
+void CurveSmoother::Begin() { count_ = 0; }
+
+void CurveSmoother::Add(const StrokePoint& p, std::vector<StrokePoint>& out) {
+    if (count_ > 0) {
+        StrokePoint& last = pts_[count_ - 1];
+        const float dx = p.x - last.x, dy = p.y - last.y;
+        if (dx * dx + dy * dy < kMinMove * kMinMove) {
+            last.pressure = p.pressure;
+            return;
+        }
+    }
+    switch (count_) {
+        case 0:
+            out.push_back(p);  // 最初の点はすぐ (押しただけでも点が付く)
+            pts_[0] = p;
+            count_ = 1;
+            break;
+        case 1:
+            pts_[1] = p;
+            count_ = 2;
+            break;
+        case 2:
+            Segment(pts_[0], pts_[0], pts_[1], p, out);  // (最初の区間: その前の点は無い)
+            pts_[2] = p;
+            count_ = 3;
+            break;
+        default:
+            Segment(pts_[0], pts_[1], pts_[2], p, out);
+            pts_[0] = pts_[1];
+            pts_[1] = pts_[2];
+            pts_[2] = p;
+            break;
+    }
+}
+
+void CurveSmoother::Finish(std::vector<StrokePoint>& out) {
+    if (count_ == 2) Segment(pts_[0], pts_[0], pts_[1], pts_[1], out);
+    if (count_ == 3) Segment(pts_[0], pts_[1], pts_[2], pts_[2], out);
+    count_ = 0;
+}
+
+void CurveSmoother::Segment(StrokePoint p0, const StrokePoint& p1, const StrokePoint& p2, StrokePoint p3, std::vector<StrokePoint>& out) {
+    auto dist = [](const StrokePoint& a, const StrokePoint& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); };
+    const float d12 = dist(p1, p2);
+    // 端 (前後の点が無い・同じ): 向こう側へ同じだけ伸ばした点にする (端でまっすぐ出ていく)
+    if (dist(p0, p1) < 1e-4f) p0 = {2 * p1.x - p2.x, 2 * p1.y - p2.y, p1.pressure};
+    if (dist(p2, p3) < 1e-4f) p3 = {2 * p2.x - p1.x, 2 * p2.y - p1.y, p2.pressure};
+    // 向心: 点の間の「時間」を距離の平方根に (Barry-Goldman の式)
+    const float t0 = 0, t1 = t0 + std::sqrt(dist(p0, p1)), t2 = t1 + std::sqrt(d12), t3 = t2 + std::sqrt(dist(p2, p3));
+    const int n = std::clamp(static_cast<int>(std::ceil(d12 / kStep)), 1, 512);
+    auto lerp = [](float a, float b, float ta, float tb, float t) { return tb - ta < 1e-6f ? a : (a * (tb - t) + b * (t - ta)) / (tb - ta); };
+    for (int i = 1; i <= n; ++i) {
+        const float u = static_cast<float>(i) / n;
+        if (i == n) {
+            out.push_back(p2);  // (曲線は点を必ず通る: 端は丸めずにその点)
+            break;
+        }
+        const float t = t1 + (t2 - t1) * u;
+        auto at = [&](float StrokePoint::*c) {
+            const float a1 = lerp(p0.*c, p1.*c, t0, t1, t), a2 = lerp(p1.*c, p2.*c, t1, t2, t), a3 = lerp(p2.*c, p3.*c, t2, t3, t);
+            const float b1 = lerp(a1, a2, t0, t2, t), b2 = lerp(a2, a3, t1, t3, t);
+            return lerp(b1, b2, t1, t2, t);
+        };
+        out.push_back({at(&StrokePoint::x), at(&StrokePoint::y), p1.pressure + (p2.pressure - p1.pressure) * u});
+    }
+}
+
 void StrokeSpacer::Begin(const StrokeShape& shape) {
     shape_ = shape;
     started_ = false;

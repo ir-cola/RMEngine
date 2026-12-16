@@ -3,6 +3,38 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.182",
+      "date": "2026-12-16",
+      "items": [
+        {
+          "ja": "イラスト: 絵が開いていないキャンバスに「新規作成…」と「ファイルから開く…」を置きました",
+          "en": "Illustration: an empty canvas now shows \"New…\" and \"Open from file…\""
+        },
+        {
+          "ja": "イラスト: 新しい絵のポップアップで、名前と縦・横 (px) を自分で打てるようにしました。縦と横の入れ替えと、大きさのテンプレート 8 つ (A4・A5 350dpi、4K、2K、Live2D モデル、Twitter のヘッダー、LINE スタンプ、4:3) があります",
+          "en": "Illustration: the new picture popup lets you type the name, height and width (px). It can swap height and width and has 8 size templates (A4 and A5 at 350 dpi, 4K, 2K, Live2D model, Twitter header, LINE sticker, 4:3)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.181",
+      "date": "2026-12-16",
+      "items": [
+        {
+          "ja": "イラスト: 新しい絵が作れなかったのを直しました (PNG が書けなかった)",
+          "en": "Illustration: fixed new pictures failing to be created (PNG could not be written)"
+        },
+        {
+          "ja": "イラスト: ペンで描くと線が 2 重になる・筆圧が効かない・線が途切れるのを直しました。速く描いても線が角ばらず、なめらかな曲線になります",
+          "en": "Illustration: fixed doubled lines, missing pen pressure and broken lines when drawing with a pen. Fast strokes now become smooth curves instead of corners"
+        },
+        {
+          "ja": "イラスト: 表示を反転したときの描く位置と、Ctrl+Z / Ctrl+Y が効かないことがあるのを直しました",
+          "en": "Illustration: fixed the drawing position with a flipped view, and Ctrl+Z / Ctrl+Y sometimes not working"
+        }
+      ]
+    },
+    {
       "version": "0.0.180",
       "date": "2026-12-15",
       "items": [

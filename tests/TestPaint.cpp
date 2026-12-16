@@ -7,7 +7,9 @@
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace rm::paint;
 
@@ -222,4 +224,70 @@ RM_TEST(PaintShapesAndSnap) {
     x = 5, y = -2;
     MakeSquare(0, 0, x, y);
     CHECK(x == 5 && y == -5);
+}
+
+namespace {
+std::vector<StrokePoint> Smooth(const std::vector<StrokePoint>& in) {
+    CurveSmoother sm;
+    sm.Begin();
+    std::vector<StrokePoint> out;
+    for (const StrokePoint& p : in) sm.Add(p, out);
+    sm.Finish(out);
+    return out;
+}
+float Dist(const StrokePoint& a, const StrokePoint& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
+}  // namespace
+
+// 曲線は入ってきた点を全部通り、最初と最後の点で始まって終わる。間は細かい (途切れない)。
+RM_TEST(CurveSmootherPassesThroughPointsAndFillsGaps) {
+    const std::vector<StrokePoint> in{{10, 10, 0.2f}, {60, 15, 0.4f}, {90, 70, 0.6f}, {40, 100, 0.8f}, {0, 60, 1.f}};
+    const std::vector<StrokePoint> out = Smooth(in);
+    CHECK(!out.empty());
+    CHECK(Dist(out.front(), in.front()) < 1e-4f);
+    CHECK(Dist(out.back(), in.back()) < 1e-4f);
+    for (const StrokePoint& p : in) {
+        bool found = false;
+        for (const StrokePoint& q : out) found = found || Dist(p, q) < 1e-3f;
+        CHECK(found);
+    }
+    float maxGap = 0;
+    for (size_t i = 1; i < out.size(); ++i) maxGap = std::max(maxGap, Dist(out[i - 1], out[i]));
+    CHECK(maxGap <= CurveSmoother::kStep * 1.6f);
+    // 筆圧は点の間で 0.2 から 1 へ: 範囲の外へ出ない
+    for (const StrokePoint& q : out) CHECK(q.pressure >= 0.2f - 1e-5f && q.pressure <= 1.f + 1e-5f);
+}
+
+// 角ばらない: まばらな点 (円の上の 8 点。直線でつなぐと 1 つの角で 45 度曲がる) が、細かく少しずつ曲がる線になる。
+RM_TEST(CurveSmootherRoundsCorners) {
+    std::vector<StrokePoint> in;
+    for (int i = 0; i <= 8; ++i) {
+        const float a = 6.2831853f * i / 8.f;
+        in.push_back({100 + 60 * std::cos(a), 100 + 60 * std::sin(a), 1.f});
+    }
+    const std::vector<StrokePoint> out = Smooth(in);
+    float maxTurn = 0;
+    for (size_t i = 2; i < out.size(); ++i) {
+        const float ax = out[i - 1].x - out[i - 2].x, ay = out[i - 1].y - out[i - 2].y;
+        const float bx = out[i].x - out[i - 1].x, by = out[i].y - out[i - 1].y;
+        const float la = std::sqrt(ax * ax + ay * ay), lb = std::sqrt(bx * bx + by * by);
+        if (la < 1e-3f || lb < 1e-3f) continue;
+        const float cosT = std::clamp((ax * bx + ay * by) / (la * lb), -1.f, 1.f);
+        maxTurn = std::max(maxTurn, std::acos(cosT));
+    }
+    CHECK(maxTurn < 0.1f);  // (約 6 度。直線でつなぐと 0.785)
+    // 円から大きく外れない (点の間がふくらみすぎない)
+    for (const StrokePoint& q : out) CHECK(std::fabs(Dist(q, {100, 100, 1}) - 60.f) < 3.f);
+}
+
+// 1 点だけ (押しただけ) は 1 点。同じ所の点は増やさず、筆圧だけ新しくする。2 点はまっすぐ。
+RM_TEST(CurveSmootherShortStrokes) {
+    CHECK(Smooth({{5, 5, 0.5f}}).size() == 1);
+    const std::vector<StrokePoint> still = Smooth({{5, 5, 0.5f}, {5.05f, 5, 0.6f}, {5, 5.05f, 0.7f}});
+    CHECK(still.size() == 1);
+    const std::vector<StrokePoint> two = Smooth({{0, 0, 1}, {10, 0, 1}});
+    CHECK(two.size() >= 10);
+    for (const StrokePoint& q : two) CHECK(std::fabs(q.y) < 1e-4f && q.x >= -1e-4f && q.x <= 10 + 1e-4f);
+    // 行ったり来たり (同じ線を戻る) しても、ふくらんで輪にならない
+    const std::vector<StrokePoint> back = Smooth({{0, 0, 1}, {20, 0, 1}, {0, 0.5f, 1}, {20, 1, 1}});
+    for (const StrokePoint& q : back) CHECK(q.x > -6.f && q.x < 26.f && std::fabs(q.y) < 6.f);
 }

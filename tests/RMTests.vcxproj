@@ -212,9 +212,11 @@
     <ClCompile Include="..\src\editor\export\ExportPlan.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\NewPictureForm.cpp" />
     <!-- 他の層の純粋なファイル。テストに直接コンパイルして入れる。 -->
     <ClCompile Include="..\src\core\UndoHistory.cpp" />
     <ClCompile Include="..\src\ui\TextEdit.cpp" />
+    <ClCompile Include="..\src\ui\PenRouter.cpp" />
     <ClCompile Include="..\src\editor\dock\DockLayout.cpp" />
     <ClCompile Include="..\src\editor\dock\NamedLayouts.cpp" />
     <ClCompile Include="..\src\editor\plugin\PluginManifest.cpp" />
@@ -422,6 +424,7 @@
     <ClCompile Include="TestTilemap.cpp" />
     <ClCompile Include="TestPaint.cpp" />
     <ClCompile Include="TestIllustPicture.cpp" />
+    <ClCompile Include="TestPenRouter.cpp" />
     <ClCompile Include="TestTilemapImport.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />

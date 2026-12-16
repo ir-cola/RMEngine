@@ -6,8 +6,8 @@
 //   WinTab                    Wacom が作った昔からの仕組み。ドライバーが wintab32.dll を入れる。ここ (WinTab) が
 //                             実行時にその DLL を探して開く (無ければ何もしない。SDK もヘッダーも要らない)
 //
-// どちらを使うかはオプション「ペンの読み方」(SetPenApi)。自動: ペンの WM_POINTER が来ればそれ、来ない (ペンがマウス
-// として届く) ときは 0.1 秒以内の WinTab の筆圧。
+// どちらを使うかはオプション「ペンの読み方」(SetPenApi)。自動: ペンの WM_POINTER が来ればその筆圧、来ない (ペンがマウス
+// として届く) ときは 0.1 秒以内の WinTab の筆圧。ペンとマウスのどちらを点にするかは ui/PenRouter が決める。
 
 #include "platform/Win.h"
 
@@ -20,8 +20,8 @@ enum class PenApi { Auto, WindowsInk, WinTab };
 void SetPenApi(PenApi api);
 PenApi GetPenApi();
 
-// このメッセージ (WM_MOUSEMOVE / WM_LBUTTONDOWN ...) が、ペンかタッチから Windows が作ったマウスのものか
-// (GetMessageExtraInfo の印)。そうなら同じ点がペンとして先に届いている。
+// このメッセージ (WM_MOUSEMOVE / WM_LBUTTONDOWN ...) が、ペンから Windows が作ったマウスのものか
+// (GetMessageExtraInfo の印。タッチのものは false)。そうなら同じ点がペンとして先に届いている。
 bool MouseMessageFromPen();
 
 // 1 つのウィンドウの WinTab の窓口。
@@ -35,6 +35,8 @@ public:
     // ドライバーがあれば開く (2 回目からは何もしない。開けなかったら次も試さない)。
     void Open(HWND hwnd);
     void Close();
+    // このアプリに戻ってきた: この窓の WinTab をいちばん上に (ペンの点がほかのアプリの窓口へ行かないように)。
+    void BringToFront();
     bool IsOpen() const { return ctx_ != nullptr; }
     // WinTab のメッセージなら読んで true。
     bool OnMessage(UINT m, WPARAM wp, LPARAM lp);

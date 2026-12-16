@@ -74,6 +74,7 @@ struct PenSample {
     float pressure = 1.f;   // 0..1 (マウス: 1)
     PenSource source = PenSource::Mouse;
     bool eraser = false;    // ペンの後ろ (消しゴムの側) で触っている
+    bool down = false;      // 描くボタンを押している (ペンが触れている・マウスの左ボタン) 間の点
 };
 
 // ウィンドウが集めた、文字を打つ 1 フレーム分 (ゲーム UI の入力欄に渡す。エディターの Play は下の Input
@@ -111,6 +112,16 @@ struct Input {
     std::wstring imeResult;          // 確定した IME のテキスト
     std::wstring imeComposition;     // 変換中のテキスト (フレームをまたいで残る)
     int imeCursor = 0;
+
+    // ボタンを押した / 離した (マウスもペンもここを通る)。
+    void Press(int button) {
+        down[button] = true;
+        pressed[button] = true;
+    }
+    void Release(int button) {
+        down[button] = false;
+        released[button] = true;
+    }
 
     // 1 フレームだけ生きるものを全部消す。
     void EndFrame() {
