@@ -12,6 +12,8 @@
 //     vcruntime140.dll …  C++ ランタイム (Visual Studio の再配布ファイル。無い PC でも遊べる)
 //
 // ゲームが読むパスは、すべて自分のフォルダの中 (作った PC のパスは決して使わない)。
+// 起動: プラグインを登録 → Game::Open (窓の形) → 窓を出す → 起動のロゴ (.rmpak の rm/splash.json があるとき) を見せながら
+// Game::Load → ゲームのループ。--smoke ではロゴを出さない (絵が読めるかだけ確かめる)。
 // `<ゲーム>.exe --smoke` は数フレーム (5 フレーム以上・ゲームの時間で 0.1 秒以上) 描いて終了コード 0 で閉じる (書き出しのチェック)。
 // 問題があれば 1 で閉じ、理由を exe の隣の game.log に書く。
 
@@ -94,9 +96,15 @@ public:
 class Game {
 public:
     virtual ~Game() = default;
-    // データを読む (ウィンドウが出る前)。false と *error (日本語) を返すとゲームは止まる。
+    // 窓を作る前に、軽いものだけを読む: 窓の形 (GetDisplay) とタイトル。false と *error (日本語) を返すとゲームは止まる。
+    virtual bool Open(std::string* error) {
+        (void)error;
+        return true;
+    }
+    // 残りのデータを読む (窓を出した後、起動のロゴを見せている間 - game/SplashPlan.h)。false と *error (日本語) を
+    // 返すとゲームは止まる。
     virtual bool Load(std::string* error) = 0;
-    // ゲームがウィンドウをどうしたいか (ゲーム設定の 画面)。
+    // ゲームがウィンドウをどうしたいか (ゲーム設定の 画面)。Open の後に呼ぶ。
     struct Display {
         int width = 1280, height = 720;  // ウィンドウのとき、クライアント領域の DIP
         // フルスクリーンは、モニター全体を覆う枠なしウィンドウとして出す (★ 排他モードではない)。

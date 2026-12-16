@@ -16,6 +16,7 @@
 #include "rm_engine/terrain/runtime/Lod.h"
 #include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
+#include "rm_engine/terrain/runtime/TerrainMaps.h"
 
 #include <algorithm>
 #include <array>
@@ -79,6 +80,7 @@ public:
             bladeColorsTold_ = false;
             for (auto& [id, k] : kinds_) {
                 for (auto& m : k.tuft) m.reset();
+                for (auto& m : k.coarse) m.reset();
                 k.tuftW = k.tuftH = 0;
                 k.tuftBlades = 0;
                 k.impostor.reset();
@@ -92,7 +94,7 @@ public:
         pending_ = false;
         retired_.clear();  // (前の Prepare が出したメッシュは、もう描き終わっている)
         retiredPlaces_.clear();
-        retiredFields_.clear();
+        retiredMaps_.clear();
         nodeLists_.clear();
         start_ = std::chrono::steady_clock::now();
         const std::string type = reflect::TypeOf<TerrainRenderer>().name;
@@ -140,24 +142,32 @@ private:
     struct Built {
         uint64_t generation = 0;  // 作った地形の全体の番号 (置き場の generation)
         std::vector<ChunkState> chunks;
-        // 塗り分け: 重みの絵 (地形全体で 1 組)・その区画ごとの版 (変わった区画の四角だけ書き直す)・詰めたときの層の番号の
-        // 並び (変わったら全部詰め直す)・見た目 (MeshDraw::terrain が指す。フレームに 1 回作る)。
-        std::shared_ptr<space3d::GpuWeights> weights;
-        std::vector<uint64_t> weightVersion;
-        std::vector<int> weightLayers;
-        space3d::TerrainLook look;
+        // 地形の絵 (高さ・穴・塗り分けの重み。terrain の TerrainMaps.h): 粗い絵と近くの区画の絵。区画ごとの粗い絵に詰めた版
+        // (変わった区画の四角だけ書き直す)・詰めたときの層の番号の並びと高さの範囲 (変わったら全部作り直す)。
+        std::shared_ptr<space3d::GpuTerrainMaps> maps;
+        terrain::MapLayout layout;
+        std::vector<uint64_t> mapVersion;
+        std::vector<int> mapLayers;
+        float mapLow = 0, mapHigh = 0;
+        bool mapsFailed = false;  // 地形の絵を作れなかった (大きさが変わるまで作り直さない: 近くの区画のメッシュで描く)
+        // 区画の絵 (配列の 1 枚ごと): 置いている区画 (-1: 空き)・書いたときの印 (terrain::PageKey)・最後に要ったフレーム。
+        struct Page {
+            int chunk = -1;
+            uint64_t key = 0;
+            uint64_t frame = 0;
+        };
+        std::vector<Page> pages;
+        std::vector<int> pageOf;  // 区画ごとの区画の絵の番号 (-1: 無い)
+        space3d::TerrainLook look;  // 見た目 (MeshDraw::terrain が指す。フレームに 1 回作る)
         uint64_t lookFrame = 0;
         double usedAt = 0;
-        // CDLOD (段階 10): 高さの絵 (地形全体で 1 枚)・節の高さの箱・それらを作ったときの区画ごとの版と高さの範囲。
-        std::shared_ptr<space3d::GpuHeightField> field;
+        // CDLOD (段階 10): 節の高さの箱 (地形の絵と同じ版で直す)。
         terrain::PatchBounds bounds;
-        std::vector<uint64_t> patchVersion;
-        float patchLow = 0, patchHigh = 0;
-        bool fieldFailed = false;  // 高さの絵を作れなかった (大きさが変わるまで作り直さない: 近くの区画のメッシュで描く)
         Vec3 patchMin{}, patchMax{};  // 地形の空間で全部の節が入る箱
         // 草木: 区画ごと・種類ごとの生やす場所 ((区画の番号 << 32) | 種類の番号 で引く)。
         struct Plants {
             uint64_t key = 0;  // 作ったときの印 (ChunkMeshKey・種類の中身・草の濃さ)
+            int thin = 0;      // 作ったときの粗い草の段 (terrain::GrassThinLevel。場所は先頭の 1 / 4^thin だけ)
             bool built = false;
             std::vector<terrain::PlantPlace> places;
             std::shared_ptr<const space3d::GpuPlaces> gpu;  // 木: GPU に置いた場所の列 (遠い木の板)
@@ -184,7 +194,8 @@ private:
         float boardW = 0, boardH = 0;
         // 草の「葉」の束 (terrain::GrassTuftMesh。kBladeSegments の細かさごと: tuftW x tuftH・tuftBlades 枚)。
         std::array<std::shared_ptr<const space3d::GpuMesh>, 3> tuft;
-        float tuftW = 0, tuftH = 0;
+        std::array<std::shared_ptr<const space3d::GpuMesh>, terrain::kMaxGrassThin> coarse;  // 粗い草の束 (段 1 ..)
+        float tuftW = 0, tuftH = 0, tuftThick = 0;
         int tuftBlades = 0;
         bool blades = false;  // このフレームの形は葉の束 (遠いほど tuft の粗いもの)
         uint64_t frame = 0;  // mesh / materials を決めたフレーム
@@ -247,39 +258,10 @@ private:
         return ms > kBuildBudgetMs;
     }
 
-    // 重みの絵: 無い・大きさか層の並びが変わった: 全部作る。ほかは版の変わった区画の四角だけ書き直す (GpuWeights::Write)。
-    void Weights(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b) {
-        RM_PROFILE("地形の重みの絵", profile::Category::Draw);
-        std::vector<int> ids;
-        for (const terrain::TerrainLayer& l : t.layers) ids.push_back(l.id);
-        const auto width = static_cast<uint32_t>(t.PointsX()), height = static_cast<uint32_t>(t.PointsZ());
-        const size_t count = t.chunks.size();
-        if (!b.weights || b.weights->width != width || b.weights->height != height || b.weightLayers != ids || b.weightVersion.size() != count) {
-            std::vector<uint8_t> first, second;
-            terrain::PackWeights(t, first, second);
-            std::string err;
-            b.weights = f.renderer.MakeWeights(width, height, first, second, &err);
-            if (!b.weights) log::Warn("地形の塗り分けの絵を GPU に作れません: {}", err);
-            b.weightLayers = std::move(ids);
-            b.weightVersion.assign(count, 0);
-            for (size_t i = 0; i < count; ++i) b.weightVersion[i] = t.chunks[i]->version;
-            return;
-        }
-        for (size_t i = 0; i < count; ++i) {
-            if (b.weightVersion[i] == t.chunks[i]->version) continue;
-            b.weightVersion[i] = t.chunks[i]->version;
-            std::vector<uint8_t> first, second;
-            terrain::PackChunkWeights(t, static_cast<int>(i), first, second);
-            const terrain::PointRect r = terrain::ChunkPointRect(t, static_cast<int>(i));
-            b.weights->Write(static_cast<uint32_t>(r.x), static_cast<uint32_t>(r.z), static_cast<uint32_t>(r.width), static_cast<uint32_t>(r.depth), std::move(first),
-                             std::move(second));
-        }
-    }
-
     // 塗り分けの見た目: 層ごとのマテリアル (無い・読めない: 灰色) と繰り返しの大きさ。
     static void Look(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b) {
         space3d::TerrainLook& look = b.look;
-        look.weights = b.weights;
+        look.maps = b.maps;
         look.count = static_cast<uint32_t>(std::clamp<size_t>(t.layers.size(), 1, space3d::kTerrainLayers));
         look.triplanar = 0;
         space3d::DrawMaterial plain;  // (マテリアルの無い物の色: 画面の色を線形の光に)
@@ -337,14 +319,19 @@ private:
                 // 草の葉: 曲がった葉の束を作る (絵を切り抜かない: 縁は形のまま滑らか)。色は葉の色 x 葉の色の絵。
                 const float w = std::max(kind.boardWidth, 0.01f), h = std::max(kind.boardHeight, 0.01f);
                 const int n = std::clamp(kind.blades, 1, terrain::kMaxBlades);
-                if (k.tuftW != w || k.tuftH != h || k.tuftBlades != n) {
+                if (k.tuftW != w || k.tuftH != h || k.tuftBlades != n || k.tuftThick != kind.bladeThickness) {
                     k.tuftW = w;
                     k.tuftH = h;
                     k.tuftBlades = n;
+                    k.tuftThick = kind.bladeThickness;
                     std::string err;
                     for (size_t l = 0; l < k.tuft.size(); ++l) {
                         if (k.tuft[l]) retired_.push_back(std::move(k.tuft[l]));
-                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l]), &err);
+                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l], kind.bladeThickness), &err);
+                    }
+                    for (size_t l = 0; l < k.coarse.size(); ++l) {
+                        if (k.coarse[l]) retired_.push_back(std::move(k.coarse[l]));
+                        k.coarse[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, 1, kind.bladeThickness, static_cast<float>(2u << l)), &err);
                     }
                     if (!k.tuft[0]) log::Warn("草の葉を GPU に上げられません: {}", err);
                 }
@@ -439,7 +426,7 @@ private:
         RM_PROFILE("地形の草木", profile::Category::Draw);
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
-        const terrain::GrassSway sway = terrain::SwayOf(game_x_3d::WindOf(f.registry, f.scene), tr.grassSway);
+        const terrain::GrassSway sway = terrain::SwayOf(terrain::GrassWind(game_x_3d::WindOf(f.registry, f.scene), tr.grassWind, tr.grassWindDirection), tr.grassSway);
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
         place.m[3][1] = origin.y;
@@ -472,7 +459,9 @@ private:
                 Built::Plants& p = b.plants[slot];
                 p.usedAt = f.now;
                 const uint64_t key = terrain::ChunkMeshKey(t, cx, cz) ^ (k->hash * 0x9E3779B97F4A7C15ull) ^ std::bit_cast<uint32_t>(amount);
-                if (!p.built || p.key != key) {
+                // 粗い草の段: 区画の一番近い所の段で作る (遠い区画は少しだけ作る)。近づいて足りない・2 段以上離れて余る: 作り直す。
+                const int thin = k->blades ? terrain::GrassThinLevel(d, tr.grassCoarseFrom) : 0;
+                if (!p.built || p.key != key || thin < p.thin || thin > p.thin + 1) {
                     // (ゲームも時間で区切る: 起動の 1 フレームで全部の区画に生やすと 10 秒を超え、窓が「応答なし」になった。
                     // 生えるのが数フレーム遅れるだけ。2026-12-07)
                     if (OverBudget()) {
@@ -481,7 +470,8 @@ private:
                     } else {
                         p.key = key;
                         p.built = true;
-                        p.places = terrain::ScatterChunk(t, cx, cz, fo.id, kind, amount);
+                        p.thin = thin;
+                        p.places = terrain::ScatterChunk(t, cx, cz, fo.id, kind, amount, thin);
                         if (p.gpu) retiredPlaces_.push_back(std::move(p.gpu));
                         for (Built::Plants::Block& bl : p.blocks) retiredPlaces_.push_back(std::move(bl.gpu));
                         p.blocks.clear();
@@ -540,21 +530,24 @@ private:
                         const float gy = std::max({bl.lo.y - ey, 0.f, ey - (bl.hi.y + reach)});
                         const float gz = std::max({bl.lo.z - side - ez, 0.f, ez - (bl.hi.z + side)});
                         const float gap = std::sqrt(gx * gx + gy * gy + gz * gz);
-                        const uint32_t count = terrain::FarCount(bl.count, gap, distance);
+                        const int level = std::max(k->blades ? terrain::GrassThinLevel(gap, tr.grassCoarseFrom) : 0, p.thin);
+                        const uint32_t count = terrain::FarCount(terrain::ThinCount(bl.count, level - p.thin), gap, distance);
                         if (count == 0) continue;
                         const space3d::GpuMesh* mesh = k->mesh.get();
                         if (k->blades) {
                             const size_t lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
                             if (k->tuft[lod]) mesh = k->tuft[lod].get();
+                            if (level > 0 && k->coarse[static_cast<size_t>(level - 1)]) mesh = k->coarse[static_cast<size_t>(level - 1)].get();
                         }
+                        const float wide = level > 0 ? side * static_cast<float>(1 << level) : side;  // (粗い束は広い)
                         space3d::BundleDraw bd;
                         bd.mesh = mesh;
                         bd.places = bl.gpu.get();
                         bd.count = count;
                         bd.world = place;
                         bd.materials = k->materials;
-                        bd.min = {bl.lo.x - side, bl.lo.y - reach, bl.lo.z - side};
-                        bd.max = {bl.hi.x + side, bl.hi.y + reach, bl.hi.z + side};
+                        bd.min = {bl.lo.x - wide, bl.lo.y - reach, bl.lo.z - wide};
+                        bd.max = {bl.hi.x + wide, bl.hi.y + reach, bl.hi.z + wide};
                         bd.sway = sway.bend;
                         bd.swaySpeed = sway.speed;
                         bd.swayTop = std::max(k->mesh->max.y, 0.01f);  // (細かさによらず同じ: 葉の先は同じ高さ)
@@ -567,42 +560,56 @@ private:
         std::erase_if(b.plants, [&](const auto& kv) { return f.now - kv.second.usedAt > kForgetSeconds; });
     }
 
-    // CDLOD の高さの絵と節の箱 (段階 10): 無い・大きさか高さの範囲が変わった・穴が初めてできた: 全部作る。ほかは版の
-    // 変わった区画の分だけ書き直す (高さの絵は四角だけ GPU に送る: GpuHeightField::Write)。
-    void Patches(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b) {
-        RM_PROFILE("地形の高さの絵", profile::Category::Draw);
+    // 地形の絵と CDLOD の節の箱 (段階 10 とその残り「区画ごとの絵」): 無い・大きさか層の並びか高さの範囲が変わった・穴が初めて
+    // できた: 全部作る (粗い絵を詰め、区画の絵は空)。ほかは版の変わった区画の粗い点の四角だけ書き直す (GpuTerrainMaps::WriteCoarse)。
+    // 区画の絵は Pages が目のまわりに置く。
+    void Maps(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b) {
+        RM_PROFILE("地形の絵", profile::Category::Draw);
         const size_t count = t.chunks.size();
+        std::vector<int> ids;
+        for (const terrain::TerrainLayer& l : t.layers) ids.push_back(l.id);
+        const terrain::MapLayout layout = terrain::LayoutOf(t);
         const auto width = static_cast<uint32_t>(t.PointsX()), height = static_cast<uint32_t>(t.PointsZ());
-        bool all = (b.field && (b.field->width != width || b.field->height != height)) || b.patchVersion.size() != count || b.patchLow != t.size.low ||
-                   b.patchHigh != t.size.high || b.bounds.levels == 0 || (!b.field && !b.fieldFailed);
-        if (!all && b.field && !b.field->holes) {
-            for (size_t i = 0; i < count && !all; ++i) all = b.patchVersion[i] != t.chunks[i]->version && !t.chunks[i]->holes.empty();
+        bool all = (b.maps && (b.maps->size.width != width || b.maps->size.height != height)) || b.mapVersion.size() != count ||
+                   b.mapLow != t.size.low || b.mapHigh != t.size.high || b.mapLayers != ids || b.bounds.levels == 0 || (!b.maps && !b.mapsFailed);
+        if (!all && b.maps && !b.maps->size.holes) {
+            for (size_t i = 0; i < count && !all; ++i) all = b.mapVersion[i] != t.chunks[i]->version && !t.chunks[i]->holes.empty();
         }
         if (all) {
+            space3d::TerrainMapsSize size;
+            size.width = width;
+            size.height = height;
+            size.stride = static_cast<uint32_t>(layout.stride);
+            size.pages = layout.paged ? static_cast<uint32_t>(std::min<size_t>(terrain::kMaxPages, count)) : 0;
+            size.holes = terrain::AnyHoles(t);
             std::vector<uint16_t> heights;
-            std::vector<uint8_t> holes;
-            terrain::PackHeights(t, terrain::AnyHoles(t), heights, holes);
-            if (b.field) retiredFields_.push_back(std::move(b.field));
+            std::vector<uint8_t> holes, first, second;
+            terrain::PackCoarse(t, layout, {0, 0, layout.coarseX, layout.coarseZ}, size.holes, heights, holes, first, second);
+            if (b.maps) retiredMaps_.push_back(std::move(b.maps));
             std::string err;
-            b.field = f.renderer.MakeHeightField(width, height, heights, holes, &err);
-            b.fieldFailed = !b.field;
-            if (!b.field) log::Warn("地形の高さの絵を GPU に作れません (近くだけ区画のメッシュで描きます): {}", err);
+            b.maps = f.renderer.MakeTerrainMaps(size, heights, holes, first, second, &err);
+            b.mapsFailed = !b.maps;
+            if (!b.maps) log::Warn("地形の絵を GPU に作れません (近くだけ区画のメッシュで描きます): {}", err);
+            b.layout = layout;
+            b.mapLayers = std::move(ids);
+            b.pages.assign(size.pages, {});
+            b.pageOf.assign(count, -1);
             b.bounds = terrain::BuildPatchBounds(t);
-            b.patchLow = t.size.low;
-            b.patchHigh = t.size.high;
-            b.patchVersion.assign(count, 0);
-            for (size_t i = 0; i < count; ++i) b.patchVersion[i] = t.chunks[i]->version;
+            b.mapLow = t.size.low;
+            b.mapHigh = t.size.high;
+            b.mapVersion.assign(count, 0);
+            for (size_t i = 0; i < count; ++i) b.mapVersion[i] = t.chunks[i]->version;
         } else {
             for (size_t i = 0; i < count; ++i) {
-                if (b.patchVersion[i] == t.chunks[i]->version) continue;
-                b.patchVersion[i] = t.chunks[i]->version;
-                if (b.field) {
+                if (b.mapVersion[i] == t.chunks[i]->version) continue;
+                b.mapVersion[i] = t.chunks[i]->version;
+                if (b.maps) {
+                    const terrain::PointRect r = terrain::CoarseRectOf(t, b.layout, static_cast<int>(i));
                     std::vector<uint16_t> heights;
-                    std::vector<uint8_t> holes;
-                    terrain::PackChunkHeights(t, static_cast<int>(i), b.field->holes, heights, holes);
-                    const terrain::PointRect r = terrain::ChunkPointRect(t, static_cast<int>(i));
-                    b.field->Write(static_cast<uint32_t>(r.x), static_cast<uint32_t>(r.z), static_cast<uint32_t>(r.width), static_cast<uint32_t>(r.depth),
-                                   std::move(heights), std::move(holes));
+                    std::vector<uint8_t> holes, first, second;
+                    terrain::PackCoarse(t, b.layout, r, b.maps->size.holes, heights, holes, first, second);
+                    b.maps->WriteCoarse(static_cast<uint32_t>(r.x), static_cast<uint32_t>(r.z), static_cast<uint32_t>(r.width), static_cast<uint32_t>(r.depth),
+                                        std::move(heights), std::move(holes), std::move(first), std::move(second));
                 }
                 terrain::UpdatePatchBounds(b.bounds, t, static_cast<int>(i));
             }
@@ -638,6 +645,58 @@ private:
         if (!l.gpu) log::Warn("地形の区画 ({}, {}) を GPU に上げられません: {}", cx, cz, err);
     }
 
+    // 区画の絵 (段階 10 の残り): 目 (地形の空間の x, z) のまわりの要る区画 (terrain::WantedPages) に配列の 1 枚を置く。空きが
+    // 無ければ、このフレームに要らない一番古い物を使い回す。中身の印 (terrain::PageKey) が変わった物は書き直す。エディターは
+    // 1 フレームに kBuildBudgetMs まで (残りは粗い絵のまま描き、次のフレームに)。
+    void Pages(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, Built& b, const terrain::LodView& view, Vec3 origin) {
+        if (!b.maps || b.pages.empty()) return;
+        RM_PROFILE("地形の区画の絵", profile::Category::Draw);
+        const float orthoHalf = view.pixelsPerMeter > 0 ? static_cast<float>(f.viewHeight) / view.pixelsPerMeter : 0.f;
+        const float range = terrain::PageRange(t, view, b.layout, orthoHalf);
+        const std::vector<int> wanted = terrain::WantedPages(t, view.eye.x - origin.x, view.eye.z - origin.z, range, b.pages.size());
+        for (const int chunk : wanted) {  // (要る物は使い回さない)
+            if (const int page = b.pageOf[static_cast<size_t>(chunk)]; page >= 0) b.pages[static_cast<size_t>(page)].frame = frame_;
+        }
+        const bool budget = f.assetsChange;
+        for (const int chunk : wanted) {
+            const int cx = chunk % t.size.chunksX, cz = chunk / t.size.chunksX;
+            int page = b.pageOf[static_cast<size_t>(chunk)];
+            const uint64_t key = terrain::PageKey(t, cx, cz);
+            if (page >= 0 && b.pages[static_cast<size_t>(page)].key == key) continue;
+            if (budget && OverBudget()) {
+                pending_ = true;
+                return;
+            }
+            if (page < 0) {  // 空き、無ければこのフレームに要らない一番古い物
+                for (size_t k = 0; k < b.pages.size(); ++k) {
+                    const Built::Page& p = b.pages[k];
+                    if (p.chunk < 0) {
+                        page = static_cast<int>(k);
+                        break;
+                    }
+                    if (p.frame == frame_) continue;
+                    if (page < 0 || p.frame < b.pages[static_cast<size_t>(page)].frame) page = static_cast<int>(k);
+                }
+                if (page < 0) return;  // (全部このフレームに要る: 残りは粗い絵)
+                Built::Page& p = b.pages[static_cast<size_t>(page)];
+                if (p.chunk >= 0) {
+                    b.pageOf[static_cast<size_t>(p.chunk)] = -1;
+                    b.maps->SetPage(static_cast<uint32_t>(p.chunk % t.size.chunksX), static_cast<uint32_t>(p.chunk / t.size.chunksX), space3d::GpuTerrainMaps::kNoPage);
+                }
+                p.chunk = chunk;
+                b.pageOf[static_cast<size_t>(chunk)] = page;
+            }
+            Built::Page& p = b.pages[static_cast<size_t>(page)];
+            p.key = key;
+            p.frame = frame_;
+            std::vector<uint16_t> heights;
+            std::vector<uint8_t> holes, first, second;
+            terrain::PackPage(t, cx, cz, b.maps->size.holes, heights, holes, first, second);
+            b.maps->WritePage(static_cast<uint32_t>(page), std::move(heights), std::move(holes), std::move(first), std::move(second));
+            b.maps->SetPage(static_cast<uint32_t>(cx), static_cast<uint32_t>(cz), static_cast<uint32_t>(page));
+        }
+    }
+
     // 1 つの部品の地形 (段階 10 から):
     //   絵    CDLOD (terrain::SelectPatches の節を PatchDraw 1 つで)。地形の広さによらず、描く数は段の数 x 数十
     //   影    カメラの近く (影の届く kShadowDistance + 区画 1 つ) の区画だけ、区画ごとの段 (terrain::ChooseLevel) の
@@ -657,21 +716,20 @@ private:
                 }
             }
             b.chunks.assign(count, ChunkState{});
-            b.weightVersion.clear();  // (重みの絵も全部作り直す)
-            b.patchVersion.clear();   // (高さの絵と節の箱も)
+            b.mapVersion.clear();  // (地形の絵と節の箱も全部作り直す)
         }
         if (b.lookFrame != frame_) {  // (同じ地形を置いた部品がいくつあっても、見た目はフレームに 1 回)
             b.lookFrame = frame_;
-            Weights(f, t, b);
+            Maps(f, t, b);
             Look(f, t, b);
-            Patches(f, t, b);
         }
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
         place.m[3][1] = origin.y;
         place.m[3][2] = origin.z;
-        if (b.field) {
+        Pages(f, t, b, view, origin);
+        if (b.maps) {
             RM_PROFILE("地形の節を選ぶ", profile::Category::Draw);
             const std::vector<terrain::PatchPick> picks = terrain::SelectPatches(b.bounds, t, origin, view, space3d::FrustumOf(f.projection * f.view));
             std::vector<space3d::PatchNode>& nodes = nodeLists_.emplace_back();
@@ -684,7 +742,7 @@ private:
                 }
             }
             space3d::PatchDraw pd;  // (節が無くても出す: 呼ぶ側が地形の高さの範囲を知る - 真上の地図)
-            pd.field = b.field.get();
+            pd.maps = b.maps.get();
             pd.look = &b.look;
             pd.world = place;
             pd.cell = t.size.cell;
@@ -771,7 +829,7 @@ private:
             d.world.m[3][1] = origin.y + corner.y;
             d.world.m[3][2] = origin.z + corner.z;
             d.castShadow = tr.castShadows;
-            d.picture = !b.field;  // (高さの絵が作れなかった: 区画のメッシュで絵も描く - 近くだけ)
+            d.picture = !b.maps;  // (地形の絵が作れなかった: 区画のメッシュで絵も描く - 近くだけ)
             d.terrain = &b.look;   // (色は層の材質: 物の色は白のまま)
             out.push_back(d);
         }
@@ -794,7 +852,7 @@ private:
     // 2 つ目の部品が段を作り直すと、1 つ目の部品が描くメッシュを消してしまう - 2026-12-04)。
     std::vector<std::shared_ptr<const space3d::GpuMesh>> retired_;
     std::vector<std::shared_ptr<const space3d::GpuPlaces>> retiredPlaces_;  // (草の置き場所も同じ)
-    std::vector<std::shared_ptr<space3d::GpuHeightField>> retiredFields_;   // (高さの絵も同じ)
+    std::vector<std::shared_ptr<space3d::GpuTerrainMaps>> retiredMaps_;     // (地形の絵も同じ)
     std::deque<std::vector<space3d::PatchNode>> nodeLists_;  // このフレームの PatchDraw::nodes が指す物 (次の Prepare まで)
     std::unordered_map<std::string, Kind> kinds_;  // 草木の種類 (アセットの id ごと)
     std::shared_ptr<const space3d::GpuMesh> boardQuad_;  // 遠い木の板 (Impostor.h の BoardQuad)

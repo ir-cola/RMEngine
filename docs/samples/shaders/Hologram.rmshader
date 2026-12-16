@@ -1,0 +1,27 @@
+// 見本のマテリアルのシェーダー: ホログラム (docs/HOW_TO_TRY.md 7-105)。
+// 横じまが上へ流れ、縁が光り、ときどきちらつく。絵の欄に画像を入れると、その模様が透けて見える。
+// 光を当てない (unlit): 影の側も同じ明るさで光る。マテリアルの「透明の扱い」を「半透明」にすると透ける。
+
+param color glow = (0.3, 0.9, 1, 1);     // 光の色
+param float lines = 40 [1, 200];         // しまの数
+param float speed = 0.6 [-5, 5];         // 流れる速さ
+param float edge = 2.5 [0, 8];           // 縁の光の強さ
+param texture pattern;                   // 模様 (無くてよい)
+param bool flicker = true;               // ちらつく
+unlit;
+
+void Material(MaterialInput i, inout MaterialSurface s)
+{
+    // 物に付いた高さでしまを作る (物が動いてもしまは物と一緒)。
+    float band = frac(i.objectPosition.y * lines * 0.1 - i.time * speed);
+    float stripe = smoothstep(0.0, 0.15, band) * (1 - smoothstep(0.5, 0.65, band));
+    // 縁: 目に対して横を向く所ほど明るい (フレネル)。
+    float rim = pow(1 - saturate(dot(i.normal, i.toEye)), edge);
+    float4 p = pattern.Sample(materialSampler, i.uv);
+    float shine = 0.35 + 0.65 * stripe + rim;
+    if (flicker) shine *= 0.85 + 0.15 * step(0.5, frac(sin(floor(i.time * 12) * 12.9898) * 43758.5453));
+    s.color = 0;
+    float3 tex = p.a > 0 ? 0.4 + 0.6 * p.rgb : 1;  // (絵の無い欄は 0 と読む: そのときは模様なし)
+    s.emission = glow.rgb * shine * tex;  // (color の欄はもう線形の光)
+    s.alpha = saturate(0.25 + 0.5 * stripe + rim);
+}

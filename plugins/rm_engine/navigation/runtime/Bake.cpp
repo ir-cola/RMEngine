@@ -60,6 +60,9 @@ struct Prepared {
     std::vector<NavAreaVolume> walls;  // 歩けない柱
 };
 
+// 区画のまわりの縁のマスの数 (隣の区画の形が、壁から体の半径だけ削るのに効く)。
+int BorderCells(const NavAgent& agent) { return static_cast<int>(std::ceil(agent.radius / agent.cellSize)) + 3; }
+
 // 区画の指紋: その区画 (まわりの border の分も) に触れる三角形・エリアの形・始めが区画にあるつなぎの線・体の形。
 uint64_t TilePrint(const Prepared& in, const NavInput& input, const rcConfig& cfg, const NavAgent& agent, int tileCells, bool obstacles, int tx, int tz,
                    float x0, float z0, float x1, float z1) {
@@ -295,7 +298,7 @@ NavAgent Sanitized(const NavAgent& a) {
 bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token stop, const std::function<void(int, int)>& progress, NavData& out,
           std::string* error) {
     // 自動のつなぎの線: 一度焼いて縁から線を見つけ、線を足して焼き直す (線のある区画だけ)。
-    if (options.autoDrop > 0 || options.autoGap > 0) {
+    if ((options.autoDrop > 0 || options.autoGap > 0) && !options.only) {
         BakeOptions plain = options;
         plain.autoDrop = plain.autoGap = 0;
         NavData first;
@@ -348,7 +351,17 @@ bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token sto
         prep.triMin.insert(prep.triMin.end(), {std::min({pa.x, pc.x, pd.x}), std::min({pa.z, pc.z, pd.z})});
         prep.triMax.insert(prep.triMax.end(), {std::max({pa.x, pc.x, pd.x}), std::max({pa.z, pc.z, pd.z})});
     }
-    prep.links.Build(input.links);
+    // (区画の四角だけ: つなぎの線は前の物のまま)
+    const NavData* prev = options.previous;
+    const bool same = prev && prev->tilesX == tilesX && prev->tilesZ == tilesZ && prev->tileSize == tileSize && prev->tileCells == tileCells &&
+                      prev->obstacles == options.obstacles && prev->agent == agent && prev->bounds.min == b.min && prev->bounds.max == b.max &&
+                      prev->prints.size() == static_cast<size_t>(tilesX) * static_cast<size_t>(tilesZ);
+    if (options.only && !same) {
+        if (error) *error = "前に焼いた物と形が合わないので、変わった所だけを焼けません";
+        return false;
+    }
+    const std::vector<NavLinkInput>& links = options.only ? prev->links : input.links;
+    prep.links.Build(links);
     prep.walls = input.walls;
 
     rcConfig cfg{};
@@ -357,14 +370,14 @@ bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token sto
     cfg.walkableSlopeAngle = agent.maxSlope;
     cfg.walkableHeight = std::max(3, static_cast<int>(std::ceil(agent.height / cfg.ch)));
     cfg.walkableClimb = static_cast<int>(std::floor(agent.maxClimb / cfg.ch));
-    cfg.walkableRadius = static_cast<int>(std::ceil(agent.radius / cfg.cs));
+    cfg.walkableRadius = BorderCells(agent) - 3;
     cfg.maxEdgeLen = static_cast<int>(12.f / cfg.cs);
     cfg.maxSimplificationError = 1.3f;
     cfg.minRegionArea = 8 * 8;
     cfg.mergeRegionArea = 20 * 20;
     cfg.maxVertsPerPoly = kVertsPerPoly;
     cfg.tileSize = tileCells;
-    cfg.borderSize = cfg.walkableRadius + 3;
+    cfg.borderSize = BorderCells(agent);
     cfg.width = cfg.tileSize + cfg.borderSize * 2;
     cfg.height = cfg.tileSize + cfg.borderSize * 2;
     cfg.detailSampleDist = cfg.cs * 6.f;
@@ -374,24 +387,31 @@ bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token sto
     std::vector<NavTile> tiles(static_cast<size_t>(total));
     std::vector<int> polys(static_cast<size_t>(total), 0);
     // 区画ごとの指紋。前に焼いた物と形が同じなら、指紋の同じ区画は前の物をそのまま使う。
+    // 区画の四角だけ: 四角の外は前の物のまま (指紋も前の物: 入力は四角のまわりの物だけなので数えない)。
     std::vector<uint64_t> prints(static_cast<size_t>(total));
     std::vector<char> reuse(static_cast<size_t>(total), 0);
+    const TileRect only = options.only ? TileRect{std::clamp(options.only->x0, 0, tilesX), std::clamp(options.only->z0, 0, tilesZ),
+                                                  std::clamp(options.only->x1, 0, tilesX), std::clamp(options.only->z1, 0, tilesZ)}
+                                       : TileRect{0, 0, tilesX, tilesZ};
     for (int i = 0; i < total; ++i) {
         const int tx = i % tilesX, tz = i / tilesX;
+        if (tx < only.x0 || tx >= only.x1 || tz < only.z0 || tz >= only.z1) {
+            prints[static_cast<size_t>(i)] = prev->prints[static_cast<size_t>(i)];
+            reuse[static_cast<size_t>(i)] = 1;
+            continue;
+        }
         const float x0 = b.min.x + static_cast<float>(tx) * tileSize, z0 = b.min.z + static_cast<float>(tz) * tileSize;
         prints[static_cast<size_t>(i)] = TilePrint(prep, input, cfg, agent, tileCells, options.obstacles, tx, tz, x0, z0, x0 + tileSize, z0 + tileSize);
+        if (same && prev->prints[static_cast<size_t>(i)] == prints[static_cast<size_t>(i)]) reuse[static_cast<size_t>(i)] = 1;
     }
-    const NavData* prev = options.previous;
-    if (prev && prev->tilesX == tilesX && prev->tilesZ == tilesZ && prev->tileSize == tileSize && prev->tileCells == tileCells &&
-        prev->obstacles == options.obstacles && prev->agent == agent && prev->bounds.min == b.min && prev->bounds.max == b.max &&
-        prev->prints.size() == prints.size()) {
+    if (same) {  // (前の物を使う区画: 前の焼いた物をそのまま。無い区画は空)
         for (int i = 0; i < total; ++i) {
-            if (prev->prints[static_cast<size_t>(i)] != prints[static_cast<size_t>(i)]) continue;
-            reuse[static_cast<size_t>(i)] = 1;
-            tiles[static_cast<size_t>(i)].x = i % tilesX, tiles[static_cast<size_t>(i)].z = i / tilesX;
-            for (const NavTile& t : prev->tiles) {
-                if (t.x == i % tilesX && t.z == i / tilesX) tiles[static_cast<size_t>(i)] = t;
-            }
+            if (reuse[static_cast<size_t>(i)]) tiles[static_cast<size_t>(i)].x = i % tilesX, tiles[static_cast<size_t>(i)].z = i / tilesX;
+        }
+        for (const NavTile& t : prev->tiles) {
+            if (t.x < 0 || t.z < 0 || t.x >= tilesX || t.z >= tilesZ) continue;
+            const size_t i = static_cast<size_t>(t.z) * static_cast<size_t>(tilesX) + static_cast<size_t>(t.x);
+            if (reuse[i]) tiles[i] = t;
         }
     }
     std::vector<int> todo;
@@ -444,7 +464,7 @@ bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token sto
     out.tilesZ = tilesZ;
     out.tileCells = tileCells;
     out.obstacles = options.obstacles;
-    out.links = input.links;
+    out.links = links;
     out.prints = std::move(prints);
     for (size_t i = 0; i < tiles.size(); ++i) {
         if (tiles[i].data.empty() && tiles[i].layers.empty()) continue;
@@ -458,6 +478,29 @@ bool Bake(const NavInput& input, const BakeOptions& options, std::stop_token sto
     if (out.obstacles) out.maxPolysPerTile = std::max(out.maxPolysPerTile, 1 << 12);  // (層から作る多角形の数は読むまで分からない)
     (void)polys;
     return true;
+}
+
+TileRect TilesTouching(const NavData& d, const NavBounds& box) {
+    if (!(d.tileSize > 0) || d.tilesX < 1 || d.tilesZ < 1) return {};
+    const NavAgent agent = Sanitized(d.agent);
+    const float border = static_cast<float>(BorderCells(agent)) * agent.cellSize + agent.cellSize;  // (1 マス多く)
+    auto lo = [&](float v, float origin, int count) { return std::clamp(static_cast<int>(std::floor((v - border - origin) / d.tileSize)), 0, count); };
+    auto hi = [&](float v, float origin, int count) { return std::clamp(static_cast<int>(std::floor((v + border - origin) / d.tileSize)) + 1, 0, count); };
+    if (!std::isfinite(box.min.x + box.min.z + box.max.x + box.max.z) || box.max.x < box.min.x || box.max.z < box.min.z) return {};
+    return {lo(box.min.x, d.bounds.min.x, d.tilesX), lo(box.min.z, d.bounds.min.z, d.tilesZ), hi(box.max.x, d.bounds.min.x, d.tilesX),
+            hi(box.max.z, d.bounds.min.z, d.tilesZ)};
+}
+
+NavBounds CollectBounds(const NavData& d, const TileRect& r) {
+    const NavAgent agent = Sanitized(d.agent);
+    const float border = static_cast<float>(BorderCells(agent)) * agent.cellSize + agent.cellSize;
+    // (焼いた範囲で切る: 全部を集めるときも範囲の外は集めない。端の区画は範囲より大きい)
+    NavBounds out = d.bounds;
+    out.min.x = std::max(d.bounds.min.x, d.bounds.min.x + static_cast<float>(r.x0) * d.tileSize - border);
+    out.min.z = std::max(d.bounds.min.z, d.bounds.min.z + static_cast<float>(r.z0) * d.tileSize - border);
+    out.max.x = std::min(d.bounds.max.x, d.bounds.min.x + static_cast<float>(r.x1) * d.tileSize + border);
+    out.max.z = std::min(d.bounds.max.z, d.bounds.min.z + static_cast<float>(r.z1) * d.tileSize + border);
+    return out;
 }
 
 }  // namespace rm::navigation

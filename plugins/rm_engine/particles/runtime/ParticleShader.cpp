@@ -525,32 +525,6 @@ std::array<float, 4> ValueOf(const ModuleParam& param, std::span<const ParticleV
     return param.value;
 }
 
-const char* HlslType(ParamType t) {
-    switch (t) {
-        case ParamType::Float: return "float";
-        case ParamType::Float2: return "float2";
-        case ParamType::Float3: return "float3";
-        case ParamType::Float4:
-        case ParamType::Color: return "float4";
-        case ParamType::Int: return "int";
-        case ParamType::Bool: return "bool";
-    }
-    return "float";
-}
-
-std::string Load(const ModuleParam& p, uint32_t slot) {
-    switch (p.type) {
-        case ParamType::Float: return std::format("P[{}].x", slot);
-        case ParamType::Float2: return std::format("P[{}].xy", slot);
-        case ParamType::Float3: return std::format("P[{}].xyz", slot);
-        case ParamType::Float4:
-        case ParamType::Color: return std::format("P[{}]", slot);
-        case ParamType::Int: return std::format("(int)round(P[{}].x)", slot);
-        case ParamType::Bool: return std::format("(P[{}].x != 0)", slot);
-    }
-    return "0";
-}
-
 uint32_t AttrBytes(const std::string& type) {
     if (type == "float2") return 8;
     if (type == "float3") return 12;
@@ -602,8 +576,8 @@ EmitterShader AssembleShader(std::span<const ModuleInput> modules) {
         if (!m.source) continue;
         h += std::format("\nnamespace M{} {{\n", i);
         for (const ModuleParam& p : m.source->params) {
-            h += std::format("static {} {};\n", HlslType(p.type), p.name);
-            load += std::format("    M{}::{} = {};\n", i, p.name, Load(p, slot++));
+            h += std::format("static {} {};\n", shader::HlslType(p.type), p.name);
+            load += std::format("    M{}::{} = {};\n", i, p.name, shader::LoadFrom(p.type, std::format("P[{}]", slot++)));
         }
         std::string file = m.file;
         for (char& c : file) {

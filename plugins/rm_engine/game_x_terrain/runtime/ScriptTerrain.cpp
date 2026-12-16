@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "rm_engine/game_x_terrain/runtime/TerrainGround.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
 #include "rm_engine/game_x_terrain/runtime/sdk/RMTerrainAbi.h"
 
 #include <algorithm>
@@ -84,12 +85,35 @@ int Shape(void* ctx, int tool, const float at[3], float radius, float amount, fl
     return ShapeTerrainAt(*w.scene, read, brush, {at[0], at[1], at[2]}, radius, amount, height, invert) ? 1 : 0;
 }
 
-constexpr RmTerrainApi kTable{&GroundAt, &LayerAt, &LayerWeight, &Shape};
+float GrassDistance(void* ctx, float meters) {
+    const ScriptWorld& w = *static_cast<const ScriptWorld*>(ctx);
+    if (!w.scene) return -1.f;
+    const std::string type = reflect::TypeOf<TerrainRenderer>().name;
+    float now = -1.f;
+    for (const game_production::TreeEntry& t : w.scene->TreeOrder()) {
+        if (!t.activeInHierarchy) continue;
+        game_production::SceneEntity* e = w.scene->Find(t.entity->data.id);
+        game_production::Component* c = e ? e->FindComponent(type) : nullptr;
+        if (!c || !c->Known()) continue;
+        auto& tr = *static_cast<TerrainRenderer*>(c->value.Get());
+        if (std::isfinite(meters) && meters >= 0) tr.grassDistance = meters;
+        if (now < 0) now = tr.grassDistance;
+    }
+    return now;
+}
+
+constexpr RmTerrainApi kTable{&GroundAt, &LayerAt, &LayerWeight, &Shape, &GrassDistance};
 
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptTerrainPart() {
     static const game_production::ScriptApiPart part{RM_PART_TERRAIN, RM_PART_TERRAIN_VERSION, &kTable};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptTerrainPartVersion3() {
+    // 版 3 の表は、今の版の頭 (grassDistance の無い前の SDK で作ったスクリプト)。
+    static const game_production::ScriptApiPart part{RM_PART_TERRAIN, 3u, &kTable};
     return part;
 }
 

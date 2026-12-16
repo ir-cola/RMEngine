@@ -6,6 +6,7 @@
 #include "core/reflect/FieldCommand.h"
 #include "editor/lang/Lang.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "editor/widgets/Theme.h"
@@ -18,6 +19,7 @@
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "rm_engine/space2d/editor/Gizmo2D.h"
+#include "rm_engine/space2d/editor/Grid2D.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/space2d/runtime/Renderer2D.h"
 #include "rm_engine/space2d/runtime/View2D.h"
@@ -842,9 +844,16 @@ private:
                                   .game = game,
                                   .time = now_,
                                   .animate = host.playing || preview,
-                                  .animTime = host.playing ? host.playTime : now_};
+                                  .animTime = host.playing ? host.playTime : now_,
+                                  .gfx = &host.host.Graphics(),
+                                  .playing = host.playing,
+                                  .selection = host.selection,
+                                  .registry = &host.host.Registry(),
+                                  .name = [&host](const AssetRef& ref) { return PathToUtf8(host.host.AssetFile(ref).filename().wstring()); },
+                                  .picture = host.game ? "game" : "scene"};
         CollectDraws(wf, drawers_.All(), drawn_);
-        if (wf.animate && !host.playing) {
+        // 止まっている間も動く物 (動くタイルの「動かして見る」・選んだパーティクル): 描き直しを続ける。
+        if (!host.playing) {
             for (const auto& d : drawers_.All()) {
                 if (d->Animating()) c.RequestAnimation();
             }
@@ -910,6 +919,11 @@ private:
         }
         f.debug = debug_;
         (into ? pictureRenderer_ : renderer_).Render(dc, f);
+        // スクリプトの rm::Debug::Text (2D): 線と同じく、ゲームビューと「デバッグ」がオンのシーンビュー (映す絵には描かない)。
+        if (!into && host.debug && (game || state_.debugDraw)) {
+            game_production::DrawDebugTexts(c.P(), host.debug->Texts(), game_production::DebugSpace::Space2D,
+                                            [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(view, sr, {p.x, p.y})); });
+        }
         // デバッグ ▸ 描画とカメラ: 何を描いたか、カメラはどこか。
         if (game_production::ViewReportsWanted() && !host.overhead && !into) {
             using editor::Tr;
@@ -926,22 +940,7 @@ private:
     }
 
     // 見えている平面のグリッド: 線が離れて見える刻みにして、5 本目 / 10 本目ごとを濃くする。
-    void Grid(const space2d::ScreenRect& sr) {
-        const space2d::GridStep g = space2d::GridFor(state_.camera.zoom);
-        const Vec2 mn = space2d::ToWorld(state_.camera, sr, {sr.x, sr.y + sr.h});
-        const Vec2 mx = space2d::ToWorld(state_.camera, sr, {sr.x + sr.w, sr.y});
-        const long long x0 = static_cast<long long>(std::floor(mn.x / g.step)), x1 = static_cast<long long>(std::ceil(mx.x / g.step));
-        const long long y0 = static_cast<long long>(std::floor(mn.y / g.step)), y1 = static_cast<long long>(std::ceil(mx.y / g.step));
-        if (x1 - x0 > 2000 || y1 - y0 > 2000) return;  // (GridFor の刻みならありえない。念のための守り)
-        for (long long i = x0; i <= x1; ++i) {
-            const float x = static_cast<float>(i) * g.step;
-            lines_.push_back({{x, mn.y}, {x, mx.y}, i % g.major == 0 ? theme::SceneGridMajor() : theme::SceneGrid(), 1.f});
-        }
-        for (long long i = y0; i <= y1; ++i) {
-            const float y = static_cast<float>(i) * g.step;
-            lines_.push_back({{mn.x, y}, {mx.x, y}, i % g.major == 0 ? theme::SceneGridMajor() : theme::SceneGrid(), 1.f});
-        }
-    }
+    void Grid(const space2d::ScreenRect& sr) { space2d::AddGridLines(state_.camera, sr, lines_); }
 
     void Outline(const Placed& p, ui::Color col) {
         const Vec2 half = p.draw.size * 0.5f;

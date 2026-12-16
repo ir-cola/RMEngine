@@ -275,11 +275,9 @@ inline Color AccentHighlight() { return Color{1, 1, 1, 0.22f}; }
 // テーマパックのシルエット: アクセント色で薄く (内容の後ろ。パネルの上にも)。
 inline Color OrnamentColor() { return Accent.Alpha(IsLight ? 0.10f : 0.12f); }
 
-// 色の明るさの見え方 (相対輝度。0 = 黒 .. 1 = 白。WCAG の式)。
-inline float Luminance(Color c) {
-    auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-    return 0.2126f * lin(c.r) + 0.7152f * lin(c.g) + 0.0722f * lin(c.b);
-}
+// 色の明るさの見え方 (相対輝度) と、その上で目立つ白か黒: 式は base/Math.h に 1 つ (起動のロゴも使う)。
+using rm::InkOn;
+using rm::Luminance;
 // 2 つの色のコントラスト比 (1 .. 21。WCAG: 文字は 4.5 以上で読みやすい)。
 inline float ContrastRatio(Color a, Color b) {
     const float la = Luminance(a), lb = Luminance(b);
@@ -304,13 +302,6 @@ inline float ColorDifference(Color a, Color b) {
 inline bool SelectionStandsOut(const Palette& p) {
     return ColorDifference(p.selected, p.bg) >= 25.f && ColorDifference(p.selected, p.panel) >= 25.f &&
            ColorDifference(p.selected, p.hover) >= 15.f && ContrastRatio(p.selected, p.text) >= 4.5f;
-}
-// `bg` の上でより目立つほう、白か黒 (コントラスト比が高いほう): Hub のロゴのような
-// 単色の絵が、どのテーマでも見えるように。
-inline Color InkOn(Color bg) {
-    const float l = Luminance(bg);
-    const float onWhite = 1.05f / (l + 0.05f), onBlack = (l + 0.05f) / 0.05f;
-    return onWhite >= onBlack ? Color{1, 1, 1, 1} : Color{0, 0, 0, 1};
 }
 // アクセントの上の文字と印 (いつも白: アクセントはどちらのテーマでも同じ赤)。
 inline Color OnAccent() { return Color{1, 1, 1, 1}; }
@@ -342,6 +333,15 @@ inline Color GizmoHot() { return Color::Hex(0xF2C230); }  // マウスの下に�
 inline Color SceneObject() { return IsLight ? Color::Hex(0xAEB4BF) : Color::Hex(0x98A2B3); }
 inline Color SceneObjectSelected() { return Mix(SceneObject(), Accent, 0.55f); }
 inline Color SceneObjectInactive() { return Mix(SceneObject(), SceneBackground(), 0.6f); }
+// --- 絵のソフト (docs/PAINT.md): キャンバスのまわりと、透明の所の市松。市松はどのテーマでも同じ (絵の色を
+// テーマに左右されずに見るため。ほかの絵のソフトと同じ白と薄い灰色)。
+inline Color CanvasBackground() { return SceneBackground(); }
+inline Color CheckerLight() { return Color::Hex(0xFFFFFF); }
+inline Color CheckerDark() { return Color::Hex(0xD6D6D6); }
+inline Color CanvasEdge() { return Color{0, 0, 0, IsLight ? 0.25f : 0.6f}; }  // 絵の縁の線
+// 色を選ぶ部品の印 (四角の中の丸・帯の線): 白い線と黒い縁 (どんな色の上でも見える)。
+inline Color PickerMark() { return Color{1, 1, 1, 1}; }
+inline Color PickerMarkEdge() { return Color{0, 0, 0, 0.6f}; }
 // カメラの形 (見えるものの線) と、ライトの形 (向き、届く範囲) と、その印。
 inline Color SceneCamera() { return Text.Alpha(IsLight ? 0.70f : 0.75f); }
 inline Color SceneLight() { return IsLight ? Color::Hex(0xC08A12) : Color::Hex(0xF2D16B); }

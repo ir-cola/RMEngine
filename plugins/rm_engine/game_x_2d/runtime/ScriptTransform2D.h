@@ -15,6 +15,9 @@ void KeepWorld2D(game_production::Scene& scene, int entity, int newParent);
 // エンティティが画面のどこにいるか (親の Transform 2D も含める。z = 0、画面の奥向き):
 // 2D の空間の ゲーム制作 の PlaceInfo (2D のゲームの音はそこから聞こえる)。
 bool Pose2D(const game_production::Scene& scene, int entity, game_production::Pose& out);
+// ゴースト (game_production の Ghost.h): 世界での位置・回転・大きさを読む / その値に置く (PlaceInfo)。
+bool GhostRead2D(const game_production::Scene& scene, int entity, game_production::GhostPose& out);
+bool GhostWrite2D(game_production::Scene& scene, int entity, const game_production::GhostPose& pose);
 // エンティティのワールド行列 (親の Transform 2D をたどる)。
 space2d::Mat3 WorldMatrix2D(game_production::Scene& scene, int entity);
 

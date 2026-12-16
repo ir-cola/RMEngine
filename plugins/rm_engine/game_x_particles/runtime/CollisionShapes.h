@@ -18,6 +18,10 @@ namespace rm::game_x_particles {
 // RuntimeRegistry の口: 項目は CollisionShapesInfo (static)。
 inline constexpr char kCollisionShapesPoint[] = "rm_engine.game_x_particles.collision_shapes";
 
+// 2D の絵の粒 (平面 z = 0 に置いて動かす) が奥行きに散っても見えて当たる幅: z が -kFlatDepth .. kFlatDepth。
+// 平面の形 (コライダー (2D)) はこの奥行きまで伸ばした形で渡す (2026-12-14)。
+inline constexpr float kFlatDepth = 10000.f;
+
 struct CollisionShapesInfo {
     // シーンの形を `out` に足す。`world`: エンティティがどこにあるか (null: 出ていない - オフ)。
     void (*gather)(const game_production::Scene& scene, const std::function<const space3d::Mat4*(int entity)>& world,

@@ -11,6 +11,7 @@
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
+#include "rm_engine/terrain/runtime/TerrainMaps.h"
 
 #include "base/Json.h"
 
@@ -471,7 +472,7 @@ RM_TEST(Cdlod_FrustumOrthographicAndHeightPicture) {
     const auto flat = SelectPatches(b, t, {0, 0, 0}, ortho, space3d::Frustum{});
     CHECK(flat.size() == 4 && CoversOnce(t, flat));
     for (const PatchPick& p : flat) CHECK(p.level == 3 && !(p.morphStart < p.morphEnd));
-    // 高さの絵: 点ごとの 16 ビット (区画の四角と全体が同じ)。穴のある地形だけ穴の列 (255)。
+    // 地形の絵の高さ (2048 マスまでは粗い絵 = 全部の点): 点ごとの 16 ビット (区画の四角と全体が同じ)。穴のある地形だけ穴の列 (255)。
     TerrainData holed = t;
     auto c = std::make_shared<TerrainChunk>(*holed.chunks[5]);
     c->holes.assign(c->heights.size(), 0);
@@ -480,17 +481,21 @@ RM_TEST(Cdlod_FrustumOrthographicAndHeightPicture) {
     holed.chunks[5] = std::move(c);
     CHECK(!AnyHoles(t) && AnyHoles(holed));
     std::vector<uint16_t> heights;
-    std::vector<uint8_t> holes;
-    PackHeights(t, false, heights, holes);
+    std::vector<uint8_t> holes, first, second;
+    const MapLayout l = LayoutOf(t);
+    CHECK(l.stride == 1 && !l.paged && l.coarseX == 513 && l.coarseZ == 513);
+    PackCoarse(t, l, {0, 0, l.coarseX, l.coarseZ}, false, heights, holes, first, second);
     CHECK(heights.size() == 513u * 513u && holes.empty());
     CHECK(heights[static_cast<size_t>(200 * 513 + 300)] == Quantize(t.Point(300, 200), t.size.low, t.size.high));
     CHECK(heights[static_cast<size_t>(512 * 513 + 512)] == Quantize(t.Point(512, 512), t.size.low, t.size.high));
-    PackHeights(holed, true, heights, holes);
+    PackCoarse(holed, l, {0, 0, l.coarseX, l.coarseZ}, true, heights, holes, first, second);
     const PointRect r = ChunkPointRect(holed, 5);
     CHECK(holes.size() == heights.size() && holes[static_cast<size_t>(r.z * 513 + r.x + 3)] == 255 && holes[static_cast<size_t>(r.z * 513 + r.x + 4)] == 0);
     std::vector<uint16_t> part;
     std::vector<uint8_t> partHoles;
-    PackChunkHeights(holed, 5, true, part, partHoles);
+    std::vector<uint8_t> partFirst, partSecond;
+    CHECK(CoarseRectOf(holed, l, 5).x == r.x && CoarseRectOf(holed, l, 5).width == r.width && CoarseRectOf(holed, l, 5).depth == r.depth);
+    PackCoarse(holed, l, CoarseRectOf(holed, l, 5), true, part, partHoles, partFirst, partSecond);
     CHECK(part.size() == static_cast<size_t>(r.width * r.depth) && part[70] == heights[static_cast<size_t>((r.z + 1) * 513 + r.x + 6)] && partHoles[3] == 255);
     // 近くの区画の四角。
     int x0 = 0, z0 = 0, x1 = 0, z1 = 0;

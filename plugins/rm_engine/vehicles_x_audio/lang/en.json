@@ -1,0 +1,12 @@
+{
+  "乗り物 × 音": "Vehicles × Audio",
+  "エンジンの音": "Engine Sound",
+  "アイドリングのピッチ": "Idle pitch",
+  "一番低い回転数 (飛行機: 推力 0) の時の、音源のピッチ": "The Audio Source's pitch at the lowest rpm (airplane: zero thrust)",
+  "一番高い回転のピッチ": "Top pitch",
+  "一番高い回転数 (飛行機: 推力いっぱい) の時": "At the highest rpm (airplane: full thrust)",
+  "アイドリングの音量": "Idle volume",
+  "一番高い回転の音量": "Top volume",
+  "誰も乗っていない時は鳴らさない": "Silent when empty",
+  "乗り降りで、乗っている人がいない間は音量 0": "Volume 0 while nobody is riding (Ride)"
+}

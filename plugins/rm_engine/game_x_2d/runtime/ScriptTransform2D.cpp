@@ -138,6 +138,31 @@ void KeepWorld2D(game_production::Scene& scene, int entity, int newParent) {
     *t = space2d::FromWorld(*t, parent, parentOrder, want);
 }
 
+bool GhostRead2D(const game_production::Scene& scene, int entity, game_production::GhostPose& out) {
+    auto& s = const_cast<game_production::Scene&>(scene);  // (ChainMatrix は読むだけ)
+    const space2d::Transform2D* t = TransformIn(s, entity);
+    if (!t) return false;
+    int order = 0;
+    const space2d::WorldPlacement2D w = space2d::Decompose(ChainMatrix(s, entity, true, order), t->rotation);
+    out.position = {w.position.x, w.position.y, 0};
+    out.rotation = {0, 0, w.rotation};
+    out.scale = {w.scale.x, w.scale.y, 1};
+    return true;
+}
+
+bool GhostWrite2D(game_production::Scene& scene, int entity, const game_production::GhostPose& pose) {
+    space2d::Transform2D* t = TransformIn(scene, entity);
+    if (!t) return false;
+    int order = 0, parentOrder = 0;
+    space2d::WorldPlacement2D want = space2d::Decompose(ChainMatrix(scene, entity, true, order), t->rotation);
+    want.order = order;  // (並び順は変えない)
+    want.position = {pose.position.x, pose.position.y};
+    want.rotation = pose.rotation.z;
+    want.scale = {pose.scale.x, pose.scale.y};
+    *t = space2d::FromWorld(*t, ChainMatrix(scene, entity, false, parentOrder), parentOrder, want);
+    return true;
+}
+
 const game_production::ScriptApiPart& ScriptTransform2DPart2() {
     static const game_production::ScriptApiPart part{RM_PART_TRANSFORM2D, RM_PART_TRANSFORM2D_VERSION2, &kTable2};
     return part;

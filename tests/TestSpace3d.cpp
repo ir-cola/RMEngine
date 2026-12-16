@@ -30,6 +30,7 @@
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/space3d/runtime/View.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -1304,8 +1305,11 @@ RM_TEST(MeshRenderer_SavesItsModel) {
     game_x_3d::MeshRenderer back;
     reflect::Load(back, j);
     CHECK(back.model == m.model && !back.castShadows);
-    CHECK(std::string_view(reflect::TypeOf<game_x_3d::MeshRenderer>().fields[1].name) == "model");  // (after 形)
-    CHECK(std::string_view(reflect::TypeOf<game_x_3d::MeshRenderer>().fields[1].assetKinds) == "model");
+    // (モデルの欄は名前で探す: 形とモデルの間にアーチの欄がある - 2026-12-11)
+    const auto& fields = reflect::TypeOf<game_x_3d::MeshRenderer>().fields;
+    const auto model = std::find_if(fields.begin(), fields.end(), [](const auto& f) { return std::string_view(f.name) == "model"; });
+    CHECK(model != fields.end() && model->assetKinds && std::string_view(model->assetKinds) == "model");
+    CHECK(std::string_view(fields[0].name) == "shape");  // (形が先頭)
     // 前の参照のデータ (パスの文字列) はそのまま読む (SoftwareHost::AssetFile がファイルを見つける)。
     json::Value old = j;
     old.Set("model", "Assets/Models/robot.glb");
@@ -2415,6 +2419,7 @@ RM_TEST(Space3d_Shapes) {
         {Shape::Plane, {-5.f, 0.f, -5.f}, {5.f, 0.f, 5.f}},
         {Shape::Cone, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
         {Shape::Pyramid, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
+        {Shape::Arch, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
     };
     // レンダラーが形ごとに持つメッシュの数 (足りないと、後ろの形が描かれない)。
     static_assert(std::size(wants) == rm::space3d::kShapeCount);

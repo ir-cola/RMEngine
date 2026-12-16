@@ -29,6 +29,11 @@
 // 8 ビットの絵にし、その上に線 (グリッド・ギズモ・デバッグ線) を画面の色のまま描く。プラグインが描くもの
 // (ExtraDraw) も HDR の絵に、線形の光で描くこと。
 //
+// 速度の絵 (TAA・動きのブレのとき。Velocity.h・Motion.h): 透ける物とプラグインの絵の後に、仕上げがカメラの動きを絵全体に書き、
+// 前のフレームから動いた物 (MeshDraw::motionId / Box::motionId で前の置き場所と骨を覚えている物。番号はレンダラーごとに覚える)
+// と揺れる草の束をもう 1 度描いて上書きする。TAA のときは、場面 (空・物・プラグインの絵) を射影を少しずらして描き
+// (Motion.h の TaaJitter)、線・overlays・デバッグ線はずらさない。
+//
 // 影: シャドウマップ - 影を落とすものを、まず光から見た深度の絵に描く (Lighting.h: 太陽の 1 枚は
 // 影を落とすものに合わせるか、視点に沿ったカスケードにする。スポットは 1 枚、点光源は 6 枚)。
 // 各ピクセルは、その絵を見て、自分と光の間に何かあるかを調べる。3 x 3 か所を、GPU の比較フィルター
@@ -63,14 +68,18 @@
 #include "rm_engine/space3d/runtime/DrawOrder.h"
 #include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
+#include "rm_engine/space3d/runtime/MaterialShader.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
+#include "rm_engine/space3d/runtime/Motion.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
+#include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
 #include "rm_engine/space3d/runtime/Skinning.h"
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/TexturePixels.h"
 #include "rm_engine/space3d/runtime/TextureSampling.h"
+#include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <d3d11.h>
@@ -101,6 +110,8 @@ struct Box {
     // ただのヒント - 付けなくても動くものは正しく描かれる。その物が入るマップが、全部描き直される
     // だけ。
     bool moving = false;
+    // 動きを覚える番号 (速度の絵: 前のフレームと同じ物に同じ番号。0 でない)。0: 覚えない (動かない物として扱う)。
+    uint64_t motionId = 0;
 };
 
 // モデルの形が GPU にあるもの (Renderer::Upload)。描く側が持っておく。持っている間だけ生きる
@@ -127,6 +138,8 @@ private:
     friend class Renderer;
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
     Microsoft::WRL::ComPtr<ID3D11Buffer> skin;  // スロット 2 (skinned のときだけ): SkinVertex (16 バイト / 頂点)
+    // スロット 3: アニメ塗りの輪郭線の法線 (Toon.h の OutlineNormals: float 3 / 頂点)。角で頂点が分かれたメッシュだけ (無い: 頂点の法線)。
+    Microsoft::WRL::ComPtr<ID3D11Buffer> outline;
     // ブレンドシェイプとスキニング: 頂点 (vertices)・骨のウェイト (skin) を Compute Shader が読む口・形の差・形ごとの範囲。
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> vertexView, skinView, morphView;
     Microsoft::WRL::ComPtr<ID3D11Buffer> morphDeltas;
@@ -167,6 +180,16 @@ private:
 // 絵は共有される: 材質は、描かれている間は自分の絵を生かしておく。その間にキャッシュが
 // ファイルを読み直して古い絵を手放しても同じ。
 using TextureRef = std::shared_ptr<const GpuTexture>;
+// 材質のシェーダー (.rmshader: MaterialShader.h) が GPU にあるもの (Renderer::MakeMaterial)。Renderer3D.cpp。
+struct MaterialProgram;
+// 材質のシェーダーで描くための物 (DrawMaterial::shader)。program が null: エンジンの塗り (今までどおり)。
+// 草の束 (BundleDraw) と地形の層 (TerrainLook) の材質では使わない (いつもエンジンの塗り)。
+struct MaterialShaderDraw {
+    std::shared_ptr<const MaterialProgram> program;
+    std::vector<std::array<float, 4>> values;                  // 数の欄 (PackMaterialValues。kMaterialShaderValues まで)
+    std::array<TextureRef, kMaterialShaderTextures> textures;  // 絵の欄 (書いた順。null: 無い - 0 として読む)
+};
+
 struct DrawMaterial {
     Color color{1, 1, 1, 1};  // 線形の光
     TextureRef texture;       // 色 (sRGB)
@@ -182,32 +205,63 @@ struct DrawMaterial {
     // (ゲーム制作 × 3D のマテリアルの「絵の繰り返し」「絵のずらし」。モデルの材質は 1 / 0 のまま)。
     Vec2 uvScale{1, 1};
     Vec2 uvOffset{0, 0};
+    MaterialShaderDraw shader;  // 材質のシェーダー (無い: エンジンの塗り)
+    ToonLook toon;              // 塗り方がアニメ塗り (toon.on) のときの数 (Toon.h。草の束・地形の層では使わない)
 };
-// 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook)。
-inline constexpr uint32_t kMaterialFloat4s = 5;
+// 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook / LoadToon):
+// 面の数 (kSurfaceFloat4s: 色・絵の印・金属 / ラフネス・発光・絵の繰り返し) とアニメ塗りの数 (kToonFloat4s)。
+// 材質のシェーダーのある材質は、その後ろに数の欄 (MaterialShaderDraw::values) が続く。地形の層は面の数だけ。
+inline constexpr uint32_t kSurfaceFloat4s = 5;
+inline constexpr uint32_t kMaterialFloat4s = kSurfaceFloat4s + kToonFloat4s;
 
-// 塗り分けの重みの絵 (Renderer::MakeWeights。地形の層: docs/TERRAIN.md 5-4): RGBA 8 ビットの絵 2 枚。テクセル 1 つ = 点 1 つで、
-// 1 枚目の rgba が層 0..3、2 枚目が層 4..7 の重み (0..255。合計 255)。メッシュの UV (0..1) の端と端がテクセルの真ん中に
-// 来るように読む (UV 0 = テクセル 0、UV 1 = テクセル width - 1: 頂点の点と同じ所)。一部を書き直すときは Write に四角を
-// 渡し、次の Render が UpdateSubresource の箱 (D3D11_BOX) でその四角だけを GPU に送る。UI のスレッドだけで使う。
-class GpuWeights {
+// 地形の絵 (Renderer::MakeTerrainMaps。docs/TERRAIN.md 5-4・段階 10 とその残り「区画ごとの絵」): 点ごとの 16 ビットの高さ
+// (R16_UNORM。0 が高さの下、65535 が上)・穴 (R8。穴のある地形だけ)・塗り分けの重み (RGBA 8 ビット 2 枚: 1 枚目の rgba が
+// 層 0..3、2 枚目が 4..7 の重み。0..255。合計 255)。地形全体の粗い絵 (stride 点おき。stride 1 = 全部の点) と、区画の絵
+// (区画 1 つ = kTerrainPagePoints 四方の点をテクスチャの配列の 1 枚に。カメラの近くの区画だけ) と、区画の表 (区画ごとに
+// 配列の番号 + 1。0: 無い) を持つ (分け方は terrain の TerrainMaps.h)。シェーダーは区画の絵があればそれを、無ければ粗い絵を
+// 線形に読む。メッシュの UV (0..1) の端と端が地形の端の点 (UV 0 = 点 0、UV 1 = 点の数 - 1: 頂点の点と同じ所)。書き直すときは
+// Write* と SetPage に渡し、次の Render が UpdateSubresource でその分だけ GPU に送る。UI のスレッドだけで使う。
+inline constexpr uint32_t kTerrainPagePoints = 65;  // 区画の絵の 1 辺 (区画の 64 マス + 1: 東と北のとなりの端の点も)
+struct TerrainMapsSize {
+    uint32_t width = 0, height = 0;  // 地形の点の数
+    uint32_t stride = 1;             // 粗い絵の点の間 (地形の点の数 - 1 を割り切ること)
+    uint32_t pages = 0;              // 区画の絵の数 (0: 使わない)
+    bool holes = false;              // 穴の絵を持つ
+};
+class GpuTerrainMaps {
 public:
-    uint32_t width = 0, height = 0;
+    static constexpr uint32_t kNoPage = 0xFFFFFFFFu;
+    TerrainMapsSize size;
+    uint32_t coarseWidth = 0, coarseHeight = 0;  // 粗い絵の点の数
+    uint32_t chunksX = 0, chunksZ = 0;           // 区画の表の大きさ (地形の区画の数)
     uint64_t madeBy = 0;  // 作った Renderer::Id
     uint64_t madeOn = 0;  // 作った GPU (Renderer::GpuId: 同じデバイスの描き手ならどれでも描ける)
-    // 四角 (x, y から width x height テクセル) を書き直す: first / second は width x height x 4 バイト (行ごと)。
-    // 次の Render で GPU へ (絵の外にはみ出す四角は捨てる)。
-    void Write(uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::vector<uint8_t> first, std::vector<uint8_t> second);
-    // まだ GPU に送っていない四角の数。
+    // 粗い絵の四角 (粗い点 x, y から w x h) を書き直す: heights は w x h 個、holes は w x h バイト (穴の絵が無い: 空)、first /
+    // second は w x h x 4 バイト (行ごと)。絵の外にはみ出す・数が合わない四角は捨てる。
+    void WriteCoarse(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holes,
+                     std::vector<uint8_t> first, std::vector<uint8_t> second);
+    // 区画の絵 `page` (0..pages - 1) の中身 (kTerrainPagePoints 四方。並びは WriteCoarse と同じ)。
+    void WritePage(uint32_t page, std::vector<uint16_t> heights, std::vector<uint8_t> holes, std::vector<uint8_t> first, std::vector<uint8_t> second);
+    // 区画 (cx, cz) が使う区画の絵 (kNoPage: 無い = 粗い絵を読む)。
+    void SetPage(uint32_t cx, uint32_t cz, uint32_t page);
+    uint32_t PageOf(uint32_t cx, uint32_t cz) const;
+    // まだ GPU に送っていない書き直し (粗い絵の四角・区画の絵。区画の表は数えない)。
     size_t Pending() const { return pending_.size(); }
+    // GPU に置いたバイトの数 (粗い絵・区画の絵・区画の表)。
+    size_t Bytes() const;
 
 private:
     friend class Renderer;
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[2];
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[2];
+    // 0: 高さ・1: 穴・2: 重み 1 枚目・3: 重み 2 枚目。粗い絵は Texture2D、区画の絵は Texture2DArray。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[4], pageTextures_[4], table_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[4], pageViews_[4], tableView_;
+    std::vector<uint16_t> tableData_;  // 区画ごとに 区画の絵の番号 + 1 (0: 無い)
+    bool tableDirty_ = false;
     struct Box {
         uint32_t x = 0, y = 0, width = 0, height = 0;
-        std::vector<uint8_t> first, second;
+        uint32_t page = kNoPage;  // 区画の絵の書き直し (その番号)。kNoPage: 粗い絵の四角
+        std::vector<uint16_t> heights;
+        std::vector<uint8_t> holes, first, second;
     };
     std::vector<Box> pending_;
 };
@@ -220,7 +274,7 @@ private:
 // その層だけ 3 回読む。ほぼ平らな所は上からの 1 回だけ)。
 inline constexpr uint32_t kTerrainLayers = 8;
 struct TerrainLook {
-    std::shared_ptr<GpuWeights> weights;  // null: どこも層 0
+    std::shared_ptr<GpuTerrainMaps> maps;  // 地形の絵 (重みを読む。null: どこも層 0)
     std::array<DrawMaterial, kTerrainLayers> layers;
     std::array<float, kTerrainLayers> tile{4, 4, 4, 4, 4, 4, 4, 4};  // m (絵 1 枚が地面の何 m 四方)
     uint32_t count = 1;  // 使う層の数 (1..8。これより後の層の重みは 0 として読む)
@@ -265,30 +319,6 @@ struct BundleDraw {
     BoardShape board;
 };
 
-// 地形の高さの絵 (Renderer::MakeHeightField。CDLOD の PatchDraw: docs/TERRAIN.md 段階 10): 16 ビットの高さ (R16_UNORM。0 が
-// 高さの下、65535 が上) と、穴 (R8。穴のある地形だけ) の絵。テクセル 1 つ = 点 1 つ。一部を書き直すときは Write に四角を
-// 渡し、次の Render が UpdateSubresource の箱でその四角だけを GPU に送る (GpuWeights と同じ)。UI のスレッドだけで使う。
-class GpuHeightField {
-public:
-    uint32_t width = 0, height = 0;
-    bool holes = false;   // 穴の絵がある (作るときに決まる)
-    uint64_t madeBy = 0;  // 作った Renderer::Id
-    uint64_t madeOn = 0;  // 作った GPU (Renderer::GpuId: 同じデバイスの描き手ならどれでも描ける)
-    // 四角 (x, y から w x h テクセル) を書き直す: heights は w x h 個、holes は w x h バイト (穴の絵が無い: 空)。
-    void Write(uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint16_t> heights, std::vector<uint8_t> holes);
-    size_t Pending() const { return pending_.size(); }
-
-private:
-    friend class Renderer;
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> textures_[2];
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views_[2];
-    struct Box {
-        uint32_t x = 0, y = 0, width = 0, height = 0;
-        std::vector<uint16_t> heights;
-        std::vector<uint8_t> holes;
-    };
-    std::vector<Box> pending_;
-};
 // CDLOD の節 1 つ (PatchDraw::nodes。terrain の Cdlod.h が選ぶ): 角の点 (x, z)・格子の 1 マスの点の数・格子のマスの数
 // (kPatchQuads か その半分)・頂点を 1 つ粗い格子へ寄せる距離 (m。ワールド)。float4 2 つ。
 inline constexpr uint32_t kPatchQuads = 32;
@@ -297,11 +327,12 @@ struct PatchNode {
     float morphStart = 0, morphEnd = 0, pad0 = 0, pad1 = 0;
 };
 // 地形を CDLOD で描く (RenderFrame::patches)。同じ 32 x 32 マスの格子を節ごとに 1 つ (インスタンス描画) 描き、頂点シェーダー
-// (PatchVS) が高さの絵を読んで持ち上げ、目までの距離で 1 つ粗い格子へ寄せる。向きは高さの絵の点 1 つの間の差から (粗い節でも
-// 細かい陰影)。ピクセルシェーダー (PatchPS) は穴の三角形を捨て (TerrainData.h と同じ決まり: 穴の点を角に持つ三角形)、
+// (PatchVS) が地形の絵の高さを読んで持ち上げ、目までの距離で 1 つ粗い格子へ寄せる。向きは点 1 つの間の差から (粗い節でも
+// 細かい陰影。格子の 1 マスが粗い絵の点の間より粗い節は、粗い絵だけを読み、向きもその間の差から)。ピクセルシェーダー
+// (PatchPS) は穴の三角形を捨て (TerrainData.h と同じ決まり: 穴の点を角に持つ三角形。区画の絵の無い所は粗い絵の三角形で)、
 // TerrainPS で塗り分ける。影は落とさない (近くの影は呼ぶ側が影だけのメッシュで: MeshDraw::picture)。
 struct PatchDraw {
-    const GpuHeightField* field = nullptr;
+    const GpuTerrainMaps* maps = nullptr;  // 高さと穴 (見た目の重みは look->maps)
     const TerrainLook* look = nullptr;
     Mat4 world;                  // 地形の空間 (角が原点の m) -> ワールド (場所だけ)
     float cell = 1, low = 0, high = 1;  // マスの大きさ (m) と高さの範囲 (m)
@@ -309,11 +340,13 @@ struct PatchDraw {
     Vec3 min, max;                      // 地形の空間で全部の節が入る箱
 };
 
-// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
-inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
+// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質の面の数 (kSurfaceFloat4s)。
+inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kSurfaceFloat4s;
 // TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
 inline constexpr uint32_t kTerrainFirstSlot = 12;
 inline constexpr uint32_t kTerrainSlots = 2 + kTerrainLayers * 4;
+// 地形の区画の絵の番号 (GpuTerrainMaps): 重み 2 枚の配列 (t48, t49)・区画の表 (t50)・高さの配列 (t51)・穴の配列 (t52)。
+inline constexpr uint32_t kTerrainPageSlot = 48;
 // 描画ごとのデータ (DRAW。スロット 1) の uint の数: 物、材質、骨の行列の最初の行、空き。
 inline constexpr uint32_t kDrawUints = 4;
 // DRAW.z の「骨の行列が無い」(休みの姿勢。シェーダーの kNoBones と同じ)。
@@ -342,10 +375,12 @@ struct MeshDraw {
     //   呼ぶ側が決める (再生中は true にすると、動かないものの層が使い回される)。
     uint64_t poseVersion = 0;
     // 塗り分けの見た目 (地形)。null: ふつうの材質 (materials)。あるとき: どの部品もこれで描く (materials は使わない。
-    // いつも不透明)。Render の間だけ読む。重みの絵の書き直し (GpuWeights::Write) は、その Render で GPU に送る。
+    // いつも不透明)。Render の間だけ読む。地形の絵の書き直し (GpuTerrainMaps::Write*) は、その Render で GPU に送る。
     const TerrainLook* terrain = nullptr;
     // false: 絵には描かず、影だけを落とす (CDLOD で描く地形の、近くの影: docs/TERRAIN.md 段階 10)。
     bool picture = true;
+    // 動きを覚える番号 (Box::motionId と同じ。前のフレームの置き場所と骨の行列から、速度の絵に物の動きを書く)。
+    uint64_t motionId = 0;
 };
 // MeshDraw::poseVersion の新しい番号 (0 は出ない。どのスレッドからでもよい)。
 uint64_t NextPoseVersion();
@@ -453,6 +488,12 @@ struct RenderFrame {
     // Render の間だけ読む。
     const PostSettings* post = nullptr;
     float dt = 0;  // 前のフレームからの秒 (自動露出が慣れる。0: すぐ合わせる - サムネイル)
+    float time = 0;  // 秒 (材質のシェーダーの MaterialInput::time。始まりはどこでもよい)
+    // 反射プローブ (Reflections.h: docs/REFLECTIONS.md 6 章)。レンダラーが番号ごとに撮った絵を覚える (無くなった番号の絵は捨てる)。
+    std::span<const ProbeDraw> probes;
+    // 仕上げをせず、HDR の場面の絵 (R16G16B16A16_FLOAT・1 サンプル) を返す (線・overlays・デバッグ線・速度の絵も無し)。
+    // プローブを撮る中のレンダラーが使う。
+    bool hdrOnly = false;
 };
 
 class Renderer {
@@ -475,14 +516,15 @@ public:
     // ミップマップを作り終えたものでの同じ処理 (速い方: GPU へのコピーだけ)。ストリーミング: 今は
     // 小さいレベルだけを送り、Render が絵が近づくにつれて細かいレベルを足す (遠ざかると手放す)。
     std::shared_ptr<const GpuTexture> UploadTexture(const TexturePixels& pixels, std::string* error, const TextureSampling& sampling = {});
-    // 塗り分けの重みの絵 (GpuWeights) を作る: first / second は width x height x 4 バイト (行ごと。空: 全部 0)。
+    // 焼いたプローブ (ReadProbeFile) を GPU のキューブマップに (ProbeDraw::baked)。できないときは null と *error。
+    std::shared_ptr<const GpuTexture> UploadProbe(const ProbeFile& probe, std::string* error);
+    // 撮り終えたプローブ (ProbeDraw::id) のぼかした絵を読む (焼いてファイルに保存)。まだ: nullopt と *error。
+    std::optional<ProbeFile> ReadProbe(ID3D11DeviceContext* ctx, uint64_t id, std::string* error) { return reflections_.ReadProbe(ctx, id, error); }
+    // 地形の絵 (GpuTerrainMaps) を作る: 粗い絵の中身 (粗い点の数ぶん。heights は 1 点 1 つ、holes は 1 点 1 バイト、first /
+    // second は 1 点 4 バイト。行ごと。holes / first / second は空なら全部 0)。区画の絵は空 (区画の表は全部「無い」)。
     // できないときは null と *error。
-    std::shared_ptr<GpuWeights> MakeWeights(uint32_t width, uint32_t height, std::span<const uint8_t> first, std::span<const uint8_t> second,
-                                            std::string* error);
-    // 地形の高さの絵 (GpuHeightField) を作る: heights は width x height 個 (行ごと)、holes は width x height バイト (空: 穴の絵を
-    // 作らない)。できないときは null と *error。
-    std::shared_ptr<GpuHeightField> MakeHeightField(uint32_t width, uint32_t height, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
-                                                    std::string* error);
+    std::shared_ptr<GpuTerrainMaps> MakeTerrainMaps(const TerrainMapsSize& size, std::span<const uint16_t> heights, std::span<const uint8_t> holes,
+                                                    std::span<const uint8_t> first, std::span<const uint8_t> second, std::string* error);
     // 草の束の置き場所の列を GPU に 1 回だけ置く (BundleDraw::places)。空・できない: null (と *error)。
     std::shared_ptr<const GpuPlaces> UploadPlaces(std::span<const BundlePlace> places, std::string* error);
     // 遠い木の絵 (Impostor.h): `mesh` (材質 `materials`) を真横の `directions` 方向から撮り、横に並べた 1 枚 (1 方向 `cell`
@@ -499,8 +541,14 @@ public:
     // コンパイルし、同じテキストなら同じプログラム (使われている間は、そのデバイスの全レンダラーが
     // 共有する)。作れないときは null と *error (コンパイラのメッセージ: 空のコードのファイルと行)。
     std::shared_ptr<const SkyProgram> MakeSky(const std::string& hlsl, std::string* error);
+    // 材質のシェーダーの部分 (MaterialShader.h の AssembleMaterial) から材質のシェーダーを作る: デバイスとテキストごとに
+    // 1 回コンパイルし (MeshPS。プラグインの面の塗りが変わると、その組で初めて描くときにもう 1 回)、同じテキストなら同じ
+    // プログラム。作れないときは null と *error (コンパイラのメッセージ: .rmshader のファイルと行)。
+    std::shared_ptr<const MaterialProgram> MakeMaterial(const std::string& hlsl, std::string* error);
     // 単純な形 (Primitives.h: 箱、球、円柱 ...)。Init が GPU に置く。Init の前は null。
     const GpuMesh* ShapeOf(Shape shape) const;
+    // ... アーチは欄 `arch` の形 (初めての欄の形はそのとき GPU に置き、デバイスごとに覚えておく)。ほかの形は上と同じ。
+    const GpuMesh* ShapeOf(Shape shape, ArchParams arch);
     // この GPU が BC7 (フィーチャーレベル 11.0) を読めるか。読めないと、アルファ付きの色は BC3 で持つ。
     bool SupportsBC7() const;
     // フレームを描いて、できた絵を返す (B8G8R8A8。Direct2D で使える)。失敗したら null。
@@ -529,13 +577,21 @@ public:
         size_t computeSkinned = 0;   // 骨の行列を Compute Shader で掛けた描画 (段階 7)
         size_t deformDispatches = 0; // 頂点を動かす Compute Shader を回した数 (メッシュごとに 1 回。約 419 万頂点ごとに 1 回増える)
         size_t terrainDraws = 0;     // 塗り分けの見た目 (MeshDraw::terrain) で描いた描画 (絵のパス)
-        size_t weightBoxes = 0;      // GPU に書き直した重みの絵の四角 (GpuWeights::Write)
+        size_t terrainBoxes = 0;     // GPU に書き直した地形の粗い絵の四角 (GpuTerrainMaps::WriteCoarse)
+        size_t terrainPages = 0;     // GPU に書いた地形の区画の絵 (GpuTerrainMaps::WritePage)
         size_t bundles = 0;          // 描いた草の束 (カメラに映らない束は数えない)
         size_t bundlePlants = 0;     // ... の草の数
         size_t patches = 0;          // CDLOD で描いた地形 (PatchDraw)
         size_t patchNodes = 0;       // ... の節の数
-        size_t heightBoxes = 0;      // GPU に書き直した高さの絵の四角 (GpuHeightField::Write)
         bool ao = false;             // AO (すき間の影) を作った (仕上げで入れていて、描く不透明な物か地形があった)
+        bool velocity = false;       // 速度の絵を作った (TAA か動きのブレか速度の絵を見る)
+        size_t velocityDraws = 0;    // ... に物のパスで描いた描画 (前のフレームから動いた物・揺れる草の束)
+        int reflectionFaces = 0;     // 映り込みの環境マップに描いた面 (空: 変わったときだけ、1 フレームに 1 面。docs/REFLECTIONS.md)
+        int reflectionFilters = 0;   // ... の 6 面がそろって、粗さの段をぼかした数
+        int probeFaces = 0;          // 反射プローブの撮った面 (このフレーム)
+        int probeFilters = 0;        // ... の 6 面がそろって、ぼかした数
+        int probesDrawn = 0;         // 絵が読んだ反射プローブ (kMaxProbesDrawn まで)
+        size_t outlineDraws = 0;     // アニメ塗りの輪郭線 (裏返しの殻) の描画 (Toon.h)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -576,6 +632,9 @@ private:
         float reach = 0;             // 形の差で広がる長さ (見えるかの判定)
         const TerrainLook* terrain = nullptr;  // MeshDraw::terrain (あるとき firstMaterial はその見た目の数値: AddTerrain)
         bool picture = true;                   // MeshDraw::picture (false: 影だけ)
+        uint32_t firstLook = 0;                // 部品ごとの材質の数値の場所 (partLooks_ の何番目から。塗り分けでない物)
+        uint64_t motionId = 0;                 // Box / MeshDraw::motionId
+        uint32_t posedRow = kNoBones;          // 今の骨の行列 (skin) の bones_ の行 (Compute Shader で掛ける物も。速度の絵)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -593,10 +652,13 @@ private:
     // フレームの数値が GPU にあるもの (必要なら大きくする)。
     bool UploadFrame(ID3D11DeviceContext* ctx);
     uint32_t AddThing(const Mat4& world, Color color, Color highlight);
-    uint32_t AddMaterial(const DrawMaterial& m);
+    // `shader`: 材質のシェーダーの数の欄も後ろに書く (メッシュの部品だけ。地形の層・草の束は書かない: 決まった間隔で読む)。
+    uint32_t AddMaterial(const DrawMaterial& m, bool shader = false);
     // 塗り分けの見た目の数値 (kTerrainFloat4s: 見出し・繰り返しの大きさ・層ごとの材質)。同じ見た目はフレームに 1 回。
     uint32_t AddTerrain(const TerrainLook& look);
     uint32_t AddDraw(uint32_t thing, uint32_t material, uint32_t bones = kNoBones, uint32_t deform = kNoBones);
+    // 速度の絵の物のパスの「前の置き場所」の記録 (Velocity.h の kBeforeFloat4s)。場所を返す (float4 単位)。
+    uint32_t AddBefore(const Mat4& world, uint32_t beforeBones, uint32_t nowBones, uint32_t material);
     // cmds_ に描画を足す - 直前の描画の次のインスタンスなら (同じメッシュ・部品・絵で、次の
     // スロット)、それに足す。mergeFloor_ より前の描画とはまとめない。
     void Emit(const GpuMesh* mesh, uint32_t firstIndex, uint32_t indexCount, uint32_t slot, const DrawMaterial* material, const TerrainLook* terrain = nullptr);
@@ -628,14 +690,19 @@ private:
     std::vector<DrawKey> keys_;
     std::vector<uint32_t> order_, casterOrder_, mapOrder_, mapMovingOrder_, still_, moving_;
     std::vector<std::pair<uint32_t, uint32_t>> refs_;  // 各キーの (item, part)
+    std::vector<uint32_t> partLooks_;  // 部品ごとの材質の数値の場所 (Item::firstLook から。材質のシェーダーの数の欄で間隔が変わる)
     struct PictureSetHash {
-        size_t operator()(const std::array<const void*, 5>& a) const noexcept {
+        template <size_t N>
+        size_t operator()(const std::array<const void*, N>& a) const noexcept {
             size_t h = 0;
             for (const void* p : a) h = h * 1000003u ^ std::hash<const void*>()(p);
             return h;
         }
     };
-    std::unordered_map<std::array<const void*, 5>, uint32_t, PictureSetHash> pictureSets_;  // このフレームの分 (絵 4 つ、サンプラーの種類)
+    // このフレームの分 (絵 4 つ、サンプラーの種類、材質のシェーダーの組 - shaderSets_ の番号)
+    std::unordered_map<std::array<const void*, 6>, uint32_t, PictureSetHash> pictureSets_;
+    // このフレームの、材質のシェーダーとその絵の欄の組 -> 番号 (1 から)
+    std::unordered_map<std::array<const void*, 1 + kMaterialShaderTextures>, uint32_t, PictureSetHash> shaderSets_;
     std::vector<std::pair<size_t, const MeshPart*>> seeThrough_;  // 最後に、奥から手前の順に描く (item, part)
     std::vector<Vec3> centers_;
     std::unordered_map<const TerrainLook*, uint32_t> terrainLooks_;  // このフレームの塗り分けの見た目 -> その数値の場所
@@ -677,10 +744,27 @@ private:
     bool postWarned_ = false;  // 仕上げができないことを 1 回だけ知らせた
     AmbientOcclusion ao_;      // 仕上げの AO (すき間の影)
     bool aoWarned_ = false;
+    // 速度の絵 (Motion.h): 物の前の置き場所と骨・草の束の前の時間 (GpuPlaces ごと)・TAA の揺らしの番号。
+    MotionMemory motion_;
+    std::unordered_map<const GpuPlaces*, float> bundleTimes_, bundleTimesNow_;
+    uint32_t jitterFrame_ = 0;
+    bool velocityWarned_ = false;
     // 空の雲の地図 (SkyDraw::clouds) を送る絵 (R32G32B32A32_FLOAT。一辺 cloudSize_。大きさが変わったら作り直す)。
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;
     uint32_t cloudSize_ = 0;
+    // 雲の地図を cloudTex_ に送る (送れない・無い: null)。
+    ID3D11ShaderResourceView* UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky);
+    // 映り込み (Reflections.h): 空の環境マップと反射プローブの絵。
+    Reflections reflections_;
+    // 反射プローブを撮る中のレンダラー (同じデバイス: 形・絵・影の地図を共有。初めて撮るときに作る) と、「その場で一度」が
+    // 撮る動かない物。
+    std::unique_ptr<Renderer> probeCamera_;
+    bool probesFailed_ = false;
+    std::vector<Box> probeBoxes_;
+    std::vector<MeshDraw> probeMeshes_;
+    void UpdateProbes(ID3D11DeviceContext* ctx, const RenderFrame& f, uint64_t skyPrint);
+    bool CaptureProbeFace(ID3D11DeviceContext* ctx, const RenderFrame& f, const ProbeDraw& p, ProbeState& state, int face, bool staticOnly);
     // ブレンドシェイプとスキニングの Compute Shader (段階 6・7): 形の重みの表・フレームの仕事の表 (描画ごとに 1 つ: 形の表の
     // 範囲・骨の行列の行・置き場所の最初の頂点)・動かした頂点の置き場所 (フレームの全部の描画の分。頂点 1 つに float4 2 つ:
     // (位置, 法線 x) (法線 y z, 0, 0))。どれも大きくなるときだけ作り直す。描くときは、まとめ描き (インスタンス) のまま

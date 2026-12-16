@@ -75,6 +75,8 @@ public:
         (void)parent;
         (void)index;
     }
+    // 行の右の目の印 (Item::toggle) を押した。
+    virtual void Toggle(ItemId id) { (void)id; }
     // 選択が変わった (選択項目が消えたときも。例: Undo のあと)。
     virtual void SelectionChanged(std::span<const ItemId> ids) { (void)ids; }
     // 同じ。byMenu = 右クリックでメニューを出すために選んだ (開く・切り替えるなどはしないほうがよい)。
@@ -112,6 +114,17 @@ public:
     virtual void Drop(const w::DragThing& thing, ItemId onto) {
         (void)thing;
         (void)onto;
+    }
+    // 省略可: ツリーの外から運んできたものを、行の間に入れられるか / 入れた (イラスト: アセットの画像を新しいレイヤーに)。
+    // 行き先は並べ替えのドラッグと同じ線で出す。parent / index は Move と同じ (表示の順)。
+    virtual bool CanInsert(const w::DragThing& thing) const {
+        (void)thing;
+        return false;
+    }
+    virtual void Insert(const w::DragThing& thing, ItemId parent, size_t index) {
+        (void)thing;
+        (void)parent;
+        (void)index;
     }
 };
 

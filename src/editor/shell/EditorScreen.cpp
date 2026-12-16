@@ -235,6 +235,18 @@ void EditorScreen::Workspace::PickFolder(std::wstring title, fs::path start, std
     });
 }
 
+void EditorScreen::Workspace::PickFile(std::wstring title, std::wstring filterName, std::wstring filterSpec, fs::path start,
+                                       std::function<void(fs::path)> done) {
+    EditorScreen& ed = editor_;
+    ed.Defer([&ed, title = std::move(title), filterName = std::move(filterName), filterSpec = std::move(filterSpec), start = std::move(start),
+              done = std::move(done)] {
+        if (auto file = platform::PickOpenFile(ed.Hwnd(), title, filterName, filterSpec, start.native())) {
+            ed.ctx_.ClearFocus();
+            done(fs::path(*file));
+        }
+    });
+}
+
 std::unique_ptr<ToolWindow> EditorScreen::Workspace::OpenToolWindow(ToolWindowSpec spec) {
     // ソフトの窓 (ゲームの設定) でも、エディターのショートカット (Ctrl+S・Ctrl+Z・F1) が効く。
     if (spec.draw) {
@@ -259,6 +271,16 @@ void EditorScreen::Workspace::Ask(std::wstring title, std::wstring text, std::ve
     ed.askButtons_ = std::move(buttons);
     ed.askDone_ = std::move(done);
     ed.modal_ = Modal::Ask;
+    ed.RedrawAll();
+}
+
+void EditorScreen::Workspace::AskUnsavedChanges(std::wstring name, std::function<void()> proceed) {
+    EditorScreen& ed = editor_;
+    if (ed.modal_ != Modal::None || !proceed) return;
+    ed.unsavedName_ = std::move(name);
+    ed.unsavedThen_ = std::move(proceed);
+    ed.pendingClose_ = CloseAction::None;
+    ed.modal_ = Modal::UnsavedChanges;  // (窓を閉じる確認と同じダイアログ: DrawModal)
     ed.RedrawAll();
 }
 
@@ -387,6 +409,22 @@ void EditorScreen::StoreSoftwareData(std::vector<ProjectFileWrite>& files) {
             log::Info("このプロジェクトが使うプラグインとして記録しました: {}", id.Text());
         }
     }
+}
+
+bool EditorScreen::OpenAssetInSoftware(const std::string& guid) {
+    const AssetRef ref{guid};
+    for (size_t i = 0; i < workspaces_.size(); ++i) {
+        Workspace& ws = *workspaces_[i];
+        if (!ws.software) continue;
+        const fs::path file = ws.AssetFile(ref);
+        if (file.empty() || !ws.software->CanOpenAsset(file)) continue;
+        SwitchSoftware(i);
+        Defer([this, i, file, ref] {
+            if (i < workspaces_.size() && workspaces_[i]->software) workspaces_[i]->software->OpenAsset(file, ref);
+        });
+        return true;
+    }
+    return false;
 }
 
 void EditorScreen::SwitchSoftware(size_t index) {
@@ -859,6 +897,8 @@ void EditorScreen::EndShutdownBlock() {
 void EditorScreen::DropAsk() {
     // 尋ねている途中で別のダイアログ (エラー・未保存の確認) に替わる: 答えを待っている側には
     // 「閉じた」(-1) を返す (SoftwareHost::Ask の約束。2026-12-04: 答えが返らないままだった)。
+    // ソフトが出した「保存していない変更」の確認は、続きを捨てる (キャンセルと同じ: 何もしない)。
+    unsavedThen_ = nullptr;
     if (modal_ != Modal::Ask) return;
     auto done = std::move(askDone_);
     askDone_ = nullptr;
@@ -966,6 +1006,8 @@ std::vector<w::MenuItem> EditorScreen::MenuItems(Menu m) const {
                     w::MenuItem it;
                     it.label = d.label;
                     it.checked = d.checked;
+                    it.enabled = d.enabled;  // (リプレイ: Play 中は「記録して Play」を出せない)
+                    it.shortcut = d.shortcut;
                     items.push_back(std::move(it));
                 }
             }
@@ -1360,6 +1402,7 @@ void EditorScreen::DrawAssets(ui::Context& c, Rect r) {
         ws.assetPanel->SetPreviews(&app_.GetPlugins().Registry(), [this] { RedrawAll(); });
         ws.assetPanel->SetInspector([wp](Inspectable i) { wp->Inspect(std::move(i)); },
                                     [wp](std::unique_ptr<ICommand> cmd) { wp->history.Push(std::move(cmd), false); });
+        ws.assetPanel->SetOpener([this](const std::string& guid) { return OpenAssetInSoftware(guid); });
     }
     ws.assetPanel->Draw(c, r);
 }
@@ -1393,23 +1436,35 @@ void EditorScreen::DrawModal(ui::Context& c) {
     body.v = ui::VAlign::Top;
 
     if (modal_ == Modal::UnsavedChanges) {
+        // エディターの窓を閉じる確認。ソフトが別の物に移る前に聞くとき (SoftwareHost::AskUnsavedChanges) も同じダイアログで、
+        // 名前がそのもの (絵など) になり、閉じた後に続き (unsavedThen_) をする。
+        const bool forSoftware = static_cast<bool>(unsavedThen_);
         const Rect cr = w::BeginModal(c, 600, 220, Tr(L"保存されていない変更があります"));
         p.Text({cr.x, cr.y, cr.w, cr.h - 48},
-               TrF(L"「{}」の変更を保存しますか？\n保存しないで閉じると、変更は失われます。", Utf8ToWide(project_.Name())), body);
+               TrF(L"「{}」の変更を保存しますか？\n保存しないで閉じると、変更は失われます。", forSoftware ? unsavedName_ : Utf8ToWide(project_.Name())),
+               body);
         const Rect save{cr.Right() - 150, cr.Bottom() - 36, 150, 36};
         const Rect discard{save.x - 12 - 150, save.y, 150, 36};
         const Rect cancel{discard.x - 12 - 110, save.y, 110, 36};
         if (w::Button(c, "uc.cancel", cancel, Tr(L"キャンセル")) || key(ui::Key::Escape)) {
             modal_ = Modal::None;
             pendingClose_ = CloseAction::None;
+            unsavedThen_ = nullptr;
             EndShutdownBlock();  // Windows のシャットダウン (そうだったなら) は取り消された
         } else if (w::Button(c, "uc.discard", discard, Tr(L"保存せずに閉じる"))) {
             modal_ = Modal::None;
-            log::Warn("保存せずに閉じました: {}", project_.Name());
-            FinishClose(pendingClose_);
+            if (forSoftware) {
+                Defer(std::exchange(unsavedThen_, nullptr));
+            } else {
+                log::Warn("保存せずに閉じました: {}", project_.Name());
+                FinishClose(pendingClose_);
+            }
         } else if (w::Button(c, "uc.save", save, Tr(L"保存して閉じる"), w::ButtonKind::Primary) || key(ui::Key::Enter)) {
             modal_ = Modal::None;
-            if (Save()) {
+            if (forSoftware) {
+                auto then = std::exchange(unsavedThen_, nullptr);
+                if (Save()) Defer(std::move(then));  // (失敗したら Save() がエラーを出し、今のままにする)
+            } else if (Save()) {
                 FinishClose(pendingClose_);  // 失敗したら Save() がエラーを出し、エディターは開いたまま
             } else {
                 EndShutdownBlock();  // (閉じない: Windows に「終了を妨げています」と言い続けない)

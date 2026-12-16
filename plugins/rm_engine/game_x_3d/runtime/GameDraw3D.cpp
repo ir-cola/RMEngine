@@ -17,12 +17,16 @@
 #include "core/asset/BakedImage.h"
 #include "platform/Image.h"
 #include "rm_engine/game_x_3d/runtime/Register.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
+#include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
@@ -42,6 +46,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <format>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -148,6 +153,7 @@ public:
         }
         frame.post = pic.post ? &*pic.post : nullptr;
         frame.dt = f.dt;
+        frame.time = static_cast<float>(seconds_);  // (材質のシェーダーの i.time: ゲームの時間)
         // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
         frameLights_ = lights_;
         const Sky* sky = f.scene.Setting<Sky>();
@@ -162,6 +168,12 @@ public:
             FollowSky(pic.look, frameLights_, frame.ambient);
         }
         frame.lights = frameLights_;
+        // 反射プローブ: 「ファイルから」は焼いた絵を、この描き手の GPU に置いたもの。
+        frameProbes_.assign(probes_.begin(), probes_.end());
+        for (size_t i = 0; i < frameProbes_.size(); ++i) {
+            if (frameProbes_[i].update == space3d::ProbeUpdate::File) frameProbes_[i].baked = BakedProbeOf(f, renderer, probeFiles_[i]);
+        }
+        frame.probes = frameProbes_;
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h。エディターのビューと同じ WorldMeshSet)。このカメラから。
         WorldMeshesFrame mf{
             .scene = f.scene,
@@ -266,22 +278,38 @@ public:
             pic.picture = picture;
         }
         f.dc->DrawBitmap(pic.bitmap.Get(), D2D1::RectF(v.area.x, v.area.y, v.area.x + v.area.w, v.area.y + v.area.h));
+        // スクリプトの rm::Debug::Text (3D): 絵の上の、映した所に (デバッグコンソールの lines script のとき)。
+        if (f.debug) {
+            const space3d::Mat4 viewProjection = frame.projection * frame.view;
+            const game_production::ViewArea a = v.area;
+            f.dc->PushAxisAlignedClip(D2D1::RectF(a.x, a.y, a.x + a.w, a.y + a.h), D2D1_ANTIALIAS_MODE_ALIASED);
+            texts_.Draw(f.gfx, f.dc, f.debug->Texts(), game_production::DebugSpace::Space3D, [&](Vec3 p) -> std::optional<Vec2> {
+                const std::optional<Vec3> ndc = space3d::ProjectToNdc(viewProjection, p);
+                if (!ndc) return std::nullopt;
+                return Vec2{a.x + (ndc->x + 1.f) * 0.5f * a.w, a.y + (1.f - ndc->y) * 0.5f * a.h};
+            });
+            f.dc->PopAxisAlignedClip();
+        }
         return true;
     }
 
     // シーンを 1 フレームに 1 回集める: 物・光・環境光・カメラ (どの画面も同じもの)。骨のあるモデルの姿勢もここで 1 回。
     void Build(const game_production::GameDrawFrame& f) {
         const std::string transform = reflect::TypeOf<space3d::Transform>().name, mesh = reflect::TypeOf<MeshRenderer>().name,
-                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name;
+                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name,
+                          probe = reflect::TypeOf<ReflectionProbe>().name;
         boxes_.clear();
         meshes_.clear();
         owners_.clear();
         usedStores_ = 0;
         lights_.clear();
+        probes_.clear();
+        probeFiles_.clear();
         cameras_.clear();
         std::optional<space3d::Ambient> amb;
         std::unordered_map<int, space3d::Mat4> world;  // 親は TreeOrder で子より先に来る
         shown_.clear();                                 // オンのものの位置 (WorldDrawFrame::world)
+        std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
         drawnWith_.clear();                             // ... と、それらを描くモデル (WorldDrawFrame::model)
         for (const auto& t : f.scene.TreeOrder()) {
             const auto& e = *t.entity;
@@ -300,8 +328,18 @@ public:
             const game_production::Component* cc = e.FindComponent(camera);
             const game_production::Component* lc = e.FindComponent(light);
             const game_production::Component* mc = e.FindComponent(mesh);
-            if (cc && cc->Known()) cameras_.try_emplace(e.data.id, *static_cast<const Camera*>(cc->value.Get()), w);
-            if (lc && lc->Known()) lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
+            if (cc && cc->Known()) {
+                const Camera& cam = *static_cast<const Camera*>(cc->value.Get());
+                cameras_.try_emplace(e.data.id, cam, SeenFrom(cam, w));  // (揺れ: 映すときだけ)
+            }
+            if (lc && lc->Known() && LightShown(*static_cast<const Light*>(lc->value.Get()))) {
+                lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
+            }
+            if (const game_production::Component* pc = e.FindComponent(probe); pc && pc->Known()) {
+                const ReflectionProbe& rp = *static_cast<const ReflectionProbe*>(pc->value.Get());
+                probes_.push_back(ToProbeDraw(rp, w, e.data.id));
+                probeFiles_.push_back(rp.bake == ProbeBake::File ? rp.file : AssetRef{});
+            }
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
             if (!MeshShown(*mr)) continue;  // 色の透明度 0: 描かない (影も)
@@ -310,10 +348,19 @@ public:
             // マテリアルの欄 (MeshRenderer::materials): 形は 0 番、モデルは i 番が自身の i 番の代わり。
             slots_.clear();
             for (const AssetRef& ref : mr->materials) slots_.push_back(MaterialOf(f, ref));
+            // Play の中でその場で作った形 (斬ったかけら: MadeMeshes.h)。無くなっていれば、いつもの形やモデルで。
+            if (const MadeModel* made = mr->made != 0 ? MadeOf(f, mr->made) : nullptr) {
+                meshes_.push_back({made->gpu.get(), w, mr->color, shadow, MeshMaterials(false, made->materials, slots_, Store())});
+                meshes_.back().motionId = MotionIdOf(e.data.id);
+                owners_.push_back({e.data.id, nullptr});
+                drawnWith_[e.data.id] = made->gpu.get();
+                continue;
+            }
             if (const auto shape = ShapeOf(mr->shape)) {
-                if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape)) {
+                if (const space3d::GpuMesh* g = renderer_.ShapeOf(*shape, ArchOf(*mr))) {
                     const auto mats = MeshMaterials(true, {}, slots_, Store());
                     meshes_.push_back({g, w, Tinted(mats.empty() ? kPlain : Color{1, 1, 1, 1}, mr->color), shadow, mats});
+                    meshes_.back().motionId = MotionIdOf(e.data.id);
                     owners_.push_back({e.data.id, nullptr});
                     drawnWith_[e.data.id] = g;
                 }
@@ -321,11 +368,12 @@ public:
             }
             if (const Model* model = ModelOf(f, mr->model)) {
                 meshes_.push_back({model->gpu.get(), w, mr->color, shadow, MeshMaterials(false, model->materials, slots_, Store())});
+                meshes_.back().motionId = MotionIdOf(e.data.id);
                 owners_.push_back({e.data.id, model->skinned.skin ? &model->skinned : nullptr});
                 drawnWith_[e.data.id] = model->gpu.get();
                 continue;
             }
-            boxes_.push_back({w, Tinted(kPlain, mr->color), shadow});
+            boxes_.push_back({w, Tinted(kPlain, mr->color), shadow, false, MotionIdOf(e.data.id)});
         }
         // (kMaxLights より多いとき: レンダラーの MakeLights が選ぶ - 影を付ける太陽は順番で切られない。)
         ambient_ = amb.value_or(space3d::Ambient{});
@@ -370,8 +418,10 @@ private:
         if (renderer_.Ready() && generation_ == f.gfx.Generation()) return true;
         pictures3d_.clear();  // (画面ごとの描き手・絵・空・パーティクル)
         models_.clear();  // (もう無いデバイスの上に作ったもの)
+        made_.clear();
         pictures_.clear();
         materials_.clear();
+        shaders_.Clear();
         stores_.clear();
         live_.Clear();
         worldMeshSet_.Reset();
@@ -484,6 +534,25 @@ private:
             pictures += tex ? 1 : 0;
             return tex;
         });
+        // 材質のシェーダー (.rmshader): ゲームに入ったファイルをここでコンパイルする (空のシェーダーと同じ)。
+        // 絵の欄は、書き出しが焼いた絵 (baked の名前のあるもの)。
+        if (!mat->shader.Empty()) {
+            MaterialShaders::Sources sources;
+            sources.code = [&f](const AssetRef& r) { return f.asset(r); };
+            sources.name = [](const AssetRef& r) { return r.guid; };
+            sources.readEvery = -1;  // ゲームのファイルは変わらない
+            if (const LoadedMaterialShader* s = shaders_.Get(renderer_, mat->shader, sources)) {
+                ApplyMaterialShader(*it->second, *mat, *s, [&](const shader::Param& p, const AssetRef&, size_t) -> space3d::TextureRef {
+                    const auto b = std::find_if(baked.begin(), baked.end(), [&](const BakedMaterialPicture& x) { return x.name == p.name; });
+                    if (b == baked.end() || b->path.empty()) return nullptr;  // (焼けなかった: 0 として読む。エディターと同じ)
+                    auto tex = BakedPicture(f, b->path, space3d::UnpackSampling(static_cast<uint8_t>(b->sampling)), "マテリアルのシェーダー");
+                    pictures += tex ? 1 : 0;
+                    return tex;
+                });
+                log::Info("マテリアルのシェーダーで描きます: {} (シェーダー {}・数の欄 {}{})", ref.guid, mat->shader.guid, it->second->shader.values.size(),
+                          s->source.unlit ? "・光なし" : "");
+            }
+        }
         log::Info("マテリアルを GPU に上げました: {} (絵 {})", ref.guid, pictures);
         return &*it->second;
     }
@@ -513,15 +582,57 @@ private:
         return it->second;
     }
 
+    // 焼いた反射プローブ (.rmprobe) を描き手 `r` の GPU に置く。最初に 1 回 (null: 無い・読めない - 1 度だけ知らせる)。
+    space3d::TextureRef BakedProbeOf(const game_production::GameDrawFrame& f, space3d::Renderer& r, const AssetRef& ref) {
+        if (ref.Empty()) return nullptr;
+        auto [it, first] = bakedProbes_.try_emplace(std::format("{}@{}", ref.guid, r.Id()));
+        if (!first) return it->second;
+        std::string err;
+        const auto bytes = f.asset(ref);
+        const auto file = bytes ? space3d::ReadProbeFile(std::span(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()), &err) : std::nullopt;
+        if (file) it->second = r.UploadProbe(*file, &err);
+        if (!it->second) log::Warn("焼いた反射プローブを読めません ({}): {}", ref.guid, bytes ? err : std::string("ゲームに入っていません"));
+        return it->second;
+    }
+
     space3d::Renderer renderer_;  // モデル・絵を GPU に置くもの (最初の画面もこれで描く)
     std::vector<std::unique_ptr<ViewPicture>> pictures3d_;  // GameDrawFrame::views の番号ごと
     std::unordered_map<std::string, Model> models_;
+    // Play の中でその場で作った形 (MadeMeshes.h の番号ごと)。元の形が捨てられたら (from が切れたら) 捨てる。
+    struct MadeModel {
+        std::weak_ptr<const space3d::MeshData> from;
+        std::shared_ptr<const space3d::GpuMesh> gpu;
+        std::vector<space3d::DrawMaterial> materials;  // 元のモデルの分は、そのモデルの絵つきのもの
+    };
+    std::unordered_map<int, MadeModel> made_;
+    const MadeModel* MadeOf(const game_production::GameDrawFrame& f, int id) {
+        const MadeMesh* src = MadeMeshOf(f.scene, id);
+        if (!src || !src->mesh) return nullptr;
+        auto [it, first] = made_.try_emplace(id);
+        MadeModel& m = it->second;
+        if (!first && m.from.lock() == src->mesh) return m.gpu ? &m : nullptr;
+        m = {};
+        m.from = src->mesh;
+        std::string err;
+        m.gpu = renderer_.Upload(*src->mesh, &err);
+        if (!m.gpu) {
+            log::Warn("斬ったかけらの形を GPU に上げられません: {}", err);
+            return nullptr;
+        }
+        const Model* model = src->source.Empty() ? nullptr : ModelOf(f, src->source);
+        for (size_t i = 0; i < src->mesh->materials.size(); ++i) {
+            const bool own = model && i < model->materials.size() && i < static_cast<size_t>(std::max(src->sourceMaterials, 0));
+            m.materials.push_back(own ? model->materials[i] : space3d::MaterialNumbers(src->mesh->materials[i]));
+        }
+        return &m;
+    }
     std::unordered_map<std::string, space3d::TextureRef> pictures_;  // 空の分。アセット id ごと
     std::unordered_map<std::string, std::optional<space3d::DrawMaterial>> materials_;  // .rmmat。アセット id ごと (nullopt: 読めない)
     std::vector<const space3d::DrawMaterial*> slots_;  // 今のエンティティのマテリアルの欄
     std::deque<std::vector<space3d::DrawMaterial>> stores_;  // Store (deque: 足しても前のものは動かない)
     size_t usedStores_ = 0;
     LivePictures live_;  // マテリアルに貼る映す絵
+    MaterialShaders shaders_;  // マテリアルの「シェーダー」の欄 (.rmshader)
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
     std::vector<space3d::MeshDraw> meshes_;       // エンティティの物 (骨の姿勢つき。owners_ と同じ並び)
     std::vector<space3d::MeshDraw> frameMeshes_;  // ... と、画面ごとの地形 (RenderFrame::meshes)
@@ -532,8 +643,13 @@ private:
     uint64_t generation_ = 0;
     std::vector<space3d::Box> boxes_;
     std::vector<space3d::LineVertex> debugLines_;
+    game_production::DebugTextPainter texts_;  // rm::Debug::Text (3D)
     std::vector<space3d::Light> lights_;
     std::vector<space3d::Light> frameLights_;  // ... を画面の空に合わせたもの
+    std::vector<space3d::ProbeDraw> probes_;
+    std::vector<AssetRef> probeFiles_;              // ... と同じ並び: 「ファイルから」の焼いたファイル (ほか: 空)
+    std::vector<space3d::ProbeDraw> frameProbes_;   // ... に焼いた絵を入れた、この画面の分
+    std::unordered_map<std::string, space3d::TextureRef> bakedProbes_;  // 焼いたプローブ。"アセット id@描き手" ごと    // 反射プローブ (ReflectionProbe.h)
     space3d::Ambient ambient_;
     std::unordered_map<int, std::pair<Camera, space3d::Mat4>> cameras_;  // オンのカメラとその場所 (エンティティの id)
     bool told_ = false;

@@ -14,6 +14,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
@@ -23,8 +24,11 @@
 #include "rm_engine/game_x_3d/editor/SceneViewState.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
+#include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
@@ -120,6 +124,7 @@ struct Placed {
     // とカメラ / ライトの線で見え (クリックもできる)。
     std::optional<Camera> camera;
     std::optional<Light> light;
+    std::optional<ReflectionProbe> probe;  // 反射プローブ (選んだときに箱の線)
     bool ambient = false;  // 環境光がある (ライトの印で示す)
     bool marker = false;
     editor::w::Icon mark = editor::w::Icon::Point;
@@ -215,8 +220,22 @@ std::optional<size_t> FieldIndex(const char* name) {
     return std::nullopt;
 }
 
+class SceneView3D;
+SceneView3D* g_probeView = nullptr;  // 最後に描いたシーンビュー (ゲームビューでない): ReadSceneProbe
+
 class SceneView3D final : public game_production::SceneView {
 public:
+    ~SceneView3D() override {
+        if (g_probeView == this) g_probeView = nullptr;
+    }
+    std::optional<space3d::ProbeFile> ReadProbe(int entity, std::string* error) {
+        if (!probeContext_ || !main_.renderer.Ready()) {
+            if (error) *error = "シーンビューがまだ描いていません";
+            return std::nullopt;
+        }
+        return main_.renderer.ReadProbe(probeContext_, static_cast<uint64_t>(static_cast<uint32_t>(entity)), error);
+    }
+
     void Draw(ui::Context& c, const Rect& panel, game_production::SceneViewHost& host) override {
         Rect r = panel;
         if (r.w < 8 || r.h < 8) return;
@@ -235,6 +254,7 @@ public:
         cameraType_ = reflect::TypeOf<Camera>().name;
         lightType_ = reflect::TypeOf<Light>().name;
         ambientType_ = reflect::TypeOf<AmbientLight>().name;
+        probeType_ = reflect::TypeOf<ReflectionProbe>().name;
         // 空の時間はゲームが動く間、ゲームの時間の速さで進む (雲が流れ、星が瞬き、雨粒と雪が降る)。
         // 一時停止の間 (timeScale 0) は止まる (2026-11-22: 前は雨粒と雪が降り続けた)。Play の外は 0。
         skySeconds_ = host.playing ? skySeconds_ + std::clamp(c.Time() - now_, 0.0, 0.1) * std::max(host.timeScale, 0.f) : 0.0;
@@ -245,6 +265,8 @@ public:
             Place(host);
             ForgetUnusedModels();
         }
+        // 時間で動くマテリアルのシェーダー (i.time) を描いている間は描き続ける (最後に使ってから 1 秒)。
+        if (now_ - shaderTimeAt_ < 1.0) c.RequestAnimation();
         // 他のスレッドで読み込み中のモデル (と画像) が届くまで描き直す。
         if (loader_.Pending() > 0 || textures_.Waiting(now_) > 0) c.RequestAnimation();
         if (host.overhead) {  // 真上から見た地図 (気候のタブ): 絵だけ。入力は持ち主のもの
@@ -318,7 +340,9 @@ private:
         generation_ = now;
         for (auto& [guid, m] : models_) loader_.Cancel(m.ticket);
         models_.clear();
+        made_.clear();
         materials_.clear();
+        materialShaders_.Clear();
         textures_.Clear();
         main_ = Picture{};
         preview_ = Picture{};
@@ -354,6 +378,7 @@ private:
         textures_.SetCacheFolder(host.host.GetProject().CacheDir() / L"Textures");
         ambient_.reset();
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
+        std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
         for (const auto& t : scene.TreeOrder()) {
             const auto& e = *t.entity;
             // 環境光: 最初に動くものが決める (そのエンティティに位置は要らない。書き出したゲームと同じ TakeAmbient)。
@@ -377,8 +402,24 @@ private:
                     // マテリアルの欄 (形は 0 番、モデルは i 番が自身の i 番の代わり: Material.h の MeshMaterials)。
                     slots_.clear();
                     for (const AssetRef& ref : mr.materials) slots_.push_back(MaterialOf(ref, host));
-                    if (const auto shape = ShapeOf(mr.shape)) {
-                        if (const space3d::GpuMesh* g = main_.renderer.ShapeOf(*shape)) {
+                    // Play の中でその場で作った形 (斬ったかけら: MadeMeshes.h)。無くなっていれば、いつもの形やモデルで。
+                    if (MadeEntry* made = mr.made != 0 ? MadeOf(scene, mr.made) : nullptr) {
+                        p.mesh = made->gpu.get();
+                        std::span<const space3d::DrawMaterial> own;  // 元のモデルの絵つきのマテリアル
+                        bool loadingSource = false;
+                        if (!made->source.Empty()) {
+                            if (ModelEntry* m = Model(made->source, host, loadingSource)) own = m->paint.Materials(main_.renderer, textures_, now_);
+                        }
+                        made->materials.clear();
+                        for (size_t i = 0; i < made->numbers.size(); ++i) {
+                            const bool fromSource = i < own.size() && i < static_cast<size_t>(std::max(made->sourceMaterials, 0));
+                            made->materials.push_back(fromSource ? own[i] : made->numbers[i]);
+                        }
+                        p.materials = MeshMaterials(false, made->materials, slots_, Store());
+                        p.min = p.mesh->min;
+                        p.max = p.mesh->max;
+                    } else if (const auto shape = ShapeOf(mr.shape)) {
+                        if (const space3d::GpuMesh* g = main_.renderer.ShapeOf(*shape, ArchOf(mr))) {
                             p.mesh = g;
                             p.materials = MeshMaterials(true, {}, slots_, Store());
                             p.plain = p.materials.empty();  // マテリアルがあればモデルと同じ描き方 (選ぶと縁が光る)
@@ -402,6 +443,9 @@ private:
                 }
                 if (const game_production::Component* lc = e.FindComponent(lightType_); lc && lc->Known()) {
                     p.light = *static_cast<const Light*>(lc->value.Get());
+                }
+                if (const game_production::Component* pc = e.FindComponent(probeType_); pc && pc->Known()) {
+                    p.probe = *static_cast<const ReflectionProbe*>(pc->value.Get());
                 }
                 p.ambient = hasAmbient;
                 p.marker = !(mc && mc->Known());
@@ -454,6 +498,22 @@ private:
             }
             return textures_.Get(main_.renderer, file, pic.use, pic.srgb, now_);
         });
+        // 材質のシェーダー (.rmshader): 保存した編集がすぐ出る (0.25 秒ごとに読み直す)。
+        if (!m.material->shader.Empty()) {
+            MaterialShaders::Sources sources;
+            sources.code = [&host](const AssetRef& r) { return host.host.AssetContent(r); };
+            sources.name = [&host](const AssetRef& r) { return PathToUtf8(host.host.AssetFile(r).filename().wstring()); };
+            sources.now = now_;
+            if (const LoadedMaterialShader* s = materialShaders_.Get(main_.renderer, m.material->shader, sources)) {
+                ApplyMaterialShader(m.draw, *m.material, *s, [&](const shader::Param& p, const AssetRef& image, size_t) -> space3d::TextureRef {
+                    const std::filesystem::path file = host.host.AssetFile(image);
+                    if (file.empty()) return nullptr;
+                    const bool data = p.type == shader::ParamType::DataTexture;
+                    return textures_.Get(main_.renderer, file, data ? space3d::TextureUse::Data : space3d::TextureUse::Color, !data, now_);
+                });
+                if (s->source.usesTime) shaderTimeAt_ = now_;
+            }
+        }
         return &m.draw;
     }
 
@@ -1076,6 +1136,7 @@ private:
         meshes_.clear();
         meshOwners_.clear();
         lights_.clear();
+        probes_.clear();
         auto line = [&](Vec3 a, Vec3 b, ui::Color col) {
             lines_.push_back({a, col});
             lines_.push_back({b, col});
@@ -1126,11 +1187,19 @@ private:
 
         NoteMotion();
         for (const Placed& p : placed_) {
-            if (p.light && p.active) lights_.push_back(ToRenderLight(*p.light, p.world));  // オフのライトは暗い
+            if (p.light && p.active && LightShown(*p.light)) lights_.push_back(ToRenderLight(*p.light, p.world));  // オフ・消したライトは暗い
             if (gameLook && !p.active) continue;  // オフ: ゲームには出ない
             const bool selected = !gameLook && IsSelected(host, p.id);
             if (!gameLook && p.camera) CameraLines(p, selected, host.aspect);
             if (!gameLook && p.light) LightLines(p, selected);
+            if (p.probe) {
+                if (p.active) {  // (オフ: 映さない)
+                    probes_.push_back(game_x_3d::ToProbeDraw(*p.probe, p.world, p.id));
+                    // 「ファイルから」もその場で撮って見せる (焼くときはこの絵を書く: ReadSceneProbe)。
+                    if (probes_.back().update == space3d::ProbeUpdate::File) probes_.back().update = space3d::ProbeUpdate::Once;
+                }
+                if (selected) ProbeLines(p);
+            }
             if (p.marker) continue;
             if (p.hidden) {
                 // 色の透明度 0: 描かない (書き出したゲームと同じ)。選んでいれば枠だけ。
@@ -1141,19 +1210,21 @@ private:
                                       : p.active ? theme::SceneObject()
                                                  : theme::SceneObjectInactive();
                 meshes_.push_back({p.mesh, p.world, Tinted(col, p.tint), p.castShadow, {}, {0, 0, 0, 0}, Moving(p.id)});
+                meshes_.back().motionId = MotionIdOf(p.id);
                 meshOwners_.push_back({p.id, nullptr});
             } else if (p.mesh) {
                 // モデルは自分の色を持つ: 選んだものは縁が光る (枠も付く)。
                 const ui::Color glow = theme::SceneSelectedGlow();
                 meshes_.push_back({p.mesh, p.world, Tinted(p.active ? theme::SceneModel() : theme::SceneModelInactive(), p.tint), p.castShadow,
                                    p.materials, selected ? glow : glow.Alpha(0), Moving(p.id)});
+                meshes_.back().motionId = MotionIdOf(p.id);
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
                 const ui::Color col = gameLook   ? kPlainShapeColor
                                       : selected ? theme::SceneObjectSelected()
                                       : p.active ? theme::SceneObject()
                                                  : theme::SceneObjectInactive();
-                boxes_.push_back({p.world, Tinted(col, p.tint), p.castShadow, Moving(p.id)});
+                boxes_.push_back({p.world, Tinted(col, p.tint), p.castShadow, Moving(p.id), MotionIdOf(p.id)});
             }
             if (selected) Outline(p.world, p.min, p.max, theme::Accent);
         }
@@ -1189,7 +1260,7 @@ private:
         seen.fieldOfView = game_production::WidenedFov(seen.fieldOfView, wide, aspect);
         seen.orthographicSize = game_production::WidenedHeight(seen.orthographicSize, wide, aspect);
         space3d::RenderFrame f;
-        f.view = space3d::ViewFromWorld(cam.world);
+        f.view = space3d::ViewFromWorld(SeenFrom(*cam.camera, cam.world));  // (揺れ: 映すときだけ)
         f.projection = ProjectionOf(seen, aspect);
         f.clear = BackgroundOf(*cam.camera, host.background);
         f.shadows = true;  // 光が決める (影を落とす)
@@ -1214,6 +1285,7 @@ private:
         f.boxes = boxes_;
         f.meshes = meshes_;
         f.ambient = ambient_.value_or(space3d::Ambient{});
+        f.probes = probes_;
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h)。ゲームの見え方の絵は、マテリアルの無い物をゲームと同じ色で。
         {
             RM_PROFILE("ほかのプラグインのメッシュ", profile::Category::Draw);
@@ -1248,6 +1320,8 @@ private:
             game_x_3d::FollowSky(look, frameLights_, f.ambient);
         }
         f.lights = frameLights_;
+        // 材質のシェーダーの秒 (i.time): Play 中はゲームの時間、Play の外もエディターの時計で進む (編集しながら動きが見える)。
+        f.time = static_cast<float>(host.playing ? skySeconds_ : std::fmod(now_, 3600.0));
         // 仕上げ (トーンマップ・露出): シーンビュー自身のカメラはシーンのもの (上の帯の「仕上げ」で切れる)、カメラ越しの絵は
         // そのカメラが上書きしていればカメラのもの (書き出したゲームと同じ FinishOf)。真上から見た地図は仕上げなし。
         {
@@ -1302,6 +1376,10 @@ private:
             dc->Flush();
         }
         ID3D11Texture2D* picture = pic.renderer.Render(host.host.Graphics().D3DContext(), f);
+        if (&pic == &main_ && !host.game && !into) {
+            g_probeView = this;  // (焼いてファイルに保存: ReadSceneProbe)
+            probeContext_ = host.host.Graphics().D3DContext();
+        }
         ReportSeen(pic.posers, meshOwners_, pic.renderer.MeshScreenSizes());  // (遠い物の姿勢を間引く)
         if (game_production::ViewReportsWanted() && !overhead_ && (host.game || &pic == &main_) && !into) ReportDrawing(host, pic, f);
         if (!picture) return;
@@ -1324,6 +1402,17 @@ private:
             pic.dc = dc;
         }
         c.P().Image(pic.bitmap.Get(), r);
+        // スクリプトの rm::Debug::Text (3D): 絵の上の、映した所に (線と同じく、ゲームビューと「デバッグ」がオンのシーンビュー)。
+        if (host.debug && !overhead_ && (host.game || (&pic == &main_ && state_.debugDraw))) {
+            const Mat4 viewProjection = f.projection * f.view;
+            c.P().PushClip(r);
+            game_production::DrawDebugTexts(c.P(), host.debug->Texts(), game_production::DebugSpace::Space3D, [&](Vec3 p) -> std::optional<Vec2> {
+                const std::optional<Vec3> ndc = space3d::ProjectToNdc(viewProjection, p);
+                if (!ndc) return std::nullopt;
+                return Vec2{r.x + (ndc->x + 1.f) * 0.5f * r.w, r.y + (1.f - ndc->y) * 0.5f * r.h};
+            });
+            c.P().PopClip();
+        }
     }
 
     // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。
@@ -1580,6 +1669,27 @@ private:
 
     // ライトの形: 平行光 = 輪と、ライトの向きに進む光線。スポット = 届く所までの円錐。
     // 点光源 = 届く距離 (選んでいる間は輪が 3 つ)。
+    // 反射プローブの箱 (選んだとき): 効く範囲と、その内側のぼかしの幅の箱。
+    void ProbeLines(const Placed& p) {
+        const space3d::ProbeDraw d = game_x_3d::ToProbeDraw(*p.probe, p.world, p.id);
+        auto box = [&](Vec3 half, ui::Color col) {
+            const Vec3 c = d.position;
+            Vec3 k[8];
+            for (int i = 0; i < 8; ++i) k[i] = {c.x + (i & 1 ? half.x : -half.x), c.y + (i & 2 ? half.y : -half.y), c.z + (i & 4 ? half.z : -half.z)};
+            static constexpr int kEdges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            for (const auto& [a, b] : kEdges) {
+                lines_.push_back({k[a], col});
+                lines_.push_back({k[b], col});
+            }
+        };
+        const Vec3 half = d.size * 0.5f;
+        box(half, theme::Accent);
+        if (d.blend > 0) {
+            const Vec3 inner{std::max(half.x - d.blend, 0.f), std::max(half.y - d.blend, 0.f), std::max(half.z - d.blend, 0.f)};
+            box(inner, theme::Accent.Alpha(0.35f));
+        }
+    }
+
     void LightLines(const Placed& p, bool selected) {
         const ui::Color col = selected ? theme::Accent : p.active ? theme::SceneLight() : theme::SceneLight().Alpha(0.35f);
         const space3d::Light l = ToRenderLight(*p.light, p.world);
@@ -2036,7 +2146,7 @@ private:
     std::vector<space3d::LineVertex> toolLines_;   // ... が描く線 (筆の輪)
     std::wstring toolHint_;                        // ... の説明 (左上)
     bool leaveTool_ = false;                       // 左の列のボタンで道具をやめる (次の SyncTool)
-    std::string transformType_, meshType_, cameraType_, lightType_, ambientType_;
+    std::string transformType_, meshType_, cameraType_, lightType_, ambientType_, probeType_;
     std::unordered_map<std::string, w::Icon> markOf_;  // 部品の型 -> その印 (MakeLooks)
     std::vector<space3d::Light> frameLights_;          // 絵が描くとおりの lights_ (空の光)
     double skySeconds_ = 0;       // 空の時間 (SkyLook): Play 中はゲームのもの
@@ -2060,11 +2170,44 @@ private:
     std::vector<space3d::PatchDraw> worldPatches_;   // ... の CDLOD の地形
     std::vector<PoseOwner> meshOwners_;  // meshes_ と同じ並び: 持ち主のエンティティと、骨のあるモデル
     std::vector<space3d::Light> lights_;
+    std::vector<space3d::ProbeDraw> probes_;  // 反射プローブ (オンのもの)
+    ID3D11DeviceContext* probeContext_ = nullptr;  // 主の絵を描いた GPU の文脈 (ReadProbe)
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)
     std::unordered_map<std::string, ModelEntry> models_;  // MeshRenderer::model (アセットの id) ごと
+    // Play の中でその場で作った形 (MadeMeshes.h の番号ごと。MeshRenderer::made)。元の形が捨てられたら捨てる。
+    struct MadeEntry {
+        std::weak_ptr<const space3d::MeshData> from;
+        std::shared_ptr<const space3d::GpuMesh> gpu;
+        AssetRef source;
+        int sourceMaterials = 0;
+        std::vector<space3d::DrawMaterial> numbers;    // 形自身のマテリアル (絵なし)
+        std::vector<space3d::DrawMaterial> materials;  // このフレームのもの (元のモデルの分はその絵つき)
+    };
+    std::unordered_map<int, MadeEntry> made_;
+    MadeEntry* MadeOf(const game_production::Scene& scene, int id) {
+        const MadeMesh* src = MadeMeshOf(scene, id);
+        if (!src || !src->mesh) return nullptr;
+        auto [it, first] = made_.try_emplace(id);
+        MadeEntry& m = it->second;
+        if (!first && m.from.lock() == src->mesh) return m.gpu ? &m : nullptr;
+        m = {};
+        m.from = src->mesh;
+        m.source = src->source;
+        m.sourceMaterials = src->sourceMaterials;
+        std::string err;
+        m.gpu = main_.renderer.Ready() ? main_.renderer.Upload(*src->mesh, &err) : nullptr;
+        if (!m.gpu) {
+            made_.erase(it);  // (まだ描けない: 次のフレームにもう一度)
+            return nullptr;
+        }
+        for (const space3d::MeshMaterial& mat : src->mesh->materials) m.numbers.push_back(space3d::MaterialNumbers(mat));
+        return &m;
+    }
     space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
     space3d::TextureCache textures_;                      // モデルとマテリアルの画像ファイル。フルパスごと
     std::unordered_map<std::string, MaterialEntry> materials_;  // マテリアルの欄 (アセットの id) ごと
+    MaterialShaders materialShaders_;                           // マテリアルの「シェーダー」の欄 (.rmshader)
+    double shaderTimeAt_ = -1e9;                                // 時間で動くシェーダーを最後に描いた時刻 (now_)
     std::vector<const space3d::DrawMaterial*> slots_;           // Place: 今のエンティティのマテリアルの欄
     std::deque<std::vector<space3d::DrawMaterial>> stores_;     // Store (deque: 足しても前のものは動かない)
     size_t usedStores_ = 0;
@@ -2095,5 +2238,13 @@ private:
 }  // namespace
 
 std::unique_ptr<game_production::SceneView> CreateSceneView3D() { return std::make_unique<SceneView3D>(); }
+
+std::optional<space3d::ProbeFile> ReadSceneProbe(int entity, std::string* error) {
+    if (!g_probeView) {
+        if (error) *error = "シーンビューが開いていません (シーンビューを開いて、映り込みが出てから焼いてください)";
+        return std::nullopt;
+    }
+    return g_probeView->ReadProbe(entity, error);
+}
 
 }  // namespace rm::game_x_3d

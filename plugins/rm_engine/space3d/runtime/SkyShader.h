@@ -66,6 +66,8 @@ extern const char kColorHlsl[];
 // メッセージがそのファイルと自分の行を示す)、そして頂点シェーダー SkyVS とピクセルシェーダー
 // SkyPS (ps_4_0 / vs_4_0)。
 std::string AssembleSky(std::string_view code, std::string_view fileName);
+// `#line 1 "<fileName>"` の行 (改行まで)。引用符の中に入れられない文字は _ に (空とマテリアルのシェーダーで同じ)。
+std::string HlslLineOne(std::string_view fileName);
 
 // エンジン付属の空 (.rmsky と同じ形のコード)。
 //   Earth     param[0] rgb: 太陽の光、a: 昼 (0 夜 .. 1)

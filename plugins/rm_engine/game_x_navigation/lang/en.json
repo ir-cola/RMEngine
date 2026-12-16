@@ -156,7 +156,7 @@
   "動く障害物を使う": "Use moving obstacles",
   "「ナビの障害物」が止まったら、ゲームの中でまわりの区画を作り直して穴をあけます (焼いた物が大きくなります。変えたら焼き直す)": "When a \"Nav obstacle\" stops, the tiles around it are rebuilt in the game to cut a hole (the baked file gets bigger. Bake again after changing this)",
   "自動で焼き直す": "Rebake automatically",
-  "形を変えて 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを開いている間)": "One second after you change the shapes, only the changed tiles are baked again (while the Navigation tab is open)",
+  "形を変えて (地形の筆を離して) 1 秒たつと、変わった区画だけを焼き直します (「ナビ」タブを閉じていても)": "One second after you change the shapes (or release the terrain brush), only the changed tiles are baked again (even when the Navigation tab is closed)",
   "閉じている": "Closed",
   "扉: 中を通りません (焼き直さずにすぐ効きます。スクリプトの rm::Nav::SetAreaClosed でも開け閉めできます)": "Door: nothing walks through it (takes effect at once without rebaking. Scripts can open and close it with rm::Nav::SetAreaClosed)",
   "渡り方": "How to cross",

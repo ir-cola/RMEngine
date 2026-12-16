@@ -158,6 +158,25 @@ RM_TEST(Foliage_GrassTuftIsCurvedTaperedBlades) {
     CHECK(GrassTuftMesh(1.f, 1.f, 1000, 1000).vertices.size() == static_cast<size_t>(kMaxBlades) * (2 * kMaxBladeSegments + 1));
 }
 
+RM_TEST(Foliage_GrassTuftThicknessScalesOnlyTheBladeWidth) {
+    constexpr int kBlades = 6, kSegments = 3;
+    constexpr size_t kPerBlade = 2 * kSegments + 1;
+    const space3d::MeshData one = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments), thin = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments, 0.4f);
+    CHECK(one.vertices.size() == thin.vertices.size() && one.indices == thin.indices);
+    if (one.vertices.size() != thin.vertices.size() || one.vertices.size() != kBlades * kPerBlade) return;
+    auto mid = [](const space3d::MeshData& m, size_t i) { return space3d::operator*(space3d::operator+(m.vertices[i].position, m.vertices[i + 1].position), 0.5f); };
+    auto width = [](const space3d::MeshData& m, size_t i) { return space3d::Length(space3d::operator-(m.vertices[i + 1].position, m.vertices[i].position)); };
+    for (size_t b = 0; b < kBlades; ++b) {
+        const size_t root = b * kPerBlade, tip = root + kPerBlade - 1;
+        CHECK(Close(width(thin, root), 0.4f * width(one, root)));                                       // 幅だけ 0.4 倍
+        CHECK(space3d::Length(space3d::operator-(mid(thin, root), mid(one, root))) < 1e-5f);              // 葉の真ん中の線と先は同じ
+        CHECK(space3d::Length(space3d::operator-(thin.vertices[tip].position, one.vertices[tip].position)) < 1e-5f);
+    }
+    // 範囲の外は 0.1..3 に寄せる・数でない: 1。
+    const space3d::MeshData nan = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments, std::nanf("")), tiny = GrassTuftMesh(0.9f, 0.6f, kBlades, kSegments, 0.f);
+    CHECK(Close(width(nan, 0), width(one, 0)) && Close(width(tiny, 0), 0.1f * width(one, 0)));
+}
+
 RM_TEST(Foliage_GrassBladeColorsDarkAtTheFoot) {
     const std::vector<uint8_t> px = GrassBladePixels();
     CHECK(px.size() == static_cast<size_t>(kBladeTints) * kBladeRows * 4);
@@ -244,6 +263,16 @@ RM_TEST(Foliage_ScatterIsStableFollowsDensityAndStaysInTheChunk) {
     CHECK(ScatterChunk(t, 0, 0, 7, kind).empty());
 }
 
+RM_TEST(Foliage_ScatterAllowsLawnLikeSpacing) {
+    // 芝生のような細かい間隔 (区画の 1 辺の 1/320) も、その間隔のまま生える (前は 1 辺 256 マスで頭打ち)。
+    TerrainData t = FlatWithFoliage();
+    FillAll(t, 1, 255);
+    FoliageFile kind = Grass(1.f);
+    kind.spacing = 0.2f;
+    const size_t n = ScatterChunk(t, 0, 0, 1, kind).size();
+    CHECK(n >= 319u * 319u && n <= 321u * 321u);
+}
+
 RM_TEST(Foliage_ScatterSkipsHolesAndAddsPlacedPlants) {
     TerrainData t = FlatWithFoliage();
     FillAll(t, 1, 255);
@@ -262,6 +291,32 @@ RM_TEST(Foliage_ScatterSkipsHolesAndAddsPlacedPlants) {
     CHECK(std::count_if(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 50.f && p.z == 50.f && p.scale == 3.f && p.yaw == 0.25f; }) == 1);
     CHECK(std::none_of(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 5.f && p.z == 5.f; }));
     CHECK(std::none_of(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 40.f && p.z == 40.f; }));
+}
+
+RM_TEST(Foliage_CoarseGrassKeepsTheSamePlantsAndWidensTheTuft) {
+    CHECK(GrassThinLevel(10.f, 25.f) == 0 && GrassThinLevel(25.f, 25.f) == 1 && GrassThinLevel(49.f, 25.f) == 1 && GrassThinLevel(50.f, 25.f) == 2);
+    CHECK(GrassThinLevel(1e9f, 25.f) == kMaxGrassThin && GrassThinLevel(100.f, 0.f) == 0 && GrassThinLevel(100.f, std::nanf("")) == 0);
+    CHECK(ThinCount(1000, 0) == 1000 && ThinCount(1000, 1) == 250 && ThinCount(1001, 1) == 251 && ThinCount(1, 5) == 1 && ThinCount(0, 2) == 0);
+    // 粗い段で作った場所 = 全部の並びの先頭 (およそ 1/4 ずつ)。
+    TerrainData t = FlatWithFoliage();
+    auto chunk = std::make_shared<TerrainChunk>(t.Chunk(0, 0));
+    EnsureChunkFoliage(*chunk, 1);
+    std::fill(chunk->density.begin(), chunk->density.end(), uint8_t{255});
+    t.chunks[0] = chunk;
+    FoliageFile kind;
+    kind.spacing = 0.5f;
+    const std::vector<PlantPlace> all = ScatterChunk(t, 0, 0, 1, kind);
+    for (int thin = 1; thin <= 3; ++thin) {
+        const std::vector<PlantPlace> few = ScatterChunk(t, 0, 0, 1, kind, 1.f, thin);
+        const double want = static_cast<double>(all.size()) / std::pow(4.0, thin);
+        CHECK(!few.empty() && few.size() < all.size() && std::fabs(static_cast<double>(few.size()) - want) < 0.25 * want + 8.0);
+        CHECK(std::equal(few.begin(), few.end(), all.begin()));
+    }
+    // 粗い束: 葉の数と高さは同じ、葉の幅は 4^1.7 倍、根元は広く散る。
+    const space3d::MeshData one = GrassTuftMesh(0.7f, 0.34f, 24, 1, 0.5f), wide = GrassTuftMesh(0.7f, 0.34f, 24, 1, 0.5f, 4.f);
+    CHECK(one.vertices.size() == wide.vertices.size() && one.indices == wide.indices && Close(one.max.y, wide.max.y));
+    auto width = [](const space3d::MeshData& m) { return space3d::Length(space3d::operator-(m.vertices[1].position, m.vertices[0].position)); };
+    CHECK(Close(width(wide), std::pow(4.f, 1.7f) * width(one)) && wide.max.x > 2.f * one.max.x);
 }
 
 RM_TEST(Foliage_FarChunksDrawAPrefixAndPlantMatrixMatchesTheShader) {

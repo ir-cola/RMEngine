@@ -53,6 +53,18 @@ The "**Climate**" tab, next to the Scene and Game tabs, shows the scene **seen f
 - Switch to "**Weather**" to draw clouds and rain clouds on the map. "**Weather of the whole scene**" at the bottom right (clouds, precipitation, fog, lightning, wind, templates) can be changed here too (with the Weather plugin; the same as the scene in the inspector). Whether it rains or snows depends on the temperature there (so the weather's "Snow" switch is not shown while Climate is installed)
 - The map is for 3D scenes only for now. 2D scenes use "Climate zone 2D"
 
+## Weather regions and forecasts (3D)
+
+Give each place its own weather (snow on the mountain, rain by the sea ...) that changes over play time. It works when the Weather plugin is installed too (connector "Weather x Climate").
+
+- Switch the Climate tab to "**Weather**" and set the layer to "**Weather**". Make a weather region with "**+ Add**" and add a few weathers (clear, rain, storm, snow ...) from "**Add to forecast**". For each row set "**Chance**" (weight compared with the other rows: with clear 60, rain 30, storm 10, about 6 of 10 times are clear) and "**Lasts**" (short to long, in minutes)
+- Paint the chosen region on the map with the brush or the pen (eraser and select work as before). Painted places get **that region's weather** instead of the whole scene's weather, blending smoothly over the map border width. Places you did not paint keep the scene's weather
+- The weather changes **by chance** with fixed random numbers. With the same "Random seed" it goes in the same order every Play. Give regions different seeds to change separately. It changes into the next weather smoothly over "Change (s)"
+- Rain or snow still depends on the temperature there (the same rainy weather is snow on the mountain)
+- While the camera is in a weather region, **the whole sky** (cloud darkness, fog, lightning, sunlight) follows that region's weather. Rain in faraway regions shows as rain clouds and rain curtains above them
+- "**Time to view (min)**": see the weather that many minutes after Play starts in the list, the map's "View" (clouds, rain) and the value under the cursor. The chosen region also shows "Now: Fair (3.2 min left) -> Next: Rain"
+- "Remove" a region to also remove what was painted with it and its pen shapes
+
 ## Scripts
 
 ```
@@ -62,5 +74,7 @@ float t = rm::Climate::TemperatureAt(rm::Transform3D(self).WorldPosition());  //
 float h = rm::Climate::HumidityAt2D({x, y});            // humidity (%) at a 2D place
 rm::Climate::SetTemperature(-10.0f);                     // change the temperature outside zones (at once)
 ```
+
+The weather at a place is read with the Weather scripts: `rm::Sky::WeatherAt(position, secondsLater)` (`#include "RMWeather.h"`: clouds, rain, snow, fog, wind, lightning, wetness, lying snow and `land`, the share of the weather region).
 
 To read: `TemperatureAt` / `HumidityAt` (3D), `TemperatureAt2D` / `HumidityAt2D` (2D), `Temperature()` / `Humidity()` / `Lapse()` (the scene setting). To change: `SetTemperature` / `SetHumidity` / `SetLapse`.

@@ -25,12 +25,31 @@
 
 namespace rm::game_production {
 
+// 起動のロゴ (設計 NEXT_DESIGN 16 章。ゲームに入る形は game/SplashPlan.h): 作った人のロゴ 1 枚。
+RM_STRUCT(Label="チームのロゴ")
+struct SplashLogoSetting {
+    RM_PROPERTY(Edit, Label="画像", Tooltip="エンジンのロゴの後に出す絵 (チームの名前など)。絵の色のまま、背景の真ん中に出します。透明な所は背景の色", AssetKind="image") AssetRef image;
+    RM_PROPERTY(Edit, Label="出す時間 (秒)", Tooltip="浮かび上がる・消えるフェードを含む長さ", Min=0.5, Max=10, Step=0.1, Decimals=1) float seconds = 2;
+};
+
+// 書き出したゲームの起動のロゴ (UE 風: 背景の真ん中にロゴだけが、ゆっくり浮かび上がって消える)。エディターの Play では出さない。
+RM_STRUCT(Label="起動のロゴ")
+struct SplashSettings {
+    RM_PROPERTY(Edit, Label="エンジンのロゴを出す", Tooltip="書き出したゲームを開いたとき、最初に RM Engine のロゴを出します。その間にゲームを読むので、窓はすぐに出ます。オフでも、下のチームのロゴは出せます") bool engineLogo = true;
+    RM_PROPERTY(Edit, Label="出す時間 (秒)", Tooltip="エンジンのロゴを出す長さ (フェードを含む)。ゲームを読むのがもっと長ければ、読み終わるまで出します", Min=0.5, Max=10, Step=0.1, Decimals=1) float seconds = 2;
+    RM_PROPERTY(Edit, Label="フェード (秒)", Tooltip="ロゴが浮かび上がる・消える長さ (どのロゴも同じ)", Min=0, Max=3, Step=0.1, Decimals=1) float fade = 0.6f;
+    RM_PROPERTY(Edit, Label="飛ばせる", Tooltip="キー・クリック・ゲームパッドのボタンで、今のロゴを飛ばせます (出てから 0.5 秒後から。ゲームを読み終わるまでは最後のロゴを出したまま)") bool skippable = true;
+    RM_PROPERTY(Edit, Label="背景の色", Tooltip="ロゴの後ろの色。エンジンのロゴは、この色の上で目立つ白か黒で出ます", Rgb) Color background{0, 0, 0, 1};
+    RM_PROPERTY(Edit, Label="チームのロゴ", Tooltip="エンジンのロゴの後に、上から順に 1 枚ずつ出す絵") std::vector<SplashLogoSetting> logos;
+};
+
 RM_STRUCT()
 struct ExportSettings {
     RM_PROPERTY() std::string exeName;  // 空: ゲームの名前から作る (欄に表示される)
     // デバッグコンソール (プラグイン rm_engine/debug_console) をゲームに入れる。オフ (既定) ならコードごと入らない
     // (遊ぶ人がコマンドを打てない)。入れるのは、そのプラグインのエディターの部分が出す ExportInclude。
     RM_PROPERTY() bool debugConsole = false;
+    RM_PROPERTY(Edit, Label="起動のロゴ") SplashSettings splash;
 };
 
 // 書き出しパネルが見せて編集するもの: ゲームの名前 (= ゲームの設定の ゲームの名前)、exe の名前、
@@ -65,6 +84,9 @@ struct GameExportInput {
     // 書き出しは止まる。
     ScriptBuildRequest scripts;
     std::filesystem::path iconFile;         // アイコンのファイル (空: なし) - UI スレッドで見つける
+    // 起動のロゴの設定と、そのチームのロゴのファイル (splash.logos と同じ順。空: 見つからない) - UI スレッドで見つける。
+    SplashSettings splash;
+    std::vector<std::filesystem::path> splashFiles;
 };
 
 // ゲームに入るシーン (GameScenes: 一覧のもの、一覧になければ開いているもの) とそのファイルの
@@ -133,6 +155,11 @@ struct ExportCheck {
 // ともに - UI スレッドで。アセットでない id (エンティティの名前でそう見えるもの、なくなった
 // ファイル) とプロジェクトの外のファイルは外す。
 std::vector<ExportAsset> CollectAssets(const GameExportInput& in);
+
+// 起動のロゴの並びの始め: 背景・フェード・飛ばせるか、エンジンのロゴ (出すとき)。チームのロゴは MakeRequest が足す。
+game::SplashPlan SplashPlanOf(const SplashSettings& settings);
+// チームのロゴの .rmpak の中のパス (index は 0 から。拡張子は小文字に: "rm/splash/1.png")。
+std::string SplashLogoPath(size_t index, std::string extension);
 
 // エクスポーターの依頼: game.json、シーン、アセット (それぞれを受け取る最初のベイカーが焼く。
 // なければファイルのまま)、アイコン (`iconFile`、そのまま読む)。ワーカースレッドで。何かが

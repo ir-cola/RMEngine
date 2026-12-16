@@ -3,6 +3,514 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.184",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: アセットのパネルの絵 (.rmillust) をキャンバスにドラッグ & ドロップすると、その絵に切り替わるようにしました。保存していない変更があるときは、エディターの窓を閉じるときと同じダイアログで聞きます",
+          "en": "Illustration: dragging a picture (.rmillust) from the Assets panel onto the canvas now switches to that picture. If there are unsaved changes, it asks with the same dialog as closing the editor window"
+        },
+        {
+          "ja": "イラスト: アセットのパネルの画像を右の階層 (レイヤー) に落とすと、落とした所に新しいレイヤーとして入るようにしました (名前はファイル名。Ctrl+Z で戻せます)",
+          "en": "Illustration: dropping an image from the Assets panel onto the hierarchy (layers) now adds it as a new layer where you dropped it (named after the file; Ctrl+Z undoes it)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.183",
+      "date": "2026-12-16",
+      "items": [
+        {
+          "ja": "イラスト: ファイル ▸ エクスポート… で、ゲームの書き出しと同じ形の書き出しの窓が開くようにしました (ファイル形式・ファイル名・保存先。「アセットに保存する」がオンの間は保存先を変えられません)。前の「PNG に書き出す…」はこれに置き換えました",
+          "en": "Illustration: File > Export… now opens an export window shaped like the game export (file format, file name, destination; while \"Save in Assets\" is on, the destination cannot be changed). It replaces the old \"Export PNG…\""
+        }
+      ]
+    },
+    {
+      "version": "0.0.182",
+      "date": "2026-12-16",
+      "items": [
+        {
+          "ja": "イラスト: 絵が開いていないキャンバスに「新規作成…」と「ファイルから開く…」を置きました",
+          "en": "Illustration: an empty canvas now shows \"New…\" and \"Open from file…\""
+        },
+        {
+          "ja": "イラスト: 新しい絵のポップアップで、名前と縦・横 (px) を自分で打てるようにしました。縦と横の入れ替えと、大きさのテンプレート 8 つ (A4・A5 350dpi、4K、2K、Live2D モデル、Twitter のヘッダー、LINE スタンプ、4:3) があります",
+          "en": "Illustration: the new picture popup lets you type the name, height and width (px). It can swap height and width and has 8 size templates (A4 and A5 at 350 dpi, 4K, 2K, Live2D model, Twitter header, LINE sticker, 4:3)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.181",
+      "date": "2026-12-16",
+      "items": [
+        {
+          "ja": "イラスト: 新しい絵が作れなかったのを直しました (PNG が書けなかった)",
+          "en": "Illustration: fixed new pictures failing to be created (PNG could not be written)"
+        },
+        {
+          "ja": "イラスト: ペンで描くと線が 2 重になる・筆圧が効かない・線が途切れるのを直しました。速く描いても線が角ばらず、なめらかな曲線になります",
+          "en": "Illustration: fixed doubled lines, missing pen pressure and broken lines when drawing with a pen. Fast strokes now become smooth curves instead of corners"
+        },
+        {
+          "ja": "イラスト: 表示を反転したときの描く位置と、Ctrl+Z / Ctrl+Y が効かないことがあるのを直しました",
+          "en": "Illustration: fixed the drawing position with a flipped view, and Ctrl+Z / Ctrl+Y sometimes not working"
+        }
+      ]
+    },
+    {
+      "version": "0.0.180",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "絵のソフト「イラスト」を足しました (プラグイン。Hub で入れる): ペン・消しゴム・塗りつぶし・図形・直線、透明度つきの色、レイヤー (足す・消す・並べ替え・表示・不透明度・結合)、左右・上下反転、元に戻す、PNG の読み込みと書き出し",
+          "en": "Added the \"Illustration\" software (a plugin, install it in the Hub): pen, eraser, fill, shapes and lines, colors with transparency, layers (add, delete, reorder, show/hide, opacity, merge), horizontal and vertical flip, undo, and PNG import and export"
+        },
+        {
+          "ja": "ペンタブ・液タブの筆圧に対応しました (Windows Ink と WinTab の両方。XP-Pen・Wacom・Huion)。読み方はオプションの「ペンの読み方」で決め打ちもできます",
+          "en": "Pen tablets and pen displays now give pressure (both Windows Ink and WinTab: XP-Pen, Wacom, Huion). You can force one in the option \"Pen input\""
+        },
+        {
+          "ja": "アセットのパネルでファイルをダブルクリックすると、それを開けるソフトに切り替えて開きます (イラスト: .rmillust・.png)",
+          "en": "Double-clicking a file in the Assets panel now switches to a software that can open it and opens it there (Illustration: .rmillust and .png)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.179",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "新しいテンプレート「斬るの見本 (3D)」: 投げ上がる果物や木をマウスでなぞって斬ります。テンプレートのスクリプト「マウスで斬る」(どのプロジェクトでも部品として付けられる) つき。スクリプトのビルドは要りません",
+          "en": "New template \"Slicing sample (3D)\": swipe the mouse to cut fruit and wood thrown into the air. Comes with the template script \"Swipe to Cut\" (usable as a component in any project). No script build is needed"
+        }
+      ]
+    },
+    {
+      "version": "0.0.178",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "エディター: 部品「刃」を置いて向きを決め、インスペクターの「試し斬り」→「斬る」で、シーンの物をその場で斬れます (1 回の Ctrl+Z で戻る)。かけらの形は Assets/Sliced に .glb で書かれ、保存しても斬ったまま残ります。部品「斬れる」の「刃を置く」で、その物を覆う刃を作れます。シーンビューに刃の面と表の向きが出ます",
+          "en": "Editor: place a Blade component, aim it, and use Test cut → Cut in the inspector to cut scene objects right away (one Ctrl+Z undoes it). The pieces' shapes are written to Assets/Sliced as .glb files, so the cut stays after saving. \"Place a blade\" on the Sliceable component makes a blade covering that object. The scene view shows the blade surface and its front direction"
+        }
+      ]
+    },
+    {
+      "version": "0.0.177",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "ゲーム: 新しいプラグイン「形の加工」とつなぎ「ゲーム制作 × 形の加工」。部品「斬れる」の付いた物を、スクリプトの rm::Slice::Cut (#include \"RMSlice.h\") や部品「刃」で 2 つの物に斬れます。切り口はまっすぐ・くの字・波・弧で、ふたが付き (切り口のマテリアル)、重さは体積で分かれ、少し離れて落ちます。かけらは何度でも (「斬れる回数」まで) 斬れ、ずっと残すか時間で薄くして消すかを選べます",
+          "en": "Games: new plugin \"Mesh editing\" and connector \"Games × Mesh editing\". Objects with the Sliceable component can be cut into two objects with rm::Slice::Cut in scripts (#include \"RMSlice.h\") or a Blade component. Cuts can be straight, bent, wave or arc shaped and get capped (with the cut material); the mass is split by volume and the pieces drift apart. Pieces can be cut again (up to \"Max cuts\") and either stay or fade out after a while"
+        }
+      ]
+    },
+    {
+      "version": "0.0.176",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "マテリアルに「塗り方」の「アニメ塗り」を足しました: 段の影・暗くなりすぎない影の色 (自分で選ぶ / 自動)・強い光でも白く飛ばない・逆光で強く光る縁 (リム)・すき間の影 (AO) を物ごとに外せる。リアルの物と同じシーンに混ぜられます",
+          "en": "Materials have a new shading mode, Toon: banded shadows, a shadow color that never gets darker (pick it or let it be automatic), no blow-out under strong light, a rim that glows strongly when backlit, and ambient occlusion that can be turned off per material. Toon and realistic objects can share a scene"
+        },
+        {
+          "ja": "アニメ塗りの輪郭線 (裏返しの殻): 画面で同じ太さ / 世界で同じ太さ・線の色・光で暗くする。角のある物でも切れず、骨やブレンドシェイプで動く物にもついて行きます",
+          "en": "Toon outlines (inverted hull): constant width on screen or in the world, a line color, and darkening by light. Lines stay closed on hard edges and follow bones and blend shapes"
+        },
+        {
+          "ja": "VRM (.vrm) のモデルを読めるようになりました。MToon のマテリアルはアニメ塗りに、表情はブレンドシェイプになり、モデルを選ぶとインスペクターに「VRM の利用条件」が出ます",
+          "en": "VRM (.vrm) models can now be read. MToon materials become toon materials, expressions become blend shapes, and selecting the model shows its VRM terms of use in the Inspector"
+        }
+      ]
+    },
+    {
+      "version": "0.0.175",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: 反射プローブを「焼いてファイルに保存」できるようにしました (インスペクターの部品の上)。撮り方「ファイルから」のプローブは、ゲームでは撮らずにファイル (.rmprobe) を読みます (一番軽い)",
+          "en": "3D: Reflection Probes can now be baked with \"Bake and save to a file\" (at the top of the component in the Inspector). Probes set to \"From file\" read the file (.rmprobe) in the game instead of capturing (the lightest)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.174",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: 部品「反射プローブ」を足しました (追加 ▸ ライト ▸ 反射プローブ)。その場所からまわりを撮り、箱の中のつやのある物に、空ではなく部屋の壁や床を映します。箱の補正・ぼかしの幅・大切さ・解像度を選べ、動く物も映す「毎フレーム少しずつ」もあります",
+          "en": "3D: added the Reflection Probe component (Add ▸ Lighting ▸ Reflection Probe). It captures its surroundings and makes shiny objects inside its box reflect the room's walls and floor instead of the sky. Box projection, blend distance, importance and resolution can be set, and \"A little every frame\" also reflects moving objects"
+        }
+      ]
+    },
+    {
+      "version": "0.0.173",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: つやのある物に空が映るようになりました (映り込み)。金属が暗い灰色にならず、空の色や雲・夕焼けが映ります。ざらざらな物ほどぼやけて映ります。空が「なし」のときは環境光の 2 色の空が映ります",
+          "en": "3D: shiny objects now reflect the sky (reflections). Metals are no longer dark grey; they show the sky colour, clouds and sunsets. Rougher objects show a blurrier reflection. When the sky is set to none, the two ambient colours are reflected"
+        }
+      ]
+    },
+    {
+      "version": "0.0.172",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "書き出したゲームを開くと、最初に RM Engine のロゴが黒の背景にゆっくり浮かび上がって消えます (その間にゲームを読むので、窓はすぐに出ます)。「ゲームの設定」▸「ビルド」の「起動のロゴ」で、消す・時間・フェード・背景の色・飛ばせるか・後に出すチームのロゴを選べ、「起動のロゴを試しに見る」でその場で見られます",
+          "en": "Exported games now open with the RM Engine logo slowly fading in and out on a black background (the game loads meanwhile, so the window appears right away). In Game Settings ▸ Build, \"Startup logo\" lets you turn it off and set its duration, fade, background color, whether it can be skipped, and team logos to show after it; \"Preview the startup logos\" plays them right there"
+        }
+      ]
+    },
+    {
+      "version": "0.0.171",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ナビ: ゲームの中でスクリプトが地形を変えると、その所の区画だけを、そのまわりだけを集めて裏で焼き直します (「ゲームの中で焼き直す」が切ってあっても)。広い地形でも全部を集めません",
+          "en": "Navigation: when a script changes the terrain during play, only the tiles there are baked again in the background, collecting only the area around them (even when \"Rebake in game\" is off). Large terrains are no longer collected as a whole"
+        },
+        {
+          "ja": "ナビ: 部品「ナビメッシュ」の「自動で焼き直す」が、「ナビ」タブを閉じていても効くようになりました (地形の筆を離して 1 秒たつと、変わった所を焼き直します)",
+          "en": "Navigation: \"Rebake automatically\" on the Nav Mesh component now works even when the Navigation tab is closed (the changed tiles are baked again one second after you release the terrain brush)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.170",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "大きな地形: GPU に置く地形の絵 (高さ・穴・塗り分け) を、地形全体の粗い絵とカメラの近くの区画の細かい絵に分けました。2048 マスより大きい地形で GPU のメモリが大きく減ります (2048 マスまでは今までと同じ見た目)",
+          "en": "Large terrain: the terrain maps on the GPU (height, holes, layer weights) are now a coarse map of the whole terrain plus detailed maps for the chunks near the camera. Terrains larger than 2048 cells use much less GPU memory (up to 2048 cells they look the same as before)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.169",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "大きな地形: Play の始めに全部の区画の当たりを作って止まらないようにしました。動く物とカメラのまわりの区画はすぐ、残りは近い順に裏で作って足します (8 km 四方で止まりが約 1.4 秒から数十 ms に)",
+          "en": "Large terrain: pressing Play no longer stalls while building collision for every chunk. Chunks around moving things and the camera are built at once; the rest are built in the background, nearest first (an 8 km terrain went from about 1.4 s to tens of ms)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.168",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: 動きのブレが、カメラだけでなく動く物 (投げた物・走るキャラクターの手足など) にも付くようになりました。「カメラの動きでもブレる」を切ると、動く物だけがブレます",
+          "en": "3D finishing: Motion Blur now also blurs moving objects (thrown objects, the arms and legs of a running character), not just the camera. Turn off Blur from camera motion too to blur only moving objects"
+        }
+      ]
+    },
+    {
+      "version": "0.0.167",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: ギザギザ取りに TAA を足しました。毎フレーム少しずらして描き、前のフレームの絵と混ぜるので、細い線・草・模様のちらつきも消えます (MSAA は使いません)。「TAA のくっきり」でやわらかさを戻せます",
+          "en": "3D finishing: added TAA to Anti-aliasing. It draws slightly shifted every frame and blends with the previous frame, so thin lines, grass and patterns stop flickering too (MSAA is not used). TAA sharpness brings back crispness"
+        }
+      ]
+    },
+    {
+      "version": "0.0.166",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "3D の仕上げ: 速度の絵 (各点が前のフレームから画面の上でどれだけ動いたか) を足しました。TAA と物ごとの動きのブレの土台です。「仕上げ」の「速度の絵を見る (確かめ用)」をオンにすると、動いた所が色で見えます",
+          "en": "3D finishing: added the velocity picture (how far each point moved on screen since the previous frame). It is the base for TAA and per-object motion blur. Turn on Show the velocity picture (for checking) in Finish to see moving areas in color"
+        }
+      ]
+    },
+    {
+      "version": "0.0.165",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "物ごとのシェーダー: マテリアルに「シェーダー」の欄を足しました。HLSL の関数 1 つ (.rmshader) で表面の色・金属・ラフネス・法線・発光を自分で決められます (光・影・霧はエンジンのまま。unlit; で光なし)。param 行で宣言した色・数・絵がインスペクターの欄になり、保存するとすぐシーンビューに出ます。間違いはコンソールに出ます。書き出したゲームでも同じに見えます",
+          "en": "Per-object shaders: materials have a new Shader field. One HLSL function (.rmshader) decides the surface's color, metal, roughness, normal and emission (lighting, shadows and fog stay the engine's; write unlit; to turn lighting off). Colors, numbers and pictures declared with param lines become inspector fields, and saved edits show in the scene view at once. Errors go to the console. Exported games look the same"
+        }
+      ]
+    },
+    {
+      "version": "0.0.164",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "デカールを足しました。部品「デカール」を置くと、その箱に入る物 (メッシュ・地形) の形に沿って絵を貼ります (道の印・影の印)。横を向いた面ほど薄くなり、貼った物が動くと一緒に動きます。箱を通る物には乗りません",
+          "en": "Added decals. Place a Decal component to paste its picture along the shapes of what is inside its box (meshes and terrain), such as road marks and blob shadows. Faces turned sideways fade, and the decal moves with what it is pasted on. Things passing through the box do not get it"
+        },
+        {
+          "ja": "スクリプトの rm::Decals::Stamp で、当たった所に弾の跡などを貼れるようにしました (残す数を超えると古い物から消え、決めた秒で消えます)。見本「デカールの見本 (3D)」とテンプレートのスクリプト「弾の跡を撃つ」を足しました",
+          "en": "Scripts can stamp bullet holes and the like where something was hit with rm::Decals::Stamp (beyond the keep count the oldest disappear, and they vanish after a set time). Added the \"Decal sample (3D)\" and the template script Shoot Bullet Holes"
+        }
+      ]
+    },
+    {
+      "version": "0.0.163",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI: 部品「画面のキーボード」を足しました。入力欄をパッドやキーの決定で選んで打ち始めると画面に出て、パッドだけで名前などを打てます。かな・カナ・英字と数字・記号のページがあり、かなは Windows の日本語の辞書で漢字に変換できます (Switch のように、読みを打って上の候補から選ぶ)。「追加」→「UI」→「画面のキーボード」。見本「ゲーム UI の見本」のタイトルにも置きました",
+          "en": "Game UI: added the Screen keyboard component. It appears when you start typing into an input field by selecting it with the pad or keys, so names and such can be typed with the pad alone. It has kana, katakana, letters and digits, and symbols pages, and kana can be converted to kanji with the Windows Japanese dictionary (type the reading and pick from the candidates above, as on the Switch). Add it with Add > UI > Screen keyboard. The title screen of the \"Game UI sample\" now has one too"
+        }
+      ]
+    },
+    {
+      "version": "0.0.162",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI のスクロール: 中身をつかんで動かしながら離すと、その速さのまま滑って、だんだん止まるようになりました (指やマウスで投げる)。インスペクターの「投げると惰性で動く」「止まる早さ」で変えられます",
+          "en": "Game UI scroll views: releasing the content while dragging now keeps it sliding at that speed until it slows to a stop (fling with a finger or the mouse). Change it with \"Coast after a fling\" and \"Slowdown\" in the inspector"
+        }
+      ]
+    },
+    {
+      "version": "0.0.161",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI の入力欄: 文字の途中を押すとそこにカーソルが出て、押したまま動かすと選べるようになりました。インスペクターの「複数行」をオンにすると、枠の幅で折り返し、Shift+Enter で改行、↑ ↓ で行を移り、はみ出したら縦に動きます (ホイールでも)",
+          "en": "Game UI input fields: clicking inside the text puts the caret there, and dragging selects. Turn on Multiline in the inspector to wrap at the frame width, start new lines with Shift+Enter, move between lines with Up / Down and scroll vertically when the text overflows (also with the wheel)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.160",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ゲーム UI: ゲームの中のキー設定の画面の見本を足しました。テンプレート「ゲーム UI の見本」のタイトルの「キー設定」で開き、左へ・右へ・ジャンプ … の行ごとに、キーとパッドのボタンを選んで押すと変わります。同じキーを複数の所で使うと赤い枠で知らせ、「保存」すると次に起動しても残ります (「戻る」は保存していない変更を捨て、「既定に戻す」もあります)。スクリプトからは rm::Input::RowControl / SetRowControl / PlacesUsing / HoldInput で",
+          "en": "Game UI: added a sample in-game key config screen. Open it with Key config on the title of the \"Game UI sample\" template; for each row (left, right, jump ...) pick the key or pad button and press a new one. A key used in more than one place gets a red frame, and Save keeps the bindings for the next start (Back drops unsaved changes, and there is Defaults). From scripts, use rm::Input::RowControl / SetRowControl / PlacesUsing / HoldInput"
+        }
+      ]
+    },
+    {
+      "version": "0.0.159",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "ラグドールを足しました。アニメーターのある骨のモデルに部品「ラグドール」を付けると、骨ごとのカプセルと関節を自動に作り、「ラグドールにする」を入れる (かスクリプトの rm::Ragdoll::Enable) と物理で崩れます。外すと、その時の姿勢からアニメーションへフェードで戻ります。「この骨から下だけ」で腕だけ・上半身だけを崩せ、「姿勢を追う」は関節のモーターでアニメーションを追います。見本「ラグドールの見本 (3D)」",
+          "en": "Added ragdolls. Put the Ragdoll component on a model with bones that has an Animator: it builds a capsule and a joint per bone automatically, and turning on Ragdoll On (or rm::Ragdoll::Enable from a script) makes it collapse under physics. Turning it off fades from the current pose back to the animation. Only this bone and below makes just an arm or the upper body limp, and Follow the pose drives the joints with motors toward the animation. Sample: Ragdoll sample (3D)"
+        },
+        {
+          "ja": "ラグドールの体は、インスペクターの「体の一覧」の ▾ →「骨から作る」で一覧に入れて、太さ・長さ・曲がる角度を直せます。骨の欄はモデルの骨の木から選べ、選んだ物のカプセルと関節がシーンビューに線で出ます",
+          "en": "Use Bodies ▾ → Build from bones in the inspector to put the ragdoll's bodies in the list and adjust their thickness, length and bend angles. The bone fields pick from the model's bone tree, and the capsules and joints of the selected object show as lines in the scene view"
+        }
+      ]
+    },
+    {
+      "version": "0.0.158",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "パーティクル: 2D のシーンで使えるようになりました。Transform 2D のエンティティに部品「パーティクル」を付けると、火花や煙がスプライトの並び順の間に描かれます (Transform 2D の並び順 → 部品の「並び順 (2D)」で前後が決まります)。パーティクルのタブのプレビューも 2D になり、2D のコライダーに粒が当たります。見本「パーティクルの見本 (2D)」を足しました",
+          "en": "Particles: now work in 2D scenes. Put the Particles component on an entity with Transform 2D and sparks or smoke draw between sprites by draw order (the Transform 2D order, then the component's Order (2D)). The Particles tab previews them in 2D, and particles hit 2D colliders. Added the \"Particle sample (2D)\" template"
+        }
+      ]
+    },
+    {
+      "version": "0.0.157",
+      "date": "2026-12-14",
+      "items": [
+        {
+          "ja": "気候: 場所ごとの天気を足しました。気候のタブの「天候」の層「天気」で天気の地域を作り、天気予報 (晴れ・雨・嵐 ... の出やすさと続く長さ) を決めて地図に塗ると、その所だけ天気が Play の時間で移り変わります。カメラが地域にいる間は空全体もその天気になります。スクリプトの rm::Sky::WeatherAt で場所の天気を読めます",
+          "en": "Climate: added weather per place. On the Climate tab's Weather side, use the Weather layer to make weather regions, set their forecast (how likely and how long clear, rain, storm ... last) and paint them on the map: the weather there changes over play time. While the camera is in a region the whole sky follows it. Scripts read the weather at a place with rm::Sky::WeatherAt"
+        }
+      ]
+    },
+    {
+      "version": "0.0.156",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "火山のテーマを作り直しました: 空も山も無い、熱を表す溶岩の絵。凹凸に光の当たる黒ずんだ岩肌、熱い所ほど光って脈打つひび割れ、くねって流れる溶岩。パネルとウィンドウの縁は、いつも赤く光る太陽の表面のような帯",
+          "en": "The Volcano theme is remade: a lava scene of pure heat with no sky or mountain. Blackened rock whose relief catches the light, cracks that glow and pulse where it is hot, and a winding lava flow. Panel and window edges glow with an always-red band like the surface of the sun"
+        }
+      ]
+    },
+    {
+      "version": "0.0.155",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "乗り物: 乗る・降りるを足しました。テンプレートのスクリプト「乗り降り」をプレイヤーに付けると、近くの乗り物に F (アクション Interact) で乗り、もう一度押すと降ります。乗っている間は座席に見え、キャラクターと簡易移動は止まります。「乗り物のカメラ」が乗った乗り物を後ろから追います",
+          "en": "Vehicles: added getting in and out. Put the template script Ride on the player to get into a nearby vehicle with F (the Interact action) and press it again to get out. While riding, the player is seen in the seat and the character and Easy Move stop. Vehicle Camera follows the vehicle from behind"
+        },
+        {
+          "ja": "乗り物 × 音: 部品「エンジンの音」を足しました。乗り物の音源のピッチと音量を、エンジンの回転数 (飛行機は推力) で変えます。見本「乗り物の見本 (3D)」のシーン Main は、歩いて車に乗る形になりました",
+          "en": "Vehicles × Audio: added the Engine Sound component. It changes a vehicle's Audio Source pitch and volume with the engine rpm (thrust for airplanes). The Main scene of the \"Vehicle sample (3D)\" now lets you walk up to the car and get in"
+        }
+      ]
+    },
+    {
+      "version": "0.0.154",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: 飛行機を足しました。部品「乗り物」の種類を「飛行機」にすると、推力で進み翼の揚力で飛びます (タイヤは着陸の脚)。飛び方は「遊びやすい」(機首の向きへ素直に飛び、手を離すと傾きが戻る) と「本物に近い」(迎え角・失速・空気の安定) から選べます。「乗り物の操作」で Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向きを変えます。見本にシーン「Plane」を足しました。スクリプトからは rm::Vehicle::SetFlight で",
+          "en": "Vehicles: added airplanes. Set the Vehicle component's type to Airplane and it moves on thrust and flies on wing lift (the wheels are landing gear). Choose the flight model: Arcade (flies where the nose points and levels when you let go) or Realistic (angle of attack, stalls, air stability). With Vehicle Drive, Shift / Space set the thrust, W/S the nose, A/D the roll and Q/E the yaw. The sample has a new Plane scene. From scripts, use rm::Vehicle::SetFlight"
+        }
+      ]
+    },
+    {
+      "version": "0.0.153",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: バイクを足しました。部品「乗り物」の種類を「バイク」にすると、前と後ろの 2 つのタイヤで走り、曲がるときに内へ倒れます (止まっていても倒れません)。キャスター角と倒れる角度の上限を変えられます。種類を変えると、変えていない欄はその種類の初めの値になります。見本「乗り物の見本 (3D)」にシーン「Bike」を足しました",
+          "en": "Vehicles: added motorcycles. Set the Vehicle component's type to Motorcycle and it runs on a front and a rear wheel and leans into turns (and stays up when stopped). The caster angle and max lean angle can be changed. Changing the type sets the fields you have not changed to that type's defaults. The Vehicle sample (3D) template has a new Bike scene"
+        }
+      ]
+    },
+    {
+      "version": "0.0.152",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "乗り物: 新しいプラグイン「乗り物」で車を走らせられるようにしました。部品「乗り物」(タイヤの位置と大きさ・サスペンション・エンジン・ギア・ブレーキ) とテンプレートのスクリプト「乗り物の操作」(W/S・A/D・Space) を付けるだけで、物理の上を走ります。見本「乗り物の見本 (3D)」と、スクリプトの rm::Vehicle もあります",
+          "en": "Vehicles: the new Vehicles plugin drives cars. Add the Vehicle component (wheel positions and sizes, suspension, engine, gears, brakes) and the Vehicle Drive template script (W/S, A/D, Space), and the car runs on the physics. There is a Vehicle sample (3D) template and rm::Vehicle for scripts"
+        }
+      ]
+    },
+    {
+      "version": "0.0.151",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "リプレイ: デバッグ メニューの「記録して Play」で Play の入力を記録し、「リプレイを再生…」「最後のリプレイを再生」で同じ動きをもう一度動かせるようにしました (プロジェクトの Replays/ に .rmreplay で保存。エディターだけ)",
+          "en": "Replays: Debug > Play and record records the Play's input, and Play a replay… / Play the latest replay runs the same motion again (saved as .rmreplay in the project's Replays/ folder; editor only)"
+        },
+        {
+          "ja": "リプレイ: 再生が記録とずれたら、そのフレームとずれた物の名前をコンソールに出します (1 秒ごとに位置を比べる)。始めのシーンが記録の時と違うときも知らせます",
+          "en": "Replays: when a replay drifts from the recording, the console names the frame and the objects that drifted (positions are compared every second). It also tells you when the starting scene differs from the recording"
+        },
+        {
+          "ja": "部品「ゴースト」とスクリプトの rm::Ghost を足しました: 物の動きを記録して、別の物をその道で動かします (タイムアタックの前の走り)",
+          "en": "Added the Ghost component and rm::Ghost for scripts: record an object's motion and move another object along it (the previous run in a time attack)"
+        },
+        {
+          "ja": "rm::Random の流れをエンジンが持つようにしました: 同じ種なら、どのスクリプトでも同じ数が出ます (リプレイが種を記録します)",
+          "en": "The engine now owns rm::Random's stream: the same seed gives the same numbers in every script (replays record the seed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.150",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "スクリプト: カメラ (rm::Camera: 画角・近い / 遠い面・平行投影・背景・揺らす・向け続ける・画面との行き来) と光 (rm::Light: 色・強さ・届く距離・種類・点ける) をスクリプトから変えられるようになりました。カメラ (2D) も揺らす・画面との行き来ができます",
+          "en": "Scripts: cameras (rm::Camera: field of view, near / far planes, orthographic, background, shake, keep looking at, screen conversions) and lights (rm::Light: color, intensity, range, type, on / off) can now be changed from scripts. Camera (2D) can also shake and convert to and from the screen"
+        },
+        {
+          "ja": "スクリプト: rm::Object::SetColor で 3D の物 (メッシュ) も 2D の物 (スプライト) も色と透明度を変えられます。rm::Debug::Text (物の上) と rm::Debug::ScreenText (画面) で、ゲームビューに文字を出せます",
+          "en": "Scripts: rm::Object::SetColor changes the color and opacity of 3D objects (meshes) and 2D objects (sprites) alike. rm::Debug::Text (above an object) and rm::Debug::ScreenText (on the screen) show text in the Game view"
+        },
+        {
+          "ja": "光の部品に「点ける」を足しました。外すと、物はそのままで光だけが消えます (影も落としません)",
+          "en": "Lights have a new On setting. Turn it off to switch off just the light while the object stays (it casts no shadows either)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.149",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "3D: 追加 ▸ 3D オブジェクトに「アーチ」(門の形) を足しました。太さと分ける数を変えられ、当たりも門の形のまま (くぐれる。動く物にしても埋まらない) です",
+          "en": "3D: Add ▸ 3D Object has a new Arch (a gate shape). Its thickness and segments can be changed, and it collides as the gate shape itself (things pass through it, and it stays open even as a moving body)"
+        },
+        {
+          "ja": "物理: 円柱と円錐のコライダーを X と Z で違う大きさにしたとき、楕円の形で当たるようにしました (前は大きい方の円で、描いた形より外にはみ出していました)",
+          "en": "Physics: cylinder and cone colliders scaled differently on X and Z now collide as an ellipse (before, they used the bigger circle and stuck out past the drawn shape)"
+        },
+        {
+          "ja": "2D: 部品「図形 (2D)」を足しました (長方形・円・直角三角形・半円・台形・凸の多角形。塗りと縁の色)。追加 ▸ 2D オブジェクトから作れ、コライダー (2D) の「図形に合わせる」で同じ形で当たります。コライダー (2D) だけでも直角三角形・半円・台形・凸の多角形を選べます。鏡に映した (負の大きさの) 形もそのまま当たります",
+          "en": "2D: new Figure (2D) component (rectangle, circle, right triangle, semicircle, trapezoid, convex polygon, with fill and edge colors). Create one from Add ▸ 2D Object; Collider (2D)'s Match the figure collides with the same shape. Collider (2D) alone can also be a right triangle, semicircle, trapezoid or convex polygon. Mirrored (negative-scale) shapes collide as drawn"
+        }
+      ]
+    },
+    {
+      "version": "0.0.148",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "スクリプト: 骨のあるモデルの骨を、クリップを使わずに計算で動かせるようにしました (RMAnim.h の SetBone・SetBoneRotation・ClearBone。揺れる骨と IK はその上にかかります)",
+          "en": "Scripts: bones of a skinned model can now be posed by your own code without a clip (SetBone, SetBoneRotation and ClearBone in RMAnim.h; spring bones and IK apply on top)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.147",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "ゲーム UI: 大きな文字 (画面の 24 px 以上) が、滑って出る・拡大や縮小する間にかくかくしなくなりました (前は 1 ピクセルずつ飛んでいました)",
+          "en": "Game UI: large text (24 px or more on screen) no longer jitters while it slides in or scales (it used to jump a whole pixel at a time)"
+        },
+        {
+          "ja": "書き出したゲーム: 垂直同期がオフのとき、「目標 FPS」どおりの数で描くようにしました (前は 60 にしても 59 ほどになり、動きがときどき引っかかりました)",
+          "en": "Exported games: with vertical sync off, frames now keep exactly to Target FPS (60 used to come out as about 59, which made motion hitch now and then)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.146",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "地形の草: 見渡す限りの草原を軽く描けるようにしました。部品「地形」の「草を粗くする距離」(40〜70 ほど) を入れると、遠い草ほど束を減らして葉を太く描くので、「草を描く距離」を何百 m にもできます",
+          "en": "Terrain grass: fields can now stretch as far as the eye can see at a low cost. Set Coarse grass distance (around 40-70) on the Terrain component and farther grass uses fewer tufts with wider blades, so Grass distance can reach hundreds of meters"
+        },
+        {
+          "ja": "スクリプト: 草を描く距離をゲーム中に変えられます (RMTerrain.h の rm::Terrain::SetGrassDistance)",
+          "en": "Scripts: the grass distance can be changed while the game runs (rm::Terrain::SetGrassDistance in RMTerrain.h)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.145",
+      "date": "2026-12-12",
+      "items": [
+        {
+          "ja": "地形の草: 風で草原一面が大きな波のようにうねるようにしました (風下へ流れる帯・曲がった所は明るさも変わる)。部品「地形」に、天候が無くても草を揺らす「草の風」と「草の風の向き」を足しました",
+          "en": "Terrain grass: wind now rolls across the whole field in big waves (bands drifting downwind, with the light shifting where the grass bends). The Terrain component has new Grass wind and Grass wind direction settings that sway grass even without weather"
+        },
+        {
+          "ja": "地形の草: 草の「間隔」を前の半分 (マス 2 m の地形で 0.25 m) まで細かくできるようにしました。芝生のように地面一面を草で埋められます",
+          "en": "Terrain grass: plant spacing can now go down to half of the old limit (0.25 m on a 2 m-cell terrain), enough to cover the ground like a lawn"
+        }
+      ]
+    },
+    {
+      "version": "0.0.144",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "地形の草: 草木の種類に「葉の太さ」を足しました。小さくすると細い葉の草になり、本物の草に近く見えます",
+          "en": "Terrain grass: plant kinds have a new Blade thickness setting. Lower it for thin blades that look closer to real grass"
+        }
+      ]
+    },
+    {
+      "version": "0.0.143",
+      "date": "2026-12-11",
+      "items": [
+        {
+          "ja": "ゲーム UI と 2D: 色を掛けた絵 (押したボタンの「乗ったときの画像」・色を付けたスプライト) が、画面の拡大率が 100% でない PC で小さく左上に寄っていたのを直しました",
+          "en": "Game UI and 2D: tinted images (a pressed button's hover image, tinted sprites) no longer shrink toward the top-left on displays scaled above 100%"
+        }
+      ]
+    },
+    {
       "version": "0.0.142",
       "date": "2026-12-11",
       "items": [

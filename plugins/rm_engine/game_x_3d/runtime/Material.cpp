@@ -31,6 +31,22 @@ std::string WriteMaterial(const Material& m, const reflect::Unknowns* unknowns) 
     return json::Write(reflect::Save(out, unknowns));
 }
 
+const MaterialShaderValue* ShaderValueOf(const Material& m, std::string_view name) {
+    for (const MaterialShaderValue& v : m.shaderValues) {
+        if (v.name == name) return &v;
+    }
+    return nullptr;
+}
+
+MaterialShaderValue& ShaderValueFor(Material& m, std::string_view name) {
+    for (MaterialShaderValue& v : m.shaderValues) {
+        if (v.name == name) return v;
+    }
+    MaterialShaderValue& v = m.shaderValues.emplace_back();
+    v.name = std::string(name);
+    return v;
+}
+
 std::array<MaterialPicture, space3d::kPictureSlots> MaterialPictures(const Material& m) {
     const AssetRef* images[space3d::kPictureSlots] = {&m.colorImage, &m.metalRoughImage, &m.normalImage, &m.emissionImage};
     std::array<MaterialPicture, space3d::kPictureSlots> out;
@@ -39,6 +55,36 @@ std::array<MaterialPicture, space3d::kPictureSlots> MaterialPictures(const Mater
         out[k] = {*images[k], kind.srgb, kind.use};
     }
     return out;
+}
+
+space3d::ToonLook ToonLookOf(const Material& m) {
+    using space3d::ScreenToLinear;
+    auto lin = [](Color c) { return Color{ScreenToLinear(c.r), ScreenToLinear(c.g), ScreenToLinear(c.b), c.a}; };
+    const MaterialToon& s = m.toon;
+    space3d::ToonLook t;
+    t.on = m.shading == MaterialShading::Toon;
+    t.autoShade = s.shadeMode == MaterialShadeColor::Auto;
+    t.shade = lin(s.shadeColor);
+    t.shadeDarkness = s.shadeDarkness;
+    t.shadeTint = lin(s.shadeTint);
+    t.edge = s.edge;
+    t.feather = s.feather;
+    t.capLight = s.capLight;
+    t.ao = s.ao;
+    t.rim = lin(s.rimColor);
+    t.rimPower = s.rimPower;
+    t.rimLift = s.rimLift;
+    t.rimSoft = s.rimSoft;
+    t.rimUsual = s.rimUsual;
+    t.rimBack = s.rimBack;
+    t.rimInShadow = s.rimInShadow;
+    t.outline = s.outline == MaterialOutline::Screen ? space3d::ToonOutline::Screen
+                : s.outline == MaterialOutline::World ? space3d::ToonOutline::World
+                                                      : space3d::ToonOutline::None;
+    t.outlineWidth = s.outline == MaterialOutline::Screen ? s.outlineScreen * 0.01f : s.outlineWorld * 0.01f;  // (% -> 割合、cm -> m)
+    t.outlineColor = lin(s.outlineColor);
+    t.outlineLight = s.outlineLight;
+    return t;
 }
 
 space3d::DrawMaterial MaterialLook(const Material& m, const MaterialPictureSource& picture) {
@@ -54,6 +100,7 @@ space3d::DrawMaterial MaterialLook(const Material& m, const MaterialPictureSourc
     d.normalScale = m.normalScale;
     d.uvScale = m.tiling;
     d.uvOffset = m.offset;
+    d.toon = ToonLookOf(m);
     if (picture) {
         const auto pictures = MaterialPictures(m);
         for (size_t slot = 0; slot < pictures.size(); ++slot) {

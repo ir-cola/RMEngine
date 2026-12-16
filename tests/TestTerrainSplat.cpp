@@ -13,6 +13,7 @@
 #include "rm_engine/terrain/runtime/TerrainBake.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 #include "rm_engine/terrain/runtime/TerrainFile.h"
+#include "rm_engine/terrain/runtime/TerrainMaps.h"
 
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -243,8 +244,10 @@ RM_TEST(TerrainSplat_GpuFormPacksChunkRectangles) {
     CHECK(AddLayer(t, "4") && AddLayer(t, "5") && AddLayer(t, "6"));  // (6 層: 2 枚目も使う)
     ApplyStamp(t, BrushTool::Paint, PaintBrush(6, 8.f, 0.6f), false, {70.f, 70.f});
     ApplyStamp(t, BrushTool::Paint, PaintBrush(2, 8.f, 0.3f), false, {75.f, 70.f});
-    std::vector<uint8_t> first, second;
-    PackWeights(t, first, second);
+    std::vector<uint8_t> first, second, holes;
+    std::vector<uint16_t> heights;
+    const MapLayout l = LayoutOf(t);  // (2048 マスまで: 粗い絵 = 全部の点)
+    PackCoarse(t, l, {0, 0, l.coarseX, l.coarseZ}, false, heights, holes, first, second);
     const size_t width = static_cast<size_t>(t.PointsX());
     CHECK(first.size() == width * static_cast<size_t>(t.PointsZ()) * 4 && second.size() == first.size());
     const PointWeights w = WeightsAt(t, 70, 70);
@@ -253,8 +256,9 @@ RM_TEST(TerrainSplat_GpuFormPacksChunkRectangles) {
     bool same = true;
     for (int i = 0; i < static_cast<int>(t.chunks.size()); ++i) {
         const PointRect r = ChunkPointRect(t, i);
-        std::vector<uint8_t> a, b;
-        PackChunkWeights(t, i, a, b);
+        std::vector<uint8_t> a, b, o;
+        std::vector<uint16_t> h;
+        PackCoarse(t, l, CoarseRectOf(t, l, i), false, h, o, a, b);
         same = same && a.size() == static_cast<size_t>(r.width * r.depth * 4);
         for (int j = 0; j < r.depth && same; ++j) {
             for (int k = 0; k < r.width * 4; ++k) {

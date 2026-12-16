@@ -1,0 +1,62 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "ragdoll_3d",
+  "path": [
+    "game",
+    "3d",
+    "ragdoll"
+  ],
+  "name": "ラグドールの見本 (3D)",
+  "description": "部品「ラグドール」の見本。骨のある人形 3 体: 真ん中はクリック (か Z) で崩れて後ろへ倒れ、止まると起き上がります。左は始めから崩れていて、クリックで起き上がります。右は右腕だけがラグドールで、関節のモーターで手を振るアニメーションを追います。体 (カプセルと関節) は骨から自動に作ります。スクリプトのビルドに Visual Studio が要ります",
+  "order": 41,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_x_animation"
+    },
+    {
+      "author": "rm_engine",
+      "name": "animation_x_physics"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "8d81b57cb7c34bb5abb0bd2b9cbed755"
+            ],
+            "open": "8d81b57cb7c34bb5abb0bd2b9cbed755",
+            "first": "8d81b57cb7c34bb5abb0bd2b9cbed755"
+          }
+        }
+      }
+    ]
+  }
+}

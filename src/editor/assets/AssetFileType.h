@@ -40,6 +40,10 @@ struct AssetContentAccess {
     std::function<void(std::string after, std::string label, uint64_t merge)> set;
     // ほかのアセットのファイル (今の場所。空: 無い)。中身が名指す画像を読むのに。
     std::function<std::filesystem::path(const AssetRef& ref)> assetFile;
+    // プロジェクトの Assets/ のフォルダ (新しいファイルを作る所)。
+    std::function<std::filesystem::path()> assetsDir;
+    // Assets/ の中に書いたばかりのファイルのアセット (調べを待たずに id をもらう。Assets/ の外: 空)。
+    std::function<AssetRef(const std::filesystem::path& file)> assetOf;
 };
 
 struct AssetFileType {
@@ -55,6 +59,9 @@ struct AssetFileType {
     // 省略可: 欄を自動で並べる代わりに、自前のブロックで編集する (コマのクリップ集の格子と帯)。アセットを選んだとき
     // 1 回呼び、返した関数のブロックを見出しの下に並べる。null: `type` の欄を自動で。
     std::function<std::vector<InspectBlock>()> (*open)(const AssetContentAccess& access) = nullptr;
+    // 省略可: 自動で並べた欄の後ろに足すブロック (マテリアル: 「シェーダー」の欄のシェーダーが宣言する欄)。
+    // アセットを選んだとき 1 回呼ぶ。`open` があるときは使わない。
+    std::function<std::vector<InspectBlock>()> (*more)(const AssetContentAccess& access) = nullptr;
     // 省略可: 「作成」で作る新しいファイルの中身 (地形: 見本の起伏を付けた区画)。null: `type` の既定値を保存したもの。
     std::string (*fresh)() = nullptr;
 };

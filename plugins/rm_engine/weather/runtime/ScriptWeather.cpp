@@ -94,12 +94,67 @@ float Fading(void* ctx) {
     return std::clamp(w->fadeElapsed / w->fadeSeconds, 0.f, 1.f);
 }
 
+// 場所の天気 (版 3): その場所の降り方を口 (天候 × 気候) に聞いて NowAt。風の向きは WindOf の逆 (0 は +Z、+ は左)。
+int At(void* ctx, const float pos[3], float later, RmWeatherHere* out) {
+    auto* world = static_cast<ScriptWorld*>(ctx);
+    const Weather* w = WeatherOf(ctx);
+    if (!w || !pos || !out) return 0;
+    *out = RmWeatherHere{};
+    const Vec3 at{std::isfinite(pos[0]) ? pos[0] : 0.f, std::isfinite(pos[1]) ? pos[1] : 0.f, std::isfinite(pos[2]) ? pos[2] : 0.f};
+    const double seconds = std::isfinite(later) ? std::clamp(static_cast<double>(later), 0.0, 1e9) : 0.0;
+    WeatherPlace place;
+    bool asked = false;
+    if (world->registry) {
+        for (const auto& c : world->registry->Contributions<WeatherPlaceInfo>(kWeatherPlacePoint)) {
+            if (c.item->at) {
+                c.item->at(*world->scene, at, seconds, place);
+                asked = true;
+            } else if (c.item->grid) {
+                c.item->grid(*world->scene, at, 0.f, 1, &place);
+                asked = true;
+            }
+            if (asked) break;
+        }
+    }
+    const WeatherNow n = asked ? NowAt(*w, place) : NowOf(*w, false);
+    out->clouds = std::clamp(n.clouds, 0.f, 1.f) * 100.f;
+    out->rain = RainNow(n) * 100.f;
+    out->snow = SnowNow(n) * 100.f;
+    out->fog = std::clamp(n.fog, 0.f, 1.f) * 100.f;
+    const float strength = std::sqrt(n.windX * n.windX + n.windZ * n.windZ);
+    out->windStrength = std::isfinite(strength) ? strength : 0.f;
+    out->windDirection = strength > 1e-6f ? std::atan2(-n.windX, n.windZ) * 57.2957795f : w->windDirection;
+    out->lightning = LightningIn(n) ? 1.f : 0.f;
+    // 濡れと積雪: 場所ごとの地図のマスの中ならそのマス、外 (地図が無い) ならシーン全体で 1 つ。
+    out->wetness = WetnessOf(WetNow(*w));
+    out->snowLying = SnowCoverNow(*w) * 100.f;
+    if (const WetMap* map = WetMapNow(*w); map && !map->cells.empty()) {
+        if (const WetCell* cell = WetCellAt(*map, at.x, at.z)) {
+            float wet = 0, snow = 0;
+            for (const WetLevel& l : *cell) {
+                wet = std::max(wet, std::isfinite(l.sun) ? l.sun : 0.f);
+                snow += std::isfinite(l.snow) ? std::max(l.snow, 0.f) : 0.f;
+            }
+            out->wetness = std::clamp(wet, 0.f, 1.f);
+            out->snowLying = snow * 100.f;
+        }
+    }
+    out->land = asked && std::isfinite(place.own.weight) ? std::clamp(place.own.weight, 0.f, 1.f) : 0.f;
+    return 1;
+}
+
 constexpr RmWeatherApi kTable{&SetWeather, &HasWeather, &SetValue, &GetValue, &Fading};
+constexpr RmWeatherApi3 kTable3{&SetWeather, &HasWeather, &SetValue, &GetValue, &Fading, &At};
 
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptWeatherPart() {
     static const game_production::ScriptApiPart part{RM_PART_WEATHER, RM_PART_WEATHER_VERSION, &kTable};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptWeatherPart3() {
+    static const game_production::ScriptApiPart part{RM_PART_WEATHER, RM_PART_WEATHER_VERSION3, &kTable3};
     return part;
 }
 

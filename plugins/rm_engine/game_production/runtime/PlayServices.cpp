@@ -69,4 +69,18 @@ bool EntityPose(const RuntimeRegistry& registry, const Scene& scene, int entity,
     return false;
 }
 
+bool ReadGhostPose(const RuntimeRegistry& registry, const Scene& scene, int entity, GhostPose& out) {
+    for (const auto& c : registry.Contributions<PlaceInfo>(kPlacePoint)) {
+        if (c.item->ghostRead && c.item->ghostRead(scene, entity, out)) return true;
+    }
+    return false;
+}
+
+bool WriteGhostPose(const RuntimeRegistry& registry, Scene& scene, int entity, const GhostPose& pose) {
+    for (const auto& c : registry.Contributions<PlaceInfo>(kPlacePoint)) {
+        if (c.item->ghostWrite && c.item->ghostWrite(scene, entity, pose)) return true;
+    }
+    return false;
+}
+
 }  // namespace rm::game_production

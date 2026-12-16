@@ -82,6 +82,29 @@ struct AnimatorRun : animation::RulesRun {
     std::vector<float> morphs;
     std::vector<std::pair<std::string, float>> morphOverride;
 
+    // スクリプトの SetBone (モデルの空間。クリップとレイヤーの後、IK と揺れの前に入れる。消すまで残る)。
+    struct BoneSet {
+        std::string name;
+        int bone = -1;             // 骨の番号 (BindModel の後に引く。-1: まだ・無い)
+        bool hasPosition = false;  // false: 回転だけ (位置は親の骨について行く)
+        Vec3 position{0, 0, 0};
+        space3d::Quat rotation{};
+    };
+    std::vector<BoneSet> boneSets;
+
+    // 外から置く姿勢 (つなぎ アニメーション × 物理 のラグドール: docs/RAGDOLL.md 6 章)。骨の番号とモデルの空間の行列の組を、
+    // SetBone の後・IK と揺れの前に、重み `weight` (0..1) で入れる (animation3d::DriveModelPose)。置く側が毎フレーム書く。
+    // weight が 0 より大きい間は毎フレーム姿勢を作り (間引かない)、`full` (全身) ならルートモーションと IK を止める。
+    struct PoseDrive {
+        std::vector<int> bones;
+        std::vector<space3d::Mat4> model;
+        float weight = 0;
+        bool full = false;
+        // 置く前の姿勢の骨の行列 (全部の骨。モデルの空間)。drive がある間の StepAnimator が書く (パワードと一部だけが目標にする)。
+        std::vector<space3d::Mat4> before;
+        bool Active() const { return weight > 0 && !bones.empty(); }
+    } drive;
+
     struct IkScript {
         std::string chain;       // 鎖の名前
         bool hasTarget = false;  // SetIkTarget した (目標はワールド)
@@ -166,5 +189,10 @@ float LayerWeightOf(const AnimatorRun& run, std::string_view layer);
 // ブレンドシェイプをスクリプトから上書き (数でない・負の数: 外してクリップの値に戻す)。今の重み (無い名前: 0)。
 void SetBlendShape(AnimatorRun& run, std::string_view name, float weight);
 float BlendShapeOf(const AnimatorRun& run, std::string_view name);
+// 骨をスクリプトから置く (モデルの空間。position が null: 回転だけ)。クリップとレイヤーの姿勢より強く、その上に IK と揺れが
+// かかる。置いた骨の子は、置いた所からついて来る。同じ値ならこのフレームの姿勢は作り直さない。数でない値は無視して false。
+bool SetBone(AnimatorRun& run, std::string_view bone, const Vec3* position, space3d::Quat rotation);
+// 置くのをやめる (空: 全部)。
+void ClearBone(AnimatorRun& run, std::string_view bone);
 
 }  // namespace rm::game_x_animation

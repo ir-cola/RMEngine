@@ -26,6 +26,7 @@
 #include <d2d1_1.h>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace rm::ui {
@@ -88,5 +89,9 @@ void DrawMovingBackdropOn(ui::Context& c, const MovingLook& look, const ui::Rect
 ID2D1Bitmap1* RenderMovingLook(ID2D1DeviceContext* dc, const void* key, const MovingLook& look, Vec2 sizeDip, double time, bool floating);
 // 作った絵を `r` (角の丸み `corner`) に、強さ `strength` で足す。
 void AddMovingPicture(ID2D1DeviceContext* dc, ID2D1Bitmap1* picture, const ui::Rect& r, float corner, float strength);
+// 絵のシェーダー (共通の部分 + パックの HLSL) を、今このスレッドで GPU の言葉にしてみる (テスト用。GPU は要らない)。
+// だめなら false と、コンパイラーの文を `error` に。(2026-12-15: パックのシェーダーの書き間違いは、前は画面が黒いままに
+// なるだけで気づけなかった)
+bool CompileMovingLook(const MovingLook& look, std::string* error);
 
 }  // namespace rm::editor::w

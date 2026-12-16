@@ -23,6 +23,9 @@ enum class LightKind {
 
 RM_STRUCT(Label="光")
 struct Light {
+    // 2026-12-11 (スクリプトの rm::Light::SetEnabled)。
+    RM_PROPERTY(Edit, Label="点ける", Tooltip="外すと照らさず、影も落としません (物はそのまま出ています)")
+    bool enabled = true;
     RM_PROPERTY(Edit, Label="種類", Tooltip="平行光: 太陽のように全体へ同じ向きで (位置は関係ない) / 点光源: 電球のように周りへ / スポット: 懐中電灯のように円すいの中へ")
     LightKind kind = LightKind::Directional;
     RM_PROPERTY(Edit, Label="色", Min=0, Max=1) Color color{1, 1, 1, 1};
@@ -32,6 +35,8 @@ struct Light {
     RM_PROPERTY(Edit, Label="影を落とす", Tooltip="平行光は、影を落とす平行光の 1 つ目だけが影を出します。点光源とスポットは影の地図 8 枚を階層の順に使います (点光源は 6 枚、スポットは 1 枚)。足りない光は影なし") bool castShadows = true;
 };
 
+// 照らすか (点けてある)。ゲームビュー・シーンビュー・書き出したゲームが同じに使う。
+inline bool LightShown(const Light& light) { return light.enabled; }
 // レンダラーが受け取る形のライト。そのエンティティのワールド行列で置く (+Z に沿って照らす)。
 space3d::Light ToRenderLight(const Light& light, const space3d::Mat4& world);
 

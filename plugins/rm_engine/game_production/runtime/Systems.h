@@ -87,6 +87,8 @@ struct SystemContext {
     const RuntimeRegistry* registry = nullptr;
     // ゲームのグローバル変数 (読むだけ。道の分岐の切り替え ...。null: 無い = テスト)。
     const GlobalStore* globals = nullptr;
+    // セーブのフォルダ (ScriptWorld::saveFolder。ゴーストのファイル。null: 無い = テスト)。
+    const std::filesystem::path* saveFolder = nullptr;
 };
 
 struct SystemInfo {
@@ -141,6 +143,7 @@ public:
     void SetRegistry(const RuntimeRegistry* registry) { registry_ = registry; }
     // システムが読むグローバル変数 (SystemContext::globals。ホストの ScriptWorld::globals: ホストより長く生きるもの)。
     void SetGlobals(const GlobalStore* globals) { globals_ = globals; }
+    void SetSaveFolder(const std::filesystem::path* folder) { saveFolder_ = folder; }
     // 最後の Advance でシステムが頼んだフック (ScriptRunner::Deliver 用)。
     const std::vector<HookCall>& Hooks() const { return hooks_; }
     // 最後の Advance でシステムが送ったイベント (ホストが QueueSystemEvents で ScriptWorld に移す)。
@@ -161,6 +164,7 @@ private:
     AssetAccess assets_;
     const RuntimeRegistry* registry_ = nullptr;
     const GlobalStore* globals_ = nullptr;
+    const std::filesystem::path* saveFolder_ = nullptr;
     int lastSteps_ = 0;
     // システムを 1 つ動かす (プロファイラが記録していれば時間を測る)。
     void Run(size_t index, SystemContext& ctx);

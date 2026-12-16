@@ -76,10 +76,14 @@ void CollectPlatforms(const Scene& scene, const Worlds& worlds, std::vector<NavP
         const path::PathFrame frame{{m.tx, m.ty, 0}, {m.a, m.b, 0}, {m.c, m.d, 0}, {0, 0, 1}};
         // 上の面 (物の原点から。拡大率は掛け、回転は見ない)。
         const physics::Collider2D& c = *PartOf<physics::Collider2D>(e);
-        const physics::ShapeDims d = physics::DimsOf(c, physics::PoseOf(FlatWorld(worlds, e.data.id)).scale);
+        const physics::ShapeDims d = physics::DimsOf(c, physics::PoseOf(FlatWorld(worlds, e.data.id)).scale, &e);
         using Kind = physics::ShapeDims::Kind;
-        const float halfWidth = d.kind == Kind::Box ? d.half.x : d.radius;
-        const float halfHeight = d.kind == Kind::Box ? d.half.y : d.kind == Kind::Capsule ? d.halfHeight + d.radius : d.radius;
+        float halfWidth = d.kind == Kind::Box ? d.half.x : d.radius;
+        float halfHeight = d.kind == Kind::Box ? d.half.y : d.kind == Kind::Capsule ? d.halfHeight + d.radius : d.radius;
+        if (d.kind == Kind::Polygon) {  // (直角三角形・台形・図形: 原点からの横の広がりと、一番上)
+            halfWidth = halfHeight = 0;
+            for (const Vec2& q : d.polygon) halfWidth = std::max(halfWidth, std::fabs(q.x)), halfHeight = std::max(halfHeight, q.y);
+        }
         NavPlatform p;
         p.entity = e.data.id;
         p.closed = line.closed;

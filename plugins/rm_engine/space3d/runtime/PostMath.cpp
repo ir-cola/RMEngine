@@ -189,6 +189,8 @@ float DofRadius(uint32_t height, float strength) {
     return std::min(0.01f * h * (std::isfinite(strength) ? std::max(strength, 0.f) : 1.f), 0.06f * h);
 }
 
+bool WantsVelocity(const PostSettings* s) { return s && (s->taa || s->motionBlur || s->showVelocity); }
+
 float MotionScale(float strength, float dt) {
     if (!(dt > 0) || !std::isfinite(dt) || !std::isfinite(strength) || strength <= 0) return 0;
     return std::min(strength * (1.f / 60.f) / std::max(dt, 1e-3f), 8.f);

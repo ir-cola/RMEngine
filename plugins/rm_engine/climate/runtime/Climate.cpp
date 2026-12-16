@@ -159,6 +159,7 @@ struct LayerFields {
 LayerFields FieldsOf(ClimateMap& m, MapLayer layer) {
     if (layer == MapLayer::Clouds) return {&m.cloudX, &m.cloudZ, &m.cloudWidth, &m.cloudDepth, &m.cloudCells};
     if (layer == MapLayer::Rain) return {&m.rainX, &m.rainZ, &m.rainWidth, &m.rainDepth, &m.rainCells};
+    if (layer == MapLayer::Weather) return {&m.regionX, &m.regionZ, &m.regionWidth, &m.regionDepth, &m.regionCells};
     return {&m.cellX, &m.cellZ, &m.width, &m.depth, &m.cells};
 }
 
@@ -459,7 +460,7 @@ bool PaintCircleSoft(PaintGrid& g, float cellSize, Vec2 center, float radius, fl
 }
 
 bool BakeShape(PaintGrid& g, const ClimateMap& map, const ClimateShape& s) {
-    if (s.layer != MapLayer::Climate && s.layer != MapLayer::Clouds && s.layer != MapLayer::Rain) return false;
+    if (s.layer != MapLayer::Climate && s.layer != MapLayer::Clouds && s.layer != MapLayer::Rain && s.layer != MapLayer::Weather) return false;
     if (s.points.size() < 3) return false;
     const std::span<const Vec2> pts = std::span(s.points).first(std::min(s.points.size(), kMaxShapePoints));
     if (s.layer == MapLayer::Rain) return FillShapeSoft(g, map.cellSize, pts, s.rain, s.soft / 100.f);
@@ -470,6 +471,7 @@ bool BakeShape(PaintGrid& g, const ClimateMap& map, const ClimateShape& s) {
 int ShapeCellOf(const ClimateMap& map, const ClimateShape& s) {
     if (s.layer == MapLayer::Clouds) return CloudCellOf(s.clouds);
     if (s.layer == MapLayer::Rain) return CloudCellOf(s.rain);
+    if (s.layer == MapLayer::Weather) return s.kind > 0 && FindRegion(map, s.kind) ? s.kind : 0;
     return s.kind > 0 && FindKind(map, s.kind) ? s.kind : 0;
 }
 
@@ -549,6 +551,171 @@ void RemoveKind(ClimateMap& map, int id) {
     SetPaint(map, g);
 }
 
+// --- 天気の地域 (段階 3) -----------------------------------------------------------------------
+
+bool operator==(const ForecastWeather& a, const ForecastWeather& b) {
+    return a.name == b.name && a.chance == b.chance && a.minMinutes == b.minMinutes && a.maxMinutes == b.maxMinutes && a.clouds == b.clouds &&
+           a.precipitation == b.precipitation && a.fog == b.fog && a.lightning == b.lightning && a.wind == b.wind;
+}
+
+bool operator==(const WeatherRegion& a, const WeatherRegion& b) {
+    return a.id == b.id && a.name == b.name && a.color.r == b.color.r && a.color.g == b.color.g && a.color.b == b.color.b && a.color.a == b.color.a &&
+           a.changeSeconds == b.changeSeconds && a.seed == b.seed && a.forecast == b.forecast;
+}
+
+int NewRegionId(const ClimateMap& map) {
+    int most = 0;
+    for (const WeatherRegion& r : map.regions) most = std::max(most, r.id);
+    return most + 1;
+}
+
+const WeatherRegion* FindRegion(const ClimateMap& map, int id) {
+    for (const WeatherRegion& r : map.regions) {
+        if (r.id == id) return &r;
+    }
+    return nullptr;
+}
+
+void RemoveRegion(ClimateMap& map, int id) {
+    std::erase_if(map.regions, [id](const WeatherRegion& r) { return r.id == id; });
+    std::erase_if(map.shapes, [id](const ClimateShape& s) { return s.layer == MapLayer::Weather && s.kind == id; });
+    PaintGrid g = PaintOf(map, MapLayer::Weather);
+    for (int& cell : g.ids) {
+        if (cell == id) cell = 0;
+    }
+    SetPaint(map, g, MapLayer::Weather);
+}
+
+Color RegionColor(size_t n) {
+    static constexpr uint32_t kColors[] = {0x5C8DD6, 0xD6B85C, 0x7FC97F, 0xC96F9B, 0x6FC9C3, 0xA98BD9, 0xD9895C, 0x8C9DB0};
+    return Color::Hex(kColors[n % std::size(kColors)]);
+}
+
+RegionWeather WeatherOfEntry(const ForecastWeather& f) {
+    RegionWeather w;
+    w.clouds = std::clamp(Finite(f.clouds, 0.f), 0.f, 100.f);
+    w.precipitation = std::clamp(Finite(f.precipitation, 0.f), 0.f, 100.f);
+    w.fog = std::clamp(Finite(f.fog, 0.f), 0.f, 100.f);
+    w.lightning = f.lightning ? 1.f : 0.f;
+    w.wind = std::clamp(Finite(f.wind, 0.f), 0.f, 40.f);
+    return w;
+}
+
+namespace {
+
+// 種 `seed` と区切りの番号 `k` と `salt` から決まる 0 .. 1 (1 は出ない)。
+double ForecastRandom(int seed, uint64_t k, uint32_t salt) {
+    uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(seed)) * 0x9E3779B97F4A7C15ull ^ (k + 0x632BE59BD9B4E019ull) * 0xBF58476D1CE4E5B9ull ^
+                 static_cast<uint64_t>(salt) * 0x94D049BB133111EBull;
+    h ^= h >> 31;
+    h *= 0xD6E8FEB86659FD93ull;
+    h ^= h >> 32;
+    h *= 0xD6E8FEB86659FD93ull;
+    h ^= h >> 32;
+    return static_cast<double>(h >> 11) / static_cast<double>(1ull << 53);
+}
+
+// 天気予報の区切りの並び (種と行の出やすさ・長さだけで決まる)。前から順に、要るところまで作って持っておく。
+struct Timeline {
+    int seed = 0;
+    std::vector<ForecastWeather> forecast;  // (比べるため: 出やすさと長さだけ使う)
+    std::vector<double> ends;               // 区切り k の終わり (秒)
+    std::vector<int> entries;               // 区切り k の行
+};
+
+bool SameTimeline(const Timeline& t, const WeatherRegion& r) {
+    if (t.seed != r.seed || t.forecast.size() != r.forecast.size()) return false;
+    for (size_t i = 0; i < t.forecast.size(); ++i) {
+        const ForecastWeather &a = t.forecast[i], &b = r.forecast[i];
+        if (a.chance != b.chance || a.minMinutes != b.minMinutes || a.maxMinutes != b.maxMinutes) return false;
+    }
+    return true;
+}
+
+float ChanceOf(const ForecastWeather& f) { return std::isfinite(f.chance) ? std::max(f.chance, 0.f) : 0.f; }
+
+// 区切り `k` を足す (行は出やすさの割合で、長さは 短い .. 長い の間)。
+void Grow(Timeline& t, double total) {
+    const uint64_t k = t.ends.size();
+    double pick = ForecastRandom(t.seed, k, 0x51u) * total;
+    int entry = -1;
+    for (size_t i = 0; i < t.forecast.size(); ++i) {
+        const double c = ChanceOf(t.forecast[i]);
+        if (!(c > 0)) continue;
+        entry = static_cast<int>(i);
+        if (pick < c) break;
+        pick -= c;
+    }
+    const ForecastWeather& f = t.forecast[static_cast<size_t>(entry)];
+    const double lo = std::clamp(std::isfinite(f.minMinutes) ? static_cast<double>(f.minMinutes) : 1.0, 0.1, 10000.0);
+    const double hi = std::clamp(std::isfinite(f.maxMinutes) ? static_cast<double>(f.maxMinutes) : lo, lo, 10000.0);
+    const double seconds = (lo + (hi - lo) * ForecastRandom(t.seed, k, 0xD0u)) * 60.0;
+    t.ends.push_back((t.ends.empty() ? 0.0 : t.ends.back()) + seconds);
+    t.entries.push_back(entry);
+}
+
+constexpr size_t kMostSteps = 1u << 20;  // これより先の時間は、並びの初めからくり返す (Play が何日も続いたとき)
+
+}  // namespace
+
+ForecastStep ForecastStepAt(const WeatherRegion& region, double seconds) {
+    ForecastStep step;
+    double total = 0;
+    for (const ForecastWeather& f : region.forecast) total += ChanceOf(f);
+    if (!(total > 0) || !std::isfinite(total)) return step;
+    if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
+    static std::mutex lock;
+    static std::vector<std::shared_ptr<Timeline>> recent;  // 新しく使ったものが前 (16 まで)
+    std::scoped_lock hold(lock);
+    std::shared_ptr<Timeline> t;
+    for (size_t i = 0; i < recent.size(); ++i) {
+        if (!SameTimeline(*recent[i], region)) continue;
+        std::rotate(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(i), recent.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+        t = recent.front();
+        break;
+    }
+    if (!t) {
+        t = std::make_shared<Timeline>();
+        t->seed = region.seed;
+        t->forecast = region.forecast;
+        recent.insert(recent.begin(), t);
+        if (recent.size() > 16) recent.pop_back();
+    }
+    while ((t->ends.empty() || t->ends.back() <= seconds) && t->ends.size() < kMostSteps) Grow(*t, total);
+    double base = 0;  // (くり返したとき: くり返しの始まり。区切りの時刻はもとの時刻で返す)
+    if (t->ends.back() <= seconds) {
+        const double wrapped = std::fmod(seconds, t->ends.back());
+        base = seconds - wrapped;
+        seconds = wrapped;
+    }
+    const size_t k = static_cast<size_t>(std::upper_bound(t->ends.begin(), t->ends.end(), seconds) - t->ends.begin());
+    const size_t at = std::min(k, t->ends.size() - 1);
+    step.entry = t->entries[at];
+    step.previous = at > 0 ? t->entries[at - 1] : -1;
+    step.start = base + (at > 0 ? t->ends[at - 1] : 0.0);
+    step.end = base + t->ends[at];
+    return step;
+}
+
+bool ForecastAt(const WeatherRegion& region, double seconds, RegionWeather& out) {
+    const ForecastStep step = ForecastStepAt(region, seconds);
+    if (step.entry < 0 || static_cast<size_t>(step.entry) >= region.forecast.size()) return false;
+    out = WeatherOfEntry(region.forecast[static_cast<size_t>(step.entry)]);
+    const double change = std::isfinite(region.changeSeconds) ? std::max(static_cast<double>(region.changeSeconds), 0.0) : 0.0;
+    const double span = std::min(change, step.end - step.start);
+    if (step.previous < 0 || static_cast<size_t>(step.previous) >= region.forecast.size() || !(span > 0)) return true;
+    if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
+    const double t = (seconds - step.start) / span;
+    if (!(t < 1)) return true;
+    const float s = static_cast<float>(std::clamp(t, 0.0, 1.0));
+    const float k = s * s * (3.f - 2.f * s);
+    const RegionWeather from = WeatherOfEntry(region.forecast[static_cast<size_t>(step.previous)]);
+    auto mix = [k](float a, float b) { return a + (b - a) * k; };
+    out = {mix(from.clouds, out.clouds), mix(from.precipitation, out.precipitation), mix(from.fog, out.fog), mix(from.lightning, out.lightning),
+           mix(from.wind, out.wind)};
+    return true;
+}
+
 PaintTables::Table PaintTables::MakeTable(const PaintGrid& g, const std::function<int(int)>& value) {
     Table t;
     t.cellX = g.cellX, t.cellZ = g.cellZ, t.width = g.width, t.depth = g.depth;
@@ -572,6 +739,24 @@ PaintTables::PaintTables(const ClimateMap& map) {
     clouds_ = MakeAmount(BakedOf(map, MapLayer::Clouds));
     rain_ = MakeAmount(BakedOf(map, MapLayer::Rain));
     for (const int cell : rain_.grid.ids) mostRain_ = std::max(mostRain_, CloudsOfCell(cell));
+    // 天気の地域: 塗ってあり、出る行 (出やすさ > 0) のある地域だけ (同じ番号が 2 つあるときは最初のもの)。
+    regionGrid_ = BakedOf(map, MapLayer::Weather);
+    if (!regionGrid_.Empty()) {
+        std::vector<char> painted;
+        for (const int id : regionGrid_.ids) {
+            if (id <= 0) continue;
+            if (static_cast<size_t>(id) >= painted.size()) painted.resize(static_cast<size_t>(id) + 1, 0);
+            painted[static_cast<size_t>(id)] = 1;
+        }
+        for (const WeatherRegion& r : map.regions) {
+            if (r.id <= 0 || static_cast<size_t>(r.id) >= painted.size() || !painted[static_cast<size_t>(r.id)]) continue;
+            if (std::any_of(regions_.begin(), regions_.end(), [&](const WeatherRegion& t) { return t.id == r.id; })) continue;
+            if (ForecastStepAt(r, 0).entry < 0) continue;  // (出る行が無い: シーンの天気のまま)
+            const int id = r.id;
+            regions_.push_back(r);
+            regionTables_.push_back(MakeTable(regionGrid_, [id](int cell) { return cell == id ? 1 : 0; }));
+        }
+    }
     if (grid_.Empty()) return;
     std::vector<char> present;
     for (const int id : grid_.ids) {
@@ -657,6 +842,45 @@ void PaintTables::AmountAt(const AmountLayer& layer, Vec2 xz, float half, float&
     amount = static_cast<float>(std::clamp(layer.sum.Area(u0, v0, u1, v1) / count, 0.0, 100.0));
 }
 
+void PaintTables::RegionWeights(Vec2 xz, std::vector<float>& out) const {
+    out.assign(regions_.size(), 0.f);
+    if (regions_.empty() || !std::isfinite(xz.x) || !std::isfinite(xz.y)) return;
+    if (!(half_ > 0)) {  // 境目の幅 0: その場所のマスだけ
+        const int id = regionGrid_.At(FloorCell(xz.x / cellSize_), FloorCell(xz.y / cellSize_));
+        for (size_t i = 0; i < regions_.size(); ++i) {
+            if (regions_[i].id == id) out[i] = 1.f;
+        }
+        return;
+    }
+    const double u0 = (xz.x - half_) / cellSize_, u1 = (xz.x + half_) / cellSize_;
+    const double v0 = (xz.y - half_) / cellSize_, v1 = (xz.y + half_) / cellSize_;
+    const double box = (u1 - u0) * (v1 - v0);
+    for (size_t i = 0; i < regions_.size(); ++i) out[i] = static_cast<float>(std::clamp(regionTables_[i].Area(u0, v0, u1, v1) / box, 0.0, 1.0));
+}
+
+void PaintTables::WeatherAt(Vec2 xz, std::span<const RegionWeather> now, float& weight, RegionWeather& out) const {
+    weight = 0;
+    out = {};
+    if (regions_.empty() || now.size() != regions_.size()) return;
+    std::vector<float> w;
+    RegionWeights(xz, w);
+    double total = 0, clouds = 0, rain = 0, fog = 0, lightning = 0, wind = 0;
+    for (size_t i = 0; i < w.size(); ++i) {
+        const double k = w[i];
+        if (!(k > 0)) continue;
+        total += k;
+        clouds += k * now[i].clouds;
+        rain += k * now[i].precipitation;
+        fog += k * now[i].fog;
+        lightning += k * now[i].lightning;
+        wind += k * now[i].wind;
+    }
+    if (!(total > 0)) return;
+    weight = static_cast<float>(std::min(total, 1.0));
+    out = {static_cast<float>(clouds / total), static_cast<float>(rain / total), static_cast<float>(fog / total), static_cast<float>(lightning / total),
+           static_cast<float>(wind / total)};
+}
+
 void PaintTables::Clouds(Vec2 xz, float half, float& weight, float& amount) const { AmountAt(clouds_, xz, half, weight, amount); }
 void PaintTables::Rain(Vec2 xz, float half, float& weight, float& amount) const { AmountAt(rain_, xz, half, weight, amount); }
 
@@ -687,7 +911,8 @@ bool SameForTables(const ClimateMap& a, const ClimateMap& b) {
     if (a.cellX != b.cellX || a.cellZ != b.cellZ || a.width != b.width || a.depth != b.depth || a.cellSize != b.cellSize || a.border != b.border ||
         a.kinds.size() != b.kinds.size() || a.cells != b.cells || a.cloudX != b.cloudX || a.cloudZ != b.cloudZ || a.cloudWidth != b.cloudWidth ||
         a.cloudDepth != b.cloudDepth || a.cloudCells != b.cloudCells || a.rainX != b.rainX || a.rainZ != b.rainZ || a.rainWidth != b.rainWidth ||
-        a.rainDepth != b.rainDepth || a.rainCells != b.rainCells || a.shapes != b.shapes) {
+        a.rainDepth != b.rainDepth || a.rainCells != b.rainCells || a.shapes != b.shapes || a.regionX != b.regionX || a.regionZ != b.regionZ ||
+        a.regionWidth != b.regionWidth || a.regionDepth != b.regionDepth || a.regionCells != b.regionCells || a.regions != b.regions) {
         return false;
     }
     for (size_t i = 0; i < a.kinds.size(); ++i) {
@@ -701,7 +926,8 @@ bool SameForTables(const ClimateMap& a, const ClimateMap& b) {
 
 std::shared_ptr<const PaintTables> PaintTablesOf(const ClimateMap& map) {
     const bool painted = (map.width > 0 && map.depth > 0 && !map.cells.empty()) || (map.cloudWidth > 0 && map.cloudDepth > 0 && !map.cloudCells.empty()) ||
-                         (map.rainWidth > 0 && map.rainDepth > 0 && !map.rainCells.empty());
+                         (map.rainWidth > 0 && map.rainDepth > 0 && !map.rainCells.empty()) ||
+                         (map.regionWidth > 0 && map.regionDepth > 0 && !map.regionCells.empty());
     if (!painted && map.shapes.empty()) return nullptr;
     struct Entry {
         ClimateMap map;
@@ -724,9 +950,16 @@ std::shared_ptr<const PaintTables> PaintTablesOf(const ClimateMap& map) {
 
 // --- シーンから ------------------------------------------------------------------------------
 
-ClimateField::ClimateField(const game_production::Scene& scene) {
+ClimateField::ClimateField(const game_production::Scene& scene, double later) {
     if (const ClimateSettings* s = scene.Setting<ClimateSettings>()) settings_ = *s;
-    if (const ClimateMap* m = scene.Setting<ClimateMap>()) paint_ = PaintTablesOf(*m);
+    if (const ClimateMap* m = scene.Setting<ClimateMap>()) {
+        paint_ = PaintTablesOf(*m);
+        clock_ = (std::isfinite(m->clock) ? std::max(m->clock, 0.0) : 0.0) + (std::isfinite(later) ? std::max(later, 0.0) : 0.0);
+    }
+    if (paint_) {  // 天気の地域の今の天気 (ここで 1 回: 場所ごとには表を引くだけ)
+        regionsNow_.resize(paint_->Regions().size());
+        for (size_t i = 0; i < regionsNow_.size(); ++i) ForecastAt(paint_->Regions()[i], clock_, regionsNow_[i]);
+    }
     const std::string t3 = reflect::TypeOf<space3d::Transform>().name, t2 = reflect::TypeOf<space2d::Transform2D>().name;
     const std::string z3 = reflect::TypeOf<ClimateZone>().name, z2 = reflect::TypeOf<ClimateZone2D>().name;
     struct Place {
@@ -770,7 +1003,14 @@ ClimateHere ClimateField::At(Vec3 position) const {
     if (paint_) outside = paint_->Blend(outside, {position.x, position.z});  // (塗った地図が下の層)
     ClimateHere c = Blend(outside, effects);  // (気候エリアは雲を変えない: 塗った雲のまま)
     c.temperature = CooledByHeight(c.temperature, position.y, settings_);
+    WeatherAt({position.x, position.z}, c.weatherWeight, c.weather);  // (天気の地域: 地面に固定。風では動かない)
     return c;
+}
+
+void ClimateField::WeatherAt(Vec2 xz, float& weight, RegionWeather& out) const {
+    weight = 0;
+    out = {};
+    if (paint_ && !regionsNow_.empty()) paint_->WeatherAt(xz, regionsNow_, weight, out);
 }
 
 void ClimateField::CloudsAt(Vec2 xz, float half, float& weight, float& amount) const {

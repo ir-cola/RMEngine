@@ -51,6 +51,9 @@ struct Item {
     bool dimmed = false;   // 薄く描く (例: 無効なエンティティ)
     Icon icon = Icon::None;
     std::wstring badge;    // 行の右にある一言。アクセント色で (シーン の一覧の 最初)。空: なし
+    // 行の右の目の印 (絵のソフトのレイヤーの表示)。値があれば描き (true: 開いた目 / false: 閉じた目)、押すと
+    // Source::Toggle を呼ぶ (行は選ばない)。nullopt: 出さない。
+    std::optional<bool> toggle;
 };
 // ソフトは項目を表示順に並べる: 親は子より前、兄弟は順番どおり。
 

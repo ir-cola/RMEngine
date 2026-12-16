@@ -184,6 +184,8 @@ public:
     struct Impl;
 
 private:
+    friend struct JoltAccess;  // ほかのプラグインが Jolt を直に使う所 (JoltAccess.h: 乗り物)
+
     std::unique_ptr<Impl> impl_;
 };
 
@@ -194,5 +196,11 @@ PhysicsWorld* FindWorldOf(game_production::Scene& scene);
 
 // システム 物理 (SystemPhase::Fixed): シーンのワールドの PhysicsWorld::Step。
 void RunPhysics(game_production::SystemContext& ctx);
+
+// Jolt が当てる形の体積 (m³。描く形と同じ大きさで当たるかをテストが確かめる)。`d`: メッシュでない形 (Shapes.h の
+// DimsOf。メッシュ・作れない形: 0)。アーチ: 大きさ 1 のかけらの寄せ集め (太さ・分ける数は Primitives.h の ArchParams)。
+struct ShapeDims;
+float ShapeVolume(const ShapeDims& d);
+float ArchVolume(float thickness, int segments);
 
 }  // namespace rm::physics

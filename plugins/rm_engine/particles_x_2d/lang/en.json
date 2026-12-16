@@ -1,0 +1,5 @@
+{
+  "パーティクル × 2D": "Particles × 2D",
+  "パーティクルの見本 (2D)": "Particles sample (2D)",
+  "2D のパーティクルとスプライトの前後: 木の後ろから上る煙突の煙・薪の前の焚き火の炎・地面 (コライダー (2D)) で跳ねる火花。エンティティを選ぶと「パーティクル」のタブでエフェクトを変えられます。": "2D particles in front of and behind sprites: chimney smoke rising behind a tree, a campfire's flames in front of the logs, and sparks bouncing on the ground (Collider 2D). Select an entity to change its effect in the Particles tab."
+}

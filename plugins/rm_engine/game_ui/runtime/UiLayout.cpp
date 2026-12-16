@@ -496,6 +496,7 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
             n.toggle = PartOf<UiToggle>(*s.e);
             n.slider = PartOf<UiSlider>(*s.e);
             n.scroll = PartOf<UiScroll>(*s.e);
+            n.keyboard = PartOf<UiScreenKeyboard>(*s.e);
             n.box = PlaceBox(*place, parent.box);
             // 今動いている (出る・消える動き、道、スクリプトのトゥイーン): 枠が動き、回転と大きさはその 中心 を
             // 中心にする。

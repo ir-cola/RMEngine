@@ -8,8 +8,10 @@
 // 動くテーマの絵 (Context::RequestFrameAfter: 約 30 fps のタイマー。最小化中・ほかのアプリが前にいる間は止める) は別。
 
 #include "platform/Gfx.h"
+#include "platform/PenInput.h"
 #include "platform/Window.h"
 #include "ui/Context.h"
+#include "ui/PenRouter.h"
 
 #include <functional>
 #include <optional>
@@ -100,6 +102,12 @@ private:
     void MouseButton(int button, LPARAM lp, bool down, bool doubleClick);
     void UpdateMouse(LPARAM lp);
     void MouseMoved(LPARAM lp);
+    // WM_POINTER* (ペン): 位置・ボタン・点をペンから作る (Windows にマウスへ変えさせない)。ペンでなければ false
+    // (タッチ: Windows に任せる)。docs/PAINT.md 6 章
+    bool PenPointer(UINT msg, WPARAM wp);
+    void PenButton(const ui::PenRouter::ButtonChange& change);  // ペンで押した / 離した (キャプチャー・IME・ダブルクリック)
+    void AddMouseSample();       // マウスの動き・押下を input_.pen へ (筆圧は WinTab から、無ければ 1)
+    bool MouseFromPen() const;   // このマウスのメッセージは使わない (ペンが近い・ペンから作られた)
     void UpdateMouseLock();
     void UpdateModifiers();
     void UpdateIme();
@@ -121,6 +129,13 @@ private:
     bool chainAsked_ = false;  // 前のフレームが続きを頼んだ (このフレームはその続き)
     ui::Cursor cursor_ = ui::Cursor::Arrow;
     std::vector<std::function<void()>> deferred_;
+    platform::WinTab wintab_;     // ペンの筆圧 (WinTab)。最初にマウスが動いたときに開く
+    bool penFeedbackOff_ = false;  // ペンの長押し = 右クリック などの Windows の動きを切った
+    ui::PenRouter pen_;            // ペンとマウスのどちらを点にするか
+    uint64_t penDownMs_ = 0;       // 最後にペンで押した時刻 (ダブルクリック)
+    float penDownX_ = 0, penDownY_ = 0;
+    ui::PressureFrom loggedPressure_ = ui::PressureFrom::None;
+    bool pressureLogged_ = false;
 };
 
 }  // namespace rm::editor

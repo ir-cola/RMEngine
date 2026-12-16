@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "mesh_edit",
+  "displayName": "形の加工",
+  "version": "0.0.1",
+  "software": ["game"],
+  "requires": [
+    { "author": "rm_engine", "name": "space3d" }
+  ]
+}

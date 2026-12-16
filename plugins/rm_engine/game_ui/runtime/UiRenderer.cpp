@@ -5,6 +5,7 @@
 #include "core/asset/BakedImage.h"
 #include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
+#include "rm_engine/game_ui/runtime/UiKeyboard.h"
 #include "platform/Image.h"
 #include "platform/Shell.h"
 
@@ -211,11 +212,13 @@ void UiRenderer::DrawPiece(ID2D1Bitmap* bitmap, const D2D1_RECT_F& src, const Ui
         tint->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, m);
         Microsoft::WRL::ComPtr<ID2D1Image> out;
         tint->GetOutput(&out);
-        // (0, 0) に描いた部分を dst に拡大縮小したもの。
-        const Affine place = full * Translate({dst.x, dst.y}) * Scaling(dst.w / sw, dst.h / sh);
+        // (0, 0) に描いた部分を dst に拡大縮小したもの。エフェクトの出力は描く先の DPI で数えるので、src をそれに直す。
+        const float f = platform::EffectInputScale(dc_, bitmap);
+        const D2D1_RECT_F part{src.left * f, src.top * f, src.right * f, src.bottom * f};
+        const Affine place = full * Translate({dst.x, dst.y}) * Scaling(dst.w / (sw * f), dst.h / (sh * f));
         dc_->SetTransform(ToD2D(place) * old);
         const D2D1_POINT_2F at{0, 0};
-        dc_->DrawImage(out.Get(), &at, &src, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        dc_->DrawImage(out.Get(), &at, &part, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         if (!fresh_) tint->SetInput(0, nullptr);
     }
     dc_->SetTransform(old);
@@ -267,6 +270,27 @@ void UiRenderer::DrawImage(const UiNode& n, const Affine& full, platform::Gfx& g
                       {dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]}, full, picture);
         }
     }
+}
+
+namespace {
+
+D2D1_MATRIX_3X2_F Whole(const Affine& full, const D2D1_MATRIX_3X2_F& old) { return ToD2D(full) * old; }
+// そのものの 1 単位がデバイスの何 DIP か (半径用: 回転は数えない)。
+float UnitsToDips(const D2D1_MATRIX_3X2_F& m) { return std::sqrt(std::abs(m._11 * m._22 - m._12 * m._21)); }
+
+}  // namespace
+
+// 文字を輪郭で描く設定 (1 度だけ作る)。作れなければ false: ふつうの描き方のまま。
+bool UiRenderer::OutlineText(platform::Gfx& gfx) {
+    if (!outlineTried_) {
+        outlineTried_ = true;
+        Microsoft::WRL::ComPtr<IDWriteRenderingParams> base;
+        if (gfx.DWrite() && SUCCEEDED(gfx.DWrite()->CreateRenderingParams(&base))) {
+            gfx.DWrite()->CreateCustomRenderingParams(base->GetGamma(), base->GetEnhancedContrast(), 0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE_OUTLINE,
+                                                      &outlineText_);
+        }
+    }
+    return outlineText_ != nullptr;
 }
 
 void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
@@ -356,13 +380,23 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
     }
     D2D1_MATRIX_3X2_F old;
     dc_->GetTransform(&old);
-    dc_->SetTransform(ToD2D(full) * old);
+    const D2D1_MATRIX_3X2_F whole = Whole(full, old);
+    dc_->SetTransform(whole);
+    // 大きい文字 (画面の 24 px 以上) はピクセルに揃えない: 揃えると、ゆっくり動く・大きさが変わる文字が 1 px ずつ飛んで
+    // かくかくする (2026-12-12 測った: 1 コマで 1 px)。短い文は輪郭で描く: 大きさごとの字の形の丸め (ヒンティング) も無くなり、
+    // 拡大・縮小もなめらか。縁取りのある文字は何度も重ねて描くので輪郭にしない (重い)。小さい文字は今までどおりくっきり。
+    float dpiX = 96, dpiY = 96;
+    dc_->GetDpi(&dpiX, &dpiY);
+    const bool large = size * UnitsToDips(whole) * dpiY / 96 >= 24;
+    const D2D1_DRAW_TEXT_OPTIONS options = large ? D2D1_DRAW_TEXT_OPTIONS_NO_SNAP : D2D1_DRAW_TEXT_OPTIONS_NONE;
+    const bool outlines = large && t.outline <= 0 && text.size() <= 40 && OutlineText(gfx);
+    if (outlines) dc_->SetTextRenderingParams(outlineText_.Get());
     auto draw = [&](float ox, float oy, Color c) {
         c.a *= n.alpha;  // (入っているものと一緒に薄くする)
         if (c.a <= 0) return;
         // (文字だけずらす: 描く場所だけ - 箱、折り返し、マウスはそのまま)
         const D2D1_POINT_2F at{n.box.x + t.offset.x + ox, n.box.y + t.offset.y + oy};
-        if (ID2D1SolidColorBrush* b = Brush(c)) dc_->DrawTextLayout(at, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        if (ID2D1SolidColorBrush* b = Brush(c)) dc_->DrawTextLayout(at, layout.Get(), b, options);
     };
     // 並べた物は前のフレームから使い回すので、前に付けた部分の色 (と文字送りの透明) がまだ付いている。影と縁取りは自分の色で
     // 描くので、先に外す (2026-12-07: 部分の色が影と縁取りにも付いていた)。
@@ -399,6 +433,7 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
     }
     hide();  // (部分の色より後: 見せない文字は透明のまま)
     draw(0, 0, Rainbowed(t.color, RainbowFor(n, &UiRainbow::text)));
+    if (outlines) dc_->SetTextRenderingParams(nullptr);
     dc_->SetTransform(old);
 }
 
@@ -435,9 +470,6 @@ void UiRenderer::DrawFocus(const UiNode& n, const Affine& full) {
 namespace {
 
 // 描くときの変換 (ノードのもの、次にデバイスコンテキスト自身のもの)。
-D2D1_MATRIX_3X2_F Whole(const Affine& full, const D2D1_MATRIX_3X2_F& old) { return ToD2D(full) * old; }
-// そのものの 1 単位がデバイスの何 DIP か (半径用: 回転は数えない)。
-float UnitsToDips(const D2D1_MATRIX_3X2_F& m) { return std::sqrt(std::abs(m._11 * m._22 - m._12 * m._21)); }
 D2D1_VECTOR_4F Vector(Color c) { return {c.r, c.g, c.b, std::clamp(c.a, 0.f, 1.f)}; }
 
 }  // namespace
@@ -526,7 +558,9 @@ void UiRenderer::DrawBody(const UiNode& n, const Affine& full, platform::Gfx& gf
     }
     if (n.slider) DrawSlider(n, full, paint);
     if (n.toggle) DrawToggle(n, full, paint);
-    if (n.input) {
+    if (n.keyboard) {
+        DrawKeyboard(n, full, gfx, asset);  // (同じエンティティの文字は、キーのフォントとして使う)
+    } else if (n.input) {
         DrawInput(n, full, gfx, asset);  // (同じエンティティの文字は、その見た目として使う)
     } else if (n.text) {
         DrawText(n, full, gfx, asset);
@@ -590,43 +624,88 @@ void UiRenderer::DrawToggle(const UiNode& n, const Affine& full, const UiPaint& 
     dc_->SetTransform(old);
 }
 
+namespace {
+
+// DirectWrite が並べた文字を、位置と行の UiTextLines に写す (UI サービスのクリック・↑ ↓、描くカーソル)。
+// `width`: 並べた幅 (改行の後の空の行の横の所: 揃えのとおり)。
+UiTextLines LinesOf(IDWriteTextLayout* layout, const std::wstring& shown, float width, UiAlignX alignX, bool multiline) {
+    UiTextLines out;
+    out.shown = shown;
+    UINT32 count = 0;
+    layout->GetLineMetrics(nullptr, 0, &count);
+    std::vector<DWRITE_LINE_METRICS> lm(count);
+    if (count == 0 || FAILED(layout->GetLineMetrics(lm.data(), count, &count))) lm.clear();
+    const auto xAt = [&](uint32_t pos, bool trailing) {
+        FLOAT x = 0, y = 0;
+        DWRITE_HIT_TEST_METRICS hm{};
+        layout->HitTestTextPosition(pos, trailing ? TRUE : FALSE, &x, &y, &hm);
+        return static_cast<float>(x);
+    };
+    uint32_t pos = 0;
+    float top = 0;
+    for (const DWRITE_LINE_METRICS& m : lm) {
+        UiTextLine line;
+        line.start = pos;
+        line.end = pos + m.length - std::min(m.length, m.newlineLength);
+        line.top = top;
+        line.height = m.height;
+        for (uint32_t p = line.start; p <= line.end; ++p) {
+            // (行の終わり: 最後の文字の後ろの縁。折り返しの所では次の行の始まりにならないように)
+            line.xs.push_back(p == line.end && p > line.start ? xAt(p - 1, true) : xAt(p, false));
+        }
+        out.lines.push_back(std::move(line));
+        top += m.height;
+        pos += m.length;
+    }
+    // 改行で終わる文字: その後の空の行 (DirectWrite が行を作らないとき)。
+    if (out.lines.empty() || (!shown.empty() && shown.back() == L'\n' && out.lines.back().end < shown.size())) {
+        UiTextLine line;
+        line.start = line.end = static_cast<uint32_t>(shown.size());
+        line.top = top;
+        line.height = out.lines.empty() ? 0 : out.lines.back().height;
+        const float x = !multiline || alignX == UiAlignX::Left ? 0.f : alignX == UiAlignX::Center ? width * 0.5f : width;
+        line.xs.push_back(x);
+        top += line.height;
+        out.lines.push_back(std::move(line));
+    }
+    DWRITE_TEXT_METRICS tm{};
+    layout->GetMetrics(&tm);
+    out.size = {tm.widthIncludingTrailingWhitespace, std::max(top, tm.height)};
+    return out;
+}
+
+}  // namespace
+
 void UiRenderer::DrawInput(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
     const UiInputField& f = *n.input;
     const UiText style = n.text ? *n.text : UiText{};
     const UiInputView v = InputView(f, &ShownPlaceholder(f, book_, language_));
-    const float pad = std::clamp(f.padding, 0.f, n.box.w * 0.5f);
-    const UiBox in{n.box.x + pad, n.box.y, n.box.w - 2 * pad, n.box.h};
-    if (in.w <= 0 || in.h <= 0) return;
+    const bool multi = InputMultiline(f);
+    const UiBox inner = InputInner(f, n.box);
+    if (inner.w <= 0 || inner.h <= 0) return;
     const Font* font = FontOf(gfx, style.fontFile, asset);
     const std::wstring family = font ? font->family : Utf8ToWide(style.font.empty() ? std::string("Yu Gothic UI") : style.font);
     IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, std::max(style.size, 1.f), style.bold, style.italic);
     if (!fmt) return;
+    // 1 行: 折り返さず、揃えは InputPlace が決める。複数行: 枠の幅で折り返し、横の揃えは DirectWrite。
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(gfx.DWrite()->CreateTextLayout(v.shown.c_str(), static_cast<UINT32>(v.shown.size()), fmt, 100000.f, in.h, &layout))) return;
-    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    layout->SetParagraphAlignment(style.alignY == UiAlignY::Top      ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR
-                                  : style.alignY == UiAlignY::Bottom ? DWRITE_PARAGRAPH_ALIGNMENT_FAR
-                                                                     : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (FAILED(gfx.DWrite()->CreateTextLayout(v.shown.c_str(), static_cast<UINT32>(v.shown.size()), fmt, multi ? inner.w : 100000.f, 100000.f, &layout))) return;
+    layout->SetWordWrapping(multi ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    layout->SetTextAlignment(!multi || style.alignX == UiAlignX::Left ? DWRITE_TEXT_ALIGNMENT_LEADING
+                             : style.alignX == UiAlignX::Center     ? DWRITE_TEXT_ALIGNMENT_CENTER
+                                                                    : DWRITE_TEXT_ALIGNMENT_TRAILING);
+    layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     if (v.compLength > 0) layout->SetUnderline(TRUE, {v.compStart, v.compLength});  // (IME の変換中)
-    DWRITE_TEXT_METRICS tm{};
-    layout->GetMetrics(&tm);
-    const float width = tm.widthIncludingTrailingWhitespace;
-    FLOAT caretX = 0, caretY = 0;
-    DWRITE_HIT_TEST_METRICS hm{};
-    layout->HitTestTextPosition(v.caret, FALSE, &caretX, &caretY, &hm);
-    // 横の場所: 入るなら揃えのとおり。入らなければ、打っている間はカーソルが見えるように左へずらす。
-    float x = 0;
-    if (width <= in.w) {
-        x = style.alignX == UiAlignX::Center ? (in.w - width) * 0.5f : style.alignX == UiAlignX::Right ? in.w - width : 0.f;
-    } else if (f.typing) {
-        x = -std::clamp(caretX - (in.w - 2.f), 0.f, width - in.w + 2.f);
-    }
-    const D2D1_POINT_2F at{in.x + x, in.y};
+    const UiTextLines lines = LinesOf(layout.Get(), v.shown, inner.w, style.alignX, multi);
+    // 動かした分: 打っている間はカーソルが見えるように (UI サービスも同じ式で覚える。これは描くだけ)。
+    const Vec2 scroll = f.typing && f.followCaret && !v.placeholder ? FollowCaret(f, inner, lines, v.caret, f.scroll) : f.scroll;
+    const UiInputPlace place = InputPlace(f, style.alignX, style.alignY, n.box, lines, scroll);
+    if (playing_ && n.entity) PutDrawnLines(n.entity, lines);  // (次のフレームのクリック・↑ ↓)
+    const D2D1_POINT_2F at{place.origin.x, place.origin.y};
     D2D1_MATRIX_3X2_F old;
     dc_->GetTransform(&old);
     dc_->SetTransform(ToD2D(full) * old);
-    dc_->PushAxisAlignedClip(ToD2D(in), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    dc_->PushAxisAlignedClip(ToD2D(inner), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     auto ranges = [&](uint32_t start, uint32_t length) {
         std::vector<DWRITE_HIT_TEST_METRICS> out;
         UINT32 count = 0;
@@ -649,11 +728,62 @@ void UiRenderer::DrawInput(const UiNode& n, const Affine& full, platform::Gfx& g
     if (ID2D1SolidColorBrush* b = Brush(faded(v.placeholder ? f.placeholderColor : style.color))) dc_->DrawTextLayout(at, layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE);
     // カーソル: 打っている間、0.5 秒ごとに点滅する。
     if (f.typing && std::fmod(time_, 1.0) < 0.5) {
-        const float cx = at.x + caretX;
-        const float top = at.y + hm.top, h = hm.height > 0 ? hm.height : std::max(style.size, 1.f);
+        const UiBox c = CaretBox(lines, v.placeholder ? 0 : v.caret);
+        const float cx = at.x + c.x;
+        const float top = at.y + c.y, h = c.h > 0 ? c.h : std::max(style.size, 1.f);
         if (ID2D1SolidColorBrush* b = Brush(faded(f.caretColor))) dc_->DrawLine({cx, top}, {cx, top + h}, b, std::max(1.5f, style.size * 0.05f));
     }
     dc_->PopAxisAlignedClip();
+    dc_->SetTransform(old);
+}
+
+void UiRenderer::DrawKeyboard(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset) {
+    const UiScreenKeyboard& k = *n.keyboard;
+    const UiKeyboardLayout l = KeyboardLayoutNow(k);
+    const UiKeyboardBoxes b = KeyboardBoxes(k, l, n.box);
+    const UiText style = n.text ? *n.text : UiText{};
+    const Font* font = FontOf(gfx, style.fontFile, asset);
+    const std::wstring family = font ? font->family : Utf8ToWide(style.font.empty() ? std::string("Yu Gothic UI") : style.font);
+    D2D1_MATRIX_3X2_F old;
+    dc_->GetTransform(&old);
+    dc_->SetTransform(ToD2D(full) * old);
+    auto faded = [&](Color c) {
+        c.a *= n.alpha;
+        return c;
+    };
+    const float round = std::max(2.f, std::min(k.gap, b.cell * 0.2f));
+    auto fill = [&](const UiBox& box, Color c) {
+        if (box.w <= 0 || box.h <= 0) return;
+        if (ID2D1SolidColorBrush* br = Brush(faded(c))) dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(box), round, round), br);
+    };
+    // 字: 箱の真ん中に (長い名前は箱に入る大きさまで小さく)。
+    auto label = [&](const std::wstring& text, const UiBox& box, float size) {
+        if (text.empty() || box.w <= 0 || box.h <= 0) return;
+        size = std::max(1.f, std::min(size, box.w * 0.9f / std::max<float>(1.f, static_cast<float>(CountChars(text)))));
+        IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, size, style.bold, style.italic);
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+        if (!fmt || FAILED(gfx.DWrite()->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, box.w, box.h, &layout))) return;
+        layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (ID2D1SolidColorBrush* br = Brush(faded(k.labelColor))) dc_->DrawTextLayout({box.x, box.y}, layout.Get(), br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+    };
+    fill(n.box, k.backColor);
+    // 上の列: 読みの候補 (選んでいる物は選んだキーの色)。
+    for (const UiCandidateBox& c : CandidateBoxes(k.candidates, b.strip, k.candidate)) {
+        fill(c.box, k.row < 0 && c.index == k.candidate ? k.focusColor : k.specialColor);
+        label(k.candidates[static_cast<size_t>(c.index)], c.box, b.strip.h * 0.6f);
+    }
+    const int focused = k.row >= 0 ? KeyAt(l, k.row, k.col) : -1;
+    for (size_t i = 0; i < l.keys.size() && i < b.keys.size(); ++i) {
+        const UiKey& key = l.keys[i];
+        const bool special = key.kind != UiKeyKind::Char && key.kind != UiKeyKind::Dakuten && key.kind != UiKeyKind::Handakuten && key.kind != UiKeyKind::Small;
+        const bool here = key.kind == UiKeyKind::Page && key.page == CurrentPage(k);  // (今のページ: 少し明るく)
+        Color c = static_cast<int>(i) == focused ? k.focusColor : special ? k.specialColor : k.keyColor;
+        if (here && static_cast<int>(i) != focused) c = k.keyColor;
+        fill(b.keys[i], c);
+        label(key.text, b.keys[i], b.cell * 0.5f);
+    }
     dc_->SetTransform(old);
 }
 
@@ -863,6 +993,7 @@ void UiRenderer::Draw(ID2D1DeviceContext* dc, platform::Gfx& gfx, const UiTree& 
 }
 
 void UiRenderer::DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gfx, const AssetReader& asset) {
+    if (n.keyboard && !n.keyboard->active && playing_) return;  // (画面のキーボード: ゲームでは出ている間だけ)
     const Affine full = toDc * n.self;
     const UiButtonLook look = n.button ? ButtonNow(*n.button) : UiButtonLook{};
     UiPaint paint = PaintOf(look);

@@ -1,10 +1,13 @@
 #include "rm_engine/game_x_3d/editor/MaterialEditor.h"
+#include "rm_engine/game_x_3d/editor/MaterialShaderFields.h"
 
 #include "editor/assets/AssetFileType.h"
 #include "editor/assets/Thumbnails.h"
 #include "editor/lang/Lang.h"
+#include "base/Utf.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/space3d/editor/Thumbnail.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 
@@ -17,10 +20,14 @@ namespace rm::game_x_3d {
 
 namespace {
 
-// サムネイルのワーカーが作るもの: マテリアルと、その各スロットの絵 (読めたもの)。
+// サムネイルのワーカーが作るもの: マテリアルと、その各スロットの絵 (読めたもの)。シェーダーがあれば、その
+// 中身と絵の欄の絵 (アセットの id ごと)。
 struct PreparedMaterial {
     Material material;
     std::array<std::optional<space3d::ThumbnailPicture>, space3d::kPictureSlots> pictures;
+    std::optional<std::string> shaderCode;
+    std::string shaderName;
+    std::vector<std::pair<std::string, space3d::ThumbnailPicture>> shaderPictures;
 };
 
 std::shared_ptr<void> PrepareMaterialThumbnail(const std::filesystem::path& file, const editor::AssetFinder& find, uint32_t size,
@@ -36,6 +43,25 @@ std::shared_ptr<void> PrepareMaterialThumbnail(const std::filesystem::path& file
         if (pictures[slot].image.Empty()) continue;
         const std::filesystem::path at = find(pictures[slot].image.guid);
         if (!at.empty()) p->pictures[slot] = space3d::LoadThumbnailPicture(at, pictures[slot].srgb, size);
+    }
+    if (!p->material.shader.Empty()) {
+        const std::filesystem::path at = find(p->material.shader.guid);
+        if (!at.empty()) {
+            p->shaderCode = platform::ReadFileBytes(at, nullptr);
+            p->shaderName = PathToUtf8(at.filename().wstring());
+        }
+        if (p->shaderCode) {
+            for (const shader::Param& param : space3d::ParseMaterialShader(*p->shaderCode).params) {
+                if (!shader::IsTexture(param.type)) continue;
+                const MaterialShaderValue* v = ShaderValueOf(p->material, param.name);
+                if (!v || v->image.Empty()) continue;
+                const std::filesystem::path pic = find(v->image.guid);
+                if (pic.empty()) continue;
+                if (auto loaded = space3d::LoadThumbnailPicture(pic, param.type == shader::ParamType::Texture, size)) {
+                    p->shaderPictures.emplace_back(v->image.guid, std::move(*loaded));
+                }
+            }
+        }
     }
     return p;
 }
@@ -55,7 +81,22 @@ bool DrawMaterialThumbnail(platform::Gfx& gfx, const void* prepared, uint32_t si
         if (p.pictures[slot]) textures[slot] = renderer->UploadTexture(p.pictures[slot]->pixels, &ignored, p.pictures[slot]->sampling);
     }
     // シーンビューとゲームと同じ道 (MaterialLook)。球は 0 番の材質で塗る。
-    const space3d::DrawMaterial look = MaterialLook(p.material, [&](const MaterialPicture&, size_t slot) { return textures[slot]; });
+    space3d::DrawMaterial look = MaterialLook(p.material, [&](const MaterialPicture&, size_t slot) { return textures[slot]; });
+    // シェーダー: シーンビューとゲームと同じ道 (MaterialShaders)。間違いはシーンビューが知らせる (ここは黙ってエンジンの塗り)。
+    if (p.shaderCode) {
+        const space3d::MaterialShaderSource source = space3d::ParseMaterialShader(*p.shaderCode);
+        std::string ignored;
+        auto program = source.problems.empty() ? renderer->MakeMaterial(space3d::AssembleMaterial(source, p.shaderName), &ignored) : nullptr;
+        if (program) {
+            ApplyMaterialShader(look, p.material, LoadedMaterialShader{source, std::move(program)},
+                                [&](const shader::Param&, const AssetRef& image, size_t) -> space3d::TextureRef {
+                                    for (const auto& [guid, pic] : p.shaderPictures) {
+                                        if (guid == image.guid) return renderer->UploadTexture(pic.pixels, &ignored, pic.sampling);
+                                    }
+                                    return nullptr;
+                                });
+        }
+    }
     return space3d::RenderThumbnail(gfx, *renderer, *sphere, std::span<const space3d::DrawMaterial>(&look, 1), size, out, error);
 }
 
@@ -71,6 +112,7 @@ void RegisterMaterialEditor(editor::PluginRegistry& registry) {
         .newName = TrKey(L"新しいマテリアル"),
         .folder = "Materials",
         .note = TrKey(L"メッシュの「マテリアル」の欄に入れると、その見た目で描きます。変えるとすぐシーンビューに出ます。Ctrl+Z で戻せます"),
+        .more = &MaterialShaderBlocks,  // (「シェーダー」の .rmshader が宣言する欄)
     };
     registry.Contribute(editor::kAssetFileTypePoint, kMaterialFile);
     static const editor::ThumbnailMaker kMaterialThumbnail{.kind = asset::Kind::Other,

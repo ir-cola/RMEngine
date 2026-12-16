@@ -21,10 +21,16 @@ struct TerrainRenderer {
     float treeBoardDistance = 240.f;
     RM_PROPERTY(Edit, Label="草を描く距離 (m)", Tooltip="カメラからこれより遠い草は描きません (描く距離の半分から先は少しずつ減らします)", Min=0, Max=100000, Step=5)
     float grassDistance = 80.f;
+    RM_PROPERTY(Edit, Label="草を粗くする距離 (m)", Tooltip="カメラからこれより遠い草は、離れるほど束を減らして葉を太くします (見た目をほぼ変えずに軽くなり、草を描く距離を何百 m にもできます)。40〜70 ほどがおすすめです (小さいほど軽く、遠くの斜面の草がまばらに見えます)。「曲がった葉」の草だけ。0: 使わない", Min=0, Max=1000, Step=5)
+    float grassCoarseFrom = 0.f;
     RM_PROPERTY(Edit, Label="草の濃さ", Tooltip="濃さで塗った草の数に掛ける倍率 (遅い PC では小さく)", Min=0, Max=1, Step=0.05)
     float grassAmount = 1.f;
     RM_PROPERTY(Edit, Label="草の揺れ", Tooltip="草が風で揺れる強さ。天候の風が強いほど大きく速く揺れます (風が無くても少しそよぎます)。0 で止まります", Min=0, Max=1, Step=0.05)
     float grassSway = 0.3f;
+    RM_PROPERTY(Edit, Label="草の風 (m/s)", Tooltip="天候の風が無いときに草を揺らす風の強さ。強いほど草原一面が大きな波のようにうねります (12 で一番)。0: 無風 (少しそよぐだけ)", Min=0, Max=40, Step=0.5)
+    float grassWind = 0.f;
+    RM_PROPERTY(Edit, Label="草の風の向き (度)", Tooltip="草の風が吹いていく向き。0: +Z (奥)、90: +X (右)", Min=-360, Max=360, Step=5)
+    float grassWindDirection = 45.f;
 };
 
 }  // namespace rm::game_x_terrain

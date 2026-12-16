@@ -113,7 +113,8 @@ void ApplyRootMotion(game_production::SystemContext& ctx, SceneEntity& e, const 
     run.rootDt = ctx.dt;
     // 「動かす」でなくなったフレームも、止まったフレームと同じに扱う: 行き先に 0 を 1 度渡す (2026-12-04: 渡さずに
     // 戻っていたので、歩いている最中に「その場で」へ替えると、キャラクターが最後の速さのまま滑り続けた)。
-    const bool active = a.rootMotion == RootMotionUse::Move && run.rootActive;
+    // (全身のラグドールの間: 物の位置はラグドールが書く。動かさない)
+    const bool active = a.rootMotion == RootMotionUse::Move && run.rootActive && !(run.drive.full && run.drive.Active());
     if (!active && !run.rootMoved) return;
     // 行き先に尋ねる (止まったフレームは 0 で 1 度だけ)。
     bool taken = false;
@@ -253,6 +254,7 @@ void RunAnimation(game_production::SystemContext& ctx) {
         run.sightReports = 0;
         int interval = run.everSeen ? animation3d::PoseInterval(run.screen, a.thinOut) : 1;
         if (interval == 0 && a.whenUnseen == WhenUnseen::Everything) interval = 1;
+        if (run.drive.Active()) interval = 1;  // (外から置く姿勢 = ラグドール: 映らなくても体は動いている)
         run.skipPose = !animation3d::PoseThisFrame(interval, ctx.frame, static_cast<unsigned>(e.data.id));
         // IK (部品「IK」が同じエンティティにあれば) → 揺れる骨 (部品「揺れる骨」): 体とレイヤーの後、行列にする前。
         PoseHook post;
@@ -263,7 +265,7 @@ void RunAnimation(game_production::SystemContext& ctx) {
         }
         if (const Component* ikc = e.FindComponent(reflect::TypeOf<AnimatorIk>().name); ikc && ikc->Known()) {
             const AnimatorIk& ik = *static_cast<const AnimatorIk*>(ikc->value.Get());
-            if (!ik.chains.empty()) ikOn = &ik;
+            if (!ik.chains.empty() && !(run.drive.full && run.drive.Active())) ikOn = &ik;  // (全身のラグドールの間は IK を止める)
         }
         if (ikOn || springsOn) {
             {

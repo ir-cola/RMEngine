@@ -10,6 +10,7 @@
 #include "rm_engine/physics/editor/Chain.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/physics/runtime/ShapeLines.h"
+#include "rm_engine/space2d/runtime/Figure.h"
 
 #include <algorithm>
 #include <format>
@@ -50,11 +51,17 @@ void PhysicsLines(const game_production::DebugContext& ctx, std::vector<game_pro
 // 追加 ▸ 3D オブジェクト で作った 3D オブジェクトは、その形のコライダーを持つ (2026-11-20): 箱、球、
 // カプセル、円柱 (2026-11-24 から。前は囲む箱で、雪が四角く積もった)、円錐と四角錐 (2026-11-26) はそのまま;
 // 平面はその下の薄い箱。大きさは FitCollider (Shapes.h) の 1 か所。形を言えないもの (ライト、カメラ): 何も付けない。
+// アーチ (2026-12-11) はメッシュの形 (メッシュの部品の欄を読み、かけらを並べて当たる)。追加 ▸ 2D オブジェクト の図形は、
+// コライダー (2D) の「図形に合わせる」(同じ物の図形 (2D) と同じ形)。
 void AddCollider(Scene& scene, int entity, std::string_view made) {
+    if (made == "figure2d") {
+        if (Collider2D* c = game_production::AddComponentTo<Collider2D>(scene, entity)) c->shape = Shape2D::Figure;
+        return;
+    }
     static const std::pair<std::string_view, space3d::Shape> kMade[] = {
         {"box", space3d::Shape::Box},         {"sphere", space3d::Shape::Sphere}, {"cylinder", space3d::Shape::Cylinder},
         {"capsule", space3d::Shape::Capsule}, {"plane", space3d::Shape::Plane},   {"cone", space3d::Shape::Cone},
-        {"pyramid", space3d::Shape::Pyramid}};
+        {"pyramid", space3d::Shape::Pyramid}, {"arch", space3d::Shape::Arch}};
     const auto it = std::find_if(std::begin(kMade), std::end(kMade), [&](const auto& m) { return m.first == made; });
     if (it == std::end(kMade)) return;
     Collider* c = game_production::AddComponentTo<Collider>(scene, entity);
@@ -74,6 +81,23 @@ void FitToMesh(const Scene& scene, const game_production::GameSettings&, int ent
     if (mesh.primitive) FitCollider(now, now.shape, *mesh.primitive);
 }
 
+// コライダー (2D) の見出しの下: 図形に合わせるのに図形が無い・使わなかった点・当たらない形。
+std::wstring Collider2DNote(editor::SoftwareHost&, const Scene& scene, int entity) {
+    const SceneEntity* e = scene.Find(entity);
+    const game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<Collider2D>().name) : nullptr;
+    if (!c || !c->Known()) return {};
+    const Collider2D& col = *static_cast<const Collider2D*>(c->value.Get());
+    if (col.shape == Shape2D::Figure && !e->FindComponent(FigureTypeName())) return editor::Tr(L"図形 (2D) がありません (当たりません)");
+    if (col.shape == Shape2D::Polygon) {
+        space2d::FigureParams p;
+        p.points = col.points;
+        bool dropped = false;
+        if (space2d::FigureOutline(space2d::FigureKind::Polygon, p, {1, 1}, &dropped).empty()) return editor::Tr(L"面積がない形なので当たりません (点が 3 つより少ない・一直線)");
+        if (dropped) return editor::Tr(L"へこんだ点は使いません (全部の点を包む凸の形で当たります)");
+    }
+    return {};
+}
+
 }  // namespace
 
 void RegisterEditor(editor::PluginRegistry& registry) {
@@ -81,6 +105,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(game_production::kCreatedPoint, kCreated);
     static const game_production::ComponentLook kColliderLook{.type = &reflect::TypeOf<Collider>, .adjust = &FitToMesh};
     registry.Contribute(game_production::kComponentLookPoint, kColliderLook);
+    static const game_production::ComponentLook kCollider2DLook{.type = &reflect::TypeOf<Collider2D>, .note = &Collider2DNote};
+    registry.Contribute(game_production::kComponentLookPoint, kCollider2DLook);
     static const game_production::SceneLinesInfo kLines{&SceneShapeLines};
     registry.Contribute(game_production::kSceneLinesPoint, kLines);
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"物理"), 20, game_production::DebugTab::Game, &PhysicsLines};

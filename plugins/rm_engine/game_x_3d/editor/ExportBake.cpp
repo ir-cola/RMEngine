@@ -7,7 +7,10 @@
 //              なければ同じコード (PictureDecoder) で作り、キャッシュにも残す
 //   マテリアル (.rmmat) そのファイルに、各スロットの絵を同じように DDS にしたもの (Baked/<id>/<スロット>.dds)
 //              の場所と読み方を "baked" として足す (Material.h の WriteBakedMaterial: Baked/<id>.rmmat)。
-//              絵の画像そのものも、名指されたアセットとしてゲームに入る (画像のベイカーが焼く)
+//              絵の画像そのものも、名指されたアセットとしてゲームに入る (画像のベイカーが焼く)。
+//              「シェーダー」の欄 (.rmshader) の絵の欄も、その欄の読み方 (texture: 色 / texture_data: 数) で
+//              DDS にし (Baked/<id>/s<n>.dds)、欄の名前を付けてスロットの後ろに足す。.rmshader はそのまま入り、
+//              ゲームが読んでコンパイルする (空のシェーダーと同じ)
 // (スプライトの画像は ゲーム制作 × 2D のもの: game_x_2d/editor/ExportBake2D。)
 // glTF / OBJ / FBX の読み込みと圧縮は、ゲームには入らない。
 
@@ -19,6 +22,7 @@
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/space3d/runtime/MaterialShader.h"
 #include "rm_engine/space3d/runtime/ClipSettings.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
@@ -67,11 +71,29 @@ BakeResult BakeMaterial(const game_production::ExportAsset& a, game_production::
     }
     space3d::PictureDecoder decoder;
     const fs::path cache = a.projectRoot / L"Cache" / L"Textures";
-    const auto pictures = MaterialPictures(*mat);
+    const auto slots = MaterialPictures(*mat);
+    std::vector<MaterialPicture> pictures(slots.begin(), slots.end());
+    std::vector<std::string> names(pictures.size());  // シェーダーの絵の欄の名前 (スロットの絵: 空)
+    // シェーダーの絵の欄: シェーダーのファイルを読み、絵の欄に値 (画像) のあるもの。
+    if (!mat->shader.Empty() && a.files) {
+        if (const auto it = a.files->find(mat->shader.guid); it != a.files->end()) {
+            if (const auto code = platform::ReadFileBytes(it->second, nullptr)) {
+                for (const shader::Param& p : space3d::ParseMaterialShader(*code).params) {
+                    if (!shader::IsTexture(p.type)) continue;
+                    const MaterialShaderValue* v = ShaderValueOf(*mat, p.name);
+                    if (!v || v->image.Empty()) continue;
+                    const bool data = p.type == shader::ParamType::DataTexture;
+                    pictures.push_back({v->image, !data, data ? space3d::TextureUse::Data : space3d::TextureUse::Color});
+                    names.push_back(p.name);
+                }
+            }
+        }
+    }
     std::vector<BakedMaterialPicture> baked(pictures.size());
     int total = 0, fromCache = 0, missing = 0;
     for (size_t slot = 0; slot < pictures.size(); ++slot) {
         const MaterialPicture& pic = pictures[slot];
+        baked[slot].name = names[slot];
         if (pic.image.Empty()) continue;
         const fs::path* file = nullptr;
         if (a.files) {
@@ -82,6 +104,10 @@ BakeResult BakeMaterial(const game_production::ExportAsset& a, game_production::
             continue;
         }
         if (game_production::IsRenderPictureFile(PathToUtf8(file->filename().wstring()))) {
+            if (!names[slot].empty()) {
+                ++missing;  // (シェーダーの絵の欄に映す絵は貼れない: 0 として読む。エディターと同じ)
+                continue;
+            }
             baked[slot].live = pic.image.guid;  // (映す絵: ゲームがカメラの今の絵を貼る。.rmrt はそのまま入る)
             ++total;
             continue;
@@ -100,9 +126,11 @@ BakeResult BakeMaterial(const game_production::ExportAsset& a, game_production::
             ++missing;
             continue;
         }
-        const std::string path = std::format("Baked/{}/{}.dds", a.id, slot);
+        const std::string path = names[slot].empty() ? std::format("Baked/{}/{}.dds", a.id, slot)
+                                                     : std::format("Baked/{}/s{}.dds", a.id, slot - slots.size());
         out.files.push_back({path, DdsText(*pixels)});
-        baked[slot] = {path, static_cast<int>(space3d::PackSampling(sampling))};
+        baked[slot].path = path;
+        baked[slot].sampling = static_cast<int>(space3d::PackSampling(sampling));
         ++total;
         fromCache += cached ? 1 : 0;
     }

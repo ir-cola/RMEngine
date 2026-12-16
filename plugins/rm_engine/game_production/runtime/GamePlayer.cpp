@@ -5,6 +5,7 @@
 #include "game/Player.h"
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
@@ -29,7 +30,8 @@ class GameFromProject final : public game::Game {
 public:
     explicit GameFromProject(game::Host& host) : host_(host) {}
 
-    bool Load(std::string* error) override {
+    // 窓を作る前: game.json とゲームの設定だけ (窓の形・タイトル)。残りは Load (起動のロゴを見せている間)。
+    bool Open(std::string* error) override {
         auto fail = [&](std::string msg) {
             if (error) *error = std::move(msg);
             return false;
@@ -38,14 +40,25 @@ public:
         const auto text = host_.Read(kGameDataPath, &err);
         if (!text) return fail(err);
         json::ParseError pe;
-        auto doc = json::Parse(*text, &pe);
-        if (!doc || doc->Get("kind").AsString() != kGameDataKind) return fail("ゲームのデータ (game.json) が壊れています");
-        if (doc->Get("format").AsInt(0) > kGameDataFormat) return fail("新しい版のエンジンで書き出したゲームです");
+        doc_ = json::Parse(*text, &pe);
+        if (!doc_ || doc_->Get("kind").AsString() != kGameDataKind) return fail("ゲームのデータ (game.json) が壊れています");
+        if (doc_->Get("format").AsInt(0) > kGameDataFormat) return fail("新しい版のエンジンで書き出したゲームです");
         reflect::Warnings warnings;
-        reflect::Load(settings_, doc->Get("settings"), &unknowns_, &warnings);
+        reflect::Load(settings_, doc_->Get("settings"), &unknowns_, &warnings);
         for (const auto& w : warnings) host_.Log(1, "ゲームの設定: " + w);
-        if (const std::string& title = doc->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
-        for (const auto& [guid, path] : doc->Get("assets").Members()) assets_[guid] = path.AsString();
+        if (const std::string& title = doc_->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
+        for (const auto& [guid, path] : doc_->Get("assets").Members()) assets_[guid] = path.AsString();
+        return true;
+    }
+
+    bool Load(std::string* error) override {
+        auto fail = [&](std::string msg) {
+            if (error) *error = std::move(msg);
+            return false;
+        };
+        if (!doc_) return fail("ゲームのデータ (game.json) を先に開いていません");
+        std::string err;
+        const json::Value* doc = &*doc_;
 
         // プラグインが出す部品の型 (そのランタイム側) と、スクリプト (Scripts.dll) の型。
         std::vector<const reflect::TypeDesc*> types, multiple;
@@ -107,6 +120,7 @@ public:
             }
             exe.resize(std::min<size_t>(n, exe.size()));
             world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
+            world_.random.Seed(NewRandomSeed());  // (rm::Random: ゲームごとに違う並び)
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
@@ -164,6 +178,7 @@ public:
         runner_.SetSystems(RegisteredSystems(host_.Registry()));
         runner_.SetRegistry(&host_.Registry());
         runner_.SetGlobals(&world_.globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
+        runner_.SetSaveFolder(&world_.saveFolder);  // (ゴーストのファイル)
         // システムは、書き出しが入れたままの形で .rmpak からアセットを読む (メッシュコライダー: ベイクしたモデル)。
         runner_.SetAssets({[this](const AssetRef& ref) -> std::optional<std::string> {
                                const auto it = assets_.find(ref.guid);
@@ -198,6 +213,7 @@ public:
         // 画面全体の上に、空間の後で、その順に描く (ゲーム UI)。
         std::vector<const ScreenDrawInfo*> screens;
         for (const auto& d : host_.Registry().Contributions<ScreenDrawInfo>(kScreenDrawPoint)) screens.push_back(d.item);
+        screens.push_back(&DebugTextScreenDraw());  // (rm::Debug::ScreenText: lines script のとき)
         std::stable_sort(screens.begin(), screens.end(), [](const ScreenDrawInfo* a, const ScreenDrawInfo* b) { return a->order < b->order; });
         for (const ScreenDrawInfo* s : screens) {
             if (s->create) screenDrawers_.push_back(s->create());
@@ -338,7 +354,7 @@ public:
         f.views = views_;
         f.pictures = &pictures_;
         if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
-        f.debug = lines_.Lines().empty() ? nullptr : &lines_;
+        f.debug = lines_.Empty() ? nullptr : &lines_;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -353,6 +369,7 @@ public:
         f.registry = &host_.Registry();
         f.pictures = &pictures_;
         f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
+        f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
     }
@@ -444,6 +461,7 @@ private:
     SystemRunner runner_;
     PlayServices services_;
     std::unordered_map<std::string, std::string> assets_;  // アセット id -> .rmpak の中のパス
+    std::optional<json::Value> doc_;  // game.json (Open が読み、Load が残りを使う)
     std::unordered_map<std::string, std::optional<json::Value>> prefabs_;  // rm::Spawn の Prefab、読んだもの (nullopt: Prefab ではない)
     std::vector<std::string> scenePaths_;                   // ゲームのシーン、一覧の順
     std::vector<std::string> cameraTypes_;                  // ゲームが通して見るもの (SceneCamera)

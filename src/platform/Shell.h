@@ -22,9 +22,9 @@ std::optional<std::wstring> PickFolder(HWND owner, std::wstring_view title, std:
 // `path` がフォルダとして存在すればそれ、無ければその上で一番近い、あるフォルダ。空: 無い
 // (存在しないドライブ、空のパス)。
 std::filesystem::path ExistingFolderAtOrAbove(const std::filesystem::path& path);
-// filterSpec の例: L"*.rmpf"
+// filterSpec の例: L"*.rmpf"。initialFolder: 最初に開くフォルダ (空: Windows が覚えている所。無いフォルダはその上の一番近い所)。
 std::optional<std::wstring> PickOpenFile(HWND owner, std::wstring_view title, std::wstring_view filterName,
-                                         std::wstring_view filterSpec);
+                                         std::wstring_view filterSpec, std::wstring_view initialFolder = {});
 
 // エクスプローラーでファイル (またはフォルダ) を選んだ状態で開く。
 void ShowInExplorer(const std::filesystem::path& path);

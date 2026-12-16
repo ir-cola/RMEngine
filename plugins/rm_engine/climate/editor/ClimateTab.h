@@ -5,7 +5,7 @@
 //   ┌ [ 気候 | 天候 ]  見る [塗り | 気温 | 湿り気 | 雲 | 雨]               [全体を見る] ┐
 //   │ ┌ 地図: シーンを真上から見た絵 ────────────┐ ┌ 気候: 筆の半径・マスの大きさ ┐ │
 //   │ │ [筆]       塗った所は種類の色 (天候: 雲 /   │ │       気候の種類・選んだ形 … │ │
-//   │ │ [消しゴム]   雨雲の色) で                  │ │ 天候: 層 [ 雲 | 雨雲 ]       │ │
+//   │ │ [消しゴム]   雨雲の色) で                  │ │ 天候: 層 [雲 | 雨雲 | 天気] │ │
 //   │ │ [ペン]     ペンで囲んだ形の縁・エリアの縁  │ │       雲の量 / 雨の濃さ・ぼかし│ │
 //   │ │ [選ぶ]     見る = 気温 …: 値の色と目盛り   │ │       シーン全体の天気 (降水 │ │
 //   │ │            カーソルの所の値               │ │       量など: インスペクター) │ │
@@ -32,11 +32,13 @@ RM_STRUCT()
 struct ClimateTabState {
     RM_PROPERTY() int mode = 0;      // 0: 気候 (描く) / 1: 天候
     RM_PROPERTY() int tool = 0;      // 0: 筆 / 1: 消しゴム / 2: ペン (囲む) / 3: 選ぶ (形を直す)。気候と天候で同じ
-    RM_PROPERTY() int weatherLayer = 1;  // 天候の側で描く層: 0 雲 / 1 雨雲 (気候の側は気候の層)
+    RM_PROPERTY() int weatherLayer = 1;  // 天候の側で描く層: 0 雲 / 1 雨雲 / 2 天気 (天気の地域。気候の側は気候の層)
     RM_PROPERTY() int view = 0;      // 見る: 0 塗り / 1 気温 / 2 湿り気 / 3 雲 / 4 雨
     RM_PROPERTY() bool heatGround = false;  // 気温を地面の高さで見る (地面に答える者 = 地形がいるとき。docs/TERRAIN.md 段階 7)
     RM_PROPERTY(Min=0.1, Max=10000) float brush = 8.f;  // 筆の半径 (m)
     RM_PROPERTY() int kind = 1;      // 塗る気候の種類 (ClimateKind::id)
+    RM_PROPERTY() int region = 1;    // 塗る天気の地域 (WeatherRegion::id)
+    RM_PROPERTY(Min=0, Max=100000) float previewMinutes = 0;  // 層「天気」で地図に見せる時刻 (Play の始めから何分あと: 天気予報を見る)
     RM_PROPERTY(Min=0, Max=100) float clouds = 80.f;  // 塗る雲の量 (%)
     RM_PROPERTY(Min=0, Max=100) float rain = 60.f;    // 塗る雨雲の濃さ (降る量 %)
     RM_PROPERTY(Min=0, Max=100) float soft = 100.f;   // ペンで囲む雨雲のぼかし (%)

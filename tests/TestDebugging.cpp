@@ -70,6 +70,19 @@ RM_TEST(Debugging_PlayStep) {
     CHECK(PlayStep(-1, true, 60) == 0 && PlayStep(0, false, 60) == 0);
 }
 
+// フレームの刻み: 待ちが毎回 0.4 ms 長くても、遅れはたまらない (1 秒に 60 のまま)。
+RM_TEST(Debugging_NextFrameDue) {
+    const double period = 1.0 / 60;
+    double due = 0, now = 0;
+    for (int i = 0; i < 600; ++i) {
+        due = NextFrameDue(due, now + 0.003, period);  // (0.003: そのフレームの仕事)
+        now = due + 0.0004;
+    }
+    CHECK(std::abs(now - 10.0004) < 1e-6);
+    CHECK(NextFrameDue(1, 1.5, period) == 1.5);                                    // 大きく遅れた: 今から刻み直す
+    CHECK(std::abs(NextFrameDue(1, 1.02, period) - (1 + period)) < 1e-12);  // 少しの遅れ: 次で取り戻す
+}
+
 RM_TEST(Debugging_CrashInfo_AccessViolationAndThrow) {
     Catch(&CrashWriteNull);
     CHECK(g_info.code == EXCEPTION_ACCESS_VIOLATION && g_info.access == 1 && g_info.target == 0);

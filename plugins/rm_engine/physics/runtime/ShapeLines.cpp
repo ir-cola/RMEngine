@@ -47,7 +47,7 @@ void ShapeLines(const Scene& scene, std::span<const int> selection, bool all, co
         if (p.flat) {
             const Pose pose = PoseOf(p.world2);
             if (const Collider2D* c = Find<Collider2D>(e)) {
-                Outline(DimsOf(*c, pose.scale), pose, true, segments);
+                Outline(DimsOf(*c, pose.scale, &e), pose, true, segments);
                 if (c->oneWay && !c->trigger) OneWayArrowFlat(PointsOf(segments), OneWayUpWorld(JointFrameOf(p), c->oneWayUp), segments);
                 draw(c->trigger);
             }

@@ -348,21 +348,41 @@ inline Quat RotateTowards(Quat from, Quat to, float maxDegrees) {
 
 // --- 乱数 ------------------------------------------------------------------------------------
 // ゲーム全体で 1 本の流れ (xorshift)。Seed(n) で同じ数をもう一度出せる。
+// RM.h から読んだとき (スクリプト) は、流れはエンジンのもの (どのスクリプトも同じ流れ。種は Play の始めにエンジンが決め、
+// リプレイはそれを記録して同じ数を出す)。このファイルだけを読んだとき (エンジンの無いテスト) は、ここの流れ。
+// 式はエンジンの流れ (game_production/runtime/Random.h) と同じ (同じ種なら同じ数。TestScriptMath が比べる)。
 namespace Random {
 namespace detail {
+#ifdef RM_RANDOM_FROM_ENGINE
+// RM.h が決める。false: エンジンにその口が無い (古いエンジン) → ここの流れ。
+inline bool EngineNext(uint64_t& out);
+inline bool EngineSeed(uint64_t seed);
+#endif
 inline uint64_t& State() {
     static uint64_t s = 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&s));
     return s;
 }
-inline uint64_t Next() {
+inline uint64_t LocalNext() {
     uint64_t& s = State();
     s ^= s >> 12;
     s ^= s << 25;
     s ^= s >> 27;
     return s * 2685821657736338717ull;
 }
+inline uint64_t Next() {
+#ifdef RM_RANDOM_FROM_ENGINE
+    uint64_t v = 0;
+    if (EngineNext(v)) return v;
+#endif
+    return LocalNext();
+}
 }  // namespace detail
-inline void Seed(uint64_t seed) { detail::State() = seed ? seed * 0x9E3779B97F4A7C15ull : 0x9E3779B97F4A7C15ull; }
+inline void Seed(uint64_t seed) {
+#ifdef RM_RANDOM_FROM_ENGINE
+    if (detail::EngineSeed(seed)) return;
+#endif
+    detail::State() = seed ? seed * 0x9E3779B97F4A7C15ull : 0x9E3779B97F4A7C15ull;
+}
 // 0 <= Value() < 1。
 inline float Value() { return static_cast<float>(detail::Next() >> 40) / static_cast<float>(1ull << 24); }
 // min <= x < max (float)、min <= n < max (int。Range(1, 7) はサイコロ)。

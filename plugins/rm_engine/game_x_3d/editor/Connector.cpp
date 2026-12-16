@@ -1,5 +1,6 @@
 #include "rm_engine/game_x_3d/editor/Connector.h"
 
+#include "base/FileName.h"
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "editor/app/Worker.h"
@@ -15,9 +16,13 @@
 #include "rm_engine/game_x_3d/editor/SceneView3D.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/game_x_3d/runtime/Sky.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+
+#include <filesystem>
+#include <format>
 
 namespace rm::game_x_3d {
 
@@ -57,7 +62,7 @@ int MakePlaced(Scene& scene, std::string name, int parent, size_t index, Vec3 po
 
 template <MeshShape S>
 int MakeShape(Scene& scene, int parent, size_t index) {
-    static constexpr const char* kNames[] = {"", "箱", "球", "円柱", "カプセル", "平面", "円錐", "四角錐"};
+    static constexpr const char* kNames[] = {"", "箱", "球", "円柱", "カプセル", "平面", "円錐", "四角錐", "アーチ"};
     const int id = MakePlaced(scene, editor::TrU8(kNames[static_cast<size_t>(S)]), parent, index);
     if (auto* m = AddComponentTo<MeshRenderer>(scene, id)) m->shape = S;
     return id;
@@ -75,6 +80,72 @@ int MakeLight(Scene& scene, int parent, size_t index) {
     AddComponentTo<Light>(scene, id);
     return id;
 }
+
+int MakeProbe(Scene& scene, int parent, size_t index) {
+    const int id = MakePlaced(scene, editor::TrU8("反射プローブ"), parent, index, {0, 1.5f, 0});  // (床の少し上: 部屋の真ん中あたり)
+    AddComponentTo<ReflectionProbe>(scene, id);
+    return id;
+}
+
+// 反射プローブの「焼いてファイルに保存」: シーンビューが撮った絵を .rmprobe に書き (前のファイルがあればそれに上書き)、
+// 撮り方を「ファイルから」にする (Undo の 1 件)。ファイルは Assets/Reflections/<エンティティの名前>.rmprobe。
+void BakeProbe(const game_production::ComponentFixHost& h, int entity, std::string entityName, AssetRef old) {
+    namespace fs = std::filesystem;
+    std::string why;
+    const auto probe = ReadSceneProbe(entity, &why);
+    if (!probe) {
+        log::Warn("反射プローブを焼けません: {}", why);
+        return;
+    }
+    fs::path file = old.Empty() ? fs::path{} : h.host->AssetFile(old);
+    std::error_code ec;
+    if (file.empty() || !fs::exists(file, ec)) {
+        const fs::path dir = h.host->GetProject().AssetsDir() / L"Reflections";
+        fs::create_directories(dir, ec);
+        if (ValidateFileName(entityName, 48) != FileNameError::None) entityName = editor::TrU8("反射プローブ");
+        for (int n = 1; n < 1000; ++n) {
+            file = dir / PathFromUtf8(n == 1 ? entityName + space3d::kProbeExtension : std::format("{} {}{}", entityName, n, space3d::kProbeExtension));
+            if (!fs::exists(file, ec)) break;
+        }
+        if (fs::exists(file, ec)) {
+            log::Error("反射プローブを焼けません: 「{}」という名前のファイルが多すぎます", entityName);
+            return;
+        }
+    }
+    const std::vector<uint8_t> bytes = space3d::WriteProbeFile(*probe);
+    if (!platform::WriteFileAtomic(file, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), &why)) {
+        log::Error("反射プローブを焼けません ({}): {}", PathToUtf8(file), why);
+        return;
+    }
+    const AssetRef ref = h.host->AssetOf(file);
+    if (ref.Empty()) {
+        log::Warn("反射プローブを焼きましたが、アセットとして読めません: {}", PathToUtf8(file));
+        return;
+    }
+    log::Info("反射プローブを焼きました ({} x {}・{} 段): {}", probe->size, probe->size, probe->levels, PathToUtf8(file));
+    h.edit("反射プローブを焼く", [entity, ref](Scene& scene) {
+        game_production::SceneEntity* e = scene.Find(entity);
+        game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<ReflectionProbe>().name) : nullptr;
+        if (!c || !c->Known()) return;
+        auto* p = static_cast<ReflectionProbe*>(c->value.Get());
+        p->bake = ProbeBake::File;
+        p->file = ref;
+    });
+}
+
+std::vector<editor::w::Action> ProbeFixes(const game_production::ComponentFixHost& h, const Scene& scene, int entity) {
+    std::vector<editor::w::Action> out;
+    const game_production::SceneEntity* e = scene.Find(entity);
+    const game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<ReflectionProbe>().name) : nullptr;
+    if (!h.host || !c || !c->Known()) return out;
+    const auto* p = static_cast<const ReflectionProbe*>(c->value.Get());
+    editor::w::Action bake;
+    bake.label = editor::Tr(L"焼いてファイルに保存 (シーンビューの今の映り込み)");
+    bake.run = [h, entity, name = e->data.name, old = p->file] { BakeProbe(h, entity, name, old); };
+    out.push_back(std::move(bake));
+    return out;
+}
+std::wstring ProbeFixLabel() { return editor::Tr(L"焼く"); }
 
 int MakeAmbient(Scene& scene, int parent, size_t index) {
     const int id = MakePlaced(scene, editor::TrU8("環境光"), parent, index);
@@ -146,6 +217,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(kComponentLookPoint, kLight);
     static const ComponentLook kAmbient{.type = &reflect::TypeOf<AmbientLight>, .icon = "light"};
     registry.Contribute(kComponentLookPoint, kAmbient);
+    static const ComponentLook kProbe{.type = &reflect::TypeOf<ReflectionProbe>, .icon = "light", .fixes = &ProbeFixes, .fixLabel = &ProbeFixLabel};
+    registry.Contribute(kComponentLookPoint, kProbe);
     // ... シーンビューでは 3D で見える。
     static const game_production::SceneViewInfo kSceneView{&CreateSceneView3D, "3d", editor::TrKey(L"3D"), /*order*/ 0};
     registry.Contribute(game_production::kSceneViewPoint, kSceneView);
@@ -159,9 +232,11 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         {.label = TrKey(L"平面"), .folder = TrKey(L"3D オブジェクト"), .make = &MakeShape<MeshShape::Plane>, .made = "plane"},
         {.label = TrKey(L"円錐"), .folder = TrKey(L"3D オブジェクト"), .make = &MakeShape<MeshShape::Cone>, .made = "cone"},
         {.label = TrKey(L"四角錐"), .folder = TrKey(L"3D オブジェクト"), .make = &MakeShape<MeshShape::Pyramid>, .made = "pyramid"},
+        {.label = TrKey(L"アーチ"), .folder = TrKey(L"3D オブジェクト"), .make = &MakeShape<MeshShape::Arch>, .made = "arch"},
         {.label = TrKey(L"3D カメラ"), .folder = TrKey(L"カメラ"), .make = &MakeCamera},
         {.label = TrKey(L"光"), .folder = TrKey(L"ライト"), .make = &MakeLight},
         {.label = TrKey(L"環境光"), .folder = TrKey(L"ライト"), .make = &MakeAmbient},
+        {.label = TrKey(L"反射プローブ"), .folder = TrKey(L"ライト"), .make = &MakeProbe},
     };
     for (const auto& item : kItems) registry.Contribute(game_production::kCreateItemPoint, item);
     // シーンの 空: その ⋮ で元になる空のシェーダーを作る。

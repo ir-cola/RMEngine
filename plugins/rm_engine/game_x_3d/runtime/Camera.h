@@ -7,9 +7,14 @@
 // ものを持たない限りゲーム設定の 背景の色 (自分の背景の色を使う で持てる)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/CameraShake.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+
+namespace rm::game_production {
+struct SystemContext;
+}
 
 namespace rm::game_x_3d {
 
@@ -17,6 +22,14 @@ RM_ENUM(Label="投影")
 enum class CameraProjection {
     RM_ITEM(Label="透視") Perspective,
     RM_ITEM(Label="平行投影") Orthographic,
+};
+
+// 向け続ける (スクリプトの rm::Camera::KeepLookingAt)。on の間、システム (RunCameraMotion) が毎フレーム、その +Z を
+// target (0: point。どちらもワールド) へ向ける (Transform の回転を変える。位置は変えない)。target が消えたら外れる。
+struct CameraLook {
+    bool on = false;
+    int target = 0;
+    Vec3 point{0, 0, 0};
 };
 
 RM_STRUCT(Label="カメラ")
@@ -34,7 +47,17 @@ struct Camera {
     RM_PROPERTY(Edit, Label="仕上げ", ShowIf="ownFinish") Finish finish;
     RM_PROPERTY(Edit, Label="映し方", Tooltip="ゲームのカメラでないときも画面の隅に重ねる (ミニマップ・バックミラー)・映す絵に描く (監視カメラのモニター)。画面分けはシーンの設定の「画面分け」")
     game_production::CameraOutput output;
+    // Play の間だけのもの (スクリプトの rm::Camera。保存もインスペクターへの表示もしない)。
+    RM_TRANSIENT() game_production::CameraShake shake;  // 揺れ (映すときだけ: SeenFrom)
+    RM_TRANSIENT() CameraLook look;                     // 向け続ける
 };
+
+// 映すときのカメラの位置と向き: `world` (そのエンティティのワールド行列) に揺れ (camera.shake) を足したもの。揺れて
+// いなければ `world` のまま。ゲームビュー・書き出したゲーム・世界に置く UI が同じに使う (揺らす道は 1 本)。
+space3d::Mat4 SeenFrom(const Camera& camera, const space3d::Mat4& world);
+
+// システム (Frame): カメラの揺れを進め、向け続けるカメラをその向きへ回す (スクリプトの後)。
+void RunCameraMotion(game_production::SystemContext& ctx);
 
 // 縦横比 `aspect` (幅 / 高さ) の絵のためのカメラの射影。near より遠くない far は、少しだけ
 // その先にとる (数字を打っている間も絵は描ける)。

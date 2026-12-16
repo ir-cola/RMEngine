@@ -13,9 +13,11 @@
 #include "editor/widgets/Widgets.h"
 #include "editor/export/ExportPlan.h"
 #include "editor/inspector/Inspector.h"
+#include "game/Splash.h"
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
+#include "platform/SystemInfo.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
@@ -35,8 +37,12 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "core/asset/AssetFiles.h"
 #include "core/asset/ImportSettings.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/Replay.h"
+#include "rm_engine/game_production/runtime/WorldSave.h"
+#include "base/Version.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <cstdlib>
@@ -221,6 +227,7 @@ public:
         runner_.SetSystems(RegisteredSystems(host.Registry()));
         runner_.SetRegistry(&host.Registry());
         runner_.SetGlobals(&scripts_.World().globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
+        runner_.SetSaveFolder(&scripts_.World().saveFolder);  // (ゴーストのファイル)
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
         runner_.SetAssets({nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }});
         cameraTypes_ = CameraTypes(host.Registry());
@@ -331,16 +338,22 @@ public:
 
     // プラグインが足したパネル: そのビューは、最初に描くときに作る (状態はシーンビューと同じく
     // "viewPanels": {id: 状態} に持つ)。
-    void DrawViewPanel(ui::Context& c, const Rect& r, const ViewPanelInfo& info) {
+    // プラグインのパネル (初めてなら作る。作れない: null)。
+    SceneView* ViewPanel(const ViewPanelInfo& info) {
         auto it = viewPanels_.find(info.id);
         if (it == viewPanels_.end()) {
             std::unique_ptr<SceneView> made = info.create();
-            if (!made) return;
+            if (!made) return nullptr;
             made->LoadState(view_.Get("viewPanels").Get(info.id));
             it = viewPanels_.emplace(info.id, std::move(made)).first;
         }
+        return it->second.get();
+    }
+    void DrawViewPanel(ui::Context& c, const Rect& r, const ViewPanelInfo& info) {
+        SceneView* panel = ViewPanel(info);
+        if (!panel) return;
         SceneViewHost h = ViewHost(false);
-        it->second->Draw(c, r, h);
+        panel->Draw(c, r, h);
         if (play_ == PlayState::Playing) c.RequestAnimation();
     }
 
@@ -577,6 +590,8 @@ public:
         in.settings = SettingsToKeep();
         in.icon = kept.icon;
         in.iconFile = kept.icon.Empty() ? fs::path() : host_.AssetFile(kept.icon);
+        in.splash = exportSettings_.splash;
+        for (const SplashLogoSetting& l : in.splash.logos) in.splashFiles.push_back(l.image.Empty() ? fs::path() : host_.AssetFile(l.image));
         in.projectRoot = host_.GetProject().Root();
         in.assetFile = [this](const AssetRef& r) { return host_.AssetFile(r); };
         in.scripts = ScriptRequestFor(host_);
@@ -825,6 +840,95 @@ public:
         if (name == "debugConsole") push(reflect::TypeOf<ExportSettings>(), "debugConsole", &exportSettings_, &exportUnknowns_);
     }
 
+    // 起動のロゴ (GameExport.h の SplashSettings。プロジェクトの書き出しの設定: Undo できる) と、その「試しに見る」。
+    // 返すのは、その下の y。
+    float DrawSplashSettings(ui::Context& c, const Rect& area, float y) {
+        editor::inspector::Block b{&reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportUnknowns_, {}, {}, {}};
+        b.fields = {"splash"};
+        b.readOnly = Running();  // (Play 中は変えない: 書き出しの設定は Stop で戻す物ではない)
+        editor::inspector::Refs refs;
+        host_.FillInspectorRefs(refs);
+        const Rect box{area.x - 12, y, area.w + 12, std::max(30.f + 10, splashInspector_.contentHeight)};
+        if (auto edit = editor::inspector::Draw(c, splashInspector_, box, std::span(&b, 1), {}, {}, &refs)) {
+            auto cmd = std::make_unique<reflect::SetFieldCommand>(reflect::TypeOf<ExportSettings>(), std::move(edit->path), std::move(edit->before),
+                                                                  std::move(edit->after),
+                                                                  [this] { return reflect::EditTarget{&exportSettings_, &exportUnknowns_}; },
+                                                                  std::move(edit->label), edit->merge);
+            host_.History().Push(std::move(cmd), false);
+            host_.Redraw();
+        }
+        y = box.Bottom() + 4;
+        const bool on = splashPreview_.on;
+        if (editor::w::Button(c, "splash_preview", {area.x, y, 220, 26}, on ? Tr(L"試しに見るのを止める") : Tr(L"起動のロゴを試しに見る"),
+                              editor::w::ButtonKind::Secondary)) {
+            if (on) {
+                splashPreview_.on = false;
+            } else {
+                StartSplashPreview();
+            }
+        }
+        y += 34;
+        if (!splashPreview_.on) return y;
+        // 書き出したゲームと同じ描き方 (game/Splash.h) で、16:9 の箱の中に。クリックで今のロゴを飛ばす (ゲームと同じ決まり)。
+        SplashPreview& sp = splashPreview_;
+        const double now = platform::NowSeconds();
+        sp.clock.Advance(now - sp.last, true);
+        sp.last = now;
+        const float w = std::min(area.w, 480.f);
+        const Rect view{area.x, y, w, w * 9 / 16};
+        if (c.In().pressed[0] && view.Contains(c.In().mouseX, c.In().mouseY) && sp.plan.skippable) sp.clock.Skip(true);
+        ID2D1DeviceContext* dc = c.P().DC();
+        if (sp.dc != dc || sp.generation != host_.Graphics().Generation()) {
+            sp.images.clear();
+            for (const std::string& bytes : sp.bytes) {
+                std::string why;
+                sp.images.push_back(platform::LoadBitmapFromMemory(host_.Graphics(), dc, {reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, 0, &why));
+            }
+            sp.dc = dc;
+            sp.generation = host_.Graphics().Generation();
+        }
+        const size_t i = sp.clock.Card();
+        const bool any = i < sp.plan.cards.size() && i < sp.images.size();
+        game::DrawSplash(c.P(), view, sp.plan.background, any ? sp.images[i].Get() : nullptr, any && sp.plan.cards[i].tint, sp.clock.Alpha());
+        if (sp.clock.Done()) {
+            sp.on = false;
+        } else {
+            c.RequestAnimation();
+        }
+        return view.Bottom() + 12;
+    }
+
+    // 試しに見る: 今の設定から、書き出しと同じ並び (SplashPlanOf + チームのロゴ) を作って流す。
+    void StartSplashPreview() {
+        SplashPreview& sp = splashPreview_;
+        sp = {};
+        const SplashSettings& s = exportSettings_.splash;
+        game::SplashPlan plan = SplashPlanOf(s);
+        if (!plan.cards.empty()) {
+            const std::span<const uint8_t> logo = editor::exporter::EngineLogoPng();
+            sp.bytes.emplace_back(reinterpret_cast<const char*>(logo.data()), logo.size());
+        }
+        for (const SplashLogoSetting& l : s.logos) {
+            const fs::path file = l.image.Empty() ? fs::path() : host_.AssetFile(l.image);
+            std::string err;
+            auto bytes = file.empty() ? std::nullopt : platform::ReadFileBytes(file, &err);
+            if (!bytes) continue;
+            sp.bytes.push_back(std::move(*bytes));
+            plan.cards.push_back({PathToUtf8(file.filename()), l.seconds, false});
+        }
+        if (plan.cards.empty()) {
+            log::Info("起動のロゴ: 出すロゴがありません (エンジンのロゴがオフで、チームのロゴもありません)");
+            return;
+        }
+        std::vector<float> seconds;
+        for (const game::SplashCard& card : plan.cards) seconds.push_back(card.seconds);
+        sp.clock = game::SplashClock(std::move(seconds), plan.fade);
+        sp.plan = std::move(plan);
+        sp.last = platform::NowSeconds();
+        sp.on = true;
+        host_.Redraw();
+    }
+
     // ゲームの設定 ▸ ビルド: ゲームの名前、exe の名前、出力先 (右に 出力先を選ぶ - ウィンドウが狭いときは
     // その下)、入れるシーン、それから 書き出す と、その結果。
     void DrawBuildTab(ui::Context& c, const Rect& r) {
@@ -864,6 +968,7 @@ public:
         const Rect howBox{area.x - 12, y, area.w + 12, std::max(2 * 30.f + 10, debugInspector_.contentHeight)};
         if (auto edit = editor::inspector::Draw(c, debugInspector_, howBox, std::span(&how, 1))) ApplyExportEdit(*edit);
         y = howBox.Bottom() + 8;
+        y = DrawSplashSettings(c, area, y);
         ui::TextStyle ts;
         ts.size = 12;
         ts.color = theme::TextDim;
@@ -993,6 +1098,8 @@ public:
         if (auto dll = scripts_.TakeReady(Running() && settings_.scriptReload == ScriptReload::AtStop)) ReloadScripts(*dll);
         // ビルドを待っていた ▶: 新しい DLL を読んだ後 (失敗したら前のスクリプトのまま) で始める。
         if (playWhenBuilt_ && !scripts_.Pending()) StartPlay(c);
+        // メニューの「記録して Play」「リプレイを再生…」: フレームの間に始める (メニューは描いている途中)。
+        if (replayAsk_ != ReplayAsk::None && !Running() && !playWhenBuilt_) StartPlay(c);
         // 「自分のスクリプトにする」: 写したもののビルドが終わった (読み込んだ後) - 部品を置き換える。
         if (own_ && own_->waiting && !Running() && !scripts_.Pending()) FinishOwnScript();
         if (!heldSceneWarnings_.empty() && !scripts_.Building()) {
@@ -1031,6 +1138,14 @@ public:
             playGraph_.Push(t0, (platform::NowSeconds() - t0) * 1000.0);
             mouseInGame_ = false;  // (ゲームビューは、描かれるときにもう一度言う)
             c.RequestAnimation();
+        }
+        // 開いていなくても続けるパネル (ナビ: 自動で焼き直す)。
+        for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
+            if (!p.item->background || !p.item->create || !p.item->id || !*p.item->id) continue;
+            if (SceneView* panel = ViewPanel(*p.item)) {
+                SceneViewHost h = ViewHost(false);
+                panel->Background(c, h);
+            }
         }
         DialogTick(c);  // (最後に: パネルを描く前に入力を止める)
     }
@@ -1156,6 +1271,10 @@ public:
             log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
         }
         LogTree(profile::BuildTree(frames), "");
+        // このソフトが使う GPU のメモリ (DXGI の今の使用量。地形の絵などの大きさを前と後で比べる)。
+        if (const auto g = platform::GpuOf(host_.Graphics().D3D()); g && g->usedBytes > 0) {
+            log::Info("計測: このソフトが使う GPU のメモリ {:.1f} MB", static_cast<double>(g->usedBytes) / (1024.0 * 1024.0));
+        }
         bench_.frames = 0;
         if (Running()) StopPlay();
         PostQuitMessage(0);
@@ -1179,6 +1298,8 @@ public:
                 TogglePause(c);
             } else if (playWhenBuilt_) {
                 playWhenBuilt_ = false;  // (ビルドを待っている ▶ をやめる)
+                replayAsk_ = ReplayAsk::None;
+                replayFile_.reset();
                 log::Info("ビルドの後の Play をやめました");
             } else if (!running) {
                 StartPlay(c);
@@ -1258,7 +1379,192 @@ public:
         debugger.label = scripts_.DebuggerAttached() ? Tr(L"Visual Studio のデバッガーを外す") : Tr(L"Visual Studio のデバッガーをつなぐ");
         debugger.checked = scripts_.DebuggerAttached();
         debugger.run = [this] { scripts_.ToggleDebugger(); };
-        return {std::move(item), std::move(debugger)};
+        // リプレイ (docs/REPLAY.md): 記録は Play と一緒に始まり、■ で Replays/ に保存する。
+        const bool recording = replay_.Mode() == ReplayMode::Record;
+        DebugMenuItem record;
+        record.label = recording ? Tr(L"リプレイの記録を止める (■)") : Tr(L"記録して Play");
+        record.checked = recording;
+        record.enabled = !Running() || recording;
+        record.run = [this, recording] {
+            if (recording) {
+                StopPlay();
+            } else if (!Running()) {
+                replayFile_.reset();
+                replayAsk_ = ReplayAsk::Record;
+            }
+        };
+        DebugMenuItem play;
+        play.label = Tr(L"リプレイを再生…");
+        play.enabled = !Running();
+        play.run = [this] {
+            host_.PickFile(Tr(L"リプレイを選ぶ"), Tr(L"リプレイ (*.rmreplay)"), L"*.rmreplay", ReplayFolder(),
+                           [this](fs::path file) { PlayReplayFile(file); });
+        };
+        DebugMenuItem last;
+        last.label = Tr(L"最後のリプレイを再生");
+        last.enabled = !Running();
+        last.run = [this] {
+            const fs::path file = NewestReplay();
+            if (file.empty()) {
+                log::Info("リプレイはまだありません ({})", PathToUtf8(ReplayFolder()));
+                return;
+            }
+            PlayReplayFile(file);
+        };
+        DebugMenuItem folder;
+        folder.label = Tr(L"リプレイのフォルダを開く");
+        folder.run = [this] {
+            std::error_code ec;
+            fs::create_directories(ReplayFolder(), ec);
+            platform::OpenFolder(ReplayFolder());
+        };
+        return {std::move(item), std::move(debugger), std::move(record), std::move(play), std::move(last), std::move(folder)};
+    }
+
+    // --- リプレイ (docs/REPLAY.md) ---------------------------------------------------------------
+    fs::path ReplayFolder() const { return host_.GetProject().Root() / kReplayFolder; }
+
+    // Replays/ の一番新しい .rmreplay (無い: 空)。
+    fs::path NewestReplay() const {
+        fs::path best;
+        fs::file_time_type bestTime{};
+        std::error_code ec;
+        for (fs::directory_iterator it(ReplayFolder(), ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() != kReplayExtension) continue;
+            std::error_code tec;
+            const auto t = it->last_write_time(tec);
+            if (tec) continue;
+            if (best.empty() || t > bestTime) {
+                best = it->path();
+                bestTime = t;
+            }
+        }
+        return best;
+    }
+
+    // 再生するリプレイを読む。記録したシーンが開いていなければ、それを開いてから (保存を聞く) Play を始める。
+    void PlayReplayFile(const fs::path& file) {
+        if (Running() || file.empty()) return;
+        const std::string name = PathToUtf8(file.filename());
+        std::string err;
+        const auto bytes = platform::ReadFileBytes(file, &err);
+        if (!bytes) {
+            log::Error("リプレイ ({}) を読めません: {}", name, err);
+            return;
+        }
+        const auto doc = json::Parse(*bytes);
+        if (!doc) {
+            log::Error("リプレイ ({}) を読めません: JSON が壊れています", name);
+            return;
+        }
+        auto read = ReplayFromJson(*doc, &err);
+        if (!read) {
+            log::Error("リプレイ ({}) を読めません: {}", name, err);
+            return;
+        }
+        const AssetRef scene{read->scene};
+        replayFile_ = std::move(*read);
+        replayName_ = name;
+        if (scene.guid == slot_.guid) {
+            replayAsk_ = ReplayAsk::Play;
+            return;
+        }
+        if (scene.Empty() || host_.AssetFile(scene).empty()) {
+            log::Error("リプレイ ({}) のシーン「{}」がプロジェクトにありません", name, replayFile_->sceneName);
+            replayFile_.reset();
+            return;
+        }
+        log::Info("リプレイのシーン「{}」を開きます", replayFile_->sceneName);
+        AfterAskingToSave(Tr(L"リプレイのシーンを開く"), [this, scene] {
+            ShowScene(scene);
+            replayAsk_ = ReplayAsk::Play;
+        });
+    }
+
+    // Play の始め (スクリプトが動く前): 乱数の種を決め、頼まれていれば記録 / 再生を始める。
+    void BeginReplay(ScriptWorld& world) {
+        const ReplayAsk ask = std::exchange(replayAsk_, ReplayAsk::None);
+        if (placement_.empty()) placement_ = PlacementTypes(host_.Registry());
+        world.replayState = 0;
+        world.loadGate = nullptr;
+        // 始めのシーン (保存していない変更も) とゲームの設定の中身: 記録と再生で違えば知らせる。
+        const uint64_t start = HashText(json::Write(scene_.Save(), false) + json::Write(reflect::Save(settings_, &unknowns_), false));
+        if (ask == ReplayAsk::Play && replayFile_) {
+            ReplayFile file = std::move(*replayFile_);
+            replayFile_.reset();
+            if (file.start != start) {
+                log::Warn("リプレイ: 始めのシーンかゲームの設定が、記録した時と違います (同じ動きにならないかもしれません)");
+            }
+            if (file.engine != kEngineVersion) log::Info("リプレイはエンジンの版 {} で記録したものです (今は {})", file.engine, kEngineVersion);
+            world.random.Seed(file.seed);
+            log::Info("▶ リプレイを再生します: {} ({} コマ・{:.1f} 秒・{} に記録)", replayName_, file.frames.size(), file.Seconds(), file.created);
+            replay_.StartPlaying(std::move(file));
+            world.replayState = 2;
+            // 入力は記録のもの (AdvancePlay が毎フレーム入れる)。キーボード・パッド・マウスは見ない。
+            realReadInput_ = std::move(world.readInput);
+            replayNow_ = {};
+            world.readInput = [this] { return replayNow_; };
+        } else {
+            const uint64_t seed = NewRandomSeed();
+            world.random.Seed(seed);
+            if (ask == ReplayAsk::Record) {
+                ReplayFile header;
+                header.scene = slot_.guid;
+                header.sceneName = SceneTitle(AssetRef{slot_.guid});
+                header.engine = kEngineVersion;
+                header.created = LocalTimeText(false);
+                header.seed = seed;
+                header.start = start;
+                replay_.StartRecording(std::move(header));
+                world.replayState = 1;
+                log::Info("● リプレイの記録を始めます (■ で止めると {} に保存します)", PathToUtf8(ReplayFolder()));
+            }
+        }
+        if (replay_.Mode() != ReplayMode::Off) world.loadGate = &replay_.Loads();
+    }
+
+    // Play の終わり (■): 記録を Replays/ に保存する。入力を元に戻す。
+    void EndReplay() {
+        ScriptWorld& world = scripts_.World();
+        world.replayState = 0;
+        world.loadGate = nullptr;
+        if (realReadInput_) world.readInput = std::move(realReadInput_);
+        realReadInput_ = nullptr;
+        if (replay_.Mode() == ReplayMode::Play) {
+            log::Info("リプレイの再生を終えました ({} / {} コマ)", replay_.Frame(), replay_.Frames());
+            replay_.Stop();
+            return;
+        }
+        if (replay_.Mode() != ReplayMode::Record) return;
+        ReplayFile file = replay_.Finish();
+        replay_.Stop();
+        if (file.frames.empty()) {
+            log::Info("リプレイ: 記録したコマが無いので保存しません");
+            return;
+        }
+        const fs::path folder = ReplayFolder();
+        std::error_code ec;
+        fs::create_directories(folder, ec);
+        const std::string stem = (file.sceneName.empty() ? std::string("Scene") : file.sceneName) + "_" + LocalTimeText(true);
+        fs::path path = folder / (PathFromUtf8(stem).native() + kReplayExtension);
+        for (int n = 2; fs::exists(path, ec) && n < 100; ++n) {
+            path = folder / (PathFromUtf8(std::format("{}_{}", stem, n)).native() + kReplayExtension);
+        }
+        std::string err;
+        if (!platform::WriteFileAtomic(path, json::Write(ReplayToJson(file), false), &err)) {
+            log::Error("リプレイを保存できません: {}", err);
+            return;
+        }
+        log::Info("● リプレイを保存しました: {} ({} コマ・{:.1f} 秒)。デバッグ メニューの「最後のリプレイを再生」で動かせます",
+                  PathToUtf8(path), file.frames.size(), file.Seconds());
+    }
+
+    // 今の日時 ("2026-12-11 14:03"。fileName: "20261211_140312")。
+    static std::string LocalTimeText(bool fileName) {
+        SYSTEMTIME t{};
+        GetLocalTime(&t);
+        if (fileName) return std::format("{:04}{:02}{:02}_{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        return std::format("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
     }
 
     // --- tree::Source (the 階層) ----------------------------------------------------------------
@@ -1527,6 +1833,8 @@ private:
         if (in.down[0] || in.down[1] || in.down[2]) {
             if (playWhenBuilt_) return;  // (ビルドを待っていた: 離してから Tick がもう一度)
             log::Info("ドラッグ中は Play を始めません (ボタンを離してから)");
+            replayAsk_ = ReplayAsk::None;
+            replayFile_.reset();
             return;
         }
         // スクリプトのビルド中 (見本を作った直後・保存した直後): 古いスクリプトのまま始めると、シーンの
@@ -1571,6 +1879,7 @@ private:
         transition_.Reset();
         NoteSceneLoaded(world, *playScene_);  // 世界のセーブ: これ以上の id は Play の中で作った物・口の印
         world.playerPad = kPadsInOrder;       // (パッド n = n P から)
+        BeginReplay(world);  // (乱数の種・リプレイの記録 / 再生: 入力を読む前に)
         scripts_.StartInput();
         for (size_t i = 0; i < playScenes_.size(); ++i) {
             world.sceneNames.push_back(SceneTitle(playScenes_[i]));
@@ -1606,8 +1915,52 @@ private:
         host_.Redraw();
     }
 
-    // システムの 1 フレーム。切り替えたカメラはコンソールに知らせる。
+    // Play の 1 フレーム。外から入る物 (秒数・入力・マウス・打った文字) を 1 つにまとめ、リプレイなら記録する /
+    // 記録の物に置き換える (docs/REPLAY.md)。
     void AdvancePlay(double dt) {
+        ReplayFrame in;
+        in.dt = dt;
+        in.pointer = pointer_;
+        in.lockedDelta = lockedDelta_;
+        in.screen = GameScreen();
+        in.pointerDown = pointerWentDown_;
+        in.pointerUp = pointerWentUp_;
+        in.typed = typed_;
+        typed_.chars.clear();
+        typed_.keys.clear();
+        typed_.imeResult.clear();
+        if (replay_.Mode() == ReplayMode::Play) {
+            // 記録では読み終わっていたシーンの裏読みが、まだ: ゲームは進めずに待つ (読む方だけ進める)。
+            if (replay_.Loads().MustWait(replay_.Frame(), [this](size_t i) { return sceneLoader_.Status(i); })) {
+                sceneLoader_.Pump();
+                if (sceneLoader_.Busy()) sceneLoader_.Prepare([this](const Scene& s, double until) { return services_.Prepare(s, until); });
+                return;
+            }
+            if (!replay_.BeginFrame(in)) {
+                // 記録の終わり: 一時停止して、ここからは自分で操作できる。
+                log::Info("リプレイの終わり ({} コマ)。一時停止しました (続けると自分で操作できます)", replay_.Frames());
+                const bool diverged = replay_.Diverged();
+                EndReplay();
+                if (!diverged) log::Info("リプレイ: 最後まで記録と同じ動きでした");
+                play_ = PlayState::Paused;
+                services_.SetPaused(true);
+                scripts_.StartInput();
+                return;
+            }
+            scripts_.World().rawNow = in.before;  // (ReadInput がこれを「前のフレーム」に回す)
+            replayNow_ = in.now;
+        } else if (replay_.Mode() == ReplayMode::Record) {
+            replay_.BeginFrame(in);
+        }
+        AdvanceGame(in);
+        if (replay_.Mode() != ReplayMode::Off && playScene_) {
+            if (auto told = replay_.EndFrame(*playScene_, placement_)) log::Warn("{}", *told);
+        }
+    }
+
+    // ゲームの 1 フレーム。切り替えたカメラはコンソールに知らせる。
+    void AdvanceGame(ReplayFrame& in) {
+        double dt = in.dt;
         const uint64_t before = runner_.Camera();
         // スクリプトが先 (入力 -> スクリプトの Tick -> 固定ステップ ...)。カメラもスクリプトが切り替えてよい。
         ScriptWorld& world = scripts_.World();
@@ -1619,10 +1972,11 @@ private:
         world.keyboardPlayer = std::clamp(settings_.keyboardPlayer - 1, 0, kPlayers - 1);  // (Play 中に編集: フレームごとに読む)
         world.confirm = settings_.confirmButton;
         world.padStyle = settings_.padStyle;
-        world.SetPointer(pointer_, GameScreen(), lockedDelta_);
+        world.SetPointer(in.pointer, in.screen, in.lockedDelta);
         RM_PROFILE("ゲームの更新 (Play)", profile::Category::Editor);
         debug_.BeginFrame(dt);  // 前のフレームの線を消し (秒数が過ぎたものも)、それからスクリプトが今回の線を描く
         scripts_.Runner().Frame(*playScene_, world, scripts_.Module(), settings_.scriptOrder, static_cast<float>(dt));
+        replay_.NoteInput(world.rawBefore, world.rawNow);  // (記録: スクリプトが読んだ入力)
         runner_.SetCamera(world.camera);
         // 固定の刻みごと、物理の前にスクリプトの OnFixedUpdate。
         runner_.Advance(*playScene_, dt, settings_.fixedTimestep, [&](float step) {
@@ -1635,10 +1989,10 @@ private:
         // ゲームビューの上のもの。サービスが頼むフック (ボタンの OnClick) は、今スクリプトへ渡す。
         std::vector<HookCall> asked;
         PlayFrame pf{*playScene_, runner_.Camera(), static_cast<float>(realDt)};
-        pf.screen = GameScreen();
-        pf.pointer = pointer_;
-        pf.pointerWentDown = pointerWentDown_;
-        pf.pointerWentUp = pointerWentUp_;
+        pf.screen = in.screen;
+        pf.pointer = in.pointer;
+        pf.pointerWentDown = in.pointerDown;
+        pf.pointerWentUp = in.pointerUp;
         pf.input = &world.inputNow;
         pf.inputBefore = &world.inputBefore;
         pf.actions = &world.Actions();  // (プレイヤーのキー割り当て)
@@ -1646,14 +2000,11 @@ private:
         pf.world = &world;
         // ゲーム UI の入力欄に打った文字 (ゲームビューが集めた: TypeIntoGame)。サービスが「打っている」と
         // 言えば、ゲームビューがこのウィンドウの IME をつなぐ。
-        pf.typed = &typed_;
+        pf.typed = &in.typed;
         TextInputAsk textAsk;
         pf.textInput = &textAsk;
         services_.Frame(pf);
         textAsk_ = textAsk;
-        typed_.chars.clear();
-        typed_.keys.clear();
-        typed_.imeResult.clear();
         scripts_.Runner().Deliver(*playScene_, world, scripts_.Module(), settings_.scriptOrder, asked);
         if (std::exchange(world.quitAsked, false)) {
             // ゲームを終わる: ゲームが閉じることになる - Play が止まる (■ と同じ)。
@@ -1767,6 +2118,7 @@ private:
         log::Info("■ 停止 ({:.2f} 秒・{} コマ)。シーンは Play の前に戻りました", runner_.Time(), runner_.Frames());
         const auto kept = TakeKept();  // (見せていたとおりに: スクリプトの EndPlay の前)
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
+        EndReplay();  // (記録: Replays/ に保存する)
         scripts_.World().services = nullptr;
         scripts_.StopInput();  // (すべてのパッドを静止)
         scripts_.World().playerActions.reset();
@@ -1989,6 +2341,10 @@ private:
         std::unique_ptr<ScriptModule> next = scripts_.LoadModule(dll);
         if (!next) return;  // (知らせた) 古い DLL はそのまま動く
         ReleaseHold();      // (シーンを書き出して読み直す: 試し見の値を持ち込まない)
+        if (Running() && replay_.Mode() != ReplayMode::Off) {
+            log::Warn("リプレイの{}中にスクリプトを入れ替えました: 同じ動きにならないかもしれません",
+                      replay_.Mode() == ReplayMode::Record ? "記録" : "再生");
+        }
         // コルーチンのフレームは古い DLL のもの: DLL が消える前に止める (OnReloaded がまた始めてよい)。
         if (!scripts_.World().coroutines.empty()) {
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
@@ -2198,6 +2554,7 @@ private:
             screensAsked_ = true;
             std::vector<const ScreenDrawInfo*> list;
             for (const auto& d : host_.Registry().Contributions<ScreenDrawInfo>(kScreenDrawPoint)) list.push_back(d.item);
+            list.push_back(&DebugTextScreenDraw());  // (rm::Debug::ScreenText)
             std::stable_sort(list.begin(), list.end(), [](const ScreenDrawInfo* a, const ScreenDrawInfo* b) { return a->order < b->order; });
             for (const ScreenDrawInfo* s : list) {
                 if (s->create) screenDrawers_.push_back(s->create());
@@ -2215,6 +2572,7 @@ private:
         f.registry = &host_.Registry();
         f.pictures = &pictures_;
         f.services = Running() ? &services_ : nullptr;  // (デバッグコンソールが自分の中身を描く)
+        f.debug = Running() ? &debug_ : nullptr;          // (rm::Debug::ScreenText)
         c.P().PushClip(game);
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
@@ -4449,6 +4807,19 @@ private:
     std::array<editor::inspector::State, 4> settingsInspectors_;
     editor::inspector::State outputInspector_;
     editor::inspector::State debugInspector_;
+    editor::inspector::State splashInspector_;  // 起動のロゴ
+    // 起動のロゴの「試しに見る」(DrawSplashSettings)。
+    struct SplashPreview {
+        bool on = false;
+        game::SplashPlan plan;
+        std::vector<std::string> bytes;  // plan.cards と同じ順の絵のファイル
+        std::vector<Microsoft::WRL::ComPtr<ID2D1Bitmap>> images;
+        ID2D1DeviceContext* dc = nullptr;  // images を作ったデバイスコンテキスト・GPU の世代
+        uint64_t generation = 0;
+        game::SplashClock clock;
+        double last = 0;
+    };
+    SplashPreview splashPreview_;
     bool exporting_ = false;  // 書き出し ボタンの依頼を作っている (デバッグ用を見る)
     editor::w::Popup firstScenePopup_;
     editor::w::Popup spacePopup_;  // ゲームの設定の「ゲームの空間」
@@ -4471,6 +4842,15 @@ private:
     std::optional<Vec2> pointer_;       // ... ゲーム画面の上 (ゲーム設定の 画面 の DIP)。nullopt: その上にない
     bool pointerWentDown_ = false, pointerWentUp_ = false;  // このフレームの左ボタンの押下 (PlayFrame)
     ui::TypedText typed_;     // ゲームビューが集めた、ゲーム UI の入力欄に打った文字 (次の PlayFrame)
+    // リプレイ (docs/REPLAY.md): 今の記録 / 再生、メニューが頼んだ次の Play、再生するファイル、再生の間の入力。
+    enum class ReplayAsk : uint8_t { None, Record, Play };
+    ReplayRun replay_;
+    ReplayAsk replayAsk_ = ReplayAsk::None;
+    std::optional<ReplayFile> replayFile_;
+    std::string replayName_;
+    InputFrame replayNow_;                      // 再生: このフレームの入力 (ScriptWorld::readInput が返す)
+    std::function<InputFrame()> realReadInput_;  // 再生の間、外しておく本当の入力
+    std::vector<std::string> placement_;        // 置き場所の部品の型 (位置のハッシュ)
     TextInputAsk textAsk_;    // 前のフレームでサービスが言った: 入力欄に打っている
     bool gameTyping_ = false; // その間、このパネルがウィンドウのキーのフォーカスを持っている
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)

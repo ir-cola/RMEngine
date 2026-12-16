@@ -146,9 +146,12 @@ private:
         void SetAssetContent(const AssetRef& ref, std::string bytes) override;
         std::vector<PluginManifest> PluginManifests() const override;
         void PickFolder(std::wstring title, std::filesystem::path start, std::function<void(std::filesystem::path)> done) override;
+        void PickFile(std::wstring title, std::wstring filterName, std::wstring filterSpec, std::filesystem::path start,
+                      std::function<void(std::filesystem::path)> done) override;
         bool Unsaved() const override { return editor_.dirty_; }
         bool SaveProject() override { return editor_.Save(); }
         void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) override;
+        void AskUnsavedChanges(std::wstring name, std::function<void()> proceed) override;
         void ClearHistory() override {
             history.Clear();  // (保存した位置にいたかどうかは残る)
             editor_.RefreshDirty();
@@ -197,6 +200,8 @@ private:
     Workspace& Active() { return *workspaces_[active_]; }
     const Workspace& Active() const { return *workspaces_[active_]; }
     void SwitchSoftware(size_t index);
+    // アセットのファイルを開けるソフトに切り替えて開く (Software::CanOpenAsset)。開けるソフトが無ければ false。
+    bool OpenAssetInSoftware(const std::string& guid);
     std::filesystem::path LayoutFile() const;
     void LoadLayout();
     void SaveLayout();
@@ -246,6 +251,10 @@ private:
     std::wstring askTitle_;
     std::vector<std::wstring> askButtons_;
     std::function<void(int)> askDone_;
+    // Modal::UnsavedChanges をソフトが出した (SoftwareHost::AskUnsavedChanges): 閉じるものの名前と、続き。
+    // 続きが空: エディターの窓を閉じる確認 (pendingClose_)。
+    std::wstring unsavedName_;
+    std::function<void()> unsavedThen_;
     std::wstring installName_;
     std::vector<PluginId> installPlan_;
     // 名前付きレイアウトのダイアログ

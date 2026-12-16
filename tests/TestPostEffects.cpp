@@ -154,7 +154,7 @@ RM_TEST(Post_GradeAndVignette) {
     s = {};
     s.saturation = 0;
     const Vec3 gray = Grade({0.7f, 0.1f, 0.05f}, s);
-    CHECK(Near(gray.x, gray.y) && Near(gray.y, gray.z) && Near(gray.x, Luminance({0.7f, 0.1f, 0.05f})));
+    CHECK(Near(gray.x, gray.y) && Near(gray.y, gray.z) && Near(gray.x, Luminance(Vec3{0.7f, 0.1f, 0.05f})));
     s.saturation = 2;
     const Vec3 rich = Grade({0.7f, 0.1f, 0.05f}, s);
     CHECK(rich.x > 0.7f && rich.y >= 0 && rich.z >= 0);

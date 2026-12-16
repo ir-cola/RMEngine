@@ -1,0 +1,127 @@
+{
+  "kind": "rm_engine.particle_effect",
+  "format": 1,
+  "effect": {
+    "emitters": [
+      {
+        "name": "煙",
+        "rate": 14,
+        "capacity": 300,
+        "blend": "Alpha",
+        "shape": "Smoke",
+        "modules": [
+          {
+            "builtin": "shape_cone",
+            "values": [
+              {
+                "name": "angle",
+                "x": 15
+              },
+              {
+                "name": "radius",
+                "x": 0.3
+              }
+            ]
+          },
+          {
+            "builtin": "initial",
+            "values": [
+              {
+                "name": "life",
+                "x": 2.0,
+                "y": 3.5
+              },
+              {
+                "name": "speed",
+                "x": 0.6,
+                "y": 1.1
+              },
+              {
+                "name": "scale",
+                "x": 0.6,
+                "y": 1.0
+              },
+              {
+                "name": "tint",
+                "x": 0.55,
+                "y": 0.55,
+                "z": 0.58,
+                "w": 0.55
+              },
+              {
+                "name": "angle",
+                "x": 0,
+                "y": 360
+              },
+              {
+                "name": "turn",
+                "x": -30,
+                "y": 30
+              }
+            ]
+          },
+          {
+            "builtin": "force",
+            "values": [
+              {
+                "name": "acceleration",
+                "x": 0.2,
+                "y": 0.4,
+                "z": 0
+              },
+              {
+                "name": "drag",
+                "x": 0.4
+              }
+            ]
+          },
+          {
+            "builtin": "noise",
+            "values": [
+              {
+                "name": "strength",
+                "x": 0.6
+              },
+              {
+                "name": "frequency",
+                "x": 0.8
+              }
+            ]
+          },
+          {
+            "builtin": "color_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 1,
+                "y": 1,
+                "z": 1,
+                "w": 1
+              },
+              {
+                "name": "last",
+                "x": 1,
+                "y": 1,
+                "z": 1,
+                "w": 0
+              }
+            ]
+          },
+          {
+            "builtin": "size_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 0.8
+              },
+              {
+                "name": "last",
+                "x": 2.6
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -113,6 +113,7 @@ private:
     void DrawBorder(const UiNode& n, const Affine& full, const UiStroke& stroke);
     void DrawBevel(const UiNode& n, const Affine& full, bool inset);
     ID2D1Effect* Effect(Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id);
+    bool OutlineText(platform::Gfx& gfx);
     void DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset);
     void DrawFocus(const UiNode& n, const Affine& full);
     void DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gfx, const AssetReader& asset);
@@ -120,6 +121,7 @@ private:
     void DrawSlider(const UiNode& n, const Affine& full, const UiPaint& paint);
     void DrawToggle(const UiNode& n, const Affine& full, const UiPaint& paint);
     void DrawScrollBars(const UiNode& n, const Affine& full);
+    void DrawKeyboard(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset);
     // そのノードを切り取るスクロールの枠 (上の全部) で切り取る / 戻す (軸に沿った切り取り: 回した枠は
     // それを囲む四角。数を返す)。
     int PushClips(const UiTree& tree, int clip, const Affine& toDc);
@@ -148,6 +150,8 @@ private:
     };
     std::unordered_map<std::string, Video> videos_;  // エンティティとアセットごと
     std::vector<Microsoft::WRL::ComPtr<IUnknown>> keep_;
+    Microsoft::WRL::ComPtr<IDWriteRenderingParams> outlineText_;  // 文字を輪郭で描く設定 (OutlineText)
+    bool outlineTried_ = false;
     std::unordered_map<std::string, Picture> pictures_;  // アセット ID ごと
     std::unordered_map<std::string, Font> fonts_;        // アセット ID ごと
     std::map<std::tuple<std::wstring, IDWriteFontCollection*, float, bool, bool>, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;

@@ -178,7 +178,15 @@ std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16
 }
 
 std::optional<std::string> EncodeRgbaPng(IWICImagingFactory* wic, const Image& image, std::string* error) {
-    return EncodePng(wic, image.width, image.height, GUID_WICPixelFormat32bppRGBA, image.width * 4, image.pixels.data(), image.pixels.size(), "色", error);
+    // WIC の PNG の書き手は 32bppRGBA を受け取らない (SetPixelFormat が BGRA に変えて返し、ずっと書けなかった。
+    // 2026-12-16): 赤と青を入れ替えて BGRA で渡す。
+    if (image.pixels.size() != static_cast<size_t>(image.width) * image.height * 4) {
+        Fail(error, "書く画像の大きさが正しくありません");
+        return std::nullopt;
+    }
+    std::vector<uint8_t> bgra(image.pixels);
+    for (size_t i = 0; i + 3 < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
+    return EncodePng(wic, image.width, image.height, GUID_WICPixelFormat32bppBGRA, image.width * 4, bgra.data(), bgra.size(), "色", error);
 }
 
 std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* wic, const std::filesystem::path& file) {
@@ -237,6 +245,16 @@ ComPtr<ID2D1Bitmap> BitmapFromImage(ID2D1DeviceContext* dc, const Image& image) 
     const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
     dc->CreateBitmap(D2D1::SizeU(image.width, image.height), image.pixels.data(), image.width * 4, props, &bmp);
     return bmp;
+}
+
+float EffectInputScale(float bitmapDpi, float contextDpi) { return bitmapDpi > 0 && contextDpi > 0 ? bitmapDpi / contextDpi : 1.f; }
+
+float EffectInputScale(ID2D1DeviceContext* dc, ID2D1Bitmap* bitmap) {
+    if (!dc || !bitmap) return 1.f;
+    float bx = 96.f, by = 96.f, cx = 96.f, cy = 96.f;
+    bitmap->GetDpi(&bx, &by);
+    dc->GetDpi(&cx, &cy);
+    return EffectInputScale(bx, cx);
 }
 
 }  // namespace rm::platform

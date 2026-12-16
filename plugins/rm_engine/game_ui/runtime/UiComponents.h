@@ -471,6 +471,9 @@ struct UiInputField {
     UiInputContent content = UiInputContent::Any;
     RM_PROPERTY(Edit, Label="パスワード", Tooltip="打った文字を ● で隠します (コピーもできません)") bool password = false;
     RM_PROPERTY(Edit, Label="左右の余白", Tooltip="枠の左右と文字の間 (DIP)", Min=0, Max=1000) float padding = 16;
+    RM_PROPERTY(Edit, Label="複数行", Tooltip="Shift+Enter で改行します (Enter は決定)。枠の幅で折り返し、はみ出したら縦に動きます (ホイールでも)。パスワードでは 1 行のまま")
+    bool multiline = false;
+    RM_PROPERTY(Edit, Label="上下の余白", Tooltip="枠の上下と文字の間 (DIP。複数行のとき)", Min=0, Max=1000, ShowIf="multiline") float paddingY = 8;
     RM_PROPERTY(Edit, Label="カーソルの色", Min=0, Max=1) Color caretColor{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="選んだ所の色", Min=0, Max=1) Color selectionColor{0.35f, 0.55f, 1, 0.45f};
     RM_TRANSIENT() bool typing = false;   // 今この欄に打っている (UI サービス)
@@ -478,6 +481,9 @@ struct UiInputField {
     RM_TRANSIENT() int anchor = 0;        // 選び始めた所 (caret と違えば選んでいる)
     RM_TRANSIENT() std::string composing; // IME で変換中の文字 (UTF-8。まだ text に入っていない)
     RM_TRANSIENT() int composingCaret = 0;
+    RM_TRANSIENT() Vec2 scroll{0, 0};      // 文字をどれだけ動かして見せているか (1 行は横、複数行は縦。UI サービス)
+    RM_TRANSIENT() bool followCaret = true; // カーソルが見えるように動かす (ホイールで動かすとやめ、カーソルが動くとまた)
+    RM_TRANSIENT() float goalX = -1;        // ↑ ↓ で行を移るときに保つ横の所 (-1: 今のカーソルの所)
 };
 
 RM_ENUM(Label="トグルの形")
@@ -522,14 +528,51 @@ struct UiScroll {
     RM_PROPERTY(Edit, Label="横に動く") bool horizontal = false;
     RM_PROPERTY(Edit, Label="ホイールの 1 目盛り", Tooltip="ホイールを 1 つ回すと動く長さ (DIP)", Min=0, Max=100000) float wheelStep = 80;
     RM_PROPERTY(Edit, Label="つかんで動かす", Tooltip="中身の空いた所をドラッグして動かせます (スマホのように)") bool drag = true;
+    RM_PROPERTY(Edit, Label="投げると惰性で動く", Tooltip="つかんで動かしながら離すと、その速さのまま滑り、だんだん止まります (指やマウスで投げる)", ShowIf="drag")
+    bool inertia = true;
+    RM_PROPERTY(Edit, Label="止まる早さ", Tooltip="惰性の速さが減る早さ。大きいほど早く止まります (1 秒で e の 値 乗分の 1。既定 4 で 1 秒後に約 50 分の 1)", Min=0.1, Max=50, ShowIf="drag&inertia")
+    float friction = 4;
     RM_PROPERTY(Edit, Label="選んだ物を見せる", Tooltip="キーやパッドで中のボタンを選ぶと、それが見えるまで動きます") bool followFocus = true;
     RM_PROPERTY(Edit, Label="スクロールバー", Tooltip="枠の右 (横は下) に、今どこを見ているかの帯を出します。つまみはドラッグできます") bool scrollbar = true;
     RM_PROPERTY(Edit, Label="バーの太さ", Min=1, Max=200, ShowIf="scrollbar") float barWidth = 10;
     RM_PROPERTY(Edit, Label="バーの地の色", Min=0, Max=1, ShowIf="scrollbar") Color barBack{1, 1, 1, 0.12f};
     RM_PROPERTY(Edit, Label="バーのつまみの色", Min=0, Max=1, ShowIf="scrollbar") Color barThumb{1, 1, 1, 0.55f};
     RM_TRANSIENT() Vec2 offset{0, 0};  // どれだけ動かしたか (中身が上 / 左へ動く。UI サービス)
+    RM_TRANSIENT() Vec2 velocity{0, 0};  // 惰性の速さ (offset の単位 / 秒。投げたとき)
     RM_TRANSIENT() Vec2 low{0, 0};   // 動かせる範囲 (UI サービスが毎フレーム書く: スクリプトの 0..1)
     RM_TRANSIENT() Vec2 high{0, 0};
+};
+
+// 画面のキーボード: パッドだけで入力欄に打つ (docs/UI_EDITOR.md の「入力の部品の残り」)。入力欄にキーやパッドの
+// 決定で打ち始めると出て、打ち終わると消える (マウスで押したときは出ない・物理のキーボードで打つと消える)。
+// キーの並びと描き方はエンジン (UiKeyboard.h)。枠 (UI の配置) いっぱいにキーを並べる。
+RM_STRUCT(Label="画面のキーボード (UI)")
+struct UiScreenKeyboard {
+    RM_PROPERTY(Edit, Label="打つ入力欄", Tooltip="この入力欄に打つときだけ出ます。空なら、どの入力欄でも (同じウィンドウの物を先に)") EntityRef field;
+    RM_PROPERTY(Edit, Label="かな・カナ", Tooltip="ひらがなとカタカナのページ (50 音の並び。゛ ゜ 小 は前の字に付けます)") bool kana = true;
+    RM_PROPERTY(Edit, Label="漢字に変換", Tooltip="かなを下線つきの読みにため、上の列の候補 (かな・カナ・漢字) から選んで入れます。漢字は Windows の日本語の辞書 (日本語の入力が無い PC ではかなとカナだけ)。オフならかなをそのまま入れます", ShowIf="kana")
+    bool convert = true;
+    RM_PROPERTY(Edit, Label="英字と数字", Tooltip="⇧ のキーで大文字") bool latin = true;
+    RM_PROPERTY(Edit, Label="記号のページ") bool symbols = true;
+    RM_PROPERTY(Edit, Label="決定のキーの文字", Tooltip="ゲームの言語に合わせて変えてください") std::string okLabel = "決定";
+    RM_PROPERTY(Edit, Label="空白のキーの文字", Tooltip="ゲームの言語に合わせて変えてください") std::string spaceLabel = "空白";
+    RM_PROPERTY(Edit, Label="キーの間", Tooltip="キーとキーの間 (DIP)", Min=0, Max=100) float gap = 6;
+    RM_PROPERTY(Edit, Label="地の色", Min=0, Max=1) Color backColor{0.05f, 0.06f, 0.08f, 0.94f};
+    RM_PROPERTY(Edit, Label="キーの色", Min=0, Max=1) Color keyColor{0.2f, 0.22f, 0.27f, 1};
+    RM_PROPERTY(Edit, Label="特別なキーの色", Tooltip="ページ・空白・消す・決定などのキーと、候補の地", Min=0, Max=1) Color specialColor{0.12f, 0.14f, 0.18f, 1};
+    RM_PROPERTY(Edit, Label="選んだキーの色", Min=0, Max=1) Color focusColor{0.3f, 0.6f, 1, 1};
+    RM_PROPERTY(Edit, Label="キーの文字の色", Tooltip="フォントは同じエンティティの「文字 (UI)」があればそのフォント", Min=0, Max=1) Color labelColor{1, 1, 1, 1};
+    RM_TRANSIENT() bool active = false;    // 出ている (UI サービス。ゲームの動く間は、出ていなければ描かない)
+    RM_TRANSIENT() int typingField = 0;    // 打っている入力欄
+    RM_TRANSIENT() bool multiline = false;  // その欄が複数行 (改行のキー)
+    RM_TRANSIENT() int page = 0;           // UiKeyPage
+    RM_TRANSIENT() int row = 0;            // 選んでいるキーの行 (-1: 候補の列)
+    RM_TRANSIENT() int col = 0;            // ... その列
+    RM_TRANSIENT() bool caps = false;      // 英字を大文字で
+    RM_TRANSIENT() std::wstring reading;   // かなの読み (まだ欄に入っていない: 欄に下線つきで出る)
+    RM_TRANSIENT() std::vector<std::wstring> candidates;  // 読みの候補
+    RM_TRANSIENT() int candidate = 0;      // 選んでいる候補
+    RM_TRANSIENT() bool converted = false;  // 辞書の候補を足した
 };
 
 }  // namespace rm::game_ui

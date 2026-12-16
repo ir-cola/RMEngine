@@ -42,6 +42,8 @@
 #include "rm_engine/game_x_particles/runtime/Register.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Register.h"
+#include "rm_engine/particles_x_2d/runtime/Id.h"
+#include "rm_engine/particles_x_2d/runtime/Register.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
 #include "rm_engine/animation_x_physics/runtime/Register.h"
 #include "rm_engine/audio_x_physics/runtime/Id.h"
@@ -86,6 +88,16 @@
 #include "rm_engine/navigation_x_physics/runtime/Register.h"
 #include "rm_engine/navigation_x_animation/runtime/Id.h"
 #include "rm_engine/navigation_x_animation/runtime/Register.h"
+#include "rm_engine/vehicles/runtime/Id.h"
+#include "rm_engine/vehicles/runtime/Register.h"
+#include "rm_engine/vehicles_x_audio/runtime/Id.h"
+#include "rm_engine/vehicles_x_audio/runtime/Register.h"
+#include "rm_engine/decals/runtime/Id.h"
+#include "rm_engine/decals/runtime/Register.h"
+#include "rm_engine/decals_x_physics/runtime/Id.h"
+#include "rm_engine/decals_x_physics/runtime/Register.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Id.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Register.h"
 
 namespace rm {
 
@@ -108,6 +120,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_x_particles::kPluginId, &game_x_particles::RegisterRuntime},
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},
+        {particles_x_2d::kPluginId, &particles_x_2d::RegisterRuntime},
         {animation_x_physics::kPluginId, &animation_x_physics::RegisterRuntime},
         {audio_x_physics::kPluginId, &audio_x_physics::RegisterRuntime},
         {weather::kPluginId, &weather::RegisterRuntime},
@@ -131,6 +144,11 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
         {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
         {path_x_navigation::kPluginId, &path_x_navigation::RegisterRuntime},
+        {vehicles::kPluginId, &vehicles::RegisterRuntime},
+        {vehicles_x_audio::kPluginId, &vehicles_x_audio::RegisterRuntime},
+        {decals::kPluginId, &decals::RegisterRuntime},
+        {decals_x_physics::kPluginId, &decals_x_physics::RegisterRuntime},
+        {game_x_mesh_edit::kPluginId, &game_x_mesh_edit::RegisterRuntime},
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

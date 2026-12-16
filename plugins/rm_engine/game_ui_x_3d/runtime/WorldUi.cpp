@@ -130,7 +130,7 @@ void BoardHits(const game_ui::UiPlaceFrame& f, std::vector<game_ui::UiPlaceHit>&
     const game_production::SceneEntity* camEntity = f.scene.Find(cameraId);
     const game_x_3d::Camera* camera = camEntity ? PartOf<game_x_3d::Camera>(*camEntity) : nullptr;
     if (!camera) return;
-    const Mat4 view = space3d::ViewFromWorld(game_x_3d::WorldMatrixOf(f.scene, cameraId));
+    const Mat4 view = space3d::ViewFromWorld(game_x_3d::SeenFrom(*camera, game_x_3d::WorldMatrixOf(f.scene, cameraId)));  // (揺れも: 描いた絵と同じ)
     const Mat4 projection = game_x_3d::ProjectionOf(*camera, f.screen.x / f.screen.y);
     const std::optional<Mat4> inv = space3d::Inverse(projection * view);
     if (!inv) return;

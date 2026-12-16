@@ -13,6 +13,8 @@
 //              HDR を、外れた点だけを集める円のぼかし (24 か所) でぼかす。仕上げで、外れた点ほどぼかした色に置き換える
 //   動きのブレ (使うとき) 各点の深度から世界の場所を戻し、前のフレームのカメラで映した場所との差 (画面の動き) に沿って
 //              1 サンプルの HDR を 8 か所読んで平均する (カメラの動きだけ。物ごとの動きは見ない)
+//   速度の絵   (TAA・動きのブレのとき。Velocity.h) BeginVelocity が、場面の深度からカメラの動きを絵全体に書く (R16G16_FLOAT。
+//              場面と同じサンプル数)。そのあとレンダラーが動いた物を上に描く。Run がそれを読む
 //   FXAA       (使うとき) 仕上げを 1 サンプルの 8 ビットの絵に書き、その明るさのふちを探してなめらかにしてから描き先へ
 //              (FXAA 3.11 の形。ふちに沿って最大 12 歩探す)
 //
@@ -46,12 +48,20 @@ public:
         const PostSettings* settings = nullptr;    // null: 仕上げなし (露出 0・切る)
         float dt = 0;                              // 前のフレームからの秒 (0 以下: 自動露出はすぐ合わせる)
         ID3D11ShaderResourceView* depthView = nullptr;  // 場面の深度 (同じサンプル数。null: 被写界深度は使えない)
-        Mat4 projection;                                 // 目 -> クリップ (深度から距離を戻す)
+        Mat4 projection;                                 // 目 -> クリップ (場面を描いたもの。TAA のときは揺らしたもの。深度から距離を戻す)
         Mat4 view;                                       // ワールド -> 目 (動きのブレ: 前のフレームと比べる)
+        Mat4 cleanProjection;                            // 目 -> クリップの揺らしなし (速度。TAA でなければ projection と同じ)
+        ID3D11ShaderResourceView* velocityView = nullptr;  // (BeginVelocity が入れる。呼ぶ側は入れない)
     };
     // 仕上げて `target` に書く。できない (シェーダーや絵が作れない) とき false と *error (`target` はそのまま)。
     // 終わったとき、描き先・ビューポート・シェーダー・ブレンド・ラスタライザーは変わっている (呼ぶ側が戻す)。
     bool Run(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error);
+    // 速度の絵 (Velocity.h): 用意して、場面の深度 (in.depthView) からカメラの動きを絵全体に書き、動いた物を上に描くための
+    // 描き先 (場面と同じサンプル数・大きさ) を返す。この後の Run が読む。できない (深度を読めない・絵を作れない): null と *error。
+    // 終わったとき、描き先・ビューポート・シェーダーは変わっている (呼ぶ側が戻す)。
+    ID3D11RenderTargetView* BeginVelocity(ID3D11Device* device, ID3D11DeviceContext* ctx, const Input& in, std::string* error);
+    // 前のフレームのカメラ (ワールド -> クリップ。揺らしなし)。無い (最初のフレーム・Forget の後): null。
+    const Mat4* PreviousViewProj() const { return hasPrevious_ ? &previousViewProj_ : nullptr; }
     // 自動露出の慣れと、前のフレームのカメラを忘れる (次は、すぐ合わせる・ブレない)。
     void Forget() {
         history_ = false;
@@ -99,7 +109,26 @@ private:
     Ptr<ID3D11ShaderResourceView> dofView_[2];
     uint32_t dofWidth_ = 0, dofHeight_ = 0;  // 作ったときの絵の大きさ
     bool history_ = false;  // ev_[evNow_] に前のフレームの EV がある
-    // 前のフレームのカメラ (ワールド -> クリップ。動きのブレ)。
+    // 速度の絵 (R16G16_FLOAT。場面と同じサンプル数)。velocityNow_: このフレームの分を書いた (Run が読む)。
+    Ptr<ID3D11Texture2D> velocity_;
+    Ptr<ID3D11RenderTargetView> velocityTarget_;
+    Ptr<ID3D11ShaderResourceView> velocityView_;
+    uint32_t velocityWidth_ = 0, velocityHeight_ = 0;
+    unsigned velocitySamples_ = 0;
+    // TAA の絵 (1 サンプルの HDR を 2 枚。今のフレームは taaNow_ に書き、次のフレームはそれを前の絵として読む)。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> taa_[2];
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> taaTarget_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> taaView_[2];
+    uint32_t taaWidth_ = 0, taaHeight_ = 0;
+    int taaNow_ = 0;
+    bool taaHistory_ = false;  // taaView_[taaNow_] に前のフレームの絵がある
+    // 物ごとの動きのブレの四角 (Motion.h の kMotionTile 四方ごとの一番長い動き / そのまわり 3 x 3 の一番長い動き)。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> motionTiles_[2];
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> motionTilesTarget_[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> motionTilesView_[2];
+    uint32_t motionTilesWidth_ = 0, motionTilesHeight_ = 0;
+    bool velocityNow_ = false;
+    // 前のフレームのカメラ (ワールド -> クリップ。揺らしなし。速度の絵・動きのブレ)。Run の最後に今のものにする。
     Mat4 previousViewProj_;
     bool hasPrevious_ = false;
 };

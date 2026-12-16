@@ -24,6 +24,14 @@ enum class AutoSaveInterval {
     RM_ITEM(Label="60 分") Min60,
 };
 
+// ペンタブ・液タブの筆圧をどこから読むか (docs/PAINT.md 6 章。platform/PenInput.h)。
+RM_ENUM(Label="ペンの読み方")
+enum class PenInput {
+    RM_ITEM(Label="自動") Auto,
+    RM_ITEM(Label="Windows Ink") WindowsInk,
+    RM_ITEM(Label="WinTab") WinTab,
+};
+
 RM_STRUCT(Label="オプション")
 struct Options {
     // theme::Themes() のどれかの ID (専用の画面で選ぶので、インスペクターには無い): 組み込みの
@@ -33,6 +41,7 @@ struct Options {
     RM_PROPERTY(Edit, Label="言語") UiLanguage language = UiLanguage::Japanese;
     RM_PROPERTY(Edit, Label="自動保存の間隔", Tooltip="開いているプロジェクトに未保存の変更があれば、この間隔で保存します") AutoSaveInterval autoSave = AutoSaveInterval::Min5;
     RM_PROPERTY(Edit, Label="エディターの自動アップデート", Tooltip="新しい版を自動で入れます (配布の仕組みができたら効きます)") bool autoUpdate = true;
+    RM_PROPERTY(Edit, Label="ペンの読み方", Tooltip="ペンタブ・液タブの筆圧をどこから読むか。自動: Windows Ink が来ればそれ、来なければ WinTab。筆圧が効かないときは、もう一方に決めて試してください") PenInput penInput = PenInput::Auto;
 };
 
 inline int Minutes(AutoSaveInterval a) {

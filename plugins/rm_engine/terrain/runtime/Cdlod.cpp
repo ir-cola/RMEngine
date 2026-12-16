@@ -179,38 +179,6 @@ bool AnyHoles(const TerrainData& t) {
     return false;
 }
 
-void PackChunkHeights(const TerrainData& t, int chunk, bool holes, std::vector<uint16_t>& heights, std::vector<uint8_t>& holeBytes) {
-    heights.clear();
-    holeBytes.clear();
-    if (chunk < 0 || static_cast<size_t>(chunk) >= t.chunks.size() || !t.chunks[static_cast<size_t>(chunk)]) return;
-    const TerrainChunk& c = *t.chunks[static_cast<size_t>(chunk)];
-    heights.resize(c.heights.size());
-    for (size_t k = 0; k < c.heights.size(); ++k) heights[k] = Quantize(c.heights[k], t.size.low, t.size.high);
-    if (holes) {
-        holeBytes.assign(c.heights.size(), 0);
-        for (size_t k = 0; k < c.holes.size() && k < holeBytes.size(); ++k) holeBytes[k] = c.holes[k] != 0 ? 255 : 0;
-    }
-}
-
-void PackHeights(const TerrainData& t, bool holes, std::vector<uint16_t>& heights, std::vector<uint8_t>& holeBytes) {
-    const size_t width = static_cast<size_t>(t.PointsX()), depth = static_cast<size_t>(t.PointsZ());
-    heights.assign(width * depth, 0);
-    holeBytes.assign(holes ? width * depth : 0, 0);
-    std::vector<uint16_t> h;
-    std::vector<uint8_t> o;
-    for (size_t i = 0; i < t.chunks.size(); ++i) {
-        PackChunkHeights(t, static_cast<int>(i), holes, h, o);
-        const PointRect r = ChunkPointRect(t, static_cast<int>(i));
-        if (h.size() != static_cast<size_t>(r.width) * static_cast<size_t>(r.depth)) continue;
-        for (int j = 0; j < r.depth; ++j) {
-            const size_t from = static_cast<size_t>(j) * static_cast<size_t>(r.width);
-            const size_t to = static_cast<size_t>(r.z + j) * width + static_cast<size_t>(r.x);
-            std::copy_n(h.begin() + static_cast<std::ptrdiff_t>(from), r.width, heights.begin() + static_cast<std::ptrdiff_t>(to));
-            if (holes) std::copy_n(o.begin() + static_cast<std::ptrdiff_t>(from), r.width, holeBytes.begin() + static_cast<std::ptrdiff_t>(to));
-        }
-    }
-}
-
 bool ChunksNear(const TerrainData& t, float x, float z, float radius, int& x0, int& z0, int& x1, int& z1) {
     const float span = t.size.cell * static_cast<float>(kChunkCells);
     if (!(span > 0) || !(radius >= 0) || !std::isfinite(x) || !std::isfinite(z)) return false;

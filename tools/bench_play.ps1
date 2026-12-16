@@ -17,9 +17,11 @@
 #   入れたままにする)
 # -RainCloud は気候の地図に雨雲 (降る量 60) を塗る: x -60..60 m・z -100..20 m (見本のキャラクターのいる所) と、
 #   z 200..320 m (遠くの雨の幕と空の雨雲)。-Weather と一緒に使える (-Weather なし: 晴れの天気に雨雲だけ)
+# -Finish F は設定「仕上げ」を変えて測る (taa: TAA / blur: 動きのブレ / taablur: 両方 / velocity: 速度の絵を見る)
 # Hub の設定 (最近のプロジェクトの一覧) は、終わったら元に戻す (計るためのプロジェクトを残さない)
 param([string]$Template = 'game_x_3d/game_3d', [int]$Frames = 300, [string]$Config = 'Release', [ValidateSet('scene', 'game')][string]$View = 'game', [switch]$Debug, [int]$Many = 0,
-    [int]$TerrainChunks = 0, [ValidateSet('', 'clear', 'rain', 'downpour', 'storm', 'snow', 'blizzard')][string]$Weather = '', [switch]$RainCloud, [switch]$Edit)
+    [int]$TerrainChunks = 0, [ValidateSet('', 'clear', 'rain', 'downpour', 'storm', 'snow', 'blizzard')][string]$Weather = '', [switch]$RainCloud, [switch]$Edit,
+    [ValidateSet('', 'taa', 'blur', 'taablur', 'velocity')][string]$Finish = '')
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
@@ -73,19 +75,29 @@ public static class RmBenchTerrain {
     $terrain.chunksX = $TerrainChunks
     $terrain.chunksZ = $TerrainChunks
     $kinds = @($terrain.foliage | Where-Object { $_ } | ForEach-Object { [int]$_.id })
-    $chunks = [Collections.ArrayList]::new()
+    # 区画は 1 つずつのファイル (形式 2。docs/TERRAIN.md 段階 10: <ファイル>~/x_z.rmchunk)。見出しの stamps は空 (どの区画も
+    # 読む)。前は区画を見出しの中に入れていたので、128 x 128 区画では JSON が大きすぎて書けなかった (2026-12-14)
+    $parts = $file.FullName + '~'
+    if (Test-Path $parts) { Remove-Item $parts -Recurse -Force }
+    New-Item -ItemType Directory -Force $parts | Out-Null
+    $foliage = '[' + ($kinds -join ',') + ']'
+    $utf8 = [Text.UTF8Encoding]::new($false)
     for ($cz = 0; $cz -lt $TerrainChunks; $cz++) {
         for ($cx = 0; $cx -lt $TerrainChunks; $cx++) {
-            $c = [ordered]@{ x = $cx; z = $cz; heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high) }
+            $heights = [RmBenchTerrain]::Heights($cx, $cz, $TerrainChunks, $terrain.cell, $terrain.low, $terrain.high)
+            $more = ''
             if ($kinds.Count -gt 0) {
-                $c.foliage = $kinds
-                $c.density = [RmBenchTerrain]::Density($cx, $cz, $TerrainChunks, $terrain.cell, $kinds.Count)
+                $density = [RmBenchTerrain]::Density($cx, $cz, $TerrainChunks, $terrain.cell, $kinds.Count)
+                $more = ",`"foliage`":$foliage,`"density`":`"$density`""
             }
-            [void]$chunks.Add([pscustomobject]$c)
+            $json = "{`"kind`":`"rm_engine.terrain_chunk`",`"format`":1,`"chunk`":{`"x`":$cx,`"z`":$cz,`"heights`":`"$heights`"$more}}"
+            [IO.File]::WriteAllText((Join-Path $parts "${cx}_${cz}.rmchunk"), $json, $utf8)
         }
     }
-    $terrain.chunks = $chunks.ToArray()
-    [IO.File]::WriteAllText($file.FullName, ($terrain | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    $terrain.format = 2
+    $terrain.chunks = @()
+    $terrain | Add-Member -NotePropertyName stamps -NotePropertyValue '' -Force
+    [IO.File]::WriteAllText($file.FullName, ($terrain | ConvertTo-Json -Depth 8), $utf8)
     $half = $TerrainChunks * 64 * [double]$terrain.cell / 2
     foreach ($sf in Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmscene') {
         $scene = [IO.File]::ReadAllText($sf.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -199,6 +211,28 @@ public static class RmBenchEngineKey {
         $scene | Add-Member -NotePropertyName settings -NotePropertyValue $list.ToArray() -Force
         [IO.File]::WriteAllText($sf.FullName, ($scene | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
         Write-Host "$($sf.Name): 天候 $(if ($Weather) { $Weather } else { '(晴れ)' })$(if ($RainCloud) { ' + 雨雲' })"
+    }
+}
+if ($Finish) {
+    # シーンの設定「仕上げ」を変える (docs/POST_EFFECTS.md 14 章): taa: ギザギザ取りを TAA / blur: 動きのブレ (物ごと・カメラ) /
+    # taablur: 両方 / velocity: 速度の絵だけ (確かめ用の表示)
+    foreach ($sf in Get-ChildItem (Join-Path $dir 'Project\Assets') -Recurse -Filter '*.rmscene') {
+        $scene = [IO.File]::ReadAllText($sf.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        $list = [Collections.ArrayList]::new()
+        if ($scene.PSObject.Properties['settings']) { foreach ($s in $scene.settings) { [void]$list.Add($s) } }
+        $f = $list | Where-Object { $_.type -eq 'rm::game_x_3d::Finish' } | Select-Object -First 1
+        if (-not $f) {
+            $f = [pscustomobject]@{ type = 'rm::game_x_3d::Finish'; data = [pscustomobject]@{} }
+            [void]$list.Add($f)
+        }
+        if ($Finish -in @('taa', 'taablur')) { $f.data | Add-Member -NotePropertyName antiAlias -NotePropertyValue 'Taa' -Force }
+        if ($Finish -in @('blur', 'taablur')) {
+            $f.data | Add-Member -NotePropertyName motionBlur -NotePropertyValue ([ordered]@{ enabled = $true; strength = 0.5; maxLength = 4; cameraMotion = $true }) -Force
+        }
+        if ($Finish -eq 'velocity') { $f.data | Add-Member -NotePropertyName showVelocity -NotePropertyValue $true -Force }
+        $scene | Add-Member -NotePropertyName settings -NotePropertyValue $list.ToArray() -Force
+        [IO.File]::WriteAllText($sf.FullName, ($scene | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+        Write-Host "$($sf.Name): 仕上げ $Finish"
     }
 }
 $project = Join-Path $dir 'Project\Project.rmpf'

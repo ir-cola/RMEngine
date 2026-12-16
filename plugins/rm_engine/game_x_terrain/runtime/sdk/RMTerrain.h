@@ -8,6 +8,7 @@
 //   float grass = rm::Terrain::LayerWeight(pos, "草地"); // その層の濃さ 0..1 (地面が無い・無い名前: 0)
 //   rm::Terrain::Lower(pos, 3.f, 1.5f);                 // 半径 3 m を 真ん中で 1.5 m 下げる (爆発の穴・掘る)
 //   rm::Terrain::Raise(pos, 5.f, 2.f);                  // 上げる。Smooth (ならす)・Flatten (平らに)・Dig / Fill (穴) も
+//   rm::Terrain::SetGrassDistance(400.f);               // 草を描く距離 (m)。見せ場だけ遠くまで生やす・遅い PC では近くだけに
 //
 // 地面は、シーンに置いた地形 (有効な部品「地形」) の三角形 (描く三角形・物理の当たりと同じ)。いくつもの地形が重なる所は
 // 一番高い地面 (層もその地形のもの)。pos は x と z を使う。層の濃さは描く絵と同じ混ぜ方 (まわりの 4 点から線形に)。
@@ -85,6 +86,18 @@ inline bool Flatten(Vec3 pos, float radius, float height, float strength = 1.f) 
 inline bool Dig(Vec3 pos, float radius) { return detail::Shape(4, pos, radius, 1, 0); }
 // 穴を埋める。
 inline bool Fill(Vec3 pos, float radius) { return detail::Shape(5, pos, radius, 1, 0); }
+// --- 草を描く距離 (版 4。部品「地形」の「草を描く距離」。Play の間だけ)。 ---
+// 全部の地形の草を描く距離を `meters` m に。地形が無い: false。
+inline bool SetGrassDistance(float meters) {
+    const RmTerrainApi* a = detail::Api();
+    return a && a->grassDistance(rm::Api()->ctx, meters < 0 ? 0 : meters) >= 0;
+}
+// 今の草を描く距離 (m)。地形が無い: 0。
+inline float GrassDistance() {
+    const RmTerrainApi* a = detail::Api();
+    const float m = a ? a->grassDistance(rm::Api()->ctx, -1.f) : 0.f;
+    return m > 0 ? m : 0.f;
+}
 }  // namespace Terrain
 
 }  // namespace rm

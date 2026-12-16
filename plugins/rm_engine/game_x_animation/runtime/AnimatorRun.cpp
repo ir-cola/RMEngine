@@ -1,6 +1,7 @@
 #include "rm_engine/game_x_animation/runtime/AnimatorRun.h"
 
 #include "rm_engine/game_x_animation/runtime/AnimatorLogic.h"
+#include "rm_engine/space3d/runtime/View.h"
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +61,7 @@ void BindModel(AnimatorRun& run, std::shared_ptr<const space3d::SkinData> skin, 
         run.player.BindMorphs(run.skin->morphs, run.skin->morphDefaults);
     }
     run.morphs = run.skin ? run.skin->morphDefaults : std::vector<float>{};
+    for (AnimatorRun::BoneSet& b : run.boneSets) b.bone = run.skin ? run.skin->skeleton.Find(b.name) : -1;
     BindLayers(run);
     run.started = false;
     run.playing.clear();
@@ -68,7 +70,35 @@ void BindModel(AnimatorRun& run, std::shared_ptr<const space3d::SkinData> skin, 
     run.moving = false;
     run.dirty = false;
     run.skippedDt = 0;
+    run.drive = {};  // (骨の番号は前のモデルのもの: 置く側が読み直したモデルで作り直す)
 }
+
+namespace {
+
+// スクリプトが置いた骨 (モデルの空間) を、親の空間の姿勢に直して入れる。親から順に (置いた骨の子の置いた骨も正しくなる)。
+void ApplyBoneSets(const AnimatorRun& run, animation3d::Pose& pose) {
+    if (run.boneSets.empty() || !run.skin) return;
+    const auto& bones = run.skin->skeleton.bones;
+    std::vector<const AnimatorRun::BoneSet*> set(bones.size(), nullptr);
+    for (const AnimatorRun::BoneSet& b : run.boneSets) {
+        if (b.bone >= 0 && static_cast<size_t>(b.bone) < bones.size()) set[static_cast<size_t>(b.bone)] = &b;
+    }
+    std::vector<space3d::Mat4> model(bones.size());
+    for (size_t i = 0; i < bones.size() && i < pose.size(); ++i) {
+        const int up = bones[i].parent;
+        const bool child = up >= 0 && static_cast<size_t>(up) < i;
+        const space3d::Mat4 parent = child ? model[static_cast<size_t>(up)] : space3d::Mat4{};
+        if (set[i]) {
+            if (set[i]->hasPosition) {
+                if (const auto in = space3d::Inverse(parent)) pose[i].t = space3d::TransformPoint(*in, set[i]->position);
+            }
+            pose[i].r = space3d::QuatNormalize(space3d::QuatConjugate(space3d::DecomposeTRS(parent).r) * set[i]->rotation);
+        }
+        model[i] = child ? parent * space3d::TRSMatrix(pose[i]) : space3d::TRSMatrix(pose[i]);
+    }
+}
+
+}  // namespace
 
 void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<const space3d::ClipEvent*>& fired, uint64_t (*next)(),
                   const PoseHook* post) {
@@ -117,8 +147,10 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
     if (layered || !run.blend.empty()) changed = true;  // (混ぜている・重ねている間は、重みが変わるので毎フレーム)
     const bool hooked = post && *post;
     if (hooked) changed = true;  // (IK・揺れは目標や地面で毎フレーム変わる)
+    const bool driven = run.drive.Active();
+    if (driven) changed = true;  // (外から置く姿勢は毎フレーム変わる)
     // 遠い・見えない物 (段階 7): 前の骨の行列のまま (姿勢の版も変えない: 影も使い回す)。時刻とイベントは上で進めた。
-    if (run.skipPose && run.version != 0) {
+    if (run.skipPose && run.version != 0 && !driven) {
         ++run.skippedPoses;
         run.skippedDt += step;  // (次に作るフレームの揺れ・IK に渡す)
         // 変わったこと (SetBlendShape・SetTime・クリップの進み) は、次に姿勢を作るフレームまで持つ (捨てると、止めている
@@ -161,6 +193,12 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
             for (size_t k = 0; k < run.skin->morphs.size() && k < run.morphs.size(); ++k) {
                 if (run.skin->morphs[k] == name) run.morphs[k] = weight;
             }
+        }
+        ApplyBoneSets(run, p.MutablePose());
+        if (driven) {
+            animation3d::DriveModelPose(run.skin->skeleton, run.drive.bones, run.drive.model, run.drive.weight, p.MutablePose(), &run.drive.before);
+        } else {
+            run.drive.before.clear();
         }
         if (hooked) (*post)(p.MutablePose());
         p.FinishPose(*run.skin, run.bones);
@@ -313,6 +351,36 @@ float BlendShapeOf(const AnimatorRun& run, std::string_view name) {
         if (n == name) return w;
     }
     return 0.f;
+}
+
+bool SetBone(AnimatorRun& run, std::string_view bone, const Vec3* position, space3d::Quat rotation) {
+    const float length2 = space3d::QuatDot(rotation, rotation);
+    if (!std::isfinite(length2) || !(length2 > 0) || bone.empty()) return false;
+    if (position && !(std::isfinite(position->x) && std::isfinite(position->y) && std::isfinite(position->z))) return false;
+    AnimatorRun::BoneSet* b = nullptr;
+    for (AnimatorRun::BoneSet& s : run.boneSets) {
+        if (s.name == bone) b = &s;
+    }
+    if (!b) {
+        b = &run.boneSets.emplace_back();
+        b->name = bone;
+        b->bone = run.skin ? run.skin->skeleton.Find(bone) : -1;
+        run.dirty = true;
+    }
+    const Vec3 at = position ? *position : Vec3{0, 0, 0};
+    const space3d::Quat q = space3d::QuatNormalize(rotation);
+    if (b->hasPosition != (position != nullptr) || !(b->position == at) || !(b->rotation == q)) {
+        b->hasPosition = position != nullptr;
+        b->position = at;
+        b->rotation = q;
+        run.dirty = true;  // (次の StepAnimator で作り直す)
+    }
+    return !run.skin || b->bone >= 0;
+}
+
+void ClearBone(AnimatorRun& run, std::string_view bone) {
+    const size_t removed = std::erase_if(run.boneSets, [&](const AnimatorRun::BoneSet& b) { return bone.empty() || b.name == bone; });
+    if (removed > 0) run.dirty = true;
 }
 
 void SetLayerWeight(AnimatorRun& run, std::string_view layer, float weight) {

@@ -97,6 +97,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_x_3d::kWorldDrawPoint, kDraw);
     // スクリプト: rm::Sky::SetWeather / SetRain / SetWind ... (sdk/RMWeather.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptWeatherPart());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptWeatherPart3());
 }
 
 }  // namespace rm::weather

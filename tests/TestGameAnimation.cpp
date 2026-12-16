@@ -895,6 +895,49 @@ RM_TEST(GameAnim_BlendShapesFromClipAndScript) {
     CHECK(Near(run.morphs[1], 0.4f));
 }
 
+// 骨をスクリプトから置く (SetBone): モデルの空間の位置と回転になり、置かない子はついて来る。回転だけなら位置は親に
+// ついて行く。数でない値・無い骨は false。ClearBone で元の姿勢に戻る。
+RM_TEST(GameAnim_SetBoneFromScript) {
+    const game_x_3d::SkinnedModel m = Legs();
+    Animator a;
+    AnimatorRun run;
+    const auto& bones = m.skin->skeleton.bones;
+    int child = -1;
+    for (size_t i = 0; i < bones.size() && child < 0; ++i) {
+        if (bones[i].parent > 0) child = static_cast<int>(i);
+    }
+    CHECK(child > 0);
+    const int top = bones[static_cast<size_t>(child)].parent;
+    const std::string topName = bones[static_cast<size_t>(top)].name, childName = bones[static_cast<size_t>(child)].name;
+    const Vec3 at{0.3f, 1.2f, -0.4f};
+    const space3d::Quat turn = space3d::QuatAxisAngle({1, 0, 0}, 0.7f);
+    CHECK(SetBone(run, topName, &at, turn));  // (モデルを読む前: 読んだときに効く)
+    BindModel(run, m.skin, m.clips);
+    std::vector<const space3d::ClipEvent*> fired;
+    StepAnimator(run, a, 0.1f, fired, &NextForTest);
+    const space3d::Mat4* top1 = BoneModelMatrix(run, topName);
+    CHECK(top1 != nullptr);
+    const space3d::BoneTRS put = space3d::DecomposeTRS(*top1);
+    CHECK(Near(put.t.x, at.x, 1e-4f) && Near(put.t.y, at.y, 1e-4f) && Near(put.t.z, at.z, 1e-4f));
+    CHECK(std::abs(space3d::QuatDot(put.r, turn)) > 0.9999f);
+    // 子は、親から見た休みの場所のまま
+    const Vec3 want = space3d::TransformPoint(*top1, bones[static_cast<size_t>(child)].rest.t);
+    const Vec3 got = space3d::DecomposeTRS(*BoneModelMatrix(run, childName)).t;
+    CHECK(Near(got.x, want.x, 1e-3f) && Near(got.y, want.y, 1e-3f) && Near(got.z, want.z, 1e-3f));
+    // 回転だけ: 場所は変わらない
+    CHECK(SetBone(run, childName, nullptr, space3d::Quat{}));
+    StepAnimator(run, a, 0.f, fired, &NextForTest);
+    const space3d::BoneTRS c = space3d::DecomposeTRS(*BoneModelMatrix(run, childName));
+    CHECK(Near(c.t.x, want.x, 1e-3f) && Near(c.t.y, want.y, 1e-3f) && Near(c.t.z, want.z, 1e-3f));
+    CHECK(std::abs(space3d::QuatDot(c.r, space3d::Quat{})) > 0.9999f);
+    CHECK(!SetBone(run, "無い骨", &at, turn));
+    const Vec3 bad{std::nanf(""), 0, 0};
+    CHECK(!SetBone(run, topName, &bad, turn) && !SetBone(run, topName, &at, {0, 0, 0, 0}));
+    ClearBone(run, "");
+    StepAnimator(run, a, 0.f, fired, &NextForTest);
+    CHECK(std::abs(space3d::QuatDot(space3d::DecomposeTRS(*BoneModelMatrix(run, topName)).r, turn)) < 0.9999f);
+}
+
 // 揺れる骨 (AnimatorSprings.h): 部品の鎖とモデルの VRM の設定から鎖を作り、姿勢を揺らす。部品が変わったら作り直す。
 RM_TEST(GameAnim_SpringBonesFromComponentAndModel) {
     const game_x_3d::SkinnedModel m = Legs();

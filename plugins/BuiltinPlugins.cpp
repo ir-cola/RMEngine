@@ -20,6 +20,9 @@
 #include "rm_engine/game_x_particles/editor/Connector.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
+#include "rm_engine/particles_x_2d/editor/Connector.h"
+#include "rm_engine/particles_x_2d/runtime/Id.h"
+#include "rm_engine/animation_x_physics/editor/Register.h"
 #include "rm_engine/animation_x_physics/runtime/Id.h"
 #include "rm_engine/audio_x_physics/runtime/Id.h"
 #include "rm_engine/easy_controls/runtime/Id.h"
@@ -66,6 +69,8 @@
 #include "rm_engine/game_x_2d/runtime/Id.h"
 #include "rm_engine/game_x_terrain/editor/Connector.h"
 #include "rm_engine/game_x_terrain/runtime/Id.h"
+#include "rm_engine/illustration/editor/IllustSoftware.h"
+#include "rm_engine/illustration/runtime/Id.h"
 #include "rm_engine/terrain_x_physics/runtime/Id.h"
 #include "rm_engine/terrain_x_navigation/runtime/Id.h"
 #include "rm_engine/climate_x_3d/runtime/Id.h"
@@ -79,6 +84,15 @@
 #include "rm_engine/tilemap_x_physics/runtime/Id.h"
 #include "rm_engine/physics/editor/Connector.h"
 #include "rm_engine/physics/runtime/Id.h"
+#include "rm_engine/vehicles/editor/Register.h"
+#include "rm_engine/vehicles/runtime/Id.h"
+#include "rm_engine/vehicles_x_audio/runtime/Id.h"
+#include "rm_engine/decals/editor/Register.h"
+#include "rm_engine/mesh_edit/runtime/Id.h"
+#include "rm_engine/game_x_mesh_edit/editor/Register.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Id.h"
+#include "rm_engine/decals/runtime/Id.h"
+#include "rm_engine/decals_x_physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/debug_console/editor/Connector.h"
@@ -108,10 +122,12 @@ namespace rm::editor {
 std::span<const BuiltinPlugin> BuiltinPlugins() {
     static constexpr BuiltinPlugin kPlugins[] = {
         {game_production::kPluginId, &game_production::RegisterEditor},
+        {illustration::kPluginId, &illustration::RegisterEditor},
         {audio::kPluginId, &audio::RegisterEditor},
         {particles::kPluginId, nullptr},
         {game_x_particles::kPluginId, &game_x_particles::RegisterEditor},
         {particles_x_physics::kPluginId, nullptr},
+        {particles_x_2d::kPluginId, &particles_x_2d::RegisterEditor},  // パーティクルを 2D の絵にスプライトとの前後で・タブの 2D のプレビュー
         {weather::kPluginId, &weather::RegisterEditor},
         {weather_x_physics::kPluginId, nullptr},
         {climate::kPluginId, &climate::RegisterEditor},
@@ -123,7 +139,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_x_3d::kPluginId, &game_x_3d::RegisterEditor},
         {game_x_animation_tab::kPluginId, &game_x_animation_tab::RegisterEditor},  // アニメーション タブ (3D・2D が答える)
         {game_x_animation::kPluginId, &game_x_animation::RegisterEditor},
-        {animation_x_physics::kPluginId, nullptr},  // ルートモーションを物理のキャラクターの速さに (ランタイムだけ)
+        {animation_x_physics::kPluginId, &animation_x_physics::RegisterEditor},  // ルートモーションを物理のキャラクターの速さに・ラグドール (エディター: 骨の欄・骨から作る・体の線)
         {audio_x_physics::kPluginId, nullptr},      // 音の「壁でこもる」に物理の光線で答える (ランタイムだけ)
         {space2d::kPluginId, nullptr},
         {game_x_2d::kPluginId, &game_x_2d::RegisterEditor},
@@ -136,6 +152,12 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_x_tilemap::kPluginId, &game_x_tilemap::RegisterEditor},
         {tilemap_x_physics::kPluginId, &tilemap_x_physics::RegisterEditor},  // タイルの当たりを物理の動かない形に・当たりの線
         {physics::kPluginId, &physics::RegisterEditor},
+        {vehicles::kPluginId, &vehicles::RegisterEditor},  // 乗り物: 部品「乗り物」・システム・rm::Vehicle・乗り物の操作 (エディター: タイヤの線)
+        {mesh_edit::kPluginId, nullptr},  // 形の加工: 斬る・切り口のふた・穴のある多角形の三角形分割 (純粋な計算だけ)
+        {game_x_mesh_edit::kPluginId, &game_x_mesh_edit::RegisterEditor},  // 部品「斬れる」「刃」・rm::Slice・かけらを消す (エディター: 刃の線・試し斬り)
+        {decals::kPluginId, &decals::RegisterEditor},  // デカール: 部品「デカール」・描き手・rm::Decals (エディター: 箱の線)
+        {decals_x_physics::kPluginId, nullptr},        // テンプレートのスクリプト 弾の跡を撃つ と、その見本 (ランタイムだけ)
+        {vehicles_x_audio::kPluginId, nullptr},     // 部品「エンジンの音」: 音源のピッチと音量を乗り物の回転数から (ランタイムだけ)
         {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
         {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
         {easy_controls_x_2d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動 (横から・上から)・簡易カメラ (2D。ランタイムだけ)

@@ -188,8 +188,10 @@ public:
         state_.halfWidth = std::clamp(std::isfinite(state_.halfWidth) ? state_.halfWidth : 50.f, kMinHalfWidth, kMaxHalfWidth);
         if (!std::isfinite(state_.center.x) || !std::isfinite(state_.center.y)) state_.center = {0, 0};
         if (map->kinds.empty() || !FindKind(*map, state_.kind)) state_.kind = map->kinds.empty() ? 0 : map->kinds.front().id;
+        if (map->regions.empty() || !FindRegion(*map, state_.region)) state_.region = map->regions.empty() ? 0 : map->regions.front().id;
         state_.tool = std::clamp(state_.tool, 0, kTools - 1);
-        state_.weatherLayer = state_.weatherLayer == 0 ? 0 : 1;
+        state_.weatherLayer = std::clamp(state_.weatherLayer, 0, 2);
+        state_.previewMinutes = std::isfinite(state_.previewMinutes) ? std::clamp(state_.previewMinutes, 0.f, 100000.f) : 0.f;
         state_.view = std::clamp(state_.view, 0, 4);
         state_.clouds = std::isfinite(state_.clouds) ? std::clamp(state_.clouds, 0.f, 100.f) : 80.f;
         state_.rain = std::isfinite(state_.rain) ? std::clamp(state_.rain, 0.f, 100.f) : 60.f;
@@ -242,7 +244,7 @@ private:
             add(z.world.m[3][0] - reach, z.world.m[3][2] - reach);
             add(z.world.m[3][0] + reach, z.world.m[3][2] + reach);
         }
-        for (const MapLayer layer : {MapLayer::Climate, MapLayer::Clouds, MapLayer::Rain}) {
+        for (const MapLayer layer : {MapLayer::Climate, MapLayer::Clouds, MapLayer::Rain, MapLayer::Weather}) {
             const PaintGrid g = PaintOf(map, layer);
             if (g.Empty()) continue;
             const float cs = CellSizeOf(map);
@@ -263,8 +265,13 @@ private:
     }
 
     // --- 地図 ---------------------------------------------------------------------------------
-    // 描いている層: 気候の側は気候、天候の側は雲か雨雲。
-    MapLayer Layer() const { return state_.mode != 1 ? MapLayer::Climate : state_.weatherLayer == 0 ? MapLayer::Clouds : MapLayer::Rain; }
+    // 描いている層: 気候の側は気候、天候の側は雲・雨雲・天気 (天気の地域)。
+    MapLayer Layer() const {
+        if (state_.mode != 1) return MapLayer::Climate;
+        return state_.weatherLayer == 0 ? MapLayer::Clouds : state_.weatherLayer == 2 ? MapLayer::Weather : MapLayer::Rain;
+    }
+    // 地図に見せる時刻 (今の地図の時計からの秒): 層「天気」の「見る時刻」。Play 中は今の天気。
+    double PreviewSeconds(const SceneViewHost& host) const { return host.playing ? 0.0 : static_cast<double>(state_.previewMinutes) * 60.0; }
     // 地図の左上の道具の列 (シーンビューの左の列と同じ所)。
     static Rect ToolsRect(const Rect& map) { return {map.x + 7, map.y + 7, kToolSquare, kTools * kToolSquare + (kTools - 1) * kToolGap}; }
     bool OverTools(ui::Context& c, const Rect& map) const {
@@ -319,7 +326,7 @@ private:
             w::DrawSurface(c, r, w::Surface::Sunken, 0);
         }
         c.PushClip(r);
-        const ClimateField field(host.scene);
+        const ClimateField field(host.scene, PreviewSeconds(host));
         if (state_.view == 0) {
             DrawPaint(c, r, map);
         } else {
@@ -441,10 +448,12 @@ private:
         const int id = erase                         ? 0
                        : layer == MapLayer::Clouds   ? CloudCellOf(state_.clouds)
                        : layer == MapLayer::Rain     ? CloudCellOf(state_.rain)
+                       : layer == MapLayer::Weather  ? state_.region
                                                      : state_.kind;
+        const bool known = layer == MapLayer::Climate ? FindKind(map, id) != nullptr : layer == MapLayer::Weather ? FindRegion(map, id) != nullptr : true;
         // (押して離したのが同じフレームに届いたクリックも、1 回塗る)
         const bool down = b.held || (b.clicked && c.MousePressed());
-        if (down && (erase || layer != MapLayer::Climate || FindKind(map, id))) {
+        if (down && (erase || known)) {
             const Vec2 at = v.ToWorld(in.mouseX, in.mouseY);
             const float cs = CellSizeOf(map);
             // 1 回押した所に塗る (雨雲の筆: 真ん中ほど濃く、ぼかし)。
@@ -479,9 +488,10 @@ private:
             const PaintGrid done = std::move(stroke_);
             stroke_ = {};
             const MapLayer l = strokeLayer_;
-            const char* label = l == MapLayer::Clouds ? (erase ? "地図の雲を消す" : "地図に雲を塗る")
-                                : l == MapLayer::Rain ? (erase ? "地図の雨雲を消す" : "地図に雨雲を塗る")
-                                                      : (erase ? "気候の地図を消す" : "気候の地図に塗る");
+            const char* label = l == MapLayer::Clouds    ? (erase ? "地図の雲を消す" : "地図に雲を塗る")
+                                : l == MapLayer::Rain    ? (erase ? "地図の雨雲を消す" : "地図に雨雲を塗る")
+                                : l == MapLayer::Weather ? (erase ? "天気の地域を消す" : "天気の地域を塗る")
+                                                         : (erase ? "気候の地図を消す" : "気候の地図に塗る");
             EditMap(host, label, 0, [&done, l](ClimateMap& m) { SetPaint(m, done, l); });
         }
     }
@@ -518,7 +528,7 @@ private:
     void ClosePen(SceneViewHost& host, const ClimateMap& map) {
         ClimateShape s;
         s.layer = Layer();
-        s.kind = state_.kind;
+        s.kind = s.layer == MapLayer::Weather ? state_.region : state_.kind;
         s.clouds = std::clamp(state_.clouds, 0.f, 100.f);
         s.rain = std::clamp(state_.rain, 0.f, 100.f);
         s.soft = std::clamp(state_.soft, 0.f, 100.f);
@@ -526,8 +536,12 @@ private:
         pen_.clear();
         penDragging_ = false;
         if (s.layer == MapLayer::Climate && !FindKind(map, s.kind)) return;
+        if (s.layer == MapLayer::Weather && !FindRegion(map, s.kind)) return;
         const size_t index = map.shapes.size();
-        const char* label = s.layer == MapLayer::Clouds ? "雲をペンで囲む" : s.layer == MapLayer::Rain ? "雨雲をペンで囲む" : "気候をペンで囲む";
+        const char* label = s.layer == MapLayer::Clouds    ? "雲をペンで囲む"
+                            : s.layer == MapLayer::Rain    ? "雨雲をペンで囲む"
+                            : s.layer == MapLayer::Weather ? "天気の地域をペンで囲む"
+                                                           : "気候をペンで囲む";
         if (EditMap(host, label, 0, [&s](ClimateMap& m) { m.shapes.push_back(s); })) {
             selected_ = static_cast<int>(index);
         }
@@ -601,6 +615,7 @@ private:
                 dragOriginal_ = *s;
                 dragShape_ = *s;
                 if (s->layer == MapLayer::Climate && FindKind(map, s->kind)) state_.kind = s->kind;
+                if (s->layer == MapLayer::Weather && FindRegion(map, s->kind)) state_.region = s->kind;
             }
             c.RequestRedraw();
         }
@@ -681,7 +696,11 @@ private:
         }
         if (g.Empty()) return;
         std::unordered_map<int, Color> colors;
-        for (const ClimateKind& k : map.kinds) colors.emplace(k.id, k.color);
+        if (layer == MapLayer::Weather) {
+            for (const WeatherRegion& g2 : map.regions) colors.emplace(g2.id, g2.color);
+        } else {
+            for (const ClimateKind& k : map.kinds) colors.emplace(k.id, k.color);
+        }
         const Vec2 lo = v.ToWorld(r.x, r.Bottom()), hi = v.ToWorld(r.Right(), r.y);
         const int i0 = std::max(g.cellX, FloorCell(lo.x / cs)), i1 = std::min(g.cellX + g.width - 1, FloorCell(hi.x / cs));
         const int j0 = std::max(g.cellZ, FloorCell(lo.y / cs)), j1 = std::min(g.cellZ + g.depth - 1, FloorCell(hi.y / cs));
@@ -713,9 +732,15 @@ private:
 
     bool SameShown(const ClimateMap& m, MapLayer layer) const {
         const ClimateMap& s = shownMap_;
-        if (layer != shownLayer_ || s.cellSize != m.cellSize || s.shapes != m.shapes || s.kinds.size() != m.kinds.size()) return false;
+        if (layer != shownLayer_ || s.cellSize != m.cellSize || s.shapes != m.shapes || s.kinds.size() != m.kinds.size() || s.regions.size() != m.regions.size()) return false;
         for (size_t i = 0; i < s.kinds.size(); ++i) {
             if (s.kinds[i].id != m.kinds[i].id) return false;
+        }
+        for (size_t i = 0; i < s.regions.size(); ++i) {
+            if (s.regions[i].id != m.regions[i].id) return false;
+        }
+        if (layer == MapLayer::Weather) {
+            return s.regionCells == m.regionCells && s.regionX == m.regionX && s.regionZ == m.regionZ && s.regionWidth == m.regionWidth && s.regionDepth == m.regionDepth;
         }
         if (layer == MapLayer::Clouds) {
             return s.cloudCells == m.cloudCells && s.cloudX == m.cloudX && s.cloudZ == m.cloudZ && s.cloudWidth == m.cloudWidth && s.cloudDepth == m.cloudDepth;
@@ -754,8 +779,14 @@ private:
             switch (state_.view) {
                 case 1: w::DrawMapHeat(c, cell, theme::MapTemperature((h.temperature - kHeatColdest) / (kHeatHottest - kHeatColdest))); break;
                 case 2: w::DrawMapHeat(c, cell, theme::MapHumidity(h.humidity / 100.f)); break;
-                case 4: w::DrawMapHeat(c, cell, theme::MapRain(h.rainAmount / 100.f), h.rainWeight); break;
-                default: w::DrawMapHeat(c, cell, theme::MapClouds(h.cloudAmount / 100.f), h.cloudWeight); break;
+                case 4:  // (天気の地域の降水量の上に、描いた雨雲: 降るのは濃いほう)
+                    if (h.weatherWeight > 0) w::DrawMapHeat(c, cell, theme::MapRain(h.weather.precipitation / 100.f), h.weatherWeight);
+                    w::DrawMapHeat(c, cell, theme::MapRain(h.rainAmount / 100.f), h.rainWeight);
+                    break;
+                default:  // (天気の地域の雲の上に、塗った雲: 塗った雲が勝つ)
+                    if (h.weatherWeight > 0) w::DrawMapHeat(c, cell, theme::MapClouds(h.weather.clouds / 100.f), h.weatherWeight);
+                    w::DrawMapHeat(c, cell, theme::MapClouds(h.cloudAmount / 100.f), h.cloudWeight);
+                    break;
             }
         }
     }
@@ -787,6 +818,18 @@ private:
         if (ground) text += TrF(L" (地面 {:.0f} m)", *ground);
         text += h.cloudWeight > 0.005f ? TrF(L" ・ 雲 {:.0f} % ({:.0f} % 塗った所)", h.cloudAmount, h.cloudWeight * 100.f) : Tr(L" ・ 雲: 天気のまま");
         if (h.rainWeight > 0.005f) text += TrF(L" ・ 雨雲 {:.0f} % ({:.0f} % 描いた所)", h.rainAmount, h.rainWeight * 100.f);
+        if (h.weatherWeight > 0.005f) {  // 天気の地域: 一番多い地域の、今 (見る時刻) の天気予報の行
+            std::vector<float> weights;
+            field.Paint()->RegionWeights(at, weights);
+            const auto most = std::max_element(weights.begin(), weights.end());
+            const std::span<const WeatherRegion> regions = field.Paint()->Regions();
+            if (most != weights.end() && static_cast<size_t>(most - weights.begin()) < regions.size()) {
+                const WeatherRegion& g = regions[static_cast<size_t>(most - weights.begin())];
+                const ForecastStep step = ForecastStepAt(g, field.Clock());
+                const std::wstring now = step.entry >= 0 ? Utf8ToWide(TrU8(g.forecast[static_cast<size_t>(step.entry)].name)) : std::wstring();
+                text += TrF(L" ・ 天気: {} (地域「{}」 {:.0f} %)", now, Utf8ToWide(TrU8(g.name)), h.weatherWeight * 100.f);
+            }
+        }
         const float x = std::min(sx + 16.f, r.Right() - 320.f), y = std::min(sy + 18.f, r.Bottom() - 64.f);
         w::DrawMapReadout(c, std::max(x, r.x + 4), std::max(y, r.y + 4), text);
     }
@@ -814,10 +857,12 @@ private:
             screen(pen_);
             const Vec2 tail{in.mouseX, in.mouseY};
             const ClimateKind* k = FindKind(map, state_.kind);
-            const Color fill = Layer() == MapLayer::Clouds ? theme::MapClouds(state_.clouds / 100.f)
-                               : Layer() == MapLayer::Rain ? theme::MapRain(state_.rain / 100.f)
-                               : k                         ? k->color
-                                                           : Color{0, 0, 0, 0};
+            const WeatherRegion* g = FindRegion(map, state_.region);
+            const Color fill = Layer() == MapLayer::Clouds    ? theme::MapClouds(state_.clouds / 100.f)
+                               : Layer() == MapLayer::Rain    ? theme::MapRain(state_.rain / 100.f)
+                               : Layer() == MapLayer::Weather ? (g ? g->color : Color{0, 0, 0, 0})
+                               : k                            ? k->color
+                                                              : Color{0, 0, 0, 0};
             w::DrawMapShape(c, pts, false, fill, false, pen_.size() >= 3 ? 0 : -1, c.IsHovered(r) ? &tail : nullptr);
         }
     }
@@ -868,7 +913,7 @@ private:
                 const float to = kCellChoices[pick];
                 // 塗った所がその細かさの表に入りきらないと端が消えるので、変えずに知らせる。
                 const bool fits = ResampleFits(PaintOf(map), map.cellSize, to) && ResampleFits(PaintOf(map, MapLayer::Clouds), map.cellSize, to) &&
-                                  ResampleFits(PaintOf(map, MapLayer::Rain), map.cellSize, to);
+                                  ResampleFits(PaintOf(map, MapLayer::Rain), map.cellSize, to) && ResampleFits(PaintOf(map, MapLayer::Weather), map.cellSize, to);
                 if (!fits) {
                     log::Warn("気候の地図: 塗った所が広すぎて、マスの大きさを {:g} m にできません (塗った所の一辺が {:g} m までなら変えられます)", to,
                               to * static_cast<float>(kMaxPaintCells));
@@ -877,10 +922,12 @@ private:
                         const PaintGrid g = Resample(PaintOf(m), m.cellSize, to);
                         const PaintGrid clouds = Resample(PaintOf(m, MapLayer::Clouds), m.cellSize, to);
                         const PaintGrid rain = Resample(PaintOf(m, MapLayer::Rain), m.cellSize, to);
+                        const PaintGrid regions = Resample(PaintOf(m, MapLayer::Weather), m.cellSize, to);
                         m.cellSize = to;
                         SetPaint(m, g);
                         SetPaint(m, clouds, MapLayer::Clouds);
                         SetPaint(m, rain, MapLayer::Rain);
+                        SetPaint(m, regions, MapLayer::Weather);
                     });
                 }
             }
@@ -1096,6 +1143,160 @@ private:
         }
     }
 
+    // --- 層「天気」: 天気の地域の一覧と ＋ / 消す (選んだ形があれば、地域を選ぶとその形の地域が変わる)・見る時刻・
+    // 選んだ地域の値 (名前・色・変わり目・種・天気予報。天気予報の行はテンプレートから足せる) -------------------
+    void DrawRegionSide(ui::Context& c, const Rect& r, SceneViewHost& host, const ClimateMap& map, const ClimateShape* shape) {
+        const bool canEdit = CanEdit(host);
+        const double later = PreviewSeconds(host);
+        float y = r.y;
+        if (shape) {
+            const WeatherRegion* g = FindRegion(map, shape->kind);
+            y = DrawShapeRow(c, {r.x, y, r.w, r.Bottom() - y}, host, TrF(L"選んだ形: {}", g ? Utf8ToWide(TrU8(g->name)) : Tr(L"(無い地域)")));
+        }
+        Label(c, {r.x, y, r.w - 150, kRow}, Tr(L"天気の地域"), true);
+        const WeatherRegion* chosen = FindRegion(map, state_.region);
+        if (w::Button(c, "climate.region.add", {r.Right() - 144, y, 76, kRow}, Tr(L"＋ 足す"), w::ButtonKind::Secondary, canEdit)) AddRegion(host, map);
+        if (w::Button(c, "climate.region.remove", {r.Right() - 64, y, 64, kRow}, Tr(L"消す"), w::ButtonKind::Secondary, canEdit && chosen)) RemoveChosenRegion(host, map);
+        y += kRow + 4;
+        if (map.regions.empty()) {
+            Note(c, {r.x, y, r.w, 76},
+                 Tr(L"「＋ 足す」で地域を作り、天気予報に天気を足してから地図に塗ります。塗った所は、シーン全体の天気の代わりにその地域の天気になります (山の上は雪、海辺は雨 ...)。"));
+            return;
+        }
+        // (地図の時計 + 見る時刻: ClimateField と同じ。地図の時計はエディターでは 0 = Play の始め、Play 中は今)
+        const double clock = map.clock + later;
+        const float rowH = kRow + 2;
+        const float content = rowH * static_cast<float>(map.regions.size());
+        const float listH = std::min(content, std::max(rowH * 3, (r.Bottom() - y) * 0.3f));
+        const Rect list{r.x, y, r.w, listH};
+        const float scroll = w::BeginScroll(c, "climate.regions", list, content);
+        ui::TextStyle ts;
+        ts.color = theme::Text;
+        ui::TextStyle dim;
+        dim.color = theme::TextDim;
+        dim.h = ui::HAlign::Right;
+        for (size_t i = 0; i < map.regions.size(); ++i) {
+            const WeatherRegion& g = map.regions[i];
+            const Rect row{list.x, list.y - scroll + rowH * static_cast<float>(i), list.w, kRow};
+            if (w::Selectable(c, std::format("climate.g{}", g.id), row, g.id == state_.region).clicked) {
+                state_.region = g.id;
+                if (shape && shape->kind != g.id && canEdit) {  // 選んだ形の地域を変える
+                    const size_t index = static_cast<size_t>(selected_);
+                    const int id = g.id;
+                    EditMap(host, "形の天気の地域を変える", 0, [index, id](ClimateMap& m) {
+                        if (index < m.shapes.size()) m.shapes[index].kind = id;
+                    });
+                }
+            }
+            w::DrawSwatch(c, {row.x + 6, row.y + 5, 16, 16}, g.color);
+            c.P().Text({row.x + 30, row.y, row.w - 150, row.h}, Utf8ToWide(TrU8(g.name)), ts);
+            const ForecastStep step = ForecastStepAt(g, clock);
+            c.P().Text({row.Right() - 124, row.y, 116, row.h},
+                       step.entry >= 0 ? Utf8ToWide(TrU8(g.forecast[static_cast<size_t>(step.entry)].name)) : Tr(L"(天気予報なし)"), dim);
+        }
+        w::EndScroll(c, "climate.regions", list, content);
+        y = list.Bottom() + 10;
+        if (r.Bottom() - y < 40) return;
+
+        // 見る時刻: 地図 (塗り以外の「見る」)・一覧・カーソルの札が、Play の始めからこの分だけあとの天気になる。
+        const float labelW = std::floor(r.w * 0.42f);
+        Label(c, {r.x, y, labelW, kRow}, Tr(L"見る時刻 (分)"));
+        if (host.playing) {
+            Note(c, {r.x + labelW, y + 4, r.w - labelW, kRow}, Tr(L"Play 中は今の天気"));
+        } else {
+            w::NumberField(c, "climate.region.preview", {r.x + labelW, y, r.w - labelW, kRow}, state_.previewMinutes, 0.f, 100000.f, previewText_);
+        }
+        y += kRow + 4;
+        if (chosen) {  // 選んだ地域の、今の行と次の行
+            const ForecastStep step = ForecastStepAt(*chosen, clock);
+            std::wstring text = Tr(L"天気予報の行がありません (出やすさが 0 より大きい行が要ります)");
+            if (step.entry >= 0) {
+                const ForecastStep next = ForecastStepAt(*chosen, step.end);
+                const auto name = [&](int e) { return Utf8ToWide(TrU8(chosen->forecast[static_cast<size_t>(e)].name)); };
+                text = TrF(L"今: {} (あと {:.1f} 分)", name(step.entry), (step.end - clock) / 60.0);
+                if (next.entry >= 0) text += TrF(L" → 次: {}", name(next.entry));
+            }
+            Note(c, {r.x, y, r.w, 40}, text);
+            y += 44;
+        }
+        if (!chosen || r.Bottom() - y < 40) return;
+
+        // 選んだ地域の値: インスペクターと同じ描き方。「天気予報に足す」の行は、つなぎ (天候 × 気候) の差し出すテンプレート。
+        regionCopy_ = *chosen;
+        inspector::Block b;
+        b.type = &reflect::TypeOf<WeatherRegion>();
+        b.object = &regionCopy_;
+        b.title = TrF(L"天気の地域「{}」", Utf8ToWide(TrU8(chosen->name)));
+        b.readOnly = !canEdit;
+        if (canEdit) {
+            editor::SoftwareHost* soft = &host.host;
+            const std::function<reflect::EditTarget()> resolve = MapTarget(host);
+            const int id = chosen->id;
+            for (const auto& p : host.host.Registry().Contributions<ForecastPresetInfo>(kForecastPresetPoint)) {
+                if (!p.item->rows) continue;
+                for (ForecastWeather f : p.item->rows()) {
+                    w::Action a;
+                    a.label = Utf8ToWide(TrU8(f.name));
+                    a.run = [soft, resolve, id, f] {
+                        EditSetting(*soft, reflect::TypeOf<ClimateMap>(), resolve, "天気予報に「" + f.name + "」を足す", 0, [id, &f](void* p2) {
+                            ClimateMap& m = *static_cast<ClimateMap*>(p2);
+                            for (WeatherRegion& g : m.regions) {
+                                if (g.id == id) g.forecast.push_back(f);
+                            }
+                        });
+                    };
+                    b.presets.push_back(std::move(a));
+                }
+            }
+            if (!b.presets.empty()) b.presetLabel = Tr(L"天気予報に足す");
+        }
+        std::vector<inspector::Block> blocks;
+        blocks.push_back(std::move(b));
+        const auto edit = inspector::Draw(c, regionInspector_, {r.x, y, r.w, r.Bottom() - y}, blocks);
+        if (!edit || !canEdit) return;
+        const int regionId = regionCopy_.id;
+        EditMap(host, edit->label, edit->merge, [&](ClimateMap& m) {
+            for (WeatherRegion& g : m.regions) {
+                if (g.id != regionId) continue;
+                const reflect::PathTarget pt = reflect::Resolve(reflect::TypeOf<WeatherRegion>(), &g, nullptr, edit->path);
+                if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+                break;
+            }
+        });
+        c.RequestRedraw();
+    }
+
+    // 天気の地域を足す (天気予報は空: テンプレートから足す)。足したものを選ぶ。
+    void AddRegion(SceneViewHost& host, const ClimateMap& map) {
+        WeatherRegion g;
+        g.name = TrU8("新しい地域");
+        g.color = RegionColor(map.regions.size());
+        g.seed = static_cast<int>(map.regions.size()) + 1;
+        int id = 0;
+        if (EditMap(host, "天気の地域を足す", 0, [&g, &id](ClimateMap& m) {
+                g.id = id = NewRegionId(m);
+                m.regions.push_back(g);
+            })) {
+            state_.region = id;
+        }
+    }
+
+    // 選んだ地域と、それで塗った所・囲んだ形を消す。
+    void RemoveChosenRegion(SceneViewHost& host, const ClimateMap& map) {
+        const WeatherRegion* g = FindRegion(map, state_.region);
+        if (!g) return;
+        const int id = g->id;
+        EditMap(host, std::format("天気の地域「{}」を消す", g->name), 0, [id](ClimateMap& m) { RemoveRegion(m, id); });
+        selected_ = -1;
+        state_.region = 0;
+        for (const WeatherRegion& other : map.regions) {
+            if (other.id != id) {
+                state_.region = other.id;
+                break;
+            }
+        }
+    }
+
     // --- 「天候」の側: 描く層 (雲 / 雨雲)・筆・量・選んだ形と、シーン全体の天気 (ClimatePages.h の口に
     // 差し出された設定: インスペクターのシーンと同じもの) ---------------------------------------------
     void DrawWeatherSide(ui::Context& c, const Rect& r, SceneViewHost& host, const ClimateMap& map) {
@@ -1104,11 +1305,12 @@ private:
         const float labelW = std::floor(r.w * 0.42f);
         {
             Label(c, {r.x, y, labelW, kRow}, Tr(L"描く層"));
-            const std::wstring layers[] = {Tr(L"雲"), Tr(L"雨雲")};
-            const std::wstring tips[] = {Tr(L"雲の量を描きます (空の雲だけ。雨は降らせません)"), Tr(L"雨雲を描きます。描いた所だけ雨 (寒い所では雪) が降ります")};
-            const std::wstring_view labels[] = {layers[0], layers[1]};
-            const std::wstring_view tipViews[] = {tips[0], tips[1]};
-            if (const int l = w::Segmented(c, "climate.weather.layer", {r.x + labelW, y, r.w - labelW, kRow}, labels, state_.weatherLayer == 0 ? 0 : 1, tipViews);
+            const std::wstring layers[] = {Tr(L"雲"), Tr(L"雨雲"), Tr(L"天気")};
+            const std::wstring tips[] = {Tr(L"雲の量を描きます (空の雲だけ。雨は降らせません)"), Tr(L"雨雲を描きます。描いた所だけ雨 (寒い所では雪) が降ります"),
+                                         Tr(L"天気の地域を塗ります。塗った所は、その地域の天気予報の天気になり、Play の時間で移り変わります")};
+            const std::wstring_view labels[] = {layers[0], layers[1], layers[2]};
+            const std::wstring_view tipViews[] = {tips[0], tips[1], tips[2]};
+            if (const int l = w::Segmented(c, "climate.weather.layer", {r.x + labelW, y, r.w - labelW, kRow}, labels, std::clamp(state_.weatherLayer, 0, 2), tipViews);
                 l >= 0 && l != state_.weatherLayer) {
                 state_.weatherLayer = l;
                 selected_ = -1;
@@ -1117,6 +1319,10 @@ private:
         }
         y += kRow + 6;
         y = DrawBrushRow(c, {r.x, y, r.w, r.Bottom() - y});
+        if (Layer() == MapLayer::Weather) {
+            DrawRegionSide(c, {r.x, y, r.w, r.Bottom() - y}, host, map, Selected(map));
+            return;
+        }
         y = DrawAmountSide(c, {r.x, y, r.w, r.Bottom() - y}, host, Selected(map));
         if (r.Bottom() - y < 60) return;
         Label(c, {r.x, y, r.w, kRow}, Tr(L"シーン全体の天気"), true);
@@ -1192,8 +1398,9 @@ private:
     ClimateShape dragOriginal_, dragShape_;  // 動かしている形の、始めと今
     ClimateMap dragMap_;                     // 動かしている形を入れた地図 (見せるため)
     ClimateKind kindCopy_;  // インスペクターに見せる、選んだ種類の写し
-    std::string brushText_, cloudText_, rainText_, softText_, shapeAmountText_, shapeSoftText_;
-    inspector::State inspector_, weatherInspector_;
+    WeatherRegion regionCopy_;  // インスペクターに見せる、選んだ天気の地域の写し
+    std::string brushText_, cloudText_, rainText_, softText_, shapeAmountText_, shapeSoftText_, previewText_;
+    inspector::State inspector_, weatherInspector_, regionInspector_;
 };
 
 }  // namespace

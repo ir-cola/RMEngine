@@ -1,18 +1,20 @@
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 
+#include "rm_engine/game_x_2d/runtime/Figure2D.h"
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/space2d/runtime/Atlas.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
 #include "rm_engine/space2d/runtime/View2D.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 namespace rm::game_x_2d {
 
 std::vector<Placed2D> PlaceScene(const game_production::Scene& scene, const ImageLookup2D& images) {
     const std::string transformType = reflect::TypeOf<space2d::Transform2D>().name, spriteType = reflect::TypeOf<Sprite>().name,
-                      cameraType = reflect::TypeOf<Camera2D>().name;
+                      cameraType = reflect::TypeOf<Camera2D>().name, figureType = reflect::TypeOf<Figure2D>().name;
     std::vector<Placed2D> out;
     struct Parent {
         space2d::Mat3 world;
@@ -65,6 +67,22 @@ std::vector<Placed2D> PlaceScene(const game_production::Scene& scene, const Imag
                 const float ppu = std::max(sp.pixelsPerUnit, 0.01f);
                 p.draw.size = {static_cast<float>(file.w) / ppu, static_cast<float>(file.h) / ppu};
             }
+        } else if (const game_production::Component* fc = e.FindComponent(figureType); fc && fc->Known()) {
+            // 図形 (2D): スプライトと同じ並びに入る (スプライトもあるときはスプライト)。
+            const auto& fig = *static_cast<const Figure2D*>(fc->value.Get());
+            p.draw.polygon = OutlineOf(fig);
+            if (!p.draw.polygon.empty()) {
+                p.sprite = true;
+                p.subOrder = fig.order;
+                p.draw.world = p.world;
+                p.draw.color = fig.color;
+                p.draw.edge = fig.edgeColor;
+                p.draw.edgeWidth = fig.edgeWidth;
+                // 囲む箱 (中心が原点: 画面の外か・クリックで選ぶ)。縁の太さの半分だけ外へ。
+                float hx = 0, hy = 0;
+                for (const Vec2& q : p.draw.polygon) hx = std::max(hx, std::fabs(q.x)), hy = std::max(hy, std::fabs(q.y));
+                p.draw.size = {(hx + fig.edgeWidth * 0.5f) * 2, (hy + fig.edgeWidth * 0.5f) * 2};
+            }
         }
         if (p.ySort) {  // 足元 = 絵の四隅の一番下
             const Vec2 half{p.draw.size.x * 0.5f, p.draw.size.y * 0.5f};
@@ -100,7 +118,10 @@ void CollectDraws(const WorldDraw2DFrame& f, std::span<const std::unique_ptr<Wor
         if (!p.sprite || (f.game && !p.active)) continue;  // オフ: ゲームには出ない
         Drawn2D d;
         d.draw = p.draw;
-        if (!p.active) d.draw.color = d.draw.color.Alpha(d.draw.color.a * 0.35f);  // オフ: シーンビューでは薄く
+        if (!p.active) {  // オフ: シーンビューでは薄く
+            d.draw.color = d.draw.color.Alpha(d.draw.color.a * 0.35f);
+            d.draw.edge = d.draw.edge.Alpha(d.draw.edge.a * 0.35f);
+        }
         d.key = DrawKeyOf(p);
         d.entity = p.id;
         all.push_back(d);

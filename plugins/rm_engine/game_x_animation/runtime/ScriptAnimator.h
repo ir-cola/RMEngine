@@ -15,5 +15,7 @@ const game_production::ScriptApiPart& ScriptAnimatorRootPart();
 const game_production::ScriptApiPart& ScriptAnimatorIkPart();
 // ブレンドシェイプ (rm::Animator::SetBlendShape / ClearBlendShape / BlendShape)。
 const game_production::ScriptApiPart& ScriptAnimatorMorphPart();
+// 骨を置く (rm::Animator::SetBone / SetBoneRotation / ClearBone)。
+const game_production::ScriptApiPart& ScriptAnimatorBonePart();
 
 }  // namespace rm::game_x_animation

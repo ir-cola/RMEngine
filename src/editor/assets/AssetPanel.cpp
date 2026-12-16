@@ -699,9 +699,10 @@ void AssetPanel::Inspect(const std::string& which) {
             }
         }
     }
-    // 自前の画面で中身を編集する種類 (AssetFileType::open: コマのクリップ集)。
-    std::function<std::vector<InspectBlock>()> custom;
-    if (fileType && fileType->open) {
+    // 自前の画面で中身を編集する種類 (AssetFileType::open: コマのクリップ集)。自動の欄の後ろに足す
+    // ブロック (AssetFileType::more: マテリアルのシェーダーの欄)。
+    std::function<std::vector<InspectBlock>()> custom, more;
+    if (fileType && (fileType->open || fileType->more)) {
         AssetContentAccess access;
         access.guid = guid;
         access.content = [lib, guid] { return lib->Content(guid); };
@@ -714,9 +715,18 @@ void AssetPanel::Inspect(const std::string& which) {
             const asset::Entry* e = lib->Index().ByGuid(ref.guid);
             return e ? lib->FullPath(*e) : std::filesystem::path();
         };
-        custom = fileType->open(access);
+        access.assetsDir = [lib] { return lib->Root(); };
+        access.assetOf = [lib](const std::filesystem::path& file) {
+            const std::string id = lib->AdoptFullPath(file);
+            return id.empty() ? AssetRef{} : AssetRef{id};
+        };
+        if (fileType->open) {
+            custom = fileType->open(access);
+        } else {
+            more = fileType->more(access);
+        }
     }
-    target.blocks = [lib, view, guid, type, push, preview, known, facts, fileType, content, extras, custom] {
+    target.blocks = [lib, view, guid, type, push, preview, known, facts, fileType, content, extras, custom, more] {
         std::vector<InspectBlock> blocks;
         const asset::Entry* now = lib->Index().ByGuid(guid);
         if (!now) return blocks;  // 削除された: 何も出さない
@@ -775,6 +785,9 @@ void AssetPanel::Inspect(const std::string& which) {
                 push(std::make_unique<ContentCommand>(*lib, guid, *bytes, std::move(after), std::move(ch.label), ch.merge));
             };
             blocks.push_back(std::move(edit));
+            if (more) {
+                for (InspectBlock& b : more()) blocks.push_back(std::move(b));
+            }
             return blocks;
         }
         blocks.push_back(std::move(info));
@@ -1047,11 +1060,11 @@ void AssetPanel::DrawGrid(ui::Context& c, const Rect& view) {
             grid_.pressY = in.mouseY;
             grid_.pressDeferred = false;
             if (in.doubleClicked && !in.ctrl && !in.shift) {
-                // ダブルクリック: フォルダーは中へ。ファイルはインスペクターに。
+                // ダブルクリック: フォルダーは中へ。ファイルは開けるソフトで開く (無ければインスペクターに)。
                 grid_.press.clear();
                 if (e.folder) {
                     OpenFolder(guid);
-                } else {
+                } else if (!open_ || !open_(guid)) {
                     grid_.inspect = guid;
                 }
             } else if (in.ctrl) {

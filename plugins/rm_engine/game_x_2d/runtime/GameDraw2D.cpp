@@ -11,11 +11,13 @@
 #include "base/Log.h"
 #include "platform/Image.h"
 #include "core/asset/BakedImage.h"
+#include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_x_2d/runtime/Register.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "rm_engine/space2d/runtime/Renderer2D.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
+#include "rm_engine/space2d/runtime/View2D.h"
 
 #include <algorithm>
 #include <format>
@@ -154,7 +156,10 @@ private:
                                   .game = true,
                                   .time = clock_,
                                   .animate = true,
-                                  .animTime = clock_};
+                                  .animTime = clock_,
+                                  .gfx = &f.gfx,
+                                  .playing = true,
+                                  .registry = f.registry};
         CollectDraws(wf, drawers_.All(), drawn_);
         sprites_.clear();
         for (const Drawn2D& d : drawn_) sprites_.push_back(d.draw);
@@ -174,6 +179,12 @@ private:
         frame.debug = debug_;
         dc->PushAxisAlignedClip(D2D1::RectF(area.x, area.y, area.x + area.w, area.y + area.h), D2D1_ANTIALIAS_MODE_ALIASED);  // (枠の外に出さない)
         renderer_.Render(dc, frame);
+        // スクリプトの rm::Debug::Text (2D): 全部の上に (デバッグコンソールの lines script のとき)。
+        if (f.debug) {
+            const space2d::ScreenRect sr{area.x, area.y, area.w, area.h};
+            texts_.Draw(f.gfx, dc, f.debug->Texts(), game_production::DebugSpace::Space2D,
+                        [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(frame.camera, sr, {p.x, p.y})); });
+        }
         dc->PopAxisAlignedClip();
     }
 
@@ -230,6 +241,7 @@ private:
     std::vector<Drawn2D> drawn_;
     std::vector<space2d::SpriteDraw> sprites_;
     std::vector<space2d::Line2D> debug_;
+    game_production::DebugTextPainter texts_;  // rm::Debug::Text (2D)
     bool told_ = false;
 };
 

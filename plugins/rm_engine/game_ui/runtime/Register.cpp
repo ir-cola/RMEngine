@@ -29,8 +29,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const ComponentInfo kToggle{.type = &reflect::TypeOf<UiToggle>, .folder = "UI"};
     static const ComponentInfo kSlider{.type = &reflect::TypeOf<UiSlider>, .folder = "UI"};
     static const ComponentInfo kScroll{.type = &reflect::TypeOf<UiScroll>, .folder = "UI"};
+    static const ComponentInfo kKeyboard{.type = &reflect::TypeOf<UiScreenKeyboard>, .folder = "UI"};  // 画面のキーボード
     for (const ComponentInfo* c : {&kCanvas, &kRect, &kText, &kImage, &kButton, &kBar, &kMotion, &kPath, &kStyle, &kVideo, &kInput, &kToggle, &kSlider,
-                                   &kScroll}) {
+                                   &kScroll, &kKeyboard}) {
         registry.Contribute(kComponentPoint, *c);
     }
     // ゲームが動いているあいだ: マウス、キー、ボタンの OnClick。

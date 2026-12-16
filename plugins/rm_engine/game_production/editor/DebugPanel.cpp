@@ -83,29 +83,6 @@ bool KeyHeld(int vk) { return !KeyStateUnreadable(vk) && (GetAsyncKeyState(vk) &
 
 }  // namespace
 
-FolderWindowLayout DrawFolderWindow(ui::Context& c, float width, float height, std::span<const std::wstring> titles, int& tab, std::wstring_view status,
-                                    const std::function<void()>& close) {
-    const FolderWindowLayout l = LayoutFolderWindow(width, height);
-    w::DrawBar(c, {0, 0, width, height}, theme::Sidebar);  // (図形の縁の下)
-    tab = std::clamp(tab, 0, kFolderTabs - 1);
-    auto title = [&](int i) { return i < static_cast<int>(titles.size()) ? titles[static_cast<size_t>(i)] : std::wstring(); };
-    // 選ばれていないタブ、シート、その上に選ばれたタブ (つなげる: 間に線を引かない)。
-    int chosen = tab;
-    for (int i = 0; i < kFolderTabs; ++i) {
-        if (i != tab && w::FolderTab(c, std::format("folder.tab{}", i), l.tabs[i], title(i), false, kFolderTabRadius)) chosen = i;
-    }
-    w::DrawFolderSheet(c, l.body, kFolderBodyRadius, tab == 0);
-    w::FolderTab(c, std::format("folder.tab{}", tab), l.tabs[tab], title(tab), true, kFolderTabRadius);
-    ui::TextStyle ts;
-    ts.size = 12;
-    ts.color = theme::TextDim;
-    ts.v = ui::VAlign::Center;
-    c.P().Text(l.grip.Inset(14, 0, 4, 0), status, ts);
-    if (w::IconButton(c, "folder.close", l.close, w::Icon::Close) && close) close();
-    tab = chosen;
-    return l;
-}
-
 void DebugPanel::DrawWindow(ui::Context& c, float width, float height, const DebugView& v, const std::function<void()>& close) {
     static const wchar_t* kTitles[kFolderTabs] = {TrKey(L"基本情報"), TrKey(L"コントローラー"), TrKey(L"PC 情報"), TrKey(L"パフォーマンス"),
                                                  TrKey(L"ゲームの中身")};

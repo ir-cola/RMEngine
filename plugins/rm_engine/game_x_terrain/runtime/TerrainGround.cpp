@@ -141,8 +141,14 @@ bool ShapeTerrainAt(const game_production::Scene& scene, const TerrainStore::Rea
     TerrainStore::LoadAround(*s, here, radius);  // (まだ読んでいない区画: 先に読む)
     std::optional<terrain::TerrainData> before;
     if (!s->beforePlay) before = s->data;  // (区画は写しを指すだけ: 軽い)
-    if (terrain::ShapeTerrain(s->data, tool, here, radius, amount, height - pick->origin.y, invert).empty()) return false;
+    const std::vector<terrain::ChunkSwap> swaps = terrain::ShapeTerrain(s->data, tool, here, radius, amount, height - pick->origin.y, invert);
+    if (swaps.empty()) return false;
     if (before) s->beforePlay = std::move(before);
+    if (s->editedAt.size() != s->data.chunks.size()) s->editedAt.assign(s->data.chunks.size(), 0);
+    ++s->edits;
+    for (const terrain::ChunkSwap& w : swaps) {
+        if (w.index >= 0 && static_cast<size_t>(w.index) < s->editedAt.size()) s->editedAt[static_cast<size_t>(w.index)] = s->edits;
+    }
     return true;
 }
 

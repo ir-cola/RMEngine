@@ -41,8 +41,8 @@
       <AdditionalDependencies>dwmapi.lib;bcrypt.lib;shcore.lib;windowscodecs.lib;d2d1.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <ClCompile>
-      <!-- src\editor\widgets, src\editor\dock: そこにある反射型 (ThemeFile.h, NamedLayouts.h) は、そこからのパスで生成される -->
-      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);$(RMRoot)tools;$(RMRoot)src\editor\widgets;$(RMRoot)src\editor\dock;$(RMRoot)src\core\asset;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- src\editor\widgets, src\editor\dock, src\game: そこにある反射型 (ThemeFile.h, NamedLayouts.h, SplashPlan.h) は、そこからのパスで生成される -->
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);$(RMRoot)tools;$(RMRoot)src\editor\widgets;$(RMRoot)src\editor\dock;$(RMRoot)src\core\asset;$(RMRoot)src\game;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -82,10 +82,14 @@
     <ClCompile Include="TestSpace3d.cpp" />
     <ClCompile Include="TestSky.cpp" />
     <ClCompile Include="TestPostEffects.cpp" />
+    <ClCompile Include="TestReflections.cpp" />
+    <ClCompile Include="TestMotion.cpp" />
     <ClCompile Include="TestSkyClouds.cpp" />
     <ClCompile Include="TestMaterial.cpp" />
+    <ClCompile Include="TestMaterialShader.cpp" />
     <ClCompile Include="TestWeather.cpp" />
     <ClCompile Include="TestClimate.cpp" />
+    <ClCompile Include="TestClimateRegions.cpp" />
     <ClCompile Include="TestSpace2d.cpp" />
     <ClCompile Include="TestTree.cpp" />
     <ClCompile Include="TestConsole.cpp" />
@@ -93,6 +97,7 @@
     <ClCompile Include="TestTextFit.cpp" />
     <ClCompile Include="TestSystems.cpp" />
     <ClCompile Include="TestPhysics.cpp" />
+    <ClCompile Include="TestMoreShapes.cpp" />
     <ClCompile Include="TestJoints.cpp" />
     <ClCompile Include="TestMixer.cpp" />
     <ClCompile Include="TestAudioSpatial.cpp" />
@@ -111,6 +116,7 @@
     <ClCompile Include="TestGlobals.cpp" />
     <ClCompile Include="TestWorldSave.cpp" />
     <ClCompile Include="TestInput.cpp" />
+    <ClCompile Include="TestKeyConfig.cpp" />
     <ClCompile Include="TestScriptsMore.cpp" />
     <ClCompile Include="TestScriptsAbi7.cpp" />
     <ClCompile Include="TestScriptMath.cpp" />
@@ -118,7 +124,9 @@
     <ClCompile Include="TestEasyControls2D.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
+    <ClCompile Include="TestReplay.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
+    <ClCompile Include="TestCameraScript.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
@@ -134,6 +142,11 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestMeshEdit.cpp" />
+    <ClCompile Include="TestSliceScene.cpp" />
+    <ClCompile Include="TestRagdoll.cpp" />
+    <ClCompile Include="TestDecals.cpp" />
     <ClCompile Include="TestPath.cpp" />
     <ClCompile Include="TestPathCarry.cpp" />
     <ClCompile Include="TestPathBranch.cpp" />
@@ -184,20 +197,28 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MeshPose.cpp" />
     <ClCompile Include="TestSkinning.cpp" />
+    <ClCompile Include="TestToon.cpp" />
     <ClCompile Include="TestFbxSkin.cpp" />
     <ClCompile Include="TestGltfSkin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MeshBake.cpp" />
     <ClCompile Include="TestBakedImage.cpp" />
     <ClCompile Include="..\src\core\asset\BakedImage.cpp" />
     <ClCompile Include="TestExport.cpp" />
+    <ClCompile Include="TestSplash.cpp" />
+    <ClCompile Include="..\src\game\SplashPlan.cpp" />
     <ClCompile Include="..\src\core\pak\Pak.cpp" />
     <ClCompile Include="..\src\platform\Crypto.cpp" />
     <ClCompile Include="..\src\platform\SystemInfo.cpp" />
     <ClCompile Include="..\src\editor\export\ExportPlan.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\AssetOpen.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\NewPictureForm.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\PictureExport.cpp" />
     <!-- 他の層の純粋なファイル。テストに直接コンパイルして入れる。 -->
     <ClCompile Include="..\src\core\UndoHistory.cpp" />
     <ClCompile Include="..\src\ui\TextEdit.cpp" />
+    <ClCompile Include="..\src\ui\PenRouter.cpp" />
     <ClCompile Include="..\src\editor\dock\DockLayout.cpp" />
     <ClCompile Include="..\src\editor\dock\NamedLayouts.cpp" />
     <ClCompile Include="..\src\editor\plugin\PluginManifest.cpp" />
@@ -222,12 +243,20 @@
     <ClCompile Include="..\src\editor\help\HelpTree.cpp" />
     <ClCompile Include="..\src\editor\widgets\ThemeFile.cpp" />
     <ClCompile Include="..\src\editor\widgets\PickTree.cpp" />
+    <ClCompile Include="..\src\editor\widgets\FolderWindow.cpp" />
     <ClCompile Include="..\src\editor\widgets\IconAtlas.cpp" />
     <ClCompile Include="..\plugins\rm_engine\theme_seasons\editor\Ornament.cpp" />
     <ClCompile Include="..\plugins\rm_engine\theme_explore\editor\Motion.cpp">
       <ObjectFileName>$(IntDir)theme_explore\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\theme_gaming\editor\Motion.cpp">
+      <ObjectFileName>$(IntDir)theme_gaming\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\editor\widgets\MovingBackdrop.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\theme_explore\editor\Scenes.cpp">
+      <ObjectFileName>$(IntDir)theme_explore\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\theme_gaming\editor\Scenes.cpp">
       <ObjectFileName>$(IntDir)theme_gaming\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\theme_mycolor\editor\MyColors.cpp" />
@@ -270,10 +299,13 @@
       <ObjectFileName>$(IntDir)game_production\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Input.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\KeyConfig.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PadsWgi.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Scripts.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Transition.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\SceneLoad.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Replay.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Ghost.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\TransitionShapes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptGuard.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\ScriptBuild.cpp" />
@@ -283,17 +315,25 @@
     <ClCompile Include="..\src\platform\GpuProfiler.cpp" />
     <ClCompile Include="..\src\platform\Image.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Spin.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MadeMeshes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Sky.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Finish.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Material.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialSlots.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Toon.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Vrm.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\SkyShader.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MaterialShader.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MaterialShaders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Register.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptTransform3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptDebug3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptSky3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\CameraShake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptLook.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptLook3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\RenderPicture.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScreenViews.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptTransform2D.cpp" />
@@ -324,12 +364,21 @@
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\ParticlePlayer.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles\runtime\Lines.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleRunner.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles_x_2d\runtime\ParticleView2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles_x_2d\runtime\ParticleDraw2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\particles_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)particles_x_2d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ScriptParticles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_particles\runtime\ParticleStats.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\DebugReports.cpp" />
     <ClCompile Include="..\plugins\rm_engine\particles_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)particles_x_physics\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\RagdollShape.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\RagdollWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\ScriptRagdoll.cpp" />
     <ClCompile Include="..\plugins\rm_engine\animation_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)animation_x_physics\</ObjectFileName>
     </ClCompile>
@@ -352,11 +401,19 @@
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\RendererShaders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Renderer3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\AmbientOcclusion.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Reflections.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostEffects.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Motion.cpp">
+      <ObjectFileName>$(IntDir)space3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Velocity.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />
+    <ClCompile Include="..\src\core\paint\Raster.cpp" />
+    <ClCompile Include="..\src\core\paint\Stroke.cpp" />
+    <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\ScriptClimate.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)climate\</ObjectFileName>
@@ -368,6 +425,9 @@
       <ObjectFileName>$(IntDir)climate_x_3d\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="TestTilemap.cpp" />
+    <ClCompile Include="TestPaint.cpp" />
+    <ClCompile Include="TestIllustPicture.cpp" />
+    <ClCompile Include="TestPenRouter.cpp" />
     <ClCompile Include="TestTilemapImport.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />
@@ -375,6 +435,7 @@
     <ClCompile Include="TestTerrainFinish.cpp" />
     <ClCompile Include="TestTerrainLarge.cpp" />
     <ClCompile Include="TestTerrainSplat.cpp" />
+    <ClCompile Include="TestTerrainMaps.cpp" />
     <ClCompile Include="TestTerrainLod.cpp" />
     <ClCompile Include="TestTerrainFoliage.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Ground.cpp" />
@@ -398,6 +459,7 @@
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\ChunkMesh.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Lod.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Cdlod.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\terrain\runtime\TerrainMaps.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Foliage.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Brush.cpp" />
     <ClCompile Include="..\plugins\rm_engine\terrain\runtime\Splat.cpp" />
@@ -464,6 +526,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Camera.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Light.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ReflectionProbe.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\CameraCycle.cpp" />
     <ClCompile Include="..\src\core\reflect\Data.cpp" />
     <ClCompile Include="..\src\core\reflect\FieldCommand.cpp" />
@@ -496,6 +559,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Camera2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\SpriteAnimation.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Atlas.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Figure.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\FrameClip.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\SpriteAnimatorRun.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\SpriteAnimationSystem.cpp" />
@@ -508,6 +572,7 @@
     <ClCompile Include="TestGameUi.cpp" />
     <ClCompile Include="TestWorldUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
+    <ClCompile Include="TestParticles2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_ui\</ObjectFileName>
     </ClCompile>
@@ -515,6 +580,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiMotion.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiControls.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiKeyboard.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\KanaConvert.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\ScriptUi.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\TextTable.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\Language.cpp" />
@@ -583,6 +650,34 @@
     <ClCompile Include="..\plugins\rm_engine\path_x_navigation\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)path_x_navigation\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\Slice.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\Polygon.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\GlbWrite.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_mesh_edit\runtime\SliceScene.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_mesh_edit\runtime\ScriptSlice.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_mesh_edit\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_x_mesh_edit\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\vehicles_x_audio\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)vehicles_x_audio\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)vehicles\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\DecalCut.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\DecalStamps.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\ScriptDecals.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\DecalMeshes.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\decals\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)decals\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\decals_x_physics\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)decals_x_physics\</ObjectFileName>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Test.h" />
@@ -590,7 +685,7 @@
   </ItemGroup>
   <PropertyGroup>
     <RmGenOut>$(RMRoot)build\generated\$(ProjectName)\</RmGenOut>
-    <RmGenRoots>--root "$(MSBuildProjectDirectory)" --root "$(RMRoot)plugins" --root "$(RMRoot)src\editor\widgets" --root "$(RMRoot)src\editor\dock" --root "$(RMRoot)src\core\asset"</RmGenRoots>
+    <RmGenRoots>--root "$(MSBuildProjectDirectory)" --root "$(RMRoot)plugins" --root "$(RMRoot)src\editor\widgets" --root "$(RMRoot)src\editor\dock" --root "$(RMRoot)src\core\asset" --root "$(RMRoot)src\game"</RmGenRoots>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="..\src\RM.Reflect.targets" />

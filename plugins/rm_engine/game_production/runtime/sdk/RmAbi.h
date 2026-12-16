@@ -306,6 +306,26 @@ typedef struct RmInputApi3 {
     int32_t (*playerPad)(void* ctx, int32_t player);
 } RmInputApi3;
 
+/* 入力、版 4: 版 3 のすべて (先頭に同じ並びで) と、キー設定の画面のためのもの。画面の 1 行 = アクションと向き
+ * (direction: 0 以上 = +、負 = -。MoveX の「左へ」は -1)。列 device: 0 キー (キーボードとマウスのボタン)、1 パッド。
+ * その行と列の割り当ては、その機器のもので向きが合う最初のもの (スティックの軸まるごとは列に出さない)。
+ * 割り当ては遊ぶ人のもの (setBinding と同じ: saveBindings で残る)。 */
+#define RM_PART_INPUT_VERSION4 4u
+typedef struct RmInputApi4 {
+    RmInputApi3 v3;
+    /* 行と列の割り当ての control。0: 無い。 */
+    int32_t (*rowControl)(void* ctx, const char* action, float direction, int32_t device);
+    /* 行と列に入れる (前のものを置き換える。無ければ足す)。control / pressDirection は anyPressed が返したもの
+       (スティックの軸は、その向きのもの PadLeftStickLeft ... にして入れる)。0: その列の機器のものでない / アクションが無い。 */
+    int (*setRowControl)(void* ctx, const char* action, float direction, int32_t device, int32_t control, float pressDirection);
+    /* そのボタン (control と pressDirection: 上と同じ) を使っている所 (UI のアクションは数えない) の数。
+       index < 数 なら、その所のアクションの名前を buf に (getName と同じようにコピー) と *direction に向き (1 / -1)。 */
+    uint32_t (*placesUsing)(void* ctx, int32_t control, float pressDirection, uint32_t index, char* buf, uint32_t cap, float* direction);
+    /* 次のフレームの入力を、ゲーム (スクリプトのアクション・キー・マウスのボタン) とゲーム UI に渡さない (押されるのを
+       待つ間、毎フレーム呼ぶ。呼ばなくなった次のフレームから元に戻る)。anyPressed だけはそのまま読める。 */
+    void (*holdInput)(void* ctx);
+} RmInputApi4;
+
 /* ゲームの画面にあるマウス: "rm_engine.game_production.mouse"、1。画面はゲームの設定の 画面
  * (DIP、左上が (0, 0)、y は下向き) - エディターのゲームビューはそれに合わせて拡大・縮小される。 */
 #define RM_PART_MOUSE "rm_engine.game_production.mouse"
@@ -516,6 +536,67 @@ typedef struct RmGameApi3 {
     int (*keep)(void* ctx, RmEntityId e, int keep);
     int (*isKept)(void* ctx, RmEntityId e);
 } RmGameApi3;
+
+/* 物の見た目: "rm_engine.game_production.object"、1。color: 物の「色」(掛ける色と透明度。r g b a、0..1) - 3D は
+ * メッシュ、2D はスプライトの欄 (どれが答えるかは空間のプラグイン。どちらも無い物は 0 を返し、out はそのまま)。
+ * setColor: 0..1 に収めて書く (Play のシーンの値。保存はしない)。0 = 色を持つ部品が無い。 */
+#define RM_PART_OBJECT "rm_engine.game_production.object"
+#define RM_PART_OBJECT_VERSION 1u
+typedef struct RmObjectApi {
+    int (*color)(void* ctx, RmEntityId e, float out[4]);
+    int (*setColor)(void* ctx, RmEntityId e, const float color[4]);
+} RmObjectApi;
+
+/* デバッグの文字: "rm_engine.game_production.debug_text"、1。線 (rm::Debug::Line) と同じく、動いている間は
+ * エディターのゲームビュー (と、世界の場所のものはシーンビュー) に出し、書き出したゲームではデバッグコンソールの
+ * `lines script on` の間だけ出す (そうでなければ何もしない)。where: RM_DEBUG_TEXT_*。at: 画面 = ゲームの画面の
+ * DIP (左上が 0、y は下向き。文字の左上)、3D = 世界の場所 (画面へ映した所が文字の真ん中の下)、2D = 平面の場所
+ * (同じ)。size: 文字の大きさ (DIP。0 以下: 14)。seconds <= 0: このフレームだけ。 */
+#define RM_PART_DEBUG_TEXT "rm_engine.game_production.debug_text"
+#define RM_PART_DEBUG_TEXT_VERSION 1u
+#define RM_DEBUG_TEXT_SCREEN 0
+#define RM_DEBUG_TEXT_3D 1
+#define RM_DEBUG_TEXT_2D 2
+typedef struct RmDebugTextApi {
+    void (*text)(void* ctx, int32_t where, const float at[3], const char* utf8, const float color[4], float size, float seconds);
+} RmDebugTextApi;
+
+/* 乱数: "rm_engine.game_production.random"、1 (2026-12-11)。rm::Random の流れはエンジンが 1 本持つ (どのスクリプトも同じ
+ * 流れ)。種は Play / ゲームの始めにエンジンが決め、リプレイ (エディターの「記録して Play」) はその種を記録して同じ数を出す。
+ * next: 次の 64 ビット。seed: rm::Random::Seed (同じ種なら同じ数の並び)。 */
+#define RM_PART_RANDOM "rm_engine.game_production.random"
+#define RM_PART_RANDOM_VERSION 1u
+typedef struct RmRandomApi {
+    uint64_t (*next)(void* ctx);
+    void (*seed)(void* ctx, uint64_t seed);
+} RmRandomApi;
+
+/* リプレイ: "rm_engine.game_production.replay"、1 (2026-12-11)。state: 0 = 普通、1 = 記録している、2 = 再生している
+ * (エディターの「記録して Play」/「リプレイを再生」。書き出したゲームはいつも 0)。再生の間はセーブを書かない、などに使う。 */
+#define RM_PART_REPLAY "rm_engine.game_production.replay"
+#define RM_PART_REPLAY_VERSION 1u
+typedef struct RmReplayApi {
+    int (*state)(void* ctx);
+} RmReplayApi;
+
+/* ゴースト: "rm_engine.game_production.ghost"、1 (2026-12-11)。物の世界での位置・回転・大きさを 1 秒に 30 回記録し、
+ * 別の物をその道で動かす (タイムアタックの前の走り)。名前は英字・数字・_・- だけ (セーブと同じフォルダの ghost_<名前>.json)。
+ * record: e の記録を最初から始める。save: e の今までの記録を `name` に書く (記録は続く)。play: `name` の記録で e を最初から動かす。
+ * stop: e の記録と再生をやめる。playing / recording: 1 = している。exists / remove: ファイルがあるか / 消す。length: 記録の秒数 (無い: 0)。
+ * どれも 0 = できなかった (理由はコンソールに)。 */
+#define RM_PART_GHOST "rm_engine.game_production.ghost"
+#define RM_PART_GHOST_VERSION 1u
+typedef struct RmGhostApi {
+    int (*record)(void* ctx, RmEntityId e);
+    int (*save)(void* ctx, RmEntityId e, const char* name);
+    int (*play)(void* ctx, RmEntityId e, const char* name);
+    void (*stop)(void* ctx, RmEntityId e);
+    int (*playing)(void* ctx, RmEntityId e);
+    int (*recording)(void* ctx, RmEntityId e);
+    int (*exists)(void* ctx, const char* name);
+    int (*remove)(void* ctx, const char* name);
+    float (*length)(void* ctx, const char* name);
+} RmGhostApi;
 
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */

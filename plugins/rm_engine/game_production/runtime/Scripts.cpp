@@ -7,7 +7,11 @@
 #include "base/Utf.h"
 #include "platform/Shell.h"
 #include "platform/Win.h"
+#include "rm_engine/game_production/runtime/Ghost.h"
+#include "rm_engine/game_production/runtime/KeyConfig.h"
+#include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
+#include "rm_engine/game_production/runtime/ScriptLook.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 
 #include <algorithm>
@@ -391,8 +395,10 @@ int ApiLoadBindings(void* ctx) {
     return 0;
 }
 int32_t ApiAnyPressed(void* ctx, int32_t player, float* direction) {
-    const ScriptWorld& w = W(ctx);
-    return static_cast<int32_t>(AnyPressed(w.inputNow, w.inputBefore, player, w.keyboardPlayer, direction));
+    const ScriptWorld& w = W(ctx);  // (キー設定が待つ間も読める: heldNow は渡す前のもの)
+    const InputFrame& now = w.inputHeld ? w.heldNow : w.inputNow;
+    const InputFrame& before = w.inputHeld ? w.heldBefore : w.inputBefore;
+    return static_cast<int32_t>(AnyPressed(now, before, player, w.keyboardPlayer, direction));
 }
 uint32_t CopyText(const std::string& text, char* buf, uint32_t cap) {
     if (buf && cap > 0) {
@@ -434,6 +440,31 @@ int32_t ApiPlayerPad(void* ctx, int32_t player) {
 }
 constexpr RmInputApi3 kInput3{kInput2, &ApiPadKind, &ApiShownPadKind, &ApiControlLabel, &ApiActionLabel, &ApiSetPlayerPad, &ApiPlayerPad};
 
+// 入力 バージョン 4: キー設定の画面 (行 = アクションと向き、列 = キー / パッド。KeyConfig.h)。
+int32_t ApiRowControl(void* ctx, const char* name, float direction, int32_t device) {
+    const InputAction* a = W(ctx).Action(name);
+    if (!a || (device != 0 && device != 1)) return 0;
+    const int at = RowBindingIndex(*a, direction, static_cast<BindDevice>(device));
+    return at >= 0 ? static_cast<int32_t>(a->bindings[static_cast<size_t>(at)].control) : 0;
+}
+int ApiSetRowControl(void* ctx, const char* name, float direction, int32_t device, int32_t control, float pressDirection) {
+    if ((device != 0 && device != 1) || !std::isfinite(direction)) return 0;
+    InputAction* a = PlayerAction(W(ctx), name);
+    return a && SetRowBinding(*a, direction, static_cast<BindDevice>(device), AsButton(static_cast<InputControl>(control), pressDirection)) ? 1 : 0;
+}
+uint32_t ApiPlacesUsing(void* ctx, int32_t control, float pressDirection, uint32_t index, char* buf, uint32_t cap, float* direction) {
+    const std::vector<BindingPlace> places = PlacesUsing(W(ctx).Actions(), AsButton(static_cast<InputControl>(control), pressDirection));
+    if (index < places.size()) {
+        CopyText(places[index].action, buf, cap);
+        if (direction) *direction = places[index].direction;
+    } else if (buf && cap > 0) {
+        buf[0] = '\0';
+    }
+    return static_cast<uint32_t>(places.size());
+}
+void ApiHoldInput(void* ctx) { W(ctx).holdInput = 1; }  // (次のフレームを渡さない: ReadInput が inputHeld にする)
+constexpr RmInputApi4 kInput4{kInput3, &ApiRowControl, &ApiSetRowControl, &ApiPlacesUsing, &ApiHoldInput};
+
 // ゲーム画面上のマウス。
 int ApiMousePosition(void* ctx, float out[2]) {
     const ScriptWorld& w = W(ctx);
@@ -470,6 +501,13 @@ float ApiUnscaledDeltaTime(void* ctx) { return W(ctx).unscaledDt; }
 double ApiUnscaledTime(void* ctx) { return W(ctx).unscaledTime; }
 uint64_t ApiFrameCount(void* ctx) { return W(ctx).frame; }
 constexpr RmTimeApi kTime{&ApiTimeScale, &ApiSetTimeScale, &ApiUnscaledDeltaTime, &ApiUnscaledTime, &ApiFrameCount};
+
+// 乱数 (rm::Random の流れはエンジンの 1 本: リプレイが種を記録する) とリプレイ。
+uint64_t ApiRandomNext(void* ctx) { return W(ctx).random.Next(); }
+void ApiRandomSeed(void* ctx, uint64_t seed) { W(ctx).random.Seed(seed); }
+constexpr RmRandomApi kRandom{&ApiRandomNext, &ApiRandomSeed};
+int ApiReplayState(void* ctx) { return W(ctx).replayState; }
+constexpr RmReplayApi kReplay{&ApiReplayState};
 
 // コルーチン。
 uint64_t ApiCoStart(void* ctx, void* frame, int (*resume)(void*, RmWait*), void (*destroy)(void*)) {
@@ -681,12 +719,18 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_GAME_VERSION3 && std::strcmp(name, RM_PART_GAME) == 0) return &kGame3;
     if (name && version == RM_PART_INPUT_VERSION2 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput2;
     if (name && version == RM_PART_INPUT_VERSION3 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput3;
+    if (name && version == RM_PART_INPUT_VERSION4 && std::strcmp(name, RM_PART_INPUT) == 0) return &kInput4;
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
     if (name && version == RM_PART_MOUSE_VERSION2 && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse2;
     if (name && version == RM_PART_TIME_VERSION && std::strcmp(name, RM_PART_TIME) == 0) return &kTime;
     if (name && version == RM_PART_COROUTINES_VERSION && std::strcmp(name, RM_PART_COROUTINES) == 0) return &kCoroutines;
     if (name && version == RM_PART_EVENTS_VERSION && std::strcmp(name, RM_PART_EVENTS) == 0) return &kEvents;
     if (name && version == RM_PART_ENTITY_VERSION && std::strcmp(name, RM_PART_ENTITY) == 0) return &kEntity;
+    if (name && version == RM_PART_OBJECT_VERSION && std::strcmp(name, RM_PART_OBJECT) == 0) return ScriptObjectTable();
+    if (name && version == RM_PART_DEBUG_TEXT_VERSION && std::strcmp(name, RM_PART_DEBUG_TEXT) == 0) return ScriptDebugTextTable();
+    if (name && version == RM_PART_RANDOM_VERSION && std::strcmp(name, RM_PART_RANDOM) == 0) return &kRandom;
+    if (name && version == RM_PART_REPLAY_VERSION && std::strcmp(name, RM_PART_REPLAY) == 0) return &kReplay;
+    if (name && version == RM_PART_GHOST_VERSION && std::strcmp(name, RM_PART_GHOST) == 0) return &GhostApi();
     return FindScriptApiPart(W(ctx).parts, name, version);
 }
 
@@ -997,12 +1041,16 @@ unsigned long CallModuleInit(RmModuleInitFn init, const RmApi* api, uint32_t abi
 void ScriptWorld::ReadInput() {
     rawBefore = rawNow;
     rawNow = readInput ? readInput() : InputFrame{};
+    inputHeld = holdInput > 0;  // (キー設定が待っている: 前のフレームで HoldInput が呼ばれた)
+    if (holdInput > 0) --holdInput;
     ArrangeInput();
 }
 
 void ScriptWorld::StartInput() {
     rawNow = readInput ? readInput() : InputFrame{};
     rawBefore = rawNow;
+    holdInput = 0;
+    inputHeld = false;
     ArrangeInput();
 }
 
@@ -1013,6 +1061,12 @@ void ScriptWorld::ArrangeInput() {
         ArrangePlayers(*f, playerPad);
         f->confirm = confirm;
         if (keyboardTaken) ReleaseKeyboard(*f);  // (デバッグコンソールが打っている間: ゲームにはキーが届かない)
+    }
+    heldNow = inputNow;
+    heldBefore = inputBefore;
+    if (inputHeld) {  // (キー設定が押されるのを待っている: ゲームにも UI にも届かない。待つ物は heldNow を読む)
+        ReleaseEverything(inputNow);
+        ReleaseEverything(inputBefore);
     }
 }
 
@@ -1758,6 +1812,13 @@ void ScriptRunner::EndScene(Scene& scene, ScriptWorld& world, const ScriptModule
 
 bool SceneBusy(const ScriptWorld& world) { return world.sceneAsked >= 0 || world.transition.Active(); }
 
+uint64_t NewRandomSeed() {
+    static std::atomic<uint64_t> counter{0};
+    const uint64_t now = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const uint64_t c = ++counter;
+    return (now * 0x9E3779B97F4A7C15ull) ^ (c * 0xBF58476D1CE4E5B9ull) ^ (now >> 29);
+}
+
 namespace {
 
 uint32_t NewSeed() {
@@ -1771,13 +1832,19 @@ std::string SceneNameAt(const ScriptWorld& world, int index) {
     return index >= 0 && static_cast<size_t>(index) < world.sceneNames.size() ? world.sceneNames[static_cast<size_t>(index)] : std::string();
 }
 
+// 裏読みの様子 (ゲームの道が見る物は全部ここを通る): リプレイの記録 / 再生のときは門 (ReplayLoads) を通す。
+SceneReady LoadStatus(ScriptWorld& world, size_t index) {
+    const SceneReady actual = world.loader->Status(index);
+    return world.loadGate ? world.loadGate->Gate(index, actual) : actual;
+}
+
 // 頼んだシーンを読み終わったか (ローダーが無い = 同期の load: いつも読み終わっている)。まだ頼んでいなければ頼む。
 SceneReady AskedReady(ScriptWorld& world, int asked) {
     if (!world.loader || !world.loader->HasHost()) return SceneReady::Ready;
-    SceneReady r = world.loader->Status(static_cast<size_t>(asked));
+    SceneReady r = LoadStatus(world, static_cast<size_t>(asked));
     if (r == SceneReady::None) {
         world.loader->Request(static_cast<size_t>(asked));
-        r = world.loader->Status(static_cast<size_t>(asked));
+        r = LoadStatus(world, static_cast<size_t>(asked));
     }
     return r == SceneReady::None ? SceneReady::Failed : r;
 }
@@ -1841,7 +1908,7 @@ bool AskScene(ScriptWorld& world, int index, const SceneTransition* how) {
         world.addAsked.clear();
         world.loader->Request(static_cast<size_t>(index));
         // のぞく系は読み終わってから始める (前の画面を写すのは読み終わった時)。
-        if (world.loader->Status(static_cast<size_t>(index)) != SceneReady::Ready) WaitBeforeStart(world.transition);
+        if (LoadStatus(world, static_cast<size_t>(index)) != SceneReady::Ready) WaitBeforeStart(world.transition);
     }
     if (world.transition.Active() && world.log) world.log(0, std::format("シーンの切り替えの演出: {} ({:.2f} 秒)", TransitionName(use.kind), use.seconds));
     return true;
@@ -2020,7 +2087,7 @@ void ApplyAddedScenes(Scene& playing, ScriptWorld& world) {
     if (!world.loader) return;
     for (size_t i = 0; i < world.addAsked.size();) {
         const int index = world.addAsked[i];
-        if (world.loader->Status(static_cast<size_t>(index)) == SceneReady::Waiting) {
+        if (LoadStatus(world, static_cast<size_t>(index)) == SceneReady::Waiting) {
             ++i;
             continue;
         }
@@ -2108,7 +2175,8 @@ bool StartAlwaysScene(Scene& playing, ScriptWorld& world) {
 int LoadingSceneIndex(const ScriptWorld& world) {
     if (!world.loader) return -1;
     if (world.sceneAsked >= 0) {
-        const SceneReady r = world.loader->Status(static_cast<size_t>(world.sceneAsked));
+        const size_t at = static_cast<size_t>(world.sceneAsked);
+        const SceneReady r = world.loadGate ? world.loadGate->Peek(at, world.loader->Status(at)) : world.loader->Status(at);
         return r == SceneReady::Waiting ? world.sceneAsked : -1;
     }
     const std::optional<size_t> first = world.loader->FirstWaiting();

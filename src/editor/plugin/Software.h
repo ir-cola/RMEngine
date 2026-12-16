@@ -203,6 +203,11 @@ public:
     // OS のフォルダーダイアログ。このフレームの後で開く (描画中には開かない)。`done` は選んだ
     // フォルダーを受け取る (キャンセルしたときは呼ばない)。
     virtual void PickFolder(std::wstring title, std::filesystem::path start, std::function<void(std::filesystem::path)> done) = 0;
+    // ファイルを選ぶ (同じく描画の後で開く)。filterSpec の例: L"*.rmreplay"。start: 最初に開くフォルダ。
+    virtual void PickFile(std::wstring title, std::wstring filterName, std::wstring filterSpec, std::filesystem::path start,
+                          std::function<void(std::filesystem::path)> done) {
+        (void)title, (void)filterName, (void)filterSpec, (void)start, (void)done;
+    }
     // プロジェクトに保存していない変更がある (ステータスバーの ● 未保存)。
     virtual bool Unsaved() const = 0;
     // プロジェクト全体を今保存する (Ctrl+S と同じ)。失敗したら false (エラーは画面に出る)。
@@ -211,6 +216,12 @@ public:
     // `done` は押されたものを受け取り、閉じられたとき (Esc) は -1。同時に 2 つ以上は出さない:
     // 別の質問が開いている間にした質問は、すぐ -1 を返す。
     virtual void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) = 0;
+    // 保存していない変更を、エディターの窓を閉じるときと同じダイアログで聞く (同じ文・同じボタン:
+    // 「「name」の変更を保存しますか？」と キャンセル / 保存せずに閉じる / 保存して閉じる)。name: 閉じるもの (絵の名前など)。
+    // 保存して閉じる: プロジェクトを保存し、できたら `proceed`。保存せずに閉じる: `proceed`。キャンセル・Esc・
+    // 別のダイアログ (窓を閉じる確認など) に替わった: 何もしない。`proceed` は描画の外で呼ぶ (ScreenWindow::Defer)。
+    // 別のダイアログが開いている間は聞かない (何もしない)。
+    virtual void AskUnsavedChanges(std::wstring name, std::function<void()> proceed) = 0;
     // このソフトの履歴を忘れる (その項目は、もう無いデータを指している: 別のシーンを開いた)。
     // プロジェクトは、保存済みか未保存かそのままにしておく。
     virtual void ClearHistory() = 0;
@@ -307,6 +318,18 @@ public:
     virtual std::vector<DebugMenuItem> DebugMenu() { return {}; }
     virtual std::vector<MenuRow> FileMenu() { return {}; }
     virtual std::vector<MenuRow> EditMenu() { return {}; }
+
+    // アセットのパネルでファイルをダブルクリックしたとき (絵のソフト: .rmillust・.png。docs/PAINT.md 11 章):
+    // このソフトがそれを開けるなら true。エディターはこのソフトのタブに切り替え、フレームの後で OpenAsset を呼ぶ。
+    // 開けるソフトが無いファイルは、これまでどおりインスペクターに出す。前のソフトから順に尋ねる。
+    virtual bool CanOpenAsset(const std::filesystem::path& file) const {
+        (void)file;
+        return false;
+    }
+    virtual void OpenAsset(const std::filesystem::path& file, const AssetRef& ref) {
+        (void)file;
+        (void)ref;
+    }
 };
 
 struct SoftwareType {

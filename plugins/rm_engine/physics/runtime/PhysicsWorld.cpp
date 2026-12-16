@@ -4,12 +4,15 @@
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
+#include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/FastMotion.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/JointMath.h"
+#include "rm_engine/physics/runtime/JoltAccess.h"
 #include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/Shapes.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
@@ -64,9 +67,11 @@
 #include <chrono>
 #include <cfloat>
 #include <cmath>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <format>
 #include <functional>
 #include <limits>
@@ -79,6 +84,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace rm::physics {
 
@@ -215,6 +221,78 @@ int GridMaterialIndex(const JPH::PhysicsMaterial* m) {
 // 高さの格子 -> Jolt の HeightFieldShape (持ち主の大きさ `scale` を掛ける)。点の数はブロック (4 点。小さい格子は 2 点) の
 // 倍数に Jolt が切り上げる (65 -> 68): 足された点は Jolt が「当たり無し」で埋めるので、格子の外に三角形は増えない
 // (tests/TestTerrainPhysics.cpp が端の区画の縁で確かめる)。全部が穴・数が合わない: null。
+// 点を包む凸の形 (つぶれていて作れない: null)。丸める半径は、囲む箱の一番短い辺の 4 分の 1 まで。
+JPH::RefConst<JPH::Shape> HullOf(const JPH::Array<JPH::Vec3>& points) {
+    if (points.size() < 4) return nullptr;
+    JPH::Vec3 lo = points[0], hi = points[0];
+    for (const JPH::Vec3& p : points) lo = JPH::Vec3::sMin(lo, p), hi = JPH::Vec3::sMax(hi, p);
+    const float extent = (hi - lo).ReduceMin();
+    const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, std::min(JPH::cDefaultConvexRadius, std::max(extent, 0.f) * 0.25f)).Create();
+    return made.HasError() ? nullptr : made.Get();
+}
+
+// アーチ (Primitives.h の ArchPieces): 四角のかけらを 1 つずつ凸の形にして並べた寄せ集め (へこんだ形: docs/NEXT_DESIGN.md 3-b)。
+// 動く物にも使える。大きさ 1 (メッシュの拡大率は呼ぶ側が ScaledShape で掛ける)。
+JPH::RefConst<JPH::Shape> ArchShape(space3d::ArchParams arch) {
+    JPH::StaticCompoundShapeSettings compound;
+    for (const space3d::ArchQuad& q : space3d::ArchPieces(arch)) {
+        JPH::Array<JPH::Vec3> points;
+        for (const Vec2& p : q) {
+            points.push_back(JPH::Vec3(p.x, p.y, -0.5f));
+            points.push_back(JPH::Vec3(p.x, p.y, 0.5f));
+        }
+        if (JPH::RefConst<JPH::Shape> piece = HullOf(points)) compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), piece);
+    }
+    const JPH::ShapeSettings::ShapeResult made = compound.Create();
+    return made.HasError() ? nullptr : made.Get();
+}
+
+// 凸の形・2D の多角形・アーチ以外のメッシュでない形 (ShapeDims の、ずらす前の形)。メッシュ: null。
+JPH::RefConst<JPH::Shape> PlainShapeOf(const ShapeDims& d) {
+    switch (d.kind) {
+        case ShapeDims::Kind::Box: return new JPH::BoxShape(J(d.half), std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f);
+        case ShapeDims::Kind::Sphere: return new JPH::SphereShape(d.radius);
+        case ShapeDims::Kind::Capsule:
+            return d.halfHeight > 1e-4f ? JPH::RefConst<JPH::Shape>(new JPH::CapsuleShape(d.halfHeight, d.radius))
+                                        : JPH::RefConst<JPH::Shape>(new JPH::SphereShape(d.radius));
+        case ShapeDims::Kind::Cylinder:
+        case ShapeDims::Kind::Cone:
+            if (d.ellipse) {
+                // 楕円 (横の大きさが X と Z で違う): 24 角の筒 / 錐の凸包 (2026-12-11。前は大きい方の円で、外へはみ出した)。
+                JPH::Array<JPH::Vec3> points;
+                for (const Vec3& p : EllipsePoints(d)) points.push_back(J(p));
+                return HullOf(points);
+            }
+            if (d.kind == ShapeDims::Kind::Cylinder) return new JPH::CylinderShape(d.halfHeight, d.radius, std::min({d.halfHeight, d.radius, JPH::cDefaultConvexRadius}) * 0.5f);
+            {
+                // 先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。先はごく小さく丸める (底の半径の 1%:
+                // 見た目は尖ったまま)。先の半径が 0 だと内側の半径が 0 になり、すり抜け防止が使えない (NEXT_DESIGN 12 章の穴 3)。
+                const JPH::ShapeSettings::ShapeResult made =
+                    JPH::TaperedCylinderShapeSettings(d.halfHeight, ConeTipRadius(d.radius), d.radius, 0.f).Create();
+                return made.HasError() ? nullptr : made.Get();
+            }
+        case ShapeDims::Kind::Pyramid: {
+            // 5 つの角を包む凸の形 (凸包): 四角錐はちょうどその形。
+            JPH::Array<JPH::Vec3> points;
+            for (const Vec3& p : PyramidPoints(d)) points.push_back(JPH::Vec3(p.x, p.y, p.z));
+            const float radius = std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f;
+            const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, radius).Create();
+            return made.HasError() ? nullptr : made.Get();
+        }
+        case ShapeDims::Kind::Polygon: {
+            // 平面の凸の多角形を、2D の物と同じ厚さ (Z -0.5 .. 0.5) に伸ばした凸の形。
+            JPH::Array<JPH::Vec3> points;
+            for (const Vec2& p : d.polygon) {
+                points.push_back(JPH::Vec3(p.x, p.y, -kPlaneHalfDepth));
+                points.push_back(JPH::Vec3(p.x, p.y, kPlaneHalfDepth));
+            }
+            return HullOf(points);
+        }
+        case ShapeDims::Kind::Mesh: return nullptr;
+    }
+    return nullptr;
+}
+
 JPH::RefConst<JPH::Shape> HeightGridShape(const StaticHeightGrid& g, Vec3 scale) {
     const int n = g.samples;
     if (n < 3 || g.heights.size() != static_cast<size_t>(n) * static_cast<size_t>(n)) return nullptr;
@@ -616,6 +694,74 @@ private:
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------
+// 急がない形 (StaticPiece::later) を裏で作る係 (大きな地形の遠い区画: docs/TERRAIN.md 段階 10 の残り)。形の中身 (make) と
+// Jolt の形を作業スレッドで作る。物体を足すのは主のスレッド (SyncStatic が Take で受け取る)。頼んだ順に作る。
+struct StaticJob {
+    std::pair<int, uint64_t> key;
+    uint64_t version = 0, scale = 0;
+    Vec3 scaleValue{1, 1, 1};
+    std::shared_ptr<const StaticGeometry> geometry;
+    std::shared_ptr<const StaticMaker> make;
+};
+struct StaticMade {
+    std::pair<int, uint64_t> key;
+    uint64_t version = 0, scale = 0;
+    std::shared_ptr<const StaticGeometry> geometry;
+    JPH::RefConst<JPH::Shape> shape;  // null: 作れなかった (中身が空・形にできない)
+};
+class StaticBuilder {
+public:
+    using Shaper = JPH::RefConst<JPH::Shape> (*)(const StaticGeometry&, Vec3);
+    explicit StaticBuilder(Shaper shaper) : shaper_(shaper) {}
+    StaticBuilder(const StaticBuilder&) = delete;
+    StaticBuilder& operator=(const StaticBuilder&) = delete;
+    ~StaticBuilder() {
+        for (std::jthread& t : threads_) t.request_stop();
+        wake_.notify_all();
+        threads_.clear();  // (作りかけを待ってから。物理のワールドより先に止まる)
+    }
+    void Add(StaticJob job) {
+        {
+            const std::lock_guard lock(mutex_);
+            jobs_.push_back(std::move(job));
+        }
+        if (threads_.empty()) {  // (初めて頼まれたら作る。ゲームを止めないように少しだけ)
+            const unsigned count = std::clamp(std::thread::hardware_concurrency() / 4u, 1u, 3u);
+            for (unsigned i = 0; i < count; ++i) threads_.emplace_back([this](std::stop_token stop) { Run(stop); });
+        }
+        wake_.notify_one();
+    }
+    // できた物 (頼んだ順)。
+    std::vector<StaticMade> Take() {
+        const std::lock_guard lock(mutex_);
+        return std::exchange(done_, {});
+    }
+
+private:
+    void Run(std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            StaticJob job;
+            {
+                std::unique_lock lock(mutex_);
+                if (!wake_.wait(lock, stop, [&] { return !jobs_.empty(); })) return;
+                job = std::move(jobs_.front());
+                jobs_.pop_front();
+            }
+            StaticMade made{job.key, job.version, job.scale, job.geometry, nullptr};
+            if (!made.geometry && job.make) made.geometry = std::make_shared<const StaticGeometry>(job.make->Make());
+            if (made.geometry && !made.geometry->Empty()) made.shape = shaper_(*made.geometry, job.scaleValue);
+            const std::lock_guard lock(mutex_);
+            done_.push_back(std::move(made));
+        }
+    }
+    Shaper shaper_;
+    std::mutex mutex_;
+    std::condition_variable_any wake_;
+    std::deque<StaticJob> jobs_;
+    std::vector<StaticMade> done_;
+    std::vector<std::jthread> threads_;  // (最後: 先に止めて待つ)
+};
+
 struct PhysicsWorld::Impl {
     BroadPhaseLayers bpLayers;
     ObjectVsBroadPhase objectVsBp;
@@ -658,6 +804,12 @@ struct PhysicsWorld::Impl {
         JPH::RefConst<JPH::Shape> shape;  // null: 読めない (1 度だけ知らせる)
     };
     std::unordered_map<std::string, MeshEntry> meshes;  // メッシュコライダーのモデル、アセット ID ごと
+    // その場で作った形の当たり (MadeMesh::physics に入れる): 凸包・三角形・両面の三角形。
+    struct MadeShapes {
+        JPH::RefConst<JPH::Shape> shape[3];
+        bool tried[3] = {};
+    };
+    game_x_3d::MadeMeshes* madeMeshes = nullptr;  // 今のシーンのその場で作った形 (SyncAll / SyncOne が決める。無い: null)
     std::unordered_set<int> told;                       // 知らせたエンティティ (1 つにつき 1 度)
     std::unordered_map<int, KinematicCarry> carries;    // SetKinematicCarry (無い: Friction)。エンティティごと
     std::unordered_map<int, float> dropTimers;          // DropThrough: すり抜けの形を通り抜ける残りの時間 (秒)。エンティティごと
@@ -668,6 +820,8 @@ struct PhysicsWorld::Impl {
         Vec3 position{0, 0, 0};
         JPH::Quat turn = JPH::Quat::sIdentity();
         bool seen = false;
+        bool oneWay = false;    // 形のすり抜け (回したら受け止める側も回す)
+        Vec2 oneWayUp{0, 1};
     };
     std::map<std::pair<int, uint64_t>, StaticRec> statics;
     // 形を作れなかった区画 (同じ鍵): 版か大きさが変わるまで試し直さない (2026-12-04: statics に入らないので、
@@ -677,6 +831,13 @@ struct PhysicsWorld::Impl {
         bool seen = false;
     };
     std::map<std::pair<int, uint64_t>, StaticFailed> staticsFailed;
+    // 裏に頼んだ急がない形 (StaticPiece::later): 待っている版。できた物がこの版と違えば捨てる。
+    struct StaticQueued {
+        uint64_t version = 0, scale = 0;
+        bool asked = false, seen = false;
+    };
+    std::map<std::pair<int, uint64_t>, StaticQueued> staticsQueued;
+    StaticBuilder staticBuilder{&StaticShapeOf};
     std::vector<std::unique_ptr<StaticShapeSource>> sources;
     bool sourcesMade = false;
     std::vector<StaticContact> reports;  // このステップの知らせ
@@ -698,6 +859,27 @@ struct PhysicsWorld::Impl {
     JPH::Ref<JointPairs> jointPairs;           // (Impl() で作る: Jolt の準備の後)
     bool toldJoints = false;                   // (初めて作ったことを 1 度だけコンソールに)
 
+    // ほかのプラグインが物体に付けた拘束 (JoltAccess::Attach: 乗り物の VehicleConstraint)。物体を消す・作り直す前に外す。
+    struct Attachment {
+        int entity = 0;
+        JPH::Ref<JPH::Constraint> c;
+        JPH::PhysicsStepListener* listener = nullptr;
+    };
+    std::vector<Attachment> attached;
+    // ほかのプラグインの片付け (JoltAccess::OnClose: ラグドールの体)。Jolt の世界を消す前に呼ぶ。
+    std::vector<std::pair<uint64_t, std::function<void()>>> closers;
+    uint64_t nextCloser = 1;
+    void Detach(Attachment& a) {
+        if (a.listener) system.RemoveStepListener(a.listener);
+        system.RemoveConstraint(a.c);
+    }
+    void DetachOn(int entity) {
+        for (Attachment& a : attached) {
+            if (a.entity == entity) Detach(a);
+        }
+        std::erase_if(attached, [&](const Attachment& a) { return a.entity == entity; });
+    }
+
     Impl() {
         JoltOnce();
         system.Init(65536, 0, 65536, 20480, bpLayers, objectVsBp, pairs);
@@ -706,6 +888,12 @@ struct PhysicsWorld::Impl {
         jointPairs = new JointPairs();
     }
     ~Impl() {
+        // (呼んだ先が Forget しても崩れないように、写してから呼ぶ)
+        for (auto closing = std::exchange(closers, {}); auto& [key, release] : closing) {
+            if (release) release();
+        }
+        for (Attachment& a : attached) Detach(a);
+        attached.clear();
         for (auto& [k, j] : joints) system.RemoveConstraint(j.c);  // (関節は物体より先に: 物体を指している)
         joints.clear();
         JPH::BodyInterface& bi = system.GetBodyInterface();
@@ -730,7 +918,25 @@ struct PhysicsWorld::Impl {
     // (裏からも当たる。Jolt は三角形の裏を見ない: NEXT_DESIGN 12 章の穴 2)。作ったものは覚えておく。
     JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e, bool hull, bool twoSided) {
         const MeshSource src = MeshOf(e);
+        // Play の中でその場で作った形 (斬ったかけら: ゲーム制作 × 3D の MadeMeshes.h)。当たりは形と一緒に持つ (形が捨てられると
+        // 一緒に消える)。無くなっていれば、いつもの形やモデルで。
+        if (game_x_3d::MadeMesh* m = src.present && src.made != 0 && madeMeshes ? madeMeshes->Find(src.made) : nullptr; m && m->mesh) {
+            if (!m->physics) m->physics = std::make_shared<MadeShapes>();
+            MadeShapes& shapes = *static_cast<MadeShapes*>(m->physics.get());
+            const int slot = hull ? 0 : twoSided ? 2 : 1;
+            if (!shapes.tried[slot]) {
+                shapes.tried[slot] = true;
+                shapes.shape[slot] = m->mesh->indices.size() >= 3 ? ShapeFromMesh(*m->mesh, hull, twoSided, std::format("斬ったかけら {}", src.made)) : nullptr;
+            }
+            return shapes.shape[slot];
+        }
         if (!src.present || (!src.primitive && src.model.Empty())) return nullptr;
+        if (src.primitive == space3d::Shape::Arch) {
+            // アーチ: 動く物も動かない物も、かけらの寄せ集め (凸包にするとくぐれなくなる。2026-12-11)。
+            auto [it, first] = meshes.try_emplace(std::format("アーチ {} {}", std::lround(src.arch.thickness * 100.f), src.arch.segments));
+            if (first) it->second.shape = ArchShape(src.arch);
+            return it->second.shape;
+        }
         const std::string what = src.primitive ? std::format("形 {}", static_cast<int>(*src.primitive)) : src.model.guid;
         auto [it, first] = meshes.try_emplace(what + (hull ? " (凸包)" : twoSided ? " (両面)" : ""));
         if (!first) return it->second.shape;
@@ -756,6 +962,14 @@ struct PhysicsWorld::Impl {
             log::Warn("物理: メッシュのコライダーのモデルを読めません ({}): {}", what, err.empty() ? std::string("モデルがありません") : err);
             return nullptr;
         }
+        it->second.shape = ShapeFromMesh(*mesh, hull, twoSided, what);
+        return it->second.shape;
+    }
+
+    // 形 `mesh` の当たり: `hull` は包む凸の形 (薄すぎる・平ら: 囲む箱)、ほかは三角形のまま (`twoSided`: 裏返しも)。
+    // 作れない: null (知らせる)。
+    static JPH::RefConst<JPH::Shape> ShapeFromMesh(const space3d::MeshData& meshData, bool hull, bool twoSided, const std::string& what) {
+        const space3d::MeshData* mesh = &meshData;
         if (hull) {
             JPH::Array<JPH::Vec3> points;
             points.reserve(mesh->vertices.size());
@@ -770,16 +984,14 @@ struct PhysicsWorld::Impl {
             const JPH::ShapeSettings::ShapeResult made = settings.Create();
             // (つぶれた凸包 = 内側の半径がほぼ 0: すり抜け防止が使えない。厚さに下限のある箱にする: NEXT_DESIGN 12 章の穴 3)
             if (!made.HasError() && made.Get()->GetInnerRadius() >= kMinThickness) {
-                it->second.shape = made.Get();
-                return it->second.shape;
+                return made.Get();
             }
             // 平ら (平面) などで凸の形にできない・薄すぎる: それを囲む箱で当てる (薄くても 0.02)。
             log::Info("物理: メッシュ ({}) を包む凸の形を作れないので、囲む箱で当てます: {}", what, made.HasError() ? made.GetError().c_str() : "薄すぎます");
             const Vec3 half{std::max((hi.x - lo.x) * 0.5f, 0.01f), std::max((hi.y - lo.y) * 0.5f, 0.01f), std::max((hi.z - lo.z) * 0.5f, 0.01f)};
             const Vec3 center{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
             JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(J(half), std::min({half.x, half.y, half.z, JPH::cDefaultConvexRadius}) * 0.5f);
-            it->second.shape = new JPH::RotatedTranslatedShape(J(center), JPH::Quat::sIdentity(), box);
-            return it->second.shape;
+            return new JPH::RotatedTranslatedShape(J(center), JPH::Quat::sIdentity(), box);
         }
         JPH::VertexList vertices;
         vertices.reserve(mesh->vertices.size());
@@ -796,41 +1008,12 @@ struct PhysicsWorld::Impl {
             log::Warn("物理: メッシュのコライダーを作れません ({}): {}", what, made.GetError().c_str());
             return nullptr;
         }
-        it->second.shape = made.Get();
-        return it->second.shape;
+        return made.Get();
     }
 
     JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e, bool hull, bool twoSided) {
         JPH::RefConst<JPH::Shape> s;
         switch (d.kind) {
-            case ShapeDims::Kind::Box: s = new JPH::BoxShape(J(d.half), std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f); break;
-            case ShapeDims::Kind::Sphere: s = new JPH::SphereShape(d.radius); break;
-            case ShapeDims::Kind::Capsule:
-                s = d.halfHeight > 1e-4f ? JPH::RefConst<JPH::Shape>(new JPH::CapsuleShape(d.halfHeight, d.radius))
-                                         : JPH::RefConst<JPH::Shape>(new JPH::SphereShape(d.radius));
-                break;
-            case ShapeDims::Kind::Cylinder:
-                s = new JPH::CylinderShape(d.halfHeight, d.radius, std::min({d.halfHeight, d.radius, JPH::cDefaultConvexRadius}) * 0.5f);
-                break;
-            case ShapeDims::Kind::Cone: {
-                // 先細りの円柱 (Jolt: 円錐そのものの式で当たる。転がりもなめらか)。先はごく小さく丸める (底の半径の 1%:
-                // 見た目は尖ったまま)。先の半径が 0 だと内側の半径が 0 になり、すり抜け防止が使えない (NEXT_DESIGN 12 章の穴 3)。
-                const JPH::ShapeSettings::ShapeResult made =
-                    JPH::TaperedCylinderShapeSettings(d.halfHeight, ConeTipRadius(d.radius), d.radius, 0.f).Create();
-                if (made.HasError()) return nullptr;
-                s = made.Get();
-                break;
-            }
-            case ShapeDims::Kind::Pyramid: {
-                // 5 つの角を包む凸の形 (凸包): 四角錐はちょうどその形。
-                JPH::Array<JPH::Vec3> points;
-                for (const Vec3& p : PyramidPoints(d)) points.push_back(JPH::Vec3(p.x, p.y, p.z));
-                const float radius = std::min({d.half.x, d.half.y, d.half.z, JPH::cDefaultConvexRadius}) * 0.5f;
-                const JPH::ShapeSettings::ShapeResult made = JPH::ConvexHullShapeSettings(points, radius).Create();
-                if (made.HasError()) return nullptr;
-                s = made.Get();
-                break;
-            }
             case ShapeDims::Kind::Mesh: {
                 JPH::RefConst<JPH::Shape> mesh = MeshShapeOf(e, hull, twoSided);
                 if (!mesh) return nullptr;
@@ -839,6 +1022,10 @@ struct PhysicsWorld::Impl {
                                                                                            : JPH::RefConst<JPH::Shape>(new JPH::ScaledShape(mesh, J(k)));
                 break;
             }
+            default:
+                s = PlainShapeOf(d);
+                if (!s) return nullptr;
+                break;
         }
         if (d.offset.x != 0 || d.offset.y != 0 || d.offset.z != 0) s = new JPH::RotatedTranslatedShape(J(d.offset), JPH::Quat::sIdentity(), s);
         return s;
@@ -849,6 +1036,7 @@ struct PhysicsWorld::Impl {
         const auto it = bodies.find(entity);
         if (it == bodies.end()) return;
         RemoveJointsOn(it->second.id);  // (関節は物体を指している: 物体より先に外す。次の SyncJoints が新しい物体で作り直す)
+        DetachOn(entity);               // (ほかのプラグインの拘束も。付けた側が新しい物体で付け直す)
         JPH::BodyInterface& bi = system.GetBodyInterface();
         bi.RemoveBody(it->second.id);
         bi.DestroyBody(it->second.id);
@@ -904,7 +1092,11 @@ struct PhysicsWorld::Impl {
         const Component* rbc = e.FindComponent(reflect::TypeOf<Rigidbody>().name);
         const Rigidbody* rb = rbc && rbc->Known() ? static_cast<const Rigidbody*>(rbc->value.Get()) : nullptr;
         const Pose pose = flat ? PoseOf(place.world2) : PoseOf(place.world3);
-        const ShapeDims dims = c3 ? DimsOf(*c3, pose.scale) : DimsOf(*c2, pose.scale);
+        const ShapeDims dims = c3 ? DimsOf(*c3, pose.scale) : DimsOf(*c2, pose.scale, &e);
+        if (NoShape(dims)) {  // (図形に合わせるのに図形が無い・面積の無い多角形: 物体なし)
+            Remove(id);
+            return false;
+        }
         const bool trigger = c3 ? c3->trigger : c2->trigger;
         const Motion motion = rb ? rb->motion : Motion::Static;
         // メッシュのコライダー: 動かない物は三角形のまま、動く物 (キネマティックも) はそれを包む凸の形 (2026-11-26。
@@ -918,9 +1110,12 @@ struct PhysicsWorld::Impl {
         fp.Add(flat).Add(trigger).Add(static_cast<int>(motion));
         Fingerprint shapeFp;
         shapeFp.Add(static_cast<int>(dims.kind)).Add(dims.half).Add(dims.radius).Add(dims.halfHeight).Add(dims.offset).Add(dims.meshScale);
+        shapeFp.Add(dims.ellipse);
+        for (const Vec2& p : dims.polygon) shapeFp.Add(p.x).Add(p.y);
         if (dims.kind == ShapeDims::Kind::Mesh) {
             const MeshSource src = MeshOf(e);
-            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull).Add(twoSided);
+            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull).Add(twoSided).Add(src.made);
+            shapeFp.Add(src.arch.thickness).Add(src.arch.segments);
         }
         Fingerprint numbersFp;
         if (rb) numbersFp.Add(rb->mass).Add(rb->friction).Add(rb->bounciness).Add(rb->gravityScale).Add(rb->lockRotationX).Add(rb->lockRotationY).Add(rb->lockRotationZ);
@@ -1145,7 +1340,21 @@ struct PhysicsWorld::Impl {
         return made.Get();
     }
 
+    // 持ち主の場所 (この刻み)。
+    struct StaticPlace {
+        Pose pose;
+        uint64_t scale = 0;
+        JPH::Quat turn = JPH::Quat::sIdentity();
+        JointFrame frame;
+    };
+    static bool SamePlace(const StaticPlace& a, const StaticPlace& b) {
+        const Vec3 p = a.pose.position, q = b.pose.position;
+        return p.x == q.x && p.y == q.y && p.z == q.z && a.scale == b.scale && a.turn == b.turn;
+    }
+    std::unordered_map<int, StaticPlace> ownerPlaces;  // 持ち主ごとの最後の場所 (裏でできた形を置く・動いたかを見る)
+
     // 口 static_shapes の形を尋ねて、持ち主・鍵ごとの物体を作る / 保つ / 動かす / 消す (SyncAll の後: 持ち主の場所が要る)。
+    // 急がない形 (StaticPiece::later) は裏の係 (StaticBuilder) に頼み、できた物をこの刻みの終わりに足す。
     void SyncStatic(Scene& scene, const RuntimeRegistry* registry) {
         if (!sourcesMade && registry) {
             sourcesMade = true;
@@ -1156,11 +1365,21 @@ struct PhysicsWorld::Impl {
             }
         }
         if (sources.empty() && statics.empty()) return;
-        for (auto& [k, s] : statics) s.seen = false;
-        for (auto& [k, f] : staticsFailed) f.seen = false;
+        RM_PROFILE("ほかのプラグインの動かない形", profile::Category::Inherit);
         std::vector<StaticOwner> owners;
         for (const auto& src : sources) src->Collect(scene, assets, owners);
-        JPH::BodyInterface& bi = system.GetBodyInterface();
+        std::unordered_set<int> present;  // この刻みに場所のある持ち主
+        for (const StaticOwner& o : owners) {
+            if (placesCache.contains(o.entity)) present.insert(o.entity);
+        }
+        for (auto it = ownerPlaces.begin(); it != ownerPlaces.end();) {  // (いなくなった持ち主: その物を全部外す)
+            if (present.contains(it->first)) {
+                ++it;
+                continue;
+            }
+            DropOwner(it->first);
+            it = ownerPlaces.erase(it);
+        }
         for (const StaticOwner& o : owners) {
             const auto place = placesCache.find(o.entity);
             if (place == placesCache.end()) continue;  // (場所を持たない持ち主)
@@ -1169,82 +1388,204 @@ struct PhysicsWorld::Impl {
                 pose.turn = space3d::Mat4{};
                 pose.scale = {1, 1, 1};
             }
-            const uint64_t scale = Fingerprint().Add(pose.scale).h;
-            const JPH::Quat turn = QuatOf(pose.turn);
+            StaticPlace at;
+            at.pose = pose;
+            at.scale = Fingerprint().Add(pose.scale).h;
+            at.turn = QuatOf(pose.turn);
             // すり抜けの受け止める側をワールドにする枠 (持ち主の向き。場所だけの持ち主は回さない)。
-            const JointFrame frame = o.positionOnly ? JointFrame{pose.position} : JointFrameOf(place->second);
-            for (const StaticPiece& piece : o.pieces) {
-                if (!piece.geometry || piece.geometry->Empty()) continue;
-                const std::pair<int, uint64_t> key{o.entity, piece.key};
-                auto it = statics.find(key);
-                if (it != statics.end() && (it->second.version != piece.version || it->second.scale != scale)) {
-                    RemoveStatic(it);
-                    it = statics.end();
+            at.frame = o.positionOnly ? JointFrame{pose.position} : JointFrameOf(place->second);
+            const auto before = ownerPlaces.find(o.entity);
+            const bool moved = before == ownerPlaces.end() || !SamePlace(before->second, at);
+            ownerPlaces[o.entity] = at;
+            if (o.changesOnly) {  // 載っていない物は前のまま。持ち主が動いたら全部を動かす
+                if (moved) {
+                    for (auto it = statics.lower_bound({o.entity, 0}); it != statics.end() && it->first.first == o.entity; ++it) MoveStatic(it->second, at);
                 }
-                if (it == statics.end()) {
-                    if (const auto failed = staticsFailed.find(key);
-                        failed != staticsFailed.end() && failed->second.version == piece.version && failed->second.scale == scale) {
-                        failed->second.seen = true;
-                        continue;  // (前に作れなかったのと同じ中身)
-                    }
-                    JPH::RefConst<JPH::Shape> shape = StaticShapeOf(*piece.geometry, pose.scale);
-                    if (!shape) {
-                        staticsFailed[key] = StaticFailed{piece.version, scale, true};
-                        continue;
-                    }
-                    JPH::BodyCreationSettings s(shape, J(pose.position), turn, JPH::EMotionType::Static, Layer::kStatic);
-                    s.mUserData = static_cast<JPH::uint64>(o.entity);
-                    s.mFriction = piece.geometry->friction;
-                    s.mRestitution = piece.geometry->bounciness;
-                    s.mEnhancedInternalEdgeRemoval = true;  // (区画の境目・長方形の境目で引っかかりにくい)
-                    const JPH::BodyID body = bi.CreateAndAddBody(s, JPH::EActivation::DontActivate);
-                    if (body.IsInvalid()) {
-                        TellOnce(o.entity, "物の数が多すぎて体を作れません (65536 まで)");
-                        continue;
-                    }
-                    owner[Key(body)] = o.entity;
-                    it = statics.emplace(key, StaticRec{body, piece.version, scale, pose.position, turn, false}).first;
-                    const StaticGeometry& g = *piece.geometry;
-                    if (g.oneWay || g.report || g.surfaceVelocity.x != 0 || g.surfaceVelocity.y != 0) {
-                        Surface f;
-                        f.oneWay = g.oneWay;
-                        f.report = g.report;
-                        f.up = J(OneWayUpWorld(frame, g.oneWayUp));
-                        f.velocity = turn * JPH::Vec3(g.surfaceVelocity.x, g.surfaceVelocity.y, 0);
-                        f.body = body;
-                        f.owner = o.entity;
-                        f.key = piece.key;
-                        contacts.surfaces[Key(body)] = f;
-                    }
-                }
-                StaticRec& r = it->second;
-                r.seen = true;
-                const bool moved = std::fabs(pose.position.x - r.position.x) + std::fabs(pose.position.y - r.position.y) +
-                                       std::fabs(pose.position.z - r.position.z) > 1e-4f ||
-                                   std::fabs(turn.Dot(r.turn)) < 1 - 1e-5f;
-                if (moved) {  // (スクリプトが層を動かした)
-                    bi.SetPositionAndRotation(r.id, J(pose.position), turn, JPH::EActivation::DontActivate);
-                    r.position = pose.position;
-                    r.turn = turn;
-                    if (piece.geometry->oneWay) {  // (回したら受け止める側も回る)
-                        if (const auto f = contacts.surfaces.find(Key(r.id)); f != contacts.surfaces.end()) f->second.up = J(OneWayUpWorld(frame, piece.geometry->oneWayUp));
-                    }
-                }
+            } else {  // 全部が載っている: 載っていない物は消す
+                for (auto it = statics.lower_bound({o.entity, 0}); it != statics.end() && it->first.first == o.entity; ++it) it->second.seen = false;
+                for (auto it = staticsFailed.lower_bound({o.entity, 0}); it != staticsFailed.end() && it->first.first == o.entity; ++it) it->second.seen = false;
+                for (auto it = staticsQueued.lower_bound({o.entity, 0}); it != staticsQueued.end() && it->first.first == o.entity; ++it) it->second.seen = false;
+            }
+            for (const StaticPiece& piece : o.pieces) SyncPiece(o.entity, piece, at);
+            if (!o.changesOnly) SweepOwner(o.entity);
+        }
+        // 裏でできた形: まだ同じ版を待っていれば足す (前の版の物体は外す)。物体はまとめて足す (1 つずつ足すと、
+        // 何千もの区画で広い所の木 - ブロードフェーズ - を毎回直して遅い)。
+        std::vector<JPH::BodyID> batch;
+        for (StaticMade& made : staticBuilder.Take()) {
+            const auto q = staticsQueued.find(made.key);
+            if (q == staticsQueued.end() || q->second.version != made.version || q->second.scale != made.scale) continue;
+            staticsQueued.erase(q);
+            const auto at = ownerPlaces.find(made.key.first);
+            if (at == ownerPlaces.end()) continue;
+            if (const auto old = statics.find(made.key); old != statics.end()) RemoveStatic(old);
+            const auto it = AddStatic(made.key, made.version, at->second, made.geometry ? *made.geometry : StaticGeometry{}, made.shape, &batch);
+            if (it == statics.end()) continue;
+            it->second.seen = true;
+            ++laterMade;
+        }
+        if (!batch.empty()) {
+            JPH::BodyInterface& bi = system.GetBodyInterface();
+            const int n = static_cast<int>(batch.size());
+            const JPH::BodyInterface::AddState state = bi.AddBodiesPrepare(batch.data(), n);
+            bi.AddBodiesFinalize(batch.data(), n, state, JPH::EActivation::DontActivate);
+        }
+        if (!toldStatics && !statics.empty()) log::Info("物理: ほかのプラグインの動かない形を {} 個作りました (タイルの区画・地形の区画など)", statics.size());
+        toldStatics = toldStatics || !statics.empty();
+        if (laterSince > 0 && staticsQueued.empty()) {  // (急がない形が全部できた: 何個・何秒かを 1 度)
+            // 物体を少しずつ足したので、広い所の木 (ブロードフェーズ) を組み直す (しないと何万もの区画で毎刻みの当たりが遅い)。
+            system.OptimizeBroadPhase();
+            log::Info("物理: 後から作る動かない形を作り終えました ({} 個・{:.2f} 秒。大きな地形の遠い区画など)", laterMade, Seconds() - laterSince);
+            laterSince = 0;
+            laterMade = 0;
+        }
+    }
+
+    // 持ち主 `entity` の形 1 つを、作る / 保つ / 裏に頼む / 動かす。
+    void SyncPiece(int entity, const StaticPiece& piece, const StaticPlace& at) {
+        if (piece.geometry ? piece.geometry->Empty() : !piece.make) return;
+        const std::pair<int, uint64_t> key{entity, piece.key};
+        auto it = statics.find(key);
+        const bool current = it != statics.end() && it->second.version == piece.version && it->second.scale == at.scale;
+        if (it != statics.end() && !current) {
+            if (piece.later) {
+                QueueStatic(key, piece, at);  // (できるまで前の版の物体を使う)
+            } else {
+                RemoveStatic(it);
+                it = statics.end();
             }
         }
-        for (auto it = statics.begin(); it != statics.end();) {
+        if (it == statics.end()) {
+            if (const auto failed = staticsFailed.find(key);
+                failed != staticsFailed.end() && failed->second.version == piece.version && failed->second.scale == at.scale) {
+                failed->second.seen = true;
+                return;  // (前に作れなかったのと同じ中身)
+            }
+            if (piece.later) {
+                QueueStatic(key, piece, at);
+                return;
+            }
+            staticsQueued.erase(key);  // (急いでここで作る: 裏の物は捨てる)
+            std::shared_ptr<const StaticGeometry> geometry = piece.geometry;
+            if (!geometry) geometry = std::make_shared<const StaticGeometry>(piece.make->Make());
+            JPH::RefConst<JPH::Shape> shape = geometry->Empty() ? nullptr : StaticShapeOf(*geometry, at.pose.scale);
+            it = AddStatic(key, piece.version, at, *geometry, shape);
+            if (it == statics.end()) return;
+        } else if (const auto q = staticsQueued.find(key); current && q != staticsQueued.end()) {
+            staticsQueued.erase(q);  // (前の版に戻った: 頼んだ物は要らない)
+        }
+        MoveStatic(it->second, at);
+    }
+
+    // 全部を載せた持ち主の、この刻みに載らなかった物を消す。
+    void SweepOwner(int entity) {
+        for (auto it = statics.lower_bound({entity, 0}); it != statics.end() && it->first.first == entity;) {
             auto next = std::next(it);
             if (!it->second.seen) RemoveStatic(it);
             it = next;
         }
-        std::erase_if(staticsFailed, [](const auto& kv) { return !kv.second.seen; });
-        if (!toldStatics && !statics.empty()) log::Info("物理: ほかのプラグインの動かない形を {} 個作りました (タイルの区画・地形の区画など)", statics.size());
-        toldStatics = toldStatics || !statics.empty();
+        for (auto it = staticsFailed.lower_bound({entity, 0}); it != staticsFailed.end() && it->first.first == entity;) {
+            it = it->second.seen ? std::next(it) : staticsFailed.erase(it);
+        }
+        for (auto it = staticsQueued.lower_bound({entity, 0}); it != staticsQueued.end() && it->first.first == entity;) {
+            it = it->second.seen ? std::next(it) : staticsQueued.erase(it);
+        }
     }
+
+    // いなくなった持ち主の物を全部外す。
+    void DropOwner(int entity) {
+        for (auto it = statics.lower_bound({entity, 0}); it != statics.end() && it->first.first == entity;) {
+            auto next = std::next(it);
+            RemoveStatic(it);
+            it = next;
+        }
+        staticsFailed.erase(staticsFailed.lower_bound({entity, 0}), staticsFailed.upper_bound({entity, ~0ull}));
+        staticsQueued.erase(staticsQueued.lower_bound({entity, 0}), staticsQueued.upper_bound({entity, ~0ull}));
+    }
+
+    static double Seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
     bool toldStatics = false;  // (初めて作ったことを 1 度だけコンソールに)
+    size_t laterMade = 0;      // 裏で作って足した数 (作り終えたら知らせる)
+    double laterSince = 0;     // 裏に頼み始めた時刻 (秒。0: 待っている物が無い)
+
+
+    // 急がない形を裏に頼む (同じ版をもう頼んであれば何もしない)。
+    void QueueStatic(const std::pair<int, uint64_t>& key, const StaticPiece& piece, const StaticPlace& at) {
+        StaticQueued& q = staticsQueued[key];
+        q.seen = true;
+        if (q.asked && q.version == piece.version && q.scale == at.scale) return;
+        q.asked = true;
+        q.version = piece.version;
+        q.scale = at.scale;
+        if (laterSince <= 0) laterSince = Seconds();
+        staticBuilder.Add(StaticJob{key, piece.version, at.scale, at.pose.scale, piece.geometry, piece.make});
+    }
+
+    // 形 `shape` (null: 作れなかった - 同じ版では試し直さない) の物体を作って足す。作れない: statics.end()。
+    std::map<std::pair<int, uint64_t>, StaticRec>::iterator AddStatic(const std::pair<int, uint64_t>& key, uint64_t version, const StaticPlace& at,
+                                                                      const StaticGeometry& g, const JPH::RefConst<JPH::Shape>& shape,
+                                                                      std::vector<JPH::BodyID>* batch = nullptr) {
+        if (!shape) {
+            staticsFailed[key] = StaticFailed{version, at.scale, true};
+            return statics.end();
+        }
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        JPH::BodyCreationSettings s(shape, J(at.pose.position), at.turn, JPH::EMotionType::Static, Layer::kStatic);
+        s.mUserData = static_cast<JPH::uint64>(key.first);
+        s.mFriction = g.friction;
+        s.mRestitution = g.bounciness;
+        s.mEnhancedInternalEdgeRemoval = true;  // (区画の境目・長方形の境目で引っかかりにくい)
+        // (`batch`: 作るだけ。呼ぶ側が AddBodiesPrepare / Finalize でまとめて足す)
+        JPH::BodyID body;
+        if (batch) {
+            if (JPH::Body* made = bi.CreateBody(s)) {
+                body = made->GetID();
+                batch->push_back(body);
+            }
+        } else {
+            body = bi.CreateAndAddBody(s, JPH::EActivation::DontActivate);
+        }
+        if (body.IsInvalid()) {
+            TellOnce(key.first, "物の数が多すぎて体を作れません (65536 まで)");
+            return statics.end();
+        }
+        owner[Key(body)] = key.first;
+        StaticRec rec{body, version, at.scale, at.pose.position, at.turn, false};
+        rec.oneWay = g.oneWay;
+        rec.oneWayUp = g.oneWayUp;
+        const auto it = statics.emplace(key, rec).first;
+        if (g.oneWay || g.report || g.surfaceVelocity.x != 0 || g.surfaceVelocity.y != 0) {
+            Surface f;
+            f.oneWay = g.oneWay;
+            f.report = g.report;
+            f.up = J(OneWayUpWorld(at.frame, g.oneWayUp));
+            f.velocity = at.turn * JPH::Vec3(g.surfaceVelocity.x, g.surfaceVelocity.y, 0);
+            f.body = body;
+            f.owner = key.first;
+            f.key = key.second;
+            contacts.surfaces[Key(body)] = f;
+        }
+        return it;
+    }
+
+    // 持ち主が動いた (スクリプトが層を動かした): 物体も動かす。
+    void MoveStatic(StaticRec& r, const StaticPlace& at) {
+        r.seen = true;
+        const Vec3 p = at.pose.position;
+        const bool moved = std::fabs(p.x - r.position.x) + std::fabs(p.y - r.position.y) + std::fabs(p.z - r.position.z) > 1e-4f ||
+                           std::fabs(at.turn.Dot(r.turn)) < 1 - 1e-5f;
+        if (!moved) return;
+        system.GetBodyInterface().SetPositionAndRotation(r.id, J(p), at.turn, JPH::EActivation::DontActivate);
+        r.position = p;
+        r.turn = at.turn;
+        if (r.oneWay) {  // (回したら受け止める側も回る)
+            if (const auto f = contacts.surfaces.find(Key(r.id)); f != contacts.surfaces.end()) f->second.up = J(OneWayUpWorld(at.frame, r.oneWayUp));
+        }
+    }
 
     // すべてのエンティティの位置 (親が先)、そして部品の通りに、すべての物体を作る / 保つ / 消す。
     void SyncAll(Scene& scene, float dt) {
+        madeMeshes = game_x_3d::FindMadeMeshes(scene);
         for (auto& [e, b] : bodies) b.seen = false;
         for (auto& [e, c] : chars) c.seen = false;
         std::unordered_map<int, EntityPlace> places;
@@ -1297,6 +1638,7 @@ struct PhysicsWorld::Impl {
     // エンティティ 1 つだけ (ステップが物体を作る前に、スクリプトが頼んだ時)。
     bool SyncOne(Scene& scene, int id) {
         if (bodies.contains(id) || chars.contains(id)) return true;
+        madeMeshes = game_x_3d::FindMadeMeshes(scene);
         SceneEntity* e = scene.Find(id);
         EntityPlace p;
         if (!e || !PlaceOf(scene, id, p)) return false;
@@ -1924,7 +2266,10 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     w.NoteSweeps();
     Jolt& j = JoltOnce();
     const auto t0 = std::chrono::steady_clock::now();
-    w.system.Update(dt, w.collisionSteps, j.temp, j.jobs);
+    {
+        RM_PROFILE("Jolt の計算", profile::Category::Inherit);
+        w.system.Update(dt, w.collisionSteps, j.temp, j.jobs);
+    }
     w.stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     for (auto& [e, left] : w.dropTimers) left -= dt;
     std::erase_if(w.dropTimers, [](const auto& kv) { return kv.second <= 1e-6f; });
@@ -2509,6 +2854,77 @@ size_t PhysicsWorld::TouchingPairs() const { return impl_->contacts.Touching(); 
 double PhysicsWorld::LastStepMs() const { return impl_->stepMs; }
 int PhysicsWorld::SpinsAtRisk() const { return impl_->spinAtRisk; }
 int PhysicsWorld::CollisionStepsUsed() const { return impl_->collisionSteps; }
+
+float ShapeVolume(const ShapeDims& d) {
+    JoltOnce();
+    const JPH::RefConst<JPH::Shape> s = PlainShapeOf(d);
+    return s ? s->GetVolume() : 0.f;
+}
+
+float ArchVolume(float thickness, int segments) {
+    JoltOnce();
+    const JPH::RefConst<JPH::Shape> s = ArchShape({thickness, segments});
+    return s ? s->GetVolume() : 0.f;
+}
+
+// --- JoltAccess (JoltAccess.h: 乗り物) ---------------------------------------------------------------------
+JPH::PhysicsSystem& JoltAccess::System(PhysicsWorld& world) { return world.impl_->system; }
+
+JPH::BodyID JoltAccess::DynamicBody(PhysicsWorld& world, Scene& scene, int entity) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    if (!w.SyncOne(scene, entity)) return {};
+    const auto it = w.bodies.find(entity);
+    if (it == w.bodies.end() || it->second.motion != Motion::Dynamic || it->second.flat || it->second.trigger) return {};
+    return it->second.id;
+}
+
+JPH::ObjectLayer JoltAccess::MovingLayer() { return Layer::kMoving; }
+
+void JoltAccess::Attach(PhysicsWorld& world, int entity, const JPH::Ref<JPH::Constraint>& c, JPH::PhysicsStepListener* listener) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    if (!c || Attached(world, c.GetPtr())) return;
+    w.system.AddConstraint(c);
+    if (listener) w.system.AddStepListener(listener);
+    w.attached.push_back({entity, c, listener});
+}
+
+void JoltAccess::Detach(PhysicsWorld& world, const JPH::Constraint* c) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    for (PhysicsWorld::Impl::Attachment& a : w.attached) {
+        if (a.c.GetPtr() == c) w.Detach(a);
+    }
+    std::erase_if(w.attached, [&](const PhysicsWorld::Impl::Attachment& a) { return a.c.GetPtr() == c; });
+}
+
+bool JoltAccess::Attached(const PhysicsWorld& world, const JPH::Constraint* c) {
+    for (const PhysicsWorld::Impl::Attachment& a : world.impl_->attached) {
+        if (a.c.GetPtr() == c) return true;
+    }
+    return false;
+}
+
+void JoltAccess::Own(PhysicsWorld& world, int entity, JPH::BodyID body) {
+    if (body.IsInvalid() || entity == 0) return;
+    world.impl_->owner[Key(body)] = entity;
+}
+
+void JoltAccess::Disown(PhysicsWorld& world, JPH::BodyID body) {
+    if (body.IsInvalid()) return;
+    PhysicsWorld::Impl& w = *world.impl_;
+    w.contacts.Forget(Key(body));
+    w.owner.erase(Key(body));
+}
+
+uint64_t JoltAccess::OnClose(PhysicsWorld& world, std::function<void()> release) {
+    PhysicsWorld::Impl& w = *world.impl_;
+    const uint64_t key = w.nextCloser++;
+    w.closers.emplace_back(key, std::move(release));
+    return key;
+}
+
+void JoltAccess::Forget(PhysicsWorld& world, uint64_t key) {
+    std::erase_if(world.impl_->closers, [&](const auto& c) { return c.first == key; });
+}
 
 PhysicsWorld* FindWorldOf(Scene& scene) { return static_cast<PhysicsWorld*>(scene.PlayStatesOf().Slot("rm_engine.physics.world").get()); }
 

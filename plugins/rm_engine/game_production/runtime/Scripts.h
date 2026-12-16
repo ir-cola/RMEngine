@@ -26,6 +26,7 @@
 #include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
+#include "rm_engine/game_production/runtime/Random.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneLoad.h"
 #include "rm_engine/game_production/runtime/Systems.h"
@@ -45,6 +46,8 @@
 #include <vector>
 
 namespace rm::game_production {
+
+class ReplayLoads;  // (Replay.h)
 
 struct ScriptWorld;
 // シーンを読んだ (Play の始め・切り替え): 世界のセーブの base と口の印を決める (world.registry を先に)。
@@ -137,6 +140,12 @@ struct ScriptWorld {
     PlayerPads playerPad = kPadsInOrder;
     // パッドを震わせる (ホストの InputReader::Vibrate。`pad`: パッドの番号 0..3)。空: 震えない。
     std::function<void(int pad, float low, float high, float seconds)> vibrate;
+    // rm::Random の流れ (Random.h)。ホストが Play / ゲームの始めに種を決める (リプレイはその種を記録する)。
+    RandomStream random;
+    // リプレイ (Replay.h。エディターだけ): 0 普通、1 記録している、2 再生している (rm::Replay)。loadGate: シーンの裏読みが
+    // 読み終わったと見えるフレームを、記録する / 記録に合わせる (null: そのまま)。
+    int replayState = 0;
+    ReplayLoads* loadGate = nullptr;
     // スクリプトのメッセージ (レベル 0 情報 / 1 警告 / 2 エラー)。
     std::function<void(int level, std::string_view text)> log;
     // API のうち、プラグインの部品 (kScriptApiPoint で渡されたもの: ScriptApiParts)。
@@ -152,6 +161,12 @@ struct ScriptWorld {
     // 離したことにする (マウスのボタン・ホイール・パッドはそのまま)。ゲーム UI は打った文字も受けない。rawNow / rawBefore
     // はそのまま (使っている物が読む)。
     bool keyboardTaken = false;
+    // キー設定の画面が押されるのを待っている (rm::Input::HoldInput: 入力の部品の版 4): 残りのフレーム数。0 より大きい
+    // フレームは、ArrangeInput がスクリプトとゲーム UI に渡すものを全部離したことにする (ReleaseEverything)。待つ物が
+    // 読むもの (AnyPressed) は heldNow / heldBefore。ReadInput が 1 減らす (呼ばれなくなった次のフレームから元に戻る)。
+    int holdInput = 0;
+    bool inputHeld = false;  // このフレームは渡していない
+    InputFrame heldNow, heldBefore;
     // ゲームのシーン (Game::LoadScene): 一覧の順の名前、Play 中のもの (-1: 一覧にない) と、このフレームに
     // 頼まれたもの (-1: なし。フレームの間に切り替える: SwitchAskedScene)。
     std::vector<std::string> sceneNames;

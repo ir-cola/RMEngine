@@ -50,6 +50,7 @@ void Painter::DeviceChanged() {
     shapes_.Clear();
     gradients_.clear();
     grains_.clear();
+    checkers_.clear();
     brushOwner_ = nullptr;
     tint_.Reset();
     tintOwner_ = nullptr;
@@ -65,6 +66,7 @@ void Painter::Begin(ID2D1DeviceContext* dc) {
         brush_.Reset();
         gradients_.clear();  // ブラシはデバイスコンテキストに属する
         grains_.clear();
+        checkers_.clear();
         dc_->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush_);
         brushOwner_ = dc;
         shapes_.Clear();  // (下ごしらえした形もデバイスのもの)
@@ -301,6 +303,34 @@ void Painter::FillGrain(const Rect& r, float radius, const GrainLook& look) {
     } else {
         dc_->FillRectangle(rect, it->second.Get());
     }
+}
+
+void Painter::FillChecker(const Rect& r, Color light, Color dark, float cell) {
+    if (r.w <= 0 || r.h <= 0 || !(cell >= 1.f)) return;
+    auto byte = [](float v) { return static_cast<uint32_t>(std::fmin(std::fmax(v, 0.f), 1.f) * 255.f + 0.5f); };
+    // 不透明な 2 色 (BGRA)。
+    auto bgra = [&](Color k) { return 0xFF000000u | byte(k.r) << 16 | byte(k.g) << 8 | byte(k.b); };
+    const uint64_t key = static_cast<uint64_t>(bgra(light)) << 32 | bgra(dark);
+    auto it = checkers_.find(key);
+    if (it == checkers_.end()) {
+        if (checkers_.size() > 8) checkers_.clear();
+        // 2 x 2 ピクセルの絵を、最近傍で `cell` 倍に広げて敷く。
+        const uint32_t pixels[4] = {bgra(light), bgra(dark), bgra(dark), bgra(light)};
+        ComPtr<ID2D1Bitmap> bmp;
+        ComPtr<ID2D1BitmapBrush> brush;
+        const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if (FAILED(dc_->CreateBitmap(D2D1::SizeU(2, 2), pixels, 8, props, &bmp)) ||
+            FAILED(dc_->CreateBitmapBrush(bmp.Get(),
+                                          D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP, D2D1_EXTEND_MODE_WRAP, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR),
+                                          &brush))) {
+            FillRect(r, light);
+            return;
+        }
+        it = checkers_.emplace(key, brush).first;
+    }
+    // 絵 (96 DPI: 1 ピクセル = 1 DIP) を `cell` 倍して、`r` の左上に合わせる。
+    it->second->SetTransform(D2D1::Matrix3x2F::Scale(cell, cell) * D2D1::Matrix3x2F::Translation(r.x, r.y));
+    dc_->FillRectangle(D2D1::RectF(r.x, r.y, r.x + r.w, r.y + r.h), it->second.Get());
 }
 
 void Painter::FillPath(const Path& path, Color c) {

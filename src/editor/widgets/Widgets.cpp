@@ -2,7 +2,9 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/paint/Hsv.h"
 #include "editor/lang/Lang.h"
+#include "editor/widgets/FolderWindow.h"
 #include "editor/widgets/IconAtlas.h"
 #include "editor/widgets/PickTree.h"
 #include "editor/widgets/Theme.h"
@@ -638,6 +640,52 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             }
             break;
         }
+        case Icon::Eye:
+        case Icon::EyeOff: {
+            // 目: 上下の弧 (レンズの形) と黒目。隠しているときは斜めの線を重ね、少し薄く。
+            const float h = std::min(r.w, r.h) * 0.38f;
+            std::vector<Vec2> top, bottom;
+            for (int i = 0; i <= 12; ++i) {
+                const float t = -1.f + 2.f * i / 12.f;
+                const float y = h * 0.62f * (1.f - t * t);
+                top.push_back({cx + t * h, cy - y});
+                bottom.push_back({cx + t * h, cy + y});
+            }
+            const ui::Color col = icon == Icon::EyeOff ? color.Alpha(color.a * 0.55f) : color;
+            p.Polyline(top, col, 1.4f);
+            p.Polyline(bottom, col, 1.4f);
+            p.FillCircle(cx, cy, h * 0.3f, col);
+            if (icon == Icon::EyeOff) p.Line(cx - h * 0.85f, cy + h * 0.85f, cx + h * 0.85f, cy - h * 0.85f, color, 1.6f);
+            break;
+        }
+        case Icon::Line: {
+            // 直線: 左下から右上への線と、両端の小さな四角。
+            const float h = std::min(r.w, r.h) * 0.36f;
+            p.Line(cx - h * 0.8f, cy + h * 0.8f, cx + h * 0.8f, cy - h * 0.8f, color, 1.6f);
+            const float k = std::max(1.8f, h * 0.2f);
+            for (const float d : {-0.8f, 0.8f}) p.FillRect({cx + d * h - k, cy - d * h - k, k * 2, k * 2}, color);
+            break;
+        }
+        case Icon::Shapes: {
+            // 図形: 左上の四角の輪郭と、右下に重ねた丸。
+            const float h = std::min(r.w, r.h) * 0.36f;
+            p.StrokeRect({cx - h, cy - h, h * 1.2f, h * 1.2f}, color, 1.4f);
+            p.FillCircle(cx + h * 0.35f, cy + h * 0.35f, h * 0.62f, color);
+            break;
+        }
+        case Icon::Hand: {
+            // 手のひら: 角を丸めた手のひらと、上へ伸びる 4 本の指と横の親指。
+            const float h = std::min(r.w, r.h) * 0.38f;
+            const float fw = h * 0.32f;
+            p.FillRoundRect({cx - h * 0.7f, cy - h * 0.05f, h * 1.3f, h * 1.0f}, h * 0.35f, color);
+            const float tops[4] = {0.55f, 0.85f, 0.8f, 0.55f};
+            for (int i = 0; i < 4; ++i) {
+                const float fx = cx - h * 0.7f + i * (h * 1.3f - fw) / 3.f;
+                p.FillRoundRect({fx, cy - h * tops[i], fw, h * tops[i] + h * 0.2f}, fw * 0.5f, color);
+            }
+            p.Line(cx - h * 0.65f, cy + h * 0.35f, cx - h * 1.0f, cy - h * 0.05f, color, fw);
+            break;
+        }
         case Icon::Cube: {
             // 角の上から見た形: 輪郭 (六角形) と、手前の角の 3 本の辺。
             const float h = std::min(r.w, r.h) * 0.36f, k = h * 0.866f;
@@ -687,6 +735,28 @@ bool Button(ui::Context& c, std::string_view idStr, const Rect& r, std::wstring_
     ts.color = fg;
     p.Text(r.Inset(6, down ? 1.f : 0.f, 6, down ? -1.f : 0.f), label, ts);
     return enabled && b.clicked;
+}
+
+bool PresetButton(ui::Context& c, std::string_view idStr, const Rect& r, std::wstring_view name, std::wstring_view detail, bool selected) {
+    auto& p = c.P();
+    const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(idStr), r);
+    const bool down = b.held && b.hovered;
+    DrawSurface(c, r, down ? Surface::Pressed : selected ? Surface::Selected : b.hovered ? Surface::Hovered : Surface::Raised);
+    const Rect inner = r.Inset(10, 0, 10, 0);
+    ui::TextStyle ts;
+    ts.size = theme::FontSize;
+    ts.bold = selected;
+    ts.color = theme::Text;
+    ts.ellipsis = true;
+    const float detailW = std::min(inner.w * 0.6f, std::ceil(p.TextWidth(detail, theme::FontSize - 1)) + 2);
+    p.Text({inner.x, inner.y, inner.w - detailW - 6, inner.h}, name, ts);
+    ui::TextStyle ds;
+    ds.size = theme::FontSize - 1;
+    ds.h = ui::HAlign::Right;
+    ds.color = selected ? theme::Text : theme::TextDim;
+    ds.ellipsis = true;
+    p.Text({inner.Right() - detailW, inner.y, detailW, inner.h}, detail, ds);
+    return b.clicked;
 }
 
 // Button と Segmented の文字の大きさと、その左右の余白 (描くのと幅を測るので同じ値)。
@@ -787,6 +857,29 @@ bool FolderTab(ui::Context& c, std::string_view idStr, const Rect& r, std::wstri
 
 void DrawFolderSheet(ui::Context& c, const Rect& r, float radius, bool squareTopLeft) {
     DrawPanelFrame(c, r, {squareTopLeft ? 0.f : radius, radius, radius, radius});
+}
+
+FolderWindowLayout DrawFolderWindow(ui::Context& c, float width, float height, std::span<const std::wstring> titles, int& tab, std::wstring_view status,
+                                    const std::function<void()>& close) {
+    const FolderWindowLayout l = LayoutFolderWindow(width, height, static_cast<int>(titles.size()));
+    DrawBar(c, {0, 0, width, height}, theme::Sidebar);  // (図形の縁の下)
+    tab = std::clamp(tab, 0, l.tabCount - 1);
+    auto title = [&](int i) { return i < static_cast<int>(titles.size()) ? titles[static_cast<size_t>(i)] : std::wstring(); };
+    // 選ばれていないタブ、シート、その上に選ばれたタブ (つなげる: 間に線を引かない)。
+    int chosen = tab;
+    for (int i = 0; i < l.tabCount; ++i) {
+        if (i != tab && FolderTab(c, std::format("folder.tab{}", i), l.tabs[i], title(i), false, kFolderTabRadius)) chosen = i;
+    }
+    DrawFolderSheet(c, l.body, kFolderBodyRadius, tab == 0);
+    FolderTab(c, std::format("folder.tab{}", tab), l.tabs[tab], title(tab), true, kFolderTabRadius);
+    ui::TextStyle ts;
+    ts.size = 12;
+    ts.color = theme::TextDim;
+    ts.v = ui::VAlign::Center;
+    c.P().Text(l.grip.Inset(14, 0, 4, 0), status, ts);
+    if (IconButton(c, "folder.close", l.close, Icon::Close) && close) close();
+    tab = chosen;
+    return l;
 }
 
 void LineGraph(ui::Context& c, const Rect& r, std::span<const float> a, std::span<const float> b, float top, std::span<const float> guides) {
@@ -1167,6 +1260,90 @@ void DrawSwatch(ui::Context& c, const Rect& r, ui::Color color) {
     c.P().StrokeRoundRect(r, 4, theme::Border);
 }
 
+void DrawChecker(ui::Context& c, const Rect& r, float cell) { c.P().FillChecker(r, theme::CheckerLight(), theme::CheckerDark(), cell); }
+
+void DrawAlphaSwatch(ui::Context& c, const Rect& r, ui::Color color) {
+    c.PushClip(r);
+    DrawChecker(c, r, std::max(3.f, std::min(r.w, r.h) / 4.f));
+    c.P().FillRect(r, color);
+    c.PopClip();
+    c.P().StrokeRoundRect(r, 2, theme::Border);
+}
+
+bool ColorPicker(ui::Context& c, std::string_view idStr, const Rect& r, float& h, float& s, float& v, float& a) {
+    auto& p = c.P();
+    constexpr float kBar = 16, kGap = 8;
+    const float side = std::max(8.f, std::min(r.h, r.w - 2 * (kBar + kGap)));
+    const Rect sq{r.x, r.y, side, side};
+    const Rect hueBar{sq.Right() + kGap, r.y, kBar, side};
+    const Rect alphaBar{hueBar.Right() + kGap, r.y, kBar, side};
+    auto rgb = [](float hh, float ss, float vv, float aa) {
+        float cr, cg, cb;
+        paint::HsvToRgb({hh, ss, vv}, cr, cg, cb);
+        return ui::Color{cr, cg, cb, aa};
+    };
+    bool changed = false;
+    const ui::Input& in = c.In();
+    c.PushId(idStr);
+    // 彩度と明るさの四角: 縦の細い帯ごとに、上 (その彩度の明るい色) から下 (黒) へ。
+    {
+        const auto b = c.ButtonBehavior(c.MakeId("sv"), sq);
+        if (b.held) {
+            const float ns = std::clamp((in.mouseX - sq.x) / sq.w, 0.f, 1.f), nv = 1.f - std::clamp((in.mouseY - sq.y) / sq.h, 0.f, 1.f);
+            changed |= ns != s || nv != v;
+            s = ns, v = nv;
+        }
+        constexpr int kStrips = 32;
+        for (int i = 0; i < kStrips; ++i) {
+            const float x0 = sq.x + sq.w * i / kStrips, x1 = sq.x + sq.w * (i + 1) / kStrips;
+            p.FillRectGradient({x0, sq.y, x1 - x0 + 0.5f, sq.h}, rgb(h, (i + 0.5f) / kStrips, 1, 1), ui::Color{0, 0, 0, 1});
+        }
+        p.StrokeRect(sq, theme::Border);
+        const float mx = sq.x + s * sq.w, my = sq.y + (1 - v) * sq.h;
+        p.FillCircle(mx, my, 6, theme::PickerMarkEdge());
+        p.FillCircle(mx, my, 5, theme::PickerMark());
+        p.FillCircle(mx, my, 3.5f, rgb(h, s, v, 1));
+    }
+    auto barMark = [&](const Rect& bar, float t) {
+        const float y = bar.y + t * bar.h;
+        p.FillRect({bar.x - 2, y - 2, bar.w + 4, 4}, theme::PickerMarkEdge());
+        p.FillRect({bar.x - 1, y - 1, bar.w + 2, 2}, theme::PickerMark());
+    };
+    // 色相の帯: 上から 赤 → 黄 → 緑 → 水色 → 青 → 紫 → 赤。
+    {
+        const auto b = c.ButtonBehavior(c.MakeId("hue"), hueBar);
+        if (b.held) {
+            const float nh = std::clamp((in.mouseY - hueBar.y) / hueBar.h, 0.f, 0.9999f);
+            changed |= nh != h;
+            h = nh;
+        }
+        for (int k = 0; k < 6; ++k) {
+            const float y0 = hueBar.y + hueBar.h * k / 6, y1 = hueBar.y + hueBar.h * (k + 1) / 6;
+            p.FillRectGradient({hueBar.x, y0, hueBar.w, y1 - y0 + 0.5f}, rgb(k / 6.f, 1, 1, 1), rgb((k + 1) / 6.f, 1, 1, 1));
+        }
+        p.StrokeRect(hueBar, theme::Border);
+        barMark(hueBar, h);
+    }
+    // 透明度の帯: 上が不透明、下が透明 (後ろに市松)。
+    {
+        const auto b = c.ButtonBehavior(c.MakeId("alpha"), alphaBar);
+        if (b.held) {
+            const float na = 1.f - std::clamp((in.mouseY - alphaBar.y) / alphaBar.h, 0.f, 1.f);
+            changed |= na != a;
+            a = na;
+        }
+        c.PushClip(alphaBar);
+        DrawChecker(c, alphaBar, kBar / 2);
+        p.FillRectGradient(alphaBar, rgb(h, s, v, 1), rgb(h, s, v, 0));
+        c.PopClip();
+        p.StrokeRect(alphaBar, theme::Border);
+        barMark(alphaBar, 1 - a);
+    }
+    c.PopId();
+    if (changed) c.RequestRedraw();
+    return changed;
+}
+
 void DrawMapPaint(ui::Context& c, const Rect& r, ui::Color color) {
     if (r.w <= 0 || r.h <= 0) return;
     c.P().FillRect(r, color.Alpha(theme::MapPaintAlpha()));
@@ -1180,6 +1357,46 @@ void DrawMapGrid(ui::Context& c, const Rect& area, float x0, float y0, float ste
 }
 
 void DrawMapLine(ui::Context& c, float x1, float y1, float x2, float y2, ui::Color color) { c.P().Line(x1, y1, x2, y2, color, 1.5f); }
+
+void DrawCanvasBack(ui::Context& c, const Rect& r) { c.P().FillRect(r, theme::CanvasBackground()); }
+
+void DrawCanvasPicture(ui::Context& c, const Rect& r, ID2D1Bitmap* bitmap, bool crisp, bool flipH, bool flipV) {
+    auto& p = c.P();
+    DrawChecker(c, r, 8.f);
+    if (bitmap) {
+        ID2D1DeviceContext* dc = p.DC();
+        D2D1_MATRIX_3X2_F old{};
+        dc->GetTransform(&old);
+        if (flipH || flipV) {
+            const D2D1::Matrix3x2F flip =
+                D2D1::Matrix3x2F::Scale(flipH ? -1.f : 1.f, flipV ? -1.f : 1.f, D2D1::Point2F(r.x + r.w * 0.5f, r.y + r.h * 0.5f));
+            dc->SetTransform(flip * *D2D1::Matrix3x2F::ReinterpretBaseType(&old));
+        }
+        if (crisp) {
+            p.ImageCrisp(bitmap, r);
+        } else {
+            p.Image(bitmap, r);
+        }
+        dc->SetTransform(old);
+    }
+    p.StrokeRect(r, theme::CanvasEdge(), 1.f);
+}
+
+void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius) {
+    auto& p = c.P();
+    const float r = std::max(radius, 1.f);
+    const Rect box{cx - r, cy - r, 2 * r, 2 * r};
+    p.StrokeRoundRect(box, r, theme::PickerMarkEdge(), 3.f);
+    p.StrokeRoundRect(box, r, theme::PickerMark(), 1.2f);
+    if (r < 4.f) {  // (小さい筆: 輪だけでは見えないので十字も)
+        for (const float s : {-1.f, 1.f}) {
+            p.Line(cx + s * (r + 2), cy, cx + s * (r + 7), cy, theme::PickerMarkEdge(), 3.f);
+            p.Line(cx, cy + s * (r + 2), cx, cy + s * (r + 7), theme::PickerMarkEdge(), 3.f);
+            p.Line(cx + s * (r + 2), cy, cx + s * (r + 7), cy, theme::PickerMark(), 1.2f);
+            p.Line(cx, cy + s * (r + 2), cx, cy + s * (r + 7), theme::PickerMark(), 1.2f);
+        }
+    }
+}
 
 void DrawMapBrush(ui::Context& c, float cx, float cy, float radius, bool erase) {
     const ui::Color col = erase ? theme::Danger : theme::Accent;
@@ -2978,26 +3195,33 @@ void EndDragThing(ui::Context& c) {
 
 const DragThing* DraggedThing() { return Drag().active ? &Drag().thing : nullptr; }
 
-const DragThing* DropTarget(ui::Context& c, const Rect& r, const std::function<bool(const DragThing&)>& accepts) {
+DropHover HoverDrop(ui::Context& c, const Rect& r, const std::function<bool(const DragThing&)>& accepts) {
     DragState& d = Drag();
     if (d.elsewhere == &c) {
         // 別のウィンドウでドラッグして、これの上に来た。
         const bool over = r.Contains(d.x, d.y) && c.CurrentClip().Contains(d.x, d.y);
-        if (!over || (accepts && !accepts(d.elsewhereThing))) return nullptr;
-        c.P().StrokeRoundRect(r.Inset(-1), theme::Radius, theme::Accent, 2.f);
-        if (!d.released) return nullptr;
-        d.released = false;
-        d.elsewhere = nullptr;
-        return &d.elsewhereThing;  // 次のドラッグまで有効
+        if (!over || (accepts && !accepts(d.elsewhereThing))) return {};
+        const DropHover h{&d.elsewhereThing, d.released, d.x, d.y};  // (elsewhereThing は次のドラッグまで有効)
+        if (d.released) {
+            d.released = false;
+            d.elsewhere = nullptr;
+        }
+        return h;
     }
     const DragThing* t = DraggedThing();
     const bool released = c.MouseReleased();
     // (ボタンを押している間か、離した直後だけ: パネルがなくなったドラッグは何も残さない)
-    if (!t || (!c.In().down[0] && !released) || !c.IsHovered(r) || (accepts && !accepts(*t))) return nullptr;
+    if (!t || (!c.In().down[0] && !released) || !c.IsHovered(r) || (accepts && !accepts(*t))) return {};
     Drag().accepted = true;
-    c.P().StrokeRoundRect(r.Inset(-1), theme::Radius, theme::Accent, 2.f);
     c.RequestRedraw();
-    return released ? t : nullptr;  // その上で離した
+    return {t, released, c.In().mouseX, c.In().mouseY};
+}
+
+const DragThing* DropTarget(ui::Context& c, const Rect& r, const std::function<bool(const DragThing&)>& accepts) {
+    const DropHover h = HoverDrop(c, r, accepts);
+    if (!h.thing) return nullptr;
+    c.P().StrokeRoundRect(r.Inset(-1), theme::Radius, theme::Accent, 2.f);
+    return h.released ? h.thing : nullptr;  // その上で離した
 }
 
 bool TakeDragAccepted() {
