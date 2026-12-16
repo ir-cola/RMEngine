@@ -22,6 +22,7 @@
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
+#include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
@@ -44,6 +45,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <format>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -165,6 +167,12 @@ public:
             FollowSky(pic.look, frameLights_, frame.ambient);
         }
         frame.lights = frameLights_;
+        // 反射プローブ: 「ファイルから」は焼いた絵を、この描き手の GPU に置いたもの。
+        frameProbes_.assign(probes_.begin(), probes_.end());
+        for (size_t i = 0; i < frameProbes_.size(); ++i) {
+            if (frameProbes_[i].update == space3d::ProbeUpdate::File) frameProbes_[i].baked = BakedProbeOf(f, renderer, probeFiles_[i]);
+        }
+        frame.probes = frameProbes_;
         // エンティティの部品でないメッシュ (地形: WorldMeshes.h。エディターのビューと同じ WorldMeshSet)。このカメラから。
         WorldMeshesFrame mf{
             .scene = f.scene,
@@ -287,12 +295,15 @@ public:
     // シーンを 1 フレームに 1 回集める: 物・光・環境光・カメラ (どの画面も同じもの)。骨のあるモデルの姿勢もここで 1 回。
     void Build(const game_production::GameDrawFrame& f) {
         const std::string transform = reflect::TypeOf<space3d::Transform>().name, mesh = reflect::TypeOf<MeshRenderer>().name,
-                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name;
+                          camera = reflect::TypeOf<Camera>().name, light = reflect::TypeOf<Light>().name,
+                          probe = reflect::TypeOf<ReflectionProbe>().name;
         boxes_.clear();
         meshes_.clear();
         owners_.clear();
         usedStores_ = 0;
         lights_.clear();
+        probes_.clear();
+        probeFiles_.clear();
         cameras_.clear();
         std::optional<space3d::Ambient> amb;
         std::unordered_map<int, space3d::Mat4> world;  // 親は TreeOrder で子より先に来る
@@ -321,6 +332,11 @@ public:
             }
             if (lc && lc->Known() && LightShown(*static_cast<const Light*>(lc->value.Get()))) {
                 lights_.push_back(ToRenderLight(*static_cast<const Light*>(lc->value.Get()), w));
+            }
+            if (const game_production::Component* pc = e.FindComponent(probe); pc && pc->Known()) {
+                const ReflectionProbe& rp = *static_cast<const ReflectionProbe*>(pc->value.Get());
+                probes_.push_back(ToProbeDraw(rp, w, e.data.id));
+                probeFiles_.push_back(rp.bake == ProbeBake::File ? rp.file : AssetRef{});
             }
             if (!mc || !mc->Known()) continue;  // メッシュ が無い: 見えるものが無い (空のエンティティ、カメラ、パーティクル ...)
             const MeshRenderer* mr = static_cast<const MeshRenderer*>(mc->value.Get());
@@ -555,6 +571,19 @@ private:
         return it->second;
     }
 
+    // 焼いた反射プローブ (.rmprobe) を描き手 `r` の GPU に置く。最初に 1 回 (null: 無い・読めない - 1 度だけ知らせる)。
+    space3d::TextureRef BakedProbeOf(const game_production::GameDrawFrame& f, space3d::Renderer& r, const AssetRef& ref) {
+        if (ref.Empty()) return nullptr;
+        auto [it, first] = bakedProbes_.try_emplace(std::format("{}@{}", ref.guid, r.Id()));
+        if (!first) return it->second;
+        std::string err;
+        const auto bytes = f.asset(ref);
+        const auto file = bytes ? space3d::ReadProbeFile(std::span(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()), &err) : std::nullopt;
+        if (file) it->second = r.UploadProbe(*file, &err);
+        if (!it->second) log::Warn("焼いた反射プローブを読めません ({}): {}", ref.guid, bytes ? err : std::string("ゲームに入っていません"));
+        return it->second;
+    }
+
     space3d::Renderer renderer_;  // モデル・絵を GPU に置くもの (最初の画面もこれで描く)
     std::vector<std::unique_ptr<ViewPicture>> pictures3d_;  // GameDrawFrame::views の番号ごと
     std::unordered_map<std::string, Model> models_;
@@ -578,6 +607,10 @@ private:
     game_production::DebugTextPainter texts_;  // rm::Debug::Text (3D)
     std::vector<space3d::Light> lights_;
     std::vector<space3d::Light> frameLights_;  // ... を画面の空に合わせたもの
+    std::vector<space3d::ProbeDraw> probes_;
+    std::vector<AssetRef> probeFiles_;              // ... と同じ並び: 「ファイルから」の焼いたファイル (ほか: 空)
+    std::vector<space3d::ProbeDraw> frameProbes_;   // ... に焼いた絵を入れた、この画面の分
+    std::unordered_map<std::string, space3d::TextureRef> bakedProbes_;  // 焼いたプローブ。"アセット id@描き手" ごと    // 反射プローブ (ReflectionProbe.h)
     space3d::Ambient ambient_;
     std::unordered_map<int, std::pair<Camera, space3d::Mat4>> cameras_;  // オンのカメラとその場所 (エンティティの id)
     bool told_ = false;

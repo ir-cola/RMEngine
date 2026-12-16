@@ -29,11 +29,18 @@
 // 3D 空間のレンダラーが、パネルに出す絵に描く (Direct3D と Direct2D は 1 つの GPU を共有する)。
 
 #include "rm_engine/game_production/editor/SceneView.h"
+#include "rm_engine/space3d/runtime/Reflections.h"
 
 #include <memory>
+#include <optional>
+#include <string>
 
 namespace rm::game_x_3d {
 
 std::unique_ptr<game_production::SceneView> CreateSceneView3D();
+
+// 開いているシーンビュー (ゲームビューでない) が撮り終えた、エンティティ `entity` の反射プローブの絵 (インスペクターの
+// 「焼いてファイルに保存」)。シーンビューが無い・まだ撮っていない: nullopt と *error (日本語)。
+std::optional<space3d::ProbeFile> ReadSceneProbe(int entity, std::string* error);
 
 }  // namespace rm::game_x_3d

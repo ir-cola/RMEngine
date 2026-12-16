@@ -82,6 +82,7 @@
     <ClCompile Include="TestSpace3d.cpp" />
     <ClCompile Include="TestSky.cpp" />
     <ClCompile Include="TestPostEffects.cpp" />
+    <ClCompile Include="TestReflections.cpp" />
     <ClCompile Include="TestMotion.cpp" />
     <ClCompile Include="TestSkyClouds.cpp" />
     <ClCompile Include="TestMaterial.cpp" />
@@ -388,6 +389,7 @@
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\RendererShaders.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Renderer3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\AmbientOcclusion.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Reflections.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostEffects.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\PostMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\Motion.cpp">
@@ -507,6 +509,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Camera.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Light.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ReflectionProbe.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\CameraCycle.cpp" />
     <ClCompile Include="..\src\core\reflect\Data.cpp" />
     <ClCompile Include="..\src\core\reflect\FieldCommand.cpp" />

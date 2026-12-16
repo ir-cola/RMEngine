@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.175",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: 反射プローブを「焼いてファイルに保存」できるようにしました (インスペクターの部品の上)。撮り方「ファイルから」のプローブは、ゲームでは撮らずにファイル (.rmprobe) を読みます (一番軽い)",
+          "en": "3D: Reflection Probes can now be baked with \"Bake and save to a file\" (at the top of the component in the Inspector). Probes set to \"From file\" read the file (.rmprobe) in the game instead of capturing (the lightest)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.174",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: 部品「反射プローブ」を足しました (追加 ▸ ライト ▸ 反射プローブ)。その場所からまわりを撮り、箱の中のつやのある物に、空ではなく部屋の壁や床を映します。箱の補正・ぼかしの幅・大切さ・解像度を選べ、動く物も映す「毎フレーム少しずつ」もあります",
+          "en": "3D: added the Reflection Probe component (Add ▸ Lighting ▸ Reflection Probe). It captures its surroundings and makes shiny objects inside its box reflect the room's walls and floor instead of the sky. Box projection, blend distance, importance and resolution can be set, and \"A little every frame\" also reflects moving objects"
+        }
+      ]
+    },
+    {
+      "version": "0.0.173",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "3D: つやのある物に空が映るようになりました (映り込み)。金属が暗い灰色にならず、空の色や雲・夕焼けが映ります。ざらざらな物ほどぼやけて映ります。空が「なし」のときは環境光の 2 色の空が映ります",
+          "en": "3D: shiny objects now reflect the sky (reflections). Metals are no longer dark grey; they show the sky colour, clouds and sunsets. Rougher objects show a blurrier reflection. When the sky is set to none, the two ambient colours are reflected"
+        }
+      ]
+    },
+    {
       "version": "0.0.172",
       "date": "2026-12-15",
       "items": [

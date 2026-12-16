@@ -192,10 +192,10 @@ RM_TEST(Systems_RuntimeRegistry_TheGameReadsTheSameList) {
     // ... とシーンの 空 と 仕上げ (3D のゲームのシーンの設定)。
     const auto settings = SettingTypes(r);
     CHECK(settings.size() == 2 && settings[0] == &reflect::TypeOf<game_x_3d::Sky>() && settings[1] == &reflect::TypeOf<game_x_3d::Finish>());
-    // コネクターの部品の型は全部、ランタイム部分のもの (Transform, メッシュ, カメラ, 光, 環境光,
+    // コネクターの部品の型は全部、ランタイム部分のもの (Transform, メッシュ, カメラ, 光, 環境光, 反射プローブ,
     // 回り続ける, カメラを順に切り替える): ゲームはエディターなしでそれらを知っている。
     const auto comps = r.Contributions<ComponentInfo>(kComponentPoint);
-    CHECK(comps.size() == 7 && comps[0].plugin == x3d);
+    CHECK(comps.size() == 8 && comps[0].plugin == x3d);
     CHECK(comps[0].item->type().name == reflect::TypeOf<space3d::Transform>().name && comps[0].item->onNewEntities && comps[0].item->placement);
     CHECK(std::count_if(comps.begin(), comps.end(), [](const auto& c) { return c.item->multiple; }) == 1);
     // 2D のコネクターも同じ。
