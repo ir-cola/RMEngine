@@ -17,6 +17,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -39,6 +40,7 @@ struct FrameConstants {
     float eye[4];
     float fog[4];  // rgb: 色 (リニア)、a: 濃さ (1 メートルあたり)
     float ao[4];   // x: 1 = AO の絵 (t9) を環境光に掛ける、yz: AO の絵の大きさ (ピクセル)
+    float screen[4];  // xy: 描く絵の大きさ (ピクセル。輪郭線の太さ)
 };
 static_assert(sizeof(FrameConstants) % 16 == 0);
 
@@ -293,6 +295,10 @@ struct Renderer::Shared {
     Ptr<ID3D11VertexShader> skinnedMeshVs, skinnedShadowVs;  // 骨のあるメッシュ (MeshVS / ShadowVS + スキニング)
     Ptr<ID3D11VertexShader> deformedMeshVs, deformedShadowVs;  // ... Compute Shader で動かした頂点を読む (段階 7)
     Ptr<ID3D11VertexShader> bundleVs;  // 草の束 (置き場所の列から: RenderFrame::bundles)
+    // アニメ塗りの輪郭線 (Toon.h: 裏返しの殻)。入力は MeshVS / SkinnedMeshVS と同じ + スロット 3 の法線。
+    Ptr<ID3D11VertexShader> outlineVs, skinnedOutlineVs, deformedOutlineVs;
+    Ptr<ID3D11PixelShader> outlinePs;
+    Ptr<ID3D11InputLayout> outlineLayout, skinnedOutlineLayout;
     Ptr<ID3D11VertexShader> patchVs;   // CDLOD の地形 (高さの絵と節の列から: RenderFrame::patches)
     Ptr<ID3D11PixelShader> linePs, meshPs, floorPs, copyPs;
     // プラグインの手が入った MeshPS (RenderFrame::surface) と、地形の塗り分けの TerrainPS (初めて描くときに作る)。入口の名前と
@@ -415,13 +421,15 @@ std::atomic<uint64_t> g_meshSerial{0};  // GpuMesh::serial: 同じ値は 2 度�
 }  // namespace
 
 bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
-    Ptr<ID3DBlob> lvs, lps, mvs, mps, fps, svs, cvs, cps, kvs, ksvs, dvs, dsvs, bvs, pvs;
+    Ptr<ID3DBlob> lvs, lps, mvs, mps, fps, svs, cvs, cps, kvs, ksvs, dvs, dsvs, bvs, pvs, ovs, kovs, dovs, ops;
     if (!Compile("LineVS", "vs_4_0", lvs, error) || !Compile("LinePS", "ps_4_0", lps, error) || !Compile("MeshVS", "vs_4_0", mvs, error) ||
         !Compile("MeshPS", "ps_4_0", mps, error) || !Compile("FloorPS", "ps_4_0", fps, error) || !Compile("ShadowVS", "vs_4_0", svs, error) ||
         !Compile("ClearVS", "vs_4_0", cvs, error) || !Compile("CopyDepthPS", "ps_4_0", cps, error) ||
         !Compile("SkinnedMeshVS", "vs_4_0", kvs, error) || !Compile("SkinnedShadowVS", "vs_4_0", ksvs, error) ||
         !Compile("DeformedMeshVS", "vs_4_0", dvs, error) || !Compile("DeformedShadowVS", "vs_4_0", dsvs, error) ||
-        !Compile("BundleVS", "vs_4_0", bvs, error) || !Compile("PatchVS", "vs_4_0", pvs, error)) {
+        !Compile("BundleVS", "vs_4_0", bvs, error) || !Compile("PatchVS", "vs_4_0", pvs, error) || !Compile("OutlineVS", "vs_4_0", ovs, error) ||
+        !Compile("SkinnedOutlineVS", "vs_4_0", kovs, error) || !Compile("DeformedOutlineVS", "vs_4_0", dovs, error) ||
+        !Compile("OutlinePS", "ps_4_0", ops, error)) {
         return false;
     }
     auto fail = [&](const char* what) {
@@ -441,7 +449,11 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
         FAILED(device->CreateVertexShader(dvs->GetBufferPointer(), dvs->GetBufferSize(), nullptr, &deformedMeshVs)) ||
         FAILED(device->CreateVertexShader(dsvs->GetBufferPointer(), dsvs->GetBufferSize(), nullptr, &deformedShadowVs)) ||
         FAILED(device->CreateVertexShader(bvs->GetBufferPointer(), bvs->GetBufferSize(), nullptr, &bundleVs)) ||
-        FAILED(device->CreateVertexShader(pvs->GetBufferPointer(), pvs->GetBufferSize(), nullptr, &patchVs))) {
+        FAILED(device->CreateVertexShader(pvs->GetBufferPointer(), pvs->GetBufferSize(), nullptr, &patchVs)) ||
+        FAILED(device->CreateVertexShader(ovs->GetBufferPointer(), ovs->GetBufferSize(), nullptr, &outlineVs)) ||
+        FAILED(device->CreateVertexShader(kovs->GetBufferPointer(), kovs->GetBufferSize(), nullptr, &skinnedOutlineVs)) ||
+        FAILED(device->CreateVertexShader(dovs->GetBufferPointer(), dovs->GetBufferSize(), nullptr, &deformedOutlineVs)) ||
+        FAILED(device->CreatePixelShader(ops->GetBufferPointer(), ops->GetBufferSize(), nullptr, &outlinePs))) {
         return fail("シェーダー");
     }
     const D3D11_INPUT_ELEMENT_DESC lineIn[] = {
@@ -462,6 +474,17 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
     if (FAILED(device->CreateInputLayout(lineIn, 2, lvs->GetBufferPointer(), lvs->GetBufferSize(), &lineLayout)) ||
         FAILED(device->CreateInputLayout(meshIn, 4, mvs->GetBufferPointer(), mvs->GetBufferSize(), &meshLayout)) ||
         FAILED(device->CreateInputLayout(meshIn, 6, kvs->GetBufferPointer(), kvs->GetBufferSize(), &skinnedLayout))) {
+        return fail("入力レイアウト");
+    }
+    // 輪郭線: + スロット 3 の法線 (アニメ塗りの平均の法線。無いメッシュは頂点バッファの法線をそのまま結ぶ: BindOutline)。
+    const D3D11_INPUT_ELEMENT_DESC outlineIn[] = {
+        meshIn[0], meshIn[1], meshIn[2], meshIn[3], {"OUTLINE", 0, DXGI_FORMAT_R32G32B32_FLOAT, 3, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+    };
+    const D3D11_INPUT_ELEMENT_DESC skinnedOutlineIn[] = {
+        meshIn[0], meshIn[1], meshIn[2], meshIn[3], meshIn[4], meshIn[5], {"OUTLINE", 0, DXGI_FORMAT_R32G32B32_FLOAT, 3, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+    };
+    if (FAILED(device->CreateInputLayout(outlineIn, 5, ovs->GetBufferPointer(), ovs->GetBufferSize(), &outlineLayout)) ||
+        FAILED(device->CreateInputLayout(skinnedOutlineIn, 7, kovs->GetBufferPointer(), kovs->GetBufferSize(), &skinnedOutlineLayout))) {
         return fail("入力レイアウト");
     }
 
@@ -961,6 +984,13 @@ std::shared_ptr<const GpuMesh> Renderer::Upload(const MeshData& mesh, std::strin
         gpu->skinned = true;
         gpu->boneCount = static_cast<uint32_t>(mesh.skin->skeleton.bones.size());
         gpu->boneBoxes = BoneBoxes(*mesh.skin);
+    }
+    if (const std::vector<Vec3> outline = OutlineNormals(mesh); !outline.empty()) {  // (アニメ塗りの輪郭線: 角で切れないように)
+        bd.ByteWidth = static_cast<UINT>(outline.size() * sizeof(Vec3));
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        bd.MiscFlags = 0;
+        init.pSysMem = outline.data();
+        if (FAILED(device_->CreateBuffer(&bd, &init, &gpu->outline))) return fail("輪郭線の法線を GPU に載せられませんでした (メモリーが足りない?)");
     }
     gpu->serial = ++g_meshSerial;
     gpu->min = mesh.min;
@@ -1496,17 +1526,23 @@ uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight) {
     return at;
 }
 
-uint32_t Renderer::AddMaterial(const DrawMaterial& m, bool shader) {
-    const auto at = static_cast<uint32_t>(things_.size());
+// 材質の面の数 (kSurfaceFloat4s。シェーダーの LoadLook と地形の層の ReadLayer が読む)。
+static void PushSurface(std::vector<std::array<float, 4>>& things, const DrawMaterial& m) {
     const float mode = m.alpha == AlphaMode::Mask ? 1.f : m.alpha == AlphaMode::Blend ? 2.f : 0.f;
-    things_.emplace_back();
-    Put(things_.back(), m.color);
+    things.emplace_back();
+    Put(things.back(), m.color);
     // 絵のフラグ: 0 なし、1 絵あり、2 チャンネルが少ない絵 (BC5 の法線、BC4 の数)。
     auto flag = [](const TextureRef& t, int fewer) { return !t ? 0.f : ChannelsOf(t->format) == fewer ? 2.f : 1.f; };
-    things_.push_back({m.texture ? 1.f : 0.f, mode, m.alphaCutoff, flag(m.normal, 2)});
-    things_.push_back({m.metallic, m.roughness, m.normalScale, flag(m.metalRough, 1)});
-    things_.push_back({m.emissive.r, m.emissive.g, m.emissive.b, m.emission ? 1.f : 0.f});
-    things_.push_back({m.uvScale.x, m.uvScale.y, m.uvOffset.x, m.uvOffset.y});
+    things.push_back({m.texture ? 1.f : 0.f, mode, m.alphaCutoff, flag(m.normal, 2)});
+    things.push_back({m.metallic, m.roughness, m.normalScale, flag(m.metalRough, 1)});
+    things.push_back({m.emissive.r, m.emissive.g, m.emissive.b, m.emission ? 1.f : 0.f});
+    things.push_back({m.uvScale.x, m.uvScale.y, m.uvOffset.x, m.uvOffset.y});
+}
+
+uint32_t Renderer::AddMaterial(const DrawMaterial& m, bool shader) {
+    const auto at = static_cast<uint32_t>(things_.size());
+    PushSurface(things_, m);
+    for (const auto& v : PackToon(m.toon)) things_.push_back(v);  // (アニメ塗り: シェーダーの LoadToon)
     if (shader && m.shader.program) {  // 材質のシェーダーの数の欄 (MaterialShader.h の AssembleMaterial が読む: kMaterialFloat4s の後ろ)
         const size_t n = std::min<size_t>(m.shader.values.size(), kMaterialShaderValues);
         things_.insert(things_.end(), m.shader.values.begin(), m.shader.values.begin() + static_cast<std::ptrdiff_t>(n));
@@ -1523,7 +1559,7 @@ uint32_t Renderer::AddTerrain(const TerrainLook& look) {
                        static_cast<float>(maps ? maps->size.stride : 1), maps && maps->size.pages > 0 ? 1.f : 0.f});
     things_.push_back({look.tile[0], look.tile[1], look.tile[2], look.tile[3]});
     things_.push_back({look.tile[4], look.tile[5], look.tile[6], look.tile[7]});
-    for (const DrawMaterial& m : look.layers) AddMaterial(m);
+    for (const DrawMaterial& m : look.layers) PushSurface(things_, m);  // (層は面の数だけ: kTerrainFloat4s)
     terrainLooks_.emplace(&look, at);
     return at;
 }
@@ -2570,6 +2606,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     FrameConstants fc{};
     CopyMatrix(fc.viewProj, viewProj);
     fc.eye[0] = eye.x, fc.eye[1] = eye.y, fc.eye[2] = eye.z;
+    fc.screen[0] = static_cast<float>(f.width), fc.screen[1] = static_cast<float>(f.height);
     if (f.fog.a > 0 && std::isfinite(f.fog.a)) {
         fc.fog[0] = f.fog.r, fc.fog[1] = f.fog.g, fc.fog[2] = f.fog.b, fc.fog[3] = std::min(f.fog.a, 10.f);
     }
@@ -2843,6 +2880,52 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         bound = nullptr;
     };
 
+    // アニメ塗りの輪郭線 (Toon.h: 裏返しの殻): 不透明のパスの物のうち、線のある材質の部品をもう 1 度 (同じ描画の番号: 物・材質・骨)。
+    // 平均の法線はスロット 3 (無いメッシュは頂点バッファの法線の所を結ぶ)。色の絵は切り抜きの穴のため。終わると MeshVS / MeshPS。
+    auto drawOutlines = [&] {
+        auto wants = [](const Cmd& cmd) { return !cmd.terrain && cmd.material && cmd.material->toon.HasOutline() && cmd.material->alpha != AlphaMode::Blend; };
+        if (std::none_of(cmds_.begin() + static_cast<std::ptrdiff_t>(opaqueFirst), cmds_.begin() + static_cast<std::ptrdiff_t>(opaqueEnd), wants)) return;
+        ctx->PSSetShader(s.outlinePs.Get(), nullptr, 0);
+        ID3D11VertexShader* vsNow = nullptr;
+        const DrawMaterial* pictures = nullptr;
+        bound = nullptr;
+        for (size_t k = opaqueFirst; k < opaqueEnd; ++k) {
+            const Cmd& cmd = cmds_[k];
+            if (!wants(cmd)) continue;
+            const bool vsSkin = cmd.mesh->skinned && !csSkinning;
+            ID3D11VertexShader* vs = !cmd.mesh->skinned ? s.outlineVs.Get() : vsSkin ? s.skinnedOutlineVs.Get() : s.deformedOutlineVs.Get();
+            if (vs != vsNow) {
+                ctx->VSSetShader(vs, nullptr, 0);
+                ctx->IASetInputLayout(vsSkin ? s.skinnedOutlineLayout.Get() : s.outlineLayout.Get());
+                vsNow = vs;
+            }
+            if (cmd.mesh != bound) {
+                BindMesh(ctx, cmd.mesh->vertices.Get(), cmd.mesh->indices.Get(), vsSkin ? cmd.mesh->skin.Get() : nullptr);
+                ID3D11Buffer* normals = cmd.mesh->outline ? cmd.mesh->outline.Get() : cmd.mesh->vertices.Get();
+                const UINT stride = cmd.mesh->outline ? static_cast<UINT>(sizeof(Vec3)) : static_cast<UINT>(sizeof(MeshVertex));
+                const UINT offset = cmd.mesh->outline ? 0u : static_cast<UINT>(offsetof(MeshVertex, normal));
+                ctx->IASetVertexBuffers(3, 1, &normals, &stride, &offset);
+                bound = cmd.mesh;
+            }
+            if (cmd.material != pictures) {
+                ID3D11ShaderResourceView* view = cmd.material->texture ? cmd.material->texture->view.Get() : nullptr;
+                ctx->PSSetShaderResources(1, 1, &view);
+                ID3D11SamplerState* sampler = s.samplers[cmd.material->texture ? SamplerIndex(cmd.material->texture->sampling) : 0].Get();
+                ctx->PSSetSamplers(1, 1, &sampler);
+                pictures = cmd.material;
+            }
+            ctx->DrawIndexedInstanced(cmd.indexCount, cmd.instances, cmd.firstIndex, 0, cmd.slot);
+            ++stats_.outlineDraws;
+        }
+        ID3D11Buffer* none = nullptr;
+        const UINT zero = 0;
+        ctx->IASetVertexBuffers(3, 1, &none, &zero, &zero);
+        ctx->VSSetShader(s.meshVs.Get(), nullptr, 0);
+        ctx->IASetInputLayout(s.meshLayout.Get());
+        ctx->PSSetShader(meshPs, nullptr, 0);
+        bound = nullptr;
+    };
+
     // 1. 変わったシャドウマップ: まず保持した層 (動かないもの)、次に各マップのタイルを - 消して
     // (深度 1) 丸ごと描く、または層から敷き戻して、その上に動くものを描く。
     if (!layers.empty() || !work.empty()) {
@@ -3017,6 +3100,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     run(opaqueFirst, opaqueEnd, true, s.meshVs.Get(), s.skinnedMeshVs.Get(), s.deformedMeshVs.Get());
     drawPatches(false);
     drawBundles(false);
+    drawOutlines();
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
     // その後、こちらのものをもう一度設定する。
     if (!f.solids.empty()) {

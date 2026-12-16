@@ -79,6 +79,7 @@
 #include "rm_engine/space3d/runtime/SkyShader.h"
 #include "rm_engine/space3d/runtime/TexturePixels.h"
 #include "rm_engine/space3d/runtime/TextureSampling.h"
+#include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <d3d11.h>
@@ -137,6 +138,8 @@ private:
     friend class Renderer;
     Microsoft::WRL::ComPtr<ID3D11Buffer> vertices, indices;
     Microsoft::WRL::ComPtr<ID3D11Buffer> skin;  // スロット 2 (skinned のときだけ): SkinVertex (16 バイト / 頂点)
+    // スロット 3: アニメ塗りの輪郭線の法線 (Toon.h の OutlineNormals: float 3 / 頂点)。角で頂点が分かれたメッシュだけ (無い: 頂点の法線)。
+    Microsoft::WRL::ComPtr<ID3D11Buffer> outline;
     // ブレンドシェイプとスキニング: 頂点 (vertices)・骨のウェイト (skin) を Compute Shader が読む口・形の差・形ごとの範囲。
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> vertexView, skinView, morphView;
     Microsoft::WRL::ComPtr<ID3D11Buffer> morphDeltas;
@@ -203,10 +206,13 @@ struct DrawMaterial {
     Vec2 uvScale{1, 1};
     Vec2 uvOffset{0, 0};
     MaterialShaderDraw shader;  // 材質のシェーダー (無い: エンジンの塗り)
+    ToonLook toon;              // 塗り方がアニメ塗り (toon.on) のときの数 (Toon.h。草の束・地形の層では使わない)
 };
-// 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook)。
-// 材質のシェーダーのある材質は、その後ろに数の欄 (MaterialShaderDraw::values) が続く。
-inline constexpr uint32_t kMaterialFloat4s = 5;
+// 1 つの材質がフレームの数値 (Renderer の things_) で使う float4 の数 (AddMaterial とシェーダーの LoadLook / LoadToon):
+// 面の数 (kSurfaceFloat4s: 色・絵の印・金属 / ラフネス・発光・絵の繰り返し) とアニメ塗りの数 (kToonFloat4s)。
+// 材質のシェーダーのある材質は、その後ろに数の欄 (MaterialShaderDraw::values) が続く。地形の層は面の数だけ。
+inline constexpr uint32_t kSurfaceFloat4s = 5;
+inline constexpr uint32_t kMaterialFloat4s = kSurfaceFloat4s + kToonFloat4s;
 
 // 地形の絵 (Renderer::MakeTerrainMaps。docs/TERRAIN.md 5-4・段階 10 とその残り「区画ごとの絵」): 点ごとの 16 ビットの高さ
 // (R16_UNORM。0 が高さの下、65535 が上)・穴 (R8。穴のある地形だけ)・塗り分けの重み (RGBA 8 ビット 2 枚: 1 枚目の rgba が
@@ -334,8 +340,8 @@ struct PatchDraw {
     Vec3 min, max;                      // 地形の空間で全部の節が入る箱
 };
 
-// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質 (kMaterialFloat4s)。
-inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kMaterialFloat4s;
+// TerrainLook がフレームの数値で使う float4 の数: 見出し (層の数)・繰り返しの大きさ 2 つ・層ごとの材質の面の数 (kSurfaceFloat4s)。
+inline constexpr uint32_t kTerrainFloat4s = 3 + kTerrainLayers * kSurfaceFloat4s;
 // TerrainPS が結ぶ絵の番号: 重み 2 枚 (t12, t13)・層ごとの色 (t14..)・金属 / ラフネス (t22..)・法線 (t30..)・発光 (t38..)。
 inline constexpr uint32_t kTerrainFirstSlot = 12;
 inline constexpr uint32_t kTerrainSlots = 2 + kTerrainLayers * 4;
@@ -585,6 +591,7 @@ public:
         int probeFaces = 0;          // 反射プローブの撮った面 (このフレーム)
         int probeFilters = 0;        // ... の 6 面がそろって、ぼかした数
         int probesDrawn = 0;         // 絵が読んだ反射プローブ (kMaxProbesDrawn まで)
+        size_t outlineDraws = 0;     // アニメ塗りの輪郭線 (裏返しの殻) の描画 (Toon.h)
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今

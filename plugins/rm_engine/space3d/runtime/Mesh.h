@@ -36,6 +36,7 @@
 
 #include "base/Math.h"
 #include "rm_engine/space3d/runtime/Skeleton.h"
+#include "rm_engine/space3d/runtime/Toon.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
 #include <atomic>
@@ -91,6 +92,7 @@ struct MeshMaterial {
     float normalScale = 1.f;
     Color emissive{0, 0, 0, 1};  // rgb。1 より大きくてよい (アルファは使わない)
     int emissiveImage = -1;
+    ToonLook toon;  // アニメ塗り (VRM の MToon から。Toon.h。on でなければリアル)
 };
 
 // `indices` の三角形 [firstIndex, firstIndex + indexCount)。すべて 1 つのマテリアル (-1: なし -
@@ -160,7 +162,7 @@ private:
 // ときは nullopt。
 using ReadRelated = std::function<std::optional<std::vector<uint8_t>>(std::string_view uri)>;
 
-// ファイルの拡張子で (".gltf" / ".glb" / ".obj" / ".fbx"、大文字小文字は問わない)。`budget`: null = 上の上限。
+// ファイルの拡張子で (".gltf" / ".glb" / ".vrm" (VRM: .glb と同じ。Vrm.h) / ".obj" / ".fbx"、大文字小文字は問わない)。`budget`: null = 上の上限。
 // `fileAxes` / `fileUnits`: FBX のファイルに書いてある軸 / 単位に直すか (ParseFbx)。
 std::optional<MeshData> ParseMesh(std::string_view extension, std::span<const uint8_t> bytes, const ReadRelated& read,
                                   std::string* error, ReadBudget* budget = nullptr, bool fileAxes = true, bool fileUnits = true);

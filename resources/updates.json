@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.176",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "マテリアルに「塗り方」の「アニメ塗り」を足しました: 段の影・暗くなりすぎない影の色 (自分で選ぶ / 自動)・強い光でも白く飛ばない・逆光で強く光る縁 (リム)・すき間の影 (AO) を物ごとに外せる。リアルの物と同じシーンに混ぜられます",
+          "en": "Materials have a new shading mode, Toon: banded shadows, a shadow color that never gets darker (pick it or let it be automatic), no blow-out under strong light, a rim that glows strongly when backlit, and ambient occlusion that can be turned off per material. Toon and realistic objects can share a scene"
+        },
+        {
+          "ja": "アニメ塗りの輪郭線 (裏返しの殻): 画面で同じ太さ / 世界で同じ太さ・線の色・光で暗くする。角のある物でも切れず、骨やブレンドシェイプで動く物にもついて行きます",
+          "en": "Toon outlines (inverted hull): constant width on screen or in the world, a line color, and darkening by light. Lines stay closed on hard edges and follow bones and blend shapes"
+        },
+        {
+          "ja": "VRM (.vrm) のモデルを読めるようになりました。MToon のマテリアルはアニメ塗りに、表情はブレンドシェイプになり、モデルを選ぶとインスペクターに「VRM の利用条件」が出ます",
+          "en": "VRM (.vrm) models can now be read. MToon materials become toon materials, expressions become blend shapes, and selecting the model shows its VRM terms of use in the Inspector"
+        }
+      ]
+    },
+    {
       "version": "0.0.175",
       "date": "2026-12-15",
       "items": [

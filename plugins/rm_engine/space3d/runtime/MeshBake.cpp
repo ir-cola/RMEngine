@@ -302,6 +302,31 @@ std::string WriteBakedMesh(const MeshData& mesh, const std::vector<BakedPictures
             for (size_t s = 0; s < 4; ++s) o.Put<uint8_t>(i < pictures.size() ? PackSampling(pictures[i].sampling[s]) : 0);
         }
     });
+    if (std::any_of(mesh.materials.begin(), mesh.materials.end(), [](const MeshMaterial& m) { return m.toon.on; })) {
+        o.Chunk("TOON", [&] {
+            o.Put<uint32_t>(static_cast<uint32_t>(mesh.materials.size()));
+            for (const MeshMaterial& m : mesh.materials) {
+                const ToonLook& t = m.toon;
+                o.Put<uint8_t>(t.on ? 1 : 0);
+                if (!t.on) continue;
+                o.Put<uint8_t>(t.autoShade ? 1 : 0);
+                o.Color4(t.shade);
+                o.Put(t.shadeDarkness);
+                o.Color4(t.shadeTint);
+                o.Put(t.edge);
+                o.Put(t.feather);
+                o.Put<uint8_t>(t.capLight ? 1 : 0);
+                o.Put(t.ao);
+                o.Color4(t.rim);
+                for (const float f : {t.rimPower, t.rimLift, t.rimSoft, t.rimUsual, t.rimBack}) o.Put(f);
+                o.Put<uint8_t>(t.rimInShadow ? 1 : 0);
+                o.Put<uint8_t>(static_cast<uint8_t>(t.outline));
+                o.Put(t.outlineWidth);
+                o.Color4(t.outlineColor);
+                o.Put(t.outlineLight);
+            }
+        });
+    }
     if (mesh.skin) {
         const SkinData& skin = *mesh.skin;
         const size_t bones = skin.skeleton.bones.size();
@@ -471,6 +496,25 @@ std::optional<MeshData> ReadBakedMesh(std::string_view bytes, std::string* error
                         m.images.push_back({path, {}, path});
                     }
                     *slot = found;
+                }
+            }
+        } else if (tag == "TOON") {  // (MATL の後。数が合わない: 飛ばす)
+            ok = c.Count(n, 1);
+            if (ok && n == m.materials.size()) {
+                for (MeshMaterial& mat : m.materials) {
+                    ToonLook& t = mat.toon;
+                    uint8_t on = 0, autoShade = 0, capLight = 0, inShadow = 0, outline = 0;
+                    ok = ok && c.Get(on);
+                    if (!ok || !on) continue;
+                    t.on = true;
+                    ok = ok && c.Get(autoShade) && c.Color4(t.shade) && c.Get(t.shadeDarkness) && c.Color4(t.shadeTint) && c.Get(t.edge) &&
+                         c.Get(t.feather) && c.Get(capLight) && c.Get(t.ao) && c.Color4(t.rim) && c.Get(t.rimPower) && c.Get(t.rimLift) &&
+                         c.Get(t.rimSoft) && c.Get(t.rimUsual) && c.Get(t.rimBack) && c.Get(inShadow) && c.Get(outline) && c.Get(t.outlineWidth) &&
+                         c.Color4(t.outlineColor) && c.Get(t.outlineLight);
+                    t.autoShade = autoShade != 0;
+                    t.capLight = capLight != 0;
+                    t.rimInShadow = inShadow != 0;
+                    t.outline = outline <= static_cast<uint8_t>(ToonOutline::World) ? static_cast<ToonOutline>(outline) : ToonOutline::None;
                 }
             }
         } else if (tag == "SHRP") {

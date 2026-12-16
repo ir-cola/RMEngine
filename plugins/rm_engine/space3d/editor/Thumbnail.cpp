@@ -1,4 +1,5 @@
 #include "rm_engine/space3d/editor/Thumbnail.h"
+#include "rm_engine/space3d/editor/VrmLicenseView.h"
 
 #include "base/Utf.h"
 #include "core/asset/ImportSettings.h"
@@ -182,6 +183,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // アセット パネルは、3D モデルを自分の小さな絵として見せる (サムネイルのワーカースレッドで読む)。
     static const editor::ThumbnailMaker kModel{asset::Kind::Model, &PrepareModelThumbnail, &DrawModelThumbnail};
     registry.Contribute(editor::kThumbnailPoint, kModel);
+    // VRM のモデルは、インスペクターに利用条件を出す (読むだけ。VrmLicenseView.h)。
+    static const editor::AssetInspectPart kVrmLicense{asset::Kind::Model, &OpenVrmLicense};
+    registry.Contribute(editor::kAssetInspectPoint, kVrmLicense);
 }
 
 }  // namespace rm::space3d

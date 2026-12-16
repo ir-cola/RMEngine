@@ -57,6 +57,36 @@ std::array<MaterialPicture, space3d::kPictureSlots> MaterialPictures(const Mater
     return out;
 }
 
+space3d::ToonLook ToonLookOf(const Material& m) {
+    using space3d::ScreenToLinear;
+    auto lin = [](Color c) { return Color{ScreenToLinear(c.r), ScreenToLinear(c.g), ScreenToLinear(c.b), c.a}; };
+    const MaterialToon& s = m.toon;
+    space3d::ToonLook t;
+    t.on = m.shading == MaterialShading::Toon;
+    t.autoShade = s.shadeMode == MaterialShadeColor::Auto;
+    t.shade = lin(s.shadeColor);
+    t.shadeDarkness = s.shadeDarkness;
+    t.shadeTint = lin(s.shadeTint);
+    t.edge = s.edge;
+    t.feather = s.feather;
+    t.capLight = s.capLight;
+    t.ao = s.ao;
+    t.rim = lin(s.rimColor);
+    t.rimPower = s.rimPower;
+    t.rimLift = s.rimLift;
+    t.rimSoft = s.rimSoft;
+    t.rimUsual = s.rimUsual;
+    t.rimBack = s.rimBack;
+    t.rimInShadow = s.rimInShadow;
+    t.outline = s.outline == MaterialOutline::Screen ? space3d::ToonOutline::Screen
+                : s.outline == MaterialOutline::World ? space3d::ToonOutline::World
+                                                      : space3d::ToonOutline::None;
+    t.outlineWidth = s.outline == MaterialOutline::Screen ? s.outlineScreen * 0.01f : s.outlineWorld * 0.01f;  // (% -> 割合、cm -> m)
+    t.outlineColor = lin(s.outlineColor);
+    t.outlineLight = s.outlineLight;
+    return t;
+}
+
 space3d::DrawMaterial MaterialLook(const Material& m, const MaterialPictureSource& picture) {
     using space3d::ScreenToLinear;
     space3d::DrawMaterial d;
@@ -70,6 +100,7 @@ space3d::DrawMaterial MaterialLook(const Material& m, const MaterialPictureSourc
     d.normalScale = m.normalScale;
     d.uvScale = m.tiling;
     d.uvOffset = m.offset;
+    d.toon = ToonLookOf(m);
     if (picture) {
         const auto pictures = MaterialPictures(m);
         for (size_t slot = 0; slot < pictures.size(); ++slot) {

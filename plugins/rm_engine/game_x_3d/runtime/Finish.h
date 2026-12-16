@@ -113,7 +113,7 @@ RM_STRUCT(Label="仕上げ")
 struct Finish {
     RM_PROPERTY(Edit, Label="使う", Tooltip="外すと、露出 0・トーンマップなし (明るすぎる所は白く切れる) で描きます")
     bool enabled = true;
-    RM_PROPERTY(Edit, Label="トーンマップ", Tooltip="1 より明るい所 (太陽・光る物・雷) をどう丸めるか。ニュートラル: 選んだ色がそのまま出る / ACES: 映画のような暗めで濃い絵 / なし: 白く切れる", ShowIf="enabled")
+    RM_PROPERTY(Edit, Label="トーンマップ", Tooltip="1 より明るい所 (太陽・光る物・雷) をどう丸めるか。ニュートラル: 選んだ色がそのまま出る / ACES: 映画のような暗めで濃い絵 / なし: 白く切れる。アニメ塗りの物があるときはニュートラルを勧めます (ACES は赤が橙へ寄るなど色が変わる)", ShowIf="enabled")
     FinishTone tone = FinishTone::Neutral;
     RM_PROPERTY(Edit, Label="露出 (EV)", Tooltip="絵の明るさ。1 上げると 2 倍、1 下げると半分", Min=-10, Max=10, Step=0.1, ShowIf="enabled") float exposure = 0.f;
     RM_PROPERTY(Edit, Label="自動露出", ShowIf="enabled") FinishAutoExposure autoExposure;

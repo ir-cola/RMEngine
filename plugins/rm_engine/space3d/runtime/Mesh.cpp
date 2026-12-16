@@ -4,6 +4,7 @@
 #include "base/Json.h"
 #include "rm_engine/space3d/runtime/Fbx.h"
 #include "rm_engine/space3d/runtime/View.h"
+#include "rm_engine/space3d/runtime/Vrm.h"
 
 #include <algorithm>
 #include <array>
@@ -289,6 +290,7 @@ public:
         }
         ComputeBounds(out_);
         SortByMaterial(out_, triangleMaterial_);
+        ReadExpressions();  // (VRM の表情: 形を足した形。並べる前に)
         for (MorphTarget& m : out_.morphs) SortMorph(m, out_.vertices.size());  // (同名の形をまとめた形)
         if (skinned_) {
             if (!LoadClips()) return std::nullopt;
@@ -553,9 +555,96 @@ private:
                 return false;
             }
             if (const json::Value* n = m.Find("normalTexture")) mat.normalScale = Number(n->Get("scale"), 0, 1.f, true);
+            // VRM 1.0 の MToon -> アニメ塗り (Vrm.h)。
+            if (const json::Value* mt = m.Get("extensions").Find("VRMC_materials_mtoon"); mt && mt->IsObject()) mat.toon = ToonOver(ToonFromMtoon1(*mt), mat.baseColor);
             out_.materials.push_back(std::move(mat));
         }
+        // VRM 0.x の MToon: extensions.VRM.materialProperties (マテリアルの名前で。無ければ同じ番号)。
+        const json::Value& props = doc_.Get("extensions").Get("VRM").Get("materialProperties");
+        for (size_t i = 0; i < props.Size(); ++i) {
+            const json::Value& p = props.At(i);
+            const std::string& name = p.Get("name").AsString();
+            auto it = std::find_if(out_.materials.begin(), out_.materials.end(), [&](const MeshMaterial& m) { return !name.empty() && m.name == name; });
+            if (it == out_.materials.end() && i < out_.materials.size()) it = out_.materials.begin() + static_cast<std::ptrdiff_t>(i);
+            if (it == out_.materials.end() || it->toon.on) continue;
+            if (const ToonLook t = ToonFromMtoon0(p); t.on) it->toon = ToonOver(t, it->baseColor);
+        }
         return true;
+    }
+
+    // MToon の影の色は色 (baseColorFactor) を掛けない。こちらの影の色は色に掛かる (Toon.h) ので、色で割っておく。
+    static ToonLook ToonOver(ToonLook t, Color base) {
+        auto div = [](float s, float b) { return b > 1e-4f ? std::min(s / b, 16.f) : s; };
+        t.shade = {div(t.shade.r, base.r), div(t.shade.g, base.g), div(t.shade.b, base.b), 1};
+        return t;
+    }
+
+    // --- VRM の表情 (Vrm.h): 表情ごとに、形を重みで足した形をその名前で足す -------------------------------------------
+    // VRM 1.0: extensions.VRMC_vrm.expressions の preset と custom (名前はキー。morphTargetBinds の node のメッシュの index 番の
+    // 形 x weight)。VRM 0.x: extensions.VRM.blendShapeMaster.blendShapeGroups (名前は presetName (unknown のときは name)。
+    // binds の mesh の index 番の形 x weight / 100)。同じ名前の形がもうあれば足さない。
+    void ReadExpressions() {
+        struct Bind {
+            int64_t mesh;
+            int64_t target;
+            float weight;
+        };
+        std::vector<std::pair<std::string, std::vector<Bind>>> expressions;
+        const json::Value& ext = doc_.Get("extensions");
+        const json::Value& nodes = doc_.Get("nodes");
+        if (const json::Value* vrm = ext.Find("VRMC_vrm"); vrm && vrm->IsObject()) {
+            for (const char* group : {"preset", "custom"}) {
+                for (const auto& [name, e] : vrm->Get("expressions").Get(group).Members()) {
+                    std::vector<Bind> binds;
+                    for (const json::Value& b : e.Get("morphTargetBinds").Items()) {
+                        const int64_t node = b.Get("node").AsInt(-1);
+                        if (node < 0 || static_cast<size_t>(node) >= nodes.Size()) continue;
+                        binds.push_back({nodes.At(static_cast<size_t>(node)).Get("mesh").AsInt(-1), b.Get("index").AsInt(-1),
+                                         static_cast<float>(b.Get("weight").AsDouble(1.0))});
+                    }
+                    expressions.emplace_back(name, std::move(binds));
+                }
+            }
+        } else if (const json::Value* v0 = ext.Find("VRM"); v0 && v0->IsObject()) {
+            for (const json::Value& g : v0->Get("blendShapeMaster").Get("blendShapeGroups").Items()) {
+                std::string name = g.Get("presetName").AsString();
+                if (name.empty() || name == "unknown") name = g.Get("name").AsString();
+                std::vector<Bind> binds;
+                for (const json::Value& b : g.Get("binds").Items()) {
+                    binds.push_back({b.Get("mesh").AsInt(-1), b.Get("index").AsInt(-1), static_cast<float>(b.Get("weight").AsDouble(100.0) / 100.0)});
+                }
+                expressions.emplace_back(std::move(name), std::move(binds));
+            }
+        }
+        for (const auto& [name, binds] : expressions) {
+            if (name.empty() || binds.empty() || FindMorph(out_.morphs, name) >= 0) continue;
+            if (out_.morphs.size() >= kMaxMorphTargets) break;
+            // 頂点ごとに 重み x 差 を足す (形の頂点の列は並んでいないかもしれない: 頂点の番号で集める)。
+            std::unordered_map<uint32_t, std::pair<Vec3, Vec3>> sum;
+            bool normals = false;
+            for (const Bind& b : binds) {
+                const auto found = meshMorphs_.find(b.mesh);
+                if (found == meshMorphs_.end() || b.target < 0 || static_cast<size_t>(b.target) >= found->second.size()) continue;
+                const int mi = found->second[static_cast<size_t>(b.target)];
+                if (mi < 0) continue;
+                const MorphTarget& m = out_.morphs[static_cast<size_t>(mi)];
+                normals = normals || !m.normal.empty();
+                for (size_t k = 0; k < m.vertices.size() && k < m.position.size(); ++k) {
+                    auto& [p, n] = sum[m.vertices[k]];
+                    p = p + m.position[k] * b.weight;
+                    if (k < m.normal.size()) n = n + m.normal[k] * b.weight;
+                }
+            }
+            if (sum.empty()) continue;
+            MorphTarget e{name, {}, {}, {}};
+            for (const auto& [v, d] : sum) {
+                e.vertices.push_back(v);
+                e.position.push_back(d.first);
+                if (normals) e.normal.push_back(d.second);
+            }
+            out_.morphs.push_back(std::move(e));
+            out_.morphDefaults.push_back(0.f);
+        }
     }
 
     static constexpr int kBroken = -2;
@@ -1585,10 +1674,12 @@ void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle) {
 
 std::optional<MeshData> ParseMesh(std::string_view extension, std::span<const uint8_t> bytes, const ReadRelated& read, std::string* error,
                                   ReadBudget* budget, bool fileAxes, bool fileUnits) {
-    if (SameIgnoringCase(extension, ".gltf") || SameIgnoringCase(extension, ".glb")) return ParseGltf(bytes, read, error, budget);
+    if (SameIgnoringCase(extension, ".gltf") || SameIgnoringCase(extension, ".glb") || SameIgnoringCase(extension, kVrmExtension)) {
+        return ParseGltf(bytes, read, error, budget);  // (.vrm は .glb: VRM の拡張は Vrm.h)
+    }
     if (SameIgnoringCase(extension, ".obj")) return ParseObj({reinterpret_cast<const char*>(bytes.data()), bytes.size()}, read, error, budget);
     if (SameIgnoringCase(extension, ".fbx")) return ParseFbx(bytes, error, budget, fileAxes, fileUnits);
-    Fail(error, std::format("「{}」のモデルは読めません (.gltf / .glb / .obj / .fbx が読めます)", extension));
+    Fail(error, std::format("「{}」のモデルは読めません (.gltf / .glb / .vrm / .obj / .fbx が読めます)", extension));
     return std::nullopt;
 }
 
