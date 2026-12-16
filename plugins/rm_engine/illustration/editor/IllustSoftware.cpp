@@ -21,6 +21,7 @@
 #include "editor/inspector/Inspector.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
+#include "editor/widgets/FolderWindow.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "platform/Image.h"
@@ -29,6 +30,7 @@
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/PaintSettings.h"
 #include "rm_engine/illustration/editor/Picture.h"
+#include "rm_engine/illustration/editor/PictureExport.h"
 
 #include <algorithm>
 #include <array>
@@ -219,6 +221,7 @@ public:
     void LoadView(const json::Value& view) override {
         if (!view.IsObject()) return;
         reflect::Load(reflect::TypeOf<ToolSettings>(), &tools_, view.Get("tools"), &toolsUnknowns_);
+        reflect::Load(reflect::TypeOf<PictureExportSettings>(), &export_, view.Get("export"), &exportUnknowns_);
         view_.flipH = view.Get("flipH").AsBool();
         view_.flipV = view.Get("flipV").AsBool();
     }
@@ -226,6 +229,7 @@ public:
     json::Value SaveView() const override {
         json::Value v = json::Value::MakeObject();
         v.Set("tools", reflect::Save(reflect::TypeOf<ToolSettings>(), &tools_, &toolsUnknowns_));
+        v.Set("export", reflect::Save(reflect::TypeOf<PictureExportSettings>(), &export_, &exportUnknowns_));
         v.Set("flipH", view_.flipH);
         v.Set("flipV", view_.flipV);
         return v;
@@ -253,6 +257,7 @@ public:
             }
         }
         ContinueDrag(c);
+        if (exportWindow_ && !exportWindow_->IsOpen()) exportWindow_.reset();
         if (newDialog_) {
             // ポップアップ: パネルはこのフレームの入力を受けない (エディターが次のフレームで入れ直す)。最後に上に描く
             c.SetInputEnabled(false);
@@ -268,7 +273,7 @@ public:
             {Tr(L"新しい絵…"), false, [this] { AskNewPicture(); }},
             {Tr(L"絵を開く…"), false, [this] { PickOpen(); }},
             {Tr(L"PNG をレイヤーに読み込む…"), false, [this] { PickPngLayer(); }, has},
-            {Tr(L"PNG に書き出す…"), false, [this] { PickExportFolder(); }, has},
+            {Tr(L"エクスポート…"), false, [this] { OpenExportWindow(); }, has},
         };
     }
 
@@ -558,22 +563,174 @@ private:
         ChangeLayers(std::move(after), id, "PNG をレイヤーに読み込む");
     }
 
-    void PickExportFolder() {
+    // ---- 書き出し (ファイル ▸ エクスポート…): ゲームの書き出しと同じフォルダの形の窓 -------------------------------
+    void OpenExportWindow() {
         if (!pic_) return;
-        const fs::path start = CurrentFile().parent_path();
-        host_.PickFolder(Tr(L"PNG を書き出すフォルダー"), start, [this](fs::path dir) { ExportPng(dir); });
-    }
-
-    void ExportPng(const fs::path& dir) {
-        if (!pic_) return;
-        std::string err;
-        const auto bytes = Encoder()(Flatten(*pic_));
-        const fs::path path = UniqueFile(dir, PictureName(), ".png");
-        if (!bytes || !platform::WriteFileAtomic(path, *bytes, &err)) {
-            log::Error("PNG に書き出せませんでした: {} ({})", PathToUtf8(path), err);
+        if (exportWindow_ && exportWindow_->IsOpen()) {
+            exportWindow_->BringToFront();
+            exportWindow_->Redraw();
             return;
         }
-        log::Info("PNG に書き出しました (見えているレイヤーを重ねた 1 枚): {}", PathToUtf8(path));
+        editor::ToolWindowSpec spec;
+        spec.title = Tr(L"絵の書き出し");
+        spec.widthDip = 560;
+        spec.heightDip = 430;
+        spec.minWidthDip = 420;
+        spec.minHeightDip = 330;
+        spec.refreshSeconds = 0.5;  // (開いている絵・アセットの名前が変わったら)
+        w::UseFolderWindowShape(spec, 1);
+        spec.draw = [this](ui::Context& c, float width, float height) { DrawExportWindow(c, width, height); };
+        exportWindow_ = host_.OpenToolWindow(std::move(spec));
+        if (!exportWindow_) log::Warn("書き出しの窓を作れませんでした");
+    }
+
+    void DrawExportWindow(ui::Context& c, float width, float height) {
+        const std::wstring titles[] = {Tr(L"エクスポート")};
+        const std::wstring status = pic_ ? TrF(L"絵の書き出し ・ {}", Utf8ToWide(PictureName())) : Tr(L"絵の書き出し");
+        const w::FolderWindowLayout l = w::DrawFolderWindow(c, width, height, titles, exportTab_, status, [this] {
+            if (exportWindow_) exportWindow_->Close();
+        });
+        DrawExportTab(c, l.content);
+    }
+
+    static std::wstring ExportProblemText(ExportProblem p) {
+        switch (p) {
+            case ExportProblem::None: return {};
+            case ExportProblem::NameEmpty: return Tr(L"ファイル名を入れてください。");
+            case ExportProblem::NameBadChar: return Tr(L"ファイル名に使えない記号があります (/ : * ? < > | など。最後の「.」も)。");
+            case ExportProblem::FolderEmpty: return Tr(L"保存先を入れるか、「参照…」で選んでください。");
+            case ExportProblem::FolderNotAbsolute: return Tr(L"保存先は C:\\… のようなフォルダーの場所で書いてください。");
+        }
+        return {};
+    }
+
+    void DrawExportTab(ui::Context& c, const Rect& r) {
+        auto& p = c.P();
+        const Rect area = r.Inset(16, 8, 16, 12);
+        ui::TextStyle dim{12, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
+        if (!pic_) {
+            p.Text({area.x, area.y, area.w, 24}, Tr(L"絵が開かれていません。"), dim);
+            return;
+        }
+        // ファイル名の欄: 既定は絵の名前 (別の絵を開いたら入れ直す)。
+        const fs::path file = CurrentFile();
+        if (exportNameFor_ != file) {
+            exportNameFor_ = file;
+            exportName_ = PictureName();
+            exportResult_.clear();
+        }
+        constexpr float kLabelW = 110, kRowH = 30, kGap = 10, kBrowseW = 96;
+        const ui::TextStyle label{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::Text};
+        const float x = area.x + kLabelW, fw = std::max(60.f, area.w - kLabelW);
+        float y = area.y;
+
+        // ファイル形式 (今は PNG だけ。足すと区切りが増える)
+        p.Text({area.x, y, kLabelW, kRowH}, Tr(L"ファイル形式"), label);
+        std::vector<std::wstring> names;
+        for (const ExportFormatInfo& f : ExportFormats()) names.push_back(Tr(f.name));
+        std::vector<std::wstring_view> views(names.begin(), names.end());
+        int chosen = 0;
+        for (size_t i = 0; i < ExportFormats().size(); ++i) {
+            if (ExportFormats()[i].format == export_.format) chosen = static_cast<int>(i);
+        }
+        const float segW = std::min(fw, w::SegmentedWidth(c, views));
+        if (const int hit = w::Segmented(c, "illust.export.format", {x, y + 2, segW, kRowH - 4}, views, chosen); hit >= 0) {
+            export_.format = ExportFormats()[static_cast<size_t>(hit)].format;
+        }
+        y += kRowH + kGap;
+
+        // ファイル名 (拡張子は右に出す)
+        const std::wstring ext = Utf8ToWide(FormatInfo(export_.format).extension);
+        const float extW = p.TextWidth(ext, theme::FontSize) + 8;
+        p.Text({area.x, y, kLabelW, kRowH}, Tr(L"ファイル名"), label);
+        w::TextField(c, "illust.export.name", {x, y, fw - extW, kRowH}, exportName_, Tr(L"書き出すファイルの名前"));
+        p.Text({x + fw - extW + 6, y, extW, kRowH}, ext, dim);
+        y += kRowH + kGap;
+
+        // アセットに保存する: オンの間、保存先の欄と「参照…」は灰色で変えられない (絵と同じフォルダーに出す)。
+        w::Checkbox(c, "illust.export.assets", {x, y, fw, kRowH}, export_.toAssets, Tr(L"アセットに保存する (絵と同じフォルダー)"));
+        y += kRowH + 4;
+        const fs::path assets = host_.GetProject().AssetsDir();
+        p.Text({area.x, y, kLabelW, kRowH}, Tr(L"保存先"), export_.toAssets ? dim : label);
+        const float fieldW = std::max(40.f, fw - kBrowseW - 8);
+        if (export_.toAssets) {
+            std::string shown = PathToUtf8(ExportFolder(export_, file, assets));  // (見せるだけ。打っても変わらない)
+            w::TextField(c, "illust.export.folder", {x, y, fieldW, kRowH}, shown, {}, false);
+        } else {
+            w::TextField(c, "illust.export.folder", {x, y, fieldW, kRowH}, export_.folder, Tr(L"書き出すフォルダー"));
+        }
+        if (w::Button(c, "illust.export.browse", {x + fieldW + 8, y, kBrowseW, kRowH}, Tr(L"参照…"), w::ButtonKind::Secondary, !export_.toAssets)) {
+            const fs::path now = export_.folder.empty() ? fs::path() : PathFromUtf8(export_.folder);
+            const fs::path found = now.empty() ? fs::path() : platform::ExistingFolderAtOrAbove(now);
+            host_.PickFolder(Tr(L"書き出すフォルダーを選ぶ"), found.empty() ? host_.GetProject().Root() : found,
+                             [this](fs::path folder) { export_.folder = PathToUtf8(folder); });
+        }
+        y += kRowH + kGap + 4;
+
+        // どこに出すか / 何が足りないか
+        const ExportProblem problem = CheckExport(export_, exportName_);
+        const fs::path target = problem == ExportProblem::None ? ExportTarget(ExportFolder(export_, file, assets), exportName_, export_.format) : fs::path();
+        ui::TextStyle note{12, false, ui::HAlign::Left, ui::VAlign::Top, true, false, theme::TextDim};
+        std::wstring noteText;
+        if (problem != ExportProblem::None) {
+            noteText = ExportProblemText(problem);
+            note.color = theme::Warn;
+        } else {
+            noteText = TrF(L"保存するファイル: {}\n見えているレイヤーを重ねた 1 枚を書き出します ({} x {})。", target.native(), pic_->width, pic_->height);
+        }
+        p.Text({area.x, y, area.w, 40}, noteText, note);
+        y += 44;
+
+        if (w::Button(c, "illust.export.go", {area.x, y, 150, 34}, Tr(L"エクスポート"), w::ButtonKind::Primary, problem == ExportProblem::None)) {
+            c.ClearFocus();
+            StartExport(target);
+        }
+        if (!exportResult_.empty()) {
+            ui::TextStyle rs{12, false, ui::HAlign::Left, ui::VAlign::Top, true, false, exportOk_ ? theme::Text : theme::Danger};
+            p.Text({area.x, y + 44, area.w - (exportOk_ ? 130 : 0), 40}, exportResult_, rs);
+            if (exportOk_ && w::Button(c, "illust.export.reveal", {area.Right() - 124, y + 42, 124, 28}, Tr(L"フォルダーを開く"))) {
+                platform::ShowInExplorer(exportDone_);
+            }
+        }
+    }
+
+    // エクスポート: 保存先のフォルダーが無ければ (アセットのときは作る)、同じ名前があれば上書きしてよいか聞く。
+    void StartExport(const fs::path& target) {
+        std::error_code ec;
+        if (!fs::is_directory(target.parent_path(), ec)) {
+            if (export_.toAssets) {
+                fs::create_directories(target.parent_path(), ec);
+            } else {
+                exportOk_ = false;
+                exportResult_ = TrF(L"保存先のフォルダーがありません: {}", target.parent_path().native());
+                return;
+            }
+        }
+        if (fs::exists(target, ec)) {
+            host_.Ask(Tr(L"上書きしますか"), TrF(L"「{}」はもうあります。上書きしますか。", target.filename().native()), {Tr(L"上書きする"), Tr(L"やめる")},
+                      [this, target](int b) {
+                          if (b == 0) queued_ = [this, target] { WriteExport(target); };
+                      });
+            return;
+        }
+        WriteExport(target);
+    }
+
+    void WriteExport(const fs::path& target) {
+        if (!pic_) return;
+        std::string err;
+        const auto bytes = EncodeExport(*pic_, export_.format, Encoder());
+        if (!bytes || !platform::WriteFileAtomic(target, *bytes, &err)) {
+            log::Error("書き出せませんでした: {} ({})", PathToUtf8(target), err.empty() ? std::string("変換に失敗") : err);
+            exportOk_ = false;
+            exportResult_ = TrF(L"書き出せませんでした: {}", target.native());
+        } else {
+            log::Info("書き出しました (見えているレイヤーを重ねた 1 枚): {}", PathToUtf8(target));
+            exportOk_ = true;
+            exportDone_ = target;
+            exportResult_ = TrF(L"保存しました: {}", target.native());
+        }
+        if (exportWindow_) exportWindow_->Redraw();
     }
 
     // ---- レイヤーの操作 (Undo の 1 件ずつ) ------------------------------------------------------
@@ -1397,6 +1554,15 @@ private:
         bool focusName = true;
     };
     std::optional<NewDialog> newDialog_;  // 新規作成のポップアップ (開いている間)
+    // 書き出し (エクスポート…の窓)。設定はプロジェクトごと・この PC (SaveView の "export")。ファイル名は絵を開くたびに絵の名前。
+    PictureExportSettings export_;
+    reflect::Unknowns exportUnknowns_;
+    std::unique_ptr<editor::ToolWindow> exportWindow_;
+    int exportTab_ = 0;
+    std::string exportName_;
+    fs::path exportNameFor_, exportDone_;
+    std::wstring exportResult_;
+    bool exportOk_ = false;
     NewPictureForm lastForm_{"", "4093", "2894"};  // 前に作った大きさ (最初は A4 350dpi)
     std::function<void()> queued_;  // 質問に答えた後にすること (次の Tick で。質問は同時に 1 つだけなので)
 

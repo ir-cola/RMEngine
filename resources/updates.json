@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.183",
+      "date": "2026-12-16",
+      "items": [
+        {
+          "ja": "イラスト: ファイル ▸ エクスポート… で、ゲームの書き出しと同じ形の書き出しの窓が開くようにしました (ファイル形式・ファイル名・保存先。「アセットに保存する」がオンの間は保存先を変えられません)。前の「PNG に書き出す…」はこれに置き換えました",
+          "en": "Illustration: File > Export… now opens an export window shaped like the game export (file format, file name, destination; while \"Save in Assets\" is on, the destination cannot be changed). It replaces the old \"Export PNG…\""
+        }
+      ]
+    },
+    {
       "version": "0.0.182",
       "date": "2026-12-16",
       "items": [

@@ -17,6 +17,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 
 #include "editor/plugin/Software.h"
+#include "editor/widgets/FolderWindow.h"
 
 #include <algorithm>
 #include <array>
@@ -178,22 +179,17 @@ struct DebugView {
     FrameGraph playGraph, sceneGraph;  // Play のフレーム、シーンビューの描画
 };
 
-// ファイルフォルダの形をしたウィンドウ (ソフトのツールウィンドウ: Windows の枠なし) - デバッグ
-// ウィンドウとゲームの設定ウィンドウ: シートの上に 5 つのタブ、動かすための帯、その ×。純粋な
-// レイアウト - 形・当たり判定・描画が同じものを使う。
+// ファイルフォルダの形をしたウィンドウ (デバッグ ウィンドウとゲームの設定ウィンドウ: 5 つのタブ)。作りは核の
+// editor/widgets/FolderWindow.h (2026-12-16 イラストの書き出しと共通にするために移した)。
+using editor::w::FolderWindowLayout;
+using editor::w::kFolderTabH;
+using editor::w::kFolderTabRadius;
+using editor::w::kFolderBodyRadius;
 inline constexpr int kFolderTabs = 5;
-inline constexpr float kFolderTabH = 32, kFolderTabGap = 4, kFolderTabRadius = 9, kFolderBodyRadius = 12;
-struct FolderWindowLayout {
-    ui::Rect tabs[kFolderTabs];
-    ui::Rect body, close, grip, content;
-};
-FolderWindowLayout LayoutFolderWindow(float w, float h);
-std::vector<editor::ToolRoundRect> FolderWindowShape(float w, float h);
-editor::ToolHit HitFolderWindow(const FolderWindowLayout& l, float x, float y);
-// ウィンドウを描く: タブ (`titles`。1 つをクリックすると `tab` が変わる)、シート、帯の `status`、
-// その × (`close`)。どこに何があるかを返す (選ばれたタブが見せるものは `content` に入る)。
-FolderWindowLayout DrawFolderWindow(ui::Context& c, float width, float height, std::span<const std::wstring> titles, int& tab, std::wstring_view status,
-                                    const std::function<void()>& close);
+inline FolderWindowLayout LayoutFolderWindow(float w, float h) { return editor::w::LayoutFolderWindow(w, h, kFolderTabs); }
+inline std::vector<editor::ToolRoundRect> FolderWindowShape(float w, float h) { return editor::w::FolderWindowShape(w, h, kFolderTabs); }
+using editor::w::HitFolderWindow;
+using editor::w::DrawFolderWindow;
 
 class DebugPanel {
 public:
