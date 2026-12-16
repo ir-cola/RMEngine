@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.184",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: アセットのパネルの絵 (.rmillust) をキャンバスにドラッグ & ドロップすると、その絵に切り替わるようにしました。保存していない変更があるときは、エディターの窓を閉じるときと同じダイアログで聞きます",
+          "en": "Illustration: dragging a picture (.rmillust) from the Assets panel onto the canvas now switches to that picture. If there are unsaved changes, it asks with the same dialog as closing the editor window"
+        }
+      ]
+    },
+    {
       "version": "0.0.183",
       "date": "2026-12-16",
       "items": [

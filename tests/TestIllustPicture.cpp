@@ -8,6 +8,7 @@
 #include "core/paint/Stroke.h"
 #include "platform/Image.h"
 #include "platform/Shell.h"
+#include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
@@ -433,4 +434,25 @@ RM_TEST(IllustNewDrawExportPngEndToEnd) {
     CHECK((px(5, 195) == std::array<int, 4>{255, 255, 255, 255}));
     CHECK((px(150, 112) == std::array<int, 4>{255, 255, 255, 255}));  // (太さ 12: 6 px より外は白のまま)
     fs::remove_all(dir, ec);
+}
+
+// アセットから開く (ダブルクリック・キャンバスに落とす): 絵は切り替え、同じ絵は何もしない、PNG は聞く、ほかは受け付けない。
+RM_TEST(IllustAssetOpenDecision) {
+    CHECK(DecideOpen(L"C:/P/Assets/表紙.rmillust", false) == OpenAction::OpenPicture);
+    CHECK(DecideOpen(L"C:/P/Assets/表紙.RMILLUST", false) == OpenAction::OpenPicture);  // (大文字の拡張子)
+    CHECK(DecideOpen(L"C:/P/Assets/表紙.rmillust", true) == OpenAction::Ignore);        // (もう開いている絵)
+    CHECK(DecideOpen(L"C:/P/Assets/空.png", false) == OpenAction::AskPng);
+    CHECK(DecideOpen(L"C:/P/Assets/空.PNG", true) == OpenAction::AskPng);
+    CHECK(DecideOpen(L"C:/P/Assets/音.wav", false) == OpenAction::Ignore);
+    CHECK(DecideOpen(L"C:/P/Assets/Scene.rmscene", false) == OpenAction::Ignore);
+    CHECK(DecideOpen(L"C:/P/Assets/rmillust", false) == OpenAction::Ignore);  // (拡張子が無い)
+    CHECK(LowerExtension(L"a/B.RmIllust") == ".rmillust");
+}
+
+// 別の絵に移る前に聞くのは、絵が開いていて保存していない変更があるときだけ。
+RM_TEST(IllustLeaveConfirm) {
+    CHECK(NeedsLeaveConfirm(true, true));
+    CHECK(!NeedsLeaveConfirm(true, false));
+    CHECK(!NeedsLeaveConfirm(false, false));
+    CHECK(!NeedsLeaveConfirm(false, true));
 }

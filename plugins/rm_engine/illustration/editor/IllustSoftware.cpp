@@ -26,6 +26,7 @@
 #include "editor/widgets/Widgets.h"
 #include "platform/Image.h"
 #include "platform/Shell.h"
+#include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/PaintSettings.h"
@@ -106,12 +107,6 @@ size_t FieldIndex(const reflect::TypeDesc& type, std::string_view name) {
         if (std::string_view(type.fields[i].name) == name) return i;
     }
     return type.fields.size();
-}
-
-std::string LowerExtension(const fs::path& file) {
-    std::string e = PathToUtf8(file.extension());
-    for (char& ch : e) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return e;
 }
 
 // `dir` の中の、まだ無い名前 (stem.ext、stem 2.ext …)。
@@ -290,18 +285,16 @@ public:
         };
     }
 
-    bool CanOpenAsset(const fs::path& file) const override {
-        const std::string e = LowerExtension(file);
-        return e == kIllustExtension || e == ".png";
-    }
+    bool CanOpenAsset(const fs::path& file) const override { return DecideOpen(file, false) != OpenAction::Ignore; }
 
+    // アセットを開く: アセットのパネルのダブルクリック (核の OpenAssetInSoftware) と、キャンバスに落としたとき
+    // (HandleAssetDrop) の 1 本の道。
     void OpenAsset(const fs::path& file, const AssetRef& ref) override {
-        if (LowerExtension(file) == ".png") {
-            AskPng(file);
-            return;
+        switch (DecideOpen(file, pic_ && ref == ref_)) {
+            case OpenAction::OpenPicture: ConfirmLeave([this, file, ref] { OpenFile(file, ref); }); break;
+            case OpenAction::AskPng: AskPng(file); break;
+            case OpenAction::Ignore: break;  // (もう開いている絵・絵でないもの)
         }
-        if (pic_ && ref == ref_) return;  // (もう開いている)
-        ConfirmLeave([this, file, ref] { OpenFile(file, ref); });
     }
 
     // ---- tree::Source (レイヤー) -------------------------------------------------------------
@@ -424,19 +417,14 @@ private:
         return s;
     }
 
-    // 今の絵に保存していない変更があれば聞いてから `then` (別の絵を開く・新しい絵)。
+    // 今の絵に保存していない変更があれば、エディターの窓を閉じるときと同じダイアログで聞いてから `then`
+    // (別の絵を開く・新しい絵)。保存して閉じる: プロジェクトを保存してから。キャンセル: 何もしない。
     void ConfirmLeave(std::function<void()> then) {
-        if (!pic_ || !fileDirty_) {
+        if (!NeedsLeaveConfirm(pic_.has_value(), fileDirty_)) {
             then();
             return;
         }
-        host_.Ask(Tr(L"保存していない変更"), TrF(L"「{}」に保存していない変更があります。", Utf8ToWide(PictureName())),
-                  {Tr(L"保存してから"), Tr(L"保存しない"), Tr(L"やめる")}, [this, then](int b) {
-                      if (b == 0) queued_ = [this, then] {
-                          if (host_.SaveProject()) then();
-                      };
-                      if (b == 1) queued_ = then;
-                  });
+        host_.AskUnsavedChanges(Utf8ToWide(PictureName()), std::move(then));
     }
 
     void OpenFile(const fs::path& file, const AssetRef& ref) {
@@ -506,13 +494,12 @@ private:
     }
 
     void OpenPicked(const fs::path& file) {
-        if (LowerExtension(file) == ".png") {
-            ConfirmLeave([this, file] { MakePictureFromPng(file); });
-            return;
-        }
         const AssetRef ref = host_.AssetOf(file);
-        if (pic_ && !ref.Empty() && ref == ref_) return;  // (もう開いている)
-        ConfirmLeave([this, file, ref] { OpenFile(file, ref); });
+        switch (DecideOpen(file, pic_ && !ref.Empty() && ref == ref_)) {
+            case OpenAction::OpenPicture: ConfirmLeave([this, file, ref] { OpenFile(file, ref); }); break;
+            case OpenAction::AskPng: ConfirmLeave([this, file] { MakePictureFromPng(file); }); break;  // (ファイルから開いた PNG: 新しい絵に)
+            case OpenAction::Ignore: break;
+        }
     }
 
     void AskPng(const fs::path& file) {
@@ -1243,6 +1230,7 @@ private:
         if (!pic_) {
             w::DrawCanvasBack(c, r);
             DrawEmpty(c, r);
+            HandleAssetDrop(c, r);
             return;
         }
         DrawCanvasBar(c, {r.x, r.y, r.w, kBar});
@@ -1255,6 +1243,26 @@ private:
         DrawCursor(c, area);
         DrawHint(c, area);
         c.PopClip();
+        HandleAssetDrop(c, area);
+    }
+
+    // アセットのパネルから落とした絵 (.rmillust) に切り替える (.png は「新しい絵にする / 今の絵のレイヤーにする」を聞く)。
+    // 落とせる間は、アセットをシーンに落とすときと同じ枠 (w::DropTarget) が出る。同じ絵・絵でないものは受け付けない
+    // (枠が出ず、マウスの横の札も薄い文字のまま)。開くのはダブルクリックと同じ OpenAsset。
+    void HandleAssetDrop(ui::Context& c, const Rect& r) {
+        const auto fileOf = [this](const w::DragThing& t) -> std::pair<fs::path, AssetRef> {
+            if (t.kind != "asset" || t.values.size() != 1) return {};
+            const AssetRef ref{t.values[0]};
+            return {host_.AssetFile(ref), ref};
+        };
+        const auto accepts = [&](const w::DragThing& t) {
+            const auto [file, ref] = fileOf(t);
+            return !file.empty() && DecideOpen(file, pic_ && ref == ref_) != OpenAction::Ignore;
+        };
+        const w::DragThing* dropped = w::DropTarget(c, r.Inset(3), accepts);
+        if (!dropped) return;
+        queued_ = [this, dropped = fileOf(*dropped)] { OpenAsset(dropped.first, dropped.second); };  // (描画の外で: 次の Tick)
+        c.RequestRedraw();
     }
 
     void DrawCanvasBar(ui::Context& c, const Rect& bar) {
@@ -1285,7 +1293,7 @@ private:
         const float cy = r.y + r.h * 0.42f;
         p.Text({r.x + 20, cy - 52, r.w - 40, 24}, Tr(L"絵が開かれていません"),
                {theme::FontSize + 2, true, ui::HAlign::Center, ui::VAlign::Center, false, true, theme::Text});
-        p.Text({r.x + 20, cy - 26, r.w - 40, 40}, Tr(L"新しい絵を作るか、絵のファイルを開きます (アセットの .rmillust・.png のダブルクリックでも開けます)。"),
+        p.Text({r.x + 20, cy - 26, r.w - 40, 40}, Tr(L"新しい絵を作るか、絵のファイルを開きます (アセットの .rmillust・.png をダブルクリックするか、ここに落としても開けます)。"),
                {theme::FontSize, false, ui::HAlign::Center, ui::VAlign::Top, true, false, theme::TextDim});
         const std::wstring create = Tr(L"新規作成…"), open = Tr(L"ファイルから開く…");
         const float bw = std::max({w::ButtonWidth(c, create), w::ButtonWidth(c, open), 140.f});
@@ -1437,6 +1445,7 @@ private:
 
     void DrawCursor(ui::Context& c, const Rect& area) {
         const ui::Input& in = c.In();
+        if (w::DraggedThing()) return;  // (アセット・レイヤーを運んでいる間は筆の丸を出さない)
         if (!c.IsHovered(area) || drag_ == Drag::Pan || (drag_ == Drag::None && (in.alt || c.KeyDown(ui::Key::Space)))) return;
         float radius = 0;
         switch (tools_.tool) {
