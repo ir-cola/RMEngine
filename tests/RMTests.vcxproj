@@ -213,6 +213,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\AssetOpen.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\IllustSettings.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\NewPictureForm.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\PictureExport.cpp" />
     <!-- 他の層の純粋なファイル。テストに直接コンパイルして入れる。 -->
@@ -413,6 +414,7 @@
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />
     <ClCompile Include="..\src\core\paint\Raster.cpp" />
     <ClCompile Include="..\src\core\paint\Stroke.cpp" />
+    <ClCompile Include="..\src\core\paint\PressureCurve.cpp" />
     <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\ScriptClimate.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Register.cpp">

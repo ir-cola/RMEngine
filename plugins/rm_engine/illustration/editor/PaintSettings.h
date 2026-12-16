@@ -35,9 +35,7 @@ struct PenSettings {
     RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル)。[ と ] でも変えられます", Min=1, Max=500, Step=1) float size = 6.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 90;
-    RM_PROPERTY(Edit, Label="筆圧で太さ", Tooltip="ペンタブ・液タブの筆圧で太さが変わります (マウスはいつも一番太い)") bool pressureSize = true;
-    RM_PROPERTY(Edit, Label="一番細いとき", Tooltip="筆圧 0 のときの太さ (太さに対する %)", Min=0, Max=100, Step=1, ShowIf="pressureSize") int minSize = 10;
-    RM_PROPERTY(Edit, Label="筆圧で濃さ", Tooltip="筆圧で線の濃さが変わります") bool pressureOpacity = false;
+    // (筆圧の効きは「イラストの設定」の道具の筆圧: IllustSettings.h の ToolPressure。2026-12-17 に移した)
 };
 
 RM_STRUCT(Label="消しゴム")
@@ -45,9 +43,6 @@ struct EraserSettings {
     RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル)。[ と ] でも変えられます", Min=1, Max=500, Step=1) float size = 20.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 回で消す濃さ (%)", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 80;
-    RM_PROPERTY(Edit, Label="筆圧で太さ") bool pressureSize = false;
-    RM_PROPERTY(Edit, Label="一番細いとき", Tooltip="筆圧 0 のときの太さ (太さに対する %)", Min=0, Max=100, Step=1, ShowIf="pressureSize") int minSize = 10;
-    RM_PROPERTY(Edit, Label="筆圧で濃さ") bool pressureOpacity = false;
 };
 
 RM_ENUM(Label="塗りつぶしの見る所")

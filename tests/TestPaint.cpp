@@ -4,6 +4,7 @@
 #include "Test.h"
 
 #include "core/paint/Hsv.h"
+#include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
 
@@ -291,3 +292,47 @@ RM_TEST(CurveSmootherShortStrokes) {
     const std::vector<StrokePoint> back = Smooth({{0, 0, 1}, {20, 0, 1}, {0, 0.5f, 1}, {20, 1, 1}});
     for (const StrokePoint& q : back) CHECK(q.x > -6.f && q.x < 26.f && std::fabs(q.y) < 6.f);
 }
+
+// 筆圧のカーブ: まっすぐはそのまま。点を通り、両端は 0 と 1 の所。上がり続ける点なら曲線も下がらない。
+RM_TEST(PaintPressureCurveLinearAndThroughPoints) {
+    const std::vector<CurvePoint> line = LinearCurve();
+    for (float x : {0.f, 0.1f, 0.5f, 0.77f, 1.f}) CHECK(std::abs(EvalCurve(line, x) - x) < 1e-5f);
+    CHECK(EvalCurve(line, -1.f) == 0.f);  // (外は端)
+    CHECK(EvalCurve(line, 2.f) == 1.f);
+    // 柔らかい (弱い力で強く): 点を通る。
+    const std::vector<CurvePoint> soft = NormalizeCurve({{0, 0}, {0.3f, 0.6f}, {1, 1}});
+    CHECK(soft.size() == 3u);
+    CHECK(std::abs(EvalCurve(soft, 0.3f) - 0.6f) < 1e-5f);
+    CHECK(EvalCurve(soft, 0.15f) > 0.15f);
+    // 上がり続ける点 → 曲線も下がらない (行き過ぎない)。
+    const std::vector<CurvePoint> steep = NormalizeCurve({{0, 0}, {0.1f, 0.9f}, {0.2f, 0.95f}, {1, 1}});
+    float last = -1;
+    for (int i = 0; i <= 200; ++i) {
+        const float y = EvalCurve(steep, i / 200.f);
+        CHECK(y >= last - 1e-6f);
+        CHECK(y >= 0.f && y <= 1.f);
+        last = y;
+    }
+    // 両端の上下は効く (一番弱くても 0.2・一番強くても 0.8)。
+    const std::vector<CurvePoint> ends = NormalizeCurve({{0, 0.2f}, {1, 0.8f}});
+    CHECK(std::abs(EvalCurve(ends, 0.f) - 0.2f) < 1e-5f);
+    CHECK(std::abs(EvalCurve(ends, 1.f) - 0.8f) < 1e-5f);
+}
+
+// 形を整える: 並べ替え・0..1 に収める・両端を x = 0 / 1 に・近すぎる点を捨てる・数の上限・少なすぎるとまっすぐ。
+RM_TEST(PaintPressureCurveNormalize) {
+    const std::vector<CurvePoint> n = NormalizeCurve({{0.9f, 0.5f}, {0.5f, 2.f}, {0.1f, -1.f}});
+    CHECK(n.size() == 3u);
+    CHECK((n[0] == CurvePoint{0.f, 0.f}));   // (x 0.1 → 0、y -1 → 0)
+    CHECK((n[1] == CurvePoint{0.5f, 1.f}));  // (y 2 → 1)
+    CHECK((n[2] == CurvePoint{1.f, 0.5f}));
+    CHECK(NormalizeCurve({}) == LinearCurve());
+    CHECK(NormalizeCurve({{0.5f, 0.5f}}) == LinearCurve());
+    CHECK(NormalizeCurve({{0, 0}, {0.5f, 0.5f}, {0.505f, 0.6f}, {1, 1}}).size() == 3u);  // (近すぎる点)
+    std::vector<CurvePoint> many;
+    for (int i = 0; i <= 20; ++i) many.push_back({i / 20.f, i / 20.f});
+    const std::vector<CurvePoint> capped = NormalizeCurve(many);
+    CHECK(capped.size() == kMaxCurvePoints);
+    CHECK(capped.back().x == 1.f);
+}
+

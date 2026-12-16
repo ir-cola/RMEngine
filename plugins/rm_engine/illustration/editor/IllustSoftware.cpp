@@ -20,18 +20,22 @@
 #include "core/reflect/FieldCommand.h"
 #include "editor/inspector/Inspector.h"
 #include "editor/lang/Lang.h"
+#include "editor/app/Paths.h"
 #include "editor/project/Project.h"
 #include "editor/widgets/FolderWindow.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "platform/Image.h"
+#include "platform/PenInput.h"
 #include "platform/Shell.h"
 #include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
+#include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/PaintSettings.h"
 #include "rm_engine/illustration/editor/Picture.h"
 #include "rm_engine/illustration/editor/PictureExport.h"
+#include "rm_engine/illustration/runtime/Id.h"
 
 #include <algorithm>
 #include <array>
@@ -138,15 +142,79 @@ size_t RasterBytesNotIn(const std::vector<Layer>& a, const std::vector<Layer>& b
     return n;
 }
 
-// 筆 (ペン・消しゴム) の設定の、どちらにもある欄。
+// ---- イラストの設定 (この PC: IllustSettings.h) ----------------------------------------------
+struct SettingsStore {
+    IllustSettings s;
+    reflect::Unknowns unknowns;
+    std::vector<paint::CurvePoint> curve = paint::LinearCurve();  // (s.curve を使える形にしたもの)
+    bool loaded = false;
+    bool hadToolPressure = false;  // ファイルに道具の筆圧があった (無ければ、前の道具の設定から 1 度だけ引き継ぐ)
+};
+SettingsStore& Store() {
+    static SettingsStore s;
+    return s;
+}
+fs::path SettingsFile() { return editor::paths::PluginSettingsFile(kPluginId.Id()); }
+
+void SaveSettings() {
+    SettingsStore& st = Store();
+    std::error_code ec;
+    fs::create_directories(SettingsFile().parent_path(), ec);
+    std::string err;
+    if (!platform::WriteFileAtomic(SettingsFile(), json::Write(reflect::Save(st.s, &st.unknowns), true), &err)) {
+        log::Warn("イラストの設定を保存できませんでした: {} ({})", PathToUtf8(SettingsFile()), err);
+    }
+}
+
+// 設定を効かせる: 筆圧のカーブ・ペンの読み方 (Undo の上限はソフトが自分の履歴に)。
+void ApplySettings() {
+    SettingsStore& st = Store();
+    st.curve = CurveOf(st.s);
+    platform::SetPenApi(st.s.penReading == PenReading::WindowsInk ? platform::PenApi::WindowsInk
+                        : st.s.penReading == PenReading::WinTab   ? platform::PenApi::WinTab
+                                                                  : platform::PenApi::Auto);
+}
+
+void LoadSettingsOnce() {
+    SettingsStore& st = Store();
+    if (st.loaded) return;
+    st.loaded = true;
+    bool fromHub = true;
+    std::string err;
+    if (const auto bytes = platform::ReadFileBytes(SettingsFile(), &err)) {
+        const auto doc = json::Parse(*bytes);
+        if (doc && doc->IsObject()) {
+            reflect::Load(st.s, *doc, &st.unknowns);
+            fromHub = !doc->Find("penReading");
+            st.hadToolPressure = doc->Find("pen") != nullptr;
+        } else {
+            log::Warn("イラストの設定を読めませんでした (既定の値にします): {}", PathToUtf8(SettingsFile()));
+        }
+    }
+    if (fromHub) {
+        // 前の版: ペンの読み方は Hub のオプション (hub.json の options.penInput)。1 度だけ引き継ぐ。
+        if (const auto hub = platform::ReadFileBytes(editor::paths::HubSettingsFile(), &err)) {
+            if (const auto doc = json::Parse(*hub); doc) {
+                if (const auto r = LegacyPenReading(*doc)) {
+                    st.s.penReading = *r;
+                    log::Info("ペンの読み方を Hub のオプションから引き継ぎました");
+                }
+            }
+        }
+        SaveSettings();
+    }
+    ApplySettings();
+}
+
+// 筆 (ペン・消しゴム) の設定の、どちらにもある欄 (筆圧の効きはイラストの設定から)。
 struct BrushValues {
     float size = 1;
     int opacity = 100, hardness = 100, minSize = 0;
     bool pressureSize = false, pressureOpacity = false;
 };
 template <class S>
-BrushValues BrushOf(const S& s) {
-    return {s.size, s.opacity, s.hardness, s.minSize, s.pressureSize, s.pressureOpacity};
+BrushValues BrushOf(const S& s, const ToolPressure& tp) {
+    return {s.size, s.opacity, s.hardness, tp.minSize, tp.size, tp.opacity};
 }
 
 enum class Drag { None, Paint, Shape, Line, Pan };
@@ -154,8 +222,13 @@ enum class Drag { None, Paint, Shape, Line, Pan };
 
 class IllustSoftware final : public editor::Software, public editor::tree::Source {
 public:
-    explicit IllustSoftware(editor::SoftwareHost& host) : host_(host) {}
-    ~IllustSoftware() override = default;
+    explicit IllustSoftware(editor::SoftwareHost& host) : host_(host) {
+        LoadSettingsOnce();
+        host_.History().SetMaxBytes(UndoBytes(Store().s));
+    }
+    ~IllustSoftware() override {
+        if (prefsDirty_) SaveSettings();
+    }
 
     // ---- Software ---------------------------------------------------------------------------
     std::vector<editor::dock::PanelType> Panels() override {
@@ -216,6 +289,19 @@ public:
     void LoadView(const json::Value& view) override {
         if (!view.IsObject()) return;
         reflect::Load(reflect::TypeOf<ToolSettings>(), &tools_, view.Get("tools"), &toolsUnknowns_);
+        if (!Store().hadToolPressure) {
+            // 前の版: 筆圧の欄は道具の設定 (Layout.json の tools.pen / tools.eraser) にあった。1 度だけ引き継ぐ。
+            IllustSettings& st = Store().s;
+            const auto pen = LegacyToolPressure(view.Get("tools").Get("pen"), st.pen);
+            const auto eraser = LegacyToolPressure(view.Get("tools").Get("eraser"), st.eraser);
+            if (pen) st.pen = *pen;
+            if (eraser) st.eraser = *eraser;
+            if (pen || eraser) {
+                Store().hadToolPressure = true;
+                SaveSettings();
+                log::Info("道具の筆圧を、前の道具の設定から引き継ぎました");
+            }
+        }
         reflect::Load(reflect::TypeOf<PictureExportSettings>(), &export_, view.Get("export"), &exportUnknowns_);
         view_.flipH = view.Get("flipH").AsBool();
         view_.flipV = view.Get("flipV").AsBool();
@@ -253,6 +339,12 @@ public:
         }
         ContinueDrag(c);
         if (exportWindow_ && !exportWindow_->IsOpen()) exportWindow_.reset();
+        if (prefsWindow_ && !prefsWindow_->IsOpen()) prefsWindow_.reset();
+        if (prefsDirty_ && prefsChangedAt_ < 0) prefsChangedAt_ = c.Time();
+        if (prefsDirty_ && c.Time() - prefsChangedAt_ > 0.5) {  // (数をドラッグしている間は書かない: 止まってから 1 回)
+            prefsDirty_ = false;
+            SaveSettings();
+        }
         if (newDialog_) {
             // ポップアップ: パネルはこのフレームの入力を受けない (エディターが次のフレームで入れ直す)。最後に上に描く
             c.SetInputEnabled(false);
@@ -269,6 +361,7 @@ public:
             {Tr(L"絵を開く…"), false, [this] { PickOpen(); }},
             {Tr(L"PNG をレイヤーに読み込む…"), false, [this] { PickPngLayer(); }, has},
             {Tr(L"エクスポート…"), false, [this] { OpenExportWindow(); }, has},
+            {Tr(L"イラストの設定…"), false, [this] { OpenPrefsWindow(-1); }},
         };
     }
 
@@ -565,6 +658,154 @@ private:
         const uint64_t id = l.id;
         after.insert(after.begin() + static_cast<std::ptrdiff_t>(where), std::move(l));
         ChangeLayers(std::move(after), id, "画像をレイヤーに読み込む");
+    }
+
+    // ---- イラストの設定 (ファイル ▸ イラストの設定…): ゲームの設定と同じフォルダの形の窓 ---------------------------
+    // タブ: 筆圧 (カーブ・試し書き・ペンの読み方) / 道具の筆圧 (ペン・消しゴム) / その他 (Undo の上限)。
+    void OpenPrefsWindow(int tab) {
+        if (tab >= 0) prefsTab_ = tab;
+        if (prefsWindow_ && prefsWindow_->IsOpen()) {
+            prefsWindow_->BringToFront();
+            prefsWindow_->Redraw();
+            return;
+        }
+        editor::ToolWindowSpec spec;
+        spec.title = Tr(L"イラストの設定");
+        spec.widthDip = 720;
+        spec.heightDip = 560;
+        spec.minWidthDip = 480;
+        spec.minHeightDip = 380;
+        w::UseFolderWindowShape(spec, 3);
+        spec.draw = [this](ui::Context& c, float width, float height) { DrawPrefsWindow(c, width, height); };
+        prefsWindow_ = host_.OpenToolWindow(std::move(spec));
+        if (!prefsWindow_) log::Warn("イラストの設定の窓を作れませんでした");
+    }
+
+    void DrawPrefsWindow(ui::Context& c, float width, float height) {
+        static const wchar_t* kTitles[3] = {TrKey(L"筆圧"), TrKey(L"道具の筆圧"), TrKey(L"その他")};
+        std::vector<std::wstring> titles;
+        for (const wchar_t* t : kTitles) titles.push_back(Tr(t));
+        const w::FolderWindowLayout l = w::DrawFolderWindow(c, width, height, titles, prefsTab_, Tr(L"イラストの設定 ・ この PC (どのプロジェクトでも同じ)"), [this] {
+            if (prefsWindow_) prefsWindow_->Close();
+        });
+        switch (prefsTab_) {
+            case 0: DrawPressureTab(c, l.content); break;
+            case 1: {
+                IllustSettings& st = Store().s;
+                const inspector::Block blocks[2] = {
+                    {&reflect::TypeOf<ToolPressure>(), &st.pen, nullptr, Tr(L"ペン"), {}, {}, {}},
+                    {&reflect::TypeOf<ToolPressure>(), &st.eraser, nullptr, Tr(L"消しゴム"), {}, {}, {}},
+                };
+                if (auto edit = inspector::Draw(c, prefsInspectors_[1], l.content.Inset(4, 6, 4, 4), std::span(blocks))) {
+                    ApplyPrefsEdit(blocks[edit->block], *edit);
+                }
+                break;
+            }
+            default: {
+                inspector::Block b{&reflect::TypeOf<IllustSettings>(), &Store().s, &Store().unknowns, {}, {}, {}, {}};
+                b.fields = {"undoMB"};
+                b.note = Tr(L"絵の Undo の履歴が使うメモリーの上限です。大きな絵を何度も直すときは大きく、メモリーが少ない PC では小さく。");
+                if (auto edit = inspector::Draw(c, prefsInspectors_[2], l.content.Inset(4, 6, 4, 4), std::span(&b, 1))) ApplyPrefsEdit(b, *edit);
+                break;
+            }
+        }
+    }
+
+    // 設定の欄を変えた: その場で効かせ、少し後にファイルへ (Undo には積まない: この PC の設定)。
+    void ApplyPrefsEdit(const inspector::Block& b, const inspector::Edit& edit) {
+        const reflect::PathTarget pt = reflect::Resolve(*b.type, b.object, nullptr, edit.path);
+        if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit.after, nullptr, nullptr);
+        PrefsChanged();
+    }
+
+    void PrefsChanged() {
+        ApplySettings();
+        host_.History().SetMaxBytes(UndoBytes(Store().s));
+        prefsDirty_ = true;
+        prefsChangedAt_ = -1;  // (次の Tick の時刻から数え直す)
+        host_.Redraw();
+    }
+
+    void DrawPressureTab(ui::Context& c, const Rect& r) {
+        auto& p = c.P();
+        IllustSettings& st = Store().s;
+        Rect area = r.Inset(14, 8, 14, 10);
+        {
+            inspector::Block b{&reflect::TypeOf<IllustSettings>(), &st, &Store().unknowns, {}, {}, {}, {}};
+            b.fields = {"penReading"};
+            if (auto edit = inspector::Draw(c, prefsInspectors_[0], ui::TakeTop(area, 40).Inset(-10, 0, -10, 0), std::span(&b, 1))) ApplyPrefsEdit(b, *edit);
+        }
+        ui::TextStyle note{12, false, ui::HAlign::Left, ui::VAlign::Top, true, false, theme::TextDim};
+        const std::wstring help = Tr(L"左の曲線で、ペンの押し方 (横: 左が弱い) を線の強さ (縦: 太さ・濃さ) に変えます。点をドラッグして動かし、何もない所をダブルクリックすると点を足し、真ん中の点は右クリックで消せます。右の箱に書いて試せます (前に書いた線も今の曲線で描き直します)。マウスには効きません。");
+        const float helpH = p.TextHeight(help, 12, area.w);
+        p.Text(ui::TakeTop(area, helpH), help, note);
+        ui::TakeTop(area, 8);
+        const Rect buttons = ui::TakeBottom(area, 34);
+        const float side = std::max(80.f, std::min(area.h, area.w * 0.48f));
+        const Rect curveBox{area.x, area.y, side, side};
+        const Rect padBox{curveBox.Right() + 12, area.y, std::max(40.f, area.Right() - curveBox.Right() - 12), side};
+        const auto eval = [](float x) { return paint::EvalCurve(Store().curve, x); };
+        // 試し書き: ペンの「筆圧で太さ」と「一番細いとき」で、太さ 24 DIP の筆。
+        const ToolPressure tp = st.pen;
+        const float pressure = w::PressurePad(c, padBox, pad_, [&tp](float raw) {
+            const float k = raw < 0.f ? 1.f : paint::EvalCurve(Store().curve, raw);  // (マウス: -1 → いつも一番太い)
+            const float minK = tp.size ? tp.minSize / 100.f : 1.f;
+            return 12.f * (minK + (1.f - minK) * (tp.size ? k : 1.f));
+        });
+        // 曲線の欄 (核の w::CurveEditor: 音の距離の曲線と同じ部品)。点を動かす決まりはここ: 両端は上下だけ、
+        // 真ん中の点は隣の点を越えない。
+        std::vector<paint::CurvePoint> pts = Store().curve;
+        std::vector<Vec2> handles, line;
+        for (const paint::CurvePoint& q : pts) handles.push_back({q.x, q.y});
+        for (int i = 0; i <= 96; ++i) line.push_back({i / 96.f, eval(i / 96.f)});
+        const Vec2 reference[2] = {{0, 0}, {1, 1}};
+        const float guide[1] = {pressure};
+        const w::CurveEditResult res = w::CurveEditor(c, "illust.curve", curveBox, handles, line, reference,
+                                                      pressure >= 0.f ? std::span<const float>(guide) : std::span<const float>());
+        if (pressure >= 0.f) c.RequestRedraw();
+        bool changed = false;
+        const size_t last = pts.size() - 1;
+        if (res.dragged >= 0 && static_cast<size_t>(res.dragged) <= last) {
+            const auto i = static_cast<size_t>(res.dragged);
+            float nx = std::clamp(res.to.x, 0.f, 1.f);
+            if (i == 0) {
+                nx = 0.f;
+            } else if (i == last) {
+                nx = 1.f;
+            } else {
+                const float lo = pts[i - 1].x + paint::kMinCurvePointGap;
+                nx = std::clamp(nx, lo, std::max(lo, pts[i + 1].x - paint::kMinCurvePointGap));
+            }
+            pts[i] = {nx, std::clamp(res.to.y, 0.f, 1.f)};
+            changed = true;
+        }
+        if (res.added && pts.size() < paint::kMaxCurvePoints) {
+            pts.push_back({std::clamp(res.at.x, 0.f, 1.f), std::clamp(res.at.y, 0.f, 1.f)});
+            changed = true;
+        }
+        if (res.removed > 0 && static_cast<size_t>(res.removed) < last) {  // (両端は消さない)
+            pts.erase(pts.begin() + res.removed);
+            changed = true;
+        }
+        if (changed) {
+            SetCurve(st, pts);
+            PrefsChanged();
+        }
+        float x = buttons.x;
+        auto button = [&](std::string_view id, const std::wstring& label) {
+            const float bw = w::ButtonWidth(c, label);
+            const bool hit = w::Button(c, id, {x, buttons.y + 4, bw, 28}, label);
+            x += bw + 8;
+            return hit;
+        };
+        auto preset = [&](std::vector<paint::CurvePoint> pts2) {
+            SetCurve(st, pts2);
+            PrefsChanged();
+        };
+        if (button("curve.linear", Tr(L"まっすぐに戻す"))) preset(paint::LinearCurve());
+        if (button("curve.soft", Tr(L"柔らかく (弱い力で太く)"))) preset({{0, 0}, {0.3f, 0.55f}, {1, 1}});
+        if (button("curve.hard", Tr(L"硬く (強く押すと太く)"))) preset({{0, 0}, {0.6f, 0.3f}, {1, 1}});
+        if (button("pad.clear", Tr(L"試し書きを消す"))) pad_.strokes.clear();
     }
 
     // ---- 書き出し (ファイル ▸ エクスポート…): ゲームの書き出しと同じフォルダの形の窓 -------------------------------
@@ -1025,7 +1266,7 @@ private:
     void BeginPaint(ui::Context& c, Layer& layer, Pt p) {
         const auto& pen = c.In().pen;
         const bool erase = tools_.tool == Tool::Eraser || (!pen.empty() && pen.back().eraser);  // (ペンの後ろの消しゴム)
-        const BrushValues b = erase ? BrushOf(tools_.eraser) : BrushOf(tools_.pen);
+        const BrushValues b = erase ? BrushOf(tools_.eraser, Store().s.eraser) : BrushOf(tools_.pen, Store().s.pen);
         paint::StrokeShape shape;
         shape.size = b.size;
         shape.pressureSize = b.pressureSize;
@@ -1055,7 +1296,8 @@ private:
         bool any = false;
         for (const ui::PenSample& s : pen) {
             if (!s.down) continue;
-            AddPoint(ToPicture(s.x, s.y), s.pressure);
+            // (筆圧のカーブはペンだけ: マウスはいつも 1)
+            AddPoint(ToPicture(s.x, s.y), s.source == ui::PenSource::Pen ? paint::EvalCurve(Store().curve, s.pressure) : s.pressure);
             any = true;
         }
         return any;
@@ -1537,7 +1779,13 @@ private:
             case Tool::Hand: b.note = Tr(L"ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。"); break;
         }
         const size_t slot = static_cast<size_t>(tools_.tool);
-        const Rect area = r.Inset(4, 4, 4, 0);
+        Rect area = r.Inset(4, 4, 4, 0);
+        if (tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser) {
+            // 筆圧の効き・カーブはイラストの設定に (道具ごと)。
+            const Rect bar = ui::TakeBottom(area, 36);
+            const std::wstring label = Tr(L"筆圧の設定…");
+            if (w::Button(c, "illust.prefs", {bar.x + 4, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+        }
         if (const auto edit = inspector::Draw(c, settingsInspectors_[slot % settingsInspectors_.size()], area, std::span(&b, 1)); edit && b.type) {
             // (見た目の好み: Undo に積まず、プロジェクトのデータにしない。docs/PAINT.md 10 章)
             const reflect::PathTarget pt = reflect::Resolve(*b.type, b.object, nullptr, edit->path);
@@ -1591,6 +1839,13 @@ private:
     fs::path exportNameFor_, exportDone_;
     std::wstring exportResult_;
     bool exportOk_ = false;
+    // イラストの設定の窓 (設定そのものは Store(): この PC)。
+    std::unique_ptr<editor::ToolWindow> prefsWindow_;
+    int prefsTab_ = 0;
+    std::array<inspector::State, 3> prefsInspectors_;
+    w::PressurePadState pad_;
+    bool prefsDirty_ = false;
+    double prefsChangedAt_ = 0;
     NewPictureForm lastForm_{"", "4093", "2894"};  // 前に作った大きさ (最初は A4 350dpi)
     std::function<void()> queued_;  // 質問に答えた後にすること (次の Tick で。質問は同時に 1 つだけなので)
 
@@ -1634,6 +1889,7 @@ private:
 }  // namespace
 
 void RegisterEditor(editor::PluginRegistry& registry) {
+    LoadSettingsOnce();  // (ペンの読み方をエディターの始めから効かせる)
     editor::SoftwareType t;
     t.id = "illust";
     t.title = TrKey(L"イラスト");

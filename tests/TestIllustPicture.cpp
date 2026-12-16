@@ -10,6 +10,7 @@
 #include "platform/Shell.h"
 #include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
+#include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
 #include "rm_engine/illustration/editor/PictureExport.h"
@@ -478,3 +479,49 @@ RM_TEST(IllustLeaveConfirm) {
     CHECK(!NeedsLeaveConfirm(false, false));
     CHECK(!NeedsLeaveConfirm(false, true));
 }
+
+// イラストの設定: 前の版の値を引き継ぐ (Hub のペンの読み方・道具の設定の筆圧の欄)。
+RM_TEST(IllustSettingsLegacy) {
+    auto parse = [](std::string_view text) { return *json::Parse(text); };
+    CHECK(LegacyPenReading(parse(R"({"options": {"penInput": "WinTab", "theme": "Dark"}})")) == PenReading::WinTab);
+    CHECK(LegacyPenReading(parse(R"({"options": {"penInput": "WindowsInk"}})")) == PenReading::WindowsInk);
+    CHECK(!LegacyPenReading(parse(R"({"options": {"theme": "Dark"}})")));
+    CHECK(!LegacyPenReading(parse(R"({"options": {"penInput": "Something"}})")));
+    CHECK(!LegacyPenReading(parse("[]")));
+
+    const ToolPressure base{true, 10, false};
+    const auto pen = LegacyToolPressure(parse(R"({"size": 6, "pressureSize": false, "minSize": 35, "pressureOpacity": true})"), base);
+    CHECK(pen.has_value());
+    CHECK(!pen->size);
+    CHECK(pen->minSize == 35);
+    CHECK(pen->opacity);
+    const auto only = LegacyToolPressure(parse(R"({"pressureOpacity": true})"), base);  // (ある欄だけ書き替える)
+    CHECK(only && only->size && only->minSize == 10 && only->opacity);
+    CHECK(!LegacyToolPressure(parse(R"({"size": 6})"), base));
+    CHECK(LegacyToolPressure(parse(R"({"minSize": 900})"), base)->minSize == 100);
+}
+
+// カーブは使える形にして持ち、Undo の上限は範囲に収める。
+RM_TEST(IllustSettingsCurveAndUndo) {
+    IllustSettings s;
+    CHECK(CurveOf(s) == paint::LinearCurve());  // (空: まっすぐ)
+    SetCurve(s, {{0.7f, 0.3f}, {0, 0}, {1, 1}});
+    CHECK(s.curve.size() == 3u);
+    CHECK(s.curve[1].x == 0.7f);
+    CHECK(UndoBytes(s) == size_t{256} << 20);
+    s.undoMB = 1;
+    CHECK(UndoBytes(s) == size_t{kUndoMinMB} << 20);
+    s.undoMB = 99999;
+    CHECK(UndoBytes(s) == size_t{kUndoMaxMB} << 20);
+    // 保存して読むと同じ (RM_STRUCT)。
+    s.undoMB = 512;
+    s.penReading = PenReading::WinTab;
+    s.eraser.size = true;
+    IllustSettings back;
+    reflect::Load(back, reflect::Save(s));
+    CHECK(back.undoMB == 512);
+    CHECK(back.penReading == PenReading::WinTab);
+    CHECK(back.eraser.size);
+    CHECK(CurveOf(back) == CurveOf(s));
+}
+

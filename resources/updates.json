@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.185",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ファイル ▸ イラストの設定… を足しました。筆圧のカーブ (試し書きしながら合わせられます)・ペンの読み方 (Hub のオプションから移しました)・道具ごとの筆圧・Undo の上限を決められます",
+          "en": "Illustration: added File > Illustration settings…, with a pressure curve you can tune while test-writing, pen input (moved here from the Hub options), per-tool pressure and the undo limit"
+        }
+      ]
+    },
+    {
       "version": "0.0.184",
       "date": "2026-12-17",
       "items": [
