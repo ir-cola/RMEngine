@@ -4,6 +4,7 @@
 #include "base/Utf.h"
 #include "core/paint/Hsv.h"
 #include "editor/lang/Lang.h"
+#include "editor/widgets/FolderWindow.h"
 #include "editor/widgets/IconAtlas.h"
 #include "editor/widgets/PickTree.h"
 #include "editor/widgets/Theme.h"
@@ -856,6 +857,29 @@ bool FolderTab(ui::Context& c, std::string_view idStr, const Rect& r, std::wstri
 
 void DrawFolderSheet(ui::Context& c, const Rect& r, float radius, bool squareTopLeft) {
     DrawPanelFrame(c, r, {squareTopLeft ? 0.f : radius, radius, radius, radius});
+}
+
+FolderWindowLayout DrawFolderWindow(ui::Context& c, float width, float height, std::span<const std::wstring> titles, int& tab, std::wstring_view status,
+                                    const std::function<void()>& close) {
+    const FolderWindowLayout l = LayoutFolderWindow(width, height, static_cast<int>(titles.size()));
+    DrawBar(c, {0, 0, width, height}, theme::Sidebar);  // (図形の縁の下)
+    tab = std::clamp(tab, 0, l.tabCount - 1);
+    auto title = [&](int i) { return i < static_cast<int>(titles.size()) ? titles[static_cast<size_t>(i)] : std::wstring(); };
+    // 選ばれていないタブ、シート、その上に選ばれたタブ (つなげる: 間に線を引かない)。
+    int chosen = tab;
+    for (int i = 0; i < l.tabCount; ++i) {
+        if (i != tab && FolderTab(c, std::format("folder.tab{}", i), l.tabs[i], title(i), false, kFolderTabRadius)) chosen = i;
+    }
+    DrawFolderSheet(c, l.body, kFolderBodyRadius, tab == 0);
+    FolderTab(c, std::format("folder.tab{}", tab), l.tabs[tab], title(tab), true, kFolderTabRadius);
+    ui::TextStyle ts;
+    ts.size = 12;
+    ts.color = theme::TextDim;
+    ts.v = ui::VAlign::Center;
+    c.P().Text(l.grip.Inset(14, 0, 4, 0), status, ts);
+    if (IconButton(c, "folder.close", l.close, Icon::Close) && close) close();
+    tab = chosen;
+    return l;
 }
 
 void LineGraph(ui::Context& c, const Rect& r, std::span<const float> a, std::span<const float> b, float top, std::span<const float> guides) {

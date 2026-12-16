@@ -4,12 +4,18 @@
 #include "Test.h"
 
 #include "core/UndoHistory.h"
+#include "base/Utf.h"
+#include "core/paint/Stroke.h"
 #include "platform/Image.h"
+#include "platform/Shell.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
+#include "rm_engine/illustration/editor/PictureExport.h"
 
+#include <array>
 #include <cmath>
+#include <filesystem>
 #include <cstring>
 #include <string>
 
@@ -308,4 +314,123 @@ RM_TEST(IllustNewFormPresetsAndSwap) {
     CHECK(f.width == "abc" && f.height == "500");
     // 一番大きいテンプレートの 1 レイヤーのメモリ: 4000 x 7000 x 4 = 約 107 MB
     CHECK(LayerBytes(4000, 7000) == 112'000'000ull);
+}
+
+// 書き出しの保存先: アセットに保存する = 絵と同じフォルダー (絵が Assets/ の外・まだファイルが無いなら Assets/Illustrations/)。
+RM_TEST(IllustExportFolderAndTarget) {
+    namespace fs = std::filesystem;
+    const fs::path assets = L"C:/P/Assets";
+    PictureExportSettings s;
+    CHECK(s.toAssets && s.format == ExportFormat::Png);  // (既定はアセットに保存する)
+    CHECK(ExportFolder(s, L"C:/P/Assets/Art/a.rmillust", assets) == fs::path(L"C:/P/Assets/Art"));
+    CHECK(ExportFolder(s, L"c:/p/assets/b.rmillust", assets) == fs::path(L"c:/p/assets"));  // (大文字小文字は見ない)
+    CHECK(ExportFolder(s, L"D:/Other/a.rmillust", assets) == assets / L"Illustrations");
+    CHECK(ExportFolder(s, L"C:/P/AssetsX/a.rmillust", assets) == assets / L"Illustrations");  // (名前が続くだけの別のフォルダー)
+    CHECK(ExportFolder(s, {}, assets) == assets / L"Illustrations");
+    s.folder = "D:/Out";
+    CHECK(ExportFolder(s, L"C:/P/Assets/a.rmillust", assets) == fs::path(L"C:/P/Assets"));  // (オンの間は保存先の欄を使わない)
+    s.toAssets = false;
+    CHECK(ExportFolder(s, L"C:/P/Assets/a.rmillust", assets) == fs::path(L"D:/Out"));
+    CHECK(ExportTarget(L"D:/Out", "表紙", ExportFormat::Png) == fs::path(L"D:/Out/表紙.png"));
+    CHECK(ExportTarget(L"D:/Out", " 表紙.PNG ", ExportFormat::Png) == fs::path(L"D:/Out/表紙.PNG"));
+    CHECK(ExportTarget(L"D:/Out", ".png", ExportFormat::Png) == fs::path(L"D:/Out/.png.png"));
+    CHECK(std::string(FormatInfo(ExportFormat::Png).extension) == ".png");
+    CHECK(!ExportFormats().empty());
+}
+
+// 書き出せるか: ファイル名と (アセットに保存しないときの) 保存先。
+RM_TEST(IllustExportChecks) {
+    PictureExportSettings s;
+    CHECK(CheckExport(s, "表紙") == ExportProblem::None);
+    CHECK(CheckExport(s, "  ") == ExportProblem::NameEmpty);
+    CHECK(CheckExport(s, "a:b") == ExportProblem::NameBadChar);
+    CHECK(CheckExport(s, "a.") == ExportProblem::NameBadChar);
+    s.folder = "relative";
+    CHECK(CheckExport(s, "a") == ExportProblem::None);  // (オンの間は保存先を見ない)
+    s.toAssets = false;
+    CHECK(CheckExport(s, "a") == ExportProblem::FolderNotAbsolute);
+    s.folder = "";
+    CHECK(CheckExport(s, "a") == ExportProblem::FolderEmpty);
+    s.folder = "C:/Out";
+    CHECK(CheckExport(s, "a") == ExportProblem::None);
+}
+
+// 通しで: 新しい絵 (白い用紙) -> エディターと同じ道で線を描く (なめらかにする -> 間を埋める -> 丸い筆) -> 本物の WIC で PNG に
+// 書き出してファイルに書く -> ファイルを読み戻すと、線の所に描いた色、ほかは用紙の白がある。
+RM_TEST(IllustNewDrawExportPngEndToEnd) {
+    namespace fs = std::filesystem;
+    IWICImagingFactory* wic = platform::ThreadImagingFactory();
+    CHECK(wic != nullptr);
+    if (!wic) return;
+    const EncodePng encode = [wic](const paint::Raster& r) -> std::optional<std::string> {
+        const platform::Image img{static_cast<uint32_t>(r.Width()), static_cast<uint32_t>(r.Height()), r.Bytes()};
+        std::string err;
+        return platform::EncodeRgbaPng(wic, img, &err);
+    };
+    Picture pic = NewPicture(300, 200, "paper", "ink");
+    Layer* ink = pic.Current();
+    CHECK(ink != nullptr && ink->info.name == "ink");
+    if (!ink) return;
+    paint::MaskedPaint painter;
+    paint::MaskedPaint::Paint paint;
+    paint.color = {200, 30, 40, 255};
+    painter.Begin(ink->pixels.get(), paint);
+    paint::StrokeShape shape;
+    shape.size = 12;
+    paint::StrokeSpacer spacer;
+    spacer.Begin(shape);
+    paint::CurveSmoother smoother;
+    smoother.Begin();
+    paint::RoundTip tip(0.9f);
+    std::vector<paint::StrokePoint> smoothed;
+    std::vector<paint::Dab> dabs;
+    auto stamp = [&] {
+        for (const paint::StrokePoint& q : smoothed) {
+            dabs.clear();
+            spacer.Add(q, dabs);
+            for (const paint::Dab& d : dabs) tip.Stamp(painter, d);
+        }
+        smoothed.clear();
+    };
+    for (int i = 0; i <= 26; ++i) {  // (横に 10 px ずつ: 間は曲線で埋まる)
+        smoother.Add({20.f + static_cast<float>(i) * 10.f, 100.f, 1.f}, smoothed);
+        stamp();
+    }
+    smoother.Finish(smoothed);
+    stamp();
+    const paint::TileEdit edit = painter.End();
+    CHECK(edit.Bytes() > 0);
+
+    const fs::path dir = rmtest::TempPath(L"rm_illust_export");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    PictureExportSettings s;
+    s.toAssets = false;
+    s.folder = PathToUtf8(dir);
+    CHECK(CheckExport(s, "線") == ExportProblem::None);
+    const fs::path target = ExportTarget(ExportFolder(s, {}, {}), "線", s.format);
+    CHECK(target == dir / L"線.png");
+    const auto bytes = EncodeExport(pic, s.format, encode);
+    CHECK(bytes.has_value());
+    if (!bytes) return;
+    std::string err;
+    CHECK(platform::WriteFileAtomic(target, *bytes, &err));
+    const auto back = platform::ReadFileBytes(target, &err);
+    CHECK(back.has_value());
+    if (!back) return;
+    const auto img = platform::DecodeImage(wic, std::span(reinterpret_cast<const uint8_t*>(back->data()), back->size()), platform::PixelOrder::Rgba,
+                                           {paint::Raster::kMaxSide, paint::Raster::kMaxSide}, &err);
+    CHECK(img.has_value());
+    if (!img) return;
+    CHECK(img->width == 300 && img->height == 200);
+    auto px = [&](int x, int y) {
+        const size_t i = (static_cast<size_t>(y) * img->width + static_cast<size_t>(x)) * 4;
+        return std::array<int, 4>{img->pixels[i], img->pixels[i + 1], img->pixels[i + 2], img->pixels[i + 3]};
+    };
+    for (int x : {20, 100, 150, 222, 280}) CHECK((px(x, 100) == std::array<int, 4>{200, 30, 40, 255}));  // (線の真ん中: 途切れない)
+    CHECK((px(150, 20) == std::array<int, 4>{255, 255, 255, 255}));   // (用紙の白)
+    CHECK((px(5, 195) == std::array<int, 4>{255, 255, 255, 255}));
+    CHECK((px(150, 112) == std::array<int, 4>{255, 255, 255, 255}));  // (太さ 12: 6 px より外は白のまま)
+    fs::remove_all(dir, ec);
 }

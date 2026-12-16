@@ -213,6 +213,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\NewPictureForm.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\PictureExport.cpp" />
     <!-- 他の層の純粋なファイル。テストに直接コンパイルして入れる。 -->
     <ClCompile Include="..\src\core\UndoHistory.cpp" />
     <ClCompile Include="..\src\ui\TextEdit.cpp" />
@@ -241,6 +242,7 @@
     <ClCompile Include="..\src\editor\help\HelpTree.cpp" />
     <ClCompile Include="..\src\editor\widgets\ThemeFile.cpp" />
     <ClCompile Include="..\src\editor\widgets\PickTree.cpp" />
+    <ClCompile Include="..\src\editor\widgets\FolderWindow.cpp" />
     <ClCompile Include="..\src\editor\widgets\IconAtlas.cpp" />
     <ClCompile Include="..\plugins\rm_engine\theme_seasons\editor\Ornament.cpp" />
     <ClCompile Include="..\plugins\rm_engine\theme_explore\editor\Motion.cpp">

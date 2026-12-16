@@ -141,6 +141,7 @@
     <ClCompile Include="editor\shell\FloatWindow.cpp" />
     <ClCompile Include="editor\shell\ShapedWindow.cpp" />
     <ClCompile Include="editor\widgets\Widgets.cpp" />
+    <ClCompile Include="editor\widgets\FolderWindow.cpp" />
     <ClCompile Include="editor\widgets\IconAtlas.cpp" />
     <ClCompile Include="editor\widgets\PickTree.cpp" />
     <ClCompile Include="editor\widgets\ThemeFile.cpp" />
@@ -225,6 +226,7 @@
     <ClInclude Include="editor\shell\EditorScreen.h" />
     <ClInclude Include="editor\shell\FloatWindow.h" />
     <ClInclude Include="editor\shell\ShapedWindow.h" />
+    <ClInclude Include="editor\widgets\FolderWindow.h" />
     <ClInclude Include="editor\widgets\Theme.h" />
     <ClInclude Include="editor\widgets\ThemeFile.h" />
     <ClInclude Include="editor\widgets\OrnamentPicture.h" />
