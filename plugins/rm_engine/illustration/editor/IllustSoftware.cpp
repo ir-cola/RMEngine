@@ -285,14 +285,15 @@ public:
         };
     }
 
-    bool CanOpenAsset(const fs::path& file) const override { return DecideOpen(file, false) != OpenAction::Ignore; }
+    bool CanOpenAsset(const fs::path& file) const override { return DecideDrop(file, DropPlace::Canvas, false, true) != OpenAction::Ignore; }
 
     // アセットを開く: アセットのパネルのダブルクリック (核の OpenAssetInSoftware) と、キャンバスに落としたとき
     // (HandleAssetDrop) の 1 本の道。
     void OpenAsset(const fs::path& file, const AssetRef& ref) override {
-        switch (DecideOpen(file, pic_ && ref == ref_)) {
+        switch (DecideDrop(file, DropPlace::Canvas, pic_ && ref == ref_, pic_.has_value())) {
             case OpenAction::OpenPicture: ConfirmLeave([this, file, ref] { OpenFile(file, ref); }); break;
-            case OpenAction::AskPng: AskPng(file); break;
+            case OpenAction::AskImage: AskImage(file); break;
+            case OpenAction::AddLayer:  // (キャンバスでは出ない)
             case OpenAction::Ignore: break;  // (もう開いている絵・絵でないもの)
         }
     }
@@ -337,6 +338,19 @@ public:
         bool same = true;
         for (size_t i = 0; i < after.size(); ++i) same = same && after[i].id == pic_->layers[i].id;
         if (!same) ChangeLayers(std::move(after), pic_->current, "レイヤーを並べ替え");
+    }
+
+    // アセットのパネルから階層に落とした画像: 落とした行の間に新しいレイヤーとして入れる (並べ替えと同じ線が出る)。
+    bool CanInsert(const w::DragThing& thing) const override {
+        const fs::path file = DroppedFile(thing).first;
+        return !file.empty() && DecideDrop(file, DropPlace::Layers, false, pic_.has_value()) == OpenAction::AddLayer;
+    }
+    void Insert(const w::DragThing& thing, ItemId parent, size_t index) override {
+        if (!pic_ || parent != 0) return;
+        const fs::path file = DroppedFile(thing).first;
+        const size_t at = LayerInsertIndex(index, pic_->layers.size());
+        queued_ = [this, file, at] { ImportImageLayer(file, at); };  // (描画の外で: 次の Tick)
+        host_.Redraw();
     }
 
     void Toggle(ItemId id) override {
@@ -397,7 +411,7 @@ private:
         std::string err;
         const auto bytes = platform::ReadFileBytes(file, &err);
         std::optional<paint::Raster> r = bytes ? Decoder()(*bytes) : std::nullopt;
-        if (!r) log::Error("PNG を読めませんでした: {}{}", PathToUtf8(file), err.empty() ? "" : " (" + err + ")");
+        if (!r) log::Error("画像を読めませんでした: {}{}", PathToUtf8(file), err.empty() ? "" : " (" + err + ")");
         return r;
     }
 
@@ -495,23 +509,24 @@ private:
 
     void OpenPicked(const fs::path& file) {
         const AssetRef ref = host_.AssetOf(file);
-        switch (DecideOpen(file, pic_ && !ref.Empty() && ref == ref_)) {
+        switch (DecideDrop(file, DropPlace::Canvas, pic_ && !ref.Empty() && ref == ref_, pic_.has_value())) {
             case OpenAction::OpenPicture: ConfirmLeave([this, file, ref] { OpenFile(file, ref); }); break;
-            case OpenAction::AskPng: ConfirmLeave([this, file] { MakePictureFromPng(file); }); break;  // (ファイルから開いた PNG: 新しい絵に)
+            case OpenAction::AskImage: ConfirmLeave([this, file] { MakePictureFromPng(file); }); break;  // (ファイルから開いた画像: 新しい絵に)
+            case OpenAction::AddLayer:
             case OpenAction::Ignore: break;
         }
     }
 
-    void AskPng(const fs::path& file) {
+    void AskImage(const fs::path& file) {
         std::vector<std::wstring> buttons{Tr(L"新しい絵にする")};
         if (pic_) buttons.push_back(Tr(L"今の絵のレイヤーにする"));
         buttons.push_back(Tr(L"やめる"));
-        host_.Ask(Tr(L"PNG を開く"),
-                  TrF(L"「{}」をどうしますか。新しい絵にすると、同じフォルダーに .rmillust を作ります (PNG はそのまま)。",
+        host_.Ask(Tr(L"画像を開く"),
+                  TrF(L"「{}」をどうしますか。新しい絵にすると、同じフォルダーに .rmillust を作ります (元の画像はそのまま)。",
                       file.filename().wstring()),
                   std::move(buttons), [this, file, hasPic = pic_.has_value()](int b) {
                       if (b == 0) queued_ = [this, file] { ConfirmLeave([this, file] { MakePictureFromPng(file); }); };
-                      if (b == 1 && hasPic) queued_ = [this, file] { ImportPngLayer(file); };
+                      if (b == 1 && hasPic) queued_ = [this, file] { ImportImageLayer(file, std::nullopt); };
                   });
     }
 
@@ -526,10 +541,12 @@ private:
 
     void PickPngLayer() {
         host_.PickFile(Tr(L"レイヤーに読み込む PNG"), Tr(L"PNG 画像"), L"*.png", host_.GetProject().AssetsDir(),
-                       [this](fs::path f) { ImportPngLayer(f); });
+                       [this](fs::path f) { ImportImageLayer(f, std::nullopt); });
     }
 
-    void ImportPngLayer(const fs::path& file) {
+    // 画像を今の絵の新しいレイヤーにする (名前はファイル名)。at: layers (下が 0) の入れる位置。無し: 今のレイヤーの上。
+    // 「今の絵のレイヤーにする」・ファイル ▸ PNG をレイヤーに読み込む…・階層に落とした画像の 1 本の道。Undo 1 つ。
+    void ImportImageLayer(const fs::path& file, std::optional<size_t> at) {
         if (!pic_) return;
         auto raster = ReadPng(file);
         if (!raster) return;
@@ -540,14 +557,14 @@ private:
         const int w = std::min(raster->Width(), pic_->width), h = std::min(raster->Height(), pic_->height);
         for (int y = 0; y < h; ++y) std::memcpy(l.pixels->Row(y), raster->Row(y), static_cast<size_t>(w) * 4);
         if (raster->Width() != pic_->width || raster->Height() != pic_->height) {
-            log::Info("PNG の大きさ {} x {} が絵の {} x {} と違うので、左上に合わせて置きました", raster->Width(), raster->Height(), pic_->width,
+            log::Info("画像の大きさ {} x {} が絵の {} x {} と違うので、左上に合わせて置きました", raster->Width(), raster->Height(), pic_->width,
                       pic_->height);
         }
         std::vector<Layer> after = pic_->layers;
-        const int at = pic_->IndexOf(pic_->current) + 1;
+        const size_t where = std::min(at ? *at : static_cast<size_t>(pic_->IndexOf(pic_->current) + 1), after.size());
         const uint64_t id = l.id;
-        after.insert(after.begin() + at, std::move(l));
-        ChangeLayers(std::move(after), id, "PNG をレイヤーに読み込む");
+        after.insert(after.begin() + static_cast<std::ptrdiff_t>(where), std::move(l));
+        ChangeLayers(std::move(after), id, "画像をレイヤーに読み込む");
     }
 
     // ---- 書き出し (ファイル ▸ エクスポート…): ゲームの書き出しと同じフォルダの形の窓 -------------------------------
@@ -1249,19 +1266,21 @@ private:
     // アセットのパネルから落とした絵 (.rmillust) に切り替える (.png は「新しい絵にする / 今の絵のレイヤーにする」を聞く)。
     // 落とせる間は、アセットをシーンに落とすときと同じ枠 (w::DropTarget) が出る。同じ絵・絵でないものは受け付けない
     // (枠が出ず、マウスの横の札も薄い文字のまま)。開くのはダブルクリックと同じ OpenAsset。
+    // アセットのパネルから運んできた 1 つのファイル (それ以外: 空)。
+    std::pair<fs::path, AssetRef> DroppedFile(const w::DragThing& t) const {
+        if (t.kind != "asset" || t.values.size() != 1) return {};
+        const AssetRef ref{t.values[0]};
+        return {host_.AssetFile(ref), ref};
+    }
+
     void HandleAssetDrop(ui::Context& c, const Rect& r) {
-        const auto fileOf = [this](const w::DragThing& t) -> std::pair<fs::path, AssetRef> {
-            if (t.kind != "asset" || t.values.size() != 1) return {};
-            const AssetRef ref{t.values[0]};
-            return {host_.AssetFile(ref), ref};
-        };
         const auto accepts = [&](const w::DragThing& t) {
-            const auto [file, ref] = fileOf(t);
-            return !file.empty() && DecideOpen(file, pic_ && ref == ref_) != OpenAction::Ignore;
+            const auto [file, ref] = DroppedFile(t);
+            return !file.empty() && DecideDrop(file, DropPlace::Canvas, pic_ && ref == ref_, pic_.has_value()) != OpenAction::Ignore;
         };
         const w::DragThing* dropped = w::DropTarget(c, r.Inset(3), accepts);
         if (!dropped) return;
-        queued_ = [this, dropped = fileOf(*dropped)] { OpenAsset(dropped.first, dropped.second); };  // (描画の外で: 次の Tick)
+        queued_ = [this, dropped = DroppedFile(*dropped)] { OpenAsset(dropped.first, dropped.second); };  // (描画の外で: 次の Tick)
         c.RequestRedraw();
     }
 

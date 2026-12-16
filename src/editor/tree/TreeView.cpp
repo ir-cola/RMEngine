@@ -489,38 +489,53 @@ void Draw(ui::Context& c, State& st, Source& src, const Rect& area) {
     }
     // ツリーの外では、行を別のパネル (参照フィールド) にドロップできる。
     if (st.dragging) w::SetDragThing(src.DragOut(st.moving));
+    // 行き先 (並べ替えのドラッグ・外から入れるドラッグ): 並びの中のマウスの位置 (y) から。
+    auto dropInView = [&](float y, std::span<const ItemId> moving) -> std::optional<Drop> {
+        const float rel = y - rowsTop;
+        if (rel < 0) return DropOnRow(items, rows, 0, 0.f, moving);
+        const size_t r = static_cast<size_t>(rel / kRowH);
+        const float frac = (rel - kRowH * static_cast<float>(r)) / kRowH;
+        return r < rows.size() ? DropOnRow(items, rows, r, frac, moving) : DropAtEnd(items, moving);
+    };
+    // 行き先の印: 行の間の線、または入る行を囲む枠。
+    auto drawDropMark = [&](const Drop& at) {
+        if (at.mark == Drop::Mark::Inside) {
+            const size_t r = RowOf(items, rows, at.target);
+            if (r != npos) p.StrokeRoundRect(rowRect(r), 4, theme::Accent, 1.5f);
+            return;
+        }
+        float y = rowsTop + kRowH * static_cast<float>(rows.size());
+        int depth = 0;
+        if (at.mark != Drop::Mark::End) {
+            const size_t r = RowOf(items, rows, at.target);
+            if (r != npos) {
+                const Row& rw = rows[r];
+                y = rowRect(r).y + (at.mark == Drop::Mark::After ? kRowH : 0.f);
+                depth = rw.depth + (at.mark == Drop::Mark::After && rw.expanded ? 1 : 0);
+            }
+        }
+        const float x0 = textX(depth) - 4;
+        p.FillRect({x0, y - 1, view.Right() - 8 - x0, 2}, theme::Accent);
+        p.FillRoundRect({x0 - 3, y - 3, 6, 6}, 3, theme::Accent);
+    };
     const bool dropOnTop = st.dragging && in.mouseInside && topRect && topRect->Contains(in.mouseX, in.mouseY);
     if (dropOnTop) {
         drop = DropAtEnd(items, st.moving);  // 最上位の最後
     } else if (st.dragging && in.mouseInside && view.Contains(in.mouseX, in.mouseY)) {
-        const float rel = in.mouseY - rowsTop;
-        if (rel < 0) {
-            drop = DropOnRow(items, rows, 0, 0.f, st.moving);
-        } else {
-            const size_t r = static_cast<size_t>(rel / kRowH);
-            const float frac = (rel - kRowH * static_cast<float>(r)) / kRowH;
-            drop = r < rows.size() ? DropOnRow(items, rows, r, frac, st.moving) : DropAtEnd(items, st.moving);
-        }
+        drop = dropInView(in.mouseY, st.moving);
     }
-    if (st.dragging && drop && !dropOnTop) {
-        // 行き先: 行の間の線、または入る行を囲む枠。
-        if (drop->mark == Drop::Mark::Inside) {
-            const size_t r = RowOf(items, rows, drop->target);
-            if (r != npos) p.StrokeRoundRect(rowRect(r), 4, theme::Accent, 1.5f);
-        } else {
-            float y = rowsTop + kRowH * static_cast<float>(rows.size());
-            int depth = 0;
-            if (drop->mark != Drop::Mark::End) {
-                const size_t r = RowOf(items, rows, drop->target);
-                if (r != npos) {
-                    const Row& rw = rows[r];
-                    y = rowRect(r).y + (drop->mark == Drop::Mark::After ? kRowH : 0.f);
-                    depth = rw.depth + (drop->mark == Drop::Mark::After && rw.expanded ? 1 : 0);
-                }
+    if (st.dragging && drop && !dropOnTop) drawDropMark(*drop);
+    // ツリーの外から運んできたもの (Source::CanInsert): 並べ替えと同じ線で行の間に入れる。
+    if (!st.dragging) {
+        const w::DropHover h = w::HoverDrop(c, view, [&](const w::DragThing& d) { return src.CanInsert(d); });
+        const std::optional<Drop> at = h.thing ? dropInView(h.y, {}) : std::nullopt;
+        if (at) {
+            drawDropMark(*at);
+            if (h.released) {
+                const w::DragThing dropped = *h.thing;
+                src.Insert(dropped, at->parent, at->index);
+                c.RequestRedraw();
             }
-            const float x0 = textX(depth) - 4;
-            p.FillRect({x0, y - 1, view.Right() - 8 - x0, 2}, theme::Accent);
-            p.FillRoundRect({x0 - 3, y - 3, 6, 6}, 3, theme::Accent);
         }
     }
     w::EndScroll(c, kScrollId, view, content);

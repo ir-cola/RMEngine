@@ -579,6 +579,14 @@ const DragThing* DraggedThing();
 // ドロップできる場所。`accepts` が受け付けるものが `r` の上にある間、縁取る; そこでマウスが
 // 離されたらそのものを返す (そうでなければ null)。
 const DragThing* DropTarget(ui::Context& c, const ui::Rect& r, const std::function<bool(const DragThing&)>& accepts);
+// DropTarget の枠を描かない形 (受ける側が行き先を自分で描く: 木の行の間の線)。`accepts` が受け付けるものが `r` の上に
+// ある間、そのものとマウスの位置 (このウィンドウの DIP) を返す。released: このフレームでそこで離した。
+struct DropHover {
+    const DragThing* thing = nullptr;  // null: 受け付けるものが上に無い
+    bool released = false;
+    float x = 0, y = 0;
+};
+DropHover HoverDrop(ui::Context& c, const ui::Rect& r, const std::function<bool(const DragThing&)>& accepts);
 // マウスの下の DropTarget がこのフレームでものを受け取ったか (マウスの横のタグがそれを示す)。
 // 読むと忘れる - 1 フレームに 1 回、最後に呼ぶ。
 bool TakeDragAccepted();

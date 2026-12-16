@@ -436,17 +436,39 @@ RM_TEST(IllustNewDrawExportPngEndToEnd) {
     fs::remove_all(dir, ec);
 }
 
-// アセットから開く (ダブルクリック・キャンバスに落とす): 絵は切り替え、同じ絵は何もしない、PNG は聞く、ほかは受け付けない。
-RM_TEST(IllustAssetOpenDecision) {
-    CHECK(DecideOpen(L"C:/P/Assets/表紙.rmillust", false) == OpenAction::OpenPicture);
-    CHECK(DecideOpen(L"C:/P/Assets/表紙.RMILLUST", false) == OpenAction::OpenPicture);  // (大文字の拡張子)
-    CHECK(DecideOpen(L"C:/P/Assets/表紙.rmillust", true) == OpenAction::Ignore);        // (もう開いている絵)
-    CHECK(DecideOpen(L"C:/P/Assets/空.png", false) == OpenAction::AskPng);
-    CHECK(DecideOpen(L"C:/P/Assets/空.PNG", true) == OpenAction::AskPng);
-    CHECK(DecideOpen(L"C:/P/Assets/音.wav", false) == OpenAction::Ignore);
-    CHECK(DecideOpen(L"C:/P/Assets/Scene.rmscene", false) == OpenAction::Ignore);
-    CHECK(DecideOpen(L"C:/P/Assets/rmillust", false) == OpenAction::Ignore);  // (拡張子が無い)
+// アセットから開く・落とす: 落とした物の種類と落とした所で決まる。
+//   キャンバス (ダブルクリックも): 絵は切り替え・同じ絵は何もしない・画像は聞く・ほかは受け付けない
+//   レイヤー: 画像は新しいレイヤー (絵が開いていなければ受け付けない)・絵とほかは受け付けない
+RM_TEST(IllustAssetDropDecision) {
+    constexpr auto C = DropPlace::Canvas, L = DropPlace::Layers;
+    CHECK(DecideDrop(L"C:/P/Assets/表紙.rmillust", C, false, true) == OpenAction::OpenPicture);
+    CHECK(DecideDrop(L"C:/P/Assets/表紙.rmillust", C, false, false) == OpenAction::OpenPicture);  // (空のキャンバス)
+    CHECK(DecideDrop(L"C:/P/Assets/表紙.RMILLUST", C, false, true) == OpenAction::OpenPicture);  // (大文字の拡張子)
+    CHECK(DecideDrop(L"C:/P/Assets/表紙.rmillust", C, true, true) == OpenAction::Ignore);        // (もう開いている絵)
+    CHECK(DecideDrop(L"C:/P/Assets/空.png", C, false, true) == OpenAction::AskImage);
+    CHECK(DecideDrop(L"C:/P/Assets/空.JPG", C, false, false) == OpenAction::AskImage);
+    CHECK(DecideDrop(L"C:/P/Assets/音.wav", C, false, true) == OpenAction::Ignore);
+    CHECK(DecideDrop(L"C:/P/Assets/Scene.rmscene", C, false, true) == OpenAction::Ignore);
+    CHECK(DecideDrop(L"C:/P/Assets/rmillust", C, false, true) == OpenAction::Ignore);  // (拡張子が無い)
+
+    CHECK(DecideDrop(L"C:/P/Assets/空.png", L, false, true) == OpenAction::AddLayer);
+    CHECK(DecideDrop(L"C:/P/Assets/写真.jpeg", L, false, true) == OpenAction::AddLayer);
+    CHECK(DecideDrop(L"C:/P/Assets/空.png", L, false, false) == OpenAction::Ignore);         // (絵が開いていない)
+    CHECK(DecideDrop(L"C:/P/Assets/表紙.rmillust", L, false, true) == OpenAction::Ignore);   // (絵はレイヤーにしない)
+    CHECK(DecideDrop(L"C:/P/Assets/model.glb", L, false, true) == OpenAction::Ignore);
+
     CHECK(LowerExtension(L"a/B.RmIllust") == ".rmillust");
+    CHECK(IsReadableImage(L"a/b.TIFF"));
+    CHECK(!IsReadableImage(L"a/b.psd"));  // (WIC では読めない)
+}
+
+// 階層の表示の順 (上 = 手前が 0) で入れる所 → layers (下が 0) の位置。
+RM_TEST(IllustLayerInsertIndex) {
+    CHECK(LayerInsertIndex(0, 3) == 3u);  // 一番上 (手前) に
+    CHECK(LayerInsertIndex(1, 3) == 2u);  // 上から 1 枚目の下
+    CHECK(LayerInsertIndex(3, 3) == 0u);  // 一番下に
+    CHECK(LayerInsertIndex(9, 3) == 0u);  // (はみ出しは一番下)
+    CHECK(LayerInsertIndex(0, 0) == 0u);
 }
 
 // 別の絵に移る前に聞くのは、絵が開いていて保存していない変更があるときだけ。
