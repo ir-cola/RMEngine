@@ -1,6 +1,7 @@
 #include "rm_engine/physics/runtime/Shapes.h"
 
 #include "rm_engine/game_x_2d/runtime/Figure2D.h"
+#include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/space2d/runtime/Figure.h"
 #include "rm_engine/space3d/runtime/View.h"
 
@@ -374,6 +375,8 @@ MeshSource MeshOf(const game_production::SceneEntity& e) {
     const game_production::Component* mr = e.FindComponent("rm::game_x_3d::MeshRenderer");
     if (!mr || !mr->Known()) return out;
     out.present = true;
+    // その場で作った形の番号は保存しない欄 (RM_TRANSIENT) なので、型の欄の一覧には無い: 部品そのものから読む。
+    if (mr->value.Type() == &reflect::TypeOf<game_x_3d::MeshRenderer>()) out.made = static_cast<const game_x_3d::MeshRenderer*>(mr->value.Get())->made;
     for (const reflect::FieldDesc& f : mr->value.Type()->fields) {
         const std::string_view name = f.name;
         if (name == "model" && f.value.type == reflect::FieldType::AssetRef) out.model = *static_cast<const AssetRef*>(f.Get(mr->value.Get()));

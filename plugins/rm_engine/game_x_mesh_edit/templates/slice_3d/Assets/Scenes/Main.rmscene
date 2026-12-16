@@ -1,0 +1,541 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 11,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              3.2,
+              -8.5
+            ],
+            "rotation": [
+              14,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        },
+        {
+          "type": "rm::game_x_mesh_edit::SwipeSlicer",
+          "data": {
+            "startCuts": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              30,
+              0.2,
+              30
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.4,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              7,
+              0.8,
+              2.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.42,
+              0.3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Box"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "スイカ",
+      "active": true,
+      "tag": "Sliceable",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2.4,
+              1.35,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.1,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.18,
+              0.5,
+              0.2,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_mesh_edit::Sliceable",
+          "data": {
+            "cutMaterial": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a72",
+            "cutTile": 0.5,
+            "maxCuts": 4,
+            "minVolume": 0.0005,
+            "keep": "Fade",
+            "lifetime": 6,
+            "fadeTime": 1,
+            "separate": 1.5
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Mesh"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "リンゴ",
+      "active": true,
+      "tag": "Sliceable",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.0,
+              1.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.6,
+              0.6,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.8,
+              0.1,
+              0.1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_mesh_edit::Sliceable",
+          "data": {
+            "cutMaterial": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a73",
+            "cutTile": 0.5,
+            "maxCuts": 4,
+            "minVolume": 0.0005,
+            "keep": "Fade",
+            "lifetime": 6,
+            "fadeTime": 1,
+            "separate": 1.5
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Mesh"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "丸太",
+      "active": true,
+      "tag": "Sliceable",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.6,
+              1.15,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.6,
+              1.4,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.45,
+              0.3,
+              0.18,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_mesh_edit::Sliceable",
+          "data": {
+            "cutMaterial": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a74",
+            "cutTile": 0.5,
+            "maxCuts": 4,
+            "minVolume": 0.0005,
+            "keep": "Fade",
+            "lifetime": 6,
+            "fadeTime": 1,
+            "separate": 1.5
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Mesh"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "木箱",
+      "active": true,
+      "tag": "Sliceable",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              2.4,
+              1.25,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.6,
+              0.45,
+              0.28,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_mesh_edit::Sliceable",
+          "data": {
+            "cutMaterial": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a74",
+            "cutTile": 0.5,
+            "maxCuts": 4,
+            "minVolume": 0.0005,
+            "keep": "Fade",
+            "lifetime": 6,
+            "fadeTime": 1,
+            "separate": 1.5
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Mesh"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "アーチ",
+      "active": true,
+      "tag": "Sliceable",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.2,
+              1.3,
+              1.2
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Arch",
+            "color": [
+              0.7,
+              0.7,
+              0.75,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_mesh_edit::Sliceable",
+          "data": {
+            "cutMaterial": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a74",
+            "cutTile": 0.5,
+            "maxCuts": 4,
+            "minVolume": 0.0005,
+            "keep": "Fade",
+            "lifetime": 6,
+            "fadeTime": 1,
+            "separate": 1.5
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Mesh"
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "name": "試し斬りの刃",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              2.4,
+              1.25,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              -60
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_mesh_edit::SliceBlade",
+          "data": {
+            "blade": {
+              "shape": "Wave",
+              "length": 1.4,
+              "height": 0.15,
+              "waves": 2
+            },
+            "depth": 1.4,
+            "target": 8
+          }
+        }
+      ]
+    }
+  ]
+}

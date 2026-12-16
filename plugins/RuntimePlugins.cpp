@@ -96,6 +96,8 @@
 #include "rm_engine/decals/runtime/Register.h"
 #include "rm_engine/decals_x_physics/runtime/Id.h"
 #include "rm_engine/decals_x_physics/runtime/Register.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Id.h"
+#include "rm_engine/game_x_mesh_edit/runtime/Register.h"
 
 namespace rm {
 
@@ -146,6 +148,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {vehicles_x_audio::kPluginId, &vehicles_x_audio::RegisterRuntime},
         {decals::kPluginId, &decals::RegisterRuntime},
         {decals_x_physics::kPluginId, &decals_x_physics::RegisterRuntime},
+        {game_x_mesh_edit::kPluginId, &game_x_mesh_edit::RegisterRuntime},
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

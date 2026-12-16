@@ -26,6 +26,7 @@
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
+#include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MaterialShaders.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
@@ -339,6 +340,7 @@ private:
         generation_ = now;
         for (auto& [guid, m] : models_) loader_.Cancel(m.ticket);
         models_.clear();
+        made_.clear();
         materials_.clear();
         materialShaders_.Clear();
         textures_.Clear();
@@ -376,6 +378,7 @@ private:
         textures_.SetCacheFolder(host.host.GetProject().CacheDir() / L"Textures");
         ambient_.reset();
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
+        std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
         for (const auto& t : scene.TreeOrder()) {
             const auto& e = *t.entity;
             // 環境光: 最初に動くものが決める (そのエンティティに位置は要らない。書き出したゲームと同じ TakeAmbient)。
@@ -399,7 +402,23 @@ private:
                     // マテリアルの欄 (形は 0 番、モデルは i 番が自身の i 番の代わり: Material.h の MeshMaterials)。
                     slots_.clear();
                     for (const AssetRef& ref : mr.materials) slots_.push_back(MaterialOf(ref, host));
-                    if (const auto shape = ShapeOf(mr.shape)) {
+                    // Play の中でその場で作った形 (斬ったかけら: MadeMeshes.h)。無くなっていれば、いつもの形やモデルで。
+                    if (MadeEntry* made = mr.made != 0 ? MadeOf(scene, mr.made) : nullptr) {
+                        p.mesh = made->gpu.get();
+                        std::span<const space3d::DrawMaterial> own;  // 元のモデルの絵つきのマテリアル
+                        bool loadingSource = false;
+                        if (!made->source.Empty()) {
+                            if (ModelEntry* m = Model(made->source, host, loadingSource)) own = m->paint.Materials(main_.renderer, textures_, now_);
+                        }
+                        made->materials.clear();
+                        for (size_t i = 0; i < made->numbers.size(); ++i) {
+                            const bool fromSource = i < own.size() && i < static_cast<size_t>(std::max(made->sourceMaterials, 0));
+                            made->materials.push_back(fromSource ? own[i] : made->numbers[i]);
+                        }
+                        p.materials = MeshMaterials(false, made->materials, slots_, Store());
+                        p.min = p.mesh->min;
+                        p.max = p.mesh->max;
+                    } else if (const auto shape = ShapeOf(mr.shape)) {
                         if (const space3d::GpuMesh* g = main_.renderer.ShapeOf(*shape, ArchOf(mr))) {
                             p.mesh = g;
                             p.materials = MeshMaterials(true, {}, slots_, Store());
@@ -2155,6 +2174,35 @@ private:
     ID3D11DeviceContext* probeContext_ = nullptr;  // 主の絵を描いた GPU の文脈 (ReadProbe)
     size_t warnedLights_ = 0;  // 知らせたライトの数 (多すぎる)
     std::unordered_map<std::string, ModelEntry> models_;  // MeshRenderer::model (アセットの id) ごと
+    // Play の中でその場で作った形 (MadeMeshes.h の番号ごと。MeshRenderer::made)。元の形が捨てられたら捨てる。
+    struct MadeEntry {
+        std::weak_ptr<const space3d::MeshData> from;
+        std::shared_ptr<const space3d::GpuMesh> gpu;
+        AssetRef source;
+        int sourceMaterials = 0;
+        std::vector<space3d::DrawMaterial> numbers;    // 形自身のマテリアル (絵なし)
+        std::vector<space3d::DrawMaterial> materials;  // このフレームのもの (元のモデルの分はその絵つき)
+    };
+    std::unordered_map<int, MadeEntry> made_;
+    MadeEntry* MadeOf(const game_production::Scene& scene, int id) {
+        const MadeMesh* src = MadeMeshOf(scene, id);
+        if (!src || !src->mesh) return nullptr;
+        auto [it, first] = made_.try_emplace(id);
+        MadeEntry& m = it->second;
+        if (!first && m.from.lock() == src->mesh) return m.gpu ? &m : nullptr;
+        m = {};
+        m.from = src->mesh;
+        m.source = src->source;
+        m.sourceMaterials = src->sourceMaterials;
+        std::string err;
+        m.gpu = main_.renderer.Ready() ? main_.renderer.Upload(*src->mesh, &err) : nullptr;
+        if (!m.gpu) {
+            made_.erase(it);  // (まだ描けない: 次のフレームにもう一度)
+            return nullptr;
+        }
+        for (const space3d::MeshMaterial& mat : src->mesh->materials) m.numbers.push_back(space3d::MaterialNumbers(mat));
+        return &m;
+    }
     space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
     space3d::TextureCache textures_;                      // モデルとマテリアルの画像ファイル。フルパスごと
     std::unordered_map<std::string, MaterialEntry> materials_;  // マテリアルの欄 (アセットの id) ごと

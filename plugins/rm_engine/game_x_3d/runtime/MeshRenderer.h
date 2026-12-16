@@ -67,6 +67,9 @@ struct MeshRenderer {
     RM_PROPERTY(Edit, Label="色", Tooltip="モデルとマテリアルの色に掛けます (白でそのまま)。透明度を 1 より下げると、不透明の材質も透けて描きます。0 では描きません (影も落としません)", Min=0, Max=1)
     Color color{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="影を落とす") bool castShadows = true;
+    // Play の中でその場で作った形 (MadeMeshes.h の番号。斬ったかけら: docs/SLICE.md 4 章)。0 以外: 形とモデルの代わりに
+    // それを描き、物理のコライダー「メッシュ」もそれで当たる。保存しない (Play のコピーと一緒に捨てる)。
+    RM_TRANSIENT() int made = 0;
 };
 
 // 描く色: その物の色 (マテリアルが無い形は kPlainShapeColor、ほかは白) に メッシュ の 色 を掛けたもの。ゲームビュー・

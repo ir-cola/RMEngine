@@ -7,6 +7,7 @@
 #include "base/Profiler.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
+#include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/FastMotion.h"
 #include "rm_engine/physics/runtime/Joint.h"
@@ -803,6 +804,12 @@ struct PhysicsWorld::Impl {
         JPH::RefConst<JPH::Shape> shape;  // null: 読めない (1 度だけ知らせる)
     };
     std::unordered_map<std::string, MeshEntry> meshes;  // メッシュコライダーのモデル、アセット ID ごと
+    // その場で作った形の当たり (MadeMesh::physics に入れる): 凸包・三角形・両面の三角形。
+    struct MadeShapes {
+        JPH::RefConst<JPH::Shape> shape[3];
+        bool tried[3] = {};
+    };
+    game_x_3d::MadeMeshes* madeMeshes = nullptr;  // 今のシーンのその場で作った形 (SyncAll / SyncOne が決める。無い: null)
     std::unordered_set<int> told;                       // 知らせたエンティティ (1 つにつき 1 度)
     std::unordered_map<int, KinematicCarry> carries;    // SetKinematicCarry (無い: Friction)。エンティティごと
     std::unordered_map<int, float> dropTimers;          // DropThrough: すり抜けの形を通り抜ける残りの時間 (秒)。エンティティごと
@@ -911,6 +918,18 @@ struct PhysicsWorld::Impl {
     // (裏からも当たる。Jolt は三角形の裏を見ない: NEXT_DESIGN 12 章の穴 2)。作ったものは覚えておく。
     JPH::RefConst<JPH::Shape> MeshShapeOf(const SceneEntity& e, bool hull, bool twoSided) {
         const MeshSource src = MeshOf(e);
+        // Play の中でその場で作った形 (斬ったかけら: ゲーム制作 × 3D の MadeMeshes.h)。当たりは形と一緒に持つ (形が捨てられると
+        // 一緒に消える)。無くなっていれば、いつもの形やモデルで。
+        if (game_x_3d::MadeMesh* m = src.present && src.made != 0 && madeMeshes ? madeMeshes->Find(src.made) : nullptr; m && m->mesh) {
+            if (!m->physics) m->physics = std::make_shared<MadeShapes>();
+            MadeShapes& shapes = *static_cast<MadeShapes*>(m->physics.get());
+            const int slot = hull ? 0 : twoSided ? 2 : 1;
+            if (!shapes.tried[slot]) {
+                shapes.tried[slot] = true;
+                shapes.shape[slot] = m->mesh->indices.size() >= 3 ? ShapeFromMesh(*m->mesh, hull, twoSided, std::format("斬ったかけら {}", src.made)) : nullptr;
+            }
+            return shapes.shape[slot];
+        }
         if (!src.present || (!src.primitive && src.model.Empty())) return nullptr;
         if (src.primitive == space3d::Shape::Arch) {
             // アーチ: 動く物も動かない物も、かけらの寄せ集め (凸包にするとくぐれなくなる。2026-12-11)。
@@ -943,6 +962,14 @@ struct PhysicsWorld::Impl {
             log::Warn("物理: メッシュのコライダーのモデルを読めません ({}): {}", what, err.empty() ? std::string("モデルがありません") : err);
             return nullptr;
         }
+        it->second.shape = ShapeFromMesh(*mesh, hull, twoSided, what);
+        return it->second.shape;
+    }
+
+    // 形 `mesh` の当たり: `hull` は包む凸の形 (薄すぎる・平ら: 囲む箱)、ほかは三角形のまま (`twoSided`: 裏返しも)。
+    // 作れない: null (知らせる)。
+    static JPH::RefConst<JPH::Shape> ShapeFromMesh(const space3d::MeshData& meshData, bool hull, bool twoSided, const std::string& what) {
+        const space3d::MeshData* mesh = &meshData;
         if (hull) {
             JPH::Array<JPH::Vec3> points;
             points.reserve(mesh->vertices.size());
@@ -957,16 +984,14 @@ struct PhysicsWorld::Impl {
             const JPH::ShapeSettings::ShapeResult made = settings.Create();
             // (つぶれた凸包 = 内側の半径がほぼ 0: すり抜け防止が使えない。厚さに下限のある箱にする: NEXT_DESIGN 12 章の穴 3)
             if (!made.HasError() && made.Get()->GetInnerRadius() >= kMinThickness) {
-                it->second.shape = made.Get();
-                return it->second.shape;
+                return made.Get();
             }
             // 平ら (平面) などで凸の形にできない・薄すぎる: それを囲む箱で当てる (薄くても 0.02)。
             log::Info("物理: メッシュ ({}) を包む凸の形を作れないので、囲む箱で当てます: {}", what, made.HasError() ? made.GetError().c_str() : "薄すぎます");
             const Vec3 half{std::max((hi.x - lo.x) * 0.5f, 0.01f), std::max((hi.y - lo.y) * 0.5f, 0.01f), std::max((hi.z - lo.z) * 0.5f, 0.01f)};
             const Vec3 center{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
             JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(J(half), std::min({half.x, half.y, half.z, JPH::cDefaultConvexRadius}) * 0.5f);
-            it->second.shape = new JPH::RotatedTranslatedShape(J(center), JPH::Quat::sIdentity(), box);
-            return it->second.shape;
+            return new JPH::RotatedTranslatedShape(J(center), JPH::Quat::sIdentity(), box);
         }
         JPH::VertexList vertices;
         vertices.reserve(mesh->vertices.size());
@@ -983,8 +1008,7 @@ struct PhysicsWorld::Impl {
             log::Warn("物理: メッシュのコライダーを作れません ({}): {}", what, made.GetError().c_str());
             return nullptr;
         }
-        it->second.shape = made.Get();
-        return it->second.shape;
+        return made.Get();
     }
 
     JPH::RefConst<JPH::Shape> ShapeOf(const ShapeDims& d, const SceneEntity& e, bool hull, bool twoSided) {
@@ -1090,7 +1114,7 @@ struct PhysicsWorld::Impl {
         for (const Vec2& p : dims.polygon) shapeFp.Add(p.x).Add(p.y);
         if (dims.kind == ShapeDims::Kind::Mesh) {
             const MeshSource src = MeshOf(e);
-            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull).Add(twoSided);
+            shapeFp.Add(src.model.guid).Add(src.primitive ? static_cast<int>(*src.primitive) : -1).Add(hull).Add(twoSided).Add(src.made);
             shapeFp.Add(src.arch.thickness).Add(src.arch.segments);
         }
         Fingerprint numbersFp;
@@ -1561,6 +1585,7 @@ struct PhysicsWorld::Impl {
 
     // すべてのエンティティの位置 (親が先)、そして部品の通りに、すべての物体を作る / 保つ / 消す。
     void SyncAll(Scene& scene, float dt) {
+        madeMeshes = game_x_3d::FindMadeMeshes(scene);
         for (auto& [e, b] : bodies) b.seen = false;
         for (auto& [e, c] : chars) c.seen = false;
         std::unordered_map<int, EntityPlace> places;
@@ -1613,6 +1638,7 @@ struct PhysicsWorld::Impl {
     // エンティティ 1 つだけ (ステップが物体を作る前に、スクリプトが頼んだ時)。
     bool SyncOne(Scene& scene, int id) {
         if (bodies.contains(id) || chars.contains(id)) return true;
+        madeMeshes = game_x_3d::FindMadeMeshes(scene);
         SceneEntity* e = scene.Find(id);
         EntityPlace p;
         if (!e || !PlaceOf(scene, id, p)) return false;

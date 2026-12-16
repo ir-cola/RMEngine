@@ -143,6 +143,8 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestMeshEdit.cpp" />
+    <ClCompile Include="TestSliceScene.cpp" />
     <ClCompile Include="TestRagdoll.cpp" />
     <ClCompile Include="TestDecals.cpp" />
     <ClCompile Include="TestPath.cpp" />
@@ -307,6 +309,7 @@
     <ClCompile Include="..\src\platform\GpuProfiler.cpp" />
     <ClCompile Include="..\src\platform\Image.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Spin.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MadeMeshes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Sky.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Finish.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Material.cpp" />
@@ -637,6 +640,14 @@
       <ObjectFileName>$(IntDir)path_x_navigation\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\Slice.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\Polygon.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\mesh_edit\runtime\GlbWrite.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_mesh_edit\runtime\SliceScene.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_mesh_edit\runtime\ScriptSlice.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_mesh_edit\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_x_mesh_edit\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />
