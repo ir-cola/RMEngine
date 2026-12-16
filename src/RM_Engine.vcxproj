@@ -98,6 +98,7 @@
     <ClCompile Include="ui\Grain.cpp" />
     <ClCompile Include="ui\Shape.cpp" />
     <ClCompile Include="ui\TextEdit.cpp" />
+    <ClCompile Include="ui\PenRouter.cpp" />
     <ClCompile Include="editor\app\App.cpp" />
     <ClCompile Include="editor\app\Paths.cpp" />
     <ClCompile Include="editor\app\Integrity.cpp" />
@@ -180,6 +181,7 @@
     <ClInclude Include="ui\Painter.h" />
     <ClInclude Include="ui\FrameCache.h" />
     <ClInclude Include="ui\TextEdit.h" />
+    <ClInclude Include="ui\PenRouter.h" />
     <ClInclude Include="ui\Types.h" />
     <ClInclude Include="editor\app\App.h" />
     <ClInclude Include="editor\app\Paths.h" />

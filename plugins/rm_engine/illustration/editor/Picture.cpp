@@ -132,6 +132,19 @@ std::optional<Picture> LoadPicture(std::string_view bytes, const DecodePng& deco
     return pic;
 }
 
+std::unique_ptr<ICommand> MakePixelsCommand(std::string label, std::function<Layer*()> find, paint::TileEdit edit,
+                                            std::function<void(paint::IRect)> applied) {
+    auto e = std::make_shared<const paint::TileEdit>(std::move(edit));
+    const size_t bytes = e->Bytes();
+    auto apply = [find = std::move(find), applied = std::move(applied), e](bool after) {
+        Layer* l = find();
+        if (!l || !l->pixels) return;
+        e->Apply(*l->pixels, after);
+        if (applied) applied(e->Bounds().Intersect(l->pixels->Bounds()));
+    };
+    return std::make_unique<FnCommand>(std::move(label), [apply] { apply(true); }, [apply] { apply(false); }, bytes);
+}
+
 void Composite(const Picture& pic, paint::Raster& out, paint::IRect r) {
     r = r.Intersect(out.Bounds());
     for (int y = r.y0; y < r.y1; ++y) std::fill(out.Row(y) + static_cast<size_t>(r.x0) * 4, out.Row(y) + static_cast<size_t>(r.x1) * 4, uint8_t{0});

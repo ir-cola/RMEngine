@@ -8,6 +8,7 @@
 // 知らないキー (ファイルの一番上・レイヤーごと・LayerInfo の中) は書き戻す (憲法 6)。
 
 #include "base/Json.h"
+#include "core/UndoHistory.h"
 #include "core/paint/Raster.h"
 #include "core/reflect/Data.h"
 #include "rm_engine/illustration/editor/PaintSettings.h"
@@ -59,6 +60,27 @@ Picture PictureFromRaster(paint::Raster raster, std::string layerName);
 
 std::optional<std::string> SavePicture(const Picture& pic, const EncodePng& encode, std::string* error);
 std::optional<Picture> LoadPicture(std::string_view bytes, const DecodePng& decode, std::string* error, std::vector<std::string>* warnings);
+
+// Undo の 1 件: する / 戻すの 2 つの関数と、持っているメモリの量。
+class FnCommand final : public ICommand {
+public:
+    FnCommand(std::string label, std::function<void()> redo, std::function<void()> undo, size_t bytes)
+        : label_(std::move(label)), redo_(std::move(redo)), undo_(std::move(undo)), bytes_(bytes) {}
+    void Do() override { redo_(); }
+    void Undo() override { undo_(); }
+    std::string Label() const override { return label_; }
+    size_t Bytes() const override { return bytes_; }
+
+private:
+    std::string label_;
+    std::function<void()> redo_, undo_;
+    size_t bytes_ = 0;
+};
+
+// 描いた結果 (触ったタイルの前と後。もう絵に入っている) の Undo の 1 件。find: そのときのレイヤー (消されていれば
+// nullptr: 何もしない)。applied: 当てたあと、変わった所 (絵の合成し直し・未保存の印)。
+std::unique_ptr<ICommand> MakePixelsCommand(std::string label, std::function<Layer*()> find, paint::TileEdit edit,
+                                            std::function<void(paint::IRect)> applied);
 
 // 見えているレイヤーを重ねた絵の `r` の所を `out` (絵と同じ大きさ) に書く (ほかの所はそのまま)。
 void Composite(const Picture& pic, paint::Raster& out, paint::IRect r);

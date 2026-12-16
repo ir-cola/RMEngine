@@ -178,7 +178,15 @@ std::optional<std::string> EncodeGray16Png(IWICImagingFactory* wic, const Gray16
 }
 
 std::optional<std::string> EncodeRgbaPng(IWICImagingFactory* wic, const Image& image, std::string* error) {
-    return EncodePng(wic, image.width, image.height, GUID_WICPixelFormat32bppRGBA, image.width * 4, image.pixels.data(), image.pixels.size(), "色", error);
+    // WIC の PNG の書き手は 32bppRGBA を受け取らない (SetPixelFormat が BGRA に変えて返し、ずっと書けなかった。
+    // 2026-12-16): 赤と青を入れ替えて BGRA で渡す。
+    if (image.pixels.size() != static_cast<size_t>(image.width) * image.height * 4) {
+        Fail(error, "書く画像の大きさが正しくありません");
+        return std::nullopt;
+    }
+    std::vector<uint8_t> bgra(image.pixels);
+    for (size_t i = 0; i + 3 < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
+    return EncodePng(wic, image.width, image.height, GUID_WICPixelFormat32bppBGRA, image.width * 4, bgra.data(), bgra.size(), "色", error);
 }
 
 std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* wic, const std::filesystem::path& file) {

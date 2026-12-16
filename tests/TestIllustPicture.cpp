@@ -3,8 +3,12 @@
 
 #include "Test.h"
 
+#include "core/UndoHistory.h"
+#include "platform/Image.h"
+#include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/Picture.h"
 
+#include <cmath>
 #include <cstring>
 #include <string>
 
@@ -101,4 +105,133 @@ RM_TEST(IllustPictureCompositeSkipsHiddenAndUsesOpacity) {
     CHECK(Flatten(pic).At(1, 0) == (paint::Rgba8{255, 255, 255, 255}));
     pic.layers[0].info.visible = false;
     CHECK(Flatten(pic).At(1, 0).a == 0);
+}
+
+// 本当の PNG (WIC) で書いて読む: 同じピクセル (半透明も)。2026-12-16: WIC の PNG の書き手が RGBA を受け取らず、
+// 新しい絵がまったく作れなかった (見せかけの形のテストでは分からなかった)。
+RM_TEST(IllustPictureRealPngRoundTrip) {
+    IWICImagingFactory* wic = platform::ThreadImagingFactory();
+    CHECK(wic != nullptr);
+    if (!wic) return;
+    const EncodePng encode = [wic](const paint::Raster& r) -> std::optional<std::string> {
+        const platform::Image img{static_cast<uint32_t>(r.Width()), static_cast<uint32_t>(r.Height()), r.Bytes()};
+        std::string err;
+        return platform::EncodeRgbaPng(wic, img, &err);
+    };
+    const DecodePng decode = [wic](std::string_view b) -> std::optional<paint::Raster> {
+        std::string err;
+        auto img = platform::DecodeImage(wic, std::span(reinterpret_cast<const uint8_t*>(b.data()), b.size()), platform::PixelOrder::Rgba,
+                                         {paint::Raster::kMaxSide, paint::Raster::kMaxSide}, &err);
+        if (!img) return std::nullopt;
+        paint::Raster r(static_cast<int>(img->width), static_cast<int>(img->height));
+        if (r.Bytes().size() != img->pixels.size()) return std::nullopt;
+        r.Bytes() = std::move(img->pixels);
+        return r;
+    };
+    Picture pic = NewPicture(70, 33, "paper", "ink");  // (タイルの 64 をまたぐ大きさ)
+    pic.layers[1].pixels->Set(1, 2, {200, 100, 50, 128});
+    pic.layers[1].pixels->Set(69, 32, {10, 20, 30, 255});
+    std::string err;
+    const auto bytes = SavePicture(pic, encode, &err);
+    CHECK(bytes.has_value());
+    if (!bytes) return;
+    std::vector<std::string> warnings;
+    const auto back = LoadPicture(*bytes, decode, &err, &warnings);
+    CHECK(back.has_value());
+    CHECK(warnings.empty());
+    if (!back) return;
+    CHECK(back->layers.size() == 2);
+    CHECK(back->layers[0].pixels->Bytes() == pic.layers[0].pixels->Bytes());
+    CHECK(back->layers[1].pixels->Bytes() == pic.layers[1].pixels->Bytes());
+    CHECK(back->layers[1].pixels->At(1, 2) == (paint::Rgba8{200, 100, 50, 128}));
+}
+
+namespace {
+bool Near(float a, float b) { return std::fabs(a - b) < 1e-3f; }
+}  // namespace
+
+// 表示 (反転・拡大・ずらし) と、ペンの点 -> 絵の点が同じ式: 絵の点を見える所へ出して戻すと同じ点。
+RM_TEST(IllustCanvasViewScreenAndPictureAgree) {
+    const ui::Rect area{37, 52, 800, 600};
+    const int w = 300, h = 200;
+    for (int flips = 0; flips < 4; ++flips) {
+        View v;
+        v.zoom = 1.75f;
+        v.panX = -23.5f;
+        v.panY = 41;
+        v.flipH = (flips & 1) != 0;
+        v.flipV = (flips & 2) != 0;
+        for (const Pt p : {Pt{0, 0}, Pt{12.25f, 190}, Pt{299, 3.5f}}) {
+            const Pt s = ToScreen(v, area, w, h, p.x, p.y);
+            const Pt back = ToPicture(v, area, w, h, s.x, s.y);
+            CHECK(Near(back.x, p.x) && Near(back.y, p.y));
+            // 見える所: 反転は絵の四角の真ん中を軸に裏返す (w::DrawCanvasPicture の変形と同じ)
+            const ui::Rect pr = PictureRect(v, area, w, h);
+            const float plainX = pr.x + p.x * v.zoom, plainY = pr.y + p.y * v.zoom;
+            const float cx = pr.x + pr.w * 0.5f, cy = pr.y + pr.h * 0.5f;
+            CHECK(Near(s.x, v.flipH ? 2 * cx - plainX : plainX));
+            CHECK(Near(s.y, v.flipV ? 2 * cy - plainY : plainY));
+        }
+        // 左右反転: 画面の左端に見えるのは絵の右端
+        const Pt left = ToPicture(v, area, w, h, PictureRect(v, area, w, h).x, PictureRect(v, area, w, h).y);
+        CHECK(Near(left.x, v.flipH ? static_cast<float>(w) : 0.f));
+        CHECK(Near(left.y, v.flipV ? static_cast<float>(h) : 0.f));
+    }
+}
+
+// ホイールの拡大: カーソルの下の絵の点は動かない (反転していても)。
+RM_TEST(IllustCanvasViewZoomKeepsPointUnderCursor) {
+    const ui::Rect area{0, 34, 1000, 700};
+    for (int flips = 0; flips < 4; ++flips) {
+        View v;
+        v.zoom = 0.8f;
+        v.panX = 15;
+        v.flipH = (flips & 1) != 0;
+        v.flipV = (flips & 2) != 0;
+        const Pt before = ToPicture(v, area, 640, 480, 321, 222);
+        ZoomAt(v, area, 640, 480, 321, 222, 1.25f);
+        ZoomAt(v, area, 640, 480, 321, 222, 1.25f);
+        const Pt after = ToPicture(v, area, 640, 480, 321, 222);
+        CHECK(Near(v.zoom, 1.25f));
+        CHECK(Near(before.x, after.x) && Near(before.y, after.y));
+    }
+}
+
+// 描いた線の Undo / Redo: 戻すと描く前、やり直すと描いた後。レイヤーが消えていたら何もしない。
+RM_TEST(IllustPixelsCommandUndoRedo) {
+    Picture pic = NewPicture(100, 80, "paper", "ink");
+    Layer* ink = pic.Current();
+    CHECK(ink != nullptr);
+    const std::vector<uint8_t> blank = ink->pixels->Bytes();
+    paint::MaskedPaint painter;
+    paint::MaskedPaint::Paint paint;
+    paint.color = {255, 0, 0, 255};
+    painter.Begin(ink->pixels.get(), paint);
+    for (int i = 0; i < 20; ++i) painter.Dab(10.f + i * 4.f, 40.f, 6.f, 1.f, 1.f);
+    paint::TileEdit edit = painter.End();
+    const std::vector<uint8_t> drawn = ink->pixels->Bytes();
+    CHECK(drawn != blank);
+
+    UndoHistory history;
+    const uint64_t id = ink->id;
+    paint::IRect changed;
+    int applied = 0;
+    history.Push(MakePixelsCommand("ペンで描く", [&pic, id]() -> Layer* { return pic.Find(id); }, std::move(edit),
+                                   [&](paint::IRect r) {
+                                       changed = r;
+                                       ++applied;
+                                   }));
+    CHECK(applied == 0);  // (もう描いてある: 積むときには当てない)
+    CHECK(history.CanUndo());
+    history.Undo();
+    CHECK(pic.Find(id)->pixels->Bytes() == blank);
+    CHECK(applied == 1);
+    CHECK(!changed.Empty());
+    CHECK(changed.x1 <= 100 && changed.y1 <= 80);  // (絵の外のタイルの端は入れない)
+    history.Redo();
+    CHECK(pic.Find(id)->pixels->Bytes() == drawn);
+    history.Undo();
+    pic.layers.pop_back();  // レイヤーを消した
+    history.Redo();          // 落ちない・何もしない
+    CHECK(applied == 3);
 }
