@@ -165,5 +165,7 @@
   "硬く (強く押すと太く)": "Firm (thick only when pressing hard)",
   "試し書きを消す": "Clear the test area",
   "筆圧の設定…": "Pressure settings…",
-  "左の曲線で、ペンの押し方 (横: 左が弱い) を線の強さ (縦: 太さ・濃さ) に変えます。点をドラッグして動かし、何もない所をダブルクリックすると点を足し、真ん中の点は右クリックで消せます。右の箱に書いて試せます (前に書いた線も今の曲線で描き直します)。マウスには効きません。": "The curve on the left turns how hard you press (across: weak on the left) into how strong the line is (up: size and opacity). Drag a point to move it, double-click an empty spot to add one, and right-click a middle point to remove it. Try it by writing in the box on the right (earlier lines are redrawn with the current curve). It does not affect a mouse."
+  "左の曲線で、ペンの押し方 (横: 左が弱い) を線の強さ (縦: 太さ・濃さ) に変えます。点をドラッグして動かし、何もない所をダブルクリックすると点を足し、真ん中の点は右クリックで消せます。右の箱に書いて試せます (前に書いた線も今の曲線で描き直します)。マウスには効きません。": "The curve on the left turns how hard you press (across: weak on the left) into how strong the line is (up: size and opacity). Drag a point to move it, double-click an empty spot to add one, and right-click a middle point to remove it. Try it by writing in the box on the right (earlier lines are redrawn with the current curve). It does not affect a mouse.",
+  "元に戻す (Ctrl+Z)": "Undo (Ctrl+Z)",
+  "やり直し (Ctrl+Y)": "Redo (Ctrl+Y)"
 }

@@ -222,6 +222,9 @@ public:
     // 別のダイアログ (窓を閉じる確認など) に替わった: 何もしない。`proceed` は描画の外で呼ぶ (ScreenWindow::Defer)。
     // 別のダイアログが開いている間は聞かない (何もしない)。
     virtual void AskUnsavedChanges(std::wstring name, std::function<void()> proceed) = 0;
+    // 元に戻す / やり直し: Ctrl+Z / Ctrl+Y・編集メニューと同じ処理 (このソフトの履歴。動いている間はしない)。
+    // ソフトが自分で出すボタン (絵のキャンバスの上の ↶ ↷) から。
+    virtual void UndoRedo(bool redo) = 0;
     // このソフトの履歴を忘れる (その項目は、もう無いデータを指している: 別のシーンを開いた)。
     // プロジェクトは、保存済みか未保存かそのままにしておく。
     virtual void ClearHistory() = 0;

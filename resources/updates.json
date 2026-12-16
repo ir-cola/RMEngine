@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.186",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: キャンバスの上に 元に戻す / やり直し のボタンを置きました (Ctrl+Z / Ctrl+Y と同じ。押せないときは灰色)",
+          "en": "Illustration: added Undo / Redo buttons above the canvas (same as Ctrl+Z / Ctrl+Y; greyed out when unavailable)"
+        }
+      ]
+    },
+    {
       "version": "0.0.185",
       "date": "2026-12-17",
       "items": [

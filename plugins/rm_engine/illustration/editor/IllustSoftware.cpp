@@ -1530,6 +1530,16 @@ private:
         auto& p = c.P();
         const float h = 26, y = bar.y + (bar.h - h) * 0.5f;
         float x = bar.x + 8;
+        // 元に戻す / やり直し (ゲームの ▶ ■ と同じ部品。押せないときは灰色)。Ctrl+Z / Ctrl+Y と同じ処理を通す。
+        const UndoHistory& history = host_.History();
+        if (w::IconToggle(c, "illust.undo", {x, y, 30, h}, w::Icon::Undo, false, history.CanUndo() && drag_ == Drag::None, Tr(L"元に戻す (Ctrl+Z)"))) {
+            host_.UndoRedo(false);
+        }
+        x += 34;
+        if (w::IconToggle(c, "illust.redo", {x, y, 30, h}, w::Icon::Redo, false, history.CanRedo() && drag_ == Drag::None, Tr(L"やり直し (Ctrl+Y)"))) {
+            host_.UndoRedo(true);
+        }
+        x += 30 + 12;
         p.Text({x, y, 56, h}, std::format(L"{}%", std::lround(view_.zoom * 100)), {theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim});
         x += 56;
         auto button = [&](std::string_view id, std::wstring label, bool on) {
