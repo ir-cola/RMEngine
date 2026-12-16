@@ -46,6 +46,7 @@ constexpr float kGroundStep = 0.25f;
 constexpr uint32_t kGroundCells = 48;
 // 読めていないモデルがあった切り出しを、やり直す間隔 (秒)。
 constexpr double kRetrySeconds = 0.25;
+constexpr float kStampWaitSeconds = 5.f;  // スクリプトで貼った跡が、モデルを読み終わるのを待つ長さ
 // 絵を見直す間隔 (秒。エディターだけ: ゲームでは変わらない)。
 constexpr double kLookSeconds = 0.25;
 
@@ -422,7 +423,15 @@ private:
                 spec.lift = LiftOf(d) + 0.0005f * static_cast<float>(s.serial % 8);  // (重なった跡どうしが混ざらない)
                 const std::optional<PreparedBox> box = decals::Prepare(spec);  // (WorldMeshes::Prepare と別)
                 auto cut = std::make_shared<StampCut>();
-                if (box) *cut = Cut(f, *box, d.ground, nullptr);
+                bool incomplete = false;
+                if (box) *cut = Cut(f, *box, d.ground, &incomplete);
+                // 読めていないモデルがあるうちは跡を決めない (空のまま決めると、読み終わっても貼られない)。
+                // 次のフレームで切り出し直す。置いたデカールの「しばらくしてやり直す」と同じ考え。
+                // ずっと読めないモデル (消えたアセット) でほかの跡まで止まらないよう、待つのは貼ってから kStampWaitSeconds まで。
+                if (incomplete && s.age < kStampWaitSeconds) {
+                    pending_ = true;
+                    continue;
+                }
                 s.cut = cut;
                 if (!f.assetsChange && told_.insert("stamp").second) {
                     log::Info("デカール: スクリプトで貼りました (最初の 1 つ: {} 個の物)", cut->pieces.size());
