@@ -10,6 +10,7 @@
 #include "platform/Shell.h"
 #include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
+#include "rm_engine/illustration/editor/BrushSize.h"
 #include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
@@ -46,6 +47,31 @@ std::optional<paint::Raster> FakeDecode(std::string_view b) {
 }
 
 }  // namespace
+
+static float RoundTenthExpect(float v) { return std::round(v * 10.f) / 10.f; }
+
+// [ ] の太さの刻み: 10 より下は整数へ 1 ずつ・10 から上は 1.15 倍 (0.1 の桁)・1〜上限。
+RM_TEST(IllustBrushSizeBracketSteps) {
+    using rm::illustration::NextBrushSize;
+    CHECK(NextBrushSize(6.f, true, 500.f) == 7.f);
+    CHECK(NextBrushSize(6.f, false, 500.f) == 5.f);
+    CHECK(NextBrushSize(3.4f, true, 500.f) == 4.f);
+    CHECK(NextBrushSize(3.4f, false, 500.f) == 3.f);
+    CHECK(NextBrushSize(1.f, false, 500.f) == 1.f);
+    CHECK(NextBrushSize(1.5f, false, 500.f) == 1.f);
+    CHECK(NextBrushSize(9.f, true, 500.f) == 10.f);
+    CHECK(NextBrushSize(10.f, true, 500.f) == 11.5f);
+    CHECK(NextBrushSize(11.5f, false, 500.f) == 10.f);
+    CHECK(NextBrushSize(10.f, false, 500.f) == 9.f);
+    CHECK(NextBrushSize(12.f, false, 500.f) == 10.4f);
+    CHECK(NextBrushSize(490.f, true, 500.f) == 500.f);
+    CHECK(NextBrushSize(190.f, true, 200.f) == 200.f);
+    // 0.1 の桁にそろう
+    const float s = NextBrushSize(37.3f, true, 500.f);
+    CHECK(std::fabs(s * 10.f - std::round(s * 10.f)) < 1e-3f);
+    CHECK(rm::illustration::RoundTenth(6.37f) == RoundTenthExpect(6.4f));
+    CHECK(rm::illustration::RoundTenth(50.04f) == RoundTenthExpect(50.f));
+}
 
 RM_TEST(IllustPictureSaveLoadKeepsLayersAndUnknownKeys) {
     Picture pic = NewPicture(8, 4, "paper", "ink");

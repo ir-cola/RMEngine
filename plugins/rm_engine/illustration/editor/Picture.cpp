@@ -1,6 +1,7 @@
 #include "rm_engine/illustration/editor/Picture.h"
 
 #include "base/Base64.h"
+#include "rm_engine/illustration/editor/BrushSize.h"
 
 #include <algorithm>
 #include <format>
@@ -102,6 +103,7 @@ std::optional<Picture> LoadPicture(std::string_view bytes, const DecodePng& deco
         if (l.id == 0 || pic.Find(l.id)) l.id = 0;  // (無い・重なる: 後で振り直す)
         reflect::Warnings w;
         reflect::Load(reflect::TypeOf<LayerInfo>(), &l.info, o.Get("info"), &l.infoUnknowns, &w);
+        l.info.opacity = std::clamp(RoundTenth(l.info.opacity), 0.f, 100.f);  // (0.1 の桁: PaintSettings.h)
         if (warnings) {
             for (auto& s : w) warnings->push_back(std::move(s));
         }

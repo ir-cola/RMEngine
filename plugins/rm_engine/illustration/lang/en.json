@@ -4,7 +4,6 @@
   "表示": "Visible",
   "切ると見えなくなり、描けなくなります (PNG の書き出しにも入りません)": "When off, the layer is hidden and cannot be drawn on (it is also left out of PNG export)",
   "不透明度": "Opacity",
-  "レイヤー全体の濃さ (%)": "Strength of the whole layer (%)",
   "透明の所を守る": "Lock transparency",
   "オンのあいだ、描いても透明な所は透明のまま (描いてある所の色だけ変わる)": "While on, transparent areas stay transparent when you draw (only the color of painted areas changes)",
   "道具": "Tool",
@@ -15,7 +14,6 @@
   "直線を引く": "Line",
   "手のひら": "Hand",
   "太さ": "Width",
-  "直径 (ピクセル)。[ と ] でも変えられます": "Diameter (pixels). [ and ] also change it",
   "1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません": "Strength of one stroke (%). Overlapping within one stroke does not make it darker",
   "硬さ": "Hardness",
   "100: 縁がくっきり / 0: 縁がぼける (%)": "100: sharp edge / 0: soft edge (%)",
@@ -43,8 +41,6 @@
   "中を塗る": "Fill inside",
   "オン: 中を塗る / オフ: 線だけ": "On: fill the inside / Off: outline only",
   "線の太さ": "Line width",
-  "(ピクセル)": "(pixels)",
-  "(ピクセル)。Shift を押しながらドラッグすると 45 度ごとの向き": "(pixels). Drag with Shift held to snap to 45-degree steps",
   "道具の設定": "Tool settings",
   "描く色": "Main color",
   "もう 1 つの色": "Second color",
@@ -167,5 +163,9 @@
   "筆圧の設定…": "Pressure settings…",
   "左の曲線で、ペンの押し方 (横: 左が弱い) を線の強さ (縦: 太さ・濃さ) に変えます。点をドラッグして動かし、何もない所をダブルクリックすると点を足し、真ん中の点は右クリックで消せます。右の箱に書いて試せます (前に書いた線も今の曲線で描き直します)。マウスには効きません。": "The curve on the left turns how hard you press (across: weak on the left) into how strong the line is (up: size and opacity). Drag a point to move it, double-click an empty spot to add one, and right-click a middle point to remove it. Try it by writing in the box on the right (earlier lines are redrawn with the current curve). It does not affect a mouse.",
   "元に戻す (Ctrl+Z)": "Undo (Ctrl+Z)",
-  "やり直し (Ctrl+Y)": "Redo (Ctrl+Y)"
+  "やり直し (Ctrl+Y)": "Redo (Ctrl+Y)",
+  "直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます": "Diameter (pixels, in 0.1 steps). [ and ] also change it",
+  "(ピクセル。0.1 刻み)": "(pixels, in 0.1 steps)",
+  "(ピクセル。0.1 刻み)。Shift を押しながらドラッグすると 45 度ごとの向き": "(pixels, in 0.1 steps). Drag with Shift held to snap to 45-degree steps",
+  "レイヤー全体の濃さ (%。0.1 刻み)": "Opacity of the whole layer (%, in 0.1 steps)"
 }

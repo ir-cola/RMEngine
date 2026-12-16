@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.187",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 道具の設定の太さと、レイヤーの不透明度を小数第 1 位まで (0.1 刻み) にしました。打った値もドラッグも [ ] も 0.1 の桁でそろいます",
+          "en": "Illustration: tool sizes and layer opacity now go to one decimal place (0.1 steps); typed values, dragging and [ ] all stay on 0.1"
+        }
+      ]
+    },
+    {
       "version": "0.0.186",
       "date": "2026-12-17",
       "items": [

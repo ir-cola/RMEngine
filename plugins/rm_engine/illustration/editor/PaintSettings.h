@@ -15,7 +15,7 @@ RM_STRUCT(Label="レイヤー")
 struct LayerInfo {
     RM_PROPERTY(Edit, Label="名前") std::string name = "レイヤー";
     RM_PROPERTY(Edit, Label="表示", Tooltip="切ると見えなくなり、描けなくなります (PNG の書き出しにも入りません)") bool visible = true;
-    RM_PROPERTY(Edit, Label="不透明度", Tooltip="レイヤー全体の濃さ (%)", Min=0, Max=100, Step=1) int opacity = 100;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="レイヤー全体の濃さ (%。0.1 刻み)", Min=0, Max=100, Step=0.1, Decimals=1) float opacity = 100.f;
     RM_PROPERTY(Edit, Label="透明の所を守る", Tooltip="オンのあいだ、描いても透明な所は透明のまま (描いてある所の色だけ変わる)") bool lockAlpha = false;
 };
 
@@ -32,7 +32,7 @@ enum class Tool {
 // ペン・消しゴムの共通の欄 (筆と補正を後で足す所: docs/PAINT.md 7 章)。
 RM_STRUCT(Label="ペン")
 struct PenSettings {
-    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル)。[ と ] でも変えられます", Min=1, Max=500, Step=1) float size = 6.f;
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1) float size = 6.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 90;
     // (筆圧の効きは「イラストの設定」の道具の筆圧: IllustSettings.h の ToolPressure。2026-12-17 に移した)
@@ -40,7 +40,7 @@ struct PenSettings {
 
 RM_STRUCT(Label="消しゴム")
 struct EraserSettings {
-    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル)。[ と ] でも変えられます", Min=1, Max=500, Step=1) float size = 20.f;
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1) float size = 20.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 回で消す濃さ (%)", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 80;
 };
@@ -69,15 +69,19 @@ RM_STRUCT(Label="図形")
 struct ShapeSettings {
     RM_PROPERTY(Edit, Label="形", Tooltip="Shift を押しながらドラッグすると正方形・円") ShapeKind kind = ShapeKind::Rect;
     RM_PROPERTY(Edit, Label="中を塗る", Tooltip="オン: 中を塗る / オフ: 線だけ") bool fill = false;
-    RM_PROPERTY(Edit, Label="線の太さ", Tooltip="(ピクセル)", Min=1, Max=200, Step=1, ShowIf="!fill") float width = 4.f;
+    RM_PROPERTY(Edit, Label="線の太さ", Tooltip="(ピクセル。0.1 刻み)", Min=1, Max=200, Step=0.1, Decimals=1, ShowIf="!fill") float width = 4.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
 };
 
 RM_STRUCT(Label="直線を引く")
 struct LineSettings {
-    RM_PROPERTY(Edit, Label="太さ", Tooltip="(ピクセル)。Shift を押しながらドラッグすると 45 度ごとの向き", Min=1, Max=200, Step=1) float width = 4.f;
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="(ピクセル。0.1 刻み)。Shift を押しながらドラッグすると 45 度ごとの向き", Min=1, Max=200, Step=0.1, Decimals=1) float width = 4.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
 };
+
+// 数の欄の刻み (2026-12-17): 太さ (ピクセル) とレイヤーの不透明度は 0.1 刻み (Decimals=1: 打った値も 0.1 の桁まで。
+// 保存してある値は読むときに RoundTenth でそろえる)。道具の % (不透明度・硬さ)・色の許容量 (0〜255)・広げる
+// (ピクセルの数) は整数のまま。[ ] の刻みは BrushSize.h。
 
 // 道具の設定と色 (見え方として残す)。
 RM_STRUCT(Label="道具の設定")

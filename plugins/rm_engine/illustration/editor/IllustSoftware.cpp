@@ -29,6 +29,7 @@
 #include "platform/PenInput.h"
 #include "platform/Shell.h"
 #include "rm_engine/illustration/editor/AssetOpen.h"
+#include "rm_engine/illustration/editor/BrushSize.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
@@ -289,6 +290,8 @@ public:
     void LoadView(const json::Value& view) override {
         if (!view.IsObject()) return;
         reflect::Load(reflect::TypeOf<ToolSettings>(), &tools_, view.Get("tools"), &toolsUnknowns_);
+        // 太さは 0.1 の桁 (前の版は [ ] やドラッグで細かい数が入りえた)。
+        for (float* v : {&tools_.pen.size, &tools_.eraser.size, &tools_.shape.width, &tools_.line.width}) *v = std::max(1.f, RoundTenth(*v));
         if (!Store().hadToolPressure) {
             // 前の版: 筆圧の欄は道具の設定 (Layout.json の tools.pen / tools.eraser) にあった。1 度だけ引き継ぐ。
             IllustSettings& st = Store().s;
@@ -1174,7 +1177,7 @@ private:
             mix(l.id);
             mix(std::hash<std::string>{}(l.info.name));
             mix(l.info.visible ? 1 : 0);
-            mix(static_cast<uint64_t>(l.info.opacity));
+            mix(static_cast<uint64_t>(std::lround(l.info.opacity * 10.f)));
             mix(l.info.lockAlpha ? 1 : 0);
             mix(reinterpret_cast<uintptr_t>(l.pixels.get()));
         }
@@ -1458,13 +1461,7 @@ private:
             case Tool::Line: size = &tools_.line.width; break;
             default: return;
         }
-        float s = *size;
-        if (s < 10) {
-            s += bigger ? 1.f : -1.f;
-        } else {
-            s = std::round(bigger ? s * 1.15f : s / 1.15f);
-        }
-        *size = std::clamp(s, 1.f, tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser ? 500.f : 200.f);
+        *size = NextBrushSize(*size, bigger, tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser ? 500.f : 200.f);
     }
 
     void HandleKeys(ui::Context& c) {
