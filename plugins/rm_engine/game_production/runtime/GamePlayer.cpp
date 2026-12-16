@@ -30,7 +30,8 @@ class GameFromProject final : public game::Game {
 public:
     explicit GameFromProject(game::Host& host) : host_(host) {}
 
-    bool Load(std::string* error) override {
+    // 窓を作る前: game.json とゲームの設定だけ (窓の形・タイトル)。残りは Load (起動のロゴを見せている間)。
+    bool Open(std::string* error) override {
         auto fail = [&](std::string msg) {
             if (error) *error = std::move(msg);
             return false;
@@ -39,14 +40,25 @@ public:
         const auto text = host_.Read(kGameDataPath, &err);
         if (!text) return fail(err);
         json::ParseError pe;
-        auto doc = json::Parse(*text, &pe);
-        if (!doc || doc->Get("kind").AsString() != kGameDataKind) return fail("ゲームのデータ (game.json) が壊れています");
-        if (doc->Get("format").AsInt(0) > kGameDataFormat) return fail("新しい版のエンジンで書き出したゲームです");
+        doc_ = json::Parse(*text, &pe);
+        if (!doc_ || doc_->Get("kind").AsString() != kGameDataKind) return fail("ゲームのデータ (game.json) が壊れています");
+        if (doc_->Get("format").AsInt(0) > kGameDataFormat) return fail("新しい版のエンジンで書き出したゲームです");
         reflect::Warnings warnings;
-        reflect::Load(settings_, doc->Get("settings"), &unknowns_, &warnings);
+        reflect::Load(settings_, doc_->Get("settings"), &unknowns_, &warnings);
         for (const auto& w : warnings) host_.Log(1, "ゲームの設定: " + w);
-        if (const std::string& title = doc->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
-        for (const auto& [guid, path] : doc->Get("assets").Members()) assets_[guid] = path.AsString();
+        if (const std::string& title = doc_->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
+        for (const auto& [guid, path] : doc_->Get("assets").Members()) assets_[guid] = path.AsString();
+        return true;
+    }
+
+    bool Load(std::string* error) override {
+        auto fail = [&](std::string msg) {
+            if (error) *error = std::move(msg);
+            return false;
+        };
+        if (!doc_) return fail("ゲームのデータ (game.json) を先に開いていません");
+        std::string err;
+        const json::Value* doc = &*doc_;
 
         // プラグインが出す部品の型 (そのランタイム側) と、スクリプト (Scripts.dll) の型。
         std::vector<const reflect::TypeDesc*> types, multiple;
@@ -449,6 +461,7 @@ private:
     SystemRunner runner_;
     PlayServices services_;
     std::unordered_map<std::string, std::string> assets_;  // アセット id -> .rmpak の中のパス
+    std::optional<json::Value> doc_;  // game.json (Open が読み、Load が残りを使う)
     std::unordered_map<std::string, std::optional<json::Value>> prefabs_;  // rm::Spawn の Prefab、読んだもの (nullopt: Prefab ではない)
     std::vector<std::string> scenePaths_;                   // ゲームのシーン、一覧の順
     std::vector<std::string> cameraTypes_;                  // ゲームが通して見るもの (SceneCamera)

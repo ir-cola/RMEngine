@@ -3,11 +3,15 @@
 #include "base/Json.h"
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/reflect/Data.h"
 #include "editor/export/ExportPlan.h"
 #include "editor/lang/Lang.h"
 #include "platform/Crypto.h"
+#include "platform/Gfx.h"
 #include "platform/Process.h"
 #include "platform/Shell.h"
+
+#include "resource.h"  // (IDR_LOGO_HUB: エンジンのロゴ)
 
 #include <algorithm>
 #include <format>
@@ -142,6 +146,8 @@ bool Contains(const std::string& haystack, std::string_view needle) {
 
 fs::path KitFolder() { return platform::ExeDirectory() / L"GameKit"; }
 
+std::span<const uint8_t> EngineLogoPng() { return platform::ResourceBytes(IDR_LOGO_HUB); }
+
 bool Run(const Request& r, const Report& report, std::string* error) {
     auto fail = [&](std::string msg) {
         log::Error("書き出し: {}", msg);
@@ -207,7 +213,19 @@ bool Run(const Request& r, const Report& report, std::string* error) {
 
     // ビルド番号 (exe と .rmpak) と作業フォルダ。
     std::vector<std::pair<std::string, std::string>> forNumber;
-    for (const pak::Entry& e : r.files) forNumber.push_back({e.path, e.bytes});
+    // .rmpak に入れるもの: 渡されたものと、起動のロゴ (その並びとエンジンのロゴ)。
+    std::vector<pak::Entry> files = r.files;
+    if (r.splash) {
+        const bool engine = std::any_of(r.splash->cards.begin(), r.splash->cards.end(), [](const game::SplashCard& c) { return c.image == game::kEngineLogoPath; });
+        if (engine) {
+            const std::span<const uint8_t> logo = EngineLogoPng();
+            if (logo.empty()) return fail(TrU8("エンジンのロゴの絵がエディターにありません"));
+            files.push_back({game::kEngineLogoPath, std::string(reinterpret_cast<const char*>(logo.data()), logo.size())});
+        }
+        files.push_back({game::kSplashPath, json::Write(reflect::Save(*r.splash))});
+        report(0.03f, TrU8F("起動のロゴ: {} 枚", r.splash->cards.size()));
+    }
+    for (const pak::Entry& e : files) forNumber.push_back({e.path, e.bytes});
     forNumber.push_back({"exe", r.exeName});
     forNumber.push_back({"title", r.titleUtf8});
     const uint64_t build = BuildNumber(forNumber);
@@ -249,8 +267,8 @@ bool Run(const Request& r, const Report& report, std::string* error) {
     if (!run(Quote(vs->tools / L"link.exe") + L" @link.rsp", "link")) return false;
 
     // 4. フォルダの残り。
-    report(0.75f, TrU8F("アセットを詰めています ({} 個)", r.files.size()));
-    const std::string pakBytes = pak::Write(r.files, build, platform::PakCipher(build));
+    report(0.75f, TrU8F("アセットを詰めています ({} 個)", files.size()));
+    const std::string pakBytes = pak::Write(files, build, platform::PakCipher(build));
     if (pakBytes.empty()) return fail(TrU8("アセットを暗号化できませんでした (Windows の暗号の機能 (CNG) を使えません)"));
     if (!WriteFile(r.outDir / L"Game.rmpak", pakBytes, &err)) return fail(err);
     if (!r.scriptsDll.empty()) {
@@ -301,7 +319,7 @@ bool Run(const Request& r, const Report& report, std::string* error) {
     if (!r.scriptsDll.empty()) {
         if (const auto dllBytes = ReadFile(r.outDir / L"Scripts.dll")) check(*dllBytes, "Scripts.dll");
     }
-    for (const pak::Entry& e : r.files) check(e.bytes, e.path);
+    for (const pak::Entry& e : files) check(e.bytes, e.path);
     fs::remove_all(work, ec);
     report(1.f, TrU8F("書き出しました: {}", PathToUtf8(exe)));
     return true;

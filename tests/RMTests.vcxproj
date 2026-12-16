@@ -41,8 +41,8 @@
       <AdditionalDependencies>dwmapi.lib;bcrypt.lib;shcore.lib;windowscodecs.lib;d2d1.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <ClCompile>
-      <!-- src\editor\widgets, src\editor\dock: そこにある反射型 (ThemeFile.h, NamedLayouts.h) は、そこからのパスで生成される -->
-      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);$(RMRoot)tools;$(RMRoot)src\editor\widgets;$(RMRoot)src\editor\dock;$(RMRoot)src\core\asset;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- src\editor\widgets, src\editor\dock, src\game: そこにある反射型 (ThemeFile.h, NamedLayouts.h, SplashPlan.h) は、そこからのパスで生成される -->
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);$(RMRoot)tools;$(RMRoot)src\editor\widgets;$(RMRoot)src\editor\dock;$(RMRoot)src\core\asset;$(RMRoot)src\game;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -200,6 +200,8 @@
     <ClCompile Include="TestBakedImage.cpp" />
     <ClCompile Include="..\src\core\asset\BakedImage.cpp" />
     <ClCompile Include="TestExport.cpp" />
+    <ClCompile Include="TestSplash.cpp" />
+    <ClCompile Include="..\src\game\SplashPlan.cpp" />
     <ClCompile Include="..\src\core\pak\Pak.cpp" />
     <ClCompile Include="..\src\platform\Crypto.cpp" />
     <ClCompile Include="..\src\platform\SystemInfo.cpp" />
@@ -655,7 +657,7 @@
   </ItemGroup>
   <PropertyGroup>
     <RmGenOut>$(RMRoot)build\generated\$(ProjectName)\</RmGenOut>
-    <RmGenRoots>--root "$(MSBuildProjectDirectory)" --root "$(RMRoot)plugins" --root "$(RMRoot)src\editor\widgets" --root "$(RMRoot)src\editor\dock" --root "$(RMRoot)src\core\asset"</RmGenRoots>
+    <RmGenRoots>--root "$(MSBuildProjectDirectory)" --root "$(RMRoot)plugins" --root "$(RMRoot)src\editor\widgets" --root "$(RMRoot)src\editor\dock" --root "$(RMRoot)src\core\asset" --root "$(RMRoot)src\game"</RmGenRoots>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="..\src\RM.Reflect.targets" />

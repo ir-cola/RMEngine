@@ -1,9 +1,12 @@
 #include "game/Player.h"
 
+#include "base/Json.h"
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "core/FrameStep.h"
 #include "core/pak/Pak.h"
+#include "core/reflect/Data.h"
+#include "game/Splash.h"
 #include "platform/Crypto.h"
 #include "platform/Shell.h"
 #include "platform/Window.h"
@@ -18,7 +21,9 @@
 #include <algorithm>
 
 #include <imm.h>
-#pragma comment(lib, "imm32.lib")  // (ゲームの入力欄の IME)
+#include <Xinput.h>
+#pragma comment(lib, "imm32.lib")   // (ゲームの入力欄の IME)
+#pragma comment(lib, "xinput.lib")  // (起動のロゴをパッドで飛ばす)
 
 namespace rm::game {
 
@@ -108,8 +113,9 @@ public:
         if (!gfx_.Init()) return Fail("GPU (Direct3D 11) を使えません");
         game_ = makers.front().item->create(*this);
         std::string err;
-        if (!game_ || !game_->Load(&err)) return Fail(err.empty() ? std::string("ゲームを読めませんでした") : err);
+        if (!game_ || !game_->Open(&err)) return Fail(err.empty() ? std::string("ゲームを読めませんでした") : err);
 
+        // 窓を先に出し、起動のロゴを見せている間に読む (設計 NEXT_DESIGN 16 章)。読み込みが長くても窓はすぐ出る。
         display_ = game_->GetDisplay();
         platform::WindowDesc d;
         d.title = Utf8ToWide(title_.empty() ? std::string(image_.title ? image_.title : "Game") : title_);
@@ -123,9 +129,24 @@ public:
         if (display_.mode != Game::Display::Mode::Windowed) CoverMonitor();
         if (!target_.Create(gfx_, window_.Handle(), window_.Dpi())) return Fail("描く場所 (スワップチェーン) を作れませんでした");
         // --smoke (書き出しの確認) は窓を見せない: 見えない窓のまま同じように描く (Present は隠れていても成功する)。
-        // 確認の間に画面に窓が出て、使う人の操作のじゃまにならないように。
+        // 確認の間に画面に窓が出て、使う人の操作のじゃまにならないように。起動のロゴも出さない。
         if (!smoke_) ShowWindow(window_.Handle(), SW_SHOWNORMAL);
-        DrawBlank();  // (最初のフレームは重いことがある: その間、白い窓のままにしない)
+        ReadSplash();
+        painter_.Init(gfx_.DWrite());
+        bool loaded = false;
+        if (!splash_.cards.empty() && !smoke_) {
+            if (!RunSplash(loaded, err)) return Fail(err);
+            if (quit_) {  // (ロゴの間に窓を閉じた)
+                if (loaded) game_->Stop();
+                window_.Destroy();
+                return 0;
+            }
+        }
+        if (!loaded) {
+            DrawBlank();  // (読み込みと最初のフレームは重いことがある: その間、白い窓のままにしない)
+            if (!game_->Load(&err)) return Fail(err.empty() ? std::string("ゲームを読めませんでした") : err);
+        }
+        presses_ = {};  // (ロゴを飛ばしたクリックをゲームに渡さない)
         started_ = true;
 
         auto last = std::chrono::steady_clock::now();
@@ -285,6 +306,7 @@ public:
                     target_.Resize(LOWORD(lp), HIWORD(lp));
                     // すぐに描き直す (枠をドラッグしている間、上のループは回らない)。
                     if (started_ && wp != SIZE_MINIMIZED && !drawing_) DrawFrame();
+                    if (splashing_ && wp != SIZE_MINIMIZED && !drawing_) DrawSplashFrame();
                 }
                 return 0;
             case WM_DPICHANGED:
@@ -295,6 +317,11 @@ public:
             case WM_LBUTTONDOWN:
             case WM_LBUTTONDBLCLK:
                 ++presses_.down;
+                skipAsked_ = skipAsked_ || splashing_;
+                return 0;
+            case WM_RBUTTONDOWN:
+            case WM_MBUTTONDOWN:
+                skipAsked_ = skipAsked_ || splashing_;
                 return 0;
             case WM_LBUTTONUP:
                 ++presses_.up;
@@ -316,6 +343,7 @@ public:
                 return 0;
             // ゲームの入力欄 (打っている間だけ集める。そうでないときは何もしない: Windows のまま)。
             case WM_KEYDOWN:
+                if (splashing_ && (lp & (1 << 30)) == 0) skipAsked_ = true;  // (押しっぱなしの繰り返しは数えない)
                 if (textWanted_) {
                     if (const ui::Key k = EditKey(wp); k != ui::Key::None) {
                         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0, shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -401,6 +429,134 @@ private:
         ClipCursor(nullptr);
     }
 
+    // 起動のロゴの並び (.rmpak の rm/splash.json) と、その絵のバイト列。無い・壊れている: ロゴを出さない (ゲームは止めない)。
+    // --smoke でも読んで、絵を GPU に上げられるかまで確かめる (書き出しの検査。見せはしない)。
+    void ReadSplash() {
+        splash_ = {};
+        std::string why;
+        const auto text = pak_.Read(kSplashPath, &why);
+        if (!text) return;  // (ロゴを出さない書き出し)
+        const auto doc = json::Parse(*text);
+        if (!doc) {
+            log::Warn("起動のロゴの設定 ({}) が壊れているので、ロゴを出しません", kSplashPath);
+            return;
+        }
+        reflect::Warnings warnings;
+        reflect::Load(splash_, *doc, nullptr, &warnings);
+        for (const auto& w : warnings) log::Warn("起動のロゴ: {}", w);
+        std::vector<SplashCard> cards;
+        for (SplashCard& c : splash_.cards) {
+            auto bytes = pak_.Read(c.image, &why);
+            if (!bytes) {
+                log::Warn("起動のロゴの絵 ({}) がありません: {}", c.image, why);
+                continue;
+            }
+            splashBytes_.push_back(std::move(*bytes));
+            cards.push_back(std::move(c));
+        }
+        splash_.cards = std::move(cards);
+        if (!LoadSplashImages()) {
+            splash_.cards.clear();
+            return;
+        }
+        log::Info("起動のロゴ: {} 枚{}", splash_.cards.size(), smoke_ ? " (--smoke では出しません)" : "");
+    }
+
+    // 絵を今の GPU のデバイスに上げる (始めと、GPU が失われて作り直した後)。1 枚も読めないときは false。
+    bool LoadSplashImages() {
+        splashImages_.clear();
+        bool any = false;
+        for (size_t i = 0; i < splash_.cards.size(); ++i) {
+            std::string why;
+            const auto* data = reinterpret_cast<const uint8_t*>(splashBytes_[i].data());
+            splashImages_.push_back(platform::LoadBitmapFromMemory(gfx_, target_.Context(), {data, splashBytes_[i].size()}, 0, &why));
+            if (!splashImages_.back()) log::Warn("起動のロゴの絵 ({}) を読めません: {}", splash_.cards[i].image, why);
+            any = any || splashImages_.back();
+        }
+        if (!any) log::Warn("起動のロゴの絵を 1 枚も読めないので、ロゴを出しません");
+        return any;
+    }
+
+    // 起動のロゴを順に見せ、1 枚目が浮かび上がりきったら (窓を閉じずに) ゲームを読む。読めなかったら false と err。
+    // 窓を閉じたら quit_ (そのとき読んだかは loaded)。
+    // ★ 段階 1 (設計 16-d): 読む間はロゴが止まった絵のまま (Load はこのスレッドで動く)。作業スレッドで読むのは段階 3。
+    bool RunSplash(bool& loaded, std::string& err) {
+        std::vector<float> seconds;
+        for (const SplashCard& c : splash_.cards) seconds.push_back(c.seconds);
+        splashClock_ = SplashClock(std::move(seconds), splash_.fade);
+        splashing_ = true;
+        skipAsked_ = false;
+        WORD pads[XUSER_MAX_COUNT] = {};
+        for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+            XINPUT_STATE st{};
+            if (XInputGetState(i, &st) == ERROR_SUCCESS) pads[i] = st.Gamepad.wButtons;  // (押したままのボタンは数えない)
+        }
+        auto last = std::chrono::steady_clock::now();
+        while (!splashClock_.Done() && !quit_) {
+            MSG msg;
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                if (msg.message == WM_QUIT) quit_ = true;
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (quit_) break;
+            const auto now = std::chrono::steady_clock::now();
+            splashClock_.Advance(std::chrono::duration<double>(now - last).count(), loaded);
+            last = now;
+            // 飛ばす: キー・マウスのボタン・パッドのボタン (新しく押したもの)。
+            for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+                XINPUT_STATE st{};
+                const WORD b = XInputGetState(i, &st) == ERROR_SUCCESS ? st.Gamepad.wButtons : 0;
+                if (b & ~pads[i]) skipAsked_ = true;
+                pads[i] = b;
+            }
+            if (std::exchange(skipAsked_, false) && splash_.skippable) splashClock_.Skip(loaded);
+            if (IsIconic(window_.Handle())) {
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);  // (描かないので vsync で待てない: コアを回し続けない)
+            } else if (!DrawSplashFrame()) {
+                if (!Recover() || !LoadSplashImages()) {
+                    splashing_ = false;
+                    err = "描けませんでした (GPU が失われ、作り直せませんでした)";
+                    return false;
+                }
+                continue;
+            }
+            // 1 枚目が出きった (または最小化された・もう 2 枚目): ここで読む。読む間の時間もロゴを出していた時間に数える
+            // (時計は消えるところを飛ばさない)。
+            if (!loaded && (splashClock_.FullyShown() || splashClock_.Card() > 0 || IsIconic(window_.Handle()))) {
+                loaded = true;
+                if (!game_->Load(&err)) {
+                    splashing_ = false;
+                    if (err.empty()) err = "ゲームを読めませんでした";
+                    return false;
+                }
+            }
+        }
+        splashing_ = false;
+        return true;
+    }
+
+    // 起動のロゴの今の 1 コマ (vsync で待つ: ロゴの間はコアを回し続けない)。GPU が失われたときは false。
+    bool DrawSplashFrame() {
+        ID2D1DeviceContext* dc = target_.Context();
+        if (!dc) return true;
+        drawing_ = true;
+        dc->BeginDraw();
+        dc->SetTransform(D2D1::Matrix3x2F::Identity());
+        const float scale = target_.Dpi() / 96.f;
+        const ui::Rect area{0, 0, static_cast<float>(target_.Width()) / scale, static_cast<float>(target_.Height()) / scale};
+        const size_t i = splashClock_.Card();
+        const bool any = i < splash_.cards.size() && i < splashImages_.size();
+        painter_.Begin(dc);
+        DrawSplash(painter_, area, splash_.background, any ? splashImages_[i].Get() : nullptr, any && splash_.cards[i].tint, splashClock_.Alpha());
+        painter_.End();
+        const HRESULT hr = dc->EndDraw();
+        drawing_ = false;
+        if (hr == D2DERR_RECREATE_TARGET) return false;
+        if (target_.Present(1)) return true;
+        return !gfx_.Lost();
+    }
+
     // 黒いだけの 1 枚 (窓を出した直後。失敗しても何もしない: 次の DrawFrame が見る)。
     void DrawBlank() {
         ID2D1DeviceContext* dc = target_.Context();
@@ -437,6 +593,7 @@ private:
         log::Warn("GPU が失われたので作り直します ({:08X})", static_cast<uint32_t>(gfx_.LostReason()));
         target_.Reset();
         if (!gfx_.Recreate()) return false;
+        painter_.DeviceChanged();
         return target_.Create(gfx_, window_.Handle(), window_.Dpi());
     }
 
@@ -479,6 +636,14 @@ private:
     bool started_ = false;   // ウィンドウがあって、ゲームが動いている
     bool drawing_ = false;   // DrawFrame の中 (その中では WM_SIZE は描き直さない)
     bool toldDraw_ = false;  // EndDraw の失敗を知らせた (1 回だけ)
+    // 起動のロゴ (ReadSplash・RunSplash)。
+    SplashPlan splash_;
+    std::vector<std::string> splashBytes_;  // cards と同じ順の絵のファイル (GPU を作り直したら上げ直す)
+    std::vector<Microsoft::WRL::ComPtr<ID2D1Bitmap>> splashImages_;
+    SplashClock splashClock_;
+    ui::Painter painter_;
+    bool splashing_ = false;  // ロゴを見せている (WM_SIZE はロゴを描き直す)
+    bool skipAsked_ = false;  // ロゴの間にキー・ボタンが押された
 };
 
 }  // namespace

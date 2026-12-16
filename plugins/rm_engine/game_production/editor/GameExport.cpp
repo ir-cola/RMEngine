@@ -7,6 +7,8 @@
 #include "rm_engine/game_production/runtime/GamePlayer.h"
 
 #include <algorithm>
+#include <cctype>
+#include <format>
 #include <fstream>
 #include <unordered_map>
 
@@ -117,6 +119,20 @@ std::vector<ExportAsset> CollectAssets(const GameExportInput& in) {
     return out;
 }
 
+game::SplashPlan SplashPlanOf(const SplashSettings& settings) {
+    game::SplashPlan plan;
+    plan.background = settings.background.Alpha(1);
+    plan.fade = settings.fade;
+    plan.skippable = settings.skippable;
+    if (settings.engineLogo) plan.cards.push_back({game::kEngineLogoPath, settings.seconds, true});
+    return plan;
+}
+
+std::string SplashLogoPath(size_t index, std::string extension) {
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); });
+    return std::format("rm/splash/{}{}", index + 1, extension);
+}
+
 bool MakeRequest(const GameExportInput& in, const std::vector<ExportAsset>& assets, const std::vector<const ExportBaker*>& bakers,
                  editor::exporter::Request& out, const std::function<void(const std::string&)>& note, std::string* error) {
     auto fail = [&](std::string msg) {
@@ -145,6 +161,25 @@ bool MakeRequest(const GameExportInput& in, const std::vector<ExportAsset>& asse
     out.privatePaths = {PathToUtf8(in.projectRoot)};
     if (!in.iconFile.empty()) {
         if (auto bytes = ReadAll(in.iconFile)) out.iconPng = std::move(*bytes);
+    }
+    // 起動のロゴ: エンジンのロゴ (エクスポーターが入れる) と、チームのロゴ (元の画像のまま: ゲームは WIC で読む。
+    // 画像のベイカーの DDS は使わない)。
+    {
+        game::SplashPlan plan = SplashPlanOf(in.splash);
+        for (size_t i = 0; i < in.splash.logos.size(); ++i) {
+            const SplashLogoSetting& logo = in.splash.logos[i];
+            if (logo.image.Empty()) continue;
+            const std::filesystem::path file = i < in.splashFiles.size() ? in.splashFiles[i] : std::filesystem::path();
+            const auto bytes = file.empty() ? std::nullopt : ReadAll(file);
+            if (!bytes) {
+                if (note) note(editor::TrU8F("★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません", i + 1));
+                continue;
+            }
+            const std::string path = SplashLogoPath(i, PathToUtf8(file.extension()));
+            out.files.push_back({path, *bytes});
+            plan.cards.push_back({path, logo.seconds, false});
+        }
+        if (!plan.cards.empty()) out.splash = std::move(plan);
     }
     // シーン、今の状態のまま。
     for (const auto& [path, text] : in.scenes) {

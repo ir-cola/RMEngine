@@ -275,11 +275,9 @@ inline Color AccentHighlight() { return Color{1, 1, 1, 0.22f}; }
 // テーマパックのシルエット: アクセント色で薄く (内容の後ろ。パネルの上にも)。
 inline Color OrnamentColor() { return Accent.Alpha(IsLight ? 0.10f : 0.12f); }
 
-// 色の明るさの見え方 (相対輝度。0 = 黒 .. 1 = 白。WCAG の式)。
-inline float Luminance(Color c) {
-    auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
-    return 0.2126f * lin(c.r) + 0.7152f * lin(c.g) + 0.0722f * lin(c.b);
-}
+// 色の明るさの見え方 (相対輝度) と、その上で目立つ白か黒: 式は base/Math.h に 1 つ (起動のロゴも使う)。
+using rm::InkOn;
+using rm::Luminance;
 // 2 つの色のコントラスト比 (1 .. 21。WCAG: 文字は 4.5 以上で読みやすい)。
 inline float ContrastRatio(Color a, Color b) {
     const float la = Luminance(a), lb = Luminance(b);
@@ -304,13 +302,6 @@ inline float ColorDifference(Color a, Color b) {
 inline bool SelectionStandsOut(const Palette& p) {
     return ColorDifference(p.selected, p.bg) >= 25.f && ColorDifference(p.selected, p.panel) >= 25.f &&
            ColorDifference(p.selected, p.hover) >= 15.f && ContrastRatio(p.selected, p.text) >= 4.5f;
-}
-// `bg` の上でより目立つほう、白か黒 (コントラスト比が高いほう): Hub のロゴのような
-// 単色の絵が、どのテーマでも見えるように。
-inline Color InkOn(Color bg) {
-    const float l = Luminance(bg);
-    const float onWhite = 1.05f / (l + 0.05f), onBlack = (l + 0.05f) / 0.05f;
-    return onWhite >= onBlack ? Color{1, 1, 1, 1} : Color{0, 0, 0, 1};
 }
 // アクセントの上の文字と印 (いつも白: アクセントはどちらのテーマでも同じ赤)。
 inline Color OnAccent() { return Color{1, 1, 1, 1}; }

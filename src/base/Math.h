@@ -1,6 +1,7 @@
 #pragma once
 // データ (リフレクション、保存) と描画が共有する小さな値の型。純粋。
 
+#include <cmath>
 #include <cstdint>
 
 namespace rm {
@@ -34,6 +35,19 @@ constexpr Color Mix(Color a, Color b, float t) {
 constexpr Color Shade(Color c, float amount) {
     const Color to = amount >= 0 ? Color{1, 1, 1, c.a} : Color{0, 0, 0, c.a};
     return Mix(c, to, amount >= 0 ? amount : -amount);
+}
+
+// 色の明るさの見え方 (相対輝度。0 = 黒 .. 1 = 白。WCAG の式)。
+inline float Luminance(Color c) {
+    auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    return 0.2126f * lin(c.r) + 0.7152f * lin(c.g) + 0.0722f * lin(c.b);
+}
+// `bg` の上でより目立つほう、白か黒 (コントラスト比が高いほう): Hub のロゴや起動のロゴ (game/Splash) のような
+// 1 色の絵が、どの背景でも見えるように。
+inline Color InkOn(Color bg) {
+    const float l = Luminance(bg);
+    const float onWhite = 1.05f / (l + 0.05f), onBlack = (l + 0.05f) / 0.05f;
+    return onWhite >= onBlack ? Color{1, 1, 1, 1} : Color{0, 0, 0, 1};
 }
 
 }  // namespace rm

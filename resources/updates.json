@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.172",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "書き出したゲームを開くと、最初に RM Engine のロゴが黒の背景にゆっくり浮かび上がって消えます (その間にゲームを読むので、窓はすぐに出ます)。「ゲームの設定」▸「ビルド」の「起動のロゴ」で、消す・時間・フェード・背景の色・飛ばせるか・後に出すチームのロゴを選べ、「起動のロゴを試しに見る」でその場で見られます",
+          "en": "Exported games now open with the RM Engine logo slowly fading in and out on a black background (the game loads meanwhile, so the window appears right away). In Game Settings ▸ Build, \"Startup logo\" lets you turn it off and set its duration, fade, background color, whether it can be skipped, and team logos to show after it; \"Preview the startup logos\" plays them right there"
+        }
+      ]
+    },
+    {
       "version": "0.0.171",
       "date": "2026-12-14",
       "items": [
