@@ -199,6 +199,8 @@ private:
     Workspace& Active() { return *workspaces_[active_]; }
     const Workspace& Active() const { return *workspaces_[active_]; }
     void SwitchSoftware(size_t index);
+    // アセットのファイルを開けるソフトに切り替えて開く (Software::CanOpenAsset)。開けるソフトが無ければ false。
+    bool OpenAssetInSoftware(const std::string& guid);
     std::filesystem::path LayoutFile() const;
     void LoadLayout();
     void SaveLayout();

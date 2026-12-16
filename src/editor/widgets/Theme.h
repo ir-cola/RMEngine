@@ -333,6 +333,15 @@ inline Color GizmoHot() { return Color::Hex(0xF2C230); }  // マウスの下に�
 inline Color SceneObject() { return IsLight ? Color::Hex(0xAEB4BF) : Color::Hex(0x98A2B3); }
 inline Color SceneObjectSelected() { return Mix(SceneObject(), Accent, 0.55f); }
 inline Color SceneObjectInactive() { return Mix(SceneObject(), SceneBackground(), 0.6f); }
+// --- 絵のソフト (docs/PAINT.md): キャンバスのまわりと、透明の所の市松。市松はどのテーマでも同じ (絵の色を
+// テーマに左右されずに見るため。ほかの絵のソフトと同じ白と薄い灰色)。
+inline Color CanvasBackground() { return SceneBackground(); }
+inline Color CheckerLight() { return Color::Hex(0xFFFFFF); }
+inline Color CheckerDark() { return Color::Hex(0xD6D6D6); }
+inline Color CanvasEdge() { return Color{0, 0, 0, IsLight ? 0.25f : 0.6f}; }  // 絵の縁の線
+// 色を選ぶ部品の印 (四角の中の丸・帯の線): 白い線と黒い縁 (どんな色の上でも見える)。
+inline Color PickerMark() { return Color{1, 1, 1, 1}; }
+inline Color PickerMarkEdge() { return Color{0, 0, 0, 0.6f}; }
 // カメラの形 (見えるものの線) と、ライトの形 (向き、届く範囲) と、その印。
 inline Color SceneCamera() { return Text.Alpha(IsLight ? 0.70f : 0.75f); }
 inline Color SceneLight() { return IsLight ? Color::Hex(0xC08A12) : Color::Hex(0xF2D16B); }

@@ -56,6 +56,7 @@ enum class Key : uint8_t {
     Space,  // (押している間: 3D のシーンビューが上へ飛ぶ。入力した文字は、これまでどおり文字として届く)
     F1,     // ヘルプ (2026-11-22。番号を変えないよう後ろに足す)
     B, G, I, U,  // 2D のシーンビューのタイルの道具 (筆・塗りつぶし・スポイト・四角。2026-11-27)
+    L, H, BracketLeft, BracketRight,  // 絵のソフトの道具 (直線・手のひら・[ ] 太さ。2026-12-15)
     Count,  // キーの数 (KeyDown 用)
 };
 
@@ -65,6 +66,15 @@ struct KeyEvent {
 };
 
 enum class Mouse : int { Left = 0, Right = 1, Middle = 2 };
+
+// ペンの 1 点 (Input::pen)。マウスの動きも筆圧 1 の点として入る。docs/PAINT.md 6 章。
+enum class PenSource : uint8_t { Mouse, Pen };
+struct PenSample {
+    float x = 0, y = 0;     // DIP (mouseX / mouseY と同じ)
+    float pressure = 1.f;   // 0..1 (マウス: 1)
+    PenSource source = PenSource::Mouse;
+    bool eraser = false;    // ペンの後ろ (消しゴムの側) で触っている
+};
 
 // ウィンドウが集めた、文字を打つ 1 フレーム分 (ゲーム UI の入力欄に渡す。エディターの Play は下の Input
 // から、書き出したゲームはそのウィンドウが自分で集める: game::Host::TakeTyped)。
@@ -89,6 +99,10 @@ struct Input {
     // そのとき mouseX / mouseY はドラッグを始めた所に留まる。
     float mouseDX = 0.f, mouseDY = 0.f;
     bool ctrl = false, shift = false, alt = false;
+    // そのフレームに届いたペン (とマウス) の点。メッセージごとに 1 つ (ペンは前のメッセージからの点も全部):
+    // mouseX / mouseY はフレームの最後の位置だけだが、こちらは途中も残る (速く描いても線が角ばらない)。
+    // ペンの点はペンが触れている間だけ (浮かせている間は来ない)。
+    std::vector<PenSample> pen;
 
     bool keyDown[static_cast<int>(Key::Count)] = {};  // 今押している (フレームをまたいで保つ。ウィンドウがフォーカスを失うと消す)
 
@@ -107,6 +121,7 @@ struct Input {
         chars.clear();
         keys.clear();
         imeResult.clear();
+        pen.clear();
     }
 };
 

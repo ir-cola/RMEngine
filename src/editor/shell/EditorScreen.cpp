@@ -401,6 +401,22 @@ void EditorScreen::StoreSoftwareData(std::vector<ProjectFileWrite>& files) {
     }
 }
 
+bool EditorScreen::OpenAssetInSoftware(const std::string& guid) {
+    const AssetRef ref{guid};
+    for (size_t i = 0; i < workspaces_.size(); ++i) {
+        Workspace& ws = *workspaces_[i];
+        if (!ws.software) continue;
+        const fs::path file = ws.AssetFile(ref);
+        if (file.empty() || !ws.software->CanOpenAsset(file)) continue;
+        SwitchSoftware(i);
+        Defer([this, i, file, ref] {
+            if (i < workspaces_.size() && workspaces_[i]->software) workspaces_[i]->software->OpenAsset(file, ref);
+        });
+        return true;
+    }
+    return false;
+}
+
 void EditorScreen::SwitchSoftware(size_t index) {
     if (index >= workspaces_.size() || index == active_) return;
     // フレームの外で: 古いソフトのフローティングウィンドウを壊し、新しいほうのを作る。
@@ -1374,6 +1390,7 @@ void EditorScreen::DrawAssets(ui::Context& c, Rect r) {
         ws.assetPanel->SetPreviews(&app_.GetPlugins().Registry(), [this] { RedrawAll(); });
         ws.assetPanel->SetInspector([wp](Inspectable i) { wp->Inspect(std::move(i)); },
                                     [wp](std::unique_ptr<ICommand> cmd) { wp->history.Push(std::move(cmd), false); });
+        ws.assetPanel->SetOpener([this](const std::string& guid) { return OpenAssetInSoftware(guid); });
     }
     ws.assetPanel->Draw(c, r);
 }

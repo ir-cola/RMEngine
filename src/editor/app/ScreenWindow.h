@@ -8,6 +8,7 @@
 // 動くテーマの絵 (Context::RequestFrameAfter: 約 30 fps のタイマー。最小化中・ほかのアプリが前にいる間は止める) は別。
 
 #include "platform/Gfx.h"
+#include "platform/PenInput.h"
 #include "platform/Window.h"
 #include "ui/Context.h"
 
@@ -100,6 +101,8 @@ private:
     void MouseButton(int button, LPARAM lp, bool down, bool doubleClick);
     void UpdateMouse(LPARAM lp);
     void MouseMoved(LPARAM lp);
+    void PenPointer(WPARAM wp);  // WM_POINTER* (ペン): その点を input_.pen へ (docs/PAINT.md 6 章)
+    void AddMouseSample();       // マウスの動き・押下を input_.pen へ (筆圧は WinTab から、無ければ 1)
     void UpdateMouseLock();
     void UpdateModifiers();
     void UpdateIme();
@@ -121,6 +124,8 @@ private:
     bool chainAsked_ = false;  // 前のフレームが続きを頼んだ (このフレームはその続き)
     ui::Cursor cursor_ = ui::Cursor::Arrow;
     std::vector<std::function<void()>> deferred_;
+    platform::WinTab wintab_;     // ペンの筆圧 (WinTab)。最初にマウスが動いたときに開く
+    bool penFeedbackOff_ = false;  // ペンの長押し = 右クリック などの Windows の動きを切った
 };
 
 }  // namespace rm::editor

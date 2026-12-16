@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.180",
+      "date": "2026-12-15",
+      "items": [
+        {
+          "ja": "絵のソフト「イラスト」を足しました (プラグイン。Hub で入れる): ペン・消しゴム・塗りつぶし・図形・直線、透明度つきの色、レイヤー (足す・消す・並べ替え・表示・不透明度・結合)、左右・上下反転、元に戻す、PNG の読み込みと書き出し",
+          "en": "Added the \"Illustration\" software (a plugin, install it in the Hub): pen, eraser, fill, shapes and lines, colors with transparency, layers (add, delete, reorder, show/hide, opacity, merge), horizontal and vertical flip, undo, and PNG import and export"
+        },
+        {
+          "ja": "ペンタブ・液タブの筆圧に対応しました (Windows Ink と WinTab の両方。XP-Pen・Wacom・Huion)。読み方はオプションの「ペンの読み方」で決め打ちもできます",
+          "en": "Pen tablets and pen displays now give pressure (both Windows Ink and WinTab: XP-Pen, Wacom, Huion). You can force one in the option \"Pen input\""
+        },
+        {
+          "ja": "アセットのパネルでファイルをダブルクリックすると、それを開けるソフトに切り替えて開きます (イラスト: .rmillust・.png)",
+          "en": "Double-clicking a file in the Assets panel now switches to a software that can open it and opens it there (Illustration: .rmillust and .png)"
+        }
+      ]
+    },
+    {
       "version": "0.0.179",
       "date": "2026-12-15",
       "items": [

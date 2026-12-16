@@ -74,6 +74,8 @@
     <ClCompile Include="core\pak\Pak.cpp" />
     <ClCompile Include="core\paint\Runs.cpp" />
     <ClCompile Include="core\paint\GridPaint.cpp" />
+    <ClCompile Include="core\paint\Raster.cpp" />
+    <ClCompile Include="core\paint\Stroke.cpp" />
     <ClCompile Include="core\shader\ShaderParams.cpp" />
     <ClCompile Include="editor\export\ExportPlan.cpp" />
     <ClCompile Include="platform\Gfx.cpp" />
@@ -81,6 +83,7 @@
     <ClCompile Include="platform\FileLock.cpp" />
     <ClCompile Include="platform\Shell.cpp" />
     <ClCompile Include="platform\Window.cpp" />
+    <ClCompile Include="platform\PenInput.cpp" />
     <ClCompile Include="platform\Process.cpp" />
     <ClCompile Include="platform\Crash.cpp" />
     <ClCompile Include="platform\GpuProfiler.cpp" />
@@ -156,6 +159,9 @@
     <ClInclude Include="core\asset\BakedImage.h" />
     <ClInclude Include="core\paint\Runs.h" />
     <ClInclude Include="core\paint\GridPaint.h" />
+    <ClInclude Include="core\paint\Hsv.h" />
+    <ClInclude Include="core\paint\Raster.h" />
+    <ClInclude Include="core\paint\Stroke.h" />
     <ClInclude Include="core\shader\ShaderParams.h" />
     <ClInclude Include="platform\Crash.h" />
     <ClInclude Include="platform\GpuProfiler.h" />
@@ -169,6 +175,7 @@
     <ClInclude Include="platform\Http.h" />
     <ClInclude Include="platform\Win.h" />
     <ClInclude Include="platform\Window.h" />
+    <ClInclude Include="platform\PenInput.h" />
     <ClInclude Include="ui\Context.h" />
     <ClInclude Include="ui\Painter.h" />
     <ClInclude Include="ui\FrameCache.h" />

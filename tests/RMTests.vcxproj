@@ -211,6 +211,7 @@
     <ClCompile Include="..\src\platform\SystemInfo.cpp" />
     <ClCompile Include="..\src\editor\export\ExportPlan.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
     <!-- 他の層の純粋なファイル。テストに直接コンパイルして入れる。 -->
     <ClCompile Include="..\src\core\UndoHistory.cpp" />
     <ClCompile Include="..\src\ui\TextEdit.cpp" />
@@ -405,6 +406,8 @@
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />
+    <ClCompile Include="..\src\core\paint\Raster.cpp" />
+    <ClCompile Include="..\src\core\paint\Stroke.cpp" />
     <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\ScriptClimate.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Register.cpp">
@@ -417,6 +420,8 @@
       <ObjectFileName>$(IntDir)climate_x_3d\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="TestTilemap.cpp" />
+    <ClCompile Include="TestPaint.cpp" />
+    <ClCompile Include="TestIllustPicture.cpp" />
     <ClCompile Include="TestTilemapImport.cpp" />
     <ClCompile Include="TestTerrain.cpp" />
     <ClCompile Include="TestTerrainPhysics.cpp" />

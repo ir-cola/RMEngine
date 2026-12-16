@@ -570,5 +570,7 @@
   "ファイル {} だけ (プロジェクトの名前のフォルダではないので、同じフォルダのほかの物は残します): {}": "Only the file {} (the folder isn't named after the project, so everything else in it stays): {}",
   "ごみ箱へ移す": "Move to Recycle Bin",
   "エンジンのロゴの絵がエディターにありません": "The engine logo image is missing from the editor",
-  "起動のロゴ: {} 枚": "Startup logos: {}"
+  "起動のロゴ: {} 枚": "Startup logos: {}",
+  "ペンの読み方": "Pen input",
+  "ペンタブ・液タブの筆圧をどこから読むか。自動: Windows Ink が来ればそれ、来なければ WinTab。筆圧が効かないときは、もう一方に決めて試してください": "Where pen tablet / pen display pressure is read from. Auto: Windows Ink when it arrives, otherwise WinTab. If pressure does not work, pick the other one and try again"
 }
