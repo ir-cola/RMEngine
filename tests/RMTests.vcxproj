@@ -212,6 +212,7 @@
     <ClCompile Include="..\src\editor\export\ExportPlan.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\NewPictureForm.cpp" />
     <!-- 他の層の純粋なファイル。テストに直接コンパイルして入れる。 -->
     <ClCompile Include="..\src\core\UndoHistory.cpp" />
     <ClCompile Include="..\src\ui\TextEdit.cpp" />

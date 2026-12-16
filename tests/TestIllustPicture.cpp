@@ -6,6 +6,7 @@
 #include "core/UndoHistory.h"
 #include "platform/Image.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
+#include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
 
 #include <cmath>
@@ -234,4 +235,77 @@ RM_TEST(IllustPixelsCommandUndoRedo) {
     pic.layers.pop_back();  // レイヤーを消した
     history.Redo();          // 落ちない・何もしない
     CHECK(applied == 3);
+}
+
+// 新規作成の縦・横の欄: 打った文字を数に (全角の数字・px・区切りも)。数でない・小数・負は読まない。
+RM_TEST(IllustNewFormParsesPixels) {
+    CHECK(ParsePixels("1920") == 1920);
+    CHECK(ParsePixels("  4093 ") == 4093);
+    CHECK(ParsePixels("2894px") == 2894);
+    CHECK(ParsePixels("2894 px") == 2894);
+    CHECK(ParsePixels("\xEF\xBC\x91\xEF\xBC\x92\xEF\xBC\x90\xEF\xBC\x90") == 1200);  // 全角の １２００
+    CHECK(ParsePixels("\xE3\x80\x80" "500" "\xE3\x80\x80") == 500);                        // 全角の空白
+    CHECK(ParsePixels("1,920") == 1920);
+    CHECK(ParsePixels("0") == 0);
+    CHECK(!ParsePixels(""));
+    CHECK(!ParsePixels("px"));
+    CHECK(!ParsePixels("abc"));
+    CHECK(!ParsePixels("12.5"));
+    CHECK(!ParsePixels("-5"));
+    CHECK(!ParsePixels("1 2"));
+    CHECK(!ParsePixels(",5"));
+    CHECK(!ParsePixels("99999999999999"));
+}
+
+// 作れるか: 名前・縦・横の順に、最初の問題を 1 つ。上限は絵の上限 (paint::Raster::kMaxSide) と同じ。
+RM_TEST(IllustNewFormChecksNameAndRange) {
+    NewPictureForm f{"新しい絵", "4093", "2894"};
+    FormCheck chk = CheckForm(f);
+    CHECK(chk.Ok() && chk.height == 4093 && chk.width == 2894 && chk.name == "新しい絵");
+    f.name = "  ";
+    CHECK(CheckForm(f).problem == FormProblem::NameEmpty);
+    f.name = "a/b";
+    CHECK(CheckForm(f).problem == FormProblem::NameBadChar);
+    f.name = "end.";
+    CHECK(CheckForm(f).problem == FormProblem::NameBadChar);
+    f.name = " 表紙 ";
+    CHECK(CheckForm(f).name == "表紙");
+    f.height = "x";
+    CHECK(CheckForm(f).problem == FormProblem::HeightNotNumber);
+    f.height = "0";
+    CHECK(CheckForm(f).problem == FormProblem::HeightTooSmall);
+    f.height = std::to_string(paint::Raster::kMaxSide + 1);
+    CHECK(CheckForm(f).problem == FormProblem::HeightTooLarge);
+    f.height = std::to_string(paint::Raster::kMaxSide);
+    CHECK(CheckForm(f).Ok());
+    f.width = "";
+    CHECK(CheckForm(f).problem == FormProblem::WidthNotNumber);
+    f.width = "0";
+    CHECK(CheckForm(f).problem == FormProblem::WidthTooSmall);
+    f.width = "9000";
+    CHECK(CheckForm(f).problem == FormProblem::WidthTooLarge);
+}
+
+// テンプレート 8 つ (横 x 縦) と、入れ替え。押すと欄に入り、そのあと欄は自由に直せる。
+RM_TEST(IllustNewFormPresetsAndSwap) {
+    const auto presets = SizePresets();
+    CHECK(presets.size() == 8);
+    for (const SizePreset& p : presets) {
+        CHECK(p.width >= 1 && p.height >= 1 && p.width <= paint::Raster::kMaxSide && p.height <= paint::Raster::kMaxSide);
+    }
+    CHECK(presets[0].width == 2894 && presets[0].height == 4093);  // A4 350dpi (縦長)
+    CHECK(presets[4].width == 4000 && presets[4].height == 7000);  // Live2D
+    CHECK(presets[5].width == 1500 && presets[5].height == 500);   // Twitter のヘッダー (横長)
+    NewPictureForm f{"a", "1", "1"};
+    f.Apply(presets[5]);
+    CHECK(f.width == "1500" && f.height == "500");
+    CHECK(f.Matches(presets[5]) && !f.Matches(presets[0]));
+    f.Swap();
+    CHECK(f.width == "500" && f.height == "1500");
+    CHECK(!f.Matches(presets[5]));
+    f.height = "abc";  // (打ちかけの文字もそのまま入れ替える)
+    f.Swap();
+    CHECK(f.width == "abc" && f.height == "500");
+    // 一番大きいテンプレートの 1 レイヤーのメモリ: 4000 x 7000 x 4 = 約 107 MB
+    CHECK(LayerBytes(4000, 7000) == 112'000'000ull);
 }

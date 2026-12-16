@@ -124,6 +124,8 @@ void InitIcons(platform::Gfx& gfx);
 // --- ボタン ----------------------------------------------------------------------------------
 bool Button(ui::Context& c, std::string_view id, const ui::Rect& r, std::wstring_view label,
             ButtonKind kind = ButtonKind::Secondary, bool enabled = true);
+// 選べる決まった値のボタン (新しい絵の大きさのテンプレート): 左に名前、右に薄く中身 (大きさ)。`selected`: 今の値と同じ。
+bool PresetButton(ui::Context& c, std::string_view id, const ui::Rect& r, std::wstring_view name, std::wstring_view detail, bool selected);
 // `label` の Button がちょうど入る幅 (太字でも: Primary とほかを切り替えても幅が変わらない)。
 float ButtonWidth(ui::Context& c, std::wstring_view label);
 // アイコンのある小さな四角のボタン (Ghost の見た目: マウスの下のときだけ面が出る)。

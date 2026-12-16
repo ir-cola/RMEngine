@@ -736,6 +736,28 @@ bool Button(ui::Context& c, std::string_view idStr, const Rect& r, std::wstring_
     return enabled && b.clicked;
 }
 
+bool PresetButton(ui::Context& c, std::string_view idStr, const Rect& r, std::wstring_view name, std::wstring_view detail, bool selected) {
+    auto& p = c.P();
+    const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(idStr), r);
+    const bool down = b.held && b.hovered;
+    DrawSurface(c, r, down ? Surface::Pressed : selected ? Surface::Selected : b.hovered ? Surface::Hovered : Surface::Raised);
+    const Rect inner = r.Inset(10, 0, 10, 0);
+    ui::TextStyle ts;
+    ts.size = theme::FontSize;
+    ts.bold = selected;
+    ts.color = theme::Text;
+    ts.ellipsis = true;
+    const float detailW = std::min(inner.w * 0.6f, std::ceil(p.TextWidth(detail, theme::FontSize - 1)) + 2);
+    p.Text({inner.x, inner.y, inner.w - detailW - 6, inner.h}, name, ts);
+    ui::TextStyle ds;
+    ds.size = theme::FontSize - 1;
+    ds.h = ui::HAlign::Right;
+    ds.color = selected ? theme::Text : theme::TextDim;
+    ds.ellipsis = true;
+    p.Text({inner.Right() - detailW, inner.y, detailW, inner.h}, detail, ds);
+    return b.clicked;
+}
+
 // Button と Segmented の文字の大きさと、その左右の余白 (描くのと幅を測るので同じ値)。
 constexpr float kButtonPad = 10.f, kSegmentText = 12.f, kSegmentPad = 8.f;
 
