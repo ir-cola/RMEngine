@@ -115,6 +115,17 @@ public:
         (void)thing;
         (void)onto;
     }
+    // 省略可: ツリーの外から運んできたものを、行の間に入れられるか / 入れた (イラスト: アセットの画像を新しいレイヤーに)。
+    // 行き先は並べ替えのドラッグと同じ線で出す。parent / index は Move と同じ (表示の順)。
+    virtual bool CanInsert(const w::DragThing& thing) const {
+        (void)thing;
+        return false;
+    }
+    virtual void Insert(const w::DragThing& thing, ItemId parent, size_t index) {
+        (void)thing;
+        (void)parent;
+        (void)index;
+    }
 };
 
 // ツリーごと (ソフトごとに 1 つ): 選択、開いている / 閉じている項目、検索、名前変更、ドラッグ。

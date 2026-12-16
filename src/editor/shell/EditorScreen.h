@@ -151,6 +151,7 @@ private:
         bool Unsaved() const override { return editor_.dirty_; }
         bool SaveProject() override { return editor_.Save(); }
         void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) override;
+        void AskUnsavedChanges(std::wstring name, std::function<void()> proceed) override;
         void ClearHistory() override {
             history.Clear();  // (保存した位置にいたかどうかは残る)
             editor_.RefreshDirty();
@@ -250,6 +251,10 @@ private:
     std::wstring askTitle_;
     std::vector<std::wstring> askButtons_;
     std::function<void(int)> askDone_;
+    // Modal::UnsavedChanges をソフトが出した (SoftwareHost::AskUnsavedChanges): 閉じるものの名前と、続き。
+    // 続きが空: エディターの窓を閉じる確認 (pendingClose_)。
+    std::wstring unsavedName_;
+    std::function<void()> unsavedThen_;
     std::wstring installName_;
     std::vector<PluginId> installPlan_;
     // 名前付きレイアウトのダイアログ

@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.184",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: アセットのパネルの絵 (.rmillust) をキャンバスにドラッグ & ドロップすると、その絵に切り替わるようにしました。保存していない変更があるときは、エディターの窓を閉じるときと同じダイアログで聞きます",
+          "en": "Illustration: dragging a picture (.rmillust) from the Assets panel onto the canvas now switches to that picture. If there are unsaved changes, it asks with the same dialog as closing the editor window"
+        },
+        {
+          "ja": "イラスト: アセットのパネルの画像を右の階層 (レイヤー) に落とすと、落とした所に新しいレイヤーとして入るようにしました (名前はファイル名。Ctrl+Z で戻せます)",
+          "en": "Illustration: dropping an image from the Assets panel onto the hierarchy (layers) now adds it as a new layer where you dropped it (named after the file; Ctrl+Z undoes it)"
+        }
+      ]
+    },
+    {
       "version": "0.0.183",
       "date": "2026-12-16",
       "items": [

@@ -216,6 +216,12 @@ public:
     // `done` は押されたものを受け取り、閉じられたとき (Esc) は -1。同時に 2 つ以上は出さない:
     // 別の質問が開いている間にした質問は、すぐ -1 を返す。
     virtual void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) = 0;
+    // 保存していない変更を、エディターの窓を閉じるときと同じダイアログで聞く (同じ文・同じボタン:
+    // 「「name」の変更を保存しますか？」と キャンセル / 保存せずに閉じる / 保存して閉じる)。name: 閉じるもの (絵の名前など)。
+    // 保存して閉じる: プロジェクトを保存し、できたら `proceed`。保存せずに閉じる: `proceed`。キャンセル・Esc・
+    // 別のダイアログ (窓を閉じる確認など) に替わった: 何もしない。`proceed` は描画の外で呼ぶ (ScreenWindow::Defer)。
+    // 別のダイアログが開いている間は聞かない (何もしない)。
+    virtual void AskUnsavedChanges(std::wstring name, std::function<void()> proceed) = 0;
     // このソフトの履歴を忘れる (その項目は、もう無いデータを指している: 別のシーンを開いた)。
     // プロジェクトは、保存済みか未保存かそのままにしておく。
     virtual void ClearHistory() = 0;

@@ -3195,26 +3195,33 @@ void EndDragThing(ui::Context& c) {
 
 const DragThing* DraggedThing() { return Drag().active ? &Drag().thing : nullptr; }
 
-const DragThing* DropTarget(ui::Context& c, const Rect& r, const std::function<bool(const DragThing&)>& accepts) {
+DropHover HoverDrop(ui::Context& c, const Rect& r, const std::function<bool(const DragThing&)>& accepts) {
     DragState& d = Drag();
     if (d.elsewhere == &c) {
         // 別のウィンドウでドラッグして、これの上に来た。
         const bool over = r.Contains(d.x, d.y) && c.CurrentClip().Contains(d.x, d.y);
-        if (!over || (accepts && !accepts(d.elsewhereThing))) return nullptr;
-        c.P().StrokeRoundRect(r.Inset(-1), theme::Radius, theme::Accent, 2.f);
-        if (!d.released) return nullptr;
-        d.released = false;
-        d.elsewhere = nullptr;
-        return &d.elsewhereThing;  // 次のドラッグまで有効
+        if (!over || (accepts && !accepts(d.elsewhereThing))) return {};
+        const DropHover h{&d.elsewhereThing, d.released, d.x, d.y};  // (elsewhereThing は次のドラッグまで有効)
+        if (d.released) {
+            d.released = false;
+            d.elsewhere = nullptr;
+        }
+        return h;
     }
     const DragThing* t = DraggedThing();
     const bool released = c.MouseReleased();
     // (ボタンを押している間か、離した直後だけ: パネルがなくなったドラッグは何も残さない)
-    if (!t || (!c.In().down[0] && !released) || !c.IsHovered(r) || (accepts && !accepts(*t))) return nullptr;
+    if (!t || (!c.In().down[0] && !released) || !c.IsHovered(r) || (accepts && !accepts(*t))) return {};
     Drag().accepted = true;
-    c.P().StrokeRoundRect(r.Inset(-1), theme::Radius, theme::Accent, 2.f);
     c.RequestRedraw();
-    return released ? t : nullptr;  // その上で離した
+    return {t, released, c.In().mouseX, c.In().mouseY};
+}
+
+const DragThing* DropTarget(ui::Context& c, const Rect& r, const std::function<bool(const DragThing&)>& accepts) {
+    const DropHover h = HoverDrop(c, r, accepts);
+    if (!h.thing) return nullptr;
+    c.P().StrokeRoundRect(r.Inset(-1), theme::Radius, theme::Accent, 2.f);
+    return h.released ? h.thing : nullptr;  // その上で離した
 }
 
 bool TakeDragAccepted() {
