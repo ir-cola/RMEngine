@@ -167,5 +167,8 @@
   "直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます": "Diameter (pixels, in 0.1 steps). [ and ] also change it",
   "(ピクセル。0.1 刻み)": "(pixels, in 0.1 steps)",
   "(ピクセル。0.1 刻み)。Shift を押しながらドラッグすると 45 度ごとの向き": "(pixels, in 0.1 steps). Drag with Shift held to snap to 45-degree steps",
-  "レイヤー全体の濃さ (%。0.1 刻み)": "Opacity of the whole layer (%, in 0.1 steps)"
+  "レイヤー全体の濃さ (%。0.1 刻み)": "Opacity of the whole layer (%, in 0.1 steps)",
+  "濃度": "Density",
+  "1 押しの濃さ (%)。100 より低いと、1 本の中でも同じ所をこするほど濃くなります (不透明度まで)": "Strength of each dab (%). Below 100, rubbing the same spot builds up even within one stroke (up to the opacity)",
+  "1 押しで消す濃さ (%)。100 より低いと、同じ所をこするほど消えます (不透明度まで)": "How much each dab erases (%). Below 100, rubbing the same spot erases more (up to the opacity)"
 }

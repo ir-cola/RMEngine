@@ -83,6 +83,10 @@ struct StrokeShape {
     float minSize = 0.f;         // 筆圧 0 のときの太さ (size に対する割合 0..1)
 };
 float DabRadius(const StrokeShape& s, float pressure);
+// 筆の「濃度」(0..1) を 1 押しの濃さ (MaskedPaint::Paint::flow) に直す。1 押しは直径 x spacing ごとなので、
+// 1 か所に約 1 / spacing 回重なる。1 回なぞったとき真ん中が「濃度」の割合になるように、
+// 1 - (1 - 濃度)^spacing にする (間隔を変えても、1 回なぞった濃さは変わらない)。濃度 1 は 1。
+float DabFlow(float density, float spacing);
 float DabStrength(const StrokeShape& s, float pressure);
 
 // 点の並びを、間隔ごとの 1 押しに分ける。筆圧は点の間を直線でつなぐ。最初の点で 1 押し。

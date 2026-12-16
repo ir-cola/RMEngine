@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.188",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペンと消しゴムに「濃度」を足しました。低くすると、同じ所をこするほど濃く (消しゴムはよく消える) なり、不透明度で止まります",
+          "en": "Illustration: added Density to the pen and eraser. Lower it and rubbing the same spot builds up (or erases more), stopping at the opacity"
+        }
+      ]
+    },
+    {
       "version": "0.0.187",
       "date": "2026-12-17",
       "items": [

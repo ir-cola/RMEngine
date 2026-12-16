@@ -12,6 +12,12 @@ float DabRadius(const StrokeShape& s, float pressure) {
     return std::max(0.5f, s.size * 0.5f * k);
 }
 
+float DabFlow(float density, float spacing) {
+    density = std::clamp(density, 0.f, 1.f);
+    if (density >= 1.f) return 1.f;
+    return 1.f - std::pow(1.f - density, std::clamp(spacing, 0.01f, 1.f));
+}
+
 float DabStrength(const StrokeShape& s, float pressure) { return s.pressureOpacity ? std::clamp(pressure, 0.f, 1.f) : 1.f; }
 
 void CurveSmoother::Begin() { count_ = 0; }

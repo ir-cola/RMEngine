@@ -55,6 +55,49 @@ RM_TEST(PaintStrokeDoesNotBuildUpWithinOneStroke) {
     CHECK(r.At(8, 8).a >= 191 && r.At(8, 8).a <= 192);  // 0.5 + 0.5 x 0.5 = 0.75
 }
 
+RM_TEST(PaintDensityBuildsUpToTheOpacity) {
+    // 濃度 (flow) 30%・不透明度 50%: 1 回目は薄く、同じ所をこするほど濃くなり、50% で止まる。
+    Raster r(16, 16);
+    MaskedPaint p;
+    p.Begin(&r, {.color = {0, 0, 255, 255}, .opacity = 0.5f, .flow = 0.3f});
+    p.Dab(8, 8, 3, 1, 1);
+    const int first = r.At(8, 8).a;
+    CHECK(first >= 37 && first <= 39);  // 0.3 x 0.5 = 0.15
+    p.Dab(8, 8, 3, 1, 1);
+    const int second = r.At(8, 8).a;
+    CHECK(second > first);
+    for (int i = 0; i < 200; ++i) p.Dab(8, 8, 3, 1, 1);
+    CHECK(r.At(8, 8).a == 128);  // 不透明度で止まる (越えない)
+    p.End();
+    // 濃度 1 は前と同じ (重ねても濃くならない)。
+    Raster q(16, 16);
+    p.Begin(&q, {.color = {0, 0, 255, 255}, .opacity = 0.5f, .flow = 1.f});
+    p.Dab(8, 8, 3, 1, 1);
+    p.Dab(8, 8, 3, 1, 1);
+    CHECK(q.At(8, 8).a == 128);
+    p.End();
+    // 消しゴムも: 濃度 50% で 1 回は半分ほど、こすると全部消える。
+    Raster e(16, 16, {10, 20, 30, 255});
+    p.Begin(&e, {.erase = true, .flow = 0.5f});
+    p.Dab(8, 8, 3, 1, 1);
+    CHECK(e.At(8, 8).a >= 126 && e.At(8, 8).a <= 129);
+    for (int i = 0; i < 100; ++i) p.Dab(8, 8, 3, 1, 1);
+    CHECK(e.At(8, 8).a == 0);
+    p.End();
+}
+
+RM_TEST(PaintDabFlowMatchesOnePassDensity) {
+    CHECK(DabFlow(1.f, 0.1f) == 1.f);
+    CHECK(DabFlow(0.f, 0.1f) == 0.f);
+    // 1 / spacing 回重ねると、ちょうど「濃度」になる。
+    for (const float spacing : {0.05f, 0.1f, 0.25f}) {
+        const float f = DabFlow(0.3f, spacing);
+        float m = 0;
+        for (int i = 0; i < static_cast<int>(std::round(1.f / spacing)); ++i) m += (1.f - m) * f;
+        CHECK(std::fabs(m - 0.3f) < 1e-3f);
+    }
+}
+
 RM_TEST(PaintEraseAndLockAlpha) {
     Raster r(8, 8, {10, 20, 30, 255});
     r.Set(0, 0, {0, 0, 0, 0});

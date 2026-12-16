@@ -210,12 +210,12 @@ void LoadSettingsOnce() {
 // 筆 (ペン・消しゴム) の設定の、どちらにもある欄 (筆圧の効きはイラストの設定から)。
 struct BrushValues {
     float size = 1;
-    int opacity = 100, hardness = 100, minSize = 0;
+    int opacity = 100, density = 100, hardness = 100, minSize = 0;
     bool pressureSize = false, pressureOpacity = false;
 };
 template <class S>
 BrushValues BrushOf(const S& s, const ToolPressure& tp) {
-    return {s.size, s.opacity, s.hardness, tp.minSize, tp.size, tp.opacity};
+    return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity};
 }
 
 enum class Drag { None, Paint, Shape, Line, Pan };
@@ -1276,7 +1276,9 @@ private:
         shape.pressureOpacity = b.pressureOpacity;
         shape.minSize = b.minSize / 100.f;
         tip_ = std::make_unique<paint::RoundTip>(b.hardness / 100.f);
-        painter_.Begin(layer.pixels.get(), PaintFor(layer, b.opacity, erase));
+        paint::MaskedPaint::Paint how = PaintFor(layer, b.opacity, erase);
+        how.flow = paint::DabFlow(std::clamp(b.density, 1, 100) / 100.f, shape.spacing);
+        painter_.Begin(layer.pixels.get(), how);
         filter_->Begin();
         smoother_.Begin();
         spacer_.Begin(shape);
