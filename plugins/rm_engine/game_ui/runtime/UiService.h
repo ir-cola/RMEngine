@@ -45,7 +45,7 @@ inline constexpr float kRepeatEvery = 0.12f;  // ... この間隔でまた 1 歩
 
 // このフレームのアクションが言っていること (純粋: テストは自分のフレームを渡す)。
 struct UiKeys {
-    int dx = 0, dy = 0;          // このフレームに押された向き (画面 Y は下向き。強いほうの向きだけ)
+    int dx = 0, dy = 0;          // このフレームに押された向き (画面 Y は下向き。斜めもある)
     int holdDx = 0, holdDy = 0;  // 今押しっぱなしの向き
     bool submit = false;         // UISubmit が押された
     bool cancel = false;         // UICancel が押された
@@ -90,11 +90,19 @@ struct UiFocus {
     bool scriptChose = false;  // 前のフレームから、スクリプトが `focus` を選んだ (そのウィンドウが手前に来ても保つ)
     std::optional<Vec2> lastPointer;
     int heldDx = 0, heldDy = 0;  // 押しっぱなしの向き: 繰り返す
+    int waitDx = 0, waitDy = 0;  // 斜めの同時押しを待っている上下左右の 1 歩 (waitLeft > 0 の間)
+    float waitLeft = 0;
     float heldFor = 0, repeatAt = 0;
     bool started = false;        // 最初に表示されたウィンドウは分かっている (どれも 戻る では閉じない)
     std::vector<int> shown;      // 前のフレームに表示されていたウィンドウ
     std::vector<UiVisit> visits; // それ以降に開いたウィンドウ、古いものが先
 };
+
+// 斜めの同時押しを待つ (キーや十字キーの 2 つは指で少しずれて入る): `waits` (今のボタンの隣の斜めに線が
+// ある。WaitsForDiagonal) なら、新しく押した上下左右の 1 歩をこの秒だけ止め、その間にもう 1 つ入れば斜め、
+// 待ちきるか離せば上下左右。`waits` でなければ今までどおりすぐ。
+inline constexpr float kDiagonalWait = 0.06f;
+void WaitForDiagonal(UiKeys& keys, UiFocus& state, float dt, bool waits);
 
 // 1 フレームがしたこと。
 struct UiStep {

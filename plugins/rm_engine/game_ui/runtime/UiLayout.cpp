@@ -667,16 +667,135 @@ int MoveFocus(const UiTree& tree, int canvas, int current, int dx, int dy) {
     return best;
 }
 
-int NextButton(const UiTree& tree, int canvas, int current, int dx, int dy) {
-    // まずその向きの自分のリンク (上 / 下 / 左 / 右で移る先)。それが、押せるそのウィンドウのボタン
-    // のとき。そうでなければ、画面でその向きに一番近いもの。
-    if (const UiNode* from = tree.Find(current); from && from->button && (dx != 0) != (dy != 0)) {
-        const UiButton& b = *from->button;
-        const EntityRef& link = dy < 0 ? b.up : dy > 0 ? b.down : dx < 0 ? b.left : b.right;
-        const UiNode* to = link.id ? tree.Find(static_cast<int>(link.id)) : nullptr;
-        if (to && to->canvas == canvas && to->button && to->button->interactable) return to->entity;
+namespace {
+
+// その向きの線の先: `canvas` の押せるボタン (消えていく途中ではない) のとき。
+const UiNode* Linked(const UiTree& tree, int canvas, const UiButton& b, UiDir d) {
+    const EntityRef& link = LinkOf(b, d);
+    const UiNode* to = link.id ? tree.Find(static_cast<int>(link.id)) : nullptr;
+    if (to && to->canvas == canvas && Pressable(to->button) && !to->closing) return to;
+    return nullptr;
+}
+
+}  // namespace
+
+UiDir DirOf(int dx, int dy) {
+    const int x = dx > 0 ? 1 : dx < 0 ? -1 : 0, y = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+    if (y < 0) return x < 0 ? UiDir::UpLeft : x > 0 ? UiDir::UpRight : UiDir::Up;
+    if (y > 0) return x < 0 ? UiDir::DownLeft : x > 0 ? UiDir::DownRight : UiDir::Down;
+    return x < 0 ? UiDir::Left : UiDir::Right;
+}
+
+void DirStep(UiDir d, int& dx, int& dy) {
+    static constexpr int kX[kUiDirCount] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static constexpr int kY[kUiDirCount] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    dx = kX[static_cast<int>(d)];
+    dy = kY[static_cast<int>(d)];
+}
+
+const EntityRef& LinkOf(const UiButton& b, UiDir d) {
+    switch (d) {
+        case UiDir::Up: return b.up;
+        case UiDir::UpRight: return b.upRight;
+        case UiDir::Right: return b.right;
+        case UiDir::DownRight: return b.downRight;
+        case UiDir::Down: return b.down;
+        case UiDir::DownLeft: return b.downLeft;
+        case UiDir::Left: return b.left;
+        default: return b.upLeft;
     }
-    return MoveFocus(tree, canvas, current, dx, dy);
+}
+EntityRef& LinkOf(UiButton& b, UiDir d) { return const_cast<EntityRef&>(LinkOf(static_cast<const UiButton&>(b), d)); }
+
+int NextButton(const UiTree& tree, int canvas, int current, int dx, int dy) {
+    const UiNode* from = tree.Find(current);
+    if (!from || (dx == 0 && dy == 0)) return current;
+    const UiDir d = DirOf(dx, dy);
+    if (from->button) {
+        const UiButton& b = *from->button;
+        if (const UiNode* to = Linked(tree, canvas, b, d)) return to->entity;
+        if (Diagonal(d)) return current;  // 斜めは線を引いた所だけ
+        // 隣の斜めの線。両方あれば、押した向きにより進む方 (同じなら近い方)。
+        const UiNode* a = Linked(tree, canvas, b, Turned(d, -1));
+        const UiNode* c = Linked(tree, canvas, b, Turned(d, 1));
+        if (a && c) {
+            const Vec2 o = Center(*from), pa = Center(*a), pc = Center(*c);
+            const float alongA = (pa.x - o.x) * static_cast<float>(dx) + (pa.y - o.y) * static_cast<float>(dy);
+            const float alongC = (pc.x - o.x) * static_cast<float>(dx) + (pc.y - o.y) * static_cast<float>(dy);
+            if (std::abs(alongA - alongC) > 0.5f) return alongA > alongC ? a->entity : c->entity;
+            const float da = std::hypot(pa.x - o.x, pa.y - o.y), dc = std::hypot(pc.x - o.x, pc.y - o.y);
+            return dc < da ? c->entity : a->entity;
+        }
+        if (a || c) return (a ? a : c)->entity;
+    } else if (dx != 0 && dy != 0) {
+        return current;
+    }
+    const int closest = MoveFocus(tree, canvas, current, dx, dy);
+    if (closest != current) return closest;
+    const UiNode* cn = tree.Find(canvas);
+    if (cn && cn->canvasPart && cn->canvasPart->wrap) return WrapFocus(tree, canvas, current, dx, dy);
+    return current;
+}
+
+int WrapFocus(const UiTree& tree, int canvas, int current, int dx, int dy) {
+    const UiNode* from = tree.Find(current);
+    if (!from || (dx != 0) == (dy != 0)) return current;
+    const Vec2 o = Center(*from);
+    const float fx = static_cast<float>(dx), fy = static_cast<float>(dy);
+    // 押した向きに一番手前 (= 反対側の一番端) を 0 として、そこからの奥行き + 横のずれ x 2。
+    float first = std::numeric_limits<float>::max();
+    for (const UiNode& n : tree.nodes) {
+        if (n.canvas != canvas || n.entity == current || !Pressable(n.button) || n.closing) continue;
+        const Vec2 c = Center(n);
+        first = std::min(first, c.x * fx + c.y * fy);
+    }
+    int best = current;
+    float bestScore = std::numeric_limits<float>::max();
+    for (const UiNode& n : tree.nodes) {
+        if (n.canvas != canvas || n.entity == current || !Pressable(n.button) || n.closing) continue;
+        const Vec2 c = Center(n);
+        const float depth = c.x * fx + c.y * fy - first;
+        const float aside = std::abs((c.x - o.x) * fy - (c.y - o.y) * fx);
+        const float score = depth + aside * 2.f;
+        if (score < bestScore) {
+            bestScore = score;
+            best = n.entity;
+        }
+    }
+    return best;
+}
+
+bool WaitsForDiagonal(const UiTree& tree, int canvas, int current, int dx, int dy) {
+    const UiNode* from = tree.Find(current);
+    if (!from || !from->button || (dx != 0) == (dy != 0)) return false;
+    const UiDir d = DirOf(dx, dy);
+    return Linked(tree, canvas, *from->button, Turned(d, -1)) || Linked(tree, canvas, *from->button, Turned(d, 1));
+}
+
+std::vector<UiLinkEdit> WireLinks(const std::function<int(int entity, UiDir d)>& linkOf, int from, UiDir d, int to) {
+    std::vector<UiLinkEdit> out;
+    if (!from || from == to) return out;
+    // 同じ欄は最後に決めたものだけ。今と同じ値なら書かない。
+    auto put = [&](int entity, UiDir dir, int value) {
+        for (UiLinkEdit& e : out) {
+            if (e.entity == entity && e.dir == dir) {
+                e.to = value;
+                return;
+            }
+        }
+        out.push_back({entity, dir, value});
+    };
+    const UiDir back = Opposite(d);
+    const int old = linkOf(from, d);
+    if (old && old != to && linkOf(old, back) == from) put(old, back, 0);
+    if (to) {
+        const int oldBack = linkOf(to, back);
+        if (oldBack && oldBack != from && linkOf(oldBack, d) == to) put(oldBack, d, 0);
+        put(to, back, from);
+    }
+    put(from, d, to);
+    std::erase_if(out, [&](const UiLinkEdit& e) { return linkOf(e.entity, e.dir) == e.to; });
+    return out;
 }
 
 // --- ボタンの見え方 ----------------------------------------------------------------------------

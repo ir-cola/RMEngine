@@ -52,6 +52,12 @@ constexpr float kClickSlop = 4.f;    // これより動かない押下はクリ�
 constexpr float kMinZoom = 0.1f, kMaxZoom = 10.f;
 constexpr float kSnapReach = 6.f;    // パネル上の DIP: 辺がどれだけ近づくと吸着するか
 constexpr double kForgetSeconds = 2.0;  // 絵とフォントはこの間隔で読み直す (ファイルが変わるかもしれない)
+constexpr float kWireKnob = 16.f;       // 配線のつまみ: ボタンの枠からこれだけ外 (大きさのハンドルと重ならない)
+constexpr float kWireKnobRadius = 4.f;
+constexpr float kWireReach = 7.f;       // マウスがつまみにどれだけ近ければ掴めるか
+
+// 移る先の欄の名前 (UiDir の順: UiButton の欄)。
+constexpr const char* kLinkField[kUiDirCount] = {"up", "upRight", "right", "downRight", "down", "downLeft", "left", "upLeft"};
 
 UiBox ToBox(const Rect& r) { return {r.x, r.y, r.w, r.h}; }
 
@@ -159,6 +165,7 @@ public:
         DrawGuides(c, game, toDc, gs, screen);
         DrawSnapping(c, r, toDc);
         DrawSelection(c, host, toDc);
+        if (state_.wiring && !host.playing) DrawWiring(c, toDc);
         // (操作の説明はヘルプに: 2026-11-20 から画面には出さない)
         if (!host.playing) {
             DropPicture(c, r, host, toDc);
@@ -169,6 +176,7 @@ public:
         if (row2 && !host.playing) DrawRow2(c, *row2, host);
         if (alignBar && !host.playing) DrawAlignBar(c, *alignBar, host);
         if (!host.playing) DrawAnchorMenu(c, host);
+        if (!host.playing) DrawWireMenu(c, host);
     }
 
     void LoadState(const json::Value& s) override {
@@ -184,7 +192,8 @@ private:
     // --- 帯: セーフエリア / アンカー の切り替え、拡大、吸着 ----------------------------------------
     static std::optional<Rect> Strip(const Rect& r) {
         if (r.w < 640 || r.h < kBarH + 40) return std::nullopt;
-        return Rect{r.x + 8, r.y + 6, 624, kBarH - 4};
+        // (配線のボタンは幅があるときだけ: 右の端)
+        return Rect{r.x + 8, r.y + 6, r.w >= 720 ? 696.f : 624.f, kBarH - 4};
     }
 
     void DrawStrip(ui::Context& c, const Rect& s) {
@@ -218,6 +227,15 @@ private:
         }
         if (c.IsHovered(grid)) w::Tooltip(c, Tr(L"格子に吸い付ける。右の数が格子の間隔 (キャンバスの基準の解像度の単位)"));
         w::NumberField(c, "ui_grid_step", step, state_.gridStep, 1, 1000, gridText_);
+        if (s.w < 690) return;
+        const Rect wiring{s.x + 632, s.y, 64, s.h};
+        if (w::Button(c, "ui_wiring", wiring, Tr(L"配線"), state_.wiring ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            state_.wiring = !state_.wiring;
+            wireDrag_ = {};
+        }
+        if (c.IsHovered(wiring)) {
+            w::Tooltip(c, Tr(L"キーやパッドでボタンを選ぶときの移る先 (8 方向) を線で見せる。ボタンのまわりのつまみをドラッグして別のボタンで離すと、その向きの線を引きます (戻りの線も一緒に)。つまみの右クリックで消す。点線は線を引いていない向きが置いた位置で自動で行く先"));
+        }
     }
 
     // --- 整列バー (2 つ以上選んだとき): 揃える、等間隔に並べる -----------------------------------
@@ -657,7 +675,7 @@ private:
     // `pivotFirst` (Shift): 道の点より 中心 を優先する - 最初の点はたいてい中心の所 (そのものがある所)
     // にあり、そこでは点のほうをよく動かすため。
     Hot HotAt(const UiNode& n, const Affine& toDc, Vec2 mouse, const UiPath* path, bool pivotFirst) const {
-        if (Distance(mouse, Knob(n, toDc)) <= kKnobRadius + 4) return {Part::Knob};
+        if (!state_.wiring && Distance(mouse, Knob(n, toDc)) <= kKnobRadius + 4) return {Part::Knob};
         const bool onPivot = Distance(mouse, PivotOnPanel(n, toDc)) <= 6;
         if (onPivot && pivotFirst) return {Part::Pivot};
         if (path) {
@@ -678,7 +696,25 @@ private:
         const ui::Input& in = c.In();
         const Vec2 mouse{in.mouseX, in.mouseY};
         const bool overBars = std::any_of(bars.begin(), bars.end(), [&](const Rect& b) { return b.Contains(in.mouseX, in.mouseY); });
-        const bool hovered = c.IsHovered(r) && !overBars && !textEntity_ && !w::DraggedThing() && !canvasMenu_.open && !anchorMenu_.open;
+        const bool hovered = c.IsHovered(r) && !overBars && !textEntity_ && !w::DraggedThing() && !canvasMenu_.open && !anchorMenu_.open && !wireMenu_.open;
+        // 配線のつまみ: 左ドラッグで線を引く、右クリックで消すメニュー (ほかのどの操作よりも先)。
+        if (state_.wiring && drag_ == Drag::None) {
+            wireHot_ = hovered ? WireKnobAt(toDc, mouse) : WireEnd{};
+            if (wireHot_.entity) {
+                c.SetCursor(ui::Cursor::Hand);
+                if (c.MousePressed()) {
+                    wireDrag_ = wireHot_;
+                    wireTarget_ = 0;
+                    drag_ = Drag::Wire;
+                    return;
+                }
+                if (c.MousePressed(ui::Mouse::Right)) {
+                    wireMenuFor_ = wireHot_;
+                    wireMenu_.OpenAt(mouse.x, mouse.y);
+                    return;
+                }
+            }
+        }
         // ビュー: ホイールでマウスのあたりを中心に拡大し、右またはまん中のドラッグで動かす。
         if (hovered && in.wheel != 0 && drag_ == Drag::None) ZoomAt(mouse, std::pow(1.15f, in.wheel));
         if (drag_ == Drag::None && hovered && (c.MousePressed(ui::Mouse::Right) || c.MousePressed(ui::Mouse::Middle))) {
@@ -760,6 +796,19 @@ private:
             return;
         }
         if (drag_ == Drag::None) return;
+        if (drag_ == Drag::Wire) {
+            wireTarget_ = WireTargetAt(toDc, mouse, wireDrag_.entity);
+            if (c.KeyPressed(ui::Key::Escape)) {
+                drag_ = Drag::Cancelled;
+                wireDrag_ = {};
+            } else if (!in.down[0]) {
+                // 別のボタンの上で離した: その向きの線 (往復)。空いた所: 何も変えない (消すのは右クリック)。
+                if (wireTarget_) Wire(host, wireDrag_.entity, wireDrag_.dir, wireTarget_);
+                drag_ = Drag::None;
+                wireDrag_ = {};
+            }
+            return;
+        }
         if (drag_ == Drag::PathPoint) {
             DragPathPoint(host, mouse, in.down[0]);
             return;
@@ -1191,10 +1240,12 @@ private:
                 const bool over = drag_ == Drag::None && hot_.part == part && (part != Part::Handle || hot_.handle == h);
                 return dragging || over ? theme::GizmoHot() : theme::Accent;
             };
-            // 回すつまみとその茎。
-            const Vec2 top = BoxPoint(*n, toDc, 0.5f, 0), knob = Knob(*n, toDc);
-            p.Line(top.x, top.y, knob.x, knob.y, theme::Accent, 1.f);
-            p.FillCircle(knob.x, knob.y, kKnobRadius, hot(Part::Knob));
+            // 回すつまみとその茎 (配線の間は出さない: 上のつまみと重なる)。
+            if (!state_.wiring) {
+                const Vec2 top = BoxPoint(*n, toDc, 0.5f, 0), knob = Knob(*n, toDc);
+                p.Line(top.x, top.y, knob.x, knob.y, theme::Accent, 1.f);
+                p.FillCircle(knob.x, knob.y, kKnobRadius, hot(Part::Knob));
+            }
             // 8 つのハンドル。
             for (size_t i = 0; i < kHandleAt.size(); ++i) {
                 const Vec2 h = BoxPoint(*n, toDc, kHandleAt[i].first, kHandleAt[i].second);
@@ -1237,7 +1288,177 @@ private:
         p.Line(from.x, from.y, to.x, to.y, col.Alpha(0.5f), 1.f);
     }
 
-    enum class Drag { None, Press, Move, Resize, Rotate, Pivot, Pan, Marquee, PathPoint, Cancelled };
+    // --- 配線 (ボタンの移る先、8 方向。UI_EDITOR 4 章 2026-12-17) -------------------------------------
+    struct WireEnd {
+        int entity = 0;  // 0: なし
+        UiDir dir = UiDir::Up;
+    };
+
+    // 配線するもの: ボタンを持つ UI のもの (消えていく途中ではない)。
+    static bool Wirable(const UiNode& n) { return n.button && n.place && n.parent >= 0 && !n.closing; }
+    // パネル上の、その向きの枠の点 (辺の真ん中か角)。
+    static Vec2 DirPoint(const UiNode& n, const Affine& toDc, UiDir d) {
+        int dx = 0, dy = 0;
+        DirStep(d, dx, dy);
+        return BoxPoint(n, toDc, 0.5f + 0.5f * static_cast<float>(dx), 0.5f + 0.5f * static_cast<float>(dy));
+    }
+    // その向きのつまみ: 枠の点から外へ kWireKnob (ものと一緒に回る)。
+    static Vec2 WireKnob(const UiNode& n, const Affine& toDc, UiDir d) {
+        const Vec2 at = DirPoint(n, toDc, d), mid = BoxPoint(n, toDc, 0.5f, 0.5f);
+        const float len = std::max(Distance(at, mid), 1e-3f);
+        return {at.x + (at.x - mid.x) / len * kWireKnob, at.y + (at.y - mid.y) / len * kWireKnob};
+    }
+    WireEnd WireKnobAt(const Affine& toDc, Vec2 mouse) const {
+        WireEnd best;
+        float bestD = kWireReach;
+        for (const UiNode& n : tree_.nodes) {
+            if (!Wirable(n)) continue;
+            for (int i = 0; i < kUiDirCount; ++i) {
+                const float d = Distance(mouse, WireKnob(n, toDc, static_cast<UiDir>(i)));
+                if (d <= bestD) best = {n.entity, static_cast<UiDir>(i)}, bestD = d;
+            }
+        }
+        return best;
+    }
+    // 線を落とす先: マウスの下の一番手前のボタン (同じキャンバスの、`from` でないもの)。0: なし。
+    int WireTargetAt(const Affine& toDc, Vec2 at, int from) const {
+        const UiNode* f = tree_.Find(from);
+        const auto inv = Invert(toDc);
+        if (!f || !inv) return 0;
+        const Vec2 s = Apply(*inv, at);
+        for (auto it = tree_.nodes.rbegin(); it != tree_.nodes.rend(); ++it) {
+            if (it->entity == from || it->canvas != f->canvas || !Wirable(*it)) continue;
+            if (Hits(*it, s)) return it->entity;
+        }
+        return 0;
+    }
+
+    // from の d の線を to へ (0: 消す)。相手の戻りも一緒に (WireLinks: 片道は無い)。Undo の 1 件。
+    void Wire(game_production::SceneViewHost& host, int from, UiDir d, int to) {
+        if (!host.component) return;
+        const reflect::TypeDesc& type = reflect::TypeOf<UiButton>();
+        auto buttonOf = [&host](int entity) -> const UiButton* {
+            const game_production::SceneEntity* e = host.scene.Find(entity);
+            const game_production::Component* comp = e ? e->FindComponent(reflect::TypeOf<UiButton>().name) : nullptr;
+            return comp && comp->Known() ? static_cast<const UiButton*>(comp->value.Get()) : nullptr;
+        };
+        const auto linkOf = [&](int entity, UiDir dir) {
+            const UiButton* b = buttonOf(entity);
+            return b ? static_cast<int>(LinkOf(*b, dir).id) : 0;
+        };
+        const std::vector<UiLinkEdit> edits = WireLinks(linkOf, from, d, to);
+        if (edits.empty()) return;
+        const char* label = to ? "ボタンの移る先をつなぐ" : "ボタンの移る先を消す";
+        auto group = std::make_unique<CommandGroup>(label);
+        for (const UiLinkEdit& e : edits) {
+            std::optional<size_t> index;
+            for (size_t i = 0; i < type.fields.size(); ++i) {
+                if (std::string_view(type.fields[i].name) == kLinkField[static_cast<int>(e.dir)]) index = i;
+            }
+            auto resolve = host.component(e.entity, type.name);
+            const reflect::EditTarget t = resolve ? resolve() : reflect::EditTarget{};
+            if (!index || !t.object) continue;
+            auto* button = static_cast<UiButton*>(t.object);
+            json::Value before = reflect::SaveField(type.fields[*index], button, nullptr);
+            LinkOf(*button, e.dir).id = static_cast<uint64_t>(std::max(0, e.to));
+            json::Value after = reflect::SaveField(type.fields[*index], button, nullptr);
+            if (before == after) continue;
+            group->Add(std::make_unique<reflect::SetFieldCommand>(type, reflect::FieldPath{*index}, std::move(before), std::move(after), resolve, label));
+        }
+        if (!group->Empty()) host.host.History().Push(std::move(group));  // すでに適用済み
+    }
+
+    // つまみの右クリック: その線を消す。
+    void DrawWireMenu(ui::Context& c, game_production::SceneViewHost& host) {
+        if (!wireMenu_.open) return;
+        const UiNode* n = tree_.Find(wireMenuFor_.entity);
+        if (!n || !n->button || !state_.wiring) {
+            wireMenu_.open = false;
+            return;
+        }
+        const bool linked = LinkOf(*n->button, wireMenuFor_.dir).id != 0;
+        const std::vector<w::MenuItem> items{{Tr(L"この線を消す"), {}, linked}};
+        if (w::MenuPopup(c, wireMenu_, items, 180) == 0 && linked) Wire(host, wireMenuFor_.entity, wireMenuFor_.dir, 0);
+    }
+
+    // a から b への矢印 (頭は b に、`both` なら a にも)。点線は自動で行く先。
+    static void Arrow(ui::Painter& p, Vec2 a, Vec2 b, ui::Color col, float width, bool both, bool dotted) {
+        const float len = Distance(a, b);
+        if (len < 1.f) return;
+        const Vec2 u{(b.x - a.x) / len, (b.y - a.y) / len};
+        if (dotted) {
+            for (float t = 0; t < len; t += 8.f) {
+                const float e = std::min(len, t + 4.f);
+                p.Line(a.x + u.x * t, a.y + u.y * t, a.x + u.x * e, a.y + u.y * e, col, width);
+            }
+        } else {
+            p.Line(a.x, a.y, b.x, b.y, col, width);
+        }
+        auto head = [&](Vec2 tip, Vec2 dir) {
+            const float s = 8.f;
+            ui::Path tri;
+            tri.Begin(tip);
+            tri.Line({tip.x - dir.x * s - dir.y * s * 0.45f, tip.y - dir.y * s + dir.x * s * 0.45f});
+            tri.Line({tip.x - dir.x * s + dir.y * s * 0.45f, tip.y - dir.y * s - dir.x * s * 0.45f});
+            p.FillPath(tri, col);
+        };
+        head(b, u);
+        if (both) head(a, {-u.x, -u.y});
+    }
+
+    void DrawWiring(ui::Context& c, const Affine& toDc) {
+        auto& p = c.P();
+        for (const UiNode& n : tree_.nodes) {
+            if (!Wirable(n)) continue;
+            const UiButton& b = *n.button;
+            for (int i = 0; i < kUiDirCount; ++i) {
+                const UiDir d = static_cast<UiDir>(i);
+                const UiNode* to = LinkOf(b, d).id ? tree_.Find(static_cast<int>(LinkOf(b, d).id)) : nullptr;
+                if (to && to->canvas == n.canvas && Wirable(*to)) {
+                    // 引いた線 (濃い実線)。往復は 1 本の両矢印 (同じ線を 2 回描かない)。
+                    const bool back = LinkOf(*to->button, Opposite(d)).id == static_cast<uint64_t>(n.entity);
+                    if (back && to->entity < n.entity) continue;
+                    Arrow(p, DirPoint(n, toDc, d), DirPoint(*to, toDc, Opposite(d)), theme::Accent, 2.f, back, false);
+                    continue;
+                }
+                if (Diagonal(d) || !b.interactable) continue;
+                // 線を引いていない上下左右: ゲームで実際に行く先 (薄い点線)。隣の斜めの線で行くなら、その線が見えている。
+                int dx = 0, dy = 0;
+                DirStep(d, dx, dy);
+                const int next = NextButton(tree_, n.canvas, n.entity, dx, dy);
+                const UiNode* nn = next != n.entity ? tree_.Find(next) : nullptr;
+                if (!nn) continue;
+                const uint64_t id = static_cast<uint64_t>(next);
+                if (LinkOf(b, Turned(d, -1)).id == id || LinkOf(b, Turned(d, 1)).id == id) continue;
+                Arrow(p, DirPoint(n, toDc, d), DirPoint(*nn, toDc, Opposite(d)), theme::TextDim.Alpha(0.75f), 1.f, false, true);
+            }
+        }
+        // つまみ (線のある向きは濃く、マウスの下と引いている所は黄色)。
+        for (const UiNode& n : tree_.nodes) {
+            if (!Wirable(n)) continue;
+            for (int i = 0; i < kUiDirCount; ++i) {
+                const UiDir d = static_cast<UiDir>(i);
+                const bool lit = (wireHot_.entity == n.entity && wireHot_.dir == d && drag_ == Drag::None) || (wireDrag_.entity == n.entity && wireDrag_.dir == d);
+                const ui::Color col = lit ? theme::GizmoHot() : LinkOf(*n.button, d).id ? theme::Accent : theme::TextDim;
+                const Vec2 k = WireKnob(n, toDc, d);
+                p.FillCircle(k.x, k.y, kWireKnobRadius, col);
+                p.FillCircle(k.x, k.y, 1.5f, theme::SceneBackground());
+            }
+        }
+        // 引いている線: つまみからマウスへ (落とす先のボタンがあれば、その枠へ)。
+        const UiNode* from = drag_ == Drag::Wire ? tree_.Find(wireDrag_.entity) : nullptr;
+        if (!from) return;
+        const Vec2 a = WireKnob(*from, toDc, wireDrag_.dir);
+        Vec2 b{c.In().mouseX, c.In().mouseY};
+        if (const UiNode* t = wireTarget_ ? tree_.Find(wireTarget_) : nullptr) {
+            const auto k = Corners(*t, toDc);
+            for (int i = 0; i < 4; ++i) p.Line(k[i].x, k[i].y, k[(i + 1) % 4].x, k[(i + 1) % 4].y, theme::GizmoHot(), 2.f);
+            b = DirPoint(*t, toDc, Opposite(wireDrag_.dir));
+        }
+        Arrow(p, a, b, theme::GizmoHot(), 2.f, true, false);
+    }
+
+    enum class Drag { None, Press, Move, Resize, Rotate, Pivot, Pan, Marquee, PathPoint, Wire, Cancelled };
 
     UiViewState state_;
     reflect::Unknowns unknowns_;
@@ -1266,7 +1487,9 @@ private:
     std::vector<int> pressSel_;           // 押したときに決めた選択 (Press から動かすもの)
     std::string gridText_;                // 打っている間の格子の間隔
     int editCanvas_ = 0;                  // 作っているキャンバス (0: 全部)
-    w::Popup canvasMenu_, anchorMenu_;
+    w::Popup canvasMenu_, anchorMenu_, wireMenu_;
+    WireEnd wireHot_, wireDrag_, wireMenuFor_;  // 配線: マウスの下のつまみ・引いているつまみ・右クリックのメニューのつまみ
+    int wireTarget_ = 0;                        // 引いている線を落とす先のボタン (0: なし)
     int dropOn_ = -1;                     // Ctrl で落とした先の新しい親 (ノードの添字)、-1: なし
     int lastClicked_ = 0;                 // (ダブルクリック)
     double lastClickAt_ = -1;
