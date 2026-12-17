@@ -6,6 +6,7 @@
 
 #include "Test.h"
 
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
@@ -325,6 +326,45 @@ RM_TEST(Physics_World_CharacterWalksAndStands) {
     CHECK(w.Jump(s, hero, 5));
     Run(w, s, 10);
     CHECK(!w.Grounded(hero) && Get<space3d::Transform>(s, hero).position.y > 0.3f);
+}
+
+// ヒットストップ (game_production の LocalTime.h。NEXT_DESIGN 19-1): 止めた剛体は動かず、止め終わると覚えた速さで続ける。
+// キャラクターも動かない。止めていない物はそのまま動く。
+RM_TEST(Physics_World_HitStopFreezesAndResumes) {
+    Scene s = NewScene();
+    const int a = Box3(s, "a", {0, 0, 0}, {1, 1, 1}, Motion::Dynamic);
+    const int b = Box3(s, "b", {10, 0, 0}, {1, 1, 1}, Motion::Dynamic);
+    Get<Rigidbody>(s, a).gravityScale = 0;
+    Get<Rigidbody>(s, b).gravityScale = 0;
+    const int hero = s.Create("hero");
+    Add<space3d::Transform>(s, hero).position = {0, 0, 20};
+    Add<Character>(s, hero).gravityScale = 0;
+    PhysicsWorld w;
+    Run(w, s, 1);
+    CHECK(w.SetVelocity(s, a, {3, 0, 0}) && w.SetVelocity(s, b, {3, 0, 0}) && w.Move(s, hero, {2, 0, 0}));
+    Run(w, s, 6);
+    game_production::LocalTimes& t = game_production::LocalTimesOf(s);
+    t.HitStop(a, 0.25f);
+    t.HitStop(hero, 0.25f);
+    const float ax = Get<space3d::Transform>(s, a).position.x, bx = Get<space3d::Transform>(s, b).position.x;
+    const float hx = Get<space3d::Transform>(s, hero).position.x;
+    for (int i = 0; i < 6; ++i) {  // (0.1 秒: まだ止めている)
+        w.Step(s, kStep, kGravity, nullptr, nullptr);
+        t.Advance(s, kStep);
+    }
+    CHECK(Near(Get<space3d::Transform>(s, a).position.x, ax, 1e-3f));          // 止めた剛体は動かない
+    CHECK(Near(Get<space3d::Transform>(s, hero).position.x, hx, 1e-3f));       // キャラクターも
+    CHECK(Near(Get<space3d::Transform>(s, b).position.x, bx + 0.3f, 0.02f));   // 止めていない物は 3 m/s のまま
+    for (int i = 0; i < 30; ++i) {  // (止め終わる)
+        w.Step(s, kStep, kGravity, nullptr, nullptr);
+        t.Advance(s, kStep);
+    }
+    // 覚えた速さで続ける (Jolt の空気抵抗で少しずつ減る: 止めていた分だけ、止めなかった箱より減っていない)。
+    const auto v = w.Velocity(s, a), vb = w.Velocity(s, b);
+    CHECK(v && vb && v->x > 2.8f && v->x < 3.001f && v->x > vb->x);
+    CHECK(Get<space3d::Transform>(s, a).position.x > ax + 0.2f);
+    CHECK(Get<space3d::Transform>(s, hero).position.x > hx + 0.1f);
+    CHECK(t.Empty());
 }
 
 // 円錐と四角錐のコライダー (2026-11-26): 大きさは拡大率を掛ける、線の数、四角錐の 5 つの角。

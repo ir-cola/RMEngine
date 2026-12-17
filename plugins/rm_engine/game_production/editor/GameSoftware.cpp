@@ -30,6 +30,7 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Id.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneData.h"
@@ -1996,10 +1997,12 @@ private:
         if (replay_.Mode() != ReplayMode::Off && playScene_) {
             if (auto told = replay_.EndFrame(*playScene_, placement_)) log::Warn("{}", *told);
         }
+        if (playScene_) ApplyTremors(*playScene_, &host_.Registry());  // (ヒットストップの震え: 描く絵だけ。次のフレームの初めに戻す)
     }
 
     // ゲームの 1 フレーム。切り替えたカメラはコンソールに知らせる。
     void AdvanceGame(ReplayFrame& in) {
+        SettleTremors(*playScene_, &host_.Registry());  // (前のフレームの震えを戻す: スクリプトと物理は震えていない位置を見る)
         double dt = in.dt;
         const uint64_t before = runner_.Camera();
         // スクリプトが先 (入力 -> スクリプトの Tick -> 固定ステップ ...)。カメラもスクリプトが切り替えてよい。
@@ -2156,6 +2159,7 @@ private:
         textAsk_ = {};  // (ゲーム UI の入力欄: 打つのは終わり。フォーカスは次に描くとき離す)
         typed_ = {};
         log::Info("■ 停止 ({:.2f} 秒・{} コマ)。シーンは Play の前に戻りました", runner_.Time(), runner_.Frames());
+        if (playScene_) SettleTremors(*playScene_, &host_.Registry());  // (この値を残す: 震えていない位置を)
         const auto kept = TakeKept();  // (見せていたとおりに: スクリプトの EndPlay の前)
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
         EndReplay();  // (記録: Replays/ に保存する)

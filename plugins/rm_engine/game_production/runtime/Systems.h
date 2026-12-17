@@ -102,6 +102,7 @@ struct SystemInfo {
 // その型を複数持つエンティティは、それぞれを順に返す。プラグインが無い部品は返さない。
 // 見るのは、始めたときにその型を持っていたエンティティ (fn が途中でほかのエンティティに足した物は次の回から)。
 void ForEachComponent(Scene& scene, std::string_view type, const std::function<void(SceneEntity&, Component&)>& fn);
+// 物ごとの時間の速さ (ヒットストップ: LocalTime.h) は LocalTimeReader で引く: dt * reader(e.data.id)。
 
 // プラグインが渡したシステム (そのランタイムの部分)。渡された順。ゲームが動かすのはこれ
 // (SystemRunner::SetSystems が並べ替える)。

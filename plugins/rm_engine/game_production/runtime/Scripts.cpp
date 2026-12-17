@@ -9,6 +9,7 @@
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/KeyConfig.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
@@ -511,6 +512,32 @@ float ApiUnscaledDeltaTime(void* ctx) { return W(ctx).unscaledDt; }
 double ApiUnscaledTime(void* ctx) { return W(ctx).unscaledTime; }
 uint64_t ApiFrameCount(void* ctx) { return W(ctx).frame; }
 constexpr RmTimeApi kTime{&ApiTimeScale, &ApiSetTimeScale, &ApiUnscaledDeltaTime, &ApiUnscaledTime, &ApiFrameCount};
+// 物ごとの時間の速さとヒットストップ (版 2。LocalTime.h: シーンの PlayState に置く)。
+void ApiSetLocalScale(void* ctx, RmEntityId e, float scale) {
+    if (EntityOf(ctx, e)) LocalTimesOf(*W(ctx).scene).SetScale(static_cast<int>(e), scale);
+}
+float ApiLocalScale(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    const LocalTimes* t = w.scene && EntityOf(ctx, e) ? FindLocalTimes(*w.scene) : nullptr;
+    return t ? t->OwnScale(static_cast<int>(e)) : 1.f;
+}
+float ApiEffectiveScale(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    if (!w.scene || !EntityOf(ctx, e)) return 1.f;
+    return LocalTimeReader(*w.scene)(static_cast<int>(e));
+}
+void ApiHitStop(void* ctx, RmEntityId e, float seconds, float tremor, float cameraShake) {
+    if (!EntityOf(ctx, e)) return;
+    LocalTimes& t = LocalTimesOf(*W(ctx).scene);
+    t.HitStop(static_cast<int>(e), seconds, tremor);
+    if (seconds > 0) t.AskCameraShake(cameraShake, std::max(seconds, 0.15f));  // (揺れは止める間より少し長く: 短すぎると見えない)
+}
+float ApiHitStopLeft(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    const LocalTimes* t = w.scene && EntityOf(ctx, e) ? FindLocalTimes(*w.scene) : nullptr;
+    return t ? t->StopLeft(static_cast<int>(e)) : 0.f;
+}
+constexpr RmTimeApi2 kTime2{kTime, &ApiSetLocalScale, &ApiLocalScale, &ApiEffectiveScale, &ApiHitStop, &ApiHitStopLeft};
 
 // 乱数 (rm::Random の流れはエンジンの 1 本: リプレイが種を記録する) とリプレイ。
 uint64_t ApiRandomNext(void* ctx) { return W(ctx).random.Next(); }
@@ -733,6 +760,7 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
     if (name && version == RM_PART_MOUSE_VERSION2 && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse2;
     if (name && version == RM_PART_TIME_VERSION && std::strcmp(name, RM_PART_TIME) == 0) return &kTime;
+    if (name && version == RM_PART_TIME_VERSION2 && std::strcmp(name, RM_PART_TIME) == 0) return &kTime2;
     if (name && version == RM_PART_COROUTINES_VERSION && std::strcmp(name, RM_PART_COROUTINES) == 0) return &kCoroutines;
     if (name && version == RM_PART_EVENTS_VERSION && std::strcmp(name, RM_PART_EVENTS) == 0) return &kEvents;
     if (name && version == RM_PART_ENTITY_VERSION && std::strcmp(name, RM_PART_ENTITY) == 0) return &kEntity;
@@ -1647,10 +1675,15 @@ void ScriptRunner::Frame(Scene& scene, ScriptWorld& world, const ScriptModule& m
         started_.insert(in.data);
         Call(world, in, 0, 0);
     }
+    // Tick の dt はその物の速さを掛けたもの (ヒットストップ・rm::SetLocalTimeScale。止めた物も Tick は呼ぶ: dt 0)。
+    const LocalTimeReader local(scene);
     for (const Instance& in : list) {
         if (!in.active || crashed_.contains(in.data) || !started_.contains(in.data)) continue;
-        Call(world, in, 1, dt);
+        const float own = local.Any() ? dt * local(in.entity) : dt;
+        world.dt = own;
+        Call(world, in, 1, own);
     }
+    world.dt = dt;
     ApplyAsked(scene, world, module, order);  // 壊した / 外したものを片付ける (EndPlay がコルーチンを止める)
     if (!world.coroutines.empty()) {
         RM_PROFILE("コルーチン", profile::Category::Inherit);
@@ -1739,9 +1772,12 @@ void ScriptRunner::FixedStep(Scene& scene, ScriptWorld& world, const ScriptModul
     RM_PROFILE("スクリプト (固定の刻み)", profile::Category::Scripts);
     world.scene = &scene;
     const float frameDt = std::exchange(world.dt, dt);
+    const LocalTimeReader local(scene);
     for (const Instance& in : Collect(scene, module, order)) {
         if (!in.type->script->onFixedUpdate || !in.active || !started_.contains(in.data) || crashed_.contains(in.data)) continue;
-        Call(world, in, RM_HOOK_FIXED_UPDATE, dt);
+        const float own = local.Any() ? dt * local(in.entity) : dt;
+        world.dt = own;
+        Call(world, in, RM_HOOK_FIXED_UPDATE, own);
     }
     world.dt = frameDt;
     ApplyAsked(scene, world, module, order);

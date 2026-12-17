@@ -4,6 +4,7 @@
 #include "base/WorkQueue.h"
 #include "rm_engine/animation3d/runtime/Thinning.h"
 #include "platform/Shell.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/animation/runtime/Rules.h"
 #include "rm_engine/game_x_3d/runtime/MeshPose.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
@@ -180,8 +181,10 @@ void RunAnimation(game_production::SystemContext& ctx) {
         AnimatorRun* run = nullptr;
         PoseHook post;
         std::vector<const space3d::ClipEvent*> fired;
+        float dt = 0;  // その物の秒数 (ヒットストップ: 物ごとの速さを掛けたもの)
     };
     std::vector<Job> jobs;
+    const game_production::LocalTimeReader local(ctx.scene);
     // 足の IK の地面の光線は 1 本ずつ: 答え手 (物理) はシーンの PlayStates を引き、まだ無ければ入れる
     // (作業の列のスレッドから同時に呼ぶと unordered_map に同時に書く)。
     std::mutex groundLock;
@@ -246,7 +249,8 @@ void RunAnimation(game_production::SystemContext& ctx) {
                 }
             }
         }
-        StepAnimatorRules(run, a, ctx.dt);
+        const float own = ctx.dt * local(e.data.id);
+        StepAnimatorRules(run, a, own);
         MatchSpeed(ctx, e, a, run);
         // 遠い・見えない物 (段階 7): 画面が前のフレームに知らせた大きさで、このフレームに姿勢を作るか決める。
         if (run.sightReports > 0) run.screen = run.sightMax;
@@ -271,7 +275,7 @@ void RunAnimation(game_production::SystemContext& ctx) {
             {
                 IkWorld world;
                 world.entityWorld = game_x_3d::WorldMatrixOf(ctx.scene, e.data.id);
-                world.dt = ctx.dt;
+                world.dt = own;
                 const int self = e.data.id;
                 if (ctx.registry) {
                     for (const auto& g : ctx.registry->Contributions<GroundProbeInfo>(kGroundPoint)) {
@@ -298,14 +302,13 @@ void RunAnimation(game_production::SystemContext& ctx) {
                 };
             }
         }
-        jobs.push_back({&e, &a, &run, std::move(post), {}});
+        jobs.push_back({&e, &a, &run, std::move(post), {}, own});
     });
     // 2. 姿勢: アニメーターどうしは関わらないので並べる (同じ結果になる: tests/TestGameAnimation.cpp)。
-    const float dt = ctx.dt;
     SharedWorkQueue().ParallelFor(jobs.size(), [&](size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) {
             Job& j = jobs[i];
-            StepAnimator(*j.run, *j.a, dt, j.fired, &space3d::NextPoseVersion, &j.post);
+            StepAnimator(*j.run, *j.a, j.dt, j.fired, &space3d::NextPoseVersion, &j.post);
         }
     });
     // 3. 後: エンティティの順に。

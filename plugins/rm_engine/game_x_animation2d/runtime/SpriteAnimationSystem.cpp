@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "platform/Shell.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/game_x_2d/runtime/SpriteAnimation.h"
 #include "rm_engine/game_x_animation2d/runtime/SpriteAnimatorRun.h"
@@ -29,6 +30,7 @@ std::optional<std::string> AssetBytes(const AssetAccess* assets, const AssetRef&
 }  // namespace
 
 void RunSpriteAnimators(game_production::SystemContext& ctx) {
+    const game_production::LocalTimeReader local(ctx.scene);  // (ヒットストップ: 物ごとの速さ)
     game_production::ForEachComponent(ctx.scene, reflect::TypeOf<SpriteAnimator>().name, [&](SceneEntity& e, Component& c) {
         if (!c.Known()) return;
         SpriteAnimator& a = *static_cast<SpriteAnimator*>(c.value.Get());
@@ -77,9 +79,10 @@ void RunSpriteAnimators(game_production::SystemContext& ctx) {
             log::Warn("スプライトのアニメーター ({}): コマのクリップ集にクリップ「{}」がありません", e.data.name, a.clip);
             run.missing = a.clip;
         }
-        StepSpriteRules(run, a, ctx.dt);
+        const float own = ctx.dt * local(e.data.id);
+        StepSpriteRules(run, a, own);
         std::vector<const space2d::FrameEvent*> fired;
-        StepSprite(run, a, ctx.dt, fired);
+        StepSprite(run, a, own, fired);
         // スプライトに書く (画像・切り方・コマ)。
         Component* sc = e.FindComponent(reflect::TypeOf<game_x_2d::Sprite>().name);
         if (!sc || !sc->Known()) {

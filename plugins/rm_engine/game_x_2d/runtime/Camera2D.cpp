@@ -1,5 +1,6 @@
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
 
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 
 #include <algorithm>
@@ -33,7 +34,11 @@ Vec2 HalfExtent(const Camera2D& camera, float aspect) {
 Color BackgroundOf(const Camera2D& camera, Color gameBackground) { return camera.ownBackground ? camera.background : gameBackground; }
 
 void RunCamera2DShake(game_production::SystemContext& ctx) {
-    game_production::ForEachComponent(ctx.scene, reflect::TypeOf<Camera2D>().name, [&](game_production::SceneEntity&, game_production::Component& c) {
+    // ヒットストップの揺れの頼み (rm::HitStop の cameraShake): 今のゲームのカメラに。
+    const game_production::LocalTimes* local = game_production::FindLocalTimes(ctx.scene);
+    const auto& ask = local ? local->ShakeAsk() : std::optional<game_production::CameraShakeAsk>{};
+    game_production::ForEachComponent(ctx.scene, reflect::TypeOf<Camera2D>().name, [&](game_production::SceneEntity& e, game_production::Component& c) {
+        if (ask && static_cast<uint64_t>(e.data.id) == ctx.camera) game_production::StartShake(static_cast<Camera2D*>(c.value.Get())->shake, ask->strength, ask->seconds);
         game_production::AdvanceShake(static_cast<Camera2D*>(c.value.Get())->shake, ctx.dt);
     });
 }

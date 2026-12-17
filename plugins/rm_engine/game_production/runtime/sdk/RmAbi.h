@@ -364,6 +364,24 @@ typedef struct RmTimeApi {
     uint64_t (*frameCount)(void* ctx);
 } RmTimeApi;
 
+/* 時間、版 2 (2026-12-17。docs/NEXT_DESIGN.md 19-1): 版 1 の 5 つ (先頭に同じ並びで) と、物ごとの時間の速さと
+ * ヒットストップ。物の速さはその物と子に掛かる (スクリプトの Tick の dt・アニメーション・パーティクル・Tween・
+ * 回り続ける。物理は 0 = 止めるだけ)。全体の倍率 (setScale) とは別。
+ * hitStop(e, seconds, tremor, cameraShake): e を seconds 秒止める (ゲームの時間で数える。止めている間なら長い方)。
+ *   tremor: 止めている間の震えの強さ (位置の単位。0: 震えない)。cameraShake: 今のカメラを揺らす強さ (0: 揺らさない)。
+ *   seconds <= 0: 止めるのをやめる。
+ * hitStopLeft: 残りの秒数 (その物自身。0: 止めていない)。localScale: その物自身の速さ。
+ * effectiveScale: 今その物が進む速さ (親の速さも掛け、止めていれば 0)。 */
+#define RM_PART_TIME_VERSION2 2u
+typedef struct RmTimeApi2 {
+    RmTimeApi v1;
+    void (*setLocalScale)(void* ctx, RmEntityId e, float scale);
+    float (*localScale)(void* ctx, RmEntityId e);
+    float (*effectiveScale)(void* ctx, RmEntityId e);
+    void (*hitStop)(void* ctx, RmEntityId e, float seconds, float tremor, float cameraShake);
+    float (*hitStopLeft)(void* ctx, RmEntityId e);
+} RmTimeApi2;
+
 /* コルーチン: "rm_engine.game_production.coroutines"、1。コルーチンのフレームは DLL のもの (C++20 の
  * コルーチン: RM.h の rm::Task)。エンジンは次にいつ動かすかを持つ。resume(frame, &next) は次の待ちまで
  * 動かして、その待ちを書く。コルーチンが終わったときは 0 を返す。destroy(frame) はそれを解放する (終わった

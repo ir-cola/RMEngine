@@ -115,7 +115,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptLight3DPart());
     registry.Contribute(game_production::kObjectColorPoint, MeshColorInfo());
     // エンティティの位置 (3D のゲームの音は、そこから聞こえる: PlayServices.h)。
-    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D};  // (と、ゴーストの位置)
+    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D, &LocalPosition3D,
+                                                   &SetLocalPosition3D};  // (と、ゴーストの位置・ヒットストップの震え)
     registry.Contribute(game_production::kPlacePoint, kPlace);
     static const game_production::PreloadFilesInfo kPreload{&PreloadFiles};
     registry.Contribute(game_production::kPreloadFilesPoint, kPreload);

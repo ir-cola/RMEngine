@@ -703,6 +703,68 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# ヒットストップ (docs/NEXT_DESIGN.md 19-1): テンプレート 「ゲーム」 に、見本のスクリプト HitStopCheck と「回り続ける」を付けた Player と、
+# 「回り続ける」だけの Other を置いて書き出す。HitStopCheck は BeginPlay で rm::HitStop(self, 10 秒, 震え) を頼み、Tick で dt が 0
+# (止めている) のコマを数え、EndPlay で自分と Other の回った角度を game.log に書く: 止めた Player は回らず、Other は回る
+# (本物のスクリプトの DLL・時間の部分の版 2・書き出したゲームのシステムと震え)。
+$dir = Join-Path $work 'game_hitstop'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_hitstop: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $header = "#pragma once`n#include `"RM.h`"`n`nRM_SCRIPT(Label=`"HitStopCheck`")`nstruct HitStopCheck {`n    RM_TRANSIENT() int frames = 0;`n" +
+              "    RM_TRANSIENT() int stopped = 0;`n    void BeginPlay(rm::Entity self);`n    void Tick(rm::Entity self, float dt);`n" +
+              "    void EndPlay(rm::Entity self);`n};`n"
+    $source = "#include `"HitStopCheck.h`"`n#include `"RM3D.h`"`n#include <string>`n`n" +
+              "void HitStopCheck::BeginPlay(rm::Entity self) { rm::HitStop(self, 10.0f, {0.05f, 0.0f}); }`n`n" +
+              "void HitStopCheck::Tick(rm::Entity self, float dt) {`n    ++frames;`n    if (dt == 0.0f && rm::HitStopLeft(self) > 0.0f) ++stopped;`n}`n`n" +
+              "void HitStopCheck::EndPlay(rm::Entity self) {`n    const int mine = static_cast<int>(rm::Transform3D(self).Rotation().y);`n" +
+              "    const int other = static_cast<int>(rm::Transform3D(rm::Find(`"Other`")).Rotation().y);`n" +
+              "    rm::Log::Info(`"HitStopCheck: stopped `" + std::to_string(stopped) + `"/`" + std::to_string(frames) + `" spin `" + std::to_string(mine) +`n" +
+              "                  `" other `" + std::to_string(other));`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'HitStopCheck.h'), $header, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'HitStopCheck.cpp'), $source, $utf8)
+    $guid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    $spin = '{"type": "rm::game_x_3d::Spin", "data": {"degreesPerSecond": [0, 90, 0]}}'
+    $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 3, "entities": [{"id": 1, "parent": 0, "name": "Player", "active": true, "components": [' +
+             '{"type": "rm::space3d::Transform", "data": {}}, ' + $spin + ', {"type": "HitStopCheck", "data": {}}]}, ' +
+             '{"id": 2, "parent": 0, "name": "Other", "active": true, "components": [{"type": "rm::space3d::Transform", "data": {}}, ' + $spin + ']}]}'
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene'), $scene, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene.meta'), "{`"guid`": `"$guid`", `"name`": `"Main.rmscene`"}", $utf8)
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = @{ space = '3d' }; sceneList = [ordered]@{ scenes = @($guid); open = $guid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_hitstop: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $m = [regex]::Match($gameLog, 'HitStopCheck: stopped (\d+)/(\d+) spin (-?\d+) other (-?\d+)')
+        $ok = $r.ExitCode -eq 0 -and $m.Success -and [int]$m.Groups[2].Value -ge 1 -and $m.Groups[1].Value -eq $m.Groups[2].Value -and
+              [int]$m.Groups[3].Value -eq 0 -and [int]$m.Groups[4].Value -ge 1
+        if (-not $ok) {
+            Write-Host "NG  game_hitstop: 止めた物が止まっていないか、ほかの物まで止まっています (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_hitstop: rm::HitStop で止めた Player は $($m.Groups[2].Value) コマとも dt 0 で回らず、止めていない Other は $($m.Groups[4].Value) 度回りました"
+        }
+    }
+}
+
 # シーンの切り替えの演出 (docs/SCENE_TRANSITION.md): テンプレート 「ゲーム」 に 2 つのシーン (Main・Next) を作る。Main の
 # TransitionGo は BeginPlay で rm::Game::LoadScene("Next", rm::Transition::CrossFade(0.01f)) を頼み、すぐ 2 つ目を頼む (捨てられる)。
 # 前の画面を写した次のフレームで Next に切り替わり、その TransitionNext は BeginPlay で演出の途中 (Transitioning) を、

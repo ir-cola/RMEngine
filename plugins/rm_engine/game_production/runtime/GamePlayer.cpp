@@ -7,6 +7,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
@@ -258,6 +259,7 @@ public:
     void Update(double realDt) override {
         // ゲームの時間: 実際の秒数にタイムスケール (rm::SetTimeScale) をかけたもの - スクリプト、システム、
         // パーティクル用。ゲーム UI は実時間で動き続ける (0 のときのポーズメニューも動く)。
+        SettleTremors(scene_, &host_.Registry());  // (前のフレームのヒットストップの震えを戻す)
         const double dt = realDt * world_.timeScale;
         movedFor_ += static_cast<float>(dt);
         world_.unscaledDt = static_cast<float>(realDt);
@@ -327,6 +329,7 @@ public:
         } else if (sw == SceneSwitch::Failed) {
             host_.Log(2, "シーンを切り替えられません: " + err);
         }
+        ApplyTremors(scene_, &host_.Registry());  // (ヒットストップの震え: 描く絵だけ)
     }
 
     void Draw(ID2D1DeviceContext* dc, float width, float height) override {

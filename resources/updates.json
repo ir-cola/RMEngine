@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.231",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "スクリプト: ヒットストップ rm::HitStop を足しました。当てた物と当たった物だけを一瞬止め (全体の時間は止めない)、止めている間の震えとカメラの揺れも選べます。rm::SetLocalTimeScale で物ごとの時間の速さも変えられます (アニメーション・パーティクル・物理の剛体も止まります)",
+          "en": "Scripts: added hit stop, rm::HitStop. It freezes only the attacker and the target for a moment (the rest of the game keeps running), with an optional tremor and camera shake. rm::SetLocalTimeScale changes the time speed of one object (animation, particles and rigid bodies stop too)"
+        }
+      ]
+    },
+    {
       "version": "0.0.230",
       "date": "2026-12-17",
       "items": [

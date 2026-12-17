@@ -137,6 +137,7 @@
     <ClCompile Include="TestReplay.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
     <ClCompile Include="TestCameraScript.cpp" />
+    <ClCompile Include="TestLocalTime.cpp" />
     <ClCompile Include="TestAccessibility.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
@@ -358,6 +359,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\CameraShake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\LocalTime.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerComfort.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptOptions.cpp" />

@@ -32,6 +32,7 @@
 //   rm::Find / FindWithTag / FindAllWithTag、Entity::Tag / Layer / SetParent / Children / FindChild
 //   rm::Input (アクション。プレイヤー 0..3 ごと。プレイヤー自身の割り当て)、rm::Mouse、rm::Key、rm::Pad
 //   rm::DeltaTime / Time / TimeScale / SetTimeScale / UnscaledDeltaTime / FrameCount
+//   rm::HitStop (当てた物と当たった物だけを一瞬止める) / SetLocalTimeScale (物ごとの時間の速さ)
 //   rm::Task + rm::StartCoroutine (co_await rm::WaitSeconds ...)、rm::After / rm::Every (タイマー)
 //   rm::Events::Send / SendTo / SendDown、rm::Game (シーン、Quit)、Global:: (グローバル変数)、rm::Save
 //   rm::Object::SetColor (3D の物も 2D の物も)、rm::Debug::ScreenText (画面に文字。物の上は RM3D.h / RM2D.h の Debug::Text)
@@ -85,6 +86,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -703,6 +705,53 @@ inline double UnscaledTime() {
 inline uint64_t FrameCount() {
     const RmTimeApi* t = Part<RmTimeApi>(RM_PART_TIME, RM_PART_TIME_VERSION);
     return t ? t->frameCount(Api()->ctx) : 0;
+}
+
+// --- ヒットストップと物ごとの時間の速さ -------------------------------------------------------
+// 攻撃が当たった瞬間、当てた物と当たった物だけを一瞬止める (全体の時間の速さは変えない。UI と音は止まらない)。
+//   void Sword::OnHit(rm::Entity self, rm::Entity other) {
+//       rm::HitStop({self, other}, 0.08f, {.tremor = 0.05f, .cameraShake = 0.2f});
+//   }
+// 止まる物: その物と子のスクリプトの dt (Tick は呼ばれ続ける: dt が 0)・アニメーション・パーティクル・Tween・
+// 回り続ける・物理の剛体 (速さを覚えて、終わったら戻す)・キャラクター。止める時間はゲームの時間で減る
+// (SetTimeScale(0) のポーズの間は減らない)。止めている間にもう一度呼ぶと長い方。
+struct HitStopLook {
+    float tremor = 0;       // 止めている間の震えの強さ (位置の単位: 3D は横と奥、2D は横。弱まって 0 へ)。0: 震えない
+    float cameraShake = 0;  // 今のゲームのカメラを揺らす強さ (rm::Camera::Shake と同じ単位)。0: 揺らさない
+};
+namespace detail {
+inline const RmTimeApi2* Time2() { return Part<RmTimeApi2>(RM_PART_TIME, RM_PART_TIME_VERSION2); }
+}  // namespace detail
+inline void HitStop(Entity e, float seconds, HitStopLook look = {}) {
+    if (const RmTimeApi2* t = detail::Time2()) t->hitStop(Api()->ctx, e.id, seconds, look.tremor, look.cameraShake);
+}
+inline void HitStop(std::initializer_list<Entity> es, float seconds, HitStopLook look = {}) {
+    bool first = true;
+    for (const Entity& e : es) {
+        HitStop(e, seconds, {look.tremor, first ? look.cameraShake : 0.0f});  // (カメラは 1 回だけ)
+        first = false;
+    }
+}
+// 止めるのをやめる (残りを 0 に)。
+inline void CancelHitStop(Entity e) { HitStop(e, 0.0f); }
+// 残りの秒数 (その物自身。0: 止めていない)。
+inline float HitStopLeft(Entity e) {
+    const RmTimeApi2* t = detail::Time2();
+    return t ? t->hitStopLeft(Api()->ctx, e.id) : 0.0f;
+}
+// その物 (と子) だけの時間の速さ: 1 ふつう、0.5 ゆっくり、0 止める (0..100)。全体の SetTimeScale にさらに掛かる。
+// 物理は 0 (止める) だけが効く (0 と 1 の間は、物理ではふつうの速さ)。
+inline void SetLocalTimeScale(Entity e, float scale) {
+    if (const RmTimeApi2* t = detail::Time2()) t->setLocalScale(Api()->ctx, e.id, scale);
+}
+inline float LocalTimeScale(Entity e) {
+    const RmTimeApi2* t = detail::Time2();
+    return t ? t->localScale(Api()->ctx, e.id) : 1.0f;
+}
+// 今その物が進む速さ (親の速さも掛け、止めていれば 0)。
+inline float EffectiveTimeScale(Entity e) {
+    const RmTimeApi2* t = detail::Time2();
+    return t ? t->effectiveScale(Api()->ctx, e.id) : 1.0f;
 }
 
 // --- コルーチンとタイマー -------------------------------------------------------------------
