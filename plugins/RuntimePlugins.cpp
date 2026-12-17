@@ -38,6 +38,8 @@
 #include "rm_engine/genre_action/runtime/Register.h"
 #include "rm_engine/genre_rpg/runtime/Id.h"
 #include "rm_engine/genre_rpg/runtime/Register.h"
+#include "rm_engine/genre_race/runtime/Id.h"
+#include "rm_engine/genre_race/runtime/Register.h"
 #include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/debug_console/runtime/Register.h"
 #include "rm_engine/game_dialog/runtime/Id.h"
@@ -161,6 +163,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {genre_puzzle::kPluginId, &genre_puzzle::RegisterRuntime},
         {genre_action::kPluginId, &genre_action::RegisterRuntime},
         {genre_rpg::kPluginId, &genre_rpg::RegisterRuntime},
+        {genre_race::kPluginId, &genre_race::RegisterRuntime},
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

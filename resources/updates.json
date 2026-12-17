@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.193",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「レースの見本 (3D)」(ジャンルの見本): 3 周・チェックポイント・ラップと合計の時間・CPU の車 3 台と順位・ベストラップのゴースト・スタートの数え (スクリプトのビルドは要りません)",
+          "en": "New project: \"Racing sample (3D)\" (genre samples): 3 laps, checkpoints, lap and total times, 3 CPU cars and standings, a best-lap ghost and a start countdown (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.192",
       "date": "2026-12-17",
       "items": [
