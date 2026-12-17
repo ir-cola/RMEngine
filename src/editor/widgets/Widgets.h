@@ -268,6 +268,9 @@ void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py);
 void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1, int hot);
 // 選んでいる範囲の点線 (線分 x0, y0, x1, y1 の並び。画面の座標)。黒と白の点線で、`phase` (ピクセル) ずらすと動いて見える。
 void DrawMarchingAnts(ui::Context& c, std::span<const float> segments, float phase);
+// 変形の枠: 4 つの角 (左上・右上・右下・左下。画面の座標) を結ぶ線と、角と辺の真ん中の 8 つの四角いつまみ
+// (`hot`: 明るくするつまみ 0..7 = 左上・右上・右下・左下・上・右・下・左。-1: なし)。
+void DrawTransformBox(ui::Context& c, std::span<const Vec2> corners, int hot);
 // グラデーションの見本の帯 (色の点 pos 0..1 と色)。左が始め。
 struct GradientBarStop {
     float pos;

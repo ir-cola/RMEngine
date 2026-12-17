@@ -16,6 +16,7 @@
 #include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Selection.h"
+#include "core/paint/PaintTransform.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
 #include "core/paint/StrokeFilters.h"
@@ -222,7 +223,7 @@ BrushValues BrushOf(const S& s, const ToolPressure& tp) {
     return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity, s.correction};
 }
 
-enum class Drag { None, Paint, Shape, Line, Gradient, Select, Pan };
+enum class Drag { None, Paint, Shape, Line, Gradient, Select, Transform, Pan };
 
 
 class IllustSoftware final : public editor::Software, public editor::tree::Source {
@@ -349,6 +350,7 @@ public:
         }
         ContinueDrag(c);
         UpdateGradient();
+        UpdateTransform();
         if (exportWindow_ && !exportWindow_->IsOpen()) exportWindow_.reset();
         if (prefsWindow_ && !prefsWindow_->IsOpen()) prefsWindow_.reset();
         if (prefsDirty_ && prefsChangedAt_ < 0) prefsChangedAt_ = c.Time();
@@ -394,6 +396,7 @@ public:
             {Tr(L"全部を選ぶ"), false, [this] { SelectAll(); }, has, L"Ctrl+A"},
             {Tr(L"選択を解除"), false, [this] { Deselect(); }, has && !sel_.Empty(), L"Ctrl+D"},
             {Tr(L"選択を反転"), false, [this] { InvertSelection(); }, has, L"Ctrl+Shift+I"},
+            {Tr(L"変形"), false, [this] { tools_.tool = Tool::Transform; }, has, L"Ctrl+T"},
             {Tr(L"範囲を広げる…"), false, [this] { growDialog_ = GrowDialog{true, lastGrow_}; }, has && !sel_.Empty()},
             {Tr(L"範囲を狭める…"), false, [this] { growDialog_ = GrowDialog{false, lastGrow_}; }, has && !sel_.Empty()},
             {Tr(L"範囲の中を消す"), false, [this] { ClearSelection(); }, has && !sel_.Empty(), L"Delete"},
@@ -1153,14 +1156,19 @@ private:
 
     // 描いた結果 (触ったタイルの前と後) を Undo の 1 件に。もう絵に入っている。
     void PushPixels(uint64_t layerId, paint::TileEdit edit, std::string label) {
-        if (edit.Empty()) return;
+        if (auto cmd = PixelsCommand(layerId, std::move(edit), std::move(label))) host_.History().Push(std::move(cmd));
+    }
+
+    // 描いたピクセルの Undo のコマンド (もう描いてある。積むのは呼ぶ側。変わっていない: null)。
+    std::unique_ptr<ICommand> PixelsCommand(uint64_t layerId, paint::TileEdit edit, std::string label) {
+        if (edit.Empty()) return nullptr;
         fileDirty_ = true;
         auto find = [this, layerId]() -> Layer* { return pic_ ? pic_->Find(layerId) : nullptr; };
         auto applied = [this](paint::IRect r) {
             fileDirty_ = true;
             MarkDirty(r);
         };
-        host_.History().Push(MakePixelsCommand(std::move(label), std::move(find), std::move(edit), std::move(applied)));
+        return MakePixelsCommand(std::move(label), std::move(find), std::move(edit), std::move(applied));
     }
 
     // ---- 色 -------------------------------------------------------------------------------
@@ -1222,8 +1230,9 @@ private:
         const paint::IRect d = dirty_.Intersect(composite_.Bounds());
         dirty_ = {};
         if (d.Empty()) return;
-        const LayerOverride over{grad_ ? grad_->layer : 0, grad_ ? &grad_->preview : nullptr};
-        Composite(*pic_, composite_, d, grad_ ? &over : nullptr);
+        // 確定する前のグラデーション・変形は、そのレイヤーを見本の絵に差し替えて見せる。
+        const LayerOverride over = xf_ ? LayerOverride{xf_->layer, &xf_->preview} : grad_ ? LayerOverride{grad_->layer, &grad_->preview} : LayerOverride{};
+        Composite(*pic_, composite_, d, over.pixels ? &over : nullptr);
         gpuDirty_ = gpuDirty_.Union(d);
     }
 
@@ -1289,13 +1298,18 @@ private:
 
     // 範囲を変える (Undo 1 件)。同じなら積まない。
     void SetSelection(paint::SelectionMask next, std::string label) {
-        if (next.v == sel_.v) return;
+        if (auto cmd = SelectionCommand(std::move(next), std::move(label))) host_.History().Push(std::move(cmd));
+    }
+
+    // 範囲を変えて、その Undo のコマンドを返す (積むのは呼ぶ側。同じ: null)。
+    std::unique_ptr<ICommand> SelectionCommand(paint::SelectionMask next, std::string label) {
+        if (next.v == sel_.v) return nullptr;
         auto before = std::make_shared<paint::SelectionMask>(sel_);
         auto after = std::make_shared<paint::SelectionMask>(std::move(next));
         const size_t bytes = before->v.size() + after->v.size();
         ApplySelection(*after);
-        host_.History().Push(std::make_unique<FnCommand>(
-            std::move(label), [this, after] { ApplySelection(*after); }, [this, before] { ApplySelection(*before); }, bytes));
+        return std::make_unique<FnCommand>(std::move(label), [this, after] { ApplySelection(*after); }, [this, before] { ApplySelection(*before); },
+                                           bytes);
     }
 
     void ApplySelection(const paint::SelectionMask& m) {
@@ -1415,7 +1429,7 @@ private:
     void DrawSelection(ui::Context& c) {
         const float phase = static_cast<float>(std::fmod(c.Time() * 10.0, 8.0));
         bool any = false;
-        if (Clip() && !selOutline_.empty()) {
+        if (Clip() && !selOutline_.empty() && !xf_) {  // (変形の間は枠を出す)
             std::vector<float> s;
             s.reserve(selOutline_.size());
             for (size_t i = 0; i + 3 < selOutline_.size(); i += 4) {
@@ -1462,9 +1476,151 @@ private:
             case Tool::Shape:
             case Tool::Line: BeginShape(*layer, p, tools_.tool == Tool::Line ? Drag::Line : Drag::Shape, c.In().shift); break;
             case Tool::Gradient: BeginGradient(c, *layer, p); break;
+            case Tool::Transform: BeginTransformDrag(p); break;
             case Tool::Select:
             case Tool::Hand: break;
         }
+    }
+
+    // ---- 変形 (docs/PAINT.md 4 章) ---------------------------------------------------------------
+    // 範囲の中身 (選んでいなければレイヤーの描いてある所) を持ち上げ、枠のつまみで動かす・大きさ・回す。確定するまで
+    // レイヤーの絵は変えず、合成のときだけ見本 (持ち上げた後 + 動かした物) に差し替える。Enter で確定 (範囲も一緒に
+    // 動き、Undo 1 件)、Esc でやめる。ほかの道具・レイヤーに替えても確定。途中で Undo などで履歴が動いたらやめる。
+    struct TransformEdit {
+        uint64_t layer = 0;
+        paint::IRect source;     // 持ち上げた四角
+        paint::Raster rest;      // 持ち上げた後のレイヤー
+        paint::Raster floating;  // 動かす物 (source の左上が (0, 0))
+        paint::Raster preview;   // rest + 動かした物
+        paint::TransformBox box;
+        paint::IRect shown;  // preview に動かした物を描いた所
+        std::pair<size_t, size_t> history;
+        Tool previous = Tool::Pen;  // 終わったら戻る道具
+    };
+
+    // 道具が「変形」になった: 始める (始められない: 前の道具に戻す)。
+    bool BeginTransform(Tool previous) {
+        Layer* l = pic_ ? pic_->Current() : nullptr;
+        if (!l || !l->pixels) return false;
+        if (!l->info.visible) {
+            Hint(Tr(L"隠しているレイヤーは変形できません (階層の目で表示してください)。"));
+            return false;
+        }
+        if (grad_) CommitGradient();
+        const paint::IRect r = Clip() ? paint::MaskBounds(sel_) : paint::OpaqueBounds(*l->pixels);
+        if (r.Empty()) {
+            Hint(Tr(L"動かす物がありません (このレイヤーは空です)。"));
+            return false;
+        }
+        TransformEdit e;
+        e.layer = l->id;
+        e.source = r;
+        e.rest = *l->pixels;
+        e.floating = paint::LiftOut(e.rest, Clip() ? &sel_ : nullptr, r);
+        e.preview = e.rest;
+        e.box = paint::TransformBox::Of(r);
+        e.history = HistoryCounts();
+        e.previous = previous;
+        xf_ = std::move(e);
+        RenderTransform();
+        return true;
+    }
+
+    void RenderTransform() {
+        if (!xf_) return;
+        const paint::IRect old = xf_->shown.Intersect(xf_->preview.Bounds());
+        for (int y = old.y0; y < old.y1; ++y) {  // (前に描いた所を、持ち上げた後の絵に戻す)
+            std::memcpy(xf_->preview.Row(y) + static_cast<size_t>(old.x0) * 4, xf_->rest.Row(y) + static_cast<size_t>(old.x0) * 4,
+                        static_cast<size_t>(old.Width()) * 4);
+        }
+        const paint::IRect drawn = paint::DrawTransformed(xf_->floating, xf_->box, xf_->preview);
+        MarkDirty(old.Union(drawn).Union(xf_->source));
+        xf_->shown = drawn;
+    }
+
+    // 毎フレーム: 始める・確定する・やめる。
+    void UpdateTransform() {
+        if (tools_.tool == Tool::Transform && !xf_ && drag_ == Drag::None) {
+            const Tool prev = lastTool_ == Tool::Transform ? Tool::Pen : lastTool_;
+            if (!BeginTransform(prev)) tools_.tool = prev;
+        } else if (xf_ && drag_ == Drag::None && (tools_.tool != Tool::Transform || !pic_ || pic_->current != xf_->layer)) {
+            CommitTransform(false);
+        } else if (xf_ && HistoryCounts() != xf_->history) {
+            CancelTransform(true);  // (Undo などでレイヤーが変わった)
+        }
+        lastTool_ = tools_.tool;
+    }
+
+    void CommitTransform(bool backToTool) {
+        if (!xf_) return;
+        TransformEdit e = std::move(*xf_);
+        xf_.reset();
+        if (drag_ == Drag::Transform) drag_ = Drag::None;
+        if (backToTool && tools_.tool == Tool::Transform) tools_.tool = e.previous;
+        Layer* l = pic_ ? pic_->Find(e.layer) : nullptr;
+        const paint::TransformBox start = paint::TransformBox::Of(e.source);
+        const bool moved = e.box.cx != start.cx || e.box.cy != start.cy || e.box.sx != start.sx || e.box.sy != start.sy || e.box.angle != start.angle;
+        if (l && l->pixels && moved && l->pixels->Width() == e.preview.Width() && l->pixels->Height() == e.preview.Height()) {
+            const paint::IRect r = e.source.Union(e.shown).Intersect(l->pixels->Bounds());
+            auto before = paint::SnapshotTiles(*l->pixels, r);
+            for (int y = r.y0; y < r.y1; ++y) {
+                std::memcpy(l->pixels->Row(y) + static_cast<size_t>(r.x0) * 4, e.preview.Row(y) + static_cast<size_t>(r.x0) * 4,
+                            static_cast<size_t>(r.Width()) * 4);
+            }
+            auto group = std::make_unique<CommandGroup>("変形");
+            group->Add(PixelsCommand(l->id, paint::FinishTiles(*l->pixels, std::move(before)), "変形"));
+            if (Clip()) group->Add(SelectionCommand(paint::TransformMask(sel_, e.box), "変形"));  // (範囲も一緒に動く)
+            if (!group->Empty()) host_.History().Push(std::move(group));
+        }
+        MarkAll();
+        host_.Redraw();
+    }
+
+    void CancelTransform(bool backToTool) {
+        if (!xf_) return;
+        const Tool prev = xf_->previous;
+        xf_.reset();
+        if (drag_ == Drag::Transform) drag_ = Drag::None;
+        if (backToTool && tools_.tool == Tool::Transform) tools_.tool = prev;
+        MarkAll();
+        host_.Redraw();
+    }
+
+    void BeginTransformDrag(Pt p) {
+        if (!xf_ || pic_->current != xf_->layer) return;
+        xfPart_ = paint::HitBox(xf_->box, {p.x, p.y}, 9.f / std::max(view_.zoom, 0.01f));
+        xfFrom_ = {p.x, p.y};
+        xfStart_ = xf_->box;
+        drag_ = Drag::Transform;
+    }
+
+    // 枠の 4 つの角 (画面の座標) と、マウスの下のつまみ (DrawTransformBox の番号)。
+    void DrawTransformFrame(ui::Context& c) {
+        if (!xf_) return;
+        const auto k = xf_->box.Corners();
+        Vec2 s[4];
+        for (int i = 0; i < 4; ++i) {
+            const Pt q = ToScreen(k[static_cast<size_t>(i)].x, k[static_cast<size_t>(i)].y);
+            s[i] = {q.x, q.y};
+        }
+        paint::BoxPart part = xfPart_;
+        if (drag_ != Drag::Transform) {
+            const Pt m = ToPicture(c.In().mouseX, c.In().mouseY);
+            part = paint::HitBox(xf_->box, {m.x, m.y}, 9.f / std::max(view_.zoom, 0.01f));
+        }
+        int hot = -1;
+        switch (part) {
+            case paint::BoxPart::TopLeft: hot = 0; break;
+            case paint::BoxPart::TopRight: hot = 1; break;
+            case paint::BoxPart::BottomRight: hot = 2; break;
+            case paint::BoxPart::BottomLeft: hot = 3; break;
+            case paint::BoxPart::Top: hot = 4; break;
+            case paint::BoxPart::Right: hot = 5; break;
+            case paint::BoxPart::Bottom: hot = 6; break;
+            case paint::BoxPart::Left: hot = 7; break;
+            default: break;
+        }
+        w::DrawTransformBox(c, s, hot);
     }
 
     // ---- グラデーション (docs/PAINT.md 4 章) ------------------------------------------------------
@@ -1782,6 +1938,7 @@ private:
 
     void CancelDrag() {
         if (grad_) CancelGradient();
+        if (xf_) CancelTransform(false);
         lasso_.clear();
         stringFilter_ = nullptr;
         stroke_.clear();
@@ -1834,6 +1991,25 @@ private:
                     CancelGradient();
                 } else if (!in.down[0]) {
                     drag_ = Drag::None;  // (確定はまだ: つまみで直せる)
+                }
+                break;
+            }
+            case Drag::Transform: {
+                if (!xf_) {
+                    drag_ = Drag::None;
+                    break;
+                }
+                const Pt q = ToPicture(in.mouseX, in.mouseY);
+                const paint::TransformBox next = paint::DragBox(xfStart_, xfPart_, xfFrom_, {q.x, q.y}, in.shift);
+                const paint::TransformBox& cur = xf_->box;
+                if (next.cx != cur.cx || next.cy != cur.cy || next.sx != cur.sx || next.sy != cur.sy || next.angle != cur.angle) {
+                    xf_->box = next;
+                    RenderTransform();
+                }
+                if (c.KeyPressed(ui::Key::Escape)) {
+                    CancelTransform(true);
+                } else if (!in.down[0]) {
+                    drag_ = Drag::None;  // (確定はまだ: Enter で)
                 }
                 break;
             }
@@ -1890,10 +2066,15 @@ private:
             if (c.KeyPressed(ui::Key::I, true, true)) InvertSelection();
             if (c.KeyPressed(ui::Key::Delete) || c.KeyPressed(ui::Key::Backspace)) ClearSelection();
         }
+        if (pic_ && c.KeyPressed(ui::Key::T, true)) tools_.tool = Tool::Transform;
         if (in.ctrl || in.alt) return;
         if (grad_) {  // グラデーション: Enter で確定・Esc でやめる
             if (c.KeyPressed(ui::Key::Enter)) CommitGradient();
             if (c.KeyPressed(ui::Key::Escape)) CancelGradient();
+        }
+        if (xf_) {  // 変形: Enter で確定・Esc でやめる (どちらも前の道具に戻る)
+            if (c.KeyPressed(ui::Key::Enter)) CommitTransform(true);
+            if (c.KeyPressed(ui::Key::Escape)) CancelTransform(true);
         }
         static constexpr std::pair<ui::Key, Tool> kKeys[]{{ui::Key::B, Tool::Pen},   {ui::Key::E, Tool::Eraser}, {ui::Key::G, Tool::Fill},
                                                           {ui::Key::U, Tool::Shape}, {ui::Key::L, Tool::Line},   {ui::Key::D, Tool::Gradient},
@@ -1926,6 +2107,7 @@ private:
         if (c.MousePressed() || c.MousePressed(ui::Mouse::Right) || c.MousePressed(ui::Mouse::Middle)) canvasKeys_ = c.IsHovered(area);
         HandleCanvasInput(c, area);
         DrawSelection(c);
+        DrawTransformFrame(c);
         DrawCursor(c, area);
         if (grad_) {
             const Pt s0 = ToScreen(grad_->g.x0, grad_->g.y0), s1 = ToScreen(grad_->g.x1, grad_->g.y1);
@@ -2179,6 +2361,7 @@ private:
             case Tool::Line:
             case Tool::Gradient:
             case Tool::Select: radius = 1; break;
+            case Tool::Transform:
             case Tool::Hand: return;
         }
         if (drag_ == Drag::Paint && stringFilter_ && stringFilter_->Started()) {
@@ -2215,7 +2398,8 @@ private:
             {Tool::Pen, w::Icon::Brush, TrKey(L"ペン (B)")},       {Tool::Eraser, w::Icon::Eraser, TrKey(L"消しゴム (E)")},
             {Tool::Fill, w::Icon::Fill, TrKey(L"塗りつぶし (G)")}, {Tool::Shape, w::Icon::Shapes, TrKey(L"図形 (U)")},
             {Tool::Line, w::Icon::Line, TrKey(L"直線 (L)")},       {Tool::Gradient, w::Icon::Gradient, TrKey(L"グラデーション (D)")},
-            {Tool::Select, w::Icon::SelectRect, TrKey(L"範囲選択 (M)")}, {Tool::Hand, w::Icon::Hand, TrKey(L"手のひら (H)")},
+            {Tool::Select, w::Icon::SelectRect, TrKey(L"範囲選択 (M)")}, {Tool::Transform, w::Icon::Transform, TrKey(L"変形 (Ctrl+T)")},
+            {Tool::Hand, w::Icon::Hand, TrKey(L"手のひら (H)")},
         };
         constexpr float kSq = 34, kGap = 4, kPad = 8;
         const int cols = std::max(1, static_cast<int>((r.w - 2 * kPad + kGap) / (kSq + kGap)));
@@ -2339,6 +2523,9 @@ private:
             case Tool::Line: b.type = &reflect::TypeOf<LineSettings>(), b.object = &tools_.line; break;
             case Tool::Gradient: b.type = &reflect::TypeOf<GradientSettings>(), b.object = &tools_.gradient; break;
             case Tool::Select: b.type = &reflect::TypeOf<SelectSettings>(), b.object = &tools_.select; break;
+            case Tool::Transform:
+                b.note = Tr(L"範囲の中身 (選んでいなければレイヤーの描いてある所) を動かします。枠の中をドラッグで動かす・角と辺のつまみで大きさ (Shift で縦横の比を保つ)・枠の外をドラッグで回す (Shift で 15 度ごと)。Enter で決定、Esc でやめる。");
+                break;
             case Tool::Hand: b.note = Tr(L"ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。"); break;
         }
         const size_t slot = static_cast<size_t>(tools_.tool);
@@ -2439,12 +2626,17 @@ private:
     // 道具と色 (SaveView)
     ToolSettings tools_;
     reflect::Unknowns toolsUnknowns_;
-    std::array<inspector::State, 8> settingsInspectors_;
+    std::array<inspector::State, 9> settingsInspectors_;
     paint::SelectionMask sel_;       // 選んでいる範囲 (空: 選んでいない)
     std::vector<float> selOutline_;  // その縁 (絵のピクセル。MaskOutline)
     std::vector<float> lasso_;       // 投げ縄でなぞっている点
     paint::SelectOp selOp_ = paint::SelectOp::Replace;
     bool canvasKeys_ = false;        // 最後に押したのがキャンバス (範囲選択のキーを受ける)
+    std::optional<TransformEdit> xf_;  // 確定する前の変形
+    paint::BoxPart xfPart_ = paint::BoxPart::None;
+    paint::Pt2 xfFrom_;
+    paint::TransformBox xfStart_;
+    Tool lastTool_ = Tool::Pen;  // 前のフレームの道具 (変形が終わったら戻る)
     std::optional<GradientEdit> grad_;  // 確定する前のグラデーション
     int gradHandle_ = 1;                // 動かしているつまみ (0: 始め / 1: 終わり)
     w::Popup gradSetMenu_;              // 保存したセットの一覧

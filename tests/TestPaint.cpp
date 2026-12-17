@@ -6,6 +6,7 @@
 #include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Selection.h"
+#include "core/paint/PaintTransform.h"
 #include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
@@ -355,6 +356,95 @@ RM_TEST(PaintSelectionGrowShrink) {
     SelectionMask none;
     GrowMask(none, 4);
     CHECK(none.Empty());
+}
+
+// --- 変形 (J) ---
+
+RM_TEST(PaintTransformBoxMath) {
+    // 何もしない枠: 元の四角の角はそのまま。逆の行列で戻る。
+    TransformBox b = TransformBox::Of({10, 20, 50, 40});
+    auto k = b.Corners();
+    CHECK(k[0].x == 10.f && k[0].y == 20.f && k[2].x == 50.f && k[2].y == 40.f);
+    b.angle = 0.7f, b.sx = 1.5f, b.sy = -0.5f, b.cx = 3, b.cy = 4;
+    const Affine m = b.Matrix();
+    const Pt2 p = m.Apply({17, 33});
+    const Pt2 back = m.Inverse()->Apply(p);
+    CHECK(std::fabs(back.x - 17) < 1e-3f && std::fabs(back.y - 33) < 1e-3f);
+    const Affine flat{0, 0, 0, 0, 1, 1};
+    CHECK(!flat.Inverse());
+    // 右の辺を 40 右へ: 横が 2 倍、左の辺は動かない。
+    const TransformBox s = TransformBox::Of({10, 20, 50, 40});
+    TransformBox r = DragBox(s, BoxPart::Right, {50, 30}, {90, 30}, false);
+    CHECK(std::fabs(r.sx - 2.f) < 1e-5f && r.sy == 1.f);
+    CHECK(std::fabs(r.Corners()[0].x - 10.f) < 1e-4f && std::fabs(r.Corners()[1].x - 90.f) < 1e-4f);
+    // 左の辺を右の辺より右へ: 裏返し (倍率が負)。
+    CHECK(DragBox(s, BoxPart::Left, {10, 30}, {70, 30}, false).sx < 0);
+    // 右下の角 + Shift: 縦横の比を保つ (大きく変わった方に合わせる)。左上は動かない。
+    TransformBox c = DragBox(s, BoxPart::BottomRight, {50, 40}, {90, 45}, true);
+    CHECK(std::fabs(c.sx - 2.f) < 1e-5f && std::fabs(c.sy - 2.f) < 1e-5f);
+    CHECK(std::fabs(c.Corners()[0].x - 10.f) < 1e-4f && std::fabs(c.Corners()[0].y - 20.f) < 1e-4f);
+    // 中を引く: 動かすだけ。外を引く: 回す (Shift で 15 度ごと)。
+    TransformBox mv = DragBox(s, BoxPart::Inside, {30, 30}, {35, 27}, false);
+    CHECK(mv.cx == 35.f && mv.cy == 27.f && mv.sx == 1.f);
+    TransformBox rot = DragBox(s, BoxPart::Rotate, {60, 30}, {30, 60}, false);  // (中心 (30, 30) の右から下へ: 90 度)
+    CHECK(std::fabs(rot.angle - 1.5707963f) < 1e-4f);
+    TransformBox snap = DragBox(s, BoxPart::Rotate, {60, 30}, {60, 33}, true);  // (約 5.7 度 → 0 度)
+    CHECK(snap.angle == 0.f);
+    TransformBox snap2 = DragBox(s, BoxPart::Rotate, {60, 30}, {60, 42}, true);  // (約 21.8 度 → 15 度)
+    CHECK(std::fabs(snap2.angle - 0.2617994f) < 1e-4f);
+    // 押した所: つまみ・中・外。
+    CHECK(HitBox(s, {50, 30}, 4) == BoxPart::Right);
+    CHECK(HitBox(s, {11, 21}, 4) == BoxPart::TopLeft);
+    CHECK(HitBox(s, {30, 30}, 4) == BoxPart::Inside);
+    CHECK(HitBox(s, {200, 200}, 4) == BoxPart::Rotate);
+}
+
+RM_TEST(PaintTransformPixels) {
+    // 持ち上げる: 範囲の中だけ動かす物に、元のレイヤーからは消える。
+    Raster layer(8, 8);
+    layer.Set(2, 2, {255, 0, 0, 255});
+    layer.Set(6, 6, {0, 0, 255, 255});
+    CHECK((OpaqueBounds(layer) == IRect{2, 2, 7, 7}));
+    CHECK(OpaqueBounds(Raster(4, 4)).Empty());
+    const SelectionMask sel = RectMask(8, 8, 0, 0, 4, 4);
+    Raster lifted = LiftOut(layer, &sel, MaskBounds(sel));
+    CHECK(lifted.Width() == 4 && (lifted.At(2, 2) == Rgba8{255, 0, 0, 255}));
+    CHECK(layer.At(2, 2).a == 0 && layer.At(6, 6).a == 255);
+    // 何もしない枠: 元と同じ所に同じ色 (双線形でもずれない)。
+    Raster out(8, 8);
+    const TransformBox same = TransformBox::Of({0, 0, 4, 4});
+    DrawTransformed(lifted, same, out);
+    CHECK((out.At(2, 2) == Rgba8{255, 0, 0, 255}) && out.At(3, 2).a == 0);
+    // ちょうど 3 ピクセル右へ。
+    TransformBox moved = same;
+    moved.cx += 3;
+    Raster out2(8, 8);
+    DrawTransformed(lifted, moved, out2);
+    CHECK((out2.At(5, 2) == Rgba8{255, 0, 0, 255}) && out2.At(2, 2).a == 0);
+    // 2 倍: 1 ピクセルが 2 x 2 に広がる (縁はなめらかに薄くなる)。
+    TransformBox big = same;
+    big.sx = big.sy = 2, big.cx = 4, big.cy = 4;  // (左上 (0, 0) のまま 2 倍)
+    Raster out3(8, 8);
+    DrawTransformed(lifted, big, out3);
+    CHECK(out3.At(4, 4).a > 0 && out3.At(5, 5).a > 0 && out3.At(4, 4).r == 255);
+    // 半ピクセルずらすと、色は 2 つのピクセルに分かれる (透明と混ぜても黒ずまない)。
+    TransformBox half = same;
+    half.cx += 0.5f;
+    Raster out4(8, 8);
+    DrawTransformed(lifted, half, out4);
+    CHECK(out4.At(2, 2).r == 255 && out4.At(3, 2).r == 255 && out4.At(2, 2).a > 100 && out4.At(2, 2).a < 160);
+    // 90 度回す: 横の棒が縦の棒に。
+    Raster bar(8, 8);
+    bar.Set(1, 3, {0, 255, 0, 255}), bar.Set(2, 3, {0, 255, 0, 255}), bar.Set(3, 3, {0, 255, 0, 255});
+    Raster barLifted = LiftOut(bar, nullptr, {1, 3, 4, 4});
+    TransformBox turn = TransformBox::Of({1, 3, 4, 4});
+    turn.angle = 1.5707963f;
+    Raster out5(8, 8);
+    DrawTransformed(barLifted, turn, out5);
+    CHECK(out5.At(2, 2).g == 255 && out5.At(2, 3).a > 200 && out5.At(2, 4).g == 255 && out5.At(1, 3).a < 30);
+    // 範囲も一緒に動く。
+    const SelectionMask movedSel = TransformMask(sel, moved);
+    CHECK(movedSel.At(5, 1) == 255 && movedSel.At(1, 1) == 0 && movedSel.At(3, 3) == 255);
 }
 
 // --- グラデーション (G) ---

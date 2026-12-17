@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.197",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 変形 (Ctrl+T) を足しました。範囲の中身 (選んでいなければレイヤー) を枠のつまみで動かす・大きさを変える (縦横別々)・回す。Enter で確定・Esc でやめる",
+          "en": "Illustration: added Transform (Ctrl+T). Move, resize (width and height separately) and rotate the selection's contents (or the layer) with the box handles. Enter commits, Esc cancels"
+        }
+      ]
+    },
+    {
       "version": "0.0.196",
       "date": "2026-12-17",
       "items": [

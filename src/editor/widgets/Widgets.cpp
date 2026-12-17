@@ -1540,6 +1540,27 @@ void DrawMarchingAnts(ui::Context& c, std::span<const float> segments, float pha
     }
 }
 
+void DrawTransformBox(ui::Context& c, std::span<const Vec2> corners, int hot) {
+    if (corners.size() < 4) return;
+    auto& p = c.P();
+    for (int i = 0; i < 4; ++i) {
+        const Vec2 a = corners[static_cast<size_t>(i)], b = corners[static_cast<size_t>((i + 1) % 4)];
+        p.Line(a.x, a.y, b.x, b.y, theme::PickerMarkEdge(), 3.f);
+        p.Line(a.x, a.y, b.x, b.y, theme::PickerMark(), 1.f);
+    }
+    Vec2 handles[8];
+    for (int i = 0; i < 4; ++i) {
+        const Vec2 a = corners[static_cast<size_t>(i)], b = corners[static_cast<size_t>((i + 1) % 4)];
+        handles[i] = a;
+        handles[4 + i] = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+    }
+    for (int i = 0; i < 8; ++i) {
+        const float s = hot == i ? 6.f : 4.5f;
+        p.FillRect({handles[i].x - s - 1, handles[i].y - s - 1, 2 * s + 2, 2 * s + 2}, theme::PickerMarkEdge());
+        p.FillRect({handles[i].x - s, handles[i].y - s, 2 * s, 2 * s}, hot == i ? theme::Accent : theme::PickerMark());
+    }
+}
+
 void GradientBar(ui::Context& c, const Rect& r, std::span<const GradientBarStop> stops) {
     auto& p = c.P();
     DrawSurface(c, r, Surface::Sunken);

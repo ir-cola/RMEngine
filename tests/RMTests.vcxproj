@@ -416,6 +416,7 @@
     <ClCompile Include="..\src\core\paint\Stroke.cpp" />
     <ClCompile Include="..\src\core\paint\Gradient.cpp" />
     <ClCompile Include="..\src\core\paint\Selection.cpp" />
+    <ClCompile Include="..\src\core\paint\PaintTransform.cpp" />
     <ClCompile Include="..\src\core\paint\PressureCurve.cpp" />
     <ClCompile Include="..\src\core\paint\StrokeFilters.cpp" />
     <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />

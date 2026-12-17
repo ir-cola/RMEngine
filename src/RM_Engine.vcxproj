@@ -78,6 +78,7 @@
     <ClCompile Include="core\paint\Stroke.cpp" />
     <ClCompile Include="core\paint\Gradient.cpp" />
     <ClCompile Include="core\paint\Selection.cpp" />
+    <ClCompile Include="core\paint\PaintTransform.cpp" />
     <ClCompile Include="core\paint\PressureCurve.cpp" />
     <ClCompile Include="core\paint\StrokeFilters.cpp" />
     <ClCompile Include="core\shader\ShaderParams.cpp" />
@@ -170,6 +171,7 @@
     <ClInclude Include="core\paint\Stroke.h" />
     <ClInclude Include="core\paint\Gradient.h" />
     <ClInclude Include="core\paint\Selection.h" />
+    <ClInclude Include="core\paint\PaintTransform.h" />
     <ClInclude Include="core\paint\PressureCurve.h" />
     <ClInclude Include="core\paint\StrokeFilters.h" />
     <ClInclude Include="core\shader\ShaderParams.h" />

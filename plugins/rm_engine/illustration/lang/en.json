@@ -238,5 +238,10 @@
   "広げる幅 (1〜{} ピクセル)": "Grow by (1–{} pixels)",
   "狭める幅 (1〜{} ピクセル)": "Shrink by (1–{} pixels)",
   "決定": "OK",
-  "新しい絵の大きさ": "New picture size"
+  "新しい絵の大きさ": "New picture size",
+  "変形": "Transform",
+  "変形 (Ctrl+T)": "Transform (Ctrl+T)",
+  "隠しているレイヤーは変形できません (階層の目で表示してください)。": "Hidden layers can't be transformed (show it with the eye in the hierarchy).",
+  "動かす物がありません (このレイヤーは空です)。": "Nothing to move (this layer is empty).",
+  "範囲の中身 (選んでいなければレイヤーの描いてある所) を動かします。枠の中をドラッグで動かす・角と辺のつまみで大きさ (Shift で縦横の比を保つ)・枠の外をドラッグで回す (Shift で 15 度ごと)。Enter で決定、Esc でやめる。": "Moves what is inside the selection (or the drawn part of the layer if nothing is selected). Drag inside the box to move, drag the corner and edge handles to resize (Shift keeps the ratio), drag outside the box to rotate (Shift for 15° steps). Enter commits, Esc cancels."
 }

@@ -28,6 +28,7 @@ enum class Tool {
     RM_ITEM(Label="直線を引く") Line,
     RM_ITEM(Label="グラデーション") Gradient,
     RM_ITEM(Label="範囲選択") Select,
+    RM_ITEM(Label="変形") Transform,
     RM_ITEM(Label="手のひら") Hand,
 };
 
