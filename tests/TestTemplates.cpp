@@ -14,6 +14,8 @@
 #include "rm_engine/easy_controls_x_2d/runtime/Register.h"
 #include "rm_engine/genre_stg/runtime/Id.h"
 #include "rm_engine/genre_stg/runtime/Register.h"
+#include "rm_engine/genre_puzzle/runtime/Id.h"
+#include "rm_engine/genre_puzzle/runtime/Register.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -348,11 +350,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 26);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・ジャンルの見本 (STG) を足した
+    CHECK(tree.templates.size() == 27);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・ジャンルの見本 (STG・パズル) を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "stg"}, {"illust"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "stg"}, {"game", "2d", "puzzle"}, {"illust"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -367,6 +369,9 @@ RM_TEST(Template_ThePlugins) {
     // ジャンルの見本 STG は、ジャンル: STG と、使う部品のプラグイン (簡易操作・ゲーム UI・パーティクル) を持ってくる。3D は持ってこない。
     const auto stg = TemplatePlugins(tree, tree.Find({"game", "2d", "stg"}));
     CHECK(Has(stg, "genre_stg") && Has(stg, "easy_controls") && Has(stg, "game_ui") && Has(stg, "particles") && Has(stg, "space2d") && !Has(stg, "space3d"));
+    // ジャンルの見本 パズルは、ジャンル: パズルとゲーム UI を持ってくる。3D と物理は持ってこない。
+    const auto puzzle = TemplatePlugins(tree, tree.Find({"game", "2d", "puzzle"}));
+    CHECK(Has(puzzle, "genre_puzzle") && Has(puzzle, "game_ui") && Has(puzzle, "space2d") && !Has(puzzle, "space3d") && !Has(puzzle, "physics"));
     // デバッグコンソールの見本はデバッグコンソールを持ってくる (ゲーム UI はいらない)。
     const auto console = TemplatePlugins(tree, tree.Find({"game", "2d", "console"}));
     CHECK(Has(console, "debug_console") && Has(console, "space2d") && !Has(console, "space3d"));
@@ -425,6 +430,9 @@ RM_TEST(Template_ThePlugins) {
     registry.EndPlugin();
     registry.BeginPlugin(genre_stg::kPluginId.Id());  // (テンプレートのスクリプト STG のゲーム・自機・敵 ...)
     genre_stg::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(genre_puzzle::kPluginId.Id());  // (テンプレートのスクリプト 箱押しの盤)
+    genre_puzzle::RegisterRuntime(registry);
     registry.EndPlugin();
     ScriptWorld scriptWorld;
     const RmApi scriptApi = MakeScriptApi(scriptWorld);

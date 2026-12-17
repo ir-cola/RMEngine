@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「パズルの見本 (2D 箱押し)」(ジャンルの見本): 箱押し 3 面・一手戻す・やり直し・手数 (スクリプトのビルドは要りません)",
+          "en": "New project: \"Puzzle sample (2D box pushing)\" (genre samples): 3 box-pushing levels with undo, restart and a move count (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

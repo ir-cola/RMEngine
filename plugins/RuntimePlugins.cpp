@@ -32,6 +32,8 @@
 #include "rm_engine/game_x_audio/runtime/Register.h"
 #include "rm_engine/genre_stg/runtime/Id.h"
 #include "rm_engine/genre_stg/runtime/Register.h"
+#include "rm_engine/genre_puzzle/runtime/Id.h"
+#include "rm_engine/genre_puzzle/runtime/Register.h"
 #include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/debug_console/runtime/Register.h"
 #include "rm_engine/game_dialog/runtime/Id.h"
@@ -152,6 +154,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {decals_x_physics::kPluginId, &decals_x_physics::RegisterRuntime},
         {game_x_mesh_edit::kPluginId, &game_x_mesh_edit::RegisterRuntime},
         {genre_stg::kPluginId, &genre_stg::RegisterRuntime},
+        {genre_puzzle::kPluginId, &genre_puzzle::RegisterRuntime},
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;
