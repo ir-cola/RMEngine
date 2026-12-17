@@ -60,6 +60,9 @@
     <ProjectReference Include="..\src\RMRecast.vcxproj">
       <Project>{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\src\RMMeshopt.vcxproj">
+      <Project>{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}</Project>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="TestMain.cpp" />
@@ -162,6 +165,7 @@
     <ClCompile Include="TestHelp.cpp" />
     <ClCompile Include="TestIcons.cpp" />
     <ClCompile Include="TestMeshBake.cpp" />
+    <ClCompile Include="TestMeshLod.cpp" />
     <ClCompile Include="TestClipPack.cpp" />
     <ClCompile Include="TestGameAnimation2d.cpp" />
     <ClCompile Include="TestSkeleton.cpp" />
@@ -201,6 +205,10 @@
     <ClCompile Include="TestFbxSkin.cpp" />
     <ClCompile Include="TestGltfSkin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MeshBake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MeshLod.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshSimplify.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshLodCache.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\editor\LodInfo.cpp" />
     <ClCompile Include="TestBakedImage.cpp" />
     <ClCompile Include="..\src\core\asset\BakedImage.cpp" />
     <ClCompile Include="TestExport.cpp" />

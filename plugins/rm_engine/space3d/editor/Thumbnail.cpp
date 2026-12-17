@@ -1,8 +1,10 @@
 #include "rm_engine/space3d/editor/Thumbnail.h"
+#include "rm_engine/space3d/editor/LodInfo.h"
 #include "rm_engine/space3d/editor/VrmLicenseView.h"
 
 #include "base/Utf.h"
 #include "core/asset/ImportSettings.h"
+#include "editor/assets/AssetPreview.h"
 #include "editor/assets/Thumbnails.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
@@ -186,6 +188,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // VRM のモデルは、インスペクターに利用条件を出す (読むだけ。VrmLicenseView.h)。
     static const editor::AssetInspectPart kVrmLicense{asset::Kind::Model, &OpenVrmLicense};
     registry.Contribute(editor::kAssetInspectPoint, kVrmLicense);
+    // 三角形の数と自動の LOD の段ごとの数 (docs/LOD.md 2-c。LodInfo.h)。
+    static const editor::AssetPreview kModelPreview{asset::Kind::Model, &DescribeModel, nullptr, nullptr, nullptr};
+    registry.Contribute(editor::kAssetPreviewPoint, kModelPreview);
 }
 
 }  // namespace rm::space3d

@@ -109,6 +109,16 @@ struct BakedClipFile {
     std::string path;  // 書き出したゲームの中のパス ("Baked/<id>/0.rmclip")
 };
 
+// 自動の LOD の段 1 つ (docs/LOD.md。段 0 は MeshData の indices / parts そのもの): 遠くで描く粗い三角形の並び。
+// 頂点は段 0 と同じ `vertices` を指す (頂点は増やさない: 骨の重み・ブレンドシェイプ・GPU の変形はそのまま効く)。
+// `parts` は段 0 の parts と同じ数・同じ並び・同じ材質 (減らして 0 個になった部品は indexCount 0)。`indices` の中を順に覆う。
+struct MeshLod {
+    std::vector<uint32_t> indices;
+    std::vector<MeshPart> parts;
+    float screenSize = 0;  // 画面での高さの割合 (Renderer::MeshScreenSizes と同じ物差し) がこれより小さいと、この段で描く
+    bool operator==(const MeshLod&) const = default;
+};
+
 struct MeshData {
     std::vector<MeshVertex> vertices;
     std::vector<uint32_t> indices;  // 三角形 1 つにつき 3 個。表は反時計回り
@@ -125,6 +135,9 @@ struct MeshData {
     // ブレンドシェイプ (Morph.h。表情)。名前の同じ形は 1 つ。morphDefaults: 形ごとの初めの重み (glTF の mesh.weights)。
     std::vector<MorphTarget> morphs;
     std::vector<float> morphDefaults;
+    // 自動の LOD (MeshLod。段 1 から順に粗い)。空: 段 0 だけ。物理・ナビ・デカールは段 0 (indices) だけを読む。
+    std::vector<MeshLod> lods;
+    float lodCull = 0;  // 画面での高さの割合がこれより小さいと描かない (0: 消さない)
 };
 
 // --- 1 つのモデルが読む間に使ってよい量 (どのリーダーも、場所を作る前に確かめる) ---

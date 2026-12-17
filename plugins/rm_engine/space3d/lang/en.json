@@ -67,5 +67,10 @@
   "ライセンス": "License",
   "ライセンスの URL": "License URL",
   "ほかの条件の URL": "URL of other terms",
-  "モデルの作者が決めた条件です。守るのは使う人です": "Terms set by the model's author. Following them is up to the user"
+  "モデルの作者が決めた条件です。守るのは使う人です": "Terms set by the model's author. Following them is up to the user",
+  "読めません: {}": "Cannot read: {}",
+  "三角形 {}  ·  LOD なし (三角形が {} より少ない)": "{} triangles  ·  no LODs (fewer than {} triangles)",
+  "三角形 {}  ·  LOD なし": "{} triangles  ·  no LODs",
+  "三角形 {}  ·  LOD {}": "{} triangles  ·  LODs {}",
+  "三角形を数えています…": "Counting triangles…"
 }

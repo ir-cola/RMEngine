@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 三角形が 500 以上のモデルは、遠くで使う粗い形 (LOD) を自動で作ります (meshoptimizer)。モデルのインスペクターに段ごとの三角形の数が出ます。.meta の「LOD を作る」で切れます",
+          "en": "3D models: models with 500 or more triangles now get coarser shapes for distance (LOD) made automatically (meshoptimizer). The model inspector shows the triangle count of each level. Turn it off with Make LODs in the .meta"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

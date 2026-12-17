@@ -2302,10 +2302,22 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **GLB を書く** — glTF 2.0 のバイナリ: 12 バイトの頭・JSON の塊 (4 バイトにそろえる空白)・BIN の塊 (頂点・UV・番号・絵の PNG / JPEG)。glTF は右手系なので X を反転し、三角形の向きも逆にする (読むときの既定と対)
 - **どこ** — `plugins/rm_engine/mesh_edit/runtime/Slice.*`・`Polygon.*`・`GlbWrite.*` (純粋)、`game_x_mesh_edit/runtime/SliceScene.*` (物を分ける)・`ScriptSlice.*`・`sdk/RMSlice.h`、`game_x_3d/runtime/MadeMeshes.*` (その場で作った形)、`tests/TestMeshEdit.cpp`・`TestSliceScene.cpp`
 
+### 自動の LOD: 辺をつぶす簡略化 (quadric)・meshoptimizer・段は番号だけ持つ・中身から作る鍵のキャッシュ (2026-12-17。版 0.0.189〜。docs/LOD.md)
+
+- **LOD (Level of Detail)** — 遠くの物は画面で小さいので、三角形の少ない粗い形で描いても見分けがつかない。段 0 (元)・段 1 (50 %)・段 2 (25 %)・段 3 (12 %) を前もって作り、画面での大きさで選ぶ
+- **辺をつぶす簡略化 (edge collapse) と quadric 誤差** — 辺の 2 つの点を 1 つにまとめて三角形を減らす。どの辺をつぶすかは、点のまわりの面からの距離の 2 乗の和 (4×4 の行列 = quadric) で「形がどれだけずれるか」を測り、ずれの小さい順に選ぶ (Garland と Heckbert の方法)。法線と UV も誤差に足すと、色や陰がくずれにくい
+- **meshoptimizer** — 形の最適化のライブラリ (MIT。`src/third_party/meshoptimizer`、v1.3)。使うのは `meshopt_simplifyWithAttributes` (位置 + 法線 + UV で減らす) と `meshopt_optimizeVertexCache` (GPU の頂点キャッシュに当たる順に三角形を並べ直す)。
+  マテリアルが複数あるときは `meshopt_SimplifyLockBorder` で部分の境目の点を動かさない (境目にすき間が空かない)。リンクするのはエディターとテストだけ (`RMMeshopt` の静的ライブラリ)。ゲームは焼いた段を読むだけなので入らない
+- **点は共有して番号だけ段ごとに持つ** — 簡略化は残す点を元の点から選ぶので、新しい点を作らない。段ごとに持つのは三角形の番号の並び (と部分) だけ。骨・ブレンドシェイプの変形 (Compute Shader) は元の点に 1 回かければ全部の段に効き、メモリも少ない
+- **中身から作る鍵のキャッシュ** — 作った段を `Cache/Meshes/<名前の FNV ハッシュ>.rmlod` に残す。ファイルの更新日時ではなく、形 (点・番号・部分) と設定 (オン・段の数・割合) と計算の版を FNV-1a でまとめた 64 ビットの鍵を一緒に書き、読むときに鍵が合わなければ作り直す。切り替える大きさは鍵に入れず、読んだ後に当てる (変えても作り直さない)
+- **塊の形に塊を足す** — 書き出しの `.rmmesh` は「名前 4 文字 + 長さ + 中身」の塊の並び。`LODS` の塊を足しても、前の版の読み手は知らない塊を読み飛ばすので壊れない (形式の番号を上げない)
+- **どこ** — `space3d/runtime/MeshLod.*` (段の数え方・選び方・鍵。純粋)・`MeshBake.*` (`LODS` とキャッシュの読み書き)、`space3d/editor/MeshSimplify.*` (meshoptimizer を呼ぶ 1 か所)・`MeshLodCache.*`・`LodInfo.*`、`tests/TestMeshLod.cpp`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 自動の LOD (辺をつぶす quadric の簡略化・meshoptimizer・点を共有して番号だけ段ごと・中身から作る鍵のキャッシュ) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
 | 2026-12-16 | 向心 Catmull-Rom で点の間を曲線にする・ペンのメッセージを自分で読む (ui::PenRouter)・WIC の PNG が RGBA を受け取らないこと を足した |

@@ -61,6 +61,9 @@
     <ProjectReference Include="RMRecast.vcxproj">
       <Project>{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}</Project>
     </ProjectReference>
+    <ProjectReference Include="RMMeshopt.vcxproj">
+      <Project>{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}</Project>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="core\UndoHistory.cpp" />

@@ -36,6 +36,7 @@
 #include "rm_engine/game_x_3d/runtime/WorldDraw.h"
 #include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 #include "rm_engine/space3d/editor/Gizmo.h"
+#include "rm_engine/space3d/editor/MeshLodCache.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/MeshLoader.h"
@@ -376,6 +377,7 @@ private:
         placed_.clear();
         usedStores_ = 0;
         textures_.SetCacheFolder(host.host.GetProject().CacheDir() / L"Textures");
+        lodCache_->Set(host.host.GetProject().CacheDir() / L"Meshes");  // (自動の LOD の段: docs/LOD.md 2-b)
         ambient_.reset();
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
         std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
@@ -2203,7 +2205,9 @@ private:
         for (const space3d::MeshMaterial& mat : src->mesh->materials) m.numbers.push_back(space3d::MaterialNumbers(mat));
         return &m;
     }
-    space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
+    // モデルファイルを自分のスレッドで読む (自動の LOD の段も足す。段はプロジェクトの Cache/Meshes に残す)。
+    std::shared_ptr<space3d::LodCacheFolder> lodCache_ = std::make_shared<space3d::LodCacheFolder>();
+    space3d::MeshLoader loader_{space3d::LoadWithLodsFn(lodCache_)};
     space3d::TextureCache textures_;                      // モデルとマテリアルの画像ファイル。フルパスごと
     std::unordered_map<std::string, MaterialEntry> materials_;  // マテリアルの欄 (アセットの id) ごと
     MaterialShaders materialShaders_;                           // マテリアルの「シェーダー」の欄 (.rmshader)
