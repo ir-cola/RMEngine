@@ -7,7 +7,7 @@
 //
 // エンティティは名前、スイッチ、部品 (Components.h) を持つ: 型ごとに 1 つ、または複数を許す型
 // (ComponentInfo::multiple) なら複数。部品は、その型と、エンティティの同じ型の部品の中での
-// 番号 (0 = 最初) で見つける。
+// 番号 (0 = 最初) で見つける。並べ替えてもずれない方は、部品の変わらない番号 (Component::key)。
 //
 // Prefab (Prefab.h): 置いた Prefab のエンティティは PrefabLink を持つ - Prefab ファイルのどの
 // エンティティか、置いたルートではそのファイルと、それとの違い。別の Prefab のファイルの中に
@@ -81,6 +81,14 @@ struct SceneEntity {
     size_t CountComponents(std::string_view type) const;
     // エンティティの同じ型の部品の中での `c` の番号 (0 = 最初)。
     size_t NthOf(const Component& c) const;
+    // 変わらない番号 (Component::key) が `key` の `type` の部品。型が違えば null。
+    Component* FindComponentByKey(std::string_view type, uint32_t key);
+    const Component* FindComponentByKey(std::string_view type, uint32_t key) const;
+    // 次に付ける部品の番号 (今の一番大きい番号 + 1)。
+    uint32_t NextComponentKey() const;
+    // 番号の無い部品 (前の版のファイル: 並び順に 1, 2, 3 …) と、前の部品と同じ番号の部品 (壊れたファイル・
+    // 置いた側で足した部品が Prefab の新しい部品と重なった) に、新しい番号を振る。
+    void NumberComponents();
 };
 
 // エンティティが木のどこにいるか: 親が子より先、兄弟は順番どおり。

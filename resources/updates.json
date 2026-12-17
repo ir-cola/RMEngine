@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.192",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "Prefab: 同じ型の部品を 2 つ付けた物で、Prefab の側の部品を外したり並べ替えたりしても、置いた物の上書きが同じ部品に残るようにしました (部品ごとの変わらない番号で覚えます)",
+          "en": "Prefab: on an entity with two components of the same type, overrides of a placed prefab now stay on the same component when the prefab removes or reorders components (each component keeps a stable number)"
+        }
+      ]
+    },
+    {
       "version": "0.0.191",
       "date": "2026-12-17",
       "items": [

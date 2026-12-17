@@ -226,6 +226,7 @@ RM_TEST(Scene_Components_SaveLoadAndUnknownTypes) {
     foreign.Set("type", "someone::Physics");
     foreign.Set("data", json::Value::MakeObject());
     foreign.Find("data")->Set("mass", 2.5);
+    foreign.Set("key", 2);  // (部品の変わらない番号。この版が書く形)
     e2.Find("components")->Push(foreign);
     e2.Find("components")->At(0).Find("data")->Set("pivot", "center");
 

@@ -2921,6 +2921,16 @@ private:
         };
     }
 
+    // インスペクターの部品のブロックと、その Undo: 部品の変わらない番号 (Component::key) で探す (間に部品を
+    // 並べ替えたり、同じ型の前の部品を消したりしても、同じ部品を指す)。
+    std::function<reflect::EditTarget()> ResolveKeyed(int id, std::string type, uint32_t key, bool play) {
+        return [this, id, type, key, play] {
+            SceneEntity* e = (play ? Shown() : scene_).Find(id);
+            Component* c = e ? e->FindComponentByKey(type, key) : nullptr;
+            return c && c->Known() ? reflect::EditTarget{c->value.Get(), &c->unknowns} : reflect::EditTarget{};
+        };
+    }
+
     std::function<reflect::EditTarget()> ResolveComponent(int id, std::string type, size_t nth = 0, bool play = false) {
         return [this, id, type, nth, play] {
             SceneEntity* e = (play ? Shown() : scene_).Find(id);
@@ -3006,13 +3016,13 @@ private:
     // フィールドをまとめて持つプラグインの部品 (ComponentLook::adjust) のインスペクターに
     // 入力したフィールド: 入力したとおりのフィールドと、それでプラグインが変えたもの - Undo の項目は 1 つ
     // (プラグインがほかに何も変えない間は、1 つのフィールドへの入力が 1 つの項目にまとまる)。
-    void EditAdjusted(int id, const std::string& type, size_t nth, const ComponentLook* info, editor::InspectBlock::Change ch, bool play = false) {
+    void EditAdjusted(int id, const std::string& type, uint32_t key, const ComponentLook* info, editor::InspectBlock::Change ch, bool play = false) {
         Scene& scene = play ? Shown() : scene_;
         SceneEntity* e = scene.Find(id);
-        const Component* c = e ? e->FindComponent(type, nth) : nullptr;
+        const Component* c = e ? e->FindComponentByKey(type, key) : nullptr;
         if (!c || !c->Known()) return;
         const reflect::TypeDesc& ct = *c->value.Type();
-        const auto resolve = ResolveComponent(id, type, nth, play);
+        const auto resolve = ResolveKeyed(id, type, key, play);
         auto typedCmd = std::make_unique<reflect::SetFieldCommand>(ct, ch.path, ch.before, ch.after, resolve, ch.label, ch.merge);
         reflect::Object typed(ct);
         ct.copy(typed.Get(), c->value.Get());
@@ -3025,7 +3035,7 @@ private:
         const uint64_t diff = reflect::Diff(ct, typed.Get(), next.Get());
         if (play) {  // (動いているコピー: フィールドと、それでプラグインが変えたものを、その場で)
             typedCmd->Do();
-            const Component* now = scene.Find(id) ? scene.Find(id)->FindComponent(type, nth) : nullptr;
+            const Component* now = scene.Find(id) ? scene.Find(id)->FindComponentByKey(type, key) : nullptr;
             if (now && now->Known()) ct.copy(const_cast<void*>(now->value.Get()), next.Get());
             return;
         }
@@ -3408,7 +3418,7 @@ private:
                     // スクリプト: ほかのスクリプトの中で動く順 (ゲーム設定の スクリプトの実行順)。
                     std::wstring note;
                     if (c.value.Type()->kind == reflect::TypeKind::Script) note = TrF(L"スクリプト ・ 実行順 {}", ScriptOrderOf(c.type, settings_.scriptOrder));
-                    editor::InspectBlock b{c.value.Type(), ResolveComponent(id, c.type, nth, play), Utf8ToWide(TrU8(label)) + number, note, menu};
+                    editor::InspectBlock b{c.value.Type(), ResolveKeyed(id, c.type, c.key, play), Utf8ToWide(TrU8(label)) + number, note, menu};
                     b.direct = play;
                     if (play) b.fieldMenu = KeepMenu(id, type, nth);
                     // 子: ローカル / ワールド (プラグインが別の名前で呼ぶ場合はそれ)。どちらでも 1 つのブロックを見せる。
@@ -3438,8 +3448,8 @@ private:
                         if (!b.presets.empty()) b.presetLabel = info->fixLabel ? info->fixLabel() : std::wstring();
                     }
                     if (const ComponentLook* info = LookOf(c.type); info && info->adjust && !b.onEdit) {
-                        b.onEdit = [this, id, type, nth, info, play](editor::InspectBlock::Change ch) {
-                            EditAdjusted(id, type, nth, info, std::move(ch), play);
+                        b.onEdit = [this, id, type, key = c.key, info, play](editor::InspectBlock::Change ch) {
+                            EditAdjusted(id, type, key, info, std::move(ch), play);
                         };
                     }
                     blocks.push_back(std::move(b));
