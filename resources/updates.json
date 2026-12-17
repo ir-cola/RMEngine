@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.192",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「RPG の見本 (2D 見下ろし)」(ジャンルの見本): 町と草原・町の人と宿屋と道具屋・コマンド戦闘・経験値とレベル・メニューからセーブとロード (スクリプトのビルドは要りません)",
+          "en": "New project: \"RPG sample (2D top-down)\" (genre samples): a town and a field, townsfolk, an inn and a shop, command battles, experience and levels, and save and load from the menu (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.191",
       "date": "2026-12-17",
       "items": [
