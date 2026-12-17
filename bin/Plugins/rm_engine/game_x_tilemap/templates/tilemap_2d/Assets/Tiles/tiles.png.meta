@@ -1,0 +1,7 @@
+{
+  "guid": "c41b2e9d7f3a4c58b0e1f2a3b4c5d6e7",
+  "name": "tiles.png",
+  "import": {
+    "sharp": true
+  }
+}

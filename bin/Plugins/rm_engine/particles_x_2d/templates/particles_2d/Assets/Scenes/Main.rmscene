@@ -1,0 +1,270 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 9,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "地面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              16,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.36,
+              0.62,
+              0.32,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "家",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -4.8,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              2.4,
+              3
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.42,
+              0.35,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "煙",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -4.2,
+              0.1
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_particles::ParticleSystem",
+          "data": {
+            "effect": "7f4cae6a9b3d4c5ebf8f2dac4b6e8a03",
+            "order": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "木",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.2,
+              -0.4
+            ],
+            "rotation": 0,
+            "scale": [
+              1.0,
+              5.2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.18,
+              0.42,
+              0.24,
+              1
+            ],
+            "order": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "薪",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.5,
+              -2.8
+            ],
+            "rotation": 0,
+            "scale": [
+              1.6,
+              0.4
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.28,
+              0.16,
+              1
+            ],
+            "order": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "炎",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.5,
+              -2.8
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_particles::ParticleSystem",
+          "data": {
+            "effect": "6e3b9d5f8a2c4b4dae7e1c9b3a5d7f92",
+            "order": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "火花",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4,
+              -1
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_particles::ParticleSystem",
+          "data": {
+            "effect": "8a5dbf7bac4e4d6fca9a3ebd5c7f9b14",
+            "order": 10
+          }
+        }
+      ]
+    }
+  ]
+}

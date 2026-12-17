@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "audio_x_physics",
+  "displayName": "音 × 物理",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "game_x_audio" },
+  "requires": [
+    { "author": "rm_engine", "name": "game_x_audio" },
+    { "author": "rm_engine", "name": "physics" },
+    { "author": "rm_engine", "name": "game_production" }
+  ]
+}

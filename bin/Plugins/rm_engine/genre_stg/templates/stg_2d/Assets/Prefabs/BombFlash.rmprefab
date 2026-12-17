@@ -1,0 +1,50 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "ボムの光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 4
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.95,
+              1,
+              0.7
+            ],
+            "order": 0,
+            "image": "619516caccfc522c8fdf7ef88c6d1f25"
+          }
+        },
+        {
+          "type": "rm::stg::StgFx",
+          "data": {
+            "life": 0.8,
+            "grow": 16,
+            "fade": true
+          }
+        }
+      ]
+    }
+  ]
+}

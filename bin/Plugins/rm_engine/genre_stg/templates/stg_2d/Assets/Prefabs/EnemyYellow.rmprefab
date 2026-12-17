@@ -1,0 +1,126 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "中型 (黄)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::stg::StgEnemy",
+          "data": {
+            "body": 2,
+            "hp": 25,
+            "radius": 0.55,
+            "score": 1500,
+            "move": "StopAndGo",
+            "velocity": [
+              0,
+              2
+            ],
+            "stopY": 2.2,
+            "enterSpeed": 2.5,
+            "stopTime": 5,
+            "fire": "Fan",
+            "bullet": "4af700e2aa5457a092cb401913747850",
+            "bulletSpeed": 3.2,
+            "bulletCount": 5,
+            "spread": 60,
+            "fireInterval": 1.1,
+            "firstDelay": 0.4,
+            "dropItem": "5eab893bbf605380b663485f271827b9",
+            "dropChance": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 45,
+            "scale": [
+              1.0,
+              0.9
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1.0,
+              0.75,
+              0.25,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.16,
+              0.16
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        }
+      ]
+    }
+  ]
+}

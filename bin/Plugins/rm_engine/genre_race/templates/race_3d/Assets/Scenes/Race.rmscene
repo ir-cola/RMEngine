@@ -1,0 +1,7542 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 181,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30,
+              3,
+              -32
+            ],
+            "rotation": [
+              12,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {
+            "farClip": 600
+          }
+        },
+        {
+          "type": "rm::vehicles::VehicleCamera",
+          "data": {
+            "distance": 7.5,
+            "height": 2.6,
+            "target": 161
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              30,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "草",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              260,
+              0.2,
+              260
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.33,
+              0.55,
+              0.28,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "コース",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "name": "道 まっすぐ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.01,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              70.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 4,
+      "name": "壁 内 まっすぐ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              22.5,
+              0.6,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              70.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.85,
+              0.9,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 4,
+      "name": "壁 外 まっすぐ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              37.5,
+              0.6,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              70.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.85,
+              0.9,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 4,
+      "name": "道 まっすぐ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.0,
+              0.01,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              70.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 4,
+      "name": "壁 内 まっすぐ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -22.5,
+              0.6,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              70.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.85,
+              0.9,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 4,
+      "name": "壁 外 まっすぐ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -37.5,
+              0.6,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              70.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.85,
+              0.9,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              29.885840942752367,
+              0.01,
+              37.614672282429744
+            ],
+            "rotation": [
+              0,
+              -5.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              22.414380707064275,
+              0.6,
+              36.961004211822306
+            ],
+            "rotation": [
+              0,
+              -5.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              37.35730117844046,
+              0.6,
+              38.26834035303718
+            ],
+            "rotation": [
+              0,
+              -5.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              28.97777478867205,
+              0.01,
+              42.764571353075624
+            ],
+            "rotation": [
+              0,
+              -14.999999999999998,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.733331091504038,
+              0.6,
+              40.823428514806714
+            ],
+            "rotation": [
+              0,
+              -14.999999999999998,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              36.22221848584006,
+              0.6,
+              44.705714191344526
+            ],
+            "rotation": [
+              0,
+              -14.999999999999998,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              27.1892336110995,
+              0.01,
+              47.67854785222098
+            ],
+            "rotation": [
+              0,
+              -25.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              20.391925208324622,
+              0.6,
+              44.50891088916573
+            ],
+            "rotation": [
+              0,
+              -25.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              33.98654201387437,
+              0.6,
+              50.84818481527623
+            ],
+            "rotation": [
+              0,
+              -25.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              24.574561328669756,
+              0.01,
+              52.20729309053138
+            ],
+            "rotation": [
+              0,
+              -35.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              18.430920996502316,
+              0.6,
+              47.905469817898535
+            ],
+            "rotation": [
+              0,
+              -35.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.71820166083719,
+              0.6,
+              56.509116363164225
+            ],
+            "rotation": [
+              0,
+              -35.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.213203435596427,
+              0.01,
+              56.21320343559643
+            ],
+            "rotation": [
+              0,
+              -45.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              15.90990257669732,
+              0.6,
+              50.90990257669732
+            ],
+            "rotation": [
+              0,
+              -45.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              26.516504294495533,
+              0.6,
+              61.51650429449553
+            ],
+            "rotation": [
+              0,
+              -45.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              17.20729309053138,
+              0.01,
+              59.57456132866976
+            ],
+            "rotation": [
+              0,
+              -55.00000000000001,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              12.905469817898537,
+              0.6,
+              53.430920996502316
+            ],
+            "rotation": [
+              0,
+              -55.00000000000001,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.509116363164228,
+              0.6,
+              65.7182016608372
+            ],
+            "rotation": [
+              0,
+              -55.00000000000001,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              12.678547852220984,
+              0.01,
+              62.189233611099496
+            ],
+            "rotation": [
+              0,
+              -65.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              9.508910889165737,
+              0.6,
+              55.39192520832462
+            ],
+            "rotation": [
+              0,
+              -65.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              15.848184815276229,
+              0.6,
+              68.98654201387437
+            ],
+            "rotation": [
+              0,
+              -65.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              7.764571353075629,
+              0.01,
+              63.97777478867205
+            ],
+            "rotation": [
+              0,
+              -74.99999999999999,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              5.8234285148067215,
+              0.6,
+              56.733331091504034
+            ],
+            "rotation": [
+              0,
+              -74.99999999999999,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              9.705714191344535,
+              0.6,
+              71.22221848584006
+            ],
+            "rotation": [
+              0,
+              -74.99999999999999,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              2.614672282429744,
+              0.01,
+              64.88584094275237
+            ],
+            "rotation": [
+              0,
+              -85.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.961004211822308,
+              0.6,
+              57.414380707064275
+            ],
+            "rotation": [
+              0,
+              -85.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3.26834035303718,
+              0.6,
+              72.35730117844045
+            ],
+            "rotation": [
+              0,
+              -85.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2.6146722824297406,
+              0.01,
+              64.88584094275237
+            ],
+            "rotation": [
+              0,
+              -95.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.9610042118223052,
+              0.6,
+              57.414380707064275
+            ],
+            "rotation": [
+              0,
+              -95.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3.2683403530371753,
+              0.6,
+              72.35730117844045
+            ],
+            "rotation": [
+              0,
+              -95.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -7.764571353075619,
+              0.01,
+              63.97777478867205
+            ],
+            "rotation": [
+              0,
+              -105.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -5.823428514806714,
+              0.6,
+              56.73333109150404
+            ],
+            "rotation": [
+              0,
+              -105.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -9.705714191344523,
+              0.6,
+              71.22221848584006
+            ],
+            "rotation": [
+              0,
+              -105.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -12.67854785222098,
+              0.01,
+              62.1892336110995
+            ],
+            "rotation": [
+              0,
+              -115.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -9.508910889165735,
+              0.6,
+              55.39192520832462
+            ],
+            "rotation": [
+              0,
+              -115.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -15.848184815276225,
+              0.6,
+              68.98654201387438
+            ],
+            "rotation": [
+              0,
+              -115.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -17.207293090531383,
+              0.01,
+              59.57456132866975
+            ],
+            "rotation": [
+              0,
+              -125.00000000000001,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -12.905469817898538,
+              0.6,
+              53.43092099650231
+            ],
+            "rotation": [
+              0,
+              -125.00000000000001,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.50911636316423,
+              0.6,
+              65.7182016608372
+            ],
+            "rotation": [
+              0,
+              -125.00000000000001,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.213203435596423,
+              0.01,
+              56.21320343559643
+            ],
+            "rotation": [
+              0,
+              -135.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -15.909902576697318,
+              0.6,
+              50.90990257669732
+            ],
+            "rotation": [
+              0,
+              -135.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -26.51650429449553,
+              0.6,
+              61.51650429449553
+            ],
+            "rotation": [
+              0,
+              -135.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -24.57456132866975,
+              0.01,
+              52.207293090531394
+            ],
+            "rotation": [
+              0,
+              -145.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -18.430920996502312,
+              0.6,
+              47.90546981789854
+            ],
+            "rotation": [
+              0,
+              -145.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.718201660837185,
+              0.6,
+              56.50911636316424
+            ],
+            "rotation": [
+              0,
+              -145.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -27.189233611099493,
+              0.01,
+              47.678547852220994
+            ],
+            "rotation": [
+              0,
+              -154.99999999999997,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -20.39192520832462,
+              0.6,
+              44.50891088916575
+            ],
+            "rotation": [
+              0,
+              -154.99999999999997,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -33.98654201387436,
+              0.6,
+              50.84818481527625
+            ],
+            "rotation": [
+              0,
+              -154.99999999999997,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -28.97777478867205,
+              0.01,
+              42.76457135307562
+            ],
+            "rotation": [
+              0,
+              -165.00000000000003,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.733331091504038,
+              0.6,
+              40.823428514806714
+            ],
+            "rotation": [
+              0,
+              -165.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -36.22221848584006,
+              0.6,
+              44.70571419134452
+            ],
+            "rotation": [
+              0,
+              -165.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -29.885840942752367,
+              0.01,
+              37.614672282429744
+            ],
+            "rotation": [
+              0,
+              -175.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -22.414380707064275,
+              0.6,
+              36.961004211822306
+            ],
+            "rotation": [
+              0,
+              -175.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -37.35730117844046,
+              0.6,
+              38.26834035303718
+            ],
+            "rotation": [
+              0,
+              -175.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -29.885840942752367,
+              0.01,
+              -37.61467228242974
+            ],
+            "rotation": [
+              0,
+              175.00000000000003,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -22.414380707064275,
+              0.6,
+              -36.961004211822306
+            ],
+            "rotation": [
+              0,
+              175.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -37.35730117844046,
+              0.6,
+              -38.268340353037175
+            ],
+            "rotation": [
+              0,
+              175.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -28.977774788672054,
+              0.01,
+              -42.76457135307561
+            ],
+            "rotation": [
+              0,
+              165.00000000000003,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.733331091504038,
+              0.6,
+              -40.82342851480671
+            ],
+            "rotation": [
+              0,
+              165.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -36.22221848584007,
+              0.6,
+              -44.70571419134451
+            ],
+            "rotation": [
+              0,
+              165.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -27.189233611099503,
+              0.01,
+              -47.67854785222098
+            ],
+            "rotation": [
+              0,
+              155.00000000000003,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -20.391925208324626,
+              0.6,
+              -44.50891088916573
+            ],
+            "rotation": [
+              0,
+              155.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -33.98654201387438,
+              0.6,
+              -50.84818481527623
+            ],
+            "rotation": [
+              0,
+              155.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -24.574561328669756,
+              0.01,
+              -52.20729309053138
+            ],
+            "rotation": [
+              0,
+              145.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -18.430920996502316,
+              0.6,
+              -47.905469817898535
+            ],
+            "rotation": [
+              0,
+              145.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.71820166083719,
+              0.6,
+              -56.50911636316423
+            ],
+            "rotation": [
+              0,
+              145.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.21320343559643,
+              0.01,
+              -56.21320343559643
+            ],
+            "rotation": [
+              0,
+              135.00000000000003,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -15.909902576697323,
+              0.6,
+              -50.90990257669732
+            ],
+            "rotation": [
+              0,
+              135.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -26.516504294495537,
+              0.6,
+              -61.51650429449553
+            ],
+            "rotation": [
+              0,
+              135.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 80,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -17.20729309053139,
+              0.01,
+              -59.574561328669745
+            ],
+            "rotation": [
+              0,
+              125.00000000000004,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -12.905469817898544,
+              0.6,
+              -53.43092099650231
+            ],
+            "rotation": [
+              0,
+              125.00000000000004,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.50911636316424,
+              0.6,
+              -65.71820166083718
+            ],
+            "rotation": [
+              0,
+              125.00000000000004,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -12.678547852220975,
+              0.01,
+              -62.1892336110995
+            ],
+            "rotation": [
+              0,
+              115.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -9.508910889165731,
+              0.6,
+              -55.39192520832463
+            ],
+            "rotation": [
+              0,
+              115.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -15.848184815276218,
+              0.6,
+              -68.98654201387438
+            ],
+            "rotation": [
+              0,
+              115.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -7.764571353075619,
+              0.01,
+              -63.97777478867205
+            ],
+            "rotation": [
+              0,
+              105.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 87,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -5.823428514806714,
+              0.6,
+              -56.73333109150404
+            ],
+            "rotation": [
+              0,
+              105.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 88,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -9.705714191344523,
+              0.6,
+              -71.22221848584006
+            ],
+            "rotation": [
+              0,
+              105.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 89,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2.6146722824297477,
+              0.01,
+              -64.88584094275237
+            ],
+            "rotation": [
+              0,
+              95.0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.9610042118223106,
+              0.6,
+              -57.414380707064275
+            ],
+            "rotation": [
+              0,
+              95.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 91,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3.268340353037184,
+              0.6,
+              -72.35730117844045
+            ],
+            "rotation": [
+              0,
+              95.0,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 92,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              2.6146722824297366,
+              0.01,
+              -64.88584094275237
+            ],
+            "rotation": [
+              0,
+              85.00000000000001,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 93,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.9610042118223026,
+              0.6,
+              -57.414380707064275
+            ],
+            "rotation": [
+              0,
+              85.00000000000001,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 94,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              3.268340353037171,
+              0.6,
+              -72.35730117844045
+            ],
+            "rotation": [
+              0,
+              85.00000000000001,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 95,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              7.764571353075609,
+              0.01,
+              -63.97777478867205
+            ],
+            "rotation": [
+              0,
+              75.00000000000003,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 96,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              5.823428514806706,
+              0.6,
+              -56.73333109150404
+            ],
+            "rotation": [
+              0,
+              75.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 97,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              9.70571419134451,
+              0.6,
+              -71.22221848584007
+            ],
+            "rotation": [
+              0,
+              75.00000000000003,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 98,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              12.678547852220966,
+              0.01,
+              -62.18923361109951
+            ],
+            "rotation": [
+              0,
+              65.00000000000004,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 99,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              9.508910889165724,
+              0.6,
+              -55.391925208324636
+            ],
+            "rotation": [
+              0,
+              65.00000000000004,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 100,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              15.848184815276205,
+              0.6,
+              -68.98654201387438
+            ],
+            "rotation": [
+              0,
+              65.00000000000004,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              17.207293090531362,
+              0.01,
+              -59.57456132866977
+            ],
+            "rotation": [
+              0,
+              55.00000000000005,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              12.90546981789852,
+              0.6,
+              -53.43092099650232
+            ],
+            "rotation": [
+              0,
+              55.00000000000005,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.509116363164203,
+              0.6,
+              -65.71820166083721
+            ],
+            "rotation": [
+              0,
+              55.00000000000005,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.21320343559642,
+              0.01,
+              -56.21320343559643
+            ],
+            "rotation": [
+              0,
+              45.000000000000014,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              15.909902576697315,
+              0.6,
+              -50.90990257669732
+            ],
+            "rotation": [
+              0,
+              45.000000000000014,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 106,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              26.516504294495526,
+              0.6,
+              -61.51650429449553
+            ],
+            "rotation": [
+              0,
+              45.000000000000014,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 107,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              24.57456132866975,
+              0.01,
+              -52.207293090531394
+            ],
+            "rotation": [
+              0,
+              35.00000000000002,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              18.430920996502312,
+              0.6,
+              -47.90546981789855
+            ],
+            "rotation": [
+              0,
+              35.00000000000002,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 109,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.718201660837185,
+              0.6,
+              -56.50911636316424
+            ],
+            "rotation": [
+              0,
+              35.00000000000002,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 110,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              27.189233611099503,
+              0.01,
+              -47.67854785222097
+            ],
+            "rotation": [
+              0,
+              24.999999999999986,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 111,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              20.391925208324626,
+              0.6,
+              -44.50891088916573
+            ],
+            "rotation": [
+              0,
+              24.999999999999986,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              33.98654201387438,
+              0.6,
+              -50.84818481527622
+            ],
+            "rotation": [
+              0,
+              24.999999999999986,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              28.97777478867205,
+              0.01,
+              -42.764571353075624
+            ],
+            "rotation": [
+              0,
+              14.999999999999996,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 114,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.733331091504038,
+              0.6,
+              -40.823428514806714
+            ],
+            "rotation": [
+              0,
+              14.999999999999996,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 115,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              36.22221848584006,
+              0.6,
+              -44.705714191344526
+            ],
+            "rotation": [
+              0,
+              14.999999999999996,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 116,
+      "parent": 4,
+      "name": "道 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              29.885840942752367,
+              0.01,
+              -37.61467228242975
+            ],
+            "rotation": [
+              0,
+              5.000000000000009,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              6.749524963326704
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.32,
+              0.32,
+              0.36,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 117,
+      "parent": 4,
+      "name": "壁 内 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              22.414380707064275,
+              0.6,
+              -36.96100421182231
+            ],
+            "rotation": [
+              0,
+              5.000000000000009,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              4.3220084236446175
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "parent": 4,
+      "name": "壁 外 曲がり",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              37.35730117844046,
+              0.6,
+              -38.26834035303719
+            ],
+            "rotation": [
+              0,
+              5.000000000000009,
+              0
+            ],
+            "scale": [
+              1,
+              1.2,
+              6.9366807060743625
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.92,
+              0.92,
+              0.92,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 119,
+      "parent": 4,
+      "name": "ゴールの線",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.025,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              14.0,
+              0.02,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.95,
+              0.95,
+              0.95,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "parent": 4,
+      "name": "ゲート 柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.5,
+              2.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.2,
+              0.2,
+              0.25,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 121,
+      "parent": 4,
+      "name": "ゲート 柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              38.5,
+              2.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.2,
+              0.2,
+              0.25,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 122,
+      "parent": 4,
+      "name": "ゲート 看板",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              5.2,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              17.5,
+              0.8,
+              0.4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.15,
+              0.35,
+              0.85,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 123,
+      "parent": 0,
+      "name": "チェックポイント",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "parent": 123,
+      "name": "チェックポイント 0",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 125,
+      "parent": 123,
+      "name": "チェックポイント 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.5,
+              17.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 126,
+      "parent": 123,
+      "name": "チェックポイント 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.5,
+              35.0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 127,
+      "parent": 123,
+      "name": "チェックポイント 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.213,
+              0.5,
+              56.213
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 128,
+      "parent": 123,
+      "name": "チェックポイント 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.0,
+              0.5,
+              65.0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 129,
+      "parent": 123,
+      "name": "チェックポイント 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.213,
+              0.5,
+              56.213
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 130,
+      "parent": 123,
+      "name": "チェックポイント 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.0,
+              0.5,
+              35.0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 131,
+      "parent": 123,
+      "name": "チェックポイント 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.0,
+              0.5,
+              17.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 132,
+      "parent": 123,
+      "name": "チェックポイント 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.0,
+              0.5,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "parent": 123,
+      "name": "チェックポイント 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.0,
+              0.5,
+              -17.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 134,
+      "parent": 123,
+      "name": "チェックポイント 10",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -30.0,
+              0.5,
+              -35.0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 135,
+      "parent": 123,
+      "name": "チェックポイント 11",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -21.213,
+              0.5,
+              -56.213
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 136,
+      "parent": 123,
+      "name": "チェックポイント 12",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.0,
+              0.5,
+              -65.0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 137,
+      "parent": 123,
+      "name": "チェックポイント 13",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              21.213,
+              0.5,
+              -56.213
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 138,
+      "parent": 123,
+      "name": "チェックポイント 14",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.5,
+              -35.0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 139,
+      "parent": 123,
+      "name": "チェックポイント 15",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              30.0,
+              0.5,
+              -17.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 140,
+      "parent": 0,
+      "name": "CPU 赤",
+      "active": true,
+      "tag": "RaceCar",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              27.0,
+              0.62,
+              -8
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "size": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1500
+          }
+        },
+        {
+          "type": "rm::vehicles::Vehicle",
+          "data": {
+            "wheels": [
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 143
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 144
+              },
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 145
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 146
+              }
+            ]
+          }
+        },
+        {
+          "type": "rm::race::RaceCar",
+          "data": {
+            "name": "RED",
+            "cpu": true,
+            "maxSpeed": 21,
+            "cornerSpeed": 14,
+            "lane": -2
+          }
+        }
+      ]
+    },
+    {
+      "id": 141,
+      "parent": 140,
+      "name": "車体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 142,
+      "parent": 140,
+      "name": "屋根",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.65,
+              -0.3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              0.5,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.15,
+              0.17,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 143,
+      "parent": 140,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 144,
+      "parent": 140,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 145,
+      "parent": 140,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 146,
+      "parent": 140,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 147,
+      "parent": 0,
+      "name": "CPU 緑",
+      "active": true,
+      "tag": "RaceCar",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              33.0,
+              0.62,
+              -13
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "size": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1500
+          }
+        },
+        {
+          "type": "rm::vehicles::Vehicle",
+          "data": {
+            "wheels": [
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 150
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 151
+              },
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 152
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 153
+              }
+            ]
+          }
+        },
+        {
+          "type": "rm::race::RaceCar",
+          "data": {
+            "name": "GREEN",
+            "cpu": true,
+            "maxSpeed": 20,
+            "cornerSpeed": 13.5,
+            "lane": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 148,
+      "parent": 147,
+      "name": "車体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.2,
+              0.7,
+              0.3,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 149,
+      "parent": 147,
+      "name": "屋根",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.65,
+              -0.3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              0.5,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.15,
+              0.17,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 150,
+      "parent": 147,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 151,
+      "parent": 147,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 152,
+      "parent": 147,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 153,
+      "parent": 147,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 154,
+      "parent": 0,
+      "name": "CPU 黄",
+      "active": true,
+      "tag": "RaceCar",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              27.0,
+              0.62,
+              -18
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "size": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1500
+          }
+        },
+        {
+          "type": "rm::vehicles::Vehicle",
+          "data": {
+            "wheels": [
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 157
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 158
+              },
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 159
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 160
+              }
+            ]
+          }
+        },
+        {
+          "type": "rm::race::RaceCar",
+          "data": {
+            "name": "YELLOW",
+            "cpu": true,
+            "maxSpeed": 19,
+            "cornerSpeed": 13,
+            "lane": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 155,
+      "parent": 154,
+      "name": "車体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.95,
+              0.8,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 156,
+      "parent": 154,
+      "name": "屋根",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.65,
+              -0.3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              0.5,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.15,
+              0.17,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 157,
+      "parent": 154,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 158,
+      "parent": 154,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 159,
+      "parent": 154,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 160,
+      "parent": 154,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 161,
+      "parent": 0,
+      "name": "自分の車",
+      "active": true,
+      "tag": "RaceCar",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              33.0,
+              0.62,
+              -23
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "size": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic",
+            "mass": 1500
+          }
+        },
+        {
+          "type": "rm::vehicles::Vehicle",
+          "data": {
+            "wheels": [
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 164
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": true,
+                "drive": true,
+                "handBrake": false,
+                "look": 165
+              },
+              {
+                "position": [
+                  -0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 166
+              },
+              {
+                "position": [
+                  0.8,
+                  -0.25,
+                  -1.3
+                ],
+                "radius": 0.35,
+                "width": 0.25,
+                "steer": false,
+                "drive": true,
+                "handBrake": true,
+                "look": 167
+              }
+            ]
+          }
+        },
+        {
+          "type": "rm::race::RaceCar",
+          "data": {
+            "name": "YOU",
+            "cpu": false
+          }
+        },
+        {
+          "type": "rm::game_x_audio::AudioSource",
+          "data": {
+            "sound": "55e00b4f74995cdeb8e1702cd7d4a4c3",
+            "volume": 0.4,
+            "pitch": 0.7,
+            "loop": true,
+            "playOnStart": true,
+            "maxDistance": 60
+          }
+        },
+        {
+          "type": "rm::vehicles_x_audio::EngineSound",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 162,
+      "parent": 161,
+      "name": "車体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.2,
+              0.45,
+              0.95,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 163,
+      "parent": 161,
+      "name": "屋根",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.65,
+              -0.3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              0.5,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.15,
+              0.17,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 164,
+      "parent": 161,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 165,
+      "parent": 161,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 166,
+      "parent": 161,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 167,
+      "parent": 161,
+      "name": "タイヤ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.8,
+              -0.25,
+              -1.3
+            ],
+            "rotation": [
+              0,
+              0,
+              90
+            ],
+            "scale": [
+              0.7,
+              0.25,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 168,
+      "parent": 0,
+      "name": "ゴーストの車",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              33.0,
+              0.62,
+              -23
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 169,
+      "parent": 168,
+      "name": "車体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.8,
+              0.8,
+              4
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.6,
+              0.85,
+              1.0,
+              0.45
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 170,
+      "parent": 168,
+      "name": "屋根",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.65,
+              -0.3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.5,
+              0.5,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.6,
+              0.85,
+              1.0,
+              0.45
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 171,
+      "parent": 0,
+      "name": "画面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "navigation": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 172,
+      "parent": 171,
+      "name": "周",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              30
+            ],
+            "size": [
+              360,
+              60
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "LAP 1/3",
+            "size": 44,
+            "alignX": "Left",
+            "outline": 2,
+            "bold": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 173,
+      "parent": 171,
+      "name": "時間",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              95
+            ],
+            "size": [
+              420,
+              90
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "TIME 0:00.00\nLAP  0:00.00",
+            "size": 28,
+            "alignX": "Left",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 174,
+      "parent": 171,
+      "name": "ベスト",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              190
+            ],
+            "size": [
+              420,
+              40
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "BEST --:--.--",
+            "size": 26,
+            "alignX": "Left",
+            "outline": 2,
+            "color": [
+              1,
+              0.85,
+              0.4,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 175,
+      "parent": 171,
+      "name": "順位",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopRight",
+            "position": [
+              -40,
+              30
+            ],
+            "size": [
+              360,
+              70
+            ],
+            "pivot": [
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "4th / 4",
+            "size": 52,
+            "alignX": "Right",
+            "outline": 2,
+            "bold": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 176,
+      "parent": 171,
+      "name": "速さ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "BottomRight",
+            "position": [
+              -40,
+              -40
+            ],
+            "size": [
+              360,
+              60
+            ],
+            "pivot": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "0 km/h",
+            "size": 40,
+            "alignX": "Right",
+            "outline": 2,
+            "bold": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 177,
+      "parent": 171,
+      "name": "操作",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "BottomLeft",
+            "position": [
+              40,
+              -40
+            ],
+            "size": [
+              640,
+              80
+            ],
+            "pivot": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "W / ↑: アクセル   S / ↓: ブレーキとバック   A D / ← →: ハンドル\nSpace: ハンドブレーキ   Enter: ゴールの後にもう一度",
+            "size": 22,
+            "alignX": "Left",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 178,
+      "parent": 171,
+      "name": "知らせ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -80
+            ],
+            "size": [
+              900,
+              200
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "3",
+            "size": 110,
+            "bold": true,
+            "outline": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 179,
+      "parent": 171,
+      "name": "結果",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              120
+            ],
+            "size": [
+              640,
+              360
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 30,
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 180,
+      "parent": 0,
+      "name": "ゲーム",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::race::RaceGame",
+          "data": {
+            "laps": 3,
+            "checkpoints": 123,
+            "player": 161,
+            "ghostCar": 168,
+            "lapText": 172,
+            "timeText": 173,
+            "bestText": 174,
+            "placeText": 175,
+            "speedText": 176,
+            "messageText": 178,
+            "resultText": 179,
+            "restartAction": "Restart"
+          }
+        }
+      ]
+    }
+  ]
+}

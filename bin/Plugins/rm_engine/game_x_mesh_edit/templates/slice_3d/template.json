@@ -1,0 +1,289 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "slice_3d",
+  "path": [
+    "game",
+    "3d",
+    "slice"
+  ],
+  "name": "斬るの見本 (3D)",
+  "description": "部品「斬れる」「刃」とスクリプトの rm::Slice の見本。マウスの左を押したまま、台の上に投げ上がるスイカ・リンゴ・丸太・木箱・アーチをなぞって離すと、その線で斬れます (かけらはもう 4 回まで斬れ、6 秒で消えます。R でやり直し)。切り口にはふたが付きます。エディターでは「試し斬りの刃」を選び、インスペクターの「試し斬り」→「斬る」で木箱を波の形に斬れます。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 43,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "mesh_edit"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1,
+            "input": [
+              {
+                "name": "MoveX",
+                "bindings": [
+                  {
+                    "control": "Left",
+                    "scale": -1
+                  },
+                  {
+                    "control": "Right",
+                    "scale": 1
+                  },
+                  {
+                    "control": "A",
+                    "scale": -1
+                  },
+                  {
+                    "control": "D",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickX",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeft",
+                    "scale": -1
+                  },
+                  {
+                    "control": "PadRight",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "MoveY",
+                "bindings": [
+                  {
+                    "control": "Down",
+                    "scale": -1
+                  },
+                  {
+                    "control": "Up",
+                    "scale": 1
+                  },
+                  {
+                    "control": "S",
+                    "scale": -1
+                  },
+                  {
+                    "control": "W",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickY",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadDown",
+                    "scale": -1
+                  },
+                  {
+                    "control": "PadUp",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Jump",
+                "bindings": [
+                  {
+                    "control": "Space",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadA",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Fire",
+                "bindings": [
+                  {
+                    "control": "MouseLeft",
+                    "scale": 1
+                  },
+                  {
+                    "control": "Z",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadX",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadRT",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Run",
+                "bindings": [
+                  {
+                    "control": "Shift",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftThumb",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "LookX",
+                "bindings": [
+                  {
+                    "control": "PadRightStickX",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "LookY",
+                "bindings": [
+                  {
+                    "control": "PadRightStickY",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UIUp",
+                "bindings": [
+                  {
+                    "control": "Up",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadUp",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickUp",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UIDown",
+                "bindings": [
+                  {
+                    "control": "Down",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadDown",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickDown",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UILeft",
+                "bindings": [
+                  {
+                    "control": "Left",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeft",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickLeft",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UIRight",
+                "bindings": [
+                  {
+                    "control": "Right",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadRight",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickRight",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UISubmit",
+                "bindings": [
+                  {
+                    "control": "Enter",
+                    "scale": 1
+                  },
+                  {
+                    "control": "Space",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadA",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UICancel",
+                "bindings": [
+                  {
+                    "control": "Escape",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadB",
+                    "scale": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "sceneList": {
+            "scenes": [
+              "5e1c7a90b3d24f6e8a1b2c3d4e5f6a71"
+            ],
+            "open": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a71",
+            "first": "5e1c7a90b3d24f6e8a1b2c3d4e5f6a71"
+          }
+        }
+      }
+    ]
+  }
+}

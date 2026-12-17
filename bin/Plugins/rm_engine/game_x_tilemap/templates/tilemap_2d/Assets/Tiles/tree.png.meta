@@ -1,0 +1,7 @@
+{
+  "guid": "d52c3fae80b44d69a1f2031425364758",
+  "name": "tree.png",
+  "import": {
+    "sharp": true
+  }
+}

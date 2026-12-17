@@ -1,0 +1,123 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 5,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "地面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              16,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.36,
+              0.62,
+              0.32,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "プレイヤー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.96,
+              0.74,
+              0.28,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "BGM",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_x_audio::AudioSource",
+          "data": {
+            "sound": "c9f2e5b3a4d74e8f0ab1c2d3e4f5a673",
+            "volume": 0.5,
+            "loop": true,
+            "playOnStart": true,
+            "bus": "Music",
+            "fade": 1
+          }
+        }
+      ]
+    }
+  ]
+}

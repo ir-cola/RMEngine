@@ -1,0 +1,54 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "Smoke",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.75,
+              0.75,
+              0.8,
+              0.8
+            ]
+          }
+        },
+        {
+          "type": "rm::action3d::A3Fx",
+          "data": {
+            "life": 0.45,
+            "grow": 2.2,
+            "rise": 1.2
+          }
+        }
+      ]
+    }
+  ]
+}

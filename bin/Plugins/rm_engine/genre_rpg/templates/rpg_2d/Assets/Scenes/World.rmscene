@@ -1,0 +1,5061 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 139,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              16.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyCamera2D",
+          "data": {
+            "target": 121,
+            "offset": [
+              0,
+              0
+            ],
+            "deadZone": [
+              1,
+              1
+            ],
+            "lookAhead": [
+              0,
+              0
+            ],
+            "useBounds": true,
+            "boundsMin": [
+              0,
+              0
+            ],
+            "boundsMax": [
+              36,
+              27
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "草原",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.0,
+              20.5
+            ],
+            "rotation": 0,
+            "scale": [
+              36,
+              13
+            ],
+            "order": -10
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.72,
+              0.35,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "町の地面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.0,
+              7.0
+            ],
+            "rotation": 0,
+            "scale": [
+              36,
+              14
+            ],
+            "order": -10
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.82,
+              0.74,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "道",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              16,
+              20.5
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              13
+            ],
+            "order": -9
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.66,
+              0.45,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "草の模様",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": -8
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "name": "草 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              17.415121307053536,
+              14.614268107455002
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 5,
+      "name": "草 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              34.7042088723136,
+              25.66557514046143
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 5,
+      "name": "草 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.481441428669298,
+              20.3479436995719
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 5,
+      "name": "草 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              7.349598428665612,
+              16.638710230067655
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 5,
+      "name": "草 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.30924539826667,
+              21.72047545656141
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 5,
+      "name": "草 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              25.65715525655663,
+              23.243159041429017
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 5,
+      "name": "草 10",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              9.783402373811922,
+              25.203187882346466
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 5,
+      "name": "草 11",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              14.72344465926208,
+              23.373583100648155
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 5,
+      "name": "草 12",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              13.725671359946565,
+              17.575438117406275
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 5,
+      "name": "草 13",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.31812742635562,
+              14.779057834567466
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 5,
+      "name": "草 14",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              25.21294212502773,
+              21.448944026973646
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 5,
+      "name": "草 15",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              10.239083828025406,
+              21.380815460461676
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 5,
+      "name": "草 16",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.6067605497286146,
+              16.402738116976717
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 5,
+      "name": "草 17",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              20.69111084478824,
+              20.488447111978022
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 5,
+      "name": "草 18",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              21.48873103174212,
+              23.622801480484547
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 5,
+      "name": "草 19",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.785059737886542,
+              21.213719337951634
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 5,
+      "name": "草 21",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              2.6726429823882607,
+              17.419710685505116
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 5,
+      "name": "草 22",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.2280362712193649,
+              18.308551692770628
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 5,
+      "name": "草 23",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              13.653441847470791,
+              24.757793191758513
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 5,
+      "name": "草 24",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              30.507497607267467,
+              20.7356266551824
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 5,
+      "name": "草 25",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              17.2648317214389,
+              18.6490388338908
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 5,
+      "name": "草 26",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              24.221978947965695,
+              21.76748011102531
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 5,
+      "name": "草 27",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.404444321302534,
+              22.566496522855573
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 5,
+      "name": "草 28",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              10.365405825931717,
+              20.621564040534842
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 5,
+      "name": "草 29",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.611579498574733,
+              21.383702641028812
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 5,
+      "name": "草 30",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.289320826773949,
+              15.613504752409325
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 5,
+      "name": "草 33",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              26.34240196231257,
+              25.556376132415977
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 5,
+      "name": "草 34",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              17.590579863287914,
+              18.28737741137612
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 5,
+      "name": "草 36",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              22.278343096291874,
+              22.638998654026008
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 5,
+      "name": "草 37",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              9.737897611206813,
+              15.448293447971183
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 5,
+      "name": "草 38",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              11.423798576664531,
+              19.23526237090558
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 5,
+      "name": "草 39",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.28472144508282,
+              21.753202006217688
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 5,
+      "name": "草 40",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              11.472123993754973,
+              17.49289539913314
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 5,
+      "name": "草 41",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              21.36442131828229,
+              18.482048495428813
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 5,
+      "name": "草 42",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              10.42620044867123,
+              24.79303262024411
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 5,
+      "name": "草 43",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.762286699560235,
+              15.720679360651129
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 5,
+      "name": "草 44",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.495117214049294,
+              24.50910732350656
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 5,
+      "name": "草 45",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              33.23786527567814,
+              20.677091070003353
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 5,
+      "name": "草 46",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              23.552490587520683,
+              14.220591120837504
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 5,
+      "name": "草 47",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              20.535588598420336,
+              20.60098452693605
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 5,
+      "name": "草 48",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              32.66184848389457,
+              21.61452977381342
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 5,
+      "name": "草 49",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              19.589815289580745,
+              20.548396495812337
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 5,
+      "name": "草 50",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.5281945352571473,
+              18.350415372815302
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 5,
+      "name": "草 51",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.373295909836948,
+              18.500209474477636
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 5,
+      "name": "草 53",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.407349101027073,
+              15.762509109801897
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "parent": 5,
+      "name": "草 54",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.753399939132688,
+              20.303483811929425
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "parent": 5,
+      "name": "草 55",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              29.77390988618585,
+              20.510883658268416
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "parent": 5,
+      "name": "草 56",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              34.319191918536816,
+              23.417217351216294
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "parent": 5,
+      "name": "草 57",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              31.614855350906417,
+              21.631811885554455
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "parent": 5,
+      "name": "草 59",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              34.76185865888353,
+              15.38159965704562
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "parent": 5,
+      "name": "草 60",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.797610089306335,
+              14.317359314084156
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "parent": 5,
+      "name": "草 61",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              29.590070238027316,
+              16.33142289858608
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "parent": 5,
+      "name": "草 62",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.631077400037029,
+              15.791881035886343
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "parent": 5,
+      "name": "草 65",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.780788307703498,
+              20.48959712025535
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "parent": 5,
+      "name": "草 67",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              30.428179310243685,
+              20.56707637044181
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "parent": 5,
+      "name": "草 68",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              14.630809138282459,
+              22.424406552317713
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "parent": 5,
+      "name": "草 70",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.71984074465219,
+              19.613313209256695
+            ],
+            "rotation": 0,
+            "scale": [
+              0.3,
+              0.18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.58,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "parent": 0,
+      "name": "地形",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "parent": 63,
+      "name": "柵 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.0,
+              26.5
+            ],
+            "rotation": 0,
+            "scale": [
+              36,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "parent": 63,
+      "name": "柵 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.5,
+              20.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              12
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "parent": 63,
+      "name": "柵 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              35.5,
+              20.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              12
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "parent": 63,
+      "name": "木 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              5.0,
+              24.0
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "parent": 67,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.5,
+              24.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "parent": 67,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              5.5,
+              24.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "parent": 67,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.5,
+              23.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "parent": 67,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              5.5,
+              23.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "parent": 63,
+      "name": "池 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              29.5,
+              24.5
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.55,
+              0.9,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "parent": 63,
+      "name": "池 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              29.5,
+              23.5
+            ],
+            "rotation": 0,
+            "scale": [
+              5,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.55,
+              0.9,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "parent": 63,
+      "name": "池 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              29.5,
+              22.5
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.55,
+              0.9,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "parent": 63,
+      "name": "木 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              9.5,
+              21.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "parent": 75,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              9.5,
+              21.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "parent": 63,
+      "name": "木 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              24.0,
+              20.0
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "parent": 77,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              23.5,
+              20.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "parent": 77,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              24.5,
+              20.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 80,
+      "parent": 77,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              23.5,
+              19.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "parent": 77,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              24.5,
+              19.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "parent": 63,
+      "name": "木 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.0,
+              19.0
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "parent": 82,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              3.5,
+              19.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "parent": 82,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.5,
+              19.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "parent": 82,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              3.5,
+              18.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "parent": 82,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.5,
+              18.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 87,
+      "parent": 63,
+      "name": "木 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              31.5,
+              18.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 88,
+      "parent": 87,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              31.5,
+              18.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 89,
+      "parent": 63,
+      "name": "木 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.5,
+              16.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "parent": 89,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.5,
+              16.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 91,
+      "parent": 63,
+      "name": "木 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.0,
+              15.5
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 92,
+      "parent": 91,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              26.5,
+              15.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 93,
+      "parent": 91,
+      "name": "葉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.5,
+              15.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.95,
+              0.95
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.55,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 94,
+      "parent": 63,
+      "name": "柵 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              7.5,
+              13.5
+            ],
+            "rotation": 0,
+            "scale": [
+              15,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 95,
+      "parent": 63,
+      "name": "柵 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              26.5,
+              13.5
+            ],
+            "rotation": 0,
+            "scale": [
+              19,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 96,
+      "parent": 63,
+      "name": "柵 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.5,
+              7.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              12
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 97,
+      "parent": 63,
+      "name": "柵 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              35.5,
+              7.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              12
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 98,
+      "parent": 63,
+      "name": "家 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.5,
+              10.5
+            ],
+            "rotation": 0,
+            "scale": [
+              7,
+              3
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.6,
+              0.38,
+              0.28,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 99,
+      "parent": 63,
+      "name": "屋根 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.5,
+              11.6
+            ],
+            "rotation": 0,
+            "scale": [
+              7.4,
+              0.9
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.75,
+              0.25,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 100,
+      "parent": 63,
+      "name": "戸 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.5,
+              9.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.9
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.22,
+              0.15,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "parent": 63,
+      "name": "家 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.5,
+              10.5
+            ],
+            "rotation": 0,
+            "scale": [
+              7,
+              3
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.6,
+              0.38,
+              0.28,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "parent": 63,
+      "name": "屋根 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.5,
+              11.6
+            ],
+            "rotation": 0,
+            "scale": [
+              7.4,
+              0.9
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.75,
+              0.25,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "parent": 63,
+      "name": "戸 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.5,
+              9.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.9
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.22,
+              0.15,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "parent": 63,
+      "name": "柵 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.0,
+              0.5
+            ],
+            "rotation": 0,
+            "scale": [
+              36,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "parent": 0,
+      "name": "町の人",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 106,
+      "parent": 105,
+      "name": "宿屋",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.5,
+              8.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.4
+          }
+        },
+        {
+          "type": "rm::rpg::RpgNpc",
+          "data": {
+            "role": "Inn",
+            "lines": [
+              "旅の宿へようこそ。泊まっていきますか？"
+            ],
+            "price": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": 107,
+      "parent": 106,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.75,
+              0.8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.85,
+              0.4,
+              0.4,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "parent": 106,
+      "name": "顔",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.5,
+              0.45
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 109,
+      "parent": 105,
+      "name": "道具屋",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.5,
+              8.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.4
+          }
+        },
+        {
+          "type": "rm::rpg::RpgNpc",
+          "data": {
+            "role": "Shop",
+            "lines": [
+              "いらっしゃい。薬はいかが？"
+            ],
+            "price": 8
+          }
+        }
+      ]
+    },
+    {
+      "id": 110,
+      "parent": 109,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.75,
+              0.8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.4,
+              0.5,
+              0.9,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 111,
+      "parent": 109,
+      "name": "顔",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.5,
+              0.45
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "parent": 105,
+      "name": "村の子",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.4
+          }
+        },
+        {
+          "type": "rm::rpg::RpgNpc",
+          "data": {
+            "role": "Talk",
+            "lines": [
+              "北の草原には魔物が出るよ。",
+              "強くなったら、宿屋で休んでね。"
+            ],
+            "price": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "parent": 112,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.75,
+              0.8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 114,
+      "parent": 112,
+      "name": "顔",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.5,
+              0.45
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 115,
+      "parent": 105,
+      "name": "おじいさん",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              27.5,
+              5.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.4
+          }
+        },
+        {
+          "type": "rm::rpg::RpgNpc",
+          "data": {
+            "role": "Talk",
+            "lines": [
+              "決定で話し、Esc でメニューじゃ。",
+              "メニューから、つよさを見たり、セーブやロードもできるぞ。"
+            ],
+            "price": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 116,
+      "parent": 115,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.75,
+              0.8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.6,
+              0.6,
+              0.6,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 117,
+      "parent": 115,
+      "name": "顔",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.5,
+              0.45
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "parent": 105,
+      "name": "女神の像",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              16.5,
+              6.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.45
+          }
+        },
+        {
+          "type": "rm::rpg::RpgNpc",
+          "data": {
+            "role": "Save",
+            "lines": [
+              "女神の像がある。冒険を記録しますか？"
+            ],
+            "price": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 119,
+      "parent": 118,
+      "name": "台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.3
+            ],
+            "rotation": 0,
+            "scale": [
+              0.9,
+              0.35
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.6,
+              0.6,
+              0.65,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "parent": 118,
+      "name": "像",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.15
+            ],
+            "rotation": 0,
+            "scale": [
+              0.5,
+              0.8
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.85,
+              0.88,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 121,
+      "parent": 0,
+      "name": "主人公",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              16.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.35
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "friction": 0,
+            "gravityScale": 0,
+            "lockRotationZ": true
+          }
+        },
+        {
+          "type": "rm::rpg::RpgPlayer",
+          "data": {
+            "speed": 4
+          }
+        },
+        {
+          "type": "rm::game_production::Saveable",
+          "data": {
+            "placement": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 122,
+      "parent": 121,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.7,
+              0.8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.6,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 123,
+      "parent": 121,
+      "name": "顔",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.5,
+              0.45
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "0f6d8ce423ed5bc8a1efefa9a21aebab"
+          }
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "parent": 121,
+      "name": "マント",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.25
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.35
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.85,
+              0.2,
+              0.25,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 125,
+      "parent": 0,
+      "name": "画面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "navigation": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 126,
+      "parent": 125,
+      "name": "強さの窓",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              24,
+              24
+            ],
+            "size": [
+              380,
+              170
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.05,
+              0.07,
+              0.18,
+              0.85
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 127,
+      "parent": 126,
+      "name": "強さ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              -36,
+              -24
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 34,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 128,
+      "parent": 125,
+      "name": "会話の窓",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              0,
+              -40
+            ],
+            "size": [
+              1400,
+              250
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.05,
+              0.07,
+              0.18,
+              0.92
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 129,
+      "parent": 128,
+      "name": "文",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              -80,
+              -50
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 40,
+            "alignX": "Left",
+            "alignY": "Top"
+          }
+        }
+      ]
+    },
+    {
+      "id": 130,
+      "parent": 125,
+      "name": "選択の窓",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Right",
+            "position": [
+              -60,
+              120
+            ],
+            "size": [
+              360,
+              300
+            ],
+            "pivot": [
+              1,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.05,
+              0.07,
+              0.18,
+              0.92
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 131,
+      "parent": 130,
+      "name": "選択肢",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              -50,
+              -40
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 40,
+            "alignX": "Left",
+            "alignY": "Top"
+          }
+        }
+      ]
+    },
+    {
+      "id": 132,
+      "parent": 125,
+      "name": "戦いの画面",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.02,
+              0.02,
+              0.06,
+              0.94
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "parent": 132,
+      "name": "敵の絵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -130
+            ],
+            "size": [
+              300,
+              260
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.4,
+              0.7,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 134,
+      "parent": 132,
+      "name": "敵の名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -330
+            ],
+            "size": [
+              800,
+              70
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 46,
+            "bold": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 135,
+      "parent": 132,
+      "name": "敵の体力",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              40
+            ],
+            "size": [
+              500,
+              26
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 136,
+      "parent": 135,
+      "name": "バー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiBar",
+          "data": {
+            "value": 1,
+            "fill": [
+              0.9,
+              0.3,
+              0.3,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 137,
+      "parent": 125,
+      "name": "操作の文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopRight",
+            "position": [
+              -24,
+              24
+            ],
+            "size": [
+              900,
+              60
+            ],
+            "pivot": [
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "矢印 / WASD: 歩く    Enter: 話す・決定    Esc: メニュー",
+            "size": 28,
+            "alignX": "Right",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 138,
+      "parent": 0,
+      "name": "ゲーム",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::rpg::RpgGame",
+          "data": {
+            "player": 121,
+            "encounterAreas": [
+              {
+                "min": [
+                  1,
+                  14
+                ],
+                "max": [
+                  15,
+                  26
+                ]
+              },
+              {
+                "min": [
+                  17,
+                  14
+                ],
+                "max": [
+                  35,
+                  26
+                ]
+              }
+            ],
+            "enemies": [
+              {
+                "name": "スライム",
+                "level": 1,
+                "hp": 12,
+                "attack": 6,
+                "defense": 1,
+                "exp": 4,
+                "gold": 3,
+                "color": [
+                  0.4,
+                  0.7,
+                  1,
+                  1
+                ]
+              },
+              {
+                "name": "おおねずみ",
+                "level": 2,
+                "hp": 18,
+                "attack": 8,
+                "defense": 2,
+                "exp": 7,
+                "gold": 5,
+                "color": [
+                  0.65,
+                  0.55,
+                  0.45,
+                  1
+                ]
+              },
+              {
+                "name": "まほうのキノコ",
+                "level": 3,
+                "hp": 26,
+                "attack": 10,
+                "defense": 4,
+                "exp": 12,
+                "gold": 9,
+                "color": [
+                  0.85,
+                  0.35,
+                  0.6,
+                  1
+                ]
+              }
+            ],
+            "homePoint": [
+              6.5,
+              6.5
+            ],
+            "statusText": 127,
+            "window": 128,
+            "windowText": 129,
+            "choiceWindow": 130,
+            "choiceText": 131,
+            "battleScreen": 132,
+            "enemyNameText": 134,
+            "enemyHpBar": 136,
+            "enemyImage": 133
+          }
+        },
+        {
+          "type": "rm::game_production::Saveable",
+          "data": {
+            "placement": false,
+            "everything": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,395 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 9,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              3.5,
+              -9
+            ],
+            "rotation": [
+              15,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              20,
+              0.2,
+              20
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "コイン",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -4.5,
+              1.2,
+              0
+            ],
+            "rotation": [
+              90,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              0.15,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              1,
+              0.78,
+              0.2,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Position",
+            "how": "By",
+            "value": [
+              0,
+              0.5,
+              0
+            ],
+            "seconds": 1,
+            "ease": "InOut",
+            "loop": "PingPong"
+          }
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Rotation",
+            "how": "By",
+            "value": [
+              0,
+              360,
+              0
+            ],
+            "seconds": 2,
+            "ease": "Linear",
+            "loop": "Repeat"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "動く床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2,
+              0.3,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.75,
+              0.55,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Position",
+            "how": "By",
+            "value": [
+              4,
+              0,
+              0
+            ],
+            "seconds": 2,
+            "ease": "InOut",
+            "loop": "PingPong"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "乗る箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -2,
+              1.8,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "motion": "Dynamic"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "透ける球",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              4.5,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.4,
+              0.7,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Color",
+            "how": "To",
+            "color": [
+              0.4,
+              0.7,
+              1,
+              0.15
+            ],
+            "seconds": 1.5,
+            "ease": "InOut",
+            "loop": "PingPong"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "ぽんと出る箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.5,
+              3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.2,
+              0.2,
+              0.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.95,
+              0.45,
+              0.4,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Scale",
+            "how": "To",
+            "value": [
+              1,
+              1,
+              1
+            ],
+            "seconds": 0.08,
+            "ease": "Out",
+            "loop": "Once"
+          }
+        }
+      ]
+    }
+  ]
+}

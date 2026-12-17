@@ -1,0 +1,52 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "game_3d",
+  "path": [
+    "game",
+    "3d"
+  ],
+  "name": "3D のゲーム",
+  "description": "カメラ・光・床・箱が置いてある 3D のゲーム。",
+  "order": 0,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "audio"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "9f0334530e9551d42bdb5ba29d8484c2"
+            ],
+            "open": "9f0334530e9551d42bdb5ba29d8484c2"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "terrain_x_navigation",
+  "displayName": "地形 × ナビ",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "game_x_navigation" },
+  "requires": [
+    { "author": "rm_engine", "name": "game_x_navigation" },
+    { "author": "rm_engine", "name": "game_x_terrain" },
+    { "author": "rm_engine", "name": "terrain" },
+    { "author": "rm_engine", "name": "navigation" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "game_x_3d" },
+    { "author": "rm_engine", "name": "space3d" }
+  ]
+}

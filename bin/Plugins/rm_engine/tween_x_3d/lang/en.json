@@ -1,0 +1,5 @@
+{
+  "Tween × 3D": "Tween × 3D",
+  "物の Tween の見本 (3D)": "Tween sample (3D)",
+  "部品「動き (Tween)」で、浮き沈みして回るコイン・往復する動く床 (上の箱を運ぶ)・透けたり戻ったりする球・ぽんと出る箱を動かす見本。スクリプトのビルド (Visual Studio) は要りません": "A sample that uses the \"Motion (Tween)\" component: a coin that bobs and spins, a moving floor that goes back and forth (carrying the box on it), a sphere that fades in and out and a box that pops up. No script build (Visual Studio) is needed"
+}

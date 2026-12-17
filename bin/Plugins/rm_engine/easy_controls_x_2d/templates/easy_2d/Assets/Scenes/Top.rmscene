@@ -1,0 +1,486 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 13,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyCamera2D",
+          "data": {
+            "target": 2,
+            "offset": [
+              0,
+              0
+            ],
+            "deadZone": [
+              1,
+              1
+            ],
+            "lookAhead": [
+              1,
+              1
+            ],
+            "useBounds": true,
+            "boundsMin": [
+              -13,
+              -9
+            ],
+            "boundsMax": [
+              13,
+              9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "プレイヤー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "shape": "Circle",
+            "radius": 0.4
+          }
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {
+            "friction": 0,
+            "gravityScale": 0,
+            "lockRotationZ": true
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyMoveTop",
+          "data": {
+            "slowMode": true,
+            "slowMarker": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.8
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.55,
+              0.95,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 2,
+      "name": "当たりの印",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.2,
+              0.2
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              26,
+              18
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.42,
+              0.5,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "壁 (上)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              8.5
+            ],
+            "rotation": 0,
+            "scale": [
+              26,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "壁 (下)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -8.5
+            ],
+            "rotation": 0,
+            "scale": [
+              26,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "壁 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -12.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "壁 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              18
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "name": "柱 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4,
+              3
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "name": "柱 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -5,
+              -3
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "name": "柱 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              7,
+              -4
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              3
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.5,
+              0.55,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    }
+  ]
+}

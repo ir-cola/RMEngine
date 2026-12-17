@@ -1,0 +1,53 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "nav_2d",
+  "path": [
+    "game",
+    "2d",
+    "navigation"
+  ],
+  "name": "ナビの見本 (2D)",
+  "description": "上から見た 2D で、敵がプレイヤーを追いかけ、村人がうろうろ歩きます (部品「ナビメッシュ 2D」「ナビの動く者」とスクリプト Chaser2D / Wanderer2D)。プレイヤーは矢印か WASD。壁は「ナビのエリア」の壁、沼は通りにくいエリアです。",
+  "order": 30,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "navigation"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "5b0e2f7c9a1d4c3e8f6b2a0d9e7c4b21"
+            ],
+            "open": "5b0e2f7c9a1d4c3e8f6b2a0d9e7c4b21"
+          }
+        }
+      }
+    ]
+  }
+}

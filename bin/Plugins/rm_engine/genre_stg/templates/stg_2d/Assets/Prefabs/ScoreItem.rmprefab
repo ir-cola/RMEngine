@@ -1,0 +1,112 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "得点",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::stg::StgItem",
+          "data": {
+            "kind": "Score",
+            "score": 500
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "name": "箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 45,
+            "scale": [
+              0.3,
+              0.3
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.25,
+              0.5,
+              1.0,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Spin2D",
+          "data": {
+            "degreesPerSecond": 180
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.12
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 1
+          }
+        }
+      ]
+    }
+  ]
+}

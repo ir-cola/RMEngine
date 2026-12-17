@@ -1,0 +1,17 @@
+{
+  "デカール × 物理": "Decals × Physics",
+  "デカールの見本 (3D)": "Decal sample (3D)",
+  "部品「デカール」とスクリプトの rm::Decals の見本。床に置いた道の印・回る球の下を動く影の印・クリック (または Z) で当たった所に貼る弾の跡 (始めにも 12 個。20 秒で消え、80 個まで残る)。箱・球・壁・床に、その形に沿って貼られます。スクリプトのビルド (Visual Studio) は要りません": "A sample of the Decal component and the script's rm::Decals: a road mark placed on the floor, a shadow mark moving under a spinning ball, and bullet holes stamped where you click (or press Z) (12 at the start too; they vanish after 20 s and up to 80 are kept). They follow the shapes of the boxes, ball, wall and floor. No script build (Visual Studio) is needed",
+  "弾の跡を撃つ": "Shoot Bullet Holes",
+  "見本": "Look",
+  "部品「デカール」を持つエンティティ。その絵と欄 (残す数・消えるまでの秒) で貼ります": "An entity with a Decal component. Stamps with its picture and fields (keep, lifetime)",
+  "届く距離 (m)": "Reach (m)",
+  "大きさのばらつき": "Size jitter",
+  "0: いつも同じ大きさ / 0.3: 0.7 〜 1.3 倍": "0: always the same size / 0.3: 0.7 to 1.3 times",
+  "初めに貼る数": "Shots at start",
+  "始まってすぐ、自分の前 (広がり の角度の中) にこの数だけ撃ちます": "Right at the start, fires this many shots ahead (within the spread angle)",
+  "広がり (度)": "Spread (degrees)",
+  "初めに撃つ向きのばらつき": "How much the starting shots spread",
+  "撃つアクション": "Fire action",
+  "ゲームの設定の「入力」のアクションの名前": "The name of an action in the game settings' Input"
+}

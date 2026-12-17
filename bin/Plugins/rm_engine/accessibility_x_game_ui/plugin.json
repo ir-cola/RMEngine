@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "accessibility_x_game_ui",
+  "displayName": "アクセシビリティ × ゲーム UI",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "accessibility" },
+  "requires": [
+    { "author": "rm_engine", "name": "accessibility" },
+    { "author": "rm_engine", "name": "game_ui" },
+    { "author": "rm_engine", "name": "game_production" }
+  ]
+}

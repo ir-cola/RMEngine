@@ -1,0 +1,53 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "world_ui_3d",
+  "path": [
+    "game",
+    "3d",
+    "world_ui"
+  ],
+  "name": "3D の世界の UI の見本",
+  "description": "部品「3D の世界に置く」で、回るキャラクターに付いてくる名札と HP バー (カメラを向く)・立て札 (縦に立ったまま。隠れた所は薄く)・壁の掲示板 (向きを固定。マウスで押せるボタン) を出す見本。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 40,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_ui"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "5e2c8a7f1d4b4c3e9a6f0b2d8c4e1a93"
+            ],
+            "open": "5e2c8a7f1d4b4c3e9a6f0b2d8c4e1a93"
+          }
+        }
+      }
+    ]
+  }
+}

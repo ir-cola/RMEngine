@@ -1,0 +1,313 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 8,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.7,
+              5.5
+            ],
+            "rotation": [
+              12,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              6,
+              0
+            ],
+            "rotation": [
+              50,
+              150,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              40,
+              0.2,
+              40
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box"
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "人形 (押すと崩れる)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "model": "b61dd73d2643420aaf29921a8ba49538"
+          }
+        },
+        {
+          "type": "rm::game_x_animation::Animator",
+          "data": {
+            "clip": "Idle"
+          }
+        },
+        {
+          "type": "rm::animation_x_physics::Ragdoll",
+          "data": {}
+        },
+        {
+          "type": "RagdollPusher",
+          "data": {
+            "action": "Fire",
+            "bone": "Spine2",
+            "push": 30,
+            "getUpAfter": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "人形 (始めから崩れている)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.6,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "model": "b61dd73d2643420aaf29921a8ba49538"
+          }
+        },
+        {
+          "type": "rm::game_x_animation::Animator",
+          "data": {
+            "clip": "Idle"
+          }
+        },
+        {
+          "type": "rm::animation_x_physics::Ragdoll",
+          "data": {
+            "active": true,
+            "fadeBack": 0.6
+          }
+        },
+        {
+          "type": "RagdollPusher",
+          "data": {
+            "action": "Fire",
+            "bone": "Spine2",
+            "push": 30,
+            "getUpAfter": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "人形 (右腕だけ・姿勢を追う)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.6,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "model": "b61dd73d2643420aaf29921a8ba49538"
+          }
+        },
+        {
+          "type": "rm::game_x_animation::Animator",
+          "data": {
+            "clip": "Wave"
+          }
+        },
+        {
+          "type": "rm::animation_x_physics::Ragdoll",
+          "data": {
+            "active": true,
+            "fromBone": "mixamorig:RightShoulder",
+            "motion": "Powered",
+            "strength": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "段",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.15,
+              -1.1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              5,
+              0.3,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.6,
+              0.55,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    }
+  ]
+}

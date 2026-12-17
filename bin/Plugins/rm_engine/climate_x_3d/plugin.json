@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "climate_x_3d",
+  "displayName": "気候 × 3D",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "climate" },
+  "requires": [
+    { "author": "rm_engine", "name": "climate" },
+    { "author": "rm_engine", "name": "game_x_3d" },
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "space3d" }
+  ]
+}

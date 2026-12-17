@@ -1,0 +1,44 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "爆発",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::game_x_particles::ParticleSystem",
+          "data": {
+            "effect": "01e542da77d8590b90395753facdf04c",
+            "order": 1,
+            "playOnStart": true
+          }
+        },
+        {
+          "type": "rm::stg::StgFx",
+          "data": {
+            "life": 1.0,
+            "fade": false
+          }
+        }
+      ]
+    }
+  ]
+}

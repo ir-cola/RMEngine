@@ -1,0 +1,3481 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 87,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              3,
+              -31
+            ],
+            "rotation": [
+              15,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Camera",
+          "data": {
+            "farClip": 300
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyCamera",
+          "data": {
+            "kind": "ThirdPerson",
+            "distance": 6,
+            "height": 1.6,
+            "target": 28
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              20,
+              0
+            ],
+            "rotation": [
+              50,
+              30,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::Light",
+          "data": {
+            "kind": "Directional"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "地形",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 3,
+      "name": "草原",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.5,
+              -15
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              28,
+              1,
+              30
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.38,
+              0.62,
+              0.32,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 3,
+      "name": "橋",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.25,
+              3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2.4,
+              0.5,
+              6.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.4,
+              0.25,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 3,
+      "name": "橋の手すり 左",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.3,
+              0.35,
+              3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.15,
+              0.7,
+              6.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.45,
+              0.3,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 3,
+      "name": "橋の手すり 右",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.3,
+              0.35,
+              3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.15,
+              0.7,
+              6.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.45,
+              0.3,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 3,
+      "name": "向こう岸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.5,
+              11
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              28,
+              1,
+              10
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.38,
+              0.62,
+              0.32,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 3,
+      "name": "広場",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -0.5,
+              29
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              28,
+              1,
+              26
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.6,
+              0.57,
+              0.52,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 3,
+      "name": "谷の底",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              -14,
+              3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              28,
+              1,
+              6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.2,
+              0.25,
+              0.35,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 3,
+      "name": "外の壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -14.5,
+              1.5,
+              6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              3,
+              73
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 3,
+      "name": "外の壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              14.5,
+              1.5,
+              6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              3,
+              73
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 3,
+      "name": "外の壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.5,
+              -30.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              30,
+              3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 3,
+      "name": "外の壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.5,
+              42.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              30,
+              3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 3,
+      "name": "広場の壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -8.5,
+              1.5,
+              16
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              11,
+              3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 3,
+      "name": "広場の壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              8.5,
+              1.5,
+              16
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              11,
+              3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 3,
+      "name": "門",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.5,
+              16
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              6,
+              3,
+              0.8
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.5,
+              0.3,
+              0.18,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 3,
+      "name": "台",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              8,
+              0.5,
+              -12
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              3,
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.7,
+              0.6,
+              0.45,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 3,
+      "name": "段",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              5.5,
+              0.25,
+              -12
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2,
+              0.5,
+              2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.7,
+              0.6,
+              0.45,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -9,
+              1.2,
+              -20
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              2.4,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 2.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -3,
+              0.8,
+              -9
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              1.6,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 1.6
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              10,
+              1.0,
+              8
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              2.0,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 2.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -10,
+              1.1,
+              13
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              2.2,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 2.2
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -8,
+              1.5,
+              24
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              3,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              8,
+              1.5,
+              24
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              3,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -8,
+              1.5,
+              36
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              3,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 3,
+      "name": "柱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              8,
+              1.5,
+              36
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.2,
+              3,
+              1.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              0.62,
+              0.62,
+              0.66,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Collider",
+          "data": {
+            "shape": "Cylinder",
+            "radius": 0.6,
+            "height": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 0,
+      "name": "遊ぶ人",
+      "active": true,
+      "tag": "Player",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              -25
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.3,
+            "height": 1.8,
+            "mass": 70
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyMove",
+          "data": {
+            "jumpHeight": 1.6
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 28,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.9,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 29,
+      "name": "胴",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.6,
+              0.9,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Capsule",
+            "color": [
+              0.25,
+              0.5,
+              0.95,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 29,
+      "name": "顔",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.45,
+              0.26
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.3,
+              0.12,
+              0.1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              0.9,
+              0.75,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 28,
+      "name": "剣",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.45,
+              1.0,
+              0.1
+            ],
+            "rotation": [
+              20,
+              20,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 32,
+      "name": "刃",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0.6
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.08,
+              0.08,
+              1.1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.9,
+              0.92,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 32,
+      "name": "つば",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0.05
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.3,
+              0.08,
+              0.08
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.8,
+              0.65,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 0,
+      "name": "敵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 35,
+      "name": "スライム",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -5,
+              0,
+              -15
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.45,
+            "height": 0.9,
+            "mass": 40
+          }
+        },
+        {
+          "type": "rm::action3d::A3Enemy",
+          "data": {
+            "hp": 2,
+            "speed": 2.2,
+            "sight": 8,
+            "reach": 1.3,
+            "windup": 0.7,
+            "damage": 1,
+            "drop": "e2774f5e03ff540abc761894f85ecf7f",
+            "defeated": "9cfeb515d23854c28146b96ac895bc27",
+            "score": 100,
+            "body": 37
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 36,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.35,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.9,
+              0.7,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.35,
+              0.8,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 36,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.5,
+              0.36
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.12,
+              0.08
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 35,
+      "name": "スライム",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              5,
+              0,
+              -8
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.45,
+            "height": 0.9,
+            "mass": 40
+          }
+        },
+        {
+          "type": "rm::action3d::A3Enemy",
+          "data": {
+            "hp": 2,
+            "speed": 2.2,
+            "sight": 8,
+            "reach": 1.3,
+            "windup": 0.7,
+            "damage": 1,
+            "drop": "e2774f5e03ff540abc761894f85ecf7f",
+            "defeated": "9cfeb515d23854c28146b96ac895bc27",
+            "score": 100,
+            "body": 40
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 39,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.35,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.9,
+              0.7,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.35,
+              0.8,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 39,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.5,
+              0.36
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.12,
+              0.08
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 35,
+      "name": "スライム",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -6,
+              0,
+              -3
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.45,
+            "height": 0.9,
+            "mass": 40
+          }
+        },
+        {
+          "type": "rm::action3d::A3Enemy",
+          "data": {
+            "hp": 2,
+            "speed": 2.2,
+            "sight": 8,
+            "reach": 1.3,
+            "windup": 0.7,
+            "damage": 1,
+            "drop": "e2774f5e03ff540abc761894f85ecf7f",
+            "defeated": "9cfeb515d23854c28146b96ac895bc27",
+            "score": 100,
+            "body": 43
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 42,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.35,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.9,
+              0.7,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.35,
+              0.8,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 42,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.5,
+              0.36
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.12,
+              0.08
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 35,
+      "name": "騎士",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -6,
+              0,
+              10
+            ],
+            "rotation": [
+              0,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.4,
+            "height": 1.9,
+            "mass": 80
+          }
+        },
+        {
+          "type": "rm::action3d::A3Enemy",
+          "data": {
+            "hp": 4,
+            "speed": 2.8,
+            "sight": 10,
+            "reach": 1.8,
+            "windup": 0.5,
+            "cooldown": 1.0,
+            "damage": 1,
+            "drop": "e2774f5e03ff540abc761894f85ecf7f",
+            "dropChance": 0.5,
+            "defeated": "9cfeb515d23854c28146b96ac895bc27",
+            "score": 200,
+            "body": 46
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 45,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.8,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.8,
+              1.6,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.45,
+              0.5,
+              0.65,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 45,
+      "name": "兜",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.75,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.4,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.3,
+              0.32,
+              0.4,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 45,
+      "name": "槍",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.5,
+              1.0,
+              0.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.08,
+              0.08,
+              1.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.75,
+              0.7,
+              0.6,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 35,
+      "name": "騎士",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              6,
+              0,
+              12
+            ],
+            "rotation": [
+              0,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.4,
+            "height": 1.9,
+            "mass": 80
+          }
+        },
+        {
+          "type": "rm::action3d::A3Enemy",
+          "data": {
+            "hp": 4,
+            "speed": 2.8,
+            "sight": 10,
+            "reach": 1.8,
+            "windup": 0.5,
+            "cooldown": 1.0,
+            "damage": 1,
+            "drop": "e2774f5e03ff540abc761894f85ecf7f",
+            "dropChance": 0.5,
+            "defeated": "9cfeb515d23854c28146b96ac895bc27",
+            "score": 200,
+            "body": 50
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 49,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.8,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.8,
+              1.6,
+              0.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.45,
+              0.5,
+              0.65,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "parent": 49,
+      "name": "兜",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.75,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.4,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.3,
+              0.32,
+              0.4,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "parent": 49,
+      "name": "槍",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0.5,
+              1.0,
+              0.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.08,
+              0.08,
+              1.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.75,
+              0.7,
+              0.6,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "parent": 35,
+      "name": "スライム",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              13
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.45,
+            "height": 0.9,
+            "mass": 40
+          }
+        },
+        {
+          "type": "rm::action3d::A3Enemy",
+          "data": {
+            "hp": 2,
+            "speed": 2.2,
+            "sight": 8,
+            "reach": 1.3,
+            "windup": 0.7,
+            "damage": 1,
+            "drop": "e2774f5e03ff540abc761894f85ecf7f",
+            "defeated": "9cfeb515d23854c28146b96ac895bc27",
+            "score": 100,
+            "body": 54
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "parent": 53,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.35,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.9,
+              0.7,
+              0.9
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              0.35,
+              0.8,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "parent": 53,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.5,
+              0.36
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.4,
+              0.12,
+              0.08
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.1,
+              0.1,
+              0.1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "parent": 0,
+      "name": "ボス",
+      "active": true,
+      "tag": "A3Enemy",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              34
+            ],
+            "rotation": [
+              0,
+              180,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 1.1,
+            "height": 3.2,
+            "mass": 500
+          }
+        },
+        {
+          "type": "rm::action3d::A3Boss",
+          "data": {
+            "title": "ゴーレム",
+            "hp": 24,
+            "defeated": "003b4d8b87b354c399dcff960196a7ba",
+            "body": 57,
+            "ring": 62
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "parent": 56,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              1.4,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              2.2,
+              2.4,
+              1.6
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.55,
+              0.52,
+              0.5,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "parent": 56,
+      "name": "頭",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              2.9,
+              0.1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.1,
+              0.8,
+              1.0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.5,
+              0.48,
+              0.46,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "parent": 56,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              2.95,
+              0.62
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.7,
+              0.14,
+              0.05
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              0.4,
+              0.2,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "parent": 56,
+      "name": "腕",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -1.45,
+              1.3,
+              0.2
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.7,
+              2.2,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.5,
+              0.48,
+              0.46,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "parent": 56,
+      "name": "腕",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              1.45,
+              1.3,
+              0.2
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.7,
+              2.2,
+              0.7
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              0.5,
+              0.48,
+              0.46,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "parent": 56,
+      "name": "輪",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0.06,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              7.2,
+              0.04,
+              7.2
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Cylinder",
+            "color": [
+              1,
+              0.3,
+              0.2,
+              0.55
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "parent": 0,
+      "name": "回復",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              8,
+              1.6,
+              -12
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::action3d::A3Pickup",
+          "data": {
+            "heal": 1,
+            "sparkle": "590ec6b88a515f7e9370d64b1ca54b1d"
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "parent": 63,
+      "name": "玉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              1,
+              0.3,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "parent": 63,
+      "name": "十字 横",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.36,
+              0.12,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "parent": 63,
+      "name": "十字 縦",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.12,
+              0.36,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "parent": 0,
+      "name": "回復",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              -11,
+              0.8,
+              12
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::action3d::A3Pickup",
+          "data": {
+            "heal": 1,
+            "sparkle": "590ec6b88a515f7e9370d64b1ca54b1d"
+          }
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "parent": 67,
+      "name": "玉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              1,
+              0.3,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "parent": 67,
+      "name": "十字 横",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.36,
+              0.12,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "parent": 67,
+      "name": "十字 縦",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.12,
+              0.36,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "parent": 0,
+      "name": "回復",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              11,
+              0.8,
+              18.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::action3d::A3Pickup",
+          "data": {
+            "heal": 1,
+            "sparkle": "590ec6b88a515f7e9370d64b1ca54b1d"
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "parent": 71,
+      "name": "玉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              1,
+              0.3,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "parent": 71,
+      "name": "十字 横",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.36,
+              0.12,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "parent": 71,
+      "name": "十字 縦",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.12,
+              0.36,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "parent": 0,
+      "name": "画面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "navigation": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "parent": 75,
+      "name": "体力",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              30
+            ],
+            "size": [
+              420,
+              34
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "parent": 76,
+      "name": "バー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiBar",
+          "data": {
+            "value": 1,
+            "fill": [
+              0.35,
+              0.85,
+              0.45,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "parent": 76,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "HP 5/5",
+            "size": 24,
+            "bold": true,
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "parent": 75,
+      "name": "敵の数",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              74
+            ],
+            "size": [
+              420,
+              40
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "のこりの敵  6",
+            "size": 26,
+            "alignX": "Left",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 80,
+      "parent": 75,
+      "name": "得点",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopRight",
+            "position": [
+              -40,
+              30
+            ],
+            "size": [
+              420,
+              40
+            ],
+            "pivot": [
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "得点  0",
+            "size": 30,
+            "alignX": "Right",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "parent": 75,
+      "name": "ボスの体力",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              110
+            ],
+            "size": [
+              760,
+              30
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "parent": 81,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              -10,
+              0
+            ],
+            "size": [
+              200,
+              30
+            ],
+            "pivot": [
+              1,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "ゴーレム",
+            "size": 26,
+            "bold": true,
+            "alignX": "Right",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "parent": 81,
+      "name": "バー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiBar",
+          "data": {
+            "value": 1,
+            "fill": [
+              0.95,
+              0.4,
+              0.3,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "parent": 75,
+      "name": "操作",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "BottomLeft",
+            "position": [
+              40,
+              -40
+            ],
+            "size": [
+              760,
+              70
+            ],
+            "pivot": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "WASD: 動く   マウス: 見回す   Space: ジャンプ   Shift: 走る\nクリック / Z: 攻撃   Enter: クリアとゲームオーバーの後にもう一度",
+            "size": 22,
+            "alignX": "Left",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "parent": 75,
+      "name": "知らせ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -60
+            ],
+            "size": [
+              1000,
+              200
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 72,
+            "bold": true,
+            "outline": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "parent": 0,
+      "name": "ゲーム",
+      "active": true,
+      "tag": "A3Game",
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::action3d::A3Game",
+          "data": {
+            "player": 28,
+            "body": 29,
+            "sword": 32,
+            "gate": 17,
+            "bossBar": 83,
+            "slash": "2438b1886d0955949aa93bf21abb15d8",
+            "hpBar": 77,
+            "hpText": 78,
+            "enemiesText": 79,
+            "scoreText": 80,
+            "messageText": 85
+          }
+        }
+      ]
+    }
+  ]
+}

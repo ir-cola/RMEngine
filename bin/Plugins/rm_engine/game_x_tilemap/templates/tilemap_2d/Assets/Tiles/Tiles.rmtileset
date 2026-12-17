@@ -1,0 +1,127 @@
+{
+  "kind": "rm_engine.tileset",
+  "format": 1,
+  "sources": [
+    {
+      "id": 1,
+      "name": "地形",
+      "image": "c41b2e9d7f3a4c58b0e1f2a3b4c5d6e7",
+      "tileWidth": 16,
+      "tileHeight": 16
+    },
+    {
+      "id": 2,
+      "name": "木",
+      "image": "d52c3fae80b44d69a1f2031425364758",
+      "tileWidth": 16,
+      "tileHeight": 32,
+      "tall": true
+    }
+  ],
+  "tiles": [
+    {
+      "source": 1,
+      "column": 0,
+      "row": 0,
+      "name": "草",
+      "shape": "Full"
+    },
+    {
+      "source": 1,
+      "column": 1,
+      "row": 0,
+      "name": "土",
+      "shape": "Full"
+    },
+    {
+      "source": 1,
+      "column": 2,
+      "row": 0,
+      "name": "壊れるレンガ",
+      "shape": "Full",
+      "gimmick": "Break"
+    },
+    {
+      "source": 1,
+      "column": 3,
+      "row": 0,
+      "name": "ばね",
+      "shape": "Full",
+      "gimmick": "Spring",
+      "springSpeed": 11
+    },
+    {
+      "source": 1,
+      "column": 4,
+      "row": 0,
+      "name": "ベルト",
+      "shape": "Full",
+      "gimmick": "Conveyor",
+      "beltSpeed": 2,
+      "friction": 1,
+      "motion": {
+        "frames": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "framesPerSecond": 10,
+        "loop": true
+      }
+    },
+    {
+      "source": 1,
+      "column": 0,
+      "row": 1,
+      "name": "水",
+      "motion": {
+        "frames": [
+          256,
+          257,
+          258,
+          259
+        ],
+        "framesPerSecond": 5,
+        "loop": true
+      }
+    },
+    {
+      "source": 1,
+      "column": 4,
+      "row": 1,
+      "name": "すり抜け床",
+      "shape": "Top",
+      "oneWay": true
+    },
+    {
+      "source": 1,
+      "column": 5,
+      "row": 1,
+      "name": "中身の箱",
+      "shape": "Full",
+      "gimmick": "Box",
+      "after": "使った箱"
+    },
+    {
+      "source": 1,
+      "column": 6,
+      "row": 1,
+      "name": "使った箱",
+      "shape": "Full"
+    },
+    {
+      "source": 1,
+      "column": 7,
+      "row": 1,
+      "name": "石",
+      "shape": "Full"
+    },
+    {
+      "source": 2,
+      "column": 0,
+      "row": 0,
+      "name": "木"
+    }
+  ]
+}

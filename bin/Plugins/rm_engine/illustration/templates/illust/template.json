@@ -1,0 +1,11 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "illust",
+  "path": ["illust"],
+  "name": "イラスト",
+  "description": "絵を描くプロジェクト。レイヤー・ペンタブの筆圧・PNG の書き出しが使えます。",
+  "order": 20,
+  "plugins": [],
+  "open": { "author": "rm_engine", "plugin": "illustration", "software": "illust" }
+}

@@ -1,0 +1,101 @@
+{
+  "kind": "rm_engine.particle_effect",
+  "format": 1,
+  "effect": {
+    "emitters": [
+      {
+        "name": "爆発",
+        "rate": 0,
+        "burst": 36,
+        "duration": 0.3,
+        "loop": false,
+        "capacity": 72,
+        "modules": [
+          {
+            "builtin": "shape_sphere",
+            "values": [
+              {
+                "name": "radius",
+                "x": 0.1
+              }
+            ]
+          },
+          {
+            "builtin": "initial",
+            "values": [
+              {
+                "name": "life",
+                "x": 0.3,
+                "y": 0.7
+              },
+              {
+                "name": "speed",
+                "x": 1.5,
+                "y": 5
+              },
+              {
+                "name": "scale",
+                "x": 0.12,
+                "y": 0.25
+              },
+              {
+                "name": "tint",
+                "x": 1,
+                "y": 0.7,
+                "z": 0.3,
+                "w": 1
+              }
+            ]
+          },
+          {
+            "builtin": "force",
+            "values": [
+              {
+                "name": "acceleration",
+                "x": 0,
+                "y": 0,
+                "z": 0
+              },
+              {
+                "name": "drag",
+                "x": 3
+              }
+            ]
+          },
+          {
+            "builtin": "color_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 1,
+                "y": 1,
+                "z": 0.9,
+                "w": 1
+              },
+              {
+                "name": "last",
+                "x": 0.9,
+                "y": 0.2,
+                "z": 0.05,
+                "w": 0
+              }
+            ]
+          },
+          {
+            "builtin": "size_over_life",
+            "values": [
+              {
+                "name": "first",
+                "x": 1
+              },
+              {
+                "name": "last",
+                "x": 0.3
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

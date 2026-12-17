@@ -1,0 +1,50 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "倒した敵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.3
+            ],
+            "rotation": 0,
+            "scale": [
+              0.9,
+              0.7
+            ],
+            "order": 6
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        },
+        {
+          "type": "rm::action::ActFx",
+          "data": {
+            "life": 0.4,
+            "rise": 0,
+            "squash": true
+          }
+        }
+      ]
+    }
+  ]
+}

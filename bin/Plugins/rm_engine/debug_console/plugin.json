@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "debug_console",
+  "displayName": "デバッグコンソール",
+  "version": "0.0.1",
+  "requires": [
+    { "author": "rm_engine", "name": "game_production" }
+  ]
+}

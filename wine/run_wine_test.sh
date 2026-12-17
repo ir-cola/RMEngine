@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# RM_Engine を Linux + Wine (GPU なし / ソフト描画) で動かせるか確かめる実験。
+# 使い方: bash wine/run_wine_test.sh        （このブランチのルートで）
+# 結果は wine/out/ に出る: env.txt, steps.log, install.log, rmtests.txt, rm_engine_wine.log, shot_*.png, windows.txt
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/wine/out"
+mkdir -p "$OUT"
+log() { echo "[$(date +%T)] $*" | tee -a "$OUT/steps.log"; }
+SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+
+# ---- 1. 環境の情報
+{
+  echo "== uname"; uname -a
+  echo "== os"; cat /etc/os-release 2>/dev/null
+  echo "== cpu"; nproc; grep -m1 "model name" /proc/cpuinfo
+  echo "== mem"; free -h
+  echo "== disk"; df -h "$ROOT"
+  echo "== kvm / dri"; ls -l /dev/kvm /dev/dri 2>&1
+} > "$OUT/env.txt" 2>&1
+log "env.txt を書いた"
+
+# ---- 2. Wine と仮想画面を入れる（64bit のアプリなので i386 は入れない）
+if ! command -v wine >/dev/null 2>&1; then
+  log "apt で wine / xvfb などを入れる"
+  export DEBIAN_FRONTEND=noninteractive
+  $SUDO apt-get update >"$OUT/install.log" 2>&1
+  $SUDO apt-get install -y --no-install-recommends \
+      wine wine64 xvfb xauth x11-utils xdotool imagemagick \
+      libgl1-mesa-dri mesa-utils fonts-noto-cjk winbind ca-certificates >>"$OUT/install.log" 2>&1 \
+    || { log "apt install 失敗 (install.log を見る)"; exit 1; }
+fi
+log "wine: $(wine --version 2>&1)"
+
+# ---- 3. 仮想画面 (Xvfb) を立てる
+export DISPLAY=:99
+if ! xdpyinfo -display :99 >/dev/null 2>&1; then
+  Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 &
+  sleep 2
+fi
+export LIBGL_ALWAYS_SOFTWARE=1           # GPU が無いので Mesa の llvmpipe (CPU 描画)
+glxinfo -B > "$OUT/glxinfo.txt" 2>&1 || true
+log "OpenGL: $(grep -m1 'OpenGL renderer' "$OUT/glxinfo.txt" 2>/dev/null)"
+
+# ---- 4. Wine の初期化
+export WINEPREFIX="$HOME/.wine-rme"
+export WINEARCH=win64
+if [ ! -d "$WINEPREFIX" ]; then
+  log "wineboot（初回は 1〜2 分）"
+  WINEDEBUG=-all timeout 300 wineboot -i >"$OUT/wineboot.log" 2>&1
+  wineserver -w
+fi
+
+BIN="$ROOT/bin"
+
+# ---- 5. 計算テスト (RMTests.exe): 描画を使わない部分が Wine で通るか
+log "RMTests.exe を実行（最大 15 分）"
+( cd "$BIN" && WINEDEBUG=-all timeout 900 wine ./RMTests.exe ) >"$OUT/rmtests.txt" 2>&1
+log "RMTests 終了コード: $?（rmtests.txt の末尾を見る）"
+tail -n 5 "$OUT/rmtests.txt" | sed 's/^/    /' | tee -a "$OUT/steps.log"
+
+# ---- 6. エディター (RM_Engine.exe) を起動してスクショ
+log "RM_Engine.exe を起動"
+( cd "$BIN" && WINEDEBUG=err+all,fixme-all wine ./RM_Engine.exe ) >"$OUT/rm_engine_wine.log" 2>&1 &
+APP_PID=$!
+for t in 10 30 60 120; do
+  sleep $(( t - ${prev:-0} )); prev=$t
+  import -window root "$OUT/shot_${t}s.png" 2>/dev/null
+  alive="dead"; kill -0 "$APP_PID" 2>/dev/null && alive="alive"
+  log "${t}s: プロセス=$alive, スクショ shot_${t}s.png"
+  [ "$alive" = "dead" ] && break
+done
+xdotool search --onlyvisible --name . 2>/dev/null | while read -r w; do
+  echo "$w $(xdotool getwindowname "$w" 2>/dev/null) $(xdotool getwindowgeometry "$w" 2>/dev/null | tr '\n' ' ')"
+done > "$OUT/windows.txt"
+log "ウィンドウ一覧 → windows.txt ($(wc -l < "$OUT/windows.txt") 個)"
+grep -iE "err:|exception|unimplemented|d3d|d2d|dwrite" "$OUT/rm_engine_wine.log" | sort | uniq -c | sort -rn | head -n 40 > "$OUT/errors_summary.txt"
+log "エラーの要約 → errors_summary.txt"
+log "終わり（RM_Engine はまだ動いている場合あり: pid $APP_PID）"

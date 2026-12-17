@@ -1,0 +1,34 @@
+{
+  "kind": "rm_engine.material",
+  "format": 1,
+  "color": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "colorImage": "8b4f6d2e0c3a5f7b9d1e2f3a4b5c6d71",
+  "metallic": 0,
+  "roughness": 0.92,
+  "metalRoughImage": "",
+  "normalImage": "",
+  "normalScale": 1,
+  "emission": [
+    0,
+    0,
+    0,
+    1
+  ],
+  "emissionStrength": 1,
+  "emissionImage": "",
+  "alpha": "Opaque",
+  "alphaCutoff": 0.5,
+  "tiling": [
+    1,
+    1
+  ],
+  "offset": [
+    0,
+    0
+  ]
+}

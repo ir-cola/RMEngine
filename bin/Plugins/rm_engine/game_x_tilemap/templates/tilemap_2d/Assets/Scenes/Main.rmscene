@@ -1,0 +1,274 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 8,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -1
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "タイルマップ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -12,
+              -5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_tilemap::TileGrid",
+          "data": {
+            "cellSize": [
+              1,
+              1
+            ],
+            "shape": "Square"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "name": "地面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_tilemap::TileLayer",
+          "data": {
+            "tileset": "e63d40bf91c55e7ab203142536475869",
+            "order": 0,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "collision": true,
+            "chunk": 32,
+            "chunks": [
+              {
+                "x": 0,
+                "y": 0,
+                "cells": "65537*24,0*8,65536*8,65792*3,65536*2,65540*3,65536*2,65539,65536*5,0*8,65799,0*22,65799,0*8,65799,0*22,65799,0*8,65799,0*2,65796*4,0*4,65538*2,65797,65538,0*8,65799,0*8,65799,0*22,65799,0*840"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 2,
+      "name": "木",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_tilemap::TileLayer",
+          "data": {
+            "tileset": "e63d40bf91c55e7ab203142536475869",
+            "order": 0,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "collision": false,
+            "ySort": true,
+            "chunk": 32,
+            "chunks": [
+              {
+                "x": 0,
+                "y": 0,
+                "cells": "0*66,131072,0*4,131072,0*13,131072,0*938"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "主人公",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -7.5,
+              -2.95
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.35,
+            "height": 0.9,
+            "maxSlope": 50,
+            "stepHeight": 0.3
+          }
+        },
+        {
+          "type": "Hero2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "name": "絵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.7,
+              0.9
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.55,
+              0.2,
+              1
+            ],
+            "ySort": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "箱",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.5,
+              -2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.75,
+              0.6,
+              0.4,
+              1
+            ],
+            "ySort": true
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        },
+        {
+          "type": "rm::physics::Rigidbody",
+          "data": {}
+        }
+      ]
+    }
+  ]
+}

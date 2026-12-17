@@ -1,0 +1,419 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 11,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8,
+              5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8,
+              5
+            ],
+            "rotation": 0,
+            "scale": [
+              16,
+              10
+            ],
+            "order": -10
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.24,
+              0.34,
+              0.26,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "壁",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8,
+              4
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              8
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.55,
+              0.6,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavArea",
+          "data": {
+            "shape": "Box",
+            "size": [
+              1,
+              1,
+              1
+            ],
+            "wall": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "壁 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              3.5,
+              6.5
+            ],
+            "rotation": 0,
+            "scale": [
+              5,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.55,
+              0.6,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavArea",
+          "data": {
+            "shape": "Box",
+            "size": [
+              1,
+              1,
+              1
+            ],
+            "wall": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "壁 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              5,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.55,
+              0.6,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavArea",
+          "data": {
+            "shape": "Box",
+            "size": [
+              1,
+              1,
+              1
+            ],
+            "wall": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "name": "沼",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.5,
+              7
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              2
+            ],
+            "order": -5
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.36,
+              0.22,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavArea",
+          "data": {
+            "shape": "Box",
+            "size": [
+              1,
+              1,
+              1
+            ],
+            "area": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "name": "ナビ (2D)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8,
+              5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavMeshVolume2D",
+          "data": {
+            "size": [
+              16,
+              10
+            ],
+            "agentType": "1",
+            "baked": "9d4a1c6e2b8f4a7d9c3e5f1b0a6d8e42"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "name": "プレイヤー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              2,
+              2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.6,
+              0.6
+            ],
+            "order": 5
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.6,
+              1.0,
+              1
+            ]
+          }
+        },
+        {
+          "type": "PlayerMove2D",
+          "data": {
+            "speed": 4
+          }
+        }
+      ],
+      "tag": "Player"
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "name": "敵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              14,
+              8.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.6,
+              0.6
+            ],
+            "order": 5
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.35,
+              0.3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavAgent",
+          "data": {
+            "speed": 3
+          }
+        },
+        {
+          "type": "Chaser2D",
+          "data": {
+            "interval": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "name": "村人",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              14,
+              1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.6,
+              0.6
+            ],
+            "order": 5
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.8,
+              0.3,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_navigation::NavAgent",
+          "data": {
+            "speed": 1.5
+          }
+        },
+        {
+          "type": "Wanderer2D",
+          "data": {}
+        }
+      ]
+    }
+  ]
+}

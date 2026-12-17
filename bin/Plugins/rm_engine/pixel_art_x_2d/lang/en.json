@@ -1,0 +1,22 @@
+{
+  "ドット絵 × 2D": "Pixel Art × 2D",
+  "ドット絵の見本 (2D)": "Pixel Art Sample (2D)",
+  "ドット絵のゲームの見え方: ゲームの設定の「ドットの画面」で 320 x 180 に描いてから整数倍で広げます (ピクセルの大きさがそろい、にじまない)。左右に動くスライムは、描くときだけピクセルの格子にそろいます。設定はゲームの設定 ▸ ゲーム設定 のいちばん下。": "How a pixel-art game looks: with \"Pixel Screen\" in the game settings, the game is drawn at 320 x 180 and then enlarged by a whole number (every pixel the same size, no blur). The slime moving left and right snaps to the pixel grid only when drawn. The settings are at the bottom of Game Settings ▸ Game.",
+  "ドットの画面": "Pixel Screen",
+  "広げ方": "Enlarge",
+  "整数倍 (余りのふちは黒)": "Whole multiple (black borders)",
+  "画面いっぱい (縦横の比は保つ)": "Fill the screen (keep aspect)",
+  "ドットの画面で描く": "Draw on a pixel screen",
+  "2D のゲームの絵を、下の幅と高さの小さな画面に描いてから、ぼかさずに広げます (ピクセルの大きさがそろい、にじまない)": "Draws the 2D game on a small screen of the width and height below, then enlarges it without blurring (every pixel the same size, no smearing)",
+  "幅 (ピクセル)": "Width (pixels)",
+  "小さな画面の横のピクセル数 (例 320)": "Horizontal pixels of the small screen (e.g. 320)",
+  "高さ (ピクセル)": "Height (pixels)",
+  "小さな画面の縦のピクセル数 (例 180)。カメラ (2D) の「見える大きさ」の分がこの高さに映ります": "Vertical pixels of the small screen (e.g. 180). The Camera (2D) \"View Size\" fills this height",
+  "1 単位のピクセル数": "Pixels per unit",
+  "絵の何ピクセルを平面の 1 単位にするか。スプライトの「1 単位のピクセル数」をこれにそろえると、絵の 1 ピクセルが同じ大きさで映ります": "How many image pixels make one unit. Set the sprites' \"Pixels per Unit\" to the same value and every image pixel shows at the same size",
+  "整数倍: ピクセルがどれも同じ大きさ (窓の余りは黒いふち)。画面いっぱい: ふちは出にくいが、ピクセルの大きさが少しそろわない": "Whole multiple: every pixel the same size (black borders fill the rest of the window). Fill: fewer borders, but pixel sizes vary slightly",
+  "ピクセルの大きさをそろえる": "Even pixel sizes",
+  "カメラの見える大きさを少し丸めて、絵の 1 ピクセルが小さな画面のちょうど整数個 (または 1/整数) のピクセルになるようにします": "Rounds the camera's view size slightly so one image pixel is exactly a whole number (or 1/whole number) of small-screen pixels",
+  "ピクセルに合わせる": "Snap to pixels",
+  "描くときだけ、物とカメラの位置を小さな画面のピクセルの格子にそろえます (ちらつき・ゆがみを無くす。動きの計算は滑らかなまま)": "Only when drawing, aligns objects and the camera to the small screen's pixel grid (no shimmer or warping; movement stays smooth)"
+}

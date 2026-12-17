@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "vehicles_x_audio",
+  "displayName": "乗り物 × 音",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "vehicles" },
+  "requires": [
+    { "author": "rm_engine", "name": "vehicles" },
+    { "author": "rm_engine", "name": "game_x_audio" },
+    { "author": "rm_engine", "name": "game_production" }
+  ]
+}
