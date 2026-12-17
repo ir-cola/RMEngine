@@ -74,6 +74,7 @@
     <ClCompile Include="core\pak\Pak.cpp" />
     <ClCompile Include="core\paint\Runs.cpp" />
     <ClCompile Include="core\paint\GridPaint.cpp" />
+    <ClCompile Include="core\paint\CircleCells.cpp" />
     <ClCompile Include="core\paint\Raster.cpp" />
     <ClCompile Include="core\paint\Stroke.cpp" />
     <ClCompile Include="core\paint\PressureCurve.cpp" />
@@ -162,6 +163,7 @@
     <ClInclude Include="core\asset\BakedImage.h" />
     <ClInclude Include="core\paint\Runs.h" />
     <ClInclude Include="core\paint\GridPaint.h" />
+    <ClInclude Include="core\paint\CircleCells.h" />
     <ClInclude Include="core\paint\Hsv.h" />
     <ClInclude Include="core\paint\Raster.h" />
     <ClInclude Include="core\paint\Stroke.h" />

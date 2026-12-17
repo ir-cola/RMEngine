@@ -61,39 +61,8 @@ using editor::TrF;
 
 constexpr float kPad = 8, kRow = 26, kNote = 16, kHead = 26, kIcon = 24, kPlotH = 120;
 
-// ファイルの 1 回の編集: 前と後の中身 (1 つの欄に打つ間は 1 件)。
-class RulesCommand final : public ICommand {
-public:
-    RulesCommand(editor::SoftwareHost& host, AssetRef ref, std::string before, std::string after, std::string label, uint64_t merge)
-        : host_(host), ref_(std::move(ref)), before_(std::move(before)), after_(std::move(after)), label_(std::move(label)), merge_(merge) {}
-    void Do() override { host_.SetAssetContent(ref_, after_); }
-    void Undo() override { host_.SetAssetContent(ref_, before_); }
-    std::string Label() const override { return label_; }
-    bool IsNoOp() const override { return before_ == after_; }
-    bool CanMergeWith(const ICommand& next) const override {
-        const auto* n = dynamic_cast<const RulesCommand*>(&next);
-        return n && merge_ != 0 && n->merge_ == merge_ && n->ref_ == ref_;
-    }
-    bool MergeWith(const ICommand& next) override {
-        if (!CanMergeWith(next)) return false;
-        after_ = static_cast<const RulesCommand&>(next).after_;
-        return true;
-    }
-    size_t Bytes() const override { return before_.size() + after_.size(); }
-
-private:
-    editor::SoftwareHost& host_;
-    AssetRef ref_;
-    std::string before_, after_, label_;
-    uint64_t merge_;
-};
-
-// 欄ごとの「続けて打つ間は 1 件」の番号 (0 は使わない)。
-uint64_t MergeOf(std::string_view key) {
-    uint64_t h = 1469598103934665603ull;
-    for (const char ch : key) h = (h ^ static_cast<unsigned char>(ch)) * 1099511628211ull;
-    return h == 0 ? 1 : h;
-}
+// 欄ごとの「続けて打つ間は 1 件」の番号 (核の AssetContentCommand のもの)。
+uint64_t MergeOf(std::string_view key) { return editor::AssetContentCommand::MergeKey(key); }
 
 // `ref` の状態とルール (エディターが今持っているコピー) を変えて、履歴に積む。
 void EditRules(editor::SoftwareHost& host, const AssetRef& ref, const std::string& label, uint64_t merge, const std::function<void(AnimController&)>& change) {
@@ -106,7 +75,8 @@ void EditRules(editor::SoftwareHost& host, const AssetRef& ref, const std::strin
     change(*c);
     std::string after = animation::WriteController(*c, &unknowns);
     if (after == *bytes) return;
-    host.History().Push(std::make_unique<RulesCommand>(host, ref, *bytes, std::move(after), label, merge), false);
+    // ファイルの 1 回の編集: 前と後の中身 (1 つの欄に打つ間は 1 件)。核のアセットの中身の Undo (タイルセット・会話と同じ)。
+    host.History().Push(std::make_unique<editor::AssetContentCommand>(host, ref, *bytes, std::move(after), label, merge), false);
 }
 
 // レイヤー `layer` (0: 体 / 1..: layers[layer - 1]) の状態とルール。無いレイヤー: 体。
