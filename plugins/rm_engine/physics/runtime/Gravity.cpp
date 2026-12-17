@@ -84,9 +84,7 @@ PullLine LineOf(const GravitySource& s, Vec3 p) {
     switch (s.field.shape) {
         case GravityShape::Direction: {
             PullLine l;
-            const Vec3 d = ToWorld(s, s.field.direction);
-            const float len = Len(d);
-            if (len > kTiny) l.dir = Mul(d, 1 / len);
+            l.dir = DirectionOf(s);
             l.distance = Len(Sub(p, s.position));
             return l;
         }
@@ -112,6 +110,26 @@ PullLine LineOf(const GravitySource& s, Vec3 p) {
 }
 
 }  // namespace
+
+Vec3 DirectionOf(const GravitySource& s) {
+    const Vec3 d = ToWorld(s, s.field.direction);
+    const float len = Len(d);
+    return len > kTiny ? Mul(d, 1 / len) : Vec3{0, 0, 0};
+}
+
+GravityReachSize ReachSizeOf(const GravitySource& s) {
+    GravityReachSize r;
+    switch (s.field.reach) {
+        case GravityReach::Sphere: r.radius = SphereRadius(s); break;
+        case GravityReach::Box: r.half = BoxHalf(s); break;
+        case GravityReach::Capsule:
+            r.radius = CapsuleRadius(s);
+            r.half = {0, CapsuleHalf(s), 0};
+            break;
+        case GravityReach::Everywhere: break;
+    }
+    return r;
+}
 
 GravityFrom FromShape(GravityShape shape) {
     switch (shape) {

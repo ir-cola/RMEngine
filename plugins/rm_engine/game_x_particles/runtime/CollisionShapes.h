@@ -26,6 +26,10 @@ struct CollisionShapesInfo {
     // シーンの形を `out` に足す。`world`: エンティティがどこにあるか (null: 出ていない - オフ)。
     void (*gather)(const game_production::Scene& scene, const std::function<const space3d::Mat4*(int entity)>& world,
                    std::vector<particles::CollisionShape>& out) = nullptr;
+    // シーンの重力の場を `out` に足す (力 モジュールの「重力の場に従う」。GravityFieldGpu の並べ方で。null: 出さない)。
+    // `world` が null の物 (この絵の空間に居ない: 3D の絵の 2D の物など) の場は入れない。
+    void (*gatherGravity)(const game_production::Scene& scene, const std::function<const space3d::Mat4*(int entity)>& world,
+                          std::vector<particles::GravityFieldGpu>& out) = nullptr;
 };
 
 }  // namespace rm::game_x_particles

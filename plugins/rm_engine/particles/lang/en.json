@@ -145,5 +145,7 @@
   "当たった所の火花": "Sparks where it hits",
   "レーザー": "Laser",
   "ちらつき": "Flicker",
-  "折れる細かさ": "Zigzag detail"
+  "折れる細かさ": "Zigzag detail",
+  "重力の場に従う (場の範囲の中は、加速の代わりに場の重力)": "Follow gravity fields (inside a field's reach, the field's gravity replaces the acceleration)",
+  "場の重力の倍率": "Field gravity scale"
 }

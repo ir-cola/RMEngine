@@ -90,7 +90,7 @@ cbuffer CollideCB : register(b3) {
     uint ColliderCount;
     float2 DepthSize;  // ピクセル
     uint DepthMode;    // 0 無し、1 SceneDepth、2 SceneDepthMS
-    float CollidePad_;
+    uint GravityFieldCount;
 };
 
 // 粒の知らせ (サブエミッター): 種類ごとのバッファーと、その数 (4 バイトずつ)。EventMask のビットが
@@ -287,6 +287,11 @@ bool CollideDepth(inout Particle p, float dt, float bounce, float friction, bool
     Bounce(p, n, bounce, friction);
     return true;
 }
+)";
+
+// モジュールが呼ぶ重力の場 (力 モジュールの「重力の場に従う」): その粒の場所の場の重力 × `scale` (範囲の外: `fallback`)。
+constexpr char kFieldsGravity[] = R"(
+float3 FieldsGravity(float3 position, float3 fallback, float scale) { return GravityFieldsAt(position, fallback, scale, GravityFieldCount); }
 )";
 
 constexpr char kKernelsHead[] = R"(
@@ -561,6 +566,8 @@ EmitterShader AssembleShader(std::span<const ModuleInput> modules) {
     h += attrs;
     h += "};\n";
     h += kCommon;
+    h += GravityFieldsHlsl();
+    h += kFieldsGravity;
     uint32_t slot = 0;
     for (const ModuleInput& m : modules) {
         if (m.source) slot += static_cast<uint32_t>(m.source->params.size());
@@ -599,6 +606,246 @@ EmitterShader AssembleShader(std::span<const ModuleInput> modules) {
     }
     h += kDrawing;
     return out;
+}
+
+std::string_view GravityFieldsHlsl() {
+    // ★ 物理の Gravity.cpp (InsideReach・DepthInside・EdgeShare・ExitDistance・FieldGravity・GravityAt) と同じ式。変えたら両方を直す。
+    static constexpr char kGravity[] = R"(
+struct GravityField {
+    float3 position;
+    uint shape;      // 0 向き、1 点、2 線、3 外へ (軸から)、4 外へ (中心から)
+    float3 axisX;
+    uint reach;      // 0 球、1 箱、2 カプセル、3 どこまでも
+    float3 axisY;
+    uint falloff;    // 0 一定、1 距離の 2 乗
+    float3 axisZ;
+    uint work;       // 0 下にする、1 引き寄せる
+    float3 direction;
+    float strength;
+    float3 half;
+    float radius;
+    int priority;
+    uint blend;      // 0 近い方だけ、1 距離で混ぜる、2 足す
+    float edgeBlend;
+    float edgeRatio;
+    uint flat;
+    float3 gravityPad_;
+};
+StructuredBuffer<GravityField> GravityFields : register(t8);
+
+static const float GfTiny = 1e-6;
+static const float GfFar = 1e30;
+
+float3 GfLocal(GravityField s, float3 v) { return float3(dot(v, s.axisX), dot(v, s.axisY), dot(v, s.axisZ)); }
+
+bool GfInsideLocal(GravityField s, float3 l) {
+    if (s.reach == 0) return dot(l, l) <= s.radius * s.radius;
+    if (s.reach == 1) return abs(l.x) <= s.half.x && abs(l.y) <= s.half.y && abs(l.z) <= s.half.z;
+    if (s.reach == 2) {
+        float3 d = float3(l.x, l.y - clamp(l.y, -s.half.y, s.half.y), l.z);
+        return dot(d, d) <= s.radius * s.radius;
+    }
+    return true;
+}
+
+float GfDepthInside(GravityField s, float3 p) {
+    float3 l = GfLocal(s, p - s.position);
+    if (s.reach == 0) return s.radius - length(l);
+    if (s.reach == 1) {
+        float3 m = s.half - abs(l);
+        return min(m.x, min(m.y, m.z));
+    }
+    if (s.reach == 2) return s.radius - length(float3(l.x, l.y - clamp(l.y, -s.half.y, s.half.y), l.z));
+    return GfFar;
+}
+
+float GfEdgeShare(GravityField s, float3 p) {
+    if (!(s.edgeBlend > 0) || s.reach == 3) return 1;
+    return saturate(GfDepthInside(s, p) / s.edgeBlend);
+}
+
+float GfExitDistance(GravityField s, float3 p, float3 dir) {
+    float3 l = GfLocal(s, p - s.position);
+    float3 u = GfLocal(s, dir);
+    if (s.reach == 0) {
+        float b = dot(l, u), c = dot(l, l) - s.radius * s.radius;
+        return max(0, -b + sqrt(max(b * b - c, 0)));
+    }
+    if (s.reach == 1) {
+        float t = GfFar;
+        [unroll] for (int k = 0; k < 3; ++k) {
+            if (u[k] > GfTiny) t = min(t, (s.half[k] - l[k]) / u[k]);
+            if (u[k] < -GfTiny) t = min(t, (-s.half[k] - l[k]) / u[k]);
+        }
+        return max(t, 0);
+    }
+    if (s.reach == 2) {
+        if (!GfInsideLocal(s, l)) return 0;
+        float lo = 0, hi = 2 * (s.radius + s.half.y) + length(l) + 1;
+        for (int i = 0; i < 40; ++i) {
+            float mid = (lo + hi) * 0.5;
+            if (GfInsideLocal(s, l + u * mid)) lo = mid;
+            else hi = mid;
+        }
+        return lo;
+    }
+    return GfFar;
+}
+
+struct GfPull {
+    float3 dir;
+    float3 away;
+    float distance;
+};
+
+GfPull GfToPoint(GravityField s, float3 p) {
+    GfPull l;
+    float3 v = s.position - p;
+    l.distance = length(v);
+    l.dir = 0;
+    l.away = 0;
+    if (l.distance > GfTiny) {
+        l.dir = v / l.distance;
+        l.away = -l.dir;
+    }
+    return l;
+}
+
+GfPull GfToLine(GravityField s, float3 p) {
+    GfPull l;
+    float3 w = p - s.position;
+    float3 radial = w - s.axisY * dot(w, s.axisY);
+    l.distance = length(radial);
+    l.dir = 0;
+    l.away = 0;
+    if (l.distance > GfTiny) {
+        l.away = radial / l.distance;
+        l.dir = -l.away;
+    }
+    return l;
+}
+
+GfPull GfLineOf(GravityField s, float3 p) {
+    GfPull l;
+    if (s.shape == 0) {
+        l.dir = s.direction;
+        l.away = 0;
+        l.distance = length(p - s.position);
+    } else if (s.shape == 1) {
+        l = GfToPoint(s, p);
+    } else if (s.shape == 2) {
+        l = GfToLine(s, p);
+    } else {
+        if (s.shape == 4) l = GfToPoint(s, p);  // (HLSL の ?: は構造体を選べない)
+        else l = GfToLine(s, p);
+        l.dir = -l.dir;
+        l.away = l.dir;
+    }
+    return l;
+}
+
+float3 GfGravity(GravityField s, float3 p, out float distance) {
+    GfPull pull = GfLineOf(s, p);
+    distance = pull.distance;
+    float strength = max(s.strength, 0);
+    if (s.falloff == 1 && s.reach != 3 && s.shape != 0 && length(pull.away) > GfTiny) {
+        float edge = pull.distance + GfExitDistance(s, p, pull.away);
+        float d0 = edge * sqrt(clamp(s.edgeRatio, 0.0001, 1));
+        if (pull.distance > d0 && pull.distance > GfTiny) strength *= (d0 / pull.distance) * (d0 / pull.distance);
+    }
+    return pull.dir * strength;
+}
+
+// 場 `s` から見た点 (2D の場: 平面 z = 0 に落とす) と、その場の重力 (2D: z は 0)。
+float3 GfPoint(GravityField s, float3 p) { return s.flat != 0 ? float3(p.xy, 0) : p; }
+float3 GfFlat(GravityField s, float3 g) { return s.flat != 0 ? float3(g.xy, 0) : g; }
+
+bool GfDone(uint2 done, uint k) { return ((k < 32 ? done.x : done.y) & (1u << (k & 31))) != 0; }
+void GfMark(inout uint2 done, uint k) {
+    if (k < 32) done.x |= 1u << k;
+    else done.y |= 1u << (k - 32);
+}
+bool GfRanged(GravityField s) { return s.reach != 3; }
+
+float3 GravityFieldsAt(float3 position, float3 fallback, float scale, uint count) {
+    count = min(count, 64u);
+    // 引き寄せる: 範囲の中の全部を割合だけ足す。fallback (シーンの重力の代わり) は範囲の中の場の割合で消える。
+    float3 pulls = 0;
+    float keep = 1;
+    for (uint i = 0; i < count; ++i) {
+        GravityField s = GravityFields[i];
+        float3 p = GfPoint(s, position);
+        if (!GfInsideLocal(s, GfLocal(s, p - s.position))) continue;
+        float share = GfEdgeShare(s, p);
+        keep *= 1 - share;
+        if (s.work == 1) {
+            float d;
+            pulls += GfFlat(s, GfGravity(s, p, d)) * share;
+        }
+    }
+    // 下にする: 組 (同じ優先度・範囲のある / なし。並べてある) ごとに、近い順に。一番近い場の混ぜ方で。
+    float3 down = 0;
+    float left = 1;
+    uint2 done = 0;
+    uint a = 0;
+    [loop] while (a < count && left > 0) {
+        uint b = a + 1;
+        while (b < count && GravityFields[b].priority == GravityFields[a].priority && GfRanged(GravityFields[b]) == GfRanged(GravityFields[a])) ++b;
+        [loop] while (left > 0) {
+            int best = -1;
+            float bestD = 0;
+            for (uint k = a; k < b; ++k) {
+                GravityField s = GravityFields[k];
+                if (s.work != 0 || GfDone(done, k)) continue;
+                float3 p = GfPoint(s, position);
+                if (!GfInsideLocal(s, GfLocal(s, p - s.position))) {
+                    GfMark(done, k);
+                    continue;
+                }
+                float d = GfLineOf(s, p).distance;
+                if (best < 0 || d < bestD) {
+                    best = int(k);
+                    bestD = d;
+                }
+            }
+            if (best < 0) break;
+            uint mode = GravityFields[best].blend;
+            if (mode == 0) {
+                GravityField s = GravityFields[best];
+                float3 p = GfPoint(s, position);
+                float d;
+                float share = GfEdgeShare(s, p);
+                down += GfFlat(s, GfGravity(s, p, d)) * (share * left);
+                left *= 1 - share;
+                GfMark(done, uint(best));
+                continue;
+            }
+            float3 sum = 0;
+            float weights = 0, none = 1;
+            for (uint k = a; k < b; ++k) {
+                GravityField s = GravityFields[k];
+                if (s.work != 0 || GfDone(done, k)) continue;
+                float3 p = GfPoint(s, position);
+                float d;
+                float3 g = GfFlat(s, GfGravity(s, p, d));
+                float share = GfEdgeShare(s, p);
+                none *= 1 - share;
+                float w = mode == 2 ? share : share / max(d * d, 1e-4);
+                sum += g * w;
+                weights += w;
+                GfMark(done, k);
+            }
+            float3 tier = mode == 2 ? sum : (weights > 0 ? sum * ((1 - none) / weights) : float3(0, 0, 0));
+            down += tier * left;
+            left *= none;
+            break;
+        }
+        a = b;
+    }
+    return (down + pulls) * scale + fallback * keep;
+}
+)";
+    return kGravity;
 }
 
 std::string_view LineShaderHlsl() {

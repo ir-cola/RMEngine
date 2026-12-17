@@ -566,6 +566,27 @@ void EffectPlayer::Advance(ID3D11Device* device, ID3D11DeviceContext* ctx, const
         cc.size[1] = static_cast<float>(collide->height);
         cc.depthMode = collide->samples > 1 ? 2u : 1u;
     }
+    // 重力の場: いつも kMaxGravityFields 個の置き場 (小さい)。
+    const size_t gravityCount = collide ? std::min<size_t>(collide->gravity.size(), kMaxGravityFields) : 0;
+    if (gravityCount > 0 && !gravity_) {
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = static_cast<UINT>(kMaxGravityFields * sizeof(GravityFieldGpu));
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        bd.StructureByteStride = sizeof(GravityFieldGpu);
+        if (FAILED(device->CreateBuffer(&bd, nullptr, &gravity_)) || FAILED(device->CreateShaderResourceView(gravity_.Get(), nullptr, &gravityView_))) {
+            gravity_.Reset();
+            gravityView_.Reset();
+        }
+    }
+    if (gravity_ && gravityCount > 0) {
+        const D3D11_BOX box{0, 0, 0, static_cast<UINT>(gravityCount * sizeof(GravityFieldGpu)), 1, 1};
+        ctx->UpdateSubresource(gravity_.Get(), 0, &box, collide->gravity.data(), 0, 0);
+        cc.gravityCount = static_cast<uint32_t>(gravityCount);
+    }
+    ID3D11ShaderResourceView* gravityView = cc.gravityCount > 0 ? gravityView_.Get() : nullptr;
+    ctx->CSSetShaderResources(8, 1, &gravityView);
     if (!collideCb_) collideCb_ = ConstantBuffer(device, sizeof(CollideConstants));
     if (collideCb_) ctx->UpdateSubresource(collideCb_.Get(), 0, nullptr, &cc, 0, 0);
     ID3D11ShaderResourceView* collideViews[3] = {cc.count > 0 ? shapesView_.Get() : nullptr, cc.depthMode == 1 ? collide->depth : nullptr,
@@ -789,6 +810,7 @@ void EffectPlayer::Advance(ID3D11Device* device, ID3D11DeviceContext* ctx, const
     // (うちのものは何もコンピュート段に結びつけたままにしない: 深度は次のフレームのレンダラーのもの)
     ID3D11ShaderResourceView* noViews[3] = {};
     ctx->CSSetShaderResources(1, 3, noViews);
+    ctx->CSSetShaderResources(8, 1, noViews);
 }
 
 void EffectPlayer::Draw(ID3D11DeviceContext* ctx, const ViewConstants& view, const ImageLookup& images) {

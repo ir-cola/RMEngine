@@ -65,9 +65,11 @@ void Spawn(inout Particle p, inout Random rnd) {
     {"force", R"(module "力"
 param float3 acceleration = (0, -1, 0); // 加速 (重力・風。m/秒²)
 param float drag = 0 [0, 100]; // 空気の抵抗
+param bool fields = false; // 重力の場に従う (場の範囲の中は、加速の代わりに場の重力)
+param float fieldScale = 1 [0, 100]; // 場の重力の倍率
 
 void Update(inout Particle p, float dt, inout Random rnd) {
-    p.velocity += acceleration * dt;
+    p.velocity += (fields ? FieldsGravity(p.position, acceleration, fieldScale) : acceleration) * dt;
     p.velocity *= exp(-drag * dt);
 }
 )"},

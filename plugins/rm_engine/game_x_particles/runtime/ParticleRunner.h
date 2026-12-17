@@ -140,6 +140,7 @@ private:
     ModuleFiles modules_;
     ParticleImages images_;
     std::vector<particles::CollisionShape> shapes_;
+    std::vector<particles::GravityFieldGpu> gravity_;
     std::vector<RunningEffect> ran_;
     std::set<std::string> told_;
     uint64_t generation_ = 0;

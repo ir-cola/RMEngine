@@ -83,12 +83,15 @@ std::span<const RunningEffect> ParticleRunner::Run(const RunFrame& f, particles:
         if (!gathered) {
             gathered = true;
             shapes_.clear();
+            gravity_.clear();
             if (f.registry) {
                 for (const auto& s : f.registry->Contributions<CollisionShapesInfo>(kCollisionShapesPoint)) {
                     if (s.item->gather) s.item->gather(f.scene, f.world, shapes_);
+                    if (s.item->gatherGravity) s.item->gatherGravity(f.scene, f.world, gravity_);
                 }
             }
             collide.shapes = shapes_;
+            collide.gravity = gravity_;
         }
         if (f.playing) {
             // 前のフレームからスクリプトが頼んだこと (それぞれ 1 回)。

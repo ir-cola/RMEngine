@@ -2313,10 +2313,17 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **遅れて追う・遅れて回る上 (簡易カメラ)** — 位置は 1 - e^(-dt/時間) で近づけ、まだ「離れてよい距離」より遠ければその距離まで引き寄せる。上の向きは球面で (軸 = 今の上 × 合わせたい上) 同じ割合だけ回し、「ずれてよい角度」を超えないよう合わせたい上の側から戻す。上が回ったぶん「ヨー 0 の前」も一番小さい回転 (`FromToRotation`) で運ぶので画面がねじれない
 - **どこ** — `plugins/rm_engine/physics/runtime/Gravity.*` (純粋)・`PhysicsWorld.cpp` (`CollectFields`・`SurfaceOf`・`ApplyFieldGravity`・`TurnUp`・`AlignBodies`)・`easy_controls/runtime/sdk/RMEasy.h` (`PlaneRelative`・`FollowWithin`・`TurnUpWithin` など)、`tests/TestGravity.cpp`・`TestGravityWalk.cpp`
 
+### 重力の場を GPU の粒でも: 同じ式を HLSL に・C++ と GPU の答えを比べるテスト (2026-12-17。版 0.0.194。docs/GRAVITY.md G4c)
+
+- **何か** — パーティクルの粒は GPU のコンピュートシェーダーで動くので、C++ の `GravityAt` を呼べない。場の一覧を構造化バッファー (`StructuredBuffer<GravityField>`、1 つ 128 バイト) で渡し、HLSL に同じ式 (範囲の中か・縁までの距離・弱まり方・優先度・混ぜ方) をもう 1 つ書いた。並べ替えは CPU で先に (優先度 → 範囲のある物)、組の中の「近い順」は粒ごとにシェーダーが選ぶ (済んだ印はビット 64 個)
+- **なぜそれか** — 粒ごとに正しく曲がる (星のまわりに散った粒も中心へ)。同じ式が 2 か所になる (憲法 2) のはユーザーが選んだ例外で、ずれを防ぐのに **WARP** (Windows のソフトウェアの Direct3D 11。GPU の無い PC でも動く) でテストの中からシェーダーを走らせ、たくさんの点で C++ と同じ答えかを比べる (`tests/TestGravityParticles.cpp`)
+- **どこ** — `plugins/rm_engine/particles/runtime/ParticleShader.*` (`GravityFieldsHlsl`)、`particles_x_physics/runtime/Register.cpp` (`GpuFieldsOf`)、`physics/runtime/Gravity.*`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 重力の場を GPU の粒でも (同じ式を HLSL に・WARP で C++ と GPU の答えを比べるテスト) を足した |
 | 2026-12-17 | 重力の場の重なりを混ぜる (割合の残りを次の場へ回す・1 / 距離² の重みの平均) を足した |
 | 2026-12-17 | 重力の場 (場所ごとの重力・Jolt の重力を 0 にして AddForce・VehicleConstraint::OverrideGravity・CollideShape で形の一番近い面・CharacterVirtual::SetUp・遅れて追う点と回る上の上限) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |

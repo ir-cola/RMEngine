@@ -149,8 +149,70 @@ void GatherShapes(const game_production::Scene& scene, const std::function<const
     }
 }
 
+particles::GravityFieldGpu GpuFieldOf(const physics::GravitySource& s) {
+    using physics::GravityShape;
+    particles::GravityFieldGpu g{};
+    Put(g.position, s.position);
+    Put(g.axisX, s.x);
+    Put(g.axisY, s.y);
+    Put(g.axisZ, s.z);
+    switch (s.field.shape) {
+        case GravityShape::Direction: g.shape = particles::GravityFieldShape::Direction; break;
+        case GravityShape::Point:
+        case GravityShape::Surface: g.shape = particles::GravityFieldShape::Point; break;  // (面: 中心の点へ)
+        case GravityShape::Line: g.shape = particles::GravityFieldShape::Line; break;
+        case GravityShape::Outward:
+            g.shape = s.field.outwardFrom == physics::GravityOutwardFrom::Point ? particles::GravityFieldShape::OutwardPoint
+                                                                                : particles::GravityFieldShape::OutwardLine;
+            break;
+    }
+    switch (s.field.reach) {
+        case physics::GravityReach::Sphere: g.reach = particles::GravityFieldReach::Sphere; break;
+        case physics::GravityReach::Box: g.reach = particles::GravityFieldReach::Box; break;
+        case physics::GravityReach::Capsule: g.reach = particles::GravityFieldReach::Capsule; break;
+        case physics::GravityReach::Everywhere: g.reach = particles::GravityFieldReach::Everywhere; break;
+    }
+    g.falloff = s.field.falloff == physics::GravityFalloff::InverseSquare ? 1u : 0u;
+    g.work = s.field.work == physics::GravityWork::Pull ? 1u : 0u;
+    Put(g.direction, physics::DirectionOf(s));
+    g.strength = s.field.strength;
+    const physics::GravityReachSize size = physics::ReachSizeOf(s);
+    Put(g.half, size.half);
+    g.radius = size.radius;
+    g.priority = s.field.priority;
+    g.blend = s.field.blend == physics::GravityBlend::Distance ? 1u : s.field.blend == physics::GravityBlend::Add ? 2u : 0u;
+    g.edgeBlend = s.field.edgeBlend;
+    g.edgeRatio = s.field.edgeRatio;
+    g.flat = s.flat ? 1u : 0u;
+    return g;
+}
+
+std::vector<particles::GravityFieldGpu> GpuFieldsOf(std::span<const physics::GravitySource> sources) {
+    std::vector<const physics::GravitySource*> order;
+    for (const physics::GravitySource& s : sources) {
+        if (s.field.enabled) order.push_back(&s);
+    }
+    // (GravityAt と同じ: 優先度が大きい → 範囲のある。同じ組の中の近い順はシェーダーが粒ごとに選ぶ)
+    auto ranged = [](const physics::GravitySource* s) { return s->field.reach != physics::GravityReach::Everywhere; };
+    std::stable_sort(order.begin(), order.end(), [&](const physics::GravitySource* a, const physics::GravitySource* b) {
+        if (a->field.priority != b->field.priority) return a->field.priority > b->field.priority;
+        return ranged(a) && !ranged(b);
+    });
+    if (order.size() > particles::kMaxGravityFields) order.resize(particles::kMaxGravityFields);
+    std::vector<particles::GravityFieldGpu> out;
+    out.reserve(order.size());
+    for (const physics::GravitySource* s : order) out.push_back(GpuFieldOf(*s));
+    return out;
+}
+
+void GatherGravity(const game_production::Scene& scene, const std::function<const Mat4*(int)>& world, std::vector<particles::GravityFieldGpu>& out) {
+    std::vector<physics::GravitySource> sources = physics::GravitySourcesOf(scene);
+    std::erase_if(sources, [&](const physics::GravitySource& s) { return !world || !world(s.entity); });
+    for (const particles::GravityFieldGpu& g : GpuFieldsOf(sources)) out.push_back(g);
+}
+
 void RegisterRuntime(RuntimeRegistry& registry) {
-    static const game_x_particles::CollisionShapesInfo kShapes{&GatherShapes};
+    static const game_x_particles::CollisionShapesInfo kShapes{&GatherShapes, &GatherGravity};
     registry.Contribute(game_x_particles::kCollisionShapesPoint, kShapes);
 }
 

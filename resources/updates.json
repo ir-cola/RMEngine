@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.194",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "パーティクル: モジュール「力」に欄「重力の場に従う」と「場の重力の倍率」を足しました。オンにすると、粒が重力の場 (星のまわりなど) の重力で落ちます (粒ごとに、その場所の重力)",
+          "en": "Particles: added \"Follow gravity fields\" and \"Field gravity scale\" to the Force module. When on, particles fall with the gravity of gravity fields (around a planet, for example), each at its own place"
+        }
+      ]
+    },
+    {
       "version": "0.0.193",
       "date": "2026-12-17",
       "items": [

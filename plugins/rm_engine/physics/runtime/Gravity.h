@@ -11,6 +11,11 @@
 //                        同じ優先度の「下にする」は、一番近い場の「重なったときの混ぜ方」で 近い方だけ / 距離で混ぜる / 足す (G3)
 //                        「境目でなめらかに」の幅の中では、その場の割合が縁で 0 になり、残りはその場が無いときの重力
 //   GravityLines       場の範囲と向きの線 (シーンビュー・デバッグコンソール)
+//   ReachSizeOf / DirectionOf  置いた場の範囲の大きさと「向き」のワールドの向き (パーティクルの GPU に渡す値。G4c)
+//
+// ★ 憲法 2 の例外 (ユーザーの決定 2026-12-17): パーティクルの粒は GPU で動くので、GravityAt と同じ式を particles の
+//   HLSL (ParticleShader.h の GravityFieldsHlsl) にもう 1 つ書いてある。式を変えたら両方を直す。
+//   tests/TestGravityParticles.cpp が、同じ場と点で C++ と GPU の答えが同じかを確かめる (形「面」は GPU では中心の点へ)。
 //
 // 形「面」の一番近い面は、物理の世界 (Jolt) が持つコライダーの形に聞く: GravitySource::surface (無い: 中心の点へ)。
 
@@ -77,6 +82,15 @@ float ExitDistance(const GravitySource& s, Vec3 p, Vec3 dir);
 Vec3 FieldGravity(const GravitySource& s, Vec3 p, float* distance = nullptr);
 // 場の一覧 `sources` の中の点 `p` の重力。範囲の中の場が無ければ `sceneGravity`。
 GravitySample GravityAt(std::span<const GravitySource> sources, Vec3 p, Vec3 sceneGravity);
+
+// 範囲の大きさ (場の物の大きさを掛けた値): radius = 球・カプセルの半径、half = 箱の半分の大きさ (カプセル: y が線の半分)。
+struct GravityReachSize {
+    float radius = 0;
+    Vec3 half{0, 0, 0};
+};
+GravityReachSize ReachSizeOf(const GravitySource& s);
+// 形「向き」の重力の向き (ワールド・長さ 1。決まらない: 0)。
+Vec3 DirectionOf(const GravitySource& s);
 
 // 場の範囲の線と、いくつかの点での重力の向きの矢印 (`arrows`)。
 void GravityLines(const GravitySource& s, std::vector<Segment>& range, std::vector<Segment>& arrows);
