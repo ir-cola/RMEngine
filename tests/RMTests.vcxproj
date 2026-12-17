@@ -153,6 +153,7 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestPixelArt.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
     <ClCompile Include="TestVehiclesPlay.cpp" />
     <ClCompile Include="TestMeshEdit.cpp" />
@@ -283,6 +284,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\theme_mycolor\editor\MyColors.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Scene.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\GameSettingParts.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Sound.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Decoder.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\StbVorbis.cpp" />
@@ -516,6 +518,11 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileSave.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileStream.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\World2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\PixelView2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\pixel_art\runtime\PixelMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\pixel_art_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)pixel_art_x_2d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_tilemap\</ObjectFileName>
     </ClCompile>

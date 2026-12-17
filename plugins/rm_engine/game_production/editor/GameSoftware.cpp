@@ -221,6 +221,9 @@ public:
         for (const auto& s : host.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint)) {
             if (s.item->space) settingSpaces_[s.item->type().name] = s.item->space;
         }
+        for (const auto& s : host.Registry().Contributions<GameSettingInfo>(kGameSettingPoint)) {
+            if (s.item->space) gameSettingSpaces_[s.item->type().name] = s.item->space;
+        }
         // エディターでの見せ方 (階層の絵、ローカル / ワールド) は、そのプラグインのエディター部分が持つ。
         for (const auto& l : host.Registry().Contributions<ComponentLook>(kComponentLookPoint)) componentLooks_.push_back(l.item);
         for (const auto& l : host.Registry().Contributions<SceneSettingLook>(kSceneSettingLookPoint)) settingLooks_.push_back(l.item);
@@ -435,9 +438,10 @@ public:
         UseScriptTypes();
         hadData_ = data.IsObject();
         slot_ = {"", NewSceneFile(), 0};
+        settings_.parts.SetTypes(GameSettingTypes(host_.Registry()));  // (プラグインが足すゲームの設定の欄)
         if (hadData_) {
             reflect::Warnings warnings;
-            reflect::Load(settings_, data.Get("settings"), &unknowns_, &warnings);
+            LoadGameSettings(settings_, data.Get("settings"), &unknowns_, &warnings);
             if (data.Find("export")) reflect::Load(exportSettings_, data.Get("export"), &exportUnknowns_, &warnings);
             for (const auto& w : warnings) log::Warn("ゲームの設定: {}", w);
             warnings.clear();
@@ -484,7 +488,7 @@ public:
         // プロジェクトを一度開いただけで、このプラグインに結びつけてはいけない。
         const GameSettings defaults;
         const ExportSettings exportDefaults;
-        const bool untouched = reflect::Equals(reflect::TypeOf<GameSettings>(), &settings_, &defaults) && unknowns_.Empty() &&
+        const bool untouched = reflect::Equals(reflect::TypeOf<GameSettings>(), &settings_, &defaults) && unknowns_.Empty() && settings_.parts.AllDefault() &&
                                reflect::Equals(reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportDefaults) && exportUnknowns_.Empty();
         if (!hadData_ && untouched && scene_.Empty()) return false;
         gave_ = true;
@@ -571,7 +575,7 @@ public:
     bool ExportDebugNow() const { return view_.Get("export").Get("debug").AsBool(); }
 
     // ファイルと書き出しに入れるゲームの設定: Play 中は Play の前のもの (Play 中に変えた値は ■ で戻る)。
-    json::Value SettingsToKeep() const { return settingsBeforePlay_.IsNull() ? reflect::Save(settings_, &unknowns_) : settingsBeforePlay_; }
+    json::Value SettingsToKeep() const { return settingsBeforePlay_.IsNull() ? SaveGameSettings(settings_, &unknowns_) : settingsBeforePlay_; }
 
     // 書き出しの元: 今のプロジェクトそのまま (編集中のシーンで、保存済みだけではない)。
     bool ExportInput(const fs::path& outDir, GameExportInput& in, std::string* error) {
@@ -579,7 +583,8 @@ public:
         GameSettings kept = settings_;
         if (!settingsBeforePlay_.IsNull()) {
             kept = GameSettings{};
-            reflect::Load(kept, settingsBeforePlay_);
+            kept.parts.SetTypes(settings_.parts.Types());
+            LoadGameSettings(kept, settingsBeforePlay_);
         }
         in.title = kept.title;
         in.exeName = ExeNameNow();
@@ -1056,6 +1061,8 @@ public:
         AddBuiltinScriptPlugins(types, out);
         // ... と、既定値から変えたシーン設定 (天候 ...) を出すプラグイン。
         PluginsWithChangedSettings(scene, host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint), out);
+        // ... と、既定値から変えたゲームの設定の欄 (ドット絵の「ドットの画面」…) を出すプラグイン。
+        PluginsWithChangedGameSettings(settings_.parts, host_.Registry().Contributions<GameSettingInfo>(kGameSettingPoint), out);
         return out;
     }
 
@@ -1513,7 +1520,7 @@ public:
         world.replayState = 0;
         world.loadGate = nullptr;
         // 始めのシーン (保存していない変更も) とゲームの設定の中身: 記録と再生で違えば知らせる。
-        const uint64_t start = HashText(json::Write(scene_.Save(), false) + json::Write(reflect::Save(settings_, &unknowns_), false));
+        const uint64_t start = HashText(json::Write(scene_.Save(), false) + json::Write(SaveGameSettings(settings_, &unknowns_), false));
         if (ask == ReplayAsk::Play && replayFile_) {
             ReplayFile file = std::move(*replayFile_);
             replayFile_.reset();
@@ -1922,7 +1929,7 @@ private:
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
         scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
-        settingsBeforePlay_ = reflect::Save(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
+        settingsBeforePlay_ = SaveGameSettings(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
         ResetGlobals(true);  // すべてのグローバル変数が 初めの値 に。rm::Save は Library/Saves へ
         {
             // スクリプトが保存したプレイヤーのキー割り当て (rm::Input::SaveBindings)。ゲームが読むとおりに。
@@ -2162,8 +2169,8 @@ private:
         playScene_.reset();  // (Play 中にビルドしたスクリプトは次のフレームで取り込む: Play 前のシーンに対して)
         // Play の前のゲーム設定 (Play 中はインスペクターがその場で変える)。
         if (!settingsBeforePlay_.IsNull()) {
-            if (reflect::Save(settings_, &unknowns_) != settingsBeforePlay_) {
-                reflect::Load(settings_, settingsBeforePlay_, &unknowns_);
+            if (SaveGameSettings(settings_, &unknowns_) != settingsBeforePlay_) {
+                LoadGameSettings(settings_, settingsBeforePlay_, &unknowns_);
                 log::Info("Play 中に変えたゲームの設定を、Play の前に戻しました");
             }
             settingsBeforePlay_ = json::Value();
@@ -2929,19 +2936,42 @@ private:
             }
             y += 34;
         }
+        // 「ゲーム設定」のタブ: その下にプラグインが足した欄 (GameSettingInfo: ドット絵の「ドットの画面」…) を型ごとの見出しで。
+        // ゲームの空間が違う物は出さない (保存はされる)。
+        std::vector<editor::inspector::Block> blocks{std::move(b)};
+        std::vector<std::string> partTypes{std::string()};  // (ブロックの番号 -> 欄の型。0 はゲームの設定そのもの)
+        if (tab == 0) {
+            const std::string space = CurrentSpace();
+            for (Component& part : settings_.parts.All()) {
+                if (!part.Known()) continue;  // そのプラグインがない: ファイルにそのまま残す
+                if (const auto it = gameSettingSpaces_.find(part.type); it != gameSettingSpaces_.end() && !space.empty() && it->second != space) continue;
+                blocks.push_back({part.value.Type(), part.value.Get(), &part.unknowns, Utf8ToWide(TrU8(part.value.Type()->label)), {}, {}});
+                partTypes.push_back(part.type);
+            }
+        }
         editor::inspector::Refs refs;
         host_.FillInspectorRefs(refs);
         if (auto edit = editor::inspector::Draw(c, settingsInspectors_[static_cast<size_t>(tab)], {r.x, y, r.w, std::max(0.f, r.Bottom() - y)},
-                                                std::span(&b, 1), {}, {}, &refs)) {
-            ApplySettingsEdit(*edit);
+                                                std::span(blocks), {}, {}, &refs)) {
+            ApplySettingsEdit(*edit, edit->block < partTypes.size() ? partTypes[edit->block] : std::string());
         }
     }
 
     // ゲーム設定のフィールドをそのウィンドウで変えた: Undo の項目 - Play 中は、その場で (■ で戻る)。
-    void ApplySettingsEdit(editor::inspector::Edit& edit) {
-        const reflect::TypeDesc& type = reflect::TypeOf<GameSettings>();
-        auto cmd = std::make_unique<reflect::SetFieldCommand>(type, std::move(edit.path), std::move(edit.before), std::move(edit.after),
-                                                              [this] { return reflect::EditTarget{&settings_, &unknowns_}; }, std::move(edit.label), edit.merge);
+    // `part`: プラグインが足した欄の型 (GameSettingParts)。空: ゲームの設定そのもの。
+    void ApplySettingsEdit(editor::inspector::Edit& edit, const std::string& part = {}) {
+        const Component* shown = part.empty() ? nullptr : settings_.parts.Find(part);
+        if (!part.empty() && (!shown || !shown->Known())) return;
+        const reflect::TypeDesc& type = shown ? *shown->value.Type() : reflect::TypeOf<GameSettings>();
+        std::function<reflect::EditTarget()> target = [this] { return reflect::EditTarget{&settings_, &unknowns_}; };
+        if (shown) {
+            target = [this, part] {
+                Component* p = settings_.parts.Find(part);
+                return p && p->Known() ? reflect::EditTarget{p->value.Get(), &p->unknowns} : reflect::EditTarget{};
+            };
+        }
+        auto cmd = std::make_unique<reflect::SetFieldCommand>(type, std::move(edit.path), std::move(edit.before), std::move(edit.after), std::move(target),
+                                                              std::move(edit.label), edit.merge);
         if (Running()) {
             cmd->Do();
         } else {
@@ -3510,7 +3540,11 @@ private:
                         if (playScene_) playScene_->AddComponent(id, *t);
                         return;
                     }
-                    EditTouching({id}, std::format("「{}」を足す", t->label), [&] { scene_.AddComponent(id, *t); });
+                    EditTouching({id}, std::format("「{}」を足す", t->label), [&] {
+                        const size_t before = ComponentCount(id);
+                        scene_.AddComponent(id, *t);
+                        StartNewComponents(id, before);
+                    });
                 };
                 list.push_back(std::move(add));
             }
@@ -3597,7 +3631,11 @@ private:
                         return;
                     }
                     EditTouching(ids, std::format("{} 個のエンティティに「{}」を足す", ids.size(), t->label), [&] {
-                        for (const int id : ids) scene_.AddComponent(id, *t);
+                        for (const int id : ids) {
+                            const size_t before = ComponentCount(id);
+                            scene_.AddComponent(id, *t);
+                            StartNewComponents(id, before);
+                        }
                     });
                 };
                 list.push_back(std::move(add));
@@ -4677,6 +4715,7 @@ private:
             for (const auto& c : host_.Registry().Contributions<CreatedInfo>(kCreatedPoint)) {
                 if (c.item->added) c.item->added(scene_, made, info.made ? info.made : "");
             }
+            StartNewTree(made);
         });
         if (made) host_.SelectInTree({static_cast<tree::ItemId>(made)}, true);
     }
@@ -4725,6 +4764,32 @@ private:
             }
             c.SetInputEnabled(was);
         });
+    }
+
+    size_t ComponentCount(int id) const {
+        const SceneEntity* e = scene_.Find(id);
+        return e ? e->components.size() : 0;
+    }
+
+    // 新しく足した部品 (`id` の `from` 番目から後) を、プラグインの既定 (NewComponentInfo) でゲームの設定に合わせて始める。
+    void StartNewComponents(int id, size_t from) {
+        SceneEntity* e = scene_.Find(id);
+        if (!e) return;
+        const auto offered = host_.Registry().Contributions<NewComponentInfo>(kNewComponentPoint);
+        if (offered.empty()) return;
+        for (size_t i = from; i < e->components.size(); ++i) {
+            Component& c = e->components[i];
+            if (!c.Known()) continue;
+            for (const auto& o : offered) {
+                if (o.item->fill && c.type == o.item->type().name) o.item->fill(settings_, c.value.Get());
+            }
+        }
+    }
+
+    // 追加 ▸ で作った物とその下のもの全部の部品。
+    void StartNewTree(int id) {
+        StartNewComponents(id, 0);
+        for (const int child : scene_.Children(id)) StartNewTree(child);
     }
 
     // 空のエンティティ が作るエンティティ: 新しいエンティティがもらう部品 (たとえば
@@ -4815,6 +4880,7 @@ private:
     bool inspectingScene_ = false;     // ... シーン自身の値 (階層の一番上の行が選ばれて描かれる)
     std::vector<const SceneSettingLook*> settingLooks_;              // エディターでの見せ方 (エディター部分)
     std::unordered_map<std::string, std::string> settingSpaces_;    // 設定の型 -> それが使われるゲームの空間
+    std::unordered_map<std::string, std::string> gameSettingSpaces_;  // ゲームの設定の欄の型 (GameSettingInfo) -> そのゲームの空間
 
     // Play
     PlayState play_ = PlayState::Stopped;

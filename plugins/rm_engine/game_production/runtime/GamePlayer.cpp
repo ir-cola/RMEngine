@@ -46,7 +46,8 @@ public:
         if (!doc_ || doc_->Get("kind").AsString() != kGameDataKind) return fail("ゲームのデータ (game.json) が壊れています");
         if (doc_->Get("format").AsInt(0) > kGameDataFormat) return fail("新しい版のエンジンで書き出したゲームです");
         reflect::Warnings warnings;
-        reflect::Load(settings_, doc_->Get("settings"), &unknowns_, &warnings);
+        settings_.parts.SetTypes(GameSettingTypes(host_.Registry()));  // (プラグインが足すゲームの設定の欄)
+        LoadGameSettings(settings_, doc_->Get("settings"), &unknowns_, &warnings);
         for (const auto& w : warnings) host_.Log(1, "ゲームの設定: " + w);
         if (const std::string& title = doc_->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
         for (const auto& [guid, path] : doc_->Get("assets").Members()) assets_[guid] = path.AsString();
@@ -360,7 +361,7 @@ public:
         f.pictures = &pictures_;
         if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
         f.debug = lines_.Empty() ? nullptr : &lines_;
-        f.settings = &settings_;
+        f.settings = &settings_;  // (プラグインの欄: ドット絵の「ドットの画面」)
         f.options = &world_.options;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);

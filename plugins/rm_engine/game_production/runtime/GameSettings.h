@@ -4,6 +4,7 @@
 
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/Accessibility.h"
+#include "rm_engine/game_production/runtime/GameSettingParts.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -285,6 +286,14 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="画質", Tooltip="3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか") GraphicsSettings graphics;
     RM_PROPERTY(Edit, Label="アクセシビリティ", Tooltip="遊ぶ人が変えられる設定 (画面の揺れ・動き・音量 …) の既定の値と、遊ぶ人に見せる項目 (プラグイン「アクセシビリティ」。遊ぶ人が変えた値はセーブの所の options.json)")
     AccessibilitySettings accessibility;
+    // プラグインが足す欄 (GameSettingParts.h: ドット絵の「ドットの画面」…)。ファイルの "parts" に書く: 保存と読み込みは
+    // 下の SaveGameSettings / LoadGameSettings を通す (reflect::Save / Load はこれを書かない・読まない)。
+    RM_TRANSIENT() GameSettingParts parts;
 };
+
+// ゲームの設定の JSON (プラグインの欄 "parts" も)。`unknowns`: 知らないキー (reflect::Save / Load と同じ)。
+// 読む前に settings.parts.SetTypes で出ている型を渡しておく (渡していない型は読んだまま持つ)。
+json::Value SaveGameSettings(const GameSettings& settings, const reflect::Unknowns* unknowns);
+void LoadGameSettings(GameSettings& settings, const json::Value& v, reflect::Unknowns* unknowns = nullptr, reflect::Warnings* warnings = nullptr);
 
 }  // namespace rm::game_production

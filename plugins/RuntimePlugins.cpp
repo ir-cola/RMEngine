@@ -76,6 +76,8 @@
 #include "rm_engine/tween/runtime/Register.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
 #include "rm_engine/tween_x_2d/runtime/Register.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Id.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Register.h"
 #include "rm_engine/tween_x_3d/runtime/Id.h"
 #include "rm_engine/tween_x_3d/runtime/Register.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
@@ -158,6 +160,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {tween::kPluginId, &tween::RegisterRuntime},
         {tween_x_3d::kPluginId, &tween_x_3d::RegisterRuntime},
         {tween_x_2d::kPluginId, &tween_x_2d::RegisterRuntime},
+        {pixel_art_x_2d::kPluginId, &pixel_art_x_2d::RegisterRuntime},  // ゲームの設定「ドットの画面」・2D の絵の描き方
         {tween_x_physics::kPluginId, &tween_x_physics::RegisterRuntime},
         {path::kPluginId, &path::RegisterRuntime},
         {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
