@@ -19,7 +19,7 @@ typedef struct RmVehicleState {
     int32_t gear;       /* 今のギア (1..: 前・-1: バック・0: ニュートラル) */
     int32_t wheelsOnGround; /* 地面に着いているタイヤの数 */
     int32_t running;    /* 1: 物理の中で動いている (剛体・コライダー・タイヤがそろった) */
-    int32_t kind;       /* 0: 車・1: バイク・2: 飛行機 */
+    int32_t kind;       /* 0: 車・1: バイク・2: 飛行機・3: 自転車 */
     float throttle;     /* 飛行機: 今の推力 0..1 */
     float altitude;     /* 飛行機: 重心の世界の Y (m) */
     uint64_t driver;    /* 乗っている人 (0: いない) */

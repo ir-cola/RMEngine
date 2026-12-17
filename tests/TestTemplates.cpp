@@ -48,6 +48,7 @@
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles/runtime/Register.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
+#include "rm_engine/vehicles_x_audio/runtime/BicycleSound.h"
 #include "rm_engine/vehicles_x_audio/runtime/EngineSound.h"
 #include "rm_engine/game_x_particles/runtime/ParticleSystem.h"
 #include "rm_engine/animation_x_physics/runtime/Ragdoll.h"
@@ -448,6 +449,7 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_ui_x_3d::UiWorld>());
             types.push_back(&reflect::TypeOf<vehicles::Vehicle>());
             types.push_back(&reflect::TypeOf<vehicles_x_audio::EngineSound>());
+            types.push_back(&reflect::TypeOf<vehicles_x_audio::BicycleSound>());
             types.push_back(&reflect::TypeOf<game_x_particles::ParticleSystem>());
             types.push_back(&reflect::TypeOf<game_x_animation::Animator>());
             types.push_back(&reflect::TypeOf<animation_x_physics::Ragdoll>());

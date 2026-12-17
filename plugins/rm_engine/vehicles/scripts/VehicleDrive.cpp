@@ -80,11 +80,12 @@ void VehicleDrive::Fly(rm::Entity self, float dt) {
 }
 
 // ひっくり返った (上が 70 度より傾いた) まま止まっている: uprightAfter 秒で、上から見た向きだけ残して起こし、1 m 持ち上げる
-// (動きは止める)。タイヤか脚で落ちて立つ。
+// (動きは止める)。タイヤか脚で落ちて立つ。自転車は人が乗っている時だけ (降りて倒れたのはそのまま: 部品の「支える」)。
 void VehicleDrive::Upright(rm::Entity self, float dt) {
     const rm::Vehicle::State st = rm::Vehicle::GetState(self);
     rm::Transform3D at(self);
-    const bool over = st.running && at.Up().y < 0.34f && st.speed > -1.0f && st.speed < 1.0f;
+    const bool parked = st.kind == rm::Vehicle::Kind::Bicycle && !st.driver.Valid();
+    const bool over = st.running && !parked && at.Up().y < 0.34f && st.speed > -1.0f && st.speed < 1.0f;
     overTime = (uprightAfter > 0 && over) ? overTime + dt : 0.0f;
     if (overTime < uprightAfter || uprightAfter <= 0) return;
     overTime = 0;

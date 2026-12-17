@@ -86,6 +86,25 @@ Vehicle DefaultsOf(VehicleKind kind) {
         v.maxTilt = 60;
         v.seat = {0, -0.3f, -0.25f};
         v.exitAt = {1.0f, -0.5f, 0};
+    } else if (kind == VehicleKind::Bicycle) {
+        // 27 インチくらいのタイヤ・前後の間 1.05 m。重さは剛体 (自転車 15 kg + 人 65 kg くらい: 乗った人の体は物理で動かない)。
+        // サスペンションは無いので短く硬く。こぐ力は「こぐ強さ」から (エンジンは使わない)。
+        v.wheels = {
+            {.position = {0, -0.35f, 0.52f}, .radius = 0.34f, .width = 0.04f, .steer = true, .drive = false},
+            {.position = {0, -0.35f, -0.52f}, .radius = 0.34f, .width = 0.04f, .drive = true, .handBrake = true},
+        };
+        v.suspensionLength = 0.1f;
+        v.suspensionTravel = 0.05f;
+        v.suspensionFrequency = 3.0f;
+        v.suspensionDamping = 0.7f;
+        v.caster = 18;
+        v.maxLean = 35;
+        v.maxSpeed = 8;
+        v.brakeTorque = 120;
+        v.handBrakeTorque = 120;
+        v.antiRoll = 0;
+        v.seat = {0, -0.25f, -0.2f};
+        v.exitAt = {0.9f, -0.6f, 0};
     } else if (kind == VehicleKind::Airplane) {
         // 着陸の脚: 前の 1 つでハンドル、後ろの 2 つ。エンジンでは回らない (推力で進む)。
         v.wheels = {
@@ -193,8 +212,37 @@ FlightPush FlightOf(const Vehicle& v, const FlightState& s) {
     return out;
 }
 
+float PedalForceOf(const Vehicle& v, float pedal, float speed, bool driven) {
+    const float power = std::max(v.pedalPower, 0.0f), most = std::max(v.pedalForce, 0.0f);
+    const float top = std::max(v.maxSpeed, 0.1f);
+    const float k = power / (top * top * top);
+    pedal = std::clamp(pedal, -1.0f, 1.0f);
+    float push = 0;
+    if (driven && pedal > 0) {
+        push = pedal * std::min(most, power / std::max(speed, 0.1f));
+    } else if (driven && pedal < 0 && v.backSpeed > 0) {
+        push = pedal * most * std::clamp((v.backSpeed + speed) / v.backSpeed, 0.0f, 1.0f);
+    }
+    return push - k * speed * std::fabs(speed);
+}
+
+bool BicycleHolds(BicycleSupport support, const BicycleRide& ride) {
+    const bool fast = std::fabs(ride.speed) >= kBalanceSpeed;
+    switch (support) {
+        case BicycleSupport::TrainingWheels: return true;
+        case BicycleSupport::FootDown: return fast || ride.ridden || !ride.wasRidden;
+        case BicycleSupport::Real: return fast || (ride.ridden && ride.pedaling);
+    }
+    return true;
+}
+
+float CadenceOf(float wheelSpin, bool pedaling) {
+    if (!pedaling) return 0;
+    return std::fabs(wheelSpin) * 60.0f / (2 * std::numbers::pi_v<float>) / kChainRatio;
+}
+
 Vec3 SuspensionDirection(const Vehicle& v, const VehicleWheel& w) {
-    if (v.kind != VehicleKind::Motorcycle || !w.steer) return {0, -1, 0};
+    if ((v.kind != VehicleKind::Motorcycle && v.kind != VehicleKind::Bicycle) || !w.steer) return {0, -1, 0};
     const float a = std::clamp(v.caster, 0.0f, 60.0f) * std::numbers::pi_v<float> / 180.f;
     return {0, -std::cos(a), std::sin(a)};
 }

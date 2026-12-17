@@ -8,6 +8,7 @@
 #include "Test.h"
 
 #include "base/Json.h"
+#include "base/Log.h"
 #include "core/RuntimeRegistry.h"
 #include "core/reflect/Data.h"
 #include "platform/Win.h"
@@ -22,6 +23,7 @@
 #include "rm_engine/game_production/runtime/Transition.h"
 #include "rm_engine/game_x_3d/runtime/Id.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
+#include "rm_engine/game_x_audio/runtime/AudioSource.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Id.h"
@@ -34,11 +36,13 @@
 #include "rm_engine/vehicles_x_audio/runtime/Id.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -88,7 +92,9 @@ struct VehiclePlay {
     ScriptRunner scripts;
     SystemRunner systems;
     InputFrame input;
-    std::vector<std::string> logs;
+    std::vector<std::string> logs;  // スクリプトのログと、エンジンのログ (乗り物のシステムの「作りました」など)
+    std::mutex logLock;
+    int sink = 0;
     double frameDt = 1.0 / 60.0;  // 画面の 1 コマ (60 Hz。144 Hz の画面も試す)
 
     explicit VehiclePlay(const json::Value& sceneDoc) {
@@ -112,7 +118,14 @@ struct VehiclePlay {
         world.actions = &settings.input;
         world.screen = {1280, 720};
         world.readInput = [this] { return input; };
-        world.log = [this](int, std::string_view text) { logs.emplace_back(text); };
+        world.log = [this](int, std::string_view text) {
+            const std::lock_guard lock(logLock);
+            logs.emplace_back(text);
+        };
+        sink = log::AddSink([this](const log::Entry& e) {
+            const std::lock_guard lock(logLock);
+            logs.push_back(e.text);
+        });
         api = MakeScriptApi(world);
         CHECK(module.SetBuiltins(BuiltinScriptsOf(registry), api).empty());
         for (const reflect::TypeDesc* t : module.Types()) {
@@ -131,6 +144,7 @@ struct VehiclePlay {
         systems.SetCamera(SceneCamera(scene, CameraTypes(registry), settings.startCamera.id));
     }
     VehiclePlay(const VehiclePlay&) = delete;
+    ~VehiclePlay() { log::RemoveSink(sink); }
 
     // GamePlayer::Update / GameSoftware::AdvanceGame と同じ順の 1 コマ。
     void Frame() {
@@ -208,7 +222,8 @@ struct VehiclePlay {
     // 機首の上げ下げ (度。+: 上)。
     float Pitch(int id) { return std::asin(std::clamp(Ahead(id).y, -1.0f, 1.0f)) * kDeg; }
     Vec3 Velocity(int id) { return physics::WorldOf(scene).Velocity(scene, id).value_or(Vec3{}); }
-    bool Logged(std::string_view part) const {
+    bool Logged(std::string_view part) {
+        const std::lock_guard lock(logLock);
         return std::any_of(logs.begin(), logs.end(), [&](const std::string& l) { return l.find(part) != std::string::npos; });
     }
 };
@@ -916,4 +931,177 @@ RM_TEST(VehiclesPlay_PlaneCrashIsSafe) {
     CHECK(p.Up(plane).y > 0.9f);  // (脚で立つか、起こした)
 }
 
+// ---- 自転車 (見本 Bicycle。2026-12-17、NEXT_DESIGN 18 章) -------------------------------------------------------------
+namespace {
 
+void OpenBicycle(VehiclePlay& p) { OpenField(p, "床", {"坂", "台", "壁 北", "壁 南", "壁 東", "壁 西"}); }
+
+// 横に立っているプレイヤーが F で乗る。
+void BoardBicycle(VehiclePlay& p, int bike) {
+    p.Run(1.0);
+    p.Tap('F');
+    CHECK(p.V(bike).driver == p.Named("プレイヤー"));
+}
+
+}  // namespace
+
+// 平らな所: こいで進む (人の力なので車より遅く、最高速度に近づいて超えない)・こぐ速さ・こぐのをやめると空回りでゆっくり
+// 遅くなる・ブレーキで止まる・乗っている間は止まっても立つ (足をつく)。
+RM_TEST(VehiclesPlay_BicyclePedalsOnTheFlat) {
+    VehiclePlay p(TemplateScene("Bicycle"));
+    OpenBicycle(p);
+    const int bike = p.Named("自転車");
+    p.Run(1.0);
+    CHECK(p.V(bike).running && p.V(bike).wheelsOnGround == 2 && p.Up(bike).y > 0.99f);
+    CHECK(p.Logged("乗り物: 「自転車」を作りました (自転車・タイヤ 2 個)"));
+    BoardBicycle(p, bike);
+    p.Key('W', true);
+    p.Run(2.0);
+    const float at2 = p.V(bike).speed, rpm2 = p.V(bike).rpm;
+    p.Run(18.0);
+    const float top = p.V(bike).speed;
+    CHECK(at2 > 2.5f && at2 < 6.5f);
+    CHECK(rpm2 > 20 && rpm2 < 150);
+    CHECK(top > 7 && top < 8.3f);
+    CHECK(p.Up(bike).y > 0.99f && std::fabs(p.At(bike).x) < 1);
+    p.Key('W', false);
+    p.Run(3.0);
+    CHECK(p.V(bike).rpm == 0 && p.V(bike).speed < top - 0.3f && p.V(bike).speed > top - 4);
+    p.Key('S', true);
+    const double t0 = p.systems.Time();
+    while (p.V(bike).speed > 0.2f && p.systems.Time() < t0 + 10) p.Frame();
+    p.Key('S', false);
+    CHECK(p.systems.Time() - t0 < 5);
+    float minUp = 1;
+    p.Run(4.0, [&] { minUp = std::min(minUp, p.Up(bike).y); });
+    CHECK(minUp > 0.98f && std::fabs(p.V(bike).speed) < 0.3f);
+}
+
+// 曲がる: ハンドルで右へ曲がり、内へ倒れる (倒れる角度の上限まで)。
+RM_TEST(VehiclesPlay_BicycleTurnsAndLeans) {
+    VehiclePlay p(TemplateScene("Bicycle"));
+    OpenBicycle(p);
+    const int bike = p.Named("自転車");
+    BoardBicycle(p, bike);
+    SpeedUp(p, bike, 6, 15);
+    const float h0 = p.Heading(bike);
+    float maxLean = 0, minLean = 0, turned = 0, last = h0;
+    p.Key('D', true);
+    p.Run(2.0, [&] {
+        p.Key('W', p.V(bike).speed < 6);
+        maxLean = std::max(maxLean, p.Lean(bike));
+        minLean = std::min(minLean, p.Lean(bike));
+        const float h = p.Heading(bike);
+        float d = h - last;
+        if (d > 180) d -= 360;
+        if (d < -180) d += 360;
+        turned += d;
+        last = h;
+    });
+    p.Key('D', false);
+    CHECK(turned > 30 && maxLean > 5 && maxLean <= p.V(bike).maxLean + 2 && minLean > -3);
+    p.Run(2.0, [&] { p.Key('W', p.V(bike).speed < 6); });
+    p.Key('W', false);
+    CHECK(std::fabs(p.Lean(bike)) < 4 && p.Up(bike).y > 0.99f && p.V(bike).wheelsOnGround == 2);
+}
+
+// 坂 (見本の 8 度の坂) では遅くなる (重さに負ける)・それでも上って台に乗れる。
+RM_TEST(VehiclesPlay_BicycleSlowsDownOnTheSlope) {
+    VehiclePlay p(TemplateScene("Bicycle"));
+    const int bike = p.Named("自転車");
+    BoardBicycle(p, bike);
+    p.Key('W', true);
+    float flat = 0, slope = 100;
+    while (p.At(bike).z < 40 && p.systems.Time() < 40) {
+        p.Frame();
+        const float z = p.At(bike).z;
+        if (z > 14 && z < 17) flat = std::max(flat, p.V(bike).speed);
+        if (z > 24 && z < 30) slope = std::min(slope, p.V(bike).speed);
+    }
+    p.Key('W', false);
+    CHECK(flat > 4 && slope < flat * 0.7f && slope > 1);
+    CHECK(p.At(bike).z >= 40 && p.At(bike).y > 2 && p.Up(bike).y > 0.98f);
+}
+
+// 止まってから S: 足でゆっくり下がる (下がる速さまで)。下がる速さ 0 なら下がらない。
+RM_TEST(VehiclesPlay_BicycleBacksUpSlowly) {
+    for (const float back : {1.5f, 0.0f}) {
+        VehiclePlay p(TemplateScene("Bicycle"));
+        OpenBicycle(p);
+        const int bike = p.Named("自転車");
+        p.V(bike).backSpeed = back;
+        BoardBicycle(p, bike);
+        const float z0 = p.At(bike).z;
+        p.Key('S', true);
+        float lowest = 0;
+        p.Run(3.0, [&] { lowest = std::min(lowest, p.V(bike).speed); });
+        p.Key('S', false);
+        if (back > 0) {
+            CHECK(p.V(bike).speed < -1.1f && lowest > -back - 0.3f && p.At(bike).z < z0 - 2);
+        } else {
+            CHECK(std::fabs(p.V(bike).speed) < 0.1f && std::fabs(p.At(bike).z - z0) < 0.2f);
+        }
+        CHECK(p.Up(bike).y > 0.98f);
+    }
+}
+
+// 止まった時に支えるか (欄「支える」): 補助輪は降りても立つ / 足をつくは乗っている間は立ち、降りると倒れ、そのまま (起こさない)
+// / 本物は乗っていても止まると倒れ、乗っている間は「乗り物の操作」が起こす。起きてすぐこげば立ったまま走れる。
+RM_TEST(VehiclesPlay_BicycleFallsOverOnlyAsSupportSays) {
+    using vehicles::BicycleSupport;
+    for (const BicycleSupport support : {BicycleSupport::TrainingWheels, BicycleSupport::FootDown, BicycleSupport::Real}) {
+        VehiclePlay p(TemplateScene("Bicycle"));
+        OpenBicycle(p);
+        const int bike = p.Named("自転車");
+        p.V(bike).support = support;
+        BoardBicycle(p, bike);
+        float minUp = 1;
+        p.Run(4.0, [&] { minUp = std::min(minUp, p.Up(bike).y); });
+        if (support == BicycleSupport::Real) {
+            CHECK(minUp < 0.6f);  // (乗っていても倒れる)
+            // 倒れたままなら 3 秒で起こす。起きたらすぐこぐ。
+            p.Key('W', true);
+            const double t0 = p.systems.Time();
+            while (!p.Logged("「自転車」がひっくり返ったので起こしました") && p.systems.Time() < t0 + 10) p.Frame();
+            CHECK(p.Logged("「自転車」がひっくり返ったので起こしました"));
+            p.Run(4.0);
+            p.Key('W', false);
+            CHECK(p.Up(bike).y > 0.95f && p.V(bike).speed > 3);
+            continue;
+        }
+        CHECK(minUp > 0.98f);
+        p.Tap('F');  // 降りる
+        CHECK(p.V(bike).driver == 0);
+        minUp = 1;
+        p.Run(8.0, [&] { minUp = std::min(minUp, p.Up(bike).y); });
+        if (support == BicycleSupport::TrainingWheels) {
+            CHECK(minUp > 0.98f);
+        } else {
+            CHECK(p.Up(bike).y < 0.5f && !p.Logged("起こしました"));
+            // もう一度乗ると、乗っている間なので「乗り物の操作」が起こす。
+            p.Tap('F');
+            CHECK(p.V(bike).driver == p.Named("プレイヤー"));
+            p.Run(5.0);
+            CHECK(p.Logged("「自転車」がひっくり返ったので起こしました") && p.Up(bike).y > 0.98f);
+        }
+    }
+}
+
+// 自転車の音: こいで走るとタイヤの音とチェーンの音 (音源) が鳴る (音量が上がる)。止まると 0。
+RM_TEST(VehiclesPlay_BicycleSoundsWhileRiding) {
+    VehiclePlay p(TemplateScene("Bicycle"));
+    OpenBicycle(p);
+    const int bike = p.Named("自転車");
+    const int chain = p.Named("チェーンの音"), tire = p.Named("タイヤの音");
+    BoardBicycle(p, bike);
+    CHECK(p.Find<game_x_audio::AudioSource>(tire)->volume < 0.02f);  // (止まっている)
+    p.Key('W', true);
+    p.Run(4.0);
+    const float tirePedal = p.Find<game_x_audio::AudioSource>(tire)->volume, chainPedal = p.Find<game_x_audio::AudioSource>(chain)->volume;
+    p.Key('W', false);
+    p.Run(0.5);
+    const float chainCoast = p.Find<game_x_audio::AudioSource>(chain)->volume;
+    CHECK(tirePedal > 0.2f && chainPedal > 0 && chainCoast > chainPedal);
+    CHECK(p.Find<game_x_audio::AudioSource>(tire)->pitch > 0.5f);
+    CHECK(!p.Logged("自転車の音:"));
+}

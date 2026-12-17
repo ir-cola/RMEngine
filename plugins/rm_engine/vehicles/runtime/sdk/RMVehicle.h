@@ -31,11 +31,11 @@ namespace detail {
 inline const RmVehicleApi* Get() { return Part<RmVehicleApi>(RM_PART_VEHICLE, RM_PART_VEHICLE_VERSION); }
 }  // namespace detail
 
-enum class Kind { Car = 0, Motorcycle = 1, Airplane = 2 };
+enum class Kind { Car = 0, Motorcycle = 1, Airplane = 2, Bicycle = 3 };
 
 struct State {
     float speed = 0;         // 前向きの速さ (m/s。バックは -)
-    float rpm = 0;           // エンジンの回転数
+    float rpm = 0;           // エンジンの回転数 (自転車: こぐ速さ = ペダルの回転数。こいでいない: 0)
     int gear = 0;            // 1..: 前・-1: バック・0: ニュートラル
     int wheelsOnGround = 0;  // 地面に着いているタイヤ
     bool running = false;    // 物理の中で動いている

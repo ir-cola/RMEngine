@@ -9,7 +9,7 @@ rm::Vehicle::SetInput(car, accel, steer);            // アクセル (-1..1。- 
 rm::Vehicle::SetInput(car, 0, 0, 1.0f);              // ブレーキ (0..1)
 rm::Vehicle::SetInput(car, 0, 0, 0, 1.0f);           // ハンドブレーキ (0..1)
 rm::Vehicle::SetGear(car, 2);                        // ギアが「手で替える」のとき (1..: 前・-1: バック・0: ニュートラル)
-rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s)・s.rpm・s.gear・s.wheelsOnGround・s.running・s.kind
+rm::Vehicle::State s = rm::Vehicle::GetState(car);   // s.speed (m/s)・s.rpm (自転車: こぐ速さ)・s.gear・s.wheelsOnGround・s.running・s.kind
 rm::Vehicle::SetFlight(plane, 1.0f, pitch, roll, yaw); // 飛行機: 推力 0..1・機首 (+ 上げる)・傾き (+ 右)・向き (+ 右)
                                                        // s.throttle・s.altitude (重心の高さ)。地上のブレーキは SetInput の brake
 rm::Entity car2 = rm::Vehicle::NearestFree(pos, 3.5f);   // 近くの空いた乗り物 (中心まで 3.5 m 以内。無い: 無効)
