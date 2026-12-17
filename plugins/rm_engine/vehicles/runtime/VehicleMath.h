@@ -53,6 +53,7 @@ struct FlightState {
     Vec3 up{0, 1, 0};      // 世界の上 (長さ 1)
     float mass = 1;        // kg
     float gravity = 9.81f; // 重さの加速度の大きさ (m/s²。重力の倍率も掛けたもの)
+    bool landed = false;   // 着地している: タイヤ (脚) が地面に触れてから、機首を上げるまで (遊びやすい: 浮かせない。2026-12-17)
 };
 // 加えるもの (乗り物から見た向き)。
 struct FlightPush {

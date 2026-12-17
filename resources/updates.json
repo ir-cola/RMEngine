@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "乗り物: 乗り物のカメラが壁や台に埋まらなくなりました (欄「壁に埋まらない」。乗り物からカメラへ球を投げて手前に寄ります)",
+          "en": "Vehicles: the vehicle camera no longer sinks into walls or blocks (new Keep out of walls field: it casts a sphere from the vehicle and moves in front)"
+        },
+        {
+          "ja": "乗り物: 「乗り物の操作」に「ひっくり返ったら起こす (秒)」を足しました。横倒しや逆さまで止まると 3 秒で起き上がります",
+          "en": "Vehicles: Vehicle Drive has a new Right it when flipped (s) field; a vehicle stopped on its side or upside down stands back up after 3 seconds"
+        },
+        {
+          "ja": "乗り物: 飛行機 (遊びやすい) が着陸で跳ねて飛び直さなくなりました。着地したら機首を上げるまで浮きません",
+          "en": "Vehicles: the Arcade airplane no longer bounces back into the air on landing; once landed it stays down until you raise the nose"
+        },
+        {
+          "ja": "乗り物の見本: シーン「Main」の台を坂の上の端の高さにしました (坂を上って台に乗れます)",
+          "en": "Vehicle sample: the Main scene's block is now as high as the top of the ramp, so you can drive up onto it"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

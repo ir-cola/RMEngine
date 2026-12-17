@@ -5,6 +5,7 @@
 #include "VehicleCamera.h"
 
 #include "RM3D.h"
+#include "RMPhysics.h"
 #include "RMVehicle.h"
 
 #include <cmath>
@@ -35,9 +36,19 @@ void VehicleCamera::Tick(rm::Entity self, float dt) {
     back = rm::Normalize(rm::Lerp(back, wantBack, k));
     up = rm::Normalize(rm::Lerp(up, wantUp, k));
     const rm::Vec3 center = at.WorldPosition();
+    const rm::Vec3 look = center + up * lookHeight;
+    rm::Vec3 place = center + back * distance + up * height;
+    // 壁に埋まらない: 見る点からカメラの所へ球を投げ (乗り物自身は除く)、当たったらその手前に。
+    const rm::Vec3 toCamera = place - look;
+    const float reach = rm::Length(toCamera);
+    if (avoidWalls && reach > 0.01f) {
+        constexpr float kRadius = 0.2f;
+        rm::Physics::RayHit hit;
+        if (rm::Physics::SphereCast(look, toCamera * (1.0f / reach), kRadius, reach, car, &hit)) place = look + toCamera * (hit.distance / reach);
+    }
     rm::Transform3D me(self);
-    me.SetWorldPosition(center + back * distance + up * height);
-    me.LookAt(center + up * lookHeight, up);
+    me.SetWorldPosition(place);
+    me.LookAt(look, up);
 }
 
 }  // namespace rm::vehicles

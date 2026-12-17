@@ -79,6 +79,7 @@ struct VehicleWorld::Impl {
         bool seen = false;
         bool toldMade = false;
         bool toldGround = false;  // 全部のタイヤが地面に着いたと知らせた (1 度)
+        bool landed = false;      // 飛行機: 着地している (タイヤが触れてから、機首を上げるまで。FlightState::landed)
     };
     std::unordered_map<int, Rec> recs;
     std::unordered_set<int> told;  // 作れない理由を知らせた物 (1 つにつき 1 度)
@@ -119,7 +120,7 @@ struct VehicleWorld::Impl {
     }
 
     // 飛行機: 推力・揚力・抗力・舵 (FlightOf) を、次の物理の刻みに加える (Jolt は刻みの後に足した力を消す)。
-    static void Fly(JPH::PhysicsSystem& system, JPH::BodyID body, const Vehicle& v) {
+    static void Fly(JPH::PhysicsSystem& system, JPH::BodyID body, const Vehicle& v, bool landed) {
         JPH::Vec3 force, torque;
         {
             JPH::BodyLockRead lock(system.GetBodyLockInterface(), body);
@@ -135,6 +136,7 @@ struct VehicleWorld::Impl {
             s.up = {up.GetX(), up.GetY(), up.GetZ()};
             s.mass = 1.0f / std::max(m.GetInverseMass(), 1e-6f);
             s.gravity = system.GetGravity().Length() * m.GetGravityFactor();
+            s.landed = landed;
             const FlightPush push = FlightOf(v, s);
             force = rot * J(push.force);
             // 角加速度 -> 回す力: 世界の向きの慣性 (逆の慣性の逆) を掛ける。
@@ -273,7 +275,12 @@ struct VehicleWorld::Impl {
             v.running = true;
             auto& ctl = static_cast<JPH::WheeledVehicleController&>(*r.c->GetController());
             if (v.kind == VehicleKind::Airplane) {
-                Fly(system, body, v);
+                // 着地: (前の刻みで) タイヤが地面に触れてから、機首を上げるまで。跳ねて浮いた間も続く。
+                bool touching = false;
+                for (const JPH::Wheel* w : r.c->GetWheels()) touching = touching || w->HasContact();
+                if (v.pitch > 0) r.landed = false;
+                else if (touching) r.landed = true;
+                Fly(system, body, v, r.landed);
                 // 地上: 前のタイヤのハンドルは向きを変える舵と一緒に、ブレーキはそのまま (エンジンは使わない)。
                 ctl.SetDriverInput(0, -std::clamp(v.yaw, -1.0f, 1.0f), std::clamp(v.brake, 0.0f, 1.0f), std::clamp(v.handBrake, 0.0f, 1.0f));
                 if (v.throttle > 0 || v.pitch != 0 || v.roll != 0 || v.yaw != 0 || v.brake != 0) bi.ActivateBody(body);

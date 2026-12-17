@@ -150,12 +150,16 @@ FlightPush FlightOf(const Vehicle& v, const FlightState& s) {
     if (v.flightMode == FlightMode::Arcade) {
         // 遊びやすい: 浮く速さで重さを支えきる (傾けても沈まない)。機首の向きへ速さを寄せる。手を離すと傾きが戻り、
         // 傾けた側へ自然に向きを変える。舵の効きは速さに比例 (止まっていると効かない)。
+        // 着地している間 (機首を上げるまで) は浮かせない: 揚力なし (重さはタイヤが受ける)・速さを寄せる力は上へ向けない。脚で
+        // 立つと機首が少し上を向くので、前は浮く速さを超えたところで勝手に浮き、着陸で触れても跳ねて、重さを支えきる揚力で
+        // そのまま浮き上がった (10 m。2026-12-17)。
+        const bool hold = s.landed && pitch <= 0;
         const float a = std::clamp(forward / std::max(v.liftSpeed, 0.1f), 0.0f, 1.0f);
-        const float lift = s.mass * s.gravity * a * a / std::max(s.up.y, 0.5f);
+        const float lift = hold ? 0.0f : s.mass * s.gravity * a * a / std::max(s.up.y, 0.5f);
         out.force.y += lift;
         constexpr float kAlign = 2.0f;
         out.force.x -= s.mass * kAlign * a * vel.x;
-        out.force.y -= s.mass * kAlign * a * vel.y;
+        out.force.y += hold ? std::min(0.0f, -s.mass * kAlign * a * vel.y) : -s.mass * kAlign * a * vel.y;
         if (std::fabs(roll) < 0.05f) want.z += -2.0f * s.up.x;  // (右へ傾いている = 世界の上が左: 左へ戻す)
         want.y += -1.0f * s.up.x;                                  // (右へ傾くと右へ向く)
         constexpr float kResponse = 4.0f;

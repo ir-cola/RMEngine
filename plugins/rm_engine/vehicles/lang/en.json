@@ -127,5 +127,9 @@
   "見る高さ (m)": "Look height (m)",
   "乗り物の中心からこれだけ上を見る": "Looks this far above the vehicle's center",
   "なめらかさ (秒)": "Smoothing (s)",
-  "追う遅れ。0: ぴったり": "How far behind it follows. 0: exactly"
+  "追う遅れ。0: ぴったり": "How far behind it follows. 0: exactly",
+  "壁に埋まらない": "Keep out of walls",
+  "乗り物の見る点からカメラへ球を投げ、当たったらその手前に寄る (物理が要る)": "Casts a sphere from the vehicle's look point to the camera and moves in front of what it hits (needs Physics)",
+  "ひっくり返ったら起こす (秒)": "Right it when flipped (s)",
+  "横倒しか逆さまで止まったまま、この秒数たつと、向きだけ残して起こし、少し持ち上げる。0: 起こさない": "When it has been stopped on its side or upside down for this many seconds, stands it up (keeping its heading) and lifts it a little. 0: never"
 }

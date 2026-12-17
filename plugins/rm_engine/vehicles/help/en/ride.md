@@ -27,6 +27,7 @@ Put it on a game camera (an entity with the Camera component). Follows the vehic
 | Distance / Height | Behind / above the vehicle's center (m) |
 | Look height | Looks this far above the vehicle's center (m) |
 | Smoothing | How far behind it follows (s). 0: exactly |
+| Keep out of walls | Casts a physics sphere from the vehicle's look point to the camera and moves in front of a wall or block it hits (the vehicle itself is skipped. Default: on) |
 
 ## The "Engine Sound" component (connector Vehicles × Audio)
 

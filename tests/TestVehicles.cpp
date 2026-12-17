@@ -336,6 +336,22 @@ RM_TEST(Vehicles_FlightPushesLiftsAndTurns) {
     v.yaw = 1;
     CHECK(FlightOf(v, st).angularAccel.y > 0);  // 右を向く = +Y
     v.yaw = 0;
+    // 着地している (脚が触れてから機首を上げるまで) 間は浮かせない: 揚力なし、速さを寄せる力は上へ向けない (脚で立つと機首が
+    // 上を向き、前はそのまま勝手に浮いた・着陸で跳ねて浮き上がった)。機首を上げると今までどおり。
+    {
+        Vehicle g = v;
+        g.pitch = 0;
+        FlightState on = st;
+        on.velocity = {0, -2, v.liftSpeed};  // (機首が上を向いている: 機体から見ると下へ動いている)
+        on.landed = true;
+        const float weight = on.mass * on.gravity;
+        CHECK(FlightOf(g, on).force.y < 0.05f * weight);  // (空気の抵抗の縦の分だけ)
+        on.landed = false;
+        CHECK(FlightOf(g, on).force.y > weight);
+        on.landed = true;
+        g.pitch = 0.5f;
+        CHECK(FlightOf(g, on).force.y > weight);
+    }
     // 推力いっぱいで最高速度: 前後の力がつり合う。
     st.velocity = {0, 0, v.maxSpeed};
     CHECK(std::fabs(FlightOf(v, st).force.z) < 1.0f);

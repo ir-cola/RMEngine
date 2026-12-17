@@ -42,7 +42,7 @@ Add it to a thing with a Rigidbody (motion "Dynamic") and a 3D Collider. If one 
 
 | Field | Meaning |
 |---|---|
-| Flight model | Arcade: flies where the nose points, holds its weight above the lift speed (does not sink when banked), levels its bank when you let go and turns toward the bank / Realistic: computes lift from the wing's angle of attack (stalls above 15 degrees), drag and stability (returns angle of attack and sideslip) |
+| Flight model | Arcade: flies where the nose points, holds its weight above the lift speed (does not sink when banked), levels its bank when you let go and turns toward the bank. Once landed (a gear touches the ground) it does not lift off until you raise the nose (no bouncing back into the air) / Realistic: computes lift from the wing's angle of attack (stalls above 15 degrees), drag and stability (returns angle of attack and sideslip) |
 | Thrust | How hard the engine pushes at full throttle (N). More than the weight (mass × 9.8) and it can climb straight up |
 | Top speed | The speed flying straight at full throttle (m/s). Air drag is set to match |
 | Wing area | Realistic: bigger lifts off at a lower speed (m²) |

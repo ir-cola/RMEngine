@@ -28,7 +28,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // スクリプト: rm::Vehicle (sdk/RMVehicle.h)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptVehiclePart());
     // テンプレートのスクリプト: 乗り物の操作・乗り降り・乗り物のカメラ。テンプレートの版: 中身を変えたら上げる (「自分のスクリプトにする」で写したものの先頭に書く)。
-    static const game_production::BuiltinScriptsInfo kScripts{&rm_builtin_scripts__rm_engine__vehicles, "1", "乗り物"};
+    static const game_production::BuiltinScriptsInfo kScripts{&rm_builtin_scripts__rm_engine__vehicles, "2", "乗り物"};
     registry.Contribute(game_production::kBuiltinScriptsPoint, kScripts);
 }
 
