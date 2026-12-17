@@ -1596,10 +1596,9 @@ private:
         auto& p = c.P();
         NewDialog& d = *newDialog_;
         NewPictureForm& f = d.form;
-        constexpr float kField = 32, kRowGap = 8, kPresetH = 34, kPresetGap = 6;
+        constexpr float kField = 32, kRowGap = 8;
         const auto presets = SizePresets();
-        const int rows = static_cast<int>((presets.size() + 1) / 2);
-        const float height = 20 + 4 + kField + 14 + 2 * kField + kRowGap + 16 + 20 + 4 + rows * kPresetH + (rows - 1) * kPresetGap + 14 + 40 + 12 + 36 + 56;
+        const float height = 20 + 4 + kField + 14 + 2 * kField + kRowGap + 16 + 20 + 4 + kField + 14 + 40 + 12 + 36 + 56;
         const Rect cr = w::BeginModal(c, 580, height, Tr(L"新しい絵"));
         const ui::TextStyle label{12, true, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
         const ui::TextStyle unit{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
@@ -1632,19 +1631,35 @@ private:
         }
         y = y2 + kField + 16;
 
-        // 大きさのテンプレート (2 列)
+        // 大きさのテンプレート: 「▼」を押すと一覧 (FIX_LIST 4)。選ぶと縦横の欄に入り、そのあとも欄は直せる。
+        // 顔には、今の欄と同じ大きさのテンプレートの名前 (無ければ「選ぶ…」)。
         p.Text({cr.x, y, cr.w, 20}, Tr(L"大きさのテンプレート"), label);
         y += 24;
-        const float colW = (cr.w - kPresetGap) * 0.5f;
-        for (size_t i = 0; i < presets.size(); ++i) {
-            const SizePreset& sp = presets[i];
-            const Rect b{cr.x + static_cast<float>(i % 2) * (colW + kPresetGap), y + static_cast<float>(i / 2) * (kPresetH + kPresetGap), colW, kPresetH};
-            if (w::PresetButton(c, std::format("illust.new.preset.{}", i), b, Tr(sp.name), TrF(L"横 {} x 縦 {}", sp.width, sp.height), f.Matches(sp))) {
-                c.ClearFocus();
-                f.Apply(sp);
+        const int matching = f.MatchingPreset();
+        const std::wstring face = matching >= 0 ? TrF(L"{} (横 {} x 縦 {})", Tr(presets[static_cast<size_t>(matching)].name),
+                                                      presets[static_cast<size_t>(matching)].width, presets[static_cast<size_t>(matching)].height)
+                                                : Tr(L"選ぶ…");
+        const Rect combo{cr.x, y, std::min(360.f, cr.w), kField};
+        if (w::ComboBox(c, "illust.new.preset", combo, face).clicked) {
+            c.ClearFocus();
+            d.presetMenu.OpenAt(combo.x, combo.Bottom() + 2);
+        }
+        const bool menuWasOpen = d.presetMenu.open;  // (一覧を Esc で閉じたフレームに、窓まで閉じない)
+        if (d.presetMenu.open) {
+            std::vector<w::MenuItem> items;
+            for (const SizePreset& sp : presets) {
+                w::MenuItem m;
+                m.label = Tr(sp.name);
+                m.shortcut = TrF(L"横 {} x 縦 {}", sp.width, sp.height);
+                m.checked = f.Matches(sp);
+                items.push_back(std::move(m));
+            }
+            if (const int chosen = w::MenuPopup(c, d.presetMenu, items, combo.w); chosen >= 0 && static_cast<size_t>(chosen) < presets.size()) {
+                f.Apply(presets[static_cast<size_t>(chosen)]);
+                c.RequestRedraw();
             }
         }
-        y += rows * kPresetH + (rows - 1) * kPresetGap + 14;
+        y += kField + 14;
 
         // 作れるか・どこに作るか
         const FormCheck chk = CheckForm(f);
@@ -1670,7 +1685,7 @@ private:
         // 戻る (左)・作成 (右)
         const Rect create{cr.Right() - 120, cr.Bottom() - 36, 120, 36};
         const Rect back{cr.x, create.y, 110, 36};
-        if (w::Button(c, "illust.new.back", back, Tr(L"戻る")) || c.KeyPressed(ui::Key::Escape)) {
+        if (w::Button(c, "illust.new.back", back, Tr(L"戻る")) || (!menuWasOpen && c.KeyPressed(ui::Key::Escape))) {
             c.ClearFocus();
             newDialog_.reset();
             c.RequestRedraw();
@@ -1837,6 +1852,7 @@ private:
     struct NewDialog {
         NewPictureForm form;
         bool focusName = true;
+        w::Popup presetMenu;  // 大きさのテンプレートの一覧 (▼)
     };
     std::optional<NewDialog> newDialog_;  // 新規作成のポップアップ (開いている間)
     // 書き出し (エクスポート…の窓)。設定はプロジェクトごと・この PC (SaveView の "export")。ファイル名は絵を開くたびに絵の名前。

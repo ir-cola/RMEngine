@@ -9,7 +9,7 @@
 namespace rm::illustration {
 
 namespace {
-constexpr std::array<SizePreset, 8> kPresets{{
+constexpr std::array<SizePreset, 9> kPresets{{
     {editor::TrKey(L"A4 350dpi"), 2894, 4093},
     {editor::TrKey(L"A5 350dpi"), 2039, 2894},
     {editor::TrKey(L"4K"), 2160, 3840},
@@ -18,6 +18,7 @@ constexpr std::array<SizePreset, 8> kPresets{{
     {editor::TrKey(L"Twitter のヘッダー"), 1500, 500},
     {editor::TrKey(L"LINE スタンプ"), 370, 320},
     {editor::TrKey(L"4:3"), 1600, 1200},
+    {editor::TrKey(L"フル HD"), 1920, 1080},  // (2026-12-17 ユーザーの要望で足した。横長)
 }};
 
 // 前後の空白 (半角・全角) を取る。
@@ -39,6 +40,13 @@ std::string_view Trim(std::string_view s) {
 }  // namespace
 
 std::span<const SizePreset> SizePresets() { return kPresets; }
+
+int NewPictureForm::MatchingPreset() const {
+    for (size_t i = 0; i < kPresets.size(); ++i) {
+        if (Matches(kPresets[i])) return static_cast<int>(i);
+    }
+    return -1;
+}
 
 void NewPictureForm::Apply(const SizePreset& p) {
     width = std::to_string(p.width);

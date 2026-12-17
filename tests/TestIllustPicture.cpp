@@ -320,10 +320,11 @@ RM_TEST(IllustNewFormChecksNameAndRange) {
     CHECK(CheckForm(f).problem == FormProblem::WidthTooLarge);
 }
 
-// テンプレート 8 つ (横 x 縦) と、入れ替え。押すと欄に入り、そのあと欄は自由に直せる。
+// テンプレート 9 つ (横 x 縦) と、入れ替え。選ぶと欄に入り、そのあと欄は自由に直せる。
 RM_TEST(IllustNewFormPresetsAndSwap) {
     const auto presets = SizePresets();
-    CHECK(presets.size() == 8);
+    CHECK(presets.size() == 9);
+    CHECK(presets[8].width == 1920 && presets[8].height == 1080);  // フル HD (横長)
     for (const SizePreset& p : presets) {
         CHECK(p.width >= 1 && p.height >= 1 && p.width <= paint::Raster::kMaxSide && p.height <= paint::Raster::kMaxSide);
     }
@@ -334,7 +335,12 @@ RM_TEST(IllustNewFormPresetsAndSwap) {
     f.Apply(presets[5]);
     CHECK(f.width == "1500" && f.height == "500");
     CHECK(f.Matches(presets[5]) && !f.Matches(presets[0]));
+    CHECK(f.MatchingPreset() == 5);
+    f.Apply(presets[8]);
+    CHECK(f.width == "1920" && f.height == "1080" && f.MatchingPreset() == 8);
+    f.Apply(presets[5]);
     f.Swap();
+    CHECK(f.MatchingPreset() == -1);  // (500 x 1500 はどれでもない)
     CHECK(f.width == "500" && f.height == "1500");
     CHECK(!f.Matches(presets[5]));
     f.height = "abc";  // (打ちかけの文字もそのまま入れ替える)

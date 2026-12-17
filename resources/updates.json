@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 新しい絵の大きさのテンプレートを「▼」の一覧から選ぶ形にし、フル HD (1920 x 1080) を足しました",
+          "en": "Illustration: new-picture size templates are now picked from a ▼ list, and Full HD (1920 x 1080) was added"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [
