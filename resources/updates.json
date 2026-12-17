@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.231",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 1): 部品「目と耳」を足しました。タグで選んだ相手を、見える角度と距離・壁の陰・聞こえる音で見つけ、覚えている時間だけ追い続けます。シーンビューに視界の扇と聞こえる円が出ます。スクリプトは RMAI.h (rm::AI) と OnEvent の AINoticed / AILost",
+          "en": "Game AI (stage 1): new Sight and Hearing component. It finds targets by tag using view angle and range, walls blocking sight, and heard noises, and remembers them for a while. The scene view shows the view cone and hearing ring. Scripts use RMAI.h (rm::AI) and the AINoticed / AILost events"
+        }
+      ]
+    },
+    {
       "version": "0.0.230",
       "date": "2026-12-17",
       "items": [

@@ -1427,6 +1427,17 @@ private:
             });
             c.P().PopClip();
         }
+        // プラグインがシーンの上に出す文字 (AI の今の状態の名前: SceneLinesInfo の AddText)。シーンビューだけ。
+        if (&pic == &main_ && !host.game && !overhead_ && !sceneLines_.Texts().empty()) {
+            const Mat4 viewProjection = f.projection * f.view;
+            c.P().PushClip(r);
+            game_production::DrawDebugTexts(c.P(), sceneLines_.Texts(), game_production::DebugSpace::Space3D, [&](Vec3 p) -> std::optional<Vec2> {
+                const std::optional<Vec3> ndc = space3d::ProjectToNdc(viewProjection, p);
+                if (!ndc) return std::nullopt;
+                return Vec2{r.x + (ndc->x + 1.f) * 0.5f * r.w, r.y + (1.f - ndc->y) * 0.5f * r.h};
+            });
+            c.P().PopClip();
+        }
     }
 
     // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。

@@ -161,6 +161,7 @@
     <ClCompile Include="TestRagdoll.cpp" />
     <ClCompile Include="TestDecals.cpp" />
     <ClCompile Include="TestPath.cpp" />
+    <ClCompile Include="TestGameAi.cpp" />
     <ClCompile Include="TestPathCarry.cpp" />
     <ClCompile Include="TestPathBranch.cpp" />
     <ClCompile Include="TestPathEditor.cpp" />
@@ -702,6 +703,12 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tween_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tween_x_physics\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\Perception.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\AiWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\ScriptAi.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_ai\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathWorld.cpp" />

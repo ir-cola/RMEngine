@@ -1,0 +1,80 @@
+#pragma once
+// ゲームの AI - Play の間の AI の世界 (シーンが持つ: Scene::PlayState)。システム「AI」(固定の刻み・ナビの前) が毎刻み:
+//   1 部品「目と耳」の物を集める (新しい AI に黒板を作る・部品が無くなった物の黒板を捨てる)
+//   2 見る番の AI は、気づくタグの物を見る (距離 → 角度 → 物理の光線で隠れるか)。届いた音を聞く。黒板を進める
+//   3 気づいた / 忘れたら、その AI のスクリプトへ OnEvent("AINoticed") / OnEvent("AILost")
+// 設計 docs/GAME_AI.md 4 章。計算は Perception.h (純粋)。
+
+#include "rm_engine/game_ai/runtime/Components.h"
+#include "rm_engine/game_ai/runtime/Perception.h"
+#include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_production/runtime/Systems.h"
+
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace rm::game_ai {
+
+// スクリプトへのイベントの名前。
+inline constexpr char kNoticedEvent[] = "AINoticed";  // 気づいた (e.entity = 相手 (いない: 無効)・e.text = "sight" / "hearing" / "alert")
+inline constexpr char kLostEvent[] = "AILost";        // 忘れた (覚えている時間を過ぎた)
+
+// 物の目の所と前 (ワールド)。2D の物は平面の (x, y, 0)。
+struct Eye {
+    Vec3 position{0, 0, 0};  // 足元 (物の位置)
+    Vec3 eye{0, 0, 0};       // 目
+    Vec3 forward{0, 0, 1};   // 前 (長さ 1)
+    Vec3 up{0, 1, 0};        // 扇を回す軸 (3D: 上 / 2D: 奥)
+    bool flat = false;       // 2D
+    bool side = false;       // 横から見る 2D (目の高さを上へ足す・前は左右だけ)
+};
+
+// 物の目 (`facing`: 2D の動いた向きを覚えている物。無い: 回転から)。物が無い・位置を持たない: false。
+bool EyeOf(const game_production::Scene& scene, int entity, const AiSenses& s, const Vec3* facing, Eye& out);
+// 物の位置 (ワールド。2D は (x, y, 0))。持たない: false。
+bool PositionOf(const game_production::Scene& scene, int entity, Vec3& out);
+
+class AiWorld {
+public:
+    struct Agent {
+        Board board;
+        float clock = 0;          // 次に見る番までの秒
+        Vec3 lastPosition{0, 0, 0};
+        bool placed = false;      // lastPosition がある
+        Vec3 facing{0, 0, 0};     // 2D の動いた向き (0: まだ動いていない)
+        Eye eye;                  // 最後の刻みの目 (シーンビューの線)
+        bool everNoticed = false; // (ログは初めて気づいたときだけ)
+    };
+    struct Noise {
+        Vec3 at{0, 0, 0};
+        float loudness = 1.f;
+        int maker = 0;
+    };
+
+    void Step(game_production::SystemContext& ctx);
+    // 音を出す (次の刻みに聞く)。2D の音は (x, y, 0)。
+    void MakeNoise(Vec3 at, float loudness, int maker);
+
+    Agent* Find(int entity);
+    const Agent* Find(int entity) const;
+    const std::unordered_map<int, Agent>& Agents() const { return agents_; }
+    // 最後の刻みに聞いた音 (シーンビューの線)。
+    const std::vector<Noise>& RecentNoises() const { return recent_; }
+
+private:
+    std::unordered_map<int, Agent> agents_;
+    std::vector<Noise> noises_;   // まだ聞いていない音
+    std::vector<Noise> recent_;   // 最後の刻みに聞いた音
+    uint64_t steps_ = 0;
+};
+
+// 再生中のシーンの AI の世界 (最初に呼んだときに作る) / あれば (作らない)。
+AiWorld& AiWorldOf(game_production::Scene& scene);
+AiWorld* FindAiWorld(game_production::Scene& scene);
+const AiWorld* FindAiWorld(const game_production::Scene& scene);
+
+// システム「AI」。
+void RunAi(game_production::SystemContext& ctx);
+
+}  // namespace rm::game_ai

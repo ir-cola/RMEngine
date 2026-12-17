@@ -106,6 +106,8 @@
 #include "rm_engine/climate_x_3d/runtime/Register.h"
 #include "rm_engine/game_x_navigation/runtime/Id.h"
 #include "rm_engine/game_x_navigation/runtime/Register.h"
+#include "rm_engine/game_ai/runtime/Id.h"
+#include "rm_engine/game_ai/runtime/Register.h"
 #include "rm_engine/navigation_x_3d/runtime/Id.h"
 #include "rm_engine/navigation_x_3d/runtime/Register.h"
 #include "rm_engine/navigation_x_physics/runtime/Id.h"
@@ -170,6 +172,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},
         {path_x_physics::kPluginId, &path_x_physics::RegisterRuntime},
         {path_x_navigation::kPluginId, &path_x_navigation::RegisterRuntime},
+        {game_ai::kPluginId, &game_ai::RegisterRuntime},  // ゲームの AI (ナビ・道・物理の後: それを使う)
         {vehicles::kPluginId, &vehicles::RegisterRuntime},
         {vehicles_x_audio::kPluginId, &vehicles_x_audio::RegisterRuntime},
         {decals::kPluginId, &decals::RegisterRuntime},

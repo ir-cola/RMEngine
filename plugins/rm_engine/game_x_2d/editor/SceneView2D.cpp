@@ -953,6 +953,11 @@ private:
             game_production::DrawDebugTexts(c.P(), host.debug->Texts(), game_production::DebugSpace::Space2D,
                                             [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(view, sr, {p.x, p.y})); });
         }
+        // プラグインがシーンの上に出す文字 (AI の今の状態の名前: SceneLinesInfo の AddText)。シーンビューだけ。
+        if (!game && !sceneLines_.Texts().empty()) {
+            game_production::DrawDebugTexts(c.P(), sceneLines_.Texts(), game_production::DebugSpace::Space2D,
+                                            [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(view, sr, {p.x, p.y})); });
+        }
         // デバッグ ▸ 描画とカメラ: 何を描いたか、カメラはどこか。
         if (game_production::ViewReportsWanted() && !host.overhead && !into) {
             using editor::Tr;
