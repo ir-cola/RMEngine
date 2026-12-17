@@ -291,5 +291,12 @@ inline Vec3 TurnUpWithin(Vec3 up, Vec3 target, float dt, float time, float maxDe
     if (Length(axis) < 1e-6f) axis = Cross(std::fabs(target.x) < 0.6f ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, target);
     return Normalize(Quat::AngleAxis(left, axis) * target);
 }
+// 2D の遅れて回る角度 (簡易カメラ (2D) の回転。度): `angle` を `target` へ時間 `time` で回し (近い回り方で)、まだ `maxDegrees`
+// (0: 上限なし) よりずれていたら、その角度まで寄せる。
+inline float TurnAngleWithin(float angle, float target, float dt, float time, float maxDegrees) {
+    float left = Math::DeltaAngle(target, angle) * (1.0f - SmoothFactor(dt, time));  // (target から見た残るずれ)
+    if (maxDegrees > 0) left = Math::Clamp(left, -maxDegrees, maxDegrees);
+    return target + left;
+}
 
 }  // namespace rm::easy

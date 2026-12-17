@@ -18,6 +18,7 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "core/asset/AssetIndex.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/Figure2D.h"
 #include "rm_engine/game_x_2d/runtime/Spin2D.h"
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/game_x_audio/runtime/AudioSource.h"
@@ -345,7 +346,7 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 26);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星を足した
+    CHECK(tree.templates.size() == 27);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D) を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
@@ -439,6 +440,7 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>(), &reflect::TypeOf<game_x_navigation::NavGeometry>(),
                                      &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(), &reflect::TypeOf<physics::Character>(),
                                      &reflect::TypeOf<game_x_terrain::TerrainRenderer>()};
+            types.push_back(&reflect::TypeOf<game_x_2d::Figure2D>());  // (小さな星の見本 (2D) の星の絵)
             types.push_back(&reflect::TypeOf<tween::Motion>());
             types.push_back(&reflect::TypeOf<rm::path::Path>());
             types.push_back(&reflect::TypeOf<rm::path::PathFollower>());

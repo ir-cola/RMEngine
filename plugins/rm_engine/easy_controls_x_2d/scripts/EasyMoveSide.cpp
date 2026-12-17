@@ -15,9 +15,9 @@ namespace rm::easy_controls {
 
 namespace {
 
-// 空中で触れている壁 (+1: 右、-1: 左、0: なし)。体の真ん中と、足元から 1/4 の高さから、横へ光線を飛ばす
-// (自分の体は除く)。半径より少し先までに、立った面 (法線がほぼ横) があれば壁。
-int FindWall(rm::Entity self) {
+// 空中で触れている壁 (+1: 右、-1: 左、0: なし)。体の真ん中と、足元から 1/4 の高さから、横 (上 `up` の右と左) へ光線を
+// 飛ばす (自分の体は除く)。半径より少し先までに、立った面 (法線がほぼ横) があれば壁。
+int FindWall(rm::Entity self, rm::Vec2 up, rm::Vec2 right) {
     const rm::Vec2 size = rm::Character::Size(self);  // (x = 半径、y = 高さ)
     if (size.x <= 0) return 0;
     const rm::Vec2 feet = rm::Transform2D(self).WorldPosition();
@@ -25,8 +25,11 @@ int FindWall(rm::Entity self) {
     for (const int side : {1, -1}) {
         for (const float at : {0.5f, 0.25f}) {
             rm::Physics::RayHit hit;
-            const rm::Vec3 from{feet.x, feet.y + size.y * at, 0};
-            if (rm::Physics::RaycastIgnoring(from, {static_cast<float>(side), 0, 0}, reach, self, &hit) && std::fabs(hit.normal.x) > 0.7f) return side;
+            const rm::Vec2 from = feet + up * (size.y * at), dir = right * static_cast<float>(side);
+            if (rm::Physics::RaycastIgnoring({from.x, from.y, 0}, {dir.x, dir.y, 0}, reach, self, &hit) &&
+                std::fabs(hit.normal.x * right.x + hit.normal.y * right.y) > 0.7f) {
+                return side;
+            }
         }
     }
     return 0;
@@ -62,6 +65,9 @@ void EasyMoveSide::Tick(rm::Entity self, float dt) {
     }
     grounded = rm::Character::Grounded(self);
     lockTime = std::max(lockTime - dt, 0.0f);
+    // 上と右 (重力の場の中では重力の反対へ回る。場の無いシーンは (0, 1) と (1, 0) で今までどおり)。歩きの x は物理が右へ運ぶ。
+    const rm::Vec3 up3 = rm::Character::Up(self);
+    const rm::Vec2 up = rm::Normalize(rm::Vec2{up3.x, up3.y}), right{up.y, -up.x};
 
     // 下 + ジャンプ: すり抜け床を降りる (そのジャンプでは跳ばない)。
     if (dropThrough && grounded && pressed && inY < -0.5f && rm::Physics::DropThrough(self)) pressed = false;
@@ -72,7 +78,10 @@ void EasyMoveSide::Tick(rm::Entity self, float dt) {
     velocityX = rm::easy::Accelerate(rm::Vec2{velocityX, 0}, rm::Vec2{inX * top, 0}, std::max(walkSpeed, runSpeed), accelTime, decelTime, control, dt).x;
     auto walk = [&] {
         float x = velocityX;
-        if (!ridePlatforms && grounded) x -= rm::Character::GroundVelocity(self).x;  // (キャラクターは足元の動きを足す: その分を引く)
+        if (!ridePlatforms && grounded) {  // (キャラクターは足元の動きを足す: その分を引く)
+            const rm::Vec3 ground = rm::Character::GroundVelocity(self);
+            x -= ground.x * right.x + ground.y * right.y;
+        }
         return rm::Character::Move(self, {x, 0, 0});
     };
     if (!walk()) {
@@ -88,9 +97,10 @@ void EasyMoveSide::Tick(rm::Entity self, float dt) {
     }
 
     // ジャンプ (高さから速さを出す)。空中で壁に触れていれば壁ジャンプ (地面のジャンプが効く間は地面の方)。
-    wall = wallJump && !grounded ? FindWall(self) : 0;
+    wall = wallJump && !grounded ? FindWall(self, up, right) : 0;
     const float gravity = rm::Length(rm::Character::Gravity(self));
-    const float up = rm::Physics::Velocity(self).y;
+    const rm::Vec3 velocity = rm::Physics::Velocity(self);
+    const float rise = velocity.x * up.x + velocity.y * up.y;  // (上の向きの速さ)
     const rm::easy::JumpRules rules{coyoteTime, jumpBuffer, airJumps};
     const bool wallJumpNow = wall != 0 && pressed && jumpHeight > 0 && jump.sinceGround + dt > rules.coyoteTime;
     bool jumped = false;
@@ -111,21 +121,21 @@ void EasyMoveSide::Tick(rm::Entity self, float dt) {
     if (jumped) {
         rising = true;
     } else if (rising) {
-        if (!held && up > 0) {
+        if (!held && rise > 0) {
             if (variableJump) {
-                const float cut = rm::easy::CutJump(up, minJumpHeight, gravity);
-                if (cut < up) rm::Character::SetVerticalSpeed(self, cut);
+                const float cut = rm::easy::CutJump(rise, minJumpHeight, gravity);
+                if (cut < rise) rm::Character::SetVerticalSpeed(self, cut);
             }
             rising = false;
-        } else if (jump.lock <= 0 && up <= 0) {
+        } else if (jump.lock <= 0 && rise <= 0) {
             rising = false;
         }
     }
 
     // 壁で滑り落ちる: 空中で壁に向けて押している間は、ゆっくり落ちる。
     if (!jumped && wall != 0 && inX * static_cast<float>(wall) > 0.1f) {
-        const float limited = rm::easy::LimitFall(up, wallSlideSpeed);
-        if (limited != up) rm::Character::SetVerticalSpeed(self, limited);
+        const float limited = rm::easy::LimitFall(rise, wallSlideSpeed);
+        if (limited != rise) rm::Character::SetVerticalSpeed(self, limited);
     }
 
     // 向き: 進む向きへ、大きさ X の符号を変える (絵も子も一緒に裏返る)。

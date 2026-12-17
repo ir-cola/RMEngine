@@ -94,5 +94,11 @@
   "低速のアクション": "Slow action",
   "最初は Run (Shift・パッドの左スティックの押し込み)": "Run at first (Shift, or pressing the pad's left stick)",
   "簡易操作の見本 (2D)": "Easy controls sample (2D)",
-  "シーン「Side」は横から (簡易移動 (2D 横から)): 矢印か AD で歩き、Shift で走り、Space で跳び (押す長さで高さ)、縦穴で壁ジャンプ、すり抜け床の上で 下 + Space で降ります。シーン「Top」は上から (簡易移動 (2D 上から)): 矢印か WASD で歩き、Shift の間は低速で当たりの印が出ます。どちらも簡易カメラ (2D) が追います。スクリプトのビルド (Visual Studio) は要りません": "Scene \"Side\" is a side view (Easy Move (2D side view)): walk with the arrows or A/D, run with Shift, jump with Space (hold longer to jump higher), wall-jump up the shaft and drop through the pass-through floor with Down + Space. Scene \"Top\" is top-down (Easy Move (2D top-down)): walk with the arrows or WASD; holding Shift moves slowly and shows the hitbox marker. Easy Camera (2D) follows in both. No script build (Visual Studio) is needed"
+  "シーン「Side」は横から (簡易移動 (2D 横から)): 矢印か AD で歩き、Shift で走り、Space で跳び (押す長さで高さ)、縦穴で壁ジャンプ、すり抜け床の上で 下 + Space で降ります。シーン「Top」は上から (簡易移動 (2D 上から)): 矢印か WASD で歩き、Shift の間は低速で当たりの印が出ます。どちらも簡易カメラ (2D) が追います。スクリプトのビルド (Visual Studio) は要りません": "Scene \"Side\" is a side view (Easy Move (2D side view)): walk with the arrows or A/D, run with Shift, jump with Space (hold longer to jump higher), wall-jump up the shaft and drop through the pass-through floor with Down + Space. Scene \"Top\" is top-down (Easy Move (2D top-down)): walk with the arrows or WASD; holding Shift moves slowly and shows the hitbox marker. Easy Camera (2D) follows in both. No script build (Visual Studio) is needed",
+  "上の向きを合わせる時間 (秒)": "Up turn time (s)",
+  "追う物が重力の場 (点・線・面・外へ) にいる間、カメラの回転が追う物の回転に追いつく遅れ。0: すぐ": "While the target is in a gravity field (point, line, surface, outward), how long the camera's rotation takes to catch up with the target's rotation. 0: at once",
+  "ずれてよい角度 (度)": "Max up lag angle (deg)",
+  "遅れて回るカメラが、合わせたい回転からこれより離れない。0: 上限なし": "The lagging camera rotation never gets farther than this from the wanted rotation. 0: no limit",
+  "小さな星の見本 (2D)": "Small planet sample (2D)",
+  "重力の場 (点) のある円い星のまわりを、簡易移動 (2D 横から) で一周歩ける見本。矢印か AD で歩き、Space で跳びます。カメラ (簡易カメラ (2D)) もプレイヤーの上へ遅れて回ります。箱は「体の上を重力に合わせる」で起き上がります。スクリプトのビルド (Visual Studio) は要りません": "A sample where you can walk all the way around a round planet with a gravity field (point) using Easy Move (2D side view). Walk with the arrows or A/D and jump with Space. The camera (Easy Camera (2D)) also turns toward the player's up with a lag. The box stands back up with \"Keep up against gravity\". No script build (Visual Studio) is needed"
 }

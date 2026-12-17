@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.193",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "簡易移動 (2D 横から) と簡易カメラ (2D) が 2D の重力の場に合わせるようになりました。円い星のまわりを走って跳べ、カメラも遅れて回ります (欄「上の向きを合わせる時間 (秒)」「ずれてよい角度 (度)」)。見本「小さな星の見本 (2D)」を足しました",
+          "en": "Easy Move (2D side view) and Easy Camera (2D) now follow 2D gravity fields. You can run and jump around a round planet, and the camera turns with a lag (\"Up turn time (s)\", \"Max up lag angle (deg)\"). Added the \"Small planet sample (2D)\" template"
+        }
+      ]
+    },
+    {
       "version": "0.0.192",
       "date": "2026-12-17",
       "items": [

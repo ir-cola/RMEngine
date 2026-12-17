@@ -30,6 +30,7 @@ $templates = @(
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'planet_3d'),
     @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
+    @('rm_engine', 'easy_controls_x_2d', 'planet_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
     @('rm_engine', 'vehicles', 'vehicle_3d'),
@@ -87,7 +88,7 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'planet_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d' -or $t[2] -eq 'slice_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'planet_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'planet_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d' -or $t[2] -eq 'slice_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
     if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
@@ -231,6 +232,22 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を Scripts.dll なしで走らせ、カメラが追い、プレイヤーが地面に立ちました'
+    }
+    # 小さな星の見本 (2D。重力の場 G4b): 円の星 (2D の重力の場: 点) の上で、簡易移動 (2D 横から) のプレイヤーが物理のキャラクター
+    # (2D) で星の面に立ち、簡易カメラ (2D) が追った (game.log)。
+    if ($t[2] -eq 'planet_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch '簡易カメラ \(2D\): 「プレイヤー」を追います') { $lacks += '簡易カメラ (2D) が動いていません' }
+        if ($gameLog -notmatch '簡易移動 \(2D 横から\): 「プレイヤー」が地面に立ちました') { $lacks += '簡易移動 (2D 横から) のプレイヤーが星に立っていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。2D の重力の場 (点) の円い星の上で、簡易移動 (2D 横から) のプレイヤーが星の面に立ち、簡易カメラ (2D) が追いました'
     }
     # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
     # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。
