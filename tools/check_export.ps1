@@ -38,7 +38,8 @@ $templates = @(
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample'),
-    @('rm_engine', 'particles_x_2d', 'particles_2d')
+    @('rm_engine', 'particles_x_2d', 'particles_2d'),
+    @('rm_engine', 'pixel_art_x_2d', 'pixel_2d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -214,6 +215,18 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を Scripts.dll なしで走らせ、カメラが追い、プレイヤーが地面に立ちました'
+    }
+    # ドット絵の見本: ゲームの設定の欄「ドットの画面」(プラグインが足すゲームの設定 "parts") が game.json に入り、2D の絵を
+    # 320 x 180 の小さな絵に描いて広げた (つなぎ ドット絵 × 2D が口に答えた。game.log)。
+    if ($t[2] -eq 'pixel_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -notmatch 'ドットの画面: 小さな絵 320 x 180 に描いて') {
+            Write-Host "NG  $($t[2]): ドットの画面 (320 x 180) で描いていません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。ゲームの設定の「ドットの画面」で、2D の絵を 320 x 180 に描いて広げました'
     }
     # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
     # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。

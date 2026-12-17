@@ -1,0 +1,68 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "pixel_2d",
+  "path": [
+    "game",
+    "2d",
+    "pixel_art"
+  ],
+  "name": "ドット絵の見本 (2D)",
+  "description": "ドット絵のゲームの見え方: ゲームの設定の「ドットの画面」で 320 x 180 に描いてから整数倍で広げます (ピクセルの大きさがそろい、にじまない)。左右に動くスライムは、描くときだけピクセルの格子にそろいます。設定はゲームの設定 ▸ ゲーム設定 のいちばん下。",
+  "order": 32,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "pixel_art"
+    },
+    {
+      "author": "rm_engine",
+      "name": "tween"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1,
+            "parts": [
+              {
+                "type": "rm::pixel_art_x_2d::PixelScreen",
+                "data": {
+                  "enabled": true,
+                  "width": 320,
+                  "height": 180,
+                  "pixelsPerUnit": 16
+                }
+              }
+            ]
+          },
+          "sceneList": {
+            "scenes": [
+              "7b1e3c5a9d2f4e6a8c0b1d3f5a7c9e21"
+            ],
+            "open": "7b1e3c5a9d2f4e6a8c0b1d3f5a7c9e21"
+          }
+        }
+      }
+    ]
+  }
+}

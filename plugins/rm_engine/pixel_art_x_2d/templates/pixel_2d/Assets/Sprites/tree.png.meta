@@ -1,0 +1,7 @@
+{
+  "guid": "aeb00fec95f4405ab576db1a149d9b1a",
+  "name": "tree.png",
+  "import": {
+    "filter": "Sharp"
+  }
+}

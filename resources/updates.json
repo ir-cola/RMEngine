@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ドット絵: プラグイン「ドット絵」を足しました。2D のゲームの設定に「ドットの画面」(例 320 x 180 に描いてから整数倍で広げる・ピクセルの大きさをそろえる・描くときだけピクセルに合わせる)。新規作成に「ドット絵の見本 (2D)」",
+          "en": "Pixel art: added the Pixel Art plugin. 2D games get \"Pixel Screen\" in the game settings (draw at e.g. 320 x 180 and enlarge by a whole number, even pixel sizes, snap to pixels only when drawing). New project: \"Pixel Art Sample (2D)\""
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

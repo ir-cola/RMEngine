@@ -44,6 +44,8 @@
 #include "rm_engine/decals_x_physics/runtime/Register.h"
 #include "rm_engine/game_x_mesh_edit/runtime/Id.h"
 #include "rm_engine/game_x_mesh_edit/runtime/Register.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Id.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Register.h"
 #include "rm_engine/game_x_mesh_edit/runtime/Sliceable.h"
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles/runtime/Register.h"
@@ -345,7 +347,7 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 25);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラストを足した
+    CHECK(tree.templates.size() == 26);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・ドット絵の見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
@@ -416,6 +418,9 @@ RM_TEST(Template_ThePlugins) {
     registry.EndPlugin();
     registry.BeginPlugin(decals_x_physics::kPluginId.Id());  // (テンプレートのスクリプト 弾の跡を撃つ)
     decals_x_physics::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(pixel_art_x_2d::kPluginId.Id());  // (ゲームの設定の欄 ドットの画面)
+    pixel_art_x_2d::RegisterRuntime(registry);
     registry.EndPlugin();
     ScriptWorld scriptWorld;
     const RmApi scriptApi = MakeScriptApi(scriptWorld);
@@ -502,8 +507,10 @@ RM_TEST(Template_ThePlugins) {
             }
             GameSettings settings;
             reflect::Unknowns unknowns;
-            reflect::Load(settings, data.Get("settings"), &unknowns, &warnings);
+            settings.parts.SetTypes(GameSettingTypes(registry));  // (プラグインが足すゲームの設定の欄も)
+            LoadGameSettings(settings, data.Get("settings"), &unknowns, &warnings);
             CHECK(warnings.empty() && unknowns.Empty());
+            for (const Component& c : settings.parts.All()) CHECK(c.Known());
             CHECK(settings.space == "3d" || settings.space == "2d");
             // ゲームはシーンのカメラを通して見る。
             const SceneEntity* cam = scene.Find(static_cast<int>(settings.startCamera.id));

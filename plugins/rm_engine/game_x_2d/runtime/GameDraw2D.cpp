@@ -14,6 +14,7 @@
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_x_2d/runtime/Register.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/PixelView2D.h"
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "rm_engine/space2d/runtime/Renderer2D.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -67,7 +68,15 @@ private:
             images_.clear();
             renderer_ = {};
             pictureRenderer_ = {};
+            lowRenderer_ = {};
         }
+    }
+
+    // ドットの画面の大きさをログに (変わったときだけ: 書き出しの検査が見る)。
+    void TellPixel(const PixelView2D& p) {
+        if (p.width == toldPixel_.width && p.height == toldPixel_.height && p.dest.w == toldPixel_.dest.w && p.dest.h == toldPixel_.dest.h) return;
+        toldPixel_ = p;
+        log::Info("ドットの画面: 小さな絵 {} x {} に描いて {:.0f} x {:.0f} DIP に広げます", p.width, p.height, p.dest.w, p.dest.h);
     }
 
     // 画面分け・重ねる枠・映す絵 (GameDrawFrame::views: ScreenViews.h) は一覧の順に、カメラ (2D) のものだけ描く。
@@ -145,9 +154,21 @@ private:
         frame.viewport = {area.x, area.y, area.w, area.h};
         frame.camera = ViewOf(seen, cam.world, area.h);
         frame.clear = layer ? Color{0, 0, 0, 0} : BackgroundOf(seen, f.background);
+        // ドットの画面 (口 kPixelView2DPoint: ドット絵のプラグイン): 小さな絵に描いて広げる。映す絵と 3D の上の層は変えない。
+        std::optional<PixelView2D> pixel;
+        if (!into && !layer) {
+            pixel = AskPixelView(f.registry, {f.settings, frame.camera, frame.viewport, {0, 0, f.width, f.height}, PixelsPerDip(f.dc)});
+        }
+        ID2D1DeviceContext* low = pixel ? pixelPass_.Begin(dc, pixel->width, pixel->height) : nullptr;
+        if (!low) pixel.reset();
+        if (pixel) {
+            TellPixel(*pixel);
+            frame.viewport = {0, 0, static_cast<float>(pixel->width), static_cast<float>(pixel->height)};
+            frame.camera = pixel->camera;
+        }
         const WorldDraw2DFrame wf{.scene = f.scene,
                                   .placed = placed,
-                                  .dc = dc,
+                                  .dc = low ? low : dc,
                                   .generation = generation_,
                                   .images = images,
                                   .asset = f.asset,
@@ -163,6 +184,7 @@ private:
         CollectDraws(wf, drawers_.All(), drawn_);
         sprites_.clear();
         for (const Drawn2D& d : drawn_) sprites_.push_back(d.draw);
+        if (pixel) SnapDraws(sprites_, pixel->snap);  // (描くときだけピクセルの格子に)
         frame.sprites = sprites_;
         if (into) {
             pictureRenderer_.Render(dc, frame);
@@ -176,12 +198,23 @@ private:
                 if (l.space == game_production::DebugSpace::Space2D) debug_.push_back({{l.a.x, l.a.y}, {l.b.x, l.b.y}, l.color, 1.5f});
             }
         }
-        frame.debug = debug_;
         dc->PushAxisAlignedClip(D2D1::RectF(area.x, area.y, area.x + area.w, area.y + area.h), D2D1_ANTIALIAS_MODE_ALIASED);  // (枠の外に出さない)
+        if (pixel) {
+            lowRenderer_.Render(low, frame);
+            pixelPass_.End(dc, {area.x, area.y, area.w, area.h}, pixel->dest);
+            // デバッグの線と文字は広げた絵の上に、物と同じ場所に見えるカメラで (細いまま)。
+            space2d::RenderFrame2D over;
+            over.viewport = pixel->dest;
+            over.camera = pixel->camera;
+            over.camera.zoom *= pixel->dest.h / static_cast<float>(pixel->height);
+            over.clear = {0, 0, 0, 0};
+            frame = over;
+        }
+        frame.debug = debug_;
         renderer_.Render(dc, frame);
         // スクリプトの rm::Debug::Text (2D): 全部の上に (デバッグコンソールの lines script のとき)。
         if (f.debug) {
-            const space2d::ScreenRect sr{area.x, area.y, area.w, area.h};
+            const space2d::ScreenRect sr = frame.viewport;
             texts_.Draw(f.gfx, dc, f.debug->Texts(), game_production::DebugSpace::Space2D,
                         [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(frame.camera, sr, {p.x, p.y})); });
         }
@@ -233,6 +266,9 @@ private:
 
     space2d::Renderer2D renderer_;
     space2d::Renderer2D pictureRenderer_;  // 映す絵に描く (別の描き場: PictureTargets::BeginDrawing)
+    space2d::Renderer2D lowRenderer_;      // ドットの画面の小さな絵に描く (別の描き場: PixelPass2D)
+    PixelPass2D pixelPass_;
+    PixelView2D toldPixel_;  // (ログに出した小さな絵の大きさ: 変わったときだけ出す)
     uint64_t generation_ = 0;
     ID2D1DeviceContext* dc_ = nullptr;
     std::unordered_map<std::string, Loaded> images_;

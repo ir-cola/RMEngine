@@ -3,6 +3,7 @@
 // ここに 1 回書くだけ: 保存・読み込み・インスペクター・Undo はこの行たちから作る (rmgen)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/GameSettingParts.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -269,6 +270,14 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
+    // プラグインが足す欄 (GameSettingParts.h: ドット絵の「ドットの画面」…)。ファイルの "parts" に書く: 保存と読み込みは
+    // 下の SaveGameSettings / LoadGameSettings を通す (reflect::Save / Load はこれを書かない・読まない)。
+    RM_TRANSIENT() GameSettingParts parts;
 };
+
+// ゲームの設定の JSON (プラグインの欄 "parts" も)。`unknowns`: 知らないキー (reflect::Save / Load と同じ)。
+// 読む前に settings.parts.SetTypes で出ている型を渡しておく (渡していない型は読んだまま持つ)。
+json::Value SaveGameSettings(const GameSettings& settings, const reflect::Unknowns* unknowns);
+void LoadGameSettings(GameSettings& settings, const json::Value& v, reflect::Unknowns* unknowns = nullptr, reflect::Warnings* warnings = nullptr);
 
 }  // namespace rm::game_production

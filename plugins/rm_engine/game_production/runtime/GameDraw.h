@@ -57,6 +57,8 @@ struct GameDrawFrame {
     PictureTargets* pictures = nullptr;
     // デバッグの線 (ScriptWorld::hostLines: デバッグコンソールの lines・rm::Debug)。描き手が全部の上に描く。null: なし。
     const DebugDraw* debug = nullptr;
+    // ゲームの設定 (プラグインの欄 parts も: ドット絵の「ドットの画面」)。null: 無い (既定の描き方)。
+    const GameSettings* settings = nullptr;
 };
 
 class GameDrawer {
