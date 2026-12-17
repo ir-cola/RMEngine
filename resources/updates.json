@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.230",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "タイル: 当たりの「自分で描く」形を 2 つまで置けるようにしました (点の絵の下の「形 1 / 形 2」で選ぶ)。L 字や離れた 2 つの足場が 1 枚のタイルで作れます。Tiled の 2 つの当たりもそのまま読みます",
+          "en": "Tiles: a Custom collision can now have two shapes (pick Shape 1 / Shape 2 under the point editor), so one tile can be an L or two separate ledges. Tiled tiles with two collision shapes keep both"
+        }
+      ]
+    },
+    {
+      "version": "0.0.229",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "スクリプト: rm::Physics::Raycast の当たり (RayHit) に地面の種類を足しました。地形なら、当たったマスの一番濃い層の名前 (materialName) と場所 (material) が分かります (足音・砂ぼこり)",
+          "en": "Scripts: rm::Physics::Raycast hits (RayHit) now tell the ground kind. On terrain you get the name (materialName) and slot (material) of the strongest layer at the hit (footsteps, dust)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.228",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "地形の草: 草木の種類に「色のばらつき」を足しました。1 本 (束 1 つ) ごとに明るさと黄色みが少しずつ変わります (0 で今までと同じ)",
+          "en": "Terrain grass: added Color variation to foliage kinds. Each tuft gets a slightly different brightness and yellowness (0 keeps the old look)"
+        }
+      ]
+    },
+    {
       "version": "0.0.227",
       "date": "2026-12-17",
       "items": [

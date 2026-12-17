@@ -81,6 +81,7 @@ void SetTileShapeFrom(TileInfo& info, const std::vector<std::vector<Vec2>>& poly
     for (const auto& p : polygons)
         if (p.size() >= 3) used.push_back(&p);
     info.points.clear();
+    info.points2.clear();
     if (used.empty()) {
         info.shape = TileShape::None;
         return;
@@ -138,17 +139,31 @@ void SetTileShapeFrom(TileInfo& info, const std::vector<std::vector<Vec2>>& poly
         info.shape = TileShape::None;
         return;
     }
-    if (merged && used.size() > 1) *merged = true;
     // (凸包が四角いっぱいなどになったら決まった形で)
     TileInfo again;
     if (used.size() > 1 || hull.size() != used[0]->size()) {
         SetTileShapeFrom(again, {hull});
         if (again.shape != TileShape::Custom) {
+            if (merged && used.size() > 1) *merged = true;
             info.shape = again.shape;
             return;
         }
     }
     info.shape = TileShape::Custom;
+    if (used.size() == 2) {  // (2 つ: 自分で描く形の 1 つ目と 2 つ目。それぞれ包む凸の形)
+        std::vector<Vec2> hulls[2];
+        for (int k = 0; k < 2; ++k) {
+            std::vector<Vec2> one;
+            for (const Vec2& q : *used[static_cast<size_t>(k)]) one.push_back({std::clamp(q.x, 0.f, 1.f), std::clamp(q.y, 0.f, 1.f)});
+            hulls[k] = ConvexHull(std::move(one));
+        }
+        if (hulls[0].size() >= 3 && hulls[1].size() >= 3) {
+            info.points = std::move(hulls[0]);
+            info.points2 = std::move(hulls[1]);
+            return;
+        }
+    }
+    if (merged && used.size() > 1) *merged = true;
     info.points = std::move(hull);
 }
 

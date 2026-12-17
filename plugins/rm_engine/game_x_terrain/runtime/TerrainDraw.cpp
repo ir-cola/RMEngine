@@ -387,8 +387,9 @@ private:
     }
 
     // 草の置き場所を区画の四角ごとに分けて GPU に置く (四角の中も乱数の順のまま: 遠い四角は先頭から一部だけ描く)。
+    // `tint`: 種類の「色のばらつき」(1 本ずつの色の掛け算: terrain::PlantTint)。
     std::vector<Built::Plants::Block> GrassBlocks(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, int cx, int cz,
-                                                  const std::vector<terrain::PlantPlace>& places) {
+                                                  const std::vector<terrain::PlantPlace>& places, float tint) {
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
         const Vec3 corner = terrain::ChunkCorner(t, cx, cz);
         std::array<std::vector<space3d::BundlePlace>, kGrassBlocks * kGrassBlocks> parts;
@@ -401,7 +402,8 @@ private:
             const int bx = std::clamp(static_cast<int>((q.x - corner.x) / span * kGrassBlocks), 0, kGrassBlocks - 1);
             const int bz = std::clamp(static_cast<int>((q.z - corner.z) / span * kGrassBlocks), 0, kGrassBlocks - 1);
             const size_t i = static_cast<size_t>(bz * kGrassBlocks + bx);
-            parts[i].push_back({q.x, q.y, q.z, q.yaw, q.scale});
+            const Vec3 c = terrain::PlantTint(q.x, q.z, tint);
+            parts[i].push_back({q.x, q.y, q.z, q.yaw, q.scale, c.x, c.y, c.z});
             Built::Plants::Block& bl = out[i];
             bl.lo = {std::min(bl.lo.x, q.x), std::min(bl.lo.y, q.y), std::min(bl.lo.z, q.z)};
             bl.hi = {std::max(bl.hi.x, q.x), std::max(bl.hi.y, q.y), std::max(bl.hi.z, q.z)};
@@ -482,7 +484,7 @@ private:
                             p.hi = {std::max(p.hi.x, q.x), std::max(p.hi.y, q.y), std::max(p.hi.z, q.z)};
                         }
                         if (!p.places.empty() && !tree) {
-                            p.blocks = GrassBlocks(f, t, cx, cz, p.places);
+                            p.blocks = GrassBlocks(f, t, cx, cz, p.places, kind.colorVariation);
                         } else if (!p.places.empty()) {  // (木: 遠い木の板)
                             std::vector<space3d::BundlePlace> gpu;
                             gpu.reserve(p.places.size());

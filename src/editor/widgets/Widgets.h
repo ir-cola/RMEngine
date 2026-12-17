@@ -412,9 +412,9 @@ bool TileBits(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitma
 // 形の点を置く (タイルの当たりの「自分で描く」): `r` (正方形) に画像 `bitmap` の一部 `source` (ピクセル) を拡大して描き、
 // 包む形 `outline` (点 0〜1、Y が上。呼ぶ側が凸にしたもの) と点 `points` を重ねる。左クリック: 点を足す (点の上なら
 // つかんで動かす)・右クリック: 近い点を消す。変わり終えた (離した・消した) フレームに true。ドラッグの間も
-// `points` は動く (呼ぶ側の写しを渡す)。
+// `points` は動く (呼ぶ側の写しを渡す)。`other`: 編集していないもう 1 つの形 (薄く描くだけ。空: 無し)。
 bool ShapePoints(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bitmap* bitmap, const ui::Rect& source, bool crisp,
-                 std::span<const Vec2> outline, std::vector<Vec2>& points);
+                 std::span<const Vec2> outline, std::vector<Vec2>& points, std::span<const Vec2> other = {});
 
 // コマの帯 (コマのクリップ集の並び): 画像の一部 (`cells`: ビットマップのピクセル) を左から右へ (幅で折り返す) 小さく並べ、
 // 下にコマの番号 `labels`。`current`: 強調する番号 (-1: 無し。再生の今のコマ)。× (マウスを載せると出る) か右クリックで

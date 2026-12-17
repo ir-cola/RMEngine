@@ -57,6 +57,11 @@
 //   rm::Physics::GravityHere g = rm::Physics::GravityAt(position);  // その場所の重力 (g.gravity m/s²・g.from どの形の場か・g.field)
 //   rm::Vec3 up = rm::Character::Up(self);                // キャラクターの上 (重力の反対へ回る)
 //   rm::Physics::SetGravityFieldEnabled(gate, false);     // 重力の場を切る (重力の向きを変えるスイッチ)
+// 当たった所の地面の種類 (材質)。版 8 (古いエンジンでは material = -1・materialName は空のまま):
+//   if (rm::Physics::Raycast(feet, {0, -1, 0}, 2.0f, &hit)) {
+//       hit.materialName;  // 地形: そのマスの一番濃い層の名前 ("草地" など。足音・砂ぼこり)。ほかの物: 空 (後で「物の性質」)
+//       hit.material;      // 地形: その層の場所 (0〜)。材質の無い物: -1
+//   }
 //
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
@@ -65,6 +70,8 @@
 #include "RM.h"
 #include "RMPhysicsAbi.h"
 
+#include <algorithm>
+#include <string>
 #include <vector>
 
 namespace rm {
@@ -78,12 +85,16 @@ inline const RmPhysicsApi4* Api4() { return Part<RmPhysicsApi4>(RM_PART_PHYSICS,
 inline const RmPhysicsApi5* Api5() { return Part<RmPhysicsApi5>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION5); }
 inline const RmPhysicsApi6* Api6() { return Part<RmPhysicsApi6>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6); }
 inline const RmPhysicsApi7* Api7() { return Part<RmPhysicsApi7>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7); }
+inline const RmPhysicsApi8* Api8() { return Part<RmPhysicsApi8>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8); }
 }  // namespace detail
 
 struct RayHit {
     Entity entity;
     Vec3 point{0, 0, 0}, normal{0, 0, 0};
     float distance = 0;
+    // 当たった所の材質 (Raycast / RaycastIgnoring だけ。版 8): 地形はそのマスの一番濃い層の場所 (0〜) と名前。無い: -1 と空。
+    int material = -1;
+    std::string materialName;
 };
 namespace detail {
 inline void ReadHit(const RmRayHit& h, RayHit* hit) {
@@ -91,6 +102,26 @@ inline void ReadHit(const RmRayHit& h, RayHit* hit) {
     hit->point = {h.point[0], h.point[1], h.point[2]};
     hit->normal = {h.normal[0], h.normal[1], h.normal[2]};
     hit->distance = h.distance;
+}
+// 材質つきのレイ (版 8)。null: 版 8 の無いエンジン (呼ぶ側が前の版で)。
+inline const RmPhysicsApi8* RayWithMaterial(RayHit* hit) { return hit ? Api8() : nullptr; }
+inline bool RaycastMaterial(const RmPhysicsApi8* a, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RayHit* hit) {
+    RmRayHit h{};
+    int32_t material = -1;
+    char small[64];
+    uint32_t length = 0;
+    if (!a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, &h, &material, small, sizeof(small), &length)) return false;
+    ReadHit(h, hit);
+    hit->material = material;
+    if (length < sizeof(small)) {
+        hit->materialName.assign(small, length);
+    } else {  // (長い名前: もう一度)
+        std::string big(static_cast<size_t>(length) + 1, '\0');
+        a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, &h, &material, big.data(), static_cast<uint32_t>(big.size()), &length);
+        big.resize(std::min<size_t>(length, big.size() - 1));
+        hit->materialName = std::move(big);
+    }
+    return true;
 }
 }  // namespace detail
 
@@ -115,9 +146,10 @@ inline bool SetVelocity(Entity e, Vec3 velocity) {
     const RmPhysicsApi* a = detail::Api();
     return a && a->setVelocity(rm::Api()->ctx, e.id, v) != 0;
 }
-// 光線に沿った最初のもの (トリガーは除く)。`maxDistance` までの距離で調べる。
+// 光線に沿った最初のもの (トリガーは除く)。`maxDistance` までの距離で調べる。`hit` に当たった所の材質 (地面の種類) も。
 inline bool Raycast(Vec3 origin, Vec3 direction, float maxDistance, RayHit* hit = nullptr) {
     const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    if (const RmPhysicsApi8* m = detail::RayWithMaterial(hit)) return detail::RaycastMaterial(m, o, d, maxDistance, 0, hit);
     RmRayHit h{};
     const RmPhysicsApi* a = detail::Api();
     if (!a || !a->raycast(rm::Api()->ctx, o, d, maxDistance, &h)) return false;
@@ -132,6 +164,7 @@ inline bool Raycast(Vec3 origin, Vec3 direction, float maxDistance, RayHit* hit 
 // Raycast と同じ。ただし `ignore` の体 (自分のキャラクター) には当たらない。
 inline bool RaycastIgnoring(Vec3 origin, Vec3 direction, float maxDistance, Entity ignore, RayHit* hit = nullptr) {
     const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    if (const RmPhysicsApi8* m = detail::RayWithMaterial(hit)) return detail::RaycastMaterial(m, o, d, maxDistance, ignore.id, hit);
     RmRayHit h{};
     const RmPhysicsApi2* a = detail::Api2();
     if (!a || !a->raycastIgnoring(rm::Api()->ctx, o, d, maxDistance, ignore.id, &h)) return false;

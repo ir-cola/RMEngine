@@ -57,6 +57,9 @@ physics::StaticGeometry ChunkGeometry(const terrain::TerrainData& t, int cx, int
         for (int i = 0; i + 1 < n; ++i) g.materials[static_cast<size_t>(j) * (n - 1) + i] = static_cast<uint8_t>(terrain::DominantLayer(t, px0 + i, pz0 + j));
     }
     geometry.heightGrids.push_back(std::move(g));
+    // 材質の名前 = 層の名前 (光線の RayHit::materialName・スクリプトの rm::Physics::Raycast の地面の種類)。
+    geometry.materialNames.reserve(t.layers.size());
+    for (const terrain::TerrainLayer& l : t.layers) geometry.materialNames.push_back(l.name);
     return geometry;
 }
 
@@ -69,7 +72,11 @@ uint64_t ChunkGridVersion(const terrain::TerrainData& t, int cx, int cz) {
             for (int b = 0; b < 8; ++b) h = (h ^ ((v >> (b * 8)) & 0xFF)) * 1099511628211ull;
         }
     }
-    for (const terrain::TerrainLayer& l : t.layers) h = (h ^ static_cast<uint32_t>(l.id)) * 1099511628211ull;  // (層の並び: マスの材質の場所)
+    for (const terrain::TerrainLayer& l : t.layers) {  // (層の並び: マスの材質の場所。名前: 材質の名前)
+        h = (h ^ static_cast<uint32_t>(l.id)) * 1099511628211ull;
+        for (const char ch : l.name) h = (h ^ static_cast<uint8_t>(ch)) * 1099511628211ull;
+        h = (h ^ 0xFFu) * 1099511628211ull;  // (名前の切れ目)
+    }
     return h == 0 ? 1 : h;
 }
 

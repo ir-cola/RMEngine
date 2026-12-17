@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <numbers>
 
@@ -192,6 +193,41 @@ RM_TEST(Foliage_GrassBladeColorsDarkAtTheFoot) {
         if (c > 0 && at(c, 0, 1) != at(0, 0, 1)) differ = true;
     }
     CHECK(differ);  // 葉ごとに色合いが違う
+}
+
+// 1 本ずつの色のばらつき (PlantTint): 強さ 0 (と数でない) はいつも 1・同じ場所は同じ色・場所で違う・幅は強さに比例して
+// 決まった範囲・黄色み (赤 >= 緑 >= 青 の向き)・範囲の外の強さは 1 に収める。種類のファイルの往復。
+RM_TEST(Foliage_PlantTintVariesByPlaceAndZeroKeepsTheColor) {
+    for (float x : {0.f, 1.5f, -3.25f, 100.f}) {
+        const Vec3 c = PlantTint(x, x * 0.7f, 0.f);
+        CHECK(c.x == 1 && c.y == 1 && c.z == 1);
+        const Vec3 n = PlantTint(x, 2.f, std::numeric_limits<float>::quiet_NaN());
+        CHECK(n.x == 1 && n.y == 1 && n.z == 1);
+    }
+    const Vec3 a = PlantTint(3.5f, 7.25f, 1.f), b = PlantTint(3.5f, 7.25f, 1.f);
+    CHECK(a.x == b.x && a.y == b.y && a.z == b.z);
+    CHECK(PlantTint(3.5f, 7.25f, 5.f).y == a.y);  // (1 に収める)
+    bool differ = false;
+    float lo = 10, hi = 0;
+    for (int i = 0; i < 400; ++i) {
+        const float x = static_cast<float>(i % 20) * 0.8f, z = static_cast<float>(i / 20) * 0.8f;
+        const Vec3 c = PlantTint(x, z, 1.f);
+        if (c.y != a.y) differ = true;
+        lo = std::min(lo, c.y);
+        hi = std::max(hi, c.y);
+        CHECK(c.z <= c.y + 1e-6f && c.y <= c.x + 1e-6f);  // 黄色みは赤を上げ青を下げる
+        CHECK(c.y >= (1 - kTintLight) * 0.99f && c.x <= (1 + kTintLight) * (1 + 0.5f * kTintWarm) + 1e-4f);
+        CHECK(c.z >= (1 - kTintLight) * (1 - kTintWarm) - 1e-4f);
+    }
+    CHECK(differ);
+    CHECK(hi - lo > kTintLight);  // 明るさが広くばらつく
+    FoliageFile f;
+    f.shape = FoliageShape::Grass;
+    f.colorVariation = 0.35f;
+    std::string err;
+    const std::optional<FoliageFile> back = ReadFoliageFile(WriteFoliageFile(f), &err);
+    CHECK(back.has_value() && Close(back->colorVariation, 0.35f));
+    CHECK(FoliageFile{}.colorVariation == 0.f);  // 既定は今までと同じ色
 }
 
 RM_TEST(Foliage_TerrainFileRoundTripsDensityAndPlants) {

@@ -147,8 +147,9 @@ struct MeshIn  { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOOR
 // ppos / pnrm: 物に付いた模様の場所と向き (プラグインの手 Surface の ppos・pn。天候の濡れの点や雪のまだら)。物の空間の
 // 休みの姿勢の位置に world の軸ごとの大きさを掛けたもの (メートル): 物が動いても回っても変わらない - 模様が物に付いて動く
 // (2026-12-09: 前はワールドの位置で、動く物の上を染みが滑った)。向きは同じ空間の法線 (どの面に貼るかを選ぶだけ)。
+// tint: 描く色に掛ける rgb (草の束の 1 本ずつの色のばらつき: BundlePlace の r g b。ほかは 1)。
 struct MeshOut { float4 pos : SV_Position; float3 nrm : NORMAL; float2 uv : TEXCOORD0; float3 wpos : TEXCOORD2; nointerpolation uint2 draw : DRAW;
-                 float3 ppos : TEXCOORD3; float3 pnrm : TEXCOORD1; };
+                 float3 ppos : TEXCOORD3; float3 pnrm : TEXCOORD1; nointerpolation float3 tint : TINT; };
 // 頂点 `i` (動かした後: 骨・形) を描く。`rest` / `restNrm`: その頂点の休みの姿勢 (頂点バッファのまま。模様の場所)。
 MeshOut MeshAt(MeshIn i, float3 rest, float3 restNrm) {
     LoadPlace(i.draw.x);
@@ -159,6 +160,7 @@ MeshOut MeshAt(MeshIn i, float3 rest, float3 restNrm) {
     o.wpos = w.xyz;
     o.uv = i.uv;
     o.draw = i.draw.xy;
+    o.tint = float3(1, 1, 1);
     const float3 scale = float3(length(world._11_21_31), length(world._12_22_32), length(world._13_23_33));  // (world の列 = 物の軸)
     o.ppos = rest * scale;
     o.pnrm = restNrm / max(scale, 1e-6);  // (伸ばした空間の法線: 大きさの逆数を掛ける)
@@ -168,7 +170,7 @@ MeshOut MeshVS(MeshIn i) { return MeshAt(i, i.pos, i.nrm); }
 )"  // (1 つのリテラルは 16 KB まで: 続きは隣のリテラルにつなぐ)
                                    R"(
 // 草の束 (Renderer3D.h の BundleDraw)。束ごとの数 (b7: x 物、y 材質) と、置き場所の列 (t12: 1 つ = float4 2 つ。
-// xyz 場所、w Y の回りの向き / x 大きさ)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
+// xyz 場所、w Y の回りの向き / x 大きさ、yzw 色の掛け算)。頂点を大きさで伸ばし、Y の回りに回して置き場所へ動かしてから、束の物の world。
 // (DRAW のスロットは読まない)。風の揺れ (bundleSway: xz 曲げる向き × 強さ、y 速さ (回 / 秒)、w メッシュの高さ。bundleTime.x 秒):
 // 頂点の高さ (メッシュの一番上で 1) の 2 乗で曲げる (根元は動かない)。少しはいつも傾け、残りは風下へ流れる大きなうねり
 // (突風の帯: 草原一面がそろって波打つ。波の長さ 25 m ほど) と、束ごとの小さなそよぎ。曲がった所は法線も風下へ倒す
@@ -200,6 +202,7 @@ MeshOut BundleAt(MeshIn i, uint iid, float time) {
         bo.wpos = wp;
         bo.uv = float2((k + i.uv.x) / n, i.uv.y);
         bo.draw = bundleDraw.xy;
+        bo.tint = b.yzw;
         bo.ppos = wp;
         bo.pnrm = bo.nrm;
         return bo;
@@ -231,6 +234,7 @@ MeshOut BundleAt(MeshIn i, uint iid, float time) {
     o.wpos = w.xyz;
     o.uv = i.uv;
     o.draw = bundleDraw.xy;
+    o.tint = b.yzw;
     o.ppos = still;
     o.pnrm = o.nrm;
     return o;
@@ -470,6 +474,7 @@ float4 Paint(MeshOut i) {
 float4 MeshPS(MeshOut i) : SV_Target {
     LodDither(i.pos, i.draw.x);
     LoadLook(i.draw);
+    color.rgb *= i.tint;  // (草の 1 本ずつの色: 画面の色に掛ける。ほかは 1)
     aoNow = paint.y < 0.5 ? AmbientOcclusionAt(i.pos) : 1;  // (AO の深度は不透明の材質だけ: 穴の開く・透ける材質には掛けない)
     const float2 meshUv = i.uv;
     i.uv = i.uv * uvMove.xy + uvMove.zw;  // 材質の絵の繰り返しとずらし (どの絵も、法線の向きの計算も、この uv で)
@@ -836,6 +841,7 @@ MeshOut PatchVS(MeshIn i, uint iid : SV_InstanceID) {
     o.wpos = w.xyz;
     o.uv = p / max(last, 1);
     o.draw = patchDraw.xy;
+    o.tint = float3(1, 1, 1);
     o.ppos = o.wpos;  // (TerrainPS はワールドの位置を使う)
     o.pnrm = o.nrm;
     return o;

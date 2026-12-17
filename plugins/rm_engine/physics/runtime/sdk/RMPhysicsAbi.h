@@ -125,6 +125,18 @@ typedef struct RmPhysicsApi7 {
     int (*gravityFieldEnabled)(void* ctx, uint64_t entity);
 } RmPhysicsApi7;
 
+/* 物理、版 8: 版 7 のすべて (先頭に同じ並びで) と、当たった所の材質 (地面の種類) つきのレイ (docs/TERRAIN.md。足音・砂ぼこり)。
+ * material: 当たった所の材質の番号 (地形: そのマスの一番濃い層の場所 0〜。材質の無い物: -1)。
+ * name: 材質の名前 (地形: 層の名前。部品のコライダーは後で「物の性質」の名前。今は空) を capacity バイトまで (終わりに 0)。
+ * nameLength: 名前の長さ (終わりの 0 を除く)。capacity 以上なら名前は途中で切ってある (大きな入れ物でもう一度呼ぶ)。
+ * ignore: そのエンティティの体には当たらない (0: 除かない)。当たらない: 0 (material と name は変えない)。 */
+#define RM_PART_PHYSICS_VERSION8 8u
+typedef struct RmPhysicsApi8 {
+    RmPhysicsApi7 v7;
+    int (*raycastMaterial)(void* ctx, const float origin[3], const float direction[3], float maxDistance, uint64_t ignore, RmRayHit* hit,
+                           int32_t* material, char* name, uint32_t capacity, uint32_t* nameLength);
+} RmPhysicsApi8;
+
 #ifdef __cplusplus
 }
 #endif

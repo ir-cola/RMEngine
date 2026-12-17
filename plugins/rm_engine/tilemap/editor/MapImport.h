@@ -88,7 +88,7 @@ bool IsImportableMap(std::string_view fileName);
 std::string JoinMapPath(std::string_view folder, std::string_view path);
 std::string MapFolderOf(std::string_view path);
 // タイルの中の形 (0〜1、Y が上) の並び → 当たりの形。四角いっぱい・半分・直角三角形は決まった形に、
-// ほかは 1 つの凸の多角形 (いくつもあれば合わせた凸包) に。形が無い: None。合わせた: *merged = true。
+// ほかは凸の多角形 (2 つなら自分で描く形の 1 つ目と 2 つ目。3 つ以上は合わせた凸包) に。形が無い: None。合わせた: *merged = true。
 void SetTileShapeFrom(TileInfo& info, const std::vector<std::vector<Vec2>>& polygons, bool* merged = nullptr);
 // LDtk のタイルの印のうち、当たりにする名前 (大文字小文字は見ない): solid・wall・collision・collider・
 // block・ground・platform・obstacle。

@@ -212,6 +212,13 @@ const JPH::PhysicsMaterialList& GridMaterials() {
     return *list;
 }
 
+// 物体 `body` の材質の番号 `material` の名前 (StaticGeometry::materialNames)。無い: 空。
+std::string MaterialNameOf(const std::unordered_map<uint32_t, std::vector<std::string>>& names, uint32_t body, int material) {
+    const auto it = names.find(body);
+    if (it == names.end() || material < 0 || static_cast<size_t>(material) >= it->second.size()) return {};
+    return it->second[static_cast<size_t>(material)];
+}
+
 int GridMaterialIndex(const JPH::PhysicsMaterial* m) {
     const JPH::PhysicsMaterialList& list = GridMaterials();
     for (size_t i = 0; i < list.size(); ++i) {
@@ -803,6 +810,8 @@ struct PhysicsWorld::Impl {
     std::unordered_map<int, BodyRec> bodies;   // エンティティごと
     std::unordered_map<int, CharRec> chars;    // エンティティごと
     std::unordered_map<uint32_t, int> owner;   // 物体 (Key) -> エンティティ (キャラクターの内側の物体も)
+    // ほかのプラグインの動かない形の材質の名前 (StaticGeometry::materialNames。物体 (Key) ごと。名前の無い物体は入れない)。
+    std::unordered_map<uint32_t, std::vector<std::string>> materialNames;
     std::unordered_set<uint32_t> triggers;     // トリガーである物体
     struct MeshEntry {
         JPH::RefConst<JPH::Shape> shape;  // null: 読めない (1 度だけ知らせる)
@@ -1298,6 +1307,7 @@ struct PhysicsWorld::Impl {
         contacts.Forget(Key(it->second.id));
         contacts.surfaces.erase(Key(it->second.id));
         owner.erase(Key(it->second.id));
+        materialNames.erase(Key(it->second.id));
         statics.erase(it);
     }
 
@@ -1555,6 +1565,7 @@ struct PhysicsWorld::Impl {
             return statics.end();
         }
         owner[Key(body)] = key.first;
+        if (!g.materialNames.empty()) materialNames[Key(body)] = g.materialNames;
         StaticRec rec{body, version, at.scale, at.pose.position, at.turn, false};
         rec.oneWay = g.oneWay;
         rec.oneWayUp = g.oneWayUp;
@@ -2671,6 +2682,7 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 dire
         out.material = GridMaterialIndex(body.GetShape()->GetMaterial(hit.mSubShapeID2));
     }
     if (const auto o = w.owner.find(Key(hit.mBodyID)); o != w.owner.end()) out.entity = o->second;
+    out.materialName = MaterialNameOf(w.materialNames, Key(hit.mBodyID), out.material);
     return out;
 }
 
@@ -2697,8 +2709,12 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::SphereCast(Vec3 origin, Vec3 d
     const JPH::Vec3 axis = h.mPenetrationAxis;
     out.normal = axis.LengthSq() > 1e-12f ? R(-axis.Normalized()) : Vec3{-d.x, -d.y, -d.z};
     const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), h.mBodyID2);
-    if (lock.Succeeded()) out.entity = static_cast<int>(lock.GetBody().GetUserData());
+    if (lock.Succeeded()) {
+        out.entity = static_cast<int>(lock.GetBody().GetUserData());
+        out.material = GridMaterialIndex(lock.GetBody().GetShape()->GetMaterial(h.mSubShapeID2));
+    }
     if (const auto o = w.owner.find(Key(h.mBodyID2)); o != w.owner.end()) out.entity = o->second;
+    out.materialName = MaterialNameOf(w.materialNames, Key(h.mBodyID2), out.material);
     return out;
 }
 
