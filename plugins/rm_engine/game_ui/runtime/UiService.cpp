@@ -2,6 +2,7 @@
 
 #include "rm_engine/game_ui/runtime/KanaConvert.h"
 
+#include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 
@@ -857,7 +858,7 @@ void StepMotion(game_production::Scene& scene, float dt, UiMotionWorld& world) {
             }
             m->seen = shown;
             if (phase != UiMotionPhase::Still) {
-                m->time += std::max(dt, 0.f);
+                m->time += std::max(dt, 0.f) * game_production::MotionSpeed();  // (遊ぶ人の「動きを減らす」: 速く終える)
                 const bool showing = phase == UiMotionPhase::Showing;
                 const UiTransition& tr = showing ? m->show : m->hide;
                 live = TransitionAt(tr, showing, m->time);
@@ -934,6 +935,7 @@ UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, cons
     const float ky = settings.display.height > 0 ? size.y / static_cast<float>(settings.display.height) : 1.f;
     s.safeTopLeft = {settings.display.safeAreaTopLeft.x * kx, settings.display.safeAreaTopLeft.y * ky};
     s.safeBottomRight = {settings.display.safeAreaBottomRight.x * kx, settings.display.safeAreaBottomRight.y * ky};
+    s.textHeight = &KnownTextHeight;  // (「文字に合わせて伸ばす」の枠: 描き手が測った高さ)
     return s;
 }
 

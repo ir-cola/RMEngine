@@ -2347,7 +2347,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 ### 遊ぶ人の設定のファイル (options.json) と、名前で決まる LOD (2026-12-17。版 0.0.204。docs/LOD.md・ACCESSIBILITY.md 2-a)
 
 - **名前の決まり (naming convention)** — 形の名前の終わりの `_LOD1` で段を決める (Unity・Unreal と同じ)。モデルを作るソフトに LOD の考えが無くても、名前だけで伝わる
-- **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"graphics":{...},"accessibility":{...}}` のように組ごとにキーを持つ。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
+- **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"groups":{"graphics":{...},"accessibility":{...}}}` のように組ごとにキーを持つ (書くのはゲームの既定と違う値だけ)。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
 - **作る人と遊ぶ人の 2 段** — ゲームの設定に既定の値と「遊ぶ人に選ばせる」。式 `LodBiasOf` は 1 か所で、書き出したゲームとエディターのゲームビューの両方が使う
 - **どこ** — `game_production/runtime/PlayerOptions.*`・`game_x_3d/runtime/GraphicsOptions.*`・`space3d/runtime/MeshLod.*` (`LodOfName`)・`Mesh.cpp` (`SortByMaterial` が段ごとに分ける)
 ### 重力の場: 場所ごとの重力・Jolt の重力を 0 にして力で掛ける・形の一番近い面・キャラクターの上を回す・遅れて回る上 (2026-12-17。版 0.0.205〜0.0.206。docs/GRAVITY.md)
@@ -2360,6 +2360,14 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **重なりを混ぜる (G3)** — 場を「優先度 → 範囲のある → 近い」の順に並べ、先頭から「効く割合 (境目の幅の中で縁へ 1 → 0)」の分だけ使い、残りの割合を次へ回す (最後に残った割合がシーンの重力)。同じ組を「距離で混ぜる」ときは重み 1 / 距離² の平均、「足す」ときは和。割合がまっすぐ 0 へ行くので、縁や真ん中で向きが飛ばない
 - **遅れて追う・遅れて回る上 (簡易カメラ)** — 位置は 1 - e^(-dt/時間) で近づけ、まだ「離れてよい距離」より遠ければその距離まで引き寄せる。上の向きは球面で (軸 = 今の上 × 合わせたい上) 同じ割合だけ回し、「ずれてよい角度」を超えないよう合わせたい上の側から戻す。上が回ったぶん「ヨー 0 の前」も一番小さい回転 (`FromToRotation`) で運ぶので画面がねじれない
 - **どこ** — `plugins/rm_engine/physics/runtime/Gravity.*` (純粋)・`PhysicsWorld.cpp` (`CollectFields`・`SurfaceOf`・`ApplyFieldGravity`・`TurnUp`・`AlignBodies`)・`easy_controls/runtime/sdk/RMEasy.h` (`PlaneRelative`・`FollowWithin`・`TurnUpWithin` など)、`tests/TestGravity.cpp`・`TestGravityWalk.cpp`
+### 色覚の補正: Machado (2009) の見え方の真似・daltonize・Direct2D の ColorMatrix で画面の最後に 1 回 (2026-12-17。版 0.0.217。docs/ACCESSIBILITY.md 2-d)
+
+- **何か** — 色の見分けにくさ (P 型・D 型・T 型) を持つ遊ぶ人のために、ゲームの画面全体 (3D・2D・UI) の色を少し動かす。作る人には逆に「その見え方の真似」を掛けて、色の分かれ方を確かめてもらう
+- **見え方の真似 (Machado, Oliveira, Fernandes 2009)** — 目の 3 つの錐体の感じ方のずれを、RGB の 3×3 の行列 1 つで近似する。重さ (0〜1) は単位行列と混ぜる。どの行も和が 1 なので灰色 (r = g = b) は変わらない
+- **補正 (daltonize)** — 真似で失われる差 (元 − 真似 = (I − S) c) を、まだ見分けられる軸へ足す: M = I + E (I − S)。赤と緑が近くなる P・D 型は緑と青へ、青と黄の T 型は赤と緑へ移す。これも 3×3 の行列 1 つで、強さは単位行列と混ぜる
+- **画面の最後に掛ける** — 描き終えた画面の場所を写し (ID2D1Bitmap1::CopyFromBitmap)、Direct2D の ColorMatrix エフェクト (5×4 の行列。行ベクトル × 行列なので 3×3 は転置して入れる) を通して、同じ所へ上書き (D2D1_COMPOSITE_MODE_SOURCE_COPY) で描き戻す。単位行列なら何もしない
+- **画面のフラッシュ** — 色を強さ × 残りの割合で全体に重ねるだけ。時間はゲームの時間の倍率を掛けない秒。遊ぶ人の「点滅・フラッシュ」(倍率) は、このフラッシュと空の雷の光に掛ける
+- **どこ** — `plugins/rm_engine/game_production/runtime/ScreenColor.*` (純粋)・`ScreenFinish.*` (描く)・`ScriptScreen.*`・`sdk/RMScreen.h`、`accessibility/runtime/Register.cpp` (遊ぶ人の値を書く)、`tests/TestAccessibility.cpp`
 
 ## 追記の記録
 
@@ -2378,6 +2386,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 | 2026-12-17 | 自動の LOD (辺をつぶす quadric の簡略化・meshoptimizer・点を共有して番号だけ段ごと・中身から作る鍵のキャッシュ) を足した |
 | 2026-12-17 | 重力の場の重なりを混ぜる (割合の残りを次の場へ回す・1 / 距離² の重みの平均) を足した |
 | 2026-12-17 | 重力の場 (場所ごとの重力・Jolt の重力を 0 にして AddForce・VehicleConstraint::OverrideGravity・CollideShape で形の一番近い面・CharacterVirtual::SetUp・遅れて追う点と回る上の上限) を足した |
+| 2026-12-17 | 色覚の補正 (Machado 2009 の見え方の真似・daltonize・Direct2D の ColorMatrix で画面の最後に 1 回) と画面のフラッシュ を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
 | 2026-12-16 | 向心 Catmull-Rom で点の間を曲線にする・ペンのメッセージを自分で読む (ui::PenRouter)・WIC の PNG が RGBA を受け取らないこと を足した |

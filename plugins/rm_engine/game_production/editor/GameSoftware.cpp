@@ -43,6 +43,7 @@
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 #include "base/Version.h"
+#include "rm_engine/game_production/runtime/ScreenFinish.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <cstdlib>
@@ -709,6 +710,9 @@ public:
         for (const auto& b : host_.Registry().Contributions<ExportBaker>(kExportBakePoint)) {
             if (b.item->needsPlugin && std::any_of(assets.begin(), assets.end(), [&](const ExportAsset& a) { return b.item->needsPlugin(a); })) add(b.plugin);
         }
+        // 遊ぶ人の設定の組を出すプラグイン (アクセシビリティ …): 入っていればゲームに入れる (外したいときは Hub で外す)。
+        // .rmpf の記録 (UsedPlugins) には入れない: 記録すると、外したエンジンでプロジェクトを開けなくなる。
+        for (const auto& g : host_.Registry().Contributions<PlayerOptionGroup>(kPlayerOptionPoint)) add(g.plugin);
         // 書き出しの設定で入れる物 (デバッグコンソールを入れる)。
         for (const auto& x : host_.Registry().Contributions<ExportInclude>(kExportIncludePoint)) {
             if (x.item->wanted && x.item->wanted(exportSettings_)) add(x.plugin);
@@ -1323,7 +1327,28 @@ public:
                                            : Tr(L"Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)"))) {
             scripts_.ToggleDebugger();
         }
-        if (r.Right() - x > 80) {
+        // 見え方を確かめる (docs/ACCESSIBILITY.md 2-d): 色覚の見え方の真似を Play 中のゲームビューに掛ける。保存しない。
+        float right = r.Right();
+        if (r.Right() - x > 260) {
+            const Rect vision{r.Right() - 148, y, 140, 26};
+            right = vision.x - 4;
+            const ColorVision now = VisionPreview();
+            const std::wstring label = now == ColorVision::Protan   ? Tr(L"見え方: P 型")
+                                       : now == ColorVision::Deutan ? Tr(L"見え方: D 型")
+                                       : now == ColorVision::Tritan ? Tr(L"見え方: T 型")
+                                                                    : Tr(L"見え方: そのまま");
+            if (editor::w::Button(c, "vision_preview", vision, label,
+                                  now == ColorVision::None ? editor::w::ButtonKind::Secondary : editor::w::ButtonKind::Primary)) {
+                SetVisionPreview(now == ColorVision::None     ? ColorVision::Protan
+                                 : now == ColorVision::Protan ? ColorVision::Deutan
+                                 : now == ColorVision::Deutan ? ColorVision::Tritan
+                                                              : ColorVision::None);
+            }
+            if (c.IsHovered(vision)) {
+                editor::w::Tooltip(c, Tr(L"見え方を確かめる: 押すたびに そのまま → P 型 (赤) → D 型 (緑) → T 型 (青)。Play 中のゲームビューに色覚の見え方の真似を掛け、色の分かれ方を確かめます (補正ではありません)。保存しません"));
+            }
+        }
+        if (right - x > 80) {
             ui::TextStyle ts;
             ts.size = 12;
             ts.color = theme::Text;
@@ -1344,7 +1369,7 @@ public:
             } else if (scripts_.Building()) {
                 text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
             }
-            if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
+            if (!text.empty()) c.P().Text({x + 8, r.y, right - x - 16, r.h}, text, ts);
         }
     }
 
@@ -1870,6 +1895,8 @@ private:
         world.sceneAsked = -1;
         world.quitAsked = false;
         world.told.clear();  // (1 回だけの知らせ: Play ごとにもう一度)
+        world.flash = {};  // (前の Play の rm::Screen::Flash: 時間が 0 に戻るので残すと後で光る)
+        world.toggles.clear();  // (押しっぱなし ↔ 切り替え: Play ごとにオフから)
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();
@@ -1901,6 +1928,9 @@ private:
             // スクリプトが保存したプレイヤーのキー割り当て (rm::Input::SaveBindings)。ゲームが読むとおりに。
             std::string why;
             if (!world.LoadBindings(&why) && !why.empty()) log::Warn("入力の割り当て (input.json) を読めません: {}", why);
+            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。書き出したゲームと同じく。
+            why.clear();
+            if (!world.StartOptions(settings_, &why)) log::Warn("遊ぶ人の設定 (options.json) を読めません: {}", why);
         }
         kept_.clear();       // (この値を残す: この Play のものだけ)
         keptLeft_.clear();
@@ -2179,7 +2209,7 @@ private:
     }
 
     // エディターの保存 (Library/Saves/save_*.json) と、プレイヤーのキー割り当て (input.json: 残すと
-    // ゲーム設定で変えた割り当てが Play に効かない) をごみ箱へ。
+    // ゲーム設定で変えた割り当てが Play に効かない) と遊ぶ人の設定 (options.json) をごみ箱へ。
     void DeleteSaves() {
         const fs::path folder = ProjectSaveFolder(host_.GetProject().Root());
         std::vector<fs::path> files;
@@ -2187,7 +2217,7 @@ private:
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             const std::wstring name = it->path().filename().native();
             const bool save = name.starts_with(L"save_") && it->path().extension() == L".json";
-            if (save || name == ScriptWorld::kBindingsFileName) files.push_back(it->path());
+            if (save || name == ScriptWorld::kBindingsFileName || name == kPlayerOptionsFileName) files.push_back(it->path());
         }
         if (files.empty()) {
             log::Info("消すセーブはありません ({})", PathToUtf8(folder));
@@ -2417,6 +2447,7 @@ private:
         h.openSettings = [this] { InspectSettings(); };
         h.settings = &settings_;
         h.debug = Running() ? &debug_ : nullptr;
+        h.options = Running() ? &scripts_.World().options : nullptr;
         h.editScene = [this](std::vector<int> touched, std::string label, std::function<std::vector<int>(Scene&)> change) {
             EditSceneAndSelect(std::move(touched), std::move(label), change);
         };
@@ -2577,8 +2608,12 @@ private:
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
         transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
+        // 一番最後に: 画面のフラッシュと色覚の補正 (書き出したゲームと同じ 1 本)。見え方の真似 (帯の「見え方」) は Play 中だけ。
+        Color flash{0, 0, 0, 0};
+        if (Running()) flash = FlashColor(scripts_.World().flash, scripts_.World().unscaledTime, FlashScale());
+        finish_.Draw(f, flash, Running() ? FinishMatrix(ScreenColor(), VisionPreview()) : ColorMatrix3{});
         c.P().PopClip();
-        if (preview_.Active() || scripts_.World().transition.Active()) c.RequestAnimation();
+        if (preview_.Active() || scripts_.World().transition.Active() || flash.a > 0) c.RequestAnimation();
     }
 
     // --- 部品のパネルの試し見 (ComponentPanelHost: 道に沿って動く) ------------------------------------------
@@ -2828,7 +2863,13 @@ private:
         auto& p = c.P();
         editor::inspector::Block b{&reflect::TypeOf<GameSettings>(), &settings_, &unknowns_, {}, {}, {}};
         switch (tab) {
-            case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
+            case 0:
+                b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"};
+                // アクセシビリティ (遊ぶ人の設定の既定と見せる項目): その組を出すプラグインが入っているときだけ。
+                for (const PlayerOptionGroup* g : PlayerOptionGroups(host_.Registry())) {
+                    if (std::string_view(g->name) == "accessibility") b.fields.push_back("accessibility");
+                }
+                break;
             case 1: b.fields = {"transition", "alwaysScene", "loadingScene", "tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
             default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;
@@ -4856,6 +4897,7 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
     // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
     TransitionDrawer transition_;
+    ScreenFinishDrawer finish_;  // (一番最後: フラッシュ・色覚の補正・見え方の真似)
     PictureTargets pictures_;  // 映す絵の GPU の絵 (ゲームビューが描き込み、ゲーム UI とマテリアルが読む)
     TransitionRun preview_;
     // 部品のパネルの試し見 (ComponentPanelHost::hold: 道に沿って動く)。Undo に積まない一時の書き換えと、その戻し方。

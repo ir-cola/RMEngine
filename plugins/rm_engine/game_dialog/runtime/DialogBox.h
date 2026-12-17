@@ -22,6 +22,8 @@ struct DialogBox {
     RM_PROPERTY(Edit, Label="文字送りの速さ", Tooltip="1 秒に出す文字の数。0 ですぐ全部", Min=0, Max=1000) float charsPerSecond = 30;
     RM_PROPERTY(Edit, Label="早送りのアクション", Tooltip="ゲームの設定の入力のアクションの名前。押している間は文字をすぐ出し、どんどん進みます (選択肢では止まります。空: なし)")
     std::string skipAction;
+    RM_PROPERTY(Edit, Label="字幕でも出す", Tooltip="行の文を字幕の帯にも出します (プラグイン「アクセシビリティ」が入っていて、遊ぶ人が字幕をオンにしているとき。声だけの会話・ムービーに)")
+    bool subtitles = false;
 };
 
 }  // namespace rm::game_dialog

@@ -486,39 +486,52 @@ RM_TEST(MeshLod_OwnLevelsFromNames) {
 RM_TEST(MeshLod_PlayerOptionsAndQuality) {
     using namespace rm::game_production;
     using namespace rm::game_x_3d;
-    // options.json: 種類が違えば読まない。知らない組・知らないキーは書き戻す (憲法 6)。
-    const auto doc = json::Parse(R"({"kind":"rm_engine.player_options","format":1,"accessibility":{"textScale":1.5},"graphics":{"quality":"Low","future":7}})");
-    CHECK(doc.has_value());
-    if (!doc) return;
-    PlayerOptions p = PlayerOptions::FromJson(*doc);
-    CHECK(p.Has(kGraphicsOptionGroup) && p.Get<GraphicsOptions>(kGraphicsOptionGroup).quality == GraphicsQuality::Low);
-    GraphicsOptions high;
-    high.quality = GraphicsQuality::High;
-    p.Set(kGraphicsOptionGroup, high);
-    const json::Value back = p.ToJson();
-    CHECK(back.Get("kind").AsString() == kPlayerOptionsKind && back.Get("format").AsInt() == kPlayerOptionsFormat);
-    CHECK(back.Get("graphics").Get("future").AsInt() == 7 && back.Get("accessibility").Get("textScale").AsDouble() == 1.5);
-    CHECK(PlayerOptions::FromJson(back).Get<GraphicsOptions>(kGraphicsOptionGroup).quality == GraphicsQuality::High);
-    CHECK(!PlayerOptions::FromJson(*json::Parse(R"({"kind":"other","graphics":{"quality":"Low"}})")).Has(kGraphicsOptionGroup));
-    // ファイル: 書いて読む (保存する所が空: 何もしない)。
+    // 3D のゲームが差し出すのと同じ組 (Register.cpp): 遊ぶ人がまだ選んでいなければゲームの設定に一番近い画質。
+    static const PlayerOptionGroup kGroup{kGraphicsOptionGroup, &reflect::TypeOf<GraphicsOptions>, [](const GameSettings& g) -> const void* {
+        thread_local GraphicsOptions d;
+        d = GraphicsDefaultsOf(g.graphics);
+        return &d;
+    }};
+    GameSettings game;
+    game.graphics.lodDetail = 1.5f;
+    // options.json の "groups" の "graphics"。知らない組・知らないキーは書き戻す (憲法 6)。
+    PlayerOptions p;
+    p.Start({&kGroup}, &game);
+    CHECK(p.Get<GraphicsOptions>() && p.Get<GraphicsOptions>()->quality == GraphicsQuality::Middle);  // (1.5 に一番近いのは中)
+    CHECK(p.Read(R"({"kind":"rm_engine.player_options","format":1,"groups":{"accessibility":{"textScale":1.5},"graphics":{"quality":"Low","future":7}}})"));
+    CHECK(p.Get<GraphicsOptions>()->quality == GraphicsQuality::Low);
+    CHECK(p.SetField(kGraphicsOptionGroup, "quality", json::Value("High")));
+    const auto back = json::Parse(p.Write());
+    CHECK(back.has_value());
+    if (!back) return;
+    const json::Value& groups = back->Get("groups");
+    CHECK(groups.Get("graphics").Get("quality").AsString() == "High" && groups.Get("graphics").Get("future").AsInt() == 7);
+    CHECK(groups.Get("accessibility").Get("textScale").AsDouble() == 1.5);
+    // ファイル: 書いて読む (無いファイル: 既定のまま)。
     const std::filesystem::path dir = rmtest::TempPath(L"rm_player_options");
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
-    CHECK(WritePlayerOptions(dir, p));
-    CHECK(ReadPlayerOptions(dir).Get<GraphicsOptions>(kGraphicsOptionGroup).quality == GraphicsQuality::High);
-    CHECK(!ReadPlayerOptions(dir / L"none").Has(kGraphicsOptionGroup));
-    CHECK(WritePlayerOptions({}, p));
+    CHECK(SavePlayerOptions(p, dir));
+    PlayerOptions read;
+    read.Start({&kGroup}, &game);
+    CHECK(LoadPlayerOptions(read, dir) && read.Get<GraphicsOptions>()->quality == GraphicsQuality::High);
+    PlayerOptions none;
+    none.Start({&kGroup}, &game);
+    CHECK(LoadPlayerOptions(none, dir / L"none") && none.Get<GraphicsOptions>()->quality == GraphicsQuality::Middle);
     std::filesystem::remove_all(dir, ec);
-    // 全体の細かさ: 作る人の値。「遊ぶ人に選ばせる」で遊ぶ人が選んでいればその画質 (低 0.5・中 1・高 2)。
-    GraphicsSettings s;
-    s.lodDetail = 1.5f;
+    // 全体の細かさ: 作る人の値。「遊ぶ人に選ばせる」なら遊ぶ人の画質 (低 0.5・中 1・高 2)。
+    GraphicsSettings& s = game.graphics;
     CHECK(LodBiasOf(s, &p) == 1.5f);  // (選ばせない)
     s.playerChooses = true;
     CHECK(LodBiasOf(s, &p) == 2.f);
-    const PlayerOptions none;
-    CHECK(LodBiasOf(s, nullptr) == 1.5f && LodBiasOf(s, &none) == 1.5f);  // (まだ選んでいない)
+    CHECK(LodBiasOf(s, &none) == 1.f);  // (まだ選んでいない: 1.5 に一番近い「中」)
+    const PlayerOptions empty;
+    CHECK(LodBiasOf(s, nullptr) == 1.5f && LodBiasOf(s, &empty) == 1.5f);  // (読んでいない・画質の組が無い)
     s.lodDetail = 9;
     CHECK(LodBiasOf(s, nullptr) == 2.f);  // (幅の外はそろえる)
+    CHECK(GraphicsDefaultsOf(s).quality == GraphicsQuality::High);
+    s.lodDetail = 0.6f;
+    CHECK(GraphicsDefaultsOf(s).quality == GraphicsQuality::Low);
 }
 
 RM_TEST(MeshLod_BigModelIsQuick) {

@@ -1353,10 +1353,8 @@ private:
         pic.drawnAt = now_;
         f.dt = dt;  // (自動露出が慣れる。自動の LOD の段を混ぜる時間)
         f.lodColors = state_.lodColors && &pic == &main_ && !host.game && !overhead_;  // (LOD の段を色で見る: シーンビュー自身のカメラ)
-        if (host.game) {  // (ゲームビュー: ゲームの設定の画質。Play 中は遊ぶ人の設定も: Play を始めたときに 1 回読む)
-            if (host.playing && !optionsRead_) playOptions_ = game_production::ReadPlayerOptions(game_production::ProjectSaveFolder(host.host.GetProject().Root()));
-            optionsRead_ = host.playing;
-            f.lodBias = host.settings ? game_x_3d::LodBiasOf(host.settings->graphics, host.playing ? &playOptions_ : nullptr) : 1.f;
+        if (host.game) {  // (ゲームビュー: ゲームの設定の画質。Play 中は遊ぶ人の設定も: Play の世界が始めに読んだ options.json)
+            f.lodBias = host.settings ? game_x_3d::LodBiasOf(host.settings->graphics, host.playing ? host.options : nullptr) : 1.f;
         }
         const char* pictureName = host.game ? "game" : &pic == &main_ ? "scene" : "preview";
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
@@ -2158,8 +2156,6 @@ private:
     enum class Drag { None, Look, Pan, Orbit, Click, Gizmo, Tool, Cancelled };
 
     SceneViewState state_;       // 選んだカメラとギズモ (UserSettings に残す)
-    game_production::PlayerOptions playOptions_;  // ゲームビュー: Play 中の遊ぶ人の設定 (options.json。画質)
-    bool optionsRead_ = false;
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
     uint64_t generation_ = 0;  // 以下のすべてを作った GPU のデバイス (platform::Gfx::Generation)
     Picture main_;     // ビュー

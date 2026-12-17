@@ -1,0 +1,67 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "accessibility_sample",
+  "path": [
+    "game",
+    "2d",
+    "accessibility"
+  ],
+  "name": "アクセシビリティの見本",
+  "description": "遊ぶ人の設定 (アクセシビリティ) の見本。ゲームの設定 ▸ ゲーム設定 ▸ アクセシビリティで、既定の値 (画面の揺れ 40%・動きを減らす・点滅 50%・BGM 30%・字幕) と遊ぶ人に見せる項目を決めてあります。始めにスクリプトが字幕を 1 つ出し、画面を白く光らせます (rm::Screen::Flash)。右は設定の画面の見本 (揺れ・点滅・動き・文字・字幕・色覚・走るの押しっぱなし ↔ 切り替え・音量。rm::Options で読み書き)。「保存」でセーブの所の options.json に残ります。",
+  "order": 5,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "accessibility"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_ui"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "title": "Accessibility Sample",
+            "space": "2d",
+            "startCamera": 1,
+            "accessibility": {
+              "defaults": {
+                "shake": 40,
+                "reduceMotion": true,
+                "flash": 50,
+                "volumeMusic": 30
+              }
+            }
+          },
+          "sceneList": {
+            "scenes": [
+              "ac0501e0a11e4a1b9c2d3e4f5a6b7c01"
+            ],
+            "open": "ac0501e0a11e4a1b9c2d3e4f5a6b7c01",
+            "first": "ac0501e0a11e4a1b9c2d3e4f5a6b7c01"
+          }
+        }
+      }
+    ]
+  }
+}

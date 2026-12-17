@@ -50,7 +50,21 @@ ShakeOffset ShakeOffsetOf(const CameraShake& s) {
     const float t = s.clock;
     const float turn = std::min(a * kShakeTurnDegreesPerUnit, kShakeMaxTurnDegrees);
     // (Wave の和は -1 .. 1 に収まる: 0.5 + 0.3 + 0.2)
-    return {{a * Wave(t, 0.00f), a * Wave(t, 0.31f), a * Wave(t, 0.67f)}, {turn * Wave(t, 0.13f), turn * Wave(t, 0.49f), turn * Wave(t, 0.83f)}};
+    const ShakeOffset o{{a * Wave(t, 0.00f), a * Wave(t, 0.31f), a * Wave(t, 0.67f)}, {turn * Wave(t, 0.13f), turn * Wave(t, 0.49f), turn * Wave(t, 0.83f)}};
+    return ScaleShake(o, ShakeScale());
+}
+
+namespace {
+float g_shakeScale = 1;  // (遊ぶ人の設定。ゲーム 1 つの間: アクセシビリティのサービスが書いて、終わりに 1 へ戻す)
+float Clamp01(float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 1.f; }
+}  // namespace
+
+void SetShakeScale(float scale) { g_shakeScale = Clamp01(scale); }
+float ShakeScale() { return g_shakeScale; }
+
+ShakeOffset ScaleShake(const ShakeOffset& o, float scale) {
+    const float k = Clamp01(scale);
+    return {{o.move.x * k, o.move.y * k, o.move.z * k}, {o.turnDegrees.x * k, o.turnDegrees.y * k, o.turnDegrees.z * k}};
 }
 
 }  // namespace rm::game_production

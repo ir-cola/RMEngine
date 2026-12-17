@@ -584,5 +584,9 @@
   "段 2 に変える大きさ": "Level 2 below size",
   "段 3 に変える大きさ": "Level 3 below size",
   "消す大きさ": "Hide below size",
-  "画面での高さがこれより小さくなると描きません (影も落としません)。0: 消さない": "Smaller on the screen than this, the model is not drawn (and casts no shadow). 0: never hidden"
+  "画面での高さがこれより小さくなると描きません (影も落としません)。0: 消さない": "Smaller on the screen than this, the model is not drawn (and casts no shadow). 0: never hidden",
+  "字幕の文": "Caption",
+  "この音が鳴ると字幕の帯に「[足音]」のように出す文 (プラグイン「アクセシビリティ」で、遊ぶ人が「音の字幕も出す」をオンにしたとき)。空: 出さない": "Text shown in the subtitle bar like \"[footsteps]\" when this sound plays (with the Accessibility plugin, when players turn on \"Sound captions\"). Empty: none.",
+  "誰の音か": "Whose sound",
+  "字幕の前に付ける名前 (犬・扉 など。空: なし)": "Name put before the caption (dog, door, ... Empty: none)."
 }

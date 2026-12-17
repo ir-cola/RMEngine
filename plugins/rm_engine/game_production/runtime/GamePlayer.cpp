@@ -14,6 +14,7 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_production/runtime/ScreenFinish.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <algorithm>
@@ -125,7 +126,9 @@ public:
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
-            options_ = ReadPlayerOptions(world_.saveFolder);  // (遊ぶ人の設定: 画質など)
+            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。組はプラグインが出す (PlayerOptions.h)。
+            why.clear();
+            if (!world_.StartOptions(settings_, &why)) host_.Log(1, "遊ぶ人の設定 (options.json) を読めません: " + why);
         }
         api_ = MakeScriptApi(world_);
         // プラグインのテンプレートのスクリプト (簡易移動 …: exe の中にある) と、プロジェクトのスクリプト (Scripts.dll)。
@@ -358,7 +361,7 @@ public:
         if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
         f.debug = lines_.Empty() ? nullptr : &lines_;
         f.settings = &settings_;
-        f.options = &options_;
+        f.options = &world_.options;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -376,6 +379,16 @@ public:
         f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
+        // 一番最後に: 画面のフラッシュと色覚の補正 (エディターのゲームビューと同じ 1 本: ScreenFinishDrawer)。
+        const Color flash = FlashColor(world_.flash, world_.unscaledTime, FlashScale());
+        if (flash.a > 0 && !toldFlash_) {
+            toldFlash_ = true;
+            host_.Log(0, std::format("画面のフラッシュ: 光らせました (点滅の倍率 {:.0f}%)", FlashScale() * 100));
+        }
+        if (finish_.Draw(f, flash, FinishMatrix(ScreenColor(), ColorVision::None)) && !toldColor_) {
+            toldColor_ = true;
+            host_.Log(0, "色覚の補正: 画面の最後に色の行列を掛けました");
+        }
     }
 
     void Stop() override {
@@ -460,7 +473,6 @@ private:
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;
-    PlayerOptions options_;  // 遊ぶ人の設定 (セーブの所の options.json。始めに 1 回読む)
     reflect::Unknowns unknowns_;
     Scene scene_;
     SystemRunner runner_;
@@ -474,6 +486,8 @@ private:
     std::vector<std::unique_ptr<GameDrawer>> overlays_;
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
     TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
+    ScreenFinishDrawer finish_;                                  // 一番最後 (フラッシュ・色覚の補正)
+    bool toldFlash_ = false, toldColor_ = false;                 // (ログに 1 回だけ)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
     std::vector<ScreenView> views_;                             // このフレームに描くもの (GameDrawFrame::views)
     PictureTargets pictures_;                                   // 映す絵の GPU の絵 (描き手が描き、ゲーム UI が読む)

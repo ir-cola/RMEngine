@@ -54,7 +54,12 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const game_production::MirrorZInfo kMirrorTransform{"rm::space3d::Transform", &MirrorTransform};
     registry.Contribute(game_production::kMirrorZPoint, kMirrorTransform);
     // 遊ぶ人の設定の「画質」(options.json の "graphics"。docs/LOD.md 2-d)。
-    static const game_production::PlayerOptionGroup kGraphics{kGraphicsOptionGroup, &reflect::TypeOf<GraphicsOptions>};
+    // 遊ぶ人がまだ選んでいないときの画質は、ゲームの設定の細かさに一番近い物 (GraphicsDefaultsOf)。
+    static const game_production::PlayerOptionGroup kGraphics{kGraphicsOptionGroup, &reflect::TypeOf<GraphicsOptions>, [](const game_production::GameSettings& s) -> const void* {
+        thread_local GraphicsOptions d;  // (PlayerOptions がすぐ写す)
+        d = GraphicsDefaultsOf(s.graphics);
+        return &d;
+    }};
     registry.Contribute(game_production::kPlayerOptionPoint, kGraphics);
     // 3D のゲームのエンティティは 3D の空間に位置を持つ: ゲームの空間が 3D の間、新しい
     // エンティティはすべて持つ。置いた Prefab があるのもここ (その値は置いたものの値のまま)。

@@ -15,9 +15,17 @@ float QualityDetail(GraphicsQuality q) {
     }
 }
 
+GraphicsOptions GraphicsDefaultsOf(const game_production::GraphicsSettings& settings) {
+    const float d = std::isfinite(settings.lodDetail) ? std::clamp(settings.lodDetail, 0.5f, 2.f) : 1.f;
+    GraphicsOptions o;
+    // (細かさは掛け算なので、比で近い方: 0.5 と 1 の境は √0.5、1 と 2 の境は √2)
+    o.quality = d < 0.7071f ? GraphicsQuality::Low : d > 1.4142f ? GraphicsQuality::High : GraphicsQuality::Middle;
+    return o;
+}
+
 float LodBiasOf(const game_production::GraphicsSettings& settings, const game_production::PlayerOptions* options) {
-    if (settings.playerChooses && options && options->Has(kGraphicsOptionGroup)) {
-        return QualityDetail(options->Get<GraphicsOptions>(kGraphicsOptionGroup).quality);
+    if (settings.playerChooses && options) {
+        if (const GraphicsOptions* g = options->Get<GraphicsOptions>()) return QualityDetail(g->quality);
     }
     return std::isfinite(settings.lodDetail) ? std::clamp(settings.lodDetail, 0.5f, 2.f) : 1.f;
 }

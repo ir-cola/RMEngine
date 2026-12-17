@@ -3,6 +3,58 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.218",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: 入力のアクションに「切り替えにできる」を足しました。遊ぶ人がアクセシビリティで選ぶと、押すたびにオン / オフになります (走る Run は最初から切り替えにできます)",
+          "en": "Game: input actions have \"Can toggle\". When players choose it in Accessibility, each press switches the action on / off (Run can toggle from the start)"
+        },
+        {
+          "ja": "テンプレート「アクセシビリティの見本」に設定の画面の見本を足しました (揺れ・点滅・動き・文字・字幕・色覚・切り替え・音量・保存・既定に戻す)",
+          "en": "The Accessibility sample template now has a sample settings screen (shake, flashing, motion, text, subtitles, color vision, toggle, volume, save, defaults)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.217",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: アクセシビリティに「色覚の補正」(P 型・D 型・T 型と強さ) と「点滅・フラッシュ」を足しました。スクリプトから rm::Screen::Flash で画面を光らせられます",
+          "en": "Game: Accessibility now has color vision correction (Protan, Deutan, Tritan and strength) and Flashing. Scripts can flash the screen with rm::Screen::Flash"
+        },
+        {
+          "ja": "ゲーム: 上の帯の「見え方」で、Play 中のゲームビューに色覚の見え方の真似を掛けて、色の分かれ方を確かめられます",
+          "en": "Game: the \"View\" button in the top bar simulates color vision deficiency on the game view during Play, to check that colors stay distinct"
+        }
+      ]
+    },
+    {
+      "version": "0.0.216",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: アクセシビリティに「文字の大きさ」(0.8〜2.0) と字幕を足しました。字幕はスクリプトの rm::Subtitle::Show・会話の窓の「字幕でも出す」・音の「字幕の文」(向きの矢印つき) から出ます",
+          "en": "Game: Accessibility now has Font size (0.8 to 2.0) and subtitles. Subtitles come from rm::Subtitle::Show in scripts, the dialog window's \"Also as subtitles\" and a sound's \"Caption\" (with a direction arrow)"
+        },
+        {
+          "ja": "UI タブ: 枠に「文字に合わせて伸ばす」、文字に「大きくしない」を足しました。上の帯の「文字 ×1.0」で、文字を大きくしたときの見え方を確かめられます",
+          "en": "UI tab: frames have \"Grow to fit text\" and texts have \"Fixed size\". The \"Text ×1.0\" button in the top bar previews larger text"
+        }
+      ]
+    },
+    {
+      "version": "0.0.215",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: 新しいプラグイン「アクセシビリティ」。遊ぶ人の設定 (options.json) に画面の揺れ・動きを減らす・音量を残せます (ゲームの設定で既定の値と見せる項目。スクリプトは rm::Options)",
+          "en": "Game: new plugin Accessibility. Players' screen shake, reduce motion and volume are kept in options.json (defaults and shown items in the game settings; scripts use rm::Options)"
+        }
+      ]
+    },
+    {
       "version": "0.0.214",
       "date": "2026-12-17",
       "items": [

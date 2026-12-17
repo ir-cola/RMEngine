@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 
+#include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 
@@ -48,6 +49,8 @@ std::optional<space3d::PostSettings> PostSettingsOf(const Finish& finish) {
     s.motionStrength = finish.motionBlur.strength;
     s.motionMax = finish.motionBlur.maxLength;
     s.motionCamera = finish.motionBlur.cameraMotion;
+    // 遊ぶ人の設定「動きを減らす」(アクセシビリティ): 動きのブレと被写界深度を切る。
+    if (game_production::ReduceMotion()) s.dof = s.motionBlur = false;
     s.showVelocity = finish.showVelocity;
     s.ao = finish.ao.enabled;
     s.aoIntensity = finish.ao.intensity;

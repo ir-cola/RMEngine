@@ -28,8 +28,10 @@ inline constexpr char kGraphicsOptionGroup[] = "graphics";  // options.json の�
 
 // 画質ごとの細かさ (低 0.5・中 1・高 2)。
 float QualityDetail(GraphicsQuality q);
-// 全体の細かさ: 作る人が「遊ぶ人に画質を選ばせる」にしていて、遊ぶ人が選んでいればその画質の物。でなければゲームの設定の細かさ。
-// `options`: 遊ぶ人の設定 (null: 読んでいない)。
+// 遊ぶ人がまだ選んでいないときの画質: ゲームの設定の細かさに一番近い物 (低 0.5・中 1・高 2)。
+GraphicsOptions GraphicsDefaultsOf(const game_production::GraphicsSettings& settings);
+// 全体の細かさ: 作る人が「遊ぶ人に画質を選ばせる」にしていれば遊ぶ人の画質 (選んでいなければ GraphicsDefaultsOf) の物。
+// でなければゲームの設定の細かさ。`options`: 遊ぶ人の設定 (null: 読んでいない → ゲームの設定の細かさ)。
 float LodBiasOf(const game_production::GraphicsSettings& settings, const game_production::PlayerOptions* options);
 
 }  // namespace rm::game_x_3d

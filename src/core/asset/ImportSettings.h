@@ -102,6 +102,8 @@ struct SoundImport {
     RM_PROPERTY(Edit, Label="ストリーミング", Tooltip="長い BGM は全部を解かずに少しずつ解いて流します (メモリを使わない)。短い効果音は全部解いて持つ方が速く鳴ります") SoundStream stream = SoundStream::Auto;
     RM_PROPERTY(Edit, Label="ループの始め (秒)", Tooltip="繰り返すとき、終わりからここへ戻ります (イントロの後から繰り返す BGM)", Min=0, Step=0.01) float loopStart = 0;
     RM_PROPERTY(Edit, Label="ループの終わり (秒)", Tooltip="繰り返すとき、ここで始めへ戻ります。0: 音の最後まで", Min=0, Step=0.01) float loopEnd = 0;
+    RM_PROPERTY(Edit, Label="字幕の文", Tooltip="この音が鳴ると字幕の帯に「[足音]」のように出す文 (プラグイン「アクセシビリティ」で、遊ぶ人が「音の字幕も出す」をオンにしたとき)。空: 出さない") std::string caption;
+    RM_PROPERTY(Edit, Label="誰の音か", Tooltip="字幕の前に付ける名前 (犬・扉 など。空: なし)") std::string captionWho;
 };
 
 RM_ENUM(Label="フィルタ")

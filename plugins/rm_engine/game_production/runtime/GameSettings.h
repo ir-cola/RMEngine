@@ -3,6 +3,7 @@
 // ここに 1 回書くだけ: 保存・読み込み・インスペクター・Undo はこの行たちから作る (rmgen)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/Accessibility.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -136,6 +137,8 @@ RM_STRUCT(Label="入力のアクション")
 struct InputAction {
     RM_PROPERTY(Edit, Label="名前", Tooltip="スクリプトは rm::Input::Down や rm::Input::Axis にこの名前を渡して使います (大文字と小文字は別)") std::string name;
     RM_PROPERTY(Edit, Label="割り当て", Tooltip="キー・マウスのボタン・ゲームパッドをいくつでも") std::vector<InputBinding> bindings;
+    RM_PROPERTY(Edit, Label="切り替えにできる", Tooltip="遊ぶ人が「押しっぱなし ↔ 切り替え」(プラグイン「アクセシビリティ」) で、押すたびにオン / オフにできます (しゃがむ・走る・狙う。押し続けるのがつらい人のため)")
+    bool toggleable = false;
 };
 
 // 新しいゲームが最初に持つ一覧 (MoveX / MoveY: 矢印、WASD、左スティック、パッドの十字。
@@ -280,6 +283,8 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
     RM_PROPERTY(Edit, Label="画質", Tooltip="3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか") GraphicsSettings graphics;
+    RM_PROPERTY(Edit, Label="アクセシビリティ", Tooltip="遊ぶ人が変えられる設定 (画面の揺れ・動き・音量 …) の既定の値と、遊ぶ人に見せる項目 (プラグイン「アクセシビリティ」。遊ぶ人が変えた値はセーブの所の options.json)")
+    AccessibilitySettings accessibility;
 };
 
 }  // namespace rm::game_production

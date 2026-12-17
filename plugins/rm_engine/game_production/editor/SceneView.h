@@ -32,6 +32,8 @@
 
 namespace rm::game_production {
 
+class PlayerOptions;
+
 // PluginRegistry の口: 中身は SceneViewInfo (static)。
 inline constexpr char kSceneViewPoint[] = "rm_engine.game_production.scene_view";
 
@@ -72,6 +74,8 @@ struct SceneViewHost {
     const DebugDraw* debug = nullptr;
     // ゲーム設定 (読み取り専用: 画面のサイズとセーフエリア - UI ビュー用)。
     const GameSettings* settings = nullptr;
+    // Play 中: 遊ぶ人の設定 (options.json。ScriptWorld::options。画質・アクセシビリティ)。Play 中でないときは null。
+    const PlayerOptions* options = nullptr;
     // シーンの形を変える (ビューがエンティティを作ったり動かしたりする: UI ビューは絵を置き、UI の
     // ものに別の親をつける): `touched` は変更で変わるエンティティ (その下にあるものも含む。作られる
     // ものは自動で見つかる - SceneRecord)。Undo は `label` という名前の 1 件。`change` は、変更の後に

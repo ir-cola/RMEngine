@@ -42,6 +42,14 @@
 #include "rm_engine/genre_race/runtime/Register.h"
 #include "rm_engine/genre_action3d/runtime/Id.h"
 #include "rm_engine/genre_action3d/runtime/Register.h"
+#include "rm_engine/accessibility/runtime/Id.h"
+#include "rm_engine/accessibility/runtime/Register.h"
+#include "rm_engine/accessibility_x_audio/runtime/Id.h"
+#include "rm_engine/accessibility_x_audio/runtime/Register.h"
+#include "rm_engine/accessibility_x_dialog/runtime/Id.h"
+#include "rm_engine/accessibility_x_dialog/runtime/Register.h"
+#include "rm_engine/accessibility_x_game_ui/runtime/Id.h"
+#include "rm_engine/accessibility_x_game_ui/runtime/Register.h"
 #include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/debug_console/runtime/Register.h"
 #include "rm_engine/game_dialog/runtime/Id.h"
@@ -167,6 +175,10 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {genre_rpg::kPluginId, &genre_rpg::RegisterRuntime},
         {genre_race::kPluginId, &genre_race::RegisterRuntime},
         {genre_action3d::kPluginId, &genre_action3d::RegisterRuntime},
+        {accessibility::kPluginId, &accessibility::RegisterRuntime},  // アクセシビリティ: 遊ぶ人の設定の組と、それを効かせるサービス
+        {accessibility_x_audio::kPluginId, &accessibility_x_audio::RegisterRuntime},  // 遊ぶ人の音量・音の字幕
+        {accessibility_x_game_ui::kPluginId, &accessibility_x_game_ui::RegisterRuntime},  // 遊ぶ人の文字の大きさ
+        {accessibility_x_dialog::kPluginId, &accessibility_x_dialog::RegisterRuntime},  // 会話の行を字幕に (会話の後に動く)
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

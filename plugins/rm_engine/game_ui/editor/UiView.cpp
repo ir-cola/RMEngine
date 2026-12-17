@@ -140,6 +140,8 @@ public:
         if (editCanvas_) show.push_back(editCanvas_);
         // (3D の世界に置くキャンバスは、基準の解像度の形のまま画面の真ん中に: UiPlace.h)
         const UiElsewhere cards = CardsOf(&host.host.Registry(), screen);
+        // 文字の倍率で見る (作っている間だけ。Play の間は遊ぶ人の設定 = プラグイン「アクセシビリティ」が書く)。
+        if (!host.playing) SetTextScale(textScale_);
         tree_ = BuildUi(host.scene, ScreenOf(gs, screen, host.scene.Setting<game_production::SplitScreen>()), show, &cards);
         if (editCanvas_ && !state_.otherCanvases) tree_ = OnlyCanvas(tree_, editCanvas_);
         // (動画 はここでは再生しない - ゲームのビューが再生する、音は 1 つ - 最初の絵だけ。虹色 は
@@ -192,8 +194,8 @@ private:
     // --- 帯: セーフエリア / アンカー の切り替え、拡大、吸着 ----------------------------------------
     static std::optional<Rect> Strip(const Rect& r) {
         if (r.w < 640 || r.h < kBarH + 40) return std::nullopt;
-        // (配線のボタンは幅があるときだけ: 右の端)
-        return Rect{r.x + 8, r.y + 6, r.w >= 720 ? 696.f : 624.f, kBarH - 4};
+        // (文字の倍率と配線のボタンは幅があるときだけ: 右の端)
+        return Rect{r.x + 8, r.y + 6, r.w >= 800 ? 784.f : r.w >= 728 ? 712.f : 624.f, kBarH - 4};
     }
 
     void DrawStrip(ui::Context& c, const Rect& s) {
@@ -227,8 +229,16 @@ private:
         }
         if (c.IsHovered(grid)) w::Tooltip(c, Tr(L"格子に吸い付ける。右の数が格子の間隔 (キャンバスの基準の解像度の単位)"));
         w::NumberField(c, "ui_grid_step", step, state_.gridStep, 1, 1000, gridText_);
-        if (s.w < 690) return;
-        const Rect wiring{s.x + 632, s.y, 64, s.h};
+        if (s.w < 712) return;
+        // 文字の倍率で見る: 1.0 → 1.5 → 2.0 (遊ぶ人が文字を大きくしたとき、はみ出す所を確かめる。保存しない)。
+        const Rect scale{s.x + 630, s.y, 82, s.h};
+        if (w::Button(c, "ui_text_scale", scale, TrF(L"文字 ×{}", std::format(L"{:.1f}", textScale_)),
+                      textScale_ > 1 ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            textScale_ = textScale_ < 1.25f ? 1.5f : textScale_ < 1.75f ? 2.f : 1.f;
+        }
+        if (c.IsHovered(scale)) w::Tooltip(c, Tr(L"文字の倍率で見る (1.0 / 1.5 / 2.0)。遊ぶ人がアクセシビリティの「文字の大きさ」を変えたときの見え方 (はみ出す所) を確かめます。保存しません"));
+        if (s.w < 784) return;
+        const Rect wiring{s.x + 718, s.y, 64, s.h};
         if (w::Button(c, "ui_wiring", wiring, Tr(L"配線"), state_.wiring ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.wiring = !state_.wiring;
             wireDrag_ = {};
@@ -1486,6 +1496,7 @@ private:
     std::vector<int> marqueeFrom_;        // その前に選んであったもの (Shift / Ctrl: 残す)
     std::vector<int> pressSel_;           // 押したときに決めた選択 (Press から動かすもの)
     std::string gridText_;                // 打っている間の格子の間隔
+    float textScale_ = 1;                 // 文字の倍率で見る (保存しない)
     int editCanvas_ = 0;                  // 作っているキャンバス (0: 全部)
     w::Popup canvasMenu_, anchorMenu_, wireMenu_;
     WireEnd wireHot_, wireDrag_, wireMenuFor_;  // 配線: マウスの下のつまみ・引いているつまみ・右クリックのメニューのつまみ
