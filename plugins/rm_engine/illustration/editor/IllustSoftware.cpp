@@ -606,7 +606,7 @@ private:
     void AskNewPicture() {
         ConfirmLeave([this] {
             NewDialog d;
-            d.form = lastForm_;
+            d.form = FormForSize(Store().s.lastNewSize.width, Store().s.lastNewSize.height);
             d.form.name = TrU8("新しい絵");
             newDialog_ = std::move(d);
             host_.Redraw();
@@ -2125,7 +2125,8 @@ private:
             c.RequestRedraw();
         } else if ((w::Button(c, "illust.new.create", create, Tr(L"作成"), w::ButtonKind::Primary, chk.Ok()) || (chk.Ok() && c.KeyPressed(ui::Key::Enter)))) {
             c.ClearFocus();
-            lastForm_ = f;
+            Store().s.lastNewSize = {chk.width, chk.height};  // (次の新しい絵の欄に。「戻る」では覚えない)
+            PrefsChanged();
             newDialog_.reset();
             queued_ = [this, pw = chk.width, ph = chk.height, target] {
                 CreateAndOpen(NewPicture(pw, ph, TrU8("用紙"), TrU8("レイヤー 1")), target);
@@ -2391,7 +2392,6 @@ private:
         bool focusName = true;
         w::Popup presetMenu;  // 大きさのテンプレートの一覧 (▼)
     };
-    NewPictureForm lastForm_{"", "4093", "2894"};  // 前に作った大きさ (最初は A4 350dpi)
     std::optional<NewDialog> newDialog_;  // 新規作成のポップアップ (開いている間)
     static constexpr int kMaxGrow = 500;
     struct GrowDialog {

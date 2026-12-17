@@ -237,5 +237,6 @@
   "範囲を狭める": "Shrink selection",
   "広げる幅 (1〜{} ピクセル)": "Grow by (1–{} pixels)",
   "狭める幅 (1〜{} ピクセル)": "Shrink by (1–{} pixels)",
-  "決定": "OK"
+  "決定": "OK",
+  "新しい絵の大きさ": "New picture size"
 }

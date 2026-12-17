@@ -349,6 +349,16 @@ RM_TEST(IllustNewFormPresetsAndSwap) {
     CHECK(presets[0].width == 2894 && presets[0].height == 4093);  // A4 350dpi (縦長)
     CHECK(presets[4].width == 4000 && presets[4].height == 7000);  // Live2D
     CHECK(presets[5].width == 1500 && presets[5].height == 500);   // Twitter のヘッダー (横長)
+    CHECK(presets[2].width == 3840 && presets[2].height == 2160);  // 4K (横長)
+    CHECK(presets[3].width == 2048 && presets[3].height == 1080);  // 2K (DCI。横長)
+    // 新しい絵の最初の大きさ: 前に作った大きさ。おかしな値はフル HD。
+    const NewPictureForm remembered = FormForSize(800, 600);
+    CHECK(remembered.width == "800" && remembered.height == "600" && remembered.name.empty());
+    for (const auto& [bw, bh] : {std::pair{0, 0}, std::pair{-5, 100}, std::pair{100, paint::Raster::kMaxSide + 1}}) {
+        const NewPictureForm d = FormForSize(bw, bh);
+        CHECK(d.width == "1920" && d.height == "1080");
+    }
+    CHECK(FormForSize(IllustSettings{}.lastNewSize.width, IllustSettings{}.lastNewSize.height).MatchingPreset() == 8);  // (初めて: フル HD)
     NewPictureForm f{"a", "1", "1"};
     f.Apply(presets[5]);
     CHECK(f.width == "1500" && f.height == "500");

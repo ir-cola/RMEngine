@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.195",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 新しい絵の「4K」を 3840 x 2160、「2K」を 2048 x 1080 の横長にしました。最初の大きさは 1920 x 1080 で、そのあとは前に作った大きさを覚えます",
+          "en": "Illustration: the new-picture 4K preset is now 3840 x 2160 and 2K is 2048 x 1080 (landscape). The size starts at 1920 x 1080 and then remembers the last size you created"
+        }
+      ]
+    },
+    {
       "version": "0.0.194",
       "date": "2026-12-17",
       "items": [

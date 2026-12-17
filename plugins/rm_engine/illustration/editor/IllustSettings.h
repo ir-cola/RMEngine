@@ -49,6 +49,13 @@ struct GradientSet {
     RM_PROPERTY(Edit, Label="色の点") std::vector<GradientPoint> points;
 };
 
+// 前に「作成」した新しい絵の大きさ (次の新しい絵の欄に入れる。NewPictureForm.h の FormForSize)。
+RM_STRUCT(Label="新しい絵の大きさ")
+struct NewPictureSize {
+    RM_PROPERTY() int width = 1920;
+    RM_PROPERTY() int height = 1080;
+};
+
 inline constexpr int kUndoMinMB = 32, kUndoMaxMB = 2048, kUndoDefaultMB = 256;
 
 RM_STRUCT(Label="イラストの設定")
@@ -60,6 +67,7 @@ struct IllustSettings {
     RM_PROPERTY(Edit, Label="消しゴム") ToolPressure eraser = {false, 10, false};
     RM_PROPERTY(Edit, Label="Undo の上限", Tooltip="絵の Undo の履歴が使うメモリーの上限 (MB)。超えると古いものから消えます。32〜2048、既定 256", Min=32, Max=2048, Step=32) int undoMB = kUndoDefaultMB;
     RM_PROPERTY(Edit, Label="グラデーションのセット") std::vector<GradientSet> gradients;
+    RM_PROPERTY() NewPictureSize lastNewSize;  // (インスペクターには出さない)
 };
 
 // グラデーションの色の点: 描く色 → もう 1 つの色 / 描く色 → 透明 (色はそのまま透明度だけ 0) / セット (null・点が

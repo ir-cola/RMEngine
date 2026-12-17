@@ -12,8 +12,8 @@ namespace {
 constexpr std::array<SizePreset, 9> kPresets{{
     {editor::TrKey(L"A4 350dpi"), 2894, 4093},
     {editor::TrKey(L"A5 350dpi"), 2039, 2894},
-    {editor::TrKey(L"4K"), 2160, 3840},
-    {editor::TrKey(L"2K"), 1536, 2048},
+    {editor::TrKey(L"4K"), 3840, 2160},  // (2026-12-17 ユーザー: 横長の一般的な値。縦長は「縦と横を入れ替える」)
+    {editor::TrKey(L"2K"), 2048, 1080},  // (DCI の 2K。横長)
     {editor::TrKey(L"Live2D モデル"), 4000, 7000},
     {editor::TrKey(L"Twitter のヘッダー"), 1500, 500},
     {editor::TrKey(L"LINE スタンプ"), 370, 320},
@@ -40,6 +40,13 @@ std::string_view Trim(std::string_view s) {
 }  // namespace
 
 std::span<const SizePreset> SizePresets() { return kPresets; }
+
+NewPictureForm FormForSize(int width, int height) {
+    if (width < 1 || height < 1 || width > paint::Raster::kMaxSide || height > paint::Raster::kMaxSide) {
+        width = kDefaultNewWidth, height = kDefaultNewHeight;
+    }
+    return {"", std::to_string(height), std::to_string(width)};
+}
 
 int NewPictureForm::MatchingPreset() const {
     for (size_t i = 0; i < kPresets.size(); ++i) {

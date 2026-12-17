@@ -30,6 +30,11 @@ struct NewPictureForm {
     int MatchingPreset() const;               // 今の欄と同じ大きさのテンプレートの番号 (無ければ -1: ▼ の顔に出す)
 };
 
+// 新しい絵の欄の最初の大きさ: 前に「作成」した大きさ (この PC の設定 IllustSettings::lastNewSize)。初めて・読めない
+// 値・0 以下・上限 (paint::Raster::kMaxSide) を超える: フル HD (2026-12-17 ユーザー: 既定は 1920 x 1080)。名前は空。
+inline constexpr int kDefaultNewWidth = 1920, kDefaultNewHeight = 1080;
+NewPictureForm FormForSize(int width, int height);
+
 // 欄の文字 -> ピクセル数。前後の空白・全角の数字・末尾の "px" を許す。数でない・小数・負: nullopt。
 std::optional<int> ParsePixels(std::string_view text);
 
