@@ -359,6 +359,11 @@ public:
             c.AddOverlay([this, &c] { DrawNewDialog(c); });
             return;
         }
+        if (growDialog_) {
+            c.SetInputEnabled(false);
+            c.AddOverlay([this, &c] { DrawGrowDialog(c); });
+            return;
+        }
         HandleKeys(c);
     }
 
@@ -386,6 +391,8 @@ public:
             {Tr(L"全部を選ぶ"), false, [this] { SelectAll(); }, has, L"Ctrl+A"},
             {Tr(L"選択を解除"), false, [this] { Deselect(); }, has && !sel_.Empty(), L"Ctrl+D"},
             {Tr(L"選択を反転"), false, [this] { InvertSelection(); }, has, L"Ctrl+Shift+I"},
+            {Tr(L"範囲を広げる…"), false, [this] { growDialog_ = GrowDialog{true, lastGrow_}; }, has && !sel_.Empty()},
+            {Tr(L"範囲を狭める…"), false, [this] { growDialog_ = GrowDialog{false, lastGrow_}; }, has && !sel_.Empty()},
             {Tr(L"範囲の中を消す"), false, [this] { ClearSelection(); }, has && !sel_.Empty(), L"Delete"},
         };
     }
@@ -1306,6 +1313,48 @@ private:
         paint::SelectionMask m = Clip() ? sel_ : paint::SelectionMask{};
         paint::InvertMask(m, pic_->width, pic_->height);
         SetSelection(std::move(m), "選択を反転");
+    }
+
+    // 範囲を広げる / 狭める (ピクセル数を聞く小さな窓。OK で Undo 1 件)。
+    void DrawGrowDialog(ui::Context& c) {
+        if (!growDialog_) return;
+        const bool was = c.InputEnabled();
+        c.SetInputEnabled(true);
+        auto& p = c.P();
+        GrowDialog& d = *growDialog_;
+        constexpr float kField = 32;
+        const Rect cr = w::BeginModal(c, 420, 20 + 4 + kField + 12 + 36 + 36 + 20, d.grow ? Tr(L"範囲を広げる") : Tr(L"範囲を狭める"));
+        const ui::TextStyle label{12, true, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
+        const ui::TextStyle unit{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
+        float y = cr.y;
+        p.Text({cr.x, y, cr.w, 20}, d.grow ? TrF(L"広げる幅 (1〜{} ピクセル)", kMaxGrow) : TrF(L"狭める幅 (1〜{} ピクセル)", kMaxGrow), label);
+        y += 24;
+        if (d.focus) {
+            c.FocusText(c.MakeId("illust.grow.px"), Utf8ToWide(d.pixels), true);
+            d.focus = false;
+        }
+        w::TextField(c, "illust.grow.px", {cr.x, y, 150, kField}, d.pixels, {}, true, true);
+        p.Text({cr.x + 158, y, 30, kField}, L"px", unit);
+        const std::optional<int> px = ParsePixels(d.pixels);
+        const bool ok = px && *px >= 1 && *px <= kMaxGrow;
+        const Rect okRect{cr.Right() - 120, cr.Bottom() - 36, 120, 36};
+        const Rect back{cr.x, okRect.y, 110, 36};
+        if (w::Button(c, "illust.grow.back", back, Tr(L"やめる")) || c.KeyPressed(ui::Key::Escape)) {
+            c.ClearFocus();
+            growDialog_.reset();
+        } else if (w::Button(c, "illust.grow.ok", okRect, Tr(L"決定"), w::ButtonKind::Primary, ok) || (ok && c.KeyPressed(ui::Key::Enter))) {
+            c.ClearFocus();
+            const int amount = d.grow ? *px : -*px;
+            lastGrow_ = d.pixels;
+            growDialog_.reset();
+            if (Clip()) {
+                paint::SelectionMask m = sel_;
+                paint::GrowMask(m, amount);
+                SetSelection(std::move(m), amount > 0 ? "範囲を広げる" : "範囲を狭める");
+            }
+        }
+        c.RequestRedraw();
+        c.SetInputEnabled(was);
     }
 
     void ClearSelection() {
@@ -2342,7 +2391,16 @@ private:
         bool focusName = true;
         w::Popup presetMenu;  // 大きさのテンプレートの一覧 (▼)
     };
+    NewPictureForm lastForm_{"", "4093", "2894"};  // 前に作った大きさ (最初は A4 350dpi)
     std::optional<NewDialog> newDialog_;  // 新規作成のポップアップ (開いている間)
+    static constexpr int kMaxGrow = 500;
+    struct GrowDialog {
+        bool grow = true;
+        std::string pixels;
+        bool focus = true;
+    };
+    std::optional<GrowDialog> growDialog_;  // 範囲を広げる / 狭めるの窓
+    std::string lastGrow_ = "4";            // 前に打ったピクセル数
     // 書き出し (エクスポート…の窓)。設定はプロジェクトごと・この PC (SaveView の "export")。ファイル名は絵を開くたびに絵の名前。
     PictureExportSettings export_;
     reflect::Unknowns exportUnknowns_;
@@ -2359,7 +2417,6 @@ private:
     w::PressurePadState pad_;
     bool prefsDirty_ = false;
     double prefsChangedAt_ = 0;
-    NewPictureForm lastForm_{"", "4093", "2894"};  // 前に作った大きさ (最初は A4 350dpi)
     std::function<void()> queued_;  // 質問に答えた後にすること (次の Tick で。質問は同時に 1 つだけなので)
 
     // 合成した絵と、その GPU の写し

@@ -140,6 +140,91 @@ std::vector<float> MaskOutline(const SelectionMask& sel) {
     return out;
 }
 
+namespace {
+
+constexpr float kFar = 1e20f;
+
+// 1 次元の距離変換 (f: 各点のコスト。d: 結果)。下の放物線の包絡線。
+void Edt1D(const float* f, int n, float* d, std::vector<int>& v, std::vector<float>& z) {
+    v.resize(static_cast<size_t>(n));
+    z.resize(static_cast<size_t>(n) + 1);
+    int k = 0;
+    v[0] = 0;
+    z[0] = -kFar, z[1] = kFar;
+    for (int q = 1; q < n; ++q) {
+        float s;
+        for (;;) {
+            const int p = v[static_cast<size_t>(k)];
+            s = ((f[q] + static_cast<float>(q) * q) - (f[p] + static_cast<float>(p) * p)) / (2.f * static_cast<float>(q - p));
+            if (s > z[static_cast<size_t>(k)] || k == 0) break;
+            --k;
+        }
+        if (s <= z[static_cast<size_t>(k)]) {  // (k == 0 で抜けたが、より左に来る: 置き換える)
+            v[0] = q;
+            z[0] = -kFar, z[1] = kFar;
+            continue;
+        }
+        ++k;
+        v[static_cast<size_t>(k)] = q;
+        z[static_cast<size_t>(k)] = s;
+        z[static_cast<size_t>(k) + 1] = kFar;
+    }
+    k = 0;
+    for (int q = 0; q < n; ++q) {
+        while (z[static_cast<size_t>(k) + 1] < static_cast<float>(q)) ++k;
+        const int p = v[static_cast<size_t>(k)];
+        d[q] = static_cast<float>(q - p) * static_cast<float>(q - p) + f[p];
+    }
+}
+
+}  // namespace
+
+std::vector<float> SquaredDistanceTo(int w, int h, const std::vector<uint8_t>& seed) {
+    std::vector<float> g(static_cast<size_t>(w) * h, kFar);
+    if (w <= 0 || h <= 0 || seed.size() != g.size()) return g;
+    bool any = false;
+    for (size_t i = 0; i < g.size(); ++i) {
+        if (seed[i]) g[i] = 0, any = true;
+    }
+    if (!any) return g;
+    std::vector<int> v;
+    std::vector<float> z, f(static_cast<size_t>(std::max(w, h))), d(f.size());
+    for (int x = 0; x < w; ++x) {  // 縦
+        for (int y = 0; y < h; ++y) f[static_cast<size_t>(y)] = g[static_cast<size_t>(y) * w + x];
+        Edt1D(f.data(), h, d.data(), v, z);
+        for (int y = 0; y < h; ++y) g[static_cast<size_t>(y) * w + x] = d[static_cast<size_t>(y)];
+    }
+    for (int y = 0; y < h; ++y) {  // 横
+        float* row = g.data() + static_cast<size_t>(y) * w;
+        std::copy(row, row + w, f.begin());
+        Edt1D(f.data(), w, d.data(), v, z);
+        std::copy(d.begin(), d.begin() + w, row);
+    }
+    return g;
+}
+
+void GrowMask(SelectionMask& sel, int pixels) {
+    if (sel.Empty() || pixels == 0) return;
+    const bool grow = pixels > 0;
+    const float r = static_cast<float>(std::abs(pixels));
+    std::vector<uint8_t> seed(sel.v.size());
+    for (size_t i = 0; i < seed.size(); ++i) seed[i] = (sel.v[i] >= 128) == grow;  // 広げる: 中から / 狭める: 外から
+    const std::vector<float> d2 = SquaredDistanceTo(sel.w, sel.h, seed);
+    for (size_t i = 0; i < sel.v.size(); ++i) {
+        if (seed[i]) {
+            if (grow) sel.v[i] = 255;  // (中はそのまま全部)
+            else sel.v[i] = 0;
+            continue;
+        }
+        const float d = std::sqrt(d2[i]);
+        // 元の縁は seed との真ん中 (d - 0.5)。広げる: 縁から r 外まで / 狭める: 縁から r 内まで。ピクセルにかかる割合で。
+        const float cover = grow ? std::clamp(r + 1.f - d, 0.f, 1.f) : std::clamp(d - r, 0.f, 1.f);
+        const uint8_t a = static_cast<uint8_t>(std::lround(cover * 255.f));
+        sel.v[i] = grow ? std::max(sel.v[i], a) : std::min(sel.v[i], a);
+    }
+    if (AllZero(sel.v)) sel = {};
+}
+
 void ClearInside(Raster& raster, const SelectionMask& sel, IRect r) {
     if (sel.Empty() || sel.w != raster.Width() || sel.h != raster.Height()) return;
     r = r.Intersect(raster.Bounds());

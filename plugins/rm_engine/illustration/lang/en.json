@@ -230,5 +230,12 @@
   "選択を解除": "Deselect",
   "選択を反転": "Invert selection",
   "範囲の中を消す": "Clear inside selection",
-  "範囲を選んでいません (範囲選択の道具 M・Ctrl+A)。": "Nothing is selected (selection tool M, Ctrl+A)."
+  "範囲を選んでいません (範囲選択の道具 M・Ctrl+A)。": "Nothing is selected (selection tool M, Ctrl+A).",
+  "範囲を広げる…": "Grow selection…",
+  "範囲を狭める…": "Shrink selection…",
+  "範囲を広げる": "Grow selection",
+  "範囲を狭める": "Shrink selection",
+  "広げる幅 (1〜{} ピクセル)": "Grow by (1–{} pixels)",
+  "狭める幅 (1〜{} ピクセル)": "Shrink by (1–{} pixels)",
+  "決定": "OK"
 }

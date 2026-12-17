@@ -41,6 +41,13 @@ IRect MaskBounds(const SelectionMask& sel);
 // 縁の線: 128 以上と未満の境目の、ピクセルの角を結ぶ水平・垂直の線分 (x0, y0, x1, y1 の並び。まっすぐ続く所は 1 本に
 // まとめる)。点線 (選んでいる印) を描くため。
 std::vector<float> MaskOutline(const SelectionMask& sel);
+// 範囲を広げる (pixels > 0) / 狭める (< 0)。縁は距離からなめらかに作り直す (128 以上を中として、中 / 外までの
+// 距離を正確な距離変換で求める)。絵の端は外として数えない (全部を選んでいれば狭めても変わらない)。全部 0: 空。
+void GrowMask(SelectionMask& sel, int pixels);
+// 距離変換: seed のピクセルまでの距離の 2 乗 (seed が 1 つも無い: どこも 1e20)。Felzenszwalb と Huttenlocher の方法 (縦と
+// 横の 1 次元を 2 回)。
+std::vector<float> SquaredDistanceTo(int w, int h, const std::vector<uint8_t>& seed);
+
 // 範囲の中を消す (透明度 x (1 - マスク))。`r` の中だけ。
 void ClearInside(Raster& raster, const SelectionMask& sel, IRect r);
 

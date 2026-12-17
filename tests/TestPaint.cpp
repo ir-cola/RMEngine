@@ -323,6 +323,40 @@ RM_TEST(PaintClipToSelection) {
     CHECK(c > 0.3f && c < 0.7f);
 }
 
+// --- 範囲を広げる・狭める (I) ---
+
+RM_TEST(PaintSelectionGrowShrink) {
+    // 距離変換: seed までの距離の 2 乗。
+    std::vector<uint8_t> seed(5 * 1, 0);
+    seed[0] = 1;
+    const std::vector<float> d = SquaredDistanceTo(5, 1, seed);
+    CHECK(d[0] == 0.f && d[1] == 1.f && d[4] == 16.f);
+    std::vector<uint8_t> seed2(3 * 3, 0);
+    seed2[4] = 1;
+    CHECK(SquaredDistanceTo(3, 3, seed2)[0] == 2.f);
+    CHECK(SquaredDistanceTo(2, 2, std::vector<uint8_t>(4, 0))[0] >= 1e19f);  // (seed が無い)
+    // 広げる 3: 横にちょうど 3 ピクセル。角は丸く、なめらか (間の値がある)。
+    SelectionMask m = RectMask(30, 30, 10, 10, 20, 20);
+    GrowMask(m, 3);
+    CHECK(m.At(7, 15) == 255 && m.At(6, 15) == 0 && m.At(22, 15) == 255 && m.At(23, 15) == 0);
+    CHECK(m.At(8, 8) == 255 && m.At(7, 7) == 0);
+    CHECK(m.At(7, 8) > 0 && m.At(7, 8) < 255);
+    // 狭める 3: 元の四角から 3 ピクセル内側。
+    SelectionMask s = RectMask(30, 30, 10, 10, 20, 20);
+    GrowMask(s, -3);
+    CHECK(s.At(12, 15) == 0 && s.At(13, 15) == 255 && s.At(16, 15) == 255 && s.At(17, 15) == 0);
+    // 狭めすぎ: 空。全部を選んでいれば狭めても変わらない (絵の端は外として数えない)。
+    SelectionMask t = RectMask(30, 30, 10, 10, 14, 14);
+    GrowMask(t, -5);
+    CHECK(t.Empty());
+    SelectionMask all = AllMask(8, 8);
+    GrowMask(all, -2);
+    CHECK(all.v == AllMask(8, 8).v);
+    SelectionMask none;
+    GrowMask(none, 4);
+    CHECK(none.Empty());
+}
+
 // --- グラデーション (G) ---
 
 RM_TEST(PaintGradientPositionAndColor) {

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.194",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 範囲を広げる・狭める (編集のメニュー。ピクセル数を打つ。縁はなめらか)",
+          "en": "Illustration: grow or shrink the selection (Edit menu; type the pixel count; edges stay smooth)"
+        }
+      ]
+    },
+    {
       "version": "0.0.193",
       "date": "2026-12-17",
       "items": [
