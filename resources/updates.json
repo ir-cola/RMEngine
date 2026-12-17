@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「STG の見本 (2D)」(ジャンルの見本): 縦スクロールのシューティング 1 面とボス・ボムとアイテム (スクリプトのビルドは要りません)",
+          "en": "New project: \"STG sample (2D)\" (genre samples): a vertical shooter with one stage and a boss, bombs and items (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

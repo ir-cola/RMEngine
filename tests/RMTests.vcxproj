@@ -122,6 +122,7 @@
     <ClCompile Include="TestScriptMath.cpp" />
     <ClCompile Include="TestEasyControls.cpp" />
     <ClCompile Include="TestEasyControls2D.cpp" />
+    <ClCompile Include="TestGenreStg.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
     <ClCompile Include="TestReplay.cpp" />
@@ -614,6 +615,9 @@
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_2d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)easy_controls_x_2d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_stg\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_stg\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\ScriptTween.cpp" />
@@ -682,6 +686,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="GenrePlay.h" />
     <ClInclude Include="Test.h" />
     <ClInclude Include="TestReflectTypes.h" />
   </ItemGroup>

@@ -1,0 +1,125 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "ザコ (緑)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::stg::StgEnemy",
+          "data": {
+            "body": 2,
+            "hp": 3,
+            "radius": 0.35,
+            "score": 150,
+            "move": "Wave",
+            "velocity": [
+              0,
+              -1.5
+            ],
+            "waveWidth": 1.6,
+            "waveSpeed": 0.35,
+            "fire": "Fan",
+            "bullet": "4af700e2aa5457a092cb401913747850",
+            "bulletSpeed": 2.8,
+            "bulletCount": 3,
+            "spread": 30,
+            "fireInterval": 2.0,
+            "firstDelay": 0.8,
+            "dropItem": "9aa5036d7a775cf88accadbb93708c65",
+            "dropChance": 0.4
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.75,
+              0.45
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.85,
+              0.45,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.05
+            ],
+            "rotation": 0,
+            "scale": [
+              0.16,
+              0.16
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        }
+      ]
+    }
+  ]
+}

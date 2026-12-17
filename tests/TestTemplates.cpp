@@ -12,12 +12,15 @@
 #include "rm_engine/easy_controls_x_3d/runtime/Register.h"
 #include "rm_engine/easy_controls_x_2d/runtime/Id.h"
 #include "rm_engine/easy_controls_x_2d/runtime/Register.h"
+#include "rm_engine/genre_stg/runtime/Id.h"
+#include "rm_engine/genre_stg/runtime/Register.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "core/asset/AssetIndex.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/Figure2D.h"
 #include "rm_engine/game_x_2d/runtime/Spin2D.h"
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/game_x_audio/runtime/AudioSource.h"
@@ -345,11 +348,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 25);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラストを足した
+    CHECK(tree.templates.size() == 26);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・ジャンルの見本 (STG) を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"illust"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "stg"}, {"illust"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -361,6 +364,9 @@ RM_TEST(Template_ThePlugins) {
     // 会話の見本は会話と、その前提のゲーム UI を持ってくる。
     const auto talk = TemplatePlugins(tree, tree.Find({"game", "2d", "dialog"}));
     CHECK(Has(talk, "game_dialog") && Has(talk, "game_ui") && Has(talk, "space2d") && !Has(talk, "space3d"));
+    // ジャンルの見本 STG は、ジャンル: STG と、使う部品のプラグイン (簡易操作・ゲーム UI・パーティクル) を持ってくる。3D は持ってこない。
+    const auto stg = TemplatePlugins(tree, tree.Find({"game", "2d", "stg"}));
+    CHECK(Has(stg, "genre_stg") && Has(stg, "easy_controls") && Has(stg, "game_ui") && Has(stg, "particles") && Has(stg, "space2d") && !Has(stg, "space3d"));
     // デバッグコンソールの見本はデバッグコンソールを持ってくる (ゲーム UI はいらない)。
     const auto console = TemplatePlugins(tree, tree.Find({"game", "2d", "console"}));
     CHECK(Has(console, "debug_console") && Has(console, "space2d") && !Has(console, "space3d"));
@@ -417,6 +423,9 @@ RM_TEST(Template_ThePlugins) {
     registry.BeginPlugin(decals_x_physics::kPluginId.Id());  // (テンプレートのスクリプト 弾の跡を撃つ)
     decals_x_physics::RegisterRuntime(registry);
     registry.EndPlugin();
+    registry.BeginPlugin(genre_stg::kPluginId.Id());  // (テンプレートのスクリプト STG のゲーム・自機・敵 ...)
+    genre_stg::RegisterRuntime(registry);
+    registry.EndPlugin();
     ScriptWorld scriptWorld;
     const RmApi scriptApi = MakeScriptApi(scriptWorld);
     ScriptModule builtins;
@@ -449,6 +458,7 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<vehicles::Vehicle>());
             types.push_back(&reflect::TypeOf<vehicles_x_audio::EngineSound>());
             types.push_back(&reflect::TypeOf<game_x_particles::ParticleSystem>());
+            types.push_back(&reflect::TypeOf<game_x_2d::Figure2D>());
             types.push_back(&reflect::TypeOf<game_x_animation::Animator>());
             types.push_back(&reflect::TypeOf<animation_x_physics::Ragdoll>());
             types.push_back(&reflect::TypeOf<decals::Decal>());

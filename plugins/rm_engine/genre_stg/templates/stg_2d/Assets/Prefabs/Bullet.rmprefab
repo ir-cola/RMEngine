@@ -1,0 +1,49 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "敵の弾",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.2,
+              0.2
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.45,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgBullet",
+          "data": {
+            "radius": 0.06,
+            "faceVelocity": false
+          }
+        }
+      ]
+    }
+  ]
+}

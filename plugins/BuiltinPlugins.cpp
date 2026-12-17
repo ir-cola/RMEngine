@@ -93,6 +93,7 @@
 #include "rm_engine/game_x_mesh_edit/runtime/Id.h"
 #include "rm_engine/decals/runtime/Id.h"
 #include "rm_engine/decals_x_physics/runtime/Id.h"
+#include "rm_engine/genre_stg/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/debug_console/editor/Connector.h"
@@ -157,6 +158,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_x_mesh_edit::kPluginId, &game_x_mesh_edit::RegisterEditor},  // 部品「斬れる」「刃」・rm::Slice・かけらを消す (エディター: 刃の線・試し斬り)
         {decals::kPluginId, &decals::RegisterEditor},  // デカール: 部品「デカール」・描き手・rm::Decals (エディター: 箱の線)
         {decals_x_physics::kPluginId, nullptr},        // テンプレートのスクリプト 弾の跡を撃つ と、その見本 (ランタイムだけ)
+        {genre_stg::kPluginId, nullptr},  // ジャンル: STG: テンプレートのスクリプト (自機・敵・ボス・弾・アイテム・ゲームの進行) と見本 (ランタイムだけ)
         {vehicles_x_audio::kPluginId, nullptr},     // 部品「エンジンの音」: 音源のピッチと音量を乗り物の回転数から (ランタイムだけ)
         {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
         {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
