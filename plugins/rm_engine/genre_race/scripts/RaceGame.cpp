@@ -109,8 +109,8 @@ void RaceGame::ShowResults() {
     for (size_t k = 0; k < order.size(); ++k) {
         const size_t i = static_cast<size_t>(order[k]);
         const RaceCar* car = cars[i].GetScript<RaceCar>();
-        const std::string time = r[i].finished ? TimeText(r[i].finishTime) : std::string("--:--.--");
-        text += std::format("{}  {}  {}\n", PlaceText(static_cast<int>(k) + 1), car ? car->name : std::string("?"), time);
+        const std::string when = r[i].finished ? TimeText(r[i].finishTime) : std::string("--:--.--");
+        text += std::format("{}  {}  {}\n", PlaceText(static_cast<int>(k) + 1), car ? car->name : std::string("?"), when);
     }
     for (size_t l = 0; l < lapTimes.size(); ++l) text += std::format("\nLAP {}  {}", l + 1, TimeText(lapTimes[l]));
     rm::UI::SetText(rm::Entity(resultText), text);

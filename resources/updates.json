@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.194",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「3D アクションの見本」(ジャンルの見本): 1 エリアで剣で敵を斬る・敵はためてから攻撃・回復のハート・落ちたら戻る・門の奥のボス (たたきつけと突進) (スクリプトのビルドは要りません)",
+          "en": "New project: \"3D action sample\" (genre samples): one area where you slash enemies with a sword, enemies wind up before attacking, healing hearts, falling returns you, and a boss beyond the gate (slams and charges) (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.193",
       "date": "2026-12-17",
       "items": [

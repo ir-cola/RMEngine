@@ -43,7 +43,8 @@ $templates = @(
     @('rm_engine', 'genre_puzzle', 'puzzle_2d'),
     @('rm_engine', 'genre_action', 'action_2d'),
     @('rm_engine', 'genre_rpg', 'rpg_2d'),
-    @('rm_engine', 'genre_race', 'race_3d')
+    @('rm_engine', 'genre_race', 'race_3d'),
+    @('rm_engine', 'genre_action3d', 'action_3d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -460,6 +461,21 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。テンプレートのスクリプト (レースのゲーム・レースの車) を Scripts.dll なしで走らせ、車 4 台で始めました'
+    }
+    # ジャンルの見本 3D アクション: テンプレートのスクリプト (ジャンル: 3D アクション) が雑魚を数えて始めた (game.log)。
+    if ($t[2] -eq 'action_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '3D アクション: 始めました \(体力 5・雑魚 6 体\)') { $lacks += '3D アクションのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (3D アクションのゲーム・敵・ボス) を Scripts.dll なしで走らせ、始めました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

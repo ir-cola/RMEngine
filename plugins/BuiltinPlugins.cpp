@@ -93,6 +93,7 @@
 #include "rm_engine/game_x_mesh_edit/runtime/Id.h"
 #include "rm_engine/decals/runtime/Id.h"
 #include "rm_engine/decals_x_physics/runtime/Id.h"
+#include "rm_engine/genre_action3d/runtime/Id.h"
 #include "rm_engine/genre_race/runtime/Id.h"
 #include "rm_engine/genre_rpg/runtime/Id.h"
 #include "rm_engine/genre_action/runtime/Id.h"
@@ -167,6 +168,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {genre_action::kPluginId, nullptr},  // ジャンルの見本: 横アクション (1 面と仕掛け)。テンプレートのスクリプトだけ
         {genre_rpg::kPluginId, nullptr},  // ジャンルの見本: RPG (見下ろし・成長とセーブ)。テンプレートのスクリプトだけ
         {genre_race::kPluginId, nullptr},  // ジャンルの見本: レース (3 周・CPU の車・ゴースト)。テンプレートのスクリプトだけ
+        {genre_action3d::kPluginId, nullptr},  // ジャンルの見本: 3D アクション (1 エリアとボス・回復)。テンプレートのスクリプトだけ
         {vehicles_x_audio::kPluginId, nullptr},     // 部品「エンジンの音」: 音源のピッチと音量を乗り物の回転数から (ランタイムだけ)
         {easy_controls::kPluginId, nullptr},       // 簡易操作の純粋な計算 (sdk/RMEasy.h だけ)
         {easy_controls_x_3d::kPluginId, nullptr},  // テンプレートのスクリプト 簡易移動・簡易カメラ (3D。ランタイムだけ)
