@@ -1,10 +1,12 @@
 #include "rm_engine/accessibility/runtime/Effective.h"
 
+#include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <string>
 
 namespace rm::accessibility {
 
@@ -20,6 +22,7 @@ AccessibilityOptions EffectiveOptions(const AccessibilitySettings& game, const A
         if (shown.shake) o.shake = player->shake;
         if (shown.reduceMotion) o.reduceMotion = player->reduceMotion;
         if (shown.flash) o.flash = player->flash;
+        if (shown.toggle) o.toggleActions = player->toggleActions;
         if (shown.colorVision) {
             o.colorVision = player->colorVision;
             o.colorStrength = player->colorStrength;
@@ -65,9 +68,12 @@ std::string Describe(const AccessibilityOptions& o) {
                          : o.colorVision == ColorVision::Tritan ? "T 型"
                                                                 : "";
     const std::string color = *vision ? std::format("{} {:.0f}%", vision, o.colorStrength) : std::string("なし");
-    return std::format("揺れ {:.0f}%・{}・音量 {:.0f} / {:.0f} / {:.0f}%・文字 ×{:.1f}・字幕 {}・点滅 {:.0f}%・色覚の補正 {}", o.shake,
+    std::string toggles;
+    for (const std::string& name : game_production::SplitNames(o.toggleActions)) toggles += (toggles.empty() ? "" : ", ") + name;
+    return std::format("揺れ {:.0f}%・{}・音量 {:.0f} / {:.0f} / {:.0f}%・文字 ×{:.1f}・字幕 {}・点滅 {:.0f}%・色覚の補正 {}・切り替え {}", o.shake,
                        o.reduceMotion ? "動きを減らす" : "動きはそのまま", o.volumeMaster, o.volumeMusic, o.volumeEffects, o.textScale,
-                       !o.subtitles ? "なし" : o.soundCaptions ? (o.soundDirection ? "あり (音・向きも)" : "あり (音も)") : "あり", o.flash, color);
+                       !o.subtitles ? "なし" : o.soundCaptions ? (o.soundDirection ? "あり (音・向きも)" : "あり (音も)") : "あり", o.flash, color,
+                       toggles.empty() ? std::string("なし") : toggles);
 }
 
 }  // namespace rm::accessibility

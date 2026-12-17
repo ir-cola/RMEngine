@@ -78,7 +78,7 @@ std::vector<InputAction> DefaultInputActions() {
         axis("Fire", {{C::MouseLeft, 1}, {C::Z, 1}, {C::PadX, 1}, {C::PadRT, 1}}),  // (Ctrl は使わない: エディターの Ctrl+P で撃ってしまう)
         // 簡易移動・簡易カメラ (プラグイン 簡易操作) 用。走る、視点 (マウスはスクリプトが別に足す)。2026-12-07 に足した:
         // それより前のゲームの設定には無いので、スクリプトはここの割り当てで読む (ScriptWorld::Action)。
-        axis("Run", {{C::Shift, 1}, {C::PadLeftThumb, 1}}),
+        InputAction{"Run", {{C::Shift, 1}, {C::PadLeftThumb, 1}}, true},  // (切り替えにできる: 押し続けるのがつらい人のため)
         axis("LookX", {{C::PadRightStickX, 1}}),
         axis("LookY", {{C::PadRightStickY, 1}}),
         // ゲーム UI (rm_engine/game_ui) 用: ボタンを選ぶ (矢印、パッドの十字と左スティックの向き)、押す、戻る。
@@ -91,6 +91,31 @@ std::vector<InputAction> DefaultInputActions() {
         axis(kUiSubmit, {{C::Enter, 1}, {C::Space, 1}, {C::PadA, 1}}),
         axis(kUiCancel, {{C::Escape, 1}, {C::PadB, 1}}),
     };
+}
+
+void StepToggle(ToggleLatch& t, bool down) {
+    t.before = t.on;
+    if (down && !t.held) t.on = !t.on;  // (押した瞬間だけ: 押し続けても 1 回)
+    t.held = down;
+}
+
+std::vector<std::string> SplitNames(std::string_view list) {
+    std::vector<std::string> out;
+    size_t at = 0;
+    while (at <= list.size()) {
+        size_t end = list.find(',', at);
+        if (end == std::string_view::npos) end = list.size();
+        std::string_view name = list.substr(at, end - at);
+        while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.remove_prefix(1);
+        while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.remove_suffix(1);
+        if (!name.empty() && std::find(out.begin(), out.end(), name) == out.end()) out.emplace_back(name);
+        at = end + 1;
+    }
+    return out;
+}
+
+bool IsToggled(const InputAction& a, std::span<const std::string> names) {
+    return a.toggleable && std::find(names.begin(), names.end(), a.name) != names.end();
 }
 
 const InputAction* ActionOrStandard(std::span<const InputAction> actions, std::string_view name) {

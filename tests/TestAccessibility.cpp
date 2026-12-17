@@ -11,6 +11,7 @@
 #include "rm_engine/accessibility/runtime/Register.h"
 #include "rm_engine/accessibility/runtime/Subtitles.h"
 #include "rm_engine/game_production/runtime/CameraShake.h"
+#include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/ScreenColor.h"
@@ -404,4 +405,64 @@ RM_TEST(ScreenColor_ScriptFlashAndPlayerItems) {
     o = accessibility::EffectiveOptions(game, &player);
     CHECK(o.flash == 40 && o.colorVision == ColorVision::None);
     CHECK(accessibility::Describe(o).find("色覚の補正 なし") != std::string::npos);
+}
+
+RM_TEST(Input_ToggleLatch) {
+    // 押した瞬間だけ切り替わる (押し続けても 1 回)。
+    ToggleLatch t;
+    StepToggle(t, true);
+    CHECK(t.on && !t.before);  // 押した: オン (Pressed)
+    StepToggle(t, true);
+    CHECK(t.on && t.before);   // 押し続け: オンのまま
+    StepToggle(t, false);
+    CHECK(t.on);               // 離した: オンのまま
+    StepToggle(t, true);
+    CHECK(!t.on && t.before);  // もう一度押した: オフ (Released)
+    StepToggle(t, false);
+    CHECK(!t.on && !t.before);
+    CHECK(SplitNames(" Run, Crouch ,,Run,\tAim") == std::vector<std::string>({"Run", "Crouch", "Aim"}));
+    CHECK(SplitNames("").empty());
+    InputAction run{"Run", {}, true}, jump{"Jump", {}, false};
+    const std::vector<std::string> names{"Run", "Jump"};
+    CHECK(IsToggled(run, names) && !IsToggled(jump, names));  // 「切り替えにできる」のアクションだけ
+    CHECK(!IsToggled(run, std::vector<std::string>{}));
+    CHECK(FindAction(DefaultInputActions(), "Run")->toggleable);
+}
+
+RM_TEST(Input_ToggleInScripts) {
+    // ScriptWorld: 遊ぶ人が Run を切り替えに → rm::Input::Down("Run") は押すたびにオン / オフ。
+    ScriptWorld world;
+    const std::vector<InputAction> actions = DefaultInputActions();
+    world.actions = &actions;
+    InputFrame frame;
+    world.readInput = [&] { return frame; };
+    world.StartInput();
+    SetToggleActions("Run");
+    const InputAction* run = world.Action("Run");
+    CHECK(run != nullptr);
+    frame.keys[static_cast<size_t>(InputControl::Shift)] = 1;
+    world.ReadInput();
+    CHECK(world.Toggle(*run, -1) && world.Toggle(*run, -1)->on);
+    frame.keys[static_cast<size_t>(InputControl::Shift)] = 0;
+    world.ReadInput();
+    CHECK(world.Toggle(*run, -1)->on);  // 離してもオン
+    frame.keys[static_cast<size_t>(InputControl::Shift)] = 1;
+    world.ReadInput();
+    CHECK(!world.Toggle(*run, -1)->on);
+    // 切り替えをやめた: 押しっぱなしに戻る。
+    SetToggleActions("");
+    world.ReadInput();
+    CHECK(world.Toggle(*run, -1) == nullptr);
+    ResetComfort();
+}
+
+RM_TEST(Accessibility_ToggleActionsItem) {
+    AccessibilitySettings game;
+    AccessibilityOptions player;
+    player.toggleActions = "Run, Crouch";
+    CHECK(accessibility::EffectiveOptions(game, &player).toggleActions == "Run, Crouch");
+    CHECK(accessibility::Describe(accessibility::EffectiveOptions(game, &player)).find("・切り替え Run, Crouch") != std::string::npos);
+    game.shown.toggle = false;
+    CHECK(accessibility::EffectiveOptions(game, &player).toggleActions.empty());
+    CHECK(accessibility::Describe(accessibility::EffectiveOptions(game, &player)).find("・切り替え なし") != std::string::npos);
 }

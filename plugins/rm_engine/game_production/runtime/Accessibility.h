@@ -26,6 +26,8 @@ struct AccessibilityOptions {
     ColorVision colorVision = ColorVision::None;
     RM_PROPERTY(Edit, Label="補正の強さ", Min=0, Max=100, Step=5, Tooltip="色覚の補正の強さ (%)")
     float colorStrength = 100;
+    RM_PROPERTY(Edit, Label="切り替えにするアクション", Tooltip="押すたびにオン / オフにするアクションの名前 (コンマで区切る。例: Run, Crouch)。ゲームの設定の入力で「切り替えにできる」を付けたアクションだけ効きます")
+    std::string toggleActions;
     RM_PROPERTY(Edit, Label="音量 (全体)", Min=0, Max=100, Step=1, Tooltip="ゲームの音すべての大きさ (%)。ゲームの設定の音量に掛けます")
     float volumeMaster = 100;
     RM_PROPERTY(Edit, Label="音量 (BGM)", Min=0, Max=100, Step=1, Tooltip="BGM の大きさ (%)")
@@ -55,6 +57,7 @@ struct AccessibilityShown {
     RM_PROPERTY(Edit, Label="動きを減らす") bool reduceMotion = true;
     RM_PROPERTY(Edit, Label="点滅・フラッシュ") bool flash = true;
     RM_PROPERTY(Edit, Label="色覚の補正", Tooltip="色覚の補正と強さ") bool colorVision = true;
+    RM_PROPERTY(Edit, Label="押しっぱなし ↔ 切り替え") bool toggle = true;
     RM_PROPERTY(Edit, Label="音量") bool volume = true;
     RM_PROPERTY(Edit, Label="文字の大きさ") bool textScale = true;
     RM_PROPERTY(Edit, Label="字幕", Tooltip="字幕のオン / オフ・大きさ・背景・名前・音の字幕・音の向き") bool subtitles = true;

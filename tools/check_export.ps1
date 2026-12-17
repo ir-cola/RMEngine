@@ -97,7 +97,7 @@ foreach ($t in $templates) {
     # exe (プロジェクトの、エンジンの) にこの PC のパスがない。UTF-8 でも UTF-16 でも調べる。
     $leak = Find-PcPath $exe[0].FullName $dir
     if ($leak) { Write-Host "NG  $($t[2]): exe にこの PC のパスが残っています: $leak"; $failed++; continue }
-    # アクセシビリティの見本: 遊ぶ人の設定 (options.json: 色覚の補正 D 型) を置いてから起動する。セーブの所は exe の名前
+    # アクセシビリティの見本: 遊ぶ人の設定 (options.json: 色覚の補正 D 型・走るを切り替えに) を置いてから起動する。セーブの所は exe の名前
     # (Accessibility Sample) のもの。前からあったファイルは起動の後に戻し、無かったものは消す。
     $optionsFile = $null; $optionsBackup = $null; $optionsMade = $null
     if ($t[2] -eq 'accessibility_sample') {
@@ -107,7 +107,7 @@ foreach ($t in $templates) {
         New-Item -ItemType Directory -Force $saves | Out-Null
         $optionsFile = Join-Path $saves 'options.json'
         if (Test-Path $optionsFile) { $optionsBackup = [IO.File]::ReadAllBytes($optionsFile) }
-        [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"accessibility": {"colorVision": "Deutan", "colorStrength": 100}}}', (New-Object System.Text.UTF8Encoding $false))
+        [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"accessibility": {"colorVision": "Deutan", "colorStrength": 100, "toggleActions": "Run"}}}', (New-Object System.Text.UTF8Encoding $false))
     }
     $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
     if ($optionsFile) {
@@ -153,7 +153,7 @@ foreach ($t in $templates) {
         if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('アクセシビリティ: 最初の字幕「案内: ようこそ。設定で字幕の大きさを変えられます」')) { $lacks += 'スクリプトの字幕 (rm::Subtitle::Show) が出ていません' }
         # 点滅 (見本の既定 50%) と色覚の補正 (置いた options.json の D 型): 見本のスクリプトの rm::Screen::Flash が光り、画面の一番最後に
         # 色の行列を掛けた (--smoke の見えない窓でも描く)。
-        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('・点滅 50%・色覚の補正 D 型 100%')) { $lacks += '遊ぶ人の設定 (options.json) の色覚の補正を読めていません' }
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('・点滅 50%・色覚の補正 D 型 100%・切り替え Run')) { $lacks += '遊ぶ人の設定 (options.json) の色覚の補正・押しっぱなし ↔ 切り替えを読めていません' }
         if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('画面のフラッシュ: 光らせました (点滅の倍率 50%)')) { $lacks += 'rm::Screen::Flash が光っていません' }
         if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('色覚の補正: 画面の最後に色の行列を掛けました')) { $lacks += '色覚の補正を画面に掛けていません' }
         if ($t[2] -eq 'game_2d' -and -not $gameLog.Contains('アクセシビリティ × 音: 遊ぶ人の音量 100 / 100 / 100%')) { $lacks += 'アクセシビリティ × 音 (遊ぶ人の音量) が入っていません' }

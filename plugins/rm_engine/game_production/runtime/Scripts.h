@@ -213,6 +213,9 @@ struct ScriptWorld {
     // (パッドの番号の順。SetPlayerPad はここから並べ直す: 前のフレームも同じ並びで比べる)。
     InputFrame inputNow, inputBefore;
     InputFrame rawNow, rawBefore;
+    // 押しっぱなし ↔ 切り替え (PlayerComfort.h の ToggleActions): 切り替えのアクションの状態。鍵は「名前 \n プレイヤー」
+    // (プレイヤー -1: 誰でも)。ReadInput が毎フレーム進める。
+    std::unordered_map<std::string, ToggleLatch> toggles;
     std::unordered_set<std::string> told;  // 頼まれたが無い名前 (それぞれ 1 回だけ知らせる)
     // ゲームのグローバル変数 (ゲーム全体で 1 つの置き場: シーンを切り替えても残る。ホストは Play / Stop /
     // ゲームの開始時に、設定からこれを Reset する) と、rm::Save がそれを書く場所
@@ -270,6 +273,10 @@ struct ScriptWorld {
     void StartInput();
     // rawNow / rawBefore から inputNow / inputBefore を作り直す (プレイヤーの順・決定ボタン)。
     void ArrangeInput();
+    // 切り替えのアクションを、このフレームの入力で進める (ReadInput の中で 1 回)。切り替えでなくなったものは忘れる。
+    void StepToggles();
+    // `a` が切り替えなら、その `player` (-1: 誰でも) の状態。押しっぱなしなら null。
+    const ToggleLatch* Toggle(const InputAction& a, int player) const;
     // このフレームのマウス (ホストのもの: ゲーム画面の上にあるかどうか) と画面の大きさ。lockedDelta:
     // カーソルを閉じ込めている間 (CursorLocked) にホストが読んだ、マウスの動いた量 (画面の単位)。そのときは
     // 位置の差ではなくそれを Delta にする (カーソルは真ん中に留まる)。

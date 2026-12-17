@@ -27,6 +27,7 @@ void AccessibilityService::Frame(const gp::PlayFrame& f) {
     gp::SetShakeScale(Fraction(options_.shake));
     gp::SetReduceMotion(options_.reduceMotion);
     gp::SetFlashScale(Fraction(options_.flash));
+    gp::SetToggleActions(options_.toggleActions);
     gp::SetScreenColor(gp::CorrectVision(options_.colorVision, Fraction(options_.colorStrength)));
     if (std::string line = Describe(options_); line != told_) {  // (変わったときだけ知らせる)
         if (host_.log) host_.log(0, "アクセシビリティ: " + line);

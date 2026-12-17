@@ -1896,6 +1896,7 @@ private:
         world.quitAsked = false;
         world.told.clear();  // (1 回だけの知らせ: Play ごとにもう一度)
         world.flash = {};  // (前の Play の rm::Screen::Flash: 時間が 0 に戻るので残すと後で光る)
+        world.toggles.clear();  // (押しっぱなし ↔ 切り替え: Play ごとにオフから)
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();

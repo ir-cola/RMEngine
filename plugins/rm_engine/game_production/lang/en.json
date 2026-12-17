@@ -691,5 +691,10 @@
   "見え方: T 型": "View: Tritan",
   "見え方: そのまま": "View: normal",
   "見え方を確かめる: 押すたびに そのまま → P 型 (赤) → D 型 (緑) → T 型 (青)。Play 中のゲームビューに色覚の見え方の真似を掛け、色の分かれ方を確かめます (補正ではありません)。保存しません": "Check how it looks: each click cycles normal → Protan (red) → Deutan (green) → Tritan (blue). Simulates color vision deficiency on the game view during Play so you can check that colors stay distinct (this is not the correction). Not saved.",
-  "なし": "None"
+  "なし": "None",
+  "切り替えにできる": "Can toggle",
+  "遊ぶ人が「押しっぱなし ↔ 切り替え」(プラグイン「アクセシビリティ」) で、押すたびにオン / オフにできます (しゃがむ・走る・狙う。押し続けるのがつらい人のため)": "Players can make this action switch on / off with each press via \"Hold / toggle\" (Accessibility plugin). For crouch, run, aim: for people who find holding a button hard.",
+  "切り替えにするアクション": "Toggle actions",
+  "押すたびにオン / オフにするアクションの名前 (コンマで区切る。例: Run, Crouch)。ゲームの設定の入力で「切り替えにできる」を付けたアクションだけ効きます": "Names of actions that switch on / off with each press (comma separated, e.g. Run, Crouch). Only actions marked \"Can toggle\" in the game's input settings are affected.",
+  "押しっぱなし ↔ 切り替え": "Hold / toggle"
 }

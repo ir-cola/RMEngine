@@ -137,6 +137,8 @@ RM_STRUCT(Label="入力のアクション")
 struct InputAction {
     RM_PROPERTY(Edit, Label="名前", Tooltip="スクリプトは rm::Input::Down や rm::Input::Axis にこの名前を渡して使います (大文字と小文字は別)") std::string name;
     RM_PROPERTY(Edit, Label="割り当て", Tooltip="キー・マウスのボタン・ゲームパッドをいくつでも") std::vector<InputBinding> bindings;
+    RM_PROPERTY(Edit, Label="切り替えにできる", Tooltip="遊ぶ人が「押しっぱなし ↔ 切り替え」(プラグイン「アクセシビリティ」) で、押すたびにオン / オフにできます (しゃがむ・走る・狙う。押し続けるのがつらい人のため)")
+    bool toggleable = false;
 };
 
 // 新しいゲームが最初に持つ一覧 (MoveX / MoveY: 矢印、WASD、左スティック、パッドの十字。
