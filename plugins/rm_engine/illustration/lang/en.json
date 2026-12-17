@@ -215,5 +215,20 @@
   "(セットがありません)": "(no sets)",
   "今の 2 色からセットを作る": "Make a set from the two colors",
   "セットを直す…": "Edit sets…",
-  "グラデーションの道具の「保存したセット」で使う色の並びです。どの絵・どのプロジェクトでも使えます。位置は始めから終わりまでの % です。": "Color sequences used by the gradient tool's “Saved set”. They work in every picture and project. Position is the % from start to end."
+  "グラデーションの道具の「保存したセット」で使う色の並びです。どの絵・どのプロジェクトでも使えます。位置は始めから終わりまでの % です。": "Color sequences used by the gradient tool's “Saved set”. They work in every picture and project. Position is the % from start to end.",
+  "範囲選択": "Selection",
+  "範囲選択 (M)": "Selection (M)",
+  "選ぶ形": "Selection shape",
+  "投げ縄": "Lasso",
+  "選び方": "Selection mode",
+  "新しく選ぶ": "New selection",
+  "足す": "Add",
+  "減らす": "Subtract",
+  "長方形: ドラッグした四角 (Shift で正方形) / 投げ縄: なぞった形 (離すと閉じる)": "Rectangle: the dragged rectangle (Shift for a square) / Lasso: the traced shape (closes when you release)",
+  "新しく選ぶのとき、Shift を押しながらドラッグを始めると足す": "With New selection, start dragging with Shift held to add",
+  "全部を選ぶ": "Select all",
+  "選択を解除": "Deselect",
+  "選択を反転": "Invert selection",
+  "範囲の中を消す": "Clear inside selection",
+  "範囲を選んでいません (範囲選択の道具 M・Ctrl+A)。": "Nothing is selected (selection tool M, Ctrl+A)."
 }

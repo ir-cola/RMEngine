@@ -5,6 +5,7 @@
 
 #include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
+#include "core/paint/Selection.h"
 #include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
@@ -245,6 +246,81 @@ RM_TEST(PaintFillPolygonAntialiased) {
     }
     CHECK(std::fabs(sum - 200.0) < 6.0);
     p.End();
+}
+
+// --- 範囲選択 (H) ---
+
+RM_TEST(PaintSelectionMasks) {
+    // 四角: ピクセルの境目に合わせる。大きさ 0: 空。
+    SelectionMask r = RectMask(10, 10, 2.2f, 3.4f, 5.6f, 7.0f);
+    CHECK(r.w == 10 && r.v.size() == 100);
+    CHECK(r.At(2, 3) == 255 && r.At(5, 6) == 255 && r.At(6, 6) == 0 && r.At(2, 7) == 0 && r.At(1, 3) == 0);
+    CHECK((MaskBounds(r) == IRect{2, 3, 6, 7}));
+    CHECK(RectMask(10, 10, 4, 4, 4.2f, 8).Empty());
+    // 投げ縄の三角: 中は 255、外は 0、斜めの縁は間の値 (なめらか)。
+    const float tri[] = {0, 0, 10, 0, 0, 10};
+    const SelectionMask t = PolygonMask(10, 10, tri);
+    CHECK(t.At(1, 1) == 255 && t.At(9, 9) == 0);
+    bool soft = false;
+    for (uint8_t a : t.v) soft = soft || (a > 0 && a < 255);
+    CHECK(soft);
+    // 足す・減らす・新しく。全部 0 になったら空。
+    SelectionMask sel = r;
+    Combine(sel, RectMask(10, 10, 6, 3, 8, 7), SelectOp::Add);
+    CHECK(sel.At(7, 4) == 255 && sel.At(3, 4) == 255);
+    Combine(sel, RectMask(10, 10, 0, 0, 4, 10), SelectOp::Subtract);
+    CHECK(sel.At(3, 4) == 0 && sel.At(4, 4) == 255);
+    Combine(sel, AllMask(10, 10), SelectOp::Subtract);
+    CHECK(sel.Empty());
+    Combine(sel, RectMask(10, 10, 0, 0, 1, 1), SelectOp::Subtract);  // (空から減らす: 空のまま)
+    CHECK(sel.Empty());
+    Combine(sel, RectMask(10, 10, 0, 0, 1, 1), SelectOp::Add);       // (空に足す: それだけ)
+    CHECK(sel.At(0, 0) == 255 && sel.At(1, 0) == 0);
+    Combine(sel, {}, SelectOp::Replace);                             // (何も囲まないクリック: 解除)
+    CHECK(sel.Empty());
+    // 反転: 空 → 全部 → 空。
+    InvertMask(sel, 4, 3);
+    CHECK(sel.v.size() == 12 && sel.At(3, 2) == 255);
+    InvertMask(sel, 4, 3);
+    CHECK(sel.Empty());
+}
+
+RM_TEST(PaintSelectionOutlineAndClear) {
+    // 2 x 2 の四角の縁: 上下の横線 2 本と左右の縦線 2 本 (続く所は 1 本)。
+    const SelectionMask m = RectMask(5, 5, 1, 1, 3, 3);
+    const std::vector<float> o = MaskOutline(m);
+    CHECK(o.size() == 16);
+    CHECK(o[0] == 1 && o[1] == 1 && o[2] == 3 && o[3] == 1);  // 上の線 (1,1)-(3,1)
+    float len = 0;
+    for (size_t i = 0; i < o.size(); i += 4) len += std::fabs(o[i + 2] - o[i]) + std::fabs(o[i + 3] - o[i + 1]);
+    CHECK(len == 8.f);
+    CHECK(MaskOutline({}).empty());
+    // 中を消す: 範囲の中だけ透明に。
+    Raster r(5, 5, {10, 20, 30, 255});
+    ClearInside(r, m, r.Bounds());
+    CHECK(r.At(1, 1).a == 0 && r.At(2, 2).a == 0 && r.At(0, 0).a == 255 && r.At(3, 3).a == 255);
+    CHECK(r.At(1, 1).r == 10);  // (色は残す: 透明度だけ)
+}
+
+RM_TEST(PaintClipToSelection) {
+    // 範囲 (clip) の外には描かない。
+    Raster layer(8, 8);
+    const SelectionMask sel = RectMask(8, 8, 0, 0, 4, 8);
+    MaskedPaint p;
+    MaskedPaint::Paint how;
+    how.color = {255, 0, 0, 255};
+    how.clip = &sel.v;
+    p.Begin(&layer, how);
+    p.FillRect(0, 0, 8, 8);
+    p.End();
+    CHECK(layer.At(1, 1).a == 255 && layer.At(3, 7).a == 255);
+    CHECK(layer.At(4, 1).a == 0 && layer.At(7, 7).a == 0);
+    // 多角形の覆う割合: 中 1・外 0・縁は間。
+    const float sq[] = {0, 0, 2, 0, 2, 2, 0, 2};
+    CHECK(PolygonPixelCoverage(sq, 0, 0) == 1.f && PolygonPixelCoverage(sq, 3, 0) == 0.f);
+    const float half[] = {0, 0, 1, 0, 0, 1};
+    const float c = PolygonPixelCoverage(half, 0, 0);
+    CHECK(c > 0.3f && c < 0.7f);
 }
 
 // --- グラデーション (G) ---

@@ -27,6 +27,7 @@ enum class Tool {
     RM_ITEM(Label="図形") Shape,
     RM_ITEM(Label="直線を引く") Line,
     RM_ITEM(Label="グラデーション") Gradient,
+    RM_ITEM(Label="範囲選択") Select,
     RM_ITEM(Label="手のひら") Hand,
 };
 
@@ -125,6 +126,26 @@ struct GradientSettings {
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
 };
 
+RM_ENUM(Label="選ぶ形")
+enum class SelectShape {
+    RM_ITEM(Label="長方形") Rect,
+    RM_ITEM(Label="投げ縄") Lasso,
+};
+
+RM_ENUM(Label="選び方")
+enum class SelectMode {
+    RM_ITEM(Label="新しく選ぶ") Replace,
+    RM_ITEM(Label="足す") Add,
+    RM_ITEM(Label="減らす") Subtract,
+};
+
+// 範囲選択 (2026-12-17。docs/PAINT.md 4 章)。選んだ範囲は絵に保存しない (開き直すと消える)。
+RM_STRUCT(Label="範囲選択")
+struct SelectSettings {
+    RM_PROPERTY(Edit, Label="形", Tooltip="長方形: ドラッグした四角 (Shift で正方形) / 投げ縄: なぞった形 (離すと閉じる)") SelectShape shape = SelectShape::Rect;
+    RM_PROPERTY(Edit, Label="選び方", Tooltip="新しく選ぶのとき、Shift を押しながらドラッグを始めると足す") SelectMode mode = SelectMode::Replace;
+};
+
 // 数の欄の刻み (2026-12-17): 太さ (ピクセル) とレイヤーの不透明度は 0.1 刻み (Decimals=1: 打った値も 0.1 の桁まで。
 // 保存してある値は読むときに RoundTenth でそろえる)。道具の % (不透明度・硬さ)・色の許容量 (0〜255)・広げる
 // (ピクセルの数) は整数のまま。[ ] の刻みは BrushSize.h。
@@ -139,6 +160,7 @@ struct ToolSettings {
     RM_PROPERTY(Edit, Label="図形") ShapeSettings shape;
     RM_PROPERTY(Edit, Label="直線を引く") LineSettings line;
     RM_PROPERTY(Edit, Label="グラデーション") GradientSettings gradient;
+    RM_PROPERTY(Edit, Label="範囲選択") SelectSettings select;
     // 描く色ともう 1 つの色 (X で入れ替え)。0..1 の RGBA (ストレートアルファ)。
     RM_PROPERTY(Edit, Label="描く色") Color color{0.f, 0.f, 0.f, 1.f};
     RM_PROPERTY(Edit, Label="もう 1 つの色") Color subColor{1.f, 1.f, 1.f, 1.f};

@@ -266,6 +266,8 @@ void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py);
 // グラデーションの始めと終わり (確定するまで動かせる): 2 点を結ぶ線と、丸いつまみ 2 つ (`hot`: 0 / 1 のつまみを
 // 明るく。-1: なし)。
 void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1, int hot);
+// 選んでいる範囲の点線 (線分 x0, y0, x1, y1 の並び。画面の座標)。黒と白の点線で、`phase` (ピクセル) ずらすと動いて見える。
+void DrawMarchingAnts(ui::Context& c, std::span<const float> segments, float phase);
 // グラデーションの見本の帯 (色の点 pos 0..1 と色)。左が始め。
 struct GradientBarStop {
     float pos;

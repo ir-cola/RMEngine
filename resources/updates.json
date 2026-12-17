@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.193",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 範囲選択 (M) を足しました。長方形 / 投げ縄・足す / 減らす。描く道具は範囲の中だけに描けます。Ctrl+A 全部・Ctrl+D 解除・Ctrl+Shift+I 反転・Delete 中を消す",
+          "en": "Illustration: added the selection tool (M): rectangle or lasso, add or subtract. Drawing tools only paint inside the selection. Ctrl+A all, Ctrl+D deselect, Ctrl+Shift+I invert, Delete clears inside"
+        },
+        {
+          "ja": "イラスト: レイヤーの複製のキーを Ctrl+J に変えました (Ctrl+D は選択を解除)",
+          "en": "Illustration: duplicating a layer is now Ctrl+J (Ctrl+D deselects)"
+        }
+      ]
+    },
+    {
       "version": "0.0.192",
       "date": "2026-12-17",
       "items": [

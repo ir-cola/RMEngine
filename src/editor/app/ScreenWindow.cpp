@@ -48,6 +48,9 @@ ui::Key MapKey(WPARAM vk) {
         case VK_OEM_4: return ui::Key::BracketLeft;
         case VK_OEM_6: return ui::Key::BracketRight;
         case 'H': return ui::Key::H;
+        case 'J': return ui::Key::J;
+        case 'M': return ui::Key::M;
+        case 'T': return ui::Key::T;
         case 'L': return ui::Key::L;
         case 'A': return ui::Key::A;
         case 'B': return ui::Key::B;

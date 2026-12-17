@@ -1520,6 +1520,26 @@ void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1,
     }
 }
 
+void DrawMarchingAnts(ui::Context& c, std::span<const float> segments, float phase) {
+    auto& p = c.P();
+    constexpr float kDash = 4.f;
+    for (size_t i = 0; i + 3 < segments.size(); i += 4) {
+        const float x0 = segments[i], y0 = segments[i + 1], x1 = segments[i + 2], y1 = segments[i + 3];
+        p.Line(x0, y0, x1, y1, theme::PickerMarkEdge(), 1.f);
+        const float len = std::hypot(x1 - x0, y1 - y0);
+        if (len <= 0) continue;
+        const float dx = (x1 - x0) / len, dy = (y1 - y0) / len;
+        // 点線の模様は線の始めの位置 (x + y) で決める: つながった線分どうしで模様が続く。
+        float m = std::fmod(x0 + y0 + phase, 2 * kDash);
+        if (m < 0) m += 2 * kDash;
+        float t = -m;
+        for (; t < len; t += 2 * kDash) {
+            const float a = std::max(t, 0.f), b = std::min(t + kDash, len);
+            if (b > a) p.Line(x0 + dx * a, y0 + dy * a, x0 + dx * b, y0 + dy * b, theme::PickerMark(), 1.f);
+        }
+    }
+}
+
 void GradientBar(ui::Context& c, const Rect& r, std::span<const GradientBarStop> stops) {
     auto& p = c.P();
     DrawSurface(c, r, Surface::Sunken);
@@ -2907,6 +2927,9 @@ const wchar_t* KeyName(ui::Key k) {
         case ui::Key::X: return L"X";
         case ui::Key::Y: return L"Y";
         case ui::Key::Z: return L"Z";
+        case ui::Key::J: return L"J";
+        case ui::Key::M: return L"M";
+        case ui::Key::T: return L"T";
         case ui::Key::Space: return L"Space";
         default: return L"";
     }

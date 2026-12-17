@@ -15,6 +15,7 @@
 #include "base/Utf.h"
 #include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
+#include "core/paint/Selection.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
 #include "core/paint/StrokeFilters.h"
@@ -221,7 +222,7 @@ BrushValues BrushOf(const S& s, const ToolPressure& tp) {
     return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity, s.correction};
 }
 
-enum class Drag { None, Paint, Shape, Line, Gradient, Pan };
+enum class Drag { None, Paint, Shape, Line, Gradient, Select, Pan };
 
 
 class IllustSoftware final : public editor::Software, public editor::tree::Source {
@@ -382,6 +383,10 @@ public:
             {Tr(L"新しいレイヤー"), false, [this] { NewLayer(); }, has},
             {Tr(L"下のレイヤーと結合"), false, [this] { MergeDown(); }, has && pic_->IndexOf(pic_->current) > 0},
             {Tr(L"描く色ともう 1 つの色を入れ替える"), false, [this] { SwapColors(); }, true, L"X"},
+            {Tr(L"全部を選ぶ"), false, [this] { SelectAll(); }, has, L"Ctrl+A"},
+            {Tr(L"選択を解除"), false, [this] { Deselect(); }, has && !sel_.Empty(), L"Ctrl+D"},
+            {Tr(L"選択を反転"), false, [this] { InvertSelection(); }, has, L"Ctrl+Shift+I"},
+            {Tr(L"範囲の中を消す"), false, [this] { ClearSelection(); }, has && !sel_.Empty(), L"Delete"},
         };
     }
 
@@ -474,7 +479,7 @@ public:
         const bool canMerge = pic_->IndexOf(pic_->current) > 0;
         std::vector<w::Action> a;
         a.push_back({Tr(L"新しいレイヤー"), [this] { NewLayer(); }, true, false, ui::Key::N, true, true});
-        a.push_back({Tr(L"レイヤーを複製"), [this] { DuplicateLayer(); }, true, false, ui::Key::D, true});
+        a.push_back({Tr(L"レイヤーを複製"), [this] { DuplicateLayer(); }, true, false, ui::Key::J, true});  // (Ctrl+D は選択を解除)
         a.push_back({Tr(L"下のレイヤーと結合"), [this] { MergeDown(); }, canMerge, false, ui::Key::E, true});
         a.push_back({{}, {}, true, true});
         a.push_back({Tr(L"左右反転"), [this, sel] { FlipLayers(sel, true); }});
@@ -557,6 +562,8 @@ private:
 
     void SetPicture(Picture pic, const fs::path& file, const AssetRef& ref) {
         CancelDrag();
+        sel_ = {};
+        selOutline_.clear();
         pic_ = std::move(pic);
         file_ = file;
         ref_ = ref;
@@ -1259,10 +1266,137 @@ private:
         p.opacity = std::clamp(opacity, 0, 100) / 100.f;
         p.erase = erase;
         p.lockAlpha = layer.info.lockAlpha;
+        p.clip = Clip();
         return p;
     }
 
+    // ---- 範囲選択 (docs/PAINT.md 4 章) -----------------------------------------------------------
+    // 描く道具はみな範囲の中だけに描く (MaskedPaint::Paint::clip・グラデーションの clip)。選ぶ・解除・反転・中を消す
+    // は Undo に積む。範囲は絵に保存しない。
+    const std::vector<uint8_t>* Clip() const {
+        return pic_ && !sel_.Empty() && sel_.w == pic_->width && sel_.h == pic_->height ? &sel_.v : nullptr;
+    }
+
+    // 範囲を変える (Undo 1 件)。同じなら積まない。
+    void SetSelection(paint::SelectionMask next, std::string label) {
+        if (next.v == sel_.v) return;
+        auto before = std::make_shared<paint::SelectionMask>(sel_);
+        auto after = std::make_shared<paint::SelectionMask>(std::move(next));
+        const size_t bytes = before->v.size() + after->v.size();
+        ApplySelection(*after);
+        host_.History().Push(std::make_unique<FnCommand>(
+            std::move(label), [this, after] { ApplySelection(*after); }, [this, before] { ApplySelection(*before); }, bytes));
+    }
+
+    void ApplySelection(const paint::SelectionMask& m) {
+        sel_ = m;
+        selOutline_ = paint::MaskOutline(sel_);
+        if (grad_) RenderGradient();
+        host_.Redraw();
+    }
+
+    void SelectAll() {
+        if (pic_) SetSelection(paint::AllMask(pic_->width, pic_->height), "全部を選ぶ");
+    }
+    void Deselect() {
+        if (pic_) SetSelection({}, "選択を解除");
+    }
+    void InvertSelection() {
+        if (!pic_) return;
+        paint::SelectionMask m = Clip() ? sel_ : paint::SelectionMask{};
+        paint::InvertMask(m, pic_->width, pic_->height);
+        SetSelection(std::move(m), "選択を反転");
+    }
+
+    void ClearSelection() {
+        if (!pic_) return;
+        Layer* l = pic_->Current();
+        if (!Clip()) {
+            Hint(Tr(L"範囲を選んでいません (範囲選択の道具 M・Ctrl+A)。"));
+            return;
+        }
+        if (!l || !l->pixels) return;
+        const paint::IRect r = paint::MaskBounds(sel_);
+        auto before = paint::SnapshotTiles(*l->pixels, r);
+        paint::ClearInside(*l->pixels, sel_, r);
+        MarkDirty(r);
+        PushPixels(l->id, paint::FinishTiles(*l->pixels, std::move(before)), "範囲の中を消す");
+    }
+
+    void BeginSelect(ui::Context& c, Pt p) {
+        const SelectSettings& ss = tools_.select;
+        selOp_ = ss.mode == SelectMode::Add ? paint::SelectOp::Add : ss.mode == SelectMode::Subtract ? paint::SelectOp::Subtract : paint::SelectOp::Replace;
+        if (selOp_ == paint::SelectOp::Replace && c.In().shift) selOp_ = paint::SelectOp::Add;
+        drag_ = Drag::Select;
+        dragStart_ = dragEnd_ = p;
+        lasso_ = {p.x, p.y};
+    }
+
+    // 四角の終わり (Shift: 正方形)。
+    Pt SelectRectEnd(bool shift) const {
+        Pt e = dragEnd_;
+        if (shift) {
+            const float s = std::max(std::fabs(e.x - dragStart_.x), std::fabs(e.y - dragStart_.y));
+            e.x = dragStart_.x + (e.x < dragStart_.x ? -s : s);
+            e.y = dragStart_.y + (e.y < dragStart_.y ? -s : s);
+        }
+        return e;
+    }
+
+    void FinishSelect(bool shift) {
+        drag_ = Drag::None;
+        if (!pic_) return;
+        paint::SelectionMask shape;
+        if (tools_.select.shape == SelectShape::Lasso) {
+            shape = paint::PolygonMask(pic_->width, pic_->height, lasso_);
+        } else {
+            const Pt e = SelectRectEnd(shift);
+            shape = paint::RectMask(pic_->width, pic_->height, dragStart_.x, dragStart_.y, e.x, e.y);
+        }
+        lasso_.clear();
+        paint::SelectionMask next = Clip() ? sel_ : paint::SelectionMask{};
+        paint::Combine(next, shape, selOp_);  // (新しく選ぶで何も囲まなかった = クリック: 解除)
+        SetSelection(std::move(next), selOp_ == paint::SelectOp::Add ? "範囲を足す" : selOp_ == paint::SelectOp::Subtract ? "範囲を引く" : "範囲を選ぶ");
+    }
+
+    // 選んでいる範囲の縁と、ドラッグ中の形を点線で。点線は動き続ける (少しずつ描き直す)。
+    void DrawSelection(ui::Context& c) {
+        const float phase = static_cast<float>(std::fmod(c.Time() * 10.0, 8.0));
+        bool any = false;
+        if (Clip() && !selOutline_.empty()) {
+            std::vector<float> s;
+            s.reserve(selOutline_.size());
+            for (size_t i = 0; i + 3 < selOutline_.size(); i += 4) {
+                const Pt a = ToScreen(selOutline_[i], selOutline_[i + 1]), b = ToScreen(selOutline_[i + 2], selOutline_[i + 3]);
+                s.insert(s.end(), {a.x, a.y, b.x, b.y});
+            }
+            w::DrawMarchingAnts(c, s, phase);
+            any = true;
+        }
+        if (drag_ == Drag::Select) {
+            std::vector<float> s;
+            auto seg = [&](Pt a, Pt b) {
+                const Pt sa = ToScreen(a.x, a.y), sb = ToScreen(b.x, b.y);
+                s.insert(s.end(), {sa.x, sa.y, sb.x, sb.y});
+            };
+            if (tools_.select.shape == SelectShape::Lasso) {
+                for (size_t i = 0; i + 3 < lasso_.size(); i += 2) seg({lasso_[i], lasso_[i + 1]}, {lasso_[i + 2], lasso_[i + 3]});
+                if (lasso_.size() >= 4) seg({lasso_[lasso_.size() - 2], lasso_.back()}, {lasso_[0], lasso_[1]});
+            } else {
+                const Pt e = SelectRectEnd(c.In().shift);
+                seg(dragStart_, {e.x, dragStart_.y}), seg({e.x, dragStart_.y}, e), seg(e, {dragStart_.x, e.y}), seg({dragStart_.x, e.y}, dragStart_);
+            }
+            w::DrawMarchingAnts(c, s, phase);
+            any = true;
+        }
+        if (any) c.RequestFrameAfter(0.1);
+    }
+
     void StartTool(ui::Context& c, Pt p) {
+        if (tools_.tool == Tool::Select) {  // (範囲はレイヤーに描かない: 隠しているレイヤーでも選べる)
+            BeginSelect(c, p);
+            return;
+        }
         Layer* layer = pic_->Current();
         if (!layer || !layer->pixels) return;
         if (!layer->info.visible) {
@@ -1276,6 +1410,7 @@ private:
             case Tool::Shape:
             case Tool::Line: BeginShape(*layer, p, tools_.tool == Tool::Line ? Drag::Line : Drag::Shape, c.In().shift); break;
             case Tool::Gradient: BeginGradient(c, *layer, p); break;
+            case Tool::Select:
             case Tool::Hand: break;
         }
     }
@@ -1339,7 +1474,7 @@ private:
 
     void RenderGradient() {
         if (!grad_) return;
-        paint::DrawGradient(grad_->base, grad_->preview, grad_->g, grad_->opacity, grad_->lockAlpha, nullptr, grad_->preview.Bounds());
+        paint::DrawGradient(grad_->base, grad_->preview, grad_->g, grad_->opacity, grad_->lockAlpha, Clip(), grad_->preview.Bounds());
         MarkAll();
     }
 
@@ -1595,6 +1730,7 @@ private:
 
     void CancelDrag() {
         if (grad_) CancelGradient();
+        lasso_.clear();
         stringFilter_ = nullptr;
         stroke_.clear();
         if (painter_.Active()) {
@@ -1649,6 +1785,21 @@ private:
                 }
                 break;
             }
+            case Drag::Select: {
+                dragEnd_ = ToPicture(in.mouseX, in.mouseY);
+                if (lasso_.size() >= 2) {
+                    const Pt last = ToScreen(lasso_[lasso_.size() - 2], lasso_.back());
+                    if (std::hypot(in.mouseX - last.x, in.mouseY - last.y) >= 2.f) lasso_.insert(lasso_.end(), {dragEnd_.x, dragEnd_.y});
+                }
+                if (c.KeyPressed(ui::Key::Escape)) {
+                    drag_ = Drag::None;
+                    lasso_.clear();
+                } else if (!in.down[0]) {
+                    FinishSelect(in.shift);
+                }
+                c.RequestRedraw();
+                break;
+            }
             case Drag::Shape:
             case Drag::Line: {
                 dragEnd_ = ToPicture(in.mouseX, in.mouseY);
@@ -1681,6 +1832,12 @@ private:
     void HandleKeys(ui::Context& c) {
         if (c.Focused() != 0 || drag_ != Drag::None) return;
         const ui::Input& in = c.In();
+        if (canvasKeys_ && pic_ && !in.alt) {  // 範囲選択 (最後に押したのがキャンバスのとき: 階層の Ctrl+A・Delete と分ける)
+            if (c.KeyPressed(ui::Key::A, true)) SelectAll();
+            if (c.KeyPressed(ui::Key::D, true)) Deselect();
+            if (c.KeyPressed(ui::Key::I, true, true)) InvertSelection();
+            if (c.KeyPressed(ui::Key::Delete) || c.KeyPressed(ui::Key::Backspace)) ClearSelection();
+        }
         if (in.ctrl || in.alt) return;
         if (grad_) {  // グラデーション: Enter で確定・Esc でやめる
             if (c.KeyPressed(ui::Key::Enter)) CommitGradient();
@@ -1688,7 +1845,7 @@ private:
         }
         static constexpr std::pair<ui::Key, Tool> kKeys[]{{ui::Key::B, Tool::Pen},   {ui::Key::E, Tool::Eraser}, {ui::Key::G, Tool::Fill},
                                                           {ui::Key::U, Tool::Shape}, {ui::Key::L, Tool::Line},   {ui::Key::D, Tool::Gradient},
-                                                          {ui::Key::H, Tool::Hand}};
+                                                          {ui::Key::M, Tool::Select}, {ui::Key::H, Tool::Hand}};
         for (const auto& [key, tool] : kKeys) {
             if (c.KeyPressed(key)) tools_.tool = tool;
         }
@@ -1714,7 +1871,9 @@ private:
         UploadComposite(c);
         c.PushClip(area);
         w::DrawCanvasPicture(c, PictureRect(), bitmap_.Get(), view_.zoom >= 2.f, view_.flipH, view_.flipV);
+        if (c.MousePressed() || c.MousePressed(ui::Mouse::Right) || c.MousePressed(ui::Mouse::Middle)) canvasKeys_ = c.IsHovered(area);
         HandleCanvasInput(c, area);
+        DrawSelection(c);
         DrawCursor(c, area);
         if (grad_) {
             const Pt s0 = ToScreen(grad_->g.x0, grad_->g.y0), s1 = ToScreen(grad_->g.x1, grad_->g.y1);
@@ -1965,7 +2124,8 @@ private:
             case Tool::Fill:
             case Tool::Shape:
             case Tool::Line:
-            case Tool::Gradient: radius = 1; break;
+            case Tool::Gradient:
+            case Tool::Select: radius = 1; break;
             case Tool::Hand: return;
         }
         if (drag_ == Drag::Paint && stringFilter_ && stringFilter_->Started()) {
@@ -2002,7 +2162,7 @@ private:
             {Tool::Pen, w::Icon::Brush, TrKey(L"ペン (B)")},       {Tool::Eraser, w::Icon::Eraser, TrKey(L"消しゴム (E)")},
             {Tool::Fill, w::Icon::Fill, TrKey(L"塗りつぶし (G)")}, {Tool::Shape, w::Icon::Shapes, TrKey(L"図形 (U)")},
             {Tool::Line, w::Icon::Line, TrKey(L"直線 (L)")},       {Tool::Gradient, w::Icon::Gradient, TrKey(L"グラデーション (D)")},
-            {Tool::Hand, w::Icon::Hand, TrKey(L"手のひら (H)")},
+            {Tool::Select, w::Icon::SelectRect, TrKey(L"範囲選択 (M)")}, {Tool::Hand, w::Icon::Hand, TrKey(L"手のひら (H)")},
         };
         constexpr float kSq = 34, kGap = 4, kPad = 8;
         const int cols = std::max(1, static_cast<int>((r.w - 2 * kPad + kGap) / (kSq + kGap)));
@@ -2125,6 +2285,7 @@ private:
             case Tool::Shape: b.type = &reflect::TypeOf<ShapeSettings>(), b.object = &tools_.shape; break;
             case Tool::Line: b.type = &reflect::TypeOf<LineSettings>(), b.object = &tools_.line; break;
             case Tool::Gradient: b.type = &reflect::TypeOf<GradientSettings>(), b.object = &tools_.gradient; break;
+            case Tool::Select: b.type = &reflect::TypeOf<SelectSettings>(), b.object = &tools_.select; break;
             case Tool::Hand: b.note = Tr(L"ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。"); break;
         }
         const size_t slot = static_cast<size_t>(tools_.tool);
@@ -2218,7 +2379,12 @@ private:
     // 道具と色 (SaveView)
     ToolSettings tools_;
     reflect::Unknowns toolsUnknowns_;
-    std::array<inspector::State, 7> settingsInspectors_;
+    std::array<inspector::State, 8> settingsInspectors_;
+    paint::SelectionMask sel_;       // 選んでいる範囲 (空: 選んでいない)
+    std::vector<float> selOutline_;  // その縁 (絵のピクセル。MaskOutline)
+    std::vector<float> lasso_;       // 投げ縄でなぞっている点
+    paint::SelectOp selOp_ = paint::SelectOp::Replace;
+    bool canvasKeys_ = false;        // 最後に押したのがキャンバス (範囲選択のキーを受ける)
     std::optional<GradientEdit> grad_;  // 確定する前のグラデーション
     int gradHandle_ = 1;                // 動かしているつまみ (0: 始め / 1: 終わり)
     w::Popup gradSetMenu_;              // 保存したセットの一覧
