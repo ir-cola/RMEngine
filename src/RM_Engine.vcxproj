@@ -195,6 +195,7 @@
     <ClInclude Include="editor\hub\Updates.h" />
     <ClInclude Include="editor\help\HelpDoc.h" />
     <ClInclude Include="editor\help\HelpTree.h" />
+    <ClInclude Include="editor\help\HelpPage.h" />
     <ClInclude Include="editor\help\HelpLibrary.h" />
     <ClInclude Include="editor\help\HelpBooks.h" />
     <ClInclude Include="editor\help\HelpView.h" />

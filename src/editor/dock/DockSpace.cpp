@@ -653,13 +653,25 @@ void DockSpace::DrawOverlay(ui::Context& c, uint32_t siteId) {
     }
     const Node* floatRoot = RootOf(fid);
     const bool aloneInWindow = fid != 0 && floatRoot == leaf && leaf->tabs.size() == 1;
-    const std::vector<w::MenuItem> items = {
+    std::vector<w::MenuItem> items = {
         {Tr(L"閉じる"), Tr(L"中クリック")},
         {Tr(L"別ウィンドウに出す"), L"", !aloneInWindow},
         {Tr(L"エディターのウィンドウに戻す"), L"", fid != 0},
     };
+    const PanelType* type = FindPanel(m.panel);
+    const std::string help = type && onHelp ? type->help : std::string();
+    if (!help.empty()) {
+        w::MenuItem sep;
+        sep.separator = true;
+        items.push_back(sep);
+        items.push_back({Tr(L"ヘルプ"), L""});
+    }
     const std::string panel = m.panel;
     const int pick = w::MenuPopup(c, m.popup, items, 250);
+    if (pick == 4 && !help.empty()) {
+        onHelp(help);  // (持ち主が描いた後に開く: ヘルプのパネルを開くとレイアウトが変わる)
+        return;
+    }
     if (pick == 0) {
         if (layout_.Close(panel)) Changed();
     } else if (pick == 1) {

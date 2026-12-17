@@ -2,6 +2,7 @@
 
 #include "editor/assets/AssetAction.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_x_2d/editor/SceneTool2D.h"
@@ -82,9 +83,9 @@ int MakeShaped(Scene& scene, int parent, size_t index) {
 void RegisterEditor(editor::PluginRegistry& registry) {
     // (部品の型と描き手はランタイム側のもの: runtime/Register.cpp。ここはエディターがどう見せ、どう編集するか。)
     using game_production::ComponentLook;
-    static const ComponentLook kGrid{.type = &reflect::TypeOf<TileGrid>, .icon = "square", .adjust = &FitCell};
+    static const ComponentLook kGrid{.type = &reflect::TypeOf<TileGrid>, .icon = "square", .adjust = &FitCell, .help = editor::HelpPage("rm_engine/game_x_tilemap")};
     registry.Contribute(game_production::kComponentLookPoint, kGrid);
-    static const ComponentLook kLayer{.type = &reflect::TypeOf<TileLayer>, .icon = "image", .note = &LayerNote};
+    static const ComponentLook kLayer{.type = &reflect::TypeOf<TileLayer>, .icon = "image", .note = &LayerNote, .help = editor::HelpPage("rm_engine/game_x_tilemap")};
     registry.Contribute(game_production::kComponentLookPoint, kLayer);
     static const game_production::CreateItemInfo kItem{.label = editor::TrKey(L"タイルマップ"), .folder = editor::TrKey(L"2D オブジェクト"), .make = &MakeTilemap};
     registry.Contribute(game_production::kCreateItemPoint, kItem);

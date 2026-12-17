@@ -101,6 +101,8 @@ struct ComponentLook {
     // true: 同じ型の部品が 2 つ以上あるとき、それぞれの欄の下に段を出す (host.nth がその番号。関節: 今の位置から決める)。
     // false: 最初の部品の下にだけ。
     bool panelEach = false;
+    // 省略可: ヘルプのページの ID (editor::HelpPage("rm_engine/tween/motion"))。インスペクターのかたまりの ⋮ に「ヘルプ」。
+    const char* help = nullptr;
 
     bool HasDerived() const { return derivedType && derive && underive && ownLabel && derivedLabel; }
 };

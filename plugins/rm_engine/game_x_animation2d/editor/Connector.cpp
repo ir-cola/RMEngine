@@ -5,6 +5,7 @@
 #include "core/reflect/FieldCommand.h"
 #include "editor/assets/AssetFileType.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_x_animation2d/editor/FrameClipsPanel.h"
@@ -99,7 +100,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .open = &OpenFrameClips,
     };
     registry.Contribute(editor::kAssetFileTypePoint, kFrames);
-    static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<SpriteAnimator>, .icon = "image", .choices = &Choices};
+    static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<SpriteAnimator>, .icon = "image", .choices = &Choices,
+                                                       .help = editor::HelpPage("rm_engine/game_x_animation2d/sprite_animator")};
     registry.Contribute(game_production::kComponentLookPoint, kLook);
     static const game_x_animation_tab::TabProvider kTab{&Find, &Fraction, &Clips, &SetRules, nullptr, nullptr, nullptr, false};
     registry.Contribute(game_x_animation_tab::kTabProviderPoint, kTab);

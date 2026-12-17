@@ -12,6 +12,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "editor/export/ExportPlan.h"
+#include "editor/help/HelpPage.h"
 #include "editor/inspector/Inspector.h"
 #include "game/Splash.h"
 #include "rm_engine/game_production/editor/GameExport.h"
@@ -261,11 +262,13 @@ public:
              }},
             {kScenesPanel, TrKey(L"シーン"), [this](ui::Context& c, const Rect& r) { DrawScenesPanel(c, r); }},
         };
+        for (editor::dock::PanelType& p : panels) p.help = editor::HelpPage("rm_engine/game_production");  // (シーンビューは空間ごとのつなぎの下にある)
         // プラグインが足すパネル (ゲーム UI: UI ビュー)。空間のものではない。
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
             const ViewPanelInfo* info = p.item;
             if (!info->create || !info->id || !*info->id) continue;
-            panels.push_back({info->id, info->title ? info->title : L"", [this, info](ui::Context& c, const Rect& r) { DrawViewPanel(c, r, *info); }});
+            panels.push_back({info->id, info->title ? info->title : L"", [this, info](ui::Context& c, const Rect& r) { DrawViewPanel(c, r, *info); },
+                              info->help ? info->help : ""});
         }
         return panels;
     }
@@ -3377,6 +3380,13 @@ private:
                 editor::w::Action sep;
                 sep.separator = true;
                 std::vector<editor::w::Action> menu{up, down, sep, remove};
+                if (const ComponentLook* look = c.Known() ? LookOf(c.type) : nullptr; look && look->help) {
+                    editor::w::Action help;
+                    help.label = Tr(L"ヘルプ");
+                    help.run = [this, page = std::string(look->help)] { host_.OpenHelp(page); };
+                    menu.push_back(sep);
+                    menu.push_back(help);
+                }
                 // テンプレートのスクリプト (プラグインに入っているもの): 中を見る・自分のスクリプトにする。
                 if (const BuiltinScripts* tpl = scripts_.Module().BuiltinOf(type)) {
                     editor::w::Action open;

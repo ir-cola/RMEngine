@@ -635,5 +635,6 @@
   "エンジンのロゴの後に、上から順に 1 枚ずつ出す絵": "Images shown one at a time, top to bottom, after the engine logo",
   "試しに見るのを止める": "Stop the preview",
   "起動のロゴを試しに見る": "Preview the startup logos",
-  "★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません": "★ Startup logo: team logo {} has no image file, so it is left out"
+  "★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません": "★ Startup logo: team logo {} has no image file, so it is left out",
+  "ヘルプ": "Help"
 }

@@ -8,6 +8,7 @@
 #include "base/Json.h"
 #include "core/reflect/Data.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "editor/plugin/Software.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
@@ -265,6 +266,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .panelTitle = TrKey(L"試し見"),
         .panelHeight = &PanelHeight,
         .panel = &DrawPanel,
+        .help = editor::HelpPage("rm_engine/paths/components"),
     };
     registry.Contribute(game_production::kComponentLookPoint, kFollower);
 }

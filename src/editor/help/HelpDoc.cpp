@@ -224,6 +224,14 @@ Doc ParseDoc(std::string_view utf8) {
             close();
             continue;
         }
+        if (t.starts_with(L"<?sdk ") && t.ends_with(L"?>")) {  // スクリプトの API (ヘッダーの説明)
+            close();
+            Block b;
+            b.kind = Block::Kind::Sdk;
+            b.sdk = WideToUtf8(Trim(t.substr(6, t.size() - 8)));
+            doc.blocks.push_back(std::move(b));
+            continue;
+        }
         if (t.starts_with(L"#")) {
             size_t n = 0;
             while (n < t.size() && t[n] == L'#') ++n;
@@ -290,6 +298,62 @@ Doc ParseDoc(std::string_view utf8) {
     }
     close();
     return doc;
+}
+
+std::wstring SdkComment(std::string_view header) {
+    if (header.starts_with("\xEF\xBB\xBF")) header.remove_prefix(3);
+    std::wstring out;
+    bool started = false;
+    for (const std::wstring& line : SplitLines(header)) {
+        const std::wstring_view t = Trim(line);
+        if (!t.starts_with(L"//")) {
+            if (started || !t.empty()) break;  // (先頭の空の行は飛ばす)
+            continue;
+        }
+        started = true;
+        std::wstring_view body = std::wstring_view(line).substr(line.find(L"//") + 2);
+        if (body.starts_with(L' ')) body.remove_prefix(1);
+        while (!body.empty() && (body.back() == L' ' || body.back() == L'\t')) body.remove_suffix(1);
+        out += body;
+        out += L'\n';
+    }
+    while (!out.empty() && out.back() == L'\n') out.pop_back();  // (最後の空の行は出さない)
+    return out;
+}
+
+void ExpandSdk(Doc& doc, const std::function<std::optional<std::string>(const std::string& name)>& read, const SdkTexts& texts) {
+    std::vector<Block> out;
+    for (Block& b : doc.blocks) {
+        if (b.kind != Block::Kind::Sdk) {
+            out.push_back(std::move(b));
+            continue;
+        }
+        const std::optional<std::string> text = b.sdk.empty() ? std::nullopt : read(b.sdk);
+        if (!text) {
+            Block note;
+            note.kind = Block::Kind::Note;
+            std::wstring missing = texts.missing;
+            if (const size_t at = missing.find(L"{}"); at != std::wstring::npos) missing.replace(at, 2, Utf8ToWide(b.sdk));
+            note.spans = {{Span::Kind::Text, missing, {}}};
+            out.push_back(std::move(note));
+            continue;
+        }
+        if (!texts.notice.empty()) {
+            Block note;
+            note.kind = Block::Kind::Note;
+            note.spans = {{Span::Kind::Text, texts.notice, {}}};
+            out.push_back(std::move(note));
+        }
+        Block code;
+        code.kind = Block::Kind::Code;
+        code.code = SdkComment(*text);
+        out.push_back(std::move(code));
+        Block open;
+        open.kind = Block::Kind::Paragraph;
+        open.spans = {{Span::Kind::Link, texts.openLabel, std::string(kSdkLinkPrefix) + b.sdk}};
+        out.push_back(std::move(open));
+    }
+    doc.blocks = std::move(out);
 }
 
 std::string ResolveLink(std::string_view book, std::string_view folder, std::string_view target) {

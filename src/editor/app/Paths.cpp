@@ -27,6 +27,7 @@ fs::path PluginSettingsFile(const PluginId& plugin) {
 }
 fs::path LangFolder() { return platform::ExeDirectory() / L"Lang"; }
 fs::path HelpFolder() { return platform::ExeDirectory() / L"Help"; }
+fs::path SdkFolder() { return platform::ExeDirectory() / L"Sdk"; }
 fs::path FileList() { return platform::ExeDirectory() / L"RM_Engine.files.json"; }
 
 }  // namespace rm::editor::paths

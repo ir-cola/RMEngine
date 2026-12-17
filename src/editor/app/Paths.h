@@ -32,6 +32,7 @@ std::filesystem::path SharedLayoutsFile();
 std::filesystem::path PluginSettingsFile(const PluginId& plugin);
 std::filesystem::path LangFolder();      // <exe>/Lang (核の翻訳)
 std::filesystem::path HelpFolder();      // <exe>/Help (核のヘルプ。リポジトリの resources/help)
+std::filesystem::path SdkFolder();       // <exe>/Sdk (スクリプトのヘッダー。リポジトリの plugins/**/runtime/sdk。ヘルプの API のページも読む)
 std::filesystem::path FileList();        // <exe>/RM_Engine.files.json (整合性の確認用)
 
 }  // namespace rm::editor::paths

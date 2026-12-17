@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ヘルプ: パネルのタブの ⋮ と部品の ⋮ に「ヘルプ」を足しました。押すとそのページが開きます",
+          "en": "Help: added Help to the ⋮ menu of panel tabs and components. It opens that page"
+        },
+        {
+          "ja": "ヘルプ: スクリプトの API のページ (RM.h・RM3D.h・RM2D.h・RMPhysics.h) を足しました。ヘッダーの説明をそのまま出し、Visual Studio で開けます",
+          "en": "Help: added script API pages (RM.h, RM3D.h, RM2D.h, RMPhysics.h). They show the header's own comments and can open it in Visual Studio"
+        },
+        {
+          "ja": "ヘルプ: つなぎのつなぎが木の一番上に出る穴と、検索の欄で Esc を押すと木ごと閉じる穴を直しました",
+          "en": "Help: fixed connector-of-connector pages showing at the top of the tree, and Esc in the search box closing the whole tree"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

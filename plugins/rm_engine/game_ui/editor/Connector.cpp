@@ -1,6 +1,7 @@
 #include "rm_engine/game_ui/editor/Connector.h"
 
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "base/Utf.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
@@ -249,7 +250,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // ゲームのビューの上の UI (書き出したゲームは自分のものを登録する: UiScreenDraw.cpp)。
     registry.Contribute(game_production::kScreenDrawPoint, ScreenDrawPart());
     // UI ビュー: シーンとゲームの隣のタブ。
-    static const game_production::ViewPanelInfo kView{"ui", TrKey(L"UI ビュー"), &CreateUiView};
+    static const game_production::ViewPanelInfo kView{"ui", TrKey(L"UI ビュー"), &CreateUiView, false, editor::HelpPage("rm_engine/game_ui/ui_view")};
     registry.Contribute(game_production::kViewPanelPoint, kView);
     // 文字の表 (docs/LANGUAGE_DIALOG.md): パネルとファイルの種類 (作成 ▸ 文字の表)。
     static const game_production::ViewPanelInfo kTextTable{"text_table", TrKey(L"文字の表"), &CreateTextTablePanel};

@@ -39,9 +39,15 @@ Node BuildBook(const std::string& bookId, const std::wstring& bookTitle, const s
 struct Book {
     Node root;
     std::optional<std::string> under;  // つなぎ: この本の下に入れる (その本が無ければ一番上に)
+    // ページの無い本 (名前だけ。ヘルプの無いプラグイン): 下に入るつなぎがあるときだけ出す。
+    bool placeholder = false;
 };
-// 本を並べる (この順): つなぎの本は元の本の子の最後に。
+// 本を並べる (この順): つなぎの本は元の本の子の最後に。元の本は木の全部から探す (つなぎのつなぎも
+// 元の本の下へ。渡す順によらない)。元の本が無いつなぎは一番上に。子の無い名前だけの本は出さない。
 std::vector<Node> ArrangeBooks(std::vector<Book> books);
+
+// 同じページの ID が 2 つのファイルから来ている (x.md と x/index.md): その ID の一覧 (名前の順)。
+std::vector<std::string> DuplicateIds(const std::vector<std::string>& ids);
 
 // ツリーの項目の ID (ページの ID から。0 にはならない)。
 uint64_t ItemIdOf(const std::string& pageId);

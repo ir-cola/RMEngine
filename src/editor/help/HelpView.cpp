@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "editor/app/Paths.h"
 #include "editor/lang/Lang.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
@@ -140,7 +141,19 @@ void HelpView::LoadDoc(const std::string& pageId) {
     if (pageId.empty()) return;
     if (lib_.files.contains(pageId)) {
         doc_ = help::LoadPage(lib_, pageId, english_, &docError_);
-        if (!doc_) log::Warn("ヘルプのページを読めませんでした: {} ({})", pageId, docError_);
+        if (!doc_) {
+            log::Warn("ヘルプのページを読めませんでした: {} ({})", pageId, docError_);
+            return;
+        }
+        // スクリプトの API: <?sdk RM.h?> をヘッダーの先頭のコメントに (説明はヘッダーのコメントだけ: 日本語)。
+        help::SdkTexts texts;
+        if (english_) texts.notice = Tr(L"説明は日本語です (スクリプトのヘッダーのコメントをそのまま出しています)。");
+        texts.openLabel = Tr(L"Visual Studio で開く");
+        texts.missing = Tr(L"ヘッダー {} が見つかりません。");
+        help::ExpandSdk(*doc_, [](const std::string& name) -> std::optional<std::string> {
+            if (name.find_first_of("/\\:") != std::string::npos) return std::nullopt;  // (Sdk のフォルダーの外は読まない)
+            return platform::ReadFileBytes(paths::SdkFolder() / PathFromUtf8(name), nullptr);
+        }, texts);
         return;
     }
     // ページの無いフォルダー・本: 子の一覧。
@@ -238,13 +251,15 @@ void HelpView::Draw(ui::Context& c, const Rect& r) {
     ts.color = theme::TextDim;
     p.Text({menuButton.Right() + 6, menuButton.y, inner.w - menuButton.w - 10, menuButton.h}, doc_ ? doc_->title : std::wstring(), ts);
     if (!narrowOpen_) return;
+    // 木を描く前に、検索の欄に打っていたか: そのフレームの Esc は検索を消すもの (木は消さない)。
+    const bool typedBefore = c.Focused() != 0;
     w::DrawSurface(c, pop, w::Surface::Popup);
     DrawTree(c, pop.Inset(4));
     // 消すのは: Esc・ページを選んだ (Select)・カーソルが外れて少し経った。ボタンを押している間
     // (スクロールバーを掴んではみ出した) と、検索の欄に打っている間は消さない。
     const bool holding = in.down[0] || in.down[1] || in.down[2];
     const bool typing = c.Focused() != 0;
-    if (c.KeyPressed(ui::Key::Escape)) {
+    if (c.KeyPressed(ui::Key::Escape) && !typedBefore) {
         narrowOpen_ = false;
     } else if (overPop || holding || typing) {
         leftAt_ = -1;
@@ -288,6 +303,14 @@ void HelpView::DrawPage(ui::Context& c, const Rect& r) {
     contentH = h + 28;
     w::EndScroll(c, scrollId, view, contentH);
     if (clicked.empty()) return;
+    // スクリプトのヘッダー: Windows が .h に割り当てているもの (ふつうは Visual Studio) で開く。
+    if (clicked.starts_with(help::kSdkLinkPrefix)) {
+        const std::string name = clicked.substr(help::kSdkLinkPrefix.size());
+        if (name.find_first_of("/\\:") == std::string::npos && !platform::OpenFileOutside(paths::SdkFolder() / PathFromUtf8(name))) {
+            log::Warn("ヘッダーを開けませんでした: {}", name);
+        }
+        return;
+    }
     // リンク: Web のページはブラウザーで、それ以外はヘルプの中で開く。
     const auto files = lib_.files.find(docId_);
     const std::string book = files != lib_.files.end() ? files->second.book : docId_;

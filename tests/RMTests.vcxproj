@@ -242,6 +242,7 @@
     <ClCompile Include="..\src\editor\hub\Updates.cpp" />
     <ClCompile Include="..\src\editor\help\HelpDoc.cpp" />
     <ClCompile Include="..\src\editor\help\HelpTree.cpp" />
+    <ClCompile Include="..\src\editor\help\HelpLibrary.cpp" />
     <ClCompile Include="..\src\editor\widgets\ThemeFile.cpp" />
     <ClCompile Include="..\src\editor\widgets\PickTree.cpp" />
     <ClCompile Include="..\src\editor\widgets\FolderWindow.cpp" />

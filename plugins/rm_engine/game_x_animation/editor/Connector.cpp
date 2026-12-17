@@ -3,6 +3,7 @@
 #include "base/Utf.h"
 #include "core/asset/ImportSettings.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
@@ -456,10 +457,12 @@ void RegisterEditor(editor::PluginRegistry& registry) {
                                                                &AnimatorLayers, &AnimatorBones, &MakeTabPreview, true};
     registry.Contribute(game_x_animation_tab::kTabProviderPoint, kTabProvider);
     // アニメーターのクリップの欄: モデルのクリップから選ぶ。
-    static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<Animator>, .choices = &ClipChoices};
+    static const game_production::ComponentLook kLook{.type = &reflect::TypeOf<Animator>, .choices = &ClipChoices,
+                                                       .help = editor::HelpPage("rm_engine/game_x_animation/animator")};
     registry.Contribute(game_production::kComponentLookPoint, kLook);
     // 骨に付ける の骨の欄: 祖先のアニメーターのモデルの骨から選ぶ。
-    static const game_production::ComponentLook kAttachLook{.type = &reflect::TypeOf<BoneAttach>, .choices = &BoneChoices};
+    static const game_production::ComponentLook kAttachLook{.type = &reflect::TypeOf<BoneAttach>, .choices = &BoneChoices,
+                                                             .help = editor::HelpPage("rm_engine/game_x_animation/bone_attach")};
     registry.Contribute(game_production::kComponentLookPoint, kAttachLook);
     // IK の鎖の骨・腰の骨: 同じエンティティのモデルの骨の木から。
     static const game_production::ComponentLook kIkLook{.type = &reflect::TypeOf<AnimatorIk>, .choices = &IkChoices};

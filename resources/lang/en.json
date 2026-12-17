@@ -570,5 +570,8 @@
   "ファイル {} だけ (プロジェクトの名前のフォルダではないので、同じフォルダのほかの物は残します): {}": "Only the file {} (the folder isn't named after the project, so everything else in it stays): {}",
   "ごみ箱へ移す": "Move to Recycle Bin",
   "エンジンのロゴの絵がエディターにありません": "The engine logo image is missing from the editor",
-  "起動のロゴ: {} 枚": "Startup logos: {}"
+  "起動のロゴ: {} 枚": "Startup logos: {}",
+  "説明は日本語です (スクリプトのヘッダーのコメントをそのまま出しています)。": "This description is in Japanese (it is the comment of the script header, shown as it is).",
+  "Visual Studio で開く": "Open in Visual Studio",
+  "ヘッダー {} が見つかりません。": "Header {} was not found."
 }
