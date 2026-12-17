@@ -1,0 +1,161 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "回復",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::action3d::A3Pickup",
+          "data": {
+            "heal": 1,
+            "sparkle": "590ec6b88a515f7e9370d64b1ca54b1d"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "name": "玉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Sphere",
+            "color": [
+              1,
+              0.3,
+              0.45,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "name": "十字 横",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.36,
+              0.12,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "name": "十字 縦",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space3d::Transform",
+          "data": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              0.12,
+              0.36,
+              0.56
+            ]
+          }
+        },
+        {
+          "type": "rm::game_x_3d::MeshRenderer",
+          "data": {
+            "shape": "Box",
+            "color": [
+              1,
+              1,
+              1,
+              1.0
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

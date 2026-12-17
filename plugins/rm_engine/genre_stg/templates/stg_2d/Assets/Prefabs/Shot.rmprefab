@@ -1,0 +1,50 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "ショット",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.42,
+              0.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.95,
+              0.45,
+              0.9
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::stg::StgBullet",
+          "data": {
+            "fromPlayer": true,
+            "radius": 0.15,
+            "damage": 1,
+            "life": 2
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -39,7 +39,13 @@ $templates = @(
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample'),
-    @('rm_engine', 'particles_x_2d', 'particles_2d')
+    @('rm_engine', 'particles_x_2d', 'particles_2d'),
+    @('rm_engine', 'genre_stg', 'stg_2d'),
+    @('rm_engine', 'genre_puzzle', 'puzzle_2d'),
+    @('rm_engine', 'genre_action', 'action_2d'),
+    @('rm_engine', 'genre_rpg', 'rpg_2d'),
+    @('rm_engine', 'genre_race', 'race_3d'),
+    @('rm_engine', 'genre_action3d', 'action_3d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -394,6 +400,99 @@ foreach ($t in $templates) {
             continue
         }
         $sound = "。2D のパーティクル $drawn 個をスプライトの間に描きました"
+    }
+    # ジャンルの見本 STG (ROADMAP 作る順 35): テンプレートのスクリプト (ジャンル: STG に一緒にコンパイルしたもの。Scripts.dll は
+    # 無い) が面を始め、最初の波の敵を Prefab から出し、自機が動き出した (game.log)。
+    if ($t[2] -eq 'stg_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch 'STG: 面を始めました \(波 10 個') { $lacks += 'STG のゲームが始まっていません' }
+        if ($gameLog -notmatch 'STG: 波 1 を出しました \(敵 5 体\)') { $lacks += '最初の波の敵を Prefab から出していません' }
+        if ($gameLog -notmatch 'STG の自機: 「自機」') { $lacks += 'STG の自機が動いていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (STG のゲーム・自機・敵) を Scripts.dll なしで走らせ、面を始めて最初の波の敵を Prefab から出しました'
+    }
+    # ジャンルの見本 パズル (箱押し): テンプレートのスクリプト (ジャンル: パズル) が面を文字から読み、壁・箱・自分を Prefab で並べた (game.log)。
+    if ($t[2] -eq 'puzzle_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '箱押し: 面 1「はじめの一歩」を始めました \(箱 1 個\)') { $lacks += '箱押しの面を並べていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (箱押しの盤) を Scripts.dll なしで走らせ、1 面を Prefab で並べました'
+    }
+    # ジャンルの見本 横アクション: テンプレートのスクリプト (ジャンル: 横アクション) が面を始め、自分が地面に立った (game.log)。
+    if ($t[2] -eq 'action_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '横アクション: 面を始めました \(残機 3・敵 \d+ 体・コイン \d+ 枚\)') { $lacks += '横アクションのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (横アクションのゲーム・敵・拾う物) を Scripts.dll なしで走らせ、面を始めました'
+    }
+    # ジャンルの見本 RPG: テンプレートのスクリプト (ジャンル: RPG) が始め、主人公の強さを出した (game.log)。
+    if ($t[2] -eq 'rpg_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch 'RPG: 始めました \(ゆうしゃ レベル 1・体力 30/30・20 G・薬 1\)') { $lacks += 'RPG のゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (RPG のゲーム・主人公・町の人) を Scripts.dll なしで走らせ、始めました'
+    }
+    # ジャンルの見本 レース: テンプレートのスクリプト (ジャンル: レース) が車とチェックポイントを数えて始めた (game.log)。
+    if ($t[2] -eq 'race_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch 'レース: 始めました \(車 4 台・3 周・チェックポイント 16 個\)') { $lacks += 'レースのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (レースのゲーム・レースの車) を Scripts.dll なしで走らせ、車 4 台で始めました'
+    }
+    # ジャンルの見本 3D アクション: テンプレートのスクリプト (ジャンル: 3D アクション) が雑魚を数えて始めた (game.log)。
+    if ($t[2] -eq 'action_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '3D アクション: 始めました \(体力 5・雑魚 6 体\)') { $lacks += '3D アクションのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (3D アクションのゲーム・敵・ボス) を Scripts.dll なしで走らせ、始めました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)

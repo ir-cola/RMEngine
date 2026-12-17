@@ -1,0 +1,2703 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 66,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "宇宙",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              9,
+              11
+            ],
+            "order": -10
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.04,
+              0.05,
+              0.12,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "星",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": -5
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 3,
+      "name": "星 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.5150382224348036,
+              -4.189809912905977
+            ],
+            "rotation": 0,
+            "scale": [
+              0.06254672365199268,
+              0.06254672365199268
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.44346177200052567
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.88,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 3,
+      "name": "星 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.30858523703752727,
+              -1.611732997048973
+            ],
+            "rotation": 0,
+            "scale": [
+              0.032899946238735336,
+              0.032899946238735336
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.7044614399136522
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.99,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 3,
+      "name": "星 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.97753733739893,
+              -0.7962517960513695
+            ],
+            "rotation": 0,
+            "scale": [
+              0.033492771178730944,
+              0.033492771178730944
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.45442780800631905
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.0,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 3,
+      "name": "星 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.6491349733743799,
+              3.9222254960644563
+            ],
+            "rotation": 0,
+            "scale": [
+              0.03619009805748228,
+              0.03619009805748228
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.5339433787642087
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.09,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 3,
+      "name": "星 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.095925712688068,
+              5.372507309484067
+            ],
+            "rotation": 0,
+            "scale": [
+              0.05885514743087493,
+              0.05885514743087493
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6380082847904681
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.77,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 3,
+      "name": "星 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.095793908099112,
+              -5.441007832586925
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07292342295243398,
+              0.07292342295243398
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.5737655717990058
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.19,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 3,
+      "name": "星 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.0594062831260374,
+              -4.586493143059579
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04542409120509672,
+              0.04542409120509672
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.8896758154720188
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.36,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 3,
+      "name": "星 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -2.7457531326541376,
+              0.9792019639495955
+            ],
+            "rotation": 0,
+            "scale": [
+              0.061945673446309205,
+              0.061945673446309205
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6234385256354388
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.86,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 3,
+      "name": "星 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.41060240510219703,
+              -5.246532300320123
+            ],
+            "rotation": 0,
+            "scale": [
+              0.032980058498311635,
+              0.032980058498311635
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.5235752276915959
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.99,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 3,
+      "name": "星 10",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.551439769363359,
+              -0.8688923319671655
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04570735851883957,
+              0.04570735851883957
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.7513371181045833
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.37,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 3,
+      "name": "星 11",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.4026143632113319,
+              -2.4027960376358117
+            ],
+            "rotation": 0,
+            "scale": [
+              0.06971897407612457,
+              0.06971897407612457
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.8193966602377427
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.09,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 3,
+      "name": "星 12",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -2.200770007789485,
+              0.8930845231040525
+            ],
+            "rotation": 0,
+            "scale": [
+              0.05625982519057257,
+              0.05625982519057257
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9250824973440573
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.69,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 3,
+      "name": "星 13",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.973229489177271,
+              -2.5447468213177618
+            ],
+            "rotation": 0,
+            "scale": [
+              0.0790087423746291,
+              0.0790087423746291
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.4708394669529773
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.37,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 3,
+      "name": "星 14",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.7041437326470459,
+              3.0856911547829924
+            ],
+            "rotation": 0,
+            "scale": [
+              0.03759922673302524,
+              0.03759922673302524
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6933778602854834
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.13,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 3,
+      "name": "星 15",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.962817589392036,
+              2.0185902784127414
+            ],
+            "rotation": 0,
+            "scale": [
+              0.06822854331064065,
+              0.06822854331064065
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.7438155641664304
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.05,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 3,
+      "name": "星 16",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              3.2291091817456383,
+              -2.235029845822839
+            ],
+            "rotation": 0,
+            "scale": [
+              0.06476476831368297,
+              0.06476476831368297
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.7566219262630111
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.94,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 3,
+      "name": "星 17",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.6870987568294327,
+              -0.5255360243830438
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07199838902562708,
+              0.07199838902562708
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9668086570647625
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.16,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 3,
+      "name": "星 18",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22275429819105774,
+              1.9698264656960935
+            ],
+            "rotation": 0,
+            "scale": [
+              0.033033471379860985,
+              0.033033471379860985
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.8208952127826543
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.99,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 3,
+      "name": "星 19",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.265308148937951,
+              5.917151273599609
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07109623933048576,
+              0.07109623933048576
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.5707573192564895
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.13,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 3,
+      "name": "星 20",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.9821935949582867,
+              2.023832590610258
+            ],
+            "rotation": 0,
+            "scale": [
+              0.031128146402779427,
+              0.031128146402779427
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6770171717798595
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.93,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 3,
+      "name": "星 21",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -2.8547839414037166,
+              -4.594850466219217
+            ],
+            "rotation": 0,
+            "scale": [
+              0.03294772096656552,
+              0.03294772096656552
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.8609397930835124
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.99,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 3,
+      "name": "星 22",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.1876740906393155,
+              -3.0286219956370286
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04954748515666135,
+              0.04954748515666135
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9228531844757797
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.49,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 3,
+      "name": "星 23",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.6070008096788078,
+              -0.609751188608028
+            ],
+            "rotation": 0,
+            "scale": [
+              0.05747199545720187,
+              0.05747199545720187
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9300302958649075
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.72,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 3,
+      "name": "星 24",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              2.745806605387375,
+              4.3678136363821825
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04392105322569485,
+              0.04392105322569485
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6491779103270192
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.32,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 3,
+      "name": "星 25",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.2145679781480268,
+              4.610313926378604
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07788656019819956,
+              0.07788656019819956
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.49055254347466537
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.34,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 3,
+      "name": "星 26",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -2.784527534982815,
+              -3.216517598165571
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04166680418404305,
+              0.04166680418404305
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6909776382048141
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.25,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 3,
+      "name": "星 27",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.7664621320973986,
+              -2.847040568417545
+            ],
+            "rotation": 0,
+            "scale": [
+              0.030204680169253196,
+              0.030204680169253196
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6513679006751968
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.91,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 3,
+      "name": "星 28",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.1244192731053615,
+              0.796094684476703
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07765489627625477,
+              0.07765489627625477
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.8142961942815867
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.33,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 3,
+      "name": "星 29",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.1332263244086942,
+              1.4111129929095316
+            ],
+            "rotation": 0,
+            "scale": [
+              0.06381000412247506,
+              0.06381000412247506
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.43239573593427416
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.91,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 3,
+      "name": "星 30",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              3.4359838864983887,
+              3.3596338884728745
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07372565920672383,
+              0.07372565920672383
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.8787238727179396
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.21,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 3,
+      "name": "星 31",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.9255414007350895,
+              -1.2122540121567242
+            ],
+            "rotation": 0,
+            "scale": [
+              0.035176854685516214,
+              0.035176854685516214
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.7805737394114254
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.06,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 3,
+      "name": "星 32",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.7646687340792866,
+              -5.191828609883702
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04043815927230822,
+              0.04043815927230822
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.4973819126632585
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.21,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 3,
+      "name": "星 33",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.3755385908018467,
+              -5.369092753316797
+            ],
+            "rotation": 0,
+            "scale": [
+              0.03001166409506783,
+              0.03001166409506783
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.4907589593676568
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.9,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 3,
+      "name": "星 34",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -3.42740643500567,
+              -1.6366809355851482
+            ],
+            "rotation": 0,
+            "scale": [
+              0.031275044333307286,
+              0.031275044333307286
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9245994264242918
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 0.94,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 3,
+      "name": "星 35",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.9809932949809168,
+              -4.217394176029303
+            ],
+            "rotation": 0,
+            "scale": [
+              0.042612887827853864,
+              0.042612887827853864
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.6084337276322209
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.28,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 3,
+      "name": "星 36",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.1681944200567709,
+              -4.5258932308536615
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07244684632423075,
+              0.07244684632423075
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9958616330228284
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.17,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 3,
+      "name": "星 37",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.2924906512245702,
+              -0.19398412300476675
+            ],
+            "rotation": 0,
+            "scale": [
+              0.03429423307780828,
+              0.03429423307780828
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.4613125700489011
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.03,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 3,
+      "name": "星 38",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.3533317911101843,
+              -2.822917299393839
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07144276890607804,
+              0.07144276890607804
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.4968631663158589
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 2.14,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 3,
+      "name": "星 39",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -4.101376799010866,
+              5.411826874496425
+            ],
+            "rotation": 0,
+            "scale": [
+              0.05641286975210624,
+              0.05641286975210624
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.4879615233394544
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.69,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 3,
+      "name": "星 40",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.3712828625861837,
+              -5.675490102933978
+            ],
+            "rotation": 0,
+            "scale": [
+              0.056405472046915324,
+              0.056405472046915324
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.85,
+              1,
+              0.9871007456313836
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::stg::StgScroll",
+          "data": {
+            "speed": 1.69,
+            "loopHeight": 12
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 0,
+      "name": "枠 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -6.65,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              4.9,
+              11
+            ],
+            "order": 20
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.13,
+              0.14,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 0,
+      "name": "枠 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              6.65,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              4.9,
+              11
+            ],
+            "order": 20
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.13,
+              0.14,
+              0.2,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 0,
+      "name": "縁 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -4.22,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04,
+              11
+            ],
+            "order": 21
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.55,
+              0.75,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 0,
+      "name": "縁 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.22,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.04,
+              11
+            ],
+            "order": 21
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.5,
+              0.55,
+              0.75,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 0,
+      "name": "自機",
+      "active": true,
+      "tag": "Player",
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -3.6
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyMoveTop",
+          "data": {
+            "moveSpeed": 5.5,
+            "slowSpeed": 2.2,
+            "accelTime": 0,
+            "decelTime": 0,
+            "slowMode": true,
+            "facing": "None",
+            "slowMarker": 51
+          }
+        },
+        {
+          "type": "rm::stg::StgPlayer",
+          "data": {
+            "shot": "570a8b1a1d3b57aebdf11586907531b5",
+            "body": 49
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 48,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.6,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.55,
+              0.9,
+              1.0,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 49,
+      "name": "炎",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.42
+            ],
+            "rotation": 0,
+            "scale": [
+              0.18,
+              0.22
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.6,
+              0.2,
+              0.9
+            ],
+            "order": 0,
+            "image": "619516caccfc522c8fdf7ef88c6d1f25"
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "parent": 48,
+      "name": "当たりの印",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.16,
+              0.16
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "parent": 0,
+      "name": "画面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "navigation": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "parent": 52,
+      "name": "左の欄",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              60,
+              0
+            ],
+            "size": [
+              420,
+              600
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "parent": 53,
+      "name": "題",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              420,
+              60
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "STG の見本",
+            "size": 46,
+            "alignX": "Left",
+            "bold": true,
+            "color": [
+              0.75,
+              0.85,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "parent": 53,
+      "name": "得点",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              0,
+              120
+            ],
+            "size": [
+              420,
+              60
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "得点  000000000",
+            "size": 40,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "parent": 53,
+      "name": "残機",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              0,
+              200
+            ],
+            "size": [
+              420,
+              60
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "残機  ★★",
+            "size": 40,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "parent": 53,
+      "name": "ボム",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              0,
+              280
+            ],
+            "size": [
+              420,
+              60
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "ボム  ●●●",
+            "size": 40,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "parent": 53,
+      "name": "パワー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              0,
+              360
+            ],
+            "size": [
+              420,
+              60
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "パワー  1 / 4",
+            "size": 40,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "parent": 52,
+      "name": "右の欄",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Right",
+            "position": [
+              -60,
+              0
+            ],
+            "size": [
+              420,
+              640
+            ],
+            "pivot": [
+              1,
+              0.5
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "parent": 59,
+      "name": "操作",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "操作\n\n矢印 / WASD: 動く\nShift: ゆっくり\n  (当たりの印)\nZ: 撃つ\nX: ボム\n\nアイテム\n赤: パワー\n青: 得点\n緑: ボム",
+            "size": 30,
+            "alignX": "Left",
+            "alignY": "Top",
+            "color": [
+              0.85,
+              0.88,
+              0.95,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "parent": 52,
+      "name": "ボスの体力",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              40
+            ],
+            "size": [
+              860,
+              36
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "parent": 61,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              -10,
+              0
+            ],
+            "size": [
+              120,
+              36
+            ],
+            "pivot": [
+              1,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "BOSS",
+            "size": 28,
+            "bold": true,
+            "color": [
+              1,
+              0.6,
+              0.8,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "parent": 61,
+      "name": "バー",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiBar",
+          "data": {
+            "value": 1,
+            "fill": [
+              0.95,
+              0.35,
+              0.6,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "parent": 52,
+      "name": "知らせ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -60
+            ],
+            "size": [
+              900,
+              300
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "STAGE 1",
+            "size": 72,
+            "bold": true,
+            "outline": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "parent": 0,
+      "name": "ゲーム",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::stg::StgGame",
+          "data": {
+            "player": 48,
+            "waves": [
+              {
+                "time": 0.0,
+                "enemy": "3c0718ea9ab3518f9eab6a0efb694945",
+                "count": 5,
+                "interval": 0.35,
+                "start": [
+                  -3,
+                  5.6
+                ],
+                "step": [
+                  1.5,
+                  0
+                ]
+              },
+              {
+                "time": 4,
+                "enemy": "bde85854909d5593b83a66e599620d34",
+                "count": 4,
+                "interval": 0.6,
+                "start": [
+                  -2,
+                  5.6
+                ],
+                "step": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "time": 7,
+                "enemy": "bde85854909d5593b83a66e599620d34",
+                "count": 4,
+                "interval": 0.6,
+                "start": [
+                  2,
+                  5.6
+                ],
+                "step": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "time": 10,
+                "enemy": "43ccfd30f55c51fab885a7a5964b1b4b",
+                "count": 1,
+                "interval": 0,
+                "start": [
+                  0,
+                  5.8
+                ],
+                "step": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "time": 15,
+                "enemy": "3c0718ea9ab3518f9eab6a0efb694945",
+                "count": 6,
+                "interval": 0.25,
+                "start": [
+                  3.2,
+                  5.6
+                ],
+                "step": [
+                  -1.25,
+                  0
+                ]
+              },
+              {
+                "time": 17.5,
+                "enemy": "3c0718ea9ab3518f9eab6a0efb694945",
+                "count": 6,
+                "interval": 0.25,
+                "start": [
+                  -3.2,
+                  5.6
+                ],
+                "step": [
+                  1.25,
+                  0
+                ]
+              },
+              {
+                "time": 20,
+                "enemy": "93c5d244b4535018936294d5c9f35575",
+                "count": 2,
+                "interval": 0,
+                "start": [
+                  -2.2,
+                  5.8
+                ],
+                "step": [
+                  4.4,
+                  0
+                ]
+              },
+              {
+                "time": 26,
+                "enemy": "bde85854909d5593b83a66e599620d34",
+                "count": 6,
+                "interval": 0.5,
+                "start": [
+                  -3,
+                  5.6
+                ],
+                "step": [
+                  1.2,
+                  0
+                ]
+              },
+              {
+                "time": 29,
+                "enemy": "3c0718ea9ab3518f9eab6a0efb694945",
+                "count": 8,
+                "interval": 0.3,
+                "start": [
+                  0,
+                  5.6
+                ],
+                "step": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "time": 32,
+                "enemy": "43ccfd30f55c51fab885a7a5964b1b4b",
+                "count": 2,
+                "interval": 0,
+                "start": [
+                  -2.5,
+                  5.8
+                ],
+                "step": [
+                  5,
+                  0
+                ]
+              }
+            ],
+            "boss": "9c48850ffa605e9ca45c0e6c52c670ea",
+            "bossTime": 42,
+            "bossStart": [
+              0,
+              6.5
+            ],
+            "bossBar": 61,
+            "explosion": "56d217cf65d0525c96808b84b4ee159a",
+            "bigExplosion": "c6339f62a4605f18a628022d3eeacd0e",
+            "bombFlash": "7ea87aa9786c5473856cf729931a20f9",
+            "scoreText": 55,
+            "livesText": 56,
+            "bombsText": 57,
+            "powerText": 58,
+            "messageText": 64
+          }
+        }
+      ]
+    }
+  ]
+}

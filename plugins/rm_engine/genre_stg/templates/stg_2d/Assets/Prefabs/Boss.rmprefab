@@ -1,0 +1,209 @@
+{
+  "kind": "rm_engine.game_production.prefab",
+  "format": 2,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "ボス",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::stg::StgEnemy",
+          "data": {
+            "hp": 500,
+            "radius": 0.8,
+            "score": 30000,
+            "move": "None",
+            "fire": "None",
+            "body": 2
+          }
+        },
+        {
+          "type": "rm::stg::StgBoss",
+          "data": {
+            "home": [
+              0,
+              2.6
+            ],
+            "bullet": "4af700e2aa5457a092cb401913747850",
+            "bigBullet": "c8c501c576bc5292be7b371f44e650bc",
+            "bulletSpeed": 2.6
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1.9,
+              1.0
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.6,
+              0.35,
+              0.9,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "name": "翼 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.25,
+              0.1
+            ],
+            "rotation": 0,
+            "scale": [
+              -0.9,
+              0.9
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "RightTriangle",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.45,
+              0.25,
+              0.7,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "name": "翼 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.25,
+              0.1
+            ],
+            "rotation": 0,
+            "scale": [
+              0.9,
+              0.9
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "RightTriangle",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.45,
+              0.25,
+              0.7,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 1,
+      "name": "核",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -0.1
+            ],
+            "rotation": 0,
+            "scale": [
+              0.55,
+              0.55
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.3,
+              1
+            ],
+            "order": 0,
+            "image": "16b0c89df568576a8b9f181b70eca320"
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Spin2D",
+          "data": {
+            "degreesPerSecond": 120
+          }
+        }
+      ]
+    }
+  ]
+}

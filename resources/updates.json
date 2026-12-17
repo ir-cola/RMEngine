@@ -3,6 +3,66 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.214",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「3D アクションの見本」(ジャンルの見本): 1 エリアで剣で敵を斬る・敵はためてから攻撃・回復のハート・落ちたら戻る・門の奥のボス (たたきつけと突進) (スクリプトのビルドは要りません)",
+          "en": "New project: \"3D action sample\" (genre samples): one area where you slash enemies with a sword, enemies wind up before attacking, healing hearts, falling returns you, and a boss beyond the gate (slams and charges) (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.213",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「レースの見本 (3D)」(ジャンルの見本): 3 周・チェックポイント・ラップと合計の時間・CPU の車 3 台と順位・ベストラップのゴースト・スタートの数え (スクリプトのビルドは要りません)",
+          "en": "New project: \"Racing sample (3D)\" (genre samples): 3 laps, checkpoints, lap and total times, 3 CPU cars and standings, a best-lap ghost and a start countdown (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.212",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「RPG の見本 (2D 見下ろし)」(ジャンルの見本): 町と草原・町の人と宿屋と道具屋・コマンド戦闘・経験値とレベル・メニューからセーブとロード (スクリプトのビルドは要りません)",
+          "en": "New project: \"RPG sample (2D top-down)\" (genre samples): a town and a field, townsfolk, an inn and a shop, command battles, experience and levels, and save and load from the menu (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.211",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「横アクションの見本 (2D)」(ジャンルの見本): 横スクロールの 1 面・敵 4 種 (踏む / トゲ)・中間地点・残機・動く床・コイン (スクリプトのビルドは要りません)",
+          "en": "New project: \"Side action sample (2D)\" (genre samples): one side-scrolling stage with 4 enemy types (stomp them, avoid the spikes), a checkpoint, lives, a moving platform and coins (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.210",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「パズルの見本 (2D 箱押し)」(ジャンルの見本): 箱押し 3 面・一手戻す・やり直し・手数 (スクリプトのビルドは要りません)",
+          "en": "New project: \"Puzzle sample (2D box pushing)\" (genre samples): 3 box-pushing levels with undo, restart and a move count (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.209",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「STG の見本 (2D)」(ジャンルの見本): 縦スクロールのシューティング 1 面とボス・ボムとアイテム (スクリプトのビルドは要りません)",
+          "en": "New project: \"STG sample (2D)\" (genre samples): a vertical shooter with one stage and a boss, bombs and items (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.208",
       "date": "2026-12-17",
       "items": [
