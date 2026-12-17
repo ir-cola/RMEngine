@@ -616,6 +616,19 @@ typedef struct RmGhostApi {
     float (*length)(void* ctx, const char* name);
 } RmGhostApi;
 
+/* チェックポイント: "rm_engine.game_production.checkpoint"、1 (2026-12-18。Checkpoint.h)。部品「チェックポイント」を通った物の戻る場所。
+ * respawn: e を最後に通ったチェックポイントへ戻す (位置と、欄で選べば向き。別のシーンや「通った時に戻す」はシーンを読み直してから)。
+ *   0 = できなかった (まだ通っていない・e が無い・シーンの切り替えの途中)。reached: 1 = 戻る場所がある。
+ * current: 今のシーンの戻る場所のチェックポイント (無い・別のシーン: 0)。clear: 戻る場所を忘れる (最初から遊び直す)。 */
+#define RM_PART_CHECKPOINT "rm_engine.game_production.checkpoint"
+#define RM_PART_CHECKPOINT_VERSION 1u
+typedef struct RmCheckpointApi {
+    int (*respawn)(void* ctx, RmEntityId e);
+    int (*reached)(void* ctx);
+    RmEntityId (*current)(void* ctx);
+    void (*clear)(void* ctx);
+} RmCheckpointApi;
+
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */
 typedef const RmModule* (*RmModuleInitFn)(const RmApi* api, uint32_t abi);

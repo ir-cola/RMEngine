@@ -257,23 +257,54 @@ int ApiSaveRemove(void* ctx, const char* slot) {
 }
 constexpr RmSaveApi kSave{&ApiSaveWrite, &ApiSaveRead, &ApiSaveExists, &ApiSaveRemove};
 
+}  // namespace
+
 // 世界のセーブ (版 2。WorldSave.h・docs/SAVE.md): グローバル変数と、「セーブする」を付けた物の状態を
 // 同じスロットに書く。読むときはグローバル変数をすぐ、世界はフレームの後で (SwitchAskedScene)。
+std::optional<json::Value> CaptureScriptWorld(const ScriptWorld& w) {
+    if (!w.scene) return std::nullopt;
+    WorldScene name;
+    if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneNames.size()) name.name = w.sceneNames[static_cast<size_t>(w.sceneIndex)];
+    if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneIds.size()) name.id = w.sceneIds[static_cast<size_t>(w.sceneIndex)];
+    const std::vector<std::string> placement = w.registry ? PlacementTypes(*w.registry) : std::vector<std::string>{};
+    // (このフレームの終わりに消える物は入れない: Destroy した物はもう無い物)
+    const std::vector<const WorldSavePartInfo*> parts = w.registry ? WorldSaveParts(*w.registry) : std::vector<const WorldSavePartInfo*>{};
+    // (シーンを切り替えても残す物と、重ねて読んだシーンの物も入れない: このシーンに属さない。docs/SCENE_LOADING.md 4 章)
+    const std::vector<int> leaving = NotOfScene(*w.scene, w);
+    return CaptureWorld(*w.scene, w.sceneBase, placement, name, leaving, parts, &w.sceneBaselines);
+}
+
+bool AskSavedWorld(ScriptWorld& w, const json::Value& doc, std::string_view who) {
+    const json::Value* world = doc.Find(kWorldSaveKey);
+    if (!world || !world->IsObject()) {
+        if (w.log) w.log(1, std::format("{}: このセーブには世界がありません (Save::WriteWorld で書きます)", who));
+        return false;
+    }
+    const auto at = FindSavedScene(*world, w.sceneNames, w.sceneIds);
+    if (!at) {
+        if (w.log) w.log(1, std::format("{}: セーブしたシーン「{}」がゲームのシーンの一覧にありません", who, SavedScene(*world).name));
+        return false;
+    }
+    // 切り替えの途中なら捨てる (変数も戻さない)。
+    if (!AskScene(w, static_cast<int>(*at), nullptr)) return false;
+    std::vector<std::string> warnings;
+    w.globals.FromSave(doc, &warnings);
+    if (w.log) {
+        for (const std::string& m : warnings) w.log(1, m);
+    }
+    w.worldAsked = *world;
+    w.worldAskedScene = static_cast<int>(*at);
+    return true;
+}
+
+namespace {
+
 int ApiSaveWriteWorld(void* ctx, const char* slot) {
     ScriptWorld& w = W(ctx);
     const std::string s = slot ? slot : "";
     std::string why = "Play しているシーンがありません";
-    if (w.scene) {
-        WorldScene name;
-        if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneNames.size()) name.name = w.sceneNames[static_cast<size_t>(w.sceneIndex)];
-        if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneIds.size()) name.id = w.sceneIds[static_cast<size_t>(w.sceneIndex)];
-        const std::vector<std::string> placement = w.registry ? PlacementTypes(*w.registry) : std::vector<std::string>{};
-        // (このフレームの終わりに消える物は入れない: Destroy した物はもう無い物)
-        const std::vector<const WorldSavePartInfo*> parts = w.registry ? WorldSaveParts(*w.registry) : std::vector<const WorldSavePartInfo*>{};
-        // (シーンを切り替えても残す物と、重ねて読んだシーンの物も入れない: このシーンに属さない。docs/SCENE_LOADING.md 4 章)
-        const std::vector<int> leaving = NotOfScene(*w.scene, w);
-        const json::Value world = CaptureWorld(*w.scene, w.sceneBase, placement, name, leaving, parts, &w.sceneBaselines);
-        if (WriteSave(w.globals, w.saveFolder, s, &why, &world)) return 1;
+    if (const auto world = CaptureScriptWorld(w)) {
+        if (WriteSave(w.globals, w.saveFolder, s, &why, &*world)) return 1;
     }
     if (w.log) w.log(1, std::format("Save::WriteWorld(\"{}\"): 書けませんでした: {}", s, why));
     return 0;
@@ -288,26 +319,7 @@ int ApiSaveReadWorld(void* ctx, const char* slot) {
         if (w.log && SaveExists(w.saveFolder, s)) w.log(1, std::format("Save::ReadWorld(\"{}\"): 読めませんでした: {}", s, why));
         return 0;
     }
-    const json::Value* world = doc->Find(kWorldSaveKey);
-    if (!world || !world->IsObject()) {
-        if (w.log) w.log(1, std::format("Save::ReadWorld(\"{}\"): このセーブには世界がありません (Save::WriteWorld で書きます)", s));
-        return 0;
-    }
-    const auto at = FindSavedScene(*world, w.sceneNames, w.sceneIds);
-    if (!at) {
-        if (w.log) w.log(1, std::format("Save::ReadWorld(\"{}\"): セーブしたシーン「{}」がゲームのシーンの一覧にありません", s, SavedScene(*world).name));
-        return 0;
-    }
-    // 切り替えの途中なら捨てる (変数も戻さない)。
-    if (!AskScene(w, static_cast<int>(*at), nullptr)) return 0;
-    std::vector<std::string> warnings;
-    w.globals.FromSave(*doc, &warnings);
-    if (w.log) {
-        for (const std::string& m : warnings) w.log(1, m);
-    }
-    w.worldAsked = *world;
-    w.worldAskedScene = static_cast<int>(*at);
-    return 1;
+    return AskSavedWorld(w, *doc, std::format("Save::ReadWorld(\"{}\")", s)) ? 1 : 0;
 }
 int ApiSaveHasWorld(void* ctx, const char* slot) {
     std::string why;

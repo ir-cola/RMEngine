@@ -19,6 +19,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "platform/SystemInfo.h"
+#include "rm_engine/game_production/editor/CheckpointLines.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
@@ -5051,6 +5052,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .note = TrKey(L"カメラの「映し方」の「映す絵」に選ぶと、そのカメラの絵をここに描きます。UI の画像やマテリアルの絵に選ぶと出ます (ミニマップ・監視カメラ)"),
     };
     registry.Contribute(editor::kAssetFileTypePoint, kRenderPictureFile);
+    // チェックポイントの箱 (シーンビューの線)。
+    RegisterCheckpointLines(registry);
 }
 
 }  // namespace rm::game_production

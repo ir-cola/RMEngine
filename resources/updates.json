@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.232",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: 部品「チェックポイント」を足しました。タグの物 (既定 Player) が箱を通るとそこが戻る場所になり、スクリプトの rm::Checkpoint::Respawn で戻せます。欄で、通ったときの自動のセーブと、やられたときに敵や物も通った時に戻すかを選べます。箱はシーンビューに線で出ます",
+          "en": "Game: added the Checkpoint component. When an object with its tag (Player by default) passes the box, it becomes the respawn point, and the script rm::Checkpoint::Respawn sends the object back. Fields choose an auto save when passed and whether enemies and objects are also restored to that moment. The box is drawn in the Scene view"
+        }
+      ]
+    },
+    {
       "version": "0.0.231",
       "date": "2026-12-17",
       "items": [

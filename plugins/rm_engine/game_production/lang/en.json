@@ -705,5 +705,21 @@
   "押しっぱなし ↔ 切り替え": "Hold / toggle",
   "実績の一覧": "Achievement list",
   "ゲームの実績の一覧のファイル (パネル「実績」で作って書きます)。空: 実績なし": "The file listing the game's achievements (create and write it in the Achievements panel). Empty: no achievements",
-  "ヘルプ": "Help"
+  "ヘルプ": "Help",
+  "チェックポイント": "Checkpoint",
+  "やられたときの世界": "World on respawn",
+  "戻さない": "Keep as is",
+  "通った時に戻す": "Restore to when passed",
+  "箱の大きさ": "Box size",
+  "通ったと見る箱の大きさ (物の大きさを掛けます。真ん中は物の位置)。2D は x y だけを使います": "Size of the box that counts as passing (multiplied by the object's scale, centered on its position). 2D uses only x and y",
+  "通る物のタグ": "Tag of who passes",
+  "このタグの物が箱に入ったら通ったことにします (物の欄の「タグ」)": "Passing counts when an object with this tag enters the box (the object's Tag field)",
+  "今の戻る場所より小さい順番のチェックポイントは、通っても戻る場所になりません (前に戻っても上書きしない)。同じ順番なら後に通った方": "A checkpoint with a smaller order than the current one does not become the respawn point (going back does not overwrite it). With the same order, the last one passed wins",
+  "向きも戻す": "Restore facing",
+  "戻すとき、物の回転をこのチェックポイントの回転にします。オフ: 位置だけ": "On respawn, set the object's rotation to this checkpoint's rotation. Off: position only",
+  "自動でセーブ": "Auto save",
+  "通ったとき、スロットに世界のセーブ (rm::Save::WriteWorld と同じ物) を書きます": "When passed, writes a world save (same as rm::Save::WriteWorld) to the slot",
+  "スロット": "Slot",
+  "自動でセーブのスロットの名前 (英字・数字・_・-)": "Slot name for auto save (letters, digits, _ and -)",
+  "戻さない: 物を置くだけ。通った時に戻す: 通ったときのグローバル変数と世界 (「セーブする」を付けた物) を読み直してから置きます": "Keep as is: only moves the object. Restore to when passed: reloads the global variables and the world (objects marked Saveable) from when the checkpoint was passed, then places it"
 }

@@ -523,6 +523,12 @@ enum class SceneSwitch { None, Switched, Failed };
 // how: その頼みの演出 (null: world.defaultTransition、それも null ならカット)。切り替えの途中 (SceneBusy) なら捨てて
 // false (コンソールに演出ごとに 1 回知らせる)。
 bool AskScene(ScriptWorld& world, int index, const SceneTransition* how);
+// 世界のセーブ (rm::Save::WriteWorld と同じ物): 今のシーンの「セーブする」を付けた物の状態。シーンが無い: nullopt。
+std::optional<json::Value> CaptureScriptWorld(const ScriptWorld& world);
+// セーブの文書 `doc` (グローバル変数と "world") を読み直す (rm::Save::ReadWorld と同じ): グローバル変数はすぐ、世界は
+// そのシーンを読み直した後で当てる。できない (世界が無い・シーンが一覧に無い・切り替えの途中) ときは false (`who` を付けて
+// コンソールに)。
+bool AskSavedWorld(ScriptWorld& world, const json::Value& doc, std::string_view who);
 // シーンの切り替えを頼んだ後で、まだ終わっていない (頼みが残っているか、演出の途中): UI のボタンは押せない。
 bool SceneBusy(const ScriptWorld& world);
 // フレームの間に: 今終えたフレームでスクリプトが頼んだシーン。`load` がそれ (world.sceneNames での

@@ -1,5 +1,6 @@
 #include "rm_engine/game_production/runtime/Register.h"
 
+#include "rm_engine/game_production/runtime/Checkpoint.h"
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
@@ -20,6 +21,12 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kGhost);
     static const SystemInfo kGhostSystem{"ゴースト", SystemPhase::Frame, 200, &RunGhostSystem};
     registry.Contribute(kSystemPoint, kGhostSystem);
+    // チェックポイント (Checkpoint.h): 部品と、戻る場所を持つサービス (シーンを切り替えても残る) とスクリプトの部分。
+    static const ComponentInfo kCheckpoint{.type = &reflect::TypeOf<Checkpoint>, .folder = "ゲーム"};
+    registry.Contribute(kComponentPoint, kCheckpoint);
+    static const PlayServiceInfo kCheckpointService{kCheckpointServiceName, &CreateCheckpointService, "チェックポイント"};
+    registry.Contribute(kPlayServicePoint, kCheckpointService);
+    registry.Contribute(kScriptApiPoint, ScriptCheckpointPart());
     // 画面分け (docs/SPLIT_SCREEN.md): どの空間のゲームでも。
     static const SceneSettingInfo kSplit{.type = &reflect::TypeOf<SplitScreen>};
     registry.Contribute(kSceneSettingPoint, kSplit);

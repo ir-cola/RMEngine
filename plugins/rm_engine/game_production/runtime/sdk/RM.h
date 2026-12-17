@@ -36,7 +36,7 @@
 //   rm::Task + rm::StartCoroutine (co_await rm::WaitSeconds ...)、rm::After / rm::Every (タイマー)
 //   rm::Events::Send / SendTo / SendDown、rm::Game (シーン、Quit)、Global:: (グローバル変数)、rm::Save
 //   rm::Object::SetColor (3D の物も 2D の物も)、rm::Debug::ScreenText (画面に文字。物の上は RM3D.h / RM2D.h の Debug::Text)
-//   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)
+//   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)、rm::Checkpoint (やられたら最後に通った所へ)
 //   RMMath.h (ここに含まれる): Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 //
 //   // Assets/Scripts/Mover.cpp
@@ -1575,6 +1575,38 @@ inline float Length(const std::string& name) {
     return t ? t->length(Api()->ctx, name.c_str()) : 0.0f;
 }
 }  // namespace Ghost
+
+// --- チェックポイント (やられたら最後に通った所へ) -------------------------------------------------------------------------
+// 部品「チェックポイント」の箱に、そのタグの物 (既定 "Player") が入ると、そこが戻る場所になる (OnEvent("CheckpointReached") が
+// チェックポイントと通った物に届く)。戻すとき、欄「やられたときの世界」が「通った時に戻す」なら、通った時のグローバル変数と
+// 世界 (「セーブする」を付けた物) を読み直してから置く (OnEvent("Respawned") が戻した物に届く)。
+//   void Player::OnTriggerEnter(rm::Entity self, rm::Entity other) {
+//       if (other.Tag() == "Spike") rm::Checkpoint::Respawn(self);   // 速さは戻さないので、要るなら rm::Physics::SetVelocity も
+//   }
+namespace Checkpoint {
+namespace detail {
+inline const RmCheckpointApi* Table() { return Part<RmCheckpointApi>(RM_PART_CHECKPOINT, RM_PART_CHECKPOINT_VERSION); }
+}  // namespace detail
+// `e` を最後に通ったチェックポイントへ戻す。false: まだ通っていない・切り替えの途中。
+inline bool Respawn(Entity e) {
+    const RmCheckpointApi* t = detail::Table();
+    return t && t->respawn(Api()->ctx, e.id) != 0;
+}
+// 戻る場所があるか (どこかのチェックポイントを通ったか)。
+inline bool Reached() {
+    const RmCheckpointApi* t = detail::Table();
+    return t && t->reached(Api()->ctx) != 0;
+}
+// 今のシーンの戻る場所のチェックポイント (無い・別のシーン: 無効な Entity)。
+inline Entity Current() {
+    const RmCheckpointApi* t = detail::Table();
+    return Entity{t ? t->current(Api()->ctx) : 0};
+}
+// 戻る場所を忘れる (最初から遊び直すとき)。
+inline void Clear() {
+    if (const RmCheckpointApi* t = detail::Table()) t->clear(Api()->ctx);
+}
+}  // namespace Checkpoint
 
 namespace detail {
 // rmgen の検査用: 集成体のメンバーの数。
