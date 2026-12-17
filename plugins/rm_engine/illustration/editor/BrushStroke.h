@@ -1,0 +1,60 @@
+#pragma once
+// 筆で引く 1 本 (Brushes.h の Brush で、ペンの点から絵に描くまで)。キャンバスで描くのと、筆の一覧の線の見本が使う
+// (1 つのものを描くコードは 1 本: 憲法 3)。流れは docs/PAINT.md 7 章:
+//   点 → 線の補正 (紐・手ぶれ補正・入り抜き) → 曲線で埋める → 間隔ごとの 1 押し → 筆先 (丸 / 形のある) → MaskedPaint
+// 「囲んで塗る」の筆は、なぞった点を集め、離したときに中を塗る。
+
+#include "core/paint/Raster.h"
+#include "core/paint/Stroke.h"
+#include "core/paint/StrokeFilters.h"
+#include "rm_engine/illustration/editor/Brushes.h"
+
+#include <memory>
+#include <vector>
+
+namespace rm::illustration {
+
+// 筆の筆先 (core/paint の TipStyle)。seed はかすれの筋の並び。
+paint::TipStyle TipStyleOf(const Brush& b, uint32_t seed);
+// 筆の太さと筆圧の効き。
+paint::StrokeShape StrokeShapeOf(const Brush& b);
+
+class BrushStroke {
+public:
+    // `painter` で `target` に描き始める (how: 色・不透明度・消すか・範囲。濃度はここで筆から)。stringScale: 紐の長さ
+    // (画面のピクセル) を絵のピクセルに直す倍率 (1 / 拡大率)。
+    void Begin(const Brush& b, paint::MaskedPaint& painter, paint::Raster* target, paint::MaskedPaint::Paint how, float stringScale, uint32_t seed);
+    // 入ってきた点 (筆圧はカーブを通した後・速さは画面のピクセル)。
+    void Add(const paint::StrokePoint& p);
+    // 離した: 残りを描く・後補正で描き直す・囲んだ所を塗る。
+    void Finish();
+    bool Active() const { return painter_ != nullptr; }
+    bool Lasso() const { return lasso_; }
+    // 囲んで塗る: なぞった点 (x0, y0, x1, y1, ...。描いている間に線を出す)。
+    const std::vector<float>& LassoPoints() const { return lassoPoints_; }
+    // 紐で引く: 描いている間の紐 (null: 使っていない)。
+    const paint::StringFilter* String() const { return string_; }
+
+private:
+    void StampFiltered();
+    void StampSmoothed();
+
+    paint::MaskedPaint* painter_ = nullptr;
+    bool lasso_ = false;
+    std::vector<float> lassoPoints_;
+    std::unique_ptr<paint::StrokeFilter> filter_;
+    paint::StringFilter* string_ = nullptr;
+    paint::CurveSmoother smoother_;
+    paint::StrokeSpacer spacer_;
+    paint::StrokeShape shape_;
+    std::unique_ptr<paint::BrushTip> tip_;
+    int afterSmooth_ = 0;
+    std::vector<paint::StrokePoint> stroke_, filtered_, smoothed_;
+    std::vector<paint::Dab> dabs_;
+};
+
+// 筆の一覧の線の見本: `out` (透明にしてから) に、左から右へ S の字の線を 1 本 (筆圧は弱 → 強 → 弱・速さも変える)。
+// 太さは見本の高さに収まるように縮める。囲んで塗るは丸い形を塗る。
+void RenderBrushPreview(const Brush& b, paint::Raster& out, paint::Rgba8 color);
+
+}  // namespace rm::illustration

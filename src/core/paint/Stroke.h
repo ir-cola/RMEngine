@@ -18,6 +18,7 @@ struct StrokePoint {
     float x = 0, y = 0;
     float pressure = 1.f;
     float taper = 1.f;  // 太さに掛ける (入り抜き: StrokeFilters.h の TaperFilter)。筆圧とは別 (マウスでも効く)
+    float speed = 0.f;  // ペンの速さ (画面のピクセル / 入ってきた点 1 つ。かすれ: FormTip)
 };
 
 // 線の補正。既定 (この型そのもの) は、点をそのまま通す。
@@ -56,6 +57,8 @@ struct Dab {
     float x = 0, y = 0;
     float radius = 1;    // ピクセル
     float strength = 1;  // 0..1
+    float dirX = 1, dirY = 0;  // 線の向き (長さ 1。最初の 1 押しは右向き)
+    float speed = 0;           // StrokePoint::speed
 };
 
 // 1 押しの形。
@@ -73,6 +76,26 @@ public:
 
 private:
     float hardness_;
+};
+
+// 形のある筆先 (2026-12-17。docs/PAINT.md 7 章): 平たい (角度つき) とかすれ。1 押しは MaskedPaint::ShapedDab。
+struct TipStyle {
+    float hardness = 1.f;   // 0..1
+    float roundness = 1.f;  // 短い方 / 長い方 (1: 丸)
+    float angle = 0.f;      // 長い方の向き (ラジアン。絵に対して決まった向き: マーカーの先)
+    float dry = 0.f;        // かすれ 0..1 (速く引いたときに抜ける筋の割合)
+    uint32_t seed = 0;      // かすれの筋の並び (1 本の線の中で同じ)
+};
+// かすれの効き (0..1): ペンの速さ (StrokePoint::speed) が kDrySlow で 0、kDryFast で 1 (間はなめらかに)。
+inline constexpr float kDrySlow = 3.f, kDryFast = 16.f;
+float DryAmount(float dry, float speed);
+class FormTip final : public BrushTip {
+public:
+    explicit FormTip(const TipStyle& style) : style_(style) {}
+    void Stamp(MaskedPaint& paint, const Dab& dab) const override;
+
+private:
+    TipStyle style_;
 };
 
 // 筆の大きさと筆圧の効き。

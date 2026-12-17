@@ -343,6 +343,64 @@ void MaskedPaint::Dab(float cx, float cy, float radius, float hardness, float st
     }, paint_.flow);
 }
 
+int BristleCount(float radius) { return std::clamp(static_cast<int>(radius * 0.8f), 4, 48); }
+
+namespace {
+// 筋 1 本が抜けるか (0..1 の数。同じ筋・同じ seed は同じ数)。
+float BristleHash(int index, uint32_t seed) {
+    uint32_t h = static_cast<uint32_t>(index) * 0x9E3779B1u ^ (seed * 0x85EBCA77u + 0x165667B1u);
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return static_cast<float>(h >> 8) / static_cast<float>(1u << 24);
+}
+}  // namespace
+
+void MaskedPaint::ShapedDab(const DabForm& f) {
+    const float roundness = std::clamp(f.roundness, 0.05f, 1.f);
+    if (roundness >= 0.999f && f.dry <= 0.f) {
+        Dab(f.x, f.y, f.radius, f.hardness, f.strength);
+        return;
+    }
+    const float a = std::max(f.radius, 0.5f);           // 長い方
+    const float b = std::max(a * roundness, 0.5f);      // 短い方
+    const float strength = std::clamp(f.strength, 0.f, 1.f);
+    if (strength <= 0) return;
+    const float soft = std::max(1.f, b * (1.f - std::clamp(f.hardness, 0.f, 1.f)));
+    const float ca = std::cos(f.angle), sa = std::sin(f.angle);
+    const float dry = std::clamp(f.dry, 0.f, 1.f);
+    const int bristles = BristleCount(a);
+    const float reach = a + 0.5f;
+    const IRect r{static_cast<int>(std::floor(f.x - reach)), static_cast<int>(std::floor(f.y - reach)),
+                  static_cast<int>(std::ceil(f.x + reach)) + 1, static_cast<int>(std::ceil(f.y + reach)) + 1};
+    CoverRect(r, [&](int x, int y) {
+        const float dx = x + 0.5f - f.x, dy = y + 0.5f - f.y;
+        float edge;  // 縁までの距離 (ピクセル。中が負)
+        if (b >= a - 1e-4f) {
+            edge = std::sqrt(dx * dx + dy * dy) - a;
+        } else {
+            // 楕円: k = 1 が縁。距離は k の勾配で割った近い値 (縁の近くでほぼ正しい: 縁のにじみに使う)。
+            const float u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+            const float k = std::sqrt((u / a) * (u / a) + (v / b) * (v / b));
+            if (k < 1e-6f) {
+                edge = -b;
+            } else {
+                const float g = std::sqrt((u / (a * a)) * (u / (a * a)) + (v / (b * b)) * (v / (b * b))) / k;
+                edge = (k - 1.f) / std::max(g, 1e-6f);
+            }
+        }
+        float c = std::clamp((0.5f - edge) / soft, 0.f, 1.f) * strength;
+        if (dry > 0.f && c > 0.f) {
+            const float across = (-dx * f.dirY + dy * f.dirX) / a;  // 線の真ん中からの横の位置 (-1..1)
+            const int index = static_cast<int>(std::floor((std::clamp(across, -1.f, 0.9999f) + 1.f) * 0.5f * bristles));
+            if (BristleHash(index, f.seed) < dry) c = 0.f;
+        }
+        return c;
+    }, paint_.flow);
+}
+
 void MaskedPaint::FillRect(float x0, float y0, float x1, float y1) {
     if (x0 > x1) std::swap(x0, x1);
     if (y0 > y1) std::swap(y0, y1);

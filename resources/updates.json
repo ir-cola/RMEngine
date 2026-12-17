@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.231",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペン・消しゴムに筆の一覧 (G ペン・カブラペン・丸ペン・ミリペン・筆ペン・マーカー・ベタ用・塗りつぶしペン・消しゴムの種類)。筆ごとに太さや筆圧の効きを覚え、この PC に残る",
+          "en": "Illustration: brush lists for the pen and eraser (G-pen, kabura, maru, fineliner, brush pen, marker, solid fill, lasso fill, eraser types). Each brush keeps its own size and pressure settings, saved on this PC"
+        }
+      ]
+    },
+    {
       "version": "0.0.230",
       "date": "2026-12-17",
       "items": [

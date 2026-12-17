@@ -691,6 +691,79 @@ RM_TEST(PaintSpacerEvenGapsAndPressure) {
     CHECK(pts.size() == 1 && pts[0].x == 1.f);
 }
 
+// 形のある 1 押し: 平たい筆先は向きで細い・かすれは筋で抜ける (同じ seed は同じ筋)・丸はふつうの 1 押しと同じ。
+RM_TEST(PaintShapedDab) {
+    auto count = [](const Raster& r) {
+        int n = 0;
+        for (int y = 0; y < r.Height(); ++y) {
+            for (int x = 0; x < r.Width(); ++x) n += r.At(x, y).a > 0;
+        }
+        return n;
+    };
+    MaskedPaint::Paint how;
+    // 丸 = Dab と同じ。
+    Raster a(40, 40), b(40, 40);
+    MaskedPaint pa, pb;
+    pa.Begin(&a, how);
+    pa.Dab(20, 20, 8, 0.7f, 1);
+    (void)pa.End();
+    pb.Begin(&b, how);
+    DabForm round;
+    round.x = round.y = 20;
+    round.radius = 8;
+    round.hardness = 0.7f;
+    pb.ShapedDab(round);
+    (void)pb.End();
+    CHECK(a.Bytes() == b.Bytes());
+    // 平たい (横向き・厚さ 25%): 横に長く、縦に短い。
+    Raster flat(40, 40);
+    MaskedPaint pf;
+    pf.Begin(&flat, how);
+    DabForm f = round;
+    f.hardness = 1;
+    f.roundness = 0.25f;
+    pf.ShapedDab(f);
+    (void)pf.End();
+    CHECK(flat.At(25, 20).a > 200 && flat.At(20, 25).a == 0);
+    CHECK(count(flat) < count(a) / 2);
+    // 90 度回すと縦に長い。
+    Raster tall(40, 40);
+    MaskedPaint pt;
+    pt.Begin(&tall, how);
+    f.angle = 1.5707963f;
+    pt.ShapedDab(f);
+    (void)pt.End();
+    CHECK(tall.At(20, 25).a > 200 && tall.At(25, 20).a == 0);
+    // かすれ: 抜ける筋がある・同じ seed は同じ形・かすれ 0 は抜けない。
+    auto dry = [&](float amount, uint32_t seed) {
+        Raster r(40, 40);
+        MaskedPaint p;
+        p.Begin(&r, how);
+        DabForm d = round;
+        d.hardness = 1;
+        d.radius = 15;
+        d.dry = amount;
+        d.seed = seed;
+        p.ShapedDab(d);
+        (void)p.End();
+        return r;
+    };
+    const Raster full = dry(0, 1), half = dry(0.5f, 7), again = dry(0.5f, 7);
+    CHECK(count(half) < count(full) * 0.85f && count(half) > count(full) * 0.15f);
+    CHECK(half.Bytes() == again.Bytes());
+    // かすれの効きはペンの速さで: 遅いと 0、速いと全部。
+    CHECK(DryAmount(0.6f, 0) == 0.f && std::fabs(DryAmount(0.6f, 100) - 0.6f) < 1e-6f);
+    CHECK(DryAmount(1, (kDrySlow + kDryFast) * 0.5f) > 0.4f && DryAmount(1, (kDrySlow + kDryFast) * 0.5f) < 0.6f);
+    // 1 押しには線の向きが入る。
+    StrokeSpacer sp;
+    StrokeShape shape;
+    sp.Begin(shape);
+    std::vector<Dab> dabs;
+    sp.Add({0, 0, 1}, dabs);
+    sp.Add({0, 30, 1, 1, 9}, dabs);
+    CHECK(dabs.size() > 2 && std::fabs(dabs.back().dirY - 1.f) < 1e-4f && dabs.back().speed > 0.f);
+}
+
 RM_TEST(PaintShapesAndSnap) {
     StrokeShape s;
     s.size = 2;

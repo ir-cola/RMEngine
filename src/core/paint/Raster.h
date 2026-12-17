@@ -103,6 +103,23 @@ TileEdit FinishTiles(const Raster& raster, std::vector<TileEdit::Tile> before);
 // --- マスクを通して描く (ストローク・図形・塗りつぶし) ---
 // 描いている間、触ったタイルの描く前の絵と「濃さのマスク」(0..255。重なった所は大きい方) を持ち、
 // 絵 = 描く前の絵 + マスク x 色 x 不透明度 を、変わった所だけ計算し直す。1 本の中では同じ所を何度なぞっても濃くならない。
+// 形のある 1 押し (MaskedPaint::ShapedDab)。丸い 1 押し (MaskedPaint::Dab) を広げたもの。
+struct DabForm {
+    float x = 0, y = 0;
+    float radius = 1;     // 長い方の半径 (ピクセル)
+    float hardness = 1;   // 0..1 (1: 縁だけ 1 ピクセルのにじみ)
+    float strength = 1;   // 0..1
+    float roundness = 1;  // 短い方 / 長い方 (0.05..1。1: 丸)
+    float angle = 0;      // 長い方の向き (ラジアン)
+    // かすれ: 線の向き (dirX, dirY) に沿った筋 (筆の毛) のうち、この割合 (0..1) が抜ける。どの筋が抜けるかは
+    // 線の真ん中からの横の位置と seed で決まる (1 本の線の中で同じ筋が抜け続ける)。
+    float dry = 0;
+    float dirX = 1, dirY = 0;
+    uint32_t seed = 0;
+};
+// かすれの筋の数 (半径から)。
+int BristleCount(float radius);
+
 class MaskedPaint {
 public:
     struct Paint {
@@ -125,6 +142,8 @@ public:
     // 丸い筆の 1 押し。radius はピクセル (0.5 より小さくはしない)、hardness 0..1 (1: 縁だけ 1 ピクセルのにじみ)、
     // strength 0..1 (筆圧の濃さ)。
     void Dab(float cx, float cy, float radius, float hardness, float strength);
+    // 形のある 1 押し (平たい・かすれ)。丸・かすれなしは Dab と同じ。
+    void ShapedDab(const DabForm& f);
     // 塗った四角 / 楕円 (縁はピクセルにかかる面積でなめらかに)。
     void FillRect(float x0, float y0, float x1, float y1);
     void FillEllipse(float cx, float cy, float rx, float ry);

@@ -44,25 +44,8 @@ struct LineCorrection {
     RM_PROPERTY(Edit, Label="入り抜きの長さ", Tooltip="細くなる所の長さ (絵のピクセル。0.1 刻み)。描いている間、線の先はこの長さだけ遅れて出ます", Min=1, Max=500, Step=0.1, Decimals=1, ShowIf="taper") float taperLength = 40.f;
 };
 
-// ペン・消しゴムの共通の欄 (筆を後で足す所: docs/PAINT.md 7 章)。
-RM_STRUCT(Label="ペン")
-struct PenSettings {
-    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1) float size = 6.f;
-    RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません", Min=1, Max=100, Step=1) int opacity = 100;
-    RM_PROPERTY(Edit, Label="濃度", Tooltip="1 押しの濃さ (%)。100 より低いと、1 本の中でも同じ所をこするほど濃くなります (不透明度まで)", Min=1, Max=100, Step=1) int density = 100;
-    RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 90;
-    RM_PROPERTY(Edit, Label="線の補正") LineCorrection correction;
-    // (筆圧の効きは「イラストの設定」の道具の筆圧: IllustSettings.h の ToolPressure。2026-12-17 に移した)
-};
-
-RM_STRUCT(Label="消しゴム")
-struct EraserSettings {
-    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1) float size = 20.f;
-    RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 回で消す濃さ (%)", Min=1, Max=100, Step=1) int opacity = 100;
-    RM_PROPERTY(Edit, Label="濃度", Tooltip="1 押しで消す濃さ (%)。100 より低いと、同じ所をこするほど消えます (不透明度まで)", Min=1, Max=100, Step=1) int density = 100;
-    RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 80;
-    RM_PROPERTY(Edit, Label="線の補正") LineCorrection correction;
-};
+// (ペン・消しゴムの太さなどは筆ごと: Brushes.h の Brush。この PC のイラストの設定に保存。2026-12-17 **変更**: 前は
+// ここの PenSettings / EraserSettings で、プロジェクトの見え方に保存。前の値は MigrateBrushes が 1 度だけ引き継ぐ)
 
 RM_ENUM(Label="塗りつぶしの見る所")
 enum class FillReference {
@@ -155,8 +138,6 @@ struct SelectSettings {
 RM_STRUCT(Label="道具の設定")
 struct ToolSettings {
     RM_PROPERTY(Edit, Label="道具") Tool tool = Tool::Pen;
-    RM_PROPERTY(Edit, Label="ペン") PenSettings pen;
-    RM_PROPERTY(Edit, Label="消しゴム") EraserSettings eraser;
     RM_PROPERTY(Edit, Label="塗りつぶし") FillSettings fill;
     RM_PROPERTY(Edit, Label="図形") ShapeSettings shape;
     RM_PROPERTY(Edit, Label="直線を引く") LineSettings line;

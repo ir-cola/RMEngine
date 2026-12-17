@@ -235,6 +235,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\GameExport.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\Picture.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\AssetOpen.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\Brushes.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\illustration\editor\BrushStroke.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\IllustSettings.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\NewPictureForm.cpp" />
     <ClCompile Include="..\plugins\rm_engine\illustration\editor\PictureExport.cpp" />

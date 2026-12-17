@@ -8,7 +8,8 @@ namespace rm::paint {
 namespace {
 float Dist(const StrokePoint& a, const StrokePoint& b) { return std::hypot(b.x - a.x, b.y - a.y); }
 StrokePoint Lerp(const StrokePoint& a, const StrokePoint& b, float t) {
-    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.pressure + (b.pressure - a.pressure) * t, a.taper + (b.taper - a.taper) * t};
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.pressure + (b.pressure - a.pressure) * t, a.taper + (b.taper - a.taper) * t,
+            a.speed + (b.speed - a.speed) * t};
 }
 }  // namespace
 
@@ -29,6 +30,7 @@ void StabilizerFilter::Add(const StrokePoint& p, std::vector<StrokePoint>& out) 
     cur_.y += (p.y - cur_.y) * k;
     cur_.pressure = p.pressure;  // (筆圧は遅らせない)
     cur_.taper = p.taper;
+    cur_.speed = p.speed;
     out.push_back(cur_);
 }
 
@@ -54,6 +56,7 @@ void StringFilter::Add(const StrokePoint& p, std::vector<StrokePoint>& out) {
     const float d = Dist(brush_, p);
     brush_.pressure = p.pressure;
     brush_.taper = p.taper;
+    brush_.speed = p.speed;
     if (d <= length_) return;  // (紐がたるんでいる: 筆は動かない)
     const float move = (d - length_) / d;
     brush_.x += (p.x - brush_.x) * move;
