@@ -205,9 +205,7 @@
   "優先度": "Priority",
   "「下にする」の場が重なったとき、大きいほうを使います": "When \"Make it down\" fields overlap, the higher one is used",
   "上を重力に合わせる速さ (度/秒)": "Turn up to gravity (deg/s)",
-  "重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは回りません": "In a gravity field, how fast the body's up turns to face away from gravity (so it does not snap). 0: at once. 2D characters do not turn",
   "体の上を重力に合わせる": "Keep up against gravity",
-  "体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。3D の動く剛体だけ": "Keeps turning the body's up (Y) away from the gravity at its place (things that stay upright on a planet, a roly-poly toy). Only 3D dynamic bodies",
   "合わせる速さ (度/秒)": "Turn speed (deg/s)",
   "重なったときの混ぜ方": "Blend when overlapping",
   "近い方だけ": "Nearest only",
@@ -215,5 +213,7 @@
   "足す": "Add",
   "同じ優先度の「下にする」の場が重なった所の重力。一番近い場のこの欄で決まります": "Gravity where \"Make it down\" fields of the same priority overlap. Decided by this setting of the nearest field",
   "境目でなめらかに (m)": "Smooth edge (m)",
-  "範囲の縁の手前のこの幅で、この場の重力から外の重力 (ほかの場・シーンの重力) へ少しずつ移ります。0: 縁で切り替わる": "Within this width inside the edge of the reach, gravity gradually changes from this field's to the gravity outside (other fields or the scene's). 0: switches at the edge"
+  "範囲の縁の手前のこの幅で、この場の重力から外の重力 (ほかの場・シーンの重力) へ少しずつ移ります。0: 縁で切り替わる": "Within this width inside the edge of the reach, gravity gradually changes from this field's to the gravity outside (other fields or the scene's). 0: switches at the edge",
+  "重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは平面の中で回ります": "In a gravity field, how fast the body's up turns to face away from gravity (so it does not snap). 0: at once. 2D characters turn within the plane",
+  "体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。動く剛体だけ (2D の物は平面の中で回ります)": "Keeps turning the body's up (Y) away from the gravity at its place (things that stay upright on a planet, a roly-poly toy). Only dynamic bodies (2D objects turn within the plane)"
 }

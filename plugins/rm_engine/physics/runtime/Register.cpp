@@ -60,6 +60,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart5());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart6());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart7());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart8());
     // 当たりの形の線 (デバッグコンソールで出し入れする。式は ShapeLines.h の 1 本)。
     static const game_production::PlayLinesInfo kPlayLines{"physics", "物理", &GameShapeLines};
     registry.Contribute(game_production::kPlayLinesPoint, kPlayLines);

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.192",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: 2D の物に付けた重力の場が、2D の剛体とキャラクターに効くようになりました。円の星のまわりを 2D のキャラクターが一周歩けます (絵も外を向きます)",
+          "en": "Gravity fields: a gravity field on a 2D object now affects 2D rigidbodies and characters. A 2D character can walk all the way around a round planet (and its picture turns outward)"
+        }
+      ]
+    },
+    {
       "version": "0.0.191",
       "date": "2026-12-17",
       "items": [

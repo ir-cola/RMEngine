@@ -3,6 +3,8 @@
 // 簡易カメラ (スクリプトの GravityAt を通して) が、どれもこの GravityAt を使う。純粋 (I/O も描画もしない)。tests/TestGravity.cpp。
 //
 //   GravitySourcesOf   シーンから、有効な「重力の場」をワールドに置いたものを集める (切ってある物・位置の無い物は除く)
+//                        2D (Transform 2D) の物に付いた場は flat: 2D の物だけに効く (平面の中。範囲の球は円、箱は四角)。
+//                        3D の場は 3D の物だけ。物理の世界は 2 つに分けて GravityAt に渡す
 //   GravityAt          場の一覧と点 → 重力 (m/s²)。場の範囲の外: シーンの重力のまま
 //                        範囲の中の場が 1 つでもあると、シーンの重力は消える (TestEngine の「引き寄せ」と同じ)
 //                        = 「下にする」の場から 1 つ (優先度が大きい → 範囲のある → 近い) + 「引き寄せる」の場の全部
@@ -37,7 +39,8 @@ struct GravitySource {
     GravityField field;
     Vec3 position{0, 0, 0};                     // 場の物の位置 (ワールド)
     Vec3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};    // 場の物の向き (長さ 1 の 3 本の軸)
-    Vec3 scale{1, 1, 1};                        // 場の物のワールドの大きさ (正の値)
+    Vec3 scale{1, 1, 1};                        // 場の物のワールドの大きさ (正の値。2D: z は x と y の小さい方)
+    bool flat = false;                          // 2D の物に付いた場 (z = 0 の平面の中。2D の物だけに効く)
     // 形「面」: 点から一番近い同じ物のコライダーの面 (null・nullopt: コライダーが無い・遠すぎる → 中心の点へ)。
     std::function<std::optional<SurfaceHit>(Vec3)> surface;
 };
@@ -56,7 +59,8 @@ struct GravitySample {
 
 // ワールド行列 `world` の物に付いた場 `field` を置いたもの (位置・向き・大きさは行列から。surface は空)。
 GravitySource SourceOf(int entity, const GravityField& field, const space3d::Mat4& world);
-// シーンの有効な重力の場 (階層の順)。3D の物 (Transform) に付いた物だけ (2D は G4)。
+GravitySource SourceOf(int entity, const GravityField& field, const space2d::Mat3& world);  // (2D: flat)
+// シーンの有効な重力の場 (階層の順)。3D の物 (Transform) と 2D の物 (Transform 2D) の両方 (flat で分かる)。
 std::vector<GravitySource> GravitySourcesOf(const game_production::Scene& scene);
 // シーンに有効な重力の場が 1 つでもあるか (無いシーンは今までどおり Jolt の重力で落とす)。
 bool HasGravityFields(const game_production::Scene& scene);

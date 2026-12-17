@@ -266,8 +266,8 @@ GravitySample GravityAt(std::span<const GravitySource> sources, Vec3 p, Vec3 sce
     return out;
 }
 
-GravitySource SourceOf(int entity, const GravityField& field, const space3d::Mat4& world) {
-    const Pose pose = PoseOf(world);
+namespace {
+GravitySource Placed(int entity, const GravityField& field, const Pose& pose) {
     GravitySource s;
     s.entity = entity;
     s.field = field;
@@ -276,6 +276,16 @@ GravitySource SourceOf(int entity, const GravityField& field, const space3d::Mat
     s.y = {pose.turn.m[1][0], pose.turn.m[1][1], pose.turn.m[1][2]};
     s.z = {pose.turn.m[2][0], pose.turn.m[2][1], pose.turn.m[2][2]};
     s.scale = {std::fabs(pose.scale.x), std::fabs(pose.scale.y), std::fabs(pose.scale.z)};
+    return s;
+}
+}  // namespace
+
+GravitySource SourceOf(int entity, const GravityField& field, const space3d::Mat4& world) { return Placed(entity, field, PoseOf(world)); }
+
+GravitySource SourceOf(int entity, const GravityField& field, const space2d::Mat3& world) {
+    GravitySource s = Placed(entity, field, PoseOf(world));
+    s.flat = true;
+    s.scale.z = std::min(s.scale.x, s.scale.y);  // (奥行きの大きさは無い: 円の半径が x と y の大きい方で決まるように)
     return s;
 }
 
@@ -289,12 +299,12 @@ std::vector<GravitySource> GravitySourcesOf(const Scene& scene) {
         EntityPlace place;
         const bool placed = PlaceUnder(e, parent != places.end() ? &parent->second : nullptr, place);
         places[e.data.id] = place;
-        if (!placed || place.flat || !t.activeInHierarchy) continue;
+        if (!placed || !t.activeInHierarchy) continue;
         const game_production::Component* c = e.FindComponent(type);
         if (!c || !c->Known()) continue;
         const auto& field = *static_cast<const GravityField*>(c->value.Get());
         if (!field.enabled) continue;
-        out.push_back(SourceOf(e.data.id, field, place.world3));
+        out.push_back(place.flat ? SourceOf(e.data.id, field, place.world2) : SourceOf(e.data.id, field, place.world3));
     }
     return out;
 }
@@ -328,11 +338,11 @@ void GravityLines(const GravitySource& s, std::vector<Segment>& range, std::vect
             break;
         case GravityReach::Everywhere: break;
     }
-    if (s.field.reach != GravityReach::Everywhere) Outline(dims, pose, false, range);
-    // 向きの矢印: 範囲の中の 6 つの点 (軸の上の 0.7 の所) と中心 (形「向き」だけ)。
-    const float size = std::max(MaxOf(extent), 0.01f);
+    if (s.field.reach != GravityReach::Everywhere) Outline(dims, pose, s.flat, range);
+    // 向きの矢印: 範囲の中の 6 つの点 (軸の上の 0.7 の所。2D は平面の中の 4 つ) と中心 (形「向き」だけ)。
+    const float size = std::max(s.flat ? std::max(extent.x, extent.y) : MaxOf(extent), 0.01f);
     std::vector<Vec3> at;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < (s.flat ? 2 : 3); ++k) {
         for (const float sign : {1.f, -1.f}) {
             Vec3 local{0, 0, 0};
             (k == 0 ? local.x : k == 1 ? local.y : local.z) = sign * 0.7f * (k == 0 ? extent.x : k == 1 ? extent.y : extent.z);
@@ -347,7 +357,7 @@ void GravityLines(const GravitySource& s, std::vector<Segment>& range, std::vect
         const Vec3 dir = Mul(g, 1 / len), tip = Add(q, Mul(dir, size * 0.2f));
         arrows.push_back({q, tip});
         // (矢じり: 向きに垂直な 2 本)
-        const Vec3 side = std::fabs(dir.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+        const Vec3 side = s.flat ? Vec3{0, 0, 1} : std::fabs(dir.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};  // (2D: 平面の中の矢じり)
         Vec3 n{dir.y * side.z - dir.z * side.y, dir.z * side.x - dir.x * side.z, dir.x * side.y - dir.y * side.x};
         n = Mul(n, 1 / std::max(Len(n), kTiny));
         const Vec3 back = Sub(tip, Mul(dir, size * 0.06f));

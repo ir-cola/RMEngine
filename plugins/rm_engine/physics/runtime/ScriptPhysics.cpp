@@ -321,6 +321,17 @@ int GravityFieldEnabledApi(void* ctx, uint64_t e) {
 static_assert(static_cast<int>(GravityFrom::Outward) == RM_GRAVITY_FROM_OUTWARD && static_cast<int>(GravityFrom::Point) == RM_GRAVITY_FROM_POINT);
 constexpr RmPhysicsApi7 kTable7{kTable6, &GravityAtApi, &CharacterUpApi, &SetGravityFieldEnabledApi, &GravityFieldEnabledApi};
 
+int GravityAt2DApi(void* ctx, const float p[2], float out[2], uint64_t* field) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (field) *field = 0;
+    const GravitySample g = s ? WorldOf(*s).GravityAt(*s, {p[0], p[1], 0}, true) : GravitySample{PhysicsSettings{}.gravity};
+    out[0] = g.gravity.x, out[1] = g.gravity.y;
+    if (field) *field = static_cast<uint64_t>(std::max(g.entity, 0));
+    return static_cast<int>(g.from);
+}
+
+constexpr RmPhysicsApi8 kTable8{kTable7, &GravityAt2DApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -355,6 +366,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart6() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart7() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7, &kTable7};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart8() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8, &kTable8};
     return part;
 }
 

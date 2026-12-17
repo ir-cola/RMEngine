@@ -125,6 +125,14 @@ typedef struct RmPhysicsApi7 {
     int (*gravityFieldEnabled)(void* ctx, uint64_t entity);
 } RmPhysicsApi7;
 
+/* 物理、版 8: 版 7 のすべて (先頭に同じ並びで) と、2D の重力の場 (2D の物に付いた部品「重力の場」。2026-12-17)。 */
+#define RM_PART_PHYSICS_VERSION8 8u
+typedef struct RmPhysicsApi8 {
+    RmPhysicsApi7 v7;
+    /* 2D の物の position (平面の中) の重力 (2D の場だけを見る)。返り値は RM_GRAVITY_FROM_*。field: その場の物 (null 可)。 */
+    int (*gravityAt2D)(void* ctx, const float position[2], float out[2], uint64_t* field);
+} RmPhysicsApi8;
+
 #ifdef __cplusplus
 }
 #endif

@@ -141,9 +141,9 @@ public:
     // そのキャラクターにかかる重力 (その場所の重力 (重力の場・シーンの 重力) × 重力の倍率)。
     std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
     // --- 重力の場 (docs/GRAVITY.md) ---
-    // `position` の重力 (重力の倍率を掛ける前。場の外: シーンの重力)。`fields` false: 場を見ない (2D の物)。直近のステップの場で
-    // (まだステップしていなければ今のシーンから集める)。
-    GravitySample GravityAt(game_production::Scene& scene, Vec3 position, bool fields = true);
+    // `position` の重力 (重力の倍率を掛ける前。場の外: シーンの重力)。`flat` true: 2D の物の重力 (2D の場だけを見る)。
+    // 直近のステップの場で (まだステップしていなければ今のシーンから集める)。
+    GravitySample GravityAt(game_production::Scene& scene, Vec3 position, bool flat = false);
     // 部品「重力の場」の「有効」を変える (次のステップから)。false: その物に重力の場が無い。
     bool SetGravityFieldEnabled(game_production::Scene& scene, int entity, bool enabled);
     static std::optional<bool> GravityFieldEnabled(const game_production::Scene& scene, int entity);
