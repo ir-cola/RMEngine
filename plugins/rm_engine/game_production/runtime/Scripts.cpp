@@ -1301,6 +1301,7 @@ void ScriptWorld::ScriptEnded(const void* script) {
 
 void ScriptWorld::AllScriptsEnded() {
     ClearCoroutines();
+    dataCache.reset();  // (データの値は DLL の型の物: DLL を外す前に消す)
     const std::vector<ScriptEndWatch> watches = scriptEndWatches;
     for (const ScriptEndWatch& w : watches) w.ended(w.who, nullptr);
 }
@@ -1483,6 +1484,31 @@ std::vector<std::unique_ptr<ScriptType>> MakeScriptTypes(const RmModule& m) {
     return out;
 }
 
+std::unique_ptr<ScriptType> MakeDataTypes(const RmModule& m, std::span<const RmStructDesc* const> structs, std::vector<DataTypeInfo>* out,
+                                          std::vector<std::string>* problems) {
+    auto t = std::make_unique<ScriptType>();
+    t->strings.ctx = &m;
+    t->strings.get = [](const void* ctx, const void* field, char* buf, size_t cap) -> size_t {
+        return static_cast<size_t>(static_cast<const RmModule*>(ctx)->stringGet(field, buf, cap));
+    };
+    t->strings.set = [](const void* ctx, void* field, const char* utf8, size_t len) {
+        static_cast<const RmModule*>(ctx)->stringSet(field, utf8, len);
+    };
+    t->assets = {nullptr, &AssetGet, &AssetSet};
+    for (const RmStructDesc* s : structs) {
+        if (!s || !s->name || !s->construct || !s->destruct || !s->copy) continue;
+        std::unordered_set<const RmStructDesc*> seen{s};
+        std::string why = s->align > 16 ? std::string("アラインメントが厳しすぎます") : FieldsProblem(s->fields, s->fieldCount, seen, 1);
+        if (!why.empty()) {
+            if (problems) problems->push_back(std::format("データの型 {}: {}", s->name, why));
+            continue;
+        }
+        const reflect::TypeDesc* desc = StructOf(*t, s);
+        if (out) out->push_back({s->name, s->label && *s->label ? s->label : s->name, desc});
+    }
+    return t;
+}
+
 ScriptType::~ScriptType() {
     std::lock_guard lock(g_guardsMutex);
     for (const size_t i : guards) g_guards[i].used = false;
@@ -1508,10 +1534,36 @@ bool ScriptModule::Load(const std::filesystem::path& dll, const RmApi& api, std:
     if (std::string problem = CheckModule(m); !problem.empty()) return fail(problem);
     module_ = m;
     types_ = MakeScriptTypes(*m);
+    // データのアセットになれる型 (RmDataTypes。前の DLL には無い: 型なし)。
+    if (const auto list = reinterpret_cast<RmDataTypesFn>(reinterpret_cast<void*>(GetProcAddress(h, "RmDataTypes")))) {
+        uint32_t n = 0;
+        const RmStructDesc* const* structs = list(&n);
+        AdoptData(std::span<const RmStructDesc* const>(structs, structs ? n : 0));
+    }
     return true;
 }
 
+void ScriptModule::AdoptData(std::span<const RmStructDesc* const> structs) {
+    dataTypes_.clear();
+    dataOwner_.reset();
+    dataProblems_.clear();
+    if (!module_) return;
+    std::vector<std::string> problems;
+    dataOwner_ = MakeDataTypes(*module_, structs, &dataTypes_, &problems);
+    for (const std::string& p : problems) dataProblems_.push_back(p);
+}
+
+const reflect::TypeDesc* ScriptModule::FindDataType(std::string_view name) const {
+    for (const DataTypeInfo& d : dataTypes_) {
+        if (d.name == name) return d.type;
+    }
+    return nullptr;
+}
+
 void ScriptModule::Unload() {
+    dataTypes_.clear();
+    dataOwner_.reset();
+    dataProblems_.clear();
     types_.clear();
     module_ = nullptr;
     if (library_) FreeLibrary(static_cast<HMODULE>(library_));

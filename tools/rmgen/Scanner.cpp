@@ -723,6 +723,18 @@ private:
             ++k;
             out.kind = TypeRef::Kind::Vector;
             out.element.push_back(std::move(elem));
+        } else if (name == "DataRef" || name == "rm::DataRef") {
+            // データのアセット (RM.h の rm::DataRef<T>: 中身は guid だけ。T はスクリプトの RM_STRUCT)。
+            if (k >= end || !t_[k].Is("<")) return fail(first, "rm::DataRef にはデータの型が要ります (rm::DataRef<Item>)");
+            ++k;
+            TypeRef elem;
+            if (!ParseType(k, end, elem, field)) return false;
+            if (elem.kind != TypeRef::Kind::Named) return fail(first, "rm::DataRef の型は、スクリプトの RM_STRUCT の構造体です");
+            if (k >= end || !t_[k].Is(">")) return fail(first, "rm::DataRef の型の後には > が要ります");
+            ++k;
+            out.kind = TypeRef::Kind::AssetRef;
+            out.assetType = "DataRef";
+            out.element.push_back(std::move(elem));
         } else {
             static const std::map<std::string, TypeRef::Kind> kBuiltin = {
                 {"bool", TypeRef::Kind::Bool},      {"int", TypeRef::Kind::Int},         {"int32_t", TypeRef::Kind::Int},
@@ -806,7 +818,9 @@ std::string CppTypeOf(const TypeRef& t) {
         case TypeRef::Kind::Vec2: return "::rm::Vec2";
         case TypeRef::Kind::Vec3: return "::rm::Vec3";
         case TypeRef::Kind::Color: return "::rm::Color";
-        case TypeRef::Kind::AssetRef: return t.assetType.empty() ? "::rm::AssetRef" : "::rm::" + t.assetType;
+        case TypeRef::Kind::AssetRef:
+            if (t.assetType == "DataRef" && !t.element.empty()) return "::rm::DataRef<" + Cpp(t.element[0].resolved) + ">";
+            return t.assetType.empty() ? "::rm::AssetRef" : "::rm::" + t.assetType;
         case TypeRef::Kind::EntityRef: return "::rm::EntityRef";
         case TypeRef::Kind::Named: return Cpp(t.resolved);
         case TypeRef::Kind::Vector: return "std::vector<" + CppTypeOf(t.element[0]) + ">";
@@ -922,6 +936,16 @@ void Validate(std::vector<Header>& headers, std::vector<Diagnostic>& diags) {
                     if (t.kind == TypeRef::Kind::Vector) {
                         if (depth > 0) diags.push_back({h.file, f.line, f.col, "RM0008", std::format("{}: 配列の配列は使えません", f.name)});
                         self(self, t.element[0], depth + 1);
+                        return;
+                    }
+                    if (t.kind == TypeRef::Kind::AssetRef && !t.element.empty()) {  // (rm::DataRef<T>: T を解く)
+                        TypeRef& data = t.element[0];
+                        if (const Known* k = resolve(data.name, s.ns); k && !k->isEnum) {
+                            data.resolved = k->qualified;
+                        } else {
+                            diags.push_back({h.file, f.line, f.col, "RM0006",
+                                             std::format("{}: rm::DataRef の型 {} は RM_STRUCT の構造体にします", f.name, data.name)});
+                        }
                         return;
                     }
                     if (t.kind != TypeRef::Kind::Named) return;
@@ -1222,7 +1246,7 @@ const Struct* FindStruct(const std::vector<Header>& all, const std::string& qual
 std::string ScriptFieldProblem(const std::vector<Header>& all, const TypeRef& t) {
     const TypeRef& base = t.kind == TypeRef::Kind::Vector ? t.element[0] : t;
     if (base.kind == TypeRef::Kind::AssetRef && base.assetType.empty()) {
-        return "アセットの参照は rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef で書きます";
+        return "アセットの参照は rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef / rm::DataRef<T> で書きます";
     }
     if (base.kind == TypeRef::Kind::Named && !base.isEnum) {
         const Struct* s = FindStruct(all, base.resolved);
@@ -1255,6 +1279,7 @@ const char* AssetKinds(const std::string& assetType) {
     if (assetType == "ModelRef") return "model";
     if (assetType == "SoundRef") return "audio";
     if (assetType == "DialogRef") return ".rmdialog";
+    if (assetType == "DataRef") return ".rmdata";
     return "";
 }
 
@@ -1521,6 +1546,17 @@ extern "C" __declspec(dllexport) const RmModule* RmModuleInit(const RmApi* api, 
 }}
 )",
                      scripts.size());
+    // データのアセットになれる型 (スクリプトの RM_STRUCT 全部。.rmdata: game_production/runtime/DataAssets.h)。RmModule は変えずに
+    // 別の関数で出す (前の DLL には無い: エンジンは無ければ型なしとする)。
+    std::string list;
+    for (const Struct* s : structs) list += std::format("    &rmgen_scripts::S_{},\n", Id(s->Qualified()));
+    if (list.empty()) {
+        o += "\nextern \"C\" __declspec(dllexport) const RmStructDesc* const* RmDataTypes(uint32_t* count) {\n    if (count) *count = 0;\n    return nullptr;\n}\n";
+    } else {
+        o += "\nstatic const RmStructDesc* const kRmDataTypes[] = {\n" + list + "};\n";
+        o += std::format("extern \"C\" __declspec(dllexport) const RmStructDesc* const* RmDataTypes(uint32_t* count) {{\n    if (count) *count = {}u;\n    return kRmDataTypes;\n}}\n",
+                         structs.size());
+    }
     return o;
 }
 

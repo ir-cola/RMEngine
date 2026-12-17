@@ -10,6 +10,7 @@
 #include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
 #include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
@@ -107,6 +108,16 @@ public:
             return slot ? &*slot : nullptr;
         };
         world_.asset = [this](const AssetRef& ref) { return ReadAsset(ref); };
+        // データのアセット (rm::Data): 書き出しが入れた .rmdata (Assets/ の: SceneData/ の区画は入らない) と、スクリプトの DLL の型。
+        world_.dataAssets = [this] {
+            std::vector<DataAssetEntry> out;
+            for (const auto& [guid, path] : assets_) {
+                if (path.starts_with("SceneData/")) continue;
+                if (std::string name = DataAssetName(path); !name.empty()) out.push_back({guid, std::move(name)});
+            }
+            return out;
+        };
+        world_.dataType = [this](std::string_view name) { return scripts_.FindDataType(name); };
         world_.dataFile = [this](const std::string& path) {
             std::string err;
             return host_.Read(path, &err);

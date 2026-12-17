@@ -140,6 +140,7 @@
     <ClCompile Include="TestLocalTime.cpp" />
     <ClCompile Include="TestCheckpoint.cpp" />
     <ClCompile Include="TestPhotoMode.cpp" />
+    <ClCompile Include="TestDataAssets.cpp" />
     <ClCompile Include="TestAccessibility.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
@@ -337,6 +338,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Checkpoint.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PhotoMode.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PhotoCapture.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DataAssets.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\TransitionShapes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptGuard.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\ScriptBuild.cpp" />

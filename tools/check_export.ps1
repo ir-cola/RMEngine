@@ -906,6 +906,72 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# データのアセット (docs/NEXT_DESIGN.md 19-4): テンプレート 「ゲーム」 に、スクリプトの RM_STRUCT Item と、rm::DataRef<Item> の欄を持つ
+# 見本のスクリプト DataCheck を書き、Assets/Data に Sword.rmdata (DataCheck の欄が名指す) と Shield.rmdata (どこからも名指されない) を
+# 置いて書き出す。DataCheck は BeginPlay で DataRef::Get・rm::Data::All・Find("Shield")・NameOf を game.log に書く (本物のスクリプトの
+# DLL の RmDataTypes・名指されないデータも書き出しに入る・書き出したゲームの読み取り)。
+$dir = Join-Path $work 'game_data'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_data: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $header = "#pragma once`n#include `"RM.h`"`n#include <string>`n`nRM_STRUCT(Label=`"Item`")`nstruct Item {`n    RM_PROPERTY(Edit) int price = 1;`n" +
+              "    RM_PROPERTY(Edit) std::string title;`n};`n`nRM_SCRIPT(Label=`"DataCheck`")`nstruct DataCheck {`n    RM_PROPERTY(Edit) rm::DataRef<Item> item;`n" +
+              "    void BeginPlay(rm::Entity self);`n};`n"
+    $source = "#include `"DataCheck.h`"`n`n" +
+              "void DataCheck::BeginPlay(rm::Entity) {`n    const Item* a = item.Get();`n    const Item* s = rm::Data::Find<Item>(`"Shield`");`n" +
+              "    rm::Log::Info(`"DataCheck: get `" + std::to_string(a ? a->price : -1) + `" title `" + (a ? a->title : std::string(`"-`")) +`n" +
+              "                  `" all `" + std::to_string(rm::Data::All<Item>().size()) + `" shield `" + std::to_string(s ? s->price : -1) +`n" +
+              "                  `" name `" + rm::Data::NameOf(a));`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'DataCheck.h'), $header, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'DataCheck.cpp'), $source, $utf8)
+    $data = Join-Path $dir 'Project\Assets\Data'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $sword = [Guid]::NewGuid().ToString('N')
+    $shield = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $data 'Sword.rmdata'), '{"kind": "rm_engine.data", "format": 1, "type": "Item", "data": {"price": 120, "title": "Sword"}}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $data 'Sword.rmdata.meta'), "{`"guid`": `"$sword`", `"name`": `"Sword.rmdata`"}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $data 'Shield.rmdata'), '{"kind": "rm_engine.data", "format": 1, "type": "Item", "data": {"price": 80}}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $data 'Shield.rmdata.meta'), "{`"guid`": `"$shield`", `"name`": `"Shield.rmdata`"}", $utf8)
+    $guid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 2, "entities": [{"id": 1, "parent": 0, "name": "Shop", "active": true, "components": [' +
+             '{"type": "rm::space3d::Transform", "data": {}}, {"type": "DataCheck", "data": {"item": "' + $sword + '"}}]}]}'
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene'), $scene, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene.meta'), "{`"guid`": `"$guid`", `"name`": `"Main.rmscene`"}", $utf8)
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = @{ space = '3d' }; sceneList = [ordered]@{ scenes = @($guid); open = $guid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_data: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $m = [regex]::Match($gameLog, 'DataCheck: get (-?\d+) title (\S+) all (\d+) shield (-?\d+) name (\S*)')
+        $ok = $r.ExitCode -eq 0 -and $m.Success -and $m.Groups[1].Value -eq '120' -and $m.Groups[2].Value -eq 'Sword' -and
+              $m.Groups[3].Value -eq '2' -and $m.Groups[4].Value -eq '80' -and $m.Groups[5].Value -eq 'Sword'
+        if (-not $ok) {
+            Write-Host "NG  game_data: データのアセットを読めないか、値が違います (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_data: DataRef<Item> で Sword (120) を読み、名指されない Shield も入って rm::Data::All が 2 つ・Find(`"Shield`") が 80 でした"
+        }
+    }
+}
+
 # シーンの切り替えの演出 (docs/SCENE_TRANSITION.md): テンプレート 「ゲーム」 に 2 つのシーン (Main・Next) を作る。Main の
 # TransitionGo は BeginPlay で rm::Game::LoadScene("Next", rm::Transition::CrossFade(0.01f)) を頼み、すぐ 2 つ目を頼む (捨てられる)。
 # 前の画面を写した次のフレームで Next に切り替わり、その TransitionNext は BeginPlay で演出の途中 (Transitioning) を、

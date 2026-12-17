@@ -86,6 +86,10 @@ std::vector<ExportAsset> CollectAssets(const GameExportInput& in) {
     add(in.settings.Get("language"));
     // 実績の一覧 (.rmachievements: ゲームはファイルのまま読む。中の絵もたどる。docs/ACHIEVEMENTS.md)。
     add(in.settings.Get("achievements"));
+    // 名指されていなくても入れるもの (データのアセット)。
+    for (const std::string& id : in.alwaysAssets) {
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+    }
     std::vector<ExportAsset> out;
     for (size_t i = 0; i < ids.size(); ++i) {
         const fs::path file = in.assetFile(AssetRef{ids[i]});

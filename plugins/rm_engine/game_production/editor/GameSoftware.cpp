@@ -44,6 +44,8 @@
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
+#include "rm_engine/game_production/editor/DataAssetEditor.h"
 #include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
@@ -245,6 +247,8 @@ public:
     // スクリプトのオブジェクトは、その DLL より先に消す (scripts_ はシーンより先に壊れる)。
     ~GameSoftware() override {
         ProfilerView::StopRecording();
+        ForgetDataEdits();  // (インスペクターが持つデータの値: DLL の型の物)
+        SetDataTypeSource(nullptr);
         playScene_.reset();
         scene_.Load(json::Value());
     }
@@ -667,6 +671,15 @@ public:
         }
         in.scenes = std::move(scenes.scenes);
         in.first = scenes.first;
+        // データのアセット (.rmdata): 名指されていなくても全部入れる (rm::Data::All / Find が読む)。
+        {
+            std::error_code ec;
+            const fs::path assets = host_.GetProject().Root() / L"Assets";
+            for (fs::recursive_directory_iterator it(assets, ec), end; !ec && it != end; it.increment(ec)) {
+                if (!it->is_regular_file(ec) || DataAssetName(PathToUtf8(it->path().filename())).empty()) continue;
+                if (const AssetRef ref = host_.AssetOf(it->path()); !ref.Empty()) in.alwaysAssets.push_back(ref.guid);
+            }
+        }
         // プラグイン: 記録されたもの、シーンが使うもの、ゲームの空間を描くもの。それから
         // その要求とコネクター。
         // ゲームが使うものから数える。プロジェクトの記録全体からではない (記録にはほかの
@@ -1936,6 +1949,18 @@ private:
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
         scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
+        // データのアセット (rm::Data): プロジェクトの .rmdata (アセットのパネルの一覧から) と、スクリプトの DLL の型。
+        scripts_.World().dataAssets = [this] {
+            std::vector<DataAssetEntry> out;
+            editor::inspector::Refs refs;
+            host_.FillInspectorRefs(refs);
+            if (!refs.assets) return out;
+            for (const editor::inspector::RefChoice& c : refs.assets()) {
+                if (std::string name = DataAssetName(c.file); !name.empty() && !c.value.empty()) out.push_back({c.value, std::move(name)});
+            }
+            return out;
+        };
+        scripts_.World().dataType = [this](std::string_view name) { return scripts_.Module().FindDataType(name); };
         settingsBeforePlay_ = SaveGameSettings(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
         ResetGlobals(true);  // すべてのグローバル変数が 初めの値 に。rm::Save は Library/Saves へ
         {
@@ -2372,6 +2397,7 @@ private:
     // ゲームビューの上 (停止中): 止まっていること、それとゲーム設定 (最初のカメラ ...)。
     // 部品の型: プラグインのものとスクリプトのもの (スクリプトは何度でも付けてよい)。
     void UseScriptTypes() {
+        SetDataTypeSource(&scripts_.Module());  // (データのアセットの型: .rmdata のインスペクターと「作成 ▸ データ」)
         std::vector<const reflect::TypeDesc*> types = baseTypes_, multiple = baseMultiple_;
         for (const reflect::TypeDesc* t : scripts_.Module().Types()) {
             types.push_back(t);
@@ -2398,6 +2424,7 @@ private:
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
         }
         scripts_.World().AllScriptsEnded();  // (コルーチンと、スクリプトが持つ物 - デバッグコンソールのコマンド - も)
+        ForgetDataEdits();                   // (インスペクターが持つデータの値も古い DLL の型の物)
         const json::Value saved = scene_.Save();
         scene_.SetComponentTypes(baseTypes_, baseMultiple_);
         scene_.Load(saved);  // 古いスクリプトのオブジェクトが消える (読んだままに保つ)
@@ -5069,6 +5096,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(editor::kAssetFileTypePoint, kRenderPictureFile);
     // チェックポイントの箱 (シーンビューの線)。
     RegisterCheckpointLines(registry);
+    RegisterDataAssetEditor(registry);
 }
 
 }  // namespace rm::game_production

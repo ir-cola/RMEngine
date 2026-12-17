@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.234",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: データのアセットを足しました。スクリプトで書いた RM_STRUCT の型を、アセットのパネルの「作成 ▸ データ ▸ (型)」でアセット (.rmdata) にし、インスペクターで値を書けます (Undo できます)。スクリプトは rm::DataRef<型> の欄で 1 つを、rm::Data::All<型>() で同じ型の全部を、rm::Data::Find<型>(\"名前\") で名前から読みます。データは名指されていなくても書き出したゲームに入ります",
+          "en": "Game: added data assets. A script's RM_STRUCT type can become an asset (.rmdata) with Create > Data > (type) in the Assets panel, and its values are written in the Inspector (with Undo). Scripts read one through an rm::DataRef<Type> field, all of a type with rm::Data::All<Type>(), or one by name with rm::Data::Find<Type>(\"name\"). Data goes into the exported game even when nothing names it"
+        }
+      ]
+    },
+    {
       "version": "0.0.233",
       "date": "2026-12-18",
       "items": [

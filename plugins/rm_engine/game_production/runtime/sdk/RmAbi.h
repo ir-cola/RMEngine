@@ -658,9 +658,25 @@ typedef struct RmPhotoApi {
     void (*reset)(void* ctx);
 } RmPhotoApi;
 
+/* データのアセット: "rm_engine.game_production.data"、1 (2026-12-18。DataAssets.h)。スクリプトの RM_STRUCT の値を .rmdata に置いたもの。
+ * typeName: その型の C++ の名前 (RmStructDesc::name と同じ)。返す値は Play の間生きている読むだけのもの (DLL のメモリ。初めて
+ * 読むときに作る)。get: guid の物 (null: 無い・型が違う)。count / at: その型の全部 (ファイルの名前の順)。find: ファイルの名前
+ * (.rmdata を除く) で。name: 値のファイルの名前をコピーし (0 で終わる)、全体の長さを返す (知らない値: 0)。 */
+#define RM_PART_DATA "rm_engine.game_production.data"
+#define RM_PART_DATA_VERSION 1u
+typedef struct RmDataApi {
+    const void* (*get)(void* ctx, const char* guid, const char* typeName);
+    uint32_t (*count)(void* ctx, const char* typeName);
+    const void* (*at)(void* ctx, const char* typeName, uint32_t index);
+    const void* (*find)(void* ctx, const char* typeName, const char* nameUtf8);
+    uint32_t (*name)(void* ctx, const void* value, char* buf, uint32_t cap);
+} RmDataApi;
+
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */
 typedef const RmModule* (*RmModuleInitFn)(const RmApi* api, uint32_t abi);
+/* DLL の "RmDataTypes" (2026-12-18): データのアセットになれる型 (スクリプトの RM_STRUCT 全部) と、その数。前の DLL には無い。 */
+typedef const RmStructDesc* const* (*RmDataTypesFn)(uint32_t* count);
 
 #ifdef __cplusplus
 }

@@ -5111,6 +5111,38 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 - ★ 未確認: 画面の全部 (動き・見回しの向き・写真の色・DPI が 100% でないとき・エディターのゲームビューの写真が UI を含まないこと)
 - ★ フォトモードの画面 (スライダーの並んだ UI) の見本はまだ無い (設計の P3: ゲーム UI のテンプレートで後で)
 
+## 7-172. データのアセット (2026-12-18、版 0.0.234。画面では**未確認**。テスト (`tests/TestDataAssets.cpp`: DLL の RM_STRUCT から型を作る・ファイルの読み書き (知らないキーを残す)・遊ぶ間の Get / All / Find / NameOf・型が違う / 無い・スクリプトの表・DLL を外す前に消える) と書き出しの検査 `game_data` (書き出したゲームで DataRef の Get・名指されない Shield も入って All が 2 つ・Find) は通っている)
+
+1. プロジェクトの `Assets/Scripts` に型を書いてビルドする (Ctrl+B か保存)
+   ```cpp
+   RM_STRUCT(Label="道具")
+   struct Item {
+       RM_PROPERTY(Edit) std::string title;
+       RM_PROPERTY(Edit) int price = 100;
+       RM_PROPERTY(Edit) rm::ImageRef icon;
+   };
+   ```
+2. アセットのパネルで右クリック →「作成 ▸ データ ▸ 道具 (Item)」→ `Data/Item.rmdata` ができる (名前はそのまま打ち直せる。例: Sword)
+3. 選ぶとインスペクターに「道具」の欄 (title・price・icon) が出る。値を変える → Ctrl+Z で戻る・保存の印が付く
+4. スクリプトの欄で指して読む:
+   ```cpp
+   RM_SCRIPT()
+   struct Shop {
+       RM_PROPERTY(Edit) rm::DataRef<Item> sale;   // インスペクターで Sword.rmdata を選ぶ (ドラッグでも)
+       void BeginPlay(rm::Entity self) {
+           if (const Item* it = sale.Get()) rm::Log::Info(it->title + " " + std::to_string(it->price));
+           for (const Item* it : rm::Data::All<Item>()) rm::Log::Info(rm::Data::NameOf(it));   // 同じ型の全部 (ファイルの名前の順)
+           if (const Item* s = rm::Data::Find<Item>("Shield")) { /* 名前 (ファイルの名前) で */ }
+       }
+   };
+   ```
+5. Play する → コンソールに値が出る。値は読むだけ (`const`)。Play の間に .rmdata を変えても、次の Play から
+6. 書き出したゲームには、Assets の .rmdata が**名指されていなくても全部**入る (`All` / `Find` のため)
+- 型の欄を足す / 消す / 名前を変えた: 知らない欄は捨てずに書き戻す。型ごと消したときはインスペクターに「型「Item」がスクリプトにありません…」と出て、値はファイルに残る
+- ★ `.rmdata` はタイルマップの区画のファイル (`SceneData/` の中) と同じ拡張子。こちらは `Assets/` の中で、中の "kind" が `rm_engine.data` (見分けられるので混ざらない)
+- ★ v1 の制限: `DataRef<Item>` の欄で別の型の .rmdata も選べてしまう (読むと null・コンソールに「データ「X」は Shot です」)。表計算 (CSV) との行き来は後で
+- ★ 未確認: 画面の全部 (「作成 ▸ データ」の一覧・インスペクターの欄・Undo・スクリプトをビルドし直した後で欄が新しい型になること)
+
 ## 8. リフレクションとインスペクター
 
 **開き方**

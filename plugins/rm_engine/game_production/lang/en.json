@@ -731,5 +731,10 @@
   "フォトモードを始めた時のカメラの位置から、これより遠くへは動けません (3D は m、2D はシーンの単位)。0: どこまでも": "The camera cannot move farther than this from where it was when photo mode started (meters in 3D, scene units in 2D). 0: no limit",
   "動く速さ": "Move speed",
   "1 秒に動く距離 (3D は m。2D は見える大きさの何倍か)。Shift・パッドの左スティックの押し込みで 3 倍": "Distance moved per second (meters in 3D; in 2D, a multiple of the visible size). Shift or pressing the left stick makes it 3 times faster",
-  "時間を止め、自由なカメラで写真を撮る (撮った絵は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots)": "Stop time and take pictures with a free camera (pictures go to the Pictures folder in the exported game, and to the project's Library/Screenshots during Play)"
+  "時間を止め、自由なカメラで写真を撮る (撮った絵は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots)": "Stop time and take pictures with a free camera (pictures go to the Pictures folder in the exported game, and to the project's Library/Screenshots during Play)",
+  "データ": "Data",
+  "新しいデータ": "New data",
+  "このファイルはデータとして読めません (JSON が壊れているか、型がありません)": "This file cannot be read as data (the JSON is broken or it has no type)",
+  "型「{}」がスクリプトにありません。スクリプトをビルドするか、その RM_STRUCT を戻してください (値はファイルに残っています)": "The type \"{}\" is not in the scripts. Build the scripts or bring that RM_STRUCT back (the values are still in the file)",
+  "スクリプトの型 {} の値です。rm::DataRef<{}> の欄にドラッグするか、rm::Data::All で読みます。Ctrl+Z で戻せます": "Values of the script type {}. Drag this into an rm::DataRef<{}> field, or read it with rm::Data::All. Ctrl+Z undoes changes"
 }

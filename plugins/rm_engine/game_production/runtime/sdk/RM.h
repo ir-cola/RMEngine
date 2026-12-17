@@ -38,6 +38,7 @@
 //   rm::Object::SetColor (3D の物も 2D の物も)、rm::Debug::ScreenText (画面に文字。物の上は RM3D.h / RM2D.h の Debug::Text)
 //   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)、rm::Checkpoint (やられたら最後に通った所へ)
 //   rm::Photo (フォトモード: 時間を止めて自由なカメラで撮る)
+//   rm::Data / rm::DataRef<T> (データのアセット .rmdata: スクリプトの RM_STRUCT の値をアセットに)
 //   RMMath.h (ここに含まれる): Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 //
 //   // Assets/Scripts/Mover.cpp
@@ -53,6 +54,7 @@
 //   * スクリプトはただの構造体 (コンストラクターなし、基底クラスなし、private なし)。メンバーは
 //     すべて RM_PROPERTY(...) か RM_TRANSIENT() にする。欄の型: bool、int、float、std::string、rm::Vec2、
 //     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef (アセット)、
+//     rm::DataRef<T> (データのアセット。T はスクリプトの RM_STRUCT)、
 //     RM_ENUM の enum class、RM_STRUCT の構造体 (そのメンバーも RM_PROPERTY)、
 //     そしてそれらの std::vector (vector の vector は不可)。
 //
@@ -163,6 +165,14 @@ struct SoundRef {  // 音 (WAV / OGG ...): rm::Audio::Play(ref) - RMAudio.h
 struct DialogRef {  // 会話 (.rmdialog): rm::Dialog::Start(ref) - RMDialog.h
     char guid[RM_ASSET_ID_SIZE] = {};
     bool Empty() const { return guid[0] == 0; }
+};
+// データのアセット (.rmdata: スクリプトの RM_STRUCT の値。アセットのパネルの「作成 ▸ データ」で作る)。T はその型。
+//   RM_PROPERTY(Edit) rm::DataRef<Item> weapon;   →   const Item* it = weapon.Get();
+template <class T>
+struct DataRef {
+    char guid[RM_ASSET_ID_SIZE] = {};
+    bool Empty() const { return guid[0] == 0; }
+    const T* Get() const;  // (下の rm::Data で定義する)。null: 空・無い・型が違う
 };
 
 struct Entity;
@@ -1669,6 +1679,64 @@ inline void Reset() {
     if (const RmPhotoApi* t = detail::Table()) t->reset(Api()->ctx);
 }
 }  // namespace Photo
+
+// --- データのアセット (.rmdata) ------------------------------------------------------------------------------------------
+// スクリプトで書いた RM_STRUCT の型の値を、アセットとして置いたもの (アイテムの表・敵の強さ・会話の設定 …)。アセットのパネルの
+// 「作成 ▸ データ ▸ (型)」で作り、インスペクターで値を書く。読むだけ (Play の間、同じ値を指す)。
+//   RM_STRUCT(Label="アイテム") struct Item { RM_PROPERTY(Edit) std::string name; RM_PROPERTY(Edit) int price = 0; };
+//   RM_SCRIPT() struct Shop { RM_PROPERTY(Edit) rm::DataRef<Item> sale; };
+//   if (const Item* it = sale.Get()) rm::Log::Info(it->name);
+//   for (const Item* it : rm::Data::All<Item>()) total += it->price;   // その型のデータ全部 (ファイルの名前の順)
+//   const Item* sword = rm::Data::Find<Item>("Sword");                // ファイルの名前 (Sword.rmdata) で
+namespace Data {
+namespace detail {
+inline const RmDataApi* Table() { return Part<RmDataApi>(RM_PART_DATA, RM_PART_DATA_VERSION); }
+}  // namespace detail
+template <class T>
+const T* Get(const DataRef<T>& ref) {
+    const RmDataApi* t = detail::Table();
+    if (!t || ref.Empty()) return nullptr;
+    static const std::string type = rm::detail::TypeName<T>();
+    return static_cast<const T*>(t->get(Api()->ctx, ref.guid, type.c_str()));
+}
+template <class T>
+std::vector<const T*> All() {
+    std::vector<const T*> out;
+    const RmDataApi* t = detail::Table();
+    if (!t) return out;
+    static const std::string type = rm::detail::TypeName<T>();
+    const uint32_t n = t->count(Api()->ctx, type.c_str());
+    for (uint32_t i = 0; i < n; ++i) {
+        if (const void* v = t->at(Api()->ctx, type.c_str(), i)) out.push_back(static_cast<const T*>(v));
+    }
+    return out;
+}
+template <class T>
+const T* Find(std::string_view name) {
+    const RmDataApi* t = detail::Table();
+    if (!t) return nullptr;
+    static const std::string type = rm::detail::TypeName<T>();
+    const std::string n(name);
+    return static_cast<const T*>(t->find(Api()->ctx, type.c_str(), n.c_str()));
+}
+// 値のファイルの名前 (.rmdata を除く)。知らない値: ""。
+template <class T>
+std::string NameOf(const T* value) {
+    const RmDataApi* t = detail::Table();
+    if (!t || !value) return {};
+    char buf[256];
+    const uint32_t n = t->name(Api()->ctx, value, buf, sizeof(buf));
+    if (n < sizeof(buf)) return std::string(buf, n);
+    std::string s(n + 1, '\0');
+    t->name(Api()->ctx, value, s.data(), n + 1);
+    s.resize(n);
+    return s;
+}
+}  // namespace Data
+template <class T>
+const T* DataRef<T>::Get() const {
+    return Data::Get(*this);
+}
 
 namespace detail {
 // rmgen の検査用: 集成体のメンバーの数。

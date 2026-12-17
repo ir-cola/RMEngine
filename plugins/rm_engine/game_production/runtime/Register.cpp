@@ -2,6 +2,7 @@
 
 #include "rm_engine/game_production/runtime/Checkpoint.h"
 #include "rm_engine/game_production/runtime/PhotoMode.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
@@ -32,6 +33,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const PlayServiceInfo kPhotoService{kPhotoServiceName, &CreatePhotoService, "フォトモード"};
     registry.Contribute(kPlayServicePoint, kPhotoService);
     registry.Contribute(kScriptApiPoint, ScriptPhotoPart());
+    // データのアセット (DataAssets.h): rm::Data / rm::DataRef<T>::Get。
+    registry.Contribute(kScriptApiPoint, ScriptDataPart());
     // 画面分け (docs/SPLIT_SCREEN.md): どの空間のゲームでも。
     static const SceneSettingInfo kSplit{.type = &reflect::TypeOf<SplitScreen>};
     registry.Contribute(kSceneSettingPoint, kSplit);

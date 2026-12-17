@@ -52,6 +52,8 @@ namespace rm::game_production {
 class ReplayLoads;  // (Replay.h)
 
 struct ScriptWorld;
+class DataCache;
+struct DataAssetEntry;
 // シーンを読んだ (Play の始め・切り替え): 世界のセーブの base と口の印を決める (world.registry を先に)。
 void NoteSceneLoaded(ScriptWorld& world, const Scene& scene);
 
@@ -248,6 +250,11 @@ struct ScriptWorld {
     std::function<std::optional<std::string>(const AssetRef&)> asset;
     // 書き出したゲームの中のファイルをパスで (SceneData/… の区画。エディターの Play では空: 全部読んである)。
     std::function<std::optional<std::string>(const std::string& path)> dataFile;
+    // データのアセット (DataAssets.h・rm::Data): プロジェクトの .rmdata の一覧 (ホストのもの)・型の名前から型 (スクリプトの DLL の
+    // RmDataTypes)・読んだ値 (初めて読むときに作る。DLL の型の物なので AllScriptsEnded で消す)。空 / null: データは読めない。
+    std::function<std::vector<DataAssetEntry>()> dataAssets;
+    std::function<const reflect::TypeDesc*(std::string_view name)> dataType;
+    std::shared_ptr<DataCache> dataCache;
     // ゲームが Play される間にプラグインが持つもの (音 ...: PlayServices.h)。ホストのもの。無いとき
     // (テスト) は null: それを使う部品は何もしない。
     PlayServices* services = nullptr;
@@ -398,6 +405,15 @@ inline constexpr bool kEngineDebug = false;
 // enum / 構造体 / リスト)、同じ名前のスクリプトが 2 つ。
 std::string CheckModule(const RmModule* module, uint32_t engineAbi = RM_ABI_VERSION, bool engineDebug = kEngineDebug);
 std::vector<std::unique_ptr<ScriptType>> MakeScriptTypes(const RmModule& module);
+// データのアセット (DataAssets.h) になれる型: スクリプトの RM_STRUCT (DLL の RmDataTypes)。
+struct DataTypeInfo {
+    std::string name;   // C++ の名前 ("Item"、"game::Item") = .rmdata の "type"
+    std::string label;  // RM_STRUCT(Label="...") か名前
+    const reflect::TypeDesc* type = nullptr;  // (下の持ち主のもの)
+};
+// 型の説明を作る (返す ScriptType が持つ: その structs)。使えない型は飛ばし、*problems に理由。
+std::unique_ptr<ScriptType> MakeDataTypes(const RmModule& module, std::span<const RmStructDesc* const> structs, std::vector<DataTypeInfo>* out,
+                                          std::vector<std::string>* problems);
 
 // --- 読み込んだスクリプトの DLL -----------------------------------------------------------------
 class ScriptModule {
@@ -428,12 +444,20 @@ public:
 
     // テスト用: DLL ではないモジュール (手で作ったもの)。
     void Adopt(const RmModule& module);
+    // データのアセットになれる型 (DLL の RmDataTypes。Load が読む。テストは Adopt の後に AdoptData)。名前で探す: 無い: null。
+    void AdoptData(std::span<const RmStructDesc* const> structs);
+    const std::vector<DataTypeInfo>& DataTypes() const { return dataTypes_; }
+    const reflect::TypeDesc* FindDataType(std::string_view name) const;
+    const std::vector<std::string>& DataProblems() const { return dataProblems_; }
 
 private:
     void* library_ = nullptr;  // HMODULE
     const RmModule* module_ = nullptr;
     std::filesystem::path path_;
     std::vector<std::unique_ptr<ScriptType>> types_;
+    std::unique_ptr<ScriptType> dataOwner_;  // データの型の説明の持ち主 (DLL の型: Unload で先に消す)
+    std::vector<DataTypeInfo> dataTypes_;
+    std::vector<std::string> dataProblems_;
     struct Builtin {
         BuiltinScripts source;
         std::vector<std::unique_ptr<ScriptType>> types;
