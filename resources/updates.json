@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "物理: 部品「重力の場」を足しました。場所ごとに重力の向きと強さを変えます (形は 向き・点・線・面・外へ)。範囲の中の剛体は星の中心や面へ落ちます",
+          "en": "Physics: added the Gravity field component. It changes the direction and strength of gravity by place (shapes: Direction, Point, Line, Surface, Outward); rigidbodies inside its reach fall toward a planet's center or surface"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

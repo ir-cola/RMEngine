@@ -10,6 +10,7 @@
 #include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/FastMotion.h"
+#include "rm_engine/physics/runtime/Gravity.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/JointMath.h"
 #include "rm_engine/physics/runtime/JoltAccess.h"
@@ -60,6 +61,7 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <Jolt/RegisterTypes.h>
 #pragma warning(pop)
 
@@ -2012,12 +2014,112 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    // --- 重力の場 (docs/GRAVITY.md) ----------------------------------------------------------------------------
+    // 場が 1 つでもあるシーンは、Jolt の世界の重力を 0 にして、起きている動く剛体に毎刻み「質量 × 重力の倍率 × その場所の重力」
+    // の力を掛ける (場の無いシーンは今までどおり Jolt の重力)。場が変わった (入り切り・動いた・値) ときは全部を起こす。
+    std::vector<GravitySource> fields;  // 直近の CollectFields の分 (形「面」は SurfaceOf で Jolt に聞く)
+    uint64_t fieldsPrint = 0;           // 場の値と置き場所の指紋 (変わったら起こす)
+    bool fieldsCollected = false;
+    Vec3 joltGravity{0, 0, 0};          // Jolt の世界に設定した重力
+
+    void CollectFields(const Scene& scene) {
+        fields = GravitySourcesOf(scene);
+        fieldsCollected = true;
+        Fingerprint fp;
+        for (GravitySource& f : fields) {
+            fp.Add(f.entity).Add(f.position).Add(f.x).Add(f.y).Add(f.scale).Add(static_cast<int>(f.field.work)).Add(static_cast<int>(f.field.shape));
+            fp.Add(f.field.direction).Add(static_cast<int>(f.field.outwardFrom)).Add(static_cast<int>(f.field.reach)).Add(f.field.radius).Add(f.field.size);
+            fp.Add(f.field.height).Add(f.field.strength).Add(static_cast<int>(f.field.falloff)).Add(f.field.edgeRatio).Add(f.field.priority);
+            if (f.field.shape == GravityShape::Surface) {
+                const int e = f.entity;
+                f.surface = [this, e](Vec3 at) { return SurfaceOf(e, at); };
+            }
+        }
+        if (fp.h != fieldsPrint) {
+            fieldsPrint = fp.h;
+            WakeDynamic();
+        }
+    }
+
+    void WakeDynamic() {
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (const auto& [e, b] : bodies) {
+            if (b.motion == Motion::Dynamic) bi.ActivateBody(b.id);
+        }
+    }
+
+    // 形「面」: その物のコライダーの形の、点 `at` から一番近い面 (Jolt の CollideShape: 小さな球を、離れていても見つかる距離で)。
+    std::optional<SurfaceHit> SurfaceOf(int entity, Vec3 at) const {
+        const auto it = bodies.find(entity);
+        if (it == bodies.end()) return std::nullopt;
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();  // (ステップの外)
+        const JPH::Body* body = locks.TryGetBody(it->second.id);
+        if (!body) return std::nullopt;
+        constexpr float kProbe = 0.001f;
+        JPH::SphereShape probe(kProbe);
+        probe.SetEmbedded();
+        const JPH::AABox box = body->GetWorldSpaceBounds();
+        JPH::CollideShapeSettings settings;
+        settings.mMaxSeparationDistance = std::sqrt(box.GetSqDistanceTo(J(at))) + (box.mMax - box.mMin).Length() + 0.01f;
+        JPH::ClosestHitCollisionCollector<JPH::CollideShapeCollector> hit;
+        body->GetTransformedShape().CollideShape(&probe, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(JPH::RVec3(at.x, at.y, at.z)), settings,
+                                                 JPH::RVec3::sZero(), hit);
+        if (!hit.HadHit()) return std::nullopt;
+        SurfaceHit out;
+        out.point = RPoint(hit.mHit.mContactPointOn2);
+        out.distance = kProbe - hit.mHit.mPenetrationDepth;  // (離れている: 深さは負)
+        out.normal = R((-hit.mHit.mPenetrationAxis).NormalizedOr(JPH::Vec3::sAxisY()));  // (軸は点から形の中へ: 逆が外)
+        return out;
+    }
+
+    // `at` の重力 (場の外: シーンの重力 `sceneGravity`)。
+    GravitySample GravityHere(Vec3 at, Vec3 sceneGravity) const { return physics::GravityAt(fields, at, sceneGravity); }
+
+    // 場のあるシーン: 起きている動く剛体に重力の力を掛ける (Update の前)。2D の物はシーンの重力のまま (G4 まで)。
+    // ほかのプラグインの体 (ラグドール) も Jolt の世界の物なので同じに掛ける。乗り物の拘束には、その場所の重力を教える。
+    void ApplyFieldGravity(Vec3 sceneGravity) {
+        JPH::BodyIDVector active;
+        system.GetActiveBodies(JPH::EBodyType::RigidBody, active);
+        std::unordered_set<uint32_t> flat;
+        for (const auto& [e, b] : bodies) {
+            if (b.flat) flat.insert(Key(b.id));
+        }
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();  // (ステップの外)
+        for (const JPH::BodyID id : active) {
+            JPH::Body* body = locks.TryGetBody(id);
+            if (!body || !body->IsDynamic()) continue;
+            const JPH::MotionProperties* mp = body->GetMotionProperties();
+            if (mp->GetInverseMass() <= 0) continue;
+            const Vec3 g = flat.contains(Key(id)) ? sceneGravity : GravityHere(RPoint(body->GetCenterOfMassPosition()), sceneGravity).gravity;
+            body->AddForce(J(g) * (mp->GetGravityFactor() / mp->GetInverseMass()));
+        }
+        for (Attachment& a : attached) {
+            if (a.c->GetSubType() != JPH::EConstraintSubType::Vehicle) continue;
+            auto& v = static_cast<JPH::VehicleConstraint&>(*a.c);
+            v.OverrideGravity(J(GravityHere(RPoint(v.GetVehicleBody()->GetCenterOfMassPosition()), sceneGravity).gravity));
+        }
+    }
+
+    // Jolt の世界の重力: 場のあるシーンは 0 (ApplyFieldGravity が掛ける)、無いシーンはシーンの重力。変わったら動く物を起こす。
+    void SetJoltGravity(Vec3 g) {
+        if (g == joltGravity) return;
+        joltGravity = g;
+        system.SetGravity(J(g));
+        WakeDynamic();
+        if (fields.empty()) {
+            for (Attachment& a : attached) {
+                if (a.c->GetSubType() == JPH::EConstraintSubType::Vehicle) static_cast<JPH::VehicleConstraint&>(*a.c).ResetGravityOverride();
+            }
+        }
+    }
+
     // --- キャラクターが歩く ----------------------------------------------------------------------------
     void StepCharacters(float dt, Vec3 gravity) {
         JoltOnce();
         for (auto& [id, r] : chars) {
             JPH::CharacterVirtual& ch = *r.ch;
-            const JPH::Vec3 g = J(gravity) * r.values.gravityScale;
+            const Vec3 here = r.flat || fields.empty() ? gravity : GravityHere(RPoint(ch.GetPosition()), gravity).gravity;
+            const JPH::Vec3 g = J(here) * r.values.gravityScale;
             ch.UpdateGroundVelocity();
             const bool ground = ch.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
             const JPH::Vec3 v = ch.GetLinearVelocity();
@@ -2243,15 +2345,10 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     w.SyncJoints(scene);
     if (dt <= 0) return;
     w.stepped = true;
-    if (gravity.x != w.gravityNow.x || gravity.y != w.gravityNow.y || gravity.z != w.gravityNow.z) {
-        // 新しい重力 (シーンの 重力 が変わった): 止まっている物体は、それを感じるよう起きる。
-        w.gravityNow = gravity;
-        w.system.SetGravity(J(gravity));
-        JPH::BodyInterface& bi = w.system.GetBodyInterface();
-        for (const auto& [e, b] : w.bodies) {
-            if (b.motion == Motion::Dynamic) bi.ActivateBody(b.id);
-        }
-    }
+    // 重力: シーンの重力と、重力の場 (docs/GRAVITY.md)。変わったら止まっている物体は、それを感じるよう起きる。
+    w.gravityNow = gravity;
+    w.CollectFields(scene);
+    w.SetJoltGravity(w.fields.empty() ? gravity : Vec3{0, 0, 0});
     // 下に降りている物 (DropThrough) を当たりの確かめに渡す。
     w.contacts.dropping.clear();
     for (const auto& [e, left] : w.dropTimers) w.contacts.dropping.insert(e);
@@ -2260,6 +2357,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
         if (f.oneWay) w.system.GetBodyInterface().InvalidateContactCache(f.body);
     }
     w.StepCharacters(dt, gravity);
+    if (!w.fields.empty()) w.ApplyFieldGravity(gravity);
     // 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章): 速く回る物 (段 2・3) と、通り過ぎるトリガー (穴 1) の支度。
     const PhysicsSettings* settings = scene.Setting<PhysicsSettings>();
     w.GuardFastMotion(dt, settings ? settings->maxCollisionSteps : PhysicsSettings{}.maxCollisionSteps);
@@ -2771,9 +2869,40 @@ std::optional<Vec3> PhysicsWorld::CharacterGravity(Scene& scene, int entity) {
     w.SyncOne(scene, entity);
     const auto c = w.chars.find(entity);
     if (c == w.chars.end()) return std::nullopt;
-    const Vec3 g = w.stepped ? w.gravityNow : PhysicsSettings{}.gravity;
+    const Vec3 g = GravityAt(scene, RPoint(c->second.ch->GetPosition()), !c->second.flat).gravity;
     const float s = c->second.values.gravityScale;
     return Vec3{g.x * s, g.y * s, g.z * s};
+}
+
+GravitySample PhysicsWorld::GravityAt(Scene& scene, Vec3 position, bool fields) {
+    Impl& w = *impl_;
+    const PhysicsSettings* settings = scene.Setting<PhysicsSettings>();
+    const Vec3 sceneGravity = w.stepped ? w.gravityNow : settings ? settings->gravity : PhysicsSettings{}.gravity;
+    if (!fields) return {sceneGravity};
+    if (!w.fieldsCollected) w.CollectFields(scene);  // (まだステップしていない・入り切りした: 今のシーンから)
+    return w.GravityHere(position, sceneGravity);
+}
+
+bool PhysicsWorld::SetGravityFieldEnabled(Scene& scene, int entity, bool enabled) {
+    SceneEntity* e = scene.Find(entity);
+    game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<GravityField>().name) : nullptr;
+    if (!c || !c->Known()) return false;
+    static_cast<GravityField*>(c->value.Get())->enabled = enabled;  // (Play のコピーのシーン: ■ で元に戻る。次のステップから効く)
+    impl_->fieldsCollected = false;
+    return true;
+}
+
+std::optional<bool> PhysicsWorld::GravityFieldEnabled(const Scene& scene, int entity) {
+    const SceneEntity* e = scene.Find(entity);
+    const game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<GravityField>().name) : nullptr;
+    if (!c || !c->Known()) return std::nullopt;
+    return static_cast<const GravityField*>(c->value.Get())->enabled;
+}
+
+std::optional<Vec3> PhysicsWorld::CharacterUp(int entity) const {
+    const auto c = impl_->chars.find(entity);
+    if (c == impl_->chars.end()) return std::nullopt;
+    return R(c->second.ch->GetUp());
 }
 
 std::optional<Vec2> PhysicsWorld::CharacterSize(Scene& scene, int entity) {

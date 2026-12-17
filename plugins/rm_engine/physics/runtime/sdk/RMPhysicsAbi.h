@@ -104,6 +104,27 @@ typedef struct RmPhysicsApi6 {
     int (*characterSetVerticalSpeed)(void* ctx, uint64_t entity, float speed);
 } RmPhysicsApi6;
 
+/* 物理、版 7: 版 6 のすべて (先頭に同じ並びで) と、重力の場 (部品「重力の場」。docs/GRAVITY.md。2026-12-17)。 */
+#define RM_PART_PHYSICS_VERSION7 7u
+/* gravityAt の返り値: どの形の場から来た重力か。 */
+#define RM_GRAVITY_FROM_SCENE 0     /* 場の外 (シーンの重力) */
+#define RM_GRAVITY_FROM_DIRECTION 1 /* 形「向き」 */
+#define RM_GRAVITY_FROM_POINT 2     /* 形「点」 */
+#define RM_GRAVITY_FROM_LINE 3      /* 形「線」 */
+#define RM_GRAVITY_FROM_SURFACE 4   /* 形「面」 */
+#define RM_GRAVITY_FROM_OUTWARD 5   /* 形「外へ」 */
+typedef struct RmPhysicsApi7 {
+    RmPhysicsApi6 v6;
+    /* position の重力 (m/s²。重力の倍率を掛ける前)。返り値は RM_GRAVITY_FROM_*。field: その場の物 (シーン: 0。null 可)。 */
+    int (*gravityAt)(void* ctx, const float position[3], float out[3], uint64_t* field);
+    /* キャラクターの上の向き (長さ 1)。0: キャラクターでない (out は 0, 1, 0)。 */
+    int (*characterUp)(void* ctx, uint64_t entity, float out[3]);
+    /* 部品「重力の場」の「有効」を変える (次のステップから)。0: 重力の場が無い。 */
+    int (*setGravityFieldEnabled)(void* ctx, uint64_t entity, int enabled);
+    /* 1: 有効。0: 切ってある・重力の場が無い。 */
+    int (*gravityFieldEnabled)(void* ctx, uint64_t entity);
+} RmPhysicsApi7;
+
 #ifdef __cplusplus
 }
 #endif
