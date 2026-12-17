@@ -1,4 +1,4 @@
-// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる、回る・重なり・眠る・重力・MoveTo。再生しているシーンに対して働く。
+// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる、回る・重なり・眠る・重力・MoveTo・材質つきのレイ。再生しているシーンに対して働く。
 // RmApi::ctx はゲーム制作の ScriptWorld。
 
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -282,6 +283,26 @@ int SetVerticalSpeedApi(void* ctx, uint64_t e, float speed) {
 
 constexpr RmPhysicsApi6 kTable6{kTable5, &CharacterSizeApi, &SetVerticalSpeedApi};
 
+// 版 7: 材質つきのレイ。
+int RaycastMaterialApi(void* ctx, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RmRayHit* hit, int32_t* material, char* name,
+                       uint32_t capacity, uint32_t* nameLength) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s) return 0;
+    const auto h = WorldOf(*s).Raycast({o[0], o[1], o[2]}, {d[0], d[1], d[2]}, maxDistance, IgnoreOf(ignore));
+    if (!h) return 0;
+    WriteHit(*h, hit);
+    if (material) *material = h->material;
+    if (nameLength) *nameLength = static_cast<uint32_t>(h->materialName.size());
+    if (name && capacity > 0) {
+        const size_t n = std::min<size_t>(h->materialName.size(), capacity - 1);
+        std::memcpy(name, h->materialName.data(), n);
+        name[n] = '\0';
+    }
+    return 1;
+}
+
+constexpr RmPhysicsApi7 kTable7{kTable6, &RaycastMaterialApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -311,6 +332,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart5() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart6() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6, &kTable6};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart7() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7, &kTable7};
     return part;
 }
 

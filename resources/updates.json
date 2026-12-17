@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "スクリプト: rm::Physics::Raycast の当たり (RayHit) に地面の種類を足しました。地形なら、当たったマスの一番濃い層の名前 (materialName) と場所 (material) が分かります (足音・砂ぼこり)",
+          "en": "Scripts: rm::Physics::Raycast hits (RayHit) now tell the ground kind. On terrain you get the name (materialName) and slot (material) of the strongest layer at the hit (footsteps, dust)"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

@@ -462,6 +462,11 @@ float snow = rm::Terrain::LayerWeight(pos, "雪");        // その層の濃さ 
 - 使い道: 物を地面に置く・足音を層で変える・車輪の砂ぼこり・NPC を地面に沿わせる
 - 境目は C だけ (`const char*` と関数ポインタ。`RmAbi.h` の決まり)。文字は呼ぶ側の入れ物に写す
 - 光線は物理の `rm::Physics::Raycast` がそのまま地形に当たる (新しく作らない: 憲法 3)
+- **光線の当たりの地面の種類** (版 0.0.190): `rm::Physics::RayHit` の `materialName` (当たったマスの一番濃い層の名前) と `material`
+  (その層の場所 0〜。地形でない物: -1 と空)。物理の口 `static_shapes` の `StaticGeometry::materialNames` (材質の番号 -> 名前) を
+  地形 × 物理が層の名前で埋め、物理は物体ごとに覚えて `PhysicsWorld::RayHit::materialName` にする (物理は地形を知らない)。
+  スクリプトには物理の部分の版 7 (`raycastMaterial`。`RmRayHit` は変えずに番号と名前を別に返す: 古いスクリプトはそのまま)。
+  層の名前は区画の形の版に混ぜる (名前を変えると作り直す)。部品のコライダーの「物の性質」(NEXT_DESIGN 7 章) は、物の性質ができてから
 - ゲームの中で地形を変える (段階 10): `rm::Terrain::Raise(pos, 半径, m)`・`Lower`・`Smooth(pos, 半径, 強さ)`・
   `Flatten(pos, 半径, 高さ, 強さ)`・`Dig(pos, 半径)`・`Fill(pos, 半径)`。エディターの筆と同じ式。Play の間だけ
   (止める・シーンを切り替えると元に戻る。ファイルには書かない)。物理の当たりと描く形は変わった区画から作り直す
