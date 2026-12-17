@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム UI: UI タブに「配線」。キーやパッドでボタンを選ぶときの移る先を 8 方向 (斜めも) の線で見せ、点をドラッグして引けます (線は必ず往復)。キャンバスに「端で回り込む」",
+          "en": "Game UI: Wiring in the UI tab. Shows where the keys / a pad move between buttons as lines in 8 directions (diagonals too); drag a dot to draw one (lines always go both ways). Canvases get Wrap around at the edges"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

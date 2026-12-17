@@ -33,12 +33,18 @@ float Push(std::span<const InputAction> actions, const char* name, const InputFr
     return a ? std::max(0.f, EvaluateAction(*a, f).axis) : 0.f;
 }
 
-// 1 フレームで押されている向き: 強いほうの向きだけ (斜めに倒したスティックも 1 方向)、画面 Y は下向き。
+// 1 フレームで押されている向き (8 方向)、画面 Y は下向き。斜めは 2 つのキー、またはスティックを横にも縦にも
+// 0.5 以上倒したとき (だいたい 30 度から 60 度)。そうでなければ強いほうの向きだけ。
 void Held(std::span<const InputAction> actions, const InputFrame& f, int& dx, int& dy) {
     using namespace game_production;
     const float h = Push(actions, kUiRight, f) - Push(actions, kUiLeft, f);
     const float v = Push(actions, kUiDown, f) - Push(actions, kUiUp, f);
     dx = dy = 0;
+    if (std::abs(h) >= 0.5f && std::abs(v) >= 0.5f) {
+        dx = h > 0 ? 1 : -1;
+        dy = v > 0 ? 1 : -1;
+        return;
+    }
     if (std::abs(h) >= 0.5f && std::abs(h) > std::abs(v)) dx = h > 0 ? 1 : -1;
     if (std::abs(v) >= 0.5f && std::abs(v) >= std::abs(h)) dy = v > 0 ? 1 : -1;
 }
@@ -302,13 +308,38 @@ UiKeys ReadUiKeys(std::span<const InputAction> actions, const InputFrame& now, c
     Held(actions, now, k.holdDx, k.holdDy);
     int bx = 0, by = 0;
     Held(actions, before, bx, by);
-    if ((k.holdDx || k.holdDy) && (k.holdDx != bx || k.holdDy != by)) {
+    // 斜めから片方のキーを離した (斜めの一部が残った) のは、新しく押したのではない。
+    const bool partOfDiagonal = bx && by && ((k.holdDx == bx && k.holdDy == 0) || (k.holdDx == 0 && k.holdDy == by));
+    if ((k.holdDx || k.holdDy) && (k.holdDx != bx || k.holdDy != by) && !partOfDiagonal) {
         k.dx = k.holdDx;
         k.dy = k.holdDy;
     }
     k.submit = Push(actions, kUiSubmit, now) >= 0.5f && Push(actions, kUiSubmit, before) < 0.5f;
     k.cancel = Push(actions, kUiCancel, now) >= 0.5f && Push(actions, kUiCancel, before) < 0.5f;
     return k;
+}
+
+void WaitForDiagonal(UiKeys& keys, UiFocus& state, float dt, bool waits) {
+    if (state.waitLeft > 0) {
+        if (keys.holdDx && keys.holdDy) {
+            keys.dx = keys.holdDx, keys.dy = keys.holdDy;  // もう 1 つが入った: 斜め
+        } else if (keys.dx || keys.dy) {
+            // ほかの向きを新しく押した: それ
+        } else if (keys.holdDx == state.waitDx && keys.holdDy == state.waitDy) {
+            state.waitLeft -= std::max(0.f, dt);
+            if (state.waitLeft > 0) return;
+            keys.dx = state.waitDx, keys.dy = state.waitDy;  // 待ちきった: 上下左右の 1 歩
+        } else {
+            keys.dx = state.waitDx, keys.dy = state.waitDy;  // 離した: 待っていた 1 歩 (短く押した)
+        }
+        state.waitLeft = 0;
+        return;
+    }
+    if (waits && (keys.dx != 0) != (keys.dy != 0)) {
+        state.waitDx = keys.dx, state.waitDy = keys.dy;
+        state.waitLeft = kDiagonalWait;
+        keys.dx = keys.dy = 0;
+    }
 }
 
 bool StartTyping(game_production::Scene& scene, UiFocus& state, int entity) {
@@ -384,7 +415,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
             keys = ReadUiKeys(actions, *now, *before);
             RepeatKeys(keys, state, dt);
             keysRead = true;
-            in.dx = keys.dx, in.dy = keys.dy;
+            in.dx = keys.dy ? 0 : keys.dx, in.dy = keys.dy;  // (キーボードは上下左右だけ: 斜めは今までどおり上下)
             in.submit = keys.submit, in.cancel = keys.cancel;
         }
         // マウス・指で押したキーと候補。
@@ -500,6 +531,7 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
     const UiNode* wn = window ? tree.Find(window) : nullptr;
     if (window != state.window) {
         state.window = window;
+        state.waitLeft = 0;
         // スクリプトがこのフレームに選んだボタン (rm::UI::Focus - ウィンドウの Show の後、Start で) は
         // 選ばれたまま。そうでなければウィンドウの 最初に選ぶボタン。
         if (!(state.scriptChose && PressableIn(tree, window, state.focus))) {
@@ -515,6 +547,9 @@ UiStep StepUi(game_production::Scene& scene, const UiTree& tree, std::optional<V
         if (!keysRead) {
             keys = ReadUiKeys(actions, *now, *before);
             RepeatKeys(keys, state, dt);
+            // 斜めの線があるボタン: 最初のキーから少し待って、斜めの同時押しを受ける。
+            const bool fresh = keys.dx || keys.dy;
+            WaitForDiagonal(keys, state, dt, !typingAtStart && fresh && WaitsForDiagonal(tree, window, state.focus, keys.dx, keys.dy));
         }
         if (typingAtStart) {
             // 文字を打っている (打ち始めたフレームも): 矢印・Enter・Space は欄のもの。戻る (パッドの B) は

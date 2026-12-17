@@ -204,10 +204,47 @@ int FirstFocus(const UiTree& tree, int canvas, int preferred);
 // 真ん中があるもののうち一番近いもの (まっすぐ行くほうが、脇へ行くより優先)。なければ `current`
 // そのもの。
 int MoveFocus(const UiTree& tree, int canvas, int current, int dx, int dy);
-// `current` からキー / パッドの 1 歩が行く先 - UI サービスが尋ねるもの: そのボタン自身のリンクの
-// その向き (上 / 下 / 左 / 右で移る先: 配置と配線)。`canvas` の押せるボタンならそれ。そうでなければ
-// MoveFocus (画面でその向きの一番近いボタン。自分で見つける: 設定は要らない)。
+// --- 配線 (移る先の 8 方向: UI_EDITOR 4 章の 2026-12-17 の決定) -----------------------------------
+// 時計回り。上下左右は偶数、斜めは奇数。
+enum class UiDir { Up, UpRight, Right, DownRight, Down, DownLeft, Left, UpLeft };
+inline constexpr int kUiDirCount = 8;
+// (dx, dy: -1 / 0 / 1、両方 0 ではない。画面 Y は下向き) の向き、とその逆。
+UiDir DirOf(int dx, int dy);
+void DirStep(UiDir d, int& dx, int& dy);
+inline UiDir Opposite(UiDir d) { return static_cast<UiDir>((static_cast<int>(d) + 4) % kUiDirCount); }
+inline bool Diagonal(UiDir d) { return static_cast<int>(d) % 2 == 1; }
+// その向きの隣 (左回り / 右回り に 45 度)。
+inline UiDir Turned(UiDir d, int steps) { return static_cast<UiDir>(((static_cast<int>(d) + steps) % kUiDirCount + kUiDirCount) % kUiDirCount); }
+// ボタンのその向きの線 (欄)。
+const EntityRef& LinkOf(const UiButton& b, UiDir d);
+EntityRef& LinkOf(UiButton& b, UiDir d);
+
+// `current` からキー / パッドの 1 歩が行く先 - UI サービスが尋ねるもの (dx, dy は斜めもある)。
+//   1. その向きの線 (`canvas` の押せるボタンのとき)
+//   2. 斜め: 線が無ければ動かない (`current`)
+//   3. 上下左右: 隣の斜めの線。両方あれば、画面でより押した向きにある方 (同じなら近い方)
+//   4. 画面でその向きの一番近いボタン (MoveFocus。自分で見つける: 設定は要らない = 置いた位置で決まる)
+//   5. キャンバスの「端で回り込む」なら、反対側の一番端でその列 (行) に近いボタン (WrapFocus)
 int NextButton(const UiTree& tree, int canvas, int current, int dx, int dy);
+// 端で回り込む先: その向きの逆の一番端 (同じなら、押した向きと横に近いもの)。無ければ `current`。
+int WrapFocus(const UiTree& tree, int canvas, int current, int dx, int dy);
+// キーの (dx, dy) の 1 歩を、斜めの同時押しのために少し待つか: 上下左右で、`current` の隣の斜めに
+// 線 (押せるボタンへの) があるとき。
+bool WaitsForDiagonal(const UiTree& tree, int canvas, int current, int dx, int dy);
+
+// 線を引く / 消すときに書き換える欄 (片道は無い: 必ず往復)。`linkOf(entity, dir)` は今の線 (0: 無し)。
+//   引く (`to` != 0): from の d → to と、to の逆 → from。from の d が前につないでいた相手の戻り
+//   (それが from を指していれば) と、to の逆が前につないでいた相手の d (それが to を指していれば) は消す
+//   (片道を残さない)。
+//   消す (`to` == 0): from の d と、その相手の戻り (from を指していれば)。
+// 値が変わる欄だけ、重ならずに返す。from == to は何もしない。
+struct UiLinkEdit {
+    int entity = 0;
+    UiDir dir = UiDir::Up;
+    int to = 0;  // 0: 消す
+    bool operator==(const UiLinkEdit&) const = default;
+};
+std::vector<UiLinkEdit> WireLinks(const std::function<int(int entity, UiDir d)>& linkOf, int from, UiDir d, int to);
 
 // --- ボタンの見た目 -----------------------------------------------------------------------
 // 状態ごとの見た目 (フォーカスは Hover と同じ。押せない: 使えない)。縁取りのない状態は

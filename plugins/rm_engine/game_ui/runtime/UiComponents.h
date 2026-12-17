@@ -50,6 +50,7 @@ struct UiCanvas {
     RM_PROPERTY(Edit, Label="セーフエリアの中に", Tooltip="ゲームの設定の「画面」のセーフエリアを除いた所に UI を並べます") bool safeArea = true;
     RM_PROPERTY(Edit, Label="キーとパッドで選ぶ", Tooltip="十字キー・左スティック・矢印キーでボタンを選び、決定で押し、戻るでウィンドウを戻ります (表に出ているいちばん手前のキャンバスだけ。割り当てはゲームの設定の「入力」の UIUp / UIDown / UILeft / UIRight / UISubmit / UICancel)") bool navigation = true;
     RM_PROPERTY(Edit, Label="選んだボタンに枠", Tooltip="キー・パッドで選んでいるボタンのまわりに白い枠を描きます。オフ: 枠を描かない (ボタンの「乗ったとき」の色・大きさ・画像だけで、選んでいることを見せる)", ShowIf="navigation") bool focusFrame = true;
+    RM_PROPERTY(Edit, Label="端で回り込む", Tooltip="一番端のボタンでその外へ (例: 一番下で下) 入れたとき、反対側の一番端で、その列 (行) に近いボタンへ移ります。線を引いた向きはその線のまま", ShowIf="navigation") bool wrap = false;
     RM_PROPERTY(Edit, Label="最初に選ぶボタン", Tooltip="このウィンドウが出たときに選んでいるボタン。無ければ左上のボタン") EntityRef firstButton;
     RM_PROPERTY(Edit, Label="戻るで押すボタン", Tooltip="「戻る」でこのボタンを押します。無ければ、このウィンドウを閉じて前のウィンドウに戻ります") EntityRef cancelButton;
     RM_PROPERTY(Edit, Label="プレイヤーの画面", Tooltip="シーンの設定の「画面分け」で分けたとき、このプレイヤーの画面の中に UI を並べます (その画面が無いときは出しません。分けていないときの 1P は画面全体)")
@@ -418,10 +419,16 @@ struct UiButton {
     RM_PROPERTY(Edit, Label="押したときの音の大きさ", Min=0, Max=1) float clickVolume = 1;
     RM_PROPERTY(Edit, Label="押したときの動作", Tooltip="スクリプトを書かずに、押したときに上から順に行います (押したときの音の後、スクリプトの OnClick の前)。Play とゲームの中だけ")
     std::vector<UiAction> actions;
-    RM_PROPERTY(Edit, Label="上で移る先", Tooltip="キーやパッドで上へ移るときのボタン (同じウィンドウの押せるもの)。空なら画面の上で一番近いボタン") EntityRef up;
-    RM_PROPERTY(Edit, Label="下で移る先", Tooltip="空なら画面の下で一番近いボタン") EntityRef down;
-    RM_PROPERTY(Edit, Label="左で移る先", Tooltip="空なら画面の左で一番近いボタン") EntityRef left;
-    RM_PROPERTY(Edit, Label="右で移る先", Tooltip="空なら画面の右で一番近いボタン") EntityRef right;
+    // 移る先 (配線): 8 方向。線は往復なので、ここでは見せるだけ (引く・消すのは UI タブの「配線」: 相手の戻りも一緒に
+    // 変える)。空の上下左右は画面の位置から決まる (NextButton)。
+    RM_PROPERTY(ReadOnly, Label="上で移る先", Tooltip="キーやパッドで上へ移るときのボタン。UI タブの「配線」で線を引きます。空なら隣の斜めの線、それも無ければ画面の上で一番近いボタン") EntityRef up;
+    RM_PROPERTY(ReadOnly, Label="下で移る先", Tooltip="UI タブの「配線」で線を引きます。空なら隣の斜めの線、それも無ければ画面の下で一番近いボタン") EntityRef down;
+    RM_PROPERTY(ReadOnly, Label="左で移る先", Tooltip="UI タブの「配線」で線を引きます。空なら隣の斜めの線、それも無ければ画面の左で一番近いボタン") EntityRef left;
+    RM_PROPERTY(ReadOnly, Label="右で移る先", Tooltip="UI タブの「配線」で線を引きます。空なら隣の斜めの線、それも無ければ画面の右で一番近いボタン") EntityRef right;
+    RM_PROPERTY(ReadOnly, Label="左上で移る先", Tooltip="キーやパッドで斜めに入れたときのボタン。UI タブの「配線」で線を引きます。空なら斜めでは動きません") EntityRef upLeft;
+    RM_PROPERTY(ReadOnly, Label="右上で移る先", Tooltip="UI タブの「配線」で線を引きます。空なら斜めでは動きません") EntityRef upRight;
+    RM_PROPERTY(ReadOnly, Label="左下で移る先", Tooltip="UI タブの「配線」で線を引きます。空なら斜めでは動きません") EntityRef downLeft;
+    RM_PROPERTY(ReadOnly, Label="右下で移る先", Tooltip="UI タブの「配線」で線を引きます。空なら斜めでは動きません") EntityRef downRight;
     RM_TRANSIENT() int state = 0;         // UiButtonState、このフレームの (UI サービス)
     RM_TRANSIENT() bool focused = false;  // キーやパッドで選ばれた (Hover と同じに見える)
     RM_TRANSIENT() UiButtonLook now;      // 今の見た目 (UI サービスが、その状態の見た目へなめらかに寄せる)
