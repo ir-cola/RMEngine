@@ -9,6 +9,8 @@
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Register.h"
@@ -124,6 +126,7 @@ public:
             }
             exe.resize(std::min<size_t>(n, exe.size()));
             world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
+            world_.photoFolder = GamePhotoFolder(std::filesystem::path(exe).stem().native());  // (フォトモードの写真: ピクチャ\<ゲーム>)
             world_.random.Seed(NewRandomSeed());  // (rm::Random: ゲームごとに違う並び)
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
@@ -368,6 +371,8 @@ public:
         f.options = &world_.options;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
+        // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
+        TakeAskedPhoto(world_, dc, host_.Graphics().Wic(), 0, 0, width, height, [this](int level, std::string_view t) { host_.Log(level, t); });
         DrawScreen(dc, width, height);
     }
 
@@ -381,7 +386,9 @@ public:
         f.pictures = &pictures_;
         f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
         f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
-        for (const auto& s : screenDrawers_) s->Draw(f);
+        if (!world_.uiHidden) {  // (フォトモードの「UI を隠す」)
+            for (const auto& s : screenDrawers_) s->Draw(f);
+        }
         transition_.Draw(f, world_.transition);
         // 一番最後に: 画面のフラッシュと色覚の補正 (エディターのゲームビューと同じ 1 本: ScreenFinishDrawer)。
         const Color flash = FlashColor(world_.flash, world_.unscaledTime, FlashScale());

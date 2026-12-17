@@ -37,6 +37,7 @@
 //   rm::Events::Send / SendTo / SendDown、rm::Game (シーン、Quit)、Global:: (グローバル変数)、rm::Save
 //   rm::Object::SetColor (3D の物も 2D の物も)、rm::Debug::ScreenText (画面に文字。物の上は RM3D.h / RM2D.h の Debug::Text)
 //   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)、rm::Checkpoint (やられたら最後に通った所へ)
+//   rm::Photo (フォトモード: 時間を止めて自由なカメラで撮る)
 //   RMMath.h (ここに含まれる): Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 //
 //   // Assets/Scripts/Mover.cpp
@@ -1607,6 +1608,67 @@ inline void Clear() {
     if (const RmCheckpointApi* t = detail::Table()) t->clear(Api()->ctx);
 }
 }  // namespace Checkpoint
+
+// --- フォトモード (時間を止めて自由なカメラで撮る) ---------------------------------------------------------------------------
+// ゲームの設定の「フォトモード」の「使う」をオンにすると、開くキー (既定 P・パッドのセレクト) で入る。入っている間は時間が止まり、
+// カメラを決まったキーで動かす (移動 WASD・上下 Q / E・見回す 右ドラッグ・寄る ホイール・撮る Space・UI を隠す H・戻る Esc。パッドは
+// 左スティック・右スティック・LB / RB・LT / RT・A・Y・B)。入る / 出る / 撮ると OnEvent("PhotoModeEntered" / "PhotoModeExited" /
+// "PhotoTaken" (text = 書いたファイル)) が全部の物に届く。見た目の値 (Set) はフォトモードの画面 (ゲーム UI) から変える:
+//   void ExposureSlider::OnEvent(rm::Entity self, const rm::Event& e) {      // スライダー (UI) に付ける (RMUI.h)
+//       if (e.Is("UIChanged")) rm::Photo::Set(rm::PhotoValue::Exposure, static_cast<float>(e.number));
+//   }
+enum class PhotoValue : int {
+    Zoom = RM_PHOTO_ZOOM,
+    Exposure = RM_PHOTO_EXPOSURE,
+    Focus = RM_PHOTO_FOCUS,
+    Blur = RM_PHOTO_BLUR,
+    Contrast = RM_PHOTO_CONTRAST,
+    Saturation = RM_PHOTO_SATURATION,
+    Temperature = RM_PHOTO_TEMPERATURE,
+    Vignette = RM_PHOTO_VIGNETTE,
+    Filter = RM_PHOTO_FILTER,
+};
+namespace Photo {
+namespace detail {
+inline const RmPhotoApi* Table() { return Part<RmPhotoApi>(RM_PART_PHOTO, RM_PART_PHOTO_VERSION); }
+}  // namespace detail
+inline bool Active() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->active(Api()->ctx) != 0;
+}
+// 入る。false: ゲームの設定で「使う」がオフ・カメラが無い。
+inline bool Enter() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->enter(Api()->ctx) != 0;
+}
+inline void Exit() {
+    if (const RmPhotoApi* t = detail::Table()) t->exit(Api()->ctx);
+}
+// 次に描いた絵 (ゲーム UI を除く) を PNG に (フォトモードでなくてもよい)。
+inline bool Take() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->take(Api()->ctx) != 0;
+}
+inline void SetUiHidden(bool hidden) {
+    if (const RmPhotoApi* t = detail::Table()) t->setUiHidden(Api()->ctx, hidden ? 1 : 0);
+}
+inline bool UiHidden() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->uiHidden(Api()->ctx) != 0;
+}
+// 見た目の値 (入っている間だけ効き、出ると元に戻る)。
+inline void Set(PhotoValue which, float value) {
+    if (const RmPhotoApi* t = detail::Table()) t->setValue(Api()->ctx, static_cast<int>(which), value);
+}
+inline float Get(PhotoValue which) {
+    const RmPhotoApi* t = detail::Table();
+    return t ? t->value(Api()->ctx, static_cast<int>(which)) : 0.0f;
+}
+// 値を全部最初に。
+inline void Reset() {
+    if (const RmPhotoApi* t = detail::Table()) t->reset(Api()->ctx);
+}
+}  // namespace Photo
 
 namespace detail {
 // rmgen の検査用: 集成体のメンバーの数。

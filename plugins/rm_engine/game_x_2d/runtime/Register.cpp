@@ -3,6 +3,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/PhotoLook2D.h"
 #include "rm_engine/game_x_2d/runtime/Figure2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptCamera2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptDebug2D.h"
@@ -60,6 +61,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const game_production::PlaceInfo kPlace{"2d", &Pose2D, &KeepWorld2D, &GhostRead2D, &GhostWrite2D, &LocalPosition2D,
                                                    &SetLocalPosition2D};  // (と、ゴーストの位置・ヒットストップの震え)
     registry.Contribute(game_production::kPlacePoint, kPlace);
+    registry.Contribute(game_production::kPhotoSpacePoint, PhotoSpace2D());  // (フォトモードの寄る)
 }
 
 }  // namespace rm::game_x_2d

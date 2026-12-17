@@ -105,6 +105,14 @@ struct ScriptWorld {
     uint64_t frame = 0;
     // 画面のフラッシュ (rm::Screen::Flash)。ホストが画面の一番最後に描く (ScreenFinish.h)。
     ScreenFlash flash;
+    // フォトモード (PhotoMode.h): 撮る頼み (ホストが次に描いたゲームの絵を、ゲームの画面の上の物 (ゲーム UI …) を描く前に
+    // photoFolder へ PNG で書き、OnEvent("PhotoTaken") を送る)・写真の置き場 (ホストが決める。空: 撮れない)・ゲームの画面の
+    // 上の物を描かない (UI を隠す)。
+    bool photoAsked = false;
+    std::filesystem::path photoFolder;
+    bool uiHidden = false;
+    // フォトモードが入力を使っている: ArrangeInput がスクリプトとゲーム UI に渡すものを全部離したことにする (rawNow はそのまま)。
+    bool photoTaken = false;
     // ゲーム画面上のマウス (ゲーム設定の 画面、DIP): ホストがスクリプトの実行前に毎フレーム設定する
     // (SetPointer)。nullopt: ゲームの上にない。
     std::optional<Vec2> pointer;

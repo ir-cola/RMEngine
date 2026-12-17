@@ -721,5 +721,15 @@
   "通ったとき、スロットに世界のセーブ (rm::Save::WriteWorld と同じ物) を書きます": "When passed, writes a world save (same as rm::Save::WriteWorld) to the slot",
   "スロット": "Slot",
   "自動でセーブのスロットの名前 (英字・数字・_・-)": "Slot name for auto save (letters, digits, _ and -)",
-  "戻さない: 物を置くだけ。通った時に戻す: 通ったときのグローバル変数と世界 (「セーブする」を付けた物) を読み直してから置きます": "Keep as is: only moves the object. Restore to when passed: reloads the global variables and the world (objects marked Saveable) from when the checkpoint was passed, then places it"
+  "戻さない: 物を置くだけ。通った時に戻す: 通ったときのグローバル変数と世界 (「セーブする」を付けた物) を読み直してから置きます": "Keep as is: only moves the object. Restore to when passed: reloads the global variables and the world (objects marked Saveable) from when the checkpoint was passed, then places it",
+  "フォトモード": "Photo mode",
+  "オン: Play 中と書き出したゲームで、開くキーでフォトモードに入れます (時間を止め、自由なカメラで撮る)。スクリプトの rm::Photo::Enter でも入れます": "On: during Play and in the exported game, the open key enters photo mode (time stops and you take pictures with a free camera). Scripts can also enter it with rm::Photo::Enter",
+  "フォトモードに入る・出るキー。入っている間、キーボードはゲームに届きません": "The key that enters and leaves photo mode. While it is open, the keyboard does not reach the game",
+  "開くパッドのボタン": "Open pad button",
+  "フォトモードに入る・出るパッドのボタン": "The pad button that enters and leaves photo mode",
+  "カメラが離れてよい距離": "Camera range",
+  "フォトモードを始めた時のカメラの位置から、これより遠くへは動けません (3D は m、2D はシーンの単位)。0: どこまでも": "The camera cannot move farther than this from where it was when photo mode started (meters in 3D, scene units in 2D). 0: no limit",
+  "動く速さ": "Move speed",
+  "1 秒に動く距離 (3D は m。2D は見える大きさの何倍か)。Shift・パッドの左スティックの押し込みで 3 倍": "Distance moved per second (meters in 3D; in 2D, a multiple of the visible size). Shift or pressing the left stick makes it 3 times faster",
+  "時間を止め、自由なカメラで写真を撮る (撮った絵は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots)": "Stop time and take pictures with a free camera (pictures go to the Pictures folder in the exported game, and to the project's Library/Screenshots during Play)"
 }

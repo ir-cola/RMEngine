@@ -629,6 +629,35 @@ typedef struct RmCheckpointApi {
     void (*clear)(void* ctx);
 } RmCheckpointApi;
 
+/* フォトモード: "rm_engine.game_production.photo"、1 (2026-12-18。PhotoMode.h)。時間を止め、自由なカメラで撮る。
+ * enter / exit: 入る・出る (enter: 0 = ゲームの設定の「フォトモード」の「使う」がオフ・カメラが無い)。active: 1 = 入っている。
+ * take: 次に描いた絵 (ゲーム UI を除く) を PNG に (フォトモードでなくても撮れる)。0 = 置き場が無い。
+ * setUiHidden / uiHidden: ゲームの画面の上の物 (ゲーム UI …) を描かない。setValue / value: 見た目の値 (RM_PHOTO_*。入っている間だけ
+ * 効き、出ると元に戻る)。reset: 値を全部最初に。 */
+#define RM_PART_PHOTO "rm_engine.game_production.photo"
+#define RM_PART_PHOTO_VERSION 1u
+#define RM_PHOTO_ZOOM 0         /* 寄る (1 = そのまま。0.25〜8) */
+#define RM_PHOTO_EXPOSURE 1     /* 露出に足す (EV。3D) */
+#define RM_PHOTO_FOCUS 2        /* ピントの距離 (m。0 = 被写界深度はそのまま。3D) */
+#define RM_PHOTO_BLUR 3         /* ぼけの強さ (0〜6。ピントの距離が 0 より大きいとき。3D) */
+#define RM_PHOTO_CONTRAST 4     /* コントラスト (1 = そのまま。3D) */
+#define RM_PHOTO_SATURATION 5   /* 彩度 (1 = そのまま。3D) */
+#define RM_PHOTO_TEMPERATURE 6  /* 色温度に足す (-100〜100。3D) */
+#define RM_PHOTO_VIGNETTE 7     /* ビネットの強さ (0 = そのまま。0〜1。3D) */
+#define RM_PHOTO_FILTER 8       /* フィルター (0 なし・1 白黒・2 セピア。3D) */
+#define RM_PHOTO_VALUES 9
+typedef struct RmPhotoApi {
+    int (*active)(void* ctx);
+    int (*enter)(void* ctx);
+    void (*exit)(void* ctx);
+    int (*take)(void* ctx);
+    void (*setUiHidden)(void* ctx, int hidden);
+    int (*uiHidden)(void* ctx);
+    void (*setValue)(void* ctx, int which, float value);
+    float (*value)(void* ctx, int which);
+    void (*reset)(void* ctx);
+} RmPhotoApi;
+
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */
 typedef const RmModule* (*RmModuleInitFn)(const RmApi* api, uint32_t abi);

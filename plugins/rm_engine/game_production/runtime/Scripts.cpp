@@ -1115,7 +1115,7 @@ void ScriptWorld::ArrangeInput() {
     }
     heldNow = inputNow;
     heldBefore = inputBefore;
-    if (inputHeld) {  // (キー設定が押されるのを待っている: ゲームにも UI にも届かない。待つ物は heldNow を読む)
+    if (inputHeld || photoTaken) {  // (キー設定が押されるのを待っている・フォトモード: ゲームにも UI にも届かない。待つ物は heldNow を読む)
         ReleaseEverything(inputNow);
         ReleaseEverything(inputBefore);
     }

@@ -2377,10 +2377,19 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **プラグインがゲームの設定に欄を足す** — ゲームの設定の構造体はゲーム制作の物なので、プラグインの欄は「型の名前と中身」の列 (`"parts"`) で持つ (シーンの設定と同じ形)。知らない欄は読んだまま書き戻す (憲法 6)。既定値のままなら、プロジェクトをそのプラグインに縛らない
 - **どこ** — `plugins/rm_engine/pixel_art/runtime/PixelMath.*` (計算)・`plugins/rm_engine/pixel_art_x_2d/runtime/` (欄と答え)・`plugins/rm_engine/game_x_2d/runtime/PixelView2D.*` (口と小さな絵の描き場)・`plugins/rm_engine/game_production/runtime/GameSettingParts.*` (テスト: `tests/TestPixelArt.cpp`)
 
+### 描いた画面を写真にする: Direct2D の CPU で読めるビットマップ・ピクチャのフォルダ (2026-12-18。版 0.0.233。docs/NEXT_DESIGN.md 19-3)
+- **何か** — フォトモードの「撮る」。ゲームの絵を描き終えた所 (ゲーム UI を描く前) を写して PNG に書く
+- **写す** — 描いている先 (`ID2D1DeviceContext::GetTarget` の `ID2D1Bitmap1`) から、`D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW` で作ったビットマップへ `CopyFromBitmap` で写し、`Map` で CPU からピクセルを読む。GPU の上の絵は CPU から直接読めないので、読める置き場へ一度写す。写す前に `Flush` で、それまでに頼んだ描画を先に済ませる (Direct3D の 3D も同じデバイスなので順に並ぶ)
+- **場所** — DIP で決めた四角を、今の変換と DPI で本当のピクセルに直してから写す (色覚の補正の `ScreenFinish.cpp` と同じ計算)。エディターではゲームビューの四角だけ
+- **色** — 描き先は BGRA (アルファは使わない) なので、赤と青を入れ替え、アルファを 255 にして PNG に (WIC。`platform/Image.h` の `EncodeRgbaPng`)
+- **ピクチャのフォルダ** — `SHGetKnownFolderPath(FOLDERID_Pictures)`。OneDrive に移している人でも、その人の本当の置き場が返る
+- **どこ** — `plugins/rm_engine/game_production/runtime/PhotoCapture.*` (写す・書く)・`PhotoMode.*` (自由なカメラの計算とサービス)・`src/platform/Shell.cpp` (テスト: `tests/TestPhotoMode.cpp`・書き出しの検査 `game_photo`)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-18 | 描いた画面を写真にする (Direct2D の CPU で読めるビットマップ・ピクチャのフォルダ) を足した |
 | 2026-12-17 | 色を変える (HSV でずらす・明るさとコントラストの式・透明度を保って混ぜる) を足した |
 | 2026-12-17 | 変形 (アフィン変換・逆の行列で元の点を読む・双線形の補間) を足した |
 | 2026-12-17 | 距離変換 (Felzenszwalb と Huttenlocher。範囲を広げる・狭める) を足した |

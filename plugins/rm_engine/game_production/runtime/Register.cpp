@@ -1,6 +1,7 @@
 #include "rm_engine/game_production/runtime/Register.h"
 
 #include "rm_engine/game_production/runtime/Checkpoint.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
@@ -27,6 +28,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     static const PlayServiceInfo kCheckpointService{kCheckpointServiceName, &CreateCheckpointService, "チェックポイント"};
     registry.Contribute(kPlayServicePoint, kCheckpointService);
     registry.Contribute(kScriptApiPoint, ScriptCheckpointPart());
+    // フォトモード (PhotoMode.h): 時間を止めて自由なカメラで撮るサービスとスクリプトの部分 (見た目は空間のつなぎが出す)。
+    static const PlayServiceInfo kPhotoService{kPhotoServiceName, &CreatePhotoService, "フォトモード"};
+    registry.Contribute(kPlayServicePoint, kPhotoService);
+    registry.Contribute(kScriptApiPoint, ScriptPhotoPart());
     // 画面分け (docs/SPLIT_SCREEN.md): どの空間のゲームでも。
     static const SceneSettingInfo kSplit{.type = &reflect::TypeOf<SplitScreen>};
     registry.Contribute(kSceneSettingPoint, kSplit);

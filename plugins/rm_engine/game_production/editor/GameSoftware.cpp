@@ -43,6 +43,8 @@
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 #include "base/Version.h"
@@ -2253,6 +2255,7 @@ private:
         ScriptWorld& world = scripts_.World();
         world.globals.Reset(settings_.globals, &warnings);
         world.saveFolder = ProjectSaveFolder(host_.GetProject().Root());
+        world.photoFolder = ProjectPhotoFolder(host_.GetProject().Root());  // (フォトモードの写真)
         if (tell) {
             for (const std::string& w : warnings) log::Warn("{}", w);
         }
@@ -2531,6 +2534,16 @@ private:
             editor::w::DrawSurface(c, game, editor::w::Surface::Accent, 0);
             Placeholder(c, game, Tr(L"次のシーン"), Tr(L"切り替えの演出の試し見です (シーンは切り替わりません)"));
         }
+        // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
+        if (Running() && scripts_.World().photoAsked) {
+            TakeAskedPhoto(scripts_.World(), c.P().DC(), host_.Graphics().Wic(), game.x, game.y, game.w, game.h, [](int level, std::string_view t) {
+                if (level > 0) {
+                    log::Warn("{}", t);
+                } else {
+                    log::Info("{}", t);
+                }
+            });
+        }
         {
             RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
             DrawScreen(c, game, screen);
@@ -2620,7 +2633,9 @@ private:
         f.services = Running() ? &services_ : nullptr;  // (デバッグコンソールが自分の中身を描く)
         f.debug = Running() ? &debug_ : nullptr;          // (rm::Debug::ScreenText)
         c.P().PushClip(game);
-        for (const auto& s : screenDrawers_) s->Draw(f);
+        if (!(Running() && scripts_.World().uiHidden)) {  // (フォトモードの「UI を隠す」)
+            for (const auto& s : screenDrawers_) s->Draw(f);
+        }
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
         transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
         // 一番最後に: 画面のフラッシュと色覚の補正 (書き出したゲームと同じ 1 本)。見え方の真似 (帯の「見え方」) は Play 中だけ。

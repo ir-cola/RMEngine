@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.233",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: フォトモードを足しました。ゲームの設定の「フォトモード」をオンにすると、開くキー (P・パッドのセレクト) で時間を止め、自由なカメラ (WASD・右ドラッグ・ホイールで寄る) で写真を撮れます (Space)。カメラが離れてよい距離は欄で (既定 10 m)。H で UI を隠し、3D は露出・ピント・色もスクリプトの rm::Photo で変えられます。写真は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots に入ります",
+          "en": "Game: added photo mode. Turn on Photo mode in the game settings, and the open key (P, or the pad's Select) stops time so you can take pictures (Space) with a free camera (WASD, right drag, wheel to zoom). A field sets how far the camera may move (10 m by default). H hides the UI, and in 3D the script rm::Photo also changes exposure, focus and color. Pictures go to the Pictures folder in the exported game, and to the project's Library/Screenshots during Play"
+        }
+      ]
+    },
+    {
       "version": "0.0.232",
       "date": "2026-12-18",
       "items": [
