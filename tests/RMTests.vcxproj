@@ -569,6 +569,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_animation2d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="TestAchievements.cpp" />
     <ClCompile Include="TestGameDialog.cpp" />
     <ClCompile Include="TestGameLanguage.cpp" />
     <ClCompile Include="TestGameUi.cpp" />
@@ -599,6 +600,12 @@
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Dialog.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\DialogService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\ScriptDialog.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)achievements\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Achievements.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\AchievementService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\ScriptAchievements.cpp" />
     <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)debug_console\</ObjectFileName>
     </ClCompile>

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: プラグイン「実績」を足しました。作成 ▸ 実績の一覧 で一覧を作り、ゲームの設定の「実績の一覧」に選ぶと、スクリプトの rm::Achievements::Unlock / AddProgress で取れます (解除だけ・進み具合つき・隠し。形は Steam の実績に合わせてあります)。記録はセーブと同じ所に残ります",
+          "en": "Achievements: added the Achievements plugin. Create ▸ Achievement list makes a list; choose it in the game settings' Achievement list and scripts unlock with rm::Achievements::Unlock / AddProgress (plain, with progress, or hidden; shaped like Steam achievements). The record is kept next to the saves"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

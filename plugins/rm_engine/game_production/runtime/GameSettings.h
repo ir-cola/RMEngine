@@ -269,6 +269,8 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
+    // 実績の一覧 (.rmachievements: プラグイン「実績」が読む。docs/ACHIEVEMENTS.md)。パネル「実績」が初めて行を足すときに作って入れる。
+    RM_PROPERTY(Edit, Label="実績の一覧", Tooltip="ゲームの実績の一覧のファイル (パネル「実績」で作って書きます)。空: 実績なし", AssetKind=".rmachievements") AssetRef achievements;
 };
 
 }  // namespace rm::game_production

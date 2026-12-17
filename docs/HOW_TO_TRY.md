@@ -4502,6 +4502,21 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 - 濃度は筆 (ペン・消しゴム) だけ。図形・直線・塗りつぶしには無い
 - ★ 未確認: 描き心地 (濃度の効きが強すぎ / 弱すぎないか)
 
+## 7-127. 実績: 一覧のファイル・取る・進み具合・記録 (2026-12-17、版 0.0.189。画面では**未確認**。テスト (`tests/TestAchievements.cpp`: 一覧の往復と ID の決まり・取る / 進み具合 / 取り消す・記録の往復・サービスとスクリプト) は通っている)
+
+設計は [ACHIEVEMENTS.md](ACHIEVEMENTS.md)。この段階はデータと API だけ (パネル「実績」と知らせの札は次の段階)。
+1. アセットのパネルの右クリック →「作成」→「実績の一覧」: `実績.rmachievements` ができる (見本の 2 つ: `first_clear` (解除だけ)・`collect_100` (目標 100))。選ぶとインスペクターに「知らせ」と「実績」の欄
+2. ゲームの設定 ▸「実績の一覧」にそのファイルを選ぶ
+3. スクリプトに `#include "RMAchievements.h"` と書き、キーを押したら `rm::Achievements::Unlock("first_clear");`、別のキーで `rm::Achievements::AddProgress("collect_100", 10);`。`OnEvent` で `e.Is("AchievementUnlocked")` なら `rm::Log(e.text)`
+4. Play してキーを押す: コンソールに「実績を取りました: first_clear」とスクリプトのログ (ID)。2 回押しても 2 回目は何も出ない
+5. `AddProgress` を 10 回: 10 回目で「実績を取りました: collect_100」
+6. `<プロジェクト>/Library/Saves/achievements.json` に取った時刻 (UNIX 秒) と進み具合。■ して Play し直しても取ったまま (`rm::Achievements::IsUnlocked` が true)
+7. 一覧に無い ID (`Unlock("nothing")`): コンソールに「一覧に無い実績の ID です: nothing」が 1 回だけ
+8. ゲームの設定の「実績の一覧」が空のまま呼ぶ: 「ゲームの設定の「実績の一覧」がありません」が 1 回だけ
+9. 書き出し: 一覧を選んだゲームにはプラグイン「実績」が入り、記録は `%LOCALAPPDATA%\<exe の名前>\Saves\achievements.json`
+- ID は英数字と `_` だけ (Steam の API 名と同じ)。一覧の問題の知らせと書き出しの検査は後の段階
+- ★ 未確認: 画面でのすべて (作成のメニュー・インスペクターの欄・ゲームの設定の欄)
+
 ## 8. リフレクションとインスペクター
 
 **開き方**
