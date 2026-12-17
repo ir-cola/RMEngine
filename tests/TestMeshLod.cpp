@@ -493,11 +493,11 @@ RM_TEST(MeshLod_PlayerOptionsAndQuality) {
         return &d;
     }};
     GameSettings game;
-    game.graphics.lodDetail = 1.5f;
+    game.graphics.lodDetail = 1.2f;
     // options.json の "groups" の "graphics"。知らない組・知らないキーは書き戻す (憲法 6)。
     PlayerOptions p;
     p.Start({&kGroup}, &game);
-    CHECK(p.Get<GraphicsOptions>() && p.Get<GraphicsOptions>()->quality == GraphicsQuality::Middle);  // (1.5 に一番近いのは中)
+    CHECK(p.Get<GraphicsOptions>() && p.Get<GraphicsOptions>()->quality == GraphicsQuality::Middle);  // (1.2 に一番近いのは中)
     CHECK(p.Read(R"({"kind":"rm_engine.player_options","format":1,"groups":{"accessibility":{"textScale":1.5},"graphics":{"quality":"Low","future":7}}})"));
     CHECK(p.Get<GraphicsOptions>()->quality == GraphicsQuality::Low);
     CHECK(p.SetField(kGraphicsOptionGroup, "quality", json::Value("High")));
@@ -521,12 +521,14 @@ RM_TEST(MeshLod_PlayerOptionsAndQuality) {
     std::filesystem::remove_all(dir, ec);
     // 全体の細かさ: 作る人の値。「遊ぶ人に選ばせる」なら遊ぶ人の画質 (低 0.5・中 1・高 2)。
     GraphicsSettings& s = game.graphics;
-    CHECK(LodBiasOf(s, &p) == 1.5f);  // (選ばせない)
+    CHECK(LodBiasOf(s, &p) == 1.2f);  // (選ばせない)
     s.playerChooses = true;
     CHECK(LodBiasOf(s, &p) == 2.f);
-    CHECK(LodBiasOf(s, &none) == 1.f);  // (まだ選んでいない: 1.5 に一番近い「中」)
+    CHECK(LodBiasOf(s, &none) == 1.f);  // (まだ選んでいない: 1.2 に一番近い「中」)
     const PlayerOptions empty;
-    CHECK(LodBiasOf(s, nullptr) == 1.5f && LodBiasOf(s, &empty) == 1.5f);  // (読んでいない・画質の組が無い)
+    CHECK(LodBiasOf(s, nullptr) == 1.2f && LodBiasOf(s, &empty) == 1.2f);  // (読んでいない・画質の組が無い)
+    s.lodDetail = 1.5f;  // (比で見ると 1 より 2 に近い: 高)
+    CHECK(GraphicsDefaultsOf(s).quality == GraphicsQuality::High);
     s.lodDetail = 9;
     CHECK(LodBiasOf(s, nullptr) == 2.f);  // (幅の外はそろえる)
     CHECK(GraphicsDefaultsOf(s).quality == GraphicsQuality::High);
