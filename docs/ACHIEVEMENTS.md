@@ -77,3 +77,11 @@ void OnEvent(rm::Entity self, const rm::Event& e) {
 | A2 | 0.0.190 | パネル「実績」: 行の一覧・選んだ行の欄 (Undo)・ファイルを作る・知らせの設定・今の状態と「取り消す」・ID と絵の大きさの注意 |
 | A3 | 0.0.191 | 知らせの札 (隅・位置・並んで待つ・外の知らせがあれば出さない)・書き出しの検査 (一覧に無い ID・ID の決まり)・見本・check_export で解除と保存 |
 | (後) | — | つなぎ「実績 × Steam」(使う人の PC で Steamworks の SDK を使ってビルド。NEXT_DESIGN 11・15 章と同じ仕組み)・Steamworks の管理画面に入れる形の書き出し |
+
+A1〜A3 は 2026-12-17 に作った (ブランチ `claude/achievements-7dcade`。画面では未確認)。作った所:
+
+- `plugins/rm_engine/achievements/runtime/`: `Achievements.h` (一覧と状態の型・計算・書き出しの検査の ID 探し)・`AchievementService.h` (Play の間: 記録の読み書き・イベント・知らせの列・つなぐ口 `kAchievementBackendPoint`)・`Notice.h` (札の置き場所。純粋)・`NoticeDraw.h` (札を描く)・`sdk/RMAchievements.h` (スクリプト)
+- `editor/`: `AchievementPanel` (パネル「実績」)・`Connector` (ファイルの種類・パネル・エディターの Play の札・書き出しの検査と、一覧があればプラグインを入れる)
+- 見本 `templates/achievements_sample` (ゲーム ▸ 2D ▸ 実績の見本)。`tools/check_export.ps1` が書き出して 2 回起動する (1 回目に first_clear を取って記録・2 回目に読んで secret_room)
+- 外のプラグインに足した所: ゲームの設定の欄 `achievements` (GameSettings.h)・書き出しに一覧を入れる 1 行 (GameExport.cpp の CollectAssets)
+- つなぎ「実績 × Steam」は `AchievementBackend` を出すだけで足せる (unlocked / progress / cleared / ownNotice。ownNotice が true なら札は出さない)

@@ -85,6 +85,11 @@ struct ListProblem {
 };
 std::vector<ListProblem> CheckAchievementList(const AchievementList& list);
 const Achievement* FindAchievement(const AchievementList& list, std::string_view id);
+// スクリプトのソースが rm::Achievements の関数に文字のまま渡している ID (Unlock("first_boss") の first_boss)。出てきた順・同じ物は 1 回。
+// 書き出しの検査が一覧と比べる (変数で渡した ID は見えない)。
+std::vector<std::string> AchievementIdsInSource(std::string_view source);
+// 書き出しを止める問題 (一覧の問題と、スクリプトが使う一覧に無い ID)。`sources`: スクリプトのソース。空: 問題なし。
+std::vector<std::string> ExportProblems(const AchievementList& list, const std::vector<std::string>& sources);
 
 // --- 遊ぶ人の状態 ---------------------------------------------------------------------------------
 struct AchievementState {

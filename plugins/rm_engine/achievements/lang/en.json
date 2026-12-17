@@ -60,5 +60,7 @@
   "まだ": "Locked",
   "取り消す": "Clear",
   "Steam の実績の絵は {} x {} の正方形です (この絵は {} x {})": "Steam achievement pictures are {} x {} squares (this one is {} x {})",
-  "実績の絵を変える": "Change achievement picture"
+  "実績の絵を変える": "Change achievement picture",
+  "実績の見本": "Achievement sample",
+  "スクリプトが実績を取ります。始めると「はじめの一歩」、Space でコインが 10 枚ずつ増え 100 枚で「集める人」、もう一度開くと隠し実績「秘密の部屋」。取ると画面の右下に札が出ます。一覧はパネル「実績」で。": "Scripts unlock achievements. Starting unlocks \"First Step\", Space adds 10 coins and 100 unlocks \"Collector\", and opening it again unlocks the hidden \"Secret Room\". Unlocking shows a card in the bottom right. Edit the list in the Achievements panel."
 }

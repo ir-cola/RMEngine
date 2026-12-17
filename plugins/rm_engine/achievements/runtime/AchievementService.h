@@ -45,6 +45,7 @@ public:
     AchievementService& operator=(const AchievementService&) = delete;
 
     void Frame(const game_production::PlayFrame& f) override;
+    void SetPaused(bool paused) override { paused_ = paused; }
 
     // --- スクリプト (ScriptAchievements.cpp)。一覧に無い ID はコンソールに 1 回だけ警告 ---
     AchievementStep Unlock(game_production::ScriptWorld& world, std::string_view id);
@@ -61,6 +62,9 @@ public:
     const AchievementState& State() const { return state_; }
     // 取ったがまだ知らせを出し終えていない ID (古い順)。
     const std::vector<std::string>& Notices() const { return notices_; }
+    // 今出している知らせの ID (null: 出していない・知らせを出さない設定) と、出し始めてからの秒数 (実際の時間。⏸ の間は止まる)。
+    const std::string* ShownNotice() const;
+    float NoticeAge() const { return noticeAge_; }
     // 外のつなぎが自分の知らせを出す (札を出さない)。
     bool OutsideNotice() const;
     // 今の状態をすぐ書く (書くことがあれば)。書けない: false (ログに理由)。
@@ -85,6 +89,8 @@ private:
     std::filesystem::file_time_type seen_{};  // 最後に読んだ / 書いたファイルの時刻
     int framesSinceCheck_ = 0;
     std::vector<std::string> notices_;
+    float noticeAge_ = 0;
+    bool paused_ = false;
     std::vector<const AchievementBackend*> backends_;
     std::function<int64_t()> now_;
 };

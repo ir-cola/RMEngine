@@ -100,6 +100,17 @@ bool AchievementService::SaveNow() {
 
 void AchievementService::Frame(const game_production::PlayFrame& f) {
     if (f.world) Attach(*f.world);
+    // 知らせの列: 出さない設定なら捨てる。出しているものは実際の時間で進め、出し終えたら次へ。
+    if (!list_.notice.show || (list_.notice.hideWhenOutside && OutsideNotice())) {
+        notices_.clear();
+        noticeAge_ = 0;
+    } else if (!notices_.empty() && !paused_) {
+        noticeAge_ += f.world && f.world->unscaledDt > 0 ? f.world->unscaledDt : f.dt;
+        if (noticeAge_ >= list_.notice.seconds) {
+            notices_.erase(notices_.begin());
+            noticeAge_ = 0;
+        }
+    }
     if (++framesSinceCheck_ >= kCheckEveryFrames) {
         framesSinceCheck_ = 0;
         ReloadIfChanged();
@@ -190,6 +201,11 @@ void AchievementService::ClearAll(ScriptWorld& world) {
     for (const AchievementBackend* b : backends_) {
         if (b->cleared) b->cleared(nullptr);
     }
+}
+
+const std::string* AchievementService::ShownNotice() const {
+    if (notices_.empty() || !list_.notice.show || (list_.notice.hideWhenOutside && OutsideNotice())) return nullptr;
+    return &notices_.front();
 }
 
 bool AchievementService::OutsideNotice() const {

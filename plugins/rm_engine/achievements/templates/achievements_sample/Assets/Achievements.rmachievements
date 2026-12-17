@@ -1,0 +1,93 @@
+{
+  "kind": "rm_engine.achievements",
+  "format": 1,
+  "notice": {
+    "show": true,
+    "corner": "BottomRight",
+    "seconds": 4,
+    "hideWhenOutside": true
+  },
+  "achievements": [
+    {
+      "id": "first_clear",
+      "name": [
+        {
+          "lang": "ja",
+          "text": "はじめの一歩"
+        },
+        {
+          "lang": "en",
+          "text": "First Step"
+        }
+      ],
+      "description": [
+        {
+          "lang": "ja",
+          "text": "ゲームを始める"
+        },
+        {
+          "lang": "en",
+          "text": "Start the game"
+        }
+      ],
+      "hidden": false,
+      "goal": 0,
+      "icon": "",
+      "iconLocked": ""
+    },
+    {
+      "id": "collect_100",
+      "name": [
+        {
+          "lang": "ja",
+          "text": "集める人"
+        },
+        {
+          "lang": "en",
+          "text": "Collector"
+        }
+      ],
+      "description": [
+        {
+          "lang": "ja",
+          "text": "コインを 100 枚集める (Space で 10 枚)"
+        },
+        {
+          "lang": "en",
+          "text": "Collect 100 coins (Space gives 10)"
+        }
+      ],
+      "hidden": false,
+      "goal": 100,
+      "icon": "",
+      "iconLocked": ""
+    },
+    {
+      "id": "secret_room",
+      "name": [
+        {
+          "lang": "ja",
+          "text": "秘密の部屋"
+        },
+        {
+          "lang": "en",
+          "text": "Secret Room"
+        }
+      ],
+      "description": [
+        {
+          "lang": "ja",
+          "text": "ゲームをもう一度開く"
+        },
+        {
+          "lang": "en",
+          "text": "Open the game again"
+        }
+      ],
+      "hidden": true,
+      "goal": 0,
+      "icon": "",
+      "iconLocked": ""
+    }
+  ]
+}

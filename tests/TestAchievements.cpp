@@ -1,6 +1,6 @@
 // 実績 (plugins/rm_engine/achievements) のテスト: 一覧のファイルの往復と ID の決まり (Steam の API 名)、取る・進み具合・取り消すの
 // 計算、記録の保存の往復 (知らないキーと一覧から消えた ID を残す)、Play の間のサービス (イベント・保存・読み直し・つなぐ口)、
-// スクリプトの部分。
+// スクリプトの部分、知らせの札の置き場所と列、書き出しの検査 (スクリプトが使う ID)。
 
 #include "Test.h"
 
@@ -9,6 +9,7 @@
 #include "rm_engine/achievements/runtime/AchievementService.h"
 #include "rm_engine/achievements/runtime/Achievements.h"
 #include "rm_engine/achievements/runtime/Id.h"
+#include "rm_engine/achievements/runtime/Notice.h"
 #include "rm_engine/achievements/runtime/ScriptAchievements.h"
 #include "rm_engine/achievements/runtime/sdk/RMAchievementsAbi.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
@@ -16,6 +17,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_ui/runtime/Id.h"
 
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -172,7 +174,7 @@ struct Play {
     game_production::PlayServices services;
     game_production::Scene scene;
     game_production::ScriptWorld world;
-    explicit Play(const fs::path& saves, bool withList = true) {
+    explicit Play(const fs::path& saves, bool withList = true, const AchievementList& list = List()) {
         const PluginId ids[] = {game_ui::kPluginId.Id(), kPluginId.Id()};
         RegisterRuntimeParts(registry, ids);
         registry.BeginPlugin(PluginId{"test", "steam"});
@@ -180,7 +182,7 @@ struct Play {
         registry.EndPlugin();
         if (withList) {
             settings.achievements.guid = "list";
-            files["list"] = WriteAchievementList(List());
+            files["list"] = WriteAchievementList(list);
         }
         game_production::PlayHost host;
         host.registry = &registry;
@@ -274,4 +276,100 @@ RM_TEST(Achievements_Service_ScriptEventsSaveAndBackend) {
         CHECK(api->unlock(&p.world, "first_boss") == 0 && p.world.told.count("achievements:nolist") == 1);
     }
     fs::remove_all(saves, ec);
+}
+
+RM_TEST(Achievements_NoticePlace) {
+    const Vec2 screen{1280, 720};
+    const float h = 720 * kNoticeHeightRatio, m = 720 * kNoticeMarginRatio, w = h * kNoticeWidthRatio;
+    // 右下: 止まっている間は隅の決まった所。始めは画面の右の外から入り、終わりにまた外へ。
+    const NoticePlace mid = PlaceNotice(NoticeCorner::BottomRight, screen, 2, 4);
+    CHECK(mid.visible && mid.alpha == 1);
+    CHECK(std::abs(mid.x - (1280 - m - w)) < 0.01f && std::abs(mid.y - (720 - m - h)) < 0.01f && std::abs(mid.h - h) < 0.01f);
+    const NoticePlace start = PlaceNotice(NoticeCorner::BottomRight, screen, 0, 4);
+    CHECK(!start.visible && start.x >= 1280 - 0.01f);
+    const NoticePlace sliding = PlaceNotice(NoticeCorner::BottomRight, screen, kNoticeSlide * 0.5f, 4);
+    CHECK(sliding.visible && sliding.alpha > 0 && sliding.alpha < 1 && sliding.x > mid.x && sliding.x < 1280);
+    const NoticePlace leaving = PlaceNotice(NoticeCorner::BottomRight, screen, 4 - kNoticeSlide * 0.5f, 4);
+    CHECK(leaving.visible && leaving.alpha < 1 && leaving.x > mid.x);
+    CHECK(!PlaceNotice(NoticeCorner::BottomRight, screen, 4, 4).visible && !PlaceNotice(NoticeCorner::BottomRight, screen, -1, 4).visible);
+    // 左上: 左の外から。上の真ん中: 真ん中で、上から下りてくる。
+    const NoticePlace tl = PlaceNotice(NoticeCorner::TopLeft, screen, 2, 4);
+    CHECK(std::abs(tl.x - m) < 0.01f && std::abs(tl.y - m) < 0.01f);
+    CHECK(PlaceNotice(NoticeCorner::TopLeft, screen, kNoticeSlide * 0.5f, 4).x < m);
+    const NoticePlace tc = PlaceNotice(NoticeCorner::TopCenter, screen, 2, 4);
+    CHECK(std::abs(tc.x - (1280 - w) * 0.5f) < 0.01f && std::abs(tc.y - m) < 0.01f);
+    CHECK(PlaceNotice(NoticeCorner::TopCenter, screen, kNoticeSlide * 0.5f, 4).y < m);
+    // 細い画面: 幅は画面からはみ出さない。画面が無い・長さ 0: 出さない。
+    CHECK(PlaceNotice(NoticeCorner::BottomLeft, Vec2{300, 720}, 2, 4).w <= 300 * 0.9f + 0.01f);
+    CHECK(!PlaceNotice(NoticeCorner::BottomLeft, Vec2{0, 0}, 2, 4).visible && !PlaceNotice(NoticeCorner::BottomLeft, screen, 0.1f, 0).visible);
+}
+
+RM_TEST(Achievements_NoticeQueue) {
+    const fs::path saves = rmtest::TempPath(L"rm_achievements_notice");
+    std::error_code ec;
+    fs::remove_all(saves, ec);
+    gBackend = {};
+    const auto* api = static_cast<const RmAchievementsApi*>(ScriptAchievementsPart().table);
+    if (!api) return;
+    {
+        Play p(saves);
+        CHECK(p.Service().ShownNotice() == nullptr);
+        api->unlock(&p.world, "first_boss");
+        api->setProgress(&p.world, "kill_100", 100);
+        // 古い順に 1 枚ずつ。実際の時間で進み、⏸ の間は止まる。
+        CHECK(p.Service().ShownNotice() && *p.Service().ShownNotice() == "first_boss");
+        p.world.unscaledDt = 1;
+        p.Frame();
+        CHECK(std::abs(p.Service().NoticeAge() - 1) < 0.001f);
+        p.services.SetPaused(true);
+        p.Frame();
+        CHECK(std::abs(p.Service().NoticeAge() - 1) < 0.001f);
+        p.services.SetPaused(false);
+        for (int i = 0; i < 3; ++i) p.Frame();  // 4 秒 (既定) で次へ
+        CHECK(p.Service().ShownNotice() && *p.Service().ShownNotice() == "kill_100" && p.Service().NoticeAge() == 0);
+        for (int i = 0; i < 4; ++i) p.Frame();
+        CHECK(p.Service().ShownNotice() == nullptr && p.Service().Notices().empty());
+        // 外のつなぎが自分の知らせを出す (Steam のオーバーレイ): 札は出さず、列も捨てる。
+        api->unlock(&p.world, "secret");
+        gBackend.own = true;
+        CHECK(p.Service().ShownNotice() == nullptr);
+        p.Frame();
+        CHECK(p.Service().Notices().empty());
+        gBackend.own = false;
+    }
+    {
+        // 一覧の「知らせを出す」がオフ: 出さない (イベントは届く)。
+        fs::remove_all(saves, ec);
+        AchievementList quiet = List();
+        quiet.notice.show = false;
+        Play p(saves, true, quiet);
+        api->unlock(&p.world, "first_boss");
+        CHECK(p.world.events.size() == 1 && p.Service().ShownNotice() == nullptr);
+        p.Frame();
+        CHECK(p.Service().Notices().empty());
+    }
+    fs::remove_all(saves, ec);
+}
+
+RM_TEST(Achievements_ExportFindsUnknownIds) {
+    const std::string src = R"(
+        rm::Achievements::Unlock("first_boss");
+        if (rm::Achievements::IsUnlocked( "secret" )) {}
+        rm::Achievements::AddProgress("kill_100", 2);
+        rm::Achievements::Unlock("typo_boss");
+        rm::Achievements::Unlock("typo_boss");
+        rm::Achievements::Unlock(name);          // 変数: 見えない
+        Achievements :: SetProgress ("kill_10O", 3);
+    )";
+    const auto ids = AchievementIdsInSource(src);
+    CHECK((ids == std::vector<std::string>{"first_boss", "secret", "kill_100", "typo_boss", "kill_10O"}));
+    const AchievementList list = List();
+    CHECK(ExportProblems(list, {"rm::Achievements::Unlock(\"first_boss\");"}).empty());
+    const auto problems = ExportProblems(list, {src, src});
+    CHECK(problems.size() == 2);  // typo_boss と kill_10O を 1 回ずつ
+    CHECK(problems.size() == 2 && problems[0].find("typo_boss") != std::string::npos && problems[1].find("kill_10O") != std::string::npos);
+    // 一覧そのものの問題も止める。
+    AchievementList bad = List();
+    bad.achievements[1].id = "first_boss";
+    CHECK(ExportProblems(bad, {}).size() == 1);
 }

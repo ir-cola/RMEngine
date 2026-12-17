@@ -605,6 +605,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Achievements.cpp" />
     <ClCompile Include="..\plugins\rm_engine\achievements\runtime\AchievementService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Notice.cpp" />
     <ClCompile Include="..\plugins\rm_engine\achievements\runtime\ScriptAchievements.cpp" />
     <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)debug_console\</ObjectFileName>

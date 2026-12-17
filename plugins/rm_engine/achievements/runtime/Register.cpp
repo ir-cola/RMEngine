@@ -19,5 +19,4 @@ void RegisterRuntime(RuntimeRegistry& registry) {
 
 }  // namespace rm::achievements
 
-// 書き出したゲームの生成された main が呼ぶ。
-RM_RUNTIME_ENTRY(rm_engine, achievements, rm::achievements::RegisterRuntime)
+// (書き出したゲームの入口 RM_RUNTIME_ENTRY は NoticeDraw.cpp: 知らせの描画も一緒に登録する。テストは描画を持たない)

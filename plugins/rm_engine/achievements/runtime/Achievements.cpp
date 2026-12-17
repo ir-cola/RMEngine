@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <limits>
+#include <regex>
 
 namespace rm::achievements {
 
@@ -84,6 +85,31 @@ const Achievement* FindAchievement(const AchievementList& list, std::string_view
         if (a.id == id) return &a;
     }
     return nullptr;
+}
+
+std::vector<std::string> AchievementIdsInSource(std::string_view source) {
+    static const std::regex kCall(R"re(Achievements\s*::\s*(?:Unlock|SetProgress|AddProgress|IsUnlocked|GetProgress|Goal|Clear)\s*\(\s*"([^"\\]*)")re");
+    std::vector<std::string> out;
+    const std::string text(source);
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), kCall); it != std::sregex_iterator(); ++it) {
+        std::string id = (*it)[1].str();
+        if (std::find(out.begin(), out.end(), id) == out.end()) out.push_back(std::move(id));
+    }
+    return out;
+}
+
+std::vector<std::string> ExportProblems(const AchievementList& list, const std::vector<std::string>& sources) {
+    std::vector<std::string> out;
+    for (const ListProblem& p : CheckAchievementList(list)) out.push_back(std::format("実績の一覧の {} 行目: {}", p.row + 1, p.text));
+    std::vector<std::string> told;
+    for (const std::string& src : sources) {
+        for (const std::string& id : AchievementIdsInSource(src)) {
+            if (FindAchievement(list, id) || std::find(told.begin(), told.end(), id) != told.end()) continue;
+            told.push_back(id);
+            out.push_back(std::format("スクリプトが使う実績の ID「{}」が一覧にありません", id));
+        }
+    }
+    return out;
 }
 
 bool IsUnlocked(const AchievementState& state, std::string_view id) { return state.unlocked.find(std::string(id)) != state.unlocked.end(); }
