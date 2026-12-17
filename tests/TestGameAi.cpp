@@ -2,10 +2,13 @@
 // 黒板の名前・相手の選び方・見る番のずらし)、Play と同じ道 (登録したシステムを SystemRunner で物理と一緒に進める) で 3D と 2D の
 // 目と耳 (見える・壁に隠れる・後ろは見えない・音で気づく・忘れる・イベント)、スクリプトの表 (RMAI.h)。
 // A2: ルールの表 (.rmai: 上から調べる・問題・往復・見回りの点) と、焼いたナビの上で Play と同じ順に 見回り → 追う → 探す → 見回り。
+// A3: 攻撃の合図の間・逃げる所・知らせる相手 (純粋)、声を出す・知らせる (群れ)、焼いたナビの上で 攻撃 (近づいて止まり、向いて合図・
+// アニメーターへのトリガーの口)・逃げる・仲間が知らされて来る、スクリプトの Alert (版 3)。
 
 #include "Test.h"
 
 #include "core/RuntimeRegistry.h"
+#include "rm_engine/game_ai/runtime/AiPorts.h"
 #include "rm_engine/game_ai/runtime/AiRules.h"
 #include "rm_engine/game_ai/runtime/AiWorld.h"
 #include "rm_engine/game_ai/runtime/Components.h"
@@ -177,10 +180,12 @@ RM_TEST(GameAiHearingAndMemory) {
     thud.heard = true, thud.heardAt = {-2, 0, 0};
     StepBoard(rock, thud, p, 0.1f);
     CHECK(rock.aware && rock.target == 0 && Near(rock.known.x, -2));
-    // 知らされた (A3 の口)。
+    // 知らされた (A3 の口): 気づくのは次の刻み (そこで「気づいた」)。
     Board al;
     Alert(al, 5, {4, 0, 4});
-    CHECK(al.aware && al.alerted && al.target == 5 && Near(al.known.z, 4));
+    CHECK(al.alerted && al.target == 5 && Near(al.known.z, 4));
+    c = StepBoard(al, SenseInput{}, p, 0.1f);
+    CHECK(c.noticed && al.aware && al.alerted && al.target == 5);
 }
 
 RM_TEST(GameAiBoardNamesAndTargets) {
@@ -318,7 +323,7 @@ RM_TEST(GameAiScriptPartAnswers) {
     game_production::ScriptWorld world;
     world.scene = &play.scene;
     const auto& part = ScriptAiPart();
-    CHECK(std::string(part.name) == RM_PART_AI && part.version == RM_PART_AI_VERSION2);  // (版 2 の表は版 1 の表を先頭に持つ)
+    CHECK(std::string(part.name) == RM_PART_AI && part.version == RM_PART_AI_VERSION3);  // (版 3 の表は版 2・版 1 の表を先頭に持つ)
     const auto* api = static_cast<const RmAiApi*>(part.table);
     // 最初の刻みの前: 何も無い。
     CHECK(api->canSee(&world, guard) == 0 && api->target(&world, guard) == 0);
@@ -413,11 +418,12 @@ namespace {
 
 constexpr char kRulesGuid[] = "000000000000000000000000000a1001";
 constexpr char kNavGuid[] = "000000000000000000000000000a1002";
+constexpr char kRules2Guid[] = "000000000000000000000000000a1003";
 
 // 床 (20 x 20) を焼いたナビメッシュ・道・AI のルール (.rmai) のある 3D の世界 (Play と同じく、登録したシステムを
 // SystemRunner が並べて進める: AI (-20) → ナビ (-10) → 物理 → 道)。
 struct AiNavPlay : AiPlay {
-    std::string baked, rules;
+    std::string baked, rules, rules2;  // (rules / rules2 は最初の刻みの前なら変えてよい: 読むのは AI の最初の刻み)
     AiNavPlay() {
         Register(registry, navigation_x_3d::kPluginId, &navigation_x_3d::RegisterRuntime);
         Register(registry, game_x_navigation::kPluginId, &game_x_navigation::RegisterRuntime);
@@ -455,6 +461,7 @@ struct AiNavPlay : AiPlay {
         assets.bytes = [this](const AssetRef& r) -> std::optional<std::string> {
             if (r.guid == kNavGuid) return baked;
             if (r.guid == kRulesGuid) return rules;
+            if (r.guid == kRules2Guid) return rules2;
             return std::nullopt;
         };
         runner.SetAssets(std::move(assets));
@@ -549,4 +556,184 @@ RM_TEST(GameAiPatrolChaseSearchLikePlay) {
     play.Seconds(1.f / 60);
     CHECK(play.States(guard).back() == "追う");
     CHECK(api->state(&sw, static_cast<uint64_t>(player), name, sizeof(name)) == 0);
+}
+
+// --- A3: 攻撃・逃げる・群れ ----------------------------------------------------------------
+
+RM_TEST(GameAiAttackFleeAndAlertMath) {
+    // 攻撃の合図: 届いたらすぐ 1 回目、その後は間の秒ごと。届いていない間も時間は進む。
+    float clock = 0;
+    CHECK(AttackDue(clock, 0.5f, 0.1f, true) && Near(clock, 0.5f));
+    int n = 0;
+    for (int i = 0; i < 20; ++i) n += AttackDue(clock, 0.5f, 0.1f, true) ? 1 : 0;  // 2 秒
+    CHECK(n == 4);
+    clock = 0.5f;
+    CHECK(!AttackDue(clock, 0.5f, 0.3f, false) && Near(clock, 0.2f));
+    CHECK(!AttackDue(clock, 0.5f, 0.1f, true) && AttackDue(clock, 0.5f, 0.1f, true));
+    float every = 0;
+    CHECK(AttackDue(every, 0, 0.016f, true) && AttackDue(every, 0, 0.016f, true));  // 間 0: 毎刻み
+    // 逃げる所: 相手から自分の向きへ、相手から `distance` の所。3D は高さを見ない・2D は平面。
+    const Vec3 p = FleePoint({0, 1, 2}, {0, 0, 0}, 10, false, {});
+    CHECK(Near(p.x, 0) && Near(p.y, 1) && Near(p.z, 10));
+    const Vec3 q = FleePoint({3, 4, 0}, {0, 0, 0}, 10, true, {});
+    CHECK(Near(q.x, 6) && Near(q.y, 8) && Near(q.z, 0));
+    const Vec3 same = FleePoint({1, 0, 1}, {1, 0, 1}, 5, false, {0, 0, -2});
+    CHECK(Near(same.x, 1) && Near(same.z, -4));
+    const Vec3 none = FleePoint({1, 0, 1}, {1, 0, 1}, 5, false, {});
+    CHECK(Near(none.x, 6) && Near(none.z, 1));
+    // 知らせる相手: 自分でない・同じチーム・同じ空間・距離の中。
+    const Mate mates[] = {{1, "敵", {0, 0, 0}, false}, {2, "敵", {5, 0, 0}, false}, {3, "敵", {20, 0, 0}, false},
+                          {4, "村", {1, 0, 0}, false}, {5, "敵", {2, 0, 0}, true},  {6, "", {1, 0, 0}, false}};
+    CHECK(AlertReceivers(mates, 1, "敵", {0, 0, 0}, 12, false) == std::vector<int>{2});
+    CHECK(AlertReceivers(mates, 1, "敵", {0, 0, 0}, 30, false) == (std::vector<int>{2, 3}));
+    CHECK(AlertReceivers(mates, 1, "", {0, 0, 0}, 30, false).empty());  // (チームが空: 仲間がいない)
+    CHECK(AlertReceivers(mates, 0, "敵", {0, 0, 0}, 3, true) == std::vector<int>{5});
+    CHECK(AlertReceivers(mates, 1, "敵", {0, 0, 0}, 0, false).empty());
+}
+
+// 群れ: 知らせる (同じチームの近くの AI の黒板へ直に) と 声を出す (聞こえた AI が来る)。知らされた AI は知らせ直さない。
+RM_TEST(GameAiAlertAndShoutLikePlay) {
+    AiPlay play;
+    const int guard = play.Put3D("見張り", {0, 0, 0});
+    Add<AiSenses>(play.scene, guard).call = AiCall::Both;
+    // 仲間 (同じチーム・後ろ向き: 自分では見えない)・よそ者 (チーム違い・後ろ向き)・遠い仲間 (知らせる距離の外)。
+    auto behind = [&](const char* name, Vec3 at, const char* team) {
+        const int id = play.Put3D(name, at);
+        Get<space3d::Transform>(play.scene, id).rotation = {0, 180, 0};  // (-Z を向く)
+        AiSenses& s = Add<AiSenses>(play.scene, id);
+        s.team = team;
+        s.hearingRange = 0;  // (声は聞かない: 知らせだけを見る)
+        return id;
+    };
+    const int mate = behind("仲間", {3, 0, 0}, "敵");
+    const int stranger = behind("よそ者", {-3, 0, 0}, "よそ");
+    const int distant = behind("遠い仲間", {0, 0, -20}, "敵");
+    // 聞く者 (チーム違い・後ろ向き・聞こえる距離 10): 声を聞いて気づく。
+    const int listener = play.Put3D("聞く者", {0, 0, -5});
+    Get<space3d::Transform>(play.scene, listener).rotation = {0, 180, 0};
+    Add<AiSenses>(play.scene, listener).team = "村";
+    const int player = play.Put3D("プレイヤー", {0, 0, 6}, "Player");
+    play.Seconds(0.4f);
+    CHECK(play.BoardOf(guard).seen && play.BoardOf(guard).target == player);
+    CHECK(play.BoardOf(mate).alerted && play.BoardOf(mate).aware && play.BoardOf(mate).target == player && !play.BoardOf(mate).seen);
+    CHECK(Near(play.BoardOf(mate).known.z, 6, 0.1f));
+    CHECK(!play.BoardOf(stranger).aware && !play.BoardOf(distant).aware);
+    bool told = false;
+    for (const auto& e : play.events) told = told || (e.name == std::string(kNoticedEvent) && e.target == mate && e.text == "alert" && e.entity == player);
+    CHECK(told && play.Count(kNoticedEvent, mate) == 1);
+    // 声: 聞く者は音 (見張りの所) を聞き、相手は分からない (鳴らしたのは気づくタグの物ではない)。
+    CHECK(play.BoardOf(listener).heard && play.BoardOf(listener).aware && play.BoardOf(listener).target == 0);
+    CHECK(Near(play.BoardOf(listener).known.z, 0, 0.1f));
+    // 知らされた仲間は知らせ直さない (遠い仲間は仲間から 20 の所: 仲間の知らせる距離 12 の外なので、どのみち届かない)。
+    play.Seconds(0.5f);
+    CHECK(!play.BoardOf(distant).aware);
+    // スクリプトの Alert (版 3): 知らせる距離を広げた見張りから、遠い仲間へ。目と耳の無い物からは 0。
+    Get<AiSenses>(play.scene, guard).alertRange = 30;
+    game_production::ScriptWorld sw;
+    sw.scene = &play.scene;
+    const auto* api = static_cast<const RmAiApi3*>(ScriptAiPart().table);
+    const float at[3] = {0, 0, 6};
+    play.Seconds(1.f / 60);  // (知らせる距離は刻みごとに読む)
+    CHECK(api->alert(&sw, static_cast<uint64_t>(guard), static_cast<uint64_t>(player), at) == 1);
+    CHECK(api->alert(&sw, static_cast<uint64_t>(player), 0, at) == 0);
+    play.Seconds(2.f / 60);
+    CHECK(play.BoardOf(distant).alerted && play.BoardOf(distant).aware && play.BoardOf(distant).target == player);
+    CHECK(!play.BoardOf(stranger).alerted);
+}
+
+namespace {
+
+// 攻撃の合図の口 (つなぎ ゲームの AI × アニメーションの代わり): 受けた合図を覚える。
+std::vector<std::pair<int, std::string>> gSignals;
+void RecordSignal(Scene&, int entity, std::string_view trigger) { gSignals.emplace_back(entity, std::string(trigger)); }
+void RegisterRecorder(RuntimeRegistry& r) {
+    static const AttackSignalInfo kSignal{&RecordSignal};
+    r.Contribute(kAttackSignalPoint, kSignal);
+}
+constexpr PluginIdLiteral kRecorderId{"test", "ai_signal"};
+
+AiRules AttackRules() {
+    AiRules r;
+    AiState wait;
+    wait.name = "待つ";
+    AiState attack;
+    attack.name = "攻撃";
+    attack.action = AiAction::Attack;
+    attack.attackRange = 2;
+    attack.attackInterval = 0.5f;
+    attack.attackTrigger = "swing";
+    r.states = {wait, attack};
+    r.rules = {AiRule{"待つ", "気づいている", "攻撃"}, AiRule{"攻撃", "!気づいている", "待つ"}};
+    return r;
+}
+AiRules FleeRules() {
+    AiRules r;
+    AiState wait;
+    wait.name = "待つ";
+    AiState flee;
+    flee.name = "逃げる";
+    flee.action = AiAction::Flee;
+    flee.fleeDistance = 9;
+    r.states = {wait, flee};
+    r.rules = {AiRule{"待つ", "気づいている", "逃げる"}, AiRule{"逃げる", "!気づいている", "待つ"}};
+    return r;
+}
+
+float Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+}  // namespace
+
+// 焼いたナビの上で: 見張りが近づいて止まり、相手を向いて間の秒ごとに合図 (イベントと口)。知らされた仲間も来る。村人は逃げる。
+RM_TEST(GameAiAttackFleeLikePlay) {
+    AiNavPlay play;
+    gSignals.clear();
+    Register(play.registry, kRecorderId, &RegisterRecorder);
+    play.rules = WriteAiRules(AttackRules());
+    play.rules2 = WriteAiRules(FleeRules());
+    const int guard = play.Guard("見張り", {0, 0, -6}, 0);
+    const int mate = play.Guard("仲間", {6, 0, -6}, 0);
+    Get<space3d::Transform>(play.scene, mate).rotation = {0, 180, 0};  // (後ろ向き: 自分では見えない)
+    // 村人: まわり全部が見え、チームは別・知らせない・逃げるルール。
+    const int villager = play.Guard("村人", {0, 0, 5}, 0);
+    Get<AiSenses>(play.scene, villager).team = "村";
+    Get<AiSenses>(play.scene, villager).sightAngle = 360;
+    Get<AiBrain>(play.scene, villager).rules = AssetRef{kRules2Guid};
+    const int player = play.Put3D("プレイヤー", {0, 0, -2}, "Player");
+
+    play.Seconds(0.3f);
+    CHECK(play.StateOf(guard) == "攻撃" && play.StateOf(mate) == "攻撃" && play.StateOf(villager) == "逃げる");
+    CHECK(play.BoardOf(mate).alerted && !play.BoardOf(mate).seen);
+    // 見張り: 近づいて (4 → 2 の中) 止まり、合図。
+    play.Seconds(2.f);
+    CHECK(Dist(play.At(guard), play.At(player)) < 2.3f && play.BoardOf(guard).arrived);
+    const int attacks = play.Count(kAttackEvent, guard);
+    CHECK(attacks >= 2 && attacks <= 5);
+    bool withTarget = false;
+    for (const auto& e : play.events) withTarget = withTarget || (e.name == std::string(kAttackEvent) && e.target == guard && e.entity == player && e.text == "攻撃");
+    CHECK(withTarget);
+    int signals = 0;
+    for (const auto& [id, trigger] : gSignals) signals += id == guard && trigger == "swing" ? 1 : 0;
+    CHECK(signals == attacks);
+    // 止まっている: 1 秒で動かない。合図は 0.5 秒ごと。
+    const Vec3 stand = play.At(guard);
+    play.Seconds(1.f);
+    CHECK(Dist(play.At(guard), stand) < 0.2f);
+    const int more = play.Count(kAttackEvent, guard) - attacks;
+    CHECK(more >= 1 && more <= 3);
+    // 向く: 相手が少し横 (視界の中・届く距離の中) へ動くと、そちらを向く。
+    const space3d::Mat4 m0 = space3d::LocalMatrix(Get<space3d::Transform>(play.scene, guard));
+    const Vec3 g = play.At(guard), f0 = space3d::TransformPoint(m0, {0, 0, 1});
+    const Vec3 fwd{f0.x - g.x, 0, f0.z - g.z}, right{fwd.z, 0, -fwd.x};
+    const Vec3 side{g.x + fwd.x * 1.3f + right.x * 0.9f, 0, g.z + fwd.z * 1.3f + right.z * 0.9f};
+    Get<space3d::Transform>(play.scene, player).position = side;
+    play.Seconds(0.5f);
+    const space3d::Mat4 m1 = space3d::LocalMatrix(Get<space3d::Transform>(play.scene, guard));
+    const Vec3 g1 = play.At(guard), f1 = space3d::TransformPoint(m1, {0, 0, 1});
+    const Vec3 want{side.x - g1.x, 0, side.z - g1.z};
+    CHECK(Dot({f1.x - g1.x, 0, f1.z - g1.z}, want) / std::sqrt(Dot(want, want)) > 0.97f);
+    // 仲間: 知らされた所へ来る (着く前に見えて、合図も送る)。
+    CHECK(Dist(play.At(mate), {6, 0, -6}) > 2.f);
+    // 村人: 相手から離れる距離 (9) まで離れて止まる。
+    CHECK(Dist(play.At(villager), play.At(player)) > 8.f);
+    CHECK(play.BoardOf(villager).arrived || !play.BoardOf(villager).aware);
 }

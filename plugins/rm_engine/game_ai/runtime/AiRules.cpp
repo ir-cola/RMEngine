@@ -3,6 +3,7 @@
 #include "base/Json.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace rm::game_ai {
@@ -140,6 +141,25 @@ uint32_t WanderSeed(int entity, uint32_t count) {
     h *= 0x2C1B3C6Du;
     h ^= h >> 12;
     return h;
+}
+
+bool AttackDue(float& clock, float interval, float dt, bool inRange) {
+    clock = std::max(0.f, clock - std::max(0.f, dt));
+    if (!inRange || clock > 1e-4f) return false;  // (小数の足し引きの誤差で 1 刻み遅れない)
+    clock = std::max(0.f, interval);
+    return true;
+}
+
+Vec3 FleePoint(Vec3 self, Vec3 threat, float distance, bool flat, Vec3 fallback) {
+    Vec3 d{self.x - threat.x, flat ? self.y - threat.y : 0.f, flat ? 0.f : self.z - threat.z};
+    float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (l < 1e-4f) {
+        d = {fallback.x, flat ? fallback.y : 0.f, flat ? 0.f : fallback.z};
+        l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (l < 1e-4f) d = {1, 0, 0}, l = 1;
+    }
+    const float k = std::max(0.f, distance) / l;
+    return {threat.x + d.x * k, flat ? threat.y + d.y * k : self.y, flat ? 0.f : threat.z + d.z * k};
 }
 
 }  // namespace rm::game_ai

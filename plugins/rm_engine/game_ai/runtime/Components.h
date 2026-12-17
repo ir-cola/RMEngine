@@ -2,7 +2,8 @@
 // ゲームの AI - 部品 (データだけ。設計 docs/GAME_AI.md 3 章)。
 //
 //   目と耳 (AiSenses)   気づくタグの物を見る (距離・角度・物に隠れる) と、音 (rm::AI::MakeNoise) を聞く。気づいた相手と
-//                       最後に見た所を黒板に書く。3D の物も 2D の物 (Transform 2D) も
+//                       最後に見た所を黒板に書く。3D の物も 2D の物 (Transform 2D) も。初めて見つけたら仲間に知らせる (A3)
+//   AI (AiBrain)        ルール (.rmai) が状態を決め、状態の動き (見回り・追う・探す・攻撃・逃げる …) でナビの動く者を動かす
 
 #include "base/Ref.h"
 #include "core/reflect/Reflect.h"
@@ -18,6 +19,15 @@ enum class Facing2D {
     RM_ITEM(Label="動いた向き") Moved,
     RM_ITEM(Label="左右だけ (横から見る)") Sideways,
     RM_ITEM(Label="回転 (右が前)") Rotation,
+};
+
+// 群れ (A3): 初めて相手を見つけたときの、仲間への知らせ方。
+RM_ENUM(Label="知らせ方")
+enum class AiCall {
+    RM_ITEM(Label="しない") None,
+    RM_ITEM(Label="知らせる") Tell,
+    RM_ITEM(Label="声を出す") Shout,
+    RM_ITEM(Label="両方") Both,
 };
 
 RM_STRUCT(Label="目と耳")
@@ -42,6 +52,10 @@ struct AiSenses {
     float memory = 5.f;
     RM_PROPERTY(Edit, Label="見る間隔 (秒)", Tooltip="光線を撃って確かめる間隔 (AI ごとに少しずらします)。小さいほど早く気づきますが重くなります。0: 毎刻み", Min=0, Max=10, Step=0.05, Decimals=2)
     float interval = 0.1f;
+    RM_PROPERTY(Edit, Label="知らせ方", Tooltip="相手を初めて見つけた (見た・相手の音を聞いた) とき、仲間に。知らせる: 「知らせる距離」の中の同じチームの AI の黒板へ直に (壁を越える。受けた AI は「知らされた」)。声を出す: 自分の所で音を出す (それぞれの聞こえる距離の中の AI が聞いて、ここへ来る)。両方 / しない")
+    AiCall call = AiCall::Tell;
+    RM_PROPERTY(Edit, Label="知らせる距離", Tooltip="知らせる: この距離の中の、同じチームの AI に (スクリプトの rm::AI::Alert も)", Min=0, Max=100000, Step=0.5, Decimals=1)
+    float alertRange = 12.f;
     RM_PROPERTY(Edit, Label="2D の前", Tooltip="2D の物の前の向き。自動: 横から見る動く者は左右だけ、ほかは動いた向き / 回転: Transform 2D の回転で右 (+X) が前")
     Facing2D facing2D = Facing2D::Auto;
     RM_PROPERTY(Edit, Label="シーンビューに線", Tooltip="視界の扇・聞こえる円・見つけた相手への線をシーンビューに出します (ゲームには出ません)") bool lines = true;

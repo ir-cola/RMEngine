@@ -89,6 +89,25 @@ void Halt(Scene& scene, MoverKind kind, int id, Motion& m) {
 }
 
 // 頼んだ行き先に着いた (ナビの「着いた」)。
+// ナビメッシュの者: `p` に一番近いメッシュの上の点 (無い・まだ読んでいない: そのまま)。`from`: 自分 (どのメッシュか)。
+Vec3 OnMesh(Scene& scene, MoverKind kind, bool flat, Vec3 from, Vec3 p) {
+    if (kind != MoverKind::Agent) return p;
+    NavWorld* nav = game_x_navigation::FindNavWorld(scene);
+    const game_x_navigation::NavSettings* settings = scene.Setting<game_x_navigation::NavSettings>();
+    if (!nav || !settings || !nav->Loaded()) return p;
+    const Vec3 at = flat ? game_x_navigation::ToNav({from.x, from.y}) : from;
+    NavWorld::Mesh* m = nav->MeshAt(at, 0, flat);
+    if (!m || !m->mesh) return p;
+    const Vec3 want = flat ? game_x_navigation::ToNav({p.x, p.y}) : p;
+    const Vec3 half{4, 4, 4};
+    auto q = m->mesh->ClosestPoint(want, half, nav->Filter(*settings));
+    if (!q) q = m->mesh->ClosestPoint({(want.x + at.x) * 0.5f, (want.y + at.y) * 0.5f, (want.z + at.z) * 0.5f}, half, nav->Filter(*settings));
+    if (!q) return p;
+    if (!flat) return *q;
+    const Vec2 v = game_x_navigation::FromNav(*q);
+    return {v.x, v.y, 0};
+}
+
 bool Arrived(Scene& scene, MoverKind kind, int id) {
     const NavWorld* nav = game_x_navigation::FindNavWorld(scene);
     if (!nav) return false;
@@ -143,7 +162,7 @@ bool PatrolPoints(Scene& scene, const RuntimeRegistry* registry, int pathEntity,
     return !points.empty();
 }
 
-void Act(Scene& scene, const RuntimeRegistry* registry, SceneEntity& e, Vec3 self, const AiBrain& brain, const AiState& state, Board& board, Motion& m,
+bool Act(Scene& scene, const RuntimeRegistry* registry, SceneEntity& e, Vec3 self, const AiBrain& brain, const AiState& state, Board& board, Motion& m,
          float dt) {
     const int id = e.data.id;
     const MoverKind kind = MoverOf(e);
@@ -161,21 +180,25 @@ void Act(Scene& scene, const RuntimeRegistry* registry, SceneEntity& e, Vec3 sel
         m.searchAround = false;
         m.searchLeft = 0;
         m.searchCenter = board.known;
+        m.attackClock = 0;
+        m.attacks = 0;
         // 速さ (0: 部品のまま)。
         if (kind != MoverKind::None && state.action != AiAction::Script) {
             game_x_navigation::NavWorldOf(scene).SetSpeed(id, state.speed > 0 ? state.speed : std::numeric_limits<float>::quiet_NaN());
         }
     }
     if (m.going) m.goingTime += dt;
-    const bool moves = state.action == AiAction::Patrol || state.action == AiAction::Chase || state.action == AiAction::Search;
+    // (攻撃は動く者が無くても、その場で届く相手に合図する: 砲台)
+    const bool moves = state.action == AiAction::Patrol || state.action == AiAction::Chase || state.action == AiAction::Search || state.action == AiAction::Flee;
     if (moves && kind == MoverKind::None) {
         if (!m.warnedMover) {
             log::Warn("AI ({}): 状態「{}」で動くには「ナビの動く者」(か 横の / マス目の動く者) の部品が要ります", e.data.name, state.name);
             m.warnedMover = true;
         }
         board.arrived = false;
-        return;
+        return false;
     }
+    bool attacked = false;
     // 頼んだ行き先に着いた (か、長く着かない: あきらめる)。
     const bool reached = m.going && (Arrived(scene, kind, id) || m.goingTime > kGiveUp);
 
@@ -198,6 +221,43 @@ void Act(Scene& scene, const RuntimeRegistry* registry, SceneEntity& e, Vec3 sel
                 board.arrived = false;
             } else if (Arrived(scene, kind, id)) {
                 board.arrived = true;
+            }
+            break;
+        }
+        case AiAction::Attack: {
+            if (!board.aware) {
+                if (m.going) Halt(scene, kind, id, m);
+                board.arrived = false;
+                AttackDue(m.attackClock, state.attackInterval, dt, false);
+                break;
+            }
+            const bool inRange = board.seen && Distance(self, board.known) <= std::max(0.f, state.attackRange);
+            if (inRange) {
+                if (m.going || entered) Halt(scene, kind, id, m);
+                board.arrived = true;
+            } else {
+                if (kind != MoverKind::None && (!m.going || Distance(board.known, m.goal) > kRegoal)) GoTo(scene, kind, id, flat, board.known, m);
+                board.arrived = false;
+            }
+            if (AttackDue(m.attackClock, state.attackInterval, dt, inRange)) {
+                attacked = true;
+                ++m.attacks;
+            }
+            break;
+        }
+        case AiAction::Flee: {
+            const float keep = std::max(0.f, state.fleeDistance);
+            if (!board.aware || Distance(self, board.known) >= keep) {
+                if (m.going) Halt(scene, kind, id, m);
+                board.arrived = true;
+                break;
+            }
+            board.arrived = false;
+            if (!m.going || reached || Distance(board.known, m.fleeFrom) > kRegoal) {
+                // 相手から自分の向きへ、離れる距離より少し先 (着いたときに離れている)。
+                const Vec3 away = FleePoint(self, board.known, keep + 1.f, flat, {self.x - m.home.x, self.y - m.home.y, self.z - m.home.z});
+                GoTo(scene, kind, id, flat, OnMesh(scene, kind, flat, self, away), m);
+                m.fleeFrom = board.known;
             }
             break;
         }
@@ -288,6 +348,7 @@ void Act(Scene& scene, const RuntimeRegistry* registry, SceneEntity& e, Vec3 sel
             break;
         }
     }
+    return attacked;
 }
 
 }  // namespace rm::game_ai

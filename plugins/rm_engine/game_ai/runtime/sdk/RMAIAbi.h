@@ -7,6 +7,7 @@
 #define RM_PART_AI "rm_engine.game_ai.ai"
 #define RM_PART_AI_VERSION 1u
 #define RM_PART_AI_VERSION2 2u /* 版 2: 1 の後ろに、状態 (RmAiApi2) */
+#define RM_PART_AI_VERSION3 3u /* 版 3: 2 の後ろに、群れ (RmAiApi3) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,14 @@ typedef struct RmAiApi2 {
     /* ルールを待たずにその状態へ (次の刻みに移り、OnEvent("AIState") が届く)。0: 無い状態・ルールの無い AI */
     int (*setState)(void* ctx, uint64_t entity, const char* name);
 } RmAiApi2;
+
+/* 版 3 (段階 A3): 版 2 の表をそのまま先頭に持ち、後ろに足す。 */
+typedef struct RmAiApi3 {
+    RmAiApi2 v2;
+    /* 仲間に知らせる: self の部品「目と耳」の「知らせる距離」の中の、同じチームの AI へ (次の刻みに届く。受けた AI は「知らされた」)。
+       target: 相手 (0: 分からない)・at: その所。0: self が目と耳の AI でない (Play の最初の刻みの前も) */
+    int (*alert)(void* ctx, uint64_t self, uint64_t target, const float at[3]);
+} RmAiApi3;
 
 #ifdef __cplusplus
 }

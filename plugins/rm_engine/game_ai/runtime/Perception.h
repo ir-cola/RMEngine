@@ -82,8 +82,21 @@ struct BoardChange {
 // 1 刻み (`dt` 秒) 進める: 時間を足し、気づいたことを書き、覚えている時間を過ぎたら忘れる。
 BoardChange StepBoard(Board& b, const SenseInput& in, const SenseParams& p, float dt);
 
-// 仲間に知らされた (A3。`target`: 相手 (分からない: 0)・`at`: その所)。
+// 仲間に知らされた (A3。`target`: 相手 (分からない: 0)・`at`: その所)。「気づいている」になるのは次の StepBoard
+// (気づいていなかった AI には、そこで「気づいた」が出る)。
 void Alert(Board& b, int target, Vec3 at);
+
+// --- 群れ (A3) --------------------------------------------------------------------------------------------
+// 知らせを受けられる AI (部品「目と耳」の物)。
+struct Mate {
+    int entity = 0;
+    std::string_view team;
+    Vec3 at{0, 0, 0};
+    bool flat = false;
+};
+// `self` が `from` から知らせるとき、受ける仲間: 自分でない・同じチーム (空のチームは仲間がいない)・同じ空間 (2D / 3D)・
+// `range` の中。並びは `mates` の順。
+std::vector<int> AlertReceivers(std::span<const Mate> mates, int self, std::string_view team, Vec3 from, float range, bool flat);
 
 // 黒板の名前の値 (条件の式が読む。docs/GAME_AI.md 2 章の表: 日本語と英語の両方)。`self`: 自分の位置 (距離を出す)。
 // 決まった名前でも自分の値でもない: nullopt。

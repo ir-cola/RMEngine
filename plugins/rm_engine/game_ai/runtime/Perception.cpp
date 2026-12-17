@@ -136,7 +136,17 @@ void Alert(Board& b, int target, Vec3 at) {
         if (target != 0) b.target = target;
         b.known = at;
     }
-    b.aware = true;
+}
+
+std::vector<int> AlertReceivers(std::span<const Mate> mates, int self, std::string_view team, Vec3 from, float range, bool flat) {
+    std::vector<int> out;
+    if (team.empty() || range <= 0) return out;
+    for (const Mate& m : mates) {
+        if (m.entity == self || m.team != team || m.flat != flat) continue;
+        const float x = m.at.x - from.x, y = m.at.y - from.y, z = m.at.z - from.z;
+        if (x * x + y * y + z * z <= range * range) out.push_back(m.entity);
+    }
+    return out;
 }
 
 std::optional<double> BoardValue(const Board& b, Vec3 self, std::string_view name) {

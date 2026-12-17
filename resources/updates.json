@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.233",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 3): 状態の動きに「攻撃」(近づいて止まり、相手を向いて間の秒ごとに合図: スクリプトへ AIAttack・アニメーターへトリガー) と「逃げる」を足しました。部品「目と耳」の知らせ方 (知らせる / 声を出す) で、見つけた AI が仲間を呼びます。見本「AI の見本 (3D)」を足しました",
+          "en": "Game AI (stage 3): new Attack action (moves in, stops facing the target and signals every interval: AIAttack to scripts, a trigger to the animator) and Flee action. With the Eyes and ears call setting (tell / shout), an AI that finds the target calls its mates. New sample: AI Sample (3D)"
+        }
+      ]
+    },
+    {
       "version": "0.0.232",
       "date": "2026-12-17",
       "items": [

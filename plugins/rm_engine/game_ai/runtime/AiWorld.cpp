@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "platform/Shell.h"
+#include "rm_engine/game_ai/runtime/AiPorts.h"
 #include "rm_engine/game_x_navigation/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -10,7 +11,9 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <unordered_set>
+#include <utility>
 
 namespace rm::game_ai {
 
@@ -98,6 +101,22 @@ bool Clear(const Scene& scene, const physics::PhysicsWorld& physics, int self, i
     return true;
 }
 
+// 3D の物を `dir` (ワールド) の向きへ回す (上のまわりだけ。1 秒に `degrees` 度まで)。
+void TurnToward(Scene& scene, SceneEntity& e, Vec3 dir, float degrees) {
+    game_production::Component* c = e.FindComponent(reflect::TypeOf<space3d::Transform>().name);
+    if (!c || !c->Known() || dir.x * dir.x + dir.z * dir.z < 1e-6f) return;
+    auto* t = static_cast<space3d::Transform*>(c->value.Get());
+    const space3d::Mat4 parent = e.data.parent ? World3D(scene, e.data.parent) : space3d::Mat4{};
+    space3d::WorldPlacement want = space3d::Decompose(space3d::WorldMatrix(parent, *t), t->rotation);
+    const float to = std::atan2(dir.x, dir.z) * 180.f / std::numbers::pi_v<float>;  // (+Z が前)
+    float d = std::fmod(to - want.rotation.y, 360.f);
+    if (d > 180.f) d -= 360.f;
+    if (d < -180.f) d += 360.f;
+    if (std::abs(d) < 0.01f) return;
+    want.rotation.y += std::clamp(d, -degrees, degrees);
+    *t = space3d::FromWorld(*t, parent, want);
+}
+
 // アセットのバイト列 (書き出したゲーム: .rmpak / エディター: ファイル)。
 std::optional<std::string> AssetBytes(const game_production::AssetAccess* assets, const AssetRef& ref, std::string* err) {
     std::optional<std::string> bytes;
@@ -157,6 +176,13 @@ bool EyeOf(const Scene& scene, int entity, const AiSenses& s, const Vec3* facing
 
 void AiWorld::MakeNoise(Vec3 at, float loudness, int maker) { noises_.push_back({at, loudness, maker}); }
 
+bool AiWorld::Alert(int from, int target, Vec3 at) {
+    const Agent* a = Find(from);
+    if (!a || a->team.empty()) return false;
+    calls_.push_back({from, target, at});
+    return true;
+}
+
 bool AiWorld::SetState(int entity, std::string_view name) {
     Agent* a = Find(entity);
     if (!a || !a->rules) return false;
@@ -197,6 +223,24 @@ void AiWorld::Step(game_production::SystemContext& ctx) {
     // 聞く音 (この刻みまでに出た物)。
     recent_ = std::move(noises_);
     noises_.clear();
+    // 群れ: 前の刻みまでに出た知らせを届ける (受けた AI は、この刻みの黒板で「気づいた」)。
+    if (!calls_.empty()) {
+        std::vector<Mate> mates;
+        for (const auto& [mid, m] : agents_) {
+            if (!m.team.empty() && alive.contains(mid)) mates.push_back({mid, m.team, m.eye.position, m.eye.flat});
+        }
+        for (const Call& call : std::exchange(calls_, {})) {
+            Agent* from = Find(call.from);
+            if (!from) continue;
+            const std::vector<int> to = AlertReceivers(mates, call.from, from->team, from->eye.position, from->alertRange, from->eye.flat);
+            for (const int r : to) game_ai::Alert(agents_[r].board, call.target, call.at);
+            if (!to.empty() && !from->toldCall) {
+                from->toldCall = true;
+                const SceneEntity* fe = scene.Find(call.from);
+                log::Info("AI: 「{}」が仲間 {} 体に知らせました", fe ? fe->data.name : std::string(), to.size());
+            }
+        }
+    }
 
     std::unordered_set<int> seenAgents;
     game_production::ForEachComponent(scene, reflect::TypeOf<AiSenses>().name, [&](SceneEntity& e, game_production::Component& c) {
@@ -207,6 +251,8 @@ void AiWorld::Step(game_production::SystemContext& ctx) {
         auto [it, fresh] = agents_.try_emplace(id);
         Agent& a = it->second;
         if (fresh) a.clock = FirstCheck(id, s.interval);
+        a.team = s.team;
+        a.alertRange = s.alertRange;
         // 2D の動いた向き (少しでも動いたら)。
         Vec3 here{0, 0, 0};
         if (PositionOf(scene, id, here)) {
@@ -267,6 +313,11 @@ void AiWorld::Step(game_production::SystemContext& ctx) {
             }
         }
         if (change.lost && ctx.events) ctx.events->push_back({id, kLostEvent, 0, "", before});
+        // 群れ: 相手を自分で見つけた (見た・相手の音を聞いた) ときだけ知らせる (知らされて気づいた AI は知らせ直さない: 広がり続けない)。
+        if (change.noticed && (a.board.seen || in.heardMaker != 0)) {
+            if (s.call == AiCall::Tell || s.call == AiCall::Both) calls_.push_back({id, a.board.target, a.board.known});
+            if (s.call == AiCall::Shout || s.call == AiCall::Both) noises_.push_back({eye.position, 1.f, id});
+        }
     });
     // 部品「AI」: ルールで状態を決め、動く (目と耳の無い物も黒板を持つ: 時間・自分の値)。
     std::unordered_set<int> brains;
@@ -348,7 +399,30 @@ void AiWorld::Think(game_production::SystemContext& ctx, SceneEntity& e, const A
         enter(to);
     }
     // 状態の動き (ナビの行き先と速さ)。
-    Act(ctx.scene, ctx.registry, e, a.eye.position, brain, rules.states[static_cast<size_t>(a.board.state)], a.board, a.motion, ctx.dt);
+    const AiState& state = rules.states[static_cast<size_t>(a.board.state)];
+    const bool attacked = Act(ctx.scene, ctx.registry, e, a.eye.position, brain, state, a.board, a.motion, ctx.dt);
+    if (state.action == AiAction::Attack && a.board.arrived) {
+        // 届いている: 相手を向く (3D: 回す。ナビは止まっている間は向きを書かない / 2D: 前の向き)。
+        const Vec3 to{a.board.known.x - a.eye.position.x, a.board.known.y - a.eye.position.y, a.board.known.z - a.eye.position.z};
+        if (a.eye.flat) {
+            if (to.x * to.x + to.y * to.y > 1e-6f) a.facing = Normalize({to.x, to.y, 0});
+        } else {
+            TurnToward(ctx.scene, e, to, 540.f * ctx.dt);
+        }
+    }
+    if (attacked) {
+        if (ctx.events) ctx.events->push_back({id, kAttackEvent, static_cast<double>(a.motion.attacks), state.name, a.board.target});
+        if (!state.attackTrigger.empty() && ctx.registry) {
+            for (const auto& s : ctx.registry->Contributions<AttackSignalInfo>(kAttackSignalPoint)) {
+                if (s.item->send) s.item->send(ctx.scene, id, state.attackTrigger);
+            }
+        }
+        if (!a.toldAttack) {
+            a.toldAttack = true;
+            const SceneEntity* t = a.board.target ? ctx.scene.Find(a.board.target) : nullptr;
+            log::Info("AI: 「{}」が{}に攻撃の合図を送りました", e.data.name, t ? "「" + t->data.name + "」" : std::string("相手"));
+        }
+    }
 }
 
 AiWorld& AiWorldOf(Scene& scene) { return scene.PlayState<AiWorld>(kWorldKey); }

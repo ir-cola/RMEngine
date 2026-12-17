@@ -432,12 +432,15 @@ private:
             });
         }
         y += kHead + 8;
-        const std::wstring actions[] = {Tr(L"待つ"), Tr(L"見回り"), Tr(L"追う"), Tr(L"探す"), Tr(L"任せる")};
-        const std::wstring_view actionLabels[] = {actions[0], actions[1], actions[2], actions[3], actions[4]};
+        // (並びは AiAction と同じ)
+        const std::wstring actions[] = {Tr(L"待つ"), Tr(L"見回り"), Tr(L"追う"), Tr(L"探す"), Tr(L"任せる"), Tr(L"攻撃"), Tr(L"逃げる")};
+        const std::wstring_view actionLabels[] = {actions[0], actions[1], actions[2], actions[3], actions[4], actions[5], actions[6]};
         const std::wstring actionTips[] = {Tr(L"待つ: その場で止まる"), Tr(L"見回り: 部品「AI」の「見回る道」の点を順に (道が無ければ、始めにいた所のまわりをうろうろ)"),
                                            Tr(L"追う: 相手 (見えなければ最後に分かった所) へ"), Tr(L"探す: 最後に分かった所へ行き、まわりを見回す"),
-                                           Tr(L"スクリプトにまかせる: AI は動かさない (ナビもスクリプトが)")};
-        const std::wstring_view actionTipViews[] = {actionTips[0], actionTips[1], actionTips[2], actionTips[3], actionTips[4]};
+                                           Tr(L"スクリプトにまかせる: AI は動かさない (ナビもスクリプトが)"),
+                                           Tr(L"攻撃: 届く距離まで近づき、相手を向いて止まり、間の秒ごとに合図 (スクリプトへ AIAttack・アニメーターへトリガー)"),
+                                           Tr(L"逃げる: 相手から離れる距離まで離れる")};
+        const std::wstring_view actionTipViews[] = {actionTips[0], actionTips[1], actionTips[2], actionTips[3], actionTips[4], actionTips[5], actionTips[6]};
         const int first = data.states.empty() ? -1 : data.initial.empty() ? 0 : [&] {
             for (size_t i = 0; i < data.states.size(); ++i) {
                 if (data.states[i].name == data.initial) return static_cast<int>(i);
@@ -456,7 +459,7 @@ private:
                 Edit(host, "最初の状態", 0, [name](AiRules& a) { a.initial = name; });
             }
             cx += kIcon + 4;
-            const float nameW = std::floor(wdt * 0.18f), actW = std::min(330.f, std::floor(wdt * 0.42f));
+            const float nameW = std::floor(wdt * 0.18f), actW = std::min(440.f, std::floor(wdt * 0.5f));
             std::string name = s.name;
             const uint64_t nameMerge = MergeOf(std::format("s{}/name", i));
             if (NameField(c, {cx, y, nameW, kRow}, name, {ref_, i, s.name, nameMerge})) {
@@ -500,6 +503,45 @@ private:
                     const int n = static_cast<int>(std::lround(points));
                     Edit(host, "見回す点の数", MergeOf(std::format("s{}/points", i)), [i, n](AiRules& a) {
                         if (i < a.states.size()) a.states[i].searchPoints = n;
+                    });
+                }
+                y += kRow + 4;
+            }
+            if (s.action == AiAction::Attack) {
+                // 攻撃: 届く距離・間の秒・アニメのトリガー。
+                float sx = x + kIcon + 4;
+                Label(c, {sx, y, 64, kRow}, Tr(L"届く距離"), theme::TextDim);
+                float range = s.attackRange;
+                if (w::NumberField(c, "range", {sx + 64, y, 52, kRow}, range, 0.f, 100000.f, Text(std::format("ar{}", i)))) {
+                    Edit(host, "届く距離", MergeOf(std::format("s{}/range", i)), [i, range](AiRules& a) {
+                        if (i < a.states.size()) a.states[i].attackRange = range;
+                    });
+                }
+                sx += 126;
+                Label(c, {sx, y, 50, kRow}, Tr(L"間の秒"), theme::TextDim);
+                float interval = s.attackInterval;
+                if (w::NumberField(c, "interval", {sx + 50, y, 52, kRow}, interval, 0.f, 3600.f, Text(std::format("ai{}", i)))) {
+                    Edit(host, "間の秒", MergeOf(std::format("s{}/interval", i)), [i, interval](AiRules& a) {
+                        if (i < a.states.size()) a.states[i].attackInterval = interval;
+                    });
+                }
+                sx += 112;
+                Label(c, {sx, y, 104, kRow}, Tr(L"アニメのトリガー"), theme::TextDim);
+                std::string trigger = s.attackTrigger;
+                if (w::TextField(c, "trigger", {sx + 104, y, std::max(60.f, x + wdt - (sx + 104)), kRow}, trigger, Tr(L"(入れない)"))) {
+                    Edit(host, "アニメのトリガー", MergeOf(std::format("s{}/trigger", i)), [i, trigger](AiRules& a) {
+                        if (i < a.states.size()) a.states[i].attackTrigger = trigger;
+                    });
+                }
+                y += kRow + 4;
+            } else if (s.action == AiAction::Flee) {
+                // 逃げる: 離れる距離。
+                const float sx = x + kIcon + 4;
+                Label(c, {sx, y, 80, kRow}, Tr(L"離れる距離"), theme::TextDim);
+                float away = s.fleeDistance;
+                if (w::NumberField(c, "flee", {sx + 80, y, 52, kRow}, away, 0.f, 100000.f, Text(std::format("fd{}", i)))) {
+                    Edit(host, "離れる距離", MergeOf(std::format("s{}/flee", i)), [i, away](AiRules& a) {
+                        if (i < a.states.size()) a.states[i].fleeDistance = away;
                     });
                 }
                 y += kRow + 4;

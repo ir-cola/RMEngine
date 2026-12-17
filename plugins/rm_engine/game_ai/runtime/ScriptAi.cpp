@@ -85,12 +85,19 @@ int SetStateApi(void* ctx, uint64_t e, const char* name) {
 }
 
 constexpr RmAiApi kTable{&MakeNoiseApi, &CanSeeApi, &IsAwareApi, &TargetApi, &LastKnownApi, &ValueApi, &SetValueApi};
+int AlertApi(void* ctx, uint64_t self, uint64_t target, const float at[3]) {
+    Scene* s = SceneOf(ctx);
+    AiWorld* w = s && IdOk(self) && at ? FindAiWorld(*s) : nullptr;
+    return w && w->Alert(static_cast<int>(self), IdOk(target) ? static_cast<int>(target) : 0, {at[0], at[1], at[2]}) ? 1 : 0;
+}
+
 constexpr RmAiApi2 kTable2{kTable, &StateApi, &SetStateApi};
+constexpr RmAiApi3 kTable3{kTable2, &AlertApi};
 
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptAiPart() {
-    static const game_production::ScriptApiPart part{RM_PART_AI, RM_PART_AI_VERSION2, &kTable2};
+    static const game_production::ScriptApiPart part{RM_PART_AI, RM_PART_AI_VERSION3, &kTable3};
     return part;
 }
 

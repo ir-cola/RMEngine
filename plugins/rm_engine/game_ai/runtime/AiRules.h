@@ -37,7 +37,7 @@ struct AiValue {
     RM_PROPERTY(Edit, Label="初めの値", Tooltip="ゲームが始まったときの値 (真偽は 0 / 1)") float value = 0.f;
 };
 
-// 状態の動き。(並びは保存に使う。A3 の攻撃・逃げるは後ろに足す)
+// 状態の動き。(並びは保存に使う: 足すときは後ろに)
 RM_ENUM(Label="動き")
 enum class AiAction {
     RM_ITEM(Label="待つ") Wait,
@@ -45,19 +45,29 @@ enum class AiAction {
     RM_ITEM(Label="追う") Chase,
     RM_ITEM(Label="探す") Search,
     RM_ITEM(Label="スクリプトにまかせる") Script,
+    RM_ITEM(Label="攻撃") Attack,
+    RM_ITEM(Label="逃げる") Flee,
 };
 
 RM_STRUCT(Label="AI の状態")
 struct AiState {
     RM_PROPERTY(Edit, Label="名前", Tooltip="ルールの「元」「先」で使う名前 (見回り・追う …)。スクリプトの rm::AI(self).State() もこの名前") std::string name;
     RM_PROPERTY(Edit, Label="動き",
-                Tooltip="待つ: その場で止まる / 見回り: 部品「AI」の「見回る道」の点を順に (道が無ければ、始めにいた所のまわりをうろうろ) / 追う: 相手 (見えなければ最後に分かった所) へ / 探す: 最後に分かった所へ行き、まわりを見回す / スクリプトにまかせる: AI は動かさない (ナビもスクリプトが)")
+                Tooltip="待つ: その場で止まる / 見回り: 部品「AI」の「見回る道」の点を順に (道が無ければ、始めにいた所のまわりをうろうろ) / 追う: 相手 (見えなければ最後に分かった所) へ / 探す: 最後に分かった所へ行き、まわりを見回す / スクリプトにまかせる: AI は動かさない (ナビもスクリプトが) / 攻撃: 届く距離まで近づき、相手を向いて止まり、間の秒ごとに合図 (スクリプトへ AIAttack・アニメーターへトリガー) / 逃げる: 相手から離れる距離まで離れる")
     AiAction action = AiAction::Wait;
     RM_PROPERTY(Edit, Label="速さ", Tooltip="ナビの動く者の速さ (1 秒に進む長さ)。0: 部品「ナビの動く者」の速さのまま", Min=0, Max=1000, Step=0.1) float speed = 0.f;
     RM_PROPERTY(Edit, Label="見回す半径", Tooltip="探す: 最後に分かった所のまわりの、この半径の中の点を見て回る", Min=0, Max=1000, Step=0.1, ShowIf="action=Search")
     float searchRadius = 4.f;
     RM_PROPERTY(Edit, Label="見回す点の数", Tooltip="探す: 最後に分かった所に着いてから、まわりの点をいくつ回るか (回り終えると「着いた」が 1)", Min=0, Max=100, ShowIf="action=Search")
     int searchPoints = 3;
+    RM_PROPERTY(Edit, Label="届く距離", Tooltip="攻撃: 相手がこの距離の中で見えていると、止まって相手を向き、合図を送ります。遠い・見えないときは近づきます (「着いた」は届いている間 1)", Min=0, Max=100000, Step=0.1, ShowIf="action=Attack")
+    float attackRange = 2.f;
+    RM_PROPERTY(Edit, Label="間の秒", Tooltip="攻撃: 合図を送る間 (秒)。届いたらすぐ 1 回目", Min=0, Max=3600, Step=0.1, ShowIf="action=Attack")
+    float attackInterval = 1.2f;
+    RM_PROPERTY(Edit, Label="アニメのトリガー", Tooltip="攻撃: 合図のときに、同じ物の部品「アニメーター」の状態とルールのこのトリガーを入れます (空: 入れない)。スクリプトにはいつも OnEvent(\"AIAttack\") が届きます", ShowIf="action=Attack")
+    std::string attackTrigger = "attack";
+    RM_PROPERTY(Edit, Label="離れる距離", Tooltip="逃げる: 相手 (分かっている所) から、この距離まで離れます (離れている間「着いた」が 1)", Min=0, Max=100000, Step=0.5, ShowIf="action=Flee")
+    float fleeDistance = 10.f;
 };
 
 RM_STRUCT(Label="AI のルール")
@@ -128,5 +138,11 @@ void EnterState(Board& b, int state);
 int NextPatrolPoint(int count, int current, int& dir, bool closed);
 // うろうろ・探すの点を選ぶ種 (エンティティと何回目かから。リプレイで同じ点)。
 uint32_t WanderSeed(int entity, uint32_t count);
+
+// 攻撃 (A3): 合図を送る番か。`clock` は次の合図までの秒 (状態に入ったら 0: 届いたらすぐ)。届いていない間も時間は進む。
+bool AttackDue(float& clock, float interval, float dt, bool inRange);
+// 逃げる (A3): 相手 `threat` から自分 `self` の向きへ、相手から `distance` の所。3D は高さを見ない (自分の高さ)・
+// 2D (`flat`) は平面。自分が相手と同じ所: `fallback` の向き (長さは問わない。0: +X)。
+Vec3 FleePoint(Vec3 self, Vec3 threat, float distance, bool flat, Vec3 fallback);
 
 }  // namespace rm::game_ai

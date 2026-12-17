@@ -9,6 +9,9 @@
 //   追う                相手 (見えていれば今の位置・見失えば最後に分かった所) へ。相手が少し動いたら行き先を直す
 //   探す                最後に分かった所へ行き、着いたら「見回す半径」の中の点を「見回す点の数」だけ回る。回り終えると「着いた」
 //   スクリプトにまかせる 何もしない (ナビもスクリプトが動かす)
+//   攻撃 (A3)           相手が「届く距離」の中で見えていれば止まり (向くのは呼ぶ側)、「間の秒」ごとに合図 (返り値)。
+//                       届かない・見えないときは、追うと同じに近づく。動く者が無い物 (砲台) は、その場で
+//   逃げる (A3)         相手 (分かっている所) から「離れる距離」の所へ。離れたら止まって「着いた」
 
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_ai/runtime/AiRules.h"
@@ -37,6 +40,9 @@ struct Motion {
     Vec3 home{0, 0, 0};        // 始めにいた所 (うろうろの真ん中)
     bool homeSet = false;
     bool halted = false;       // ナビに止まってもらった (次に歩くときに続けてもらう)
+    float attackClock = 0;     // 攻撃: 次の合図までの秒
+    int attacks = 0;           // 攻撃: この状態で送った合図の数
+    Vec3 fleeFrom{0, 0, 0};    // 逃げる: 行き先を決めたときの相手の所
     bool warnedMover = false, warnedPath = false;
 };
 
@@ -44,8 +50,8 @@ struct Motion {
 enum class MoverKind { None, Agent, Side, Grid };
 MoverKind MoverOf(const game_production::SceneEntity& e);
 
-// 状態の動きを 1 刻み。`self`: 物の今の位置。`board.arrived` を書く。
-void Act(game_production::Scene& scene, const RuntimeRegistry* registry, game_production::SceneEntity& e, Vec3 self, const AiBrain& brain,
+// 状態の動きを 1 刻み。`self`: 物の今の位置。`board.arrived` を書く。返す: 攻撃の合図を送った (この刻み)。
+bool Act(game_production::Scene& scene, const RuntimeRegistry* registry, game_production::SceneEntity& e, Vec3 self, const AiBrain& brain,
          const AiState& state, Board& board, Motion& m, float dt);
 
 // 見回りの道の点 (ワールド) と、それぞれの待つ秒。道が使えない: false (`closed`: 輪か円)。

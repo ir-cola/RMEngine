@@ -4,6 +4,8 @@
 //   2 見る番の AI は、気づくタグの物を見る (距離 → 角度 → 物理の光線で隠れるか)。届いた音を聞く。黒板を進める
 //   3 気づいた / 忘れたら、その AI のスクリプトへ OnEvent("AINoticed") / OnEvent("AILost")
 //   4 部品「AI」の物は、ルール (.rmai) を上から調べて状態を決め (移ったら OnEvent("AIState"))、状態の動きをする (AiMove.h)
+//   群れ (A3): 初めて相手を見つけた AI は、知らせ方で仲間に知らせる (次の刻みの始めに届く) / 声を出す (次の刻みに聞く)
+//   攻撃 (A3): 合図ごとに OnEvent("AIAttack") と、口 kAttackSignalPoint (AiPorts.h: アニメーターのトリガー)
 // 設計 docs/GAME_AI.md 4 章。計算は Perception.h と AiRules.h (純粋)。
 
 #include "rm_engine/game_ai/runtime/AiMove.h"
@@ -25,6 +27,7 @@ namespace rm::game_ai {
 inline constexpr char kNoticedEvent[] = "AINoticed";  // 気づいた (e.entity = 相手 (いない: 無効)・e.text = "sight" / "hearing" / "alert")
 inline constexpr char kLostEvent[] = "AILost";        // 忘れた (覚えている時間を過ぎた)
 inline constexpr char kStateEvent[] = "AIState";      // 状態が変わった (e.text = 新しい状態の名前・e.number = その番号・e.entity = 相手)
+inline constexpr char kAttackEvent[] = "AIAttack";    // 攻撃の合図 (e.entity = 相手・e.number = この状態で何回目か・e.text = 状態の名前)
 
 // 物の目の所と前 (ワールド)。2D の物は平面の (x, y, 0)。
 struct Eye {
@@ -60,6 +63,10 @@ public:
         int forced = -1;                               // スクリプトの SetState (次の刻みの始めに移る)
         bool toldState = false;                        // (ログは初めて状態が変わったときだけ)
         Motion motion;
+        // 群れ (A3): 部品「目と耳」のチームと知らせる距離 (最後の刻みのもの。スクリプトの Alert が使う)。
+        std::string team;
+        float alertRange = 0;
+        bool toldCall = false, toldAttack = false;     // (ログは初めてのときだけ)
     };
     struct Noise {
         Vec3 at{0, 0, 0};
@@ -72,6 +79,8 @@ public:
     void MakeNoise(Vec3 at, float loudness, int maker);
     // スクリプト: ルールを待たずに名前の状態へ (次の刻みに移る)。無い状態・ルールの無い AI: false。
     bool SetState(int entity, std::string_view name);
+    // 仲間に知らせる (A3。次の刻みの始めに、`from` の「知らせる距離」の中の同じチームの AI へ)。`from` が目と耳の AI でない: false。
+    bool Alert(int from, int target, Vec3 at);
 
     Agent* Find(int entity);
     const Agent* Find(int entity) const;
@@ -86,6 +95,11 @@ private:
     std::unordered_map<int, Agent> agents_;
     std::vector<Noise> noises_;   // まだ聞いていない音
     std::vector<Noise> recent_;   // 最後の刻みに聞いた音
+    struct Call {
+        int from = 0, target = 0;
+        Vec3 at{0, 0, 0};
+    };
+    std::vector<Call> calls_;     // まだ届けていない知らせ
     uint64_t steps_ = 0;
 };
 
