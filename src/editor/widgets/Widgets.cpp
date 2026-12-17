@@ -1382,6 +1382,47 @@ void DrawCanvasPicture(ui::Context& c, const Rect& r, ID2D1Bitmap* bitmap, bool 
     p.StrokeRect(r, theme::CanvasEdge(), 1.f);
 }
 
+float PressurePad(ui::Context& c, const Rect& r, PressurePadState& st, const std::function<float(float)>& radius) {
+    auto& p = c.P();
+    DrawSurface(c, r, Surface::Sunken, 4.f);
+    const ui::Input& in = c.In();
+    float now = -1.f;
+    if (c.MousePressed() && c.IsHovered(r)) {
+        st.drawing = true;
+        st.strokes.emplace_back();
+        if (st.strokes.size() > 60) st.strokes.erase(st.strokes.begin());  // (古い線から忘れる)
+    }
+    if (st.drawing) {
+        auto& stroke = st.strokes.back();
+        bool any = false;
+        for (const ui::PenSample& s : in.pen) {
+            if (!s.down) continue;
+            stroke.push_back({s.x - r.x, s.y - r.y, s.pressure});
+            if (s.source == ui::PenSource::Pen) now = s.pressure;
+            any = true;
+        }
+        if (!any && in.down[0]) stroke.push_back({in.mouseX - r.x, in.mouseY - r.y, 1.f});
+        if (!in.down[0]) st.drawing = false;
+        c.RequestRedraw();
+    }
+    c.PushClip(r.Inset(1));
+    for (const auto& stroke : st.strokes) {
+        for (size_t i = 0; i < stroke.size(); ++i) {
+            const auto& b = stroke[i];
+            const auto& a = i > 0 ? stroke[i - 1] : b;
+            const float ra = std::max(radius ? radius(a.pressure) : 2.f, 0.3f), rb = std::max(radius ? radius(b.pressure) : 2.f, 0.3f);
+            const float len = std::hypot(b.x - a.x, b.y - a.y);
+            const int n = std::clamp(static_cast<int>(len / std::max(0.5f, std::min(ra, rb) * 0.35f)), 1, 200);
+            for (int k = i > 0 ? 1 : 0; k <= n; ++k) {
+                const float t = static_cast<float>(k) / static_cast<float>(n);
+                p.FillCircle(r.x + a.x + (b.x - a.x) * t, r.y + a.y + (b.y - a.y) * t, ra + (rb - ra) * t, theme::Text);
+            }
+        }
+    }
+    c.PopClip();
+    return now;
+}
+
 void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius) {
     auto& p = c.P();
     const float r = std::max(radius, 1.f);

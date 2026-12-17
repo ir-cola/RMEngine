@@ -3,6 +3,46 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.188",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペンと消しゴムに「濃度」を足しました。低くすると、同じ所をこするほど濃く (消しゴムはよく消える) なり、不透明度で止まります",
+          "en": "Illustration: added Density to the pen and eraser. Lower it and rubbing the same spot builds up (or erases more), stopping at the opacity"
+        }
+      ]
+    },
+    {
+      "version": "0.0.187",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 道具の設定の太さと、レイヤーの不透明度を小数第 1 位まで (0.1 刻み) にしました。打った値もドラッグも [ ] も 0.1 の桁でそろいます",
+          "en": "Illustration: tool sizes and layer opacity now go to one decimal place (0.1 steps); typed values, dragging and [ ] all stay on 0.1"
+        }
+      ]
+    },
+    {
+      "version": "0.0.186",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: キャンバスの上に 元に戻す / やり直し のボタンを置きました (Ctrl+Z / Ctrl+Y と同じ。押せないときは灰色)",
+          "en": "Illustration: added Undo / Redo buttons above the canvas (same as Ctrl+Z / Ctrl+Y; greyed out when unavailable)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.185",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ファイル ▸ イラストの設定… を足しました。筆圧のカーブ (試し書きしながら合わせられます)・ペンの読み方 (Hub のオプションから移しました)・道具ごとの筆圧・Undo の上限を決められます",
+          "en": "Illustration: added File > Illustration settings…, with a pressure curve you can tune while test-writing, pen input (moved here from the Hub options), per-tool pressure and the undo limit"
+        }
+      ]
+    },
+    {
       "version": "0.0.184",
       "date": "2026-12-17",
       "items": [

@@ -4,6 +4,7 @@
 #include "Test.h"
 
 #include "core/paint/Hsv.h"
+#include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
 
@@ -52,6 +53,49 @@ RM_TEST(PaintStrokeDoesNotBuildUpWithinOneStroke) {
     p.Dab(8, 8, 3, 1, 1);
     p.End();
     CHECK(r.At(8, 8).a >= 191 && r.At(8, 8).a <= 192);  // 0.5 + 0.5 x 0.5 = 0.75
+}
+
+RM_TEST(PaintDensityBuildsUpToTheOpacity) {
+    // 濃度 (flow) 30%・不透明度 50%: 1 回目は薄く、同じ所をこするほど濃くなり、50% で止まる。
+    Raster r(16, 16);
+    MaskedPaint p;
+    p.Begin(&r, {.color = {0, 0, 255, 255}, .opacity = 0.5f, .flow = 0.3f});
+    p.Dab(8, 8, 3, 1, 1);
+    const int first = r.At(8, 8).a;
+    CHECK(first >= 37 && first <= 39);  // 0.3 x 0.5 = 0.15
+    p.Dab(8, 8, 3, 1, 1);
+    const int second = r.At(8, 8).a;
+    CHECK(second > first);
+    for (int i = 0; i < 200; ++i) p.Dab(8, 8, 3, 1, 1);
+    CHECK(r.At(8, 8).a == 128);  // 不透明度で止まる (越えない)
+    p.End();
+    // 濃度 1 は前と同じ (重ねても濃くならない)。
+    Raster q(16, 16);
+    p.Begin(&q, {.color = {0, 0, 255, 255}, .opacity = 0.5f, .flow = 1.f});
+    p.Dab(8, 8, 3, 1, 1);
+    p.Dab(8, 8, 3, 1, 1);
+    CHECK(q.At(8, 8).a == 128);
+    p.End();
+    // 消しゴムも: 濃度 50% で 1 回は半分ほど、こすると全部消える。
+    Raster e(16, 16, {10, 20, 30, 255});
+    p.Begin(&e, {.erase = true, .flow = 0.5f});
+    p.Dab(8, 8, 3, 1, 1);
+    CHECK(e.At(8, 8).a >= 126 && e.At(8, 8).a <= 129);
+    for (int i = 0; i < 100; ++i) p.Dab(8, 8, 3, 1, 1);
+    CHECK(e.At(8, 8).a == 0);
+    p.End();
+}
+
+RM_TEST(PaintDabFlowMatchesOnePassDensity) {
+    CHECK(DabFlow(1.f, 0.1f) == 1.f);
+    CHECK(DabFlow(0.f, 0.1f) == 0.f);
+    // 1 / spacing 回重ねると、ちょうど「濃度」になる。
+    for (const float spacing : {0.05f, 0.1f, 0.25f}) {
+        const float f = DabFlow(0.3f, spacing);
+        float m = 0;
+        for (int i = 0; i < static_cast<int>(std::round(1.f / spacing)); ++i) m += (1.f - m) * f;
+        CHECK(std::fabs(m - 0.3f) < 1e-3f);
+    }
 }
 
 RM_TEST(PaintEraseAndLockAlpha) {
@@ -291,3 +335,47 @@ RM_TEST(CurveSmootherShortStrokes) {
     const std::vector<StrokePoint> back = Smooth({{0, 0, 1}, {20, 0, 1}, {0, 0.5f, 1}, {20, 1, 1}});
     for (const StrokePoint& q : back) CHECK(q.x > -6.f && q.x < 26.f && std::fabs(q.y) < 6.f);
 }
+
+// 筆圧のカーブ: まっすぐはそのまま。点を通り、両端は 0 と 1 の所。上がり続ける点なら曲線も下がらない。
+RM_TEST(PaintPressureCurveLinearAndThroughPoints) {
+    const std::vector<CurvePoint> line = LinearCurve();
+    for (float x : {0.f, 0.1f, 0.5f, 0.77f, 1.f}) CHECK(std::abs(EvalCurve(line, x) - x) < 1e-5f);
+    CHECK(EvalCurve(line, -1.f) == 0.f);  // (外は端)
+    CHECK(EvalCurve(line, 2.f) == 1.f);
+    // 柔らかい (弱い力で強く): 点を通る。
+    const std::vector<CurvePoint> soft = NormalizeCurve({{0, 0}, {0.3f, 0.6f}, {1, 1}});
+    CHECK(soft.size() == 3u);
+    CHECK(std::abs(EvalCurve(soft, 0.3f) - 0.6f) < 1e-5f);
+    CHECK(EvalCurve(soft, 0.15f) > 0.15f);
+    // 上がり続ける点 → 曲線も下がらない (行き過ぎない)。
+    const std::vector<CurvePoint> steep = NormalizeCurve({{0, 0}, {0.1f, 0.9f}, {0.2f, 0.95f}, {1, 1}});
+    float last = -1;
+    for (int i = 0; i <= 200; ++i) {
+        const float y = EvalCurve(steep, i / 200.f);
+        CHECK(y >= last - 1e-6f);
+        CHECK(y >= 0.f && y <= 1.f);
+        last = y;
+    }
+    // 両端の上下は効く (一番弱くても 0.2・一番強くても 0.8)。
+    const std::vector<CurvePoint> ends = NormalizeCurve({{0, 0.2f}, {1, 0.8f}});
+    CHECK(std::abs(EvalCurve(ends, 0.f) - 0.2f) < 1e-5f);
+    CHECK(std::abs(EvalCurve(ends, 1.f) - 0.8f) < 1e-5f);
+}
+
+// 形を整える: 並べ替え・0..1 に収める・両端を x = 0 / 1 に・近すぎる点を捨てる・数の上限・少なすぎるとまっすぐ。
+RM_TEST(PaintPressureCurveNormalize) {
+    const std::vector<CurvePoint> n = NormalizeCurve({{0.9f, 0.5f}, {0.5f, 2.f}, {0.1f, -1.f}});
+    CHECK(n.size() == 3u);
+    CHECK((n[0] == CurvePoint{0.f, 0.f}));   // (x 0.1 → 0、y -1 → 0)
+    CHECK((n[1] == CurvePoint{0.5f, 1.f}));  // (y 2 → 1)
+    CHECK((n[2] == CurvePoint{1.f, 0.5f}));
+    CHECK(NormalizeCurve({}) == LinearCurve());
+    CHECK(NormalizeCurve({{0.5f, 0.5f}}) == LinearCurve());
+    CHECK(NormalizeCurve({{0, 0}, {0.5f, 0.5f}, {0.505f, 0.6f}, {1, 1}}).size() == 3u);  // (近すぎる点)
+    std::vector<CurvePoint> many;
+    for (int i = 0; i <= 20; ++i) many.push_back({i / 20.f, i / 20.f});
+    const std::vector<CurvePoint> capped = NormalizeCurve(many);
+    CHECK(capped.size() == kMaxCurvePoints);
+    CHECK(capped.back().x == 1.f);
+}
+

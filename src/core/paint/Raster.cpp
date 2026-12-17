@@ -250,6 +250,7 @@ void MaskedPaint::Begin(Raster* target, Paint paint) {
     target_ = target;
     paint_ = paint;
     paint_.opacity = std::clamp(paint_.opacity, 0.f, 1.f);
+    paint_.flow = std::clamp(paint_.flow, 0.f, 1.f);
     tiles_.clear();
     dirty_ = {};
     tilesX_ = target ? (target->Width() + kTile - 1) / kTile : 0;
@@ -266,7 +267,7 @@ MaskedPaint::Tile& MaskedPaint::TileAt(int tx, int ty) {
 }
 
 template <class F>
-void MaskedPaint::CoverRect(IRect r, F coverage) {
+void MaskedPaint::CoverRect(IRect r, F coverage, float flow) {
     if (!target_) return;
     r = r.Intersect(target_->Bounds());
     if (r.Empty()) return;
@@ -282,7 +283,14 @@ void MaskedPaint::CoverRect(IRect r, F coverage) {
                     if (c <= 0) continue;
                     if (!tile) tile = &TileAt(tx, ty);
                     uint8_t& m = tile->mask[static_cast<size_t>(y - tr.y0) * tr.Width() + (x - tr.x0)];
-                    m = std::max(m, ToByte(std::min(c, 1.f) * 255.f));
+                    const uint8_t to = ToByte(std::min(c, 1.f) * 255.f);
+                    if (flow >= 1.f) {
+                        m = std::max(m, to);
+                    } else if (to > m) {
+                        // 近づける。8 ビットの丸めで止まらないように、少なくとも 1 は進める。
+                        const int step = std::max(1, static_cast<int>(std::lround((to - m) * flow)));
+                        m = static_cast<uint8_t>(std::min<int>(to, m + step));
+                    }
                 }
             }
         }
@@ -327,7 +335,7 @@ void MaskedPaint::Dab(float cx, float cy, float radius, float hardness, float st
         const float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
         const float d = std::sqrt(dx * dx + dy * dy);
         return std::clamp((reach - d) / soft, 0.f, 1.f) * strength;
-    });
+    }, paint_.flow);
 }
 
 void MaskedPaint::FillRect(float x0, float y0, float x1, float y1) {

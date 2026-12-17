@@ -10,6 +10,8 @@
 #include "platform/Shell.h"
 #include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
+#include "rm_engine/illustration/editor/BrushSize.h"
+#include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
 #include "rm_engine/illustration/editor/PictureExport.h"
@@ -45,6 +47,31 @@ std::optional<paint::Raster> FakeDecode(std::string_view b) {
 }
 
 }  // namespace
+
+static float RoundTenthExpect(float v) { return std::round(v * 10.f) / 10.f; }
+
+// [ ] の太さの刻み: 10 より下は整数へ 1 ずつ・10 から上は 1.15 倍 (0.1 の桁)・1〜上限。
+RM_TEST(IllustBrushSizeBracketSteps) {
+    using rm::illustration::NextBrushSize;
+    CHECK(NextBrushSize(6.f, true, 500.f) == 7.f);
+    CHECK(NextBrushSize(6.f, false, 500.f) == 5.f);
+    CHECK(NextBrushSize(3.4f, true, 500.f) == 4.f);
+    CHECK(NextBrushSize(3.4f, false, 500.f) == 3.f);
+    CHECK(NextBrushSize(1.f, false, 500.f) == 1.f);
+    CHECK(NextBrushSize(1.5f, false, 500.f) == 1.f);
+    CHECK(NextBrushSize(9.f, true, 500.f) == 10.f);
+    CHECK(NextBrushSize(10.f, true, 500.f) == 11.5f);
+    CHECK(NextBrushSize(11.5f, false, 500.f) == 10.f);
+    CHECK(NextBrushSize(10.f, false, 500.f) == 9.f);
+    CHECK(NextBrushSize(12.f, false, 500.f) == 10.4f);
+    CHECK(NextBrushSize(490.f, true, 500.f) == 500.f);
+    CHECK(NextBrushSize(190.f, true, 200.f) == 200.f);
+    // 0.1 の桁にそろう
+    const float s = NextBrushSize(37.3f, true, 500.f);
+    CHECK(std::fabs(s * 10.f - std::round(s * 10.f)) < 1e-3f);
+    CHECK(rm::illustration::RoundTenth(6.37f) == RoundTenthExpect(6.4f));
+    CHECK(rm::illustration::RoundTenth(50.04f) == RoundTenthExpect(50.f));
+}
 
 RM_TEST(IllustPictureSaveLoadKeepsLayersAndUnknownKeys) {
     Picture pic = NewPicture(8, 4, "paper", "ink");
@@ -478,3 +505,49 @@ RM_TEST(IllustLeaveConfirm) {
     CHECK(!NeedsLeaveConfirm(false, false));
     CHECK(!NeedsLeaveConfirm(false, true));
 }
+
+// イラストの設定: 前の版の値を引き継ぐ (Hub のペンの読み方・道具の設定の筆圧の欄)。
+RM_TEST(IllustSettingsLegacy) {
+    auto parse = [](std::string_view text) { return *json::Parse(text); };
+    CHECK(LegacyPenReading(parse(R"({"options": {"penInput": "WinTab", "theme": "Dark"}})")) == PenReading::WinTab);
+    CHECK(LegacyPenReading(parse(R"({"options": {"penInput": "WindowsInk"}})")) == PenReading::WindowsInk);
+    CHECK(!LegacyPenReading(parse(R"({"options": {"theme": "Dark"}})")));
+    CHECK(!LegacyPenReading(parse(R"({"options": {"penInput": "Something"}})")));
+    CHECK(!LegacyPenReading(parse("[]")));
+
+    const ToolPressure base{true, 10, false};
+    const auto pen = LegacyToolPressure(parse(R"({"size": 6, "pressureSize": false, "minSize": 35, "pressureOpacity": true})"), base);
+    CHECK(pen.has_value());
+    CHECK(!pen->size);
+    CHECK(pen->minSize == 35);
+    CHECK(pen->opacity);
+    const auto only = LegacyToolPressure(parse(R"({"pressureOpacity": true})"), base);  // (ある欄だけ書き替える)
+    CHECK(only && only->size && only->minSize == 10 && only->opacity);
+    CHECK(!LegacyToolPressure(parse(R"({"size": 6})"), base));
+    CHECK(LegacyToolPressure(parse(R"({"minSize": 900})"), base)->minSize == 100);
+}
+
+// カーブは使える形にして持ち、Undo の上限は範囲に収める。
+RM_TEST(IllustSettingsCurveAndUndo) {
+    IllustSettings s;
+    CHECK(CurveOf(s) == paint::LinearCurve());  // (空: まっすぐ)
+    SetCurve(s, {{0.7f, 0.3f}, {0, 0}, {1, 1}});
+    CHECK(s.curve.size() == 3u);
+    CHECK(s.curve[1].x == 0.7f);
+    CHECK(UndoBytes(s) == size_t{256} << 20);
+    s.undoMB = 1;
+    CHECK(UndoBytes(s) == size_t{kUndoMinMB} << 20);
+    s.undoMB = 99999;
+    CHECK(UndoBytes(s) == size_t{kUndoMaxMB} << 20);
+    // 保存して読むと同じ (RM_STRUCT)。
+    s.undoMB = 512;
+    s.penReading = PenReading::WinTab;
+    s.eraser.size = true;
+    IllustSettings back;
+    reflect::Load(back, reflect::Save(s));
+    CHECK(back.undoMB == 512);
+    CHECK(back.penReading == PenReading::WinTab);
+    CHECK(back.eraser.size);
+    CHECK(CurveOf(back) == CurveOf(s));
+}
+
