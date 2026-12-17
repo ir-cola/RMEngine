@@ -127,12 +127,15 @@ void StepAnimator(AnimatorRun& run, const Animator& a, float dt, std::vector<con
         // 根が動いた分 (イベントと同じ区間。体だけ: docs/ANIMATION.md 6 章の 10)。
         run.root = p.RootStep();
         run.rootActive = p.RootActive();
-        if (const space3d::Clip* c = CurrentClip(run); c && !c->events.empty()) {
+        // イベント: 混ぜているときは一番重いクリップのものだけ (歩きと走りを混ぜても足音は 1 回)。
+        const int heavy = p.HeaviestClip();
+        if (const space3d::Clip* c = heavy >= 0 && static_cast<size_t>(heavy) < run.clips->size() ? &(*run.clips)[static_cast<size_t>(heavy)] : nullptr;
+            c && !c->events.empty()) {
             std::vector<float> times;
             times.reserve(c->events.size());
             for (const space3d::ClipEvent& e : c->events) times.push_back(e.time);
             std::vector<int> hit;
-            p.PassedEvents(times, hit);
+            p.PassedEventsOf(heavy, times, hit);
             for (int i : hit) fired.push_back(&c->events[static_cast<size_t>(i)]);
         }
         changed = changed || fading || p.Time() != before;

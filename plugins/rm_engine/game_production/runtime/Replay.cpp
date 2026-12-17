@@ -300,7 +300,9 @@ WorldPrint PrintWorld(const Scene& scene, std::span<const std::string> placement
         for (const Component& c : e.components) {
             if (std::find(placement.begin(), placement.end(), c.type) == placement.end()) continue;
             text += '|';
-            text += json::Write(Scene::SaveComponent(c), false);
+            json::Value saved = Scene::SaveComponent(c);
+            saved.Erase("key");  // (部品の変わらない番号は状態ではない: 前の版で録ったものと合う)
+            text += json::Write(saved, false);
         }
         const uint32_t h = std::max<uint32_t>(1, Fold(HashText(text)));  // (0 は「消えた」の印)
         out.each[e.data.id] = h;

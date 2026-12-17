@@ -788,6 +788,15 @@ void HubScreen::DrawDownloads(ui::Context& c, Rect& area, const Rect& view) {
         c.PopId();
         c.PopId();
         const Rect status{row.x + row.w * 0.42f, row.y, btn.x - 16 - (row.x + row.w * 0.42f), row.h};
+        if (mine) {
+            // 落とす途中: 進み具合のバーと、今落としている物 (前提も一緒に落とすときは「2 / 3」)。
+            const std::wstring what = catalog.progressCount > 1
+                                          ? TrF(L"{} を落としています ({} / {})", Utf8ToWide(catalog.progressName), catalog.progressStep + 1, catalog.progressCount)
+                                          : TrF(L"落としています {}%", static_cast<int>(catalog.progress * 100.f));
+            p.Text({status.x, row.y + 12, status.w, 24}, what, Style(13, theme::TextDim, false, ui::HAlign::Right));
+            w::ProgressBar(c, {status.x, row.y + 42, status.w, 8}, catalog.progress);
+            continue;
+        }
         const std::wstring text = offer.kind == OfferKind::Update
                                       ? TrF(L"新しい版 {} (今は {})", Utf8ToWide(offer.package->version),
                                             offer.currentVersion.empty() ? Tr(L"版なし") : Utf8ToWide(offer.currentVersion))

@@ -27,7 +27,7 @@ std::string FolderRel(const std::string& rel) {
     return slash == std::string::npos ? std::string() : rel.substr(0, slash);
 }
 
-void ReadBook(const BookSource& src, bool english, Library& lib, Node& out) {
+void ReadBook(const BookSource& src, bool english, Library& lib, Node& out, std::vector<std::string>& ids) {
     std::vector<PageRef> pages;
     std::map<std::string, std::vector<std::string>> orders;
     std::error_code ec;
@@ -63,6 +63,7 @@ void ReadBook(const BookSource& src, bool english, Library& lib, Node& out) {
         files.folder = index ? id : (folderRel.empty() ? src.id : src.id + "/" + folderRel);
         auto title = platform::ReadFileBytes(english && !files.en.empty() ? files.en : files.ja, nullptr);
         pages.push_back({rel, title ? TitleOf(*title) : std::wstring()});
+        ids.push_back(id);
         lib.files[id] = std::move(files);
     }
     out = BuildBook(src.id, src.title, pages, orders);
@@ -72,20 +73,28 @@ void ReadBook(const BookSource& src, bool english, Library& lib, Node& out) {
 
 Library ReadLibrary(const BookSource& core, const std::vector<BookSource>& plugins, bool english) {
     Library lib;
+    std::vector<std::string> ids;
     Node coreRoot;
-    ReadBook(core, english, lib, coreRoot);
+    ReadBook(core, english, lib, coreRoot, ids);
     lib.core = std::move(coreRoot.children);
     if (coreRoot.page) lib.corePage = coreRoot.id;
     std::vector<Book> books;
     for (const BookSource& src : plugins) {
-        std::error_code ec;
-        if (!fs::is_directory(src.folder, ec)) continue;  // (ヘルプの無いプラグイン)
         Book b;
-        ReadBook(src, english, lib, b.root);
         b.under = src.under;
+        std::error_code ec;
+        if (fs::is_directory(src.folder, ec)) {
+            ReadBook(src, english, lib, b.root, ids);
+        } else {  // ヘルプの無いプラグイン: 名前だけ (下につなぎが入らなければ ArrangeBooks が消す)
+            b.root.id = src.id;
+            b.root.title = src.title;
+            b.placeholder = true;
+        }
         books.push_back(std::move(b));
     }
     lib.plugins = ArrangeBooks(std::move(books));
+    lib.duplicates = DuplicateIds(ids);
+    for (const std::string& id : lib.duplicates) log::Warn("ヘルプのページ「{}」が 2 つあります (x.md と x/index.md)。後に読んだ方だけを出します", id);
     return lib;
 }
 

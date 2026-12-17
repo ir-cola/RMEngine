@@ -46,6 +46,10 @@
 //         3 float の鍵)。鍵の列は 数 u32 + 刻み u16 ずつ、続いて 2: lo・step (float 3 ずつ) + u16 x 3 ずつ / 3: float x 3 (回転は 4) ずつ
 //   CLPF  別のファイルに焼いたクリップ: count u32、続いて name・path (ゲームの中のパス)。このときモデルには ANIM が無い
 // クリップのファイル (.rmclip): "RMCLIP\0\0"  format u32 (kBakedClipFormat)、その後に 1 つのクリップの ANIM (・EVNT・MANI・CPAK・ROOT)。
+// 自動の LOD (MeshData::lods。docs/LOD.md。段があるときだけ。古いゲームは飛ばして段 0 だけで描く - 形式は上げない):
+//   LODS  count u32 (段の数。kMaxLods まで)、lodCull (float)、続いて段ごとに screenSize (float)、indices の数 u32 + u32 ずつ、
+//         parts の数 u32 (= PART の数) + firstIndex、indexCount u32・material i32 ずつ。頂点は段 0 (VERT) と同じ物を指す
+// エディターの LOD のキャッシュ (<project>/Cache/Meshes/*.rmlod): "RMLODS\0\0"  format u32 (1)  鍵 u64 (LodCacheKey)、その後に LODS。
 
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/TextureSampling.h"
@@ -85,5 +89,10 @@ std::optional<Clip> ReadBakedClip(std::string_view bytes, std::string* error);
 // `mesh.clipFiles` のクリップを `read` (ゲームの中のパス -> バイト列) で読んで、並びの順に `mesh.clips` に足す。読めない
 // ファイルは飛ばして、その理由を返す (空: 全部読めた)。読み終えたら clipFiles は空。
 std::vector<std::string> LoadClipFiles(MeshData& mesh, const std::function<std::optional<std::string>(std::string_view path)>& read);
+
+// エディターの LOD のキャッシュ: `mesh` の段 (lods・lodCull) を鍵 `key` と一緒に書く。
+std::string WriteLodCache(const MeshData& mesh, uint64_t key);
+// キャッシュを読んで `mesh` の lods・lodCull にする。鍵が違う・壊れている・段がその形に合わない: false (mesh はそのまま)。
+bool ReadLodCache(std::string_view bytes, uint64_t key, MeshData& mesh);
 
 }  // namespace rm::space3d

@@ -73,6 +73,18 @@ struct ModelImport {
     RM_PROPERTY(Edit, Label="大きさ", Tooltip="読み込んだ形にさらに掛ける倍率", Min=0.0001, Max=10000) float scale = 1;
     RM_PROPERTY(Edit, Label="中の絵の圧縮", Tooltip="モデルの中 (.glb など) の絵を GPU でどの形で持つか。自動: 不透明な色は BC1、透明のある色は BC7、ノーマルマップは BC5") TextureCompression textureCompression = TextureCompression::Auto;
     RM_PROPERTY(Edit, Label="中の絵の大きさの上限 (ピクセル)", Tooltip="モデルの中の絵がこれより大きければ縮めて読みます", Min=16, Max=8192) int textureMaxSize = 4096;
+    // 自動の LOD (docs/LOD.md 2-c。2026-12-17)。前の .meta は欄が無いので既定 (オン) になる。
+    RM_PROPERTY(Edit, Label="LOD を作る", Tooltip="遠くでは三角形を減らした形 (LOD) で描きます。三角形が 500 より少ないモデルには作りません。ファイルの中に名前が _LOD1・_LOD2 … で終わる形があれば、自動では作らずにそれを使います")
+    bool lod = true;
+    RM_PROPERTY(Edit, Label="LOD の段の数", Tooltip="作る段の数 (段 1 から順に粗い)", Min=1, Max=3, ShowIf="lod") int lodLevels = 3;
+    RM_PROPERTY(Edit, Label="段 1 の三角形の割合", Tooltip="もとの形の三角形の数に対する割合", Min=0.01, Max=1, Step=0.01, ShowIf="lod") float lodRatio1 = 0.5f;
+    RM_PROPERTY(Edit, Label="段 2 の三角形の割合", Min=0.01, Max=1, Step=0.01, ShowIf="lod") float lodRatio2 = 0.25f;
+    RM_PROPERTY(Edit, Label="段 3 の三角形の割合", Min=0.01, Max=1, Step=0.01, ShowIf="lod") float lodRatio3 = 0.12f;
+    RM_PROPERTY(Edit, Label="段 1 に変える大きさ", Tooltip="モデルの画面での高さ (画面の高さに対する割合) がこれより小さくなると段 1 で描きます", Min=0, Max=1, Step=0.01, ShowIf="lod")
+    float lodScreen1 = 0.5f;
+    RM_PROPERTY(Edit, Label="段 2 に変える大きさ", Min=0, Max=1, Step=0.01, ShowIf="lod") float lodScreen2 = 0.25f;
+    RM_PROPERTY(Edit, Label="段 3 に変える大きさ", Min=0, Max=1, Step=0.01, ShowIf="lod") float lodScreen3 = 0.1f;
+    RM_PROPERTY(Edit, Label="消す大きさ", Tooltip="画面での高さがこれより小さくなると描きません (影も落としません)。0: 消さない", Min=0, Max=1, Step=0.001) float lodCull = 0;
 };
 
 RM_ENUM(Label="ストリーミング")
@@ -90,6 +102,8 @@ struct SoundImport {
     RM_PROPERTY(Edit, Label="ストリーミング", Tooltip="長い BGM は全部を解かずに少しずつ解いて流します (メモリを使わない)。短い効果音は全部解いて持つ方が速く鳴ります") SoundStream stream = SoundStream::Auto;
     RM_PROPERTY(Edit, Label="ループの始め (秒)", Tooltip="繰り返すとき、終わりからここへ戻ります (イントロの後から繰り返す BGM)", Min=0, Step=0.01) float loopStart = 0;
     RM_PROPERTY(Edit, Label="ループの終わり (秒)", Tooltip="繰り返すとき、ここで始めへ戻ります。0: 音の最後まで", Min=0, Step=0.01) float loopEnd = 0;
+    RM_PROPERTY(Edit, Label="字幕の文", Tooltip="この音が鳴ると字幕の帯に「[足音]」のように出す文 (プラグイン「アクセシビリティ」で、遊ぶ人が「音の字幕も出す」をオンにしたとき)。空: 出さない") std::string caption;
+    RM_PROPERTY(Edit, Label="誰の音か", Tooltip="字幕の前に付ける名前 (犬・扉 など。空: なし)") std::string captionWho;
 };
 
 RM_ENUM(Label="フィルタ")

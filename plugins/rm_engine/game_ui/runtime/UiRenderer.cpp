@@ -299,7 +299,9 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
     if (shown.empty() || n.box.w <= 0 || n.box.h <= 0) return;
     const Font* font = FontOf(gfx, t.fontFile, asset);
     const std::wstring family = font ? font->family : Utf8ToWide(t.font.empty() ? std::string("Yu Gothic UI") : t.font);
-    const float size = std::max(t.size, 1.f);
+    // 遊ぶ人の文字の大きさ (アクセシビリティ。「大きくしない」の文字は掛けない)。部分の大きさにも同じ倍率。
+    const float scaled = ScaledTextSize(1.f, TextScale(), t.fixedSize);
+    const float size = std::max(t.size, 1.f) * scaled;
     IDWriteTextFormat* fmt = Format(gfx, family, font ? font->collection.Get() : nullptr, size, t.bold, t.italic);
     if (!fmt) return;
     const std::wstring text = Utf8ToWide(shown);
@@ -350,18 +352,22 @@ void UiRenderer::DrawText(const UiNode& n, const Affine& full, platform::Gfx& gf
             layout->SetFontSize(size * k, all);
             for (const UiTextRun& run : t.runs) {
                 const UiTextRange r = TextRange(text, run.start, run.length);
-                if (run.setSize && r.length > 0) layout->SetFontSize(std::max(run.size, 1.f) * k, {r.start, r.length});
+                if (run.setSize && r.length > 0) layout->SetFontSize(std::max(run.size, 1.f) * scaled * k, {r.start, r.length});
             }
         };
         if (std::any_of(t.runs.begin(), t.runs.end(), [](const UiTextRun& r) { return r.setSize; })) sizes(1);
-        if (t.shrinkToFit) {
+        // 縮める前の高さを覚える: 次の配置で「文字に合わせて伸ばす」の枠が使う (横書きだけ)。
+        if (DWRITE_TEXT_METRICS whole{}; !t.vertical && SUCCEEDED(layout->GetMetrics(&whole))) RememberTextHeight(n.entity, n.box.w, whole.height);
+        // 縮める: 「はみ出したら縮める」の文字と、遊ぶ人の倍率で大きくした文字 (元の大きさまで)。
+        const float floor = ShrinkFloor(t.shrinkToFit, t.fixedSize ? 1.f : TextScale());
+        if (floor < 1) {
             auto fits = [&] {
                 DWRITE_TEXT_METRICS m{};
                 if (FAILED(layout->GetMetrics(&m))) return true;
                 return m.widthIncludingTrailingWhitespace <= n.box.w + 0.5f && m.height <= n.box.h + 0.5f;
             };
             if (!fits()) {
-                float lo = 0.05f, hi = 1;
+                float lo = floor, hi = 1;
                 for (int i = 0; i < 10; ++i) {
                     const float mid = (lo + hi) * 0.5f;
                     sizes(mid);

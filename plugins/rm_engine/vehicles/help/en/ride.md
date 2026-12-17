@@ -27,6 +27,7 @@ Put it on a game camera (an entity with the Camera component). Follows the vehic
 | Distance / Height | Behind / above the vehicle's center (m) |
 | Look height | Looks this far above the vehicle's center (m) |
 | Smoothing | How far behind it follows (s). 0: exactly |
+| Keep out of walls | Casts a physics sphere from the vehicle's look point to the camera and moves in front of a wall or block it hits (the vehicle itself is skipped. Default: on) |
 
 ## The "Engine Sound" component (connector Vehicles × Audio)
 
@@ -40,3 +41,18 @@ Put it on a vehicle together with the usual **Audio Source** component (an engin
 
 - Engine Sound writes the Audio Source's "Volume" and "Pitch" every frame (the inspector values are not used)
 - Without an Audio Source it says so once in the log
+
+## The "Bicycle Sound" component (connector Vehicles × Audio)
+
+Put it on a bicycle (a "Vehicle" of type Bicycle) to play two sounds, the chain and the tires. Each points to an entity with an Audio Source (Loop and Play on start on), such as a child of the bicycle. The sample uses `Assets/Sounds/chain.wav` (freewheel clicking) and `tire.wav` (rolling).
+
+| Field | Meaning |
+|---|---|
+| Chain sound / Tire sound | The entity with the Audio Source. Empty: silent |
+| Freewheel volume | Chain volume while rolling without pedaling |
+| Pedaling volume | Chain volume while pedaling |
+| Tire volume | Volume at top speed (0 when stopped; a straight line in between) |
+| Slow / top-speed pitch | The pitch of both Audio Sources, a straight line over speed (the clicking gets faster when fast) |
+
+- When starting off (up to 1 m/s) the chain volume also rises from 0
+- If a pointed entity has no Audio Source it says so once in the log

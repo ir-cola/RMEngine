@@ -4,13 +4,16 @@
 #include "base/Utf.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
+#include "editor/assets/AssetContentCommand.h"
 #include "editor/lang/Lang.h"
 #include "editor/project/Project.h"
+#include "editor/widgets/RowDrag.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "platform/Shell.h"
 #include "rm_engine/animation/runtime/Blend.h"
 #include "rm_engine/animation/runtime/Controller.h"
+#include "rm_engine/animation/runtime/Rules.h"
 #include "rm_engine/animation/runtime/RulesRun.h"
 #include "rm_engine/game_x_animation_tab/editor/TabProvider.h"
 
@@ -58,39 +61,8 @@ using editor::TrF;
 
 constexpr float kPad = 8, kRow = 26, kNote = 16, kHead = 26, kIcon = 24, kPlotH = 120;
 
-// ファイルの 1 回の編集: 前と後の中身 (1 つの欄に打つ間は 1 件)。
-class RulesCommand final : public ICommand {
-public:
-    RulesCommand(editor::SoftwareHost& host, AssetRef ref, std::string before, std::string after, std::string label, uint64_t merge)
-        : host_(host), ref_(std::move(ref)), before_(std::move(before)), after_(std::move(after)), label_(std::move(label)), merge_(merge) {}
-    void Do() override { host_.SetAssetContent(ref_, after_); }
-    void Undo() override { host_.SetAssetContent(ref_, before_); }
-    std::string Label() const override { return label_; }
-    bool IsNoOp() const override { return before_ == after_; }
-    bool CanMergeWith(const ICommand& next) const override {
-        const auto* n = dynamic_cast<const RulesCommand*>(&next);
-        return n && merge_ != 0 && n->merge_ == merge_ && n->ref_ == ref_;
-    }
-    bool MergeWith(const ICommand& next) override {
-        if (!CanMergeWith(next)) return false;
-        after_ = static_cast<const RulesCommand&>(next).after_;
-        return true;
-    }
-    size_t Bytes() const override { return before_.size() + after_.size(); }
-
-private:
-    editor::SoftwareHost& host_;
-    AssetRef ref_;
-    std::string before_, after_, label_;
-    uint64_t merge_;
-};
-
-// 欄ごとの「続けて打つ間は 1 件」の番号 (0 は使わない)。
-uint64_t MergeOf(std::string_view key) {
-    uint64_t h = 1469598103934665603ull;
-    for (const char ch : key) h = (h ^ static_cast<unsigned char>(ch)) * 1099511628211ull;
-    return h == 0 ? 1 : h;
-}
+// 欄ごとの「続けて打つ間は 1 件」の番号 (核の AssetContentCommand のもの)。
+uint64_t MergeOf(std::string_view key) { return editor::AssetContentCommand::MergeKey(key); }
 
 // `ref` の状態とルール (エディターが今持っているコピー) を変えて、履歴に積む。
 void EditRules(editor::SoftwareHost& host, const AssetRef& ref, const std::string& label, uint64_t merge, const std::function<void(AnimController&)>& change) {
@@ -103,7 +75,8 @@ void EditRules(editor::SoftwareHost& host, const AssetRef& ref, const std::strin
     change(*c);
     std::string after = animation::WriteController(*c, &unknowns);
     if (after == *bytes) return;
-    host.History().Push(std::make_unique<RulesCommand>(host, ref, *bytes, std::move(after), label, merge), false);
+    // ファイルの 1 回の編集: 前と後の中身 (1 つの欄に打つ間は 1 件)。核のアセットの中身の Undo (タイルセット・会話と同じ)。
+    host.History().Push(std::make_unique<editor::AssetContentCommand>(host, ref, *bytes, std::move(after), label, merge), false);
 }
 
 // レイヤー `layer` (0: 体 / 1..: layers[layer - 1]) の状態とルール。無いレイヤー: 体。
@@ -641,14 +614,28 @@ private:
         }
         y += kHead + 8;
         const animation::CompiledController& compiled = Compiled();
+        // 上の行に隠れて当たらない行 (式を変えるたびに作り直すコンパイル済みのものから。描くたびに数える: 行は少ない)。
+        const std::vector<int> hidden = animation::HiddenRules(compiled, rules);
+        constexpr float kRuleH = kRow + kNote + 4;
+        std::vector<float> tops;  // 行の上端 (ドラッグで落とす所)
         for (size_t i = 0; i < rules.size(); ++i) {
             const AnimRule& rule = rules[i];
             c.PushId(static_cast<uint64_t>(1000 + i));
+            tops.push_back(y);
             const RuleCheck check = live.checks && i < live.checks->size() ? (*live.checks)[i] : RuleCheck::Below;
             const bool chosen = live.checks && live.rule == static_cast<int>(i) && check == RuleCheck::Chosen;
-            if (chosen) w::DrawRow(c, {x - 4, y - 2, wdt + 8, kRow + kNote + 4}, {true, false, true});
-            Label(c, {x, y, 22, kRow}, chosen ? L"▶" : std::to_wstring(i + 1), chosen ? theme::Accent : theme::TextDim);
-            float cx = x + 22;
+            if (chosen) w::DrawRow(c, {x - 4, y - 2, wdt + 8, kRuleH}, {true, false, true});
+            // つまみ: 上下にドラッグして行を動かす (上ほど先に調べる)。
+            const ui::Rect grip{x, y, 14, kRow};
+            const auto g = c.ButtonBehavior(c.MakeId("grip"), grip);
+            if (g.hovered || g.held) c.SetCursor(ui::Cursor::SizeNS);
+            if (g.held && ruleDrag_ < 0) {
+                ruleDrag_ = static_cast<int>(i);
+                ruleDragLayer_ = layer;
+            }
+            w::DrawIcon(c, grip, w::Icon::Grip, g.hovered || g.held ? theme::TextDim : theme::TextFaint);
+            Label(c, {x + 14, y, 22, kRow}, chosen ? L"▶" : std::to_wstring(i + 1), chosen ? theme::Accent : theme::TextDim);
+            float cx = x + 36;
             if (w::IconToggle(c, "interrupt", {cx, y + 1, kIcon, kIcon}, w::Icon::Step, rule.interrupt, true, Tr(L"割り込む (⚡): 今の状態の出口が「自分のルールだけ」でも調べる"))) {
                 Edit(host, "ルールの割り込む", 0, [layer, i](AnimController& a) {
                     auto& list = RulesOf(a, layer);
@@ -710,6 +697,9 @@ private:
             if (!problem.empty()) {
                 note = Utf8ToWide(problem);
                 color = compiled.rules[i].to < 0 ? theme::Danger : theme::Warn;
+            } else if (i < hidden.size() && hidden[i] >= 0) {
+                note = TrF(L"この行は {} 行目に隠れて当たりません (上の行が先に当たります。下へ動かすか、上の行の条件を狭めてください)", hidden[i] + 1);
+                color = theme::Warn;
             }
             if (live.checks) {
                 const std::wstring result = CheckText(check);
@@ -718,7 +708,24 @@ private:
             }
             if (!note.empty()) Label(c, {x + 50, y + kRow, wdt - 50, kNote}, note, color, false, 11);
             c.PopId();
-            y += kRow + kNote + 4;
+            y += kRuleH;
+        }
+        // ドラッグ中: 落とす所に線。離したら動かす (Undo の 1 件)。
+        if (ruleDrag_ >= 0 && ruleDragLayer_ == layer && !rules.empty()) {
+            const size_t from = std::min(static_cast<size_t>(ruleDrag_), rules.size() - 1);
+            const size_t slot = w::DropSlot(tops, kRuleH, c.In().mouseY);
+            if (c.In().down[0]) {
+                const float ly = slot < tops.size() ? tops[slot] - 2 : tops.back() + kRuleH - 2;
+                if (w::MovedTo(from, slot)) w::DrawInsertLine(c, x, ly, wdt);
+                c.RequestRedraw();
+            } else {
+                ruleDrag_ = -1;
+                if (w::MovedTo(from, slot)) {
+                    Edit(host, "ルールを動かす", 0, [layer, from, slot](AnimController& a) { w::MoveToSlot(RulesOf(a, layer), from, slot); });
+                }
+            }
+        } else if (ruleDrag_ >= 0 && !c.In().down[0]) {
+            ruleDrag_ = -1;
         }
         if (rules.empty()) {
             Note(c, {x, y, wdt, kRow * 2}, Tr(L"まだありません。例: 元 = どこでも、条件 = speed > 0.1、先 = Move。一番下に「(いつも) → Idle」を置くと、どれでもないときは待機になります"));
@@ -1133,6 +1140,8 @@ private:
     std::map<std::string, Vec2> markers_;       // 混ぜる図の試す印 (レイヤー/状態ごと)
     std::map<ui::Id, Rename> renames_;          // 名前を打っている欄 (確定を待つ)
     size_t layer_ = 0;                          // 今のタブ (0: 体)
+    int ruleDrag_ = -1;                         // つまみでドラッグしているルールの行 (-1: していない)
+    size_t ruleDragLayer_ = 0;                  // ... そのレイヤー
     size_t pendingLayer_ = 0;                   // 次のフレームで移るタブ (レイヤーを足したとき。0: なし)
     int entity_ = 0;
     float content_ = 400;  // 前のフレームの中身の高さ (スクロール)

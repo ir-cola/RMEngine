@@ -9,6 +9,7 @@
 // 画面の言葉にするのは呼んだ側 (UI スレッド)。
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -23,7 +24,8 @@ struct FetchResult {
     int status = 0;          // HTTP の番号 (Status: 200 以外)
 };
 
-FetchResult Fetch(const std::string& url, uint64_t maxBytes, std::stop_token stop = {});
+// `progress`: 読んだバイト数 (読むたびに。ローカルのファイルは読み終えたときに 1 度)。呼んだスレッドで呼ぶ。
+FetchResult Fetch(const std::string& url, uint64_t maxBytes, std::stop_token stop = {}, const std::function<void(uint64_t got)>& progress = {});
 // ローカルのパスか file:// なら、そのパス (それ以外は空)。
 std::wstring LocalPathOf(const std::string& url);
 

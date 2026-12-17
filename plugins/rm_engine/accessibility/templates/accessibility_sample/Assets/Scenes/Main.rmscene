@@ -1,0 +1,1889 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 51,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "板",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              6,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.55,
+              0.45,
+              1
+            ]
+          }
+        },
+        {
+          "type": "AccessibilitySample",
+          "data": {
+            "line": "ようこそ。設定で字幕の大きさを変えられます",
+            "speaker": "案内",
+            "seconds": 6,
+            "flash": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "設定",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "firstButton": 8
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 3,
+      "name": "窓",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Right",
+            "position": [
+              -40,
+              0
+            ],
+            "size": [
+              900,
+              1040
+            ],
+            "pivot": [
+              1,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 16,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.05,
+                0.07,
+                0.16,
+                0.85
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "name": "見出し",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              20
+            ],
+            "size": [
+              820,
+              60
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "設定 (アクセシビリティ)",
+            "size": 40,
+            "alignX": "Left",
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 4,
+      "name": "画面の揺れ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              92
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 6,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "画面の揺れ",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 6,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 100,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "shake",
+            "kind": "Number",
+            "title": "画面の揺れ",
+            "label": 7,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 4,
+      "name": "点滅・フラッシュ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              150
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "点滅・フラッシュ",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 9,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 100,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "flash",
+            "kind": "Number",
+            "title": "点滅・フラッシュ",
+            "label": 10,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 4,
+      "name": "動きを減らす",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              208
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 12,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "動きを減らす",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 12,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiToggle",
+          "data": {
+            "on": false,
+            "look": "Switch"
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "reduceMotion",
+            "kind": "Toggle",
+            "title": "動きを減らす",
+            "label": 13,
+            "unit": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 4,
+      "name": "文字の大きさ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              266
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 15,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "文字の大きさ",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 15,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0.8,
+            "min": 0.8,
+            "max": 2,
+            "step": 0.1
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "textScale",
+            "kind": "Number",
+            "title": "文字の大きさ",
+            "label": 16,
+            "unit": " 倍"
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 4,
+      "name": "字幕",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              324
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 18,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "字幕",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 18,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiToggle",
+          "data": {
+            "on": false,
+            "look": "Switch"
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "subtitles",
+            "kind": "Toggle",
+            "title": "字幕",
+            "label": 19,
+            "unit": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 4,
+      "name": "字幕の大きさ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              382
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 21,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "字幕の大きさ",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 21,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 50,
+            "min": 50,
+            "max": 200,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "subtitleSize",
+            "kind": "Number",
+            "title": "字幕の大きさ",
+            "label": 22,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 4,
+      "name": "音の字幕",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              440
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 24,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音の字幕",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 24,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiToggle",
+          "data": {
+            "on": false,
+            "look": "Switch"
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "soundCaptions",
+            "kind": "Toggle",
+            "title": "音の字幕",
+            "label": 25,
+            "unit": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 4,
+      "name": "色覚の補正",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              498
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 27,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "色覚の補正",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 27,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 3,
+            "step": 1
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "colorVision",
+            "kind": "Choice",
+            "title": "色覚の補正",
+            "label": 28,
+            "unit": "",
+            "choices": "None,Protan,Deutan,Tritan",
+            "choiceNames": "なし,P 型,D 型,T 型"
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 4,
+      "name": "補正の強さ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              556
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 30,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "補正の強さ",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 30,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 100,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "colorStrength",
+            "kind": "Number",
+            "title": "補正の強さ",
+            "label": 31,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 4,
+      "name": "走るを切り替えに",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              614
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 33,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "走るを切り替えに",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 33,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiToggle",
+          "data": {
+            "on": false,
+            "look": "Switch"
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "toggleActions",
+            "kind": "ListItem",
+            "title": "走るを切り替えに",
+            "label": 34,
+            "unit": "",
+            "item": "Run"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 4,
+      "name": "音量 (全体)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              672
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 36,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音量 (全体)",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 36,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 100,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "volumeMaster",
+            "kind": "Number",
+            "title": "音量 (全体)",
+            "label": 37,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 4,
+      "name": "音量 (BGM)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              730
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 39,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音量 (BGM)",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 39,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 100,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "volumeMusic",
+            "kind": "Number",
+            "title": "音量 (BGM)",
+            "label": 40,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 4,
+      "name": "音量 (効果音)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              788
+            ],
+            "size": [
+              820,
+              52
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 42,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              -200,
+              0
+            ],
+            "size": [
+              -420,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音量 (効果音)",
+            "size": 28,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 42,
+      "name": "部品",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              210,
+              0
+            ],
+            "size": [
+              -420,
+              -12
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "hoverScale": 1,
+            "pressedScale": 1
+          }
+        },
+        {
+          "type": "rm::game_ui::UiSlider",
+          "data": {
+            "value": 0,
+            "min": 0,
+            "max": 100,
+            "step": 10
+          }
+        },
+        {
+          "type": "OptionControl",
+          "data": {
+            "group": "accessibility",
+            "field": "volumeEffects",
+            "kind": "Number",
+            "title": "音量 (効果音)",
+            "label": 43,
+            "unit": "%"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 4,
+      "name": "保存",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              -210,
+              846
+            ],
+            "size": [
+              400,
+              64
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.3,
+              0.33,
+              0.42,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsCommand",
+          "data": {
+            "command": "Save",
+            "message": 49
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 45,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "保存",
+            "size": 32,
+            "alignX": "Center",
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 4,
+      "name": "既定に戻す",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              210,
+              846
+            ],
+            "size": [
+              400,
+              64
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.3,
+              0.33,
+              0.42,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsCommand",
+          "data": {
+            "command": "Defaults",
+            "message": 49
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 47,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "既定に戻す",
+            "size": 32,
+            "alignX": "Center",
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 4,
+      "name": "知らせ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              922
+            ],
+            "size": [
+              820,
+              36
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "保存すると、次に起動しても残ります",
+            "size": 24,
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 4,
+      "name": "走る",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              966
+            ],
+            "size": [
+              820,
+              40
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "走る (Shift): オフ",
+            "size": 28,
+            "alignX": "Left"
+          }
+        },
+        {
+          "type": "RunState",
+          "data": {}
+        }
+      ]
+    }
+  ]
+}

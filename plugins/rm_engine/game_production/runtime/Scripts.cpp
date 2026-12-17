@@ -9,6 +9,7 @@
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/KeyConfig.h"
+#include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/ScriptLook.h"
@@ -125,20 +126,25 @@ int32_t ApiSceneCount(void* ctx) { return static_cast<int32_t>(W(ctx).sceneNames
 
 // --- ゲーム制作の持つ部品 (RmApi::part に名前で渡す。プラグインの部品と同じ) ----------------------
 // アクション名での入力: 今のフレームと前のフレーム。ゲーム設定の 入力 で調べる。
+// 切り替えにしたアクション (ScriptWorld::Toggle) は、押すたびに変わるオン / オフを押している扱いに。
 int ApiInputDown(void* ctx, const char* name) {
     const InputAction* a = W(ctx).Action(name);
+    if (const ToggleLatch* t = a ? W(ctx).Toggle(*a, -1) : nullptr) return t->on ? 1 : 0;
     return a && EvaluateAction(*a, W(ctx).inputNow).down ? 1 : 0;
 }
 int ApiInputPressed(void* ctx, const char* name) {
     const InputAction* a = W(ctx).Action(name);
+    if (const ToggleLatch* t = a ? W(ctx).Toggle(*a, -1) : nullptr) return t->on && !t->before ? 1 : 0;
     return a && EvaluateAction(*a, W(ctx).inputNow).down && !EvaluateAction(*a, W(ctx).inputBefore).down ? 1 : 0;
 }
 int ApiInputReleased(void* ctx, const char* name) {
     const InputAction* a = W(ctx).Action(name);
+    if (const ToggleLatch* t = a ? W(ctx).Toggle(*a, -1) : nullptr) return !t->on && t->before ? 1 : 0;
     return a && !EvaluateAction(*a, W(ctx).inputNow).down && EvaluateAction(*a, W(ctx).inputBefore).down ? 1 : 0;
 }
 float ApiInputAxis(void* ctx, const char* name) {
     const InputAction* a = W(ctx).Action(name);
+    if (const ToggleLatch* t = a ? W(ctx).Toggle(*a, -1) : nullptr) return t->on ? 1.0f : 0.0f;
     return a ? EvaluateAction(*a, W(ctx).inputNow).axis : 0.0f;
 }
 constexpr RmInputApi kInput{&ApiInputDown, &ApiInputPressed, &ApiInputReleased, &ApiInputAxis};
@@ -314,21 +320,25 @@ constexpr RmSaveApi2 kSave2{&ApiSaveWrite,      &ApiSaveRead,      &ApiSaveExist
 int ApiInput2Down(void* ctx, const char* name, int32_t player) {
     ScriptWorld& w = W(ctx);
     const InputAction* a = w.Action(name);
+    if (const ToggleLatch* t = a ? w.Toggle(*a, player) : nullptr) return t->on ? 1 : 0;
     return a && EvaluateAction(*a, w.inputNow, player, w.keyboardPlayer).down ? 1 : 0;
 }
 int ApiInput2Pressed(void* ctx, const char* name, int32_t player) {
     ScriptWorld& w = W(ctx);
     const InputAction* a = w.Action(name);
+    if (const ToggleLatch* t = a ? w.Toggle(*a, player) : nullptr) return t->on && !t->before ? 1 : 0;
     return a && EvaluateAction(*a, w.inputNow, player, w.keyboardPlayer).down && !EvaluateAction(*a, w.inputBefore, player, w.keyboardPlayer).down ? 1 : 0;
 }
 int ApiInput2Released(void* ctx, const char* name, int32_t player) {
     ScriptWorld& w = W(ctx);
     const InputAction* a = w.Action(name);
+    if (const ToggleLatch* t = a ? w.Toggle(*a, player) : nullptr) return !t->on && t->before ? 1 : 0;
     return a && !EvaluateAction(*a, w.inputNow, player, w.keyboardPlayer).down && EvaluateAction(*a, w.inputBefore, player, w.keyboardPlayer).down ? 1 : 0;
 }
 float ApiInput2Axis(void* ctx, const char* name, int32_t player) {
     ScriptWorld& w = W(ctx);
     const InputAction* a = w.Action(name);
+    if (const ToggleLatch* t = a ? w.Toggle(*a, player) : nullptr) return t->on ? 1.0f : 0.0f;
     return a ? EvaluateAction(*a, w.inputNow, player, w.keyboardPlayer).axis : 0.0f;
 }
 int ApiPadConnected(void* ctx, int32_t player) {
@@ -1044,6 +1054,7 @@ void ScriptWorld::ReadInput() {
     inputHeld = holdInput > 0;  // (キー設定が待っている: 前のフレームで HoldInput が呼ばれた)
     if (holdInput > 0) --holdInput;
     ArrangeInput();
+    StepToggles();
 }
 
 void ScriptWorld::StartInput() {
@@ -1068,6 +1079,41 @@ void ScriptWorld::ArrangeInput() {
         ReleaseEverything(inputNow);
         ReleaseEverything(inputBefore);
     }
+}
+
+namespace {
+std::string ToggleKey(const std::string& name, int player) { return name + "\n" + std::to_string(player); }
+}  // namespace
+
+void ScriptWorld::StepToggles() {
+    const std::vector<std::string>& names = ToggleActions();
+    if (names.empty()) {
+        toggles.clear();
+        return;
+    }
+    std::unordered_map<std::string, ToggleLatch> next;
+    for (const std::string& name : names) {
+        // (ゲームの設定のもの。無ければ後から標準に足したもの: Run を足す前に作ったゲーム)
+        const InputAction* found = FindAction(Actions(), name);
+        if (!found) found = ActionOrStandard({}, name);
+        if (!found || !IsToggled(*found, names)) continue;
+        const InputAction& a = *found;
+        for (int player = -1; player < kPlayers; ++player) {
+            const std::string key = ToggleKey(a.name, player);
+            ToggleLatch t;
+            if (const auto it = toggles.find(key); it != toggles.end()) t = it->second;
+            const bool down = player < 0 ? EvaluateAction(a, inputNow).down : EvaluateAction(a, inputNow, player, keyboardPlayer).down;
+            StepToggle(t, down);
+            next.emplace(key, t);
+        }
+    }
+    toggles = std::move(next);
+}
+
+const ToggleLatch* ScriptWorld::Toggle(const InputAction& a, int player) const {
+    if (toggles.empty() || !a.toggleable) return nullptr;
+    const auto it = toggles.find(ToggleKey(a.name, player < 0 ? -1 : player));
+    return it == toggles.end() ? nullptr : &it->second;
 }
 
 void ScriptWorld::SetPointer(std::optional<Vec2> at, Vec2 screenSize, std::optional<Vec2> lockedDelta) {
@@ -1113,6 +1159,15 @@ bool ScriptWorld::SaveBindings(std::string* why) {
     std::filesystem::create_directories(saveFolder, ec);
     return platform::WriteFileAtomic(file, json::Write(BindingsToJson(Actions())), why);
 }
+
+bool ScriptWorld::StartOptions(const GameSettings& settings, std::string* why) {
+    options.Start(registry ? PlayerOptionGroups(*registry) : std::vector<const PlayerOptionGroup*>(), &settings);
+    if (LoadPlayerOptions(options, saveFolder, why)) return true;
+    options.Start(registry ? PlayerOptionGroups(*registry) : std::vector<const PlayerOptionGroup*>(), &settings);  // (壊れた物は使わない)
+    return false;
+}
+
+bool ScriptWorld::SaveOptions(std::string* why) const { return SavePlayerOptions(options, saveFolder, why); }
 
 namespace {
 // コルーチンを次の待ちまで進める (その間に動いているのは、持ち主のスクリプト)。

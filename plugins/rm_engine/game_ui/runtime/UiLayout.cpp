@@ -5,6 +5,7 @@
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace rm::game_ui {
 
@@ -319,6 +320,53 @@ UiBox SafeBox(Vec2 screen, Vec2 topLeft, Vec2 bottomRight) {
     return {std::min(l, screen.x), std::min(t, screen.y), w, h};
 }
 
+// --- 遊ぶ人の文字の大きさ ----------------------------------------------------------------------
+
+namespace {
+
+float g_textScale = 1;
+// 描いたときに測った文字の高さ (エンティティ → 幅と高さ)。主のスレッドだけ。
+std::unordered_map<int, std::pair<float, float>>& TextHeights() {
+    static std::unordered_map<int, std::pair<float, float>> heights;
+    return heights;
+}
+
+}  // namespace
+
+float ClampTextScale(float scale) { return std::isfinite(scale) ? std::clamp(scale, kTextScaleMin, kTextScaleMax) : 1.f; }
+void SetTextScale(float scale) { g_textScale = ClampTextScale(scale); }
+float TextScale() { return g_textScale; }
+
+float ScaledTextSize(float size, float scale, bool fixed) { return fixed ? size : size * ClampTextScale(scale); }
+
+float ShrinkFloor(bool shrinkToFit, float scale) {
+    if (shrinkToFit) return 0.05f;
+    const float k = ClampTextScale(scale);
+    return k > 1 ? 1 / k : 1.f;
+}
+
+UiBox GrowBox(UiBox box, UiAnchor anchor, float extra, float limit) {
+    extra = std::min(extra, std::max(0.f, limit - box.h));
+    if (!(extra > 0)) return box;
+    Vec2 min, max;
+    AnchorRange(anchor, min, max);
+    const float side = min.y == max.y ? min.y : 0.f;  // (0: 上に付く → 下へ・0.5: 上下へ・1: 下に付く → 上へ)
+    box.y -= extra * side;
+    box.h += extra;
+    return box;
+}
+
+void RememberTextHeight(int entity, float width, float height) {
+    if (entity == 0 || !std::isfinite(width) || !std::isfinite(height)) return;
+    TextHeights()[entity] = {width, height};
+}
+
+std::optional<float> KnownTextHeight(int entity, float width) {
+    const auto it = TextHeights().find(entity);
+    if (it == TextHeights().end() || std::fabs(it->second.first - width) > 0.5f) return std::nullopt;
+    return it->second.second;
+}
+
 std::optional<UiBox> CanvasArea(const UiCanvas& canvas, const UiScreen& screen) {
     UiBox area = canvas.safeArea ? SafeBox(screen.size, screen.safeTopLeft, screen.safeBottomRight) : UiBox{0, 0, screen.size.x, screen.size.y};
     if (canvas.player == game_production::InsetScreen::Whole) return area;
@@ -498,6 +546,22 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
             n.scroll = PartOf<UiScroll>(*s.e);
             n.keyboard = PartOf<UiScreenKeyboard>(*s.e);
             n.box = PlaceBox(*place, parent.box);
+            // 文字に合わせて伸ばす: 自分とすぐ下の子の文字が入りきらない分だけ縦に (測った高さは描き手が覚えた物)。
+            if (place->growToText && screen.textHeight) {
+                float extra = 0;
+                auto need = [&](const UiText* t, int entity, const UiBox& box) {
+                    if (!t || t->vertical) return;
+                    if (const std::optional<float> h = screen.textHeight(entity, box.w)) extra = std::max(extra, *h - box.h);
+                };
+                need(PartOf<UiText>(*s.e), s.e->data.id, n.box);
+                if (auto kids = children.find(s.e->data.id); kids != children.end()) {
+                    for (const game_production::SceneEntity* k : kids->second) {
+                        const UiRect* kp = PartOf<UiRect>(*k);
+                        if (kp && k->data.active) need(PartOf<UiText>(*k), k->data.id, PlaceBox(*kp, n.box));
+                    }
+                }
+                if (extra > 0.5f) n.box = GrowBox(n.box, place->anchor, extra, parent.box.h);
+            }
             // 今動いている (出る・消える動き、道、スクリプトのトゥイーン): 枠が動き、回転と大きさはその 中心 を
             // 中心にする。
             n.box.x += live.offset.x;
@@ -667,16 +731,135 @@ int MoveFocus(const UiTree& tree, int canvas, int current, int dx, int dy) {
     return best;
 }
 
-int NextButton(const UiTree& tree, int canvas, int current, int dx, int dy) {
-    // まずその向きの自分のリンク (上 / 下 / 左 / 右で移る先)。それが、押せるそのウィンドウのボタン
-    // のとき。そうでなければ、画面でその向きに一番近いもの。
-    if (const UiNode* from = tree.Find(current); from && from->button && (dx != 0) != (dy != 0)) {
-        const UiButton& b = *from->button;
-        const EntityRef& link = dy < 0 ? b.up : dy > 0 ? b.down : dx < 0 ? b.left : b.right;
-        const UiNode* to = link.id ? tree.Find(static_cast<int>(link.id)) : nullptr;
-        if (to && to->canvas == canvas && to->button && to->button->interactable) return to->entity;
+namespace {
+
+// その向きの線の先: `canvas` の押せるボタン (消えていく途中ではない) のとき。
+const UiNode* Linked(const UiTree& tree, int canvas, const UiButton& b, UiDir d) {
+    const EntityRef& link = LinkOf(b, d);
+    const UiNode* to = link.id ? tree.Find(static_cast<int>(link.id)) : nullptr;
+    if (to && to->canvas == canvas && Pressable(to->button) && !to->closing) return to;
+    return nullptr;
+}
+
+}  // namespace
+
+UiDir DirOf(int dx, int dy) {
+    const int x = dx > 0 ? 1 : dx < 0 ? -1 : 0, y = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+    if (y < 0) return x < 0 ? UiDir::UpLeft : x > 0 ? UiDir::UpRight : UiDir::Up;
+    if (y > 0) return x < 0 ? UiDir::DownLeft : x > 0 ? UiDir::DownRight : UiDir::Down;
+    return x < 0 ? UiDir::Left : UiDir::Right;
+}
+
+void DirStep(UiDir d, int& dx, int& dy) {
+    static constexpr int kX[kUiDirCount] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static constexpr int kY[kUiDirCount] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    dx = kX[static_cast<int>(d)];
+    dy = kY[static_cast<int>(d)];
+}
+
+const EntityRef& LinkOf(const UiButton& b, UiDir d) {
+    switch (d) {
+        case UiDir::Up: return b.up;
+        case UiDir::UpRight: return b.upRight;
+        case UiDir::Right: return b.right;
+        case UiDir::DownRight: return b.downRight;
+        case UiDir::Down: return b.down;
+        case UiDir::DownLeft: return b.downLeft;
+        case UiDir::Left: return b.left;
+        default: return b.upLeft;
     }
-    return MoveFocus(tree, canvas, current, dx, dy);
+}
+EntityRef& LinkOf(UiButton& b, UiDir d) { return const_cast<EntityRef&>(LinkOf(static_cast<const UiButton&>(b), d)); }
+
+int NextButton(const UiTree& tree, int canvas, int current, int dx, int dy) {
+    const UiNode* from = tree.Find(current);
+    if (!from || (dx == 0 && dy == 0)) return current;
+    const UiDir d = DirOf(dx, dy);
+    if (from->button) {
+        const UiButton& b = *from->button;
+        if (const UiNode* to = Linked(tree, canvas, b, d)) return to->entity;
+        if (Diagonal(d)) return current;  // 斜めは線を引いた所だけ
+        // 隣の斜めの線。両方あれば、押した向きにより進む方 (同じなら近い方)。
+        const UiNode* a = Linked(tree, canvas, b, Turned(d, -1));
+        const UiNode* c = Linked(tree, canvas, b, Turned(d, 1));
+        if (a && c) {
+            const Vec2 o = Center(*from), pa = Center(*a), pc = Center(*c);
+            const float alongA = (pa.x - o.x) * static_cast<float>(dx) + (pa.y - o.y) * static_cast<float>(dy);
+            const float alongC = (pc.x - o.x) * static_cast<float>(dx) + (pc.y - o.y) * static_cast<float>(dy);
+            if (std::abs(alongA - alongC) > 0.5f) return alongA > alongC ? a->entity : c->entity;
+            const float da = std::hypot(pa.x - o.x, pa.y - o.y), dc = std::hypot(pc.x - o.x, pc.y - o.y);
+            return dc < da ? c->entity : a->entity;
+        }
+        if (a || c) return (a ? a : c)->entity;
+    } else if (dx != 0 && dy != 0) {
+        return current;
+    }
+    const int closest = MoveFocus(tree, canvas, current, dx, dy);
+    if (closest != current) return closest;
+    const UiNode* cn = tree.Find(canvas);
+    if (cn && cn->canvasPart && cn->canvasPart->wrap) return WrapFocus(tree, canvas, current, dx, dy);
+    return current;
+}
+
+int WrapFocus(const UiTree& tree, int canvas, int current, int dx, int dy) {
+    const UiNode* from = tree.Find(current);
+    if (!from || (dx != 0) == (dy != 0)) return current;
+    const Vec2 o = Center(*from);
+    const float fx = static_cast<float>(dx), fy = static_cast<float>(dy);
+    // 押した向きに一番手前 (= 反対側の一番端) を 0 として、そこからの奥行き + 横のずれ x 2。
+    float first = std::numeric_limits<float>::max();
+    for (const UiNode& n : tree.nodes) {
+        if (n.canvas != canvas || n.entity == current || !Pressable(n.button) || n.closing) continue;
+        const Vec2 c = Center(n);
+        first = std::min(first, c.x * fx + c.y * fy);
+    }
+    int best = current;
+    float bestScore = std::numeric_limits<float>::max();
+    for (const UiNode& n : tree.nodes) {
+        if (n.canvas != canvas || n.entity == current || !Pressable(n.button) || n.closing) continue;
+        const Vec2 c = Center(n);
+        const float depth = c.x * fx + c.y * fy - first;
+        const float aside = std::abs((c.x - o.x) * fy - (c.y - o.y) * fx);
+        const float score = depth + aside * 2.f;
+        if (score < bestScore) {
+            bestScore = score;
+            best = n.entity;
+        }
+    }
+    return best;
+}
+
+bool WaitsForDiagonal(const UiTree& tree, int canvas, int current, int dx, int dy) {
+    const UiNode* from = tree.Find(current);
+    if (!from || !from->button || (dx != 0) == (dy != 0)) return false;
+    const UiDir d = DirOf(dx, dy);
+    return Linked(tree, canvas, *from->button, Turned(d, -1)) || Linked(tree, canvas, *from->button, Turned(d, 1));
+}
+
+std::vector<UiLinkEdit> WireLinks(const std::function<int(int entity, UiDir d)>& linkOf, int from, UiDir d, int to) {
+    std::vector<UiLinkEdit> out;
+    if (!from || from == to) return out;
+    // 同じ欄は最後に決めたものだけ。今と同じ値なら書かない。
+    auto put = [&](int entity, UiDir dir, int value) {
+        for (UiLinkEdit& e : out) {
+            if (e.entity == entity && e.dir == dir) {
+                e.to = value;
+                return;
+            }
+        }
+        out.push_back({entity, dir, value});
+    };
+    const UiDir back = Opposite(d);
+    const int old = linkOf(from, d);
+    if (old && old != to && linkOf(old, back) == from) put(old, back, 0);
+    if (to) {
+        const int oldBack = linkOf(to, back);
+        if (oldBack && oldBack != from && linkOf(oldBack, d) == to) put(oldBack, d, 0);
+        put(to, back, from);
+    }
+    put(from, d, to);
+    std::erase_if(out, [&](const UiLinkEdit& e) { return linkOf(e.entity, e.dir) == e.to; });
+    return out;
 }
 
 // --- ボタンの見え方 ----------------------------------------------------------------------------

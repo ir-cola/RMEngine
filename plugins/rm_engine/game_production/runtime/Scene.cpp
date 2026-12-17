@@ -42,6 +42,34 @@ size_t SceneEntity::NthOf(const Component& c) const {
     return n;
 }
 
+Component* SceneEntity::FindComponentByKey(std::string_view type, uint32_t key) {
+    for (auto& c : components) {
+        if (c.key == key && key != 0) return c.type == type ? &c : nullptr;
+    }
+    return nullptr;
+}
+
+const Component* SceneEntity::FindComponentByKey(std::string_view type, uint32_t key) const {
+    return const_cast<SceneEntity*>(this)->FindComponentByKey(type, key);
+}
+
+uint32_t SceneEntity::NextComponentKey() const {
+    uint32_t top = 0;
+    for (const auto& c : components) top = std::max(top, c.key);
+    return top == std::numeric_limits<uint32_t>::max() ? top : top + 1;  // (使い切ることは無い: 番号は 40 億)
+}
+
+void SceneEntity::NumberComponents() {
+    uint32_t next = NextComponentKey();
+    std::unordered_set<uint32_t> seen;
+    for (auto& c : components) {
+        if (c.key == 0 || !seen.insert(c.key).second) {
+            c.key = next++;
+            seen.insert(c.key);
+        }
+    }
+}
+
 bool Scene::AllowsMultiple(std::string_view type) const {
     return std::any_of(multipleTypes_.begin(), multipleTypes_.end(), [&](const reflect::TypeDesc* t) { return t->name == type; });
 }
@@ -53,6 +81,7 @@ bool Scene::AddComponent(int id, const reflect::TypeDesc& type) {
     c.value = reflect::Object(type);  // (スクリプトの既定値がエンティティを作ることがある: そのあとでもう一度探す)
     SceneEntity* e = Find(id);
     if (!e) return false;
+    c.key = e->NextComponentKey();
     e->components.push_back(std::move(c));
     return true;
 }
@@ -377,10 +406,16 @@ bool Scene::Move(std::span<const int> ids, int parent, size_t index) {
 }
 
 json::Value Scene::SaveComponent(const Component& c) {
-    if (!c.Known()) return c.raw;  // 今は出ていない型: 読んだままそっくり返す
     json::Value cj = c.raw.IsObject() ? c.raw : json::Value::MakeObject();
-    cj.Set("type", c.type);
-    cj.Set("data", reflect::Save(*c.value.Type(), c.value.Get(), &c.unknowns));
+    if (c.Known()) {  // (今は出ていない型: 読んだままそっくり返す)
+        cj.Set("type", c.type);
+        cj.Set("data", reflect::Save(*c.value.Type(), c.value.Get(), &c.unknowns));
+    }
+    if (c.key > 0) {
+        cj.Set("key", static_cast<int64_t>(c.key));
+    } else {
+        cj.Erase("key");
+    }
     return cj;
 }
 
@@ -402,6 +437,9 @@ Component Scene::ReadComponent(const json::Value& cj, std::span<const reflect::T
     Component c;
     c.type = cj.Get("type").AsString();
     c.raw = cj;
+    const int64_t key = cj.Get("key").AsInt(0);
+    c.key = key > 0 && key <= std::numeric_limits<uint32_t>::max() ? static_cast<uint32_t>(key) : 0;
+    c.raw.Erase("key");  // (Component::key から書く)
     const reflect::TypeDesc* t = reflect::FindTypeNamed(types, c.type);
     const json::Value& data = cj.Get("data");
     if (t && data.IsObject() && allowed) {
@@ -531,6 +569,7 @@ SceneEntity Scene::LoadEntity(const json::Value& item, reflect::Warnings* warnin
         const bool allowed = !e.FindComponent(type) || AllowsMultiple(type);
         e.components.push_back(LoadComponent(cj, allowed, e.data.name, warnings));
     }
+    e.NumberComponents();
     return e;
 }
 

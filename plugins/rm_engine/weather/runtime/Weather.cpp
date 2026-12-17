@@ -1,5 +1,6 @@
 #include "rm_engine/weather/runtime/Weather.h"
 
+#include "rm_engine/game_production/runtime/ScreenColor.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/weather/runtime/Falling.h"
 #include "rm_engine/weather/runtime/Lightning.h"
@@ -420,7 +421,8 @@ game_x_3d::SkyWeather SkyWeatherOf(const Weather& w, double seconds, const Place
     s.snow = r + sn > 0 ? std::clamp(sn / (r + sn), 0.f, 1.f) : 0.f;
     // 雷: ときどき光る (稲妻と同じ時: Lightning.h)。時間が進んでいる間だけ。
     if (LightningIn(scene)) {
-        if (const auto strike = StrikeAt(seconds)) s.flash = strike->strength * FlashGlow(strike->age);
+        // 空の光は遊ぶ人の「点滅・フラッシュ」で弱める (プラグイン「アクセシビリティ」。入っていなければ 1)。
+        if (const auto strike = StrikeAt(seconds)) s.flash = strike->strength * FlashGlow(strike->age) * game_production::FlashScale();
     }
     s.driftX = w.driftX;
     s.driftZ = w.driftZ;

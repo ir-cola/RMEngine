@@ -61,6 +61,9 @@
     <ProjectReference Include="RMRecast.vcxproj">
       <Project>{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}</Project>
     </ProjectReference>
+    <ProjectReference Include="RMMeshopt.vcxproj">
+      <Project>{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}</Project>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="core\UndoHistory.cpp" />
@@ -74,9 +77,15 @@
     <ClCompile Include="core\pak\Pak.cpp" />
     <ClCompile Include="core\paint\Runs.cpp" />
     <ClCompile Include="core\paint\GridPaint.cpp" />
+    <ClCompile Include="core\paint\CircleCells.cpp" />
     <ClCompile Include="core\paint\Raster.cpp" />
     <ClCompile Include="core\paint\Stroke.cpp" />
+    <ClCompile Include="core\paint\Adjust.cpp" />
+    <ClCompile Include="core\paint\Gradient.cpp" />
+    <ClCompile Include="core\paint\Selection.cpp" />
+    <ClCompile Include="core\paint\PaintTransform.cpp" />
     <ClCompile Include="core\paint\PressureCurve.cpp" />
+    <ClCompile Include="core\paint\StrokeFilters.cpp" />
     <ClCompile Include="core\shader\ShaderParams.cpp" />
     <ClCompile Include="editor\export\ExportPlan.cpp" />
     <ClCompile Include="platform\Gfx.cpp" />
@@ -162,10 +171,16 @@
     <ClInclude Include="core\asset\BakedImage.h" />
     <ClInclude Include="core\paint\Runs.h" />
     <ClInclude Include="core\paint\GridPaint.h" />
+    <ClInclude Include="core\paint\CircleCells.h" />
     <ClInclude Include="core\paint\Hsv.h" />
     <ClInclude Include="core\paint\Raster.h" />
     <ClInclude Include="core\paint\Stroke.h" />
+    <ClInclude Include="core\paint\Adjust.h" />
+    <ClInclude Include="core\paint\Gradient.h" />
+    <ClInclude Include="core\paint\Selection.h" />
+    <ClInclude Include="core\paint\PaintTransform.h" />
     <ClInclude Include="core\paint\PressureCurve.h" />
+    <ClInclude Include="core\paint\StrokeFilters.h" />
     <ClInclude Include="core\shader\ShaderParams.h" />
     <ClInclude Include="platform\Crash.h" />
     <ClInclude Include="platform\GpuProfiler.h" />
@@ -195,6 +210,8 @@
     <ClInclude Include="editor\hub\Updates.h" />
     <ClInclude Include="editor\help\HelpDoc.h" />
     <ClInclude Include="editor\help\HelpTree.h" />
+    <ClInclude Include="editor\help\HelpPage.h" />
+    <ClInclude Include="editor\widgets\RowDrag.h" />
     <ClInclude Include="editor\help\HelpLibrary.h" />
     <ClInclude Include="editor\help\HelpBooks.h" />
     <ClInclude Include="editor\help\HelpView.h" />

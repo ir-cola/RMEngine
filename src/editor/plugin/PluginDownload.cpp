@@ -76,9 +76,10 @@ PackageFetch ExtractPackage(const std::string& zipBytes, const fs::path& into) {
     return r;
 }
 
-PackageFetch FetchPackage(const std::string& url, uint64_t size, const std::string& sha256, const fs::path& into, std::stop_token stop) {
+PackageFetch FetchPackage(const std::string& url, uint64_t size, const std::string& sha256, const fs::path& into, std::stop_token stop,
+                          const std::function<void(uint64_t got)>& progress) {
     PackageFetch r;
-    r.fetch = platform::Fetch(url, std::min(kMaxPackageBytes, size + 1), stop);
+    r.fetch = platform::Fetch(url, std::min(kMaxPackageBytes, size + 1), stop, progress);
     if (!r.fetch.body) {
         r.fail = PackageFetch::Fail::Fetch;
         return r;

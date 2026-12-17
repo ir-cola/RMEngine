@@ -1,6 +1,6 @@
 ﻿# 3D レンダラーの CPU ベンチマーク (tools/bench3d/Bench3D.cpp) を作って走らせる。GPU が要る。
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench3d\run.ps1 [-Frames 300] [-Case boxes|mesh|drag] [-Sky] [-Probe none|once|every]
-param([int]$Frames = 300, [ValidateSet('boxes', 'mesh', 'drag')][string]$Case = 'boxes', [switch]$Sky,
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\bench3d\run.ps1 [-Frames 300] [-Case boxes|mesh|drag|lod|lodoff] [-Sky] [-Probe none|once|every]
+param([int]$Frames = 300, [ValidateSet('boxes', 'mesh', 'drag', 'lod', 'lodoff')][string]$Case = 'boxes', [switch]$Sky,
       [ValidateSet('none', 'once', 'every')][string]$Probe = 'none')
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -24,6 +24,10 @@ $sources = @(
     'plugins\rm_engine\space3d\runtime\View.cpp',
     'plugins\rm_engine\space3d\runtime\Transform.cpp',
     'plugins\rm_engine\space3d\runtime\Mesh.cpp',
+    'plugins\rm_engine\space3d\runtime\MeshLod.cpp',
+    'plugins\rm_engine\space3d\runtime\Toon.cpp',
+    'plugins\rm_engine\space3d\runtime\Vrm.cpp',
+    'plugins\rm_engine\space3d\editor\MeshSimplify.cpp',
     'plugins\rm_engine\space3d\runtime\Morph.cpp',
     'plugins\rm_engine\space3d\runtime\Impostor.cpp',
     'plugins\rm_engine\space3d\runtime\Skeleton.cpp',
@@ -42,9 +46,11 @@ $sources = @(
     'src\base\Utf.cpp',
     'src\base\Log.cpp'
 ) | ForEach-Object { '"' + (Join-Path $root $_) + '"' }
+# 自動の LOD の段を作る meshoptimizer (lod / lodoff の場合。エディターと同じ物)
+$sources += Get-ChildItem (Join-Path $root 'src\third_party\meshoptimizer\src\*.cpp') | ForEach-Object { '"' + $_.FullName + '"' }
 
 $cmd = "`"$vcvars`" >nul && cl /nologo /std:c++20 /O2 /EHsc /MT /utf-8 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE " +
-       "/I`"$root\src`" /I`"$root\plugins`" /Fo`"$out\\`" /Fe`"$out\Bench3D.exe`" $($sources -join ' ') " +
+       "/I`"$root\src`" /I`"$root\plugins`" /I`"$root\src\third_party\meshoptimizer\src`" /Fo`"$out\\`" /Fe`"$out\Bench3D.exe`" $($sources -join ' ') " +
        "/link d3d11.lib dxgi.lib d3dcompiler.lib d2d1.lib windowscodecs.lib ole32.lib"
 cmd /c $cmd
 if ($LASTEXITCODE -ne 0) { Write-Host 'BENCH BUILD FAILED'; exit $LASTEXITCODE }

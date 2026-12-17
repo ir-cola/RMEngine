@@ -18,6 +18,8 @@
 #include "rm_engine/game_x_terrain/runtime/sdk/RMTerrainAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
+#include "rm_engine/physics/runtime/ScriptPhysics.h"
+#include "rm_engine/physics/runtime/sdk/RMPhysicsAbi.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/Brush.h"
 #include "rm_engine/terrain/runtime/Splat.h"
@@ -625,6 +627,72 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 2, 0);
     TerrainData fewer = t;
     CHECK(RemoveLayer(fewer, 2) && terrain_x_physics::ChunkGridVersion(fewer, 2, 0) != version);
+    Terrains().Clear();
+}
+
+// 光線の当たりの地面の種類 (材質の名前 = 層の名前): 物理の Raycast / SphereCast と、スクリプトの物理の版 7 (raycastMaterial: 番号・
+// 名前・短い入れ物で切る・自分を除く)。部品のコライダーの箱は -1 と空。版 1〜6 の表もそのまま出ている (古いスクリプト)。層の名前を
+// 変えると区画の形の版が変わる (名前も作り直す)。
+RM_TEST(TerrainPhysics_RayHitTellsTheGroundKind) {
+    Terrains().Clear();
+    TerrainData t = MakeTerrain({1.f, 2, 1, -50.f, 150.f}, [](int, int) { return 2.f; });
+    CHECK(AddLayer(t, "草地") == 2);
+    BrushSettings b;
+    b.soft = 0.f;
+    b.strength = 1.f;
+    b.radius = 6.f;
+    b.layer = 2;
+    ApplyStamp(t, BrushTool::Paint, b, false, {20.f, 20.f});
+    const physics::StaticGeometry g0 = terrain_x_physics::ChunkGeometry(t, 0, 0);
+    CHECK(g0.materialNames.size() == 2 && g0.materialNames[0] == "土" && g0.materialNames[1] == "草地");
+    const Vec3 origin{-30.f, 1.f, 12.f};
+    Scene s = NewScene();
+    PlaceTerrain(s, t, "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1", origin);
+    const int box = s.Create("箱");
+    Add<space3d::Transform>(s, box).position = {origin.x + 100.f, origin.y + 10.f, origin.z + 30.f};
+    Add<physics::Collider>(s, box).size = {2.f, 2.f, 2.f};
+    RuntimeRegistry registry;
+    terrain_x_physics::RegisterRuntime(registry);
+    physics::PhysicsWorld& w = physics::WorldOf(s);
+    Run(w, s, registry, 1);
+    const auto down = [&](float x, float z) { return w.Raycast({origin.x + x, 100.f, origin.z + z}, {0, -1, 0}, 300.f); };
+    const auto grass = down(20.5f, 20.5f), soil = down(5.5f, 5.5f), onBox = down(100.f, 30.f);
+    CHECK(grass && soil && onBox && onBox->entity == box);
+    if (grass && soil && onBox) {
+        CHECK(grass->material == 1 && grass->materialName == "草地" && soil->material == 0 && soil->materialName == "土");
+        CHECK(onBox->material == -1 && onBox->materialName.empty());
+    }
+    const auto ball = w.SphereCast({origin.x + 20.5f, 50.f, origin.z + 20.5f}, {0, -1, 0}, 0.3f, 100.f);
+    CHECK(ball && ball->materialName == "草地");
+    // スクリプト (版 8)。
+    game_production::ScriptWorld world;
+    world.scene = &s;
+    const auto& part = physics::ScriptPhysicsPart8();
+    CHECK(std::string(part.name) == RM_PART_PHYSICS && part.version == RM_PART_PHYSICS_VERSION8 && physics::ScriptPhysicsPart7().version == 7u);
+    const auto* api = static_cast<const RmPhysicsApi8*>(part.table);
+    const float from[3] = {origin.x + 20.5f, 100.f, origin.z + 20.5f}, dir[3] = {0, -1, 0};
+    RmRayHit hit{};
+    int32_t material = -7;
+    char name[64] = {};
+    uint32_t length = 0;
+    CHECK(api->raycastMaterial(&world, from, dir, 300.f, 0, &hit, &material, name, sizeof(name), &length) == 1);
+    CHECK(material == 1 && std::string(name) == "草地" && length == std::string("草地").size() && Near(hit.point[1], origin.y + 2.f, 0.05f));
+    char tiny[4] = {'x', 'x', 'x', 'x'};
+    CHECK(api->raycastMaterial(&world, from, dir, 300.f, 0, &hit, &material, tiny, sizeof(tiny), &length) == 1 && tiny[3] == '\0' &&
+          length == std::string("草地").size());  // (切って 0 で終える。長さは全部)
+    const float overBox[3] = {origin.x + 100.f, 100.f, origin.z + 30.f};
+    CHECK(api->raycastMaterial(&world, overBox, dir, 300.f, 0, &hit, &material, name, sizeof(name), &length) == 1);
+    CHECK(hit.entity == static_cast<uint64_t>(box) && material == -1 && name[0] == '\0' && length == 0);
+    CHECK(api->raycastMaterial(&world, overBox, dir, 300.f, static_cast<uint64_t>(box), &hit, &material, name, sizeof(name), &length) == 1 &&
+          hit.entity != static_cast<uint64_t>(box) && material == 0 && std::string(name) == "土");  // (箱を除く: 下の地面)
+    const float up[3] = {0, 1, 0};
+    material = 5;
+    CHECK(api->raycastMaterial(&world, from, up, 300.f, 0, &hit, &material, name, sizeof(name), &length) == 0 && material == 5);
+    // 層の名前を変えると形の版が変わる。
+    const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 0, 0);
+    TerrainData renamed = t;
+    renamed.layers[1].name = "芝";
+    CHECK(terrain_x_physics::ChunkGridVersion(renamed, 0, 0) != version);
     Terrains().Clear();
 }
 

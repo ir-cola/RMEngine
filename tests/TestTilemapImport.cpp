@@ -148,8 +148,14 @@ RM_TEST(TilemapImportShapesFromPolygons) {
     bool merged = false;
     SetTileShapeFrom(t, {{{0, 0}, {0.5f, 0}, {0.5f, 1}, {0, 1}}, {{0.5f, 0}, {1, 0}, {1, 1}, {0.5f, 1}}}, &merged);
     CHECK(merged && t.shape == TileShape::Full && t.points.empty());  // (2 つの半分を合わせて、いっぱい)
+    // 2 つ (合わせても決まった形にならない): 自分で描く形の 1 つ目と 2 つ目。3 つ以上: 合わせた凸の形。
+    merged = false;
+    SetTileShapeFrom(t, {{{0, 0}, {0.3f, 0}, {0.3f, 1}, {0, 1}}, {{0.6f, 0.6f}, {1, 0.6f}, {1, 0.8f}}}, &merged);
+    CHECK(!merged && t.shape == TileShape::Custom && t.points.size() == 4 && t.points2.size() == 3);
+    SetTileShapeFrom(t, {{{0, 0}, {0.3f, 0}, {0.3f, 0.3f}}, {{0.6f, 0.6f}, {1, 0.6f}, {1, 0.8f}}, {{0, 0.7f}, {0.2f, 0.7f}, {0.1f, 0.9f}}}, &merged);
+    CHECK(merged && t.shape == TileShape::Custom && t.points.size() >= 3 && t.points2.empty());
     SetTileShapeFrom(t, {});
-    CHECK(t.shape == TileShape::None);
+    CHECK(t.shape == TileShape::None && t.points.empty() && t.points2.empty());
     CHECK(IsSolidTagName("Solid") && IsSolidTagName("WALL") && !IsSolidTagName("Shiny"));
     CHECK((ParseHexColor("#ff0000") == Color{1, 0, 0, 1}));
     CHECK(Close(ParseHexColor("#80ffffff").a, 128.f / 255.f));

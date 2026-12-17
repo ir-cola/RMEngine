@@ -15,6 +15,7 @@
 #include "rm_engine/weather/runtime/Lightning.h"
 #include "rm_engine/weather/runtime/RainShafts.h"
 #include "rm_engine/weather/runtime/Weather.h"
+#include "rm_engine/weather/runtime/WeatherBlocks.h"
 
 #include <Windows.h>
 #include <d3dcompiler.h>
@@ -683,6 +684,52 @@ RM_TEST(Weather_Falling) {
     const std::vector<float> placed = WetSurfaceData(snowy, maps, {-64, 2, 2, 64});  // (surfaceData[9]: 地図の角・1 マス・マス数)
     CHECK(placed[36] == -64.f && placed[37] == 2.f && placed[38] == 2.f && placed[39] == 64.f);
     CHECK(SnowLayerOf({0, 0, 0}, snowy, maps, 6, 1, false, {-64, 2, 2, 64}).place[3] == 64.f && SnowLayerOf({0, 0, 0}, snowy, maps, 6, 1, false).place[3] == 0.f);
+}
+
+// 向きの地図は同じ向きなら 1 枚 (降る雪と積もる雪: docs/FIX_LIST.md 1)。少しでも違う向き (kSameMapWay より大きい) は別。
+RM_TEST(Weather_MapForWaySharesTheSameWay) {
+    std::vector<Vec3> ways;
+    const Vec3 snow = FallDirection(Precipitation::Kind::Snow, {2, 0, 0}), rain = FallDirection(Precipitation::Kind::Rain, {2, 0, 0});
+    CHECK(MapForWay(ways, snow) == 0);
+    CHECK(MapForWay(ways, rain) == 1);
+    CHECK(MapForWay(ways, {0, -1, 0}) == 2);
+    CHECK(MapForWay(ways, snow) == 0 && MapForWay(ways, {0, -1, 0}) == 2 && ways.size() == 3);
+    // (0.05 度: 同じ。1 度: 別)
+    const float tiny = 0.05f * 3.14159265f / 180.f, one = 1.f * 3.14159265f / 180.f;
+    CHECK(MapForWay(ways, {std::sin(tiny), -std::cos(tiny), 0}) == 2 && ways.size() == 3);
+    CHECK(MapForWay(ways, {std::sin(one), -std::cos(one), 0}) == 3 && ways.size() == 4);
+}
+
+// 粒の角の番号: 1 粒 4 つの角を、前と同じ 2 つの三角形 (0-1-2 と 0-2-3) に。粒どうしは重ならない。
+RM_TEST(Weather_FallQuadIndicesMakeTwoTriangles) {
+    CHECK(FallQuadIndices(0).empty());
+    const std::vector<uint32_t> two = FallQuadIndices(2);
+    CHECK((two == std::vector<uint32_t>{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7}));
+    const std::vector<uint32_t> most = FallQuadIndices(kMostFallQuads);
+    CHECK(most.size() == static_cast<size_t>(kMostFallQuads) * 6);
+    CHECK(most.back() == kMostFallQuads * 4 - 1);
+    static_assert(kMostFallQuads >= kMaxRaindrops && kMostFallQuads >= kMaxSnowflakes);
+}
+
+// 当たる形: 動く物 (と、その子孫) は順に並んでいなくても見つかる (並べて二分探索)。
+RM_TEST(Weather_BlocksFindManyMovers) {
+    game_production::Scene scene;
+    std::vector<int> ids;
+    for (int i = 0; i < 50; ++i) ids.push_back(scene.Create("箱"));
+    const int child = scene.Create("子", ids[7]);
+    const std::vector<int> movers{ids[40], ids[7], ids[3], ids[22]};
+    const char mesh = 0;
+    const auto* shape = reinterpret_cast<const space3d::GpuMesh*>(&mesh);
+    const space3d::Mat4 world{};
+    std::vector<space3d::MapShape> out;
+    WeatherBlocksOf(scene, movers, [&](int) { return &world; }, [&](int) { return shape; }, out);
+    CHECK(out.size() == 51);
+    if (out.size() != 51) return;
+    int moving = 0;
+    for (const space3d::MapShape& m : out) moving += m.moving ? 1 : 0;
+    CHECK(moving == 5);  // (4 つと、動く親の子)
+    CHECK(out[50].moving && out[7].moving && out[3].moving && !out[4].moving);
+    (void)child;
 }
 
 namespace {

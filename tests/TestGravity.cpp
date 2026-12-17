@@ -417,10 +417,10 @@ RM_TEST(Gravity_World_2DFieldsOnly2D) {
     CHECK(Near(p2.x, -6 + 3 + 0.25f, 0.05f) && Near(p2.y, 0, 0.05f));  // 星の右の面に止まる
     const Vec3 p3 = At(s, ball3);
     CHECK(Near(p3.x, 2, 1e-3f) && p3.y < 0);  // まっすぐ下へ落ち続ける
-    // スクリプトの部分 版 8: GravityAt2D。
+    // スクリプトの部分 版 9: GravityAt2D。
     game_production::ScriptWorld world;
     world.scene = &s;
-    const auto* api = static_cast<const RmPhysicsApi8*>(ScriptPhysicsPart8().table);
+    const auto* api = static_cast<const RmPhysicsApi9*>(ScriptPhysicsPart9().table);
     const float at[2] = {0, 0};
     float g[2] = {0, 0};
     uint64_t field = 0;

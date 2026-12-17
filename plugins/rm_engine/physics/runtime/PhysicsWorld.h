@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace rm::physics {
@@ -94,6 +95,9 @@ public:
         Vec3 point{0, 0, 0}, normal{0, 0, 0};
         float distance = 0;
         int material = -1;  // 高さの格子のマスの材質の番号 (StaticHeightGrid::materials)。ほかの形・材質の無い格子: -1
+        // 材質の名前 (形を出したプラグインの StaticGeometry::materialNames。地形: 層の名前)。無い: 空。
+        // (エンティティの部品のコライダーは、後で「物の性質」の名前: docs/NEXT_DESIGN.md 7 章。今は空)
+        std::string materialName;
     };
     // `origin` から `direction` の向きへ、最大 `maxDistance` の距離までのレイが最初に当たるもの
     // (トリガーは除く)。キャラクターにも当たる (その物体に)。`ignoreEntity` (0 以外) のエンティティの物体には当たらない

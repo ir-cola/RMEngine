@@ -38,6 +38,14 @@ struct ShakeOffset {
     Vec3 turnDegrees;  // 回転のずれ (度。2D は z だけ使う)
 };
 // このフレームのずれ (なめらかに揺れる: いくつかの波を足したもの。同じ状態なら同じ値)。揺れていなければ 0。
+// 遊ぶ人の「画面の揺れ」の倍率 (ShakeScale) を掛けたもの。
 ShakeOffset ShakeOffsetOf(const CameraShake& s);
+
+// 遊ぶ人の設定「画面の揺れ」の倍率 (0..1。1: 作ったまま、0: 揺らさない)。値の置き場はここ 1 か所 (3D と 2D のカメラの両方に効く)。
+// 書くのはプラグイン「アクセシビリティ」(docs/ACCESSIBILITY.md 2-b)。入っていないゲームは 1 のまま。0..1 の外・数でない値は収める。
+void SetShakeScale(float scale);
+float ShakeScale();
+// ずれ `o` に倍率 `scale` (0..1 に収める) を掛けたもの。
+ShakeOffset ScaleShake(const ShakeOffset& o, float scale);
 
 }  // namespace rm::game_production

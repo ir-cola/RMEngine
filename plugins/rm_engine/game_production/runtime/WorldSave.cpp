@@ -331,7 +331,9 @@ WorldApplied ApplyWorld(Scene& scene, const json::Value& world, const PrefabRead
                 warnings.push_back(std::format("「{}」の部品「{}」に値を当てられないので飛ばします", name, type));
                 continue;
             }
+            const uint32_t key = there->key;  // (部品の変わらない番号はシーンのもの: セーブの番号では変えない)
             *there = std::move(c);
+            there->key = key;
         }
         ++done.restored;
     }

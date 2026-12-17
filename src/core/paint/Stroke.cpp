@@ -6,10 +6,10 @@
 
 namespace rm::paint {
 
-float DabRadius(const StrokeShape& s, float pressure) {
+float DabRadius(const StrokeShape& s, float pressure, float taper) {
     const float p = std::clamp(pressure, 0.f, 1.f);
     const float k = s.pressureSize ? s.minSize + (1.f - s.minSize) * p : 1.f;
-    return std::max(0.5f, s.size * 0.5f * k);
+    return std::max(0.5f, s.size * 0.5f * k * std::clamp(taper, 0.f, 1.f));
 }
 
 float DabFlow(float density, float spacing) {
@@ -28,6 +28,7 @@ void CurveSmoother::Add(const StrokePoint& p, std::vector<StrokePoint>& out) {
         const float dx = p.x - last.x, dy = p.y - last.y;
         if (dx * dx + dy * dy < kMinMove * kMinMove) {
             last.pressure = p.pressure;
+            last.taper = p.taper;
             return;
         }
     }
@@ -65,8 +66,8 @@ void CurveSmoother::Segment(StrokePoint p0, const StrokePoint& p1, const StrokeP
     auto dist = [](const StrokePoint& a, const StrokePoint& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); };
     const float d12 = dist(p1, p2);
     // 端 (前後の点が無い・同じ): 向こう側へ同じだけ伸ばした点にする (端でまっすぐ出ていく)
-    if (dist(p0, p1) < 1e-4f) p0 = {2 * p1.x - p2.x, 2 * p1.y - p2.y, p1.pressure};
-    if (dist(p2, p3) < 1e-4f) p3 = {2 * p2.x - p1.x, 2 * p2.y - p1.y, p2.pressure};
+    if (dist(p0, p1) < 1e-4f) p0 = {2 * p1.x - p2.x, 2 * p1.y - p2.y, p1.pressure, p1.taper};
+    if (dist(p2, p3) < 1e-4f) p3 = {2 * p2.x - p1.x, 2 * p2.y - p1.y, p2.pressure, p2.taper};
     // 向心: 点の間の「時間」を距離の平方根に (Barry-Goldman の式)
     const float t0 = 0, t1 = t0 + std::sqrt(dist(p0, p1)), t2 = t1 + std::sqrt(d12), t3 = t2 + std::sqrt(dist(p2, p3));
     const int n = std::clamp(static_cast<int>(std::ceil(d12 / kStep)), 1, 512);
@@ -83,7 +84,7 @@ void CurveSmoother::Segment(StrokePoint p0, const StrokePoint& p1, const StrokeP
             const float b1 = lerp(a1, a2, t0, t2, t), b2 = lerp(a2, a3, t1, t3, t);
             return lerp(b1, b2, t1, t2, t);
         };
-        out.push_back({at(&StrokePoint::x), at(&StrokePoint::y), p1.pressure + (p2.pressure - p1.pressure) * u});
+        out.push_back({at(&StrokePoint::x), at(&StrokePoint::y), p1.pressure + (p2.pressure - p1.pressure) * u, p1.taper + (p2.taper - p1.taper) * u});
     }
 }
 
@@ -94,25 +95,29 @@ void StrokeSpacer::Begin(const StrokeShape& shape) {
 }
 
 void StrokeSpacer::Add(const StrokePoint& p, std::vector<Dab>& out) {
-    auto dabAt = [&](float x, float y, float pressure) { out.push_back({x, y, DabRadius(shape_, pressure), DabStrength(shape_, pressure)}); };
+    auto dabAt = [&](float x, float y, float pressure, float taper) {
+        out.push_back({x, y, DabRadius(shape_, pressure, taper), DabStrength(shape_, pressure)});
+    };
     if (!started_) {
         started_ = true;
         last_ = p;
         traveled_ = 0;
-        dabAt(p.x, p.y, p.pressure);
+        dabAt(p.x, p.y, p.pressure, p.taper);
         return;
     }
     const float dx = p.x - last_.x, dy = p.y - last_.y;
     const float len = std::sqrt(dx * dx + dy * dy);
     if (len < 1e-4f) {
         last_.pressure = p.pressure;
+        last_.taper = p.taper;
         return;
     }
     float pos = 0;  // この区間の中で進んだ距離
     for (int guard = 0; guard < 1'000'000; ++guard) {
         const float t = pos / len;
         const float pressure = last_.pressure + (p.pressure - last_.pressure) * t;
-        const float step = std::max(0.5f, DabRadius(shape_, pressure) * 2.f * std::max(shape_.spacing, 0.01f));
+        const float taper = last_.taper + (p.taper - last_.taper) * t;
+        const float step = std::max(0.5f, DabRadius(shape_, pressure, taper) * 2.f * std::max(shape_.spacing, 0.01f));
         if (traveled_ + (len - pos) < step) {
             traveled_ += len - pos;
             break;
@@ -120,7 +125,7 @@ void StrokeSpacer::Add(const StrokePoint& p, std::vector<Dab>& out) {
         pos += step - traveled_;
         traveled_ = 0;
         const float u = pos / len;
-        dabAt(last_.x + dx * u, last_.y + dy * u, last_.pressure + (p.pressure - last_.pressure) * u);
+        dabAt(last_.x + dx * u, last_.y + dy * u, last_.pressure + (p.pressure - last_.pressure) * u, last_.taper + (p.taper - last_.taper) * u);
     }
     last_ = p;
 }
@@ -162,6 +167,33 @@ void SnapTo45(float x0, float y0, float& x1, float& y1) {
     const float a = std::round(std::atan2(dy, dx) / step) * step;
     x1 = x0 + std::cos(a) * len;
     y1 = y0 + std::sin(a) * len;
+}
+
+void FitAspect(float x0, float y0, float& x1, float& y1, float aspect) {
+    if (aspect <= 0) return;
+    const float w = std::abs(x1 - x0), h = std::abs(y1 - y0);
+    const float s = std::max(w / aspect, h);  // (縦の長さ)
+    x1 = x0 + (x1 >= x0 ? s * aspect : -s * aspect);
+    y1 = y0 + (y1 >= y0 ? s : -s);
+}
+
+std::vector<StrokePoint> TriangleOutline(float x0, float y0, float x1, float y1) {
+    const float l = std::min(x0, x1), r = std::max(x0, x1), t = std::min(y0, y1), b = std::max(y0, y1);
+    return {{(l + r) * 0.5f, t}, {r, b}, {l, b}};
+}
+
+std::vector<StrokePoint> PentagonOutline(float x0, float y0, float x1, float y1) {
+    const float l = std::min(x0, x1), r = std::max(x0, x1), t = std::min(y0, y1), b = std::max(y0, y1);
+    // 半径 1 の正五角形 (頂点が上): 横 -sin72..sin72、縦 -1..cos36。これを箱へ伸ばす。
+    const float pi = std::numbers::pi_v<float>;
+    const float sx = std::sin(72.f * pi / 180.f), cy = std::cos(36.f * pi / 180.f);
+    std::vector<StrokePoint> out;
+    for (int i = 0; i < 5; ++i) {
+        const float a = -pi / 2.f + 2.f * pi * static_cast<float>(i) / 5.f;
+        const float u = (std::cos(a) + sx) / (2.f * sx), v = (std::sin(a) + 1.f) / (1.f + cy);
+        out.push_back({l + (r - l) * u, t + (b - t) * v});
+    }
+    return out;
 }
 
 void MakeSquare(float x0, float y0, float& x1, float& y1) {

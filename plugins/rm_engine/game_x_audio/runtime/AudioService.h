@@ -100,7 +100,7 @@ public:
 
     // 他のサービスの音 (ゲームの UI のボタン): 1 回だけ、効果音のバスで。
     void PlaySound(const AssetRef& sound, float volume) override { PlayOnce(sound, volume, 1, nullptr); }
-    float MusicVolume() const override { return Volume(BusVolume::Master) * Volume(BusVolume::Music); }
+    float MusicVolume() const override { return HeardVolume(BusVolume::Master) * HeardVolume(BusVolume::Music); }
 
     // --- スクリプトが頼むこと (RMAudio.h) ---
     VoiceId PlayOnce(const AssetRef& sound, float volume, float pitch, const Vec3* position);
@@ -110,6 +110,12 @@ public:
     void StopMusic(float fade);
     void SetVolume(BusVolume bus, float volume);
     float Volume(BusVolume bus) const;
+    // 遊ぶ人の音量 (0..1。プラグイン「アクセシビリティ」のつなぎが書く。既定 1): ゲームの設定 / スクリプトの音量 (Volume) に掛ける。
+    // Volume (スクリプトが読み戻す値) には入れない。
+    void SetPlayerVolume(BusVolume bus, float volume);
+    float PlayerVolume(BusVolume bus) const;
+    // 聞こえる大きさ: Volume × PlayerVolume。
+    float HeardVolume(BusVolume bus) const { return Volume(bus) * PlayerVolume(bus); }
     // エンティティの (最初の) 音源。ないときは false。
     bool SourcePlay(game_production::Scene& scene, int entity);
     bool SourceStop(game_production::Scene& scene, int entity);
@@ -119,6 +125,22 @@ public:
     // 音源の今の声 (0: 鳴っていない・音源が無い) と、今送っている壁のこもり (テスト・デバッグ)。
     VoiceId SourceVoice(const game_production::Scene& scene, int entity) const;
     audio::Muffle SourceMuffle(const game_production::Scene& scene, int entity) const;
+
+    // --- 音の字幕 (プラグイン「アクセシビリティ」のつなぎが読む。docs/ACCESSIBILITY.md 2-c) ---
+    // 字幕のある音 (音の取り込みの設定の「字幕」) が鳴り始めた。`placed`: 場所のある音 (`at`。`flat`: 2D の物)。
+    struct HeardSound {
+        std::string caption, who;
+        bool placed = false;
+        Vec3 at{};
+        bool flat = false;
+    };
+    // 覚えるかどうか (既定: 覚えない。読む人がいないときに溜めない)。
+    void ListenForCaptions(bool on) {
+        captionsWanted_ = on;
+        if (!on) heard_.clear();
+    }
+    // 前に読んでから鳴り始めた物 (鳴った順)。読むと空になる。
+    std::vector<HeardSound> TakeHeard() { return std::exchange(heard_, {}); }
 
     // --- ミキサー (docs/AUDIO_MIXER.md) ---
     // 今鳴らしているミキサー (ファイル、またはエディターが渡した編集中のものに、スクリプトの変更と、スナップショットの
@@ -247,6 +269,8 @@ private:
     void Occlude(const AudioSource& a, Source& s, game_production::Scene& scene, const Vec3* ear, int listener, const SoundRayInfo* ray, float dt);
     // 立体音響の掛け方と同時に掛ける数 (HrtfSetting とゲームの設定) を、前に送った物と違えばエンジンへ (`force`: いつも)。
     void ApplyHrtf(bool force);
+    // 音の字幕: 字幕のある音が鳴り始めた (ListenForCaptions のときだけ覚える)。
+    void Heard(const AssetRef& sound, const Vec3* at, bool flat);
 
     const game_production::PlayHost& host_;
     // ミキサー: ファイル (かエディター) のもの、スクリプトの変更、その 2 つを重ねた物、さらにスナップショットの層を
@@ -273,8 +297,12 @@ private:
     std::mt19937 random_{std::random_device{}()};
     std::unique_ptr<audio::AudioEngine> engine_;
     std::unordered_map<std::string, std::optional<audio::SoundSource>> sounds_;  // アセット id ごと (nullopt: 読めない)
+    std::unordered_map<std::string, std::pair<std::string, std::string>> captions_;  // アセット id ごとの字幕と誰の音か (字幕のある物だけ)
+    bool captionsWanted_ = false;
+    std::vector<HeardSound> heard_;
     std::unordered_map<SourceKey, Source, KeyHash> sources_;
     float scriptVolume_[3] = {-1, -1, -1};  // スクリプトが決めた値 (< 0: ゲーム設定のもの)
+    float playerVolume_[3] = {1, 1, 1};     // 遊ぶ人の音量 (アクセシビリティ)
     // 立体音響: スクリプトが決めた掛け方 (無い: ゲームの設定のもの) と、エンジンに送った掛け方・数。
     std::optional<audio::HrtfMode> scriptHrtf_;
     audio::HrtfMode sentHrtf_ = audio::HrtfMode::Auto;

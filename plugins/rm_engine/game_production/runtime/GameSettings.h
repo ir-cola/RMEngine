@@ -3,6 +3,8 @@
 // ここに 1 回書くだけ: 保存・読み込み・インスペクター・Undo はこの行たちから作る (rmgen)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/Accessibility.h"
+#include "rm_engine/game_production/runtime/GameSettingParts.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -136,6 +138,8 @@ RM_STRUCT(Label="入力のアクション")
 struct InputAction {
     RM_PROPERTY(Edit, Label="名前", Tooltip="スクリプトは rm::Input::Down や rm::Input::Axis にこの名前を渡して使います (大文字と小文字は別)") std::string name;
     RM_PROPERTY(Edit, Label="割り当て", Tooltip="キー・マウスのボタン・ゲームパッドをいくつでも") std::vector<InputBinding> bindings;
+    RM_PROPERTY(Edit, Label="切り替えにできる", Tooltip="遊ぶ人が「押しっぱなし ↔ 切り替え」(プラグイン「アクセシビリティ」) で、押すたびにオン / オフにできます (しゃがむ・走る・狙う。押し続けるのがつらい人のため)")
+    bool toggleable = false;
 };
 
 // 新しいゲームが最初に持つ一覧 (MoveX / MoveY: 矢印、WASD、左スティック、パッドの十字。
@@ -225,6 +229,16 @@ struct DebugConsoleSettings {
     InputControl key = InputControl::Backquote;
 };
 
+// 画質 (docs/LOD.md 2-d): 3D のモデルの自動の LOD の全体の細かさと、遊ぶ人に選ばせるか (遊ぶ人の物は options.json の "graphics":
+// game_x_3d/runtime/GraphicsOptions.h)。
+RM_STRUCT(Label="画質")
+struct GraphicsSettings {
+    RM_PROPERTY(Edit, Label="全体の細かさ (LOD)", Min=0.5, Max=2, Step=0.05, Tooltip="3D のモデルを遠くで粗い段 (LOD) に切り替える距離に掛けます。2: 細かい段を 2 倍遠くまで・0.5: 粗い段を 2 倍近くから")
+    float lodDetail = 1;
+    RM_PROPERTY(Edit, Label="遊ぶ人に画質を選ばせる", Tooltip="オン: 遊ぶ人の設定 (セーブの所の options.json) の画質 (低 0.5・中 1・高 2) を全体の細かさに使います。遊ぶ人がまだ選んでいなければ上の値")
+    bool playerChooses = false;
+};
+
 RM_STRUCT(Label="ゲームの設定")
 struct GameSettings {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="書き出した exe の名前とウィンドウのタイトルに使います") std::string title = "My Game";
@@ -269,6 +283,19 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
+    RM_PROPERTY(Edit, Label="画質", Tooltip="3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか") GraphicsSettings graphics;
+    RM_PROPERTY(Edit, Label="アクセシビリティ", Tooltip="遊ぶ人が変えられる設定 (画面の揺れ・動き・音量 …) の既定の値と、遊ぶ人に見せる項目 (プラグイン「アクセシビリティ」。遊ぶ人が変えた値はセーブの所の options.json)")
+    AccessibilitySettings accessibility;
+    // プラグインが足す欄 (GameSettingParts.h: ドット絵の「ドットの画面」…)。ファイルの "parts" に書く: 保存と読み込みは
+    // 下の SaveGameSettings / LoadGameSettings を通す (reflect::Save / Load はこれを書かない・読まない)。
+    RM_TRANSIENT() GameSettingParts parts;
+    // 実績の一覧 (.rmachievements: プラグイン「実績」が読む。docs/ACHIEVEMENTS.md)。パネル「実績」が初めて行を足すときに作って入れる。
+    RM_PROPERTY(Edit, Label="実績の一覧", Tooltip="ゲームの実績の一覧のファイル (パネル「実績」で作って書きます)。空: 実績なし", AssetKind=".rmachievements") AssetRef achievements;
 };
+
+// ゲームの設定の JSON (プラグインの欄 "parts" も)。`unknowns`: 知らないキー (reflect::Save / Load と同じ)。
+// 読む前に settings.parts.SetTypes で出ている型を渡しておく (渡していない型は読んだまま持つ)。
+json::Value SaveGameSettings(const GameSettings& settings, const reflect::Unknowns* unknowns);
+void LoadGameSettings(GameSettings& settings, const json::Value& v, reflect::Unknowns* unknowns = nullptr, reflect::Warnings* warnings = nullptr);
 
 }  // namespace rm::game_production

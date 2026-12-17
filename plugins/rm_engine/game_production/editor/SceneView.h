@@ -32,6 +32,8 @@
 
 namespace rm::game_production {
 
+class PlayerOptions;
+
 // PluginRegistry の口: 中身は SceneViewInfo (static)。
 inline constexpr char kSceneViewPoint[] = "rm_engine.game_production.scene_view";
 
@@ -72,6 +74,8 @@ struct SceneViewHost {
     const DebugDraw* debug = nullptr;
     // ゲーム設定 (読み取り専用: 画面のサイズとセーフエリア - UI ビュー用)。
     const GameSettings* settings = nullptr;
+    // Play 中: 遊ぶ人の設定 (options.json。ScriptWorld::options。画質・アクセシビリティ)。Play 中でないときは null。
+    const PlayerOptions* options = nullptr;
     // シーンの形を変える (ビューがエンティティを作ったり動かしたりする: UI ビューは絵を置き、UI の
     // ものに別の親をつける): `touched` は変更で変わるエンティティ (その下にあるものも含む。作られる
     // ものは自動で見つかる - SceneRecord)。Undo は `label` という名前の 1 件。`change` は、変更の後に
@@ -143,6 +147,8 @@ struct ViewPanelInfo {
     std::unique_ptr<SceneView> (*create)() = nullptr;
     // 開いていなくても作って、毎フレーム SceneView::Background を呼ぶ (ナビ: 自動で焼き直すをタブを閉じていても)。
     bool background = false;
+    // ヘルプのページの ID (editor::HelpPage)。タブの右クリックのメニューに「ヘルプ」。null: 無し。
+    const char* help = nullptr;
 };
 
 // PluginRegistry の口: 中身は CreateItemInfo (static)。プラグインが階層の右クリックメニュー
@@ -172,6 +178,18 @@ struct CreateItemInfo {
 inline constexpr char kCreatedPoint[] = "rm_engine.game_production.created";
 struct CreatedInfo {
     void (*added)(Scene& scene, int entity, std::string_view made) = nullptr;  // `made`: CreateItemInfo::made (なければ "")
+};
+
+// PluginRegistry の口: 中身は NewComponentInfo (static)。エディターが新しく足した部品 (インスペクターの「部品を足す」・
+// 追加 ▸ で作った物の部品) を、同じ Undo の 1 件の中で、ゲームの設定に合わせた値で始める (ドット絵 × 2D: 「ドットの
+// 画面で描く」のゲームの新しいスプライトは「くっきり」)。前からある物・貼り付け・読み込み・Play 中は変えない。
+//
+//   static const game_production::NewComponentInfo kSprite{&reflect::TypeOf<game_x_2d::Sprite>, &FillSprite};
+//   registry.Contribute(game_production::kNewComponentPoint, kSprite);
+inline constexpr char kNewComponentPoint[] = "rm_engine.game_production.new_component";
+struct NewComponentInfo {
+    const reflect::TypeDesc& (*type)();
+    void (*fill)(const GameSettings& settings, void* value) = nullptr;  // `value`: その型の値
 };
 
 // PluginRegistry の口: 中身は SelectionActionInfo (static)。プラグインが階層の右クリックメニューに足す、

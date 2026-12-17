@@ -317,40 +317,78 @@ std::vector<PluginOffer> App::PluginOffersNow() const {
 }
 
 void App::DownloadPlugin(const PluginId& id) {
-    if (catalog_.downloading) return;
+    if (catalog_.downloading || !catalog_.index) return;
     const std::vector<PluginOffer> offers = PluginOffersNow();
     const auto offer = std::find_if(offers.begin(), offers.end(), [&](const PluginOffer& o) { return o.plugin->id == id; });
     if (offer == offers.end()) return;
-    const IndexPackage& pkg = *offer->package;
-    // 前提: このエンジンにある物は一緒に入れる。無い物 (ほかにダウンロードが要る物) は先に入れてもらう。
-    std::vector<PluginId> withEngine, missing;
-    for (const PluginId& req : pkg.requirements) {
-        if (plugins_.IsEnabled(req)) continue;
+    // 前提: 入っていれば何もしない。このエンジンにある物は一緒に入れ、一覧にしか無い物は一緒に落とす。
+    const DownloadPlan plan = PlanPluginDownload(*catalog_.index, id, kEngineVersion, [this](const PluginId& req) {
+        if (plugins_.IsEnabled(req)) return RequirementPlace::Enabled;
         std::vector<PluginId> unavailable;
-        const auto plan = plugins_.InstallPlan(req, &unavailable);
-        if (!unavailable.empty()) {
-            missing.push_back(req);
-            continue;
+        plugins_.InstallPlan(req, &unavailable);
+        return unavailable.empty() ? RequirementPlace::Engine : RequirementPlace::Elsewhere;
+    });
+    if (!plan.missing.empty()) {
+        std::wstring names;
+        for (const PluginId& m : plan.missing) names += L"\n" + Utf8ToWide(m.Text());
+        if (auto* hub = dynamic_cast<HubScreen*>(screen_.get())) {
+            hub->ShowError(Tr(L"次の前提プラグインが、このエンジンにもダウンロードの一覧にもありません。") + names, {}, Tr(L"インストールできません"));
         }
-        for (const PluginId& p : plan) {
+        return;
+    }
+    std::vector<PluginId> withEngine;
+    for (const PluginId& req : plan.fromEngine) {
+        for (const PluginId& p : plugins_.InstallPlan(req, nullptr)) {
             if (std::find(withEngine.begin(), withEngine.end(), p) == withEngine.end()) withEngine.push_back(p);
         }
     }
-    if (!missing.empty()) {
-        std::wstring names;
-        for (const PluginId& m : missing) names += L"\n" + Utf8ToWide(m.Text());
-        if (auto* hub = dynamic_cast<HubScreen*>(screen_.get())) hub->ShowError(Tr(L"先に次の前提プラグインを入れてください。") + names, {}, Tr(L"インストールできません"));
-        return;
+    std::vector<DownloadItem> items;
+    for (const DownloadStep& s : plan.downloads) {
+        const PluginId& pid = s.plugin->id;
+        items.push_back({pid, s.package->version, s.package->sha256, ResolveUrl(catalog_.url, s.package->url), s.package->size,
+                         paths::InstalledPlugins() / L".downloads" / PathFromUtf8(pid.author + "." + pid.name)});
+        log::Info("プラグインを落としています: {} 版 {} ({})", pid.Text(), s.package->version, items.back().url);
     }
     catalog_.downloading = id;
-    const std::string url = ResolveUrl(catalog_.url, pkg.url);
-    const std::filesystem::path folder = paths::InstalledPlugins() / L".downloads" / PathFromUtf8(id.author + "." + id.name);
-    log::Info("プラグインを落としています: {} 版 {} ({})", id.Text(), pkg.version, url);
-    downloadWorker_.Run([this, id, url, folder, size = pkg.size, sha = pkg.sha256, version = pkg.version, withEngine](std::stop_token stop,
-                                                                                                              const Worker::Post& post) {
-        PackageFetch r = FetchPackage(url, size, sha, folder, stop);
-        post([this, id, url, folder, sha, version, withEngine, r = std::move(r)] {
-            FinishedDownload done{id, version, sha, url, folder, DescribePackageFetch(r), withEngine};
+    catalog_.progress = 0;
+    catalog_.progressStep = 0;
+    catalog_.progressCount = items.size();
+    catalog_.progressName = items.empty() ? std::string() : items.front().id.Text();
+    downloadWorker_.Run([this, id, items, withEngine](std::stop_token stop, const Worker::Post& post) {
+        std::vector<uint64_t> sizes;
+        for (const DownloadItem& it : items) sizes.push_back(it.size);
+        FinishedDownload done{id, {}, {}, withEngine};
+        for (size_t i = 0; i < items.size(); ++i) {
+            const DownloadItem& it = items[i];
+            float shown = -1;
+            auto progress = [&](uint64_t got) {
+                const float f = DownloadFraction(sizes, i, got);
+                if (f - shown < 0.01f && f < 1.f) return;  // (1% ごとに知らせる: UI を埋めない)
+                shown = f;
+                post([this, f, i, name = it.id.Text()] {
+                    catalog_.progress = f;
+                    catalog_.progressStep = i;
+                    catalog_.progressName = name;
+                    if (screen_) screen_->Invalidate();
+                });
+            };
+            PackageFetch r = FetchPackage(it.url, it.size, it.sha256, it.folder, stop, progress);
+            if (r.fail != PackageFetch::Fail::None) {
+                // だめだった物の名前と理由 (言葉にするのは UI スレッドで)。落とし終えた前の物も置かずに捨てる。
+                std::vector<DownloadItem> fetched = std::move(done.items);
+                fetched.push_back(it);
+                post([this, id, withEngine, fetched = std::move(fetched), name = it.id.Text(), r = std::move(r)] {
+                    FinishedDownload failed{id, fetched, {}, withEngine};
+                    failed.error = DescribePackageFetch(r);
+                    if (name != id.Text()) failed.error = TrF(L"前提プラグイン {} : {}", Utf8ToWide(name), failed.error);
+                    finishedDownload_ = std::move(failed);
+                    ApplyDownloadIfReady();
+                });
+                return;
+            }
+            done.items.push_back(it);
+        }
+        post([this, done = std::move(done)] {
             finishedDownload_ = std::move(done);
             ApplyDownloadIfReady();
         });
@@ -364,25 +402,34 @@ void App::ApplyDownloadIfReady() {
     FinishedDownload d = std::move(*finishedDownload_);
     finishedDownload_.reset();
     catalog_.downloading.reset();
-    if (!d.error.empty()) {
+    catalog_.progress = 0;
+    catalog_.progressCount = 0;
+    auto discard = [&] {
         std::error_code ec;
-        std::filesystem::remove_all(d.folder, ec);
+        for (const DownloadItem& it : d.items) std::filesystem::remove_all(it.folder, ec);
+    };
+    if (!d.error.empty()) {
+        discard();
         log::Warn("プラグインを落とせませんでした: {} ({})", d.id.Text(), WideToUtf8(d.error));
         hub->ShowError(d.error, {}, Tr(L"ダウンロードできませんでした"));
         return;
     }
+    // このエンジンにある前提 → 落とした前提 (前提が先) → 押した物。1 つでもだめなら、そこで止める
+    // (置けた前提は残る: 入れた物として使える)。
     std::string err;
     bool ok = d.requirements.empty() || plugins_.Install(d.requirements, &err);
-    json::Value marker = json::Value::MakeObject();
-    marker.Set("source", "download");
-    marker.Set("version", d.version);
-    marker.Set("sha256", d.sha256);
-    marker.Set("url", d.url);
-    ok = ok && plugins_.InstallDownloaded(d.id, d.folder, marker, &err);
+    for (size_t i = 0; ok && i < d.items.size(); ++i) {
+        const DownloadItem& it = d.items[i];
+        json::Value marker = json::Value::MakeObject();
+        marker.Set("source", "download");
+        marker.Set("version", it.version);
+        marker.Set("sha256", it.sha256);
+        marker.Set("url", it.url);
+        ok = plugins_.InstallDownloaded(it.id, it.folder, marker, &err);
+    }
     ReloadPlugins();
     if (!ok) {
-        std::error_code ec;
-        std::filesystem::remove_all(d.folder, ec);
+        discard();
         log::Warn("落としたプラグインを置けませんでした: {} ({})", d.id.Text(), err);
         hub->ShowError(Utf8ToWide(err), {}, Tr(L"インストールできませんでした"));
     }

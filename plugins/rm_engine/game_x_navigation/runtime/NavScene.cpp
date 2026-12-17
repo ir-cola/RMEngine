@@ -623,6 +623,7 @@ void HashComponent(navigation::Hasher& h, const SceneEntity& e, const Component&
         for (const float f : col) h.Float(f);
     }
     json::Value saved = Scene::SaveComponent(c);
+    saved.Erase("key");  // (部品の変わらない番号は形に関わらない: 前の版で焼いたものも古くならない)
     if (json::Value* data = saved.Find("data")) {
         for (const std::string_view key : ignore) data->Erase(key);
     }

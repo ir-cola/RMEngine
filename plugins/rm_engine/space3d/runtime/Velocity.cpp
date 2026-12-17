@@ -66,6 +66,7 @@ VelocityOut BundleVelocityVS(MeshIn i, uint iid : SV_InstanceID) {
     return o;
 }
 float2 VelocityPS(VelocityOut i) : SV_Target {
+    LodDither(i.pos, i.look.x);  // (自動の LOD の段を混ぜている物: 絵と同じ網目)
     LoadLook(i.look);
     if (paint.y > 0.5 && paint.y < 1.5) {  // マスク: しきい値より下は穴 (Paint と同じ)
         MeshOut m = (MeshOut)0;

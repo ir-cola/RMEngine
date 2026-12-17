@@ -60,6 +60,9 @@
     <ProjectReference Include="..\src\RMRecast.vcxproj">
       <Project>{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\src\RMMeshopt.vcxproj">
+      <Project>{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}</Project>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="TestMain.cpp" />
@@ -88,6 +91,7 @@
     <ClCompile Include="TestMaterial.cpp" />
     <ClCompile Include="TestMaterialShader.cpp" />
     <ClCompile Include="TestWeather.cpp" />
+    <ClCompile Include="BenchWeather.cpp" />
     <ClCompile Include="TestClimate.cpp" />
     <ClCompile Include="TestClimateRegions.cpp" />
     <ClCompile Include="TestSpace2d.cpp" />
@@ -122,11 +126,18 @@
     <ClCompile Include="TestScriptMath.cpp" />
     <ClCompile Include="TestEasyControls.cpp" />
     <ClCompile Include="TestEasyControls2D.cpp" />
+    <ClCompile Include="TestGenreStg.cpp" />
+    <ClCompile Include="TestGenreAction3D.cpp" />
+    <ClCompile Include="TestGenreRace.cpp" />
+    <ClCompile Include="TestGenreRpg.cpp" />
+    <ClCompile Include="TestGenreAction.cpp" />
+    <ClCompile Include="TestGenrePuzzle.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
     <ClCompile Include="TestReplay.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
     <ClCompile Include="TestCameraScript.cpp" />
+    <ClCompile Include="TestAccessibility.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
@@ -142,7 +153,9 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestPixelArt.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestVehiclesPlay.cpp" />
     <ClCompile Include="TestMeshEdit.cpp" />
     <ClCompile Include="TestSliceScene.cpp" />
     <ClCompile Include="TestRagdoll.cpp" />
@@ -166,6 +179,7 @@
     <ClCompile Include="TestHelp.cpp" />
     <ClCompile Include="TestIcons.cpp" />
     <ClCompile Include="TestMeshBake.cpp" />
+    <ClCompile Include="TestMeshLod.cpp" />
     <ClCompile Include="TestClipPack.cpp" />
     <ClCompile Include="TestGameAnimation2d.cpp" />
     <ClCompile Include="TestSkeleton.cpp" />
@@ -205,6 +219,12 @@
     <ClCompile Include="TestFbxSkin.cpp" />
     <ClCompile Include="TestGltfSkin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MeshBake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\runtime\MeshLod.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshSimplify.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshLodCache.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\space3d\editor\LodInfo.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\GraphicsOptions.cpp" />
     <ClCompile Include="TestBakedImage.cpp" />
     <ClCompile Include="..\src\core\asset\BakedImage.cpp" />
     <ClCompile Include="TestExport.cpp" />
@@ -246,6 +266,7 @@
     <ClCompile Include="..\src\editor\hub\Updates.cpp" />
     <ClCompile Include="..\src\editor\help\HelpDoc.cpp" />
     <ClCompile Include="..\src\editor\help\HelpTree.cpp" />
+    <ClCompile Include="..\src\editor\help\HelpLibrary.cpp" />
     <ClCompile Include="..\src\editor\widgets\ThemeFile.cpp" />
     <ClCompile Include="..\src\editor\widgets\PickTree.cpp" />
     <ClCompile Include="..\src\editor\widgets\FolderWindow.cpp" />
@@ -266,6 +287,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\theme_mycolor\editor\MyColors.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Scene.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\GameSettingParts.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Sound.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\Decoder.cpp" />
     <ClCompile Include="..\plugins\rm_engine\audio\runtime\StbVorbis.cpp" />
@@ -318,6 +340,7 @@
     <ClCompile Include="..\src\platform\Process.cpp" />
     <ClCompile Include="..\src\platform\Crash.cpp" />
     <ClCompile Include="..\src\platform\GpuProfiler.cpp" />
+    <ClCompile Include="..\src\platform\Gfx.cpp" />
     <ClCompile Include="..\src\platform\Image.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Spin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MadeMeshes.cpp" />
@@ -337,6 +360,17 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\CameraShake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerComfort.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScreenColor.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptScreen.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Effective.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Subtitles.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\ScriptSubtitle.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptLook.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptLook3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\RenderPicture.cpp" />
@@ -417,9 +451,15 @@
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />
+    <ClCompile Include="..\src\core\paint\CircleCells.cpp" />
     <ClCompile Include="..\src\core\paint\Raster.cpp" />
     <ClCompile Include="..\src\core\paint\Stroke.cpp" />
+    <ClCompile Include="..\src\core\paint\Adjust.cpp" />
+    <ClCompile Include="..\src\core\paint\Gradient.cpp" />
+    <ClCompile Include="..\src\core\paint\Selection.cpp" />
+    <ClCompile Include="..\src\core\paint\PaintTransform.cpp" />
     <ClCompile Include="..\src\core\paint\PressureCurve.cpp" />
+    <ClCompile Include="..\src\core\paint\StrokeFilters.cpp" />
     <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\ScriptClimate.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Register.cpp">
@@ -482,6 +522,11 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileSave.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\TileStream.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\World2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\PixelView2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\pixel_art\runtime\PixelMath.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\pixel_art_x_2d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)pixel_art_x_2d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_x_tilemap\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_tilemap\</ObjectFileName>
     </ClCompile>
@@ -574,6 +619,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_animation2d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_x_animation2d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="TestAchievements.cpp" />
     <ClCompile Include="TestGameDialog.cpp" />
     <ClCompile Include="TestGameLanguage.cpp" />
     <ClCompile Include="TestGameUi.cpp" />
@@ -604,6 +650,13 @@
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\Dialog.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\DialogService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_dialog\runtime\ScriptDialog.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)achievements\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Achievements.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\AchievementService.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\Notice.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\achievements\runtime\ScriptAchievements.cpp" />
     <ClCompile Include="..\plugins\rm_engine\debug_console\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)debug_console\</ObjectFileName>
     </ClCompile>
@@ -618,6 +671,24 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\easy_controls_x_2d\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)easy_controls_x_2d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_stg\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_stg\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_action3d\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_action3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_race\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_race\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_rpg\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_rpg\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_action\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_action\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_puzzle\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_puzzle\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\tween\runtime\TweenWorld.cpp" />
@@ -669,6 +740,15 @@
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility_x_game_ui\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility_x_game_ui\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\accessibility_x_dialog\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility_x_dialog\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\accessibility_x_audio\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility_x_audio\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles_x_audio\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)vehicles_x_audio\</ObjectFileName>
     </ClCompile>
@@ -687,6 +767,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="GenrePlay.h" />
     <ClInclude Include="Test.h" />
     <ClInclude Include="TestReflectTypes.h" />
   </ItemGroup>

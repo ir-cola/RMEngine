@@ -30,6 +30,28 @@
 #include "rm_engine/physics/runtime/Register.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
 #include "rm_engine/game_x_audio/runtime/Register.h"
+#include "rm_engine/genre_stg/runtime/Id.h"
+#include "rm_engine/genre_stg/runtime/Register.h"
+#include "rm_engine/genre_puzzle/runtime/Id.h"
+#include "rm_engine/genre_puzzle/runtime/Register.h"
+#include "rm_engine/genre_action/runtime/Id.h"
+#include "rm_engine/genre_action/runtime/Register.h"
+#include "rm_engine/genre_rpg/runtime/Id.h"
+#include "rm_engine/genre_rpg/runtime/Register.h"
+#include "rm_engine/genre_race/runtime/Id.h"
+#include "rm_engine/genre_race/runtime/Register.h"
+#include "rm_engine/genre_action3d/runtime/Id.h"
+#include "rm_engine/genre_action3d/runtime/Register.h"
+#include "rm_engine/accessibility/runtime/Id.h"
+#include "rm_engine/accessibility/runtime/Register.h"
+#include "rm_engine/accessibility_x_audio/runtime/Id.h"
+#include "rm_engine/accessibility_x_audio/runtime/Register.h"
+#include "rm_engine/accessibility_x_dialog/runtime/Id.h"
+#include "rm_engine/accessibility_x_dialog/runtime/Register.h"
+#include "rm_engine/accessibility_x_game_ui/runtime/Id.h"
+#include "rm_engine/accessibility_x_game_ui/runtime/Register.h"
+#include "rm_engine/achievements/runtime/Id.h"
+#include "rm_engine/achievements/runtime/Register.h"
 #include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/debug_console/runtime/Register.h"
 #include "rm_engine/game_dialog/runtime/Id.h"
@@ -56,6 +78,8 @@
 #include "rm_engine/tween/runtime/Register.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
 #include "rm_engine/tween_x_2d/runtime/Register.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Id.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Register.h"
 #include "rm_engine/tween_x_3d/runtime/Id.h"
 #include "rm_engine/tween_x_3d/runtime/Register.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
@@ -116,7 +140,8 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_x_audio::kPluginId, &game_x_audio::RegisterRuntime},
         {game_ui::kPluginId, &game_ui::RegisterRuntime},
         {game_ui_x_3d::kPluginId, &game_ui_x_3d::RegisterRuntime},
-        {game_dialog::kPluginId, &game_dialog::RegisterRuntime},  // 会話 (ゲーム UI の後: サービスがその後に動く)
+        {game_dialog::kPluginId, &game_dialog::RegisterRuntime},
+        {achievements::kPluginId, &achievements::RegisterRuntime},  // 実績 (ゲーム UI の後: 言語を読む)  // 会話 (ゲーム UI の後: サービスがその後に動く)
         {game_x_particles::kPluginId, &game_x_particles::RegisterRuntime},
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},
@@ -138,6 +163,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {tween::kPluginId, &tween::RegisterRuntime},
         {tween_x_3d::kPluginId, &tween_x_3d::RegisterRuntime},
         {tween_x_2d::kPluginId, &tween_x_2d::RegisterRuntime},
+        {pixel_art_x_2d::kPluginId, &pixel_art_x_2d::RegisterRuntime},  // ゲームの設定「ドットの画面」・2D の絵の描き方
         {tween_x_physics::kPluginId, &tween_x_physics::RegisterRuntime},
         {path::kPluginId, &path::RegisterRuntime},
         {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
@@ -149,6 +175,16 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {decals::kPluginId, &decals::RegisterRuntime},
         {decals_x_physics::kPluginId, &decals_x_physics::RegisterRuntime},
         {game_x_mesh_edit::kPluginId, &game_x_mesh_edit::RegisterRuntime},
+        {genre_stg::kPluginId, &genre_stg::RegisterRuntime},
+        {genre_puzzle::kPluginId, &genre_puzzle::RegisterRuntime},
+        {genre_action::kPluginId, &genre_action::RegisterRuntime},
+        {genre_rpg::kPluginId, &genre_rpg::RegisterRuntime},
+        {genre_race::kPluginId, &genre_race::RegisterRuntime},
+        {genre_action3d::kPluginId, &genre_action3d::RegisterRuntime},
+        {accessibility::kPluginId, &accessibility::RegisterRuntime},  // アクセシビリティ: 遊ぶ人の設定の組と、それを効かせるサービス
+        {accessibility_x_audio::kPluginId, &accessibility_x_audio::RegisterRuntime},  // 遊ぶ人の音量・音の字幕
+        {accessibility_x_game_ui::kPluginId, &accessibility_x_game_ui::RegisterRuntime},  // 遊ぶ人の文字の大きさ
+        {accessibility_x_dialog::kPluginId, &accessibility_x_dialog::RegisterRuntime},  // 会話の行を字幕に (会話の後に動く)
         {debug_console::kPluginId, &debug_console::RegisterRuntime},  // デバッグコンソール (最後: サービスがほかの後に動く)
     };
     return kPlugins;

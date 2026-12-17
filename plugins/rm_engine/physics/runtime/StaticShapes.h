@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace rm::physics {
@@ -67,6 +68,9 @@ struct StaticGeometry {
     Vec2 oneWayUp{0, 1};           // 受け止める側 (持ち主の平面の中。持ち主と一緒に回る。長さは何でもよい。docs/ONE_WAY.md)
     Vec2 surfaceVelocity{0, 0};    // 表面の速さ (持ち主の平面の中。ベルトコンベアー)
     bool report = false;           // 触れ始めを PhysicsWorld::StaticContacts で知らせる (仕掛け)
+    // 材質の番号 (高さの格子の `materials`) -> 名前 (地形: 層の名前)。光線の当たり (PhysicsWorld::RayHit::materialName) で
+    // 分かる (地面の種類: 足音・砂ぼこり)。空・番号が並びの外: 名前は空。
+    std::vector<std::string> materialNames;
     bool Empty() const { return boxes2D.empty() && polygons2D.empty() && heightGrids.empty() && capsules.empty(); }
 };
 

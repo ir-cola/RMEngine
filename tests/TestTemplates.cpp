@@ -12,6 +12,18 @@
 #include "rm_engine/easy_controls_x_3d/runtime/Register.h"
 #include "rm_engine/easy_controls_x_2d/runtime/Id.h"
 #include "rm_engine/easy_controls_x_2d/runtime/Register.h"
+#include "rm_engine/genre_stg/runtime/Id.h"
+#include "rm_engine/genre_stg/runtime/Register.h"
+#include "rm_engine/genre_action3d/runtime/Id.h"
+#include "rm_engine/genre_action3d/runtime/Register.h"
+#include "rm_engine/genre_race/runtime/Id.h"
+#include "rm_engine/genre_race/runtime/Register.h"
+#include "rm_engine/genre_rpg/runtime/Id.h"
+#include "rm_engine/genre_rpg/runtime/Register.h"
+#include "rm_engine/genre_action/runtime/Id.h"
+#include "rm_engine/genre_action/runtime/Register.h"
+#include "rm_engine/genre_puzzle/runtime/Id.h"
+#include "rm_engine/genre_puzzle/runtime/Register.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -23,6 +35,7 @@
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/game_x_audio/runtime/AudioSource.h"
 #include "rm_engine/game_dialog/runtime/DialogBox.h"
+#include "rm_engine/game_production/runtime/WorldSave.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 #include "rm_engine/game_ui_x_3d/runtime/WorldUi.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
@@ -45,10 +58,13 @@
 #include "rm_engine/decals_x_physics/runtime/Register.h"
 #include "rm_engine/game_x_mesh_edit/runtime/Id.h"
 #include "rm_engine/game_x_mesh_edit/runtime/Register.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Id.h"
+#include "rm_engine/pixel_art_x_2d/runtime/Register.h"
 #include "rm_engine/game_x_mesh_edit/runtime/Sliceable.h"
 #include "rm_engine/vehicles/runtime/Id.h"
 #include "rm_engine/vehicles/runtime/Register.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
+#include "rm_engine/vehicles_x_audio/runtime/BicycleSound.h"
 #include "rm_engine/vehicles_x_audio/runtime/EngineSound.h"
 #include "rm_engine/game_x_particles/runtime/ParticleSystem.h"
 #include "rm_engine/animation_x_physics/runtime/Ragdoll.h"
@@ -346,11 +362,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 27);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D) を足した
+    CHECK(tree.templates.size() == 36);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D)・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"illust"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "achievements"}, {"game", "2d", "accessibility"}, {"game", "2d", "stg"}, {"game", "2d", "puzzle"}, {"game", "2d", "action"}, {"game", "2d", "rpg"}, {"game", "3d", "race"}, {"game", "3d", "action"}, {"illust"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -362,9 +378,30 @@ RM_TEST(Template_ThePlugins) {
     // 会話の見本は会話と、その前提のゲーム UI を持ってくる。
     const auto talk = TemplatePlugins(tree, tree.Find({"game", "2d", "dialog"}));
     CHECK(Has(talk, "game_dialog") && Has(talk, "game_ui") && Has(talk, "space2d") && !Has(talk, "space3d"));
+    // ジャンルの見本 STG は、ジャンル: STG と、使う部品のプラグイン (簡易操作・ゲーム UI・パーティクル) を持ってくる。3D は持ってこない。
+    const auto stg = TemplatePlugins(tree, tree.Find({"game", "2d", "stg"}));
+    CHECK(Has(stg, "genre_stg") && Has(stg, "easy_controls") && Has(stg, "game_ui") && Has(stg, "particles") && Has(stg, "space2d") && !Has(stg, "space3d"));
+    // ジャンルの見本 3D アクションは、ジャンル: 3D アクションと、簡易操作・物理・ゲーム UI を持ってくる。2D は持ってこない。
+    const auto action3d = TemplatePlugins(tree, tree.Find({"game", "3d", "action"}));
+    CHECK(Has(action3d, "genre_action3d") && Has(action3d, "easy_controls") && Has(action3d, "physics") && Has(action3d, "game_ui") && Has(action3d, "space3d") && !Has(action3d, "space2d"));
+    // ジャンルの見本 レースは、ジャンル: レースと、乗り物・物理・ゲーム UI を持ってくる。2D は持ってこない。
+    const auto racing = TemplatePlugins(tree, tree.Find({"game", "3d", "race"}));
+    CHECK(Has(racing, "genre_race") && Has(racing, "vehicles") && Has(racing, "physics") && Has(racing, "game_ui") && Has(racing, "space3d") && !Has(racing, "space2d"));
+    // ジャンルの見本 RPG は、ジャンル: RPG と、物理・ゲーム UI を持ってくる。3D は持ってこない。
+    const auto rpg = TemplatePlugins(tree, tree.Find({"game", "2d", "rpg"}));
+    CHECK(Has(rpg, "genre_rpg") && Has(rpg, "game_ui") && Has(rpg, "physics") && Has(rpg, "space2d") && !Has(rpg, "space3d"));
+    // ジャンルの見本 横アクションは、ジャンル: 横アクションと、簡易操作・物理・Tween (動く床) を持ってくる。3D は持ってこない。
+    const auto action = TemplatePlugins(tree, tree.Find({"game", "2d", "action"}));
+    CHECK(Has(action, "genre_action") && Has(action, "easy_controls") && Has(action, "physics") && Has(action, "tween") && Has(action, "space2d") && !Has(action, "space3d"));
+    // ジャンルの見本 パズルは、ジャンル: パズルとゲーム UI を持ってくる。3D と物理は持ってこない。
+    const auto puzzle = TemplatePlugins(tree, tree.Find({"game", "2d", "puzzle"}));
+    CHECK(Has(puzzle, "genre_puzzle") && Has(puzzle, "game_ui") && Has(puzzle, "space2d") && !Has(puzzle, "space3d") && !Has(puzzle, "physics"));
     // デバッグコンソールの見本はデバッグコンソールを持ってくる (ゲーム UI はいらない)。
     const auto console = TemplatePlugins(tree, tree.Find({"game", "2d", "console"}));
     CHECK(Has(console, "debug_console") && Has(console, "space2d") && !Has(console, "space3d"));
+    // 実績の見本は実績と、その前提のゲーム UI (言語) を持ってくる。
+    const auto trophies = TemplatePlugins(tree, tree.Find({"game", "2d", "achievements"}));
+    CHECK(Has(trophies, "achievements") && Has(trophies, "game_ui") && Has(trophies, "space2d") && !Has(trophies, "space3d"));
     // ラグドールの見本はつなぎ アニメーション × 物理 と、その前提 (アニメーション・物理・3D) を持ってくる。
     const auto doll = TemplatePlugins(tree, tree.Find({"game", "3d", "ragdoll"}));
     CHECK(Has(doll, "animation_x_physics") && Has(doll, "game_x_animation") && Has(doll, "physics") && Has(doll, "space3d") && !Has(doll, "space2d"));
@@ -418,6 +455,27 @@ RM_TEST(Template_ThePlugins) {
     registry.BeginPlugin(decals_x_physics::kPluginId.Id());  // (テンプレートのスクリプト 弾の跡を撃つ)
     decals_x_physics::RegisterRuntime(registry);
     registry.EndPlugin();
+    registry.BeginPlugin(genre_stg::kPluginId.Id());  // (テンプレートのスクリプト STG のゲーム・自機・敵 ...)
+    genre_stg::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(genre_action3d::kPluginId.Id());  // (テンプレートのスクリプト 3D アクションのゲーム・敵・ボス・回復)
+    genre_action3d::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(genre_race::kPluginId.Id());  // (テンプレートのスクリプト レースのゲーム・レースの車)
+    genre_race::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(genre_rpg::kPluginId.Id());  // (テンプレートのスクリプト RPG のゲーム・主人公・町の人)
+    genre_rpg::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(genre_action::kPluginId.Id());  // (テンプレートのスクリプト 横アクションのゲーム・敵 ...)
+    genre_action::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(genre_puzzle::kPluginId.Id());  // (テンプレートのスクリプト 箱押しの盤)
+    genre_puzzle::RegisterRuntime(registry);
+    registry.EndPlugin();
+    registry.BeginPlugin(pixel_art_x_2d::kPluginId.Id());  // (ゲームの設定の欄 ドットの画面)
+    pixel_art_x_2d::RegisterRuntime(registry);
+    registry.EndPlugin();
     ScriptWorld scriptWorld;
     const RmApi scriptApi = MakeScriptApi(scriptWorld);
     ScriptModule builtins;
@@ -440,7 +498,6 @@ RM_TEST(Template_ThePlugins) {
                                      &reflect::TypeOf<game_x_navigation::NavMeshVolume2D>(), &reflect::TypeOf<game_x_navigation::NavArea>(), &reflect::TypeOf<game_x_navigation::NavGeometry>(),
                                      &reflect::TypeOf<game_x_tilemap::TileGrid>(), &reflect::TypeOf<game_x_tilemap::TileLayer>(), &reflect::TypeOf<physics::Character>(),
                                      &reflect::TypeOf<game_x_terrain::TerrainRenderer>()};
-            types.push_back(&reflect::TypeOf<game_x_2d::Figure2D>());  // (小さな星の見本 (2D) の星の絵)
             types.push_back(&reflect::TypeOf<tween::Motion>());
             types.push_back(&reflect::TypeOf<rm::path::Path>());
             types.push_back(&reflect::TypeOf<rm::path::PathFollower>());
@@ -450,7 +507,10 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_ui_x_3d::UiWorld>());
             types.push_back(&reflect::TypeOf<vehicles::Vehicle>());
             types.push_back(&reflect::TypeOf<vehicles_x_audio::EngineSound>());
+            types.push_back(&reflect::TypeOf<vehicles_x_audio::BicycleSound>());
             types.push_back(&reflect::TypeOf<game_x_particles::ParticleSystem>());
+            types.push_back(&reflect::TypeOf<game_x_2d::Figure2D>());
+            types.push_back(&reflect::TypeOf<game_production::Saveable>());  // (ジャンルの見本 RPG: 世界ごとセーブ)
             types.push_back(&reflect::TypeOf<game_x_animation::Animator>());
             types.push_back(&reflect::TypeOf<animation_x_physics::Ragdoll>());
             types.push_back(&reflect::TypeOf<decals::Decal>());
@@ -505,8 +565,10 @@ RM_TEST(Template_ThePlugins) {
             }
             GameSettings settings;
             reflect::Unknowns unknowns;
-            reflect::Load(settings, data.Get("settings"), &unknowns, &warnings);
+            settings.parts.SetTypes(GameSettingTypes(registry));  // (プラグインが足すゲームの設定の欄も)
+            LoadGameSettings(settings, data.Get("settings"), &unknowns, &warnings);
             CHECK(warnings.empty() && unknowns.Empty());
+            for (const Component& c : settings.parts.All()) CHECK(c.Known());
             CHECK(settings.space == "3d" || settings.space == "2d");
             // ゲームはシーンのカメラを通して見る。
             const SceneEntity* cam = scene.Find(static_cast<int>(settings.startCamera.id));

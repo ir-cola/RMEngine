@@ -147,12 +147,16 @@ std::unique_ptr<ICommand> MakePixelsCommand(std::string label, std::function<Lay
     return std::make_unique<FnCommand>(std::move(label), [apply] { apply(true); }, [apply] { apply(false); }, bytes);
 }
 
-void Composite(const Picture& pic, paint::Raster& out, paint::IRect r) {
+void Composite(const Picture& pic, paint::Raster& out, paint::IRect r, const LayerOverride* over) {
     r = r.Intersect(out.Bounds());
     for (int y = r.y0; y < r.y1; ++y) std::fill(out.Row(y) + static_cast<size_t>(r.x0) * 4, out.Row(y) + static_cast<size_t>(r.x1) * 4, uint8_t{0});
     for (const Layer& l : pic.layers) {
         if (!l.info.visible || l.info.opacity <= 0 || !l.pixels) continue;
-        paint::CompositeOver(out, *l.pixels, l.info.opacity / 100.f, r);
+        const paint::Raster* px = over && over->layer == l.id && over->pixels && over->pixels->Width() == l.pixels->Width() &&
+                                          over->pixels->Height() == l.pixels->Height()
+                                      ? over->pixels
+                                      : l.pixels.get();
+        paint::CompositeOver(out, *px, l.info.opacity / 100.f, r);
     }
 }
 

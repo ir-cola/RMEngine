@@ -17,7 +17,9 @@
 #include "rm_engine/game_ui/runtime/UiService.h"
 #include "rm_engine/game_ui/runtime/sdk/RMUIAbi.h"
 
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -433,12 +435,26 @@ RM_TEST(GameUi_Keys_MoveTheFocusAndPress) {
     UiKeys k = ReadUiKeys(actions, keys, none);
     CHECK(k.submit && k.dx == 1 && k.dy == 0);
     CHECK(ReadUiKeys(actions, keys, keys).dx == 0 && ReadUiKeys(actions, keys, keys).holdDx == 1);  // 押しっぱなしで、押し直しではない
-    // 斜めのスティックは、強いほうの向きだけになる。
-    InputFrame aslant = pad(InputControl::PadLeftStickX, 0.9f);
-    aslant.pad[static_cast<size_t>(static_cast<int>(InputControl::PadLeftStickY) - game_production::kPadControlBase)] = 0.6f;
-    game_production::FillStickWays(aslant.pad);
-    k = ReadUiKeys(actions, aslant, none);
+    // 少し斜めのスティックは、強いほうの向きだけになる。横にも縦にも倒すと斜め (配線の 8 方向)。
+    auto stick = [&](float x, float y) {
+        InputFrame f = pad(InputControl::PadLeftStickX, x);
+        f.pad[static_cast<size_t>(static_cast<int>(InputControl::PadLeftStickY) - game_production::kPadControlBase)] = y;
+        game_production::FillStickWays(f.pad);
+        return f;
+    };
+    k = ReadUiKeys(actions, stick(0.9f, 0.35f), none);
     CHECK(k.dx == 1 && k.dy == 0);
+    k = ReadUiKeys(actions, stick(0.9f, 0.6f), none);
+    CHECK(k.dx == 1 && k.dy == -1);
+    // 矢印 2 つは斜め。斜めから片方を離しても、新しく押したことにはならない。
+    InputFrame twoArrows;
+    twoArrows.keys[0x26] = twoArrows.keys[0x27] = 1;
+    InputFrame upArrow;
+    upArrow.keys[0x26] = 1;
+    k = ReadUiKeys(actions, twoArrows, upArrow);
+    CHECK(k.dx == 1 && k.dy == -1);
+    k = ReadUiKeys(actions, upArrow, twoArrows);
+    CHECK(k.dx == 0 && k.dy == 0 && k.holdDy == -1);
     // UI のアクションができる前のゲーム (入力にない): その標準のもの。
     CHECK(ReadUiKeys({}, keys, none).submit && ReadUiKeys({}, keys, none).dx == 1);
     // 割り当てを変えた: UI はそれに従う (UISubmit は Z だけ - Enter は今は何もしない)。
@@ -931,6 +947,119 @@ RM_TEST(GameUi_NextButton_LinksFirst) {
     part(c)->interactable = false;
     t = BuildUi(s, {});
     CHECK(NextButton(t, canvas, a, 1, 0) == b);  // (リンクは押せない: 一番近いもの)
+}
+
+RM_TEST(GameUi_Wiring_EightWaysRoundTripAndWrap) {
+    // 配線 (UI_EDITOR 4 章 2026-12-17): 8 方向。線があればそこ、上下左右は隣の斜めの線、斜めは線だけ。
+    Scene s = UiScene();
+    const int canvas = s.Create("UI");
+    Add<UiCanvas>(s, canvas)->reference = {1280, 720};
+    const int o = MakeButton(s, canvas, {0, 0}, {80, 40}, "O");
+    const int u = MakeButton(s, canvas, {0, -200}, {80, 40}, "U");
+    const int ur = MakeButton(s, canvas, {150, -250}, {80, 40}, "UR");
+    const int ul = MakeButton(s, canvas, {-200, -200}, {80, 40}, "UL");
+    const int r = MakeButton(s, canvas, {300, 0}, {80, 40}, "R");
+    auto part = [&](int id) { return static_cast<UiButton*>(s.Find(id)->FindComponent(reflect::TypeOf<UiButton>().name)->value.Get()); };
+    UiTree t = BuildUi(s, {});
+    CHECK(NextButton(t, canvas, o, 0, -1) == u);  // (線なし: 画面で上に一番近い)
+    CHECK(NextButton(t, canvas, o, 1, -1) == o);  // (斜めは線が無ければ動かない)
+    CHECK(!WaitsForDiagonal(t, canvas, o, 0, -1));
+    part(o)->upRight.id = static_cast<uint64_t>(ur);
+    CHECK(NextButton(t, canvas, o, 1, -1) == ur);
+    CHECK(NextButton(t, canvas, o, -1, -1) == o);
+    CHECK(NextButton(t, canvas, o, 0, -1) == ur);  // 上の線が無い: 隣の斜めの線 (真上のボタンより先)
+    CHECK(NextButton(t, canvas, o, 1, 0) == ur);   // 右の線が無い: 右斜め上の線 (上と右斜め上は逆)
+    CHECK(WaitsForDiagonal(t, canvas, o, 0, -1) && WaitsForDiagonal(t, canvas, o, 1, 0) && !WaitsForDiagonal(t, canvas, o, 0, 1));
+    CHECK(!WaitsForDiagonal(t, canvas, o, 1, -1));  // (斜めそのものは待たない)
+    part(o)->right.id = static_cast<uint64_t>(r);
+    CHECK(NextButton(t, canvas, o, 1, 0) == r);    // 右の線があれば右
+    part(o)->upLeft.id = static_cast<uint64_t>(ul);
+    CHECK(NextButton(t, canvas, o, 0, -1) == ur);  // 両隣の斜め: より上にある方
+    CHECK(NextButton(t, canvas, o, -1, 0) == ul);
+    part(o)->up.id = static_cast<uint64_t>(u);
+    CHECK(NextButton(t, canvas, o, 0, -1) == u);
+    part(ur)->interactable = false;
+    t = BuildUi(s, {});
+    CHECK(NextButton(t, canvas, o, 1, -1) == o);   // (線の先が押せない: 斜めは動かない)
+
+    // 端で回り込む (キャンバスの設定。上下左右の自動の行き先が無いときだけ)。
+    const int menu = s.Create("Menu");
+    UiCanvas* mc = Add<UiCanvas>(s, menu);
+    mc->reference = {1280, 720};
+    const int q1 = MakeButton(s, menu, {0, -100}, {80, 40}, "Q1");
+    const int q2 = MakeButton(s, menu, {0, 0}, {80, 40}, "Q2");
+    const int q3 = MakeButton(s, menu, {0, 100}, {80, 40}, "Q3");
+    const int side = MakeButton(s, menu, {300, -100}, {80, 40}, "Side");
+    t = BuildUi(s, {});
+    CHECK(NextButton(t, menu, q3, 0, 1) == q3);
+    mc->wrap = true;
+    t = BuildUi(s, {});
+    CHECK(NextButton(t, menu, q3, 0, 1) == q1);  // 一番上でその列のもの (横のボタンではない)
+    CHECK(NextButton(t, menu, q1, 0, -1) == q3);
+    CHECK(NextButton(t, menu, side, 1, 0) == q1);
+    CHECK(NextButton(t, menu, q2, 0, 1) == q3);  // (行き先があれば回り込まない)
+    CHECK(NextButton(t, menu, q3, 1, 1) == q3);  // (斜めは回り込まない)
+
+    // 線を引く・消す: 必ず往復。片道を残さない。
+    std::map<std::pair<int, int>, int> links;
+    auto linkOf = [&](int e, UiDir d) {
+        const auto it = links.find({e, static_cast<int>(d)});
+        return it == links.end() ? 0 : it->second;
+    };
+    auto apply = [&](const std::vector<UiLinkEdit>& edits) {
+        for (const UiLinkEdit& e : edits) links[{e.entity, static_cast<int>(e.dir)}] = e.to;
+    };
+    auto has = [](const std::vector<UiLinkEdit>& edits, UiLinkEdit e) { return std::find(edits.begin(), edits.end(), e) != edits.end(); };
+    std::vector<UiLinkEdit> ed = WireLinks(linkOf, 1, UiDir::Right, 2);
+    CHECK(ed.size() == 2 && has(ed, {1, UiDir::Right, 2}) && has(ed, {2, UiDir::Left, 1}));
+    apply(ed);
+    CHECK(WireLinks(linkOf, 1, UiDir::Right, 2).empty() && WireLinks(linkOf, 1, UiDir::Right, 1).empty());
+    ed = WireLinks(linkOf, 1, UiDir::Right, 3);  // 1 の右を付け替え: 2 の左 (1 を指す) は消える
+    CHECK(ed.size() == 3 && has(ed, {2, UiDir::Left, 0}) && has(ed, {3, UiDir::Left, 1}) && has(ed, {1, UiDir::Right, 3}));
+    apply(ed);
+    ed = WireLinks(linkOf, 4, UiDir::Right, 3);  // 3 の左を取る: 1 の右 (3 を指す) は消える
+    CHECK(ed.size() == 3 && has(ed, {1, UiDir::Right, 0}) && has(ed, {3, UiDir::Left, 4}) && has(ed, {4, UiDir::Right, 3}));
+    apply(ed);
+    ed = WireLinks(linkOf, 4, UiDir::UpRight, 5);
+    CHECK(ed.size() == 2 && has(ed, {5, UiDir::DownLeft, 4}));
+    apply(ed);
+    ed = WireLinks(linkOf, 3, UiDir::Left, 0);  // 消す: 相手の戻りも
+    CHECK(ed.size() == 2 && has(ed, {3, UiDir::Left, 0}) && has(ed, {4, UiDir::Right, 0}));
+    CHECK(Opposite(UiDir::UpRight) == UiDir::DownLeft && Turned(UiDir::Up, -1) == UiDir::UpLeft && DirOf(-1, 1) == UiDir::DownLeft);
+    int dx = 0, dy = 0;
+    DirStep(UiDir::DownRight, dx, dy);
+    CHECK(dx == 1 && dy == 1);
+
+    // 斜めの同時押しを待つ: 待つ間は動かない。もう 1 つが入れば斜め、待ちきるか離せば上下左右。
+    UiFocus st;
+    UiKeys k;
+    k.dy = k.holdDy = -1;
+    WaitForDiagonal(k, st, 0.016f, true);
+    CHECK(k.dx == 0 && k.dy == 0 && st.waitLeft > 0);
+    k = {};
+    k.dx = k.holdDx = 1;
+    k.dy = k.holdDy = -1;
+    WaitForDiagonal(k, st, 0.016f, false);
+    CHECK(k.dx == 1 && k.dy == -1 && st.waitLeft == 0);
+    k = {};
+    k.dy = k.holdDy = -1;
+    WaitForDiagonal(k, st, 0.016f, true);
+    k = {};
+    k.holdDy = -1;
+    WaitForDiagonal(k, st, 0.03f, true);
+    CHECK(k.dy == 0 && st.waitLeft > 0);
+    WaitForDiagonal(k, st, 0.04f, true);
+    CHECK(k.dx == 0 && k.dy == -1 && st.waitLeft == 0);  // 待ちきった
+    k = {};
+    k.dx = k.holdDx = -1;
+    WaitForDiagonal(k, st, 0.016f, true);
+    k = {};
+    WaitForDiagonal(k, st, 0.016f, true);
+    CHECK(k.dx == -1 && k.dy == 0);  // 短く押して離した
+    k = {};
+    k.dx = k.holdDx = 1;
+    WaitForDiagonal(k, st, 0.016f, false);
+    CHECK(k.dx == 1 && st.waitLeft == 0);  // (斜めの線が無い: すぐ)
 }
 
 RM_TEST(GameUi_Motion_EaseTransitionAndPath) {

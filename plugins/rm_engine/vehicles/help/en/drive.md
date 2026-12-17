@@ -11,6 +11,7 @@ Drives the "Vehicle" component on the same thing with the input actions from the
 | Steering action | + right (default: MoveX = A/D, left/right) |
 | Brake action | Empty: no brake button (pushing the throttle the other way brakes) |
 | Hand brake action | Default: Jump (Space). Empty: none |
+| Right it when flipped (s) | When it has been stopped on its side or upside down for this many seconds, stands it up (keeping its heading) and lifts it 1 m (it drops onto its wheels). 0: never (default: 3 s) |
 
 ### For airplanes
 

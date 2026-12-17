@@ -128,6 +128,20 @@ const InputAction* FindAction(std::span<const InputAction> actions, std::string_
 // 標準のもの。どちらにもなければ null。
 const InputAction* ActionOrStandard(std::span<const InputAction> actions, std::string_view name);
 
+// --- 押しっぱなし ↔ 切り替え (docs/ACCESSIBILITY.md 2-b) ---------------------------------------------
+// 切り替えにしたアクションは、押すたびにオン / オフ (押していなくても、オンの間は rm::Input::Down が true)。
+struct ToggleLatch {
+    bool on = false;      // このフレーム: 押している扱い
+    bool before = false;  // 前のフレームの on (Pressed / Released)
+    bool held = false;    // 前のフレームで本当に押していた (押した瞬間だけ切り替える)
+};
+// このフレームの本当の押している `down` で進める。
+void StepToggle(ToggleLatch& t, bool down);
+// "Run, Crouch" → {"Run", "Crouch"} (前後の空白を除く・空と重なりは捨てる)。
+std::vector<std::string> SplitNames(std::string_view list);
+// 切り替えにするか: 作る人が「切り替えにできる」を付け、遊ぶ人が選んだ (`names` に名前がある)。
+bool IsToggled(const InputAction& a, std::span<const std::string> names);
+
 // ゲーム UI のアクション (どの新しいゲームの 入力 にもある。UI はこれだけを読み - パッドやキーを
 // 自分では決して読まない)。Up / Down / Left / Right: 軸が 0.5 以上 (スティックをその向きに倒した)。
 inline constexpr char kUiUp[] = "UIUp";

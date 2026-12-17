@@ -93,12 +93,16 @@ RM_TEST(Components_Multiple_SaveLoadAndOldFiles) {
     CHECK(w.size() == 1);
     CHECK(one.Find(e)->components[1].Known() && !one.Find(e)->components[2].Known());
     CHECK(one.Save() == saved);
-    // 前のファイル (各 1 つ、同じ形) は前のとおり読める。
+    // 前のファイル (各 1 つ、同じ形。部品の番号は無い) は前のとおり読める。番号は読んだときに振る。
     Scene old = Empty();
     json::Value before = saved;
     before.Find("entities")->At(0).Find("components")->Items().pop_back();
+    for (json::Value& c : before.Find("entities")->At(0).Find("components")->Items()) c.Erase("key");
     old.Load(before, &w);
-    CHECK(old.Find(e)->CountComponents(Sp().name) == 1 && old.Save() == before);
+    CHECK(old.Find(e)->CountComponents(Sp().name) == 1);
+    json::Value numbered = old.Save();
+    for (json::Value& c : numbered.Find("entities")->At(0).Find("components")->Items()) c.Erase("key");
+    CHECK(numbered == before);
 }
 
 RM_TEST(Prefab_MakeAndPlace) {
@@ -474,4 +478,138 @@ RM_TEST(Prefab_NestedRootAppliedToItsPrefab_StaysInTheOuter) {
     CHECK(s.Find(inRoom)->prefab.asset == kCube && s.Find(inRoom)->prefab.outer == outer);
     CHECK((s.NestedPrefabs(room) == std::vector<int>{inRoom}));
     CHECK(s.Find(inRoom)->prefab.extra.Get("future").AsBool());
+}
+
+// 同じ型の部品が 2 つ: 置いた物で 2 つ目を変える → Prefab で 1 つ目を消す / 並べ替える → 伝える。
+// 上書きは 2 つ目に残る (NEXT_DESIGN 2 章。前は「型の中の何番目」で覚えたので、別の部品に掛かるか消えた)。
+RM_TEST(Prefab_OverrideFollowsTheSameComponent_WhenThePrefabRemovesOrReorders) {
+    const std::vector<std::string> placement{T().name};
+    for (const bool reorder : {false, true}) {
+        Scene s = Empty();
+        const int cube = s.Create("Cube");
+        s.AddComponent(cube, T());
+        s.AddComponent(cube, Sp());
+        s.AddComponent(cube, Sp());
+        SpinOf(s, cube, 0).degreesPerSecond = {1, 0, 0};
+        SpinOf(s, cube, 1).degreesPerSecond = {2, 0, 0};
+        std::unordered_map<int, int> sources;
+        const json::Value v1 = MakePrefab(s, cube, &sources);
+        s.LinkPrefab(cube, kCube, sources);
+        const int placed = s.PlacePrefab(v1, kCube);
+        SpinOf(s, placed, 1).degreesPerSecond.z = 99;  // 置いた物で 2 つ目 (x = 2) を変える
+        const json::Value ov = Overrides(s, placed, v1, placement);
+        // Prefab: 1 つ目を消す、または 2 つ目を上へ。
+        if (reorder) {
+            CHECK(s.MoveComponent(cube, Sp().name, -1, 1));
+        } else {
+            CHECK(s.RemoveComponent(cube, Sp().name, 0));
+        }
+        const json::Value v2 = MakePrefab(s, cube, &sources);
+        CHECK(s.ApplyPrefab(placed, v2, ov));
+        const SceneEntity& e = *s.Find(placed);
+        CHECK(e.CountComponents(Sp().name) == (reorder ? 2u : 1u));
+        for (size_t n = 0; n < e.CountComponents(Sp().name); ++n) {
+            const game_x_3d::Spin& sp = SpinOf(s, placed, n);
+            CHECK(sp.degreesPerSecond.z == (sp.degreesPerSecond.x == 2 ? 99 : 0));
+        }
+        // 並べ替えたときは Prefab の順 (置いた物は並べ替えていない)。
+        if (reorder) CHECK(SpinOf(s, placed, 0).degreesPerSecond.x == 2);
+    }
+}
+
+// 部品の変わらない番号 (key): 付けた順に 1, 2, 3 …・消しても詰めない・保存 / コピーで写る・前のファイルは並び順で振る。
+RM_TEST(Components_KeysAreStable) {
+    Scene s = Empty();
+    const int e = s.Create("e");
+    s.AddComponent(e, T());
+    s.AddComponent(e, Sp());
+    s.AddComponent(e, Sp());
+    auto keys = [&](const Scene& sc, int id) {
+        std::vector<uint32_t> out;
+        for (const Component& c : sc.Find(id)->components) out.push_back(c.key);
+        return out;
+    };
+    CHECK((keys(s, e) == std::vector<uint32_t>{1, 2, 3}));
+    s.RemoveComponent(e, Sp().name, 0);
+    s.AddComponent(e, Sp());
+    CHECK((keys(s, e) == std::vector<uint32_t>{1, 3, 4}));  // 消した 2 は使わない
+    s.MoveComponent(e, Sp().name, -1, 0);
+    CHECK((keys(s, e) == std::vector<uint32_t>{3, 1, 4}));
+    CHECK(s.Find(e)->FindComponentByKey(Sp().name, 4) == &s.Find(e)->components[2]);
+    CHECK(!s.Find(e)->FindComponentByKey(T().name, 4));  // 型も合うこと
+    // 保存して読む・コピーして貼る: 同じ番号。
+    Scene t = Empty();
+    t.Load(s.Save());
+    CHECK((keys(t, e) == std::vector<uint32_t>{3, 1, 4}));
+    const std::vector<int> pasted = s.Paste(s.Copy(std::vector<int>{e}));
+    CHECK(pasted.size() == 1 && (keys(s, pasted[0]) == std::vector<uint32_t>{3, 1, 4}));
+    // 前のファイル (番号が無い) と、壊れたファイル (同じ番号が 2 つ): 無い所・2 つ目に新しい番号。
+    json::Value old = s.Save();
+    json::Value& comps = *old.Find("entities")->At(0).Find("components");
+    for (json::Value& c : comps.Items()) c.Erase("key");
+    Scene o = Empty();
+    o.Load(old);
+    CHECK((keys(o, e) == std::vector<uint32_t>{1, 2, 3}));
+    comps.At(0).Set("key", 5);
+    comps.At(1).Set("key", 5);
+    o.Load(old);
+    CHECK((keys(o, e) == std::vector<uint32_t>{5, 6, 7}));
+}
+
+// 前の版の上書き ("index" = 型の中の何番目) と、番号の無い Prefab: 前と同じ意味で読める。
+RM_TEST(Prefab_OldIndexOverridesMeanTheSame) {
+    const std::vector<std::string> placement{T().name};
+    Scene s = Empty();
+    const int cube = s.Create("Cube");
+    s.AddComponent(cube, T());
+    s.AddComponent(cube, Sp());
+    s.AddComponent(cube, Sp());
+    SpinOf(s, cube, 0).degreesPerSecond = {1, 0, 0};
+    SpinOf(s, cube, 1).degreesPerSecond = {2, 0, 0};
+    json::Value prefab = MakePrefab(s, cube);
+    for (json::Value& c : prefab.Find("entities")->At(0).Find("components")->Items()) c.Erase("key");  // 前の版のファイル
+    const int src = static_cast<int>(prefab.Get("entities").At(0).Get("id").AsInt(0));
+    const int placed = s.PlacePrefab(prefab, kCube);
+    SpinOf(s, placed, 1).degreesPerSecond.z = 99;
+    s.AddComponent(placed, Sp());  // 置いた物で足した 3 つ目
+    SpinOf(s, placed, 2).degreesPerSecond.y = 7;
+    // 前の版が書いた形の上書き: 2 つ目の Spin の値・1 つ目の Spin を消した・足した Spin (番号なし)。
+    const json::Value now = Overrides(s, placed, prefab, placement);
+    json::Value ov = json::Value::MakeObject();
+    json::Value fields = json::Value::MakeArray(), removed = json::Value::MakeArray(), added = json::Value::MakeArray();
+    for (const json::Value& f : now.Get("fields").Items()) {
+        if (f.Get("component").AsString() != Sp().name) continue;
+        json::Value o = f;
+        o.Erase("key");
+        o.Set("index", 1);
+        fields.Push(std::move(o));
+    }
+    json::Value r = json::Value::MakeObject();
+    r.Set("source", src);
+    r.Set("component", Sp().name);
+    r.Set("index", 0);
+    removed.Push(std::move(r));
+    for (const json::Value& a : now.Get("addedComponents").Items()) {
+        json::Value o = a;
+        o.Find("component")->Erase("key");
+        added.Push(std::move(o));
+    }
+    CHECK(fields.Items().size() == 1 && added.Items().size() == 1);
+    ov.Set("fields", std::move(fields));
+    ov.Set("removedComponents", std::move(removed));
+    ov.Set("addedComponents", std::move(added));
+    CHECK(s.ApplyPrefab(placed, prefab, ov));
+    const SceneEntity& e = *s.Find(placed);
+    CHECK(e.CountComponents(Sp().name) == 2);
+    CHECK(SpinOf(s, placed, 0).degreesPerSecond.x == 2 && SpinOf(s, placed, 0).degreesPerSecond.z == 99);
+    CHECK(SpinOf(s, placed, 1).degreesPerSecond.y == 7);
+    // 番号は重ならない (足した物は Prefab の物と別の番号)。新しく取った上書きは番号で書く。
+    CHECK(e.components[1].key != e.components[2].key && e.components[2].key > 3);
+    const json::Value again = Overrides(s, placed, prefab, placement);
+    for (const char* k : {"fields", "removedComponents"}) {
+        for (const json::Value& o : again.Get(k).Items()) {
+            if (!o.Get("component").AsString().empty()) CHECK(o.Find("key") && !o.Find("index"));
+        }
+    }
+    CHECK(again.Get("removedComponents").Items().size() == 1 && again.Get("addedComponents").Items().size() == 1);
 }

@@ -68,6 +68,13 @@ const Node* FindIn(const Node& n, const std::string& id) {
     return nullptr;
 }
 
+Node* FindIn(std::vector<Node>& roots, const std::string& id) {
+    for (Node& r : roots) {
+        if (const Node* f = FindIn(r, id)) return const_cast<Node*>(f);  // (roots は書き換えてよい木)
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 Node BuildBook(const std::string& bookId, const std::wstring& bookTitle, const std::vector<PageRef>& pages,
@@ -81,21 +88,49 @@ Node BuildBook(const std::string& bookId, const std::wstring& bookTitle, const s
 
 std::vector<Node> ArrangeBooks(std::vector<Book> books) {
     std::vector<Node> out;
-    std::vector<Book> later;
+    std::vector<Book> waiting;
+    std::vector<std::string> placeholders;
     for (Book& b : books) {
+        if (b.placeholder) placeholders.push_back(b.root.id);
         if (b.under) {
-            later.push_back(std::move(b));
+            waiting.push_back(std::move(b));
         } else {
             out.push_back(std::move(b.root));
         }
     }
-    for (Book& b : later) {
-        auto it = std::find_if(out.begin(), out.end(), [&](const Node& n) { return n.id == *b.under; });
-        if (it != out.end()) {
-            it->children.push_back(std::move(b.root));
-        } else {
-            out.push_back(std::move(b.root));  // (元の本が無い: 一番上に)
+    // 元の本が木のどこかにあるものを置く。元の本がまだ置いていないつなぎのこともあるので、
+    // 1 冊も置けなくなるまで繰り返す (渡す順によらない)。
+    for (bool placed = true; placed && !waiting.empty();) {
+        placed = false;
+        for (auto it = waiting.begin(); it != waiting.end();) {
+            Node* parent = FindIn(out, *it->under);
+            if (!parent) {
+                ++it;
+                continue;
+            }
+            parent->children.push_back(std::move(it->root));
+            it = waiting.erase(it);
+            placed = true;
         }
+    }
+    for (Book& b : waiting) out.push_back(std::move(b.root));  // (元の本が無い: 一番上に)
+    // 名前だけの本で、下に何も入らなかったものは消す (下から: 名前だけの本の下の名前だけの本も)。
+    auto prune = [&](auto& self, std::vector<Node>& list) -> void {
+        for (Node& n : list) self(self, n.children);
+        std::erase_if(list, [&](const Node& n) {
+            return n.children.empty() && std::find(placeholders.begin(), placeholders.end(), n.id) != placeholders.end();
+        });
+    };
+    prune(prune, out);
+    return out;
+}
+
+std::vector<std::string> DuplicateIds(const std::vector<std::string>& ids) {
+    std::vector<std::string> sorted = ids;
+    std::sort(sorted.begin(), sorted.end());
+    std::vector<std::string> out;
+    for (size_t i = 1; i < sorted.size(); ++i) {
+        if (sorted[i] == sorted[i - 1] && (out.empty() || out.back() != sorted[i])) out.push_back(sorted[i]);
     }
     return out;
 }

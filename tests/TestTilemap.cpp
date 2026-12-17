@@ -406,6 +406,61 @@ RM_TEST(TilemapCollisionMergesConnectedCellsIntoBoxes) {
     CHECK(!c.polygons.empty() && c.polygons[0][0].x <= -64 + 1e-4f);  // (区画 -1: x は -32 マス x 2 から)
 }
 
+// 自分で描く形の 2 つ目 (points2): 形の並びは 2 つ (反転も両方に)・3 点に足りない 2 つ目は無し・1 つ目が無く 2 つ目だけでも当たる・
+// 四角のマスと斜めの格子の両方で当たりに 2 つの多角形・指紋が変わる・保存して読む・2 つ目だけでも既定のタイルでない。
+RM_TEST(TilemapCustomShapeHasASecondPolygon) {
+    TileInfo i;
+    i.source = 1;
+    i.shape = TileShape::Custom;
+    i.points = {{0, 0}, {0.4f, 0}, {0.4f, 1}, {0, 1}};       // 左の柱
+    i.points2 = {{0.6f, 0.6f}, {1, 0.6f}, {1, 0.8f}, {0.6f, 0.8f}};  // 右の離れた足場
+    std::vector<std::vector<Vec2>> shapes = ShapePolygons(i, 0);
+    CHECK(shapes.size() == 2 && shapes[0].size() == 4 && shapes[1].size() == 4);
+    CHECK(ShapePolygon(i, 0) == shapes[0]);  // (1 つ目は今までと同じ)
+    const std::vector<std::vector<Vec2>> flipped = ShapePolygons(i, kFlipX);  // (左右反転: 足場は左へ)
+    CHECK(flipped.size() == 2);
+    if (flipped.size() == 2) {
+        float most = 0;
+        for (const Vec2& p : flipped[1]) most = std::max(most, p.x);
+        CHECK(most <= 0.4f + 1e-5f);
+    }
+    TileInfo onlySecond = i;
+    onlySecond.points = {{0, 0}, {1, 1}};  // (1 つ目は形にならない)
+    CHECK(ShapePolygons(onlySecond, 0).size() == 1);
+    TileInfo shortSecond = i;
+    shortSecond.points2 = {{0.5f, 0.5f}, {1, 1}};
+    CHECK(ShapePolygons(shortSecond, 0).size() == 1);
+    TileInfo full;
+    full.shape = TileShape::Full;
+    CHECK(ShapePolygons(full, 0).size() == 1 && ShapePolygons(TileInfo{}, 0).empty());
+    Tileset set;
+    set.sources.push_back({});
+    SetTile(set, i);
+    std::vector<TileValue> cells = EmptyChunk();
+    Put(cells, 2, 3, MakeTile(1, 0, 0));
+    const ChunkCollision c = CollideChunk(cells, {0, 0}, {1, 1}, CollisionTable(set));
+    CHECK(c.boxes.empty() && c.polygons.size() == 2);
+    if (c.polygons.size() == 2) {
+        for (const Vec2& p : c.polygons[1]) CHECK(p.x >= 2.6f - 1e-4f && p.x <= 3.f + 1e-4f && p.y >= 3.6f - 1e-4f && p.y <= 3.8f + 1e-4f);
+    }
+    const GridGeometry iso{GridShape::Isometric, {1, 0.5f}};
+    CHECK(CollideChunk(cells, {0, 0}, iso, CollisionTable(set)).polygons.size() == 2);
+    Tileset onlySet;
+    onlySet.sources.push_back({});
+    SetTile(onlySet, onlySecond);
+    CHECK(!CollisionTable(onlySet).Empty() && CollideChunk(cells, {0, 0}, {1, 1}, CollisionTable(onlySet)).polygons.size() == 1);
+    const uint64_t before = CollisionTable(set).Fingerprint();
+    TileInfo moved = i;
+    moved.points2[0].x = 0.55f;
+    SetTile(set, moved);
+    CHECK(CollisionTable(set).Fingerprint() != before);
+    const auto back = ReadTileset(WriteTileset(set), nullptr);
+    CHECK(back && back->tiles.size() == 1 && back->tiles[0].points2.size() == 4 && back->tiles[0].points2[0].x == 0.55f);
+    TileInfo bare = TileOrDefault(set, 1, 5, 5);
+    bare.points2 = {{0, 0}, {1, 0}, {1, 1}};
+    CHECK(!IsDefaultTile(bare));
+}
+
 RM_TEST(TilemapCollisionHasFewerShapesThanCells) {
     const CollisionTable table(ShapeSet());
     std::vector<TileValue> cells = EmptyChunk();

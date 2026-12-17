@@ -83,5 +83,6 @@
   "ゲーム": "Game",
   "エンティティ": "Entity",
   "スクリプト": "Script",
-  "種類": "Type"
+  "種類": "Type",
+  "この行は {} 行目に隠れて当たりません (上の行が先に当たります。下へ動かすか、上の行の条件を狭めてください)": "This rule is hidden by rule {} and never matches (the rule above always matches first. Move this one above it, or narrow the rule above)"
 }

@@ -86,6 +86,25 @@ Vehicle DefaultsOf(VehicleKind kind) {
         v.maxTilt = 60;
         v.seat = {0, -0.3f, -0.25f};
         v.exitAt = {1.0f, -0.5f, 0};
+    } else if (kind == VehicleKind::Bicycle) {
+        // 27 インチくらいのタイヤ・前後の間 1.05 m。重さは剛体 (自転車 15 kg + 人 65 kg くらい: 乗った人の体は物理で動かない)。
+        // サスペンションは無いので短く硬く。こぐ力は「こぐ強さ」から (エンジンは使わない)。
+        v.wheels = {
+            {.position = {0, -0.35f, 0.52f}, .radius = 0.34f, .width = 0.04f, .steer = true, .drive = false},
+            {.position = {0, -0.35f, -0.52f}, .radius = 0.34f, .width = 0.04f, .drive = true, .handBrake = true},
+        };
+        v.suspensionLength = 0.1f;
+        v.suspensionTravel = 0.05f;
+        v.suspensionFrequency = 3.0f;
+        v.suspensionDamping = 0.7f;
+        v.caster = 18;
+        v.maxLean = 35;
+        v.maxSpeed = 8;
+        v.brakeTorque = 120;
+        v.handBrakeTorque = 120;
+        v.antiRoll = 0;
+        v.seat = {0, -0.25f, -0.2f};
+        v.exitAt = {0.9f, -0.6f, 0};
     } else if (kind == VehicleKind::Airplane) {
         // 着陸の脚: 前の 1 つでハンドル、後ろの 2 つ。エンジンでは回らない (推力で進む)。
         v.wheels = {
@@ -150,12 +169,16 @@ FlightPush FlightOf(const Vehicle& v, const FlightState& s) {
     if (v.flightMode == FlightMode::Arcade) {
         // 遊びやすい: 浮く速さで重さを支えきる (傾けても沈まない)。機首の向きへ速さを寄せる。手を離すと傾きが戻り、
         // 傾けた側へ自然に向きを変える。舵の効きは速さに比例 (止まっていると効かない)。
+        // 着地している間 (機首を上げるまで) は浮かせない: 揚力なし (重さはタイヤが受ける)・速さを寄せる力は上へ向けない。脚で
+        // 立つと機首が少し上を向くので、前は浮く速さを超えたところで勝手に浮き、着陸で触れても跳ねて、重さを支えきる揚力で
+        // そのまま浮き上がった (10 m。2026-12-17)。
+        const bool hold = s.landed && pitch <= 0;
         const float a = std::clamp(forward / std::max(v.liftSpeed, 0.1f), 0.0f, 1.0f);
-        const float lift = s.mass * s.gravity * a * a / std::max(s.up.y, 0.5f);
+        const float lift = hold ? 0.0f : s.mass * s.gravity * a * a / std::max(s.up.y, 0.5f);
         out.force.y += lift;
         constexpr float kAlign = 2.0f;
         out.force.x -= s.mass * kAlign * a * vel.x;
-        out.force.y -= s.mass * kAlign * a * vel.y;
+        out.force.y += hold ? std::min(0.0f, -s.mass * kAlign * a * vel.y) : -s.mass * kAlign * a * vel.y;
         if (std::fabs(roll) < 0.05f) want.z += -2.0f * s.up.x;  // (右へ傾いている = 世界の上が左: 左へ戻す)
         want.y += -1.0f * s.up.x;                                  // (右へ傾くと右へ向く)
         constexpr float kResponse = 4.0f;
@@ -189,8 +212,37 @@ FlightPush FlightOf(const Vehicle& v, const FlightState& s) {
     return out;
 }
 
+float PedalForceOf(const Vehicle& v, float pedal, float speed, bool driven) {
+    const float power = std::max(v.pedalPower, 0.0f), most = std::max(v.pedalForce, 0.0f);
+    const float top = std::max(v.maxSpeed, 0.1f);
+    const float k = power / (top * top * top);
+    pedal = std::clamp(pedal, -1.0f, 1.0f);
+    float push = 0;
+    if (driven && pedal > 0) {
+        push = pedal * std::min(most, power / std::max(speed, 0.1f));
+    } else if (driven && pedal < 0 && v.backSpeed > 0) {
+        push = pedal * most * std::clamp((v.backSpeed + speed) / v.backSpeed, 0.0f, 1.0f);
+    }
+    return push - k * speed * std::fabs(speed);
+}
+
+bool BicycleHolds(BicycleSupport support, const BicycleRide& ride) {
+    const bool fast = std::fabs(ride.speed) >= kBalanceSpeed;
+    switch (support) {
+        case BicycleSupport::TrainingWheels: return true;
+        case BicycleSupport::FootDown: return fast || ride.ridden || !ride.wasRidden;
+        case BicycleSupport::Real: return fast || (ride.ridden && ride.pedaling);
+    }
+    return true;
+}
+
+float CadenceOf(float wheelSpin, bool pedaling) {
+    if (!pedaling) return 0;
+    return std::fabs(wheelSpin) * 60.0f / (2 * std::numbers::pi_v<float>) / kChainRatio;
+}
+
 Vec3 SuspensionDirection(const Vehicle& v, const VehicleWheel& w) {
-    if (v.kind != VehicleKind::Motorcycle || !w.steer) return {0, -1, 0};
+    if ((v.kind != VehicleKind::Motorcycle && v.kind != VehicleKind::Bicycle) || !w.steer) return {0, -1, 0};
     const float a = std::clamp(v.caster, 0.0f, 60.0f) * std::numbers::pi_v<float> / 180.f;
     return {0, -std::cos(a), std::sin(a)};
 }

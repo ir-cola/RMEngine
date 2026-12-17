@@ -17,6 +17,7 @@ namespace rm::paint {
 struct StrokePoint {
     float x = 0, y = 0;
     float pressure = 1.f;
+    float taper = 1.f;  // 太さに掛ける (入り抜き: StrokeFilters.h の TaperFilter)。筆圧とは別 (マウスでも効く)
 };
 
 // 線の補正。既定 (この型そのもの) は、点をそのまま通す。
@@ -82,7 +83,7 @@ struct StrokeShape {
     bool pressureOpacity = false;  // 筆圧で濃さが変わる
     float minSize = 0.f;         // 筆圧 0 のときの太さ (size に対する割合 0..1)
 };
-float DabRadius(const StrokeShape& s, float pressure);
+float DabRadius(const StrokeShape& s, float pressure, float taper = 1.f);
 // 筆の「濃度」(0..1) を 1 押しの濃さ (MaskedPaint::Paint::flow) に直す。1 押しは直径 x spacing ごとなので、
 // 1 か所に約 1 / spacing 回重なる。1 回なぞったとき真ん中が「濃度」の割合になるように、
 // 1 - (1 - 濃度)^spacing にする (間隔を変えても、1 回なぞった濃さは変わらない)。濃度 1 は 1。
@@ -111,5 +112,15 @@ std::vector<StrokePoint> EllipseOutline(float cx, float cy, float rx, float ry);
 // Shift を押している間の形: 線を 45 度ごとの向きに / 四角を正方形に (始点 (x0, y0) から見て、終点を直す)。
 void SnapTo45(float x0, float y0, float& x1, float& y1);
 void MakeSquare(float x0, float y0, float& x1, float& y1);
+// 正の形の縦横比を保つ: (x0, y0) から (x1, y1) へのドラッグの箱を、横 / 縦 = aspect の箱にする (大きい方に合わせる。
+// 向きはドラッグのまま)。aspect 1 は MakeSquare と同じ。
+void FitAspect(float x0, float y0, float& x1, float& y1, float aspect);
+// 正三角形 (頂点が上) の箱の 横 / 縦 = 2 / √3。正五角形 (頂点が上) の箱の 横 / 縦 = 2 sin72° / (1 + cos36°)。
+inline constexpr float kRegularTriangleAspect = 1.1547005f;
+inline constexpr float kPentagonAspect = 1.0514622f;
+// 箱の中の三角形: 頂点が上の辺の真ん中、底辺が下の辺 (二等辺。箱が正三角形の比なら正三角形)。並びは時計回り。
+std::vector<StrokePoint> TriangleOutline(float x0, float y0, float x1, float y1);
+// 箱にぴったり入る五角形: 頂点が上。箱が kPentagonAspect の比なら正五角形 (違う比なら、その比に引き伸ばす)。
+std::vector<StrokePoint> PentagonOutline(float x0, float y0, float x1, float y1);
 
 }  // namespace rm::paint

@@ -502,7 +502,7 @@ private:
         }
         bool merged = false;
         SetTileShapeFrom(info, polys, &merged);
-        if (merged) Warn(out_, "1 つのタイルに当たりの形がいくつもあるものは、それを包む 1 つの凸の形にしました");
+        if (merged) Warn(out_, "1 つのタイルに当たりの形が 3 つ以上あるもの (と、合わせると四角いっぱいなどになるもの) は、それを包む 1 つの凸の形にしました");
     }
 
     void ReadAnimation(const json::Value& frames, const TiledSet& set, int source, TileInfo& info, const std::string& setName) {
