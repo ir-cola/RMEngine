@@ -1,6 +1,8 @@
 #include "rm_engine/illustration/editor/Brushes.h"
 
+#include "base/Json.h"
 #include "base/Utf.h"
+#include "core/reflect/Data.h"
 #include "editor/lang/Lang.h"
 
 #include <algorithm>
@@ -121,6 +123,54 @@ bool GiveNewBrushes(std::vector<Brush>& list, std::vector<std::string>& given, b
 std::wstring BrushTitle(const Brush& b, bool eraser) {
     if (const Brush* d = DefaultBrush(b.builtin, eraser); d && d->name == b.name) return Tr(Utf8ToWide(b.name));
     return Utf8ToWide(b.name);
+}
+
+std::string UniqueBrushName(const std::vector<Brush>& list, const std::string& base) {
+    auto used = [&](const std::string& n) { return std::any_of(list.begin(), list.end(), [&](const Brush& b) { return b.name == n; }); };
+    const std::string root = base.empty() ? std::string("筆") : base;
+    if (!used(root)) return root;
+    for (int i = 2;; ++i) {
+        std::string n = root + " " + std::to_string(i);
+        if (!used(n)) return n;
+    }
+}
+
+std::string BrushFileText(const Brush& b, bool eraser) {
+    Brush copy = b;
+    copy.builtin.clear();
+    json::Value doc = json::Value::MakeObject();
+    doc.Set("kind", json::Value(kBrushFileKind));
+    doc.Set("format", json::Value(1));
+    doc.Set("tool", json::Value(eraser ? "eraser" : "pen"));
+    doc.Set("brush", reflect::Save(copy));
+    return json::Write(doc, true);
+}
+
+std::optional<BrushFile> ReadBrushFile(std::string_view text, std::string* error) {
+    auto fail = [&](const char* why) -> std::optional<BrushFile> {
+        if (error) *error = why;
+        return std::nullopt;
+    };
+    const auto doc = json::Parse(text);
+    if (!doc || !doc->IsObject()) return fail("JSON として読めません");
+    if (doc->Get("kind").AsString() != kBrushFileKind) return fail("筆のファイル (rm_engine.brush) ではありません");
+    if (doc->Get("format").AsInt() > 1) return fail("新しい版のエンジンで作られた筆です");
+    const json::Value& body = doc->Get("brush");
+    if (!body.IsObject()) return fail("筆の中身がありません");
+    BrushFile f;
+    f.eraser = doc->Get("tool").AsString() == "eraser";
+    reflect::Unknowns ignore;
+    reflect::Load(f.brush, body, &ignore);
+    f.brush.builtin.clear();
+    f.brush.size = std::clamp(f.brush.size, 1.f, 500.f);
+    if (f.brush.name.empty()) f.brush.name = "筆";
+    return f;
+}
+
+std::string BrushFileName(const std::string& name) {
+    std::string out;
+    for (const char ch : name) out += std::string_view("\\/:*?\"<>|").find(ch) != std::string_view::npos ? '_' : ch;
+    return out.empty() ? std::string("brush") : out;
 }
 
 }  // namespace rm::illustration

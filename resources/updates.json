@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.232",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "イラスト: 筆の一覧の右クリック (「筆の操作…」) で複製・並べ替え・初期の値に戻す・消す・.rmbrush の書き出しと読み込み",
+          "en": "Illustration: right-click a brush (or \"Brush Actions…\") to duplicate, reorder, reset, delete, or export/import it as .rmbrush"
+        }
+      ]
+    },
+    {
       "version": "0.0.231",
       "date": "2026-12-17",
       "items": [

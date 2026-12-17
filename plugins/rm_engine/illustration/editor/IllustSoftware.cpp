@@ -2640,10 +2640,16 @@ private:
         const bool brush = tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser;
         if (brush) {
             // 筆の一覧 (筆ごとの欄は下のインスペクター)。筆圧のカーブはイラストの設定に (全部の筆に共通)。
-            DrawBrushList(c, area, tools_.tool == Tool::Eraser);
+            const bool eraser = tools_.tool == Tool::Eraser;
+            DrawBrushList(c, area, eraser);
             const Rect bar = ui::TakeBottom(area, 36);
-            const std::wstring label = Tr(L"筆圧のカーブ…");
-            if (w::Button(c, "illust.prefs", {bar.x + 4, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            const std::wstring label = Tr(L"筆圧のカーブ…"), ops = Tr(L"筆の操作…");
+            const Rect opsRect{bar.x + 4, bar.y + 4, w::ButtonWidth(c, ops), 28};
+            if (w::Button(c, "illust.brush.ops", opsRect, ops)) {
+                OpenBrushMenu(opsRect.x, opsRect.Bottom() + 2, eraser, eraser ? Store().s.eraserBrush : Store().s.penBrush);
+            }
+            if (w::Button(c, "illust.prefs", {opsRect.Right() + 6, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            DrawBrushMenu(c);
         }
         if (const auto edit = inspector::Draw(c, settingsInspectors_[slot % settingsInspectors_.size()], area, std::span(&b, 1)); edit && b.type) {
             // (道具の設定は見た目の好み・筆はこの PC の設定: どちらも Undo に積まず、プロジェクトのデータにしない。
@@ -2673,16 +2679,158 @@ private:
         for (size_t i = 0; i < list.size(); ++i) {
             const Rect row{view.x, view.y + static_cast<float>(i) * kRow - scroll, view.w, kRow};
             if (row.Bottom() < view.y || row.y > view.Bottom()) continue;
-            if (w::Selectable(c, std::format("{}.{}", id, i), row, static_cast<int>(i) == chosen).clicked && chosen != static_cast<int>(i)) {
+            const auto press = w::Selectable(c, std::format("{}.{}", id, i), row, static_cast<int>(i) == chosen);
+            if ((press.clicked || press.rightClicked) && chosen != static_cast<int>(i)) {
                 chosen = static_cast<int>(i);
                 PrefsChanged();
             }
+            if (press.rightClicked) OpenBrushMenu(c.In().mouseX, c.In().mouseY, eraser, static_cast<int>(i));
             p.Text({row.x + 8, row.y, nameW - 8, kRow}, BrushTitle(list[i], eraser), name);
             const Rect look{row.x + nameW + 4, row.y + 3, std::max(10.f, row.w - nameW - 12), kRow - 6};
             w::DrawThumbnail(c, look, BrushThumb(c, list[i], look));
         }
         c.PopClip();
         w::EndScroll(c, id, view, contentH);
+    }
+
+    // ---- 筆の操作 (一覧の右クリック・「筆の操作…」): 複製・並べ替え・初期の値に戻す・消す・書き出す・読み込む ----
+    // 筆はこの PC の設定なので Undo には積まない (消すときは聞く)。
+    enum class BrushOp { Duplicate, Up, Down, Reset, Delete, Export, Import };
+    void OpenBrushMenu(float x, float y, bool eraser, int index) {
+        brushMenu_.OpenAt(x, y);
+        brushMenuEraser_ = eraser;
+        brushMenuIndex_ = index;
+    }
+
+    void DrawBrushMenu(ui::Context& c) {
+        if (!brushMenu_.open) return;
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = brushMenuEraser_ ? st.eraserBrushes : st.penBrushes;
+        if (brushMenuIndex_ < 0 || static_cast<size_t>(brushMenuIndex_) >= list.size()) {
+            brushMenu_.open = false;
+            return;
+        }
+        const size_t i = static_cast<size_t>(brushMenuIndex_);
+        const Brush* original = DefaultBrush(list[i].builtin, brushMenuEraser_);
+        const bool changed = original && json::Write(reflect::Save(*original), false) != json::Write(reflect::Save(list[i]), false);
+        struct Row {
+            const wchar_t* label;
+            BrushOp op;
+            bool enabled;
+            bool separator;
+        };
+        const Row rows[] = {
+            {TrKey(L"複製"), BrushOp::Duplicate, true, false},
+            {TrKey(L"上へ"), BrushOp::Up, i > 0, false},
+            {TrKey(L"下へ"), BrushOp::Down, i + 1 < list.size(), false},
+            {TrKey(L"初期の値に戻す"), BrushOp::Reset, changed, false},
+            {TrKey(L"消す…"), BrushOp::Delete, list.size() > 1, false},
+            {L"", BrushOp::Export, false, true},
+            {TrKey(L"書き出す (.rmbrush)…"), BrushOp::Export, true, false},
+            {TrKey(L"読み込む (.rmbrush)…"), BrushOp::Import, true, false},
+        };
+        std::vector<w::MenuItem> items;
+        for (const Row& row : rows) {
+            w::MenuItem m;
+            if (row.separator) {
+                m.separator = true;
+            } else {
+                m.label = Tr(row.label);
+                m.enabled = row.enabled;
+            }
+            items.push_back(std::move(m));
+        }
+        const int chosen = w::MenuPopup(c, brushMenu_, items, 240.f);
+        if (chosen < 0 || static_cast<size_t>(chosen) >= std::size(rows) || rows[chosen].separator || !rows[chosen].enabled) return;
+        RunBrushOp(rows[chosen].op, brushMenuEraser_, i);
+    }
+
+    void RunBrushOp(BrushOp op, bool eraser, size_t i) {
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = eraser ? st.eraserBrushes : st.penBrushes;
+        int& chosen = eraser ? st.eraserBrush : st.penBrush;
+        if (i >= list.size()) return;
+        switch (op) {
+            case BrushOp::Duplicate: {
+                Brush copy = list[i];
+                copy.builtin.clear();
+                copy.name = UniqueBrushName(list, WideToUtf8(BrushTitle(list[i], eraser)));
+                list.insert(list.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::move(copy));
+                chosen = static_cast<int>(i) + 1;
+                break;
+            }
+            case BrushOp::Up:
+            case BrushOp::Down: {
+                const size_t j = op == BrushOp::Up ? i - 1 : i + 1;
+                if (i == 0 && op == BrushOp::Up) return;
+                if (j >= list.size()) return;
+                std::swap(list[i], list[j]);
+                chosen = static_cast<int>(j);
+                break;
+            }
+            case BrushOp::Reset:
+                if (const Brush* d = DefaultBrush(list[i].builtin, eraser)) list[i] = *d;
+                break;
+            case BrushOp::Delete: {
+                const std::string builtin = list[i].builtin, name = list[i].name;
+                host_.Ask(Tr(L"筆を消す"), TrF(L"筆「{}」を消しますか？ (元に戻せません)", BrushTitle(list[i], eraser)), {Tr(L"消す"), Tr(L"やめる")},
+                          [this, eraser, builtin, name](int answer) {
+                              if (answer != 0) return;
+                              IllustSettings& s = Store().s;
+                              std::vector<Brush>& l = eraser ? s.eraserBrushes : s.penBrushes;
+                              if (l.size() <= 1) return;
+                              // (聞いている間に並びが変わっても、同じ筆を消す)
+                              auto it = std::find_if(l.begin(), l.end(), [&](const Brush& b) { return b.builtin == builtin && b.name == name; });
+                              if (it == l.end()) return;
+                              l.erase(it);
+                              PrepareBrushes(s);
+                              PrefsChanged();
+                          });
+                return;
+            }
+            case BrushOp::Export: {
+                const std::string text = BrushFileText(list[i], eraser);
+                const std::string file = BrushFileName(WideToUtf8(BrushTitle(list[i], eraser))) + ".rmbrush";
+                host_.PickFolder(Tr(L"筆を書き出すフォルダーを選ぶ"), host_.GetProject().Root(), [this, text, file](fs::path dir) {
+                    fs::path out = dir / PathFromUtf8(file);
+                    std::error_code ec;
+                    for (int n = 2; fs::exists(out, ec); ++n) out = dir / PathFromUtf8(file.substr(0, file.size() - 8) + " " + std::to_string(n) + ".rmbrush");
+                    std::string err;
+                    if (platform::WriteFileAtomic(out, text, &err)) {
+                        Hint(TrF(L"筆を書き出しました: {}", out.filename().wstring()));
+                    } else {
+                        log::Warn("筆を書き出せませんでした: {} ({})", PathToUtf8(out), err);
+                        Hint(Tr(L"筆を書き出せませんでした (ログを見てください)。"));
+                    }
+                });
+                return;
+            }
+            case BrushOp::Import:
+                host_.PickFile(Tr(L"筆を読み込む"), Tr(L"筆 (.rmbrush)"), L"*.rmbrush", host_.GetProject().Root(), [this](fs::path f) { ImportBrush(f); });
+                return;
+        }
+        PrefsChanged();
+    }
+
+    // .rmbrush を一覧の後ろに足して選ぶ (ペンの筆はペン、消しゴムの筆は消しゴムの一覧へ)。
+    void ImportBrush(const fs::path& f) {
+        std::string err;
+        const auto bytes = platform::ReadFileBytes(f, &err);
+        std::optional<BrushFile> got;
+        if (bytes) got = ReadBrushFile(*bytes, &err);
+        if (!got) {
+            log::Warn("筆を読み込めませんでした: {} ({})", PathToUtf8(f), err);
+            Hint(Tr(L"筆を読み込めませんでした (ログを見てください)。"));
+            return;
+        }
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = got->eraser ? st.eraserBrushes : st.penBrushes;
+        got->brush.name = UniqueBrushName(list, got->brush.name);
+        list.push_back(std::move(got->brush));
+        (got->eraser ? st.eraserBrush : st.penBrush) = static_cast<int>(list.size()) - 1;
+        tools_.tool = got->eraser ? Tool::Eraser : Tool::Pen;
+        PrefsChanged();
+        Hint(TrF(L"筆を読み込みました: {}", Utf8ToWide(list.back().name)));
     }
 
     // 筆の線の見本の絵 (RenderBrushPreview。筆の値・大きさ・文字の色が変わったら作り直す)。
@@ -2830,7 +2978,10 @@ private:
         uint64_t gen = 0;
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     };
-    std::unordered_map<const Brush*, BrushThumbCache> brushThumbs_;  // 筆の一覧の線の見本 (筆の値で作り直す)
+    std::unordered_map<const Brush*, BrushThumbCache> brushThumbs_;
+    w::Popup brushMenu_;  // 筆の操作のメニュー
+    bool brushMenuEraser_ = false;
+    int brushMenuIndex_ = -1;  // 筆の一覧の線の見本 (筆の値で作り直す)
 };
 
 }  // namespace

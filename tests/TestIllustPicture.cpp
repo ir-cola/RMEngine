@@ -636,6 +636,38 @@ RM_TEST(IllustBrushesDefaultsAndMigrate) {
     CHECK(m.penBrushes[1].size == DefaultBrush("gpen", false)->size);  // (ほかの筆はそのまま)
 }
 
+// 筆を人に渡すファイル (.rmbrush) と、重ならない名前。
+RM_TEST(IllustBrushFileAndNames) {
+    std::vector<Brush> list = DefaultBrushes(false);
+    CHECK(UniqueBrushName(list, "新しい筆") == "新しい筆");
+    CHECK(UniqueBrushName(list, "G ペン") == "G ペン 2");
+    list.push_back(list[1]);
+    list.back().name = "G ペン 2";
+    CHECK(UniqueBrushName(list, "G ペン") == "G ペン 3");
+    CHECK(UniqueBrushName(list, "") == "筆");
+    CHECK(BrushFileName("a/b:c*?") == "a_b_c__" && BrushFileName("") == "brush");
+
+    // 書いて読むと同じ値 (用意した筆の印は書かない)・消しゴムの筆は消しゴム。
+    Brush b = *DefaultBrush("marker", false);
+    b.size = 23.5f;
+    b.angle = 30;
+    std::string err;
+    const auto back = ReadBrushFile(BrushFileText(b, false), &err);
+    CHECK(back && !back->eraser && err.empty());
+    CHECK(back->brush.builtin.empty() && back->brush.name == b.name && back->brush.size == 23.5f && back->brush.angle == 30);
+    CHECK(back->brush.tip == TipShape::Flat);
+    const auto er = ReadBrushFile(BrushFileText(*DefaultBrush("eraser_soft", true), true), &err);
+    CHECK(er && er->eraser && er->brush.hardness == 0);
+    // 読めないファイル。
+    CHECK(!ReadBrushFile("not json", &err) && !err.empty());
+    CHECK(!ReadBrushFile(R"({"kind": "rm_engine.illust", "brush": {}})", &err));
+    CHECK(!ReadBrushFile(R"({"kind": "rm_engine.brush", "format": 9, "brush": {}})", &err));
+    CHECK(!ReadBrushFile(R"({"kind": "rm_engine.brush", "format": 1})", &err));
+    // 欄が足りない・おかしい値: 既定と、収めた値。
+    const auto odd = ReadBrushFile(R"({"kind": "rm_engine.brush", "format": 1, "brush": {"size": 9999, "name": "", "extra": 1}})", &err);
+    CHECK(odd && odd->brush.size == 500.f && odd->brush.name == "筆" && odd->brush.opacity == 100);
+}
+
 // 筆の線の見本: 線が出る・平たい筆も・囲んで塗るは中が塗られる。
 RM_TEST(IllustBrushPreview) {
     for (const char* id : {"pen", "gpen", "fudepen", "marker", "lassofill"}) {

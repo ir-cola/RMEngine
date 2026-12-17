@@ -6,6 +6,7 @@
 #include "core/reflect/Reflect.h"
 #include "rm_engine/illustration/editor/PaintSettings.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,5 +60,20 @@ const Brush* DefaultBrush(std::string_view builtin, bool eraser);
 bool GiveNewBrushes(std::vector<Brush>& list, std::vector<std::string>& given, bool eraser);
 // 一覧に出す名前 (用意した筆で名前を変えていなければ訳す)。
 std::wstring BrushTitle(const Brush& b, bool eraser);
+// 一覧の中で重ならない名前 (`base` が空いていればそのまま、無ければ「base 2」「base 3」…)。
+std::string UniqueBrushName(const std::vector<Brush>& list, const std::string& base);
+
+// .rmbrush (筆を人に渡すファイル。JSON): {"kind": "rm_engine.brush", "format": 1, "tool": "pen" | "eraser", "brush": {...}}。
+// 用意した筆の印は書かない (読んだ筆は自分で作った筆)。
+inline constexpr const char* kBrushFileKind = "rm_engine.brush";
+std::string BrushFileText(const Brush& b, bool eraser);
+struct BrushFile {
+    Brush brush;
+    bool eraser = false;  // 消しゴムの筆
+};
+// 読めないときは nullopt と `error` (ログ用の日本語)。知らない欄は捨てる (筆の欄は決まっているので)。
+std::optional<BrushFile> ReadBrushFile(std::string_view text, std::string* error);
+// ファイル名に使えない文字 (\ / : * ? " < > |) を _ に。空なら "brush"。
+std::string BrushFileName(const std::string& name);
 
 }  // namespace rm::illustration
