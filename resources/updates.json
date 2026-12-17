@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペンと消しゴムに「線の補正」を足しました (手ぶれ補正・後補正・紐で引く・入り抜き)",
+          "en": "Illustration: added line correction to the pen and eraser (stabilizer, post-smoothing, string pulling, taper)"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

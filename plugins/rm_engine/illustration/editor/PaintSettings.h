@@ -29,13 +29,26 @@ enum class Tool {
     RM_ITEM(Label="手のひら") Hand,
 };
 
-// ペン・消しゴムの共通の欄 (筆と補正を後で足す所: docs/PAINT.md 7 章)。
+// 線の補正 (ペン・消しゴム。docs/PAINT.md 7 章。計算は core/paint/StrokeFilters.h)。既定は控えめ: 手ぶれ補正は弱く、
+// ほかは切る。
+RM_STRUCT(Label="線の補正")
+struct LineCorrection {
+    RM_PROPERTY(Edit, Label="手ぶれ補正", Tooltip="0〜100。大きいほど線がなめらかになり、ペンより少し遅れて付いてきます (離すと追いつく)", Min=0, Max=100, Step=1) int stabilizer = 5;
+    RM_PROPERTY(Edit, Label="後補正", Tooltip="0〜100。ペンを離したあと、線全体をなめらかにして描き直します (0: しない)", Min=0, Max=100, Step=1) int afterSmooth = 0;
+    RM_PROPERTY(Edit, Label="紐で引く", Tooltip="筆はペンから紐の長さだけ離れていて、紐が張ったときだけ引っぱられて動きます (震えない線)。描いている間は紐と筆の位置が出ます") bool useString = false;
+    RM_PROPERTY(Edit, Label="紐の長さ", Tooltip="(画面のピクセル。0.1 刻み)", Min=1, Max=300, Step=0.1, Decimals=1, ShowIf="useString") float stringLength = 30.f;
+    RM_PROPERTY(Edit, Label="入り抜き", Tooltip="線の始めと終わりを細くします (マウスでも効きます。筆圧の太さと掛け合わせ)") bool taper = false;
+    RM_PROPERTY(Edit, Label="入り抜きの長さ", Tooltip="細くなる所の長さ (絵のピクセル。0.1 刻み)。描いている間、線の先はこの長さだけ遅れて出ます", Min=1, Max=500, Step=0.1, Decimals=1, ShowIf="taper") float taperLength = 40.f;
+};
+
+// ペン・消しゴムの共通の欄 (筆を後で足す所: docs/PAINT.md 7 章)。
 RM_STRUCT(Label="ペン")
 struct PenSettings {
     RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1) float size = 6.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="濃度", Tooltip="1 押しの濃さ (%)。100 より低いと、1 本の中でも同じ所をこするほど濃くなります (不透明度まで)", Min=1, Max=100, Step=1) int density = 100;
     RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 90;
+    RM_PROPERTY(Edit, Label="線の補正") LineCorrection correction;
     // (筆圧の効きは「イラストの設定」の道具の筆圧: IllustSettings.h の ToolPressure。2026-12-17 に移した)
 };
 
@@ -45,6 +58,7 @@ struct EraserSettings {
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 回で消す濃さ (%)", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="濃度", Tooltip="1 押しで消す濃さ (%)。100 より低いと、同じ所をこするほど消えます (不透明度まで)", Min=1, Max=100, Step=1) int density = 100;
     RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1) int hardness = 80;
+    RM_PROPERTY(Edit, Label="線の補正") LineCorrection correction;
 };
 
 RM_ENUM(Label="塗りつぶしの見る所")

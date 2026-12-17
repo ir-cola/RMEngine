@@ -173,5 +173,18 @@
   "1 押しで消す濃さ (%)。100 より低いと、同じ所をこするほど消えます (不透明度まで)": "How much each dab erases (%). Below 100, rubbing the same spot erases more (up to the opacity)",
   "フル HD": "Full HD",
   "選ぶ…": "Choose…",
-  "{} (横 {} x 縦 {})": "{} ({} wide x {} high)"
+  "{} (横 {} x 縦 {})": "{} ({} wide x {} high)",
+  "線の補正": "Line correction",
+  "手ぶれ補正": "Stabilizer",
+  "後補正": "Post-smoothing",
+  "紐で引く": "Pull with a string",
+  "紐の長さ": "String length",
+  "入り抜き": "Taper",
+  "入り抜きの長さ": "Taper length",
+  "0〜100。大きいほど線がなめらかになり、ペンより少し遅れて付いてきます (離すと追いつく)": "0–100. Higher makes the line smoother; it trails a little behind the pen (and catches up when you lift it)",
+  "0〜100。ペンを離したあと、線全体をなめらかにして描き直します (0: しない)": "0–100. After you lift the pen, the whole line is smoothed and redrawn (0: off)",
+  "筆はペンから紐の長さだけ離れていて、紐が張ったときだけ引っぱられて動きます (震えない線)。描いている間は紐と筆の位置が出ます": "The brush stays a string's length away from the pen and only moves when the string is pulled tight (steady lines). The string and brush position are shown while drawing",
+  "(画面のピクセル。0.1 刻み)": "(screen pixels, in 0.1 steps)",
+  "線の始めと終わりを細くします (マウスでも効きます。筆圧の太さと掛け合わせ)": "Thins the start and end of the line (works with a mouse too; multiplied with pressure size)",
+  "細くなる所の長さ (絵のピクセル。0.1 刻み)。描いている間、線の先はこの長さだけ遅れて出ます": "Length of the thinning part (picture pixels, in 0.1 steps). While drawing, the tip of the line trails by this length"
 }

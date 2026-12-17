@@ -255,6 +255,8 @@ void DrawCanvasBack(ui::Context& c, const ui::Rect& r);
 void DrawCanvasPicture(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, bool flipH, bool flipV);
 // 筆の大きさの輪 (マウスの所。どの色の絵の上でも見えるよう、暗い縁と明るい線の 2 重)。
 void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius);
+// 紐で引く (絵の線の補正) の紐: 筆の所 (bx, by) からペンの所 (px, py) までの線と、ペンの所の小さな点。
+void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py);
 
 // 試し書きの箱 (筆圧のカーブを合わせる): 押している間の点を丸でつないで描く。丸の半径 (DIP) は `radius(押し方)` で、
 // 毎フレームそれで描き直す (カーブを変えると、前に書いた線の太さも変わって見える)。ペンが触れている間はその押し方

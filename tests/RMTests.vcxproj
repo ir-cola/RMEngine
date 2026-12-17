@@ -415,6 +415,7 @@
     <ClCompile Include="..\src\core\paint\Raster.cpp" />
     <ClCompile Include="..\src\core\paint\Stroke.cpp" />
     <ClCompile Include="..\src\core\paint\PressureCurve.cpp" />
+    <ClCompile Include="..\src\core\paint\StrokeFilters.cpp" />
     <ClCompile Include="..\src\core\shader\ShaderParams.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\ScriptClimate.cpp" />
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Register.cpp">

@@ -16,6 +16,7 @@
 #include "core/paint/Hsv.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
+#include "core/paint/StrokeFilters.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
 #include "editor/inspector/Inspector.h"
@@ -212,10 +213,11 @@ struct BrushValues {
     float size = 1;
     int opacity = 100, density = 100, hardness = 100, minSize = 0;
     bool pressureSize = false, pressureOpacity = false;
+    LineCorrection correction;
 };
 template <class S>
 BrushValues BrushOf(const S& s, const ToolPressure& tp) {
-    return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity};
+    return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity, s.correction};
 }
 
 enum class Drag { None, Paint, Shape, Line, Pan };
@@ -1228,6 +1230,7 @@ private:
     // (式は CanvasView.h: 絵を描くのと同じ)
     Rect PictureRect() const { return illustration::PictureRect(view_, canvasArea_, pic_->width, pic_->height); }
     Pt ToPicture(float sx, float sy) const { return illustration::ToPicture(view_, canvasArea_, pic_->width, pic_->height, sx, sy); }
+    Pt ToScreen(float px, float py) const { return illustration::ToScreen(view_, canvasArea_, pic_->width, pic_->height, px, py); }
     void FitView() {
         if (pic_) illustration::FitView(view_, canvasArea_, pic_->width, pic_->height);
     }
@@ -1279,6 +1282,21 @@ private:
         paint::MaskedPaint::Paint how = PaintFor(layer, b.opacity, erase);
         how.flow = paint::DabFlow(std::clamp(b.density, 1, 100) / 100.f, shape.spacing);
         painter_.Begin(layer.pixels.get(), how);
+        // 線の補正: 紐 → 手ぶれ補正 → 入り抜き (StrokeFilters.h)。紐の長さは画面のピクセル。
+        const LineCorrection& lc = b.correction;
+        auto chain = std::make_unique<paint::FilterChain>();
+        stringFilter_ = nullptr;
+        if (lc.useString) {
+            auto pull = std::make_unique<paint::StringFilter>(std::max(lc.stringLength, 1.f) / std::max(view_.zoom, 1e-3f));
+            stringFilter_ = pull.get();
+            chain->Push(std::move(pull));
+        }
+        if (lc.stabilizer > 0) chain->Push(std::make_unique<paint::StabilizerFilter>(lc.stabilizer));
+        if (lc.taper) chain->Push(std::make_unique<paint::TaperFilter>(std::max(lc.taperLength, 1.f)));
+        filter_ = std::move(chain);
+        afterSmooth_ = lc.afterSmooth;
+        stroke_.clear();
+        shape_ = shape;
         filter_->Begin();
         smoother_.Begin();
         spacer_.Begin(shape);
@@ -1310,6 +1328,7 @@ private:
 
     // 補正した点 -> 曲線で間を埋める -> 間隔ごとの 1 押し。
     void StampFiltered() {
+        if (afterSmooth_ > 0) stroke_.insert(stroke_.end(), filtered_.begin(), filtered_.end());  // (後補正で描き直す)
         for (const paint::StrokePoint& q : filtered_) {
             smoothed_.clear();
             smoother_.Add(q, smoothed_);
@@ -1332,6 +1351,22 @@ private:
         smoothed_.clear();
         smoother_.Finish(smoothed_);
         StampSmoothed();
+        if (afterSmooth_ > 0 && stroke_.size() >= 3) {
+            // 後補正: 描いた線を消し、線全体をなめらかにした点で描き直す (Undo は描き直した後の 1 件)。
+            painter_.Reset();
+            smoother_.Begin();
+            spacer_.Begin(shape_);
+            for (const paint::StrokePoint& q : paint::SmoothStroke(stroke_, afterSmooth_)) {
+                smoothed_.clear();
+                smoother_.Add(q, smoothed_);
+                StampSmoothed();
+            }
+            smoothed_.clear();
+            smoother_.Finish(smoothed_);
+            StampSmoothed();
+        }
+        stroke_.clear();
+        stringFilter_ = nullptr;
         MarkDirty(painter_.TakeDirty());
         PushPixels(dragLayer_, painter_.End(), dragErase_ ? "消しゴムで消す" : "ペンで描く");
         drag_ = Drag::None;
@@ -1406,6 +1441,8 @@ private:
     }
 
     void CancelDrag() {
+        stringFilter_ = nullptr;
+        stroke_.clear();
         if (painter_.Active()) {
             painter_.Cancel();
             MarkDirty(painter_.TakeDirty());
@@ -1741,6 +1778,13 @@ private:
             case Tool::Line: radius = 1; break;
             case Tool::Hand: return;
         }
+        if (drag_ == Drag::Paint && stringFilter_ && stringFilter_->Started()) {
+            // 紐で引く: 筆の位置に筆の丸、ペンまで紐。
+            const Pt b = ToScreen(stringFilter_->Brush().x, stringFilter_->Brush().y);
+            w::DrawStringGuide(c, b.x, b.y, in.mouseX, in.mouseY);
+            w::DrawBrushCursor(c, b.x, b.y, radius);
+            return;
+        }
         w::DrawBrushCursor(c, in.mouseX, in.mouseY, radius);
         c.SetCursor(ui::Cursor::None);
     }
@@ -1908,6 +1952,10 @@ private:
     paint::CurveSmoother smoother_;  // 点の間を曲線で埋める (速く描いても角ばらない)
     paint::StrokeSpacer spacer_;
     std::vector<paint::StrokePoint> filtered_, smoothed_;
+    paint::StringFilter* stringFilter_ = nullptr;  // 紐で引く (描いている間だけ。filter_ の中: 紐を画面に出す)
+    int afterSmooth_ = 0;                          // 後補正の強さ (この線の)
+    std::vector<paint::StrokePoint> stroke_;      // 後補正: 補正した点を全部 (離したら描き直す)
+    paint::StrokeShape shape_;                     // この線の筆の形 (後補正で描き直すとき)
     std::vector<paint::Dab> dabs_;
 };
 

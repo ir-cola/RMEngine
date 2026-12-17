@@ -17,6 +17,7 @@ namespace rm::paint {
 struct StrokePoint {
     float x = 0, y = 0;
     float pressure = 1.f;
+    float taper = 1.f;  // 太さに掛ける (入り抜き: StrokeFilters.h の TaperFilter)。筆圧とは別 (マウスでも効く)
 };
 
 // 線の補正。既定 (この型そのもの) は、点をそのまま通す。
@@ -82,7 +83,7 @@ struct StrokeShape {
     bool pressureOpacity = false;  // 筆圧で濃さが変わる
     float minSize = 0.f;         // 筆圧 0 のときの太さ (size に対する割合 0..1)
 };
-float DabRadius(const StrokeShape& s, float pressure);
+float DabRadius(const StrokeShape& s, float pressure, float taper = 1.f);
 // 筆の「濃度」(0..1) を 1 押しの濃さ (MaskedPaint::Paint::flow) に直す。1 押しは直径 x spacing ごとなので、
 // 1 か所に約 1 / spacing 回重なる。1 回なぞったとき真ん中が「濃度」の割合になるように、
 // 1 - (1 - 濃度)^spacing にする (間隔を変えても、1 回なぞった濃さは変わらない)。濃度 1 は 1。

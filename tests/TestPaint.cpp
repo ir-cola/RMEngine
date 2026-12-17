@@ -7,9 +7,11 @@
 #include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
+#include "core/paint/StrokeFilters.h"
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 using namespace rm::paint;
@@ -96,6 +98,102 @@ RM_TEST(PaintDabFlowMatchesOnePassDensity) {
         for (int i = 0; i < static_cast<int>(std::round(1.f / spacing)); ++i) m += (1.f - m) * f;
         CHECK(std::fabs(m - 0.3f) < 1e-3f);
     }
+}
+
+// --- 線の補正 (E) ---
+
+RM_TEST(PaintStabilizerSmoothsAndCatchesUp) {
+    CHECK(StabilizerFilter::Weight(0) == 1.f);
+    CHECK(StabilizerFilter::Weight(100) < StabilizerFilter::Weight(10));
+    // 強さ 0: そのまま。
+    StabilizerFilter none(0);
+    std::vector<StrokePoint> out;
+    none.Begin();
+    none.Add({0, 0}, out);
+    none.Add({10, 0}, out);
+    CHECK(out.size() == 2 && out[1].x == 10.f);
+    // ぎざぎざ (上下に 4 ずつ) の線: 強いほど、となりの点との上下のとびが小さい。
+    auto swing = [](int strength) {
+        StabilizerFilter f(strength);
+        std::vector<StrokePoint> o;
+        f.Begin();
+        for (int i = 0; i < 60; ++i) f.Add({static_cast<float>(i) * 2.f, (i % 2) ? 4.f : -4.f}, o);
+        float jump = 0;
+        for (size_t i = 30; i < o.size(); ++i) jump = std::max(jump, std::fabs(o[i].y - o[i - 1].y));
+        return jump;
+    };
+    CHECK(swing(0) == 8.f);
+    CHECK(swing(20) < 2.f);
+    CHECK(swing(80) < swing(20));
+    // 離すと最後のペンの所まで追いつく。
+    StabilizerFilter f(50);
+    out.clear();
+    f.Begin();
+    f.Add({0, 0}, out);
+    f.Add({100, 0}, out);
+    CHECK(out.back().x < 50.f);  // 遅れている
+    f.Finish(out);
+    CHECK(std::fabs(out.back().x - 100.f) < 1e-3f);
+}
+
+RM_TEST(PaintStringFilterPullsBrush) {
+    StringFilter f(10);
+    std::vector<StrokePoint> out;
+    f.Begin();
+    f.Add({0, 0}, out);
+    CHECK(out.size() == 1);
+    f.Add({6, 0}, out);  // 紐がたるんでいる: 筆は動かない
+    CHECK(out.size() == 1 && f.Brush().x == 0.f && f.Pointer().x == 6.f);
+    f.Add({25, 0}, out);  // 張った: 筆はペンから 10 の所へ
+    CHECK(out.size() == 2 && std::fabs(out.back().x - 15.f) < 1e-4f);
+    f.Add({25, 30}, out);  // 向きを変えても、筆とペンの間は 10
+    const float dx = 25.f - out.back().x, dy = 30.f - out.back().y;
+    CHECK(std::fabs(std::sqrt(dx * dx + dy * dy) - 10.f) < 1e-3f);
+}
+
+RM_TEST(PaintTaperThinsBothEnds) {
+    CHECK(TaperFilter::Amount(0, 20) == 0.f);
+    CHECK(TaperFilter::Amount(20, 20) == 1.f);
+    CHECK(TaperFilter::Amount(10, 20) == 0.75f);
+    CHECK(TaperFilter::Amount(5, 0) == 1.f);
+    TaperFilter f(20);
+    std::vector<StrokePoint> out;
+    f.Begin();
+    for (int i = 0; i <= 100; ++i) f.Add({static_cast<float>(i), 0}, out);
+    CHECK(out.size() == 81);  // 終わりから 20 の中はまだ出さない
+    f.Finish(out);
+    CHECK(out.size() == 101);
+    CHECK(out.front().taper == 0.f && out.back().taper == 0.f);
+    CHECK(out[50].taper == 1.f);
+    CHECK(out[10].taper > 0.f && out[10].taper < 1.f && out[90].taper > 0.f && out[90].taper < 1.f);
+    // 筆圧はそのまま (太さの割合は別に持つ)。
+    CHECK(out[50].pressure == 1.f);
+    // 半径に掛かる。
+    StrokeShape s;
+    s.size = 10;
+    CHECK(DabRadius(s, 1.f, 0.5f) == 2.5f);
+}
+
+RM_TEST(PaintFilterChainAndAfterSmoothing) {
+    FilterChain chain;
+    chain.Push(std::make_unique<StabilizerFilter>(30));
+    chain.Push(std::make_unique<TaperFilter>(10));
+    std::vector<StrokePoint> out;
+    chain.Begin();
+    for (int i = 0; i <= 50; ++i) chain.Add({static_cast<float>(i), 0}, out);
+    chain.Finish(out);
+    // 手ぶれ補正の追いつく分も入り抜きを通り、最後は細く、最後のペンの所で終わる。
+    CHECK(!out.empty() && out.back().taper == 0.f && std::fabs(out.back().x - 50.f) < 1e-3f);
+    // 後補正: 両端はそのまま、ぎざぎざは小さくなる。
+    std::vector<StrokePoint> zig;
+    for (int i = 0; i <= 40; ++i) zig.push_back({static_cast<float>(i) * 2.f, (i % 2) ? 3.f : -3.f});
+    CHECK(SmoothStroke(zig, 0).size() == zig.size());
+    const auto sm = SmoothStroke(zig, 30);
+    CHECK(sm.front().x == zig.front().x && sm.front().y == zig.front().y);
+    CHECK(sm.back().x == zig.back().x && sm.back().y == zig.back().y);
+    float worst = 0;
+    for (size_t i = sm.size() / 4; i < sm.size() * 3 / 4; ++i) worst = std::max(worst, std::fabs(sm[i].y));
+    CHECK(worst < 1.f);
 }
 
 RM_TEST(PaintEraseAndLockAlpha) {

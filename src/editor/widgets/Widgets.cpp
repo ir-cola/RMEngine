@@ -1439,6 +1439,14 @@ void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius) {
     }
 }
 
+void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py) {
+    auto& p = c.P();
+    p.Line(bx, by, px, py, theme::PickerMarkEdge(), 3.f);
+    p.Line(bx, by, px, py, theme::PickerMark(), 1.2f);
+    p.FillCircle(px, py, 3.5f, theme::PickerMarkEdge());
+    p.FillCircle(px, py, 2.f, theme::PickerMark());
+}
+
 void DrawMapBrush(ui::Context& c, float cx, float cy, float radius, bool erase) {
     const ui::Color col = erase ? theme::Danger : theme::Accent;
     const float r = std::max(radius, 2.f);
