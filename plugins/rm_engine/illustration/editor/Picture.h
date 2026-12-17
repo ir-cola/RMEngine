@@ -83,7 +83,12 @@ std::unique_ptr<ICommand> MakePixelsCommand(std::string label, std::function<Lay
                                             std::function<void(paint::IRect)> applied);
 
 // 見えているレイヤーを重ねた絵の `r` の所を `out` (絵と同じ大きさ) に書く (ほかの所はそのまま)。
-void Composite(const Picture& pic, paint::Raster& out, paint::IRect r);
+// over: 1 枚のレイヤーの絵を、別の絵に差し替えて合成する (確定する前のグラデーションの見本。null: 差し替えない)。
+struct LayerOverride {
+    uint64_t layer = 0;
+    const paint::Raster* pixels = nullptr;
+};
+void Composite(const Picture& pic, paint::Raster& out, paint::IRect r, const LayerOverride* over = nullptr);
 // 見えているレイヤーを全部重ねた 1 枚 (PNG の書き出し・塗りつぶしの「見えている全部」)。
 paint::Raster Flatten(const Picture& pic);
 

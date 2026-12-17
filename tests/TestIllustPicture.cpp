@@ -50,6 +50,24 @@ std::optional<paint::Raster> FakeDecode(std::string_view b) {
 
 static float RoundTenthExpect(float v) { return std::round(v * 10.f) / 10.f; }
 
+// グラデーションの色の点: 2 色 / 透明へ / 保存したセット (無い・空: 2 色)。
+RM_TEST(IllustGradientStops) {
+    using namespace rm::illustration;
+    const rm::Color draw{1, 0, 0, 1}, sub{0, 0, 1, 1};
+    auto two = GradientStops(GradientColors::ToSub, draw, sub, nullptr);
+    CHECK(two.size() == 2 && two[0].r == 1.f && two[1].b == 1.f && two[1].pos == 1.f);
+    auto clear = GradientStops(GradientColors::ToTransparent, draw, sub, nullptr);
+    CHECK(clear.size() == 2 && clear[1].r == 1.f && clear[1].a == 0.f);
+    GradientSet set;
+    set.points = {{0.f, {1, 1, 1, 1}}, {50.f, {0, 1, 0, 1}}, {100.f, {0, 0, 0, 1}}};
+    auto three = GradientStops(GradientColors::Set, draw, sub, &set);
+    CHECK(three.size() == 3 && three[1].pos == 0.5f && three[1].g == 1.f);
+    GradientSet empty;
+    CHECK(GradientStops(GradientColors::Set, draw, sub, &empty).size() == 2);
+    const GradientSet made = GradientSetFromColors(draw, sub);
+    CHECK(made.points.size() == 2 && made.points[1].pos == 100.f && made.points[1].color.b == 1.f);
+}
+
 // [ ] の太さの刻み: 10 より下は整数へ 1 ずつ・10 から上は 1.15 倍 (0.1 の桁)・1〜上限。
 RM_TEST(IllustBrushSizeBracketSteps) {
     using rm::illustration::NextBrushSize;
@@ -320,21 +338,37 @@ RM_TEST(IllustNewFormChecksNameAndRange) {
     CHECK(CheckForm(f).problem == FormProblem::WidthTooLarge);
 }
 
-// テンプレート 8 つ (横 x 縦) と、入れ替え。押すと欄に入り、そのあと欄は自由に直せる。
+// テンプレート 9 つ (横 x 縦) と、入れ替え。選ぶと欄に入り、そのあと欄は自由に直せる。
 RM_TEST(IllustNewFormPresetsAndSwap) {
     const auto presets = SizePresets();
-    CHECK(presets.size() == 8);
+    CHECK(presets.size() == 9);
+    CHECK(presets[8].width == 1920 && presets[8].height == 1080);  // フル HD (横長)
     for (const SizePreset& p : presets) {
         CHECK(p.width >= 1 && p.height >= 1 && p.width <= paint::Raster::kMaxSide && p.height <= paint::Raster::kMaxSide);
     }
     CHECK(presets[0].width == 2894 && presets[0].height == 4093);  // A4 350dpi (縦長)
     CHECK(presets[4].width == 4000 && presets[4].height == 7000);  // Live2D
     CHECK(presets[5].width == 1500 && presets[5].height == 500);   // Twitter のヘッダー (横長)
+    CHECK(presets[2].width == 3840 && presets[2].height == 2160);  // 4K (横長)
+    CHECK(presets[3].width == 2048 && presets[3].height == 1080);  // 2K (DCI。横長)
+    // 新しい絵の最初の大きさ: 前に作った大きさ。おかしな値はフル HD。
+    const NewPictureForm remembered = FormForSize(800, 600);
+    CHECK(remembered.width == "800" && remembered.height == "600" && remembered.name.empty());
+    for (const auto& [bw, bh] : {std::pair{0, 0}, std::pair{-5, 100}, std::pair{100, paint::Raster::kMaxSide + 1}}) {
+        const NewPictureForm d = FormForSize(bw, bh);
+        CHECK(d.width == "1920" && d.height == "1080");
+    }
+    CHECK(FormForSize(IllustSettings{}.lastNewSize.width, IllustSettings{}.lastNewSize.height).MatchingPreset() == 8);  // (初めて: フル HD)
     NewPictureForm f{"a", "1", "1"};
     f.Apply(presets[5]);
     CHECK(f.width == "1500" && f.height == "500");
     CHECK(f.Matches(presets[5]) && !f.Matches(presets[0]));
+    CHECK(f.MatchingPreset() == 5);
+    f.Apply(presets[8]);
+    CHECK(f.width == "1920" && f.height == "1080" && f.MatchingPreset() == 8);
+    f.Apply(presets[5]);
     f.Swap();
+    CHECK(f.MatchingPreset() == -1);  // (500 x 1500 はどれでもない)
     CHECK(f.width == "500" && f.height == "1500");
     CHECK(!f.Matches(presets[5]));
     f.height = "abc";  // (打ちかけの文字もそのまま入れ替える)

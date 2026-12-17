@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -75,6 +76,10 @@ void FlipVertical(Raster& r);
 // 結果は絵と同じ大きさのマスク (0 か 255)、`bounds` に入っている所の四角。(x, y) が外: 空。
 std::vector<uint8_t> FloodMask(const Raster& ref, int x, int y, int tolerance, int expand, IRect* bounds);
 
+// 多角形 (点の並び x0, y0, x1, y1, ...) がピクセル (x, y) を覆う割合 (0..1)。ピクセルあたり 4 x 4 の点で何割が中か
+// (偶奇の規則)。塗った多角形 (MaskedPaint::FillPolygon) と投げ縄の範囲選択の 1 つの式。
+float PolygonPixelCoverage(std::span<const float> xy, int x, int y);
+
 // --- タイル (Undo の単位) ---
 inline constexpr int kTile = 64;
 
@@ -109,6 +114,9 @@ public:
         // 1 押しごとに、マスクをその押しの濃さへ flow の割合だけ近づける (同じ所をこするほど濃くなり、その押しの
         // 濃さ x opacity で止まる)。丸い筆の 1 押し (Dab) だけに効く。間隔に合わせた値は paint::DabFlow。
         float flow = 1.f;
+        // 範囲選択 (絵と同じ大きさのマスク 0..255。null: 全部に描ける)。描く濃さに掛ける (範囲の外は変わらない)。
+        // 描いている間、指している中身を変えない・消さないこと。
+        const std::vector<uint8_t>* clip = nullptr;
     };
     void Begin(Raster* target, Paint paint);
     bool Active() const { return target_ != nullptr; }
@@ -120,6 +128,8 @@ public:
     // 塗った四角 / 楕円 (縁はピクセルにかかる面積でなめらかに)。
     void FillRect(float x0, float y0, float x1, float y1);
     void FillEllipse(float cx, float cy, float rx, float ry);
+    // 塗った多角形 (点の並び x0, y0, x1, y1, ...。縁はピクセルあたり 4 x 4 の点で何割が中か: 偶奇の規則)。
+    void FillPolygon(const std::vector<float>& xy);
     // 絵と同じ大きさのマスク (FloodMask) を全部入れる。
     void CoverMask(const std::vector<uint8_t>& mask, IRect bounds);
 

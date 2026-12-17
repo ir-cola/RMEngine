@@ -3,13 +3,19 @@
 
 #include "Test.h"
 
+#include "core/paint/Adjust.h"
+#include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
+#include "core/paint/Selection.h"
+#include "core/paint/PaintTransform.h"
 #include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
+#include "core/paint/StrokeFilters.h"
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 using namespace rm::paint;
@@ -96,6 +102,436 @@ RM_TEST(PaintDabFlowMatchesOnePassDensity) {
         for (int i = 0; i < static_cast<int>(std::round(1.f / spacing)); ++i) m += (1.f - m) * f;
         CHECK(std::fabs(m - 0.3f) < 1e-3f);
     }
+}
+
+// --- 線の補正 (E) ---
+
+RM_TEST(PaintStabilizerSmoothsAndCatchesUp) {
+    CHECK(StabilizerFilter::Weight(0) == 1.f);
+    CHECK(StabilizerFilter::Weight(100) < StabilizerFilter::Weight(10));
+    // 強さ 0: そのまま。
+    StabilizerFilter none(0);
+    std::vector<StrokePoint> out;
+    none.Begin();
+    none.Add({0, 0}, out);
+    none.Add({10, 0}, out);
+    CHECK(out.size() == 2 && out[1].x == 10.f);
+    // ぎざぎざ (上下に 4 ずつ) の線: 強いほど、となりの点との上下のとびが小さい。
+    auto swing = [](int strength) {
+        StabilizerFilter f(strength);
+        std::vector<StrokePoint> o;
+        f.Begin();
+        for (int i = 0; i < 60; ++i) f.Add({static_cast<float>(i) * 2.f, (i % 2) ? 4.f : -4.f}, o);
+        float jump = 0;
+        for (size_t i = 30; i < o.size(); ++i) jump = std::max(jump, std::fabs(o[i].y - o[i - 1].y));
+        return jump;
+    };
+    CHECK(swing(0) == 8.f);
+    CHECK(swing(20) < 2.f);
+    CHECK(swing(80) < swing(20));
+    // 離すと最後のペンの所まで追いつく。
+    StabilizerFilter f(50);
+    out.clear();
+    f.Begin();
+    f.Add({0, 0}, out);
+    f.Add({100, 0}, out);
+    CHECK(out.back().x < 50.f);  // 遅れている
+    f.Finish(out);
+    CHECK(std::fabs(out.back().x - 100.f) < 1e-3f);
+}
+
+RM_TEST(PaintStringFilterPullsBrush) {
+    StringFilter f(10);
+    std::vector<StrokePoint> out;
+    f.Begin();
+    f.Add({0, 0}, out);
+    CHECK(out.size() == 1);
+    f.Add({6, 0}, out);  // 紐がたるんでいる: 筆は動かない
+    CHECK(out.size() == 1 && f.Brush().x == 0.f && f.Pointer().x == 6.f);
+    f.Add({25, 0}, out);  // 張った: 筆はペンから 10 の所へ
+    CHECK(out.size() == 2 && std::fabs(out.back().x - 15.f) < 1e-4f);
+    f.Add({25, 30}, out);  // 向きを変えても、筆とペンの間は 10
+    const float dx = 25.f - out.back().x, dy = 30.f - out.back().y;
+    CHECK(std::fabs(std::sqrt(dx * dx + dy * dy) - 10.f) < 1e-3f);
+}
+
+RM_TEST(PaintTaperThinsBothEnds) {
+    CHECK(TaperFilter::Amount(0, 20) == 0.f);
+    CHECK(TaperFilter::Amount(20, 20) == 1.f);
+    CHECK(TaperFilter::Amount(10, 20) == 0.75f);
+    CHECK(TaperFilter::Amount(5, 0) == 1.f);
+    TaperFilter f(20);
+    std::vector<StrokePoint> out;
+    f.Begin();
+    for (int i = 0; i <= 100; ++i) f.Add({static_cast<float>(i), 0}, out);
+    CHECK(out.size() == 81);  // 終わりから 20 の中はまだ出さない
+    f.Finish(out);
+    CHECK(out.size() == 101);
+    CHECK(out.front().taper == 0.f && out.back().taper == 0.f);
+    CHECK(out[50].taper == 1.f);
+    CHECK(out[10].taper > 0.f && out[10].taper < 1.f && out[90].taper > 0.f && out[90].taper < 1.f);
+    // 筆圧はそのまま (太さの割合は別に持つ)。
+    CHECK(out[50].pressure == 1.f);
+    // 半径に掛かる。
+    StrokeShape s;
+    s.size = 10;
+    CHECK(DabRadius(s, 1.f, 0.5f) == 2.5f);
+}
+
+RM_TEST(PaintFilterChainAndAfterSmoothing) {
+    FilterChain chain;
+    chain.Push(std::make_unique<StabilizerFilter>(30));
+    chain.Push(std::make_unique<TaperFilter>(10.f));
+    std::vector<StrokePoint> out;
+    chain.Begin();
+    for (int i = 0; i <= 50; ++i) chain.Add({static_cast<float>(i), 0}, out);
+    chain.Finish(out);
+    // 手ぶれ補正の追いつく分も入り抜きを通り、最後は細く、最後のペンの所で終わる。
+    CHECK(!out.empty() && out.back().taper == 0.f && std::fabs(out.back().x - 50.f) < 1e-3f);
+    // 後補正: 両端はそのまま、ぎざぎざは小さくなる。
+    std::vector<StrokePoint> zig;
+    for (int i = 0; i <= 40; ++i) zig.push_back({static_cast<float>(i) * 2.f, (i % 2) ? 3.f : -3.f});
+    CHECK(SmoothStroke(zig, 0).size() == zig.size());
+    const auto sm = SmoothStroke(zig, 30);
+    CHECK(sm.front().x == zig.front().x && sm.front().y == zig.front().y);
+    CHECK(sm.back().x == zig.back().x && sm.back().y == zig.back().y);
+    float worst = 0;
+    for (size_t i = sm.size() / 4; i < sm.size() * 3 / 4; ++i) worst = std::max(worst, std::fabs(sm[i].y));
+    CHECK(worst < 1.f);
+}
+
+// --- 図形 7 つ (F) ---
+
+RM_TEST(PaintShapeOutlinesAndAspect) {
+    auto side = [](const StrokePoint& a, const StrokePoint& b) { return std::hypot(b.x - a.x, b.y - a.y); };
+    // 縦横比を保つ: 大きい方に合わせ、向きはドラッグのまま。
+    float x1 = 30, y1 = -10;
+    FitAspect(0, 0, x1, y1, 1.f);
+    CHECK(x1 == 30.f && y1 == -30.f);
+    x1 = 10, y1 = 50;
+    FitAspect(0, 0, x1, y1, 2.f);
+    CHECK(x1 == 100.f && y1 == 50.f);
+    // 正三角形: 比を合わせた箱で 3 辺が同じ・頂点が上の真ん中。
+    x1 = 100, y1 = 1;
+    FitAspect(0, 0, x1, y1, kRegularTriangleAspect);
+    const auto tri = TriangleOutline(0, 0, x1, y1);
+    CHECK(tri.size() == 3 && tri[0].y == 0.f && std::fabs(tri[0].x - 50.f) < 1e-3f);
+    CHECK(std::fabs(side(tri[0], tri[1]) - 100.f) < 1e-2f && std::fabs(side(tri[1], tri[2]) - 100.f) < 1e-2f &&
+          std::fabs(side(tri[2], tri[0]) - 100.f) < 1e-2f);
+    // 三角形 (二等辺): 逆向きにドラッグしても頂点は上。
+    const auto iso = TriangleOutline(40, 90, 0, 10);
+    CHECK(iso[0].x == 20.f && iso[0].y == 10.f && iso[1].y == 90.f && iso[2].y == 90.f);
+    // 正五角形: 比を合わせた箱で 5 辺が同じ・頂点が上・箱にぴったり。
+    x1 = 200, y1 = 1;
+    FitAspect(0, 0, x1, y1, kPentagonAspect);
+    const auto pen = PentagonOutline(0, 0, x1, y1);
+    CHECK(pen.size() == 5 && std::fabs(pen[0].x - 100.f) < 1e-3f && std::fabs(pen[0].y) < 1e-3f);
+    for (int i = 0; i < 5; ++i) CHECK(std::fabs(side(pen[i], pen[(i + 1) % 5]) - side(pen[0], pen[1])) < 1e-2f);
+    float l = 1e9f, r = -1e9f, b = -1e9f;
+    for (const StrokePoint& q : pen) l = std::min(l, q.x), r = std::max(r, q.x), b = std::max(b, q.y);
+    CHECK(std::fabs(l) < 1e-3f && std::fabs(r - x1) < 1e-2f && std::fabs(b - y1) < 1e-2f);
+}
+
+RM_TEST(PaintFillPolygonAntialiased) {
+    // 三角形 (0,0)-(20,0)-(0,20) を塗る: 中は濃く、外は空、斜めの縁は半分ほど。面積は 200 ピクセルくらい。
+    Raster r(32, 32);
+    MaskedPaint p;
+    p.Begin(&r, {.color = {255, 0, 0, 255}});
+    p.FillPolygon({0, 0, 20, 0, 0, 20});
+    CHECK(r.At(2, 2).a == 255);
+    CHECK(r.At(15, 15).a == 0);
+    const int edge = r.At(9, 10).a;  // (斜めの線の上)
+    CHECK(edge > 40 && edge < 220);
+    double sum = 0;
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 32; ++x) sum += r.At(x, y).a / 255.0;
+    }
+    CHECK(std::fabs(sum - 200.0) < 6.0);
+    p.End();
+}
+
+// --- 範囲選択 (H) ---
+
+RM_TEST(PaintSelectionMasks) {
+    // 四角: ピクセルの境目に合わせる。大きさ 0: 空。
+    SelectionMask r = RectMask(10, 10, 2.2f, 3.4f, 5.6f, 7.0f);
+    CHECK(r.w == 10 && r.v.size() == 100);
+    CHECK(r.At(2, 3) == 255 && r.At(5, 6) == 255 && r.At(6, 6) == 0 && r.At(2, 7) == 0 && r.At(1, 3) == 0);
+    CHECK((MaskBounds(r) == IRect{2, 3, 6, 7}));
+    CHECK(RectMask(10, 10, 4, 4, 4.2f, 8).Empty());
+    // 投げ縄の三角: 中は 255、外は 0、斜めの縁は間の値 (なめらか)。
+    const float tri[] = {0, 0, 10, 0, 0, 10};
+    const SelectionMask t = PolygonMask(10, 10, tri);
+    CHECK(t.At(1, 1) == 255 && t.At(9, 9) == 0);
+    bool soft = false;
+    for (uint8_t a : t.v) soft = soft || (a > 0 && a < 255);
+    CHECK(soft);
+    // 足す・減らす・新しく。全部 0 になったら空。
+    SelectionMask sel = r;
+    Combine(sel, RectMask(10, 10, 6, 3, 8, 7), SelectOp::Add);
+    CHECK(sel.At(7, 4) == 255 && sel.At(3, 4) == 255);
+    Combine(sel, RectMask(10, 10, 0, 0, 4, 10), SelectOp::Subtract);
+    CHECK(sel.At(3, 4) == 0 && sel.At(4, 4) == 255);
+    Combine(sel, AllMask(10, 10), SelectOp::Subtract);
+    CHECK(sel.Empty());
+    Combine(sel, RectMask(10, 10, 0, 0, 1, 1), SelectOp::Subtract);  // (空から減らす: 空のまま)
+    CHECK(sel.Empty());
+    Combine(sel, RectMask(10, 10, 0, 0, 1, 1), SelectOp::Add);       // (空に足す: それだけ)
+    CHECK(sel.At(0, 0) == 255 && sel.At(1, 0) == 0);
+    Combine(sel, {}, SelectOp::Replace);                             // (何も囲まないクリック: 解除)
+    CHECK(sel.Empty());
+    // 反転: 空 → 全部 → 空。
+    InvertMask(sel, 4, 3);
+    CHECK(sel.v.size() == 12 && sel.At(3, 2) == 255);
+    InvertMask(sel, 4, 3);
+    CHECK(sel.Empty());
+}
+
+RM_TEST(PaintSelectionOutlineAndClear) {
+    // 2 x 2 の四角の縁: 上下の横線 2 本と左右の縦線 2 本 (続く所は 1 本)。
+    const SelectionMask m = RectMask(5, 5, 1, 1, 3, 3);
+    const std::vector<float> o = MaskOutline(m);
+    CHECK(o.size() == 16);
+    CHECK(o[0] == 1 && o[1] == 1 && o[2] == 3 && o[3] == 1);  // 上の線 (1,1)-(3,1)
+    float len = 0;
+    for (size_t i = 0; i < o.size(); i += 4) len += std::fabs(o[i + 2] - o[i]) + std::fabs(o[i + 3] - o[i + 1]);
+    CHECK(len == 8.f);
+    CHECK(MaskOutline({}).empty());
+    // 中を消す: 範囲の中だけ透明に。
+    Raster r(5, 5, {10, 20, 30, 255});
+    ClearInside(r, m, r.Bounds());
+    CHECK(r.At(1, 1).a == 0 && r.At(2, 2).a == 0 && r.At(0, 0).a == 255 && r.At(3, 3).a == 255);
+    CHECK(r.At(1, 1).r == 10);  // (色は残す: 透明度だけ)
+}
+
+RM_TEST(PaintClipToSelection) {
+    // 範囲 (clip) の外には描かない。
+    Raster layer(8, 8);
+    const SelectionMask sel = RectMask(8, 8, 0, 0, 4, 8);
+    MaskedPaint p;
+    MaskedPaint::Paint how;
+    how.color = {255, 0, 0, 255};
+    how.clip = &sel.v;
+    p.Begin(&layer, how);
+    p.FillRect(0, 0, 8, 8);
+    p.End();
+    CHECK(layer.At(1, 1).a == 255 && layer.At(3, 7).a == 255);
+    CHECK(layer.At(4, 1).a == 0 && layer.At(7, 7).a == 0);
+    // 多角形の覆う割合: 中 1・外 0・縁は間。
+    const float sq[] = {0, 0, 2, 0, 2, 2, 0, 2};
+    CHECK(PolygonPixelCoverage(sq, 0, 0) == 1.f && PolygonPixelCoverage(sq, 3, 0) == 0.f);
+    const float half[] = {0, 0, 1, 0, 0, 1};
+    const float c = PolygonPixelCoverage(half, 0, 0);
+    CHECK(c > 0.3f && c < 0.7f);
+}
+
+// --- 範囲を広げる・狭める (I) ---
+
+RM_TEST(PaintSelectionGrowShrink) {
+    // 距離変換: seed までの距離の 2 乗。
+    std::vector<uint8_t> seed(5 * 1, 0);
+    seed[0] = 1;
+    const std::vector<float> d = SquaredDistanceTo(5, 1, seed);
+    CHECK(d[0] == 0.f && d[1] == 1.f && d[4] == 16.f);
+    std::vector<uint8_t> seed2(3 * 3, 0);
+    seed2[4] = 1;
+    CHECK(SquaredDistanceTo(3, 3, seed2)[0] == 2.f);
+    CHECK(SquaredDistanceTo(2, 2, std::vector<uint8_t>(4, 0))[0] >= 1e19f);  // (seed が無い)
+    // 広げる 3: 横にちょうど 3 ピクセル。角は丸く、なめらか (間の値がある)。
+    SelectionMask m = RectMask(30, 30, 10, 10, 20, 20);
+    GrowMask(m, 3);
+    CHECK(m.At(7, 15) == 255 && m.At(6, 15) == 0 && m.At(22, 15) == 255 && m.At(23, 15) == 0);
+    CHECK(m.At(8, 8) == 255 && m.At(7, 7) == 0);
+    CHECK(m.At(7, 8) > 0 && m.At(7, 8) < 255);
+    // 狭める 3: 元の四角から 3 ピクセル内側。
+    SelectionMask s = RectMask(30, 30, 10, 10, 20, 20);
+    GrowMask(s, -3);
+    CHECK(s.At(12, 15) == 0 && s.At(13, 15) == 255 && s.At(16, 15) == 255 && s.At(17, 15) == 0);
+    // 狭めすぎ: 空。全部を選んでいれば狭めても変わらない (絵の端は外として数えない)。
+    SelectionMask t = RectMask(30, 30, 10, 10, 14, 14);
+    GrowMask(t, -5);
+    CHECK(t.Empty());
+    SelectionMask all = AllMask(8, 8);
+    GrowMask(all, -2);
+    CHECK(all.v == AllMask(8, 8).v);
+    SelectionMask none;
+    GrowMask(none, 4);
+    CHECK(none.Empty());
+}
+
+// --- 色を変える (K) ---
+
+RM_TEST(PaintAdjustColors) {
+    // 色相 120 度: 赤 → 緑。180 度: 赤 → シアン。透明度はそのまま。
+    const Rgba8 red{255, 0, 0, 200};
+    CHECK((ShiftHsv(red, {120, 0, 0}) == Rgba8{0, 255, 0, 200}));
+    CHECK((ShiftHsv(red, {-180, 0, 0}) == Rgba8{0, 255, 255, 200}));
+    // 彩度 -100: 灰色 (明度は保つ)。明度 -100: 黒。+100: 一番明るい。
+    const Rgba8 gray = ShiftHsv({200, 100, 50, 255}, {0, -100, 0});
+    CHECK(gray.r == 200 && gray.g == 200 && gray.b == 200);
+    CHECK((ShiftHsv(red, {0, 0, -100}) == Rgba8{0, 0, 0, 200}));
+    CHECK(ShiftHsv({100, 50, 50, 255}, {0, 0, 100}).r == 255);
+    CHECK((ShiftHsv({12, 34, 56, 78}, {}) == Rgba8{12, 34, 56, 78}));  // (0 は何もしない)
+    // 明るさ・コントラスト: 0 は何もしない。明るさ +100 で白、コントラスト -100 で灰色、+100 で 2 値に近い。
+    const Rgba8 mid{100, 128, 160, 90};
+    CHECK((BrightnessContrast(mid, 0, 0) == mid));
+    CHECK((BrightnessContrast(mid, 100, 0) == Rgba8{255, 255, 255, 90}));
+    const Rgba8 flat = BrightnessContrast(mid, 0, -100);
+    CHECK(flat.r == 128 && flat.b == 128 && flat.a == 90);
+    const Rgba8 hard = BrightnessContrast(mid, 0, 100);
+    CHECK(hard.r == 0 && hard.b == 255);
+    // 反転・描く色に塗り替える: 透明度はそのまま。
+    CHECK((InvertRgb({10, 20, 30, 40}) == Rgba8{245, 235, 225, 40}));
+    CHECK((Recolor({10, 20, 30, 40}, {1, 2, 3, 255}) == Rgba8{1, 2, 3, 40}));
+    // 範囲の中だけ・マスクの濃さで混ぜる・透明なピクセルは変えない。
+    Raster layer(4, 1, {255, 0, 0, 255});
+    layer.Set(3, 0, {});
+    std::vector<uint8_t> clip{255, 128, 0, 255};
+    AdjustColors(layer, layer, &clip, layer.Bounds(), InvertRgb);
+    CHECK((layer.At(0, 0) == Rgba8{0, 255, 255, 255}));
+    CHECK(layer.At(1, 0).r > 110 && layer.At(1, 0).r < 145 && layer.At(1, 0).a == 255);
+    CHECK((layer.At(2, 0) == Rgba8{255, 0, 0, 255}));
+    CHECK((layer.At(3, 0) == Rgba8{}));
+}
+
+// --- 変形 (J) ---
+
+RM_TEST(PaintTransformBoxMath) {
+    // 何もしない枠: 元の四角の角はそのまま。逆の行列で戻る。
+    TransformBox b = TransformBox::Of({10, 20, 50, 40});
+    auto k = b.Corners();
+    CHECK(k[0].x == 10.f && k[0].y == 20.f && k[2].x == 50.f && k[2].y == 40.f);
+    b.angle = 0.7f, b.sx = 1.5f, b.sy = -0.5f, b.cx = 3, b.cy = 4;
+    const Affine m = b.Matrix();
+    const Pt2 p = m.Apply({17, 33});
+    const Pt2 back = m.Inverse()->Apply(p);
+    CHECK(std::fabs(back.x - 17) < 1e-3f && std::fabs(back.y - 33) < 1e-3f);
+    const Affine flat{0, 0, 0, 0, 1, 1};
+    CHECK(!flat.Inverse());
+    // 右の辺を 40 右へ: 横が 2 倍、左の辺は動かない。
+    const TransformBox s = TransformBox::Of({10, 20, 50, 40});
+    TransformBox r = DragBox(s, BoxPart::Right, {50, 30}, {90, 30}, false);
+    CHECK(std::fabs(r.sx - 2.f) < 1e-5f && r.sy == 1.f);
+    CHECK(std::fabs(r.Corners()[0].x - 10.f) < 1e-4f && std::fabs(r.Corners()[1].x - 90.f) < 1e-4f);
+    // 左の辺を右の辺より右へ: 裏返し (倍率が負)。
+    CHECK(DragBox(s, BoxPart::Left, {10, 30}, {70, 30}, false).sx < 0);
+    // 右下の角 + Shift: 縦横の比を保つ (大きく変わった方に合わせる)。左上は動かない。
+    TransformBox c = DragBox(s, BoxPart::BottomRight, {50, 40}, {90, 45}, true);
+    CHECK(std::fabs(c.sx - 2.f) < 1e-5f && std::fabs(c.sy - 2.f) < 1e-5f);
+    CHECK(std::fabs(c.Corners()[0].x - 10.f) < 1e-4f && std::fabs(c.Corners()[0].y - 20.f) < 1e-4f);
+    // 中を引く: 動かすだけ。外を引く: 回す (Shift で 15 度ごと)。
+    TransformBox mv = DragBox(s, BoxPart::Inside, {30, 30}, {35, 27}, false);
+    CHECK(mv.cx == 35.f && mv.cy == 27.f && mv.sx == 1.f);
+    TransformBox rot = DragBox(s, BoxPart::Rotate, {60, 30}, {30, 60}, false);  // (中心 (30, 30) の右から下へ: 90 度)
+    CHECK(std::fabs(rot.angle - 1.5707963f) < 1e-4f);
+    TransformBox snap = DragBox(s, BoxPart::Rotate, {60, 30}, {60, 33}, true);  // (約 5.7 度 → 0 度)
+    CHECK(snap.angle == 0.f);
+    TransformBox snap2 = DragBox(s, BoxPart::Rotate, {60, 30}, {60, 42}, true);  // (約 21.8 度 → 15 度)
+    CHECK(std::fabs(snap2.angle - 0.2617994f) < 1e-4f);
+    // 押した所: つまみ・中・外。
+    CHECK(HitBox(s, {50, 30}, 4) == BoxPart::Right);
+    CHECK(HitBox(s, {11, 21}, 4) == BoxPart::TopLeft);
+    CHECK(HitBox(s, {30, 30}, 4) == BoxPart::Inside);
+    CHECK(HitBox(s, {200, 200}, 4) == BoxPart::Rotate);
+}
+
+RM_TEST(PaintTransformPixels) {
+    // 持ち上げる: 範囲の中だけ動かす物に、元のレイヤーからは消える。
+    Raster layer(8, 8);
+    layer.Set(2, 2, {255, 0, 0, 255});
+    layer.Set(6, 6, {0, 0, 255, 255});
+    CHECK((OpaqueBounds(layer) == IRect{2, 2, 7, 7}));
+    CHECK(OpaqueBounds(Raster(4, 4)).Empty());
+    const SelectionMask sel = RectMask(8, 8, 0, 0, 4, 4);
+    Raster lifted = LiftOut(layer, &sel, MaskBounds(sel));
+    CHECK(lifted.Width() == 4 && (lifted.At(2, 2) == Rgba8{255, 0, 0, 255}));
+    CHECK(layer.At(2, 2).a == 0 && layer.At(6, 6).a == 255);
+    // 何もしない枠: 元と同じ所に同じ色 (双線形でもずれない)。
+    Raster out(8, 8);
+    const TransformBox same = TransformBox::Of({0, 0, 4, 4});
+    DrawTransformed(lifted, same, out);
+    CHECK((out.At(2, 2) == Rgba8{255, 0, 0, 255}) && out.At(3, 2).a == 0);
+    // ちょうど 3 ピクセル右へ。
+    TransformBox moved = same;
+    moved.cx += 3;
+    Raster out2(8, 8);
+    DrawTransformed(lifted, moved, out2);
+    CHECK((out2.At(5, 2) == Rgba8{255, 0, 0, 255}) && out2.At(2, 2).a == 0);
+    // 2 倍: 1 ピクセルが 2 x 2 に広がる (縁はなめらかに薄くなる)。
+    TransformBox big = same;
+    big.sx = big.sy = 2, big.cx = 4, big.cy = 4;  // (左上 (0, 0) のまま 2 倍)
+    Raster out3(8, 8);
+    DrawTransformed(lifted, big, out3);
+    CHECK(out3.At(4, 4).a > 0 && out3.At(5, 5).a > 0 && out3.At(4, 4).r == 255);
+    // 半ピクセルずらすと、色は 2 つのピクセルに分かれる (透明と混ぜても黒ずまない)。
+    TransformBox half = same;
+    half.cx += 0.5f;
+    Raster out4(8, 8);
+    DrawTransformed(lifted, half, out4);
+    CHECK(out4.At(2, 2).r == 255 && out4.At(3, 2).r == 255 && out4.At(2, 2).a > 100 && out4.At(2, 2).a < 160);
+    // 90 度回す: 横の棒が縦の棒に。
+    Raster bar(8, 8);
+    bar.Set(1, 3, {0, 255, 0, 255}), bar.Set(2, 3, {0, 255, 0, 255}), bar.Set(3, 3, {0, 255, 0, 255});
+    Raster barLifted = LiftOut(bar, nullptr, {1, 3, 4, 4});
+    TransformBox turn = TransformBox::Of({1, 3, 4, 4});
+    turn.angle = 1.5707963f;
+    Raster out5(8, 8);
+    DrawTransformed(barLifted, turn, out5);
+    CHECK(out5.At(2, 2).g == 255 && out5.At(2, 3).a > 200 && out5.At(2, 4).g == 255 && out5.At(1, 3).a < 30);
+    // 範囲も一緒に動く。
+    const SelectionMask movedSel = TransformMask(sel, moved);
+    CHECK(movedSel.At(5, 1) == 255 && movedSel.At(1, 1) == 0 && movedSel.At(3, 3) == 255);
+}
+
+// --- グラデーション (G) ---
+
+RM_TEST(PaintGradientPositionAndColor) {
+    Gradient g{GradientShape::Linear, 10, 0, 110, 0, {}};
+    CHECK(GradientT(g, 0, 50) == 0.f);
+    CHECK(GradientT(g, 60, 99) == 0.5f);  // (向きに直角な所は同じ)
+    CHECK(GradientT(g, 500, 0) == 1.f);
+    g.shape = GradientShape::Radial;
+    CHECK(GradientT(g, 10, 50) == 0.5f);  // (中心から半径 100 の半分)
+    Gradient same{GradientShape::Linear, 5, 5, 5, 5, {}};
+    CHECK(GradientT(same, 0, 0) == 1.f);
+    // 色: 端より外は端の色、真ん中は間。透明へは色を保ったまま透明度だけ下がる (黒ずまない)。
+    const std::vector<GradientStop> rb{{1.f, 0, 0, 1, 1}, {0.f, 1, 0, 0, 1}};  // (順番がばらばらでもよい)
+    const GradientStop mid = GradientColor(rb, 0.5f);
+    CHECK(std::fabs(mid.r - 0.5f) < 1e-5f && std::fabs(mid.b - 0.5f) < 1e-5f && mid.a == 1.f);
+    CHECK(GradientColor(rb, -1.f).r == 1.f && GradientColor(rb, 2.f).b == 1.f);
+    const std::vector<GradientStop> fade{{0.f, 1, 0, 0, 1}, {1.f, 1, 0, 0, 0}};
+    const GradientStop f = GradientColor(fade, 0.75f);
+    CHECK(f.r == 1.f && std::fabs(f.a - 0.25f) < 1e-5f);
+    const std::vector<GradientStop> three{{0.f, 1, 0, 0, 1}, {0.5f, 0, 1, 0, 1}, {1.f, 0, 0, 1, 1}};
+    CHECK(GradientColor(three, 0.5f).g == 1.f && GradientColor(three, 0.25f).r == 0.5f);
+    CHECK(GradientColor({}, 0.5f).a == 0.f);
+}
+
+RM_TEST(PaintDrawGradientOverLayer) {
+    // 白 → 透明 を透明なレイヤーに: 左は白い、右は透明。
+    const Raster empty(10, 1);
+    Raster out(10, 1);
+    const Gradient g{GradientShape::Linear, 0, 0, 10, 0, {{0, 1, 1, 1, 1}, {1, 1, 1, 1, 0}}};
+    DrawGradient(empty, out, g, 1.f, false, nullptr, out.Bounds());
+    CHECK(out.At(0, 0).a > 230 && out.At(0, 0).r == 255);
+    CHECK(out.At(9, 0).a < 25);
+    // 不透明度 50%: 半分の濃さ。
+    DrawGradient(empty, out, g, 0.5f, false, nullptr, out.Bounds());
+    CHECK(out.At(0, 0).a > 115 && out.At(0, 0).a < 125);
+    // 透明の所を守る: 透明なピクセルは透明のまま、描いてある所は色だけ変わる。
+    Raster half(10, 1);
+    half.Set(0, 0, {0, 0, 0, 255});
+    const Gradient red{GradientShape::Linear, 0, 0, 10, 0, {{0, 1, 0, 0, 1}, {1, 1, 0, 0, 1}}};
+    Raster o2(10, 1);
+    DrawGradient(half, o2, red, 1.f, true, nullptr, o2.Bounds());
+    CHECK((o2.At(0, 0) == Rgba8{255, 0, 0, 255}));
+    CHECK(o2.At(5, 0).a == 0);
+    // 範囲 (clip) の外は変わらない。
+    std::vector<uint8_t> clip(10, 0);
+    clip[2] = 255;
+    Raster o3(10, 1);
+    DrawGradient(empty, o3, red, 1.f, false, &clip, o3.Bounds());
+    CHECK(o3.At(2, 0).a == 255 && o3.At(3, 0).a == 0);
 }
 
 RM_TEST(PaintEraseAndLockAlpha) {

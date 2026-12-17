@@ -113,8 +113,10 @@ enum class Icon {
     TileRect, Picker, Fill, Dice,
     // 虫 (デバッガーをつなぐ。ゲーム制作の再生ボタンの隣)
     Bug,
-    // 絵のソフト (docs/PAINT.md): 目 (表示している / 隠している)・直線・図形 (四角と丸)・手のひら (表示を動かす)
-    Eye, EyeOff, Line, Shapes, Hand,
+    // 絵のソフト (docs/PAINT.md): 目 (表示している / 隠している)・直線・図形 (四角と丸)・手のひら (表示を動かす)・
+    // グラデーション (濃さの変わる縦の線の並んだ四角)・四角の範囲選択 (点線の四角)・投げ縄 (点線の輪とひも)・
+    // 変形 (角につまみのある四角)
+    Eye, EyeOff, Line, Shapes, Hand, Gradient, SelectRect, Lasso, Transform,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -134,6 +136,10 @@ bool IconButton(ui::Context& c, std::string_view id, const ui::Rect& r, Icon ico
 // `tooltip` (省略可) はマウスの下に出る。
 bool IconToggle(ui::Context& c, std::string_view id, const ui::Rect& r, Icon icon, bool on, bool enabled = true,
                 std::wstring_view tooltip = {});
+// IconToggle と同じ顔で、絵の代わりに線の形 (`outline`: 0..1 の点の並び。閉じた形。真ん中の正方形に入れて描く)。
+// 絵の図形の道具の「どの形か」のボタン。
+bool OutlineToggle(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const Vec2> outline, bool on,
+                   std::wstring_view tooltip = {});
 // 道具を選ぶ正方形のボタン (シーンビューの左の列: グリッド配置・選択・移動・回転・拡縮)。`on` の間は
 // 押し込まれたまま (アクセント)。真ん中にアイコン (名前は `tooltip` で出す)。右クリックも返す
 // (グリッド配置: 幅の箱を開く)。
@@ -255,6 +261,22 @@ void DrawCanvasBack(ui::Context& c, const ui::Rect& r);
 void DrawCanvasPicture(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, bool crisp, bool flipH, bool flipV);
 // 筆の大きさの輪 (マウスの所。どの色の絵の上でも見えるよう、暗い縁と明るい線の 2 重)。
 void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius);
+// 紐で引く (絵の線の補正) の紐: 筆の所 (bx, by) からペンの所 (px, py) までの線と、ペンの所の小さな点。
+void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py);
+// グラデーションの始めと終わり (確定するまで動かせる): 2 点を結ぶ線と、丸いつまみ 2 つ (`hot`: 0 / 1 のつまみを
+// 明るく。-1: なし)。
+void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1, int hot);
+// 選んでいる範囲の点線 (線分 x0, y0, x1, y1 の並び。画面の座標)。黒と白の点線で、`phase` (ピクセル) ずらすと動いて見える。
+void DrawMarchingAnts(ui::Context& c, std::span<const float> segments, float phase);
+// 変形の枠: 4 つの角 (左上・右上・右下・左下。画面の座標) を結ぶ線と、角と辺の真ん中の 8 つの四角いつまみ
+// (`hot`: 明るくするつまみ 0..7 = 左上・右上・右下・左下・上・右・下・左。-1: なし)。
+void DrawTransformBox(ui::Context& c, std::span<const Vec2> corners, int hot);
+// グラデーションの見本の帯 (色の点 pos 0..1 と色)。左が始め。
+struct GradientBarStop {
+    float pos;
+    Color color;
+};
+void GradientBar(ui::Context& c, const ui::Rect& r, std::span<const GradientBarStop> stops);
 
 // 試し書きの箱 (筆圧のカーブを合わせる): 押している間の点を丸でつないで描く。丸の半径 (DIP) は `radius(押し方)` で、
 // 毎フレームそれで描き直す (カーブを変えると、前に書いた線の太さも変わって見える)。ペンが触れている間はその押し方

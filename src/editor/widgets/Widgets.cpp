@@ -673,6 +673,47 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             p.FillCircle(cx + h * 0.35f, cy + h * 0.35f, h * 0.62f, color);
             break;
         }
+        case Icon::Gradient: {
+            const float h = std::min(r.w, r.h) * 0.36f;
+            p.StrokeRect({cx - h, cy - h * 0.75f, h * 2, h * 1.5f}, color, 1.4f);
+            for (int i = 0; i < 6; ++i) {  // (左ほど太い線: 濃い → 薄い)
+                const float x = cx - h + h * 0.2f + static_cast<float>(i) * h * 0.3f;
+                p.Line(x, cy - h * 0.75f, x, cy + h * 0.75f, color, std::max(0.6f, 2.4f - static_cast<float>(i) * 0.4f));
+            }
+            break;
+        }
+        case Icon::SelectRect: {
+            const float h = std::min(r.w, r.h) * 0.34f;
+            const float d = h * 0.32f;
+            for (float t = -h; t < h - 1e-3f; t += d * 2) {  // (点線の四角)
+                const float e = std::min(t + d, h);
+                p.Line(cx + t, cy - h, cx + e, cy - h, color, 1.5f);
+                p.Line(cx + t, cy + h, cx + e, cy + h, color, 1.5f);
+                p.Line(cx - h, cy + t, cx - h, cy + e, color, 1.5f);
+                p.Line(cx + h, cy + t, cx + h, cy + e, color, 1.5f);
+            }
+            break;
+        }
+        case Icon::Lasso: {
+            const float h = std::min(r.w, r.h) * 0.36f;
+            constexpr int kSeg = 16;
+            for (int i = 0; i < kSeg; i += 2) {  // (点線の輪)
+                const float a0 = 6.2831853f * static_cast<float>(i) / kSeg, a1 = 6.2831853f * static_cast<float>(i + 1) / kSeg;
+                p.Line(cx + std::cos(a0) * h, cy - h * 0.2f + std::sin(a0) * h * 0.6f, cx + std::cos(a1) * h, cy - h * 0.2f + std::sin(a1) * h * 0.6f, color,
+                       1.5f);
+            }
+            p.Line(cx - h * 0.3f, cy + h * 0.35f, cx - h * 0.55f, cy + h, color, 1.5f);
+            break;
+        }
+        case Icon::Transform: {
+            const float h = std::min(r.w, r.h) * 0.34f;
+            p.StrokeRect({cx - h, cy - h, h * 2, h * 2}, color, 1.2f);
+            const float k = std::max(1.8f, h * 0.22f);
+            for (const float sx : {-1.f, 1.f}) {
+                for (const float sy : {-1.f, 1.f}) p.FillRect({cx + sx * h - k, cy + sy * h - k, k * 2, k * 2}, color);
+            }
+            break;
+        }
         case Icon::Hand: {
             // 手のひら: 角を丸めた手のひらと、上へ伸びる 4 本の指と横の親指。
             const float h = std::min(r.w, r.h) * 0.38f;
@@ -1038,6 +1079,26 @@ bool IconToggle(ui::Context& c, std::string_view idStr, const Rect& r, Icon icon
     DrawIcon(c, r, icon, on ? theme::OnAccent() : !enabled ? theme::TextFaint : b.hovered ? theme::Text : theme::TextDim);
     if (b.hovered && !tooltip.empty()) Tooltip(c, tooltip);
     return enabled && b.clicked;
+}
+
+bool OutlineToggle(ui::Context& c, std::string_view idStr, const Rect& r, std::span<const Vec2> outline, bool on, std::wstring_view tooltip) {
+    const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(idStr), r);
+    const bool down = b.held && b.hovered;
+    if (on) {
+        DrawSurface(c, r, down ? Surface::AccentPressed : b.hovered ? Surface::AccentHovered : Surface::Accent);
+    } else {
+        DrawSurface(c, r, down ? Surface::Pressed : b.hovered ? Surface::Hovered : Surface::Raised);
+    }
+    const ui::Color col = on ? theme::OnAccent() : b.hovered ? theme::Text : theme::TextDim;
+    const float side = std::round(std::min(r.w, r.h) * 0.56f);
+    const float ox = r.x + (r.w - side) * 0.5f, oy = r.y + (r.h - side) * 0.5f;
+    for (size_t i = 0; i < outline.size(); ++i) {
+        const Vec2& a = outline[i];
+        const Vec2& z = outline[(i + 1) % outline.size()];
+        c.P().Line(ox + a.x * side, oy + a.y * side, ox + z.x * side, oy + z.y * side, col, 1.6f);
+    }
+    if (b.hovered && !tooltip.empty()) Tooltip(c, tooltip);
+    return b.clicked;
 }
 
 ui::Context::ButtonResult ToolSquare(ui::Context& c, std::string_view idStr, const Rect& r, Icon icon, bool on,
@@ -1436,6 +1497,92 @@ void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius) {
             p.Line(cx + s * (r + 2), cy, cx + s * (r + 7), cy, theme::PickerMark(), 1.2f);
             p.Line(cx, cy + s * (r + 2), cx, cy + s * (r + 7), theme::PickerMark(), 1.2f);
         }
+    }
+}
+
+void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py) {
+    auto& p = c.P();
+    p.Line(bx, by, px, py, theme::PickerMarkEdge(), 3.f);
+    p.Line(bx, by, px, py, theme::PickerMark(), 1.2f);
+    p.FillCircle(px, py, 3.5f, theme::PickerMarkEdge());
+    p.FillCircle(px, py, 2.f, theme::PickerMark());
+}
+
+void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1, int hot) {
+    auto& p = c.P();
+    p.Line(x0, y0, x1, y1, theme::PickerMarkEdge(), 3.f);
+    p.Line(x0, y0, x1, y1, theme::PickerMark(), 1.2f);
+    const float xs[2] = {x0, x1}, ys[2] = {y0, y1};
+    for (int i = 0; i < 2; ++i) {
+        const float r = hot == i ? 7.f : 5.5f;
+        p.FillCircle(xs[i], ys[i], r + 1.5f, theme::PickerMarkEdge());
+        p.FillCircle(xs[i], ys[i], r, i == 0 ? theme::PickerMark() : theme::Accent);
+    }
+}
+
+void DrawMarchingAnts(ui::Context& c, std::span<const float> segments, float phase) {
+    auto& p = c.P();
+    constexpr float kDash = 4.f;
+    for (size_t i = 0; i + 3 < segments.size(); i += 4) {
+        const float x0 = segments[i], y0 = segments[i + 1], x1 = segments[i + 2], y1 = segments[i + 3];
+        p.Line(x0, y0, x1, y1, theme::PickerMarkEdge(), 1.f);
+        const float len = std::hypot(x1 - x0, y1 - y0);
+        if (len <= 0) continue;
+        const float dx = (x1 - x0) / len, dy = (y1 - y0) / len;
+        // 点線の模様は線の始めの位置 (x + y) で決める: つながった線分どうしで模様が続く。
+        float m = std::fmod(x0 + y0 + phase, 2 * kDash);
+        if (m < 0) m += 2 * kDash;
+        float t = -m;
+        for (; t < len; t += 2 * kDash) {
+            const float a = std::max(t, 0.f), b = std::min(t + kDash, len);
+            if (b > a) p.Line(x0 + dx * a, y0 + dy * a, x0 + dx * b, y0 + dy * b, theme::PickerMark(), 1.f);
+        }
+    }
+}
+
+void DrawTransformBox(ui::Context& c, std::span<const Vec2> corners, int hot) {
+    if (corners.size() < 4) return;
+    auto& p = c.P();
+    for (int i = 0; i < 4; ++i) {
+        const Vec2 a = corners[static_cast<size_t>(i)], b = corners[static_cast<size_t>((i + 1) % 4)];
+        p.Line(a.x, a.y, b.x, b.y, theme::PickerMarkEdge(), 3.f);
+        p.Line(a.x, a.y, b.x, b.y, theme::PickerMark(), 1.f);
+    }
+    Vec2 handles[8];
+    for (int i = 0; i < 4; ++i) {
+        const Vec2 a = corners[static_cast<size_t>(i)], b = corners[static_cast<size_t>((i + 1) % 4)];
+        handles[i] = a;
+        handles[4 + i] = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+    }
+    for (int i = 0; i < 8; ++i) {
+        const float s = hot == i ? 6.f : 4.5f;
+        p.FillRect({handles[i].x - s - 1, handles[i].y - s - 1, 2 * s + 2, 2 * s + 2}, theme::PickerMarkEdge());
+        p.FillRect({handles[i].x - s, handles[i].y - s, 2 * s, 2 * s}, hot == i ? theme::Accent : theme::PickerMark());
+    }
+}
+
+void GradientBar(ui::Context& c, const Rect& r, std::span<const GradientBarStop> stops) {
+    auto& p = c.P();
+    DrawSurface(c, r, Surface::Sunken);
+    if (stops.empty()) return;
+    std::vector<GradientBarStop> s(stops.begin(), stops.end());
+    std::stable_sort(s.begin(), s.end(), [](const GradientBarStop& a, const GradientBarStop& b) { return a.pos < b.pos; });
+    auto at = [&](float t) {
+        if (t <= s.front().pos) return s.front().color;
+        if (t >= s.back().pos) return s.back().color;
+        size_t i = 1;
+        while (i < s.size() && s[i].pos < t) ++i;
+        const float span = std::max(s[i].pos - s[i - 1].pos, 1e-6f), u = (t - s[i - 1].pos) / span;
+        const Color& a = s[i - 1].color;
+        const Color& b = s[i].color;
+        return Color{a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u, a.b + (b.b - a.b) * u, a.a + (b.a - a.a) * u};
+    };
+    const Rect in = r.Inset(2);
+    constexpr int kSlices = 64;
+    for (int i = 0; i < kSlices; ++i) {
+        const float x0 = in.x + in.w * static_cast<float>(i) / kSlices, x1 = in.x + in.w * static_cast<float>(i + 1) / kSlices;
+        const Color col = at((static_cast<float>(i) + 0.5f) / kSlices);
+        p.FillRect({x0, in.y, x1 - x0 + 0.5f, in.h}, ui::Color{col.r, col.g, col.b, col.a});
     }
 }
 
@@ -2801,6 +2948,9 @@ const wchar_t* KeyName(ui::Key k) {
         case ui::Key::X: return L"X";
         case ui::Key::Y: return L"Y";
         case ui::Key::Z: return L"Z";
+        case ui::Key::J: return L"J";
+        case ui::Key::M: return L"M";
+        case ui::Key::T: return L"T";
         case ui::Key::Space: return L"Space";
         default: return L"";
     }

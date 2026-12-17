@@ -301,6 +301,9 @@ void MaskedPaint::CoverRect(IRect r, F coverage, float flow) {
 void MaskedPaint::Recomposite(IRect r) {
     r = r.Intersect(target_->Bounds());
     if (r.Empty()) return;
+    const int clipW = target_->Width();
+    const std::vector<uint8_t>* clip =
+        paint_.clip && paint_.clip->size() == static_cast<size_t>(clipW) * target_->Height() ? paint_.clip : nullptr;
     for (int ty = r.y0 / kTile; ty <= (r.y1 - 1) / kTile; ++ty) {
         for (int tx = r.x0 / kTile; tx <= (r.x1 - 1) / kTile; ++tx) {
             auto it = tiles_.find(ty * tilesX_ + tx);
@@ -314,7 +317,9 @@ void MaskedPaint::Recomposite(IRect r) {
                 for (int x = part.x0; x < part.x1; ++x, d += 4) {
                     const size_t i = base + (x - tr.x0);
                     const uint8_t* b = tile.before.data() + i * 4;
-                    const Rgba8 o = PaintPixel({b[0], b[1], b[2], b[3]}, tile.mask[i] / 255.f * paint_.opacity, paint_);
+                    float m = tile.mask[i] / 255.f * paint_.opacity;
+                    if (clip) m *= (*clip)[static_cast<size_t>(y) * clipW + x] / 255.f;
+                    const Rgba8 o = PaintPixel({b[0], b[1], b[2], b[3]}, m, paint_);
                     d[0] = o.r, d[1] = o.g, d[2] = o.b, d[3] = o.a;
                 }
             }
@@ -365,6 +370,36 @@ void MaskedPaint::FillEllipse(float cx, float cy, float rx, float ry) {
         }
         return in / 16.f;
     });
+}
+
+void MaskedPaint::FillPolygon(const std::vector<float>& xy) {
+    const size_t n = xy.size() / 2;
+    if (n < 3) return;
+    float l = xy[0], r = xy[0], t = xy[1], b = xy[1];
+    for (size_t i = 0; i < n; ++i) {
+        l = std::min(l, xy[2 * i]), r = std::max(r, xy[2 * i]);
+        t = std::min(t, xy[2 * i + 1]), b = std::max(b, xy[2 * i + 1]);
+    }
+    const IRect box{static_cast<int>(std::floor(l)), static_cast<int>(std::floor(t)), static_cast<int>(std::ceil(r)) + 1, static_cast<int>(std::ceil(b)) + 1};
+    CoverRect(box, [&](int x, int y) { return PolygonPixelCoverage(xy, x, y); });
+}
+
+float PolygonPixelCoverage(std::span<const float> xy, int x, int y) {
+    const size_t n = xy.size() / 2;
+    if (n < 3) return 0;
+    auto inside = [&](float px, float py) {
+        bool in = false;
+        for (size_t i = 0, j = n - 1; i < n; j = i++) {
+            const float xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1];
+            if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) in = !in;
+        }
+        return in;
+    };
+    int in = 0;
+    for (int sy = 0; sy < 4; ++sy) {
+        for (int sx = 0; sx < 4; ++sx) in += inside(x + (sx + 0.5f) / 4.f, y + (sy + 0.5f) / 4.f);
+    }
+    return in / 16.f;
 }
 
 void MaskedPaint::CoverMask(const std::vector<uint8_t>& mask, IRect bounds) {
