@@ -486,7 +486,7 @@ void AudioService::Frame(const gp::PlayFrame& f) {
     ++frames_;
     const float dt = std::isfinite(f.dt) ? std::max(0.f, f.dt) : 0.f;  // (実際の秒数: 時間の倍率を掛けない)
     // 音量: ゲーム設定のもの (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
-    engine_->SetVolumes(Volume(BusVolume::Master), Volume(BusVolume::Music), Volume(BusVolume::Effects));
+    engine_->SetVolumes(HeardVolume(BusVolume::Master), HeardVolume(BusVolume::Music), HeardVolume(BusVolume::Effects));
     // 立体音響: ゲームの設定 (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
     ApplyHrtf(false);
     // ミキサー: ゲームの設定で別のファイルにした・ファイルを保存した・エディターのパネルやスクリプトが変えた。
@@ -772,6 +772,16 @@ void AudioService::StopMusic(float fade) {
 void AudioService::SetVolume(BusVolume bus, float volume) {
     const auto i = static_cast<size_t>(bus);
     if (i < 3) scriptVolume_[i] = std::clamp(volume, 0.f, 2.f);
+}
+
+void AudioService::SetPlayerVolume(BusVolume bus, float volume) {
+    const auto i = static_cast<size_t>(bus);
+    if (i < 3) playerVolume_[i] = std::isfinite(volume) ? std::clamp(volume, 0.f, 1.f) : 1.f;
+}
+
+float AudioService::PlayerVolume(BusVolume bus) const {
+    const auto i = static_cast<size_t>(bus);
+    return i < 3 ? playerVolume_[i] : 1.f;
 }
 
 float AudioService::Volume(BusVolume bus) const {

@@ -127,6 +127,7 @@
     <ClCompile Include="TestReplay.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
     <ClCompile Include="TestCameraScript.cpp" />
+    <ClCompile Include="TestAccessibility.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
@@ -333,6 +334,13 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\CameraShake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerComfort.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Effective.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptLook.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptLook3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\RenderPicture.cpp" />
@@ -664,6 +672,9 @@
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility_x_audio\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility_x_audio\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\vehicles_x_audio\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)vehicles_x_audio\</ObjectFileName>
     </ClCompile>

@@ -25,6 +25,7 @@
 #include "rm_engine/game_production/runtime/Globals.h"
 #include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Random.h"
 #include "rm_engine/game_production/runtime/Scene.h"
@@ -131,6 +132,9 @@ struct ScriptWorld {
     const std::vector<InputAction>* actions = nullptr;
     // ... プレイヤーが変えたもの (rm::Input::SetBinding、input.json から読む)。nullopt: 設定のもの。
     std::optional<std::vector<InputAction>> playerActions;
+    // 遊ぶ人の設定 (options.json。PlayerOptions.h): ホストが Play / ゲームの始めに StartOptions で組を用意して読む。
+    // スクリプトは rm::Options、効かせるのは組を出したプラグイン (アクセシビリティ …)。
+    PlayerOptions options;
     // 誰がキーボードとマウスを持つか (0 = 1P: ゲーム設定の キーボードとマウスのプレイヤー - 1)。
     int keyboardPlayer = 0;
     // ゲーム設定の 決定ボタン と ボタンの表示 (ホストが入れる。Play 中に変えてもよい: 次のフレームから)。
@@ -275,6 +279,10 @@ struct ScriptWorld {
     bool SaveBindings(std::string* why = nullptr);
     std::filesystem::path BindingsFile() const;
     static constexpr wchar_t kBindingsFileName[] = L"input.json";  // (saveFolder の中の)
+    // 遊ぶ人の設定: 口の組をゲームの設定の既定で用意し、<saveFolder>/options.json を重ねる (無い: 既定のまま)。壊れている
+    // ときは false と *why (値は既定のまま)。SaveOptions が書く。
+    bool StartOptions(const GameSettings& settings, std::string* why = nullptr);
+    bool SaveOptions(std::string* why = nullptr) const;
     // コルーチン: 1 つ始める (最初の待ちまで今すぐ動かす。id を返す。すぐ終わったら 0)、1 つ止める /
     // スクリプトのすべてを止める / 全部止める (スクリプトの DLL を手放す前)。ResumeCoroutines: Tick の後に、
     // 待ちが終わったコルーチンすべてを続きへ進める。

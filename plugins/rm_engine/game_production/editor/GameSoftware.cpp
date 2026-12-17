@@ -709,6 +709,9 @@ public:
         for (const auto& b : host_.Registry().Contributions<ExportBaker>(kExportBakePoint)) {
             if (b.item->needsPlugin && std::any_of(assets.begin(), assets.end(), [&](const ExportAsset& a) { return b.item->needsPlugin(a); })) add(b.plugin);
         }
+        // 遊ぶ人の設定の組を出すプラグイン (アクセシビリティ …): 入っていればゲームに入れる (外したいときは Hub で外す)。
+        // .rmpf の記録 (UsedPlugins) には入れない: 記録すると、外したエンジンでプロジェクトを開けなくなる。
+        for (const auto& g : host_.Registry().Contributions<PlayerOptionGroup>(kPlayerOptionPoint)) add(g.plugin);
         // 書き出しの設定で入れる物 (デバッグコンソールを入れる)。
         for (const auto& x : host_.Registry().Contributions<ExportInclude>(kExportIncludePoint)) {
             if (x.item->wanted && x.item->wanted(exportSettings_)) add(x.plugin);
@@ -1901,6 +1904,9 @@ private:
             // スクリプトが保存したプレイヤーのキー割り当て (rm::Input::SaveBindings)。ゲームが読むとおりに。
             std::string why;
             if (!world.LoadBindings(&why) && !why.empty()) log::Warn("入力の割り当て (input.json) を読めません: {}", why);
+            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。書き出したゲームと同じく。
+            why.clear();
+            if (!world.StartOptions(settings_, &why)) log::Warn("遊ぶ人の設定 (options.json) を読めません: {}", why);
         }
         kept_.clear();       // (この値を残す: この Play のものだけ)
         keptLeft_.clear();
@@ -2179,7 +2185,7 @@ private:
     }
 
     // エディターの保存 (Library/Saves/save_*.json) と、プレイヤーのキー割り当て (input.json: 残すと
-    // ゲーム設定で変えた割り当てが Play に効かない) をごみ箱へ。
+    // ゲーム設定で変えた割り当てが Play に効かない) と遊ぶ人の設定 (options.json) をごみ箱へ。
     void DeleteSaves() {
         const fs::path folder = ProjectSaveFolder(host_.GetProject().Root());
         std::vector<fs::path> files;
@@ -2187,7 +2193,7 @@ private:
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             const std::wstring name = it->path().filename().native();
             const bool save = name.starts_with(L"save_") && it->path().extension() == L".json";
-            if (save || name == ScriptWorld::kBindingsFileName) files.push_back(it->path());
+            if (save || name == ScriptWorld::kBindingsFileName || name == kPlayerOptionsFileName) files.push_back(it->path());
         }
         if (files.empty()) {
             log::Info("消すセーブはありません ({})", PathToUtf8(folder));
@@ -2828,7 +2834,13 @@ private:
         auto& p = c.P();
         editor::inspector::Block b{&reflect::TypeOf<GameSettings>(), &settings_, &unknowns_, {}, {}, {}};
         switch (tab) {
-            case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
+            case 0:
+                b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"};
+                // アクセシビリティ (遊ぶ人の設定の既定と見せる項目): その組を出すプラグインが入っているときだけ。
+                for (const PlayerOptionGroup* g : PlayerOptionGroups(host_.Registry())) {
+                    if (std::string_view(g->name) == "accessibility") b.fields.push_back("accessibility");
+                }
+                break;
             case 1: b.fields = {"transition", "alwaysScene", "loadingScene", "tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
             default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;

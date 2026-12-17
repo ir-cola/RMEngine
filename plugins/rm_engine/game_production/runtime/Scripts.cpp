@@ -1114,6 +1114,15 @@ bool ScriptWorld::SaveBindings(std::string* why) {
     return platform::WriteFileAtomic(file, json::Write(BindingsToJson(Actions())), why);
 }
 
+bool ScriptWorld::StartOptions(const GameSettings& settings, std::string* why) {
+    options.Start(registry ? PlayerOptionGroups(*registry) : std::vector<const PlayerOptionGroup*>(), &settings);
+    if (LoadPlayerOptions(options, saveFolder, why)) return true;
+    options.Start(registry ? PlayerOptionGroups(*registry) : std::vector<const PlayerOptionGroup*>(), &settings);  // (壊れた物は使わない)
+    return false;
+}
+
+bool ScriptWorld::SaveOptions(std::string* why) const { return SavePlayerOptions(options, saveFolder, why); }
+
 namespace {
 // コルーチンを次の待ちまで進める (その間に動いているのは、持ち主のスクリプト)。
 void RunCoroutine(ScriptWorld& w, CoroutineSlot& slot) {

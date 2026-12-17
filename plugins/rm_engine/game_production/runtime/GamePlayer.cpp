@@ -124,6 +124,9 @@ public:
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
+            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。組はプラグインが出す (PlayerOptions.h)。
+            why.clear();
+            if (!world_.StartOptions(settings_, &why)) host_.Log(1, "遊ぶ人の設定 (options.json) を読めません: " + why);
         }
         api_ = MakeScriptApi(world_);
         // プラグインのテンプレートのスクリプト (簡易移動 …: exe の中にある) と、プロジェクトのスクリプト (Scripts.dll)。

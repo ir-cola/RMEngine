@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: 新しいプラグイン「アクセシビリティ」。遊ぶ人の設定 (options.json) に画面の揺れ・動きを減らす・音量を残せます (ゲームの設定で既定の値と見せる項目。スクリプトは rm::Options)",
+          "en": "Game: new plugin Accessibility. Players' screen shake, reduce motion and volume are kept in options.json (defaults and shown items in the game settings; scripts use rm::Options)"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

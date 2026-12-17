@@ -3,6 +3,7 @@
 // ここに 1 回書くだけ: 保存・読み込み・インスペクター・Undo はこの行たちから作る (rmgen)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/Accessibility.h"
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
@@ -269,6 +270,8 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
+    RM_PROPERTY(Edit, Label="アクセシビリティ", Tooltip="遊ぶ人が変えられる設定 (画面の揺れ・動き・音量 …) の既定の値と、遊ぶ人に見せる項目 (プラグイン「アクセシビリティ」。遊ぶ人が変えた値はセーブの所の options.json)")
+    AccessibilitySettings accessibility;
 };
 
 }  // namespace rm::game_production

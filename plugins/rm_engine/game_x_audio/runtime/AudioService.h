@@ -100,7 +100,7 @@ public:
 
     // 他のサービスの音 (ゲームの UI のボタン): 1 回だけ、効果音のバスで。
     void PlaySound(const AssetRef& sound, float volume) override { PlayOnce(sound, volume, 1, nullptr); }
-    float MusicVolume() const override { return Volume(BusVolume::Master) * Volume(BusVolume::Music); }
+    float MusicVolume() const override { return HeardVolume(BusVolume::Master) * HeardVolume(BusVolume::Music); }
 
     // --- スクリプトが頼むこと (RMAudio.h) ---
     VoiceId PlayOnce(const AssetRef& sound, float volume, float pitch, const Vec3* position);
@@ -110,6 +110,12 @@ public:
     void StopMusic(float fade);
     void SetVolume(BusVolume bus, float volume);
     float Volume(BusVolume bus) const;
+    // 遊ぶ人の音量 (0..1。プラグイン「アクセシビリティ」のつなぎが書く。既定 1): ゲームの設定 / スクリプトの音量 (Volume) に掛ける。
+    // Volume (スクリプトが読み戻す値) には入れない。
+    void SetPlayerVolume(BusVolume bus, float volume);
+    float PlayerVolume(BusVolume bus) const;
+    // 聞こえる大きさ: Volume × PlayerVolume。
+    float HeardVolume(BusVolume bus) const { return Volume(bus) * PlayerVolume(bus); }
     // エンティティの (最初の) 音源。ないときは false。
     bool SourcePlay(game_production::Scene& scene, int entity);
     bool SourceStop(game_production::Scene& scene, int entity);
@@ -275,6 +281,7 @@ private:
     std::unordered_map<std::string, std::optional<audio::SoundSource>> sounds_;  // アセット id ごと (nullopt: 読めない)
     std::unordered_map<SourceKey, Source, KeyHash> sources_;
     float scriptVolume_[3] = {-1, -1, -1};  // スクリプトが決めた値 (< 0: ゲーム設定のもの)
+    float playerVolume_[3] = {1, 1, 1};     // 遊ぶ人の音量 (アクセシビリティ)
     // 立体音響: スクリプトが決めた掛け方 (無い: ゲームの設定のもの) と、エンジンに送った掛け方・数。
     std::optional<audio::HrtfMode> scriptHrtf_;
     audio::HrtfMode sentHrtf_ = audio::HrtfMode::Auto;

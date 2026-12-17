@@ -1,0 +1,5 @@
+{
+  "アクセシビリティ": "Accessibility",
+  "アクセシビリティの見本": "Accessibility sample",
+  "遊ぶ人の設定 (アクセシビリティ) の見本。ゲームの設定 ▸ ゲーム設定 ▸ アクセシビリティで、既定の値 (画面の揺れ 40%・動きを減らす・BGM 30%) と遊ぶ人に見せる項目を決めてあります。遊ぶ人が変えた値はセーブの所の options.json に残ります。": "A sample of player settings (accessibility). Game settings > Game > Accessibility sets the defaults (screen shake 40%, reduce motion, BGM 30%) and the items shown to players. What players change is kept in options.json in the save folder."
+}

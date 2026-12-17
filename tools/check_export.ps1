@@ -38,7 +38,8 @@ $templates = @(
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample'),
-    @('rm_engine', 'particles_x_2d', 'particles_2d')
+    @('rm_engine', 'particles_x_2d', 'particles_2d'),
+    @('rm_engine', 'accessibility', 'accessibility_sample')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -123,6 +124,23 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。BGM (bgm.wav) を読んで鳴らしました'
+    }
+    # アクセシビリティ (docs/ACCESSIBILITY.md): プラグインが入っていればどのゲームにも入る。見本はゲームの設定の既定の値
+    # (揺れ 40%・動きを減らす・BGM 30%) を書き出したゲームで読んで効かせた。音のあるゲーム (game_2d) では、つなぎ (× 音) が
+    # 遊ぶ人の音量を音のサービスに書いた (game.log)。
+    if ($t[2] -eq 'accessibility_sample' -or $t[2] -eq 'game_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('アクセシビリティ: 揺れ 40%・動きを減らす・音量 100 / 30 / 100%')) { $lacks += 'ゲームの設定のアクセシビリティの既定の値を効かせていません' }
+        if ($t[2] -eq 'game_2d' -and -not $gameLog.Contains('アクセシビリティ × 音: 遊ぶ人の音量 100 / 100 / 100%')) { $lacks += 'アクセシビリティ × 音 (遊ぶ人の音量) が入っていません' }
+        if ($gameLog.Contains('options.json) を読めません')) { $lacks += '遊ぶ人の設定 (options.json) を読めていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound += '。アクセシビリティを読んで効かせました'
     }
     # ラグドールの見本: 骨のあるモデル (人形) を上げ、始めから崩れている人形 (全身) と、右腕だけ姿勢を追う人形の体を作った (game.log)。
     if ($t[2] -eq 'ragdoll_3d') {

@@ -2,6 +2,7 @@
 
 #include "rm_engine/game_ui/runtime/KanaConvert.h"
 
+#include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 
@@ -822,7 +823,7 @@ void StepMotion(game_production::Scene& scene, float dt, UiMotionWorld& world) {
             }
             m->seen = shown;
             if (phase != UiMotionPhase::Still) {
-                m->time += std::max(dt, 0.f);
+                m->time += std::max(dt, 0.f) * game_production::MotionSpeed();  // (遊ぶ人の「動きを減らす」: 速く終える)
                 const bool showing = phase == UiMotionPhase::Showing;
                 const UiTransition& tr = showing ? m->show : m->hide;
                 live = TransitionAt(tr, showing, m->time);

@@ -3,6 +3,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
+#include "rm_engine/game_production/runtime/ScriptOptions.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 
@@ -21,6 +22,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // 画面分け (docs/SPLIT_SCREEN.md): どの空間のゲームでも。
     static const SceneSettingInfo kSplit{.type = &reflect::TypeOf<SplitScreen>};
     registry.Contribute(kSceneSettingPoint, kSplit);
+    // スクリプトの遊ぶ人の設定 (sdk/RMOptions.h: options.json。組はプラグインが kPlayerOptionPoint に出す)。
+    registry.Contribute(kScriptApiPoint, ScriptOptionsPart());
 }
 
 }  // namespace rm::game_production

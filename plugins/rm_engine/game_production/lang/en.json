@@ -635,5 +635,21 @@
   "エンジンのロゴの後に、上から順に 1 枚ずつ出す絵": "Images shown one at a time, top to bottom, after the engine logo",
   "試しに見るのを止める": "Stop the preview",
   "起動のロゴを試しに見る": "Preview the startup logos",
-  "★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません": "★ Startup logo: team logo {} has no image file, so it is left out"
+  "★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません": "★ Startup logo: team logo {} has no image file, so it is left out",
+  "アクセシビリティ": "Accessibility",
+  "画面の揺れ": "Screen shake",
+  "カメラの揺れ (rm::Camera::Shake・rm::Camera2D::Shake) の強さ (%)。100: 作ったまま、0: 揺らさない": "Strength of camera shake (rm::Camera::Shake, rm::Camera2D::Shake) in %. 100: as made, 0: no shake",
+  "動きを減らす": "Reduce motion",
+  "動きのブレと被写界深度を切り、UI の出る・消える動きを短くします": "Turns off motion blur and depth of field, and shortens UI show / hide motions",
+  "音量 (全体)": "Volume (master)",
+  "ゲームの音すべての大きさ (%)。ゲームの設定の音量に掛けます": "Loudness of all game sounds (%). Multiplied with the volume in the game settings",
+  "音量 (BGM)": "Volume (BGM)",
+  "BGM の大きさ (%)": "Loudness of the BGM (%)",
+  "音量 (効果音)": "Volume (effects)",
+  "BGM でない音の大きさ (%)": "Loudness of sounds that are not BGM (%)",
+  "遊ぶ人に見せる項目": "Items shown to players",
+  "既定の値": "Defaults",
+  "遊ぶ人がまだ変えていないときの値": "Values used until the player changes them",
+  "遊ぶ人が設定の画面 (とスクリプトの rm::Options) で変えてよい項目": "Items players may change in the settings screen (and scripts with rm::Options)",
+  "遊ぶ人が変えられる設定 (画面の揺れ・動き・音量 …) の既定の値と、遊ぶ人に見せる項目 (プラグイン「アクセシビリティ」。遊ぶ人が変えた値はセーブの所の options.json)": "Defaults of the settings players can change (screen shake, motion, volume ...) and which items to show them (plugin \"Accessibility\". The player's values go to options.json in the save folder)"
 }

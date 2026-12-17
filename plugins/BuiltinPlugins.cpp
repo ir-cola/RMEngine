@@ -95,6 +95,8 @@
 #include "rm_engine/decals_x_physics/runtime/Id.h"
 #include "rm_engine/game_x_audio/editor/Connector.h"
 #include "rm_engine/game_x_audio/runtime/Id.h"
+#include "rm_engine/accessibility/runtime/Id.h"
+#include "rm_engine/accessibility_x_audio/runtime/Id.h"
 #include "rm_engine/debug_console/editor/Connector.h"
 #include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/game_dialog/editor/Connector.h"
@@ -174,6 +176,8 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {game_ui::kPluginId, &game_ui::RegisterEditor},
         {game_ui_x_3d::kPluginId, &game_ui_x_3d::RegisterEditor},
         {game_dialog::kPluginId, &game_dialog::RegisterEditor},  // 会話: パネル「会話」・作成 ▸ 会話・追加 ▸ UI ▸ 会話の窓
+        {accessibility::kPluginId, nullptr},          // アクセシビリティ: 遊ぶ人の設定 (options.json) の組・揺れ・動き (ランタイムだけ)
+        {accessibility_x_audio::kPluginId, nullptr},  // 遊ぶ人の音量 (ランタイムだけ)
         {debug_console::kPluginId, &debug_console::RegisterEditor},  // デバッグコンソール: Play 中の ` で開く・書き出しの「入れる」
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},
