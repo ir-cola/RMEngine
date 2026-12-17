@@ -1,6 +1,7 @@
 #include "rm_engine/space3d/runtime/Fbx.h"
 
 #include "rm_engine/space3d/runtime/Inflate.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 #include "rm_engine/space3d/runtime/View.h"
 
 #include <algorithm>
@@ -504,7 +505,7 @@ public:
             ComputeBoneBounds(*out_.skin, positions);
             if (!ReadTakes()) return std::nullopt;
         }
-        SortByMaterial(out_, triangleMaterial_);
+        SortByMaterial(out_, triangleMaterial_, triangleLod_);
         ComputeBounds(out_);
         for (MorphTarget& m : out_.morphs) SortMorph(m, out_.vertices.size());  // (同名のチャンネルをまとめた形)
         return std::move(out_);
@@ -810,6 +811,7 @@ private:
         if (!geo.props.empty() && !Shapes(geo.props[0].integer, partPoint, base, world)) return false;
         if (skin) out_.skin->vertices.insert(out_.skin->vertices.end(), partSkin.begin(), partSkin.end());
         triangleMaterial_.insert(triangleMaterial_.end(), partMaterial.begin(), partMaterial.end());
+        triangleLod_.resize(triangleMaterial_.size(), LodOfName(ModelName(modelId)));  // (自分で作った LOD: 物の名前が _LOD1 …)
         return true;
     }
 
@@ -1412,6 +1414,7 @@ private:
     std::unordered_map<int64_t, int> channelMorph_;    // ブレンドシェイプのチャンネル -> out_.morphs の番号
     MeshData out_;
     std::vector<int> triangleMaterial_;
+    std::vector<int> triangleLod_;  // 自分で作った LOD の段 (三角形 1 つにつき 1 つ)
     std::string* error_;
     ReadBudget& budget_;
     bool fileAxes_ = true, fileUnits_ = true;

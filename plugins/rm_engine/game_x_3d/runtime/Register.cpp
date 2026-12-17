@@ -7,6 +7,8 @@
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/CameraCycle.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
@@ -51,6 +53,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     using game_production::kComponentPoint;
     static const game_production::MirrorZInfo kMirrorTransform{"rm::space3d::Transform", &MirrorTransform};
     registry.Contribute(game_production::kMirrorZPoint, kMirrorTransform);
+    // 遊ぶ人の設定の「画質」(options.json の "graphics"。docs/LOD.md 2-d)。
+    static const game_production::PlayerOptionGroup kGraphics{kGraphicsOptionGroup, &reflect::TypeOf<GraphicsOptions>};
+    registry.Contribute(game_production::kPlayerOptionPoint, kGraphics);
     // 3D のゲームのエンティティは 3D の空間に位置を持つ: ゲームの空間が 3D の間、新しい
     // エンティティはすべて持つ。置いた Prefab があるのもここ (その値は置いたものの値のまま)。
     static const ComponentInfo kTransform{.type = &reflect::TypeOf<space3d::Transform>, .onNewEntities = true, .placement = true, .space = "3d", .folder = "3D"};

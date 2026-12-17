@@ -7,6 +7,20 @@
 
 namespace rm::space3d {
 
+int LodOfName(std::string_view name) {
+    // 後ろの ".001" (Blender が同じ名前に付ける番号) は見ない。
+    if (const size_t dot = name.rfind('.'); dot != std::string_view::npos && dot + 1 < name.size() &&
+                                            std::all_of(name.begin() + static_cast<std::ptrdiff_t>(dot) + 1, name.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        name = name.substr(0, dot);
+    }
+    if (name.size() < 5) return 0;
+    const char d = name.back();
+    const std::string_view tag = name.substr(name.size() - 5, 4);
+    auto up = [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; };
+    if (d < '0' || d > '9' || tag[0] != '_' || up(tag[1]) != 'L' || up(tag[2]) != 'O' || up(tag[3]) != 'D') return 0;
+    return d - '0';
+}
+
 bool LodsValid(const MeshData& mesh) {
     if (mesh.lods.size() > static_cast<size_t>(kMaxLods)) return false;
     for (const MeshLod& l : mesh.lods) {

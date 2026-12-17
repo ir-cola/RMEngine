@@ -32,6 +32,10 @@ struct LodOptions {
     float cull = 0;                                // これより小さいと描かない (0: 消さない)
 };
 
+// 自分で作った段 (docs/LOD.md 2-a。Unity・Unreal と同じ決まり): 物の名前が "_LOD1" "_LOD2" … で終わるとその段 (大文字と小文字は
+// 区別しない。後ろの ".001" は見ない)。"_LOD0" と印の無い物は 0。読み手 (glTF・OBJ・FBX) が三角形ごとに決め、SortByMaterial が分ける。
+int LodOfName(std::string_view name);
+
 // 段が形に合う: どの段も部品の数が段 0 と同じ・番号が頂点の中・部品が indices の中・段は kMaxLods まで。
 bool LodsValid(const MeshData& mesh);
 // 三角形の数 (段 0: lod = 0。無い段: 0)。

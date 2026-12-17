@@ -2322,10 +2322,18 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **影は 1 つ粗い段** — 影の地図は画面より粗いので、粗い段で描いても見分けがつかない
 - **どこ** — `space3d/runtime/Renderer3D.cpp` (段を選ぶ・混ぜる物の写し)・`RendererShaders.cpp` (`LodDither`)・`MeshLod.*` (`SelectLod`・`StepLodFade`・`DitherValue`)、`game_x_3d/runtime/MeshRenderer.h` (`LodOf`)、`tests/TestMeshLod.cpp`、`tools/bench3d` (`-Case lod`)
 
+### 遊ぶ人の設定のファイル (options.json) と、名前で決まる LOD (2026-12-17。版 0.0.191。docs/LOD.md・ACCESSIBILITY.md 2-a)
+
+- **名前の決まり (naming convention)** — 形の名前の終わりの `_LOD1` で段を決める (Unity・Unreal と同じ)。モデルを作るソフトに LOD の考えが無くても、名前だけで伝わる
+- **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"graphics":{...},"accessibility":{...}}` のように組ごとにキーを持つ。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
+- **作る人と遊ぶ人の 2 段** — ゲームの設定に既定の値と「遊ぶ人に選ばせる」。式 `LodBiasOf` は 1 か所で、書き出したゲームとエディターのゲームビューの両方が使う
+- **どこ** — `game_production/runtime/PlayerOptions.*`・`game_x_3d/runtime/GraphicsOptions.*`・`space3d/runtime/MeshLod.*` (`LodOfName`)・`Mesh.cpp` (`SortByMaterial` が段ごとに分ける)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 名前で決まる LOD (_LOD1) と、遊ぶ人の設定のファイル (options.json: 組ごとのキー・知らないキーを書き戻す) を足した |
 | 2026-12-17 | 自動の LOD を描く (画面での大きさ・ヒステリシス・バイエル行列のディザで 2 つの段を混ぜる・影は粗い段) を足した |
 | 2026-12-17 | 自動の LOD (辺をつぶす quadric の簡略化・meshoptimizer・点を共有して番号だけ段ごと・中身から作る鍵のキャッシュ) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |

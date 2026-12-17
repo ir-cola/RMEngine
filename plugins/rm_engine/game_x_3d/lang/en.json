@@ -386,5 +386,10 @@
   "LOD": "LOD",
   "モデルを LOD の段の色で描く: 段 0 はそのまま・段 1 は緑・段 2 は黄・段 3 は赤 (押すと切り替え。ゲームビューには出ない)": "Draw models in their LOD level's color: level 0 as is, level 1 green, level 2 yellow, level 3 red (click to toggle; not shown in the game view)",
   "LOD の段": "LOD levels",
-  "段 0: {} ・ 段 1: {} ・ 段 2: {} ・ 段 3: {} (混ぜている {} ・ 小さくて消した {})": "Level 0: {} · level 1: {} · level 2: {} · level 3: {} (blending {} · hidden as too small {})"
+  "段 0: {} ・ 段 1: {} ・ 段 2: {} ・ 段 3: {} (混ぜている {} ・ 小さくて消した {})": "Level 0: {} · level 1: {} · level 2: {} · level 3: {} (blending {} · hidden as too small {})",
+  "画質": "Graphics",
+  "低": "Low",
+  "中": "Middle",
+  "高": "High",
+  "遠くのモデルを粗くする細かさ。低: 0.5・中: 1・高: 2 (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのときに使う)": "How much distant models are simplified. Low: 0.5, medium: 1, high: 2 (used when the game settings let players choose the quality)"
 }

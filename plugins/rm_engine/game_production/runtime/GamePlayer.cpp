@@ -7,6 +7,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Register.h"
@@ -124,6 +125,7 @@ public:
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
+            options_ = ReadPlayerOptions(world_.saveFolder);  // (遊ぶ人の設定: 画質など)
         }
         api_ = MakeScriptApi(world_);
         // プラグインのテンプレートのスクリプト (簡易移動 …: exe の中にある) と、プロジェクトのスクリプト (Scripts.dll)。
@@ -355,6 +357,8 @@ public:
         f.pictures = &pictures_;
         if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
         f.debug = lines_.Empty() ? nullptr : &lines_;
+        f.settings = &settings_;
+        f.options = &options_;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
         DrawScreen(dc, width, height);
@@ -456,6 +460,7 @@ private:
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;
+    PlayerOptions options_;  // 遊ぶ人の設定 (セーブの所の options.json。始めに 1 回読む)
     reflect::Unknowns unknowns_;
     Scene scene_;
     SystemRunner runner_;

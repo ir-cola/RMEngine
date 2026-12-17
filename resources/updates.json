@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 形の名前が _LOD1・_LOD2 … で終わる物を、自分で作った LOD の段として読みます (glTF・FBX・OBJ。自動では作りません)",
+          "en": "3D models: shapes whose names end with _LOD1, _LOD2 … are read as your own LOD levels (glTF, FBX, OBJ; no automatic levels then)"
+        },
+        {
+          "ja": "ゲームの設定に「画質」(LOD の全体の細かさ・遊ぶ人に画質を選ばせる) を足しました。遊ぶ人の設定はセーブの所の options.json に入ります",
+          "en": "Added Graphics to the game settings (overall LOD detail, let players choose the quality). Player options are stored in options.json in the save folder"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

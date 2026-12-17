@@ -196,7 +196,11 @@ float ScreenToLinear(float screen);
 
 // 三角形をマテリアルで並べ替えたもの (安定: マテリアルの中の順序は保つ) と、各マテリアルの区間が
 // どこかを言うパーツ。`materialOfTriangle` は三角形 1 つにつき 1 項目。
-void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle);
+// `lodOfTriangle` (三角形 1 つにつき 1 項目。空: 全部 0): 自分で作った LOD の段 (MeshLod.h の LodOfName。名前が _LOD1 … の物)。
+// 1 つでも 1 以上があれば、段 0 の三角形だけを indices / parts にし、段 1..3 を lods に分ける (段の部品は段 0 の部品と同じ並び:
+// 同じ材質の最初の部品へ。段 0 に無い材質の三角形は捨てる)。頂点は分けない (段の三角形は自分の頂点を指したまま)。
+// 段 0 が無ければ一番細かい段を段 0 にし、無い段は詰める。
+void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle, std::span<const int> lodOfTriangle = {});
 
 // `part` の頂点と三角形を `out` に足す。`world` で配置する (法線はその逆転置行列で。反転する
 // `world` は三角形を裏返して、表が反時計回りのままにする)。

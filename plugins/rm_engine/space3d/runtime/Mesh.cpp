@@ -3,6 +3,7 @@
 #include "base/Base64.h"
 #include "base/Json.h"
 #include "rm_engine/space3d/runtime/Fbx.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 #include "rm_engine/space3d/runtime/View.h"
 #include "rm_engine/space3d/runtime/Vrm.h"
 
@@ -289,7 +290,7 @@ public:
             return std::nullopt;
         }
         ComputeBounds(out_);
-        SortByMaterial(out_, triangleMaterial_);
+        SortByMaterial(out_, triangleMaterial_, triangleLod_);
         ReadExpressions();  // (VRM の表情: 形を足した形。並べる前に)
         for (MorphTarget& m : out_.morphs) SortMorph(m, out_.vertices.size());  // (同名の形をまとめた形)
         if (skinned_) {
@@ -739,6 +740,9 @@ private:
         const json::Value& n = nodes.At(static_cast<size_t>(index));
         const Mat4 world = parent * NodeLocal(n);
         if (skinned_ && boneOfNode_[static_cast<size_t>(index)] >= 0) bone = boneOfNode_[static_cast<size_t>(index)];
+        // 自分で作った LOD: ノードの名前が _LOD1 … (その子も同じ段)。
+        const int outerLod = nodeLod_;
+        if (const int l = LodOfName(n.Get("name").AsString()); l > 0) nodeLod_ = l;
         if (const json::Value* mesh = n.Find("mesh")) {
             const json::Value* skin = n.Find("skin");
             if (!Mesh(mesh->AsInt(-1), world, skin ? skin->AsInt(-1) : -1, bone)) return false;
@@ -746,6 +750,7 @@ private:
         for (const json::Value& c : n.Get("children").Items()) {
             if (!Node(c.AsInt(-1), world, depth + 1, bone)) return false;
         }
+        nodeLod_ = outerLod;
         return true;
     }
 
@@ -754,6 +759,7 @@ private:
         const json::Value& meshes = doc_.Get("meshes");
         if (index < 0 || static_cast<size_t>(index) >= meshes.Size()) return Fail(error_, std::format("メッシュ {} がありません", index));
         mesh_ = index;
+        lodNow_ = nodeLod_ > 0 ? nodeLod_ : LodOfName(meshes.At(static_cast<size_t>(index)).Get("name").AsString());  // (ノードかメッシュの名前)
         for (const json::Value& prim : meshes.At(static_cast<size_t>(index)).Get("primitives").Items()) {
             if (!Primitive(prim, world, skin, bone)) return false;
         }
@@ -925,6 +931,7 @@ private:
             skin_.vertices.resize(out_.vertices.size(), one);
         }
         triangleMaterial_.resize(out_.indices.size() / 3, material);
+        triangleLod_.resize(out_.indices.size() / 3, lodNow_);
         return Targets(prim, placed, base, pos.count);
     }
 
@@ -1262,6 +1269,9 @@ private:
     std::vector<std::vector<uint8_t>> buffers_;
     MeshData out_;
     std::vector<int> triangleMaterial_;  // out_ の三角形 1 つにつき 1 つ
+    std::vector<int> triangleLod_;       // ... 自分で作った LOD の段 (名前が _LOD1 …。SortByMaterial が分ける)
+    int nodeLod_ = 0;                    // 今のノード (か親) の名前の段
+    int lodNow_ = 0;                     // 今読んでいるメッシュの段
     std::vector<int> imageOf_;           // glTF の画像 -> out_.images (kBroken: まだ)
     int skipped_ = 0;
     // 骨 (スキンのあるモデルだけ)
@@ -1397,6 +1407,8 @@ std::optional<MeshData> ParseObj(std::string_view text, const ReadRelated& read,
     std::vector<std::string> used;
     int current = -1;  // `used` の中の番号。最初の usemtl の前は -1
     std::vector<int> triangleMaterial;
+    std::vector<int> triangleLod;          // 自分で作った LOD の段 (o / g の名前が _LOD1 …)
+    int objectLod = 0, groupLod = 0;
     std::vector<MeshMaterial> library;
     std::unordered_map<Corner, uint32_t, CornerHash> made;
     bool missingNormal = false;
@@ -1486,7 +1498,13 @@ std::optional<MeshData> ParseObj(std::string_view text, const ReadRelated& read,
                 if (!b.Take(0, 3 * sizeof(uint32_t) + sizeof(int), error)) return std::nullopt;
                 mesh.indices.insert(mesh.indices.end(), {poly[0], poly[i - 1], poly[i]});
                 triangleMaterial.push_back(current);
+                triangleLod.push_back(groupLod > 0 ? groupLod : objectLod);
             }
+        } else if (key == "o") {
+            objectLod = LodOfName(Rest(line));
+            groupLod = 0;
+        } else if (key == "g") {
+            groupLod = LodOfName(Rest(line));
         } else if (key == "usemtl") {
             const std::string name(Rest(line));
             const auto it = std::find(used.begin(), used.end(), name);
@@ -1511,7 +1529,7 @@ std::optional<MeshData> ParseObj(std::string_view text, const ReadRelated& read,
                 if (k == 0) break;  // 行全体が 1 つのファイルだった
             }
         }
-        // それ以外 (o, g, s, l, p ...) は形には要らない。
+        // それ以外 (s, l, p ...) は形には要らない。
     }
     if (mesh.indices.empty()) {
         Fail(error, "三角形の面 (f) がありません");
@@ -1531,7 +1549,7 @@ std::optional<MeshData> ParseObj(std::string_view text, const ReadRelated& read,
             if (!library.empty()) mesh.warnings.push_back(std::format("材質「{}」が .mtl にありません (色なしで描きます)", name));
         }
     }
-    SortByMaterial(mesh, triangleMaterial);
+    SortByMaterial(mesh, triangleMaterial, triangleLod);
     return mesh;
 }
 
@@ -1641,8 +1659,58 @@ float LinearToScreen(float linear) {
     return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
 }
 
-void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle) {
+void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle, std::span<const int> lodOfTriangle) {
     const size_t triangles = mesh.indices.size() / 3;
+    auto lodOf = [&](size_t t) { return t < lodOfTriangle.size() ? lodOfTriangle[t] : 0; };
+    bool own = false;
+    for (size_t t = 0; t < triangles && !own; ++t) own = lodOf(t) != 0;
+    if (own) {
+        // 自分で作った LOD: 段ごとに三角形と材質を分け、段 0 を並べてから、段 1.. を段 0 の部品にそろえる。
+        std::array<std::vector<uint32_t>, kMaxLods + 1> idx;
+        std::array<std::vector<int>, kMaxLods + 1> mat;
+        for (size_t t = 0; t < triangles; ++t) {
+            const int l = lodOf(t);
+            if (l < 0 || l > kMaxLods) continue;  // (_LOD4 から先は使わない)
+            const auto k = static_cast<size_t>(l);
+            idx[k].insert(idx[k].end(), mesh.indices.begin() + static_cast<std::ptrdiff_t>(t * 3), mesh.indices.begin() + static_cast<std::ptrdiff_t>(t * 3 + 3));
+            mat[k].push_back(t < materialOfTriangle.size() ? materialOfTriangle[t] : -1);
+        }
+        // 段を詰める (段 0 が無い・_LOD1 が無くて _LOD2 がある)。
+        size_t used = 0;
+        for (size_t k = 0; k <= static_cast<size_t>(kMaxLods); ++k) {
+            if (idx[k].empty()) continue;
+            if (k != used) {
+                idx[used] = std::move(idx[k]);
+                mat[used] = std::move(mat[k]);
+                idx[k].clear();
+                mat[k].clear();
+            }
+            ++used;
+        }
+        mesh.indices = std::move(idx[0]);
+        SortByMaterial(mesh, mat[0]);
+        auto materialOf = [&](int m) { return m >= 0 && static_cast<size_t>(m) < mesh.materials.size() ? m : -1; };
+        mesh.lods.clear();
+        for (size_t k = 1; k < used; ++k) {
+            MeshLod lod;
+            lod.parts.reserve(mesh.parts.size());
+            for (size_t j = 0; j < mesh.parts.size(); ++j) {
+                const int want = mesh.parts[j].material;
+                const auto first = std::find_if(mesh.parts.begin(), mesh.parts.end(), [&](const MeshPart& p) { return p.material == want; });
+                const uint32_t start = static_cast<uint32_t>(lod.indices.size());
+                if (first == mesh.parts.begin() + static_cast<std::ptrdiff_t>(j)) {  // (同じ材質の部品が 2 つあれば最初の方へ)
+                    for (size_t t = 0; t < mat[k].size(); ++t) {
+                        if (materialOf(mat[k][t]) != want) continue;
+                        lod.indices.insert(lod.indices.end(), idx[k].begin() + static_cast<std::ptrdiff_t>(t * 3), idx[k].begin() + static_cast<std::ptrdiff_t>(t * 3 + 3));
+                    }
+                }
+                lod.parts.push_back({start, static_cast<uint32_t>(lod.indices.size()) - start, want});
+            }
+            if (lod.indices.size() < idx[k].size()) mesh.warnings.push_back(std::format("LOD {} の三角形のうち、LOD 0 に無い材質のものは使いません", k));
+            if (!lod.indices.empty()) mesh.lods.push_back(std::move(lod));
+        }
+        return;
+    }
     auto materialOf = [&](size_t t) {
         const int m = t < materialOfTriangle.size() ? materialOfTriangle[t] : -1;
         return m >= 0 && static_cast<size_t>(m) < mesh.materials.size() ? m : -1;

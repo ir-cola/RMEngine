@@ -225,6 +225,16 @@ struct DebugConsoleSettings {
     InputControl key = InputControl::Backquote;
 };
 
+// 画質 (docs/LOD.md 2-d): 3D のモデルの自動の LOD の全体の細かさと、遊ぶ人に選ばせるか (遊ぶ人の物は options.json の "graphics":
+// game_x_3d/runtime/GraphicsOptions.h)。
+RM_STRUCT(Label="画質")
+struct GraphicsSettings {
+    RM_PROPERTY(Edit, Label="全体の細かさ (LOD)", Min=0.5, Max=2, Step=0.05, Tooltip="3D のモデルを遠くで粗い段 (LOD) に切り替える距離に掛けます。2: 細かい段を 2 倍遠くまで・0.5: 粗い段を 2 倍近くから")
+    float lodDetail = 1;
+    RM_PROPERTY(Edit, Label="遊ぶ人に画質を選ばせる", Tooltip="オン: 遊ぶ人の設定 (セーブの所の options.json) の画質 (低 0.5・中 1・高 2) を全体の細かさに使います。遊ぶ人がまだ選んでいなければ上の値")
+    bool playerChooses = false;
+};
+
 RM_STRUCT(Label="ゲームの設定")
 struct GameSettings {
     RM_PROPERTY(Edit, Label="ゲームの名前", Tooltip="書き出した exe の名前とウィンドウのタイトルに使います") std::string title = "My Game";
@@ -269,6 +279,7 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
+    RM_PROPERTY(Edit, Label="画質", Tooltip="3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか") GraphicsSettings graphics;
 };
 
 }  // namespace rm::game_production

@@ -209,6 +209,8 @@
     <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshSimplify.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshLodCache.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\editor\LodInfo.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\GraphicsOptions.cpp" />
     <ClCompile Include="TestBakedImage.cpp" />
     <ClCompile Include="..\src\core\asset\BakedImage.cpp" />
     <ClCompile Include="TestExport.cpp" />

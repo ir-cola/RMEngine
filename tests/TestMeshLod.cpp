@@ -4,6 +4,8 @@
 #include "Test.h"
 
 #include "core/asset/ImportSettings.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
 #include "rm_engine/space3d/editor/LodInfo.h"
 #include "rm_engine/space3d/editor/MeshLodCache.h"
 #include "rm_engine/space3d/editor/MeshSimplify.h"
@@ -447,6 +449,76 @@ RM_TEST(MeshLod_ExportedModelKeepsLevels) {
         }
     }
     fs::remove_all(dir, ec);
+}
+
+RM_TEST(MeshLod_OwnLevelsFromNames) {
+    // 名前の決まり (Unity・Unreal と同じ): _LOD1 … で終わる物。大文字と小文字は区別しない・後ろの .001 は見ない。
+    CHECK(LodOfName("Rock_LOD1") == 1 && LodOfName("rock_lod2") == 2 && LodOfName("Tree_LOD3.001") == 3);
+    CHECK(LodOfName("Rock") == 0 && LodOfName("Rock_LOD0") == 0 && LodOfName("LOD1") == 0 && LodOfName("Rock_LODX") == 0 && LodOfName("") == 0);
+    // OBJ: o Rock (2 つの材質・四角 2 つ) と o Rock_LOD1 (四角 1 つ・材質 b だけ) と o Rock_LOD2 (材質 c: 段 0 に無い)。
+    const char* obj =
+        "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 2 0 0\nv 2 1 0\n"
+        "o Rock\nusemtl a\nf 1 2 3 4\nusemtl b\nf 2 5 6 3\n"
+        "o Rock_LOD1\nusemtl b\nf 1 5 6 4\n"
+        "o Rock_LOD2\nusemtl c\nf 1 5 6\n";
+    std::string err;
+    const auto m = ParseObj(obj, &err);
+    CHECK(m.has_value());
+    if (!m) return;
+    CHECK(m->indices.size() == 12 && m->parts.size() == 2);  // (段 0 は Rock だけ)
+    CHECK(m->lods.size() == 1 && LodsValid(*m));  // (_LOD2 は段 0 に無い材質だけ: 段にならない)
+    if (m->lods.size() != 1) return;
+    const MeshLod& l = m->lods[0];
+    CHECK(l.parts.size() == 2 && l.parts[0].indexCount == 0 && l.parts[1].indexCount == 6);  // (材質 b の部品にそろう)
+    CHECK(l.parts[1].material == m->parts[1].material);
+    CHECK(std::find(m->warnings.begin(), m->warnings.end(), "LOD 2 の三角形のうち、LOD 0 に無い材質のものは使いません") != m->warnings.end());
+    // 段 0 が無い (全部 _LOD1 から): 一番細かい段が段 0 になる。
+    const auto only = ParseObj("v 0 0 0\nv 1 0 0\nv 1 1 0\no A_LOD1\nf 1 2 3\no A_LOD2\nf 1 3 2\n", &err);
+    CHECK(only && only->indices.size() == 3 && only->lods.size() == 1);
+    // 自分で作った段は自動では作り直さない (画面の大きさだけ設定の物)。
+    MeshData own = *m;
+    LodOptions o;
+    o.screen[0] = 0.4f;
+    MakeLods(own, o);
+    CHECK(own.lods.size() == 1 && own.lods[0].indices == l.indices && own.lods[0].screenSize == 0.4f);
+}
+
+RM_TEST(MeshLod_PlayerOptionsAndQuality) {
+    using namespace rm::game_production;
+    using namespace rm::game_x_3d;
+    // options.json: 種類が違えば読まない。知らない組・知らないキーは書き戻す (憲法 6)。
+    const auto doc = json::Parse(R"({"kind":"rm_engine.player_options","format":1,"accessibility":{"textScale":1.5},"graphics":{"quality":"Low","future":7}})");
+    CHECK(doc.has_value());
+    if (!doc) return;
+    PlayerOptions p = PlayerOptions::FromJson(*doc);
+    CHECK(p.Has(kGraphicsOptionGroup) && p.Get<GraphicsOptions>(kGraphicsOptionGroup).quality == GraphicsQuality::Low);
+    GraphicsOptions high;
+    high.quality = GraphicsQuality::High;
+    p.Set(kGraphicsOptionGroup, high);
+    const json::Value back = p.ToJson();
+    CHECK(back.Get("kind").AsString() == kPlayerOptionsKind && back.Get("format").AsInt() == kPlayerOptionsFormat);
+    CHECK(back.Get("graphics").Get("future").AsInt() == 7 && back.Get("accessibility").Get("textScale").AsDouble() == 1.5);
+    CHECK(PlayerOptions::FromJson(back).Get<GraphicsOptions>(kGraphicsOptionGroup).quality == GraphicsQuality::High);
+    CHECK(!PlayerOptions::FromJson(*json::Parse(R"({"kind":"other","graphics":{"quality":"Low"}})")).Has(kGraphicsOptionGroup));
+    // ファイル: 書いて読む (保存する所が空: 何もしない)。
+    const std::filesystem::path dir = rmtest::TempPath(L"rm_player_options");
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    CHECK(WritePlayerOptions(dir, p));
+    CHECK(ReadPlayerOptions(dir).Get<GraphicsOptions>(kGraphicsOptionGroup).quality == GraphicsQuality::High);
+    CHECK(!ReadPlayerOptions(dir / L"none").Has(kGraphicsOptionGroup));
+    CHECK(WritePlayerOptions({}, p));
+    std::filesystem::remove_all(dir, ec);
+    // 全体の細かさ: 作る人の値。「遊ぶ人に選ばせる」で遊ぶ人が選んでいればその画質 (低 0.5・中 1・高 2)。
+    GraphicsSettings s;
+    s.lodDetail = 1.5f;
+    CHECK(LodBiasOf(s, &p) == 1.5f);  // (選ばせない)
+    s.playerChooses = true;
+    CHECK(LodBiasOf(s, &p) == 2.f);
+    const PlayerOptions none;
+    CHECK(LodBiasOf(s, nullptr) == 1.5f && LodBiasOf(s, &none) == 1.5f);  // (まだ選んでいない)
+    s.lodDetail = 9;
+    CHECK(LodBiasOf(s, nullptr) == 2.f);  // (幅の外はそろえる)
 }
 
 RM_TEST(MeshLod_BigModelIsQuick) {

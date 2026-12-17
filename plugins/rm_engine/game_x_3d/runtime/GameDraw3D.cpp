@@ -21,6 +21,7 @@
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/LivePictures.h"
@@ -153,6 +154,7 @@ public:
         }
         frame.post = pic.post ? &*pic.post : nullptr;
         frame.dt = f.dt;
+        frame.lodBias = LodBiasOf(f.settings ? f.settings->graphics : game_production::GraphicsSettings{}, f.options);  // (自動の LOD の全体の細かさ)
         frame.time = static_cast<float>(seconds_);  // (材質のシェーダーの i.time: ゲームの時間)
         // シーンの 空 は何よりも後ろ (時間はゲームのもの。雲が流れる)。光を空に合わせる。
         frameLights_ = lights_;
