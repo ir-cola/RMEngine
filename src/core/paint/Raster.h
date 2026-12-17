@@ -120,6 +120,8 @@ public:
     // 塗った四角 / 楕円 (縁はピクセルにかかる面積でなめらかに)。
     void FillRect(float x0, float y0, float x1, float y1);
     void FillEllipse(float cx, float cy, float rx, float ry);
+    // 塗った多角形 (点の並び x0, y0, x1, y1, ...。縁はピクセルあたり 4 x 4 の点で何割が中か: 偶奇の規則)。
+    void FillPolygon(const std::vector<float>& xy);
     // 絵と同じ大きさのマスク (FloodMask) を全部入れる。
     void CoverMask(const std::vector<uint8_t>& mask, IRect bounds);
 

@@ -134,6 +134,10 @@ bool IconButton(ui::Context& c, std::string_view id, const ui::Rect& r, Icon ico
 // `tooltip` (省略可) はマウスの下に出る。
 bool IconToggle(ui::Context& c, std::string_view id, const ui::Rect& r, Icon icon, bool on, bool enabled = true,
                 std::wstring_view tooltip = {});
+// IconToggle と同じ顔で、絵の代わりに線の形 (`outline`: 0..1 の点の並び。閉じた形。真ん中の正方形に入れて描く)。
+// 絵の図形の道具の「どの形か」のボタン。
+bool OutlineToggle(ui::Context& c, std::string_view id, const ui::Rect& r, std::span<const Vec2> outline, bool on,
+                   std::wstring_view tooltip = {});
 // 道具を選ぶ正方形のボタン (シーンビューの左の列: グリッド配置・選択・移動・回転・拡縮)。`on` の間は
 // 押し込まれたまま (アクセント)。真ん中にアイコン (名前は `tooltip` で出す)。右クリックも返す
 // (グリッド配置: 幅の箱を開く)。

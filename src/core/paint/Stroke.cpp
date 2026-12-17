@@ -169,6 +169,33 @@ void SnapTo45(float x0, float y0, float& x1, float& y1) {
     y1 = y0 + std::sin(a) * len;
 }
 
+void FitAspect(float x0, float y0, float& x1, float& y1, float aspect) {
+    if (aspect <= 0) return;
+    const float w = std::abs(x1 - x0), h = std::abs(y1 - y0);
+    const float s = std::max(w / aspect, h);  // (縦の長さ)
+    x1 = x0 + (x1 >= x0 ? s * aspect : -s * aspect);
+    y1 = y0 + (y1 >= y0 ? s : -s);
+}
+
+std::vector<StrokePoint> TriangleOutline(float x0, float y0, float x1, float y1) {
+    const float l = std::min(x0, x1), r = std::max(x0, x1), t = std::min(y0, y1), b = std::max(y0, y1);
+    return {{(l + r) * 0.5f, t}, {r, b}, {l, b}};
+}
+
+std::vector<StrokePoint> PentagonOutline(float x0, float y0, float x1, float y1) {
+    const float l = std::min(x0, x1), r = std::max(x0, x1), t = std::min(y0, y1), b = std::max(y0, y1);
+    // 半径 1 の正五角形 (頂点が上): 横 -sin72..sin72、縦 -1..cos36。これを箱へ伸ばす。
+    const float pi = std::numbers::pi_v<float>;
+    const float sx = std::sin(72.f * pi / 180.f), cy = std::cos(36.f * pi / 180.f);
+    std::vector<StrokePoint> out;
+    for (int i = 0; i < 5; ++i) {
+        const float a = -pi / 2.f + 2.f * pi * static_cast<float>(i) / 5.f;
+        const float u = (std::cos(a) + sx) / (2.f * sx), v = (std::sin(a) + 1.f) / (1.f + cy);
+        out.push_back({l + (r - l) * u, t + (b - t) * v});
+    }
+    return out;
+}
+
 void MakeSquare(float x0, float y0, float& x1, float& y1) {
     const float side = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
     x1 = x0 + (x1 >= x0 ? side : -side);

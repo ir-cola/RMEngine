@@ -367,6 +367,32 @@ void MaskedPaint::FillEllipse(float cx, float cy, float rx, float ry) {
     });
 }
 
+void MaskedPaint::FillPolygon(const std::vector<float>& xy) {
+    const size_t n = xy.size() / 2;
+    if (n < 3) return;
+    float l = xy[0], r = xy[0], t = xy[1], b = xy[1];
+    for (size_t i = 0; i < n; ++i) {
+        l = std::min(l, xy[2 * i]), r = std::max(r, xy[2 * i]);
+        t = std::min(t, xy[2 * i + 1]), b = std::max(b, xy[2 * i + 1]);
+    }
+    const IRect box{static_cast<int>(std::floor(l)), static_cast<int>(std::floor(t)), static_cast<int>(std::ceil(r)) + 1, static_cast<int>(std::ceil(b)) + 1};
+    auto inside = [&](float px, float py) {
+        bool in = false;
+        for (size_t i = 0, j = n - 1; i < n; j = i++) {
+            const float xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1];
+            if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) in = !in;
+        }
+        return in;
+    };
+    CoverRect(box, [&](int x, int y) {
+        int in = 0;
+        for (int sy = 0; sy < 4; ++sy) {
+            for (int sx = 0; sx < 4; ++sx) in += inside(x + (sx + 0.5f) / 4.f, y + (sy + 0.5f) / 4.f);
+        }
+        return in / 16.f;
+    });
+}
+
 void MaskedPaint::CoverMask(const std::vector<uint8_t>& mask, IRect bounds) {
     if (!target_ || mask.size() != static_cast<size_t>(target_->Width()) * target_->Height()) return;
     const int w = target_->Width();

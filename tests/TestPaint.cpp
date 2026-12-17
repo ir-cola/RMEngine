@@ -177,7 +177,7 @@ RM_TEST(PaintTaperThinsBothEnds) {
 RM_TEST(PaintFilterChainAndAfterSmoothing) {
     FilterChain chain;
     chain.Push(std::make_unique<StabilizerFilter>(30));
-    chain.Push(std::make_unique<TaperFilter>(10));
+    chain.Push(std::make_unique<TaperFilter>(10.f));
     std::vector<StrokePoint> out;
     chain.Begin();
     for (int i = 0; i <= 50; ++i) chain.Add({static_cast<float>(i), 0}, out);
@@ -194,6 +194,56 @@ RM_TEST(PaintFilterChainAndAfterSmoothing) {
     float worst = 0;
     for (size_t i = sm.size() / 4; i < sm.size() * 3 / 4; ++i) worst = std::max(worst, std::fabs(sm[i].y));
     CHECK(worst < 1.f);
+}
+
+// --- 図形 7 つ (F) ---
+
+RM_TEST(PaintShapeOutlinesAndAspect) {
+    auto side = [](const StrokePoint& a, const StrokePoint& b) { return std::hypot(b.x - a.x, b.y - a.y); };
+    // 縦横比を保つ: 大きい方に合わせ、向きはドラッグのまま。
+    float x1 = 30, y1 = -10;
+    FitAspect(0, 0, x1, y1, 1.f);
+    CHECK(x1 == 30.f && y1 == -30.f);
+    x1 = 10, y1 = 50;
+    FitAspect(0, 0, x1, y1, 2.f);
+    CHECK(x1 == 100.f && y1 == 50.f);
+    // 正三角形: 比を合わせた箱で 3 辺が同じ・頂点が上の真ん中。
+    x1 = 100, y1 = 1;
+    FitAspect(0, 0, x1, y1, kRegularTriangleAspect);
+    const auto tri = TriangleOutline(0, 0, x1, y1);
+    CHECK(tri.size() == 3 && tri[0].y == 0.f && std::fabs(tri[0].x - 50.f) < 1e-3f);
+    CHECK(std::fabs(side(tri[0], tri[1]) - 100.f) < 1e-2f && std::fabs(side(tri[1], tri[2]) - 100.f) < 1e-2f &&
+          std::fabs(side(tri[2], tri[0]) - 100.f) < 1e-2f);
+    // 三角形 (二等辺): 逆向きにドラッグしても頂点は上。
+    const auto iso = TriangleOutline(40, 90, 0, 10);
+    CHECK(iso[0].x == 20.f && iso[0].y == 10.f && iso[1].y == 90.f && iso[2].y == 90.f);
+    // 正五角形: 比を合わせた箱で 5 辺が同じ・頂点が上・箱にぴったり。
+    x1 = 200, y1 = 1;
+    FitAspect(0, 0, x1, y1, kPentagonAspect);
+    const auto pen = PentagonOutline(0, 0, x1, y1);
+    CHECK(pen.size() == 5 && std::fabs(pen[0].x - 100.f) < 1e-3f && std::fabs(pen[0].y) < 1e-3f);
+    for (int i = 0; i < 5; ++i) CHECK(std::fabs(side(pen[i], pen[(i + 1) % 5]) - side(pen[0], pen[1])) < 1e-2f);
+    float l = 1e9f, r = -1e9f, b = -1e9f;
+    for (const StrokePoint& q : pen) l = std::min(l, q.x), r = std::max(r, q.x), b = std::max(b, q.y);
+    CHECK(std::fabs(l) < 1e-3f && std::fabs(r - x1) < 1e-2f && std::fabs(b - y1) < 1e-2f);
+}
+
+RM_TEST(PaintFillPolygonAntialiased) {
+    // 三角形 (0,0)-(20,0)-(0,20) を塗る: 中は濃く、外は空、斜めの縁は半分ほど。面積は 200 ピクセルくらい。
+    Raster r(32, 32);
+    MaskedPaint p;
+    p.Begin(&r, {.color = {255, 0, 0, 255}});
+    p.FillPolygon({0, 0, 20, 0, 0, 20});
+    CHECK(r.At(2, 2).a == 255);
+    CHECK(r.At(15, 15).a == 0);
+    const int edge = r.At(9, 10).a;  // (斜めの線の上)
+    CHECK(edge > 40 && edge < 220);
+    double sum = 0;
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 32; ++x) sum += r.At(x, y).a / 255.0;
+    }
+    CHECK(std::fabs(sum - 200.0) < 6.0);
+    p.End();
 }
 
 RM_TEST(PaintEraseAndLockAlpha) {

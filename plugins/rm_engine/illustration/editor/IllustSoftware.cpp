@@ -1417,23 +1417,45 @@ private:
             const float wdt = tools_.line.width;
             StampOutline(wdt, {{SnapToPixel(x0, wdt), SnapToPixel(y0, wdt), 1.f}, {SnapToPixel(x1, wdt), SnapToPixel(y1, wdt), 1.f}}, false);
         } else {
-            if (shift) paint::MakeSquare(x0, y0, x1, y1);
+            // 正の形は縦横比を保つ。長方形・楕円・三角形は Shift で正の形 (docs/PAINT.md 4 章)。
             const ShapeSettings& st = tools_.shape;
+            const ShapeKind k = st.kind;
+            float aspect = 0;
+            switch (k) {
+                case ShapeKind::Square:
+                case ShapeKind::Circle: aspect = 1.f; break;
+                case ShapeKind::RegularTriangle: aspect = paint::kRegularTriangleAspect; break;
+                case ShapeKind::Pentagon: aspect = paint::kPentagonAspect; break;
+                case ShapeKind::Rect:
+                case ShapeKind::Ellipse: aspect = shift ? 1.f : 0.f; break;
+                case ShapeKind::Triangle: aspect = shift ? paint::kRegularTriangleAspect : 0.f; break;
+            }
+            if (aspect > 0) paint::FitAspect(x0, y0, x1, y1, aspect);
+            const bool round = k == ShapeKind::Circle || k == ShapeKind::Ellipse;
+            auto outline = [&] {
+                if (k == ShapeKind::Square || k == ShapeKind::Rect) return paint::RectOutline(x0, y0, x1, y1);
+                if (k == ShapeKind::Pentagon) return paint::PentagonOutline(x0, y0, x1, y1);
+                return paint::TriangleOutline(x0, y0, x1, y1);
+            };
             if (st.fill) {
                 x0 = std::round(x0), y0 = std::round(y0), x1 = std::round(x1), y1 = std::round(y1);
-                if (st.kind == ShapeKind::Rect) {
+                if (round) {
+                    painter_.FillEllipse((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, std::abs(x1 - x0) * 0.5f, std::abs(y1 - y0) * 0.5f);
+                } else if (k == ShapeKind::Square || k == ShapeKind::Rect) {
                     painter_.FillRect(x0, y0, x1, y1);
                 } else {
-                    painter_.FillEllipse((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, std::abs(x1 - x0) * 0.5f, std::abs(y1 - y0) * 0.5f);
+                    std::vector<float> xy;
+                    for (const paint::StrokePoint& q : outline()) xy.insert(xy.end(), {q.x, q.y});
+                    painter_.FillPolygon(xy);
                 }
             } else {
                 const float wdt = st.width;
                 x0 = SnapToPixel(x0, wdt), y0 = SnapToPixel(y0, wdt), x1 = SnapToPixel(x1, wdt), y1 = SnapToPixel(y1, wdt);
-                if (st.kind == ShapeKind::Rect) {
-                    StampOutline(wdt, paint::RectOutline(x0, y0, x1, y1), true);
-                } else {
+                if (round) {
                     StampOutline(wdt, paint::EllipseOutline((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, std::abs(x1 - x0) * 0.5f, std::abs(y1 - y0) * 0.5f),
                                  true);
+                } else {
+                    StampOutline(wdt, outline(), true);
                 }
             }
         }
@@ -1835,6 +1857,52 @@ private:
         if (b.hovered) w::Tooltip(c, Tr(L"もう 1 つの色 (クリックか X で入れ替える)"));
     }
 
+    // 図形の形を選ぶ絵のボタン (7 つ。形は 0..1 の線: core/paint の外形と同じ式)。幅に入らなければ折り返す。
+    static constexpr float kShapeSq = 34, kShapeGap = 4;
+    static int ShapeKindCols(float width) { return std::max(1, static_cast<int>((width - 8 + kShapeGap) / (kShapeSq + kShapeGap))); }
+    static float ShapeKindsHeight(float width) {
+        const int rows = (7 + ShapeKindCols(width) - 1) / ShapeKindCols(width);
+        return 8 + static_cast<float>(rows) * (kShapeSq + kShapeGap);
+    }
+    void DrawShapeKinds(ui::Context& c, const Rect& row) {
+        struct Kind {
+            ShapeKind kind;
+            const wchar_t* tip;
+        };
+        static constexpr Kind kKinds[]{
+            {ShapeKind::Square, TrKey(L"正方形")},
+            {ShapeKind::Rect, TrKey(L"長方形 (Shift で正方形)")},
+            {ShapeKind::Circle, TrKey(L"正円")},
+            {ShapeKind::Ellipse, TrKey(L"楕円 (Shift で正円)")},
+            {ShapeKind::RegularTriangle, TrKey(L"正三角形 (頂点が上)")},
+            {ShapeKind::Triangle, TrKey(L"三角形 (ドラッグした箱の中の二等辺。頂点が上。Shift で正三角形)")},
+            {ShapeKind::Pentagon, TrKey(L"正五角形 (頂点が上)")},
+        };
+        auto unit = [](const std::vector<paint::StrokePoint>& pts) {
+            std::vector<Vec2> out;
+            for (const paint::StrokePoint& q : pts) out.push_back({q.x, q.y});
+            return out;
+        };
+        const int cols = ShapeKindCols(row.w);
+        for (size_t i = 0; i < std::size(kKinds); ++i) {
+            std::vector<Vec2> o;
+            switch (kKinds[i].kind) {
+                case ShapeKind::Square: o = unit(paint::RectOutline(0.05f, 0.05f, 0.95f, 0.95f)); break;
+                case ShapeKind::Rect: o = unit(paint::RectOutline(0.f, 0.2f, 1.f, 0.8f)); break;
+                case ShapeKind::Circle: o = unit(paint::EllipseOutline(0.5f, 0.5f, 0.48f, 0.48f)); break;
+                case ShapeKind::Ellipse: o = unit(paint::EllipseOutline(0.5f, 0.5f, 0.5f, 0.32f)); break;
+                case ShapeKind::RegularTriangle: o = unit(paint::TriangleOutline(0.f, 0.07f, 1.f, 0.07f + 1.f / paint::kRegularTriangleAspect)); break;
+                case ShapeKind::Triangle: o = unit(paint::TriangleOutline(0.18f, 0.f, 0.82f, 1.f)); break;
+                case ShapeKind::Pentagon: o = unit(paint::PentagonOutline(0.f, 0.02f, 1.f, 0.02f + 1.f / paint::kPentagonAspect)); break;
+            }
+            const int col = static_cast<int>(i) % cols, line = static_cast<int>(i) / cols;
+            const Rect b{row.x + 4 + static_cast<float>(col) * (kShapeSq + kShapeGap), row.y + 4 + static_cast<float>(line) * (kShapeSq + kShapeGap), kShapeSq, kShapeSq};
+            if (w::OutlineToggle(c, std::format("illust.shape.{}", i), b, o, tools_.shape.kind == kKinds[i].kind, Tr(kKinds[i].tip))) {
+                tools_.shape.kind = kKinds[i].kind;
+            }
+        }
+    }
+
     // ---- パネル: 道具の設定 ---------------------------------------------------------------------
     void DrawSettings(ui::Context& c, const Rect& r) {
         inspector::Block b;
@@ -1848,6 +1916,7 @@ private:
         }
         const size_t slot = static_cast<size_t>(tools_.tool);
         Rect area = r.Inset(4, 4, 4, 0);
+        if (tools_.tool == Tool::Shape) DrawShapeKinds(c, ui::TakeTop(area, ShapeKindsHeight(area.w)));
         if (tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser) {
             // 筆圧の効き・カーブはイラストの設定に (道具ごと)。
             const Rect bar = ui::TakeBottom(area, 36);

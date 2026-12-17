@@ -75,15 +75,22 @@ struct FillSettings {
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
 };
 
+// 図形の形 (2026-12-17 に 7 つに。保存は名前なので、前の Rect / Ellipse はそのまま読める)。道具の設定の上の
+// 絵のボタンで選ぶ。「正」の形は縦横比を保つ。長方形・楕円・三角形は Shift で正方形・正円・正三角形。
 RM_ENUM(Label="図形の形")
 enum class ShapeKind {
+    RM_ITEM(Label="正方形") Square,
     RM_ITEM(Label="長方形") Rect,
+    RM_ITEM(Label="正円") Circle,
     RM_ITEM(Label="楕円") Ellipse,
+    RM_ITEM(Label="正三角形") RegularTriangle,
+    RM_ITEM(Label="三角形 (二等辺)") Triangle,
+    RM_ITEM(Label="正五角形") Pentagon,
 };
 
 RM_STRUCT(Label="図形")
 struct ShapeSettings {
-    RM_PROPERTY(Edit, Label="形", Tooltip="Shift を押しながらドラッグすると正方形・円") ShapeKind kind = ShapeKind::Rect;
+    RM_PROPERTY(Label="形") ShapeKind kind = ShapeKind::Rect;  // (インスペクターには出さない: 上の絵のボタンで選ぶ)
     RM_PROPERTY(Edit, Label="中を塗る", Tooltip="オン: 中を塗る / オフ: 線だけ") bool fill = false;
     RM_PROPERTY(Edit, Label="線の太さ", Tooltip="(ピクセル。0.1 刻み)", Min=1, Max=200, Step=0.1, Decimals=1, ShowIf="!fill") float width = 4.f;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;

@@ -112,5 +112,15 @@ std::vector<StrokePoint> EllipseOutline(float cx, float cy, float rx, float ry);
 // Shift を押している間の形: 線を 45 度ごとの向きに / 四角を正方形に (始点 (x0, y0) から見て、終点を直す)。
 void SnapTo45(float x0, float y0, float& x1, float& y1);
 void MakeSquare(float x0, float y0, float& x1, float& y1);
+// 正の形の縦横比を保つ: (x0, y0) から (x1, y1) へのドラッグの箱を、横 / 縦 = aspect の箱にする (大きい方に合わせる。
+// 向きはドラッグのまま)。aspect 1 は MakeSquare と同じ。
+void FitAspect(float x0, float y0, float& x1, float& y1, float aspect);
+// 正三角形 (頂点が上) の箱の 横 / 縦 = 2 / √3。正五角形 (頂点が上) の箱の 横 / 縦 = 2 sin72° / (1 + cos36°)。
+inline constexpr float kRegularTriangleAspect = 1.1547005f;
+inline constexpr float kPentagonAspect = 1.0514622f;
+// 箱の中の三角形: 頂点が上の辺の真ん中、底辺が下の辺 (二等辺。箱が正三角形の比なら正三角形)。並びは時計回り。
+std::vector<StrokePoint> TriangleOutline(float x0, float y0, float x1, float y1);
+// 箱にぴったり入る五角形: 頂点が上。箱が kPentagonAspect の比なら正五角形 (違う比なら、その比に引き伸ばす)。
+std::vector<StrokePoint> PentagonOutline(float x0, float y0, float x1, float y1);
 
 }  // namespace rm::paint

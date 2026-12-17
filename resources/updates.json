@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 図形を 7 つに (正方形・長方形・正円・楕円・正三角形・三角形・正五角形)。道具の設定の上の絵のボタンで選びます",
+          "en": "Illustration: the shape tool now has seven shapes (square, rectangle, circle, ellipse, equilateral triangle, triangle, regular pentagon), picked with icon buttons above the tool settings"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

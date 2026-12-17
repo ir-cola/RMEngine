@@ -1040,6 +1040,26 @@ bool IconToggle(ui::Context& c, std::string_view idStr, const Rect& r, Icon icon
     return enabled && b.clicked;
 }
 
+bool OutlineToggle(ui::Context& c, std::string_view idStr, const Rect& r, std::span<const Vec2> outline, bool on, std::wstring_view tooltip) {
+    const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(idStr), r);
+    const bool down = b.held && b.hovered;
+    if (on) {
+        DrawSurface(c, r, down ? Surface::AccentPressed : b.hovered ? Surface::AccentHovered : Surface::Accent);
+    } else {
+        DrawSurface(c, r, down ? Surface::Pressed : b.hovered ? Surface::Hovered : Surface::Raised);
+    }
+    const ui::Color col = on ? theme::OnAccent() : b.hovered ? theme::Text : theme::TextDim;
+    const float side = std::round(std::min(r.w, r.h) * 0.56f);
+    const float ox = r.x + (r.w - side) * 0.5f, oy = r.y + (r.h - side) * 0.5f;
+    for (size_t i = 0; i < outline.size(); ++i) {
+        const Vec2& a = outline[i];
+        const Vec2& z = outline[(i + 1) % outline.size()];
+        c.P().Line(ox + a.x * side, oy + a.y * side, ox + z.x * side, oy + z.y * side, col, 1.6f);
+    }
+    if (b.hovered && !tooltip.empty()) Tooltip(c, tooltip);
+    return b.clicked;
+}
+
 ui::Context::ButtonResult ToolSquare(ui::Context& c, std::string_view idStr, const Rect& r, Icon icon, bool on,
                                      std::wstring_view tooltip) {
     const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(idStr), r);

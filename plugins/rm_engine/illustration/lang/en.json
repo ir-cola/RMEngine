@@ -37,7 +37,6 @@
   "長方形": "Rectangle",
   "楕円": "Ellipse",
   "形": "Shape",
-  "Shift を押しながらドラッグすると正方形・円": "Drag with Shift held for a square / circle",
   "中を塗る": "Fill inside",
   "オン: 中を塗る / オフ: 線だけ": "On: fill the inside / Off: outline only",
   "線の太さ": "Line width",
@@ -186,5 +185,15 @@
   "筆はペンから紐の長さだけ離れていて、紐が張ったときだけ引っぱられて動きます (震えない線)。描いている間は紐と筆の位置が出ます": "The brush stays a string's length away from the pen and only moves when the string is pulled tight (steady lines). The string and brush position are shown while drawing",
   "(画面のピクセル。0.1 刻み)": "(screen pixels, in 0.1 steps)",
   "線の始めと終わりを細くします (マウスでも効きます。筆圧の太さと掛け合わせ)": "Thins the start and end of the line (works with a mouse too; multiplied with pressure size)",
-  "細くなる所の長さ (絵のピクセル。0.1 刻み)。描いている間、線の先はこの長さだけ遅れて出ます": "Length of the thinning part (picture pixels, in 0.1 steps). While drawing, the tip of the line trails by this length"
+  "細くなる所の長さ (絵のピクセル。0.1 刻み)。描いている間、線の先はこの長さだけ遅れて出ます": "Length of the thinning part (picture pixels, in 0.1 steps). While drawing, the tip of the line trails by this length",
+  "正方形": "Square",
+  "正円": "Circle",
+  "正三角形": "Equilateral triangle",
+  "正五角形": "Regular pentagon",
+  "長方形 (Shift で正方形)": "Rectangle (Shift for a square)",
+  "楕円 (Shift で正円)": "Ellipse (Shift for a circle)",
+  "正三角形 (頂点が上)": "Equilateral triangle (point up)",
+  "三角形 (ドラッグした箱の中の二等辺。頂点が上。Shift で正三角形)": "Triangle (isosceles inside the dragged box, point up; Shift for equilateral)",
+  "正五角形 (頂点が上)": "Regular pentagon (point up)",
+  "三角形 (二等辺)": "Triangle (isosceles)"
 }
