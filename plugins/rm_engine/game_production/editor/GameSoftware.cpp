@@ -3499,7 +3499,11 @@ private:
                         if (playScene_) playScene_->AddComponent(id, *t);
                         return;
                     }
-                    EditTouching({id}, std::format("「{}」を足す", t->label), [&] { scene_.AddComponent(id, *t); });
+                    EditTouching({id}, std::format("「{}」を足す", t->label), [&] {
+                        const size_t before = ComponentCount(id);
+                        scene_.AddComponent(id, *t);
+                        StartNewComponents(id, before);
+                    });
                 };
                 list.push_back(std::move(add));
             }
@@ -3586,7 +3590,11 @@ private:
                         return;
                     }
                     EditTouching(ids, std::format("{} 個のエンティティに「{}」を足す", ids.size(), t->label), [&] {
-                        for (const int id : ids) scene_.AddComponent(id, *t);
+                        for (const int id : ids) {
+                            const size_t before = ComponentCount(id);
+                            scene_.AddComponent(id, *t);
+                            StartNewComponents(id, before);
+                        }
                     });
                 };
                 list.push_back(std::move(add));
@@ -4666,6 +4674,7 @@ private:
             for (const auto& c : host_.Registry().Contributions<CreatedInfo>(kCreatedPoint)) {
                 if (c.item->added) c.item->added(scene_, made, info.made ? info.made : "");
             }
+            StartNewTree(made);
         });
         if (made) host_.SelectInTree({static_cast<tree::ItemId>(made)}, true);
     }
@@ -4714,6 +4723,32 @@ private:
             }
             c.SetInputEnabled(was);
         });
+    }
+
+    size_t ComponentCount(int id) const {
+        const SceneEntity* e = scene_.Find(id);
+        return e ? e->components.size() : 0;
+    }
+
+    // 新しく足した部品 (`id` の `from` 番目から後) を、プラグインの既定 (NewComponentInfo) でゲームの設定に合わせて始める。
+    void StartNewComponents(int id, size_t from) {
+        SceneEntity* e = scene_.Find(id);
+        if (!e) return;
+        const auto offered = host_.Registry().Contributions<NewComponentInfo>(kNewComponentPoint);
+        if (offered.empty()) return;
+        for (size_t i = from; i < e->components.size(); ++i) {
+            Component& c = e->components[i];
+            if (!c.Known()) continue;
+            for (const auto& o : offered) {
+                if (o.item->fill && c.type == o.item->type().name) o.item->fill(settings_, c.value.Get());
+            }
+        }
+    }
+
+    // 追加 ▸ で作った物とその下のもの全部の部品。
+    void StartNewTree(int id) {
+        StartNewComponents(id, 0);
+        for (const int child : scene_.Children(id)) StartNewTree(child);
     }
 
     // 空のエンティティ が作るエンティティ: 新しいエンティティがもらう部品 (たとえば

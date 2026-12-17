@@ -31,6 +31,7 @@
 #include "rm_engine/tween/runtime/Id.h"
 #include "rm_engine/tween_x_2d/runtime/Id.h"
 #include "rm_engine/pixel_art/runtime/Id.h"
+#include "rm_engine/pixel_art_x_2d/editor/Connector.h"
 #include "rm_engine/pixel_art_x_2d/runtime/Id.h"
 #include "rm_engine/tween_x_3d/runtime/Id.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
@@ -167,7 +168,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {tween_x_3d::kPluginId, nullptr},          // Tween の 3D の Transform とメッシュの色 (ランタイムだけ)
         {tween_x_2d::kPluginId, nullptr},          // Tween の Transform 2D とスプライトの色 (ランタイムだけ)
         {pixel_art::kPluginId, nullptr},           // ドット絵: 見え方の純粋な計算だけ (docs/NEXT_DESIGN.md 8-b)
-        {pixel_art_x_2d::kPluginId, nullptr},      // ゲームの設定「ドットの画面」・2D のゲームの絵を小さく描いて整数倍で広げる (ランタイムだけ)
+        {pixel_art_x_2d::kPluginId, &pixel_art_x_2d::RegisterEditor},  // ゲームの設定「ドットの画面」・2D のゲームの絵を小さく描いて整数倍で広げる (エディター: 新しいスプライトとカメラの既定)
         {tween_x_physics::kPluginId, nullptr},     // Tween で動かす間だけ剛体をキネマティックに (ランタイムだけ)
         {path::kPluginId, &path::RegisterEditor},              // 道: 部品「道」「道に沿って動く」・システム・rm::Path (エディター: 試し見)
         {path_x_3d::kPluginId, &path_x_3d::RegisterEditor},    // 道の 3D の Transform (エディター: シーンビューの線と点)

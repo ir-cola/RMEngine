@@ -7,7 +7,9 @@
 
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
+#include "rm_engine/game_x_2d/runtime/Camera2D.h"
 #include "rm_engine/game_x_2d/runtime/PixelView2D.h"
+#include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/pixel_art/runtime/PixelMath.h"
 #include "rm_engine/pixel_art_x_2d/runtime/Id.h"
 #include "rm_engine/pixel_art_x_2d/runtime/PixelScreen.h"
@@ -90,6 +92,25 @@ RM_TEST(PixelArt_PartPixels_UniformTexels_Snap) {
     CHECK(Near(SnapOffset(0.26f, 0.25f), -0.01f));
     CHECK(Near(SnapOffset(-0.13f, 0.25f), -0.12f));
     CHECK(SnapOffset(0.3f, 0) == 0);
+}
+
+// 新しいスプライト・カメラの始めの値: オフなら変えない。オンならくっきり・同じ 1 単位のピクセル数・高さがちょうど映るカメラ。
+RM_TEST(PixelArt_NewSpriteAndCamera) {
+    using namespace rm::pixel_art_x_2d;
+    PixelScreen off;
+    game_x_2d::Sprite sprite;
+    game_x_2d::Camera2D camera;
+    NewSpriteFor(off, sprite);
+    NewCameraFor(off, camera);
+    CHECK(!sprite.crisp && sprite.pixelsPerUnit == 100.f && camera.size == 5.f);
+    PixelScreen on;
+    on.enabled = true;
+    on.height = 180;
+    on.pixelsPerUnit = 16;
+    NewSpriteFor(on, sprite);
+    NewCameraFor(on, camera);
+    CHECK(sprite.crisp && sprite.pixelsPerUnit == 16.f);
+    CHECK(Near(camera.size, 5.625f));
 }
 
 RM_TEST(PixelArt_PixelView_SameHeightUniformAndSnapped) {

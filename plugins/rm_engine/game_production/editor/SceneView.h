@@ -174,6 +174,18 @@ struct CreatedInfo {
     void (*added)(Scene& scene, int entity, std::string_view made) = nullptr;  // `made`: CreateItemInfo::made (なければ "")
 };
 
+// PluginRegistry の口: 中身は NewComponentInfo (static)。エディターが新しく足した部品 (インスペクターの「部品を足す」・
+// 追加 ▸ で作った物の部品) を、同じ Undo の 1 件の中で、ゲームの設定に合わせた値で始める (ドット絵 × 2D: 「ドットの
+// 画面で描く」のゲームの新しいスプライトは「くっきり」)。前からある物・貼り付け・読み込み・Play 中は変えない。
+//
+//   static const game_production::NewComponentInfo kSprite{&reflect::TypeOf<game_x_2d::Sprite>, &FillSprite};
+//   registry.Contribute(game_production::kNewComponentPoint, kSprite);
+inline constexpr char kNewComponentPoint[] = "rm_engine.game_production.new_component";
+struct NewComponentInfo {
+    const reflect::TypeDesc& (*type)();
+    void (*fill)(const GameSettings& settings, void* value) = nullptr;  // `value`: その型の値
+};
+
 // PluginRegistry の口: 中身は SelectionActionInfo (static)。プラグインが階層の右クリックメニューに足す、
 // 選んでいる物にする行 (物理: 2 つを選んで「鎖を作る…」)。追加 ▸ とコピーの間に、プラグインの順で並ぶ。
 // 選んでいる物が `usable` に合わないとき・Play 中は、薄く出て押せない。押すと `run` が呼ばれる: その場で

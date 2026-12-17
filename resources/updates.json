@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ドット絵: 「ドットの画面で描く」をオンにした 2D のゲームでは、新しく足したスプライトが「くっきり」で 1 単位のピクセル数がそろい、新しいカメラ (2D) は小さな画面の高さがちょうど映る大きさで始まります",
+          "en": "Pixel art: in 2D games with \"Draw on a pixel screen\" on, newly added sprites start crisp with the same pixels per unit, and new 2D cameras start at the size that shows exactly the pixel screen's height"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

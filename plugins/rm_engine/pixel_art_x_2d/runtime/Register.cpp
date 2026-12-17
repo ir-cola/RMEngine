@@ -4,7 +4,9 @@
 #include "rm_engine/pixel_art_x_2d/runtime/Register.h"
 
 #include "rm_engine/game_production/runtime/GameSettingParts.h"
+#include "rm_engine/game_x_2d/runtime/Camera2D.h"
 #include "rm_engine/game_x_2d/runtime/PixelView2D.h"
+#include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/pixel_art/runtime/PixelMath.h"
 #include "rm_engine/pixel_art_x_2d/runtime/PixelScreen.h"
 
@@ -33,6 +35,17 @@ std::optional<game_x_2d::PixelView2D> PixelViewOf(const PixelScreen& s, const ga
         v.camera.center = {pixel_art::SnapCenter(v.camera.center.x, v.snap, v.width), pixel_art::SnapCenter(v.camera.center.y, v.snap, v.height)};
     }
     return v;
+}
+
+void NewSpriteFor(const PixelScreen& s, game_x_2d::Sprite& sprite) {
+    if (!s.enabled) return;
+    sprite.crisp = true;
+    sprite.pixelsPerUnit = s.pixelsPerUnit;
+}
+
+void NewCameraFor(const PixelScreen& s, game_x_2d::Camera2D& camera) {
+    if (!s.enabled || !(s.pixelsPerUnit > 0) || s.height <= 0) return;
+    camera.size = static_cast<float>(s.height) / (2.f * s.pixelsPerUnit);
 }
 
 namespace {

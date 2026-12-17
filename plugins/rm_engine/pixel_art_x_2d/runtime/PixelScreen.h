@@ -10,6 +10,8 @@
 namespace rm::game_x_2d {
 struct PixelView2DAsk;  // (PixelView2D.h: Direct2D の見出しを持ち込まないよう、ここでは名前だけ)
 struct PixelView2D;
+struct Sprite;
+struct Camera2D;
 }  // namespace rm::game_x_2d
 
 namespace rm::pixel_art_x_2d {
@@ -37,5 +39,11 @@ struct PixelScreen {
 
 // `screen` の値で、ゲーム制作 × 2D に答える描き方 (オフ・値が無い: nullopt)。純粋 - tests/TestPixelArt.cpp。
 std::optional<game_x_2d::PixelView2D> PixelViewOf(const PixelScreen& screen, const game_x_2d::PixelView2DAsk& ask);
+
+// エディターが新しく足したスプライト・カメラ (2D) の始めの値 (8-b「新しいスプライトの既定」)。「ドットの画面で描く」が
+// オフなら何もしない。オン: スプライトは「くっきり」で、1 単位のピクセル数をそろえる。カメラは小さな画面の高さが
+// ちょうど映る見える大きさ (高さ / (2 x 1 単位のピクセル数))。純粋 - tests/TestPixelArt.cpp。
+void NewSpriteFor(const PixelScreen& screen, game_x_2d::Sprite& sprite);
+void NewCameraFor(const PixelScreen& screen, game_x_2d::Camera2D& camera);
 
 }  // namespace rm::pixel_art_x_2d
