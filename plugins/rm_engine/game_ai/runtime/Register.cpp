@@ -12,7 +12,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // 部品: 3D の物にも 2D の物にも (docs/GAME_AI.md 3 章)。
     static const game_production::ComponentInfo kSenses{.type = &reflect::TypeOf<AiSenses>, .folder = "AI"};
     registry.Contribute(game_production::kComponentPoint, kSenses);
-    // システム「AI」(固定の刻み・ナビ (-10) の前): 見る・聞く・黒板を進める。
+    static const game_production::ComponentInfo kBrain{.type = &reflect::TypeOf<AiBrain>, .folder = "AI"};
+    registry.Contribute(game_production::kComponentPoint, kBrain);
+    // システム「AI」(固定の刻み・ナビ (-10) の前): 見る・聞く・黒板を進める・ルールで状態を決める・ナビの行き先を決める。
     static const game_production::SystemInfo kSystem{"AI", game_production::SystemPhase::Fixed, -20, &RunAi};
     registry.Contribute(game_production::kSystemPoint, kSystem);
     // スクリプト: sdk/RMAI.h。include していれば、書き出したゲームに入れる。

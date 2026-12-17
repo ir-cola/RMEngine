@@ -1,6 +1,7 @@
 #include "rm_engine/game_ai/runtime/AiWorld.h"
 
 #include "base/Log.h"
+#include "platform/Shell.h"
 #include "rm_engine/game_x_navigation/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
 #include "rm_engine/space2d/runtime/Transform2D.h"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <unordered_set>
 
 namespace rm::game_ai {
@@ -96,6 +98,17 @@ bool Clear(const Scene& scene, const physics::PhysicsWorld& physics, int self, i
     return true;
 }
 
+// アセットのバイト列 (書き出したゲーム: .rmpak / エディター: ファイル)。
+std::optional<std::string> AssetBytes(const game_production::AssetAccess* assets, const AssetRef& ref, std::string* err) {
+    std::optional<std::string> bytes;
+    if (assets && assets->bytes) bytes = assets->bytes(ref);
+    if (!bytes && assets && assets->file) {
+        if (const auto file = assets->file(ref); !file.empty()) bytes = platform::ReadFileBytes(file, err);
+    }
+    if (!bytes && err && err->empty()) *err = "ファイルが見つかりません";
+    return bytes;
+}
+
 }  // namespace
 
 bool PositionOf(const Scene& scene, int entity, Vec3& out) {
@@ -143,6 +156,15 @@ bool EyeOf(const Scene& scene, int entity, const AiSenses& s, const Vec3* facing
 }
 
 void AiWorld::MakeNoise(Vec3 at, float loudness, int maker) { noises_.push_back({at, loudness, maker}); }
+
+bool AiWorld::SetState(int entity, std::string_view name) {
+    Agent* a = Find(entity);
+    if (!a || !a->rules) return false;
+    const int state = a->rules->FindState(name);
+    if (state < 0) return false;
+    a->forced = state;
+    return true;
+}
 
 AiWorld::Agent* AiWorld::Find(int entity) {
     auto it = agents_.find(entity);
@@ -246,9 +268,87 @@ void AiWorld::Step(game_production::SystemContext& ctx) {
         }
         if (change.lost && ctx.events) ctx.events->push_back({id, kLostEvent, 0, "", before});
     });
+    // 部品「AI」: ルールで状態を決め、動く (目と耳の無い物も黒板を持つ: 時間・自分の値)。
+    std::unordered_set<int> brains;
+    game_production::ForEachComponent(scene, reflect::TypeOf<AiBrain>().name, [&](SceneEntity& e, game_production::Component& c) {
+        if (!c.Known()) return;
+        const int id = e.data.id;
+        if (!brains.insert(id).second) return;  // (1 つの物に 2 つ: 最初の物だけ)
+        auto [it, fresh] = agents_.try_emplace(id);
+        Agent& a = it->second;
+        if (seenAgents.insert(id).second) {
+            // (目と耳が無い: 見ないし聞かない。時間と忘れることだけ進める)
+            StepBoard(a.board, SenseInput{}, SenseParams{}, dt);
+            Vec3 here;
+            if (PositionOf(scene, id, here)) a.eye.position = a.eye.eye = here;
+            a.eye.flat = IsFlat(e);
+        }
+        Think(ctx, e, *static_cast<const AiBrain*>(c.value.Get()), a);
+    });
     // 部品が無くなった物の黒板を捨てる。
     std::erase_if(agents_, [&](const auto& kv) { return !seenAgents.contains(kv.first); });
     ++steps_;
+}
+
+void AiWorld::Think(game_production::SystemContext& ctx, SceneEntity& e, const AiBrain& brain, Agent& a) {
+    const int id = e.data.id;
+    // ルールを読む (部品のルールが変わったときだけ)。行の問題は 1 度だけ知らせる。
+    if (brain.rules.guid != a.rulesId) {
+        a.rulesId = brain.rules.guid;
+        a.rulesFailed = false;
+        a.rules.reset();
+        a.board.state = -1;
+        a.rule = -1;
+        a.checks.clear();
+        a.motion.state = -1;
+    }
+    if (!a.rules && !a.rulesFailed && !brain.rules.Empty()) {
+        std::string err;
+        const auto bytes = AssetBytes(ctx.assets, brain.rules, &err);
+        auto r = bytes ? ReadAiRules(*bytes, &err) : std::nullopt;
+        if (!r) {
+            a.rulesFailed = true;
+            log::Warn("AI ({}): ルール (.rmai) を読めません ({})", e.data.name, err);
+        } else {
+            auto compiled = std::make_shared<const CompiledAiRules>(CompileAiRules(*r));
+            for (size_t i = 0; i < compiled->rules.size(); ++i) {
+                if (!compiled->rules[i].problem.empty()) log::Warn("AI ({}): ルール {}: {}", e.data.name, i + 1, compiled->rules[i].problem);
+            }
+            if (compiled->states.empty()) log::Warn("AI ({}): ルール (.rmai) に状態がありません", e.data.name);
+            SeedValues(a.board, *compiled);
+            a.rules = std::move(compiled);
+        }
+    }
+    if (!a.rules || a.rules->states.empty()) return;
+    const CompiledAiRules& rules = *a.rules;
+    // 移る: 始め (最初の状態) / スクリプトの SetState / ルール。1 刻みに移るのは 1 回まで。
+    auto enter = [&](int state) {
+        const bool first = a.board.state < 0;
+        EnterState(a.board, state);
+        const std::string& name = rules.states[static_cast<size_t>(state)].name;
+        if (ctx.events) ctx.events->push_back({id, kStateEvent, static_cast<double>(state), name, a.board.target});
+        if (!first && !a.toldState) {
+            // (書き出したゲームの検査 tools/check_export.ps1 がこの行を探す)
+            log::Info("AI: 「{}」が状態「{}」になりました", e.data.name, name);
+            a.toldState = true;
+        }
+    };
+    int next = -1;
+    if (a.board.state < 0 || static_cast<size_t>(a.board.state) >= rules.states.size()) {
+        next = std::max(rules.initial, 0);
+    } else if (a.forced >= 0 && static_cast<size_t>(a.forced) < rules.states.size()) {
+        next = a.forced;
+    }
+    a.forced = -1;
+    if (next >= 0) {
+        a.rule = -1;
+        a.checks.assign(rules.rules.size(), AiRuleCheck::Below);
+        enter(next);
+    } else if (const int to = StepAiRules(rules, a.board, a.eye.position, &a.rule, &a.checks); to >= 0) {
+        enter(to);
+    }
+    // 状態の動き (ナビの行き先と速さ)。
+    Act(ctx.scene, ctx.registry, e, a.eye.position, brain, rules.states[static_cast<size_t>(a.board.state)], a.board, a.motion, ctx.dt);
 }
 
 AiWorld& AiWorldOf(Scene& scene) { return scene.PlayState<AiWorld>(kWorldKey); }

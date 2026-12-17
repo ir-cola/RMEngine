@@ -1,10 +1,12 @@
 // ゲームの AI (plugins/rm_engine/game_ai。docs/GAME_AI.md): 気づく計算 (視界の距離と角度・扇の縁・音の届く距離・覚えている時間・
 // 黒板の名前・相手の選び方・見る番のずらし)、Play と同じ道 (登録したシステムを SystemRunner で物理と一緒に進める) で 3D と 2D の
 // 目と耳 (見える・壁に隠れる・後ろは見えない・音で気づく・忘れる・イベント)、スクリプトの表 (RMAI.h)。
+// A2: ルールの表 (.rmai: 上から調べる・問題・往復・見回りの点) と、焼いたナビの上で Play と同じ順に 見回り → 追う → 探す → 見回り。
 
 #include "Test.h"
 
 #include "core/RuntimeRegistry.h"
+#include "rm_engine/game_ai/runtime/AiRules.h"
 #include "rm_engine/game_ai/runtime/AiWorld.h"
 #include "rm_engine/game_ai/runtime/Components.h"
 #include "rm_engine/game_ai/runtime/Id.h"
@@ -15,6 +17,21 @@
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
+#include "rm_engine/game_x_navigation/runtime/Components.h"
+#include "rm_engine/game_x_navigation/runtime/Id.h"
+#include "rm_engine/game_x_navigation/runtime/NavPorts.h"
+#include "rm_engine/game_x_navigation/runtime/NavScene.h"
+#include "rm_engine/game_x_navigation/runtime/Register.h"
+#include "rm_engine/navigation/runtime/Bake.h"
+#include "rm_engine/navigation/runtime/NavFile.h"
+#include "rm_engine/navigation_x_3d/runtime/Id.h"
+#include "rm_engine/navigation_x_3d/runtime/Register.h"
+#include "rm_engine/path_x_3d/runtime/Id.h"
+#include "rm_engine/path_x_3d/runtime/Register.h"
+#include "rm_engine/paths/runtime/Id.h"
+#include "rm_engine/paths/runtime/PathComponents.h"
+#include "rm_engine/paths/runtime/Register.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Id.h"
 #include "rm_engine/physics/runtime/Register.h"
@@ -301,7 +318,7 @@ RM_TEST(GameAiScriptPartAnswers) {
     game_production::ScriptWorld world;
     world.scene = &play.scene;
     const auto& part = ScriptAiPart();
-    CHECK(std::string(part.name) == RM_PART_AI && part.version == RM_PART_AI_VERSION);
+    CHECK(std::string(part.name) == RM_PART_AI && part.version == RM_PART_AI_VERSION2);  // (版 2 の表は版 1 の表を先頭に持つ)
     const auto* api = static_cast<const RmAiApi*>(part.table);
     // 最初の刻みの前: 何も無い。
     CHECK(api->canSee(&world, guard) == 0 && api->target(&world, guard) == 0);
@@ -324,4 +341,212 @@ RM_TEST(GameAiScriptPartAnswers) {
     api->makeNoise(&world, noise, 1.f, player);
     play.Seconds(0.05f);
     CHECK(api->isAware(&world, guard) == 1 && api->canSee(&world, guard) == 0 && api->target(&world, guard) == static_cast<uint64_t>(player));
+}
+
+// --- A2: ルールの表と動き ------------------------------------------------------------------
+
+RM_TEST(GameAiRulesPickTheFirstTrueRow) {
+    // 見本: 見回り → 見えたら追う → 見失ったら探す → 着いたか忘れたら見回り。
+    const CompiledAiRules r = CompileAiRules(SampleAiRules());
+    CHECK(r.states.size() == 3 && r.initial == 0 && r.rules.size() == 3);
+    for (const CompiledAiRule& cr : r.rules) CHECK(cr.problem.empty() && !cr.broken);
+    Board b;
+    EnterState(b, r.initial);
+    std::vector<AiRuleCheck> checks;
+    int rule = -2;
+    CHECK(StepAiRules(r, b, {0, 0, 0}, &rule, &checks) == -1 && rule == -1);
+    CHECK(checks.size() == 3 && checks[0] == AiRuleCheck::False && checks[1] == AiRuleCheck::NotHere && checks[2] == AiRuleCheck::NotHere);
+    b.seen = b.aware = true;
+    CHECK(StepAiRules(r, b, {0, 0, 0}, &rule, &checks) == 1 && rule == 0 && checks[0] == AiRuleCheck::Chosen && checks[1] == AiRuleCheck::Below);
+    EnterState(b, 1);
+    CHECK(StepAiRules(r, b, {0, 0, 0}, &rule) == -1 && rule == 0);  // (先が今の状態: 移らない)
+    b.seen = false;
+    CHECK(StepAiRules(r, b, {0, 0, 0}, &rule) == 2 && rule == 1);
+    EnterState(b, 2);
+    CHECK(Near(b.stateTime, 0) && !b.arrived);
+    CHECK(StepAiRules(r, b, {0, 0, 0}) == -1);
+    b.arrived = true;
+    CHECK(StepAiRules(r, b, {0, 0, 0}) == 0);
+
+    // 問題: 式の間違い・無い状態は当たらない。知らない名前は 0 として調べる (当たることはある)。値は黒板に入る。
+    AiRules bad = SampleAiRules();
+    bad.values = {{"hp", AiValueType::Number, 1.f}, {"angry", AiValueType::Bool, 3.f}};
+    bad.rules = {{"", "見えている &&", "追う"}, {"どこか", "", "追う"}, {"", "", "無い"}, {"", "mood < 1", "探す"}, {"", "hp < 0.5 || angry", "追う"}};
+    bad.initial = "探す";
+    const CompiledAiRules rb = CompileAiRules(bad);
+    CHECK(rb.initial == 2);
+    CHECK(rb.rules[0].broken && rb.rules[1].broken && rb.rules[2].broken && !rb.rules[3].broken && !rb.rules[4].broken);
+    CHECK(rb.rules[3].problem.find("mood") != std::string::npos && rb.rules[4].problem.empty());
+    Board b2;
+    SeedValues(b2, rb);
+    CHECK(FindValue(b2, "hp") && Near(*FindValue(b2, "hp"), 1) && Near(*FindValue(b2, "angry"), 1));
+    *FindValue(b2, "hp") = 0.2f;
+    SeedValues(b2, rb);  // (スクリプトが入れた値は残す)
+    CHECK(Near(*FindValue(b2, "hp"), 0.2f));
+    EnterState(b2, 0);
+    CHECK(StepAiRules(rb, b2, {0, 0, 0}, &rule, &checks) == 2 && rule == 3 && checks[0] == AiRuleCheck::Broken);  // mood = 0 < 1
+    CHECK(CompileAiRules(AiRules{}).initial == -1);
+
+    // ファイルの往復 (知らないキーは書き戻す)。
+    std::string text = WriteAiRules(bad);
+    text.insert(text.find('{') + 1, "\"future\": 5,");
+    reflect::Unknowns unknowns;
+    const auto back = ReadAiRules(text, nullptr, &unknowns);
+    CHECK(back && back->rules.size() == 5 && back->values.size() == 2 && back->initial == "探す" && back->states[1].action == AiAction::Chase);
+    CHECK(back && WriteAiRules(*back, &unknowns).find("future") != std::string::npos);
+    std::string err;
+    CHECK(!ReadAiRules("{\"kind\": \"rm_engine.animator_rules\"}", &err) && !err.empty());
+
+    // 見回りの点: 線は端で引き返す・輪は回る。
+    int dir = 1, p = 0;
+    std::vector<int> seq;
+    for (int i = 0; i < 6; ++i) seq.push_back(p = NextPatrolPoint(3, p, dir, false));
+    CHECK((seq == std::vector<int>{1, 2, 1, 0, 1, 2}));
+    dir = 1, p = 0, seq.clear();
+    for (int i = 0; i < 4; ++i) seq.push_back(p = NextPatrolPoint(3, p, dir, true));
+    CHECK((seq == std::vector<int>{1, 2, 0, 1}));
+    CHECK(NextPatrolPoint(1, 0, dir, false) == 0);
+    CHECK(WanderSeed(5, 1) == WanderSeed(5, 1) && WanderSeed(5, 1) != WanderSeed(5, 2) && WanderSeed(5, 1) != WanderSeed(6, 1));
+}
+
+namespace {
+
+constexpr char kRulesGuid[] = "000000000000000000000000000a1001";
+constexpr char kNavGuid[] = "000000000000000000000000000a1002";
+
+// 床 (20 x 20) を焼いたナビメッシュ・道・AI のルール (.rmai) のある 3D の世界 (Play と同じく、登録したシステムを
+// SystemRunner が並べて進める: AI (-20) → ナビ (-10) → 物理 → 道)。
+struct AiNavPlay : AiPlay {
+    std::string baked, rules;
+    AiNavPlay() {
+        Register(registry, navigation_x_3d::kPluginId, &navigation_x_3d::RegisterRuntime);
+        Register(registry, game_x_navigation::kPluginId, &game_x_navigation::RegisterRuntime);
+        Register(registry, path::kPluginId, &path::RegisterRuntime);
+        Register(registry, path_x_3d::kPluginId, &path_x_3d::RegisterRuntime);
+        const auto systems = game_production::RegisteredSystems(registry);
+        runner.SetSystems(systems);
+        scene.SetComponentTypes({&reflect::TypeOf<space3d::Transform>(), &reflect::TypeOf<space2d::Transform2D>(), &reflect::TypeOf<physics::Collider>(),
+                                 &reflect::TypeOf<physics::Collider2D>(), &reflect::TypeOf<AiSenses>(), &reflect::TypeOf<AiBrain>(),
+                                 &reflect::TypeOf<game_x_3d::MeshRenderer>(), &reflect::TypeOf<game_x_navigation::NavMeshVolume>(),
+                                 &reflect::TypeOf<game_x_navigation::NavAgent>(), &reflect::TypeOf<path::Path>()});
+        scene.SetSettingTypes({&reflect::TypeOf<physics::PhysicsSettings>(), &reflect::TypeOf<game_x_navigation::NavSettings>()});
+        // 床と、それを焼いた .rmnav。
+        const int floor = Put3D("床", {0, 0, 0});
+        Get<space3d::Transform>(scene, floor).scale = {2, 1, 2};
+        Add<game_x_3d::MeshRenderer>(scene, floor).shape = game_x_3d::MeshShape::Plane;
+        const int vol = Put3D("ナビ", {0, 1, 0});
+        Add<game_x_navigation::NavMeshVolume>(scene, vol).size = {22, 6, 22};
+        const game_x_navigation::Worlds worlds = game_x_navigation::WorldsOf(scene);
+        const auto v = game_x_navigation::FindVolume(scene, worlds, vol);
+        CHECK(v.has_value());
+        std::vector<const game_x_navigation::NavSourceInfo*> sources;
+        for (const auto& c : registry.Contributions<game_x_navigation::NavSourceInfo>(game_x_navigation::kNavSourcePoint)) sources.push_back(c.item);
+        navigation::NavInput in;
+        CHECK(v && game_x_navigation::CollectInput(scene, worlds, *v, sources, nullptr, {}, in));
+        navigation::NavData d;
+        CHECK(v && navigation::Bake(in, game_x_navigation::BakeOptionsOf(*v, scene.Setting<game_x_navigation::NavSettings>()->agentTypes.front()), {}, nullptr,
+                                    d, nullptr));
+        navigation::NavFileHead h;
+        h.agentType = 1;
+        baked = navigation::WriteNavFile(d, h);
+        Get<game_x_navigation::NavMeshVolume>(scene, vol).baked = AssetRef{kNavGuid};
+        rules = WriteAiRules(SampleAiRules());
+        game_production::AssetAccess assets;
+        assets.bytes = [this](const AssetRef& r) -> std::optional<std::string> {
+            if (r.guid == kNavGuid) return baked;
+            if (r.guid == kRulesGuid) return rules;
+            return std::nullopt;
+        };
+        runner.SetAssets(std::move(assets));
+    }
+    // 見張り: 目と耳・AI (見本のルール)・ナビの動く者。
+    int Guard(const char* name, Vec3 at, int patrol) {
+        const int id = Put3D(name, at);
+        Add<AiSenses>(scene, id).sightRange = 8;
+        Get<AiSenses>(scene, id).loseRange = 10;
+        Get<AiSenses>(scene, id).memory = 2;
+        AiBrain& brain = Add<AiBrain>(scene, id);
+        brain.rules = AssetRef{kRulesGuid};
+        brain.patrol = EntityRef{static_cast<uint64_t>(patrol)};
+        brain.wanderRadius = 4;
+        brain.wanderWait = 0.2f;
+        Add<game_x_navigation::NavAgent>(scene, id).speed = 4;
+        return id;
+    }
+    Vec3 At(int id) { return Get<space3d::Transform>(scene, id).position; }
+    std::string StateOf(int id) {
+        const AiWorld* w = FindAiWorld(scene);
+        const AiWorld::Agent* a = w ? w->Find(id) : nullptr;
+        return a && a->rules && a->board.state >= 0 ? a->rules->states[static_cast<size_t>(a->board.state)].name : std::string();
+    }
+    // AIState の text の並び (`id` の)。
+    std::vector<std::string> States(int id) const {
+        std::vector<std::string> out;
+        for (const auto& e : events) {
+            if (e.name == std::string(kStateEvent) && e.target == id) out.push_back(e.text);
+        }
+        return out;
+    }
+};
+
+float Dist(Vec3 a, Vec3 b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+
+}  // namespace
+
+RM_TEST(GameAiPatrolChaseSearchLikePlay) {
+    AiNavPlay play;
+    // 見回る道: 線の道 2 点 (z = -6 と z = 6。端で 0.3 秒待つ)。
+    const int road = play.Put3D("道", {-6, 0, 0});
+    path::Path& p = Add<path::Path>(play.scene, road);
+    p.points = {path::PathPoint{{0, 0, -6}}, path::PathPoint{{0, 0, 6}}};
+    p.points[0].wait = p.points[1].wait = 0.3f;
+    const int guard = play.Guard("見張り", {-6, 0, 0}, road);
+    const int wanderer = play.Guard("うろうろ", {6, 0, 6}, 0);
+    const int player = play.Put3D("プレイヤー", {8, 0, -8}, "Player");
+    // 見回り: 道の端から端へ (行ったり来たり)。
+    float minZ = 0, maxZ = 0, wanderFar = 0;
+    for (int i = 0; i < 60 * 9; ++i) {
+        play.Seconds(1.f / 60);
+        minZ = std::min(minZ, play.At(guard).z);
+        maxZ = std::max(maxZ, play.At(guard).z);
+        wanderFar = std::max(wanderFar, Dist(play.At(wanderer), {6, 0, 6}));
+    }
+    CHECK(play.StateOf(guard) == "見回り" && play.States(guard) == std::vector<std::string>{"見回り"});
+    CHECK(minZ < -5 && maxZ > 5);
+    CHECK(std::fabs(play.At(guard).x + 6) < 1.f);
+    // うろうろ: 道が無い物は、始めにいた所のまわり (半径 4) を歩く。
+    CHECK(wanderFar > 0.5f && wanderFar < 4.6f);
+    CHECK(play.StateOf(wanderer) == "見回り" && !play.BoardOf(wanderer).aware);
+    // 見張りの前 3 m にプレイヤー → 追う (近づく)。
+    const Board& b = play.BoardOf(guard);
+    CHECK(!b.aware);
+    const space3d::Mat4 m = space3d::LocalMatrix(Get<space3d::Transform>(play.scene, guard));
+    const Vec3 g = play.At(guard), f = space3d::TransformPoint(m, {0, 0, 1});
+    const Vec3 ahead{g.x + (f.x - g.x) * 3, 0, g.z + (f.z - g.z) * 3};
+    Get<space3d::Transform>(play.scene, player).position = ahead;
+    play.Seconds(0.3f);
+    CHECK(play.StateOf(guard) == "追う" && play.BoardOf(guard).seen);
+    play.Seconds(0.5f);
+    CHECK(Dist(play.At(guard), ahead) < 2.5f);
+    // 消える (遠くへ) → 探す: 最後に見た所へ行き、まわりを見回して、見回りに戻る。
+    Get<space3d::Transform>(play.scene, player).position = {9, 0, 9};
+    play.Seconds(0.3f);
+    CHECK(play.StateOf(guard) == "探す");
+    play.Seconds(12.f);
+    const std::vector<std::string> seq = play.States(guard);
+    CHECK(seq.size() >= 4 && seq[1] == "追う" && seq[2] == "探す" && seq[3] == "見回り");
+    CHECK(play.StateOf(guard) == "見回り");
+
+    // スクリプト: 今の状態の名前・ルールを待たずに移る (AIState も送る)。
+    game_production::ScriptWorld sw;
+    sw.scene = &play.scene;
+    const auto* api = static_cast<const RmAiApi2*>(ScriptAiPart().table);
+    char name[64] = {};
+    CHECK(ScriptAiPart().version >= RM_PART_AI_VERSION2);
+    CHECK(api->state(&sw, static_cast<uint64_t>(guard), name, sizeof(name)) > 0 && std::string(name) == "見回り");
+    CHECK(api->setState(&sw, static_cast<uint64_t>(guard), "追う") == 1);
+    CHECK(api->setState(&sw, static_cast<uint64_t>(guard), "無い") == 0);
+    play.Seconds(1.f / 60);
+    CHECK(play.States(guard).back() == "追う");
+    CHECK(api->state(&sw, static_cast<uint64_t>(player), name, sizeof(name)) == 0);
 }

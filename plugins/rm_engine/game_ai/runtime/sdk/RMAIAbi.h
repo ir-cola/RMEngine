@@ -6,6 +6,7 @@
 
 #define RM_PART_AI "rm_engine.game_ai.ai"
 #define RM_PART_AI_VERSION 1u
+#define RM_PART_AI_VERSION2 2u /* 版 2: 1 の後ろに、状態 (RmAiApi2) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,6 +24,15 @@ typedef struct RmAiApi {
     int (*value)(void* ctx, uint64_t entity, const char* name, float* out);
     int (*setValue)(void* ctx, uint64_t entity, const char* name, float value); /* 自分の値を書く (無ければ足す)。0: 決まった名前・AI でない */
 } RmAiApi;
+
+/* 版 2 (段階 A2): 版 1 の表をそのまま先頭に持ち、後ろに足す。状態は部品「AI」のルール (.rmai) のもの。 */
+typedef struct RmAiApi2 {
+    RmAiApi v1;
+    /* 今の状態の名前 (UTF-8) を out に (cap バイトまで。終わりの 0 を含む)。返す: 名前のバイト数 (0: 状態が無い・AI でない) */
+    int (*state)(void* ctx, uint64_t entity, char* out, int cap);
+    /* ルールを待たずにその状態へ (次の刻みに移り、OnEvent("AIState") が届く)。0: 無い状態・ルールの無い AI */
+    int (*setState)(void* ctx, uint64_t entity, const char* name);
+} RmAiApi2;
 
 #ifdef __cplusplus
 }

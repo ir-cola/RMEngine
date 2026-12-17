@@ -5,6 +5,8 @@
 #include "rm_engine/game_ai/runtime/AiWorld.h"
 #include "rm_engine/game_ai/runtime/sdk/RMAIAbi.h"
 
+#include <algorithm>
+#include <cstring>
 #include <limits>
 
 namespace rm::game_ai {
@@ -65,12 +67,30 @@ int SetValueApi(void* ctx, uint64_t e, const char* name, float value) {
     return 1;
 }
 
+int StateApi(void* ctx, uint64_t e, char* out, int cap) {
+    const AiWorld::Agent* a = AgentOf(ctx, e);
+    if (!a || !a->rules || a->board.state < 0 || static_cast<size_t>(a->board.state) >= a->rules->states.size()) return 0;
+    const std::string& name = a->rules->states[static_cast<size_t>(a->board.state)].name;
+    if (out && cap > 0) {
+        const size_t n = std::min(name.size(), static_cast<size_t>(cap - 1));
+        std::memcpy(out, name.data(), n);
+        out[n] = 0;
+    }
+    return static_cast<int>(name.size());
+}
+int SetStateApi(void* ctx, uint64_t e, const char* name) {
+    Scene* s = SceneOf(ctx);
+    AiWorld* w = s && IdOk(e) ? FindAiWorld(*s) : nullptr;
+    return w && name && w->SetState(static_cast<int>(e), name) ? 1 : 0;
+}
+
 constexpr RmAiApi kTable{&MakeNoiseApi, &CanSeeApi, &IsAwareApi, &TargetApi, &LastKnownApi, &ValueApi, &SetValueApi};
+constexpr RmAiApi2 kTable2{kTable, &StateApi, &SetStateApi};
 
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptAiPart() {
-    static const game_production::ScriptApiPart part{RM_PART_AI, RM_PART_AI_VERSION, &kTable};
+    static const game_production::ScriptApiPart part{RM_PART_AI, RM_PART_AI_VERSION2, &kTable2};
     return part;
 }
 

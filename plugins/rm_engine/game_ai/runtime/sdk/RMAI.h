@@ -12,10 +12,13 @@
 //   float d     = ai.Value("距離");          // 黒板の値 (見えている・聞こえた・気づいている・距離・見失って … / 英語の名前も)
 //   ai.SetValue("hp", 0.3f);                // 自分の値 (ルールの条件で使う)
 //   rm::AI::MakeNoise(position, 1.0f, self); // 音 (大きさ 1 = 聞く側の聞こえる距離のまま。壁を越えて届く)
+//   std::string s = ai.State();             // 今の状態の名前 (部品「AI」のルール .rmai の状態)
+//   ai.SetState("追う");                     // ルールを待たずに移る (次の刻み)
 //
 //   void Enemy::OnEvent(rm::Entity self, const rm::Event& e) {
 //       if (e.Is("AINoticed")) { ... }       // 気づいた (e.entity = 相手・e.text = "sight" / "hearing" / "alert")
 //       if (e.Is("AILost")) { ... }          // 忘れた (覚えている時間を過ぎた)
+//       if (e.Is("AIState")) { ... }         // 状態が変わった (e.text = 新しい状態の名前)
 //   }
 //
 // 2D の物の点は (x, y, 使わない)。最初の固定の刻みの前は何も見ていない (取得は 0)。
@@ -68,9 +71,28 @@ public:
     }
     static void MakeNoise(Vec2 at, float loudness = 1.0f, Entity maker = Entity{0}) { MakeNoise(Vec3{at.x, at.y, 0}, loudness, maker); }
 
+    // --- 状態 (部品「AI」のルール .rmai) ---
+    // 今の状態の名前 (無い: 空)。
+    std::string State() const {
+        const RmAiApi2* a = Get2();
+        char buf[256] = {};
+        const int n = a ? a->state(rm::Api()->ctx, e_.id, buf, static_cast<int>(sizeof(buf))) : 0;
+        return n > 0 ? std::string(buf) : std::string();
+    }
+    bool IsState(const char* name) const { return State() == name; }
+    // ルールを待たずにその状態へ (次の刻み)。無い状態: false。
+    bool SetState(const char* name) const {
+        const RmAiApi2* a = Get2();
+        return a && name && a->setState(rm::Api()->ctx, e_.id, name) != 0;
+    }
+
 private:
     static const RmAiApi* Get() {
         static const RmAiApi* api = Part<RmAiApi>(RM_PART_AI, RM_PART_AI_VERSION);  // エンジンのもの、ずっと
+        return api;
+    }
+    static const RmAiApi2* Get2() {
+        static const RmAiApi2* api = Part<RmAiApi2>(RM_PART_AI, RM_PART_AI_VERSION2);
         return api;
     }
     Entity e_;

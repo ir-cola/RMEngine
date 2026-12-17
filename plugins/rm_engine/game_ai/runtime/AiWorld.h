@@ -3,14 +3,19 @@
 //   1 部品「目と耳」の物を集める (新しい AI に黒板を作る・部品が無くなった物の黒板を捨てる)
 //   2 見る番の AI は、気づくタグの物を見る (距離 → 角度 → 物理の光線で隠れるか)。届いた音を聞く。黒板を進める
 //   3 気づいた / 忘れたら、その AI のスクリプトへ OnEvent("AINoticed") / OnEvent("AILost")
-// 設計 docs/GAME_AI.md 4 章。計算は Perception.h (純粋)。
+//   4 部品「AI」の物は、ルール (.rmai) を上から調べて状態を決め (移ったら OnEvent("AIState"))、状態の動きをする (AiMove.h)
+// 設計 docs/GAME_AI.md 4 章。計算は Perception.h と AiRules.h (純粋)。
 
+#include "rm_engine/game_ai/runtime/AiMove.h"
+#include "rm_engine/game_ai/runtime/AiRules.h"
 #include "rm_engine/game_ai/runtime/Components.h"
 #include "rm_engine/game_ai/runtime/Perception.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 
+#include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +24,7 @@ namespace rm::game_ai {
 // スクリプトへのイベントの名前。
 inline constexpr char kNoticedEvent[] = "AINoticed";  // 気づいた (e.entity = 相手 (いない: 無効)・e.text = "sight" / "hearing" / "alert")
 inline constexpr char kLostEvent[] = "AILost";        // 忘れた (覚えている時間を過ぎた)
+inline constexpr char kStateEvent[] = "AIState";      // 状態が変わった (e.text = 新しい状態の名前・e.number = その番号・e.entity = 相手)
 
 // 物の目の所と前 (ワールド)。2D の物は平面の (x, y, 0)。
 struct Eye {
@@ -45,6 +51,15 @@ public:
         Vec3 facing{0, 0, 0};     // 2D の動いた向き (0: まだ動いていない)
         Eye eye;                  // 最後の刻みの目 (シーンビューの線)
         bool everNoticed = false; // (ログは初めて気づいたときだけ)
+        // 部品「AI」の物 (A2): ルールと動き。
+        std::string rulesId;                           // 読んだ .rmai (部品のものが変わったら読み直す)
+        bool rulesFailed = false;
+        std::shared_ptr<const CompiledAiRules> rules;  // 読んだルール (無い・読めない: null)
+        int rule = -1;                                 // 最後の刻みに当たった行 (-1: 無し)
+        std::vector<AiRuleCheck> checks;               // 行ごとの結果 (タブ「AI」)
+        int forced = -1;                               // スクリプトの SetState (次の刻みの始めに移る)
+        bool toldState = false;                        // (ログは初めて状態が変わったときだけ)
+        Motion motion;
     };
     struct Noise {
         Vec3 at{0, 0, 0};
@@ -55,6 +70,8 @@ public:
     void Step(game_production::SystemContext& ctx);
     // 音を出す (次の刻みに聞く)。2D の音は (x, y, 0)。
     void MakeNoise(Vec3 at, float loudness, int maker);
+    // スクリプト: ルールを待たずに名前の状態へ (次の刻みに移る)。無い状態・ルールの無い AI: false。
+    bool SetState(int entity, std::string_view name);
 
     Agent* Find(int entity);
     const Agent* Find(int entity) const;
@@ -63,6 +80,9 @@ public:
     const std::vector<Noise>& RecentNoises() const { return recent_; }
 
 private:
+    // 部品「AI」の 1 刻み: ルールを読み、状態を決め、動く。
+    void Think(game_production::SystemContext& ctx, game_production::SceneEntity& e, const AiBrain& brain, Agent& a);
+
     std::unordered_map<int, Agent> agents_;
     std::vector<Noise> noises_;   // まだ聞いていない音
     std::vector<Noise> recent_;   // 最後の刻みに聞いた音

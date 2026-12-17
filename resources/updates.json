@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.232",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 2): 部品「AI」と、状態とルールのファイル (.rmai) を足しました。タブ「AI」でルールを上から並べ (見えている → 追う など)、状態ごとに 見回り (部品「道」に沿う・無ければうろうろ)・追う・探す・待つ・スクリプトにまかせる を選べます。動くのはナビです。Play 中は今の状態と当たった行が光ります",
+          "en": "Game AI (stage 2): new AI component and state-and-rule files (.rmai). In the AI tab you list rules top to bottom (seen → chase and so on) and pick an action per state: patrol (along a Path, or wander if none), chase, search, wait, or leave it to the script. Navigation does the moving. During Play the current state and the matching rule light up"
+        }
+      ]
+    },
+    {
       "version": "0.0.231",
       "date": "2026-12-17",
       "items": [

@@ -704,6 +704,8 @@
     <ClCompile Include="..\plugins\rm_engine\tween_x_physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)tween_x_physics\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\AiRules.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\AiMove.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\Perception.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\AiWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ai\runtime\ScriptAi.cpp" />

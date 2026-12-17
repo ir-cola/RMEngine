@@ -80,10 +80,13 @@ void AiSceneLines(const game_production::Scene& scene, std::span<const int> sele
             Dashed(out, space, eye.eye, b.known, theme::SceneAiLost(), 12);
             Cross(out, space, b.known, eye.up, eye.flat ? 0.3f : 0.4f, theme::SceneAiLost());
         }
-        if (b.aware) {
+        // 今の状態の名前 (部品「AI」のルール) と、見えている / 気づいている。
+        std::string label;
+        if (agent->rules && b.state >= 0 && static_cast<size_t>(b.state) < agent->rules->states.size()) label = agent->rules->states[static_cast<size_t>(b.state)].name;
+        if (b.aware) label += (label.empty() ? "" : " ・ ") + (b.seen ? editor::TrU8("見えている") : editor::TrU8("気づいている"));
+        if (!label.empty()) {
             const Vec3 above = eye.flat ? Vec3{eye.eye.x, eye.eye.y + 0.6f, 0} : Vec3{eye.eye.x, eye.eye.y + 0.5f, eye.eye.z};
-            out.AddText(space, above, b.seen ? editor::TrU8("見えている") : editor::TrU8("気づいている"), b.seen ? theme::SceneAiSeen() : theme::SceneAiSight(),
-                        DebugDraw::kDefaultTextSize, 0);
+            out.AddText(space, above, label, b.seen ? theme::SceneAiSeen() : b.aware ? theme::SceneAiSight() : theme::TextDim, DebugDraw::kDefaultTextSize, 0);
         }
     }
 }

@@ -4,6 +4,7 @@
 //   目と耳 (AiSenses)   気づくタグの物を見る (距離・角度・物に隠れる) と、音 (rm::AI::MakeNoise) を聞く。気づいた相手と
 //                       最後に見た所を黒板に書く。3D の物も 2D の物 (Transform 2D) も
 
+#include "base/Ref.h"
 #include "core/reflect/Reflect.h"
 
 #include <string>
@@ -44,6 +45,19 @@ struct AiSenses {
     RM_PROPERTY(Edit, Label="2D の前", Tooltip="2D の物の前の向き。自動: 横から見る動く者は左右だけ、ほかは動いた向き / 回転: Transform 2D の回転で右 (+X) が前")
     Facing2D facing2D = Facing2D::Auto;
     RM_PROPERTY(Edit, Label="シーンビューに線", Tooltip="視界の扇・聞こえる円・見つけた相手への線をシーンビューに出します (ゲームには出ません)") bool lines = true;
+};
+
+// 部品「AI」(docs/GAME_AI.md 3 章): ルール (.rmai) が状態を決め、状態の動きでナビの動く者を動かす。気づくには「目と耳」も付ける。
+RM_STRUCT(Label="AI")
+struct AiBrain {
+    RM_PROPERTY(Edit, Label="ルール", Tooltip="状態とルールのファイル (.rmai。タブ「AI」で作る・変える)。何体もの AI で使い回せます", AssetKind=".rmai")
+    AssetRef rules;
+    RM_PROPERTY(Edit, Label="見回る道", Tooltip="見回りの状態で、この物の部品「道」の点を順に歩きます (線の道は端で引き返し、輪と円は回る。点の「止まる (秒)」だけ待つ)。空: 始めにいた所のまわりをうろうろ")
+    EntityRef patrol;
+    RM_PROPERTY(Edit, Label="うろうろの半径", Tooltip="見回る道が無いとき、始めにいた所からこの半径の中の、ナビで歩ける点へ歩きます", Min=0, Max=100000, Step=0.5, Decimals=1)
+    float wanderRadius = 8.f;
+    RM_PROPERTY(Edit, Label="うろうろの待ち (秒)", Tooltip="うろうろで点に着いてから、次の点へ歩き出すまで", Min=0, Max=3600, Step=0.1, Decimals=1)
+    float wanderWait = 2.f;
 };
 
 }  // namespace rm::game_ai
