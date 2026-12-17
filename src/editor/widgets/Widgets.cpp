@@ -673,6 +673,47 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             p.FillCircle(cx + h * 0.35f, cy + h * 0.35f, h * 0.62f, color);
             break;
         }
+        case Icon::Gradient: {
+            const float h = std::min(r.w, r.h) * 0.36f;
+            p.StrokeRect({cx - h, cy - h * 0.75f, h * 2, h * 1.5f}, color, 1.4f);
+            for (int i = 0; i < 6; ++i) {  // (左ほど太い線: 濃い → 薄い)
+                const float x = cx - h + h * 0.2f + static_cast<float>(i) * h * 0.3f;
+                p.Line(x, cy - h * 0.75f, x, cy + h * 0.75f, color, std::max(0.6f, 2.4f - static_cast<float>(i) * 0.4f));
+            }
+            break;
+        }
+        case Icon::SelectRect: {
+            const float h = std::min(r.w, r.h) * 0.34f;
+            const float d = h * 0.32f;
+            for (float t = -h; t < h - 1e-3f; t += d * 2) {  // (点線の四角)
+                const float e = std::min(t + d, h);
+                p.Line(cx + t, cy - h, cx + e, cy - h, color, 1.5f);
+                p.Line(cx + t, cy + h, cx + e, cy + h, color, 1.5f);
+                p.Line(cx - h, cy + t, cx - h, cy + e, color, 1.5f);
+                p.Line(cx + h, cy + t, cx + h, cy + e, color, 1.5f);
+            }
+            break;
+        }
+        case Icon::Lasso: {
+            const float h = std::min(r.w, r.h) * 0.36f;
+            constexpr int kSeg = 16;
+            for (int i = 0; i < kSeg; i += 2) {  // (点線の輪)
+                const float a0 = 6.2831853f * static_cast<float>(i) / kSeg, a1 = 6.2831853f * static_cast<float>(i + 1) / kSeg;
+                p.Line(cx + std::cos(a0) * h, cy - h * 0.2f + std::sin(a0) * h * 0.6f, cx + std::cos(a1) * h, cy - h * 0.2f + std::sin(a1) * h * 0.6f, color,
+                       1.5f);
+            }
+            p.Line(cx - h * 0.3f, cy + h * 0.35f, cx - h * 0.55f, cy + h, color, 1.5f);
+            break;
+        }
+        case Icon::Transform: {
+            const float h = std::min(r.w, r.h) * 0.34f;
+            p.StrokeRect({cx - h, cy - h, h * 2, h * 2}, color, 1.2f);
+            const float k = std::max(1.8f, h * 0.22f);
+            for (const float sx : {-1.f, 1.f}) {
+                for (const float sy : {-1.f, 1.f}) p.FillRect({cx + sx * h - k, cy + sy * h - k, k * 2, k * 2}, color);
+            }
+            break;
+        }
         case Icon::Hand: {
             // 手のひら: 角を丸めた手のひらと、上へ伸びる 4 本の指と横の親指。
             const float h = std::min(r.w, r.h) * 0.38f;
@@ -1465,6 +1506,43 @@ void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py) {
     p.Line(bx, by, px, py, theme::PickerMark(), 1.2f);
     p.FillCircle(px, py, 3.5f, theme::PickerMarkEdge());
     p.FillCircle(px, py, 2.f, theme::PickerMark());
+}
+
+void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1, int hot) {
+    auto& p = c.P();
+    p.Line(x0, y0, x1, y1, theme::PickerMarkEdge(), 3.f);
+    p.Line(x0, y0, x1, y1, theme::PickerMark(), 1.2f);
+    const float xs[2] = {x0, x1}, ys[2] = {y0, y1};
+    for (int i = 0; i < 2; ++i) {
+        const float r = hot == i ? 7.f : 5.5f;
+        p.FillCircle(xs[i], ys[i], r + 1.5f, theme::PickerMarkEdge());
+        p.FillCircle(xs[i], ys[i], r, i == 0 ? theme::PickerMark() : theme::Accent);
+    }
+}
+
+void GradientBar(ui::Context& c, const Rect& r, std::span<const GradientBarStop> stops) {
+    auto& p = c.P();
+    DrawSurface(c, r, Surface::Sunken);
+    if (stops.empty()) return;
+    std::vector<GradientBarStop> s(stops.begin(), stops.end());
+    std::stable_sort(s.begin(), s.end(), [](const GradientBarStop& a, const GradientBarStop& b) { return a.pos < b.pos; });
+    auto at = [&](float t) {
+        if (t <= s.front().pos) return s.front().color;
+        if (t >= s.back().pos) return s.back().color;
+        size_t i = 1;
+        while (i < s.size() && s[i].pos < t) ++i;
+        const float span = std::max(s[i].pos - s[i - 1].pos, 1e-6f), u = (t - s[i - 1].pos) / span;
+        const Color& a = s[i - 1].color;
+        const Color& b = s[i].color;
+        return Color{a.r + (b.r - a.r) * u, a.g + (b.g - a.g) * u, a.b + (b.b - a.b) * u, a.a + (b.a - a.a) * u};
+    };
+    const Rect in = r.Inset(2);
+    constexpr int kSlices = 64;
+    for (int i = 0; i < kSlices; ++i) {
+        const float x0 = in.x + in.w * static_cast<float>(i) / kSlices, x1 = in.x + in.w * static_cast<float>(i + 1) / kSlices;
+        const Color col = at((static_cast<float>(i) + 0.5f) / kSlices);
+        p.FillRect({x0, in.y, x1 - x0 + 0.5f, in.h}, ui::Color{col.r, col.g, col.b, col.a});
+    }
 }
 
 void DrawMapBrush(ui::Context& c, float cx, float cy, float radius, bool erase) {

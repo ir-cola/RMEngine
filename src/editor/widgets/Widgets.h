@@ -113,8 +113,10 @@ enum class Icon {
     TileRect, Picker, Fill, Dice,
     // 虫 (デバッガーをつなぐ。ゲーム制作の再生ボタンの隣)
     Bug,
-    // 絵のソフト (docs/PAINT.md): 目 (表示している / 隠している)・直線・図形 (四角と丸)・手のひら (表示を動かす)
-    Eye, EyeOff, Line, Shapes, Hand,
+    // 絵のソフト (docs/PAINT.md): 目 (表示している / 隠している)・直線・図形 (四角と丸)・手のひら (表示を動かす)・
+    // グラデーション (濃さの変わる縦の線の並んだ四角)・四角の範囲選択 (点線の四角)・投げ縄 (点線の輪とひも)・
+    // 変形 (角につまみのある四角)
+    Eye, EyeOff, Line, Shapes, Hand, Gradient, SelectRect, Lasso, Transform,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -261,6 +263,15 @@ void DrawCanvasPicture(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, b
 void DrawBrushCursor(ui::Context& c, float cx, float cy, float radius);
 // 紐で引く (絵の線の補正) の紐: 筆の所 (bx, by) からペンの所 (px, py) までの線と、ペンの所の小さな点。
 void DrawStringGuide(ui::Context& c, float bx, float by, float px, float py);
+// グラデーションの始めと終わり (確定するまで動かせる): 2 点を結ぶ線と、丸いつまみ 2 つ (`hot`: 0 / 1 のつまみを
+// 明るく。-1: なし)。
+void DrawGradientHandles(ui::Context& c, float x0, float y0, float x1, float y1, int hot);
+// グラデーションの見本の帯 (色の点 pos 0..1 と色)。左が始め。
+struct GradientBarStop {
+    float pos;
+    Color color;
+};
+void GradientBar(ui::Context& c, const ui::Rect& r, std::span<const GradientBarStop> stops);
 
 // 試し書きの箱 (筆圧のカーブを合わせる): 押している間の点を丸でつないで描く。丸の半径 (DIP) は `radius(押し方)` で、
 // 毎フレームそれで描き直す (カーブを変えると、前に書いた線の太さも変わって見える)。ペンが触れている間はその押し方

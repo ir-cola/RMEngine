@@ -13,6 +13,7 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
@@ -220,7 +221,7 @@ BrushValues BrushOf(const S& s, const ToolPressure& tp) {
     return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity, s.correction};
 }
 
-enum class Drag { None, Paint, Shape, Line, Pan };
+enum class Drag { None, Paint, Shape, Line, Gradient, Pan };
 
 
 class IllustSoftware final : public editor::Software, public editor::tree::Source {
@@ -343,6 +344,7 @@ public:
             }
         }
         ContinueDrag(c);
+        UpdateGradient();
         if (exportWindow_ && !exportWindow_->IsOpen()) exportWindow_.reset();
         if (prefsWindow_ && !prefsWindow_->IsOpen()) prefsWindow_.reset();
         if (prefsDirty_ && prefsChangedAt_ < 0) prefsChangedAt_ = c.Time();
@@ -680,14 +682,14 @@ private:
         spec.heightDip = 560;
         spec.minWidthDip = 480;
         spec.minHeightDip = 380;
-        w::UseFolderWindowShape(spec, 3);
+        w::UseFolderWindowShape(spec, 4);
         spec.draw = [this](ui::Context& c, float width, float height) { DrawPrefsWindow(c, width, height); };
         prefsWindow_ = host_.OpenToolWindow(std::move(spec));
         if (!prefsWindow_) log::Warn("イラストの設定の窓を作れませんでした");
     }
 
     void DrawPrefsWindow(ui::Context& c, float width, float height) {
-        static const wchar_t* kTitles[3] = {TrKey(L"筆圧"), TrKey(L"道具の筆圧"), TrKey(L"その他")};
+        static const wchar_t* kTitles[4] = {TrKey(L"筆圧"), TrKey(L"道具の筆圧"), TrKey(L"グラデーション"), TrKey(L"その他")};
         std::vector<std::wstring> titles;
         for (const wchar_t* t : kTitles) titles.push_back(Tr(t));
         const w::FolderWindowLayout l = w::DrawFolderWindow(c, width, height, titles, prefsTab_, Tr(L"イラストの設定 ・ この PC (どのプロジェクトでも同じ)"), [this] {
@@ -706,11 +708,18 @@ private:
                 }
                 break;
             }
+            case 2: {
+                inspector::Block b{&reflect::TypeOf<IllustSettings>(), &Store().s, &Store().unknowns, {}, {}, {}, {}};
+                b.fields = {"gradients"};
+                b.note = Tr(L"グラデーションの道具の「保存したセット」で使う色の並びです。どの絵・どのプロジェクトでも使えます。位置は始めから終わりまでの % です。");
+                if (auto edit = inspector::Draw(c, prefsInspectors_[2], l.content.Inset(4, 6, 4, 4), std::span(&b, 1))) ApplyPrefsEdit(b, *edit);
+                break;
+            }
             default: {
                 inspector::Block b{&reflect::TypeOf<IllustSettings>(), &Store().s, &Store().unknowns, {}, {}, {}, {}};
                 b.fields = {"undoMB"};
                 b.note = Tr(L"絵の Undo の履歴が使うメモリーの上限です。大きな絵を何度も直すときは大きく、メモリーが少ない PC では小さく。");
-                if (auto edit = inspector::Draw(c, prefsInspectors_[2], l.content.Inset(4, 6, 4, 4), std::span(&b, 1))) ApplyPrefsEdit(b, *edit);
+                if (auto edit = inspector::Draw(c, prefsInspectors_[3], l.content.Inset(4, 6, 4, 4), std::span(&b, 1))) ApplyPrefsEdit(b, *edit);
                 break;
             }
         }
@@ -1196,7 +1205,8 @@ private:
         const paint::IRect d = dirty_.Intersect(composite_.Bounds());
         dirty_ = {};
         if (d.Empty()) return;
-        Composite(*pic_, composite_, d);
+        const LayerOverride over{grad_ ? grad_->layer : 0, grad_ ? &grad_->preview : nullptr};
+        Composite(*pic_, composite_, d, grad_ ? &over : nullptr);
         gpuDirty_ = gpuDirty_.Union(d);
     }
 
@@ -1265,8 +1275,129 @@ private:
             case Tool::Fill: FillAt(*layer, p); break;
             case Tool::Shape:
             case Tool::Line: BeginShape(*layer, p, tools_.tool == Tool::Line ? Drag::Line : Drag::Shape, c.In().shift); break;
+            case Tool::Gradient: BeginGradient(c, *layer, p); break;
             case Tool::Hand: break;
         }
+    }
+
+    // ---- グラデーション (docs/PAINT.md 4 章) ------------------------------------------------------
+    // ドラッグで始めと終わりを決める。離しても確定せず、2 つのつまみで動かせる (見本は合成のときだけ差し替え、レイヤーの
+    // 絵はまだ変えない)。Enter・道具を替える・別のレイヤー・つまみの外を押して次のグラデーションで確定 (Undo 1 件)。
+    // Esc でやめる。確定するまでは保存に入らない。
+    struct GradientEdit {
+        uint64_t layer = 0;
+        paint::Raster base;     // 描く前のレイヤー (履歴が動いたら取り直す)
+        paint::Raster preview;  // base + グラデーション (合成で差し替える)
+        paint::Gradient g;
+        float opacity = 1.f;
+        bool lockAlpha = false;
+        std::pair<size_t, size_t> history;
+    };
+
+    std::pair<size_t, size_t> HistoryCounts() const { return {host_.History().UndoCount(), host_.History().RedoCount()}; }
+
+    paint::Gradient GradientNow() const {
+        const GradientSettings& gs = tools_.gradient;
+        const auto& sets = Store().s.gradients;
+        const GradientSet* set = gs.set >= 0 && static_cast<size_t>(gs.set) < sets.size() ? &sets[static_cast<size_t>(gs.set)] : nullptr;
+        paint::Gradient g;
+        g.shape = gs.shape == GradientKind::Radial ? paint::GradientShape::Radial : paint::GradientShape::Linear;
+        g.stops = GradientStops(gs.colors, tools_.color, tools_.subColor, set);
+        return g;
+    }
+
+    void BeginGradient(ui::Context& c, Layer& layer, Pt p) {
+        const ui::Input& in = c.In();
+        if (grad_ && grad_->layer == layer.id) {
+            // つまみを押した: それを動かす。
+            const Pt s0 = ToScreen(grad_->g.x0, grad_->g.y0), s1 = ToScreen(grad_->g.x1, grad_->g.y1);
+            const float d0 = std::hypot(in.mouseX - s0.x, in.mouseY - s0.y), d1 = std::hypot(in.mouseX - s1.x, in.mouseY - s1.y);
+            if (std::min(d0, d1) <= 10.f) {
+                gradHandle_ = d1 <= d0 ? 1 : 0;
+                drag_ = Drag::Gradient;
+                dragLayer_ = layer.id;
+                return;
+            }
+        }
+        if (grad_) CommitGradient();
+        GradientEdit e;
+        e.layer = layer.id;
+        e.base = *layer.pixels;
+        e.preview = e.base;
+        e.g = GradientNow();
+        e.g.x0 = e.g.x1 = p.x;
+        e.g.y0 = e.g.y1 = p.y;
+        e.opacity = std::clamp(tools_.gradient.opacity, 1, 100) / 100.f;
+        e.lockAlpha = layer.info.lockAlpha;
+        e.history = HistoryCounts();
+        grad_ = std::move(e);
+        gradHandle_ = 1;
+        drag_ = Drag::Gradient;
+        dragLayer_ = layer.id;
+        RenderGradient();
+    }
+
+    void RenderGradient() {
+        if (!grad_) return;
+        paint::DrawGradient(grad_->base, grad_->preview, grad_->g, grad_->opacity, grad_->lockAlpha, nullptr, grad_->preview.Bounds());
+        MarkAll();
+    }
+
+    // 毎フレーム: 確定する時か (道具・レイヤー・絵が替わった)、設定や履歴が変わって描き直す時か。
+    void UpdateGradient() {
+        if (!grad_) return;
+        Layer* l = pic_ ? pic_->Find(grad_->layer) : nullptr;
+        if (!l || !l->pixels || l->pixels->Width() != grad_->base.Width() || l->pixels->Height() != grad_->base.Height()) {
+            grad_.reset();
+            MarkAll();
+            return;
+        }
+        if (drag_ == Drag::None && (tools_.tool != Tool::Gradient || pic_->current != grad_->layer)) {
+            CommitGradient();
+            return;
+        }
+        bool again = false;
+        if (HistoryCounts() != grad_->history) {  // (Undo などでレイヤーの絵が変わった: 描く前を取り直す)
+            grad_->base = *l->pixels;
+            grad_->history = HistoryCounts();
+            again = true;
+        }
+        const paint::Gradient now = GradientNow();
+        const float opacity = std::clamp(tools_.gradient.opacity, 1, 100) / 100.f;
+        auto sameStops = [](const std::vector<paint::GradientStop>& a, const std::vector<paint::GradientStop>& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i) {
+                if (a[i].pos != b[i].pos || a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) return false;
+            }
+            return true;
+        };
+        if (now.shape != grad_->g.shape || !sameStops(now.stops, grad_->g.stops) || opacity != grad_->opacity || l->info.lockAlpha != grad_->lockAlpha) {
+            grad_->g.shape = now.shape;
+            grad_->g.stops = now.stops;
+            grad_->opacity = opacity;
+            grad_->lockAlpha = l->info.lockAlpha;
+            again = true;
+        }
+        if (again) RenderGradient();
+    }
+
+    void CommitGradient() {
+        if (!grad_) return;
+        Layer* l = pic_ ? pic_->Find(grad_->layer) : nullptr;
+        if (l && l->pixels && l->pixels->Width() == grad_->preview.Width() && l->pixels->Height() == grad_->preview.Height()) {
+            auto before = paint::SnapshotTiles(*l->pixels, l->pixels->Bounds());
+            l->pixels->Bytes() = grad_->preview.Bytes();
+            PushPixels(l->id, paint::FinishTiles(*l->pixels, std::move(before)), "グラデーション");
+        }
+        grad_.reset();
+        if (drag_ == Drag::Gradient) drag_ = Drag::None;
+        MarkAll();
+    }
+
+    void CancelGradient() {
+        grad_.reset();
+        if (drag_ == Drag::Gradient) drag_ = Drag::None;
+        MarkAll();
     }
 
     void BeginPaint(ui::Context& c, Layer& layer, Pt p) {
@@ -1463,6 +1594,7 @@ private:
     }
 
     void CancelDrag() {
+        if (grad_) CancelGradient();
         stringFilter_ = nullptr;
         stroke_.clear();
         if (painter_.Active()) {
@@ -1496,6 +1628,27 @@ private:
                     FinishPaint();
                 }
                 break;
+            case Drag::Gradient: {
+                if (!grad_) {
+                    drag_ = Drag::None;
+                    break;
+                }
+                const Pt q = ToPicture(in.mouseX, in.mouseY);
+                float& hx = gradHandle_ == 0 ? grad_->g.x0 : grad_->g.x1;
+                float& hy = gradHandle_ == 0 ? grad_->g.y0 : grad_->g.y1;
+                float nx = q.x, ny = q.y;
+                if (in.shift) paint::SnapTo45(gradHandle_ == 0 ? grad_->g.x1 : grad_->g.x0, gradHandle_ == 0 ? grad_->g.y1 : grad_->g.y0, nx, ny);
+                if (nx != hx || ny != hy) {
+                    hx = nx, hy = ny;
+                    RenderGradient();
+                }
+                if (c.KeyPressed(ui::Key::Escape)) {
+                    CancelGradient();
+                } else if (!in.down[0]) {
+                    drag_ = Drag::None;  // (確定はまだ: つまみで直せる)
+                }
+                break;
+            }
             case Drag::Shape:
             case Drag::Line: {
                 dragEnd_ = ToPicture(in.mouseX, in.mouseY);
@@ -1529,8 +1682,13 @@ private:
         if (c.Focused() != 0 || drag_ != Drag::None) return;
         const ui::Input& in = c.In();
         if (in.ctrl || in.alt) return;
+        if (grad_) {  // グラデーション: Enter で確定・Esc でやめる
+            if (c.KeyPressed(ui::Key::Enter)) CommitGradient();
+            if (c.KeyPressed(ui::Key::Escape)) CancelGradient();
+        }
         static constexpr std::pair<ui::Key, Tool> kKeys[]{{ui::Key::B, Tool::Pen},   {ui::Key::E, Tool::Eraser}, {ui::Key::G, Tool::Fill},
-                                                          {ui::Key::U, Tool::Shape}, {ui::Key::L, Tool::Line},   {ui::Key::H, Tool::Hand}};
+                                                          {ui::Key::U, Tool::Shape}, {ui::Key::L, Tool::Line},   {ui::Key::D, Tool::Gradient},
+                                                          {ui::Key::H, Tool::Hand}};
         for (const auto& [key, tool] : kKeys) {
             if (c.KeyPressed(key)) tools_.tool = tool;
         }
@@ -1558,6 +1716,15 @@ private:
         w::DrawCanvasPicture(c, PictureRect(), bitmap_.Get(), view_.zoom >= 2.f, view_.flipH, view_.flipV);
         HandleCanvasInput(c, area);
         DrawCursor(c, area);
+        if (grad_) {
+            const Pt s0 = ToScreen(grad_->g.x0, grad_->g.y0), s1 = ToScreen(grad_->g.x1, grad_->g.y1);
+            const ui::Input& in = c.In();
+            const int hot = drag_ == Drag::Gradient ? gradHandle_
+                          : std::hypot(in.mouseX - s1.x, in.mouseY - s1.y) <= 10.f ? 1
+                          : std::hypot(in.mouseX - s0.x, in.mouseY - s0.y) <= 10.f ? 0
+                                                                                   : -1;
+            w::DrawGradientHandles(c, s0.x, s0.y, s1.x, s1.y, hot);
+        }
         DrawHint(c, area);
         c.PopClip();
         HandleAssetDrop(c, area);
@@ -1797,7 +1964,8 @@ private:
             case Tool::Eraser: radius = tools_.eraser.size * 0.5f * view_.zoom; break;
             case Tool::Fill:
             case Tool::Shape:
-            case Tool::Line: radius = 1; break;
+            case Tool::Line:
+            case Tool::Gradient: radius = 1; break;
             case Tool::Hand: return;
         }
         if (drag_ == Drag::Paint && stringFilter_ && stringFilter_->Started()) {
@@ -1833,7 +2001,8 @@ private:
         static constexpr Item kItems[]{
             {Tool::Pen, w::Icon::Brush, TrKey(L"ペン (B)")},       {Tool::Eraser, w::Icon::Eraser, TrKey(L"消しゴム (E)")},
             {Tool::Fill, w::Icon::Fill, TrKey(L"塗りつぶし (G)")}, {Tool::Shape, w::Icon::Shapes, TrKey(L"図形 (U)")},
-            {Tool::Line, w::Icon::Line, TrKey(L"直線 (L)")},       {Tool::Hand, w::Icon::Hand, TrKey(L"手のひら (H)")},
+            {Tool::Line, w::Icon::Line, TrKey(L"直線 (L)")},       {Tool::Gradient, w::Icon::Gradient, TrKey(L"グラデーション (D)")},
+            {Tool::Hand, w::Icon::Hand, TrKey(L"手のひら (H)")},
         };
         constexpr float kSq = 34, kGap = 4, kPad = 8;
         const int cols = std::max(1, static_cast<int>((r.w - 2 * kPad + kGap) / (kSq + kGap)));
@@ -1903,6 +2072,49 @@ private:
         }
     }
 
+    // グラデーションの見本の帯と、保存したセットを選ぶ一覧・セットを作る / 直すボタン。
+    void DrawGradientChoice(ui::Context& c, Rect r) {
+        r = r.Inset(8, 4, 8, 6);
+        GradientSettings& gs = tools_.gradient;
+        auto& sets = Store().s.gradients;
+        std::vector<w::GradientBarStop> bar;
+        for (const paint::GradientStop& s : GradientNow().stops) bar.push_back({s.pos, Color{s.r, s.g, s.b, s.a}});
+        w::GradientBar(c, ui::TakeTop(r, 22), bar);
+        ui::TakeTop(r, 6);
+        if (gs.colors == GradientColors::Set) {
+            const Rect row = ui::TakeTop(r, 28);
+            const bool has = gs.set >= 0 && static_cast<size_t>(gs.set) < sets.size();
+            const std::wstring face = has ? Utf8ToWide(sets[static_cast<size_t>(gs.set)].name) : Tr(L"(セットがありません)");
+            if (w::ComboBox(c, "illust.grad.set", row, face, !sets.empty()).clicked) gradSetMenu_.OpenAt(row.x, row.Bottom() + 2);
+            if (gradSetMenu_.open) {
+                std::vector<w::MenuItem> items;
+                for (size_t i = 0; i < sets.size(); ++i) {
+                    w::MenuItem m;
+                    m.label = Utf8ToWide(sets[i].name);
+                    m.checked = static_cast<int>(i) == gs.set;
+                    items.push_back(std::move(m));
+                }
+                if (const int chosen = w::MenuPopup(c, gradSetMenu_, items, row.w); chosen >= 0) gs.set = chosen;
+            }
+            ui::TakeTop(r, 6);
+        }
+        const Rect buttons = ui::TakeTop(r, 28);
+        const std::wstring make = Tr(L"今の 2 色からセットを作る"), edit = Tr(L"セットを直す…");
+        float x = buttons.x;
+        if (w::Button(c, "illust.grad.make", {x, buttons.y, w::ButtonWidth(c, make), buttons.h}, make)) {
+            GradientSet s = GradientSetFromColors(tools_.color, tools_.subColor);
+            s.name = TrU8("セット") + " " + std::to_string(sets.size() + 1);
+            sets.push_back(std::move(s));
+            gs.set = static_cast<int>(sets.size()) - 1;
+            gs.colors = GradientColors::Set;
+            PrefsChanged();
+        }
+        x += w::ButtonWidth(c, make) + 6;
+        if (x + w::ButtonWidth(c, edit) <= buttons.Right()) {
+            if (w::Button(c, "illust.grad.edit", {x, buttons.y, w::ButtonWidth(c, edit), buttons.h}, edit)) OpenPrefsWindow(2);
+        }
+    }
+
     // ---- パネル: 道具の設定 ---------------------------------------------------------------------
     void DrawSettings(ui::Context& c, const Rect& r) {
         inspector::Block b;
@@ -1912,11 +2124,13 @@ private:
             case Tool::Fill: b.type = &reflect::TypeOf<FillSettings>(), b.object = &tools_.fill; break;
             case Tool::Shape: b.type = &reflect::TypeOf<ShapeSettings>(), b.object = &tools_.shape; break;
             case Tool::Line: b.type = &reflect::TypeOf<LineSettings>(), b.object = &tools_.line; break;
+            case Tool::Gradient: b.type = &reflect::TypeOf<GradientSettings>(), b.object = &tools_.gradient; break;
             case Tool::Hand: b.note = Tr(L"ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。"); break;
         }
         const size_t slot = static_cast<size_t>(tools_.tool);
         Rect area = r.Inset(4, 4, 4, 0);
         if (tools_.tool == Tool::Shape) DrawShapeKinds(c, ui::TakeTop(area, ShapeKindsHeight(area.w)));
+        if (tools_.tool == Tool::Gradient) DrawGradientChoice(c, ui::TakeBottom(area, tools_.gradient.colors == GradientColors::Set ? 132.f : 74.f));
         if (tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser) {
             // 筆圧の効き・カーブはイラストの設定に (道具ごと)。
             const Rect bar = ui::TakeBottom(area, 36);
@@ -1980,7 +2194,7 @@ private:
     // イラストの設定の窓 (設定そのものは Store(): この PC)。
     std::unique_ptr<editor::ToolWindow> prefsWindow_;
     int prefsTab_ = 0;
-    std::array<inspector::State, 3> prefsInspectors_;
+    std::array<inspector::State, 4> prefsInspectors_;
     w::PressurePadState pad_;
     bool prefsDirty_ = false;
     double prefsChangedAt_ = 0;
@@ -2004,7 +2218,10 @@ private:
     // 道具と色 (SaveView)
     ToolSettings tools_;
     reflect::Unknowns toolsUnknowns_;
-    std::array<inspector::State, 6> settingsInspectors_;
+    std::array<inspector::State, 7> settingsInspectors_;
+    std::optional<GradientEdit> grad_;  // 確定する前のグラデーション
+    int gradHandle_ = 1;                // 動かしているつまみ (0: 始め / 1: 終わり)
+    w::Popup gradSetMenu_;              // 保存したセットの一覧
     float hue_ = 0, sat_ = 0, val_ = 0, alpha_ = 1;
     Color shownColor_{-1, -1, -1, -1};  // (色を選ぶ部品が見せている色: 違えば HSV を合わせ直す)
     std::string hexText_;

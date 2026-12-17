@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.192",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: グラデーションの道具 (D) を足しました。直線状 / 円状・描く色 → もう 1 つの色 / 透明 / 保存したセット。確定するまで端を動かせます (Enter で確定・Esc でやめる)",
+          "en": "Illustration: added the gradient tool (D): linear or radial, draw color to other color / transparent / a saved set. The ends stay movable until you commit (Enter commits, Esc cancels)"
+        }
+      ]
+    },
+    {
       "version": "0.0.191",
       "date": "2026-12-17",
       "items": [

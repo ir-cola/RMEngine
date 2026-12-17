@@ -50,6 +50,24 @@ std::optional<paint::Raster> FakeDecode(std::string_view b) {
 
 static float RoundTenthExpect(float v) { return std::round(v * 10.f) / 10.f; }
 
+// グラデーションの色の点: 2 色 / 透明へ / 保存したセット (無い・空: 2 色)。
+RM_TEST(IllustGradientStops) {
+    using namespace rm::illustration;
+    const rm::Color draw{1, 0, 0, 1}, sub{0, 0, 1, 1};
+    auto two = GradientStops(GradientColors::ToSub, draw, sub, nullptr);
+    CHECK(two.size() == 2 && two[0].r == 1.f && two[1].b == 1.f && two[1].pos == 1.f);
+    auto clear = GradientStops(GradientColors::ToTransparent, draw, sub, nullptr);
+    CHECK(clear.size() == 2 && clear[1].r == 1.f && clear[1].a == 0.f);
+    GradientSet set;
+    set.points = {{0.f, {1, 1, 1, 1}}, {50.f, {0, 1, 0, 1}}, {100.f, {0, 0, 0, 1}}};
+    auto three = GradientStops(GradientColors::Set, draw, sub, &set);
+    CHECK(three.size() == 3 && three[1].pos == 0.5f && three[1].g == 1.f);
+    GradientSet empty;
+    CHECK(GradientStops(GradientColors::Set, draw, sub, &empty).size() == 2);
+    const GradientSet made = GradientSetFromColors(draw, sub);
+    CHECK(made.points.size() == 2 && made.points[1].pos == 100.f && made.points[1].color.b == 1.f);
+}
+
 // [ ] の太さの刻み: 10 より下は整数へ 1 ずつ・10 から上は 1.15 倍 (0.1 の桁)・1〜上限。
 RM_TEST(IllustBrushSizeBracketSteps) {
     using rm::illustration::NextBrushSize;

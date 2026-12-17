@@ -27,6 +27,23 @@ std::optional<PenReading> LegacyPenReading(const json::Value& hubDoc) {
     return std::nullopt;
 }
 
+std::vector<paint::GradientStop> GradientStops(GradientColors mode, const Color& draw, const Color& sub, const GradientSet* set) {
+    auto stop = [](float pos, const Color& c, float a) { return paint::GradientStop{pos, c.r, c.g, c.b, a}; };
+    if (mode == GradientColors::Set && set && !set->points.empty()) {
+        std::vector<paint::GradientStop> out;
+        for (const GradientPoint& p : set->points) out.push_back(stop(std::clamp(p.pos, 0.f, 100.f) / 100.f, p.color, p.color.a));
+        return out;
+    }
+    if (mode == GradientColors::ToTransparent) return {stop(0, draw, draw.a), stop(1, draw, 0.f)};
+    return {stop(0, draw, draw.a), stop(1, sub, sub.a)};
+}
+
+GradientSet GradientSetFromColors(const Color& draw, const Color& sub) {
+    GradientSet s;
+    s.points = {{0.f, draw}, {100.f, sub}};
+    return s;
+}
+
 std::optional<ToolPressure> LegacyToolPressure(const json::Value& toolJson, ToolPressure base) {
     bool any = false;
     if (const json::Value* v = toolJson.Find("pressureSize"); v && v->IsBool()) {

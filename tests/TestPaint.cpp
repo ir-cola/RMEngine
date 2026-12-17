@@ -3,6 +3,7 @@
 
 #include "Test.h"
 
+#include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/PressureCurve.h"
 #include "core/paint/Raster.h"
@@ -244,6 +245,57 @@ RM_TEST(PaintFillPolygonAntialiased) {
     }
     CHECK(std::fabs(sum - 200.0) < 6.0);
     p.End();
+}
+
+// --- グラデーション (G) ---
+
+RM_TEST(PaintGradientPositionAndColor) {
+    Gradient g{GradientShape::Linear, 10, 0, 110, 0, {}};
+    CHECK(GradientT(g, 0, 50) == 0.f);
+    CHECK(GradientT(g, 60, 99) == 0.5f);  // (向きに直角な所は同じ)
+    CHECK(GradientT(g, 500, 0) == 1.f);
+    g.shape = GradientShape::Radial;
+    CHECK(GradientT(g, 10, 50) == 0.5f);  // (中心から半径 100 の半分)
+    Gradient same{GradientShape::Linear, 5, 5, 5, 5, {}};
+    CHECK(GradientT(same, 0, 0) == 1.f);
+    // 色: 端より外は端の色、真ん中は間。透明へは色を保ったまま透明度だけ下がる (黒ずまない)。
+    const std::vector<GradientStop> rb{{1.f, 0, 0, 1, 1}, {0.f, 1, 0, 0, 1}};  // (順番がばらばらでもよい)
+    const GradientStop mid = GradientColor(rb, 0.5f);
+    CHECK(std::fabs(mid.r - 0.5f) < 1e-5f && std::fabs(mid.b - 0.5f) < 1e-5f && mid.a == 1.f);
+    CHECK(GradientColor(rb, -1.f).r == 1.f && GradientColor(rb, 2.f).b == 1.f);
+    const std::vector<GradientStop> fade{{0.f, 1, 0, 0, 1}, {1.f, 1, 0, 0, 0}};
+    const GradientStop f = GradientColor(fade, 0.75f);
+    CHECK(f.r == 1.f && std::fabs(f.a - 0.25f) < 1e-5f);
+    const std::vector<GradientStop> three{{0.f, 1, 0, 0, 1}, {0.5f, 0, 1, 0, 1}, {1.f, 0, 0, 1, 1}};
+    CHECK(GradientColor(three, 0.5f).g == 1.f && GradientColor(three, 0.25f).r == 0.5f);
+    CHECK(GradientColor({}, 0.5f).a == 0.f);
+}
+
+RM_TEST(PaintDrawGradientOverLayer) {
+    // 白 → 透明 を透明なレイヤーに: 左は白い、右は透明。
+    const Raster empty(10, 1);
+    Raster out(10, 1);
+    const Gradient g{GradientShape::Linear, 0, 0, 10, 0, {{0, 1, 1, 1, 1}, {1, 1, 1, 1, 0}}};
+    DrawGradient(empty, out, g, 1.f, false, nullptr, out.Bounds());
+    CHECK(out.At(0, 0).a > 230 && out.At(0, 0).r == 255);
+    CHECK(out.At(9, 0).a < 25);
+    // 不透明度 50%: 半分の濃さ。
+    DrawGradient(empty, out, g, 0.5f, false, nullptr, out.Bounds());
+    CHECK(out.At(0, 0).a > 115 && out.At(0, 0).a < 125);
+    // 透明の所を守る: 透明なピクセルは透明のまま、描いてある所は色だけ変わる。
+    Raster half(10, 1);
+    half.Set(0, 0, {0, 0, 0, 255});
+    const Gradient red{GradientShape::Linear, 0, 0, 10, 0, {{0, 1, 0, 0, 1}, {1, 1, 0, 0, 1}}};
+    Raster o2(10, 1);
+    DrawGradient(half, o2, red, 1.f, true, nullptr, o2.Bounds());
+    CHECK((o2.At(0, 0) == Rgba8{255, 0, 0, 255}));
+    CHECK(o2.At(5, 0).a == 0);
+    // 範囲 (clip) の外は変わらない。
+    std::vector<uint8_t> clip(10, 0);
+    clip[2] = 255;
+    Raster o3(10, 1);
+    DrawGradient(empty, o3, red, 1.f, false, &clip, o3.Bounds());
+    CHECK(o3.At(2, 0).a == 255 && o3.At(3, 0).a == 0);
 }
 
 RM_TEST(PaintEraseAndLockAlpha) {

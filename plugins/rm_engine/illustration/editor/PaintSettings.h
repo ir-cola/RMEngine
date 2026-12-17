@@ -26,6 +26,7 @@ enum class Tool {
     RM_ITEM(Label="塗りつぶし") Fill,
     RM_ITEM(Label="図形") Shape,
     RM_ITEM(Label="直線を引く") Line,
+    RM_ITEM(Label="グラデーション") Gradient,
     RM_ITEM(Label="手のひら") Hand,
 };
 
@@ -102,6 +103,28 @@ struct LineSettings {
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
 };
 
+RM_ENUM(Label="グラデーションの形")
+enum class GradientKind {
+    RM_ITEM(Label="直線状") Linear,
+    RM_ITEM(Label="円状") Radial,
+};
+
+RM_ENUM(Label="グラデーションの色")
+enum class GradientColors {
+    RM_ITEM(Label="描く色 → もう 1 つの色") ToSub,
+    RM_ITEM(Label="描く色 → 透明") ToTransparent,
+    RM_ITEM(Label="保存したセット") Set,
+};
+
+// グラデーション (2026-12-17。docs/PAINT.md 4 章)。セット (色の点の並び) はイラストの設定 (この PC) に保存する。
+RM_STRUCT(Label="グラデーション")
+struct GradientSettings {
+    RM_PROPERTY(Edit, Label="形", Tooltip="直線状: 始めの点から終わりの点の向きへ色が変わる / 円状: 始めの点が中心") GradientKind shape = GradientKind::Linear;
+    RM_PROPERTY(Edit, Label="色", Tooltip="保存したセット: いくつもの色の点 (イラストの設定のグラデーションのタブで作る)") GradientColors colors = GradientColors::ToSub;
+    RM_PROPERTY(Label="セット") int set = 0;  // (保存したセットの何番目。下の一覧で選ぶ: インスペクターには出さない)
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
+};
+
 // 数の欄の刻み (2026-12-17): 太さ (ピクセル) とレイヤーの不透明度は 0.1 刻み (Decimals=1: 打った値も 0.1 の桁まで。
 // 保存してある値は読むときに RoundTenth でそろえる)。道具の % (不透明度・硬さ)・色の許容量 (0〜255)・広げる
 // (ピクセルの数) は整数のまま。[ ] の刻みは BrushSize.h。
@@ -115,6 +138,7 @@ struct ToolSettings {
     RM_PROPERTY(Edit, Label="塗りつぶし") FillSettings fill;
     RM_PROPERTY(Edit, Label="図形") ShapeSettings shape;
     RM_PROPERTY(Edit, Label="直線を引く") LineSettings line;
+    RM_PROPERTY(Edit, Label="グラデーション") GradientSettings gradient;
     // 描く色ともう 1 つの色 (X で入れ替え)。0..1 の RGBA (ストレートアルファ)。
     RM_PROPERTY(Edit, Label="描く色") Color color{0.f, 0.f, 0.f, 1.f};
     RM_PROPERTY(Edit, Label="もう 1 つの色") Color subColor{1.f, 1.f, 1.f, 1.f};
