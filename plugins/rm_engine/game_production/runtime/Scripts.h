@@ -30,6 +30,7 @@
 #include "rm_engine/game_production/runtime/Random.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneLoad.h"
+#include "rm_engine/game_production/runtime/ScreenColor.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 
@@ -102,6 +103,8 @@ struct ScriptWorld {
     float unscaledDt = 0;
     double unscaledTime = 0;
     uint64_t frame = 0;
+    // 画面のフラッシュ (rm::Screen::Flash)。ホストが画面の一番最後に描く (ScreenFinish.h)。
+    ScreenFlash flash;
     // ゲーム画面上のマウス (ゲーム設定の 画面、DIP): ホストがスクリプトの実行前に毎フレーム設定する
     // (SetPointer)。nullopt: ゲームの上にない。
     std::optional<Vec2> pointer;

@@ -97,7 +97,24 @@ foreach ($t in $templates) {
     # exe (プロジェクトの、エンジンの) にこの PC のパスがない。UTF-8 でも UTF-16 でも調べる。
     $leak = Find-PcPath $exe[0].FullName $dir
     if ($leak) { Write-Host "NG  $($t[2]): exe にこの PC のパスが残っています: $leak"; $failed++; continue }
+    # アクセシビリティの見本: 遊ぶ人の設定 (options.json: 色覚の補正 D 型) を置いてから起動する。セーブの所は exe の名前
+    # (Accessibility Sample) のもの。前からあったファイルは起動の後に戻し、無かったものは消す。
+    $optionsFile = $null; $optionsBackup = $null; $optionsMade = $null
+    if ($t[2] -eq 'accessibility_sample') {
+        $optionsHome = Join-Path $env:LOCALAPPDATA $exe[0].BaseName
+        if (-not (Test-Path $optionsHome)) { $optionsMade = $optionsHome }
+        $saves = Join-Path $optionsHome 'Saves'
+        New-Item -ItemType Directory -Force $saves | Out-Null
+        $optionsFile = Join-Path $saves 'options.json'
+        if (Test-Path $optionsFile) { $optionsBackup = [IO.File]::ReadAllBytes($optionsFile) }
+        [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"accessibility": {"colorVision": "Deutan", "colorStrength": 100}}}', (New-Object System.Text.UTF8Encoding $false))
+    }
     $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+    if ($optionsFile) {
+        if ($optionsMade) { Remove-Item -Recurse -Force $optionsMade -ErrorAction SilentlyContinue }
+        elseif ($optionsBackup) { [IO.File]::WriteAllBytes($optionsFile, $optionsBackup) }
+        else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
+    }
     if ($r.ExitCode -ne 0) {
         Write-Host "NG  $($t[2]): ゲームが --smoke で失敗しました (終了コード $($r.ExitCode))"
         Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
@@ -126,7 +143,7 @@ foreach ($t in $templates) {
         $sound = '。BGM (bgm.wav) を読んで鳴らしました'
     }
     # アクセシビリティ (docs/ACCESSIBILITY.md): プラグインが入っていればどのゲームにも入る。見本はゲームの設定の既定の値
-    # (揺れ 40%・動きを減らす・BGM 30%・字幕) を書き出したゲームで読んで効かせ、スクリプトの字幕を出した。音のあるゲーム (game_2d) では、つなぎ (× 音) が
+    # (揺れ 40%・動きを減らす・点滅 50%・BGM 30%・字幕) を書き出したゲームで読んで効かせ、スクリプトの字幕を出した。音のあるゲーム (game_2d) では、つなぎ (× 音) が
     # 遊ぶ人の音量を音のサービスに書いた (game.log)。
     if ($t[2] -eq 'accessibility_sample' -or $t[2] -eq 'game_2d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
@@ -134,6 +151,11 @@ foreach ($t in $templates) {
         if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('アクセシビリティ: 揺れ 40%・動きを減らす・音量 100 / 30 / 100%・文字 ×1.0・字幕 あり')) { $lacks += 'ゲームの設定のアクセシビリティの既定の値を効かせていません' }
         # 字幕: 見本のスクリプトが始めに rm::Subtitle::Show で出した物 (話す人の名前つき)。
         if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('アクセシビリティ: 最初の字幕「案内: ようこそ。設定で字幕の大きさを変えられます」')) { $lacks += 'スクリプトの字幕 (rm::Subtitle::Show) が出ていません' }
+        # 点滅 (見本の既定 50%) と色覚の補正 (置いた options.json の D 型): 見本のスクリプトの rm::Screen::Flash が光り、画面の一番最後に
+        # 色の行列を掛けた (--smoke の見えない窓でも描く)。
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('・点滅 50%・色覚の補正 D 型 100%')) { $lacks += '遊ぶ人の設定 (options.json) の色覚の補正を読めていません' }
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('画面のフラッシュ: 光らせました (点滅の倍率 50%)')) { $lacks += 'rm::Screen::Flash が光っていません' }
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('色覚の補正: 画面の最後に色の行列を掛けました')) { $lacks += '色覚の補正を画面に掛けていません' }
         if ($t[2] -eq 'game_2d' -and -not $gameLog.Contains('アクセシビリティ × 音: 遊ぶ人の音量 100 / 100 / 100%')) { $lacks += 'アクセシビリティ × 音 (遊ぶ人の音量) が入っていません' }
         if ($gameLog.Contains('options.json) を読めません')) { $lacks += '遊ぶ人の設定 (options.json) を読めていません' }
         if ($lacks.Count -gt 0) {

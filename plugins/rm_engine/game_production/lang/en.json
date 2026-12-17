@@ -674,5 +674,22 @@
   "一度に出す字幕の行の数。多いときは古い物から消えます": "How many subtitle lines to show at once. The oldest go first when there are more.",
   "消える秒": "Seconds shown",
   "秒を決めなかった字幕 (会話の行・音の字幕) を出しておく秒": "How long subtitles without their own time (dialog lines, sound captions) stay.",
-  "字幕を出す場所・行の数・秒": "Where subtitles go, how many lines and for how long."
+  "字幕を出す場所・行の数・秒": "Where subtitles go, how many lines and for how long.",
+  "点滅・フラッシュ": "Flashing",
+  "画面のフラッシュ (rm::Screen::Flash) と空の雷の光の強さ (%)。100: 作ったまま、0: 光らない": "Strength of screen flashes (rm::Screen::Flash) and lightning in the sky (%). 100: as made, 0: no flashing.",
+  "色覚の補正": "Color vision correction",
+  "見分けにくい色の差を、見分けやすい色へ移します (画面全体: 3D・2D・UI)": "Moves color differences that are hard to tell apart into colors that are easier to see (whole screen: 3D, 2D and UI).",
+  "補正の強さ": "Correction strength",
+  "色覚の補正の強さ (%)": "Strength of the color vision correction (%).",
+  "色覚の補正と強さ": "Color vision correction and its strength.",
+  "色覚": "Color vision",
+  "P 型 (1 型・赤)": "Protan (red)",
+  "D 型 (2 型・緑)": "Deutan (green)",
+  "T 型 (3 型・青)": "Tritan (blue)",
+  "見え方: P 型": "View: Protan",
+  "見え方: D 型": "View: Deutan",
+  "見え方: T 型": "View: Tritan",
+  "見え方: そのまま": "View: normal",
+  "見え方を確かめる: 押すたびに そのまま → P 型 (赤) → D 型 (緑) → T 型 (青)。Play 中のゲームビューに色覚の見え方の真似を掛け、色の分かれ方を確かめます (補正ではありません)。保存しません": "Check how it looks: each click cycles normal → Protan (red) → Deutan (green) → Tritan (blue). Simulates color vision deficiency on the game view during Play so you can check that colors stay distinct (this is not the correction). Not saved.",
+  "なし": "None"
 }

@@ -2302,10 +2302,20 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **GLB を書く** — glTF 2.0 のバイナリ: 12 バイトの頭・JSON の塊 (4 バイトにそろえる空白)・BIN の塊 (頂点・UV・番号・絵の PNG / JPEG)。glTF は右手系なので X を反転し、三角形の向きも逆にする (読むときの既定と対)
 - **どこ** — `plugins/rm_engine/mesh_edit/runtime/Slice.*`・`Polygon.*`・`GlbWrite.*` (純粋)、`game_x_mesh_edit/runtime/SliceScene.*` (物を分ける)・`ScriptSlice.*`・`sdk/RMSlice.h`、`game_x_3d/runtime/MadeMeshes.*` (その場で作った形)、`tests/TestMeshEdit.cpp`・`TestSliceScene.cpp`
 
+### 色覚の補正: Machado (2009) の見え方の真似・daltonize・Direct2D の ColorMatrix で画面の最後に 1 回 (2026-12-17。版 0.0.191。docs/ACCESSIBILITY.md 2-d)
+
+- **何か** — 色の見分けにくさ (P 型・D 型・T 型) を持つ遊ぶ人のために、ゲームの画面全体 (3D・2D・UI) の色を少し動かす。作る人には逆に「その見え方の真似」を掛けて、色の分かれ方を確かめてもらう
+- **見え方の真似 (Machado, Oliveira, Fernandes 2009)** — 目の 3 つの錐体の感じ方のずれを、RGB の 3×3 の行列 1 つで近似する。重さ (0〜1) は単位行列と混ぜる。どの行も和が 1 なので灰色 (r = g = b) は変わらない
+- **補正 (daltonize)** — 真似で失われる差 (元 − 真似 = (I − S) c) を、まだ見分けられる軸へ足す: M = I + E (I − S)。赤と緑が近くなる P・D 型は緑と青へ、青と黄の T 型は赤と緑へ移す。これも 3×3 の行列 1 つで、強さは単位行列と混ぜる
+- **画面の最後に掛ける** — 描き終えた画面の場所を写し (ID2D1Bitmap1::CopyFromBitmap)、Direct2D の ColorMatrix エフェクト (5×4 の行列。行ベクトル × 行列なので 3×3 は転置して入れる) を通して、同じ所へ上書き (D2D1_COMPOSITE_MODE_SOURCE_COPY) で描き戻す。単位行列なら何もしない
+- **画面のフラッシュ** — 色を強さ × 残りの割合で全体に重ねるだけ。時間はゲームの時間の倍率を掛けない秒。遊ぶ人の「点滅・フラッシュ」(倍率) は、このフラッシュと空の雷の光に掛ける
+- **どこ** — `plugins/rm_engine/game_production/runtime/ScreenColor.*` (純粋)・`ScreenFinish.*` (描く)・`ScriptScreen.*`・`sdk/RMScreen.h`、`accessibility/runtime/Register.cpp` (遊ぶ人の値を書く)、`tests/TestAccessibility.cpp`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 色覚の補正 (Machado 2009 の見え方の真似・daltonize・Direct2D の ColorMatrix で画面の最後に 1 回) と画面のフラッシュ を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
 | 2026-12-16 | 向心 Catmull-Rom で点の間を曲線にする・ペンのメッセージを自分で読む (ui::PenRouter)・WIC の PNG が RGBA を受け取らないこと を足した |

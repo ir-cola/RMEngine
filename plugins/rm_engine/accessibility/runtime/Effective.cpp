@@ -19,6 +19,11 @@ AccessibilityOptions EffectiveOptions(const AccessibilitySettings& game, const A
         const game_production::AccessibilityShown& shown = game.shown;
         if (shown.shake) o.shake = player->shake;
         if (shown.reduceMotion) o.reduceMotion = player->reduceMotion;
+        if (shown.flash) o.flash = player->flash;
+        if (shown.colorVision) {
+            o.colorVision = player->colorVision;
+            o.colorStrength = player->colorStrength;
+        }
         if (shown.volume) {
             o.volumeMaster = player->volumeMaster;
             o.volumeMusic = player->volumeMusic;
@@ -35,6 +40,9 @@ AccessibilityOptions EffectiveOptions(const AccessibilitySettings& game, const A
         }
     }
     o.shake = Percent(o.shake, 100);
+    o.flash = Percent(o.flash, 100);
+    o.colorStrength = Percent(o.colorStrength, 100);
+    if (o.colorVision != ColorVision::Protan && o.colorVision != ColorVision::Deutan && o.colorVision != ColorVision::Tritan) o.colorVision = ColorVision::None;
     o.volumeMaster = Percent(o.volumeMaster, 100);
     o.volumeMusic = Percent(o.volumeMusic, 100);
     o.volumeEffects = Percent(o.volumeEffects, 100);
@@ -52,9 +60,14 @@ AccessibilityOptions CurrentOptions(const game_production::ScriptWorld* world, c
 }
 
 std::string Describe(const AccessibilityOptions& o) {
-    return std::format("揺れ {:.0f}%・{}・音量 {:.0f} / {:.0f} / {:.0f}%・文字 ×{:.1f}・字幕 {}", o.shake, o.reduceMotion ? "動きを減らす" : "動きはそのまま",
-                       o.volumeMaster, o.volumeMusic, o.volumeEffects, o.textScale,
-                       !o.subtitles ? "なし" : o.soundCaptions ? (o.soundDirection ? "あり (音・向きも)" : "あり (音も)") : "あり");
+    const char* vision = o.colorVision == ColorVision::Protan   ? "P 型"
+                         : o.colorVision == ColorVision::Deutan ? "D 型"
+                         : o.colorVision == ColorVision::Tritan ? "T 型"
+                                                                : "";
+    const std::string color = *vision ? std::format("{} {:.0f}%", vision, o.colorStrength) : std::string("なし");
+    return std::format("揺れ {:.0f}%・{}・音量 {:.0f} / {:.0f} / {:.0f}%・文字 ×{:.1f}・字幕 {}・点滅 {:.0f}%・色覚の補正 {}", o.shake,
+                       o.reduceMotion ? "動きを減らす" : "動きはそのまま", o.volumeMaster, o.volumeMusic, o.volumeEffects, o.textScale,
+                       !o.subtitles ? "なし" : o.soundCaptions ? (o.soundDirection ? "あり (音・向きも)" : "あり (音も)") : "あり", o.flash, color);
 }
 
 }  // namespace rm::accessibility

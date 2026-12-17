@@ -9,6 +9,7 @@
 // 遊ぶ人が変えた値は、セーブの所の options.json の組 "accessibility" (PlayerOptions.h)。
 
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/ScreenColor.h"
 
 namespace rm::game_production {
 
@@ -19,6 +20,12 @@ struct AccessibilityOptions {
     float shake = 100;
     RM_PROPERTY(Edit, Label="動きを減らす", Tooltip="動きのブレと被写界深度を切り、UI の出る・消える動きを短くします")
     bool reduceMotion = false;
+    RM_PROPERTY(Edit, Label="点滅・フラッシュ", Min=0, Max=100, Step=1, Tooltip="画面のフラッシュ (rm::Screen::Flash) と空の雷の光の強さ (%)。100: 作ったまま、0: 光らない")
+    float flash = 100;
+    RM_PROPERTY(Edit, Label="色覚の補正", Tooltip="見分けにくい色の差を、見分けやすい色へ移します (画面全体: 3D・2D・UI)")
+    ColorVision colorVision = ColorVision::None;
+    RM_PROPERTY(Edit, Label="補正の強さ", Min=0, Max=100, Step=5, Tooltip="色覚の補正の強さ (%)")
+    float colorStrength = 100;
     RM_PROPERTY(Edit, Label="音量 (全体)", Min=0, Max=100, Step=1, Tooltip="ゲームの音すべての大きさ (%)。ゲームの設定の音量に掛けます")
     float volumeMaster = 100;
     RM_PROPERTY(Edit, Label="音量 (BGM)", Min=0, Max=100, Step=1, Tooltip="BGM の大きさ (%)")
@@ -46,6 +53,8 @@ RM_STRUCT(Label="遊ぶ人に見せる項目")
 struct AccessibilityShown {
     RM_PROPERTY(Edit, Label="画面の揺れ") bool shake = true;
     RM_PROPERTY(Edit, Label="動きを減らす") bool reduceMotion = true;
+    RM_PROPERTY(Edit, Label="点滅・フラッシュ") bool flash = true;
+    RM_PROPERTY(Edit, Label="色覚の補正", Tooltip="色覚の補正と強さ") bool colorVision = true;
     RM_PROPERTY(Edit, Label="音量") bool volume = true;
     RM_PROPERTY(Edit, Label="文字の大きさ") bool textScale = true;
     RM_PROPERTY(Edit, Label="字幕", Tooltip="字幕のオン / オフ・大きさ・背景・名前・音の字幕・音の向き") bool subtitles = true;

@@ -5,6 +5,7 @@
 #include "rm_engine/game_production/runtime/CameraShake.h"
 #include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_production/runtime/ScreenColor.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 
 #include <cmath>
@@ -16,12 +17,17 @@ namespace rm::accessibility {
 
 namespace gp = game_production;
 
-AccessibilityService::~AccessibilityService() { gp::ResetComfort(); }
+AccessibilityService::~AccessibilityService() {
+    gp::ResetComfort();
+    gp::ResetScreenFinish();
+}
 
 void AccessibilityService::Frame(const gp::PlayFrame& f) {
     options_ = CurrentOptions(f.world, host_.settings);
     gp::SetShakeScale(Fraction(options_.shake));
     gp::SetReduceMotion(options_.reduceMotion);
+    gp::SetFlashScale(Fraction(options_.flash));
+    gp::SetScreenColor(gp::CorrectVision(options_.colorVision, Fraction(options_.colorStrength)));
     if (std::string line = Describe(options_); line != told_) {  // (変わったときだけ知らせる)
         if (host_.log) host_.log(0, "アクセシビリティ: " + line);
         told_ = std::move(line);

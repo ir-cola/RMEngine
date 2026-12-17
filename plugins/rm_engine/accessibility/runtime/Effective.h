@@ -17,6 +17,7 @@ namespace rm::accessibility {
 
 using game_production::AccessibilityOptions;
 using game_production::AccessibilitySettings;
+using game_production::ColorVision;
 
 // 遊ぶ人の組の名前 (options.json の groups のキー・rm::Options の第 1 引数)。
 inline constexpr char kGroupName[] = "accessibility";

@@ -13,9 +13,12 @@
 #include "rm_engine/game_production/runtime/CameraShake.h"
 #include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_production/runtime/ScreenColor.h"
+#include "rm_engine/game_production/runtime/ScriptScreen.h"
 #include "rm_engine/game_production/runtime/ScriptOptions.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/sdk/RMOptionsAbi.h"
+#include "rm_engine/game_production/runtime/sdk/RMScreenAbi.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
 #include "rm_engine/game_ui/runtime/UiLayout.h"
 
@@ -325,4 +328,80 @@ RM_TEST(Subtitles_SoundDirection) {
     CHECK(SoundCaption("足音", SoundSide::Left) == "← [足音]" && SoundCaption("足音", SoundSide::Right) == "[足音] →");
     CHECK(SoundCaption("足音", SoundSide::Front) == "↑ [足音]" && SoundCaption("足音", SoundSide::Back) == "↓ [足音]");
     CHECK(SoundCaption("足音", SoundSide::None) == "[足音]" && SoundCaption("", SoundSide::Left).empty());
+}
+
+RM_TEST(ScreenColor_VisionMatrices) {
+    // 強さ 0 は元のまま・灰色は変わらない (行の和が 1)・なし は単位行列。
+    for (ColorVision v : {ColorVision::Protan, ColorVision::Deutan, ColorVision::Tritan}) {
+        CHECK(IsIdentity(SimulateVision(v, 0)) && IsIdentity(CorrectVision(v, 0)));
+        CHECK(!IsIdentity(SimulateVision(v, 1)) && !IsIdentity(CorrectVision(v, 1)));
+        for (float s : {0.5f, 1.f}) {
+            for (const ColorMatrix3& m : {SimulateVision(v, s), CorrectVision(v, s)}) {
+                for (float g : {0.f, 0.25f, 1.f}) {
+                    const Color o = Apply(m, Color{g, g, g, 0.5f});
+                    CHECK(std::fabs(o.r - g) < 1e-3f && std::fabs(o.g - g) < 1e-3f && std::fabs(o.b - g) < 1e-3f && o.a == 0.5f);
+                }
+            }
+        }
+    }
+    CHECK(IsIdentity(SimulateVision(ColorVision::None, 1)) && IsIdentity(CorrectVision(ColorVision::None, 1)));
+    // 範囲の外の強さは 0..1 に収める。
+    CHECK(SimulateVision(ColorVision::Deutan, 5) == SimulateVision(ColorVision::Deutan, 1));
+    // P 型の真似では赤と緑が近くなり、補正の後の真似では離れる (赤と緑を見分けやすくなる)。
+    const auto dist = [](Color a, Color b) { return std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b); };
+    const Color red{0.8f, 0.2f, 0.1f, 1}, green{0.3f, 0.6f, 0.1f, 1};
+    const ColorMatrix3 sim = SimulateVision(ColorVision::Protan, 1);
+    const ColorMatrix3 fixedThenSim = Multiply(sim, CorrectVision(ColorVision::Protan, 1));
+    CHECK(dist(Apply(fixedThenSim, red), Apply(fixedThenSim, green)) > dist(Apply(sim, red), Apply(sim, green)));
+    // Multiply は右を先に掛ける。
+    const ColorMatrix3 c = CorrectVision(ColorVision::Tritan, 1);
+    const Color x = Apply(Multiply(sim, c), red), y = Apply(sim, Apply(c, red));
+    CHECK(dist(x, y) < 1e-5f);
+    CHECK(FinishMatrix(c, ColorVision::None) == c && FinishMatrix(c, ColorVision::Protan) == Multiply(sim, c));
+}
+
+RM_TEST(ScreenColor_Flash) {
+    ScreenFlash f;
+    CHECK(FlashColor(f, 0, 1).a == 0);
+    StartFlash(f, Color{1, 0, 0, 1}, 0.8f, 2, 10);
+    CHECK(std::fabs(FlashColor(f, 10, 1).a - 0.8f) < 1e-5f && FlashColor(f, 10, 1).r == 1);
+    CHECK(std::fabs(FlashColor(f, 11, 1).a - 0.4f) < 1e-5f);  // 半分で半分
+    CHECK(std::fabs(FlashColor(f, 11, 0.5f).a - 0.2f) < 1e-5f);  // 点滅を弱める 50%
+    CHECK(FlashColor(f, 11, 0).a == 0 && FlashColor(f, 12, 1).a == 0 && FlashColor(f, 9, 1).a == 0);
+    StartFlash(f, Color{1, 1, 1, 1}, 9, 1000, 0);  // 強さ 1・秒 60 まで
+    CHECK(f.strength == 1 && f.seconds == 60);
+    StartFlash(f, Color{1, 1, 1, 1}, 1, 0, 0);  // 秒 0: 止める
+    CHECK(FlashColor(f, 0, 1).a == 0);
+    SetFlashScale(2);
+    CHECK(FlashScale() == 1);
+    SetFlashScale(0.3f);
+    CHECK(FlashScale() == 0.3f);
+    SetScreenColor(CorrectVision(ColorVision::Deutan, 1));
+    ResetScreenFinish();
+    CHECK(FlashScale() == 1 && IsIdentity(ScreenColor()));
+}
+
+RM_TEST(ScreenColor_ScriptFlashAndPlayerItems) {
+    // rm::Screen::Flash は ScriptWorld::flash に (時間の倍率を掛けない秒で)。
+    ScriptWorld world;
+    world.unscaledTime = 5;
+    const auto* api = static_cast<const RmScreenApi*>(ScriptScreenPart().table);
+    CHECK(std::string(ScriptScreenPart().name) == RM_PART_SCREEN);
+    api->flash(&world, 1, 1, 1, 1, 0.5f, 1);
+    CHECK(world.flash.start == 5 && std::fabs(FlashColor(world.flash, 5.5, 1).a - 0.25f) < 1e-5f);
+    // 遊ぶ人の点滅と色覚: 見せない項目はゲームの既定。範囲の外は収める。
+    AccessibilitySettings game;
+    game.defaults.flash = 40;
+    AccessibilityOptions player;
+    player.flash = 250;
+    player.colorVision = ColorVision::Deutan;
+    player.colorStrength = -5;
+    AccessibilityOptions o = accessibility::EffectiveOptions(game, &player);
+    CHECK(o.flash == 100 && o.colorVision == ColorVision::Deutan && o.colorStrength == 0);
+    CHECK(accessibility::Describe(o).find("点滅 100%・色覚の補正 D 型 0%") != std::string::npos);
+    game.shown.flash = false;
+    game.shown.colorVision = false;
+    o = accessibility::EffectiveOptions(game, &player);
+    CHECK(o.flash == 40 && o.colorVision == ColorVision::None);
+    CHECK(accessibility::Describe(o).find("色覚の補正 なし") != std::string::npos);
 }

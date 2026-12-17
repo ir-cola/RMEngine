@@ -8,7 +8,7 @@
     "accessibility"
   ],
   "name": "アクセシビリティの見本",
-  "description": "遊ぶ人の設定 (アクセシビリティ) の見本。ゲームの設定 ▸ ゲーム設定 ▸ アクセシビリティで、既定の値 (画面の揺れ 40%・動きを減らす・BGM 30%・字幕) と遊ぶ人に見せる項目を決めてあります。始めにスクリプトが字幕を 1 つ出します。遊ぶ人が変えた値はセーブの所の options.json に残ります。",
+  "description": "遊ぶ人の設定 (アクセシビリティ) の見本。ゲームの設定 ▸ ゲーム設定 ▸ アクセシビリティで、既定の値 (画面の揺れ 40%・動きを減らす・点滅 50%・BGM 30%・字幕) と遊ぶ人に見せる項目を決めてあります。始めにスクリプトが字幕を 1 つ出し、画面を白く光らせます (rm::Screen::Flash)。遊ぶ人が変えた値はセーブの所の options.json に残ります。",
   "order": 5,
   "plugins": [
     {
@@ -37,12 +37,14 @@
         "software": "game",
         "data": {
           "settings": {
+            "title": "Accessibility Sample",
             "space": "2d",
             "startCamera": 1,
             "accessibility": {
               "defaults": {
                 "shake": 40,
                 "reduceMotion": true,
+                "flash": 50,
                 "volumeMusic": 30
               }
             }

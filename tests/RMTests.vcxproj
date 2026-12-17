@@ -337,6 +337,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerComfort.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptOptions.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScreenColor.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptScreen.cpp" />
     <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Effective.cpp" />
     <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Subtitles.cpp" />
     <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\ScriptSubtitle.cpp" />

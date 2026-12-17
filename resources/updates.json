@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: アクセシビリティに「色覚の補正」(P 型・D 型・T 型と強さ) と「点滅・フラッシュ」を足しました。スクリプトから rm::Screen::Flash で画面を光らせられます",
+          "en": "Game: Accessibility now has color vision correction (Protan, Deutan, Tritan and strength) and Flashing. Scripts can flash the screen with rm::Screen::Flash"
+        },
+        {
+          "ja": "ゲーム: 上の帯の「見え方」で、Play 中のゲームビューに色覚の見え方の真似を掛けて、色の分かれ方を確かめられます",
+          "en": "Game: the \"View\" button in the top bar simulates color vision deficiency on the game view during Play, to check that colors stay distinct"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

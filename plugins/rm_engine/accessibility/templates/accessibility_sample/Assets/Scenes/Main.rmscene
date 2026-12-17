@@ -69,7 +69,8 @@
           "data": {
             "line": "ようこそ。設定で字幕の大きさを変えられます",
             "speaker": "案内",
-            "seconds": 6
+            "seconds": 6,
+            "flash": 0.6
           }
         }
       ]

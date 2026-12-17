@@ -43,6 +43,7 @@
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 #include "base/Version.h"
+#include "rm_engine/game_production/runtime/ScreenFinish.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <cstdlib>
@@ -1326,7 +1327,28 @@ public:
                                            : Tr(L"Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)"))) {
             scripts_.ToggleDebugger();
         }
-        if (r.Right() - x > 80) {
+        // 見え方を確かめる (docs/ACCESSIBILITY.md 2-d): 色覚の見え方の真似を Play 中のゲームビューに掛ける。保存しない。
+        float right = r.Right();
+        if (r.Right() - x > 260) {
+            const Rect vision{r.Right() - 148, y, 140, 26};
+            right = vision.x - 4;
+            const ColorVision now = VisionPreview();
+            const std::wstring label = now == ColorVision::Protan   ? Tr(L"見え方: P 型")
+                                       : now == ColorVision::Deutan ? Tr(L"見え方: D 型")
+                                       : now == ColorVision::Tritan ? Tr(L"見え方: T 型")
+                                                                    : Tr(L"見え方: そのまま");
+            if (editor::w::Button(c, "vision_preview", vision, label,
+                                  now == ColorVision::None ? editor::w::ButtonKind::Secondary : editor::w::ButtonKind::Primary)) {
+                SetVisionPreview(now == ColorVision::None     ? ColorVision::Protan
+                                 : now == ColorVision::Protan ? ColorVision::Deutan
+                                 : now == ColorVision::Deutan ? ColorVision::Tritan
+                                                              : ColorVision::None);
+            }
+            if (c.IsHovered(vision)) {
+                editor::w::Tooltip(c, Tr(L"見え方を確かめる: 押すたびに そのまま → P 型 (赤) → D 型 (緑) → T 型 (青)。Play 中のゲームビューに色覚の見え方の真似を掛け、色の分かれ方を確かめます (補正ではありません)。保存しません"));
+            }
+        }
+        if (right - x > 80) {
             ui::TextStyle ts;
             ts.size = 12;
             ts.color = theme::Text;
@@ -1347,7 +1369,7 @@ public:
             } else if (scripts_.Building()) {
                 text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
             }
-            if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
+            if (!text.empty()) c.P().Text({x + 8, r.y, right - x - 16, r.h}, text, ts);
         }
     }
 
@@ -1873,6 +1895,7 @@ private:
         world.sceneAsked = -1;
         world.quitAsked = false;
         world.told.clear();  // (1 回だけの知らせ: Play ごとにもう一度)
+        world.flash = {};  // (前の Play の rm::Screen::Flash: 時間が 0 に戻るので残すと後で光る)
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();
@@ -2583,8 +2606,12 @@ private:
         for (const auto& s : screenDrawers_) s->Draw(f);
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
         transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
+        // 一番最後に: 画面のフラッシュと色覚の補正 (書き出したゲームと同じ 1 本)。見え方の真似 (帯の「見え方」) は Play 中だけ。
+        Color flash{0, 0, 0, 0};
+        if (Running()) flash = FlashColor(scripts_.World().flash, scripts_.World().unscaledTime, FlashScale());
+        finish_.Draw(f, flash, Running() ? FinishMatrix(ScreenColor(), VisionPreview()) : ColorMatrix3{});
         c.P().PopClip();
-        if (preview_.Active() || scripts_.World().transition.Active()) c.RequestAnimation();
+        if (preview_.Active() || scripts_.World().transition.Active() || flash.a > 0) c.RequestAnimation();
     }
 
     // --- 部品のパネルの試し見 (ComponentPanelHost: 道に沿って動く) ------------------------------------------
@@ -4868,6 +4895,7 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
     // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
     TransitionDrawer transition_;
+    ScreenFinishDrawer finish_;  // (一番最後: フラッシュ・色覚の補正・見え方の真似)
     PictureTargets pictures_;  // 映す絵の GPU の絵 (ゲームビューが描き込み、ゲーム UI とマテリアルが読む)
     TransitionRun preview_;
     // 部品のパネルの試し見 (ComponentPanelHost::hold: 道に沿って動く)。Undo に積まない一時の書き換えと、その戻し方。

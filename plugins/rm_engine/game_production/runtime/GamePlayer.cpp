@@ -13,6 +13,7 @@
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_production/runtime/ScreenFinish.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <algorithm>
@@ -375,6 +376,16 @@ public:
         f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
         for (const auto& s : screenDrawers_) s->Draw(f);
         transition_.Draw(f, world_.transition);
+        // 一番最後に: 画面のフラッシュと色覚の補正 (エディターのゲームビューと同じ 1 本: ScreenFinishDrawer)。
+        const Color flash = FlashColor(world_.flash, world_.unscaledTime, FlashScale());
+        if (flash.a > 0 && !toldFlash_) {
+            toldFlash_ = true;
+            host_.Log(0, std::format("画面のフラッシュ: 光らせました (点滅の倍率 {:.0f}%)", FlashScale() * 100));
+        }
+        if (finish_.Draw(f, flash, FinishMatrix(ScreenColor(), ColorVision::None)) && !toldColor_) {
+            toldColor_ = true;
+            host_.Log(0, "色覚の補正: 画面の最後に色の行列を掛けました");
+        }
     }
 
     void Stop() override {
@@ -472,6 +483,8 @@ private:
     std::vector<std::unique_ptr<GameDrawer>> overlays_;
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
     TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
+    ScreenFinishDrawer finish_;                                  // 一番最後 (フラッシュ・色覚の補正)
+    bool toldFlash_ = false, toldColor_ = false;                 // (ログに 1 回だけ)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
     std::vector<ScreenView> views_;                             // このフレームに描くもの (GameDrawFrame::views)
     PictureTargets pictures_;                                   // 映す絵の GPU の絵 (描き手が描き、ゲーム UI が読む)

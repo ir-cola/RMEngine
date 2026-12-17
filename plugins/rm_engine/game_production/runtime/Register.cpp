@@ -4,6 +4,7 @@
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_production/runtime/ScriptOptions.h"
+#include "rm_engine/game_production/runtime/ScriptScreen.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 
@@ -24,6 +25,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kSceneSettingPoint, kSplit);
     // スクリプトの遊ぶ人の設定 (sdk/RMOptions.h: options.json。組はプラグインが kPlayerOptionPoint に出す)。
     registry.Contribute(kScriptApiPoint, ScriptOptionsPart());
+    // スクリプトの画面のフラッシュ (sdk/RMScreen.h。描くのは ScreenFinish)。
+    registry.Contribute(kScriptApiPoint, ScriptScreenPart());
 }
 
 }  // namespace rm::game_production
