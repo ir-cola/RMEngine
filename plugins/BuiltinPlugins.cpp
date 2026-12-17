@@ -109,6 +109,8 @@
 #include "rm_engine/accessibility_x_audio/runtime/Id.h"
 #include "rm_engine/accessibility_x_dialog/runtime/Id.h"
 #include "rm_engine/accessibility_x_game_ui/runtime/Id.h"
+#include "rm_engine/achievements/editor/Connector.h"
+#include "rm_engine/achievements/runtime/Id.h"
 #include "rm_engine/debug_console/editor/Connector.h"
 #include "rm_engine/debug_console/runtime/Id.h"
 #include "rm_engine/game_dialog/editor/Connector.h"
@@ -200,6 +202,7 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {accessibility_x_audio::kPluginId, nullptr},    // 遊ぶ人の音量・音の字幕 (ランタイムだけ)
         {accessibility_x_game_ui::kPluginId, nullptr},  // 遊ぶ人の文字の大きさ (ランタイムだけ)
         {accessibility_x_dialog::kPluginId, nullptr},   // 会話の行を字幕に (ランタイムだけ)
+        {achievements::kPluginId, &achievements::RegisterEditor},  // 実績: 作成 ▸ 実績の一覧・パネル「実績」
         {debug_console::kPluginId, &debug_console::RegisterEditor},  // デバッグコンソール: Play 中の ` で開く・書き出しの「入れる」
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},

@@ -3,6 +3,44 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.223",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: 取ると画面の隅に札 (絵・「実績を解除」・名前) がすべって出ます。位置と秒はパネル「実績」で。エディターの Play でも書き出したゲームでも同じ札です。Steam などのつなぎが自分の知らせを出すときは出しません",
+          "en": "Achievements: unlocking now slides a card (picture, \"Achievement unlocked\", name) into a screen corner. Set the corner and time in the Achievements panel. The same card shows in the editor's Play and in exported games, and stays hidden when a connection such as Steam shows its own notice"
+        },
+        {
+          "ja": "実績: 書き出すとき、一覧の問題 (ID の決まり・重なり) とスクリプトが使う一覧に無い ID (Unlock(\"…\") の打ち間違い) があれば止めて知らせます",
+          "en": "Achievements: export now stops and tells you when the list has problems (ID rules, duplicates) or a script uses an ID that is not in the list (a typo in Unlock(\"…\"))"
+        },
+        {
+          "ja": "実績: テンプレート「実績の見本」を足しました (始める・Space でコイン・2 回目に開くと隠し実績)",
+          "en": "Achievements: added the Achievement sample template (start, coins with Space, a hidden achievement on the second launch)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.222",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: パネル「実績」を足しました。実績を上から並べて ID・名前・説明 (言語ごと)・目標・隠す・絵 2 枚を書き、知らせの位置と時間も決められます。エディターの Play で取った記録 (取った日時・進み具合) が見え、「取り消す」で戻せます。ID の決まりと Steam の絵の大きさ (256 x 256) も知らせます",
+          "en": "Achievements: added the Achievements panel. List achievements top to bottom and write the ID, name, description (per language), goal, hidden flag and two pictures, and choose the notice position and time. It shows the editor Play's record (when unlocked, progress) and Clear undoes it. It also flags ID rule problems and Steam's picture size (256 x 256)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.221",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: プラグイン「実績」を足しました。作成 ▸ 実績の一覧 で一覧を作り、ゲームの設定の「実績の一覧」に選ぶと、スクリプトの rm::Achievements::Unlock / AddProgress で取れます (解除だけ・進み具合つき・隠し。形は Steam の実績に合わせてあります)。記録はセーブと同じ所に残ります",
+          "en": "Achievements: added the Achievements plugin. Create ▸ Achievement list makes a list; choose it in the game settings' Achievement list and scripts unlock with rm::Achievements::Unlock / AddProgress (plain, with progress, or hidden; shaped like Steam achievements). The record is kept next to the saves"
+        }
+      ]
+    },
+    {
       "version": "0.0.220",
       "date": "2026-12-17",
       "items": [

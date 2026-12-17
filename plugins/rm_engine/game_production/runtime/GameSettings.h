@@ -289,6 +289,8 @@ struct GameSettings {
     // プラグインが足す欄 (GameSettingParts.h: ドット絵の「ドットの画面」…)。ファイルの "parts" に書く: 保存と読み込みは
     // 下の SaveGameSettings / LoadGameSettings を通す (reflect::Save / Load はこれを書かない・読まない)。
     RM_TRANSIENT() GameSettingParts parts;
+    // 実績の一覧 (.rmachievements: プラグイン「実績」が読む。docs/ACHIEVEMENTS.md)。パネル「実績」が初めて行を足すときに作って入れる。
+    RM_PROPERTY(Edit, Label="実績の一覧", Tooltip="ゲームの実績の一覧のファイル (パネル「実績」で作って書きます)。空: 実績なし", AssetKind=".rmachievements") AssetRef achievements;
 };
 
 // ゲームの設定の JSON (プラグインの欄 "parts" も)。`unknowns`: 知らないキー (reflect::Save / Load と同じ)。

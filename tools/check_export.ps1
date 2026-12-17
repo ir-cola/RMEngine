@@ -39,6 +39,7 @@ $templates = @(
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample'),
+    @('rm_engine', 'achievements', 'achievements_sample'),
     @('rm_engine', 'particles_x_2d', 'particles_2d'),
     @('rm_engine', 'genre_stg', 'stg_2d'),
     @('rm_engine', 'genre_puzzle', 'puzzle_2d'),
@@ -117,6 +118,9 @@ foreach ($t in $templates) {
         if (Test-Path $optionsFile) { $optionsBackup = [IO.File]::ReadAllBytes($optionsFile) }
         [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"accessibility": {"colorVision": "Deutan", "colorStrength": 100, "toggleActions": "Run"}}}', (New-Object System.Text.UTF8Encoding $false))
     }
+    # 実績の見本: 1 回目は記録の無い所から始める (この PC の %LOCALAPPDATA%\<exe の名前>\Saves の achievements.json を消す)。
+    $achievementsFile = Join-Path $env:LOCALAPPDATA "$($exe[0].BaseName)\Saves\achievements.json"
+    if ($t[2] -eq 'achievements_sample' -and (Test-Path $achievementsFile)) { Remove-Item -Force $achievementsFile }
     $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
     if ($optionsFile) {
         if ($optionsMade) { Remove-Item -Recurse -Force $optionsMade -ErrorAction SilentlyContinue }
@@ -434,6 +438,35 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。デバッグコンソールが入り、スクリプトがコマンドを足して動かしました'
+    }
+    # 実績の見本 (docs/ACHIEVEMENTS.md): ゲームの設定の「実績の一覧」が書き出しに入り、プラグイン 実績 がゲームに入った。
+    # 1 回目: 見本のスクリプト (AchievementSample。Scripts.dll) が rm::Achievements::Unlock で「first_clear」を取り、
+    # この PC の Saves に achievements.json を書いた。2 回目: その記録を読み、取ってあるので隠し実績「secret_room」を取った (game.log)。
+    if ($t[2] -eq 'achievements_sample') {
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $lacks = @()
+        if ($gameLog -notmatch 'プラグイン: rm_engine / achievements') { $lacks += '実績のプラグインがゲームに入っていません' }
+        if ($gameLog -notmatch '実績の見本: まだ何も取っていません') { $lacks += '1 回目が記録の無い所から始まっていません' }
+        if ($gameLog -notmatch '実績を取りました: first_clear') { $lacks += 'スクリプトの rm::Achievements::Unlock で first_clear を取っていません' }
+        if (-not (Test-Path $achievementsFile)) { $lacks += "記録 ($achievementsFile) を書いていません" }
+        if ($lacks.Count -eq 0) {
+            $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+            $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+            if ($r.ExitCode -ne 0) { $lacks += "2 回目の --smoke が失敗しました (終了コード $($r.ExitCode))" }
+            if ($gameLog -notmatch '実績の見本: 前の記録を読みました') { $lacks += '2 回目に前の記録を読んでいません' }
+            if ($gameLog -notmatch '実績を取りました: secret_room') { $lacks += '2 回目に隠し実績 secret_room を取っていません' }
+            $saved = if (Test-Path $achievementsFile) { [IO.File]::ReadAllText($achievementsFile, $utf8) } else { '' }
+            if (-not ($saved.Contains('first_clear') -and $saved.Contains('secret_room'))) { $lacks += '記録に first_clear と secret_room がありません' }
+        }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        if (Test-Path $achievementsFile) { Remove-Item -Force $achievementsFile }  # (この PC に検査の記録を残さない)
+        $sound = '。スクリプトが実績 first_clear を取ってこの PC に記録し、2 回目の起動でそれを読んで隠し実績 secret_room を取りました'
     }
     # 書き出しの「デバッグコンソールを入れる」がオフ (既定) のゲームには、コンソールのコードが入らない (配るゲームでコマンドを打てない)。
     if ($t[2] -eq 'game') {

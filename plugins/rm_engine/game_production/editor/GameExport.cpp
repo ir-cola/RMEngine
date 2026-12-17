@@ -84,6 +84,8 @@ std::vector<ExportAsset> CollectAssets(const GameExportInput& in) {
     add(in.settings.Get("mixer"));
     // ゲームの文字の表 (.rmtext: ゲームはファイルのまま読む。docs/LANGUAGE_DIALOG.md)。
     add(in.settings.Get("language"));
+    // 実績の一覧 (.rmachievements: ゲームはファイルのまま読む。中の絵もたどる。docs/ACHIEVEMENTS.md)。
+    add(in.settings.Get("achievements"));
     std::vector<ExportAsset> out;
     for (size_t i = 0; i < ids.size(); ++i) {
         const fs::path file = in.assetFile(AssetRef{ids[i]});

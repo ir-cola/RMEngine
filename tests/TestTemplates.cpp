@@ -362,11 +362,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 34);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本を足した
+    CHECK(tree.templates.size() == 35);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "accessibility"}, {"game", "2d", "stg"}, {"game", "2d", "puzzle"}, {"game", "2d", "action"}, {"game", "2d", "rpg"}, {"game", "3d", "race"}, {"game", "3d", "action"}, {"illust"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "achievements"}, {"game", "2d", "accessibility"}, {"game", "2d", "stg"}, {"game", "2d", "puzzle"}, {"game", "2d", "action"}, {"game", "2d", "rpg"}, {"game", "3d", "race"}, {"game", "3d", "action"}, {"illust"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -399,6 +399,9 @@ RM_TEST(Template_ThePlugins) {
     // デバッグコンソールの見本はデバッグコンソールを持ってくる (ゲーム UI はいらない)。
     const auto console = TemplatePlugins(tree, tree.Find({"game", "2d", "console"}));
     CHECK(Has(console, "debug_console") && Has(console, "space2d") && !Has(console, "space3d"));
+    // 実績の見本は実績と、その前提のゲーム UI (言語) を持ってくる。
+    const auto trophies = TemplatePlugins(tree, tree.Find({"game", "2d", "achievements"}));
+    CHECK(Has(trophies, "achievements") && Has(trophies, "game_ui") && Has(trophies, "space2d") && !Has(trophies, "space3d"));
     // ラグドールの見本はつなぎ アニメーション × 物理 と、その前提 (アニメーション・物理・3D) を持ってくる。
     const auto doll = TemplatePlugins(tree, tree.Find({"game", "3d", "ragdoll"}));
     CHECK(Has(doll, "animation_x_physics") && Has(doll, "game_x_animation") && Has(doll, "physics") && Has(doll, "space3d") && !Has(doll, "space2d"));

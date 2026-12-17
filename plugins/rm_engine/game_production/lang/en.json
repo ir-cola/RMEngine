@@ -702,5 +702,7 @@
   "遊ぶ人が「押しっぱなし ↔ 切り替え」(プラグイン「アクセシビリティ」) で、押すたびにオン / オフにできます (しゃがむ・走る・狙う。押し続けるのがつらい人のため)": "Players can make this action switch on / off with each press via \"Hold / toggle\" (Accessibility plugin). For crouch, run, aim: for people who find holding a button hard.",
   "切り替えにするアクション": "Toggle actions",
   "押すたびにオン / オフにするアクションの名前 (コンマで区切る。例: Run, Crouch)。ゲームの設定の入力で「切り替えにできる」を付けたアクションだけ効きます": "Names of actions that switch on / off with each press (comma separated, e.g. Run, Crouch). Only actions marked \"Can toggle\" in the game's input settings are affected.",
-  "押しっぱなし ↔ 切り替え": "Hold / toggle"
+  "押しっぱなし ↔ 切り替え": "Hold / toggle",
+  "実績の一覧": "Achievement list",
+  "ゲームの実績の一覧のファイル (パネル「実績」で作って書きます)。空: 実績なし": "The file listing the game's achievements (create and write it in the Achievements panel). Empty: no achievements"
 }
