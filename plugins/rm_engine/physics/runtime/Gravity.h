@@ -6,6 +6,8 @@
 //   GravityAt          場の一覧と点 → 重力 (m/s²)。場の範囲の外: シーンの重力のまま
 //                        範囲の中の場が 1 つでもあると、シーンの重力は消える (TestEngine の「引き寄せ」と同じ)
 //                        = 「下にする」の場から 1 つ (優先度が大きい → 範囲のある → 近い) + 「引き寄せる」の場の全部
+//                        同じ優先度の「下にする」は、一番近い場の「重なったときの混ぜ方」で 近い方だけ / 距離で混ぜる / 足す (G3)
+//                        「境目でなめらかに」の幅の中では、その場の割合が縁で 0 になり、残りはその場が無いときの重力
 //   GravityLines       場の範囲と向きの線 (シーンビュー・デバッグコンソール)
 //
 // 形「面」の一番近い面は、物理の世界 (Jolt) が持つコライダーの形に聞く: GravitySource::surface (無い: 中心の点へ)。
@@ -61,6 +63,10 @@ bool HasGravityFields(const game_production::Scene& scene);
 
 // 点 `p` が場の範囲の中か。
 bool InsideReach(const GravitySource& s, Vec3 p);
+// 点 `p` (範囲の中) の、範囲の縁までの一番短い距離 (外: 0 以下。どこまでも: 無限)。
+float DepthInside(const GravitySource& s, Vec3 p);
+// 点 `p` でこの場が効く割合 (0..1): 「境目でなめらかに」の幅の中で、縁へ向けて 1 → 0 (幅 0・どこまでも: 範囲の中は 1)。
+float EdgeShare(const GravitySource& s, Vec3 p);
 // 点 `p` (範囲の中) から向き `dir` (長さ 1) へ進んで範囲を出るまでの距離 (どこまでも: 無限)。
 float ExitDistance(const GravitySource& s, Vec3 p, Vec3 dir);
 // 1 つの場が点 `p` に掛ける重力 (範囲は見ない)。`distance`: 形の元 (中心・軸・面) からの距離 (近い物を選ぶのに使う)。

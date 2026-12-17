@@ -172,6 +172,14 @@ enum class GravityFalloff {
     RM_ITEM(Label="距離の 2 乗で弱まる") InverseSquare,
 };
 
+// 2026-12-17 (docs/GRAVITY.md 6 章・G3)。同じ優先度の「下にする」の場が重なったとき。一番近い場の欄で決まる。
+RM_ENUM(Label="重なったときの混ぜ方")
+enum class GravityBlend {
+    RM_ITEM(Label="近い方だけ") Nearest,      // TestEngine と同じ (真ん中で向きが切り替わる)
+    RM_ITEM(Label="距離で混ぜる") Distance,   // 近い場ほど強く (重み = 1 / 距離²)。真ん中でなめらかに変わる
+    RM_ITEM(Label="足す") Add,                // 重力を足す (2 つの星の真ん中では打ち消し合う)
+};
+
 RM_STRUCT(Label="重力の場")
 struct GravityField {
     RM_PROPERTY(Edit, Label="有効", Tooltip="オフ: 効かない。スクリプトで入り切りできます (rm::Physics::SetGravityFieldEnabled。重力の向きを変えるスイッチ)") bool enabled = true;
@@ -191,6 +199,10 @@ struct GravityField {
     GravityFalloff falloff = GravityFalloff::Constant;
     RM_PROPERTY(Edit, Label="縁での強さの割合", Tooltip="範囲の縁での強さ ÷ 強さ (0.25: 縁で 4 分の 1)", Min=0.0001, Max=1, Step=0.01, ShowIf="falloff=InverseSquare") float edgeRatio = 0.25f;
     RM_PROPERTY(Edit, Label="優先度", Tooltip="「下にする」の場が重なったとき、大きいほうを使います", Min=-1000, Max=1000) int priority = 0;
+    RM_PROPERTY(Edit, Label="重なったときの混ぜ方", Tooltip="同じ優先度の「下にする」の場が重なった所の重力。一番近い場のこの欄で決まります", ShowIf="work=Down")
+    GravityBlend blend = GravityBlend::Nearest;
+    RM_PROPERTY(Edit, Label="境目でなめらかに (m)", Tooltip="範囲の縁の手前のこの幅で、この場の重力から外の重力 (ほかの場・シーンの重力) へ少しずつ移ります。0: 縁で切り替わる", Min=0, Max=100000, ShowIf="reach=Sphere|Box|Capsule")
+    float edgeBlend = 0.f;
 };
 
 }  // namespace rm::physics

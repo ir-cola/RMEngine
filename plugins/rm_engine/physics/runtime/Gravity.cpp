@@ -126,6 +126,29 @@ GravityFrom FromShape(GravityShape shape) {
 
 bool InsideReach(const GravitySource& s, Vec3 p) { return InsideLocal(s, ToLocal(s, Sub(p, s.position))); }
 
+float DepthInside(const GravitySource& s, Vec3 p) {
+    const Vec3 l = ToLocal(s, Sub(p, s.position));
+    switch (s.field.reach) {
+        case GravityReach::Sphere: return SphereRadius(s) - Len(l);
+        case GravityReach::Box: {
+            const Vec3 h = BoxHalf(s);
+            return std::min({h.x - std::fabs(l.x), h.y - std::fabs(l.y), h.z - std::fabs(l.z)});
+        }
+        case GravityReach::Capsule: {
+            const float h = CapsuleHalf(s);
+            return CapsuleRadius(s) - Len(Vec3{l.x, l.y - std::clamp(l.y, -h, h), l.z});
+        }
+        case GravityReach::Everywhere: return kFar;
+    }
+    return 0;
+}
+
+float EdgeShare(const GravitySource& s, Vec3 p) {
+    const float width = s.field.edgeBlend;
+    if (!(width > 0) || s.field.reach == GravityReach::Everywhere) return 1;
+    return std::clamp(DepthInside(s, p) / width, 0.f, 1.f);
+}
+
 float ExitDistance(const GravitySource& s, Vec3 p, Vec3 dir) {
     const Vec3 l = ToLocal(s, Sub(p, s.position)), u = ToLocal(s, dir);
     switch (s.field.reach) {
@@ -174,41 +197,70 @@ Vec3 FieldGravity(const GravitySource& s, Vec3 p, float* distance) {
 }
 
 GravitySample GravityAt(std::span<const GravitySource> sources, Vec3 p, Vec3 sceneGravity) {
-    GravitySample out;
-    out.gravity = sceneGravity;
-    bool any = false;
-    const GravitySource* down = nullptr;
-    Vec3 downG{0, 0, 0};
-    float downDistance = 0;
+    // 範囲の中の場ごとに: 重力 g・形の元からの距離 d・効く割合 share (境目でなめらかに)。
+    struct Hit {
+        const GravitySource* s;
+        Vec3 g;
+        float d, share;
+    };
+    thread_local std::vector<Hit> downs;  // (剛体ごとに毎刻み呼ぶので、置き場を使い回す)
+    downs.clear();
     Vec3 pulls{0, 0, 0};
+    float keep = 1;  // シーンの重力が残る割合 (範囲の中の場が 1 つでも全部効くと 0: TestEngine と同じ)
     const GravitySource* strongest = nullptr;
-    float strongestLen = -1;
+    float strongestLen = 0;
     for (const GravitySource& s : sources) {
         if (!s.field.enabled || !InsideReach(s, p)) continue;
-        any = true;
         float d = 0;
         const Vec3 g = FieldGravity(s, p, &d);
+        const float share = EdgeShare(s, p);
+        keep *= 1 - share;
         if (s.field.work == GravityWork::Pull) {
-            pulls = Add(pulls, g);
-            if (Len(g) > strongestLen) strongestLen = Len(g), strongest = &s;
+            pulls = Add(pulls, Mul(g, share));
+            if (share > 0 && (!strongest || Len(g) * share > strongestLen)) strongestLen = Len(g) * share, strongest = &s;
             continue;
         }
-        // 下にする: 優先度が大きい → 範囲のある (どこまでもでない) → 近い → 先に並んだ物。
-        if (down) {
-            const bool ranged = s.field.reach != GravityReach::Everywhere, downRanged = down->field.reach != GravityReach::Everywhere;
-            if (s.field.priority != down->field.priority) {
-                if (s.field.priority < down->field.priority) continue;
-            } else if (ranged != downRanged) {
-                if (!ranged) continue;
-            } else if (!(d < downDistance)) {
-                continue;
-            }
-        }
-        down = &s, downG = g, downDistance = d;
+        downs.push_back({&s, g, d, share});
     }
-    if (!any) return out;
-    out.gravity = Add(downG, pulls);
-    const GravitySource* from = down ? down : strongest;
+    // 下にする: 優先度が大きい → 範囲のある (どこまでもでない) → 近い → 先に並んだ物 の順。
+    auto ranged = [](const Hit& h) { return h.s->field.reach != GravityReach::Everywhere; };
+    std::stable_sort(downs.begin(), downs.end(), [&](const Hit& a, const Hit& b) {
+        if (a.s->field.priority != b.s->field.priority) return a.s->field.priority > b.s->field.priority;
+        if (ranged(a) != ranged(b)) return ranged(a);
+        return a.d < b.d;
+    });
+    // 先頭から: 一番近い場の混ぜ方で、同じ組 (同じ優先度・範囲のある / なし) をまとめる。効かなかった割合 (left) は次へ。
+    Vec3 down{0, 0, 0};
+    float left = 1;
+    const GravitySource* first = nullptr;
+    for (size_t a = 0; a < downs.size() && left > 0;) {
+        if (!first && downs[a].share > 0) first = downs[a].s;
+        const GravityBlend mode = downs[a].s->field.blend;
+        if (mode == GravityBlend::Nearest) {
+            down = Add(down, Mul(downs[a].g, downs[a].share * left));
+            left *= 1 - downs[a].share;
+            ++a;
+            continue;
+        }
+        size_t b = a + 1;
+        while (b < downs.size() && downs[b].s->field.priority == downs[a].s->field.priority && ranged(downs[b]) == ranged(downs[a])) ++b;
+        Vec3 sum{0, 0, 0};
+        float weights = 0, none = 1;
+        for (size_t k = a; k < b; ++k) {
+            const Hit& h = downs[k];
+            none *= 1 - h.share;
+            const float w = mode == GravityBlend::Add ? h.share : h.share / std::max(h.d * h.d, 1e-4f);
+            sum = Add(sum, Mul(h.g, w));
+            weights += w;
+        }
+        const Vec3 tier = mode == GravityBlend::Add ? sum : (weights > 0 ? Mul(sum, (1 - none) / weights) : Vec3{0, 0, 0});
+        down = Add(down, Mul(tier, left));
+        left *= none;
+        a = b;
+    }
+    GravitySample out;
+    out.gravity = Add(Add(down, pulls), Mul(sceneGravity, keep));
+    const GravitySource* from = first ? first : strongest;
     out.from = from ? FromShape(from->field.shape) : GravityFrom::Scene;
     out.entity = from ? from->entity : 0;
     return out;

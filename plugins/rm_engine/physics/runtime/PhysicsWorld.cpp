@@ -2040,6 +2040,7 @@ struct PhysicsWorld::Impl {
             fp.Add(f.entity).Add(f.position).Add(f.x).Add(f.y).Add(f.scale).Add(static_cast<int>(f.field.work)).Add(static_cast<int>(f.field.shape));
             fp.Add(f.field.direction).Add(static_cast<int>(f.field.outwardFrom)).Add(static_cast<int>(f.field.reach)).Add(f.field.radius).Add(f.field.size);
             fp.Add(f.field.height).Add(f.field.strength).Add(static_cast<int>(f.field.falloff)).Add(f.field.edgeRatio).Add(f.field.priority);
+            fp.Add(static_cast<int>(f.field.blend)).Add(f.field.edgeBlend);
             if (f.field.shape == GravityShape::Surface) {
                 const int e = f.entity;
                 f.surface = [this, e](Vec3 at) { return SurfaceOf(e, at); };

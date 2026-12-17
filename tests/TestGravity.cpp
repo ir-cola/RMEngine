@@ -220,6 +220,72 @@ RM_TEST(Gravity_OverlapRules) {
     CHECK(Near(g.gravity, {0, 0, 4}) && g.from == GravityFrom::Direction);
 }
 
+// G3: 同じ優先度の「下にする」の混ぜ方 (一番近い場の欄で決まる)。距離で混ぜると真ん中でなめらか、足すと打ち消し合う。
+RM_TEST(Gravity_BlendModes) {
+    std::vector<GravitySource> s;
+    s.push_back(Placed(Field(GravityShape::Point, GravityReach::Sphere, 30), {-10, 0, 0}, 1));
+    s.push_back(Placed(Field(GravityShape::Point, GravityReach::Sphere, 30), {10, 0, 0}, 2));
+    for (GravitySource& f : s) f.field.strength = 10;
+    // 近い方だけ (既定): 真ん中を越えると向きが入れ替わる。
+    CHECK(Near(GravityAt(s, {1, 0, 0}, kGravity).gravity, {10, 0, 0}));
+    CHECK(Near(GravityAt(s, {-1, 0, 0}, kGravity).gravity, {-10, 0, 0}));
+    // 距離で混ぜる: 重み 1 / 距離²。
+    for (GravitySource& f : s) f.field.blend = GravityBlend::Distance;
+    const float wl = 1 / 121.f, wr = 1 / 81.f;
+    CHECK(Near(GravityAt(s, {1, 0, 0}, kGravity).gravity, {10 * (wr - wl) / (wr + wl), 0, 0}));
+    CHECK(Near(GravityAt(s, {0.001f, 0, 0}, kGravity).gravity, GravityAt(s, {-0.001f, 0, 0}, kGravity).gravity, 0.01f));
+    CHECK(Len(GravityAt(s, {0, 0, 0}, kGravity).gravity) < 1e-3f);
+    CHECK(GravityAt(s, {1, 0, 0}, kGravity).entity == 2);  // (どの場から: 一番近い場)
+    // 足す: そのまま足す (真ん中から外れた所は下向きが残る)。
+    for (GravitySource& f : s) f.field.blend = GravityBlend::Add;
+    CHECK(Near(GravityAt(s, {1, 0, 0}, kGravity).gravity, {0, 0, 0}));
+    const GravitySample above = GravityAt(s, {0, 5, 0}, kGravity);
+    CHECK(Near(above.gravity.x, 0) && above.gravity.y < -8);
+    // 一番近い場の欄で決まる: 近い右が「近い方だけ」なら、左が「足す」でも右だけ。
+    s[1].field.blend = GravityBlend::Nearest;
+    CHECK(Near(GravityAt(s, {1, 0, 0}, kGravity).gravity, {10, 0, 0}));
+    // 優先度の違う場は混ぜない (大きい方だけ)。
+    for (GravitySource& f : s) f.field.blend = GravityBlend::Distance;
+    s[0].field.priority = 1;
+    CHECK(Near(GravityAt(s, {1, 0, 0}, kGravity).gravity, {-10, 0, 0}));
+}
+
+// G3: 境目でなめらかに。縁の手前の幅で、場の割合が 1 → 0 になり、残りはその場が無いときの重力 (シーン・ほかの場)。
+RM_TEST(Gravity_EdgeBlend) {
+    GravityField f = Field(GravityShape::Point, GravityReach::Sphere, 10);
+    f.edgeBlend = 2;
+    std::vector<GravitySource> s{Placed(f, {0, 0, 0})};
+    CHECK(Near(DepthInside(s[0], {0, 9, 0}), 1) && Near(EdgeShare(s[0], {0, 9, 0}), 0.5f));
+    CHECK(Near(EdgeShare(s[0], {0, 5, 0}), 1) && Near(EdgeShare(s[0], {0, 10.5f, 0}), 0));
+    // 縁から 1 m (割合 0.5): 場 (下へ 9.81) とシーンの重力 (下へ 9.81) の半分ずつ。横では向きが混ざる。
+    CHECK(Near(GravityAt(s, {9, 0, 0}, kGravity).gravity, {-9.81f * 0.5f, -9.81f * 0.5f, 0}));
+    CHECK(Near(GravityAt(s, {5, 0, 0}, kGravity).gravity, {-9.81f, 0, 0}));
+    // 縁の外へ出る所で、シーンの重力へつながる。
+    CHECK(Near(GravityAt(s, {9.999f, 0, 0}, kGravity).gravity, kGravity, 0.02f));
+    // 幅 0 (既定)・どこまでも: 割合はいつも 1。
+    s[0].field.edgeBlend = 0;
+    CHECK(Near(EdgeShare(s[0], {0, 9.9f, 0}), 1));
+    s[0].field.edgeBlend = 2, s[0].field.reach = GravityReach::Everywhere;
+    CHECK(Near(EdgeShare(s[0], {0, 100, 0}), 1));
+    s[0].field.reach = GravityReach::Sphere;
+    // 箱とカプセルの縁までの距離。
+    GravitySource box = Placed(Field(GravityShape::Direction, GravityReach::Box), {0, 0, 0});
+    CHECK(Near(DepthInside(box, {9, 2, 0}), 1));  // (箱の大きさ 20: 半分 10)
+    GravityField capsule = Field(GravityShape::Line, GravityReach::Capsule, 2);
+    capsule.height = 10;
+    CHECK(Near(DepthInside(Placed(capsule, {0, 0, 0}), {1.5f, 0, 0}), 0.5f) && Near(DepthInside(Placed(capsule, {0, 0, 0}), {0, 4.5f, 0}), 0.5f));
+    // 重なった 2 つの星: 近い方の縁の幅の中では、残りが遠い方の星へ (シーンの重力ではなく)。
+    GravityField other = Field(GravityShape::Point, GravityReach::Sphere, 30);
+    s.push_back(Placed(other, {20, 0, 0}, 2));
+    const GravitySample mid = GravityAt(s, {9, 0, 0}, kGravity);
+    CHECK(Near(mid.gravity, {-9.81f * 0.5f + 9.81f * 0.5f, 0, 0}) && mid.entity == 1);
+    // 引き寄せるの場も、幅の中では割合だけ足す。
+    GravityField pull = Field(GravityShape::Direction, GravityReach::Sphere, 10);
+    pull.work = GravityWork::Pull, pull.direction = {0, 0, 1}, pull.strength = 2, pull.edgeBlend = 2;
+    std::vector<GravitySource> only{Placed(pull, {0, 0, 0}, 3)};
+    CHECK(Near(GravityAt(only, {0, 9, 0}, kGravity).gravity, {0, -9.81f * 0.5f, 1}));
+}
+
 // シーンから集める: 切ってある物・有効がオフの場・2D の物は入れない。位置・向き・大きさは親から。
 RM_TEST(Gravity_SourcesOfScene) {
     Scene s = NewScene();

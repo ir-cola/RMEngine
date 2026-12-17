@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: 欄「重なったときの混ぜ方」(近い方だけ・距離で混ぜる・足す) と「境目でなめらかに (m)」を足しました。2 つの星の間や範囲の縁で、重力の向きがなめらかに変わります",
+          "en": "Gravity fields: added \"Blend when overlapping\" (Nearest only, Blend by distance, Add) and \"Smooth edge (m)\". Gravity can now change smoothly between two planets and at the edge of a reach"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

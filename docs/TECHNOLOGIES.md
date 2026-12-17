@@ -2309,6 +2309,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **Jolt の重力を 0 にして力で掛ける** — Jolt の世界の重力は 1 つの向きしか持てない。場のあるシーンでは `PhysicsSystem::SetGravity(0)` にして、起きている動く物体 (`GetActiveBodies`) に毎刻み `AddForce(質量 × 重力の倍率 × その場所の重力)` を掛ける。乗り物の拘束は自分で重力を使うので `VehicleConstraint::OverrideGravity` で教える
 - **形の一番近い面** — 小さな球を、場の物のコライダーの形に `NarrowPhaseQuery::CollideShape` で当て、`mMaxSeparationDistance` を広げて「離れていても一番近い点」を答えてもらう (`ClosestHitCollisionCollector`)。でこぼこの星やドーナツでも、その面へ落ちる
 - **キャラクターの上を回す** — Jolt の `CharacterVirtual::SetUp` (坂・接地の測り方の上) と `SetRotation` (体の形の向き) を、重力の反対へ回る速さの上限つきで回す。縦の速さ・ジャンプ・段差 (`mWalkStairsStepUp`)・地面に吸い付く向きも、その上で分ける
+- **重なりを混ぜる (G3)** — 場を「優先度 → 範囲のある → 近い」の順に並べ、先頭から「効く割合 (境目の幅の中で縁へ 1 → 0)」の分だけ使い、残りの割合を次へ回す (最後に残った割合がシーンの重力)。同じ組を「距離で混ぜる」ときは重み 1 / 距離² の平均、「足す」ときは和。割合がまっすぐ 0 へ行くので、縁や真ん中で向きが飛ばない
 - **遅れて追う・遅れて回る上 (簡易カメラ)** — 位置は 1 - e^(-dt/時間) で近づけ、まだ「離れてよい距離」より遠ければその距離まで引き寄せる。上の向きは球面で (軸 = 今の上 × 合わせたい上) 同じ割合だけ回し、「ずれてよい角度」を超えないよう合わせたい上の側から戻す。上が回ったぶん「ヨー 0 の前」も一番小さい回転 (`FromToRotation`) で運ぶので画面がねじれない
 - **どこ** — `plugins/rm_engine/physics/runtime/Gravity.*` (純粋)・`PhysicsWorld.cpp` (`CollectFields`・`SurfaceOf`・`ApplyFieldGravity`・`TurnUp`・`AlignBodies`)・`easy_controls/runtime/sdk/RMEasy.h` (`PlaneRelative`・`FollowWithin`・`TurnUpWithin` など)、`tests/TestGravity.cpp`・`TestGravityWalk.cpp`
 
@@ -2316,6 +2317,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 重力の場の重なりを混ぜる (割合の残りを次の場へ回す・1 / 距離² の重みの平均) を足した |
 | 2026-12-17 | 重力の場 (場所ごとの重力・Jolt の重力を 0 にして AddForce・VehicleConstraint::OverrideGravity・CollideShape で形の一番近い面・CharacterVirtual::SetUp・遅れて追う点と回る上の上限) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
