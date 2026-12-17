@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「横アクションの見本 (2D)」(ジャンルの見本): 横スクロールの 1 面・敵 4 種 (踏む / トゲ)・中間地点・残機・動く床・コイン (スクリプトのビルドは要りません)",
+          "en": "New project: \"Side action sample (2D)\" (genre samples): one side-scrolling stage with 4 enemy types (stomp them, avoid the spikes), a checkpoint, lives, a moving platform and coins (no script build needed)"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

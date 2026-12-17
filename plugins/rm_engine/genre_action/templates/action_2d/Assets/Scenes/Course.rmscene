@@ -1,0 +1,6309 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 180,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4,
+              3
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5.5
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyCamera2D",
+          "data": {
+            "target": 167,
+            "useBounds": true,
+            "boundsMin": [
+              0,
+              -2
+            ],
+            "boundsMax": [
+              116,
+              12
+            ],
+            "followY": true,
+            "deadZone": [
+              1,
+              2.5
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "空",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              58.0,
+              4
+            ],
+            "rotation": 0,
+            "scale": [
+              156,
+              30
+            ],
+            "order": -20
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.45,
+              0.7,
+              0.95,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "遠くの丘",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": -15
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 3,
+      "name": "丘 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -1.0481414916324345,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              11.483067041894092,
+              7.176916901183807
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 3,
+      "name": "丘 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.479820666192317,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              11.865088247015645,
+              7.415680154384778
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 3,
+      "name": "丘 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.502881216432215,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              8.419384699134804,
+              5.262115436959252
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 3,
+      "name": "丘 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              25.052671966219496,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              13.359802125417344,
+              8.34987632838584
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 3,
+      "name": "丘 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              35.03741605731203,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              9.499718150698857,
+              5.9373238441867855
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 3,
+      "name": "丘 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              46.98257934204185,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              11.009686448143668,
+              6.881054030089792
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 3,
+      "name": "丘 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              55.345845805097554,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              11.048660535675744,
+              6.90541283479734
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 3,
+      "name": "丘 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              63.556272562176645,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              8.963945113750553,
+              5.602465696094096
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 3,
+      "name": "丘 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              72.53944263314075,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              13.5554899657171,
+              8.472181228573188
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 3,
+      "name": "丘 10",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              81.09272484153321,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              12.744011879689538,
+              7.965007424805961
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 3,
+      "name": "丘 11",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              90.68564590147837,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              8.409801204652783,
+              5.256125752907989
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 3,
+      "name": "丘 12",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              100.03292098514727,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              11.783037330760434,
+              7.364398331725271
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 3,
+      "name": "丘 13",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              107.20507063806285,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              8.1984752094064,
+              5.1240470058789995
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 3,
+      "name": "丘 14",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              118.46210894791578,
+              -1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              11.025594167458989,
+              6.890996354661867
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.78,
+              0.55,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 0,
+      "name": "雲",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": -12
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 18,
+      "name": "雲 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.312943544394819,
+              7.636438400766445
+            ],
+            "rotation": 0,
+            "scale": [
+              3.0711942254168036,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 18,
+      "name": "雲 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              17.526592005503247,
+              6.184890212002232
+            ],
+            "rotation": 0,
+            "scale": [
+              3.2013631564778424,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 18,
+      "name": "雲 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              26.667726336304565,
+              7.806760165113563
+            ],
+            "rotation": 0,
+            "scale": [
+              3.3182999905070627,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 18,
+      "name": "雲 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              36.58472585838526,
+              5.407906580602007
+            ],
+            "rotation": 0,
+            "scale": [
+              2.325480411849706,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 18,
+      "name": "雲 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              53.79288083338922,
+              6.308485599882288
+            ],
+            "rotation": 0,
+            "scale": [
+              2.9399724363002058,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 18,
+      "name": "雲 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              61.80615719055303,
+              6.521728951487178
+            ],
+            "rotation": 0,
+            "scale": [
+              2.578799388267354,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 18,
+      "name": "雲 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              74.10546293262108,
+              6.75522232221609
+            ],
+            "rotation": 0,
+            "scale": [
+              2.8763776894552984,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 18,
+      "name": "雲 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              89.42521062508665,
+              7.0459464099049
+            ],
+            "rotation": 0,
+            "scale": [
+              3.3934184018000257,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 18,
+      "name": "雲 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              101.13840339838053,
+              7.972968934606445
+            ],
+            "rotation": 0,
+            "scale": [
+              3.006910313243777,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 18,
+      "name": "雲 10",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              108.97859773182641,
+              7.581912599348804
+            ],
+            "rotation": 0,
+            "scale": [
+              3.446949420963592,
+              1.1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "58de1ef37e665c8b88c5fec6eb78e2c4"
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 0,
+      "name": "地形",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 29,
+      "name": "地面 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.0,
+              5.0
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              10
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.38,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 29,
+      "name": "草 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              1.0,
+              9.88
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              0.24
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 29,
+      "name": "地面 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.5,
+              -1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              25,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.38,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 29,
+      "name": "草 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              12.5,
+              -0.12
+            ],
+            "rotation": 0,
+            "scale": [
+              25,
+              0.24
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 29,
+      "name": "ブロック 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              19.0,
+              0.5
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 29,
+      "name": "ブロックの縁 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              19.0,
+              0.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 29,
+      "name": "ブロック 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              19.5,
+              1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 29,
+      "name": "ブロックの縁 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              19.5,
+              1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 29,
+      "name": "地面 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              44.5,
+              -1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              33,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.38,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 29,
+      "name": "草 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              44.5,
+              -0.12
+            ],
+            "rotation": 0,
+            "scale": [
+              33,
+              0.24
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 29,
+      "name": "すり抜け床 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              33.5,
+              2.85
+            ],
+            "rotation": 0,
+            "scale": [
+              5,
+              0.3
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.8,
+              0.62,
+              0.4,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {
+            "oneWay": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 29,
+      "name": "ブロック 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              46.5,
+              1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 29,
+      "name": "ブロックの縁 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              46.5,
+              1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.88,
+              1.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 29,
+      "name": "ブロック 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              52.5,
+              1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 29,
+      "name": "ブロックの縁 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              52.5,
+              1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.88,
+              1.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 29,
+      "name": "地面 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              78.0,
+              -1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              18,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.38,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 29,
+      "name": "草 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              78.0,
+              -0.12
+            ],
+            "rotation": 0,
+            "scale": [
+              18,
+              0.24
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 29,
+      "name": "ブロック 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              73.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 29,
+      "name": "ブロックの縁 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              73.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              2.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 29,
+      "name": "地面 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              102.5,
+              -1.0
+            ],
+            "rotation": 0,
+            "scale": [
+              27,
+              2
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.38,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 29,
+      "name": "草 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              102.5,
+              -0.12
+            ],
+            "rotation": 0,
+            "scale": [
+              27,
+              0.24
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "parent": 29,
+      "name": "ブロック 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              103.0,
+              0.5
+            ],
+            "rotation": 0,
+            "scale": [
+              6,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "parent": 29,
+      "name": "ブロックの縁 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              103.0,
+              0.5
+            ],
+            "rotation": 0,
+            "scale": [
+              5.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "parent": 29,
+      "name": "ブロック 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              103.5,
+              1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              5,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "parent": 29,
+      "name": "ブロックの縁 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              103.5,
+              1.5
+            ],
+            "rotation": 0,
+            "scale": [
+              4.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "parent": 29,
+      "name": "ブロック 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              104.0,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              4,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "parent": 29,
+      "name": "ブロックの縁 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              104.0,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              3.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "parent": 29,
+      "name": "ブロック 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              104.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.78,
+              0.5,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "parent": 29,
+      "name": "ブロックの縁 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              104.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              2.88,
+              0.88
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.88,
+              0.6,
+              0.38,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "parent": 29,
+      "name": "地面 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              115.0,
+              5.0
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              10
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.38,
+              0.22,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "parent": 29,
+      "name": "草 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              115.0,
+              9.88
+            ],
+            "rotation": 0,
+            "scale": [
+              2,
+              0.24
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.75,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "parent": 0,
+      "name": "動く床",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              63.5,
+              1.85
+            ],
+            "rotation": 0,
+            "scale": [
+              3,
+              0.3
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.6,
+              0.6,
+              0.7,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::physics::Collider2D",
+          "data": {}
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Position",
+            "how": "By",
+            "value": [
+              4,
+              0,
+              0
+            ],
+            "seconds": 2.2,
+            "ease": "InOut",
+            "loop": "PingPong"
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "parent": 0,
+      "name": "敵",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "parent": 0,
+      "name": "拾う物",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "parent": 63,
+      "name": "1UP",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              73.5,
+              5.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Life",
+            "score": 1000,
+            "radius": 0.35
+          }
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "parent": 64,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.6,
+              0.6
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.35,
+              0.9,
+              0.45,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "parent": 64,
+      "name": "十 (横)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.36,
+              0.1
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "parent": 64,
+      "name": "十 (縦)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.1,
+              0.36
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "parent": 63,
+      "name": "コイン 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              18.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "parent": 68,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "parent": 68,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "parent": 63,
+      "name": "コイン 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              19.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "parent": 71,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "parent": 71,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "parent": 63,
+      "name": "コイン 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              31.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "parent": 74,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "parent": 74,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "parent": 63,
+      "name": "コイン 4",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              32.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "parent": 77,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "parent": 77,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 80,
+      "parent": 63,
+      "name": "コイン 5",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              33.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "parent": 80,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "parent": 80,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "parent": 63,
+      "name": "コイン 6",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              34.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "parent": 83,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "parent": 83,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "parent": 63,
+      "name": "コイン 7",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              35.5,
+              3.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 87,
+      "parent": 86,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 88,
+      "parent": 86,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 89,
+      "parent": 62,
+      "name": "飛ぶ敵 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              77.5,
+              3
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Fly",
+            "stompable": true,
+            "speed": 1.5,
+            "bobTime": 1.6,
+            "bobHeight": 0.8,
+            "left": 3,
+            "right": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "parent": 89,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.55,
+              0.4,
+              0.9,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 91,
+      "parent": 89,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 92,
+      "parent": 89,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 93,
+      "parent": 89,
+      "name": "羽",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.25,
+              0.65
+            ],
+            "rotation": 20,
+            "scale": [
+              0.5,
+              0.3
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.95,
+              1,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 94,
+      "parent": 63,
+      "name": "コイン 8",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              7.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 95,
+      "parent": 94,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 96,
+      "parent": 94,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 97,
+      "parent": 63,
+      "name": "コイン 9",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              8.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 98,
+      "parent": 97,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 99,
+      "parent": 97,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 100,
+      "parent": 63,
+      "name": "コイン 10",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              9.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "parent": 100,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "parent": 100,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "parent": 63,
+      "name": "コイン 11",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              10.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "parent": 103,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "parent": 103,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 106,
+      "parent": 63,
+      "name": "コイン 12",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              78.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 107,
+      "parent": 106,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "parent": 106,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 109,
+      "parent": 63,
+      "name": "コイン 13",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              79.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 110,
+      "parent": 109,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 111,
+      "parent": 109,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "parent": 63,
+      "name": "コイン 14",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              80.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "parent": 112,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 114,
+      "parent": 112,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 115,
+      "parent": 63,
+      "name": "コイン 15",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              81.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 116,
+      "parent": 115,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 117,
+      "parent": 115,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "parent": 63,
+      "name": "コイン 16",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              95.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 119,
+      "parent": 118,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "parent": 118,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 121,
+      "parent": 63,
+      "name": "コイン 17",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              96.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 122,
+      "parent": 121,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 123,
+      "parent": 121,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "parent": 63,
+      "name": "コイン 18",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              97.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 125,
+      "parent": 124,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 126,
+      "parent": 124,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 127,
+      "parent": 63,
+      "name": "コイン 19",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              98.5,
+              2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActPickup",
+          "data": {
+            "kind": "Coin",
+            "score": 100,
+            "radius": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": 128,
+      "parent": 127,
+      "name": "丸",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              0.45,
+              0.55
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.82,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 129,
+      "parent": 127,
+      "name": "光",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.06,
+              0.08
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.25
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              0.8,
+              0.9
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 130,
+      "parent": 62,
+      "name": "歩く敵 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              14.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Walk",
+            "stompable": true,
+            "speed": 1.5,
+            "left": 11.9,
+            "right": 2.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 131,
+      "parent": 130,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.65,
+              0.4,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 132,
+      "parent": 130,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "parent": 130,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 134,
+      "parent": 62,
+      "name": "跳ねる敵 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              38.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Hop",
+            "stompable": true,
+            "speed": 1.0,
+            "hopTime": 1.1,
+            "hopHeight": 2.0,
+            "left": 9.9,
+            "right": 6.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 135,
+      "parent": 134,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.9,
+              0.45,
+              0.7,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 136,
+      "parent": 134,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 137,
+      "parent": 134,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 138,
+      "parent": 62,
+      "name": "トゲの敵 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              43.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Walk",
+            "stompable": false,
+            "speed": 1.2,
+            "score": 0,
+            "left": 14.9,
+            "right": 1.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 139,
+      "parent": 138,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.9,
+              0.3,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 140,
+      "parent": 138,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 141,
+      "parent": 138,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 142,
+      "parent": 138,
+      "name": "トゲ 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.25,
+              0.78
+            ],
+            "rotation": 0,
+            "scale": [
+              0.22,
+              0.25
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 143,
+      "parent": 138,
+      "name": "トゲ 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.78
+            ],
+            "rotation": 0,
+            "scale": [
+              0.22,
+              0.25
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 144,
+      "parent": 138,
+      "name": "トゲ 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.25,
+              0.78
+            ],
+            "rotation": 0,
+            "scale": [
+              0.22,
+              0.25
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 145,
+      "parent": 62,
+      "name": "トゲの敵 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              49.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Walk",
+            "stompable": false,
+            "speed": 1.2,
+            "score": 0,
+            "left": 1.9,
+            "right": 1.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 146,
+      "parent": 145,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.9,
+              0.3,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 147,
+      "parent": 145,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 148,
+      "parent": 145,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 149,
+      "parent": 145,
+      "name": "トゲ 1",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.25,
+              0.78
+            ],
+            "rotation": 0,
+            "scale": [
+              0.22,
+              0.25
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 150,
+      "parent": 145,
+      "name": "トゲ 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.78
+            ],
+            "rotation": 0,
+            "scale": [
+              0.22,
+              0.25
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 151,
+      "parent": 145,
+      "name": "トゲ 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.25,
+              0.78
+            ],
+            "rotation": 0,
+            "scale": [
+              0.22,
+              0.25
+            ],
+            "order": -1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Figure2D",
+          "data": {
+            "shape": "Trapezoid",
+            "size": [
+              1,
+              1
+            ],
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0,
+            "topRatio": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 152,
+      "parent": 62,
+      "name": "歩く敵 2",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              82.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Walk",
+            "stompable": true,
+            "speed": 1.5,
+            "left": 12.9,
+            "right": 3.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 153,
+      "parent": 152,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.65,
+              0.4,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 154,
+      "parent": 152,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 155,
+      "parent": 152,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 156,
+      "parent": 62,
+      "name": "歩く敵 3",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              93.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 3
+          }
+        },
+        {
+          "type": "rm::action::ActEnemy",
+          "data": {
+            "move": "Walk",
+            "stompable": true,
+            "speed": 1.5,
+            "left": 3.9,
+            "right": 5.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 157,
+      "parent": 156,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.35
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.7
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.65,
+              0.4,
+              0.25,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 158,
+      "parent": 156,
+      "name": "目 (左)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.22,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 159,
+      "parent": 156,
+      "name": "目 (右)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.02,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.12,
+              0.18
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 160,
+      "parent": 0,
+      "name": "中間地点",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              56.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::action::ActCheckpoint",
+          "data": {
+            "flag": 162
+          }
+        }
+      ]
+    },
+    {
+      "id": 161,
+      "parent": 160,
+      "name": "竿",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              1.2
+            ],
+            "rotation": 0,
+            "scale": [
+              0.1,
+              2.4
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.85,
+              0.85,
+              0.9,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 162,
+      "parent": 160,
+      "name": "旗",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.35,
+              2.1
+            ],
+            "rotation": 0,
+            "scale": [
+              0.6,
+              0.45
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.3,
+              0.3,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 163,
+      "parent": 0,
+      "name": "ゴール",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              109.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::action::ActGoal",
+          "data": {}
+        }
+      ]
+    },
+    {
+      "id": 164,
+      "parent": 163,
+      "name": "竿",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              3
+            ],
+            "rotation": 0,
+            "scale": [
+              0.14,
+              6
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.9,
+              0.9,
+              0.95,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 165,
+      "parent": 163,
+      "name": "玉",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              6.1
+            ],
+            "rotation": 0,
+            "scale": [
+              0.4,
+              0.4
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 166,
+      "parent": 163,
+      "name": "旗",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -0.45,
+              5.5
+            ],
+            "rotation": 0,
+            "scale": [
+              0.8,
+              0.6
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.3,
+              0.85,
+              0.4,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 167,
+      "parent": 0,
+      "name": "自分",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              4.5,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 4
+          }
+        },
+        {
+          "type": "rm::physics::Character",
+          "data": {
+            "radius": 0.35,
+            "height": 0.9,
+            "stepHeight": 0.2
+          }
+        },
+        {
+          "type": "rm::easy_controls::EasyMoveSide",
+          "data": {
+            "walkSpeed": 5.5,
+            "runSpeed": 8.5,
+            "jumpHeight": 3.3,
+            "minJumpHeight": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 168,
+      "parent": 167,
+      "name": "体",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 169,
+      "parent": 168,
+      "name": "胴",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.45
+            ],
+            "rotation": 0,
+            "scale": [
+              0.7,
+              0.9
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.95,
+              0.4,
+              0.3,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 170,
+      "parent": 168,
+      "name": "目",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.15,
+              0.6
+            ],
+            "rotation": 0,
+            "scale": [
+              0.14,
+              0.2
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 171,
+      "parent": 168,
+      "name": "瞳",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0.18,
+              0.6
+            ],
+            "rotation": 0,
+            "scale": [
+              0.07,
+              0.11
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.1,
+              0.1,
+              0.15,
+              1
+            ],
+            "order": 0,
+            "image": "200b2e6144af5a21af5da96893971488"
+          }
+        }
+      ]
+    },
+    {
+      "id": 172,
+      "parent": 168,
+      "name": "帽子",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0.88
+            ],
+            "rotation": 0,
+            "scale": [
+              0.75,
+              0.22
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "color": [
+              0.2,
+              0.35,
+              0.85,
+              1
+            ],
+            "order": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": 173,
+      "parent": 0,
+      "name": "画面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "navigation": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 174,
+      "parent": 173,
+      "name": "得点",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              48,
+              28
+            ],
+            "size": [
+              600,
+              56
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "得点  000000",
+            "size": 40,
+            "alignX": "Left",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 175,
+      "parent": 173,
+      "name": "コイン",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              48,
+              88
+            ],
+            "size": [
+              600,
+              56
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "コイン  × 0",
+            "size": 40,
+            "alignX": "Left",
+            "outline": 2,
+            "color": [
+              1,
+              0.9,
+              0.4,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 176,
+      "parent": 173,
+      "name": "残機",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              48,
+              148
+            ],
+            "size": [
+              600,
+              56
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "残機  × 3",
+            "size": 40,
+            "alignX": "Left",
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 177,
+      "parent": 173,
+      "name": "操作",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              0,
+              -28
+            ],
+            "size": [
+              1700,
+              52
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "←→ / AD: 動く    Shift: 走る    Space: ジャンプ (長押しで高く)    敵は上から踏む (トゲの敵は踏めない)",
+            "size": 28,
+            "outline": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 178,
+      "parent": 173,
+      "name": "知らせ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -40
+            ],
+            "size": [
+              1000,
+              320
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "START!",
+            "size": 72,
+            "bold": true,
+            "outline": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 179,
+      "parent": 0,
+      "name": "ゲーム",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::action::ActGame",
+          "data": {
+            "player": 167,
+            "body": 168,
+            "defeated": "9b36ccc8317d5e05b4c86c349942b8d0",
+            "sparkle": "76686d9c83b4568099baabc66db5ac50",
+            "down": "ea0fa6ed3a585e3db8a3fc06986876c0",
+            "scoreText": 174,
+            "coinsText": 175,
+            "livesText": 176,
+            "messageText": 178
+          }
+        }
+      ]
+    }
+  ]
+}

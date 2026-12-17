@@ -123,6 +123,7 @@
     <ClCompile Include="TestEasyControls.cpp" />
     <ClCompile Include="TestEasyControls2D.cpp" />
     <ClCompile Include="TestGenreStg.cpp" />
+    <ClCompile Include="TestGenreAction.cpp" />
     <ClCompile Include="TestGenrePuzzle.cpp" />
     <ClCompile Include="TestDebugPanel.cpp" />
     <ClCompile Include="TestScripts.cpp" />
@@ -618,6 +619,9 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\genre_stg\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)genre_stg\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\genre_action\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)genre_action\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\genre_puzzle\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)genre_puzzle\</ObjectFileName>
