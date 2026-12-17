@@ -458,6 +458,9 @@ private:
                 world[e.data.id] = parent;  // 自分の位置は無い: 子は親に付いてくる
             }
         }
+        placedIndex_.clear();
+        placedIndex_.reserve(placed_.size());
+        for (size_t i = 0; i < placed_.size(); ++i) placedIndex_.emplace(placed_[i].id, i);
     }
 
     // `ref` が指すマテリアルの、このフレームの描き方。null: 空の欄、見つからない、読めない (その欄は
@@ -608,11 +611,10 @@ private:
         textures_.ForgetUnused(now_, kModelForgetSeconds);
     }
 
+    // (索引で: 天候とパーティクルは 1 フレームに物ごとに引く。2026-12-17: 前は一覧を頭から探し、物の数の 2 乗だった)
     const Placed* FindPlaced(int id) const {
-        for (const Placed& p : placed_) {
-            if (p.id == id) return &p;
-        }
-        return nullptr;
+        const auto it = placedIndex_.find(id);
+        return it == placedIndex_.end() ? nullptr : &placed_[it->second];
     }
 
     // ギズモは、位置を持つ最後に選んだエンティティ (最後にクリックしたもの) に置く。
@@ -2156,6 +2158,7 @@ private:
     std::optional<space3d::Ambient> ambient_;  // シーンの 環境光 (無ければ既定)
     size_t warnedShadows_ = 0;  // 影のマップが残っていないと知らせたライト
     std::vector<Placed> placed_;
+    std::unordered_map<int, size_t> placedIndex_;  // id -> placed_ の何番目 (Place が作る)
     std::vector<space3d::LineVertex> lines_;
     std::vector<space3d::LineVertex> debugLines_;  // Play: スクリプトの rm::Debug の線 (3D)。それとプラグインのシーンの線
     game_production::DebugDraw poseLines_;                // このフレームの骨の線 (PoseLinesInfo)

@@ -8,8 +8,8 @@
 namespace rm::weather {
 
 const char kFallHlsl[] = R"(
-// 雨と雪 (Falling.h の Precipitation): 1 粒につき 6 つの角 (三角形 2 つ)。それぞれ番号から
-// 作る - 目のまわりの箱の中のどこにあるか、どれだけ速く落ちるか - ハッシュで (バッファなし)。
+// 雨と雪 (Falling.h の Precipitation): 1 粒につき 4 つの角 (三角形 2 つ: FallQuadIndices の並び)。それぞれ番号から
+// 作る - 目のまわりの箱の中のどこにあるか、どれだけ速く落ちるか - ハッシュで (頂点のバッファなし)。
 cbuffer Fall : register(b4) {
     float4x4 viewProj;   // ワールド -> 絵
     float4 eye;          // xyz: カメラの位置
@@ -42,9 +42,9 @@ float PrecipRand(uint id, uint k) { return (PrecipHash(id * 4 + k) & 0xFFFFFF) /
 // splash: 0 落下中、1 雨粒の水しぶき、2 落ちた所に横たわる雪片 (melt: 0 .. 1、seed: 自分の値)
 struct PrecipOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float fade : TEXCOORD1; float splash : TEXCOORD2; float melt : TEXCOORD3; float seed : TEXCOORD4; };
 PrecipOut FallVS(uint vid : SV_VertexID) {
-    static const float2 corners[6] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1)};
-    uint id = vid / 6;
-    float2 q = corners[vid % 6];
+    static const float2 corners[4] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, 1)};
+    uint id = vid / 4;
+    float2 q = corners[vid % 4];
     bool snow = precipInfo.x > 0.5;
     float t = precipInfo.y, box = precipInfo.z;
     float3 seed = float3(PrecipRand(id, 0), PrecipRand(id, 1), PrecipRand(id, 2));
@@ -66,7 +66,7 @@ PrecipOut FallVS(uint vid : SV_VertexID) {
         float snowHere = PlaceSnowAt(rel.xz);
         if (PrecipRand(id, 3) >= (snow ? snowHere : 1 - snowHere)) {
             PrecipOut none = (PrecipOut)0;
-            none.pos = float4(0, 0, -1, 1);  // (6 つの角すべて: 何も描かない)
+            none.pos = float4(0, 0, -1, 1);  // (4 つの角すべて: 何も描かない)
             return none;
         }
     }
@@ -94,7 +94,7 @@ PrecipOut FallVS(uint vid : SV_VertexID) {
             // やがて目玉焼きのように溶ける: 濡れた縁が薄く不均一に広がり、白い真ん中は縮み、全体が
             // 薄れていく (FallPS)。
             if (since > 3.4) {
-                o.pos = float4(0, 0, -1, 1);  // (6 つの角すべて: 何も描かない)
+                o.pos = float4(0, 0, -1, 1);  // (4 つの角すべて: 何も描かない)
                 return o;
             }
             o.melt = saturate((since - 1.4) / 2.0);
@@ -302,11 +302,19 @@ R"(
 float WetAt(float3 wpos, float3 n, float2 s, float footprint) {
     int count = (int)surfaceData[0].x;
     if (count <= 0 || n.y < -0.3) return 0;
-    float lit = shadowInfo.x > 0 ? SunShadow(wpos, n) : 1;
-    float3 p = wpos + n * 0.12;
     float4 place = surfaceData[9];
     bool placed = place.w > 1.5;
     float4 sunHere = placed ? WetPlace(place, wpos.xz, 0) : 0, shadeHere = placed ? WetPlace(place, wpos.xz, 1) : 0;
+    // どの向きも日なたでも日陰でも濡れていない (晴れ・雪だけ・降り始め): 日なたか (太陽の影) を読まずに終わる (結果は同じ 0。
+    // 2026-12-17: 気候で雪が積もっているとき、画面の全部のピクセルで影を読んでいた - docs/FIX_LIST.md 1 の 3)。
+    float most = 0;
+    [loop] for (int j = 0; j < count; ++j) {
+        float4 w = surfaceData[1 + j];
+        most = max(most, placed ? max(WetPick(sunHere, j), WetPick(shadeHere, j)) : max(w.x, w.y));
+    }
+    if (most <= 0) return 0;
+    float lit = shadowInfo.x > 0 ? SunShadow(wpos, n) : 1;
+    float3 p = wpos + n * 0.12;
     // どれだけ濡れたか (時間で: `level`) と、そのうちここにどれだけ届くか (`wet`: level に場所の
     // 開き具合を掛けたもの)。点の数は `wet`、点の暗さは `level`。
     float wet = 0, level = 0;
@@ -757,6 +765,16 @@ SnowTrailConstants SnowTrailOf(Vec3 eye, uint32_t count, float fill, int upMap) 
     return k;
 }
 
+std::vector<uint32_t> FallQuadIndices(uint32_t quads) {
+    std::vector<uint32_t> out;
+    out.reserve(static_cast<size_t>(quads) * 6);
+    for (uint32_t i = 0; i < quads; ++i) {
+        const uint32_t c = i * 4;
+        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) out.push_back(c + k);
+    }
+    return out;
+}
+
 uint32_t PrecipitationCount(const Precipitation& p) {
     const float amount = std::isfinite(p.amount) ? std::clamp(p.amount, 0.f, 1.f) : 0.f;
     const bool rain = p.kind == Precipitation::Kind::Rain;
@@ -774,6 +792,16 @@ Vec3 FallDirection(Precipitation::Kind kind, Vec3 wind) {
     const float x = wind.x * f.carried, y = -(f.least + f.spread * 0.5f), z = wind.z * f.carried;
     const float len = std::sqrt(x * x + y * y + z * z);
     return {x / len, y / len, z / len};
+}
+
+int MapForWay(std::vector<Vec3>& ways, Vec3 way) {
+    static const float kSame = std::cos(kSameMapWay * 3.14159265f / 180.f);
+    for (size_t k = 0; k < ways.size(); ++k) {
+        const Vec3& w = ways[k];
+        if (w.x * way.x + w.y * way.y + w.z * way.z >= kSame) return static_cast<int>(k);
+    }
+    ways.push_back(way);
+    return static_cast<int>(ways.size() - 1);
 }
 
 std::vector<float> WetSurfaceData(std::span<const WetWay> ways, std::span<const int> maps, const WetMapInfo& place) {
