@@ -105,6 +105,10 @@ public:
         float opacity = 1.f;     // 0..1 (色の透明度にも掛かる)
         bool erase = false;      // 消しゴム: 透明度を下げる (色は使わない)
         bool lockAlpha = false;  // 透明の所を守る: 透明度を変えずに色だけ変える
+        // 1 押しの濃さ (筆の「濃度」。0..1)。1: 1 本の中で重ねても濃くならない (マスクは大きい方)。1 より小さい:
+        // 1 押しごとに、マスクをその押しの濃さへ flow の割合だけ近づける (同じ所をこするほど濃くなり、その押しの
+        // 濃さ x opacity で止まる)。丸い筆の 1 押し (Dab) だけに効く。間隔に合わせた値は paint::DabFlow。
+        float flow = 1.f;
     };
     void Begin(Raster* target, Paint paint);
     bool Active() const { return target_ != nullptr; }
@@ -136,8 +140,9 @@ private:
     Tile& TileAt(int tx, int ty);  // 初めて触るタイルは、今の絵を「描く前」として写す
     void Recomposite(IRect r);     // `r` の中を、描く前 + マスクから計算し直す
     // `r` の中の各ピクセルのマスクを coverage(x, y) (0..1) との大きい方にして、計算し直す。
+    // flow < 1: 大きい方ではなく、coverage へ flow の割合だけ近づける (Paint::flow)。
     template <class F>
-    void CoverRect(IRect r, F coverage);
+    void CoverRect(IRect r, F coverage, float flow = 1.f);
 
     Raster* target_ = nullptr;
     Paint paint_;

@@ -152,6 +152,7 @@ private:
         bool SaveProject() override { return editor_.Save(); }
         void Ask(std::wstring title, std::wstring text, std::vector<std::wstring> buttons, std::function<void(int)> done) override;
         void AskUnsavedChanges(std::wstring name, std::function<void()> proceed) override;
+        void UndoRedo(bool redo) override { editor_.UndoRedo(redo); }
         void ClearHistory() override {
             history.Clear();  // (保存した位置にいたかどうかは残る)
             editor_.RefreshDirty();
