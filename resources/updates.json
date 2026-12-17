@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: パネル「実績」を足しました。実績を上から並べて ID・名前・説明 (言語ごと)・目標・隠す・絵 2 枚を書き、知らせの位置と時間も決められます。エディターの Play で取った記録 (取った日時・進み具合) が見え、「取り消す」で戻せます。ID の決まりと Steam の絵の大きさ (256 x 256) も知らせます",
+          "en": "Achievements: added the Achievements panel. List achievements top to bottom and write the ID, name, description (per language), goal, hidden flag and two pictures, and choose the notice position and time. It shows the editor Play's record (when unlocked, progress) and Clear undoes it. It also flags ID rule problems and Steam's picture size (256 x 256)"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

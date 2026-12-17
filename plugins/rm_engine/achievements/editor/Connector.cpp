@@ -4,8 +4,10 @@
 #include "core/asset/AssetIndex.h"
 #include "editor/assets/AssetFileType.h"
 #include "editor/lang/Lang.h"
+#include "rm_engine/achievements/editor/AchievementPanel.h"
 #include "rm_engine/achievements/runtime/Achievements.h"
 #include "rm_engine/game_production/editor/GameExport.h"
+#include "rm_engine/game_production/editor/SceneView.h"
 
 namespace rm::achievements {
 
@@ -37,6 +39,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(editor::kAssetFileTypePoint, kFile);
     static const game_production::ExportBaker kBaker{&Bake, &IsList};
     registry.Contribute(game_production::kExportBakePoint, kBaker);
+    static const game_production::ViewPanelInfo kPanel{"achievements", TrKey(L"実績"), &CreateAchievementPanel};
+    registry.Contribute(game_production::kViewPanelPoint, kPanel);
 }
 
 }  // namespace rm::achievements
