@@ -51,7 +51,11 @@ private:
 };
 
 // マスの中 (0〜1。Y が上) の形の多角形 (反転を当てた後)。なし: 空。「全部」と半分は四角の 4 点。
+// 「自分で描く」は 1 つ目の点の並び (points) の形。
 std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips);
+// マスの中の形の多角形の並び (反転を当てた後)。「自分で描く」は 2 つまで (points・points2 のうち、形になる物を順に)。ほかの形は
+// ShapePolygon の 1 つ。なし・形にならない: 空。当たり (CollideChunk) と絵の上の印はこれを使う。
+std::vector<std::vector<Vec2>> ShapePolygons(const TileInfo& info, TileValue flips);
 // マスの中の向き (Y が上) に反転を当てたもの (ベルトの運ぶ向き。形と同じ反転)。
 Vec2 FlipDirection(Vec2 direction, TileValue flips);
 // 点の並びを包む凸の多角形 (反時計回り)。3 点より少ない・面積が無い: 空。

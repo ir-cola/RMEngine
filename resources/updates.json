@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "タイル: 当たりの「自分で描く」形を 2 つまで置けるようにしました (点の絵の下の「形 1 / 形 2」で選ぶ)。L 字や離れた 2 つの足場が 1 枚のタイルで作れます。Tiled の 2 つの当たりもそのまま読みます",
+          "en": "Tiles: a Custom collision can now have two shapes (pick Shape 1 / Shape 2 under the point editor), so one tile can be an L or two separate ledges. Tiled tiles with two collision shapes keep both"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

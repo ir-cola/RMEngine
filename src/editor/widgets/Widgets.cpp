@@ -2091,28 +2091,32 @@ bool TileBits(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap
 }
 
 bool ShapePoints(ui::Context& c, std::string_view idStr, const Rect& r, ID2D1Bitmap* bitmap, const Rect& source, bool crisp,
-                 std::span<const Vec2> outline, std::vector<Vec2>& points) {
+                 std::span<const Vec2> outline, std::vector<Vec2>& points, std::span<const Vec2> other) {
     auto& p = c.P();
     p.FillRect(r, theme::ThumbnailBack());
     if (bitmap) p.ImagePart(bitmap, r, source, crisp);
     p.StrokeRect(r, theme::Border, 1.f);
     auto toScreen = [&](Vec2 q) { return Vec2{r.x + q.x * r.w, r.y + (1 - q.y) * r.h}; };
     auto toCell = [&](float x, float y) { return Vec2{std::clamp((x - r.x) / std::max(r.w, 1.f), 0.f, 1.f), std::clamp(1 - (y - r.y) / std::max(r.h, 1.f), 0.f, 1.f)}; };
-    if (outline.size() >= 3) {
+    // 包む形 1 つ (`strength`: 濃さ。もう 1 つの形は薄く)。
+    auto drawShape = [&](std::span<const Vec2> shape, float strength) {
+        if (shape.size() < 3) return;
         ui::Path path;
-        for (size_t i = 0; i < outline.size(); ++i) {
+        for (size_t i = 0; i < shape.size(); ++i) {
             if (i == 0) {
-                path.Begin(toScreen(outline[i]));
+                path.Begin(toScreen(shape[i]));
             } else {
-                path.Line(toScreen(outline[i]));
+                path.Line(toScreen(shape[i]));
             }
         }
-        p.FillPath(path, theme::SceneCollider().Alpha(0.35f));
-        for (size_t i = 0; i < outline.size(); ++i) {
-            const Vec2 a = toScreen(outline[i]), b = toScreen(outline[(i + 1) % outline.size()]);
-            p.Line(a.x, a.y, b.x, b.y, theme::SceneCollider(), 1.5f);
+        p.FillPath(path, theme::SceneCollider().Alpha(0.35f * strength));
+        for (size_t i = 0; i < shape.size(); ++i) {
+            const Vec2 a = toScreen(shape[i]), b = toScreen(shape[(i + 1) % shape.size()]);
+            p.Line(a.x, a.y, b.x, b.y, theme::SceneCollider().Alpha(strength), 1.5f);
         }
-    }
+    };
+    drawShape(other, 0.4f);
+    drawShape(outline, 1.f);
     static std::unordered_map<ui::Id, int> grabbed;  // つかんでいる点 (ウィジェットごと)
     const ui::Id id = c.MakeId(idStr);
     const auto b = c.ButtonBehavior(id, r);

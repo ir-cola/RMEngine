@@ -377,7 +377,7 @@ private:
         std::vector<w::TileMark> marks;
         for (const tilemap::TileInfo& info : set.tiles) {
             if (info.source != src->id || info.shape == tilemap::TileShape::None) continue;
-            marks.push_back({info.column, info.row, tilemap::ShapePolygon(info, 0)});
+            for (std::vector<Vec2>& shape : tilemap::ShapePolygons(info, 0)) marks.push_back({info.column, info.row, std::move(shape)});  // (自分で描く形は 2 つまで)
         }
         const bool selecting = brush.state.paint == 0;
         const float below = selecting && tileSel_.width > 0 ? std::min(std::max(r.Bottom() - y - 120.f, 0.f), 460.f) : 0.f;
@@ -397,6 +397,7 @@ private:
                             info.shape = shape;
                             if (shape != tilemap::TileShape::Custom) {
                                 info.points.clear();
+                                info.points2.clear();
                             } else if (info.points.empty()) {
                                 info.points = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};  // (始めはマスいっぱい。「選ぶ」で点を動かす)
                             }
@@ -435,7 +436,7 @@ private:
             }
         }
         const bool custom = tileCopy_.shape == tilemap::TileShape::Custom;
-        const float pointsW = custom ? std::min(150.f, r.h - 8) : 0.f;
+        const float pointsW = custom ? std::max(std::min(150.f, r.h - 8 - kRow - 4), 40.f) : 0.f;  // (下に 形 1 / 形 2 の帯)
         const Rect left{r.x, r.y, r.w - (pointsW > 0 ? pointsW + kGap : 0), r.h};
         // 名前・当たり・タグ。
         inspector::Block b;
@@ -460,8 +461,11 @@ private:
                     if (info.shape == tilemap::TileShape::None && (info.gimmick != tilemap::TileGimmick::None || info.oneWay)) {
                         info.shape = tilemap::TileShape::Full;
                     }
-                    if (info.shape != tilemap::TileShape::Custom) info.points.clear();
-                    if (info.shape == tilemap::TileShape::Custom && info.points.empty()) info.points = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                    if (info.shape != tilemap::TileShape::Custom) {
+                        info.points.clear();
+                        info.points2.clear();
+                    }
+                    if (info.shape == tilemap::TileShape::Custom && info.points.empty() && info.points2.empty()) info.points = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
                 });
             });
             c.RequestRedraw();
@@ -513,25 +517,37 @@ private:
             }
             y += kRow + 4;
         }
-        // 自分で描く形: 拡大したタイルの上に点を置く。
+        // 自分で描く形: 拡大したタイルの上に点を置く。形は 2 つまで (下の 形 1 / 形 2 で選ぶ。もう 1 つは薄く見せる)。
         if (pointsW > 0) {
             const game_x_2d::Image2D* img = images_.Get(c, src.image, host.host);
             const Rect square{r.Right() - pointsW, r.y, pointsW, pointsW};
-            if (!pointsGrab_) points_ = tileCopy_.points;
+            const bool second = pointsSlot_ == 1;
+            const std::vector<Vec2>& editing = second ? tileCopy_.points2 : tileCopy_.points;
+            if (!pointsGrab_) points_ = editing;
             const Rect part = img ? TileBitmapRect(*img, src, sel.column, sel.row) : Rect{};
             const std::vector<Vec2> outline = tilemap::ConvexHull(points_);
-            const bool done = w::ShapePoints(c, "tiles_points", square, img ? img->bitmap : nullptr, part, src.crisp || (img && img->sharp), outline, points_);
+            const std::vector<Vec2> other = tilemap::ConvexHull(second ? tileCopy_.points : tileCopy_.points2);
+            const bool done =
+                w::ShapePoints(c, "tiles_points", square, img ? img->bitmap : nullptr, part, src.crisp || (img && img->sharp), outline, points_, other);
             pointsGrab_ = c.In().down[0] && (pointsGrab_ || c.IsHovered(square)) && !done;
             if (done && canEdit) {
                 std::vector<Vec2> pts = points_;
                 EditTileset(host, ref, "当たりの形の点を変更", 0, [&](tilemap::Tileset& t) {
                     forEach(t, [&](tilemap::TileInfo& info) {
-                        if (info.shape == tilemap::TileShape::Custom) info.points = pts;
+                        if (info.shape == tilemap::TileShape::Custom) (second ? info.points2 : info.points) = pts;
                     });
                 });
                 pointsGrab_ = false;
             }
-            Label(c, {square.x, square.Bottom() + 2, square.w, 18}, Tr(L"左: 点を足す・動かす / 右: 消す"), theme::TextFaint);
+            const std::wstring first = Tr(L"形 1"), next = Tr(L"形 2");
+            const std::array<std::wstring_view, 2> slots{first, next};
+            const std::wstring tip1 = Tr(L"1 つ目の当たりの形の点を置く"), tip2 = Tr(L"2 つ目の当たりの形の点を置く (L 字・離れた 2 つの足場など。点が 3 つに足りなければ無し)");
+            const std::array<std::wstring_view, 2> tips{tip1, tip2};
+            if (const int i = w::Segmented(c, "tiles_points_slot", {square.x, square.Bottom() + 4, square.w, kRow}, slots, pointsSlot_, tips); i >= 0 && i != pointsSlot_) {
+                pointsSlot_ = i;
+                pointsGrab_ = false;
+            }
+            Label(c, {square.x, square.Bottom() + 4 + kRow + 2, square.w, 18}, Tr(L"左: 点を足す・動かす / 右: 消す"), theme::TextFaint);
         }
     }
 
@@ -977,6 +993,7 @@ private:
     std::map<std::string, std::string> dataText_;  // 数の欄の打っている文字
     std::vector<Vec2> points_;  // 自分で描く形の点 (動かしている間の写し)
     bool pointsGrab_ = false;
+    int pointsSlot_ = 0;  // 点を置いている自分で描く形 (0: 1 つ目・1: 2 つ目)
     tilemap::Tileset setCopy_;
     // オートタイル
     tilemap::GridShape shape_ = tilemap::GridShape::Square;  // 選んでいる層のマスの形
