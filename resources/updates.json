@@ -3,6 +3,40 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.204",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 形の名前が _LOD1・_LOD2 … で終わる物を、自分で作った LOD の段として読みます (glTF・FBX・OBJ。自動では作りません)",
+          "en": "3D models: shapes whose names end with _LOD1, _LOD2 … are read as your own LOD levels (glTF, FBX, OBJ; no automatic levels then)"
+        },
+        {
+          "ja": "ゲームの設定に「画質」(LOD の全体の細かさ・遊ぶ人に画質を選ばせる) を足しました。遊ぶ人の設定はセーブの所の options.json に入ります",
+          "en": "Added Graphics to the game settings (overall LOD detail, let players choose the quality). Player options are stored in options.json in the save folder"
+        }
+      ]
+    },
+    {
+      "version": "0.0.203",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 遠くのモデルは自動で粗い段 (LOD) で描きます。段が変わるときは 0.2 秒かけて網目で混ぜ、影は 1 つ粗い段で描きます。メッシュの部品に「LOD を使う」「段を固定」、シーンビューの帯に段を色で見る「LOD」、デバッグの窓に段ごとの数を足しました",
+          "en": "3D models: distant models are now drawn with coarser levels (LOD) automatically. Level changes blend through a dither pattern over 0.2 s, and shadows use one level coarser. Added Use LOD and Fixed level to the mesh component, an LOD button on the scene view strip to color models by level, and per-level counts in the debug window"
+        }
+      ]
+    },
+    {
+      "version": "0.0.202",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 三角形が 500 以上のモデルは、遠くで使う粗い形 (LOD) を自動で作ります (meshoptimizer)。モデルのインスペクターに段ごとの三角形の数が出ます。.meta の「LOD を作る」で切れます",
+          "en": "3D models: models with 500 or more triangles now get coarser shapes for distance (LOD) made automatically (meshoptimizer). The model inspector shows the triangle count of each level. Turn it off with Make LODs in the .meta"
+        }
+      ]
+    },
+    {
       "version": "0.0.201",
       "date": "2026-12-17",
       "items": [

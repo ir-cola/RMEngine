@@ -378,5 +378,18 @@
   "線の色": "Line color",
   "線を光で暗くする": "Darken line with light",
   "0: 線の色のまま / 1: 光の当たり方で線も暗くなる (暗い所で線だけ浮かない)": "0: keep the line color / 1: the line darkens with the lighting (lines do not stand out in the dark)",
-  "リアル: 金属・ラフネスで光を当てる / アニメ塗り: 段の影と影の色 (暗くなりすぎない)・逆光のリム・輪郭線。アニメ塗りでは仕上げのトーンマップを「ニュートラル」にするのを勧めます (ACES は色が変わる)": "Realistic: lit with metallic and roughness / Toon: banded shading with a shade color (never too dark), backlit rim and outline. With Toon, Neutral is recommended for the Finish's tone mapping (ACES shifts colors)"
+  "リアル: 金属・ラフネスで光を当てる / アニメ塗り: 段の影と影の色 (暗くなりすぎない)・逆光のリム・輪郭線。アニメ塗りでは仕上げのトーンマップを「ニュートラル」にするのを勧めます (ACES は色が変わる)": "Realistic: lit with metallic and roughness / Toon: banded shading with a shade color (never too dark), backlit rim and outline. With Toon, Neutral is recommended for the Finish's tone mapping (ACES shifts colors)",
+  "LOD を使う": "Use LOD",
+  "遠くでは三角形を減らした段で描きます (段はモデルの取り込みの設定「LOD を作る」で作ります)。外すと下の段にいつも固定します": "Draws with reduced-triangle levels in the distance (levels are made by the model's import setting Make LODs). Turn off to always use the level below",
+  "段を固定": "Fixed level",
+  "LOD を使わないときに描く段 (0: もとの形。近くでしか見ない主人公など)。モデルに無い段は一番粗い段": "The level drawn when LOD is off (0: the original shape, e.g. a hero only seen up close). A level the model lacks uses its coarsest level",
+  "LOD": "LOD",
+  "モデルを LOD の段の色で描く: 段 0 はそのまま・段 1 は緑・段 2 は黄・段 3 は赤 (押すと切り替え。ゲームビューには出ない)": "Draw models in their LOD level's color: level 0 as is, level 1 green, level 2 yellow, level 3 red (click to toggle; not shown in the game view)",
+  "LOD の段": "LOD levels",
+  "段 0: {} ・ 段 1: {} ・ 段 2: {} ・ 段 3: {} (混ぜている {} ・ 小さくて消した {})": "Level 0: {} · level 1: {} · level 2: {} · level 3: {} (blending {} · hidden as too small {})",
+  "画質": "Graphics",
+  "低": "Low",
+  "中": "Middle",
+  "高": "High",
+  "遠くのモデルを粗くする細かさ。低: 0.5・中: 1・高: 2 (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのときに使う)": "How much distant models are simplified. Low: 0.5, medium: 1, high: 2 (used when the game settings let players choose the quality)"
 }

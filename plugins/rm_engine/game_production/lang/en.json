@@ -635,5 +635,11 @@
   "エンジンのロゴの後に、上から順に 1 枚ずつ出す絵": "Images shown one at a time, top to bottom, after the engine logo",
   "試しに見るのを止める": "Stop the preview",
   "起動のロゴを試しに見る": "Preview the startup logos",
-  "★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません": "★ Startup logo: team logo {} has no image file, so it is left out"
+  "★ 起動のロゴ: {} 枚目のチームのロゴの画像が見つからないので入れません": "★ Startup logo: team logo {} has no image file, so it is left out",
+  "画質": "Graphics",
+  "全体の細かさ (LOD)": "Overall detail (LOD)",
+  "3D のモデルを遠くで粗い段 (LOD) に切り替える距離に掛けます。2: 細かい段を 2 倍遠くまで・0.5: 粗い段を 2 倍近くから": "Multiplies the distance at which 3D models switch to coarser levels (LOD). 2: fine levels up to twice as far; 0.5: coarse levels from twice as close",
+  "遊ぶ人に画質を選ばせる": "Let players choose the quality",
+  "オン: 遊ぶ人の設定 (セーブの所の options.json) の画質 (低 0.5・中 1・高 2) を全体の細かさに使います。遊ぶ人がまだ選んでいなければ上の値": "On: the player's quality setting (options.json in the save folder; low 0.5, medium 1, high 2) is used as the overall detail. Until the player chooses, the value above is used",
+  "3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか": "Detail of the automatic LOD of 3D models, and whether players choose the quality"
 }

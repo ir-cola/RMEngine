@@ -16,6 +16,9 @@
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/Globals.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_x_3d/editor/PoseLines.h"
@@ -36,6 +39,7 @@
 #include "rm_engine/game_x_3d/runtime/WorldDraw.h"
 #include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 #include "rm_engine/space3d/editor/Gizmo.h"
+#include "rm_engine/space3d/editor/MeshLodCache.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/MeshLoader.h"
@@ -115,6 +119,7 @@ struct Placed {
     std::span<const space3d::DrawMaterial> materials;  // モデルの色と画像 (メッシュのマテリアルの欄で替えたもの)
     const SkinnedModel* skinned = nullptr;  // 骨のあるモデル: 骨とクリップ (姿勢は MeshPose.h の口に尋ねる)
     bool castShadow = true;
+    int lod = -1;            // 自動の LOD の段 (メッシュ の「LOD を使う」「段を固定」: LodOf)
     Color tint{1, 1, 1, 1};  // メッシュ の 色 (描く色に掛ける)
     bool hidden = false;     // その透明度が 0: 描かない (影も。選んだときの枠は出す)
     Vec3 min{-0.5f, -0.5f, -0.5f}, max{0.5f, 0.5f, 0.5f};
@@ -376,6 +381,7 @@ private:
         placed_.clear();
         usedStores_ = 0;
         textures_.SetCacheFolder(host.host.GetProject().CacheDir() / L"Textures");
+        lodCache_->Set(host.host.GetProject().CacheDir() / L"Meshes");  // (自動の LOD の段: docs/LOD.md 2-b)
         ambient_.reset();
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
         std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
@@ -397,6 +403,7 @@ private:
                 if (mc && mc->Known()) {
                     const auto& mr = *static_cast<const MeshRenderer*>(mc->value.Get());
                     p.castShadow = p.castShadow && mr.castShadows;
+                    p.lod = LodOf(mr);
                     p.tint = mr.color;  // (書き出したゲームと同じ掛け方: Tinted / MeshShown)
                     p.hidden = !MeshShown(mr);
                     // マテリアルの欄 (形は 0 番、モデルは i 番が自身の i 番の代わり: Material.h の MeshMaterials)。
@@ -1220,6 +1227,7 @@ private:
                 meshes_.push_back({p.mesh, p.world, Tinted(p.active ? theme::SceneModel() : theme::SceneModelInactive(), p.tint), p.castShadow,
                                    p.materials, selected ? glow : glow.Alpha(0), Moving(p.id)});
                 meshes_.back().motionId = MotionIdOf(p.id);
+                meshes_.back().lod = p.lod;
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
                 const ui::Color col = gameLook   ? kPlainShapeColor
@@ -1343,7 +1351,13 @@ private:
         // 骨の姿勢は、その分だけ進む。
         const float dt = (pic.drawnAt ? static_cast<float>(std::clamp(now_ - *pic.drawnAt, 0.0, 0.1)) : 0.f) * (host.playing ? host.timeScale : 1.f);
         pic.drawnAt = now_;
-        f.dt = dt;  // (自動露出が慣れる)
+        f.dt = dt;  // (自動露出が慣れる。自動の LOD の段を混ぜる時間)
+        f.lodColors = state_.lodColors && &pic == &main_ && !host.game && !overhead_;  // (LOD の段を色で見る: シーンビュー自身のカメラ)
+        if (host.game) {  // (ゲームビュー: ゲームの設定の画質。Play 中は遊ぶ人の設定も: Play を始めたときに 1 回読む)
+            if (host.playing && !optionsRead_) playOptions_ = game_production::ReadPlayerOptions(game_production::ProjectSaveFolder(host.host.GetProject().Root()));
+            optionsRead_ = host.playing;
+            f.lodBias = host.settings ? game_x_3d::LodBiasOf(host.settings->graphics, host.playing ? &playOptions_ : nullptr) : 1.f;
+        }
         const char* pictureName = host.game ? "game" : &pic == &main_ ? "scene" : "preview";
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
         if (overhead_) {
@@ -1461,6 +1475,11 @@ private:
         r.lines.push_back({Tr(L"描いた物"), TrF(L"{} 個 / {} 個 (カメラの外で省いた物 {} 個)", st.drawn, st.things, st.things - st.drawn)});
         r.lines.push_back({Tr(L"ドローコール"), TrF(L"{} 回", st.drawCalls)});
         r.lines.push_back({Tr(L"三角形"), TrF(L"{} 個", st.triangles)});
+        // 自動の LOD (docs/LOD.md 2-e): 段ごとに描いたモデルの数 (段の無いモデルは段 0)。
+        if (st.lodDrawn[1] + st.lodDrawn[2] + st.lodDrawn[3] + st.lodFading + st.lodHidden > 0) {
+            r.lines.push_back({Tr(L"LOD の段"), TrF(L"段 0: {} ・ 段 1: {} ・ 段 2: {} ・ 段 3: {} (混ぜている {} ・ 小さくて消した {})", st.lodDrawn[0], st.lodDrawn[1],
+                                                   st.lodDrawn[2], st.lodDrawn[3], st.lodFading, st.lodHidden)});
+        }
         r.lines.push_back({Tr(L"絵 (テクスチャ)"), TrF(L"{} 枚 ・ GPU のメモリ {:.1f} MB", st.textures, static_cast<double>(st.textureBytes) / (1024.0 * 1024.0))});
         if (st.streamed > 0) r.lines.push_back({Tr(L"ストリーミング"), TrF(L"{} 枚 (細かい段を外している {} 枚)", st.streamed, st.streamedCut)});
         r.lines.push_back({Tr(L"影のマップ"), TrF(L"描いた {} 枚 ・ そのまま使った {} 枚", st.mapsDrawn, st.mapsKept)});
@@ -2014,6 +2033,7 @@ private:
         const std::array<std::wstring_view, 2> pivotTips{eachTip, centerTip};
         const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), finish = Tr(L"仕上げ"), debug = Tr(L"デバッグ");
         const std::wstring shapesSel = Tr(L"形: 選択"), shapesAll = Tr(L"形: 全部");
+        const std::wstring lod = Tr(L"LOD");
         // 並べる: 幅を測り、左から右へ、入らなければ次の行。3D / 2D の後ろは少し広く空ける。
         const float widths[] = {w::SegmentedWidth(c, views),
                                 w::SegmentedWidth(c, spaces),
@@ -2022,7 +2042,8 @@ private:
                                 w::ButtonWidth(c, sky),
                                 w::ButtonWidth(c, finish),
                                 w::ButtonWidth(c, debug),
-                                std::max(w::ButtonWidth(c, shapesSel), w::ButtonWidth(c, shapesAll))};
+                                std::max(w::ButtonWidth(c, shapesSel), w::ButtonWidth(c, shapesAll)),
+                                w::ButtonWidth(c, lod)};
         constexpr size_t kItems = std::size(widths);
         std::array<Rect, kItems> at{};
         const float left = r.x + 8, pad = (kStripH - kStripItemH) * 0.5f;
@@ -2094,6 +2115,11 @@ private:
             state_.allShapes = !state_.allShapes;
         }
         if (c.IsHovered(at[7])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
+        // LOD: 自動の LOD の段を色で見る (docs/LOD.md 2-e)。
+        if (w::Button(c, "scene_lod_colors", at[8], lod, state_.lodColors ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            state_.lodColors = !state_.lodColors;
+        }
+        if (c.IsHovered(at[8])) w::Tooltip(c, Tr(L"モデルを LOD の段の色で描く: 段 0 はそのまま・段 1 は緑・段 2 は黄・段 3 は赤 (押すと切り替え。ゲームビューには出ない)"));
     }
 
     // ギズモの刻み: 1 回に移動・回転・拡大縮小がどれだけ進むか。それと、常にそうかどうか。
@@ -2132,6 +2158,8 @@ private:
     enum class Drag { None, Look, Pan, Orbit, Click, Gizmo, Tool, Cancelled };
 
     SceneViewState state_;       // 選んだカメラとギズモ (UserSettings に残す)
+    game_production::PlayerOptions playOptions_;  // ゲームビュー: Play 中の遊ぶ人の設定 (options.json。画質)
+    bool optionsRead_ = false;
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
     uint64_t generation_ = 0;  // 以下のすべてを作った GPU のデバイス (platform::Gfx::Generation)
     Picture main_;     // ビュー
@@ -2206,7 +2234,9 @@ private:
         for (const space3d::MeshMaterial& mat : src->mesh->materials) m.numbers.push_back(space3d::MaterialNumbers(mat));
         return &m;
     }
-    space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
+    // モデルファイルを自分のスレッドで読む (自動の LOD の段も足す。段はプロジェクトの Cache/Meshes に残す)。
+    std::shared_ptr<space3d::LodCacheFolder> lodCache_ = std::make_shared<space3d::LodCacheFolder>();
+    space3d::MeshLoader loader_{space3d::LoadWithLodsFn(lodCache_)};
     space3d::TextureCache textures_;                      // モデルとマテリアルの画像ファイル。フルパスごと
     std::unordered_map<std::string, MaterialEntry> materials_;  // マテリアルの欄 (アセットの id) ごと
     MaterialShaders materialShaders_;                           // マテリアルの「シェーダー」の欄 (.rmshader)

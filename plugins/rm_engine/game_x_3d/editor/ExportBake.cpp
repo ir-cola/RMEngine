@@ -22,6 +22,7 @@
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
+#include "rm_engine/space3d/editor/MeshLodCache.h"
 #include "rm_engine/space3d/runtime/MaterialShader.h"
 #include "rm_engine/space3d/runtime/ClipSettings.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
@@ -148,8 +149,8 @@ BakeResult Bake(const game_production::ExportAsset& a, game_production::ExportBa
     const fs::path cache = a.projectRoot / L"Cache" / L"Textures";
     space3d::PictureDecoder decoder;
     std::string why;
-    // モデル: エディターと同じように読む。
-    auto mesh = space3d::LoadMeshFile(a.file, &why);
+    // モデル: エディターと同じように読む (自動の LOD の段も同じキャッシュから: 焼いた .rmmesh の LODS になる)。
+    auto mesh = space3d::LoadMeshWithLods(a.file, a.projectRoot / L"Cache" / L"Meshes", &why);
     if (!mesh) {
         if (error) *error = why;
         return BakeResult::Failed;

@@ -2324,6 +2324,32 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **答えが決まっていれば重い読み取りを飛ばす** — ピクセルシェーダーで、濡れの量が 0 と分かった所では太陽の影 (地図を何回も読む) を読まない。結果は同じで、計算だけ減る
 - **窓を出さない計測** — Direct3D 11 のデバイスだけ (画面に出すスワップチェーン無し) で描き、GPU の時間はタイムスタンプのクエリで測る。結果は 3 フレームほど遅れて読み、`GetData` に `D3D11_ASYNC_GETDATA_DONOTFLUSH` を付ける (読むたびに命令を GPU へ流さない)。毎フレーム GPU を待つと、ノートの GPU がクロックを下げて数が狂う
 - **どこ** — `space3d/runtime/Lighting.*` (`PlanCover`・`kCoverStep`)、`space3d/runtime/Renderer3D.*` (`OwnMaps`)、`weather/runtime/Falling.*` (`MapForWay`・`FallQuadIndices`・`WetAt`)、`weather/runtime/WeatherBlocks.cpp`、`game_x_3d/editor/SceneView3D.cpp` (`placedIndex_`)、`climate/runtime/Climate.cpp`、`tests/BenchWeather.cpp`・`tools/benchweather/run.ps1`
+### 自動の LOD: 辺をつぶす簡略化 (quadric)・meshoptimizer・段は番号だけ持つ・中身から作る鍵のキャッシュ (2026-12-17。版 0.0.202〜。docs/LOD.md)
+
+- **LOD (Level of Detail)** — 遠くの物は画面で小さいので、三角形の少ない粗い形で描いても見分けがつかない。段 0 (元)・段 1 (50 %)・段 2 (25 %)・段 3 (12 %) を前もって作り、画面での大きさで選ぶ
+- **辺をつぶす簡略化 (edge collapse) と quadric 誤差** — 辺の 2 つの点を 1 つにまとめて三角形を減らす。どの辺をつぶすかは、点のまわりの面からの距離の 2 乗の和 (4×4 の行列 = quadric) で「形がどれだけずれるか」を測り、ずれの小さい順に選ぶ (Garland と Heckbert の方法)。法線と UV も誤差に足すと、色や陰がくずれにくい
+- **meshoptimizer** — 形の最適化のライブラリ (MIT。`src/third_party/meshoptimizer`、v1.3)。使うのは `meshopt_simplifyWithAttributes` (位置 + 法線 + UV で減らす) と `meshopt_optimizeVertexCache` (GPU の頂点キャッシュに当たる順に三角形を並べ直す)。
+  マテリアルが複数あるときは `meshopt_SimplifyLockBorder` で部分の境目の点を動かさない (境目にすき間が空かない)。リンクするのはエディターとテストだけ (`RMMeshopt` の静的ライブラリ)。ゲームは焼いた段を読むだけなので入らない
+- **点は共有して番号だけ段ごとに持つ** — 簡略化は残す点を元の点から選ぶので、新しい点を作らない。段ごとに持つのは三角形の番号の並び (と部分) だけ。骨・ブレンドシェイプの変形 (Compute Shader) は元の点に 1 回かければ全部の段に効き、メモリも少ない
+- **中身から作る鍵のキャッシュ** — 作った段を `Cache/Meshes/<名前の FNV ハッシュ>.rmlod` に残す。ファイルの更新日時ではなく、形 (点・番号・部分) と設定 (オン・段の数・割合) と計算の版を FNV-1a でまとめた 64 ビットの鍵を一緒に書き、読むときに鍵が合わなければ作り直す。切り替える大きさは鍵に入れず、読んだ後に当てる (変えても作り直さない)
+- **塊の形に塊を足す** — 書き出しの `.rmmesh` は「名前 4 文字 + 長さ + 中身」の塊の並び。`LODS` の塊を足しても、前の版の読み手は知らない塊を読み飛ばすので壊れない (形式の番号を上げない)
+- **どこ** — `space3d/runtime/MeshLod.*` (段の数え方・選び方・鍵。純粋)・`MeshBake.*` (`LODS` とキャッシュの読み書き)、`space3d/editor/MeshSimplify.*` (meshoptimizer を呼ぶ 1 か所)・`MeshLodCache.*`・`LodInfo.*`、`tests/TestMeshLod.cpp`
+
+### 自動の LOD を描く: 画面での大きさで段を選ぶ・行ったり来たりしない幅・網目 (バイエル行列のディザ) で 2 つの段を混ぜる (2026-12-17。版 0.0.203。docs/LOD.md 2-d)
+
+- **画面での大きさ** — 物を囲む球の半径 × 投影の縦の倍率 ÷ 奥行き。画面の高さに対する割合になる (1 = 画面いっぱい)。カメラの画角や画面の解像度が変わっても同じ物差し
+- **ヒステリシス (行ったり来たりしない幅)** — 細かい段へ戻るときだけ、境目を 1.1 倍だけ大きく見る。境目の上にカメラが止まっても、毎フレーム段が変わらない
+- **ディザで混ぜる (dithered crossfade)** — 半透明で 2 つの段を重ねると並べ替えや深度で崩れるので、代わりにピクセルを網目で分ける。4 × 4 のバイエル行列 (Bayer matrix: 0〜15 を、近い値が離れるように並べた表) の値が t より小さい所は新しい段、大きい所は前の段が描き、残りは `discard` で捨てる。2 つ合わせるとどのピクセルもちょうど 1 回描かれる。TAA (少しずつずらして重ねる) があると網目がならされて見えない
+- **値の置き場** — 網目の値は物ごとの数値 (法線の行列の 1 列目の空いている w) に入れる。シェーダーの式は 1 か所だけ (`LodDither`)、CPU は値を作るだけ。テストは実際に GPU で描いて、穴が無いことと 4 分の 3 だけ残ることを数える
+- **影は 1 つ粗い段** — 影の地図は画面より粗いので、粗い段で描いても見分けがつかない
+- **どこ** — `space3d/runtime/Renderer3D.cpp` (段を選ぶ・混ぜる物の写し)・`RendererShaders.cpp` (`LodDither`)・`MeshLod.*` (`SelectLod`・`StepLodFade`・`DitherValue`)、`game_x_3d/runtime/MeshRenderer.h` (`LodOf`)、`tests/TestMeshLod.cpp`、`tools/bench3d` (`-Case lod`)
+
+### 遊ぶ人の設定のファイル (options.json) と、名前で決まる LOD (2026-12-17。版 0.0.204。docs/LOD.md・ACCESSIBILITY.md 2-a)
+
+- **名前の決まり (naming convention)** — 形の名前の終わりの `_LOD1` で段を決める (Unity・Unreal と同じ)。モデルを作るソフトに LOD の考えが無くても、名前だけで伝わる
+- **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"graphics":{...},"accessibility":{...}}` のように組ごとにキーを持つ。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
+- **作る人と遊ぶ人の 2 段** — ゲームの設定に既定の値と「遊ぶ人に選ばせる」。式 `LodBiasOf` は 1 か所で、書き出したゲームとエディターのゲームビューの両方が使う
+- **どこ** — `game_production/runtime/PlayerOptions.*`・`game_x_3d/runtime/GraphicsOptions.*`・`space3d/runtime/MeshLod.*` (`LodOfName`)・`Mesh.cpp` (`SortByMaterial` が段ごとに分ける)
 
 ## 追記の記録
 
@@ -2337,6 +2363,9 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 | 2026-12-17 | 線の補正 (指数の動く平均・紐で引く (lazy brush)・入り抜きを遅らせて出す・ラプラシアンでならす後補正) を足した |
 | 2026-12-17 | 描き直しを減らす (作り置きの地図の刻み・絵ごとの置き場・索引・番号つきの描画・窓を出さない計測) を足した |
 | 2026-12-17 | 自転車 (一定のパワーのこぐ力と空気の抵抗・Jolt の物体の減衰を 0 に・倒すばねを回りにくさに合わせる) を足した |
+| 2026-12-17 | 名前で決まる LOD (_LOD1) と、遊ぶ人の設定のファイル (options.json: 組ごとのキー・知らないキーを書き戻す) を足した |
+| 2026-12-17 | 自動の LOD を描く (画面での大きさ・ヒステリシス・バイエル行列のディザで 2 つの段を混ぜる・影は粗い段) を足した |
+| 2026-12-17 | 自動の LOD (辺をつぶす quadric の簡略化・meshoptimizer・点を共有して番号だけ段ごと・中身から作る鍵のキャッシュ) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
 | 2026-12-16 | 向心 Catmull-Rom で点の間を曲線にする・ペンのメッセージを自分で読む (ui::PenRouter)・WIC の PNG が RGBA を受け取らないこと を足した |

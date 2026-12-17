@@ -16,6 +16,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RMJolt", "src\RMJolt.vcxpro
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RMRecast", "src\RMRecast.vcxproj", "{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RMMeshopt", "src\RMMeshopt.vcxproj", "{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -50,6 +52,10 @@ Global
 		{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}.Debug|x64.Build.0 = Debug|x64
 		{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}.Release|x64.ActiveCfg = Release|x64
 		{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}.Release|x64.Build.0 = Release|x64
+		{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}.Debug|x64.ActiveCfg = Debug|x64
+		{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}.Debug|x64.Build.0 = Debug|x64
+		{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}.Release|x64.ActiveCfg = Release|x64
+		{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

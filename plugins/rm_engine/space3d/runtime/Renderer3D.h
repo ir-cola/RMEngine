@@ -70,6 +70,7 @@
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/MaterialShader.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 #include "rm_engine/space3d/runtime/Motion.h"
 #include "rm_engine/space3d/runtime/PostEffects.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -133,6 +134,25 @@ public:
     uint32_t morphCount = 0;
     std::vector<float> morphReach;
     uint32_t vertexCount = 0;
+    // 自動の LOD (MeshData::lods。docs/LOD.md): 段 1.. ごと。インデックスは段 0 の後ろに続く (頂点は同じ: 骨・形の変形はそのまま)。
+    // parts は段 0 の parts と同じ数・同じ並び・同じ材質 (減らして無くなった部品は indexCount 0)。
+    struct Lod {
+        uint32_t firstIndex = 0, indexCount = 0;  // その段の三角形全部 (影の地図は 1 回で描く)
+        std::vector<MeshPart> parts;
+        float screenSize = 0;  // 画面での大きさがこれより小さいとこの段 (MeshLod::screenSize)
+    };
+    std::vector<Lod> lods;
+    float lodCull = 0;  // 画面での大きさがこれより小さいと描かない (0: 消さない)
+    // 段 `lod` の部品 (段 0・無い段: parts)。
+    const std::vector<MeshPart>& PartsOf(int lod) const {
+        return lod <= 0 || lods.empty() ? parts : lods[static_cast<size_t>(std::min<int>(lod, static_cast<int>(lods.size())) - 1)].parts;
+    }
+    // 段 `lod` の三角形全部の範囲 (最初のインデックス, 数)。
+    std::pair<uint32_t, uint32_t> RangeOf(int lod) const {
+        if (lod <= 0 || lods.empty()) return {0, indexCount};
+        const Lod& l = lods[static_cast<size_t>(std::min<int>(lod, static_cast<int>(lods.size())) - 1)];
+        return {l.firstIndex, l.indexCount};
+    }
 
 private:
     friend class Renderer;
@@ -380,7 +400,11 @@ struct MeshDraw {
     // false: 絵には描かず、影だけを落とす (CDLOD で描く地形の、近くの影: docs/TERRAIN.md 段階 10)。
     bool picture = true;
     // 動きを覚える番号 (Box::motionId と同じ。前のフレームの置き場所と骨の行列から、速度の絵に物の動きを書く)。
+    // 自動の LOD の段を混ぜる (網目で 0.2 秒) のもこの番号ごと (0: 混ぜずにすぐ変える)。
     uint64_t motionId = 0;
+    // 自動の LOD (docs/LOD.md 2-d): -1 = 画面の大きさで選ぶ (RenderFrame::lodBias)・0.. = その段に固定 (メッシュの部品の「段を固定」。
+    // 近くでしか見ない主人公は 0)。段の無いメッシュでは使わない。
+    int lod = -1;
 };
 // MeshDraw::poseVersion の新しい番号 (0 は出ない。どのスレッドからでもよい)。
 uint64_t NextPoseVersion();
@@ -494,6 +518,11 @@ struct RenderFrame {
     // 仕上げをせず、HDR の場面の絵 (R16G16B16A16_FLOAT・1 サンプル) を返す (線・overlays・デバッグ線・速度の絵も無し)。
     // プローブを撮る中のレンダラーが使う。
     bool hdrOnly = false;
+    // 自動の LOD (docs/LOD.md 2-d) の全体の細かさ: 画面の大きさに掛けてから段を選ぶ (1: そのまま・2: 細かい段を 2 倍遠くまで・
+    // 0.5: 粗い段を 2 倍近くから)。ゲームの設定の「画質」か、遊ぶ人の設定 (options.json) から。
+    float lodBias = 1;
+    // LOD の段を色で見る (シーンビューの帯): 段 1 = 緑・段 2 = 黄・段 3 = 赤 (色に掛ける)。段 0 はそのまま。
+    bool lodColors = false;
 };
 
 class Renderer {
@@ -592,6 +621,10 @@ public:
         int probeFilters = 0;        // ... の 6 面がそろって、ぼかした数
         int probesDrawn = 0;         // 絵が読んだ反射プローブ (kMaxProbesDrawn まで)
         size_t outlineDraws = 0;     // アニメ塗りの輪郭線 (裏返しの殻) の描画 (Toon.h)
+        // 自動の LOD (docs/LOD.md 2-e): 絵に描いたモデルの段ごとの数 (段 0..3。段の無いモデルは段 0)・混ぜている物・小さくて消した物。
+        std::array<size_t, kMaxLods + 1> lodDrawn{};
+        size_t lodFading = 0;
+        size_t lodHidden = 0;
     };
     // デバイスごと (そのデバイスの全レンダラーで共有: シーンビュー、カメラのプレビュー、
     // サムネイル): シェーダーと状態、立方体と床、定数バッファ、シャドウマップと各マップが今
@@ -635,6 +668,9 @@ private:
         uint32_t firstLook = 0;                // 部品ごとの材質の数値の場所 (partLooks_ の何番目から。塗り分けでない物)
         uint64_t motionId = 0;                 // Box / MeshDraw::motionId
         uint32_t posedRow = kNoBones;          // 今の骨の行列 (skin) の bones_ の行 (Compute Shader で掛ける物も。速度の絵)
+        int lod = 0;                           // 自動の LOD: 絵に描く段 (GpuMesh::PartsOf)
+        int shadowLod = 0;                     // ... 影の地図に描く段 (1 つ粗い: ShadowLod)
+        float dither = 0;                      // ... 段を混ぜる網目の値 (DitherValue。0: 網目なし)
     };
     // 描画 1 つ: メッシュの三角形のいくつかと、物の数値と材質 (`slot`: draws_ での場所。
     // シェーダーがインスタンスのデータとして読む)。
@@ -651,7 +687,8 @@ private:
     bool LineCapacity(size_t vertices);
     // フレームの数値が GPU にあるもの (必要なら大きくする)。
     bool UploadFrame(ID3D11DeviceContext* ctx);
-    uint32_t AddThing(const Mat4& world, Color color, Color highlight);
+    // `dither`: 自動の LOD の段を混ぜる網目の値 (MeshLod.h の DitherValue。normalWorld の 1 列目の w に入る)。
+    uint32_t AddThing(const Mat4& world, Color color, Color highlight, float dither = 0);
     // `shader`: 材質のシェーダーの数の欄も後ろに書く (メッシュの部品だけ。地形の層・草の束は書かない: 決まった間隔で読む)。
     uint32_t AddMaterial(const DrawMaterial& m, bool shader = false);
     // 塗り分けの見た目の数値 (kTerrainFloat4s: 見出し・繰り返しの大きさ・層ごとの材質)。同じ見た目はフレームに 1 回。
@@ -748,6 +785,13 @@ private:
     bool aoWarned_ = false;
     // 速度の絵 (Motion.h): 物の前の置き場所と骨・草の束の前の時間 (GpuPlaces ごと)・TAA の揺らしの番号。
     MotionMemory motion_;
+    // 自動の LOD の段の切り替え (motionId ごと。そのフレームに来なかった物は忘れる)。
+    struct LodSeen {
+        LodFade fade;
+        uint64_t frame = 0;
+    };
+    std::unordered_map<uint64_t, LodSeen> lodFades_;
+    uint64_t lodFrame_ = 0;
     std::unordered_map<const GpuPlaces*, float> bundleTimes_, bundleTimesNow_;
     uint32_t jitterFrame_ = 0;
     bool velocityWarned_ = false;

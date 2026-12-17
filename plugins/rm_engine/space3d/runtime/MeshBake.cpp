@@ -2,6 +2,7 @@
 
 #include "base/ByteChunks.h"
 #include "rm_engine/space3d/runtime/ClipPack.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 
 #include <algorithm>
 #include <cstring>
@@ -13,6 +14,8 @@ namespace {
 
 constexpr char kMagic[8] = {'R', 'M', 'M', 'E', 'S', 'H', 0, 0};
 constexpr char kClipMagic[8] = {'R', 'M', 'C', 'L', 'I', 'P', 0, 0};
+constexpr char kLodMagic[8] = {'R', 'M', 'L', 'O', 'D', 'S', 0, 0};
+constexpr uint32_t kLodCacheFormat = 1;
 
 // チャンクの書き方・読み方は base/ByteChunks.h (地形の焼いた形と同じ)。ここは 3D の値の書き方を足すだけ。
 class Out : public ByteWriter {
@@ -43,6 +46,45 @@ public:
     bool V3(Vec3& v) { return Get(v.x) && Get(v.y) && Get(v.z); }
     bool Q(Quat& q) { return Get(q.x) && Get(q.y) && Get(q.z) && Get(q.w); }
 };
+
+// 自動の LOD の段 (LODS)。.rmmesh とエディターのキャッシュ (.rmlod) の 1 本の式。段が無ければ書かない。
+void WriteLodChunk(Out& o, const MeshData& mesh) {
+    if (mesh.lods.empty()) return;
+    o.Chunk("LODS", [&] {
+        o.Put<uint32_t>(static_cast<uint32_t>(mesh.lods.size()));
+        o.Put(mesh.lodCull);
+        for (const MeshLod& l : mesh.lods) {
+            o.Put(l.screenSize);
+            o.Put<uint32_t>(static_cast<uint32_t>(l.indices.size()));
+            for (const uint32_t i : l.indices) o.Put(i);
+            o.Put<uint32_t>(static_cast<uint32_t>(l.parts.size()));
+            for (const MeshPart& p : l.parts) {
+                o.Put(p.firstIndex);
+                o.Put(p.indexCount);
+                o.Put<int32_t>(p.material);
+            }
+        }
+    });
+}
+bool ReadLodChunk(In& c, MeshData& m) {
+    uint32_t n = 0;
+    bool ok = c.Count(n, 4 + 4 + 4) && n <= static_cast<uint32_t>(kMaxLods) && c.Get(m.lodCull);
+    m.lods.resize(ok ? n : 0);
+    for (MeshLod& l : m.lods) {
+        uint32_t count = 0;
+        ok = ok && c.Get(l.screenSize) && c.Count(count, 4);
+        l.indices.resize(ok ? count : 0);
+        for (uint32_t& i : l.indices) ok = ok && c.Get(i);
+        ok = ok && c.Count(count, 12);
+        l.parts.resize(ok ? count : 0);
+        for (MeshPart& p : l.parts) {
+            int32_t mat = -1;
+            ok = ok && c.Get(p.firstIndex) && c.Get(p.indexCount) && c.Get(mat);
+            p.material = mat;
+        }
+    }
+    return ok;
+}
 
 // クリップのチャンク (ANIM EVNT MANI CPAK ROOT)。.rmmesh と .rmclip の 1 本の式。
 void WriteClipChunks(Out& o, const std::vector<Clip>& clips) {
@@ -420,6 +462,7 @@ std::string WriteBakedMesh(const MeshData& mesh, const std::vector<BakedPictures
             }
         });
     }
+    WriteLodChunk(o, mesh);
     return o.bytes;
 }
 
@@ -589,6 +632,8 @@ std::optional<MeshData> ReadBakedMesh(std::string_view bytes, std::string* error
             }
         } else if (tag == "ANIM" || tag == "EVNT" || tag == "MANI" || tag == "CPAK" || tag == "ROOT") {
             ok = ReadClipChunk(tag, c, m.clips);
+        } else if (tag == "LODS") {
+            ok = ReadLodChunk(c, m);
         } else if (tag == "CLPF") {
             ok = c.Count(n, 4 + 4);
             m.clipFiles.resize(ok ? n : 0);
@@ -611,6 +656,7 @@ std::optional<MeshData> ReadBakedMesh(std::string_view bytes, std::string* error
             return fail("焼いたモデルの部分が壊れています");
         }
     }
+    if (!LodsValid(m)) return fail("焼いたモデルの LOD の段が壊れています");
     if (skel || skinVertices || inverseBind) {
         if (!skel || !skinVertices || !inverseBind) return fail("焼いたモデルの骨が壊れています (SKEL / SKIN / IBND のどれかがありません)");
         const size_t bones = skel->bones.size();
@@ -705,6 +751,40 @@ std::vector<std::string> LoadClipFiles(MeshData& mesh, const std::function<std::
     }
     mesh.clipFiles.clear();
     return problems;
+}
+
+std::string WriteLodCache(const MeshData& mesh, uint64_t key) {
+    Out o;
+    o.bytes.assign(kLodMagic, kLodMagic + 8);
+    o.Put<uint32_t>(kLodCacheFormat);
+    o.Put(key);
+    WriteLodChunk(o, mesh);
+    return o.bytes;
+}
+
+bool ReadLodCache(std::string_view bytes, uint64_t key, MeshData& mesh) {
+    if (bytes.size() < 20 || std::memcmp(bytes.data(), kLodMagic, 8) != 0) return false;
+    In in(bytes.substr(8));
+    uint32_t format = 0;
+    uint64_t stored = 0;
+    if (!in.Get(format) || format != kLodCacheFormat || !in.Get(stored) || stored != key) return false;
+    MeshData got;
+    std::string_view rest = in.Rest();
+    std::string_view tag, body;
+    const ChunkStep step = NextChunk(rest, tag, body);
+    if (step == ChunkStep::Broken) return false;
+    if (step == ChunkStep::Chunk && tag == "LODS") {
+        In c(body);
+        if (!ReadLodChunk(c, got)) return false;
+    }
+    // その形に合うか (LodsValid が見るのは頂点の数と部品: 形を写さずに、段だけを入れ替えて確かめる)。
+    std::swap(mesh.lods, got.lods);
+    if (!LodsValid(mesh)) {
+        std::swap(mesh.lods, got.lods);
+        return false;
+    }
+    mesh.lodCull = got.lodCull;
+    return true;
 }
 
 }  // namespace rm::space3d

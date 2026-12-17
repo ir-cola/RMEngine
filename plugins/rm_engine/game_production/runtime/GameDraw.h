@@ -33,6 +33,7 @@
 namespace rm::game_production {
 
 class PlayServices;
+class PlayerOptions;
 
 // ゲームの 1 フレームを描くための材料。
 struct GameDrawFrame {
@@ -57,6 +58,9 @@ struct GameDrawFrame {
     PictureTargets* pictures = nullptr;
     // デバッグの線 (ScriptWorld::hostLines: デバッグコンソールの lines・rm::Debug)。描き手が全部の上に描く。null: なし。
     const DebugDraw* debug = nullptr;
+    // ゲームの設定 (画質など) と遊ぶ人の設定 (options.json)。null: 無い (既定の値)。
+    const GameSettings* settings = nullptr;
+    const PlayerOptions* options = nullptr;
 };
 
 class GameDrawer {

@@ -58,6 +58,18 @@ void LoadLook(uint2 draw) {
     emissive = things.Load(draw.y + 3);
     uvMove = things.Load(draw.y + 4);
 }
+// 自動の LOD の段を混ぜる網目 (docs/LOD.md 2-d。値は MeshLod.h の DitherValue が作る。網目の式はここ 1 か所)。値は物の数値の
+// normalWorld の 1 列目の w: 0 網目なし・正 (新しい段) は網目の値 < t の所だけ・負 (前の段) は >= t の所だけ (t = |値| - 1)。
+// 2 つの段を合わせると、どのピクセルもちょうど一方が描く。網目は 4 x 4 のバイエル行列 (TAA があるとほとんど見えない)。
+static const float kLodBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+void LodDither(float4 svpos, uint thing) {
+    const float v = things.Load(thing + 4).w;
+    if (v == 0) return;
+    const uint2 p = uint2(svpos.xy) & 3;
+    const float d = (kLodBayer[p.y * 4 + p.x] + 0.5) / 16;
+    const float t = abs(v) - 1;
+    if (v > 0 ? d >= t : d < t) discard;
+}
 // アニメ塗りの数 (Toon.h の PackToon の並び)。toonShade.w: 0 リアル、1 影の色を自分で選ぶ、2 自動。
 static float4 toonShade, toonTint, toonBand, toonRim, toonRimShape, toonLine, toonLineColor;
 void LoadToon(uint material) {
@@ -456,6 +468,7 @@ float4 Paint(MeshOut i) {
 }
 
 float4 MeshPS(MeshOut i) : SV_Target {
+    LodDither(i.pos, i.draw.x);
     LoadLook(i.draw);
     aoNow = paint.y < 0.5 ? AmbientOcclusionAt(i.pos) : 1;  // (AO の深度は不透明の材質だけ: 穴の開く・透ける材質には掛けない)
     const float2 meshUv = i.uv;
@@ -581,6 +594,7 @@ MeshOut SkinnedOutlineVS(SkinnedOutlineIn i, uint vid : SV_VertexID) {
 }
 // 線の色。切り抜きの材質は同じ所に穴を開ける。「線を光で暗くする」: 段を決める光の当たり (段) と平らな環境光で暗く。
 float4 OutlinePS(MeshOut i) : SV_Target {
+    LodDither(i.pos, i.draw.x);
     LoadLook(i.draw);
     LoadToon(i.draw.y);
     const float3 toEye = normalize(eye.xyz - i.wpos);
