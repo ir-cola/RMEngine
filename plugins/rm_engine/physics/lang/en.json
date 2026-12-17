@@ -203,5 +203,10 @@
   "縁での強さの割合": "Strength ratio at the edge",
   "範囲の縁での強さ ÷ 強さ (0.25: 縁で 4 分の 1)": "Strength at the edge of the reach ÷ strength (0.25: a quarter at the edge)",
   "優先度": "Priority",
-  "「下にする」の場が重なったとき、大きいほうを使います": "When \"Make it down\" fields overlap, the higher one is used"
+  "「下にする」の場が重なったとき、大きいほうを使います": "When \"Make it down\" fields overlap, the higher one is used",
+  "上を重力に合わせる速さ (度/秒)": "Turn up to gravity (deg/s)",
+  "重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは回りません": "In a gravity field, how fast the body's up turns to face away from gravity (so it does not snap). 0: at once. 2D characters do not turn",
+  "体の上を重力に合わせる": "Keep up against gravity",
+  "体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。3D の動く剛体だけ": "Keeps turning the body's up (Y) away from the gravity at its place (things that stay upright on a planet, a roly-poly toy). Only 3D dynamic bodies",
+  "合わせる速さ (度/秒)": "Turn speed (deg/s)"
 }

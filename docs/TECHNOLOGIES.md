@@ -2302,10 +2302,21 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **GLB を書く** — glTF 2.0 のバイナリ: 12 バイトの頭・JSON の塊 (4 バイトにそろえる空白)・BIN の塊 (頂点・UV・番号・絵の PNG / JPEG)。glTF は右手系なので X を反転し、三角形の向きも逆にする (読むときの既定と対)
 - **どこ** — `plugins/rm_engine/mesh_edit/runtime/Slice.*`・`Polygon.*`・`GlbWrite.*` (純粋)、`game_x_mesh_edit/runtime/SliceScene.*` (物を分ける)・`ScriptSlice.*`・`sdk/RMSlice.h`、`game_x_3d/runtime/MadeMeshes.*` (その場で作った形)、`tests/TestMeshEdit.cpp`・`TestSliceScene.cpp`
 
+### 重力の場: 場所ごとの重力・Jolt の重力を 0 にして力で掛ける・形の一番近い面・キャラクターの上を回す・遅れて回る上 (2026-12-17。版 0.0.189〜0.0.190。docs/GRAVITY.md)
+
+- **何か** — 「星の中心へ落ちる」「筒の内側に立つ」のように、場所ごとに重力の向きと強さを変える部品。星のまわりを一周歩ける (キャラクター・簡易移動・簡易カメラも上を合わせる)
+- **場所ごとの重力 (純粋な計算)** — 場の形 (向き・点・線・面・外へ) から「どの向きへ」、範囲 (球・箱・カプセル) から「入っているか」、弱まり方から「どれだけ」を出す。弱まり方「距離の 2 乗」は、強さを「近くの一番強い所」、範囲の縁で「強さ × 縁の割合」になるよう、d0 = 縁までの距離 × √割合 として g = 強さ × min(1, (d0 / d)²) (星を大きくしても強さが変わりすぎない)。重なりは TestEngine と同じ決まり (「下にする」は 1 つ選ぶ・「引き寄せる」は全部足す)
+- **Jolt の重力を 0 にして力で掛ける** — Jolt の世界の重力は 1 つの向きしか持てない。場のあるシーンでは `PhysicsSystem::SetGravity(0)` にして、起きている動く物体 (`GetActiveBodies`) に毎刻み `AddForce(質量 × 重力の倍率 × その場所の重力)` を掛ける。乗り物の拘束は自分で重力を使うので `VehicleConstraint::OverrideGravity` で教える
+- **形の一番近い面** — 小さな球を、場の物のコライダーの形に `NarrowPhaseQuery::CollideShape` で当て、`mMaxSeparationDistance` を広げて「離れていても一番近い点」を答えてもらう (`ClosestHitCollisionCollector`)。でこぼこの星やドーナツでも、その面へ落ちる
+- **キャラクターの上を回す** — Jolt の `CharacterVirtual::SetUp` (坂・接地の測り方の上) と `SetRotation` (体の形の向き) を、重力の反対へ回る速さの上限つきで回す。縦の速さ・ジャンプ・段差 (`mWalkStairsStepUp`)・地面に吸い付く向きも、その上で分ける
+- **遅れて追う・遅れて回る上 (簡易カメラ)** — 位置は 1 - e^(-dt/時間) で近づけ、まだ「離れてよい距離」より遠ければその距離まで引き寄せる。上の向きは球面で (軸 = 今の上 × 合わせたい上) 同じ割合だけ回し、「ずれてよい角度」を超えないよう合わせたい上の側から戻す。上が回ったぶん「ヨー 0 の前」も一番小さい回転 (`FromToRotation`) で運ぶので画面がねじれない
+- **どこ** — `plugins/rm_engine/physics/runtime/Gravity.*` (純粋)・`PhysicsWorld.cpp` (`CollectFields`・`SurfaceOf`・`ApplyFieldGravity`・`TurnUp`・`AlignBodies`)・`easy_controls/runtime/sdk/RMEasy.h` (`PlaneRelative`・`FollowWithin`・`TurnUpWithin` など)、`tests/TestGravity.cpp`・`TestGravityWalk.cpp`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 重力の場 (場所ごとの重力・Jolt の重力を 0 にして AddForce・VehicleConstraint::OverrideGravity・CollideShape で形の一番近い面・CharacterVirtual::SetUp・遅れて追う点と回る上の上限) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
 | 2026-12-16 | 向心 Catmull-Rom で点の間を曲線にする・ペンのメッセージを自分で読む (ui::PenRouter)・WIC の PNG が RGBA を受け取らないこと を足した |

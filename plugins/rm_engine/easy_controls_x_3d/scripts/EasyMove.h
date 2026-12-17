@@ -5,6 +5,7 @@
 //
 // 簡易移動 (3D): 部品「キャラクター」(物理) を、入力のアクションで歩かせ・走らせ・跳ばせる。位置は書かない
 // (動かすのはいつも物理のキャラクター)。カメラの向きに合わせて進み、進む向きへ回る。
+// 重力の場 (物理) で上が傾くと (星のまわり)、前を上に垂直な面に写して歩く (docs/GRAVITY.md 3-c)。
 //
 //   ほかのスクリプトから:
 //     if (auto* move = self.Get<rm::easy_controls::EasyMove>()) {
@@ -43,7 +44,9 @@ struct EasyMove {
 
     RM_TRANSIENT() bool grounded = false;  // 地面にいる (ほかのスクリプトが読む)
     RM_TRANSIENT() float speed = 0;        // 今の水平の速さ (m/s)
-    RM_TRANSIENT() rm::Vec2 velocity;          // 入力で決めた水平の速さ (x = X、y = Z)
+    RM_TRANSIENT() rm::Vec3 velocity;          // 入力で決めた水平の速さ (キャラクターの上に垂直な面の中)
+    RM_TRANSIENT() rm::Vec3 moveRef{0, 0, 1};  // カメラが無いときの前 (上が傾くと一緒に運ぶ: 星の上でまっすぐ進む)
+    RM_TRANSIENT() rm::Vec3 lastUp{0, 1, 0};   // 前のフレームのキャラクターの上
     RM_TRANSIENT() rm::easy::JumpState jump;
     RM_TRANSIENT() rm::easy::FirstPersonLink firstPersonLink;  // 一人称のカメラが知らせてきた向き (RMEasy.h)
     RM_TRANSIENT() bool toldNoCharacter = false;  // キャラクターの部品が無いと知らせた

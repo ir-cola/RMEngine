@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: キャラクターの上が重力の反対へ回り、簡易移動で星のまわりを一周歩けるようにしました。簡易カメラの上も遅れて合わせます (上の向きを合わせる時間・ずれてよい角度・離れてよい距離)。見本「小さな星の見本 (3D)」を足しました",
+          "en": "Gravity fields: a character's up now turns away from gravity, so Easy Move can walk all the way around a planet. Easy Camera also turns its up with a lag (up turn time, max up lag angle, max lag distance). Added the \"Small planet sample (3D)\" template"
+        },
+        {
+          "ja": "物理: 剛体に「体の上を重力に合わせる」を足しました (星の上で起き上がる物)",
+          "en": "Physics: added \"Keep up against gravity\" to rigidbodies (things that stand back up on a planet)"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

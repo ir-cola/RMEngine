@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "planet_3d",
+  "path": [
+    "game",
+    "3d",
+    "planet"
+  ],
+  "name": "小さな星の見本 (3D)",
+  "description": "重力の場 (点) のある小さな星のまわりを、簡易移動で一周歩ける見本。カメラ (簡易カメラ TPS) の上もプレイヤーの上へ遅れて回ります。箱は「体の上を重力に合わせる」で起き上がります。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 21,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "easy_controls"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "b7d2e91c4a6f4e3d8c15a0f9e2d74c63"
+            ],
+            "open": "b7d2e91c4a6f4e3d8c15a0f9e2d74c63"
+          }
+        }
+      }
+    ]
+  }
+}

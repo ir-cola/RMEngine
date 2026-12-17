@@ -782,6 +782,7 @@ struct PhysicsWorld::Impl {
         uint64_t shape = 0, numbers = 0;  // その形と数値 (違うと: その場で変える)
         Motion motion = Motion::Static;
         bool flat = false, trigger = false;
+        float align = 0;              // 体の上を重力に合わせる速さ (度/秒。0: 合わせない。剛体の部品から)
         Vec3 wrotePosition{0, 0, 0};  // Transform に最後に書いた (または読んだ) 姿勢
         JPH::Quat wroteTurn = JPH::Quat::sIdentity();
         bool seen = false;
@@ -797,6 +798,7 @@ struct PhysicsWorld::Impl {
         bool flat = false;     // 2D (Transform 2D): 平面の中を動く
         Vec3 wrotePosition{0, 0, 0};
         bool seen = false;
+        bool upPlaced = false;  // 重力の場で上を一度合わせた (作った最初の刻みは、回る速さに関係なくすぐ合わせる)
     };
     std::unordered_map<int, BodyRec> bodies;   // エンティティごと
     std::unordered_map<int, CharRec> chars;    // エンティティごと
@@ -1184,6 +1186,7 @@ struct PhysicsWorld::Impl {
         }
         BodyRec& r = found->second;
         r.seen = true;
+        r.align = rb && rb->alignToGravity ? std::max(rb->alignSpeed, 1.f) : 0.f;
         // 形か数値が変わった (脈打つ大きさ、再生中に設定した摩擦): その場で変える - 触れているものと
         // 動き方はそのまま。
         if (r.shape != shapeFp.h) {
@@ -1980,7 +1983,14 @@ struct PhysicsWorld::Impl {
             if (place == placesCache.end() || !e) continue;
             const Vec3 p = R(r.ch->GetPosition());
             const Pose now = r.flat ? PoseOf(place->second.world2) : PoseOf(place->second.world3);
-            WritePose(*e, place->second, p, QuatOf(now.turn), t3, t2);
+            JPH::Quat turn = QuatOf(now.turn);
+            const JPH::Vec3 up = r.ch->GetUp();
+            if (!r.flat && (!fields.empty() || up.GetY() < 0.999999f)) {
+                // 重力の場 (docs/GRAVITY.md 3-c): 体の Y を物理の上へ、一番小さい回転で (スクリプトが決めた前の向きは残る)。
+                const JPH::Vec3 bodyUp = turn.RotateAxisY();
+                if (bodyUp.Dot(up) < 0.999999f) turn = (JPH::Quat::sFromTo(bodyUp, up) * turn).Normalized();
+            }
+            WritePose(*e, place->second, p, turn, t3, t2);
             r.wrotePosition = p;
         }
     }
@@ -2100,6 +2110,28 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    // 剛体の「体の上を重力に合わせる」(docs/GRAVITY.md 3-b): 体の Y を、その場所の重力の反対へ回る速さで回す。上のまわりの回転
+    // (こまの回り) はそのまま、ほかの回りを決める。2D の物は回らない。場の無いシーンでも (起き上がりこぼし)。
+    void AlignBodies(Vec3 sceneGravity, float dt) {
+        const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();  // (ステップの外)
+        for (const auto& [id, b] : bodies) {
+            if (!(b.align > 0) || b.motion != Motion::Dynamic || b.flat) continue;
+            JPH::Body* body = locks.TryGetBody(b.id);
+            if (!body || !body->IsActive()) continue;
+            const Vec3 g = GravityHere(RPoint(body->GetCenterOfMassPosition()), sceneGravity).gravity;
+            const JPH::Vec3 want = (-J(g) * body->GetMotionProperties()->GetGravityFactor()).NormalizedOr(JPH::Vec3::sZero());
+            if (want.IsNearZero()) continue;
+            const JPH::Vec3 up = body->GetRotation().RotateAxisY();
+            const JPH::Vec3 w = body->GetAngularVelocity();
+            const float angle = std::acos(std::clamp(up.Dot(want), -1.f, 1.f));
+            JPH::Vec3 axis = up.Cross(want);
+            if (axis.LengthSq() < 1e-12f) axis = angle > 1.f ? up.GetNormalizedPerpendicular() : JPH::Vec3::sZero();
+            const float rate = std::min(angle / std::max(dt, 1e-6f), JPH::DegreesToRadians(b.align));
+            const JPH::Vec3 turn = axis.IsNearZero() ? JPH::Vec3::sZero() : axis.Normalized() * rate;
+            body->SetAngularVelocityClamped(up * w.Dot(up) + turn);
+        }
+    }
+
     // Jolt の世界の重力: 場のあるシーンは 0 (ApplyFieldGravity が掛ける)、無いシーンはシーンの重力。変わったら動く物を起こす。
     void SetJoltGravity(Vec3 g) {
         if (g == joltGravity) return;
@@ -2114,38 +2146,74 @@ struct PhysicsWorld::Impl {
     }
 
     // --- キャラクターが歩く ----------------------------------------------------------------------------
+    struct DimsHalf {
+        float height = 0.9f;  // 足から体の真ん中まで
+    };
+    DimsHalf HalfOf(int id) const {
+        const auto d = characterSurfaces.dims.find(id);
+        return d != characterSurfaces.dims.end() ? DimsHalf{d->second.offset.y} : DimsHalf{};
+    }
+
+    // キャラクターの上を重力の反対へ (docs/GRAVITY.md 3-c): 重力の場のあるシーンだけ。回る速さは部品の「上を重力に合わせる速さ」
+    // (作った最初の刻みは、すぐ)。体の形 (カプセル) も一緒に回す。場の無いシーンで上が +Y でなければ (場を全部切った) +Y へ戻す。
+    void TurnUp(CharRec& r, JPH::Vec3Arg g, float dt) {
+        JPH::CharacterVirtual& ch = *r.ch;
+        const JPH::Vec3 now = ch.GetUp();
+        JPH::Vec3 want = fields.empty() ? JPH::Vec3::sAxisY() : (-g).NormalizedOr(now);
+        if (fields.empty() && now.Dot(want) > 0.999999f) return;  // (場の無いシーン: 今までどおり)
+        JPH::Vec3 next = want;
+        const float speed = r.values.upTurnSpeed;
+        if (r.upPlaced && speed > 0) {
+            const float angle = std::acos(std::clamp(now.Dot(want), -1.f, 1.f)), step = JPH::DegreesToRadians(speed) * dt;
+            if (angle > step) {
+                JPH::Vec3 axis = now.Cross(want);
+                if (axis.LengthSq() < 1e-12f) axis = now.GetNormalizedPerpendicular();  // (ちょうど反対向き)
+                next = (JPH::Quat::sRotation(axis.Normalized(), step) * now).Normalized();
+            }
+        }
+        r.upPlaced = !fields.empty();
+        ch.SetUp(next);
+        ch.SetRotation(JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), next));
+    }
+
     void StepCharacters(float dt, Vec3 gravity) {
         JoltOnce();
         for (auto& [id, r] : chars) {
             JPH::CharacterVirtual& ch = *r.ch;
-            const Vec3 here = r.flat || fields.empty() ? gravity : GravityHere(RPoint(ch.GetPosition()), gravity).gravity;
+            const DimsHalf half = HalfOf(id);
+            const Vec3 here = r.flat || fields.empty() ? gravity : GravityHere(RPoint(ch.GetPosition() + ch.GetUp() * half.height), gravity).gravity;
             const JPH::Vec3 g = J(here) * r.values.gravityScale;
+            if (!r.flat) TurnUp(r, g, dt);
+            const JPH::Vec3 up = ch.GetUp();
             ch.UpdateGroundVelocity();
             const bool ground = ch.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
             const JPH::Vec3 v = ch.GetLinearVelocity();
-            // Jolt のやり方: 地面にいて、離れる向きに動いていない -> 地面の速さ; 空中 -> 自分の落下。
-            JPH::Vec3 vertical = ground && (v - ch.GetGroundVelocity()).Dot(ch.GetUp()) < 0.1f ? ch.GetGroundVelocity() : JPH::Vec3(0, v.GetY(), 0);
+            // Jolt のやり方: 地面にいて、離れる向きに動いていない -> 地面の速さ; 空中 -> 自分の落下。縦 = 上の向き
+            // (重力の場では重力の反対。無いシーンは +Y のまま)。
+            JPH::Vec3 vertical = ground && (v - ch.GetGroundVelocity()).Dot(up) < 0.1f ? ch.GetGroundVelocity() : up * v.Dot(up);
             vertical += g * dt;
-            if (r.jump > 0 && ground) vertical += ch.GetUp() * r.jump;
+            if (r.jump > 0 && ground) vertical += up * r.jump;
             r.jump = 0;
-            if (r.launch > 0) vertical = JPH::Vec3(0, r.launch, 0);
+            if (r.launch > 0) vertical = up * r.launch;
             r.launch = 0;
-            if (r.vertical) vertical = JPH::Vec3(0, *r.vertical, 0);
+            if (r.vertical) vertical = up * *r.vertical;
             r.vertical.reset();
-            // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー)。2D は奥行き (Z) は動かない。
+            // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー): 上に垂直な面の中。2D は奥行き (Z) は動かない。
             const JPH::Vec3 carry = ground ? ch.GetGroundVelocity() : JPH::Vec3::sZero();
-            const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + carry.GetX(), 0, 0) : JPH::Vec3(r.walk.x + carry.GetX(), 0, r.walk.z + carry.GetZ());
-            ch.SetLinearVelocity(JPH::Vec3(walk.GetX(), vertical.GetY(), walk.GetZ()));
+            const JPH::Vec3 along = J(r.walk) + carry;
+            const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + carry.GetX(), 0, 0) : along - up * along.Dot(up);
+            ch.SetLinearVelocity(walk + up * vertical.Dot(up));
             JPH::CharacterVirtual::ExtendedUpdateSettings s;
-            s.mWalkStairsStepUp = JPH::Vec3(0, std::max(r.values.stepHeight, 0.f), 0);
+            s.mWalkStairsStepUp = up * std::max(r.values.stepHeight, 0.f);
+            s.mStickToFloorStepDown = up * -0.5f;
             const JPH::DefaultBroadPhaseLayerFilter bpFilter(objectVsBp, Layer::kMoving);
             const JPH::DefaultObjectLayerFilter layerFilter(pairs, Layer::kMoving);
             const NotOwnBodies bodyFilter(owner, id);
             ch.ExtendedUpdate(dt, g, s, bpFilter, layerFilter, bodyFilter, JPH::ShapeFilter(), *JoltOnce().temp);
             // 天井に当たった: 上向きの速さを止める (次のステップで張り付かないように)。
-            if (characterSurfaces.hitHead.erase(id) && ch.GetLinearVelocity().GetY() > 0) {
+            if (characterSurfaces.hitHead.erase(id) && ch.GetLinearVelocity().Dot(up) > 0) {
                 const JPH::Vec3 now = ch.GetLinearVelocity();
-                ch.SetLinearVelocity(JPH::Vec3(now.GetX(), 0, now.GetZ()));
+                ch.SetLinearVelocity(now - up * now.Dot(up));
             }
             if (r.flat) {  // 平面の中に戻す
                 const JPH::RVec3 p = ch.GetPosition();
@@ -2358,6 +2426,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     }
     w.StepCharacters(dt, gravity);
     if (!w.fields.empty()) w.ApplyFieldGravity(gravity);
+    w.AlignBodies(gravity, dt);
     // 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章): 速く回る物 (段 2・3) と、通り過ぎるトリガー (穴 1) の支度。
     const PhysicsSettings* settings = scene.Setting<PhysicsSettings>();
     w.GuardFastMotion(dt, settings ? settings->maxCollisionSteps : PhysicsSettings{}.maxCollisionSteps);

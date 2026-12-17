@@ -21,6 +21,8 @@ void EasyCamera::BeginPlay(rm::Entity self) {
     rm::Entity follow = target.id != 0 ? rm::Entity(target) : self.Parent();
     following = follow.Valid() ? follow.id : 0;
     placed = false;
+    up = {0, 1, 0};
+    reference = {0, 0, 1};
     rm::Transform3D me(self);
     // Play の間は親から外れる (親 - 追う物 - が回ってもカメラが一緒に揺れない)。ワールドでの場所はそのまま。
     if (kind != EasyCameraKind::Fixed && self.Parent().Valid()) self.SetParent(rm::Entity(), true);
@@ -43,7 +45,25 @@ void EasyCamera::Tick(rm::Entity self, float dt) {
     rm::Transform3D me(self);
     const rm::Entity follow(following);
     const bool hasTarget = following != 0 && follow.Valid();
-    const rm::Vec3 base = hasTarget ? rm::Transform3D(follow).WorldPosition() + rm::Vec3{0, height, 0} : me.WorldPosition();
+    // 上: 追う物が向き以外の重力の場にいる間は、追う物の上 (その物の回転の Y) へ。ほかは世界の上。遅れて回る
+    // (上の向きを合わせる時間・ずれてよい角度)。ヨー 0 の前は、上が回るぶん一緒に運ぶ (画面が急にねじれない)。
+    if (kind != EasyCameraKind::Fixed) {
+        rm::Vec3 want{0, 1, 0};
+        if (hasTarget) {
+            rm::Transform3D t(follow);
+            if (rm::Physics::GravityAt(t.WorldPosition()).Curved()) want = t.Up();
+        }
+        const rm::Vec3 before = up;
+        up = placed ? rm::easy::TurnUpWithin(up, want, dt, upTime, maxUpAngle) : want;
+        reference = rm::easy::TangentForward(rm::easy::CarryAlong(reference, before, up), up, {0, 0, 1});
+        if (up.y > 0.99999f && (reference.x != 0 || reference.z < 1)) {
+            // 世界の上に戻った: 運んだ前をヨーに混ぜて、今までの計算 (ヨー・ピッチ) に戻す (向きは変わらない)。
+            yaw = rm::Math::DeltaAngle(0.0f, yaw + rm::easy::YawOf(reference.x, reference.z));
+            up = {0, 1, 0};
+            reference = {0, 0, 1};
+        }
+    }
+    const rm::Vec3 base = hasTarget ? rm::Transform3D(follow).WorldPosition() + up * height : me.WorldPosition();
     if (!placed) pivot = base;
     placed = true;
 
@@ -63,7 +83,13 @@ void EasyCamera::Tick(rm::Entity self, float dt) {
     // (ピッチは + で下を向く: マウスを上へ = 画面の y が減る = 見上げる。スティックは上が +)
     const float down = rm::easy::LookDelta(mouse.y, -stickY, sensitivity, stickSpeed, dt);
     pitch = rm::easy::ClampPitch(pitch + (invertY ? -down : down), lookUp, lookDown);
-    me.SetWorldRotation({pitch, yaw, 0});
+    const bool level = up.y > 0.99999f;
+    const rm::Vec3 forward = level ? rm::easy::Forward(yaw, pitch) : rm::easy::ForwardOnUp(reference, up, yaw, pitch);
+    if (level) {
+        me.SetWorldRotation({pitch, yaw, 0});
+    } else {
+        me.SetWorldRotation(rm::Quat::LookRotation(forward, up).ToEuler());
+    }
 
     if (kind == EasyCameraKind::FirstPerson) {
         pivot = base;  // (目は体にぴったり)
@@ -72,9 +98,8 @@ void EasyCamera::Tick(rm::Entity self, float dt) {
         if (hasTarget) rm::Events::SendTo(follow, rm::easy::kFirstPersonEvent, yaw);
         return;
     }
-    // TPS: 見る点の後ろ。壁があればその手前 (自分の追う物の体は除く)。
-    pivot = rm::Lerp(pivot, base, rm::easy::SmoothFactor(dt, smoothing));
-    const rm::Vec3 forward = rm::easy::Forward(yaw, pitch);
+    // TPS: 見る点の後ろ。壁があればその手前 (自分の追う物の体は除く)。見る点は遅れて追うが、離れてよい距離より離れない。
+    pivot = rm::easy::FollowWithin(pivot, base, dt, smoothing, maxLag);
     float reach = distance;
     if (avoidWalls && distance > 0) {
         rm::Physics::RayHit hit;
