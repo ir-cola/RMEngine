@@ -1,0 +1,153 @@
+# RM_Engine を Linux + Wine で動かす実験の結果
+
+2026/12/17 17:20〜18:00 (Claude のクラウド環境で実施)
+
+## 結論 (先に)
+
+| 項目 | 結果 |
+|---|---|
+| 計算のテスト (RMTests.exe) | **動く。** 対策を 3 つ入れると 1727 件中 1720 件が通る (約 20 秒)。残り 7 件は Wine の未実装などが原因 |
+| エディター (RM_Engine.exe) の起動 | **Hub の最初の画面までは出る。** 日本語もきれいに出る。マウスのホバーにも反応する |
+| エディターの操作 | **今の Wine 9.0 (Ubuntu 24.04 の標準) では無理。** 最初のクリックで Direct2D の未実装関数を呼び、それ以降は画面が止まる |
+
+**「このやり方でエディターをクラウドで操作・確認する」のは、Ubuntu 標準の Wine 9.0 では現実的ではない。**
+止まる原因の関数は Wine 11.0 には入っている (確認済み) ので、新しい Wine にすれば先へ進める見込みはあるが、
+今回は試せていない (下の「試せなかったこと」)。
+一方、**RMTests を Wine で流す (計算・シェーダーのコンパイルの確認) のは現実的**で、準備はセッションごとに 2〜3 分。
+
+## 環境
+
+- OS: Ubuntu 24.04.5 LTS (カーネル 6.18.44、Firecracker の仮想マシン)
+- CPU: Intel Xeon 2.10GHz × 4 / メモリ 15 GiB / スワップなし
+- `/dev/kvm`: **無い** (Windows の仮想 PC は無理) / `/dev/dri` (GPU): **無い**
+- 描画: Xvfb (1920x1080x24) + Mesa llvmpipe (LLVM 20.1.2・OpenGL 4.5・CPU で描く)
+- Wine: **9.0** (Ubuntu の `9.0~repack-4build3`、64bit だけ。wine32 は入れていない)
+
+## インストールで困ったこと
+
+1. **apt は問題なし** (Ubuntu のミラーは通る。wine 一式で約 40 秒)。
+2. **Wine が起動直後に `free(): invalid pointer` で落ちた。** 原因は環境変数 `TMPDIR`
+   (このクラウドでは `TMPDIR=/tmp` が入っている)。値が何でも、`TMPDIR` があると Wine 9.0 の ntdll が落ちる
+   (gdb で `__wine_main` の中の free と確認・環境変数を 1 つずつ足して特定)。→ `unset TMPDIR` で直る。
+3. **winetricks の `d3dcompiler_47` は使えない。** 取りに行く先 (download-installer.cdn.mozilla.net) が
+   この環境のネットワーク設定で塞がれている (HTTP 403)。
+   → 代わりに GitHub の Electron 公式の配布物 (`electron-v33.2.1-win32-x64.zip`) に入っている
+   `d3dcompiler_47.dll` (Microsoft 製・10.0.22621.2428) を使った。GitHub のリリースのダウンロードは通る。
+4. 外のネットに出られないので、Hub の「ダウンロードできるプラグインの一覧」は読めない (エラー 12007)。実験には関係なし。
+
+## RMTests の結果
+
+| 段階 | 通った / 全部 | メモ |
+|---|---|---|
+| そのまま (TMPDIR だけ外す) | 673 件 OK で**途中で落ちる** | 落ちた後 winedbg が止まったままになり、15 分の時間切れまで待たされた |
+| + `LANG=C.UTF-8` | 同じ | ロケールはエディターの方に効いた (下) |
+| + Microsoft の d3dcompiler_47 | 689 件 OK で途中で落ちる | シェーダーのテスト 16 件が通るようになった |
+| + ソースの場所のリンク | **1720 / 1727 件 OK・最後まで走る (約 20 秒)** | `rmtests_fixed.txt` |
+
+「ソースの場所のリンク」: テストは `RepoRoot()` (= ビルドした PC の `C:\Users\akatu\Desktop\school\RM_Engine`) から
+プラグインのテンプレートや見本を読む。Wine の C ドライブにその場所を作り、main を取り出したフォルダ (0.0.233・バイナリと同じ版) を
+リンクした。途中で落ちていた (`Unhandled page fault ... 0x28`) のも、この読めないファイルが原因だった。
+
+**残った 7 件の失敗と原因の見立て** (エンジンのバグではなく、Wine か今回の置き方のせい):
+
+| テスト | 見立て |
+|---|---|
+| FolderWatch_WakesAndTellsWhenTheFolderIsGone | Wine のフォルダの見張り (ReadDirectoryChangesW) がフォルダが消えたことを知らせない |
+| DebugPanel_MonitorsAndGpu | Wine ではプロセスのメモリ・ハンドル数が 0 で返る |
+| Debugging_CrashInfo_AccessViolationAndThrow / Debugging_CrashReport_Writes | pdb を入れていないので関数名が出ない (ブランチに pdb を入れていない) |
+| TerrainNav_TemplateIsBaked | テンプレートの指紋が違う。Linux で取り出した main は改行が LF で、Windows (CRLF) と中身が違うためと思われる (未確認) |
+| TerrainFinish_Gray16PngRoundTrip | Wine の WIC が 16bit グレーの PNG を扱えない |
+| TerrainFinish_PatchesDrawTheGroundAndCutHoles | GPU で地形を描いた結果が違う (Wine の d3d11 = wined3d + llvmpipe のせいと思われる) |
+
+シェーダーのエラー (Wine 内蔵のコンパイラ): `Function "atan2" is not defined`、`unexpected KW_BUFFER`、
+`Expected literal sample index`、`Loop unrolling is not implemented` など。Microsoft の d3dcompiler_47 で全部消えた。
+
+## エディターの起動結果 (スクショの所見)
+
+- `shot_10s.png` (ウィンドウマネージャー無しの Xvfb に直接): **Hub が出る。** 真っ黒・文字化け・クラッシュは無し。
+  日本語 (Noto CJK) はきれい。テーマは「ウィンター」。エンジンのログの「描く GPU」は
+  `NVIDIA GeForce GTX 470` と出るが、これは Wine が名乗る仮の名前 (本物の GPU は無い)。ただし、
+  - 左上の**ロゴが出ない** → ロゴは Direct2D の ColorMatrix エフェクトで色を付けて描く (`Painter::ImageTinted`)。
+    Wine 9.0 の d2d1 はこのエフェクトを作れない (`CreateEffect` が失敗し、何も描かずに戻る作り)。
+  - **「開く…」ボタンの文字と、「プロジェクトがありません。…」の案内文が出ない。** どちらも「…」を含む。原因は未確認。
+  - この形ではクリックがアプリに届かなかった (ウィンドウマネージャーが無いため)。
+- 同じ起動で、最初のプラグインのインストールのうち「ゲーム制作 × 地形」「ゲーム制作 × ナビゲーション」が
+  `Invalid name.` で失敗した → テンプレートに日本語のファイル名 (`ナビの範囲.rmnav`・`1階.rmnav`) があり、
+  Linux 側のロケールが POSIX だったため。**`LANG=C.UTF-8` で直った** (それに頼る 7 個のプラグインも使えるようになった)。
+- `shot_vdesktop_hub.png`: **Wine の仮想デスクトップ** (`wine explorer /desktop=rme,1920x1080 RM_Engine.exe`) の中で起動。
+  窓に Wine の枠が付く。入力が届くようになった。
+- `shot_vdesktop_hover_before_after.png`: マウスを載せると「オプション」が明るくなる (左が前・右が後)。**ホバーは動く。**
+- `shot_vdesktop_after_click_frozen.png`: 「プラグイン」を**クリックした瞬間に止まる**。タブは切り替わらず、その後は
+  どこにマウスを動かしても画面が変わらない (スクショの差が 0 画素)。
+
+## 主なエラー
+
+```
+wine: Call from 00006FFFFFC7D3B8 to unimplemented function d2d1.dll.12, aborting
+011c:err:seh:dispatch_callback ignoring exception
+```
+
+- RM_Engine.exe は d2d1.dll の関数を**番号で**読んでいる (1・2・12)。
+- 12 番は **`D2D1ComputeMaximumScaleFactor`** (行列から一番大きい拡大率を出す関数)。Wine 9.0 の d2d1 には 11 番までしか無い。
+  Wine 11.0 の d2d1 には 12 番としてこの関数がある (書き出しの表で確認)。
+- 逆アセンブルで呼んでいる所は 1 か所 (`0x140084a1f`)。行列を作って拡大率を求め、それで割っている描画の処理。
+  ソースにこの名前は無いので、SDK のヘッダーの中の関数から呼ばれていると思われる (どのヘッダーかは未確認)。
+- 例外はウィンドウのコールバックの中で起き、Wine が「無視」して戻るので、描画が途中で抜けたままになり、
+  その後は画面が更新されない (メインのスレッドはメッセージ待ちで生きている: winedbg のバックトレースで確認)。
+
+## 試した回避策と結果
+
+| 回避策 | 結果 |
+|---|---|
+| `unset TMPDIR` | ✅ Wine が起動するようになった |
+| `LANG=C.UTF-8` | ✅ 日本語のファイル名のプラグイン 2 個 (+ それに頼る 7 個) が入るようになった |
+| `WINEDLLOVERRIDES=winedbg.exe=d` | ✅ 落ちたときに winedbg で 15 分止まらなくなった |
+| d3dcompiler_47 を Microsoft 製に (`d3dcompiler_47=n`) | ✅ シェーダーのテスト 16 件が通るようになった |
+| ソースの場所をリンク | ✅ テストが最後まで走り、1720 / 1727 件通る |
+| Wine の仮想デスクトップで起動 | ✅ クリック・ホバーが届く。❌ ただし最初のクリックで上の d2d1 で止まる |
+| 新しい Wine (Kron4ek/Wine-Builds の 11.0) | ⏸ 取ってきて 12 番の関数があることは確認。**動かすのはこの環境の自動の安全判定で止められた** (非公式ビルドのバイナリを動かすため)。未実施 |
+| DXVK (d3d11 を Vulkan 経由に) | ⏸ 取ってきたが試していない。止まる原因は d3d11 ではなく d2d1 なので、DXVK では直らない見込み |
+| 解像度・色深度の変更 | 試していない (描画の崩れは無かったので不要と判断) |
+
+`wine/run_wine_test.sh` には、上の ✅ の対策を入れた (TMPDIR・LANG・winedbg・仮想デスクトップ。
+d3dcompiler とソースのリンクは環境変数 `D3DCOMPILER_DLL` / `RME_SRC` を渡したときだけ)。
+**直したスクリプトを最初から通しで流し直してはいない** (各手順は手で 1 つずつ確かめた)。
+
+## このやり方で RM_Engine をクラウドで操作・確認するのは現実的か
+
+- **RMTests (計算・シェーダーのコンパイル・物理など): 現実的。** 1727 件中 1720 件が Wine でも通り、20 秒で終わる。
+  残る 7 件は Wine 側の理由がはっきりしているので、「Wine では落ちて当然」の一覧として除けば使える。
+  ただし GPU で描いた結果を見るテストは、Windows の本物の GPU と同じとは限らない。
+- **エディターの画面を操作して確かめる: Ubuntu 標準の Wine 9.0 では現実的ではない。** 最初のクリックで止まる。
+  - 新しい Wine (11.0) なら止まる関数はある。ただし Direct2D のエフェクト (ColorMatrix など。ロゴ・ゲーム UI の影や
+    ぼかし・画面の切り替えで使っている) が Wine 11 でどこまで動くかは分からない。
+  - 次に試すなら: Wine 11 (公式の WineHQ のパッケージか、ユーザーが許可した配布ビルド) で、仮想デスクトップ + LANG + d3dcompiler の形で起動し、
+    プロジェクトを作って 3D の画面まで進むか見る。
+  - どちらにしても GPU が無いので描くのは CPU (llvmpipe)。3D の画面は遅いはずで、手触りの確認には向かない。
+    見た目の大まかな確認 (並び・文字・パネルが出るか) まで、と考えるのがよい。
+
+**セッションごとの準備の時間の目安** (今回の実測から):
+
+| 手順 | 時間 |
+|---|---|
+| apt で wine・xvfb・フォント・imagemagick など | 約 40 秒 |
+| Wine の初期化 (wineboot) | 約 15 秒 |
+| d3dcompiler_47 を GitHub から (115 MB の zip から 1 ファイル) | 10〜20 秒 |
+| RMTests | 約 20 秒 |
+| **合計** | **2〜3 分** |
+
+## ファイル (`wine/out/`)
+
+| ファイル | 中身 |
+|---|---|
+| `env.txt`・`glxinfo.txt` | 環境 |
+| `steps.log`・`wineboot.log`・`windows.txt` | スクリプトの 2 回目 (TMPDIR だけ直した) の記録 |
+| `rmtests.txt` | 2 回目の RMTests (673 件 OK で落ちた・CRLF のまま) |
+| `rmtests_utf8_only.txt` | + LANG=C.UTF-8 |
+| `rmtests_fixed.txt` | + d3dcompiler + ソースのリンク (1720 / 1727) |
+| `rm_engine_wine.log` | 2 回目のエディターの Wine の出力 (ほぼ空) |
+| `rm_engine_wine_vdesktop.log` | 仮想デスクトップで起動・クリックしたときの Wine の出力 (d2d1.dll.12) |
+| `editor_posix_errors.txt` | 1 回目 (ロケールが POSIX) のエンジンのログの抜き出し (`Invalid name.`) |
+| `editor_vdesktop.log` | エンジン自身のログ (`%LOCALAPPDATA%\RM_Engine\Logs\editor.log`。LANG を直した後なのでプラグインの失敗は無い) |
+| `shot_10s.png`・`shot_120s.png` | ウィンドウマネージャー無しの Hub |
+| `shot_vdesktop_*.png` | 仮想デスクトップの Hub・ホバーの前後・クリック後に止まった画面 |

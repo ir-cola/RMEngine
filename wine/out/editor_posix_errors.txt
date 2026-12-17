@@ -1,0 +1,15 @@
+# 1 回目の起動 (LANG 未設定 = POSIX のロケール) のエンジンのログ (editor.log) から抜き出した行。
+# 元のファイルは次の起動で消えたため、調査中に表示した内容から写した。
+    0.360 INFO  描く GPU: NVIDIA GeForce GTX 470      ← Wine (wined3d) が名乗る仮の名前。本物の GPU は無い
+    0.704 ERROR 「ゲーム制作 × 地形」をインストールできませんでした (ファイルを写す): Invalid name.
+    1.425 ERROR 「ゲーム制作 × ナビゲーション」をインストールできませんでした (ファイルを写す): Invalid name.
+    1.544 WARN  プラグイン 地形 × 物理 (rm_engine / terrain_x_physics) は使えません: 前提のプラグイン「ゲーム制作 × 地形」がインストールされていません
+    1.544 WARN  プラグイン 地形 × ナビ (rm_engine / terrain_x_navigation) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.545 WARN  プラグイン 道 × ナビ (rm_engine / path_x_navigation) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.546 WARN  プラグイン ナビ × 3D (rm_engine / navigation_x_3d) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.546 WARN  プラグイン ナビ × 物理 (rm_engine / navigation_x_physics) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.546 WARN  プラグイン ナビ × アニメーション (rm_engine / navigation_x_animation) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.546 WARN  プラグイン ナビ × 2D (rm_engine / navigation_x_2d) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.546 WARN  プラグイン タイルマップ × ナビ (rm_engine / tilemap_x_navigation) は使えません: 前提のプラグイン「ゲーム制作 × ナビゲーション」がインストールされていません
+    1.882 WARN  ダウンロードできるプラグインの一覧を読めませんでした: https://ir-cola.github.io/rm_engine/index.json (つながりませんでした (エラー 12007))
+    3.232 INFO  ペン: wintab32.dll はありますが使えません

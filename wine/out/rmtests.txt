@@ -1,0 +1,861 @@
+Utf_AsciiAndJapaneseRoundTrip            ok
+Utf_SurrogatePair                        ok
+Utf_InvalidBecomesReplacement            ok
+Utf_Path                                 ok
+Json_WriteIsStableAndOrdered             ok
+Json_UnknownKeysArePreserved             ok
+Json_Numbers                             ok
+Json_Strings                             ok
+Json_Errors                              ok
+Json_BomAndDuplicates                    ok
+Json_AccessorsOnWrongType                ok
+FileName_Validation                      ok
+FileName_TrimPathText                    ok
+Json_BigObjectsStayFast                  ok
+Json_BigObjectIndexFollowsChanges        ok
+Base64_RoundTripAndKnownText             ok
+ByteChunks_WriteReadAndSkip              ok
+Log_ManyThreadsAtOnce                    ok
+Log_RemoveSinkWaitsForCallsOnOtherThreads ok
+Log_QueuedSinksWaitForTheirThread        ok
+Log_SinkMayRemoveItselfAndLog            ok
+Log_EntryHasLocalClock                   ok
+Undo_PushMarksModified                   ok
+Undo_PushClearsRedo                      ok
+Undo_ReentrantPushIsRejected             ok
+Undo_GroupIsOneEntryUndoneInReverse      ok
+Undo_MergeTypingIntoOneEntry             ok
+Undo_MaxBytes_TheOldestGoFirst           ok
+Undo_MaxDepth                            ok
+Undo_SavePoint                           ok
+TextEdit_UndoRedo                        ok
+TextEdit_InsertAndMove                   ok
+TextEdit_Selection                       ok
+TextEdit_SurrogatePairs                  ok
+TextEdit_WordsAndFiltering               ok
+TextEdit_MaxLength                       ok
+Color_MixAndShade                        ok
+Dock_CloseCollapsesSplit                 ok
+Dock_CloseEverythingLeavesEmptyRoot      ok
+Dock_CloseActiveTabShowsNeighbour        ok
+Dock_EdgeSplitsTarget                    ok
+Dock_CenterAddsTabAtIndex                ok
+Dock_ReorderInsideOneStrip               ok
+Dock_LoneTabOnItselfIsNoChange           ok
+Dock_EdgeOfGroupThatHoldsTheSource       ok
+Dock_FloatAndBack                        ok
+Dock_FloatingWindowEmptiedIsRemoved      ok
+Dock_CannotDockWindowIntoItself          ok
+Dock_JsonRoundTrip                       ok
+Dock_JsonRejectsGarbage                  ok
+Dock_SanitizeDropsUnknownAndDuplicates   ok
+Dock_ArrangeAndSplitter                  ok
+Dock_ZonePreview                         ok
+Dock_TabStripFits                        ok
+Dock_TabStripShowsTab                    ok
+Dock_TabStripSteps                       ok
+Dock_TabStripInsertIndex                 ok
+Dock_TabMoveWithinStrip                  ok
+NamedLayouts_Names                       ok
+NamedLayouts_PutReplacesInPlace          ok
+NamedLayouts_GetCleansForKnownPanels     ok
+NamedLayouts_RenameAndRemove             ok
+NamedLayouts_JsonKeepsWhatItDoesNotKnow  ok
+NamedLayouts_BrokenLayoutIsNotUsed       ok
+NamedLayouts_MoveBetweenLists            ok
+PluginId_Rules                           ok
+PluginManifest_Parse                     ok
+PluginIdList_Parse                       ok
+Plugins_ResolveOrderAndReasons           ok
+Plugins_CycleAndDuplicate                ok
+Plugins_InstallPlan                      ok
+Plugins_Dependents                       ok
+Plugins_NotInstalled                     ok
+PluginManifest_ConnectorKeys             ok
+Plugins_ConnectorDecidesEnabled          ok
+Plugins_InstallPlanBringsConnectors      ok
+Plugins_ConnectorsToBring                ok
+Plugins_RetiredCopies                    ok
+Plugins_DependentsThroughConnector       ok
+Plugins_InstallPlanFindsWhatAnInstalledConnectorLacks ok
+Plugins_ReadyPlugins_OlderCopiesAreCopiedAgain ok
+Plugin_FirstStartInstalls                ok
+Reflect_TableFromHeader                  ok
+Reflect_T1_RoundTrip                     ok
+Reflect_T2_UnknownKeysAreKept            ok
+Reflect_T3_ClampIsTheSameOnBothRoads     ok
+Reflect_Decimals                         ok
+Reflect_WrongTypesKeepTheValue           ok
+Reflect_EqualsDiffCopy                   ok
+Reflect_SetFieldCommandUndo              ok
+Reflect_SetFieldCommand_UndoBackToUnreadValue ok
+Reflect_References                       ok
+Reflect_SetFieldCommand_TypingIsOneEntry ok
+Reflect_SetFieldCommand_OnlyTheSameObjectJoins ok
+Reflect_Object_OwnsAValueOfAnyType       ok
+Reflect_ShowIf_EveryTable                ok
+Rmgen_ReadsAHeader                       ok
+Rmgen_OutputNamesNeverMeet               ok
+Rmgen_Preprocessor                       ok
+Rmgen_T4_UnannotatedFieldIsAnError       ok
+Rmgen_T6_ErrorsPointAtTheUsersLine       ok
+Rmgen_DuplicateNamesAndBases             ok
+Rmgen_NamesResolveLikeCpp                ok
+Rmgen_References                         ok
+Rmgen_Rgb                                ok
+Rmgen_Decimals                           ok
+Rmgen_Icon                               ok
+Rmgen_ShowIf                             ok
+Scene_CreateAndTreeOrder                 ok
+Scene_TreeOrder_LostParentAndSelfParentAreOut ok
+Scene_ActiveInHierarchy                  ok
+Scene_Move_ReorderReparentAndRefuse      ok
+Scene_Duplicate_CopiesSubtreeNextToOriginal ok
+Scene_Delete_TakesEverythingBelow        ok
+Scene_SaveLoad_RoundTripAndUnknownKeys   ok
+Scene_Load_RepairsBrokenFiles            ok
+Scene_Components_AddRemoveDuplicate      ok
+Scene_Components_SaveLoadAndUnknownTypes ok
+Scene_CopyPaste_NewIdsWhereAsked         ok
+Scene_Paste_NeverMakesALoop              ok
+Scene_MoveComponent_UpAndDown            ok
+Scene_TenThousand_InReasonableTime       ok
+Scene_IndexStaysRightAfterEveryChange    ok
+Scene_Settings                           ok
+Lang_Catalog_SkipsBadEntries             ok
+Lang_Tr_EnglishWhenKnown_JapaneseOtherwise ok
+Lang_Tr_SeesAnOverwrittenEnglish         ok
+Updates_Parse_InTheChosenLanguage        ok
+Theme_BuiltInThree                       ok
+Theme_SelectionStandsOut                 ok
+Theme_SystemFollowsWindows               ok
+Theme_PackThemesComeAndGo                ok
+Theme_FollowsTheSeason                   ok
+ThemeFile_ReadsColorsAndFillsTheRest     ok
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(216): count == 17
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(217): follows.size() == 8
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(227): foundBySeason
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+  FAIL [ThemeFile_ThePacks] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(230): ids.count(id) == 1
+ThemeFile_ThePacks                       FAILED
+Theme_DayPartOfHour                      ok
+Ornament_SakuraShape                     ok
+Theme_InkOn_WhiteOnDarkBlackOnLight      ok
+Ornament_ShapesStayInTheirPlace          ok
+Theme_Grain                              ok
+Theme_Susuki                             ok
+Theme_Snowman                            ok
+Shape_FitOfMovesTogether                 ok
+Shape_StarDotsWaves                      ok
+Ornament_NightShapes                     ok
+Explore_MotionBasics                     ok
+Explore_SpaceMotion                      ok
+Explore_DeepSeaMotion                    ok
+Explore_VolcanoMotion                    ok
+Gaming_Motion                            ok
+MyColor_ColorsAndPalette                 ok
+  FAIL [Theme_MovingLooksCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(866): space: space:201:13: E5005: Function "atan2" is not defined.
+  FAIL [Theme_MovingLooksCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestTheme.cpp(866): deep_sea: deep_sea:64:12: W5017: Loop unrolling is not implemented.
+deep_sea:87:13: E5005: Function "atan2" is not defined.
+Theme_MovingLooksCompile                 FAILED
+PickTree_ClosedFolders                   ok
+PickTree_OpenFolders                     ok
+PickTree_Search                          ok
+PickTree_Matches                         ok
+PickTree_MenuLevel                       ok
+Integrity_ParseFileList                  ok
+Integrity_CheckFiles_MissingAndChanged   ok
+Integrity_StalePlugins                   ok
+Integrity_EngineChanged                  ok
+Integrity_PluginsToRefresh               ok
+EngineKey_OneFolderPerEngine             ok
+ProjectRename_OwnFolderFollows           ok
+ProjectRename_UsersFolderStays           ok
+ProjectRename_OnlyTheCase                ok
+FileLock_OneHolderAtATime                ok
+Worker_ResultsComeBackInOrder            ok
+Worker_StoppedOrReplacedWorkIsDropped    ok
+Worker_GoneWorkerDropsPosts              ok
+  FAIL [FolderWatch_WakesAndTellsWhenTheFolderIsGone] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWorker.cpp(106): watch.Lost()
+  FAIL [FolderWatch_WakesAndTellsWhenTheFolderIsGone] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWorker.cpp(107): watch.Start(dir, true, wake.Signal())
+  FAIL [FolderWatch_WakesAndTellsWhenTheFolderIsGone] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWorker.cpp(108): !watch.Lost()
+FolderWatch_WakesAndTellsWhenTheFolderIsGone FAILED
+Process_WhatItLeftRunningEndsWithIt      ok
+Shell_ExistingFolderAtOrAbove            ok
+Process_ConsoleTextMixedLines            ok
+Space3d_LocalMatrix_ScaleRotateMove      ok
+Space3d_WorldMatrix_FollowsParent        ok
+Space3d_Inverse_UndoesTheMatrix          ok
+Space3d_Camera_ProjectsThePivotToTheMiddle ok
+Space3d_Rays_HitBoxes                    ok
+Space3d_OrbitView_Moves                  ok
+Space3d_AxisAngleAndRotationMatrix       ok
+Space3d_EulerFromRotation                ok
+Space3d_FromWorld_ChangesOnlyWhatWasTyped ok
+Space3d_FromWorld_KeepsTheMirror         ok
+Space3d_Decompose_WorldPlacement         ok
+Gizmo_LinesPlanesSegments                ok
+Gizmo_FrameAndScreen                     ok
+Gizmo_RingShowsTheHalfFacingTheEye       ok
+Gizmo_HitTestFindsTheHandle              ok
+Space3d_OrbitView_Orthographic           ok
+Space3d_OrbitView_OrthographicZoomKeepsTheMousePoint ok
+Gizmo_WorksInOrthographic                ok
+Gizmo_DragMovesRotatesScales             ok
+Gizmo_ApplyThroughTheParent              ok
+Gizmo_ViewRingAndFreeRotation            ok
+Gizmo_PivotCenterMovesThePlaces          ok
+SceneViewState_KeepsCameraAndTool        ok
+Mesh_Percent                             ok
+Mesh_Gltf_EmbeddedTriangleIsPlacedByItsNode ok
+Mesh_Gltf_MirroredNodeKeepsTheFront      ok
+Mesh_Gltf_BufferInAnotherFile            ok
+Mesh_Glb_OneFile                         ok
+Mesh_Gltf_BrokenFilesAreToldWhy          ok
+Mesh_Gltf_StripBecomesTriangles          ok
+Mesh_Obj                                 ok
+Mesh_LinearToScreen                      ok
+Mesh_Gltf_MaterialsMakeParts             ok
+Mesh_Gltf_MetalRoughnessNormalEmission   ok
+Mesh_Gltf_PicturesInsideTheFile          ok
+Mesh_Gltf_BrokenMaterialsAreToldWhy      ok
+Mesh_Obj_MaterialsFromMtl                ok
+Mesh_SortByMaterial_KeepsTheOrderInside  ok
+MeshFile_RelatedFileStaysInside          ok
+Space3d_BackToFront                      ok
+TexturePixels_NoMipmapsAndKeptCoverage   ok
+TextureSampling_PackedInOneByte          ok
+TexturePixels_MipmapsAveragedAsLight     ok
+TextureFormat_SizesOfLevels              ok
+TextureFormat_ChosenByUseAndSettings     ok
+BlockCompress_ErrorsAreSmall             ok
+TextureFile_DdsRoundTrip                 ok
+TextureFile_CacheName                    ok
+UploadSlice_TimePerFrame                 ok
+Space3d_BoundsAndShadowMatrix            ok
+MeshRenderer_SavesItsModel               ok
+SceneViewState_KeepsShadows              ok
+Space3d_ViewFromWorld_LooksAlongPlusZ    ok
+Space3d_FrustumCorners                   ok
+Camera_Projection                        ok
+Camera_Background                        ok
+Camera_Light_SaveByName                  ok
+Lighting_DefaultLight                    ok
+Lighting_Values                          ok
+Lighting_AtMostEight                     ok
+Light_FromItsEntity                      ok
+Space3d_BoxInView_Culling                ok
+MeshLoader_ReadsOnItsThreadInOrder       ok
+MeshLoader_CancelledIsNotKept            ok
+MeshLoader_StopsWhileReading             ok
+Inflate_FixedDynamicStoredAndRaw         ok
+Fbx_Binary_MeshMaterialsAndAxes          ok
+Fbx_Ascii                                ok
+Fbx_BrokenFilesAreToldWhy                ok
+Lighting_Ambient                         ok
+Lighting_PointAndSpotShadowMaps          ok
+Lighting_PointShadowSides                ok
+Lighting_SpotShadowMatrix                ok
+Lighting_CascadeSplits                   ok
+Lighting_SunShadowPlan                   ok
+Light_Ambient_ToRender                   ok
+Light_Ambient_FirstActiveWithoutTransform ok
+ReadBudget_LimitsAndCancel               ok
+Crafted_Gltf_AccessorWithoutDataCannotAskForMillions ok
+Crafted_Gltf_SameChildTwiceAtEveryLevel  ok
+Crafted_Gltf_OneMeshPlacedByManyNodes    ok
+Crafted_Obj_TooManyVertices              ok
+Crafted_Fbx_BadIndicesAreNotRead         ok
+Crafted_Fbx_SameLinkManyTimes            ok
+Crafted_Fbx_ArraysTooBig                 ok
+MeshLoader_WhatTheReaderThrowsIsAnError  ok
+MeshLoader_CancelStopsAReadingInTheMiddle ok
+Fbx_ManyLinksStayQuick                   ok
+Space3d_Inverse_TinyThingsStillInvert    ok
+Space3d_FromWorld_UnderATinyParent       ok
+Gizmo_ScaleOneAxisNeverReachesZero       ok
+Mesh_IndicesInRange                      ok
+Lighting_ChoosesNearAndBright            ok
+DrawOrder_SortsShaderMaterialMesh        ok
+DrawOrder_ThousandOfOneMeshIsOneDraw     ok
+Frustum_SameAnswerAsBoxInView            ok
+SunFitBounds_MovingThingsWidenInSteps    ok
+Space3d_Shapes                           ok
+Sky_SunByTheHour                         ok
+Sky_LookOfDayAndNight                    ok
+Sky_FollowSky                            ok
+Sky_ClockWhilePlaying                    ok
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(187): Compiles(hlsl, "SkyPS", "ps_4_0", &error)
+地球の空: sky:73:28: E5005: Function "atan2" is not defined.
+��
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(189): Compiles(hlsl, "SkyVS", "vs_4_0")
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(187): Compiles(hlsl, "SkyPS", "ps_4_0", &error)
+宇宙: sky:73:28: E5005: Function "atan2" is not defined.
+��
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(189): Compiles(hlsl, "SkyVS", "vs_4_0")
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(187): Compiles(hlsl, "SkyPS", "ps_4_0", &error)
+パノラマ: sky:73:28: E5005: Function "atan2" is not defined.
+��
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(189): Compiles(hlsl, "SkyVS", "vs_4_0")
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(187): Compiles(hlsl, "SkyPS", "ps_4_0", &error)
+6 枚の画像: sky:73:28: E5005: Function "atan2" is not defined.
+��
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(189): Compiles(hlsl, "SkyVS", "vs_4_0")
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(192): Compiles(space3d::AssembleSky(space3d::NewSkyCode(), "NewSky.rmsky"), "SkyPS", "ps_4_0")
+  FAIL [Sky_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSky.cpp(198): error.find("my _sky_.rmsky(3") != std::string::npos
+Sky_ShadersCompile                       FAILED
+Post_NeutralKeepsColorsBelowTheStart     ok
+Post_ToneCurvesAreMonotonicAndBounded    ok
+Post_AutoExposureTargetsMiddleGrayAndAdapts ok
+Post_BloomLevelsAndThreshold             ok
+Post_BloomMixKeepsEveryLevel             ok
+Post_GradeAndVignette                    ok
+Post_MotionBlurScale                     ok
+Post_DepthOfFieldAmount                  ok
+Post_CubeLutParses                       ok
+Post_LutReaderRereadsOnlyWhenChanged     ok
+Post_FinishSettingsAndCameraOverride     ok
+  FAIL [Post_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestPostEffects.cpp(354): Compiles(text, "FinishPS", "ps_4_0", &error)
+  FAIL [Post_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestPostEffects.cpp(368): Compiles(scene, "MeshPS", "ps_4_0", &error)
+  FAIL [Post_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestPostEffects.cpp(369): Compiles(scene, "TerrainPS", "ps_4_0", &error)
+  FAIL [Post_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestPostEffects.cpp(370): Compiles(scene, "FloorPS", "ps_4_0", &error)
+  FAIL [Post_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestPostEffects.cpp(371): Compiles(AssembleSky("float3 Sky(SkyInput i) { return i.dir * 0.5 + 0.5; }", "test.rmsky"), "SkyPS", "ps_4_0", &error)
+post:73:28: E5005: Function "atan2" is not defined.
+�
+Post_ShadersCompile                      FAILED
+Reflect_LevelsAndRoughness               ok
+Reflect_FaceMatricesMatchCubeLayout      ok
+Reflect_EnvBrdf                          ok
+Reflect_ProbeWeight                      ok
+Reflect_BoxProject                       ok
+  FAIL [Reflect_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(156): Compiles(RendererShaderText(), "MeshPS", "ps_4_0", &error)
+  FAIL [Reflect_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(157): error.empty()
+  FAIL [Reflect_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(158): Compiles(RendererShaderText(), "TerrainPS", "ps_4_0", &error)
+  FAIL [Reflect_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(159): error.empty()
+  FAIL [Reflect_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(164): error.empty()
+Reflect_ShadersCompile                   FAILED
+  FAIL [Reflect_SkyOnMetalBall] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(176): r.Init(device.Get(), &error)
+Reflect_SkyOnMetalBall                   FAILED
+  FAIL [Reflect_AmbientGradientWithoutSky] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(242): r.Init(device.Get(), &error)
+Reflect_AmbientGradientWithoutSky        FAILED
+Reflect_ChooseProbes                     ok
+Reflect_ProbeComponent                   ok
+  FAIL [Reflect_ProbeShowsTheRoom] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestReflections.cpp(335): r.Init(device.Get(), &error)
+Reflect_ProbeShowsTheRoom                FAILED
+Reflect_ProbeFile                        ok
+Motion_JitterHalton                      ok
+Motion_JitterProjectionShiftsPixels      ok
+Motion_MemoryRemembersOneFrame           ok
+Motion_MovedComparesPlaceAndBones        ok
+Motion_TaaBlendMath                      ok
+Motion_TileCount                         ok
+Motion_WantsVelocity                     ok
+  FAIL [Motion_VelocityShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(179): CompilesMotion(scene, "VelocityVS", "vs_4_0", &error)
+  FAIL [Motion_VelocityShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(180): CompilesMotion(scene, "SkinnedVelocityVS", "vs_4_0", &error)
+  FAIL [Motion_VelocityShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(181): CompilesMotion(scene, "BundleVelocityVS", "vs_4_0", &error)
+  FAIL [Motion_VelocityShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(182): CompilesMotion(scene, "VelocityPS", "ps_4_0", &error)
+  FAIL [Motion_VelocityShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(183): CompilesMotion(scene, "BundleVS", "vs_4_0", &error)
+  FAIL [Motion_VelocityShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(184): CompilesMotion(scene, "SkinnedMeshVS", "vs_4_0", &error)
+motion:79:1: E5000: syntax error, unexpected KW_BUFFER
+motion:79:1: E5000: syntax error, unexpected KW_BUFFER
+motion:79:1: E5000: syntax error, unexpected KW_BUFFER
+motion:79:1: E5000: syntax error, unexpected KW_BUFFER
+motion:79:1: E5000: syntax error, unexpected KW_BUFFER
+motion:79:1: E5000: syntax error, unexpected KW_BUFFER
+
+Motion_VelocityShadersCompile            FAILED
+  FAIL [Motion_TaaSettingsAndShader] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(201): CompilesMotion(text, "FinishPS", "ps_4_0", &error)
+motion:192:12: W5017: Loop unrolling is not implemented.
+motion:209:12: W5017: Loop unrolling is not implemented.
+motion:225:12: W5017: Loop unrolling is not implemented.
+motion:307:12: W5017: Loop unrolling is not implemented.
+motion:340:12: W5017: Loop unrolling is not implemented.
+motion:350:12: W5017: Loop unrolling is not implemented.
+motion:424:12: W5017: Loop unrolling is not implemented.
+motion:423:12: W5017: Loop unrolling is not implemented.
+motion:490:12: W5017: Loop unrolling is not implemented.
+motion:489:12: W5017: Loop unrolling is not implemented.
+motion:527:12: W5017: Loop unrolling is not implemented.
+motion:193:29: E5002: Expected literal sample index.
+�
+Motion_TaaSettingsAndShader              FAILED
+  FAIL [Motion_BlurSettingsAndShader] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMotion.cpp(219): CompilesMotion(text, "FinishPS", "ps_4_0", &error)
+motion:192:12: W5017: Loop unrolling is not implemented.
+motion:209:12: W5017: Loop unrolling is not implemented.
+motion:225:12: W5017: Loop unrolling is not implemented.
+motion:307:12: W5017: Loop unrolling is not implemented.
+motion:340:12: W5017: Loop unrolling is not implemented.
+motion:350:12: W5017: Loop unrolling is not implemented.
+motion:424:12: W5017: Loop unrolling is not implemented.
+motion:423:12: W5017: Loop unrolling is not implemented.
+motion:490:12: W5017: Loop unrolling is not implemented.
+motion:489:12: W5017: Loop unrolling is not implemented.
+motion:527:12: W5017: Loop unrolling is not implemented.
+motion:193:29: E5002: Expected literal sample index.
+�
+Motion_BlurSettingsAndShader             FAILED
+Sky_CloudMapAt                           ok
+Sky_CloudMapPacked                       ok
+Sky_SpreadMax                            ok
+Sky_CloudMapFromWeather                  ok
+  FAIL [Sky_MeshInFrontOfSky] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSkyClouds.cpp(272): r.Init(device.Get(), &error)
+Sky_MeshInFrontOfSky                     FAILED
+  FAIL [Sky_NoneFogsBackground] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSkyClouds.cpp(315): r.Init(device.Get(), &error)
+Sky_NoneFogsBackground                   FAILED
+  FAIL [Sky_CloudMapOnGpu] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSkyClouds.cpp(358): r.Init(device.Get(), &error)
+Sky_CloudMapOnGpu                        FAILED
+  FAIL [Sky_ThinCloudBlursTheSun] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestSkyClouds.cpp(497): r.Init(device.Get(), &error)
+Sky_ThinCloudBlursTheSun                 FAILED
+Material_LookTurnsPickedColorsIntoLight  ok
+Material_PicturesGoToTheirSlots          ok
+Material_MeshSlotsReplaceOrKeep          ok
+Material_BareModelPartsUseSlotZero       ok
+Material_FileKeepsUnknownKeys            ok
+Material_BakedPicturesRideAlong          ok
+Material_OldMeshRendererStillLoads       ok
+MaterialShader_ReadsParamsAndUnlit       ok
+MaterialShader_FindsTimeAndFunction      ok
+MaterialShader_ReportsBadLinesWithLineNumbers ok
+MaterialShader_LimitsFieldCounts         ok
+  FAIL [MaterialShader_AssembledShaderCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(121): MeshCompiles(std::string(space3d::NewMaterialShaderCode()), &error)
+  FAIL [MaterialShader_AssembledShaderCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(141): MeshCompiles(all, &error)
+  FAIL [MaterialShader_AssembledShaderCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(143): MeshCompiles(all, &error, "void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, float3 n, float3 ppos, float3 pn) { rough *= 0.5; }\n")
+  FAIL [MaterialShader_AssembledShaderCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(147): bad.find("Test.rmshader(4") != std::string::npos
+MaterialShader_AssembledShaderCompiles   FAILED
+  FAIL [MaterialShader_SampleHologramCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(154): !text.empty()
+  FAIL [MaterialShader_SampleHologramCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(156): s.problems.empty() && s.unlit && s.usesTime && s.params.size() == 6
+  FAIL [MaterialShader_SampleHologramCompiles] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestMaterialShader.cpp(158): MeshCompiles(text, &error)
+MaterialShader_SampleHologramCompiles    FAILED
+MaterialShader_PacksValuesWithLinearColors ok
+MaterialShader_MaterialValuesByName      ok
+MaterialShader_ApplyUsesMaterialValuesThenDefaults ok
+ShaderParams_SharedReader                ok
+Weather_Presets                          ok
+Weather_SkyLook                          ok
+Weather_RainShafts                       ok
+Weather_LightningBolt                    ok
+Weather_Lightning                        ok
+Weather_Fade                             ok
+Weather_FadeUnderRainCloudStaysThere     ok
+Weather_Wind                             ok
+Weather_SnowWets                         ok
+Weather_SnowCover                        ok
+Weather_Wetness                          ok
+Weather_Falling                          ok
+Weather_MapForWaySharesTheSameWay        ok
+Weather_FallQuadIndicesMakeTwoTriangles  ok
+Weather_BlocksFindManyMovers             ok
+Weather_WetMapMostSnowNear               ok
+Weather_PreviewWetMapCell                ok
+Weather_SnowLayerIndicesHaveBothDiagonals ok
+Weather_WetMap                           ok
+Weather_WetMapRun                        ok
+Weather_PlaceSky                         ok
+Weather_RainCloudReach                   ok
+Weather_RainCloudThick                   ok
+Weather_NearestDistance                  ok
+Weather_SpreadAndDistanceMatchTheStraightWay ok
+Weather_CloudSpreadKept                  ok
+Weather_RainShaftSeedsFollowTheClouds    ok
+Weather_SnowFromStart                    ok
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1200): Compiles(fall, "FallVS", "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1201): Compiles(fall, "FallPS", "ps_4_0", &error)
+weather:59:4: E5000: syntax error, unexpected '='
+n�A
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1205): Compiles(plain, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1205): Compiles(plain, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1205): Compiles(plain, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1205): Compiles(plain, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1208): Compiles(plain, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1213): Compiles(wet, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1213): Compiles(wet, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1213): Compiles(wet, entry, "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1214): Compiles(wet, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1214): Compiles(wet, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1214): Compiles(wet, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1214): Compiles(wet, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1214): Compiles(wet, entry, "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1216): Compiles(layer, "SnowLayerVS", "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1217): Compiles(layer, "SnowLayerPS", "ps_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1219): Compiles(trail, "SnowTrailVS", "vs_4_0", &error)
+  FAIL [Weather_ShadersCompile] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestWeather.cpp(1220): Compiles(trail, "SnowTrailPS", "ps_4_0", &error)
+weather:79:1: E5000: syntax error, unexpected KW_BUFFER
+
+Weather_ShadersCompile                   FAILED
+Bench_Weather                            ok
+Climate_DepthAndWeight                   ok
+Climate_BlendByPriority                  ok
+Climate_FieldFromScene                   ok
+Climate_Script                           ok
+Climate_PaintGrid                        ok
+Climate_PaintBlend                       ok
+Climate_PaintWeather                     ok
+Climate_WeatherPlace                     ok
+Climate_WetMapCellHeights                ok
+Climate_RainSoft                         ok
+Climate_ShapeFill                        ok
+Climate_CloudLayer                       ok
+Climate_CloudWeather                     ok
+Climate_CloudMapKeptWhileCloudsDrift     ok
+Climate_CloudSnows                       ok
+Paint_CircleCells                        ok
+Climate_Forecast                         ok
+Climate_RegionPaint                      ok
+Climate_OwnWeather                       ok
+Climate_RegionPlace                      ok
+Climate_ScriptWeatherAt                  ok
+Space2d_LocalMatrix_ScaleTurnMove        ok
+Space2d_WorldMatrix_FollowsTheParent     ok
+Space2d_Decompose_AndBackFromTheWorld    ok
+Space2d_DrawOrder_BackToFront            ok
+Space2d_BoxOnScreen_SkipsOnlyWhatIsOutside ok
+Space2d_Camera_ScreenAndBack             ok
+Space2d_Grid_StepsAreFarEnoughApart      ok
+Space2d_InsidePlacedBox_TurnedAndMirrored ok
+Space2d_Gizmo_HitTest                    ok
+Space2d_Gizmo_MoveTurnScale              ok
+Space2d_Spin2D_TurnsTheTransform2D       ok
+Space2d_SpriteAndViewState_SaveAndLoad   ok
+Space2d_GameCamera_WhatItSees            ok
+Space2d_Camera_Turned                    ok
+Space2d_Gizmo_AboutTheMiddle             ok
+Space2d_Atlas_CellsAndAnimation          ok
+Space2d_SpriteAnimation_StepsTheSprite   ok
+Tree_VisibleRows_DepthAndCollapse        ok
+Tree_Search_ShowsMatchesAndTheirParents  ok
+Tree_BrokenParents_CountAsTopLevel       ok
+Tree_Selection_ClickCtrlShift            ok
+Tree_Selection_PruneForgetsGoneItems     ok
+Tree_Roots_DropChildrenOfSelected        ok
+Tree_Drop_BeforeInsideAfter              ok
+Tree_Drop_NeverIntoItself                ok
+Tree_IconNamed                           ok
+Tree_ItemIndex                           ok
+Tree_ThousandsAllSelected_StayLight      ok
+Console_AllShownByDefault                ok
+Console_LevelFilterKeepsCounts           ok
+Console_SearchIgnoresCase                ok
+Console_ContainsNoCase                   ok
+Console_ClearHidesAndUncounts            ok
+Console_FitBar                           ok
+Console_ClockText                        ok
+Console_CopyLine                         ok
+Console_RowTextIsOneLine                 ok
+Console_ClickSelects                     ok
+Console_ShiftRangeInShownOrder           ok
+Console_SelectRangeAndAll                ok
+Console_SelectionSurvivesNewLinesAndPrunes ok
+Console_CopyTextUsesShownOrder           ok
+Console_RowAt                            ok
+FrameCache_FindsWhatWasPut               ok
+FrameCache_KeepsUsedDropsUnused          ok
+FrameCache_NotDroppedTooSoon             ok
+FrameCache_TooManyDropsLastFrames        ok
+FrameCache_ValueWithOverloadedAddressOf  ok
+TextFit_WholeTextWhenItFits              ok
+TextFit_LongestPrefixPlusEllipsis        ok
+TextFit_NothingFits                      ok
+TextFit_DropsSpaceBeforeEllipsis         ok
+TextFit_KeepsSurrogatePairsWhole         ok
+TextFit_MeasuresFewTimes                 ok
+Systems_OrderFixedFirstThenByOrder       ok
+Systems_FixedStepCatchesUpAndCarries     ok
+Systems_ForEachComponent_ActiveOnlyAndEveryOne ok
+Systems_Spin_TurnsTheTransform           ok
+Systems_SwitchTheCamera                  ok
+Systems_CameraCycle                      ok
+Systems_RuntimeRegistry_TheGameReadsTheSameList ok
+Physics_Shapes_SizesTakeTheScale         ok
+Physics_Shapes_PoseAndOutline            ok
+Physics_World_FallsAndRestsOnTheFloor    ok
+Physics_World_TriggerEnterAndExit        ok
+Physics_World_HitOnceWhileTouching       ok
+Physics_World_2DStaysOnThePlane          ok
+Physics_World_PlayCopyIsThrownAway       ok
+Physics_World_SystemAndRaycast           ok
+Physics_World_CharacterWalksAndStands    ok
+Physics_Shapes_ConeAndPyramid            ok
+Physics_Shapes_FitToMeshShapes           ok
+Physics_World_ConePyramidAndMovingMesh   ok
+Physics_Components_SaveAndLoad           ok
+  physics: 1000 boxes - first step (bodies made) 8.17 ms, then 7.347 ms a step on average (worst 14.692 ms) over 120 steps
+Physics_Speed_1000Boxes                  ok
+Physics_Fast_Formulas                    ok
+Physics_Fast_BulletStopsAtThinWall       ok
+Physics_Fast_TriggerPassedInOneStep      ok
+Physics_Fast_DoubleSidedMesh             ok
+Physics_Fast_ConeStopsAtThinWall         ok
+Physics_Fast_MoveToStopsBeforeWall       ok
+Physics_Fast_SpinningRodDoesNotPassThinWall ok
+Physics_Fast_ManySpinnersRaiseCollisionSteps ok
+Physics_Fast_MaxSpinAndNewFields         ok
+Physics_Api_TorqueSpinSleepAndOverlap    ok
+Physics_Api_CollisionExitOnceWhenApart   ok
+Physics_Api_GravityThroughScriptPart     ok
+Physics_Hooks_BeforeFixedRunsBeforeEachStep ok
+Physics_Hooks_FixedUpdateAndCollisionExitReachScripts ok
+MoreShapes_ArchPiecesTouch               ok
+MoreShapes_ArchMesh                      ok
+MoreShapes_ArchCollider                  ok
+MoreShapes_ArchInTheWorld                ok
+MoreShapes_EllipseCylinderAndCone        ok
+MoreShapes_FigureOutlines                ok
+MoreShapes_Collider2DShapes              ok
+MoreShapes_TriangleFallsIn2D             ok
+MoreShapes_FigurePlaced                  ok
+Joints_FrameOfPlace                      ok
+Joints_HingePendulumSwingsAndKeepsDistance ok
+Joints_FixedKeepsRelativePose            ok
+Joints_SpringSettlesNearLength           ok
+Joints_LimitsRespected                   ok
+Joints_MotorReachesTarget                ok
+Joints_BreakFiresEventAndSetsBroken      ok
+Joints_CollideConnectedFilter            ok
+Joints_2DHingeStaysInPlane               ok
+Joints_SkippedJointsTellOnce             ok
+Joints_RemovedWithComponentOrEntity      ok
+Joints_ScriptApi                         ok
+Mixer_DefaultHasMasterMusicEffects       ok
+Mixer_RepairFixesMasterIdsAndLoops       ok
+Mixer_ReadWriteRoundTripKeepsUnknownKeys ok
+Mixer_DbAndGain                          ok
+AudioSpatial_RolloffShapes               ok
+AudioSpatial_CustomCurveIsPiecewiseLinear ok
+AudioSpatial_AirAbsorptionLowersCutoffWithDistance ok
+AudioSpatial_DopplerRaisesWhenApproaching ok
+AudioSpatial_WallMuffleOcclusionAndObstruction ok
+AudioSpatial_SnapshotsBlendVolumesAndSwitchToggles ok
+AudioSpatial_SnapshotEffectValueStartsFromInitial ok
+AudioSpatial_RepairGivesSnapshotsIds     ok
+AudioSpatial_ZoneWeightBlendsAtTheBorder ok
+AudioHrtf_KemarCoversTheWholeSphere      ok
+AudioHrtf_RightIsLouderAndEarlierInTheRightEar ok
+AudioHrtf_LookupMatchesMeasuredPointsAndBlendsBetween ok
+AudioHrtf_ResampleKeepsTheResponse       ok
+AudioHrtf_DirectionOfFollowsTheListener  ok
+AudioHrtf_PanIsEqualPower                ok
+AudioHrtf_SpatializerPutsSoundOnTheRight ok
+AudioHrtf_SpatializerPansWhenOffAndSwitchesSmoothly ok
+AudioHrtf_TurningCrossfadesWithoutJumps  ok
+AudioHrtf_ChooseKeepsTheLoudestAndPrefersCurrent ok
+AudioHrtf_WantedDependsOnModeAndDevice   ok
+AudioHrtfEngine_RightSourceIsLouderAndEarlierOnTheRight ok
+AudioHrtfEngine_OffOnlyPans              ok
+AudioHrtfEngine_CapPicksTheLouder        ok
+AudioHrtfEngine_DirectionFollowsListener ok
+AudioHrtfEngine_FrontLoudness            ok
+AudioFx_BuiltinsAreWellFormed            ok
+AudioFx_SilenceStaysSilentAndNothingMakesNaN ok
+AudioFx_BiquadMagnitudeResponse          ok
+AudioFx_FilterEffectsShapeSines          ok
+AudioFx_ReverbTailDecaysPerSetting       ok
+AudioFx_DelayEchoAtTheRightSample        ok
+AudioFx_CompressorStaticCurveAndGain     ok
+AudioFx_LimiterNeverAboveCeiling         ok
+AudioFx_DuckingFollowsTheKeyBus          ok
+AudioFx_ParameterChangesAreSmooth        ok
+AudioFx_ResetClearsTails                 ok
+AudioColor_OversamplerPassesTheBandAndDelays32 ok
+AudioColor_DriveCurves                   ok
+AudioColor_OversamplingCutsAliasing      ok
+AudioColor_SaturatorWarmthAddsEvenHarmonics ok
+AudioColor_OverdriveToneAndDistortionTypes ok
+AudioColor_BitcrusherStepsAndHolds       ok
+AudioColor_ChorusDelaysAndSpreads        ok
+AudioColor_FlangerAndPhaserNotches       ok
+AudioColor_TremoloDepthRateAndAutoPan    ok
+AudioColor_PanAndImager                  ok
+AudioStrength_GateOpensHoldsAndCloses    ok
+AudioStrength_ExpanderCurveAndRange      ok
+AudioStrength_DeesserOnlyTouchesHighs    ok
+AudioStrength_MaximizerLiftsButNeverPassesTheCeiling ok
+AudioPitch_FftRoundTripAndBins           ok
+AudioPitch_ShifterZeroIsADelayedCopy     ok
+AudioPitch_ShifterMovesAnOctave          ok
+AudioPitch_ScalesAndNearestNote          ok
+AudioPitch_YinFindsThePeriod             ok
+AudioPitch_AutotuneSnapsToTheScale       ok
+AudioPitch_AutotuneAtZeroIsADelayedCopy  ok
+MixerEdit_ColumnsParentBeforeChildren    ok
+MixerEdit_ParentCandidatesSkipSelfAndBelow ok
+MixerEdit_SetParentRefusesLoopsAndMaster ok
+MixerEdit_RemoveReparentsChildrenAndClearsKeys ok
+MixerEdit_AddBusAndUniqueNames           ok
+MixerEdit_FaderMapping                   ok
+MixerEdit_MeterHoldsThenFalls            ok
+MixerEdit_EffectValues                   ok
+MixerEdit_LogParamPosition               ok
+MixerEdit_MoveEffect                     ok
+MixerEdit_GroupEffectsByFolder           ok
+SnapshotEdit_AddRemoveAndUniqueNames     ok
+SnapshotEdit_RecordAddsThenUpdates       ok
+SnapshotEdit_ForgetRemovesOnlyThatValue  ok
+SnapshotEdit_ComposedViewIsApplySnapshots ok
+SnapshotEdit_EffectRemovedDropsAndShifts ok
+SnapshotEdit_EffectMovedSwapsSlots       ok
+SnapshotEdit_RemoveBusDropsItsValues     ok
+CurveEdit_EmptyStartsFromDefaultSorted   ok
+CurveEdit_InsertKeepsOrder               ok
+CurveEdit_MoveClampsBetweenNeighbours    ok
+CurveEdit_RemoveKeepsLastPoint           ok
+CurveEdit_LineReadsRolloffGain           ok
+AudioLines_SourceSpheresAndCircles       ok
+AudioLines_ZoneBoxAndInner               ok
+AudioLines_ZoneSphere                    ok
+HrtfPad_PointToDirection                 ok
+HrtfPad_ClampsDistanceAndCenter          ok
+HrtfPad_RoundTripsDirection              ok
+HrtfPad_ElevationSlider                  ok
+HrtfPad_SourcePositionMatchesEngineDirection ok
+HrtfPad_AzimuthWords                     ok
+OneWay_RulesAndOldData                   ok
+OneWay_BodyLandsOnUpwardColliderAndPassesFromBelow ok
+OneWay_SidewaysWallAndRotatedOwner       ok
+OneWay_Collider2DPlatform                ok
+OneWay_RisingKinematicPlatformCarries    ok
+OneWay_TriggerIgnoresOneWay              ok
+OneWay_Character2DLandsJumpsThroughAndSidewaysWall ok
+OneWay_FlippedTileIsSolidFromBelowOnly   ok
+OneWay_DropThroughCharacterAndBody       ok
+OneWay_ScriptApi                         ok
+Components_Multiple_AddRemoveMoveByNumber ok
+Components_Multiple_SaveLoadAndOldFiles  ok
+Prefab_MakeAndPlace                      ok
+Prefab_ChangedPrefabReachesPlacedOnesButNotTheirOverrides ok
+Prefab_RemovedThingsStayRemoved          ok
+Prefab_OldPathIsReadAndWrittenAsAsset    ok
+Prefab_Nested_KeptAsALinkAndFilledFromItsOwnFile ok
+Prefab_MovedPartsLeaveTheirPrefab_NothingIsLost ok
+Prefab_NestedRootMovedOutIsPlacedByHand  ok
+Prefab_UnknownKeysOfTheFileStay          ok
+Scene_IdsAreNeverUsedAgain               ok
+Prefab_OrderOfSiblingsAndComponentsIsAnOverride ok
+Prefab_NestedRootMadeAPrefabOfItsOwn_LeavesTheOuter ok
+Prefab_NestedRootAppliedToItsPrefab_StaysInTheOuter ok
+Prefab_OverrideFollowsTheSameComponent_WhenThePrefabRemovesOrReorders ok
+Components_KeysAreStable                 ok
+Prefab_OldIndexOverridesMeanTheSame      ok
+SceneRecord_ThousandsOfRandomChanges_UndoAndRedoGiveTheWholeScene ok
+SceneRecord_UndoInOrderThroughManyChanges ok
+    10000 entities, one deleted: whole scene 4434831 bytes 181.2 ms / record 506 bytes 8.66 ms
+SceneRecord_TenThousand_OneDeleteKeepsLittle ok
+Globals_InitialValuesByType              ok
+Globals_StoreReset_ABadInitialIsZero     ok
+Globals_SaveWrittenAndReadBack_UnknownKeysKept ok
+Game_QuitThroughTheScriptsPart           ok
+Globals_ThroughTheScriptsParts           ok
+Globals_HeaderOfNames                    ok
+WorldSave_PositionsActiveAndDestroyedSceneEntities ok
+WorldSave_SpawnedPrefabsAndEntitiesAreMadeAgain ok
+WorldSave_EverythingRestoresFieldsAndAddedComponents ok
+WorldSave_BrokenOrOldSavesDoNotCrash     ok
+WorldSave_ThroughTheScriptsPartAndASceneSwitch ok
+Input_ControlValues                      ok
+Input_AxisAddsTheBindings_DownAtHalf     ok
+Input_DefaultList                        ok
+Input_StickDeadZoneAndTrigger            ok
+Input_ThroughTheScriptsPart_PressedAndReleased ok
+Input_SavedByName_AnUnknownInputKept     ok
+Input_MouseButtonsDropped_DefaultFireHasNoCtrl ok
+Input_KeyTappedBetweenFrames_IsDownForOneFrame ok
+Input_PadLabels_ByKind                   ok
+Input_ConfirmButton_SwapsOnlyTheUiActions ok
+Input_StickWays_UiDownNotDownWhenPushedUp ok
+Input_RawPads_PlayStationAndSwitch       ok
+Input_PadSlots_KeptWhilePluggedIn        ok
+Input_PlayerPads_SwapAndArrange          ok
+KeyConfig_DevicesAndStickWays            ok
+KeyConfig_RowBindings_SkipWholeStickAxes ok
+KeyConfig_PlacesUsing_CountsClashes      ok
+KeyConfig_ReleaseEverything_KeepsPads    ok
+KeyConfig_ScriptApi_HoldInputAndRows     ok
+ScriptsMore_NewFieldTypes_SavedReadBackCompared ok
+ScriptsMore_CheckModuleWantsTheDescriptions ok
+ScriptsMore_SpawnAndDestroy_AtTheFrameBoundary ok
+ScriptsMore_AddGetRemoveComponents       ok
+ScriptsMore_SpawnAPrefab                 ok
+ScriptsMore_SwappedWhilePlaying_StartedStayStarted_OnReloaded ok
+ScriptsMore_KeepThisValue_ReadFromThePlayCopy_WrittenBack ok
+Abi7_Coroutine_GameTimeAndRealTime       ok
+Abi7_Coroutine_StoppedWithItsScript_WaitsForAnother_Crash ok
+Abi7_Events_EveryoneOneSubtree_AfterTheTicks ok
+Abi7_TimeScale_TagsLayersChildrenParents ok
+Abi7_KeepWorld_3DAnd2D_LookAt            ok
+Abi7_Mouse_InputByPlayer_Bindings        ok
+Abi7_SpriteAnimation_AndParticles_FromScripts ok
+Abi7_Scripts_InTheProfiler               ok
+ScriptMath_Vectors                       ok
+ScriptMath_Numbers                       ok
+ScriptMath_QuatIsTheEnginesTurn          ok
+ScriptMath_Random                        ok
+ScriptMath_Random_EngineStreamIsTheSame  ok
+  FAIL [Easy_FirstPersonContract] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls.cpp(80): !camCpp.empty() && !moveCpp.empty()
+  FAIL [Easy_FirstPersonContract] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls.cpp(81): camCpp.find("rm::Events::SendTo(follow, rm::easy::kFirstPersonEvent, yaw)") != std::string::npos
+  FAIL [Easy_FirstPersonContract] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls.cpp(82): moveCpp.find("rm::easy::HearFirstPerson(") != std::string::npos && moveCpp.find("rm::easy::TakeFirstPerson(") != std::string::npos
+  FAIL [Easy_FirstPersonContract] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls.cpp(87): myCpp.find("rm::Events::SendTo(follow, rm::easy::kFirstPersonEvent, yaw)") != std::string::npos
+  FAIL [Easy_FirstPersonContract] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls.cpp(88): myCpp.find("void MyEasyCamera::Tick(") != std::string::npos && myH.find("struct MyEasyCamera {") != std::string::npos
+Easy_FirstPersonContract                 FAILED
+Easy_Accelerate                          ok
+Easy_JumpSpeedAndRules                   ok
+Easy_CameraDirections                    ok
+Easy_LookSmoothPullIn                    ok
+Easy_MouseLockAndHide                    ok
+Easy_LaterStandardActions                ok
+Easy_BuiltinTemplateScripts              ok
+Easy_OwnScriptName                       ok
+Easy_OwnScriptText                       ok
+Easy_RetypeComponentsKeepsValues         ok
+Easy2D_CutJumpFallFacing                 ok
+Easy2D_TopDownDirections                 ok
+Easy2D_StayInside                        ok
+Easy2D_CameraDeadZoneBoundsLead          ok
+Easy2D_PhysicsApi6                       ok
+Easy2D_Camera2DScriptApi                 ok
+  FAIL [Easy2D_BuiltinTemplateScripts] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls2D.cpp(296): !side.empty() && !top.empty() && !cam.empty()
+  FAIL [Easy2D_BuiltinTemplateScripts] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls2D.cpp(297): side.find("rm::easy::StepJump") != std::string::npos && side.find("rm::easy::CutJump") != std::string::npos && side.find("rm::easy::Accelerate") != std::string::npos
+  FAIL [Easy2D_BuiltinTemplateScripts] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls2D.cpp(299): top.find("rm::easy::TopDownDirection") != std::string::npos && top.find("rm::easy::StayInside") != std::string::npos
+  FAIL [Easy2D_BuiltinTemplateScripts] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestEasyControls2D.cpp(300): cam.find("rm::easy::FollowDeadZone") != std::string::npos && cam.find("rm::easy::ConfineCenter") != std::string::npos
+Easy2D_BuiltinTemplateScripts            FAILED
+Easy2D_SideWalksAndJumps                 ok
+Easy2D_SideWallJumpAndSlide              ok
+Easy2D_TopDownMoves                      ok
+Easy2D_CameraFollowsInsideBounds         ok
+Stg_HitAimFanRing                        ok
+Stg_ShotsAreaWavesBoss                   ok
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\GenrePlay.h(72): tpl.has_value()
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\GenrePlay.h(103): doc.has_value()
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(104): p.Logged("STG: 面を始めました (波 10 個")
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(105): p.Logged("STG: 波 1 を出しました (敵 5 体)")
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(106): p.Logged("STG の自機: 「自機」(パワー 1)")
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(107): p.Tagged("StgEnemy") >= 1
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(111): p.Tagged("StgShot") > 0
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(112): p.Named("爆発") > 0
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(116): p.Tagged("StgBullet") > 0 || p.Logged("STG: 自機がやられました")
+  FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\tests\TestGenreStg.cpp(119): p.Logged("STG: ボムを使いました (残り 2")
+Stg_SampleWavesShootScore                FAILED
+wine: Unhandled page fault on read access to 0000000000000028 at address 00000001401DE106 (thread 0024), starting debugger...

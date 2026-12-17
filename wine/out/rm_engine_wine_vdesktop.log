@@ -1,0 +1,2 @@
+wine: Call from 00006FFFFFC7D3B8 to unimplemented function d2d1.dll.12, aborting
+011c:err:seh:dispatch_callback ignoring exception

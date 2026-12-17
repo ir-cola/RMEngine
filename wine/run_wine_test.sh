@@ -8,6 +8,14 @@ OUT="$ROOT/wine/out"
 mkdir -p "$OUT"
 log() { echo "[$(date +%T)] $*" | tee -a "$OUT/steps.log"; }
 SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+# Wine 9.0 (Ubuntu 24.04) は TMPDIR が設定されていると起動直後に "free(): invalid pointer" で落ちる。
+# Claude のクラウド環境は TMPDIR=/tmp が入っているので外す（2026-12-17 の実験で判明）。
+unset TMPDIR
+# 日本語のファイル名 (例: プラグインのテンプレートの「ナビの範囲.rmnav」) を Wine が扱えるように UTF-8 のロケールにする。
+# POSIX のままだと「ゲーム制作 × 地形 / ナビゲーション」のインストールが "Invalid name." で失敗する。
+export LANG=C.UTF-8
+# 落ちたときに winedbg が立ち上がって止まったままになるのを防ぐ (RMTests が 15 分の時間切れまで待たされた)。
+export WINEDLLOVERRIDES="winedbg.exe=d"
 
 # ---- 1. 環境の情報
 {
@@ -53,6 +61,21 @@ fi
 
 BIN="$ROOT/bin"
 
+# (任意) Microsoft の d3dcompiler_47.dll を使う。Wine 内蔵の HLSL コンパイラは atan2 や Buffer などに未対応で、
+# シェーダーのテストが 16 件落ちる。D3DCOMPILER_DLL=<d3dcompiler_47.dll のパス> を渡すと system32 に置いて優先する。
+if [ -n "${D3DCOMPILER_DLL:-}" ] && [ -f "$D3DCOMPILER_DLL" ]; then
+  cp "$D3DCOMPILER_DLL" "$WINEPREFIX/drive_c/windows/system32/d3dcompiler_47.dll"
+  export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;d3dcompiler_47=n"
+  log "d3dcompiler_47.dll を Microsoft 製に差し替えた"
+fi
+# (任意) テストはビルドした PC のソースの場所 (C:\Users\akatu\Desktop\school\RM_Engine) からデータを読む。
+# RME_SRC=<main を取り出したフォルダ> を渡すと、その場所をリンクで作る。
+if [ -n "${RME_SRC:-}" ] && [ -d "$RME_SRC" ]; then
+  mkdir -p "$WINEPREFIX/drive_c/users/akatu/Desktop/school"
+  ln -sfn "$RME_SRC" "$WINEPREFIX/drive_c/users/akatu/Desktop/school/RM_Engine"
+  log "ソースの場所をリンクした: $RME_SRC"
+fi
+
 # ---- 5. 計算テスト (RMTests.exe): 描画を使わない部分が Wine で通るか
 log "RMTests.exe を実行（最大 15 分）"
 ( cd "$BIN" && WINEDEBUG=-all timeout 900 wine ./RMTests.exe ) >"$OUT/rmtests.txt" 2>&1
@@ -61,7 +84,8 @@ tail -n 5 "$OUT/rmtests.txt" | sed 's/^/    /' | tee -a "$OUT/steps.log"
 
 # ---- 6. エディター (RM_Engine.exe) を起動してスクショ
 log "RM_Engine.exe を起動"
-( cd "$BIN" && WINEDEBUG=err+all,fixme-all wine ./RM_Engine.exe ) >"$OUT/rm_engine_wine.log" 2>&1 &
+# ウィンドウマネージャーの無い Xvfb ではクリックが届かないので、Wine の仮想デスクトップの中で動かす。
+( cd "$BIN" && WINEDEBUG=err+all,fixme-all wine explorer /desktop=rme,1920x1080 ./RM_Engine.exe ) >"$OUT/rm_engine_wine.log" 2>&1 &
 APP_PID=$!
 for t in 10 30 60 120; do
   sleep $(( t - ${prev:-0} )); prev=$t
