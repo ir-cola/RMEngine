@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "プラグインの配布: ダウンロードの一覧から落とすとき、足りない前提のプラグインも一緒に落とすようにしました。落としている間は Hub の行に進み具合 (N / M と棒) が出ます",
+          "en": "Plugin distribution: downloading from the list now also fetches missing prerequisite plugins. While downloading, the Hub row shows progress (N / M and a bar)"
+        }
+      ]
+    },
+    {
       "version": "0.0.190",
       "date": "2026-12-17",
       "items": [

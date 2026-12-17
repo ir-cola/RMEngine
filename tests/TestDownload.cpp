@@ -10,11 +10,14 @@
 #include "editor/plugin/PluginDownload.h"
 #include "editor/plugin/PluginIndex.h"
 #include "editor/plugin/PluginManifest.h"
+#include "platform/Crypto.h"
 #include "platform/Http.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using namespace rm;
 using namespace rm::editor;
@@ -308,4 +311,82 @@ RM_TEST(PluginManifest_VersionAndCode) {
     CHECK((ReadyPlugins({Manifest("rm_engine", "theme_paper", "")}, engine).empty()));
     CHECK(NewerThanEngine(Manifest("rm_engine", "theme_paper", "0.0.2"), engine) && !NewerThanEngine(Manifest("rm_engine", "theme_paper", "0.0.1"), engine));
     CHECK(!NewerThanEngine(Manifest("someone", "theme_new", "9.0.0"), engine));  // (エンジンに無い物)
+}
+
+namespace {
+
+IndexPlugin IndexEntry(const char* author, const char* name, std::vector<PluginId> reqs, uint64_t size = 100) {
+    IndexPlugin p;
+    p.id = {author, name};
+    p.displayName = name;
+    IndexPackage pkg;
+    pkg.version = "0.0.1";
+    pkg.url = std::string("plugins/") + author + "." + name + "-0.0.1.zip";
+    pkg.size = size;
+    pkg.sha256 = std::string(64, '0');
+    pkg.requirements = std::move(reqs);
+    p.versions.push_back(pkg);
+    return p;
+}
+
+}  // namespace
+
+// 前提も一緒に落とす計画 (docs/PLUGIN_DISTRIBUTION.md §5 の 4)。通信はしない (一覧は手で作る)。
+RM_TEST(PluginIndex_DownloadPlan) {
+    PluginIndex index;
+    // top -> mid (一覧だけ) / engine_one (エンジンにある) / enabled (入っている)。mid -> leaf (一覧だけ)・top (堂々巡り)。
+    index.plugins.push_back(IndexEntry("a", "top", {{"a", "mid"}, {"rm_engine", "engine_one"}, {"a", "enabled"}}, 300));
+    index.plugins.push_back(IndexEntry("a", "mid", {{"a", "leaf"}, {"a", "top"}}, 200));
+    index.plugins.push_back(IndexEntry("a", "leaf", {{"rm_engine", "engine_one"}}, 100));
+    index.plugins.push_back(IndexEntry("a", "broken", {{"a", "nowhere"}}));
+    IndexPlugin code = IndexEntry("a", "code_only", {});
+    code.versions[0].code = true;  // (コードのある版は段階 1 では落とせない)
+    index.plugins.push_back(code);
+    index.plugins.push_back(IndexEntry("a", "needs_code", {{"a", "code_only"}}));
+    auto where = [](const PluginId& id) {
+        if (id.name == "enabled") return RequirementPlace::Enabled;
+        if (id.author == "rm_engine") return RequirementPlace::Engine;
+        return RequirementPlace::Elsewhere;
+    };
+    const DownloadPlan plan = PlanPluginDownload(index, {"a", "top"}, "0.0.3", where);
+    CHECK(plan.missing.empty());
+    CHECK(plan.downloads.size() == 3);
+    if (plan.downloads.size() == 3) {
+        CHECK(plan.downloads[0].plugin->id.name == "leaf" && plan.downloads[1].plugin->id.name == "mid" && plan.downloads[2].plugin->id.name == "top");
+    }
+    CHECK((plan.fromEngine == std::vector<PluginId>{{"rm_engine", "engine_one"}}));  // (2 度出てきても 1 つ)
+    CHECK(plan.totalBytes == 600);
+    // どこにも無い前提: 何も落とさない
+    const DownloadPlan broken = PlanPluginDownload(index, {"a", "broken"}, "0.0.3", where);
+    CHECK(broken.downloads.empty() && (broken.missing == std::vector<PluginId>{{"a", "nowhere"}}));
+    CHECK((PlanPluginDownload(index, {"a", "needs_code"}, "0.0.3", where).missing == std::vector<PluginId>{{"a", "code_only"}}));
+    CHECK((PlanPluginDownload(index, {"a", "gone"}, "0.0.3", where).missing == std::vector<PluginId>{{"a", "gone"}}));
+    // 進み具合: 落とし終えた物 + 今の物のバイト数 / 合計
+    const uint64_t sizes[] = {100, 200, 300};
+    CHECK(DownloadFraction(sizes, 0, 0) == 0.f);
+    CHECK(std::abs(DownloadFraction(sizes, 1, 50) - 150.f / 600.f) < 1e-6f);
+    CHECK(DownloadFraction(sizes, 2, 9999) == 1.f);  // (大きさを越えた分は数えない)
+    CHECK(DownloadFraction(sizes, 3, 0) == 1.f);
+    CHECK(DownloadFraction({}, 0, 0) == 1.f);
+}
+
+// 手元の偽の置き場 (一時フォルダーの zip。外のサーバーへはつながない) から落として、進み具合が届く。
+RM_TEST(PluginDownload_LocalRepoProgress) {
+    const fs::path root = rmtest::TempPath(L"rm_download_repo_test");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / L"plugins", ec);
+    const std::string bytes = FromHex(kZipHex);
+    const fs::path zipFile = root / L"plugins" / L"rm_engine.theme_x-0.0.1.zip";
+    std::ofstream(zipFile, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    const std::string indexUrl = PathToUtf8(root / L"index.json");
+    const std::string url = ResolveUrl(indexUrl, "plugins/rm_engine.theme_x-0.0.1.zip");
+    CHECK(!platform::LocalPathOf(url).empty());  // (ローカルのファイル: 通信しない)
+    std::vector<uint64_t> seen;
+    const PackageFetch r = FetchPackage(url, bytes.size(), Sha256Hex(platform::Sha256(bytes)), root / L"out", {},
+                                        [&](uint64_t got) { seen.push_back(got); });
+    CHECK(r.fail == PackageFetch::Fail::None);
+    CHECK(!seen.empty() && seen.back() == bytes.size());
+    CHECK(fs::is_regular_file(root / L"out" / L"plugin.json"));
+    fs::remove_all(root, ec);
 }

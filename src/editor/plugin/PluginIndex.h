@@ -21,7 +21,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +101,31 @@ struct PluginOffer {
 };
 std::vector<PluginOffer> PluginOffers(const PluginIndex& index, const std::vector<PluginManifest>& installed,
                                       const std::vector<PluginManifest>& available, std::string_view engineVersion);
+// 1 つのプラグインを入れるのに落とす物 (docs/PLUGIN_DISTRIBUTION.md §5 の 4): 前提をたどり、
+//   入っていて使える              何もしない
+//   このエンジンにある (入れられる) fromEngine に (Plugins::InstallPlan で、その前提ごと入れる)
+//   一覧にこのエンジンで使える版   downloads に (その前提もたどる)
+//   どれでもない                   missing に (入れられない: 理由を出す)
+// downloads は前提が先で、最後が `target`。同じ物は 1 度だけ。前提が堂々巡りしていても止まる。
+enum class RequirementPlace { Enabled, Engine, Elsewhere };
+struct DownloadStep {
+    const IndexPlugin* plugin = nullptr;
+    const IndexPackage* package = nullptr;
+};
+struct DownloadPlan {
+    std::vector<DownloadStep> downloads;
+    std::vector<PluginId> fromEngine;
+    std::vector<PluginId> missing;
+    uint64_t totalBytes = 0;  // downloads の大きさの合計 (進み具合の分母)
+};
+// `where`: 前提が今どこにあるか (Hub: 使えるか・エンジンの写しから入れられるか)。`target` が一覧に無い・合う版が無い
+// ときは downloads も空で missing に target。
+DownloadPlan PlanPluginDownload(const PluginIndex& index, const PluginId& target, std::string_view engineVersion,
+                                const std::function<RequirementPlace(const PluginId&)>& where);
+// 落とす途中の進み具合 0..1: 落とす物それぞれの大きさ `sizes` (DownloadPlan::downloads の順)・いくつ目を落としているか
+// (`step`。前の物は落とし終えた)・その物の今のバイト数から。
+float DownloadFraction(std::span<const uint64_t> sizes, size_t step, uint64_t gotInStep);
+
 // 一覧のエンジンの版が今のより新しい (Hub の「新しいエンジンがあります」)。
 bool EngineUpdateAvailable(const PluginIndex& index, std::string_view engineVersion);
 
