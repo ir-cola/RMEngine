@@ -1996,10 +1996,16 @@ struct PhysicsWorld::Impl {
             const Pose now = r.flat ? PoseOf(place->second.world2) : PoseOf(place->second.world3);
             JPH::Quat turn = QuatOf(now.turn);
             const JPH::Vec3 up = r.ch->GetUp();
-            if (!r.flat && (!fields.empty() || up.GetY() < 0.999999f)) {
-                // 重力の場 (docs/GRAVITY.md 3-c): 体の Y を物理の上へ、一番小さい回転で (スクリプトが決めた前の向きは残る)。
-                const JPH::Vec3 bodyUp = turn.RotateAxisY();
-                if (bodyUp.Dot(up) < 0.999999f) turn = (JPH::Quat::sFromTo(bodyUp, up) * turn).Normalized();
+            if (!FieldsFor(r.flat).empty() || up.GetY() < 0.999999f) {
+                // 重力の場 (docs/GRAVITY.md 3-c): 体の Y を物理の上へ、一番小さい回転で (スクリプトが決めた前の向きは残る。
+                // 2D は Z のまわりだけ: 上も体の Y も平面の中。左右に裏返した物 (大きさ X が負) は姿勢の Y が逆さ)。
+                const JPH::Vec3 bodyUp = turn.RotateAxisY() * (r.flat && now.scale.y < 0 ? -1.f : 1.f);
+                if (r.flat) {
+                    const float delta = std::atan2(bodyUp.GetX() * up.GetY() - bodyUp.GetY() * up.GetX(), bodyUp.GetX() * up.GetX() + bodyUp.GetY() * up.GetY());
+                    if (std::fabs(delta) > 1e-6f) turn = (JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), delta) * turn).Normalized();
+                } else if (bodyUp.Dot(up) < 0.999999f) {
+                    turn = (JPH::Quat::sFromTo(bodyUp, up) * turn).Normalized();
+                }
             }
             WritePose(*e, place->second, p, turn, t3, t2);
             r.wrotePosition = p;
@@ -2038,16 +2044,22 @@ struct PhysicsWorld::Impl {
     // --- 重力の場 (docs/GRAVITY.md) ----------------------------------------------------------------------------
     // 場が 1 つでもあるシーンは、Jolt の世界の重力を 0 にして、起きている動く剛体に毎刻み「質量 × 重力の倍率 × その場所の重力」
     // の力を掛ける (場の無いシーンは今までどおり Jolt の重力)。場が変わった (入り切り・動いた・値) ときは全部を起こす。
-    std::vector<GravitySource> fields;  // 直近の CollectFields の分 (形「面」は SurfaceOf で Jolt に聞く)
+    std::vector<GravitySource> fields;   // 直近の CollectFields の 3D の場 (形「面」は SurfaceOf で Jolt に聞く)
+    std::vector<GravitySource> fields2;  // ... の 2D の場 (2D の物だけに効く)
     uint64_t fieldsPrint = 0;           // 場の値と置き場所の指紋 (変わったら起こす)
     bool fieldsCollected = false;
     Vec3 joltGravity{0, 0, 0};          // Jolt の世界に設定した重力
 
+    const std::vector<GravitySource>& FieldsFor(bool flat) const { return flat ? fields2 : fields; }
+    bool HasFields() const { return !fields.empty() || !fields2.empty(); }
+
     void CollectFields(const Scene& scene) {
-        fields = GravitySourcesOf(scene);
+        fields.clear(), fields2.clear();
+        for (GravitySource& f : GravitySourcesOf(scene)) (f.flat ? fields2 : fields).push_back(std::move(f));
         fieldsCollected = true;
         Fingerprint fp;
-        for (GravitySource& f : fields) {
+        for (auto* list : {&fields, &fields2}) {
+        for (GravitySource& f : *list) {
             fp.Add(f.entity).Add(f.position).Add(f.x).Add(f.y).Add(f.scale).Add(static_cast<int>(f.field.work)).Add(static_cast<int>(f.field.shape));
             fp.Add(f.field.direction).Add(static_cast<int>(f.field.outwardFrom)).Add(static_cast<int>(f.field.reach)).Add(f.field.radius).Add(f.field.size);
             fp.Add(f.field.height).Add(f.field.strength).Add(static_cast<int>(f.field.falloff)).Add(f.field.edgeRatio).Add(f.field.priority);
@@ -2056,6 +2068,7 @@ struct PhysicsWorld::Impl {
                 const int e = f.entity;
                 f.surface = [this, e](Vec3 at) { return SurfaceOf(e, at); };
             }
+        }
         }
         if (fp.h != fieldsPrint) {
             fieldsPrint = fp.h;
@@ -2094,10 +2107,10 @@ struct PhysicsWorld::Impl {
         return out;
     }
 
-    // `at` の重力 (場の外: シーンの重力 `sceneGravity`)。
-    GravitySample GravityHere(Vec3 at, Vec3 sceneGravity) const { return physics::GravityAt(fields, at, sceneGravity); }
+    // `at` の重力 (場の外: シーンの重力 `sceneGravity`)。`flat`: 2D の物 (2D の場だけを見る)。
+    GravitySample GravityHere(Vec3 at, Vec3 sceneGravity, bool flat = false) const { return physics::GravityAt(FieldsFor(flat), at, sceneGravity); }
 
-    // 場のあるシーン: 起きている動く剛体に重力の力を掛ける (Update の前)。2D の物はシーンの重力のまま (G4 まで)。
+    // 場のあるシーン: 起きている動く剛体に重力の力を掛ける (Update の前)。2D の物は 2D の場、3D の物は 3D の場。
     // ほかのプラグインの体 (ラグドール) も Jolt の世界の物なので同じに掛ける。乗り物の拘束には、その場所の重力を教える。
     void ApplyFieldGravity(Vec3 sceneGravity) {
         JPH::BodyIDVector active;
@@ -2112,7 +2125,7 @@ struct PhysicsWorld::Impl {
             if (!body || !body->IsDynamic()) continue;
             const JPH::MotionProperties* mp = body->GetMotionProperties();
             if (mp->GetInverseMass() <= 0) continue;
-            const Vec3 g = flat.contains(Key(id)) ? sceneGravity : GravityHere(RPoint(body->GetCenterOfMassPosition()), sceneGravity).gravity;
+            const Vec3 g = GravityHere(RPoint(body->GetCenterOfMassPosition()), sceneGravity, flat.contains(Key(id))).gravity;
             body->AddForce(J(g) * (mp->GetGravityFactor() / mp->GetInverseMass()));
         }
         for (Attachment& a : attached) {
@@ -2123,14 +2136,14 @@ struct PhysicsWorld::Impl {
     }
 
     // 剛体の「体の上を重力に合わせる」(docs/GRAVITY.md 3-b): 体の Y を、その場所の重力の反対へ回る速さで回す。上のまわりの回転
-    // (こまの回り) はそのまま、ほかの回りを決める。2D の物は回らない。場の無いシーンでも (起き上がりこぼし)。
+    // (こまの回り) はそのまま、ほかの回りを決める。2D の物は Z のまわりに回る。場の無いシーンでも (起き上がりこぼし)。
     void AlignBodies(Vec3 sceneGravity, float dt) {
         const JPH::BodyLockInterfaceNoLock& locks = system.GetBodyLockInterfaceNoLock();  // (ステップの外)
         for (const auto& [id, b] : bodies) {
-            if (!(b.align > 0) || b.motion != Motion::Dynamic || b.flat) continue;
+            if (!(b.align > 0) || b.motion != Motion::Dynamic) continue;
             JPH::Body* body = locks.TryGetBody(b.id);
             if (!body || !body->IsActive()) continue;
-            const Vec3 g = GravityHere(RPoint(body->GetCenterOfMassPosition()), sceneGravity).gravity;
+            const Vec3 g = GravityHere(RPoint(body->GetCenterOfMassPosition()), sceneGravity, b.flat).gravity;
             const JPH::Vec3 want = (-J(g) * body->GetMotionProperties()->GetGravityFactor()).NormalizedOr(JPH::Vec3::sZero());
             if (want.IsNearZero()) continue;
             const JPH::Vec3 up = body->GetRotation().RotateAxisY();
@@ -2150,7 +2163,7 @@ struct PhysicsWorld::Impl {
         joltGravity = g;
         system.SetGravity(J(g));
         WakeDynamic();
-        if (fields.empty()) {
+        if (!HasFields()) {
             for (Attachment& a : attached) {
                 if (a.c->GetSubType() == JPH::EConstraintSubType::Vehicle) static_cast<JPH::VehicleConstraint&>(*a.c).ResetGravityOverride();
             }
@@ -2168,22 +2181,26 @@ struct PhysicsWorld::Impl {
 
     // キャラクターの上を重力の反対へ (docs/GRAVITY.md 3-c): 重力の場のあるシーンだけ。回る速さは部品の「上を重力に合わせる速さ」
     // (作った最初の刻みは、すぐ)。体の形 (カプセル) も一緒に回す。場の無いシーンで上が +Y でなければ (場を全部切った) +Y へ戻す。
+    // 2D のキャラクターは 2D の場を見て、上は平面の中だけ (Z のまわりに回る)。
     void TurnUp(CharRec& r, JPH::Vec3Arg g, float dt) {
         JPH::CharacterVirtual& ch = *r.ch;
         const JPH::Vec3 now = ch.GetUp();
-        JPH::Vec3 want = fields.empty() ? JPH::Vec3::sAxisY() : (-g).NormalizedOr(now);
-        if (fields.empty() && now.Dot(want) > 0.999999f) return;  // (場の無いシーン: 今までどおり)
+        const bool none = FieldsFor(r.flat).empty();
+        JPH::Vec3 away = -g;
+        if (r.flat) away.SetZ(0);
+        JPH::Vec3 want = none ? JPH::Vec3::sAxisY() : away.NormalizedOr(now);
+        if (none && now.Dot(want) > 0.999999f) return;  // (場の無いシーン: 今までどおり)
         JPH::Vec3 next = want;
         const float speed = r.values.upTurnSpeed;
         if (r.upPlaced && speed > 0) {
             const float angle = std::acos(std::clamp(now.Dot(want), -1.f, 1.f)), step = JPH::DegreesToRadians(speed) * dt;
             if (angle > step) {
                 JPH::Vec3 axis = now.Cross(want);
-                if (axis.LengthSq() < 1e-12f) axis = now.GetNormalizedPerpendicular();  // (ちょうど反対向き)
+                if (axis.LengthSq() < 1e-12f) axis = r.flat ? JPH::Vec3::sAxisZ() : now.GetNormalizedPerpendicular();  // (ちょうど反対向き)
                 next = (JPH::Quat::sRotation(axis.Normalized(), step) * now).Normalized();
             }
         }
-        r.upPlaced = !fields.empty();
+        r.upPlaced = !none;
         ch.SetUp(next);
         ch.SetRotation(JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), next));
     }
@@ -2193,9 +2210,9 @@ struct PhysicsWorld::Impl {
         for (auto& [id, r] : chars) {
             JPH::CharacterVirtual& ch = *r.ch;
             const DimsHalf half = HalfOf(id);
-            const Vec3 here = r.flat || fields.empty() ? gravity : GravityHere(RPoint(ch.GetPosition() + ch.GetUp() * half.height), gravity).gravity;
+            const Vec3 here = FieldsFor(r.flat).empty() ? gravity : GravityHere(RPoint(ch.GetPosition() + ch.GetUp() * half.height), gravity, r.flat).gravity;
             const JPH::Vec3 g = J(here) * r.values.gravityScale;
-            if (!r.flat) TurnUp(r, g, dt);
+            TurnUp(r, g, dt);
             const JPH::Vec3 up = ch.GetUp();
             ch.UpdateGroundVelocity();
             const bool ground = ch.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
@@ -2210,10 +2227,13 @@ struct PhysicsWorld::Impl {
             r.launch = 0;
             if (r.vertical) vertical = up * *r.vertical;
             r.vertical.reset();
-            // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー): 上に垂直な面の中。2D は奥行き (Z) は動かない。
-            const JPH::Vec3 carry = ground ? ch.GetGroundVelocity() : JPH::Vec3::sZero();
-            const JPH::Vec3 along = J(r.walk) + carry;
-            const JPH::Vec3 walk = r.flat ? JPH::Vec3(r.walk.x + carry.GetX(), 0, 0) : along - up * along.Dot(up);
+            // 横は歩きと、立っている物の動き (動く床・ベルトコンベアー): 上に垂直な面の中。2D は奥行き (Z) は動かず、歩きの x は
+            // 上の右 (上が +Y なら +X: 今までどおり。丸い星の上では面に沿う向き)。
+            JPH::Vec3 carry = ground ? ch.GetGroundVelocity() : JPH::Vec3::sZero();
+            if (r.flat) carry.SetZ(0);
+            const JPH::Vec3 along = (r.flat ? JPH::Vec3(up.GetY(), -up.GetX(), 0) * r.walk.x : J(r.walk)) + carry;
+            JPH::Vec3 walk = along - up * along.Dot(up);
+            if (r.flat) walk.SetZ(0);
             ch.SetLinearVelocity(walk + up * vertical.Dot(up));
             JPH::CharacterVirtual::ExtendedUpdateSettings s;
             s.mWalkStairsStepUp = up * std::max(r.values.stepHeight, 0.f);
@@ -2428,7 +2448,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     // 重力: シーンの重力と、重力の場 (docs/GRAVITY.md)。変わったら止まっている物体は、それを感じるよう起きる。
     w.gravityNow = gravity;
     w.CollectFields(scene);
-    w.SetJoltGravity(w.fields.empty() ? gravity : Vec3{0, 0, 0});
+    w.SetJoltGravity(w.HasFields() ? Vec3{0, 0, 0} : gravity);
     // 下に降りている物 (DropThrough) を当たりの確かめに渡す。
     w.contacts.dropping.clear();
     for (const auto& [e, left] : w.dropTimers) w.contacts.dropping.insert(e);
@@ -2437,7 +2457,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
         if (f.oneWay) w.system.GetBodyInterface().InvalidateContactCache(f.body);
     }
     w.StepCharacters(dt, gravity);
-    if (!w.fields.empty()) w.ApplyFieldGravity(gravity);
+    if (w.HasFields()) w.ApplyFieldGravity(gravity);
     w.AlignBodies(gravity, dt);
     // 速い物が薄い壁を抜けない (NEXT_DESIGN 12 章): 速く回る物 (段 2・3) と、通り過ぎるトリガー (穴 1) の支度。
     const PhysicsSettings* settings = scene.Setting<PhysicsSettings>();
@@ -2955,18 +2975,17 @@ std::optional<Vec3> PhysicsWorld::CharacterGravity(Scene& scene, int entity) {
     w.SyncOne(scene, entity);
     const auto c = w.chars.find(entity);
     if (c == w.chars.end()) return std::nullopt;
-    const Vec3 g = GravityAt(scene, RPoint(c->second.ch->GetPosition()), !c->second.flat).gravity;
+    const Vec3 g = GravityAt(scene, RPoint(c->second.ch->GetPosition()), c->second.flat).gravity;
     const float s = c->second.values.gravityScale;
     return Vec3{g.x * s, g.y * s, g.z * s};
 }
 
-GravitySample PhysicsWorld::GravityAt(Scene& scene, Vec3 position, bool fields) {
+GravitySample PhysicsWorld::GravityAt(Scene& scene, Vec3 position, bool flat) {
     Impl& w = *impl_;
     const PhysicsSettings* settings = scene.Setting<PhysicsSettings>();
     const Vec3 sceneGravity = w.stepped ? w.gravityNow : settings ? settings->gravity : PhysicsSettings{}.gravity;
-    if (!fields) return {sceneGravity};
     if (!w.fieldsCollected) w.CollectFields(scene);  // (まだステップしていない・入り切りした: 今のシーンから)
-    return w.GravityHere(position, sceneGravity);
+    return w.GravityHere(position, sceneGravity, flat);
 }
 
 bool PhysicsWorld::SetGravityFieldEnabled(Scene& scene, int entity, bool enabled) {

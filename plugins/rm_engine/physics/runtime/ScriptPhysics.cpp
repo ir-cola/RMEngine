@@ -342,6 +342,18 @@ int RaycastMaterialApi(void* ctx, const float o[3], const float d[3], float maxD
 
 constexpr RmPhysicsApi8 kTable8{kTable7, &RaycastMaterialApi};
 
+// 版 9: 2D の重力の場。
+int GravityAt2DApi(void* ctx, const float p[2], float out[2], uint64_t* field) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (field) *field = 0;
+    const GravitySample g = s ? WorldOf(*s).GravityAt(*s, {p[0], p[1], 0}, true) : GravitySample{PhysicsSettings{}.gravity};
+    out[0] = g.gravity.x, out[1] = g.gravity.y;
+    if (field) *field = static_cast<uint64_t>(std::max(g.entity, 0));
+    return static_cast<int>(g.from);
+}
+
+constexpr RmPhysicsApi9 kTable9{kTable8, &GravityAt2DApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -381,6 +393,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart7() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart8() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8, &kTable8};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart9() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION9, &kTable9};
     return part;
 }
 

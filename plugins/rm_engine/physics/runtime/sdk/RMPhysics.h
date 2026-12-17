@@ -62,6 +62,8 @@
 //       hit.materialName;  // 地形: そのマスの一番濃い層の名前 ("草地" など。足音・砂ぼこり)。ほかの物: 空 (後で「物の性質」)
 //       hit.material;      // 地形: その層の場所 (0〜)。材質の無い物: -1
 //   }
+// 2D の重力の場 (2D の物に付けた部品「重力の場」は 2D の物だけに効く)。版 9:
+//   rm::Physics::GravityHere2D g = rm::Physics::GravityAt2D(position);  // 2D の物のその場所の重力
 //
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
@@ -86,6 +88,7 @@ inline const RmPhysicsApi5* Api5() { return Part<RmPhysicsApi5>(RM_PART_PHYSICS,
 inline const RmPhysicsApi6* Api6() { return Part<RmPhysicsApi6>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6); }
 inline const RmPhysicsApi7* Api7() { return Part<RmPhysicsApi7>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7); }
 inline const RmPhysicsApi8* Api8() { return Part<RmPhysicsApi8>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8); }
+inline const RmPhysicsApi9* Api9() { return Part<RmPhysicsApi9>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION9); }
 }  // namespace detail
 
 struct RayHit {
@@ -301,6 +304,29 @@ inline GravityHere GravityAt(Vec3 position) {
         a5->getGravity(rm::Api()->ctx, g);
     }
     here.gravity = {g[0], g[1], g[2]};
+    here.field = Entity(field);
+    return here;
+}
+// 2D の物の `position` の重力 (2D の物に付けた重力の場だけを見る。外: シーンの重力の x・y)。
+struct GravityHere2D {
+    Vec2 gravity{0, -9.81f};
+    GravityFrom from = GravityFrom::Scene;
+    Entity field;
+    bool Curved() const { return from != GravityFrom::Scene && from != GravityFrom::Direction; }
+};
+inline GravityHere2D GravityAt2D(Vec2 position) {
+    GravityHere2D here;
+    const float p[2] = {position.x, position.y};
+    float g[2] = {0, -9.81f};
+    uint64_t field = 0;
+    if (const RmPhysicsApi9* a = detail::Api9()) {
+        here.from = static_cast<GravityFrom>(a->gravityAt2D(rm::Api()->ctx, p, g, &field));
+    } else if (const RmPhysicsApi5* a5 = detail::Api5()) {
+        float g3[3] = {0, -9.81f, 0};
+        a5->getGravity(rm::Api()->ctx, g3);
+        g[0] = g3[0], g[1] = g3[1];
+    }
+    here.gravity = {g[0], g[1]};
     here.field = Entity(field);
     return here;
 }

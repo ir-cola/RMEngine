@@ -362,7 +362,7 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 35);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績を足した
+    CHECK(tree.templates.size() == 36);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D)・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));

@@ -55,7 +55,7 @@ struct Rigidbody {
     RM_PROPERTY(Edit, Label="回る速さの上限 (度/秒)", Tooltip="これより速くは回りません。剣やプロペラが速く回りすぎて薄い壁を抜けるときに下げます", Min=1, Max=100000)
     float maxAngularSpeed = 2700.f;
     // 2026-12-17 (docs/GRAVITY.md 3-b。TestEngine の「引力を下方向に」の向き合わせ)。
-    RM_PROPERTY(Edit, Label="体の上を重力に合わせる", Tooltip="体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。3D の動く剛体だけ") bool alignToGravity = false;
+    RM_PROPERTY(Edit, Label="体の上を重力に合わせる", Tooltip="体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。動く剛体だけ (2D の物は平面の中で回ります)") bool alignToGravity = false;
     RM_PROPERTY(Edit, Label="合わせる速さ (度/秒)", Min=1, Max=100000, ShowIf="alignToGravity") float alignSpeed = 180.f;
 };
 
@@ -131,7 +131,7 @@ struct Character {
     RM_PROPERTY(Edit, Label="重力の倍率", Min=-100, Max=100) float gravityScale = 1.f;
     RM_PROPERTY(Edit, Label="質量 (kg)", Tooltip="ほかの物を押す強さ", Min=0.1, Max=100000) float mass = 70.f;
     // 2026-12-17 (docs/GRAVITY.md 3-c)。重力の場があるシーンだけ使う (無いシーンは上がいつも +Y)。
-    RM_PROPERTY(Edit, Label="上を重力に合わせる速さ (度/秒)", Tooltip="重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは回りません", Min=0, Max=100000)
+    RM_PROPERTY(Edit, Label="上を重力に合わせる速さ (度/秒)", Tooltip="重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは平面の中で回ります", Min=0, Max=100000)
     float upTurnSpeed = 360.f;
 };
 

@@ -2377,10 +2377,17 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **プラグインがゲームの設定に欄を足す** — ゲームの設定の構造体はゲーム制作の物なので、プラグインの欄は「型の名前と中身」の列 (`"parts"`) で持つ (シーンの設定と同じ形)。知らない欄は読んだまま書き戻す (憲法 6)。既定値のままなら、プロジェクトをそのプラグインに縛らない
 - **どこ** — `plugins/rm_engine/pixel_art/runtime/PixelMath.*` (計算)・`plugins/rm_engine/pixel_art_x_2d/runtime/` (欄と答え)・`plugins/rm_engine/game_x_2d/runtime/PixelView2D.*` (口と小さな絵の描き場)・`plugins/rm_engine/game_production/runtime/GameSettingParts.*` (テスト: `tests/TestPixelArt.cpp`)
 
+### 重力の場を GPU の粒でも: 同じ式を HLSL に・C++ と GPU の答えを比べるテスト (2026-12-17。版 0.0.233。docs/GRAVITY.md G4c)
+
+- **何か** — パーティクルの粒は GPU のコンピュートシェーダーで動くので、C++ の `GravityAt` を呼べない。場の一覧を構造化バッファー (`StructuredBuffer<GravityField>`、1 つ 128 バイト) で渡し、HLSL に同じ式 (範囲の中か・縁までの距離・弱まり方・優先度・混ぜ方) をもう 1 つ書いた。並べ替えは CPU で先に (優先度 → 範囲のある物)、組の中の「近い順」は粒ごとにシェーダーが選ぶ (済んだ印はビット 64 個)
+- **なぜそれか** — 粒ごとに正しく曲がる (星のまわりに散った粒も中心へ)。同じ式が 2 か所になる (憲法 2) のはユーザーが選んだ例外で、ずれを防ぐのに **WARP** (Windows のソフトウェアの Direct3D 11。GPU の無い PC でも動く) でテストの中からシェーダーを走らせ、たくさんの点で C++ と同じ答えかを比べる (`tests/TestGravityParticles.cpp`)
+- **どこ** — `plugins/rm_engine/particles/runtime/ParticleShader.*` (`GravityFieldsHlsl`)、`particles_x_physics/runtime/Register.cpp` (`GpuFieldsOf`)、`physics/runtime/Gravity.*`
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-17 | 重力の場を GPU の粒でも (同じ式を HLSL に・WARP で C++ と GPU の答えを比べるテスト) を足した |
 | 2026-12-17 | 色を変える (HSV でずらす・明るさとコントラストの式・透明度を保って混ぜる) を足した |
 | 2026-12-17 | 変形 (アフィン変換・逆の行列で元の点を読む・双線形の補間) を足した |
 | 2026-12-17 | 距離変換 (Felzenszwalb と Huttenlocher。範囲を広げる・狭める) を足した |

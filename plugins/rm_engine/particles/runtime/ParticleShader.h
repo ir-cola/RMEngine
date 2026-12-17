@@ -19,7 +19,8 @@
 // その種類のバッファーに 1 つ書く (種類ごとに EventMax まで)。子は親のバッファーを読む。
 //
 // モジュールはエンジンの CollideShapes (コライダーの形: CollisionShape) と CollideDepth (絵の深度) を
-// 呼んでよい - 組み込みの 当たる モジュールはそうしている。
+// 呼んでよい - 組み込みの 当たる モジュールはそうしている。FieldsGravity (重力の場: GravityFieldGpu) も
+// 呼んでよい - 組み込みの 力 モジュールの「重力の場に従う」はそうしている (docs/GRAVITY.md G4c)。
 //
 // モジュールの param は定数バッファー 1 つに入る (param ごとに float4 を 1 つ、順に): 値が変わっても
 // バッファーが変わるだけ (PackParams) - シェーダーを作り直すのはモジュールが変わった時だけ。
@@ -122,9 +123,41 @@ struct CollideConstants {
     uint32_t count;     // 形の数
     float size[2];      // ピクセル
     uint32_t depthMode;  // 0 無し、1 サンプル 1 つ、2 マルチサンプル
-    float pad = 0;
+    uint32_t gravityCount = 0;  // 重力の場の数 (GravityFieldGpu)
 };
 static_assert(sizeof(CollideConstants) == 160);
+
+// 重力の場 (docs/GRAVITY.md の G4c): 物理の部品「重力の場」をワールドに置いたもの (パーティクルは物理を知らない: 値は
+// コネクター パーティクル × 物理 が入れる)。シェーダーが読む通りの形 (128 バイト)。並びは 優先度の大きい順 → 範囲のある物が先
+// (同じ組の中は階層の順) にしておく: シェーダーは組ごとに近い順に混ぜる。
+enum class GravityFieldShape : uint32_t { Direction = 0, Point = 1, Line = 2, OutwardLine = 3, OutwardPoint = 4 };
+enum class GravityFieldReach : uint32_t { Sphere = 0, Box = 1, Capsule = 2, Everywhere = 3 };
+struct GravityFieldGpu {
+    float position[3];
+    GravityFieldShape shape;
+    float axisX[3];          // 場の物の向き (長さ 1 の 3 本)
+    GravityFieldReach reach;
+    float axisY[3];
+    uint32_t falloff;        // 0 一定、1 距離の 2 乗で弱まる
+    float axisZ[3];
+    uint32_t work;           // 0 下にする、1 引き寄せる
+    float direction[3];      // 形「向き」の向き (ワールド・長さ 1)
+    float strength;
+    float half[3];           // 箱の半分の大きさ (カプセル: y が線の半分)
+    float radius;            // 球・カプセルの半径
+    int32_t priority;
+    uint32_t blend;          // 0 近い方だけ、1 距離で混ぜる、2 足す
+    float edgeBlend;         // 境目でなめらかに (m)
+    float edgeRatio;         // 縁での強さの割合
+    uint32_t flat;           // 1: 2D の場 (平面 z = 0 の中で考え、重力の z は 0)
+    float pad[3];
+};
+static_assert(sizeof(GravityFieldGpu) == 128);
+inline constexpr uint32_t kMaxGravityFields = 64;  // (シェーダーが済んだ印をビット 64 個で持つ)
+
+// 重力の場の HLSL: GravityFields (t8) と GravityFieldsAt(position, fallback, scale, count) = 場の一覧の重力 × scale
+// + 範囲の外の分の fallback。物理の Gravity.cpp の GravityAt と同じ式 (★ 憲法 2 の例外。tests/TestGravityParticles.cpp)。
+std::string_view GravityFieldsHlsl();
 
 // 線 (稲妻・ビーム) を描くシェーダー (エミッターのモジュールに関係しない: デバイスごとに 1 度だけ作る)。
 // LineVS (vs_5_0): t0 の頂点 (Lines.h の LineVertex) を SV_VertexID で読む。LinePS (ps_5_0): 芯と光のにじみ。

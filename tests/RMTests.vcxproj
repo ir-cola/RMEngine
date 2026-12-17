@@ -168,6 +168,8 @@
     <ClCompile Include="TestOneWayLines.cpp" />
     <ClCompile Include="TestGravity.cpp" />
     <ClCompile Include="TestGravityWalk.cpp" />
+    <ClCompile Include="TestGravityWalk2D.cpp" />
+    <ClCompile Include="TestGravityParticles.cpp" />
     <ClCompile Include="TestDebugConsole.cpp" />
     <ClCompile Include="TestChain.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />

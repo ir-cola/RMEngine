@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.233",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "パーティクル: モジュール「力」に欄「重力の場に従う」と「場の重力の倍率」を足しました。オンにすると、粒が重力の場 (星のまわりなど) の重力で落ちます (粒ごとに、その場所の重力)",
+          "en": "Particles: added \"Follow gravity fields\" and \"Field gravity scale\" to the Force module. When on, particles fall with the gravity of gravity fields (around a planet, for example), each at its own place"
+        }
+      ]
+    },
+    {
+      "version": "0.0.232",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "簡易移動 (2D 横から) と簡易カメラ (2D) が 2D の重力の場に合わせるようになりました。円い星のまわりを走って跳べ、カメラも遅れて回ります (欄「上の向きを合わせる時間 (秒)」「ずれてよい角度 (度)」)。見本「小さな星の見本 (2D)」を足しました",
+          "en": "Easy Move (2D side view) and Easy Camera (2D) now follow 2D gravity fields. You can run and jump around a round planet, and the camera turns with a lag (\"Up turn time (s)\", \"Max up lag angle (deg)\"). Added the \"Small planet sample (2D)\" template"
+        }
+      ]
+    },
+    {
+      "version": "0.0.231",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: 2D の物に付けた重力の場が、2D の剛体とキャラクターに効くようになりました。円の星のまわりを 2D のキャラクターが一周歩けます (絵も外を向きます)",
+          "en": "Gravity fields: a gravity field on a 2D object now affects 2D rigidbodies and characters. A 2D character can walk all the way around a round planet (and its picture turns outward)"
+        }
+      ]
+    },
+    {
       "version": "0.0.230",
       "date": "2026-12-17",
       "items": [

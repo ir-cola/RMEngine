@@ -91,15 +91,16 @@ void GravityFieldLines(const Scene& scene, std::span<const int> selection, bool 
         EntityPlace p;
         const bool placed = PlaceUnder(e, parent != places.end() ? &parent->second : nullptr, p);
         places[e.data.id] = p;
-        if (!placed || p.flat) continue;
+        if (!placed) continue;
         const GravityField* field = Find<GravityField>(e);
         if (!field) continue;
         if (!all && std::find(selection.begin(), selection.end(), e.data.id) == selection.end()) continue;
         range.clear(), arrows.clear();
-        GravityLines(SourceOf(e.data.id, *field, p.world3), range, arrows);  // (切ってある場も線は出す)
+        GravityLines(p.flat ? SourceOf(e.data.id, *field, p.world2) : SourceOf(e.data.id, *field, p.world3), range, arrows);  // (切ってある場も線は出す)
         const bool off = !t.activeInHierarchy || !field->enabled;
-        for (const Segment& g : range) out.Add(DebugSpace::Space3D, g.a, g.b, off ? colors.inactive : colors.range, 0);
-        for (const Segment& g : arrows) out.Add(DebugSpace::Space3D, g.a, g.b, off ? colors.inactive : colors.arrow, 0);
+        const DebugSpace space = p.flat ? DebugSpace::Space2D : DebugSpace::Space3D;
+        for (const Segment& g : range) out.Add(space, g.a, g.b, off ? colors.inactive : colors.range, 0);
+        for (const Segment& g : arrows) out.Add(space, g.a, g.b, off ? colors.inactive : colors.arrow, 0);
     }
 }
 

@@ -1,5 +1,5 @@
 // 重力の場 (docs/GRAVITY.md) のテスト: 場所ごとの重力の計算 (Gravity.h - 純粋) と、物理の世界 (PhysicsWorld - Jolt)
-// で物が星に落ちる・場を切る・スクリプトの部分 (版 7)。キャラクターが星を一周歩くのは TestGravityWalk.cpp。
+// で物が星に落ちる・場を切る・スクリプトの部分 (版 7・版 8)・2D の場 (2D の玉が落ちる・2D のキャラクターが丸い星を一周)。キャラクターが星を一周歩くのは TestGravityWalk.cpp。
 
 #include "Test.h"
 
@@ -286,7 +286,7 @@ RM_TEST(Gravity_EdgeBlend) {
     CHECK(Near(GravityAt(only, {0, 9, 0}, kGravity).gravity, {0, -9.81f * 0.5f, 1}));
 }
 
-// シーンから集める: 切ってある物・有効がオフの場・2D の物は入れない。位置・向き・大きさは親から。
+// シーンから集める: 切ってある物・有効がオフの場は入れない。位置・向き・大きさは親から (2D の物の場は Gravity_World_2DFieldsOnly2D)。
 RM_TEST(Gravity_SourcesOfScene) {
     Scene s = NewScene();
     const int parent = s.Create("親");
@@ -376,3 +376,113 @@ RM_TEST(Gravity_World_SwitchThroughScriptPart) {
     CHECK(At(s, ball).y < -5);
     CHECK(api->gravityAt(&world, p, g, &from) == RM_GRAVITY_FROM_SCENE && Near(g[1], -9.81f) && from == 0);
 }
+
+// --- 2D の重力の場 (G4) --------------------------------------------------------------------------------------------
+
+namespace {
+
+// 半径 `radius` の 2D の円の星 (中心 `at`) と、その重力の場 (点・範囲の半径 `reach`)。
+int Planet2D(Scene& s, Vec2 at, float radius, float reach) {
+    const int id = s.Create("星 (2D)");
+    Add<space2d::Transform2D>(s, id).position = at;
+    Collider2D& c = Add<Collider2D>(s, id);
+    c.shape = Shape2D::Circle;
+    c.radius = radius;
+    GravityField& f = Add<GravityField>(s, id);
+    f.shape = GravityShape::Point;
+    f.radius = reach;
+    return id;
+}
+
+}  // namespace
+
+// 2D の物に付けた場は 2D の物だけに効く: 2D の玉は横の星へ落ちて面に止まり、3D の玉はシーンの重力のまま。
+RM_TEST(Gravity_World_2DFieldsOnly2D) {
+    Scene s = NewScene();
+    Planet2D(s, {-6, 0}, 3, 10);
+    const std::vector<GravitySource> sources = GravitySourcesOf(s);
+    CHECK(sources.size() == 1 && sources[0].flat && Near(sources[0].position, {-6, 0, 0}));
+    const int ball2 = s.Create("玉 (2D)");
+    Add<space2d::Transform2D>(s, ball2).position = {0, 0};
+    Collider2D& c = Add<Collider2D>(s, ball2);
+    c.shape = Shape2D::Circle;
+    c.radius = 0.25f;
+    Add<Rigidbody>(s, ball2);
+    const int ball3 = Ball(s, {2, 5, 0});  // (2D の場の範囲の中だが 3D の物。2D の形は奥へ伸びた形なので、星の上は避ける)
+    PhysicsWorld w;
+    CHECK(Near(w.GravityAt(s, {0, 0, 0}, true).gravity, {-9.81f, 0, 0}));
+    CHECK(Near(w.GravityAt(s, {0, 0, 0}).gravity, kGravity));
+    Run(w, s, 120);
+    const Vec2 p2 = Get<space2d::Transform2D>(s, ball2).position;
+    CHECK(Near(p2.x, -6 + 3 + 0.25f, 0.05f) && Near(p2.y, 0, 0.05f));  // 星の右の面に止まる
+    const Vec3 p3 = At(s, ball3);
+    CHECK(Near(p3.x, 2, 1e-3f) && p3.y < 0);  // まっすぐ下へ落ち続ける
+    // スクリプトの部分 版 9: GravityAt2D。
+    game_production::ScriptWorld world;
+    world.scene = &s;
+    const auto* api = static_cast<const RmPhysicsApi9*>(ScriptPhysicsPart9().table);
+    const float at[2] = {0, 0};
+    float g[2] = {0, 0};
+    uint64_t field = 0;
+    CHECK(api->gravityAt2D(&world, at, g, &field) == RM_GRAVITY_FROM_POINT && Near(g[0], -9.81f) && Near(g[1], 0) && field == 1);
+}
+
+// 2D のキャラクターが丸い星を一周する: 歩きの x は上の右へ。足は星の面から離れず、Transform 2D の上 (Y) は外を向く。
+RM_TEST(Gravity_World_2DCharacterWalksAround) {
+    Scene s = NewScene();
+    Planet2D(s, {0, 0}, 5, 20);
+    const int ch = s.Create("キャラクター (2D)");
+    Add<space2d::Transform2D>(s, ch).position = {0, 5.05f};
+    Add<Character>(s, ch);
+    PhysicsWorld w;
+    Run(w, s, 60);
+    CHECK(w.Grounded(ch));
+    bool bottom = false, back = false;
+    float lo = 100, hi = 0;
+    for (int i = 0; i < 60 * 15 && !back; ++i) {
+        w.Move(s, ch, {4, 0, 0});
+        w.Step(s, kStep, kGravity, nullptr, nullptr);
+        const Vec2 p = Get<space2d::Transform2D>(s, ch).position;
+        const float d = std::sqrt(p.x * p.x + p.y * p.y);
+        lo = std::min(lo, d), hi = std::max(hi, d);
+        if (p.y < -4.8f) bottom = true;
+        if (bottom && p.y > 4.8f) back = true;
+    }
+    CHECK(bottom && back);
+    CHECK(lo > 4.9f && hi < 5.3f);
+    // 右の面へ回って止まる: 上は外 (+X)。体の回転も (上 (0, 1) を反時計回りに回すと (-sin, cos))。
+    for (int i = 0; i < 60 * 4; ++i) {
+        w.Move(s, ch, {4, 0, 0});
+        w.Step(s, kStep, kGravity, nullptr, nullptr);
+        const Vec2 p = Get<space2d::Transform2D>(s, ch).position;
+        if (p.x > 4.9f) break;
+    }
+    w.Move(s, ch, {0, 0, 0});
+    Run(w, s, 30);
+    const Vec2 p = Get<space2d::Transform2D>(s, ch).position;
+    const float d = std::sqrt(p.x * p.x + p.y * p.y);
+    const Vec2 out{p.x / d, p.y / d};
+    const auto up = w.CharacterUp(ch);
+    CHECK(up && Near(up->z, 0, 1e-4f) && up->x * out.x + up->y * out.y > 0.98f);
+    const float r = Get<space2d::Transform2D>(s, ch).rotation * 3.14159265f / 180;
+    CHECK(-std::sin(r) * out.x + std::cos(r) * out.y > 0.98f);
+}
+
+// 左右に裏返したキャラクター (大きさ X が負: 簡易移動が向きを変えるやり方) も、体の上が外を向き、裏返しはそのまま。
+RM_TEST(Gravity_World_2DMirroredCharacterTurnsUp) {
+    Scene s = NewScene();
+    Planet2D(s, {0, 0}, 5, 20);
+    const int ch = s.Create("キャラクター (2D)");
+    auto& t = Add<space2d::Transform2D>(s, ch);
+    t.position = {5.05f, 0};
+    t.scale = {-1, 1};
+    Add<Character>(s, ch);
+    PhysicsWorld w;
+    Run(w, s, 90);
+    const auto& at = Get<space2d::Transform2D>(s, ch);
+    CHECK(Near(at.position.x, 5, 0.1f) && Near(at.position.y, 0, 0.1f));
+    CHECK(at.scale.x < 0 && at.scale.y > 0);
+    const float r = at.rotation * 3.14159265f / 180;
+    CHECK(Near(-std::sin(r), 1, 0.02f) && Near(std::cos(r), 0, 0.02f));  // 上 (0, 1) を回すと +X
+}
+
