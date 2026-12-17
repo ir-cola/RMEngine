@@ -4,7 +4,7 @@
 //   段を作る      space3d/editor/MeshSimplify.h (meshoptimizer。エディターだけ: 作った段は書き出しで .rmmesh に焼く)
 //   段を持つ      MeshData::lods (Mesh.h の MeshLod: 段 0 と同じ頂点を指す三角形の別の並び)
 //   段を選ぶ      SelectLod: 画面での大きさ (Renderer::MeshScreenSizes と同じ物差し) x 全体の細かさ
-//   切り替え      LodFade: 2 つの段を網目 (ディザ) で 0.2 秒かけて混ぜる。DitherValue がシェーダーに渡す値・DitherKeeps がその読み方
+//   切り替え      LodFade: 2 つの段を網目 (ディザ) で 0.2 秒かけて混ぜる。DitherValue がシェーダーに渡す値 (読むのは RendererShaders.cpp の LodDither)
 //   影            ShadowLod: 絵より 1 つ粗い段 (影の地図は小さいので見分けがつかない)
 
 #include "rm_engine/space3d/runtime/Mesh.h"
@@ -12,12 +12,9 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <string>
 #include <vector>
-
-namespace rm::asset {
-struct ModelImport;  // (core/asset/ImportSettings.h。レンダラーが読むこのヘッダーには入れない)
-}
 
 namespace rm::space3d {
 
@@ -34,7 +31,6 @@ struct LodOptions {
     std::array<float, kMaxLods> screen{0.5f, 0.25f, 0.1f};    // 段ごとの切り替える画面の大きさ
     float cull = 0;                                // これより小さいと描かない (0: 消さない)
 };
-LodOptions LodOptionsOf(const asset::ModelImport& imp);
 
 // 段が形に合う: どの段も部品の数が段 0 と同じ・番号が頂点の中・部品が indices の中・段は kMaxLods まで。
 bool LodsValid(const MeshData& mesh);
@@ -64,12 +60,9 @@ void StepLodFade(LodFade& f, int target, float dt, float seconds = kLodFadeSecon
 
 // シェーダーに渡す網目の値 (物の数値 things の normalWorld の 1 列目の w。RendererShaders.cpp の LodDither)。
 //   0: 網目なし (全部描く)。incoming (新しい段): 網目の値 d < t の所だけ描く。outgoing (前の段): d >= t の所だけ。
-//   2 つ合わせるとどのピクセルもちょうど 1 回描かれる (穴も二重も無い)。
+//   2 つ合わせるとどのピクセルもちょうど 1 回描かれる (穴も二重も無い)。網目の表と読み方はシェーダーの 1 か所だけ
+//   (tests/TestMeshLod.cpp の MeshLod_RendererFadesWithoutHoles が絵で確かめる)。
 float DitherValue(bool incoming, float t);
-// その値の物が網目の値 `d` (0..1。4 x 4 のバイエル行列: DitherAt) の所を描くか (シェーダーと同じ式)。
-bool DitherKeeps(float value, float d);
-// ピクセル (x, y) の網目の値 (4 x 4 のバイエル行列。(i + 0.5) / 16)。シェーダーの LodDither と同じ表。
-float DitherAt(uint32_t x, uint32_t y);
 
 // キャッシュ (エディターの <project>/Cache/Meshes) の鍵: 段 0 の形 (頂点・三角形・部品) と設定と作り方の版から。
 // どれかが変われば変わる (もとのファイル・.meta の大きさや向きが変わると頂点が変わる)。

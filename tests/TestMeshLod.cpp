@@ -9,11 +9,17 @@
 #include "rm_engine/space3d/editor/MeshSimplify.h"
 #include "rm_engine/space3d/runtime/MeshBake.h"
 #include "rm_engine/space3d/runtime/MeshLod.h"
+#include "rm_engine/space3d/runtime/Renderer3D.h"
+#include "rm_engine/space3d/runtime/View.h"
+
+#include <d3d11.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <set>
 #include <tuple>
 
@@ -77,6 +83,52 @@ std::set<int> UsedOnColumn(const MeshData& m, int lod, size_t part, float x, boo
     return out;
 }
 
+// テスト用の GPU (無ければソフトのもの)。
+Microsoft::WRL::ComPtr<ID3D11Device> TestDevice(Microsoft::WRL::ComPtr<ID3D11DeviceContext>& ctx) {
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    D3D_FEATURE_LEVEL fl{};
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &fl, &ctx);
+    if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &fl, &ctx);
+    if (FAILED(hr)) device.Reset();
+    return device;
+}
+
+// 絵 (B8G8R8A8) の真ん中の `half` x 2 四方のうち、何かが描かれた (アルファが 0 でない) ピクセルの数。
+int CoveredAround(ID3D11Device* device, ID3D11DeviceContext* ctx, ID3D11Texture2D* picture, int half) {
+    if (!picture) return -1;
+    D3D11_TEXTURE2D_DESC td{};
+    picture->GetDesc(&td);
+    td.Usage = D3D11_USAGE_STAGING;
+    td.BindFlags = 0;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    td.MiscFlags = 0;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, &staging))) return -1;
+    ctx->CopyResource(staging.Get(), picture);
+    D3D11_MAPPED_SUBRESOURCE map{};
+    if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return -1;
+    int covered = 0;
+    const int cx = static_cast<int>(td.Width) / 2, cy = static_cast<int>(td.Height) / 2;
+    for (int y = cy - half; y < cy + half; ++y) {
+        const auto* row = static_cast<const uint8_t*>(map.pData) + static_cast<size_t>(y) * map.RowPitch;
+        for (int x = cx - half; x < cx + half; ++x) covered += row[x * 4 + 3] != 0 ? 1 : 0;
+    }
+    ctx->Unmap(staging.Get(), 0);
+    return covered;
+}
+
+// 面 (Grid: x, z が 0..n の y が上の面) の真ん中を真上 `height` から見るフレーム (影・仕上げなし)。
+RenderFrame LookDown(float n, float height, std::span<const MeshDraw> meshes, float dt = 0) {
+    RenderFrame f;
+    f.width = f.height = 128;
+    f.view = LookAt({n / 2, height, n / 2}, {n / 2, 0, n / 2}, {0, 0, 1});
+    f.projection = Perspective(60, 1, 0.5f, 2000);
+    f.clear = {0, 0, 0, 0};
+    f.meshes = meshes;
+    f.dt = dt;
+    return f;
+}
+
 }  // namespace
 
 RM_TEST(MeshLod_MakesLevelsNearTheTargets) {
@@ -126,9 +178,9 @@ RM_TEST(MeshLod_KeepsUvSeamsClosed) {
 }
 
 RM_TEST(MeshLod_SmallOffAndOwnLevels) {
-    MeshData small = Grid(10);  // 200 個: 作らない
-    MakeLods(small, LodOptions{});
-    CHECK(small.lods.empty());
+    MeshData tiny = Grid(10);  // 200 個: 作らない
+    MakeLods(tiny, LodOptions{});
+    CHECK(tiny.lods.empty());
 
     MeshData off = Grid(40);
     off.lods.push_back({{0, 1, 2}, {{0, 3, 0}}, 0.f});  // (自分で作った段も、切ると使わない)
@@ -202,25 +254,6 @@ RM_TEST(MeshLod_FadesBetweenLevels) {
     CHECK(!f.Fading());
 }
 
-RM_TEST(MeshLod_DitherCoversEveryPixelOnce) {
-    std::set<float> pattern;
-    for (uint32_t y = 0; y < 4; ++y) {
-        for (uint32_t x = 0; x < 4; ++x) pattern.insert(DitherAt(x, y));
-    }
-    CHECK(pattern.size() == 16);
-    CHECK(DitherAt(1, 2) == DitherAt(5, 6));  // (4 x 4 で繰り返す)
-    for (const float t : {0.f, 0.1f, 0.33f, 0.5f, 0.9f, 1.f}) {
-        int incoming = 0;
-        for (const float d : pattern) {
-            const bool in = DitherKeeps(DitherValue(true, t), d), out = DitherKeeps(DitherValue(false, t), d);
-            CHECK(in != out);  // どのピクセルもちょうど一方だけが描く (穴も二重も無い)
-            incoming += in ? 1 : 0;
-        }
-        CHECK(std::abs(incoming - static_cast<int>(std::lround(t * 16))) <= 1);  // 混ぜ具合の分だけ新しい段
-    }
-    CHECK(DitherKeeps(0, 0.99f));  // 0: 網目なし
-}
-
 RM_TEST(MeshLod_BakedAndCachedRoundTrip) {
     MeshData m = Grid(40, 20, true);
     MakeLods(m, LodOptions{});
@@ -272,6 +305,148 @@ RM_TEST(MeshLod_CacheFileAndFolder) {
     CHECK(LodCacheFile(L"C:/p/Cache/Meshes", L"C:/p/Assets/a.glb").extension() == L".rmlod");
     CHECK(ModelLodCacheDir(L"C:/p/Assets/Models/a.glb") == fs::path(L"C:/p/Cache/Meshes"));
     CHECK(ModelLodCacheDir(L"C:/elsewhere/a.glb").empty());
+}
+
+RM_TEST(MeshLod_RendererPicksLevels) {
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = TestDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    MeshData m = Grid(40);  // 3200 個。半径 28.3: 画面の大きさは 49 / 高さ くらい
+    MakeLods(m, LodOptions{});
+    CHECK(m.lods.size() == 3);
+    const auto gpu = r.Upload(m, &error);
+    CHECK(gpu && gpu->lods.size() == 3);
+    if (!gpu || gpu->lods.size() != 3) return;
+    MeshDraw d;
+    d.mesh = gpu.get();
+    const std::span<const MeshDraw> one(&d, 1);
+    // 高さ (画面の大きさ) で段が変わり、描く三角形がその段の数になる。
+    const float heights[4] = {60, 150, 300, 700};  // 0.82・0.33・0.16・0.07
+    for (int k = 0; k < 4; ++k) {
+        CHECK(r.Render(ctx.Get(), LookDown(40, heights[k], one)) != nullptr);
+        const Renderer::Stats& st = r.LastStats();
+        CHECK(st.lodDrawn[static_cast<size_t>(k)] == 1 && st.drawn == 1);
+        CHECK(st.triangles == LodTriangles(m, k));
+    }
+    CHECK(LodTriangles(m, 3) * 4 < LodTriangles(m, 0));  // (一番遠いと 1/4 より少ない)
+    // 全体の細かさ: 2 倍細かく (同じ高さで 1 つ細かい段)
+    RenderFrame fine = LookDown(40, 300, one);
+    fine.lodBias = 2;
+    r.Render(ctx.Get(), fine);
+    CHECK(r.LastStats().lodDrawn[1] == 1);
+    // 段を固定 (メッシュの部品の「段を固定」): 遠くても段 0
+    d.lod = 0;
+    r.Render(ctx.Get(), LookDown(40, 700, one));
+    CHECK(r.LastStats().lodDrawn[0] == 1 && r.LastStats().triangles == LodTriangles(m, 0));
+    d.lod = 5;  // (無い段: 一番粗い段)
+    r.Render(ctx.Get(), LookDown(40, 60, one));
+    CHECK(r.LastStats().lodDrawn[3] == 1);
+    d.lod = -1;
+    // 消す大きさ: それより小さいと描かない (影も)
+    MeshData culled = m;
+    culled.lodCull = 0.2f;
+    const auto culledGpu = r.Upload(culled, &error);
+    CHECK(culledGpu);
+    if (!culledGpu) return;
+    d.mesh = culledGpu.get();
+    r.Render(ctx.Get(), LookDown(40, 300, one));
+    CHECK(r.LastStats().lodHidden == 1 && r.LastStats().drawn == 0 && r.LastStats().triangles == 0);
+    // 段の無いメッシュは今のまま (段 0)
+    const auto plain = r.Upload(Grid(10), &error);
+    CHECK(plain && plain->lods.empty());
+    if (!plain) return;
+    d.mesh = plain.get();
+    r.Render(ctx.Get(), LookDown(10, 700, one));
+    CHECK(r.LastStats().lodDrawn[0] == 1 && r.LastStats().lodHidden == 0);
+}
+
+RM_TEST(MeshLod_RendererFadesWithoutHoles) {
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = TestDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    MeshData m = Grid(40);
+    MakeLods(m, LodOptions{});
+    m.lodCull = 0.2f;
+    const auto gpu = r.Upload(m, &error);
+    CHECK(gpu && gpu->lods.size() == 3);
+    if (!gpu || gpu->lods.size() != 3) return;
+    MeshDraw d;
+    d.mesh = gpu.get();
+    d.motionId = 7;  // (混ぜるのは動きを覚える番号のある物)
+    const std::span<const MeshDraw> one(&d, 1);
+    constexpr int kHalf = 10;  // 真ん中の 20 x 20 (高さ 150 で面は真ん中の約 60 ピクセル四方)
+    // 最初は混ぜずにその段。
+    r.Render(ctx.Get(), LookDown(40, 60, one, 1.f / 60));
+    CHECK(r.LastStats().lodDrawn[0] == 1 && r.LastStats().lodFading == 0);
+    // 段 0 -> 段 1: 0.1 秒 (半分) の所。2 つの段を網目で描き、合わせると穴が無い。
+    ID3D11Texture2D* picture = r.Render(ctx.Get(), LookDown(40, 150, one, 0.1f));
+    CHECK(r.LastStats().lodFading == 1 && r.LastStats().lodDrawn[0] == 1 && r.LastStats().lodDrawn[1] == 1);
+    CHECK(CoveredAround(device.Get(), ctx.Get(), picture, kHalf) == 4 * kHalf * kHalf);
+    // 混ぜ終わると段 1 だけ。
+    r.Render(ctx.Get(), LookDown(40, 150, one, 0.15f));
+    CHECK(r.LastStats().lodFading == 0 && r.LastStats().lodDrawn[0] == 0 && r.LastStats().lodDrawn[1] == 1);
+    // 小さくなって消える: 前の段だけが網目で薄れていく (0.05 秒 = 1/4: 4 分の 3 のピクセルが残る)。
+    picture = r.Render(ctx.Get(), LookDown(40, 300, one, 0.05f));
+    const int left = CoveredAround(device.Get(), ctx.Get(), picture, 4);  // (高さ 300 で面は真ん中の約 15 ピクセル四方: 8 x 8 を見る)
+    CHECK(r.LastStats().lodFading == 1 && r.LastStats().lodHidden == 0);
+    CHECK(left == 64 * 3 / 4);  // (4 x 4 の網目の 12 / 16。8 は 4 の倍数)
+    r.Render(ctx.Get(), LookDown(40, 300, one, 0.2f));
+    CHECK(r.LastStats().lodHidden == 1 && r.LastStats().drawn == 0);
+    // サムネイル (dt 0) は混ぜずにすぐその段。
+    r.Render(ctx.Get(), LookDown(40, 60, one, 0));
+    CHECK(r.LastStats().lodFading == 0 && r.LastStats().lodDrawn[0] == 1);
+}
+
+RM_TEST(MeshLod_ExportedModelKeepsLevels) {
+    // 書き出しと同じ道: もとのファイル -> LoadMeshWithLods (ExportBake・シーンビュー) -> 焼いた .rmmesh -> ゲームが読む -> GPU。
+    // (見本のテンプレートのモデルは三角形が 500 より少なく、check_export では段ができないため、ここで確かめる)
+    namespace fs = std::filesystem;
+    const fs::path dir = rmtest::TempPath(L"rm_meshlod_export");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / L"Assets", ec);
+    const MeshData grid = Grid(30);  // 1800 個
+    {
+        std::ofstream obj(dir / L"Assets" / L"grid.obj");
+        for (const MeshVertex& v : grid.vertices) obj << "v " << v.position.x << ' ' << v.position.y << ' ' << v.position.z << '\n';
+        for (size_t i = 0; i + 2 < grid.indices.size(); i += 3) {
+            obj << "f " << grid.indices[i] + 1 << ' ' << grid.indices[i + 1] + 1 << ' ' << grid.indices[i + 2] + 1 << '\n';
+        }
+    }
+    const fs::path model = dir / L"Assets" / L"grid.obj";
+    const fs::path cache = ModelLodCacheDir(model);
+    CHECK(cache == dir / L"Cache" / L"Meshes");
+    std::string err;
+    const auto mesh = LoadMeshWithLods(model, cache, &err);
+    CHECK(mesh.has_value());
+    if (!mesh) return;
+    CHECK(LodTriangles(*mesh, 0) == 1800 && mesh->lods.size() == 3);
+    CHECK(fs::exists(LodCacheFile(cache, model)));
+    const auto again = LoadMeshWithLods(model, cache, &err);  // (2 回目はキャッシュから: 同じ段)
+    CHECK(again && again->lods == mesh->lods);
+    const auto game = ReadBakedMesh(WriteBakedMesh(*mesh, {}), &err);
+    CHECK(game && game->lods == mesh->lods);
+    if (!game) return;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = TestDevice(ctx);
+    if (device) {
+        Renderer r;
+        if (r.Init(device.Get(), &err)) {
+            const auto gpu = r.Upload(*game, &err);
+            CHECK(gpu && gpu->lods.size() == 3);
+        }
+    }
+    fs::remove_all(dir, ec);
 }
 
 RM_TEST(MeshLod_BigModelIsQuick) {

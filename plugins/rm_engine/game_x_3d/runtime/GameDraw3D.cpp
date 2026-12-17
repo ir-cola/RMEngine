@@ -369,6 +369,7 @@ public:
             if (const Model* model = ModelOf(f, mr->model)) {
                 meshes_.push_back({model->gpu.get(), w, mr->color, shadow, MeshMaterials(false, model->materials, slots_, Store())});
                 meshes_.back().motionId = MotionIdOf(e.data.id);
+                meshes_.back().lod = LodOf(*mr);  // (自動の LOD: 部品の「LOD を使う」「段を固定」)
                 owners_.push_back({e.data.id, model->skinned.skin ? &model->skinned : nullptr});
                 drawnWith_[e.data.id] = model->gpu.get();
                 continue;

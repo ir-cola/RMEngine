@@ -8,10 +8,24 @@
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/MeshLod.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cwctype>
 #include <format>
 
 namespace rm::space3d {
+
+LodOptions LodOptionsOf(const asset::ModelImport& imp) {
+    LodOptions o;
+    o.on = imp.lod;
+    o.levels = std::clamp(imp.lodLevels, 1, kMaxLods);
+    o.ratio = {imp.lodRatio1, imp.lodRatio2, imp.lodRatio3};
+    o.screen = {imp.lodScreen1, imp.lodScreen2, imp.lodScreen3};
+    for (float& r : o.ratio) r = std::isfinite(r) ? std::clamp(r, 0.01f, 1.f) : 1.f;
+    for (float& s : o.screen) s = std::isfinite(s) ? std::clamp(s, 0.f, 1.f) : 0.f;
+    o.cull = std::isfinite(imp.lodCull) ? std::clamp(imp.lodCull, 0.f, 1.f) : 0.f;
+    return o;
+}
 
 std::filesystem::path LodCacheFile(const std::filesystem::path& cacheDir, const std::filesystem::path& model) {
     std::wstring key = model.lexically_normal().wstring();

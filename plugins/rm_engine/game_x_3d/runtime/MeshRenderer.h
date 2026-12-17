@@ -67,6 +67,11 @@ struct MeshRenderer {
     RM_PROPERTY(Edit, Label="色", Tooltip="モデルとマテリアルの色に掛けます (白でそのまま)。透明度を 1 より下げると、不透明の材質も透けて描きます。0 では描きません (影も落としません)", Min=0, Max=1)
     Color color{1, 1, 1, 1};
     RM_PROPERTY(Edit, Label="影を落とす") bool castShadows = true;
+    // 自動の LOD (docs/LOD.md 2-d。2026-12-17)。前のデータは欄が無いので使う (オン)。
+    RM_PROPERTY(Edit, Label="LOD を使う", Tooltip="遠くでは三角形を減らした段で描きます (段はモデルの取り込みの設定「LOD を作る」で作ります)。外すと下の段にいつも固定します", ShowIf="shape=Model")
+    bool useLod = true;
+    RM_PROPERTY(Edit, Label="段を固定", Tooltip="LOD を使わないときに描く段 (0: もとの形。近くでしか見ない主人公など)。モデルに無い段は一番粗い段", Min=0, Max=3, ShowIf="shape=Model&!useLod")
+    int fixedLod = 0;
     // Play の中でその場で作った形 (MadeMeshes.h の番号。斬ったかけら: docs/SLICE.md 4 章)。0 以外: 形とモデルの代わりに
     // それを描き、物理のコライダー「メッシュ」もそれで当たる。保存しない (Play のコピーと一緒に捨てる)。
     RM_TRANSIENT() int made = 0;
@@ -76,6 +81,8 @@ struct MeshRenderer {
 // 書き出したゲーム・シーンビューが同じに使う (アルファ 0 は描かない: MeshShown)。
 constexpr Color Tinted(Color base, Color tint) { return {base.r * tint.r, base.g * tint.g, base.b * tint.b, base.a * tint.a}; }
 inline bool MeshShown(const MeshRenderer& m) { return m.color.a > 0; }
+// 描くときの LOD の段 (space3d::MeshDraw::lod): -1 = 画面の大きさで選ぶ・0.. = その段に固定。ゲームビュー・書き出したゲーム・シーンビューが同じに使う。
+inline int LodOf(const MeshRenderer& m) { return m.useLod ? -1 : (m.fixedLod < 0 ? 0 : m.fixedLod > 3 ? 3 : m.fixedLod); }
 // 速度の絵が物の動きを覚える番号 (space3d::MeshDraw::motionId / Box::motionId): エンティティの番号から (0 にならない)。
 inline uint64_t MotionIdOf(int entity) { return static_cast<uint64_t>(static_cast<uint32_t>(entity)) + 1; }
 // アーチの欄 (形がアーチでないときも値は返す: 使われない)。

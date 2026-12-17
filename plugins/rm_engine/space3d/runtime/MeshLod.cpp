@@ -1,25 +1,11 @@
 #include "rm_engine/space3d/runtime/MeshLod.h"
 
-#include "core/asset/ImportSettings.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <utility>
 
 namespace rm::space3d {
-
-LodOptions LodOptionsOf(const asset::ModelImport& imp) {
-    LodOptions o;
-    o.on = imp.lod;
-    o.levels = std::clamp(imp.lodLevels, 1, kMaxLods);
-    o.ratio = {imp.lodRatio1, imp.lodRatio2, imp.lodRatio3};
-    o.screen = {imp.lodScreen1, imp.lodScreen2, imp.lodScreen3};
-    for (float& r : o.ratio) r = std::isfinite(r) ? std::clamp(r, 0.01f, 1.f) : 1.f;
-    for (float& s : o.screen) s = std::isfinite(s) ? std::clamp(s, 0.f, 1.f) : 0.f;
-    o.cull = std::isfinite(imp.lodCull) ? std::clamp(imp.lodCull, 0.f, 1.f) : 0.f;
-    return o;
-}
 
 bool LodsValid(const MeshData& mesh) {
     if (mesh.lods.size() > static_cast<size_t>(kMaxLods)) return false;
@@ -92,17 +78,6 @@ void StepLodFade(LodFade& f, int target, float dt, float seconds) {
 float DitherValue(bool incoming, float t) {
     const float c = std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : 1.f;
     return incoming ? 1 + c : -(1 + c);
-}
-
-bool DitherKeeps(float value, float d) {
-    if (value == 0) return true;
-    const float t = std::fabs(value) - 1;
-    return value > 0 ? d < t : d >= t;
-}
-
-float DitherAt(uint32_t x, uint32_t y) {
-    static constexpr uint32_t kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    return (static_cast<float>(kBayer[(y & 3) * 4 + (x & 3)]) + 0.5f) / 16.f;
 }
 
 namespace {

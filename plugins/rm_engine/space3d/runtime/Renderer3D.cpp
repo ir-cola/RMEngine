@@ -5,6 +5,7 @@
 
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "base/Log.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/RendererShaders.h"
@@ -960,9 +961,20 @@ std::shared_ptr<const GpuMesh> Renderer::Upload(const MeshData& mesh, std::strin
         }
         gpu->morphCount = static_cast<uint32_t>(mesh.morphs.size());
     }
-    bd.ByteWidth = static_cast<UINT>(mesh.indices.size() * sizeof(uint32_t));
+    // 自動の LOD の段 (docs/LOD.md): 段 0 の後ろに続けて 1 本のインデックスにする (形に合う段だけ: LodsValid)。
+    const bool lodsOk = !mesh.lods.empty() && !mesh.parts.empty() && LodsValid(mesh);
+    std::vector<uint32_t> joined;
+    if (lodsOk) {
+        size_t total = mesh.indices.size();
+        for (const MeshLod& l : mesh.lods) total += l.indices.size();
+        joined.reserve(total);
+        joined = mesh.indices;
+        for (const MeshLod& l : mesh.lods) joined.insert(joined.end(), l.indices.begin(), l.indices.end());
+    }
+    const std::vector<uint32_t>& allIndices = lodsOk ? joined : mesh.indices;
+    bd.ByteWidth = static_cast<UINT>(allIndices.size() * sizeof(uint32_t));
     bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    init.pSysMem = mesh.indices.data();
+    init.pSysMem = allIndices.data();
     if (FAILED(device_->CreateBuffer(&bd, &init, &gpu->indices))) return fail("インデックスを GPU に載せられませんでした (メモリーが足りない?)");
     if (mesh.skin) {
         bd.ByteWidth = static_cast<UINT>(mesh.skin->vertices.size() * sizeof(SkinVertex));
@@ -997,11 +1009,32 @@ std::shared_ptr<const GpuMesh> Renderer::Upload(const MeshData& mesh, std::strin
     gpu->max = mesh.max;
     gpu->indexCount = static_cast<uint32_t>(mesh.indices.size() / 3 * 3);
     // パーツはそのまま (インデックスの中に収まる完全な三角形だけ)。無いとき: パーツ 1 つ、マテリアル無し。
-    for (const MeshPart& part : mesh.parts) {
+    std::vector<size_t> kept;  // (使った部品の番号: LOD の段も同じ部品を同じ並びで)
+    for (size_t j = 0; j < mesh.parts.size(); ++j) {
+        const MeshPart& part = mesh.parts[j];
         const uint64_t end = static_cast<uint64_t>(part.firstIndex) + part.indexCount;
-        if (part.indexCount >= 3 && end <= gpu->indexCount) gpu->parts.push_back({part.firstIndex, part.indexCount / 3 * 3, part.material});
+        if (part.indexCount >= 3 && end <= gpu->indexCount) {
+            gpu->parts.push_back({part.firstIndex, part.indexCount / 3 * 3, part.material});
+            kept.push_back(j);
+        }
     }
     if (gpu->parts.empty()) gpu->parts.push_back({0, gpu->indexCount, -1});
+    if (lodsOk && kept.size() == gpu->parts.size()) {
+        uint32_t offset = static_cast<uint32_t>(mesh.indices.size());
+        for (const MeshLod& l : mesh.lods) {
+            GpuMesh::Lod g;
+            g.firstIndex = offset;
+            g.indexCount = static_cast<uint32_t>(l.indices.size() / 3 * 3);
+            g.screenSize = std::isfinite(l.screenSize) ? l.screenSize : 0.f;
+            for (const size_t j : kept) {
+                const MeshPart& p = l.parts[j];
+                g.parts.push_back({offset + p.firstIndex, p.indexCount / 3 * 3, p.material});
+            }
+            gpu->lods.push_back(std::move(g));
+            offset += static_cast<uint32_t>(l.indices.size());
+        }
+    }
+    gpu->lodCull = std::isfinite(mesh.lodCull) ? std::clamp(mesh.lodCull, 0.f, 1.f) : 0.f;
     for (const MeshPart& part : gpu->parts) {
         Vec3 lo = mesh.vertices[mesh.indices[part.firstIndex]].position, hi = lo;
         for (uint32_t k = part.firstIndex; k < part.firstIndex + part.indexCount; ++k) {
@@ -1514,11 +1547,11 @@ bool Fill(ID3D11DeviceContext* ctx, ID3D11Buffer* buffer, const void* data, size
 
 }  // namespace
 
-uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight) {
+uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight, float dither) {
     const auto at = static_cast<uint32_t>(things_.size());
     const Mat4 n = NormalMatrix(world);
     for (int c = 0; c < 4; ++c) things_.push_back({world.m[c][0], world.m[c][1], world.m[c][2], world.m[c][3]});
-    for (int c = 0; c < 3; ++c) things_.push_back({n.m[c][0], n.m[c][1], n.m[c][2], 0});
+    for (int c = 0; c < 3; ++c) things_.push_back({n.m[c][0], n.m[c][1], n.m[c][2], c == 0 ? dither : 0.f});  // (1 列目の w: LodDither)
     things_.emplace_back();
     Put(things_.back(), color);
     things_.emplace_back();
@@ -2119,7 +2152,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         it.seen = it.picture && BoxInFrustum(camera, it.bounds);  // (影だけの物: 絵には描かない)
         if (it.seen) ++stats_.drawn;
     }
-    // 画面の上の高さの割合 (囲む球の半径 x 投影の縦の倍率 / 奥行き。遠い物の姿勢を間引く)。
+    // 画面の上の高さの割合 (囲む球の半径 x 投影の縦の倍率 / 奥行き。遠い物の姿勢を間引く・自動の LOD の段を選ぶ)。
     screenSizes_.assign(f.meshes.size(), 0.f);
     {
         const auto toWorld = Inverse(f.view);
@@ -2127,13 +2160,77 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         const Vec3 camFwd = toWorld ? Normalize(TransformDirection(*toWorld, {0, 0, 1})) : Vec3{0, 0, 1};
         const bool perspective = f.projection.m[2][3] != 0;
         const float scaleY = std::fabs(f.projection.m[1][1]);
-        for (const Item& it : items_) {
-            if (it.draw < 0 || !it.seen) continue;
+        auto sizeOf = [&](const Item& it) {
             const Vec3 center = (it.bounds.min + it.bounds.max) * 0.5f;
             const float radius = Length(it.bounds.max - it.bounds.min) * 0.5f;
             const float depth = std::max(Dot(center - camEye, camFwd), 0.05f);
-            const float size = std::min(1.f, radius * scaleY / (perspective ? depth : 1.f));
-            screenSizes_[static_cast<size_t>(it.draw)] = std::max(size, 1e-6f);
+            return std::max(std::min(1.f, radius * scaleY / (perspective ? depth : 1.f)), 1e-6f);
+        };
+        for (const Item& it : items_) {
+            if (it.draw < 0 || !it.seen) continue;
+            screenSizes_[static_cast<size_t>(it.draw)] = sizeOf(it);
+        }
+        // 自動の LOD (docs/LOD.md 2-d): 段のあるメッシュは画面の大きさで段を選ぶ (映らない物も: 影)。段が変わった物は、2 つの段を
+        // 網目で混ぜる (motionId のある物。前の段は写しの Item で描く・影は落とさない)。影は 1 つ粗い段。消す大きさより小さい物は
+        // 描かない (影も)。サムネイル (dt 0) は混ぜずにすぐその段。
+        ++lodFrame_;
+        stats_.lodDrawn = {};
+        stats_.lodFading = stats_.lodHidden = 0;
+        std::vector<Item> fadingOut;
+        for (Item& it : items_) {
+            if (it.draw < 0 || it.mapOnly) continue;
+            const GpuMesh& mesh = *it.mesh;
+            if (mesh.lods.empty() && mesh.lodCull <= 0) continue;
+            const MeshDraw& m = f.meshes[static_cast<size_t>(it.draw)];
+            const int levels = static_cast<int>(mesh.lods.size());
+            std::array<float, kMaxLods> screens{};
+            for (int k = 0; k < levels && k < kMaxLods; ++k) screens[static_cast<size_t>(k)] = mesh.lods[static_cast<size_t>(k)].screenSize;
+            LodSeen* memory = it.motionId != 0 && it.picture ? &lodFades_[it.motionId] : nullptr;
+            const int current = memory ? memory->fade.shown : -2;
+            const int target = m.lod >= 0 ? std::min(m.lod, levels)
+                                          : SelectLod(sizeOf(it), std::span<const float>(screens.data(), static_cast<size_t>(std::min(levels, kMaxLods))),
+                                                      f.lodBias, mesh.lodCull, current);
+            LodFade fade;
+            if (memory) {
+                memory->frame = lodFrame_;
+                if (f.dt > 0) {
+                    StepLodFade(memory->fade, target, f.dt);
+                } else {
+                    memory->fade = LodFade{target, -2, 1};
+                }
+                fade = memory->fade;
+            } else {
+                fade.shown = target;
+            }
+            const bool fading = fade.Fading();
+            if (fade.shown < 0 && !fading) {  // (小さすぎる: 描かない・影も落とさない)
+                if (it.seen) --stats_.drawn;
+                it.seen = false;
+                it.castShadow = false;
+                ++stats_.lodHidden;
+                continue;
+            }
+            it.lod = std::max(fade.shown, 0);
+            it.shadowLod = ShadowLod(fade.shown >= 0 ? fade.shown : fade.from, levels);
+            if (!fading) continue;
+            ++stats_.lodFading;
+            if (fade.shown >= 0) it.dither = DitherValue(true, fade.t);
+            if (fade.from < 0) continue;
+            if (fade.shown < 0) {  // (消えていく: 前の段だけが薄れる)
+                it.lod = fade.from;
+                it.dither = DitherValue(false, fade.t);
+                continue;
+            }
+            Item before = it;
+            before.lod = fade.from;
+            before.dither = DitherValue(false, fade.t);
+            before.castShadow = false;
+            fadingOut.push_back(before);
+        }
+        items_.insert(items_.end(), fadingOut.begin(), fadingOut.end());
+        std::erase_if(lodFades_, [&](const auto& kv) { return kv.second.frame != lodFrame_; });
+        for (const Item& it : items_) {
+            if (it.draw >= 0 && it.seen) ++stats_.lodDrawn[static_cast<size_t>(std::clamp(it.lod, 0, kMaxLods))];
         }
     }
     // 向きの地図の形 (プラグインのもの: 天候のコライダー): 絵には出ず、その地図にだけ入る。
@@ -2164,8 +2261,15 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     mergeFloor_ = 0;
     static const DrawMaterial kWhite;
     const uint32_t white = AddMaterial(kWhite);
+    // LOD の段を色で見る (RenderFrame::lodColors): 段 1 緑・2 黄・3 赤。
+    static constexpr Color kLodTints[kMaxLods] = {{0.35f, 1.f, 0.35f, 1}, {1.f, 0.95f, 0.25f, 1}, {1.f, 0.3f, 0.3f, 1}};
     for (Item& it : items_) {
-        it.thing = AddThing(*it.world, it.color, it.highlight);
+        Color color = it.color;
+        if (f.lodColors && it.lod > 0) {
+            const Color t = kLodTints[static_cast<size_t>(std::min(it.lod, kMaxLods) - 1)];
+            color = {color.r * t.r, color.g * t.g, color.b * t.b, color.a};
+        }
+        it.thing = AddThing(*it.world, color, it.highlight, it.dither);
         if (it.terrain) {  // 塗り分け: どの部品も同じ見た目の数値 (同じ見た目はフレームに 1 回)
             it.firstMaterial = AddTerrain(*it.terrain);
             continue;
@@ -2186,10 +2290,13 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     auto isSeeThrough = [&](const Item& it, const MeshPart& part) {
         return !it.terrain && (it.color.a < 1.f || materialOf(it, part).alpha == AlphaMode::Blend);  // (塗り分けはいつも不透明)
     };
-    auto partDraw = [&](const Item& it, const MeshPart& part) {
-        const auto k = static_cast<uint32_t>(&part - it.mesh->parts.data());
+    // 部品 k を、その物の LOD の段で (段の部品は段 0 の部品と同じ並び・同じ材質。減らして無くなった部品は描かない)。
+    auto partDraw = [&](const Item& it, uint32_t k) {
+        const MeshPart& part = it.mesh->PartsOf(it.lod)[k];
+        if (part.indexCount == 0) return;
         const uint32_t look = it.terrain ? it.firstMaterial : partLooks_[it.firstLook + k];
-        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform), it.terrain ? nullptr : &materialOf(it, part), it.terrain);
+        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform),
+             it.terrain ? nullptr : &materialOf(it, it.mesh->parts[k]), it.terrain);
     };
 
     // 影を落とすものを、メッシュごとにまとめる (安定: DrawOrder.h)。全部のマップに対して 1 回。
@@ -2202,6 +2309,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             Item& it = items_[i];
             if (blocks ? !it.mapOnly : !it.castShadow) continue;
             it.hash = HashWords(HashWords(kFingerprintStart, &it.mesh->serial, sizeof(it.mesh->serial)), it.world, sizeof(Mat4));
+            if (it.shadowLod != 0) it.hash = HashWords(it.hash, &it.shadowLod, sizeof(it.shadowLod));  // (影に描く LOD の段)
             if (it.pose != 0) it.hash = HashWords(it.hash, &it.pose, sizeof(it.pose));  // 骨で動いた形 (MeshDraw::poseVersion)
             keys_.push_back({0, 0, it.mesh->serial, 0});
             still_.push_back(i);
@@ -2254,7 +2362,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     };
     std::vector<Holds> holds;
     auto emitCasters = [&](const std::vector<uint32_t>& list) {
-        for (const uint32_t i : list) Emit(items_[i].mesh, 0, items_[i].mesh->indexCount, AddDraw(items_[i].thing, white, items_[i].bones, items_[i].deform), nullptr);
+        for (const uint32_t i : list) {
+            const auto [first, count] = items_[i].mesh->RangeOf(items_[i].shadowLod);  // (LOD: 絵より 1 つ粗い段)
+            if (count > 0) Emit(items_[i].mesh, first, count, AddDraw(items_[i].thing, white, items_[i].bones, items_[i].deform), nullptr);
+        }
     };
     auto planMap = [&](ShadowMaps& maps, uint32_t tile, const Mat4& lightViewProj, const std::vector<uint32_t>& drawn) {
         const Frustum view = FrustumOf(lightViewProj);
@@ -2374,13 +2485,14 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 const auto [set, added] = pictureSets_.try_emplace(key, static_cast<uint32_t>(pictureSets_.size() + 1));
                 keys_.push_back({1, set->second, it.mesh->serial, k});
             } else {
-                keys_.push_back({0, PictureSet(&materialOf(it, part)), it.mesh->serial, k});
+                // (LOD の段ごとにまとめる: 同じ段の物が続くと 1 回のインスタンス描画になる)
+                keys_.push_back({0, PictureSet(&materialOf(it, part)), it.mesh->serial, k + (static_cast<uint32_t>(it.lod) << 24)});
             }
             refs_.push_back({i, k});
         }
     }
     SortDraws(keys_, order_);
-    for (const uint32_t o : order_) partDraw(items_[refs_[o].first], items_[refs_[o].first].mesh->parts[refs_[o].second]);
+    for (const uint32_t o : order_) partDraw(items_[refs_[o].first], refs_[o].second);
     const size_t opaqueEnd = cmds_.size();
     mergeFloor_ = cmds_.size();
     if (shadows) {
@@ -2403,7 +2515,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             centers_.push_back(TransformPoint(*items_[i].world, m.partCenters[static_cast<size_t>(part - m.parts.data())]));
         }
         // (同じメッシュ、パーツ、絵がこの順に続くものは、やはり 1 回の描画になる)
-        for (const size_t k : BackToFront(centers_, eye)) partDraw(items_[seeThrough_[k].first], *seeThrough_[k].second);
+        for (const size_t k : BackToFront(centers_, eye)) {
+            const Item& it = items_[seeThrough_[k].first];
+            partDraw(it, static_cast<uint32_t>(seeThrough_[k].second - it.mesh->parts.data()));
+        }
     }
     const size_t seeThroughEnd = cmds_.size();
     stats_.drawCalls = cmds_.size();
@@ -2456,7 +2571,9 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 const MeshPart& part = it.mesh->parts[k];
                 if (isSeeThrough(it, part)) continue;
                 const uint32_t look = it.terrain ? white : it.firstMaterial + k * kMaterialFloat4s;  // (塗り分け: マスクは無い)
-                Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, AddBefore(before->world, beforeBones, nowBones, look), it.bones, it.deform),
+                const MeshPart& drawn = it.mesh->PartsOf(it.lod)[k];  // (LOD の段)
+                if (drawn.indexCount == 0) continue;
+                Emit(it.mesh, drawn.firstIndex, drawn.indexCount, AddDraw(it.thing, AddBefore(before->world, beforeBones, nowBones, look), it.bones, it.deform),
                      it.terrain ? nullptr : &materialOf(it, part));
             }
         }

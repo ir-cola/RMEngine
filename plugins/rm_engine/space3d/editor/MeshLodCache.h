@@ -6,6 +6,7 @@
 
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/MeshLoader.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 
 #include <filesystem>
 #include <memory>
@@ -13,7 +14,14 @@
 #include <optional>
 #include <string>
 
+namespace rm::asset {
+struct ModelImport;  // (core/asset/ImportSettings.h)
+}
+
 namespace rm::space3d {
+
+// 取り込みの設定 (.meta の ModelImport の lod*) を LodOptions に (幅の外の値はそろえる)。純粋。
+LodOptions LodOptionsOf(const asset::ModelImport& imp);
 
 // モデルのファイル `model` のキャッシュのファイル (`cacheDir` = <project>/Cache/Meshes)。純粋。
 std::filesystem::path LodCacheFile(const std::filesystem::path& cacheDir, const std::filesystem::path& model);

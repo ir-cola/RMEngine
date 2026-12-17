@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 遠くのモデルは自動で粗い段 (LOD) で描きます。段が変わるときは 0.2 秒かけて網目で混ぜ、影は 1 つ粗い段で描きます。メッシュの部品に「LOD を使う」「段を固定」、シーンビューの帯に段を色で見る「LOD」、デバッグの窓に段ごとの数を足しました",
+          "en": "3D models: distant models are now drawn with coarser levels (LOD) automatically. Level changes blend through a dither pattern over 0.2 s, and shadows use one level coarser. Added Use LOD and Fixed level to the mesh component, an LOD button on the scene view strip to color models by level, and per-level counts in the debug window"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [
