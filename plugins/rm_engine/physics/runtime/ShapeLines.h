@@ -30,4 +30,17 @@ inline constexpr ShapeLineColors kGameShapeColors{{0x5E / 255.f, 0xE0 / 255.f, 0
 void ShapeLines(const game_production::Scene& scene, std::span<const int> selection, bool all, const ShapeLineColors& colors,
                 game_production::DebugDraw& out);
 
+// 重力の場 (docs/GRAVITY.md) の範囲と、重力の向きの矢印 (Gravity.h の GravityLines)。切ってある物・場の「有効」がオフの物は inactive の色。
+struct GravityLineColors {
+    Color range;     // 範囲の線
+    Color arrow;     // 向きの矢印
+    Color inactive;  // 切ってある場
+};
+// ゲームの中の色: 黒いテーマのシーンビューの「エリア」と同じ青。
+inline constexpr GravityLineColors kGameGravityColors{{0x7D / 255.f, 0xB8 / 255.f, 0xFF / 255.f, 1},
+                                                      {0xFF / 255.f, 0xD2 / 255.f, 0x6E / 255.f, 1},
+                                                      {0.55f, 0.6f, 0.58f, 0.7f}};
+void GravityFieldLines(const game_production::Scene& scene, std::span<const int> selection, bool all, const GravityLineColors& colors,
+                       game_production::DebugDraw& out);
+
 }  // namespace rm::physics

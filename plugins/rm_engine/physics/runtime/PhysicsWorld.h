@@ -21,6 +21,7 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/Gravity.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 
@@ -137,8 +138,17 @@ public:
     std::optional<Vec3> GroundNormal(int entity) const;
     // 立っている物の速さ (nullopt: キャラクターでない、何にも立っていない)。
     std::optional<Vec3> GroundVelocity(int entity) const;
-    // そのキャラクターにかかる重力 (シーンの 重力 × 重力の倍率。まだステップしていなければ既定の重力で)。
+    // そのキャラクターにかかる重力 (その場所の重力 (重力の場・シーンの 重力) × 重力の倍率)。
     std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
+    // --- 重力の場 (docs/GRAVITY.md) ---
+    // `position` の重力 (重力の倍率を掛ける前。場の外: シーンの重力)。`fields` false: 場を見ない (2D の物)。直近のステップの場で
+    // (まだステップしていなければ今のシーンから集める)。
+    GravitySample GravityAt(game_production::Scene& scene, Vec3 position, bool fields = true);
+    // 部品「重力の場」の「有効」を変える (次のステップから)。false: その物に重力の場が無い。
+    bool SetGravityFieldEnabled(game_production::Scene& scene, int entity, bool enabled);
+    static std::optional<bool> GravityFieldEnabled(const game_production::Scene& scene, int entity);
+    // キャラクターの上の向き (長さ 1)。nullopt: キャラクターでない。
+    std::optional<Vec3> CharacterUp(int entity) const;
     // キャラクターの体の大きさ (x = 半径、y = 足から頭までの高さ。部品の値に下限を掛けたもの)。nullopt: キャラクターでない。
     std::optional<Vec2> CharacterSize(game_production::Scene& scene, int entity);
     // 次のステップの縦の速さを `speed` にする (上が +。下向きも。地面に関係なく)。false: キャラクターでない。

@@ -2350,6 +2350,16 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"graphics":{...},"accessibility":{...}}` のように組ごとにキーを持つ。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
 - **作る人と遊ぶ人の 2 段** — ゲームの設定に既定の値と「遊ぶ人に選ばせる」。式 `LodBiasOf` は 1 か所で、書き出したゲームとエディターのゲームビューの両方が使う
 - **どこ** — `game_production/runtime/PlayerOptions.*`・`game_x_3d/runtime/GraphicsOptions.*`・`space3d/runtime/MeshLod.*` (`LodOfName`)・`Mesh.cpp` (`SortByMaterial` が段ごとに分ける)
+### 重力の場: 場所ごとの重力・Jolt の重力を 0 にして力で掛ける・形の一番近い面・キャラクターの上を回す・遅れて回る上 (2026-12-17。版 0.0.205〜0.0.206。docs/GRAVITY.md)
+
+- **何か** — 「星の中心へ落ちる」「筒の内側に立つ」のように、場所ごとに重力の向きと強さを変える部品。星のまわりを一周歩ける (キャラクター・簡易移動・簡易カメラも上を合わせる)
+- **場所ごとの重力 (純粋な計算)** — 場の形 (向き・点・線・面・外へ) から「どの向きへ」、範囲 (球・箱・カプセル) から「入っているか」、弱まり方から「どれだけ」を出す。弱まり方「距離の 2 乗」は、強さを「近くの一番強い所」、範囲の縁で「強さ × 縁の割合」になるよう、d0 = 縁までの距離 × √割合 として g = 強さ × min(1, (d0 / d)²) (星を大きくしても強さが変わりすぎない)。重なりは TestEngine と同じ決まり (「下にする」は 1 つ選ぶ・「引き寄せる」は全部足す)
+- **Jolt の重力を 0 にして力で掛ける** — Jolt の世界の重力は 1 つの向きしか持てない。場のあるシーンでは `PhysicsSystem::SetGravity(0)` にして、起きている動く物体 (`GetActiveBodies`) に毎刻み `AddForce(質量 × 重力の倍率 × その場所の重力)` を掛ける。乗り物の拘束は自分で重力を使うので `VehicleConstraint::OverrideGravity` で教える
+- **形の一番近い面** — 小さな球を、場の物のコライダーの形に `NarrowPhaseQuery::CollideShape` で当て、`mMaxSeparationDistance` を広げて「離れていても一番近い点」を答えてもらう (`ClosestHitCollisionCollector`)。でこぼこの星やドーナツでも、その面へ落ちる
+- **キャラクターの上を回す** — Jolt の `CharacterVirtual::SetUp` (坂・接地の測り方の上) と `SetRotation` (体の形の向き) を、重力の反対へ回る速さの上限つきで回す。縦の速さ・ジャンプ・段差 (`mWalkStairsStepUp`)・地面に吸い付く向きも、その上で分ける
+- **重なりを混ぜる (G3)** — 場を「優先度 → 範囲のある → 近い」の順に並べ、先頭から「効く割合 (境目の幅の中で縁へ 1 → 0)」の分だけ使い、残りの割合を次へ回す (最後に残った割合がシーンの重力)。同じ組を「距離で混ぜる」ときは重み 1 / 距離² の平均、「足す」ときは和。割合がまっすぐ 0 へ行くので、縁や真ん中で向きが飛ばない
+- **遅れて追う・遅れて回る上 (簡易カメラ)** — 位置は 1 - e^(-dt/時間) で近づけ、まだ「離れてよい距離」より遠ければその距離まで引き寄せる。上の向きは球面で (軸 = 今の上 × 合わせたい上) 同じ割合だけ回し、「ずれてよい角度」を超えないよう合わせたい上の側から戻す。上が回ったぶん「ヨー 0 の前」も一番小さい回転 (`FromToRotation`) で運ぶので画面がねじれない
+- **どこ** — `plugins/rm_engine/physics/runtime/Gravity.*` (純粋)・`PhysicsWorld.cpp` (`CollectFields`・`SurfaceOf`・`ApplyFieldGravity`・`TurnUp`・`AlignBodies`)・`easy_controls/runtime/sdk/RMEasy.h` (`PlaneRelative`・`FollowWithin`・`TurnUpWithin` など)、`tests/TestGravity.cpp`・`TestGravityWalk.cpp`
 
 ## 追記の記録
 
@@ -2366,6 +2376,8 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 | 2026-12-17 | 名前で決まる LOD (_LOD1) と、遊ぶ人の設定のファイル (options.json: 組ごとのキー・知らないキーを書き戻す) を足した |
 | 2026-12-17 | 自動の LOD を描く (画面での大きさ・ヒステリシス・バイエル行列のディザで 2 つの段を混ぜる・影は粗い段) を足した |
 | 2026-12-17 | 自動の LOD (辺をつぶす quadric の簡略化・meshoptimizer・点を共有して番号だけ段ごと・中身から作る鍵のキャッシュ) を足した |
+| 2026-12-17 | 重力の場の重なりを混ぜる (割合の残りを次の場へ回す・1 / 距離² の重みの平均) を足した |
+| 2026-12-17 | 重力の場 (場所ごとの重力・Jolt の重力を 0 にして AddForce・VehicleConstraint::OverrideGravity・CollideShape で形の一番近い面・CharacterVirtual::SetUp・遅れて追う点と回る上の上限) を足した |
 | 2026-12-17 | 筆の濃度 (1 押しごとに上限へ近づける・間隔によらない 1 - (1 - 濃度)^間隔) を足した |
 | 2026-12-17 | 筆圧のカーブ (単調な 3 次エルミート補間・Fritsch-Carlson) を足した |
 | 2026-12-16 | 向心 Catmull-Rom で点の間を曲線にする・ペンのメッセージを自分で読む (ui::PenRouter)・WIC の PNG が RGBA を受け取らないこと を足した |

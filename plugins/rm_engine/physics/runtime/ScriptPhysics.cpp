@@ -282,6 +282,45 @@ int SetVerticalSpeedApi(void* ctx, uint64_t e, float speed) {
 
 constexpr RmPhysicsApi6 kTable6{kTable5, &CharacterSizeApi, &SetVerticalSpeedApi};
 
+// 版 7: 重力の場 (docs/GRAVITY.md)。
+int GravityAtApi(void* ctx, const float p[3], float out[3], uint64_t* field) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (field) *field = 0;
+    if (!s) {
+        Write3(PhysicsSettings{}.gravity, out);
+        return RM_GRAVITY_FROM_SCENE;
+    }
+    const GravitySample g = WorldOf(*s).GravityAt(*s, {p[0], p[1], p[2]});
+    Write3(g.gravity, out);
+    if (field) *field = static_cast<uint64_t>(std::max(g.entity, 0));
+    return static_cast<int>(g.from);  // (GravityFrom と RM_GRAVITY_FROM_* は同じ並び)
+}
+
+int CharacterUpApi(void* ctx, uint64_t e, float out[3]) {
+    Write3({0, 1, 0}, out);
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s || !IdOk(e)) return 0;
+    PhysicsWorld& w = WorldOf(*s);
+    if (!w.CharacterGravity(*s, static_cast<int>(e))) return 0;  // (まだ体の無いキャラクター: ここで作る)
+    const auto up = w.CharacterUp(static_cast<int>(e));
+    if (!up) return 0;
+    Write3(*up, out);
+    return 1;
+}
+
+int SetGravityFieldEnabledApi(void* ctx, uint64_t e, int enabled) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).SetGravityFieldEnabled(*s, static_cast<int>(e), enabled != 0) ? 1 : 0;
+}
+
+int GravityFieldEnabledApi(void* ctx, uint64_t e) {
+    const game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && PhysicsWorld::GravityFieldEnabled(*s, static_cast<int>(e)).value_or(false) ? 1 : 0;
+}
+
+static_assert(static_cast<int>(GravityFrom::Outward) == RM_GRAVITY_FROM_OUTWARD && static_cast<int>(GravityFrom::Point) == RM_GRAVITY_FROM_POINT);
+constexpr RmPhysicsApi7 kTable7{kTable6, &GravityAtApi, &CharacterUpApi, &SetGravityFieldEnabledApi, &GravityFieldEnabledApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -311,6 +350,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart5() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart6() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6, &kTable6};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart7() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7, &kTable7};
     return part;
 }
 

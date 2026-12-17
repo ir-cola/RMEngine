@@ -158,6 +158,8 @@
     <ClCompile Include="TestPathEditor.cpp" />
     <ClCompile Include="TestJointEditor.cpp" />
     <ClCompile Include="TestOneWayLines.cpp" />
+    <ClCompile Include="TestGravity.cpp" />
+    <ClCompile Include="TestGravityWalk.cpp" />
     <ClCompile Include="TestDebugConsole.cpp" />
     <ClCompile Include="TestChain.cpp" />
     <ClCompile Include="TestSceneTransition.cpp" />
@@ -358,6 +360,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\RuntimePlugins.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\Shapes.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\runtime\Gravity.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\PhysicsWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\ScriptPhysics.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\Register.cpp">

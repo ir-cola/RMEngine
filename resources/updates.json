@@ -3,6 +3,40 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.207",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: 欄「重なったときの混ぜ方」(近い方だけ・距離で混ぜる・足す) と「境目でなめらかに (m)」を足しました。2 つの星の間や範囲の縁で、重力の向きがなめらかに変わります",
+          "en": "Gravity fields: added \"Blend when overlapping\" (Nearest only, Blend by distance, Add) and \"Smooth edge (m)\". Gravity can now change smoothly between two planets and at the edge of a reach"
+        }
+      ]
+    },
+    {
+      "version": "0.0.206",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: キャラクターの上が重力の反対へ回り、簡易移動で星のまわりを一周歩けるようにしました。簡易カメラの上も遅れて合わせます (上の向きを合わせる時間・ずれてよい角度・離れてよい距離)。見本「小さな星の見本 (3D)」を足しました",
+          "en": "Gravity fields: a character's up now turns away from gravity, so Easy Move can walk all the way around a planet. Easy Camera also turns its up with a lag (up turn time, max up lag angle, max lag distance). Added the \"Small planet sample (3D)\" template"
+        },
+        {
+          "ja": "物理: 剛体に「体の上を重力に合わせる」を足しました (星の上で起き上がる物)",
+          "en": "Physics: added \"Keep up against gravity\" to rigidbodies (things that stand back up on a planet)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.205",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "物理: 部品「重力の場」を足しました。場所ごとに重力の向きと強さを変えます (形は 向き・点・線・面・外へ)。範囲の中の剛体は星の中心や面へ落ちます",
+          "en": "Physics: added the Gravity field component. It changes the direction and strength of gravity by place (shapes: Direction, Point, Line, Surface, Outward); rigidbodies inside its reach fall toward a planet's center or surface"
+        }
+      ]
+    },
+    {
       "version": "0.0.204",
       "date": "2026-12-17",
       "items": [

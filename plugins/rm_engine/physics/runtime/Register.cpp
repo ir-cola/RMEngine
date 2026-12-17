@@ -19,7 +19,10 @@ void MirrorCollider(json::Value& data) { game_production::NegateJsonNumber(data,
 void MirrorGravity(json::Value& data) { game_production::NegateJsonNumber(data, "gravity", 2); }
 
 // Play 中と書き出したゲームの当たりの形の線 (デバッグコンソールの「lines physics on」): 全部、ゲームの色で。
-void GameShapeLines(const game_production::Scene& scene, game_production::DebugDraw& out) { ShapeLines(scene, {}, true, kGameShapeColors, out); }
+void GameShapeLines(const game_production::Scene& scene, game_production::DebugDraw& out) {
+    ShapeLines(scene, {}, true, kGameShapeColors, out);
+    GravityFieldLines(scene, {}, true, kGameGravityColors, out);
+}
 
 }  // namespace
 
@@ -37,6 +40,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kComponentPoint, kCollider2D);
     static const ComponentInfo kCharacter{.type = &reflect::TypeOf<Character>, .folder = "物理"};
     registry.Contribute(kComponentPoint, kCharacter);
+    // 重力の場 (docs/GRAVITY.md): 場所ごとの重力。ワールドが固定ステップごとに集める (Gravity.h)。
+    static const ComponentInfo kGravityField{.type = &reflect::TypeOf<GravityField>, .folder = "物理"};
+    registry.Contribute(kComponentPoint, kGravityField);
     // 関節: 1 つの物に何個でも (docs/PHYSICS_JOINTS.md)。
     static const ComponentInfo kJoint{.type = &reflect::TypeOf<Joint>, .multiple = true, .folder = "物理"};
     registry.Contribute(kComponentPoint, kJoint);
@@ -53,6 +59,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart4());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart5());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart6());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart7());
     // 当たりの形の線 (デバッグコンソールで出し入れする。式は ShapeLines.h の 1 本)。
     static const game_production::PlayLinesInfo kPlayLines{"physics", "物理", &GameShapeLines};
     registry.Contribute(game_production::kPlayLinesPoint, kPlayLines);

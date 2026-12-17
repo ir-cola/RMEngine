@@ -22,17 +22,28 @@
 namespace rm::easy {
 
 // --- 水平の速さ ---------------------------------------------------------------------------------------
-// 水平の速さを `target` へ (簡易移動。3D: x = X、y = Z)。topSpeed: 一番速い速さ (m/s)。accelTime: 0 から
+// 水平の速さを `target` へ (簡易移動。3D: x = X、y = Z。上に垂直な面の中の 3D の速さは Accelerate3D: 重力で上が
+// 変わるとき)。topSpeed: 一番速い速さ (m/s)。accelTime: 0 から
 // topSpeed まで、decelTime: topSpeed から 0 までにかける秒 (0: すぐ)。目標の方が遅い (止まる・遅くなる) と
 // decelTime の割合、速くなる・向きを変えると accelTime の割合。control: その割合に掛ける (空中で動かせる割合。
 // 0: 変わらない)。
-inline Vec2 Accelerate(Vec2 velocity, Vec2 target, float topSpeed, float accelTime, float decelTime, float control, float dt) {
+namespace detail {
+template <class V>
+inline V AccelerateIn(V velocity, V target, float topSpeed, float accelTime, float decelTime, float control, float dt) {
     if (!(dt > 0) || !(control > 0)) return velocity;
     const float share = std::min(control, 1.0f);
     const float time = Length(target) < Length(velocity) ? decelTime : accelTime;
     if (!(time > 0)) return MoveTowards(velocity, target, Length(target - velocity) * share);
     const float rate = std::max(topSpeed, 0.01f) / time;  // m/s²
     return MoveTowards(velocity, target, rate * share * dt);
+}
+}  // namespace detail
+inline Vec2 Accelerate(Vec2 velocity, Vec2 target, float topSpeed, float accelTime, float decelTime, float control, float dt) {
+    return detail::AccelerateIn(velocity, target, topSpeed, accelTime, decelTime, control, dt);
+}
+// 3D 版 (上に垂直な面の中の速さ。名前を分けるのは {} で呼んだときに 2D と迷わないため)。
+inline Vec3 Accelerate3D(Vec3 velocity, Vec3 target, float topSpeed, float accelTime, float decelTime, float control, float dt) {
+    return detail::AccelerateIn(velocity, target, topSpeed, accelTime, decelTime, control, dt);
 }
 
 // 高さ `height` (m) まで跳ぶのに要る上向きの速さ (m/s)。gravity: 重力の大きさ (m/s²。向きは問わない)。
@@ -222,6 +233,63 @@ inline Vec2 ConfineCenter(Vec2 center, Vec2 halfExtent, Vec2 lo, Vec2 hi) {
 inline float LeadSign(float current, float moved, float dt, float minSpeed) {
     if (!(dt > 0) || std::fabs(moved) / dt < minSpeed) return current;
     return moved > 0 ? 1.0f : -1.0f;
+}
+
+// --- 3D: 重力で上が変わるとき (星のまわりを歩く。docs/GRAVITY.md 3-c) -------------------------------------------------
+// 上 (0, 1, 0) のときは、上の 2D の式 (CameraRelative・Forward …) と同じ答えになる。
+// `v` を上 `up` (長さ 1) に垂直な面へ倒す (長さはそのまま。up と同じ向きの v: 0)。上が変わった後の歩く速さ。
+inline Vec3 OnPlane(Vec3 v, Vec3 up) {
+    const Vec3 flat = v - up * Dot(v, up);
+    const float len = Length(flat);
+    return len > 1e-6f ? flat * (Length(v) / len) : Vec3{0, 0, 0};
+}
+// 上が `from` から `to` へ回ったとき、`v` を同じだけ回す (一番小さい回転)。上に垂直な基準の前を、星の上で運ぶ。
+inline Vec3 CarryAlong(Vec3 v, Vec3 from, Vec3 to) { return Quat::FromToRotation(from, to) * v; }
+// 上 `up` に垂直な長さ 1 の前: `forward` を面に写す。潰れた (上と同じ向き) ら `fallback` を写す。それも潰れたら決まった向き。
+inline Vec3 TangentForward(Vec3 forward, Vec3 up, Vec3 fallback) {
+    for (const Vec3 v : {forward, fallback}) {
+        const Vec3 flat = v - up * Dot(v, up);
+        if (Length(flat) > 1e-4f) return Normalize(flat);
+    }
+    const Vec3 side = std::fabs(up.x) < 0.6f ? Vec3{1, 0, 0} : Vec3{0, 0, 1};
+    return Normalize(Cross(side, up));
+}
+// 入力 (inX: 右 +、inY: 前 +) を、上 `up`・前 `forward` (上に垂直、長さ 1) の面の向きに。長さは 1 まで。
+// up = (0, 1, 0)・forward = カメラのヨーの前 なら CameraRelative と同じ。
+inline Vec3 PlaneRelative(float inX, float inY, Vec3 forward, Vec3 up) { return ClampLength(Cross(up, forward) * inX + forward * inY, 1.0f); }
+// 上 `up` のまわりに、前 `forward` を `target` の向きへ最大 `maxDegrees` 回した前 (どちらも上に垂直として扱う)。
+inline Vec3 TurnTowardsOnPlane(Vec3 forward, Vec3 target, Vec3 up, float maxDegrees) {
+    const Vec3 f = TangentForward(forward, up, target), t = TangentForward(target, up, forward);
+    const float angle = SignedAngle(f, t, up);
+    const float step = Math::Clamp(angle, -std::max(maxDegrees, 0.0f), std::max(maxDegrees, 0.0f));
+    return Normalize(Quat::AngleAxis(step, up) * f);
+}
+// 上 `up`・基準の前 `reference` (上に垂直) から、ヨーとピッチ (度。ピッチ + で下を向く) で見る向き (長さ 1)。
+// up = (0, 1, 0)・reference = (0, 0, 1) なら Forward(yaw, pitch) と同じ。
+inline Vec3 ForwardOnUp(Vec3 reference, Vec3 up, float yaw, float pitch) {
+    const Vec3 f = Quat::AngleAxis(yaw, up) * TangentForward(reference, up, {0, 0, 1});
+    return Normalize(Quat::AngleAxis(pitch, Cross(up, f)) * f);
+}
+// 遅れて追う点 (簡易カメラの「遅れの時間」と「離れてよい距離」): `pivot` を `target` へ遅れの時間 `time` で近づけ、まだ
+// `maxDistance` (0: 上限なし) より離れていたら、その距離の所まで引き寄せる (速く動いても離れすぎない)。
+inline Vec3 FollowWithin(Vec3 pivot, Vec3 target, float dt, float time, float maxDistance) {
+    Vec3 p = Lerp(pivot, target, SmoothFactor(dt, time));
+    const Vec3 lag = p - target;
+    const float gap = Length(lag);  // (far は Windows のマクロ)
+    if (maxDistance > 0 && gap > maxDistance) p = target + lag * (maxDistance / gap);
+    return p;
+}
+// 遅れて回る上の向き (「上の向きを合わせる時間」と「ずれてよい角度」): `up` を `target` へ時間 `time` で回し (球面の補間)、
+// まだ `maxDegrees` (0: 上限なし) よりずれていたら、その角度まで寄せる。どちらも長さ 1。
+inline Vec3 TurnUpWithin(Vec3 up, Vec3 target, float dt, float time, float maxDegrees) {
+    const float angle = Angle(up, target);
+    if (!(angle > 1e-4f)) return target;
+    float left = angle * (1.0f - SmoothFactor(dt, time));  // (残るずれ)
+    if (maxDegrees > 0) left = std::min(left, maxDegrees);
+    // target から up の方へ left だけ回した向き (up と target が反対向き: 決まった軸で)。
+    Vec3 axis = Cross(target, up);
+    if (Length(axis) < 1e-6f) axis = Cross(std::fabs(target.x) < 0.6f ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, target);
+    return Normalize(Quat::AngleAxis(left, axis) * target);
 }
 
 }  // namespace rm::easy

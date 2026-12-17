@@ -29,6 +29,7 @@ using game_production::SceneEntity;
 // 物理が作る形の線 (runtime/ShapeLines.h): シーンビューはテーマの色で。
 void SceneShapeLines(const Scene& scene, std::span<const int> selection, bool all, DebugDraw& out) {
     ShapeLines(scene, selection, all, {theme::SceneCollider(), theme::SceneTrigger(), theme::SceneColliderInactive()}, out);
+    GravityFieldLines(scene, selection, all, {theme::SceneArea(), theme::SceneAreaInner(), theme::SceneColliderInactive()}, out);
 }
 
 // デバッグ ▸ 物理: 再生中の物体と、触れているもの。
