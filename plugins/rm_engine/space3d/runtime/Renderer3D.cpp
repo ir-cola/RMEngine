@@ -125,6 +125,12 @@ struct ShadowMaps {
 
 }  // namespace
 
+// 絵ごとの向きの地図 (2026-12-17: 前はデバイスに 1 つで、シーンビュー・ゲームビュー・カメラのプレビューが別の所から見ると
+// 取り合って交互に全部描き直していた - docs/FIX_LIST.md 1)。要る数のタイルだけ作る。
+struct Renderer::OwnMaps {
+    ShadowMaps direction;
+};
+
 struct SkyProgram {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
@@ -336,9 +342,9 @@ struct Renderer::Shared {
     std::mutex materialMutex;
     std::unordered_map<std::string, std::weak_ptr<const MaterialProgram>> materials;
     // シャドウマップ (光から見た深度): 太陽のもの (1 枚、または kCascades 枚) と、点光源・スポットの
-    // もの (kLocalShadowSlices)。最初に要るときに作る。と、上からの地図 (雨・雪・濡れ:
-    // Lighting.h の PlanCover)。
-    ShadowMaps sun, local, directionMaps;
+    // もの (kLocalShadowSlices)。最初に要るときに作る。(上からの地図 (雨・雪・濡れ: Lighting.h の PlanCover) は
+    // レンダラーごと: Renderer::OwnMaps。)
+    ShadowMaps sun, local;
     UINT samples = 1;
 
     bool Init(Renderer& owner, std::string* error);
@@ -798,6 +804,7 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     }
     samples_ = 1;
     device_ = device;
+    ownMaps_.reset();  // (前のデバイスのもの)
     static std::atomic<uint64_t> next{0};
     id_ = ++next;
     shared_.reset();
@@ -2341,17 +2348,19 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     dm.size[0] = static_cast<float>(kCoverSize);
     dm.size[1] = static_cast<float>(mapCount);
     bool directionMaps = false;
-    if (mapCount > 0 && !mapOrder_.empty() && s.EnsureMaps(s.directionMaps, kDirectionMaps, kCoverSize)) {
+    if (!ownMaps_) ownMaps_ = std::make_shared<OwnMaps>();
+    ShadowMaps& coverMaps = ownMaps_->direction;
+    if (mapCount > 0 && !mapOrder_.empty() && s.EnsureMaps(coverMaps, mapCount, kCoverSize)) {
         directionMaps = true;
         for (uint32_t k = 0; k < mapCount; ++k) {
             const CoverPlan plan = PlanCover(eye, f.mapDirections[k]);
             CopyMatrix(dm.viewProj[k], plan.viewProj);
             dm.info[k][0] = 1;
-            dm.info[k][1] = static_cast<float>((k % s.directionMaps.cols) * kCoverSize);
-            dm.info[k][2] = static_cast<float>((k / s.directionMaps.cols) * kCoverSize);
+            dm.info[k][1] = static_cast<float>((k % coverMaps.cols) * kCoverSize);
+            dm.info[k][2] = static_cast<float>((k / coverMaps.cols) * kCoverSize);
             dm.info[k][3] = plan.range;
             const bool movingOnly = k < f.mapMovingOnly.size() && f.mapMovingOnly[k] != 0;
-            planMap(s.directionMaps, k, plan.viewProj, movingOnly ? mapMovingOrder_ : mapOrder_);
+            planMap(coverMaps, k, plan.viewProj, movingOnly ? mapMovingOrder_ : mapOrder_);
         }
     }
 
@@ -2956,7 +2965,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         // (向きの地図は別の区切りで測る: 天候の重さ)
         uint32_t passNow = kShadows;
         const auto passFor = [&](const MapWork& w) {
-            const uint32_t want = w.maps == &s.directionMaps ? kDirectionMapsPass : kShadows;
+            const uint32_t want = w.maps == &ownMaps_->direction ? kDirectionMapsPass : kShadows;
             if (want != passNow) {
                 pass.emplace(want);
                 passNow = want;
@@ -3088,7 +3097,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetSamplers(0, 1, &sampler);
     }
     // 向きの地図 (b6、t8) と、プラグインの面の数 (b5): モデルと、プラグインが描くもの用。
-    ID3D11ShaderResourceView* mapsSrv = directionMaps ? s.directionMaps.srv.Get() : nullptr;
+    ID3D11ShaderResourceView* mapsSrv = directionMaps ? ownMaps_->direction.srv.Get() : nullptr;
     ID3D11Buffer* extraCbs[2] = {s.surfaceCb.Get(), s.directionCb.Get()};
     ctx->PSSetShaderResources(8, 1, &mapsSrv);
     ctx->PSSetConstantBuffers(5, 2, extraCbs);

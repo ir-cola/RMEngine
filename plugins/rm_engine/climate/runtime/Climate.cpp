@@ -962,6 +962,12 @@ ClimateField::ClimateField(const game_production::Scene& scene, double later) {
     }
     const std::string t3 = reflect::TypeOf<space3d::Transform>().name, t2 = reflect::TypeOf<space2d::Transform2D>().name;
     const std::string z3 = reflect::TypeOf<ClimateZone>().name, z2 = reflect::TypeOf<ClimateZone2D>().name;
+    // 気候エリアの無いシーン (よくある): 階層をたどって置き場所を作らない (天候が 1 フレームに何度も聞く。2026-12-17: 物が
+    // 多いシーンでは、そのたびに全部の物の置き場所を作っていた - docs/FIX_LIST.md 1)。
+    const bool anyZone = std::any_of(scene.Entities().begin(), scene.Entities().end(), [&](const game_production::SceneEntity& e) {
+        return std::any_of(e.components.begin(), e.components.end(), [&](const game_production::Component& c) { return c.type == z3 || c.type == z2; });
+    });
+    if (!anyZone) return;
     struct Place {
         space3d::Mat4 world3;
         space2d::Mat3 world2;

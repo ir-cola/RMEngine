@@ -36,6 +36,10 @@ struct Precipitation {
 // (2026-11-20 また: 雨は減らす - どしゃぶりは粒より霧。雪はずっと多く)
 inline constexpr uint32_t kMaxRaindrops = 40000;
 inline constexpr uint32_t kMaxSnowflakes = 90000;
+// 1 粒は角 4 つ (三角形 2 つ: 0-1-2 と 0-2-3)。角の番号の並び (6 つずつ) を 1 度だけ作って使い回す: 角ごとの
+// 頂点シェーダー (向きの地図を読む: 重い) が、1 粒 6 回ではなく 4 回で済む (2026-12-17。docs/FIX_LIST.md 1 の 5)。
+inline constexpr uint32_t kMostFallQuads = kMaxRaindrops > kMaxSnowflakes ? kMaxRaindrops : kMaxSnowflakes;
+std::vector<uint32_t> FallQuadIndices(uint32_t quads);
 inline constexpr float kRainBox = 24.f;  // 箱の一辺 (ワールド単位)
 inline constexpr float kSnowBox = 18.f;
 // 風の流れはここまで来ると 0 からやり直す (ワールド単位): 両方の箱の倍数 (そこでは見た目が
@@ -53,6 +57,11 @@ struct FallSpeed {
 FallSpeed FallOf(Precipitation::Kind kind);
 // 風の中で平均してどちらへ行くか (長さ 1): 当たるものはそこから見る。
 Vec3 FallDirection(Precipitation::Kind kind, Vec3 wind);
+// 向きの地図の一覧 `ways` の中の、向き `way` (長さ 1) の地図の番号: 同じ向き (向きの差が kSameMapWay 度より小さい) の
+// 地図がもうあればそれ、無ければ足す。2026-12-17: 降る雪の向きと積もった雪の向き (WetWay) は同じ向きなのに別の地図で、
+// 同じ地図を 2 回描いていた (docs/FIX_LIST.md 1)。
+inline constexpr float kSameMapWay = 0.1f;
+int MapForWay(std::vector<Vec3>& ways, Vec3 way);
 
 inline constexpr int kPlaceGridPoints = kPlaceGrid * kPlaceGrid;
 // 粒と雪片のシェーダー: FallVS / FallPS (vs_4_0 / ps_4_0)。3D 空間の kColorHlsl と

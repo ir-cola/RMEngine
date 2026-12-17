@@ -671,6 +671,8 @@ private:
     template <class T>
     using Ptr = Microsoft::WRL::ComPtr<T>;
     std::shared_ptr<Shared> shared_;
+    struct OwnMaps;  // このレンダラーだけの向きの地図 (Renderer3D.cpp)
+    std::shared_ptr<OwnMaps> ownMaps_;
     Ptr<ID3D11Device> device_;
     uint64_t id_ = 0;
     uint64_t gpu_ = 0;  // GpuId

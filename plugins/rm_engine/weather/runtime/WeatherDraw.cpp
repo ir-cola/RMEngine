@@ -146,8 +146,7 @@ public:
             p.windZ = now.windZ;
             p.driftX = w->driftX;
             p.driftZ = w->driftZ;
-            p.map = static_cast<int>(directions_.size());
-            directions_.push_back(FallDirection(kind, wind));
+            p.map = MapForWay(directions_, FallDirection(kind, wind));
             falls_.push_back(p);
         }
         wet_ = WetNow(*w);
@@ -199,10 +198,7 @@ public:
         if (wet_.size() > kWetWays) wet_.resize(kWetWays);
         mapInfo_ = map && !wet_.empty() && UploadWetMap(f.gfx, *map) ? WetMapInfoOf(*map) : WetMapInfo{};
         wetMaps_.clear();
-        for (const WetWay& way : wet_) {
-            wetMaps_.push_back(static_cast<int>(directions_.size()));
-            directions_.push_back(way.way);
-        }
+        for (const WetWay& way : wet_) wetMaps_.push_back(MapForWay(directions_, way.way));  // (同じ向きは 1 枚: 降る雪と積もる雪)
         // 積雪は、各向きの地図が見ている所に積もる。足跡 (ゲームが動いている間だけ): 動く形を
         // 下から見たもの (それだけの専用の地図)。
         // (0.1 mm まで: 溶けて小さくなった最後の塊まで描く)
@@ -224,11 +220,8 @@ public:
             ++trailCount_;  // (新しい Play: まだ足跡なし)
         }
         trailFill_ = trailsOn_ ? SnowFallRate(now) * std::max(f.dt, 0.f) : 0.f;
-        if (anySnow_) {  // (雪が積もる先: 上の面、真下に向けて)
-            downMap_ = static_cast<int>(directions_.size());
-            directions_.push_back({0, -1, 0});
-        }
-        if (anySnow_ && trailsOn_) {
+        if (anySnow_) downMap_ = MapForWay(directions_, {0, -1, 0});  // (雪が積もる先: 上の面、真下に向けて)
+        if (anySnow_ && trailsOn_) {  // (動く形だけを見る地図: ほかとまとめない)
             upMap_ = static_cast<int>(directions_.size());
             directions_.push_back({0, 1, 0});
         }
@@ -328,6 +321,7 @@ private:
         vs_.Reset();
         ps_.Reset();
         cb_.Reset();
+        quadIndices_.Reset();
         blend_.Reset();
         raster_.Reset();
         failed_ = false;
@@ -340,6 +334,13 @@ private:
         cd.Usage = D3D11_USAGE_DEFAULT;
         cd.ByteWidth = sizeof(FallConstants);
         cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        // 粒の角の番号の並び (FallQuadIndices): いちばん多いときの分を 1 度だけ。
+        const std::vector<uint32_t> quads = FallQuadIndices(kMostFallQuads);
+        D3D11_BUFFER_DESC qd{};
+        qd.Usage = D3D11_USAGE_IMMUTABLE;
+        qd.ByteWidth = static_cast<UINT>(quads.size() * sizeof(uint32_t));
+        qd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA qdata{quads.data(), 0, 0};
         // 専用のステート (ExtraDraw は前の描画が残したものを受け取る: 光る粒は加算になる)。
         D3D11_BLEND_DESC bl{};
         bl.RenderTarget[0].BlendEnable = TRUE;
@@ -358,7 +359,8 @@ private:
         if (!Compile(text, "FallVS", "vs_4_0", vs, error) || !Compile(text, "FallPS", "ps_4_0", ps, error) ||
             FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_)) ||
             FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_)) ||
-            FAILED(device->CreateBuffer(&cd, nullptr, &cb_)) || FAILED(device->CreateBlendState(&bl, &blend_)) ||
+            FAILED(device->CreateBuffer(&cd, nullptr, &cb_)) || FAILED(device->CreateBuffer(&qd, &qdata, &quadIndices_)) ||
+            FAILED(device->CreateBlendState(&bl, &blend_)) ||
             FAILED(device->CreateRasterizerState(&rd, &raster_))) {
             log::Error("雨・雪を描く準備ができません: {}", error);
             vs_.Reset();
@@ -548,7 +550,7 @@ private:
     // 目のまわりの雨や雪: 透けて、深度テストをし、深度は書かない (ExtraDraw の描き方と同じ)。
     // 頂点シェーダーで、その向きの向きの地図を読む: どこで当たるか。
     void DrawFall(const space3d::ExtraDrawContext& dc, const Precipitation& p) {
-        const uint32_t count = PrecipitationCount(p);
+        const uint32_t count = std::min(PrecipitationCount(p), kMostFallQuads);
         if (count == 0 || !vs_) return;
         const bool snow = p.kind == Precipitation::Kind::Snow;
         const FallSpeed speed = FallOf(p.kind);
@@ -609,10 +611,12 @@ private:
         ctx->OMSetBlendState(blend_.Get(), factor, 0xFFFFFFFF);
         ctx->RSSetState(raster_.Get());
         ctx->IASetInputLayout(nullptr);  // (頂点は番号から作る)
+        ctx->IASetIndexBuffer(quadIndices_.Get(), DXGI_FORMAT_R32_UINT, 0);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs_.Get(), nullptr, 0);
         ctx->PSSetShader(ps_.Get(), nullptr, 0);
-        ctx->Draw(count * 6, 0);
+        ctx->DrawIndexed(count * 6, 0, 0);
+        ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
         ID3D11Buffer* none = nullptr;
         ID3D11ShaderResourceView* noTexture = nullptr;
         ctx->VSSetConstantBuffers(4, 1, &none);
@@ -964,7 +968,7 @@ private:
     bool layerFailed_ = false;
     Ptr<ID3D11VertexShader> vs_;
     Ptr<ID3D11PixelShader> ps_;
-    Ptr<ID3D11Buffer> cb_;
+    Ptr<ID3D11Buffer> cb_, quadIndices_;
     Ptr<ID3D11BlendState> blend_;
     Ptr<ID3D11RasterizerState> raster_;
     uint64_t generation_ = ~uint64_t{0};

@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "天候: 雨・雪のときにシーンビューが重くなるのを直しました。カメラを動かしても降る向きの地図を毎回描き直さず、同じ向きは 1 枚にまとめ、シーンビューとゲームビューで取り合わないようにしました。物が多いときの当たる形の集め方も速くしました",
+          "en": "Weather: fixed the Scene view slowing down with rain or snow. Moving the camera no longer redraws the fall-direction maps every frame, the same direction shares one map, and the Scene and Game views no longer fight over them. Collecting shapes in large scenes is faster too"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [
