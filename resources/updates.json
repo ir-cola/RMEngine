@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.237",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "Play のカクつきを直しました: 地形の草の生やす場所を、描くコマの中ではなく作業スレッドで作ります (近い区画から。できるまでは前の草のまま)。草の多い地形で、カメラが動くと時々 40 ms を超えていたコマが無くなりました",
+          "en": "Fixed Play stutter: terrain grass placements are now made on worker threads instead of inside the frame (nearest blocks first; the old grass stays until they are ready). On grassy terrain, frames no longer spike past 40 ms when the camera moves"
+        }
+      ]
+    },
+    {
       "version": "0.0.236",
       "date": "2026-12-17",
       "items": [
