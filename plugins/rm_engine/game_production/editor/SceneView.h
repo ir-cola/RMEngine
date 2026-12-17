@@ -147,6 +147,8 @@ struct ViewPanelInfo {
     std::unique_ptr<SceneView> (*create)() = nullptr;
     // 開いていなくても作って、毎フレーム SceneView::Background を呼ぶ (ナビ: 自動で焼き直すをタブを閉じていても)。
     bool background = false;
+    // ヘルプのページの ID (editor::HelpPage)。タブの右クリックのメニューに「ヘルプ」。null: 無し。
+    const char* help = nullptr;
 };
 
 // PluginRegistry の口: 中身は CreateItemInfo (static)。プラグインが階層の右クリックメニュー

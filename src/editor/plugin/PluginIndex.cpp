@@ -166,6 +166,56 @@ const IndexPackage* NewestFitting(const IndexPlugin& plugin, std::string_view en
     return best;
 }
 
+DownloadPlan PlanPluginDownload(const PluginIndex& index, const PluginId& target, std::string_view engineVersion,
+                                const std::function<RequirementPlace(const PluginId&)>& where) {
+    DownloadPlan plan;
+    std::vector<PluginId> visiting, done;
+    auto contains = [](const std::vector<PluginId>& list, const PluginId& id) { return std::find(list.begin(), list.end(), id) != list.end(); };
+    auto addOnce = [&](std::vector<PluginId>& list, const PluginId& id) {
+        if (!contains(list, id)) list.push_back(id);
+    };
+    // `id` を一覧から落とす (前提を先に)。
+    auto visit = [&](auto& self, const PluginId& id) -> void {
+        if (contains(done, id) || contains(visiting, id)) return;  // (済み・堂々巡り: 同じ組で入る)
+        const auto it = std::find_if(index.plugins.begin(), index.plugins.end(), [&](const IndexPlugin& p) { return p.id == id; });
+        const IndexPackage* pkg = it != index.plugins.end() ? NewestFitting(*it, engineVersion, false) : nullptr;
+        if (!pkg) {
+            addOnce(plan.missing, id);
+            return;
+        }
+        visiting.push_back(id);
+        for (const PluginId& req : pkg->requirements) {
+            switch (where(req)) {
+                case RequirementPlace::Enabled: break;
+                case RequirementPlace::Engine: addOnce(plan.fromEngine, req); break;
+                case RequirementPlace::Elsewhere: self(self, req); break;
+            }
+        }
+        visiting.pop_back();
+        done.push_back(id);
+        plan.downloads.push_back({&*it, pkg});
+        plan.totalBytes += pkg->size;
+    };
+    visit(visit, target);
+    if (!plan.missing.empty()) {
+        plan.downloads.clear();  // (入れられない物があれば何も落とさない)
+        plan.totalBytes = 0;
+    }
+    return plan;
+}
+
+float DownloadFraction(std::span<const uint64_t> sizes, size_t step, uint64_t gotInStep) {
+    uint64_t total = 0, before = 0;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        total += sizes[i];
+        if (i < step) before += sizes[i];
+    }
+    if (total == 0) return step >= sizes.size() ? 1.f : 0.f;
+    const uint64_t cap = step < sizes.size() ? sizes[step] : 0;
+    const double got = static_cast<double>(before + std::min(gotInStep, cap));
+    return static_cast<float>(std::clamp(got / static_cast<double>(total), 0.0, 1.0));
+}
+
 std::string ResolveUrl(std::string_view base, std::string_view ref) {
     const bool absolute = StartsWithNoCase(ref, "http://") || StartsWithNoCase(ref, "https://") || StartsWithNoCase(ref, "file:") ||
                           (ref.size() >= 2 && ref[1] == ':') || StartsWithNoCase(ref, "\\\\");

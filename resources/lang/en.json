@@ -520,7 +520,6 @@
   "新しい版 {} (今は {})": "New version {} (you have {})",
   "新しい版 {} があります": "Version {} is available",
   "絶対パスです": "It is an absolute path",
-  "先に次の前提プラグインを入れてください。": "Install these required plugins first.",
   "大きさが一覧と違います ({} バイト)": "The size differs from the list ({} bytes)",
   "大きすぎます": "Too large",
   "中身が一覧と違います (SHA-256 が合いません)。途中で壊れたか、書き換えられています": "The contents differ from the list (SHA-256 does not match). It was broken on the way or changed",
@@ -588,5 +587,12 @@
   "字幕の文": "Caption",
   "この音が鳴ると字幕の帯に「[足音]」のように出す文 (プラグイン「アクセシビリティ」で、遊ぶ人が「音の字幕も出す」をオンにしたとき)。空: 出さない": "Text shown in the subtitle bar like \"[footsteps]\" when this sound plays (with the Accessibility plugin, when players turn on \"Sound captions\"). Empty: none.",
   "誰の音か": "Whose sound",
-  "字幕の前に付ける名前 (犬・扉 など。空: なし)": "Name put before the caption (dog, door, ... Empty: none)."
+  "字幕の前に付ける名前 (犬・扉 など。空: なし)": "Name put before the caption (dog, door, ... Empty: none).",
+  "説明は日本語です (スクリプトのヘッダーのコメントをそのまま出しています)。": "This description is in Japanese (it is the comment of the script header, shown as it is).",
+  "Visual Studio で開く": "Open in Visual Studio",
+  "ヘッダー {} が見つかりません。": "Header {} was not found.",
+  "次の前提プラグインが、このエンジンにもダウンロードの一覧にもありません。": "These required plugins are neither in this engine nor in the download list.",
+  "前提プラグイン {} : {}": "Required plugin {}: {}",
+  "{} を落としています ({} / {})": "Downloading {} ({} / {})",
+  "落としています {}%": "Downloading {}%"
 }

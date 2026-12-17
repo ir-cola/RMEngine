@@ -5,6 +5,7 @@
 
 #include "base/Json.h"
 #include "core/reflect/Data.h"
+#include "editor/widgets/RowDrag.h"
 #include "rm_engine/animation/runtime/Blend.h"
 #include "rm_engine/animation/runtime/Condition.h"
 #include "rm_engine/animation/runtime/Controller.h"
@@ -213,4 +214,60 @@ RM_TEST(Animation_BlendWeights) {
     CHECK(w.size() == 1 && w[0] == 1);
     animation::BlendWeights2D(std::vector<Vec2>{{0, 0}, {4, 0}}, {}, {1, 9}, w);
     CHECK(same(w[0], 0.75f) && same(w[1], 0.25f));
+}
+
+// 上の行に隠れて当たらない行 (タブの警告)。
+RM_TEST(Animation_HiddenRules) {
+    AnimController a;
+    auto state = [&](const char* name, StateExit exit) {
+        AnimState s;
+        s.name = name;
+        s.exit = exit;
+        a.states.push_back(s);
+    };
+    state("Idle", StateExit::Free);
+    state("Move", StateExit::Free);
+    state("Jump", StateExit::Own);
+    state("Attack", StateExit::OwnUntilEnd);
+    auto rule = [&](const char* from, const char* cond, const char* to, bool interrupt = false) {
+        AnimRule r;
+        r.from = from;
+        r.condition = cond;
+        r.to = to;
+        r.interrupt = interrupt;
+        a.rules.push_back(r);
+    };
+    rule("", "", "Idle");                  // 0: どこでも (いつも)
+    rule("", "speed > 0.1", "Move");       // 1: 0 に隠れる (0 を調べる所では必ず 0 が先)
+    rule("Jump", "grounded", "Idle");      // 2: Jump は「自分のルールだけ」で 0 は調べない: 隠れない
+    rule("", "hp<=0", "Idle", true);       // 3: ⚡ (Jump でも調べる): 0 は Jump で調べないので隠れない
+    rule("", "hp <= 0", "Move", true);     // 4: 3 と同じ式 (空白は見ない): 3 に隠れる
+    rule("Move", "x", "Idle");             // 5: 0 に隠れる
+    rule("", "", "Nothing");               // 6: 当たらない行 (無い状態): 隠れているとは言わない
+    rule("", "(", "Idle");                 // 7: 式の間違い: 言わない
+    rule("Jump", "y", "Idle");             // 8: 7 は当たらないので隠さない。2 は式が違う: 隠れない
+    const CompiledController c = Compile(a);
+    const std::vector<int> hidden = HiddenRules(c, a.rules);
+    CHECK((hidden == std::vector<int>{-1, 0, -1, -1, 3, 0, -1, -1, -1}));
+    // 「終わるまで自分のルールだけ」: 終わった後だけ調べる行も、0 は同じときに調べるので隠れる。
+    // 逆に、0 が ⚡ でない「どこでも」でも、元が Attack の行は Attack の終わる前に 0 が調べられないので隠れない。
+    a.rules = {};
+    rule("", "", "Idle");
+    rule("Attack", "z", "Move");
+    const CompiledController c2 = Compile(a);
+    CHECK((HiddenRules(c2, a.rules) == std::vector<int>{-1, -1}));
+}
+
+// 行のドラッグの並べ替え (インスペクターの配列・ルールの行)。
+RM_TEST(Animation_RowDragSlots) {
+    const float tops[] = {0.f, 30.f, 60.f};
+    CHECK(rm::editor::w::DropSlot(tops, 30.f, -5.f) == 0);
+    CHECK(rm::editor::w::DropSlot(tops, 30.f, 16.f) == 1);
+    CHECK(rm::editor::w::DropSlot(tops, 30.f, 200.f) == 3);
+    CHECK(!rm::editor::w::MovedTo(1, 1) && !rm::editor::w::MovedTo(1, 2));  // (自分の前・後ろ: 動かない)
+    CHECK(rm::editor::w::MovedTo(0, 3) == 2u && rm::editor::w::MovedTo(2, 0) == 0u);
+    std::vector<int> list{10, 20, 30};
+    CHECK(rm::editor::w::MoveToSlot(list, 0, 3) && (list == std::vector<int>{20, 30, 10}));
+    CHECK(rm::editor::w::MoveToSlot(list, 2, 0) && (list == std::vector<int>{10, 20, 30}));
+    CHECK(!rm::editor::w::MoveToSlot(list, 1, 2) && !rm::editor::w::MoveToSlot(list, 5, 0));
 }

@@ -3,6 +3,11 @@
 
 #include "Test.h"
 
+#include "core/paint/CircleCells.h"
+
+#include <cmath>
+#include <vector>
+
 #include "core/reflect/Data.h"
 #include "rm_engine/climate/runtime/Climate.h"
 #include "rm_engine/climate/runtime/ScriptClimate.h"
@@ -798,4 +803,34 @@ RM_TEST(Climate_CloudSnows) {
         CloudMapFor(big, ClimateField(sc), {0, 0, 0});
         CHECK(big.snows.empty());
     }
+}
+
+// 丸い筆の計算 (核の core/paint/CircleCells: 気候の筆と後の地形の筆が使う)。
+RM_TEST(Paint_CircleCells) {
+    using rm::paint::Cell;
+    // 半径 1.2・マス 1 の真ん中 (0.5, 0.5): 真ん中と上下左右の 5 マス (斜めの真ん中は 1.41 で外)。
+    const rm::paint::CircleBox box = rm::paint::CircleBounds(0.5f, 0.5f, 1.2f, 1.f);
+    CHECK(box.middle == (Cell{0, 0}) && box.mn == (Cell{-1, -1}) && box.mx == (Cell{1, 1}));
+    std::vector<Cell> cells;
+    int middles = 0;
+    rm::paint::ForCircleCells(0.5f, 0.5f, 1.2f, 1.f, box.mn, box.mx, [&](Cell c, double, bool middle) {
+        cells.push_back(c);
+        middles += middle ? 1 : 0;
+    });
+    CHECK((cells == std::vector<Cell>{{0, -1}, {-1, 0}, {0, 0}, {1, 0}, {0, 1}}) && middles == 1);
+    // 小さな円: 真ん中のマスだけはいつも
+    cells.clear();
+    const rm::paint::CircleBox tiny = rm::paint::CircleBounds(-0.1f, 3.9f, 0.01f, 1.f);
+    rm::paint::ForCircleCells(-0.1f, 3.9f, 0.01f, 1.f, tiny.mn, tiny.mx, [&](Cell c, double, bool middle) {
+        if (middle) cells.push_back(c);
+    });
+    CHECK((cells == std::vector<Cell>{{-1, 3}}));
+    // 数でない半径は 0、遠すぎる座標は止める
+    CHECK(rm::paint::CircleBounds(0.f, 0.f, std::nanf(""), 1.f).mn == (Cell{0, 0}));
+    CHECK(rm::paint::FloorCell(1e30) == rm::paint::kCellEdge && rm::paint::FloorCell(-1e30) == -rm::paint::kCellEdge);
+    // 押す回数: 半径の 3 割ごと (マスの半分より細かくしない)
+    CHECK(rm::paint::StampCount(0.f, 0.f, 10.f, 1.f) == 1);
+    CHECK(rm::paint::StampCount(6.f, 8.f, 10.f, 1.f) == 4);   // (10 / 3 = 3.33)
+    CHECK(rm::paint::StampCount(10.f, 0.f, 0.f, 1.f) == 20);  // (半径 0: マスの半分ごと)
+    CHECK(rm::paint::StampCount(1e9f, 0.f, 0.f, 1.f) == 10000);
 }

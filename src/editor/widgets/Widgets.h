@@ -161,6 +161,8 @@ struct RowLook {
     bool flat = false;    // 四角で、端から端まで: 線で区切ったリストの行 (Hub のページ、プロジェクトの一覧)
 };
 void DrawRow(ui::Context& c, const ui::Rect& r, RowLook look);
+// 並べ替えのドラッグで落とす所の線 (高さ `y` の横線。RowDrag.h の DropSlot の行の上端)。
+void DrawInsertLine(ui::Context& c, float x, float y, float width);
 // 並びの 1 つのタイル (アセット パネルの右側): 選んだもの / マウスの下のものの面。行と同じ色で、
 // 棒の代わりに、キーを受け取っている間は選んだタイルをアクセントで縁取る。
 void DrawTile(ui::Context& c, const ui::Rect& r, bool selected, bool hovered, bool focused = true);

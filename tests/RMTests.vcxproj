@@ -264,6 +264,7 @@
     <ClCompile Include="..\src\editor\hub\Updates.cpp" />
     <ClCompile Include="..\src\editor\help\HelpDoc.cpp" />
     <ClCompile Include="..\src\editor\help\HelpTree.cpp" />
+    <ClCompile Include="..\src\editor\help\HelpLibrary.cpp" />
     <ClCompile Include="..\src\editor\widgets\ThemeFile.cpp" />
     <ClCompile Include="..\src\editor\widgets\PickTree.cpp" />
     <ClCompile Include="..\src\editor\widgets\FolderWindow.cpp" />
@@ -448,6 +449,7 @@
     <ClCompile Include="..\plugins\rm_engine\climate\runtime\Climate.cpp" />
     <ClCompile Include="..\src\core\paint\Runs.cpp" />
     <ClCompile Include="..\src\core\paint\GridPaint.cpp" />
+    <ClCompile Include="..\src\core\paint\CircleCells.cpp" />
     <ClCompile Include="..\src\core\paint\Raster.cpp" />
     <ClCompile Include="..\src\core\paint\Stroke.cpp" />
     <ClCompile Include="..\src\core\paint\Adjust.cpp" />

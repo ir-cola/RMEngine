@@ -33,7 +33,11 @@ struct PluginCatalog {
     std::string url;                   // 読んだ所 (zip の相対 URL はここから)
     std::optional<PluginIndex> index;
     std::wstring error;                // Failed のとき
-    std::optional<PluginId> downloading;  // 今落としている物
+    std::optional<PluginId> downloading;  // 今落としている物 (押したもの。前提も一緒に落とす)
+    // 落とす途中の進み具合 (Hub の行のバー): 0..1、いくつ目か / いくつか、今落としている物の名前。
+    float progress = 0;
+    size_t progressStep = 0, progressCount = 0;
+    std::string progressName;
 };
 
 struct LaunchOptions {
@@ -70,7 +74,8 @@ public:
     // 今のプラグインで出す「ダウンロードできる物」(PluginOffers)。一覧が無ければ空。
     std::vector<PluginOffer> PluginOffersNow() const;
     // Hub だけ: 一覧の `id` の一番新しい合う版を落として入れる (Worker)。終わると読み直し、だめなら
-    // Hub にエラーを出す。前提がこのエンジンにあって入っていなければ一緒に入れる。
+    // Hub にエラーを出す。前提がこのエンジンにあって入っていなければ一緒に入れ、一覧にしか無い前提は
+    // 一緒に落とす (PlanPluginDownload)。落とす途中の進み具合は catalog の progress。
     void DownloadPlugin(const PluginId& id);
     void RequestHub(std::string errorMessage = {});
     void RequestQuit();
@@ -106,11 +111,16 @@ private:
     void StartCatalog();
     // 落とし終えた物を置く (エディターが開いていない間だけ。開いていれば Hub に戻ったとき)。
     void ApplyDownloadIfReady();
-    struct FinishedDownload {
+    struct DownloadItem {  // 落として置く物 1 つ (前提が先、押した物が最後)
         PluginId id;
         std::string version, sha256, url;
+        uint64_t size = 0;
         std::filesystem::path folder;
-        std::wstring error;  // 空: 落として展開できた
+    };
+    struct FinishedDownload {
+        PluginId id;                       // 押した物
+        std::vector<DownloadItem> items;   // 落として展開できた物 (この順に置く)
+        std::wstring error;                // 空: 全部落として展開できた
         std::vector<PluginId> requirements;  // 一緒に入れる、このエンジンにある前提
     };
     std::optional<FinishedDownload> finishedDownload_;

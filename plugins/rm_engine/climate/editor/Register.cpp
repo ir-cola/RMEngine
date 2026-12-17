@@ -4,6 +4,7 @@
 #include "rm_engine/climate/editor/ZoneLines.h"
 
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "editor/widgets/Theme.h"
 #include "rm_engine/climate/runtime/Climate.h"
 #include "rm_engine/game_production/editor/SceneView.h"
@@ -121,7 +122,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     static const game_production::SceneLinesInfo kLines{&ZoneLines};
     registry.Contribute(game_production::kSceneLinesPoint, kLines);
     // 「気候」タブ: シーンを真上から見た地図に気候を塗る・天候を変える (ClimateTab.h)。
-    static const game_production::ViewPanelInfo kTab{"climate", editor::TrKey(L"気候"), &CreateClimateTab};
+    static const game_production::ViewPanelInfo kTab{"climate", editor::TrKey(L"気候"), &CreateClimateTab, false, editor::HelpPage("rm_engine/climate")};
     registry.Contribute(game_production::kViewPanelPoint, kTab);
 }
 

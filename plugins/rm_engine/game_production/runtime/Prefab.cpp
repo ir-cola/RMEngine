@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <format>
+#include <limits>
 #include <unordered_set>
 
 namespace rm::game_production {
@@ -37,14 +38,33 @@ bool InsideNested(const Scene& scene, const SceneEntity& e, int root) {
     return false;
 }
 
-json::Value FieldOverride(int source, const std::string& component, size_t index, const char* field, json::Value value) {
+// 上書きが指す部品: {"component": 型, "key": 部品の変わらない番号}。エンティティ自身のフィールドは
+// component が "" で番号は無い。
+json::Value ComponentRef(int source, const std::string& component, uint32_t key) {
     json::Value o = json::Value::MakeObject();
-    o.Set("source", source);
+    if (source > 0) o.Set("source", source);
     o.Set("component", component);
-    o.Set("index", static_cast<int64_t>(index));
+    if (!component.empty()) o.Set("key", static_cast<int64_t>(key));
+    return o;
+}
+
+json::Value FieldOverride(int source, const std::string& component, uint32_t key, const char* field, json::Value value) {
+    json::Value o = ComponentRef(source, component, key);
     o.Set("field", field);
     o.Set("value", std::move(value));
     return o;
+}
+
+// 上書き `o` が指す `e` の部品。"key" (部品の変わらない番号) で探す。前の版の上書きは "index" (型の中の
+// 何番目) を持つ: そのときの並びの何番目で探す (前と同じ意味)。
+Component* ComponentOf(SceneEntity& e, const json::Value& o) {
+    const std::string& type = o.Get("component").AsString();
+    if (const json::Value* key = o.Find("key")) {
+        const int64_t k = key->AsInt(0);
+        return k > 0 && k <= std::numeric_limits<uint32_t>::max() ? e.FindComponentByKey(type, static_cast<uint32_t>(k)) : nullptr;
+    }
+    const int64_t nth = o.Get("index").AsInt(0);
+    return nth >= 0 ? e.FindComponent(type, static_cast<size_t>(nth)) : nullptr;
 }
 
 }  // namespace
@@ -197,16 +217,11 @@ json::Value Overrides(const Scene& scene, int root, const json::Value& prefab, s
             json::Value now = reflect::SaveField(f, &e.data, &e.unknowns);
             if (isRoot || now != reflect::SaveField(f, &pe.data, nullptr)) fields.Push(FieldOverride(src, "", 0, f.name, std::move(now)));
         }
-        // Prefab の部品: 変えたフィールド、または置いた側では無くなったもの。
+        // Prefab の部品 (同じ変わらない番号の部品と比べる): 変えたフィールド、または置いた側では無くなったもの。
         for (const Component& pc : pe.components) {
-            const size_t nth = pe.NthOf(pc);
-            const Component* ec = e.FindComponent(pc.type, nth);
+            const Component* ec = e.FindComponentByKey(pc.type, pc.key);
             if (!ec) {
-                json::Value o = json::Value::MakeObject();
-                o.Set("source", src);
-                o.Set("component", pc.type);
-                o.Set("index", static_cast<int64_t>(nth));
-                removedComps.Push(std::move(o));
+                removedComps.Push(ComponentRef(src, pc.type, pc.key));
                 continue;
             }
             if (!ec->Known() || !pc.Known()) continue;  // 今は出ていない型: Prefab に従う
@@ -215,33 +230,28 @@ json::Value Overrides(const Scene& scene, int root, const json::Value& prefab, s
                 if (f.transient) continue;
                 json::Value now = reflect::SaveField(f, ec->value.Get(), &ec->unknowns);
                 if (always || now != reflect::SaveField(f, pc.value.Get(), &pc.unknowns)) {
-                    fields.Push(FieldOverride(src, pc.type, nth, f.name, std::move(now)));
+                    fields.Push(FieldOverride(src, pc.type, pc.key, f.name, std::move(now)));
                 }
             }
         }
         // 置いた側にあって、Prefab に無い部品。
         for (const Component& ec : e.components) {
-            if (pe.FindComponent(ec.type, e.NthOf(ec))) continue;
+            if (pe.FindComponentByKey(ec.type, ec.key)) continue;
             json::Value o = json::Value::MakeObject();
             o.Set("source", src);
             o.Set("component", Scene::SaveComponent(ec));
             added.Push(std::move(o));
         }
         // 両方にある部品の順番。置いた側の順番が違うとき。
-        auto key = [](const std::string& type, size_t nth) { return type + "#" + std::to_string(nth); };
-        std::vector<std::string> mine, theirs;
+        std::vector<uint32_t> mine, theirs;
         json::Value order = json::Value::MakeArray();
         for (const Component& ec : e.components) {
-            const size_t nth = e.NthOf(ec);
-            if (!pe.FindComponent(ec.type, nth)) continue;
-            mine.push_back(key(ec.type, nth));
-            json::Value k = json::Value::MakeObject();
-            k.Set("component", ec.type);
-            k.Set("index", static_cast<int64_t>(nth));
-            order.Push(std::move(k));
+            if (!pe.FindComponentByKey(ec.type, ec.key)) continue;
+            mine.push_back(ec.key);
+            order.Push(ComponentRef(0, ec.type, ec.key));
         }
         for (const Component& pc : pe.components) {
-            if (e.FindComponent(pc.type, pe.NthOf(pc))) theirs.push_back(key(pc.type, pe.NthOf(pc)));
+            if (e.FindComponentByKey(pc.type, pc.key)) theirs.push_back(pc.key);
         }
         if (mine != theirs) {
             json::Value o = json::Value::MakeObject();
@@ -543,33 +553,33 @@ bool Scene::ApplyPrefab(int root, const json::Value& prefab, const json::Value& 
             if (comp.empty()) {
                 const reflect::FieldDesc* f = FieldNamed(reflect::TypeOf<Entity>(), name);
                 if (f && PrefabField(*f)) reflect::LoadField(*f, &e.data, o.Get("value"), &e.unknowns, warnings);
-            } else if (Component* c = e.FindComponent(comp, static_cast<size_t>(o.Get("index").AsInt(0))); c && c->Known()) {
+            } else if (Component* c = ComponentOf(e, o); c && c->Known()) {
                 if (const reflect::FieldDesc* f = FieldNamed(*c->value.Type(), name)) {
                     reflect::LoadField(*f, c->value.Get(), o.Get("value"), &c->unknowns, warnings);
                 }
             }
         }
-        std::vector<std::pair<std::string, size_t>> gone;
+        // 消した部品 (先に全部を探してから消す: 前の版の "index" は、消す前の Prefab の並びの何番目)。
+        std::unordered_set<const Component*> gone;
         for (const auto& o : overrides.Get("removedComponents").Items()) {
-            if (o.Get("source").AsInt(0) == key) gone.emplace_back(o.Get("component").AsString(), static_cast<size_t>(o.Get("index").AsInt(0)));
+            if (o.Get("source").AsInt(0) != key) continue;
+            if (const Component* c = ComponentOf(e, o)) gone.insert(c);
         }
-        std::sort(gone.begin(), gone.end(), [](const auto& a, const auto& b) { return a.second > b.second; });  // あとのものを先に
-        for (const auto& [type, nth] : gone) {
-            if (const Component* c = e.FindComponent(type, nth)) e.components.erase(e.components.begin() + (c - e.components.data()));
-        }
+        std::erase_if(e.components, [&](const Component& c) { return gone.contains(&c); });
         for (const auto& o : overrides.Get("addedComponents").Items()) {
             if (o.Get("source").AsInt(0) != key) continue;
             const json::Value& cj = o.Get("component");
             const std::string type = cj.Get("type").AsString();
             e.components.push_back(LoadComponent(cj, !e.FindComponent(type) || AllowsMultiple(type), e.data.name, warnings));
         }
+        e.NumberComponents();  // 足した部品の番号が Prefab の部品と重なった (Prefab が後から足した) ときは、足した方に新しい番号
         // 置いた側の部品の順番 (持っている枠を、その順番で埋める)。
         for (const auto& o : overrides.Get("componentOrder").Items()) {
             if (o.Get("source").AsInt(0) != key) continue;
             std::vector<size_t> slots;
             std::vector<Component*> inOrder;
             for (const auto& k : o.Get("order").Items()) {
-                Component* c = e.FindComponent(k.Get("component").AsString(), static_cast<size_t>(k.Get("index").AsInt(0)));
+                Component* c = ComponentOf(e, k);
                 if (!c || std::find(inOrder.begin(), inOrder.end(), c) != inOrder.end()) continue;
                 inOrder.push_back(c);
                 slots.push_back(static_cast<size_t>(c - e.components.data()));

@@ -1,5 +1,7 @@
 #include "rm_engine/climate/runtime/Climate.h"
 
+#include "core/paint/CircleCells.h"
+
 #include <algorithm>
 #include <charconv>
 #include <climits>
@@ -114,11 +116,8 @@ namespace {
 
 float CellSizeOf(float s) { return std::isfinite(s) ? std::clamp(s, kMinCellSize, kMaxCellSize) : 4.f; }
 
-constexpr int kCellEdge = 1000000000;  // マスの番号はこの中 (幅を足しても int があふれない)
-int FloorCell(double v) {
-    const double f = std::floor(v);
-    return f < -kCellEdge ? -kCellEdge : f > kCellEdge ? kCellEdge : static_cast<int>(f);
-}
+using paint::FloorCell;  // (マスの番号: 核の 1 か所。core/paint/CircleCells.h)
+using paint::kCellEdge;
 
 size_t CellIndex(int i, int j, int width) { return static_cast<size_t>(j) * static_cast<size_t>(width) + static_cast<size_t>(i); }
 
@@ -253,27 +252,20 @@ float CloudsOfCell(int cell) { return cell > 0 ? static_cast<float>(std::min(cel
 bool PaintCircle(PaintGrid& g, float cellSize, Vec2 center, float radius, int id) {
     if (!std::isfinite(center.x) || !std::isfinite(center.y)) return false;
     const float cs = CellSizeOf(cellSize);
-    const float r = std::isfinite(radius) ? std::max(radius, 0.f) : 0.f;
-    const int mx = FloorCell(center.x / cs), mz = FloorCell(center.y / cs);  // 真ん中のマス
-    int x0 = std::min(FloorCell((center.x - r) / cs), mx), x1 = std::max(FloorCell((center.x + r) / cs), mx);
-    int z0 = std::min(FloorCell((center.y - r) / cs), mz), z1 = std::max(FloorCell((center.y + r) / cs), mz);
+    const paint::CircleBox box = paint::CircleBounds(center.x, center.y, radius, cs);  // (どのマスを塗るかは核の丸い筆)
+    int x0 = box.mn.x, x1 = box.mx.x, z0 = box.mn.y, z1 = box.mx.y;
     id = std::max(id, 0);
     if (id == 0) {  // 消す: 今の長方形の中だけ
         if (g.Empty()) return false;
         x0 = std::max(x0, g.cellX), z0 = std::max(z0, g.cellZ);
         x1 = std::min(x1, g.cellX + g.width - 1), z1 = std::min(z1, g.cellZ + g.depth - 1);
-    } else if (!GrowTo(g, x0, z0, x1, z1, mx, mz)) {
+    } else if (!GrowTo(g, x0, z0, x1, z1, box.middle.x, box.middle.y)) {
         return false;
     }
     bool changed = false;
-    const double r2 = static_cast<double>(r) * r;
-    for (int z = z0; z <= z1; ++z) {
-        for (int x = x0; x <= x1; ++x) {
-            const double dx = (x + 0.5) * cs - center.x, dz = (z + 0.5) * cs - center.y;
-            if (dx * dx + dz * dz > r2 && !(x == mx && z == mz)) continue;
-            changed = SetCell(g, x, z, id) || changed;
-        }
-    }
+    paint::ForCircleCells(center.x, center.y, radius, cs, {x0, z0}, {x1, z1}, [&](paint::Cell c, double, bool) {
+        changed = SetCell(g, c.x, c.y, id) || changed;
+    });
     return changed;
 }
 
@@ -437,25 +429,17 @@ bool PaintCircleSoft(PaintGrid& g, float cellSize, Vec2 center, float radius, fl
     if (CloudCellOf(amount) < 2) return false;  // (1 % より薄い: 塗らない)
     const float cs = CellSizeOf(cellSize);
     const float r = std::isfinite(radius) ? std::max(radius, 0.f) : 0.f;
-    const int mx = FloorCell(center.x / cs), mz = FloorCell(center.y / cs);  // 真ん中のマス (いつも濃さのまま)
-    int x0 = std::min(FloorCell((center.x - r) / cs), mx), x1 = std::max(FloorCell((center.x + r) / cs), mx);
-    int z0 = std::min(FloorCell((center.y - r) / cs), mz), z1 = std::max(FloorCell((center.y + r) / cs), mz);
-    if (!GrowTo(g, x0, z0, x1, z1, mx, mz)) return false;
-    const double r2 = static_cast<double>(r) * r;
+    const paint::CircleBox box = paint::CircleBounds(center.x, center.y, r, cs);  // (真ん中のマスはいつも濃さのまま)
+    int x0 = box.mn.x, x1 = box.mx.x, z0 = box.mn.y, z1 = box.mx.y;
+    if (!GrowTo(g, x0, z0, x1, z1, box.middle.x, box.middle.y)) return false;
     const float fade = r * soft;  // (縁からこの幅で薄くなる)
     bool changed = false;
-    for (int z = z0; z <= z1; ++z) {
-        for (int x = x0; x <= x1; ++x) {
-            const double dx = (x + 0.5) * cs - center.x, dz = (z + 0.5) * cs - center.y;
-            const double d2 = dx * dx + dz * dz;
-            const bool middle = x == mx && z == mz;
-            if (d2 > r2 && !middle) continue;
-            const float t = middle || !(fade > 0) ? 1.f : static_cast<float>((r - std::sqrt(d2)) / fade);
-            const int id = CloudCellOf(amount * SoftFade(t));
-            if (id < 2 || id <= g.At(x, z)) continue;
-            changed = SetCell(g, x, z, id) || changed;
-        }
-    }
+    paint::ForCircleCells(center.x, center.y, r, cs, {x0, z0}, {x1, z1}, [&](paint::Cell c, double d2, bool middle) {
+        const float t = middle || !(fade > 0) ? 1.f : static_cast<float>((r - std::sqrt(d2)) / fade);
+        const int id = CloudCellOf(amount * SoftFade(t));
+        if (id < 2 || id <= g.At(c.x, c.y)) return;
+        changed = SetCell(g, c.x, c.y, id) || changed;
+    });
     return changed;
 }
 

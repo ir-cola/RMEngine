@@ -10,12 +10,16 @@
 //   シーンに置いた Prefab
 //     すべてのエンティティが "prefab": { "source": <ファイル内での id> } を持つ。ルートはさらに
 //     "asset": "<.rmprefab のアセット id>" と "overrides": {
-//        "fields":            [ {"source": 1, "component": "", "index": 0, "field": "name", "value": "Cube 2"},
-//                               {"source": 1, "component": "rm::space3d::Transform", "index": 0, "field": "position", "value": [...]} ],
-//        "addedComponents":   [ {"source": 2, "component": {"type": ..., "data": {...}}} ],
-//        "removedComponents": [ {"source": 2, "component": "rm::...", "index": 0} ],
-//        "removedEntities":   [ 3 ] }
+//        "fields":            [ {"source": 1, "component": "", "field": "name", "value": "Cube 2"},
+//                               {"source": 1, "component": "rm::space3d::Transform", "key": 1, "field": "position", "value": [...]} ],
+//        "addedComponents":   [ {"source": 2, "component": {"type": ..., "key": 3, "data": {...}}} ],
+//        "removedComponents": [ {"source": 2, "component": "rm::...", "key": 2} ],
+//        "removedEntities":   [ 3 ],
+//        "componentOrder":    [ {"source": 1, "order": [ {"component": ..., "key": 2}, ... ]} ],
+//        "childOrder":        [ {"source": 1, "children": [ 4, 2 ]} ] }
 //
+//   部品は "key" (Component::key: エンティティの中の変わらない番号。Prefab と置いた物で同じ) で指す。
+//   前の版は "index" (型の中の何番目) で書いた: 読むときは、そのときの並びの何番目として読む (同じ意味)。
 //   component "" = エンティティ自身のフィールド (name, 有効)。フィールドは、エンティティ / 部品の
 //   最上位で 1 つずつ比べる (vector のフィールドは 1 つ分)。ルート自身のフィールドと、その
 //   "placement" 部品 (Transform - ComponentInfo::placement) のフィールドは、いつも上書きに数える:

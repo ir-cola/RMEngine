@@ -12,6 +12,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "editor/export/ExportPlan.h"
+#include "editor/help/HelpPage.h"
 #include "editor/inspector/Inspector.h"
 #include "game/Splash.h"
 #include "rm_engine/game_production/editor/GameExport.h"
@@ -265,11 +266,13 @@ public:
              }},
             {kScenesPanel, TrKey(L"シーン"), [this](ui::Context& c, const Rect& r) { DrawScenesPanel(c, r); }},
         };
+        for (editor::dock::PanelType& p : panels) p.help = editor::HelpPage("rm_engine/game_production");  // (シーンビューは空間ごとのつなぎの下にある)
         // プラグインが足すパネル (ゲーム UI: UI ビュー)。空間のものではない。
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
             const ViewPanelInfo* info = p.item;
             if (!info->create || !info->id || !*info->id) continue;
-            panels.push_back({info->id, info->title ? info->title : L"", [this, info](ui::Context& c, const Rect& r) { DrawViewPanel(c, r, *info); }});
+            panels.push_back({info->id, info->title ? info->title : L"", [this, info](ui::Context& c, const Rect& r) { DrawViewPanel(c, r, *info); },
+                              info->help ? info->help : ""});
         }
         return panels;
     }
@@ -2989,6 +2992,16 @@ private:
         };
     }
 
+    // インスペクターの部品のブロックと、その Undo: 部品の変わらない番号 (Component::key) で探す (間に部品を
+    // 並べ替えたり、同じ型の前の部品を消したりしても、同じ部品を指す)。
+    std::function<reflect::EditTarget()> ResolveKeyed(int id, std::string type, uint32_t key, bool play) {
+        return [this, id, type, key, play] {
+            SceneEntity* e = (play ? Shown() : scene_).Find(id);
+            Component* c = e ? e->FindComponentByKey(type, key) : nullptr;
+            return c && c->Known() ? reflect::EditTarget{c->value.Get(), &c->unknowns} : reflect::EditTarget{};
+        };
+    }
+
     std::function<reflect::EditTarget()> ResolveComponent(int id, std::string type, size_t nth = 0, bool play = false) {
         return [this, id, type, nth, play] {
             SceneEntity* e = (play ? Shown() : scene_).Find(id);
@@ -3074,13 +3087,13 @@ private:
     // フィールドをまとめて持つプラグインの部品 (ComponentLook::adjust) のインスペクターに
     // 入力したフィールド: 入力したとおりのフィールドと、それでプラグインが変えたもの - Undo の項目は 1 つ
     // (プラグインがほかに何も変えない間は、1 つのフィールドへの入力が 1 つの項目にまとまる)。
-    void EditAdjusted(int id, const std::string& type, size_t nth, const ComponentLook* info, editor::InspectBlock::Change ch, bool play = false) {
+    void EditAdjusted(int id, const std::string& type, uint32_t key, const ComponentLook* info, editor::InspectBlock::Change ch, bool play = false) {
         Scene& scene = play ? Shown() : scene_;
         SceneEntity* e = scene.Find(id);
-        const Component* c = e ? e->FindComponent(type, nth) : nullptr;
+        const Component* c = e ? e->FindComponentByKey(type, key) : nullptr;
         if (!c || !c->Known()) return;
         const reflect::TypeDesc& ct = *c->value.Type();
-        const auto resolve = ResolveComponent(id, type, nth, play);
+        const auto resolve = ResolveKeyed(id, type, key, play);
         auto typedCmd = std::make_unique<reflect::SetFieldCommand>(ct, ch.path, ch.before, ch.after, resolve, ch.label, ch.merge);
         reflect::Object typed(ct);
         ct.copy(typed.Get(), c->value.Get());
@@ -3093,7 +3106,7 @@ private:
         const uint64_t diff = reflect::Diff(ct, typed.Get(), next.Get());
         if (play) {  // (動いているコピー: フィールドと、それでプラグインが変えたものを、その場で)
             typedCmd->Do();
-            const Component* now = scene.Find(id) ? scene.Find(id)->FindComponent(type, nth) : nullptr;
+            const Component* now = scene.Find(id) ? scene.Find(id)->FindComponentByKey(type, key) : nullptr;
             if (now && now->Known()) ct.copy(const_cast<void*>(now->value.Get()), next.Get());
             return;
         }
@@ -3448,6 +3461,13 @@ private:
                 editor::w::Action sep;
                 sep.separator = true;
                 std::vector<editor::w::Action> menu{up, down, sep, remove};
+                if (const ComponentLook* look = c.Known() ? LookOf(c.type) : nullptr; look && look->help) {
+                    editor::w::Action help;
+                    help.label = Tr(L"ヘルプ");
+                    help.run = [this, page = std::string(look->help)] { host_.OpenHelp(page); };
+                    menu.push_back(sep);
+                    menu.push_back(help);
+                }
                 // テンプレートのスクリプト (プラグインに入っているもの): 中を見る・自分のスクリプトにする。
                 if (const BuiltinScripts* tpl = scripts_.Module().BuiltinOf(type)) {
                     editor::w::Action open;
@@ -3469,7 +3489,7 @@ private:
                     // スクリプト: ほかのスクリプトの中で動く順 (ゲーム設定の スクリプトの実行順)。
                     std::wstring note;
                     if (c.value.Type()->kind == reflect::TypeKind::Script) note = TrF(L"スクリプト ・ 実行順 {}", ScriptOrderOf(c.type, settings_.scriptOrder));
-                    editor::InspectBlock b{c.value.Type(), ResolveComponent(id, c.type, nth, play), Utf8ToWide(TrU8(label)) + number, note, menu};
+                    editor::InspectBlock b{c.value.Type(), ResolveKeyed(id, c.type, c.key, play), Utf8ToWide(TrU8(label)) + number, note, menu};
                     b.direct = play;
                     if (play) b.fieldMenu = KeepMenu(id, type, nth);
                     // 子: ローカル / ワールド (プラグインが別の名前で呼ぶ場合はそれ)。どちらでも 1 つのブロックを見せる。
@@ -3499,8 +3519,8 @@ private:
                         if (!b.presets.empty()) b.presetLabel = info->fixLabel ? info->fixLabel() : std::wstring();
                     }
                     if (const ComponentLook* info = LookOf(c.type); info && info->adjust && !b.onEdit) {
-                        b.onEdit = [this, id, type, nth, info, play](editor::InspectBlock::Change ch) {
-                            EditAdjusted(id, type, nth, info, std::move(ch), play);
+                        b.onEdit = [this, id, type, key = c.key, info, play](editor::InspectBlock::Change ch) {
+                            EditAdjusted(id, type, key, info, std::move(ch), play);
                         };
                     }
                     blocks.push_back(std::move(b));

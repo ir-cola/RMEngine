@@ -3,6 +3,58 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.227",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "Prefab: 同じ型の部品を 2 つ付けた物で、Prefab の側の部品を外したり並べ替えたりしても、置いた物の上書きが同じ部品に残るようにしました (部品ごとの変わらない番号で覚えます)",
+          "en": "Prefab: on an entity with two components of the same type, overrides of a placed prefab now stay on the same component when the prefab removes or reorders components (each component keeps a stable number)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.226",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "プラグインの配布: ダウンロードの一覧から落とすとき、足りない前提のプラグインも一緒に落とすようにしました。落としている間は Hub の行に進み具合 (N / M と棒) が出ます",
+          "en": "Plugin distribution: downloading from the list now also fetches missing prerequisite plugins. While downloading, the Hub row shows progress (N / M and a bar)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.225",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "アニメーション: 3D で混ぜているときは、一番重いクリップのイベントだけを出すようにしました (歩きと走りを混ぜても足音は 1 回)",
+          "en": "Animation: while blending in 3D, only the heaviest clip's events fire (blending walk and run gives one footstep)"
+        },
+        {
+          "ja": "アニメーション: ルールの行を左の ⋮⋮ でドラッグして並べ替えられるようにしました。上の行に隠れて当たらない行には警告が出ます",
+          "en": "Animation: rule rows can be dragged by the ⋮⋮ on the left to reorder them. A row hidden by a row above now shows a warning"
+        }
+      ]
+    },
+    {
+      "version": "0.0.224",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ヘルプ: パネルのタブの ⋮ と部品の ⋮ に「ヘルプ」を足しました。押すとそのページが開きます",
+          "en": "Help: added Help to the ⋮ menu of panel tabs and components. It opens that page"
+        },
+        {
+          "ja": "ヘルプ: スクリプトの API のページ (RM.h・RM3D.h・RM2D.h・RMPhysics.h) を足しました。ヘッダーの説明をそのまま出し、Visual Studio で開けます",
+          "en": "Help: added script API pages (RM.h, RM3D.h, RM2D.h, RMPhysics.h). They show the header's own comments and can open it in Visual Studio"
+        },
+        {
+          "ja": "ヘルプ: つなぎのつなぎが木の一番上に出る穴と、検索の欄で Esc を押すと木ごと閉じる穴を直しました",
+          "en": "Help: fixed connector-of-connector pages showing at the top of the tree, and Esc in the search box closing the whole tree"
+        }
+      ]
+    },
+    {
       "version": "0.0.223",
       "date": "2026-12-17",
       "items": [

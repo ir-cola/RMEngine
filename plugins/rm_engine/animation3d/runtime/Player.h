@@ -70,6 +70,12 @@ public:
     // 直前の Tick の間に通ったイベントの番号を `out` に足す (ClipTime.h の PassedEvents。Play の後の最初の
     // Tick は、始めの時刻ちょうどのイベントも出す)。`eventTimes` は今のクリップのイベントの時刻 (秒)。
     void PassedEvents(std::span<const float> eventTimes, std::vector<int>& out) const;
+    // 混ぜているときの一番重いクリップ (同じ重みなら先のもの。docs/ANIMATION.md 6 章の 7: 歩きと走りを混ぜても
+    // 足音は 1 回)。混ぜていない・重みのあるものが無い: 今のクリップ (-1: 止まっている)。
+    int HeaviestClip() const;
+    // クリップ `clip` (混ぜているものの 1 つ) のイベントのうち、直前の Tick の間に通ったもの。混ぜるクリップは同じ割合の
+    // 時刻で読むので、イベントの時刻を主のクリップの時刻に直してから PassedEvents と同じに数える。
+    void PassedEventsOf(int clip, std::span<const float> eventTimes, std::vector<int>& out) const;
 
     // 今の姿勢 → 骨の行列 → スキンの行列 (GPU へ)。= EvaluatePose → FinishPose。
     void Evaluate(const space3d::SkinData& skin, std::vector<space3d::BoneMatrix>& out);

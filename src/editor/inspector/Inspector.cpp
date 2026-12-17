@@ -6,6 +6,7 @@
 #include "core/reflect/Object.h"
 #include "editor/tree/TreeModel.h"
 #include "editor/widgets/IconAtlas.h"
+#include "editor/widgets/RowDrag.h"
 #include "editor/widgets/Theme.h"
 
 #include <algorithm>
@@ -661,24 +662,16 @@ void DrawArray(Pass& x, const TypeDesc& ownerType, const FieldDesc& f, const voi
 
     // ドラッグ中の要素: 置かれる所に線。離す = そこへ動かす。
     if (x.st.arrayDrag == arrayId && count > 1) {
-        size_t slot = 0;  // 要素 `slot` の前 (count = 末尾)
-        while (slot < tops.size() && in.mouseY > tops[slot] + kElemRow * 0.5f) ++slot;
+        const size_t slot = w::DropSlot(tops, kElemRow, in.mouseY);  // 要素 `slot` の前 (count = 末尾)
         const size_t from = std::min(x.st.arrayDragFrom, count - 1);
         if (in.down[0]) {
             const float ly = slot < tops.size() ? tops[slot] : tops.back() + kElemRow;
-            if (slot != from && slot != from + 1) p.FillRect({left, ly - 1, width, 2}, theme::Accent);
+            if (w::MovedTo(from, slot)) w::DrawInsertLine(c, left, ly, width);
             c.RequestRedraw();
         } else {
             x.st.arrayDrag = 0;
-            if (slot != from && slot != from + 1) {
-                json::Value after = arr;
-                auto& items = after.Items();
-                json::Value moved = items[from];
-                items.erase(items.begin() + static_cast<std::ptrdiff_t>(from));
-                const size_t to = slot > from ? slot - 1 : slot;
-                items.insert(items.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
-                put(std::move(after));
-            }
+            json::Value after = arr;
+            if (w::MoveToSlot(after.Items(), from, slot)) put(std::move(after));
         }
     } else if (x.st.arrayDrag == arrayId && !in.down[0]) {
         x.st.arrayDrag = 0;

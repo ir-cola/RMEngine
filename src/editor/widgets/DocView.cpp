@@ -222,6 +222,8 @@ float DocView(ui::Context& c, std::string_view id, float x, float y, float width
                 y += kGap;
                 break;
             }
+            case Block::Kind::Sdk:  // (ExpandSdk で置き換えてから渡す: ここには来ない)
+                break;
             case Block::Kind::Rule:
                 y += 6;
                 if (Visible(k, y, 1)) p.Line(x, y, x + width, y, theme::Border, 1.f);

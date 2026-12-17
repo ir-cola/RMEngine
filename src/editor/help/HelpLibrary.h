@@ -35,9 +35,12 @@ struct Library {
     std::optional<std::string> corePage;  // 核の本の一番上のページ (何も選んでいないときに出す)
     std::vector<Node> plugins;  // タブ「プラグイン」: プラグインの本 (つなぎは元の本の下)
     std::map<std::string, PageFiles> files;  // ページの ID -> ファイル
+    // 2 つのファイルが同じ ID になったもの (x.md と x/index.md: 後に読んだ方だけが残る)。読むときにログにも出す。
+    std::vector<std::string> duplicates;
 };
 
-// `english`: 一覧の題名を英語のページから取る (無ければ日本語)。
+// `english`: 一覧の題名を英語のページから取る (無ければ日本語)。ヘルプのフォルダーの無い本は、下に入る
+// つなぎがあるときだけ、ページの無い本 (名前だけ) にする。
 Library ReadLibrary(const BookSource& core, const std::vector<BookSource>& plugins, bool english);
 // ページを読む。`english` で英語のページがあればそれを。
 std::optional<Doc> LoadPage(const Library& lib, const std::string& id, bool english, std::string* error);

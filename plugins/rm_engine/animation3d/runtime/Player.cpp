@@ -230,6 +230,30 @@ void Player::PassedEvents(std::span<const float> eventTimes, std::vector<int>& o
     animation3d::PassedEvents(prevTime_, last_, speed, c->duration, eventTimes, out, lastFresh_);
 }
 
+int Player::HeaviestClip() const {
+    int best = clip_;
+    float bestWeight = 0;
+    for (const Motion& m : blend_) {
+        if (!(m.weight > bestWeight) || m.clip < 0 || static_cast<size_t>(m.clip) >= clips_.size()) continue;
+        best = m.clip;
+        bestWeight = m.weight;
+    }
+    return clip_ < 0 ? -1 : best;
+}
+
+void Player::PassedEventsOf(int clip, std::span<const float> eventTimes, std::vector<int>& out) const {
+    const space3d::Clip* c = Current();
+    if (!c || clip < 0 || static_cast<size_t>(clip) >= clips_.size()) return;
+    const float d = clips_[static_cast<size_t>(clip)].duration;
+    if (clip == clip_ || !(d > 0) || !(c->duration > 0)) {
+        if (clip == clip_) PassedEvents(eventTimes, out);
+        return;
+    }
+    std::vector<float> mapped(eventTimes.begin(), eventTimes.end());
+    for (float& t : mapped) t = t / d * c->duration;  // (同じ割合の、主のクリップの時刻)
+    PassedEvents(mapped, out);
+}
+
 void Player::SetTime(float time) {
     const space3d::Clip* c = Current();
     if (!c || !std::isfinite(time)) {
