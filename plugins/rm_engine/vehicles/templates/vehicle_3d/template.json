@@ -8,7 +8,7 @@
     "vehicles"
   ],
   "name": "乗り物の見本 (3D)",
-  "description": "部品「乗り物」「乗り物の操作」「乗り降り」「乗り物のカメラ」「エンジンの音」の見本。シーン「Main」は歩いて車に近づき F で乗り降り (WASD で歩く)、「Bike」はバイク、「Plane」は飛行機。車とバイク: W/S でアクセルとバック、A/D でハンドル、Space でハンドブレーキ。飛行機: Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向き。スクリプトのビルド (Visual Studio) は要りません",
+  "description": "部品「乗り物」「乗り物の操作」「乗り降り」「乗り物のカメラ」「エンジンの音」「自転車の音」の見本。シーン「Main」は歩いて車に近づき F で乗り降り (WASD で歩く)、「Bike」はバイク、「Bicycle」は自転車 (歩いて乗る)、「Plane」は飛行機。車とバイクと自転車: W/S でアクセル (こぐ) とバック、A/D でハンドル、Space でハンドブレーキ。飛行機: Shift / Space で推力、W/S で機首、A/D で傾き、Q/E で向き。スクリプトのビルド (Visual Studio) は要りません",
   "order": 40,
   "plugins": [
     {
@@ -342,6 +342,7 @@
             "scenes": [
               "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58",
               "8d41f6a2c07e4b9db5e2a3c9f1607b2e",
+              "9a8772732dc44501a1ee90459350238b",
               "3a9c7e15b2f84d60a1c4e8f27d5b9c03"
             ],
             "open": "5c2e8a71d4b94f0e9a3b6c1d7e2f4a58",

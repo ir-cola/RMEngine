@@ -36,16 +36,21 @@ struct VehicleDrive {
     RM_PROPERTY(Edit, Label="向きのアクション (飛行機)", Tooltip="+ で右を向く (地上では前のタイヤのハンドルも)") std::string yawAction = "Yaw";
     RM_PROPERTY(Edit, Label="推力を上げきる時間 (秒)", Tooltip="0 からいっぱいまで押し続ける時間", Min=0.01, Max=60) float throttleTime = 2;
 
+    RM_PROPERTY(Edit, Label="ひっくり返ったら起こす (秒)", Tooltip="横倒しか逆さまで止まったまま、この秒数たつと、向きだけ残して起こし、少し持ち上げる (自転車は人が乗っている時だけ)。0: 起こさない", Min=0, Max=60)
+    float uprightAfter = 3;
+
     RM_TRANSIENT() float steer = 0;   // なめらかにしたハンドル
     RM_TRANSIENT() float speed = 0;   // 今の前向きの速さ (m/s。ほかのスクリプトが読む)
     RM_TRANSIENT() float throttle = 0;  // 飛行機: 今の推力 0..1 (ほかのスクリプトが読む)
     RM_TRANSIENT() bool toldNoVehicle = false;
     RM_TRANSIENT() bool toldMoving = false;
+    RM_TRANSIENT() float overTime = 0;  // ひっくり返って止まっている秒数
 
     void BeginPlay(rm::Entity self);
     void Tick(rm::Entity self, float dt);
     void Fly(rm::Entity self, float dt);
     bool Driving(rm::Entity self) const;
+    void Upright(rm::Entity self, float dt);
 };
 
 }  // namespace rm::vehicles

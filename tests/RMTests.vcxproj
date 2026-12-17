@@ -144,6 +144,7 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
+    <ClCompile Include="TestVehiclesPlay.cpp" />
     <ClCompile Include="TestMeshEdit.cpp" />
     <ClCompile Include="TestSliceScene.cpp" />
     <ClCompile Include="TestRagdoll.cpp" />

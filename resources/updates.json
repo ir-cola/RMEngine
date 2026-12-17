@@ -3,6 +3,46 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.201",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "乗り物: 種類「自転車」を足しました。人がこいで進み (速いほど力が弱く、坂で遅くなる)、曲がると内へ倒れます。止まったときは欄「支える」で、補助輪 / 足をつく (降りると倒れる) / 本物 を選べます",
+          "en": "Vehicles: added the Bicycle type. A person pedals it (the push weakens with speed and it slows uphill) and it leans into turns. The Support field chooses what happens when it stops: training wheels / foot down (falls over when you get off) / real"
+        },
+        {
+          "ja": "乗り物: 部品「自転車の音」を足しました。チェーン (空回りのカチカチ) とタイヤの音を、速さとこいでいるかで鳴らし分けます",
+          "en": "Vehicles: added the Bicycle Sound component, which plays the chain (freewheel clicking) and tire sounds by speed and whether you are pedaling"
+        },
+        {
+          "ja": "乗り物の見本: シーン「Bicycle」を足しました (歩いて自転車に乗り、坂を上って台へ)",
+          "en": "Vehicle sample: added the Bicycle scene (walk up to the bicycle, get on and ride up the ramp onto the block)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.200",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "乗り物: 乗り物のカメラが壁や台に埋まらなくなりました (欄「壁に埋まらない」。乗り物からカメラへ球を投げて手前に寄ります)",
+          "en": "Vehicles: the vehicle camera no longer sinks into walls or blocks (new Keep out of walls field: it casts a sphere from the vehicle and moves in front)"
+        },
+        {
+          "ja": "乗り物: 「乗り物の操作」に「ひっくり返ったら起こす (秒)」を足しました。横倒しや逆さまで止まると 3 秒で起き上がります",
+          "en": "Vehicles: Vehicle Drive has a new Right it when flipped (s) field; a vehicle stopped on its side or upside down stands back up after 3 seconds"
+        },
+        {
+          "ja": "乗り物: 飛行機 (遊びやすい) が着陸で跳ねて飛び直さなくなりました。着地したら機首を上げるまで浮きません",
+          "en": "Vehicles: the Arcade airplane no longer bounces back into the air on landing; once landed it stays down until you raise the nose"
+        },
+        {
+          "ja": "乗り物の見本: シーン「Main」の台を坂の上の端の高さにしました (坂を上って台に乗れます)",
+          "en": "Vehicle sample: the Main scene's block is now as high as the top of the ramp, so you can drive up onto it"
+        }
+      ]
+    },
+    {
       "version": "0.0.199",
       "date": "2026-12-17",
       "items": [

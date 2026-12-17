@@ -3,6 +3,10 @@
 //
 //   車      Jolt の VehicleConstraint + WheeledVehicleController: タイヤ (位置・大きさ・ハンドル・駆動)・サスペンション・
 //           エンジン (トルクと回転数)・ギア (自動 / 手で)・デフ・ブレーキ・横転しにくさ (アンチロールバー)
+//   バイク  Jolt の MotorcycleController (曲がるときに内へ倒れる)
+//   自転車  バイクと同じ。エンジンの代わりに人のこぐ力 (ほぼ一定のパワー: 速いほど弱く、坂で遅くなる)・空気の抵抗・
+//           止まったときに支えるか (補助輪 / 足をつく / 本物) (2026-12-17。docs/NEXT_DESIGN.md 18 章)
+//   飛行機  推力と翼の揚力 (VehicleMath の FlightOf)
 //
 // 向きは乗り物から見て: 前 = +Z、上 = +Y、右 = +X (Transform と同じ)。位置は m で、Transform の大きさは掛けない。
 // 運転は保存しない値 (forward ...) に入れる: スクリプトの rm::Vehicle::SetInput (sdk/RMVehicle.h) か、テンプレートの
@@ -22,6 +26,14 @@ enum class VehicleKind {
     RM_ITEM(Label="車") Car,
     RM_ITEM(Label="バイク") Motorcycle,  // 2026-12-11 (段階 ②)
     RM_ITEM(Label="飛行機") Airplane,    // 2026-12-11 (段階 ③)
+    RM_ITEM(Label="自転車") Bicycle,     // 2026-12-17 (NEXT_DESIGN 18 章)
+};
+
+RM_ENUM(Label="支える")
+enum class BicycleSupport {
+    RM_ITEM(Label="補助輪") TrainingWheels,  // いつも倒れない
+    RM_ITEM(Label="足をつく") FootDown,      // 乗っている間は止まっても立つ。降りると倒れる
+    RM_ITEM(Label="本物") Real,              // 乗っていても遅くなると倒れる
 };
 
 RM_ENUM(Label="飛び方")
@@ -50,7 +62,7 @@ struct VehicleWheel {
 
 RM_STRUCT(Label="乗り物")
 struct Vehicle {
-    RM_PROPERTY(Edit, Label="種類", Tooltip="車: 4 つ (いくつでも) のタイヤで走る / バイク: 前と後ろの 2 つのタイヤで、曲がるときに内へ倒れる (止まっていても倒れない) / 飛行機: 推力と翼の揚力で飛ぶ (タイヤは着陸の脚。エンジンでは回らない)。種類を変えると、初めのままの欄はその種類の初めの値になります") VehicleKind kind = VehicleKind::Car;
+    RM_PROPERTY(Edit, Label="種類", Tooltip="車: 4 つ (いくつでも) のタイヤで走る / バイク: 前と後ろの 2 つのタイヤで、曲がるときに内へ倒れる (止まっていても倒れない) / 飛行機: 推力と翼の揚力で飛ぶ (タイヤは着陸の脚。エンジンでは回らない) / 自転車: バイクと同じ 2 つのタイヤで、エンジンの代わりに人がこぐ (坂で遅くなる。止まると倒れるかは「支える」)。種類を変えると、初めのままの欄はその種類の初めの値になります") VehicleKind kind = VehicleKind::Car;
 
     // --- タイヤとサスペンション -------------------------------------------------------------------------
     RM_PROPERTY(Edit, Label="タイヤ", Tooltip="乗り物から見た位置で。左右の同じ前後の位置のタイヤは 1 組 (デフ・横転しにくさ) になります")
@@ -65,9 +77,9 @@ struct Vehicle {
     RM_PROPERTY(Edit, Label="縮める幅 (m)", Tooltip="サスペンションが縮める長さ (長さより短く)", Min=0, Max=10) float suspensionTravel = 0.2f;
     RM_PROPERTY(Edit, Label="サスペンションの硬さ (Hz)", Tooltip="1 秒に揺れる回数。大きいほど硬い", Min=0.1, Max=20) float suspensionFrequency = 1.5f;
     RM_PROPERTY(Edit, Label="サスペンションの減衰", Tooltip="揺れの止まりやすさ。0: ずっと揺れる 〜 1: すぐ止まる", Min=0, Max=1) float suspensionDamping = 0.5f;
-    RM_PROPERTY(Edit, Label="キャスター角 (度)", Tooltip="ハンドルで向きが変わるタイヤのサスペンション (フォーク) を後ろへ寝かせる角度。まっすぐ走りやすくなる", Min=0, Max=60, ShowIf="kind=Motorcycle")
+    RM_PROPERTY(Edit, Label="キャスター角 (度)", Tooltip="ハンドルで向きが変わるタイヤのサスペンション (フォーク) を後ろへ寝かせる角度。まっすぐ走りやすくなる", Min=0, Max=60, ShowIf="kind=Motorcycle|Bicycle")
     float caster = 30;
-    RM_PROPERTY(Edit, Label="倒れる角度の上限 (度)", Tooltip="曲がるときに内へ倒れる角度の上限", Min=0, Max=80, ShowIf="kind=Motorcycle") float maxLean = 45;
+    RM_PROPERTY(Edit, Label="倒れる角度の上限 (度)", Tooltip="曲がるときに内へ倒れる角度の上限", Min=0, Max=80, ShowIf="kind=Motorcycle|Bicycle") float maxLean = 45;
     RM_PROPERTY(Edit, Label="タイヤのグリップ", Tooltip="タイヤの滑りにくさの倍率 (地面の剛体の摩擦も掛かります)", Min=0, Max=10) float tireGrip = 1;
 
     // --- エンジンとギア -----------------------------------------------------------------------------------
@@ -85,12 +97,20 @@ struct Vehicle {
     RM_PROPERTY(Edit, Label="飛び方", Tooltip="遊びやすい: 機首の向きへ素直に飛び、浮く速さを超えると重さを支え、手を離すと傾きが戻る / 本物に近い: 翼の迎え角から揚力 (失速あり)・抗力・安定を計算する", ShowIf="kind=Airplane")
     FlightMode flightMode = FlightMode::Arcade;
     RM_PROPERTY(Edit, Label="推力 (N)", Tooltip="推力をいっぱいにした時にエンジンが押す力", Min=0, Max=10000000, ShowIf="kind=Airplane") float thrust = 15000;
-    RM_PROPERTY(Edit, Label="最高速度 (m/s)", Tooltip="推力いっぱいでまっすぐ飛んだ時の速さ (空気の抵抗をこれに合わせる)", Min=1, Max=1000, ShowIf="kind=Airplane") float maxSpeed = 80;
+    RM_PROPERTY(Edit, Label="最高速度 (m/s)", Tooltip="飛行機: 推力いっぱいでまっすぐ飛んだ時の速さ / 自転車: 平らな所でいっぱいにこいだ時の速さ (どちらも空気の抵抗をこれに合わせる)", Min=1, Max=1000, ShowIf="kind=Airplane|Bicycle") float maxSpeed = 80;
     RM_PROPERTY(Edit, Label="翼の面積 (m²)", Tooltip="本物に近い: 揚力と抗力の大きさ (大きいほど遅い速さで浮く)", Min=0.01, Max=10000, ShowIf="kind=Airplane&flightMode=Realistic") float wingArea = 16;
     RM_PROPERTY(Edit, Label="浮く速さ (m/s)", Tooltip="遊びやすい: この速さで翼が重さを支えきる (これより遅いと少しずつ落ちる)", Min=0.1, Max=1000, ShowIf="kind=Airplane&flightMode=Arcade") float liftSpeed = 30;
     RM_PROPERTY(Edit, Label="機首を上げ下げする速さ (度/秒)", Tooltip="ピッチ。本物に近い: 浮く速さくらいの時の値 (速いほどよく効き、遅いと効かない)", Min=0, Max=1000, ShowIf="kind=Airplane") float pitchRate = 60;
     RM_PROPERTY(Edit, Label="傾ける速さ (度/秒)", Tooltip="ロール", Min=0, Max=1000, ShowIf="kind=Airplane") float rollRate = 120;
     RM_PROPERTY(Edit, Label="向きを変える速さ (度/秒)", Tooltip="ヨー (地上では前のタイヤのハンドルも)", Min=0, Max=1000, ShowIf="kind=Airplane") float yawRate = 30;
+
+    // --- こぐ (自転車。2026-12-17) ------------------------------------------------------------------------
+    RM_PROPERTY(Edit, Label="こぐ強さ (W)", Tooltip="人がいっぱいにこいだ時のパワー。力 = パワー ÷ 速さ (速いほど弱い・坂で遅くなる)。ふつうの人で 100〜300 W", Min=0, Max=100000, ShowIf="kind=Bicycle")
+    float pedalPower = 300;
+    RM_PROPERTY(Edit, Label="こぐ力の上限 (N)", Tooltip="走り出し (遅い時) の一番強い力", Min=0, Max=100000, ShowIf="kind=Bicycle") float pedalForce = 250;
+    RM_PROPERTY(Edit, Label="下がる速さ (m/s)", Tooltip="止まってから後ろへ押した時に、足で下がる速さ。0: 下がらない (ブレーキだけ)", Min=0, Max=100, ShowIf="kind=Bicycle") float backSpeed = 1.5f;
+    RM_PROPERTY(Edit, Label="支える", Tooltip="補助輪: いつも倒れない / 足をつく: 乗っている間は止まっても立ち、降りると倒れる / 本物: 乗っていても遅くなると倒れる (倒れたら「乗り物の操作」が起こす)", ShowIf="kind=Bicycle")
+    BicycleSupport support = BicycleSupport::FootDown;
 
     // --- ブレーキと姿勢 -----------------------------------------------------------------------------------
     RM_PROPERTY(Edit, Label="ブレーキの強さ (N·m)", Tooltip="1 つのタイヤにかかるトルク", Min=0, Max=1000000) float brakeTorque = 1500;
@@ -117,7 +137,7 @@ struct Vehicle {
     RM_TRANSIENT() int wantGear = 0;     // 手で替える: 入れたいギア (1.. 前・-1 バック・0 ニュートラル)
     RM_TRANSIENT() float lastForward = 0;  // (前の向きの入力。逆に押したらブレーキにする: PedalsFor)
     // --- 今の様子 (システムが書く。rm::Vehicle::State) ---
-    RM_TRANSIENT() float rpm = 0;
+    RM_TRANSIENT() float rpm = 0;        // 車とバイク: エンジンの回転数 / 自転車: こぐ速さ (ペダルの回転数。こいでいない: 0)
     RM_TRANSIENT() int gear = 0;
     RM_TRANSIENT() float speed = 0;      // 前向きの速さ (m/s。バックは -)
     RM_TRANSIENT() int wheelsOnGround = 0;
