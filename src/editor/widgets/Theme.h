@@ -440,6 +440,11 @@ inline Color OverrideMark() { return IsLight ? Color::Hex(0xC2410C) : Color::Hex
 // 距離・全部掛かる内側。薄く)。
 inline Color SceneSound() { return IsLight ? Color::Hex(0x0E7490) : Color::Hex(0x67E8F9); }
 inline Color SceneSoundInner() { return Mix(SceneSound(), SceneBackground(), 0.5f); }
+// シーンの上に描くゲームの AI (部品「目と耳」): 視界の扇・聞こえる円 (薄く)・見えている相手への線・見失った相手の最後に見た所。
+inline Color SceneAiSight() { return IsLight ? Color::Hex(0xA16207) : Color::Hex(0xFDE047); }
+inline Color SceneAiHearing() { return Mix(SceneAiSight(), SceneBackground(), 0.5f); }
+inline Color SceneAiSeen() { return IsLight ? Color::Hex(0xC81E1E) : Color::Hex(0xFF7B7B); }
+inline Color SceneAiLost() { return Mix(SceneAiSeen(), SceneBackground(), 0.45f); }
 
 // --- ソフトが動いている (Play 中のゲーム): そのタブの行をアクセント色で染める -----------------
 inline Color RunningBar() { return Mix(Bg, Accent, IsLight ? 0.22f : 0.28f); }

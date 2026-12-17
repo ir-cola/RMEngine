@@ -26,6 +26,7 @@ $templates = @(
     @('rm_engine', 'physics', 'joints_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
+    @('rm_engine', 'game_ai', 'ai_3d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'planet_3d'),
@@ -99,7 +100,7 @@ foreach ($t in $templates) {
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
     if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'planet_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'planet_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d' -or $t[2] -eq 'slice_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
-    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
+    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d' -or $t[2] -eq 'ai_3d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
     $licenses = if (Test-Path $licenseFile) { [IO.File]::ReadAllText($licenseFile, (New-Object System.Text.UTF8Encoding $false)) } else { '' }
     $lacking = @($needs | Where-Object { -not $licenses.Contains($_) })
@@ -202,6 +203,18 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。焼いたナビメッシュを読み、敵が道を見つけました'
+    }
+    # AI の見本: ルール (.rmai) を .rmpak から読み、見張りがプレイヤーを見て「追う」になり、仲間に知らせた。村人は「逃げる」(game.log)。
+    if ($t[2] -eq 'ai_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -notmatch 'AI: 「見張り」が状態「追う」になりました' -or $gameLog -notmatch 'AI: 「見張り」が仲間 1 体に知らせました' -or
+            $gameLog -notmatch 'AI: 「村人」が状態「逃げる」になりました') {
+            Write-Host "NG  $($t[2]): AI が見て、知らせて、状態を変えていません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。見張りが見て追い、仲間に知らせ、村人が逃げました'
     }
     # 地形の見本: 焼いた地形を .rmpak から読んで、区画を描いた。地形 × 物理 (つなぎ) が自動で入り、区画 16 個の高さの格子を
     # 物理に作った。スクリプト (TerrainWalker: RMTerrain.h・RMPhysics.h) のキャラクターが地面に立ち、光線が地面に当たった (game.log)。

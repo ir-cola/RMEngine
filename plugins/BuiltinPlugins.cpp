@@ -63,6 +63,9 @@
 #include "rm_engine/game_x_animation2d/runtime/Id.h"
 #include "rm_engine/game_x_navigation/editor/Connector.h"
 #include "rm_engine/game_x_navigation/runtime/Id.h"
+#include "rm_engine/game_ai/editor/Connector.h"
+#include "rm_engine/game_ai/runtime/Id.h"
+#include "rm_engine/game_ai_x_animation/runtime/Id.h"
 #include "rm_engine/navigation/runtime/Id.h"
 #include "rm_engine/navigation_x_2d/editor/Register.h"
 #include "rm_engine/navigation_x_2d/runtime/Id.h"
@@ -206,6 +209,8 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {debug_console::kPluginId, &debug_console::RegisterEditor},  // デバッグコンソール: Play 中の ` で開く・書き出しの「入れる」
         {navigation::kPluginId, nullptr},  // 焼く・道を探す (Recast / Detour を包む。3D もゲーム制作も知らない)
         {game_x_navigation::kPluginId, &game_x_navigation::RegisterEditor},
+        {game_ai::kPluginId, &game_ai::RegisterEditor},  // ゲームの AI: 部品「目と耳」・シーンビューの線
+        {game_ai_x_animation::kPluginId, nullptr},
         {navigation_x_3d::kPluginId, nullptr},
         {navigation_x_physics::kPluginId, nullptr},
         {navigation_x_animation::kPluginId, nullptr},

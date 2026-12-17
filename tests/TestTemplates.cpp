@@ -69,6 +69,7 @@
 #include "rm_engine/game_x_particles/runtime/ParticleSystem.h"
 #include "rm_engine/animation_x_physics/runtime/Ragdoll.h"
 #include "rm_engine/game_x_animation/runtime/Animator.h"
+#include "rm_engine/game_ai/runtime/Components.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -362,7 +363,7 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 36);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D)・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績を足した
+    CHECK(tree.templates.size() == 37);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D)・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績・AI の見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
@@ -411,6 +412,9 @@ RM_TEST(Template_ThePlugins) {
     // ナビの見本はナビゲーションと、そのつなぎ (ゲーム制作 × ナビゲーション) を持ってくる。
     const auto nav = TemplatePlugins(tree, tree.Find({"game", "3d", "navigation"}));
     CHECK(Has(nav, "navigation") && Has(nav, "game_x_navigation") && Has(nav, "space3d"));
+    // AI の見本はゲームの AI と、その前提 (ナビ・道・物理・アニメーション) を持ってくる。
+    const auto ai = TemplatePlugins(tree, tree.Find({"game", "3d", "ai"}));
+    CHECK(Has(ai, "game_ai") && Has(ai, "navigation") && Has(ai, "game_x_navigation") && Has(ai, "paths") && Has(ai, "physics") && Has(ai, "space3d"));
     // 地形の見本は地形と物理を持ってくる (つなぎ 地形 × 物理 は入れるときに一緒に来る)。
     const auto terrainSample = TemplatePlugins(tree, tree.Find({"game", "3d", "terrain"}));
     CHECK(Has(terrainSample, "terrain") && Has(terrainSample, "physics") && Has(terrainSample, "space3d"));
@@ -512,6 +516,8 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_x_2d::Figure2D>());
             types.push_back(&reflect::TypeOf<game_production::Saveable>());  // (ジャンルの見本 RPG: 世界ごとセーブ)
             types.push_back(&reflect::TypeOf<game_x_animation::Animator>());
+            types.push_back(&reflect::TypeOf<game_ai::AiSenses>());
+            types.push_back(&reflect::TypeOf<game_ai::AiBrain>());
             types.push_back(&reflect::TypeOf<animation_x_physics::Ragdoll>());
             types.push_back(&reflect::TypeOf<decals::Decal>());
             types.push_back(&reflect::TypeOf<game_x_mesh_edit::Sliceable>());

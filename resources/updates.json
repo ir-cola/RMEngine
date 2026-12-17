@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.236",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 3): 状態の動きに「攻撃」(近づいて止まり、相手を向いて間の秒ごとに合図: スクリプトへ AIAttack・アニメーターへトリガー) と「逃げる」を足しました。部品「目と耳」の知らせ方 (知らせる / 声を出す) で、見つけた AI が仲間を呼びます。見本「AI の見本 (3D)」を足しました",
+          "en": "Game AI (stage 3): new Attack action (moves in, stops facing the target and signals every interval: AIAttack to scripts, a trigger to the animator) and Flee action. With the Eyes and ears call setting (tell / shout), an AI that finds the target calls its mates. New sample: AI Sample (3D)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.235",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 2): 部品「AI」と、状態とルールのファイル (.rmai) を足しました。タブ「AI」でルールを上から並べ (見えている → 追う など)、状態ごとに 見回り (部品「道」に沿う・無ければうろうろ)・追う・探す・待つ・スクリプトにまかせる を選べます。動くのはナビです。Play 中は今の状態と当たった行が光ります",
+          "en": "Game AI (stage 2): new AI component and state-and-rule files (.rmai). In the AI tab you list rules top to bottom (seen → chase and so on) and pick an action per state: patrol (along a Path, or wander if none), chase, search, wait, or leave it to the script. Navigation does the moving. During Play the current state and the matching rule light up"
+        }
+      ]
+    },
+    {
+      "version": "0.0.234",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 1): 部品「目と耳」を足しました。タグで選んだ相手を、見える角度と距離・壁の陰・聞こえる音で見つけ、覚えている時間だけ追い続けます。シーンビューに視界の扇と聞こえる円が出ます。スクリプトは RMAI.h (rm::AI) と OnEvent の AINoticed / AILost",
+          "en": "Game AI (stage 1): new Sight and Hearing component. It finds targets by tag using view angle and range, walls blocking sight, and heard noises, and remembers them for a while. The scene view shows the view cone and hearing ring. Scripts use RMAI.h (rm::AI) and the AINoticed / AILost events"
+        }
+      ]
+    },
+    {
       "version": "0.0.233",
       "date": "2026-12-17",
       "items": [
