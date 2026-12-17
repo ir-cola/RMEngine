@@ -86,6 +86,8 @@ struct UiRect {
     RM_PROPERTY(Edit, Label="回す中心", Tooltip="位置と回転の中心 (0〜1。左上が 0, 0、真ん中が 0.5, 0.5)", Min=0, Max=1) Vec2 pivot{0.5f, 0.5f};
     RM_PROPERTY(Edit, Label="回転 (度)", Tooltip="時計回りが +。子も一緒に回ります", Min=-100000, Max=100000) float rotation = 0;
     RM_PROPERTY(Edit, Label="手前の順", Tooltip="兄弟の中で大きいほど手前に描きます (同じなら階層で後ろの物が手前)", Min=-100000, Max=100000) int order = 0;
+    RM_PROPERTY(Edit, Label="文字に合わせて伸ばす", Tooltip="自分と、すぐ下の子の文字 (UI) が入りきらないとき、この枠を縦に伸ばします (遊ぶ人が文字を大きくしたとき・長い文。下に付く枠は上へ伸びます。親の高さまで)。中の文字は「縦に伸ばす」置き方にしてください")
+    bool growToText = false;
     RM_TRANSIENT() UiLive live;  // ゲームが動いているあいだ、今動いているもの
 };
 
@@ -304,6 +306,7 @@ struct UiText {
     RM_PROPERTY(Edit, Label="行の高さ", Tooltip="行と行の間 (DIP)。0 ならフォントのまま", Min=0, Max=2000) float lineHeight = 0;
     RM_PROPERTY(Edit, Label="縦書き", Tooltip="上から下へ、行は右から左へ") bool vertical = false;
     RM_PROPERTY(Edit, Label="はみ出したら縮める", Tooltip="枠に入りきらないとき、入るまで文字を小さくします") bool shrinkToFit = false;
+    RM_PROPERTY(Edit, Label="大きくしない", Tooltip="遊ぶ人の「文字の大きさ」(プラグイン「アクセシビリティ」) を掛けません。ロゴ・スコアの数字・飾りの文字に") bool fixedSize = false;
     RM_PROPERTY(Edit, Label="文字だけずらす", Tooltip="見た目だけ文字をずらします (枠・折り返し・マウスの当たりは動かない)", Min=-1000, Max=1000) Vec2 offset{0, 0};
     RM_PROPERTY(Edit, Label="部分のスタイル", Tooltip="一部の文字だけ太字・色・大きさなどを変えます (後ろの物が勝つ)") std::vector<UiTextRun> runs;
     RM_TRANSIENT() int visible = -1;  // 見せる文字の数 (会話の文字送り。-1: 全部。残りも並べてから透明に描く)

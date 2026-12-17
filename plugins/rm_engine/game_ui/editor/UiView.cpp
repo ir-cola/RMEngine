@@ -134,6 +134,8 @@ public:
         if (editCanvas_) show.push_back(editCanvas_);
         // (3D の世界に置くキャンバスは、基準の解像度の形のまま画面の真ん中に: UiPlace.h)
         const UiElsewhere cards = CardsOf(&host.host.Registry(), screen);
+        // 文字の倍率で見る (作っている間だけ。Play の間は遊ぶ人の設定 = プラグイン「アクセシビリティ」が書く)。
+        if (!host.playing) SetTextScale(textScale_);
         tree_ = BuildUi(host.scene, ScreenOf(gs, screen, host.scene.Setting<game_production::SplitScreen>()), show, &cards);
         if (editCanvas_ && !state_.otherCanvases) tree_ = OnlyCanvas(tree_, editCanvas_);
         // (動画 はここでは再生しない - ゲームのビューが再生する、音は 1 つ - 最初の絵だけ。虹色 は
@@ -183,8 +185,8 @@ public:
 private:
     // --- 帯: セーフエリア / アンカー の切り替え、拡大、吸着 ----------------------------------------
     static std::optional<Rect> Strip(const Rect& r) {
-        if (r.w < 640 || r.h < kBarH + 40) return std::nullopt;
-        return Rect{r.x + 8, r.y + 6, 624, kBarH - 4};
+        if (r.w < 728 || r.h < kBarH + 40) return std::nullopt;
+        return Rect{r.x + 8, r.y + 6, 712, kBarH - 4};
     }
 
     void DrawStrip(ui::Context& c, const Rect& s) {
@@ -218,6 +220,13 @@ private:
         }
         if (c.IsHovered(grid)) w::Tooltip(c, Tr(L"格子に吸い付ける。右の数が格子の間隔 (キャンバスの基準の解像度の単位)"));
         w::NumberField(c, "ui_grid_step", step, state_.gridStep, 1, 1000, gridText_);
+        // 文字の倍率で見る: 1.0 → 1.5 → 2.0 (遊ぶ人が文字を大きくしたとき、はみ出す所を確かめる。保存しない)。
+        const Rect scale{s.x + 630, s.y, 82, s.h};
+        if (w::Button(c, "ui_text_scale", scale, TrF(L"文字 ×{}", std::format(L"{:.1f}", textScale_)),
+                      textScale_ > 1 ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            textScale_ = textScale_ < 1.25f ? 1.5f : textScale_ < 1.75f ? 2.f : 1.f;
+        }
+        if (c.IsHovered(scale)) w::Tooltip(c, Tr(L"文字の倍率で見る (1.0 / 1.5 / 2.0)。遊ぶ人がアクセシビリティの「文字の大きさ」を変えたときの見え方 (はみ出す所) を確かめます。保存しません"));
     }
 
     // --- 整列バー (2 つ以上選んだとき): 揃える、等間隔に並べる -----------------------------------
@@ -1265,6 +1274,7 @@ private:
     std::vector<int> marqueeFrom_;        // その前に選んであったもの (Shift / Ctrl: 残す)
     std::vector<int> pressSel_;           // 押したときに決めた選択 (Press から動かすもの)
     std::string gridText_;                // 打っている間の格子の間隔
+    float textScale_ = 1;                 // 文字の倍率で見る (保存しない)
     int editCanvas_ = 0;                  // 作っているキャンバス (0: 全部)
     w::Popup canvasMenu_, anchorMenu_;
     int dropOn_ = -1;                     // Ctrl で落とした先の新しい親 (ノードの添字)、-1: なし

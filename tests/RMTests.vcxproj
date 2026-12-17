@@ -338,6 +338,8 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerComfort.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptOptions.cpp" />
     <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Effective.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Subtitles.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\ScriptSubtitle.cpp" />
     <ClCompile Include="..\plugins\rm_engine\accessibility\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)accessibility\</ObjectFileName>
     </ClCompile>
@@ -672,6 +674,12 @@
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\VehicleWorld.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\ScriptVehicle.cpp" />
     <ClCompile Include="..\plugins\rm_engine\vehicles\runtime\Ride.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\accessibility_x_game_ui\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility_x_game_ui\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\accessibility_x_dialog\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)accessibility_x_dialog\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\accessibility_x_audio\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)accessibility_x_audio\</ObjectFileName>
     </ClCompile>

@@ -5,6 +5,7 @@
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace rm::game_ui {
 
@@ -319,6 +320,53 @@ UiBox SafeBox(Vec2 screen, Vec2 topLeft, Vec2 bottomRight) {
     return {std::min(l, screen.x), std::min(t, screen.y), w, h};
 }
 
+// --- 遊ぶ人の文字の大きさ ----------------------------------------------------------------------
+
+namespace {
+
+float g_textScale = 1;
+// 描いたときに測った文字の高さ (エンティティ → 幅と高さ)。主のスレッドだけ。
+std::unordered_map<int, std::pair<float, float>>& TextHeights() {
+    static std::unordered_map<int, std::pair<float, float>> heights;
+    return heights;
+}
+
+}  // namespace
+
+float ClampTextScale(float scale) { return std::isfinite(scale) ? std::clamp(scale, kTextScaleMin, kTextScaleMax) : 1.f; }
+void SetTextScale(float scale) { g_textScale = ClampTextScale(scale); }
+float TextScale() { return g_textScale; }
+
+float ScaledTextSize(float size, float scale, bool fixed) { return fixed ? size : size * ClampTextScale(scale); }
+
+float ShrinkFloor(bool shrinkToFit, float scale) {
+    if (shrinkToFit) return 0.05f;
+    const float k = ClampTextScale(scale);
+    return k > 1 ? 1 / k : 1.f;
+}
+
+UiBox GrowBox(UiBox box, UiAnchor anchor, float extra, float limit) {
+    extra = std::min(extra, std::max(0.f, limit - box.h));
+    if (!(extra > 0)) return box;
+    Vec2 min, max;
+    AnchorRange(anchor, min, max);
+    const float side = min.y == max.y ? min.y : 0.f;  // (0: 上に付く → 下へ・0.5: 上下へ・1: 下に付く → 上へ)
+    box.y -= extra * side;
+    box.h += extra;
+    return box;
+}
+
+void RememberTextHeight(int entity, float width, float height) {
+    if (entity == 0 || !std::isfinite(width) || !std::isfinite(height)) return;
+    TextHeights()[entity] = {width, height};
+}
+
+std::optional<float> KnownTextHeight(int entity, float width) {
+    const auto it = TextHeights().find(entity);
+    if (it == TextHeights().end() || std::fabs(it->second.first - width) > 0.5f) return std::nullopt;
+    return it->second.second;
+}
+
 std::optional<UiBox> CanvasArea(const UiCanvas& canvas, const UiScreen& screen) {
     UiBox area = canvas.safeArea ? SafeBox(screen.size, screen.safeTopLeft, screen.safeBottomRight) : UiBox{0, 0, screen.size.x, screen.size.y};
     if (canvas.player == game_production::InsetScreen::Whole) return area;
@@ -498,6 +546,22 @@ UiTree BuildUi(const game_production::Scene& scene, const UiScreen& screen, std:
             n.scroll = PartOf<UiScroll>(*s.e);
             n.keyboard = PartOf<UiScreenKeyboard>(*s.e);
             n.box = PlaceBox(*place, parent.box);
+            // 文字に合わせて伸ばす: 自分とすぐ下の子の文字が入りきらない分だけ縦に (測った高さは描き手が覚えた物)。
+            if (place->growToText && screen.textHeight) {
+                float extra = 0;
+                auto need = [&](const UiText* t, int entity, const UiBox& box) {
+                    if (!t || t->vertical) return;
+                    if (const std::optional<float> h = screen.textHeight(entity, box.w)) extra = std::max(extra, *h - box.h);
+                };
+                need(PartOf<UiText>(*s.e), s.e->data.id, n.box);
+                if (auto kids = children.find(s.e->data.id); kids != children.end()) {
+                    for (const game_production::SceneEntity* k : kids->second) {
+                        const UiRect* kp = PartOf<UiRect>(*k);
+                        if (kp && k->data.active) need(PartOf<UiText>(*k), k->data.id, PlaceBox(*kp, n.box));
+                    }
+                }
+                if (extra > 0.5f) n.box = GrowBox(n.box, place->anchor, extra, parent.box.h);
+            }
             // 今動いている (出る・消える動き、道、スクリプトのトゥイーン): 枠が動き、回転と大きさはその 中心 を
             // 中心にする。
             n.box.x += live.offset.x;

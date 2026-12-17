@@ -900,6 +900,7 @@ UiScreen ScreenOf(const game_production::GameSettings& settings, Vec2 size, cons
     const float ky = settings.display.height > 0 ? size.y / static_cast<float>(settings.display.height) : 1.f;
     s.safeTopLeft = {settings.display.safeAreaTopLeft.x * kx, settings.display.safeAreaTopLeft.y * ky};
     s.safeBottomRight = {settings.display.safeAreaBottomRight.x * kx, settings.display.safeAreaBottomRight.y * ky};
+    s.textHeight = &KnownTextHeight;  // (「文字に合わせて伸ばす」の枠: 描き手が測った高さ)
     return s;
 }
 

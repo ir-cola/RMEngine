@@ -1,6 +1,6 @@
 // アクセシビリティのテスト (docs/ACCESSIBILITY.md): 遊ぶ人の設定のファイル (game_production/runtime/PlayerOptions)・
 // スクリプトの rm::Options (ScriptOptions)・効かせる値 (accessibility/runtime/Effective)・揺れの倍率 (CameraShake)・
-// 動きを減らす (PlayerComfort)。
+// 動きを減らす (PlayerComfort)・文字の倍率と枠 (game_ui/runtime/UiLayout)・字幕の並びと音の向き (accessibility/runtime/Subtitles)。
 
 #include "Test.h"
 
@@ -9,12 +9,15 @@
 #include "rm_engine/accessibility/runtime/Effective.h"
 #include "rm_engine/accessibility/runtime/Id.h"
 #include "rm_engine/accessibility/runtime/Register.h"
+#include "rm_engine/accessibility/runtime/Subtitles.h"
 #include "rm_engine/game_production/runtime/CameraShake.h"
 #include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/ScriptOptions.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/sdk/RMOptionsAbi.h"
+#include "rm_engine/game_ui/runtime/UiComponents.h"
+#include "rm_engine/game_ui/runtime/UiLayout.h"
 
 #include <cmath>
 #include <filesystem>
@@ -184,4 +187,142 @@ RM_TEST(Accessibility_ShakeScale) {
     ResetComfort();
     CHECK(ShakeScale() == 1 && !ReduceMotion() && MotionSpeed() == 1);
     CHECK(MotionSpeedFor(false) == 1 && MotionSpeedFor(true) > 1);
+}
+
+RM_TEST(Accessibility_TextScaleAndShownItems) {
+    AccessibilitySettings game;
+    game.defaults.textScale = 1.2f;
+    AccessibilityOptions player;
+    player.textScale = 3;  // (範囲の外: 2 に収める)
+    player.subtitles = false;
+    CHECK(accessibility::EffectiveOptions(game, &player).textScale == 2);
+    CHECK(!accessibility::EffectiveOptions(game, &player).subtitles);
+    game.shown.textScale = false;
+    game.shown.subtitles = false;
+    const AccessibilityOptions hidden = accessibility::EffectiveOptions(game, &player);  // 見せない項目はゲームの既定
+    CHECK(std::fabs(hidden.textScale - 1.2f) < 1e-6f && hidden.subtitles);
+}
+
+RM_TEST(GameUi_TextScale_SizesAndShrinkFloor) {
+    using namespace rm::game_ui;
+    CHECK(ClampTextScale(0.5f) == kTextScaleMin && ClampTextScale(5) == kTextScaleMax && ClampTextScale(NAN) == 1);
+    CHECK(ScaledTextSize(36, 1.5f, false) == 54 && ScaledTextSize(36, 1.5f, true) == 36);
+    CHECK(ScaledTextSize(20, 9, false) == 40);  // (2 倍まで)
+    CHECK(ShrinkFloor(true, 2) < 0.1f);
+    CHECK(ShrinkFloor(false, 2) == 0.5f && ShrinkFloor(false, 1) == 1 && ShrinkFloor(false, 0.8f) == 1);  // 元の大きさより小さくしない
+    SetTextScale(1.5f);
+    CHECK(TextScale() == 1.5f);
+    SetTextScale(1);
+}
+
+RM_TEST(GameUi_TextScale_GrowBox) {
+    using namespace rm::game_ui;
+    const UiBox box{10, 100, 200, 50};
+    UiBox g = GrowBox(box, UiAnchor::Top, 30, 1000);  // 上に付く: 下へ
+    CHECK(g.y == 100 && g.h == 80);
+    g = GrowBox(box, UiAnchor::Bottom, 30, 1000);  // 下に付く: 上へ
+    CHECK(g.y == 70 && g.h == 80);
+    g = GrowBox(box, UiAnchor::Center, 30, 1000);  // 真ん中: 上下へ半分ずつ
+    CHECK(g.y == 85 && g.h == 80);
+    g = GrowBox(box, UiAnchor::StretchBottom, 30, 1000);
+    CHECK(g.y == 70);
+    g = GrowBox(box, UiAnchor::Top, 30, 60);  // 親の高さまで
+    CHECK(g.h == 60);
+    g = GrowBox(box, UiAnchor::Top, -5, 1000);
+    CHECK(g.h == 50);
+}
+
+RM_TEST(GameUi_TextScale_FrameGrowsToItsText) {
+    using namespace rm::game_ui;
+    Scene s;
+    s.SetComponentTypes({&reflect::TypeOf<UiCanvas>(), &reflect::TypeOf<UiRect>(), &reflect::TypeOf<UiText>()}, {});
+    auto add = [&](int id, const reflect::TypeDesc& t) {
+        s.AddComponent(id, t);
+        return s.Find(id)->FindComponent(t.name)->value.Get();
+    };
+    const int canvas = s.Create("Canvas");
+    static_cast<UiCanvas*>(add(canvas, reflect::TypeOf<UiCanvas>()))->scale = UiScaleMode::None;
+    const int frame = s.Create("Frame", canvas);
+    UiRect* fr = static_cast<UiRect*>(add(frame, reflect::TypeOf<UiRect>()));
+    fr->anchor = UiAnchor::Bottom;
+    fr->position = {0, -20};
+    fr->size = {400, 100};
+    fr->growToText = true;
+    const int text = s.Create("Text", frame);
+    UiRect* tr = static_cast<UiRect*>(add(text, reflect::TypeOf<UiRect>()));
+    tr->anchor = UiAnchor::Stretch;
+    tr->size = {-20, -20};  // (枠より 20 小さい: 380 x 80)
+    add(text, reflect::TypeOf<UiText>());
+    UiScreen screen;
+    screen.size = {1280, 720};
+    const UiTree plain = BuildUi(s, screen);
+    const UiNode* f0 = plain.Find(frame);
+    CHECK(f0 && f0->box.h == 100);
+    // 文字は 380 の幅で 130 の高さ (枠の中の文字の箱は 80): 50 足りない → 下に付く枠は上へ 50 伸びる。
+    screen.textHeight = [&](int entity, float width) -> std::optional<float> {
+        if (entity == text && std::fabs(width - 380) < 1) return 130.f;
+        return std::nullopt;
+    };
+    const UiTree grown = BuildUi(s, screen);
+    const UiNode* f1 = grown.Find(frame);
+    const UiNode* t1 = grown.Find(text);
+    CHECK(f1 && t1 && f0);
+    if (f1 && t1 && f0) {
+        CHECK(std::fabs(f1->box.h - 150) < 0.01f && std::fabs(f1->box.Bottom() - f0->box.Bottom()) < 0.01f);
+        CHECK(std::fabs(t1->box.h - 130) < 0.01f);
+    }
+    // 「文字に合わせて伸ばす」が無い枠は伸びない。
+    fr->growToText = false;
+    const UiNode* f2 = BuildUi(s, screen).Find(frame);
+    CHECK(f2 && f2->box.h == 100);
+    fr->growToText = true;
+    CHECK(BuildUi(s, screen).Find(frame)->box.h > 100);
+}
+
+RM_TEST(Subtitles_QueueKeepsNoRepeatsAndExpires) {
+    using namespace rm::accessibility;
+    SubtitleQueue q;
+    q.Show("足音", "", 2);
+    q.Show("足音", "", 3);  // 続けて同じ: 1 行のまま秒が延びる
+    CHECK(q.Lines().size() == 1 && q.Lines()[0].left == 3);
+    q.Show("足音", "犬", 1);  // 話す人が違う: 別の行
+    CHECK(q.Lines().size() == 2);
+    q.Show("", "犬", 1);  // 空: 足さない
+    CHECK(q.Lines().size() == 2);
+    q.SetMaxLines(1);  // 古い物から消える
+    CHECK(q.Lines().size() == 1 && q.Lines()[0].speaker == "犬");
+    q.SetMaxLines(3);
+    q.Show("a", "", 0);  // 秒なし: 既定の秒
+    CHECK(q.Lines().back().left == kSubtitleSeconds);
+    q.Step(1.5f);
+    CHECK(q.Lines().size() == 1 && q.Lines()[0].text == "a");  // (犬の 1 秒は消えた)
+    CHECK(SubtitleAlpha(q.Lines()[0]) == 1);
+    q.Step(kSubtitleSeconds - 1.5f - kSubtitleFade * 0.5f);
+    CHECK(SubtitleAlpha(q.Lines()[0]) > 0.4f && SubtitleAlpha(q.Lines()[0]) < 0.6f);
+    q.Step(1);
+    CHECK(q.Lines().empty());
+    CHECK(SubtitleText({"こっちだ", "隊長", 1}, true) == "隊長: こっちだ" && SubtitleText({"こっちだ", "隊長", 1}, false) == "こっちだ");
+    CHECK(SubtitleText({"こっちだ", "", 1}, true) == "こっちだ");
+    CHECK(SubtitleTextSize(720, 1) > SubtitleTextSize(720, 0.5f) && SubtitleTextSize(720, 99) == SubtitleTextSize(720, 2));
+}
+
+RM_TEST(Subtitles_SoundDirection) {
+    using namespace rm::accessibility;
+    const Vec3 ear{0, 0, 0}, forward{0, 0, 1}, up{0, 1, 0};  // 左手系: 右 +X・前 +Z
+    CHECK(SoundSideOf(ear, forward, up, {5, 0, 1}, false) == SoundSide::Right);
+    CHECK(SoundSideOf(ear, forward, up, {-5, 0, 1}, false) == SoundSide::Left);
+    CHECK(SoundSideOf(ear, forward, up, {1, 0, 5}, false) == SoundSide::Front);
+    CHECK(SoundSideOf(ear, forward, up, {1, 0, -5}, false) == SoundSide::Back);
+    CHECK(SoundSideOf(ear, forward, up, {0.1f, 0, 0.1f}, false) == SoundSide::None);  // すぐそば
+    CHECK(SoundSideOf(ear, forward, up, {0, 9, 0}, false) == SoundSide::None);        // 真上
+    // 右を向いた聞く人: 前 (+X) の音は前、+Z の音は左。
+    CHECK(SoundSideOf(ear, {1, 0, 0}, up, {5, 0, 0}, false) == SoundSide::Front);
+    CHECK(SoundSideOf(ear, {1, 0, 0}, up, {0, 0, 5}, false) == SoundSide::Left);
+    // 2D: 左右だけ。
+    CHECK(SoundSideOf({2, 0, 0}, forward, up, {5, 10, 0}, true) == SoundSide::Right);
+    CHECK(SoundSideOf({2, 0, 0}, forward, up, {-1, -10, 0}, true) == SoundSide::Left);
+    CHECK(SoundSideOf({2, 0, 0}, forward, up, {2.2f, 10, 0}, true) == SoundSide::None);
+    CHECK(SoundCaption("足音", SoundSide::Left) == "← [足音]" && SoundCaption("足音", SoundSide::Right) == "[足音] →");
+    CHECK(SoundCaption("足音", SoundSide::Front) == "↑ [足音]" && SoundCaption("足音", SoundSide::Back) == "↓ [足音]");
+    CHECK(SoundCaption("足音", SoundSide::None) == "[足音]" && SoundCaption("", SoundSide::Left).empty());
 }

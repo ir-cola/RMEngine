@@ -570,5 +570,9 @@
   "ファイル {} だけ (プロジェクトの名前のフォルダではないので、同じフォルダのほかの物は残します): {}": "Only the file {} (the folder isn't named after the project, so everything else in it stays): {}",
   "ごみ箱へ移す": "Move to Recycle Bin",
   "エンジンのロゴの絵がエディターにありません": "The engine logo image is missing from the editor",
-  "起動のロゴ: {} 枚": "Startup logos: {}"
+  "起動のロゴ: {} 枚": "Startup logos: {}",
+  "字幕の文": "Caption",
+  "この音が鳴ると字幕の帯に「[足音]」のように出す文 (プラグイン「アクセシビリティ」で、遊ぶ人が「音の字幕も出す」をオンにしたとき)。空: 出さない": "Text shown in the subtitle bar like \"[footsteps]\" when this sound plays (with the Accessibility plugin, when players turn on \"Sound captions\"). Empty: none.",
+  "誰の音か": "Whose sound",
+  "字幕の前に付ける名前 (犬・扉 など。空: なし)": "Name put before the caption (dog, door, ... Empty: none)."
 }

@@ -519,5 +519,11 @@
   "ページ・空白・消す・決定などのキーと、候補の地": "Page, space, delete, OK and similar keys, and the candidate backgrounds",
   "選んだキーの色": "Selected key color",
   "キーの文字の色": "Key text color",
-  "フォントは同じエンティティの「文字 (UI)」があればそのフォント": "Uses the font of the Text (UI) on the same entity, if any"
+  "フォントは同じエンティティの「文字 (UI)」があればそのフォント": "Uses the font of the Text (UI) on the same entity, if any",
+  "文字に合わせて伸ばす": "Grow to fit text",
+  "自分と、すぐ下の子の文字 (UI) が入りきらないとき、この枠を縦に伸ばします (遊ぶ人が文字を大きくしたとき・長い文。下に付く枠は上へ伸びます。親の高さまで)。中の文字は「縦に伸ばす」置き方にしてください": "When its own text or a direct child's Text (UI) does not fit, this frame grows vertically (when players enlarge text, or long sentences. Frames anchored to the bottom grow upward, up to the parent's height). Anchor the text inside to stretch vertically.",
+  "大きくしない": "Fixed size",
+  "遊ぶ人の「文字の大きさ」(プラグイン「アクセシビリティ」) を掛けません。ロゴ・スコアの数字・飾りの文字に": "Ignores the player's \"Font size\" (Accessibility plugin). For logos, score numbers and decorative text.",
+  "文字 ×{}": "Text ×{}",
+  "文字の倍率で見る (1.0 / 1.5 / 2.0)。遊ぶ人がアクセシビリティの「文字の大きさ」を変えたときの見え方 (はみ出す所) を確かめます。保存しません": "Preview with a text scale (1.0 / 1.5 / 2.0) to check how the UI looks (what overflows) when players change the accessibility \"Text size\". Not saved."
 }

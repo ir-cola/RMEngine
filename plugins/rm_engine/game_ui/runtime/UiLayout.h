@@ -88,6 +88,29 @@ float CanvasScale(UiScaleMode mode, Vec2 reference, Vec2 area);
 // セーフエリアの余白を除いた画面 (0 より小さくはならない)。
 UiBox SafeBox(Vec2 screen, Vec2 topLeft, Vec2 bottomRight);
 
+// --- 遊ぶ人の文字の大きさ (docs/ACCESSIBILITY.md 2-e) -----------------------------------------------
+// 値の置き場はゲーム UI (ここ)。書くのはプラグイン「アクセシビリティ」のつなぎ (遊ぶ人の設定) とエディターの UI タブ
+// (「文字の倍率で見る」)。入れないゲームは 1 のまま。キャンバスの倍率 (CanvasScale) とは別: 絵やボタンの大きさは変えない。
+// 入らないとき: ① 折り返す (折り返しの文字) → ②「文字に合わせて伸ばす」の枠は伸びる → ③ それでも入らなければ縮める
+// (元の大きさより小さくはしない。「はみ出したら縮める」の文字は今までどおり)。
+inline constexpr float kTextScaleMin = 0.8f, kTextScaleMax = 2.f;
+// 0.8..2.0 に収める (数でない: 1)。
+float ClampTextScale(float scale);
+void SetTextScale(float scale);
+float TextScale();
+// 描く文字の大きさ: `size` × 倍率 (「大きくしない」の文字は掛けない)。
+float ScaledTextSize(float size, float scale, bool fixed);
+// 入らないときに縮めてよい下限 (倍率を掛けた大きさに対する割合): 「はみ出したら縮める」の文字は 0.05 まで、
+// そうでない文字は元の大きさまで (1 / 倍率。倍率が 1 以下なら 1: 縮めない)。
+float ShrinkFloor(bool shrinkToFit, float scale);
+// 枠を `extra` だけ高くした箱: 下に付く枠 (左下・下・右下・横に伸ばす (下)) は上へ、縦の真ん中に付く枠は上下へ半分ずつ、
+// ほかは下へ。高さは `limit` (親の高さ) を超えない (もう超えている枠はそのまま)。extra <= 0: そのまま。
+UiBox GrowBox(UiBox box, UiAnchor anchor, float extra, float limit);
+// 描いたときに測った文字の高さ (描き手 UiRenderer が覚え、次の BuildUi が「文字に合わせて伸ばす」枠に使う: 1 コマ遅れ)。
+// `width` の幅で折り返したときの高さ。知らない: nullopt。
+void RememberTextHeight(int entity, float width, float height);
+std::optional<float> KnownTextHeight(int entity, float width);
+
 // 配置された UI のもの 1 つ。
 struct UiNode {
     int entity = 0;
@@ -134,6 +157,8 @@ struct UiScreen {
     Vec2 safeTopLeft{0, 0}, safeBottomRight{0, 0};
     // プレイヤーの画面 (game_production::PlayerAreas。空: 分けない - 1P は画面全体)。キャンバスの「プレイヤーの画面」。
     std::vector<game_production::ViewArea> players;
+    // 文字 `entity` を幅 `width` で折り返したときの高さ (「文字に合わせて伸ばす」の枠が使う)。null・nullopt: 伸ばさない。
+    std::function<std::optional<float>(int entity, float width)> textHeight;
 };
 // キャンバスを並べる所 (画面の DIP)。null: このキャンバスは出さない (そのプレイヤーの画面が無い)。
 std::optional<UiBox> CanvasArea(const UiCanvas& canvas, const UiScreen& screen);

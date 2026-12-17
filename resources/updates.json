@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: アクセシビリティに「文字の大きさ」(0.8〜2.0) と字幕を足しました。字幕はスクリプトの rm::Subtitle::Show・会話の窓の「字幕でも出す」・音の「字幕の文」(向きの矢印つき) から出ます",
+          "en": "Game: Accessibility now has Font size (0.8 to 2.0) and subtitles. Subtitles come from rm::Subtitle::Show in scripts, the dialog window's \"Also as subtitles\" and a sound's \"Caption\" (with a direction arrow)"
+        },
+        {
+          "ja": "UI タブ: 枠に「文字に合わせて伸ばす」、文字に「大きくしない」を足しました。上の帯の「文字 ×1.0」で、文字を大きくしたときの見え方を確かめられます",
+          "en": "UI tab: frames have \"Grow to fit text\" and texts have \"Fixed size\". The \"Text ×1.0\" button in the top bar previews larger text"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

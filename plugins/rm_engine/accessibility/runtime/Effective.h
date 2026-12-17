@@ -27,7 +27,7 @@ AccessibilityOptions EffectiveOptions(const AccessibilitySettings& game, const A
 float Fraction(float percent);
 // 今のゲームの効かせる値 (`world` の遊ぶ人の設定 + ゲームの設定)。
 AccessibilityOptions CurrentOptions(const game_production::ScriptWorld* world, const game_production::GameSettings* settings);
-// ログの 1 行 ("揺れ 50%・動きを減らす・音量 100 / 80 / 100%")。
+// ログの 1 行 ("揺れ 50%・動きを減らす・音量 100 / 80 / 100%・文字 ×1.5・字幕 あり")。
 std::string Describe(const AccessibilityOptions& o);
 
 }  // namespace rm::accessibility

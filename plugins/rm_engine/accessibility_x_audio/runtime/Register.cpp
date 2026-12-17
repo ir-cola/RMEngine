@@ -1,11 +1,14 @@
 #include "rm_engine/accessibility_x_audio/runtime/Register.h"
 
+#include "rm_engine/accessibility/runtime/AccessibilityService.h"
 #include "rm_engine/accessibility/runtime/Effective.h"
+#include "rm_engine/accessibility/runtime/Subtitles.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_x_audio/runtime/AudioService.h"
 
 #include <format>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -17,6 +20,7 @@ namespace gp = game_production;
 using game_x_audio::AudioService;
 
 // 遊ぶ人の音量を毎フレーム音のサービスへ (音のサービスはこの後の Frame でエンジンに送る。前のフレームに送った分は次で直る)。
+// 音の字幕: 字幕のある音が鳴り始めたら、聞く人 (ゲームのカメラ) から見た向きを付けて字幕の帯へ。
 class VolumeService final : public gp::PlayService {
 public:
     explicit VolumeService(const gp::PlayHost& host) : host_(host) {}
@@ -33,9 +37,25 @@ public:
             if (host_.log) host_.log(0, "アクセシビリティ × 音: 遊ぶ人の音量 " + line);
             told_ = line;
         }
+        Captions(f, *audio, o);
     }
 
 private:
+    void Captions(const gp::PlayFrame& f, AudioService& audio, const accessibility::AccessibilityOptions& o) {
+        auto* a = f.services ? dynamic_cast<accessibility::AccessibilityService*>(f.services->Find(accessibility::kServiceName)) : nullptr;
+        const bool want = a && o.subtitles && o.soundCaptions;
+        audio.ListenForCaptions(want);
+        if (!want) return;
+        gp::Pose ear;
+        const bool heard = f.camera != 0 && f.camera <= static_cast<uint64_t>(std::numeric_limits<int>::max()) && host_.registry &&
+                           gp::EntityPose(*host_.registry, f.scene, static_cast<int>(f.camera), ear);
+        for (const AudioService::HeardSound& h : audio.TakeHeard()) {
+            const accessibility::SoundSide side =
+                h.placed && heard ? accessibility::SoundSideOf(ear.position, ear.forward, ear.up, h.at, h.flat) : accessibility::SoundSide::None;
+            a->ShowSoundCaption(h.caption, h.who, side);
+        }
+    }
+
     const gp::PlayHost& host_;
     std::string told_;
 };

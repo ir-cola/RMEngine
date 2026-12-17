@@ -63,6 +63,14 @@
               1
             ]
           }
+        },
+        {
+          "type": "AccessibilitySample",
+          "data": {
+            "line": "ようこそ。設定で字幕の大きさを変えられます",
+            "speaker": "案内",
+            "seconds": 6
+          }
         }
       ]
     }

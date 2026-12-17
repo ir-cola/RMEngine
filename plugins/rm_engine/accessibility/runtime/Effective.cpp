@@ -24,11 +24,23 @@ AccessibilityOptions EffectiveOptions(const AccessibilitySettings& game, const A
             o.volumeMusic = player->volumeMusic;
             o.volumeEffects = player->volumeEffects;
         }
+        if (shown.textScale) o.textScale = player->textScale;
+        if (shown.subtitles) {
+            o.subtitles = player->subtitles;
+            o.subtitleSize = player->subtitleSize;
+            o.subtitleBackground = player->subtitleBackground;
+            o.subtitleSpeaker = player->subtitleSpeaker;
+            o.soundCaptions = player->soundCaptions;
+            o.soundDirection = player->soundDirection;
+        }
     }
     o.shake = Percent(o.shake, 100);
     o.volumeMaster = Percent(o.volumeMaster, 100);
     o.volumeMusic = Percent(o.volumeMusic, 100);
     o.volumeEffects = Percent(o.volumeEffects, 100);
+    o.textScale = std::isfinite(o.textScale) ? std::clamp(o.textScale, 0.8f, 2.f) : 1.f;
+    o.subtitleSize = std::isfinite(o.subtitleSize) ? std::clamp(o.subtitleSize, 50.f, 200.f) : 100.f;
+    o.subtitleBackground = Percent(o.subtitleBackground, 60);
     return o;
 }
 
@@ -40,8 +52,9 @@ AccessibilityOptions CurrentOptions(const game_production::ScriptWorld* world, c
 }
 
 std::string Describe(const AccessibilityOptions& o) {
-    return std::format("揺れ {:.0f}%・{}・音量 {:.0f} / {:.0f} / {:.0f}%", o.shake, o.reduceMotion ? "動きを減らす" : "動きはそのまま", o.volumeMaster, o.volumeMusic,
-                       o.volumeEffects);
+    return std::format("揺れ {:.0f}%・{}・音量 {:.0f} / {:.0f} / {:.0f}%・文字 ×{:.1f}・字幕 {}", o.shake, o.reduceMotion ? "動きを減らす" : "動きはそのまま",
+                       o.volumeMaster, o.volumeMusic, o.volumeEffects, o.textScale,
+                       !o.subtitles ? "なし" : o.soundCaptions ? (o.soundDirection ? "あり (音・向きも)" : "あり (音も)") : "あり");
 }
 
 }  // namespace rm::accessibility

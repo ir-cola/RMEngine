@@ -103,5 +103,7 @@
   "会話の行を動かす": "Move dialog line",
   "会話の行の種類を変える": "Change dialog line type",
   "会話の見本": "Dialog sample",
-  "会話の窓 (名前・文・選択肢) と会話のファイル、文字の表 (日本語と英語)。始めるとすぐ話しかけられ、「言語」のボタンで日本語と英語を切り替えます。": "A dialog window (name, sentence, options), a dialog file and a text table (Japanese and English). Someone talks to you right away, and the language button switches between Japanese and English."
+  "会話の窓 (名前・文・選択肢) と会話のファイル、文字の表 (日本語と英語)。始めるとすぐ話しかけられ、「言語」のボタンで日本語と英語を切り替えます。": "A dialog window (name, sentence, options), a dialog file and a text table (Japanese and English). Someone talks to you right away, and the language button switches between Japanese and English.",
+  "字幕でも出す": "Also as subtitles",
+  "行の文を字幕の帯にも出します (プラグイン「アクセシビリティ」が入っていて、遊ぶ人が字幕をオンにしているとき。声だけの会話・ムービーに)": "Also shows each line in the subtitle bar (when the Accessibility plugin is installed and players have subtitles on). For voice-only dialog and cutscenes."
 }
