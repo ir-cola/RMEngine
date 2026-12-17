@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "地形の草: 草木の種類に「色のばらつき」を足しました。1 本 (束 1 つ) ごとに明るさと黄色みが少しずつ変わります (0 で今までと同じ)",
+          "en": "Terrain grass: added Color variation to foliage kinds. Each tuft gets a slightly different brightness and yellowness (0 keeps the old look)"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

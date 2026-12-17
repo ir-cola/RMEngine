@@ -281,10 +281,11 @@ struct TerrainLook {
     uint32_t triplanar = 0;  // 崖で横からも貼る層 (bit k = 層 k)
 };
 // 草の束 (RenderFrame::bundles。地形の草: docs/TERRAIN.md 5-4) の置き場所 1 つ。束の空間 (BundleDraw::world の前) の場所
-// と、Y の回りの向き (ラジアン。上から見て時計回り: x' = cos x + sin z、z' = -sin x + cos z) と大きさ。
+// と、Y の回りの向き (ラジアン。上から見て時計回り: x' = cos x + sin z、z' = -sin x + cos z) と大きさと、色の掛け算 (画面の
+// 色の rgb。1 本ずつの色のばらつき: 物の色と一緒に材質の色に掛ける。遠い木の板も同じ)。
 struct BundlePlace {
     float x = 0, y = 0, z = 0, yaw = 0;
-    float scale = 1, pad0 = 0, pad1 = 0, pad2 = 0;
+    float scale = 1, r = 1, g = 1, b = 1;
 };
 // GPU に置いたままの置き場所の列 (Renderer::UploadPlaces。1 回だけ置き、描くときは数だけ言う)。
 class GpuPlaces {

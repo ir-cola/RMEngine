@@ -68,6 +68,8 @@ struct FoliageFile {
     RM_PROPERTY(Edit, Label="葉の数", Tooltip="束 1 つの葉の枚数 (多いほど濃く見え、少し重くなります)", Min=1, Max=48, ShowIf="shape=Grass&grassMake=Blades") int blades = 14;
     RM_PROPERTY(Edit, Label="葉の太さ", Tooltip="葉 1 枚の幅の倍率 (1: 高さに合った幅。小さいほど細い葉。細い葉をたくさんにすると本物の草に近くなります)", Min=0.1, Max=3, Step=0.05, ShowIf="shape=Grass&grassMake=Blades")
     float bladeThickness = 1.f;
+    RM_PROPERTY(Edit, Label="色のばらつき", Tooltip="1 本 (束 1 つ) ごとに、明るさと黄色みを少しずつ変えます (0: 全部同じ色。1: 一番ばらつく)", Min=0, Max=1, Step=0.05, ShowIf="shape=Grass")
+    float colorVariation = 0.f;
     RM_PROPERTY(Edit, Label="板のマテリアル", Tooltip="モデルが空のときの板の見た目 (.rmmat)。絵の透けた所は切り抜きます (草の「曲がった葉」では使いません)", AssetKind=".rmmat")
     AssetRef board;
     RM_PROPERTY(Edit, Label="幅 (m)", Tooltip="モデルが空のときの形の幅。板: 板 1 枚の幅。葉: 葉の束の広がり (差し渡し)", Min=0.01, Max=100, Step=0.05) float boardWidth = 1.f;
@@ -132,6 +134,12 @@ space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segme
 // 明るい) から下 (根元: 暗い)。葉の色 (材質の色) に掛ける。
 inline constexpr int kBladeTints = 8, kBladeRows = 32;
 std::vector<uint8_t> GrassBladePixels();
+
+// 草 1 本 (束 1 つ) の色の掛け算 (種類の「色のばらつき」。画面の色に掛ける rgb)。場所 (x, z) だけで決まる乱数で、明るさを
+// 1 ± 0.25 x `strength`、黄色み (赤を上げ青を下げる) を 0..0.3 x `strength` だけ変える。`strength` は 0..1 に収める
+// (数でない: 0)。0: いつも (1, 1, 1) (今までと同じ色)。同じ場所はいつも同じ色 (区画を作り直しても・粗い段でも)。
+inline constexpr float kTintLight = 0.25f, kTintWarm = 0.3f;
+Vec3 PlantTint(float x, float z, float strength);
 
 // 草の揺れ (段階 9): 風 `wind` (m/s、ワールドの x z) と部品の「草の揺れ」`sway` (0..1) から、曲げる向き × 強さ (草の高さの
 // 何倍まで横へ動くか) と揺れの速さ (1 秒の回数)。無風でも `sway` の分だけそよぐ (向きは北東)。風が強いほど強く速い
