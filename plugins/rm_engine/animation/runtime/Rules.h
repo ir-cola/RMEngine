@@ -15,6 +15,7 @@
 #include "rm_engine/animation/runtime/Controller.h"
 
 #include <array>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +100,12 @@ struct RuleStep {
     float fade = 0;
     bool restart = false;  // 同じ状態を始めから
 };
+// 上の行に隠れて当たらない行 (タブの警告「この行は 3 行目に隠れて当たりません」): 行ごとに、隠している一番上の行の
+// 番号 (0 から。-1: 隠れていない)。上の行 i が行 j を隠すのは、j を調べるどの状態でも (出口が「自分のルールだけ」の
+// 状態・終わる前と後も) i も調べられ、i の条件がいつも真 (空) か j と同じ式 (空白は見ない) のとき。当たらない行
+// (無い状態・式の間違い) は隠さない。`rules`: `c` を作ったルール (式の文字を比べる。c.rules と同じ並び)。
+std::vector<int> HiddenRules(const CompiledController& c, std::span<const AnimRule> rules);
+
 // 1 フレーム (dt 秒)。トリガーを古くし、当たった行のトリガーを消す。`checks`: 行ごとの結果 (null: 要らない)。
 RuleStep StepRules(const CompiledController& c, ParamValues& v, const StateNow& now, float dt, std::vector<RuleCheck>* checks = nullptr);
 

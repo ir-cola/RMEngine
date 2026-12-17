@@ -1023,3 +1023,42 @@ RM_TEST(Anim3d_ThinningRule) {
     // ずらし: 同じフレームに集まらない
     CHECK(PoseThisFrame(2, 10, 0) != PoseThisFrame(2, 10, 1));
 }
+
+// 混ぜているときは一番重いクリップのイベントだけ。その時刻は同じ割合の主のクリップの時刻で数える (docs/ANIMATION.md 6 章の 7)。
+RM_TEST(Anim3d_BlendEventsFromHeaviestClip) {
+    SkinData skin;
+    skin.skeleton = Chain();
+    std::vector<Clip> clips{MakeClip(1.f, 10.f), MakeClip(2.f, 10.f)};
+    Player p;
+    p.Bind(skin.skeleton, clips);
+    CHECK(p.HeaviestClip() == -1);  // (止まっている)
+    p.Play(0);
+    CHECK(p.HeaviestClip() == 0);  // (混ぜていない: 今のクリップ)
+    const Player::Motion even[] = {{0, 1}, {1, 1}};
+    p.SetBlend(even);
+    CHECK(p.HeaviestClip() == 0);  // (同じ重み: 先のもの)
+    const Player::Motion mix[] = {{0, 0.2f}, {1, 0.8f}};
+    p.SetBlend(mix);
+    CHECK(p.HeaviestClip() == 1);
+    // 走る (2 秒) の 1.5 秒 = 割合 0.75。混ぜた長さは 1.8 秒なので、主のクリップ (1 秒) は 1 秒に 1/1.8 進む。
+    const float runEvents[] = {1.5f};
+    std::vector<int> fired;
+    p.Tick(0.5f);  // 主 0.28
+    p.PassedEventsOf(1, runEvents, fired);
+    CHECK(fired.empty());
+    p.Tick(0.5f);  // 主 0.56
+    p.PassedEventsOf(1, runEvents, fired);
+    CHECK(fired.empty());
+    p.Tick(0.5f);  // 主 0.83: 0.75 を通った
+    p.PassedEventsOf(1, runEvents, fired);
+    CHECK((fired == std::vector<int>{0}));
+    // 主のクリップそのもの: PassedEvents と同じ。
+    fired.clear();
+    const float walkEvents[] = {0.9f};
+    p.Tick(0.2f);  // 主 0.94
+    p.PassedEventsOf(0, walkEvents, fired);
+    CHECK((fired == std::vector<int>{0}));
+    fired.clear();
+    p.PassedEventsOf(5, walkEvents, fired);  // (無いクリップ)
+    CHECK(fired.empty());
+}

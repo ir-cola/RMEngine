@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "アニメーション: 3D で混ぜているときは、一番重いクリップのイベントだけを出すようにしました (歩きと走りを混ぜても足音は 1 回)",
+          "en": "Animation: while blending in 3D, only the heaviest clip's events fire (blending walk and run gives one footstep)"
+        },
+        {
+          "ja": "アニメーション: ルールの行を左の ⋮⋮ でドラッグして並べ替えられるようにしました。上の行に隠れて当たらない行には警告が出ます",
+          "en": "Animation: rule rows can be dragged by the ⋮⋮ on the left to reorder them. A row hidden by a row above now shows a warning"
+        }
+      ]
+    },
+    {
       "version": "0.0.189",
       "date": "2026-12-17",
       "items": [

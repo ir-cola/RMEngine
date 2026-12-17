@@ -247,4 +247,48 @@ RuleStep StepRules(const CompiledController& c, ParamValues& v, const StateNow& 
     return out;
 }
 
+std::vector<int> HiddenRules(const CompiledController& c, std::span<const AnimRule> rules) {
+    const size_t n = std::min(c.rules.size(), rules.size());
+    std::vector<int> out(c.rules.size(), -1);
+    auto squeeze = [](std::string_view text) {
+        std::string s;
+        for (const char ch : text) {
+            if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') s += ch;
+        }
+        return s;
+    };
+    // 行 r を、状態 s・終わったか `ended` のときに調べるか (StepRules と同じ決まり)。
+    auto checked = [&](const CompiledRule& r, size_t s, bool ended) {
+        if (r.from >= 0 && static_cast<size_t>(r.from) != s) return false;
+        const StateExit exit = c.states[s].exit;
+        const bool ownOnly = exit == StateExit::Own || (exit == StateExit::OwnUntilEnd && !ended);
+        return !(ownOnly && !r.interrupt && r.from != static_cast<int>(s));
+    };
+    auto hits = [](const CompiledRule& r) { return r.to >= 0 && r.condition.ok(); };  // (当たることがある行)
+    for (size_t j = 0; j < n; ++j) {
+        const CompiledRule& rj = c.rules[j];
+        if (!hits(rj)) continue;
+        const std::string cj = squeeze(rules[j].condition);
+        bool someState = false;
+        for (size_t s = 0; s < c.states.size(); ++s) someState = someState || checked(rj, s, false) || checked(rj, s, true);
+        if (!someState) continue;  // (どの状態でも調べない行: 隠れているのではない)
+        for (size_t i = 0; i < j; ++i) {
+            const CompiledRule& ri = c.rules[i];
+            if (!hits(ri)) continue;
+            if (!(ri.condition.empty() || squeeze(rules[i].condition) == cj)) continue;
+            bool covers = true;
+            for (size_t s = 0; s < c.states.size() && covers; ++s) {
+                for (const bool ended : {false, true}) {
+                    if (checked(rj, s, ended) && !checked(ri, s, ended)) covers = false;
+                }
+            }
+            if (covers) {
+                out[j] = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace rm::animation

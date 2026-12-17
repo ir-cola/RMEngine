@@ -1054,6 +1054,8 @@ ui::Context::ButtonResult ToolSquare(ui::Context& c, std::string_view idStr, con
     return b;
 }
 
+void DrawInsertLine(ui::Context& c, float x, float y, float width) { c.P().FillRect({x, y - 1, width, 2}, theme::Accent); }
+
 void DrawRow(ui::Context& c, const Rect& r, RowLook look) {
     auto& p = c.P();
     const float radius = look.flat ? 0.f : 5.f;
