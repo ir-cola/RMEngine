@@ -31,6 +31,7 @@ $templates = @(
     @('rm_engine', 'easy_controls_x_3d', 'planet_3d'),
     @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
+    @('rm_engine', 'timeline', 'timeline_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
     @('rm_engine', 'vehicles', 'vehicle_3d'),
     @('rm_engine', 'animation_x_physics', 'ragdoll_3d'),
@@ -311,6 +312,22 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。部品「動き」が Play で始まって終わり (TweenDone)、動く床が動かす間だけキネマティックになりました'
+    }
+    # タイムラインの見本: 部品「タイムラインを流す」2 つが Play で流れ始め、0.05 秒の「ぽんと出る箱」が終わった (TimelineDone)。
+    # 書き出したゲームが .rmtimeline を .rmpak から読めた (game.log)。
+    if ($t[2] -eq 'timeline_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'タイムライン: 「タイムライン」が「Opening」を流し始めました \(トラック 4 本\)') { $lacks += 'Opening が流れ始めていません' }
+        if ($gameLog -notmatch 'タイムライン: 「ぽんと出る箱」の「Pop」が終わりました') { $lacks += 'Pop が終わっていません' }
+        if ($gameLog -match 'タイムライン: .*(読めません|見つかりません)') { $lacks += 'タイムラインのファイルか役の物が見つかりません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。部品「タイムラインを流す」が Play で流れ始め、短いタイムラインが終わりました (TimelineDone)'
     }
     # 乗り物の見本: 部品「乗り物」から Jolt の車 (VehicleConstraint) を作り、4 つのタイヤが床に着いた。テンプレートの
     # スクリプト「乗り物の操作」(プラグイン 乗り物 に一緒にコンパイルしたもの。Scripts.dll は無い) が車を運転し始めた (game.log)。

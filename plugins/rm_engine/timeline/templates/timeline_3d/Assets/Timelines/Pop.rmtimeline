@@ -1,0 +1,58 @@
+{
+  "kind": "rm_engine.timeline",
+  "format": 1,
+  "length": 0.05,
+  "tracks": [
+    {
+      "role": "ぽんと出る箱",
+      "kind": "Motion",
+      "mute": false,
+      "space": "Absolute",
+      "position": false,
+      "rotation": false,
+      "scale": true,
+      "keys": [
+        {
+          "time": 0,
+          "position": [
+            4,
+            0.5,
+            -1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0,
+            0,
+            0
+          ],
+          "ease": "Out"
+        },
+        {
+          "time": 0.05,
+          "position": [
+            4,
+            0.5,
+            -1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "ease": "InOut"
+        }
+      ],
+      "spans": [],
+      "events": []
+    }
+  ]
+}

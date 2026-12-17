@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.231",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "タイムライン (カットシーン) を作りました: 下の段のタブ「タイムライン」で、物の動き (キー)・有効 (帯)・イベントのトラックを時間に並べ、目盛りをドラッグするとシーンビューにその時刻の姿が出ます。◆ でキー、● 記録で動かした値がキーに。部品「タイムラインを流す」で Play に流れ、スクリプトは rm::Timeline::Play(e)。見本「タイムラインの見本 (3D)」",
+          "en": "Added Timeline (cutscenes): in the new Timeline tab (bottom row), lay out Motion (keys), Active (bars) and Event tracks over time, and drag the ruler to see that moment in the Scene view. ◆ sets a key, and with ● Record, moving a thing makes a key. The Play a timeline component plays it in Play; scripts use rm::Timeline::Play(e). Sample: Timeline sample (3D)"
+        }
+      ]
+    },
+    {
       "version": "0.0.230",
       "date": "2026-12-17",
       "items": [

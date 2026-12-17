@@ -234,7 +234,11 @@ public:
         runner_.SetGlobals(&scripts_.World().globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
         runner_.SetSaveFolder(&scripts_.World().saveFolder);  // (ゴーストのファイル)
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
-        runner_.SetAssets({nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }});
+        {
+            AssetAccess assets{nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }};
+            assets.name = [this](const AssetRef& ref) { return PathToUtf8(host_.AssetFile(ref).stem()); };
+            runner_.SetAssets(std::move(assets));
+        }
         cameraTypes_ = CameraTypes(host.Registry());
     }
 
@@ -368,15 +372,16 @@ public:
         using editor::dock::Axis;
         namespace cp = editor::core_panel;
         editor::dock::Layout l;
-        // プラグインのパネル (UI ビュー) は、シーンとゲームの隣のタブになる。
+        // プラグインのパネル (UI ビュー) は、シーンとゲームの隣のタブになる。bottom のもの (タイムライン) は下の段。
         std::vector<std::string> views{kSceneView, kGameView};
+        std::vector<std::string> below{cp::kConsole, cp::kAssets};
         if (bench_.gameView) std::swap(views[0], views[1]);  // (計る: ゲームビューを前に。RM_BENCH_VIEW=game)
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
-            if (p.item->create && p.item->id && *p.item->id) views.push_back(p.item->id);
+            if (p.item->create && p.item->id && *p.item->id) (p.item->bottom ? below : views).push_back(p.item->id);
         }
         auto top = l.MakeSplit(Axis::Horizontal, 0.17f, l.MakeLeaf({cp::kHierarchy, kScenesPanel}),
                                l.MakeSplit(Axis::Horizontal, 0.78f, l.MakeLeaf(views), l.MakeLeaf({cp::kInspector})));
-        l.main = l.MakeSplit(Axis::Vertical, 0.72f, std::move(top), l.MakeLeaf({cp::kConsole, cp::kAssets}));
+        l.main = l.MakeSplit(Axis::Vertical, 0.72f, std::move(top), l.MakeLeaf(below));
         return l;
     }
 
@@ -2468,6 +2473,14 @@ private:
             };
         };
         h.space = CurrentSpace();
+        if (!Running()) {  // 試し見 (部品のパネルの試し見と同じ 1 つ)
+            h.hold = [this](std::function<void(Scene&)> restore) { return Hold(std::move(restore)); };
+            h.holding = [this](uint64_t id) { return hold_ && hold_->id == id; };
+            h.release = [this](uint64_t id) {
+                if (hold_ && hold_->id == id) ReleaseHold();
+            };
+            h.heldScene = &scene_;
+        }
         h.pictures = &pictures_;
         h.assetBytes = [this](const AssetRef& ref) { return host_.AssetContent(ref); };
         if (game) {
