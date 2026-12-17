@@ -5025,7 +5025,7 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 - 束の中の葉ごとの色合い (葉の色の絵) は前からある。今回は束ごと (1 本ずつ) のばらつき
 - ★ 未確認: ばらつきの見え方 (0.35 で自然か・1 で強すぎないか)
 
-## 7-167. スクリプト: レイの当たりで地面の種類 (2026-12-17、版 0.0.229。画面では**未確認**。テスト (`tests/TestTerrainPhysics.cpp` の `TerrainPhysics_RayHitTellsTheGroundKind`: 物理の Raycast / SphereCast の層の名前・スクリプトの物理の版 7 (番号・名前・短い入れ物・自分を除く)・部品の箱は -1 と空・層の名前を変えると作り直す) と check_export は通っている)
+## 7-167. スクリプト: レイの当たりで地面の種類 (2026-12-17、版 0.0.229。画面では**未確認**。テスト (`tests/TestTerrainPhysics.cpp` の `TerrainPhysics_RayHitTellsTheGroundKind`: 物理の Raycast / SphereCast の層の名前・スクリプトの物理の版 8 (番号・名前・短い入れ物・自分を除く)・部品の箱は -1 と空・層の名前を変えると作り直す) と check_export は通っている)
 
 1. テンプレート「地形の見本」で新しいプロジェクトを作る。スクリプトを 1 つ作ってプレイヤーに付け、Tick に次を書く:
    ```cpp
@@ -5036,7 +5036,7 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 2. Play して歩く: 草地では「足もと: 草地 (層 1)」、土の道・岩場ではその層の名前と場所 (0 から) がコンソールに出る
 3. 箱 (部品のコライダー) の上に乗る: 「足もと:  (層 -1)」(名前は空。部品のコライダーは後で「物の性質」の名前を返す予定)
 4. 地形タブで層の名前を変えて Play → 新しい名前が出る
-- `rm::Physics::Raycast` / `RaycastIgnoring` の両方で入る (`SphereCast` は今までどおり材質を返さない)。古いスクリプト (前の版の RMPhysics.h でビルドした物) もそのまま動く (物理の部分の版 7 を足しただけ。`RM_ABI_VERSION` は変えていない)
+- `rm::Physics::Raycast` / `RaycastIgnoring` の両方で入る (`SphereCast` は今までどおり材質を返さない)。古いスクリプト (前の版の RMPhysics.h でビルドした物) もそのまま動く (物理の部分の版 8 を足しただけ。`RM_ABI_VERSION` は変えていない)
 - ★ 未確認: 実際のスクリプトでのログ
 
 ## 7-168. タイル: 当たりの「自分で描く」形の 2 つ目 (2026-12-17、版 0.0.230。画面では**未確認**。テスト (`tests/TestTilemap.cpp` の `TilemapCustomShapeHasASecondPolygon`: 形が 2 つ・反転・3 点に足りない 2 つ目は無し・2 つ目だけでも当たる・四角とひし形の格子の当たり・指紋・保存して読む / `tests/TestTilemapImport.cpp` の `TilemapImportShapesFromPolygons`: 2 つは 1 つ目と 2 つ目・3 つ以上は合わせた形) と check_export は通っている)
