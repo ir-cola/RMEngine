@@ -13,6 +13,7 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/paint/Adjust.h"
 #include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Selection.h"
@@ -369,6 +370,12 @@ public:
             c.AddOverlay([this, &c] { DrawGrowDialog(c); });
             return;
         }
+        if (adjust_) {
+            UpdateAdjust();
+            c.SetInputEnabled(false);
+            c.AddOverlay([this, &c] { DrawAdjustDialog(c); });
+            return;
+        }
         HandleKeys(c);
     }
 
@@ -400,6 +407,10 @@ public:
             {Tr(L"範囲を広げる…"), false, [this] { growDialog_ = GrowDialog{true, lastGrow_}; }, has && !sel_.Empty()},
             {Tr(L"範囲を狭める…"), false, [this] { growDialog_ = GrowDialog{false, lastGrow_}; }, has && !sel_.Empty()},
             {Tr(L"範囲の中を消す"), false, [this] { ClearSelection(); }, has && !sel_.Empty(), L"Delete"},
+            {Tr(L"色を変える: 色相・彩度・明度…"), false, [this] { OpenAdjust(AdjustKind::Hsv); }, has},
+            {Tr(L"色を変える: 明るさ・コントラスト…"), false, [this] { OpenAdjust(AdjustKind::BrightnessContrast); }, has},
+            {Tr(L"色を変える: 描く色に塗り替える"), false, [this] { AdjustNow(false); }, has},
+            {Tr(L"色を変える: 色を反転"), false, [this] { AdjustNow(true); }, has},
         };
     }
 
@@ -1231,7 +1242,10 @@ private:
         dirty_ = {};
         if (d.Empty()) return;
         // 確定する前のグラデーション・変形は、そのレイヤーを見本の絵に差し替えて見せる。
-        const LayerOverride over = xf_ ? LayerOverride{xf_->layer, &xf_->preview} : grad_ ? LayerOverride{grad_->layer, &grad_->preview} : LayerOverride{};
+        const LayerOverride over = xf_       ? LayerOverride{xf_->layer, &xf_->preview}
+                                   : adjust_ ? LayerOverride{adjust_->layer, &adjust_->preview}
+                                   : grad_   ? LayerOverride{grad_->layer, &grad_->preview}
+                                             : LayerOverride{};
         Composite(*pic_, composite_, d, over.pixels ? &over : nullptr);
         gpuDirty_ = gpuDirty_.Union(d);
     }
@@ -1372,6 +1386,152 @@ private:
         }
         c.RequestRedraw();
         c.SetInputEnabled(was);
+    }
+
+    // ---- 色を変える (docs/PAINT.md 4 章) ----------------------------------------------------------
+    // 範囲の中 (選んでいなければレイヤー全部) の色を変える。透明度は変えない。色相・彩度・明度と、明るさ・コントラストは
+    // 小さな窓のスライダーで、動かすたびにキャンバスで見られる (レイヤーは変えず、合成で差し替え)。決定で Undo 1 件。
+    // 描く色に塗り替える・色を反転はすぐ (Undo 1 件)。
+    enum class AdjustKind { Hsv, BrightnessContrast };
+    struct AdjustEdit {
+        AdjustKind kind = AdjustKind::Hsv;
+        uint64_t layer = 0;
+        paint::IRect region;
+        paint::Raster base;     // 変える前のレイヤー
+        paint::Raster preview;  // 変えた見本
+        float values[3] = {0, 0, 0};  // 色相・彩度・明度 / 明るさ・コントラスト
+        float shown[3] = {0, 0, 0};   // preview を作った値
+        std::pair<size_t, size_t> history;
+    };
+
+    // 色を変える所 (範囲の囲み / レイヤー全部) と、そのレイヤー。描けないときは null (理由をヒントに)。
+    Layer* AdjustTarget(paint::IRect* region) {
+        Layer* l = pic_ ? pic_->Current() : nullptr;
+        if (!l || !l->pixels) return nullptr;
+        if (!l->info.visible) {
+            Hint(Tr(L"隠しているレイヤーの色は変えられません (階層の目で表示してください)。"));
+            return nullptr;
+        }
+        *region = Clip() ? paint::MaskBounds(sel_) : l->pixels->Bounds();
+        return region->Empty() ? nullptr : l;
+    }
+
+    std::function<paint::Rgba8(paint::Rgba8)> AdjustFn(AdjustKind kind, const float* v) const {
+        if (kind == AdjustKind::Hsv) {
+            const paint::HsvShift s{v[0], v[1], v[2]};
+            return [s](paint::Rgba8 p) { return paint::ShiftHsv(p, s); };
+        }
+        const float b = v[0], k = v[1];
+        return [b, k](paint::Rgba8 p) { return paint::BrightnessContrast(p, b, k); };
+    }
+
+    void OpenAdjust(AdjustKind kind) {
+        if (grad_) CommitGradient();
+        if (xf_) CommitTransform(true);
+        paint::IRect r;
+        Layer* l = AdjustTarget(&r);
+        if (!l) return;
+        AdjustEdit e;
+        e.kind = kind;
+        e.layer = l->id;
+        e.region = r;
+        e.base = *l->pixels;
+        e.preview = e.base;
+        e.history = HistoryCounts();
+        adjust_ = std::move(e);
+        MarkDirty(r);
+    }
+
+    // 値が変わった所だけ見本を作り直す。
+    void UpdateAdjust() {
+        if (!adjust_) return;
+        AdjustEdit& e = *adjust_;
+        Layer* l = pic_ ? pic_->Find(e.layer) : nullptr;
+        if (!l || !l->pixels || HistoryCounts() != e.history) {  // (レイヤーが無くなった・変わった: やめる)
+            adjust_.reset();
+            MarkAll();
+            return;
+        }
+        if (std::equal(std::begin(e.values), std::end(e.values), std::begin(e.shown))) return;
+        std::copy(std::begin(e.values), std::end(e.values), std::begin(e.shown));
+        paint::AdjustColors(e.base, e.preview, Clip(), e.region, AdjustFn(e.kind, e.values));
+        MarkDirty(e.region);
+    }
+
+    void DrawAdjustDialog(ui::Context& c) {
+        if (!adjust_) return;
+        const bool was = c.InputEnabled();
+        c.SetInputEnabled(true);
+        auto& p = c.P();
+        AdjustEdit& e = *adjust_;
+        struct Row {
+            const wchar_t* label;
+            float min, max;
+        };
+        static constexpr Row kHsv[] = {{TrKey(L"色相"), -180, 180}, {TrKey(L"彩度"), -100, 100}, {TrKey(L"明度"), -100, 100}};
+        static constexpr Row kBc[] = {{TrKey(L"明るさ"), -100, 100}, {TrKey(L"コントラスト"), -100, 100}};
+        const std::span<const Row> rows = e.kind == AdjustKind::Hsv ? std::span<const Row>(kHsv) : std::span<const Row>(kBc);
+        constexpr float kRow = 34;
+        const Rect cr = w::BeginModal(c, 520, static_cast<float>(rows.size()) * kRow + 12 + 36 + 34,
+                                      e.kind == AdjustKind::Hsv ? Tr(L"色相・彩度・明度") : Tr(L"明るさ・コントラスト"));
+        const ui::TextStyle label{12, true, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
+        const ui::TextStyle num{theme::FontSize, false, ui::HAlign::Right, ui::VAlign::Center, false, true, theme::Text};
+        float y = cr.y;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            p.Text({cr.x, y, 110, kRow}, Tr(rows[i].label), label);
+            float& v = e.values[i];
+            w::Slider(c, std::format("illust.adjust.{}", i), {cr.x + 112, y + 6, cr.w - 112 - 60, kRow - 12}, v, rows[i].min, rows[i].max);
+            v = std::round(v);
+            p.Text({cr.Right() - 52, y, 52, kRow}, std::format(L"{:.0f}", v), num);
+            y += kRow;
+        }
+        const Rect okRect{cr.Right() - 120, cr.Bottom() - 36, 120, 36};
+        const Rect back{cr.x, okRect.y, 110, 36};
+        const Rect zero{back.Right() + 10, okRect.y, 130, 36};
+        if (w::Button(c, "illust.adjust.zero", zero, Tr(L"0 に戻す"))) std::fill(std::begin(e.values), std::end(e.values), 0.f);
+        if (w::Button(c, "illust.adjust.back", back, Tr(L"やめる")) || c.KeyPressed(ui::Key::Escape)) {
+            adjust_.reset();
+            MarkAll();
+        } else if (w::Button(c, "illust.adjust.ok", okRect, Tr(L"決定"), w::ButtonKind::Primary) || c.KeyPressed(ui::Key::Enter)) {
+            UpdateAdjust();  // (最後に動かした値の見本)
+            if (adjust_) {
+                AdjustEdit done = std::move(*adjust_);
+                adjust_.reset();
+                Layer* l = pic_ ? pic_->Find(done.layer) : nullptr;
+                const bool changed = !std::all_of(std::begin(done.values), std::end(done.values), [](float v) { return v == 0.f; });
+                if (l && l->pixels && changed) {
+                    const paint::IRect r = done.region;
+                    auto before = paint::SnapshotTiles(*l->pixels, r);
+                    for (int yy = r.y0; yy < r.y1; ++yy) {
+                        std::memcpy(l->pixels->Row(yy) + static_cast<size_t>(r.x0) * 4, done.preview.Row(yy) + static_cast<size_t>(r.x0) * 4,
+                                    static_cast<size_t>(r.Width()) * 4);
+                    }
+                    PushPixels(l->id, paint::FinishTiles(*l->pixels, std::move(before)),
+                               done.kind == AdjustKind::Hsv ? "色相・彩度・明度" : "明るさ・コントラスト");
+                }
+                MarkAll();
+            }
+        }
+        c.RequestRedraw();
+        c.SetInputEnabled(was);
+    }
+
+    // 描く色に塗り替える (invert: false) / 色を反転 (true)。すぐ Undo 1 件。
+    void AdjustNow(bool invert) {
+        if (grad_) CommitGradient();
+        if (xf_) CommitTransform(true);
+        paint::IRect r;
+        Layer* l = AdjustTarget(&r);
+        if (!l) return;
+        auto before = paint::SnapshotTiles(*l->pixels, r);
+        const paint::Rgba8 color = ToRgba8(tools_.color);
+        if (invert) {
+            paint::AdjustColors(*l->pixels, *l->pixels, Clip(), r, paint::InvertRgb);
+        } else {
+            paint::AdjustColors(*l->pixels, *l->pixels, Clip(), r, [color](paint::Rgba8 p) { return paint::Recolor(p, color); });
+        }
+        MarkDirty(r);
+        PushPixels(l->id, paint::FinishTiles(*l->pixels, std::move(before)), invert ? "色を反転" : "描く色に塗り替える");
     }
 
     void ClearSelection() {
@@ -2590,6 +2750,7 @@ private:
         bool focus = true;
     };
     std::optional<GrowDialog> growDialog_;  // 範囲を広げる / 狭めるの窓
+    std::optional<AdjustEdit> adjust_;      // 色を変える窓 (開いている間)
     std::string lastGrow_ = "4";            // 前に打ったピクセル数
     // 書き出し (エクスポート…の窓)。設定はプロジェクトごと・この PC (SaveView の "export")。ファイル名は絵を開くたびに絵の名前。
     PictureExportSettings export_;

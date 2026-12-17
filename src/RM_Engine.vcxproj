@@ -76,6 +76,7 @@
     <ClCompile Include="core\paint\GridPaint.cpp" />
     <ClCompile Include="core\paint\Raster.cpp" />
     <ClCompile Include="core\paint\Stroke.cpp" />
+    <ClCompile Include="core\paint\Adjust.cpp" />
     <ClCompile Include="core\paint\Gradient.cpp" />
     <ClCompile Include="core\paint\Selection.cpp" />
     <ClCompile Include="core\paint\PaintTransform.cpp" />
@@ -169,6 +170,7 @@
     <ClInclude Include="core\paint\Hsv.h" />
     <ClInclude Include="core\paint\Raster.h" />
     <ClInclude Include="core\paint\Stroke.h" />
+    <ClInclude Include="core\paint\Adjust.h" />
     <ClInclude Include="core\paint\Gradient.h" />
     <ClInclude Include="core\paint\Selection.h" />
     <ClInclude Include="core\paint\PaintTransform.h" />

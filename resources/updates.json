@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.198",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 色を変える (編集のメニュー): 色相・彩度・明度・明るさ・コントラスト (スライダーで見ながら)・描く色に塗り替える・色を反転。範囲の中だけ、透明度はそのまま",
+          "en": "Illustration: Adjust Color (Edit menu): hue/saturation/value and brightness/contrast with live sliders, recolor with the draw color, invert. Only inside the selection; alpha is kept"
+        }
+      ]
+    },
+    {
       "version": "0.0.197",
       "date": "2026-12-17",
       "items": [

@@ -3,6 +3,7 @@
 
 #include "Test.h"
 
+#include "core/paint/Adjust.h"
 #include "core/paint/Gradient.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Selection.h"
@@ -356,6 +357,41 @@ RM_TEST(PaintSelectionGrowShrink) {
     SelectionMask none;
     GrowMask(none, 4);
     CHECK(none.Empty());
+}
+
+// --- 色を変える (K) ---
+
+RM_TEST(PaintAdjustColors) {
+    // 色相 120 度: 赤 → 緑。180 度: 赤 → シアン。透明度はそのまま。
+    const Rgba8 red{255, 0, 0, 200};
+    CHECK((ShiftHsv(red, {120, 0, 0}) == Rgba8{0, 255, 0, 200}));
+    CHECK((ShiftHsv(red, {-180, 0, 0}) == Rgba8{0, 255, 255, 200}));
+    // 彩度 -100: 灰色 (明度は保つ)。明度 -100: 黒。+100: 一番明るい。
+    const Rgba8 gray = ShiftHsv({200, 100, 50, 255}, {0, -100, 0});
+    CHECK(gray.r == 200 && gray.g == 200 && gray.b == 200);
+    CHECK((ShiftHsv(red, {0, 0, -100}) == Rgba8{0, 0, 0, 200}));
+    CHECK(ShiftHsv({100, 50, 50, 255}, {0, 0, 100}).r == 255);
+    CHECK((ShiftHsv({12, 34, 56, 78}, {}) == Rgba8{12, 34, 56, 78}));  // (0 は何もしない)
+    // 明るさ・コントラスト: 0 は何もしない。明るさ +100 で白、コントラスト -100 で灰色、+100 で 2 値に近い。
+    const Rgba8 mid{100, 128, 160, 90};
+    CHECK((BrightnessContrast(mid, 0, 0) == mid));
+    CHECK((BrightnessContrast(mid, 100, 0) == Rgba8{255, 255, 255, 90}));
+    const Rgba8 flat = BrightnessContrast(mid, 0, -100);
+    CHECK(flat.r == 128 && flat.b == 128 && flat.a == 90);
+    const Rgba8 hard = BrightnessContrast(mid, 0, 100);
+    CHECK(hard.r == 0 && hard.b == 255);
+    // 反転・描く色に塗り替える: 透明度はそのまま。
+    CHECK((InvertRgb({10, 20, 30, 40}) == Rgba8{245, 235, 225, 40}));
+    CHECK((Recolor({10, 20, 30, 40}, {1, 2, 3, 255}) == Rgba8{1, 2, 3, 40}));
+    // 範囲の中だけ・マスクの濃さで混ぜる・透明なピクセルは変えない。
+    Raster layer(4, 1, {255, 0, 0, 255});
+    layer.Set(3, 0, {});
+    std::vector<uint8_t> clip{255, 128, 0, 255};
+    AdjustColors(layer, layer, &clip, layer.Bounds(), InvertRgb);
+    CHECK((layer.At(0, 0) == Rgba8{0, 255, 255, 255}));
+    CHECK(layer.At(1, 0).r > 110 && layer.At(1, 0).r < 145 && layer.At(1, 0).a == 255);
+    CHECK((layer.At(2, 0) == Rgba8{255, 0, 0, 255}));
+    CHECK((layer.At(3, 0) == Rgba8{}));
 }
 
 // --- 変形 (J) ---
