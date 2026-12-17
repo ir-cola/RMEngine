@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.196",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 最初の配置を変えました。キャンバスを上から下まで縦長にし、アセットとコンソールは右の一番下の 1 つのタブにまとめました (前からのプロジェクトは ウィンドウ ▸ 最初の配置に戻す で変わります)",
+          "en": "Illustration: new default layout. The canvas runs top to bottom, and Assets and Console share one tab group at the bottom right (existing projects switch with Window ▸ Reset to Default Layout)"
+        }
+      ]
+    },
+    {
       "version": "0.0.195",
       "date": "2026-12-17",
       "items": [

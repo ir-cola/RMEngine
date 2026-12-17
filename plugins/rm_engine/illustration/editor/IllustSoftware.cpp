@@ -245,17 +245,20 @@ public:
         };
     }
 
-    // 案 A (docs/PAINT.md 10 章): 左に道具、その下に道具の設定と色。右にレイヤー (階層) とインスペクター。
+    // docs/PAINT.md 10 章: 左に道具、その下に道具の設定と色。真ん中はキャンバス (上から下まで縦長)。右の列は上から
+    // レイヤー (階層 0.4)・インスペクター (0.3)・アセットとコンソールの 1 つのタブの束 (0.3)。2026-12-17 ユーザーの
+    // 決定で、前の「下の横長のアセット / コンソール」から変更。前から使っているプロジェクトは覚えた配置のまま
+    // (ウィンドウ ▸ 最初の配置に戻す で新しい配置になる)。
     editor::dock::Layout DefaultLayout() const override {
         using editor::dock::Axis;
         namespace cp = editor::core_panel;
         editor::dock::Layout l;
         auto left = l.MakeSplit(Axis::Vertical, 0.3f, l.MakeLeaf({kToolsPanel}),
                                 l.MakeSplit(Axis::Vertical, 0.45f, l.MakeLeaf({kSettingsPanel}), l.MakeLeaf({kColorPanel})));
-        auto right = l.MakeSplit(Axis::Vertical, 0.55f, l.MakeLeaf({cp::kHierarchy}), l.MakeLeaf({cp::kInspector}));
-        auto top = l.MakeSplit(Axis::Horizontal, 0.17f, std::move(left),
-                               l.MakeSplit(Axis::Horizontal, 0.76f, l.MakeLeaf({kCanvasPanel}), std::move(right)));
-        l.main = l.MakeSplit(Axis::Vertical, 0.78f, std::move(top), l.MakeLeaf({cp::kAssets, cp::kConsole}));
+        auto right = l.MakeSplit(Axis::Vertical, 0.4f, l.MakeLeaf({cp::kHierarchy}),
+                                 l.MakeSplit(Axis::Vertical, 0.5f, l.MakeLeaf({cp::kInspector}), l.MakeLeaf({cp::kAssets, cp::kConsole})));
+        l.main = l.MakeSplit(Axis::Horizontal, 0.17f, std::move(left),
+                             l.MakeSplit(Axis::Horizontal, 0.76f, l.MakeLeaf({kCanvasPanel}), std::move(right)));
         return l;
     }
 
