@@ -525,6 +525,13 @@ RM_TEST(MeshLod_PlayerOptionsAndQuality) {
     s.playerChooses = true;
     CHECK(LodBiasOf(s, &p) == 2.f);
     CHECK(LodBiasOf(s, &none) == 1.f);  // (まだ選んでいない: 1.2 に一番近い「中」)
+    // 草の量 (FIX_LIST 5-f): 選ばせるときだけ遊ぶ人の物。まだ選んでいない・読んでいない・選ばせない: 中。
+    CHECK(p.Get<GraphicsOptions>()->grass == GraphicsQuality::Middle && none.Get<GraphicsOptions>()->grass == GraphicsQuality::Middle);
+    CHECK(p.SetField(kGraphicsOptionGroup, "grass", json::Value("Low")));
+    CHECK(GrassOf(s, &p) == GraphicsQuality::Low && GrassOf(s, &none) == GraphicsQuality::Middle && GrassOf(s, nullptr) == GraphicsQuality::Middle);
+    s.playerChooses = false;
+    CHECK(GrassOf(s, &p) == GraphicsQuality::Middle);
+    s.playerChooses = true;
     const PlayerOptions empty;
     CHECK(LodBiasOf(s, nullptr) == 1.2f && LodBiasOf(s, &empty) == 1.2f);  // (読んでいない・画質の組が無い)
     s.lodDetail = 1.5f;  // (比で見ると 1 より 2 に近い: 高)

@@ -21,11 +21,17 @@
 // なら切り抜きにする)。モデルがまだ読めていない間は描かない (エディター: 10 秒まで描き直しを頼む)。
 
 #include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
+#include "rm_engine/terrain/runtime/Foliage.h"
 
 #include <memory>
 
 namespace rm::game_x_terrain {
 
 std::unique_ptr<game_x_3d::WorldMeshes> CreateTerrainMeshes();
+
+// 地形の草の葉を遠くで減らす量 (docs/FIX_LIST.md 5-f)。部品の「遠くの草の葉を減らす」`fewerFar` がオフ: 減らさない (遊ぶ人の
+// 設定によらない: 作る人がこの地形の見た目を決めた)。オン: 遊ぶ人の画質の「草の量」`grass` (WorldMeshesFrame::grass) で、
+// 高: 減らさない・中: Some・低: More。
+terrain::GrassBladeCut GrassCutOf(bool fewerFar, game_x_3d::GraphicsQuality grass);
 
 }  // namespace rm::game_x_terrain

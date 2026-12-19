@@ -452,6 +452,16 @@ RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
 // 地形の草: 生やす場所は作業スレッドで作る (docs/FIX_LIST.md 5。大きい区画の細かい草は 1 つで数十 ms かかり、Play のコマが時々
 // 40 ms を超えた)。1 回目の Prepare は作るのを待たずに戻り (草はまだ無い・続きがある)、何コマかのうちに全部の区画の草が出る。
 // カメラを遠ざけて粗い段で作り直す間も、前の草を描き続ける (草が消えるコマが無い)。
+// FIX_LIST 5-f: 遠くの草の葉を減らす量。部品の欄がオフなら遊ぶ人の草の量によらず減らさない。オンなら 高: 減らさない・中・低。
+RM_TEST(TerrainFinish_GrassCutFollowsTheFieldThenThePlayer) {
+    using game_x_3d::GraphicsQuality;
+    using terrain::GrassBladeCut;
+    CHECK(game_x_terrain::GrassCutOf(false, GraphicsQuality::Low) == GrassBladeCut::None && game_x_terrain::GrassCutOf(false, GraphicsQuality::Middle) == GrassBladeCut::None);
+    CHECK(game_x_terrain::GrassCutOf(true, GraphicsQuality::High) == GrassBladeCut::None);
+    CHECK(game_x_terrain::GrassCutOf(true, GraphicsQuality::Middle) == GrassBladeCut::Some && game_x_terrain::GrassCutOf(true, GraphicsQuality::Low) == GrassBladeCut::More);
+    CHECK(game_x_terrain::TerrainRenderer{}.grassFewerFar);  // (既定はオン: 前に作った地形も軽くなる)
+}
+
 RM_TEST(TerrainFinish_GrassIsMadeInTheBackground) {
     using namespace rm::space3d;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;

@@ -137,8 +137,8 @@ public:
             bladeColors_.reset();
             bladeColorsTold_ = false;
             for (auto& [id, k] : kinds_) {
-                for (auto& m : k.tuft) m.reset();
-                for (auto& m : k.coarse) m.reset();
+                for (auto& row : k.tuft) for (auto& m : row) m.reset();
+                for (auto& row : k.coarse) for (auto& m : row) m.reset();
                 k.tuftW = k.tuftH = 0;
                 k.tuftBlades = 0;
                 k.impostor.reset();
@@ -251,9 +251,12 @@ private:
         double checkedAt = 0, usedAt = 0, waitingSince = -1;
         std::shared_ptr<const space3d::GpuMesh> board;  // 板の形 (boardW x boardH)
         float boardW = 0, boardH = 0;
-        // 草の「葉」の束 (terrain::GrassTuftMesh。kBladeSegments の細かさごと: tuftW x tuftH・tuftBlades 枚)。
-        std::array<std::shared_ptr<const space3d::GpuMesh>, 3> tuft;
-        std::array<std::shared_ptr<const space3d::GpuMesh>, terrain::kMaxGrassThin> coarse;  // 粗い草の束 (段 1 ..)
+        // 草の「葉」の束 (terrain::GrassTuftMesh。葉を減らす量 (terrain::GrassBladeCut) と kBladeSegments の細かさごと:
+        // tuftW x tuftH・葉は terrain::GrassLodBlades 枚)。[0][0] (一番近い) は量によらず同じで、いつも作る。ほかは使うときに作る
+        // (TuftOf / CoarseOf)。
+        std::array<std::array<std::shared_ptr<const space3d::GpuMesh>, 3>, 3> tuft;
+        std::array<std::array<std::shared_ptr<const space3d::GpuMesh>, terrain::kMaxGrassThin>, 3> coarse;  // 粗い草の束 (段 1 ..)
+        bool tuftTold = false;  // 上げられないことを記録に書いた
         float tuftW = 0, tuftH = 0, tuftThick = 0;
         int tuftBlades = 0;
         bool blades = false;  // このフレームの形は葉の束 (遠いほど tuft の粗いもの)
@@ -383,18 +386,20 @@ private:
                     k.tuftH = h;
                     k.tuftBlades = n;
                     k.tuftThick = kind.bladeThickness;
-                    std::string err;
-                    for (size_t l = 0; l < k.tuft.size(); ++l) {
-                        if (k.tuft[l]) retired_.push_back(std::move(k.tuft[l]));
-                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l], kind.bladeThickness), &err);
+                    for (auto& row : k.tuft) {
+                        for (auto& m : row) {
+                            if (m) retired_.push_back(std::move(m));
+                        }
                     }
-                    for (size_t l = 0; l < k.coarse.size(); ++l) {
-                        if (k.coarse[l]) retired_.push_back(std::move(k.coarse[l]));
-                        k.coarse[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, 1, kind.bladeThickness, static_cast<float>(2u << l)), &err);
+                    for (auto& row : k.coarse) {
+                        for (auto& m : row) {
+                            if (m) retired_.push_back(std::move(m));
+                        }
                     }
-                    if (!k.tuft[0]) log::Warn("草の葉を GPU に上げられません: {}", err);
+                    k.tuftTold = false;
+                    TuftOf(f.renderer, k, terrain::GrassBladeCut::None, 0);
                 }
-                k.mesh = k.tuft[0];
+                k.mesh = k.tuft[0][0];
                 k.blades = true;
                 space3d::DrawMaterial m;
                 m.color = {space3d::ScreenToLinear(kind.bladeColor.r), space3d::ScreenToLinear(kind.bladeColor.g), space3d::ScreenToLinear(kind.bladeColor.b), 1};
@@ -479,6 +484,34 @@ private:
         }
     }
 
+    // 葉の束: 葉を減らす量 `cut`・細かさの段 `lod` (0..2: kBladeSegments) の物 (無ければ作って GPU に上げる)。null: 上げられない。
+    const space3d::GpuMesh* TuftOf(space3d::Renderer& renderer, Kind& k, terrain::GrassBladeCut cut, int lod) {
+        lod = std::clamp(lod, 0, 2);
+        const size_t c = lod == 0 ? 0 : static_cast<size_t>(cut);  // (一番近い段は量によらず同じ)
+        auto& slot = k.tuft[c][static_cast<size_t>(lod)];
+        if (!slot) {
+            const int n = terrain::GrassLodBlades(k.tuftBlades, lod, cut);
+            std::string err;
+            slot = renderer.Upload(terrain::GrassTuftMesh(k.tuftW, k.tuftH, n, kBladeSegments[lod], k.tuftThick * terrain::GrassLodWiden(k.tuftBlades, n)), &err);
+            if (!slot && !k.tuftTold) log::Warn("草の葉を GPU に上げられません: {}", err);
+            k.tuftTold = k.tuftTold || !slot;
+        }
+        return slot.get();
+    }
+    // 粗い草の束 (段 `level` 1..kMaxGrassThin): 葉を減らす量 `cut` の、一番遠い細かさの段 (2) の葉の数で。
+    const space3d::GpuMesh* CoarseOf(space3d::Renderer& renderer, Kind& k, terrain::GrassBladeCut cut, int level) {
+        level = std::clamp(level, 1, terrain::kMaxGrassThin);
+        auto& slot = k.coarse[static_cast<size_t>(cut)][static_cast<size_t>(level - 1)];
+        if (!slot) {
+            const int n = terrain::GrassLodBlades(k.tuftBlades, 2, cut);
+            std::string err;
+            slot = renderer.Upload(terrain::GrassTuftMesh(k.tuftW, k.tuftH, n, 1, k.tuftThick * terrain::GrassLodWiden(k.tuftBlades, n), static_cast<float>(2u << (level - 1))), &err);
+            if (!slot && !k.tuftTold) log::Warn("草の葉を GPU に上げられません: {}", err);
+            k.tuftTold = k.tuftTold || !slot;
+        }
+        return slot.get();
+    }
+
     // 1 つの部品の地形の草木: 種類ごと・描く距離の中の区画ごとに、生やす場所 (無い・古い: 作業スレッドに頼み、できるまでは前の
     // 場所のまま描く。近い区画から作る) から、木は MeshDraw、草は草の束。遠い区画は先頭から一部だけ。
     void Foliage(const game_x_3d::WorldMeshesFrame& f, const StoredTerrain& s, Built& b, Vec3 origin, const TerrainRenderer& tr,
@@ -489,6 +522,7 @@ private:
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
         const terrain::GrassSway sway = terrain::SwayOf(terrain::GrassWind(game_x_3d::WindOf(f.registry, f.scene), tr.grassWind, tr.grassWindDirection), tr.grassSway);
+        const terrain::GrassBladeCut cut = GrassCutOf(tr.grassFewerFar, f.grass);  // (遠くの草の葉を減らす量)
         std::shared_ptr<const terrain::TerrainData> snapshot;  // 作業スレッドに渡す地形の写し (頼むときに 1 つ作る)
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
@@ -600,9 +634,8 @@ private:
                         if (count == 0) continue;
                         const space3d::GpuMesh* mesh = k->mesh.get();
                         if (k->blades) {
-                            const size_t lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
-                            if (k->tuft[lod]) mesh = k->tuft[lod].get();
-                            if (level > 0 && k->coarse[static_cast<size_t>(level - 1)]) mesh = k->coarse[static_cast<size_t>(level - 1)].get();
+                            const int lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
+                            if (const space3d::GpuMesh* m = level > 0 ? CoarseOf(f.renderer, *k, cut, level) : TuftOf(f.renderer, *k, cut, lod)) mesh = m;
                         }
                         const float wide = level > 0 ? side * static_cast<float>(1 << level) : side;  // (粗い束は広い)
                         space3d::BundleDraw bd;
@@ -930,5 +963,14 @@ private:
 }  // namespace
 
 std::unique_ptr<game_x_3d::WorldMeshes> CreateTerrainMeshes() { return std::make_unique<TerrainMeshes>(); }
+
+terrain::GrassBladeCut GrassCutOf(bool fewerFar, game_x_3d::GraphicsQuality grass) {
+    if (!fewerFar) return terrain::GrassBladeCut::None;
+    switch (grass) {
+        case game_x_3d::GraphicsQuality::High: return terrain::GrassBladeCut::None;
+        case game_x_3d::GraphicsQuality::Low: return terrain::GrassBladeCut::More;
+        default: return terrain::GrassBladeCut::Some;
+    }
+}
 
 }  // namespace rm::game_x_terrain

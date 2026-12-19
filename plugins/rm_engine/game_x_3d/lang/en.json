@@ -391,5 +391,7 @@
   "低": "Low",
   "中": "Middle",
   "高": "High",
-  "遠くのモデルを粗くする細かさ。低: 0.5・中: 1・高: 2 (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのときに使う)": "How much distant models are simplified. Low: 0.5, medium: 1, high: 2 (used when the game settings let players choose the quality)"
+  "遠くのモデルを粗くする細かさ。低: 0.5・中: 1・高: 2 (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのときに使う)": "How much distant models are simplified. Low: 0.5, medium: 1, high: 2 (used when the game settings let players choose the quality)",
+  "草の量": "Grass detail",
+  "地形の草の葉の数 (草の重さは葉の数で決まります)。高: 減らさない・中: 10 m より先は半分、30 m より先は 4 分の 1・低: 10 m より先は 4 分の 1、30 m より先は 8 分の 1 (減らした分は葉を太くします。ゲームの設定の「遊ぶ人に画質を選ばせる」がオンで、地形の部品の「遠くの草の葉を減らす」がオンのときに使う)": "How many terrain grass blades to draw (grass cost follows the blade count). High: no fewer. Middle: half past 10 m, a quarter past 30 m. Low: a quarter past 10 m, an eighth past 30 m (dropped blades are made wider; used when the game settings let players choose the quality and the terrain component's \"Fewer far grass blades\" is on)"
 }

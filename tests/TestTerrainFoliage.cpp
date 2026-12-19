@@ -329,6 +329,17 @@ RM_TEST(Foliage_ScatterSkipsHolesAndAddsPlacedPlants) {
     CHECK(std::none_of(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 40.f && p.z == 40.f; }));
 }
 
+// FIX_LIST 5-f: 遠くの草の束は葉を減らし (一番近い段はそのまま)、そのぶん葉を太くする。三角形も同じだけ減る。
+RM_TEST(Foliage_FewerBladesFarAway) {
+    CHECK(GrassLodBlades(24, 0, GrassBladeCut::Some) == 24 && GrassLodBlades(24, 1, GrassBladeCut::Some) == 12 && GrassLodBlades(24, 2, GrassBladeCut::Some) == 6);
+    CHECK(GrassLodBlades(24, 0, GrassBladeCut::More) == 24 && GrassLodBlades(24, 1, GrassBladeCut::More) == 6 && GrassLodBlades(24, 2, GrassBladeCut::More) == 3);
+    CHECK(GrassLodBlades(24, 2, GrassBladeCut::None) == 24 && GrassLodBlades(24, 9, GrassBladeCut::Some) == 6);
+    CHECK(GrassLodBlades(1, 2, GrassBladeCut::More) == 1 && GrassLodBlades(0, 0, GrassBladeCut::None) == 1 && GrassLodBlades(-3, 2, GrassBladeCut::Some) == 1);
+    CHECK(GrassLodWiden(24, 6) == 2.f && GrassLodWiden(24, 24) == 1.f && GrassLodWiden(24, 0) == 1.f && GrassLodWiden(0, 6) == 1.f);
+    const auto all = GrassTuftMesh(0.5f, 0.6f, 24, 2), fewer = GrassTuftMesh(0.5f, 0.6f, GrassLodBlades(24, 1, GrassBladeCut::Some), 2, GrassLodWiden(24, 12));
+    CHECK(!all.indices.empty() && fewer.indices.size() * 2 == all.indices.size());
+}
+
 RM_TEST(Foliage_CoarseGrassKeepsTheSamePlantsAndWidensTheTuft) {
     CHECK(GrassThinLevel(10.f, 25.f) == 0 && GrassThinLevel(25.f, 25.f) == 1 && GrassThinLevel(49.f, 25.f) == 1 && GrassThinLevel(50.f, 25.f) == 2);
     CHECK(GrassThinLevel(1e9f, 25.f) == kMaxGrassThin && GrassThinLevel(100.f, 0.f) == 0 && GrassThinLevel(100.f, std::nanf("")) == 0);

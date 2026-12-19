@@ -1467,6 +1467,8 @@ private:
             .view = view,
             .projection = projection,
             .viewHeight = viewHeight,
+            // (地形の草の量: Play 中は遊ぶ人の設定。自動の LOD の全体の細かさと同じ)
+            .grass = host.settings ? game_x_3d::GrassOf(host.settings->graphics, host.playing ? host.options : nullptr) : game_x_3d::GraphicsQuality::Middle,
             .registry = &host.host.Registry(),
             .assetFile = [&host](const AssetRef& ref) { return host.host.AssetFile(ref); },
         };

@@ -25,6 +25,8 @@ struct TerrainRenderer {
     float grassCoarseFrom = 0.f;
     RM_PROPERTY(Edit, Label="草の濃さ", Tooltip="濃さで塗った草の数に掛ける倍率 (遅い PC では小さく)", Min=0, Max=1, Step=0.05)
     float grassAmount = 1.f;
+    RM_PROPERTY(Edit, Label="遠くの草の葉を減らす", Tooltip="オン: 10 m より先の草の束は葉を半分、30 m より先は 4 分の 1 にして、そのぶん葉を太くします (草の重さは葉の数で決まるので、とても軽くなります)。減らす量は遊ぶ人の画質の設定の「草の量」で変わります (選ばせないときは今の量)。オフ: この地形の草はいつも減らしません。「曲がった葉」の草だけ")
+    bool grassFewerFar = true;
     RM_PROPERTY(Edit, Label="草の揺れ", Tooltip="草が風で揺れる強さ。天候の風が強いほど大きく速く揺れます (風が無くても少しそよぎます)。0 で止まります", Min=0, Max=1, Step=0.05)
     float grassSway = 0.3f;
     RM_PROPERTY(Edit, Label="草の風 (m/s)", Tooltip="天候の風が無いときに草を揺らす風の強さ。強いほど草原一面が大きな波のようにうねります (12 で一番)。0: 無風 (少しそよぐだけ)", Min=0, Max=40, Step=0.5)
