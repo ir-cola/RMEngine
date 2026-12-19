@@ -1,0 +1,30 @@
+{
+  "kind": "rm_engine.ai_rules",
+  "format": 1,
+  "values": [],
+  "states": [
+    {
+      "name": "うろうろ",
+      "action": "Patrol"
+    },
+    {
+      "name": "逃げる",
+      "action": "Flee",
+      "speed": 3.5,
+      "fleeDistance": 10
+    }
+  ],
+  "rules": [
+    {
+      "from": "うろうろ",
+      "condition": "気づいている",
+      "to": "逃げる"
+    },
+    {
+      "from": "逃げる",
+      "condition": "!気づいている",
+      "to": "うろうろ"
+    }
+  ],
+  "initial": "うろうろ"
+}

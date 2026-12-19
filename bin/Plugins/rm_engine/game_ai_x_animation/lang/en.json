@@ -1,0 +1,8 @@
+{
+  "ゲームの AI × アニメーション": "Game AI × Animation",
+  "AI: 状態の番号 (0 から。無い: -1)": "AI: state number (from 0, none: -1)",
+  "AI: 見えている (1 / 0)": "AI: target seen (1 / 0)",
+  "AI: 気づいている (1 / 0)": "AI: aware (1 / 0)",
+  "AI: 相手までの距離": "AI: distance to target",
+  "AI: 着いた (1 / 0)": "AI: arrived (1 / 0)"
+}

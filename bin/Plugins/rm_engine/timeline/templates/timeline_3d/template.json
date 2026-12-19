@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "timeline_3d",
+  "path": [
+    "game",
+    "3d",
+    "timeline"
+  ],
+  "name": "タイムラインの見本 (3D)",
+  "description": "タブ「タイムライン」で作ったカットシーンの見本: 扉が上がり、箱が動いて回り、明かりがつく (物の動き・有効・イベントのトラック)。0.05 秒でぽんと出る箱も。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 31,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "tween"
+    },
+    {
+      "author": "rm_engine",
+      "name": "timeline"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "3c71e0a95b2d4f86a1c4d7e2f90b5a31"
+            ],
+            "open": "3c71e0a95b2d4f86a1c4d7e2f90b5a31"
+          }
+        }
+      }
+    ]
+  }
+}

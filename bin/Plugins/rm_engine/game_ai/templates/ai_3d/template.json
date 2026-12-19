@@ -1,0 +1,73 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "ai_3d",
+  "path": [
+    "game",
+    "3d",
+    "ai"
+  ],
+  "name": "AI の見本 (3D)",
+  "description": "見張りが道を見回り、プレイヤーを見つけると追いかけて攻撃の合図を送り、近くの仲間に知らせます (仲間は知らされた所を探しに来る)。村人はプレイヤーから逃げます。部品「目と耳」「AI」とルール (Assets/AI の .rmai。タブ「AI」で見る・変える)。プレイヤーは矢印か WASD で歩きます。床と壁のナビメッシュは焼いてあります",
+  "order": 21,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "navigation"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_x_navigation"
+    },
+    {
+      "author": "rm_engine",
+      "name": "paths"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "animation"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_ai"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "9c4e71a2b5d84e3f8a6c1b0d2e7f5a42"
+            ],
+            "open": "9c4e71a2b5d84e3f8a6c1b0d2e7f5a42"
+          }
+        }
+      }
+    ]
+  }
+}

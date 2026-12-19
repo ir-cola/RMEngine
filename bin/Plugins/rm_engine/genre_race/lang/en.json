@@ -19,7 +19,7 @@
   "ハンドブレーキのアクション": "Hand brake action",
   "遊ぶ人: 空: なし": "Player: empty: none",
   "周の数": "Laps",
-  "チェックポイント": "Checkpoints",
+  "チェックポイント": "Checkpoint",
   "この物の子をチェックポイントにする (子の順に通る。最初の子がゴールの線)": "This object's children are the checkpoints (passed in child order; the first child is the finish line)",
   "通る半径 (m)": "Pass radius (m)",
   "チェックポイントの中心からこれより近くを通ると通ったことにする (上から見て)": "Passing closer than this to a checkpoint center counts (seen from above)",

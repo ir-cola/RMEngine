@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "game_ai_x_animation",
+  "displayName": "ゲームの AI × アニメーション",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "game_ai" },
+  "requires": [
+    { "author": "rm_engine", "name": "game_ai" },
+    { "author": "rm_engine", "name": "game_x_animation" },
+    { "author": "rm_engine", "name": "game_production" }
+  ]
+}

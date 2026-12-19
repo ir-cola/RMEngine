@@ -32,10 +32,13 @@
 //   rm::Find / FindWithTag / FindAllWithTag、Entity::Tag / Layer / SetParent / Children / FindChild
 //   rm::Input (アクション。プレイヤー 0..3 ごと。プレイヤー自身の割り当て)、rm::Mouse、rm::Key、rm::Pad
 //   rm::DeltaTime / Time / TimeScale / SetTimeScale / UnscaledDeltaTime / FrameCount
+//   rm::HitStop (当てた物と当たった物だけを一瞬止める) / SetLocalTimeScale (物ごとの時間の速さ)
 //   rm::Task + rm::StartCoroutine (co_await rm::WaitSeconds ...)、rm::After / rm::Every (タイマー)
 //   rm::Events::Send / SendTo / SendDown、rm::Game (シーン、Quit)、Global:: (グローバル変数)、rm::Save
 //   rm::Object::SetColor (3D の物も 2D の物も)、rm::Debug::ScreenText (画面に文字。物の上は RM3D.h / RM2D.h の Debug::Text)
-//   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)
+//   rm::Replay (リプレイの再生中か)、rm::Ghost (タイムアタックの前の走り)、rm::Checkpoint (やられたら最後に通った所へ)
+//   rm::Photo (フォトモード: 時間を止めて自由なカメラで撮る)
+//   rm::Data / rm::DataRef<T> (データのアセット .rmdata: スクリプトの RM_STRUCT の値をアセットに)
 //   RMMath.h (ここに含まれる): Vec2 / Vec3 の + - *、Length、Normalize、Lerp、rm::Math、rm::Quat、rm::Random
 //
 //   // Assets/Scripts/Mover.cpp
@@ -50,7 +53,8 @@
 // ■ ルール
 //   * スクリプトはただの構造体 (コンストラクターなし、基底クラスなし、private なし)。メンバーは
 //     すべて RM_PROPERTY(...) か RM_TRANSIENT() にする。欄の型: bool、int、float、std::string、rm::Vec2、
-//     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef (アセット)、
+//     rm::Vec3、rm::Color、rm::EntityRef、rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef / rm::TimelineRef (アセット)、
+//     rm::DataRef<T> (データのアセット。T はスクリプトの RM_STRUCT)、
 //     RM_ENUM の enum class、RM_STRUCT の構造体 (そのメンバーも RM_PROPERTY)、
 //     そしてそれらの std::vector (vector の vector は不可)。
 //
@@ -85,6 +89,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -160,6 +165,18 @@ struct SoundRef {  // 音 (WAV / OGG ...): rm::Audio::Play(ref) - RMAudio.h
 struct DialogRef {  // 会話 (.rmdialog): rm::Dialog::Start(ref) - RMDialog.h
     char guid[RM_ASSET_ID_SIZE] = {};
     bool Empty() const { return guid[0] == 0; }
+};
+struct TimelineRef {  // タイムライン (.rmtimeline): rm::Timeline::Play(director, ref) - RMTimeline.h
+    char guid[RM_ASSET_ID_SIZE] = {};
+    bool Empty() const { return guid[0] == 0; }
+};
+// データのアセット (.rmdata: スクリプトの RM_STRUCT の値。アセットのパネルの「作成 ▸ データ」で作る)。T はその型。
+//   RM_PROPERTY(Edit) rm::DataRef<Item> weapon;   →   const Item* it = weapon.Get();
+template <class T>
+struct DataRef {
+    char guid[RM_ASSET_ID_SIZE] = {};
+    bool Empty() const { return guid[0] == 0; }
+    const T* Get() const;  // (下の rm::Data で定義する)。null: 空・無い・型が違う
 };
 
 struct Entity;
@@ -703,6 +720,53 @@ inline double UnscaledTime() {
 inline uint64_t FrameCount() {
     const RmTimeApi* t = Part<RmTimeApi>(RM_PART_TIME, RM_PART_TIME_VERSION);
     return t ? t->frameCount(Api()->ctx) : 0;
+}
+
+// --- ヒットストップと物ごとの時間の速さ -------------------------------------------------------
+// 攻撃が当たった瞬間、当てた物と当たった物だけを一瞬止める (全体の時間の速さは変えない。UI と音は止まらない)。
+//   void Sword::OnHit(rm::Entity self, rm::Entity other) {
+//       rm::HitStop({self, other}, 0.08f, {.tremor = 0.05f, .cameraShake = 0.2f});
+//   }
+// 止まる物: その物と子のスクリプトの dt (Tick は呼ばれ続ける: dt が 0)・アニメーション・パーティクル・Tween・
+// 回り続ける・物理の剛体 (速さを覚えて、終わったら戻す)・キャラクター。止める時間はゲームの時間で減る
+// (SetTimeScale(0) のポーズの間は減らない)。止めている間にもう一度呼ぶと長い方。
+struct HitStopLook {
+    float tremor = 0;       // 止めている間の震えの強さ (位置の単位: 3D は横と奥、2D は横。弱まって 0 へ)。0: 震えない
+    float cameraShake = 0;  // 今のゲームのカメラを揺らす強さ (rm::Camera::Shake と同じ単位)。0: 揺らさない
+};
+namespace detail {
+inline const RmTimeApi2* Time2() { return Part<RmTimeApi2>(RM_PART_TIME, RM_PART_TIME_VERSION2); }
+}  // namespace detail
+inline void HitStop(Entity e, float seconds, HitStopLook look = {}) {
+    if (const RmTimeApi2* t = detail::Time2()) t->hitStop(Api()->ctx, e.id, seconds, look.tremor, look.cameraShake);
+}
+inline void HitStop(std::initializer_list<Entity> es, float seconds, HitStopLook look = {}) {
+    bool first = true;
+    for (const Entity& e : es) {
+        HitStop(e, seconds, {look.tremor, first ? look.cameraShake : 0.0f});  // (カメラは 1 回だけ)
+        first = false;
+    }
+}
+// 止めるのをやめる (残りを 0 に)。
+inline void CancelHitStop(Entity e) { HitStop(e, 0.0f); }
+// 残りの秒数 (その物自身。0: 止めていない)。
+inline float HitStopLeft(Entity e) {
+    const RmTimeApi2* t = detail::Time2();
+    return t ? t->hitStopLeft(Api()->ctx, e.id) : 0.0f;
+}
+// その物 (と子) だけの時間の速さ: 1 ふつう、0.5 ゆっくり、0 止める (0..100)。全体の SetTimeScale にさらに掛かる。
+// 物理は 0 (止める) だけが効く (0 と 1 の間は、物理ではふつうの速さ)。
+inline void SetLocalTimeScale(Entity e, float scale) {
+    if (const RmTimeApi2* t = detail::Time2()) t->setLocalScale(Api()->ctx, e.id, scale);
+}
+inline float LocalTimeScale(Entity e) {
+    const RmTimeApi2* t = detail::Time2();
+    return t ? t->localScale(Api()->ctx, e.id) : 1.0f;
+}
+// 今その物が進む速さ (親の速さも掛け、止めていれば 0)。
+inline float EffectiveTimeScale(Entity e) {
+    const RmTimeApi2* t = detail::Time2();
+    return t ? t->effectiveScale(Api()->ctx, e.id) : 1.0f;
 }
 
 // --- コルーチンとタイマー -------------------------------------------------------------------
@@ -1526,6 +1590,157 @@ inline float Length(const std::string& name) {
     return t ? t->length(Api()->ctx, name.c_str()) : 0.0f;
 }
 }  // namespace Ghost
+
+// --- チェックポイント (やられたら最後に通った所へ) -------------------------------------------------------------------------
+// 部品「チェックポイント」の箱に、そのタグの物 (既定 "Player") が入ると、そこが戻る場所になる (OnEvent("CheckpointReached") が
+// チェックポイントと通った物に届く)。戻すとき、欄「やられたときの世界」が「通った時に戻す」なら、通った時のグローバル変数と
+// 世界 (「セーブする」を付けた物) を読み直してから置く (OnEvent("Respawned") が戻した物に届く)。
+//   void Player::OnTriggerEnter(rm::Entity self, rm::Entity other) {
+//       if (other.Tag() == "Spike") rm::Checkpoint::Respawn(self);   // 速さは戻さないので、要るなら rm::Physics::SetVelocity も
+//   }
+namespace Checkpoint {
+namespace detail {
+inline const RmCheckpointApi* Table() { return Part<RmCheckpointApi>(RM_PART_CHECKPOINT, RM_PART_CHECKPOINT_VERSION); }
+}  // namespace detail
+// `e` を最後に通ったチェックポイントへ戻す。false: まだ通っていない・切り替えの途中。
+inline bool Respawn(Entity e) {
+    const RmCheckpointApi* t = detail::Table();
+    return t && t->respawn(Api()->ctx, e.id) != 0;
+}
+// 戻る場所があるか (どこかのチェックポイントを通ったか)。
+inline bool Reached() {
+    const RmCheckpointApi* t = detail::Table();
+    return t && t->reached(Api()->ctx) != 0;
+}
+// 今のシーンの戻る場所のチェックポイント (無い・別のシーン: 無効な Entity)。
+inline Entity Current() {
+    const RmCheckpointApi* t = detail::Table();
+    return Entity{t ? t->current(Api()->ctx) : 0};
+}
+// 戻る場所を忘れる (最初から遊び直すとき)。
+inline void Clear() {
+    if (const RmCheckpointApi* t = detail::Table()) t->clear(Api()->ctx);
+}
+}  // namespace Checkpoint
+
+// --- フォトモード (時間を止めて自由なカメラで撮る) ---------------------------------------------------------------------------
+// ゲームの設定の「フォトモード」の「使う」をオンにすると、開くキー (既定 P・パッドのセレクト) で入る。入っている間は時間が止まり、
+// カメラを決まったキーで動かす (移動 WASD・上下 Q / E・見回す 右ドラッグ・寄る ホイール・撮る Space・UI を隠す H・戻る Esc。パッドは
+// 左スティック・右スティック・LB / RB・LT / RT・A・Y・B)。入る / 出る / 撮ると OnEvent("PhotoModeEntered" / "PhotoModeExited" /
+// "PhotoTaken" (text = 書いたファイル)) が全部の物に届く。見た目の値 (Set) はフォトモードの画面 (ゲーム UI) から変える:
+//   void ExposureSlider::OnEvent(rm::Entity self, const rm::Event& e) {      // スライダー (UI) に付ける (RMUI.h)
+//       if (e.Is("UIChanged")) rm::Photo::Set(rm::PhotoValue::Exposure, static_cast<float>(e.number));
+//   }
+enum class PhotoValue : int {
+    Zoom = RM_PHOTO_ZOOM,
+    Exposure = RM_PHOTO_EXPOSURE,
+    Focus = RM_PHOTO_FOCUS,
+    Blur = RM_PHOTO_BLUR,
+    Contrast = RM_PHOTO_CONTRAST,
+    Saturation = RM_PHOTO_SATURATION,
+    Temperature = RM_PHOTO_TEMPERATURE,
+    Vignette = RM_PHOTO_VIGNETTE,
+    Filter = RM_PHOTO_FILTER,
+};
+namespace Photo {
+namespace detail {
+inline const RmPhotoApi* Table() { return Part<RmPhotoApi>(RM_PART_PHOTO, RM_PART_PHOTO_VERSION); }
+}  // namespace detail
+inline bool Active() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->active(Api()->ctx) != 0;
+}
+// 入る。false: ゲームの設定で「使う」がオフ・カメラが無い。
+inline bool Enter() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->enter(Api()->ctx) != 0;
+}
+inline void Exit() {
+    if (const RmPhotoApi* t = detail::Table()) t->exit(Api()->ctx);
+}
+// 次に描いた絵 (ゲーム UI を除く) を PNG に (フォトモードでなくてもよい)。
+inline bool Take() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->take(Api()->ctx) != 0;
+}
+inline void SetUiHidden(bool hidden) {
+    if (const RmPhotoApi* t = detail::Table()) t->setUiHidden(Api()->ctx, hidden ? 1 : 0);
+}
+inline bool UiHidden() {
+    const RmPhotoApi* t = detail::Table();
+    return t && t->uiHidden(Api()->ctx) != 0;
+}
+// 見た目の値 (入っている間だけ効き、出ると元に戻る)。
+inline void Set(PhotoValue which, float value) {
+    if (const RmPhotoApi* t = detail::Table()) t->setValue(Api()->ctx, static_cast<int>(which), value);
+}
+inline float Get(PhotoValue which) {
+    const RmPhotoApi* t = detail::Table();
+    return t ? t->value(Api()->ctx, static_cast<int>(which)) : 0.0f;
+}
+// 値を全部最初に。
+inline void Reset() {
+    if (const RmPhotoApi* t = detail::Table()) t->reset(Api()->ctx);
+}
+}  // namespace Photo
+
+// --- データのアセット (.rmdata) ------------------------------------------------------------------------------------------
+// スクリプトで書いた RM_STRUCT の型の値を、アセットとして置いたもの (アイテムの表・敵の強さ・会話の設定 …)。アセットのパネルの
+// 「作成 ▸ データ ▸ (型)」で作り、インスペクターで値を書く。読むだけ (Play の間、同じ値を指す)。
+//   RM_STRUCT(Label="アイテム") struct Item { RM_PROPERTY(Edit) std::string name; RM_PROPERTY(Edit) int price = 0; };
+//   RM_SCRIPT() struct Shop { RM_PROPERTY(Edit) rm::DataRef<Item> sale; };
+//   if (const Item* it = sale.Get()) rm::Log::Info(it->name);
+//   for (const Item* it : rm::Data::All<Item>()) total += it->price;   // その型のデータ全部 (ファイルの名前の順)
+//   const Item* sword = rm::Data::Find<Item>("Sword");                // ファイルの名前 (Sword.rmdata) で
+namespace Data {
+namespace detail {
+inline const RmDataApi* Table() { return Part<RmDataApi>(RM_PART_DATA, RM_PART_DATA_VERSION); }
+}  // namespace detail
+template <class T>
+const T* Get(const DataRef<T>& ref) {
+    const RmDataApi* t = detail::Table();
+    if (!t || ref.Empty()) return nullptr;
+    static const std::string type = rm::detail::TypeName<T>();
+    return static_cast<const T*>(t->get(Api()->ctx, ref.guid, type.c_str()));
+}
+template <class T>
+std::vector<const T*> All() {
+    std::vector<const T*> out;
+    const RmDataApi* t = detail::Table();
+    if (!t) return out;
+    static const std::string type = rm::detail::TypeName<T>();
+    const uint32_t n = t->count(Api()->ctx, type.c_str());
+    for (uint32_t i = 0; i < n; ++i) {
+        if (const void* v = t->at(Api()->ctx, type.c_str(), i)) out.push_back(static_cast<const T*>(v));
+    }
+    return out;
+}
+template <class T>
+const T* Find(std::string_view name) {
+    const RmDataApi* t = detail::Table();
+    if (!t) return nullptr;
+    static const std::string type = rm::detail::TypeName<T>();
+    const std::string n(name);
+    return static_cast<const T*>(t->find(Api()->ctx, type.c_str(), n.c_str()));
+}
+// 値のファイルの名前 (.rmdata を除く)。知らない値: ""。
+template <class T>
+std::string NameOf(const T* value) {
+    const RmDataApi* t = detail::Table();
+    if (!t || !value) return {};
+    char buf[256];
+    const uint32_t n = t->name(Api()->ctx, value, buf, sizeof(buf));
+    if (n < sizeof(buf)) return std::string(buf, n);
+    std::string s(n + 1, '\0');
+    t->name(Api()->ctx, value, s.data(), n + 1);
+    s.resize(n);
+    return s;
+}
+}  // namespace Data
+template <class T>
+const T* DataRef<T>::Get() const {
+    return Data::Get(*this);
+}
 
 namespace detail {
 // rmgen の検査用: 集成体のメンバーの数。

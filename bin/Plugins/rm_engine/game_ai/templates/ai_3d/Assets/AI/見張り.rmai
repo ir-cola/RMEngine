@@ -1,0 +1,69 @@
+{
+  "kind": "rm_engine.ai_rules",
+  "format": 1,
+  "values": [],
+  "states": [
+    {
+      "name": "見回り",
+      "action": "Patrol"
+    },
+    {
+      "name": "追う",
+      "action": "Chase",
+      "speed": 4
+    },
+    {
+      "name": "攻撃",
+      "action": "Attack",
+      "speed": 4,
+      "attackRange": 1.8,
+      "attackInterval": 1.2,
+      "attackTrigger": "attack"
+    },
+    {
+      "name": "探す",
+      "action": "Search",
+      "speed": 3,
+      "searchRadius": 4,
+      "searchPoints": 3
+    }
+  ],
+  "rules": [
+    {
+      "from": "攻撃",
+      "condition": "!見えている || 距離 > 2.5",
+      "to": "追う"
+    },
+    {
+      "from": "",
+      "condition": "見えている && 距離 < 1.8",
+      "to": "攻撃"
+    },
+    {
+      "from": "見回り",
+      "condition": "見えている",
+      "to": "追う"
+    },
+    {
+      "from": "見回り",
+      "condition": "気づいている",
+      "to": "探す"
+    },
+    {
+      "from": "追う",
+      "condition": "!見えている",
+      "to": "探す"
+    },
+    {
+      "from": "探す",
+      "condition": "見えている",
+      "to": "追う"
+    },
+    {
+      "from": "探す",
+      "condition": "着いた || !気づいている",
+      "to": "見回り"
+    }
+  ],
+  "initial": "見回り"
+}
