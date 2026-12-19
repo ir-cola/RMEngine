@@ -2768,6 +2768,65 @@ void DrawTimeMarker(ui::Context& c, const Rect& strip, float x, std::wstring_vie
     }
 }
 
+Rect TimelineKeyRect(const Rect& lane, float x) { return {x - 7, lane.y + lane.h * 0.5f - 7, 14, 14}; }
+
+void DrawTimelineKey(ui::Context& c, const Rect& lane, float x, bool hold, bool selected, bool hovered) {
+    auto& p = c.P();
+    const float cy = lane.y + lane.h * 0.5f, s = selected || hovered ? 6.5f : 5.5f;
+    const Color color = selected ? theme::Accent : hovered ? theme::Text : theme::TextDim;
+    if (hold) {
+        p.FillRect({x - s * 0.8f, cy - s * 0.8f, s * 1.6f, s * 1.6f}, color);
+        return;
+    }
+    ui::Path d;
+    d.Begin({x, cy - s});
+    d.Line({x + s, cy});
+    d.Line({x, cy + s});
+    d.Line({x - s, cy});
+    p.FillPath(d, color);
+}
+
+void DrawTimelineSpan(ui::Context& c, const Rect& bar, std::wstring_view label, bool selected, bool hovered) {
+    auto& p = c.P();
+    const Rect r = bar.Inset(0, 4, 0, 4);
+    if (r.w <= 0) return;
+    const Color fill = theme::Accent.Alpha(selected ? 0.85f : hovered ? 0.6f : 0.45f);
+    p.FillRoundRect(r, 3.f, fill);
+    if (selected) p.StrokeRoundRect(r, 3.f, theme::Text, 1.f);
+    if (r.w > 24 && !label.empty()) {
+        ui::TextStyle ts;
+        ts.size = 11;
+        ts.color = theme::InkOn(fill);
+        ts.v = ui::VAlign::Center;
+        p.PushClip(r);
+        p.Text({r.x + 5, r.y, r.w - 8, r.h}, label, ts);
+        p.PopClip();
+    }
+}
+
+Rect TimelineEventRect(const Rect& lane, float x) { return {x - 5, lane.y + 2, 14, lane.h - 4}; }
+
+void DrawTimelineEvent(ui::Context& c, const Rect& lane, float x, std::wstring_view label, bool selected, bool hovered) {
+    auto& p = c.P();
+    const Color color = selected ? theme::Accent : hovered ? theme::Text : theme::TextDim;
+    p.Line(x, lane.y + 3, x, lane.Bottom() - 3, color, selected ? 2.f : 1.5f);
+    ui::Path flag;
+    flag.Begin({x, lane.y + 4});
+    flag.Line({x + 9, lane.y + 8});
+    flag.Line({x, lane.y + 12});
+    p.FillPath(flag, color);
+    if (!label.empty()) {
+        ui::TextStyle ts;
+        ts.size = 11;
+        ts.color = color;
+        ts.bold = selected;
+        ts.v = ui::VAlign::Center;
+        p.Text({x + 12, lane.y, std::min(140.f, std::max(0.f, lane.Right() - x - 12)), lane.h}, label, ts);
+    }
+}
+
+void DrawTimelineCursor(ui::Context& c, float x, float top, float bottom) { c.P().Line(x, top, x, bottom, theme::Accent, 2.f); }
+
 Rect Panel(ui::Context& c, const Rect& r, std::wstring_view title) {
     auto& p = c.P();
     DrawSurface(c, r, Surface::Panel, 6.f);

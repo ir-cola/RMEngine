@@ -84,6 +84,8 @@
 #include "rm_engine/tween_x_3d/runtime/Register.h"
 #include "rm_engine/tween_x_physics/runtime/Id.h"
 #include "rm_engine/tween_x_physics/runtime/Register.h"
+#include "rm_engine/timeline/runtime/Id.h"
+#include "rm_engine/timeline/runtime/Register.h"
 #include "rm_engine/paths/runtime/Id.h"
 #include "rm_engine/paths/runtime/Register.h"
 #include "rm_engine/path_x_2d/runtime/Id.h"
@@ -169,6 +171,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {tween_x_2d::kPluginId, &tween_x_2d::RegisterRuntime},
         {pixel_art_x_2d::kPluginId, &pixel_art_x_2d::RegisterRuntime},  // ゲームの設定「ドットの画面」・2D の絵の描き方
         {tween_x_physics::kPluginId, &tween_x_physics::RegisterRuntime},
+        {timeline::kPluginId, &timeline::RegisterRuntime},  // タイムライン (カットシーン): 部品「タイムラインを流す」・システム・rm::Timeline
         {path::kPluginId, &path::RegisterRuntime},
         {path_x_3d::kPluginId, &path_x_3d::RegisterRuntime},
         {path_x_2d::kPluginId, &path_x_2d::RegisterRuntime},

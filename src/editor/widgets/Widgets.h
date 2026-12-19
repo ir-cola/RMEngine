@@ -500,6 +500,16 @@ void DrawTimeStrip(ui::Context& c, const ui::Rect& r, float duration, float curs
 // 時刻の印 1 つ: 溝の中の ▲ と縦の線、上に名前 (`x` は TimeStripX)。押せる所は TimeMarkerRect。
 ui::Rect TimeMarkerRect(const ui::Rect& strip, float x);
 void DrawTimeMarker(ui::Context& c, const ui::Rect& strip, float x, std::wstring_view label, bool selected, bool hovered);
+// タイムラインのタブ (plugins/rm_engine/timeline) の段 1 つの中身。x は TimeStripX (同じ x と幅の四角で)。
+// キー: 段の真ん中の ◆ (`hold`: 次のキーまで止まる = 四角)。帯: 段の中の角の丸い棒と名前。イベント: 縦の線と旗と名前。
+// 押せる所は TimelineKeyRect / 帯の四角 / TimelineEventRect。今の時刻の縦の線は DrawTimelineCursor。
+inline constexpr float kTimelineLaneH = 26.f;
+ui::Rect TimelineKeyRect(const ui::Rect& lane, float x);
+void DrawTimelineKey(ui::Context& c, const ui::Rect& lane, float x, bool hold, bool selected, bool hovered);
+void DrawTimelineSpan(ui::Context& c, const ui::Rect& bar, std::wstring_view label, bool selected, bool hovered);
+ui::Rect TimelineEventRect(const ui::Rect& lane, float x);
+void DrawTimelineEvent(ui::Context& c, const ui::Rect& lane, float x, std::wstring_view label, bool selected, bool hovered);
+void DrawTimelineCursor(ui::Context& c, float x, float top, float bottom);
 
 // タイトルバー付きの角の丸いパネル。内容の領域を返す。
 ui::Rect Panel(ui::Context& c, const ui::Rect& r, std::wstring_view title);

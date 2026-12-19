@@ -106,6 +106,15 @@ struct SceneViewHost {
         float halfWidth = 50;
     };
     std::optional<Overhead> overhead;
+
+    // 試し見 (タイムラインの時刻のつまみ): 部品のパネルの試し見 (ComponentPanelHost::hold) と同じ 1 つの仕組み。Undo に積まず、
+    // 未保存にもしない一時の書き換え。hold(restore) の後は `heldScene` (編集しているシーン) を直に書き換えてよい。ゲーム制作は、
+    // 選んだ物が変わった・Play を始める・履歴が動いた・シーンの形を変える前に restore を 1 回呼んで忘れる。保存は restore を
+    // 当てた写しを書く。restore は自分が書いたままの値だけを戻すこと。Play 中は null。
+    std::function<uint64_t(std::function<void(Scene& scene)> restore)> hold;
+    std::function<bool(uint64_t id)> holding;
+    std::function<void(uint64_t id)> release;
+    Scene* heldScene = nullptr;
 };
 
 // 開いているゲームとビュー (シーンビュー、ゲームビュー) ごとに 1 つ: 自分のカメラを持つ。
@@ -149,6 +158,8 @@ struct ViewPanelInfo {
     bool background = false;
     // ヘルプのページの ID (editor::HelpPage)。タブの右クリックのメニューに「ヘルプ」。null: 無し。
     const char* help = nullptr;
+    // 最初の配置で、シーンビューの隣ではなく下の段 (コンソール・アセットの隣) に置く (タイムライン: シーンビューを見ながら使う)。
+    bool bottom = false;
 };
 
 // PluginRegistry の口: 中身は CreateItemInfo (static)。プラグインが階層の右クリックメニュー

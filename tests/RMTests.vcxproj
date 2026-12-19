@@ -153,6 +153,7 @@
     <ClCompile Include="TestEntityRefs.cpp" />
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
+    <ClCompile Include="TestTimeline.cpp" />
     <ClCompile Include="TestPixelArt.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
     <ClCompile Include="TestVehiclesPlay.cpp" />
@@ -718,6 +719,11 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_ai_x_animation\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)game_ai_x_animation\</ObjectFileName>
+    <ClCompile Include="..\plugins\rm_engine\timeline\runtime\Timeline.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\timeline\runtime\TimelineWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\timeline\runtime\ScriptTimeline.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\timeline\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)timeline\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathWorld.cpp" />

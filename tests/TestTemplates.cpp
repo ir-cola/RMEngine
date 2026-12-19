@@ -52,6 +52,7 @@
 #include "rm_engine/paths/runtime/PathComponents.h"
 #include "rm_engine/paths/runtime/Register.h"
 #include "rm_engine/space3d/runtime/Transform.h"
+#include "rm_engine/timeline/runtime/Director.h"
 #include "rm_engine/tween/runtime/Motion.h"
 #include "rm_engine/decals/runtime/Decal.h"
 #include "rm_engine/decals_x_physics/runtime/Id.h"
@@ -363,11 +364,11 @@ RM_TEST(Template_ThePlugins) {
     }
     const TemplateTree tree = BuildTemplateTree(std::move(list));
     CHECK(tree.warnings.empty());
-    CHECK(tree.templates.size() == 37);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D)・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績・AI の見本を足した
+    CHECK(tree.templates.size() == 38);  // 2D の簡易操作・会話・3D の世界の UI・デバッグコンソール・乗り物・2D のパーティクル・ラグドール・デカール・斬るの見本・イラスト・小さな星 (3D・2D)・ジャンルの見本 (STG・パズル・横アクション・RPG・レース・3D アクション)・アクセシビリティ・ドット絵の見本・実績・AI の見本・タイムラインの見本を足した
     // タイルマップの見本はタイルマップ・物理を持ってくる (つなぎも一緒に)。
     const auto tiles = TemplatePlugins(tree, tree.Find({"game", "2d", "tilemap"}));
     CHECK(Has(tiles, "tilemap") && Has(tiles, "physics") && Has(tiles, "space2d") && !Has(tiles, "space3d"));
-    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "achievements"}, {"game", "2d", "accessibility"}, {"game", "2d", "stg"}, {"game", "2d", "puzzle"}, {"game", "2d", "action"}, {"game", "2d", "rpg"}, {"game", "3d", "race"}, {"game", "3d", "action"}, {"illust"}}) {
+    for (const auto& path : std::vector<std::vector<std::string>>{{"blank"}, {"game"}, {"game", "3d"}, {"game", "3d", "physics"}, {"game", "3d", "joints"}, {"game", "3d", "easy_controls"}, {"game", "3d", "tween"}, {"game", "3d", "timeline"}, {"game", "3d", "path"}, {"game", "3d", "vehicles"}, {"game", "3d", "ragdoll"}, {"game", "3d", "decals"}, {"game", "3d", "slice"}, {"game", "3d", "navigation"}, {"game", "3d", "terrain"}, {"game", "3d", "world_ui"}, {"game", "2d"}, {"game", "2d", "scenes"}, {"game", "2d", "ui"}, {"game", "2d", "dialog"}, {"game", "2d", "console"}, {"game", "2d", "navigation"}, {"game", "2d", "easy_controls"}, {"game", "2d", "particles"}, {"game", "2d", "achievements"}, {"game", "2d", "accessibility"}, {"game", "2d", "stg"}, {"game", "2d", "puzzle"}, {"game", "2d", "action"}, {"game", "2d", "rpg"}, {"game", "3d", "race"}, {"game", "3d", "action"}, {"illust"}}) {
         CHECK(tree.At(tree.Find(path)) != nullptr);
     }
     // ゲーム を選ぶと、両方の空間と両方のコネクターが付いてくる。
@@ -523,6 +524,7 @@ RM_TEST(Template_ThePlugins) {
             types.push_back(&reflect::TypeOf<game_x_mesh_edit::Sliceable>());
             types.push_back(&reflect::TypeOf<game_x_mesh_edit::SliceBlade>());
             types.push_back(&reflect::TypeOf<physics::GravityField>());
+            types.push_back(&reflect::TypeOf<timeline::Director>());
             for (const reflect::TypeDesc* s : builtins.Types()) types.push_back(s);
             scene.SetComponentTypes(types, {&reflect::TypeOf<tween::Motion>(), &reflect::TypeOf<physics::Joint>()});
             // 新しい形: シーンは自分のファイルに (テンプレートの Assets/ をプロジェクトへコピー)。

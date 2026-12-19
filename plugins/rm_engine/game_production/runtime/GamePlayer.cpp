@@ -200,6 +200,10 @@ public:
                                auto bytes = host_.Read(std::string(path), &err);
                                if (!bytes) host_.Log(1, err);
                                return bytes;
+                           },
+                           [this](const AssetRef& ref) {
+                               const auto it = assets_.find(ref.guid);
+                               return it == assets_.end() ? std::string() : PathToUtf8(PathFromUtf8(it->second).stem());
                            }});
         runner_.SetCamera(SceneCamera(scene_, cameraTypes_, settings_.startCamera.id));
         const GameDrawInfo* chosen = nullptr;
