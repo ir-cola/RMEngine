@@ -189,6 +189,18 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance) {
     return std::min(total, static_cast<uint32_t>(std::ceil(static_cast<float>(total) * keep)));
 }
 
+int GrassLodBlades(int blades, int lod, GrassBladeCut cut) {
+    blades = std::max(blades, 1);
+    if (cut == GrassBladeCut::None || lod <= 0) return blades;
+    const int shift = (lod == 1 ? 1 : 2) + (cut == GrassBladeCut::More ? 1 : 0);
+    return std::max(1, blades >> shift);
+}
+
+float GrassLodWiden(int blades, int fewer) {
+    if (blades <= 0 || fewer <= 0 || fewer >= blades) return 1.f;
+    return std::sqrt(static_cast<float>(blades) / static_cast<float>(fewer));
+}
+
 int GrassThinLevel(float distance, float from) {
     if (!(from > 0) || !(distance >= from)) return 0;
     int level = 1;

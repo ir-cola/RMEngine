@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace rm::weather_x_climate {
@@ -192,6 +193,48 @@ void PlaceAt(const game_production::Scene& scene, Vec3 at, double later, weather
 
 const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells, &CloudSnows, &PlaceAt};
 
+// Cells のマスの地面の高さ (CellHeights の後)。地図の左下のマス・マスの大きさ・基準の高さ・地面の答えの印 (GroundStamp) が前と
+// 同じなら前の物 (カメラが 1 マスをまたぐか、地形が変わったときだけ 64 x 64 点を聞く: docs/FIX_LIST.md 1-b の 7)。作り置きは
+// シーンとマスの大きさごとに 1 つ (Play の地図とエディターの見本で 2 つ + 余り)。
+std::vector<float> CellGroundHeights(const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets,
+                                     int firstX, int firstZ, float cell, float base, std::span<const Vec2> xz) {
+    struct Kept {
+        const game_production::Scene* scene = nullptr;
+        const RuntimeRegistry* registry = nullptr;
+        int firstX = 0, firstZ = 0;
+        float cell = 0, base = 0;
+        uint64_t stamp = 0;
+        std::vector<float> heights;
+    };
+    static std::mutex lock;
+    static std::vector<Kept> kept;
+    const std::optional<uint64_t> stamp = game_x_3d::GroundStamp(registry, scene, assets);
+    auto same = [&](const Kept& k) {
+        return k.scene == &scene && k.registry == registry && k.firstX == firstX && k.firstZ == firstZ && k.cell == cell && k.base == base && k.stamp == *stamp;
+    };
+    if (stamp) {
+        std::scoped_lock hold(lock);
+        for (const Kept& k : kept) {
+            if (same(k) && k.heights.size() == xz.size()) return k.heights;
+        }
+    }
+    RM_PROFILE("天候 × 気候: マスの地面の高さ", profile::Category::Systems);
+    std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
+    game_x_3d::GroundAt(registry, scene, assets, xz, ground);
+    std::vector<std::optional<float>> heights(ground.size());
+    for (size_t i = 0; i < ground.size(); ++i) {
+        if (ground[i]) heights[i] = ground[i]->height;
+    }
+    std::vector<float> y = CellHeights(heights, weather::kWetMapCells, base);
+    if (stamp) {
+        std::scoped_lock hold(lock);
+        std::erase_if(kept, [&](const Kept& k) { return k.scene == &scene && k.registry == registry && k.cell == cell; });
+        kept.insert(kept.begin(), Kept{&scene, registry, firstX, firstZ, cell, base, *stamp, y});
+        if (kept.size() > 3) kept.pop_back();
+    }
+    return y;
+}
+
 // 濡れと積雪の地図のマス (Weather::placeCells。1 マス `cell` m)。地面の高さに答える者 (ゲーム制作 × 3D の口 ground: 地形) が
 // いれば、マスの真ん中の地面の高さで気温を聞く (山の上だけ雪: docs/TERRAIN.md 5-6)。地面の無いマスは一番近い地面のあるマスの
 // 高さ (CellHeights。カメラの高さは使わない)。答える者がいない: 今までどおりカメラの高さ (PlaceCellsFor と同じ)。Play の間
@@ -211,16 +254,11 @@ void Cells(weather::Weather& w, const game_production::Scene& scene, const Runti
             xz[static_cast<size_t>(z) * n + x] = {(static_cast<float>(w.placeFirstX + x) + 0.5f) * cell, (static_cast<float>(w.placeFirstZ + z) + 0.5f) * cell};
         }
     }
-    std::vector<std::optional<game_x_3d::GroundHere>> ground(xz.size());
-    game_x_3d::GroundAt(registry, scene, assets, xz, ground);
-    std::vector<std::optional<float>> heights(ground.size());
-    for (size_t i = 0; i < ground.size(); ++i) {
-        if (ground[i]) heights[i] = ground[i]->height;
-    }
     const climate::ClimateField field(scene);
     const float base = std::isfinite(field.Settings().baseHeight) ? field.Settings().baseHeight : 0.f;
-    const std::vector<float> y = CellHeights(heights, n, base);
+    const std::vector<float> y = CellGroundHeights(scene, registry, assets, w.placeFirstX, w.placeFirstZ, cell, base, xz);
     const Vec2 drift = CloudDriftOf(scene);
+    RM_PROFILE("天候 × 気候: マスの降り方", profile::Category::Systems);
     w.placeCells.assign(xz.size(), weather::WeatherPlace{});
     for (size_t i = 0; i < xz.size() && i < y.size(); ++i) {
         w.placeCells[i] = PlaceHere(field, drift, {xz[i].x, y[i], xz[i].y});

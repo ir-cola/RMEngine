@@ -117,6 +117,14 @@ int GrassThinLevel(float distance, float from);
 uint32_t ThinCount(uint32_t total, int levels);
 // 区画に、全部で `total` 本のうち何本描くか。`distance`: カメラから区画の箱まで (m)、`drawDistance`: 描く距離 (m)。
 uint32_t FarCount(uint32_t total, float distance, float drawDistance);
+// 遠くの草の葉を減らす量 (docs/FIX_LIST.md 5-f。草の重さは葉の数で決まる)。地形の部品の「遠くの草の葉を減らす」と、遊ぶ人の
+// 画質の「草の量」で決まる (game_x_terrain の GrassCutOf)。
+enum class GrassBladeCut { None, Some, More };
+// 葉の束の葉の数: 種類の葉の数 `blades` を、束の細かさの段 `lod` (0: 一番近い・1: その次・2: その先と粗い草) と `cut` で減らした物
+// (1 以上)。Some: 段 1 で 1/2・段 2 で 1/4。More: 段 1 で 1/4・段 2 で 1/8。None・段 0: そのまま (近くの草は変えない)。
+int GrassLodBlades(int blades, int lod, GrassBladeCut cut);
+// 葉を `blades` 枚から `fewer` 枚に減らしたときの、葉の幅の倍率 (√(blades / fewer): 束を上から見て埋まる広さをほぼ保つ)。
+float GrassLodWiden(int blades, int fewer);
 // 生やした草木 1 本の、草木の空間 -> 地形の空間の行列 (大きさ・Y の回りの向き・場所。草の束の頂点シェーダーと同じ回し方)。
 space3d::Mat4 PlantMatrix(const PlantPlace& p);
 

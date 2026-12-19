@@ -3,6 +3,44 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.246",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "地形の草を軽くしました: 10 m より先の草の束は葉を半分、30 m より先は 4 分の 1 にして、そのぶん葉を太くします (部品「地形」の「遠くの草の葉を減らす」。既定オン)。草の多い地形で GPU が約 3 ms 減ります",
+          "en": "Terrain grass is lighter: tufts past 10 m have half the blades and past 30 m a quarter, with wider blades (\"Fewer far grass blades\" on the Terrain component, on by default). Grassy terrain takes about 3 ms less GPU"
+        },
+        {
+          "ja": "遊ぶ人の画質の設定に「草の量」(高・中・低) を足しました (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのとき)",
+          "en": "Added \"Grass detail\" (high, middle, low) to the player's graphics settings (when the game settings let players choose the quality)"
+        },
+        {
+          "ja": "ヘルプに「地形の草を軽くする」のページを足しました (描く距離・粗くする距離の目安)",
+          "en": "Added the help page \"Making terrain grass lighter\" (how draw and coarse distances affect the cost)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.245",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "Play を少し軽くしました: 地形のあるシーンで、天候の濡れと積雪の地図の地面の高さ (64 x 64 点) を、カメラが 1 マスをまたぐか地形が変わったときだけ聞き直します (毎コマ約 0.3 ms 減る)",
+          "en": "Play is a little lighter: in scenes with terrain, the ground heights for the weather's wetness and snow map (64 x 64 points) are only asked again when the camera crosses a cell or the terrain changes (about 0.3 ms less per frame)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.244",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "Play のカクつきを直しました: 地形の草の生やす場所を、描くコマの中ではなく作業スレッドで作ります (近い区画から。できるまでは前の草のまま)。草の多い地形で、カメラが動くと時々 40 ms を超えていたコマが無くなりました",
+          "en": "Fixed Play stutter: terrain grass placements are now made on worker threads instead of inside the frame (nearest blocks first; the old grass stays until they are ready). On grassy terrain, frames no longer spike past 40 ms when the camera moves"
+        }
+      ]
+    },
+    {
       "version": "0.0.243",
       "date": "2026-12-18",
       "items": [

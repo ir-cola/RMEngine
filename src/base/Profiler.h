@@ -120,6 +120,14 @@ ByCategory Categories(const Frame& frame);
 // 区切りの深さ (0 = 一番上)。samples と同じ数。
 std::vector<int> Depths(const Frame& frame);
 
+// 計った区間のまとめの行 (「計測:」の行: エディターの Play の計測 tools/bench_play.ps1 と、書き出したゲームの --bench で同じ形)。
+// Head: コマの数・1 コマの時間 (wallMs: 計った時間をコマの数で割ったもの)・GPU・コマの間の中央 / 99% / 一番長い。
+// Body: GPU の区切り (測れたコマの平均) と、区切りの木 (0.05 ms より短い物と、深すぎる物は出さない) と、一番長いコマの木。
+std::vector<std::string> ReportHead(std::span<const Frame* const> frames, int frameCount, double wallMs);
+std::vector<std::string> ReportBody(std::span<const Frame* const> frames);
+// 木だけ (head: 各行の頭に付ける文字)。
+std::vector<std::string> ReportTree(const Tree& tree, std::string_view head);
+
 }  // namespace rm::profile
 
 #define RM_PROFILE_CAT2(a, b) a##b

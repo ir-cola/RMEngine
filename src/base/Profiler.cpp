@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -237,6 +239,61 @@ std::vector<int> Depths(const Frame& frame) {
     for (size_t i = 0; i < frame.samples.size(); ++i) {
         const int32_t p = frame.samples[i].parent;
         if (p >= 0 && static_cast<size_t>(p) < i) out[i] = out[static_cast<size_t>(p)] + 1;
+    }
+    return out;
+}
+
+std::vector<std::string> ReportTree(const Tree& tree, std::string_view head) {
+    std::vector<std::string> out;
+    std::function<void(int)> line = [&](int i) {
+        const Node& n = tree.nodes[static_cast<size_t>(i)];
+        if (n.ms < 0.05f || n.depth > 6) return;
+        out.push_back(std::format("{}{}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", head, std::string(static_cast<size_t>(n.depth) * 2, ' '), NameOf(n.name), n.ms, n.selfMs,
+                                  n.calls));
+        for (const int ch : n.children) line(ch);
+    };
+    for (const int r : tree.roots) line(r);
+    return out;
+}
+
+std::vector<std::string> ReportHead(std::span<const Frame* const> frames, int frameCount, double wallMs) {
+    std::vector<float> intervals;
+    float gpu = 0, gpuMost = 0;
+    int gpuCount = 0;
+    for (const Frame* f : frames) {
+        intervals.push_back(f->intervalMs);
+        if (f->gpuMs >= 0) gpu += f->gpuMs, ++gpuCount, gpuMost = std::max(gpuMost, f->gpuMs);
+    }
+    std::sort(intervals.begin(), intervals.end());
+    const auto at = [&](double q) {
+        return intervals.empty() ? 0.f : intervals[std::min(intervals.size() - 1, static_cast<size_t>(q * static_cast<double>(intervals.size())))];
+    };
+    const auto slow = std::count_if(intervals.begin(), intervals.end(), [&](float ms) { return ms > static_cast<float>(wallMs) * 1.5f; });
+    return {std::format("{} コマ、1 コマ {:.2f} ms ({:.0f} fps)、GPU {:.2f} ms、記録したコマ {}", frameCount, wallMs, 1000.0 / std::max(wallMs, 0.001),
+                        gpuCount ? gpu / static_cast<float>(gpuCount) : -1.f, frames.size()),
+            std::format("コマの間 中央 {:.2f} ms・99% {:.2f} ms・一番長い {:.2f} ms・平均の 1.5 倍を超えたコマ {}・GPU の一番長い {:.2f} ms", at(0.5), at(0.99),
+                        intervals.empty() ? 0.f : intervals.back(), slow, gpuMost)};
+}
+
+std::vector<std::string> ReportBody(std::span<const Frame* const> frames) {
+    std::vector<std::string> out;
+    std::map<uint32_t, float> gpuParts;
+    int gpuCount = 0;
+    for (const Frame* f : frames) {
+        if (f->gpuMs < 0) continue;
+        ++gpuCount;
+        for (const GpuSample& g : f->gpu) gpuParts[g.name] += g.ms;
+    }
+    for (const auto& [name, ms] : gpuParts) out.push_back(std::format("GPU  {}  {:.2f} ms", NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f));
+    for (std::string& line : ReportTree(BuildTree(frames), "")) out.push_back(std::move(line));
+    // 一番長いコマ (ときどき長くなるコマ: カクつき) の内訳。
+    const Frame* longest = nullptr;
+    for (const Frame* f : frames) {
+        if (!longest || f->intervalMs > longest->intervalMs) longest = f;
+    }
+    if (longest) {
+        out.push_back(std::format("一番長いコマ {:.1f} ms (GPU {:.2f} ms) の内訳:", longest->intervalMs, longest->gpuMs));
+        for (std::string& line : ReportTree(BuildTree(*longest), "長い ")) out.push_back(std::move(line));
     }
     return out;
 }

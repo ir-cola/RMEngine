@@ -5,6 +5,11 @@
 
 #include "platform/Image.h"
 #include "rm_engine/terrain/runtime/Cdlod.h"
+#include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainDraw.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainRenderer.h"
+#include "rm_engine/game_x_terrain/runtime/TerrainStore.h"
+#include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/space3d/runtime/Impostor.h"
 #include "rm_engine/space3d/runtime/PostMath.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
@@ -21,6 +26,8 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <chrono>
+#include <thread>
 #include <cmath>
 #include <numbers>
 #include <string>
@@ -440,4 +447,101 @@ RM_TEST(TerrainFinish_PatchesDrawTheGroundAndCutHoles) {
         ID3D11Texture2D* back = r.Render(ctx.Get(), f);
         CHECK(back && PixelAt(device.Get(), ctx.Get(), back, kSize / 2, kSize / 2)[3] == 0);
     }
+}
+
+// 地形の草: 生やす場所は作業スレッドで作る (docs/FIX_LIST.md 5。大きい区画の細かい草は 1 つで数十 ms かかり、Play のコマが時々
+// 40 ms を超えた)。1 回目の Prepare は作るのを待たずに戻り (草はまだ無い・続きがある)、何コマかのうちに全部の区画の草が出る。
+// カメラを遠ざけて粗い段で作り直す間も、前の草を描き続ける (草が消えるコマが無い)。
+// FIX_LIST 5-f: 遠くの草の葉を減らす量。部品の欄がオフなら遊ぶ人の草の量によらず減らさない。オンなら 高: 減らさない・中・低。
+RM_TEST(TerrainFinish_GrassCutFollowsTheFieldThenThePlayer) {
+    using game_x_3d::GraphicsQuality;
+    using terrain::GrassBladeCut;
+    CHECK(game_x_terrain::GrassCutOf(false, GraphicsQuality::Low) == GrassBladeCut::None && game_x_terrain::GrassCutOf(false, GraphicsQuality::Middle) == GrassBladeCut::None);
+    CHECK(game_x_terrain::GrassCutOf(true, GraphicsQuality::High) == GrassBladeCut::None);
+    CHECK(game_x_terrain::GrassCutOf(true, GraphicsQuality::Middle) == GrassBladeCut::Some && game_x_terrain::GrassCutOf(true, GraphicsQuality::Low) == GrassBladeCut::More);
+    CHECK(game_x_terrain::TerrainRenderer{}.grassFewerFar);  // (既定はオン: 前に作った地形も軽くなる)
+}
+
+RM_TEST(TerrainFinish_GrassIsMadeInTheBackground) {
+    using namespace rm::space3d;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
+    const auto device = FinishDevice(ctx);
+    CHECK(device);
+    if (!device) return;
+    Renderer r;
+    std::string error;
+    CHECK(r.Init(device.Get(), &error));
+    if (!r.Ready()) return;
+    // 平らな地形 (2 x 2 区画・マス 1 m = 区画 64 m) の全部に草 (濃さ 255)。
+    terrain::TerrainSize size;
+    size.chunksX = size.chunksZ = 2;
+    terrain::TerrainData t = terrain::NewTerrain(size, "土");
+    const AssetRef kindRef{"grass-bg-kind"};
+    const int id = terrain::AddFoliage(t, kindRef).value_or(0);
+    CHECK(id > 0);
+    for (auto& slot : t.chunks) {
+        auto c = std::make_shared<terrain::TerrainChunk>(*slot);
+        const int k = terrain::EnsureChunkFoliage(*c, id);
+        const size_t n = c->foliage.size();
+        for (size_t p = 0; p < c->heights.size(); ++p) c->density[p * n + static_cast<size_t>(k)] = 255;
+        c->version = terrain::NextChunkVersion();
+        slot = std::move(c);
+    }
+    const AssetRef terrainRef{"grass-bg-terrain"};
+    CHECK(game_x_terrain::Terrains().Adopt(terrainRef, terrain::WriteTerrainFile(terrain::EncodeTerrain(t)), &error));
+    game_production::Scene s;
+    s.SetComponentTypes({&reflect::TypeOf<Transform>(), &reflect::TypeOf<game_x_terrain::TerrainRenderer>()});
+    const int e = s.Create("地形");
+    s.AddComponent(e, reflect::TypeOf<Transform>());
+    s.AddComponent(e, reflect::TypeOf<game_x_terrain::TerrainRenderer>());
+    auto& tr = *static_cast<game_x_terrain::TerrainRenderer*>(s.Find(e)->FindComponent(reflect::TypeOf<game_x_terrain::TerrainRenderer>().name)->value.Get());
+    tr.terrain = terrainRef;
+    tr.grassDistance = 400;
+    tr.grassCoarseFrom = 10;
+    const Mat4 at;  // (原点)
+    game_x_3d::WorldMeshesFrame f{s, r};
+    f.world = [&](int) { return &at; };
+    f.asset = [&](const AssetRef& ref) -> std::optional<std::string> {
+        if (ref.guid != kindRef.guid) return std::nullopt;
+        return std::string(R"({"kind": "rm_engine.foliage", "format": 1, "shape": "Grass", "grassMake": "Blades", "blades": 4, "spacing": 0.5})");
+    };
+    f.assetsChange = false;
+    f.projection = Perspective(60, 16.f / 9.f, 0.1f, 1000);
+    f.viewHeight = 720;
+    const auto meshes = game_x_terrain::CreateTerrainMeshes();
+    std::vector<MeshDraw> out;
+    std::vector<BundleDraw> bundles;
+    std::vector<PatchDraw> patches;
+    auto frame = [&](Vec3 eye) {
+        out.clear();
+        bundles.clear();
+        patches.clear();
+        f.view = LookAt(eye, {64, 0, 64}, {0, 1, 0});
+        f.now += 1.0 / 60;
+        meshes->Prepare(f, out, bundles, patches);
+        uint64_t blades = 0;
+        for (const BundleDraw& b : bundles) blades += b.count;
+        return blades;
+    };
+    const Vec3 close{64, 3, 40};
+    CHECK(frame(close) == 0 && meshes->Pending());  // (頼んだだけ: 作るのを待たない)
+    uint64_t grass = 0;
+    for (int i = 0; i < 2000 && (grass == 0 || meshes->Pending()); ++i) {
+        grass = frame(close);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(grass > 1000 && !meshes->Pending());
+    // 遠ざかる: 区画が粗い段になる。作り直す間も、描く草は 0 にならない。
+    const Vec3 away{64, 120, -300};
+    bool always = true;
+    uint64_t last = 0;
+    for (int i = 0; i < 2000; ++i) {
+        last = frame(away);
+        always = always && last > 0;
+        if (!meshes->Pending()) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(always && !meshes->Pending());
+    CHECK(last > 0 && last < grass);  // (遠くは少なく)
+    game_x_terrain::Terrains().Clear();
 }

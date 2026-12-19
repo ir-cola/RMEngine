@@ -15,6 +15,7 @@
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -32,6 +33,9 @@ struct GroundInfo {
     // いる物より高いときだけ書く (一番高い地面)。`assets`: アセットを読む方法 (null: もう読んである物だけ)。
     void (*at)(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::span<const Vec2> xz,
                std::span<std::optional<GroundHere>> out) = nullptr;
+    // 答えの印: 同じ印のあいだは、同じ点に同じ答えを返す (地形を読んだ・変えた・動かしたら変わる)。聞く側は印が同じなら前の
+    // 答えを使い回す (天候 × 気候: 64 x 64 点を毎フレーム聞かない - docs/FIX_LIST.md 1-b の 7)。null: 印を出さない (毎回聞く)。
+    uint64_t (*stamp)(const game_production::Scene& scene, const game_production::AssetAccess* assets) = nullptr;
 };
 
 // 答える者がいるか (いなければ、聞く側は今までどおり: 天候 × 気候はカメラの高さ)。
@@ -39,6 +43,8 @@ bool HasGround(const RuntimeRegistry* registry);
 // 答える者みんなに聞く: 点ごとの一番高い地面 (無い: nullopt)。`out` は `xz` と同じ数にする。
 void GroundAt(const RuntimeRegistry* registry, const game_production::Scene& scene, const game_production::AssetAccess* assets,
               std::span<const Vec2> xz, std::span<std::optional<GroundHere>> out);
+// 答える者みんなの印をまとめた物 (どれかが変われば変わる)。印を出さない答える者がいる・答える者がいない: nullopt (使い回さない)。
+std::optional<uint64_t> GroundStamp(const RuntimeRegistry* registry, const game_production::Scene& scene, const game_production::AssetAccess* assets);
 // 1 点だけ。
 std::optional<GroundHere> GroundAt(const RuntimeRegistry* registry, const game_production::Scene& scene, const game_production::AssetAccess* assets,
                                    float x, float z);

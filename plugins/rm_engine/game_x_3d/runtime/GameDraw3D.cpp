@@ -199,6 +199,7 @@ public:
             .view = frame.view,
             .projection = frame.projection,
             .viewHeight = static_cast<float>(frame.height),
+            .grass = GrassOf(f.settings ? f.settings->graphics : game_production::GraphicsSettings{}, f.options),  // (地形の草の量)
             .registry = f.registry,
             .path = f.file,
         };

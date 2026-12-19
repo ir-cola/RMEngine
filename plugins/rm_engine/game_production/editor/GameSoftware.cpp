@@ -1226,14 +1226,7 @@ public:
     }();
     // プロファイラの木を「計測:」の行に (0.05 ms より短い物と、深すぎる物は出さない)。
     static void LogTree(const profile::Tree& tree, std::string_view head) {
-        std::function<void(int)> line = [&](int i) {
-            const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
-            if (n.ms < 0.05f || n.depth > 6) return;
-            log::Info("計測: {}{}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", head, std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms,
-                      n.selfMs, n.calls);
-            for (const int ch : n.children) line(ch);
-        };
-        for (const int r : tree.roots) line(r);
+        for (const std::string& line : profile::ReportTree(tree, head)) log::Info("計測: {}", line);
     }
 
     void BenchTick(ui::Context& c) {
@@ -1275,21 +1268,8 @@ public:
         if (bench_.seen < kWarm + bench_.frames) return;
         const double wall = (platform::NowSeconds() - bench_.start) * 1000.0 / bench_.frames;
         std::vector<const profile::Frame*> frames;
-        std::vector<float> intervals;
-        float gpu = 0;
-        int gpuCount = 0;
-        for (const profile::Frame& f : profile::History()) {
-            frames.push_back(&f);
-            intervals.push_back(f.intervalMs);
-            if (f.gpuMs >= 0) gpu += f.gpuMs, ++gpuCount;
-        }
-        std::sort(intervals.begin(), intervals.end());
-        const auto at = [&](double q) { return intervals.empty() ? 0.f : intervals[std::min(intervals.size() - 1, static_cast<size_t>(q * static_cast<double>(intervals.size())))]; };
-        const auto slow = std::count_if(intervals.begin(), intervals.end(), [&](float ms) { return ms > static_cast<float>(wall) * 1.5f; });
-        log::Info("計測: {} コマ、1 コマ {:.2f} ms ({:.0f} fps)、GPU {:.2f} ms、記録したコマ {}", bench_.frames, wall, 1000.0 / std::max(wall, 0.001),
-                  gpuCount ? gpu / static_cast<float>(gpuCount) : -1.f, frames.size());
-        log::Info("計測: コマの間 中央 {:.2f} ms・99% {:.2f} ms・一番長い {:.2f} ms・平均の 1.5 倍を超えたコマ {}", at(0.5), at(0.99),
-                  intervals.empty() ? 0.f : intervals.back(), slow);
+        for (const profile::Frame& f : profile::History()) frames.push_back(&f);
+        for (const std::string& line : profile::ReportHead(frames, bench_.frames, wall)) log::Info("計測: {}", line);
         if (bench_.debugWindow) {
             log::Info("計測: デバッグの窓 {} 回描いた (Play の {} コマの間)・1 回 {:.2f} ms", bench_.debugDraws, bench_.seen, bench_.debugMs / std::max(1, bench_.debugDraws));
             // ビューが最後に描いた物 (描いた物・ドローコール・三角形 …: デバッグの窓の「描画とカメラ」と同じ)。
@@ -1297,16 +1277,7 @@ public:
                 for (const DebugInfoLine& line : v.lines) log::Info("計測: {}  {}  {}", WideToUtf8(v.title), WideToUtf8(line.label), WideToUtf8(line.value));
             }
         }
-        // GPU の区切り (測れたコマの平均)。
-        std::map<uint32_t, float> gpuParts;
-        for (const profile::Frame* f : frames) {
-            if (f->gpuMs < 0) continue;
-            for (const profile::GpuSample& g : f->gpu) gpuParts[g.name] += g.ms;
-        }
-        for (const auto& [name, ms] : gpuParts) {
-            log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
-        }
-        LogTree(profile::BuildTree(frames), "");
+        for (const std::string& line : profile::ReportBody(frames)) log::Info("計測: {}", line);
         // このソフトが使う GPU のメモリ (DXGI の今の使用量。地形の絵などの大きさを前と後で比べる)。
         if (const auto g = platform::GpuOf(host_.Graphics().D3D()); g && g->usedBytes > 0) {
             log::Info("計測: このソフトが使う GPU のメモリ {:.1f} MB", static_cast<double>(g->usedBytes) / (1024.0 * 1024.0));

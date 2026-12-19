@@ -30,4 +30,11 @@ float LodBiasOf(const game_production::GraphicsSettings& settings, const game_pr
     return std::isfinite(settings.lodDetail) ? std::clamp(settings.lodDetail, 0.5f, 2.f) : 1.f;
 }
 
+GraphicsQuality GrassOf(const game_production::GraphicsSettings& settings, const game_production::PlayerOptions* options) {
+    if (settings.playerChooses && options) {
+        if (const GraphicsOptions* g = options->Get<GraphicsOptions>()) return g->grass;
+    }
+    return GraphicsQuality::Middle;
+}
+
 }  // namespace rm::game_x_3d

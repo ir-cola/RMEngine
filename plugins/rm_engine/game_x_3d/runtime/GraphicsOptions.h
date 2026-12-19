@@ -22,6 +22,8 @@ RM_STRUCT(Label="画質")
 struct GraphicsOptions {
     RM_PROPERTY(Edit, Label="画質", Tooltip="遠くのモデルを粗くする細かさ。低: 0.5・中: 1・高: 2 (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのときに使う)")
     GraphicsQuality quality = GraphicsQuality::Middle;
+    RM_PROPERTY(Edit, Label="草の量", Tooltip="地形の草の葉の数 (草の重さは葉の数で決まります)。高: 減らさない・中: 10 m より先は半分、30 m より先は 4 分の 1・低: 10 m より先は 4 分の 1、30 m より先は 8 分の 1 (減らした分は葉を太くします。ゲームの設定の「遊ぶ人に画質を選ばせる」がオンで、地形の部品の「遠くの草の葉を減らす」がオンのときに使う)")
+    GraphicsQuality grass = GraphicsQuality::Middle;
 };
 
 inline constexpr char kGraphicsOptionGroup[] = "graphics";  // options.json のキー
@@ -33,5 +35,8 @@ GraphicsOptions GraphicsDefaultsOf(const game_production::GraphicsSettings& sett
 // 全体の細かさ: 作る人が「遊ぶ人に画質を選ばせる」にしていれば遊ぶ人の画質 (選んでいなければ GraphicsDefaultsOf) の物。
 // でなければゲームの設定の細かさ。`options`: 遊ぶ人の設定 (null: 読んでいない → ゲームの設定の細かさ)。
 float LodBiasOf(const game_production::GraphicsSettings& settings, const game_production::PlayerOptions* options);
+// 地形の草の量 (docs/FIX_LIST.md 5-f): 作る人が「遊ぶ人に画質を選ばせる」にしていれば遊ぶ人の「草の量」(選んでいなければ中)。
+// でなければ中。`options`: 遊ぶ人の設定 (null: 読んでいない → 中)。
+GraphicsQuality GrassOf(const game_production::GraphicsSettings& settings, const game_production::PlayerOptions* options);
 
 }  // namespace rm::game_x_3d
