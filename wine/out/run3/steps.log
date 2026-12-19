@@ -1,0 +1,27 @@
+[16:24:18] env.txt を書いた
+[16:24:18] wine: it looks like wine32 is missing, you should install it.
+multiarch needs to be enabled first.  as root, please
+execute "dpkg --add-architecture i386 && apt-get update &&
+apt-get install wine32:i386"
+wine-9.0 (Ubuntu 9.0~repack-4build3)
+[16:24:21] OpenGL: OpenGL renderer string: llvmpipe (LLVM 20.1.2, 256 bits)
+[16:24:21] wineboot（初回は 1〜2 分）
+[16:24:47] d3dcompiler_47.dll を Microsoft 製に差し替えた
+d2d1.dll (12 番を足した物) と d2d1_wine.dll を /root/.wine-rme-verify/drive_c/windows/system32 に入れた
+[16:24:50] d2d1.dll を 12 番を足した物にした
+[16:24:50] ソースの場所をリンクした: /home/user/RMEngine
+[16:24:50] RMTests.exe を実行（最大 15 分）
+[16:28:43] RMTests 終了コード: 1（rmtests.txt の末尾を見る）
+    Particles2D_ViewMatchesTheSpriteScreen   ok
+    Particles2D_DrawsBetweenSpritesByOrder   ok
+    Particles2D_FlatCollidersBecomeDeepShapes ok
+    
+    1727 tests, 254649 checks, 13 failures
+[16:28:43] RM_Engine.exe を起動
+[16:28:53] 10s: プロセス=alive, スクショ shot_10s.png
+[16:29:13] 30s: プロセス=alive, スクショ shot_30s.png
+[16:29:43] 60s: プロセス=alive, スクショ shot_60s.png
+[16:30:43] 120s: プロセス=alive, スクショ shot_120s.png
+[16:30:44] ウィンドウ一覧 → windows.txt (2 個)
+[16:30:44] エラーの要約 → errors_summary.txt
+[16:30:44] 終わり（RM_Engine はまだ動いている場合あり: pid 1004）

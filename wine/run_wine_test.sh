@@ -4,7 +4,7 @@
 # 結果は wine/out/ に出る: env.txt, steps.log, install.log, rmtests.txt, rm_engine_wine.log, shot_*.png, windows.txt
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/wine/out"
+OUT="${OUT_DIR:-$ROOT/wine/out}"   # 出力先 (OUT_DIR で変えられる)
 mkdir -p "$OUT"
 log() { echo "[$(date +%T)] $*" | tee -a "$OUT/steps.log"; }
 SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
@@ -35,7 +35,8 @@ if ! command -v wine >/dev/null 2>&1; then
   $SUDO apt-get update >"$OUT/install.log" 2>&1
   $SUDO apt-get install -y --no-install-recommends \
       wine wine64 xvfb xauth x11-utils xdotool imagemagick \
-      libgl1-mesa-dri mesa-utils fonts-noto-cjk winbind ca-certificates >>"$OUT/install.log" 2>&1 \
+      libgl1-mesa-dri mesa-utils fonts-noto-cjk winbind ca-certificates \
+      gcc-mingw-w64-x86-64 >>"$OUT/install.log" 2>&1 \
     || { log "apt install 失敗 (install.log を見る)"; exit 1; }
 fi
 log "wine: $(wine --version 2>&1)"
@@ -51,7 +52,7 @@ glxinfo -B > "$OUT/glxinfo.txt" 2>&1 || true
 log "OpenGL: $(grep -m1 'OpenGL renderer' "$OUT/glxinfo.txt" 2>/dev/null)"
 
 # ---- 4. Wine の初期化
-export WINEPREFIX="$HOME/.wine-rme"
+export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-rme}"
 export WINEARCH=win64
 if [ ! -d "$WINEPREFIX" ]; then
   log "wineboot（初回は 1〜2 分）"
@@ -67,6 +68,14 @@ if [ -n "${D3DCOMPILER_DLL:-}" ] && [ -f "$D3DCOMPILER_DLL" ]; then
   cp "$D3DCOMPILER_DLL" "$WINEPREFIX/drive_c/windows/system32/d3dcompiler_47.dll"
   export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;d3dcompiler_47=n"
   log "d3dcompiler_47.dll を Microsoft 製に差し替えた"
+fi
+# Wine 9.0 の d2d1.dll には 12 番 (D2D1ComputeMaximumScaleFactor) が無く、エディターは最初のクリックで止まる。
+# その 1 関数を足した d2d1.dll を作って入れる (ほかの関数は Wine 本来の d2d1 へ転送。wine/d2d1_proxy/)。
+if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && bash "$ROOT/wine/d2d1_proxy/build.sh" "$WINEPREFIX" >>"$OUT/steps.log" 2>&1; then
+  export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;d2d1=n"
+  log "d2d1.dll を 12 番を足した物にした"
+else
+  log "d2d1.dll を作れなかった (mingw が無い?)。エディターはクリックで止まる"
 fi
 # (任意) テストはビルドした PC のソースの場所 (C:\Users\akatu\Desktop\school\RM_Engine) からデータを読む。
 # RME_SRC=<main を取り出したフォルダ> を渡すと、その場所をリンクで作る。

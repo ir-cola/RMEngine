@@ -1,0 +1,2 @@
+   25.427 INFO  プロジェクトを作りました: C:\users\root\Documents\WineTest\WineTest.rmpf (テンプレート: blank)
+   28.397 INFO  エディターを開きました: WineTest (ゲーム)
