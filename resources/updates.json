@@ -3,6 +3,26 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.238",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "イラスト: 筆の一覧の右クリック (「筆の操作…」) で複製・並べ替え・初期の値に戻す・消す・.rmbrush の書き出しと読み込み",
+          "en": "Illustration: right-click a brush (or \"Brush Actions…\") to duplicate, reorder, reset, delete, or export/import it as .rmbrush"
+        }
+      ]
+    },
+    {
+      "version": "0.0.237",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペン・消しゴムに筆の一覧 (G ペン・カブラペン・丸ペン・ミリペン・筆ペン・マーカー・ベタ用・塗りつぶしペン・消しゴムの種類)。筆ごとに太さや筆圧の効きを覚え、この PC に残る",
+          "en": "Illustration: brush lists for the pen and eraser (G-pen, kabura, maru, fineliner, brush pen, marker, solid fill, lasso fill, eraser types). Each brush keeps its own size and pressure settings, saved on this PC"
+        }
+      ]
+    },
+    {
       "version": "0.0.236",
       "date": "2026-12-17",
       "items": [

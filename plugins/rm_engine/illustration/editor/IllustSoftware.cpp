@@ -35,6 +35,7 @@
 #include "platform/Shell.h"
 #include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/BrushSize.h"
+#include "rm_engine/illustration/editor/BrushStroke.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
@@ -53,6 +54,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -154,7 +156,9 @@ struct SettingsStore {
     reflect::Unknowns unknowns;
     std::vector<paint::CurvePoint> curve = paint::LinearCurve();  // (s.curve を使える形にしたもの)
     bool loaded = false;
-    bool hadToolPressure = false;  // ファイルに道具の筆圧があった (無ければ、前の道具の設定から 1 度だけ引き継ぐ)
+    // 初めて筆を作った (前の版の値を、最初の LoadView で道具の設定からも引き継ぐ: MigrateBrushes)。
+    bool newBrushes = false;
+    json::Value legacy;  // そのときの、前の版のイラストの設定 (道具の筆圧 pen / eraser)
 };
 SettingsStore& Store() {
     static SettingsStore s;
@@ -192,7 +196,7 @@ void LoadSettingsOnce() {
         if (doc && doc->IsObject()) {
             reflect::Load(st.s, *doc, &st.unknowns);
             fromHub = !doc->Find("penReading");
-            st.hadToolPressure = doc->Find("pen") != nullptr;
+            st.legacy = *doc;
         } else {
             log::Warn("イラストの設定を読めませんでした (既定の値にします): {}", PathToUtf8(SettingsFile()));
         }
@@ -209,20 +213,14 @@ void LoadSettingsOnce() {
         }
         SaveSettings();
     }
+    if (PrepareBrushes(st.s)) {
+        st.newBrushes = true;
+        MigrateBrushes(st.s, st.legacy, json::Value{});
+        SaveSettings();
+    }
     ApplySettings();
 }
 
-// 筆 (ペン・消しゴム) の設定の、どちらにもある欄 (筆圧の効きはイラストの設定から)。
-struct BrushValues {
-    float size = 1;
-    int opacity = 100, density = 100, hardness = 100, minSize = 0;
-    bool pressureSize = false, pressureOpacity = false;
-    LineCorrection correction;
-};
-template <class S>
-BrushValues BrushOf(const S& s, const ToolPressure& tp) {
-    return {s.size, s.opacity, s.density, s.hardness, tp.minSize, tp.size, tp.opacity, s.correction};
-}
 
 enum class Drag { None, Paint, Shape, Line, Gradient, Select, Transform, Pan };
 
@@ -300,19 +298,17 @@ public:
         if (!view.IsObject()) return;
         reflect::Load(reflect::TypeOf<ToolSettings>(), &tools_, view.Get("tools"), &toolsUnknowns_);
         // 太さは 0.1 の桁 (前の版は [ ] やドラッグで細かい数が入りえた)。
-        for (float* v : {&tools_.pen.size, &tools_.eraser.size, &tools_.shape.width, &tools_.line.width}) *v = std::max(1.f, RoundTenth(*v));
-        if (!Store().hadToolPressure) {
-            // 前の版: 筆圧の欄は道具の設定 (Layout.json の tools.pen / tools.eraser) にあった。1 度だけ引き継ぐ。
-            IllustSettings& st = Store().s;
-            const auto pen = LegacyToolPressure(view.Get("tools").Get("pen"), st.pen);
-            const auto eraser = LegacyToolPressure(view.Get("tools").Get("eraser"), st.eraser);
-            if (pen) st.pen = *pen;
-            if (eraser) st.eraser = *eraser;
-            if (pen || eraser) {
-                Store().hadToolPressure = true;
-                SaveSettings();
-                log::Info("道具の筆圧を、前の道具の設定から引き継ぎました");
-            }
+        for (float* v : {&tools_.shape.width, &tools_.line.width}) *v = std::max(1.f, RoundTenth(*v));
+        if (SettingsStore& st = Store(); st.newBrushes) {
+            // 前の版: ペン・消しゴムの太さなどは道具の設定 (Layout.json の tools.pen / tools.eraser) にあった。初めて
+            // 筆を作ったときに 1 度だけ「ペン」「消しゴム」の筆へ (筆圧はイラストの設定の方が新しいので後から)。
+            st.newBrushes = false;
+            MigrateBrushes(st.s, st.legacy, view.Get("tools"));
+            for (Brush& b : st.s.penBrushes) b.size = std::max(1.f, RoundTenth(b.size));
+            for (Brush& b : st.s.eraserBrushes) b.size = std::max(1.f, RoundTenth(b.size));
+            st.legacy = json::Value{};
+            SaveSettings();
+            log::Info("ペン・消しゴムの設定を、筆「ペン」「消しゴム」に引き継ぎました");
         }
         reflect::Load(reflect::TypeOf<PictureExportSettings>(), &export_, view.Get("export"), &exportUnknowns_);
         view_.flipH = view.Get("flipH").AsBool();
@@ -699,7 +695,7 @@ private:
     }
 
     // ---- イラストの設定 (ファイル ▸ イラストの設定…): ゲームの設定と同じフォルダの形の窓 ---------------------------
-    // タブ: 筆圧 (カーブ・試し書き・ペンの読み方) / 道具の筆圧 (ペン・消しゴム) / その他 (Undo の上限)。
+    // タブ: 筆圧 (カーブ・試し書き・ペンの読み方) / グラデーション / その他 (Undo の上限)。筆圧の効きは筆ごと (Brushes.h)。
     void OpenPrefsWindow(int tab) {
         if (tab >= 0) prefsTab_ = tab;
         if (prefsWindow_ && prefsWindow_->IsOpen()) {
@@ -713,14 +709,14 @@ private:
         spec.heightDip = 560;
         spec.minWidthDip = 480;
         spec.minHeightDip = 380;
-        w::UseFolderWindowShape(spec, 4);
+        w::UseFolderWindowShape(spec, 3);
         spec.draw = [this](ui::Context& c, float width, float height) { DrawPrefsWindow(c, width, height); };
         prefsWindow_ = host_.OpenToolWindow(std::move(spec));
         if (!prefsWindow_) log::Warn("イラストの設定の窓を作れませんでした");
     }
 
     void DrawPrefsWindow(ui::Context& c, float width, float height) {
-        static const wchar_t* kTitles[4] = {TrKey(L"筆圧"), TrKey(L"道具の筆圧"), TrKey(L"グラデーション"), TrKey(L"その他")};
+        static const wchar_t* kTitles[3] = {TrKey(L"筆圧"), TrKey(L"グラデーション"), TrKey(L"その他")};
         std::vector<std::wstring> titles;
         for (const wchar_t* t : kTitles) titles.push_back(Tr(t));
         const w::FolderWindowLayout l = w::DrawFolderWindow(c, width, height, titles, prefsTab_, Tr(L"イラストの設定 ・ この PC (どのプロジェクトでも同じ)"), [this] {
@@ -729,17 +725,6 @@ private:
         switch (prefsTab_) {
             case 0: DrawPressureTab(c, l.content); break;
             case 1: {
-                IllustSettings& st = Store().s;
-                const inspector::Block blocks[2] = {
-                    {&reflect::TypeOf<ToolPressure>(), &st.pen, nullptr, Tr(L"ペン"), {}, {}, {}},
-                    {&reflect::TypeOf<ToolPressure>(), &st.eraser, nullptr, Tr(L"消しゴム"), {}, {}, {}},
-                };
-                if (auto edit = inspector::Draw(c, prefsInspectors_[1], l.content.Inset(4, 6, 4, 4), std::span(blocks))) {
-                    ApplyPrefsEdit(blocks[edit->block], *edit);
-                }
-                break;
-            }
-            case 2: {
                 inspector::Block b{&reflect::TypeOf<IllustSettings>(), &Store().s, &Store().unknowns, {}, {}, {}, {}};
                 b.fields = {"gradients"};
                 b.note = Tr(L"グラデーションの道具の「保存したセット」で使う色の並びです。どの絵・どのプロジェクトでも使えます。位置は始めから終わりまでの % です。");
@@ -790,8 +775,8 @@ private:
         const Rect curveBox{area.x, area.y, side, side};
         const Rect padBox{curveBox.Right() + 12, area.y, std::max(40.f, area.Right() - curveBox.Right() - 12), side};
         const auto eval = [](float x) { return paint::EvalCurve(Store().curve, x); };
-        // 試し書き: ペンの「筆圧で太さ」と「一番細いとき」で、太さ 24 DIP の筆。
-        const ToolPressure tp = st.pen;
+        // 試し書き: 今のペンの筆の「筆圧で太さ」と「一番細いとき」で、太さ 24 DIP の筆。
+        const ToolPressure tp = CurrentBrush(st, false).pressure;
         const float pressure = w::PressurePad(c, padBox, pad_, [&tp](float raw) {
             const float k = raw < 0.f ? 1.f : paint::EvalCurve(Store().curve, raw);  // (マウス: -1 → いつも一番太い)
             const float minK = tp.size ? tp.minSize / 100.f : 1.f;
@@ -1599,6 +1584,17 @@ private:
             w::DrawMarchingAnts(c, s, phase);
             any = true;
         }
+        if (drag_ == Drag::Paint && stroke_.Lasso()) {
+            // 囲んで塗る / 消すの筆: なぞっている線 (離すと閉じて塗る)。
+            const std::vector<float>& pts = stroke_.LassoPoints();
+            std::vector<float> s;
+            for (size_t i = 0; i + 3 < pts.size(); i += 2) {
+                const Pt a = ToScreen(pts[i], pts[i + 1]), b = ToScreen(pts[i + 2], pts[i + 3]);
+                s.insert(s.end(), {a.x, a.y, b.x, b.y});
+            }
+            w::DrawMarchingAnts(c, s, phase);
+            any = true;
+        }
         if (drag_ == Drag::Select) {
             std::vector<float> s;
             auto seg = [&](Pt a, Pt b) {
@@ -1906,46 +1902,25 @@ private:
     void BeginPaint(ui::Context& c, Layer& layer, Pt p) {
         const auto& pen = c.In().pen;
         const bool erase = tools_.tool == Tool::Eraser || (!pen.empty() && pen.back().eraser);  // (ペンの後ろの消しゴム)
-        const BrushValues b = erase ? BrushOf(tools_.eraser, Store().s.eraser) : BrushOf(tools_.pen, Store().s.pen);
-        paint::StrokeShape shape;
-        shape.size = b.size;
-        shape.pressureSize = b.pressureSize;
-        shape.pressureOpacity = b.pressureOpacity;
-        shape.minSize = b.minSize / 100.f;
-        tip_ = std::make_unique<paint::RoundTip>(b.hardness / 100.f);
-        paint::MaskedPaint::Paint how = PaintFor(layer, b.opacity, erase);
-        how.flow = paint::DabFlow(std::clamp(b.density, 1, 100) / 100.f, shape.spacing);
-        painter_.Begin(layer.pixels.get(), how);
-        // 線の補正: 紐 → 手ぶれ補正 → 入り抜き (StrokeFilters.h)。紐の長さは画面のピクセル。
-        const LineCorrection& lc = b.correction;
-        auto chain = std::make_unique<paint::FilterChain>();
-        stringFilter_ = nullptr;
-        if (lc.useString) {
-            auto pull = std::make_unique<paint::StringFilter>(std::max(lc.stringLength, 1.f) / std::max(view_.zoom, 1e-3f));
-            stringFilter_ = pull.get();
-            chain->Push(std::move(pull));
-        }
-        if (lc.stabilizer > 0) chain->Push(std::make_unique<paint::StabilizerFilter>(lc.stabilizer));
-        if (lc.taper) chain->Push(std::make_unique<paint::TaperFilter>(std::max(lc.taperLength, 1.f)));
-        filter_ = std::move(chain);
-        afterSmooth_ = lc.afterSmooth;
-        stroke_.clear();
-        shape_ = shape;
-        filter_->Begin();
-        smoother_.Begin();
-        spacer_.Begin(shape);
+        const Brush& b = CurrentBrush(Store().s, erase);
+        // 筆 (BrushStroke.h): 紐の長さは画面のピクセル。かすれの筋の並びは線ごとに変える。
+        stroke_.Begin(b, painter_, layer.pixels.get(), PaintFor(layer, b.opacity, erase), 1.f / std::max(view_.zoom, 1e-3f), ++strokeSeed_);
         drag_ = Drag::Paint;
         dragLayer_ = layer.id;
         dragErase_ = erase;
+        hasSample_ = false;
+        speed_ = 0;
         // このフレームの、押してからの点を全部 (押す前の動きは入れない)。無ければ押した所。
-        if (!AddDownSamples(pen)) AddPoint(p, 1.f);
+        if (!AddDownSamples(pen)) AddPoint(p, 1.f, c.In().mouseX, c.In().mouseY);
         MarkDirty(painter_.TakeDirty());
     }
 
-    void AddPoint(Pt p, float pressure) {
-        filtered_.clear();
-        filter_->Add({p.x, p.y, pressure}, filtered_);
-        StampFiltered();
+    // 点を 1 つ (sx, sy: 画面の位置。速さ = 前の点からの画面のピクセル。かすれに使う。少しならす)。
+    void AddPoint(Pt p, float pressure, float sx, float sy) {
+        if (hasSample_) speed_ = speed_ * 0.6f + std::hypot(sx - lastSample_.x, sy - lastSample_.y) * 0.4f;
+        lastSample_ = {sx, sy};
+        hasSample_ = true;
+        stroke_.Add({p.x, p.y, pressure, 1.f, speed_});
     }
 
     // 押している間の点 (ui::PenSample::down) を足す。足したら true。
@@ -1954,55 +1929,17 @@ private:
         for (const ui::PenSample& s : pen) {
             if (!s.down) continue;
             // (筆圧のカーブはペンだけ: マウスはいつも 1)
-            AddPoint(ToPicture(s.x, s.y), s.source == ui::PenSource::Pen ? paint::EvalCurve(Store().curve, s.pressure) : s.pressure);
+            AddPoint(ToPicture(s.x, s.y), s.source == ui::PenSource::Pen ? paint::EvalCurve(Store().curve, s.pressure) : s.pressure, s.x, s.y);
             any = true;
         }
         return any;
     }
 
-    // 補正した点 -> 曲線で間を埋める -> 間隔ごとの 1 押し。
-    void StampFiltered() {
-        if (afterSmooth_ > 0) stroke_.insert(stroke_.end(), filtered_.begin(), filtered_.end());  // (後補正で描き直す)
-        for (const paint::StrokePoint& q : filtered_) {
-            smoothed_.clear();
-            smoother_.Add(q, smoothed_);
-            StampSmoothed();
-        }
-    }
-
-    void StampSmoothed() {
-        for (const paint::StrokePoint& q : smoothed_) {
-            dabs_.clear();
-            spacer_.Add(q, dabs_);
-            for (const paint::Dab& d : dabs_) tip_->Stamp(painter_, d);
-        }
-    }
-
     void FinishPaint() {
-        filtered_.clear();
-        filter_->Finish(filtered_);
-        StampFiltered();
-        smoothed_.clear();
-        smoother_.Finish(smoothed_);
-        StampSmoothed();
-        if (afterSmooth_ > 0 && stroke_.size() >= 3) {
-            // 後補正: 描いた線を消し、線全体をなめらかにした点で描き直す (Undo は描き直した後の 1 件)。
-            painter_.Reset();
-            smoother_.Begin();
-            spacer_.Begin(shape_);
-            for (const paint::StrokePoint& q : paint::SmoothStroke(stroke_, afterSmooth_)) {
-                smoothed_.clear();
-                smoother_.Add(q, smoothed_);
-                StampSmoothed();
-            }
-            smoothed_.clear();
-            smoother_.Finish(smoothed_);
-            StampSmoothed();
-        }
-        stroke_.clear();
-        stringFilter_ = nullptr;
+        const bool lasso = stroke_.Lasso();
+        stroke_.Finish();
         MarkDirty(painter_.TakeDirty());
-        PushPixels(dragLayer_, painter_.End(), dragErase_ ? "消しゴムで消す" : "ペンで描く");
+        PushPixels(dragLayer_, painter_.End(), dragErase_ ? (lasso ? "囲んで消す" : "消しゴムで消す") : (lasso ? "囲んで塗る" : "ペンで描く"));
         drag_ = Drag::None;
     }
 
@@ -2100,8 +2037,7 @@ private:
         if (grad_) CancelGradient();
         if (xf_) CancelTransform(false);
         lasso_.clear();
-        stringFilter_ = nullptr;
-        stroke_.clear();
+        stroke_ = BrushStroke{};
         if (painter_.Active()) {
             painter_.Cancel();
             MarkDirty(painter_.TakeDirty());
@@ -2208,13 +2144,18 @@ private:
     void ResizeBrush(bool bigger) {
         float* size = nullptr;
         switch (tools_.tool) {
-            case Tool::Pen: size = &tools_.pen.size; break;
-            case Tool::Eraser: size = &tools_.eraser.size; break;
+            case Tool::Pen:
+            case Tool::Eraser: {
+                float& s = CurrentBrush(Store().s, tools_.tool == Tool::Eraser).size;
+                s = NextBrushSize(s, bigger, 500.f);
+                PrefsChanged();  // (筆はこの PC の設定)
+                return;
+            }
             case Tool::Shape: size = &tools_.shape.width; break;
             case Tool::Line: size = &tools_.line.width; break;
             default: return;
         }
-        *size = NextBrushSize(*size, bigger, tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser ? 500.f : 200.f);
+        *size = NextBrushSize(*size, bigger, 200.f);
     }
 
     void HandleKeys(ui::Context& c) {
@@ -2514,8 +2455,12 @@ private:
         if (!c.IsHovered(area) || drag_ == Drag::Pan || (drag_ == Drag::None && (in.alt || c.KeyDown(ui::Key::Space)))) return;
         float radius = 0;
         switch (tools_.tool) {
-            case Tool::Pen: radius = tools_.pen.size * 0.5f * view_.zoom; break;
-            case Tool::Eraser: radius = tools_.eraser.size * 0.5f * view_.zoom; break;
+            case Tool::Pen:
+            case Tool::Eraser: {
+                const Brush& b = CurrentBrush(Store().s, tools_.tool == Tool::Eraser);
+                radius = b.kind == BrushKind::LassoFill ? 1.f : b.size * 0.5f * view_.zoom;
+                break;
+            }
             case Tool::Fill:
             case Tool::Shape:
             case Tool::Line:
@@ -2524,9 +2469,9 @@ private:
             case Tool::Transform:
             case Tool::Hand: return;
         }
-        if (drag_ == Drag::Paint && stringFilter_ && stringFilter_->Started()) {
+        if (const paint::StringFilter* string = stroke_.String(); drag_ == Drag::Paint && string && string->Started()) {
             // 紐で引く: 筆の位置に筆の丸、ペンまで紐。
-            const Pt b = ToScreen(stringFilter_->Brush().x, stringFilter_->Brush().y);
+            const Pt b = ToScreen(string->Brush().x, string->Brush().y);
             w::DrawStringGuide(c, b.x, b.y, in.mouseX, in.mouseY);
             w::DrawBrushCursor(c, b.x, b.y, radius);
             return;
@@ -2668,7 +2613,7 @@ private:
         }
         x += w::ButtonWidth(c, make) + 6;
         if (x + w::ButtonWidth(c, edit) <= buttons.Right()) {
-            if (w::Button(c, "illust.grad.edit", {x, buttons.y, w::ButtonWidth(c, edit), buttons.h}, edit)) OpenPrefsWindow(2);
+            if (w::Button(c, "illust.grad.edit", {x, buttons.y, w::ButtonWidth(c, edit), buttons.h}, edit)) OpenPrefsWindow(1);
         }
     }
 
@@ -2676,8 +2621,8 @@ private:
     void DrawSettings(ui::Context& c, const Rect& r) {
         inspector::Block b;
         switch (tools_.tool) {
-            case Tool::Pen: b.type = &reflect::TypeOf<PenSettings>(), b.object = &tools_.pen; break;
-            case Tool::Eraser: b.type = &reflect::TypeOf<EraserSettings>(), b.object = &tools_.eraser; break;
+            case Tool::Pen:
+            case Tool::Eraser: b.type = &reflect::TypeOf<Brush>(), b.object = &CurrentBrush(Store().s, tools_.tool == Tool::Eraser); break;
             case Tool::Fill: b.type = &reflect::TypeOf<FillSettings>(), b.object = &tools_.fill; break;
             case Tool::Shape: b.type = &reflect::TypeOf<ShapeSettings>(), b.object = &tools_.shape; break;
             case Tool::Line: b.type = &reflect::TypeOf<LineSettings>(), b.object = &tools_.line; break;
@@ -2692,18 +2637,229 @@ private:
         Rect area = r.Inset(4, 4, 4, 0);
         if (tools_.tool == Tool::Shape) DrawShapeKinds(c, ui::TakeTop(area, ShapeKindsHeight(area.w)));
         if (tools_.tool == Tool::Gradient) DrawGradientChoice(c, ui::TakeBottom(area, tools_.gradient.colors == GradientColors::Set ? 132.f : 74.f));
-        if (tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser) {
-            // 筆圧の効き・カーブはイラストの設定に (道具ごと)。
+        const bool brush = tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser;
+        if (brush) {
+            // 筆の一覧 (筆ごとの欄は下のインスペクター)。筆圧のカーブはイラストの設定に (全部の筆に共通)。
+            const bool eraser = tools_.tool == Tool::Eraser;
+            DrawBrushList(c, area, eraser);
             const Rect bar = ui::TakeBottom(area, 36);
-            const std::wstring label = Tr(L"筆圧の設定…");
-            if (w::Button(c, "illust.prefs", {bar.x + 4, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            const std::wstring label = Tr(L"筆圧のカーブ…"), ops = Tr(L"筆の操作…");
+            const Rect opsRect{bar.x + 4, bar.y + 4, w::ButtonWidth(c, ops), 28};
+            if (w::Button(c, "illust.brush.ops", opsRect, ops)) {
+                OpenBrushMenu(opsRect.x, opsRect.Bottom() + 2, eraser, eraser ? Store().s.eraserBrush : Store().s.penBrush);
+            }
+            if (w::Button(c, "illust.prefs", {opsRect.Right() + 6, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            DrawBrushMenu(c);
         }
         if (const auto edit = inspector::Draw(c, settingsInspectors_[slot % settingsInspectors_.size()], area, std::span(&b, 1)); edit && b.type) {
-            // (見た目の好み: Undo に積まず、プロジェクトのデータにしない。docs/PAINT.md 10 章)
+            // (道具の設定は見た目の好み・筆はこの PC の設定: どちらも Undo に積まず、プロジェクトのデータにしない。
+            // docs/PAINT.md 10 章)
             const reflect::PathTarget pt = reflect::Resolve(*b.type, b.object, nullptr, edit->path);
             if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
+            if (brush) PrefsChanged();
             c.RequestRedraw();
         }
+    }
+
+    // 筆の一覧 (名前と線の見本)。押すと選ぶ。高さは道具の設定の 4 割まで (はみ出す分はスクロール)。
+    void DrawBrushList(ui::Context& c, Rect& area, bool eraser) {
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = eraser ? st.eraserBrushes : st.penBrushes;
+        int& chosen = eraser ? st.eraserBrush : st.penBrush;
+        constexpr float kRow = 30;
+        const float contentH = static_cast<float>(list.size()) * kRow;
+        const Rect view = ui::TakeTop(area, std::min(contentH, std::max(kRow * 3, area.h * 0.4f)));
+        ui::TakeTop(area, 6);
+        const char* id = eraser ? "illust.brushes.eraser" : "illust.brushes.pen";
+        const float scroll = w::BeginScroll(c, id, view, contentH);
+        c.PushClip(view);
+        auto& p = c.P();
+        const ui::TextStyle name{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::Text};
+        const float nameW = std::clamp(view.w * 0.42f, 60.f, 150.f);
+        for (size_t i = 0; i < list.size(); ++i) {
+            const Rect row{view.x, view.y + static_cast<float>(i) * kRow - scroll, view.w, kRow};
+            if (row.Bottom() < view.y || row.y > view.Bottom()) continue;
+            const auto press = w::Selectable(c, std::format("{}.{}", id, i), row, static_cast<int>(i) == chosen);
+            if ((press.clicked || press.rightClicked) && chosen != static_cast<int>(i)) {
+                chosen = static_cast<int>(i);
+                PrefsChanged();
+            }
+            if (press.rightClicked) OpenBrushMenu(c.In().mouseX, c.In().mouseY, eraser, static_cast<int>(i));
+            p.Text({row.x + 8, row.y, nameW - 8, kRow}, BrushTitle(list[i], eraser), name);
+            const Rect look{row.x + nameW + 4, row.y + 3, std::max(10.f, row.w - nameW - 12), kRow - 6};
+            w::DrawThumbnail(c, look, BrushThumb(c, list[i], look));
+        }
+        c.PopClip();
+        w::EndScroll(c, id, view, contentH);
+    }
+
+    // ---- 筆の操作 (一覧の右クリック・「筆の操作…」): 複製・並べ替え・初期の値に戻す・消す・書き出す・読み込む ----
+    // 筆はこの PC の設定なので Undo には積まない (消すときは聞く)。
+    enum class BrushOp { Duplicate, Up, Down, Reset, Delete, Export, Import };
+    void OpenBrushMenu(float x, float y, bool eraser, int index) {
+        brushMenu_.OpenAt(x, y);
+        brushMenuEraser_ = eraser;
+        brushMenuIndex_ = index;
+    }
+
+    void DrawBrushMenu(ui::Context& c) {
+        if (!brushMenu_.open) return;
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = brushMenuEraser_ ? st.eraserBrushes : st.penBrushes;
+        if (brushMenuIndex_ < 0 || static_cast<size_t>(brushMenuIndex_) >= list.size()) {
+            brushMenu_.open = false;
+            return;
+        }
+        const size_t i = static_cast<size_t>(brushMenuIndex_);
+        const Brush* original = DefaultBrush(list[i].builtin, brushMenuEraser_);
+        const bool changed = original && json::Write(reflect::Save(*original), false) != json::Write(reflect::Save(list[i]), false);
+        struct Row {
+            const wchar_t* label;
+            BrushOp op;
+            bool enabled;
+            bool separator;
+        };
+        const Row rows[] = {
+            {TrKey(L"複製"), BrushOp::Duplicate, true, false},
+            {TrKey(L"上へ"), BrushOp::Up, i > 0, false},
+            {TrKey(L"下へ"), BrushOp::Down, i + 1 < list.size(), false},
+            {TrKey(L"初期の値に戻す"), BrushOp::Reset, changed, false},
+            {TrKey(L"消す…"), BrushOp::Delete, list.size() > 1, false},
+            {L"", BrushOp::Export, false, true},
+            {TrKey(L"書き出す (.rmbrush)…"), BrushOp::Export, true, false},
+            {TrKey(L"読み込む (.rmbrush)…"), BrushOp::Import, true, false},
+        };
+        std::vector<w::MenuItem> items;
+        for (const Row& row : rows) {
+            w::MenuItem m;
+            if (row.separator) {
+                m.separator = true;
+            } else {
+                m.label = Tr(row.label);
+                m.enabled = row.enabled;
+            }
+            items.push_back(std::move(m));
+        }
+        const int chosen = w::MenuPopup(c, brushMenu_, items, 240.f);
+        if (chosen < 0 || static_cast<size_t>(chosen) >= std::size(rows) || rows[chosen].separator || !rows[chosen].enabled) return;
+        RunBrushOp(rows[chosen].op, brushMenuEraser_, i);
+    }
+
+    void RunBrushOp(BrushOp op, bool eraser, size_t i) {
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = eraser ? st.eraserBrushes : st.penBrushes;
+        int& chosen = eraser ? st.eraserBrush : st.penBrush;
+        if (i >= list.size()) return;
+        switch (op) {
+            case BrushOp::Duplicate: {
+                Brush copy = list[i];
+                copy.builtin.clear();
+                copy.name = UniqueBrushName(list, WideToUtf8(BrushTitle(list[i], eraser)));
+                list.insert(list.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::move(copy));
+                chosen = static_cast<int>(i) + 1;
+                break;
+            }
+            case BrushOp::Up:
+            case BrushOp::Down: {
+                const size_t j = op == BrushOp::Up ? i - 1 : i + 1;
+                if (i == 0 && op == BrushOp::Up) return;
+                if (j >= list.size()) return;
+                std::swap(list[i], list[j]);
+                chosen = static_cast<int>(j);
+                break;
+            }
+            case BrushOp::Reset:
+                if (const Brush* d = DefaultBrush(list[i].builtin, eraser)) list[i] = *d;
+                break;
+            case BrushOp::Delete: {
+                const std::string builtin = list[i].builtin, name = list[i].name;
+                host_.Ask(Tr(L"筆を消す"), TrF(L"筆「{}」を消しますか？ (元に戻せません)", BrushTitle(list[i], eraser)), {Tr(L"消す"), Tr(L"やめる")},
+                          [this, eraser, builtin, name](int answer) {
+                              if (answer != 0) return;
+                              IllustSettings& s = Store().s;
+                              std::vector<Brush>& l = eraser ? s.eraserBrushes : s.penBrushes;
+                              if (l.size() <= 1) return;
+                              // (聞いている間に並びが変わっても、同じ筆を消す)
+                              auto it = std::find_if(l.begin(), l.end(), [&](const Brush& b) { return b.builtin == builtin && b.name == name; });
+                              if (it == l.end()) return;
+                              l.erase(it);
+                              PrepareBrushes(s);
+                              PrefsChanged();
+                          });
+                return;
+            }
+            case BrushOp::Export: {
+                const std::string text = BrushFileText(list[i], eraser);
+                const std::string file = BrushFileName(WideToUtf8(BrushTitle(list[i], eraser))) + ".rmbrush";
+                host_.PickFolder(Tr(L"筆を書き出すフォルダーを選ぶ"), host_.GetProject().Root(), [this, text, file](fs::path dir) {
+                    fs::path out = dir / PathFromUtf8(file);
+                    std::error_code ec;
+                    for (int n = 2; fs::exists(out, ec); ++n) out = dir / PathFromUtf8(file.substr(0, file.size() - 8) + " " + std::to_string(n) + ".rmbrush");
+                    std::string err;
+                    if (platform::WriteFileAtomic(out, text, &err)) {
+                        Hint(TrF(L"筆を書き出しました: {}", out.filename().wstring()));
+                    } else {
+                        log::Warn("筆を書き出せませんでした: {} ({})", PathToUtf8(out), err);
+                        Hint(Tr(L"筆を書き出せませんでした (ログを見てください)。"));
+                    }
+                });
+                return;
+            }
+            case BrushOp::Import:
+                host_.PickFile(Tr(L"筆を読み込む"), Tr(L"筆 (.rmbrush)"), L"*.rmbrush", host_.GetProject().Root(), [this](fs::path f) { ImportBrush(f); });
+                return;
+        }
+        PrefsChanged();
+    }
+
+    // .rmbrush を一覧の後ろに足して選ぶ (ペンの筆はペン、消しゴムの筆は消しゴムの一覧へ)。
+    void ImportBrush(const fs::path& f) {
+        std::string err;
+        const auto bytes = platform::ReadFileBytes(f, &err);
+        std::optional<BrushFile> got;
+        if (bytes) got = ReadBrushFile(*bytes, &err);
+        if (!got) {
+            log::Warn("筆を読み込めませんでした: {} ({})", PathToUtf8(f), err);
+            Hint(Tr(L"筆を読み込めませんでした (ログを見てください)。"));
+            return;
+        }
+        IllustSettings& st = Store().s;
+        std::vector<Brush>& list = got->eraser ? st.eraserBrushes : st.penBrushes;
+        got->brush.name = UniqueBrushName(list, got->brush.name);
+        list.push_back(std::move(got->brush));
+        (got->eraser ? st.eraserBrush : st.penBrush) = static_cast<int>(list.size()) - 1;
+        tools_.tool = got->eraser ? Tool::Eraser : Tool::Pen;
+        PrefsChanged();
+        Hint(TrF(L"筆を読み込みました: {}", Utf8ToWide(list.back().name)));
+    }
+
+    // 筆の線の見本の絵 (RenderBrushPreview。筆の値・大きさ・文字の色が変わったら作り直す)。
+    ID2D1Bitmap* BrushThumb(ui::Context& c, const Brush& b, const Rect& r) {
+        const int wpx = std::clamp(static_cast<int>(r.w * 2.f), 8, 1024), hpx = std::clamp(static_cast<int>(r.h * 2.f), 4, 256);
+        const ui::Color ink = theme::Text;
+        const paint::Rgba8 color{static_cast<uint8_t>(std::lround(ink.r * 255.f)), static_cast<uint8_t>(std::lround(ink.g * 255.f)),
+                                 static_cast<uint8_t>(std::lround(ink.b * 255.f)), 255};
+        std::string sig = json::Write(reflect::Save(b), false);
+        sig += std::format("|{}x{}|{},{},{}", wpx, hpx, color.r, color.g, color.b);
+        const uint64_t gen = host_.Graphics().Generation();
+        BrushThumbCache& t = brushThumbs_[&b];
+        if (t.bitmap && t.sig == sig && t.gen == gen) return t.bitmap.Get();
+        ID2D1DeviceContext* dc = c.P().DC();
+        if (!dc) return nullptr;
+        paint::Raster img(wpx, hpx);
+        RenderBrushPreview(b, img, color);
+        std::vector<uint8_t> bytes(static_cast<size_t>(wpx) * hpx * 4);
+        paint::ToPremultipliedBgra(img, img.Bounds(), bytes.data(), static_cast<size_t>(wpx) * 4);
+        t.bitmap.Reset();
+        const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if (FAILED(dc->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(wpx), static_cast<UINT32>(hpx)), bytes.data(), static_cast<UINT32>(wpx) * 4,
+                                    props, &t.bitmap))) {
+            t.bitmap.Reset();
+            return nullptr;
+        }
+        t.sig = std::move(sig);
+        t.gen = gen;
+        return t.bitmap.Get();
     }
 
     // ---- パネル: 色 ---------------------------------------------------------------------------
@@ -2812,16 +2968,20 @@ private:
     bool dragErase_ = false;
     Pt dragStart_, dragEnd_;
     paint::MaskedPaint painter_;
-    std::unique_ptr<paint::StrokeFilter> filter_ = std::make_unique<paint::StrokeFilter>();  // 線の補正 (今は「そのまま」。後で手ぶれ補正)
-    std::unique_ptr<paint::BrushTip> tip_;                                                    // 筆先 (今は丸。後で筆の種類)
-    paint::CurveSmoother smoother_;  // 点の間を曲線で埋める (速く描いても角ばらない)
-    paint::StrokeSpacer spacer_;
-    std::vector<paint::StrokePoint> filtered_, smoothed_;
-    paint::StringFilter* stringFilter_ = nullptr;  // 紐で引く (描いている間だけ。filter_ の中: 紐を画面に出す)
-    int afterSmooth_ = 0;                          // 後補正の強さ (この線の)
-    std::vector<paint::StrokePoint> stroke_;      // 後補正: 補正した点を全部 (離したら描き直す)
-    paint::StrokeShape shape_;                     // この線の筆の形 (後補正で描き直すとき)
-    std::vector<paint::Dab> dabs_;
+    BrushStroke stroke_;          // ペン・消しゴムの 1 本 (筆: BrushStroke.h)
+    uint32_t strokeSeed_ = 0;     // かすれの筋の並び (線ごとに変える)
+    Pt lastSample_;               // 前の点の画面の位置 (速さ)
+    bool hasSample_ = false;
+    float speed_ = 0;             // ペンの速さ (画面のピクセル / 点。ならした値)
+    struct BrushThumbCache {
+        std::string sig;
+        uint64_t gen = 0;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
+    };
+    std::unordered_map<const Brush*, BrushThumbCache> brushThumbs_;
+    w::Popup brushMenu_;  // 筆の操作のメニュー
+    bool brushMenuEraser_ = false;
+    int brushMenuIndex_ = -1;  // 筆の一覧の線の見本 (筆の値で作り直す)
 };
 
 }  // namespace

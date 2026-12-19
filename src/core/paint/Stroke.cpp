@@ -29,6 +29,7 @@ void CurveSmoother::Add(const StrokePoint& p, std::vector<StrokePoint>& out) {
         if (dx * dx + dy * dy < kMinMove * kMinMove) {
             last.pressure = p.pressure;
             last.taper = p.taper;
+            last.speed = p.speed;
             return;
         }
     }
@@ -66,8 +67,8 @@ void CurveSmoother::Segment(StrokePoint p0, const StrokePoint& p1, const StrokeP
     auto dist = [](const StrokePoint& a, const StrokePoint& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); };
     const float d12 = dist(p1, p2);
     // 端 (前後の点が無い・同じ): 向こう側へ同じだけ伸ばした点にする (端でまっすぐ出ていく)
-    if (dist(p0, p1) < 1e-4f) p0 = {2 * p1.x - p2.x, 2 * p1.y - p2.y, p1.pressure, p1.taper};
-    if (dist(p2, p3) < 1e-4f) p3 = {2 * p2.x - p1.x, 2 * p2.y - p1.y, p2.pressure, p2.taper};
+    if (dist(p0, p1) < 1e-4f) p0 = {2 * p1.x - p2.x, 2 * p1.y - p2.y, p1.pressure, p1.taper, p1.speed};
+    if (dist(p2, p3) < 1e-4f) p3 = {2 * p2.x - p1.x, 2 * p2.y - p1.y, p2.pressure, p2.taper, p2.speed};
     // 向心: 点の間の「時間」を距離の平方根に (Barry-Goldman の式)
     const float t0 = 0, t1 = t0 + std::sqrt(dist(p0, p1)), t2 = t1 + std::sqrt(d12), t3 = t2 + std::sqrt(dist(p2, p3));
     const int n = std::clamp(static_cast<int>(std::ceil(d12 / kStep)), 1, 512);
@@ -84,7 +85,8 @@ void CurveSmoother::Segment(StrokePoint p0, const StrokePoint& p1, const StrokeP
             const float b1 = lerp(a1, a2, t0, t2, t), b2 = lerp(a2, a3, t1, t3, t);
             return lerp(b1, b2, t1, t2, t);
         };
-        out.push_back({at(&StrokePoint::x), at(&StrokePoint::y), p1.pressure + (p2.pressure - p1.pressure) * u, p1.taper + (p2.taper - p1.taper) * u});
+        out.push_back({at(&StrokePoint::x), at(&StrokePoint::y), p1.pressure + (p2.pressure - p1.pressure) * u, p1.taper + (p2.taper - p1.taper) * u,
+                       p1.speed + (p2.speed - p1.speed) * u});
     }
 }
 
@@ -95,14 +97,15 @@ void StrokeSpacer::Begin(const StrokeShape& shape) {
 }
 
 void StrokeSpacer::Add(const StrokePoint& p, std::vector<Dab>& out) {
-    auto dabAt = [&](float x, float y, float pressure, float taper) {
-        out.push_back({x, y, DabRadius(shape_, pressure, taper), DabStrength(shape_, pressure)});
+    float dirX = 1, dirY = 0;
+    auto dabAt = [&](float x, float y, float pressure, float taper, float speed) {
+        out.push_back({x, y, DabRadius(shape_, pressure, taper), DabStrength(shape_, pressure), dirX, dirY, speed});
     };
     if (!started_) {
         started_ = true;
         last_ = p;
         traveled_ = 0;
-        dabAt(p.x, p.y, p.pressure, p.taper);
+        dabAt(p.x, p.y, p.pressure, p.taper, p.speed);
         return;
     }
     const float dx = p.x - last_.x, dy = p.y - last_.y;
@@ -110,8 +113,11 @@ void StrokeSpacer::Add(const StrokePoint& p, std::vector<Dab>& out) {
     if (len < 1e-4f) {
         last_.pressure = p.pressure;
         last_.taper = p.taper;
+        last_.speed = p.speed;
         return;
     }
+    dirX = dx / len;
+    dirY = dy / len;
     float pos = 0;  // この区間の中で進んだ距離
     for (int guard = 0; guard < 1'000'000; ++guard) {
         const float t = pos / len;
@@ -125,9 +131,31 @@ void StrokeSpacer::Add(const StrokePoint& p, std::vector<Dab>& out) {
         pos += step - traveled_;
         traveled_ = 0;
         const float u = pos / len;
-        dabAt(last_.x + dx * u, last_.y + dy * u, last_.pressure + (p.pressure - last_.pressure) * u, last_.taper + (p.taper - last_.taper) * u);
+        dabAt(last_.x + dx * u, last_.y + dy * u, last_.pressure + (p.pressure - last_.pressure) * u, last_.taper + (p.taper - last_.taper) * u,
+              last_.speed + (p.speed - last_.speed) * u);
     }
     last_ = p;
+}
+
+float DryAmount(float dry, float speed) {
+    const float t = std::clamp((speed - kDrySlow) / (kDryFast - kDrySlow), 0.f, 1.f);
+    return std::clamp(dry, 0.f, 1.f) * t * t * (3.f - 2.f * t);
+}
+
+void FormTip::Stamp(MaskedPaint& paint, const Dab& dab) const {
+    DabForm f;
+    f.x = dab.x;
+    f.y = dab.y;
+    f.radius = dab.radius;
+    f.hardness = style_.hardness;
+    f.strength = dab.strength;
+    f.roundness = style_.roundness;
+    f.angle = style_.angle;
+    f.dry = DryAmount(style_.dry, dab.speed);
+    f.dirX = dab.dirX;
+    f.dirY = dab.dirY;
+    f.seed = style_.seed;
+    paint.ShapedDab(f);
 }
 
 std::vector<Dab> PolylineDabs(const StrokeShape& shape, const std::vector<StrokePoint>& points, bool closed) {
