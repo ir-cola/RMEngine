@@ -71,7 +71,10 @@ if [ -n "${D3DCOMPILER_DLL:-}" ] && [ -f "$D3DCOMPILER_DLL" ]; then
 fi
 # Wine 9.0 の d2d1.dll には 12 番 (D2D1ComputeMaximumScaleFactor) が無く、エディターは最初のクリックで止まる。
 # その 1 関数を足した d2d1.dll を作って入れる (ほかの関数は Wine 本来の d2d1 へ転送。wine/d2d1_proxy/)。
-if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && bash "$ROOT/wine/d2d1_proxy/build.sh" "$WINEPREFIX" >>"$OUT/steps.log" 2>&1; then
+# USE_D2D1_PROXY=0 で入れない (Wine 本来の d2d1 のまま。12 番を呼ばなくなった exe の確認用・2026-12-20)。
+if [ "${USE_D2D1_PROXY:-1}" = "0" ]; then
+  log "d2d1.dll は Wine 本来のまま (USE_D2D1_PROXY=0)"
+elif command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && bash "$ROOT/wine/d2d1_proxy/build.sh" "$WINEPREFIX" >>"$OUT/steps.log" 2>&1; then
   export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;d2d1=n"
   log "d2d1.dll を 12 番を足した物にした"
 else
@@ -79,11 +82,19 @@ else
 fi
 # (任意) テストはビルドした PC のソースの場所 (C:\Users\akatu\Desktop\school\RM_Engine) からデータを読む。
 # RME_SRC=<main を取り出したフォルダ> を渡すと、その場所をリンクで作る。
+# 別の場所でビルドした exe (例: worktree) は RME_SRC_AT=<C:\ から下の場所を / で> で合わせる。
 if [ -n "${RME_SRC:-}" ] && [ -d "$RME_SRC" ]; then
-  mkdir -p "$WINEPREFIX/drive_c/users/akatu/Desktop/school"
-  ln -sfn "$RME_SRC" "$WINEPREFIX/drive_c/users/akatu/Desktop/school/RM_Engine"
-  log "ソースの場所をリンクした: $RME_SRC"
+  AT="$WINEPREFIX/drive_c/${RME_SRC_AT:-users/akatu/Desktop/school/RM_Engine}"
+  mkdir -p "$(dirname "$AT")"
+  ln -sfn "$RME_SRC" "$AT"
+  log "ソースの場所をリンクした: $RME_SRC → C:/${RME_SRC_AT:-users/akatu/Desktop/school/RM_Engine}"
 fi
+
+# エンジンの書体は Yu Gothic UI (Windows の游ゴシック)。Linux に無いので、Wine の代わりの書体探しで
+# 日本語は出ても英数字と「…」が出なかった (2026-12-20 に特定)。Noto Sans CJK JP に置き換える。
+wine reg add 'HKCU\Software\Wine\Fonts\Replacements' /v "Yu Gothic UI" /t REG_SZ /d "Noto Sans CJK JP" /f >/dev/null 2>&1 \
+  && log "書体の置き換え: Yu Gothic UI → Noto Sans CJK JP"
+wineserver -w
 
 # ---- 5. 計算テスト (RMTests.exe): 描画を使わない部分が Wine で通るか
 log "RMTests.exe を実行（最大 15 分）"

@@ -1,0 +1,26 @@
+[18:03:19] env.txt を書いた
+[18:03:19] wine: it looks like wine32 is missing, you should install it.
+multiarch needs to be enabled first.  as root, please
+execute "dpkg --add-architecture i386 && apt-get update &&
+apt-get install wine32:i386"
+wine-9.0 (Ubuntu 9.0~repack-4build3)
+[18:03:21] OpenGL: OpenGL renderer string: llvmpipe (LLVM 20.1.2, 256 bits)
+[18:03:21] wineboot（初回は 1〜2 分）
+[18:03:36] d3dcompiler_47.dll を Microsoft 製に差し替えた
+[18:03:36] d2d1.dll は Wine 本来のまま (USE_D2D1_PROXY=0)
+[18:03:36] ソースの場所をリンクした: /home/user/wine-compat-src
+[18:03:36] RMTests.exe を実行（最大 15 分）
+[18:05:33] RMTests 終了コード: 5（rmtests.txt の末尾を見る）
+      FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\.claude\worktrees\wine-compat\tests\TestGenreStg.cpp(112): p.Named("爆発") > 0
+      FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\.claude\worktrees\wine-compat\tests\TestGenreStg.cpp(116): p.Tagged("StgBullet") > 0 || p.Logged("STG: 自機がやられました")
+      FAIL [Stg_SampleWavesShootScore] C:\Users\akatu\Desktop\school\RM_Engine\.claude\worktrees\wine-compat\tests\TestGenreStg.cpp(119): p.Logged("STG: ボムを使いました (残り 2")
+    Stg_SampleWavesShootScore                FAILED
+    wine: Unhandled page fault on read access to 0000000000000028 at address 00000001401E0116 (thread 0024), starting debugger...
+[18:05:33] RM_Engine.exe を起動
+[18:05:43] 10s: プロセス=alive, スクショ shot_10s.png
+[18:06:03] 30s: プロセス=alive, スクショ shot_30s.png
+[18:06:33] 60s: プロセス=alive, スクショ shot_60s.png
+[18:07:33] 120s: プロセス=alive, スクショ shot_120s.png
+[18:07:33] ウィンドウ一覧 → windows.txt (2 個)
+[18:07:33] エラーの要約 → errors_summary.txt
+[18:07:33] 終わり（RM_Engine はまだ動いている場合あり: pid 824）
