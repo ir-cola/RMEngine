@@ -269,6 +269,7 @@ std::filesystem::path GetKnownFolder(KnownFolder which) {
     const KNOWNFOLDERID* id = &FOLDERID_Documents;
     if (which == KnownFolder::RoamingAppData) id = &FOLDERID_RoamingAppData;
     if (which == KnownFolder::LocalAppData) id = &FOLDERID_LocalAppData;
+    if (which == KnownFolder::Pictures) id = &FOLDERID_Pictures;
     PWSTR p = nullptr;
     std::filesystem::path out;
     if (SUCCEEDED(SHGetKnownFolderPath(*id, KF_FLAG_DEFAULT, nullptr, &p)) && p) out = p;

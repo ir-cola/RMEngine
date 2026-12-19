@@ -13,6 +13,7 @@
 #include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
+#include "rm_engine/game_x_3d/runtime/PhotoLook3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptDebug3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptLook3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptSky3D.h"
@@ -115,8 +116,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptLight3DPart());
     registry.Contribute(game_production::kObjectColorPoint, MeshColorInfo());
     // エンティティの位置 (3D のゲームの音は、そこから聞こえる: PlayServices.h)。
-    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D};  // (と、ゴーストの位置)
+    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D, &LocalPosition3D,
+                                                   &SetLocalPosition3D};  // (と、ゴーストの位置・ヒットストップの震え)
     registry.Contribute(game_production::kPlacePoint, kPlace);
+    registry.Contribute(game_production::kPhotoSpacePoint, PhotoSpace3D());  // (フォトモードの寄る・仕上げ)
     static const game_production::PreloadFilesInfo kPreload{&PreloadFiles};
     registry.Contribute(game_production::kPreloadFilesPoint, kPreload);
 }

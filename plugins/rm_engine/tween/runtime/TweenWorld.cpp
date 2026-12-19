@@ -1,6 +1,7 @@
 #include "rm_engine/tween/runtime/TweenWorld.h"
 
 #include "base/Log.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -176,6 +177,7 @@ void TweenWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt
     StartMotions(scene, registry);
     const auto movers = Movers(registry);
     const double step = std::isfinite(dt) && dt > 0 ? dt : 0;
+    const game_production::LocalTimeReader local(scene);  // (ヒットストップ: 動かす物ごとの速さ)
     std::vector<size_t> done;
     for (size_t i = 0; i < tracks_.size(); ++i) {
         Track& t = tracks_[i];
@@ -184,7 +186,7 @@ void TweenWorld::Advance(Scene& scene, const RuntimeRegistry* registry, float dt
             done.push_back(i);
             continue;
         }
-        t.time += step;
+        t.time += step * local(entity);
         const TweenSample s = SampleTween(t.request.timing, t.time);
         if (!s.started) continue;
         if (!t.begun) {

@@ -19,6 +19,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "platform/SystemInfo.h"
+#include "rm_engine/game_production/editor/CheckpointLines.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
@@ -30,6 +31,7 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Id.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneData.h"
@@ -41,6 +43,10 @@
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
+#include "rm_engine/game_production/editor/DataAssetEditor.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 #include "base/Version.h"
@@ -245,6 +251,8 @@ public:
     // スクリプトのオブジェクトは、その DLL より先に消す (scripts_ はシーンより先に壊れる)。
     ~GameSoftware() override {
         ProfilerView::StopRecording();
+        ForgetDataEdits();  // (インスペクターが持つデータの値: DLL の型の物)
+        SetDataTypeSource(nullptr);
         playScene_.reset();
         scene_.Load(json::Value());
     }
@@ -668,6 +676,15 @@ public:
         }
         in.scenes = std::move(scenes.scenes);
         in.first = scenes.first;
+        // データのアセット (.rmdata): 名指されていなくても全部入れる (rm::Data::All / Find が読む)。
+        {
+            std::error_code ec;
+            const fs::path assets = host_.GetProject().Root() / L"Assets";
+            for (fs::recursive_directory_iterator it(assets, ec), end; !ec && it != end; it.increment(ec)) {
+                if (!it->is_regular_file(ec) || DataAssetName(PathToUtf8(it->path().filename())).empty()) continue;
+                if (const AssetRef ref = host_.AssetOf(it->path()); !ref.Empty()) in.alwaysAssets.push_back(ref.guid);
+            }
+        }
         // プラグイン: 記録されたもの、シーンが使うもの、ゲームの空間を描くもの。それから
         // その要求とコネクター。
         // ゲームが使うものから数える。プロジェクトの記録全体からではない (記録にはほかの
@@ -1937,6 +1954,18 @@ private:
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
         scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
+        // データのアセット (rm::Data): プロジェクトの .rmdata (アセットのパネルの一覧から) と、スクリプトの DLL の型。
+        scripts_.World().dataAssets = [this] {
+            std::vector<DataAssetEntry> out;
+            editor::inspector::Refs refs;
+            host_.FillInspectorRefs(refs);
+            if (!refs.assets) return out;
+            for (const editor::inspector::RefChoice& c : refs.assets()) {
+                if (std::string name = DataAssetName(c.file); !name.empty() && !c.value.empty()) out.push_back({c.value, std::move(name)});
+            }
+            return out;
+        };
+        scripts_.World().dataType = [this](std::string_view name) { return scripts_.Module().FindDataType(name); };
         settingsBeforePlay_ = SaveGameSettings(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
         ResetGlobals(true);  // すべてのグローバル変数が 初めの値 に。rm::Save は Library/Saves へ
         {
@@ -2001,10 +2030,12 @@ private:
         if (replay_.Mode() != ReplayMode::Off && playScene_) {
             if (auto told = replay_.EndFrame(*playScene_, placement_)) log::Warn("{}", *told);
         }
+        if (playScene_) ApplyTremors(*playScene_, &host_.Registry());  // (ヒットストップの震え: 描く絵だけ。次のフレームの初めに戻す)
     }
 
     // ゲームの 1 フレーム。切り替えたカメラはコンソールに知らせる。
     void AdvanceGame(ReplayFrame& in) {
+        SettleTremors(*playScene_, &host_.Registry());  // (前のフレームの震えを戻す: スクリプトと物理は震えていない位置を見る)
         double dt = in.dt;
         const uint64_t before = runner_.Camera();
         // スクリプトが先 (入力 -> スクリプトの Tick -> 固定ステップ ...)。カメラもスクリプトが切り替えてよい。
@@ -2161,6 +2192,7 @@ private:
         textAsk_ = {};  // (ゲーム UI の入力欄: 打つのは終わり。フォーカスは次に描くとき離す)
         typed_ = {};
         log::Info("■ 停止 ({:.2f} 秒・{} コマ)。シーンは Play の前に戻りました", runner_.Time(), runner_.Frames());
+        if (playScene_) SettleTremors(*playScene_, &host_.Registry());  // (この値を残す: 震えていない位置を)
         const auto kept = TakeKept();  // (見せていたとおりに: スクリプトの EndPlay の前)
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
         EndReplay();  // (記録: Replays/ に保存する)
@@ -2253,6 +2285,7 @@ private:
         ScriptWorld& world = scripts_.World();
         world.globals.Reset(settings_.globals, &warnings);
         world.saveFolder = ProjectSaveFolder(host_.GetProject().Root());
+        world.photoFolder = ProjectPhotoFolder(host_.GetProject().Root());  // (フォトモードの写真)
         if (tell) {
             for (const std::string& w : warnings) log::Warn("{}", w);
         }
@@ -2369,6 +2402,7 @@ private:
     // ゲームビューの上 (停止中): 止まっていること、それとゲーム設定 (最初のカメラ ...)。
     // 部品の型: プラグインのものとスクリプトのもの (スクリプトは何度でも付けてよい)。
     void UseScriptTypes() {
+        SetDataTypeSource(&scripts_.Module());  // (データのアセットの型: .rmdata のインスペクターと「作成 ▸ データ」)
         std::vector<const reflect::TypeDesc*> types = baseTypes_, multiple = baseMultiple_;
         for (const reflect::TypeDesc* t : scripts_.Module().Types()) {
             types.push_back(t);
@@ -2395,6 +2429,7 @@ private:
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
         }
         scripts_.World().AllScriptsEnded();  // (コルーチンと、スクリプトが持つ物 - デバッグコンソールのコマンド - も)
+        ForgetDataEdits();                   // (インスペクターが持つデータの値も古い DLL の型の物)
         const json::Value saved = scene_.Save();
         scene_.SetComponentTypes(baseTypes_, baseMultiple_);
         scene_.Load(saved);  // 古いスクリプトのオブジェクトが消える (読んだままに保つ)
@@ -2539,6 +2574,16 @@ private:
             editor::w::DrawSurface(c, game, editor::w::Surface::Accent, 0);
             Placeholder(c, game, Tr(L"次のシーン"), Tr(L"切り替えの演出の試し見です (シーンは切り替わりません)"));
         }
+        // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
+        if (Running() && scripts_.World().photoAsked) {
+            TakeAskedPhoto(scripts_.World(), c.P().DC(), host_.Graphics().Wic(), game.x, game.y, game.w, game.h, [](int level, std::string_view t) {
+                if (level > 0) {
+                    log::Warn("{}", t);
+                } else {
+                    log::Info("{}", t);
+                }
+            });
+        }
         {
             RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
             DrawScreen(c, game, screen);
@@ -2628,7 +2673,9 @@ private:
         f.services = Running() ? &services_ : nullptr;  // (デバッグコンソールが自分の中身を描く)
         f.debug = Running() ? &debug_ : nullptr;          // (rm::Debug::ScreenText)
         c.P().PushClip(game);
-        for (const auto& s : screenDrawers_) s->Draw(f);
+        if (!(Running() && scripts_.World().uiHidden)) {  // (フォトモードの「UI を隠す」)
+            for (const auto& s : screenDrawers_) s->Draw(f);
+        }
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
         transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
         // 一番最後に: 画面のフラッシュと色覚の補正 (書き出したゲームと同じ 1 本)。見え方の真似 (帯の「見え方」) は Play 中だけ。
@@ -5060,6 +5107,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .note = TrKey(L"カメラの「映し方」の「映す絵」に選ぶと、そのカメラの絵をここに描きます。UI の画像やマテリアルの絵に選ぶと出ます (ミニマップ・監視カメラ)"),
     };
     registry.Contribute(editor::kAssetFileTypePoint, kRenderPictureFile);
+    // チェックポイントの箱 (シーンビューの線)。
+    RegisterCheckpointLines(registry);
+    RegisterDataAssetEditor(registry);
 }
 
 }  // namespace rm::game_production

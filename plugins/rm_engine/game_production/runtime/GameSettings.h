@@ -229,6 +229,22 @@ struct DebugConsoleSettings {
     InputControl key = InputControl::Backquote;
 };
 
+// フォトモード (docs/NEXT_DESIGN.md 19-3・PhotoMode.h): 時間を止め、自由なカメラで撮る。決まったキーで動かす (移動 WASD・
+// 見回す 右ドラッグ・寄る ホイール・撮る Space・UI を隠す H・戻る Esc。パッドは左右のスティック・LT / RT・A・Y・B)。
+RM_STRUCT(Label="フォトモード")
+struct PhotoModeSettings {
+    RM_PROPERTY(Edit, Label="使う", Tooltip="オン: Play 中と書き出したゲームで、開くキーでフォトモードに入れます (時間を止め、自由なカメラで撮る)。スクリプトの rm::Photo::Enter でも入れます")
+    bool enabled = false;
+    RM_PROPERTY(Edit, Label="開くキー", Tooltip="フォトモードに入る・出るキー。入っている間、キーボードはゲームに届きません", ShowIf="enabled")
+    InputControl key = InputControl::P;
+    RM_PROPERTY(Edit, Label="開くパッドのボタン", Tooltip="フォトモードに入る・出るパッドのボタン", ShowIf="enabled")
+    InputControl pad = InputControl::PadBack;
+    RM_PROPERTY(Edit, Label="カメラが離れてよい距離", Tooltip="フォトモードを始めた時のカメラの位置から、これより遠くへは動けません (3D は m、2D はシーンの単位)。0: どこまでも", Min=0, Max=100000, Step=0.5, ShowIf="enabled")
+    float maxDistance = 10;
+    RM_PROPERTY(Edit, Label="動く速さ", Tooltip="1 秒に動く距離 (3D は m。2D は見える大きさの何倍か)。Shift・パッドの左スティックの押し込みで 3 倍", Min=0.01, Max=1000, Step=0.1, ShowIf="enabled")
+    float moveSpeed = 3;
+};
+
 // 画質 (docs/LOD.md 2-d): 3D のモデルの自動の LOD の全体の細かさと、遊ぶ人に選ばせるか (遊ぶ人の物は options.json の "graphics":
 // game_x_3d/runtime/GraphicsOptions.h)。
 RM_STRUCT(Label="画質")
@@ -283,6 +299,8 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="言語", Tooltip="ゲームの中の文字を言語ごとに出す (文字 (UI) の「文字の表のキー」・スクリプトの rm::Lang・会話)") LanguageSettings language;
     RM_PROPERTY(Edit, Label="デバッグコンソール", Tooltip="Play 中に開けるコマンドとログの欄 (プラグイン「デバッグコンソール」)。書き出したゲームには、書き出しの「デバッグコンソールを入れる」をオンにしたときだけ入ります")
     DebugConsoleSettings debugConsole;
+    RM_PROPERTY(Edit, Label="フォトモード", Tooltip="時間を止め、自由なカメラで写真を撮る (撮った絵は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots)")
+    PhotoModeSettings photoMode;
     RM_PROPERTY(Edit, Label="画質", Tooltip="3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか") GraphicsSettings graphics;
     RM_PROPERTY(Edit, Label="アクセシビリティ", Tooltip="遊ぶ人が変えられる設定 (画面の揺れ・動き・音量 …) の既定の値と、遊ぶ人に見せる項目 (プラグイン「アクセシビリティ」。遊ぶ人が変えた値はセーブの所の options.json)")
     AccessibilitySettings accessibility;

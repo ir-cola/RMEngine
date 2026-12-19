@@ -73,7 +73,7 @@ private:
     std::optional<std::pair<DWORD, uint64_t>> identity_;  // 見張っているフォルダ (Lost を見る)
 };
 
-enum class KnownFolder { Documents, RoamingAppData, LocalAppData };
+enum class KnownFolder { Documents, RoamingAppData, LocalAppData, Pictures };
 std::filesystem::path GetKnownFolder(KnownFolder which);
 
 bool SetClipboardText(HWND owner, const std::wstring& text);

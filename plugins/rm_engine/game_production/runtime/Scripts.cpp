@@ -9,6 +9,7 @@
 #include "platform/Win.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/KeyConfig.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/PlayerComfort.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
@@ -256,23 +257,54 @@ int ApiSaveRemove(void* ctx, const char* slot) {
 }
 constexpr RmSaveApi kSave{&ApiSaveWrite, &ApiSaveRead, &ApiSaveExists, &ApiSaveRemove};
 
+}  // namespace
+
 // 世界のセーブ (版 2。WorldSave.h・docs/SAVE.md): グローバル変数と、「セーブする」を付けた物の状態を
 // 同じスロットに書く。読むときはグローバル変数をすぐ、世界はフレームの後で (SwitchAskedScene)。
+std::optional<json::Value> CaptureScriptWorld(const ScriptWorld& w) {
+    if (!w.scene) return std::nullopt;
+    WorldScene name;
+    if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneNames.size()) name.name = w.sceneNames[static_cast<size_t>(w.sceneIndex)];
+    if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneIds.size()) name.id = w.sceneIds[static_cast<size_t>(w.sceneIndex)];
+    const std::vector<std::string> placement = w.registry ? PlacementTypes(*w.registry) : std::vector<std::string>{};
+    // (このフレームの終わりに消える物は入れない: Destroy した物はもう無い物)
+    const std::vector<const WorldSavePartInfo*> parts = w.registry ? WorldSaveParts(*w.registry) : std::vector<const WorldSavePartInfo*>{};
+    // (シーンを切り替えても残す物と、重ねて読んだシーンの物も入れない: このシーンに属さない。docs/SCENE_LOADING.md 4 章)
+    const std::vector<int> leaving = NotOfScene(*w.scene, w);
+    return CaptureWorld(*w.scene, w.sceneBase, placement, name, leaving, parts, &w.sceneBaselines);
+}
+
+bool AskSavedWorld(ScriptWorld& w, const json::Value& doc, std::string_view who) {
+    const json::Value* world = doc.Find(kWorldSaveKey);
+    if (!world || !world->IsObject()) {
+        if (w.log) w.log(1, std::format("{}: このセーブには世界がありません (Save::WriteWorld で書きます)", who));
+        return false;
+    }
+    const auto at = FindSavedScene(*world, w.sceneNames, w.sceneIds);
+    if (!at) {
+        if (w.log) w.log(1, std::format("{}: セーブしたシーン「{}」がゲームのシーンの一覧にありません", who, SavedScene(*world).name));
+        return false;
+    }
+    // 切り替えの途中なら捨てる (変数も戻さない)。
+    if (!AskScene(w, static_cast<int>(*at), nullptr)) return false;
+    std::vector<std::string> warnings;
+    w.globals.FromSave(doc, &warnings);
+    if (w.log) {
+        for (const std::string& m : warnings) w.log(1, m);
+    }
+    w.worldAsked = *world;
+    w.worldAskedScene = static_cast<int>(*at);
+    return true;
+}
+
+namespace {
+
 int ApiSaveWriteWorld(void* ctx, const char* slot) {
     ScriptWorld& w = W(ctx);
     const std::string s = slot ? slot : "";
     std::string why = "Play しているシーンがありません";
-    if (w.scene) {
-        WorldScene name;
-        if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneNames.size()) name.name = w.sceneNames[static_cast<size_t>(w.sceneIndex)];
-        if (w.sceneIndex >= 0 && static_cast<size_t>(w.sceneIndex) < w.sceneIds.size()) name.id = w.sceneIds[static_cast<size_t>(w.sceneIndex)];
-        const std::vector<std::string> placement = w.registry ? PlacementTypes(*w.registry) : std::vector<std::string>{};
-        // (このフレームの終わりに消える物は入れない: Destroy した物はもう無い物)
-        const std::vector<const WorldSavePartInfo*> parts = w.registry ? WorldSaveParts(*w.registry) : std::vector<const WorldSavePartInfo*>{};
-        // (シーンを切り替えても残す物と、重ねて読んだシーンの物も入れない: このシーンに属さない。docs/SCENE_LOADING.md 4 章)
-        const std::vector<int> leaving = NotOfScene(*w.scene, w);
-        const json::Value world = CaptureWorld(*w.scene, w.sceneBase, placement, name, leaving, parts, &w.sceneBaselines);
-        if (WriteSave(w.globals, w.saveFolder, s, &why, &world)) return 1;
+    if (const auto world = CaptureScriptWorld(w)) {
+        if (WriteSave(w.globals, w.saveFolder, s, &why, &*world)) return 1;
     }
     if (w.log) w.log(1, std::format("Save::WriteWorld(\"{}\"): 書けませんでした: {}", s, why));
     return 0;
@@ -287,26 +319,7 @@ int ApiSaveReadWorld(void* ctx, const char* slot) {
         if (w.log && SaveExists(w.saveFolder, s)) w.log(1, std::format("Save::ReadWorld(\"{}\"): 読めませんでした: {}", s, why));
         return 0;
     }
-    const json::Value* world = doc->Find(kWorldSaveKey);
-    if (!world || !world->IsObject()) {
-        if (w.log) w.log(1, std::format("Save::ReadWorld(\"{}\"): このセーブには世界がありません (Save::WriteWorld で書きます)", s));
-        return 0;
-    }
-    const auto at = FindSavedScene(*world, w.sceneNames, w.sceneIds);
-    if (!at) {
-        if (w.log) w.log(1, std::format("Save::ReadWorld(\"{}\"): セーブしたシーン「{}」がゲームのシーンの一覧にありません", s, SavedScene(*world).name));
-        return 0;
-    }
-    // 切り替えの途中なら捨てる (変数も戻さない)。
-    if (!AskScene(w, static_cast<int>(*at), nullptr)) return 0;
-    std::vector<std::string> warnings;
-    w.globals.FromSave(*doc, &warnings);
-    if (w.log) {
-        for (const std::string& m : warnings) w.log(1, m);
-    }
-    w.worldAsked = *world;
-    w.worldAskedScene = static_cast<int>(*at);
-    return 1;
+    return AskSavedWorld(w, *doc, std::format("Save::ReadWorld(\"{}\")", s)) ? 1 : 0;
 }
 int ApiSaveHasWorld(void* ctx, const char* slot) {
     std::string why;
@@ -511,6 +524,32 @@ float ApiUnscaledDeltaTime(void* ctx) { return W(ctx).unscaledDt; }
 double ApiUnscaledTime(void* ctx) { return W(ctx).unscaledTime; }
 uint64_t ApiFrameCount(void* ctx) { return W(ctx).frame; }
 constexpr RmTimeApi kTime{&ApiTimeScale, &ApiSetTimeScale, &ApiUnscaledDeltaTime, &ApiUnscaledTime, &ApiFrameCount};
+// 物ごとの時間の速さとヒットストップ (版 2。LocalTime.h: シーンの PlayState に置く)。
+void ApiSetLocalScale(void* ctx, RmEntityId e, float scale) {
+    if (EntityOf(ctx, e)) LocalTimesOf(*W(ctx).scene).SetScale(static_cast<int>(e), scale);
+}
+float ApiLocalScale(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    const LocalTimes* t = w.scene && EntityOf(ctx, e) ? FindLocalTimes(*w.scene) : nullptr;
+    return t ? t->OwnScale(static_cast<int>(e)) : 1.f;
+}
+float ApiEffectiveScale(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    if (!w.scene || !EntityOf(ctx, e)) return 1.f;
+    return LocalTimeReader(*w.scene)(static_cast<int>(e));
+}
+void ApiHitStop(void* ctx, RmEntityId e, float seconds, float tremor, float cameraShake) {
+    if (!EntityOf(ctx, e)) return;
+    LocalTimes& t = LocalTimesOf(*W(ctx).scene);
+    t.HitStop(static_cast<int>(e), seconds, tremor);
+    if (seconds > 0) t.AskCameraShake(cameraShake, std::max(seconds, 0.15f));  // (揺れは止める間より少し長く: 短すぎると見えない)
+}
+float ApiHitStopLeft(void* ctx, RmEntityId e) {
+    const ScriptWorld& w = W(ctx);
+    const LocalTimes* t = w.scene && EntityOf(ctx, e) ? FindLocalTimes(*w.scene) : nullptr;
+    return t ? t->StopLeft(static_cast<int>(e)) : 0.f;
+}
+constexpr RmTimeApi2 kTime2{kTime, &ApiSetLocalScale, &ApiLocalScale, &ApiEffectiveScale, &ApiHitStop, &ApiHitStopLeft};
 
 // 乱数 (rm::Random の流れはエンジンの 1 本: リプレイが種を記録する) とリプレイ。
 uint64_t ApiRandomNext(void* ctx) { return W(ctx).random.Next(); }
@@ -733,6 +772,7 @@ const void* ApiPart(void* ctx, const char* name, uint32_t version) {
     if (name && version == RM_PART_MOUSE_VERSION && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse;
     if (name && version == RM_PART_MOUSE_VERSION2 && std::strcmp(name, RM_PART_MOUSE) == 0) return &kMouse2;
     if (name && version == RM_PART_TIME_VERSION && std::strcmp(name, RM_PART_TIME) == 0) return &kTime;
+    if (name && version == RM_PART_TIME_VERSION2 && std::strcmp(name, RM_PART_TIME) == 0) return &kTime2;
     if (name && version == RM_PART_COROUTINES_VERSION && std::strcmp(name, RM_PART_COROUTINES) == 0) return &kCoroutines;
     if (name && version == RM_PART_EVENTS_VERSION && std::strcmp(name, RM_PART_EVENTS) == 0) return &kEvents;
     if (name && version == RM_PART_ENTITY_VERSION && std::strcmp(name, RM_PART_ENTITY) == 0) return &kEntity;
@@ -1075,7 +1115,7 @@ void ScriptWorld::ArrangeInput() {
     }
     heldNow = inputNow;
     heldBefore = inputBefore;
-    if (inputHeld) {  // (キー設定が押されるのを待っている: ゲームにも UI にも届かない。待つ物は heldNow を読む)
+    if (inputHeld || photoTaken) {  // (キー設定が押されるのを待っている・フォトモード: ゲームにも UI にも届かない。待つ物は heldNow を読む)
         ReleaseEverything(inputNow);
         ReleaseEverything(inputBefore);
     }
@@ -1261,6 +1301,7 @@ void ScriptWorld::ScriptEnded(const void* script) {
 
 void ScriptWorld::AllScriptsEnded() {
     ClearCoroutines();
+    dataCache.reset();  // (データの値は DLL の型の物: DLL を外す前に消す)
     const std::vector<ScriptEndWatch> watches = scriptEndWatches;
     for (const ScriptEndWatch& w : watches) w.ended(w.who, nullptr);
 }
@@ -1443,6 +1484,31 @@ std::vector<std::unique_ptr<ScriptType>> MakeScriptTypes(const RmModule& m) {
     return out;
 }
 
+std::unique_ptr<ScriptType> MakeDataTypes(const RmModule& m, std::span<const RmStructDesc* const> structs, std::vector<DataTypeInfo>* out,
+                                          std::vector<std::string>* problems) {
+    auto t = std::make_unique<ScriptType>();
+    t->strings.ctx = &m;
+    t->strings.get = [](const void* ctx, const void* field, char* buf, size_t cap) -> size_t {
+        return static_cast<size_t>(static_cast<const RmModule*>(ctx)->stringGet(field, buf, cap));
+    };
+    t->strings.set = [](const void* ctx, void* field, const char* utf8, size_t len) {
+        static_cast<const RmModule*>(ctx)->stringSet(field, utf8, len);
+    };
+    t->assets = {nullptr, &AssetGet, &AssetSet};
+    for (const RmStructDesc* s : structs) {
+        if (!s || !s->name || !s->construct || !s->destruct || !s->copy) continue;
+        std::unordered_set<const RmStructDesc*> seen{s};
+        std::string why = s->align > 16 ? std::string("アラインメントが厳しすぎます") : FieldsProblem(s->fields, s->fieldCount, seen, 1);
+        if (!why.empty()) {
+            if (problems) problems->push_back(std::format("データの型 {}: {}", s->name, why));
+            continue;
+        }
+        const reflect::TypeDesc* desc = StructOf(*t, s);
+        if (out) out->push_back({s->name, s->label && *s->label ? s->label : s->name, desc});
+    }
+    return t;
+}
+
 ScriptType::~ScriptType() {
     std::lock_guard lock(g_guardsMutex);
     for (const size_t i : guards) g_guards[i].used = false;
@@ -1468,10 +1534,36 @@ bool ScriptModule::Load(const std::filesystem::path& dll, const RmApi& api, std:
     if (std::string problem = CheckModule(m); !problem.empty()) return fail(problem);
     module_ = m;
     types_ = MakeScriptTypes(*m);
+    // データのアセットになれる型 (RmDataTypes。前の DLL には無い: 型なし)。
+    if (const auto list = reinterpret_cast<RmDataTypesFn>(reinterpret_cast<void*>(GetProcAddress(h, "RmDataTypes")))) {
+        uint32_t n = 0;
+        const RmStructDesc* const* structs = list(&n);
+        AdoptData(std::span<const RmStructDesc* const>(structs, structs ? n : 0));
+    }
     return true;
 }
 
+void ScriptModule::AdoptData(std::span<const RmStructDesc* const> structs) {
+    dataTypes_.clear();
+    dataOwner_.reset();
+    dataProblems_.clear();
+    if (!module_) return;
+    std::vector<std::string> problems;
+    dataOwner_ = MakeDataTypes(*module_, structs, &dataTypes_, &problems);
+    for (const std::string& p : problems) dataProblems_.push_back(p);
+}
+
+const reflect::TypeDesc* ScriptModule::FindDataType(std::string_view name) const {
+    for (const DataTypeInfo& d : dataTypes_) {
+        if (d.name == name) return d.type;
+    }
+    return nullptr;
+}
+
 void ScriptModule::Unload() {
+    dataTypes_.clear();
+    dataOwner_.reset();
+    dataProblems_.clear();
     types_.clear();
     module_ = nullptr;
     if (library_) FreeLibrary(static_cast<HMODULE>(library_));
@@ -1647,10 +1739,15 @@ void ScriptRunner::Frame(Scene& scene, ScriptWorld& world, const ScriptModule& m
         started_.insert(in.data);
         Call(world, in, 0, 0);
     }
+    // Tick の dt はその物の速さを掛けたもの (ヒットストップ・rm::SetLocalTimeScale。止めた物も Tick は呼ぶ: dt 0)。
+    const LocalTimeReader local(scene);
     for (const Instance& in : list) {
         if (!in.active || crashed_.contains(in.data) || !started_.contains(in.data)) continue;
-        Call(world, in, 1, dt);
+        const float own = local.Any() ? dt * local(in.entity) : dt;
+        world.dt = own;
+        Call(world, in, 1, own);
     }
+    world.dt = dt;
     ApplyAsked(scene, world, module, order);  // 壊した / 外したものを片付ける (EndPlay がコルーチンを止める)
     if (!world.coroutines.empty()) {
         RM_PROFILE("コルーチン", profile::Category::Inherit);
@@ -1739,9 +1836,12 @@ void ScriptRunner::FixedStep(Scene& scene, ScriptWorld& world, const ScriptModul
     RM_PROFILE("スクリプト (固定の刻み)", profile::Category::Scripts);
     world.scene = &scene;
     const float frameDt = std::exchange(world.dt, dt);
+    const LocalTimeReader local(scene);
     for (const Instance& in : Collect(scene, module, order)) {
         if (!in.type->script->onFixedUpdate || !in.active || !started_.contains(in.data) || crashed_.contains(in.data)) continue;
-        Call(world, in, RM_HOOK_FIXED_UPDATE, dt);
+        const float own = local.Any() ? dt * local(in.entity) : dt;
+        world.dt = own;
+        Call(world, in, RM_HOOK_FIXED_UPDATE, own);
     }
     world.dt = frameDt;
     ApplyAsked(scene, world, module, order);

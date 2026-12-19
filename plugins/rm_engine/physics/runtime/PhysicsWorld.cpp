@@ -6,6 +6,7 @@
 #include "base/Log.h"
 #include "base/Profiler.h"
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 #include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
 #include "rm_engine/physics/runtime/Components.h"
@@ -793,6 +794,9 @@ struct PhysicsWorld::Impl {
         Vec3 wrotePosition{0, 0, 0};  // Transform に最後に書いた (または読んだ) 姿勢
         JPH::Quat wroteTurn = JPH::Quat::sIdentity();
         bool seen = false;
+        // ヒットストップ (LocalTime.h): 止めている間だけキネマティックにし、そのときの速さを覚えて戻す。
+        bool frozen = false;
+        JPH::Vec3 keptLinear = JPH::Vec3::sZero(), keptAngular = JPH::Vec3::sZero();
     };
     struct CharRec {
         JPH::Ref<JPH::CharacterVirtual> ch;
@@ -809,6 +813,34 @@ struct PhysicsWorld::Impl {
     };
     std::unordered_map<int, BodyRec> bodies;   // エンティティごと
     std::unordered_map<int, CharRec> chars;    // エンティティごと
+    std::unordered_set<int> frozen;            // このステップでヒットストップ中の物 (剛体とキャラクター。Freeze が作る)
+
+    // ヒットストップ (LocalTime.h。docs/NEXT_DESIGN.md 19-1): 物の速さが 0 の動く剛体はキネマティックにして速さを覚え、
+    // 速さが戻ったら動く物に戻して速さも戻す。キャラクターは StepCharacters が動かさない。0 と 1 の間の速さは物理には効かない。
+    void Freeze(const Scene& scene) {
+        frozen.clear();
+        const game_production::LocalTimeReader local(scene);
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (auto& [id, r] : bodies) {
+            const bool stop = local.Any() && r.motion == Motion::Dynamic && local(id) <= 0.f;
+            if (stop) frozen.insert(id);
+            if (stop == r.frozen) continue;
+            if (stop) {
+                r.keptLinear = bi.GetLinearVelocity(r.id);
+                r.keptAngular = bi.GetAngularVelocity(r.id);
+                bi.SetMotionType(r.id, JPH::EMotionType::Kinematic, JPH::EActivation::DontActivate);
+                bi.SetLinearAndAngularVelocity(r.id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+            } else {
+                bi.SetMotionType(r.id, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+                bi.SetLinearAndAngularVelocity(r.id, r.keptLinear, r.keptAngular);
+            }
+            r.frozen = stop;
+        }
+        if (!local.Any()) return;
+        for (const auto& [id, c] : chars) {
+            if (local(id) <= 0.f) frozen.insert(id);
+        }
+    }
     std::unordered_map<uint32_t, int> owner;   // 物体 (Key) -> エンティティ (キャラクターの内側の物体も)
     // ほかのプラグインの動かない形の材質の名前 (StaticGeometry::materialNames。物体 (Key) ごと。名前の無い物体は入れない)。
     std::unordered_map<uint32_t, std::vector<std::string>> materialNames;
@@ -2208,6 +2240,7 @@ struct PhysicsWorld::Impl {
     void StepCharacters(float dt, Vec3 gravity) {
         JoltOnce();
         for (auto& [id, r] : chars) {
+            if (frozen.contains(id)) continue;  // (ヒットストップ: 動かさない。頼まれた跳ぶ・歩くは止め終わった後のステップへ)
             JPH::CharacterVirtual& ch = *r.ch;
             const DimsHalf half = HalfOf(id);
             const Vec3 here = FieldsFor(r.flat).empty() ? gravity : GravityHere(RPoint(ch.GetPosition() + ch.GetUp() * half.height), gravity, r.flat).gravity;
@@ -2444,6 +2477,7 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     w.SyncStatic(scene, registry);
     w.SyncJoints(scene);
     if (dt <= 0) return;
+    w.Freeze(scene);
     w.stepped = true;
     // 重力: シーンの重力と、重力の場 (docs/GRAVITY.md)。変わったら止まっている物体は、それを感じるよう起きる。
     w.gravityNow = gravity;

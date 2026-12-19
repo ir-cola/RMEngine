@@ -3,6 +3,46 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.243",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: データのアセットを足しました。スクリプトで書いた RM_STRUCT の型を、アセットのパネルの「作成 ▸ データ ▸ (型)」でアセット (.rmdata) にし、インスペクターで値を書けます (Undo できます)。スクリプトは rm::DataRef<型> の欄で 1 つを、rm::Data::All<型>() で同じ型の全部を、rm::Data::Find<型>(\"名前\") で名前から読みます。データは名指されていなくても書き出したゲームに入ります",
+          "en": "Game: added data assets. A script's RM_STRUCT type can become an asset (.rmdata) with Create > Data > (type) in the Assets panel, and its values are written in the Inspector (with Undo). Scripts read one through an rm::DataRef<Type> field, all of a type with rm::Data::All<Type>(), or one by name with rm::Data::Find<Type>(\"name\"). Data goes into the exported game even when nothing names it"
+        }
+      ]
+    },
+    {
+      "version": "0.0.242",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: フォトモードを足しました。ゲームの設定の「フォトモード」をオンにすると、開くキー (P・パッドのセレクト) で時間を止め、自由なカメラ (WASD・右ドラッグ・ホイールで寄る) で写真を撮れます (Space)。カメラが離れてよい距離は欄で (既定 10 m)。H で UI を隠し、3D は露出・ピント・色もスクリプトの rm::Photo で変えられます。写真は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots に入ります",
+          "en": "Game: added photo mode. Turn on Photo mode in the game settings, and the open key (P, or the pad's Select) stops time so you can take pictures (Space) with a free camera (WASD, right drag, wheel to zoom). A field sets how far the camera may move (10 m by default). H hides the UI, and in 3D the script rm::Photo also changes exposure, focus and color. Pictures go to the Pictures folder in the exported game, and to the project's Library/Screenshots during Play"
+        }
+      ]
+    },
+    {
+      "version": "0.0.241",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: 部品「チェックポイント」を足しました。タグの物 (既定 Player) が箱を通るとそこが戻る場所になり、スクリプトの rm::Checkpoint::Respawn で戻せます。欄で、通ったときの自動のセーブと、やられたときに敵や物も通った時に戻すかを選べます。箱はシーンビューに線で出ます",
+          "en": "Game: added the Checkpoint component. When an object with its tag (Player by default) passes the box, it becomes the respawn point, and the script rm::Checkpoint::Respawn sends the object back. Fields choose an auto save when passed and whether enemies and objects are also restored to that moment. The box is drawn in the Scene view"
+        }
+      ]
+    },
+    {
+      "version": "0.0.240",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "スクリプト: ヒットストップ rm::HitStop を足しました。当てた物と当たった物だけを一瞬止め (全体の時間は止めない)、止めている間の震えとカメラの揺れも選べます。rm::SetLocalTimeScale で物ごとの時間の速さも変えられます (アニメーション・パーティクル・物理の剛体も止まります)",
+          "en": "Scripts: added hit stop, rm::HitStop. It freezes only the attacker and the target for a moment (the rest of the game keeps running), with an optional tremor and camera shake. rm::SetLocalTimeScale changes the time speed of one object (animation, particles and rigid bodies stop too)"
+        }
+      ]
+    },
+    {
       "version": "0.0.239",
       "date": "2026-12-18",
       "items": [

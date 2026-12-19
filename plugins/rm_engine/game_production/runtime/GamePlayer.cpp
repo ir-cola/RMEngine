@@ -7,7 +7,11 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Register.h"
@@ -104,6 +108,16 @@ public:
             return slot ? &*slot : nullptr;
         };
         world_.asset = [this](const AssetRef& ref) { return ReadAsset(ref); };
+        // データのアセット (rm::Data): 書き出しが入れた .rmdata (Assets/ の: SceneData/ の区画は入らない) と、スクリプトの DLL の型。
+        world_.dataAssets = [this] {
+            std::vector<DataAssetEntry> out;
+            for (const auto& [guid, path] : assets_) {
+                if (path.starts_with("SceneData/")) continue;
+                if (std::string name = DataAssetName(path); !name.empty()) out.push_back({guid, std::move(name)});
+            }
+            return out;
+        };
+        world_.dataType = [this](std::string_view name) { return scripts_.FindDataType(name); };
         world_.dataFile = [this](const std::string& path) {
             std::string err;
             return host_.Read(path, &err);
@@ -123,6 +137,7 @@ public:
             }
             exe.resize(std::min<size_t>(n, exe.size()));
             world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
+            world_.photoFolder = GamePhotoFolder(std::filesystem::path(exe).stem().native());  // (フォトモードの写真: ピクチャ\<ゲーム>)
             world_.random.Seed(NewRandomSeed());  // (rm::Random: ゲームごとに違う並び)
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
@@ -262,6 +277,7 @@ public:
     void Update(double realDt) override {
         // ゲームの時間: 実際の秒数にタイムスケール (rm::SetTimeScale) をかけたもの - スクリプト、システム、
         // パーティクル用。ゲーム UI は実時間で動き続ける (0 のときのポーズメニューも動く)。
+        SettleTremors(scene_, &host_.Registry());  // (前のフレームのヒットストップの震えを戻す)
         const double dt = realDt * world_.timeScale;
         movedFor_ += static_cast<float>(dt);
         world_.unscaledDt = static_cast<float>(realDt);
@@ -331,6 +347,7 @@ public:
         } else if (sw == SceneSwitch::Failed) {
             host_.Log(2, "シーンを切り替えられません: " + err);
         }
+        ApplyTremors(scene_, &host_.Registry());  // (ヒットストップの震え: 描く絵だけ)
     }
 
     void Draw(ID2D1DeviceContext* dc, float width, float height) override {
@@ -369,6 +386,8 @@ public:
         f.options = &world_.options;
         drawer_->Draw(f);
         for (const auto& o : overlays_) o->DrawOverlay(f);
+        // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
+        TakeAskedPhoto(world_, dc, host_.Graphics().Wic(), 0, 0, width, height, [this](int level, std::string_view t) { host_.Log(level, t); });
         DrawScreen(dc, width, height);
     }
 
@@ -382,7 +401,9 @@ public:
         f.pictures = &pictures_;
         f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
         f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
-        for (const auto& s : screenDrawers_) s->Draw(f);
+        if (!world_.uiHidden) {  // (フォトモードの「UI を隠す」)
+            for (const auto& s : screenDrawers_) s->Draw(f);
+        }
         transition_.Draw(f, world_.transition);
         // 一番最後に: 画面のフラッシュと色覚の補正 (エディターのゲームビューと同じ 1 本: ScreenFinishDrawer)。
         const Color flash = FlashColor(world_.flash, world_.unscaledTime, FlashScale());

@@ -5152,6 +5152,99 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 - 記録の見分け: 試し見の物の値が、書いた値から変わっていて、履歴に編集が積まれた時 (Undo / Redo では取り消さない)
 - ★ 未確認: タブの見た目全部 (段・◆・帯・旗・時刻の線の位置)・試し見と記録の手触り・ギズモのドラッグ中に試し見が止まるか・帯の端のつかみやすさ
 
+## 7-178. ヒットストップ (物ごとの時間の速さ) (2026-12-17、版 0.0.240。画面では**未確認**。テスト (`tests/TestLocalTime.cpp`: 表の計算・親子・ゲームの時間で減る・スクリプトの API・回り続けるのシステム・震えを戻す・カメラの揺れの頼み / `tests/TestPhysics.cpp` の `Physics_World_HitStopFreezesAndResumes`: 剛体とキャラクターが止まり、覚えた速さで続ける) は通っている)
+
+1. 3D の見本 (物理の箱があるもの) を開き、スクリプトを 1 つ作って剣かプレイヤーに付ける。`OnHit` に次を書く:
+   ```cpp
+   void Sword::OnHit(rm::Entity self, rm::Entity other) {
+       rm::HitStop({self, other}, 0.1f, {.tremor = 0.05f, .cameraShake = 0.2f});
+   }
+   ```
+2. Play して当てる → 当てた物と当たった物だけが 0.1 秒止まり (ほかの物・UI・音は動いたまま)、止まっている間少し横に震え、カメラが揺れる。止め終わると、飛んでいた箱は前と同じ速さで飛び続ける
+3. 止めている物の子 (持っている剣など) も止まる。アニメーション・パーティクル・Tween・回り続ける も止まる
+4. `rm::SetLocalTimeScale(other, 0.3f)` → その物だけゆっくり動く (スクリプトの `rm::DeltaTime()`・アニメーション・パーティクル)。物理の剛体はゆっくりにならない (0 = 止めるだけが効く)
+5. `rm::SetTimeScale(0)` (ポーズ) の間はヒットストップの残りも減らない
+6. ■ で止めると、震えていた物も元の位置に戻る (「この値を残す」も震えていない位置)
+- 震えは描く絵だけ: フレームの初めに元の位置へ戻すので、スクリプト・物理・セーブは震えていない位置を見る
+- API: `rm::HitStop(物 / {物, …}, 秒, {tremor, cameraShake})`・`CancelHitStop`・`HitStopLeft`・`SetLocalTimeScale`・`LocalTimeScale`・`EffectiveTimeScale` (時間の部分の版 2。`RM_ABI_VERSION` は変えていない)
+- ★ 未確認: 実際の手触り (止める長さ・震えの速さ 30 回/秒)・2D の見本 (2D は横にだけ震える)・書き出したゲーム
+- ★ まだ効かない物: ナビの移動・道に沿って動く・乗り物 (止めている間も動く)
+
+## 7-179. チェックポイント (2026-12-18、版 0.0.241。画面では**未確認**。テスト (`tests/TestCheckpoint.cpp`: 箱の計算・順番の決まり・通る / 戻す / イベント・別のシーンと「通った時に戻す」・自動でセーブ・スクリプトの API) と書き出しの検査 `game_checkpoint` は通っている)
+
+1. 3D の見本 (プレイヤーが歩けるもの) を開き、プレイヤーの物の欄「タグ」を `Player` にする
+2. 空の物を作って「部品を足す ▸ ゲーム ▸ チェックポイント」。シーンビューに箱 (大きさ 2 × 2 × 2) と、戻すときに向く向きの矢印が出る。物を回すと箱と矢印も回る
+3. 落ちたら戻るスクリプトをプレイヤーに付ける:
+   ```cpp
+   void Player::Tick(rm::Entity self, float dt) {
+       if (rm::Transform3D(self).WorldPosition().y < -10) rm::Checkpoint::Respawn(self);
+   }
+   void Player::OnEvent(rm::Entity self, const rm::Event& e) {
+       if (e.Is("CheckpointReached")) rm::Log::Info("通った: " + std::string(e.text));
+   }
+   ```
+4. Play して箱を通る → コンソールに「通った: (チェックポイントの名前)」。落ちる → チェックポイントの位置に、その向きで戻る
+5. チェックポイントを 2 つ置き、先の方の「順番」を 1 にする → 先を通った後に前の方へ戻っても、戻る場所は先の方のまま
+6. 「自動でセーブ」をオン → 通ると `Library/Saves/save_checkpoint.json` に世界のセーブが書かれる (スロットは欄で変えられる)
+7. 「やられたときの世界」を「通った時に戻す」にし、敵やコインに「セーブする」を付ける → 通った後に取ったコインや倒した敵が、戻ると元に戻る (シーンを読み直す。グローバル変数も通った時の値)
+- 別のシーンのチェックポイントなら、そのシーンに切り替えてから置く (戻す物が見つからないときは同じタグの最初の物)
+- 速さは戻さない: 要るなら `rm::Physics::SetVelocity(self, {0, 0, 0})` も
+- API: `rm::Checkpoint::Respawn(物)`・`Reached()`・`Current()`・`Clear()` (部分 `RM_PART_CHECKPOINT` 版 1)。イベント `CheckpointReached` (チェックポイントと通った物へ。number = 順番、text = 名前) / `Respawned` (戻した物へ)
+- ★ 未確認: 2D の見本 (箱は x y だけ・物の回転で回る)・エディターのシーンビューの線
+- ★ 戻る場所はセーブのファイルには入らない (ゲームを終えて続きから始めたときは、また通るまで無い)
+
+## 7-180. フォトモード (2026-12-18、版 0.0.242。画面では**未確認**。テスト (`tests/TestPhotoMode.cpp`: 向きと動かす計算・離れてよい距離・操作の読み取り・見た目の値・3D と 2D で入る / 動かす / 出る・スクリプトの API・入力をゲームに渡さない・写真の名前・3D の仕上げ) と書き出しの検査 `game_photo` (書き出したゲームで rm::Photo::Enter・時間が止まる・Take で PNG) は通っている)
+
+1. 3D の見本を開き、「ゲームの設定を開く」→「フォトモード」の「使う」をオンにする (開くキー P・パッドのセレクト・カメラが離れてよい距離 10・動く速さ 3)
+2. Play して P を押す → 時間が止まる (動いている物・パーティクルが止まる)。ゲームにはキーが届かない (プレイヤーは動かない)
+3. WASD で動く・Q / E で下 / 上・右ボタンを押してドラッグで見回す・ホイールで寄る・Shift で速く。始めた所から 10 m より先へは行けない
+4. H で ゲーム UI が消える / 出る。Space で撮る → コンソールに「写真を撮りました: …/Library/Screenshots/2026-12-18_….png」。写真に UI は入らない
+5. Esc (か P) で戻る → カメラ・画角・仕上げ・時間の倍率・UI が入る前に戻る
+6. パッド: セレクトで入る・左スティックで動く・右スティックで見回す・LB / RB で下 / 上・LT / RT で寄る・A で撮る・Y で UI・B で戻る
+7. 2D の見本でも同じ (上下左右に動く・ホイールで寄る = カメラ (2D) の見える大きさ。速さは見える大きさが単位)
+8. 書き出したゲームでは、写真は `ピクチャ\<ゲームの名前>\` に入る
+9. スクリプト: `rm::Photo::Enter()`・`Exit()`・`Active()`・`Take()` (フォトモードでなくても撮れる)・`SetUiHidden`・`Set(rm::PhotoValue::…, 値)`・`Reset()` (部分 `RM_PART_PHOTO` 版 1)。値は 寄る・露出 (EV を足す)・ピントの距離 (0 = そのまま)・ぼけ・コントラスト・彩度・色温度・ビネット・フィルター (0 なし・1 白黒・2 セピア)。3D だけ (2D は寄るだけ)。イベント `PhotoModeEntered` / `PhotoModeExited` / `PhotoTaken` (text = 書いたファイル) が全部の物に届く
+   ```cpp
+   void ExposureSlider::OnEvent(rm::Entity self, const rm::Event& e) {   // ゲーム UI のスライダーに付ける
+       if (e.Is("UIChanged")) rm::Photo::Set(rm::PhotoValue::Exposure, static_cast<float>(e.number));
+   }
+   ```
+- 入っている間は、カメラを追うスクリプト・簡易カメラより後に置き直すので、フォトモードのカメラが勝つ。動きのブレは切る (止めた世界でカメラを動かすと全体がブレるため)
+- ★ 未確認: 画面の全部 (動き・見回しの向き・写真の色・DPI が 100% でないとき・エディターのゲームビューの写真が UI を含まないこと)
+- ★ フォトモードの画面 (スライダーの並んだ UI) の見本はまだ無い (設計の P3: ゲーム UI のテンプレートで後で)
+
+## 7-181. データのアセット (2026-12-18、版 0.0.243。画面では**未確認**。テスト (`tests/TestDataAssets.cpp`: DLL の RM_STRUCT から型を作る・ファイルの読み書き (知らないキーを残す)・遊ぶ間の Get / All / Find / NameOf・型が違う / 無い・スクリプトの表・DLL を外す前に消える) と書き出しの検査 `game_data` (書き出したゲームで DataRef の Get・名指されない Shield も入って All が 2 つ・Find) は通っている)
+
+1. プロジェクトの `Assets/Scripts` に型を書いてビルドする (Ctrl+B か保存)
+   ```cpp
+   RM_STRUCT(Label="道具")
+   struct Item {
+       RM_PROPERTY(Edit) std::string title;
+       RM_PROPERTY(Edit) int price = 100;
+       RM_PROPERTY(Edit) rm::ImageRef icon;
+   };
+   ```
+2. アセットのパネルで右クリック →「作成 ▸ データ ▸ 道具 (Item)」→ `Data/Item.rmdata` ができる (名前はそのまま打ち直せる。例: Sword)
+3. 選ぶとインスペクターに「道具」の欄 (title・price・icon) が出る。値を変える → Ctrl+Z で戻る・保存の印が付く
+4. スクリプトの欄で指して読む:
+   ```cpp
+   RM_SCRIPT()
+   struct Shop {
+       RM_PROPERTY(Edit) rm::DataRef<Item> sale;   // インスペクターで Sword.rmdata を選ぶ (ドラッグでも)
+       void BeginPlay(rm::Entity self) {
+           if (const Item* it = sale.Get()) rm::Log::Info(it->title + " " + std::to_string(it->price));
+           for (const Item* it : rm::Data::All<Item>()) rm::Log::Info(rm::Data::NameOf(it));   // 同じ型の全部 (ファイルの名前の順)
+           if (const Item* s = rm::Data::Find<Item>("Shield")) { /* 名前 (ファイルの名前) で */ }
+       }
+   };
+   ```
+5. Play する → コンソールに値が出る。値は読むだけ (`const`)。Play の間に .rmdata を変えても、次の Play から
+6. 書き出したゲームには、Assets の .rmdata が**名指されていなくても全部**入る (`All` / `Find` のため)
+- 型の欄を足す / 消す / 名前を変えた: 知らない欄は捨てずに書き戻す。型ごと消したときはインスペクターに「型「Item」がスクリプトにありません…」と出て、値はファイルに残る
+- ★ `.rmdata` はタイルマップの区画のファイル (`SceneData/` の中) と同じ拡張子。こちらは `Assets/` の中で、中の "kind" が `rm_engine.data` (見分けられるので混ざらない)
+- ★ v1 の制限: `DataRef<Item>` の欄で別の型の .rmdata も選べてしまう (読むと null・コンソールに「データ「X」は Shot です」)。表計算 (CSV) との行き来は後で
+- ★ 未確認: 画面の全部 (「作成 ▸ データ」の一覧・インスペクターの欄・Undo・スクリプトをビルドし直した後で欄が新しい型になること)
+
 ## 8. リフレクションとインスペクター
 
 **開き方**

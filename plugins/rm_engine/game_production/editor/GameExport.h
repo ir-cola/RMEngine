@@ -74,6 +74,8 @@ struct GameExportInput {
     std::vector<std::pair<std::string, std::string>> scenes;
     // シーンの外のファイル (SceneData/…: runtime/SceneData.h) のパスと中身。同じパスで入れる。
     std::vector<std::pair<std::string, std::string>> sceneData;
+    // 名指されていなくても入れるアセット (データのアセット .rmdata 全部: rm::Data::All が読む)。
+    std::vector<std::string> alwaysAssets;
     size_t first = 0;
     AssetRef icon;
     std::vector<PluginId> plugins;          // ExportPlugins の順

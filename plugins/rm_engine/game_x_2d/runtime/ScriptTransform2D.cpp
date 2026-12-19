@@ -150,6 +150,20 @@ bool GhostRead2D(const game_production::Scene& scene, int entity, game_productio
     return true;
 }
 
+bool LocalPosition2D(const game_production::Scene& scene, int entity, Vec3& out) {
+    const space2d::Transform2D* t = TransformIn(const_cast<game_production::Scene&>(scene), entity);  // (読むだけ)
+    if (!t) return false;
+    out = {t->position.x, t->position.y, 0};
+    return true;
+}
+
+bool SetLocalPosition2D(game_production::Scene& scene, int entity, Vec3 position) {
+    space2d::Transform2D* t = TransformIn(scene, entity);
+    if (!t) return false;
+    t->position = {position.x, position.y};
+    return true;
+}
+
 bool GhostWrite2D(game_production::Scene& scene, int entity, const game_production::GhostPose& pose) {
     space2d::Transform2D* t = TransformIn(scene, entity);
     if (!t) return false;

@@ -137,6 +137,10 @@
     <ClCompile Include="TestReplay.cpp" />
     <ClCompile Include="TestDebugDraw.cpp" />
     <ClCompile Include="TestCameraScript.cpp" />
+    <ClCompile Include="TestLocalTime.cpp" />
+    <ClCompile Include="TestCheckpoint.cpp" />
+    <ClCompile Include="TestPhotoMode.cpp" />
+    <ClCompile Include="TestDataAssets.cpp" />
     <ClCompile Include="TestAccessibility.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
@@ -337,6 +341,10 @@
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\SceneLoad.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Replay.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Ghost.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\Checkpoint.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PhotoMode.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PhotoCapture.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DataAssets.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\TransitionShapes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptGuard.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\editor\ScriptBuild.cpp" />
@@ -364,6 +372,7 @@
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptDebug2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DebugDraw.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\CameraShake.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\LocalTime.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerComfort.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptOptions.cpp" />
@@ -377,6 +386,7 @@
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScriptLook.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\ScriptLook3D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\PhotoLook3D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\RenderPicture.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\ScreenViews.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\ScriptTransform2D.cpp" />
@@ -613,6 +623,7 @@
     <ClCompile Include="..\plugins\rm_engine\space2d\editor\Gizmo2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Spin2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\Camera2D.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\PhotoLook2D.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_2d\runtime\SpriteAnimation.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Atlas.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space2d\runtime\Figure.cpp" />
