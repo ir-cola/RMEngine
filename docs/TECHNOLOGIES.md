@@ -1810,7 +1810,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 ### エディターの描画を軽くする: 覚えておいて作り直さない (2026-12-03)
 - **DirectWrite の文字のレイアウトを覚えておく** — `ID2D1RenderTarget::DrawText` は呼ぶたびに中で `IDWriteTextLayout` を作る (文字を並べる・折り返す・切る)。文字・書式・箱の大きさ・寄せ方が同じなら結果も同じなので、それを鍵に `IDWriteTextLayout` を覚えておき、`DrawTextLayout(左上, layout, ブラシ, D2D1_DRAW_TEXT_OPTIONS_CLIP)` で描く (見た目は DrawText と同じ)。しばらく使われなかった物は捨てる (`src/ui/FrameCache.h`、テストは `tests/TestFrameCache.cpp`)。`ui::Painter::Text`、ゲームの UI は `UiRenderer::DrawText`
-- **ジオメトリの実体化 (Geometry Realization)** — `ID2D1DeviceContext1::CreateFilledGeometryRealization` / `CreateStrokedGeometryRealization` は形を一度だけ三角形に分けて GPU 用に持っておく。角の丸い四角は大きさと丸さが同じなら同じ形なので、原点に作って覚えておき、`SetTransform` で場所へずらして `DrawGeometryRealization` で描く。分け方の細かさは `D2D1::ComputeFlatteningTolerance` (DPI から)。グラデーションのブラシは形の中の座標で渡す。回転・拡大が入っているときは、いつもの描き方に戻す。`ui::Painter::CornersShape`
+- **ジオメトリの実体化 (Geometry Realization)** — `ID2D1DeviceContext1::CreateFilledGeometryRealization` / `CreateStrokedGeometryRealization` は形を一度だけ三角形に分けて GPU 用に持っておく。角の丸い四角は大きさと丸さが同じなら同じ形なので、原点に作って覚えておき、`SetTransform` で場所へずらして `DrawGeometryRealization` で描く。分け方の細かさは DPI から: `D2D1::ComputeFlatteningTolerance` と同じ値 (`0.25 / (max(dpiX, dpiY) / 96)`) を自分で出す (あちらは中で `D2D1ComputeMaximumScaleFactor` を呼ぶが、Wine 9.0 の d2d1 には無く、Linux + Wine では最初のクリックで止まったため。2026-12-20)。グラデーションのブラシは形の中の座標で渡す。回転・拡大が入っているときは、いつもの描き方に戻す。`ui::Painter::CornersShape`
 - **色を付けた印を絵として覚えておく** — 白い印に色を掛ける `ColorMatrix` の効果を毎回通す代わりに、色ごとにピクセルへ色を掛けた絵 (乗算済みアルファ: B,G,R = 色 × 透明度) を 1 度作って覚える。`widgets::TintPixels` (テストあり)、`Widgets.cpp` の `TintedPicture`
 - **WRL の ComPtr と `&`** — `Microsoft::WRL::ComPtr` は `operator&` を上書きしていて、`&ptr` は「中身を手放して受け取り口を返す」(`ReleaseAndGetAddressOf` と同じ)。テンプレートの中で値の場所を `&値` で取ると、覚えておいた物が消える (文字がほとんど消えた)。`std::addressof` を使う
 - **Direct2D の重さが出る場所** — Direct2D の描く命令は溜められ、CPU の重さは `EndDraw` (と途中の Flush) でまとめて出る。プロファイラーに「2D の描画を GPU へ送る (EndDraw)」を足した。`src/editor/app/ScreenWindow.cpp`
@@ -2404,6 +2404,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-20 | ジオメトリの実体化の細かさを `ComputeFlatteningTolerance` を使わず自分で出すように直した (Linux + Wine で動かすため) |
 | 2026-12-17 | 重力の場を GPU の粒でも (同じ式を HLSL に・WARP で C++ と GPU の答えを比べるテスト) を足した |
 | 2026-12-17 | ゲームの AI の気づく仕組み (視界の扇・光線で隠れるか・見失う距離の幅・覚えている時間・見る番をずらす) を足した |
 | 2026-12-17 | 筆の形 (楕円の 1 押しと縁の距離・かすれの筋) を足した |
