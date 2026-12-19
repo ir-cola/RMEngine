@@ -19,6 +19,20 @@ void GroundAt(const RuntimeRegistry* registry, const game_production::Scene& sce
     }
 }
 
+std::optional<uint64_t> GroundStamp(const RuntimeRegistry* registry, const game_production::Scene& scene, const game_production::AssetAccess* assets) {
+    if (!registry) return std::nullopt;
+    uint64_t stamp = 0x6A09E667F3BCC909ull;
+    bool any = false;
+    for (const auto& c : registry->Contributions<GroundInfo>(kGroundPoint)) {
+        if (!c.item->at) continue;
+        if (!c.item->stamp) return std::nullopt;
+        stamp = (stamp ^ c.item->stamp(scene, assets)) * 0x100000001B3ull;
+        any = true;
+    }
+    if (!any) return std::nullopt;
+    return stamp;
+}
+
 std::optional<GroundHere> GroundAt(const RuntimeRegistry* registry, const game_production::Scene& scene, const game_production::AssetAccess* assets,
                                    float x, float z) {
     const Vec2 p[1] = {{x, z}};

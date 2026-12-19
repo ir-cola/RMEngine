@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.238",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "Play を少し軽くしました: 地形のあるシーンで、天候の濡れと積雪の地図の地面の高さ (64 x 64 点) を、カメラが 1 マスをまたぐか地形が変わったときだけ聞き直します (毎コマ約 0.3 ms 減る)",
+          "en": "Play is a little lighter: in scenes with terrain, the ground heights for the weather's wetness and snow map (64 x 64 points) are only asked again when the camera crosses a cell or the terrain changes (about 0.3 ms less per frame)"
+        }
+      ]
+    },
+    {
       "version": "0.0.237",
       "date": "2026-12-18",
       "items": [

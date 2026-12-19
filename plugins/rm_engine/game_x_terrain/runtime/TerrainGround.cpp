@@ -7,7 +7,9 @@
 #include "rm_engine/terrain/runtime/Splat.h"
 #include "rm_engine/terrain/runtime/TerrainData.h"
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <string>
 
@@ -112,6 +114,24 @@ void AnswerGround(const game_production::Scene& scene, const game_production::As
         const auto g = TerrainGroundAt(terrains, xz[i].x, xz[i].y);
         if (g && (!out[i] || out[i]->height < g->height)) out[i] = g;
     }
+}
+
+uint64_t GroundAnswerStamp(const game_production::Scene& scene, const game_production::AssetAccess* assets) {
+    uint64_t h = 0xCBF29CE484222325ull;
+    auto mix = [&h](uint64_t v) { h = (h ^ v) * 0x100000001B3ull; };
+    auto bits = [](float f) { return static_cast<uint64_t>(std::bit_cast<uint32_t>(f)); };
+    for (const PlacedTerrain& p : PlacedTerrains(scene, ReaderOf(assets))) {
+        mix(static_cast<uint64_t>(p.entity));
+        mix(bits(p.origin.x) | bits(p.origin.y) << 32);
+        mix(bits(p.origin.z));
+        mix(reinterpret_cast<uintptr_t>(p.stored));
+        mix(p.stored->generation);
+        mix(p.stored->loads);
+        mix(p.stored->edits);
+        mix(p.stored->data.chunks.size());
+        for (const auto& c : p.stored->data.chunks) mix(reinterpret_cast<uintptr_t>(c.get()));
+    }
+    return h;
 }
 
 bool ShapeTerrainAt(const game_production::Scene& scene, const TerrainStore::Reader& read, terrain::BrushTool tool, Vec3 at, float radius, float amount,
