@@ -255,7 +255,10 @@ bool Painter::CornersShape(const Rect& r, Corners k, float stroke, Color top, Co
         const float h = stroke * 0.5f;
         auto path = RoundRectPath({h, h, r.w - stroke, r.h - stroke}, k);
         if (!path) return false;
-        const float tolerance = D2D1::ComputeFlatteningTolerance(D2D1::Matrix3x2F::Identity(), dpiX, dpiY);
+        // D2D1::ComputeFlatteningTolerance(Identity, dpiX, dpiY) と同じ値を自分で出す。
+        // あちらは中で D2D1ComputeMaximumScaleFactor (d2d1.dll の 12 番) を呼ぶが、Wine 9.0 には無く止まるため。
+        // 単位行列 × DPI の拡大なので、いちばん大きい拡大率は max(dpiX, dpiY) / 96。
+        const float tolerance = D2D1_DEFAULT_FLATTENING_TOLERANCE / ((std::max)(dpiX, dpiY) / 96.f);
         ComPtr<ID2D1GeometryRealization> made;
         const HRESULT hr = stroke > 0 ? dc1_->CreateStrokedGeometryRealization(path.Get(), tolerance, stroke, nullptr, &made)
                                       : dc1_->CreateFilledGeometryRealization(path.Get(), tolerance, &made);
