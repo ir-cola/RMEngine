@@ -3,6 +3,48 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.250",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストに漫画のトーンを足しました: レイヤーの「トーン」で、描いた所を網点 (丸・四角)・線・十字・砂目で見せます。黒で塗った所は欄の濃さ、グラデーションで塗るとグラデーションのトーンになり、線数や濃さを後から変えてもぼけません",
+          "en": "Added manga tones to the illustration: a layer's Tone shows what you draw as dots (round or square), lines, crosses, or sand. Black areas use the layer's density and gradients make gradient tones, and you can change the line count or density later without blurring"
+        },
+        {
+          "ja": "イラストの編集のメニューに「新しいトーンのレイヤー」「選択範囲にトーンを貼る」「絵の解像度…」を、塗りつぶしに「トーンで塗る」を足しました",
+          "en": "Added New tone layer, Apply tone to selection, and Picture resolution… to the illustration's Edit menu, and Fill with tone to the fill tool"
+        }
+      ]
+    },
+    {
+      "version": "0.0.249",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストのペンに散布の筆を 4 本足しました: 散布 (葉)・散布 (星)・散布 (花びら)・散布 (草)。線に沿って形を散らし、大きさ・向き・色を少しずつばらつかせます",
+          "en": "Added 4 scatter brushes to the illustration pen: Scatter (Leaves), Scatter (Stars), Scatter (Petals), and Scatter (Grass). They scatter shapes along the line with slight variations in size, angle, and color"
+        },
+        {
+          "ja": "筆の欄に「散布」を足しました: 形 (葉・星・花びら・草・丸・ハート・画像)・1 押しの数・散らばり・大きさ / 向き / 色相 / 明るさのばらつき・線の向きに合わせる。「形の画像を読む…」で自分の PNG も形にできます (画像は筆に入り、.rmbrush で渡せます)",
+          "en": "Brushes gained \"Scatter\": shape (leaf, star, petal, grass, circle, heart, image), shapes per dab, spread, size / angle / hue / brightness variation, and follow line direction. \"Load Shape Image…\" turns your own PNG into the shape (the image is stored in the brush and travels with .rmbrush)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.248",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストのペンに筆を 10 本足しました: 鉛筆・色鉛筆・クレヨン・パステル (紙のざらざら)・エアブラシ (止めていても濃くなる)・スプレー (粒々)・水彩筆 (縁が濃い・下の色と混ざる)・厚塗り (下の色を拾う)・色混ぜ・ぼかし・指先 (色を引きずる)",
+          "en": "Added 10 brushes to the illustration pen: pencil, colored pencil, crayon / pastel (paper texture), airbrush (builds up while still), spray (dots), watercolor brush (darker edges, mixes with the color underneath), oil paint (picks up the color underneath), blender, blur, and smudge (drags color)"
+        },
+        {
+          "ja": "筆の欄に「間隔」「止めていても濃くなる」「質感」(紙の目: 画用紙・キャンバス・水彩紙・ざらざら・散らす)・「色の混ざり」(下の色を混ぜる・縁を濃く・色を拾う) を足しました。使い方に 指先・ぼかす・色を混ぜる を足しました",
+          "en": "Brushes gained \"Spacing\", \"Build up while still\", \"Texture\" (paper: drawing paper, canvas, watercolor paper, rough; scatter) and \"Color mixing\" (mix underlying color, darker edges, pick up color). Brush use now also has smudge, blur, and blend colors"
+        }
+      ]
+    },
+    {
       "version": "0.0.247",
       "date": "2026-12-20",
       "items": [

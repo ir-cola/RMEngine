@@ -11,6 +11,7 @@
 
 #include "rm_engine/illustration/editor/IllustSoftware.h"
 
+#include "base/Base64.h"
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "core/paint/Adjust.h"
@@ -394,14 +395,17 @@ public:
             {Tr(L"絵全体を左右反転"), false, [this] { FlipLayers(AllIds(), true); }, has},
             {Tr(L"絵全体を上下反転"), false, [this] { FlipLayers(AllIds(), false); }, has},
             {Tr(L"新しいレイヤー"), false, [this] { NewLayer(); }, has},
+            {Tr(L"新しいトーンのレイヤー"), false, [this] { NewToneLayer(); }, has},
+            {Tr(L"選択範囲にトーンを貼る"), false, [this] { ToneFromSelection(); }, has && !sel_.Empty()},
             {Tr(L"下のレイヤーと結合"), false, [this] { MergeDown(); }, has && pic_->IndexOf(pic_->current) > 0},
+            {Tr(L"絵の解像度…"), false, [this] { growDialog_ = GrowDialog{NumberAsk::Dpi, std::to_string(pic_->dpi)}; }, has},
             {Tr(L"描く色ともう 1 つの色を入れ替える"), false, [this] { SwapColors(); }, true, L"X"},
             {Tr(L"全部を選ぶ"), false, [this] { SelectAll(); }, has, L"Ctrl+A"},
             {Tr(L"選択を解除"), false, [this] { Deselect(); }, has && !sel_.Empty(), L"Ctrl+D"},
             {Tr(L"選択を反転"), false, [this] { InvertSelection(); }, has, L"Ctrl+Shift+I"},
             {Tr(L"変形"), false, [this] { tools_.tool = Tool::Transform; }, has, L"Ctrl+T"},
-            {Tr(L"範囲を広げる…"), false, [this] { growDialog_ = GrowDialog{true, lastGrow_}; }, has && !sel_.Empty()},
-            {Tr(L"範囲を狭める…"), false, [this] { growDialog_ = GrowDialog{false, lastGrow_}; }, has && !sel_.Empty()},
+            {Tr(L"範囲を広げる…"), false, [this] { growDialog_ = GrowDialog{NumberAsk::Grow, lastGrow_}; }, has && !sel_.Empty()},
+            {Tr(L"範囲を狭める…"), false, [this] { growDialog_ = GrowDialog{NumberAsk::Shrink, lastGrow_}; }, has && !sel_.Empty()},
             {Tr(L"範囲の中を消す"), false, [this] { ClearSelection(); }, has && !sel_.Empty(), L"Delete"},
             {Tr(L"色を変える: 色相・彩度・明度…"), false, [this] { OpenAdjust(AdjustKind::Hsv); }, has},
             {Tr(L"色を変える: 明るさ・コントラスト…"), false, [this] { OpenAdjust(AdjustKind::BrightnessContrast); }, has},
@@ -499,6 +503,7 @@ public:
         const bool canMerge = pic_->IndexOf(pic_->current) > 0;
         std::vector<w::Action> a;
         a.push_back({Tr(L"新しいレイヤー"), [this] { NewLayer(); }, true, false, ui::Key::N, true, true});
+        a.push_back({Tr(L"新しいトーンのレイヤー"), [this] { NewToneLayer(); }});
         a.push_back({Tr(L"レイヤーを複製"), [this] { DuplicateLayer(); }, true, false, ui::Key::J, true});  // (Ctrl+D は選択を解除)
         a.push_back({Tr(L"下のレイヤーと結合"), [this] { MergeDown(); }, canMerge, false, ui::Key::E, true});
         a.push_back({{}, {}, true, true});
@@ -1121,10 +1126,18 @@ private:
         if (i <= 0) return;
         const Layer& top = pic_->layers[static_cast<size_t>(i)];
         const Layer& below = pic_->layers[static_cast<size_t>(i - 1)];
-        auto merged = std::make_shared<paint::Raster>(*below.pixels);
-        if (top.info.visible) paint::CompositeOver(*merged, *top.pixels, top.info.opacity / 100.f, merged->Bounds());
+        // トーンのレイヤーは網点にした絵で結合する (結合したレイヤーは普通のレイヤー。網点は絵になる)。
+        auto merged = std::make_shared<paint::Raster>(LayerLook(below, pic_->dpi));
+        if (top.info.visible) {
+            if (const auto tone = ToneStyleOf(top.info, pic_->dpi)) {
+                paint::ToneOver(*merged, *top.pixels, *tone, top.info.opacity / 100.f, merged->Bounds());
+            } else {
+                paint::CompositeOver(*merged, *top.pixels, top.info.opacity / 100.f, merged->Bounds());
+            }
+        }
         std::vector<Layer> after = pic_->layers;
         after[static_cast<size_t>(i - 1)].pixels = merged;
+        after[static_cast<size_t>(i - 1)].info.tone.kind = ToneKind::None;
         after.erase(after.begin() + i);
         ChangeLayers(std::move(after), below.id, "下のレイヤーと結合");
     }
@@ -1205,12 +1218,16 @@ private:
         uint64_t h = 1469598103934665603ull;
         auto mix = [&h](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
         mix(pic_->layers.size());
+        mix(static_cast<uint64_t>(pic_->dpi));
         for (const Layer& l : pic_->layers) {
             mix(l.id);
             mix(std::hash<std::string>{}(l.info.name));
             mix(l.info.visible ? 1 : 0);
             mix(static_cast<uint64_t>(std::lround(l.info.opacity * 10.f)));
             mix(l.info.lockAlpha ? 1 : 0);
+            const LayerTone& t = l.info.tone;  // (トーンの欄を変えると網点が変わる)
+            mix(static_cast<uint64_t>(t.kind) * 8 + static_cast<uint64_t>(t.unit));
+            for (const float v : {t.lpi, t.pixels, t.density, t.angle, t.color.r, t.color.g, t.color.b}) mix(static_cast<uint64_t>(std::llround(v * 1000.f)));
             mix(reinterpret_cast<uintptr_t>(l.pixels.get()));
         }
         return h;
@@ -1331,28 +1348,34 @@ private:
         SetSelection(std::move(m), "選択を反転");
     }
 
-    // 範囲を広げる / 狭める (ピクセル数を聞く小さな窓。OK で Undo 1 件)。
+    // 範囲を広げる / 狭める (ピクセル数)・絵の解像度 (dpi) を聞く小さな窓。決定で Undo 1 件。
     void DrawGrowDialog(ui::Context& c) {
         if (!growDialog_) return;
         const bool was = c.InputEnabled();
         c.SetInputEnabled(true);
         auto& p = c.P();
         GrowDialog& d = *growDialog_;
+        const bool dpi = d.ask == NumberAsk::Dpi;
+        const int lo = dpi ? kMinDpi : 1, hi = dpi ? kMaxDpi : kMaxGrow;
         constexpr float kField = 32;
-        const Rect cr = w::BeginModal(c, 420, 20 + 4 + kField + 12 + 36 + 36 + 20, d.grow ? Tr(L"範囲を広げる") : Tr(L"範囲を狭める"));
+        const std::wstring title = dpi ? Tr(L"絵の解像度") : d.ask == NumberAsk::Grow ? Tr(L"範囲を広げる") : Tr(L"範囲を狭める");
+        const Rect cr = w::BeginModal(c, 420, 20 + 4 + kField + 12 + 36 + 36 + 20, title);
         const ui::TextStyle label{12, true, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
         const ui::TextStyle unit{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim};
         float y = cr.y;
-        p.Text({cr.x, y, cr.w, 20}, d.grow ? TrF(L"広げる幅 (1〜{} ピクセル)", kMaxGrow) : TrF(L"狭める幅 (1〜{} ピクセル)", kMaxGrow), label);
+        p.Text({cr.x, y, cr.w, 20},
+               dpi ? TrF(L"1 インチのピクセル数 ({}〜{} dpi。トーンの線数に使います)", lo, hi)
+                   : d.ask == NumberAsk::Grow ? TrF(L"広げる幅 (1〜{} ピクセル)", hi) : TrF(L"狭める幅 (1〜{} ピクセル)", hi),
+               label);
         y += 24;
         if (d.focus) {
             c.FocusText(c.MakeId("illust.grow.px"), Utf8ToWide(d.pixels), true);
             d.focus = false;
         }
         w::TextField(c, "illust.grow.px", {cr.x, y, 150, kField}, d.pixels, {}, true, true);
-        p.Text({cr.x + 158, y, 30, kField}, L"px", unit);
+        p.Text({cr.x + 158, y, 40, kField}, dpi ? L"dpi" : L"px", unit);
         const std::optional<int> px = ParsePixels(d.pixels);
-        const bool ok = px && *px >= 1 && *px <= kMaxGrow;
+        const bool ok = px && *px >= lo && *px <= hi;
         const Rect okRect{cr.Right() - 120, cr.Bottom() - 36, 120, 36};
         const Rect back{cr.x, okRect.y, 110, 36};
         if (w::Button(c, "illust.grow.back", back, Tr(L"やめる")) || c.KeyPressed(ui::Key::Escape)) {
@@ -1360,10 +1383,14 @@ private:
             growDialog_.reset();
         } else if (w::Button(c, "illust.grow.ok", okRect, Tr(L"決定"), w::ButtonKind::Primary, ok) || (ok && c.KeyPressed(ui::Key::Enter))) {
             c.ClearFocus();
-            const int amount = d.grow ? *px : -*px;
-            lastGrow_ = d.pixels;
+            const NumberAsk ask = d.ask;
+            const int value = *px;
+            if (!dpi) lastGrow_ = d.pixels;
             growDialog_.reset();
-            if (Clip()) {
+            if (ask == NumberAsk::Dpi) {
+                SetDpi(value);
+            } else if (Clip()) {
+                const int amount = ask == NumberAsk::Grow ? value : -value;
                 paint::SelectionMask m = sel_;
                 paint::GrowMask(m, amount);
                 SetSelection(std::move(m), amount > 0 ? "範囲を広げる" : "範囲を狭める");
@@ -1371,6 +1398,78 @@ private:
         }
         c.RequestRedraw();
         c.SetInputEnabled(was);
+    }
+
+    // 絵の解像度 (トーンの線数をピクセルにする)。Undo に積む (ファイルに入る)。
+    void SetDpi(int dpi) {
+        if (!pic_ || pic_->dpi == dpi) return;
+        auto set = [this](int v) {
+            if (!pic_) return;
+            pic_->dpi = v;
+            fileDirty_ = true;
+            MarkAll();
+        };
+        const int before = pic_->dpi;
+        set(dpi);
+        host_.History().Push(std::make_unique<FnCommand>("絵の解像度", [set, dpi] { set(dpi); }, [set, before] { set(before); }, 0));
+    }
+
+    // ---- トーン (docs/PAINT.md 7 章・NEXT_DESIGN 17-d) ------------------------------------------
+    // トーンのレイヤー = 普通の絵 + LayerInfo::tone。描いた所が網点で見える (合成は Picture.cpp の Composite)。
+    Layer MakeToneLayer(ToneKind kind, int density) const {
+        Layer l;
+        l.id = 0;
+        l.info.tone.kind = kind == ToneKind::None ? ToneKind::Dot : kind;
+        l.info.tone.density = static_cast<float>(std::clamp(density, 1, 100));
+        l.info.name = std::format("{} {}%", TrU8("トーン"), std::clamp(density, 1, 100));
+        l.pixels = std::make_shared<paint::Raster>(pic_->width, pic_->height);
+        return l;
+    }
+
+    // 新しいトーンのレイヤーを今のレイヤーの上に入れる (Undo 1 件)。mask があれば、その所を黒で塗って入れる。
+    void InsertToneLayer(Layer l, const std::vector<uint8_t>* mask, paint::IRect bounds, int opacity, std::string label) {
+        if (!pic_) return;
+        l.id = pic_->NewId();
+        if (mask && !bounds.Empty()) {
+            paint::MaskedPaint::Paint paint;
+            paint.color = {0, 0, 0, 255};
+            paint.opacity = std::clamp(opacity, 0, 100) / 100.f;
+            paint.clip = Clip();  // (塗りつぶしと同じく、選択範囲の中だけ)
+            painter_.Begin(l.pixels.get(), paint);
+            painter_.CoverMask(*mask, bounds);
+            painter_.TakeDirty();
+            painter_.End();  // (新しいレイヤーなので、描いた所の Undo は要らない: レイヤーごと消える)
+        }
+        std::vector<Layer> after = pic_->layers;
+        const uint64_t id = l.id;
+        after.insert(after.begin() + (pic_->IndexOf(pic_->current) + 1), std::move(l));
+        ChangeLayers(std::move(after), id, std::move(label));
+    }
+
+    void NewToneLayer() {
+        if (!pic_) return;
+        InsertToneLayer(MakeToneLayer(ToneKind::Dot, 30), nullptr, {}, 100, "新しいトーンのレイヤー");
+    }
+
+    // 選択範囲にトーンを貼る: 範囲の所を塗った、新しいトーンのレイヤー。
+    void ToneFromSelection() {
+        if (!pic_ || !Clip()) return;
+        const paint::IRect bounds = paint::MaskBounds(sel_);
+        if (bounds.Empty()) return;
+        InsertToneLayer(MakeToneLayer(ToneKind::Dot, 30), &sel_.v, bounds, 100, "選択範囲にトーンを貼る");
+    }
+
+    // 塗りつぶしの「トーンで塗る」の囲みを探す絵: 見えているレイヤーから、トーンのレイヤーを除いて重ねた 1 枚
+    // (網点はすき間だらけで、囲みにならない)。
+    paint::Raster FlattenWithoutTones() const {
+        Picture lines;
+        lines.width = pic_->width;
+        lines.height = pic_->height;
+        lines.dpi = pic_->dpi;
+        for (const Layer& l : pic_->layers) {
+            if (l.info.tone.kind == ToneKind::None) lines.layers.push_back(l);
+        }
+        return Flatten(lines);
     }
 
     // ---- 色を変える (docs/PAINT.md 4 章) ----------------------------------------------------------
@@ -1904,12 +2003,14 @@ private:
         const bool erase = tools_.tool == Tool::Eraser || (!pen.empty() && pen.back().eraser);  // (ペンの後ろの消しゴム)
         const Brush& b = CurrentBrush(Store().s, erase);
         // 筆 (BrushStroke.h): 紐の長さは画面のピクセル。かすれの筋の並びは線ごとに変える。
-        stroke_.Begin(b, painter_, layer.pixels.get(), PaintFor(layer, b.opacity, erase), 1.f / std::max(view_.zoom, 1e-3f), ++strokeSeed_);
+        stroke_.Begin(b, painter_, layer.pixels.get(), PaintFor(layer, b.opacity, erase), 1.f / std::max(view_.zoom, 1e-3f), ++strokeSeed_,
+                      ScatterImageFor(b));
         drag_ = Drag::Paint;
         dragLayer_ = layer.id;
         dragErase_ = erase;
         hasSample_ = false;
         speed_ = 0;
+        holdAt_ = c.Time();
         // このフレームの、押してからの点を全部 (押す前の動きは入れない)。無ければ押した所。
         if (!AddDownSamples(pen)) AddPoint(p, 1.f, c.In().mouseX, c.In().mouseY);
         MarkDirty(painter_.TakeDirty());
@@ -1949,17 +2050,26 @@ private:
         const FillSettings& fs = tools_.fill;
         paint::Raster flat;
         const paint::Raster* ref = layer.pixels.get();
-        if (fs.reference == FillReference::Visible) {
+        if (fs.tone) {
+            flat = FlattenWithoutTones();  // (トーンで塗る: いつも見えている線で囲みを探す)
+            ref = &flat;
+        } else if (fs.reference == FillReference::Visible) {
             flat = Flatten(*pic_);
             ref = &flat;
         }
         paint::IRect bounds;
         const std::vector<uint8_t> mask = paint::FloodMask(*ref, x, y, fs.tolerance, fs.expand, &bounds);
         if (bounds.Empty()) return;
-        painter_.Begin(layer.pixels.get(), PaintFor(layer, fs.opacity, false));
+        if (fs.tone && layer.info.tone.kind == ToneKind::None) {
+            InsertToneLayer(MakeToneLayer(fs.toneKind, fs.toneDensity), &mask, bounds, fs.opacity, "トーンで塗る");
+            return;
+        }
+        paint::MaskedPaint::Paint paint = PaintFor(layer, fs.opacity, false);
+        if (fs.tone) paint.color = {0, 0, 0, 255};  // (トーンのレイヤーには黒で塗る = 欄の濃さの網点)
+        painter_.Begin(layer.pixels.get(), paint);
         painter_.CoverMask(mask, bounds);
         MarkDirty(painter_.TakeDirty());
-        PushPixels(layer.id, painter_.End(), "塗りつぶし");
+        PushPixels(layer.id, painter_.End(), fs.tone ? "トーンで塗る" : "塗りつぶし");
     }
 
     void BeginShape(Layer& layer, Pt p, Drag kind, bool shift) {
@@ -2060,8 +2170,12 @@ private:
                 view_.panY += in.mouseDY;
                 if (!in.down[dragButton_]) drag_ = Drag::None;
                 break;
-            case Drag::Paint:
+            case Drag::Paint: {
                 AddDownSamples(in.pen);
+                // 止めていても濃くなる筆 (エアブラシ・スプレー): 経った時間の分だけ押す。
+                const double now = c.Time();
+                stroke_.Hold(static_cast<float>(now - holdAt_));
+                holdAt_ = now;
                 MarkDirty(painter_.TakeDirty());
                 if (c.KeyPressed(ui::Key::Escape)) {
                     CancelDrag();
@@ -2069,6 +2183,7 @@ private:
                     FinishPaint();
                 }
                 break;
+            }
             case Drag::Gradient: {
                 if (!grad_) {
                     drag_ = Drag::None;
@@ -2649,6 +2764,20 @@ private:
                 OpenBrushMenu(opsRect.x, opsRect.Bottom() + 2, eraser, eraser ? Store().s.eraserBrush : Store().s.penBrush);
             }
             if (w::Button(c, "illust.prefs", {opsRect.Right() + 6, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            // 散布の形が「画像」の筆: 形の画像を読む (と、今の画像の名前)。
+            const Brush& cur = CurrentBrush(Store().s, eraser);
+            if (cur.kind == BrushKind::Paint && cur.scatter.shape == ScatterShape::Image) {
+                const Rect row = ui::TakeBottom(area, 34);
+                const std::wstring pick = Tr(L"形の画像を読む…");
+                const Rect pr{row.x + 4, row.y + 3, w::ButtonWidth(c, pick), 28};
+                if (w::Button(c, "illust.brush.scatterImage", pr, pick)) {
+                    host_.PickFile(Tr(L"散布の形の画像"), Tr(L"画像 (.png・.jpg・.bmp・.gif)"), L"*.png;*.jpg;*.jpeg;*.bmp;*.gif", host_.GetProject().AssetsDir(),
+                                   [this, eraser](fs::path f) { LoadScatterImage(f, eraser); });
+                }
+                const std::wstring now = cur.scatter.image.empty() ? Tr(L"(画像がありません)") : Utf8ToWide(cur.scatter.imageName);
+                c.P().Text({pr.Right() + 8, row.y, std::max(0.f, row.Right() - pr.Right() - 12), row.h}, now,
+                           ui::TextStyle{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim});
+            }
             DrawBrushMenu(c);
         }
         if (const auto edit = inspector::Draw(c, settingsInspectors_[slot % settingsInspectors_.size()], area, std::span(&b, 1)); edit && b.type) {
@@ -2833,6 +2962,50 @@ private:
         Hint(TrF(L"筆を読み込みました: {}", Utf8ToWide(list.back().name)));
     }
 
+    // 散布の形の画像 (筆の scatter.image の PNG を読んだ絵。中身ごとに覚える)。形が「画像」でない・画像が無い: null。
+    const paint::Raster* ScatterImageFor(const Brush& b) {
+        if (b.scatter.shape != ScatterShape::Image || b.scatter.image.empty()) return nullptr;
+        const size_t key = std::hash<std::string>{}(b.scatter.image);
+        if (auto it = scatterImages_.find(key); it != scatterImages_.end()) return it->second ? &*it->second : nullptr;
+        if (scatterImages_.size() > 32) scatterImages_.clear();
+        std::optional<paint::Raster> r;
+        if (const auto png = DecodeBase64(b.scatter.image)) r = Decoder()(std::string_view(reinterpret_cast<const char*>(png->data()), png->size()));
+        if (!r) log::Error("筆「{}」の散布の形の画像を読めませんでした", b.name);
+        auto& slot = scatterImages_[key];
+        slot = std::move(r);
+        return slot ? &*slot : nullptr;
+    }
+
+    // 散布の形の画像を読む: 透明な縁を切り、長い辺を kScatterImageSide までに縮めて、筆に PNG で入れる (この PC の設定・.rmbrush にも入る)。
+    void LoadScatterImage(const fs::path& file, bool eraser) {
+        std::optional<paint::Raster> img = ReadPng(file);
+        if (!img) {
+            Hint(Tr(L"画像を読めませんでした (ログを見てください)。"));
+            return;
+        }
+        const paint::IRect box = paint::OpaqueBounds(*img);
+        if (box.Empty()) {
+            Hint(Tr(L"画像が全部透明です。形にする所 (透明でない所) のある画像を選んでください。"));
+            return;
+        }
+        paint::Raster cut(box.Width(), box.Height());
+        for (int y = 0; y < box.Height(); ++y) {
+            std::memcpy(cut.Row(y), img->Row(box.y0 + y) + static_cast<size_t>(box.x0) * 4, static_cast<size_t>(box.Width()) * 4);
+        }
+        const paint::Raster fitted = paint::ShrinkToFit(cut, kScatterImageSide);
+        const auto png = Encoder()(fitted);
+        if (!png) {
+            Hint(Tr(L"画像を読めませんでした (ログを見てください)。"));
+            return;
+        }
+        Brush& b = CurrentBrush(Store().s, eraser);
+        b.scatter.image = EncodeBase64(*png);
+        b.scatter.imageName = PathToUtf8(file.filename());
+        PrefsChanged();
+        Hint(TrF(L"散布の形にしました: {}", file.filename().wstring()));
+        log::Info("筆「{}」の散布の形: {} ({} x {})", b.name, PathToUtf8(file), fitted.Width(), fitted.Height());
+    }
+
     // 筆の線の見本の絵 (RenderBrushPreview。筆の値・大きさ・文字の色が変わったら作り直す)。
     ID2D1Bitmap* BrushThumb(ui::Context& c, const Brush& b, const Rect& r) {
         const int wpx = std::clamp(static_cast<int>(r.w * 2.f), 8, 1024), hpx = std::clamp(static_cast<int>(r.h * 2.f), 4, 256);
@@ -2847,7 +3020,7 @@ private:
         ID2D1DeviceContext* dc = c.P().DC();
         if (!dc) return nullptr;
         paint::Raster img(wpx, hpx);
-        RenderBrushPreview(b, img, color);
+        RenderBrushPreview(b, img, color, ScatterImageFor(b));
         std::vector<uint8_t> bytes(static_cast<size_t>(wpx) * hpx * 4);
         paint::ToPremultipliedBgra(img, img.Bounds(), bytes.data(), static_cast<size_t>(wpx) * 4);
         t.bitmap.Reset();
@@ -2900,12 +3073,13 @@ private:
     };
     std::optional<NewDialog> newDialog_;  // 新規作成のポップアップ (開いている間)
     static constexpr int kMaxGrow = 500;
+    enum class NumberAsk { Grow, Shrink, Dpi };  // 数を 1 つ聞く窓: 範囲を広げる / 狭める / 絵の解像度
     struct GrowDialog {
-        bool grow = true;
+        NumberAsk ask = NumberAsk::Grow;
         std::string pixels;
         bool focus = true;
     };
-    std::optional<GrowDialog> growDialog_;  // 範囲を広げる / 狭めるの窓
+    std::optional<GrowDialog> growDialog_;  // 範囲を広げる / 狭める・絵の解像度の窓
     std::optional<AdjustEdit> adjust_;      // 色を変える窓 (開いている間)
     std::string lastGrow_ = "4";            // 前に打ったピクセル数
     // 書き出し (エクスポート…の窓)。設定はプロジェクトごと・この PC (SaveView の "export")。ファイル名は絵を開くたびに絵の名前。
@@ -2968,7 +3142,8 @@ private:
     bool dragErase_ = false;
     Pt dragStart_, dragEnd_;
     paint::MaskedPaint painter_;
-    BrushStroke stroke_;          // ペン・消しゴムの 1 本 (筆: BrushStroke.h)
+    BrushStroke stroke_;
+    double holdAt_ = 0;           // 止めていても濃くなる筆: 前に時間を数えた時刻 (Context::Time)          // ペン・消しゴムの 1 本 (筆: BrushStroke.h)
     uint32_t strokeSeed_ = 0;     // かすれの筋の並び (線ごとに変える)
     Pt lastSample_;               // 前の点の画面の位置 (速さ)
     bool hasSample_ = false;
@@ -2979,6 +3154,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     };
     std::unordered_map<const Brush*, BrushThumbCache> brushThumbs_;
+    std::unordered_map<size_t, std::optional<paint::Raster>> scatterImages_;  // 散布の形の画像 (PNG の Base64 の hash ごと)
     w::Popup brushMenu_;  // 筆の操作のメニュー
     bool brushMenuEraser_ = false;
     int brushMenuIndex_ = -1;  // 筆の一覧の線の見本 (筆の値で作り直す)

@@ -4,6 +4,7 @@
 #include "rm_engine/illustration/editor/BrushSize.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace rm::illustration {
@@ -62,6 +63,7 @@ std::optional<std::string> SavePicture(const Picture& pic, const EncodePng& enco
     doc.Set("format", kIllustFormat);
     doc.Set("width", pic.width);
     doc.Set("height", pic.height);
+    doc.Set("dpi", pic.dpi);
     doc.Set("current", pic.current);
     json::Value layers = json::Value::MakeArray();
     for (const Layer& l : pic.layers) {
@@ -96,6 +98,7 @@ std::optional<Picture> LoadPicture(std::string_view bytes, const DecodePng& deco
     if (pic.width < 1 || pic.height < 1 || pic.width > paint::Raster::kMaxSide || pic.height > paint::Raster::kMaxSide) {
         return fail(std::format("絵の大きさ {} x {} は扱えません", pic.width, pic.height));
     }
+    pic.dpi = static_cast<int>(std::clamp<int64_t>(doc->Get("dpi").AsInt(kDefaultDpi), kMinDpi, kMaxDpi));
     for (const json::Value& o : doc->Get("layers").Items()) {
         if (!o.IsObject()) continue;
         Layer l;
@@ -156,8 +159,37 @@ void Composite(const Picture& pic, paint::Raster& out, paint::IRect r, const Lay
                                           over->pixels->Height() == l.pixels->Height()
                                       ? over->pixels
                                       : l.pixels.get();
-        paint::CompositeOver(out, *px, l.info.opacity / 100.f, r);
+        if (const auto tone = ToneStyleOf(l.info, pic.dpi)) {
+            paint::ToneOver(out, *px, *tone, l.info.opacity / 100.f, r);
+        } else {
+            paint::CompositeOver(out, *px, l.info.opacity / 100.f, r);
+        }
     }
+}
+
+std::optional<paint::ToneStyle> ToneStyleOf(const LayerInfo& info, int dpi) {
+    const LayerTone& t = info.tone;
+    paint::ToneStyle s;
+    switch (t.kind) {
+        case ToneKind::None: return std::nullopt;
+        case ToneKind::Dot: s.kind = paint::HalftoneKind::Dot; break;
+        case ToneKind::Square: s.kind = paint::HalftoneKind::Square; break;
+        case ToneKind::Line: s.kind = paint::HalftoneKind::Line; break;
+        case ToneKind::Cross: s.kind = paint::HalftoneKind::Cross; break;
+        case ToneKind::Sand: s.kind = paint::HalftoneKind::Sand; break;
+    }
+    s.period = t.unit == ToneUnit::Lpi ? paint::HalftonePeriod(static_cast<float>(dpi), t.lpi) : std::max(paint::kMinHalftonePeriod, t.pixels);
+    s.angle = t.angle;
+    s.density = std::clamp(t.density / 100.f, 0.f, 1.f);
+    auto byte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+    s.ink = {byte(t.color.r), byte(t.color.g), byte(t.color.b), 255};
+    return s;
+}
+
+paint::Raster LayerLook(const Layer& layer, int dpi) {
+    if (!layer.pixels) return {};
+    if (const auto tone = ToneStyleOf(layer.info, dpi)) return paint::ToneRaster(*layer.pixels, *tone);
+    return *layer.pixels;
 }
 
 paint::Raster Flatten(const Picture& pic) {

@@ -11,6 +11,8 @@
 //   TileEdit edit = paint.End();                  触ったタイル (64x64) の前と後 → Undo の 1 件
 //   edit.Apply(layer, false);                     描く前に戻す
 
+#include "core/paint/PaperGrain.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -116,9 +118,62 @@ struct DabForm {
     float dry = 0;
     float dirX = 1, dirY = 0;
     uint32_t seed = 0;
+    // 紙の目 (PaperGrain.h)。grainAmount 0: 使わない。grainScale: 紙の目の大きさ (1: 標準)。
+    GrainKind grain = GrainKind::None;
+    float grainAmount = 0;
+    float grainScale = 1;
 };
 // かすれの筋の数 (半径から)。
 int BristleCount(float radius);
+// 1 押しの形の濃さ (0..1。形・縁のにじみ・強さ・かすれ・紙の目)。1 押しごとに 1 度作り、ピクセルごとに呼ぶ。
+class DabShape {
+public:
+    explicit DabShape(const DabForm& f);
+    float operator()(int x, int y) const;  // ピクセル (x, y) の真ん中で
+    IRect Bounds() const;                  // 濃さが 0 でない所を囲む四角
+    // 丸・かすれなし・紙の目なし (MaskedPaint::Dab と同じ: 速い道を使える)。
+    bool Plain() const { return plain_; }
+
+private:
+    DabForm f_;
+    float a_ = 1, b_ = 1, soft_ = 1, ca_ = 1, sa_ = 0, dry_ = 0, strength_ = 1;
+    int bristles_ = 4;
+    bool plain_ = true;
+};
+// 色を混ぜる (乗算済みアルファで a → b へ t (0..1) だけ。透明の色が黒く混ざらない)。
+Rgba8 MixColor(Rgba8 a, Rgba8 b, float t);
+// 散布の形を 1 つ置く (MaskedPaint::StampImage。P3b)。
+struct StampForm {
+    float x = 0, y = 0;  // 形の真ん中
+    float size = 10;     // 形の長い方の辺の長さ (ピクセル)
+    float angle = 0;     // 回す角度 (ラジアン。時計回り)
+    Rgba8 tint{0, 0, 0, 255};  // 描く色で塗る: この色 / 画像の色のまま: 使わない
+    float light = 1.f;   // 画像の色のまま: 明るさに掛ける (ばらつき)
+    float strength = 1;  // 0..1
+};
+// 絵を、一番長い辺が maxSide 以下になるように縮める (面積の平均・乗算済みアルファ)。小さければそのまま写す。
+Raster ShrinkToFit(const Raster& src, int maxSide);
+
+// 縁を濃く (Paint::wetEdge) の、マスクに掛ける値: m はその所のマスク、nearMin はまわりのマスクの一番小さい値 (0..1)。
+// 縁 (まわりで下がる) は 1、線の中は 1 - 0.7 x wet。
+float WetEdgeFactor(float m, float nearMin, float wet);
+
+// 混ぜる筆 (MaskedPaint::MixDab。docs/PAINT.md 7 章): マスクを通さず、1 押しごとに絵の色を直に混ぜる。
+enum class MixMode : uint8_t {
+    Smudge,  // 指先: 前の 1 押しの所の色を引きずる
+    Blur,    // ぼかし: まわりの平均へ寄せる (引きずらない)
+    Blend,   // 色混ぜ: 筆の下の色を運びながら、塗った色どうしをなじませる
+    Pickup,  // 厚塗り: 描く色で塗りながら、下の色を拾って混ぜる (筆の絵の具が下の色に染まっていく)
+};
+// 1 本の線の間の混ぜる筆の状態。
+struct MixState {
+    MixMode mode = MixMode::Smudge;
+    float amount = 1.f;   // 1 押しの強さ (0..1)
+    float pickup = 0.f;   // 厚塗り: 1 押しごとに筆の絵の具を下の色へ寄せる割合 (0..1)
+    bool started = false;
+    float lastX = 0, lastY = 0;  // 前の 1 押し (指先)
+    float load[4] = {};          // 運ぶ色 (乗算済み 0..255。色混ぜ・厚塗り)
+};
 
 class MaskedPaint {
 public:
@@ -134,6 +189,11 @@ public:
         // 範囲選択 (絵と同じ大きさのマスク 0..255。null: 全部に描ける)。描く濃さに掛ける (範囲の外は変わらない)。
         // 描いている間、指している中身を変えない・消さないこと。
         const std::vector<uint8_t>* clip = nullptr;
+        // 下の色を混ぜる (0..1。水彩): 描く色を、描く前のその所の色へこの割合 (x 下の透明度) だけ寄せる。消しゴムには効かない。
+        float underMix = 0.f;
+        // 縁を濃く (0..1。水彩): 線の中ほど薄く、縁 (マスクが wetEdgeWidth ピクセル以内で下がる所) は濃いまま。
+        float wetEdge = 0.f;
+        int wetEdgeWidth = 3;
     };
     void Begin(Raster* target, Paint paint);
     bool Active() const { return target_ != nullptr; }
@@ -142,8 +202,14 @@ public:
     // 丸い筆の 1 押し。radius はピクセル (0.5 より小さくはしない)、hardness 0..1 (1: 縁だけ 1 ピクセルのにじみ)、
     // strength 0..1 (筆圧の濃さ)。
     void Dab(float cx, float cy, float radius, float hardness, float strength);
-    // 形のある 1 押し (平たい・かすれ)。丸・かすれなしは Dab と同じ。
+    // 形のある 1 押し (平たい・かすれ・紙の目)。丸・かすれなし・紙の目なしは Dab と同じ。
     void ShapedDab(const DabForm& f);
+    // 混ぜる筆の 1 押し (MixState)。マスクを使わず絵を直に変える (同じ 1 本でマスクの描き方と混ぜない)。
+    // 強さは f の濃さ x s.amount x 範囲 (Paint::opacity は使わない)。透明の所を守る は透明度を変えない。消す は使わない。
+    void MixDab(const DabForm& f, MixState& s);
+    // 散布の形を 1 つ置く (マスクを使わず直に重ねる: 重なった形は濃くなる)。image の透明度が形。imageColor: 画像の色
+    // のまま (false: f.tint で塗る)。濃さは image の透明度 x f.strength x Paint::opacity x 範囲。消す・透明の所を守る に従う。
+    void StampImage(const Raster& image, const StampForm& f, bool imageColor);
     // 塗った四角 / 楕円 (縁はピクセルにかかる面積でなめらかに)。
     void FillRect(float x0, float y0, float x1, float y1);
     void FillEllipse(float cx, float cy, float rx, float ry);

@@ -73,6 +73,100 @@ std::vector<Brush> PenBrushes() {
         b.correction.stabilizer = 0;
         v.push_back(b);
     }
+    // 紙の目と混ざりの筆 (P3。2026-12-20。NEXT_DESIGN 17-e)。
+    {
+        Brush b = Make("pencil", TrKey(L"鉛筆"), 4.f, 70, {true, 60, true});
+        b.texture.grain = PaperGrain::Drawing;
+        b.texture.grainStrength = 70;
+        b.opacity = 90;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("colorpencil", TrKey(L"色鉛筆"), 7.f, 50, {true, 70, true});
+        b.texture.grain = PaperGrain::Drawing;
+        b.texture.grainStrength = 80;
+        b.opacity = 85;
+        b.density = 60;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("crayon", TrKey(L"クレヨン・パステル"), 24.f, 60, {true, 50, true});
+        b.texture.grain = PaperGrain::Rough;
+        b.texture.grainStrength = 85;
+        b.texture.grainScale = 150;
+        b.dry = 15;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("airbrush", TrKey(L"エアブラシ"), 80.f, 0, {false, 100, true});
+        b.density = 8;
+        b.buildUp = true;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("spray", TrKey(L"スプレー"), 60.f, 100, {false, 100, true});
+        b.texture.spray = true;
+        b.texture.sprayCount = 24;
+        b.texture.spraySize = 5;
+        b.spacing = 50;
+        b.buildUp = true;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("watercolor", TrKey(L"水彩筆"), 30.f, 40, {true, 30, false});
+        b.opacity = 60;
+        b.mix.underMix = 30;
+        b.mix.wetEdge = 60;
+        b.texture.grain = PaperGrain::Watercolor;
+        b.texture.grainStrength = 25;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("oil", TrKey(L"厚塗り"), 24.f, 80, {true, 40, false});
+        b.mix.pickup = 50;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("blend", TrKey(L"色混ぜ"), 30.f, 30, {false, 100, true});
+        b.kind = BrushKind::Blend;
+        b.opacity = 60;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("blur", TrKey(L"ぼかし"), 40.f, 0, {false, 100, true});
+        b.kind = BrushKind::Blur;
+        b.opacity = 60;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    }
+    {
+        Brush b = Make("smudge", TrKey(L"指先"), 20.f, 30, {false, 100, true});
+        b.kind = BrushKind::Smudge;
+        b.opacity = 80;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    }
+    // 散布 (P3b。2026-12-20)。形は描く色で塗る (緑の葉なら描く色を緑に)。
+    auto scatter = [&](const char* id, const wchar_t* title, ScatterShape shape, float size, int spacing, int spread, int sizeJitter, int angleJitter,
+                       int hue, int light) {
+        Brush b = Make(id, title, size, 100, {true, 50, false});
+        b.scatter.shape = shape;
+        b.scatter.spread = spread;
+        b.scatter.sizeJitter = sizeJitter;
+        b.scatter.angleJitter = angleJitter;
+        b.scatter.hueJitter = hue;
+        b.scatter.lightJitter = light;
+        b.spacing = spacing;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    };
+    scatter("scatter_leaf", TrKey(L"散布 (葉)"), ScatterShape::Leaf, 30.f, 70, 120, 50, 180, 6, 30);
+    scatter("scatter_star", TrKey(L"散布 (星)"), ScatterShape::Star, 20.f, 90, 180, 70, 40, 0, 20);
+    scatter("scatter_petal", TrKey(L"散布 (花びら)"), ScatterShape::Petal, 24.f, 80, 150, 50, 180, 4, 25);
+    scatter("scatter_grass", TrKey(L"散布 (草)"), ScatterShape::Grass, 40.f, 20, 60, 45, 20, 4, 30);
     return v;
 }
 

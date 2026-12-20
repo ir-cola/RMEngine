@@ -5,6 +5,7 @@
 
 #include "core/paint/Adjust.h"
 #include "core/paint/Gradient.h"
+#include "core/paint/Halftone.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Selection.h"
 #include "core/paint/PaintTransform.h"
@@ -888,3 +889,427 @@ RM_TEST(PaintPressureCurveNormalize) {
     CHECK(capped.back().x == 1.f);
 }
 
+
+// 紙の目 (Grain.h): 0..1・同じ所は同じ値・種類ごとにむらがある・1 押しの濃さを削る式。
+RM_TEST(PaintGrain) {
+    for (const GrainKind k : {GrainKind::Drawing, GrainKind::Canvas, GrainKind::Watercolor, GrainKind::Rough}) {
+        float lo = 1.f, hi = 0.f;
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const float g = GrainAt(k, x + 0.5f, y + 0.5f);
+                CHECK(g >= 0.f && g <= 1.f);
+                lo = std::min(lo, g), hi = std::max(hi, g);
+            }
+        }
+        CHECK(hi - lo > 0.4f);  // (でこぼこがある)
+        CHECK(GrainAt(k, 12.5f, 30.5f) == GrainAt(k, 12.5f, 30.5f));
+        CHECK(GrainAt(k, 12.5f, 30.5f, 2.f) == GrainAt(k, 6.25f, 15.25f));  // (大きさ 2 = 半分の所の値)
+    }
+    CHECK(GrainAt(GrainKind::None, 3, 4) == 1.f);
+    // 強さ 0 は削らない・結果は c 以下・山 (g=1) で濃い (c=1) なら 1・くぼみ (g=0) で薄い所は 0。
+    CHECK(GrainCoverage(0.4f, 0.1f, 0.f) == 0.4f);
+    CHECK(GrainCoverage(1.f, 1.f, 1.f) == 1.f);
+    CHECK(GrainCoverage(0.5f, 0.f, 1.f) == 0.f);
+    float last = -1.f;
+    for (int i = 0; i <= 10; ++i) {
+        const float v = GrainCoverage(0.6f, i / 10.f, 0.8f);
+        CHECK(v <= 0.6f + 1e-6f && v >= last - 1e-6f);  // (山ほど濃い)
+        last = v;
+    }
+    // 強く描くほど、くぼみまで入る。
+    CHECK(GrainCoverage(1.f, 0.4f, 1.f) > GrainCoverage(0.7f, 0.4f, 1.f));
+}
+
+// 紙の目のある 1 押しは、ない 1 押しより薄い所がある。同じ所に押すと同じ (紙はずれない)。
+RM_TEST(PaintGrainDab) {
+    auto total = [](const Raster& r) {
+        long long n = 0;
+        for (int y = 0; y < r.Height(); ++y) {
+            for (int x = 0; x < r.Width(); ++x) n += r.At(x, y).a;
+        }
+        return n;
+    };
+    DabForm f;
+    f.x = f.y = 32;
+    f.radius = 20;
+    f.hardness = 0.8f;
+    f.strength = 0.7f;
+    Raster plain(64, 64), grainy(64, 64), again(64, 64);
+    MaskedPaint p;
+    p.Begin(&plain, {});
+    p.ShapedDab(f);
+    (void)p.End();
+    f.grain = GrainKind::Drawing;
+    f.grainAmount = 1.f;
+    p.Begin(&grainy, {});
+    p.ShapedDab(f);
+    (void)p.End();
+    p.Begin(&again, {});
+    p.ShapedDab(f);
+    (void)p.End();
+    CHECK(total(grainy) < total(plain) * 9 / 10);
+    CHECK(total(grainy) > 0);
+    CHECK(grainy.Bytes() == again.Bytes());
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) CHECK(grainy.At(x, y).a <= plain.At(x, y).a);
+    }
+}
+
+// 散らす (スプレー): 粒は筆の丸の中・同じ番号は同じ所・別の 1 押しは別の所・粒は小さい。
+RM_TEST(PaintSprayDots) {
+    TipStyle s;
+    s.sprayCount = 30;
+    s.spraySize = 0.1f;
+    s.seed = 7;
+    Dab d;
+    d.x = 100, d.y = 50, d.radius = 20, d.index = 3;
+    int moved = 0;
+    for (int i = 0; i < s.sprayCount; ++i) {
+        const DabForm a = SprayDot(s, d, i), b = SprayDot(s, d, i);
+        CHECK(a.x == b.x && a.y == b.y && a.radius == b.radius);
+        CHECK(std::hypot(a.x - d.x, a.y - d.y) <= d.radius + 1e-3f);
+        CHECK(a.radius >= 0.5f && a.radius <= d.radius * 0.1f * 1.4f + 1e-3f);
+        Dab e = d;
+        e.index = 4;
+        const DabForm c = SprayDot(s, e, i);
+        moved += c.x != a.x || c.y != a.y;
+    }
+    CHECK(moved > 25);
+    // 粒々: 描くと筆の丸の一部だけに色が付く。
+    Raster r(200, 100);
+    MaskedPaint p;
+    p.Begin(&r, {});
+    FormTip(s).Stamp(p, d);
+    (void)p.End();
+    int inked = 0;
+    for (int y = 30; y < 70; ++y) {
+        for (int x = 80; x < 120; ++x) inked += r.At(x, y).a > 0;
+    }
+    CHECK(inked > 20 && inked < 900);  // (丸の全部は約 1257)
+}
+
+// 縁を濃く (水彩): 線の中は薄く、縁は濃いまま。下の色を混ぜる: 描く色が下の色へ寄る。
+RM_TEST(PaintWetEdgeAndUnderMix) {
+    CHECK(WetEdgeFactor(1.f, 0.f, 1.f) == 1.f);
+    CHECK(std::abs(WetEdgeFactor(1.f, 1.f, 1.f) - 0.3f) < 1e-5f);
+    CHECK(WetEdgeFactor(1.f, 1.f, 0.f) == 1.f);
+    Raster r(80, 40);
+    MaskedPaint::Paint how;
+    how.wetEdge = 1.f;
+    how.wetEdgeWidth = 4;
+    MaskedPaint p;
+    p.Begin(&r, how);
+    for (int x = 10; x <= 70; x += 2) p.Dab(static_cast<float>(x), 20, 12, 1, 1);
+    (void)p.End();
+    CHECK(r.At(40, 20).a < 120);           // (真ん中は薄い)
+    CHECK(r.At(40, 9).a > r.At(40, 20).a);  // (縁は濃い)
+    // 下の色を混ぜる: 青の上に赤を半分混ぜて描くと、赤と青の間の色。
+    Raster blue(10, 10, {0, 0, 255, 255});
+    MaskedPaint::Paint red;
+    red.color = {255, 0, 0, 255};
+    red.underMix = 0.5f;
+    p.Begin(&blue, red);
+    p.Dab(5, 5, 4, 1, 1);
+    (void)p.End();
+    const Rgba8 c = blue.At(5, 5);
+    CHECK(c.r > 100 && c.r < 160 && c.b > 100 && c.b < 160 && c.a == 255);
+}
+
+// 混ぜる筆 (MixDab): 色の混ぜ方・指先は引きずる・ぼかしは境目をなだらかに・厚塗りは下の色を拾う・Undo で戻る。
+RM_TEST(PaintMixDab) {
+    // 乗算済みで混ぜる: 透明と赤の真ん中は、半分透けた赤 (黒ずまない)。
+    const Rgba8 half = MixColor({0, 0, 0, 0}, {255, 0, 0, 255}, 0.5f);
+    CHECK(half.r == 255 && half.g == 0 && half.a >= 127 && half.a <= 128);
+    CHECK(MixColor({1, 2, 3, 4}, {9, 9, 9, 9}, 0.f) == (Rgba8{1, 2, 3, 4}));
+
+    // 左が赤・右が透明。左から右へ指先でなぞると、右に赤が引きずられる。
+    auto halfRed = [] {
+        Raster r(60, 20);
+        for (int y = 0; y < 20; ++y) {
+            for (int x = 0; x < 30; ++x) r.Set(x, y, {255, 0, 0, 255});
+        }
+        return r;
+    };
+    Raster smudge = halfRed();
+    const Raster original = smudge;
+    MaskedPaint p;
+    p.Begin(&smudge, {});
+    MixState s;
+    s.mode = MixMode::Smudge;
+    s.amount = 0.9f;
+    DabForm f;
+    f.radius = 6, f.hardness = 0.5f, f.y = 10;
+    for (float x = 20; x <= 44; x += 1.f) {
+        f.x = x;
+        p.MixDab(f, s);
+    }
+    CHECK(smudge.At(36, 10).a > 60 && smudge.At(36, 10).r == 255);
+    // Undo で元に戻る。
+    TileEdit edit = p.End();
+    CHECK(!edit.Empty());
+    edit.Apply(smudge, false);
+    CHECK(smudge == original);
+
+    // ぼかし: 境目の両側が中間に・遠くは変わらない。
+    Raster blur = halfRed();
+    p.Begin(&blur, {});
+    MixState b;
+    b.mode = MixMode::Blur;
+    b.amount = 1.f;
+    f.x = 30, f.radius = 8, f.hardness = 1;
+    p.MixDab(f, b);
+    (void)p.End();
+    CHECK(blur.At(28, 10).a < 255 && blur.At(31, 10).a > 0);
+    CHECK(blur.At(5, 10).a == 255 && blur.At(55, 10).a == 0);
+
+    // 厚塗り: 白の上を黒で塗ると、拾った白が混ざって後ろほど明るくなる (拾わなければ黒のまま)。
+    auto oil = [&](float pickup) {
+        Raster white(120, 20, {255, 255, 255, 255});
+        MaskedPaint q;
+        MaskedPaint::Paint how;
+        how.color = {0, 0, 0, 255};
+        q.Begin(&white, how);
+        MixState m;
+        m.mode = MixMode::Pickup;
+        m.amount = 1.f;
+        m.pickup = pickup;
+        DabForm g;
+        g.radius = 5, g.hardness = 1, g.y = 10;
+        for (float x = 10; x <= 110; x += 2.f) {
+            g.x = x;
+            q.MixDab(g, m);
+        }
+        (void)q.End();
+        return white;
+    };
+    const Raster none = oil(0.f), picked = oil(0.2f);
+    CHECK(none.At(100, 10).r == 0);
+    CHECK(picked.At(100, 10).r > picked.At(12, 10).r + 40);
+    CHECK(picked.At(100, 10).a == 255);
+
+    // 透明の所を守る: 透明度は変わらない。
+    Raster locked = halfRed();
+    MaskedPaint::Paint keep;
+    keep.lockAlpha = true;
+    p.Begin(&locked, keep);
+    MixState lk;
+    lk.mode = MixMode::Smudge;
+    lk.amount = 1.f;
+    f.radius = 6;
+    for (float x = 40; x >= 20; x -= 1.f) {
+        f.x = x;
+        p.MixDab(f, lk);
+    }
+    (void)p.End();
+    for (int x = 0; x < 60; ++x) CHECK(locked.At(x, 10).a == original.At(x, 10).a);
+}
+
+// 散布の形 (P3b): 真ん中は形の中・角は外・形ごとに違う・縮めても形が残る。
+RM_TEST(PaintStampShapes) {
+    std::vector<Raster> made;
+    for (const StampShape s : {StampShape::Leaf, StampShape::Star, StampShape::Petal, StampShape::Grass, StampShape::Circle, StampShape::Heart}) {
+        const Raster r = MakeStampShape(s, 64);
+        CHECK(r.Width() == 64 && r.Height() == 64);
+        CHECK(r.At(0, 0).a == 0 && r.At(63, 0).a == 0 && r.At(0, 63).a == 0 && r.At(63, 63).a == 0);
+        int inside = 0;
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 0; x < 64; ++x) inside += r.At(x, y).a > 128;
+        }
+        CHECK(inside > 150 && inside < 64 * 64 * 0.85);
+        CHECK(r.At(32, 32).r == 255 || r.At(32, 32).a == 0);  // (白)
+        for (const Raster& o : made) CHECK(!(o == r));
+        made.push_back(r);
+    }
+    CHECK(MakeStampShape(StampShape::Circle, 64).At(32, 32).a == 255);
+    CHECK(MakeStampShape(StampShape::Star, 64).At(32, 6).a > 0);  // (星の角が上)
+    // 縮める: 長い辺が上限に・小さい絵はそのまま・半分透けた所は半分。
+    const Raster big = MakeStampShape(StampShape::Circle, 100);
+    const Raster shrunk = ShrinkToFit(big, 25);
+    CHECK(shrunk.Width() == 25 && shrunk.Height() == 25 && shrunk.At(12, 12).a == 255 && shrunk.At(0, 0).a == 0);
+    CHECK(ShrinkToFit(shrunk, 50) == shrunk);
+    Raster half(4, 2);
+    half.Set(0, 0, {255, 0, 0, 255});
+    half.Set(1, 0, {255, 0, 0, 255});
+    half.Set(0, 1, {255, 0, 0, 255});
+    half.Set(1, 1, {255, 0, 0, 255});
+    const Raster h1 = ShrinkToFit(half, 2);
+    CHECK(h1.Width() == 2 && h1.Height() == 1 && h1.At(0, 0) == (Rgba8{255, 0, 0, 255}) && h1.At(1, 0).a == 0);
+    const Raster h2 = ShrinkToFit(half, 1);
+    CHECK(h2.At(0, 0).r == 255 && h2.At(0, 0).a >= 127 && h2.At(0, 0).a <= 128);  // (透明と混ぜても黒ずまない)
+}
+
+// 散布のばらつき: 同じ番号は同じ・散らばりの中・大きさは小さくなる向きだけ・線の向き・色のばらつき。
+RM_TEST(PaintScatterStamp) {
+    ScatterStyle s;
+    s.spread = 1.5f;
+    s.sizeJitter = 0.5f;
+    s.hueJitter = 0.2f;
+    s.lightJitter = 0.4f;
+    s.seed = 9;
+    Dab d;
+    d.x = 50, d.y = 50, d.radius = 10, d.index = 2, d.dirX = 0, d.dirY = 1;
+    int moved = 0, colors = 0;
+    for (int i = 0; i < 20; ++i) {
+        const StampForm a = ScatterStamp(s, d, {200, 60, 60, 255}, i), b = ScatterStamp(s, d, {200, 60, 60, 255}, i);
+        CHECK(a.x == b.x && a.y == b.y && a.size == b.size && a.angle == b.angle && a.tint == b.tint);
+        CHECK(std::hypot(a.x - d.x, a.y - d.y) <= 15.f + 1e-3f);
+        CHECK(a.size <= 20.f + 1e-4f && a.size >= 10.f - 1e-4f);
+        CHECK(a.tint.a == 255);
+        moved += std::hypot(a.x - d.x, a.y - d.y) > 1.f;
+        colors += !(a.tint == Rgba8{200, 60, 60, 255});
+    }
+    CHECK(moved > 15 && colors > 15);
+    // ばらつきなし: 線の上・同じ大きさ・同じ色。線の向きに合わせる: 下へ進む線なら形の上は下 (180 度)。
+    ScatterStyle plain;
+    plain.spread = 0;
+    plain.followLine = true;
+    const StampForm p = ScatterStamp(plain, d, {10, 20, 30, 200}, 0);
+    CHECK(p.x == 50 && p.y == 50 && p.size == 20.f && p.tint.a == 200);
+    CHECK(std::abs(p.tint.r - 10) <= 1 && std::abs(p.tint.g - 20) <= 1 && std::abs(p.tint.b - 30) <= 1);
+    CHECK(std::abs(std::abs(p.angle) - 3.14159265f) < 1e-4f);
+    d.dirX = 1, d.dirY = 0;
+    CHECK(std::abs(ScatterStamp(plain, d, {}, 0).angle - 1.5707963f) < 1e-4f);  // (右へ進む線: 90 度)
+}
+
+// 形を置く (StampImage): 描く色で塗る / 画像の色のまま・回す・重ねると濃くなる・消す・透明の所を守る・範囲・Undo。
+RM_TEST(PaintStampImage) {
+    Raster img(20, 10);  // 左半分が赤・右半分が青 (横長)
+    for (int y = 0; y < 10; ++y) {
+        for (int x = 0; x < 20; ++x) img.Set(x, y, x < 10 ? Rgba8{255, 0, 0, 255} : Rgba8{0, 0, 255, 255});
+    }
+    StampForm f;
+    f.x = 50, f.y = 50, f.size = 40, f.tint = {0, 200, 0, 255};
+    Raster a(100, 100);
+    MaskedPaint p;
+    p.Begin(&a, {});
+    p.StampImage(img, f, false);
+    TileEdit e = p.End();
+    CHECK(a.At(40, 50) == (Rgba8{0, 200, 0, 255}) && a.At(60, 50) == (Rgba8{0, 200, 0, 255}));  // (描く色)
+    CHECK(a.At(50, 25).a == 0);  // (横長: 上は空)
+    e.Apply(a, false);
+    CHECK(a.At(40, 50).a == 0);
+    p.Begin(&a, {});
+    p.StampImage(img, f, true);
+    (void)p.End();
+    CHECK(a.At(40, 50) == (Rgba8{255, 0, 0, 255}) && a.At(60, 50) == (Rgba8{0, 0, 255, 255}));  // (画像の色)
+    // 90 度回すと縦長: 上が赤 (左だった所)、下が青。
+    Raster r(100, 100);
+    f.angle = 1.5707963f;
+    p.Begin(&r, {});
+    p.StampImage(img, f, true);
+    (void)p.End();
+    CHECK(r.At(50, 40).r == 255 && r.At(50, 60).b == 255 && r.At(30, 50).a == 0);
+    // 半分の濃さを 2 回置くと濃くなる。
+    Raster h(100, 100);
+    f.angle = 0, f.strength = 0.5f;
+    p.Begin(&h, {});
+    p.StampImage(img, f, false);
+    const uint8_t once = h.At(40, 50).a;
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(once >= 126 && once <= 129 && h.At(40, 50).a > once + 50);
+    // 消す: 置いた形の所が透明に。透明の所を守る: 透明度は変わらない。
+    Raster full(100, 100, {9, 9, 9, 255});
+    MaskedPaint::Paint erase;
+    erase.erase = true;
+    f.strength = 1;
+    p.Begin(&full, erase);
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(full.At(40, 50).a == 0 && full.At(5, 5).a == 255);
+    Raster lock(100, 100);
+    lock.Set(40, 50, {0, 0, 0, 100});
+    MaskedPaint::Paint keep;
+    keep.lockAlpha = true;
+    p.Begin(&lock, keep);
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(lock.At(40, 50).a == 100 && lock.At(40, 50).g == 200 && lock.At(42, 50).a == 0);
+    // 範囲選択の外には置かない。
+    std::vector<uint8_t> clip(100 * 100, 0);
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < 50; ++x) clip[static_cast<size_t>(y) * 100 + x] = 255;
+    }
+    Raster c(100, 100);
+    MaskedPaint::Paint clipped;
+    clipped.clip = &clip;
+    p.Begin(&c, clipped);
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(c.At(40, 50).a == 255 && c.At(60, 50).a == 0);
+}
+
+// トーンの網点 (core/paint/Halftone。NEXT_DESIGN 17-d): 線数と dpi・描いた濃さ・広い所の平均が濃さ・合成。
+RM_TEST(PaintHalftone) {
+    CHECK(std::abs(HalftonePeriod(350, 60) - 350.f / 60.f) < 1e-4f);
+    CHECK(HalftonePeriod(72, 60) == kMinHalftonePeriod);  // (細かすぎる網点は作らない)
+    CHECK(HalftonePeriod(350, 0) == kMinHalftonePeriod);
+    CHECK(ToneDarkness({0, 0, 0, 255}) > 0.999f);
+    CHECK(ToneDarkness({255, 255, 255, 255}) < 0.001f);
+    CHECK(ToneDarkness({0, 0, 0, 0}) == 0.f);
+    CHECK(std::abs(ToneDarkness({0, 0, 0, 128}) - 128.f / 255.f) < 1e-4f);
+    auto average = [](HalftoneKind k, float d) {
+        double sum = 0;
+        for (int y = 0; y < 160; ++y) {
+            for (int x = 0; x < 160; ++x) sum += HalftoneInk(k, 10.f, 45.f, x + 0.5f, y + 0.5f, d);
+        }
+        return static_cast<float>(sum / (160.0 * 160.0));
+    };
+    for (const HalftoneKind k : {HalftoneKind::Dot, HalftoneKind::Square, HalftoneKind::Line, HalftoneKind::Cross, HalftoneKind::Sand}) {
+        float last = 0;
+        for (const float d : {0.2f, 0.4f, 0.6f, 0.8f}) {
+            const float a = average(k, d);
+            CHECK(std::abs(a - d) < 0.05f);
+            CHECK(a > last);  // (濃いほど濃い)
+            last = a;
+        }
+        CHECK(HalftoneInk(k, 10.f, 45.f, 3.5f, 7.5f, 0.f) == 0.f);
+        CHECK(HalftoneInk(k, 10.f, 45.f, 3.5f, 7.5f, 1.f) == 1.f);
+        CHECK(HalftoneInk(k, 10.f, 45.f, 13.5f, 2.5f, 0.3f) == HalftoneInk(k, 10.f, 45.f, 13.5f, 2.5f, 0.3f));  // 同じ所はいつも同じ
+    }
+    // 丸の網点: マスの中心は黒・角は白 (薄いとき)。濃いとき (50% を越える) は角が白い穴。
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 5.f, 5.f, 0.3f) == 1.f);
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 0.2f, 0.2f, 0.3f) == 0.f);
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 0.2f, 0.2f, 0.9f) == 0.f);
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 2.5f, 5.f, 0.9f) == 1.f);
+
+    // 1 点: 透明は透明・インクの色・濃さは描いた濃さ x レイヤーの濃さ。
+    ToneStyle st;
+    st.kind = HalftoneKind::Line;
+    st.period = 10.f;
+    st.angle = 0.f;
+    st.density = 0.5f;
+    st.ink = {200, 0, 0, 255};
+    CHECK(TonePixel(st, {0, 0, 0, 0}, 0, 5).a == 0);
+    CHECK(TonePixel(st, {0, 0, 0, 255}, 0, 5) == (Rgba8{200, 0, 0, 255}));  // (線の真ん中)
+    CHECK(TonePixel(st, {0, 0, 0, 255}, 0, 0).a == 0);                       // (線と線の間)
+    CHECK(TonePixel(st, {255, 255, 255, 255}, 0, 5).a == 0);                 // 白で描いた所は網点なし
+
+    // 合成: 白の上に、黒で塗ったトーンのレイヤー (濃さ 30%) -> 平均の暗さは 30% くらい。描いていない所はそのまま。
+    Raster dst(80, 80, {255, 255, 255, 255});
+    Raster src(80, 80);
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 40; ++x) src.Set(x, y, {0, 0, 0, 255});
+    }
+    ToneStyle dot;
+    dot.period = 8.f;
+    dot.density = 0.3f;
+    ToneOver(dst, src, dot, 1.f, dst.Bounds());
+    double dark = 0;
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 40; ++x) dark += 1.0 - dst.At(x, y).r / 255.0;
+    }
+    CHECK(std::abs(dark / (80.0 * 40.0) - 0.3) < 0.05);
+    bool rightWhite = true;
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 40; x < 80; ++x) rightWhite = rightWhite && dst.At(x, y) == (Rgba8{255, 255, 255, 255});
+    }
+    CHECK(rightWhite);
+    const Raster look = ToneRaster(src, dot);
+    CHECK(look.Width() == 80 && look.At(60, 40).a == 0);
+    bool solid = false;
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 40; ++x) solid = solid || look.At(x, y) == (Rgba8{0, 0, 0, 255});
+    }
+    CHECK(solid);  // (網点の真ん中は黒)
+}
