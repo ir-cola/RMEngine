@@ -107,6 +107,9 @@ MeshData FloorPlane() {
     return m;
 }
 
+// シャドウマップと向きの地図を描くときの斜面のずらし (SlopeScaledDepthBias。向きの地図の割合を焼くときに戻す: ReachBakeConstants)。
+constexpr float kMapSlopeBias = 1.5f;
+
 // 1 種類のシャドウマップ: 大きさ `size` ピクセルのタイルを 1 枚のテクスチャーに並べたもの (1 行に最大 4 つ)。
 // と、各タイルが今持っているもの (光の行列と、そこに描いたものの指紋)。指紋が変わっていない
 // タイルは描き直さない - そのデバイスのどのレンダラーでも。
@@ -130,6 +133,14 @@ struct ShadowMaps {
 // 取り合って交互に全部描き直していた - docs/FIX_LIST.md 1)。要る数のタイルだけ作る。
 struct Renderer::OwnMaps {
     ShadowMaps direction;
+    // 向きの地図と同じ並びの「まわりが開いている割合」(RenderFrame::mapReach。R32G32_UINT: kDirectionMapHlsl の directionReach) と、
+    // 各タイルが焼いた時の地図の指紋 (direction.holds と同じなら焼き直さない。0: 焼いていない) と、焼いた時の半径と柔らかさ。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> reach;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> reachSrv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> reachUav;
+    uint32_t reachWidth = 0, reachHeight = 0;
+    std::vector<uint64_t> reachHolds;
+    float reachRadius = 0, reachSoft = 0;
 };
 
 struct SkyProgram {
@@ -354,6 +365,7 @@ struct Renderer::Shared {
     // 入口 `entry` (MeshPS / TerrainPS) のピクセルシェーダー (プラグインの手 `surface` 入り)。作れない: MeshPS は手の無い物、
     // ほかは null。
     ID3D11PixelShader* PsFor(std::string_view entry, std::string_view surface);
+    std::string SurfaceText(std::string_view surface) const;
     // 材質のシェーダーの MeshPS (プラグインの手 `surface` 入り)。作れない: null と *error (1 回だけ作ろうとする)。
     ID3D11PixelShader* MaterialPs(const MaterialProgram& program, std::string_view surface, std::string* error = nullptr);
     // 速度の絵の物のパス (Velocity.h): シェーダー・cbuffer Velocity (b9)・少し手前へ寄せるラスタライザー (場面の深度と同じ所が
@@ -526,7 +538,7 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
     rd.MultisampleEnable = TRUE;
     D3D11_RASTERIZER_DESC sd = rd;
     sd.MultisampleEnable = FALSE;
-    sd.SlopeScaledDepthBias = 1.5f;  // 光から斜めに見える面は、より奥に押す
+    sd.SlopeScaledDepthBias = kMapSlopeBias;  // 光から斜めに見える面は、より奥に押す
     D3D11_RASTERIZER_DESC fd = rd;  // 床の影 (floorRaster): 深度 (24 ビット) で 1000 刻みと、斜めに見るほど少し多く奥へ
     fd.DepthBias = 1000;
     fd.SlopeScaledDepthBias = 1.f;
@@ -644,6 +656,12 @@ bool Renderer::Shared::EnsureMaps(ShadowMaps& maps, uint32_t tiles, uint32_t siz
     return true;
 }
 
+// 面の塗りのテキスト: この機械で向きの地図の割合を焼けるなら kMapReachDefine を前に (Renderer::Init の reachCs_ と同じ条件)。
+std::string Renderer::Shared::SurfaceText(std::string_view surface) const {
+    const bool bakes = device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0;
+    return (bakes ? std::string(kMapReachDefine) : std::string()) + std::string(surface);
+}
+
 ID3D11PixelShader* Renderer::Shared::PsFor(std::string_view entry, std::string_view surface) {
     const bool mesh = entry == "MeshPS";
     if (mesh && surface.empty()) return meshPs.Get();
@@ -654,7 +672,8 @@ ID3D11PixelShader* Renderer::Shared::PsFor(std::string_view entry, std::string_v
     Ptr<ID3DBlob> code;
     std::string error;
     const std::string name(entry);
-    if (!Compile(surface.empty() ? ShaderText() : RendererShaderText(surface), surface.empty() ? "space3d" : "surface", name.c_str(), "ps_4_0", code, &error) ||
+    if (!Compile(surface.empty() ? ShaderText() : RendererShaderText(SurfaceText(surface)), surface.empty() ? "space3d" : "surface", name.c_str(), "ps_4_0", code,
+                 &error) ||
         FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) {
         if (mesh) {
             log::Error("面の塗りに足すシェーダーを作れません (塗りはそのまま): {}", error);
@@ -673,7 +692,7 @@ ID3D11PixelShader* Renderer::Shared::MaterialPs(const MaterialProgram& program, 
     Ptr<ID3D11PixelShader>& ps = program.ps[key];  // (失敗したら null: もう試さない)
     Ptr<ID3DBlob> code;
     std::string why;
-    if (!Compile(RendererShaderText(surface, program.text), "material", "MeshPS", "ps_4_0", code, &why) ||
+    if (!Compile(RendererShaderText(surface.empty() ? std::string() : SurfaceText(surface), program.text), "material", "MeshPS", "ps_4_0", code, &why) ||
         FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) {
         if (why.empty()) why = "材質のシェーダーを GPU に載せられませんでした";
         if (error) *error = why;
@@ -772,6 +791,8 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     cloudSent_.clear();
     width_ = height_ = 0;
     morphCs_.Reset();
+    reachCs_.Reset();
+    reachCb_.Reset();
     morphActive_.Reset();
     morphCb_.Reset();
     morphActiveView_.Reset();
@@ -802,6 +823,17 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
             if (FAILED(device->CreateBuffer(&cd, nullptr, &morphCb_))) morphCs_.Reset();
         } else {
             morphCs_.Reset();
+        }
+        // 向きの地図の「まわりが開いている割合」を焼く (できなければ焼かない: 天候は地図を何か所も読む)。
+        if (Compile(kReachCsHlsl, "reach", "ReachCS", "cs_5_0", cs, &why) &&
+            SUCCEEDED(device->CreateComputeShader(cs->GetBufferPointer(), cs->GetBufferSize(), nullptr, &reachCs_))) {
+            D3D11_BUFFER_DESC cd{};
+            cd.ByteWidth = sizeof(ReachBakeConstants);
+            cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            if (FAILED(device->CreateBuffer(&cd, nullptr, &reachCb_))) reachCs_.Reset();
+        } else {
+            reachCs_.Reset();
         }
     }
     samples_ = 1;
@@ -2058,6 +2090,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
                           kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
                           kLines = profile::Intern("線"), kDirectionMapsPass = profile::Intern("向きの地図 (天候)"),
+                          kReachPass = profile::Intern("向きの地図のまわりの割合を焼く (天候)"),
                           kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)"),
                           kVelocity = profile::Intern("速度の絵"), kReflections = profile::Intern("映り込み (空の環境マップ)");
     std::optional<platform::PassScope> pass;
@@ -2463,6 +2496,12 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     const uint32_t mapCount = static_cast<uint32_t>(std::min<size_t>(f.mapDirections.size(), kDirectionMaps));
     dm.size[0] = static_cast<float>(kCoverSize);
     dm.size[1] = static_cast<float>(mapCount);
+    dm.reach[0] = f.mapReach.radius;
+    dm.reach[1] = f.mapReach.soft;
+    dm.reach[3] = kMapReachBand;
+    // 割合を焼くときの、タイルの左上のテクセルのワールドでの番号 (ReachBakeConstants::tile.zw) と、水平な面の傾き (flat.xy)。
+    std::array<std::array<int32_t, 2>, kDirectionMaps> reachKeys{};
+    std::array<std::array<float, 2>, kDirectionMaps> reachFlat{};
     bool directionMaps = false;
     if (!ownMaps_) ownMaps_ = std::make_shared<OwnMaps>();
     ShadowMaps& coverMaps = ownMaps_->direction;
@@ -2477,8 +2516,57 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             dm.info[k][3] = plan.range;
             const bool movingOnly = k < f.mapMovingOnly.size() && f.mapMovingOnly[k] != 0;
             planMap(coverMaps, k, plan.viewProj, movingOnly ? mapMovingOrder_ : mapOrder_);
+            // (PlanCover の行列の 4 行目は -真ん中 / 半分: 真ん中から左の縁と上の縁へ)
+            constexpr float half = kCoverSide * 0.5f;
+            const Mat4& m = plan.viewProj;
+            reachKeys[k] = {static_cast<int32_t>(std::lround((-m.m[3][0] * half - half) / kCoverTexel)),
+                            static_cast<int32_t>(std::lround((-m.m[3][1] * half + half) / kCoverTexel))};
+            // 水平な面の上で 1 テクセル動くときの深度の差: 行列の列は、向きに直角な 2 つの軸 a, b (/ 半分の辺) と降る向き d
+            // (/ 深度の範囲)。右へ 1 テクセル = a へ texel、下へ 1 テクセル = b へ -texel。高さを保つには d へ -(移動の上向き) / d.y。
+            const float ay = m.m[1][0] * half, by = m.m[1][1] * half, dy = m.m[1][2] * plan.range;
+            if (std::fabs(dy) > 0.1f) reachFlat[k] = {-kCoverTexel * ay / dy / plan.range, kCoverTexel * by / dy / plan.range};
         }
     }
+    // 割合を焼くか: 地図があり、求められ、Compute Shader と絵が作れる (向きの地図と同じ大きさ)。
+    bool reachBaked = false;
+    if (directionMaps && f.mapReach.bake && f.mapReach.radius > 0 && f.mapReach.soft > 0 && reachCs_) {
+        OwnMaps& own = *ownMaps_;
+        const uint32_t w = coverMaps.size * coverMaps.cols, h = coverMaps.size * coverMaps.rows;
+        if (!own.reach || own.reachWidth != w || own.reachHeight != h) {
+            own.reach.Reset();
+            own.reachSrv.Reset();
+            own.reachUav.Reset();
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = w;
+            td.Height = h;
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R32G32_UINT;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+            if (SUCCEEDED(device_->CreateTexture2D(&td, nullptr, &own.reach)) &&
+                SUCCEEDED(device_->CreateShaderResourceView(own.reach.Get(), nullptr, &own.reachSrv)) &&
+                SUCCEEDED(device_->CreateUnorderedAccessView(own.reach.Get(), nullptr, &own.reachUav))) {
+                own.reachWidth = w;
+                own.reachHeight = h;
+            } else {
+                own.reach.Reset();
+                own.reachSrv.Reset();
+                own.reachUav.Reset();
+                own.reachWidth = own.reachHeight = 0;
+            }
+            own.reachHolds.clear();
+        }
+        if (own.reachRadius != f.mapReach.radius || own.reachSoft != f.mapReach.soft) {
+            own.reachHolds.clear();
+            own.reachRadius = f.mapReach.radius;
+            own.reachSoft = f.mapReach.soft;
+        }
+        own.reachHolds.resize(coverMaps.tiles, 0);
+        reachBaked = own.reachUav != nullptr;
+    }
+    dm.reach[2] = reachBaked ? 1.f : 0.f;
 
     // 2. 絵の描画: 透けないもの (並べ替える: 絵、次にメッシュとパーツ - 手前にあるものは深度テストが
     // 決める)、床の影、次に透けるもの。一番遠いものから (パーツの真ん中で)。
@@ -3126,6 +3214,52 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     for (const Holds& h : holds) (*h.of)[h.tile] = h.value;
     ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
 
+    // 1-1. 描き直した向きの地図のタイルの「まわりが開いている割合」を焼く (RenderFrame::mapReach。同じ中身のタイルは前のまま)。
+    if (reachBaked) {
+        OwnMaps& own = *ownMaps_;
+        bool started = false;
+        for (uint32_t k = 0; k < mapCount; ++k) {
+            if ((f.mapReach.maps >> k & 1u) == 0 || (own.reachHolds[k] == coverMaps.holds[k] && coverMaps.holds[k] != 0)) continue;
+            if (!started) {
+                pass.emplace(kReachPass);
+                ctx->OMSetRenderTargets(0, nullptr, nullptr);  // (地図の深度を読む: 書き先から外す)
+                ID3D11ShaderResourceView* depth = coverMaps.srv.Get();
+                ID3D11UnorderedAccessView* uav = own.reachUav.Get();
+                ID3D11Buffer* cb = reachCb_.Get();
+                ctx->CSSetShader(reachCs_.Get(), nullptr, 0);
+                ctx->CSSetShaderResources(0, 1, &depth);
+                ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                ctx->CSSetConstantBuffers(0, 1, &cb);
+                started = true;
+            }
+            ReachBakeConstants rc{};
+            rc.bake[0] = f.mapReach.radius / kCoverTexel;
+            rc.bake[1] = f.mapReach.soft;
+            rc.bake[2] = dm.info[k][3];
+            rc.bake[3] = static_cast<float>(coverMaps.size);
+            rc.tile[0] = static_cast<int32_t>(dm.info[k][1]);
+            rc.tile[1] = static_cast<int32_t>(dm.info[k][2]);
+            rc.tile[2] = reachKeys[k][0];
+            rc.tile[3] = reachKeys[k][1];
+            rc.slope[0] = kMapSlopeBias;
+            rc.slope[1] = 2.f / dm.info[k][3];  // (多くて 2 m: 両隣とも段の縁でも大きく戻しすぎない)
+            rc.slope[2] = kMapReachBand / dm.info[k][3];
+            rc.flat[0] = reachFlat[k][0];
+            rc.flat[1] = reachFlat[k][1];
+            ctx->UpdateSubresource(reachCb_.Get(), 0, nullptr, &rc, 0, 0);
+            ctx->Dispatch((coverMaps.size + 7) / 8, (coverMaps.size + 7) / 8, 1);
+            own.reachHolds[k] = coverMaps.holds[k];
+            ++stats_.reachBaked;
+        }
+        if (started) {
+            ID3D11ShaderResourceView* noSrv = nullptr;
+            ID3D11UnorderedAccessView* noUav = nullptr;
+            ctx->CSSetShaderResources(0, 1, &noSrv);
+            ctx->CSSetUnorderedAccessViews(0, 1, &noUav, nullptr);
+            ctx->CSSetShader(nullptr, nullptr, 0);
+        }
+    }
+
     // 1-2. AO (仕上げの「すき間の影」。AmbientOcclusion.h): 不透明な物の深度だけを先に 1 サンプルの絵へ描き、半分の大きさの
     // AO を作る。モデルと地形のシェーダーが t9 で読み、環境光にだけ掛ける。
     ID3D11ShaderResourceView* aoView = nullptr;
@@ -3222,6 +3356,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ID3D11ShaderResourceView* mapsSrv = directionMaps ? ownMaps_->direction.srv.Get() : nullptr;
     ID3D11Buffer* extraCbs[2] = {s.surfaceCb.Get(), s.directionCb.Get()};
     ctx->PSSetShaderResources(8, 1, &mapsSrv);
+    ID3D11ShaderResourceView* reachSrv = reachBaked ? ownMaps_->reachSrv.Get() : nullptr;
+    ctx->PSSetShaderResources(kDirectionReachSlot, 1, &reachSrv);  // (焼いた割合: MapReach。無い: 外す - dm.reach[2] が 0)
     ctx->PSSetConstantBuffers(5, 2, extraCbs);
     ID3D11ShaderResourceView* surfaceSrv = f.surface ? f.surface->texture : nullptr;
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
@@ -3310,6 +3446,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetShaderResources(0, 8, noSrvs);
         ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
         ctx->PSSetShaderResources(10, 1, noSrvs);
+        ctx->PSSetShaderResources(kDirectionReachSlot, 1, noSrvs);
         if (materialBound) ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, noSrvs);
         if (terrainBound) {
             const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};

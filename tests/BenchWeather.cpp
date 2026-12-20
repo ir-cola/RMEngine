@@ -306,6 +306,7 @@ ID3D11Texture2D* DrawOne(platform::Gfx& gfx, Stage& s, View& v, const RuntimeReg
             f.mapDirections = add.mapDirections;
             f.mapShapes = add.mapShapes;
             f.mapMovingOnly = add.mapMovingOnly;
+            f.mapReach = add.mapReach;
         }
         if (!f.surface) f.surface = add.surface;
         if (f.solids.empty()) f.solids = add.solids;

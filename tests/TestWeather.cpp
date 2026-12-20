@@ -1209,15 +1209,20 @@ RM_TEST(Weather_ShadersCompile) {
     }
     // 濡れと積雪の面 (Surface: ワールドの位置と、物に付いた模様の場所 ppos・pn) は、モデル・地形 (区画のメッシュ・CDLOD) の
     // どれにも入る。
-    const std::string wet = space3d::RendererShaderText(kWetSurfaceHlsl);
+    const std::string wet = space3d::RendererShaderText(WetSurfaceHlsl());
     for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(wet, entry, "ps_4_0", &error));
+    // (割合を焼ける機械: 雪は焼いた割合だけを読む - space3d::kMapReachDefine)
+    const std::string baked = space3d::RendererShaderText(std::string(space3d::kMapReachDefine) + WetSurfaceHlsl());
+    for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(baked, entry, "ps_4_0", &error));
     for (const char* entry : {"MeshVS", "SkinnedMeshVS", "DeformedMeshVS", "BundleVS", "PatchVS"}) CHECK(Compiles(wet, entry, "vs_4_0", &error));
-    const std::string layer = space3d::RendererShaderText(kWetSurfaceHlsl) + kSnowLayerHlsl;
+    const std::string layer = space3d::RendererShaderText(WetSurfaceHlsl()) + kSnowLayerHlsl;
     CHECK(Compiles(layer, "SnowLayerVS", "vs_4_0", &error));
     CHECK(Compiles(layer, "SnowLayerPS", "ps_4_0", &error));
-    const std::string trail = space3d::RendererShaderText(kWetSurfaceHlsl) + kSnowTrailHlsl;
+    const std::string trail = space3d::RendererShaderText(WetSurfaceHlsl()) + kSnowTrailHlsl;
     CHECK(Compiles(trail, "SnowTrailVS", "vs_4_0", &error));
     CHECK(Compiles(trail, "SnowTrailPS", "ps_4_0", &error));
+    // 雪が届く割合を焼く (3D 空間: 向きの地図を描いたとき)。
+    CHECK(Compiles(space3d::kReachCsHlsl, "ReachCS", "cs_5_0", &error));
     if (!error.empty()) std::printf("%s\n", error.c_str());
     // コンパイルできない部分は、コンパイルできない (そのときランタイムは自分のを使い続ける)。
     CHECK(!Compiles(space3d::RendererShaderText("void Surface(inout float3 a) { a = ; }"), "MeshPS", "ps_4_0"));

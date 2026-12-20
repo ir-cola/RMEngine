@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.250",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "天候: 気候で雪が積もっているとき、面の雪が「どれだけ届くか」を、向きの地図が変わったときだけ焼いて使い回すようにしました (GPU が約 1 ms 軽く。2560 x 1440・球 1000 個で 8.2 → 7.3 ms。屋根の縁の雪のぼかしは少しなめらかに)",
+          "en": "Weather: when snow lies under a climate, how much snow reaches each surface is baked only when the direction maps change and then reused (about 1 ms less GPU time: 8.2 to 7.3 ms at 2560 x 1440 with 1000 balls; snow fades a little more smoothly at roof edges)"
+        }
+      ]
+    },
+    {
       "version": "0.0.249",
       "date": "2026-12-20",
       "items": [

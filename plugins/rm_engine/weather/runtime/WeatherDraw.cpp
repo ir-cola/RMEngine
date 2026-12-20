@@ -249,9 +249,15 @@ public:
             out.mapDirections = directions_;
             out.mapShapes = shapes_;
             out.mapMovingOnly = movingOnly_;
+            // 面の雪が届く割合は、3D 空間が地図を描いたときに焼く (SnowReach。雪の無い時は WetOpen だけ: 焼かない)
+            uint32_t snowMaps = 0;
+            for (const int m : wetMaps_) {
+                if (m >= 0 && m < 32) snowMaps |= 1u << m;
+            }
+            out.mapReach = {kWetReach, kWetSoft, anySnow_ && snowMaps != 0, snowMaps};
         }
         if (!wet_.empty()) {
-            surface_.code = kWetSurfaceHlsl;
+            surface_.code = WetSurfaceHlsl();
             surface_.data = WetSurfaceData(wet_, wetMaps_, mapInfo_);
             surface_.texture = mapInfo_.cells > 0 ? wetMapSrv_.Get() : nullptr;
             out.surface = &surface_;
@@ -386,7 +392,7 @@ private:
         layerFailed_ = false;
         ID3D11Device* device = gfx.D3D();
         if (!device) return false;
-        const std::string base = space3d::RendererShaderText(kWetSurfaceHlsl);
+        const std::string base = space3d::RendererShaderText(WetSurfaceHlsl());
         const std::string layerText = base + kSnowLayerHlsl, trailText = base + kSnowTrailHlsl;
         Ptr<ID3DBlob> vs, ps, tvs, tps;
         std::string error;

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace rm::weather {
 
@@ -237,11 +238,11 @@ void WetAxes(float3 n, out float3 tx, out float3 tz) {
 // 1 ピクセル 32 回読んで、不透明の絵が 1 〜 3 ms 重くなった)。`footprint`: 1 ピクセルで進む長さ (m)。
 static const float kWetFar = 0.025;
 float WetOpenTap(int k, float4 c, float4 ax, float4 az, float turn, int i, out float w) {
-    const float r = 0.75 * sqrt((i + 0.5) / 32.0);
+    const float r = kWetReach * sqrt((i + 0.5) / 32.0);
     const float a = i * 2.3999632 + turn;  // (黄金角: 円盤に均等に)
-    w = 1.05 - r / 0.75;
+    w = 1.05 - r / kWetReach;
     const float2 o = float2(cos(a), sin(a)) * r;
-    return saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06);
+    return saturate((kWetSoft - MapPastAt(k, c + ax * o.x + az * o.y)) / kWetSoft);
 }
 float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     float3 tx, tz;
@@ -369,7 +370,21 @@ float SnowShape(float2 xz, float depth) {
 float OpenFor(int m, float3 p) {
     return m >= 0 && mapInfo[m].x > 0.5 ? saturate((0.06 - MapPastAt(m, mul(mapViewProj[m], float4(p, 1)))) / 0.06) : 1;
 }
-// 面の 積雪 (0 .. 1): 上を向く所。各降り方が届く具合は、雨の染みと同じ渦巻きで読む (WetOpen) -
+// 雪が地図 `m` の向きで点 `p` にどれだけ届くか: 3D 空間が地図を描いたときに焼いた割合 (MapReach: WetOpen と同じ渦巻きを
+// 地図のテクセルごとに) を読む。割合を焼けない機械 (Compute Shader 5.0 が無い) では、ここで地図を何か所も読む (WetOpen)。
+// 焼いた所を読む位置はノイズでずらさない (2026-12-20 に計った: 0.1 〜 0.2 ms 重く、まだらの形はほぼ同じ - 焼くときに
+// テクセルごとに渦巻きを回してある)。
+// 2026-12-20: 気候で雪が積もっていると、面のピクセルごとに 8 〜 32 か所読んで GPU が約 2 ms 重かった (docs/FIX_LIST.md 1-e)。
+// 地図を何か所も読むコードは、使わなくてもあるだけでシェーダー全体が遅くなる (レジスタ): #ifdef で外す。
+float SnowReach(int m, float3 p, float2 s, float3 n, float footprint) {
+#ifdef RM_MAP_REACH
+    const float r = MapReach(m, mul(mapViewProj[m], float4(p, 1)));
+    return r >= 0 ? r : OpenFor(m, p);  // (焼けなかった: シェーダーを作れなかったなど。地図を 1 か所だけ)
+#else
+    return WetOpen(m, p, s, n, footprint);
+#endif
+}
+// 面の 積雪 (0 .. 1): 上を向く所。各降り方が届く具合は、雨の染みと同じ渦巻きで読む (SnowReach・WetOpen) -
 // 屋根の縁に向かって 1 m ほどかけて、雪のまだら (点が集まった塊) が少しずつ減る。全部届く所では
 // 雪が立つ所が白い (積もった雪の足元は高さに合わせる - SnowLayerVS と同じ形)。(2026-11-20:
 // 前は 1 か所だけ読んでいて、屋根の下に吹き込む所は地図のマスの線が見え、範囲が一様に白かった。)
@@ -389,7 +404,7 @@ float SnowAt(float3 wpos, float3 n, float2 s, float footprint) {
         if (snow <= 0) continue;
         most += snow;
         int m = (int)surfaceData[1 + k].z;
-        depth += snow * (m >= 0 && mapInfo[m].x > 0.5 ? WetOpen(m, p, s, n, footprint) : 1);
+        depth += snow * (m >= 0 && mapInfo[m].x > 0.5 ? SnowReach(m, p, s, n, footprint) : 1);
     }
     if (depth <= 0) return 0;
     // 届く割合 (縁で 1 から 0 へ) に、雪の薄さ (1.5 cm で全部) を掛けたものが、まだらの数。
@@ -802,6 +817,13 @@ int MapForWay(std::vector<Vec3>& ways, Vec3 way) {
     }
     ways.push_back(way);
     return static_cast<int>(ways.size() - 1);
+}
+
+const std::string& WetSurfaceHlsl() {
+    static const std::string text = [] {
+        return std::format("static const float kWetReach = {};\nstatic const float kWetSoft = {};\n", kWetReach, kWetSoft) + kWetSurfaceHlsl;
+    }();
+    return text;
 }
 
 std::vector<float> WetSurfaceData(std::span<const WetWay> ways, std::span<const int> maps, const WetMapInfo& place) {
