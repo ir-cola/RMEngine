@@ -2,7 +2,8 @@
 // 筆で引く 1 本 (Brushes.h の Brush で、ペンの点から絵に描くまで)。キャンバスで描くのと、筆の一覧の線の見本が使う
 // (1 つのものを描くコードは 1 本: 憲法 3)。流れは docs/PAINT.md 7 章:
 //   点 → 線の補正 (紐・手ぶれ補正・入り抜き) → 曲線で埋める → 間隔ごとの 1 押し → 筆先 (丸 / 形のある) → MaskedPaint
-// 「囲んで塗る」の筆は、なぞった点を集め、離したときに中を塗る。
+// 「囲んで塗る」の筆は、なぞった点を集め、離したときに中を塗る。混ぜる筆 (指先・ぼかす・色を混ぜる・色を拾う) は
+// マスクを通さず 1 押しごとに絵を直に混ぜる (MaskedPaint::MixDab)。
 
 #include "core/paint/Raster.h"
 #include "core/paint/Stroke.h"
@@ -16,8 +17,12 @@ namespace rm::illustration {
 
 // 筆の筆先 (core/paint の TipStyle)。seed はかすれの筋の並び。
 paint::TipStyle TipStyleOf(const Brush& b, uint32_t seed);
-// 筆の太さと筆圧の効き。
+// 筆の太さ・間隔と筆圧の効き。
 paint::StrokeShape StrokeShapeOf(const Brush& b);
+// 混ぜる筆か (消しゴムでは混ぜない)。混ぜ方は mode に。
+bool MixingBrush(const Brush& b, bool erase, paint::MixMode* mode = nullptr);
+// 止めていても濃くなる筆の、止めている間の 1 押しの間隔 (秒)。
+inline constexpr float kBuildUpInterval = 1.f / 30.f;
 
 class BrushStroke {
 public:
@@ -26,6 +31,8 @@ public:
     void Begin(const Brush& b, paint::MaskedPaint& painter, paint::Raster* target, paint::MaskedPaint::Paint how, float stringScale, uint32_t seed);
     // 入ってきた点 (筆圧はカーブを通した後・速さは画面のピクセル)。
     void Add(const paint::StrokePoint& p);
+    // 押している間、フレームごとに経った時間 (秒)。止めていても濃くなる筆は、最後の 1 押しの所に kBuildUpInterval ごとに押す。
+    void Hold(float seconds);
     // 離した: 残りを描く・後補正で描き直す・囲んだ所を塗る。
     void Finish();
     bool Active() const { return painter_ != nullptr; }
@@ -38,6 +45,7 @@ public:
 private:
     void StampFiltered();
     void StampSmoothed();
+    void StampDab(const paint::Dab& d);
 
     paint::MaskedPaint* painter_ = nullptr;
     bool lasso_ = false;
@@ -48,6 +56,13 @@ private:
     paint::StrokeSpacer spacer_;
     paint::StrokeShape shape_;
     std::unique_ptr<paint::BrushTip> tip_;
+    paint::TipStyle style_;
+    bool mixing_ = false;
+    paint::MixState mix_;
+    bool buildUp_ = false;
+    bool hasLastDab_ = false;
+    paint::Dab lastDab_;
+    float holdTime_ = 0;
     int afterSmooth_ = 0;
     std::vector<paint::StrokePoint> stroke_, filtered_, smoothed_;
     std::vector<paint::Dab> dabs_;

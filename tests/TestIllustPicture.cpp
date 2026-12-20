@@ -670,7 +670,8 @@ RM_TEST(IllustBrushFileAndNames) {
 
 // 筆の線の見本: 線が出る・平たい筆も・囲んで塗るは中が塗られる。
 RM_TEST(IllustBrushPreview) {
-    for (const char* id : {"pen", "gpen", "fudepen", "marker", "lassofill"}) {
+    for (const char* id : {"pen", "gpen", "fudepen", "marker", "lassofill", "pencil", "colorpencil", "crayon", "airbrush", "spray", "watercolor",
+                           "oil", "blend", "blur", "smudge"}) {
         paint::Raster img(120, 30);
         RenderBrushPreview(*DefaultBrush(id, false), img, {0, 0, 0, 255});
         int inked = 0;
@@ -682,3 +683,52 @@ RM_TEST(IllustBrushPreview) {
     }
 }
 
+
+// 紙の目と混ざりの筆 (P3): 筆の値が核の筆先・混ぜ方になる・止めていても濃くなる。
+RM_TEST(IllustBrushesTextureAndMix) {
+    const Brush& pencil = *DefaultBrush("pencil", false);
+    const paint::TipStyle ps = TipStyleOf(pencil, 1);
+    CHECK(ps.grain == paint::GrainKind::Drawing && ps.grainAmount > 0.f && !ps.Plain());
+    CHECK(TipStyleOf(*DefaultBrush("spray", false), 1).sprayCount > 0);
+    CHECK(TipStyleOf(*DefaultBrush("pen", false), 1).Plain());
+    CHECK(StrokeShapeOf(*DefaultBrush("spray", false)).spacing == 0.5f);
+    paint::MixMode mode{};
+    CHECK(MixingBrush(*DefaultBrush("smudge", false), false, &mode) && mode == paint::MixMode::Smudge);
+    CHECK(MixingBrush(*DefaultBrush("blur", false), false, &mode) && mode == paint::MixMode::Blur);
+    CHECK(MixingBrush(*DefaultBrush("blend", false), false, &mode) && mode == paint::MixMode::Blend);
+    CHECK(MixingBrush(*DefaultBrush("oil", false), false, &mode) && mode == paint::MixMode::Pickup);
+    CHECK(!MixingBrush(*DefaultBrush("watercolor", false), false));
+    CHECK(!MixingBrush(*DefaultBrush("smudge", false), true));  // (消しゴムでは混ぜない)
+
+    // エアブラシ: 押したまま止めていると濃くなる。
+    auto airbrush = [](float holdSeconds) {
+        paint::Raster r(100, 100);
+        paint::MaskedPaint painter;
+        BrushStroke stroke;
+        paint::MaskedPaint::Paint how;
+        stroke.Begin(*DefaultBrush("airbrush", false), painter, &r, how, 1.f, 5u);
+        stroke.Add({50, 50, 1.f});
+        for (int i = 0; i < 30; ++i) stroke.Hold(holdSeconds / 30.f);
+        stroke.Finish();
+        (void)painter.End();
+        return r.At(50, 50).a;
+    };
+    CHECK(airbrush(1.f) > airbrush(0.f) + 30);
+    // 止めていても濃くならない筆は変わらない。
+    paint::Raster a(40, 40), b(40, 40);
+    for (paint::Raster* r : {&a, &b}) {
+        paint::MaskedPaint painter;
+        BrushStroke stroke;
+        stroke.Begin(*DefaultBrush("pen", false), painter, r, {}, 1.f, 5u);
+        stroke.Add({20, 20, 1.f});
+        if (r == &b) stroke.Hold(1.f);
+        stroke.Finish();
+        (void)painter.End();
+    }
+    CHECK(a == b);
+
+    // .rmbrush に新しい欄も入る。
+    std::string err;
+    const auto back = ReadBrushFile(BrushFileText(*DefaultBrush("watercolor", false), false), &err);
+    CHECK(back && back->brush.mix.wetEdge == DefaultBrush("watercolor", false)->mix.wetEdge && back->brush.texture.grain == PaperGrain::Watercolor);
+}

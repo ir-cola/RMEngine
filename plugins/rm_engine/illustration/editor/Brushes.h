@@ -25,6 +25,10 @@ RM_ENUM(Label="筆の使い方")
 enum class BrushKind {
     RM_ITEM(Label="線を描く") Paint,
     RM_ITEM(Label="囲んで塗る") LassoFill,
+    // 混ぜる筆 (描く色を使わず、絵の色を直に混ぜる。2026-12-20。消しゴムの一覧では「線を描く」と同じ)。
+    RM_ITEM(Label="指先 (引きずる)") Smudge,
+    RM_ITEM(Label="ぼかす") Blur,
+    RM_ITEM(Label="色を混ぜる") Blend,
 };
 
 RM_ENUM(Label="筆先の形")
@@ -33,21 +37,53 @@ enum class TipShape {
     RM_ITEM(Label="平たい") Flat,
 };
 
+RM_ENUM(Label="紙の目")
+enum class PaperGrain {
+    RM_ITEM(Label="なし") None,
+    RM_ITEM(Label="画用紙") Drawing,
+    RM_ITEM(Label="キャンバス") Canvas,
+    RM_ITEM(Label="水彩紙") Watercolor,
+    RM_ITEM(Label="ざらざら") Rough,
+};
+
+// 質感 (紙の目・散らす。2026-12-20、P3)。
+RM_STRUCT(Label="質感")
+struct BrushTexture {
+    RM_PROPERTY(Edit, Label="紙の目", Tooltip="鉛筆やクレヨンのざらざら。弱く描くと紙の山にだけ色が付き、強く描くとくぼみまで入ります") PaperGrain grain = PaperGrain::None;
+    RM_PROPERTY(Edit, Label="紙の目の強さ", Tooltip="0〜100 (%)", Min=0, Max=100, Step=1, ShowIf="grain=Drawing|Canvas|Watercolor|Rough") int grainStrength = 60;
+    RM_PROPERTY(Edit, Label="紙の目の大きさ", Tooltip="25〜400 (%。100: 標準)", Min=25, Max=400, Step=1, ShowIf="grain=Drawing|Canvas|Watercolor|Rough") int grainScale = 100;
+    RM_PROPERTY(Edit, Label="散らす", Tooltip="1 押しを、筆の丸の中に散らばる小さな粒にします (スプレー)") bool spray = false;
+    RM_PROPERTY(Edit, Label="粒の数", Tooltip="1 押しの粒の数", Min=1, Max=200, Step=1, ShowIf="spray") int sprayCount = 20;
+    RM_PROPERTY(Edit, Label="粒の大きさ", Tooltip="筆の太さに対する %", Min=1, Max=100, Step=1, ShowIf="spray") int spraySize = 10;
+};
+
+// 色の混ざり (2026-12-20、P3)。
+RM_STRUCT(Label="色の混ざり")
+struct BrushMix {
+    RM_PROPERTY(Edit, Label="下の色を混ぜる", Tooltip="描く色を、描く所の下の色へ寄せます (水彩。%)", Min=0, Max=100, Step=1) int underMix = 0;
+    RM_PROPERTY(Edit, Label="縁を濃く", Tooltip="線の中を薄く、縁を濃くします (水彩の縁。%)", Min=0, Max=100, Step=1) int wetEdge = 0;
+    RM_PROPERTY(Edit, Label="色を拾う", Tooltip="描きながら下の色を拾い、筆の色が混ざっていきます (厚塗り。%)。0 より大きいと「下の色を混ぜる」「縁を濃く」は効きません", Min=0, Max=100, Step=1) int pickup = 0;
+};
+
 RM_STRUCT(Label="筆")
 struct Brush {
     RM_PROPERTY(Edit, Label="名前") std::string name = "ペン";
     // 用意した筆の印 (gpen など。空: 自分で作った筆)。新しい版で足した筆を見つける・初期の値に戻す・名前を訳すのに使う。
     RM_PROPERTY() std::string builtin;
     RM_PROPERTY(Edit, Label="使い方", Tooltip="線を描く: なぞった所に線 / 囲んで塗る: なぞって囲んだ所を塗る (離すと閉じる)") BrushKind kind = BrushKind::Paint;
-    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1, ShowIf="kind=Paint") float size = 6.f;
-    RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません", Min=1, Max=100, Step=1) int opacity = 100;
+    RM_PROPERTY(Edit, Label="太さ", Tooltip="直径 (ピクセル。0.1 刻み)。[ と ] でも変えられます", Min=1, Max=500, Step=0.1, Decimals=1, ShowIf="kind=Paint|Smudge|Blur|Blend") float size = 6.f;
+    RM_PROPERTY(Edit, Label="不透明度", Tooltip="1 本の線の濃さ (%)。1 本の中では重ねても濃くなりません。混ぜる筆 (指先・ぼかす・色を混ぜる・色を拾う) では混ぜる強さ", Min=1, Max=100, Step=1) int opacity = 100;
     RM_PROPERTY(Edit, Label="濃度", Tooltip="1 押しの濃さ (%)。100 より低いと、1 本の中でも同じ所をこするほど濃くなります (不透明度まで)", Min=1, Max=100, Step=1, ShowIf="kind=Paint") int density = 100;
-    RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1, ShowIf="kind=Paint") int hardness = 90;
-    RM_PROPERTY(Edit, Label="筆先の形", Tooltip="丸い / 平たい (マーカーのように、向きで太さが変わる)", ShowIf="kind=Paint") TipShape tip = TipShape::Round;
-    RM_PROPERTY(Edit, Label="筆先の向き", Tooltip="平たい筆先の長い方の向き (度。0: 横・90: 縦)", Min=0, Max=180, Step=1, ShowIf="kind=Paint&tip=Flat") int angle = 45;
-    RM_PROPERTY(Edit, Label="筆先の厚さ", Tooltip="平たい筆先の短い方 / 長い方 (%。小さいほど薄い)", Min=5, Max=100, Step=1, ShowIf="kind=Paint&tip=Flat") int roundness = 30;
-    RM_PROPERTY(Edit, Label="かすれ", Tooltip="0〜100。速く引くと、線の中が筆の毛の筋のように抜けます", Min=0, Max=100, Step=1, ShowIf="kind=Paint") int dry = 0;
-    RM_PROPERTY(Edit, Label="筆圧", ShowIf="kind=Paint") ToolPressure pressure;
+    RM_PROPERTY(Edit, Label="硬さ", Tooltip="100: 縁がくっきり / 0: 縁がぼける (%)", Min=0, Max=100, Step=1, ShowIf="kind=Paint|Smudge|Blur|Blend") int hardness = 90;
+    RM_PROPERTY(Edit, Label="筆先の形", Tooltip="丸い / 平たい (マーカーのように、向きで太さが変わる)", ShowIf="kind=Paint|Smudge|Blur|Blend") TipShape tip = TipShape::Round;
+    RM_PROPERTY(Edit, Label="筆先の向き", Tooltip="平たい筆先の長い方の向き (度。0: 横・90: 縦)", Min=0, Max=180, Step=1, ShowIf="kind=Paint|Smudge|Blur|Blend&tip=Flat") int angle = 45;
+    RM_PROPERTY(Edit, Label="筆先の厚さ", Tooltip="平たい筆先の短い方 / 長い方 (%。小さいほど薄い)", Min=5, Max=100, Step=1, ShowIf="kind=Paint|Smudge|Blur|Blend&tip=Flat") int roundness = 30;
+    RM_PROPERTY(Edit, Label="かすれ", Tooltip="0〜100。速く引くと、線の中が筆の毛の筋のように抜けます", Min=0, Max=100, Step=1, ShowIf="kind=Paint|Smudge|Blur|Blend") int dry = 0;
+    RM_PROPERTY(Edit, Label="間隔", Tooltip="1 押しの間隔 (太さに対する %)。散らす筆は広めに", Min=1, Max=200, Step=1, ShowIf="kind=Paint|Smudge|Blur|Blend") int spacing = 10;
+    RM_PROPERTY(Edit, Label="止めていても濃くなる", Tooltip="押している間、動かさなくても少しずつ濃くなります (エアブラシ。濃度が低いほどゆっくり)", ShowIf="kind=Paint") bool buildUp = false;
+    RM_PROPERTY(Edit, Label="筆圧", ShowIf="kind=Paint|Smudge|Blur|Blend") ToolPressure pressure;
+    RM_PROPERTY(Edit, Label="質感", ShowIf="kind=Paint") BrushTexture texture;
+    RM_PROPERTY(Edit, Label="色の混ざり", ShowIf="kind=Paint") BrushMix mix;
     RM_PROPERTY(Edit, Label="線の補正") LineCorrection correction;
 };
 

@@ -888,3 +888,217 @@ RM_TEST(PaintPressureCurveNormalize) {
     CHECK(capped.back().x == 1.f);
 }
 
+
+// 紙の目 (Grain.h): 0..1・同じ所は同じ値・種類ごとにむらがある・1 押しの濃さを削る式。
+RM_TEST(PaintGrain) {
+    for (const GrainKind k : {GrainKind::Drawing, GrainKind::Canvas, GrainKind::Watercolor, GrainKind::Rough}) {
+        float lo = 1.f, hi = 0.f;
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 0; x < 64; ++x) {
+                const float g = GrainAt(k, x + 0.5f, y + 0.5f);
+                CHECK(g >= 0.f && g <= 1.f);
+                lo = std::min(lo, g), hi = std::max(hi, g);
+            }
+        }
+        CHECK(hi - lo > 0.4f);  // (でこぼこがある)
+        CHECK(GrainAt(k, 12.5f, 30.5f) == GrainAt(k, 12.5f, 30.5f));
+        CHECK(GrainAt(k, 12.5f, 30.5f, 2.f) == GrainAt(k, 6.25f, 15.25f));  // (大きさ 2 = 半分の所の値)
+    }
+    CHECK(GrainAt(GrainKind::None, 3, 4) == 1.f);
+    // 強さ 0 は削らない・結果は c 以下・山 (g=1) で濃い (c=1) なら 1・くぼみ (g=0) で薄い所は 0。
+    CHECK(GrainCoverage(0.4f, 0.1f, 0.f) == 0.4f);
+    CHECK(GrainCoverage(1.f, 1.f, 1.f) == 1.f);
+    CHECK(GrainCoverage(0.5f, 0.f, 1.f) == 0.f);
+    float last = -1.f;
+    for (int i = 0; i <= 10; ++i) {
+        const float v = GrainCoverage(0.6f, i / 10.f, 0.8f);
+        CHECK(v <= 0.6f + 1e-6f && v >= last - 1e-6f);  // (山ほど濃い)
+        last = v;
+    }
+    // 強く描くほど、くぼみまで入る。
+    CHECK(GrainCoverage(1.f, 0.4f, 1.f) > GrainCoverage(0.7f, 0.4f, 1.f));
+}
+
+// 紙の目のある 1 押しは、ない 1 押しより薄い所がある。同じ所に押すと同じ (紙はずれない)。
+RM_TEST(PaintGrainDab) {
+    auto total = [](const Raster& r) {
+        long long n = 0;
+        for (int y = 0; y < r.Height(); ++y) {
+            for (int x = 0; x < r.Width(); ++x) n += r.At(x, y).a;
+        }
+        return n;
+    };
+    DabForm f;
+    f.x = f.y = 32;
+    f.radius = 20;
+    f.hardness = 0.8f;
+    f.strength = 0.7f;
+    Raster plain(64, 64), grainy(64, 64), again(64, 64);
+    MaskedPaint p;
+    p.Begin(&plain, {});
+    p.ShapedDab(f);
+    (void)p.End();
+    f.grain = GrainKind::Drawing;
+    f.grainAmount = 1.f;
+    p.Begin(&grainy, {});
+    p.ShapedDab(f);
+    (void)p.End();
+    p.Begin(&again, {});
+    p.ShapedDab(f);
+    (void)p.End();
+    CHECK(total(grainy) < total(plain) * 9 / 10);
+    CHECK(total(grainy) > 0);
+    CHECK(grainy.Bytes() == again.Bytes());
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) CHECK(grainy.At(x, y).a <= plain.At(x, y).a);
+    }
+}
+
+// 散らす (スプレー): 粒は筆の丸の中・同じ番号は同じ所・別の 1 押しは別の所・粒は小さい。
+RM_TEST(PaintSprayDots) {
+    TipStyle s;
+    s.sprayCount = 30;
+    s.spraySize = 0.1f;
+    s.seed = 7;
+    Dab d;
+    d.x = 100, d.y = 50, d.radius = 20, d.index = 3;
+    int moved = 0;
+    for (int i = 0; i < s.sprayCount; ++i) {
+        const DabForm a = SprayDot(s, d, i), b = SprayDot(s, d, i);
+        CHECK(a.x == b.x && a.y == b.y && a.radius == b.radius);
+        CHECK(std::hypot(a.x - d.x, a.y - d.y) <= d.radius + 1e-3f);
+        CHECK(a.radius >= 0.5f && a.radius <= d.radius * 0.1f * 1.4f + 1e-3f);
+        Dab e = d;
+        e.index = 4;
+        const DabForm c = SprayDot(s, e, i);
+        moved += c.x != a.x || c.y != a.y;
+    }
+    CHECK(moved > 25);
+    // 粒々: 描くと筆の丸の一部だけに色が付く。
+    Raster r(200, 100);
+    MaskedPaint p;
+    p.Begin(&r, {});
+    FormTip(s).Stamp(p, d);
+    (void)p.End();
+    int inked = 0;
+    for (int y = 30; y < 70; ++y) {
+        for (int x = 80; x < 120; ++x) inked += r.At(x, y).a > 0;
+    }
+    CHECK(inked > 20 && inked < 900);  // (丸の全部は約 1257)
+}
+
+// 縁を濃く (水彩): 線の中は薄く、縁は濃いまま。下の色を混ぜる: 描く色が下の色へ寄る。
+RM_TEST(PaintWetEdgeAndUnderMix) {
+    CHECK(WetEdgeFactor(1.f, 0.f, 1.f) == 1.f);
+    CHECK(std::abs(WetEdgeFactor(1.f, 1.f, 1.f) - 0.3f) < 1e-5f);
+    CHECK(WetEdgeFactor(1.f, 1.f, 0.f) == 1.f);
+    Raster r(80, 40);
+    MaskedPaint::Paint how;
+    how.wetEdge = 1.f;
+    how.wetEdgeWidth = 4;
+    MaskedPaint p;
+    p.Begin(&r, how);
+    for (int x = 10; x <= 70; x += 2) p.Dab(static_cast<float>(x), 20, 12, 1, 1);
+    (void)p.End();
+    CHECK(r.At(40, 20).a < 120);           // (真ん中は薄い)
+    CHECK(r.At(40, 9).a > r.At(40, 20).a);  // (縁は濃い)
+    // 下の色を混ぜる: 青の上に赤を半分混ぜて描くと、赤と青の間の色。
+    Raster blue(10, 10, {0, 0, 255, 255});
+    MaskedPaint::Paint red;
+    red.color = {255, 0, 0, 255};
+    red.underMix = 0.5f;
+    p.Begin(&blue, red);
+    p.Dab(5, 5, 4, 1, 1);
+    (void)p.End();
+    const Rgba8 c = blue.At(5, 5);
+    CHECK(c.r > 100 && c.r < 160 && c.b > 100 && c.b < 160 && c.a == 255);
+}
+
+// 混ぜる筆 (MixDab): 色の混ぜ方・指先は引きずる・ぼかしは境目をなだらかに・厚塗りは下の色を拾う・Undo で戻る。
+RM_TEST(PaintMixDab) {
+    // 乗算済みで混ぜる: 透明と赤の真ん中は、半分透けた赤 (黒ずまない)。
+    const Rgba8 half = MixColor({0, 0, 0, 0}, {255, 0, 0, 255}, 0.5f);
+    CHECK(half.r == 255 && half.g == 0 && half.a >= 127 && half.a <= 128);
+    CHECK(MixColor({1, 2, 3, 4}, {9, 9, 9, 9}, 0.f) == (Rgba8{1, 2, 3, 4}));
+
+    // 左が赤・右が透明。左から右へ指先でなぞると、右に赤が引きずられる。
+    auto halfRed = [] {
+        Raster r(60, 20);
+        for (int y = 0; y < 20; ++y) {
+            for (int x = 0; x < 30; ++x) r.Set(x, y, {255, 0, 0, 255});
+        }
+        return r;
+    };
+    Raster smudge = halfRed();
+    const Raster original = smudge;
+    MaskedPaint p;
+    p.Begin(&smudge, {});
+    MixState s;
+    s.mode = MixMode::Smudge;
+    s.amount = 0.9f;
+    DabForm f;
+    f.radius = 6, f.hardness = 0.5f, f.y = 10;
+    for (float x = 20; x <= 44; x += 1.f) {
+        f.x = x;
+        p.MixDab(f, s);
+    }
+    CHECK(smudge.At(36, 10).a > 60 && smudge.At(36, 10).r == 255);
+    // Undo で元に戻る。
+    TileEdit edit = p.End();
+    CHECK(!edit.Empty());
+    edit.Apply(smudge, false);
+    CHECK(smudge == original);
+
+    // ぼかし: 境目の両側が中間に・遠くは変わらない。
+    Raster blur = halfRed();
+    p.Begin(&blur, {});
+    MixState b;
+    b.mode = MixMode::Blur;
+    b.amount = 1.f;
+    f.x = 30, f.radius = 8, f.hardness = 1;
+    p.MixDab(f, b);
+    (void)p.End();
+    CHECK(blur.At(28, 10).a < 255 && blur.At(31, 10).a > 0);
+    CHECK(blur.At(5, 10).a == 255 && blur.At(55, 10).a == 0);
+
+    // 厚塗り: 白の上を黒で塗ると、拾った白が混ざって後ろほど明るくなる (拾わなければ黒のまま)。
+    auto oil = [&](float pickup) {
+        Raster white(120, 20, {255, 255, 255, 255});
+        MaskedPaint q;
+        MaskedPaint::Paint how;
+        how.color = {0, 0, 0, 255};
+        q.Begin(&white, how);
+        MixState m;
+        m.mode = MixMode::Pickup;
+        m.amount = 1.f;
+        m.pickup = pickup;
+        DabForm g;
+        g.radius = 5, g.hardness = 1, g.y = 10;
+        for (float x = 10; x <= 110; x += 2.f) {
+            g.x = x;
+            q.MixDab(g, m);
+        }
+        (void)q.End();
+        return white;
+    };
+    const Raster none = oil(0.f), picked = oil(0.2f);
+    CHECK(none.At(100, 10).r == 0);
+    CHECK(picked.At(100, 10).r > picked.At(12, 10).r + 40);
+    CHECK(picked.At(100, 10).a == 255);
+
+    // 透明の所を守る: 透明度は変わらない。
+    Raster locked = halfRed();
+    MaskedPaint::Paint keep;
+    keep.lockAlpha = true;
+    p.Begin(&locked, keep);
+    MixState lk;
+    lk.mode = MixMode::Smudge;
+    lk.amount = 1.f;
+    f.radius = 6;
+    for (float x = 40; x >= 20; x -= 1.f) {
+        f.x = x;
+        p.MixDab(f, lk);
+    }
+    (void)p.End();
+    for (int x = 0; x < 60; ++x) CHECK(locked.At(x, 10).a == original.At(x, 10).a);
+}

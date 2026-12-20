@@ -82,6 +82,7 @@
     <ClCompile Include="core\paint\Stroke.cpp" />
     <ClCompile Include="core\paint\Adjust.cpp" />
     <ClCompile Include="core\paint\Gradient.cpp" />
+    <ClCompile Include="core\paint\PaperGrain.cpp" />
     <ClCompile Include="core\paint\Selection.cpp" />
     <ClCompile Include="core\paint\PaintTransform.cpp" />
     <ClCompile Include="core\paint\PressureCurve.cpp" />
@@ -177,6 +178,7 @@
     <ClInclude Include="core\paint\Stroke.h" />
     <ClInclude Include="core\paint\Adjust.h" />
     <ClInclude Include="core\paint\Gradient.h" />
+    <ClInclude Include="core\paint\PaperGrain.h" />
     <ClInclude Include="core\paint\Selection.h" />
     <ClInclude Include="core\paint\PaintTransform.h" />
     <ClInclude Include="core\paint\PressureCurve.h" />

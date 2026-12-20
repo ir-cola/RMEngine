@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.247",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストのペンに筆を 10 本足しました: 鉛筆・色鉛筆・クレヨン・パステル (紙のざらざら)・エアブラシ (止めていても濃くなる)・スプレー (粒々)・水彩筆 (縁が濃い・下の色と混ざる)・厚塗り (下の色を拾う)・色混ぜ・ぼかし・指先 (色を引きずる)",
+          "en": "Added 10 brushes to the illustration pen: pencil, colored pencil, crayon / pastel (paper texture), airbrush (builds up while still), spray (dots), watercolor brush (darker edges, mixes with the color underneath), oil paint (picks up the color underneath), blender, blur, and smudge (drags color)"
+        },
+        {
+          "ja": "筆の欄に「間隔」「止めていても濃くなる」「質感」(紙の目: 画用紙・キャンバス・水彩紙・ざらざら・散らす)・「色の混ざり」(下の色を混ぜる・縁を濃く・色を拾う) を足しました。使い方に 指先・ぼかす・色を混ぜる を足しました",
+          "en": "Brushes gained \"Spacing\", \"Build up while still\", \"Texture\" (paper: drawing paper, canvas, watercolor paper, rough; scatter) and \"Color mixing\" (mix underlying color, darker edges, pick up color). Brush use now also has smudge, blur, and blend colors"
+        }
+      ]
+    },
+    {
       "version": "0.0.246",
       "date": "2026-12-20",
       "items": [

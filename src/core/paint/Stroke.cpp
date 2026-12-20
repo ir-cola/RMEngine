@@ -94,12 +94,13 @@ void StrokeSpacer::Begin(const StrokeShape& shape) {
     shape_ = shape;
     started_ = false;
     traveled_ = 0;
+    count_ = 0;
 }
 
 void StrokeSpacer::Add(const StrokePoint& p, std::vector<Dab>& out) {
     float dirX = 1, dirY = 0;
     auto dabAt = [&](float x, float y, float pressure, float taper, float speed) {
-        out.push_back({x, y, DabRadius(shape_, pressure, taper), DabStrength(shape_, pressure), dirX, dirY, speed});
+        out.push_back({x, y, DabRadius(shape_, pressure, taper), DabStrength(shape_, pressure), dirX, dirY, speed, count_++});
     };
     if (!started_) {
         started_ = true;
@@ -142,20 +143,58 @@ float DryAmount(float dry, float speed) {
     return std::clamp(dry, 0.f, 1.f) * t * t * (3.f - 2.f * t);
 }
 
-void FormTip::Stamp(MaskedPaint& paint, const Dab& dab) const {
+DabForm DabFormOf(const TipStyle& style, const Dab& dab) {
     DabForm f;
     f.x = dab.x;
     f.y = dab.y;
     f.radius = dab.radius;
-    f.hardness = style_.hardness;
+    f.hardness = style.hardness;
     f.strength = dab.strength;
-    f.roundness = style_.roundness;
-    f.angle = style_.angle;
-    f.dry = DryAmount(style_.dry, dab.speed);
+    f.roundness = style.roundness;
+    f.angle = style.angle;
+    f.dry = DryAmount(style.dry, dab.speed);
     f.dirX = dab.dirX;
     f.dirY = dab.dirY;
-    f.seed = style_.seed;
-    paint.ShapedDab(f);
+    f.seed = style.seed;
+    f.grain = style.grain;
+    f.grainAmount = style.grainAmount;
+    f.grainScale = style.grainScale;
+    return f;
+}
+
+namespace {
+// 0..1 の決まった数 (粒の位置・大きさ)。
+float SprayHash(uint32_t seed, int index, int i, uint32_t salt) {
+    uint32_t h = seed * 0x9E3779B1u ^ static_cast<uint32_t>(index) * 0x85EBCA77u ^ static_cast<uint32_t>(i) * 0xC2B2AE3Du ^ salt * 0x27D4EB2Fu;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return static_cast<float>(h >> 8) / static_cast<float>(1u << 24);
+}
+}  // namespace
+
+DabForm SprayDot(const TipStyle& style, const Dab& dab, int i) {
+    DabForm f = DabFormOf(style, dab);
+    // 丸の中に一様: 半径は一様な数の平方根。
+    const float a = 2.f * std::numbers::pi_v<float> * SprayHash(style.seed, dab.index, i, 1u);
+    const float d = std::sqrt(SprayHash(style.seed, dab.index, i, 2u)) * std::max(dab.radius, 0.5f);
+    f.x = dab.x + std::cos(a) * d;
+    f.y = dab.y + std::sin(a) * d;
+    f.radius = std::max(0.5f, dab.radius * std::clamp(style.spraySize, 0.01f, 1.f) * (0.6f + 0.8f * SprayHash(style.seed, dab.index, i, 3u)));
+    f.roundness = 1.f;
+    f.dry = 0.f;
+    f.strength = dab.strength * (0.7f + 0.3f * SprayHash(style.seed, dab.index, i, 4u));
+    return f;
+}
+
+void FormTip::Stamp(MaskedPaint& paint, const Dab& dab) const {
+    if (style_.sprayCount > 0) {
+        for (int i = 0; i < style_.sprayCount; ++i) paint.ShapedDab(SprayDot(style_, dab, i));
+        return;
+    }
+    paint.ShapedDab(DabFormOf(style_, dab));
 }
 
 std::vector<Dab> PolylineDabs(const StrokeShape& shape, const std::vector<StrokePoint>& points, bool closed) {

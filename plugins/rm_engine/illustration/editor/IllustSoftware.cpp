@@ -1910,6 +1910,7 @@ private:
         dragErase_ = erase;
         hasSample_ = false;
         speed_ = 0;
+        holdAt_ = c.Time();
         // このフレームの、押してからの点を全部 (押す前の動きは入れない)。無ければ押した所。
         if (!AddDownSamples(pen)) AddPoint(p, 1.f, c.In().mouseX, c.In().mouseY);
         MarkDirty(painter_.TakeDirty());
@@ -2060,8 +2061,12 @@ private:
                 view_.panY += in.mouseDY;
                 if (!in.down[dragButton_]) drag_ = Drag::None;
                 break;
-            case Drag::Paint:
+            case Drag::Paint: {
                 AddDownSamples(in.pen);
+                // 止めていても濃くなる筆 (エアブラシ・スプレー): 経った時間の分だけ押す。
+                const double now = c.Time();
+                stroke_.Hold(static_cast<float>(now - holdAt_));
+                holdAt_ = now;
                 MarkDirty(painter_.TakeDirty());
                 if (c.KeyPressed(ui::Key::Escape)) {
                     CancelDrag();
@@ -2069,6 +2074,7 @@ private:
                     FinishPaint();
                 }
                 break;
+            }
             case Drag::Gradient: {
                 if (!grad_) {
                     drag_ = Drag::None;
@@ -2968,7 +2974,8 @@ private:
     bool dragErase_ = false;
     Pt dragStart_, dragEnd_;
     paint::MaskedPaint painter_;
-    BrushStroke stroke_;          // ペン・消しゴムの 1 本 (筆: BrushStroke.h)
+    BrushStroke stroke_;
+    double holdAt_ = 0;           // 止めていても濃くなる筆: 前に時間を数えた時刻 (Context::Time)          // ペン・消しゴムの 1 本 (筆: BrushStroke.h)
     uint32_t strokeSeed_ = 0;     // かすれの筋の並び (線ごとに変える)
     Pt lastSample_;               // 前の点の画面の位置 (速さ)
     bool hasSample_ = false;

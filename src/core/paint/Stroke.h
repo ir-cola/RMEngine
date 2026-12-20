@@ -59,6 +59,7 @@ struct Dab {
     float strength = 1;  // 0..1
     float dirX = 1, dirY = 0;  // 線の向き (長さ 1。最初の 1 押しは右向き)
     float speed = 0;           // StrokePoint::speed
+    int index = 0;             // 線の中の何番目の 1 押しか (散らす粒の並び: FormTip)
 };
 
 // 1 押しの形。
@@ -84,11 +85,25 @@ struct TipStyle {
     float roundness = 1.f;  // 短い方 / 長い方 (1: 丸)
     float angle = 0.f;      // 長い方の向き (ラジアン。絵に対して決まった向き: マーカーの先)
     float dry = 0.f;        // かすれ 0..1 (速く引いたときに抜ける筋の割合)
-    uint32_t seed = 0;      // かすれの筋の並び (1 本の線の中で同じ)
+    uint32_t seed = 0;      // かすれの筋の並び (1 本の線の中で同じ)・散らす粒の並び
+    // 紙の目 (PaperGrain.h)。grainAmount 0: 使わない。
+    GrainKind grain = GrainKind::None;
+    float grainAmount = 0.f;
+    float grainScale = 1.f;
+    // 散らす (スプレー): 1 押しを、筆の丸の中に散らばる小さな粒 sprayCount 個にする (0: 散らさない)。
+    // 粒の半径は 1 押しの半径 x spraySize (0.5 ピクセルより小さくはしない)。
+    int sprayCount = 0;
+    float spraySize = 0.1f;
+    // 丸・かすれなし・紙の目なし・散らさない (RoundTip で描ける)。
+    bool Plain() const { return roundness >= 1.f && dry <= 0.f && (grain == GrainKind::None || grainAmount <= 0.f) && sprayCount <= 0; }
 };
 // かすれの効き (0..1): ペンの速さ (StrokePoint::speed) が kDrySlow で 0、kDryFast で 1 (間はなめらかに)。
 inline constexpr float kDrySlow = 3.f, kDryFast = 16.f;
 float DryAmount(float dry, float speed);
+// 1 押し (散らさないとき) の形 (MaskedPaint::ShapedDab・MixDab に渡す)。
+DabForm DabFormOf(const TipStyle& style, const Dab& dab);
+// 散らす粒の i 番目 (0..sprayCount-1) の形。粒の位置は筆の丸の中に一様 (seed・dab.index・i で決まる)。
+DabForm SprayDot(const TipStyle& style, const Dab& dab, int i);
 class FormTip final : public BrushTip {
 public:
     explicit FormTip(const TipStyle& style) : style_(style) {}
@@ -123,6 +138,7 @@ private:
     StrokeShape shape_;
     StrokePoint last_;
     bool started_ = false;
+    int count_ = 0;       // 出した 1 押しの数 (Dab::index)
     float traveled_ = 0;  // 最後の 1 押しから進んだ距離
 };
 
