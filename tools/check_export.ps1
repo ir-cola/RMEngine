@@ -34,6 +34,7 @@ $templates = @(
     @('rm_engine', 'easy_controls_x_2d', 'planet_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
     @('rm_engine', 'timeline', 'timeline_3d'),
+    @('rm_engine', 'game_x_effects', 'effects_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
     @('rm_engine', 'vehicles', 'vehicle_3d'),
     @('rm_engine', 'animation_x_physics', 'ragdoll_3d'),
@@ -358,6 +359,23 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。部品「タイムラインを流す」が Play で流れ始め、短いタイムラインが終わりました (TimelineDone)'
+    }
+    # エフェクトの見本: 部品「エフェクト」が Play で出始め、0.05 秒の「ぽんと光る」が終わった (EffectDone)。
+    # 書き出したゲームが .rmeffect を .rmpak から読めた (game.log)。
+    if ($t[2] -eq 'effects_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'エフェクト: 「魔法陣」が「MagicCircle」を出し始めました \(材料 2 個\)') { $lacks += 'MagicCircle が出始めていません' }
+        if ($gameLog -notmatch 'エフェクト: 「爆発」が「Explosion」を出し始めました \(材料 3 個\)') { $lacks += 'Explosion が出始めていません' }
+        if ($gameLog -notmatch 'エフェクト: 「ぽんと光る」の「Pop」が終わりました') { $lacks += 'Pop が終わっていません' }
+        if ($gameLog -match 'エフェクト.*(読めません|見つかりません)') { $lacks += 'エフェクトのファイルが見つかりません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。部品「エフェクト」が Play で出始め、くり返さないエフェクトが終わりました (EffectDone)'
     }
     # 乗り物の見本: 部品「乗り物」から Jolt の車 (VehicleConstraint) を作り、4 つのタイヤが床に着いた。テンプレートの
     # スクリプト「乗り物の操作」(プラグイン 乗り物 に一緒にコンパイルしたもの。Scripts.dll は無い) が車を運転し始めた (game.log)。

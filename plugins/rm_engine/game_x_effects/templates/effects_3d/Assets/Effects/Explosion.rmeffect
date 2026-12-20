@@ -1,0 +1,107 @@
+{
+  "kind": "rm_engine.effect",
+  "format": 1,
+  "effect": {
+    "loop": false,
+    "items": [
+      {
+        "name": "閃光",
+        "enabled": true,
+        "kind": "Board",
+        "start": 0,
+        "duration": 0.18,
+        "size": {
+          "from": 0.5,
+          "to": 4,
+          "ease": "Out"
+        },
+        "color": {
+          "from": [
+            1,
+            1,
+            0.9,
+            1
+          ],
+          "to": [
+            1,
+            0.8,
+            0.4,
+            0
+          ],
+          "ease": "Linear"
+        },
+        "shape": "Flare"
+      },
+      {
+        "name": "火の玉",
+        "enabled": true,
+        "kind": "Board",
+        "start": 0,
+        "duration": 0.7,
+        "size": {
+          "from": 0.8,
+          "to": 2.6,
+          "ease": "Out"
+        },
+        "color": {
+          "from": [
+            1,
+            0.65,
+            0.2,
+            1
+          ],
+          "to": [
+            0.6,
+            0.15,
+            0.05,
+            0
+          ],
+          "ease": "In"
+        },
+        "offset": [
+          0,
+          0.5,
+          0
+        ]
+      },
+      {
+        "name": "衝撃波",
+        "enabled": true,
+        "kind": "Ring",
+        "start": 0.05,
+        "duration": 0.6,
+        "facing": "Flat",
+        "radius": {
+          "from": 0.3,
+          "to": 4.5,
+          "ease": "Out"
+        },
+        "width": {
+          "from": 0.8,
+          "to": 0.1,
+          "ease": "Linear"
+        },
+        "color": {
+          "from": [
+            1,
+            0.85,
+            0.6,
+            1
+          ],
+          "to": [
+            1,
+            0.5,
+            0.2,
+            0
+          ],
+          "ease": "Linear"
+        },
+        "offset": [
+          0,
+          0.05,
+          0
+        ]
+      }
+    ]
+  }
+}

@@ -62,6 +62,8 @@
 #include "rm_engine/game_ui_x_3d/runtime/Register.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
 #include "rm_engine/game_x_particles/runtime/Register.h"
+#include "rm_engine/game_x_effects/runtime/Id.h"
+#include "rm_engine/game_x_effects/runtime/Register.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Register.h"
 #include "rm_engine/particles_x_2d/runtime/Id.h"
@@ -149,6 +151,7 @@ std::span<const RuntimePlugin> RuntimePlugins() {
         {game_dialog::kPluginId, &game_dialog::RegisterRuntime},
         {achievements::kPluginId, &achievements::RegisterRuntime},  // 実績 (ゲーム UI の後: 言語を読む)  // 会話 (ゲーム UI の後: サービスがその後に動く)
         {game_x_particles::kPluginId, &game_x_particles::RegisterRuntime},
+        {game_x_effects::kPluginId, &game_x_effects::RegisterRuntime},  // エフェクト: 部品「エフェクト」・システム・3D の絵・rm::Effects
         {game_x_animation::kPluginId, &game_x_animation::RegisterRuntime},
         {particles_x_physics::kPluginId, &particles_x_physics::RegisterRuntime},
         {particles_x_2d::kPluginId, &particles_x_2d::RegisterRuntime},

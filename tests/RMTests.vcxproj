@@ -158,6 +158,7 @@
     <ClCompile Include="TestTemplates.cpp" />
     <ClCompile Include="TestTween.cpp" />
     <ClCompile Include="TestTimeline.cpp" />
+    <ClCompile Include="TestEffects.cpp" />
     <ClCompile Include="TestPixelArt.cpp" />
     <ClCompile Include="TestVehicles.cpp" />
     <ClCompile Include="TestVehiclesPlay.cpp" />
@@ -737,6 +738,18 @@
     <ClCompile Include="..\plugins\rm_engine\timeline\runtime\ScriptTimeline.cpp" />
     <ClCompile Include="..\plugins\rm_engine\timeline\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)timeline\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\effects\runtime\Effect.cpp">
+      <ObjectFileName>$(IntDir)effects\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\plugins\rm_engine\effects\runtime\EffectShapes.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\effects\runtime\ShapeDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_effects\runtime\EffectWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_effects\runtime\EffectInstance.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_effects\runtime\EffectDraw.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_effects\runtime\ScriptEffects.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_x_effects\runtime\Register.cpp">
+      <ObjectFileName>$(IntDir)game_x_effects\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathMath.cpp" />
     <ClCompile Include="..\plugins\rm_engine\paths\runtime\PathWorld.cpp" />
