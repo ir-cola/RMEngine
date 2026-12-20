@@ -969,8 +969,13 @@ cbuffer DirectionMaps : register(b6) {
     float4x4 mapViewProj[8];  // ワールド -> 地図 (x, y -1..1 は向きに直角、深度 0..1 は向きに沿う)
     float4 mapInfo[8];        // x: 1 = ある、y, z: そのタイルの左、上 (ピクセル)、w: 深度の範囲 (ワールド)
     float4 mapSize;           // x: 地図 1 枚の大きさ (ピクセル)、y: 数
+    float4 mapReach;          // x: まわりの円の半径 (ワールド)、y: 柔らかさ (ワールド)、z: 1 = 焼いた割合 (directionReach) がある、w: 同じ高さの幅
 };
 Texture2D directionMaps : register(t8);
+// 焼いた割合 (ReachCS): テクセルごとに 2 つの uint - x: 下の 8 ビット: そのテクセルの形の上から見た割合 (0 .. 255)、上の 24 ビット:
+// 形の上の深度 (斜面のずらしを戻したもの。0xffffff: 何も無い)。y: 下の 8 ビット: まわりで一番奥の形 (屋根の下の地面など) の上から
+// 見た割合、次の 8 ビット: 形が何も無い所の割合 (どの形より後ろの点の割合)、上の 16 ビット: 一番奥の深さ - 形の上の深さ (cm)。
+Texture2D<uint2> directionReach : register(t53);
 
 // 地図 `k` の線に沿って、最初の隠れた形から点がどれだけ先にあるか (ワールドの単位。< 0: その
 // 手前)。`p`: 地図の行列を点に掛けたもの。線上に何もない、または地図の外: ずっと手前。
@@ -983,6 +988,126 @@ float MapPastAt(int k, float4 p) {
 float MapPast(int k, float3 w) {
     if (k < 0 || mapInfo[k].x < 0.5) return -1e30;
     return MapPastAt(k, mul(mapViewProj[k], float4(w, 1)));
+}
+// 地図 `k` の点 `p` (地図の行列を掛けたもの) のまわり mapReach.x の円 (地図の面の上) で、点より手前 (向きに沿って
+// mapReach.y より前) に形が無い所の割合 (真ん中を重く。ReachCS が地図を描いたときに焼いたもの)。焼いたのは各テクセルの
+// 形の上と、まわりで一番奥の形の上の 2 つの高さから見た割合なので、点がそのどちらかの上にあるときだけ使える: まわり
+// 4 テクセルのうち、点の高さ (深度の差が向きに沿って mapReach.w より小さい) の物を線形に混ぜる (屋根の縁と地面を混ぜない)。
+// 点がまわりのどの形よりも後ろなら、形の無い所だけが開いている。
+// 点がテクセルの形よりずっと手前 (何も無い所・地図は斜めに見える面ほど奥に描くので、丸い物の横は地図の面より 1 m ほど手前に
+// なる) なら、そこは開いている (1) として混ぜる - その所では点より手前に形が無い。
+// 形と形の間の高さの点 (屋根の下の机など) は、一番奥の高さの割合で答える (屋根の下の奥ではどちらも 0。縁でほぼ同じ)。
+// 焼いていない (Compute Shader を作れなかった・求められていない): -1。
+// 2026-12-20: 気候の雪で、面のピクセルごとに 8 〜 32 か所読んでいた (docs/FIX_LIST.md 1-e)。
+float MapReachOne(uint2 v, float z, float range, out float w) {
+    const float band = mapReach.w;
+    const uint top = v.x >> 8;
+    w = 1;
+    if (top >= 0xffffffu) return 1;
+    const float d = top / 16777215.0, past = (z - d) * range;
+    if (past <= -band) return 1;
+    if (past < band) return (v.x & 255u) / 255.0;
+    const float pastDeep = past - (v.y >> 16) * 0.01;
+    if (pastDeep >= band) return (v.y >> 8 & 255u) / 255.0;  // (まわりのどの形よりも後ろ: 開いているのは何も無い所だけ)
+    w = abs(pastDeep) < band ? 1 : 0.01;  // (形と形の間: ほかのテクセルに合う物があればそちら)
+    return (v.y & 255u) / 255.0;
+}
+float MapReach(int k, float4 p) {
+    if (mapReach.z < 0.5) return -1;
+    const float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
+    if (uv.x < 0 || uv.x >= 1 || uv.y < 0 || uv.y >= 1) return 1;  // (地図の外: 何も無い。MapPastAt と同じ)
+    const float2 g = uv * mapSize.x - 0.5, b = floor(g), f = g - b;
+    const int last = (int)mapSize.x - 1;
+    const int2 o = (int2)mapInfo[k].yz, i0 = clamp((int2)b, 0, last) + o, i1 = clamp((int2)b + 1, 0, last) + o;
+    const float range = mapInfo[k].w;
+    float4 w, r;
+    r.x = MapReachOne(directionReach.Load(int3(i0.x, i0.y, 0)), p.z, range, w.x);
+    r.y = MapReachOne(directionReach.Load(int3(i1.x, i0.y, 0)), p.z, range, w.y);
+    r.z = MapReachOne(directionReach.Load(int3(i0.x, i1.y, 0)), p.z, range, w.z);
+    r.w = MapReachOne(directionReach.Load(int3(i1.x, i1.y, 0)), p.z, range, w.w);
+    w *= float4((1 - f.x) * (1 - f.y), f.x * (1 - f.y), (1 - f.x) * f.y, f.x * f.y);
+    return dot(w, r) / max(dot(w, 1), 1e-6);
+}
+)";
+
+const char kReachCsHlsl[] = R"(
+// 向きの地図のタイル 1 枚の各テクセルの「まわりが開いている割合」(RenderFrame::mapReach。kDirectionMapHlsl の MapReach が読む)。
+// まわり bake.x テクセルの渦巻き上の 32 か所 (真ん中を重く) のうち、ある面の上の点より手前に形が無い所の割合を、2 つの面で:
+// - そのテクセルの形の上 (屋根の上・地面): その形の傾き (まわりの深度から) の面。天候の WetOpen が渦巻きを面に沿わせるのと同じ
+//   (地図の面に置くと、斜めに降るとき平らな地面の手前の側が「覆う物」になる)
+// - 32 か所で一番奥の高さ (屋根や球の下の地面: 縁で 1 m ほどかけて減る): 水平な面。一番奥は、同じ高さ (slope.z) の所が 3 か所
+//   以上ある中で (斜めに見える丸い物の縁は地図で大きく奥にずれる: その 1、2 か所に引かれない)
+// と、形が何も無い所の割合 (どの形よりも後ろの点)。渦巻きはテクセルごとに回す (回し方はワールドのテクセルの番号から: 地図が段で
+// 動いても同じ所は同じ)。地図の外は開いている (MapPastAt と同じ)。地図は斜めに見える面ほど奥に描いてある (斜面のずらし: 影と
+// 同じラスタライザー)。そのテクセルの形の上は、傾きで戻した所とする。
+cbuffer ReachBake : register(b0) {
+    float4 bake;   // ReachBakeConstants
+    int4 tile;
+    float4 slope;
+    float4 flat;
+};
+Texture2D<float> reachDepth : register(t0);
+RWTexture2D<uint2> reachOut : register(u0);
+
+float ReachDepthAt(int2 q) {
+    if (any(q < 0) || any(q >= (int)bake.w)) return 1;
+    return reachDepth.Load(int3(tile.xy + q, 0));
+}
+// 両隣への深度の差のうち小さい方 (段の縁で傾きを大きく見ない。隣に何も無い: 反対側)。
+float ReachSlope(float before, float here, float after) {
+    const float a = here - before, b = after - here;
+    return abs(a) < abs(b) ? a : b;
+}
+float ReachTurn(int2 c) {
+    uint h = (uint)c.x * 73856093u ^ (uint)c.y * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return (h & 0xffffu) / 65536.0 * 6.2831853;
+}
+// 深度 `d0` の点から見た、深度 `d` の形の所が開いているか。
+float ReachOpen(float d0, float d) { return d >= 1 ? 1 : saturate((bake.y - (d0 - d) * bake.z) / bake.y); }
+[numthreads(8, 8, 1)]
+void ReachCS(uint3 id : SV_DispatchThreadID) {
+    const int2 t = (int2)id.xy;
+    if (t.x >= (int)bake.w || t.y >= (int)bake.w) return;
+    const float raw = reachDepth.Load(int3(tile.xy + t, 0));
+    if (raw >= 1) {
+        reachOut[tile.xy + t] = uint2(0xffffffffu, 0xffffffffu);
+        return;
+    }
+    const float2 g = clamp(float2(ReachSlope(ReachDepthAt(t - int2(1, 0)), raw, ReachDepthAt(t + int2(1, 0))),
+                                  ReachSlope(ReachDepthAt(t - int2(0, 1)), raw, ReachDepthAt(t + int2(0, 1)))), -slope.y, slope.y);
+    const float d0 = max(raw - min(slope.x * max(abs(g.x), abs(g.y)), slope.y), 0);
+    const float turn = ReachTurn(tile.zw + int2(t.x, -t.y));
+    const float2 spin = float2(cos(turn), sin(turn));
+    float depth[32], weight[32], lift[32], level[32];
+    [unroll] for (int i = 0; i < 32; ++i) {
+        const float r = bake.x * sqrt((i + 0.5) / 32.0);
+        const float a = i * 2.3999632;  // (黄金角: 円盤に均等に)
+        const float2 u = float2(cos(a), sin(a));
+        const int2 o = (int2)round(float2(u.x * spin.x - u.y * spin.y, u.x * spin.y + u.y * spin.x) * r);
+        weight[i] = 1.05 - r / bake.x;
+        depth[i] = ReachDepthAt(t + o);
+        lift[i] = dot(g, (float2)o);        // (形の面の上で、そこまでの深度の差)
+        level[i] = dot(flat.xy, (float2)o);  // (水平な面の上で)
+    }
+    float deep = d0;
+    [unroll] for (int k = 0; k < 32; ++k) {
+        int near = 0;
+        [unroll] for (int m = 0; m < 32; ++m) near += abs((depth[k] - level[k]) - (depth[m] - level[m])) < slope.z;
+        if (depth[k] < 1 && near >= 3) deep = max(deep, depth[k] - level[k]);
+    }
+    float top = 0, low = 0, none = 0, total = 0;
+    [unroll] for (int j = 0; j < 32; ++j) {
+        top += ReachOpen(d0 + lift[j], depth[j]) * weight[j];
+        low += ReachOpen(deep + level[j], depth[j]) * weight[j];
+        none += (depth[j] >= 1) * weight[j];
+        total += weight[j];
+    }
+    const uint below = (uint)min(max(deep - d0, 0) * bake.z * 100 + 0.5, 65535.0);
+    reachOut[tile.xy + t] = uint2((uint)(saturate(d0) * 16777215.0) << 8 | (uint)(top / total * 255 + 0.5),
+                                  below << 16 | (uint)(none / total * 255 + 0.5) << 8 | (uint)(low / total * 255 + 0.5));
 }
 )";
 

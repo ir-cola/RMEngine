@@ -143,9 +143,10 @@ std::optional<Bounds> SunFitBounds(const std::optional<Bounds>& still, const std
 inline constexpr float kCoverReach = 40.f, kCoverStep = 5.f;
 inline constexpr uint32_t kCoverSize = 1088;  // テクセル (1 辺)
 inline constexpr float kCoverSide = 2 * kCoverReach + kCoverStep, kCoverAbove = 80.f, kCoverDepth = 300.f;
+inline constexpr float kCoverTexel = kCoverSide / static_cast<float>(kCoverSize);  // テクセルの大きさ (m)
 // (テクセルの大きさは前のまま: 80 m / 1024。段はテクセルのちょうど 64 個 - 地図のテクセルはワールドの同じ所に並ぶ)
-static_assert(kCoverSide / static_cast<float>(kCoverSize) == 80.f / 1024.f);
-static_assert(kCoverStep / (kCoverSide / static_cast<float>(kCoverSize)) == 64.f);
+static_assert(kCoverTexel == 80.f / 1024.f);
+static_assert(kCoverStep / kCoverTexel == 64.f);
 struct CoverPlan {
     Mat4 viewProj;  // ワールド -> x, y -1..1 (向きと直角)、深度 0..1 (向きに沿って)
     float range = kCoverDepth;  // 深度の 0..1 をワールド単位で

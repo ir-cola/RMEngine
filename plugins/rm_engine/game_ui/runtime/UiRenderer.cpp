@@ -1,6 +1,7 @@
 #include "rm_engine/game_ui/runtime/UiRenderer.h"
 
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/asset/BakedImage.h"
 #include "rm_engine/game_ui/runtime/Language.h"
@@ -13,8 +14,11 @@
 #include <dwrite_3.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <functional>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -64,6 +68,7 @@ ID2D1SolidColorBrush* UiRenderer::Brush(Color c) {
 
 void UiRenderer::Forget() {
     pictures_.clear();
+    decoding_ = 0;
     // フォントは見直すだけ: 同じバイト列で作り直すと、ローダーがレンダラーの生きている間ずっと持つ
     // コピーがもう 1 つ増えてしまう。
     for (auto& [id, f] : fonts_) f.tried = false;
@@ -94,26 +99,160 @@ void UiRenderer::Fill(ID2D1DeviceContext* dc, const UiBox& box, Color color) {
     dc->SetTransform(old);
 }
 
+// 絵のファイル (焼いた画像) のデコード: 描くときにその場で (PictureOf) か、先に作業スレッドで (Preload)。どちらも Run を通る
+// (デコードの仕方は 1 つ)。先に頼んだ物は、作業スレッドと描くスレッドのうち先に取った方 (claimed) がする。
+struct UiRenderer::Decoding {
+    std::optional<std::string> bytes;  // ファイル (null: 無い)
+    std::atomic<bool> claimed{false};
+    std::mutex mutex;
+    std::condition_variable doneSignal;
+    bool done = false;
+    // 結果
+    bool live = false;  // 映す絵 (.rmrt): デコードしない
+    std::optional<platform::Image> image;
+    uint32_t width = 0, height = 0;
+    std::string why;
+
+    void Run(IWICImagingFactory* wic) {
+        live = bytes && game_production::ReadRenderPicture(*bytes, nullptr).has_value();
+        const auto baked = bytes && !live ? asset::ReadBakedImage(*bytes, &why) : std::nullopt;
+        if (baked) {
+            const std::span<const uint8_t> data(reinterpret_cast<const uint8_t*>(baked->picture.data()), baked->picture.size());
+            const uint32_t most = baked->info.maxSize > 0 ? std::min(baked->info.maxSize, asset::kMaxImageSize) : asset::kMaxImageSize;
+            image = platform::DecodeImage(wic, data, platform::PixelOrder::PremultipliedBgra, {most, most}, &why);
+            if (image) {
+                width = baked->info.width ? baked->info.width : image->width;
+                height = baked->info.height ? baked->info.height : image->height;
+            }
+        }
+        bytes.reset();
+        {
+            const std::lock_guard lock(mutex);
+            done = true;
+        }
+        doneSignal.notify_all();
+    }
+    bool Done() {
+        const std::lock_guard lock(mutex);
+        return done;
+    }
+    // 結果を受け取る: 誰も始めていなければこのスレッドでして、作業スレッドがしている途中なら終わるまで待つ。
+    void Finish(IWICImagingFactory* wic) {
+        if (!claimed.exchange(true)) {
+            RM_PROFILE("ゲーム UI: 絵をデコードする", profile::Category::Draw);
+            Run(wic);
+            return;
+        }
+        std::unique_lock lock(mutex);
+        doneSignal.wait(lock, [this] { return done; });
+    }
+};
+
+void UiRenderer::SameDevice(platform::Gfx& gfx) {
+    if (gfx.Generation() == generation_) return;
+    // 新しいデバイス (GPU がリセットされた、ドライバーが更新された。初めて描く): 古いデバイスで作ったものは捨てる。
+    generation_ = gfx.Generation();
+    pictures_.clear();
+    decoding_ = 0;
+    brush_.Reset();
+    tint_.Reset();
+    shadow_.Reset();
+    glow_.Reset();
+    blur_.Reset();
+    videos_.clear();
+    owner_ = nullptr;
+}
+
+void UiRenderer::Preload(platform::Gfx& gfx, const std::vector<AssetRef>& refs, const AssetReader& asset) {
+    SameDevice(gfx);  // (先に: 初めて描くときに、用意した物を捨てないように)
+    for (const AssetRef& ref : refs) {
+        if (ref.Empty()) continue;
+        Picture& p = pictures_[ref.guid];
+        if (p.tried || p.decoding) continue;
+        auto d = std::make_shared<Decoding>();
+        d->bytes = asset ? asset(ref) : std::nullopt;
+        p.decoding = d;
+        ++decoding_;
+        if (!decoder_) decoder_ = std::make_unique<BackgroundQueue>(1);
+        decoder_->Post(0, [d] {
+            if (!d->claimed.exchange(true)) d->Run(platform::ThreadImagingFactory());
+        });
+    }
+}
+
+void UiRenderer::Warm(ID2D1DeviceContext* dc, bool shadow, bool glow, bool blur) {
+    if (!dc || !(shadow || glow || blur)) return;
+    Begin(dc);
+    Microsoft::WRL::ComPtr<ID2D1Image> target;
+    dc_->GetTarget(&target);
+    const D2D1_BITMAP_PROPERTIES1 props =
+        D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> scratch;
+    Microsoft::WRL::ComPtr<ID2D1CommandList> list;
+    if (!target || FAILED(dc_->CreateBitmap(D2D1::SizeU(16, 16), nullptr, 0, props, &scratch)) || FAILED(dc_->CreateCommandList(&list))) return;
+    D2D1_MATRIX_3X2_F old;
+    dc_->GetTransform(&old);
+    dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    dc_->SetTarget(list.Get());
+    fresh_ = true;
+    if (ID2D1SolidColorBrush* b = Brush({1, 1, 1, 1})) dc_->FillRectangle(D2D1::RectF(4, 4, 12, 12), b);
+    fresh_ = false;
+    dc_->SetTarget(scratch.Get());
+    if (SUCCEEDED(list->Close())) {
+        // (DrawWithEffects と同じエフェクトの物に通す)
+        const auto pass = [&](Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id, UINT32 deviation) {
+            ID2D1Effect* fx = Effect(slot, id);
+            if (!fx) return;
+            fx->SetInput(0, list.Get());
+            fx->SetValue(deviation, 2.f);
+            Microsoft::WRL::ComPtr<ID2D1Image> out;
+            fx->GetOutput(&out);
+            dc_->DrawImage(out.Get());
+            fx->SetInput(0, nullptr);
+        };
+        if (shadow) pass(shadow_, CLSID_D2D1Shadow, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION);
+        if (glow) pass(glow_, CLSID_D2D1Shadow, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION);
+        if (blur) pass(blur_, CLSID_D2D1GaussianBlur, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION);
+    }
+    dc_->SetTarget(target.Get());
+    dc_->SetTransform(old);
+    keep_.clear();
+}
+
+void UiRenderer::Adopt(ID2D1DeviceContext* dc, platform::Gfx& gfx) {
+    if (decoding_ == 0 || !dc) return;
+    Begin(dc);
+    for (auto& [guid, p] : pictures_) {
+        if (p.decoding && p.decoding->Done()) Take(p, guid, gfx);
+    }
+}
+
+void UiRenderer::Take(Picture& p, const std::string& guid, platform::Gfx& gfx) {
+    p.tried = true;
+    const std::shared_ptr<Decoding> d = std::exchange(p.decoding, nullptr);
+    if (!d) return;
+    if (decoding_ > 0) --decoding_;
+    d->Finish(gfx.Wic());
+    p.live = d->live;
+    if (d->image) {
+        RM_PROFILE("ゲーム UI: 絵を GPU に置く", profile::Category::Draw);
+        p.bitmap = platform::BitmapFromImage(dc_, *d->image);
+        p.width = d->width;
+        p.height = d->height;
+    }
+    if (!p.bitmap && !p.live) log::Warn("ゲーム UI: 画像 ({}) を読めないので色の四角で描きます{}", guid, d->why.empty() ? std::string() : ": " + d->why);
+}
+
 const UiRenderer::Picture* UiRenderer::PictureOf(platform::Gfx& gfx, const AssetRef& ref, const AssetReader& asset) {
     if (ref.Empty()) return nullptr;
     Picture& p = pictures_[ref.guid];
     if (!p.tried) {
-        p.tried = true;
-        std::string why;
-        const auto bytes = asset ? asset(ref) : std::nullopt;
-        p.live = bytes && game_production::ReadRenderPicture(*bytes, nullptr).has_value();
-        const auto baked = bytes && !p.live ? asset::ReadBakedImage(*bytes, &why) : std::nullopt;
-        if (baked) {
-            const std::span<const uint8_t> data(reinterpret_cast<const uint8_t*>(baked->picture.data()), baked->picture.size());
-            const uint32_t most = baked->info.maxSize > 0 ? std::min(baked->info.maxSize, asset::kMaxImageSize) : asset::kMaxImageSize;
-            const auto image = platform::DecodeImage(gfx.Wic(), data, platform::PixelOrder::PremultipliedBgra, {most, most}, &why);
-            if (image) {
-                p.bitmap = platform::BitmapFromImage(dc_, *image);
-                p.width = baked->info.width ? baked->info.width : image->width;
-                p.height = baked->info.height ? baked->info.height : image->height;
-            }
+        if (!p.decoding) {  // (先に頼んでいない: ここで読む)
+            p.decoding = std::make_shared<Decoding>();
+            p.decoding->bytes = asset ? asset(ref) : std::nullopt;
+            ++decoding_;
         }
-        if (!p.bitmap && !p.live) log::Warn("ゲーム UI: 画像 ({}) を読めないので色の四角で描きます{}", ref.guid, why.empty() ? std::string() : ": " + why);
+        Take(p, ref.guid, gfx);
     }
     if (p.live) {
         // 映す絵: カメラがこのフレームまでに描いた絵 (まだ誰も描いていない: 色の四角)。
@@ -953,18 +1092,7 @@ bool UiRenderer::Animates(const UiTree& tree) {
 
 void UiRenderer::Draw(ID2D1DeviceContext* dc, platform::Gfx& gfx, const UiTree& tree, const Affine& toDc, const AssetReader& asset) {
     if (!dc) return;
-    if (gfx.Generation() != generation_) {
-        // 新しいデバイス (GPU がリセットされた、ドライバーが更新された): 古いデバイスで作ったものは捨てる。
-        generation_ = gfx.Generation();
-        pictures_.clear();
-        brush_.Reset();
-        tint_.Reset();
-        shadow_.Reset();
-        glow_.Reset();
-        blur_.Reset();
-        videos_.clear();
-        owner_ = nullptr;
-    }
+    SameDevice(gfx);
     Begin(dc);
     layouts_.NextFrame();
     time_ = platform::NowSeconds();  // (虹色 は時計に合わせて回る)

@@ -508,6 +508,14 @@ struct RenderFrame {
     // mapMovingOnly[k] が 0 でないとき、地図 k は動く形だけを見る (天候: 雪の中を歩くものの下側。
     // 下から見る)。mapDirections より短くてよい: 残りは全部を見る。
     std::span<const uint8_t> mapMovingOnly;
+    // 向きの地図の「まわりが開いている割合」(RendererShaders.h の MapReach): 各テクセルの形の上 (と、まわりで一番奥の形の上) から
+    // 見て、まわり `radius` (ワールド) の円で、`soft` より手前に形が無い所の割合。`bake` のとき、`maps` (ビット k: 地図 k) の
+    // うち描き直したタイルだけ焼く (Compute Shader が使えないとき: 焼かない - MapReach が -1 と答える)。
+    struct MapReachSettings {
+        float radius = 0, soft = 0;
+        bool bake = false;
+        uint32_t maps = 0;
+    } mapReach;
     const SurfaceTouch* surface = nullptr;  // プラグインが全部の面に加える手 (null: 無し)
     // 絵の仕上げ (PostEffects.h): 露出とトーンマップ。null: 仕上げなし (露出 0・1 より明るい所は切る)。
     // Render の間だけ読む。
@@ -593,6 +601,7 @@ public:
         size_t drawn = 0;      // ... のうち絵に描いたもの (残りはカリングされた)
         size_t mapsDrawn = 0;  // 描いたシャドウマップ
         size_t mapsKept = 0;   // ... と描き直さなかったもの: すでに同じ中身だった (何も動かなかった)
+        size_t reachBaked = 0;  // 割合を焼いた向きの地図のタイル (RenderFrame::mapReach)
         size_t layersDrawn = 0;  // 描き直した、残しておいた層 (動かないもの。動くものの下)
         size_t drawCalls = 0;    // GPU に出した描画の数 (インスタンス描画: 同じメッシュ・部品・絵が続くごとに 1 つ)
         size_t triangles = 0;    // ... とその三角形の数 (絵のパス)
@@ -800,6 +809,7 @@ private:
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;
     uint32_t cloudSize_ = 0;
+    std::vector<float> cloudSent_;  // 最後に cloudTex_ へ送った中身 (同じなら送らない: docs/FIX_LIST.md 1-b の 8)
     // 雲の地図を cloudTex_ に送る (送れない・無い: null)。
     ID3D11ShaderResourceView* UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky);
     // 映り込み (Reflections.h): 空の環境マップと反射プローブの絵。
@@ -818,6 +828,9 @@ private:
     // 頂点シェーダーが DRAW.w の番号 + 頂点の番号で読む。
     Ptr<ID3D11ComputeShader> morphCs_;
     bool computeSkinning_ = true;
+    // 向きの地図の「まわりが開いている割合」を焼く Compute Shader (RenderFrame::mapReach) とその数 (b0)。絵は OwnMaps。
+    Ptr<ID3D11ComputeShader> reachCs_;
+    Ptr<ID3D11Buffer> reachCb_;
     Ptr<ID3D11Buffer> morphActive_, morphCb_, deformJobs_, deformed_;
     Ptr<ID3D11ShaderResourceView> morphActiveView_, deformJobsView_, deformedView_;
     Ptr<ID3D11UnorderedAccessView> deformedUav_;

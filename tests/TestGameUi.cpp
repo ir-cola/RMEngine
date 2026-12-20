@@ -2135,3 +2135,47 @@ RM_TEST(GameUi_Scripts_InputParts) {
     CHECK(api->getScroll(&world, list, at) == 1 && Near(at[0], 0) && Near(at[1], 0.5f));
     CHECK(api->typing(&world) == 0 && api->startTyping(&world, field) == 0);  // (UI サービスが無い: テスト)
 }
+
+// シーンを始めたときに先に用意する絵 (UiRenderer::Preload): 画像とボタンの状態ごとの絵。無効の物・隠れたキャンバスの物も、
+// 同じ絵は 1 回 (2026-12-20: タイトルの演出で後から出るロゴを、出たコマでデコードして 27 ms かかった。docs/FIX_LIST.md 5-g)。
+RM_TEST(GameUi_PreloadHasHiddenImagesButtonStatesAndEffects) {
+    Scene s;
+    s.SetComponentTypes({&reflect::TypeOf<UiCanvas>(), &reflect::TypeOf<UiRect>(), &reflect::TypeOf<UiImage>(), &reflect::TypeOf<UiButton>(),
+                         &reflect::TypeOf<UiStyle>()},
+                        {});
+    const int canvas = s.Create("キャンバス");
+    Add<UiCanvas>(s, canvas);
+    const int logo = s.Create("ロゴ", canvas);
+    Add<UiRect>(s, logo);
+    Add<UiImage>(s, logo)->image.guid = "logo";
+    const int hidden = s.Create("隠れた絵", canvas);
+    Add<UiImage>(s, hidden)->image.guid = "hidden";
+    s.Find(hidden)->data.active = false;
+    const int again = s.Create("同じ絵", canvas);
+    Add<UiImage>(s, again)->image.guid = "logo";
+    const int b = MakeButton(s, canvas, {0, 0}, {100, 40});
+    game_production::Component* bc = s.Find(b)->FindComponent(reflect::TypeOf<UiButton>().name);
+    CHECK(bc && bc->Known());
+    if (!bc || !bc->Known()) return;
+    UiButton* button = static_cast<UiButton*>(bc->value.Get());
+    button->hoverImage.guid = "hover";
+    button->disabledImage.guid = "off";
+    const int none = s.Create("絵なし", canvas);
+    Add<UiImage>(s, none);  // (空の画像: 色の四角)
+    UiPreload pre = UiPreloadOf(s);
+    std::vector<std::string> ids;
+    for (const AssetRef& r : pre.images) ids.push_back(r.guid);
+    CHECK((ids == std::vector<std::string>{"logo", "hidden", "hover", "off"}));
+    CHECK(!pre.shadow && !pre.glow && !pre.blur);
+    // 見た目の効果 (先に 1 回通しておく: UiRenderer::Warm): 使っている物だけ。ぼかしは半径 0 なら使わない。
+    s.AddComponent(hidden, reflect::TypeOf<UiStyle>());
+    game_production::Component* sc = s.Find(hidden)->FindComponent(reflect::TypeOf<UiStyle>().name);
+    CHECK(sc && sc->Known());
+    if (!sc || !sc->Known()) return;
+    UiStyle* st = static_cast<UiStyle*>(sc->value.Get());
+    st->glow.enabled = true;
+    st->blur.enabled = true;
+    st->blur.radius = 0;
+    pre = UiPreloadOf(s);
+    CHECK(!pre.shadow && pre.glow && !pre.blur);
+}

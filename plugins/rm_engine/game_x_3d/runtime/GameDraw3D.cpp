@@ -236,6 +236,7 @@ public:
                     frame.mapDirections = add.mapDirections;
                     frame.mapShapes = add.mapShapes;
                     frame.mapMovingOnly = add.mapMovingOnly;
+                    frame.mapReach = add.mapReach;
                 }
                 if (!frame.surface) frame.surface = add.surface;
                 if (frame.solids.empty()) frame.solids = add.solids;

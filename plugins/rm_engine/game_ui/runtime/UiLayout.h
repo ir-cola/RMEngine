@@ -288,6 +288,13 @@ float ButtonScale(const UiButton& b);  // ButtonNow の
 // ボタン自身の画像の、状態ごとの絵 (ボタンの画像の差し替え。画像なしの押した状態: Hover のもの)。
 // その状態に画像がなければ `own`。
 const AssetRef& ButtonImage(const UiButton& b, const AssetRef& own);
+// シーンを始めたときに先に用意する物 (UiRenderer::Preload と Warm): シーンの UI が出しうる絵 (画像と、ボタンの状態ごとの
+// 絵。無効の物・隠れているキャンバスの物も、同じ絵は 1 回) と、使う見た目の効果 (影・発光・ぼかし)。
+struct UiPreload {
+    std::vector<AssetRef> images;
+    bool shadow = false, glow = false, blur = false;
+};
+UiPreload UiPreloadOf(const game_production::Scene& scene);
 
 // ボタンが色をどう塗るか: 掛け合わせ、次に置き換える色 (r g b) へ寄せる。
 struct UiPaint {

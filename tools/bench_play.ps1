@@ -249,6 +249,8 @@ if ($Finish) {
     }
 }
 $project = @(Get-ChildItem (Join-Path $dir 'Project') -Filter *.rmpf)[0].FullName
+# 計るエディター・ゲームは音を出さない (音を混ぜる仕事はそのまま。装置へ出す音量だけ 0: plugins の audio の AudioEngine)
+$env:RM_BENCH_MUTE = '1'
 if ($Game -or $Project) {
     if ($Size) {
         # ゲームの設定の「画面」の幅と高さ (DIP。窓の中のピクセルは、モニターの拡大率を掛けたもの: game.log の「窓の中」)

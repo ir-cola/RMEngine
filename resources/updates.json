@@ -3,6 +3,50 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.254",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "天候: 気候で雪が積もっているとき、面の雪が「どれだけ届くか」を、向きの地図が変わったときだけ焼いて使い回すようにしました (GPU が約 1 ms 軽く。2560 x 1440・球 1000 個で 8.2 → 7.3 ms。屋根の縁の雪のぼかしは少しなめらかに)",
+          "en": "Weather: when snow lies under a climate, how much snow reaches each surface is baked only when the direction maps change and then reused (about 1 ms less GPU time: 8.2 to 7.3 ms at 2560 x 1440 with 1000 balls; snow fades a little more smoothly at roof edges)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.253",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "天候: 空の雲の地図と、場所ごとの濡れと積雪の地図を、中身が変わったときだけ GPU へ送るようにしました (前は毎コマ 256 KB と 192 KB。見た目は同じ)",
+          "en": "Weather: the sky cloud map and the per-place wetness and snow map are sent to the GPU only when they change (before: 256 KB and 192 KB every frame; looks the same)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.252",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "シーンビュー・ゲームビューが軽くなりました: 同じマテリアル・同じモデルの物がたくさんあっても、その描き方を作るのは 1 コマに 1 回にしました (メッシュ 287 個のシーンで「物を並べる (シーンから)」が 2.1 ms → 0.5 ms)",
+          "en": "The scene and game views are lighter: however many objects share a material or a model, its look is built once per frame (\"Place objects (from the scene)\" went from 2.1 ms to 0.5 ms in a scene with 287 meshes)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.251",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "書き出したゲームで、ゲーム UI の絵が初めて出るコマが止まらなくなりました: シーンが始まった所で、隠れている絵・ボタンの押した絵なども作業スレッドで読んでおき、影・光彩・ぼかしも先に一度通しておきます (タイトルのロゴが出るコマが 39 ms → 他のコマと同じくらい)",
+          "en": "Exported games no longer hitch the first time a game UI picture appears: when the scene starts, pictures (hidden ones and button states too) are decoded on a worker thread, and shadow, glow and blur are warmed up once (the frame showing a title logo went from 39 ms to about the same as other frames)"
+        },
+        {
+          "ja": "計測 (bench_play.ps1 と --bench): 長いコマを 8 つまで、時間の木・起きたこと (読んだファイル・物理の段)・GPU のパスで書くようにしました。計測中は音を出しません",
+          "en": "Measuring (bench_play.ps1 and --bench): up to 8 long frames are written with their time tree, what happened (files read, physics steps) and GPU passes. Sound is muted while measuring"
+        }
+      ]
+    },
+    {
       "version": "0.0.250",
       "date": "2026-12-20",
       "items": [

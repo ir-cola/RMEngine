@@ -88,11 +88,16 @@ static_assert((kPlaceGridPoints + 3) / 4 == 43, "kFallHlsl の precipPlaceSnow[4
 // しみこみ。float4 1 + kWetWays + k: x が雪)。float4 1 + 2 kWetWays: 場所ごとの地図 `place`
 // (cells が 0: なし - 向きの濡れと積雪がどこでも同じ。あるとき: その絵 (WetMapTexels) を
 // SurfaceTouch::texture に結び、濡れと積雪の量はそちらから読む)。
+// 雨と雪が届くかを読む円 (WetOpen の渦巻き) の半径と、地図の形の手前で「届く」から「届かない」へ移る幅 (m)。
+// HLSL (WetSurfaceHlsl の kWetReach / kWetSoft) と、3D 空間が焼く割合 (RenderFrame::mapReach) の 1 か所。
+inline constexpr float kWetReach = 0.75f, kWetSoft = 0.06f;
 extern const char kWetSurfaceHlsl[];
+// 面への働きの HLSL の全体: kWetReach / kWetSoft の定義 + kWetSurfaceHlsl (SurfaceTouch::code・RendererShaderText に渡すもの)。
+const std::string& WetSurfaceHlsl();
 std::vector<float> WetSurfaceData(std::span<const WetWay> ways, std::span<const int> maps, const WetMapInfo& place = {});
 
 // 高さのある 積雪 (RenderFrame::solids): SnowLayerVS / SnowLayerPS。
-// RendererShaderText(kWetSurfaceHlsl) の後 - 目のまわりに、kSnowCell のマスを kSnowCells x
+// RendererShaderText(WetSurfaceHlsl()) の後 - 目のまわりに、kSnowCell のマスを kSnowCells x
 // kSnowCells 並べた格子 1 つを真上から見て、インデックスバッファで描く (頂点バッファなし)。
 // 足跡: SnowTrailVS / SnowTrailPS (同じ方法): 目のまわりに、kTrailCell のマスを kTrailCells x
 // kTrailCells 並べた絵。各フレームで前のフレームから描く (2 枚。R32G32B32A32_FLOAT)。

@@ -196,6 +196,9 @@ struct ModelEntry {
     bool told = false;    // 無い / プロジェクトの外にあることをコンソールに書いた
     std::filesystem::file_time_type time{};
     double checkedAt = 0, usedAt = 0;
+    // このフレームのマテリアル (paint.Materials。同じモデルの物が何百あっても 1 フレームに 1 回: Painted)。
+    std::span<const space3d::DrawMaterial> painted;
+    double paintedAt = -1;
 };
 
 // メッシュのマテリアルの欄が指すマテリアル (.rmmat)。kMaterialLookSeconds ごとに中身
@@ -207,6 +210,7 @@ struct MaterialEntry {
     space3d::DrawMaterial draw;     // このフレームの描き方 (MaterialLook)
     bool told = false;              // 読めないことをコンソールに書いた
     double lookedAt = -1e9, usedAt = 0;
+    double drawnAt = -1;            // `draw` を作ったフレーム (同じマテリアルの欄が何百あっても 1 フレームに 1 回)
 };
 
 // ギズモでドラッグしている 1 つ: ドラッグを始めたときの状態と、今の状態。
@@ -415,7 +419,7 @@ private:
                         std::span<const space3d::DrawMaterial> own;  // 元のモデルの絵つきのマテリアル
                         bool loadingSource = false;
                         if (!made->source.Empty()) {
-                            if (ModelEntry* m = Model(made->source, host, loadingSource)) own = m->paint.Materials(main_.renderer, textures_, now_);
+                            if (ModelEntry* m = Model(made->source, host, loadingSource)) own = Painted(*m);
                         }
                         made->materials.clear();
                         for (size_t i = 0; i < made->numbers.size(); ++i) {
@@ -437,7 +441,7 @@ private:
                         bool loading = false;
                         if (ModelEntry* m = Model(mr.model, host, loading)) {
                             p.mesh = m->gpu.get();
-                            p.materials = MeshMaterials(false, m->paint.Materials(main_.renderer, textures_, now_), slots_, Store());
+                            p.materials = MeshMaterials(false, Painted(*m), slots_, Store());
                             p.skinned = m->skinned.skin ? &m->skinned : nullptr;
                             p.min = p.mesh->min;
                             p.max = p.mesh->max;
@@ -478,6 +482,7 @@ private:
         m.usedAt = now_;
         if (now_ - m.lookedAt >= kMaterialLookSeconds) {
             m.lookedAt = now_;
+            m.drawnAt = -1;
             const auto bytes = host.host.AssetContent(ref);
             if (!bytes) {
                 m.material.reset();
@@ -498,6 +503,10 @@ private:
             }
         }
         if (!m.material) return nullptr;
+        // このフレームに作った描き方があればそれ (2026-12-20: 物ごとに作り直していて、同じマテリアルの物が 270 個あると
+        // 「物を並べる」が重かった。docs/FIX_LIST.md 5-h)。
+        if (m.drawnAt == now_) return &m.draw;
+        m.drawnAt = now_;
         // 絵はキャッシュから (毎フレーム頼む: 使っている間は残り、ファイルが変わると読み直される)。
         m.draw = MaterialLook(*m.material, [&](const MaterialPicture& pic, size_t) -> space3d::TextureRef {
             const std::filesystem::path file = host.host.AssetFile(pic.image);
@@ -601,10 +610,20 @@ private:
             return;
         }
         m.paint = {};
+        m.paintedAt = -1;
         m.paint.Load(mesh, m.file, host.host.GetProject().AssetsDir(), m.name);
         m.skinned = TakeSkinned(mesh);  // (GPU に上げた後で。姿勢を尋ねるときに渡す)
         log::Info("シーンビュー: モデル「{}」を{}読みました (頂点 {}・三角形 {}・材質 {}・テクスチャ {}・{:.2f} 秒)", m.name, again ? "もう一度" : "",
                   mesh.vertices.size(), mesh.indices.size() / 3, mesh.materials.size(), m.paint.Pictures(), done->seconds);
+    }
+
+    // モデルのこのフレームのマテリアル (中の絵が届いたら入る)。同じフレームに何度聞かれても作るのは 1 回。
+    std::span<const space3d::DrawMaterial> Painted(ModelEntry& m) {
+        if (m.paintedAt != now_) {
+            m.painted = m.paint.Materials(main_.renderer, textures_, now_);
+            m.paintedAt = now_;
+        }
+        return m.painted;
     }
 
     // しばらくどこからも使われないモデル (と画像) は GPU から外す (戻ってきたら読み直す)。
@@ -1458,7 +1477,7 @@ private:
                 bool loading = false;
                 ModelEntry* m = Model(ref, host, loading);
                 if (!m || !m->gpu) return std::nullopt;
-                const auto materials = m->paint.Materials(main_.renderer, textures_, now_);
+                const auto materials = Painted(*m);
                 return WorldModel{m->gpu, {materials.begin(), materials.end()}};
             },
             .plain = gameLook ? kPlainShapeColor : theme::SceneObject(),
@@ -1548,6 +1567,7 @@ private:
                 frame.mapDirections = add.mapDirections;
                 frame.mapShapes = add.mapShapes;
                 frame.mapMovingOnly = add.mapMovingOnly;
+                frame.mapReach = add.mapReach;
             }
             if (!frame.surface) frame.surface = add.surface;
             if (frame.solids.empty()) frame.solids = add.solids;

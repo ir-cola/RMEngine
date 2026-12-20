@@ -1,5 +1,6 @@
 #include "rm_engine/game_production/runtime/GamePlayer.h"
 
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/reflect/Data.h"
 #include "game/Player.h"
@@ -353,6 +354,7 @@ public:
     void Draw(ID2D1DeviceContext* dc, float width, float height) override {
         // 裏で読んだシーンの準備 (GPU に上げる・音を開く): 描くときと同じ関数で、1 フレームに 4 ms まで。
         if (loader_.Busy()) {
+            RM_PROFILE("裏で読んだシーンの準備", profile::Category::Draw);
             loader_.Prepare([&](const Scene& s, double until) {
                 PrepareCount n;
                 GameDrawFrame pf{s, 0, settings_.clearColor, host_.Graphics(), dc, width, height, [this](const AssetRef& ref) { return ReadAsset(ref); },
@@ -384,8 +386,14 @@ public:
         f.debug = lines_.Empty() ? nullptr : &lines_;
         f.settings = &settings_;  // (プラグインの欄: ドット絵の「ドットの画面」)
         f.options = &world_.options;
-        drawer_->Draw(f);
-        for (const auto& o : overlays_) o->DrawOverlay(f);
+        {
+            RM_PROFILE("シーンを描く", profile::Category::Draw);
+            drawer_->Draw(f);
+        }
+        {
+            RM_PROFILE("重ねて描く物", profile::Category::Draw);
+            for (const auto& o : overlays_) o->DrawOverlay(f);
+        }
         // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
         TakeAskedPhoto(world_, dc, host_.Graphics().Wic(), 0, 0, width, height, [this](int level, std::string_view t) { host_.Log(level, t); });
         DrawScreen(dc, width, height);
@@ -394,6 +402,7 @@ public:
     // ゲーム UI など、すべての上に: ウィンドウがゲームの画面になる。その上にシーンの切り替えの演出 (エディターの
     // ゲームビューと同じ 1 本: TransitionDrawer)。
     void DrawScreen(ID2D1DeviceContext* dc, float width, float height) {
+        RM_PROFILE("画面の上 (ゲーム UI・切り替えの演出)", profile::Category::Draw);
         screen_ = {width, height};
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};

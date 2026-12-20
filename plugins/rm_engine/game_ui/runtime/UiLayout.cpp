@@ -955,6 +955,31 @@ const AssetRef& ButtonImage(const UiButton& b, const AssetRef& own) {
     }
 }
 
+UiPreload UiPreloadOf(const game_production::Scene& scene) {
+    UiPreload out;
+    const auto add = [&](const AssetRef& ref) {
+        if (ref.Empty()) return;
+        for (const AssetRef& r : out.images) {
+            if (r.guid == ref.guid) return;
+        }
+        out.images.push_back(ref);
+    };
+    for (const game_production::SceneEntity& e : scene.Entities()) {
+        if (const UiImage* image = PartOf<UiImage>(e)) add(image->image);
+        if (const UiButton* b = PartOf<UiButton>(e)) {
+            add(b->hoverImage);
+            add(b->pressedImage);
+            add(b->disabledImage);
+        }
+        if (const UiStyle* st = PartOf<UiStyle>(e)) {
+            out.shadow = out.shadow || st->shadow.enabled;
+            out.glow = out.glow || st->glow.enabled;
+            out.blur = out.blur || (st->blur.enabled && st->blur.radius > 0);
+        }
+    }
+    return out;
+}
+
 UiPaint PaintOf(const UiButtonLook& look) { return {look.tint, look.replace, look.replaceAmount}; }
 
 Color Paint(Color c, const UiPaint& p) {

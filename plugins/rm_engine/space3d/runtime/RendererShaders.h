@@ -25,13 +25,36 @@ struct DirectionMapConstants {
     float viewProj[kDirectionMaps][16];
     float info[kDirectionMaps][4];  // x: 1 = ある、y, z: そのタイルの左、上 (ピクセル)、w: 深度の範囲 (ワールド)
     float size[4];                  // x: 地図 1 枚の大きさ (ピクセル)、y: 数
+    // まわりが開いている割合 (RenderFrame::mapReach): x: 円の半径 (ワールド)、y: 柔らかさ (ワールド)、z: 1 = 焼いた絵 (t53) がある、
+    // w: 同じ高さと見る深さの幅 (kMapReachBand)
+    float reach[4];
 };
 static_assert(sizeof(DirectionMapConstants) % 16 == 0);
+// 焼いた割合の点と形が「同じ高さ」と見る深さの幅 (ワールド。向きに沿って)。地図のテクセルの中の斜面の深さの違いより広く、
+// 屋根と地面の差より狭く。
+inline constexpr float kMapReachBand = 0.5f;
+// 面の塗り (RenderFrame::surface) の前に置く行: この機械では割合を焼ける (Compute Shader 5.0) - MapReach はいつも答える
+// (RenderFrame::mapReach を求めたとき)。プラグインは #ifdef RM_MAP_REACH で、地図を何か所も読むコードを外せる (使わなくても、
+// あるだけでシェーダー全体のレジスタが増えて遅くなる)。
+inline constexpr const char* kMapReachDefine = "#define RM_MAP_REACH\n";
+// 焼いた「まわりが開いている割合」の絵の口 (kDirectionMapHlsl の directionReach)。
+inline constexpr uint32_t kDirectionReachSlot = 53;
+// 割合を焼く Compute Shader (入口 ReachCS。cs_5_0。kReachCsHlsl) の数 (b0)。
+struct ReachBakeConstants {
+    float bake[4];    // x: 円の半径 (テクセル)、y: 柔らかさ (ワールド)、z: 深度の範囲 (ワールド)、w: タイルの 1 辺 (テクセル)
+    int32_t tile[4];  // xy: タイルの左上 (ピクセル)、zw: タイルの左上のテクセルのワールドでの番号 (渦巻きの回し方を地図が動いても同じに)
+    float slope[4];   // x: 地図を描いたときの斜面のずらし (D3D11_RASTERIZER_DESC::SlopeScaledDepthBias: 焼く前に戻す)、y: 戻す上限 (深度)、
+                      // z: kMapReachBand (深度)
+    float flat[4];    // xy: 水平な面の上で 1 テクセル右・下へ動くと深度がどれだけ変わるか (一番奥の形の高さを比べる面)
+};
+static_assert(sizeof(ReachBakeConstants) % 16 == 0);
 // cbuffer SurfaceData (b5): この数の float4。
 inline constexpr uint32_t kSurfaceData = 16;
 
-// cbuffer、テクスチャ (t8)、MapPast / MapPastAt。
+// cbuffer、テクスチャ (t8 と焼いた割合 t53)、MapPast / MapPastAt / MapReach。
 extern const char kDirectionMapHlsl[];
+// 向きの地図の各テクセルの「まわりが開いている割合」を焼く Compute Shader (入口 ReachCS。cs_5_0。ReachBakeConstants)。
+extern const char kReachCsHlsl[];
 // ブレンドシェイプの Compute Shader (入口 MorphCS。cs_5_0)。Renderer が使う。
 extern const char kMorphCsHlsl[];
 // レンダラーのテキスト全体: ToScreen / ToLinear、そのシェーダー、地図の部分、そして `surface` -

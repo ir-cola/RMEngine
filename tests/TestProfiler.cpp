@@ -210,3 +210,61 @@ RM_TEST(Profiler_GpuSectionsArrive) {
     profile::SetRecording(false);
     profile::Clear();
 }
+
+// 起きたこと (Note): どのスレッドからでも、その時のフレームに入り、同じ名前は足す。長いコマ (SlowFrames) と区切りの外の時間
+// (Unrecorded)。ときどき長くなるコマの原因を探す道 (docs/FIX_LIST.md 5-g)。
+RM_TEST(Profiler_NotesAndSlowFrames) {
+    profile::Clear();
+    profile::Note("記録しない間", 1);  // (記録していない: 入らない)
+    profile::SetRecording(true);
+    profile::NewFrame();
+    {
+        RM_PROFILE("ふつう", profile::Category::Editor);
+        profile::Note("ファイル", 2);
+        std::thread([] {
+            profile::Note("ファイル", 3);
+            profile::Note("作業スレッド", 1);
+        }).join();
+        Spin(1);
+    }
+    for (int i = 0; i < 9; ++i) {
+        profile::NewFrame();
+        RM_PROFILE("ふつう", profile::Category::Editor);
+        Spin(1);
+    }
+    profile::NewFrame();
+    {
+        RM_PROFILE("ふつう", profile::Category::Editor);
+        Spin(1);
+    }
+    Spin(8);  // (区切りの外で長くなるコマ)
+    profile::NewFrame();
+    {
+        RM_PROFILE("ふつう", profile::Category::Editor);
+        Spin(1);
+    }
+    profile::NewFrame();
+    profile::SetRecording(false);
+    const auto& h = profile::History();
+    CHECK(h.size() == 12);
+    if (h.size() != 12) return;
+    CHECK(h[0].notes.size() == 2);
+    float file = 0, work = 0;
+    int fileCalls = 0;
+    for (const profile::Happening& n : h[0].notes) {
+        if (profile::NameOf(n.name) == "ファイル") file = n.amount, fileCalls = n.count;
+        if (profile::NameOf(n.name) == "作業スレッド") work = n.amount;
+        CHECK(profile::NameOf(n.name) != "記録しない間");
+    }
+    CHECK(file == 5 && fileCalls == 2 && work == 1);
+    CHECK(h[1].notes.empty());
+    std::vector<const profile::Frame*> frames;
+    for (const profile::Frame& f : h) frames.push_back(&f);
+    const std::vector<size_t> slow = profile::SlowFrames(frames, 4);
+    CHECK(slow.size() == 1 && slow[0] == 10);
+    CHECK(profile::Unrecorded(h[10]) > 6.f && profile::Unrecorded(h[1]) < 1.f);
+    bool told = false;
+    for (const std::string& line : profile::ReportBody(frames)) told = told || line.starts_with("長いコマ 10 番目");
+    CHECK(told);
+    profile::Clear();
+}
