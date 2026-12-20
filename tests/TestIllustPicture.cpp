@@ -161,6 +161,58 @@ RM_TEST(IllustPictureCompositeSkipsHiddenAndUsesOpacity) {
     CHECK(Flatten(pic).At(1, 0).a == 0);
 }
 
+// トーンのレイヤー (NEXT_DESIGN 17-d): 欄 -> 網点の作り方・線数は絵の dpi で割る・合成と結合用の見た目・保存。
+RM_TEST(IllustToneLayer) {
+    Picture pic = NewPicture(64, 64, "paper", "tone");
+    CHECK(pic.dpi == kDefaultDpi);
+    Layer& t = pic.layers[1];
+    t.pixels->Fill({0, 0, 0, 255});
+    CHECK(!ToneStyleOf(t.info, pic.dpi).has_value());  // (普通のレイヤー)
+    t.info.tone.kind = ToneKind::Dot;
+    t.info.tone.unit = ToneUnit::Pixels;
+    t.info.tone.pixels = 8.f;
+    t.info.tone.density = 50.f;
+    auto s = ToneStyleOf(t.info, pic.dpi);
+    CHECK(s && s->kind == paint::HalftoneKind::Dot && s->period == 8.f && std::abs(s->density - 0.5f) < 1e-6f);
+    CHECK(s && s->ink == (paint::Rgba8{0, 0, 0, 255}));
+    t.info.tone.unit = ToneUnit::Lpi;
+    t.info.tone.lpi = 50.f;
+    pic.dpi = 400;
+    s = ToneStyleOf(t.info, pic.dpi);
+    CHECK(s && std::abs(s->period - 8.f) < 1e-4f);  // 400 dpi / 50 線
+    t.info.tone.pixels = 1.f;
+    t.info.tone.unit = ToneUnit::Pixels;
+    CHECK(ToneStyleOf(t.info, pic.dpi)->period == paint::kMinHalftonePeriod);
+    t.info.tone.unit = ToneUnit::Lpi;
+
+    // 白い用紙の上に 50% の網点: 黒と白の点が混ざり、平均は半分くらい。
+    const paint::Raster flat = Flatten(pic);
+    double dark = 0;
+    bool black = false, white = false;
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            const paint::Rgba8 p = flat.At(x, y);
+            dark += 1.0 - p.r / 255.0;
+            black = black || p.r == 0;
+            white = white || p.r == 255;
+        }
+    }
+    CHECK(black && white && std::abs(dark / (64.0 * 64.0) - 0.5) < 0.05);
+    // 結合などに使う見た目は網点の絵。普通のレイヤーは絵そのもの。
+    CHECK(!(LayerLook(t, pic.dpi) == *t.pixels));
+    CHECK(LayerLook(pic.layers[0], pic.dpi) == *pic.layers[0].pixels);
+
+    // 保存して読む: dpi とトーンの欄が残る。dpi の無いファイルは既定。
+    std::string err;
+    const auto bytes = SavePicture(pic, FakeEncode, &err);
+    CHECK(bytes.has_value());
+    const auto back = LoadPicture(*bytes, FakeDecode, &err, nullptr);
+    CHECK(back && back->dpi == 400);
+    CHECK(back && back->layers[1].info.tone.kind == ToneKind::Dot && back->layers[1].info.tone.lpi == 50.f);
+    const auto old = LoadPicture(R"({"kind":"rm_engine.illust","format":1,"width":4,"height":4,"layers":[{"id":1}]})", FakeDecode, &err, nullptr);
+    CHECK(old && old->dpi == kDefaultDpi && old->layers[0].info.tone.kind == ToneKind::None);
+}
+
 // 本当の PNG (WIC) で書いて読む: 同じピクセル (半透明も)。2026-12-16: WIC の PNG の書き手が RGBA を受け取らず、
 // 新しい絵がまったく作れなかった (見せかけの形のテストでは分からなかった)。
 RM_TEST(IllustPictureRealPngRoundTrip) {

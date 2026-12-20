@@ -5,11 +5,42 @@
 //   *ToolSettings  道具ごとの設定。見た目の好みなので Undo に積まず、プロジェクトのデータにしない
 //                  (UserSettings/Layout.json の「見え方」に残す: Software::SaveView)
 
+#include "base/Math.h"
 #include "core/reflect/Reflect.h"
 
 #include <string>
 
 namespace rm::illustration {
+
+// トーン (漫画の網点。docs/PAINT.md 7 章・NEXT_DESIGN 17-d。計算は core/paint/Halftone.h)。トーンのレイヤーは普通に
+// 描け、描いた所が網点で見える。網点の濃さ = 描いた濃さ (黒 = 1) x 「濃さ」(2026-12-20 ユーザー)。網点の細かさは
+// 線数 (lpi。絵の解像度 dpi で割る) かピクセルで決める (2026-12-20 ユーザー: 両方を切り替え)。
+RM_ENUM(Label="トーンの模様")
+enum class ToneKind {
+    RM_ITEM(Label="なし (普通のレイヤー)") None,
+    RM_ITEM(Label="網点 (丸)") Dot,
+    RM_ITEM(Label="網点 (四角)") Square,
+    RM_ITEM(Label="線") Line,
+    RM_ITEM(Label="十字") Cross,
+    RM_ITEM(Label="砂目") Sand,
+};
+
+RM_ENUM(Label="網点の細かさの決め方")
+enum class ToneUnit {
+    RM_ITEM(Label="線数 (lpi)") Lpi,
+    RM_ITEM(Label="ピクセル") Pixels,
+};
+
+RM_STRUCT(Label="トーン")
+struct LayerTone {
+    RM_PROPERTY(Edit, Label="模様", Tooltip="なし以外にすると、このレイヤーに描いた所が網点で見えます (黒で描いた所 = 下の「濃さ」。薄い色やグラデーションで描くと薄い網点)") ToneKind kind = ToneKind::None;
+    RM_PROPERTY(Edit, Label="細かさの決め方", Tooltip="線数: 1 インチに並ぶ網点の数 (漫画では 60 前後)。絵の解像度 (編集のメニュー) で割ってピクセルにします / ピクセル: 網点の間隔を直に", ShowIf="kind=Dot|Square|Line|Cross|Sand") ToneUnit unit = ToneUnit::Lpi;
+    RM_PROPERTY(Edit, Label="線数", Tooltip="1 インチに並ぶ網点の数 (lpi)。大きいほど細かい", Min=5, Max=200, Step=0.1, Decimals=1, ShowIf="kind=Dot|Square|Line|Cross|Sand&unit=Lpi") float lpi = 60.f;
+    RM_PROPERTY(Edit, Label="間隔", Tooltip="網点の間隔 (絵のピクセル。2 以上)", Min=2, Max=200, Step=0.1, Decimals=1, ShowIf="kind=Dot|Square|Line|Cross|Sand&unit=Pixels") float pixels = 6.f;
+    RM_PROPERTY(Edit, Label="濃さ", Tooltip="黒で描いた所の網点の濃さ (%)。描いた濃さに掛けます", Min=0, Max=100, Step=1, ShowIf="kind=Dot|Square|Line|Cross|Sand") float density = 30.f;
+    RM_PROPERTY(Edit, Label="角度", Tooltip="網点の並びの向き (度。漫画の網点は 45 度が多い)", Min=-90, Max=90, Step=1, ShowIf="kind=Dot|Square|Line|Cross") float angle = 45.f;
+    RM_PROPERTY(Edit, Label="網点の色", Rgb, ShowIf="kind=Dot|Square|Line|Cross|Sand") Color color{0, 0, 0, 1};
+};
 
 RM_STRUCT(Label="レイヤー")
 struct LayerInfo {
@@ -17,6 +48,7 @@ struct LayerInfo {
     RM_PROPERTY(Edit, Label="表示", Tooltip="切ると見えなくなり、描けなくなります (PNG の書き出しにも入りません)") bool visible = true;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="レイヤー全体の濃さ (%。0.1 刻み)", Min=0, Max=100, Step=0.1, Decimals=1) float opacity = 100.f;
     RM_PROPERTY(Edit, Label="透明の所を守る", Tooltip="オンのあいだ、描いても透明な所は透明のまま (描いてある所の色だけ変わる)") bool lockAlpha = false;
+    RM_PROPERTY(Edit, Label="トーン") LayerTone tone;
 };
 
 RM_ENUM(Label="道具")
@@ -59,6 +91,9 @@ struct FillSettings {
     RM_PROPERTY(Edit, Label="色の許容量", Tooltip="この差までの色を同じ色とみなします (0〜255)", Min=0, Max=255, Step=1) int tolerance = 16;
     RM_PROPERTY(Edit, Label="広げる", Tooltip="塗る所をこのピクセルだけ外へ広げます (線の縁のにじみとのすき間を埋める)", Min=0, Max=8, Step=1) int expand = 1;
     RM_PROPERTY(Edit, Label="不透明度", Tooltip="(%)", Min=1, Max=100, Step=1) int opacity = 100;
+    RM_PROPERTY(Edit, Label="トーンで塗る", Tooltip="囲まれた所をトーン (網点) で塗ります。今のレイヤーがトーンのレイヤーならそこへ足し、ほかは上に新しいトーンのレイヤーを作ります。囲みは見えている線で探します (トーンのレイヤーは見ない)") bool tone = false;
+    RM_PROPERTY(Edit, Label="トーンの模様", Tooltip="新しく作るトーンのレイヤーの模様 (後からレイヤーのインスペクターで変えられます)", ShowIf="tone") ToneKind toneKind = ToneKind::Dot;
+    RM_PROPERTY(Edit, Label="トーンの濃さ", Tooltip="新しく作るトーンのレイヤーの濃さ (%)", Min=1, Max=100, Step=1, ShowIf="tone") int toneDensity = 30;
 };
 
 // 図形の形 (2026-12-17 に 7 つに。保存は名前なので、前の Rect / Ellipse はそのまま読める)。道具の設定の上の

@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.249",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストに漫画のトーンを足しました: レイヤーの「トーン」で、描いた所を網点 (丸・四角)・線・十字・砂目で見せます。黒で塗った所は欄の濃さ、グラデーションで塗るとグラデーションのトーンになり、線数や濃さを後から変えてもぼけません",
+          "en": "Added manga tones to the illustration: a layer's Tone shows what you draw as dots (round or square), lines, crosses, or sand. Black areas use the layer's density and gradients make gradient tones, and you can change the line count or density later without blurring"
+        },
+        {
+          "ja": "イラストの編集のメニューに「新しいトーンのレイヤー」「選択範囲にトーンを貼る」「絵の解像度…」を、塗りつぶしに「トーンで塗る」を足しました",
+          "en": "Added New tone layer, Apply tone to selection, and Picture resolution… to the illustration's Edit menu, and Fill with tone to the fill tool"
+        }
+      ]
+    },
+    {
       "version": "0.0.248",
       "date": "2026-12-20",
       "items": [

@@ -21,5 +21,7 @@ float GrainAt(GrainKind kind, float x, float y, float scale = 1.f);
 // 1 押しの濃さ c (0..1) を紙の高さ g で削る。amount: 紙の目の強さ (0: 削らない・1: くぼみには入らない)。
 // = c x (1 - amount + amount x clamp((g + c - 1) x 4))。濃い (c が 1 に近い) ほど、くぼみまで入る。結果は c 以下。
 float GrainCoverage(float c, float g, float amount);
+// 格子の点 (x, y) ごとに決まった数 (0..1。紙の目・砂目のトーンの粒)。
+float CellHash(int x, int y);
 
 }  // namespace rm::paint

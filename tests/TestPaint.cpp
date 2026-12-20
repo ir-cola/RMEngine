@@ -5,6 +5,7 @@
 
 #include "core/paint/Adjust.h"
 #include "core/paint/Gradient.h"
+#include "core/paint/Halftone.h"
 #include "core/paint/Hsv.h"
 #include "core/paint/Selection.h"
 #include "core/paint/PaintTransform.h"
@@ -1236,4 +1237,79 @@ RM_TEST(PaintStampImage) {
     p.StampImage(img, f, false);
     (void)p.End();
     CHECK(c.At(40, 50).a == 255 && c.At(60, 50).a == 0);
+}
+
+// トーンの網点 (core/paint/Halftone。NEXT_DESIGN 17-d): 線数と dpi・描いた濃さ・広い所の平均が濃さ・合成。
+RM_TEST(PaintHalftone) {
+    CHECK(std::abs(HalftonePeriod(350, 60) - 350.f / 60.f) < 1e-4f);
+    CHECK(HalftonePeriod(72, 60) == kMinHalftonePeriod);  // (細かすぎる網点は作らない)
+    CHECK(HalftonePeriod(350, 0) == kMinHalftonePeriod);
+    CHECK(ToneDarkness({0, 0, 0, 255}) > 0.999f);
+    CHECK(ToneDarkness({255, 255, 255, 255}) < 0.001f);
+    CHECK(ToneDarkness({0, 0, 0, 0}) == 0.f);
+    CHECK(std::abs(ToneDarkness({0, 0, 0, 128}) - 128.f / 255.f) < 1e-4f);
+    auto average = [](HalftoneKind k, float d) {
+        double sum = 0;
+        for (int y = 0; y < 160; ++y) {
+            for (int x = 0; x < 160; ++x) sum += HalftoneInk(k, 10.f, 45.f, x + 0.5f, y + 0.5f, d);
+        }
+        return static_cast<float>(sum / (160.0 * 160.0));
+    };
+    for (const HalftoneKind k : {HalftoneKind::Dot, HalftoneKind::Square, HalftoneKind::Line, HalftoneKind::Cross, HalftoneKind::Sand}) {
+        float last = 0;
+        for (const float d : {0.2f, 0.4f, 0.6f, 0.8f}) {
+            const float a = average(k, d);
+            CHECK(std::abs(a - d) < 0.05f);
+            CHECK(a > last);  // (濃いほど濃い)
+            last = a;
+        }
+        CHECK(HalftoneInk(k, 10.f, 45.f, 3.5f, 7.5f, 0.f) == 0.f);
+        CHECK(HalftoneInk(k, 10.f, 45.f, 3.5f, 7.5f, 1.f) == 1.f);
+        CHECK(HalftoneInk(k, 10.f, 45.f, 13.5f, 2.5f, 0.3f) == HalftoneInk(k, 10.f, 45.f, 13.5f, 2.5f, 0.3f));  // 同じ所はいつも同じ
+    }
+    // 丸の網点: マスの中心は黒・角は白 (薄いとき)。濃いとき (50% を越える) は角が白い穴。
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 5.f, 5.f, 0.3f) == 1.f);
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 0.2f, 0.2f, 0.3f) == 0.f);
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 0.2f, 0.2f, 0.9f) == 0.f);
+    CHECK(HalftoneInk(HalftoneKind::Dot, 10.f, 0.f, 2.5f, 5.f, 0.9f) == 1.f);
+
+    // 1 点: 透明は透明・インクの色・濃さは描いた濃さ x レイヤーの濃さ。
+    ToneStyle st;
+    st.kind = HalftoneKind::Line;
+    st.period = 10.f;
+    st.angle = 0.f;
+    st.density = 0.5f;
+    st.ink = {200, 0, 0, 255};
+    CHECK(TonePixel(st, {0, 0, 0, 0}, 0, 5).a == 0);
+    CHECK(TonePixel(st, {0, 0, 0, 255}, 0, 5) == (Rgba8{200, 0, 0, 255}));  // (線の真ん中)
+    CHECK(TonePixel(st, {0, 0, 0, 255}, 0, 0).a == 0);                       // (線と線の間)
+    CHECK(TonePixel(st, {255, 255, 255, 255}, 0, 5).a == 0);                 // 白で描いた所は網点なし
+
+    // 合成: 白の上に、黒で塗ったトーンのレイヤー (濃さ 30%) -> 平均の暗さは 30% くらい。描いていない所はそのまま。
+    Raster dst(80, 80, {255, 255, 255, 255});
+    Raster src(80, 80);
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 40; ++x) src.Set(x, y, {0, 0, 0, 255});
+    }
+    ToneStyle dot;
+    dot.period = 8.f;
+    dot.density = 0.3f;
+    ToneOver(dst, src, dot, 1.f, dst.Bounds());
+    double dark = 0;
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 40; ++x) dark += 1.0 - dst.At(x, y).r / 255.0;
+    }
+    CHECK(std::abs(dark / (80.0 * 40.0) - 0.3) < 0.05);
+    bool rightWhite = true;
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 40; x < 80; ++x) rightWhite = rightWhite && dst.At(x, y) == (Rgba8{255, 255, 255, 255});
+    }
+    CHECK(rightWhite);
+    const Raster look = ToneRaster(src, dot);
+    CHECK(look.Width() == 80 && look.At(60, 40).a == 0);
+    bool solid = false;
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 40; ++x) solid = solid || look.At(x, y) == (Rgba8{0, 0, 0, 255});
+    }
+    CHECK(solid);  // (網点の真ん中は黒)
 }

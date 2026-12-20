@@ -5,15 +5,14 @@
 
 namespace rm::paint {
 
-namespace {
-
-// 格子の点ごとに決まった数 (0..1)。
-float Hash(int x, int y) {
+float CellHash(int x, int y) {
     uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
     h ^= h >> 16;
     return static_cast<float>(h >> 8) / static_cast<float>(1u << 24);
 }
+
+namespace {
 
 // 値のノイズ (格子の点の数を、なめらかにつなぐ)。
 float ValueNoise(float x, float y) {
@@ -21,7 +20,7 @@ float ValueNoise(float x, float y) {
     const int xi = static_cast<int>(fx0), yi = static_cast<int>(fy0);
     const float fx = x - fx0, fy = y - fy0;
     const float sx = fx * fx * (3.f - 2.f * fx), sy = fy * fy * (3.f - 2.f * fy);
-    const float a = Hash(xi, yi), b = Hash(xi + 1, yi), c = Hash(xi, yi + 1), d = Hash(xi + 1, yi + 1);
+    const float a = CellHash(xi, yi), b = CellHash(xi + 1, yi), c = CellHash(xi, yi + 1), d = CellHash(xi + 1, yi + 1);
     return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
@@ -31,8 +30,8 @@ float CellDistance(float x, float y, float cell) {
     float best = 1e9f;
     for (int j = -1; j <= 1; ++j) {
         for (int i = -1; i <= 1; ++i) {
-            const float px = (static_cast<float>(cx + i) + Hash(cx + i, cy + j)) * cell;
-            const float py = (static_cast<float>(cy + j) + Hash(cy + j + 7919, cx + i)) * cell;
+            const float px = (static_cast<float>(cx + i) + CellHash(cx + i, cy + j)) * cell;
+            const float py = (static_cast<float>(cy + j) + CellHash(cy + j + 7919, cx + i)) * cell;
             best = std::min(best, std::hypot(x - px, y - py));
         }
     }
