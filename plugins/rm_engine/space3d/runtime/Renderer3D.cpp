@@ -769,6 +769,7 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     probeCamera_.reset();
     probesFailed_ = false;
     cloudSize_ = 0;
+    cloudSent_.clear();
     width_ = height_ = 0;
     morphCs_.Reset();
     morphActive_.Reset();
@@ -1766,7 +1767,7 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
     ctx->CSSetShader(nullptr, nullptr, 0);
 }
 
-// 雲の地図 (SkyDraw::clouds) を絵にして送る (小さい: 128 x 128 マス x 4 つの数。毎フレーム)。
+// 雲の地図 (SkyDraw::clouds) を絵にして送る (小さい: 128 x 128 マス x 4 つの数。中身が変わったときだけ)。
 ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky) {
     const uint32_t n = sky.cloudCells;
     if (n == 0 || sky.clouds.size() != static_cast<size_t>(n) * n * 4) return nullptr;
@@ -1774,6 +1775,7 @@ ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const
         cloudTex_.Reset();
         cloudSrv_.Reset();
         cloudSize_ = 0;
+        cloudSent_.clear();
         D3D11_TEXTURE2D_DESC td{};
         td.Width = td.Height = n;
         td.MipLevels = td.ArraySize = 1;
@@ -1789,7 +1791,10 @@ ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const
             return nullptr;
         }
     }
+    // 前に送った物と同じなら送らない (天気が変わっていない間はたいてい同じ。256 KB)。
+    if (cloudSent_.size() == sky.clouds.size() && std::memcmp(cloudSent_.data(), sky.clouds.data(), sky.clouds.size() * sizeof(float)) == 0) return cloudSrv_.Get();
     ctx->UpdateSubresource(cloudTex_.Get(), 0, nullptr, sky.clouds.data(), static_cast<UINT>(n * 4 * sizeof(float)), 0);
+    cloudSent_.assign(sky.clouds.begin(), sky.clouds.end());
     return cloudSrv_.Get();
 }
 

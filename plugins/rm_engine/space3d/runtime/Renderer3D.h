@@ -800,6 +800,7 @@ private:
     Ptr<ID3D11Texture2D> cloudTex_;
     Ptr<ID3D11ShaderResourceView> cloudSrv_;
     uint32_t cloudSize_ = 0;
+    std::vector<float> cloudSent_;  // 最後に cloudTex_ へ送った中身 (同じなら送らない: docs/FIX_LIST.md 1-b の 8)
     // 雲の地図を cloudTex_ に送る (送れない・無い: null)。
     ID3D11ShaderResourceView* UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky);
     // 映り込み (Reflections.h): 空の環境マップと反射プローブの絵。

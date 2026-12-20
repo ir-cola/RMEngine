@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.249",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "天候: 空の雲の地図と、場所ごとの濡れと積雪の地図を、中身が変わったときだけ GPU へ送るようにしました (前は毎コマ 256 KB と 192 KB。見た目は同じ)",
+          "en": "Weather: the sky cloud map and the per-place wetness and snow map are sent to the GPU only when they change (before: 256 KB and 192 KB every frame; looks the same)"
+        }
+      ]
+    },
+    {
       "version": "0.0.248",
       "date": "2026-12-20",
       "items": [

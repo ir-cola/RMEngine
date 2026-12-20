@@ -436,13 +436,14 @@ private:
         return true;
     }
 
-    // 場所ごとの濡れと積雪の地図の絵 (WetMapTexels: デバイスごとに 1 回作り、毎フレーム送る)。
+    // 場所ごとの濡れと積雪の地図の絵 (WetMapTexels: デバイスごとに 1 回作り、中身が変わったときだけ送る)。
     bool UploadWetMap(platform::Gfx& gfx, const WetMap& map) {
         if (mapGeneration_ != gfx.Generation()) {
             mapGeneration_ = gfx.Generation();
             wetMapTexture_.Reset();
             wetMapSrv_.Reset();
             mapFailed_ = false;
+            wetMapSent_.clear();
             ID3D11Device* device = gfx.D3D();
             if (!device) return false;
             D3D11_TEXTURE2D_DESC td{};
@@ -463,9 +464,12 @@ private:
         }
         ID3D11DeviceContext* ctx = gfx.D3DContext();
         if (mapFailed_ || !wetMapTexture_ || !ctx) return false;
-        const std::vector<float> texels = WetMapTexels(map);
+        std::vector<float> texels = WetMapTexels(map);
         if (texels.empty()) return false;
+        // 前に送った物と同じなら送らない (降り方が変わらない間・見本の雪。192 KB)。
+        if (texels.size() == wetMapSent_.size() && std::memcmp(texels.data(), wetMapSent_.data(), texels.size() * sizeof(float)) == 0) return true;
         ctx->UpdateSubresource(wetMapTexture_.Get(), 0, nullptr, texels.data(), static_cast<UINT>(3 * kWetMapCells * 4 * sizeof(float)), 0);
+        wetMapSent_ = std::move(texels);
         return true;
     }
 
@@ -941,6 +945,7 @@ private:
     Ptr<ID3D11ShaderResourceView> wetMapSrv_;
     uint64_t mapGeneration_ = ~uint64_t{0};
     bool mapFailed_ = false;
+    std::vector<float> wetMapSent_;  // 最後に wetMapTexture_ へ送った中身 (同じなら送らない: docs/FIX_LIST.md 1-b の 8)
     std::vector<space3d::MapShape> shapes_;
     std::vector<int> movers_;
     space3d::SurfaceTouch surface_;
