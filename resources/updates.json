@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.248",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "シーンビュー・ゲームビューが軽くなりました: 同じマテリアル・同じモデルの物がたくさんあっても、その描き方を作るのは 1 コマに 1 回にしました (メッシュ 287 個のシーンで「物を並べる (シーンから)」が 2.1 ms → 0.5 ms)",
+          "en": "The scene and game views are lighter: however many objects share a material or a model, its look is built once per frame (\"Place objects (from the scene)\" went from 2.1 ms to 0.5 ms in a scene with 287 meshes)"
+        }
+      ]
+    },
+    {
       "version": "0.0.247",
       "date": "2026-12-20",
       "items": [
