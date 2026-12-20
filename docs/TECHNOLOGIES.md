@@ -2418,10 +2418,18 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **ピクチャのフォルダ** — `SHGetKnownFolderPath(FOLDERID_Pictures)`。OneDrive に移している人でも、その人の本当の置き場が返る
 - **どこ** — `plugins/rm_engine/game_production/runtime/PhotoCapture.*` (写す・書く)・`PhotoMode.*` (自由なカメラの計算とサービス)・`src/platform/Shell.cpp` (テスト: `tests/TestPhotoMode.cpp`・書き出しの検査 `game_photo`)
 
+### 絵を前もって作業スレッドで読む・Direct2D のエフェクトを先に通す・長いコマの内訳 (2026-12-20。版 0.0.247。docs/FIX_LIST.md 5-g)
+- **何か** — ゲーム UI の絵が初めて出るコマで止まっていた (大きな絵のデコードと、初めて使うエフェクトの準備)。シーンが始まった所で前もって済ませる
+- **作業スレッドでデコード** — ファイルは主のスレッドで読み (アセットの読み手はスレッドに安全とは限らない)、デコードだけ `BackgroundQueue` の仕事にする。WIC のファクトリーはスレッドごと (`platform::ThreadImagingFactory`)。GPU のビットマップ (`ID2D1Bitmap`) は描く側のスレッドで作る。仕事は `atomic<bool>` で「取った」印を付け、描く時にまだ誰も取っていなければ主のスレッドで済ませ、取られていれば終わるのを待つ (同じデコードを 2 回しない)
+- **エフェクトを先に通す** — Direct2D のエフェクト (Shadow・GaussianBlur) は、初めて描く時にシェーダーの用意などで時間がかかる。16 x 16 の描き先と、四角を 1 つ記録したコマンドリストを作って、実際に使うエフェクトの物 (同じ `ID2D1Effect`) に一度通しておく
+- **長いコマの内訳** — フレームごとに時間の木を残し (300 コマ)、中央の 1.5 倍かつ +3 ms を超えたコマだけを書き出す。「起きたこと」(読んだファイルの KB など) は区切りでは取れない一瞬の出来事なので、ミューテックスで守った置き場に足し、次のフレームの始めにそのフレームへ移す (どのスレッドからでも書ける)
+- **どこ** — `plugins/rm_engine/game_ui/runtime/UiRenderer.*` (`Preload`・`Adopt`・`Warm`)・`UiLayout.*` (`UiPreloadOf`)・`UiScreenDraw.*`・`src/base/Profiler.*` (`Note`・`SlowFrames`)
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-20 | 絵を前もって作業スレッドでデコードする (取った印の atomic)・Direct2D のエフェクトを小さな絵で先に通す・長いコマの内訳 (起きたこと) を足した |
 | 2026-12-20 | ジオメトリの実体化の細かさを `ComputeFlatteningTolerance` を使わず自分で出すように直した (Linux + Wine で動かすため) |
 | 2026-12-18 | 草木の場所を作業スレッドで作る (急ぐ順の仕事の列・変えない写しを渡す・古い結果も使う)・見えない窓で重さを計る (PostMessage でコマ・コマの間の 99%) を足した |
 | 2026-12-17 | 重力の場を GPU の粒でも (同じ式を HLSL に・WARP で C++ と GPU の答えを比べるテスト) を足した |

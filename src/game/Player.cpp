@@ -161,11 +161,14 @@ public:
         int benchSeen = 0;      // --bench: 描いたコマ
         double benchStart = 0;  // --bench: 計り始めた時刻 (begun からの秒)
         while (!quit_) {
-            MSG msg;
-            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-                if (msg.message == WM_QUIT) quit_ = true;
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+            {
+                RM_PROFILE("窓の知らせ", profile::Category::Editor);
+                MSG msg;
+                while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                    if (msg.message == WM_QUIT) quit_ = true;
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
             }
             if (quit_) break;
             // 最小化中: 何も見えないので、描きも鳴らしもしない。メッセージを待つ (ループでコアを
@@ -226,7 +229,12 @@ public:
     }
 
     // --- Host -------------------------------------------------------------------------------------
-    std::optional<std::string> Read(std::string_view path, std::string* error) const override { return pak_.Read(path, error); }
+    std::optional<std::string> Read(std::string_view path, std::string* error) const override {
+        RM_PROFILE("アセットのファイルを読む", profile::Category::Systems);
+        std::optional<std::string> out = pak_.Read(path, error);
+        if (profile::Recording()) profile::Note("ファイルを読んだ (KB)", out ? static_cast<float>(out->size()) / 1024.f : 0.f);
+        return out;
+    }
     const RuntimeRegistry& Registry() const override { return registry_; }
     platform::Gfx& Graphics() override { return gfx_; }
     std::filesystem::path Folder() const override { return folder_; }

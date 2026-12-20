@@ -39,6 +39,15 @@ Recorder& TheRecorder() {
     static Recorder r;
     return r;
 }
+// 起きたこと (Note): どのスレッドからも来るので、ここに溜めて、NewFrame が閉じるフレームに移す。
+struct Notes {
+    std::mutex mutex;
+    std::vector<Happening> pending;
+};
+Notes& TheNotes() {
+    static Notes notes;
+    return notes;
+}
 thread_local bool t_recorder = false;  // NewFrame を呼んだスレッド
 thread_local int t_suppress = 0;
 
@@ -88,6 +97,9 @@ void Clear() {
     r.history.clear();
     r.open = false;
     r.stack.clear();
+    Notes& n = TheNotes();
+    const std::lock_guard lock(n.mutex);
+    n.pending.clear();
 }
 
 uint64_t NewFrame() {
@@ -95,6 +107,15 @@ uint64_t NewFrame() {
     t_recorder = true;
     Recorder& r = TheRecorder();
     const Clock::time_point now = Clock::now();
+    {
+        Notes& n = TheNotes();
+        const std::lock_guard lock(n.mutex);
+        if (r.open) {
+            r.current.notes = std::move(n.pending);
+            std::sort(r.current.notes.begin(), r.current.notes.end(), [](const Happening& a, const Happening& b) { return a.name < b.name; });
+        }
+        n.pending.clear();
+    }
     if (r.open && !r.current.samples.empty()) {
         // (閉じていない区切りはここまで)
         for (const int32_t i : r.stack) r.current.samples[static_cast<size_t>(i)].ms = Since(r.start, now) - r.current.samples[static_cast<size_t>(i)].start;
@@ -112,6 +133,19 @@ uint64_t NewFrame() {
 }
 
 const std::deque<Frame>& History() { return TheRecorder().history; }
+
+void Note(uint32_t name, float amount) {
+    if (!Recording() || name == 0) return;
+    Notes& n = TheNotes();
+    const std::lock_guard lock(n.mutex);
+    for (Happening& h : n.pending) {
+        if (h.name != name) continue;
+        h.amount += amount;
+        ++h.count;
+        return;
+    }
+    n.pending.push_back({name, amount, 1});
+}
 
 void AttachGpu(uint64_t frame, float totalMs, std::vector<GpuSample> samples) {
     Recorder& r = TheRecorder();
@@ -286,6 +320,21 @@ std::vector<std::string> ReportBody(std::span<const Frame* const> frames) {
     }
     for (const auto& [name, ms] : gpuParts) out.push_back(std::format("GPU  {}  {:.2f} ms", NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f));
     for (std::string& line : ReportTree(BuildTree(frames), "")) out.push_back(std::move(line));
+    // 起きたこと (Note): コマあたりの量と、起きたコマの数。
+    {
+        std::map<uint32_t, std::pair<float, int>> all;  // 名前 → (量の合計, 起きたコマの数)
+        for (const Frame* f : frames) {
+            for (const Happening& h : f->notes) {
+                auto& [amount, seen] = all[h.name];
+                amount += h.amount;
+                ++seen;
+            }
+        }
+        for (const auto& [name, v] : all) {
+            out.push_back(std::format("起きたこと  {}  コマあたり {:.2f}・起きたコマ {} / {}", NameOf(name), v.first / static_cast<float>(std::max<size_t>(frames.size(), 1)),
+                                      v.second, frames.size()));
+        }
+    }
     // 一番長いコマ (ときどき長くなるコマ: カクつき) の内訳。
     const Frame* longest = nullptr;
     for (const Frame* f : frames) {
@@ -295,7 +344,53 @@ std::vector<std::string> ReportBody(std::span<const Frame* const> frames) {
         out.push_back(std::format("一番長いコマ {:.1f} ms (GPU {:.2f} ms) の内訳:", longest->intervalMs, longest->gpuMs));
         for (std::string& line : ReportTree(BuildTree(*longest), "長い ")) out.push_back(std::move(line));
     }
+    // 長いコマごと: どこで長くなったか (一番上の区切りと、その下の 0.5 ms 以上の物)・区切りの外の時間・その前後のコマ・起きたこと。
+    for (const size_t i : SlowFrames(frames, 8)) {
+        const Frame& f = *frames[i];
+        const auto neighbor = [&](size_t at) { return at < frames.size() ? std::format("{:.1f}", frames[at]->intervalMs) : std::string("-"); };
+        out.push_back(std::format("長いコマ {} 番目 {:.1f} ms (GPU {:.2f} ms・区切りの外 {:.2f} ms・前 {} ms・次 {} ms)", i, f.intervalMs, f.gpuMs, Unrecorded(f),
+                                  i > 0 ? neighbor(i - 1) : std::string("-"), neighbor(i + 1)));
+        const Tree tree = BuildTree(f);
+        std::function<void(int)> line = [&](int n) {
+            const Node& node = tree.nodes[static_cast<size_t>(n)];
+            if (node.depth > 0 && node.ms < 0.5f) return;
+            if (node.depth > 4) return;
+            out.push_back(std::format("長いコマ {}   {}{}  {:.2f} ms (自分 {:.2f} ms)", i, std::string(static_cast<size_t>(node.depth) * 2, ' '), NameOf(node.name), node.ms,
+                                      node.selfMs));
+            for (const int ch : node.children) line(ch);
+        };
+        for (const int r : tree.roots) line(r);
+        for (const Happening& h : f.notes) out.push_back(std::format("長いコマ {}   起きたこと {} {:.2f} ({} 回)", i, NameOf(h.name), h.amount, h.count));
+        for (const GpuSample& g : f.gpu) {
+            if (g.ms >= 0.5f) out.push_back(std::format("長いコマ {}   GPU {} {:.2f} ms", i, NameOf(g.name), g.ms));
+        }
+    }
     return out;
+}
+
+std::vector<size_t> SlowFrames(std::span<const Frame* const> frames, size_t most) {
+    std::vector<float> intervals;
+    for (const Frame* f : frames) intervals.push_back(f->intervalMs);
+    if (intervals.empty()) return {};
+    std::sort(intervals.begin(), intervals.end());
+    const float median = intervals[intervals.size() / 2];
+    const float limit = std::max(median * 1.5f, median + 3.f);
+    std::vector<size_t> out;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        if (frames[i]->intervalMs > limit) out.push_back(i);
+    }
+    std::stable_sort(out.begin(), out.end(), [&](size_t a, size_t b) { return frames[a]->intervalMs > frames[b]->intervalMs; });
+    if (out.size() > most) out.resize(most);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+float Unrecorded(const Frame& frame) {
+    float inside = 0;
+    for (const Sample& s : frame.samples) {
+        if (s.parent < 0) inside += s.ms;
+    }
+    return std::max(0.f, frame.intervalMs - inside);
 }
 
 }  // namespace rm::profile

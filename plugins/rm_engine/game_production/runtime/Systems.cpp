@@ -119,6 +119,7 @@ int SystemRunner::Advance(Scene& scene, double dt, float fixedStep, const std::f
         }
         if (steps == kMaxFixedSteps) carry_ = std::min(carry_, static_cast<double>(fixedStep));  // 残りは捨てる
         carry_ = std::max(0.0, carry_);
+        if (steps > 0 && profile::Recording()) profile::Note("固定の刻み (物理などの段)", static_cast<float>(steps));
     }
     for (size_t i = 0; i < systems_.size(); ++i) {
         if (systems_[i]->phase != SystemPhase::Frame) continue;

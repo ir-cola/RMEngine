@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.247",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "書き出したゲームで、ゲーム UI の絵が初めて出るコマが止まらなくなりました: シーンが始まった所で、隠れている絵・ボタンの押した絵なども作業スレッドで読んでおき、影・光彩・ぼかしも先に一度通しておきます (タイトルのロゴが出るコマが 39 ms → 他のコマと同じくらい)",
+          "en": "Exported games no longer hitch the first time a game UI picture appears: when the scene starts, pictures (hidden ones and button states too) are decoded on a worker thread, and shadow, glow and blur are warmed up once (the frame showing a title logo went from 39 ms to about the same as other frames)"
+        },
+        {
+          "ja": "計測 (bench_play.ps1 と --bench): 長いコマを 8 つまで、時間の木・起きたこと (読んだファイル・物理の段)・GPU のパスで書くようにしました。計測中は音を出しません",
+          "en": "Measuring (bench_play.ps1 and --bench): up to 8 long frames are written with their time tree, what happened (files read, physics steps) and GPU passes. Sound is muted while measuring"
+        }
+      ]
+    },
+    {
       "version": "0.0.246",
       "date": "2026-12-20",
       "items": [

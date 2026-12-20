@@ -3505,6 +3505,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // 仕上げの後の、画面の色のまま描くもの (3D の世界の UI)。その後、こちらのものをデバッグ線用にもう一度設定する。
     if (!f.overlays.empty()) {
+        RM_PROFILE("仕上げの後に描く物 (3D の世界の UI)", profile::Category::Draw);
         const ExtraDrawContext ec{ctx, frame.view, frame.projection, eye, f.width, f.height, nullptr, samples_, nullptr, nullptr};
         for (const ExtraDraw& draw : f.overlays) {
             if (draw) draw(ec);
@@ -3548,7 +3549,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
 
-    if (samples_ > 1) ctx->ResolveSubresource(picture_.Get(), 0, multisample_.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+    if (samples_ > 1) {
+        RM_PROFILE("MSAA の絵を 1 枚に", profile::Category::Draw);
+        ctx->ResolveSubresource(picture_.Get(), 0, multisample_.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+    }
     pass.reset();
     unbindAll();
     return picture_.Get();

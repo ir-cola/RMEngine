@@ -36,11 +36,18 @@ struct GpuSample {
     float start = 0;  // GPU のフレームの始まりからの ms
     float ms = 0;
 };
+// そのフレームに起きたこと (Note): 名前と量 (回数・バイト・ms など。同じ名前は足す)。
+struct Happening {
+    uint32_t name = 0;
+    float amount = 0;
+    int count = 0;  // Note を呼んだ回数
+};
 struct Frame {
     uint64_t number = 0;
     float intervalMs = 0;  // このフレームの始まりから次の始まりまで
     std::vector<Sample> samples;
     std::vector<GpuSample> gpu;
+    std::vector<Happening> notes;  // 起きたこと (名前の番号の順)
     float gpuMs = -1;  // GPU のフレーム全部 (-1: まだ / 分からない)
     bool truncated = false;
 };
@@ -63,6 +70,14 @@ uint64_t NewFrame();
 const std::deque<Frame>& History();
 // GPU の結果 (何フレームか遅れて届く) を、そのフレームに付ける。
 void AttachGpu(uint64_t frame, float totalMs, std::vector<GpuSample> samples);
+
+// このフレームに起きたことを記録する (シェーダーを作った・ファイルを読んだ・作業スレッドの結果を受け取った・物理を
+// 何段進めた など。ときどき長くなるコマの原因を探す: docs/FIX_LIST.md 5-g)。どのスレッドからでも (ほかのスレッドの物は、
+// 記録するスレッドのその時のフレームに入る)。記録していないときは atomic な bool を 1 回読むだけ。`amount` は足す。
+void Note(uint32_t name, float amount = 1);
+inline void Note(std::string_view name, float amount = 1) {
+    if (Recording()) Note(Intern(name), amount);
+}
 
 // 区切りの始まりと終わり (ふつうは Scope / RM_PROFILE を使う)。Begin の返り値を End に渡す
 // (0: 記録していない)。
@@ -122,11 +137,16 @@ std::vector<int> Depths(const Frame& frame);
 
 // 計った区間のまとめの行 (「計測:」の行: エディターの Play の計測 tools/bench_play.ps1 と、書き出したゲームの --bench で同じ形)。
 // Head: コマの数・1 コマの時間 (wallMs: 計った時間をコマの数で割ったもの)・GPU・コマの間の中央 / 99% / 一番長い。
-// Body: GPU の区切り (測れたコマの平均) と、区切りの木 (0.05 ms より短い物と、深すぎる物は出さない) と、一番長いコマの木。
+// Body: GPU の区切り (測れたコマの平均) と、区切りの木 (0.05 ms より短い物と、深すぎる物は出さない) と、起きたこと
+// (Note。コマあたり) と、一番長いコマの木と、長いコマ (SlowFrames) ごとの内訳 (木の上の段・記録の外の時間・起きたこと)。
 std::vector<std::string> ReportHead(std::span<const Frame* const> frames, int frameCount, double wallMs);
 std::vector<std::string> ReportBody(std::span<const Frame* const> frames);
 // 木だけ (head: 各行の頭に付ける文字)。
 std::vector<std::string> ReportTree(const Tree& tree, std::string_view head);
+// 長いコマ: コマの間が中央の 1.5 倍と中央 + 3 ms の両方を超えた物 (長い順に多くて `most` 個。返すのは frames の位置を古い順)。
+std::vector<size_t> SlowFrames(std::span<const Frame* const> frames, size_t most);
+// フレームの中で、一番上の区切りに入っていない時間 (ms。区切りの外: 窓の知らせ・OS が別の仕事をしていた など)。
+float Unrecorded(const Frame& frame);
 
 }  // namespace rm::profile
 

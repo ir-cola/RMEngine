@@ -19,6 +19,7 @@
 // マトリックスで置き換える色へ寄せる)、状態で絵を差し替え (ButtonImage)、箱のまわりに縁取りを描き
 // (ButtonOutline)、子と一緒にそれらを拡大縮小する (レイアウトで)。
 
+#include "base/BackgroundQueue.h"
 #include "base/Ref.h"
 #include "platform/Gfx.h"
 #include "ui/FrameCache.h"
@@ -33,6 +34,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -57,6 +59,16 @@ public:
     void Fill(ID2D1DeviceContext* dc, const UiBox& box, Color color);
     // 次に描くときに絵とフォントを読み直す (ファイルが変わった)。
     void Forget();
+    // 絵を先に用意する: `refs` のうちまだ持っていない絵のファイルを読み (このスレッド)、デコードは作業スレッドで始める。
+    // シーンを始めたときに、そのシーンの UI の絵 (隠れている物も: UiPreloadImages) を。後から初めて出る絵 (タイトルの
+    // 演出のロゴ) を、出たコマでデコードしない (2026-12-20: 2172 x 724 の絵で 1 コマ 27 ms。docs/FIX_LIST.md 5-g)。
+    // 描くときにデコードが終わっていなければ待つ (始まっていなければその場でする): 絵が遅れて出ることは無い。
+    void Preload(platform::Gfx& gfx, const std::vector<AssetRef>& refs, const AssetReader& asset);
+    // 見た目の効果 (影・発光・ぼかし: Direct2D のエフェクト) を、画面の外の小さな絵に 1 回通しておく。初めて使うコマの準備
+    // (2026-12-20: 発光のロゴが出たコマで、2D の描画を送るのが 6 ms ほど長くなった) をシーンの始めに済ませる。
+    void Warm(ID2D1DeviceContext* dc, bool shadow, bool glow, bool blur);
+    // Preload のデコードが終わった絵を、`dc` のビットマップにする (出る前のコマで: 出たコマで GPU に置かない)。毎フレーム。
+    void Adopt(ID2D1DeviceContext* dc, platform::Gfx& gfx);
     // 今持っている絵とフォントのアセットの id (エディター: そのファイルが変わったときだけ Forget する)。
     std::vector<std::string> Loaded() const;
     // ゲームが動いている (エディターの Play、書き出したゲーム): 動画 はそのとき再生する - そうでなければ
@@ -80,11 +92,13 @@ public:
     }
 
 private:
+    struct Decoding;  // 先に始めた絵のデコード (UiRenderer.cpp)
     struct Picture {
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
         uint32_t width = 0, height = 0;  // ファイルのピクセル
         bool tried = false;
         bool live = false;  // 映す絵 (絵は毎回 live_ から)
+        std::shared_ptr<Decoding> decoding;  // Preload が始めたデコード (描くときに受け取る)
     };
     struct Font {
         Microsoft::WRL::ComPtr<IDWriteFontCollection> collection;
@@ -94,8 +108,12 @@ private:
     };
 
     void Begin(ID2D1DeviceContext* dc);
+    // `gfx` のデバイスが前と違えば (初めて・GPU を作り直した)、前のデバイスで作った物を捨てる。
+    void SameDevice(platform::Gfx& gfx);
     ID2D1SolidColorBrush* Brush(Color c);
     const Picture* PictureOf(platform::Gfx& gfx, const AssetRef& ref, const AssetReader& asset);
+    // `p` のデコードを受け取り (終わっていなければ待つ・始まっていなければここでする)、ビットマップにする。
+    void Take(Picture& p, const std::string& guid, platform::Gfx& gfx);
     const Font* FontOf(platform::Gfx& gfx, const AssetRef& ref, const AssetReader& asset);
     IDWriteTextFormat* Format(platform::Gfx& gfx, const std::wstring& family, IDWriteFontCollection* collection, float size, bool bold, bool italic);
     void DrawImage(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
@@ -157,6 +175,8 @@ private:
     std::map<std::tuple<std::wstring, IDWriteFontCollection*, float, bool, bool>, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     uint64_t generation_ = 0;  // ビットマップ・ブラシ・エフェクトを作った platform::Gfx::Generation
     Microsoft::WRL::ComPtr<IUnknown> fontLoader_;  // IDWriteInMemoryFontFileLoader (ファクトリーに登録)
+    std::unique_ptr<BackgroundQueue> decoder_;     // Preload のデコード (初めて頼んだときに作る。1 本)
+    size_t decoding_ = 0;                          // decoding を持つ絵の数 (0: Adopt は何もしない)
     Microsoft::WRL::ComPtr<IDWriteFactory> loaderFactory_;
 };
 
