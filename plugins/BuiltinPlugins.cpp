@@ -19,6 +19,9 @@
 #include "rm_engine/particles/runtime/Id.h"
 #include "rm_engine/game_x_particles/editor/Connector.h"
 #include "rm_engine/game_x_particles/runtime/Id.h"
+#include "rm_engine/effects/runtime/Id.h"
+#include "rm_engine/game_x_effects/editor/Connector.h"
+#include "rm_engine/game_x_effects/runtime/Id.h"
 #include "rm_engine/particles_x_physics/runtime/Id.h"
 #include "rm_engine/particles_x_2d/editor/Connector.h"
 #include "rm_engine/particles_x_2d/runtime/Id.h"
@@ -147,6 +150,8 @@ std::span<const BuiltinPlugin> BuiltinPlugins() {
         {audio::kPluginId, &audio::RegisterEditor},
         {particles::kPluginId, nullptr},
         {game_x_particles::kPluginId, &game_x_particles::RegisterEditor},
+        {effects::kPluginId, nullptr},  // エフェクト: .rmeffect と、板・輪の形と描き方 (ゲームを知らない)
+        {game_x_effects::kPluginId, &game_x_effects::RegisterEditor},  // 作成 ▸ エフェクト・タブ「エフェクト」(パーティクルの隣)・追加 ▸ エフェクト ▸ エフェクト
         {particles_x_physics::kPluginId, nullptr},
         {particles_x_2d::kPluginId, &particles_x_2d::RegisterEditor},  // パーティクルを 2D の絵にスプライトとの前後で・タブの 2D のプレビュー
         {weather::kPluginId, &weather::RegisterEditor},

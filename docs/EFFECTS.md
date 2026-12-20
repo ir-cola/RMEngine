@@ -34,20 +34,19 @@
 ## 2. 形
 
 ```
-plugins/rm_engine/effects/                  エフェクトの核 (前提なし。ゲーム制作を知らない)
-  runtime/Effect.h/.cpp                     .rmeffect の型 (RM_STRUCT) と読み書き。純粋な計算 (帯・曲線・長さ・時間の進め方)
+plugins/rm_engine/effects/                  エフェクトの核 (前提は 3D 空間だけ: 行列。ゲーム制作もパーティクルも知らない)
+  runtime/Effect.h/.cpp                     .rmeffect の型 (RM_STRUCT) と読み書き。純粋な計算 (帯・曲線・長さ・時間の進め方)。見本 (爆発・魔法陣・衝撃波)
   runtime/EffectShapes.h/.cpp               板・輪の頂点を作る (純粋)
   runtime/ShapeDraw.h/.cpp                  板・輪を Direct3D 11 で描く (シェーダー 1 本)
-  runtime/Presets.h/.cpp                    新しいエフェクトの見本 (爆発・魔法陣・衝撃波)
 plugins/rm_engine/game_x_effects/           つなぎ (ゲーム制作 + エフェクト + パーティクル + ゲーム制作 × パーティクル + ゲーム制作 × 3D + 3D 空間)
   runtime/EffectSource.h                    部品「エフェクト」(RM_STRUCT)
   runtime/EffectInstance.h/.cpp             1 つのエフェクトを再生する物 (材料ごとの粒のプレイヤー・板と輪の今の値)。絵とタブのプレビューが同じ物を使う
   runtime/EffectDraw.h/.cpp                 3D の絵に描く (ゲーム制作 × 3D の口 world_draw)
   runtime/EffectWorld.h/.cpp                システム「エフェクト」(時間を進める・終わり・その場に出した物を消す)
-  runtime/ScriptEffects.cpp                 スクリプトの部分 rm_engine.game_x_effects.effects (版 1)
+  runtime/ScriptEffects.h/.cpp                スクリプトの部分 rm_engine.game_x_effects.effects (版 1)
   runtime/sdk/RMEffects.h / RMEffectsAbi.h
   editor/EffectTab.h/.cpp                   タブ「エフェクト」
-  editor/Connector.cpp                      アセットの種類・タブ・追加 ▸ エフェクト ▸ エフェクト
+  editor/Connector.h/.cpp                    アセットの種類・タブ・追加 ▸ エフェクト ▸ エフェクト
   templates/effects_3d/                     見本「エフェクトの見本 (3D)」(check_export が書き出して流す)
 ```
 
@@ -145,4 +144,14 @@ rm::Effects::SpawnOn(boom, e);                     // 物に付けて出す (物
 
 ## 4. 作ったもの
 
-(段階ごとに足す)
+### E1 (版 0.0.247、2026-12-20)
+
+- 2 章の形のとおり。材料は「パーティクル」「板」「輪」。板の形 (絵が無いとき) はぼかした丸・丸・輪の線・光の十字・四角 (シェーダーで)
+- 時計: Play の間はシステム「エフェクト」が持つ (EffectWorld: シーンの PlayState)。描き手は読むだけ。止まっているエディターは選んだ物だけを描き手の時計で (くり返さない物は終わって 1 秒あけて始めから)。タブは自分の時計
+- 時間の進み方は「部品の速さ × 物ごとの時間」を 1 か所 (`EffectRate`) で: システムの時刻と描き手の粒が同じ式
+- 材料「パーティクル」: 帯に入るたび (くり返し・始めからも) 新しいプレイヤーで始め、前の粒は消えるまで残して描く (Restart は粒を消すので使わない)
+- 終わり: くり返さない物は長さで EffectDone (Stop・その場の物は送らない)。その後「粒が消える目安」(使うパーティクルの寿命の一番長い値 + トレイル。分からないエミッターは 5 秒) を待って止める。その場に出した物はそこで物ごと消す
+- タブの目盛りで時刻を飛ばすと、粒は始めから 1/30 秒刻みで進め直す (10 秒まで)
+- 粒が当たる形はパーティクルと同じ口 (kCollisionShapesPoint)。絵の深度に当たるのはまだ (パーティクルの部品だけ)
+- テスト `tests/TestEffects.cpp`。check_export の見本 `effects_3d` (書き出したゲームで出始めて、0.05 秒の「ぽんと光る」が終わる)
+- ★ 画面では未確認 (HOW_TO_TRY 7-185)

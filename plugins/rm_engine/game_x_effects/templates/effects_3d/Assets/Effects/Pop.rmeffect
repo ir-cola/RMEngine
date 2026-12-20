@@ -1,0 +1,26 @@
+{
+  "kind": "rm_engine.effect",
+  "format": 1,
+  "effect": {
+    "loop": false,
+    "items": [
+      {
+        "name": "光",
+        "enabled": true,
+        "kind": "Board",
+        "start": 0,
+        "duration": 0.05,
+        "size": {
+          "from": 0.5,
+          "to": 1.2,
+          "ease": "Out"
+        },
+        "offset": [
+          0,
+          0.5,
+          0
+        ]
+      }
+    ]
+  }
+}

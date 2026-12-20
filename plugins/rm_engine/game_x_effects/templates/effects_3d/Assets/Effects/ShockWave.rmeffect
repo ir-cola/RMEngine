@@ -1,0 +1,105 @@
+{
+  "kind": "rm_engine.effect",
+  "format": 1,
+  "effect": {
+    "loop": true,
+    "items": [
+      {
+        "name": "輪っか",
+        "enabled": true,
+        "kind": "Ring",
+        "start": 0,
+        "duration": 0.5,
+        "facing": "Flat",
+        "radius": {
+          "from": 0.2,
+          "to": 3,
+          "ease": "Out"
+        },
+        "offset": [
+          0,
+          0.05,
+          0
+        ]
+      },
+      {
+        "name": "輪っか (後)",
+        "enabled": true,
+        "kind": "Ring",
+        "start": 0.12,
+        "duration": 0.5,
+        "facing": "Flat",
+        "radius": {
+          "from": 0.2,
+          "to": 2.2,
+          "ease": "Out"
+        },
+        "color": {
+          "from": [
+            0.6,
+            0.8,
+            1,
+            1
+          ],
+          "to": [
+            0.6,
+            0.8,
+            1,
+            0
+          ],
+          "ease": "Linear"
+        },
+        "offset": [
+          0,
+          0.05,
+          0
+        ]
+      },
+      {
+        "name": "立てた輪っか",
+        "enabled": true,
+        "kind": "Ring",
+        "start": 0,
+        "duration": 0.4,
+        "facing": "Object",
+        "radius": {
+          "from": 0.1,
+          "to": 1.6,
+          "ease": "Out"
+        },
+        "width": {
+          "from": 0.4,
+          "to": 0.05,
+          "ease": "Linear"
+        },
+        "offset": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "name": "休み",
+        "enabled": true,
+        "kind": "Board",
+        "start": 0.5,
+        "duration": 0.5,
+        "color": {
+          "from": [
+            1,
+            1,
+            1,
+            0
+          ],
+          "to": [
+            1,
+            1,
+            1,
+            0
+          ],
+          "ease": "Linear"
+        }
+      }
+    ]
+  }
+}

@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.247",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "エフェクトを作れるようにしました (Effekseer 風): タブ「エフェクト」(パーティクルの隣) で、板・輪・パーティクルの材料を時間の帯に並べ、大きさ・色・半径などを始めと終わりの値と曲線で変えます。爆発・魔法陣・衝撃波の見本から作れます",
+          "en": "You can now make effects (Effekseer style): in the Effects tab (next to Particles), lay boards, rings and particles on time bands and change size, color, radius and more from a start value to an end value along a curve. Start from the explosion, magic circle or shock wave samples"
+        },
+        {
+          "ja": "部品「エフェクト」と、追加 ▸ エフェクト ▸ エフェクト を足しました。Play で出し、止まっているときは選んだ物のエフェクトがくり返し動いて見えます",
+          "en": "Added the Effect component and Add ▸ Effects ▸ Effect. Effects play in Play mode, and while stopped the selected object's effect loops so you can see it"
+        },
+        {
+          "ja": "スクリプトに rm::Effects (RMEffects.h) を足しました: Play・Stop・その場に出す Spawn・物に付けて出す SpawnOn・終わりの EffectDone",
+          "en": "Added rm::Effects (RMEffects.h) for scripts: Play, Stop, Spawn at a spot, SpawnOn an object, and the EffectDone event when one ends"
+        },
+        {
+          "ja": "テンプレート「エフェクトの見本 (3D)」を足しました (魔法陣・爆発・衝撃波)",
+          "en": "Added the template \"Effects sample (3D)\" (magic circle, explosion, shock wave)"
+        }
+      ]
+    },
+    {
       "version": "0.0.246",
       "date": "2026-12-20",
       "items": [

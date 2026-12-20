@@ -170,6 +170,10 @@ struct TimelineRef {  // タイムライン (.rmtimeline): rm::Timeline::Play(di
     char guid[RM_ASSET_ID_SIZE] = {};
     bool Empty() const { return guid[0] == 0; }
 };
+struct EffectRef {  // エフェクト (.rmeffect): rm::Effects::Spawn(ref, 位置) - RMEffects.h
+    char guid[RM_ASSET_ID_SIZE] = {};
+    bool Empty() const { return guid[0] == 0; }
+};
 // データのアセット (.rmdata: スクリプトの RM_STRUCT の値。アセットのパネルの「作成 ▸ データ」で作る)。T はその型。
 //   RM_PROPERTY(Edit) rm::DataRef<Item> weapon;   →   const Item* it = weapon.Get();
 template <class T>
