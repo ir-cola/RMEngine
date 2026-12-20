@@ -1,5 +1,7 @@
 #include "core/paint/Raster.h"
 
+#include "core/paint/PaintTransform.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -605,6 +607,84 @@ void MaskedPaint::MixDab(const DabForm& f, MixState& s) {
         for (int i = 0; i < 3; ++i) {
             const float fromStraight = s.load[i] / la * 255.f, underStraight = avg[i] / avg[3] * 255.f;
             s.load[i] = (fromStraight + (underStraight - fromStraight) * k) * la / 255.f;
+        }
+    }
+    dirty_ = dirty_.Union(r);
+}
+
+Raster ShrinkToFit(const Raster& src, int maxSide) {
+    maxSide = std::max(maxSide, 1);
+    const int sw = src.Width(), sh = src.Height();
+    if (src.Empty() || std::max(sw, sh) <= maxSide) return src;
+    const float k = static_cast<float>(maxSide) / static_cast<float>(std::max(sw, sh));
+    const int dw = std::max(1, static_cast<int>(std::lround(sw * k))), dh = std::max(1, static_cast<int>(std::lround(sh * k)));
+    Raster out(dw, dh);
+    const float fx = static_cast<float>(sw) / dw, fy = static_cast<float>(sh) / dh;
+    for (int y = 0; y < dh; ++y) {
+        const float y0 = y * fy, y1 = (y + 1) * fy;
+        for (int x = 0; x < dw; ++x) {
+            const float x0 = x * fx, x1 = (x + 1) * fx;
+            // 元のピクセルのうち、この四角にかかる面積で重みをつけた平均 (乗算済み)。
+            float acc[4] = {}, area = 0;
+            for (int sy = static_cast<int>(y0); sy < std::min(sh, static_cast<int>(std::ceil(y1))); ++sy) {
+                const float wy = std::min(y1, sy + 1.f) - std::max(y0, static_cast<float>(sy));
+                if (wy <= 0) continue;
+                for (int sx = static_cast<int>(x0); sx < std::min(sw, static_cast<int>(std::ceil(x1))); ++sx) {
+                    const float wx = std::min(x1, sx + 1.f) - std::max(x0, static_cast<float>(sx));
+                    if (wx <= 0) continue;
+                    const Rgba8 p = src.At(sx, sy);
+                    const float w = wx * wy, a = p.a / 255.f * w;
+                    acc[0] += p.r * a, acc[1] += p.g * a, acc[2] += p.b * a, acc[3] += a;
+                    area += w;
+                }
+            }
+            if (acc[3] <= 1e-6f || area <= 0) continue;
+            out.Set(x, y, {ToByte(acc[0] / acc[3]), ToByte(acc[1] / acc[3]), ToByte(acc[2] / acc[3]), ToByte(acc[3] / area * 255.f)});
+        }
+    }
+    return out;
+}
+
+void MaskedPaint::StampImage(const Raster& image, const StampForm& f, bool imageColor) {
+    if (!target_ || image.Empty() || f.strength <= 0.f || f.size <= 0.f) return;
+    const float scale = f.size / static_cast<float>(std::max(image.Width(), image.Height()));  // 絵の 1 ピクセル = scale ピクセル
+    const float reach = 0.5f * f.size * 1.4143f + 1.f;  // (回しても入る)
+    const IRect r = IRect{static_cast<int>(std::floor(f.x - reach)), static_cast<int>(std::floor(f.y - reach)), static_cast<int>(std::ceil(f.x + reach)) + 1,
+                          static_cast<int>(std::ceil(f.y + reach)) + 1}
+                        .Intersect(target_->Bounds());
+    if (r.Empty()) return;
+    for (int ty = r.y0 / kTile; ty <= (r.y1 - 1) / kTile; ++ty) {
+        for (int tx = r.x0 / kTile; tx <= (r.x1 - 1) / kTile; ++tx) (void)TileAt(tx, ty);
+    }
+    const int clipW = target_->Width();
+    const std::vector<uint8_t>* clip =
+        paint_.clip && paint_.clip->size() == static_cast<size_t>(clipW) * target_->Height() ? paint_.clip : nullptr;
+    const float ca = std::cos(f.angle), sa = std::sin(f.angle);
+    const float cx = image.Width() * 0.5f, cy = image.Height() * 0.5f;
+    const float k = std::clamp(f.strength, 0.f, 1.f) * paint_.opacity;
+    const float light = std::max(f.light, 0.f);
+    for (int y = r.y0; y < r.y1; ++y) {
+        uint8_t* d = target_->Row(y) + static_cast<size_t>(r.x0) * 4;
+        for (int x = r.x0; x < r.x1; ++x, d += 4) {
+            // 絵の中の点 (回す前に戻して、縮めた分を割る)。
+            const float dx = x + 0.5f - f.x, dy = y + 0.5f - f.y;
+            const float u = (dx * ca + dy * sa) / scale + cx, v = (-dx * sa + dy * ca) / scale + cy;
+            if (u < -1.f || v < -1.f || u > image.Width() + 1.f || v > image.Height() + 1.f) continue;
+            const Rgba8 s = SampleBilinear(image, u, v);
+            float a = s.a / 255.f * k;
+            if (clip) a *= (*clip)[static_cast<size_t>(y) * clipW + x] / 255.f;
+            if (a <= 0.f) continue;
+            const Rgba8 b{d[0], d[1], d[2], d[3]};
+            Rgba8 o;
+            if (paint_.erase) {
+                o = b;
+                o.a = ToByte(b.a * (1.f - a));
+            } else {
+                Rgba8 c = imageColor ? Rgba8{ToByte(s.r * light), ToByte(s.g * light), ToByte(s.b * light), 255} : Rgba8{f.tint.r, f.tint.g, f.tint.b, 255};
+                if (!imageColor) a *= f.tint.a / 255.f;
+                o = paint_.lockAlpha ? Rgba8{ToByte(b.r + (c.r - b.r) * a), ToByte(b.g + (c.g - b.g) * a), ToByte(b.b + (c.b - b.b) * a), b.a} : Over(b, c, a);
+            }
+            d[0] = o.r, d[1] = o.g, d[2] = o.b, d[3] = o.a;
         }
     }
     dirty_ = dirty_.Union(r);

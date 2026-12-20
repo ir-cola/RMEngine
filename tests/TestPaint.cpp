@@ -1102,3 +1102,138 @@ RM_TEST(PaintMixDab) {
     (void)p.End();
     for (int x = 0; x < 60; ++x) CHECK(locked.At(x, 10).a == original.At(x, 10).a);
 }
+
+// 散布の形 (P3b): 真ん中は形の中・角は外・形ごとに違う・縮めても形が残る。
+RM_TEST(PaintStampShapes) {
+    std::vector<Raster> made;
+    for (const StampShape s : {StampShape::Leaf, StampShape::Star, StampShape::Petal, StampShape::Grass, StampShape::Circle, StampShape::Heart}) {
+        const Raster r = MakeStampShape(s, 64);
+        CHECK(r.Width() == 64 && r.Height() == 64);
+        CHECK(r.At(0, 0).a == 0 && r.At(63, 0).a == 0 && r.At(0, 63).a == 0 && r.At(63, 63).a == 0);
+        int inside = 0;
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 0; x < 64; ++x) inside += r.At(x, y).a > 128;
+        }
+        CHECK(inside > 150 && inside < 64 * 64 * 0.85);
+        CHECK(r.At(32, 32).r == 255 || r.At(32, 32).a == 0);  // (白)
+        for (const Raster& o : made) CHECK(!(o == r));
+        made.push_back(r);
+    }
+    CHECK(MakeStampShape(StampShape::Circle, 64).At(32, 32).a == 255);
+    CHECK(MakeStampShape(StampShape::Star, 64).At(32, 6).a > 0);  // (星の角が上)
+    // 縮める: 長い辺が上限に・小さい絵はそのまま・半分透けた所は半分。
+    const Raster big = MakeStampShape(StampShape::Circle, 100);
+    const Raster shrunk = ShrinkToFit(big, 25);
+    CHECK(shrunk.Width() == 25 && shrunk.Height() == 25 && shrunk.At(12, 12).a == 255 && shrunk.At(0, 0).a == 0);
+    CHECK(ShrinkToFit(shrunk, 50) == shrunk);
+    Raster half(4, 2);
+    half.Set(0, 0, {255, 0, 0, 255});
+    half.Set(1, 0, {255, 0, 0, 255});
+    half.Set(0, 1, {255, 0, 0, 255});
+    half.Set(1, 1, {255, 0, 0, 255});
+    const Raster h1 = ShrinkToFit(half, 2);
+    CHECK(h1.Width() == 2 && h1.Height() == 1 && h1.At(0, 0) == (Rgba8{255, 0, 0, 255}) && h1.At(1, 0).a == 0);
+    const Raster h2 = ShrinkToFit(half, 1);
+    CHECK(h2.At(0, 0).r == 255 && h2.At(0, 0).a >= 127 && h2.At(0, 0).a <= 128);  // (透明と混ぜても黒ずまない)
+}
+
+// 散布のばらつき: 同じ番号は同じ・散らばりの中・大きさは小さくなる向きだけ・線の向き・色のばらつき。
+RM_TEST(PaintScatterStamp) {
+    ScatterStyle s;
+    s.spread = 1.5f;
+    s.sizeJitter = 0.5f;
+    s.hueJitter = 0.2f;
+    s.lightJitter = 0.4f;
+    s.seed = 9;
+    Dab d;
+    d.x = 50, d.y = 50, d.radius = 10, d.index = 2, d.dirX = 0, d.dirY = 1;
+    int moved = 0, colors = 0;
+    for (int i = 0; i < 20; ++i) {
+        const StampForm a = ScatterStamp(s, d, {200, 60, 60, 255}, i), b = ScatterStamp(s, d, {200, 60, 60, 255}, i);
+        CHECK(a.x == b.x && a.y == b.y && a.size == b.size && a.angle == b.angle && a.tint == b.tint);
+        CHECK(std::hypot(a.x - d.x, a.y - d.y) <= 15.f + 1e-3f);
+        CHECK(a.size <= 20.f + 1e-4f && a.size >= 10.f - 1e-4f);
+        CHECK(a.tint.a == 255);
+        moved += std::hypot(a.x - d.x, a.y - d.y) > 1.f;
+        colors += !(a.tint == Rgba8{200, 60, 60, 255});
+    }
+    CHECK(moved > 15 && colors > 15);
+    // ばらつきなし: 線の上・同じ大きさ・同じ色。線の向きに合わせる: 下へ進む線なら形の上は下 (180 度)。
+    ScatterStyle plain;
+    plain.spread = 0;
+    plain.followLine = true;
+    const StampForm p = ScatterStamp(plain, d, {10, 20, 30, 200}, 0);
+    CHECK(p.x == 50 && p.y == 50 && p.size == 20.f && p.tint.a == 200);
+    CHECK(std::abs(p.tint.r - 10) <= 1 && std::abs(p.tint.g - 20) <= 1 && std::abs(p.tint.b - 30) <= 1);
+    CHECK(std::abs(std::abs(p.angle) - 3.14159265f) < 1e-4f);
+    d.dirX = 1, d.dirY = 0;
+    CHECK(std::abs(ScatterStamp(plain, d, {}, 0).angle - 1.5707963f) < 1e-4f);  // (右へ進む線: 90 度)
+}
+
+// 形を置く (StampImage): 描く色で塗る / 画像の色のまま・回す・重ねると濃くなる・消す・透明の所を守る・範囲・Undo。
+RM_TEST(PaintStampImage) {
+    Raster img(20, 10);  // 左半分が赤・右半分が青 (横長)
+    for (int y = 0; y < 10; ++y) {
+        for (int x = 0; x < 20; ++x) img.Set(x, y, x < 10 ? Rgba8{255, 0, 0, 255} : Rgba8{0, 0, 255, 255});
+    }
+    StampForm f;
+    f.x = 50, f.y = 50, f.size = 40, f.tint = {0, 200, 0, 255};
+    Raster a(100, 100);
+    MaskedPaint p;
+    p.Begin(&a, {});
+    p.StampImage(img, f, false);
+    TileEdit e = p.End();
+    CHECK(a.At(40, 50) == (Rgba8{0, 200, 0, 255}) && a.At(60, 50) == (Rgba8{0, 200, 0, 255}));  // (描く色)
+    CHECK(a.At(50, 25).a == 0);  // (横長: 上は空)
+    e.Apply(a, false);
+    CHECK(a.At(40, 50).a == 0);
+    p.Begin(&a, {});
+    p.StampImage(img, f, true);
+    (void)p.End();
+    CHECK(a.At(40, 50) == (Rgba8{255, 0, 0, 255}) && a.At(60, 50) == (Rgba8{0, 0, 255, 255}));  // (画像の色)
+    // 90 度回すと縦長: 上が赤 (左だった所)、下が青。
+    Raster r(100, 100);
+    f.angle = 1.5707963f;
+    p.Begin(&r, {});
+    p.StampImage(img, f, true);
+    (void)p.End();
+    CHECK(r.At(50, 40).r == 255 && r.At(50, 60).b == 255 && r.At(30, 50).a == 0);
+    // 半分の濃さを 2 回置くと濃くなる。
+    Raster h(100, 100);
+    f.angle = 0, f.strength = 0.5f;
+    p.Begin(&h, {});
+    p.StampImage(img, f, false);
+    const uint8_t once = h.At(40, 50).a;
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(once >= 126 && once <= 129 && h.At(40, 50).a > once + 50);
+    // 消す: 置いた形の所が透明に。透明の所を守る: 透明度は変わらない。
+    Raster full(100, 100, {9, 9, 9, 255});
+    MaskedPaint::Paint erase;
+    erase.erase = true;
+    f.strength = 1;
+    p.Begin(&full, erase);
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(full.At(40, 50).a == 0 && full.At(5, 5).a == 255);
+    Raster lock(100, 100);
+    lock.Set(40, 50, {0, 0, 0, 100});
+    MaskedPaint::Paint keep;
+    keep.lockAlpha = true;
+    p.Begin(&lock, keep);
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(lock.At(40, 50).a == 100 && lock.At(40, 50).g == 200 && lock.At(42, 50).a == 0);
+    // 範囲選択の外には置かない。
+    std::vector<uint8_t> clip(100 * 100, 0);
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < 50; ++x) clip[static_cast<size_t>(y) * 100 + x] = 255;
+    }
+    Raster c(100, 100);
+    MaskedPaint::Paint clipped;
+    clipped.clip = &clip;
+    p.Begin(&c, clipped);
+    p.StampImage(img, f, false);
+    (void)p.End();
+    CHECK(c.At(40, 50).a == 255 && c.At(60, 50).a == 0);
+}

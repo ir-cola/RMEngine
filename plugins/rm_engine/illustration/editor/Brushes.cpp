@@ -149,6 +149,24 @@ std::vector<Brush> PenBrushes() {
         b.correction.stabilizer = 0;
         v.push_back(b);
     }
+    // 散布 (P3b。2026-12-20)。形は描く色で塗る (緑の葉なら描く色を緑に)。
+    auto scatter = [&](const char* id, const wchar_t* title, ScatterShape shape, float size, int spacing, int spread, int sizeJitter, int angleJitter,
+                       int hue, int light) {
+        Brush b = Make(id, title, size, 100, {true, 50, false});
+        b.scatter.shape = shape;
+        b.scatter.spread = spread;
+        b.scatter.sizeJitter = sizeJitter;
+        b.scatter.angleJitter = angleJitter;
+        b.scatter.hueJitter = hue;
+        b.scatter.lightJitter = light;
+        b.spacing = spacing;
+        b.correction.stabilizer = 0;
+        v.push_back(b);
+    };
+    scatter("scatter_leaf", TrKey(L"散布 (葉)"), ScatterShape::Leaf, 30.f, 70, 120, 50, 180, 6, 30);
+    scatter("scatter_star", TrKey(L"散布 (星)"), ScatterShape::Star, 20.f, 90, 180, 70, 40, 0, 20);
+    scatter("scatter_petal", TrKey(L"散布 (花びら)"), ScatterShape::Petal, 24.f, 80, 150, 50, 180, 4, 25);
+    scatter("scatter_grass", TrKey(L"散布 (草)"), ScatterShape::Grass, 40.f, 20, 60, 45, 20, 4, 30);
     return v;
 }
 

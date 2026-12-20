@@ -671,7 +671,7 @@ RM_TEST(IllustBrushFileAndNames) {
 // 筆の線の見本: 線が出る・平たい筆も・囲んで塗るは中が塗られる。
 RM_TEST(IllustBrushPreview) {
     for (const char* id : {"pen", "gpen", "fudepen", "marker", "lassofill", "pencil", "colorpencil", "crayon", "airbrush", "spray", "watercolor",
-                           "oil", "blend", "blur", "smudge"}) {
+                           "oil", "blend", "blur", "smudge", "scatter_leaf", "scatter_star", "scatter_petal", "scatter_grass"}) {
         paint::Raster img(120, 30);
         RenderBrushPreview(*DefaultBrush(id, false), img, {0, 0, 0, 255});
         int inked = 0;
@@ -731,4 +731,51 @@ RM_TEST(IllustBrushesTextureAndMix) {
     std::string err;
     const auto back = ReadBrushFile(BrushFileText(*DefaultBrush("watercolor", false), false), &err);
     CHECK(back && back->brush.mix.wetEdge == DefaultBrush("watercolor", false)->mix.wetEdge && back->brush.texture.grain == PaperGrain::Watercolor);
+}
+
+// 散布の筆 (P3b): 用意した形で描ける・形が「画像」は読んだ絵で (無ければ何も置かない)・.rmbrush に画像も入る。
+RM_TEST(IllustBrushesScatter) {
+    CHECK(BuiltinScatterImage(ScatterShape::Leaf) && BuiltinScatterImage(ScatterShape::Leaf)->Width() == 128);
+    CHECK(BuiltinScatterImage(ScatterShape::Leaf) == BuiltinScatterImage(ScatterShape::Leaf));  // (1 度だけ作る)
+    CHECK(!BuiltinScatterImage(ScatterShape::None) && !BuiltinScatterImage(ScatterShape::Image));
+    auto draw = [](const Brush& b, const paint::Raster* image) {
+        paint::Raster r(200, 80);
+        paint::MaskedPaint painter;
+        BrushStroke stroke;
+        paint::MaskedPaint::Paint how;
+        how.color = {40, 160, 40, 255};
+        stroke.Begin(b, painter, &r, how, 1.f, 3u, image);
+        for (int x = 20; x <= 180; x += 4) stroke.Add({static_cast<float>(x), 40.f, 1.f});
+        stroke.Finish();
+        (void)painter.End();
+        int inked = 0, greenish = 0;
+        for (int y = 0; y < r.Height(); ++y) {
+            for (int x = 0; x < r.Width(); ++x) {
+                const paint::Rgba8 p = r.At(x, y);
+                inked += p.a > 0;
+                greenish += p.a > 0 && p.g > p.r && p.g > p.b;
+            }
+        }
+        return std::pair{inked, greenish};
+    };
+    const auto [leafInk, leafGreen] = draw(*DefaultBrush("scatter_leaf", false), nullptr);
+    CHECK(leafInk > 300 && leafGreen > leafInk * 9 / 10);  // (描く色のまわりの色で塗る)
+    Brush img = *DefaultBrush("scatter_star", false);
+    img.scatter.shape = ScatterShape::Image;
+    CHECK(draw(img, nullptr).first == 0);  // (画像が無い)
+    paint::Raster red(16, 16, {255, 0, 0, 255});
+    CHECK(draw(img, &red).first > 300 && draw(img, &red).second > 300);  // (描く色で塗る)
+    img.scatter.color = ScatterColor::Image;
+    img.scatter.lightJitter = 0;
+    CHECK(draw(img, &red).first > 300 && draw(img, &red).second == 0);  // (画像の色のまま: 赤)
+    // 散布の筆は混ぜない (色を拾うがあっても)。
+    img.mix.pickup = 80;
+    CHECK(draw(img, &red).first > 300);
+    // .rmbrush: 画像と名前も入る。
+    img.scatter.image = "iVBORw0KGgo=";
+    img.scatter.imageName = "leaf.png";
+    std::string err;
+    const auto back = ReadBrushFile(BrushFileText(img, false), &err);
+    CHECK(back && back->brush.scatter.image == img.scatter.image && back->brush.scatter.imageName == "leaf.png" &&
+          back->brush.scatter.shape == ScatterShape::Image && back->brush.scatter.color == ScatterColor::Image);
 }

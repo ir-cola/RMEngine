@@ -142,6 +142,18 @@ private:
 };
 // 色を混ぜる (乗算済みアルファで a → b へ t (0..1) だけ。透明の色が黒く混ざらない)。
 Rgba8 MixColor(Rgba8 a, Rgba8 b, float t);
+// 散布の形を 1 つ置く (MaskedPaint::StampImage。P3b)。
+struct StampForm {
+    float x = 0, y = 0;  // 形の真ん中
+    float size = 10;     // 形の長い方の辺の長さ (ピクセル)
+    float angle = 0;     // 回す角度 (ラジアン。時計回り)
+    Rgba8 tint{0, 0, 0, 255};  // 描く色で塗る: この色 / 画像の色のまま: 使わない
+    float light = 1.f;   // 画像の色のまま: 明るさに掛ける (ばらつき)
+    float strength = 1;  // 0..1
+};
+// 絵を、一番長い辺が maxSide 以下になるように縮める (面積の平均・乗算済みアルファ)。小さければそのまま写す。
+Raster ShrinkToFit(const Raster& src, int maxSide);
+
 // 縁を濃く (Paint::wetEdge) の、マスクに掛ける値: m はその所のマスク、nearMin はまわりのマスクの一番小さい値 (0..1)。
 // 縁 (まわりで下がる) は 1、線の中は 1 - 0.7 x wet。
 float WetEdgeFactor(float m, float nearMin, float wet);
@@ -195,6 +207,9 @@ public:
     // 混ぜる筆の 1 押し (MixState)。マスクを使わず絵を直に変える (同じ 1 本でマスクの描き方と混ぜない)。
     // 強さは f の濃さ x s.amount x 範囲 (Paint::opacity は使わない)。透明の所を守る は透明度を変えない。消す は使わない。
     void MixDab(const DabForm& f, MixState& s);
+    // 散布の形を 1 つ置く (マスクを使わず直に重ねる: 重なった形は濃くなる)。image の透明度が形。imageColor: 画像の色
+    // のまま (false: f.tint で塗る)。濃さは image の透明度 x f.strength x Paint::opacity x 範囲。消す・透明の所を守る に従う。
+    void StampImage(const Raster& image, const StampForm& f, bool imageColor);
     // 塗った四角 / 楕円 (縁はピクセルにかかる面積でなめらかに)。
     void FillRect(float x0, float y0, float x1, float y1);
     void FillEllipse(float cx, float cy, float rx, float ry);

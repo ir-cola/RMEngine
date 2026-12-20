@@ -11,6 +11,7 @@
 
 #include "rm_engine/illustration/editor/IllustSoftware.h"
 
+#include "base/Base64.h"
 #include "base/Log.h"
 #include "base/Utf.h"
 #include "core/paint/Adjust.h"
@@ -1904,7 +1905,8 @@ private:
         const bool erase = tools_.tool == Tool::Eraser || (!pen.empty() && pen.back().eraser);  // (ペンの後ろの消しゴム)
         const Brush& b = CurrentBrush(Store().s, erase);
         // 筆 (BrushStroke.h): 紐の長さは画面のピクセル。かすれの筋の並びは線ごとに変える。
-        stroke_.Begin(b, painter_, layer.pixels.get(), PaintFor(layer, b.opacity, erase), 1.f / std::max(view_.zoom, 1e-3f), ++strokeSeed_);
+        stroke_.Begin(b, painter_, layer.pixels.get(), PaintFor(layer, b.opacity, erase), 1.f / std::max(view_.zoom, 1e-3f), ++strokeSeed_,
+                      ScatterImageFor(b));
         drag_ = Drag::Paint;
         dragLayer_ = layer.id;
         dragErase_ = erase;
@@ -2655,6 +2657,20 @@ private:
                 OpenBrushMenu(opsRect.x, opsRect.Bottom() + 2, eraser, eraser ? Store().s.eraserBrush : Store().s.penBrush);
             }
             if (w::Button(c, "illust.prefs", {opsRect.Right() + 6, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            // 散布の形が「画像」の筆: 形の画像を読む (と、今の画像の名前)。
+            const Brush& cur = CurrentBrush(Store().s, eraser);
+            if (cur.kind == BrushKind::Paint && cur.scatter.shape == ScatterShape::Image) {
+                const Rect row = ui::TakeBottom(area, 34);
+                const std::wstring pick = Tr(L"形の画像を読む…");
+                const Rect pr{row.x + 4, row.y + 3, w::ButtonWidth(c, pick), 28};
+                if (w::Button(c, "illust.brush.scatterImage", pr, pick)) {
+                    host_.PickFile(Tr(L"散布の形の画像"), Tr(L"画像 (.png・.jpg・.bmp・.gif)"), L"*.png;*.jpg;*.jpeg;*.bmp;*.gif", host_.GetProject().AssetsDir(),
+                                   [this, eraser](fs::path f) { LoadScatterImage(f, eraser); });
+                }
+                const std::wstring now = cur.scatter.image.empty() ? Tr(L"(画像がありません)") : Utf8ToWide(cur.scatter.imageName);
+                c.P().Text({pr.Right() + 8, row.y, std::max(0.f, row.Right() - pr.Right() - 12), row.h}, now,
+                           ui::TextStyle{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim});
+            }
             DrawBrushMenu(c);
         }
         if (const auto edit = inspector::Draw(c, settingsInspectors_[slot % settingsInspectors_.size()], area, std::span(&b, 1)); edit && b.type) {
@@ -2839,6 +2855,50 @@ private:
         Hint(TrF(L"筆を読み込みました: {}", Utf8ToWide(list.back().name)));
     }
 
+    // 散布の形の画像 (筆の scatter.image の PNG を読んだ絵。中身ごとに覚える)。形が「画像」でない・画像が無い: null。
+    const paint::Raster* ScatterImageFor(const Brush& b) {
+        if (b.scatter.shape != ScatterShape::Image || b.scatter.image.empty()) return nullptr;
+        const size_t key = std::hash<std::string>{}(b.scatter.image);
+        if (auto it = scatterImages_.find(key); it != scatterImages_.end()) return it->second ? &*it->second : nullptr;
+        if (scatterImages_.size() > 32) scatterImages_.clear();
+        std::optional<paint::Raster> r;
+        if (const auto png = DecodeBase64(b.scatter.image)) r = Decoder()(std::string_view(reinterpret_cast<const char*>(png->data()), png->size()));
+        if (!r) log::Error("筆「{}」の散布の形の画像を読めませんでした", b.name);
+        auto& slot = scatterImages_[key];
+        slot = std::move(r);
+        return slot ? &*slot : nullptr;
+    }
+
+    // 散布の形の画像を読む: 透明な縁を切り、長い辺を kScatterImageSide までに縮めて、筆に PNG で入れる (この PC の設定・.rmbrush にも入る)。
+    void LoadScatterImage(const fs::path& file, bool eraser) {
+        std::optional<paint::Raster> img = ReadPng(file);
+        if (!img) {
+            Hint(Tr(L"画像を読めませんでした (ログを見てください)。"));
+            return;
+        }
+        const paint::IRect box = paint::OpaqueBounds(*img);
+        if (box.Empty()) {
+            Hint(Tr(L"画像が全部透明です。形にする所 (透明でない所) のある画像を選んでください。"));
+            return;
+        }
+        paint::Raster cut(box.Width(), box.Height());
+        for (int y = 0; y < box.Height(); ++y) {
+            std::memcpy(cut.Row(y), img->Row(box.y0 + y) + static_cast<size_t>(box.x0) * 4, static_cast<size_t>(box.Width()) * 4);
+        }
+        const paint::Raster fitted = paint::ShrinkToFit(cut, kScatterImageSide);
+        const auto png = Encoder()(fitted);
+        if (!png) {
+            Hint(Tr(L"画像を読めませんでした (ログを見てください)。"));
+            return;
+        }
+        Brush& b = CurrentBrush(Store().s, eraser);
+        b.scatter.image = EncodeBase64(*png);
+        b.scatter.imageName = PathToUtf8(file.filename());
+        PrefsChanged();
+        Hint(TrF(L"散布の形にしました: {}", file.filename().wstring()));
+        log::Info("筆「{}」の散布の形: {} ({} x {})", b.name, PathToUtf8(file), fitted.Width(), fitted.Height());
+    }
+
     // 筆の線の見本の絵 (RenderBrushPreview。筆の値・大きさ・文字の色が変わったら作り直す)。
     ID2D1Bitmap* BrushThumb(ui::Context& c, const Brush& b, const Rect& r) {
         const int wpx = std::clamp(static_cast<int>(r.w * 2.f), 8, 1024), hpx = std::clamp(static_cast<int>(r.h * 2.f), 4, 256);
@@ -2853,7 +2913,7 @@ private:
         ID2D1DeviceContext* dc = c.P().DC();
         if (!dc) return nullptr;
         paint::Raster img(wpx, hpx);
-        RenderBrushPreview(b, img, color);
+        RenderBrushPreview(b, img, color, ScatterImageFor(b));
         std::vector<uint8_t> bytes(static_cast<size_t>(wpx) * hpx * 4);
         paint::ToPremultipliedBgra(img, img.Bounds(), bytes.data(), static_cast<size_t>(wpx) * 4);
         t.bitmap.Reset();
@@ -2986,6 +3046,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     };
     std::unordered_map<const Brush*, BrushThumbCache> brushThumbs_;
+    std::unordered_map<size_t, std::optional<paint::Raster>> scatterImages_;  // 散布の形の画像 (PNG の Base64 の hash ごと)
     w::Popup brushMenu_;  // 筆の操作のメニュー
     bool brushMenuEraser_ = false;
     int brushMenuIndex_ = -1;  // 筆の一覧の線の見本 (筆の値で作り直す)

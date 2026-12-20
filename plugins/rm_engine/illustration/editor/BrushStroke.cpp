@@ -32,6 +32,37 @@ paint::TipStyle TipStyleOf(const Brush& b, uint32_t seed) {
     return t;
 }
 
+const paint::Raster* BuiltinScatterImage(ScatterShape shape) {
+    static std::unique_ptr<paint::Raster> made[8];
+    paint::StampShape s;
+    switch (shape) {
+        case ScatterShape::Leaf: s = paint::StampShape::Leaf; break;
+        case ScatterShape::Star: s = paint::StampShape::Star; break;
+        case ScatterShape::Petal: s = paint::StampShape::Petal; break;
+        case ScatterShape::Grass: s = paint::StampShape::Grass; break;
+        case ScatterShape::Circle: s = paint::StampShape::Circle; break;
+        case ScatterShape::Heart: s = paint::StampShape::Heart; break;
+        default: return nullptr;
+    }
+    auto& slot = made[static_cast<int>(s)];
+    if (!slot) slot = std::make_unique<paint::Raster>(paint::MakeStampShape(s, 128));
+    return slot.get();
+}
+
+paint::ScatterStyle ScatterStyleOf(const Brush& b, uint32_t seed) {
+    const BrushScatter& sc = b.scatter;
+    paint::ScatterStyle s;
+    s.count = std::clamp(sc.count, 1, 20);
+    s.spread = std::clamp(sc.spread, 0, 400) / 100.f;
+    s.sizeJitter = std::clamp(sc.sizeJitter, 0, 100) / 100.f;
+    s.angleJitter = static_cast<float>(std::clamp(sc.angleJitter, 0, 180)) * std::numbers::pi_v<float> / 180.f;
+    s.followLine = sc.followLine;
+    s.hueJitter = std::clamp(sc.hueJitter, 0, 100) / 100.f;
+    s.lightJitter = std::clamp(sc.lightJitter, 0, 100) / 100.f;
+    s.seed = seed;
+    return s;
+}
+
 bool MixingBrush(const Brush& b, bool erase, paint::MixMode* mode) {
     if (erase) return false;
     paint::MixMode m;
@@ -60,7 +91,7 @@ paint::StrokeShape StrokeShapeOf(const Brush& b) {
 }
 
 void BrushStroke::Begin(const Brush& b, paint::MaskedPaint& painter, paint::Raster* target, paint::MaskedPaint::Paint how, float stringScale,
-                        uint32_t seed) {
+                        uint32_t seed, const paint::Raster* scatterImage) {
     painter_ = &painter;
     lasso_ = b.kind == BrushKind::LassoFill;
     lassoPoints_.clear();
@@ -72,8 +103,18 @@ void BrushStroke::Begin(const Brush& b, paint::MaskedPaint& painter, paint::Rast
         tip_ = std::make_unique<paint::FormTip>(style_);
     }
     // 混ぜる筆: 1 押しの強さは、1 回なぞったとき「不透明度」(色を拾うは x 濃度) になるように (濃度と同じ式)。
+    // 散布: 形の絵を筆の太さに合わせて縮めておく (大きく縮めて読むとちらつくので)。
+    scatter_ = b.kind == BrushKind::Paint && b.scatter.shape != ScatterShape::None;
+    stamp_ = {};
+    if (scatter_) {
+        const paint::Raster* src = b.scatter.shape == ScatterShape::Image ? scatterImage : BuiltinScatterImage(b.scatter.shape);
+        if (src && !src->Empty()) stamp_ = paint::ShrinkToFit(*src, std::max(8, static_cast<int>(std::ceil(b.size * 1.5f))));
+        scatterStyle_ = ScatterStyleOf(b, seed);
+        stampImageColor_ = b.scatter.shape == ScatterShape::Image && b.scatter.color == ScatterColor::Image;
+        color_ = how.color;
+    }
     paint::MixMode mode = paint::MixMode::Smudge;
-    mixing_ = MixingBrush(b, how.erase, &mode);
+    mixing_ = !scatter_ && MixingBrush(b, how.erase, &mode);
     mix_ = {};
     mix_.mode = mode;
     if (mixing_) {
@@ -151,6 +192,11 @@ void BrushStroke::StampSmoothed() {
 void BrushStroke::StampDab(const paint::Dab& d) {
     lastDab_ = d;
     hasLastDab_ = true;
+    if (scatter_) {
+        if (stamp_.Empty()) return;
+        for (int i = 0; i < scatterStyle_.count; ++i) painter_->StampImage(stamp_, paint::ScatterStamp(scatterStyle_, d, color_, i), stampImageColor_);
+        return;
+    }
     if (!mixing_) {
         tip_->Stamp(*painter_, d);
         return;
@@ -205,7 +251,7 @@ void BrushStroke::Finish() {
     painter_ = nullptr;
 }
 
-void RenderBrushPreview(const Brush& b, paint::Raster& out, paint::Rgba8 color) {
+void RenderBrushPreview(const Brush& b, paint::Raster& out, paint::Rgba8 color, const paint::Raster* scatterImage) {
     out.Fill({});
     const float w = static_cast<float>(out.Width()), h = static_cast<float>(out.Height());
     if (w < 8 || h < 4) return;
@@ -228,7 +274,7 @@ void RenderBrushPreview(const Brush& b, paint::Raster& out, paint::Rgba8 color) 
     paint::MaskedPaint::Paint how;
     how.color = color;
     how.opacity = std::clamp(b.opacity, 1, 100) / 100.f;
-    stroke.Begin(look, painter, &out, how, 1.f, 12345u);
+    stroke.Begin(look, painter, &out, how, 1.f, 12345u, scatterImage);
     const float pad = std::min(look.size * 0.5f + 3.f, w * 0.2f);
     if (look.kind == BrushKind::LassoFill) {
         // 丸い形をなぞって囲む。

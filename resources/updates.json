@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.248",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストのペンに散布の筆を 4 本足しました: 散布 (葉)・散布 (星)・散布 (花びら)・散布 (草)。線に沿って形を散らし、大きさ・向き・色を少しずつばらつかせます",
+          "en": "Added 4 scatter brushes to the illustration pen: Scatter (Leaves), Scatter (Stars), Scatter (Petals), and Scatter (Grass). They scatter shapes along the line with slight variations in size, angle, and color"
+        },
+        {
+          "ja": "筆の欄に「散布」を足しました: 形 (葉・星・花びら・草・丸・ハート・画像)・1 押しの数・散らばり・大きさ / 向き / 色相 / 明るさのばらつき・線の向きに合わせる。「形の画像を読む…」で自分の PNG も形にできます (画像は筆に入り、.rmbrush で渡せます)",
+          "en": "Brushes gained \"Scatter\": shape (leaf, star, petal, grass, circle, heart, image), shapes per dab, spread, size / angle / hue / brightness variation, and follow line direction. \"Load Shape Image…\" turns your own PNG into the shape (the image is stored in the brush and travels with .rmbrush)"
+        }
+      ]
+    },
+    {
       "version": "0.0.247",
       "date": "2026-12-20",
       "items": [

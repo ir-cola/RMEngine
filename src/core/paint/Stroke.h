@@ -113,6 +113,23 @@ private:
     TipStyle style_;
 };
 
+// 散布 (P3b。docs/PAINT.md 7 章): 1 押しごとに形 (絵) を置き、位置・大きさ・向き・色をばらつかせる。
+enum class StampShape : uint8_t { Leaf, Star, Petal, Grass, Circle, Heart };
+// 用意した形の絵 (白。透明度が形。縁はなめらか)。side x side、形の「上」は絵の上。
+Raster MakeStampShape(StampShape shape, int side);
+struct ScatterStyle {
+    int count = 1;            // 1 押しで置く数
+    float spread = 1.f;       // 位置のばらつき (1 押しの半径に対する割合。0: 線の上)
+    float sizeJitter = 0.f;   // 大きさのばらつき 0..1 (小さくなる向きだけ)
+    float angleJitter = 0.f;  // 向きのばらつき (ラジアン。±)
+    bool followLine = false;  // 形の上を線の進む向きに
+    float hueJitter = 0.f;    // 色相のばらつき 0..1 (1: ±半周)
+    float lightJitter = 0.f;  // 明るさのばらつき 0..1 (1: ±50%)
+    uint32_t seed = 0;
+};
+// i 番目 (0..count-1) の形 (seed・dab.index・i で決まる)。color: 描く色。
+StampForm ScatterStamp(const ScatterStyle& s, const Dab& dab, Rgba8 color, int i);
+
 // 筆の大きさと筆圧の効き。
 struct StrokeShape {
     float size = 10.f;           // 直径 (ピクセル)

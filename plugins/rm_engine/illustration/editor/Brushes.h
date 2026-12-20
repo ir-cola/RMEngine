@@ -65,6 +65,42 @@ struct BrushMix {
     RM_PROPERTY(Edit, Label="色を拾う", Tooltip="描きながら下の色を拾い、筆の色が混ざっていきます (厚塗り。%)。0 より大きいと「下の色を混ぜる」「縁を濃く」は効きません", Min=0, Max=100, Step=1) int pickup = 0;
 };
 
+RM_ENUM(Label="散布の形")
+enum class ScatterShape {
+    RM_ITEM(Label="なし") None,
+    RM_ITEM(Label="葉") Leaf,
+    RM_ITEM(Label="星") Star,
+    RM_ITEM(Label="花びら") Petal,
+    RM_ITEM(Label="草") Grass,
+    RM_ITEM(Label="丸") Circle,
+    RM_ITEM(Label="ハート") Heart,
+    RM_ITEM(Label="画像") Image,
+};
+
+RM_ENUM(Label="散布の色")
+enum class ScatterColor {
+    RM_ITEM(Label="描く色で塗る") Brush,
+    RM_ITEM(Label="画像の色のまま") Image,
+};
+
+// 散布 (葉・星・花びら・草などの形を散らす。2026-12-20、P3b)。形が「なし」でなければ、1 押しごとに形を置く
+// (重なった形は濃くなる。紙の目・散らす・色の混ざりは効かない)。
+RM_STRUCT(Label="散布")
+struct BrushScatter {
+    RM_PROPERTY(Edit, Label="形", Tooltip="なし: 普通の筆 / 葉・星・花びら・草・丸・ハート: 用意した形 / 画像: 読み込んだ PNG (下の「形の画像を読む…」)") ScatterShape shape = ScatterShape::None;
+    RM_PROPERTY(Edit, Label="色", Tooltip="描く色で塗る: 形を描く色 1 色で / 画像の色のまま: 画像の色で (明るさのばらつきだけ効く)", ShowIf="shape=Image") ScatterColor color = ScatterColor::Brush;
+    RM_PROPERTY(Edit, Label="1 押しの数", Tooltip="1 押しで置く形の数", Min=1, Max=20, Step=1, ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") int count = 1;
+    RM_PROPERTY(Edit, Label="散らばり", Tooltip="線からどれだけ離れて散るか (筆の半径に対する %。0: 線の上)", Min=0, Max=400, Step=1, ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") int spread = 100;
+    RM_PROPERTY(Edit, Label="大きさのばらつき", Tooltip="0〜100 (%)。大きいほど小さな形が混ざる", Min=0, Max=100, Step=1, ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") int sizeJitter = 40;
+    RM_PROPERTY(Edit, Label="向きのばらつき", Tooltip="± の角度 (度。180: どの向きにも)", Min=0, Max=180, Step=1, ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") int angleJitter = 180;
+    RM_PROPERTY(Edit, Label="線の向きに合わせる", Tooltip="形の上を、線の進む向きに向けます", ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") bool followLine = false;
+    RM_PROPERTY(Edit, Label="色相のばらつき", Tooltip="0〜100 (%)", Min=0, Max=100, Step=1, ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") int hueJitter = 0;
+    RM_PROPERTY(Edit, Label="明るさのばらつき", Tooltip="0〜100 (%)", Min=0, Max=100, Step=1, ShowIf="shape=Leaf|Star|Petal|Grass|Circle|Heart|Image") int lightJitter = 20;
+    // 形の画像 (PNG を Base64 で。長い辺 256 ピクセルまで・透明な縁は切る)。.rmbrush にも入る。
+    RM_PROPERTY() std::string image;
+    RM_PROPERTY() std::string imageName;  // 読んだファイルの名前 (見せるだけ)
+};
+
 RM_STRUCT(Label="筆")
 struct Brush {
     RM_PROPERTY(Edit, Label="名前") std::string name = "ペン";
@@ -84,6 +120,7 @@ struct Brush {
     RM_PROPERTY(Edit, Label="筆圧", ShowIf="kind=Paint|Smudge|Blur|Blend") ToolPressure pressure;
     RM_PROPERTY(Edit, Label="質感", ShowIf="kind=Paint") BrushTexture texture;
     RM_PROPERTY(Edit, Label="色の混ざり", ShowIf="kind=Paint") BrushMix mix;
+    RM_PROPERTY(Edit, Label="散布", ShowIf="kind=Paint") BrushScatter scatter;
     RM_PROPERTY(Edit, Label="線の補正") LineCorrection correction;
 };
 
@@ -111,5 +148,7 @@ struct BrushFile {
 std::optional<BrushFile> ReadBrushFile(std::string_view text, std::string* error);
 // ファイル名に使えない文字 (\ / : * ? " < > |) を _ に。空なら "brush"。
 std::string BrushFileName(const std::string& name);
+// 散布の形の画像の、長い辺の上限 (読むときに縮める)。
+inline constexpr int kScatterImageSide = 256;
 
 }  // namespace rm::illustration
