@@ -3368,11 +3368,12 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     drawPatches(false);
     drawBundles(false);
     drawOutlines();
+    const std::span<const uint64_t> mapStamps = directionMaps ? std::span<const uint64_t>(ownMaps_->direction.holds).first(mapCount) : std::span<const uint64_t>{};
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
     // その後、こちらのものをもう一度設定する。
     if (!f.solids.empty()) {
         pass.emplace(kSolids);
-        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, s.directionCb.Get(), mapsSrv};
+        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, s.directionCb.Get(), mapsSrv, mapStamps};
         for (const ExtraDraw& draw : f.solids) {
             if (draw) draw(ec);
         }
@@ -3426,7 +3427,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     if (!f.extras.empty()) {
         pass.emplace(kExtras);
         ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
-        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, depthSrv_.Get(), samples_, s.directionCb.Get(), mapsSrv};
+        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, depthSrv_.Get(), samples_, s.directionCb.Get(), mapsSrv, mapStamps};
         for (const ExtraDraw& draw : f.extras) {
             if (draw) draw(ec);
         }

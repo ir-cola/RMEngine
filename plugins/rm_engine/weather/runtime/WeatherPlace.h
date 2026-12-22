@@ -106,6 +106,9 @@ struct WeatherPlaceInfo {
     // 場所 `at` の、今から `later` 秒あとの降り方を `out` に (土地の天気は天気予報のその時のもの。塗った雲も入れる)。
     // スクリプトの rm::Sky::WeatherAt が使う。null: grid の 1 点 (later は見ない)。
     void (*at)(const game_production::Scene& scene, Vec3 at, double later, WeatherPlace& out) = nullptr;
+    // cells の答えの印: 同じ印 (0 以外) のあいだ、同じ場所のマスには同じ答えを書く (気候・気候エリア・気候の地図・地面を変えたら
+    // 変わる)。聞く側は印が同じなら前の答えを使い回せる。0: 分からない。null: 印を出さない。
+    uint64_t (*cellsStamp)(const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets) = nullptr;
 };
 
 // 降水量の倍率の一番大きいもの (答える者はこれまでにする): 粒はこの倍率のぶん (と、その場所だけ降る量の

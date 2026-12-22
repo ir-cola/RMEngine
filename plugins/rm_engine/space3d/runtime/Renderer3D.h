@@ -447,6 +447,9 @@ struct ExtraDrawContext {
     // テクスチャが null: 無い (cbuffer を結んだとき、MapPast は何も邪魔していないと答える)。
     ID3D11Buffer* directionMapsCb = nullptr;
     ID3D11ShaderResourceView* directionMaps = nullptr;
+    // 地図ごとの中身の印 (行列と形。RenderFrame::mapDirections の順): 同じ印のあいだ、その地図は同じ中身。地図から計算した
+    // 物を取っておける (天候の積もった雪の層)。空: 地図が無い。
+    std::span<const uint64_t> directionMapStamps = {};
 };
 using ExtraDraw = std::function<void(const ExtraDrawContext&)>;
 

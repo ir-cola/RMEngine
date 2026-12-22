@@ -3,6 +3,36 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.257",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "天候: エディターで見せる「はじめから積もっている雪」を、30 コマごとではなく、気候・気候エリア・気候の地図・地形を変えたときだけ作り直すようにしました (ときどきの引っかかりが減ります。直した所はすぐ雪に出ます)",
+          "en": "Weather: the editor preview of snow lying from the start is rebuilt only when the climate, climate zones, climate map or terrain change, not every 30 frames (fewer small hitches, and your edits show in the snow right away)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.256",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "ゲーム UI: 影・発光・ぼかしを、見た目が変わらない間は描き直さずに取っておくようにしました (この PC では 1 コマ 約 0.1 ms。長いコマの原因は光彩ではなかった)",
+          "en": "Game UI: shadows, glows and blurs are kept and reused while nothing about them changes (about 0.1 ms per frame on this machine)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.255",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "天候: 気候で積もった雪の層の形を、変わったときだけ GPU で計算して使い回すようにしました (2560 x 1440 で GPU が約 0.7 ms 軽く。雪が初めて出るときの準備も約 2.0 秒 → 0.7 秒。見た目は同じ)",
+          "en": "Weather: the shape of the lying-snow layer is computed on the GPU only when it changes and then reused (about 0.7 ms less GPU time at 2560 x 1440; getting ready the first time snow appears takes about 0.7 s instead of 2.0 s; looks the same)"
+        }
+      ]
+    },
+    {
       "version": "0.0.254",
       "date": "2026-12-20",
       "items": [

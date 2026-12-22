@@ -593,6 +593,10 @@ RM_TEST(Weather_SnowCover) {
     CHECK(k.snow[0][0] == 0.02f && k.snow[0][1] == 3.f && k.snow[1][0] == 0.01f && k.snow[1][1] == 5.f && k.snow[2][1] == -1.f);
     CHECK(k.trail[3] == static_cast<float>(kTrailCells) && k.trailMore[0] == 7.f);
     CHECK(SnowLayerOf({10.1f, 3, -7.3f}, lying, maps, 6, 7, false).trail[3] == 0.f);  // (エディターに足跡はない)
+    // 取っておいた面を使えるのは、格子・雪・地図・足跡が同じ間 (カメラの高さと、1 マスより小さい動きは関係ない)。
+    CHECK(SameSnow(k, SnowLayerOf({10.1f + kSnowCell * 0.1f, 8, -7.3f}, lying, maps, 6, 7, true)));
+    CHECK(!SameSnow(k, SnowLayerOf({10.1f + kSnowCell, 3, -7.3f}, lying, maps, 6, 7, true)));
+    CHECK(!SameSnow(k, SnowLayerOf({10.1f, 3, -7.3f}, lying, maps, 5, 7, true)) && !SameSnow(k, SnowLayerOf({10.1f, 3, -7.3f}, lying, maps, 6, 8, true)));
     // 足跡の枠: 目のまわりをマスの整数個で。上向きの線は目よりかなり下から始まる。
     const SnowTrailConstants t = SnowTrailOf({10.1f, 3, -7.3f}, 7, 0.01f, 6);
     CHECK(Near(t.trail[0], std::floor(10.1f / kTrailCell) - kTrailCells / 2) && Near(t.trail[1], std::floor(-7.3f / kTrailCell) - kTrailCells / 2));
@@ -1215,9 +1219,14 @@ RM_TEST(Weather_ShadersCompile) {
     const std::string baked = space3d::RendererShaderText(std::string(space3d::kMapReachDefine) + WetSurfaceHlsl());
     for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(baked, entry, "ps_4_0", &error));
     for (const char* entry : {"MeshVS", "SkinnedMeshVS", "DeformedMeshVS", "BundleVS", "PatchVS"}) CHECK(Compiles(wet, entry, "vs_4_0", &error));
-    const std::string layer = space3d::RendererShaderText(WetSurfaceHlsl()) + kSnowLayerHlsl;
+    const std::string layer = space3d::RendererShaderText(WetSurfaceHlsl()) + SnowLayerHlsl(false);
     CHECK(Compiles(layer, "SnowLayerVS", "vs_4_0", &error));
     CHECK(Compiles(layer, "SnowLayerPS", "ps_4_0", &error));
+    // (雪の面を取っておく機械)
+    const std::string bakedLayer = space3d::RendererShaderText(WetSurfaceHlsl()) + SnowLayerHlsl(true);
+    for (const char* entry : {"SnowCornersCS", "SnowPointsCS", "SnowTrianglesCS"}) CHECK(Compiles(bakedLayer, entry, "cs_5_0", &error));
+    CHECK(Compiles(bakedLayer, "SnowMeshVS", "vs_5_0", &error));
+    CHECK(Compiles(bakedLayer, "SnowMeshPS", "ps_5_0", &error));
     const std::string trail = space3d::RendererShaderText(WetSurfaceHlsl()) + kSnowTrailHlsl;
     CHECK(Compiles(trail, "SnowTrailVS", "vs_4_0", &error));
     CHECK(Compiles(trail, "SnowTrailPS", "ps_4_0", &error));

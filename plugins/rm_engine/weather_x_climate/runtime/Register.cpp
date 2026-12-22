@@ -1,7 +1,10 @@
 #include "rm_engine/weather_x_climate/runtime/Register.h"
 
+#include "base/Json.h"
 #include "base/Profiler.h"
+#include "core/reflect/Data.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_3d/runtime/Ground.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
@@ -16,6 +19,8 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace rm::weather_x_climate {
@@ -191,7 +196,53 @@ void PlaceAt(const game_production::Scene& scene, Vec3 at, double later, weather
     out = PlaceHere(field, CloudDriftOf(scene), at);
 }
 
-const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells, &CloudSnows, &PlaceAt};
+// 天候の口: Cells の答えの印。Cells が読む物の全部: 気候の設定・気候エリアと置き場所 (欄の全部を文字にして混ぜる: 欄を足しても
+// 漏れない)・気候の地図・雲を運んだ風・地面の印。地面が印を出さなければ 0 (分からない)。
+uint64_t CellsStamp(const game_production::Scene& scene, const RuntimeRegistry* registry, const game_production::AssetAccess* assets) {
+    uint64_t ground = 0;
+    if (game_x_3d::HasGround(registry)) {
+        const std::optional<uint64_t> stamp = game_x_3d::GroundStamp(registry, scene, assets);
+        if (!stamp) return 0;
+        ground = *stamp;
+    }
+    const climate::ClimateField field(scene);
+    // 塗った地図の表の番号: 同じ中身の地図は同じ表。(表は持っておく: 同じ番地に別の表ができない)
+    uint64_t paint = 0;
+    if (field.Paint()) {
+        static std::mutex lock;
+        static std::vector<std::pair<std::shared_ptr<const climate::PaintTables>, uint64_t>> recent;  // (新しく使ったものが前、4 つまで)
+        static uint64_t serial = 0;
+        std::scoped_lock hold(lock);
+        auto it = std::find_if(recent.begin(), recent.end(), [&](const auto& r) { return r.first == field.Paint(); });
+        if (it == recent.end()) {
+            recent.insert(recent.begin(), {field.Paint(), ++serial});
+            if (recent.size() > 4) recent.pop_back();
+        } else {
+            std::rotate(recent.begin(), it, it + 1);
+        }
+        paint = recent.front().second;
+    }
+    uint64_t h = game_production::HashText({});
+    const auto mix = [&h](const auto& v) {
+        static_assert(std::is_trivially_copyable_v<std::remove_cvref_t<decltype(v)>>);
+        h = game_production::HashText({reinterpret_cast<const char*>(&v), sizeof v}, h);
+    };
+    const auto part = [&h](const auto& v) { h = game_production::HashText(json::Write(reflect::Save(v), false), h); };
+    mix(ground);
+    mix(paint);
+    mix(field.HasRegions() ? field.Clock() : 0.0);
+    const Vec2 drift = CloudDriftOf(scene);
+    mix(drift.x);
+    mix(drift.y);
+    part(field.Settings());
+    for (const climate::ClimateField::Zone3D& z : field.Zones3D()) {
+        mix(z.world);
+        part(z.zone);
+    }
+    return h ? h : 1;
+}
+
+const weather::WeatherPlaceInfo kPlace{&Grid, &MostLocal, &Clouds, &Cells, &CloudSnows, &PlaceAt, &CellsStamp};
 
 // Cells のマスの地面の高さ (CellHeights の後)。地図の左下のマス・マスの大きさ・基準の高さ・地面の答えの印 (GroundStamp) が前と
 // 同じなら前の物 (カメラが 1 マスをまたぐか、地形が変わったときだけ 64 x 64 点を聞く: docs/FIX_LIST.md 1-b の 7)。作り置きは

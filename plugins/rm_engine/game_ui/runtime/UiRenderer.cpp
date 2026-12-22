@@ -4,6 +4,7 @@
 #include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/asset/BakedImage.h"
+#include "core/reflect/Data.h"
 #include "rm_engine/game_ui/runtime/Language.h"
 #include "rm_engine/game_ui/runtime/UiControls.h"
 #include "rm_engine/game_ui/runtime/UiKeyboard.h"
@@ -17,6 +18,7 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <cstring>
 #include <functional>
 #include <mutex>
 #include <span>
@@ -35,6 +37,59 @@ bool OnlyFades(const UiPaint& p) { return p.tint.r == 1.f && p.tint.g == 1.f && 
 
 }  // namespace
 
+// 影・発光・ぼかしの絵を決める物の全部。これが同じ間は同じ絵になる。部品は欄の全部を比べる (欄を足しても漏れない)。
+struct UiRenderer::EffectLook {
+    UiStyle style;
+    std::optional<UiText> text;
+    std::optional<UiImage> image;
+    std::optional<UiBar> bar;
+    std::optional<UiToggle> toggle;
+    std::optional<UiSlider> slider;
+    std::string shown;                   // 出ている文 (言語ごと)
+    int visible = -1;                    // 文字送り
+    float textScale = 1, toggleOn = 0;
+    const ID2D1Bitmap* picture = nullptr;  // (持ち主は pictures_: 捨てるときは effects_ も捨てる)
+    UiBox box;
+    UiPaint paint;
+    float alpha = 1;       // 絵に焼き込んだ薄さ (fades なら 1)
+    bool fades = false;    // 中身が絵 1 枚: 薄さは描くときに掛ける (薄さだけが動く光を作り直さない)
+    D2D1_MATRIX_3X2_F matrix{};
+    float dpiX = 96, dpiY = 96;
+    D2D1_SIZE_U target{};
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+};
+
+namespace {
+
+template <class T>
+bool SamePart(const std::optional<T>& a, const std::optional<T>& b) {
+    return a.has_value() == b.has_value() && (!a || reflect::Equals(reflect::TypeOf<T>(), &*a, &*b));
+}
+
+}  // namespace
+
+struct UiRenderer::EffectCache {
+    EffectLook look;
+    double used = 0;     // 最後に描いた時刻 (time_)
+    bool baked = false, failed = false;  // failed: 取っておけなかった (大きすぎるなど。見た目が変わるまで試さない)
+    struct Layer {
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;  // (null: 画面に出る所が無い)
+        D2D1_RECT_F at{};
+    } shadow, glow, blur;
+    size_t bytes = 0;
+
+    static bool Same(const EffectLook& a, const EffectLook& b) {
+        return a.shown == b.shown && a.visible == b.visible && a.textScale == b.textScale && a.toggleOn == b.toggleOn && a.picture == b.picture &&
+               a.box.x == b.box.x && a.box.y == b.box.y && a.box.w == b.box.w && a.box.h == b.box.h && a.paint.tint == b.paint.tint &&
+               a.paint.replace == b.paint.replace && a.paint.amount == b.paint.amount && a.alpha == b.alpha && a.fades == b.fades &&
+               std::memcmp(&a.matrix, &b.matrix, sizeof a.matrix) == 0 && a.dpiX == b.dpiX && a.dpiY == b.dpiY && a.target.width == b.target.width &&
+               a.target.height == b.target.height && a.format == b.format && reflect::Equals(reflect::TypeOf<UiStyle>(), &a.style, &b.style) &&
+               SamePart(a.text, b.text) && SamePart(a.image, b.image) && SamePart(a.bar, b.bar) && SamePart(a.toggle, b.toggle) && SamePart(a.slider, b.slider);
+    }
+};
+
+UiRenderer::UiRenderer() = default;  // (EffectCache が見える所で)
+
 UiRenderer::~UiRenderer() {
     if (loaderFactory_ && fontLoader_) {
         Microsoft::WRL::ComPtr<IDWriteFontFileLoader> loader;
@@ -47,9 +102,7 @@ void UiRenderer::Begin(ID2D1DeviceContext* dc) {
     if (owner_ != dc) {
         brush_.Reset();
         tint_.Reset();
-        shadow_.Reset();
-        glow_.Reset();
-        blur_.Reset();
+        filters_ = {};
         owner_ = dc;
     }
 }
@@ -68,6 +121,7 @@ ID2D1SolidColorBrush* UiRenderer::Brush(Color c) {
 
 void UiRenderer::Forget() {
     pictures_.clear();
+    effects_.clear();
     decoding_ = 0;
     // フォントは見直すだけ: 同じバイト列で作り直すと、ローダーがレンダラーの生きている間ずっと持つ
     // コピーがもう 1 つ増えてしまう。
@@ -156,9 +210,10 @@ void UiRenderer::SameDevice(platform::Gfx& gfx) {
     decoding_ = 0;
     brush_.Reset();
     tint_.Reset();
-    shadow_.Reset();
-    glow_.Reset();
-    blur_.Reset();
+    filters_ = {};
+    bakeFilters_ = {};
+    bakeDc_.Reset();
+    effects_.clear();
     videos_.clear();
     owner_ = nullptr;
 }
@@ -200,19 +255,14 @@ void UiRenderer::Warm(ID2D1DeviceContext* dc, bool shadow, bool glow, bool blur)
     dc_->SetTarget(scratch.Get());
     if (SUCCEEDED(list->Close())) {
         // (DrawWithEffects と同じエフェクトの物に通す)
-        const auto pass = [&](Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id, UINT32 deviation) {
-            ID2D1Effect* fx = Effect(slot, id);
-            if (!fx) return;
-            fx->SetInput(0, list.Get());
-            fx->SetValue(deviation, 2.f);
-            Microsoft::WRL::ComPtr<ID2D1Image> out;
-            fx->GetOutput(&out);
-            dc_->DrawImage(out.Get());
-            fx->SetInput(0, nullptr);
+        const Color white{1, 1, 1, 1};
+        const auto pass = [&](Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const Color* color) {
+            if (const auto out = Filtered(dc_, slot, list.Get(), 2.f, color)) dc_->DrawImage(out.Get());
+            if (slot) slot->SetInput(0, nullptr);
         };
-        if (shadow) pass(shadow_, CLSID_D2D1Shadow, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION);
-        if (glow) pass(glow_, CLSID_D2D1Shadow, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION);
-        if (blur) pass(blur_, CLSID_D2D1GaussianBlur, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION);
+        if (shadow) pass(filters_.shadow, &white);
+        if (glow) pass(filters_.glow, &white);
+        if (blur) pass(filters_.blur, nullptr);
     }
     dc_->SetTarget(target.Get());
     dc_->SetTransform(old);
@@ -619,9 +669,26 @@ D2D1_VECTOR_4F Vector(Color c) { return {c.r, c.g, c.b, std::clamp(c.a, 0.f, 1.f
 
 }  // namespace
 
-ID2D1Effect* UiRenderer::Effect(Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id) {
-    if (!slot && FAILED(dc_->CreateEffect(id, &slot))) slot.Reset();
-    return slot.Get();
+void UiRenderer::Filters::Let() {
+    if (shadow) shadow->SetInput(0, nullptr);
+    if (glow) glow->SetInput(0, nullptr);
+    if (blur) blur->SetInput(0, nullptr);
+}
+
+Microsoft::WRL::ComPtr<ID2D1Image> UiRenderer::Filtered(ID2D1DeviceContext* dc, Microsoft::WRL::ComPtr<ID2D1Effect>& slot, ID2D1Image* source, float deviation,
+                                                        const Color* color) {
+    // `color`: その色のぼやけたシルエット (影・発光)。null: 絵そのものをぼかす。
+    Microsoft::WRL::ComPtr<ID2D1Image> out;
+    if (!slot && FAILED(dc->CreateEffect(color ? CLSID_D2D1Shadow : CLSID_D2D1GaussianBlur, &slot))) return out;
+    slot->SetInput(0, source);
+    if (color) {
+        slot->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, deviation);
+        slot->SetValue(D2D1_SHADOW_PROP_COLOR, Vector(*color));
+    } else {
+        slot->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, deviation);
+    }
+    slot->GetOutput(&out);
+    return out;
 }
 
 void UiRenderer::FillShape(const UiNode& n, const Affine& full, Color color) {
@@ -968,74 +1035,222 @@ void UiRenderer::PopClips(int count) {
     for (int i = 0; i < count; ++i) dc_->PopAxisAlignedClip();
 }
 
-void UiRenderer::DrawWithEffects(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint) {
-    const UiStyle& st = *n.style;
-    // その形を 1 度だけ記録する: 影 と 光 はそれから作り、ぼかし はそれをぼかす。
+namespace {
+
+// 影・発光・ぼかしの値 (その場で描くときと取っておくときで同じ)。
+float Deviation(float radius, float k) { return std::max(radius, 0.f) * k * 0.5f; }
+// 影のずれ: 一緒に回り、拡大縮小する。
+D2D1_POINT_2F ShadowAt(const UiShadow& s, const D2D1_MATRIX_3X2_F& m) {
+    return {s.offset.x * m._11 + s.offset.y * m._21, s.offset.x * m._12 + s.offset.y * m._22};
+}
+bool Blurs(const UiStyle& st) { return st.blur.enabled && st.blur.radius > 0; }
+
+constexpr size_t kMostEffectBytes = size_t{128} << 20;  // 取っておく絵の全部の上限
+constexpr double kEffectKeep = 2;                        // 描かれなくなってから捨てるまで (秒)
+
+}  // namespace
+
+Microsoft::WRL::ComPtr<ID2D1CommandList> UiRenderer::RecordBody(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint) {
     Microsoft::WRL::ComPtr<ID2D1Image> target;
     dc_->GetTarget(&target);
     Microsoft::WRL::ComPtr<ID2D1CommandList> list;
-    if (!target || FAILED(dc_->CreateCommandList(&list))) {
-        DrawBody(n, full, gfx, asset, paint);
-        return;
-    }
+    if (!target || FAILED(dc_->CreateCommandList(&list))) return nullptr;
     dc_->SetTarget(list.Get());
     fresh_ = true;
     DrawBody(n, full, gfx, asset, paint);
     fresh_ = false;
     dc_->SetTarget(target.Get());
-    if (FAILED(list->Close())) {
-        keep_.clear();
-        return;
+    if (FAILED(list->Close())) list.Reset();
+    return list;
+}
+
+bool UiRenderer::LookOf(const UiNode& n, const D2D1_MATRIX_3X2_F& m, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint, EffectLook& out) {
+    // 毎コマ変わる物 (動画・虹色・入力欄・画面のキーボード) は取っておかない。
+    if (n.video || n.input || n.keyboard || n.style->rainbow.enabled) return false;
+    Microsoft::WRL::ComPtr<ID2D1Image> target;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
+    dc_->GetTarget(&target);
+    if (!target || FAILED(target.As(&bitmap))) return false;
+    if (n.image) {
+        const AssetRef& ref = n.button ? ButtonImage(*n.button, n.image->image) : n.image->image;
+        const Picture* p = PictureOf(gfx, ref, asset);
+        const auto it = pictures_.find(ref.guid);
+        if (it != pictures_.end() && it->second.live) return false;  // (カメラが映す絵)
+        out.picture = p ? p->bitmap.Get() : nullptr;
+        out.image = *n.image;
     }
+    out.style = *n.style;
+    if (n.text) {
+        out.text = *n.text;
+        out.shown = ShownText(*n.text, book_, language_);
+        out.visible = n.text->visible;
+        out.textScale = TextScale();
+    }
+    if (n.bar) out.bar = *n.bar;
+    if (n.toggle) {
+        out.toggle = *n.toggle;
+        out.toggleOn = ToggleShown(*n.toggle);
+    }
+    if (n.slider) out.slider = *n.slider;
+    out.box = n.box;
+    out.paint = paint;
+    const UiImage* img = n.image;
+    const bool sliced = img && (img->sliceTopLeft.x > 0 || img->sliceTopLeft.y > 0 || img->sliceBottomRight.x > 0 || img->sliceBottomRight.y > 0);
+    out.fades = img && !sliced && !n.text && !n.bar && !n.toggle && !n.slider && !n.style->background.enabled;
+    out.alpha = out.fades ? 1.f : n.alpha;
+    out.matrix = m;
+    dc_->GetDpi(&out.dpiX, &out.dpiY);
+    out.target = bitmap->GetPixelSize();
+    out.format = bitmap->GetPixelFormat().format;
+    return true;
+}
+
+bool UiRenderer::Bake(EffectCache& e, const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint) {
+    if (!bakeDc_ && (!gfx.D2D() || FAILED(gfx.D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &bakeDc_)))) return false;
+    RM_PROFILE("ゲーム UI: 影・発光・ぼかしを取っておく", profile::Category::Draw);
+    const EffectLook& look = e.look;
+    UiNode node = n;
+    node.alpha = look.alpha;
+    UiPaint body = paint;
+    body.tint.a *= look.alpha;
+    const Microsoft::WRL::ComPtr<ID2D1CommandList> list = RecordBody(node, full, gfx, asset, body);
+    if (!list) return false;
+    size_t others = 0;
+    for (const auto& [id, c] : effects_) others += c->bytes;
+    bakeDc_->SetDpi(look.dpiX, look.dpiY);
+    const float sx = look.dpiX / 96, sy = look.dpiY / 96;
+    size_t bytes = 0;
+    // エフェクトの絵の、画面に出る所だけを、画面のピクセルに揃えたビットマップに。
+    const auto keep = [&](ID2D1Image* image, D2D1_POINT_2F at, EffectCache::Layer& out) {
+        out = {};
+        if (!image) return false;
+        bakeDc_->SetTransform(D2D1::Matrix3x2F::Identity());
+        D2D1_RECT_F r{};
+        if (FAILED(bakeDc_->GetImageWorldBounds(image, &r))) return false;
+        const float l = std::max(std::floor((r.left + at.x) * sx) - 1, 0.f), top = std::max(std::floor((r.top + at.y) * sy) - 1, 0.f);
+        const float right = std::min(std::ceil((r.right + at.x) * sx) + 1, static_cast<float>(look.target.width));
+        const float bottom = std::min(std::ceil((r.bottom + at.y) * sy) + 1, static_cast<float>(look.target.height));
+        if (!(right > l) || !(bottom > top)) return true;  // (画面の外)
+        const D2D1_SIZE_U size{static_cast<UINT32>(right - l), static_cast<UINT32>(bottom - top)};
+        bytes += size_t{size.width} * size.height * 4;
+        if (others + bytes > kMostEffectBytes) return false;
+        const D2D1_BITMAP_PROPERTIES1 props =
+            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(look.format, D2D1_ALPHA_MODE_PREMULTIPLIED), look.dpiX, look.dpiY);
+        if (FAILED(bakeDc_->CreateBitmap(size, nullptr, 0, props, &out.bitmap))) return false;
+        bakeDc_->SetTarget(out.bitmap.Get());
+        bakeDc_->BeginDraw();
+        bakeDc_->Clear(D2D1::ColorF(0, 0, 0, 0));
+        bakeDc_->SetTransform(D2D1::Matrix3x2F::Translation(-l / sx, -top / sy));
+        bakeDc_->DrawImage(image, &at);
+        const HRESULT hr = bakeDc_->EndDraw();
+        bakeDc_->SetTarget(nullptr);
+        out.at = D2D1::RectF(l / sx, top / sy, right / sx, bottom / sy);
+        return SUCCEEDED(hr);
+    };
+    const UiStyle& st = look.style;
+    const float k = UnitsToDips(look.matrix);
+    bool ok = true;
+    if (st.shadow.enabled) {
+        Color c = st.shadow.color;
+        c.a *= look.alpha;
+        ok = keep(Filtered(bakeDc_.Get(), bakeFilters_.shadow, list.Get(), Deviation(st.shadow.blur, k), &c).Get(), ShadowAt(st.shadow, look.matrix), e.shadow);
+    }
+    if (ok && st.glow.enabled) {
+        Color c = st.glow.color;
+        c.a *= look.alpha;
+        ok = keep(Filtered(bakeDc_.Get(), bakeFilters_.glow, list.Get(), Deviation(st.glow.radius, k), &c).Get(), {0, 0}, e.glow);
+    }
+    if (ok && Blurs(st)) ok = keep(Filtered(bakeDc_.Get(), bakeFilters_.blur, list.Get(), Deviation(st.blur.radius, k), nullptr).Get(), {0, 0}, e.blur);
+    bakeFilters_.Let();
+    keep_.clear();
+    if (!ok) {
+        e.shadow = e.glow = e.blur = {};
+        return false;
+    }
+    e.bytes = bytes;
+    return true;
+}
+
+void UiRenderer::DrawBaked(const EffectCache& e, const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint) {
+    const auto put = [&](const EffectCache::Layer& layer, float opacity) {
+        if (layer.bitmap && opacity > 0) dc_->DrawBitmap(layer.bitmap.Get(), layer.at, opacity, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    };
+    // (fades: 形が薄くなる分と、影・発光の色が薄くなる分 = 2 回。DrawWithEffects と同じ)
+    const float body = e.look.fades ? n.alpha : 1.f, cast = body * body;
+    D2D1_MATRIX_3X2_F old;
+    dc_->GetTransform(&old);
+    dc_->SetTransform(D2D1::Matrix3x2F::Identity());
+    put(e.shadow, cast);
+    if (e.glow.bitmap) {
+        dc_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
+        put(e.glow, cast);
+        dc_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    }
+    if (Blurs(e.look.style)) put(e.blur, body);
+    dc_->SetTransform(old);
+    if (!Blurs(e.look.style)) DrawBody(n, full, gfx, asset, paint);
+}
+
+void UiRenderer::DrawWithEffects(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& base) {
+    const UiStyle& st = *n.style;
+    UiPaint paint = base;
+    paint.tint.a *= n.alpha;
     D2D1_MATRIX_3X2_F old;
     dc_->GetTransform(&old);
     const D2D1_MATRIX_3X2_F m = Whole(full, old);
+    // 前のコマと同じ見た目なら取っておいた絵で (2 コマ目に取っておく: 動いている物は毎コマ作り直さない)。
+    if (EffectLook look; LookOf(n, m, gfx, asset, base, look)) {
+        std::unique_ptr<EffectCache>& slot = effects_[static_cast<uint64_t>(static_cast<uint32_t>(n.entity)) * 2 + (ghost_ ? 1 : 0)];
+        if (slot && EffectCache::Same(slot->look, look)) {
+            slot->used = time_;
+            if (!slot->baked && !slot->failed) {
+                slot->baked = Bake(*slot, n, full, gfx, asset, base);
+                slot->failed = !slot->baked;
+                if (slot->baked) ++effectStats_.baked;
+            }
+            if (slot->baked) {
+                ++effectStats_.reused;
+                DrawBaked(*slot, n, full, gfx, asset, paint);
+                return;
+            }
+        } else {
+            slot = std::make_unique<EffectCache>();
+            slot->look = std::move(look);
+            slot->used = time_;
+        }
+    }
+    ++effectStats_.filtered;
+    // その形を 1 度だけ記録する: 影 と 光 はそれから作り、ぼかし はそれをぼかす。
+    const Microsoft::WRL::ComPtr<ID2D1CommandList> list = RecordBody(n, full, gfx, asset, paint);
+    if (!list) {
+        keep_.clear();
+        DrawBody(n, full, gfx, asset, paint);
+        return;
+    }
     const float k = UnitsToDips(m);
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());  // (リストが描いた場所を持っている)
     if (st.shadow.enabled) {
         Color c = st.shadow.color;
         c.a *= n.alpha;
-        if (ID2D1Effect* fx = Effect(shadow_, CLSID_D2D1Shadow); fx && c.a > 0) {
-            fx->SetInput(0, list.Get());
-            fx->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, std::max(st.shadow.blur, 0.f) * k * 0.5f);
-            fx->SetValue(D2D1_SHADOW_PROP_COLOR, Vector(c));
-            Microsoft::WRL::ComPtr<ID2D1Image> out;
-            fx->GetOutput(&out);
-            // そのオフセットは一緒に回り、拡大縮小する。
-            const D2D1_POINT_2F at{st.shadow.offset.x * m._11 + st.shadow.offset.y * m._21, st.shadow.offset.x * m._12 + st.shadow.offset.y * m._22};
-            dc_->DrawImage(out.Get(), &at);
-            fx->SetInput(0, nullptr);
+        if (c.a > 0) {
+            const D2D1_POINT_2F at = ShadowAt(st.shadow, m);
+            if (const auto out = Filtered(dc_, filters_.shadow, list.Get(), Deviation(st.shadow.blur, k), &c)) dc_->DrawImage(out.Get(), &at);
         }
     }
     if (st.glow.enabled) {
         Color c = Rainbowed(st.glow.color, RainbowFor(n, &UiRainbow::glow));
         c.a *= n.alpha;
-        if (ID2D1Effect* fx = Effect(glow_, CLSID_D2D1Shadow); fx && c.a > 0) {
+        if (c.a > 0) {
             // その色のぼやけたシルエットで、その光を下にあるものへ加える - 本体の下に: その周りで光るように
             // (上に重ねると本体そのものが白くなる: 2026-11-17 画面で確認)。
-            fx->SetInput(0, list.Get());
-            fx->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, std::max(st.glow.radius, 0.f) * k * 0.5f);
-            fx->SetValue(D2D1_SHADOW_PROP_COLOR, Vector(c));
-            Microsoft::WRL::ComPtr<ID2D1Image> out;
-            fx->GetOutput(&out);
-            dc_->DrawImage(out.Get(), nullptr, nullptr, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_PLUS);
-            fx->SetInput(0, nullptr);
+            if (const auto out = Filtered(dc_, filters_.glow, list.Get(), Deviation(st.glow.radius, k), &c)) {
+                dc_->DrawImage(out.Get(), nullptr, nullptr, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_PLUS);
+            }
         }
     }
-    if (st.blur.enabled && st.blur.radius > 0) {
-        if (ID2D1Effect* fx = Effect(blur_, CLSID_D2D1GaussianBlur)) {
-            fx->SetInput(0, list.Get());
-            fx->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, st.blur.radius * k * 0.5f);
-            Microsoft::WRL::ComPtr<ID2D1Image> out;
-            fx->GetOutput(&out);
-            dc_->DrawImage(out.Get());
-            fx->SetInput(0, nullptr);
-        } else {
-            dc_->DrawImage(list.Get());
-        }
-    } else {
-        dc_->DrawImage(list.Get());
-    }
+    const Microsoft::WRL::ComPtr<ID2D1Image> blurred = Blurs(st) ? Filtered(dc_, filters_.blur, list.Get(), Deviation(st.blur.radius, k), nullptr) : nullptr;
+    dc_->DrawImage(blurred ? blurred.Get() : list.Get());
+    filters_.Let();
     dc_->SetTransform(old);
     keep_.clear();
 }
@@ -1097,6 +1312,8 @@ void UiRenderer::Draw(ID2D1DeviceContext* dc, platform::Gfx& gfx, const UiTree& 
     layouts_.NextFrame();
     time_ = platform::NowSeconds();  // (虹色 は時計に合わせて回る)
     for (auto& [key, v] : videos_) v.seen = false;
+    effectStats_ = {};
+    std::erase_if(effects_, [&](const auto& kv) { return time_ - kv.second->used > kEffectKeep; });
     // 回したり拡大縮小したテキストは ClearType にできない: 全部グレースケールにする (あとで戻す)。
     const D2D1_TEXT_ANTIALIAS_MODE aa = dc->GetTextAntialiasMode();
     dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -1107,7 +1324,9 @@ void UiRenderer::Draw(ID2D1DeviceContext* dc, platform::Gfx& gfx, const UiTree& 
             if (n.clip >= 0 && showClipped_) {
                 UiNode ghost = n;  // 枠の外の分も薄く (UI タブ)
                 ghost.alpha *= 0.25f;
+                ghost_ = true;
                 DrawNode(ghost, toDc, gfx, asset);
+                ghost_ = false;
             }
             const int clips = n.clip >= 0 ? PushClips(tree, n.clip, toDc) : 0;
             DrawNode(n, toDc, gfx, asset);
@@ -1131,14 +1350,14 @@ void UiRenderer::DrawNode(const UiNode& n, const Affine& toDc, platform::Gfx& gf
     const Affine full = toDc * n.self;
     const UiButtonLook look = n.button ? ButtonNow(*n.button) : UiButtonLook{};
     UiPaint paint = PaintOf(look);
-    paint.tint.a *= n.alpha;  // (出る・消える動き / FadeTo: 描くものすべて)
     if (const auto rb = RainbowFor(n, &UiRainbow::body)) paint.tint = Multiply(paint.tint, *rb);
     // 順序: 影 - 発光 - 本体 (背景、画像、バー、文字; ぼかし) - 立体 - 枠 - キーの選択 (仕様 §3-4 は
     // 光を本体の上に置く: 本体そのものが白くなった - 2026-11-17 画面で確認)。
     const UiStyle* st = n.style;
-    if (st && (st->shadow.enabled || st->glow.enabled || (st->blur.enabled && st->blur.radius > 0))) {
+    if (st && (st->shadow.enabled || st->glow.enabled || Blurs(*st))) {
         DrawWithEffects(n, full, gfx, asset, paint);
     } else {
+        paint.tint.a *= n.alpha;  // (出る・消える動き / FadeTo: 描くものすべて)
         DrawBody(n, full, gfx, asset, paint);
     }
     if (st && BevelShown(*st)) DrawBevel(n, full, BevelInset(*st, n.button));

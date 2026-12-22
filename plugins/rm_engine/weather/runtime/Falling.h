@@ -101,10 +101,16 @@ std::vector<float> WetSurfaceData(std::span<const WetWay> ways, std::span<const 
 // kSnowCells 並べた格子 1 つを真上から見て、インデックスバッファで描く (頂点バッファなし)。
 // 足跡: SnowTrailVS / SnowTrailPS (同じ方法): 目のまわりに、kTrailCell のマスを kTrailCells x
 // kTrailCells 並べた絵。各フレームで前のフレームから描く (2 枚。R32G32B32A32_FLOAT)。
-extern const char kSnowLayerHlsl[];
+// 積雪の HLSL。`baked`: 雪の面を GPU で 1 回だけ計算して取っておく (Compute Shader 5.0: SnowCornersCS・SnowPointsCS・
+// SnowTrianglesCS と、描く SnowMeshVS / SnowMeshPS)。そうでなければ描くたびに頂点ごとに計算する (SnowLayerVS / SnowLayerPS)。
+// 面の点の式 (PointAt) は同じ 1 つ。
+std::string SnowLayerHlsl(bool baked);
 extern const char kSnowTrailHlsl[];
 inline constexpr uint32_t kSnowCells = 384;
 inline constexpr float kSnowCell = 0.125f;  // (48 m)
+// 格子の外にも角を計算しておく幅 (角の数): 足場の端を 1.5 m 先まで探す (DropDistances)。
+inline constexpr uint32_t kSnowBorder = 12;
+inline constexpr uint32_t kSnowPointBytes = 32;  // HLSL の SnowPoint
 // 積雪の格子の 1 マスの番号の数: 対角線 "/" で分けた三角形 2 つ (c, c+1, c+side / c+side, c+1, c+side+1) と、"\" で分けた
 // 2 つ (c, c+1, c+side+1 / c, c+side+1, c+side) をこの順に。SnowLayerPS が SV_PrimitiveID (マス = id / 4、"\" = id & 2) で
 // マスごとにどちらか一方を残す (SnowLayerBackslash)。
@@ -121,6 +127,9 @@ struct SnowLayerConstants {
     float trailMore[4];  // x: 足跡の数のうちどれか
     float place[4];      // 場所ごとの地図: xy 最初のマスの角 (ワールドの x z)、z: 1 マス (m)、w: 一辺のマス数 (0: なし)
 };
+// 取っておいた雪の面をそのまま使えるか: 前に計算したときの数 `a` と今の `b` が同じ (info.y = 目の高さは見ない: 地面の高さは
+// 同じ所に出る)。地図の中身 (ExtraDrawContext::directionMapStamps) は別に比べる。
+bool SameSnow(const SnowLayerConstants& a, const SnowLayerConstants& b);
 static_assert(sizeof(SnowLayerConstants) % 16 == 0);
 struct SnowTrailConstants {
     float trail[4];  // SnowLayerConstants::trail と同じ

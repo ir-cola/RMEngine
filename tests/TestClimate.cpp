@@ -749,6 +749,52 @@ RM_TEST(Climate_CloudMapKeptWhileCloudsDrift) {
     CHECK(c.key == 0 && c.rains.empty() && c.shares.empty());
 }
 
+// 天候の口 cellsStamp: マスの降り方を決める物が変わったときだけ変わる印 (エディターの雪の見本は、印が同じ間は作り直さない)。
+RM_TEST(Climate_CellsStampChangesWithInputsOnly) {
+    using namespace rm::weather_x_climate;
+    Scene sc = ClimateScene();
+    sc.SetSettingTypes({&reflect::TypeOf<ClimateSettings>(), &reflect::TypeOf<ClimateMap>(), &reflect::TypeOf<weather::Weather>()});
+    RuntimeRegistry reg;
+    RegisterRuntime(reg);
+    const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+    CHECK(places.size() == 1 && places[0].item->cellsStamp != nullptr);
+    if (places.size() != 1 || !places[0].item->cellsStamp) return;
+    uint64_t last = places[0].item->cellsStamp(sc, &reg, nullptr);
+    CHECK(last != 0);
+    const auto stamp = [&] { return places[0].item->cellsStamp(sc, &reg, nullptr); };
+    const auto changed = [&] {
+        const uint64_t now = stamp();
+        const bool yes = now != last && now != 0 && now == stamp();  // (変わり、その後は同じ)
+        last = now;
+        return yes;
+    };
+    CHECK(!changed());
+    sc.Setting<ClimateSettings>()->temperature -= 3;
+    CHECK(changed());
+    sc.Create("気候と関係ない物");
+    CHECK(!changed());
+    const int cold = sc.Create("寒い所");
+    Add<space3d::Transform>(sc, cold);
+    Add<ClimateZone>(sc, cold);
+    CHECK(changed());
+    const auto part = [&]<class T>(const T*) { return static_cast<T*>(sc.Find(cold)->FindComponent(reflect::TypeOf<T>().name)->value.Get()); };
+    part(static_cast<const space3d::Transform*>(nullptr))->position.x = 12;
+    CHECK(changed());
+    part(static_cast<const ClimateZone*>(nullptr))->temperature = -20;
+    CHECK(changed());
+    ClimateMap& map = *sc.Setting<ClimateMap>();
+    ClimateShape storm;
+    storm.layer = MapLayer::Rain;
+    storm.rain = 70;
+    storm.points = {{-100, -20}, {100, -20}, {100, 20}, {-100, 20}};
+    map.shapes.push_back(storm);
+    CHECK(changed());
+    map.shapes.back().rain = 40;
+    CHECK(changed());
+    sc.Setting<weather::Weather>()->driftX = 5;
+    CHECK(changed());
+}
+
 // 天候 × 気候: 遠くの雨の幕の雪の割合 (雲の地図の snows: 天候の口の cloudSnows)。降る雨粒と雪と同じ決め方 (その場所の
 // 気温の SnowShareOf)。気温を聞く高さは地面の高さ (山の上は雪)、地面の無いとき (答える者がいない) はカメラの高さ。
 RM_TEST(Climate_CloudSnows) {

@@ -48,7 +48,7 @@ using AssetReader = std::function<std::optional<std::string>(const AssetRef&)>;
 
 class UiRenderer {
 public:
-    UiRenderer() = default;
+    UiRenderer();
     UiRenderer(const UiRenderer&) = delete;
     UiRenderer& operator=(const UiRenderer&) = delete;
     ~UiRenderer();
@@ -90,6 +90,11 @@ public:
         book_ = book;
         language_ = std::move(language);
     }
+    // 直前の Draw での、影・発光・ぼかしのある物の数: その場でエフェクトに通した・取っておいた絵で描いた・今取っておいた。
+    struct EffectStats {
+        int filtered = 0, reused = 0, baked = 0;
+    };
+    const EffectStats& LastEffects() const { return effectStats_; }
 
 private:
     struct Decoding;  // 先に始めた絵のデコード (UiRenderer.cpp)
@@ -126,11 +131,27 @@ private:
     // 色の 1 つに対する今の 虹色 (UiRainbow のそのフラグ) と、それを付けた色 (alpha は保つ)。
     std::optional<Color> RainbowFor(const UiNode& n, bool UiRainbow::* part) const;
     static Color Rainbowed(Color c, const std::optional<Color>& rainbow);
+    // `paint`: 薄くなった割合 (UiNode::alpha) を掛ける前の色。
     void DrawWithEffects(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
+    // 影・発光・ぼかしの絵 (`source` をエフェクトに通した物。`dc` で描く)。描かない・作れない: null。`k`: 1 単位が何 DIP か。
+    struct Filters {
+        Microsoft::WRL::ComPtr<ID2D1Effect> shadow, glow, blur;
+        void Let();  // 通した絵を手放す
+    };
+    static Microsoft::WRL::ComPtr<ID2D1Image> Filtered(ID2D1DeviceContext* dc, Microsoft::WRL::ComPtr<ID2D1Effect>& slot, ID2D1Image* source, float deviation,
+                                                       const Color* color);
+    // 取っておいた影・発光・ぼかし (2026-12-23。docs/FIX_LIST.md 5-i): 見た目を決める物が 2 コマ続けて同じなら、エフェクトに
+    // 通した絵をビットマップにし、同じ間はそれを描く (計った数も 5-i)。
+    struct EffectLook;
+    struct EffectCache;
+    bool LookOf(const UiNode& n, const D2D1_MATRIX_3X2_F& m, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint, EffectLook& out);
+    bool Bake(EffectCache& e, const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
+    void DrawBaked(const EffectCache& e, const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
+    // DrawBody を記録したコマンドリスト (作れない: null。描き先は元に戻す)。
+    Microsoft::WRL::ComPtr<ID2D1CommandList> RecordBody(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
     void FillShape(const UiNode& n, const Affine& full, Color color);
     void DrawBorder(const UiNode& n, const Affine& full, const UiStroke& stroke);
     void DrawBevel(const UiNode& n, const Affine& full, bool inset);
-    ID2D1Effect* Effect(Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id);
     bool OutlineText(platform::Gfx& gfx);
     void DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset);
     void DrawFocus(const UiNode& n, const Affine& full);
@@ -149,7 +170,12 @@ private:
     ID2D1DeviceContext* owner_ = nullptr;  // brush_ と tint_ を作ったコンテキスト
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
     Microsoft::WRL::ComPtr<ID2D1Effect> tint_;
-    Microsoft::WRL::ComPtr<ID2D1Effect> shadow_, glow_, blur_;
+    Filters filters_;      // dc_ のもの
+    Filters bakeFilters_;  // bakeDc_ のもの
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> bakeDc_;  // 取っておく絵を描く (dc_ の切り取りがかからないように別の物)
+    std::unordered_map<uint64_t, std::unique_ptr<EffectCache>> effects_;  // エンティティ x 2 + 枠の外の薄い分 (ghost_)
+    bool ghost_ = false;
+    EffectStats effectStats_;
     // コマンドリストへの記録: 描いたブラシとエフェクトを (コピーでなく) そのまま持つので、描くたびに
     // 専用のものを使う (リストを描くまでここに保つ)。
     bool fresh_ = false;

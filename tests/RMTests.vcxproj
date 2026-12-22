@@ -38,7 +38,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <!-- (platform/Shell.cpp: スクリプトのビルドは platform/Process 経由でプログラムを走らせる) -->
-      <AdditionalDependencies>dwmapi.lib;bcrypt.lib;shcore.lib;windowscodecs.lib;d2d1.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>dwmapi.lib;bcrypt.lib;shcore.lib;windowscodecs.lib;d2d1.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <ClCompile>
       <!-- src\editor\widgets, src\editor\dock, src\game: そこにある反射型 (ThemeFile.h, NamedLayouts.h, SplashPlan.h) は、そこからのパスで生成される -->
@@ -642,6 +642,7 @@
     <ClCompile Include="TestGameDialog.cpp" />
     <ClCompile Include="TestGameLanguage.cpp" />
     <ClCompile Include="TestGameUi.cpp" />
+    <ClCompile Include="TestUiEffects.cpp" />
     <ClCompile Include="TestWorldUi.cpp" />
     <ClCompile Include="TestParticles.cpp" />
     <ClCompile Include="TestParticles2D.cpp" />
@@ -649,6 +650,8 @@
       <ObjectFileName>$(IntDir)game_ui\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiLayout.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiRenderer.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiVideo.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiService.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiMotion.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_ui\runtime\UiControls.cpp" />
