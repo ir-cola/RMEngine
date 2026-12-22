@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.259",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "3D のシーンビュー: ホイールを回しても W A S D の速さが変わらないようにしました。ホイールはいつも同じ長さだけ前後に進み、物を通り越しても止まりません (速さは上の帯の「移動の速さ」と Shift で変わります)",
+          "en": "3D scene view: turning the wheel no longer changes how fast W A S D moves. The wheel always moves you forward or back by the same length and no longer stops at a point in front of you (use \"Fly speed\" on the top bar and Shift to go faster)"
+        }
+      ]
+    },
+    {
       "version": "0.0.258",
       "date": "2026-12-23",
       "items": [

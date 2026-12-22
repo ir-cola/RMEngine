@@ -7,7 +7,7 @@ The panel where you look at a 3D scene and select and move things. Coordinates a
 |---|---|
 | Right drag | Look around. While held, W A S D move forward / left / back / right, Space or E up, Ctrl or Q down. Shift is faster |
 | Middle drag | Pan |
-| Wheel | Move closer / farther |
+| Wheel | Move forward / back. Shift is faster ("Fly speed" on the top bar sets how far) |
 | Alt + left drag | Orbit around the selection |
 | F | Frame the selection |
 

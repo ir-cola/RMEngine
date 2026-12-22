@@ -88,6 +88,9 @@ constexpr int kGridHalf = 20;      // 格子は -20 から 20 まで (1 本ご�
 // (2026-11-25: 左上に浮かんでいた 28 の高さのボタンをこの帯に移し、小さくした)
 // (2026-11-25: 一度 28 / 22 / 6 と 30 / 3 まで小さくしたが小さすぎたので、前 (28 / 44 / 4) との中ほどに)
 constexpr float kStripH = 31.f, kStripItemH = 25.f, kStripGap = 7.f;
+// カメラの速さ (移動の速さ 1): W A S D は 1 秒に、ホイールは 1 目盛りに、これだけ進む (m)。ピボットまでの距離によらない
+// (2026-12-23: 前は距離 x 0.15 で、ホイールを回すたびに W A S D の速さが変わった。これは最初の距離 9 m での値)。
+constexpr float kFlyMeters = 1.35f;
 constexpr float kFlySpeedMin = 0.1f, kFlySpeedMax = 50.f;  // 移動の速さ (SceneViewState::flySpeed) の範囲
 constexpr float kFlyFieldW = 58.f;                         // ... の数の欄の幅
 constexpr float kTurnButtonW = 64.f;  // 2D の向きの箱の、90 度回すボタンの幅
@@ -917,8 +920,10 @@ private:
         // (最初のフレームから)、ボタンを離すとそこへ戻る。
         if (drag_ == Drag::Look || drag_ == Drag::Pan || drag_ == Drag::Orbit) c.LockMouse();
         ToolInput(c, r, host, hovered, toolPressed, toolReleased, dt);
-        // ホイール: 3D は近づく / 遠ざかる。2D は見える大きさを変え、マウスの下の点はそこに残る。
-        if (hovered && in.wheel != 0.f) {
+        // ホイール: 3D は前 / 後ろへ進む。2D は見える大きさを変え、マウスの下の点はそこに残る。
+        if (hovered && in.wheel != 0.f && !Cam().orthographic) {
+            space3d::Advance(Cam(), in.wheel * FlyMeters(c));
+        } else if (hovered && in.wheel != 0.f) {
             space3d::ZoomAt(Cam(), in.wheel, (in.mouseX - r.x) / r.w * 2.f - 1.f, 1.f - (in.mouseY - r.y) / r.h * 2.f, r.w / r.h);
         }
         if (hovered && c.Focused() == 0 && drag_ != Drag::Look && drag_ != Drag::Gizmo && drag_ != Drag::Tool) {
@@ -954,11 +959,14 @@ private:
         const float up = (c.KeyDown(ui::Key::Space) || c.KeyDown(ui::Key::E) ? 1.f : 0.f) - (c.In().ctrl || c.KeyDown(ui::Key::Q) ? 1.f : 0.f);
         const Vec3 dir{axis(ui::Key::D, ui::Key::A), up, axis(ui::Key::W, ui::Key::S)};
         if (dir.x == 0 && dir.y == 0 && dir.z == 0) return;
-        // 基本はゆっくり。細かく動かすため (2026-11-19: 前の 4 分の 1 - 少なくとも 0.4 m/s、距離の 0.15 倍)。
-        // それに上の帯の「移動の速さ」(flySpeed) を掛ける。長い距離は Shift。
+        space3d::Fly(Cam(), dir * (FlyMeters(c) * dt));
+    }
+
+    // カメラが 1 秒 (W A S D) か 1 目盛り (ホイール) に進む長さ: 基本はゆっくり (細かく動かすため) で、上の帯の「移動の速さ」
+    // (flySpeed) を掛ける。長い距離は Shift。
+    float FlyMeters(const ui::Context& c) const {
         const float factor = std::isfinite(state_.flySpeed) ? std::clamp(state_.flySpeed, kFlySpeedMin, kFlySpeedMax) : 1.f;
-        const float speed = std::max(0.4f, Cam().distance * 0.15f) * factor * (c.In().shift ? 4.f : 1.f);
-        space3d::Fly(Cam(), dir * (speed * dt));
+        return kFlyMeters * factor * (c.In().shift ? 4.f : 1.f);
     }
 
     // --- ギズモ ------------------------------------------------------------------------------
@@ -2107,7 +2115,7 @@ private:
             const Rect field{fly.Right() - kFlyFieldW, fly.y, kFlyFieldW, fly.h};
             w::NumberField(c, "scene_fly_speed", field, state_.flySpeed, kFlySpeedMin, kFlySpeedMax, flyText_);
             if (c.IsHovered(fly)) {
-                w::Tooltip(c, TrF(L"右ドラッグで見回している間の W A S D・Space・Ctrl で動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)",
+                w::Tooltip(c, TrF(L"右ドラッグで見回している間の W A S D・Space・Ctrl と、ホイールで動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)",
                                   kFlySpeedMin, kFlySpeedMax));
             }
         }

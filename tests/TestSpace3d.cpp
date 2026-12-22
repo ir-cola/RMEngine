@@ -419,6 +419,29 @@ RM_TEST(Space3d_OrbitView_Orthographic) {
     CHECK(NearF(before.x - v.pivot.x, 60 * 2.f * hh / 600.f) && NearF(v.pivot.y, before.y));
 }
 
+// ホイール (遠近法): どの距離からでも同じ長さだけ進み、ピボットは近づくまでその場に残る。通り越しても止まらない。
+RM_TEST(Space3d_OrbitView_AdvanceMovesTheEyeByTheSameLength) {
+    for (const float distance : {0.05f, 2.f, 9.f, 600.f}) {
+        OrbitView v;
+        v.distance = distance;
+        v.pivot = {3, 1, -2};
+        for (const float step : {1.35f, 1.35f, -1.35f, 5.f, -20.f}) {
+            const Vec3 eye = v.Eye();
+            Advance(v, step);
+            CHECK(Length(v.Eye() - (eye + v.Forward() * step)) < 1e-3f);
+            CHECK(v.distance >= kNearestPivot);
+        }
+    }
+    OrbitView v = FrontView();  // (距離 10)
+    const Vec3 pivot = v.pivot;
+    Advance(v, 4);
+    CHECK(NearF(v.distance, 6) && Near(v.pivot, pivot));
+    Advance(v, -7);
+    CHECK(NearF(v.distance, 13) && Near(v.pivot, pivot));  // (F で寄った物のまわりを回れるまま)
+    Advance(v, 20);
+    CHECK(NearF(v.distance, kNearestPivot) && Near(v.pivot, pivot + v.Forward() * 8));
+}
+
 RM_TEST(Space3d_OrbitView_OrthographicZoomKeepsTheMousePoint) {
     OrbitView v = FrontView();
     v.orthographic = true;
