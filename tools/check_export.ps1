@@ -8,6 +8,8 @@
 param([ValidateSet('Debug', 'Release')][string]$Config = 'Release')
 
 $ErrorActionPreference = 'Stop'
+# 起動するゲーム (乗り物のエンジン音など) は音を出さない (音を混ぜる仕事はそのまま。装置へ出す音量だけ 0: 音の AudioEngine)
+$env:RM_BENCH_MUTE = '1'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
 if (-not (Test-Path $engine)) { Write-Host "check_export: エンジンがありません (先に tools\build.ps1): $engine"; exit 2 }
