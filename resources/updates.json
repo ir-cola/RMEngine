@@ -3,6 +3,16 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.258",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "天候: 地面の濡れた所を地面が覚えるようにしました。物を動かしても、まわりの地面の水の跡が急に変わりません (物がどいた跡は乾いた所から雨で少しずつ濡れ、物がかぶさった所は濡れたまま、ゆっくり乾きます)",
+          "en": "Weather: the ground now remembers where it is wet. Moving an object no longer changes the wet marks around it at once (the spot it leaves starts dry and gets wet from the rain, and the spot it covers stays wet and dries slowly)"
+        }
+      ]
+    },
+    {
       "version": "0.0.257",
       "date": "2026-12-23",
       "items": [

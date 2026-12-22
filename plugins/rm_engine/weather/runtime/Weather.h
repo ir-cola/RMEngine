@@ -282,6 +282,13 @@ void StepWet(std::vector<WetWay>& ways, const WeatherNow& now, float dt, float s
 // 雨 (0 .. 1) が 1 秒にどれだけ濡らすか (最後は 1)。どしゃぶり (1) で 0.04 (25 秒)、弱い雨は量に比べて
 // 少し速め (2026-11-22)。
 float RainWetSpeed(float rain);
+// 地面が覚える濡れ (RenderFrame::mapMemory: 向き `way` の濡れのうち、その所に届いた割合 0 .. 1) が 1 秒にどう変わるか。
+// 割合 x 向きの濡れ が、雨の当たる所では濡れる速さで増え、物がかぶさった所では日陰の速さで乾くように。降っていない間は
+// 0 (向きの濡れのほうが、どこも同じに乾く)。
+struct WetKeep {
+    float rise = 0, fall = 0, swell = 0;  // MapMemorySettings::Rate と同じ
+};
+WetKeep WetKeepOf(const WetWay& way, const WeatherNow& now);
 // どれだけ濡れているか (スクリプトの rm::Sky::Wetness): 日なたで一番濡れている向き。
 float WetnessOf(const std::vector<WetWay>& ways);
 // 絵が見せる濡れ: ゲームが数えたとおり (Play)。Play の前と止めた後は無い (Play の跡は残さない)。

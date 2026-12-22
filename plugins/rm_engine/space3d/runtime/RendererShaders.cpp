@@ -976,6 +976,9 @@ Texture2D directionMaps : register(t8);
 // 形の上の深度 (斜面のずらしを戻したもの。0xffffff: 何も無い)。y: 下の 8 ビット: まわりで一番奥の形 (屋根の下の地面など) の上から
 // 見た割合、次の 8 ビット: 形が何も無い所の割合 (どの形より後ろの点の割合)、上の 16 ビット: 一番奥の深さ - 形の上の深さ (cm)。
 Texture2D<uint2> directionReach : register(t53);
+// 覚え (MemoryCS。RenderFrame::mapMemory): テクセルごとに x: 今の地図の深度 (float のビット。0: 覚えが無い)、y: 上の 20 ビット:
+// 一番下の動かない面 (地面) の深度、下の 12 ビット: その面にこれまで届いた割合。
+Texture2D<uint2> directionMemory : register(t54);
 
 // 地図 `k` の線に沿って、最初の隠れた形から点がどれだけ先にあるか (ワールドの単位。< 0: その
 // 手前)。`p`: 地図の行列を点に掛けたもの。線上に何もない、または地図の外: ずっと手前。
@@ -984,6 +987,21 @@ float MapPastAt(int k, float4 p) {
     if (uv.x < 0 || uv.x >= 1 || uv.y < 0 || uv.y >= 1) return -1e30;
     float d = directionMaps.Load(int3(uv * mapSize.x + mapInfo[k].yz, 0)).r;
     return d >= 1 ? -1e30 : (p.z - d) * mapInfo[k].w;
+}
+// 地図 `k` の点 `p` に、向きに沿って降る物がどれだけ届いたか (0 .. 1。`soft`: 形の手前で「届く」から「届かない」へ移る幅 m)。
+// 点が地面 (覚えのある面) のすぐ上なら、今覆われているかではなく、これまで届いた割合: 物がどいた跡は乾いた所から始まり、
+// 物がかぶさった所は届いたまま残る。物の上や物の横の点は今の地図で (物と一緒に動く)。`keep`: 覚えを使う割合 (上向きの面 1)。
+// 2026-12-23: 前は今の地図だけで、物を動かすとまわりの地面の濡れた点が増えたり消えたりした。
+float MapKeptAt(int k, float4 p, float soft, float keep) {
+    const float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
+    if (uv.x < 0 || uv.x >= 1 || uv.y < 0 || uv.y >= 1) return 1;
+    const uint2 m = directionMemory.Load(int3(uv * mapSize.x + mapInfo[k].yz, 0));
+    if (m.x == 0) return saturate((soft - MapPastAt(k, p)) / soft);  // (覚えが無い: 今の地図だけで)
+    const float range = mapInfo[k].w;
+    const float open = m.x >= 0x3f800000u ? 1 : saturate((soft - (p.z - asfloat(m.x)) * range) / soft);  // (何も無い: 1)
+    const float above = ((m.y >> 12) / 1048575.0 - p.z) * range;  // 点が地面のどれだけ上か (m)
+    const float held = (m.y & 4095u) / 4095.0 * saturate((soft + above) / soft);
+    return lerp(open, held, keep * saturate((0.35 - above) / 0.15));
 }
 float MapPast(int k, float3 w) {
     if (k < 0 || mapInfo[k].x < 0.5) return -1e30;
@@ -1027,6 +1045,48 @@ float MapReach(int k, float4 p) {
     r.w = MapReachOne(directionReach.Load(int3(i1.x, i1.y, 0)), p.z, range, w.w);
     w *= float4((1 - f.x) * (1 - f.y), f.x * (1 - f.y), (1 - f.x) * f.y, f.x * f.y);
     return dot(w, r) / max(dot(w, 1), 1e-6);
+}
+)";
+
+const char kMemoryCsHlsl[] = R"(
+// 向きの地図のタイル 1 枚の覚えを進める (RenderFrame::mapMemory。kDirectionMapHlsl の directionMemory・MapKeptAt)。
+// テクセル (向きに沿った 1 本の線) ごとに、一番下の面の深度と、その面に届いた割合を持つ:
+// - 覆う物が無い: 増える。上に物がある: 減る
+// - 面が急に深くなった (動くと知らされていない物がどいた): 新しい面は 0 から
+// - 面が急に手前になった (そういう物がかぶさった): 前の面を覚えたまま、覆われたとして減らす
+// - 初めて見る所: 今の地図のとおり (覆われていなければ 1)
+cbuffer MapMemory : register(b0) {
+    int4 memAt;     // MapMemoryConstants
+    int4 memFrom;
+    float4 memStep;
+    float4 memSame;
+};
+Texture2D<float> memDepth : register(t0);
+Texture2D<float> memLayer : register(t1);  // 動かない物だけの深度
+Texture2D<uint2> memBefore : register(t2);
+RWTexture2D<uint2> memOut : register(u0);
+[numthreads(8, 8, 1)]
+void MemoryCS(uint3 id : SV_DispatchThreadID) {
+    const int2 t = (int2)id.xy;
+    if (t.x >= memFrom.z || t.y >= memFrom.z) return;
+    const float d = memDepth.Load(int3(memAt.xy + t, 0));
+    const float base = memSame.y > 0.5 ? memLayer.Load(int3(memAt.xy + t, 0)) : d;
+    bool open = d >= base - memSame.z;
+    float ground = base, held = open ? 1 : 0;
+    const int2 q = t + memFrom.xy;
+    const uint2 was = memFrom.w != 0 && all(q >= 0) && all(q < memFrom.z) ? memBefore.Load(int3(memAt.zw + q, 0)) : uint2(0, 0);
+    if (was.x != 0 && (was.y >> 12) != 0xfffffu) {
+        const float g = (was.y >> 12) / 1048575.0 + memStep.w;
+        held = (was.y & 4095u) / 4095.0;
+        if (base > g + memSame.x) {
+            held = 0;
+        } else if (base < g - memSame.x) {
+            ground = g;
+            open = false;
+        }
+        held += (open ? memStep.x : -memStep.y) - held * memStep.z;
+    }
+    memOut[memAt.xy + t] = uint2(max(asuint(d), 1u), (uint)(saturate(ground) * 1048575.0 + 0.5) << 12 | (uint)(saturate(held) * 4095.0 + 0.5));
 }
 )";
 

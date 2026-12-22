@@ -75,6 +75,7 @@ struct FrameAdditions {
     std::span<const space3d::MapShape> mapShapes;
     std::span<const uint8_t> mapMovingOnly;  // RenderFrame::mapMovingOnly
     space3d::RenderFrame::MapReachSettings mapReach;  // RenderFrame::mapReach
+    space3d::RenderFrame::MapMemorySettings mapMemory;  // RenderFrame::mapMemory
     const space3d::SurfaceTouch* surface = nullptr;
     std::span<const space3d::ExtraDraw> solids;  // RenderFrame::solids (天候: 積もった雪)
     Color fog{0, 0, 0, 0};                       // RenderFrame::fog (天候: 土砂降り。a = 0: 無し)

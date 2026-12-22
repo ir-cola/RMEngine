@@ -125,6 +125,7 @@ struct ShadowMaps {
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> layerSrv;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView> layerDsv;
     std::vector<uint64_t> layerHolds;
+    std::vector<uint8_t> layered;  // タイルごと: 1 = 今の中身は、層の上に動くものを描いたもの
 };
 
 }  // namespace
@@ -141,6 +142,24 @@ struct Renderer::OwnMaps {
     uint32_t reachWidth = 0, reachHeight = 0;
     std::vector<uint64_t> reachHolds;
     float reachRadius = 0, reachSoft = 0;
+    // 向きの地図の覚え (RenderFrame::mapMemory。R32G32_UINT: directionMemory) と、進めるときに前の覚えを写す絵。タイルごとに、
+    // 覚えた時の向き・場所 (左上のテクセルのワールドでの番号)・始まり (viewProj の深度のずれ)・地図の指紋・溜めた秒。
+    struct MemoryTexture {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+        uint32_t width = 0, height = 0, cols = 1;
+    } memory, memoryBefore;
+    struct MemoryTile {
+        bool valid = false;
+        Vec3 way;
+        int32_t key[2] = {};
+        float start = 0;
+        uint64_t holds = 0;
+        float waiting = 0;
+    };
+    std::vector<MemoryTile> memoryTiles;
+    uint32_t memoryEpoch = 0;
 };
 
 struct SkyProgram {
@@ -653,6 +672,7 @@ bool Renderer::Shared::EnsureMaps(ShadowMaps& maps, uint32_t tiles, uint32_t siz
     maps.rows = rows;
     maps.size = size;
     maps.holds.assign(tiles, 0);
+    maps.layered.assign(tiles, 0);
     return true;
 }
 
@@ -793,6 +813,8 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     morphCs_.Reset();
     reachCs_.Reset();
     reachCb_.Reset();
+    memoryCs_.Reset();
+    memoryCb_.Reset();
     morphActive_.Reset();
     morphCb_.Reset();
     morphActiveView_.Reset();
@@ -834,6 +856,17 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
             if (FAILED(device->CreateBuffer(&cd, nullptr, &reachCb_))) reachCs_.Reset();
         } else {
             reachCs_.Reset();
+        }
+        // 向きの地図の覚え (できなければ覚えない: MapKeptAt は今の地図だけで答える)。
+        if (Compile(kMemoryCsHlsl, "memory", "MemoryCS", "cs_5_0", cs, &why) &&
+            SUCCEEDED(device->CreateComputeShader(cs->GetBufferPointer(), cs->GetBufferSize(), nullptr, &memoryCs_))) {
+            D3D11_BUFFER_DESC cd{};
+            cd.ByteWidth = sizeof(MapMemoryConstants);
+            cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            if (FAILED(device->CreateBuffer(&cd, nullptr, &memoryCb_))) memoryCs_.Reset();
+        } else {
+            memoryCs_.Reset();
         }
     }
     samples_ = 1;
@@ -2077,6 +2110,135 @@ bool Renderer::CaptureProbeFace(ID3D11DeviceContext* ctx, const RenderFrame& f, 
 }
 
 
+bool Renderer::StepMapMemory(ID3D11DeviceContext* ctx, const RenderFrame& f, uint32_t mapCount, const float (*viewProj)[16], const int32_t (*keys)[2]) {
+    OwnMaps& own = *ownMaps_;
+    const ShadowMaps& maps = own.direction;
+    const auto make = [&](OwnMaps::MemoryTexture& t, bool written) {
+        const uint32_t w = maps.size * maps.cols, h = maps.size * maps.rows;
+        if (t.texture && t.width == w && t.height == h && (!written || t.uav)) return true;
+        t = {};
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = w;
+        td.Height = h;
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R32G32_UINT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (written ? D3D11_BIND_UNORDERED_ACCESS : 0u);
+        if (FAILED(device_->CreateTexture2D(&td, nullptr, &t.texture)) || FAILED(device_->CreateShaderResourceView(t.texture.Get(), nullptr, &t.srv)) ||
+            (written && FAILED(device_->CreateUnorderedAccessView(t.texture.Get(), nullptr, &t.uav)))) {
+            t = {};
+            return false;
+        }
+        t.width = w;
+        t.height = h;
+        t.cols = maps.cols;
+        return true;
+    };
+    if (own.memoryEpoch != f.mapMemory.epoch) own.memoryTiles.clear();
+    own.memoryEpoch = f.mapMemory.epoch;
+    // 地図の数が増えて絵を作り直すとき: 前の絵をそのまま「前の覚え」に使う。
+    const bool grown = own.memory.texture && (own.memory.width != maps.size * maps.cols || own.memory.height != maps.size * maps.rows);
+    if (grown) {
+        own.memoryBefore = std::move(own.memory);
+        own.memory = {};
+    }
+    if (!make(own.memory, true) || (!grown && !make(own.memoryBefore, false))) {
+        own.memoryTiles.clear();
+        return false;
+    }
+    const std::vector<OwnMaps::MemoryTile> before = std::move(own.memoryTiles);
+    own.memoryTiles.assign(mapCount, {});
+    // どのタイルを、前のどのタイルから進めるか (向きで探す: 雨が止むと地図の並びが変わる)。
+    struct Step {
+        uint32_t tile;
+        int from;
+    };
+    std::vector<Step> steps;
+    static const float kSameWay = std::cos(0.25f * 3.14159265f / 180.f);
+    const float dt = std::isfinite(f.mapMemory.dt) ? std::clamp(f.mapMemory.dt, 0.f, 1.f) : 0.f;
+    for (uint32_t k = 0; k < mapCount; ++k) {
+        if ((f.mapMemory.maps >> k & 1u) == 0) continue;
+        const Vec3 way = Normalize(f.mapDirections[k]);
+        int from = -1;
+        for (uint32_t j = 0; j < before.size(); ++j) {
+            if (!before[j].valid || Dot(before[j].way, way) < kSameWay) continue;
+            if (from < 0 || j == k) from = static_cast<int>(j);
+        }
+        OwnMaps::MemoryTile& now = own.memoryTiles[k];
+        if (from >= 0) now = before[static_cast<size_t>(from)];
+        now.waiting += dt;
+        if (from == static_cast<int>(k) && !grown && now.holds == maps.holds[k] && maps.holds[k] != 0 && now.waiting < kMapMemoryStep) continue;
+        steps.push_back({k, from});
+    }
+    if (steps.empty()) return true;
+    const auto corner = [&](uint32_t k, uint32_t cols) { return std::array<UINT, 2>{(k % cols) * maps.size, (k / cols) * maps.size}; };
+    const uint32_t beforeCols = own.memoryBefore.cols;
+    if (!grown) {
+        for (const Step& s : steps) {
+            if (s.from < 0) continue;
+            const auto at = corner(static_cast<uint32_t>(s.from), beforeCols);
+            const D3D11_BOX box{at[0], at[1], 0, at[0] + maps.size, at[1] + maps.size, 1};
+            ctx->CopySubresourceRegion(own.memoryBefore.texture.Get(), 0, at[0], at[1], 0, own.memory.texture.Get(), 0, &box);
+        }
+    }
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);  // (地図の深度を読む: 書き先から外す)
+    ID3D11ShaderResourceView* reads[3] = {maps.srv.Get(), maps.layerSrv.Get(), own.memoryBefore.srv.Get()};
+    ID3D11UnorderedAccessView* uav = own.memory.uav.Get();
+    ID3D11Buffer* cb = memoryCb_.Get();
+    ctx->CSSetShader(memoryCs_.Get(), nullptr, 0);
+    ctx->CSSetShaderResources(0, 3, reads);
+    ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+    ctx->CSSetConstantBuffers(0, 1, &cb);
+    for (const Step& s : steps) {
+        OwnMaps::MemoryTile& now = own.memoryTiles[s.tile];
+        MapMemoryConstants mc{};
+        const auto at = corner(s.tile, maps.cols);
+        mc.at[0] = static_cast<int32_t>(at[0]);
+        mc.at[1] = static_cast<int32_t>(at[1]);
+        mc.from[2] = static_cast<int32_t>(maps.size);
+        const float start = viewProj[s.tile][14];  // (PlanCover: -始まり / 深度の範囲)
+        if (s.from >= 0) {
+            const auto was = corner(static_cast<uint32_t>(s.from), beforeCols);
+            mc.at[2] = static_cast<int32_t>(was[0]);
+            mc.at[3] = static_cast<int32_t>(was[1]);
+            mc.from[0] = keys[s.tile][0] - now.key[0];
+            mc.from[1] = now.key[1] - keys[s.tile][1];  // (下のテクセルほどワールドの番号は小さい)
+            mc.from[3] = 1;
+            mc.step[3] = start - now.start;
+        }
+        // (量は溜めた秒の分をまとめて: 地図が毎コマ変わっても、量の段より小さくならない)
+        if (now.waiting >= kMapMemoryStep) {
+            if (s.tile < f.mapMemory.rates.size()) {
+                const RenderFrame::MapMemorySettings::Rate& r = f.mapMemory.rates[s.tile];
+                mc.step[0] = r.rise * now.waiting;
+                mc.step[1] = r.fall * now.waiting;
+                mc.step[2] = std::min(r.swell * now.waiting, 1.f);
+            }
+            now.waiting = 0;
+        }
+        mc.same[0] = kMapMemorySame / kCoverDepth;
+        mc.same[1] = maps.layered[s.tile] && maps.layerSrv ? 1.f : 0.f;
+        mc.same[2] = 0.02f / kCoverDepth;
+        ctx->UpdateSubresource(cb, 0, nullptr, &mc, 0, 0);
+        ctx->Dispatch((maps.size + 7) / 8, (maps.size + 7) / 8, 1);
+        now.valid = true;
+        now.way = Normalize(f.mapDirections[s.tile]);
+        now.key[0] = keys[s.tile][0];
+        now.key[1] = keys[s.tile][1];
+        now.start = start;
+        now.holds = maps.holds[s.tile];
+        ++stats_.memoryStepped;
+    }
+    ID3D11ShaderResourceView* noSrvs[3] = {};
+    ID3D11UnorderedAccessView* noUav = nullptr;
+    ctx->CSSetShaderResources(0, 3, noSrvs);
+    ctx->CSSetUnorderedAccessViews(0, 1, &noUav, nullptr);
+    ctx->CSSetShader(nullptr, nullptr, 0);
+    return true;
+}
+
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
     if (const bool msaa = !frame.hdrOnly && (!frame.post || (frame.post->msaa && !frame.post->taa)); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
@@ -2090,7 +2252,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
                           kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
                           kLines = profile::Intern("線"), kDirectionMapsPass = profile::Intern("向きの地図 (天候)"),
-                          kReachPass = profile::Intern("向きの地図のまわりの割合を焼く (天候)"),
+                          kReachPass = profile::Intern("向きの地図のまわりの割合を焼く (天候)"), kMemoryPass = profile::Intern("地面の濡れを覚える (天候)"),
                           kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)"),
                           kVelocity = profile::Intern("速度の絵"), kReflections = profile::Intern("映り込み (空の環境マップ)");
     std::optional<platform::PassScope> pass;
@@ -2441,6 +2603,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             emitCasters(still_);
             emitCasters(moving_);
             work.push_back({&maps, tile, lightViewProj, first, cmds_.size(), MapMode::Whole});
+            maps.layered[tile] = 0;
             return;
         }
         if (maps.layerHolds[tile] != still) {
@@ -2453,6 +2616,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         const size_t movingFirst = cmds_.size();
         emitCasters(moving_);
         work.push_back({&maps, tile, lightViewProj, movingFirst, cmds_.size(), MapMode::OverLayer});
+        maps.layered[tile] = 1;
     };
     // 太陽: 影を落とすものに合わせた 1 枚、または視界に沿ったカスケード。
     int sunMaps = 0;
@@ -3260,6 +3424,15 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
 
+    // 1-1b. 向きの地図の覚え (RenderFrame::mapMemory)。
+    bool remembers = false;
+    if (directionMaps && f.mapMemory.on && memoryCs_) {
+        pass.emplace(kMemoryPass);
+        remembers = StepMapMemory(ctx, f, mapCount, dm.viewProj, reinterpret_cast<const int32_t(*)[2]>(reachKeys.data()));
+    } else if (ownMaps_) {
+        ownMaps_->memoryTiles.clear();  // (覚えない間に変わった物は分からない)
+    }
+
     // 1-2. AO (仕上げの「すき間の影」。AmbientOcclusion.h): 不透明な物の深度だけを先に 1 サンプルの絵へ描き、半分の大きさの
     // AO を作る。モデルと地形のシェーダーが t9 で読み、環境光にだけ掛ける。
     ID3D11ShaderResourceView* aoView = nullptr;
@@ -3358,6 +3531,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     ctx->PSSetShaderResources(8, 1, &mapsSrv);
     ID3D11ShaderResourceView* reachSrv = reachBaked ? ownMaps_->reachSrv.Get() : nullptr;
     ctx->PSSetShaderResources(kDirectionReachSlot, 1, &reachSrv);  // (焼いた割合: MapReach。無い: 外す - dm.reach[2] が 0)
+    ID3D11ShaderResourceView* memorySrv = remembers ? ownMaps_->memory.srv.Get() : nullptr;
+    ctx->PSSetShaderResources(kDirectionMemorySlot, 1, &memorySrv);
     ctx->PSSetConstantBuffers(5, 2, extraCbs);
     ID3D11ShaderResourceView* surfaceSrv = f.surface ? f.surface->texture : nullptr;
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
@@ -3448,6 +3623,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
         ctx->PSSetShaderResources(10, 1, noSrvs);
         ctx->PSSetShaderResources(kDirectionReachSlot, 1, noSrvs);
+        ctx->PSSetShaderResources(kDirectionMemorySlot, 1, noSrvs);
         if (materialBound) ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, noSrvs);
         if (terrainBound) {
             const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};

@@ -48,6 +48,21 @@ struct ReachBakeConstants {
     float flat[4];    // xy: 水平な面の上で 1 テクセル右・下へ動くと深度がどれだけ変わるか (一番奥の形の高さを比べる面)
 };
 static_assert(sizeof(ReachBakeConstants) % 16 == 0);
+// 向きの地図の覚え (RenderFrame::mapMemory。kDirectionMapHlsl の directionMemory) の口。
+inline constexpr uint32_t kDirectionMemorySlot = 54;
+// 覚えの、同じ面と見る深さの差 (m): これより急に深くなった所は、物がどいて出てきた面 (まだ何も届いていない)。
+inline constexpr float kMapMemorySame = 0.25f;
+// 覚えを進める間隔 (秒)。地図が変わったコマはすぐ (量は溜めておいて、この間隔で足す: 量の段 1 / 4095 より小さくならない)。
+inline constexpr float kMapMemoryStep = 0.25f;
+// 覚えを進める Compute Shader (入口 MemoryCS。cs_5_0。kMemoryCsHlsl) の数 (b0)。
+struct MapMemoryConstants {
+    int32_t at[4];    // xy: 書くタイルの左上 (ピクセル)、zw: 前の覚えのタイルの左上
+    int32_t from[4];  // xy: 前の覚えの同じ場所へのずれ (テクセル)、z: タイルの 1 辺、w: 1 = 前の覚えがある
+    float step[4];    // この回に、x: 届いている所で増える量、y: 覆われた所で減る量、z: 全体の量が増えた割合 (どちらからも引く)、
+                      // w: 前の覚えの深度に足す数 (地図の始まりが動いた分)
+    float same[4];    // x: kMapMemorySame (深度)、y: 1 = 動かない物だけの層がある、z: 物が重なっていないと見る深さ (深度)
+};
+static_assert(sizeof(MapMemoryConstants) % 16 == 0);
 // cbuffer SurfaceData (b5): この数の float4。
 inline constexpr uint32_t kSurfaceData = 16;
 
@@ -55,6 +70,8 @@ inline constexpr uint32_t kSurfaceData = 16;
 extern const char kDirectionMapHlsl[];
 // 向きの地図の各テクセルの「まわりが開いている割合」を焼く Compute Shader (入口 ReachCS。cs_5_0。ReachBakeConstants)。
 extern const char kReachCsHlsl[];
+// 向きの地図の覚えを進める Compute Shader (入口 MemoryCS。cs_5_0。MapMemoryConstants)。
+extern const char kMemoryCsHlsl[];
 // ブレンドシェイプの Compute Shader (入口 MorphCS。cs_5_0)。Renderer が使う。
 extern const char kMorphCsHlsl[];
 // レンダラーのテキスト全体: ToScreen / ToLinear、そのシェーダー、地図の部分、そして `surface` -

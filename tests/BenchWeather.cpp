@@ -17,6 +17,7 @@
 //   pair  move に加えて、別の所から見る 2 枚目の絵 (ゲームビューやカメラのプレビュー) を毎フレーム描く
 // RM_BENCH_LOOKUP=linear: シーンビューの 0.0.188 までの「id から置き場所」(一覧を頭から探す) をまねる。既定は索引。
 // RM_BENCH_MESH=ball: 物を細かい球 (三角形 3072 個: モデルの代わり) にする。既定は箱 (12 個)。
+// RM_BENCH_WET=1: Bench_Wet (濡れた地面の覚えの重さ: docs/FIX_LIST.md 6)。
 // RM_BENCH_IMAGE=<フォルダ>: 各場合の最後のフレームの絵を <天気>_<数>_<カメラ>.ppm に書く (直す前後の絵の比較)。
 // RM_BENCH_DROP=surface,solids,extras,shapes: 天候が出した物のうち、その名前の物を外して描く (どれがどれだけ重いかの切り分け。
 //   surface: 面の濡れと雪 / solids: 積もった雪の層 / extras: 降る粒・雨の幕・稲妻 / shapes: 向きの地図の当たる形)。
@@ -34,8 +35,10 @@
 #include "rm_engine/space3d/runtime/Renderer3D.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/space3d/runtime/View.h"
+#include "rm_engine/weather/runtime/Falling.h"
 #include "rm_engine/weather/runtime/Register.h"
 #include "rm_engine/weather/runtime/Weather.h"
+#include "rm_engine/weather/runtime/WeatherBlocks.h"
 #include "rm_engine/weather_x_climate/runtime/Register.h"
 
 #include <d3d11.h>
@@ -259,8 +262,17 @@ struct GpuClock {
     }
 };
 
+// 撮り方 (計測は既定のまま)。
+struct Shot {
+    Vec3 target{0, 1, 0};
+    bool playing = false;
+    float dt = 1.f / 60.f;
+    bool shadows = true, extras = true;
+    bool remember = true;  // 地面の濡れを覚える (RenderFrame::mapMemory)
+};
+
 ID3D11Texture2D* DrawOne(platform::Gfx& gfx, Stage& s, View& v, const RuntimeRegistry& reg, bool linear, Vec3 eye, uint32_t width, uint32_t height,
-                         Times* times, GpuClock* clock, Times* gpuTimes) {
+                         Times* times, GpuClock* clock, Times* gpuTimes, const Shot& shot = {}) {
     ID3D11DeviceContext* ctx = gfx.D3DContext();
     game_x_3d::WorldDrawFrame wf{s.scene, gfx,
                                  [&s, linear](int id) -> const Mat4* {
@@ -273,7 +285,7 @@ ID3D11Texture2D* DrawOne(platform::Gfx& gfx, Stage& s, View& v, const RuntimeReg
                                      const auto it = s.index.find(id);
                                      return it == s.index.end() ? nullptr : &s.placed[it->second].world;
                                  },
-                                 1.f / 60.f, false, {}, {}, {}, &reg, "scene"};
+                                 shot.dt, shot.playing, {}, {}, {}, &reg, "scene"};
     const GpuMesh* box = v.renderer.ShapeOf(Shape::Box);
     wf.model = [&s, box, linear](int id) -> const GpuMesh* {
         const GpuMesh* shape = id == s.placed.front().id ? box : s.shape;
@@ -289,13 +301,13 @@ ID3D11Texture2D* DrawOne(platform::Gfx& gfx, Stage& s, View& v, const RuntimeReg
     f.width = width;
     f.height = height;
     f.clear = {0.55f, 0.6f, 0.66f, 1};
-    f.view = LookAt(eye, {0, 1, 0}, {0, 1, 0});
+    f.view = LookAt(eye, shot.target, {0, 1, 0});
     f.projection = Perspective(60, static_cast<float>(width) / static_cast<float>(height), 0.1f, 1000);
     f.meshes = s.meshes;
     Light sun;
     sun.direction = {-0.45f, -1.f, 0.3f};
     f.lights = std::span(&sun, 1);
-    f.shadows = true;
+    f.shadows = shot.shadows;
     f.dt = 1.f / 60.f;
     const auto c0 = std::chrono::steady_clock::now();
     v.extras.clear();
@@ -307,13 +319,14 @@ ID3D11Texture2D* DrawOne(platform::Gfx& gfx, Stage& s, View& v, const RuntimeReg
             f.mapShapes = add.mapShapes;
             f.mapMovingOnly = add.mapMovingOnly;
             f.mapReach = add.mapReach;
+            f.mapMemory = add.mapMemory; f.mapMemory.on = f.mapMemory.on && shot.remember;
         }
         if (!f.surface) f.surface = add.surface;
         if (f.solids.empty()) f.solids = add.solids;
         if (!(f.fog.a > 0)) f.fog = add.fog;
     }
     for (const auto& d : v.drawers) d->Prepare(wf, v.extras);
-    f.extras = v.extras;
+    if (shot.extras) f.extras = v.extras;
     static const std::string drop = Env("RM_BENCH_DROP");  // (切り分け: 天候の出した物を外して描く)
     if (drop.find("shapes") != std::string::npos) f.mapShapes = {};
     if (drop.find("surface") != std::string::npos) f.surface = nullptr;
@@ -428,4 +441,219 @@ RM_TEST(Bench_Weather) {
             }
         }
     }
+}
+
+// 地面の濡れの覚え (RenderFrame::mapMemory) の GPU の重さ: 1 つのレンダラーで、覚えない・覚える (物が動き続ける)・覚える (何も
+// 動かない) を短く交互に描いて比べる (別々に走らせると、ノートの GPU の速さの揺れのほうが大きい)。
+RM_TEST(Bench_Wet) {
+    if (Env("RM_BENCH_WET") != "1") return;
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    platform::Gfx gfx;
+    if (!gfx.Init()) return;
+    RuntimeRegistry reg;
+    weather::RegisterRuntime(reg);
+    View v;
+    std::string error;
+    if (!v.renderer.Init(gfx.D3D(), &error)) return;
+    for (const auto& d : reg.Contributions<game_x_3d::WorldDrawInfo>(game_x_3d::kWorldDrawPoint)) {
+        if (d.item->create) v.drawers.push_back(d.item->create());
+    }
+    Stage stage;
+    Build(stage, Sky::Rain, 500, v.renderer.ShapeOf(Shape::Box), nullptr);
+    auto* w = stage.scene.Setting<weather::Weather>();
+    weather::WetWay way;
+    way.way = weather::FallDirection(weather::Precipitation::Kind::Rain, {0, 0, w->windStrength});
+    way.sun = way.shade = 1;
+    w->wetWays = {way};
+    w->wetCounted = true;
+    struct Mode {
+        const char* name;
+        bool remember, moving;
+        Times times;
+        size_t frames = 0, stepped = 0;
+    } modes[] = {{"off, moving", false, true, {}}, {"on,  moving", true, true, {}}, {"off, still", false, false, {}}, {"on,  still", true, false, {}}};
+    GpuClock clock;
+    for (int round = 0; round < 13; ++round) {
+        for (Mode& m : modes) {
+            for (int i = 0; i < 40; ++i) {
+                if (m.moving) {
+                    stage.placed.back().world.m[3][0] += i < 20 ? 0.02f : -0.02f;
+                    stage.meshes.back().world = stage.placed.back().world;
+                }
+                Shot shot;
+                shot.playing = true;
+                shot.remember = m.remember;
+                const bool counted = round > 0 && i >= 10;
+                DrawOne(gfx, stage, v, reg, false, {0, 8, 25}, 1920, 1080, counted ? &m.times : nullptr, &clock, &m.times, shot);
+                if (counted) ++m.frames, m.stepped += v.renderer.LastStats().memoryStepped;
+            }
+            clock.Drain(gfx.D3DContext(), &m.times);
+        }
+    }
+    std::printf("  GPU: %s / 1920x1080\n", gfx.GpuName().c_str());
+    for (const Mode& m : modes) {
+        std::printf("  %-12s GPU %6.3f ms  CPU %6.3f ms  stepped/frame %.2f\n", m.name, Median(m.times.gpu), Median(m.times.render),
+                    static_cast<double>(m.stepped) / static_cast<double>(std::max<size_t>(m.frames, 1)));
+    }
+}
+
+// (物理のつなぎの代わり: 0 でなければ、そのエンティティが「動く物」)
+int gMover = 0;
+const weather::WeatherMoversInfo kTestMovers{[](const game_production::Scene&, std::vector<int>& out) {
+    if (gMover != 0) out.push_back(gMover);
+}};
+
+// 地面の濡れは、上の物が動いても急に変わらない (RenderFrame::mapMemory。docs/FIX_LIST.md 6): 球を動かした直後の地面は前と同じ、
+// どいた跡は雨で少しずつ濡れ、カメラが離れて戻っても覚えている。窓を出さずに描いた絵で比べる。
+RM_TEST(Weather_GroundRemembersWet) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    platform::Gfx gfx;
+    if (!gfx.Init() || gfx.D3D()->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0) return;
+    RuntimeRegistry reg;
+    weather::RegisterRuntime(reg);
+    reg.Contribute(weather::kWeatherMoversPoint, kTestMovers);
+    View v;
+    std::string error;
+    CHECK(v.renderer.Init(gfx.D3D(), &error));
+    for (const auto& d : reg.Contributions<game_x_3d::WorldDrawInfo>(game_x_3d::kWorldDrawPoint)) {
+        if (d.item->create) v.drawers.push_back(d.item->create());
+    }
+    Stage stage;
+    const std::shared_ptr<const GpuMesh> ball = v.renderer.Upload(Ball(48, 24), &error);
+    CHECK(ball != nullptr);
+    if (!ball) return;
+    Build(stage, Sky::Rain, 0, v.renderer.ShapeOf(Shape::Box), ball.get());
+    auto* w = stage.scene.Setting<weather::Weather>();
+    weather::WetWay way;
+    way.way = weather::FallDirection(weather::Precipitation::Kind::Rain, {0, 0, w->windStrength});
+    way.sun = way.shade = 1;  // (濡れきった地面: 乾いて見えるのは球の下だけ)
+    w->wetWays = {way};
+    w->wetCounted = true;
+    const int id = stage.scene.Create("球");
+    stage.index[id] = stage.placed.size();
+    stage.placed.push_back({id, {}});
+    MeshDraw m;
+    m.mesh = ball.get();
+    m.materials = stage.materials;
+    stage.meshes.push_back(m);
+    constexpr uint32_t width = 640, height = 480;
+    const Vec3 eye{0.5f, 1.9f, 1.6f}, target{0, 0.3f, 0};
+    using Picture = std::vector<uint8_t>;  // (緑だけ)
+    size_t stepped = 0;
+    // 球を x に置いて `frames` コマ (1 コマ `dt` 秒) 進め、最後の絵を返す。
+    const auto shoot = [&](float x, int frames, float dt, Vec3 away = {}, Vec3 look = {}) {
+        Transform tr;
+        tr.position = {x, 0.5f, 0};
+        stage.placed.back().world = stage.meshes.back().world = LocalMatrix(tr);
+        Shot shot;
+        shot.target = target + look;
+        shot.playing = true;
+        shot.dt = dt;
+        shot.shadows = shot.extras = false;  // (影と雨粒は動く: 地面の濡れだけを比べる)
+        ID3D11Texture2D* last = nullptr;
+        for (int i = 0; i < frames; ++i) {
+            last = DrawOne(gfx, stage, v, reg, false, eye + away, width, height, nullptr, nullptr, nullptr, shot);
+            stepped += v.renderer.LastStats().memoryStepped;
+        }
+        Picture out;
+        D3D11_TEXTURE2D_DESC td{};
+        last->GetDesc(&td);
+        td.Usage = D3D11_USAGE_STAGING;
+        td.BindFlags = 0;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        td.MiscFlags = 0;
+        ComPtr<ID3D11Texture2D> staging;
+        D3D11_MAPPED_SUBRESOURCE map{};
+        if (FAILED(gfx.D3D()->CreateTexture2D(&td, nullptr, &staging))) return out;
+        gfx.D3DContext()->CopyResource(staging.Get(), last);
+        if (FAILED(gfx.D3DContext()->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return out;
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t px = 0; px < width; ++px) out.push_back(static_cast<const uint8_t*>(map.pData)[static_cast<size_t>(y) * map.RowPitch + px * 4 + 1]);
+        }
+        gfx.D3DContext()->Unmap(staging.Get(), 0);
+        return out;
+    };
+    // 地面だけを見せるピクセル (x = 0 と 0.6 のどちらの球も通らない) のうち、違うものの割合。
+    const Vec3 forward = Normalize(target - eye), right = Normalize(Cross(Vec3{0, 1, 0}, forward)), up = Cross(forward, right);
+    const float tall = std::tan(30.f * 3.14159265f / 180.f), wide = tall * static_cast<float>(width) / static_cast<float>(height);
+    std::vector<uint32_t> ground, left;  // left: どいた球のすぐ下 (直径 60 cm)
+    for (uint32_t y = 0; y < height; ++y) {
+        for (uint32_t px = 0; px < width; ++px) {
+            const float a = ((static_cast<float>(px) + 0.5f) / width * 2 - 1) * wide, b = (1 - (static_cast<float>(y) + 0.5f) / height * 2) * tall;
+            const Vec3 ray = Normalize(forward + right * a + up * b);
+            const auto hits = [&](float x) {
+                const Vec3 to = Vec3{x, 0.5f, 0} - eye;
+                return Length(Cross(ray, to)) < 0.54f;
+            };
+            if (ray.y > -0.1f || hits(0.6f)) continue;
+            const Vec3 at = eye + ray * (-eye.y / ray.y);
+            if (!hits(0)) ground.push_back(y * width + px);
+            if (at.x * at.x + at.z * at.z < 0.09f) left.push_back(y * width + px);
+        }
+    }
+    CHECK(ground.size() > 50000);
+    CHECK(left.size() > 500);
+    const auto changed = [&](const Picture& a, const Picture& b) {
+        if (a.size() != size_t{width} * height || a.size() != b.size()) return 1.0;
+        size_t n = 0;
+        for (const uint32_t i : ground) n += std::abs(int{a[i]} - int{b[i]}) > 6;
+        return static_cast<double>(n) / static_cast<double>(ground.size());
+    };
+    // 離れた所 (`from`) から見た、どいた跡とそのまわり (1 .. 1.6 m) の地面の明るさの差 (乾いた跡は明るい)。
+    const auto stands = [&](const Picture& a, Vec3 from) {
+        const Vec3 f = Normalize(target - from), r = Normalize(Cross(Vec3{0, 1, 0}, f)), u = Cross(f, r);
+        double in = 0, out = 0;
+        size_t ins = 0, outs = 0;
+        for (uint32_t y = 0; y < height && a.size() == size_t{width} * height; ++y) {
+            for (uint32_t px = 0; px < width; ++px) {
+                const float s = ((static_cast<float>(px) + 0.5f) / width * 2 - 1) * wide, b = (1 - (static_cast<float>(y) + 0.5f) / height * 2) * tall;
+                const Vec3 ray = Normalize(f + r * s + u * b);
+                if (ray.y > -0.1f || Length(Cross(ray, Vec3{0.6f, 0.5f, 0} - from)) < 0.6f) continue;
+                const Vec3 at = from + ray * (-from.y / ray.y);
+                const float d = at.x * at.x + at.z * at.z;
+                if (d < 0.09f) in += a[size_t{y} * width + px], ++ins;
+                if (d > 1.f && d < 2.56f) out += a[size_t{y} * width + px], ++outs;
+            }
+        }
+        CHECK(ins > 40 && outs > 40);
+        return ins && outs ? in / static_cast<double>(ins) - out / static_cast<double>(outs) : 0.0;
+    };
+    const auto light = [&](const Picture& a) {
+        double sum = 0;
+        for (const uint32_t i : left) sum += i < a.size() ? a[i] : 0;
+        return sum / static_cast<double>(left.size());
+    };
+    // 動く物と知らされていない球 (スクリプトなど) と、知らされている球 (剛体・キャラクター: 動かない物だけの層を使う)。
+    for (const bool told : {false, true}) {
+        w->wetCounted = false;  // (前の跡を忘れる)
+        gMover = told ? id : 0;
+        shoot(0, 1, 0.016f);
+        w->wetCounted = true;
+        const Picture before = shoot(0, 3, 0.016f);
+        const Picture moved = shoot(0.6f, 1, 0.016f);
+        CHECK(changed(before, moved) < 0.002);
+        // カメラが離れて (地図の段と始まりが動く) も、跡は同じ所に見える。戻っても同じ。
+        const Vec3 aside{-6, 5, 7}, above{0, 9, 0};
+        const double farStands = stands(shoot(0.6f, 1, 0, aside), eye + aside), highStands = stands(shoot(0.6f, 1, 0, above), eye + above);
+        CHECK(farStands > 8);
+        CHECK(highStands > 8);
+        const Picture back = shoot(0.6f, 1, 0);
+        CHECK(changed(moved, back) < 0.002);
+        CHECK(std::abs(light(moved) - light(back)) < 1);
+        // どいた跡は乾いていて (明るい)、雨で濡れていく。
+        const Picture half = shoot(0.6f, 60, 0.1f);
+        const Picture later = shoot(0.6f, 100, 1.f);
+        CHECK(light(moved) > light(half) + 1);
+        CHECK(light(half) > light(later) + 1);
+        // かぶさった所は濡れたまま: 球を戻した直後の地面は、戻す前と同じ。
+        const Picture returned = shoot(0, 1, 0.016f);
+        CHECK(changed(later, returned) < 0.002);
+        // 変わらない間は、間を置いて進めるだけ (kMapMemoryStep)。
+        stepped = 0;
+        shoot(0, 60, 1.f / 60.f);
+        CHECK(stepped >= 3 && stepped <= 6);
+        std::printf("  %s moved %.4f back %.4f returned %.4f / light %.1f %.1f %.1f %.1f / stands %.1f %.1f / stepped %zu\n", told ? "told" : "not told", changed(before, moved), changed(moved, back), changed(later, returned),
+                    light(moved), light(back), light(half), light(later), farStands, highStands, stepped);
+    }
+    gMover = 0;
 }

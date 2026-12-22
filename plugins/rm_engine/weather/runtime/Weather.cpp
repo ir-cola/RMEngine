@@ -513,6 +513,9 @@ namespace {
 float Finite0(float v) { return std::isfinite(v) ? std::max(v, 0.f) : 0.f; }
 float Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
+// 濡れきった所が乾くまでの秒 (日なた・日陰)。
+constexpr float kSunDry = 90.f, kShadeDry = 300.f;
+
 // `way` とみなせる向き (kWetWayDegrees 以内) の番号 (無い: -1)。
 int WayFor(std::span<const WetWay> ways, Vec3 way) {
     const float close = std::cos(kWetWayDegrees * kDegrees);
@@ -570,8 +573,8 @@ void StepLevels(std::span<const WetWay> ways, WetLevel* levels, const WeatherNow
     }
     if (wetting.empty()) {
         for (size_t k = 0; k < count; ++k) {
-            levels[k].sun = std::max(0.f, levels[k].sun - dt / 90.f);
-            levels[k].shade = std::max(0.f, levels[k].shade - dt / 300.f);
+            levels[k].sun = std::max(0.f, levels[k].sun - dt / kSunDry);
+            levels[k].shade = std::max(0.f, levels[k].shade - dt / kShadeDry);
         }
     }
     if (snowAfter > snowBefore && SnowNow(now) > 0) {
@@ -586,6 +589,19 @@ void StepLevels(std::span<const WetWay> ways, WetLevel* levels, const WeatherNow
 bool Dry(const WetLevel& l) { return l.sun <= 0 && l.shade <= 0 && !(l.snow > 0); }
 
 }  // namespace
+
+WetKeep WetKeepOf(const WetWay& way, const WeatherNow& now) {
+    WetKeep keep;
+    for (const Wetting& w : WettingNow(now)) {
+        if (WayFor(std::span(&way, 1), w.way) < 0) continue;
+        const float raw = std::max(Finite0(way.sun), Finite0(way.shade));
+        const float level = raw > 0 ? std::max(raw, 0.02f) : 1.f;  // (0: カメラの所はまだ濡れていない - 濡れきった所として)
+        keep.rise = std::max(keep.rise, w.speed / level);
+        keep.fall = 1 / kShadeDry / level;
+        if (raw > 0 && raw < w.most) keep.swell = std::max(keep.swell, w.speed / level);
+    }
+    return keep;
+}
 
 void StepWet(std::vector<WetWay>& ways, const WeatherNow& now, float dt, float snowMost) {
     dt = std::isfinite(dt) ? std::max(dt, 0.f) : 0.f;

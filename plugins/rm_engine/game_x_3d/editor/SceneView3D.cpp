@@ -1568,6 +1568,7 @@ private:
                 frame.mapShapes = add.mapShapes;
                 frame.mapMovingOnly = add.mapMovingOnly;
                 frame.mapReach = add.mapReach;
+                frame.mapMemory = add.mapMemory;
             }
             if (!frame.surface) frame.surface = add.surface;
             if (frame.solids.empty()) frame.solids = add.solids;

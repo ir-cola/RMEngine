@@ -259,6 +259,19 @@ public:
             out.mapReach = {kWetReach, kWetSoft, anySnow_ && snowMaps != 0, snowMaps};
         }
         if (!wet_.empty()) {
+            // 濡れた所は地面が覚える (物を動かしても急に変わらない): Play の濡れの間。
+            keepRates_.assign(directions_.size(), {});
+            uint32_t wetBits = 0;
+            WeatherNow raining = now;
+            if (place_ && !(raining.rain > 0) && !(raining.snow > 0)) raining.rain = placedAmount;  // (カメラの所では降っていない: よその雨の速さで)
+            for (size_t k = 0; k < wet_.size() && k < wetMaps_.size(); ++k) {
+                const int m = wetMaps_[k];
+                if (m < 0 || m >= 32 || static_cast<size_t>(m) >= keepRates_.size()) continue;
+                const WetKeep keep = WetKeepOf(wet_[k], raining);
+                keepRates_[static_cast<size_t>(m)] = {keep.rise, keep.fall, keep.swell};
+                wetBits |= 1u << m;
+            }
+            out.mapMemory = {w->wetCounted && wetBits != 0, wetBits, trailCount_, f.playing ? std::max(f.dt, 0.f) : 0.f, keepRates_};
             surface_.code = WetSurfaceHlsl();
             surface_.data = WetSurfaceData(wet_, wetMaps_, mapInfo_);
             surface_.texture = mapInfo_.cells > 0 ? wetMapSrv_.Get() : nullptr;
@@ -1080,6 +1093,7 @@ private:
     std::vector<int> movers_;
     space3d::SurfaceTouch surface_;
     std::vector<space3d::ExtraDraw> solids_;
+    std::vector<space3d::RenderFrame::MapMemorySettings::Rate> keepRates_;  // RenderFrame::mapMemory: 向きの地図ごと
     std::vector<uint8_t> movingOnly_;  // RenderFrame::mapMovingOnly: 下から見た地図
     int upMap_ = -1;                   // 動く形を下から見たもの (足跡。-1: なし)
     int downMap_ = -1;                 // 雪が積もる先: 上の面、真下に向けて (-1: なし)

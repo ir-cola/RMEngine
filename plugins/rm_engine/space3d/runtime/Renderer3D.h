@@ -519,6 +519,19 @@ struct RenderFrame {
         bool bake = false;
         uint32_t maps = 0;
     } mapReach;
+    // 向きの地図の覚え (RendererShaders.h の MapKeptAt): 地面の各所に、降る物がこれまでどれだけ届いたか (0 .. 1)。`on` の間
+    // (`maps`: ビット k = 地図 k)、覆う物が動いても急に変わらない: どいた所は 0 から増え、かぶさった所は残って減る。
+    // `epoch` が変わったら忘れる (新しい Play)。Compute Shader 5.0 が要る (無い: kMapReachDefine が付かない)。
+    struct MapMemorySettings {
+        bool on = false;
+        uint32_t maps = 0, epoch = 0;
+        float dt = 0;  // このフレームのゲームの秒
+        struct Rate {
+            float rise = 0, fall = 0;  // 1 秒に、届いている所で増える量・覆われた所で減る量
+            float swell = 0;           // 1 秒に、掛ける相手 (全体の量) が増える割合: その分だけ引く (掛けた結果が覆われた所で増えない)
+        };
+        std::span<const Rate> rates;  // 地図ごと (mapDirections の順)
+    } mapMemory;
     const SurfaceTouch* surface = nullptr;  // プラグインが全部の面に加える手 (null: 無し)
     // 絵の仕上げ (PostEffects.h): 露出とトーンマップ。null: 仕上げなし (露出 0・1 より明るい所は切る)。
     // Render の間だけ読む。
@@ -605,6 +618,7 @@ public:
         size_t mapsDrawn = 0;  // 描いたシャドウマップ
         size_t mapsKept = 0;   // ... と描き直さなかったもの: すでに同じ中身だった (何も動かなかった)
         size_t reachBaked = 0;  // 割合を焼いた向きの地図のタイル (RenderFrame::mapReach)
+        size_t memoryStepped = 0;  // 覚えを進めた向きの地図のタイル (RenderFrame::mapMemory)
         size_t layersDrawn = 0;  // 描き直した、残しておいた層 (動かないもの。動くものの下)
         size_t drawCalls = 0;    // GPU に出した描画の数 (インスタンス描画: 同じメッシュ・部品・絵が続くごとに 1 つ)
         size_t triangles = 0;    // ... とその三角形の数 (絵のパス)
@@ -834,6 +848,11 @@ private:
     // 向きの地図の「まわりが開いている割合」を焼く Compute Shader (RenderFrame::mapReach) とその数 (b0)。絵は OwnMaps。
     Ptr<ID3D11ComputeShader> reachCs_;
     Ptr<ID3D11Buffer> reachCb_;
+    // 向きの地図の覚えを進める Compute Shader (RenderFrame::mapMemory) とその数 (b0)。絵は OwnMaps。
+    Ptr<ID3D11ComputeShader> memoryCs_;
+    Ptr<ID3D11Buffer> memoryCb_;
+    // 覚えの絵を用意し、地図を描いた後に進める (できない: false - 覚えなし)。
+    bool StepMapMemory(ID3D11DeviceContext* ctx, const RenderFrame& f, uint32_t mapCount, const float (*viewProj)[16], const int32_t (*keys)[2]);
     Ptr<ID3D11Buffer> morphActive_, morphCb_, deformJobs_, deformed_;
     Ptr<ID3D11ShaderResourceView> morphActiveView_, deformJobsView_, deformedView_;
     Ptr<ID3D11UnorderedAccessView> deformedUav_;

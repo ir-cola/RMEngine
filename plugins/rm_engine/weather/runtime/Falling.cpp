@@ -238,12 +238,22 @@ void WetAxes(float3 n, out float3 tx, out float3 tz) {
 // 平均で (読む所はピクセルごとに回るので、点にならされる)。近くの縁だけ残りの 24 か所を読む (2026-12-09: 雨・雪の面が
 // 1 ピクセル 32 回読んで、不透明の絵が 1 〜 3 ms 重くなった)。`footprint`: 1 ピクセルで進む長さ (m)。
 static const float kWetFar = 0.025;
-float WetOpenTap(int k, float4 c, float4 ax, float4 az, float turn, int i, out float w) {
+// 点 `p` (地図 `k` の行列を掛けたもの) に雨がどれだけ届いたか: 地面は届いた分を覚えている (3D 空間の MapKeptAt。`keep`: 上を向いた
+// 面だけ 1)。覚えられない機械 (Compute Shader 5.0 が無い) では、今の地図だけで。
+float WetReached(int k, float4 p, float keep) {
+#ifdef RM_MAP_REACH
+    return MapKeptAt(k, p, kWetSoft, keep);
+#else
+    return saturate((kWetSoft - MapPastAt(k, p)) / kWetSoft);
+#endif
+}
+float WetKeep(float3 n) { return saturate((n.y - 0.3) * 4); }
+float WetOpenTap(int k, float4 c, float4 ax, float4 az, float turn, float keep, int i, out float w) {
     const float r = kWetReach * sqrt((i + 0.5) / 32.0);
     const float a = i * 2.3999632 + turn;  // (黄金角: 円盤に均等に)
     w = 1.05 - r / kWetReach;
     const float2 o = float2(cos(a), sin(a)) * r;
-    return saturate((kWetSoft - MapPastAt(k, c + ax * o.x + az * o.y)) / kWetSoft);
+    return WetReached(k, c + ax * o.x + az * o.y, keep);
 }
 float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     float3 tx, tz;
@@ -252,9 +262,10 @@ float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     const float turn = WetNoise(s * 0.8 + 5.1) * 6.2831853;
     const float4 c = mul(mapViewProj[k], float4(p + (tx * wobble.x + tz * wobble.y) * 0.18, 1));
     const float4 ax = mul(mapViewProj[k], float4(tx, 0)), az = mul(mapViewProj[k], float4(tz, 0));
+    const float keep = WetKeep(n);
     float open = 0, total = 0, lo = 1, hi = 0, w;
     [unroll] for (int j = 0; j < 8; ++j) {
-        const float v = WetOpenTap(k, c, ax, az, turn, j * 4 + 2, w);
+        const float v = WetOpenTap(k, c, ax, az, turn, keep, j * 4 + 2, w);
         open += v * w;
         total += w;
         lo = min(lo, v);
@@ -264,7 +275,7 @@ float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     [branch] if (footprint > kWetFar) return open / total;
     [unroll] for (int i = 0; i < 32; ++i) {
         if ((i & 3) == 2) continue;
-        open += WetOpenTap(k, c, ax, az, turn, i, w) * w;
+        open += WetOpenTap(k, c, ax, az, turn, keep, i, w) * w;
         total += w;
     }
     return open / total;
@@ -282,12 +293,13 @@ float WetSeep(int k, float3 p, float2 s, float reach, float3 n, float footprint)
     const float4 c = mul(mapViewProj[k], float4(p, 1));
     const float4 ax = mul(mapViewProj[k], float4(tx, 0)), az = mul(mapViewProj[k], float4(tz, 0));
     const int taps = footprint > kWetFar ? 6 : 16;
+    const float keep = WetKeep(n);
     float open = 0;
     [loop] for (int i = 0; i < taps; ++i) {
         const float r = reach * sqrt((i + 0.5) / taps);
         const float a = i * 2.3999632 + turn;
         const float2 o = float2(cos(a), sin(a)) * r;
-        open += saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06);
+        open += WetReached(k, c + ax * o.x + az * o.y, keep);
     }
     return saturate(open / taps * 4);
 }

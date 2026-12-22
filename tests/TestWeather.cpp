@@ -625,6 +625,18 @@ RM_TEST(Weather_Wetness) {
     std::vector<WetWay> fast;
     StepWet(fast, downpour, 1);
     CHECK(Near(fast[0].sun, 0.04f) && fast[0].sun > s1 * 2);  // (強い雨ほど早い: 1 秒に 0.04)
+    // 地面が覚える濡れ (WetKeepOf): 濡れきった所では、当たる所は濡れる速さで増え、覆われた所は日陰の速さ (300 秒) で減る。
+    {
+        const WetKeep full = WetKeepOf(ways[0], rain);
+        CHECK(Near(full.rise, s1) && Near(full.fall, 1.f / 300) && full.swell == 0);
+        CHECK(WetKeepOf(ways[0], fair).rise == 0 && WetKeepOf(ways[0], fair).fall == 0);  // (やんだら: 向きの濡れのほうが乾く)
+        WetWay half = ways[0];
+        half.sun = half.shade = 0.5f;
+        const WetKeep k = WetKeepOf(half, rain);
+        CHECK(Near(k.rise, s1 * 2) && Near(k.fall, 2.f / 300) && Near(k.rise, k.swell));  // (ずっと当たる所は 1 のまま)
+        half.way = {1, 0, 0};
+        CHECK(WetKeepOf(half, rain).rise == 0);  // (今の雨の向きではない)
+    }
     // 風が回る: 別の方向になる。最初の方向は、雨の間は濡れたままになる。
     WeatherNow windy = rain;
     windy.windX = 10;
