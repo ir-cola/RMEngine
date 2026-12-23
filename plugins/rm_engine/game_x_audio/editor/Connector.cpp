@@ -15,6 +15,7 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "editor/widgets/Theme.h"
 #include "rm_engine/game_x_audio/editor/AudioInspector.h"
 #include "rm_engine/game_x_audio/editor/AudioLines.h"
@@ -189,14 +190,16 @@ void RegisterEditor(editor::PluginRegistry& registry) {
                                                         .icon = "audio",
                                                         .panelTitle = editor::TrKey(L"バスと距離の曲線"),
                                                         .panelHeight = &SourcePanelHeight,
-                                                        .panel = &DrawSourcePanel};
+                                                        .panel = &DrawSourcePanel,
+                                                        .help = editor::HelpPage("rm_engine/game_x_audio")};
     registry.Contribute(game_production::kComponentLookPoint, kSource);
     // 音の環境: 階層の絵と、スナップショットをミキサーのスナップショットの名前から選ぶ段。
     static const game_production::ComponentLook kZone{.type = &reflect::TypeOf<AudioZone>,
                                                       .icon = "audio",
                                                       .panelTitle = editor::TrKey(L"ミキサー"),
                                                       .panelHeight = &ZonePanelHeight,
-                                                      .panel = &DrawZonePanel};
+                                                      .panel = &DrawZonePanel,
+                                                      .help = editor::HelpPage("rm_engine/game_x_audio/zone")};
     registry.Contribute(game_production::kComponentLookPoint, kZone);
     // シーンビュー: 選んだ音源・音の環境の範囲の線。
     static const game_production::SceneLinesInfo kLines{.hostLines = &RangeLines};

@@ -70,7 +70,7 @@ UI ライブラリ (ImGui など) やゲームエンジンは使わず、**ウ�
 | 言語 | C++20 (`/W4`・`/utf-8`) |
 | 描画 | Direct3D 11 (HLSL・Compute Shader)・Direct2D・DirectWrite |
 | OS | Win32 API・WIC・Media Foundation・XAudio2・CNG (暗号・SHA-256) |
-| 外部ライブラリ | Jolt Physics (物理。MIT)・Recast Navigation (ナビメッシュ。zlib)・stb_vorbis (OGG) |
+| 外部ライブラリ | Jolt Physics (物理。MIT)・Recast Navigation (ナビメッシュ。zlib)・meshoptimizer (LOD を作る。MIT。エディターだけ)・stb_vorbis (OGG) |
 | ビルド | Visual Studio 2022 / MSBuild・PowerShell のスクリプト・自作のコード生成 `rmgen` |
 
 ## 作り (層)

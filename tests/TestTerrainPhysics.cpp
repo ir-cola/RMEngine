@@ -18,6 +18,8 @@
 #include "rm_engine/game_x_terrain/runtime/sdk/RMTerrainAbi.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
+#include "rm_engine/physics/runtime/ScriptPhysics.h"
+#include "rm_engine/physics/runtime/sdk/RMPhysicsAbi.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 #include "rm_engine/terrain/runtime/Brush.h"
 #include "rm_engine/terrain/runtime/Splat.h"
@@ -508,6 +510,77 @@ RM_TEST(TerrainGround_WeatherAsksTheGroundHeightForWetMapCells) {
     Terrains().Clear();
 }
 
+// FIX_LIST 1-b の 7: 濡れと積雪の地図のマスの地面の高さ (64 x 64 点) は、カメラが 1 マスをまたぐか、地面の答えの印 (GroundStamp) が
+// 変わったときだけ聞き直す。印を出さない答える者には毎回聞く。地形を替える (読み直す・変える) と印が変わり、雪もすぐ付いてくる。
+namespace {
+int gGroundAsked = 0;
+uint64_t gGroundStampValue = 1;
+float gGroundHeight = 1500.f;
+void CountingGround(const Scene&, const game_production::AssetAccess*, std::span<const Vec2> xz, std::span<std::optional<game_x_3d::GroundHere>> out) {
+    ++gGroundAsked;
+    for (size_t i = 0; i < xz.size() && i < out.size(); ++i) out[i] = game_x_3d::GroundHere{gGroundHeight, {0, 1, 0}};
+}
+uint64_t CountingStamp(const Scene&, const game_production::AssetAccess*) { return gGroundStampValue; }
+}  // namespace
+
+RM_TEST(TerrainGround_WeatherKeepsCellHeightsUntilTheCameraOrGroundChanges) {
+    Terrains().Clear();
+    Scene s = NewScene();
+    s.SetSettingTypes({&reflect::TypeOf<climate::ClimateSettings>(), &reflect::TypeOf<weather::Weather>()});
+    climate::ClimateSettings& c = *s.Setting<climate::ClimateSettings>();
+    c.temperature = 6.f;  // 0 m で 6 ℃ (雨)、1500 m で -3 ℃ (雪)
+    c.lapse = 0.6f;
+    // 地図のマス (0, 0) の雪の割合 (カメラ `eye`)。
+    const auto snowAt = [&](const RuntimeRegistry& reg, Vec3 eye) {
+        weather::Weather ask;
+        const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+        if (places.empty() || !places[0].item->cells) return -1.f;
+        places[0].item->cells(ask, s, &reg, nullptr, eye, weather::kWetMapCell);
+        const int i = -ask.placeFirstX, j = -ask.placeFirstZ;
+        if (i < 0 || i >= weather::kWetMapCells || j < 0 || j >= weather::kWetMapCells) return -1.f;
+        return ask.placeCells[static_cast<size_t>(j * weather::kWetMapCells + i)].snow;
+    };
+    static const game_x_3d::GroundInfo kStamped{&CountingGround, &CountingStamp};
+    RuntimeRegistry stamped;
+    weather_x_climate::RegisterRuntime(stamped);
+    stamped.Contribute(game_x_3d::kGroundPoint, kStamped);
+    gGroundAsked = 0;
+    gGroundHeight = 1500.f;
+    CHECK(snowAt(stamped, {0.5f, 0.f, 0.5f}) == 1.f && gGroundAsked == 1);
+    CHECK(snowAt(stamped, {0.5f, 0.f, 0.5f}) == 1.f && gGroundAsked == 1);           // (同じ: 聞かない)
+    CHECK(snowAt(stamped, {0.6f, 900.f, 0.7f}) == 1.f && gGroundAsked == 1);         // (同じマスの中で動いた・上下した: 聞かない)
+    CHECK(snowAt(stamped, {0.5f + 3 * weather::kWetMapCell, 0.f, 0.5f}) == 1.f && gGroundAsked == 2);  // (マスをまたいだ)
+    gGroundHeight = 0.f;
+    ++gGroundStampValue;  // (地面が変わった: 印も変わる)
+    CHECK(snowAt(stamped, {0.5f + 3 * weather::kWetMapCell, 0.f, 0.5f}) == 0.f && gGroundAsked == 3);
+    static const game_x_3d::GroundInfo kPlain{&CountingGround};
+    RuntimeRegistry plain;
+    weather_x_climate::RegisterRuntime(plain);
+    plain.Contribute(game_x_3d::kGroundPoint, kPlain);
+    CHECK(!game_x_3d::GroundStamp(&plain, s, nullptr));
+    gGroundAsked = 0;
+    snowAt(plain, {0.5f, 0.f, 0.5f});
+    snowAt(plain, {0.5f, 0.f, 0.5f});
+    CHECK(gGroundAsked == 2);  // (印が無い: 毎回)
+    // 地形: 置いた台地 (1500 m) の上は雪。同じ置き場の地形を低い物に替えると (読み直し・Undo と同じ Replace)、同じマスでも雨。
+    RuntimeRegistry terrain;
+    weather_x_climate::RegisterRuntime(terrain);
+    game_x_terrain::RegisterRuntime(terrain);
+    const TerrainData plateau = MakeTerrain({1.f, 1, 1, -50.f, 150.f}, [](int, int) { return 0.f; });
+    PlaceTerrain(s, plateau, "abcdefabcdefabcdefabcdefabcdef13", {0.f, 1500.f, 0.f});
+    const std::optional<uint64_t> before = game_x_3d::GroundStamp(&terrain, s, nullptr);
+    CHECK(before && before == game_x_3d::GroundStamp(&terrain, s, nullptr));
+    CHECK(snowAt(terrain, {20.5f, 0.f, 20.5f}) == 1.f);
+    game_x_terrain::StoredTerrain* stored = Terrains().Loaded(AssetRef{"abcdefabcdefabcdefabcdefabcdef13"});
+    CHECK(stored != nullptr);
+    if (stored) {
+        game_x_terrain::TerrainStore::Replace(*stored, MakeTerrain({1.f, 1, 1, -1600.f, 150.f}, [](int, int) { return -1500.f; }));
+        CHECK(game_x_3d::GroundStamp(&terrain, s, nullptr) != before);
+        CHECK(snowAt(terrain, {20.5f, 0.f, 20.5f}) == 0.f);  // (地面は 0 m: 6 ℃ で雨)
+    }
+    Terrains().Clear();
+}
+
 // 段階 7: エディターの「はじめから積もっている雪」の見本 (天候の口の cells) も、Play と同じくマスの地面の高さで聞く。気候のタブが
 // 気温を地面の高さで見せるための口 rm_engine.climate.ground (気候 × 3D が答える): 地形の上は地面の高さ、外は答え無し。
 RM_TEST(TerrainGround_EditorSnowPreviewAndClimateMapAskTheGround) {
@@ -625,6 +698,72 @@ RM_TEST(TerrainPhysics_CellMaterialIsTheDominantLayerAndScriptsReadLayers) {
     const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 2, 0);
     TerrainData fewer = t;
     CHECK(RemoveLayer(fewer, 2) && terrain_x_physics::ChunkGridVersion(fewer, 2, 0) != version);
+    Terrains().Clear();
+}
+
+// 光線の当たりの地面の種類 (材質の名前 = 層の名前): 物理の Raycast / SphereCast と、スクリプトの物理の版 7 (raycastMaterial: 番号・
+// 名前・短い入れ物で切る・自分を除く)。部品のコライダーの箱は -1 と空。版 1〜6 の表もそのまま出ている (古いスクリプト)。層の名前を
+// 変えると区画の形の版が変わる (名前も作り直す)。
+RM_TEST(TerrainPhysics_RayHitTellsTheGroundKind) {
+    Terrains().Clear();
+    TerrainData t = MakeTerrain({1.f, 2, 1, -50.f, 150.f}, [](int, int) { return 2.f; });
+    CHECK(AddLayer(t, "草地") == 2);
+    BrushSettings b;
+    b.soft = 0.f;
+    b.strength = 1.f;
+    b.radius = 6.f;
+    b.layer = 2;
+    ApplyStamp(t, BrushTool::Paint, b, false, {20.f, 20.f});
+    const physics::StaticGeometry g0 = terrain_x_physics::ChunkGeometry(t, 0, 0);
+    CHECK(g0.materialNames.size() == 2 && g0.materialNames[0] == "土" && g0.materialNames[1] == "草地");
+    const Vec3 origin{-30.f, 1.f, 12.f};
+    Scene s = NewScene();
+    PlaceTerrain(s, t, "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1", origin);
+    const int box = s.Create("箱");
+    Add<space3d::Transform>(s, box).position = {origin.x + 100.f, origin.y + 10.f, origin.z + 30.f};
+    Add<physics::Collider>(s, box).size = {2.f, 2.f, 2.f};
+    RuntimeRegistry registry;
+    terrain_x_physics::RegisterRuntime(registry);
+    physics::PhysicsWorld& w = physics::WorldOf(s);
+    Run(w, s, registry, 1);
+    const auto down = [&](float x, float z) { return w.Raycast({origin.x + x, 100.f, origin.z + z}, {0, -1, 0}, 300.f); };
+    const auto grass = down(20.5f, 20.5f), soil = down(5.5f, 5.5f), onBox = down(100.f, 30.f);
+    CHECK(grass && soil && onBox && onBox->entity == box);
+    if (grass && soil && onBox) {
+        CHECK(grass->material == 1 && grass->materialName == "草地" && soil->material == 0 && soil->materialName == "土");
+        CHECK(onBox->material == -1 && onBox->materialName.empty());
+    }
+    const auto ball = w.SphereCast({origin.x + 20.5f, 50.f, origin.z + 20.5f}, {0, -1, 0}, 0.3f, 100.f);
+    CHECK(ball && ball->materialName == "草地");
+    // スクリプト (版 8)。
+    game_production::ScriptWorld world;
+    world.scene = &s;
+    const auto& part = physics::ScriptPhysicsPart8();
+    CHECK(std::string(part.name) == RM_PART_PHYSICS && part.version == RM_PART_PHYSICS_VERSION8 && physics::ScriptPhysicsPart7().version == 7u);
+    const auto* api = static_cast<const RmPhysicsApi8*>(part.table);
+    const float from[3] = {origin.x + 20.5f, 100.f, origin.z + 20.5f}, dir[3] = {0, -1, 0};
+    RmRayHit hit{};
+    int32_t material = -7;
+    char name[64] = {};
+    uint32_t length = 0;
+    CHECK(api->raycastMaterial(&world, from, dir, 300.f, 0, &hit, &material, name, sizeof(name), &length) == 1);
+    CHECK(material == 1 && std::string(name) == "草地" && length == std::string("草地").size() && Near(hit.point[1], origin.y + 2.f, 0.05f));
+    char tiny[4] = {'x', 'x', 'x', 'x'};
+    CHECK(api->raycastMaterial(&world, from, dir, 300.f, 0, &hit, &material, tiny, sizeof(tiny), &length) == 1 && tiny[3] == '\0' &&
+          length == std::string("草地").size());  // (切って 0 で終える。長さは全部)
+    const float overBox[3] = {origin.x + 100.f, 100.f, origin.z + 30.f};
+    CHECK(api->raycastMaterial(&world, overBox, dir, 300.f, 0, &hit, &material, name, sizeof(name), &length) == 1);
+    CHECK(hit.entity == static_cast<uint64_t>(box) && material == -1 && name[0] == '\0' && length == 0);
+    CHECK(api->raycastMaterial(&world, overBox, dir, 300.f, static_cast<uint64_t>(box), &hit, &material, name, sizeof(name), &length) == 1 &&
+          hit.entity != static_cast<uint64_t>(box) && material == 0 && std::string(name) == "土");  // (箱を除く: 下の地面)
+    const float up[3] = {0, 1, 0};
+    material = 5;
+    CHECK(api->raycastMaterial(&world, from, up, 300.f, 0, &hit, &material, name, sizeof(name), &length) == 0 && material == 5);
+    // 層の名前を変えると形の版が変わる。
+    const uint64_t version = terrain_x_physics::ChunkGridVersion(t, 0, 0);
+    TerrainData renamed = t;
+    renamed.layers[1].name = "芝";
+    CHECK(terrain_x_physics::ChunkGridVersion(renamed, 0, 0) != version);
     Terrains().Clear();
 }
 

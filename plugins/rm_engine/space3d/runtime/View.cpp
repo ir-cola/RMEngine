@@ -318,6 +318,13 @@ void Pan(OrbitView& v, float dx, float dy, float viewHeight) {
 
 void Dolly(OrbitView& v, float notches) { v.distance = std::clamp(v.distance * std::pow(0.85f, notches), 0.05f, 10000.f); }
 
+void Advance(OrbitView& v, float meters) {
+    if (!std::isfinite(meters)) return;
+    const Vec3 eye = v.Eye() + v.Forward() * meters;
+    v.distance = std::clamp(v.distance - meters, kNearestPivot, 10000.f);
+    v.pivot = eye + v.Forward() * v.EyeDistance();
+}
+
 void ZoomAt(OrbitView& v, float notches, float ndcX, float ndcY, float aspect) {
     if (!v.orthographic) {
         Dolly(v, notches);

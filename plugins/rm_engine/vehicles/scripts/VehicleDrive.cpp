@@ -4,6 +4,8 @@
 // RM-TEMPLATE-END
 #include "VehicleDrive.h"
 
+#include "RM3D.h"
+#include "RMPhysics.h"
 #include "RMVehicle.h"
 
 #include <format>
@@ -16,10 +18,12 @@ void VehicleDrive::BeginPlay(rm::Entity self) {
     throttle = 0;
     toldNoVehicle = false;
     toldMoving = false;
+    overTime = 0;
     rm::Log::Info(std::format("乗り物の操作: 「{}」を運転します", self.Name()));
 }
 
 void VehicleDrive::Tick(rm::Entity self, float dt) {
+    Upright(self, dt);
     if (rm::Vehicle::GetState(self).kind == rm::Vehicle::Kind::Airplane) {
         Fly(self, dt);
         return;
@@ -73,6 +77,25 @@ void VehicleDrive::Fly(rm::Entity self, float dt) {
         rm::Log::Info(std::format("乗り物の操作: 「{}」が飛び立ちました", self.Name()));
         toldMoving = true;
     }
+}
+
+// ひっくり返った (上が 70 度より傾いた) まま止まっている: uprightAfter 秒で、上から見た向きだけ残して起こし、1 m 持ち上げる
+// (動きは止める)。タイヤか脚で落ちて立つ。自転車は人が乗っている時だけ (降りて倒れたのはそのまま: 部品の「支える」)。
+void VehicleDrive::Upright(rm::Entity self, float dt) {
+    const rm::Vehicle::State st = rm::Vehicle::GetState(self);
+    rm::Transform3D at(self);
+    const bool parked = st.kind == rm::Vehicle::Kind::Bicycle && !st.driver.Valid();
+    const bool over = st.running && !parked && at.Up().y < 0.34f && st.speed > -1.0f && st.speed < 1.0f;
+    overTime = (uprightAfter > 0 && over) ? overTime + dt : 0.0f;
+    if (overTime < uprightAfter || uprightAfter <= 0) return;
+    overTime = 0;
+    const rm::Vec3 ahead = at.Forward();
+    const float yaw = (ahead.x * ahead.x + ahead.z * ahead.z) > 1e-6f ? rm::Math::Atan2(ahead.x, ahead.z) * rm::Math::Rad2Deg : at.WorldRotation().y;
+    at.SetWorldRotation({0, yaw, 0});
+    at.SetWorldPosition(at.WorldPosition() + rm::Vec3{0, 1.0f, 0});
+    rm::Physics::SetVelocity(self, {0, 0, 0});
+    rm::Physics::SetAngularVelocity(self, {0, 0, 0});
+    rm::Log::Info(std::format("乗り物の操作: 「{}」がひっくり返ったので起こしました", self.Name()));
 }
 
 }  // namespace rm::vehicles

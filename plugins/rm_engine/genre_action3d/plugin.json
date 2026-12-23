@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "genre_action3d",
+  "displayName": "ジャンル: 3D アクション",
+  "version": "0.0.1",
+  "software": [
+    "game"
+  ],
+  "requires": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_x_3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_ui"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    }
+  ]
+}

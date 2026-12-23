@@ -2,12 +2,14 @@
 
 #include "base/Json.h"
 #include "base/Log.h"
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/FrameStep.h"
 #include "core/pak/Pak.h"
 #include "core/reflect/Data.h"
 #include "game/Splash.h"
 #include "platform/Crypto.h"
+#include "platform/GpuProfiler.h"
 #include "platform/Shell.h"
 #include "platform/Window.h"
 
@@ -93,7 +95,8 @@ void InstallLog(const std::filesystem::path& folder) {
 
 class Frame final : public Host, public platform::WindowListener {
 public:
-    Frame(const RmGameImage& image, bool smoke) : image_(image), smoke_(smoke), folder_(platform::ExeDirectory()) {}
+    Frame(const RmGameImage& image, bool smoke, int benchFrames)
+        : image_(image), smoke_(smoke || benchFrames > 0), bench_(std::clamp(benchFrames, 0, static_cast<int>(profile::kHistory) - 10)), folder_(platform::ExeDirectory()) {}
 
     int Run() {
         InstallLog(folder_);
@@ -155,12 +158,17 @@ public:
         int frames = 0;
         double smokeTime = 0;  // --smoke: 進めたゲームの時間 (秒)
         constexpr double kSmokeSeconds = 0.1;
+        int benchSeen = 0;      // --bench: 描いたコマ
+        double benchStart = 0;  // --bench: 計り始めた時刻 (begun からの秒)
         while (!quit_) {
-            MSG msg;
-            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-                if (msg.message == WM_QUIT) quit_ = true;
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+            {
+                RM_PROFILE("窓の知らせ", profile::Category::Editor);
+                MSG msg;
+                while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                    if (msg.message == WM_QUIT) quit_ = true;
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
             }
             if (quit_) break;
             // 最小化中: 何も見えないので、描きも鳴らしもしない。メッセージを待つ (ループでコアを
@@ -175,25 +183,43 @@ public:
             // ドラッグした、PC が忙しい) があっても、ものが飛ばない。ブレークポイントで止まった後は 1 コマ分。
             const double dt = PlayStep(std::chrono::duration<double>(now - last).count(), IsDebuggerPresent() != FALSE, display_.targetFps);
             last = now;
-            game_->Update(dt);
+            if (bench_ > 0) {
+                // --bench: 始めの kBenchWarm コマ (読み込み・物理の世界を作る) を飛ばしてから、時間の内訳を記録する。
+                if (benchSeen == kBenchWarm) {
+                    profile::Clear();
+                    profile::SetRecording(true);
+                    benchStart = std::chrono::duration<double>(now - begun).count();
+                }
+                platform::GpuProfiler::Get().BeginFrame(gfx_.D3D(), gfx_.D3DContext(), profile::NewFrame());
+            }
+            {
+                RM_PROFILE("ゲームを進める", profile::Category::Systems);
+                game_->Update(dt);
+            }
             smokeTime += dt;
             if (!DrawFrame()) {
                 if (!Recover()) return Fail("描けませんでした (GPU が失われ、作り直せませんでした)");
                 continue;
             }
-            // vsync なし: 1 秒に目標のフレーム数を超えない。
-            if (!display_.vsync && display_.targetFps > 0) {
+            if (bench_ > 0 && ++benchSeen >= kBenchWarm + bench_) {
+                BenchReport(std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count() - benchStart);
+                break;
+            }
+            // vsync なし: 1 秒に目標のフレーム数を超えない (--bench は待たない: 1 コマの重さを計る)。
+            if (!display_.vsync && display_.targetFps > 0 && bench_ == 0) {
                 using Seconds = std::chrono::duration<double>;
                 due = NextFrameDue(due, Seconds(std::chrono::steady_clock::now() - begun).count(), 1.0 / display_.targetFps);
                 WaitUntil(begun + std::chrono::duration_cast<std::chrono::steady_clock::duration>(Seconds(due)));
             }
             // --smoke: 5 フレーム描き、ゲームの時間も 0.1 秒は進める (速い PC だと 5 フレームが 20 ms ほどで終わり、
             // 物理の固定の刻みが 1 度も来ないことがあった: 2026-11-28 check_export の game_tilemap)。
-            if (smoke_ && ++frames >= 5 && smokeTime >= kSmokeSeconds) break;
+            if (smoke_ && bench_ == 0 && ++frames >= 5 && smokeTime >= kSmokeSeconds) break;
         }
         game_->Stop();
         ReleaseCursor();
-        if (smoke_) {
+        if (bench_ > 0) {
+            log::Info("ゲームを終わりました (--bench)");
+        } else if (smoke_) {
             log::Info("ゲームを終わりました (--smoke: {} フレーム描けました)", frames);
         } else {
             log::Info("ゲームを終わりました");
@@ -203,7 +229,12 @@ public:
     }
 
     // --- Host -------------------------------------------------------------------------------------
-    std::optional<std::string> Read(std::string_view path, std::string* error) const override { return pak_.Read(path, error); }
+    std::optional<std::string> Read(std::string_view path, std::string* error) const override {
+        RM_PROFILE("アセットのファイルを読む", profile::Category::Systems);
+        std::optional<std::string> out = pak_.Read(path, error);
+        if (profile::Recording()) profile::Note("ファイルを読んだ (KB)", out ? static_cast<float>(out->size()) / 1024.f : 0.f);
+        return out;
+    }
     const RuntimeRegistry& Registry() const override { return registry_; }
     platform::Gfx& Graphics() override { return gfx_; }
     std::filesystem::path Folder() const override { return folder_; }
@@ -575,15 +606,26 @@ private:
         dc->SetTransform(D2D1::Matrix3x2F::Identity());
         dc->Clear(D2D1::ColorF(0, 0, 0, 1));
         const float scale = target_.Dpi() / 96.f;
-        game_->Draw(dc, static_cast<float>(target_.Width()) / scale, static_cast<float>(target_.Height()) / scale);
-        const HRESULT hr = dc->EndDraw();
+        HRESULT hr = S_OK;
+        {
+            RM_PROFILE("ゲームを描く", profile::Category::Draw);
+            game_->Draw(dc, static_cast<float>(target_.Width()) / scale, static_cast<float>(target_.Height()) / scale);
+            RM_PROFILE("2D の描画を GPU へ送る (EndDraw)", profile::Category::Draw);
+            hr = dc->EndDraw();
+        }
+        if (bench_ > 0) platform::GpuProfiler::Get().EndFrame();  // (Direct2D の分も流した後)
         drawing_ = false;
         if (hr == D2DERR_RECREATE_TARGET) return false;
         if (FAILED(hr) && !toldDraw_) {
             log::Warn("描画が失敗しました (0x{:08X})。この後は書きません", static_cast<uint32_t>(hr));
             toldDraw_ = true;
         }
-        if (target_.Present(display_.vsync ? 1u : 0u)) return true;
+        bool shown = false;
+        {
+            RM_PROFILE("画面に出す", profile::Category::Wait);
+            shown = target_.Present(display_.vsync && bench_ == 0 ? 1u : 0u);  // (--bench は垂直同期を待たない)
+        }
+        if (shown) return true;
         return !gfx_.Lost();  // (Present が別の理由で失敗した: 次のフレームでもう一度やる)
     }
 
@@ -607,6 +649,26 @@ private:
         SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
     }
 
+    // --bench: 記録を閉じ、GPU の結果 (何コマか遅れて届く) を待ってから、「計測:」の行を game.log に書く
+    // (エディターの Play の計測 tools/bench_play.ps1 と同じ形)。seconds: 計ったコマの時間の合計。
+    void BenchReport(double seconds) {
+        profile::NewFrame();  // (最後のコマを履歴に入れる)
+        profile::SetRecording(false);
+        for (int i = 0; i < 50; ++i) {
+            gfx_.D3DContext()->Flush();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            platform::GpuProfiler::Get().BeginFrame(gfx_.D3D(), gfx_.D3DContext(), 0);  // (届いた結果を読むだけ)
+            const auto& h = profile::History();
+            if (!h.empty() && h.back().gpuMs >= 0) break;
+        }
+        std::vector<const profile::Frame*> frames;
+        for (const profile::Frame& f : profile::History()) frames.push_back(&f);
+        log::Info("計測: 窓の中 {} x {} (ピクセル)", target_.Width(), target_.Height());
+        for (const std::string& line : profile::ReportHead(frames, bench_, seconds * 1000.0 / bench_)) log::Info("計測: {}", line);
+        for (const std::string& line : profile::ReportBody(frames)) log::Info("計測: {}", line);
+        platform::GpuProfiler::Get().Release();
+    }
+
     int Fail(const std::string& why) {
         if (game_ && started_) game_->Stop();  // (スクリプトの EndPlay など)
         started_ = false;
@@ -617,6 +679,8 @@ private:
 
     const RmGameImage& image_;
     bool smoke_ = false;
+    int bench_ = 0;  // --bench N: 計るコマの数 (0: 計らない)
+    static constexpr int kBenchWarm = 60;
     std::filesystem::path folder_;
     std::string error_, title_;
     RuntimeRegistry registry_;
@@ -648,8 +712,8 @@ private:
 
 }  // namespace
 
-int Run(const RmGameImage& image, bool smoke) {
-    Frame frame(image, smoke);
+int Run(const RmGameImage& image, bool smoke, int benchFrames) {
+    Frame frame(image, smoke, benchFrames);
     return frame.Run();
 }
 

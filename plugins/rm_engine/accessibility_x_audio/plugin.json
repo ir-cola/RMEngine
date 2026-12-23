@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "accessibility_x_audio",
+  "displayName": "アクセシビリティ × 音",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "accessibility" },
+  "requires": [
+    { "author": "rm_engine", "name": "accessibility" },
+    { "author": "rm_engine", "name": "game_x_audio" },
+    { "author": "rm_engine", "name": "game_production" }
+  ]
+}

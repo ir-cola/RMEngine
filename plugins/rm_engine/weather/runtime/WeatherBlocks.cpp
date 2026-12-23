@@ -9,10 +9,13 @@ void WeatherBlocksOf(const game_production::Scene& scene, std::span<const int> m
                      const std::function<const space3d::GpuMesh*(int entity)>& modelOf, std::vector<space3d::MapShape>& out) {
     out.clear();
     if (!world || !modelOf) return;
+    // (並べて二分探索: 動く物が多くても物の数の 2 乗にならない - docs/FIX_LIST.md 1)
+    std::vector<int> sorted(movers.begin(), movers.end());
+    std::sort(sorted.begin(), sorted.end());
     auto moves = [&](int id) {
         // そのものか、祖先のどれかが動く (キャラクターの子の見た目のモデル)。親の輪があっても止まる。
         for (int step = 0; id != 0 && step < 256; ++step) {
-            if (std::find(movers.begin(), movers.end(), id) != movers.end()) return true;
+            if (std::binary_search(sorted.begin(), sorted.end(), id)) return true;
             const game_production::SceneEntity* e = scene.Find(id);
             if (!e) break;
             id = e->data.parent;

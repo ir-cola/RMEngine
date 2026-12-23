@@ -40,6 +40,7 @@
     <ClCompile Include="base\Log.cpp" />
     <ClCompile Include="base\Profiler.cpp" />
     <ClCompile Include="base\Utf.cpp" />
+    <ClCompile Include="base\BackgroundQueue.cpp" />
     <ClCompile Include="base\WorkQueue.cpp" />
     <ClCompile Include="base\Zip.cpp" />
   </ItemGroup>
@@ -54,6 +55,7 @@
     <ClInclude Include="base\Profiler.h" />
     <ClInclude Include="base\Utf.h" />
     <ClInclude Include="base\Version.h" />
+    <ClInclude Include="base\BackgroundQueue.h" />
     <ClInclude Include="base\WorkQueue.h" />
     <ClInclude Include="base\Zip.h" />
   </ItemGroup>

@@ -18,6 +18,9 @@ bool Pose2D(const game_production::Scene& scene, int entity, game_production::Po
 // ゴースト (game_production の Ghost.h): 世界での位置・回転・大きさを読む / その値に置く (PlaceInfo)。
 bool GhostRead2D(const game_production::Scene& scene, int entity, game_production::GhostPose& out);
 bool GhostWrite2D(game_production::Scene& scene, int entity, const game_production::GhostPose& pose);
+// ヒットストップの震え (game_production の LocalTime.h): Transform 2D の位置 (親から見た。x, y) を読む / 書く (PlaceInfo)。
+bool LocalPosition2D(const game_production::Scene& scene, int entity, Vec3& out);
+bool SetLocalPosition2D(game_production::Scene& scene, int entity, Vec3 position);
 // エンティティのワールド行列 (親の Transform 2D をたどる)。
 space2d::Mat3 WorldMatrix2D(game_production::Scene& scene, int entity);
 

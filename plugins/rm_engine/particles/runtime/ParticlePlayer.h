@@ -59,6 +59,7 @@ std::shared_ptr<const ModuleSource> BuiltinLookup(const ParticleModule& m, std::
 // このフレームに粒が当たる相手 (CollideShapes / CollideDepth); null: 無し。
 struct CollisionWorld {
     std::span<const CollisionShape> shapes;  // ワールドにあるコライダーの形
+    std::span<const GravityFieldGpu> gravity;  // ワールドにある重力の場 (力 モジュールの「重力の場に従う」。並べ方は GravityFieldGpu)
     // 絵の直近のフレームの深度 (レンダラーの ExtraDrawContext::depth) と、それを描いたカメラ;
     // null: 当たる深度が無い。
     ID3D11ShaderResourceView* depth = nullptr;
@@ -137,6 +138,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Buffer> shapes_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shapesView_;
     size_t shapesCapacity_ = 0;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> gravity_;  // 重力の場 (t8)
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> gravityView_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> collideCb_;
 };
 

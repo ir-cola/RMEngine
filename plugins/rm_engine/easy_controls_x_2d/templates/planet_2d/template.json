@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "planet_2d",
+  "path": [
+    "game",
+    "2d",
+    "planet"
+  ],
+  "name": "小さな星の見本 (2D)",
+  "description": "重力の場 (点) のある円い星のまわりを、簡易移動 (2D 横から) で一周歩ける見本。矢印か AD で歩き、Space で跳びます。カメラ (簡易カメラ (2D)) もプレイヤーの上へ遅れて回ります。箱は「体の上を重力に合わせる」で起き上がります。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 21,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    },
+    {
+      "author": "rm_engine",
+      "name": "easy_controls"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "5e8c3a7f1b2d4c9e8a6f0d3b7c1e2a94"
+            ],
+            "open": "5e8c3a7f1b2d4c9e8a6f0d3b7c1e2a94"
+          }
+        }
+      }
+    ]
+  }
+}

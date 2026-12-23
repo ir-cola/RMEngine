@@ -54,6 +54,9 @@ struct Rigidbody {
     // 2026-12-10 (docs/NEXT_DESIGN.md 12 章)。既定は今までの Jolt の上限と同じ。
     RM_PROPERTY(Edit, Label="回る速さの上限 (度/秒)", Tooltip="これより速くは回りません。剣やプロペラが速く回りすぎて薄い壁を抜けるときに下げます", Min=1, Max=100000)
     float maxAngularSpeed = 2700.f;
+    // 2026-12-17 (docs/GRAVITY.md 3-b。TestEngine の「引力を下方向に」の向き合わせ)。
+    RM_PROPERTY(Edit, Label="体の上を重力に合わせる", Tooltip="体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。動く剛体だけ (2D の物は平面の中で回ります)") bool alignToGravity = false;
+    RM_PROPERTY(Edit, Label="合わせる速さ (度/秒)", Min=1, Max=100000, ShowIf="alignToGravity") float alignSpeed = 180.f;
 };
 
 RM_ENUM(Label="形")
@@ -127,6 +130,79 @@ struct Character {
     RM_PROPERTY(Edit, Label="登れる段差", Tooltip="この高さまでの段は歩いて上がります", Min=0, Max=10) float stepHeight = 0.3f;
     RM_PROPERTY(Edit, Label="重力の倍率", Min=-100, Max=100) float gravityScale = 1.f;
     RM_PROPERTY(Edit, Label="質量 (kg)", Tooltip="ほかの物を押す強さ", Min=0.1, Max=100000) float mass = 70.f;
+    // 2026-12-17 (docs/GRAVITY.md 3-c)。重力の場があるシーンだけ使う (無いシーンは上がいつも +Y)。
+    RM_PROPERTY(Edit, Label="上を重力に合わせる速さ (度/秒)", Tooltip="重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは平面の中で回ります", Min=0, Max=100000)
+    float upTurnSpeed = 360.f;
+};
+
+// --- 重力の場 (docs/GRAVITY.md。2026-12-17) -----------------------------------------------------------------------
+// 場所ごとに重力の向きと強さを変える (星のまわりを歩く・筒の内側・天井を歩く部屋)。計算は Gravity.h の GravityAt。
+RM_ENUM(Label="重力の場の働き")
+enum class GravityWork {
+    RM_ITEM(Label="下にする") Down,      // その場の向きを「下」にする (範囲の中の「下にする」の場から 1 つを選ぶ)
+    RM_ITEM(Label="引き寄せる") Pull,    // 力を足す (範囲の中の「引き寄せる」の場は全部足す)
+};
+
+RM_ENUM(Label="重力の場の形")
+enum class GravityShape {
+    RM_ITEM(Label="向き") Direction,  // 決まった向き (場の物と一緒に回る)
+    RM_ITEM(Label="点 (中心へ)") Point,        // 中心へ (球の星)
+    RM_ITEM(Label="線 (軸へ)") Line,       // 軸 (場の物の Y の軸) へ (筒の外側)
+    RM_ITEM(Label="面 (形の面へ)") Surface,      // 同じ物のコライダーの一番近い面へ (でこぼこの星・ドーナツ)
+    RM_ITEM(Label="外へ") Outward,    // 軸か中心から外へ (筒の内側・中が空の球の内側)
+};
+
+RM_ENUM(Label="外へ押す元")
+enum class GravityOutwardFrom {
+    RM_ITEM(Label="軸の線から") Line,
+    RM_ITEM(Label="中心の点から") Point,
+};
+
+RM_ENUM(Label="届く範囲")
+enum class GravityReach {
+    RM_ITEM(Label="球") Sphere,
+    RM_ITEM(Label="箱") Box,
+    RM_ITEM(Label="カプセル") Capsule,
+    RM_ITEM(Label="どこまでも") Everywhere,
+};
+
+RM_ENUM(Label="弱まり方")
+enum class GravityFalloff {
+    RM_ITEM(Label="範囲の中だけ一定") Constant,
+    RM_ITEM(Label="距離の 2 乗で弱まる") InverseSquare,
+};
+
+// 2026-12-17 (docs/GRAVITY.md 6 章・G3)。同じ優先度の「下にする」の場が重なったとき。一番近い場の欄で決まる。
+RM_ENUM(Label="重なったときの混ぜ方")
+enum class GravityBlend {
+    RM_ITEM(Label="近い方だけ") Nearest,      // TestEngine と同じ (真ん中で向きが切り替わる)
+    RM_ITEM(Label="距離で混ぜる") Distance,   // 近い場ほど強く (重み = 1 / 距離²)。真ん中でなめらかに変わる
+    RM_ITEM(Label="足す") Add,                // 重力を足す (2 つの星の真ん中では打ち消し合う)
+};
+
+RM_STRUCT(Label="重力の場")
+struct GravityField {
+    RM_PROPERTY(Edit, Label="有効", Tooltip="オフ: 効かない。スクリプトで入り切りできます (rm::Physics::SetGravityFieldEnabled。重力の向きを変えるスイッチ)") bool enabled = true;
+    RM_PROPERTY(Edit, Label="働き", Tooltip="下にする: その場の向きを下にする (重なったら 1 つを選ぶ: 優先度が大きい物 → 範囲のある物 → 近い物)。引き寄せる: 力を足す (重なったら全部足す)。どちらでも、場の範囲に入るとシーンの重力は消えます")
+    GravityWork work = GravityWork::Down;
+    RM_PROPERTY(Edit, Label="形", Tooltip="向き: 決まった向き / 点: 中心へ (球の星) / 線: 軸 (Y) へ (筒の外側) / 面: 同じ物のコライダーの一番近い面へ (でこぼこの星) / 外へ: 軸か中心から外へ (筒の内側)")
+    GravityShape shape = GravityShape::Point;
+    RM_PROPERTY(Edit, Label="向き", Tooltip="重力の向き (この物から見て。物と一緒に回ります。長さは何でもよい)。(0, -1, 0): 下へ", ShowIf="shape=Direction") Vec3 direction{0, -1, 0};
+    RM_PROPERTY(Edit, Label="外へ押す元", Tooltip="軸の線から: 筒の内側を歩く / 中心の点から: 中が空の球の内側を歩く", ShowIf="shape=Outward")
+    GravityOutwardFrom outwardFrom = GravityOutwardFrom::Line;
+    RM_PROPERTY(Edit, Label="届く範囲", Tooltip="この中だけ効きます (この物の位置と向きに置き、Transform の大きさを掛けます)。どこまでも: シーンのどこでも") GravityReach reach = GravityReach::Sphere;
+    RM_PROPERTY(Edit, Label="範囲の半径 (m)", Tooltip="球・カプセルの範囲の半径", Min=0.001, Max=1000000, ShowIf="reach=Sphere|Capsule") float radius = 10.f;
+    RM_PROPERTY(Edit, Label="範囲の大きさ (m)", Tooltip="箱の範囲の幅・高さ・奥行き", Min=0.001, Max=1000000, ShowIf="reach=Box") Vec3 size{20, 20, 20};
+    RM_PROPERTY(Edit, Label="範囲の高さ (m)", Tooltip="カプセルの範囲の端から端まで (Y の向き)", Min=0.001, Max=1000000, ShowIf="reach=Capsule") float height = 20.f;
+    RM_PROPERTY(Edit, Label="強さ (m/s²)", Tooltip="9.81: 地球と同じ。距離の 2 乗で弱まるときは、近くの一番強い所の強さ", Min=0, Max=10000) float strength = 9.81f;
+    RM_PROPERTY(Edit, Label="弱まり方", Tooltip="距離の 2 乗で弱まる: 元 (中心・軸・面) から離れるほど弱く、範囲の縁で「縁での強さの割合」になります。形「向き」と範囲「どこまでも」は弱まりません")
+    GravityFalloff falloff = GravityFalloff::Constant;
+    RM_PROPERTY(Edit, Label="縁での強さの割合", Tooltip="範囲の縁での強さ ÷ 強さ (0.25: 縁で 4 分の 1)", Min=0.0001, Max=1, Step=0.01, ShowIf="falloff=InverseSquare") float edgeRatio = 0.25f;
+    RM_PROPERTY(Edit, Label="優先度", Tooltip="「下にする」の場が重なったとき、大きいほうを使います", Min=-1000, Max=1000) int priority = 0;
+    RM_PROPERTY(Edit, Label="重なったときの混ぜ方", Tooltip="同じ優先度の「下にする」の場が重なった所の重力。一番近い場のこの欄で決まります", ShowIf="work=Down")
+    GravityBlend blend = GravityBlend::Nearest;
+    RM_PROPERTY(Edit, Label="境目でなめらかに (m)", Tooltip="範囲の縁の手前のこの幅で、この場の重力から外の重力 (ほかの場・シーンの重力) へ少しずつ移ります。0: 縁で切り替わる", Min=0, Max=100000, ShowIf="reach=Sphere|Box|Capsule")
+    float edgeBlend = 0.f;
 };
 
 }  // namespace rm::physics

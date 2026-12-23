@@ -6,6 +6,7 @@
 //   DefaultsOf / SwitchKind  種類ごとの初めの値・インスペクターで種類を変えた時に初めのままの欄を新しい種類の値に
 //   SuspensionDirection / MountOf  サスペンションの向き (バイクのキャスター角) と付け根 (物理とシーンビューの線が同じ式を使う)
 //   FlightOf      飛行機に毎刻み加える力と回す速さの変わり方 (推力・揚力・抗力・舵。遊びやすい / 本物に近い)
+//   PedalForceOf / BicycleHolds / CadenceOf  自転車のこぐ力と空気の抵抗・止まったときに支えるか・こぐ速さ
 
 #include "base/Math.h"
 #include "rm_engine/vehicles/runtime/Vehicle.h"
@@ -40,7 +41,7 @@ Vehicle DefaultsOf(VehicleKind kind);
 // (自分で変えた欄はそのまま。種類が同じなら何もしない)。
 void SwitchKind(const Vehicle& before, Vehicle& after);
 
-// サスペンションが伸びる向き (乗り物から見た、長さ 1)。真下。バイクのハンドルで向きが変わるタイヤは、キャスター角だけ
+// サスペンションが伸びる向き (乗り物から見た、長さ 1)。真下。バイクと自転車のハンドルで向きが変わるタイヤは、キャスター角だけ
 // 前 (+Z) へ傾ける (下の端が前: フォーク)。
 Vec3 SuspensionDirection(const Vehicle& v, const VehicleWheel& w);
 // サスペンションの付け根 (乗り物から見た): タイヤの中心 (伸びきった時) から、伸びる向きの逆へ長さだけ。
@@ -53,6 +54,7 @@ struct FlightState {
     Vec3 up{0, 1, 0};      // 世界の上 (長さ 1)
     float mass = 1;        // kg
     float gravity = 9.81f; // 重さの加速度の大きさ (m/s²。重力の倍率も掛けたもの)
+    bool landed = false;   // 着地している: タイヤ (脚) が地面に触れてから、機首を上げるまで (遊びやすい: 浮かせない。2026-12-17)
 };
 // 加えるもの (乗り物から見た向き)。
 struct FlightPush {
@@ -61,5 +63,28 @@ struct FlightPush {
 };
 // 部品の値と入力 (throttle・pitch・roll・yaw) から、1 刻みに加える力と角加速度。空気の密度は 1.225 kg/m³。
 FlightPush FlightOf(const Vehicle& v, const FlightState& s);
+
+// 自転車: 1 刻みに前向き (乗り物の +Z) へ加える力 (N)。`pedal`: PedalsFor の前後 (-1..1。+: こぐ / -: 止まってから足で
+// 下がる)。`speed`: 前向きの速さ (m/s)。`driven`: こぐタイヤ (「エンジンで回る」) が地面に触れている。
+//   こぐ    pedal × min(こぐ力の上限, こぐ強さ ÷ 速さ) (人の力はほぼ一定のパワー: 速いほど弱い。坂では重さに負けて遅くなる)
+//   下がる  -|pedal| × こぐ力の上限 × (下がる速さに近づくほど 0 へ)
+//   空気    -k × 速さ × |速さ| (いつも。k は、平らな所でいっぱいにこいで最高速度になる値 = こぐ強さ ÷ 最高速度³)
+float PedalForceOf(const Vehicle& v, float pedal, float speed, bool driven);
+// 自転車を倒れないように支えるか (Jolt のバイクの倒す仕組みを使うか)。どれも、これより速ければ支える: kBalanceSpeed (m/s)。
+//   補助輪    いつも
+//   足をつく  人が乗っている間・まだ誰も乗っていない間 (置いてある自転車 = スタンドで立つ。降りたら倒れる)
+//   本物      乗っている人がこいでいる間 (こぎ出しで倒れない。こがずに遅くなると倒れる)
+inline constexpr float kBalanceSpeed = 1.0f;
+struct BicycleRide {
+    bool ridden = false;     // 人が乗っている
+    bool wasRidden = false;  // この Play で 1 度でも人が乗った
+    bool pedaling = false;   // 前へこいでいる
+    float speed = 0;         // 前向きの速さ (m/s)
+};
+bool BicycleHolds(BicycleSupport support, const BicycleRide& ride);
+// 自転車のこぐ速さ (ペダルの回転数 rpm)。`wheelSpin`: こぐタイヤの回る速さ (rad/s)。こいでいない (空回り) なら 0。
+// ペダルとタイヤの比は kChainRatio (前の歯 42 ÷ 後ろの歯 16 くらい)。
+inline constexpr float kChainRatio = 2.6f;
+float CadenceOf(float wheelSpin, bool pedaling);
 
 }  // namespace rm::vehicles

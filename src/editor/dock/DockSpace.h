@@ -31,6 +31,7 @@ struct PanelType {
     std::string id;       // "core.console" - 保存されるレイアウトのキーでもある
     std::wstring title;   // タブの表示名
     std::function<void(ui::Context&, const ui::Rect&)> draw;
+    std::string help;  // ヘルプのページの ID (HelpPage)。空でなければ、タブの右クリックのメニューに「ヘルプ」
 };
 
 class DockSpace {
@@ -40,6 +41,9 @@ public:
     std::function<void()> onStructureChanged;
     // ドックを表示しているウィンドウを全部再描画する (ドラッグ中は別のウィンドウにガイドが出る)。
     std::function<void()> onRedrawAll;
+    // タブのメニューの「ヘルプ」: そのパネルのヘルプのページ (PanelType::help) を開く。描いている途中で呼ぶので、
+    // 持ち主はレイアウトを変える前にフレームの後へ回すこと。
+    std::function<void(const std::string& page)> onHelp;
 
     void SetPanelTypes(std::vector<PanelType> types) { types_ = std::move(types); }
     const std::vector<PanelType>& PanelTypes() const { return types_; }

@@ -1,0 +1,86 @@
+{
+  "kind": "rm_engine.effect",
+  "format": 1,
+  "effect": {
+    "loop": true,
+    "items": [
+      {
+        "name": "魔法陣",
+        "enabled": true,
+        "kind": "Board",
+        "start": 0,
+        "duration": 2,
+        "facing": "Flat",
+        "shape": "RingLine",
+        "size": {
+          "from": 2.5,
+          "to": 3,
+          "ease": "InOut"
+        },
+        "spin": {
+          "from": 0,
+          "to": 180,
+          "ease": "Linear"
+        },
+        "color": {
+          "from": [
+            0.4,
+            0.8,
+            1,
+            0.9
+          ],
+          "to": [
+            0.4,
+            0.8,
+            1,
+            0.9
+          ],
+          "ease": "Linear"
+        },
+        "offset": [
+          0,
+          0.02,
+          0
+        ]
+      },
+      {
+        "name": "光の柱",
+        "enabled": true,
+        "kind": "Ring",
+        "start": 0,
+        "duration": 2,
+        "facing": "Flat",
+        "radius": {
+          "from": 0.9,
+          "to": 1.1,
+          "ease": "InOut"
+        },
+        "width": {
+          "from": 0.15,
+          "to": 0.15,
+          "ease": "Linear"
+        },
+        "height": {
+          "from": 0.2,
+          "to": 2.5,
+          "ease": "Out"
+        },
+        "color": {
+          "from": [
+            0.5,
+            0.85,
+            1,
+            0.8
+          ],
+          "to": [
+            0.5,
+            0.85,
+            1,
+            0
+          ],
+          "ease": "In"
+        }
+      }
+    ]
+  }
+}

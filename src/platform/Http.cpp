@@ -87,8 +87,12 @@ std::wstring LocalPathOf(const std::string& url) {
     return drive || unc ? Utf8ToWide(url) : std::wstring{};
 }
 
-FetchResult Fetch(const std::string& url, uint64_t maxBytes, std::stop_token stop) {
-    if (const std::wstring local = LocalPathOf(url); !local.empty()) return FromFile(local, maxBytes);
+FetchResult Fetch(const std::string& url, uint64_t maxBytes, std::stop_token stop, const std::function<void(uint64_t got)>& progress) {
+    if (const std::wstring local = LocalPathOf(url); !local.empty()) {
+        FetchResult r = FromFile(local, maxBytes);
+        if (r.body && progress) progress(r.body->size());
+        return r;
+    }
     FetchResult r;
     if (!StartsWithNoCase(url, "http://") && !StartsWithNoCase(url, "https://")) {
         r.fail = FetchResult::Fail::BadUrl;
@@ -153,6 +157,7 @@ FetchResult Fetch(const std::string& url, uint64_t maxBytes, std::stop_token sto
         DWORD got = 0;
         if (!WinHttpReadData(request.h, chunk.data(), avail, &got)) return network();
         body.append(chunk.data(), got);
+        if (progress) progress(body.size());
     }
     r.body = std::move(body);
     return r;

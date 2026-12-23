@@ -88,6 +88,29 @@ float CanvasScale(UiScaleMode mode, Vec2 reference, Vec2 area);
 // セーフエリアの余白を除いた画面 (0 より小さくはならない)。
 UiBox SafeBox(Vec2 screen, Vec2 topLeft, Vec2 bottomRight);
 
+// --- 遊ぶ人の文字の大きさ (docs/ACCESSIBILITY.md 2-e) -----------------------------------------------
+// 値の置き場はゲーム UI (ここ)。書くのはプラグイン「アクセシビリティ」のつなぎ (遊ぶ人の設定) とエディターの UI タブ
+// (「文字の倍率で見る」)。入れないゲームは 1 のまま。キャンバスの倍率 (CanvasScale) とは別: 絵やボタンの大きさは変えない。
+// 入らないとき: ① 折り返す (折り返しの文字) → ②「文字に合わせて伸ばす」の枠は伸びる → ③ それでも入らなければ縮める
+// (元の大きさより小さくはしない。「はみ出したら縮める」の文字は今までどおり)。
+inline constexpr float kTextScaleMin = 0.8f, kTextScaleMax = 2.f;
+// 0.8..2.0 に収める (数でない: 1)。
+float ClampTextScale(float scale);
+void SetTextScale(float scale);
+float TextScale();
+// 描く文字の大きさ: `size` × 倍率 (「大きくしない」の文字は掛けない)。
+float ScaledTextSize(float size, float scale, bool fixed);
+// 入らないときに縮めてよい下限 (倍率を掛けた大きさに対する割合): 「はみ出したら縮める」の文字は 0.05 まで、
+// そうでない文字は元の大きさまで (1 / 倍率。倍率が 1 以下なら 1: 縮めない)。
+float ShrinkFloor(bool shrinkToFit, float scale);
+// 枠を `extra` だけ高くした箱: 下に付く枠 (左下・下・右下・横に伸ばす (下)) は上へ、縦の真ん中に付く枠は上下へ半分ずつ、
+// ほかは下へ。高さは `limit` (親の高さ) を超えない (もう超えている枠はそのまま)。extra <= 0: そのまま。
+UiBox GrowBox(UiBox box, UiAnchor anchor, float extra, float limit);
+// 描いたときに測った文字の高さ (描き手 UiRenderer が覚え、次の BuildUi が「文字に合わせて伸ばす」枠に使う: 1 コマ遅れ)。
+// `width` の幅で折り返したときの高さ。知らない: nullopt。
+void RememberTextHeight(int entity, float width, float height);
+std::optional<float> KnownTextHeight(int entity, float width);
+
 // 配置された UI のもの 1 つ。
 struct UiNode {
     int entity = 0;
@@ -134,6 +157,8 @@ struct UiScreen {
     Vec2 safeTopLeft{0, 0}, safeBottomRight{0, 0};
     // プレイヤーの画面 (game_production::PlayerAreas。空: 分けない - 1P は画面全体)。キャンバスの「プレイヤーの画面」。
     std::vector<game_production::ViewArea> players;
+    // 文字 `entity` を幅 `width` で折り返したときの高さ (「文字に合わせて伸ばす」の枠が使う)。null・nullopt: 伸ばさない。
+    std::function<std::optional<float>(int entity, float width)> textHeight;
 };
 // キャンバスを並べる所 (画面の DIP)。null: このキャンバスは出さない (そのプレイヤーの画面が無い)。
 std::optional<UiBox> CanvasArea(const UiCanvas& canvas, const UiScreen& screen);
@@ -204,10 +229,47 @@ int FirstFocus(const UiTree& tree, int canvas, int preferred);
 // 真ん中があるもののうち一番近いもの (まっすぐ行くほうが、脇へ行くより優先)。なければ `current`
 // そのもの。
 int MoveFocus(const UiTree& tree, int canvas, int current, int dx, int dy);
-// `current` からキー / パッドの 1 歩が行く先 - UI サービスが尋ねるもの: そのボタン自身のリンクの
-// その向き (上 / 下 / 左 / 右で移る先: 配置と配線)。`canvas` の押せるボタンならそれ。そうでなければ
-// MoveFocus (画面でその向きの一番近いボタン。自分で見つける: 設定は要らない)。
+// --- 配線 (移る先の 8 方向: UI_EDITOR 4 章の 2026-12-17 の決定) -----------------------------------
+// 時計回り。上下左右は偶数、斜めは奇数。
+enum class UiDir { Up, UpRight, Right, DownRight, Down, DownLeft, Left, UpLeft };
+inline constexpr int kUiDirCount = 8;
+// (dx, dy: -1 / 0 / 1、両方 0 ではない。画面 Y は下向き) の向き、とその逆。
+UiDir DirOf(int dx, int dy);
+void DirStep(UiDir d, int& dx, int& dy);
+inline UiDir Opposite(UiDir d) { return static_cast<UiDir>((static_cast<int>(d) + 4) % kUiDirCount); }
+inline bool Diagonal(UiDir d) { return static_cast<int>(d) % 2 == 1; }
+// その向きの隣 (左回り / 右回り に 45 度)。
+inline UiDir Turned(UiDir d, int steps) { return static_cast<UiDir>(((static_cast<int>(d) + steps) % kUiDirCount + kUiDirCount) % kUiDirCount); }
+// ボタンのその向きの線 (欄)。
+const EntityRef& LinkOf(const UiButton& b, UiDir d);
+EntityRef& LinkOf(UiButton& b, UiDir d);
+
+// `current` からキー / パッドの 1 歩が行く先 - UI サービスが尋ねるもの (dx, dy は斜めもある)。
+//   1. その向きの線 (`canvas` の押せるボタンのとき)
+//   2. 斜め: 線が無ければ動かない (`current`)
+//   3. 上下左右: 隣の斜めの線。両方あれば、画面でより押した向きにある方 (同じなら近い方)
+//   4. 画面でその向きの一番近いボタン (MoveFocus。自分で見つける: 設定は要らない = 置いた位置で決まる)
+//   5. キャンバスの「端で回り込む」なら、反対側の一番端でその列 (行) に近いボタン (WrapFocus)
 int NextButton(const UiTree& tree, int canvas, int current, int dx, int dy);
+// 端で回り込む先: その向きの逆の一番端 (同じなら、押した向きと横に近いもの)。無ければ `current`。
+int WrapFocus(const UiTree& tree, int canvas, int current, int dx, int dy);
+// キーの (dx, dy) の 1 歩を、斜めの同時押しのために少し待つか: 上下左右で、`current` の隣の斜めに
+// 線 (押せるボタンへの) があるとき。
+bool WaitsForDiagonal(const UiTree& tree, int canvas, int current, int dx, int dy);
+
+// 線を引く / 消すときに書き換える欄 (片道は無い: 必ず往復)。`linkOf(entity, dir)` は今の線 (0: 無し)。
+//   引く (`to` != 0): from の d → to と、to の逆 → from。from の d が前につないでいた相手の戻り
+//   (それが from を指していれば) と、to の逆が前につないでいた相手の d (それが to を指していれば) は消す
+//   (片道を残さない)。
+//   消す (`to` == 0): from の d と、その相手の戻り (from を指していれば)。
+// 値が変わる欄だけ、重ならずに返す。from == to は何もしない。
+struct UiLinkEdit {
+    int entity = 0;
+    UiDir dir = UiDir::Up;
+    int to = 0;  // 0: 消す
+    bool operator==(const UiLinkEdit&) const = default;
+};
+std::vector<UiLinkEdit> WireLinks(const std::function<int(int entity, UiDir d)>& linkOf, int from, UiDir d, int to);
 
 // --- ボタンの見た目 -----------------------------------------------------------------------
 // 状態ごとの見た目 (フォーカスは Hover と同じ。押せない: 使えない)。縁取りのない状態は
@@ -226,6 +288,13 @@ float ButtonScale(const UiButton& b);  // ButtonNow の
 // ボタン自身の画像の、状態ごとの絵 (ボタンの画像の差し替え。画像なしの押した状態: Hover のもの)。
 // その状態に画像がなければ `own`。
 const AssetRef& ButtonImage(const UiButton& b, const AssetRef& own);
+// シーンを始めたときに先に用意する物 (UiRenderer::Preload と Warm): シーンの UI が出しうる絵 (画像と、ボタンの状態ごとの
+// 絵。無効の物・隠れているキャンバスの物も、同じ絵は 1 回) と、使う見た目の効果 (影・発光・ぼかし)。
+struct UiPreload {
+    std::vector<AssetRef> images;
+    bool shadow = false, glow = false, blur = false;
+};
+UiPreload UiPreloadOf(const game_production::Scene& scene);
 
 // ボタンが色をどう塗るか: 掛け合わせ、次に置き換える色 (r g b) へ寄せる。
 struct UiPaint {

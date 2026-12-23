@@ -26,7 +26,7 @@
            DT_POLYREF64: Recast Navigation (RMRecast.vcxproj) の多角形の番号を 64 ビットに (区画の数と多角形の数の上限を広く)。
            Detour の型の大きさが変わるので、これも全プロジェクトで同じにする。 -->
       <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;UNICODE;_UNICODE;JPH_CROSS_PLATFORM_DETERMINISTIC;DT_POLYREF64;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory);$(MSBuildThisFileDirectory)third_party\JoltPhysics;$(MSBuildThisFileDirectory)third_party\RecastNavigation\Recast\Include;$(MSBuildThisFileDirectory)third_party\RecastNavigation\Detour\Include;$(MSBuildThisFileDirectory)third_party\RecastNavigation\DetourCrowd\Include;$(MSBuildThisFileDirectory)third_party\RecastNavigation\DetourTileCache\Include;$(RMRoot)plugins;$(RMRoot)resources;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory);$(MSBuildThisFileDirectory)third_party\JoltPhysics;$(MSBuildThisFileDirectory)third_party\RecastNavigation\Recast\Include;$(MSBuildThisFileDirectory)third_party\RecastNavigation\Detour\Include;$(MSBuildThisFileDirectory)third_party\RecastNavigation\DetourCrowd\Include;$(MSBuildThisFileDirectory)third_party\RecastNavigation\DetourTileCache\Include;$(MSBuildThisFileDirectory)third_party\meshoptimizer\src;$(RMRoot)plugins;$(RMRoot)resources;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>

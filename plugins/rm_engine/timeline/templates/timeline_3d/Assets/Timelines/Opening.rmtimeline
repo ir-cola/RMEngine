@@ -1,0 +1,170 @@
+{
+  "kind": "rm_engine.timeline",
+  "format": 1,
+  "length": 4,
+  "tracks": [
+    {
+      "role": "扉",
+      "kind": "Motion",
+      "mute": false,
+      "space": "Absolute",
+      "position": true,
+      "rotation": false,
+      "scale": false,
+      "keys": [
+        {
+          "time": 0,
+          "position": [
+            0,
+            1.5,
+            3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "ease": "InOut"
+        },
+        {
+          "time": 0.5,
+          "position": [
+            0,
+            1.5,
+            3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "ease": "InOut"
+        },
+        {
+          "time": 1.5,
+          "position": [
+            0,
+            4.6,
+            3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "ease": "Out"
+        }
+      ],
+      "spans": [],
+      "events": []
+    },
+    {
+      "role": "箱",
+      "kind": "Motion",
+      "mute": false,
+      "space": "Absolute",
+      "position": true,
+      "rotation": true,
+      "scale": false,
+      "keys": [
+        {
+          "time": 1.0,
+          "position": [
+            -4,
+            0.5,
+            -1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "ease": "InOut"
+        },
+        {
+          "time": 3.0,
+          "position": [
+            0,
+            0.5,
+            4.5
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "ease": "InOut"
+        }
+      ],
+      "spans": [],
+      "events": []
+    },
+    {
+      "role": "明かり",
+      "kind": "Active",
+      "mute": false,
+      "space": "Absolute",
+      "position": true,
+      "rotation": true,
+      "scale": false,
+      "keys": [],
+      "spans": [
+        {
+          "start": 2,
+          "end": 4.5
+        }
+      ],
+      "events": []
+    },
+    {
+      "role": "",
+      "kind": "Event",
+      "mute": false,
+      "space": "Absolute",
+      "position": true,
+      "rotation": true,
+      "scale": false,
+      "keys": [],
+      "spans": [],
+      "events": [
+        {
+          "time": 1.5,
+          "name": "DoorOpened",
+          "number": 1,
+          "text": ""
+        },
+        {
+          "time": 3,
+          "name": "BoxArrived",
+          "number": 0,
+          "text": "箱"
+        }
+      ]
+    }
+  ]
+}

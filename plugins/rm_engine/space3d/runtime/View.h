@@ -128,6 +128,10 @@ void Look(OrbitView& v, float dYaw, float dPitch);       // 首を振る: 目は
 void Orbit(OrbitView& v, float dYaw, float dPitch);      // ピボットのまわりを回る: ピボットはそのまま
 void Pan(OrbitView& v, float dxPixels, float dyPixels, float viewHeightPixels);  // 絵と一緒にずらす
 void Dolly(OrbitView& v, float notches);                 // ピボットへ近づく (> 0)、または離れる
+// 目を見ている向きへ `meters` 動かす (< 0: 後ろへ。遠近法のホイール)。ピボットはその場に残り、目が kNearestPivot まで寄ったら
+// 前へ押される (何かを通り越して進める)。進む長さはピボットまでの距離によらない。
+inline constexpr float kNearestPivot = 1.f;
+void Advance(OrbitView& v, float meters);
 // ホイール (平行投影): 見える大きさを変え、マウスの下の点 (ndc の x / y: -1 .. 1、y が上) は画面の
 // 同じ所に残る。遠近法では Dolly と同じ。
 void ZoomAt(OrbitView& v, float notches, float ndcX, float ndcY, float aspect);

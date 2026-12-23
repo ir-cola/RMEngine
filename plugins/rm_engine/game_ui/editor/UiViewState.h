@@ -17,6 +17,7 @@ struct UiViewState {
     RM_PROPERTY() bool snapGrid = false;           // 格子へ (格子)
     RM_PROPERTY(Min=1, Max=1000) float gridStep = 10;  // 格子の間隔 (キャンバスの単位)
     RM_PROPERTY() bool otherCanvases = true;       // 作っているキャンバス: ほかの (切っていない) キャンバスも見せる
+    RM_PROPERTY() bool wiring = false;             // 配線: ボタンの移る先 (8 方向) の線とつまみを出す
 };
 
 }  // namespace rm::game_ui

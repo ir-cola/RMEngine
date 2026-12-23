@@ -32,6 +32,8 @@
 
 namespace rm::game_production {
 
+class PlayerOptions;
+
 // PluginRegistry の口: 中身は SceneViewInfo (static)。
 inline constexpr char kSceneViewPoint[] = "rm_engine.game_production.scene_view";
 
@@ -72,6 +74,8 @@ struct SceneViewHost {
     const DebugDraw* debug = nullptr;
     // ゲーム設定 (読み取り専用: 画面のサイズとセーフエリア - UI ビュー用)。
     const GameSettings* settings = nullptr;
+    // Play 中: 遊ぶ人の設定 (options.json。ScriptWorld::options。画質・アクセシビリティ)。Play 中でないときは null。
+    const PlayerOptions* options = nullptr;
     // シーンの形を変える (ビューがエンティティを作ったり動かしたりする: UI ビューは絵を置き、UI の
     // ものに別の親をつける): `touched` は変更で変わるエンティティ (その下にあるものも含む。作られる
     // ものは自動で見つかる - SceneRecord)。Undo は `label` という名前の 1 件。`change` は、変更の後に
@@ -102,6 +106,15 @@ struct SceneViewHost {
         float halfWidth = 50;
     };
     std::optional<Overhead> overhead;
+
+    // 試し見 (タイムラインの時刻のつまみ): 部品のパネルの試し見 (ComponentPanelHost::hold) と同じ 1 つの仕組み。Undo に積まず、
+    // 未保存にもしない一時の書き換え。hold(restore) の後は `heldScene` (編集しているシーン) を直に書き換えてよい。ゲーム制作は、
+    // 選んだ物が変わった・Play を始める・履歴が動いた・シーンの形を変える前に restore を 1 回呼んで忘れる。保存は restore を
+    // 当てた写しを書く。restore は自分が書いたままの値だけを戻すこと。Play 中は null。
+    std::function<uint64_t(std::function<void(Scene& scene)> restore)> hold;
+    std::function<bool(uint64_t id)> holding;
+    std::function<void(uint64_t id)> release;
+    Scene* heldScene = nullptr;
 };
 
 // 開いているゲームとビュー (シーンビュー、ゲームビュー) ごとに 1 つ: 自分のカメラを持つ。
@@ -143,6 +156,10 @@ struct ViewPanelInfo {
     std::unique_ptr<SceneView> (*create)() = nullptr;
     // 開いていなくても作って、毎フレーム SceneView::Background を呼ぶ (ナビ: 自動で焼き直すをタブを閉じていても)。
     bool background = false;
+    // ヘルプのページの ID (editor::HelpPage)。タブの右クリックのメニューに「ヘルプ」。null: 無し。
+    const char* help = nullptr;
+    // 最初の配置で、シーンビューの隣ではなく下の段 (コンソール・アセットの隣) に置く (タイムライン: シーンビューを見ながら使う)。
+    bool bottom = false;
 };
 
 // PluginRegistry の口: 中身は CreateItemInfo (static)。プラグインが階層の右クリックメニュー
@@ -172,6 +189,18 @@ struct CreateItemInfo {
 inline constexpr char kCreatedPoint[] = "rm_engine.game_production.created";
 struct CreatedInfo {
     void (*added)(Scene& scene, int entity, std::string_view made) = nullptr;  // `made`: CreateItemInfo::made (なければ "")
+};
+
+// PluginRegistry の口: 中身は NewComponentInfo (static)。エディターが新しく足した部品 (インスペクターの「部品を足す」・
+// 追加 ▸ で作った物の部品) を、同じ Undo の 1 件の中で、ゲームの設定に合わせた値で始める (ドット絵 × 2D: 「ドットの
+// 画面で描く」のゲームの新しいスプライトは「くっきり」)。前からある物・貼り付け・読み込み・Play 中は変えない。
+//
+//   static const game_production::NewComponentInfo kSprite{&reflect::TypeOf<game_x_2d::Sprite>, &FillSprite};
+//   registry.Contribute(game_production::kNewComponentPoint, kSprite);
+inline constexpr char kNewComponentPoint[] = "rm_engine.game_production.new_component";
+struct NewComponentInfo {
+    const reflect::TypeDesc& (*type)();
+    void (*fill)(const GameSettings& settings, void* value) = nullptr;  // `value`: その型の値
 };
 
 // PluginRegistry の口: 中身は SelectionActionInfo (static)。プラグインが階層の右クリックメニューに足す、
@@ -229,7 +258,7 @@ struct SceneViewInfo {
 inline constexpr char kSceneLinesPoint[] = "rm_engine.game_production.scene_lines";
 
 struct SceneLinesInfo {
-    // 選択中のエンティティ (`all` のときは全エンティティ) の線を `out` に足す (seconds: 0)。
+    // 選択中のエンティティ (`all` のときは全エンティティ) の線を `out` に足す (seconds: 0)。文字 (AddText: AI の状態の名前) も描く。
     // ビューのツールバーに 形: 選択 / 全部 (`all`) のスイッチがある。null 可。
     void (*lines)(const Scene& scene, std::span<const int> selection, bool all, DebugDraw& out) = nullptr;
     // 省略可: 同じことを、ソフトの手を借りて (アセットのファイルを読んで描く物: ナビの焼いたナビメッシュ)。

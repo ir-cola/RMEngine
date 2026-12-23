@@ -1,6 +1,7 @@
 #include "rm_engine/physics/runtime/ShapeLines.h"
 
 #include "rm_engine/physics/runtime/Components.h"
+#include "rm_engine/physics/runtime/Gravity.h"
 #include "rm_engine/physics/runtime/OneWay.h"
 #include "rm_engine/physics/runtime/OneWayLines.h"
 #include "rm_engine/physics/runtime/Shapes.h"
@@ -77,6 +78,29 @@ void ShapeLines(const Scene& scene, std::span<const int> selection, bool all, co
             Outline(DimsOf(*c), upright, false, segments);
             draw(false);
         }
+    }
+}
+
+void GravityFieldLines(const Scene& scene, std::span<const int> selection, bool all, const GravityLineColors& colors, DebugDraw& out) {
+    if (!all && selection.empty()) return;
+    std::unordered_map<int, EntityPlace> places;
+    std::vector<Segment> range, arrows;
+    for (const game_production::TreeEntry& t : scene.TreeOrder()) {
+        const SceneEntity& e = *t.entity;
+        const auto parent = places.find(e.data.parent);
+        EntityPlace p;
+        const bool placed = PlaceUnder(e, parent != places.end() ? &parent->second : nullptr, p);
+        places[e.data.id] = p;
+        if (!placed) continue;
+        const GravityField* field = Find<GravityField>(e);
+        if (!field) continue;
+        if (!all && std::find(selection.begin(), selection.end(), e.data.id) == selection.end()) continue;
+        range.clear(), arrows.clear();
+        GravityLines(p.flat ? SourceOf(e.data.id, *field, p.world2) : SourceOf(e.data.id, *field, p.world3), range, arrows);  // (切ってある場も線は出す)
+        const bool off = !t.activeInHierarchy || !field->enabled;
+        const DebugSpace space = p.flat ? DebugSpace::Space2D : DebugSpace::Space3D;
+        for (const Segment& g : range) out.Add(space, g.a, g.b, off ? colors.inactive : colors.range, 0);
+        for (const Segment& g : arrows) out.Add(space, g.a, g.b, off ? colors.inactive : colors.arrow, 0);
     }
 }
 

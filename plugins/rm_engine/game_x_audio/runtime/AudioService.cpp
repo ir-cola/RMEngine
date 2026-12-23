@@ -471,6 +471,7 @@ const audio::SoundSource* AudioService::Sound(const AssetRef& ref) {
         asset::SoundImport settings;
         reflect::Load(settings, import);
         audio::ApplyImport(s, settings);
+        if (!settings.caption.empty()) captions_[ref.guid] = {settings.caption, settings.captionWho};
         s.key = ref.guid;
         s.name = name;
         made = std::move(s);
@@ -486,7 +487,7 @@ void AudioService::Frame(const gp::PlayFrame& f) {
     ++frames_;
     const float dt = std::isfinite(f.dt) ? std::max(0.f, f.dt) : 0.f;  // (実際の秒数: 時間の倍率を掛けない)
     // 音量: ゲーム設定のもの (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
-    engine_->SetVolumes(Volume(BusVolume::Master), Volume(BusVolume::Music), Volume(BusVolume::Effects));
+    engine_->SetVolumes(HeardVolume(BusVolume::Master), HeardVolume(BusVolume::Music), HeardVolume(BusVolume::Effects));
     // 立体音響: ゲームの設定 (Play 中に編集すると、すぐ聞こえる)、またはスクリプトのもの。
     ApplyHrtf(false);
     // ミキサー: ゲームの設定で別のファイルにした・ファイルを保存した・エディターのパネルやスクリプトが変えた。
@@ -643,6 +644,7 @@ AudioService::VoiceId AudioService::StartSource(const AudioSource& c, Source& s,
     } else {
         const audio::SoundSource* sound = Sound(c.sound);
         s.voice = sound ? engine_->Play(*sound, p) : 0;
+        if (s.voice != 0) Heard(c.sound, p.spatial ? &p.position : nullptr, IsFlatEntity(scene, s.entity));
     }
     return s.voice;
 }
@@ -666,6 +668,7 @@ AudioService::VoiceId AudioService::StartMusic(const AssetRef& ref, audio::PlayP
     params.bus = audio::Bus::Music;
     params.fadeIn = fade;
     music_ = engine_->Play(*sound, params);
+    if (music_ != 0) Heard(ref, nullptr, false);
     musicSound_ = ref.guid;
     musicOwner_ = owner;
     musicFade_ = static_cast<float>(fade);
@@ -742,7 +745,23 @@ AudioService::VoiceId AudioService::PlayOnce(const AssetRef& ref, float volume, 
         p.position = *position;
         p.hrtf = true;  // (立体音響の候補: 音源の「立体音響」の既定と同じ)
     }
-    return engine_->Play(*sound, p);
+    const VoiceId voice = engine_->Play(*sound, p);
+    if (voice != 0) Heard(ref, position, false);
+    return voice;
+}
+
+void AudioService::Heard(const AssetRef& sound, const Vec3* at, bool flat) {
+    if (!captionsWanted_) return;
+    const auto it = captions_.find(sound.guid);
+    if (it == captions_.end()) return;
+    if (heard_.size() >= 64) heard_.erase(heard_.begin());  // (読む人が止まっていても溜めすぎない)
+    HeardSound h;
+    h.caption = it->second.first;
+    h.who = it->second.second;
+    h.placed = at != nullptr;
+    if (at) h.at = *at;
+    h.flat = flat;
+    heard_.push_back(std::move(h));
 }
 
 void AudioService::Stop(VoiceId voice, float fade) {
@@ -772,6 +791,16 @@ void AudioService::StopMusic(float fade) {
 void AudioService::SetVolume(BusVolume bus, float volume) {
     const auto i = static_cast<size_t>(bus);
     if (i < 3) scriptVolume_[i] = std::clamp(volume, 0.f, 2.f);
+}
+
+void AudioService::SetPlayerVolume(BusVolume bus, float volume) {
+    const auto i = static_cast<size_t>(bus);
+    if (i < 3) playerVolume_[i] = std::isfinite(volume) ? std::clamp(volume, 0.f, 1.f) : 1.f;
+}
+
+float AudioService::PlayerVolume(BusVolume bus) const {
+    const auto i = static_cast<size_t>(bus);
+    return i < 3 ? playerVolume_[i] : 1.f;
 }
 
 float AudioService::Volume(BusVolume bus) const {

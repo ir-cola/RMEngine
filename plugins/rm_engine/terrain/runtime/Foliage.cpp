@@ -189,6 +189,18 @@ uint32_t FarCount(uint32_t total, float distance, float drawDistance) {
     return std::min(total, static_cast<uint32_t>(std::ceil(static_cast<float>(total) * keep)));
 }
 
+int GrassLodBlades(int blades, int lod, GrassBladeCut cut) {
+    blades = std::max(blades, 1);
+    if (cut == GrassBladeCut::None || lod <= 0) return blades;
+    const int shift = (lod == 1 ? 1 : 2) + (cut == GrassBladeCut::More ? 1 : 0);
+    return std::max(1, blades >> shift);
+}
+
+float GrassLodWiden(int blades, int fewer) {
+    if (blades <= 0 || fewer <= 0 || fewer >= blades) return 1.f;
+    return std::sqrt(static_cast<float>(blades) / static_cast<float>(fewer));
+}
+
 int GrassThinLevel(float distance, float from) {
     if (!(from > 0) || !(distance >= from)) return 0;
     int level = 1;
@@ -279,6 +291,15 @@ std::vector<uint8_t> GrassBladePixels() {
         }
     }
     return px;
+}
+
+Vec3 PlantTint(float x, float z, float strength) {
+    const float s = std::isfinite(strength) ? std::clamp(strength, 0.f, 1.f) : 0.f;
+    if (s <= 0) return {1, 1, 1};
+    const uint64_t h = Hash(std::bit_cast<uint32_t>(x), std::bit_cast<uint32_t>(z), 0, 0x7147C0102ull);
+    const float light = 1 + kTintLight * s * (2 * Unit(h, 0) - 1);  // 明るさ
+    const float warm = kTintWarm * s * Unit(h, 1) * Unit(h, 1);      // 黄色み (少しの束だけ強い)
+    return {light * (1 + 0.5f * warm), light * (1 + 0.1f * warm), light * (1 - warm)};
 }
 
 GrassSway SwayOf(Vec2 wind, float sway) {

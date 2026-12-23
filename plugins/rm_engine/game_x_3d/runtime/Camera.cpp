@@ -1,5 +1,6 @@
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_3d/runtime/ScriptTransform3D.h"
 #include "rm_engine/space3d/runtime/View.h"
@@ -55,8 +56,12 @@ space3d::Mat4 SeenFrom(const Camera& camera, const space3d::Mat4& world) {
 }
 
 void RunCameraMotion(game_production::SystemContext& ctx) {
+    // ヒットストップの揺れの頼み (rm::HitStop の cameraShake): 今のゲームのカメラに。
+    const game_production::LocalTimes* local = game_production::FindLocalTimes(ctx.scene);
+    const auto& ask = local ? local->ShakeAsk() : std::optional<game_production::CameraShakeAsk>{};
     game_production::ForEachComponent(ctx.scene, reflect::TypeOf<Camera>().name, [&](game_production::SceneEntity& e, game_production::Component& c) {
         Camera& cam = *static_cast<Camera*>(c.value.Get());
+        if (ask && static_cast<uint64_t>(e.data.id) == ctx.camera) game_production::StartShake(cam.shake, ask->strength, ask->seconds);
         game_production::AdvanceShake(cam.shake, ctx.dt);
         if (!cam.look.on) return;
         Vec3 target = cam.look.point;

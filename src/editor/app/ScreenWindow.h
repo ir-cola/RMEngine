@@ -119,6 +119,7 @@ private:
     double dueAt_ = 0;  // この時刻 (platform::NowSeconds) を過ぎたら描き直す (0: 待っていない)
     bool alive_ = false;
     bool inFrame_ = false;
+    bool hiddenFramePosted_ = false;  // 見えない窓 (計る) の次のフレームを頼んである
     bool trackingMouse_ = false;
     bool imeOn_ = true;
     bool caretTimer_ = false;

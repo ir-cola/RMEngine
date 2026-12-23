@@ -7,10 +7,13 @@
 #include "rm_engine/game_x_3d/runtime/Camera.h"
 #include "rm_engine/game_x_3d/runtime/CameraCycle.h"
 #include "rm_engine/game_x_3d/runtime/Finish.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_x_3d/runtime/Light.h"
 #include "rm_engine/game_x_3d/runtime/ReflectionProbe.h"
 #include "rm_engine/game_x_3d/runtime/Material.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
+#include "rm_engine/game_x_3d/runtime/PhotoLook3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptDebug3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptLook3D.h"
 #include "rm_engine/game_x_3d/runtime/ScriptSky3D.h"
@@ -51,6 +54,14 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     using game_production::kComponentPoint;
     static const game_production::MirrorZInfo kMirrorTransform{"rm::space3d::Transform", &MirrorTransform};
     registry.Contribute(game_production::kMirrorZPoint, kMirrorTransform);
+    // 遊ぶ人の設定の「画質」(options.json の "graphics"。docs/LOD.md 2-d)。
+    // 遊ぶ人がまだ選んでいないときの画質は、ゲームの設定の細かさに一番近い物 (GraphicsDefaultsOf)。
+    static const game_production::PlayerOptionGroup kGraphics{kGraphicsOptionGroup, &reflect::TypeOf<GraphicsOptions>, [](const game_production::GameSettings& s) -> const void* {
+        thread_local GraphicsOptions d;  // (PlayerOptions がすぐ写す)
+        d = GraphicsDefaultsOf(s.graphics);
+        return &d;
+    }};
+    registry.Contribute(game_production::kPlayerOptionPoint, kGraphics);
     // 3D のゲームのエンティティは 3D の空間に位置を持つ: ゲームの空間が 3D の間、新しい
     // エンティティはすべて持つ。置いた Prefab があるのもここ (その値は置いたものの値のまま)。
     static const ComponentInfo kTransform{.type = &reflect::TypeOf<space3d::Transform>, .onNewEntities = true, .placement = true, .space = "3d", .folder = "3D"};
@@ -105,8 +116,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptLight3DPart());
     registry.Contribute(game_production::kObjectColorPoint, MeshColorInfo());
     // エンティティの位置 (3D のゲームの音は、そこから聞こえる: PlayServices.h)。
-    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D};  // (と、ゴーストの位置)
+    static const game_production::PlaceInfo kPlace{"3d", &Pose3D, &KeepWorld3D, &GhostRead3D, &GhostWrite3D, &LocalPosition3D,
+                                                   &SetLocalPosition3D};  // (と、ゴーストの位置・ヒットストップの震え)
     registry.Contribute(game_production::kPlacePoint, kPlace);
+    registry.Contribute(game_production::kPhotoSpacePoint, PhotoSpace3D());  // (フォトモードの寄る・仕上げ)
     static const game_production::PreloadFilesInfo kPreload{&PreloadFiles};
     registry.Contribute(game_production::kPreloadFilesPoint, kPreload);
 }

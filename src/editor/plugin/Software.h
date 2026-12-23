@@ -225,6 +225,8 @@ public:
     // 元に戻す / やり直し: Ctrl+Z / Ctrl+Y・編集メニューと同じ処理 (このソフトの履歴。動いている間はしない)。
     // ソフトが自分で出すボタン (絵のキャンバスの上の ↶ ↷) から。
     virtual void UndoRedo(bool redo) = 0;
+    // ヘルプのパネルを開いて、そのページ (HelpPage の ID) を出す。描いている途中で呼んでよい (フレームの後で開く)。
+    virtual void OpenHelp(const std::string& page) { (void)page; }
     // このソフトの履歴を忘れる (その項目は、もう無いデータを指している: 別のシーンを開いた)。
     // プロジェクトは、保存済みか未保存かそのままにしておく。
     virtual void ClearHistory() = 0;

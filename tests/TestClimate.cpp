@@ -3,6 +3,11 @@
 
 #include "Test.h"
 
+#include "core/paint/CircleCells.h"
+
+#include <cmath>
+#include <vector>
+
 #include "core/reflect/Data.h"
 #include "rm_engine/climate/runtime/Climate.h"
 #include "rm_engine/climate/runtime/ScriptClimate.h"
@@ -744,6 +749,52 @@ RM_TEST(Climate_CloudMapKeptWhileCloudsDrift) {
     CHECK(c.key == 0 && c.rains.empty() && c.shares.empty());
 }
 
+// 天候の口 cellsStamp: マスの降り方を決める物が変わったときだけ変わる印 (エディターの雪の見本は、印が同じ間は作り直さない)。
+RM_TEST(Climate_CellsStampChangesWithInputsOnly) {
+    using namespace rm::weather_x_climate;
+    Scene sc = ClimateScene();
+    sc.SetSettingTypes({&reflect::TypeOf<ClimateSettings>(), &reflect::TypeOf<ClimateMap>(), &reflect::TypeOf<weather::Weather>()});
+    RuntimeRegistry reg;
+    RegisterRuntime(reg);
+    const auto places = reg.Contributions<weather::WeatherPlaceInfo>(weather::kWeatherPlacePoint);
+    CHECK(places.size() == 1 && places[0].item->cellsStamp != nullptr);
+    if (places.size() != 1 || !places[0].item->cellsStamp) return;
+    uint64_t last = places[0].item->cellsStamp(sc, &reg, nullptr);
+    CHECK(last != 0);
+    const auto stamp = [&] { return places[0].item->cellsStamp(sc, &reg, nullptr); };
+    const auto changed = [&] {
+        const uint64_t now = stamp();
+        const bool yes = now != last && now != 0 && now == stamp();  // (変わり、その後は同じ)
+        last = now;
+        return yes;
+    };
+    CHECK(!changed());
+    sc.Setting<ClimateSettings>()->temperature -= 3;
+    CHECK(changed());
+    sc.Create("気候と関係ない物");
+    CHECK(!changed());
+    const int cold = sc.Create("寒い所");
+    Add<space3d::Transform>(sc, cold);
+    Add<ClimateZone>(sc, cold);
+    CHECK(changed());
+    const auto part = [&]<class T>(const T*) { return static_cast<T*>(sc.Find(cold)->FindComponent(reflect::TypeOf<T>().name)->value.Get()); };
+    part(static_cast<const space3d::Transform*>(nullptr))->position.x = 12;
+    CHECK(changed());
+    part(static_cast<const ClimateZone*>(nullptr))->temperature = -20;
+    CHECK(changed());
+    ClimateMap& map = *sc.Setting<ClimateMap>();
+    ClimateShape storm;
+    storm.layer = MapLayer::Rain;
+    storm.rain = 70;
+    storm.points = {{-100, -20}, {100, -20}, {100, 20}, {-100, 20}};
+    map.shapes.push_back(storm);
+    CHECK(changed());
+    map.shapes.back().rain = 40;
+    CHECK(changed());
+    sc.Setting<weather::Weather>()->driftX = 5;
+    CHECK(changed());
+}
+
 // 天候 × 気候: 遠くの雨の幕の雪の割合 (雲の地図の snows: 天候の口の cloudSnows)。降る雨粒と雪と同じ決め方 (その場所の
 // 気温の SnowShareOf)。気温を聞く高さは地面の高さ (山の上は雪)、地面の無いとき (答える者がいない) はカメラの高さ。
 RM_TEST(Climate_CloudSnows) {
@@ -798,4 +849,34 @@ RM_TEST(Climate_CloudSnows) {
         CloudMapFor(big, ClimateField(sc), {0, 0, 0});
         CHECK(big.snows.empty());
     }
+}
+
+// 丸い筆の計算 (核の core/paint/CircleCells: 気候の筆と後の地形の筆が使う)。
+RM_TEST(Paint_CircleCells) {
+    using rm::paint::Cell;
+    // 半径 1.2・マス 1 の真ん中 (0.5, 0.5): 真ん中と上下左右の 5 マス (斜めの真ん中は 1.41 で外)。
+    const rm::paint::CircleBox box = rm::paint::CircleBounds(0.5f, 0.5f, 1.2f, 1.f);
+    CHECK(box.middle == (Cell{0, 0}) && box.mn == (Cell{-1, -1}) && box.mx == (Cell{1, 1}));
+    std::vector<Cell> cells;
+    int middles = 0;
+    rm::paint::ForCircleCells(0.5f, 0.5f, 1.2f, 1.f, box.mn, box.mx, [&](Cell c, double, bool middle) {
+        cells.push_back(c);
+        middles += middle ? 1 : 0;
+    });
+    CHECK((cells == std::vector<Cell>{{0, -1}, {-1, 0}, {0, 0}, {1, 0}, {0, 1}}) && middles == 1);
+    // 小さな円: 真ん中のマスだけはいつも
+    cells.clear();
+    const rm::paint::CircleBox tiny = rm::paint::CircleBounds(-0.1f, 3.9f, 0.01f, 1.f);
+    rm::paint::ForCircleCells(-0.1f, 3.9f, 0.01f, 1.f, tiny.mn, tiny.mx, [&](Cell c, double, bool middle) {
+        if (middle) cells.push_back(c);
+    });
+    CHECK((cells == std::vector<Cell>{{-1, 3}}));
+    // 数でない半径は 0、遠すぎる座標は止める
+    CHECK(rm::paint::CircleBounds(0.f, 0.f, std::nanf(""), 1.f).mn == (Cell{0, 0}));
+    CHECK(rm::paint::FloorCell(1e30) == rm::paint::kCellEdge && rm::paint::FloorCell(-1e30) == -rm::paint::kCellEdge);
+    // 押す回数: 半径の 3 割ごと (マスの半分より細かくしない)
+    CHECK(rm::paint::StampCount(0.f, 0.f, 10.f, 1.f) == 1);
+    CHECK(rm::paint::StampCount(6.f, 8.f, 10.f, 1.f) == 4);   // (10 / 3 = 3.33)
+    CHECK(rm::paint::StampCount(10.f, 0.f, 0.f, 1.f) == 20);  // (半径 0: マスの半分ごと)
+    CHECK(rm::paint::StampCount(1e9f, 0.f, 0.f, 1.f) == 10000);
 }

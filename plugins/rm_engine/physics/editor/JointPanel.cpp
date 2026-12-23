@@ -8,6 +8,7 @@
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "editor/plugin/Software.h"
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
@@ -114,6 +115,7 @@ void RegisterJointPanel(editor::PluginRegistry& registry) {
         .panelHeight = &PanelHeight,
         .panel = &DrawPanel,
         .panelEach = true,
+        .help = editor::HelpPage("rm_engine/physics/joints"),
     };
     registry.Contribute(game_production::kComponentLookPoint, kJoint);
 }

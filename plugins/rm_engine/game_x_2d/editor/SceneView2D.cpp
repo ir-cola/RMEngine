@@ -16,6 +16,7 @@
 #include "rm_engine/game_x_2d/editor/SceneTool2D.h"
 #include "rm_engine/game_x_2d/editor/SceneViewState2D.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/PixelView2D.h"
 #include "rm_engine/game_x_2d/runtime/Sprite.h"
 #include "rm_engine/game_x_2d/runtime/World2D.h"
 #include "rm_engine/space2d/editor/Gizmo2D.h"
@@ -170,6 +171,7 @@ public:
             generation_ = now;
             renderer_ = {};
             pictureRenderer_ = {};
+            lowRenderer_ = {};
         }
     }
 
@@ -776,7 +778,7 @@ private:
         const Rect area{va.x, va.y, va.w, va.h};
         seen.size = game_production::WidenedHeight(seen.size, v.wideAspect, area.w / area.h);
         c.P().PushClip(area);
-        Render(c, area, host, ViewOf(seen, cam->world, area.h), BackgroundOf(seen, host.background));
+        Render(c, area, host, ViewOf(seen, cam->world, area.h), BackgroundOf(seen, host.background), nullptr, &at);
         c.P().PopClip();
     }
 
@@ -813,12 +815,26 @@ private:
 
     // --- 描く ---------------------------------------------------------------------------
     // `clear` のアルファが 0: 別の空間の絵の上に重ねる層 (塗りつぶさない)。`into`: 画面でなく映す絵の描き場に
-    // (PictureTargets::BeginDrawing。`r` はその絵全体)。
-    void Render(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const space2d::Camera2D& view, Color clear,
-                ID2D1DeviceContext* into = nullptr) {
+    // (PictureTargets::BeginDrawing。`r` はその絵全体)。`gameScreen`: ゲームビューのゲームの絵で、ゲームの画面全体を
+    // 置いた所 - ドットの画面 (口 kPixelView2DPoint) に聞き、答えがあれば小さな絵に描いて広げる (書き出したゲームと同じ)。
+    void Render(ui::Context& c, const Rect& r, game_production::SceneViewHost& host, const space2d::Camera2D& asked, Color clear,
+                ID2D1DeviceContext* into = nullptr, const Rect* gameScreen = nullptr) {
         const bool game = host.game || into;
         ID2D1DeviceContext* dc = into ? into : c.P().DC();
-        const space2d::ScreenRect sr = ToScreenRect(r);
+        space2d::ScreenRect sr = ToScreenRect(r);
+        space2d::Camera2D view = asked;
+        std::optional<PixelView2D> pixel;
+        ID2D1DeviceContext* low = nullptr;
+        if (gameScreen && !into) {
+            pixel = AskPixelView(&host.host.Registry(), {host.settings, view, sr, ToScreenRect(*gameScreen), PixelsPerDip(dc)});
+            low = pixel ? pixelPass_.Begin(dc, pixel->width, pixel->height) : nullptr;
+            if (!low) pixel.reset();
+        }
+        if (pixel) {
+            dc = low;
+            sr = {0, 0, static_cast<float>(pixel->width), static_cast<float>(pixel->height)};
+            view = pixel->camera;
+        }
         lines_.clear();
         overlay_.clear();
         sprites_.clear();
@@ -863,6 +879,7 @@ private:
             sprites_.push_back(d.draw);
             drew.insert(d.entity);
         }
+        if (pixel) SnapDraws(sprites_, pixel->snap);  // (描くときだけピクセルの格子に)
         if (!game && active_) {  // 道具の置く前の絵とマスの枠 (全部の物の上)
             const SceneTool2DFrame tf{c, r, host, state_.camera, placed_, toolImages_, c.IsHovered(r)};
             tools_[*active_]->Draw(tf, mode_, sprites_, overlay_);
@@ -917,11 +934,28 @@ private:
                 if (l.space == game_production::DebugSpace::Space2D) debug_.push_back({{l.a.x, l.a.y}, {l.b.x, l.b.y}, l.color, 1.5f});
             }
         }
+        if (pixel) {  // 小さな絵に描いて広げ、デバッグの線と文字は広げた絵の上に (物と同じ場所に見えるカメラで、細いまま)
+            lowRenderer_.Render(dc, f);
+            pixelPass_.End(c.P().DC(), ToScreenRect(r), pixel->dest);
+            dc = c.P().DC();
+            sr = pixel->dest;
+            view = pixel->camera;
+            view.zoom *= pixel->dest.h / static_cast<float>(pixel->height);
+            f = {};
+            f.viewport = sr;
+            f.camera = view;
+            f.clear = {0, 0, 0, 0};
+        }
         f.debug = debug_;
         (into ? pictureRenderer_ : renderer_).Render(dc, f);
         // スクリプトの rm::Debug::Text (2D): 線と同じく、ゲームビューと「デバッグ」がオンのシーンビュー (映す絵には描かない)。
         if (!into && host.debug && (game || state_.debugDraw)) {
             game_production::DrawDebugTexts(c.P(), host.debug->Texts(), game_production::DebugSpace::Space2D,
+                                            [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(view, sr, {p.x, p.y})); });
+        }
+        // プラグインがシーンの上に出す文字 (AI の今の状態の名前: SceneLinesInfo の AddText)。シーンビューだけ。
+        if (!game && !sceneLines_.Texts().empty()) {
+            game_production::DrawDebugTexts(c.P(), sceneLines_.Texts(), game_production::DebugSpace::Space2D,
                                             [&](Vec3 p) { return std::optional<Vec2>(space2d::ToScreen(view, sr, {p.x, p.y})); });
         }
         // デバッグ ▸ 描画とカメラ: 何を描いたか、カメラはどこか。
@@ -1039,6 +1073,8 @@ private:
     reflect::Unknowns unknowns_;  // 新しい版のキー: そのまま書き戻す
     space2d::Renderer2D renderer_;
     space2d::Renderer2D pictureRenderer_;  // 映す絵に描く (別の描き場: PictureTargets::BeginDrawing)
+    space2d::Renderer2D lowRenderer_;      // ドットの画面の小さな絵に描く (別の描き場: PixelPass2D)
+    PixelPass2D pixelPass_;
     uint64_t generation_ = 0;  // renderer_ と images_ を作った GPU のデバイス
     std::string transformType_, spriteType_, cameraType_;
     std::vector<Placed> placed_;

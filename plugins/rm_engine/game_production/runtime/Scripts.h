@@ -25,10 +25,12 @@
 #include "rm_engine/game_production/runtime/Globals.h"
 #include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Random.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneLoad.h"
+#include "rm_engine/game_production/runtime/ScreenColor.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 
@@ -50,6 +52,8 @@ namespace rm::game_production {
 class ReplayLoads;  // (Replay.h)
 
 struct ScriptWorld;
+class DataCache;
+struct DataAssetEntry;
 // シーンを読んだ (Play の始め・切り替え): 世界のセーブの base と口の印を決める (world.registry を先に)。
 void NoteSceneLoaded(ScriptWorld& world, const Scene& scene);
 
@@ -101,6 +105,16 @@ struct ScriptWorld {
     float unscaledDt = 0;
     double unscaledTime = 0;
     uint64_t frame = 0;
+    // 画面のフラッシュ (rm::Screen::Flash)。ホストが画面の一番最後に描く (ScreenFinish.h)。
+    ScreenFlash flash;
+    // フォトモード (PhotoMode.h): 撮る頼み (ホストが次に描いたゲームの絵を、ゲームの画面の上の物 (ゲーム UI …) を描く前に
+    // photoFolder へ PNG で書き、OnEvent("PhotoTaken") を送る)・写真の置き場 (ホストが決める。空: 撮れない)・ゲームの画面の
+    // 上の物を描かない (UI を隠す)。
+    bool photoAsked = false;
+    std::filesystem::path photoFolder;
+    bool uiHidden = false;
+    // フォトモードが入力を使っている: ArrangeInput がスクリプトとゲーム UI に渡すものを全部離したことにする (rawNow はそのまま)。
+    bool photoTaken = false;
     // ゲーム画面上のマウス (ゲーム設定の 画面、DIP): ホストがスクリプトの実行前に毎フレーム設定する
     // (SetPointer)。nullopt: ゲームの上にない。
     std::optional<Vec2> pointer;
@@ -131,6 +145,9 @@ struct ScriptWorld {
     const std::vector<InputAction>* actions = nullptr;
     // ... プレイヤーが変えたもの (rm::Input::SetBinding、input.json から読む)。nullopt: 設定のもの。
     std::optional<std::vector<InputAction>> playerActions;
+    // 遊ぶ人の設定 (options.json。PlayerOptions.h): ホストが Play / ゲームの始めに StartOptions で組を用意して読む。
+    // スクリプトは rm::Options、効かせるのは組を出したプラグイン (アクセシビリティ …)。
+    PlayerOptions options;
     // 誰がキーボードとマウスを持つか (0 = 1P: ゲーム設定の キーボードとマウスのプレイヤー - 1)。
     int keyboardPlayer = 0;
     // ゲーム設定の 決定ボタン と ボタンの表示 (ホストが入れる。Play 中に変えてもよい: 次のフレームから)。
@@ -206,6 +223,9 @@ struct ScriptWorld {
     // (パッドの番号の順。SetPlayerPad はここから並べ直す: 前のフレームも同じ並びで比べる)。
     InputFrame inputNow, inputBefore;
     InputFrame rawNow, rawBefore;
+    // 押しっぱなし ↔ 切り替え (PlayerComfort.h の ToggleActions): 切り替えのアクションの状態。鍵は「名前 \n プレイヤー」
+    // (プレイヤー -1: 誰でも)。ReadInput が毎フレーム進める。
+    std::unordered_map<std::string, ToggleLatch> toggles;
     std::unordered_set<std::string> told;  // 頼まれたが無い名前 (それぞれ 1 回だけ知らせる)
     // ゲームのグローバル変数 (ゲーム全体で 1 つの置き場: シーンを切り替えても残る。ホストは Play / Stop /
     // ゲームの開始時に、設定からこれを Reset する) と、rm::Save がそれを書く場所
@@ -230,6 +250,11 @@ struct ScriptWorld {
     std::function<std::optional<std::string>(const AssetRef&)> asset;
     // 書き出したゲームの中のファイルをパスで (SceneData/… の区画。エディターの Play では空: 全部読んである)。
     std::function<std::optional<std::string>(const std::string& path)> dataFile;
+    // データのアセット (DataAssets.h・rm::Data): プロジェクトの .rmdata の一覧 (ホストのもの)・型の名前から型 (スクリプトの DLL の
+    // RmDataTypes)・読んだ値 (初めて読むときに作る。DLL の型の物なので AllScriptsEnded で消す)。空 / null: データは読めない。
+    std::function<std::vector<DataAssetEntry>()> dataAssets;
+    std::function<const reflect::TypeDesc*(std::string_view name)> dataType;
+    std::shared_ptr<DataCache> dataCache;
     // ゲームが Play される間にプラグインが持つもの (音 ...: PlayServices.h)。ホストのもの。無いとき
     // (テスト) は null: それを使う部品は何もしない。
     PlayServices* services = nullptr;
@@ -263,6 +288,10 @@ struct ScriptWorld {
     void StartInput();
     // rawNow / rawBefore から inputNow / inputBefore を作り直す (プレイヤーの順・決定ボタン)。
     void ArrangeInput();
+    // 切り替えのアクションを、このフレームの入力で進める (ReadInput の中で 1 回)。切り替えでなくなったものは忘れる。
+    void StepToggles();
+    // `a` が切り替えなら、その `player` (-1: 誰でも) の状態。押しっぱなしなら null。
+    const ToggleLatch* Toggle(const InputAction& a, int player) const;
     // このフレームのマウス (ホストのもの: ゲーム画面の上にあるかどうか) と画面の大きさ。lockedDelta:
     // カーソルを閉じ込めている間 (CursorLocked) にホストが読んだ、マウスの動いた量 (画面の単位)。そのときは
     // 位置の差ではなくそれを Delta にする (カーソルは真ん中に留まる)。
@@ -275,6 +304,10 @@ struct ScriptWorld {
     bool SaveBindings(std::string* why = nullptr);
     std::filesystem::path BindingsFile() const;
     static constexpr wchar_t kBindingsFileName[] = L"input.json";  // (saveFolder の中の)
+    // 遊ぶ人の設定: 口の組をゲームの設定の既定で用意し、<saveFolder>/options.json を重ねる (無い: 既定のまま)。壊れている
+    // ときは false と *why (値は既定のまま)。SaveOptions が書く。
+    bool StartOptions(const GameSettings& settings, std::string* why = nullptr);
+    bool SaveOptions(std::string* why = nullptr) const;
     // コルーチン: 1 つ始める (最初の待ちまで今すぐ動かす。id を返す。すぐ終わったら 0)、1 つ止める /
     // スクリプトのすべてを止める / 全部止める (スクリプトの DLL を手放す前)。ResumeCoroutines: Tick の後に、
     // 待ちが終わったコルーチンすべてを続きへ進める。
@@ -372,6 +405,15 @@ inline constexpr bool kEngineDebug = false;
 // enum / 構造体 / リスト)、同じ名前のスクリプトが 2 つ。
 std::string CheckModule(const RmModule* module, uint32_t engineAbi = RM_ABI_VERSION, bool engineDebug = kEngineDebug);
 std::vector<std::unique_ptr<ScriptType>> MakeScriptTypes(const RmModule& module);
+// データのアセット (DataAssets.h) になれる型: スクリプトの RM_STRUCT (DLL の RmDataTypes)。
+struct DataTypeInfo {
+    std::string name;   // C++ の名前 ("Item"、"game::Item") = .rmdata の "type"
+    std::string label;  // RM_STRUCT(Label="...") か名前
+    const reflect::TypeDesc* type = nullptr;  // (下の持ち主のもの)
+};
+// 型の説明を作る (返す ScriptType が持つ: その structs)。使えない型は飛ばし、*problems に理由。
+std::unique_ptr<ScriptType> MakeDataTypes(const RmModule& module, std::span<const RmStructDesc* const> structs, std::vector<DataTypeInfo>* out,
+                                          std::vector<std::string>* problems);
 
 // --- 読み込んだスクリプトの DLL -----------------------------------------------------------------
 class ScriptModule {
@@ -402,12 +444,20 @@ public:
 
     // テスト用: DLL ではないモジュール (手で作ったもの)。
     void Adopt(const RmModule& module);
+    // データのアセットになれる型 (DLL の RmDataTypes。Load が読む。テストは Adopt の後に AdoptData)。名前で探す: 無い: null。
+    void AdoptData(std::span<const RmStructDesc* const> structs);
+    const std::vector<DataTypeInfo>& DataTypes() const { return dataTypes_; }
+    const reflect::TypeDesc* FindDataType(std::string_view name) const;
+    const std::vector<std::string>& DataProblems() const { return dataProblems_; }
 
 private:
     void* library_ = nullptr;  // HMODULE
     const RmModule* module_ = nullptr;
     std::filesystem::path path_;
     std::vector<std::unique_ptr<ScriptType>> types_;
+    std::unique_ptr<ScriptType> dataOwner_;  // データの型の説明の持ち主 (DLL の型: Unload で先に消す)
+    std::vector<DataTypeInfo> dataTypes_;
+    std::vector<std::string> dataProblems_;
     struct Builtin {
         BuiltinScripts source;
         std::vector<std::unique_ptr<ScriptType>> types;
@@ -505,6 +555,12 @@ enum class SceneSwitch { None, Switched, Failed };
 // how: その頼みの演出 (null: world.defaultTransition、それも null ならカット)。切り替えの途中 (SceneBusy) なら捨てて
 // false (コンソールに演出ごとに 1 回知らせる)。
 bool AskScene(ScriptWorld& world, int index, const SceneTransition* how);
+// 世界のセーブ (rm::Save::WriteWorld と同じ物): 今のシーンの「セーブする」を付けた物の状態。シーンが無い: nullopt。
+std::optional<json::Value> CaptureScriptWorld(const ScriptWorld& world);
+// セーブの文書 `doc` (グローバル変数と "world") を読み直す (rm::Save::ReadWorld と同じ): グローバル変数はすぐ、世界は
+// そのシーンを読み直した後で当てる。できない (世界が無い・シーンが一覧に無い・切り替えの途中) ときは false (`who` を付けて
+// コンソールに)。
+bool AskSavedWorld(ScriptWorld& world, const json::Value& doc, std::string_view who);
 // シーンの切り替えを頼んだ後で、まだ終わっていない (頼みが残っているか、演出の途中): UI のボタンは押せない。
 bool SceneBusy(const ScriptWorld& world);
 // フレームの間に: 今終えたフレームでスクリプトが頼んだシーン。`load` がそれ (world.sceneNames での

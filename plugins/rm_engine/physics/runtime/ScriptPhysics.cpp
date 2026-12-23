@@ -1,4 +1,4 @@
-// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる、回る・重なり・眠る・重力・MoveTo。再生しているシーンに対して働く。
+// スクリプト API の物理の部分 (sdk/RMPhysics.h / RMPhysicsAbi.h): 力、速さ、レイ、キャラクター、関節、下に降りる、回る・重なり・眠る・重力・MoveTo・材質つきのレイ。再生しているシーンに対して働く。
 // RmApi::ctx はゲーム制作の ScriptWorld。
 
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -282,6 +283,77 @@ int SetVerticalSpeedApi(void* ctx, uint64_t e, float speed) {
 
 constexpr RmPhysicsApi6 kTable6{kTable5, &CharacterSizeApi, &SetVerticalSpeedApi};
 
+// 版 7: 重力の場 (docs/GRAVITY.md)。
+int GravityAtApi(void* ctx, const float p[3], float out[3], uint64_t* field) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (field) *field = 0;
+    if (!s) {
+        Write3(PhysicsSettings{}.gravity, out);
+        return RM_GRAVITY_FROM_SCENE;
+    }
+    const GravitySample g = WorldOf(*s).GravityAt(*s, {p[0], p[1], p[2]});
+    Write3(g.gravity, out);
+    if (field) *field = static_cast<uint64_t>(std::max(g.entity, 0));
+    return static_cast<int>(g.from);  // (GravityFrom と RM_GRAVITY_FROM_* は同じ並び)
+}
+
+int CharacterUpApi(void* ctx, uint64_t e, float out[3]) {
+    Write3({0, 1, 0}, out);
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s || !IdOk(e)) return 0;
+    PhysicsWorld& w = WorldOf(*s);
+    if (!w.CharacterGravity(*s, static_cast<int>(e))) return 0;  // (まだ体の無いキャラクター: ここで作る)
+    const auto up = w.CharacterUp(static_cast<int>(e));
+    if (!up) return 0;
+    Write3(*up, out);
+    return 1;
+}
+
+int SetGravityFieldEnabledApi(void* ctx, uint64_t e, int enabled) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && WorldOf(*s).SetGravityFieldEnabled(*s, static_cast<int>(e), enabled != 0) ? 1 : 0;
+}
+
+int GravityFieldEnabledApi(void* ctx, uint64_t e) {
+    const game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) && PhysicsWorld::GravityFieldEnabled(*s, static_cast<int>(e)).value_or(false) ? 1 : 0;
+}
+
+static_assert(static_cast<int>(GravityFrom::Outward) == RM_GRAVITY_FROM_OUTWARD && static_cast<int>(GravityFrom::Point) == RM_GRAVITY_FROM_POINT);
+constexpr RmPhysicsApi7 kTable7{kTable6, &GravityAtApi, &CharacterUpApi, &SetGravityFieldEnabledApi, &GravityFieldEnabledApi};
+
+// 版 8: 材質つきのレイ。
+int RaycastMaterialApi(void* ctx, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RmRayHit* hit, int32_t* material, char* name,
+                       uint32_t capacity, uint32_t* nameLength) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (!s) return 0;
+    const auto h = WorldOf(*s).Raycast({o[0], o[1], o[2]}, {d[0], d[1], d[2]}, maxDistance, IgnoreOf(ignore));
+    if (!h) return 0;
+    WriteHit(*h, hit);
+    if (material) *material = h->material;
+    if (nameLength) *nameLength = static_cast<uint32_t>(h->materialName.size());
+    if (name && capacity > 0) {
+        const size_t n = std::min<size_t>(h->materialName.size(), capacity - 1);
+        std::memcpy(name, h->materialName.data(), n);
+        name[n] = '\0';
+    }
+    return 1;
+}
+
+constexpr RmPhysicsApi8 kTable8{kTable7, &RaycastMaterialApi};
+
+// 版 9: 2D の重力の場。
+int GravityAt2DApi(void* ctx, const float p[2], float out[2], uint64_t* field) {
+    game_production::Scene* s = SceneOf(ctx);
+    if (field) *field = 0;
+    const GravitySample g = s ? WorldOf(*s).GravityAt(*s, {p[0], p[1], 0}, true) : GravitySample{PhysicsSettings{}.gravity};
+    out[0] = g.gravity.x, out[1] = g.gravity.y;
+    if (field) *field = static_cast<uint64_t>(std::max(g.entity, 0));
+    return static_cast<int>(g.from);
+}
+
+constexpr RmPhysicsApi9 kTable9{kTable8, &GravityAt2DApi};
+
 }  // namespace
 
 const game_production::ScriptApiPart& ScriptPhysicsPart() {
@@ -311,6 +383,21 @@ const game_production::ScriptApiPart& ScriptPhysicsPart5() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart6() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6, &kTable6};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart7() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7, &kTable7};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart8() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8, &kTable8};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart9() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION9, &kTable9};
     return part;
 }
 

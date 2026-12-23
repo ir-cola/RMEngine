@@ -54,6 +54,9 @@ std::optional<LayersHere> TerrainLayersAt(std::span<const PlacedTerrain> terrain
 // 口 ground の答え (GroundInfo::at)。
 void AnswerGround(const game_production::Scene& scene, const game_production::AssetAccess* assets, std::span<const Vec2> xz,
                   std::span<std::optional<game_x_3d::GroundHere>> out);
+// 口 ground の答えの印 (GroundInfo::stamp): 置いてある地形 (エンティティ・角の場所)・読んだ番号 (loads は置き場で 1 つずつ増える)・
+// 区画の写し (変えると差し替わる)。
+uint64_t GroundAnswerStamp(const game_production::Scene& scene, const game_production::AssetAccess* assets);
 
 // スクリプトが地形を変える (上の「変える」)。`at`: ワールドの点 (x と z)、`radius`: m、`amount`: terrain::ShapeTerrain と同じ
 // (上げる / 下げる: m、ならす / 平ら: 強さ)、`height`: 平らにする高さ (ワールドの Y)。何か変わった: true。

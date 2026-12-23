@@ -73,10 +73,10 @@ void MeshPrint(const game_production::Scene& scene, const game_x_navigation::Wor
         const Component* c = e.FindComponent(type);
         if (!c || !c->Known()) continue;
         // (色は形に関わらない: Tween で透明にしても焼き直しは要らない。アーチの欄はアーチのときだけ: 欄を足す前に
-        // 焼いたナビが「古い」にならない - 2026-12-11)
+        // 焼いたナビが「古い」にならない - 2026-12-11。自動の LOD の欄も描き方だけ - 2026-12-17)
         const auto* m = static_cast<const MeshRenderer*>(c->value.Get());
-        static constexpr std::string_view kNotShape[] = {"color", "archThickness", "archSegments"};
-        game_x_navigation::HashComponent(h, e, *c, worlds, std::span(kNotShape).first(m->shape == game_x_3d::MeshShape::Arch ? 1 : 3));
+        static constexpr std::string_view kNotShape[] = {"color", "useLod", "fixedLod", "archThickness", "archSegments"};
+        game_x_navigation::HashComponent(h, e, *c, worlds, std::span(kNotShape).first(m->shape == game_x_3d::MeshShape::Arch ? 3 : 5));
         if (m->shape != game_x_3d::MeshShape::Model || m->model.Empty() || !assets || !assets->file) continue;
         // モデルのファイルが変わった (上書きした) ときも古い。
         const std::filesystem::path file = assets->file(m->model);

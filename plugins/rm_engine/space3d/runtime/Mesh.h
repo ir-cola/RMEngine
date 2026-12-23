@@ -109,6 +109,16 @@ struct BakedClipFile {
     std::string path;  // 書き出したゲームの中のパス ("Baked/<id>/0.rmclip")
 };
 
+// 自動の LOD の段 1 つ (docs/LOD.md。段 0 は MeshData の indices / parts そのもの): 遠くで描く粗い三角形の並び。
+// 頂点は段 0 と同じ `vertices` を指す (頂点は増やさない: 骨の重み・ブレンドシェイプ・GPU の変形はそのまま効く)。
+// `parts` は段 0 の parts と同じ数・同じ並び・同じ材質 (減らして 0 個になった部品は indexCount 0)。`indices` の中を順に覆う。
+struct MeshLod {
+    std::vector<uint32_t> indices;
+    std::vector<MeshPart> parts;
+    float screenSize = 0;  // 画面での高さの割合 (Renderer::MeshScreenSizes と同じ物差し) がこれより小さいと、この段で描く
+    bool operator==(const MeshLod&) const = default;
+};
+
 struct MeshData {
     std::vector<MeshVertex> vertices;
     std::vector<uint32_t> indices;  // 三角形 1 つにつき 3 個。表は反時計回り
@@ -125,6 +135,9 @@ struct MeshData {
     // ブレンドシェイプ (Morph.h。表情)。名前の同じ形は 1 つ。morphDefaults: 形ごとの初めの重み (glTF の mesh.weights)。
     std::vector<MorphTarget> morphs;
     std::vector<float> morphDefaults;
+    // 自動の LOD (MeshLod。段 1 から順に粗い)。空: 段 0 だけ。物理・ナビ・デカールは段 0 (indices) だけを読む。
+    std::vector<MeshLod> lods;
+    float lodCull = 0;  // 画面での高さの割合がこれより小さいと描かない (0: 消さない)
 };
 
 // --- 1 つのモデルが読む間に使ってよい量 (どのリーダーも、場所を作る前に確かめる) ---
@@ -183,7 +196,11 @@ float ScreenToLinear(float screen);
 
 // 三角形をマテリアルで並べ替えたもの (安定: マテリアルの中の順序は保つ) と、各マテリアルの区間が
 // どこかを言うパーツ。`materialOfTriangle` は三角形 1 つにつき 1 項目。
-void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle);
+// `lodOfTriangle` (三角形 1 つにつき 1 項目。空: 全部 0): 自分で作った LOD の段 (MeshLod.h の LodOfName。名前が _LOD1 … の物)。
+// 1 つでも 1 以上があれば、段 0 の三角形だけを indices / parts にし、段 1..3 を lods に分ける (段の部品は段 0 の部品と同じ並び:
+// 同じ材質の最初の部品へ。段 0 に無い材質の三角形は捨てる)。頂点は分けない (段の三角形は自分の頂点を指したまま)。
+// 段 0 が無ければ一番細かい段を段 0 にし、無い段は詰める。
+void SortByMaterial(MeshData& mesh, std::span<const int> materialOfTriangle, std::span<const int> lodOfTriangle = {});
 
 // `part` の頂点と三角形を `out` に足す。`world` で配置する (法線はその逆転置行列で。反転する
 // `world` は三角形を裏返して、表が反時計回りのままにする)。

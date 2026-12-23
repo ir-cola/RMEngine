@@ -175,6 +175,9 @@ void DialogService::ShowSay(ScriptWorld& world) {
     for (const EntityRef& b : box->choices) SetActive(s, Id(b), false);
     buttonOption_.assign(box->choices.size(), -1);
     log_ += name.empty() ? full_ + "\n" : name + ": " + full_ + "\n";
+    ++said_;
+    saidName_ = name;
+    saidSubtitle_ = box->subtitles;
     SetText(s, Id(box->logText), log_);
 }
 

@@ -1,6 +1,7 @@
 #include "rm_engine/game_production/runtime/Systems.h"
 
 #include "base/Profiler.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 
 #include <algorithm>
 #include <limits>
@@ -118,6 +119,7 @@ int SystemRunner::Advance(Scene& scene, double dt, float fixedStep, const std::f
         }
         if (steps == kMaxFixedSteps) carry_ = std::min(carry_, static_cast<double>(fixedStep));  // 残りは捨てる
         carry_ = std::max(0.0, carry_);
+        if (steps > 0 && profile::Recording()) profile::Note("固定の刻み (物理などの段)", static_cast<float>(steps));
     }
     for (size_t i = 0; i < systems_.size(); ++i) {
         if (systems_[i]->phase != SystemPhase::Frame) continue;
@@ -125,6 +127,8 @@ int SystemRunner::Advance(Scene& scene, double dt, float fixedStep, const std::f
         Run(i, ctx);
         camera_ = ctx.camera;
     }
+    // ヒットストップの残り (LocalTime.h): このフレームのシステムが止めた物を見た後で、ゲームの時間の分だけ減らす。
+    if (LocalTimes* local = FindLocalTimes(scene)) local->Advance(scene, static_cast<float>(dt));
     time_ += dt;
     ++frames_;
     lastSteps_ = steps;

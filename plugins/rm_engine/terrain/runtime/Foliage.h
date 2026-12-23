@@ -68,6 +68,8 @@ struct FoliageFile {
     RM_PROPERTY(Edit, Label="葉の数", Tooltip="束 1 つの葉の枚数 (多いほど濃く見え、少し重くなります)", Min=1, Max=48, ShowIf="shape=Grass&grassMake=Blades") int blades = 14;
     RM_PROPERTY(Edit, Label="葉の太さ", Tooltip="葉 1 枚の幅の倍率 (1: 高さに合った幅。小さいほど細い葉。細い葉をたくさんにすると本物の草に近くなります)", Min=0.1, Max=3, Step=0.05, ShowIf="shape=Grass&grassMake=Blades")
     float bladeThickness = 1.f;
+    RM_PROPERTY(Edit, Label="色のばらつき", Tooltip="1 本 (束 1 つ) ごとに、明るさと黄色みを少しずつ変えます (0: 全部同じ色。1: 一番ばらつく)", Min=0, Max=1, Step=0.05, ShowIf="shape=Grass")
+    float colorVariation = 0.f;
     RM_PROPERTY(Edit, Label="板のマテリアル", Tooltip="モデルが空のときの板の見た目 (.rmmat)。絵の透けた所は切り抜きます (草の「曲がった葉」では使いません)", AssetKind=".rmmat")
     AssetRef board;
     RM_PROPERTY(Edit, Label="幅 (m)", Tooltip="モデルが空のときの形の幅。板: 板 1 枚の幅。葉: 葉の束の広がり (差し渡し)", Min=0.01, Max=100, Step=0.05) float boardWidth = 1.f;
@@ -115,6 +117,14 @@ int GrassThinLevel(float distance, float from);
 uint32_t ThinCount(uint32_t total, int levels);
 // 区画に、全部で `total` 本のうち何本描くか。`distance`: カメラから区画の箱まで (m)、`drawDistance`: 描く距離 (m)。
 uint32_t FarCount(uint32_t total, float distance, float drawDistance);
+// 遠くの草の葉を減らす量 (docs/FIX_LIST.md 5-f。草の重さは葉の数で決まる)。地形の部品の「遠くの草の葉を減らす」と、遊ぶ人の
+// 画質の「草の量」で決まる (game_x_terrain の GrassCutOf)。
+enum class GrassBladeCut { None, Some, More };
+// 葉の束の葉の数: 種類の葉の数 `blades` を、束の細かさの段 `lod` (0: 一番近い・1: その次・2: その先と粗い草) と `cut` で減らした物
+// (1 以上)。Some: 段 1 で 1/2・段 2 で 1/4。More: 段 1 で 1/4・段 2 で 1/8。None・段 0: そのまま (近くの草は変えない)。
+int GrassLodBlades(int blades, int lod, GrassBladeCut cut);
+// 葉を `blades` 枚から `fewer` 枚に減らしたときの、葉の幅の倍率 (√(blades / fewer): 束を上から見て埋まる広さをほぼ保つ)。
+float GrassLodWiden(int blades, int fewer);
 // 生やした草木 1 本の、草木の空間 -> 地形の空間の行列 (大きさ・Y の回りの向き・場所。草の束の頂点シェーダーと同じ回し方)。
 space3d::Mat4 PlantMatrix(const PlantPlace& p);
 
@@ -132,6 +142,12 @@ space3d::MeshData GrassTuftMesh(float width, float height, int blades, int segme
 // 明るい) から下 (根元: 暗い)。葉の色 (材質の色) に掛ける。
 inline constexpr int kBladeTints = 8, kBladeRows = 32;
 std::vector<uint8_t> GrassBladePixels();
+
+// 草 1 本 (束 1 つ) の色の掛け算 (種類の「色のばらつき」。画面の色に掛ける rgb)。場所 (x, z) だけで決まる乱数で、明るさを
+// 1 ± 0.25 x `strength`、黄色み (赤を上げ青を下げる) を 0..0.3 x `strength` だけ変える。`strength` は 0..1 に収める
+// (数でない: 0)。0: いつも (1, 1, 1) (今までと同じ色)。同じ場所はいつも同じ色 (区画を作り直しても・粗い段でも)。
+inline constexpr float kTintLight = 0.25f, kTintWarm = 0.3f;
+Vec3 PlantTint(float x, float z, float strength);
 
 // 草の揺れ (段階 9): 風 `wind` (m/s、ワールドの x z) と部品の「草の揺れ」`sway` (0..1) から、曲げる向き × 強さ (草の高さの
 // 何倍まで横へ動くか) と揺れの速さ (1 秒の回数)。無風でも `sway` の分だけそよぐ (向きは北東)。風が強いほど強く速い

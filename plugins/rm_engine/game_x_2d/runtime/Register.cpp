@@ -3,6 +3,7 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_x_2d/runtime/Camera2D.h"
+#include "rm_engine/game_x_2d/runtime/PhotoLook2D.h"
 #include "rm_engine/game_x_2d/runtime/Figure2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptCamera2D.h"
 #include "rm_engine/game_x_2d/runtime/ScriptDebug2D.h"
@@ -57,8 +58,10 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // ... とデバッグ描画 (rm::Debug: Play 中にエディターが出す線。ゲームでは何もしない)。
     registry.Contribute(game_production::kScriptApiPoint, ScriptDebug2DPart());
     // エンティティの場所 (2D のゲームの音はそこから聞こえる: PlayServices.h)。
-    static const game_production::PlaceInfo kPlace{"2d", &Pose2D, &KeepWorld2D, &GhostRead2D, &GhostWrite2D};  // (と、ゴーストの位置)
+    static const game_production::PlaceInfo kPlace{"2d", &Pose2D, &KeepWorld2D, &GhostRead2D, &GhostWrite2D, &LocalPosition2D,
+                                                   &SetLocalPosition2D};  // (と、ゴーストの位置・ヒットストップの震え)
     registry.Contribute(game_production::kPlacePoint, kPlace);
+    registry.Contribute(game_production::kPhotoSpacePoint, PhotoSpace2D());  // (フォトモードの寄る)
 }
 
 }  // namespace rm::game_x_2d

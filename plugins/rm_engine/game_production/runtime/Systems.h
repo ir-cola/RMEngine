@@ -45,6 +45,8 @@ struct AssetAccess {
     std::function<std::filesystem::path(const AssetRef&)> file;
     // 書き出したゲームの中のパスのバイト列 (アセットの焼いた物が名指す別のファイル: "Baked/<id>/clip0.rmclip")。nullopt: なし。
     std::function<std::optional<std::string>(std::string_view path)> path;
+    // そのアセットのファイルの名前 (拡張子なし。"Opening"。タイムラインの TimelineDone の e.text)。空: 分からない。
+    std::function<std::string(const AssetRef&)> name;
 };
 
 // システムが頼むスクリプトのフック (物理の接触 ...): フレームの固定の刻みの後に、`entity` の始まった
@@ -102,6 +104,7 @@ struct SystemInfo {
 // その型を複数持つエンティティは、それぞれを順に返す。プラグインが無い部品は返さない。
 // 見るのは、始めたときにその型を持っていたエンティティ (fn が途中でほかのエンティティに足した物は次の回から)。
 void ForEachComponent(Scene& scene, std::string_view type, const std::function<void(SceneEntity&, Component&)>& fn);
+// 物ごとの時間の速さ (ヒットストップ: LocalTime.h) は LocalTimeReader で引く: dt * reader(e.data.id)。
 
 // プラグインが渡したシステム (そのランタイムの部分)。渡された順。ゲームが動かすのはこれ
 // (SystemRunner::SetSystems が並べ替える)。

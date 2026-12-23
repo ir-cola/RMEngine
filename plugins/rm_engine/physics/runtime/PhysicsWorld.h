@@ -21,12 +21,14 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/Gravity.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
 
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace rm::physics {
@@ -93,6 +95,9 @@ public:
         Vec3 point{0, 0, 0}, normal{0, 0, 0};
         float distance = 0;
         int material = -1;  // 高さの格子のマスの材質の番号 (StaticHeightGrid::materials)。ほかの形・材質の無い格子: -1
+        // 材質の名前 (形を出したプラグインの StaticGeometry::materialNames。地形: 層の名前)。無い: 空。
+        // (エンティティの部品のコライダーは、後で「物の性質」の名前: docs/NEXT_DESIGN.md 7 章。今は空)
+        std::string materialName;
     };
     // `origin` から `direction` の向きへ、最大 `maxDistance` の距離までのレイが最初に当たるもの
     // (トリガーは除く)。キャラクターにも当たる (その物体に)。`ignoreEntity` (0 以外) のエンティティの物体には当たらない
@@ -137,8 +142,17 @@ public:
     std::optional<Vec3> GroundNormal(int entity) const;
     // 立っている物の速さ (nullopt: キャラクターでない、何にも立っていない)。
     std::optional<Vec3> GroundVelocity(int entity) const;
-    // そのキャラクターにかかる重力 (シーンの 重力 × 重力の倍率。まだステップしていなければ既定の重力で)。
+    // そのキャラクターにかかる重力 (その場所の重力 (重力の場・シーンの 重力) × 重力の倍率)。
     std::optional<Vec3> CharacterGravity(game_production::Scene& scene, int entity);
+    // --- 重力の場 (docs/GRAVITY.md) ---
+    // `position` の重力 (重力の倍率を掛ける前。場の外: シーンの重力)。`flat` true: 2D の物の重力 (2D の場だけを見る)。
+    // 直近のステップの場で (まだステップしていなければ今のシーンから集める)。
+    GravitySample GravityAt(game_production::Scene& scene, Vec3 position, bool flat = false);
+    // 部品「重力の場」の「有効」を変える (次のステップから)。false: その物に重力の場が無い。
+    bool SetGravityFieldEnabled(game_production::Scene& scene, int entity, bool enabled);
+    static std::optional<bool> GravityFieldEnabled(const game_production::Scene& scene, int entity);
+    // キャラクターの上の向き (長さ 1)。nullopt: キャラクターでない。
+    std::optional<Vec3> CharacterUp(int entity) const;
     // キャラクターの体の大きさ (x = 半径、y = 足から頭までの高さ。部品の値に下限を掛けたもの)。nullopt: キャラクターでない。
     std::optional<Vec2> CharacterSize(game_production::Scene& scene, int entity);
     // 次のステップの縦の速さを `speed` にする (上が +。下向きも。地面に関係なく)。false: キャラクターでない。

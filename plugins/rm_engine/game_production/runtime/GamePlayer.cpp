@@ -1,5 +1,6 @@
 #include "rm_engine/game_production/runtime/GamePlayer.h"
 
+#include "base/Profiler.h"
 #include "base/Utf.h"
 #include "core/reflect/Data.h"
 #include "game/Player.h"
@@ -7,12 +8,18 @@
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Register.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/game_production/runtime/ScreenFinish.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <algorithm>
@@ -44,7 +51,8 @@ public:
         if (!doc_ || doc_->Get("kind").AsString() != kGameDataKind) return fail("ゲームのデータ (game.json) が壊れています");
         if (doc_->Get("format").AsInt(0) > kGameDataFormat) return fail("新しい版のエンジンで書き出したゲームです");
         reflect::Warnings warnings;
-        reflect::Load(settings_, doc_->Get("settings"), &unknowns_, &warnings);
+        settings_.parts.SetTypes(GameSettingTypes(host_.Registry()));  // (プラグインが足すゲームの設定の欄)
+        LoadGameSettings(settings_, doc_->Get("settings"), &unknowns_, &warnings);
         for (const auto& w : warnings) host_.Log(1, "ゲームの設定: " + w);
         if (const std::string& title = doc_->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
         for (const auto& [guid, path] : doc_->Get("assets").Members()) assets_[guid] = path.AsString();
@@ -101,6 +109,16 @@ public:
             return slot ? &*slot : nullptr;
         };
         world_.asset = [this](const AssetRef& ref) { return ReadAsset(ref); };
+        // データのアセット (rm::Data): 書き出しが入れた .rmdata (Assets/ の: SceneData/ の区画は入らない) と、スクリプトの DLL の型。
+        world_.dataAssets = [this] {
+            std::vector<DataAssetEntry> out;
+            for (const auto& [guid, path] : assets_) {
+                if (path.starts_with("SceneData/")) continue;
+                if (std::string name = DataAssetName(path); !name.empty()) out.push_back({guid, std::move(name)});
+            }
+            return out;
+        };
+        world_.dataType = [this](std::string_view name) { return scripts_.FindDataType(name); };
         world_.dataFile = [this](const std::string& path) {
             std::string err;
             return host_.Read(path, &err);
@@ -120,10 +138,14 @@ public:
             }
             exe.resize(std::min<size_t>(n, exe.size()));
             world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
+            world_.photoFolder = GamePhotoFolder(std::filesystem::path(exe).stem().native());  // (フォトモードの写真: ピクチャ\<ゲーム>)
             world_.random.Seed(NewRandomSeed());  // (rm::Random: ゲームごとに違う並び)
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
+            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。組はプラグインが出す (PlayerOptions.h)。
+            why.clear();
+            if (!world_.StartOptions(settings_, &why)) host_.Log(1, "遊ぶ人の設定 (options.json) を読めません: " + why);
         }
         api_ = MakeScriptApi(world_);
         // プラグインのテンプレートのスクリプト (簡易移動 …: exe の中にある) と、プロジェクトのスクリプト (Scripts.dll)。
@@ -194,6 +216,10 @@ public:
                                auto bytes = host_.Read(std::string(path), &err);
                                if (!bytes) host_.Log(1, err);
                                return bytes;
+                           },
+                           [this](const AssetRef& ref) {
+                               const auto it = assets_.find(ref.guid);
+                               return it == assets_.end() ? std::string() : PathToUtf8(PathFromUtf8(it->second).stem());
                            }});
         runner_.SetCamera(SceneCamera(scene_, cameraTypes_, settings_.startCamera.id));
         const GameDrawInfo* chosen = nullptr;
@@ -252,6 +278,7 @@ public:
     void Update(double realDt) override {
         // ゲームの時間: 実際の秒数にタイムスケール (rm::SetTimeScale) をかけたもの - スクリプト、システム、
         // パーティクル用。ゲーム UI は実時間で動き続ける (0 のときのポーズメニューも動く)。
+        SettleTremors(scene_, &host_.Registry());  // (前のフレームのヒットストップの震えを戻す)
         const double dt = realDt * world_.timeScale;
         movedFor_ += static_cast<float>(dt);
         world_.unscaledDt = static_cast<float>(realDt);
@@ -321,11 +348,13 @@ public:
         } else if (sw == SceneSwitch::Failed) {
             host_.Log(2, "シーンを切り替えられません: " + err);
         }
+        ApplyTremors(scene_, &host_.Registry());  // (ヒットストップの震え: 描く絵だけ)
     }
 
     void Draw(ID2D1DeviceContext* dc, float width, float height) override {
         // 裏で読んだシーンの準備 (GPU に上げる・音を開く): 描くときと同じ関数で、1 フレームに 4 ms まで。
         if (loader_.Busy()) {
+            RM_PROFILE("裏で読んだシーンの準備", profile::Category::Draw);
             loader_.Prepare([&](const Scene& s, double until) {
                 PrepareCount n;
                 GameDrawFrame pf{s, 0, settings_.clearColor, host_.Graphics(), dc, width, height, [this](const AssetRef& ref) { return ReadAsset(ref); },
@@ -355,14 +384,25 @@ public:
         f.pictures = &pictures_;
         if (PlayerAreas(scene_.Setting<SplitScreen>(), {width, height}).size() > 1) FillSplitGaps(dc, 0, 0, width, height);
         f.debug = lines_.Empty() ? nullptr : &lines_;
-        drawer_->Draw(f);
-        for (const auto& o : overlays_) o->DrawOverlay(f);
+        f.settings = &settings_;  // (プラグインの欄: ドット絵の「ドットの画面」)
+        f.options = &world_.options;
+        {
+            RM_PROFILE("シーンを描く", profile::Category::Draw);
+            drawer_->Draw(f);
+        }
+        {
+            RM_PROFILE("重ねて描く物", profile::Category::Draw);
+            for (const auto& o : overlays_) o->DrawOverlay(f);
+        }
+        // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
+        TakeAskedPhoto(world_, dc, host_.Graphics().Wic(), 0, 0, width, height, [this](int level, std::string_view t) { host_.Log(level, t); });
         DrawScreen(dc, width, height);
     }
 
     // ゲーム UI など、すべての上に: ウィンドウがゲームの画面になる。その上にシーンの切り替えの演出 (エディターの
     // ゲームビューと同じ 1 本: TransitionDrawer)。
     void DrawScreen(ID2D1DeviceContext* dc, float width, float height) {
+        RM_PROFILE("画面の上 (ゲーム UI・切り替えの演出)", profile::Category::Draw);
         screen_ = {width, height};
         ScreenDrawFrame f{scene_, settings_, host_.Graphics(), dc, 0, 0, width, height, screen_,
                           [this](const AssetRef& ref) { return ReadAsset(ref); }, true};
@@ -370,8 +410,20 @@ public:
         f.pictures = &pictures_;
         f.services = &services_;  // (デバッグコンソールが自分の中身を描く)
         f.debug = &lines_;        // (rm::Debug::ScreenText: lines script のとき)
-        for (const auto& s : screenDrawers_) s->Draw(f);
+        if (!world_.uiHidden) {  // (フォトモードの「UI を隠す」)
+            for (const auto& s : screenDrawers_) s->Draw(f);
+        }
         transition_.Draw(f, world_.transition);
+        // 一番最後に: 画面のフラッシュと色覚の補正 (エディターのゲームビューと同じ 1 本: ScreenFinishDrawer)。
+        const Color flash = FlashColor(world_.flash, world_.unscaledTime, FlashScale());
+        if (flash.a > 0 && !toldFlash_) {
+            toldFlash_ = true;
+            host_.Log(0, std::format("画面のフラッシュ: 光らせました (点滅の倍率 {:.0f}%)", FlashScale() * 100));
+        }
+        if (finish_.Draw(f, flash, FinishMatrix(ScreenColor(), ColorVision::None)) && !toldColor_) {
+            toldColor_ = true;
+            host_.Log(0, "色覚の補正: 画面の最後に色の行列を掛けました");
+        }
     }
 
     void Stop() override {
@@ -469,6 +521,8 @@ private:
     std::vector<std::unique_ptr<GameDrawer>> overlays_;
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // すべての上 (ゲーム UI)
     TransitionDrawer transition_;                                // その上 (シーンの切り替えの演出)
+    ScreenFinishDrawer finish_;                                  // 一番最後 (フラッシュ・色覚の補正)
+    bool toldFlash_ = false, toldColor_ = false;                 // (ログに 1 回だけ)
     Vec2 screen_{1280, 720};                                    // 最後の Draw のときのウィンドウのサイズ (DIPs)
     std::vector<ScreenView> views_;                             // このフレームに描くもの (GameDrawFrame::views)
     PictureTargets pictures_;                                   // 映す絵の GPU の絵 (描き手が描き、ゲーム UI が読む)

@@ -16,6 +16,9 @@
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
+#include "rm_engine/game_production/runtime/Globals.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_x_3d/editor/PoseLines.h"
@@ -36,6 +39,7 @@
 #include "rm_engine/game_x_3d/runtime/WorldDraw.h"
 #include "rm_engine/game_x_3d/runtime/WorldMeshes.h"
 #include "rm_engine/space3d/editor/Gizmo.h"
+#include "rm_engine/space3d/editor/MeshLodCache.h"
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "rm_engine/space3d/runtime/MeshFile.h"
 #include "rm_engine/space3d/runtime/MeshLoader.h"
@@ -84,6 +88,9 @@ constexpr int kGridHalf = 20;      // 格子は -20 から 20 まで (1 本ご�
 // (2026-11-25: 左上に浮かんでいた 28 の高さのボタンをこの帯に移し、小さくした)
 // (2026-11-25: 一度 28 / 22 / 6 と 30 / 3 まで小さくしたが小さすぎたので、前 (28 / 44 / 4) との中ほどに)
 constexpr float kStripH = 31.f, kStripItemH = 25.f, kStripGap = 7.f;
+// カメラの速さ (移動の速さ 1): W A S D は 1 秒に、ホイールは 1 目盛りに、これだけ進む (m)。ピボットまでの距離によらない
+// (2026-12-23: 前は距離 x 0.15 で、ホイールを回すたびに W A S D の速さが変わった。これは最初の距離 9 m での値)。
+constexpr float kFlyMeters = 1.35f;
 constexpr float kFlySpeedMin = 0.1f, kFlySpeedMax = 50.f;  // 移動の速さ (SceneViewState::flySpeed) の範囲
 constexpr float kFlyFieldW = 58.f;                         // ... の数の欄の幅
 constexpr float kTurnButtonW = 64.f;  // 2D の向きの箱の、90 度回すボタンの幅
@@ -115,6 +122,7 @@ struct Placed {
     std::span<const space3d::DrawMaterial> materials;  // モデルの色と画像 (メッシュのマテリアルの欄で替えたもの)
     const SkinnedModel* skinned = nullptr;  // 骨のあるモデル: 骨とクリップ (姿勢は MeshPose.h の口に尋ねる)
     bool castShadow = true;
+    int lod = -1;            // 自動の LOD の段 (メッシュ の「LOD を使う」「段を固定」: LodOf)
     Color tint{1, 1, 1, 1};  // メッシュ の 色 (描く色に掛ける)
     bool hidden = false;     // その透明度が 0: 描かない (影も。選んだときの枠は出す)
     Vec3 min{-0.5f, -0.5f, -0.5f}, max{0.5f, 0.5f, 0.5f};
@@ -191,6 +199,9 @@ struct ModelEntry {
     bool told = false;    // 無い / プロジェクトの外にあることをコンソールに書いた
     std::filesystem::file_time_type time{};
     double checkedAt = 0, usedAt = 0;
+    // このフレームのマテリアル (paint.Materials。同じモデルの物が何百あっても 1 フレームに 1 回: Painted)。
+    std::span<const space3d::DrawMaterial> painted;
+    double paintedAt = -1;
 };
 
 // メッシュのマテリアルの欄が指すマテリアル (.rmmat)。kMaterialLookSeconds ごとに中身
@@ -202,6 +213,7 @@ struct MaterialEntry {
     space3d::DrawMaterial draw;     // このフレームの描き方 (MaterialLook)
     bool told = false;              // 読めないことをコンソールに書いた
     double lookedAt = -1e9, usedAt = 0;
+    double drawnAt = -1;            // `draw` を作ったフレーム (同じマテリアルの欄が何百あっても 1 フレームに 1 回)
 };
 
 // ギズモでドラッグしている 1 つ: ドラッグを始めたときの状態と、今の状態。
@@ -376,6 +388,7 @@ private:
         placed_.clear();
         usedStores_ = 0;
         textures_.SetCacheFolder(host.host.GetProject().CacheDir() / L"Textures");
+        lodCache_->Set(host.host.GetProject().CacheDir() / L"Meshes");  // (自動の LOD の段: docs/LOD.md 2-b)
         ambient_.reset();
         std::unordered_map<int, Mat4> world;  // 親は TreeOrder で子より先に来る
         std::erase_if(made_, [](const auto& m) { return m.second.from.expired(); });  // (捨てられたかけらの形)
@@ -397,6 +410,7 @@ private:
                 if (mc && mc->Known()) {
                     const auto& mr = *static_cast<const MeshRenderer*>(mc->value.Get());
                     p.castShadow = p.castShadow && mr.castShadows;
+                    p.lod = LodOf(mr);
                     p.tint = mr.color;  // (書き出したゲームと同じ掛け方: Tinted / MeshShown)
                     p.hidden = !MeshShown(mr);
                     // マテリアルの欄 (形は 0 番、モデルは i 番が自身の i 番の代わり: Material.h の MeshMaterials)。
@@ -408,7 +422,7 @@ private:
                         std::span<const space3d::DrawMaterial> own;  // 元のモデルの絵つきのマテリアル
                         bool loadingSource = false;
                         if (!made->source.Empty()) {
-                            if (ModelEntry* m = Model(made->source, host, loadingSource)) own = m->paint.Materials(main_.renderer, textures_, now_);
+                            if (ModelEntry* m = Model(made->source, host, loadingSource)) own = Painted(*m);
                         }
                         made->materials.clear();
                         for (size_t i = 0; i < made->numbers.size(); ++i) {
@@ -430,7 +444,7 @@ private:
                         bool loading = false;
                         if (ModelEntry* m = Model(mr.model, host, loading)) {
                             p.mesh = m->gpu.get();
-                            p.materials = MeshMaterials(false, m->paint.Materials(main_.renderer, textures_, now_), slots_, Store());
+                            p.materials = MeshMaterials(false, Painted(*m), slots_, Store());
                             p.skinned = m->skinned.skin ? &m->skinned : nullptr;
                             p.min = p.mesh->min;
                             p.max = p.mesh->max;
@@ -458,6 +472,9 @@ private:
                 world[e.data.id] = parent;  // 自分の位置は無い: 子は親に付いてくる
             }
         }
+        placedIndex_.clear();
+        placedIndex_.reserve(placed_.size());
+        for (size_t i = 0; i < placed_.size(); ++i) placedIndex_.emplace(placed_[i].id, i);
     }
 
     // `ref` が指すマテリアルの、このフレームの描き方。null: 空の欄、見つからない、読めない (その欄は
@@ -468,6 +485,7 @@ private:
         m.usedAt = now_;
         if (now_ - m.lookedAt >= kMaterialLookSeconds) {
             m.lookedAt = now_;
+            m.drawnAt = -1;
             const auto bytes = host.host.AssetContent(ref);
             if (!bytes) {
                 m.material.reset();
@@ -488,6 +506,10 @@ private:
             }
         }
         if (!m.material) return nullptr;
+        // このフレームに作った描き方があればそれ (2026-12-20: 物ごとに作り直していて、同じマテリアルの物が 270 個あると
+        // 「物を並べる」が重かった。docs/FIX_LIST.md 5-h)。
+        if (m.drawnAt == now_) return &m.draw;
+        m.drawnAt = now_;
         // 絵はキャッシュから (毎フレーム頼む: 使っている間は残り、ファイルが変わると読み直される)。
         m.draw = MaterialLook(*m.material, [&](const MaterialPicture& pic, size_t) -> space3d::TextureRef {
             const std::filesystem::path file = host.host.AssetFile(pic.image);
@@ -591,10 +613,20 @@ private:
             return;
         }
         m.paint = {};
+        m.paintedAt = -1;
         m.paint.Load(mesh, m.file, host.host.GetProject().AssetsDir(), m.name);
         m.skinned = TakeSkinned(mesh);  // (GPU に上げた後で。姿勢を尋ねるときに渡す)
         log::Info("シーンビュー: モデル「{}」を{}読みました (頂点 {}・三角形 {}・材質 {}・テクスチャ {}・{:.2f} 秒)", m.name, again ? "もう一度" : "",
                   mesh.vertices.size(), mesh.indices.size() / 3, mesh.materials.size(), m.paint.Pictures(), done->seconds);
+    }
+
+    // モデルのこのフレームのマテリアル (中の絵が届いたら入る)。同じフレームに何度聞かれても作るのは 1 回。
+    std::span<const space3d::DrawMaterial> Painted(ModelEntry& m) {
+        if (m.paintedAt != now_) {
+            m.painted = m.paint.Materials(main_.renderer, textures_, now_);
+            m.paintedAt = now_;
+        }
+        return m.painted;
     }
 
     // しばらくどこからも使われないモデル (と画像) は GPU から外す (戻ってきたら読み直す)。
@@ -608,11 +640,10 @@ private:
         textures_.ForgetUnused(now_, kModelForgetSeconds);
     }
 
+    // (索引で: 天候とパーティクルは 1 フレームに物ごとに引く。2026-12-17: 前は一覧を頭から探し、物の数の 2 乗だった)
     const Placed* FindPlaced(int id) const {
-        for (const Placed& p : placed_) {
-            if (p.id == id) return &p;
-        }
-        return nullptr;
+        const auto it = placedIndex_.find(id);
+        return it == placedIndex_.end() ? nullptr : &placed_[it->second];
     }
 
     // ギズモは、位置を持つ最後に選んだエンティティ (最後にクリックしたもの) に置く。
@@ -889,8 +920,10 @@ private:
         // (最初のフレームから)、ボタンを離すとそこへ戻る。
         if (drag_ == Drag::Look || drag_ == Drag::Pan || drag_ == Drag::Orbit) c.LockMouse();
         ToolInput(c, r, host, hovered, toolPressed, toolReleased, dt);
-        // ホイール: 3D は近づく / 遠ざかる。2D は見える大きさを変え、マウスの下の点はそこに残る。
-        if (hovered && in.wheel != 0.f) {
+        // ホイール: 3D は前 / 後ろへ進む。2D は見える大きさを変え、マウスの下の点はそこに残る。
+        if (hovered && in.wheel != 0.f && !Cam().orthographic) {
+            space3d::Advance(Cam(), in.wheel * FlyMeters(c));
+        } else if (hovered && in.wheel != 0.f) {
             space3d::ZoomAt(Cam(), in.wheel, (in.mouseX - r.x) / r.w * 2.f - 1.f, 1.f - (in.mouseY - r.y) / r.h * 2.f, r.w / r.h);
         }
         if (hovered && c.Focused() == 0 && drag_ != Drag::Look && drag_ != Drag::Gizmo && drag_ != Drag::Tool) {
@@ -926,11 +959,14 @@ private:
         const float up = (c.KeyDown(ui::Key::Space) || c.KeyDown(ui::Key::E) ? 1.f : 0.f) - (c.In().ctrl || c.KeyDown(ui::Key::Q) ? 1.f : 0.f);
         const Vec3 dir{axis(ui::Key::D, ui::Key::A), up, axis(ui::Key::W, ui::Key::S)};
         if (dir.x == 0 && dir.y == 0 && dir.z == 0) return;
-        // 基本はゆっくり。細かく動かすため (2026-11-19: 前の 4 分の 1 - 少なくとも 0.4 m/s、距離の 0.15 倍)。
-        // それに上の帯の「移動の速さ」(flySpeed) を掛ける。長い距離は Shift。
+        space3d::Fly(Cam(), dir * (FlyMeters(c) * dt));
+    }
+
+    // カメラが 1 秒 (W A S D) か 1 目盛り (ホイール) に進む長さ: 基本はゆっくり (細かく動かすため) で、上の帯の「移動の速さ」
+    // (flySpeed) を掛ける。長い距離は Shift。
+    float FlyMeters(const ui::Context& c) const {
         const float factor = std::isfinite(state_.flySpeed) ? std::clamp(state_.flySpeed, kFlySpeedMin, kFlySpeedMax) : 1.f;
-        const float speed = std::max(0.4f, Cam().distance * 0.15f) * factor * (c.In().shift ? 4.f : 1.f);
-        space3d::Fly(Cam(), dir * (speed * dt));
+        return kFlyMeters * factor * (c.In().shift ? 4.f : 1.f);
     }
 
     // --- ギズモ ------------------------------------------------------------------------------
@@ -1218,6 +1254,7 @@ private:
                 meshes_.push_back({p.mesh, p.world, Tinted(p.active ? theme::SceneModel() : theme::SceneModelInactive(), p.tint), p.castShadow,
                                    p.materials, selected ? glow : glow.Alpha(0), Moving(p.id)});
                 meshes_.back().motionId = MotionIdOf(p.id);
+                meshes_.back().lod = p.lod;
                 meshOwners_.push_back({p.id, p.skinned});
             } else {
                 const ui::Color col = gameLook   ? kPlainShapeColor
@@ -1341,7 +1378,11 @@ private:
         // 骨の姿勢は、その分だけ進む。
         const float dt = (pic.drawnAt ? static_cast<float>(std::clamp(now_ - *pic.drawnAt, 0.0, 0.1)) : 0.f) * (host.playing ? host.timeScale : 1.f);
         pic.drawnAt = now_;
-        f.dt = dt;  // (自動露出が慣れる)
+        f.dt = dt;  // (自動露出が慣れる。自動の LOD の段を混ぜる時間)
+        f.lodColors = state_.lodColors && &pic == &main_ && !host.game && !overhead_;  // (LOD の段を色で見る: シーンビュー自身のカメラ)
+        if (host.game) {  // (ゲームビュー: ゲームの設定の画質。Play 中は遊ぶ人の設定も: Play の世界が始めに読んだ options.json)
+            f.lodBias = host.settings ? game_x_3d::LodBiasOf(host.settings->graphics, host.playing ? host.options : nullptr) : 1.f;
+        }
         const char* pictureName = host.game ? "game" : &pic == &main_ ? "scene" : "preview";
         // (空と一緒の 天候: シーンビュー自身のカメラは、空 がオンのとき見せる)
         if (overhead_) {
@@ -1413,6 +1454,17 @@ private:
             });
             c.P().PopClip();
         }
+        // プラグインがシーンの上に出す文字 (AI の今の状態の名前: SceneLinesInfo の AddText)。シーンビューだけ。
+        if (&pic == &main_ && !host.game && !overhead_ && !sceneLines_.Texts().empty()) {
+            const Mat4 viewProjection = f.projection * f.view;
+            c.P().PushClip(r);
+            game_production::DrawDebugTexts(c.P(), sceneLines_.Texts(), game_production::DebugSpace::Space3D, [&](Vec3 p) -> std::optional<Vec2> {
+                const std::optional<Vec3> ndc = space3d::ProjectToNdc(viewProjection, p);
+                if (!ndc) return std::nullopt;
+                return Vec2{r.x + (ndc->x + 1.f) * 0.5f * r.w, r.y + (1.f - ndc->y) * 0.5f * r.h};
+            });
+            c.P().PopClip();
+        }
     }
 
     // ほかのプラグインが描くメッシュ (地形の区画: WorldMeshes.h。書き出したゲームと同じ WorldMeshSet) を worldMeshes_ に。
@@ -1433,7 +1485,7 @@ private:
                 bool loading = false;
                 ModelEntry* m = Model(ref, host, loading);
                 if (!m || !m->gpu) return std::nullopt;
-                const auto materials = m->paint.Materials(main_.renderer, textures_, now_);
+                const auto materials = Painted(*m);
                 return WorldModel{m->gpu, {materials.begin(), materials.end()}};
             },
             .plain = gameLook ? kPlainShapeColor : theme::SceneObject(),
@@ -1442,6 +1494,8 @@ private:
             .view = view,
             .projection = projection,
             .viewHeight = viewHeight,
+            // (地形の草の量: Play 中は遊ぶ人の設定。自動の LOD の全体の細かさと同じ)
+            .grass = host.settings ? game_x_3d::GrassOf(host.settings->graphics, host.playing ? host.options : nullptr) : game_x_3d::GraphicsQuality::Middle,
             .registry = &host.host.Registry(),
             .assetFile = [&host](const AssetRef& ref) { return host.host.AssetFile(ref); },
         };
@@ -1459,6 +1513,11 @@ private:
         r.lines.push_back({Tr(L"描いた物"), TrF(L"{} 個 / {} 個 (カメラの外で省いた物 {} 個)", st.drawn, st.things, st.things - st.drawn)});
         r.lines.push_back({Tr(L"ドローコール"), TrF(L"{} 回", st.drawCalls)});
         r.lines.push_back({Tr(L"三角形"), TrF(L"{} 個", st.triangles)});
+        // 自動の LOD (docs/LOD.md 2-e): 段ごとに描いたモデルの数 (段の無いモデルは段 0)。
+        if (st.lodDrawn[1] + st.lodDrawn[2] + st.lodDrawn[3] + st.lodFading + st.lodHidden > 0) {
+            r.lines.push_back({Tr(L"LOD の段"), TrF(L"段 0: {} ・ 段 1: {} ・ 段 2: {} ・ 段 3: {} (混ぜている {} ・ 小さくて消した {})", st.lodDrawn[0], st.lodDrawn[1],
+                                                   st.lodDrawn[2], st.lodDrawn[3], st.lodFading, st.lodHidden)});
+        }
         r.lines.push_back({Tr(L"絵 (テクスチャ)"), TrF(L"{} 枚 ・ GPU のメモリ {:.1f} MB", st.textures, static_cast<double>(st.textureBytes) / (1024.0 * 1024.0))});
         if (st.streamed > 0) r.lines.push_back({Tr(L"ストリーミング"), TrF(L"{} 枚 (細かい段を外している {} 枚)", st.streamed, st.streamedCut)});
         r.lines.push_back({Tr(L"影のマップ"), TrF(L"描いた {} 枚 ・ そのまま使った {} 枚", st.mapsDrawn, st.mapsKept)});
@@ -1516,6 +1575,8 @@ private:
                 frame.mapDirections = add.mapDirections;
                 frame.mapShapes = add.mapShapes;
                 frame.mapMovingOnly = add.mapMovingOnly;
+                frame.mapReach = add.mapReach;
+                frame.mapMemory = add.mapMemory;
             }
             if (!frame.surface) frame.surface = add.surface;
             if (frame.solids.empty()) frame.solids = add.solids;
@@ -2012,6 +2073,7 @@ private:
         const std::array<std::wstring_view, 2> pivotTips{eachTip, centerTip};
         const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), finish = Tr(L"仕上げ"), debug = Tr(L"デバッグ");
         const std::wstring shapesSel = Tr(L"形: 選択"), shapesAll = Tr(L"形: 全部");
+        const std::wstring lod = Tr(L"LOD");
         // 並べる: 幅を測り、左から右へ、入らなければ次の行。3D / 2D の後ろは少し広く空ける。
         const float widths[] = {w::SegmentedWidth(c, views),
                                 w::SegmentedWidth(c, spaces),
@@ -2020,7 +2082,8 @@ private:
                                 w::ButtonWidth(c, sky),
                                 w::ButtonWidth(c, finish),
                                 w::ButtonWidth(c, debug),
-                                std::max(w::ButtonWidth(c, shapesSel), w::ButtonWidth(c, shapesAll))};
+                                std::max(w::ButtonWidth(c, shapesSel), w::ButtonWidth(c, shapesAll)),
+                                w::ButtonWidth(c, lod)};
         constexpr size_t kItems = std::size(widths);
         std::array<Rect, kItems> at{};
         const float left = r.x + 8, pad = (kStripH - kStripItemH) * 0.5f;
@@ -2052,7 +2115,7 @@ private:
             const Rect field{fly.Right() - kFlyFieldW, fly.y, kFlyFieldW, fly.h};
             w::NumberField(c, "scene_fly_speed", field, state_.flySpeed, kFlySpeedMin, kFlySpeedMax, flyText_);
             if (c.IsHovered(fly)) {
-                w::Tooltip(c, TrF(L"右ドラッグで見回している間の W A S D・Space・Ctrl で動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)",
+                w::Tooltip(c, TrF(L"右ドラッグで見回している間の W A S D・Space・Ctrl と、ホイールで動く速さ (1 がもとの速さ。{:g}〜{:g}。Shift で 4 倍)",
                                   kFlySpeedMin, kFlySpeedMax));
             }
         }
@@ -2092,6 +2155,11 @@ private:
             state_.allShapes = !state_.allShapes;
         }
         if (c.IsHovered(at[7])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
+        // LOD: 自動の LOD の段を色で見る (docs/LOD.md 2-e)。
+        if (w::Button(c, "scene_lod_colors", at[8], lod, state_.lodColors ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
+            state_.lodColors = !state_.lodColors;
+        }
+        if (c.IsHovered(at[8])) w::Tooltip(c, Tr(L"モデルを LOD の段の色で描く: 段 0 はそのまま・段 1 は緑・段 2 は黄・段 3 は赤 (押すと切り替え。ゲームビューには出ない)"));
     }
 
     // ギズモの刻み: 1 回に移動・回転・拡大縮小がどれだけ進むか。それと、常にそうかどうか。
@@ -2156,6 +2224,7 @@ private:
     std::optional<space3d::Ambient> ambient_;  // シーンの 環境光 (無ければ既定)
     size_t warnedShadows_ = 0;  // 影のマップが残っていないと知らせたライト
     std::vector<Placed> placed_;
+    std::unordered_map<int, size_t> placedIndex_;  // id -> placed_ の何番目 (Place が作る)
     std::vector<space3d::LineVertex> lines_;
     std::vector<space3d::LineVertex> debugLines_;  // Play: スクリプトの rm::Debug の線 (3D)。それとプラグインのシーンの線
     game_production::DebugDraw poseLines_;                // このフレームの骨の線 (PoseLinesInfo)
@@ -2203,7 +2272,9 @@ private:
         for (const space3d::MeshMaterial& mat : src->mesh->materials) m.numbers.push_back(space3d::MaterialNumbers(mat));
         return &m;
     }
-    space3d::MeshLoader loader_;                          // モデルファイルを自分のスレッドで読む
+    // モデルファイルを自分のスレッドで読む (自動の LOD の段も足す。段はプロジェクトの Cache/Meshes に残す)。
+    std::shared_ptr<space3d::LodCacheFolder> lodCache_ = std::make_shared<space3d::LodCacheFolder>();
+    space3d::MeshLoader loader_{space3d::LoadWithLodsFn(lodCache_)};
     space3d::TextureCache textures_;                      // モデルとマテリアルの画像ファイル。フルパスごと
     std::unordered_map<std::string, MaterialEntry> materials_;  // マテリアルの欄 (アセットの id) ごと
     MaterialShaders materialShaders_;                           // マテリアルの「シェーダー」の欄 (.rmshader)

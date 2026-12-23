@@ -43,7 +43,7 @@ enum RmFieldType {
     RmField_Struct = 9, /* RM_STRUCT の struct (RmFieldDesc::structDesc) */
     RmField_List = 10,  /* 上のどれかの std::vector (RmFieldDesc::list。要素の enumDesc /
                            structDesc / assetKinds がフィールドのもの) */
-    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef: char guid[RM_ASSET_ID_SIZE]
+    RmField_Asset = 11  /* rm::PrefabRef / rm::ImageRef / rm::ModelRef / rm::SoundRef / rm::DialogRef / rm::TimelineRef / rm::EffectRef: char guid[RM_ASSET_ID_SIZE]
                            (16 進 32 桁。"" = なし) - ただのバイト列で、エンジンが読み書きする */
 };
 
@@ -364,6 +364,24 @@ typedef struct RmTimeApi {
     uint64_t (*frameCount)(void* ctx);
 } RmTimeApi;
 
+/* 時間、版 2 (2026-12-17。docs/NEXT_DESIGN.md 19-1): 版 1 の 5 つ (先頭に同じ並びで) と、物ごとの時間の速さと
+ * ヒットストップ。物の速さはその物と子に掛かる (スクリプトの Tick の dt・アニメーション・パーティクル・Tween・
+ * 回り続ける。物理は 0 = 止めるだけ)。全体の倍率 (setScale) とは別。
+ * hitStop(e, seconds, tremor, cameraShake): e を seconds 秒止める (ゲームの時間で数える。止めている間なら長い方)。
+ *   tremor: 止めている間の震えの強さ (位置の単位。0: 震えない)。cameraShake: 今のカメラを揺らす強さ (0: 揺らさない)。
+ *   seconds <= 0: 止めるのをやめる。
+ * hitStopLeft: 残りの秒数 (その物自身。0: 止めていない)。localScale: その物自身の速さ。
+ * effectiveScale: 今その物が進む速さ (親の速さも掛け、止めていれば 0)。 */
+#define RM_PART_TIME_VERSION2 2u
+typedef struct RmTimeApi2 {
+    RmTimeApi v1;
+    void (*setLocalScale)(void* ctx, RmEntityId e, float scale);
+    float (*localScale)(void* ctx, RmEntityId e);
+    float (*effectiveScale)(void* ctx, RmEntityId e);
+    void (*hitStop)(void* ctx, RmEntityId e, float seconds, float tremor, float cameraShake);
+    float (*hitStopLeft)(void* ctx, RmEntityId e);
+} RmTimeApi2;
+
 /* コルーチン: "rm_engine.game_production.coroutines"、1。コルーチンのフレームは DLL のもの (C++20 の
  * コルーチン: RM.h の rm::Task)。エンジンは次にいつ動かすかを持つ。resume(frame, &next) は次の待ちまで
  * 動かして、その待ちを書く。コルーチンが終わったときは 0 を返す。destroy(frame) はそれを解放する (終わった
@@ -598,9 +616,67 @@ typedef struct RmGhostApi {
     float (*length)(void* ctx, const char* name);
 } RmGhostApi;
 
+/* チェックポイント: "rm_engine.game_production.checkpoint"、1 (2026-12-18。Checkpoint.h)。部品「チェックポイント」を通った物の戻る場所。
+ * respawn: e を最後に通ったチェックポイントへ戻す (位置と、欄で選べば向き。別のシーンや「通った時に戻す」はシーンを読み直してから)。
+ *   0 = できなかった (まだ通っていない・e が無い・シーンの切り替えの途中)。reached: 1 = 戻る場所がある。
+ * current: 今のシーンの戻る場所のチェックポイント (無い・別のシーン: 0)。clear: 戻る場所を忘れる (最初から遊び直す)。 */
+#define RM_PART_CHECKPOINT "rm_engine.game_production.checkpoint"
+#define RM_PART_CHECKPOINT_VERSION 1u
+typedef struct RmCheckpointApi {
+    int (*respawn)(void* ctx, RmEntityId e);
+    int (*reached)(void* ctx);
+    RmEntityId (*current)(void* ctx);
+    void (*clear)(void* ctx);
+} RmCheckpointApi;
+
+/* フォトモード: "rm_engine.game_production.photo"、1 (2026-12-18。PhotoMode.h)。時間を止め、自由なカメラで撮る。
+ * enter / exit: 入る・出る (enter: 0 = ゲームの設定の「フォトモード」の「使う」がオフ・カメラが無い)。active: 1 = 入っている。
+ * take: 次に描いた絵 (ゲーム UI を除く) を PNG に (フォトモードでなくても撮れる)。0 = 置き場が無い。
+ * setUiHidden / uiHidden: ゲームの画面の上の物 (ゲーム UI …) を描かない。setValue / value: 見た目の値 (RM_PHOTO_*。入っている間だけ
+ * 効き、出ると元に戻る)。reset: 値を全部最初に。 */
+#define RM_PART_PHOTO "rm_engine.game_production.photo"
+#define RM_PART_PHOTO_VERSION 1u
+#define RM_PHOTO_ZOOM 0         /* 寄る (1 = そのまま。0.25〜8) */
+#define RM_PHOTO_EXPOSURE 1     /* 露出に足す (EV。3D) */
+#define RM_PHOTO_FOCUS 2        /* ピントの距離 (m。0 = 被写界深度はそのまま。3D) */
+#define RM_PHOTO_BLUR 3         /* ぼけの強さ (0〜6。ピントの距離が 0 より大きいとき。3D) */
+#define RM_PHOTO_CONTRAST 4     /* コントラスト (1 = そのまま。3D) */
+#define RM_PHOTO_SATURATION 5   /* 彩度 (1 = そのまま。3D) */
+#define RM_PHOTO_TEMPERATURE 6  /* 色温度に足す (-100〜100。3D) */
+#define RM_PHOTO_VIGNETTE 7     /* ビネットの強さ (0 = そのまま。0〜1。3D) */
+#define RM_PHOTO_FILTER 8       /* フィルター (0 なし・1 白黒・2 セピア。3D) */
+#define RM_PHOTO_VALUES 9
+typedef struct RmPhotoApi {
+    int (*active)(void* ctx);
+    int (*enter)(void* ctx);
+    void (*exit)(void* ctx);
+    int (*take)(void* ctx);
+    void (*setUiHidden)(void* ctx, int hidden);
+    int (*uiHidden)(void* ctx);
+    void (*setValue)(void* ctx, int which, float value);
+    float (*value)(void* ctx, int which);
+    void (*reset)(void* ctx);
+} RmPhotoApi;
+
+/* データのアセット: "rm_engine.game_production.data"、1 (2026-12-18。DataAssets.h)。スクリプトの RM_STRUCT の値を .rmdata に置いたもの。
+ * typeName: その型の C++ の名前 (RmStructDesc::name と同じ)。返す値は Play の間生きている読むだけのもの (DLL のメモリ。初めて
+ * 読むときに作る)。get: guid の物 (null: 無い・型が違う)。count / at: その型の全部 (ファイルの名前の順)。find: ファイルの名前
+ * (.rmdata を除く) で。name: 値のファイルの名前をコピーし (0 で終わる)、全体の長さを返す (知らない値: 0)。 */
+#define RM_PART_DATA "rm_engine.game_production.data"
+#define RM_PART_DATA_VERSION 1u
+typedef struct RmDataApi {
+    const void* (*get)(void* ctx, const char* guid, const char* typeName);
+    uint32_t (*count)(void* ctx, const char* typeName);
+    const void* (*at)(void* ctx, const char* typeName, uint32_t index);
+    const void* (*find)(void* ctx, const char* typeName, const char* nameUtf8);
+    uint32_t (*name)(void* ctx, const void* value, char* buf, uint32_t cap);
+} RmDataApi;
+
 /* スクリプトの DLL が書き出す、たった 1 つの関数 (rmgen が書く)。`abi` が DLL を作った版と
    違うときは null を返す。 */
 typedef const RmModule* (*RmModuleInitFn)(const RmApi* api, uint32_t abi);
+/* DLL の "RmDataTypes" (2026-12-18): データのアセットになれる型 (スクリプトの RM_STRUCT 全部) と、その数。前の DLL には無い。 */
+typedef const RmStructDesc* const* (*RmDataTypesFn)(uint32_t* count);
 
 #ifdef __cplusplus
 }

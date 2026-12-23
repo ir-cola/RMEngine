@@ -3,6 +3,816 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.259",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "3D のシーンビュー: ホイールを回しても W A S D の速さが変わらないようにしました。ホイールはいつも同じ長さだけ前後に進み、物を通り越しても止まりません (速さは上の帯の「移動の速さ」と Shift で変わります)",
+          "en": "3D scene view: turning the wheel no longer changes how fast W A S D moves. The wheel always moves you forward or back by the same length and no longer stops at a point in front of you (use \"Fly speed\" on the top bar and Shift to go faster)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.258",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "天候: 地面の濡れた所を地面が覚えるようにしました。物を動かしても、まわりの地面の水の跡が急に変わりません (物がどいた跡は乾いた所から雨で少しずつ濡れ、物がかぶさった所は濡れたまま、ゆっくり乾きます)",
+          "en": "Weather: the ground now remembers where it is wet. Moving an object no longer changes the wet marks around it at once (the spot it leaves starts dry and gets wet from the rain, and the spot it covers stays wet and dries slowly)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.257",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "天候: エディターで見せる「はじめから積もっている雪」を、30 コマごとではなく、気候・気候エリア・気候の地図・地形を変えたときだけ作り直すようにしました (ときどきの引っかかりが減ります。直した所はすぐ雪に出ます)",
+          "en": "Weather: the editor preview of snow lying from the start is rebuilt only when the climate, climate zones, climate map or terrain change, not every 30 frames (fewer small hitches, and your edits show in the snow right away)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.256",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "ゲーム UI: 影・発光・ぼかしを、見た目が変わらない間は描き直さずに取っておくようにしました (この PC では 1 コマ 約 0.1 ms。長いコマの原因は光彩ではなかった)",
+          "en": "Game UI: shadows, glows and blurs are kept and reused while nothing about them changes (about 0.1 ms per frame on this machine)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.255",
+      "date": "2026-12-23",
+      "items": [
+        {
+          "ja": "天候: 気候で積もった雪の層の形を、変わったときだけ GPU で計算して使い回すようにしました (2560 x 1440 で GPU が約 0.7 ms 軽く。雪が初めて出るときの準備も約 2.0 秒 → 0.7 秒。見た目は同じ)",
+          "en": "Weather: the shape of the lying-snow layer is computed on the GPU only when it changes and then reused (about 0.7 ms less GPU time at 2560 x 1440; getting ready the first time snow appears takes about 0.7 s instead of 2.0 s; looks the same)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.254",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "天候: 気候で雪が積もっているとき、面の雪が「どれだけ届くか」を、向きの地図が変わったときだけ焼いて使い回すようにしました (GPU が約 1 ms 軽く。2560 x 1440・球 1000 個で 8.2 → 7.3 ms。屋根の縁の雪のぼかしは少しなめらかに)",
+          "en": "Weather: when snow lies under a climate, how much snow reaches each surface is baked only when the direction maps change and then reused (about 1 ms less GPU time: 8.2 to 7.3 ms at 2560 x 1440 with 1000 balls; snow fades a little more smoothly at roof edges)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.253",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "天候: 空の雲の地図と、場所ごとの濡れと積雪の地図を、中身が変わったときだけ GPU へ送るようにしました (前は毎コマ 256 KB と 192 KB。見た目は同じ)",
+          "en": "Weather: the sky cloud map and the per-place wetness and snow map are sent to the GPU only when they change (before: 256 KB and 192 KB every frame; looks the same)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.252",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "シーンビュー・ゲームビューが軽くなりました: 同じマテリアル・同じモデルの物がたくさんあっても、その描き方を作るのは 1 コマに 1 回にしました (メッシュ 287 個のシーンで「物を並べる (シーンから)」が 2.1 ms → 0.5 ms)",
+          "en": "The scene and game views are lighter: however many objects share a material or a model, its look is built once per frame (\"Place objects (from the scene)\" went from 2.1 ms to 0.5 ms in a scene with 287 meshes)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.251",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "書き出したゲームで、ゲーム UI の絵が初めて出るコマが止まらなくなりました: シーンが始まった所で、隠れている絵・ボタンの押した絵なども作業スレッドで読んでおき、影・光彩・ぼかしも先に一度通しておきます (タイトルのロゴが出るコマが 39 ms → 他のコマと同じくらい)",
+          "en": "Exported games no longer hitch the first time a game UI picture appears: when the scene starts, pictures (hidden ones and button states too) are decoded on a worker thread, and shadow, glow and blur are warmed up once (the frame showing a title logo went from 39 ms to about the same as other frames)"
+        },
+        {
+          "ja": "計測 (bench_play.ps1 と --bench): 長いコマを 8 つまで、時間の木・起きたこと (読んだファイル・物理の段)・GPU のパスで書くようにしました。計測中は音を出しません",
+          "en": "Measuring (bench_play.ps1 and --bench): up to 8 long frames are written with their time tree, what happened (files read, physics steps) and GPU passes. Sound is muted while measuring"
+        }
+      ]
+    },
+    {
+      "version": "0.0.250",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストに漫画のトーンを足しました: レイヤーの「トーン」で、描いた所を網点 (丸・四角)・線・十字・砂目で見せます。黒で塗った所は欄の濃さ、グラデーションで塗るとグラデーションのトーンになり、線数や濃さを後から変えてもぼけません",
+          "en": "Added manga tones to the illustration: a layer's Tone shows what you draw as dots (round or square), lines, crosses, or sand. Black areas use the layer's density and gradients make gradient tones, and you can change the line count or density later without blurring"
+        },
+        {
+          "ja": "イラストの編集のメニューに「新しいトーンのレイヤー」「選択範囲にトーンを貼る」「絵の解像度…」を、塗りつぶしに「トーンで塗る」を足しました",
+          "en": "Added New tone layer, Apply tone to selection, and Picture resolution… to the illustration's Edit menu, and Fill with tone to the fill tool"
+        }
+      ]
+    },
+    {
+      "version": "0.0.249",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストのペンに散布の筆を 4 本足しました: 散布 (葉)・散布 (星)・散布 (花びら)・散布 (草)。線に沿って形を散らし、大きさ・向き・色を少しずつばらつかせます",
+          "en": "Added 4 scatter brushes to the illustration pen: Scatter (Leaves), Scatter (Stars), Scatter (Petals), and Scatter (Grass). They scatter shapes along the line with slight variations in size, angle, and color"
+        },
+        {
+          "ja": "筆の欄に「散布」を足しました: 形 (葉・星・花びら・草・丸・ハート・画像)・1 押しの数・散らばり・大きさ / 向き / 色相 / 明るさのばらつき・線の向きに合わせる。「形の画像を読む…」で自分の PNG も形にできます (画像は筆に入り、.rmbrush で渡せます)",
+          "en": "Brushes gained \"Scatter\": shape (leaf, star, petal, grass, circle, heart, image), shapes per dab, spread, size / angle / hue / brightness variation, and follow line direction. \"Load Shape Image…\" turns your own PNG into the shape (the image is stored in the brush and travels with .rmbrush)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.248",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "イラストのペンに筆を 10 本足しました: 鉛筆・色鉛筆・クレヨン・パステル (紙のざらざら)・エアブラシ (止めていても濃くなる)・スプレー (粒々)・水彩筆 (縁が濃い・下の色と混ざる)・厚塗り (下の色を拾う)・色混ぜ・ぼかし・指先 (色を引きずる)",
+          "en": "Added 10 brushes to the illustration pen: pencil, colored pencil, crayon / pastel (paper texture), airbrush (builds up while still), spray (dots), watercolor brush (darker edges, mixes with the color underneath), oil paint (picks up the color underneath), blender, blur, and smudge (drags color)"
+        },
+        {
+          "ja": "筆の欄に「間隔」「止めていても濃くなる」「質感」(紙の目: 画用紙・キャンバス・水彩紙・ざらざら・散らす)・「色の混ざり」(下の色を混ぜる・縁を濃く・色を拾う) を足しました。使い方に 指先・ぼかす・色を混ぜる を足しました",
+          "en": "Brushes gained \"Spacing\", \"Build up while still\", \"Texture\" (paper: drawing paper, canvas, watercolor paper, rough; scatter) and \"Color mixing\" (mix underlying color, darker edges, pick up color). Brush use now also has smudge, blur, and blend colors"
+        }
+      ]
+    },
+    {
+      "version": "0.0.247",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "エフェクトを作れるようにしました (Effekseer 風): タブ「エフェクト」(パーティクルの隣) で、板・輪・パーティクルの材料を時間の帯に並べ、大きさ・色・半径などを始めと終わりの値と曲線で変えます。爆発・魔法陣・衝撃波の見本から作れます",
+          "en": "You can now make effects (Effekseer style): in the Effects tab (next to Particles), lay boards, rings and particles on time bands and change size, color, radius and more from a start value to an end value along a curve. Start from the explosion, magic circle or shock wave samples"
+        },
+        {
+          "ja": "部品「エフェクト」と、追加 ▸ エフェクト ▸ エフェクト を足しました。Play で出し、止まっているときは選んだ物のエフェクトがくり返し動いて見えます",
+          "en": "Added the Effect component and Add ▸ Effects ▸ Effect. Effects play in Play mode, and while stopped the selected object's effect loops so you can see it"
+        },
+        {
+          "ja": "スクリプトに rm::Effects (RMEffects.h) を足しました: Play・Stop・その場に出す Spawn・物に付けて出す SpawnOn・終わりの EffectDone",
+          "en": "Added rm::Effects (RMEffects.h) for scripts: Play, Stop, Spawn at a spot, SpawnOn an object, and the EffectDone event when one ends"
+        },
+        {
+          "ja": "テンプレート「エフェクトの見本 (3D)」を足しました (魔法陣・爆発・衝撃波)",
+          "en": "Added the template \"Effects sample (3D)\" (magic circle, explosion, shock wave)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.246",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "地形の草を軽くしました: 10 m より先の草の束は葉を半分、30 m より先は 4 分の 1 にして、そのぶん葉を太くします (部品「地形」の「遠くの草の葉を減らす」。既定オン)。草の多い地形で GPU が約 3 ms 減ります",
+          "en": "Terrain grass is lighter: tufts past 10 m have half the blades and past 30 m a quarter, with wider blades (\"Fewer far grass blades\" on the Terrain component, on by default). Grassy terrain takes about 3 ms less GPU"
+        },
+        {
+          "ja": "遊ぶ人の画質の設定に「草の量」(高・中・低) を足しました (ゲームの設定の「遊ぶ人に画質を選ばせる」がオンのとき)",
+          "en": "Added \"Grass detail\" (high, middle, low) to the player's graphics settings (when the game settings let players choose the quality)"
+        },
+        {
+          "ja": "ヘルプに「地形の草を軽くする」のページを足しました (描く距離・粗くする距離の目安)",
+          "en": "Added the help page \"Making terrain grass lighter\" (how draw and coarse distances affect the cost)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.245",
+      "date": "2026-12-20",
+      "items": [
+        {
+          "ja": "Play を少し軽くしました: 地形のあるシーンで、天候の濡れと積雪の地図の地面の高さ (64 x 64 点) を、カメラが 1 マスをまたぐか地形が変わったときだけ聞き直します (毎コマ約 0.3 ms 減る)",
+          "en": "Play is a little lighter: in scenes with terrain, the ground heights for the weather's wetness and snow map (64 x 64 points) are only asked again when the camera crosses a cell or the terrain changes (about 0.3 ms less per frame)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.244",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "Play のカクつきを直しました: 地形の草の生やす場所を、描くコマの中ではなく作業スレッドで作ります (近い区画から。できるまでは前の草のまま)。草の多い地形で、カメラが動くと時々 40 ms を超えていたコマが無くなりました",
+          "en": "Fixed Play stutter: terrain grass placements are now made on worker threads instead of inside the frame (nearest blocks first; the old grass stays until they are ready). On grassy terrain, frames no longer spike past 40 ms when the camera moves"
+        }
+      ]
+    },
+    {
+      "version": "0.0.243",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: データのアセットを足しました。スクリプトで書いた RM_STRUCT の型を、アセットのパネルの「作成 ▸ データ ▸ (型)」でアセット (.rmdata) にし、インスペクターで値を書けます (Undo できます)。スクリプトは rm::DataRef<型> の欄で 1 つを、rm::Data::All<型>() で同じ型の全部を、rm::Data::Find<型>(\"名前\") で名前から読みます。データは名指されていなくても書き出したゲームに入ります",
+          "en": "Game: added data assets. A script's RM_STRUCT type can become an asset (.rmdata) with Create > Data > (type) in the Assets panel, and its values are written in the Inspector (with Undo). Scripts read one through an rm::DataRef<Type> field, all of a type with rm::Data::All<Type>(), or one by name with rm::Data::Find<Type>(\"name\"). Data goes into the exported game even when nothing names it"
+        }
+      ]
+    },
+    {
+      "version": "0.0.242",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: フォトモードを足しました。ゲームの設定の「フォトモード」をオンにすると、開くキー (P・パッドのセレクト) で時間を止め、自由なカメラ (WASD・右ドラッグ・ホイールで寄る) で写真を撮れます (Space)。カメラが離れてよい距離は欄で (既定 10 m)。H で UI を隠し、3D は露出・ピント・色もスクリプトの rm::Photo で変えられます。写真は書き出したゲームではピクチャのフォルダ、Play ではプロジェクトの Library/Screenshots に入ります",
+          "en": "Game: added photo mode. Turn on Photo mode in the game settings, and the open key (P, or the pad's Select) stops time so you can take pictures (Space) with a free camera (WASD, right drag, wheel to zoom). A field sets how far the camera may move (10 m by default). H hides the UI, and in 3D the script rm::Photo also changes exposure, focus and color. Pictures go to the Pictures folder in the exported game, and to the project's Library/Screenshots during Play"
+        }
+      ]
+    },
+    {
+      "version": "0.0.241",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "ゲーム: 部品「チェックポイント」を足しました。タグの物 (既定 Player) が箱を通るとそこが戻る場所になり、スクリプトの rm::Checkpoint::Respawn で戻せます。欄で、通ったときの自動のセーブと、やられたときに敵や物も通った時に戻すかを選べます。箱はシーンビューに線で出ます",
+          "en": "Game: added the Checkpoint component. When an object with its tag (Player by default) passes the box, it becomes the respawn point, and the script rm::Checkpoint::Respawn sends the object back. Fields choose an auto save when passed and whether enemies and objects are also restored to that moment. The box is drawn in the Scene view"
+        }
+      ]
+    },
+    {
+      "version": "0.0.240",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "スクリプト: ヒットストップ rm::HitStop を足しました。当てた物と当たった物だけを一瞬止め (全体の時間は止めない)、止めている間の震えとカメラの揺れも選べます。rm::SetLocalTimeScale で物ごとの時間の速さも変えられます (アニメーション・パーティクル・物理の剛体も止まります)",
+          "en": "Scripts: added hit stop, rm::HitStop. It freezes only the attacker and the target for a moment (the rest of the game keeps running), with an optional tremor and camera shake. rm::SetLocalTimeScale changes the time speed of one object (animation, particles and rigid bodies stop too)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.239",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "タイムライン (カットシーン) を作りました: 下の段のタブ「タイムライン」で、物の動き (キー)・有効 (帯)・イベントのトラックを時間に並べ、目盛りをドラッグするとシーンビューにその時刻の姿が出ます。◆ でキー、● 記録で動かした値がキーに。部品「タイムラインを流す」で Play に流れ、スクリプトは rm::Timeline::Play(e)。見本「タイムラインの見本 (3D)」",
+          "en": "Added Timeline (cutscenes): in the new Timeline tab (bottom row), lay out Motion (keys), Active (bars) and Event tracks over time, and drag the ruler to see that moment in the Scene view. ◆ sets a key, and with ● Record, moving a thing makes a key. The Play a timeline component plays it in Play; scripts use rm::Timeline::Play(e). Sample: Timeline sample (3D)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.238",
+      "date": "2026-12-18",
+      "items": [
+        {
+          "ja": "イラスト: 筆の一覧の右クリック (「筆の操作…」) で複製・並べ替え・初期の値に戻す・消す・.rmbrush の書き出しと読み込み",
+          "en": "Illustration: right-click a brush (or \"Brush Actions…\") to duplicate, reorder, reset, delete, or export/import it as .rmbrush"
+        }
+      ]
+    },
+    {
+      "version": "0.0.237",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペン・消しゴムに筆の一覧 (G ペン・カブラペン・丸ペン・ミリペン・筆ペン・マーカー・ベタ用・塗りつぶしペン・消しゴムの種類)。筆ごとに太さや筆圧の効きを覚え、この PC に残る",
+          "en": "Illustration: brush lists for the pen and eraser (G-pen, kabura, maru, fineliner, brush pen, marker, solid fill, lasso fill, eraser types). Each brush keeps its own size and pressure settings, saved on this PC"
+        }
+      ]
+    },
+    {
+      "version": "0.0.236",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 3): 状態の動きに「攻撃」(近づいて止まり、相手を向いて間の秒ごとに合図: スクリプトへ AIAttack・アニメーターへトリガー) と「逃げる」を足しました。部品「目と耳」の知らせ方 (知らせる / 声を出す) で、見つけた AI が仲間を呼びます。見本「AI の見本 (3D)」を足しました",
+          "en": "Game AI (stage 3): new Attack action (moves in, stops facing the target and signals every interval: AIAttack to scripts, a trigger to the animator) and Flee action. With the Eyes and ears call setting (tell / shout), an AI that finds the target calls its mates. New sample: AI Sample (3D)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.235",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 2): 部品「AI」と、状態とルールのファイル (.rmai) を足しました。タブ「AI」でルールを上から並べ (見えている → 追う など)、状態ごとに 見回り (部品「道」に沿う・無ければうろうろ)・追う・探す・待つ・スクリプトにまかせる を選べます。動くのはナビです。Play 中は今の状態と当たった行が光ります",
+          "en": "Game AI (stage 2): new AI component and state-and-rule files (.rmai). In the AI tab you list rules top to bottom (seen → chase and so on) and pick an action per state: patrol (along a Path, or wander if none), chase, search, wait, or leave it to the script. Navigation does the moving. During Play the current state and the matching rule light up"
+        }
+      ]
+    },
+    {
+      "version": "0.0.234",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲームの AI (段階 1): 部品「目と耳」を足しました。タグで選んだ相手を、見える角度と距離・壁の陰・聞こえる音で見つけ、覚えている時間だけ追い続けます。シーンビューに視界の扇と聞こえる円が出ます。スクリプトは RMAI.h (rm::AI) と OnEvent の AINoticed / AILost",
+          "en": "Game AI (stage 1): new Sight and Hearing component. It finds targets by tag using view angle and range, walls blocking sight, and heard noises, and remembers them for a while. The scene view shows the view cone and hearing ring. Scripts use RMAI.h (rm::AI) and the AINoticed / AILost events"
+        }
+      ]
+    },
+    {
+      "version": "0.0.233",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "パーティクル: モジュール「力」に欄「重力の場に従う」と「場の重力の倍率」を足しました。オンにすると、粒が重力の場 (星のまわりなど) の重力で落ちます (粒ごとに、その場所の重力)",
+          "en": "Particles: added \"Follow gravity fields\" and \"Field gravity scale\" to the Force module. When on, particles fall with the gravity of gravity fields (around a planet, for example), each at its own place"
+        }
+      ]
+    },
+    {
+      "version": "0.0.232",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "簡易移動 (2D 横から) と簡易カメラ (2D) が 2D の重力の場に合わせるようになりました。円い星のまわりを走って跳べ、カメラも遅れて回ります (欄「上の向きを合わせる時間 (秒)」「ずれてよい角度 (度)」)。見本「小さな星の見本 (2D)」を足しました",
+          "en": "Easy Move (2D side view) and Easy Camera (2D) now follow 2D gravity fields. You can run and jump around a round planet, and the camera turns with a lag (\"Up turn time (s)\", \"Max up lag angle (deg)\"). Added the \"Small planet sample (2D)\" template"
+        }
+      ]
+    },
+    {
+      "version": "0.0.231",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: 2D の物に付けた重力の場が、2D の剛体とキャラクターに効くようになりました。円の星のまわりを 2D のキャラクターが一周歩けます (絵も外を向きます)",
+          "en": "Gravity fields: a gravity field on a 2D object now affects 2D rigidbodies and characters. A 2D character can walk all the way around a round planet (and its picture turns outward)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.230",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "タイル: 当たりの「自分で描く」形を 2 つまで置けるようにしました (点の絵の下の「形 1 / 形 2」で選ぶ)。L 字や離れた 2 つの足場が 1 枚のタイルで作れます。Tiled の 2 つの当たりもそのまま読みます",
+          "en": "Tiles: a Custom collision can now have two shapes (pick Shape 1 / Shape 2 under the point editor), so one tile can be an L or two separate ledges. Tiled tiles with two collision shapes keep both"
+        }
+      ]
+    },
+    {
+      "version": "0.0.229",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "スクリプト: rm::Physics::Raycast の当たり (RayHit) に地面の種類を足しました。地形なら、当たったマスの一番濃い層の名前 (materialName) と場所 (material) が分かります (足音・砂ぼこり)",
+          "en": "Scripts: rm::Physics::Raycast hits (RayHit) now tell the ground kind. On terrain you get the name (materialName) and slot (material) of the strongest layer at the hit (footsteps, dust)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.228",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "地形の草: 草木の種類に「色のばらつき」を足しました。1 本 (束 1 つ) ごとに明るさと黄色みが少しずつ変わります (0 で今までと同じ)",
+          "en": "Terrain grass: added Color variation to foliage kinds. Each tuft gets a slightly different brightness and yellowness (0 keeps the old look)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.227",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "Prefab: 同じ型の部品を 2 つ付けた物で、Prefab の側の部品を外したり並べ替えたりしても、置いた物の上書きが同じ部品に残るようにしました (部品ごとの変わらない番号で覚えます)",
+          "en": "Prefab: on an entity with two components of the same type, overrides of a placed prefab now stay on the same component when the prefab removes or reorders components (each component keeps a stable number)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.226",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "プラグインの配布: ダウンロードの一覧から落とすとき、足りない前提のプラグインも一緒に落とすようにしました。落としている間は Hub の行に進み具合 (N / M と棒) が出ます",
+          "en": "Plugin distribution: downloading from the list now also fetches missing prerequisite plugins. While downloading, the Hub row shows progress (N / M and a bar)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.225",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "アニメーション: 3D で混ぜているときは、一番重いクリップのイベントだけを出すようにしました (歩きと走りを混ぜても足音は 1 回)",
+          "en": "Animation: while blending in 3D, only the heaviest clip's events fire (blending walk and run gives one footstep)"
+        },
+        {
+          "ja": "アニメーション: ルールの行を左の ⋮⋮ でドラッグして並べ替えられるようにしました。上の行に隠れて当たらない行には警告が出ます",
+          "en": "Animation: rule rows can be dragged by the ⋮⋮ on the left to reorder them. A row hidden by a row above now shows a warning"
+        }
+      ]
+    },
+    {
+      "version": "0.0.224",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ヘルプ: パネルのタブの ⋮ と部品の ⋮ に「ヘルプ」を足しました。押すとそのページが開きます",
+          "en": "Help: added Help to the ⋮ menu of panel tabs and components. It opens that page"
+        },
+        {
+          "ja": "ヘルプ: スクリプトの API のページ (RM.h・RM3D.h・RM2D.h・RMPhysics.h) を足しました。ヘッダーの説明をそのまま出し、Visual Studio で開けます",
+          "en": "Help: added script API pages (RM.h, RM3D.h, RM2D.h, RMPhysics.h). They show the header's own comments and can open it in Visual Studio"
+        },
+        {
+          "ja": "ヘルプ: つなぎのつなぎが木の一番上に出る穴と、検索の欄で Esc を押すと木ごと閉じる穴を直しました",
+          "en": "Help: fixed connector-of-connector pages showing at the top of the tree, and Esc in the search box closing the whole tree"
+        }
+      ]
+    },
+    {
+      "version": "0.0.223",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: 取ると画面の隅に札 (絵・「実績を解除」・名前) がすべって出ます。位置と秒はパネル「実績」で。エディターの Play でも書き出したゲームでも同じ札です。Steam などのつなぎが自分の知らせを出すときは出しません",
+          "en": "Achievements: unlocking now slides a card (picture, \"Achievement unlocked\", name) into a screen corner. Set the corner and time in the Achievements panel. The same card shows in the editor's Play and in exported games, and stays hidden when a connection such as Steam shows its own notice"
+        },
+        {
+          "ja": "実績: 書き出すとき、一覧の問題 (ID の決まり・重なり) とスクリプトが使う一覧に無い ID (Unlock(\"…\") の打ち間違い) があれば止めて知らせます",
+          "en": "Achievements: export now stops and tells you when the list has problems (ID rules, duplicates) or a script uses an ID that is not in the list (a typo in Unlock(\"…\"))"
+        },
+        {
+          "ja": "実績: テンプレート「実績の見本」を足しました (始める・Space でコイン・2 回目に開くと隠し実績)",
+          "en": "Achievements: added the Achievement sample template (start, coins with Space, a hidden achievement on the second launch)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.222",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: パネル「実績」を足しました。実績を上から並べて ID・名前・説明 (言語ごと)・目標・隠す・絵 2 枚を書き、知らせの位置と時間も決められます。エディターの Play で取った記録 (取った日時・進み具合) が見え、「取り消す」で戻せます。ID の決まりと Steam の絵の大きさ (256 x 256) も知らせます",
+          "en": "Achievements: added the Achievements panel. List achievements top to bottom and write the ID, name, description (per language), goal, hidden flag and two pictures, and choose the notice position and time. It shows the editor Play's record (when unlocked, progress) and Clear undoes it. It also flags ID rule problems and Steam's picture size (256 x 256)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.221",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "実績: プラグイン「実績」を足しました。作成 ▸ 実績の一覧 で一覧を作り、ゲームの設定の「実績の一覧」に選ぶと、スクリプトの rm::Achievements::Unlock / AddProgress で取れます (解除だけ・進み具合つき・隠し。形は Steam の実績に合わせてあります)。記録はセーブと同じ所に残ります",
+          "en": "Achievements: added the Achievements plugin. Create ▸ Achievement list makes a list; choose it in the game settings' Achievement list and scripts unlock with rm::Achievements::Unlock / AddProgress (plain, with progress, or hidden; shaped like Steam achievements). The record is kept next to the saves"
+        }
+      ]
+    },
+    {
+      "version": "0.0.220",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ドット絵: 「ドットの画面で描く」をオンにした 2D のゲームでは、新しく足したスプライトが「くっきり」で 1 単位のピクセル数がそろい、新しいカメラ (2D) は小さな画面の高さがちょうど映る大きさで始まります",
+          "en": "Pixel art: in 2D games with \"Draw on a pixel screen\" on, newly added sprites start crisp with the same pixels per unit, and new 2D cameras start at the size that shows exactly the pixel screen's height"
+        }
+      ]
+    },
+    {
+      "version": "0.0.219",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ドット絵: プラグイン「ドット絵」を足しました。2D のゲームの設定に「ドットの画面」(例 320 x 180 に描いてから整数倍で広げる・ピクセルの大きさをそろえる・描くときだけピクセルに合わせる)。新規作成に「ドット絵の見本 (2D)」",
+          "en": "Pixel art: added the Pixel Art plugin. 2D games get \"Pixel Screen\" in the game settings (draw at e.g. 320 x 180 and enlarge by a whole number, even pixel sizes, snap to pixels only when drawing). New project: \"Pixel Art Sample (2D)\""
+        }
+      ]
+    },
+    {
+      "version": "0.0.218",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: 入力のアクションに「切り替えにできる」を足しました。遊ぶ人がアクセシビリティで選ぶと、押すたびにオン / オフになります (走る Run は最初から切り替えにできます)",
+          "en": "Game: input actions have \"Can toggle\". When players choose it in Accessibility, each press switches the action on / off (Run can toggle from the start)"
+        },
+        {
+          "ja": "テンプレート「アクセシビリティの見本」に設定の画面の見本を足しました (揺れ・点滅・動き・文字・字幕・色覚・切り替え・音量・保存・既定に戻す)",
+          "en": "The Accessibility sample template now has a sample settings screen (shake, flashing, motion, text, subtitles, color vision, toggle, volume, save, defaults)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.217",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: アクセシビリティに「色覚の補正」(P 型・D 型・T 型と強さ) と「点滅・フラッシュ」を足しました。スクリプトから rm::Screen::Flash で画面を光らせられます",
+          "en": "Game: Accessibility now has color vision correction (Protan, Deutan, Tritan and strength) and Flashing. Scripts can flash the screen with rm::Screen::Flash"
+        },
+        {
+          "ja": "ゲーム: 上の帯の「見え方」で、Play 中のゲームビューに色覚の見え方の真似を掛けて、色の分かれ方を確かめられます",
+          "en": "Game: the \"View\" button in the top bar simulates color vision deficiency on the game view during Play, to check that colors stay distinct"
+        }
+      ]
+    },
+    {
+      "version": "0.0.216",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: アクセシビリティに「文字の大きさ」(0.8〜2.0) と字幕を足しました。字幕はスクリプトの rm::Subtitle::Show・会話の窓の「字幕でも出す」・音の「字幕の文」(向きの矢印つき) から出ます",
+          "en": "Game: Accessibility now has Font size (0.8 to 2.0) and subtitles. Subtitles come from rm::Subtitle::Show in scripts, the dialog window's \"Also as subtitles\" and a sound's \"Caption\" (with a direction arrow)"
+        },
+        {
+          "ja": "UI タブ: 枠に「文字に合わせて伸ばす」、文字に「大きくしない」を足しました。上の帯の「文字 ×1.0」で、文字を大きくしたときの見え方を確かめられます",
+          "en": "UI tab: frames have \"Grow to fit text\" and texts have \"Fixed size\". The \"Text ×1.0\" button in the top bar previews larger text"
+        }
+      ]
+    },
+    {
+      "version": "0.0.215",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム: 新しいプラグイン「アクセシビリティ」。遊ぶ人の設定 (options.json) に画面の揺れ・動きを減らす・音量を残せます (ゲームの設定で既定の値と見せる項目。スクリプトは rm::Options)",
+          "en": "Game: new plugin Accessibility. Players' screen shake, reduce motion and volume are kept in options.json (defaults and shown items in the game settings; scripts use rm::Options)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.214",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「3D アクションの見本」(ジャンルの見本): 1 エリアで剣で敵を斬る・敵はためてから攻撃・回復のハート・落ちたら戻る・門の奥のボス (たたきつけと突進) (スクリプトのビルドは要りません)",
+          "en": "New project: \"3D action sample\" (genre samples): one area where you slash enemies with a sword, enemies wind up before attacking, healing hearts, falling returns you, and a boss beyond the gate (slams and charges) (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.213",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「レースの見本 (3D)」(ジャンルの見本): 3 周・チェックポイント・ラップと合計の時間・CPU の車 3 台と順位・ベストラップのゴースト・スタートの数え (スクリプトのビルドは要りません)",
+          "en": "New project: \"Racing sample (3D)\" (genre samples): 3 laps, checkpoints, lap and total times, 3 CPU cars and standings, a best-lap ghost and a start countdown (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.212",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「RPG の見本 (2D 見下ろし)」(ジャンルの見本): 町と草原・町の人と宿屋と道具屋・コマンド戦闘・経験値とレベル・メニューからセーブとロード (スクリプトのビルドは要りません)",
+          "en": "New project: \"RPG sample (2D top-down)\" (genre samples): a town and a field, townsfolk, an inn and a shop, command battles, experience and levels, and save and load from the menu (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.211",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「横アクションの見本 (2D)」(ジャンルの見本): 横スクロールの 1 面・敵 4 種 (踏む / トゲ)・中間地点・残機・動く床・コイン (スクリプトのビルドは要りません)",
+          "en": "New project: \"Side action sample (2D)\" (genre samples): one side-scrolling stage with 4 enemy types (stomp them, avoid the spikes), a checkpoint, lives, a moving platform and coins (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.210",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「パズルの見本 (2D 箱押し)」(ジャンルの見本): 箱押し 3 面・一手戻す・やり直し・手数 (スクリプトのビルドは要りません)",
+          "en": "New project: \"Puzzle sample (2D box pushing)\" (genre samples): 3 box-pushing levels with undo, restart and a move count (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.209",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "新規作成に「STG の見本 (2D)」(ジャンルの見本): 縦スクロールのシューティング 1 面とボス・ボムとアイテム (スクリプトのビルドは要りません)",
+          "en": "New project: \"STG sample (2D)\" (genre samples): a vertical shooter with one stage and a boss, bombs and items (no script build needed)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.208",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "ゲーム UI: UI タブに「配線」。キーやパッドでボタンを選ぶときの移る先を 8 方向 (斜めも) の線で見せ、点をドラッグして引けます (線は必ず往復)。キャンバスに「端で回り込む」",
+          "en": "Game UI: Wiring in the UI tab. Shows where the keys / a pad move between buttons as lines in 8 directions (diagonals too); drag a dot to draw one (lines always go both ways). Canvases get Wrap around at the edges"
+        }
+      ]
+    },
+    {
+      "version": "0.0.207",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: 欄「重なったときの混ぜ方」(近い方だけ・距離で混ぜる・足す) と「境目でなめらかに (m)」を足しました。2 つの星の間や範囲の縁で、重力の向きがなめらかに変わります",
+          "en": "Gravity fields: added \"Blend when overlapping\" (Nearest only, Blend by distance, Add) and \"Smooth edge (m)\". Gravity can now change smoothly between two planets and at the edge of a reach"
+        }
+      ]
+    },
+    {
+      "version": "0.0.206",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "重力の場: キャラクターの上が重力の反対へ回り、簡易移動で星のまわりを一周歩けるようにしました。簡易カメラの上も遅れて合わせます (上の向きを合わせる時間・ずれてよい角度・離れてよい距離)。見本「小さな星の見本 (3D)」を足しました",
+          "en": "Gravity fields: a character's up now turns away from gravity, so Easy Move can walk all the way around a planet. Easy Camera also turns its up with a lag (up turn time, max up lag angle, max lag distance). Added the \"Small planet sample (3D)\" template"
+        },
+        {
+          "ja": "物理: 剛体に「体の上を重力に合わせる」を足しました (星の上で起き上がる物)",
+          "en": "Physics: added \"Keep up against gravity\" to rigidbodies (things that stand back up on a planet)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.205",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "物理: 部品「重力の場」を足しました。場所ごとに重力の向きと強さを変えます (形は 向き・点・線・面・外へ)。範囲の中の剛体は星の中心や面へ落ちます",
+          "en": "Physics: added the Gravity field component. It changes the direction and strength of gravity by place (shapes: Direction, Point, Line, Surface, Outward); rigidbodies inside its reach fall toward a planet's center or surface"
+        }
+      ]
+    },
+    {
+      "version": "0.0.204",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 形の名前が _LOD1・_LOD2 … で終わる物を、自分で作った LOD の段として読みます (glTF・FBX・OBJ。自動では作りません)",
+          "en": "3D models: shapes whose names end with _LOD1, _LOD2 … are read as your own LOD levels (glTF, FBX, OBJ; no automatic levels then)"
+        },
+        {
+          "ja": "ゲームの設定に「画質」(LOD の全体の細かさ・遊ぶ人に画質を選ばせる) を足しました。遊ぶ人の設定はセーブの所の options.json に入ります",
+          "en": "Added Graphics to the game settings (overall LOD detail, let players choose the quality). Player options are stored in options.json in the save folder"
+        }
+      ]
+    },
+    {
+      "version": "0.0.203",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 遠くのモデルは自動で粗い段 (LOD) で描きます。段が変わるときは 0.2 秒かけて網目で混ぜ、影は 1 つ粗い段で描きます。メッシュの部品に「LOD を使う」「段を固定」、シーンビューの帯に段を色で見る「LOD」、デバッグの窓に段ごとの数を足しました",
+          "en": "3D models: distant models are now drawn with coarser levels (LOD) automatically. Level changes blend through a dither pattern over 0.2 s, and shadows use one level coarser. Added Use LOD and Fixed level to the mesh component, an LOD button on the scene view strip to color models by level, and per-level counts in the debug window"
+        }
+      ]
+    },
+    {
+      "version": "0.0.202",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "3D モデル: 三角形が 500 以上のモデルは、遠くで使う粗い形 (LOD) を自動で作ります (meshoptimizer)。モデルのインスペクターに段ごとの三角形の数が出ます。.meta の「LOD を作る」で切れます",
+          "en": "3D models: models with 500 or more triangles now get coarser shapes for distance (LOD) made automatically (meshoptimizer). The model inspector shows the triangle count of each level. Turn it off with Make LODs in the .meta"
+        }
+      ]
+    },
+    {
+      "version": "0.0.201",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "乗り物: 種類「自転車」を足しました。人がこいで進み (速いほど力が弱く、坂で遅くなる)、曲がると内へ倒れます。止まったときは欄「支える」で、補助輪 / 足をつく (降りると倒れる) / 本物 を選べます",
+          "en": "Vehicles: added the Bicycle type. A person pedals it (the push weakens with speed and it slows uphill) and it leans into turns. The Support field chooses what happens when it stops: training wheels / foot down (falls over when you get off) / real"
+        },
+        {
+          "ja": "乗り物: 部品「自転車の音」を足しました。チェーン (空回りのカチカチ) とタイヤの音を、速さとこいでいるかで鳴らし分けます",
+          "en": "Vehicles: added the Bicycle Sound component, which plays the chain (freewheel clicking) and tire sounds by speed and whether you are pedaling"
+        },
+        {
+          "ja": "乗り物の見本: シーン「Bicycle」を足しました (歩いて自転車に乗り、坂を上って台へ)",
+          "en": "Vehicle sample: added the Bicycle scene (walk up to the bicycle, get on and ride up the ramp onto the block)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.200",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "乗り物: 乗り物のカメラが壁や台に埋まらなくなりました (欄「壁に埋まらない」。乗り物からカメラへ球を投げて手前に寄ります)",
+          "en": "Vehicles: the vehicle camera no longer sinks into walls or blocks (new Keep out of walls field: it casts a sphere from the vehicle and moves in front)"
+        },
+        {
+          "ja": "乗り物: 「乗り物の操作」に「ひっくり返ったら起こす (秒)」を足しました。横倒しや逆さまで止まると 3 秒で起き上がります",
+          "en": "Vehicles: Vehicle Drive has a new Right it when flipped (s) field; a vehicle stopped on its side or upside down stands back up after 3 seconds"
+        },
+        {
+          "ja": "乗り物: 飛行機 (遊びやすい) が着陸で跳ねて飛び直さなくなりました。着地したら機首を上げるまで浮きません",
+          "en": "Vehicles: the Arcade airplane no longer bounces back into the air on landing; once landed it stays down until you raise the nose"
+        },
+        {
+          "ja": "乗り物の見本: シーン「Main」の台を坂の上の端の高さにしました (坂を上って台に乗れます)",
+          "en": "Vehicle sample: the Main scene's block is now as high as the top of the ramp, so you can drive up onto it"
+        }
+      ]
+    },
+    {
+      "version": "0.0.199",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "天候: 雨・雪のときにシーンビューが重くなるのを直しました。カメラを動かしても降る向きの地図を毎回描き直さず、同じ向きは 1 枚にまとめ、シーンビューとゲームビューで取り合わないようにしました。物が多いときの当たる形の集め方も速くしました",
+          "en": "Weather: fixed the Scene view slowing down with rain or snow. Moving the camera no longer redraws the fall-direction maps every frame, the same direction shares one map, and the Scene and Game views no longer fight over them. Collecting shapes in large scenes is faster too"
+        }
+      ]
+    },
+    {
+      "version": "0.0.198",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 色を変える (編集のメニュー): 色相・彩度・明度・明るさ・コントラスト (スライダーで見ながら)・描く色に塗り替える・色を反転。範囲の中だけ、透明度はそのまま",
+          "en": "Illustration: Adjust Color (Edit menu): hue/saturation/value and brightness/contrast with live sliders, recolor with the draw color, invert. Only inside the selection; alpha is kept"
+        }
+      ]
+    },
+    {
+      "version": "0.0.197",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 変形 (Ctrl+T) を足しました。範囲の中身 (選んでいなければレイヤー) を枠のつまみで動かす・大きさを変える (縦横別々)・回す。Enter で確定・Esc でやめる",
+          "en": "Illustration: added Transform (Ctrl+T). Move, resize (width and height separately) and rotate the selection's contents (or the layer) with the box handles. Enter commits, Esc cancels"
+        }
+      ]
+    },
+    {
+      "version": "0.0.196",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 最初の配置を変えました。キャンバスを上から下まで縦長にし、アセットとコンソールは右の一番下の 1 つのタブにまとめました (前からのプロジェクトは ウィンドウ ▸ 最初の配置に戻す で変わります)",
+          "en": "Illustration: new default layout. The canvas runs top to bottom, and Assets and Console share one tab group at the bottom right (existing projects switch with Window ▸ Reset to Default Layout)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.195",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 新しい絵の「4K」を 3840 x 2160、「2K」を 2048 x 1080 の横長にしました。最初の大きさは 1920 x 1080 で、そのあとは前に作った大きさを覚えます",
+          "en": "Illustration: the new-picture 4K preset is now 3840 x 2160 and 2K is 2048 x 1080 (landscape). The size starts at 1920 x 1080 and then remembers the last size you created"
+        }
+      ]
+    },
+    {
+      "version": "0.0.194",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 範囲を広げる・狭める (編集のメニュー。ピクセル数を打つ。縁はなめらか)",
+          "en": "Illustration: grow or shrink the selection (Edit menu; type the pixel count; edges stay smooth)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.193",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 範囲選択 (M) を足しました。長方形 / 投げ縄・足す / 減らす。描く道具は範囲の中だけに描けます。Ctrl+A 全部・Ctrl+D 解除・Ctrl+Shift+I 反転・Delete 中を消す",
+          "en": "Illustration: added the selection tool (M): rectangle or lasso, add or subtract. Drawing tools only paint inside the selection. Ctrl+A all, Ctrl+D deselect, Ctrl+Shift+I invert, Delete clears inside"
+        },
+        {
+          "ja": "イラスト: レイヤーの複製のキーを Ctrl+J に変えました (Ctrl+D は選択を解除)",
+          "en": "Illustration: duplicating a layer is now Ctrl+J (Ctrl+D deselects)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.192",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: グラデーションの道具 (D) を足しました。直線状 / 円状・描く色 → もう 1 つの色 / 透明 / 保存したセット。確定するまで端を動かせます (Enter で確定・Esc でやめる)",
+          "en": "Illustration: added the gradient tool (D): linear or radial, draw color to other color / transparent / a saved set. The ends stay movable until you commit (Enter commits, Esc cancels)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.191",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 図形を 7 つに (正方形・長方形・正円・楕円・正三角形・三角形・正五角形)。道具の設定の上の絵のボタンで選びます",
+          "en": "Illustration: the shape tool now has seven shapes (square, rectangle, circle, ellipse, equilateral triangle, triangle, regular pentagon), picked with icon buttons above the tool settings"
+        }
+      ]
+    },
+    {
+      "version": "0.0.190",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: ペンと消しゴムに「線の補正」を足しました (手ぶれ補正・後補正・紐で引く・入り抜き)",
+          "en": "Illustration: added line correction to the pen and eraser (stabilizer, post-smoothing, string pulling, taper)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.189",
+      "date": "2026-12-17",
+      "items": [
+        {
+          "ja": "イラスト: 新しい絵の大きさのテンプレートを「▼」の一覧から選ぶ形にし、フル HD (1920 x 1080) を足しました",
+          "en": "Illustration: new-picture size templates are now picked from a ▼ list, and Full HD (1920 x 1080) was added"
+        }
+      ]
+    },
+    {
       "version": "0.0.188",
       "date": "2026-12-17",
       "items": [

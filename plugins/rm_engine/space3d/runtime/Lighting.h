@@ -136,10 +136,17 @@ std::optional<Bounds> SunFitBounds(const std::optional<Bounds>& still, const std
 
 // 向きの地図 (RenderFrame::mapDirections。天候: 雨と雪が降る向き): 目のまわりで、`direction` に
 // 沿った各線上の、最初の形 (RenderFrame::mapShapes) の深度。それより先の粒は当たっている。
-// 幅は kCoverSide で、テクセルはワールドに固定 (目が動いてもちらつかない)。範囲は、目の
-// kCoverAbove 手前 (向きに沿って) から、その後ろ kCoverDepth まで。
-inline constexpr uint32_t kCoverSize = 1024;
-inline constexpr float kCoverSide = 80.f, kCoverAbove = 80.f, kCoverDepth = 300.f;
+// テクセルはワールドに固定 (目が動いてもちらつかない。1 つ 7.8 cm)。範囲は、目の kCoverAbove 手前 (向きに沿って) から、
+// その後ろ kCoverDepth まで (4 m の段で動く)。横は、目のまわり kCoverReach がいつも地図の中にあり、地図の置き場所は
+// kCoverStep ごとの段で動く (辺 kCoverSide = 2 kCoverReach + kCoverStep)。2026-12-17: 前は目が 1 テクセル動くたびに
+// 地図が動き、カメラを動かしている間は全部の地図を毎フレーム描き直していた (docs/FIX_LIST.md 1)。
+inline constexpr float kCoverReach = 40.f, kCoverStep = 5.f;
+inline constexpr uint32_t kCoverSize = 1088;  // テクセル (1 辺)
+inline constexpr float kCoverSide = 2 * kCoverReach + kCoverStep, kCoverAbove = 80.f, kCoverDepth = 300.f;
+inline constexpr float kCoverTexel = kCoverSide / static_cast<float>(kCoverSize);  // テクセルの大きさ (m)
+// (テクセルの大きさは前のまま: 80 m / 1024。段はテクセルのちょうど 64 個 - 地図のテクセルはワールドの同じ所に並ぶ)
+static_assert(kCoverTexel == 80.f / 1024.f);
+static_assert(kCoverStep / kCoverTexel == 64.f);
 struct CoverPlan {
     Mat4 viewProj;  // ワールド -> x, y -1..1 (向きと直角)、深度 0..1 (向きに沿って)
     float range = kCoverDepth;  // 深度の 0..1 をワールド単位で

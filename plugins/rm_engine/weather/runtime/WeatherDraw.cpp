@@ -146,8 +146,7 @@ public:
             p.windZ = now.windZ;
             p.driftX = w->driftX;
             p.driftZ = w->driftZ;
-            p.map = static_cast<int>(directions_.size());
-            directions_.push_back(FallDirection(kind, wind));
+            p.map = MapForWay(directions_, FallDirection(kind, wind));
             falls_.push_back(p);
         }
         wet_ = WetNow(*w);
@@ -161,13 +160,17 @@ public:
         if (!w->wetCounted && w->snowFromStart) {
             RM_PROFILE("天候: はじめから積もった雪の見本", profile::Category::Draw);
             // 見本の地図 (マスごとに地面の高さと気温を聞く: 1 ms ほど) は、カメラが見本のマスをまたいだとき・2 m 上下したとき
-            // (地面が無ければカメラの高さで聞く)・天候が変わったときに作り直す。そのほかは、ときどき (地形や気候を直した分:
-            // 30 フレームごと)。
+            // (地面が無ければカメラの高さで聞く)・天候が変わったとき・地形や気候を直したとき (答える者の印: cellsStamp) に作り直す。
+            // 答える者が印を出さないときだけ、ときどき (30 フレームごと)。
             int previewX = 0, previewZ = 0;
             WetMapFirst(eye, previewX, previewZ, kPreviewWetMapCell);
             const int previewY = std::isfinite(eye.y) ? static_cast<int>(std::clamp(std::floor(eye.y / 2.f), -1e6f, 1e6f)) : 0;
-            const PreviewKey key{place_ && placeInfo, previewX, previewY, previewZ, now, PrecipitationNow(*w), SnowMostOf(*w)};
-            const bool again = !(previewKey_ && SamePreview(*previewKey_, key)) || ++previewAge_ >= 30;
+            game_production::AssetAccess assets;
+            assets.bytes = f.asset;
+            const bool placed = place_ && placeInfo;
+            const uint64_t stamp = placed && placeInfo->cells && placeInfo->cellsStamp ? placeInfo->cellsStamp(f.scene, f.registry, &assets) : 0;
+            const PreviewKey key{placed, previewX, previewY, previewZ, now, PrecipitationNow(*w), SnowMostOf(*w), stamp};
+            const bool again = !(previewKey_ && SamePreview(*previewKey_, key)) || (placed && stamp == 0 && ++previewAge_ >= 30);
             if (again) {
                 previewKey_ = key;
                 previewAge_ = 0;
@@ -177,8 +180,6 @@ public:
                 if (place_ && placeInfo) {
                     Weather ask;  // (地図のマスを聞くだけ: placeCells / placeFirstX / Z に書く)
                     if (placeInfo->cells) {
-                        game_production::AssetAccess assets;
-                        assets.bytes = f.asset;
                         placeInfo->cells(ask, f.scene, f.registry, &assets, eye, kPreviewWetMapCell);
                     } else {
                         PlaceCellsFor(ask, f.scene, eye, *placeInfo, kPreviewWetMapCell);
@@ -199,10 +200,7 @@ public:
         if (wet_.size() > kWetWays) wet_.resize(kWetWays);
         mapInfo_ = map && !wet_.empty() && UploadWetMap(f.gfx, *map) ? WetMapInfoOf(*map) : WetMapInfo{};
         wetMaps_.clear();
-        for (const WetWay& way : wet_) {
-            wetMaps_.push_back(static_cast<int>(directions_.size()));
-            directions_.push_back(way.way);
-        }
+        for (const WetWay& way : wet_) wetMaps_.push_back(MapForWay(directions_, way.way));  // (同じ向きは 1 枚: 降る雪と積もる雪)
         // 積雪は、各向きの地図が見ている所に積もる。足跡 (ゲームが動いている間だけ): 動く形を
         // 下から見たもの (それだけの専用の地図)。
         // (0.1 mm まで: 溶けて小さくなった最後の塊まで描く)
@@ -224,11 +222,8 @@ public:
             ++trailCount_;  // (新しい Play: まだ足跡なし)
         }
         trailFill_ = trailsOn_ ? SnowFallRate(now) * std::max(f.dt, 0.f) : 0.f;
-        if (anySnow_) {  // (雪が積もる先: 上の面、真下に向けて)
-            downMap_ = static_cast<int>(directions_.size());
-            directions_.push_back({0, -1, 0});
-        }
-        if (anySnow_ && trailsOn_) {
+        if (anySnow_) downMap_ = MapForWay(directions_, {0, -1, 0});  // (雪が積もる先: 上の面、真下に向けて)
+        if (anySnow_ && trailsOn_) {  // (動く形だけを見る地図: ほかとまとめない)
             upMap_ = static_cast<int>(directions_.size());
             directions_.push_back({0, 1, 0});
         }
@@ -256,9 +251,28 @@ public:
             out.mapDirections = directions_;
             out.mapShapes = shapes_;
             out.mapMovingOnly = movingOnly_;
+            // 面の雪が届く割合は、3D 空間が地図を描いたときに焼く (SnowReach。雪の無い時は WetOpen だけ: 焼かない)
+            uint32_t snowMaps = 0;
+            for (const int m : wetMaps_) {
+                if (m >= 0 && m < 32) snowMaps |= 1u << m;
+            }
+            out.mapReach = {kWetReach, kWetSoft, anySnow_ && snowMaps != 0, snowMaps};
         }
         if (!wet_.empty()) {
-            surface_.code = kWetSurfaceHlsl;
+            // 濡れた所は地面が覚える (物を動かしても急に変わらない): Play の濡れの間。
+            keepRates_.assign(directions_.size(), {});
+            uint32_t wetBits = 0;
+            WeatherNow raining = now;
+            if (place_ && !(raining.rain > 0) && !(raining.snow > 0)) raining.rain = placedAmount;  // (カメラの所では降っていない: よその雨の速さで)
+            for (size_t k = 0; k < wet_.size() && k < wetMaps_.size(); ++k) {
+                const int m = wetMaps_[k];
+                if (m < 0 || m >= 32 || static_cast<size_t>(m) >= keepRates_.size()) continue;
+                const WetKeep keep = WetKeepOf(wet_[k], raining);
+                keepRates_[static_cast<size_t>(m)] = {keep.rise, keep.fall, keep.swell};
+                wetBits |= 1u << m;
+            }
+            out.mapMemory = {w->wetCounted && wetBits != 0, wetBits, trailCount_, f.playing ? std::max(f.dt, 0.f) : 0.f, keepRates_};
+            surface_.code = WetSurfaceHlsl();
             surface_.data = WetSurfaceData(wet_, wetMaps_, mapInfo_);
             surface_.texture = mapInfo_.cells > 0 ? wetMapSrv_.Get() : nullptr;
             out.surface = &surface_;
@@ -328,6 +342,7 @@ private:
         vs_.Reset();
         ps_.Reset();
         cb_.Reset();
+        quadIndices_.Reset();
         blend_.Reset();
         raster_.Reset();
         failed_ = false;
@@ -340,6 +355,13 @@ private:
         cd.Usage = D3D11_USAGE_DEFAULT;
         cd.ByteWidth = sizeof(FallConstants);
         cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        // 粒の角の番号の並び (FallQuadIndices): いちばん多いときの分を 1 度だけ。
+        const std::vector<uint32_t> quads = FallQuadIndices(kMostFallQuads);
+        D3D11_BUFFER_DESC qd{};
+        qd.Usage = D3D11_USAGE_IMMUTABLE;
+        qd.ByteWidth = static_cast<UINT>(quads.size() * sizeof(uint32_t));
+        qd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA qdata{quads.data(), 0, 0};
         // 専用のステート (ExtraDraw は前の描画が残したものを受け取る: 光る粒は加算になる)。
         D3D11_BLEND_DESC bl{};
         bl.RenderTarget[0].BlendEnable = TRUE;
@@ -358,7 +380,8 @@ private:
         if (!Compile(text, "FallVS", "vs_4_0", vs, error) || !Compile(text, "FallPS", "ps_4_0", ps, error) ||
             FAILED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vs_)) ||
             FAILED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &ps_)) ||
-            FAILED(device->CreateBuffer(&cd, nullptr, &cb_)) || FAILED(device->CreateBlendState(&bl, &blend_)) ||
+            FAILED(device->CreateBuffer(&cd, nullptr, &cb_)) || FAILED(device->CreateBuffer(&qd, &qdata, &quadIndices_)) ||
+            FAILED(device->CreateBlendState(&bl, &blend_)) ||
             FAILED(device->CreateRasterizerState(&rd, &raster_))) {
             log::Error("雨・雪を描く準備ができません: {}", error);
             vs_.Reset();
@@ -377,6 +400,7 @@ private:
         layerPs_.Reset();
         layerCb_.Reset();
         layerIndices_.Reset();
+        baked_ = {};
         trailVs_.Reset();
         trailPs_.Reset();
         trailCb_.Reset();
@@ -384,8 +408,9 @@ private:
         layerFailed_ = false;
         ID3D11Device* device = gfx.D3D();
         if (!device) return false;
-        const std::string base = space3d::RendererShaderText(kWetSurfaceHlsl);
-        const std::string layerText = base + kSnowLayerHlsl, trailText = base + kSnowTrailHlsl;
+        const std::string base = space3d::RendererShaderText(WetSurfaceHlsl());
+        const bool bakes = device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0 && MakeBaked(device, base);
+        const std::string layerText = base + SnowLayerHlsl(false), trailText = base + kSnowTrailHlsl;
         Ptr<ID3DBlob> vs, ps, tvs, tps;
         std::string error;
         auto cbuffer = [&](UINT bytes, Ptr<ID3D11Buffer>& out) {
@@ -397,20 +422,23 @@ private:
         };
         // 1 マスにつき三角形 4 つの格子 (頂点は行ごとに番号を振る: SnowLayerVS): 対角線 "/" で分けた 2 つと、"\" で分けた 2 つ。
         // SnowLayerPS がマスごとにどちらか一方だけを残す (段に沿う対角線: 物の根元がのこぎりの歯にならない - ROADMAP 13)。
-        const std::vector<uint32_t> indices = SnowLayerIndices(kSnowCells);
-        D3D11_BUFFER_DESC id{};
-        id.Usage = D3D11_USAGE_IMMUTABLE;
-        id.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
-        id.BindFlags = D3D11_BIND_INDEX_BUFFER;
-        D3D11_SUBRESOURCE_DATA idata{indices.data(), 0, 0};
-        bool ok = Compile(layerText, "SnowLayerVS", "vs_4_0", vs, error) && Compile(layerText, "SnowLayerPS", "ps_4_0", ps, error) &&
-                  Compile(trailText, "SnowTrailVS", "vs_4_0", tvs, error) && Compile(trailText, "SnowTrailPS", "ps_4_0", tps, error);
-        ok = ok && SUCCEEDED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &layerVs_)) &&
-             SUCCEEDED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &layerPs_)) &&
-             SUCCEEDED(device->CreateVertexShader(tvs->GetBufferPointer(), tvs->GetBufferSize(), nullptr, &trailVs_)) &&
+        // (雪の面を取っておける機械では要らない: MakeBaked)
+        bool ok = Compile(trailText, "SnowTrailVS", "vs_4_0", tvs, error) && Compile(trailText, "SnowTrailPS", "ps_4_0", tps, error);
+        if (ok && !bakes) {
+            const std::vector<uint32_t> indices = SnowLayerIndices(kSnowCells);
+            D3D11_BUFFER_DESC id{};
+            id.Usage = D3D11_USAGE_IMMUTABLE;
+            id.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+            id.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA idata{indices.data(), 0, 0};
+            ok = Compile(layerText, "SnowLayerVS", "vs_4_0", vs, error) && Compile(layerText, "SnowLayerPS", "ps_4_0", ps, error) &&
+                 SUCCEEDED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &layerVs_)) &&
+                 SUCCEEDED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &layerPs_)) &&
+                 SUCCEEDED(device->CreateBuffer(&id, &idata, &layerIndices_));
+        }
+        ok = ok && SUCCEEDED(device->CreateVertexShader(tvs->GetBufferPointer(), tvs->GetBufferSize(), nullptr, &trailVs_)) &&
              SUCCEEDED(device->CreatePixelShader(tps->GetBufferPointer(), tps->GetBufferSize(), nullptr, &trailPs_)) &&
-             cbuffer(sizeof(SnowLayerConstants), layerCb_) && cbuffer(sizeof(SnowTrailConstants), trailCb_) &&
-             SUCCEEDED(device->CreateBuffer(&id, &idata, &layerIndices_));
+             cbuffer(sizeof(SnowLayerConstants), layerCb_) && cbuffer(sizeof(SnowTrailConstants), trailCb_);
         // 足跡: 2 枚の絵。フレームごとに、一方からもう一方へ描く。
         for (TrailPicture& t : trails_) {
             if (!ok) break;
@@ -434,13 +462,118 @@ private:
         return true;
     }
 
-    // 場所ごとの濡れと積雪の地図の絵 (WetMapTexels: デバイスごとに 1 回作り、毎フレーム送る)。
+    // 雪の面を取っておくための Compute Shader とバッファ (Falling.cpp の SNOW_BAKED)。できれば layerVs_ / layerPs_ は読むだけの
+    // シェーダーになる。できなければ false (描くたびに計算する)。
+    bool MakeBaked(ID3D11Device* device, const std::string& base) {
+        BakedSnow b;
+        const std::string text = base + SnowLayerHlsl(true);
+        std::string error;
+        const auto cs = [&](const char* entry, Ptr<ID3D11ComputeShader>& out) {
+            Ptr<ID3DBlob> code;
+            return Compile(text, entry, "cs_5_0", code, error) && SUCCEEDED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &out));
+        };
+        // (`stride` 0: 生のバッファ)
+        const auto buffer = [&](UINT count, UINT stride, UINT bind, UINT misc, Ptr<ID3D11Buffer>& out, Ptr<ID3D11UnorderedAccessView>& uav, Ptr<ID3D11ShaderResourceView>* srv) {
+            D3D11_BUFFER_DESC d{};
+            d.Usage = D3D11_USAGE_DEFAULT;
+            d.ByteWidth = count * (stride ? stride : 4);
+            d.BindFlags = bind | D3D11_BIND_UNORDERED_ACCESS;
+            d.MiscFlags = misc | (stride ? D3D11_RESOURCE_MISC_BUFFER_STRUCTURED : D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS);
+            d.StructureByteStride = stride;
+            D3D11_UNORDERED_ACCESS_VIEW_DESC u{};
+            u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+            u.Format = stride ? DXGI_FORMAT_UNKNOWN : DXGI_FORMAT_R32_TYPELESS;
+            u.Buffer.NumElements = count;
+            u.Buffer.Flags = stride ? 0 : D3D11_BUFFER_UAV_FLAG_RAW;
+            return SUCCEEDED(device->CreateBuffer(&d, nullptr, &out)) && SUCCEEDED(device->CreateUnorderedAccessView(out.Get(), &u, &uav)) &&
+                   (!srv || SUCCEEDED(device->CreateShaderResourceView(out.Get(), nullptr, srv->GetAddressOf())));
+        };
+        constexpr UINT side = kSnowCells + 1, wide = side + 2 * kSnowBorder;
+        Ptr<ID3DBlob> vs, ps;
+        const bool ok = cs("SnowCornersCS", b.cornersCs) && cs("SnowPointsCS", b.pointsCs) && cs("SnowTrianglesCS", b.trianglesCs) &&
+                        Compile(text, "SnowMeshVS", "vs_5_0", vs, error) && Compile(text, "SnowMeshPS", "ps_5_0", ps, error) &&
+                        buffer(wide * wide, 16, D3D11_BIND_SHADER_RESOURCE, 0, b.corners, b.cornersUav, &b.cornersSrv) &&
+                        buffer(side * side, kSnowPointBytes, D3D11_BIND_SHADER_RESOURCE, 0, b.points, b.pointsUav, &b.pointsSrv) &&
+                        buffer(kSnowCells * kSnowCells * 6, 0, D3D11_BIND_INDEX_BUFFER, 0, b.indices, b.indicesUav, nullptr) &&
+                        buffer(5, 0, 0, D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS, b.args, b.argsUav, nullptr) &&
+                        SUCCEEDED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &layerVs_)) &&
+                        SUCCEEDED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &layerPs_));
+        if (!ok) {
+            log::Warn("積もった雪の面を取っておけないので、描くたびに計算します: {}", error);
+            layerVs_.Reset();
+            layerPs_.Reset();
+            return false;
+        }
+        baked_ = std::move(b);
+        return true;
+    }
+
+    // 雪の面を計算する (変わったときだけ): 地図・雪の深さ・格子の場所が変わったら全部、足跡のある間は点と三角形だけ毎回。
+    // 足跡と地図は、呼ぶ側と同じ物を読む。
+    void BakeSnow(const space3d::ExtraDrawContext& dc, const SnowLayerConstants& lk) {
+        ID3D11DeviceContext* ctx = dc.ctx;
+        std::vector<uint64_t> stamps;  // (雪の面が読む地図だけ: 足跡用の動く形の地図は毎フレーム変わる)
+        bool known = true;
+        const auto add = [&](int map) {
+            if (map < 0) return;
+            const uint64_t s = static_cast<size_t>(map) < dc.directionMapStamps.size() ? dc.directionMapStamps[static_cast<size_t>(map)] : 0;
+            known = known && s != 0;
+            stamps.push_back(s);
+        };
+        add(downMap_);
+        for (const int m : wetMaps_) add(m);
+        if (mapInfo_.cells > 0) stamps.push_back(wetMapSerial_);
+        const bool same = known && baked_.made && SameSnow(baked_.key, lk) && baked_.stamps == stamps;
+        if (same && !trailsOn_) return;
+        baked_.key = lk;
+        baked_.stamps = std::move(stamps);
+        baked_.made = true;
+        ID3D11Buffer* cbs[] = {layerCb_.Get(), dc.directionMapsCb};
+        ctx->CSSetConstantBuffers(4, 1, &cbs[0]);
+        ctx->CSSetConstantBuffers(6, 1, &cbs[1]);
+        ID3D11ShaderResourceView* reads[] = {dc.directionMaps, trails_[trailNow_].srv.Get(), mapInfo_.cells > 0 ? wetMapSrv_.Get() : nullptr, nullptr, nullptr};  // t8 .. t12
+        ctx->CSSetShaderResources(8, 5, reads);
+        ID3D11UnorderedAccessView* writes[4] = {};  // u0 .. u3
+        const UINT args[5] = {0, 1, 0, 0, 0};
+        constexpr UINT side = kSnowCells + 1, wide = side + 2 * kSnowBorder;
+        if (!same) {
+            writes[0] = baked_.cornersUav.Get();
+            ctx->CSSetUnorderedAccessViews(0, 4, writes, nullptr);
+            ctx->CSSetShader(baked_.cornersCs.Get(), nullptr, 0);
+            ctx->Dispatch((wide + 7) / 8, (wide + 7) / 8, 1);
+        }
+        writes[0] = nullptr;
+        writes[1] = baked_.pointsUav.Get();
+        ctx->CSSetUnorderedAccessViews(0, 4, writes, nullptr);
+        ctx->CSSetShaderResources(11, 1, baked_.cornersSrv.GetAddressOf());
+        ctx->CSSetShader(baked_.pointsCs.Get(), nullptr, 0);
+        ctx->Dispatch((side + 7) / 8, (side + 7) / 8, 1);
+        ctx->UpdateSubresource(baked_.args.Get(), 0, nullptr, args, 0, 0);
+        writes[1] = nullptr;
+        writes[2] = baked_.indicesUav.Get();
+        writes[3] = baked_.argsUav.Get();
+        ctx->CSSetUnorderedAccessViews(0, 4, writes, nullptr);
+        ctx->CSSetShaderResources(12, 1, baked_.pointsSrv.GetAddressOf());
+        ctx->CSSetShader(baked_.trianglesCs.Get(), nullptr, 0);
+        ctx->Dispatch((kSnowCells + 7) / 8, (kSnowCells + 7) / 8, 1);
+        writes[2] = writes[3] = nullptr;
+        ID3D11ShaderResourceView* noReads[5] = {};
+        ID3D11Buffer* none = nullptr;
+        ctx->CSSetUnorderedAccessViews(0, 4, writes, nullptr);
+        ctx->CSSetShaderResources(8, 5, noReads);
+        ctx->CSSetConstantBuffers(4, 1, &none);
+        ctx->CSSetConstantBuffers(6, 1, &none);
+        ctx->CSSetShader(nullptr, nullptr, 0);
+    }
+
+    // 場所ごとの濡れと積雪の地図の絵 (WetMapTexels: デバイスごとに 1 回作り、中身が変わったときだけ送る)。
     bool UploadWetMap(platform::Gfx& gfx, const WetMap& map) {
         if (mapGeneration_ != gfx.Generation()) {
             mapGeneration_ = gfx.Generation();
             wetMapTexture_.Reset();
             wetMapSrv_.Reset();
             mapFailed_ = false;
+            wetMapSent_.clear();
             ID3D11Device* device = gfx.D3D();
             if (!device) return false;
             D3D11_TEXTURE2D_DESC td{};
@@ -461,9 +594,13 @@ private:
         }
         ID3D11DeviceContext* ctx = gfx.D3DContext();
         if (mapFailed_ || !wetMapTexture_ || !ctx) return false;
-        const std::vector<float> texels = WetMapTexels(map);
+        std::vector<float> texels = WetMapTexels(map);
         if (texels.empty()) return false;
+        // 前に送った物と同じなら送らない (降り方が変わらない間・見本の雪。192 KB)。
+        if (texels.size() == wetMapSent_.size() && std::memcmp(texels.data(), wetMapSent_.data(), texels.size() * sizeof(float)) == 0) return true;
         ctx->UpdateSubresource(wetMapTexture_.Get(), 0, nullptr, texels.data(), static_cast<UINT>(3 * kWetMapCells * 4 * sizeof(float)), 0);
+        wetMapSent_ = std::move(texels);
+        ++wetMapSerial_;
         return true;
     }
 
@@ -518,24 +655,35 @@ private:
             ctx->OMSetBlendState(blendBefore.Get(), factorBefore, maskBefore);
             trailNow_ = 1 - trailNow_;
         }
-        // 層 (頂点シェーダーで、頂点が地図と足跡を読む。ピクセルシェーダーは地図をもう一度 -
-        // どの向きがその場所を描くか - そしてモデルのライティングを、そのまま使う)。
+        // 層: 雪の面を (変わっていれば) 計算してから描く。取っておけない機械では、頂点シェーダーが地図と足跡を読む。
+        // ピクセルシェーダーはモデルのライティングを、そのまま使う。
         ID3D11Buffer* cb = layerCb_.Get();
+        const SnowLayerConstants lk = SnowLayerOf(dc.eye, wet_, wetMaps_, downMap_, trailCount_, trailsOn_, mapInfo_);
+        ctx->UpdateSubresource(cb, 0, nullptr, &lk, 0, 0);
+        const bool bakes = baked_.pointsCs != nullptr;
+        if (bakes) BakeSnow(dc, lk);
+        ctx->PSSetConstantBuffers(4, 1, &cb);
+        ctx->IASetInputLayout(nullptr);  // (頂点は番号から作る)
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetShader(layerVs_.Get(), nullptr, 0);
+        ctx->PSSetShader(layerPs_.Get(), nullptr, 0);
+        if (bakes) {
+            ctx->VSSetShaderResources(12, 1, baked_.pointsSrv.GetAddressOf());
+            ctx->IASetIndexBuffer(baked_.indices.Get(), DXGI_FORMAT_R32_UINT, 0);
+            ctx->DrawIndexedInstancedIndirect(baked_.args.Get(), 0);
+            ctx->VSSetShaderResources(12, 1, &noTexture);
+            ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
+            ctx->PSSetConstantBuffers(4, 1, &none);
+            return;
+        }
         ID3D11ShaderResourceView* trail = trails_[trailNow_].srv.Get();
         ctx->VSSetConstantBuffers(4, 1, &cb);
-        ctx->PSSetConstantBuffers(4, 1, &cb);
         ctx->VSSetConstantBuffers(6, 1, &maps);
         ctx->VSSetShaderResources(8, 1, &mapTexture);
         ctx->VSSetShaderResources(9, 1, &trail);
         ID3D11ShaderResourceView* place = mapInfo_.cells > 0 ? wetMapSrv_.Get() : nullptr;
         ctx->VSSetShaderResources(10, 1, &place);  // (場所ごとの雪の深さ)
-        ctx->IASetInputLayout(nullptr);  // (頂点は番号から作る)
         ctx->IASetIndexBuffer(layerIndices_.Get(), DXGI_FORMAT_R32_UINT, 0);
-        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->VSSetShader(layerVs_.Get(), nullptr, 0);
-        ctx->PSSetShader(layerPs_.Get(), nullptr, 0);
-        const SnowLayerConstants lk = SnowLayerOf(dc.eye, wet_, wetMaps_, downMap_, trailCount_, trailsOn_, mapInfo_);
-        ctx->UpdateSubresource(cb, 0, nullptr, &lk, 0, 0);
         ctx->DrawIndexed(kSnowCells * kSnowCells * kSnowLayerIndicesPerCell, 0, 0);
         ctx->VSSetConstantBuffers(4, 1, &none);
         ctx->PSSetConstantBuffers(4, 1, &none);
@@ -548,7 +696,7 @@ private:
     // 目のまわりの雨や雪: 透けて、深度テストをし、深度は書かない (ExtraDraw の描き方と同じ)。
     // 頂点シェーダーで、その向きの向きの地図を読む: どこで当たるか。
     void DrawFall(const space3d::ExtraDrawContext& dc, const Precipitation& p) {
-        const uint32_t count = PrecipitationCount(p);
+        const uint32_t count = std::min(PrecipitationCount(p), kMostFallQuads);
         if (count == 0 || !vs_) return;
         const bool snow = p.kind == Precipitation::Kind::Snow;
         const FallSpeed speed = FallOf(p.kind);
@@ -609,10 +757,12 @@ private:
         ctx->OMSetBlendState(blend_.Get(), factor, 0xFFFFFFFF);
         ctx->RSSetState(raster_.Get());
         ctx->IASetInputLayout(nullptr);  // (頂点は番号から作る)
+        ctx->IASetIndexBuffer(quadIndices_.Get(), DXGI_FORMAT_R32_UINT, 0);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs_.Get(), nullptr, 0);
         ctx->PSSetShader(ps_.Get(), nullptr, 0);
-        ctx->Draw(count * 6, 0);
+        ctx->DrawIndexed(count * 6, 0, 0);
+        ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
         ID3D11Buffer* none = nullptr;
         ID3D11ShaderResourceView* noTexture = nullptr;
         ctx->VSSetConstantBuffers(4, 1, &none);
@@ -915,10 +1065,11 @@ private:
         int firstX = 0, y = 0, firstZ = 0;  // (y: カメラの高さの 2 m ごとの段)
         WeatherNow now;
         float precipitation = 0, snowMost = 0;
+        uint64_t stamp = 0;  // 答える者の印 (WeatherPlaceInfo::cellsStamp)
     };
     static bool SamePreview(const PreviewKey& a, const PreviewKey& b) {
         const WeatherNow &x = a.now, &y = b.now;
-        return a.place == b.place && a.firstX == b.firstX && a.y == b.y && a.firstZ == b.firstZ && a.precipitation == b.precipitation && a.snowMost == b.snowMost &&
+        return a.place == b.place && a.firstX == b.firstX && a.y == b.y && a.firstZ == b.firstZ && a.precipitation == b.precipitation && a.snowMost == b.snowMost && a.stamp == b.stamp &&
                x.clouds == y.clouds && x.rain == y.rain && x.snow == y.snow && x.fog == y.fog && x.windX == y.windX && x.windZ == y.windZ &&
                x.snowSpeed == y.snowSpeed;
     }
@@ -937,10 +1088,12 @@ private:
     Ptr<ID3D11ShaderResourceView> wetMapSrv_;
     uint64_t mapGeneration_ = ~uint64_t{0};
     bool mapFailed_ = false;
+    std::vector<float> wetMapSent_;  // 最後に wetMapTexture_ へ送った中身 (同じなら送らない: docs/FIX_LIST.md 1-b の 8)
     std::vector<space3d::MapShape> shapes_;
     std::vector<int> movers_;
     space3d::SurfaceTouch surface_;
     std::vector<space3d::ExtraDraw> solids_;
+    std::vector<space3d::RenderFrame::MapMemorySettings::Rate> keepRates_;  // RenderFrame::mapMemory: 向きの地図ごと
     std::vector<uint8_t> movingOnly_;  // RenderFrame::mapMovingOnly: 下から見た地図
     int upMap_ = -1;                   // 動く形を下から見たもの (足跡。-1: なし)
     int downMap_ = -1;                 // 雪が積もる先: 上の面、真下に向けて (-1: なし)
@@ -955,6 +1108,17 @@ private:
     Ptr<ID3D11VertexShader> layerVs_, trailVs_;
     Ptr<ID3D11PixelShader> layerPs_, trailPs_;
     Ptr<ID3D11Buffer> layerCb_, trailCb_, layerIndices_;
+    // 取っておいた雪の面 (MakeBaked・BakeSnow。シェーダーが null: 取っておけない機械) と、計算したときの数と地図の印。
+    struct BakedSnow {
+        Ptr<ID3D11ComputeShader> cornersCs, pointsCs, trianglesCs;
+        Ptr<ID3D11Buffer> corners, points, indices, args;
+        Ptr<ID3D11UnorderedAccessView> cornersUav, pointsUav, indicesUav, argsUav;
+        Ptr<ID3D11ShaderResourceView> cornersSrv, pointsSrv;
+        SnowLayerConstants key{};
+        std::vector<uint64_t> stamps;
+        bool made = false;
+    } baked_;
+    uint64_t wetMapSerial_ = 0;  // wetMapTexture_ に送った回数 (中身の印)
     TrailPicture trails_[2];
     size_t trailNow_ = 0;
     uint32_t trailCount_ = 0;
@@ -964,7 +1128,7 @@ private:
     bool layerFailed_ = false;
     Ptr<ID3D11VertexShader> vs_;
     Ptr<ID3D11PixelShader> ps_;
-    Ptr<ID3D11Buffer> cb_;
+    Ptr<ID3D11Buffer> cb_, quadIndices_;
     Ptr<ID3D11BlendState> blend_;
     Ptr<ID3D11RasterizerState> raster_;
     uint64_t generation_ = ~uint64_t{0};

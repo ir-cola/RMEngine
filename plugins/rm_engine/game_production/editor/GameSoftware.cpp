@@ -12,12 +12,14 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "editor/export/ExportPlan.h"
+#include "editor/help/HelpPage.h"
 #include "editor/inspector/Inspector.h"
 #include "game/Splash.h"
 #include "rm_engine/game_production/editor/GameExport.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "platform/Shell.h"
 #include "platform/SystemInfo.h"
+#include "rm_engine/game_production/editor/CheckpointLines.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
@@ -29,6 +31,7 @@
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Id.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/Prefab.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/SceneData.h"
@@ -40,9 +43,14 @@
 #include "rm_engine/game_production/runtime/DebugTextDraw.h"
 #include "rm_engine/game_production/runtime/GameDraw.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
+#include "rm_engine/game_production/runtime/PhotoCapture.h"
+#include "rm_engine/game_production/runtime/DataAssets.h"
+#include "rm_engine/game_production/editor/DataAssetEditor.h"
+#include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
 #include "base/Version.h"
+#include "rm_engine/game_production/runtime/ScreenFinish.h"
 #include "rm_engine/game_production/runtime/TransitionDraw.h"
 
 #include <cstdlib>
@@ -220,6 +228,9 @@ public:
         for (const auto& s : host.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint)) {
             if (s.item->space) settingSpaces_[s.item->type().name] = s.item->space;
         }
+        for (const auto& s : host.Registry().Contributions<GameSettingInfo>(kGameSettingPoint)) {
+            if (s.item->space) gameSettingSpaces_[s.item->type().name] = s.item->space;
+        }
         // エディターでの見せ方 (階層の絵、ローカル / ワールド) は、そのプラグインのエディター部分が持つ。
         for (const auto& l : host.Registry().Contributions<ComponentLook>(kComponentLookPoint)) componentLooks_.push_back(l.item);
         for (const auto& l : host.Registry().Contributions<SceneSettingLook>(kSceneSettingLookPoint)) settingLooks_.push_back(l.item);
@@ -229,13 +240,19 @@ public:
         runner_.SetGlobals(&scripts_.World().globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
         runner_.SetSaveFolder(&scripts_.World().saveFolder);  // (ゴーストのファイル)
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
-        runner_.SetAssets({nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }});
+        {
+            AssetAccess assets{nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }};
+            assets.name = [this](const AssetRef& ref) { return PathToUtf8(host_.AssetFile(ref).stem()); };
+            runner_.SetAssets(std::move(assets));
+        }
         cameraTypes_ = CameraTypes(host.Registry());
     }
 
     // スクリプトのオブジェクトは、その DLL より先に消す (scripts_ はシーンより先に壊れる)。
     ~GameSoftware() override {
         ProfilerView::StopRecording();
+        ForgetDataEdits();  // (インスペクターが持つデータの値: DLL の型の物)
+        SetDataTypeSource(nullptr);
         playScene_.reset();
         scene_.Load(json::Value());
     }
@@ -261,11 +278,13 @@ public:
              }},
             {kScenesPanel, TrKey(L"シーン"), [this](ui::Context& c, const Rect& r) { DrawScenesPanel(c, r); }},
         };
+        for (editor::dock::PanelType& p : panels) p.help = editor::HelpPage("rm_engine/game_production");  // (シーンビューは空間ごとのつなぎの下にある)
         // プラグインが足すパネル (ゲーム UI: UI ビュー)。空間のものではない。
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
             const ViewPanelInfo* info = p.item;
             if (!info->create || !info->id || !*info->id) continue;
-            panels.push_back({info->id, info->title ? info->title : L"", [this, info](ui::Context& c, const Rect& r) { DrawViewPanel(c, r, *info); }});
+            panels.push_back({info->id, info->title ? info->title : L"", [this, info](ui::Context& c, const Rect& r) { DrawViewPanel(c, r, *info); },
+                              info->help ? info->help : ""});
         }
         return panels;
     }
@@ -361,15 +380,16 @@ public:
         using editor::dock::Axis;
         namespace cp = editor::core_panel;
         editor::dock::Layout l;
-        // プラグインのパネル (UI ビュー) は、シーンとゲームの隣のタブになる。
+        // プラグインのパネル (UI ビュー) は、シーンとゲームの隣のタブになる。bottom のもの (タイムライン) は下の段。
         std::vector<std::string> views{kSceneView, kGameView};
+        std::vector<std::string> below{cp::kConsole, cp::kAssets};
         if (bench_.gameView) std::swap(views[0], views[1]);  // (計る: ゲームビューを前に。RM_BENCH_VIEW=game)
         for (const auto& p : host_.Registry().Contributions<ViewPanelInfo>(kViewPanelPoint)) {
-            if (p.item->create && p.item->id && *p.item->id) views.push_back(p.item->id);
+            if (p.item->create && p.item->id && *p.item->id) (p.item->bottom ? below : views).push_back(p.item->id);
         }
         auto top = l.MakeSplit(Axis::Horizontal, 0.17f, l.MakeLeaf({cp::kHierarchy, kScenesPanel}),
                                l.MakeSplit(Axis::Horizontal, 0.78f, l.MakeLeaf(views), l.MakeLeaf({cp::kInspector})));
-        l.main = l.MakeSplit(Axis::Vertical, 0.72f, std::move(top), l.MakeLeaf({cp::kConsole, cp::kAssets}));
+        l.main = l.MakeSplit(Axis::Vertical, 0.72f, std::move(top), l.MakeLeaf(below));
         return l;
     }
 
@@ -434,9 +454,10 @@ public:
         UseScriptTypes();
         hadData_ = data.IsObject();
         slot_ = {"", NewSceneFile(), 0};
+        settings_.parts.SetTypes(GameSettingTypes(host_.Registry()));  // (プラグインが足すゲームの設定の欄)
         if (hadData_) {
             reflect::Warnings warnings;
-            reflect::Load(settings_, data.Get("settings"), &unknowns_, &warnings);
+            LoadGameSettings(settings_, data.Get("settings"), &unknowns_, &warnings);
             if (data.Find("export")) reflect::Load(exportSettings_, data.Get("export"), &exportUnknowns_, &warnings);
             for (const auto& w : warnings) log::Warn("ゲームの設定: {}", w);
             warnings.clear();
@@ -483,7 +504,7 @@ public:
         // プロジェクトを一度開いただけで、このプラグインに結びつけてはいけない。
         const GameSettings defaults;
         const ExportSettings exportDefaults;
-        const bool untouched = reflect::Equals(reflect::TypeOf<GameSettings>(), &settings_, &defaults) && unknowns_.Empty() &&
+        const bool untouched = reflect::Equals(reflect::TypeOf<GameSettings>(), &settings_, &defaults) && unknowns_.Empty() && settings_.parts.AllDefault() &&
                                reflect::Equals(reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportDefaults) && exportUnknowns_.Empty();
         if (!hadData_ && untouched && scene_.Empty()) return false;
         gave_ = true;
@@ -570,7 +591,7 @@ public:
     bool ExportDebugNow() const { return view_.Get("export").Get("debug").AsBool(); }
 
     // ファイルと書き出しに入れるゲームの設定: Play 中は Play の前のもの (Play 中に変えた値は ■ で戻る)。
-    json::Value SettingsToKeep() const { return settingsBeforePlay_.IsNull() ? reflect::Save(settings_, &unknowns_) : settingsBeforePlay_; }
+    json::Value SettingsToKeep() const { return settingsBeforePlay_.IsNull() ? SaveGameSettings(settings_, &unknowns_) : settingsBeforePlay_; }
 
     // 書き出しの元: 今のプロジェクトそのまま (編集中のシーンで、保存済みだけではない)。
     bool ExportInput(const fs::path& outDir, GameExportInput& in, std::string* error) {
@@ -578,7 +599,8 @@ public:
         GameSettings kept = settings_;
         if (!settingsBeforePlay_.IsNull()) {
             kept = GameSettings{};
-            reflect::Load(kept, settingsBeforePlay_);
+            kept.parts.SetTypes(settings_.parts.Types());
+            LoadGameSettings(kept, settingsBeforePlay_);
         }
         in.title = kept.title;
         in.exeName = ExeNameNow();
@@ -654,6 +676,15 @@ public:
         }
         in.scenes = std::move(scenes.scenes);
         in.first = scenes.first;
+        // データのアセット (.rmdata): 名指されていなくても全部入れる (rm::Data::All / Find が読む)。
+        {
+            std::error_code ec;
+            const fs::path assets = host_.GetProject().Root() / L"Assets";
+            for (fs::recursive_directory_iterator it(assets, ec), end; !ec && it != end; it.increment(ec)) {
+                if (!it->is_regular_file(ec) || DataAssetName(PathToUtf8(it->path().filename())).empty()) continue;
+                if (const AssetRef ref = host_.AssetOf(it->path()); !ref.Empty()) in.alwaysAssets.push_back(ref.guid);
+            }
+        }
         // プラグイン: 記録されたもの、シーンが使うもの、ゲームの空間を描くもの。それから
         // その要求とコネクター。
         // ゲームが使うものから数える。プロジェクトの記録全体からではない (記録にはほかの
@@ -709,6 +740,9 @@ public:
         for (const auto& b : host_.Registry().Contributions<ExportBaker>(kExportBakePoint)) {
             if (b.item->needsPlugin && std::any_of(assets.begin(), assets.end(), [&](const ExportAsset& a) { return b.item->needsPlugin(a); })) add(b.plugin);
         }
+        // 遊ぶ人の設定の組を出すプラグイン (アクセシビリティ …): 入っていればゲームに入れる (外したいときは Hub で外す)。
+        // .rmpf の記録 (UsedPlugins) には入れない: 記録すると、外したエンジンでプロジェクトを開けなくなる。
+        for (const auto& g : host_.Registry().Contributions<PlayerOptionGroup>(kPlayerOptionPoint)) add(g.plugin);
         // 書き出しの設定で入れる物 (デバッグコンソールを入れる)。
         for (const auto& x : host_.Registry().Contributions<ExportInclude>(kExportIncludePoint)) {
             if (x.item->wanted && x.item->wanted(exportSettings_)) add(x.plugin);
@@ -1052,6 +1086,8 @@ public:
         AddBuiltinScriptPlugins(types, out);
         // ... と、既定値から変えたシーン設定 (天候 ...) を出すプラグイン。
         PluginsWithChangedSettings(scene, host_.Registry().Contributions<SceneSettingInfo>(kSceneSettingPoint), out);
+        // ... と、既定値から変えたゲームの設定の欄 (ドット絵の「ドットの画面」…) を出すプラグイン。
+        PluginsWithChangedGameSettings(settings_.parts, host_.Registry().Contributions<GameSettingInfo>(kGameSettingPoint), out);
         return out;
     }
 
@@ -1190,14 +1226,7 @@ public:
     }();
     // プロファイラの木を「計測:」の行に (0.05 ms より短い物と、深すぎる物は出さない)。
     static void LogTree(const profile::Tree& tree, std::string_view head) {
-        std::function<void(int)> line = [&](int i) {
-            const profile::Node& n = tree.nodes[static_cast<size_t>(i)];
-            if (n.ms < 0.05f || n.depth > 6) return;
-            log::Info("計測: {}{}{}  {:.2f} ms (自分 {:.2f} ms、{} 回)", head, std::string(static_cast<size_t>(n.depth) * 2, ' '), profile::NameOf(n.name), n.ms,
-                      n.selfMs, n.calls);
-            for (const int ch : n.children) line(ch);
-        };
-        for (const int r : tree.roots) line(r);
+        for (const std::string& line : profile::ReportTree(tree, head)) log::Info("計測: {}", line);
     }
 
     void BenchTick(ui::Context& c) {
@@ -1239,21 +1268,8 @@ public:
         if (bench_.seen < kWarm + bench_.frames) return;
         const double wall = (platform::NowSeconds() - bench_.start) * 1000.0 / bench_.frames;
         std::vector<const profile::Frame*> frames;
-        std::vector<float> intervals;
-        float gpu = 0;
-        int gpuCount = 0;
-        for (const profile::Frame& f : profile::History()) {
-            frames.push_back(&f);
-            intervals.push_back(f.intervalMs);
-            if (f.gpuMs >= 0) gpu += f.gpuMs, ++gpuCount;
-        }
-        std::sort(intervals.begin(), intervals.end());
-        const auto at = [&](double q) { return intervals.empty() ? 0.f : intervals[std::min(intervals.size() - 1, static_cast<size_t>(q * static_cast<double>(intervals.size())))]; };
-        const auto slow = std::count_if(intervals.begin(), intervals.end(), [&](float ms) { return ms > static_cast<float>(wall) * 1.5f; });
-        log::Info("計測: {} コマ、1 コマ {:.2f} ms ({:.0f} fps)、GPU {:.2f} ms、記録したコマ {}", bench_.frames, wall, 1000.0 / std::max(wall, 0.001),
-                  gpuCount ? gpu / static_cast<float>(gpuCount) : -1.f, frames.size());
-        log::Info("計測: コマの間 中央 {:.2f} ms・99% {:.2f} ms・一番長い {:.2f} ms・平均の 1.5 倍を超えたコマ {}", at(0.5), at(0.99),
-                  intervals.empty() ? 0.f : intervals.back(), slow);
+        for (const profile::Frame& f : profile::History()) frames.push_back(&f);
+        for (const std::string& line : profile::ReportHead(frames, bench_.frames, wall)) log::Info("計測: {}", line);
         if (bench_.debugWindow) {
             log::Info("計測: デバッグの窓 {} 回描いた (Play の {} コマの間)・1 回 {:.2f} ms", bench_.debugDraws, bench_.seen, bench_.debugMs / std::max(1, bench_.debugDraws));
             // ビューが最後に描いた物 (描いた物・ドローコール・三角形 …: デバッグの窓の「描画とカメラ」と同じ)。
@@ -1261,16 +1277,7 @@ public:
                 for (const DebugInfoLine& line : v.lines) log::Info("計測: {}  {}  {}", WideToUtf8(v.title), WideToUtf8(line.label), WideToUtf8(line.value));
             }
         }
-        // GPU の区切り (測れたコマの平均)。
-        std::map<uint32_t, float> gpuParts;
-        for (const profile::Frame* f : frames) {
-            if (f->gpuMs < 0) continue;
-            for (const profile::GpuSample& g : f->gpu) gpuParts[g.name] += g.ms;
-        }
-        for (const auto& [name, ms] : gpuParts) {
-            log::Info("計測: GPU  {}  {:.2f} ms", profile::NameOf(name), gpuCount ? ms / static_cast<float>(gpuCount) : 0.f);
-        }
-        LogTree(profile::BuildTree(frames), "");
+        for (const std::string& line : profile::ReportBody(frames)) log::Info("計測: {}", line);
         // このソフトが使う GPU のメモリ (DXGI の今の使用量。地形の絵などの大きさを前と後で比べる)。
         if (const auto g = platform::GpuOf(host_.Graphics().D3D()); g && g->usedBytes > 0) {
             log::Info("計測: このソフトが使う GPU のメモリ {:.1f} MB", static_cast<double>(g->usedBytes) / (1024.0 * 1024.0));
@@ -1323,7 +1330,28 @@ public:
                                            : Tr(L"Visual Studio のデバッガーをつなぐ (スクリプトにブレークポイントを置けます)"))) {
             scripts_.ToggleDebugger();
         }
-        if (r.Right() - x > 80) {
+        // 見え方を確かめる (docs/ACCESSIBILITY.md 2-d): 色覚の見え方の真似を Play 中のゲームビューに掛ける。保存しない。
+        float right = r.Right();
+        if (r.Right() - x > 260) {
+            const Rect vision{r.Right() - 148, y, 140, 26};
+            right = vision.x - 4;
+            const ColorVision now = VisionPreview();
+            const std::wstring label = now == ColorVision::Protan   ? Tr(L"見え方: P 型")
+                                       : now == ColorVision::Deutan ? Tr(L"見え方: D 型")
+                                       : now == ColorVision::Tritan ? Tr(L"見え方: T 型")
+                                                                    : Tr(L"見え方: そのまま");
+            if (editor::w::Button(c, "vision_preview", vision, label,
+                                  now == ColorVision::None ? editor::w::ButtonKind::Secondary : editor::w::ButtonKind::Primary)) {
+                SetVisionPreview(now == ColorVision::None     ? ColorVision::Protan
+                                 : now == ColorVision::Protan ? ColorVision::Deutan
+                                 : now == ColorVision::Deutan ? ColorVision::Tritan
+                                                              : ColorVision::None);
+            }
+            if (c.IsHovered(vision)) {
+                editor::w::Tooltip(c, Tr(L"見え方を確かめる: 押すたびに そのまま → P 型 (赤) → D 型 (緑) → T 型 (青)。Play 中のゲームビューに色覚の見え方の真似を掛け、色の分かれ方を確かめます (補正ではありません)。保存しません"));
+            }
+        }
+        if (right - x > 80) {
             ui::TextStyle ts;
             ts.size = 12;
             ts.color = theme::Text;
@@ -1344,7 +1372,7 @@ public:
             } else if (scripts_.Building()) {
                 text += (text.empty() ? L"" : L"   ") + Tr(L"スクリプトをビルドしています…");
             }
-            if (!text.empty()) c.P().Text({x + 8, r.y, r.Right() - x - 16, r.h}, text, ts);
+            if (!text.empty()) c.P().Text({x + 8, r.y, right - x - 16, r.h}, text, ts);
         }
     }
 
@@ -1488,7 +1516,7 @@ public:
         world.replayState = 0;
         world.loadGate = nullptr;
         // 始めのシーン (保存していない変更も) とゲームの設定の中身: 記録と再生で違えば知らせる。
-        const uint64_t start = HashText(json::Write(scene_.Save(), false) + json::Write(reflect::Save(settings_, &unknowns_), false));
+        const uint64_t start = HashText(json::Write(scene_.Save(), false) + json::Write(SaveGameSettings(settings_, &unknowns_), false));
         if (ask == ReplayAsk::Play && replayFile_) {
             ReplayFile file = std::move(*replayFile_);
             replayFile_.reset();
@@ -1870,6 +1898,8 @@ private:
         world.sceneAsked = -1;
         world.quitAsked = false;
         world.told.clear();  // (1 回だけの知らせ: Play ごとにもう一度)
+        world.flash = {};  // (前の Play の rm::Screen::Flash: 時間が 0 に戻るので残すと後で光る)
+        world.toggles.clear();  // (押しっぱなし ↔ 切り替え: Play ごとにオフから)
         world.worldAsked = json::Value();
         world.worldAskedScene = -1;
         world.registry = &host_.Registry();
@@ -1895,12 +1925,27 @@ private:
         scripts_.World().actions = &settings_.input;  // (Play 中に編集: フレームごとに今のものを読む)
         scripts_.World().prefab = [this](const AssetRef& r) { return Cached(r); };  // rm::Spawn(prefab): 最後に読んだファイル
         scripts_.World().asset = [this](const AssetRef& r) { return host_.AssetContent(r); };  // プラグインの API (タイルセット …)
-        settingsBeforePlay_ = reflect::Save(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
+        // データのアセット (rm::Data): プロジェクトの .rmdata (アセットのパネルの一覧から) と、スクリプトの DLL の型。
+        scripts_.World().dataAssets = [this] {
+            std::vector<DataAssetEntry> out;
+            editor::inspector::Refs refs;
+            host_.FillInspectorRefs(refs);
+            if (!refs.assets) return out;
+            for (const editor::inspector::RefChoice& c : refs.assets()) {
+                if (std::string name = DataAssetName(c.file); !name.empty() && !c.value.empty()) out.push_back({c.value, std::move(name)});
+            }
+            return out;
+        };
+        scripts_.World().dataType = [this](std::string_view name) { return scripts_.Module().FindDataType(name); };
+        settingsBeforePlay_ = SaveGameSettings(settings_, &unknowns_);  // (Play のインスペクターで変更: ■ で戻る)
         ResetGlobals(true);  // すべてのグローバル変数が 初めの値 に。rm::Save は Library/Saves へ
         {
             // スクリプトが保存したプレイヤーのキー割り当て (rm::Input::SaveBindings)。ゲームが読むとおりに。
             std::string why;
             if (!world.LoadBindings(&why) && !why.empty()) log::Warn("入力の割り当て (input.json) を読めません: {}", why);
+            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。書き出したゲームと同じく。
+            why.clear();
+            if (!world.StartOptions(settings_, &why)) log::Warn("遊ぶ人の設定 (options.json) を読めません: {}", why);
         }
         kept_.clear();       // (この値を残す: この Play のものだけ)
         keptLeft_.clear();
@@ -1956,10 +2001,12 @@ private:
         if (replay_.Mode() != ReplayMode::Off && playScene_) {
             if (auto told = replay_.EndFrame(*playScene_, placement_)) log::Warn("{}", *told);
         }
+        if (playScene_) ApplyTremors(*playScene_, &host_.Registry());  // (ヒットストップの震え: 描く絵だけ。次のフレームの初めに戻す)
     }
 
     // ゲームの 1 フレーム。切り替えたカメラはコンソールに知らせる。
     void AdvanceGame(ReplayFrame& in) {
+        SettleTremors(*playScene_, &host_.Registry());  // (前のフレームの震えを戻す: スクリプトと物理は震えていない位置を見る)
         double dt = in.dt;
         const uint64_t before = runner_.Camera();
         // スクリプトが先 (入力 -> スクリプトの Tick -> 固定ステップ ...)。カメラもスクリプトが切り替えてよい。
@@ -2116,6 +2163,7 @@ private:
         textAsk_ = {};  // (ゲーム UI の入力欄: 打つのは終わり。フォーカスは次に描くとき離す)
         typed_ = {};
         log::Info("■ 停止 ({:.2f} 秒・{} コマ)。シーンは Play の前に戻りました", runner_.Time(), runner_.Frames());
+        if (playScene_) SettleTremors(*playScene_, &host_.Registry());  // (この値を残す: 震えていない位置を)
         const auto kept = TakeKept();  // (見せていたとおりに: スクリプトの EndPlay の前)
         scripts_.Runner().Stop(*playScene_, scripts_.World(), scripts_.Module(), settings_.scriptOrder);  // EndPlay
         EndReplay();  // (記録: Replays/ に保存する)
@@ -2132,8 +2180,8 @@ private:
         playScene_.reset();  // (Play 中にビルドしたスクリプトは次のフレームで取り込む: Play 前のシーンに対して)
         // Play の前のゲーム設定 (Play 中はインスペクターがその場で変える)。
         if (!settingsBeforePlay_.IsNull()) {
-            if (reflect::Save(settings_, &unknowns_) != settingsBeforePlay_) {
-                reflect::Load(settings_, settingsBeforePlay_, &unknowns_);
+            if (SaveGameSettings(settings_, &unknowns_) != settingsBeforePlay_) {
+                LoadGameSettings(settings_, settingsBeforePlay_, &unknowns_);
                 log::Info("Play 中に変えたゲームの設定を、Play の前に戻しました");
             }
             settingsBeforePlay_ = json::Value();
@@ -2179,7 +2227,7 @@ private:
     }
 
     // エディターの保存 (Library/Saves/save_*.json) と、プレイヤーのキー割り当て (input.json: 残すと
-    // ゲーム設定で変えた割り当てが Play に効かない) をごみ箱へ。
+    // ゲーム設定で変えた割り当てが Play に効かない) と遊ぶ人の設定 (options.json) をごみ箱へ。
     void DeleteSaves() {
         const fs::path folder = ProjectSaveFolder(host_.GetProject().Root());
         std::vector<fs::path> files;
@@ -2187,7 +2235,7 @@ private:
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             const std::wstring name = it->path().filename().native();
             const bool save = name.starts_with(L"save_") && it->path().extension() == L".json";
-            if (save || name == ScriptWorld::kBindingsFileName) files.push_back(it->path());
+            if (save || name == ScriptWorld::kBindingsFileName || name == kPlayerOptionsFileName) files.push_back(it->path());
         }
         if (files.empty()) {
             log::Info("消すセーブはありません ({})", PathToUtf8(folder));
@@ -2208,6 +2256,7 @@ private:
         ScriptWorld& world = scripts_.World();
         world.globals.Reset(settings_.globals, &warnings);
         world.saveFolder = ProjectSaveFolder(host_.GetProject().Root());
+        world.photoFolder = ProjectPhotoFolder(host_.GetProject().Root());  // (フォトモードの写真)
         if (tell) {
             for (const std::string& w : warnings) log::Warn("{}", w);
         }
@@ -2324,6 +2373,7 @@ private:
     // ゲームビューの上 (停止中): 止まっていること、それとゲーム設定 (最初のカメラ ...)。
     // 部品の型: プラグインのものとスクリプトのもの (スクリプトは何度でも付けてよい)。
     void UseScriptTypes() {
+        SetDataTypeSource(&scripts_.Module());  // (データのアセットの型: .rmdata のインスペクターと「作成 ▸ データ」)
         std::vector<const reflect::TypeDesc*> types = baseTypes_, multiple = baseMultiple_;
         for (const reflect::TypeDesc* t : scripts_.Module().Types()) {
             types.push_back(t);
@@ -2350,6 +2400,7 @@ private:
             log::Info("スクリプトを入れ替えたので、動いていたコルーチン {} 個を止めました", scripts_.World().coroutines.size());
         }
         scripts_.World().AllScriptsEnded();  // (コルーチンと、スクリプトが持つ物 - デバッグコンソールのコマンド - も)
+        ForgetDataEdits();                   // (インスペクターが持つデータの値も古い DLL の型の物)
         const json::Value saved = scene_.Save();
         scene_.SetComponentTypes(baseTypes_, baseMultiple_);
         scene_.Load(saved);  // 古いスクリプトのオブジェクトが消える (読んだままに保つ)
@@ -2417,6 +2468,7 @@ private:
         h.openSettings = [this] { InspectSettings(); };
         h.settings = &settings_;
         h.debug = Running() ? &debug_ : nullptr;
+        h.options = Running() ? &scripts_.World().options : nullptr;
         h.editScene = [this](std::vector<int> touched, std::string label, std::function<std::vector<int>(Scene&)> change) {
             EditSceneAndSelect(std::move(touched), std::move(label), change);
         };
@@ -2427,6 +2479,14 @@ private:
             };
         };
         h.space = CurrentSpace();
+        if (!Running()) {  // 試し見 (部品のパネルの試し見と同じ 1 つ)
+            h.hold = [this](std::function<void(Scene&)> restore) { return Hold(std::move(restore)); };
+            h.holding = [this](uint64_t id) { return hold_ && hold_->id == id; };
+            h.release = [this](uint64_t id) {
+                if (hold_ && hold_->id == id) ReleaseHold();
+            };
+            h.heldScene = &scene_;
+        }
         h.pictures = &pictures_;
         h.assetBytes = [this](const AssetRef& ref) { return host_.AssetContent(ref); };
         if (game) {
@@ -2484,6 +2544,16 @@ private:
             // 試し見: 切り替えた後は「次のシーン」の代わりの面を見せる (シーンは変えない)。演出はその上に描く。
             editor::w::DrawSurface(c, game, editor::w::Surface::Accent, 0);
             Placeholder(c, game, Tr(L"次のシーン"), Tr(L"切り替えの演出の試し見です (シーンは切り替わりません)"));
+        }
+        // 撮る (フォトモード): ゲームの絵だけ (ゲーム UI の前)。
+        if (Running() && scripts_.World().photoAsked) {
+            TakeAskedPhoto(scripts_.World(), c.P().DC(), host_.Graphics().Wic(), game.x, game.y, game.w, game.h, [](int level, std::string_view t) {
+                if (level > 0) {
+                    log::Warn("{}", t);
+                } else {
+                    log::Info("{}", t);
+                }
+            });
         }
         {
             RM_PROFILE("ゲーム UI の描画", profile::Category::Draw);
@@ -2574,11 +2644,17 @@ private:
         f.services = Running() ? &services_ : nullptr;  // (デバッグコンソールが自分の中身を描く)
         f.debug = Running() ? &debug_ : nullptr;          // (rm::Debug::ScreenText)
         c.P().PushClip(game);
-        for (const auto& s : screenDrawers_) s->Draw(f);
+        if (!(Running() && scripts_.World().uiHidden)) {  // (フォトモードの「UI を隠す」)
+            for (const auto& s : screenDrawers_) s->Draw(f);
+        }
         // 一番上に: シーンの切り替えの演出 (書き出したゲームと同じ 1 本)。Play 中はゲームのもの、止まっていれば試し見。
         transition_.Draw(f, Running() ? scripts_.World().transition : preview_);
+        // 一番最後に: 画面のフラッシュと色覚の補正 (書き出したゲームと同じ 1 本)。見え方の真似 (帯の「見え方」) は Play 中だけ。
+        Color flash{0, 0, 0, 0};
+        if (Running()) flash = FlashColor(scripts_.World().flash, scripts_.World().unscaledTime, FlashScale());
+        finish_.Draw(f, flash, Running() ? FinishMatrix(ScreenColor(), VisionPreview()) : ColorMatrix3{});
         c.P().PopClip();
-        if (preview_.Active() || scripts_.World().transition.Active()) c.RequestAnimation();
+        if (preview_.Active() || scripts_.World().transition.Active() || flash.a > 0) c.RequestAnimation();
     }
 
     // --- 部品のパネルの試し見 (ComponentPanelHost: 道に沿って動く) ------------------------------------------
@@ -2828,7 +2904,13 @@ private:
         auto& p = c.P();
         editor::inspector::Block b{&reflect::TypeOf<GameSettings>(), &settings_, &unknowns_, {}, {}, {}};
         switch (tab) {
-            case 0: b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"}; break;
+            case 0:
+                b.fields = {"title", "icon", "targetFps", "fixedTimestep", "clearColor", "display", "volume", "startCamera", "scriptOrder", "scriptReload"};
+                // アクセシビリティ (遊ぶ人の設定の既定と見せる項目): その組を出すプラグインが入っているときだけ。
+                for (const PlayerOptionGroup* g : PlayerOptionGroups(host_.Registry())) {
+                    if (std::string_view(g->name) == "accessibility") b.fields.push_back("accessibility");
+                }
+                break;
             case 1: b.fields = {"transition", "alwaysScene", "loadingScene", "tags", "layers"}; break;
             case 2: b.fields = {"globals"}; break;
             default: b.fields = {"input", "keyboardPlayer", "confirmButton", "padStyle"}; break;
@@ -2888,19 +2970,42 @@ private:
             }
             y += 34;
         }
+        // 「ゲーム設定」のタブ: その下にプラグインが足した欄 (GameSettingInfo: ドット絵の「ドットの画面」…) を型ごとの見出しで。
+        // ゲームの空間が違う物は出さない (保存はされる)。
+        std::vector<editor::inspector::Block> blocks{std::move(b)};
+        std::vector<std::string> partTypes{std::string()};  // (ブロックの番号 -> 欄の型。0 はゲームの設定そのもの)
+        if (tab == 0) {
+            const std::string space = CurrentSpace();
+            for (Component& part : settings_.parts.All()) {
+                if (!part.Known()) continue;  // そのプラグインがない: ファイルにそのまま残す
+                if (const auto it = gameSettingSpaces_.find(part.type); it != gameSettingSpaces_.end() && !space.empty() && it->second != space) continue;
+                blocks.push_back({part.value.Type(), part.value.Get(), &part.unknowns, Utf8ToWide(TrU8(part.value.Type()->label)), {}, {}});
+                partTypes.push_back(part.type);
+            }
+        }
         editor::inspector::Refs refs;
         host_.FillInspectorRefs(refs);
         if (auto edit = editor::inspector::Draw(c, settingsInspectors_[static_cast<size_t>(tab)], {r.x, y, r.w, std::max(0.f, r.Bottom() - y)},
-                                                std::span(&b, 1), {}, {}, &refs)) {
-            ApplySettingsEdit(*edit);
+                                                std::span(blocks), {}, {}, &refs)) {
+            ApplySettingsEdit(*edit, edit->block < partTypes.size() ? partTypes[edit->block] : std::string());
         }
     }
 
     // ゲーム設定のフィールドをそのウィンドウで変えた: Undo の項目 - Play 中は、その場で (■ で戻る)。
-    void ApplySettingsEdit(editor::inspector::Edit& edit) {
-        const reflect::TypeDesc& type = reflect::TypeOf<GameSettings>();
-        auto cmd = std::make_unique<reflect::SetFieldCommand>(type, std::move(edit.path), std::move(edit.before), std::move(edit.after),
-                                                              [this] { return reflect::EditTarget{&settings_, &unknowns_}; }, std::move(edit.label), edit.merge);
+    // `part`: プラグインが足した欄の型 (GameSettingParts)。空: ゲームの設定そのもの。
+    void ApplySettingsEdit(editor::inspector::Edit& edit, const std::string& part = {}) {
+        const Component* shown = part.empty() ? nullptr : settings_.parts.Find(part);
+        if (!part.empty() && (!shown || !shown->Known())) return;
+        const reflect::TypeDesc& type = shown ? *shown->value.Type() : reflect::TypeOf<GameSettings>();
+        std::function<reflect::EditTarget()> target = [this] { return reflect::EditTarget{&settings_, &unknowns_}; };
+        if (shown) {
+            target = [this, part] {
+                Component* p = settings_.parts.Find(part);
+                return p && p->Known() ? reflect::EditTarget{p->value.Get(), &p->unknowns} : reflect::EditTarget{};
+            };
+        }
+        auto cmd = std::make_unique<reflect::SetFieldCommand>(type, std::move(edit.path), std::move(edit.before), std::move(edit.after), std::move(target),
+                                                              std::move(edit.label), edit.merge);
         if (Running()) {
             cmd->Do();
         } else {
@@ -2915,6 +3020,16 @@ private:
         return [this, id, play] {
             SceneEntity* e = (play ? Shown() : scene_).Find(id);
             return e ? reflect::EditTarget{&e->data, &e->unknowns} : reflect::EditTarget{};
+        };
+    }
+
+    // インスペクターの部品のブロックと、その Undo: 部品の変わらない番号 (Component::key) で探す (間に部品を
+    // 並べ替えたり、同じ型の前の部品を消したりしても、同じ部品を指す)。
+    std::function<reflect::EditTarget()> ResolveKeyed(int id, std::string type, uint32_t key, bool play) {
+        return [this, id, type, key, play] {
+            SceneEntity* e = (play ? Shown() : scene_).Find(id);
+            Component* c = e ? e->FindComponentByKey(type, key) : nullptr;
+            return c && c->Known() ? reflect::EditTarget{c->value.Get(), &c->unknowns} : reflect::EditTarget{};
         };
     }
 
@@ -3003,13 +3118,13 @@ private:
     // フィールドをまとめて持つプラグインの部品 (ComponentLook::adjust) のインスペクターに
     // 入力したフィールド: 入力したとおりのフィールドと、それでプラグインが変えたもの - Undo の項目は 1 つ
     // (プラグインがほかに何も変えない間は、1 つのフィールドへの入力が 1 つの項目にまとまる)。
-    void EditAdjusted(int id, const std::string& type, size_t nth, const ComponentLook* info, editor::InspectBlock::Change ch, bool play = false) {
+    void EditAdjusted(int id, const std::string& type, uint32_t key, const ComponentLook* info, editor::InspectBlock::Change ch, bool play = false) {
         Scene& scene = play ? Shown() : scene_;
         SceneEntity* e = scene.Find(id);
-        const Component* c = e ? e->FindComponent(type, nth) : nullptr;
+        const Component* c = e ? e->FindComponentByKey(type, key) : nullptr;
         if (!c || !c->Known()) return;
         const reflect::TypeDesc& ct = *c->value.Type();
-        const auto resolve = ResolveComponent(id, type, nth, play);
+        const auto resolve = ResolveKeyed(id, type, key, play);
         auto typedCmd = std::make_unique<reflect::SetFieldCommand>(ct, ch.path, ch.before, ch.after, resolve, ch.label, ch.merge);
         reflect::Object typed(ct);
         ct.copy(typed.Get(), c->value.Get());
@@ -3022,7 +3137,7 @@ private:
         const uint64_t diff = reflect::Diff(ct, typed.Get(), next.Get());
         if (play) {  // (動いているコピー: フィールドと、それでプラグインが変えたものを、その場で)
             typedCmd->Do();
-            const Component* now = scene.Find(id) ? scene.Find(id)->FindComponent(type, nth) : nullptr;
+            const Component* now = scene.Find(id) ? scene.Find(id)->FindComponentByKey(type, key) : nullptr;
             if (now && now->Known()) ct.copy(const_cast<void*>(now->value.Get()), next.Get());
             return;
         }
@@ -3377,6 +3492,13 @@ private:
                 editor::w::Action sep;
                 sep.separator = true;
                 std::vector<editor::w::Action> menu{up, down, sep, remove};
+                if (const ComponentLook* look = c.Known() ? LookOf(c.type) : nullptr; look && look->help) {
+                    editor::w::Action help;
+                    help.label = Tr(L"ヘルプ");
+                    help.run = [this, page = std::string(look->help)] { host_.OpenHelp(page); };
+                    menu.push_back(sep);
+                    menu.push_back(help);
+                }
                 // テンプレートのスクリプト (プラグインに入っているもの): 中を見る・自分のスクリプトにする。
                 if (const BuiltinScripts* tpl = scripts_.Module().BuiltinOf(type)) {
                     editor::w::Action open;
@@ -3398,7 +3520,7 @@ private:
                     // スクリプト: ほかのスクリプトの中で動く順 (ゲーム設定の スクリプトの実行順)。
                     std::wstring note;
                     if (c.value.Type()->kind == reflect::TypeKind::Script) note = TrF(L"スクリプト ・ 実行順 {}", ScriptOrderOf(c.type, settings_.scriptOrder));
-                    editor::InspectBlock b{c.value.Type(), ResolveComponent(id, c.type, nth, play), Utf8ToWide(TrU8(label)) + number, note, menu};
+                    editor::InspectBlock b{c.value.Type(), ResolveKeyed(id, c.type, c.key, play), Utf8ToWide(TrU8(label)) + number, note, menu};
                     b.direct = play;
                     if (play) b.fieldMenu = KeepMenu(id, type, nth);
                     // 子: ローカル / ワールド (プラグインが別の名前で呼ぶ場合はそれ)。どちらでも 1 つのブロックを見せる。
@@ -3428,8 +3550,8 @@ private:
                         if (!b.presets.empty()) b.presetLabel = info->fixLabel ? info->fixLabel() : std::wstring();
                     }
                     if (const ComponentLook* info = LookOf(c.type); info && info->adjust && !b.onEdit) {
-                        b.onEdit = [this, id, type, nth, info, play](editor::InspectBlock::Change ch) {
-                            EditAdjusted(id, type, nth, info, std::move(ch), play);
+                        b.onEdit = [this, id, type, key = c.key, info, play](editor::InspectBlock::Change ch) {
+                            EditAdjusted(id, type, key, info, std::move(ch), play);
                         };
                     }
                     blocks.push_back(std::move(b));
@@ -3469,7 +3591,11 @@ private:
                         if (playScene_) playScene_->AddComponent(id, *t);
                         return;
                     }
-                    EditTouching({id}, std::format("「{}」を足す", t->label), [&] { scene_.AddComponent(id, *t); });
+                    EditTouching({id}, std::format("「{}」を足す", t->label), [&] {
+                        const size_t before = ComponentCount(id);
+                        scene_.AddComponent(id, *t);
+                        StartNewComponents(id, before);
+                    });
                 };
                 list.push_back(std::move(add));
             }
@@ -3556,7 +3682,11 @@ private:
                         return;
                     }
                     EditTouching(ids, std::format("{} 個のエンティティに「{}」を足す", ids.size(), t->label), [&] {
-                        for (const int id : ids) scene_.AddComponent(id, *t);
+                        for (const int id : ids) {
+                            const size_t before = ComponentCount(id);
+                            scene_.AddComponent(id, *t);
+                            StartNewComponents(id, before);
+                        }
                     });
                 };
                 list.push_back(std::move(add));
@@ -4636,6 +4766,7 @@ private:
             for (const auto& c : host_.Registry().Contributions<CreatedInfo>(kCreatedPoint)) {
                 if (c.item->added) c.item->added(scene_, made, info.made ? info.made : "");
             }
+            StartNewTree(made);
         });
         if (made) host_.SelectInTree({static_cast<tree::ItemId>(made)}, true);
     }
@@ -4684,6 +4815,32 @@ private:
             }
             c.SetInputEnabled(was);
         });
+    }
+
+    size_t ComponentCount(int id) const {
+        const SceneEntity* e = scene_.Find(id);
+        return e ? e->components.size() : 0;
+    }
+
+    // 新しく足した部品 (`id` の `from` 番目から後) を、プラグインの既定 (NewComponentInfo) でゲームの設定に合わせて始める。
+    void StartNewComponents(int id, size_t from) {
+        SceneEntity* e = scene_.Find(id);
+        if (!e) return;
+        const auto offered = host_.Registry().Contributions<NewComponentInfo>(kNewComponentPoint);
+        if (offered.empty()) return;
+        for (size_t i = from; i < e->components.size(); ++i) {
+            Component& c = e->components[i];
+            if (!c.Known()) continue;
+            for (const auto& o : offered) {
+                if (o.item->fill && c.type == o.item->type().name) o.item->fill(settings_, c.value.Get());
+            }
+        }
+    }
+
+    // 追加 ▸ で作った物とその下のもの全部の部品。
+    void StartNewTree(int id) {
+        StartNewComponents(id, 0);
+        for (const int child : scene_.Children(id)) StartNewTree(child);
     }
 
     // 空のエンティティ が作るエンティティ: 新しいエンティティがもらう部品 (たとえば
@@ -4774,6 +4931,7 @@ private:
     bool inspectingScene_ = false;     // ... シーン自身の値 (階層の一番上の行が選ばれて描かれる)
     std::vector<const SceneSettingLook*> settingLooks_;              // エディターでの見せ方 (エディター部分)
     std::unordered_map<std::string, std::string> settingSpaces_;    // 設定の型 -> それが使われるゲームの空間
+    std::unordered_map<std::string, std::string> gameSettingSpaces_;  // ゲームの設定の欄の型 (GameSettingInfo) -> そのゲームの空間
 
     // Play
     PlayState play_ = PlayState::Stopped;
@@ -4856,6 +5014,7 @@ private:
     std::vector<std::unique_ptr<ScreenDrawer>> screenDrawers_;  // ゲームビューの上 (ゲーム UI)
     // シーンの切り替えの演出: 描く 1 本 (Play と試し見)、試し見の進み (Play 中の演出は ScriptWorld::transition)。
     TransitionDrawer transition_;
+    ScreenFinishDrawer finish_;  // (一番最後: フラッシュ・色覚の補正・見え方の真似)
     PictureTargets pictures_;  // 映す絵の GPU の絵 (ゲームビューが描き込み、ゲーム UI とマテリアルが読む)
     TransitionRun preview_;
     // 部品のパネルの試し見 (ComponentPanelHost::hold: 道に沿って動く)。Undo に積まない一時の書き換えと、その戻し方。
@@ -4919,6 +5078,9 @@ void RegisterEditor(editor::PluginRegistry& registry) {
         .note = TrKey(L"カメラの「映し方」の「映す絵」に選ぶと、そのカメラの絵をここに描きます。UI の画像やマテリアルの絵に選ぶと出ます (ミニマップ・監視カメラ)"),
     };
     registry.Contribute(editor::kAssetFileTypePoint, kRenderPictureFile);
+    // チェックポイントの箱 (シーンビューの線)。
+    RegisterCheckpointLines(registry);
+    RegisterDataAssetEditor(registry);
 }
 
 }  // namespace rm::game_production

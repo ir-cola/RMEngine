@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <numbers>
 
@@ -194,6 +195,41 @@ RM_TEST(Foliage_GrassBladeColorsDarkAtTheFoot) {
     CHECK(differ);  // 葉ごとに色合いが違う
 }
 
+// 1 本ずつの色のばらつき (PlantTint): 強さ 0 (と数でない) はいつも 1・同じ場所は同じ色・場所で違う・幅は強さに比例して
+// 決まった範囲・黄色み (赤 >= 緑 >= 青 の向き)・範囲の外の強さは 1 に収める。種類のファイルの往復。
+RM_TEST(Foliage_PlantTintVariesByPlaceAndZeroKeepsTheColor) {
+    for (float x : {0.f, 1.5f, -3.25f, 100.f}) {
+        const Vec3 c = PlantTint(x, x * 0.7f, 0.f);
+        CHECK(c.x == 1 && c.y == 1 && c.z == 1);
+        const Vec3 n = PlantTint(x, 2.f, std::numeric_limits<float>::quiet_NaN());
+        CHECK(n.x == 1 && n.y == 1 && n.z == 1);
+    }
+    const Vec3 a = PlantTint(3.5f, 7.25f, 1.f), b = PlantTint(3.5f, 7.25f, 1.f);
+    CHECK(a.x == b.x && a.y == b.y && a.z == b.z);
+    CHECK(PlantTint(3.5f, 7.25f, 5.f).y == a.y);  // (1 に収める)
+    bool differ = false;
+    float lo = 10, hi = 0;
+    for (int i = 0; i < 400; ++i) {
+        const float x = static_cast<float>(i % 20) * 0.8f, z = static_cast<float>(i / 20) * 0.8f;
+        const Vec3 c = PlantTint(x, z, 1.f);
+        if (c.y != a.y) differ = true;
+        lo = std::min(lo, c.y);
+        hi = std::max(hi, c.y);
+        CHECK(c.z <= c.y + 1e-6f && c.y <= c.x + 1e-6f);  // 黄色みは赤を上げ青を下げる
+        CHECK(c.y >= (1 - kTintLight) * 0.99f && c.x <= (1 + kTintLight) * (1 + 0.5f * kTintWarm) + 1e-4f);
+        CHECK(c.z >= (1 - kTintLight) * (1 - kTintWarm) - 1e-4f);
+    }
+    CHECK(differ);
+    CHECK(hi - lo > kTintLight);  // 明るさが広くばらつく
+    FoliageFile f;
+    f.shape = FoliageShape::Grass;
+    f.colorVariation = 0.35f;
+    std::string err;
+    const std::optional<FoliageFile> back = ReadFoliageFile(WriteFoliageFile(f), &err);
+    CHECK(back.has_value() && Close(back->colorVariation, 0.35f));
+    CHECK(FoliageFile{}.colorVariation == 0.f);  // 既定は今までと同じ色
+}
+
 RM_TEST(Foliage_TerrainFileRoundTripsDensityAndPlants) {
     TerrainData t = FlatWithFoliage();
     FillDensity(t, 1, 0, 1, 200);
@@ -291,6 +327,17 @@ RM_TEST(Foliage_ScatterSkipsHolesAndAddsPlacedPlants) {
     CHECK(std::count_if(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 50.f && p.z == 50.f && p.scale == 3.f && p.yaw == 0.25f; }) == 1);
     CHECK(std::none_of(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 5.f && p.z == 5.f; }));
     CHECK(std::none_of(places.begin(), places.end(), [](const PlantPlace& p) { return p.x == 40.f && p.z == 40.f; }));
+}
+
+// FIX_LIST 5-f: 遠くの草の束は葉を減らし (一番近い段はそのまま)、そのぶん葉を太くする。三角形も同じだけ減る。
+RM_TEST(Foliage_FewerBladesFarAway) {
+    CHECK(GrassLodBlades(24, 0, GrassBladeCut::Some) == 24 && GrassLodBlades(24, 1, GrassBladeCut::Some) == 12 && GrassLodBlades(24, 2, GrassBladeCut::Some) == 6);
+    CHECK(GrassLodBlades(24, 0, GrassBladeCut::More) == 24 && GrassLodBlades(24, 1, GrassBladeCut::More) == 6 && GrassLodBlades(24, 2, GrassBladeCut::More) == 3);
+    CHECK(GrassLodBlades(24, 2, GrassBladeCut::None) == 24 && GrassLodBlades(24, 9, GrassBladeCut::Some) == 6);
+    CHECK(GrassLodBlades(1, 2, GrassBladeCut::More) == 1 && GrassLodBlades(0, 0, GrassBladeCut::None) == 1 && GrassLodBlades(-3, 2, GrassBladeCut::Some) == 1);
+    CHECK(GrassLodWiden(24, 6) == 2.f && GrassLodWiden(24, 24) == 1.f && GrassLodWiden(24, 0) == 1.f && GrassLodWiden(0, 6) == 1.f);
+    const auto all = GrassTuftMesh(0.5f, 0.6f, 24, 2), fewer = GrassTuftMesh(0.5f, 0.6f, GrassLodBlades(24, 1, GrassBladeCut::Some), 2, GrassLodWiden(24, 12));
+    CHECK(!all.indices.empty() && fewer.indices.size() * 2 == all.indices.size());
 }
 
 RM_TEST(Foliage_CoarseGrassKeepsTheSamePlantsAndWidensTheTuft) {

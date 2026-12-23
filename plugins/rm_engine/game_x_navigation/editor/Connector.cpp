@@ -3,6 +3,7 @@
 #include "base/Utf.h"
 #include "core/asset/AssetIndex.h"
 #include "editor/lang/Lang.h"
+#include "editor/help/HelpPage.h"
 #include "platform/Shell.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/GameExport.h"
@@ -323,7 +324,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     static const game_production::ComponentLook kGeometryLook{.type = &reflect::TypeOf<NavGeometry>, .choices = &GeometryChoices};
     registry.Contribute(game_production::kComponentLookPoint, kGeometryLook);
     static const game_production::ComponentLook kAgentLook{
-        .type = &reflect::TypeOf<NavAgent>, .choices = &AgentChoices, .note = &AgentNote, .fixes = &AgentFixes, .fixLabel = &AgentFixLabel};
+        .type = &reflect::TypeOf<NavAgent>, .choices = &AgentChoices, .note = &AgentNote, .fixes = &AgentFixes, .fixLabel = &AgentFixLabel,
+        .help = editor::HelpPage("rm_engine/game_x_navigation")};
     registry.Contribute(game_production::kComponentLookPoint, kAgentLook);
     static const game_production::ComponentLook kAreaLook{.type = &reflect::TypeOf<NavArea>, .choices = &AreaFieldChoices};
     registry.Contribute(game_production::kComponentLookPoint, kAreaLook);

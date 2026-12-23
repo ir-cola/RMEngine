@@ -12,6 +12,20 @@ void UiScreenDrawer::Draw(const game_production::ScreenDrawFrame& f) {
         wasPlaying_ = f.playing;
         renderer_.ResetVideos();
     }
+    if (f.playing) {
+        // シーンを始めた (か物が増えた): そのシーンの UI の絵を先に用意する (後から初めて出る絵を、出るコマでデコードしない)。
+        const auto& all = f.scene.Entities();
+        const Seen seen{all.size(), all.empty() ? 0 : all.front().data.id, all.empty() ? 0 : all.back().data.id};
+        if (preloaded_ != seen) {
+            preloaded_ = seen;
+            const UiPreload preload = UiPreloadOf(f.scene);
+            renderer_.Preload(f.gfx, preload.images, f.asset);
+            renderer_.Warm(f.dc, preload.shadow, preload.glow, preload.blur);
+        }
+        renderer_.Adopt(f.dc, f.gfx);
+    } else {
+        preloaded_.reset();
+    }
     if (f.screen.x <= 0 || f.screen.y <= 0 || f.width <= 0 || f.height <= 0) return;
     const UiElsewhere screenOnly = ScreenOnly(f.registry);  // (3D の世界に置くキャンバスは置く側が描く)
     const UiTree tree = BuildUi(f.scene, ScreenOf(f.settings, f.screen, f.scene.Setting<game_production::SplitScreen>()), {}, &screenOnly);

@@ -1,0 +1,57 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "effects_3d",
+  "path": [
+    "game",
+    "3d",
+    "effects"
+  ],
+  "name": "エフェクトの見本 (3D)",
+  "description": "タブ「エフェクト」で作ったエフェクトの見本: くり返す魔法陣と光の柱、1 度だけの爆発 (閃光・火の玉・衝撃波)、くり返す衝撃波、0.05 秒でぽんと光る物。物を選ぶと、止まっていても動いて見えます。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 33,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space3d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "particles"
+    },
+    {
+      "author": "rm_engine",
+      "name": "effects"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "3d",
+            "startCamera": 1
+          },
+          "sceneList": {
+            "scenes": [
+              "6a1f3c9e2b7d4e80a5c1f9d3b7e2a4c6"
+            ],
+            "open": "6a1f3c9e2b7d4e80a5c1f9d3b7e2a4c6"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -11,6 +11,7 @@
 #include "rm_engine/illustration/editor/AssetOpen.h"
 #include "rm_engine/illustration/editor/CanvasView.h"
 #include "rm_engine/illustration/editor/BrushSize.h"
+#include "rm_engine/illustration/editor/BrushStroke.h"
 #include "rm_engine/illustration/editor/IllustSettings.h"
 #include "rm_engine/illustration/editor/NewPictureForm.h"
 #include "rm_engine/illustration/editor/Picture.h"
@@ -49,6 +50,24 @@ std::optional<paint::Raster> FakeDecode(std::string_view b) {
 }  // namespace
 
 static float RoundTenthExpect(float v) { return std::round(v * 10.f) / 10.f; }
+
+// グラデーションの色の点: 2 色 / 透明へ / 保存したセット (無い・空: 2 色)。
+RM_TEST(IllustGradientStops) {
+    using namespace rm::illustration;
+    const rm::Color draw{1, 0, 0, 1}, sub{0, 0, 1, 1};
+    auto two = GradientStops(GradientColors::ToSub, draw, sub, nullptr);
+    CHECK(two.size() == 2 && two[0].r == 1.f && two[1].b == 1.f && two[1].pos == 1.f);
+    auto clear = GradientStops(GradientColors::ToTransparent, draw, sub, nullptr);
+    CHECK(clear.size() == 2 && clear[1].r == 1.f && clear[1].a == 0.f);
+    GradientSet set;
+    set.points = {{0.f, {1, 1, 1, 1}}, {50.f, {0, 1, 0, 1}}, {100.f, {0, 0, 0, 1}}};
+    auto three = GradientStops(GradientColors::Set, draw, sub, &set);
+    CHECK(three.size() == 3 && three[1].pos == 0.5f && three[1].g == 1.f);
+    GradientSet empty;
+    CHECK(GradientStops(GradientColors::Set, draw, sub, &empty).size() == 2);
+    const GradientSet made = GradientSetFromColors(draw, sub);
+    CHECK(made.points.size() == 2 && made.points[1].pos == 100.f && made.points[1].color.b == 1.f);
+}
 
 // [ ] の太さの刻み: 10 より下は整数へ 1 ずつ・10 から上は 1.15 倍 (0.1 の桁)・1〜上限。
 RM_TEST(IllustBrushSizeBracketSteps) {
@@ -140,6 +159,58 @@ RM_TEST(IllustPictureCompositeSkipsHiddenAndUsesOpacity) {
     CHECK(Flatten(pic).At(1, 0) == (paint::Rgba8{255, 255, 255, 255}));
     pic.layers[0].info.visible = false;
     CHECK(Flatten(pic).At(1, 0).a == 0);
+}
+
+// トーンのレイヤー (NEXT_DESIGN 17-d): 欄 -> 網点の作り方・線数は絵の dpi で割る・合成と結合用の見た目・保存。
+RM_TEST(IllustToneLayer) {
+    Picture pic = NewPicture(64, 64, "paper", "tone");
+    CHECK(pic.dpi == kDefaultDpi);
+    Layer& t = pic.layers[1];
+    t.pixels->Fill({0, 0, 0, 255});
+    CHECK(!ToneStyleOf(t.info, pic.dpi).has_value());  // (普通のレイヤー)
+    t.info.tone.kind = ToneKind::Dot;
+    t.info.tone.unit = ToneUnit::Pixels;
+    t.info.tone.pixels = 8.f;
+    t.info.tone.density = 50.f;
+    auto s = ToneStyleOf(t.info, pic.dpi);
+    CHECK(s && s->kind == paint::HalftoneKind::Dot && s->period == 8.f && std::abs(s->density - 0.5f) < 1e-6f);
+    CHECK(s && s->ink == (paint::Rgba8{0, 0, 0, 255}));
+    t.info.tone.unit = ToneUnit::Lpi;
+    t.info.tone.lpi = 50.f;
+    pic.dpi = 400;
+    s = ToneStyleOf(t.info, pic.dpi);
+    CHECK(s && std::abs(s->period - 8.f) < 1e-4f);  // 400 dpi / 50 線
+    t.info.tone.pixels = 1.f;
+    t.info.tone.unit = ToneUnit::Pixels;
+    CHECK(ToneStyleOf(t.info, pic.dpi)->period == paint::kMinHalftonePeriod);
+    t.info.tone.unit = ToneUnit::Lpi;
+
+    // 白い用紙の上に 50% の網点: 黒と白の点が混ざり、平均は半分くらい。
+    const paint::Raster flat = Flatten(pic);
+    double dark = 0;
+    bool black = false, white = false;
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            const paint::Rgba8 p = flat.At(x, y);
+            dark += 1.0 - p.r / 255.0;
+            black = black || p.r == 0;
+            white = white || p.r == 255;
+        }
+    }
+    CHECK(black && white && std::abs(dark / (64.0 * 64.0) - 0.5) < 0.05);
+    // 結合などに使う見た目は網点の絵。普通のレイヤーは絵そのもの。
+    CHECK(!(LayerLook(t, pic.dpi) == *t.pixels));
+    CHECK(LayerLook(pic.layers[0], pic.dpi) == *pic.layers[0].pixels);
+
+    // 保存して読む: dpi とトーンの欄が残る。dpi の無いファイルは既定。
+    std::string err;
+    const auto bytes = SavePicture(pic, FakeEncode, &err);
+    CHECK(bytes.has_value());
+    const auto back = LoadPicture(*bytes, FakeDecode, &err, nullptr);
+    CHECK(back && back->dpi == 400);
+    CHECK(back && back->layers[1].info.tone.kind == ToneKind::Dot && back->layers[1].info.tone.lpi == 50.f);
+    const auto old = LoadPicture(R"({"kind":"rm_engine.illust","format":1,"width":4,"height":4,"layers":[{"id":1}]})", FakeDecode, &err, nullptr);
+    CHECK(old && old->dpi == kDefaultDpi && old->layers[0].info.tone.kind == ToneKind::None);
 }
 
 // 本当の PNG (WIC) で書いて読む: 同じピクセル (半透明も)。2026-12-16: WIC の PNG の書き手が RGBA を受け取らず、
@@ -320,21 +391,37 @@ RM_TEST(IllustNewFormChecksNameAndRange) {
     CHECK(CheckForm(f).problem == FormProblem::WidthTooLarge);
 }
 
-// テンプレート 8 つ (横 x 縦) と、入れ替え。押すと欄に入り、そのあと欄は自由に直せる。
+// テンプレート 9 つ (横 x 縦) と、入れ替え。選ぶと欄に入り、そのあと欄は自由に直せる。
 RM_TEST(IllustNewFormPresetsAndSwap) {
     const auto presets = SizePresets();
-    CHECK(presets.size() == 8);
+    CHECK(presets.size() == 9);
+    CHECK(presets[8].width == 1920 && presets[8].height == 1080);  // フル HD (横長)
     for (const SizePreset& p : presets) {
         CHECK(p.width >= 1 && p.height >= 1 && p.width <= paint::Raster::kMaxSide && p.height <= paint::Raster::kMaxSide);
     }
     CHECK(presets[0].width == 2894 && presets[0].height == 4093);  // A4 350dpi (縦長)
     CHECK(presets[4].width == 4000 && presets[4].height == 7000);  // Live2D
     CHECK(presets[5].width == 1500 && presets[5].height == 500);   // Twitter のヘッダー (横長)
+    CHECK(presets[2].width == 3840 && presets[2].height == 2160);  // 4K (横長)
+    CHECK(presets[3].width == 2048 && presets[3].height == 1080);  // 2K (DCI。横長)
+    // 新しい絵の最初の大きさ: 前に作った大きさ。おかしな値はフル HD。
+    const NewPictureForm remembered = FormForSize(800, 600);
+    CHECK(remembered.width == "800" && remembered.height == "600" && remembered.name.empty());
+    for (const auto& [bw, bh] : {std::pair{0, 0}, std::pair{-5, 100}, std::pair{100, paint::Raster::kMaxSide + 1}}) {
+        const NewPictureForm d = FormForSize(bw, bh);
+        CHECK(d.width == "1920" && d.height == "1080");
+    }
+    CHECK(FormForSize(IllustSettings{}.lastNewSize.width, IllustSettings{}.lastNewSize.height).MatchingPreset() == 8);  // (初めて: フル HD)
     NewPictureForm f{"a", "1", "1"};
     f.Apply(presets[5]);
     CHECK(f.width == "1500" && f.height == "500");
     CHECK(f.Matches(presets[5]) && !f.Matches(presets[0]));
+    CHECK(f.MatchingPreset() == 5);
+    f.Apply(presets[8]);
+    CHECK(f.width == "1920" && f.height == "1080" && f.MatchingPreset() == 8);
+    f.Apply(presets[5]);
     f.Swap();
+    CHECK(f.MatchingPreset() == -1);  // (500 x 1500 はどれでもない)
     CHECK(f.width == "500" && f.height == "1500");
     CHECK(!f.Matches(presets[5]));
     f.height = "abc";  // (打ちかけの文字もそのまま入れ替える)
@@ -542,12 +629,205 @@ RM_TEST(IllustSettingsCurveAndUndo) {
     // 保存して読むと同じ (RM_STRUCT)。
     s.undoMB = 512;
     s.penReading = PenReading::WinTab;
-    s.eraser.size = true;
+    PrepareBrushes(s);
+    CurrentBrush(s, true).pressure.size = true;
     IllustSettings back;
     reflect::Load(back, reflect::Save(s));
     CHECK(back.undoMB == 512);
     CHECK(back.penReading == PenReading::WinTab);
-    CHECK(back.eraser.size);
+    CHECK(back.eraserBrushes.size() == s.eraserBrushes.size() && CurrentBrush(back, true).pressure.size);
     CHECK(CurveOf(back) == CurveOf(s));
 }
 
+// 筆: 用意した筆は印が重ならない・初めての一覧・新しい版で足した筆だけ足す・前の版の値を引き継ぐ。
+RM_TEST(IllustBrushesDefaultsAndMigrate) {
+    for (const bool eraser : {false, true}) {
+        const std::vector<Brush> list = DefaultBrushes(eraser);
+        CHECK(!list.empty());
+        for (size_t i = 0; i < list.size(); ++i) {
+            CHECK(!list[i].builtin.empty() && !list[i].name.empty());
+            CHECK(DefaultBrush(list[i].builtin, eraser) != nullptr);
+            for (size_t j = i + 1; j < list.size(); ++j) CHECK(list[i].builtin != list[j].builtin);
+        }
+    }
+    CHECK(DefaultBrush("gpen", false) && DefaultBrush("gpen", false)->correction.taper);
+    CHECK(DefaultBrush("milli", false) && !DefaultBrush("milli", false)->pressure.size);
+    CHECK(DefaultBrush("marker", false) && DefaultBrush("marker", false)->tip == TipShape::Flat);
+    CHECK(!DefaultBrush("nothing", false));
+
+    IllustSettings s;
+    CHECK(PrepareBrushes(s));  // (初めて)
+    CHECK(s.penBrushes.size() == DefaultBrushes(false).size() && s.eraserBrushes.size() == DefaultBrushes(true).size());
+    CHECK(!PrepareBrushes(s));  // (2 度目は何も足さない)
+    CHECK(s.penBrushes.size() == DefaultBrushes(false).size());
+    // 消した用意した筆は戻らない・新しい版の筆 (印がまだ渡していない) だけ足す。
+    s.penBrushes.erase(s.penBrushes.begin() + 1);
+    std::erase(s.givenBrushes, std::string("marker"));
+    const size_t before = s.penBrushes.size();
+    PrepareBrushes(s);
+    CHECK(s.penBrushes.size() == before + 1 && s.penBrushes.back().builtin == "marker");
+    // 選んでいる番号は一覧の中に・全部消しても 1 本は残る。
+    s.penBrush = 999;
+    s.eraserBrushes.clear();
+    PrepareBrushes(s);
+    CHECK(s.penBrush == static_cast<int>(s.penBrushes.size()) - 1);
+    CHECK(s.eraserBrushes.size() == 1u && s.eraserBrush == 0);
+
+    // 前の版: 道具の設定 (太さなど・もっと前の筆圧の欄) と、イラストの設定の道具の筆圧 (こちらが勝つ)。
+    auto parse = [](std::string_view text) { return *json::Parse(text); };
+    IllustSettings m;
+    PrepareBrushes(m);
+    MigrateBrushes(m, parse(R"({"pen": {"size": false, "minSize": 40}})"),
+                   parse(R"({"pen": {"size": 12.5, "opacity": 70, "hardness": 30, "pressureSize": true, "minSize": 5, "tool": "x"},
+                             "eraser": {"size": 33, "density": 50}})"));
+    const Brush& pen = m.penBrushes.front();
+    CHECK(pen.builtin == "pen" && pen.size == 12.5f && pen.opacity == 70 && pen.hardness == 30);
+    CHECK(!pen.pressure.size && pen.pressure.minSize == 40);
+    const Brush& eraser = m.eraserBrushes.front();
+    CHECK(eraser.builtin == "eraser" && eraser.size == 33.f && eraser.density == 50);
+    CHECK(m.penBrushes[1].size == DefaultBrush("gpen", false)->size);  // (ほかの筆はそのまま)
+}
+
+// 筆を人に渡すファイル (.rmbrush) と、重ならない名前。
+RM_TEST(IllustBrushFileAndNames) {
+    std::vector<Brush> list = DefaultBrushes(false);
+    CHECK(UniqueBrushName(list, "新しい筆") == "新しい筆");
+    CHECK(UniqueBrushName(list, "G ペン") == "G ペン 2");
+    list.push_back(list[1]);
+    list.back().name = "G ペン 2";
+    CHECK(UniqueBrushName(list, "G ペン") == "G ペン 3");
+    CHECK(UniqueBrushName(list, "") == "筆");
+    CHECK(BrushFileName("a/b:c*?") == "a_b_c__" && BrushFileName("") == "brush");
+
+    // 書いて読むと同じ値 (用意した筆の印は書かない)・消しゴムの筆は消しゴム。
+    Brush b = *DefaultBrush("marker", false);
+    b.size = 23.5f;
+    b.angle = 30;
+    std::string err;
+    const auto back = ReadBrushFile(BrushFileText(b, false), &err);
+    CHECK(back && !back->eraser && err.empty());
+    CHECK(back->brush.builtin.empty() && back->brush.name == b.name && back->brush.size == 23.5f && back->brush.angle == 30);
+    CHECK(back->brush.tip == TipShape::Flat);
+    const auto er = ReadBrushFile(BrushFileText(*DefaultBrush("eraser_soft", true), true), &err);
+    CHECK(er && er->eraser && er->brush.hardness == 0);
+    // 読めないファイル。
+    CHECK(!ReadBrushFile("not json", &err) && !err.empty());
+    CHECK(!ReadBrushFile(R"({"kind": "rm_engine.illust", "brush": {}})", &err));
+    CHECK(!ReadBrushFile(R"({"kind": "rm_engine.brush", "format": 9, "brush": {}})", &err));
+    CHECK(!ReadBrushFile(R"({"kind": "rm_engine.brush", "format": 1})", &err));
+    // 欄が足りない・おかしい値: 既定と、収めた値。
+    const auto odd = ReadBrushFile(R"({"kind": "rm_engine.brush", "format": 1, "brush": {"size": 9999, "name": "", "extra": 1}})", &err);
+    CHECK(odd && odd->brush.size == 500.f && odd->brush.name == "筆" && odd->brush.opacity == 100);
+}
+
+// 筆の線の見本: 線が出る・平たい筆も・囲んで塗るは中が塗られる。
+RM_TEST(IllustBrushPreview) {
+    for (const char* id : {"pen", "gpen", "fudepen", "marker", "lassofill", "pencil", "colorpencil", "crayon", "airbrush", "spray", "watercolor",
+                           "oil", "blend", "blur", "smudge", "scatter_leaf", "scatter_star", "scatter_petal", "scatter_grass"}) {
+        paint::Raster img(120, 30);
+        RenderBrushPreview(*DefaultBrush(id, false), img, {0, 0, 0, 255});
+        int inked = 0;
+        for (int y = 0; y < img.Height(); ++y) {
+            for (int x = 0; x < img.Width(); ++x) inked += img.At(x, y).a > 0;
+        }
+        CHECK(inked > 60);
+        if (std::string_view(id) == "lassofill") CHECK(img.At(60, 15).a == 255);
+    }
+}
+
+
+// 紙の目と混ざりの筆 (P3): 筆の値が核の筆先・混ぜ方になる・止めていても濃くなる。
+RM_TEST(IllustBrushesTextureAndMix) {
+    const Brush& pencil = *DefaultBrush("pencil", false);
+    const paint::TipStyle ps = TipStyleOf(pencil, 1);
+    CHECK(ps.grain == paint::GrainKind::Drawing && ps.grainAmount > 0.f && !ps.Plain());
+    CHECK(TipStyleOf(*DefaultBrush("spray", false), 1).sprayCount > 0);
+    CHECK(TipStyleOf(*DefaultBrush("pen", false), 1).Plain());
+    CHECK(StrokeShapeOf(*DefaultBrush("spray", false)).spacing == 0.5f);
+    paint::MixMode mode{};
+    CHECK(MixingBrush(*DefaultBrush("smudge", false), false, &mode) && mode == paint::MixMode::Smudge);
+    CHECK(MixingBrush(*DefaultBrush("blur", false), false, &mode) && mode == paint::MixMode::Blur);
+    CHECK(MixingBrush(*DefaultBrush("blend", false), false, &mode) && mode == paint::MixMode::Blend);
+    CHECK(MixingBrush(*DefaultBrush("oil", false), false, &mode) && mode == paint::MixMode::Pickup);
+    CHECK(!MixingBrush(*DefaultBrush("watercolor", false), false));
+    CHECK(!MixingBrush(*DefaultBrush("smudge", false), true));  // (消しゴムでは混ぜない)
+
+    // エアブラシ: 押したまま止めていると濃くなる。
+    auto airbrush = [](float holdSeconds) {
+        paint::Raster r(100, 100);
+        paint::MaskedPaint painter;
+        BrushStroke stroke;
+        paint::MaskedPaint::Paint how;
+        stroke.Begin(*DefaultBrush("airbrush", false), painter, &r, how, 1.f, 5u);
+        stroke.Add({50, 50, 1.f});
+        for (int i = 0; i < 30; ++i) stroke.Hold(holdSeconds / 30.f);
+        stroke.Finish();
+        (void)painter.End();
+        return r.At(50, 50).a;
+    };
+    CHECK(airbrush(1.f) > airbrush(0.f) + 30);
+    // 止めていても濃くならない筆は変わらない。
+    paint::Raster a(40, 40), b(40, 40);
+    for (paint::Raster* r : {&a, &b}) {
+        paint::MaskedPaint painter;
+        BrushStroke stroke;
+        stroke.Begin(*DefaultBrush("pen", false), painter, r, {}, 1.f, 5u);
+        stroke.Add({20, 20, 1.f});
+        if (r == &b) stroke.Hold(1.f);
+        stroke.Finish();
+        (void)painter.End();
+    }
+    CHECK(a == b);
+
+    // .rmbrush に新しい欄も入る。
+    std::string err;
+    const auto back = ReadBrushFile(BrushFileText(*DefaultBrush("watercolor", false), false), &err);
+    CHECK(back && back->brush.mix.wetEdge == DefaultBrush("watercolor", false)->mix.wetEdge && back->brush.texture.grain == PaperGrain::Watercolor);
+}
+
+// 散布の筆 (P3b): 用意した形で描ける・形が「画像」は読んだ絵で (無ければ何も置かない)・.rmbrush に画像も入る。
+RM_TEST(IllustBrushesScatter) {
+    CHECK(BuiltinScatterImage(ScatterShape::Leaf) && BuiltinScatterImage(ScatterShape::Leaf)->Width() == 128);
+    CHECK(BuiltinScatterImage(ScatterShape::Leaf) == BuiltinScatterImage(ScatterShape::Leaf));  // (1 度だけ作る)
+    CHECK(!BuiltinScatterImage(ScatterShape::None) && !BuiltinScatterImage(ScatterShape::Image));
+    auto draw = [](const Brush& b, const paint::Raster* image) {
+        paint::Raster r(200, 80);
+        paint::MaskedPaint painter;
+        BrushStroke stroke;
+        paint::MaskedPaint::Paint how;
+        how.color = {40, 160, 40, 255};
+        stroke.Begin(b, painter, &r, how, 1.f, 3u, image);
+        for (int x = 20; x <= 180; x += 4) stroke.Add({static_cast<float>(x), 40.f, 1.f});
+        stroke.Finish();
+        (void)painter.End();
+        int inked = 0, greenish = 0;
+        for (int y = 0; y < r.Height(); ++y) {
+            for (int x = 0; x < r.Width(); ++x) {
+                const paint::Rgba8 p = r.At(x, y);
+                inked += p.a > 0;
+                greenish += p.a > 0 && p.g > p.r && p.g > p.b;
+            }
+        }
+        return std::pair{inked, greenish};
+    };
+    const auto [leafInk, leafGreen] = draw(*DefaultBrush("scatter_leaf", false), nullptr);
+    CHECK(leafInk > 300 && leafGreen > leafInk * 9 / 10);  // (描く色のまわりの色で塗る)
+    Brush img = *DefaultBrush("scatter_star", false);
+    img.scatter.shape = ScatterShape::Image;
+    CHECK(draw(img, nullptr).first == 0);  // (画像が無い)
+    paint::Raster red(16, 16, {255, 0, 0, 255});
+    CHECK(draw(img, &red).first > 300 && draw(img, &red).second > 300);  // (描く色で塗る)
+    img.scatter.color = ScatterColor::Image;
+    img.scatter.lightJitter = 0;
+    CHECK(draw(img, &red).first > 300 && draw(img, &red).second == 0);  // (画像の色のまま: 赤)
+    // 散布の筆は混ぜない (色を拾うがあっても)。
+    img.mix.pickup = 80;
+    CHECK(draw(img, &red).first > 300);
+    // .rmbrush: 画像と名前も入る。
+    img.scatter.image = "iVBORw0KGgo=";
+    img.scatter.imageName = "leaf.png";
+    std::string err;
+    const auto back = ReadBrushFile(BrushFileText(img, false), &err);
+    CHECK(back && back->brush.scatter.image == img.scatter.image && back->brush.scatter.imageName == "leaf.png" &&
+          back->brush.scatter.shape == ScatterShape::Image && back->brush.scatter.color == ScatterColor::Image);
+}

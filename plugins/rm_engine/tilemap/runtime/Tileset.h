@@ -127,6 +127,7 @@ struct TileInfo {
     RM_PROPERTY(Edit, Label="名前", Tooltip="スクリプトが引く名前 (空でよい)") std::string name;
     RM_PROPERTY(Edit, Label="当たり", Tooltip="物理で当たる形。タブ「タイル」の「タイルセット」で、絵の上に塗っても決められます") TileShape shape = TileShape::None;
     RM_PROPERTY() std::vector<Vec2> points;  // 自分で描く形の点 (マスの中の 0〜1。Y が上)。凸の多角形 1 つ
+    RM_PROPERTY() std::vector<Vec2> points2;  // 自分で描く形の 2 つ目 (同じ決まり。空・3 点に足りない: 無し。L 字・離れた 2 つの足場など)
     RM_PROPERTY(Edit, Label="タグ", Tooltip="スクリプトやナビゲーションが見る印 (壊せる・通れない など)") std::vector<std::string> tags;
     RM_PROPERTY() std::vector<TileDataValue> data;  // 独自データの値 (欄の名前で)
     RM_PROPERTY(Edit, Label="ランダムの重み", Tooltip="ランダムの筆やオートタイルで、同じ形のタイルが何枚もあるときの選ばれやすさ (0: 選ばない)", Min=0, Max=1000) float weight = 1.f;

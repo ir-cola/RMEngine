@@ -5,6 +5,7 @@
 
 #include "rm_engine/space3d/runtime/Lighting.h"
 #include "base/Log.h"
+#include "rm_engine/space3d/runtime/MeshLod.h"
 #include "rm_engine/space3d/runtime/Primitives.h"
 #include "rm_engine/space3d/runtime/Reflections.h"
 #include "rm_engine/space3d/runtime/RendererShaders.h"
@@ -106,6 +107,9 @@ MeshData FloorPlane() {
     return m;
 }
 
+// シャドウマップと向きの地図を描くときの斜面のずらし (SlopeScaledDepthBias。向きの地図の割合を焼くときに戻す: ReachBakeConstants)。
+constexpr float kMapSlopeBias = 1.5f;
+
 // 1 種類のシャドウマップ: 大きさ `size` ピクセルのタイルを 1 枚のテクスチャーに並べたもの (1 行に最大 4 つ)。
 // と、各タイルが今持っているもの (光の行列と、そこに描いたものの指紋)。指紋が変わっていない
 // タイルは描き直さない - そのデバイスのどのレンダラーでも。
@@ -121,9 +125,42 @@ struct ShadowMaps {
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> layerSrv;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView> layerDsv;
     std::vector<uint64_t> layerHolds;
+    std::vector<uint8_t> layered;  // タイルごと: 1 = 今の中身は、層の上に動くものを描いたもの
 };
 
 }  // namespace
+
+// 絵ごとの向きの地図 (2026-12-17: 前はデバイスに 1 つで、シーンビュー・ゲームビュー・カメラのプレビューが別の所から見ると
+// 取り合って交互に全部描き直していた - docs/FIX_LIST.md 1)。要る数のタイルだけ作る。
+struct Renderer::OwnMaps {
+    ShadowMaps direction;
+    // 向きの地図と同じ並びの「まわりが開いている割合」(RenderFrame::mapReach。R32G32_UINT: kDirectionMapHlsl の directionReach) と、
+    // 各タイルが焼いた時の地図の指紋 (direction.holds と同じなら焼き直さない。0: 焼いていない) と、焼いた時の半径と柔らかさ。
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> reach;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> reachSrv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> reachUav;
+    uint32_t reachWidth = 0, reachHeight = 0;
+    std::vector<uint64_t> reachHolds;
+    float reachRadius = 0, reachSoft = 0;
+    // 向きの地図の覚え (RenderFrame::mapMemory。R32G32_UINT: directionMemory) と、進めるときに前の覚えを写す絵。タイルごとに、
+    // 覚えた時の向き・場所 (左上のテクセルのワールドでの番号)・始まり (viewProj の深度のずれ)・地図の指紋・溜めた秒。
+    struct MemoryTexture {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+        uint32_t width = 0, height = 0, cols = 1;
+    } memory, memoryBefore;
+    struct MemoryTile {
+        bool valid = false;
+        Vec3 way;
+        int32_t key[2] = {};
+        float start = 0;
+        uint64_t holds = 0;
+        float waiting = 0;
+    };
+    std::vector<MemoryTile> memoryTiles;
+    uint32_t memoryEpoch = 0;
+};
 
 struct SkyProgram {
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
@@ -336,9 +373,9 @@ struct Renderer::Shared {
     std::mutex materialMutex;
     std::unordered_map<std::string, std::weak_ptr<const MaterialProgram>> materials;
     // シャドウマップ (光から見た深度): 太陽のもの (1 枚、または kCascades 枚) と、点光源・スポットの
-    // もの (kLocalShadowSlices)。最初に要るときに作る。と、上からの地図 (雨・雪・濡れ:
-    // Lighting.h の PlanCover)。
-    ShadowMaps sun, local, directionMaps;
+    // もの (kLocalShadowSlices)。最初に要るときに作る。(上からの地図 (雨・雪・濡れ: Lighting.h の PlanCover) は
+    // レンダラーごと: Renderer::OwnMaps。)
+    ShadowMaps sun, local;
     UINT samples = 1;
 
     bool Init(Renderer& owner, std::string* error);
@@ -347,6 +384,7 @@ struct Renderer::Shared {
     // 入口 `entry` (MeshPS / TerrainPS) のピクセルシェーダー (プラグインの手 `surface` 入り)。作れない: MeshPS は手の無い物、
     // ほかは null。
     ID3D11PixelShader* PsFor(std::string_view entry, std::string_view surface);
+    std::string SurfaceText(std::string_view surface) const;
     // 材質のシェーダーの MeshPS (プラグインの手 `surface` 入り)。作れない: null と *error (1 回だけ作ろうとする)。
     ID3D11PixelShader* MaterialPs(const MaterialProgram& program, std::string_view surface, std::string* error = nullptr);
     // 速度の絵の物のパス (Velocity.h): シェーダー・cbuffer Velocity (b9)・少し手前へ寄せるラスタライザー (場面の深度と同じ所が
@@ -519,7 +557,7 @@ bool Renderer::Shared::Init(Renderer& owner, std::string* error) {
     rd.MultisampleEnable = TRUE;
     D3D11_RASTERIZER_DESC sd = rd;
     sd.MultisampleEnable = FALSE;
-    sd.SlopeScaledDepthBias = 1.5f;  // 光から斜めに見える面は、より奥に押す
+    sd.SlopeScaledDepthBias = kMapSlopeBias;  // 光から斜めに見える面は、より奥に押す
     D3D11_RASTERIZER_DESC fd = rd;  // 床の影 (floorRaster): 深度 (24 ビット) で 1000 刻みと、斜めに見るほど少し多く奥へ
     fd.DepthBias = 1000;
     fd.SlopeScaledDepthBias = 1.f;
@@ -634,7 +672,14 @@ bool Renderer::Shared::EnsureMaps(ShadowMaps& maps, uint32_t tiles, uint32_t siz
     maps.rows = rows;
     maps.size = size;
     maps.holds.assign(tiles, 0);
+    maps.layered.assign(tiles, 0);
     return true;
+}
+
+// 面の塗りのテキスト: この機械で向きの地図の割合を焼けるなら kMapReachDefine を前に (Renderer::Init の reachCs_ と同じ条件)。
+std::string Renderer::Shared::SurfaceText(std::string_view surface) const {
+    const bool bakes = device && device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0;
+    return (bakes ? std::string(kMapReachDefine) : std::string()) + std::string(surface);
 }
 
 ID3D11PixelShader* Renderer::Shared::PsFor(std::string_view entry, std::string_view surface) {
@@ -647,7 +692,8 @@ ID3D11PixelShader* Renderer::Shared::PsFor(std::string_view entry, std::string_v
     Ptr<ID3DBlob> code;
     std::string error;
     const std::string name(entry);
-    if (!Compile(surface.empty() ? ShaderText() : RendererShaderText(surface), surface.empty() ? "space3d" : "surface", name.c_str(), "ps_4_0", code, &error) ||
+    if (!Compile(surface.empty() ? ShaderText() : RendererShaderText(SurfaceText(surface)), surface.empty() ? "space3d" : "surface", name.c_str(), "ps_4_0", code,
+                 &error) ||
         FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) {
         if (mesh) {
             log::Error("面の塗りに足すシェーダーを作れません (塗りはそのまま): {}", error);
@@ -666,7 +712,7 @@ ID3D11PixelShader* Renderer::Shared::MaterialPs(const MaterialProgram& program, 
     Ptr<ID3D11PixelShader>& ps = program.ps[key];  // (失敗したら null: もう試さない)
     Ptr<ID3DBlob> code;
     std::string why;
-    if (!Compile(RendererShaderText(surface, program.text), "material", "MeshPS", "ps_4_0", code, &why) ||
+    if (!Compile(RendererShaderText(surface.empty() ? std::string() : SurfaceText(surface), program.text), "material", "MeshPS", "ps_4_0", code, &why) ||
         FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps))) {
         if (why.empty()) why = "材質のシェーダーを GPU に載せられませんでした";
         if (error) *error = why;
@@ -762,8 +808,13 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     probeCamera_.reset();
     probesFailed_ = false;
     cloudSize_ = 0;
+    cloudSent_.clear();
     width_ = height_ = 0;
     morphCs_.Reset();
+    reachCs_.Reset();
+    reachCb_.Reset();
+    memoryCs_.Reset();
+    memoryCb_.Reset();
     morphActive_.Reset();
     morphCb_.Reset();
     morphActiveView_.Reset();
@@ -795,9 +846,32 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
         } else {
             morphCs_.Reset();
         }
+        // 向きの地図の「まわりが開いている割合」を焼く (できなければ焼かない: 天候は地図を何か所も読む)。
+        if (Compile(kReachCsHlsl, "reach", "ReachCS", "cs_5_0", cs, &why) &&
+            SUCCEEDED(device->CreateComputeShader(cs->GetBufferPointer(), cs->GetBufferSize(), nullptr, &reachCs_))) {
+            D3D11_BUFFER_DESC cd{};
+            cd.ByteWidth = sizeof(ReachBakeConstants);
+            cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            if (FAILED(device->CreateBuffer(&cd, nullptr, &reachCb_))) reachCs_.Reset();
+        } else {
+            reachCs_.Reset();
+        }
+        // 向きの地図の覚え (できなければ覚えない: MapKeptAt は今の地図だけで答える)。
+        if (Compile(kMemoryCsHlsl, "memory", "MemoryCS", "cs_5_0", cs, &why) &&
+            SUCCEEDED(device->CreateComputeShader(cs->GetBufferPointer(), cs->GetBufferSize(), nullptr, &memoryCs_))) {
+            D3D11_BUFFER_DESC cd{};
+            cd.ByteWidth = sizeof(MapMemoryConstants);
+            cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            if (FAILED(device->CreateBuffer(&cd, nullptr, &memoryCb_))) memoryCs_.Reset();
+        } else {
+            memoryCs_.Reset();
+        }
     }
     samples_ = 1;
     device_ = device;
+    ownMaps_.reset();  // (前のデバイスのもの)
     static std::atomic<uint64_t> next{0};
     id_ = ++next;
     shared_.reset();
@@ -960,9 +1034,20 @@ std::shared_ptr<const GpuMesh> Renderer::Upload(const MeshData& mesh, std::strin
         }
         gpu->morphCount = static_cast<uint32_t>(mesh.morphs.size());
     }
-    bd.ByteWidth = static_cast<UINT>(mesh.indices.size() * sizeof(uint32_t));
+    // 自動の LOD の段 (docs/LOD.md): 段 0 の後ろに続けて 1 本のインデックスにする (形に合う段だけ: LodsValid)。
+    const bool lodsOk = !mesh.lods.empty() && !mesh.parts.empty() && LodsValid(mesh);
+    std::vector<uint32_t> joined;
+    if (lodsOk) {
+        size_t total = mesh.indices.size();
+        for (const MeshLod& l : mesh.lods) total += l.indices.size();
+        joined.reserve(total);
+        joined = mesh.indices;
+        for (const MeshLod& l : mesh.lods) joined.insert(joined.end(), l.indices.begin(), l.indices.end());
+    }
+    const std::vector<uint32_t>& allIndices = lodsOk ? joined : mesh.indices;
+    bd.ByteWidth = static_cast<UINT>(allIndices.size() * sizeof(uint32_t));
     bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    init.pSysMem = mesh.indices.data();
+    init.pSysMem = allIndices.data();
     if (FAILED(device_->CreateBuffer(&bd, &init, &gpu->indices))) return fail("インデックスを GPU に載せられませんでした (メモリーが足りない?)");
     if (mesh.skin) {
         bd.ByteWidth = static_cast<UINT>(mesh.skin->vertices.size() * sizeof(SkinVertex));
@@ -997,11 +1082,32 @@ std::shared_ptr<const GpuMesh> Renderer::Upload(const MeshData& mesh, std::strin
     gpu->max = mesh.max;
     gpu->indexCount = static_cast<uint32_t>(mesh.indices.size() / 3 * 3);
     // パーツはそのまま (インデックスの中に収まる完全な三角形だけ)。無いとき: パーツ 1 つ、マテリアル無し。
-    for (const MeshPart& part : mesh.parts) {
+    std::vector<size_t> kept;  // (使った部品の番号: LOD の段も同じ部品を同じ並びで)
+    for (size_t j = 0; j < mesh.parts.size(); ++j) {
+        const MeshPart& part = mesh.parts[j];
         const uint64_t end = static_cast<uint64_t>(part.firstIndex) + part.indexCount;
-        if (part.indexCount >= 3 && end <= gpu->indexCount) gpu->parts.push_back({part.firstIndex, part.indexCount / 3 * 3, part.material});
+        if (part.indexCount >= 3 && end <= gpu->indexCount) {
+            gpu->parts.push_back({part.firstIndex, part.indexCount / 3 * 3, part.material});
+            kept.push_back(j);
+        }
     }
     if (gpu->parts.empty()) gpu->parts.push_back({0, gpu->indexCount, -1});
+    if (lodsOk && kept.size() == gpu->parts.size()) {
+        uint32_t offset = static_cast<uint32_t>(mesh.indices.size());
+        for (const MeshLod& l : mesh.lods) {
+            GpuMesh::Lod g;
+            g.firstIndex = offset;
+            g.indexCount = static_cast<uint32_t>(l.indices.size() / 3 * 3);
+            g.screenSize = std::isfinite(l.screenSize) ? l.screenSize : 0.f;
+            for (const size_t j : kept) {
+                const MeshPart& p = l.parts[j];
+                g.parts.push_back({offset + p.firstIndex, p.indexCount / 3 * 3, p.material});
+            }
+            gpu->lods.push_back(std::move(g));
+            offset += static_cast<uint32_t>(l.indices.size());
+        }
+    }
+    gpu->lodCull = std::isfinite(mesh.lodCull) ? std::clamp(mesh.lodCull, 0.f, 1.f) : 0.f;
     for (const MeshPart& part : gpu->parts) {
         Vec3 lo = mesh.vertices[mesh.indices[part.firstIndex]].position, hi = lo;
         for (uint32_t k = part.firstIndex; k < part.firstIndex + part.indexCount; ++k) {
@@ -1514,11 +1620,11 @@ bool Fill(ID3D11DeviceContext* ctx, ID3D11Buffer* buffer, const void* data, size
 
 }  // namespace
 
-uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight) {
+uint32_t Renderer::AddThing(const Mat4& world, Color color, Color highlight, float dither) {
     const auto at = static_cast<uint32_t>(things_.size());
     const Mat4 n = NormalMatrix(world);
     for (int c = 0; c < 4; ++c) things_.push_back({world.m[c][0], world.m[c][1], world.m[c][2], world.m[c][3]});
-    for (int c = 0; c < 3; ++c) things_.push_back({n.m[c][0], n.m[c][1], n.m[c][2], 0});
+    for (int c = 0; c < 3; ++c) things_.push_back({n.m[c][0], n.m[c][1], n.m[c][2], c == 0 ? dither : 0.f});  // (1 列目の w: LodDither)
     things_.emplace_back();
     Put(things_.back(), color);
     things_.emplace_back();
@@ -1726,7 +1832,7 @@ void Renderer::Deform(ID3D11DeviceContext* ctx) {
     ctx->CSSetShader(nullptr, nullptr, 0);
 }
 
-// 雲の地図 (SkyDraw::clouds) を絵にして送る (小さい: 128 x 128 マス x 4 つの数。毎フレーム)。
+// 雲の地図 (SkyDraw::clouds) を絵にして送る (小さい: 128 x 128 マス x 4 つの数。中身が変わったときだけ)。
 ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const SkyDraw& sky) {
     const uint32_t n = sky.cloudCells;
     if (n == 0 || sky.clouds.size() != static_cast<size_t>(n) * n * 4) return nullptr;
@@ -1734,6 +1840,7 @@ ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const
         cloudTex_.Reset();
         cloudSrv_.Reset();
         cloudSize_ = 0;
+        cloudSent_.clear();
         D3D11_TEXTURE2D_DESC td{};
         td.Width = td.Height = n;
         td.MipLevels = td.ArraySize = 1;
@@ -1749,7 +1856,10 @@ ID3D11ShaderResourceView* Renderer::UploadClouds(ID3D11DeviceContext* ctx, const
             return nullptr;
         }
     }
+    // 前に送った物と同じなら送らない (天気が変わっていない間はたいてい同じ。256 KB)。
+    if (cloudSent_.size() == sky.clouds.size() && std::memcmp(cloudSent_.data(), sky.clouds.data(), sky.clouds.size() * sizeof(float)) == 0) return cloudSrv_.Get();
     ctx->UpdateSubresource(cloudTex_.Get(), 0, nullptr, sky.clouds.data(), static_cast<UINT>(n * 4 * sizeof(float)), 0);
+    cloudSent_.assign(sky.clouds.begin(), sky.clouds.end());
     return cloudSrv_.Get();
 }
 
@@ -2000,6 +2110,135 @@ bool Renderer::CaptureProbeFace(ID3D11DeviceContext* ctx, const RenderFrame& f, 
 }
 
 
+bool Renderer::StepMapMemory(ID3D11DeviceContext* ctx, const RenderFrame& f, uint32_t mapCount, const float (*viewProj)[16], const int32_t (*keys)[2]) {
+    OwnMaps& own = *ownMaps_;
+    const ShadowMaps& maps = own.direction;
+    const auto make = [&](OwnMaps::MemoryTexture& t, bool written) {
+        const uint32_t w = maps.size * maps.cols, h = maps.size * maps.rows;
+        if (t.texture && t.width == w && t.height == h && (!written || t.uav)) return true;
+        t = {};
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = w;
+        td.Height = h;
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R32G32_UINT;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (written ? D3D11_BIND_UNORDERED_ACCESS : 0u);
+        if (FAILED(device_->CreateTexture2D(&td, nullptr, &t.texture)) || FAILED(device_->CreateShaderResourceView(t.texture.Get(), nullptr, &t.srv)) ||
+            (written && FAILED(device_->CreateUnorderedAccessView(t.texture.Get(), nullptr, &t.uav)))) {
+            t = {};
+            return false;
+        }
+        t.width = w;
+        t.height = h;
+        t.cols = maps.cols;
+        return true;
+    };
+    if (own.memoryEpoch != f.mapMemory.epoch) own.memoryTiles.clear();
+    own.memoryEpoch = f.mapMemory.epoch;
+    // 地図の数が増えて絵を作り直すとき: 前の絵をそのまま「前の覚え」に使う。
+    const bool grown = own.memory.texture && (own.memory.width != maps.size * maps.cols || own.memory.height != maps.size * maps.rows);
+    if (grown) {
+        own.memoryBefore = std::move(own.memory);
+        own.memory = {};
+    }
+    if (!make(own.memory, true) || (!grown && !make(own.memoryBefore, false))) {
+        own.memoryTiles.clear();
+        return false;
+    }
+    const std::vector<OwnMaps::MemoryTile> before = std::move(own.memoryTiles);
+    own.memoryTiles.assign(mapCount, {});
+    // どのタイルを、前のどのタイルから進めるか (向きで探す: 雨が止むと地図の並びが変わる)。
+    struct Step {
+        uint32_t tile;
+        int from;
+    };
+    std::vector<Step> steps;
+    static const float kSameWay = std::cos(0.25f * 3.14159265f / 180.f);
+    const float dt = std::isfinite(f.mapMemory.dt) ? std::clamp(f.mapMemory.dt, 0.f, 1.f) : 0.f;
+    for (uint32_t k = 0; k < mapCount; ++k) {
+        if ((f.mapMemory.maps >> k & 1u) == 0) continue;
+        const Vec3 way = Normalize(f.mapDirections[k]);
+        int from = -1;
+        for (uint32_t j = 0; j < before.size(); ++j) {
+            if (!before[j].valid || Dot(before[j].way, way) < kSameWay) continue;
+            if (from < 0 || j == k) from = static_cast<int>(j);
+        }
+        OwnMaps::MemoryTile& now = own.memoryTiles[k];
+        if (from >= 0) now = before[static_cast<size_t>(from)];
+        now.waiting += dt;
+        if (from == static_cast<int>(k) && !grown && now.holds == maps.holds[k] && maps.holds[k] != 0 && now.waiting < kMapMemoryStep) continue;
+        steps.push_back({k, from});
+    }
+    if (steps.empty()) return true;
+    const auto corner = [&](uint32_t k, uint32_t cols) { return std::array<UINT, 2>{(k % cols) * maps.size, (k / cols) * maps.size}; };
+    const uint32_t beforeCols = own.memoryBefore.cols;
+    if (!grown) {
+        for (const Step& s : steps) {
+            if (s.from < 0) continue;
+            const auto at = corner(static_cast<uint32_t>(s.from), beforeCols);
+            const D3D11_BOX box{at[0], at[1], 0, at[0] + maps.size, at[1] + maps.size, 1};
+            ctx->CopySubresourceRegion(own.memoryBefore.texture.Get(), 0, at[0], at[1], 0, own.memory.texture.Get(), 0, &box);
+        }
+    }
+    ctx->OMSetRenderTargets(0, nullptr, nullptr);  // (地図の深度を読む: 書き先から外す)
+    ID3D11ShaderResourceView* reads[3] = {maps.srv.Get(), maps.layerSrv.Get(), own.memoryBefore.srv.Get()};
+    ID3D11UnorderedAccessView* uav = own.memory.uav.Get();
+    ID3D11Buffer* cb = memoryCb_.Get();
+    ctx->CSSetShader(memoryCs_.Get(), nullptr, 0);
+    ctx->CSSetShaderResources(0, 3, reads);
+    ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+    ctx->CSSetConstantBuffers(0, 1, &cb);
+    for (const Step& s : steps) {
+        OwnMaps::MemoryTile& now = own.memoryTiles[s.tile];
+        MapMemoryConstants mc{};
+        const auto at = corner(s.tile, maps.cols);
+        mc.at[0] = static_cast<int32_t>(at[0]);
+        mc.at[1] = static_cast<int32_t>(at[1]);
+        mc.from[2] = static_cast<int32_t>(maps.size);
+        const float start = viewProj[s.tile][14];  // (PlanCover: -始まり / 深度の範囲)
+        if (s.from >= 0) {
+            const auto was = corner(static_cast<uint32_t>(s.from), beforeCols);
+            mc.at[2] = static_cast<int32_t>(was[0]);
+            mc.at[3] = static_cast<int32_t>(was[1]);
+            mc.from[0] = keys[s.tile][0] - now.key[0];
+            mc.from[1] = now.key[1] - keys[s.tile][1];  // (下のテクセルほどワールドの番号は小さい)
+            mc.from[3] = 1;
+            mc.step[3] = start - now.start;
+        }
+        // (量は溜めた秒の分をまとめて: 地図が毎コマ変わっても、量の段より小さくならない)
+        if (now.waiting >= kMapMemoryStep) {
+            if (s.tile < f.mapMemory.rates.size()) {
+                const RenderFrame::MapMemorySettings::Rate& r = f.mapMemory.rates[s.tile];
+                mc.step[0] = r.rise * now.waiting;
+                mc.step[1] = r.fall * now.waiting;
+                mc.step[2] = std::min(r.swell * now.waiting, 1.f);
+            }
+            now.waiting = 0;
+        }
+        mc.same[0] = kMapMemorySame / kCoverDepth;
+        mc.same[1] = maps.layered[s.tile] && maps.layerSrv ? 1.f : 0.f;
+        mc.same[2] = 0.02f / kCoverDepth;
+        ctx->UpdateSubresource(cb, 0, nullptr, &mc, 0, 0);
+        ctx->Dispatch((maps.size + 7) / 8, (maps.size + 7) / 8, 1);
+        now.valid = true;
+        now.way = Normalize(f.mapDirections[s.tile]);
+        now.key[0] = keys[s.tile][0];
+        now.key[1] = keys[s.tile][1];
+        now.start = start;
+        now.holds = maps.holds[s.tile];
+        ++stats_.memoryStepped;
+    }
+    ID3D11ShaderResourceView* noSrvs[3] = {};
+    ID3D11UnorderedAccessView* noUav = nullptr;
+    ctx->CSSetShaderResources(0, 3, noSrvs);
+    ctx->CSSetUnorderedAccessViews(0, 1, &noUav, nullptr);
+    ctx->CSSetShader(nullptr, nullptr, 0);
+    return true;
+}
+
 ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& frame) {
     // MSAA を使うか (仕上げの「ギザギザ取り」。変わったら描き先を作り直す)。
     if (const bool msaa = !frame.hdrOnly && (!frame.post || (frame.post->msaa && !frame.post->taa)); msaa != msaa_) {  // (TAA は 1 サンプルの絵で)
@@ -2013,6 +2252,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                           kShadows = profile::Intern("影"), kSky = profile::Intern("空"), kOpaque = profile::Intern("不透明"),
                           kSeeThrough = profile::Intern("半透明 ・ パーティクル"), kPost = profile::Intern("仕上げ"), kAo = profile::Intern("AO"),
                           kLines = profile::Intern("線"), kDirectionMapsPass = profile::Intern("向きの地図 (天候)"),
+                          kReachPass = profile::Intern("向きの地図のまわりの割合を焼く (天候)"), kMemoryPass = profile::Intern("地面の濡れを覚える (天候)"),
                           kSolids = profile::Intern("プラグインの固い物 (積もった雪)"), kExtras = profile::Intern("プラグインが描く物 (粒・雨の幕)"),
                           kVelocity = profile::Intern("速度の絵"), kReflections = profile::Intern("映り込み (空の環境マップ)");
     std::optional<platform::PassScope> pass;
@@ -2119,7 +2359,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         it.seen = it.picture && BoxInFrustum(camera, it.bounds);  // (影だけの物: 絵には描かない)
         if (it.seen) ++stats_.drawn;
     }
-    // 画面の上の高さの割合 (囲む球の半径 x 投影の縦の倍率 / 奥行き。遠い物の姿勢を間引く)。
+    // 画面の上の高さの割合 (囲む球の半径 x 投影の縦の倍率 / 奥行き。遠い物の姿勢を間引く・自動の LOD の段を選ぶ)。
     screenSizes_.assign(f.meshes.size(), 0.f);
     {
         const auto toWorld = Inverse(f.view);
@@ -2127,13 +2367,77 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         const Vec3 camFwd = toWorld ? Normalize(TransformDirection(*toWorld, {0, 0, 1})) : Vec3{0, 0, 1};
         const bool perspective = f.projection.m[2][3] != 0;
         const float scaleY = std::fabs(f.projection.m[1][1]);
-        for (const Item& it : items_) {
-            if (it.draw < 0 || !it.seen) continue;
+        auto sizeOf = [&](const Item& it) {
             const Vec3 center = (it.bounds.min + it.bounds.max) * 0.5f;
             const float radius = Length(it.bounds.max - it.bounds.min) * 0.5f;
             const float depth = std::max(Dot(center - camEye, camFwd), 0.05f);
-            const float size = std::min(1.f, radius * scaleY / (perspective ? depth : 1.f));
-            screenSizes_[static_cast<size_t>(it.draw)] = std::max(size, 1e-6f);
+            return std::max(std::min(1.f, radius * scaleY / (perspective ? depth : 1.f)), 1e-6f);
+        };
+        for (const Item& it : items_) {
+            if (it.draw < 0 || !it.seen) continue;
+            screenSizes_[static_cast<size_t>(it.draw)] = sizeOf(it);
+        }
+        // 自動の LOD (docs/LOD.md 2-d): 段のあるメッシュは画面の大きさで段を選ぶ (映らない物も: 影)。段が変わった物は、2 つの段を
+        // 網目で混ぜる (motionId のある物。前の段は写しの Item で描く・影は落とさない)。影は 1 つ粗い段。消す大きさより小さい物は
+        // 描かない (影も)。サムネイル (dt 0) は混ぜずにすぐその段。
+        ++lodFrame_;
+        stats_.lodDrawn = {};
+        stats_.lodFading = stats_.lodHidden = 0;
+        std::vector<Item> fadingOut;
+        for (Item& it : items_) {
+            if (it.draw < 0 || it.mapOnly) continue;
+            const GpuMesh& mesh = *it.mesh;
+            if (mesh.lods.empty() && mesh.lodCull <= 0) continue;
+            const MeshDraw& m = f.meshes[static_cast<size_t>(it.draw)];
+            const int levels = static_cast<int>(mesh.lods.size());
+            std::array<float, kMaxLods> screens{};
+            for (int k = 0; k < levels && k < kMaxLods; ++k) screens[static_cast<size_t>(k)] = mesh.lods[static_cast<size_t>(k)].screenSize;
+            LodSeen* memory = it.motionId != 0 && it.picture ? &lodFades_[it.motionId] : nullptr;
+            const int current = memory ? memory->fade.shown : -2;
+            const int target = m.lod >= 0 ? std::min(m.lod, levels)
+                                          : SelectLod(sizeOf(it), std::span<const float>(screens.data(), static_cast<size_t>(std::min(levels, kMaxLods))),
+                                                      f.lodBias, mesh.lodCull, current);
+            LodFade fade;
+            if (memory) {
+                memory->frame = lodFrame_;
+                if (f.dt > 0) {
+                    StepLodFade(memory->fade, target, f.dt);
+                } else {
+                    memory->fade = LodFade{target, -2, 1};
+                }
+                fade = memory->fade;
+            } else {
+                fade.shown = target;
+            }
+            const bool fading = fade.Fading();
+            if (fade.shown < 0 && !fading) {  // (小さすぎる: 描かない・影も落とさない)
+                if (it.seen) --stats_.drawn;
+                it.seen = false;
+                it.castShadow = false;
+                ++stats_.lodHidden;
+                continue;
+            }
+            it.lod = std::max(fade.shown, 0);
+            it.shadowLod = ShadowLod(fade.shown >= 0 ? fade.shown : fade.from, levels);
+            if (!fading) continue;
+            ++stats_.lodFading;
+            if (fade.shown >= 0) it.dither = DitherValue(true, fade.t);
+            if (fade.from < 0) continue;
+            if (fade.shown < 0) {  // (消えていく: 前の段だけが薄れる)
+                it.lod = fade.from;
+                it.dither = DitherValue(false, fade.t);
+                continue;
+            }
+            Item before = it;
+            before.lod = fade.from;
+            before.dither = DitherValue(false, fade.t);
+            before.castShadow = false;
+            fadingOut.push_back(before);
+        }
+        items_.insert(items_.end(), fadingOut.begin(), fadingOut.end());
+        std::erase_if(lodFades_, [&](const auto& kv) { return kv.second.frame != lodFrame_; });
+        for (const Item& it : items_) {
+            if (it.draw >= 0 && it.seen) ++stats_.lodDrawn[static_cast<size_t>(std::clamp(it.lod, 0, kMaxLods))];
         }
     }
     // 向きの地図の形 (プラグインのもの: 天候のコライダー): 絵には出ず、その地図にだけ入る。
@@ -2164,8 +2468,15 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     mergeFloor_ = 0;
     static const DrawMaterial kWhite;
     const uint32_t white = AddMaterial(kWhite);
+    // LOD の段を色で見る (RenderFrame::lodColors): 段 1 緑・2 黄・3 赤。
+    static constexpr Color kLodTints[kMaxLods] = {{0.35f, 1.f, 0.35f, 1}, {1.f, 0.95f, 0.25f, 1}, {1.f, 0.3f, 0.3f, 1}};
     for (Item& it : items_) {
-        it.thing = AddThing(*it.world, it.color, it.highlight);
+        Color color = it.color;
+        if (f.lodColors && it.lod > 0) {
+            const Color t = kLodTints[static_cast<size_t>(std::min(it.lod, kMaxLods) - 1)];
+            color = {color.r * t.r, color.g * t.g, color.b * t.b, color.a};
+        }
+        it.thing = AddThing(*it.world, color, it.highlight, it.dither);
         if (it.terrain) {  // 塗り分け: どの部品も同じ見た目の数値 (同じ見た目はフレームに 1 回)
             it.firstMaterial = AddTerrain(*it.terrain);
             continue;
@@ -2186,10 +2497,13 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     auto isSeeThrough = [&](const Item& it, const MeshPart& part) {
         return !it.terrain && (it.color.a < 1.f || materialOf(it, part).alpha == AlphaMode::Blend);  // (塗り分けはいつも不透明)
     };
-    auto partDraw = [&](const Item& it, const MeshPart& part) {
-        const auto k = static_cast<uint32_t>(&part - it.mesh->parts.data());
+    // 部品 k を、その物の LOD の段で (段の部品は段 0 の部品と同じ並び・同じ材質。減らして無くなった部品は描かない)。
+    auto partDraw = [&](const Item& it, uint32_t k) {
+        const MeshPart& part = it.mesh->PartsOf(it.lod)[k];
+        if (part.indexCount == 0) return;
         const uint32_t look = it.terrain ? it.firstMaterial : partLooks_[it.firstLook + k];
-        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform), it.terrain ? nullptr : &materialOf(it, part), it.terrain);
+        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform),
+             it.terrain ? nullptr : &materialOf(it, it.mesh->parts[k]), it.terrain);
     };
 
     // 影を落とすものを、メッシュごとにまとめる (安定: DrawOrder.h)。全部のマップに対して 1 回。
@@ -2202,6 +2516,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             Item& it = items_[i];
             if (blocks ? !it.mapOnly : !it.castShadow) continue;
             it.hash = HashWords(HashWords(kFingerprintStart, &it.mesh->serial, sizeof(it.mesh->serial)), it.world, sizeof(Mat4));
+            if (it.shadowLod != 0) it.hash = HashWords(it.hash, &it.shadowLod, sizeof(it.shadowLod));  // (影に描く LOD の段)
             if (it.pose != 0) it.hash = HashWords(it.hash, &it.pose, sizeof(it.pose));  // 骨で動いた形 (MeshDraw::poseVersion)
             keys_.push_back({0, 0, it.mesh->serial, 0});
             still_.push_back(i);
@@ -2254,7 +2569,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     };
     std::vector<Holds> holds;
     auto emitCasters = [&](const std::vector<uint32_t>& list) {
-        for (const uint32_t i : list) Emit(items_[i].mesh, 0, items_[i].mesh->indexCount, AddDraw(items_[i].thing, white, items_[i].bones, items_[i].deform), nullptr);
+        for (const uint32_t i : list) {
+            const auto [first, count] = items_[i].mesh->RangeOf(items_[i].shadowLod);  // (LOD: 絵より 1 つ粗い段)
+            if (count > 0) Emit(items_[i].mesh, first, count, AddDraw(items_[i].thing, white, items_[i].bones, items_[i].deform), nullptr);
+        }
     };
     auto planMap = [&](ShadowMaps& maps, uint32_t tile, const Mat4& lightViewProj, const std::vector<uint32_t>& drawn) {
         const Frustum view = FrustumOf(lightViewProj);
@@ -2285,6 +2603,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             emitCasters(still_);
             emitCasters(moving_);
             work.push_back({&maps, tile, lightViewProj, first, cmds_.size(), MapMode::Whole});
+            maps.layered[tile] = 0;
             return;
         }
         if (maps.layerHolds[tile] != still) {
@@ -2297,6 +2616,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         const size_t movingFirst = cmds_.size();
         emitCasters(moving_);
         work.push_back({&maps, tile, lightViewProj, movingFirst, cmds_.size(), MapMode::OverLayer});
+        maps.layered[tile] = 1;
     };
     // 太陽: 影を落とすものに合わせた 1 枚、または視界に沿ったカスケード。
     int sunMaps = 0;
@@ -2340,20 +2660,77 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     const uint32_t mapCount = static_cast<uint32_t>(std::min<size_t>(f.mapDirections.size(), kDirectionMaps));
     dm.size[0] = static_cast<float>(kCoverSize);
     dm.size[1] = static_cast<float>(mapCount);
+    dm.reach[0] = f.mapReach.radius;
+    dm.reach[1] = f.mapReach.soft;
+    dm.reach[3] = kMapReachBand;
+    // 割合を焼くときの、タイルの左上のテクセルのワールドでの番号 (ReachBakeConstants::tile.zw) と、水平な面の傾き (flat.xy)。
+    std::array<std::array<int32_t, 2>, kDirectionMaps> reachKeys{};
+    std::array<std::array<float, 2>, kDirectionMaps> reachFlat{};
     bool directionMaps = false;
-    if (mapCount > 0 && !mapOrder_.empty() && s.EnsureMaps(s.directionMaps, kDirectionMaps, kCoverSize)) {
+    if (!ownMaps_) ownMaps_ = std::make_shared<OwnMaps>();
+    ShadowMaps& coverMaps = ownMaps_->direction;
+    if (mapCount > 0 && !mapOrder_.empty() && s.EnsureMaps(coverMaps, mapCount, kCoverSize)) {
         directionMaps = true;
         for (uint32_t k = 0; k < mapCount; ++k) {
             const CoverPlan plan = PlanCover(eye, f.mapDirections[k]);
             CopyMatrix(dm.viewProj[k], plan.viewProj);
             dm.info[k][0] = 1;
-            dm.info[k][1] = static_cast<float>((k % s.directionMaps.cols) * kCoverSize);
-            dm.info[k][2] = static_cast<float>((k / s.directionMaps.cols) * kCoverSize);
+            dm.info[k][1] = static_cast<float>((k % coverMaps.cols) * kCoverSize);
+            dm.info[k][2] = static_cast<float>((k / coverMaps.cols) * kCoverSize);
             dm.info[k][3] = plan.range;
             const bool movingOnly = k < f.mapMovingOnly.size() && f.mapMovingOnly[k] != 0;
-            planMap(s.directionMaps, k, plan.viewProj, movingOnly ? mapMovingOrder_ : mapOrder_);
+            planMap(coverMaps, k, plan.viewProj, movingOnly ? mapMovingOrder_ : mapOrder_);
+            // (PlanCover の行列の 4 行目は -真ん中 / 半分: 真ん中から左の縁と上の縁へ)
+            constexpr float half = kCoverSide * 0.5f;
+            const Mat4& m = plan.viewProj;
+            reachKeys[k] = {static_cast<int32_t>(std::lround((-m.m[3][0] * half - half) / kCoverTexel)),
+                            static_cast<int32_t>(std::lround((-m.m[3][1] * half + half) / kCoverTexel))};
+            // 水平な面の上で 1 テクセル動くときの深度の差: 行列の列は、向きに直角な 2 つの軸 a, b (/ 半分の辺) と降る向き d
+            // (/ 深度の範囲)。右へ 1 テクセル = a へ texel、下へ 1 テクセル = b へ -texel。高さを保つには d へ -(移動の上向き) / d.y。
+            const float ay = m.m[1][0] * half, by = m.m[1][1] * half, dy = m.m[1][2] * plan.range;
+            if (std::fabs(dy) > 0.1f) reachFlat[k] = {-kCoverTexel * ay / dy / plan.range, kCoverTexel * by / dy / plan.range};
         }
     }
+    // 割合を焼くか: 地図があり、求められ、Compute Shader と絵が作れる (向きの地図と同じ大きさ)。
+    bool reachBaked = false;
+    if (directionMaps && f.mapReach.bake && f.mapReach.radius > 0 && f.mapReach.soft > 0 && reachCs_) {
+        OwnMaps& own = *ownMaps_;
+        const uint32_t w = coverMaps.size * coverMaps.cols, h = coverMaps.size * coverMaps.rows;
+        if (!own.reach || own.reachWidth != w || own.reachHeight != h) {
+            own.reach.Reset();
+            own.reachSrv.Reset();
+            own.reachUav.Reset();
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = w;
+            td.Height = h;
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R32G32_UINT;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+            if (SUCCEEDED(device_->CreateTexture2D(&td, nullptr, &own.reach)) &&
+                SUCCEEDED(device_->CreateShaderResourceView(own.reach.Get(), nullptr, &own.reachSrv)) &&
+                SUCCEEDED(device_->CreateUnorderedAccessView(own.reach.Get(), nullptr, &own.reachUav))) {
+                own.reachWidth = w;
+                own.reachHeight = h;
+            } else {
+                own.reach.Reset();
+                own.reachSrv.Reset();
+                own.reachUav.Reset();
+                own.reachWidth = own.reachHeight = 0;
+            }
+            own.reachHolds.clear();
+        }
+        if (own.reachRadius != f.mapReach.radius || own.reachSoft != f.mapReach.soft) {
+            own.reachHolds.clear();
+            own.reachRadius = f.mapReach.radius;
+            own.reachSoft = f.mapReach.soft;
+        }
+        own.reachHolds.resize(coverMaps.tiles, 0);
+        reachBaked = own.reachUav != nullptr;
+    }
+    dm.reach[2] = reachBaked ? 1.f : 0.f;
 
     // 2. 絵の描画: 透けないもの (並べ替える: 絵、次にメッシュとパーツ - 手前にあるものは深度テストが
     // 決める)、床の影、次に透けるもの。一番遠いものから (パーツの真ん中で)。
@@ -2374,13 +2751,14 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 const auto [set, added] = pictureSets_.try_emplace(key, static_cast<uint32_t>(pictureSets_.size() + 1));
                 keys_.push_back({1, set->second, it.mesh->serial, k});
             } else {
-                keys_.push_back({0, PictureSet(&materialOf(it, part)), it.mesh->serial, k});
+                // (LOD の段ごとにまとめる: 同じ段の物が続くと 1 回のインスタンス描画になる)
+                keys_.push_back({0, PictureSet(&materialOf(it, part)), it.mesh->serial, k + (static_cast<uint32_t>(it.lod) << 24)});
             }
             refs_.push_back({i, k});
         }
     }
     SortDraws(keys_, order_);
-    for (const uint32_t o : order_) partDraw(items_[refs_[o].first], items_[refs_[o].first].mesh->parts[refs_[o].second]);
+    for (const uint32_t o : order_) partDraw(items_[refs_[o].first], refs_[o].second);
     const size_t opaqueEnd = cmds_.size();
     mergeFloor_ = cmds_.size();
     if (shadows) {
@@ -2403,7 +2781,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             centers_.push_back(TransformPoint(*items_[i].world, m.partCenters[static_cast<size_t>(part - m.parts.data())]));
         }
         // (同じメッシュ、パーツ、絵がこの順に続くものは、やはり 1 回の描画になる)
-        for (const size_t k : BackToFront(centers_, eye)) partDraw(items_[seeThrough_[k].first], *seeThrough_[k].second);
+        for (const size_t k : BackToFront(centers_, eye)) {
+            const Item& it = items_[seeThrough_[k].first];
+            partDraw(it, static_cast<uint32_t>(seeThrough_[k].second - it.mesh->parts.data()));
+        }
     }
     const size_t seeThroughEnd = cmds_.size();
     stats_.drawCalls = cmds_.size();
@@ -2456,7 +2837,9 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
                 const MeshPart& part = it.mesh->parts[k];
                 if (isSeeThrough(it, part)) continue;
                 const uint32_t look = it.terrain ? white : it.firstMaterial + k * kMaterialFloat4s;  // (塗り分け: マスクは無い)
-                Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, AddBefore(before->world, beforeBones, nowBones, look), it.bones, it.deform),
+                const MeshPart& drawn = it.mesh->PartsOf(it.lod)[k];  // (LOD の段)
+                if (drawn.indexCount == 0) continue;
+                Emit(it.mesh, drawn.firstIndex, drawn.indexCount, AddDraw(it.thing, AddBefore(before->world, beforeBones, nowBones, look), it.bones, it.deform),
                      it.terrain ? nullptr : &materialOf(it, part));
             }
         }
@@ -2956,7 +3339,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         // (向きの地図は別の区切りで測る: 天候の重さ)
         uint32_t passNow = kShadows;
         const auto passFor = [&](const MapWork& w) {
-            const uint32_t want = w.maps == &s.directionMaps ? kDirectionMapsPass : kShadows;
+            const uint32_t want = w.maps == &ownMaps_->direction ? kDirectionMapsPass : kShadows;
             if (want != passNow) {
                 pass.emplace(want);
                 passNow = want;
@@ -2994,6 +3377,61 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     // 今描いたタイルは、計画したものを持っている。
     for (const Holds& h : holds) (*h.of)[h.tile] = h.value;
     ctx->UpdateSubresource(frameCb, 0, nullptr, &fc, 0, 0);
+
+    // 1-1. 描き直した向きの地図のタイルの「まわりが開いている割合」を焼く (RenderFrame::mapReach。同じ中身のタイルは前のまま)。
+    if (reachBaked) {
+        OwnMaps& own = *ownMaps_;
+        bool started = false;
+        for (uint32_t k = 0; k < mapCount; ++k) {
+            if ((f.mapReach.maps >> k & 1u) == 0 || (own.reachHolds[k] == coverMaps.holds[k] && coverMaps.holds[k] != 0)) continue;
+            if (!started) {
+                pass.emplace(kReachPass);
+                ctx->OMSetRenderTargets(0, nullptr, nullptr);  // (地図の深度を読む: 書き先から外す)
+                ID3D11ShaderResourceView* depth = coverMaps.srv.Get();
+                ID3D11UnorderedAccessView* uav = own.reachUav.Get();
+                ID3D11Buffer* cb = reachCb_.Get();
+                ctx->CSSetShader(reachCs_.Get(), nullptr, 0);
+                ctx->CSSetShaderResources(0, 1, &depth);
+                ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+                ctx->CSSetConstantBuffers(0, 1, &cb);
+                started = true;
+            }
+            ReachBakeConstants rc{};
+            rc.bake[0] = f.mapReach.radius / kCoverTexel;
+            rc.bake[1] = f.mapReach.soft;
+            rc.bake[2] = dm.info[k][3];
+            rc.bake[3] = static_cast<float>(coverMaps.size);
+            rc.tile[0] = static_cast<int32_t>(dm.info[k][1]);
+            rc.tile[1] = static_cast<int32_t>(dm.info[k][2]);
+            rc.tile[2] = reachKeys[k][0];
+            rc.tile[3] = reachKeys[k][1];
+            rc.slope[0] = kMapSlopeBias;
+            rc.slope[1] = 2.f / dm.info[k][3];  // (多くて 2 m: 両隣とも段の縁でも大きく戻しすぎない)
+            rc.slope[2] = kMapReachBand / dm.info[k][3];
+            rc.flat[0] = reachFlat[k][0];
+            rc.flat[1] = reachFlat[k][1];
+            ctx->UpdateSubresource(reachCb_.Get(), 0, nullptr, &rc, 0, 0);
+            ctx->Dispatch((coverMaps.size + 7) / 8, (coverMaps.size + 7) / 8, 1);
+            own.reachHolds[k] = coverMaps.holds[k];
+            ++stats_.reachBaked;
+        }
+        if (started) {
+            ID3D11ShaderResourceView* noSrv = nullptr;
+            ID3D11UnorderedAccessView* noUav = nullptr;
+            ctx->CSSetShaderResources(0, 1, &noSrv);
+            ctx->CSSetUnorderedAccessViews(0, 1, &noUav, nullptr);
+            ctx->CSSetShader(nullptr, nullptr, 0);
+        }
+    }
+
+    // 1-1b. 向きの地図の覚え (RenderFrame::mapMemory)。
+    bool remembers = false;
+    if (directionMaps && f.mapMemory.on && memoryCs_) {
+        pass.emplace(kMemoryPass);
+        remembers = StepMapMemory(ctx, f, mapCount, dm.viewProj, reinterpret_cast<const int32_t(*)[2]>(reachKeys.data()));
+    } else if (ownMaps_) {
+        ownMaps_->memoryTiles.clear();  // (覚えない間に変わった物は分からない)
+    }
 
     // 1-2. AO (仕上げの「すき間の影」。AmbientOcclusion.h): 不透明な物の深度だけを先に 1 サンプルの絵へ描き、半分の大きさの
     // AO を作る。モデルと地形のシェーダーが t9 で読み、環境光にだけ掛ける。
@@ -3088,9 +3526,13 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetSamplers(0, 1, &sampler);
     }
     // 向きの地図 (b6、t8) と、プラグインの面の数 (b5): モデルと、プラグインが描くもの用。
-    ID3D11ShaderResourceView* mapsSrv = directionMaps ? s.directionMaps.srv.Get() : nullptr;
+    ID3D11ShaderResourceView* mapsSrv = directionMaps ? ownMaps_->direction.srv.Get() : nullptr;
     ID3D11Buffer* extraCbs[2] = {s.surfaceCb.Get(), s.directionCb.Get()};
     ctx->PSSetShaderResources(8, 1, &mapsSrv);
+    ID3D11ShaderResourceView* reachSrv = reachBaked ? ownMaps_->reachSrv.Get() : nullptr;
+    ctx->PSSetShaderResources(kDirectionReachSlot, 1, &reachSrv);  // (焼いた割合: MapReach。無い: 外す - dm.reach[2] が 0)
+    ID3D11ShaderResourceView* memorySrv = remembers ? ownMaps_->memory.srv.Get() : nullptr;
+    ctx->PSSetShaderResources(kDirectionMemorySlot, 1, &memorySrv);
     ctx->PSSetConstantBuffers(5, 2, extraCbs);
     ID3D11ShaderResourceView* surfaceSrv = f.surface ? f.surface->texture : nullptr;
     ctx->PSSetShaderResources(10, 1, &surfaceSrv);  // (面の手の絵。無い: 外す)
@@ -3101,11 +3543,12 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     drawPatches(false);
     drawBundles(false);
     drawOutlines();
+    const std::span<const uint64_t> mapStamps = directionMaps ? std::span<const uint64_t>(ownMaps_->direction.holds).first(mapCount) : std::span<const uint64_t>{};
     // プラグインが固い物として描くもの (RenderFrame::solids: 天候の雪)。モデルと同じに光を当てる。
     // その後、こちらのものをもう一度設定する。
     if (!f.solids.empty()) {
         pass.emplace(kSolids);
-        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, s.directionCb.Get(), mapsSrv};
+        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, nullptr, samples_, s.directionCb.Get(), mapsSrv, mapStamps};
         for (const ExtraDraw& draw : f.solids) {
             if (draw) draw(ec);
         }
@@ -3159,7 +3602,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     if (!f.extras.empty()) {
         pass.emplace(kExtras);
         ctx->OMSetDepthStencilState(s.depthNoWrite.Get(), 0);
-        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, depthSrv_.Get(), samples_, s.directionCb.Get(), mapsSrv};
+        const ExtraDrawContext ec{ctx, f.view, f.projection, eye, f.width, f.height, depthSrv_.Get(), samples_, s.directionCb.Get(), mapsSrv, mapStamps};
         for (const ExtraDraw& draw : f.extras) {
             if (draw) draw(ec);
         }
@@ -3179,6 +3622,8 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         ctx->PSSetShaderResources(0, 8, noSrvs);
         ctx->PSSetShaderResources(8, 2, noSrvs);  // (と AO の絵 t9)
         ctx->PSSetShaderResources(10, 1, noSrvs);
+        ctx->PSSetShaderResources(kDirectionReachSlot, 1, noSrvs);
+        ctx->PSSetShaderResources(kDirectionMemorySlot, 1, noSrvs);
         if (materialBound) ctx->PSSetShaderResources(kMaterialShaderFirstSlot, kMaterialShaderTextures, noSrvs);
         if (terrainBound) {
             const std::array<ID3D11ShaderResourceView*, kTerrainSlots> none{};
@@ -3379,6 +3824,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
 
     // 仕上げの後の、画面の色のまま描くもの (3D の世界の UI)。その後、こちらのものをデバッグ線用にもう一度設定する。
     if (!f.overlays.empty()) {
+        RM_PROFILE("仕上げの後に描く物 (3D の世界の UI)", profile::Category::Draw);
         const ExtraDrawContext ec{ctx, frame.view, frame.projection, eye, f.width, f.height, nullptr, samples_, nullptr, nullptr};
         for (const ExtraDraw& draw : f.overlays) {
             if (draw) draw(ec);
@@ -3422,7 +3868,10 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
         }
     }
 
-    if (samples_ > 1) ctx->ResolveSubresource(picture_.Get(), 0, multisample_.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+    if (samples_ > 1) {
+        RM_PROFILE("MSAA の絵を 1 枚に", profile::Category::Draw);
+        ctx->ResolveSubresource(picture_.Get(), 0, multisample_.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+    }
     pass.reset();
     unbindAll();
     return picture_.Get();

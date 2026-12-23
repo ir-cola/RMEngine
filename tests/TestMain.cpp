@@ -1,6 +1,7 @@
 #include "Test.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #ifdef _DEBUG
 #include <crtdbg.h>
@@ -33,6 +34,7 @@ int main(int argc, char** argv) {
     using namespace rmtest;
     const char* only = argc > 1 ? argv[1] : nullptr;
     size_t ran = 0;
+    _putenv_s("RM_BENCH_MUTE", "1");  // (音の装置を開くテストがあっても、音は出さない)
 #ifdef _DEBUG
     // Debug の CRT の確認 (範囲外の添字など) は、窓を出さずに文を標準エラーに書く (2026-11-26: 画面の無い所で
     // 走らせると、何で止まったか分からないまま落ちていた)。

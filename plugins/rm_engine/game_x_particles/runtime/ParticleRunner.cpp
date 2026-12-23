@@ -3,6 +3,7 @@
 #include "base/Log.h"
 #include "core/asset/BakedImage.h"
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/LocalTime.h"
 #include "platform/Image.h"
 #include "rm_engine/game_x_particles/runtime/CollisionShapes.h"
 #include "rm_engine/game_x_particles/runtime/ParticleStats.h"
@@ -27,6 +28,7 @@ std::span<const RunningEffect> ParticleRunner::Run(const RunFrame& f, particles:
         playing_ = f.playing;
     }
     ID3D11Device* device = f.gfx.D3D();
+    const game_production::LocalTimeReader local(f.scene);
     ID3D11DeviceContext* ctx = f.gfx.D3DContext();
     if (!device || !ctx) return ran_;
     const std::string type = reflect::TypeOf<ParticleSystem>().name;
@@ -83,12 +85,15 @@ std::span<const RunningEffect> ParticleRunner::Run(const RunFrame& f, particles:
         if (!gathered) {
             gathered = true;
             shapes_.clear();
+            gravity_.clear();
             if (f.registry) {
                 for (const auto& s : f.registry->Contributions<CollisionShapesInfo>(kCollisionShapesPoint)) {
                     if (s.item->gather) s.item->gather(f.scene, f.world, shapes_);
+                    if (s.item->gatherGravity) s.item->gatherGravity(f.scene, f.world, gravity_);
                 }
             }
             collide.shapes = shapes_;
+            collide.gravity = gravity_;
         }
         if (f.playing) {
             // 前のフレームからスクリプトが頼んだこと (それぞれ 1 回)。
@@ -109,7 +114,8 @@ std::span<const RunningEffect> ParticleRunner::Run(const RunFrame& f, particles:
         }
         r.player.SetTarget(target);
         const float speed = f.playing && ps.paused ? 0.f : std::max(ps.speed, 0.f);
-        r.player.Advance(device, ctx, &world->m[0][0], f.dt * speed, &collide);
+        const float own = f.playing ? local(e.data.id) : 1.f;  // (ヒットストップ: 物ごとの速さ)
+        r.player.Advance(device, ctx, &world->m[0][0], f.dt * speed * own, &collide);
         for (const std::string& p : r.player.TakeProblems()) Tell(p);
         ran_.push_back({e.data.id, &ps, &r.player});
     }

@@ -4,12 +4,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <format>
 
 namespace rm::weather {
 
 const char kFallHlsl[] = R"(
-// 雨と雪 (Falling.h の Precipitation): 1 粒につき 6 つの角 (三角形 2 つ)。それぞれ番号から
-// 作る - 目のまわりの箱の中のどこにあるか、どれだけ速く落ちるか - ハッシュで (バッファなし)。
+// 雨と雪 (Falling.h の Precipitation): 1 粒につき 4 つの角 (三角形 2 つ: FallQuadIndices の並び)。それぞれ番号から
+// 作る - 目のまわりの箱の中のどこにあるか、どれだけ速く落ちるか - ハッシュで (頂点のバッファなし)。
 cbuffer Fall : register(b4) {
     float4x4 viewProj;   // ワールド -> 絵
     float4 eye;          // xyz: カメラの位置
@@ -42,9 +44,9 @@ float PrecipRand(uint id, uint k) { return (PrecipHash(id * 4 + k) & 0xFFFFFF) /
 // splash: 0 落下中、1 雨粒の水しぶき、2 落ちた所に横たわる雪片 (melt: 0 .. 1、seed: 自分の値)
 struct PrecipOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float fade : TEXCOORD1; float splash : TEXCOORD2; float melt : TEXCOORD3; float seed : TEXCOORD4; };
 PrecipOut FallVS(uint vid : SV_VertexID) {
-    static const float2 corners[6] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1)};
-    uint id = vid / 6;
-    float2 q = corners[vid % 6];
+    static const float2 corners[4] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, 1)};
+    uint id = vid / 4;
+    float2 q = corners[vid % 4];
     bool snow = precipInfo.x > 0.5;
     float t = precipInfo.y, box = precipInfo.z;
     float3 seed = float3(PrecipRand(id, 0), PrecipRand(id, 1), PrecipRand(id, 2));
@@ -66,7 +68,7 @@ PrecipOut FallVS(uint vid : SV_VertexID) {
         float snowHere = PlaceSnowAt(rel.xz);
         if (PrecipRand(id, 3) >= (snow ? snowHere : 1 - snowHere)) {
             PrecipOut none = (PrecipOut)0;
-            none.pos = float4(0, 0, -1, 1);  // (6 つの角すべて: 何も描かない)
+            none.pos = float4(0, 0, -1, 1);  // (4 つの角すべて: 何も描かない)
             return none;
         }
     }
@@ -94,7 +96,7 @@ PrecipOut FallVS(uint vid : SV_VertexID) {
             // やがて目玉焼きのように溶ける: 濡れた縁が薄く不均一に広がり、白い真ん中は縮み、全体が
             // 薄れていく (FallPS)。
             if (since > 3.4) {
-                o.pos = float4(0, 0, -1, 1);  // (6 つの角すべて: 何も描かない)
+                o.pos = float4(0, 0, -1, 1);  // (4 つの角すべて: 何も描かない)
                 return o;
             }
             o.melt = saturate((since - 1.4) / 2.0);
@@ -236,12 +238,22 @@ void WetAxes(float3 n, out float3 tx, out float3 tz) {
 // 平均で (読む所はピクセルごとに回るので、点にならされる)。近くの縁だけ残りの 24 か所を読む (2026-12-09: 雨・雪の面が
 // 1 ピクセル 32 回読んで、不透明の絵が 1 〜 3 ms 重くなった)。`footprint`: 1 ピクセルで進む長さ (m)。
 static const float kWetFar = 0.025;
-float WetOpenTap(int k, float4 c, float4 ax, float4 az, float turn, int i, out float w) {
-    const float r = 0.75 * sqrt((i + 0.5) / 32.0);
+// 点 `p` (地図 `k` の行列を掛けたもの) に雨がどれだけ届いたか: 地面は届いた分を覚えている (3D 空間の MapKeptAt。`keep`: 上を向いた
+// 面だけ 1)。覚えられない機械 (Compute Shader 5.0 が無い) では、今の地図だけで。
+float WetReached(int k, float4 p, float keep) {
+#ifdef RM_MAP_REACH
+    return MapKeptAt(k, p, kWetSoft, keep);
+#else
+    return saturate((kWetSoft - MapPastAt(k, p)) / kWetSoft);
+#endif
+}
+float WetKeep(float3 n) { return saturate((n.y - 0.3) * 4); }
+float WetOpenTap(int k, float4 c, float4 ax, float4 az, float turn, float keep, int i, out float w) {
+    const float r = kWetReach * sqrt((i + 0.5) / 32.0);
     const float a = i * 2.3999632 + turn;  // (黄金角: 円盤に均等に)
-    w = 1.05 - r / 0.75;
+    w = 1.05 - r / kWetReach;
     const float2 o = float2(cos(a), sin(a)) * r;
-    return saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06);
+    return WetReached(k, c + ax * o.x + az * o.y, keep);
 }
 float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     float3 tx, tz;
@@ -250,9 +262,10 @@ float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     const float turn = WetNoise(s * 0.8 + 5.1) * 6.2831853;
     const float4 c = mul(mapViewProj[k], float4(p + (tx * wobble.x + tz * wobble.y) * 0.18, 1));
     const float4 ax = mul(mapViewProj[k], float4(tx, 0)), az = mul(mapViewProj[k], float4(tz, 0));
+    const float keep = WetKeep(n);
     float open = 0, total = 0, lo = 1, hi = 0, w;
     [unroll] for (int j = 0; j < 8; ++j) {
-        const float v = WetOpenTap(k, c, ax, az, turn, j * 4 + 2, w);
+        const float v = WetOpenTap(k, c, ax, az, turn, keep, j * 4 + 2, w);
         open += v * w;
         total += w;
         lo = min(lo, v);
@@ -262,7 +275,7 @@ float WetOpen(int k, float3 p, float2 s, float3 n, float footprint) {
     [branch] if (footprint > kWetFar) return open / total;
     [unroll] for (int i = 0; i < 32; ++i) {
         if ((i & 3) == 2) continue;
-        open += WetOpenTap(k, c, ax, az, turn, i, w) * w;
+        open += WetOpenTap(k, c, ax, az, turn, keep, i, w) * w;
         total += w;
     }
     return open / total;
@@ -280,12 +293,13 @@ float WetSeep(int k, float3 p, float2 s, float reach, float3 n, float footprint)
     const float4 c = mul(mapViewProj[k], float4(p, 1));
     const float4 ax = mul(mapViewProj[k], float4(tx, 0)), az = mul(mapViewProj[k], float4(tz, 0));
     const int taps = footprint > kWetFar ? 6 : 16;
+    const float keep = WetKeep(n);
     float open = 0;
     [loop] for (int i = 0; i < taps; ++i) {
         const float r = reach * sqrt((i + 0.5) / taps);
         const float a = i * 2.3999632 + turn;
         const float2 o = float2(cos(a), sin(a)) * r;
-        open += saturate((0.06 - MapPastAt(k, c + ax * o.x + az * o.y)) / 0.06);
+        open += WetReached(k, c + ax * o.x + az * o.y, keep);
     }
     return saturate(open / taps * 4);
 }
@@ -302,11 +316,19 @@ R"(
 float WetAt(float3 wpos, float3 n, float2 s, float footprint) {
     int count = (int)surfaceData[0].x;
     if (count <= 0 || n.y < -0.3) return 0;
-    float lit = shadowInfo.x > 0 ? SunShadow(wpos, n) : 1;
-    float3 p = wpos + n * 0.12;
     float4 place = surfaceData[9];
     bool placed = place.w > 1.5;
     float4 sunHere = placed ? WetPlace(place, wpos.xz, 0) : 0, shadeHere = placed ? WetPlace(place, wpos.xz, 1) : 0;
+    // どの向きも日なたでも日陰でも濡れていない (晴れ・雪だけ・降り始め): 日なたか (太陽の影) を読まずに終わる (結果は同じ 0。
+    // 2026-12-17: 気候で雪が積もっているとき、画面の全部のピクセルで影を読んでいた - docs/FIX_LIST.md 1 の 3)。
+    float most = 0;
+    [loop] for (int j = 0; j < count; ++j) {
+        float4 w = surfaceData[1 + j];
+        most = max(most, placed ? max(WetPick(sunHere, j), WetPick(shadeHere, j)) : max(w.x, w.y));
+    }
+    if (most <= 0) return 0;
+    float lit = shadowInfo.x > 0 ? SunShadow(wpos, n) : 1;
+    float3 p = wpos + n * 0.12;
     // どれだけ濡れたか (時間で: `level`) と、そのうちここにどれだけ届くか (`wet`: level に場所の
     // 開き具合を掛けたもの)。点の数は `wet`、点の暗さは `level`。
     float wet = 0, level = 0;
@@ -361,7 +383,21 @@ float SnowShape(float2 xz, float depth) {
 float OpenFor(int m, float3 p) {
     return m >= 0 && mapInfo[m].x > 0.5 ? saturate((0.06 - MapPastAt(m, mul(mapViewProj[m], float4(p, 1)))) / 0.06) : 1;
 }
-// 面の 積雪 (0 .. 1): 上を向く所。各降り方が届く具合は、雨の染みと同じ渦巻きで読む (WetOpen) -
+// 雪が地図 `m` の向きで点 `p` にどれだけ届くか: 3D 空間が地図を描いたときに焼いた割合 (MapReach: WetOpen と同じ渦巻きを
+// 地図のテクセルごとに) を読む。割合を焼けない機械 (Compute Shader 5.0 が無い) では、ここで地図を何か所も読む (WetOpen)。
+// 焼いた所を読む位置はノイズでずらさない (2026-12-20 に計った: 0.1 〜 0.2 ms 重く、まだらの形はほぼ同じ - 焼くときに
+// テクセルごとに渦巻きを回してある)。
+// 2026-12-20: 気候で雪が積もっていると、面のピクセルごとに 8 〜 32 か所読んで GPU が約 2 ms 重かった (docs/FIX_LIST.md 1-e)。
+// 地図を何か所も読むコードは、使わなくてもあるだけでシェーダー全体が遅くなる (レジスタ): #ifdef で外す。
+float SnowReach(int m, float3 p, float2 s, float3 n, float footprint) {
+#ifdef RM_MAP_REACH
+    const float r = MapReach(m, mul(mapViewProj[m], float4(p, 1)));
+    return r >= 0 ? r : OpenFor(m, p);  // (焼けなかった: シェーダーを作れなかったなど。地図を 1 か所だけ)
+#else
+    return WetOpen(m, p, s, n, footprint);
+#endif
+}
+// 面の 積雪 (0 .. 1): 上を向く所。各降り方が届く具合は、雨の染みと同じ渦巻きで読む (SnowReach・WetOpen) -
 // 屋根の縁に向かって 1 m ほどかけて、雪のまだら (点が集まった塊) が少しずつ減る。全部届く所では
 // 雪が立つ所が白い (積もった雪の足元は高さに合わせる - SnowLayerVS と同じ形)。(2026-11-20:
 // 前は 1 か所だけ読んでいて、屋根の下に吹き込む所は地図のマスの線が見え、範囲が一様に白かった。)
@@ -381,7 +417,7 @@ float SnowAt(float3 wpos, float3 n, float2 s, float footprint) {
         if (snow <= 0) continue;
         most += snow;
         int m = (int)surfaceData[1 + k].z;
-        depth += snow * (m >= 0 && mapInfo[m].x > 0.5 ? WetOpen(m, p, s, n, footprint) : 1);
+        depth += snow * (m >= 0 && mapInfo[m].x > 0.5 ? SnowReach(m, p, s, n, footprint) : 1);
     }
     if (depth <= 0) return 0;
     // 届く割合 (縁で 1 から 0 へ) に、雪の薄さ (1.5 cm で全部) を掛けたものが、まだらの数。
@@ -411,7 +447,8 @@ void Surface(inout float3 albedo, inout float rough, float metal, float3 wpos, f
 }
 )";
 
-const char kSnowLayerHlsl[] = R"(
+static_assert(kSnowBorder * kSnowCell >= 1.5f, "DropDistances の一番遠い所 (1.5 m) まで");
+static const char kSnowLayerHlsl[] = R"(
 // 高さのある 積雪 (RenderFrame::solids): 目のまわりの格子 1 つを真上から見る
 // (SnowLayerOf。2026-11-20: 傾いた向きごとの層は、板のように立ち上がって、ものを突き抜けた)。
 // 各角は、その下にあるものの上面に載り (まっすぐ下の地図)、そこに雪が積もった高さまで立ち上がる
@@ -443,21 +480,23 @@ float TrailCeiling(float2 xz) {
     return all(v.yz == cell) && v.w == trailMore.x ? v.x : 1e30;
 }
 
-// (x, z) の 1 つの角: その下の上面 (ワールドの y。なし: -1e30)、そこに雪がどれだけ深く
-// 積もるか、雪の上面はどこか。
+// 格子の角 1 つ: その下の上面 (ワールドの y。なし: -1e30)、そこに雪がどれだけ深く積もるか、どれだけ立ち上がるか
+// (足跡と、格子の端で低くするのは TopOf で)。
 struct SnowCorner {
     float ground;
     float depth;
+    float rise;
     float top;
     bool none;
 };
-SnowCorner CornerAt(float2 xz, float fade) {
+SnowCorner CornerAt(float2 xz) {
     SnowCorner c;
     int m = (int)layerInfo.x;
     float past = MapPastAt(m, mul(mapViewProj[m], float4(xz.x, layerInfo.y, xz.y, 1)));
     c.none = past < -1e29;
-    c.ground = layerInfo.y + past;
+    c.ground = c.none ? -1e30 : layerInfo.y + past;
     c.depth = 0;
+    c.rise = 0;
     c.top = c.ground;
     if (c.none) return c;
     float3 above = float3(xz.x, c.ground + 0.05, xz.y);
@@ -467,9 +506,33 @@ SnowCorner CornerAt(float2 xz, float fade) {
         float snow = placed ? WetPick(snowHere, j) : layerSnow[j].x;
         if (snow > 0) c.depth += snow * OpenFor((int)layerSnow[j].y, above);
     }
-    float h = c.depth * SnowShape(xz, c.depth) * fade;
-    c.top = max(c.ground, min(c.ground + h, TrailCeiling(xz)));
+    c.rise = c.depth * SnowShape(xz, c.depth);
     return c;
+}
+float2 GridAt(int2 g) { return layerGrid.xy + g * layerGrid.z; }  // (ワールドの x z)
+// 格子の角 `g` (0 .. 1 辺のマス数。外へ kSnowBorder まで) の地面と雪。焼いた機械 (SNOW_BAKED: SnowCornersCS が書いた物) では
+// 読むだけ、そうでなければその場で地図から。
+#ifdef SNOW_BAKED
+StructuredBuffer<float4> snowCorners : register(t11);  // x: 地面、y: 深さ、z: 立ち上がり
+float GroundOf(int2 g) { return snowCorners[(g.y + kSnowBorder) * ((int)layerGrid.w + 1 + 2 * kSnowBorder) + g.x + kSnowBorder].x; }
+SnowCorner CornerOf(int2 g) {
+    float4 v = snowCorners[(g.y + kSnowBorder) * ((int)layerGrid.w + 1 + 2 * kSnowBorder) + g.x + kSnowBorder];
+    SnowCorner c;
+    c.ground = v.x, c.depth = v.y, c.rise = v.z, c.top = v.x, c.none = v.x < -1e29;
+    return c;
+}
+#else
+float GroundOf(int2 g) {
+    int m = (int)layerInfo.x;
+    float2 at = GridAt(g);
+    float past = MapPastAt(m, mul(mapViewProj[m], float4(at.x, layerInfo.y, at.y, 1)));
+    return past < -1e29 ? -1e30 : layerInfo.y + past;
+}
+SnowCorner CornerOf(int2 g) { return CornerAt(GridAt(g)); }
+#endif
+// 雪の上面: 足跡で押された所はその高さまで。
+void TopOf(inout SnowCorner c, int2 g, float fade) {
+    if (!c.none) c.top = max(c.ground, min(c.ground + c.rise * fade, TrailCeiling(GridAt(g))));
 }
 
 // 真下の地図で、(x, z) の下の面が `level` の高さ (段の半分より近く。それより高くてもよい) にあるか
@@ -506,19 +569,16 @@ float EdgeReach(float2 xz, float2 dir, float level, float ledge, float most, boo
     return most;
 }
 
-// 足場の端 (下の面が 45 度より急に落ちる所・下に何もない所) が、(x, z) から -x / +x / -z / +z の向きに
-// どれだけ離れているか (x y z w。見つからなければ `reach`)。雪の格子と同じ間隔で読む。上る段 (壁) は端ではない。
-float4 DropDistances(float2 xz, float ground, float reach, float pace) {
-    int m = (int)layerInfo.x;
+// 足場の端 (下の面が 45 度より急に落ちる所・下に何もない所) が、角 `g` から -x / +x / -z / +z の向きに
+// どれだけ離れているか (x y z w。見つからなければ `reach`)。雪の格子の角で読む。上る段 (壁) は端ではない。
+float4 DropDistances(int2 g, float ground, float reach, float pace) {
     float4 dist = reach;
-    int steps = (int)ceil(reach / pace);
-    const float2 dirs[4] = {float2(-1, 0), float2(1, 0), float2(0, -1), float2(0, 1)};
+    int steps = min((int)ceil(reach / pace), kSnowBorder);
+    const int2 dirs[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
     [unroll] for (int k = 0; k < 4; ++k) {
         [loop] for (int s = 1; s <= steps; ++s) {
             float along = s * pace;
-            float2 at = xz + dirs[k] * along;
-            float past = MapPastAt(m, mul(mapViewProj[m], float4(at.x, layerInfo.y, at.y, 1)));
-            if (past < -1e29 || layerInfo.y + past < ground - (0.06 + along)) {
+            if (GroundOf(g + dirs[k] * s) < ground - (0.06 + along)) {  // (何もない所は -1e30)
                 dist[k] = min(dist[k], along - 0.5 * pace);
                 break;
             }
@@ -535,30 +595,30 @@ float Pillow(float dist, float reach) {
 // 向き (`reach`) は、隣でも見つからないとみなす。
 float Shifted(float d, float by, float reach) { return d >= reach - 1e-4 ? reach : clamp(d + by, 0, reach); }
 
-struct SnowOut {
-    float4 pos : SV_Position;
-    float3 nrm : NORMAL;
-    float3 wpos : TEXCOORD2;
-    float depth : TEXCOORD4;  // そこにどれだけ深く積もるか
-    float2 edge : TEXCOORD5;  // x: 根元の角 (1)、y: 縁の角 (1)。両方が混ざる三角形は段をまたぐ: 描かない
+// 格子の角 1 つの、雪の面の点。
+struct SnowPoint {
+    float3 wpos;
+    float depth;  // そこにどれだけ深く積もるか
+    float3 nrm;
+    uint flags;  // 1: 描かない、2: 根元の角、4: 縁の角
 };
-
-SnowOut SnowLayerVS(uint id : SV_VertexID) {
-    SnowOut o;
-    uint side = (uint)layerGrid.w + 1;
-    float2 g = float2(id % side, id / side);
+SnowPoint PointAt(int2 g) {
+    SnowPoint o;
     float pace = layerGrid.z;
-    float2 xz = layerGrid.xy + g * pace;
+    float2 xz = GridAt(g);
     // (格子の端に向かって低く: 終わる所に壁を作らない)
     float fade = saturate((layerGrid.w * 0.5 - max(abs(g.x - layerGrid.w * 0.5), abs(g.y - layerGrid.w * 0.5))) * pace / 4);
-    SnowCorner c = CornerAt(xz, fade);
-    SnowCorner l = CornerAt(xz - float2(pace, 0), fade), r = CornerAt(xz + float2(pace, 0), fade);
-    SnowCorner d = CornerAt(xz - float2(0, pace), fade), u = CornerAt(xz + float2(0, pace), fade);
+    SnowCorner c = CornerOf(g), l = CornerOf(g - int2(1, 0)), r = CornerOf(g + int2(1, 0)), d = CornerOf(g - int2(0, 1)), u = CornerOf(g + int2(0, 1));
+    TopOf(c, g, fade);
+    TopOf(l, g - int2(1, 0), fade);
+    TopOf(r, g + int2(1, 0), fade);
+    TopOf(d, g - int2(0, 1), fade);
+    TopOf(u, g + int2(0, 1), fade);
     // 足場の端に向かって雪は薄くなり、枕のように丸く終わる (2026-11-24): 端までの距離を 4 つの向きで探し、
     // 雪の深さの 3 倍の幅で減らす。急な斜面 (球の肩) も端になるので、丸い物の上の雪は山の形になる。
     if (!c.none && c.depth > 0) {
         float reach = clamp(c.depth * 3, 0.15, 1.5);
-        float4 e = DropDistances(xz, c.ground, reach, pace);
+        float4 e = DropDistances(g, c.ground, reach, pace);
         c.top = c.ground + (c.top - c.ground) * Pillow(min(min(e.x, e.y), min(e.z, e.w)), reach);
         l.top = l.ground + (l.top - l.ground) * Pillow(min(min(Shifted(e.x, -pace, reach), Shifted(e.y, pace, reach)), min(e.z, e.w)), reach);
         r.top = r.ground + (r.top - r.ground) * Pillow(min(min(Shifted(e.x, pace, reach), Shifted(e.y, -pace, reach)), min(e.z, e.w)), reach);
@@ -572,29 +632,22 @@ SnowOut SnowLayerVS(uint id : SV_VertexID) {
                c.ground - d.ground > ledge || c.ground - u.ground > ledge;
     // 斜めの隣も見る: 格子の三角形は斜めの辺も持つ。丸い物の縁では、上下左右は物の上なのに斜めだけが
     // 地面という角があり、それを段と見ないと、地面から物の肩へ立ち上がる三角すいの雪ができた (2026-11-24)。
-    {
-        int m = (int)layerInfo.x;
-        [unroll] for (int k = 0; k < 4; ++k) {
-            float2 at = xz + float2(k % 2 == 0 ? -pace : pace, k < 2 ? -pace : pace);
-            float past = MapPastAt(m, mul(mapViewProj[m], float4(at.x, layerInfo.y, at.y, 1)));
-            float g = layerInfo.y + past;
-            if (past < -1e29 || c.ground - g > ledge) rim = true;
-            else if (g - c.ground > ledge) foot = true;
-        }
+    [unroll] for (int k = 0; k < 4; ++k) {
+        float y = GroundOf(g + int2(k % 2 == 0 ? -1 : 1, k < 2 ? -1 : 1));
+        if (c.ground - y > ledge) rim = true;  // (何もない所は -1e30)
+        else if (y - c.ground > ledge) foot = true;
     }
     // 下の面の傾きと雪の傾き (段の向こうの隣は、これと同じ高さとみなす)。
     float gl = l.none || abs(l.ground - c.ground) > ledge ? c.ground : l.ground, gr = r.none || abs(r.ground - c.ground) > ledge ? c.ground : r.ground;
     float gd = d.none || abs(d.ground - c.ground) > ledge ? c.ground : d.ground, gu = u.none || abs(u.ground - c.ground) > ledge ? c.ground : u.ground;
     float3 groundN = normalize(float3(gl - gr, 2 * pace, gd - gu));
     // 根元の角は描く (2026-11-21: 前は除いていて、物のまわりの地面の雪がマスの階段で途切れた)。
-    // 段をまたぐ三角形 (根元の角と縁の角の両方を持つ) は SnowLayerPS が捨てる。
+    // 段をまたぐ三角形 (根元の角と縁の角の両方を持つ) は描かない (SnowTrianglesCS / SnowLayerPS)。
     if (c.none || (foot && rim) || groundN.y < 0.45) {
-        float nan = asfloat(0x7fc00000);
-        o.pos = float4(nan, nan, nan, nan);
         o.nrm = float3(0, 1, 0);
         o.wpos = float3(0, 0, 0);
         o.depth = 0;
-        o.edge = float2(0, 0);
+        o.flags = 1;
         return o;
     }
     float own = c.top - c.ground;
@@ -623,39 +676,111 @@ SnowOut SnowLayerVS(uint id : SV_VertexID) {
             at += into * max(t - 0.02, 0);
         }
     }
-    o.edge = float2(foot ? 1 : 0, rim ? 1 : 0);
+    o.flags = (foot ? 2 : 0) | (rim ? 4 : 0);
     o.wpos = float3(at.x, rim ? c.ground + 0.002 : max(c.top, c.ground + 0.002), at.y);
-    o.pos = mul(viewProj, float4(o.wpos, 1));
     return o;
 }
 
-// 格子のマス `cell` (SV_PrimitiveID / 4。行ごと、z の小さい行から) を "\" の対角線 (角 c と c+side+1) で分けるか: その 2 つの角の
+)"  // (MSVC の文字列は 1 つ 16 KB まで: 分けてつなぐ - C2026)
+R"(
+// 格子のマス `cell` を "\" の対角線 (角 c と c+side+1) で分けるか: その 2 つの角の
 // 下の面の高さの差が、"/" の対角線 (c+1 と c+side) の差より 12 cm 以上小さいとき (段に沿う対角線)。前はどのマスも "/" で
 // 分けていて、斜めに置かれた物の壁が "\" の向きに走る所では、1 マスおきに三角形が根元の角と物の上の角を両方持って捨てられ、
 // 根元の雪がのこぎりの歯のように欠けた (2026-12-07。ROADMAP 13)。平らな所・段の無い所は前のまま "/"。
-bool SnowLayerBackslash(uint cell) {
-    int m = (int)layerInfo.x;
-    uint n = (uint)layerGrid.w;
-    float pace = layerGrid.z;
-    float2 xz = layerGrid.xy + float2(cell % n, cell / n) * pace;
-    float g[4];  // 0: c、1: c+1、2: c+side、3: c+side+1 の下の面 (目の高さから。下に何も無い: -1e30)
-    [unroll] for (int k = 0; k < 4; ++k) {
-        float2 at = xz + float2(k % 2, k / 2) * pace;
-        g[k] = MapPastAt(m, mul(mapViewProj[m], float4(at.x, layerInfo.y, at.y, 1)));
-    }
-    return abs(g[0] - g[3]) + 0.12 < abs(g[1] - g[2]);
+bool SnowLayerBackslash(int2 cell) {
+    return abs(GroundOf(cell) - GroundOf(cell + int2(1, 1))) + 0.12 < abs(GroundOf(cell + int2(1, 0)) - GroundOf(cell + int2(0, 1)));
 }
 
-float4 SnowLayerPS(SnowOut i, uint prim : SV_PrimitiveID) : SV_Target {
-    // (マスごとに、"/" と "\" で分けた三角形の片方だけ: SnowLayerIndices)
-    if (((prim & 2) != 0) != SnowLayerBackslash(prim >> 2)) discard;
-    if (i.edge.x > 0.001 && i.edge.y > 0.001) discard;  // (段をまたぐ三角形: 物の壁に張り付く雪の板になる)
+struct SnowOut {
+    float4 pos : SV_Position;
+    float3 nrm : NORMAL;
+    float3 wpos : TEXCOORD2;
+    float depth : TEXCOORD4;
+    float2 edge : TEXCOORD5;  // x: 根元の角 (1)、y: 縁の角 (1)。両方が混ざる三角形は段をまたぐ: 描かない
+};
+SnowOut SnowOutOf(SnowPoint p) {
+    SnowOut o;
+    float nan = asfloat(0x7fc00000);
+    o.pos = p.flags & 1 ? float4(nan, nan, nan, nan) : mul(viewProj, float4(p.wpos, 1));
+    o.nrm = p.nrm;
+    o.wpos = p.wpos;
+    o.depth = p.depth;
+    o.edge = float2(p.flags & 2 ? 1 : 0, p.flags & 4 ? 1 : 0);
+    return o;
+}
+float4 SnowColor(SnowOut i) {
     clip(SnowShape(i.wpos.xz, i.depth) - 0.02);  // (塊が立たない所: なし)
     float3 n = normalize(i.nrm);
     float3 v = normalize(eye.xyz - i.wpos);
     float grain = (WetNoise(i.wpos.xz * 40) - 0.5) * 0.05;  // (少し不均一に: プラスチックのようにしない)
     return float4(Fogged(Shade(kSnowWhite + grain, 0, 0.75, n, v, i.wpos), i.wpos), 1);  // (線形の光: モデルと同じ)
 }
+
+#ifndef SNOW_BAKED
+// Compute Shader 5.0 の無い機械: 頂点ごとに、描くたびに全部を計算する。
+SnowOut SnowLayerVS(uint id : SV_VertexID) {
+    uint side = (uint)layerGrid.w + 1;
+    return SnowOutOf(PointAt(int2(id % side, id / side)));
+}
+float4 SnowLayerPS(SnowOut i, uint prim : SV_PrimitiveID) : SV_Target {
+    // (マスごとに、"/" と "\" で分けた三角形の片方だけ: SnowLayerIndices)
+    uint cell = prim >> 2, n = (uint)layerGrid.w;
+    if (((prim & 2) != 0) != SnowLayerBackslash(int2(cell % n, cell / n))) discard;
+    if (i.edge.x > 0.001 && i.edge.y > 0.001) discard;  // (段をまたぐ三角形: 物の壁に張り付く雪の板になる)
+    return SnowColor(i);
+}
+#else
+// 取っておく雪の面 (2026-12-23。docs/FIX_LIST.md 1-h): 頂点ごとの計算は地図を 50 〜 150 か所読むので、地図・雪の深さ・格子の
+// 場所が変わったときだけ、点ごとに 1 回だけする。① SnowCornersCS: 角ごとの地面と雪 (まわりに kSnowBorder 角の余白)、
+// ② SnowPointsCS: 角ごとの面の点 (足跡があるときは毎回)、③ SnowTrianglesCS: 描く三角形だけの番号と、その数。
+// 描くとき (SnowMeshVS / SnowMeshPS) は点を読むだけ。
+RWStructuredBuffer<float4> outCorners : register(u0);
+[numthreads(8, 8, 1)]
+void SnowCornersCS(uint3 id : SV_DispatchThreadID) {
+    uint side = (uint)layerGrid.w + 1 + 2 * kSnowBorder;
+    if (id.x >= side || id.y >= side) return;
+    SnowCorner c = CornerAt(GridAt((int2)id.xy - kSnowBorder));
+    outCorners[id.y * side + id.x] = float4(c.ground, c.depth, c.rise, 0);
+}
+
+RWStructuredBuffer<SnowPoint> outPoints : register(u1);
+[numthreads(8, 8, 1)]
+void SnowPointsCS(uint3 id : SV_DispatchThreadID) {
+    uint side = (uint)layerGrid.w + 1;
+    if (id.x >= side || id.y >= side) return;
+    outPoints[id.y * side + id.x] = PointAt((int2)id.xy);
+}
+
+StructuredBuffer<SnowPoint> snowPoints : register(t12);
+RWByteAddressBuffer outIndices : register(u2);
+RWByteAddressBuffer outArgs : register(u3);  // (DrawIndexedInstancedIndirect の数。最初の uint: 番号の数)
+// 描く三角形か: 点が全部あり、段をまたがず (物の壁に張り付く雪の板になる)、どこかに雪がある。
+bool Drawn(uint3 t) {
+    SnowPoint a = snowPoints[t.x], b = snowPoints[t.y], c = snowPoints[t.z];
+    uint any = a.flags | b.flags | c.flags;
+    return (any & 1) == 0 && (any & 6) != 6 && max(a.depth, max(b.depth, c.depth)) > 0;
+}
+[numthreads(8, 8, 1)]
+void SnowTrianglesCS(uint3 id : SV_DispatchThreadID) {
+    uint n = (uint)layerGrid.w, side = n + 1;
+    if (id.x >= n || id.y >= n) return;
+    uint c = id.y * side + id.x;
+    // (SnowLayerIndices と同じ分け方と回る向き)
+    bool back = SnowLayerBackslash((int2)id.xy);
+    uint3 t0 = back ? uint3(c, c + 1, c + side + 1) : uint3(c, c + 1, c + side);
+    uint3 t1 = back ? uint3(c, c + side + 1, c + side) : uint3(c + side, c + 1, c + side + 1);
+    bool d0 = Drawn(t0), d1 = Drawn(t1);
+    uint count = (d0 ? 3 : 0) + (d1 ? 3 : 0);
+    if (count == 0) return;
+    uint at;
+    outArgs.InterlockedAdd(0, count, at);
+    if (d0) outIndices.Store3(at * 4, t0);
+    if (d1) outIndices.Store3((at + (d0 ? 3 : 0)) * 4, t1);
+}
+
+SnowOut SnowMeshVS(uint id : SV_VertexID) { return SnowOutOf(snowPoints[id]); }
+float4 SnowMeshPS(SnowOut i) : SV_Target { return SnowColor(i); }
+#endif
 )";
 
 const char kSnowTrailHlsl[] = R"(
@@ -696,6 +821,16 @@ float4 SnowTrailPS(float4 pos : SV_Position) : SV_Target {
     return float4(ceiling, cell, trailMore.x);
 }
 )";
+
+std::string SnowLayerHlsl(bool baked) {
+    return std::format("{}static const int kSnowBorder = {};\n", baked ? "#define SNOW_BAKED\n" : "", kSnowBorder) + kSnowLayerHlsl;
+}
+
+bool SameSnow(const SnowLayerConstants& a, const SnowLayerConstants& b) {
+    SnowLayerConstants c = b;
+    c.info[1] = a.info[1];
+    return std::memcmp(&a, &c, sizeof c) == 0;
+}
 
 namespace {
 
@@ -757,6 +892,16 @@ SnowTrailConstants SnowTrailOf(Vec3 eye, uint32_t count, float fill, int upMap) 
     return k;
 }
 
+std::vector<uint32_t> FallQuadIndices(uint32_t quads) {
+    std::vector<uint32_t> out;
+    out.reserve(static_cast<size_t>(quads) * 6);
+    for (uint32_t i = 0; i < quads; ++i) {
+        const uint32_t c = i * 4;
+        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) out.push_back(c + k);
+    }
+    return out;
+}
+
 uint32_t PrecipitationCount(const Precipitation& p) {
     const float amount = std::isfinite(p.amount) ? std::clamp(p.amount, 0.f, 1.f) : 0.f;
     const bool rain = p.kind == Precipitation::Kind::Rain;
@@ -774,6 +919,23 @@ Vec3 FallDirection(Precipitation::Kind kind, Vec3 wind) {
     const float x = wind.x * f.carried, y = -(f.least + f.spread * 0.5f), z = wind.z * f.carried;
     const float len = std::sqrt(x * x + y * y + z * z);
     return {x / len, y / len, z / len};
+}
+
+int MapForWay(std::vector<Vec3>& ways, Vec3 way) {
+    static const float kSame = std::cos(kSameMapWay * 3.14159265f / 180.f);
+    for (size_t k = 0; k < ways.size(); ++k) {
+        const Vec3& w = ways[k];
+        if (w.x * way.x + w.y * way.y + w.z * way.z >= kSame) return static_cast<int>(k);
+    }
+    ways.push_back(way);
+    return static_cast<int>(ways.size() - 1);
+}
+
+const std::string& WetSurfaceHlsl() {
+    static const std::string text = [] {
+        return std::format("static const float kWetReach = {};\nstatic const float kWetSoft = {};\n", kWetReach, kWetSoft) + kWetSurfaceHlsl;
+    }();
+    return text;
 }
 
 std::vector<float> WetSurfaceData(std::span<const WetWay> ways, std::span<const int> maps, const WetMapInfo& place) {

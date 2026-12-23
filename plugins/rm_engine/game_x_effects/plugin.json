@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "author": "rm_engine",
+  "name": "game_x_effects",
+  "displayName": "ゲーム制作 × エフェクト",
+  "version": "0.0.1",
+  "connectorFor": { "author": "rm_engine", "name": "game_production" },
+  "requires": [
+    { "author": "rm_engine", "name": "game_production" },
+    { "author": "rm_engine", "name": "effects" },
+    { "author": "rm_engine", "name": "particles" },
+    { "author": "rm_engine", "name": "game_x_particles" },
+    { "author": "rm_engine", "name": "game_x_3d" },
+    { "author": "rm_engine", "name": "space3d" }
+  ]
+}

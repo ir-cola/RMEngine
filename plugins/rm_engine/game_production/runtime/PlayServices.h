@@ -201,6 +201,10 @@ struct PlaceInfo {
     // Transform が無いときは false。null: ゴーストは使えない。
     bool (*ghostRead)(const Scene& scene, int entity, GhostPose& out) = nullptr;
     bool (*ghostWrite)(Scene& scene, int entity, const GhostPose& pose) = nullptr;
+    // ヒットストップの震え (LocalTime.h): 親から見た位置 (Transform の「位置」。2D は x, y) を読む / 書く。
+    // この空間の Transform が無いときは false。null: 震わせない。
+    bool (*localPosition)(const Scene& scene, int entity, Vec3& out) = nullptr;
+    bool (*setLocalPosition)(Scene& scene, int entity, Vec3 position) = nullptr;
 };
 
 // `entity` の居場所を知っている最初の空間。どれも知らないときは false (そんなエンティティが無い、Transform が無い)。

@@ -8,6 +8,8 @@
 param([ValidateSet('Debug', 'Release')][string]$Config = 'Release')
 
 $ErrorActionPreference = 'Stop'
+# 起動するゲーム (乗り物のエンジン音など) は音を出さない (音を混ぜる仕事はそのまま。装置へ出す音量だけ 0: 音の AudioEngine)
+$env:RM_BENCH_MUTE = '1'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
 if (-not (Test-Path $engine)) { Write-Host "check_export: エンジンがありません (先に tools\build.ps1): $engine"; exit 2 }
@@ -26,10 +28,15 @@ $templates = @(
     @('rm_engine', 'physics', 'joints_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_3d'),
     @('rm_engine', 'game_x_navigation', 'nav_2d'),
+    @('rm_engine', 'game_ai', 'ai_3d'),
     @('rm_engine', 'game_x_terrain', 'terrain_3d'),
     @('rm_engine', 'easy_controls_x_3d', 'easy_3d'),
+    @('rm_engine', 'easy_controls_x_3d', 'planet_3d'),
     @('rm_engine', 'easy_controls_x_2d', 'easy_2d'),
+    @('rm_engine', 'easy_controls_x_2d', 'planet_2d'),
     @('rm_engine', 'tween_x_3d', 'tween_3d'),
+    @('rm_engine', 'timeline', 'timeline_3d'),
+    @('rm_engine', 'game_x_effects', 'effects_3d'),
     @('rm_engine', 'path_x_3d', 'path_3d'),
     @('rm_engine', 'vehicles', 'vehicle_3d'),
     @('rm_engine', 'animation_x_physics', 'ragdoll_3d'),
@@ -38,7 +45,16 @@ $templates = @(
     @('rm_engine', 'game_ui_x_3d', 'world_ui_3d'),
     @('rm_engine', 'game_dialog', 'dialog_sample'),
     @('rm_engine', 'debug_console', 'console_sample'),
-    @('rm_engine', 'particles_x_2d', 'particles_2d')
+    @('rm_engine', 'achievements', 'achievements_sample'),
+    @('rm_engine', 'particles_x_2d', 'particles_2d'),
+    @('rm_engine', 'genre_stg', 'stg_2d'),
+    @('rm_engine', 'genre_puzzle', 'puzzle_2d'),
+    @('rm_engine', 'genre_action', 'action_2d'),
+    @('rm_engine', 'genre_rpg', 'rpg_2d'),
+    @('rm_engine', 'genre_race', 'race_3d'),
+    @('rm_engine', 'genre_action3d', 'action_3d'),
+    @('rm_engine', 'accessibility', 'accessibility_sample'),
+    @('rm_engine', 'pixel_art_x_2d', 'pixel_2d')
 )
 $failed = 0
 # 起こしたもの (エンジン・書き出したゲーム) を、上限つきで待つ。-Wait は上限が無く、--smoke で固まると終了コードを
@@ -86,9 +102,9 @@ foreach ($t in $templates) {
     # 外のソフトのライセンスの文章 (LICENSES.txt): 音のあるゲームは stb_vorbis と立体音響のデータ (MIT KEMAR)、物理のゲームは Jolt Physics。
     $needs = @()
     if ($t[2] -eq 'game_2d' -or $t[2] -eq 'game_3d') { $needs += 'stb_vorbis'; $needs += 'MIT KEMAR' }
-    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d' -or $t[2] -eq 'slice_3d') { $needs += 'Jolt Physics' }
+    if ($t[2] -eq 'physics_3d' -or $t[2] -eq 'joints_3d' -or $t[2] -eq 'terrain_3d' -or $t[2] -eq 'easy_3d' -or $t[2] -eq 'planet_3d' -or $t[2] -eq 'easy_2d' -or $t[2] -eq 'planet_2d' -or $t[2] -eq 'tween_3d' -or $t[2] -eq 'path_3d' -or $t[2] -eq 'vehicle_3d' -or $t[2] -eq 'particles_2d' -or $t[2] -eq 'ragdoll_3d' -or $t[2] -eq 'decal_3d' -or $t[2] -eq 'slice_3d') { $needs += 'Jolt Physics' }
     if ($t[2] -eq 'terrain_3d') { $needs += 'Recast Navigation' }
-    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d') { $needs += 'Recast Navigation' }
+    if ($t[2] -eq 'nav_3d' -or $t[2] -eq 'nav_2d' -or $t[2] -eq 'ai_3d') { $needs += 'Recast Navigation' }
     $licenseFile = Join-Path $game 'LICENSES.txt'
     $licenses = if (Test-Path $licenseFile) { [IO.File]::ReadAllText($licenseFile, (New-Object System.Text.UTF8Encoding $false)) } else { '' }
     $lacking = @($needs | Where-Object { -not $licenses.Contains($_) })
@@ -96,7 +112,27 @@ foreach ($t in $templates) {
     # exe (プロジェクトの、エンジンの) にこの PC のパスがない。UTF-8 でも UTF-16 でも調べる。
     $leak = Find-PcPath $exe[0].FullName $dir
     if ($leak) { Write-Host "NG  $($t[2]): exe にこの PC のパスが残っています: $leak"; $failed++; continue }
+    # アクセシビリティの見本: 遊ぶ人の設定 (options.json: 色覚の補正 D 型・走るを切り替えに) を置いてから起動する。セーブの所は exe の名前
+    # (Accessibility Sample) のもの。前からあったファイルは起動の後に戻し、無かったものは消す。
+    $optionsFile = $null; $optionsBackup = $null; $optionsMade = $null
+    if ($t[2] -eq 'accessibility_sample') {
+        $optionsHome = Join-Path $env:LOCALAPPDATA $exe[0].BaseName
+        if (-not (Test-Path $optionsHome)) { $optionsMade = $optionsHome }
+        $saves = Join-Path $optionsHome 'Saves'
+        New-Item -ItemType Directory -Force $saves | Out-Null
+        $optionsFile = Join-Path $saves 'options.json'
+        if (Test-Path $optionsFile) { $optionsBackup = [IO.File]::ReadAllBytes($optionsFile) }
+        [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"accessibility": {"colorVision": "Deutan", "colorStrength": 100, "toggleActions": "Run"}}}', (New-Object System.Text.UTF8Encoding $false))
+    }
+    # 実績の見本: 1 回目は記録の無い所から始める (この PC の %LOCALAPPDATA%\<exe の名前>\Saves の achievements.json を消す)。
+    $achievementsFile = Join-Path $env:LOCALAPPDATA "$($exe[0].BaseName)\Saves\achievements.json"
+    if ($t[2] -eq 'achievements_sample' -and (Test-Path $achievementsFile)) { Remove-Item -Force $achievementsFile }
     $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+    if ($optionsFile) {
+        if ($optionsMade) { Remove-Item -Recurse -Force $optionsMade -ErrorAction SilentlyContinue }
+        elseif ($optionsBackup) { [IO.File]::WriteAllBytes($optionsFile, $optionsBackup) }
+        else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
+    }
     if ($r.ExitCode -ne 0) {
         Write-Host "NG  $($t[2]): ゲームが --smoke で失敗しました (終了コード $($r.ExitCode))"
         Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
@@ -124,6 +160,30 @@ foreach ($t in $templates) {
         }
         $sound = '。BGM (bgm.wav) を読んで鳴らしました'
     }
+    # アクセシビリティ (docs/ACCESSIBILITY.md): プラグインが入っていればどのゲームにも入る。見本はゲームの設定の既定の値
+    # (揺れ 40%・動きを減らす・点滅 50%・BGM 30%・字幕) を書き出したゲームで読んで効かせ、スクリプトの字幕を出した。音のあるゲーム (game_2d) では、つなぎ (× 音) が
+    # 遊ぶ人の音量を音のサービスに書いた (game.log)。
+    if ($t[2] -eq 'accessibility_sample' -or $t[2] -eq 'game_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('アクセシビリティ: 揺れ 40%・動きを減らす・音量 100 / 30 / 100%・文字 ×1.0・字幕 あり')) { $lacks += 'ゲームの設定のアクセシビリティの既定の値を効かせていません' }
+        # 字幕: 見本のスクリプトが始めに rm::Subtitle::Show で出した物 (話す人の名前つき)。
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('アクセシビリティ: 最初の字幕「案内: ようこそ。設定で字幕の大きさを変えられます」')) { $lacks += 'スクリプトの字幕 (rm::Subtitle::Show) が出ていません' }
+        # 点滅 (見本の既定 50%) と色覚の補正 (置いた options.json の D 型): 見本のスクリプトの rm::Screen::Flash が光り、画面の一番最後に
+        # 色の行列を掛けた (--smoke の見えない窓でも描く)。
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('・点滅 50%・色覚の補正 D 型 100%・切り替え Run')) { $lacks += '遊ぶ人の設定 (options.json) の色覚の補正・押しっぱなし ↔ 切り替えを読めていません' }
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('画面のフラッシュ: 光らせました (点滅の倍率 50%)')) { $lacks += 'rm::Screen::Flash が光っていません' }
+        if ($t[2] -eq 'accessibility_sample' -and -not $gameLog.Contains('色覚の補正: 画面の最後に色の行列を掛けました')) { $lacks += '色覚の補正を画面に掛けていません' }
+        if ($t[2] -eq 'game_2d' -and -not $gameLog.Contains('アクセシビリティ × 音: 遊ぶ人の音量 100 / 100 / 100%')) { $lacks += 'アクセシビリティ × 音 (遊ぶ人の音量) が入っていません' }
+        if ($gameLog.Contains('options.json) を読めません')) { $lacks += '遊ぶ人の設定 (options.json) を読めていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound += '。アクセシビリティを読んで効かせました'
+    }
     # ラグドールの見本: 骨のあるモデル (人形) を上げ、始めから崩れている人形 (全身) と、右腕だけ姿勢を追う人形の体を作った (game.log)。
     if ($t[2] -eq 'ragdoll_3d') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
@@ -147,6 +207,18 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。焼いたナビメッシュを読み、敵が道を見つけました'
+    }
+    # AI の見本: ルール (.rmai) を .rmpak から読み、見張りがプレイヤーを見て「追う」になり、仲間に知らせた。村人は「逃げる」(game.log)。
+    if ($t[2] -eq 'ai_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -notmatch 'AI: 「見張り」が状態「追う」になりました' -or $gameLog -notmatch 'AI: 「見張り」が仲間 1 体に知らせました' -or
+            $gameLog -notmatch 'AI: 「村人」が状態「逃げる」になりました') {
+            Write-Host "NG  $($t[2]): AI が見て、知らせて、状態を変えていません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。見張りが見て追い、仲間に知らせ、村人が逃げました'
     }
     # 地形の見本: 焼いた地形を .rmpak から読んで、区画を描いた。地形 × 物理 (つなぎ) が自動で入り、区画 16 個の高さの格子を
     # 物理に作った。スクリプト (TerrainWalker: RMTerrain.h・RMPhysics.h) のキャラクターが地面に立ち、光線が地面に当たった (game.log)。
@@ -198,6 +270,22 @@ foreach ($t in $templates) {
         }
         $sound = '。テンプレートのスクリプト (簡易移動・簡易カメラ) を Scripts.dll なしで走らせ、TPS のカメラが追い、プレイヤーが地面に立ちました'
     }
+    # 小さな星の見本 (重力の場 G2): 星 (重力の場: 点) の上で、簡易移動のプレイヤーが物理のキャラクターで星の面に立ち、
+    # 簡易カメラ (TPS) が追った (game.log)。
+    if ($t[2] -eq 'planet_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch '簡易カメラ: TPS で「プレイヤー」を追います') { $lacks += '簡易カメラが動いていません' }
+        if ($gameLog -notmatch '簡易移動: 「プレイヤー」が地面に立ちました') { $lacks += '簡易移動のプレイヤーが星に立っていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。重力の場 (点) の星の上で、簡易移動のプレイヤーが星の面に立ち、TPS のカメラが追いました'
+    }
     # 簡易操作 (2D) の見本: 最初のシーン (横から) で、テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を
     # Scripts.dll なしで走らせ、カメラがプレイヤーを追い、プレイヤーが物理のキャラクター (2D) で地面に立った (game.log)。
     if ($t[2] -eq 'easy_2d') {
@@ -215,6 +303,34 @@ foreach ($t in $templates) {
         }
         $sound = '。テンプレートのスクリプト (簡易移動 (2D 横から)・簡易カメラ (2D)) を Scripts.dll なしで走らせ、カメラが追い、プレイヤーが地面に立ちました'
     }
+    # ドット絵の見本: ゲームの設定の欄「ドットの画面」(プラグインが足すゲームの設定 "parts") が game.json に入り、2D の絵を
+    # 320 x 180 の小さな絵に描いて広げた (つなぎ ドット絵 × 2D が口に答えた。game.log)。
+    if ($t[2] -eq 'pixel_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        if ($gameLog -notmatch 'ドットの画面: 小さな絵 320 x 180 に描いて') {
+            Write-Host "NG  $($t[2]): ドットの画面 (320 x 180) で描いていません"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。ゲームの設定の「ドットの画面」で、2D の絵を 320 x 180 に描いて広げました'
+    }
+    # 小さな星の見本 (2D。重力の場 G4b): 円の星 (2D の重力の場: 点) の上で、簡易移動 (2D 横から) のプレイヤーが物理のキャラクター
+    # (2D) で星の面に立ち、簡易カメラ (2D) が追った (game.log)。
+    if ($t[2] -eq 'planet_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch '簡易カメラ \(2D\): 「プレイヤー」を追います') { $lacks += '簡易カメラ (2D) が動いていません' }
+        if ($gameLog -notmatch '簡易移動 \(2D 横から\): 「プレイヤー」が地面に立ちました') { $lacks += '簡易移動 (2D 横から) のプレイヤーが星に立っていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。2D の重力の場 (点) の円い星の上で、簡易移動 (2D 横から) のプレイヤーが星の面に立ち、簡易カメラ (2D) が追いました'
+    }
     # Tween の見本: 部品「動き」が Play で始まり、0.08 秒の「ぽんと出る箱」が終わった (TweenDone)。部品「動き」で動かす
     # 「動く床」(コライダーだけ) は、動かす間だけキネマティックの剛体になった (Tween × 物理) (game.log)。
     if ($t[2] -eq 'tween_3d') {
@@ -229,6 +345,39 @@ foreach ($t in $templates) {
             continue
         }
         $sound = '。部品「動き」が Play で始まって終わり (TweenDone)、動く床が動かす間だけキネマティックになりました'
+    }
+    # タイムラインの見本: 部品「タイムラインを流す」2 つが Play で流れ始め、0.05 秒の「ぽんと出る箱」が終わった (TimelineDone)。
+    # 書き出したゲームが .rmtimeline を .rmpak から読めた (game.log)。
+    if ($t[2] -eq 'timeline_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'タイムライン: 「タイムライン」が「Opening」を流し始めました \(トラック 4 本\)') { $lacks += 'Opening が流れ始めていません' }
+        if ($gameLog -notmatch 'タイムライン: 「ぽんと出る箱」の「Pop」が終わりました') { $lacks += 'Pop が終わっていません' }
+        if ($gameLog -match 'タイムライン: .*(読めません|見つかりません)') { $lacks += 'タイムラインのファイルか役の物が見つかりません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。部品「タイムラインを流す」が Play で流れ始め、短いタイムラインが終わりました (TimelineDone)'
+    }
+    # エフェクトの見本: 部品「エフェクト」が Play で出始め、0.05 秒の「ぽんと光る」が終わった (EffectDone)。
+    # 書き出したゲームが .rmeffect を .rmpak から読めた (game.log)。
+    if ($t[2] -eq 'effects_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if ($gameLog -notmatch 'エフェクト: 「魔法陣」が「MagicCircle」を出し始めました \(材料 2 個\)') { $lacks += 'MagicCircle が出始めていません' }
+        if ($gameLog -notmatch 'エフェクト: 「爆発」が「Explosion」を出し始めました \(材料 3 個\)') { $lacks += 'Explosion が出始めていません' }
+        if ($gameLog -notmatch 'エフェクト: 「ぽんと光る」の「Pop」が終わりました') { $lacks += 'Pop が終わっていません' }
+        if ($gameLog -match 'エフェクト.*(読めません|見つかりません)') { $lacks += 'エフェクトのファイルが見つかりません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。部品「エフェクト」が Play で出始め、くり返さないエフェクトが終わりました (EffectDone)'
     }
     # 乗り物の見本: 部品「乗り物」から Jolt の車 (VehicleConstraint) を作り、4 つのタイヤが床に着いた。テンプレートの
     # スクリプト「乗り物の操作」(プラグイン 乗り物 に一緒にコンパイルしたもの。Scripts.dll は無い) が車を運転し始めた (game.log)。
@@ -357,6 +506,35 @@ foreach ($t in $templates) {
         }
         $sound = '。デバッグコンソールが入り、スクリプトがコマンドを足して動かしました'
     }
+    # 実績の見本 (docs/ACHIEVEMENTS.md): ゲームの設定の「実績の一覧」が書き出しに入り、プラグイン 実績 がゲームに入った。
+    # 1 回目: 見本のスクリプト (AchievementSample。Scripts.dll) が rm::Achievements::Unlock で「first_clear」を取り、
+    # この PC の Saves に achievements.json を書いた。2 回目: その記録を読み、取ってあるので隠し実績「secret_room」を取った (game.log)。
+    if ($t[2] -eq 'achievements_sample') {
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $lacks = @()
+        if ($gameLog -notmatch 'プラグイン: rm_engine / achievements') { $lacks += '実績のプラグインがゲームに入っていません' }
+        if ($gameLog -notmatch '実績の見本: まだ何も取っていません') { $lacks += '1 回目が記録の無い所から始まっていません' }
+        if ($gameLog -notmatch '実績を取りました: first_clear') { $lacks += 'スクリプトの rm::Achievements::Unlock で first_clear を取っていません' }
+        if (-not (Test-Path $achievementsFile)) { $lacks += "記録 ($achievementsFile) を書いていません" }
+        if ($lacks.Count -eq 0) {
+            $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+            $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+            if ($r.ExitCode -ne 0) { $lacks += "2 回目の --smoke が失敗しました (終了コード $($r.ExitCode))" }
+            if ($gameLog -notmatch '実績の見本: 前の記録を読みました') { $lacks += '2 回目に前の記録を読んでいません' }
+            if ($gameLog -notmatch '実績を取りました: secret_room') { $lacks += '2 回目に隠し実績 secret_room を取っていません' }
+            $saved = if (Test-Path $achievementsFile) { [IO.File]::ReadAllText($achievementsFile, $utf8) } else { '' }
+            if (-not ($saved.Contains('first_clear') -and $saved.Contains('secret_room'))) { $lacks += '記録に first_clear と secret_room がありません' }
+        }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        if (Test-Path $achievementsFile) { Remove-Item -Force $achievementsFile }  # (この PC に検査の記録を残さない)
+        $sound = '。スクリプトが実績 first_clear を取ってこの PC に記録し、2 回目の起動でそれを読んで隠し実績 secret_room を取りました'
+    }
     # 書き出しの「デバッグコンソールを入れる」がオフ (既定) のゲームには、コンソールのコードが入らない (配るゲームでコマンドを打てない)。
     if ($t[2] -eq 'game') {
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
@@ -377,6 +555,99 @@ foreach ($t in $templates) {
             continue
         }
         $sound = "。2D のパーティクル $drawn 個をスプライトの間に描きました"
+    }
+    # ジャンルの見本 STG (ROADMAP 作る順 35): テンプレートのスクリプト (ジャンル: STG に一緒にコンパイルしたもの。Scripts.dll は
+    # 無い) が面を始め、最初の波の敵を Prefab から出し、自機が動き出した (game.log)。
+    if ($t[2] -eq 'stg_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch 'STG: 面を始めました \(波 10 個') { $lacks += 'STG のゲームが始まっていません' }
+        if ($gameLog -notmatch 'STG: 波 1 を出しました \(敵 5 体\)') { $lacks += '最初の波の敵を Prefab から出していません' }
+        if ($gameLog -notmatch 'STG の自機: 「自機」') { $lacks += 'STG の自機が動いていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (STG のゲーム・自機・敵) を Scripts.dll なしで走らせ、面を始めて最初の波の敵を Prefab から出しました'
+    }
+    # ジャンルの見本 パズル (箱押し): テンプレートのスクリプト (ジャンル: パズル) が面を文字から読み、壁・箱・自分を Prefab で並べた (game.log)。
+    if ($t[2] -eq 'puzzle_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '箱押し: 面 1「はじめの一歩」を始めました \(箱 1 個\)') { $lacks += '箱押しの面を並べていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (箱押しの盤) を Scripts.dll なしで走らせ、1 面を Prefab で並べました'
+    }
+    # ジャンルの見本 横アクション: テンプレートのスクリプト (ジャンル: 横アクション) が面を始め、自分が地面に立った (game.log)。
+    if ($t[2] -eq 'action_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '横アクション: 面を始めました \(残機 3・敵 \d+ 体・コイン \d+ 枚\)') { $lacks += '横アクションのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (横アクションのゲーム・敵・拾う物) を Scripts.dll なしで走らせ、面を始めました'
+    }
+    # ジャンルの見本 RPG: テンプレートのスクリプト (ジャンル: RPG) が始め、主人公の強さを出した (game.log)。
+    if ($t[2] -eq 'rpg_2d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch 'RPG: 始めました \(ゆうしゃ レベル 1・体力 30/30・20 G・薬 1\)') { $lacks += 'RPG のゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (RPG のゲーム・主人公・町の人) を Scripts.dll なしで走らせ、始めました'
+    }
+    # ジャンルの見本 レース: テンプレートのスクリプト (ジャンル: レース) が車とチェックポイントを数えて始めた (game.log)。
+    if ($t[2] -eq 'race_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch 'レース: 始めました \(車 4 台・3 周・チェックポイント 16 個\)') { $lacks += 'レースのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (レースのゲーム・レースの車) を Scripts.dll なしで走らせ、車 4 台で始めました'
+    }
+    # ジャンルの見本 3D アクション: テンプレートのスクリプト (ジャンル: 3D アクション) が雑魚を数えて始めた (game.log)。
+    if ($t[2] -eq 'action_3d') {
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), (New-Object System.Text.UTF8Encoding $false))
+        $lacks = @()
+        if (Test-Path (Join-Path $game 'Scripts.dll')) { $lacks += 'Scripts.dll が入っています (テンプレートのスクリプトだけのはず)' }
+        if ($gameLog -notmatch 'スクリプト: テンプレートのスクリプト \d+ 個') { $lacks += 'テンプレートのスクリプトを読んでいません' }
+        if ($gameLog -notmatch '3D アクション: 始めました \(体力 5・雑魚 6 体\)') { $lacks += '3D アクションのゲームが始まっていません' }
+        if ($lacks.Count -gt 0) {
+            Write-Host "NG  $($t[2]): $($lacks -join '・')"
+            Get-Content (Join-Path $game 'game.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 10 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+            continue
+        }
+        $sound = '。テンプレートのスクリプト (3D アクションのゲーム・敵・ボス) を Scripts.dll なしで走らせ、始めました'
     }
     $size = [Math]::Round($exe[0].Length / 1KB)
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
@@ -495,6 +766,275 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
             $failed++
         } else {
             Write-Host "OK  game_world_save: WriteWorld でセーブのファイルに世界を書き、ReadWorld でシーンを読み直して Player が x = 5 に戻りました"
+        }
+    }
+}
+
+# ヒットストップ (docs/NEXT_DESIGN.md 19-1): テンプレート 「ゲーム」 に、見本のスクリプト HitStopCheck と「回り続ける」を付けた Player と、
+# 「回り続ける」だけの Other を置いて書き出す。HitStopCheck は BeginPlay で rm::HitStop(self, 10 秒, 震え) を頼み、Tick で dt が 0
+# (止めている) のコマを数え、EndPlay で自分と Other の回った角度を game.log に書く: 止めた Player は回らず、Other は回る
+# (本物のスクリプトの DLL・時間の部分の版 2・書き出したゲームのシステムと震え)。
+$dir = Join-Path $work 'game_hitstop'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_hitstop: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $header = "#pragma once`n#include `"RM.h`"`n`nRM_SCRIPT(Label=`"HitStopCheck`")`nstruct HitStopCheck {`n    RM_TRANSIENT() int frames = 0;`n" +
+              "    RM_TRANSIENT() int stopped = 0;`n    void BeginPlay(rm::Entity self);`n    void Tick(rm::Entity self, float dt);`n" +
+              "    void EndPlay(rm::Entity self);`n};`n"
+    $source = "#include `"HitStopCheck.h`"`n#include `"RM3D.h`"`n#include <string>`n`n" +
+              "void HitStopCheck::BeginPlay(rm::Entity self) { rm::HitStop(self, 10.0f, {0.05f, 0.0f}); }`n`n" +
+              "void HitStopCheck::Tick(rm::Entity self, float dt) {`n    ++frames;`n    if (dt == 0.0f && rm::HitStopLeft(self) > 0.0f) ++stopped;`n}`n`n" +
+              "void HitStopCheck::EndPlay(rm::Entity self) {`n    const int mine = static_cast<int>(rm::Transform3D(self).Rotation().y);`n" +
+              "    const int other = static_cast<int>(rm::Transform3D(rm::Find(`"Other`")).Rotation().y);`n" +
+              "    rm::Log::Info(`"HitStopCheck: stopped `" + std::to_string(stopped) + `"/`" + std::to_string(frames) + `" spin `" + std::to_string(mine) +`n" +
+              "                  `" other `" + std::to_string(other));`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'HitStopCheck.h'), $header, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'HitStopCheck.cpp'), $source, $utf8)
+    $guid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    $spin = '{"type": "rm::game_x_3d::Spin", "data": {"degreesPerSecond": [0, 90, 0]}}'
+    $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 3, "entities": [{"id": 1, "parent": 0, "name": "Player", "active": true, "components": [' +
+             '{"type": "rm::space3d::Transform", "data": {}}, ' + $spin + ', {"type": "HitStopCheck", "data": {}}]}, ' +
+             '{"id": 2, "parent": 0, "name": "Other", "active": true, "components": [{"type": "rm::space3d::Transform", "data": {}}, ' + $spin + ']}]}'
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene'), $scene, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene.meta'), "{`"guid`": `"$guid`", `"name`": `"Main.rmscene`"}", $utf8)
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = @{ space = '3d' }; sceneList = [ordered]@{ scenes = @($guid); open = $guid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_hitstop: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $m = [regex]::Match($gameLog, 'HitStopCheck: stopped (\d+)/(\d+) spin (-?\d+) other (-?\d+)')
+        $ok = $r.ExitCode -eq 0 -and $m.Success -and [int]$m.Groups[2].Value -ge 1 -and $m.Groups[1].Value -eq $m.Groups[2].Value -and
+              [int]$m.Groups[3].Value -eq 0 -and [int]$m.Groups[4].Value -ge 1
+        if (-not $ok) {
+            Write-Host "NG  game_hitstop: 止めた物が止まっていないか、ほかの物まで止まっています (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_hitstop: rm::HitStop で止めた Player は $($m.Groups[2].Value) コマとも dt 0 で回らず、止めていない Other は $($m.Groups[4].Value) 度回りました"
+        }
+    }
+}
+
+# チェックポイント (docs/NEXT_DESIGN.md 19-2): テンプレート 「ゲーム」 に、タグ Player と見本のスクリプト CheckpointCheck を付けた Player と、
+# 部品「チェックポイント」を付けた Flag (x = 3、Y に 60 度回す) を置いて書き出す。CheckpointCheck は最初の Tick で Flag の所へ動き、
+# 通った知らせ (CheckpointReached) を受けると遠くへ動いてから rm::Checkpoint::Respawn(self) を呼び、Respawned を受けたときの位置と
+# 向きを EndPlay で game.log に書く (本物のスクリプトの DLL・サービス・イベント・書き出したゲームの PlaceInfo)。
+$dir = Join-Path $work 'game_checkpoint'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_checkpoint: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $header = "#pragma once`n#include `"RM.h`"`n`nRM_SCRIPT(Label=`"CheckpointCheck`")`nstruct CheckpointCheck {`n    RM_TRANSIENT() int frames = 0;`n" +
+              "    RM_TRANSIENT() int reached = 0;`n    RM_TRANSIENT() int respawned = 0;`n    RM_TRANSIENT() float x = -1;`n    RM_TRANSIENT() float turn = -1;`n" +
+              "    void Tick(rm::Entity self, float dt);`n    void OnEvent(rm::Entity self, const rm::Event& e);`n    void EndPlay(rm::Entity self);`n};`n"
+    $source = "#include `"CheckpointCheck.h`"`n#include `"RM3D.h`"`n#include <cmath>`n#include <string>`n`n" +
+              "void CheckpointCheck::Tick(rm::Entity self, float) {`n    if (frames++ == 0) rm::Transform3D(self).SetPosition({3, 0, 0});`n}`n`n" +
+              "void CheckpointCheck::OnEvent(rm::Entity self, const rm::Event& e) {`n" +
+              "    if (e.Is(`"CheckpointReached`")) {`n        ++reached;`n        rm::Transform3D(self).SetPosition({40, 0, 0});`n" +
+              "        if (!rm::Checkpoint::Respawn(self)) rm::Log::Warn(`"CheckpointCheck: Respawn failed`");`n    }`n" +
+              "    if (e.Is(`"Respawned`")) {`n        ++respawned;`n        x = rm::Transform3D(self).Position().x;`n        turn = rm::Transform3D(self).Rotation().y;`n    }`n}`n`n" +
+              "void CheckpointCheck::EndPlay(rm::Entity) {`n" +
+              "    rm::Log::Info(`"CheckpointCheck: reached `" + std::to_string(reached) + `" respawned `" + std::to_string(respawned) +`n" +
+              "                  `" x `" + std::to_string(std::lround(x * 10)) + `" turn `" + std::to_string(std::lround(turn)) +`n" +
+              "                  `" has `" + std::to_string(rm::Checkpoint::Reached() ? 1 : 0));`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'CheckpointCheck.h'), $header, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'CheckpointCheck.cpp'), $source, $utf8)
+    $guid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 3, "entities": [{"id": 1, "parent": 0, "name": "Player", "tag": "Player", "active": true, "components": [' +
+             '{"type": "rm::space3d::Transform", "data": {}}, {"type": "CheckpointCheck", "data": {}}]}, ' +
+             '{"id": 2, "parent": 0, "name": "Flag", "active": true, "components": [{"type": "rm::space3d::Transform", "data": {"position": [3, 0, 0], "rotation": [0, 60, 0]}}, ' +
+             '{"type": "rm::game_production::Checkpoint", "data": {}}]}]}'
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene'), $scene, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene.meta'), "{`"guid`": `"$guid`", `"name`": `"Main.rmscene`"}", $utf8)
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = @{ space = '3d' }; sceneList = [ordered]@{ scenes = @($guid); open = $guid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_checkpoint: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $m = [regex]::Match($gameLog, 'CheckpointCheck: reached (\d+) respawned (\d+) x (-?\d+) turn (-?\d+) has (\d)')
+        $ok = $r.ExitCode -eq 0 -and $m.Success -and $m.Groups[1].Value -eq '1' -and $m.Groups[2].Value -eq '1' -and
+              $m.Groups[3].Value -eq '30' -and $m.Groups[4].Value -eq '60' -and $m.Groups[5].Value -eq '1'
+        if (-not $ok) {
+            Write-Host "NG  game_checkpoint: チェックポイントを通らないか、戻す所が違います (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_checkpoint: Player が Flag を 1 回通って戻る場所にし、遠くから rm::Checkpoint::Respawn で x = 3・Y 60 度 (Flag の向き) に戻りました"
+        }
+    }
+}
+
+# フォトモード (docs/NEXT_DESIGN.md 19-3): テンプレート 「ゲーム」 に、カメラ (3D) と見本のスクリプト PhotoCheck を付けた Camera を置き、
+# ゲームの設定で「フォトモード」を使うにして書き出す。PhotoCheck は最初の Tick で rm::Photo::Enter・寄る 2 倍・Take・UI を隠すを呼び、
+# 入った後の dt が 0 (時間が止まる) のフレームと、PhotoTaken で届いたファイルを EndPlay で game.log に書く (本物のスクリプトの DLL・
+# サービス・書き出したゲームの描く所から写して PNG に書く)。写真はピクチャ\<ゲームの名前> に書かれるので、確かめた後で消す。
+$dir = Join-Path $work 'game_photo'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_photo: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $header = "#pragma once`n#include `"RM.h`"`n#include <string>`n`nRM_SCRIPT(Label=`"PhotoCheck`")`nstruct PhotoCheck {`n    RM_TRANSIENT() int frames = 0;`n" +
+              "    RM_TRANSIENT() int entered = 0;`n    RM_TRANSIENT() int events = 0;`n    RM_TRANSIENT() int taken = 0;`n    RM_TRANSIENT() int frozen = 0;`n" +
+              "    RM_TRANSIENT() std::string file;`n" +
+              "    void Tick(rm::Entity self, float dt);`n    void OnEvent(rm::Entity self, const rm::Event& e);`n    void EndPlay(rm::Entity self);`n};`n"
+    $source = "#include `"PhotoCheck.h`"`n`n" +
+              "void PhotoCheck::Tick(rm::Entity, float dt) {`n    if (frames++ == 0) {`n        entered = rm::Photo::Enter() ? 1 : 0;`n" +
+              "        rm::Photo::Set(rm::PhotoValue::Zoom, 2);`n        if (!rm::Photo::Take()) rm::Log::Warn(`"PhotoCheck: Take failed`");`n" +
+              "        rm::Photo::SetUiHidden(true);`n    } else if (dt == 0) {`n        ++frozen;`n    }`n}`n`n" +
+              "void PhotoCheck::OnEvent(rm::Entity, const rm::Event& e) {`n    if (e.Is(`"PhotoModeEntered`")) ++events;`n" +
+              "    if (e.Is(`"PhotoTaken`")) {`n        ++taken;`n        file = std::string(e.text);`n    }`n}`n`n" +
+              "void PhotoCheck::EndPlay(rm::Entity) {`n" +
+              "    rm::Log::Info(`"PhotoCheck: entered `" + std::to_string(entered) + `" events `" + std::to_string(events) + `" taken `" + std::to_string(taken) +`n" +
+              "                  `" frozen `" + std::to_string(frozen) + `" active `" + std::to_string(rm::Photo::Active() ? 1 : 0) + `" file `" + file + `"|`");`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'PhotoCheck.h'), $header, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'PhotoCheck.cpp'), $source, $utf8)
+    $guid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 3, "entities": [{"id": 1, "parent": 0, "name": "Camera", "active": true, "components": [' +
+             '{"type": "rm::space3d::Transform", "data": {"position": [0, 1, -5]}}, {"type": "rm::game_x_3d::Camera", "data": {}}, {"type": "PhotoCheck", "data": {}}]}, ' +
+             '{"id": 2, "parent": 0, "name": "Box", "active": true, "components": [{"type": "rm::space3d::Transform", "data": {}}]}]}'
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene'), $scene, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene.meta'), "{`"guid`": `"$guid`", `"name`": `"Main.rmscene`"}", $utf8)
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = [ordered]@{ space = '3d'; photoMode = @{ enabled = $true } }; sceneList = [ordered]@{ scenes = @($guid); open = $guid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_photo: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $photoDir = Join-Path ([Environment]::GetFolderPath('MyPictures')) $exe[0].BaseName
+        $hadDir = Test-Path $photoDir
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $m = [regex]::Match($gameLog, 'PhotoCheck: entered (\d+) events (\d+) taken (\d+) frozen (\d+) active (\d) file ([^|]*)\|')
+        $file = if ($m.Success) { $m.Groups[6].Value } else { '' }
+        $png = $false
+        if ($file -ne '' -and (Test-Path -LiteralPath $file)) {
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $png = $bytes.Length -gt 24 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4E -and $bytes[3] -eq 0x47
+            $inPictures = [IO.Path]::GetDirectoryName($file) -eq $photoDir
+            Remove-Item -LiteralPath $file -Force
+            if (-not $hadDir -and (Test-Path $photoDir) -and @(Get-ChildItem $photoDir -Force).Count -eq 0) { Remove-Item $photoDir -Force }
+            $png = $png -and $inPictures
+        }
+        $ok = $r.ExitCode -eq 0 -and $m.Success -and $m.Groups[1].Value -eq '1' -and $m.Groups[2].Value -eq '1' -and $m.Groups[3].Value -eq '1' -and
+              [int]$m.Groups[4].Value -ge 1 -and $m.Groups[5].Value -eq '1' -and $png
+        if (-not $ok) {
+            Write-Host "NG  game_photo: フォトモードに入れないか、写真を撮れません (終了コード $($r.ExitCode)・PNG $png)"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_photo: rm::Photo::Enter で時間が止まり ($($m.Groups[4].Value) フレーム dt 0)、Take でピクチャ\$($exe[0].BaseName) に PNG を書きました (確かめた後で消しました)"
+        }
+    }
+}
+
+# データのアセット (docs/NEXT_DESIGN.md 19-4): テンプレート 「ゲーム」 に、スクリプトの RM_STRUCT Item と、rm::DataRef<Item> の欄を持つ
+# 見本のスクリプト DataCheck を書き、Assets/Data に Sword.rmdata (DataCheck の欄が名指す) と Shield.rmdata (どこからも名指されない) を
+# 置いて書き出す。DataCheck は BeginPlay で DataRef::Get・rm::Data::All・Find("Shield")・NameOf を game.log に書く (本物のスクリプトの
+# DLL の RmDataTypes・名指されないデータも書き出しに入る・書き出したゲームの読み取り)。
+$dir = Join-Path $work 'game_data'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_production', 'game', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  game_data: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $scripts = Join-Path $dir 'Project\Assets\Scripts'
+    $header = "#pragma once`n#include `"RM.h`"`n#include <string>`n`nRM_STRUCT(Label=`"Item`")`nstruct Item {`n    RM_PROPERTY(Edit) int price = 1;`n" +
+              "    RM_PROPERTY(Edit) std::string title;`n};`n`nRM_SCRIPT(Label=`"DataCheck`")`nstruct DataCheck {`n    RM_PROPERTY(Edit) rm::DataRef<Item> item;`n" +
+              "    void BeginPlay(rm::Entity self);`n};`n"
+    $source = "#include `"DataCheck.h`"`n`n" +
+              "void DataCheck::BeginPlay(rm::Entity) {`n    const Item* a = item.Get();`n    const Item* s = rm::Data::Find<Item>(`"Shield`");`n" +
+              "    rm::Log::Info(`"DataCheck: get `" + std::to_string(a ? a->price : -1) + `" title `" + (a ? a->title : std::string(`"-`")) +`n" +
+              "                  `" all `" + std::to_string(rm::Data::All<Item>().size()) + `" shield `" + std::to_string(s ? s->price : -1) +`n" +
+              "                  `" name `" + rm::Data::NameOf(a));`n}`n"
+    [IO.File]::WriteAllText((Join-Path $scripts 'DataCheck.h'), $header, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scripts 'DataCheck.cpp'), $source, $utf8)
+    $data = Join-Path $dir 'Project\Assets\Data'
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $sword = [Guid]::NewGuid().ToString('N')
+    $shield = [Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText((Join-Path $data 'Sword.rmdata'), '{"kind": "rm_engine.data", "format": 1, "type": "Item", "data": {"price": 120, "title": "Sword"}}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $data 'Sword.rmdata.meta'), "{`"guid`": `"$sword`", `"name`": `"Sword.rmdata`"}", $utf8)
+    [IO.File]::WriteAllText((Join-Path $data 'Shield.rmdata'), '{"kind": "rm_engine.data", "format": 1, "type": "Item", "data": {"price": 80}}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $data 'Shield.rmdata.meta'), "{`"guid`": `"$shield`", `"name`": `"Shield.rmdata`"}", $utf8)
+    $guid = [Guid]::NewGuid().ToString('N')
+    $scenes = Join-Path $dir 'Project\Assets\Scenes'
+    New-Item -ItemType Directory -Force $scenes | Out-Null
+    $scene = '{"kind": "rm_engine.scene", "format": 2, "nextId": 2, "entities": [{"id": 1, "parent": 0, "name": "Shop", "active": true, "components": [' +
+             '{"type": "rm::space3d::Transform", "data": {}}, {"type": "DataCheck", "data": {"item": "' + $sword + '"}}]}]}'
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene'), $scene, $utf8)
+    [IO.File]::WriteAllText((Join-Path $scenes 'Main.rmscene.meta'), "{`"guid`": `"$guid`", `"name`": `"Main.rmscene`"}", $utf8)
+    $doc = [IO.File]::ReadAllText($rmpf, $utf8) | ConvertFrom-Json
+    $entry = [ordered]@{ author = 'rm_engine'; plugin = 'game_production'; software = 'game';
+                         data = [ordered]@{ settings = @{ space = '3d' }; sceneList = [ordered]@{ scenes = @($guid); open = $guid } } }
+    $doc | Add-Member -NotePropertyName softwareData -NotePropertyValue @($entry) -Force
+    [IO.File]::WriteAllText($rmpf, ($doc | ConvertTo-Json -Depth 20), $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1 -or -not (Test-Path (Join-Path $game 'Scripts.dll'))) {
+        Write-Host "NG  game_data: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $m = [regex]::Match($gameLog, 'DataCheck: get (-?\d+) title (\S+) all (\d+) shield (-?\d+) name (\S*)')
+        $ok = $r.ExitCode -eq 0 -and $m.Success -and $m.Groups[1].Value -eq '120' -and $m.Groups[2].Value -eq 'Sword' -and
+              $m.Groups[3].Value -eq '2' -and $m.Groups[4].Value -eq '80' -and $m.Groups[5].Value -eq 'Sword'
+        if (-not $ok) {
+            Write-Host "NG  game_data: データのアセットを読めないか、値が違います (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  game_data: DataRef<Item> で Sword (120) を読み、名指されない Shield も入って rm::Data::All が 2 つ・Find(`"Shield`") が 80 でした"
         }
     }
 }

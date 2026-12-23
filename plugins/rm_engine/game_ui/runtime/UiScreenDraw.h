@@ -10,6 +10,7 @@
 #include "rm_engine/game_ui/runtime/UiRenderer.h"
 
 #include <memory>
+#include <optional>
 
 namespace rm::game_ui {
 
@@ -21,6 +22,13 @@ private:
     UiRenderer renderer_;
     LanguageView language_;  // 文字の表のキーを引く表と言語
     bool wasPlaying_ = false;  // 前に描いたときの ScreenDrawFrame::playing (Play の始まりと終わりを見分ける)
+    // 絵を先に用意したシーン (エンティティの数と最初と最後の id。変わったら: 別のシーン・物が増えた。UiRenderer::Preload)。
+    struct Seen {
+        size_t count = 0;
+        int first = 0, last = 0;
+        bool operator==(const Seen&) const = default;
+    };
+    std::optional<Seen> preloaded_;
 };
 
 std::unique_ptr<game_production::ScreenDrawer> CreateUiScreenDrawer();

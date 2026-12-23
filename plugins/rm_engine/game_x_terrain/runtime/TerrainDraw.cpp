@@ -1,5 +1,6 @@
 #include "rm_engine/game_x_terrain/runtime/TerrainDraw.h"
 
+#include "base/BackgroundQueue.h"
 #include "base/Log.h"
 #include "base/Profiler.h"
 #include "core/asset/ImportSettings.h"
@@ -20,12 +21,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
 #include <deque>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +47,61 @@ constexpr int kGrassBlocks = 4;
 // 葉の束 (草の「葉」) の細かさ: 葉 1 枚の段の数と、その細かさで描く距離 (四角まで m。最後は描く距離まで)。
 constexpr int kBladeSegments[3] = {4, 2, 1};
 constexpr float kBladeLodMeters[2] = {10.f, 30.f};
+// 草木の生やす場所を作る作業スレッドの数 (PlantJob)。
+constexpr unsigned kPlantThreads = 2;
+
+// 区画 1 つ・種類 1 つの草木の生やす場所を作る作業 (作業スレッドで。大きい区画の細かい草は 1 つで数十 ms かかり、カメラが
+// 動くと Play のコマが時々 40 ms を超えた - docs/FIX_LIST.md 5)。入力は主のスレッドが入れる (地形は区画の「変えない写し」を
+// 並べた写し: 筆と同時でも読める - TerrainStore.h)。出力は作業スレッドが書き、終わったら done を立てる。GPU に置くのは主のスレッド。
+struct PlantJob {
+    std::shared_ptr<const terrain::TerrainData> terrain;
+    terrain::FoliageFile kind;
+    int cx = 0, cz = 0, id = 0, thin = 0;
+    float amount = 1;
+    bool tree = false;
+    uint64_t key = 0;
+    // 出力: 生やす場所 (乱数の順) とその箱。草は区画を kGrassBlocks x kGrassBlocks の四角に分けた GPU に置く列 (四角の中も乱数の順)
+    // とその箱、木は遠い木の板の列 (parts[0])。
+    std::vector<terrain::PlantPlace> places;
+    Vec3 lo{}, hi{};
+    std::array<std::vector<space3d::BundlePlace>, kGrassBlocks * kGrassBlocks> parts;
+    std::array<Vec3, kGrassBlocks * kGrassBlocks> partLo{}, partHi{};
+    std::atomic<bool> done{false};
+};
+
+// PlantJob の中身を作る (作業スレッドで。地形の写しと種類の写しだけを読む)。
+void MakePlants(PlantJob& j) {
+    const terrain::TerrainData& t = *j.terrain;
+    j.places = terrain::ScatterChunk(t, j.cx, j.cz, j.id, j.kind, j.amount, j.thin);
+    constexpr float kHuge = std::numeric_limits<float>::max(), kLow = std::numeric_limits<float>::lowest();
+    j.lo = {kHuge, kHuge, kHuge};
+    j.hi = {kLow, kLow, kLow};
+    for (const terrain::PlantPlace& q : j.places) {
+        j.lo = {std::min(j.lo.x, q.x), std::min(j.lo.y, q.y), std::min(j.lo.z, q.z)};
+        j.hi = {std::max(j.hi.x, q.x), std::max(j.hi.y, q.y), std::max(j.hi.z, q.z)};
+    }
+    if (j.tree) {
+        j.parts[0].reserve(j.places.size());
+        for (const terrain::PlantPlace& q : j.places) j.parts[0].push_back({q.x, q.y, q.z, q.yaw, q.scale});
+        return;
+    }
+    // 草: 区画の四角ごとに分ける。`tint`: 種類の「色のばらつき」(1 本ずつの色の掛け算: terrain::PlantTint)。
+    const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
+    const Vec3 corner = terrain::ChunkCorner(t, j.cx, j.cz);
+    j.partLo.fill({kHuge, kHuge, kHuge});
+    j.partHi.fill({kLow, kLow, kLow});
+    for (const terrain::PlantPlace& q : j.places) {
+        const int bx = std::clamp(static_cast<int>((q.x - corner.x) / span * kGrassBlocks), 0, kGrassBlocks - 1);
+        const int bz = std::clamp(static_cast<int>((q.z - corner.z) / span * kGrassBlocks), 0, kGrassBlocks - 1);
+        const size_t i = static_cast<size_t>(bz * kGrassBlocks + bx);
+        const Vec3 c = terrain::PlantTint(q.x, q.z, j.kind.colorVariation);
+        j.parts[i].push_back({q.x, q.y, q.z, q.yaw, q.scale, c.x, c.y, c.z});
+        Vec3& bl = j.partLo[i];
+        Vec3& bh = j.partHi[i];
+        bl = {std::min(bl.x, q.x), std::min(bl.y, q.y), std::min(bl.z, q.z)};
+        bh = {std::max(bh.x, q.x), std::max(bh.y, q.y), std::max(bh.z, q.z)};
+    }
+}
 
 // 板 2 枚を十字に組んだ形 (幅 w・高さ h。根元が原点・上が +Y)。法線は上向き (どちらの面も同じ明るさ)。
 space3d::MeshData BoardMesh(float w, float h) {
@@ -79,8 +137,8 @@ public:
             bladeColors_.reset();
             bladeColorsTold_ = false;
             for (auto& [id, k] : kinds_) {
-                for (auto& m : k.tuft) m.reset();
-                for (auto& m : k.coarse) m.reset();
+                for (auto& row : k.tuft) for (auto& m : row) m.reset();
+                for (auto& row : k.coarse) for (auto& m : row) m.reset();
                 k.tuftW = k.tuftH = 0;
                 k.tuftBlades = 0;
                 k.impostor.reset();
@@ -180,6 +238,7 @@ private:
                 Vec3 lo{}, hi{};
             };
             std::vector<Block> blocks;
+            std::shared_ptr<PlantJob> job;  // 作業スレッドに頼んだ作り直し (null: 頼んでいない)
         };
         std::unordered_map<uint64_t, Plants> plants;
     };
@@ -192,9 +251,12 @@ private:
         double checkedAt = 0, usedAt = 0, waitingSince = -1;
         std::shared_ptr<const space3d::GpuMesh> board;  // 板の形 (boardW x boardH)
         float boardW = 0, boardH = 0;
-        // 草の「葉」の束 (terrain::GrassTuftMesh。kBladeSegments の細かさごと: tuftW x tuftH・tuftBlades 枚)。
-        std::array<std::shared_ptr<const space3d::GpuMesh>, 3> tuft;
-        std::array<std::shared_ptr<const space3d::GpuMesh>, terrain::kMaxGrassThin> coarse;  // 粗い草の束 (段 1 ..)
+        // 草の「葉」の束 (terrain::GrassTuftMesh。葉を減らす量 (terrain::GrassBladeCut) と kBladeSegments の細かさごと:
+        // tuftW x tuftH・葉は terrain::GrassLodBlades 枚)。[0][0] (一番近い) は量によらず同じで、いつも作る。ほかは使うときに作る
+        // (TuftOf / CoarseOf)。
+        std::array<std::array<std::shared_ptr<const space3d::GpuMesh>, 3>, 3> tuft;
+        std::array<std::array<std::shared_ptr<const space3d::GpuMesh>, terrain::kMaxGrassThin>, 3> coarse;  // 粗い草の束 (段 1 ..)
+        bool tuftTold = false;  // 上げられないことを記録に書いた
         float tuftW = 0, tuftH = 0, tuftThick = 0;
         int tuftBlades = 0;
         bool blades = false;  // このフレームの形は葉の束 (遠いほど tuft の粗いもの)
@@ -324,18 +386,20 @@ private:
                     k.tuftH = h;
                     k.tuftBlades = n;
                     k.tuftThick = kind.bladeThickness;
-                    std::string err;
-                    for (size_t l = 0; l < k.tuft.size(); ++l) {
-                        if (k.tuft[l]) retired_.push_back(std::move(k.tuft[l]));
-                        k.tuft[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, kBladeSegments[l], kind.bladeThickness), &err);
+                    for (auto& row : k.tuft) {
+                        for (auto& m : row) {
+                            if (m) retired_.push_back(std::move(m));
+                        }
                     }
-                    for (size_t l = 0; l < k.coarse.size(); ++l) {
-                        if (k.coarse[l]) retired_.push_back(std::move(k.coarse[l]));
-                        k.coarse[l] = f.renderer.Upload(terrain::GrassTuftMesh(w, h, n, 1, kind.bladeThickness, static_cast<float>(2u << l)), &err);
+                    for (auto& row : k.coarse) {
+                        for (auto& m : row) {
+                            if (m) retired_.push_back(std::move(m));
+                        }
                     }
-                    if (!k.tuft[0]) log::Warn("草の葉を GPU に上げられません: {}", err);
+                    k.tuftTold = false;
+                    TuftOf(f.renderer, k, terrain::GrassBladeCut::None, 0);
                 }
-                k.mesh = k.tuft[0];
+                k.mesh = k.tuft[0][0];
                 k.blades = true;
                 space3d::DrawMaterial m;
                 m.color = {space3d::ScreenToLinear(kind.bladeColor.r), space3d::ScreenToLinear(kind.bladeColor.g), space3d::ScreenToLinear(kind.bladeColor.b), 1};
@@ -386,39 +450,70 @@ private:
         return bladeColors_;
     }
 
-    // 草の置き場所を区画の四角ごとに分けて GPU に置く (四角の中も乱数の順のまま: 遠い四角は先頭から一部だけ描く)。
-    std::vector<Built::Plants::Block> GrassBlocks(const game_x_3d::WorldMeshesFrame& f, const terrain::TerrainData& t, int cx, int cz,
-                                                  const std::vector<terrain::PlantPlace>& places) {
-        const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
-        const Vec3 corner = terrain::ChunkCorner(t, cx, cz);
-        std::array<std::vector<space3d::BundlePlace>, kGrassBlocks * kGrassBlocks> parts;
-        std::vector<Built::Plants::Block> out(parts.size());
-        for (Built::Plants::Block& bl : out) {
-            bl.lo = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-            bl.hi = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+    // 作業スレッドが作った生やす場所 (PlantJob) を使う: 前の物を外し、GPU に置く (草は区画の四角ごと・木は遠い木の板の列)。
+    void UsePlants(const game_x_3d::WorldMeshesFrame& f, Built::Plants& p, PlantJob& j) {
+        RM_PROFILE("地形の草木: GPU に置く", profile::Category::Draw);
+        p.key = j.key;
+        p.built = true;
+        p.thin = j.thin;
+        p.places = std::move(j.places);
+        p.lo = j.lo;
+        p.hi = j.hi;
+        if (p.gpu) retiredPlaces_.push_back(std::move(p.gpu));
+        for (Built::Plants::Block& bl : p.blocks) retiredPlaces_.push_back(std::move(bl.gpu));
+        p.blocks.clear();
+        if (p.places.empty()) return;
+        std::string err;
+        if (j.tree) {
+            p.gpu = f.renderer.UploadPlaces(j.parts[0], &err);
+            if (!p.gpu) log::Warn("草の置き場所を GPU に置けません: {}", err);
+            return;
         }
-        for (const terrain::PlantPlace& q : places) {
-            const int bx = std::clamp(static_cast<int>((q.x - corner.x) / span * kGrassBlocks), 0, kGrassBlocks - 1);
-            const int bz = std::clamp(static_cast<int>((q.z - corner.z) / span * kGrassBlocks), 0, kGrassBlocks - 1);
-            const size_t i = static_cast<size_t>(bz * kGrassBlocks + bx);
-            parts[i].push_back({q.x, q.y, q.z, q.yaw, q.scale});
-            Built::Plants::Block& bl = out[i];
-            bl.lo = {std::min(bl.lo.x, q.x), std::min(bl.lo.y, q.y), std::min(bl.lo.z, q.z)};
-            bl.hi = {std::max(bl.hi.x, q.x), std::max(bl.hi.y, q.y), std::max(bl.hi.z, q.z)};
+        for (size_t i = 0; i < j.parts.size(); ++i) {
+            if (j.parts[i].empty()) continue;
+            Built::Plants::Block bl;
+            bl.gpu = f.renderer.UploadPlaces(j.parts[i], &err);
+            if (!bl.gpu) {
+                log::Warn("草の置き場所を GPU に置けません: {}", err);
+                continue;
+            }
+            bl.count = static_cast<uint32_t>(j.parts[i].size());
+            bl.lo = j.partLo[i];
+            bl.hi = j.partHi[i];
+            p.blocks.push_back(std::move(bl));
         }
-        for (size_t i = 0; i < parts.size(); ++i) {
-            if (parts[i].empty()) continue;
-            std::string err;
-            out[i].gpu = f.renderer.UploadPlaces(parts[i], &err);
-            out[i].count = out[i].gpu ? static_cast<uint32_t>(parts[i].size()) : 0;
-            if (!out[i].gpu) log::Warn("草の置き場所を GPU に置けません: {}", err);
-        }
-        std::erase_if(out, [](const Built::Plants::Block& bl) { return !bl.gpu; });
-        return out;
     }
 
-    // 1 つの部品の地形の草木: 種類ごと・描く距離の中の区画ごとに、生やす場所 (無い・古い: 作る。エディターは区画のメッシュと
-    // 同じ時間の中で) から、木は MeshDraw、草は草の束。遠い区画は先頭から一部だけ。
+    // 葉の束: 葉を減らす量 `cut`・細かさの段 `lod` (0..2: kBladeSegments) の物 (無ければ作って GPU に上げる)。null: 上げられない。
+    const space3d::GpuMesh* TuftOf(space3d::Renderer& renderer, Kind& k, terrain::GrassBladeCut cut, int lod) {
+        lod = std::clamp(lod, 0, 2);
+        const size_t c = lod == 0 ? 0 : static_cast<size_t>(cut);  // (一番近い段は量によらず同じ)
+        auto& slot = k.tuft[c][static_cast<size_t>(lod)];
+        if (!slot) {
+            const int n = terrain::GrassLodBlades(k.tuftBlades, lod, cut);
+            std::string err;
+            slot = renderer.Upload(terrain::GrassTuftMesh(k.tuftW, k.tuftH, n, kBladeSegments[lod], k.tuftThick * terrain::GrassLodWiden(k.tuftBlades, n)), &err);
+            if (!slot && !k.tuftTold) log::Warn("草の葉を GPU に上げられません: {}", err);
+            k.tuftTold = k.tuftTold || !slot;
+        }
+        return slot.get();
+    }
+    // 粗い草の束 (段 `level` 1..kMaxGrassThin): 葉を減らす量 `cut` の、一番遠い細かさの段 (2) の葉の数で。
+    const space3d::GpuMesh* CoarseOf(space3d::Renderer& renderer, Kind& k, terrain::GrassBladeCut cut, int level) {
+        level = std::clamp(level, 1, terrain::kMaxGrassThin);
+        auto& slot = k.coarse[static_cast<size_t>(cut)][static_cast<size_t>(level - 1)];
+        if (!slot) {
+            const int n = terrain::GrassLodBlades(k.tuftBlades, 2, cut);
+            std::string err;
+            slot = renderer.Upload(terrain::GrassTuftMesh(k.tuftW, k.tuftH, n, 1, k.tuftThick * terrain::GrassLodWiden(k.tuftBlades, n), static_cast<float>(2u << (level - 1))), &err);
+            if (!slot && !k.tuftTold) log::Warn("草の葉を GPU に上げられません: {}", err);
+            k.tuftTold = k.tuftTold || !slot;
+        }
+        return slot.get();
+    }
+
+    // 1 つの部品の地形の草木: 種類ごと・描く距離の中の区画ごとに、生やす場所 (無い・古い: 作業スレッドに頼み、できるまでは前の
+    // 場所のまま描く。近い区画から作る) から、木は MeshDraw、草は草の束。遠い区画は先頭から一部だけ。
     void Foliage(const game_x_3d::WorldMeshesFrame& f, const StoredTerrain& s, Built& b, Vec3 origin, const TerrainRenderer& tr,
                  std::vector<space3d::MeshDraw>& out, std::vector<space3d::BundleDraw>& bundles) {
         const terrain::TerrainData& t = s.data;
@@ -427,6 +522,8 @@ private:
         const terrain::LodView view = terrain::MakeLodView(f.view, f.projection, f.viewHeight, tr.detail);
         const float span = t.size.cell * static_cast<float>(terrain::kChunkCells);
         const terrain::GrassSway sway = terrain::SwayOf(terrain::GrassWind(game_x_3d::WindOf(f.registry, f.scene), tr.grassWind, tr.grassWindDirection), tr.grassSway);
+        const terrain::GrassBladeCut cut = GrassCutOf(tr.grassFewerFar, f.grass);  // (遠くの草の葉を減らす量)
+        std::shared_ptr<const terrain::TerrainData> snapshot;  // 作業スレッドに渡す地形の写し (頼むときに 1 つ作る)
         space3d::Mat4 place;  // 地形の空間 -> ワールド (場所だけ)
         place.m[3][0] = origin.x;
         place.m[3][1] = origin.y;
@@ -461,37 +558,39 @@ private:
                 const uint64_t key = terrain::ChunkMeshKey(t, cx, cz) ^ (k->hash * 0x9E3779B97F4A7C15ull) ^ std::bit_cast<uint32_t>(amount);
                 // 粗い草の段: 区画の一番近い所の段で作る (遠い区画は少しだけ作る)。近づいて足りない・2 段以上離れて余る: 作り直す。
                 const int thin = k->blades ? terrain::GrassThinLevel(d, tr.grassCoarseFrom) : 0;
-                if (!p.built || p.key != key || thin < p.thin || thin > p.thin + 1) {
-                    // (ゲームも時間で区切る: 起動の 1 フレームで全部の区画に生やすと 10 秒を超え、窓が「応答なし」になった。
-                    // 生えるのが数フレーム遅れるだけ。2026-12-07)
-                    if (OverBudget()) {
-                        pending_ = true;
-                        if (!p.built) continue;  // (前の場所のまま描く)
+                // 作業スレッドが作り終えた: GPU に置く (コマの時間を使い切っていれば次のコマに)。頼んだ後に地形・段が変わっていても
+                // 前の物より新しいので使い、下でもう一度頼む (筆で塗っている間も草が付いてくる)。
+                if (p.job && p.job->done.load(std::memory_order_acquire)) {
+                    if (!p.built || !OverBudget()) {
+                        UsePlants(f, p, *p.job);
+                        p.job.reset();
                     } else {
-                        p.key = key;
-                        p.built = true;
-                        p.thin = thin;
-                        p.places = terrain::ScatterChunk(t, cx, cz, fo.id, kind, amount, thin);
-                        if (p.gpu) retiredPlaces_.push_back(std::move(p.gpu));
-                        for (Built::Plants::Block& bl : p.blocks) retiredPlaces_.push_back(std::move(bl.gpu));
-                        p.blocks.clear();
-                        p.lo = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-                        p.hi = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
-                        for (const terrain::PlantPlace& q : p.places) {
-                            p.lo = {std::min(p.lo.x, q.x), std::min(p.lo.y, q.y), std::min(p.lo.z, q.z)};
-                            p.hi = {std::max(p.hi.x, q.x), std::max(p.hi.y, q.y), std::max(p.hi.z, q.z)};
-                        }
-                        if (!p.places.empty() && !tree) {
-                            p.blocks = GrassBlocks(f, t, cx, cz, p.places);
-                        } else if (!p.places.empty()) {  // (木: 遠い木の板)
-                            std::vector<space3d::BundlePlace> gpu;
-                            gpu.reserve(p.places.size());
-                            for (const terrain::PlantPlace& q : p.places) gpu.push_back({q.x, q.y, q.z, q.yaw, q.scale});
-                            std::string err;
-                            p.gpu = f.renderer.UploadPlaces(gpu, &err);
-                            if (!p.gpu) log::Warn("草の置き場所を GPU に置けません: {}", err);
-                        }
+                        pending_ = true;
                     }
+                }
+                if (!p.built || p.key != key || thin < p.thin || thin > p.thin + 1) {
+                    // (区画 1 つで数十 ms かかることがある: 作業スレッドで。生えるのが数フレーム遅れるだけ。前は主のスレッドで作り、
+                    // 時間で区切っても 1 つの区画がコマを 40 ms にした - docs/FIX_LIST.md 5)
+                    pending_ = true;
+                    if (!p.job) {
+                        if (!snapshot) snapshot = std::make_shared<const terrain::TerrainData>(t);
+                        auto job = std::make_shared<PlantJob>();
+                        job->terrain = snapshot;
+                        job->kind = kind;
+                        job->cx = cx;
+                        job->cz = cz;
+                        job->id = fo.id;
+                        job->thin = thin;
+                        job->amount = amount;
+                        job->tree = tree;
+                        job->key = key;
+                        p.job = job;
+                        plantJobs_.Post(d, [job] {
+                            MakePlants(*job);
+                            job->done.store(true, std::memory_order_release);
+                        });
+                    }
+                    if (!p.built) continue;  // (前の場所のまま描く)
                 }
                 const uint32_t n = terrain::FarCount(static_cast<uint32_t>(p.places.size()), d, distance);
                 if (n == 0) continue;
@@ -535,9 +634,8 @@ private:
                         if (count == 0) continue;
                         const space3d::GpuMesh* mesh = k->mesh.get();
                         if (k->blades) {
-                            const size_t lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
-                            if (k->tuft[lod]) mesh = k->tuft[lod].get();
-                            if (level > 0 && k->coarse[static_cast<size_t>(level - 1)]) mesh = k->coarse[static_cast<size_t>(level - 1)].get();
+                            const int lod = gap < kBladeLodMeters[0] ? 0 : gap < kBladeLodMeters[1] ? 1 : 2;
+                            if (const space3d::GpuMesh* m = level > 0 ? CoarseOf(f.renderer, *k, cut, level) : TuftOf(f.renderer, *k, cut, lod)) mesh = m;
                         }
                         const float wide = level > 0 ? side * static_cast<float>(1 << level) : side;  // (粗い束は広い)
                         space3d::BundleDraw bd;
@@ -859,10 +957,20 @@ private:
     space3d::TextureRef bladeColors_;  // 草の葉の色の絵 (BladeColors)
     bool bladeColorsTold_ = false;     // (作れなかった: もう作らない)
     std::chrono::steady_clock::time_point start_;
+    BackgroundQueue plantJobs_{kPlantThreads};  // 草木の生やす場所を作る (PlantJob)
 };
 
 }  // namespace
 
 std::unique_ptr<game_x_3d::WorldMeshes> CreateTerrainMeshes() { return std::make_unique<TerrainMeshes>(); }
+
+terrain::GrassBladeCut GrassCutOf(bool fewerFar, game_x_3d::GraphicsQuality grass) {
+    if (!fewerFar) return terrain::GrassBladeCut::None;
+    switch (grass) {
+        case game_x_3d::GraphicsQuality::High: return terrain::GrassBladeCut::None;
+        case game_x_3d::GraphicsQuality::Low: return terrain::GrassBladeCut::More;
+        default: return terrain::GrassBladeCut::Some;
+    }
+}
 
 }  // namespace rm::game_x_terrain

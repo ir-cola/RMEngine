@@ -71,6 +71,10 @@ struct Component {
     reflect::Object value;     // 今その型が出ていないときは空
     reflect::Unknowns unknowns;  // "data" の中にある、新しいバージョンのキー
     json::Value raw;           // 読んだままの部品 (知らないキー - 型が出ていないときは全部)
+    // エンティティの中で重ならない、変わらない番号 (付けた順に 1, 2, 3 …。消しても詰めない。"key" に保存)。
+    // コピー・貼り付け・Prefab から作ったものは同じ番号を写す: Prefab の上書きは、どの部品かをこれで覚える
+    // (並べ替えたり、同じ型の前の部品を消したりしてもずれない。NEXT_DESIGN 2 章)。0: まだ無い (読むときに振る)。
+    uint32_t key = 0;
 
     bool Known() const { return !value.Empty(); }
 };

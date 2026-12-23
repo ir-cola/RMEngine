@@ -6,6 +6,7 @@
 #include "rm_engine/game_dialog/runtime/Dialog.h"
 #include "rm_engine/game_production/runtime/PlayServices.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,6 +37,12 @@ public:
     // 今止まっている行 (テスト・デバッグ。-1: 会話していない)。
     int Line() const { return running_ ? stop_.line : -1; }
     bool Typing() const { return running_ && stop_.kind == DialogStopKind::Say && shown_ < total_; }
+    // 出した行の数 (この Play で。新しい行を出すたびに 1 増える) と、一番新しい行の文・話す人・その会話の窓の「字幕でも出す」
+    // (プラグイン「アクセシビリティ」のつなぎが読んで字幕に出す)。
+    uint64_t Said() const { return said_; }
+    const std::string& SaidText() const { return full_; }
+    const std::string& SaidName() const { return saidName_; }
+    bool SaidAsSubtitle() const { return saidSubtitle_; }
 
 private:
     void Advance(game_production::ScriptWorld& world, int from);
@@ -61,6 +68,9 @@ private:
     int lastChoice_ = -1;
     std::vector<int> buttonOption_;  // 選択肢のボタンごとの選択肢の番号 (-1: 出していない)
     std::string log_;
+    uint64_t said_ = 0;
+    std::string saidName_;
+    bool saidSubtitle_ = false;
 };
 
 std::unique_ptr<game_production::PlayService> CreateDialogService(const game_production::PlayHost& host);

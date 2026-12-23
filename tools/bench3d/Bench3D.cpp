@@ -8,10 +8,13 @@
 //   mesh:  同じメッシュのモデル 1000 個 (MeshDraw: 三角形 480 個の球、マテリアル 1 つ、アップロードは 1 回)
 //   drag:  1000 個の箱を近づけて並べる (太陽の地図は 1 枚、カスケードなし)。カメラは動かさず、
 //          いちばん外の箱を毎フレーム少しずつ外へ引っぱる (動くものとして印をつける): 引っぱる費用
+//   lod:   細かい球 (三角形 12288 個) 1000 個を広く (8 間隔) 並べ、自動の LOD の段 (MakeLods: 既定の設定) を付けて描く (docs/LOD.md 4 章)
+//   lodoff: 同じ物を段なしで (lod と比べる)
 //   -Sky:  (どの場合にも足せる) 地球の空を奥に描き、時刻を毎フレーム進める (映り込みの空の環境マップを撮り直し続ける)
 //
 // Render に使った CPU 時間の平均と中央値を出す (GPU はフレームの間に待つ。計る時間の外)。
 
+#include "rm_engine/space3d/editor/MeshSimplify.h"
 #include "rm_engine/space3d/runtime/Mesh.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
 #include "rm_engine/space3d/runtime/View.h"
@@ -34,6 +37,8 @@ int main(int argc, char** argv) {
     const int frames = argc > 1 && std::atoi(argv[1]) > 0 ? std::atoi(argv[1]) : 300;
     const bool meshCase = argc > 2 && std::string(argv[2]) == "mesh";
     const bool dragCase = argc > 2 && std::string(argv[2]) == "drag";
+    const bool lodCase = argc > 2 && (std::string(argv[2]) == "lod" || std::string(argv[2]) == "lodoff");
+    const bool lodOn = argc > 2 && std::string(argv[2]) == "lod";
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> ctx;
     // ほかの引数の後ならどこでもよい: "fl10" = フィーチャーレベル 10.0 だけのデバイス (エンジンが
@@ -132,8 +137,49 @@ int main(int argc, char** argv) {
         close[i].world.m[3][2] = static_cast<float>(i / 32) - 15.5f;
     }
     close[0].moving = true;
-    const std::span<const Box> drawBoxes = meshCase ? std::span<const Box>() : dragCase ? std::span<const Box>(close) : std::span<const Box>(boxes);
-    const std::span<const MeshDraw> drawMeshes = meshCase ? std::span<const MeshDraw>(meshes) : std::span<const MeshDraw>();
+    // lod / lodoff: 細かい球 (96 x 64 の四角 = 三角形 12288 個) を 40 x 25 の格子 (8 間隔: 320 x 200) に。lod は段を付ける。
+    MeshData fine;
+    constexpr int kFineAround = 96, kFineUp = 64;
+    for (int j = 0; j <= kFineUp; ++j) {
+        for (int i = 0; i <= kFineAround; ++i) {
+            const float u = static_cast<float>(i) / kFineAround * 6.2831853f, v = static_cast<float>(j) / kFineUp * 3.1415926f;
+            const Vec3 n{std::sin(v) * std::cos(u), std::cos(v), std::sin(v) * std::sin(u)};
+            fine.vertices.push_back({n * 0.8f, n, {static_cast<float>(i) / kFineAround, static_cast<float>(j) / kFineUp}});
+        }
+    }
+    for (int j = 0; j < kFineUp; ++j) {
+        for (int i = 0; i < kFineAround; ++i) {
+            const uint32_t a = static_cast<uint32_t>(j * (kFineAround + 1) + i), b = a + 1, c = a + kFineAround + 1, d = c + 1;
+            fine.indices.insert(fine.indices.end(), {a, c, b, b, c, d});
+        }
+    }
+    ComputeBounds(fine);
+    fine.parts.push_back({0, static_cast<uint32_t>(fine.indices.size()), 0});  // (読み手の作るモデルと同じく部品 1 つ: 段は部品ごとに作る)
+    std::vector<MeshDraw> fineMeshes;
+    std::shared_ptr<const GpuMesh> fineGpu;
+    if (lodCase) {
+        if (lodOn) MakeLods(fine, LodOptions{});
+        std::printf("fine ball: %zu triangles", LodTriangles(fine, 0));
+        for (int k = 1; k <= static_cast<int>(fine.lods.size()); ++k) std::printf(" / LOD%d %zu", k, LodTriangles(fine, k));
+        std::printf("\n");
+        fineGpu = r.Upload(fine, &error);
+        if (!fineGpu) {
+            std::printf("Upload failed: %s\n", error.c_str());
+            return 1;
+        }
+        for (int i = 0; i < 1000; ++i) {
+            MeshDraw m;
+            m.mesh = fineGpu.get();
+            Transform t;
+            t.position = {static_cast<float>(i % 40) * 8.f - 160.f, 0.8f, static_cast<float>(i / 40) * 8.f - 100.f};
+            m.world = LocalMatrix(t);
+            m.materials = ballMaterials;
+            m.motionId = static_cast<uint64_t>(i) + 1;
+            fineMeshes.push_back(m);
+        }
+    }
+    const std::span<const Box> drawBoxes = meshCase || lodCase ? std::span<const Box>() : dragCase ? std::span<const Box>(close) : std::span<const Box>(boxes);
+    const std::span<const MeshDraw> drawMeshes = meshCase ? std::span<const MeshDraw>(meshes) : lodCase ? std::span<const MeshDraw>(fineMeshes) : std::span<const MeshDraw>();
 
     // 8 個の光: 太陽、点光源 1 個、スポット 6 個。すべて影を落とす。
     std::vector<Light> lights(8);
@@ -245,7 +291,7 @@ int main(int argc, char** argv) {
     device->CreateQuery(&tq, &t0);
     device->CreateQuery(&tq, &t1);
     std::vector<double> ms, gpu;
-    size_t layersAll = 0;
+    size_t layersAll = 0, trianglesAll = 0;
     for (int frame = 0; frame < frames + 20; ++frame) {
         // カメラは真ん中のまわりをゆっくり回る (カスケードはついてくる。光と箱は動かない)。
         const float a = static_cast<float>(frame) * 0.01f;
@@ -259,6 +305,7 @@ int main(int argc, char** argv) {
         f.meshes = drawMeshes;
         f.lights = lights;
         f.shadows = true;
+        if (lodCase) f.dt = 1.f / 60.f;  // (段の切り替えを網目で混ぜる)
         if (probeOn || probeEvery) {
             f.probes = std::span(&probe, 1);
             f.dt = 1.f / 60.f;
@@ -280,7 +327,7 @@ int main(int argc, char** argv) {
         const auto end = std::chrono::steady_clock::now();
         ctx->End(t1.Get());
         ctx->End(disjoint.Get());
-        if (frame >= 20) layersAll += r.LastStats().layersDrawn;
+        if (frame >= 20) layersAll += r.LastStats().layersDrawn, trianglesAll += r.LastStats().triangles;
         // 次のフレームの前に GPU がフレームを終える (計る時間の外)。
         ctx->End(done.Get());
         while (ctx->GetData(done.Get(), nullptr, 0, 0) == S_FALSE) {
@@ -299,7 +346,7 @@ int main(int argc, char** argv) {
     for (const double v : ms) sum += v;
     std::sort(ms.begin(), ms.end());
     std::printf("frames %zu  average %.3f ms  median %.3f ms  (%s, 8 lights, shadows%s)\n", ms.size(), sum / static_cast<double>(ms.size()),
-                ms[ms.size() / 2], meshCase ? "1000 models of the same mesh" : dragCase ? "1000 boxes, the outermost dragged" : "1000 boxes",
+                ms[ms.size() / 2], meshCase ? "1000 models of the same mesh" : lodCase ? (lodOn ? "1000 fine balls with LOD" : "1000 fine balls without LOD") : dragCase ? "1000 boxes, the outermost dragged" : "1000 boxes",
                 skyOn ? (probeEvery ? ", Earth sky with the hour moving, a probe captured every frame" : probeOn ? ", Earth sky with the hour moving, a probe" : ", Earth sky with the hour moving")
                 : probeEvery ? ", a probe captured every frame" : probeOn ? ", a probe" : "");
     if (!gpu.empty()) {
@@ -309,5 +356,10 @@ int main(int argc, char** argv) {
     const Renderer::Stats& st = r.LastStats();
     std::printf("last frame: %zu drawn of %zu, %zu draws, shadow maps drawn %zu kept %zu, layers drawn %zu (all frames: %zu)\n", st.drawn,
                 st.things, st.drawCalls, st.mapsDrawn, st.mapsKept, st.layersDrawn, layersAll);
+    if (lodCase) {
+        std::printf("triangles (picture pass): average %.0f per frame; LOD levels last frame %zu / %zu / %zu / %zu, fading %zu, hidden %zu\n",
+                    static_cast<double>(trianglesAll) / static_cast<double>(ms.size()), st.lodDrawn[0], st.lodDrawn[1], st.lodDrawn[2], st.lodDrawn[3],
+                    st.lodFading, st.lodHidden);
+    }
     return 0;
 }

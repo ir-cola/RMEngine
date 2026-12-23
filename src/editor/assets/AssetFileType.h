@@ -46,6 +46,13 @@ struct AssetContentAccess {
     std::function<AssetRef(const std::filesystem::path& file)> assetOf;
 };
 
+// 「作成」で作るものの 1 つ (AssetFileType::choices)。
+struct AssetCreateChoice {
+    std::wstring label;    // メニューの項目 (画面の言語で)
+    std::wstring newName;  // 新しいファイルの名前 (拡張子なし)
+    std::string bytes;     // 中身
+};
+
 struct AssetFileType {
     const char* extension = nullptr;  // ".rmmat" (小文字)
     const char* kind = nullptr;       // ファイルの "kind" の値。違うファイルは編集しない (null: 見ない)
@@ -64,6 +71,9 @@ struct AssetFileType {
     std::function<std::vector<InspectBlock>()> (*more)(const AssetContentAccess& access) = nullptr;
     // 省略可: 「作成」で作る新しいファイルの中身 (地形: 見本の起伏を付けた区画)。null: `type` の既定値を保存したもの。
     std::string (*fresh)() = nullptr;
+    // 省略可: 「作成 ▸ (label)」の下に今出す項目 (データのアセット: スクリプトの型ごと)。あるときは `type` / `fresh` の 1 項目の代わり。
+    // 空なら何も出さない。
+    std::vector<AssetCreateChoice> (*choices)() = nullptr;
 };
 
 // そのファイル名 (拡張子で) の種類。なければ null。

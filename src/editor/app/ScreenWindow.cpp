@@ -25,6 +25,21 @@ constexpr UINT_PTR kCaretTimer = 1;
 constexpr UINT_PTR kDeviceTimer = 2;  // GPU を作り直せなかった: 少し後にもう一度やってみる
 constexpr UINT kDeviceRetryMs = 1000;
 constexpr UINT_PTR kTickTimer = 3;  // ゆっくり動く物 (Context::RequestFrameAfter: テーマの動く絵) の次のフレーム
+constexpr UINT kWmHiddenFrame = WM_APP + 2;  // 見えない窓の次のフレーム (HiddenForBench)
+
+// 計る (環境変数 RM_BENCH_HIDDEN=1。tools/bench_play.ps1): 窓を見せずに、見えるときと同じように描く (使う人の画面に
+// 窓を出さずに Play の重さを計る)。見えない窓には WM_PAINT が来ないので、描き直し (Invalidate) は知らせ
+// (kWmHiddenFrame) で次のフレームを描く。
+bool HiddenForBench() {
+    static const bool on = [] {
+        char* v = nullptr;
+        size_t len = 0;
+        const bool yes = _dupenv_s(&v, &len, "RM_BENCH_HIDDEN") == 0 && v && std::string_view(v) == "1";
+        free(v);
+        return yes;
+    }();
+    return on;
+}
 
 ui::Key MapKey(WPARAM vk) {
     switch (vk) {
@@ -48,6 +63,9 @@ ui::Key MapKey(WPARAM vk) {
         case VK_OEM_4: return ui::Key::BracketLeft;
         case VK_OEM_6: return ui::Key::BracketRight;
         case 'H': return ui::Key::H;
+        case 'J': return ui::Key::J;
+        case 'M': return ui::Key::M;
+        case 'T': return ui::Key::T;
         case 'L': return ui::Key::L;
         case 'A': return ui::Key::A;
         case 'B': return ui::Key::B;
@@ -147,8 +165,9 @@ bool ScreenWindow::CreateScreenWindow(const platform::WindowDesc& descIn, int sh
     imeOn_ = false;
     alive_ = true;
     OnCreated();
+    if (HiddenForBench()) showCmd = SW_HIDE;
     ShowWindow(Hwnd(), showCmd);
-    if (showCmd != SW_SHOWNOACTIVATE) SetForegroundWindow(Hwnd());
+    if (showCmd != SW_SHOWNOACTIVATE && showCmd != SW_HIDE) SetForegroundWindow(Hwnd());
     Invalidate();
     return true;
 }
@@ -159,6 +178,10 @@ void ScreenWindow::OnLookChanged() {
 }
 
 void ScreenWindow::Invalidate() {
+    if (Hwnd() && HiddenForBench()) {
+        if (!hiddenFramePosted_) hiddenFramePosted_ = PostMessageW(Hwnd(), kWmHiddenFrame, 0, 0) != FALSE;
+        return;
+    }
     if (Hwnd()) InvalidateRect(Hwnd(), nullptr, FALSE);
 }
 
@@ -754,6 +777,10 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
             return 0;
         case kWmDeferred:
             RunDeferred();
+            return 0;
+        case kWmHiddenFrame:
+            hiddenFramePosted_ = false;
+            RunFrame();
             return 0;
         case WM_SETTINGCHANGE:
             // Windows の明るい / 暗いの設定が変わった ("PC の設定に合わせる" のため)。

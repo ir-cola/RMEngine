@@ -16,6 +16,7 @@
 // Game::Load → ゲームのループ。--smoke ではロゴを出さない (絵が読めるかだけ確かめる)。
 // `<ゲーム>.exe --smoke` は数フレーム (5 フレーム以上・ゲームの時間で 0.1 秒以上) 描いて終了コード 0 で閉じる (書き出しのチェック)。
 // 問題があれば 1 で閉じ、理由を exe の隣の game.log に書く。
+// `<ゲーム>.exe --bench N` は見えない窓で N コマの重さを計って閉じる (Run の benchFrames)。
 
 #include "base/Math.h"
 #include "core/RuntimeRegistry.h"
@@ -128,6 +129,8 @@ struct GameInfo {
 };
 
 // ゲーム全体: フレーム、レジストリ、.rmpak、ループ。終了コードを返す。
-int Run(const RmGameImage& image, bool smoke);
+// benchFrames > 0 (--bench N): --smoke と同じく見えない窓で、垂直同期とフレームの上限なしに描き、始めの 60 コマの後の
+// N コマ (最大 290) の時間の内訳 (プロファイラ・GPU) を game.log の「計測:」の行に書いて閉じる (tools/bench_game.ps1)。
+int Run(const RmGameImage& image, bool smoke, int benchFrames = 0);
 
 }  // namespace rm::game

@@ -19,11 +19,13 @@
 #include "rm_engine/vehicles/runtime/VehicleMath.h"
 #include "rm_engine/vehicles/runtime/VehicleWorld.h"
 #include "rm_engine/vehicles/runtime/sdk/RMVehicleAbi.h"
+#include "rm_engine/vehicles_x_audio/runtime/BicycleSound.h"
 #include "rm_engine/vehicles_x_audio/runtime/EngineSound.h"
 #include "rm_engine/vehicles_x_audio/runtime/Register.h"
 
 #include <cmath>
 #include <new>
+#include <numbers>
 #include <typeinfo>
 #include <vector>
 
@@ -336,6 +338,22 @@ RM_TEST(Vehicles_FlightPushesLiftsAndTurns) {
     v.yaw = 1;
     CHECK(FlightOf(v, st).angularAccel.y > 0);  // 右を向く = +Y
     v.yaw = 0;
+    // 着地している (脚が触れてから機首を上げるまで) 間は浮かせない: 揚力なし、速さを寄せる力は上へ向けない (脚で立つと機首が
+    // 上を向き、前はそのまま勝手に浮いた・着陸で跳ねて浮き上がった)。機首を上げると今までどおり。
+    {
+        Vehicle g = v;
+        g.pitch = 0;
+        FlightState on = st;
+        on.velocity = {0, -2, v.liftSpeed};  // (機首が上を向いている: 機体から見ると下へ動いている)
+        on.landed = true;
+        const float weight = on.mass * on.gravity;
+        CHECK(FlightOf(g, on).force.y < 0.05f * weight);  // (空気の抵抗の縦の分だけ)
+        on.landed = false;
+        CHECK(FlightOf(g, on).force.y > weight);
+        on.landed = true;
+        g.pitch = 0.5f;
+        CHECK(FlightOf(g, on).force.y > weight);
+    }
     // 推力いっぱいで最高速度: 前後の力がつり合う。
     st.velocity = {0, 0, v.maxSpeed};
     CHECK(std::fabs(FlightOf(v, st).force.z) < 1.0f);
@@ -532,4 +550,69 @@ RM_TEST(Vehicles_EngineSoundFollowsTheRevs) {
     Add<EngineSound>(s, bare);
     vehicles_x_audio::RunEngineSounds(ctx);  // (言うだけ。落ちない)
     CHECK(Get<EngineSound>(s, bare).toldNoSource);
+}
+
+// 自転車 (2026-12-17。NEXT_DESIGN 18 章): こぐ力 (ほぼ一定のパワー・上限・下がる・空気の抵抗)・支えるか・こぐ速さ・種類の初めの値。
+RM_TEST(Vehicles_BicyclePedalForceSupportAndCadence) {
+    const Vehicle b = DefaultsOf(VehicleKind::Bicycle);
+    CHECK(b.kind == VehicleKind::Bicycle && b.wheels.size() == 2 && b.wheels[0].steer && !b.wheels[0].drive && b.wheels[1].drive);
+    CHECK(b.support == BicycleSupport::FootDown && b.pedalPower > 0 && b.maxSpeed < 20);
+    // 遅い時は上限の力・速いほどパワー ÷ 速さ・平らな所の最高速度で釣り合う (空気の抵抗と同じ)。
+    CHECK(std::fabs(PedalForceOf(b, 1, 0, true) - b.pedalForce) < 1e-3f);
+    const float at4 = PedalForceOf(b, 1, 4, true);
+    const float drag4 = -PedalForceOf(b, 0, 4, true);
+    CHECK(std::fabs(at4 + drag4 - b.pedalPower / 4) < 1e-3f && drag4 > 0);
+    CHECK(std::fabs(PedalForceOf(b, 1, b.maxSpeed, true)) < 1e-3f);
+    CHECK(PedalForceOf(b, 1, b.maxSpeed + 1, true) < 0);
+    CHECK(PedalForceOf(b, 0.5f, 6, true) < PedalForceOf(b, 1, 6, true));
+    // こぐタイヤが浮いている: 空気の抵抗だけ。
+    CHECK(std::fabs(PedalForceOf(b, 1, 4, false) + drag4) < 1e-3f);
+    // 足で下がる: 止まっていれば後ろへ上限の力、下がる速さで 0 (と小さな空気)。0: 下がらない。
+    CHECK(std::fabs(PedalForceOf(b, -1, 0, true) + b.pedalForce) < 1e-3f);
+    CHECK(std::fabs(PedalForceOf(b, -1, -b.backSpeed, true)) < 2);  // (空気の抵抗だけ)
+    Vehicle noBack = b;
+    noBack.backSpeed = 0;
+    CHECK(PedalForceOf(noBack, -1, 0, true) == 0);
+    // 支えるか: 補助輪はいつも / 足をつくは乗っているか速い時 (まだ誰も乗っていない時も) / 本物は速いかこいでいる時。
+    using R = BicycleRide;
+    CHECK(BicycleHolds(BicycleSupport::TrainingWheels, R{.wasRidden = true}));
+    CHECK(BicycleHolds(BicycleSupport::FootDown, R{.ridden = true, .wasRidden = true}) && !BicycleHolds(BicycleSupport::FootDown, R{.wasRidden = true}));
+    CHECK(BicycleHolds(BicycleSupport::FootDown, R{.wasRidden = true, .speed = 3}));
+    CHECK(BicycleHolds(BicycleSupport::FootDown, R{}));  // (まだ誰も乗っていない: スタンドで立つ)
+    CHECK(!BicycleHolds(BicycleSupport::Real, R{.ridden = true, .wasRidden = true, .speed = 0.5f}) && !BicycleHolds(BicycleSupport::Real, R{}));
+    CHECK(BicycleHolds(BicycleSupport::Real, R{.ridden = true, .wasRidden = true, .pedaling = true}));  // (こぎ出し)
+    CHECK(BicycleHolds(BicycleSupport::Real, R{.wasRidden = true, .speed = -2}));
+    // こぐ速さ: タイヤ 1 回転 (2π rad/s) = 60 rpm ÷ 比。こいでいないと 0。
+    CHECK(std::fabs(CadenceOf(2 * std::numbers::pi_v<float>, true) - 60 / kChainRatio) < 1e-3f);
+    CHECK(CadenceOf(10, false) == 0 && CadenceOf(-10, true) > 0);
+    // 種類を自転車にすると、キャスター角・倒れる角度・最高速度も自転車の値。
+    Vehicle car;
+    Vehicle bike = car;
+    bike.kind = VehicleKind::Bicycle;
+    SwitchKind(car, bike);
+    CHECK(bike.wheels.size() == 2 && bike.caster == b.caster && bike.maxLean == b.maxLean && bike.maxSpeed == b.maxSpeed);
+    // サスペンションはバイクと同じくキャスター角だけ前へ傾く。
+    CHECK(SuspensionDirection(b, b.wheels[0]).z > 0.2f && SuspensionDirection(b, b.wheels[1]).z == 0);
+}
+
+// 自転車の音: 止まると 0・速いほどタイヤは大きく、2 つとも高く。チェーンはこぐ時は小さく、空回りは大きく。
+RM_TEST(Vehicles_BicycleSoundFollowsSpeedAndPedaling) {
+    using vehicles_x_audio::BicycleSound;
+    using vehicles_x_audio::BicycleVoiceOf;
+    const BicycleSound s;
+    Vehicle v = DefaultsOf(VehicleKind::Bicycle);
+    v.speed = 5;
+    CHECK(BicycleVoiceOf(v, s).chain.volume == 0 && BicycleVoiceOf(v, s).tire.volume == 0);  // (running でない)
+    v.running = true;
+    v.speed = 0;
+    CHECK(BicycleVoiceOf(v, s).chain.volume == 0 && BicycleVoiceOf(v, s).tire.volume == 0 && BicycleVoiceOf(v, s).tire.pitch == s.slowPitch);
+    v.speed = v.maxSpeed;
+    CHECK(std::fabs(BicycleVoiceOf(v, s).tire.volume - s.tireVolume) < 1e-4f && std::fabs(BicycleVoiceOf(v, s).tire.pitch - s.topPitch) < 1e-4f);
+    CHECK(std::fabs(BicycleVoiceOf(v, s).chain.volume - s.coastVolume) < 1e-4f);  // (こいでいない: 空回り)
+    v.rpm = 80;
+    CHECK(std::fabs(BicycleVoiceOf(v, s).chain.volume - s.pedalVolume) < 1e-4f);
+    v.speed = v.maxSpeed / 2;
+    CHECK(std::fabs(BicycleVoiceOf(v, s).tire.pitch - (s.slowPitch + s.topPitch) / 2) < 1e-4f);
+    v.speed = -1.5f;  // (下がる時も鳴る)
+    CHECK(BicycleVoiceOf(v, s).tire.volume > 0);
 }

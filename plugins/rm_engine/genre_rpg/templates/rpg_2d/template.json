@@ -1,0 +1,299 @@
+{
+  "kind": "rm_engine.template",
+  "format": 1,
+  "id": "rpg_2d",
+  "path": [
+    "game",
+    "2d",
+    "rpg"
+  ],
+  "name": "RPG の見本 (2D 見下ろし)",
+  "description": "見下ろしの RPG の見本。矢印か WASD で歩き、町の人の近くで Enter を押すと話します。宿屋はお金で泊まると体力が回復し、道具屋では薬が買えます。北の草原を歩くと敵が出て、コマンド (たたかう・くすり・にげる) で戦います。勝つと経験値とお金が入り、レベルが上がると強くなります。Esc のメニューで強さを見て、セーブとロードができます (女神の像でもセーブ)。スクリプトのビルド (Visual Studio) は要りません",
+  "order": 53,
+  "plugins": [
+    {
+      "author": "rm_engine",
+      "name": "game_production"
+    },
+    {
+      "author": "rm_engine",
+      "name": "space2d"
+    },
+    {
+      "author": "rm_engine",
+      "name": "game_ui"
+    },
+    {
+      "author": "rm_engine",
+      "name": "easy_controls"
+    },
+    {
+      "author": "rm_engine",
+      "name": "physics"
+    }
+  ],
+  "open": {
+    "author": "rm_engine",
+    "plugin": "game_production",
+    "software": "game"
+  },
+  "project": {
+    "softwareData": [
+      {
+        "author": "rm_engine",
+        "plugin": "game_production",
+        "software": "game",
+        "data": {
+          "settings": {
+            "space": "2d",
+            "startCamera": 1,
+            "clearColor": [
+              0.1,
+              0.12,
+              0.1,
+              1
+            ],
+            "input": [
+              {
+                "name": "MoveX",
+                "bindings": [
+                  {
+                    "control": "Left",
+                    "scale": -1
+                  },
+                  {
+                    "control": "Right",
+                    "scale": 1
+                  },
+                  {
+                    "control": "A",
+                    "scale": -1
+                  },
+                  {
+                    "control": "D",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickX",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeft",
+                    "scale": -1
+                  },
+                  {
+                    "control": "PadRight",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "MoveY",
+                "bindings": [
+                  {
+                    "control": "Down",
+                    "scale": -1
+                  },
+                  {
+                    "control": "Up",
+                    "scale": 1
+                  },
+                  {
+                    "control": "S",
+                    "scale": -1
+                  },
+                  {
+                    "control": "W",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickY",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadDown",
+                    "scale": -1
+                  },
+                  {
+                    "control": "PadUp",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Jump",
+                "bindings": [
+                  {
+                    "control": "Space",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadA",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Fire",
+                "bindings": [
+                  {
+                    "control": "MouseLeft",
+                    "scale": 1
+                  },
+                  {
+                    "control": "Z",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadX",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadRT",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "Run",
+                "bindings": [
+                  {
+                    "control": "Shift",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftThumb",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "LookX",
+                "bindings": [
+                  {
+                    "control": "PadRightStickX",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "LookY",
+                "bindings": [
+                  {
+                    "control": "PadRightStickY",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UIUp",
+                "bindings": [
+                  {
+                    "control": "Up",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadUp",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickUp",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UIDown",
+                "bindings": [
+                  {
+                    "control": "Down",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadDown",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickDown",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UILeft",
+                "bindings": [
+                  {
+                    "control": "Left",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeft",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickLeft",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UIRight",
+                "bindings": [
+                  {
+                    "control": "Right",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadRight",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadLeftStickRight",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UISubmit",
+                "bindings": [
+                  {
+                    "control": "Enter",
+                    "scale": 1
+                  },
+                  {
+                    "control": "Space",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadA",
+                    "scale": 1
+                  }
+                ]
+              },
+              {
+                "name": "UICancel",
+                "bindings": [
+                  {
+                    "control": "Escape",
+                    "scale": 1
+                  },
+                  {
+                    "control": "PadB",
+                    "scale": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "sceneList": {
+            "scenes": [
+              "dac9de9251c05b048304ca66cddaece1"
+            ],
+            "open": "dac9de9251c05b048304ca66cddaece1",
+            "first": "dac9de9251c05b048304ca66cddaece1"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -522,6 +522,11 @@ struct AudioEngine::Impl {
             xa.Reset();
             BuildGraph();
             messages.push_back("音を出す装置が見つからないので、音は鳴りません (ゲームはそのまま動きます。XAudio2 を使えません)");
+        } else if (GetEnvironmentVariableW(L"RM_BENCH_MUTE", nullptr, 0) > 0) {
+            // 計測と検査 (tools/bench_play.ps1・tools/check_export.ps1・RMTests) の間は鳴らさない: 混ぜる仕事はそのまま (重さは同じ)、装置へ出す音量だけ 0
+            // (使う人が PC で作業している間に、計測のゲームの音が鳴らないように。2026-12-20)。
+            master->SetVolume(0.f);
+            messages.push_back("計測・検査の間なので音を出しません (RM_BENCH_MUTE)");
         }
     }
 

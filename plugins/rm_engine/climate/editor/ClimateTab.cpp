@@ -2,6 +2,7 @@
 
 #include "base/Log.h"
 #include "base/Utf.h"
+#include "core/paint/CircleCells.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
 #include "core/reflect/Object.h"
@@ -471,10 +472,9 @@ private:
                 stroke_ = PaintOf(map, layer);
                 stamp(at);
             } else {
-                // 前の場所から今の場所まで、筆の半径の 3 割ごとに塗る (速く動かしても途切れない)。
+                // 前の場所から今の場所まで、筆の半径の 3 割ごとに塗る (速く動かしても途切れない。核の丸い筆)。
                 const float dx = at.x - last_.x, dz = at.y - last_.y;
-                const float step = std::max(state_.brush * 0.3f, cs * 0.5f);
-                const int n = std::clamp(static_cast<int>(std::ceil(std::sqrt(dx * dx + dz * dz) / step)), 1, 10000);
+                const int n = paint::StampCount(dx, dz, state_.brush, cs);
                 for (int i = 1; i <= n; ++i) {
                     const float t = static_cast<float>(i) / static_cast<float>(n);
                     stamp({last_.x + dx * t, last_.y + dz * t});

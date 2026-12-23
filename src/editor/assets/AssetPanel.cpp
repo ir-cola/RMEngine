@@ -356,6 +356,20 @@ std::vector<w::Action> AssetPanel::ActionsFor(const std::vector<std::string>& gu
     if (registry_) {
         for (const auto& t : registry_->Contributions<AssetFileType>(kAssetFileTypePoint)) {
             const AssetFileType* ft = t.item;
+            if (ft->extension && ft->label && ft->choices) {  // (中身が今決まる種類: 「作成 ▸ (label) ▸ …」)
+                for (AssetCreateChoice& choice : ft->choices()) {
+                    w::Action make;
+                    make.label = choice.label;
+                    make.folder = Tr(L"作成") + L"/" + Tr(ft->label);
+                    make.run = [this, ft, where, made, choice] {
+                        std::string m;
+                        Report(lib_.NewFile(where, ft->folder ? ft->folder : "", WideToUtf8(choice.newName), ft->extension, choice.bytes, &m));
+                        if (!m.empty() && made) made(m);  // 選んで、名前を打つ
+                    };
+                    list.push_back(std::move(make));
+                }
+                continue;
+            }
             if (!ft->extension || !ft->type || !ft->label) continue;
             w::Action make;
             make.label = Tr(ft->label);

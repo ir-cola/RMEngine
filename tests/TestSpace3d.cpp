@@ -419,6 +419,29 @@ RM_TEST(Space3d_OrbitView_Orthographic) {
     CHECK(NearF(before.x - v.pivot.x, 60 * 2.f * hh / 600.f) && NearF(v.pivot.y, before.y));
 }
 
+// ホイール (遠近法): どの距離からでも同じ長さだけ進み、ピボットは近づくまでその場に残る。通り越しても止まらない。
+RM_TEST(Space3d_OrbitView_AdvanceMovesTheEyeByTheSameLength) {
+    for (const float distance : {0.05f, 2.f, 9.f, 600.f}) {
+        OrbitView v;
+        v.distance = distance;
+        v.pivot = {3, 1, -2};
+        for (const float step : {1.35f, 1.35f, -1.35f, 5.f, -20.f}) {
+            const Vec3 eye = v.Eye();
+            Advance(v, step);
+            CHECK(Length(v.Eye() - (eye + v.Forward() * step)) < 1e-3f);
+            CHECK(v.distance >= kNearestPivot);
+        }
+    }
+    OrbitView v = FrontView();  // (距離 10)
+    const Vec3 pivot = v.pivot;
+    Advance(v, 4);
+    CHECK(NearF(v.distance, 6) && Near(v.pivot, pivot));
+    Advance(v, -7);
+    CHECK(NearF(v.distance, 13) && Near(v.pivot, pivot));  // (F で寄った物のまわりを回れるまま)
+    Advance(v, 20);
+    CHECK(NearF(v.distance, kNearestPivot) && Near(v.pivot, pivot + v.Forward() * 8));
+}
+
 RM_TEST(Space3d_OrbitView_OrthographicZoomKeepsTheMousePoint) {
     OrbitView v = FrontView();
     v.orthographic = true;
@@ -1885,26 +1908,37 @@ RM_TEST(Lighting_SunShadowPlan) {
     // 小さなシーン: 影を落とすものに合わせた 1 枚のマップ (カスケードの前のとおり)。
     const Bounds small{{-2, 0, -2}, {2, 3, 2}};
     {
-        // 雨・雪・濡れ が降る向きのマップ。真下: 目の下の場所が真ん中、高い物ほど 0 に近く
+        // 雨・雪・濡れ が降る向きのマップ。真下: 目の下の場所が真ん中の段 (kCoverStep) の中、高い物ほど 0 に近く
         // (先に当たる)、深さはワールド単位 / 範囲。
         const Vec3 eye{100.03f, 5, -40.02f};
         const CoverPlan cover = PlanCover(eye, {0, -1, 0});
         const Vec3 under = TransformPoint(cover.viewProj, {eye.x, 0, eye.z});
-        CHECK(std::fabs(under.x) < 0.01f && std::fabs(under.y) < 0.01f);
+        const float middle = kCoverStep / kCoverSide + 1e-4f;  // (段の半分: 真ん中からこれより離れない)
+        CHECK(std::fabs(under.x) <= middle && std::fabs(under.y) <= middle);
         const float high = TransformPoint(cover.viewProj, {eye.x, eye.y + kCoverAbove - 4.f, eye.z}).z;
         CHECK(high >= 0.f && high < 0.05f);  // (目の上の kCoverAbove から、4 刻み)
         CHECK(TransformPoint(cover.viewProj, {eye.x, 3, eye.z}).z < TransformPoint(cover.viewProj, {eye.x, 1, eye.z}).z);
         CHECK(std::fabs((TransformPoint(cover.viewProj, {eye.x, -5, eye.z}).z - TransformPoint(cover.viewProj, {eye.x, 5, eye.z}).z) * cover.range - 10.f) < 1e-3f);
-        // 縁: 辺の半分だけ離れる。
-        CHECK(std::fabs(std::fabs(TransformPoint(cover.viewProj, {eye.x + kCoverSide * 0.5f, 0, eye.z}).x) - 1.f) < 0.01f);
+        // 縁: 目のまわり kCoverReach はどの向きにも地図の中 (段で動くので、縁までは kCoverReach .. kCoverReach + kCoverStep)。
+        for (const Vec3 off : {Vec3{kCoverReach, 0, 0}, Vec3{-kCoverReach, 0, 0}, Vec3{0, 0, kCoverReach}, Vec3{0, 0, -kCoverReach}}) {
+            const Vec3 at = TransformPoint(cover.viewProj, Vec3{eye.x, 0, eye.z} + off);
+            CHECK(std::fabs(at.x) <= 1.f && std::fabs(at.y) <= 1.f);
+        }
+        CHECK(std::fabs(TransformPoint(cover.viewProj, {eye.x + kCoverSide, 0, eye.z}).x) > 1.f);
         // 風で斜めに: 向きに沿った点は、マップの同じ場所に落ち、その距離だけ深くなる。
         const Vec3 way = Normalize(Vec3{1, -2, 0.5f});
         const CoverPlan slant = PlanCover(eye, way);
         const Vec3 p0 = TransformPoint(slant.viewProj, {eye.x, 2, eye.z}), p1 = TransformPoint(slant.viewProj, Vec3{eye.x, 2, eye.z} + way * 6.f);
         CHECK(std::fabs(p0.x - p1.x) < 1e-4f && std::fabs(p0.y - p1.y) < 1e-4f && std::fabs((p1.z - p0.z) * slant.range - 6.f) < 1e-3f);
-        // テクセルより小さい動きでは、マップは元の場所のまま。
+        // 段 (kCoverStep) の中の動きでは、マップは元の場所のまま (描き直さない。2026-12-17: 前はテクセルごとに動いた)。
         const CoverPlan same = PlanCover({eye.x + 0.001f, eye.y + 0.5f, eye.z}, {0, -1, 0});
         CHECK(std::memcmp(&same.viewProj, &cover.viewProj, sizeof(Mat4)) == 0);
+        const CoverPlan inStep = PlanCover({eye.x + 3.f, eye.y, eye.z - 1.5f}, {0, -1, 0});  // (x: 100 .. 105、z: -45 .. -40 の段の中)
+        CHECK(std::memcmp(&inStep.viewProj, &cover.viewProj, sizeof(Mat4)) == 0);
+        // 段を越えると動く。テクセルの並びはワールドで同じ (動いた長さはテクセルのちょうど何個か)。
+        const CoverPlan next = PlanCover({eye.x + 6.f, eye.y, eye.z}, {0, -1, 0});
+        const float moved = (TransformPoint(next.viewProj, {0, 0, 0}).x - TransformPoint(cover.viewProj, {0, 0, 0}).x) * 0.5f * static_cast<float>(kCoverSize);
+        CHECK(std::fabs(moved) > 1.f && std::fabs(moved - std::round(moved)) < 1e-2f);
     }
     const SunShadowPlan one = PlanSunShadows(dir, small, view, projection, 2048);
     CHECK(one.count == 1);

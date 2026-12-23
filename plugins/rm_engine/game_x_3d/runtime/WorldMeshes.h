@@ -19,6 +19,7 @@
 #include "base/Ref.h"
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
+#include "rm_engine/game_x_3d/runtime/GraphicsOptions.h"
 #include "rm_engine/game_x_3d/runtime/MeshRenderer.h"
 #include "rm_engine/space3d/runtime/Renderer3D.h"
 #include "rm_engine/space3d/runtime/Transform.h"
@@ -63,6 +64,7 @@ struct WorldMeshesFrame {
     bool assetsChange = true;             // アセットの中身が変わりうる (エディター)。false: ゲーム (1 回読めばよい)
     space3d::Mat4 view, projection;       // この絵のカメラ (遠くを粗くする: 地形の段階 5)
     float viewHeight = 0;                 // この絵の縦のピクセル数 (遠くを粗くする。0: 分からない - 一番細かく)
+    GraphicsQuality grass = GraphicsQuality::Middle;  // 遊ぶ人の画質の「草の量」(GrassOf。地形の草の葉を遠くで減らす量)
     const RuntimeRegistry* registry = nullptr;
     // アセットのディスクの上のファイル (エディター。アセットの隣の物 - 地形の区画のファイル - を読む)。空: ゲーム。
     std::function<std::filesystem::path(const AssetRef&)> assetFile;

@@ -239,8 +239,8 @@ CoverPlan PlanCover(Vec3 eye, Vec3 direction) {
     // 横断する向き: それに直角な 2 つの軸 (真っすぐ落ちるときは最初のレベル)。
     const Vec3 a = Normalize(std::fabs(d.z) < 0.99f ? Cross(d, {0, 0, 1}) : Cross(d, {1, 0, 0}));
     const Vec3 b = Cross(a, d);
-    constexpr float texel = kCoverSide / static_cast<float>(kCoverSize);
-    const float u = std::floor(Dot(eye, a) / texel) * texel, v = std::floor(Dot(eye, b) / texel) * texel;  // テクセル単位
+    // 真ん中: 目を含む kCoverStep の段の真ん中 (目からどの縁までも kCoverReach 以上)。
+    const float u = (std::floor(Dot(eye, a) / kCoverStep) + 0.5f) * kCoverStep, v = (std::floor(Dot(eye, b) / kCoverStep) + 0.5f) * kCoverStep;
     const float start = std::floor((Dot(eye, d) - kCoverAbove) / 4.f) * 4.f;  // (段階で: 目が上下に揺れても保つ)
     const float half = kCoverSide * 0.5f;
     CoverPlan c;

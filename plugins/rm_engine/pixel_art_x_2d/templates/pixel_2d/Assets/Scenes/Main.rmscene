@@ -1,0 +1,195 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 6,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5.625,
+            "ownBackground": true,
+            "background": [
+              0.55,
+              0.78,
+              0.95,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "地面",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -4.375
+            ],
+            "rotation": 0,
+            "scale": [
+              22,
+              2.5
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "pixelsPerUnit": 16,
+            "crisp": true,
+            "color": [
+              0.45,
+              0.32,
+              0.2,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "name": "草",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              -3.0625
+            ],
+            "rotation": 0,
+            "scale": [
+              22,
+              0.125
+            ],
+            "order": 1
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "pixelsPerUnit": 16,
+            "crisp": true,
+            "color": [
+              0.36,
+              0.7,
+              0.3,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "name": "木",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              3.5,
+              -2.0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "pixelsPerUnit": 16,
+            "crisp": true,
+            "image": "aeb00fec95f4405ab576db1a149d9b1a"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "name": "スライム",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              -4,
+              -2.5
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 2
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Sprite",
+          "data": {
+            "pixelsPerUnit": 16,
+            "crisp": true,
+            "image": "32d282f939bb4a969a89081a1c1c88e1"
+          }
+        },
+        {
+          "type": "rm::tween::Motion",
+          "data": {
+            "what": "Position",
+            "how": "By",
+            "value": [
+              6.3,
+              0,
+              0
+            ],
+            "seconds": 4,
+            "ease": "Linear",
+            "delay": 0,
+            "loop": "PingPong",
+            "count": 0,
+            "playOnStart": true
+          }
+        }
+      ]
+    }
+  ]
+}

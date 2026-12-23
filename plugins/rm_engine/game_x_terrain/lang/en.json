@@ -127,5 +127,7 @@
   "地形の重みの絵": "Terrain weight texture",
   "地形の高さの絵": "Terrain height texture",
   "地形の節を選ぶ": "Pick terrain nodes",
-  "地形の区画のメッシュ": "Terrain patch meshes"
+  "地形の区画のメッシュ": "Terrain patch meshes",
+  "遠くの草の葉を減らす": "Fewer far grass blades",
+  "オン: 10 m より先の草の束は葉を半分、30 m より先は 4 分の 1 にして、そのぶん葉を太くします (草の重さは葉の数で決まるので、とても軽くなります)。減らす量は遊ぶ人の画質の設定の「草の量」で変わります (選ばせないときは今の量)。オフ: この地形の草はいつも減らしません。「曲がった葉」の草だけ": "On: tufts past 10 m have half the blades and past 30 m a quarter, with wider blades (grass cost follows the blade count, so this is much lighter). How many are dropped follows the player's \"Grass detail\" quality setting (the current amount when players do not choose). Off: this terrain's grass is never reduced. \"Curved blades\" grass only"
 }

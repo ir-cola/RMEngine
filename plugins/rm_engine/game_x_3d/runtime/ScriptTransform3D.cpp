@@ -207,6 +207,21 @@ bool GhostWrite3D(game_production::Scene& scene, int entity, const game_producti
     return true;
 }
 
+bool LocalPosition3D(const game_production::Scene& scene, int entity, Vec3& out) {
+    const space3d::Transform* t = TransformIn(scene, entity);
+    if (!t) return false;
+    out = t->position;
+    return true;
+}
+
+bool SetLocalPosition3D(game_production::Scene& scene, int entity, Vec3 position) {
+    game_production::SceneEntity* e = scene.Find(entity);
+    game_production::Component* c = e ? e->FindComponent(reflect::TypeOf<space3d::Transform>().name) : nullptr;
+    if (!c || !c->Known()) return false;
+    static_cast<space3d::Transform*>(c->value.Get())->position = position;
+    return true;
+}
+
 bool Pose3D(const game_production::Scene& scene, int entity, game_production::Pose& out) {
     if (!TransformIn(scene, entity)) return false;
     // 一番上の親から下へ、Transform を並べる (持たない親は飛ばす)。

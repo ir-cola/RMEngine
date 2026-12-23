@@ -19,6 +19,7 @@
 // マトリックスで置き換える色へ寄せる)、状態で絵を差し替え (ButtonImage)、箱のまわりに縁取りを描き
 // (ButtonOutline)、子と一緒にそれらを拡大縮小する (レイアウトで)。
 
+#include "base/BackgroundQueue.h"
 #include "base/Ref.h"
 #include "platform/Gfx.h"
 #include "ui/FrameCache.h"
@@ -33,6 +34,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -46,7 +48,7 @@ using AssetReader = std::function<std::optional<std::string>(const AssetRef&)>;
 
 class UiRenderer {
 public:
-    UiRenderer() = default;
+    UiRenderer();
     UiRenderer(const UiRenderer&) = delete;
     UiRenderer& operator=(const UiRenderer&) = delete;
     ~UiRenderer();
@@ -57,6 +59,16 @@ public:
     void Fill(ID2D1DeviceContext* dc, const UiBox& box, Color color);
     // 次に描くときに絵とフォントを読み直す (ファイルが変わった)。
     void Forget();
+    // 絵を先に用意する: `refs` のうちまだ持っていない絵のファイルを読み (このスレッド)、デコードは作業スレッドで始める。
+    // シーンを始めたときに、そのシーンの UI の絵 (隠れている物も: UiPreloadImages) を。後から初めて出る絵 (タイトルの
+    // 演出のロゴ) を、出たコマでデコードしない (2026-12-20: 2172 x 724 の絵で 1 コマ 27 ms。docs/FIX_LIST.md 5-g)。
+    // 描くときにデコードが終わっていなければ待つ (始まっていなければその場でする): 絵が遅れて出ることは無い。
+    void Preload(platform::Gfx& gfx, const std::vector<AssetRef>& refs, const AssetReader& asset);
+    // 見た目の効果 (影・発光・ぼかし: Direct2D のエフェクト) を、画面の外の小さな絵に 1 回通しておく。初めて使うコマの準備
+    // (2026-12-20: 発光のロゴが出たコマで、2D の描画を送るのが 6 ms ほど長くなった) をシーンの始めに済ませる。
+    void Warm(ID2D1DeviceContext* dc, bool shadow, bool glow, bool blur);
+    // Preload のデコードが終わった絵を、`dc` のビットマップにする (出る前のコマで: 出たコマで GPU に置かない)。毎フレーム。
+    void Adopt(ID2D1DeviceContext* dc, platform::Gfx& gfx);
     // 今持っている絵とフォントのアセットの id (エディター: そのファイルが変わったときだけ Forget する)。
     std::vector<std::string> Loaded() const;
     // ゲームが動いている (エディターの Play、書き出したゲーム): 動画 はそのとき再生する - そうでなければ
@@ -78,13 +90,20 @@ public:
         book_ = book;
         language_ = std::move(language);
     }
+    // 直前の Draw での、影・発光・ぼかしのある物の数: その場でエフェクトに通した・取っておいた絵で描いた・今取っておいた。
+    struct EffectStats {
+        int filtered = 0, reused = 0, baked = 0;
+    };
+    const EffectStats& LastEffects() const { return effectStats_; }
 
 private:
+    struct Decoding;  // 先に始めた絵のデコード (UiRenderer.cpp)
     struct Picture {
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
         uint32_t width = 0, height = 0;  // ファイルのピクセル
         bool tried = false;
         bool live = false;  // 映す絵 (絵は毎回 live_ から)
+        std::shared_ptr<Decoding> decoding;  // Preload が始めたデコード (描くときに受け取る)
     };
     struct Font {
         Microsoft::WRL::ComPtr<IDWriteFontCollection> collection;
@@ -94,8 +113,12 @@ private:
     };
 
     void Begin(ID2D1DeviceContext* dc);
+    // `gfx` のデバイスが前と違えば (初めて・GPU を作り直した)、前のデバイスで作った物を捨てる。
+    void SameDevice(platform::Gfx& gfx);
     ID2D1SolidColorBrush* Brush(Color c);
     const Picture* PictureOf(platform::Gfx& gfx, const AssetRef& ref, const AssetReader& asset);
+    // `p` のデコードを受け取り (終わっていなければ待つ・始まっていなければここでする)、ビットマップにする。
+    void Take(Picture& p, const std::string& guid, platform::Gfx& gfx);
     const Font* FontOf(platform::Gfx& gfx, const AssetRef& ref, const AssetReader& asset);
     IDWriteTextFormat* Format(platform::Gfx& gfx, const std::wstring& family, IDWriteFontCollection* collection, float size, bool bold, bool italic);
     void DrawImage(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
@@ -108,11 +131,27 @@ private:
     // 色の 1 つに対する今の 虹色 (UiRainbow のそのフラグ) と、それを付けた色 (alpha は保つ)。
     std::optional<Color> RainbowFor(const UiNode& n, bool UiRainbow::* part) const;
     static Color Rainbowed(Color c, const std::optional<Color>& rainbow);
+    // `paint`: 薄くなった割合 (UiNode::alpha) を掛ける前の色。
     void DrawWithEffects(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
+    // 影・発光・ぼかしの絵 (`source` をエフェクトに通した物。`dc` で描く)。描かない・作れない: null。`k`: 1 単位が何 DIP か。
+    struct Filters {
+        Microsoft::WRL::ComPtr<ID2D1Effect> shadow, glow, blur;
+        void Let();  // 通した絵を手放す
+    };
+    static Microsoft::WRL::ComPtr<ID2D1Image> Filtered(ID2D1DeviceContext* dc, Microsoft::WRL::ComPtr<ID2D1Effect>& slot, ID2D1Image* source, float deviation,
+                                                       const Color* color);
+    // 取っておいた影・発光・ぼかし (2026-12-23。docs/FIX_LIST.md 5-i): 見た目を決める物が 2 コマ続けて同じなら、エフェクトに
+    // 通した絵をビットマップにし、同じ間はそれを描く (計った数も 5-i)。
+    struct EffectLook;
+    struct EffectCache;
+    bool LookOf(const UiNode& n, const D2D1_MATRIX_3X2_F& m, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint, EffectLook& out);
+    bool Bake(EffectCache& e, const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
+    void DrawBaked(const EffectCache& e, const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
+    // DrawBody を記録したコマンドリスト (作れない: null。描き先は元に戻す)。
+    Microsoft::WRL::ComPtr<ID2D1CommandList> RecordBody(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset, const UiPaint& paint);
     void FillShape(const UiNode& n, const Affine& full, Color color);
     void DrawBorder(const UiNode& n, const Affine& full, const UiStroke& stroke);
     void DrawBevel(const UiNode& n, const Affine& full, bool inset);
-    ID2D1Effect* Effect(Microsoft::WRL::ComPtr<ID2D1Effect>& slot, const CLSID& id);
     bool OutlineText(platform::Gfx& gfx);
     void DrawText(const UiNode& n, const Affine& full, platform::Gfx& gfx, const AssetReader& asset);
     void DrawFocus(const UiNode& n, const Affine& full);
@@ -131,7 +170,12 @@ private:
     ID2D1DeviceContext* owner_ = nullptr;  // brush_ と tint_ を作ったコンテキスト
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
     Microsoft::WRL::ComPtr<ID2D1Effect> tint_;
-    Microsoft::WRL::ComPtr<ID2D1Effect> shadow_, glow_, blur_;
+    Filters filters_;      // dc_ のもの
+    Filters bakeFilters_;  // bakeDc_ のもの
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> bakeDc_;  // 取っておく絵を描く (dc_ の切り取りがかからないように別の物)
+    std::unordered_map<uint64_t, std::unique_ptr<EffectCache>> effects_;  // エンティティ x 2 + 枠の外の薄い分 (ghost_)
+    bool ghost_ = false;
+    EffectStats effectStats_;
     // コマンドリストへの記録: 描いたブラシとエフェクトを (コピーでなく) そのまま持つので、描くたびに
     // 専用のものを使う (リストを描くまでここに保つ)。
     bool fresh_ = false;
@@ -157,6 +201,8 @@ private:
     std::map<std::tuple<std::wstring, IDWriteFontCollection*, float, bool, bool>, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     uint64_t generation_ = 0;  // ビットマップ・ブラシ・エフェクトを作った platform::Gfx::Generation
     Microsoft::WRL::ComPtr<IUnknown> fontLoader_;  // IDWriteInMemoryFontFileLoader (ファクトリーに登録)
+    std::unique_ptr<BackgroundQueue> decoder_;     // Preload のデコード (初めて頼んだときに作る。1 本)
+    size_t decoding_ = 0;                          // decoding を持つ絵の数 (0: Adopt は何もしない)
     Microsoft::WRL::ComPtr<IDWriteFactory> loaderFactory_;
 };
 

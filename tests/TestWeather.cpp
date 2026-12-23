@@ -15,6 +15,7 @@
 #include "rm_engine/weather/runtime/Lightning.h"
 #include "rm_engine/weather/runtime/RainShafts.h"
 #include "rm_engine/weather/runtime/Weather.h"
+#include "rm_engine/weather/runtime/WeatherBlocks.h"
 
 #include <Windows.h>
 #include <d3dcompiler.h>
@@ -592,6 +593,10 @@ RM_TEST(Weather_SnowCover) {
     CHECK(k.snow[0][0] == 0.02f && k.snow[0][1] == 3.f && k.snow[1][0] == 0.01f && k.snow[1][1] == 5.f && k.snow[2][1] == -1.f);
     CHECK(k.trail[3] == static_cast<float>(kTrailCells) && k.trailMore[0] == 7.f);
     CHECK(SnowLayerOf({10.1f, 3, -7.3f}, lying, maps, 6, 7, false).trail[3] == 0.f);  // (エディターに足跡はない)
+    // 取っておいた面を使えるのは、格子・雪・地図・足跡が同じ間 (カメラの高さと、1 マスより小さい動きは関係ない)。
+    CHECK(SameSnow(k, SnowLayerOf({10.1f + kSnowCell * 0.1f, 8, -7.3f}, lying, maps, 6, 7, true)));
+    CHECK(!SameSnow(k, SnowLayerOf({10.1f + kSnowCell, 3, -7.3f}, lying, maps, 6, 7, true)));
+    CHECK(!SameSnow(k, SnowLayerOf({10.1f, 3, -7.3f}, lying, maps, 5, 7, true)) && !SameSnow(k, SnowLayerOf({10.1f, 3, -7.3f}, lying, maps, 6, 8, true)));
     // 足跡の枠: 目のまわりをマスの整数個で。上向きの線は目よりかなり下から始まる。
     const SnowTrailConstants t = SnowTrailOf({10.1f, 3, -7.3f}, 7, 0.01f, 6);
     CHECK(Near(t.trail[0], std::floor(10.1f / kTrailCell) - kTrailCells / 2) && Near(t.trail[1], std::floor(-7.3f / kTrailCell) - kTrailCells / 2));
@@ -620,6 +625,18 @@ RM_TEST(Weather_Wetness) {
     std::vector<WetWay> fast;
     StepWet(fast, downpour, 1);
     CHECK(Near(fast[0].sun, 0.04f) && fast[0].sun > s1 * 2);  // (強い雨ほど早い: 1 秒に 0.04)
+    // 地面が覚える濡れ (WetKeepOf): 濡れきった所では、当たる所は濡れる速さで増え、覆われた所は日陰の速さ (300 秒) で減る。
+    {
+        const WetKeep full = WetKeepOf(ways[0], rain);
+        CHECK(Near(full.rise, s1) && Near(full.fall, 1.f / 300) && full.swell == 0);
+        CHECK(WetKeepOf(ways[0], fair).rise == 0 && WetKeepOf(ways[0], fair).fall == 0);  // (やんだら: 向きの濡れのほうが乾く)
+        WetWay half = ways[0];
+        half.sun = half.shade = 0.5f;
+        const WetKeep k = WetKeepOf(half, rain);
+        CHECK(Near(k.rise, s1 * 2) && Near(k.fall, 2.f / 300) && Near(k.rise, k.swell));  // (ずっと当たる所は 1 のまま)
+        half.way = {1, 0, 0};
+        CHECK(WetKeepOf(half, rain).rise == 0);  // (今の雨の向きではない)
+    }
     // 風が回る: 別の方向になる。最初の方向は、雨の間は濡れたままになる。
     WeatherNow windy = rain;
     windy.windX = 10;
@@ -683,6 +700,52 @@ RM_TEST(Weather_Falling) {
     const std::vector<float> placed = WetSurfaceData(snowy, maps, {-64, 2, 2, 64});  // (surfaceData[9]: 地図の角・1 マス・マス数)
     CHECK(placed[36] == -64.f && placed[37] == 2.f && placed[38] == 2.f && placed[39] == 64.f);
     CHECK(SnowLayerOf({0, 0, 0}, snowy, maps, 6, 1, false, {-64, 2, 2, 64}).place[3] == 64.f && SnowLayerOf({0, 0, 0}, snowy, maps, 6, 1, false).place[3] == 0.f);
+}
+
+// 向きの地図は同じ向きなら 1 枚 (降る雪と積もる雪: docs/FIX_LIST.md 1)。少しでも違う向き (kSameMapWay より大きい) は別。
+RM_TEST(Weather_MapForWaySharesTheSameWay) {
+    std::vector<Vec3> ways;
+    const Vec3 snow = FallDirection(Precipitation::Kind::Snow, {2, 0, 0}), rain = FallDirection(Precipitation::Kind::Rain, {2, 0, 0});
+    CHECK(MapForWay(ways, snow) == 0);
+    CHECK(MapForWay(ways, rain) == 1);
+    CHECK(MapForWay(ways, {0, -1, 0}) == 2);
+    CHECK(MapForWay(ways, snow) == 0 && MapForWay(ways, {0, -1, 0}) == 2 && ways.size() == 3);
+    // (0.05 度: 同じ。1 度: 別)
+    const float tiny = 0.05f * 3.14159265f / 180.f, one = 1.f * 3.14159265f / 180.f;
+    CHECK(MapForWay(ways, {std::sin(tiny), -std::cos(tiny), 0}) == 2 && ways.size() == 3);
+    CHECK(MapForWay(ways, {std::sin(one), -std::cos(one), 0}) == 3 && ways.size() == 4);
+}
+
+// 粒の角の番号: 1 粒 4 つの角を、前と同じ 2 つの三角形 (0-1-2 と 0-2-3) に。粒どうしは重ならない。
+RM_TEST(Weather_FallQuadIndicesMakeTwoTriangles) {
+    CHECK(FallQuadIndices(0).empty());
+    const std::vector<uint32_t> two = FallQuadIndices(2);
+    CHECK((two == std::vector<uint32_t>{0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7}));
+    const std::vector<uint32_t> most = FallQuadIndices(kMostFallQuads);
+    CHECK(most.size() == static_cast<size_t>(kMostFallQuads) * 6);
+    CHECK(most.back() == kMostFallQuads * 4 - 1);
+    static_assert(kMostFallQuads >= kMaxRaindrops && kMostFallQuads >= kMaxSnowflakes);
+}
+
+// 当たる形: 動く物 (と、その子孫) は順に並んでいなくても見つかる (並べて二分探索)。
+RM_TEST(Weather_BlocksFindManyMovers) {
+    game_production::Scene scene;
+    std::vector<int> ids;
+    for (int i = 0; i < 50; ++i) ids.push_back(scene.Create("箱"));
+    const int child = scene.Create("子", ids[7]);
+    const std::vector<int> movers{ids[40], ids[7], ids[3], ids[22]};
+    const char mesh = 0;
+    const auto* shape = reinterpret_cast<const space3d::GpuMesh*>(&mesh);
+    const space3d::Mat4 world{};
+    std::vector<space3d::MapShape> out;
+    WeatherBlocksOf(scene, movers, [&](int) { return &world; }, [&](int) { return shape; }, out);
+    CHECK(out.size() == 51);
+    if (out.size() != 51) return;
+    int moving = 0;
+    for (const space3d::MapShape& m : out) moving += m.moving ? 1 : 0;
+    CHECK(moving == 5);  // (4 つと、動く親の子)
+    CHECK(out[50].moving && out[7].moving && out[3].moving && !out[4].moving);
+    (void)child;
 }
 
 namespace {
@@ -1162,15 +1225,25 @@ RM_TEST(Weather_ShadersCompile) {
     }
     // 濡れと積雪の面 (Surface: ワールドの位置と、物に付いた模様の場所 ppos・pn) は、モデル・地形 (区画のメッシュ・CDLOD) の
     // どれにも入る。
-    const std::string wet = space3d::RendererShaderText(kWetSurfaceHlsl);
+    const std::string wet = space3d::RendererShaderText(WetSurfaceHlsl());
     for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(wet, entry, "ps_4_0", &error));
+    // (割合を焼ける機械: 雪は焼いた割合だけを読む - space3d::kMapReachDefine)
+    const std::string baked = space3d::RendererShaderText(std::string(space3d::kMapReachDefine) + WetSurfaceHlsl());
+    for (const char* entry : {"MeshPS", "TerrainPS", "PatchPS"}) CHECK(Compiles(baked, entry, "ps_4_0", &error));
     for (const char* entry : {"MeshVS", "SkinnedMeshVS", "DeformedMeshVS", "BundleVS", "PatchVS"}) CHECK(Compiles(wet, entry, "vs_4_0", &error));
-    const std::string layer = space3d::RendererShaderText(kWetSurfaceHlsl) + kSnowLayerHlsl;
+    const std::string layer = space3d::RendererShaderText(WetSurfaceHlsl()) + SnowLayerHlsl(false);
     CHECK(Compiles(layer, "SnowLayerVS", "vs_4_0", &error));
     CHECK(Compiles(layer, "SnowLayerPS", "ps_4_0", &error));
-    const std::string trail = space3d::RendererShaderText(kWetSurfaceHlsl) + kSnowTrailHlsl;
+    // (雪の面を取っておく機械)
+    const std::string bakedLayer = space3d::RendererShaderText(WetSurfaceHlsl()) + SnowLayerHlsl(true);
+    for (const char* entry : {"SnowCornersCS", "SnowPointsCS", "SnowTrianglesCS"}) CHECK(Compiles(bakedLayer, entry, "cs_5_0", &error));
+    CHECK(Compiles(bakedLayer, "SnowMeshVS", "vs_5_0", &error));
+    CHECK(Compiles(bakedLayer, "SnowMeshPS", "ps_5_0", &error));
+    const std::string trail = space3d::RendererShaderText(WetSurfaceHlsl()) + kSnowTrailHlsl;
     CHECK(Compiles(trail, "SnowTrailVS", "vs_4_0", &error));
     CHECK(Compiles(trail, "SnowTrailPS", "ps_4_0", &error));
+    // 雪が届く割合を焼く (3D 空間: 向きの地図を描いたとき)。
+    CHECK(Compiles(space3d::kReachCsHlsl, "ReachCS", "cs_5_0", &error));
     if (!error.empty()) std::printf("%s\n", error.c_str());
     // コンパイルできない部分は、コンパイルできない (そのときランタイムは自分のを使い続ける)。
     CHECK(!Compiles(space3d::RendererShaderText("void Surface(inout float3 a) { a = ; }"), "MeshPS", "ps_4_0"));

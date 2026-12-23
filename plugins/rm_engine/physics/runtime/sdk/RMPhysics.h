@@ -53,6 +53,17 @@
 // キャラクターの大きさと縦の速さ。版 6:
 //   rm::Vec2 size = rm::Character::Size(self);         // x = 半径、y = 足から頭までの高さ (キャラクターでない: 0, 0)
 //   rm::Character::SetVerticalSpeed(self, -2.0f);      // 次のステップの縦の速さ (下向きも。壁で滑り落ちる など)
+// 重力の場 (部品「重力の場」: 星のまわりを歩く・筒の内側・天井を歩く部屋)。版 7:
+//   rm::Physics::GravityHere g = rm::Physics::GravityAt(position);  // その場所の重力 (g.gravity m/s²・g.from どの形の場か・g.field)
+//   rm::Vec3 up = rm::Character::Up(self);                // キャラクターの上 (重力の反対へ回る)
+//   rm::Physics::SetGravityFieldEnabled(gate, false);     // 重力の場を切る (重力の向きを変えるスイッチ)
+// 当たった所の地面の種類 (材質)。版 8 (古いエンジンでは material = -1・materialName は空のまま):
+//   if (rm::Physics::Raycast(feet, {0, -1, 0}, 2.0f, &hit)) {
+//       hit.materialName;  // 地形: そのマスの一番濃い層の名前 ("草地" など。足音・砂ぼこり)。ほかの物: 空 (後で「物の性質」)
+//       hit.material;      // 地形: その層の場所 (0〜)。材質の無い物: -1
+//   }
+// 2D の重力の場 (2D の物に付けた部品「重力の場」は 2D の物だけに効く)。版 9:
+//   rm::Physics::GravityHere2D g = rm::Physics::GravityAt2D(position);  // 2D の物のその場所の重力
 //
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
@@ -61,6 +72,8 @@
 #include "RM.h"
 #include "RMPhysicsAbi.h"
 
+#include <algorithm>
+#include <string>
 #include <vector>
 
 namespace rm {
@@ -73,12 +86,18 @@ inline const RmPhysicsApi3* Api3() { return Part<RmPhysicsApi3>(RM_PART_PHYSICS,
 inline const RmPhysicsApi4* Api4() { return Part<RmPhysicsApi4>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION4); }
 inline const RmPhysicsApi5* Api5() { return Part<RmPhysicsApi5>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION5); }
 inline const RmPhysicsApi6* Api6() { return Part<RmPhysicsApi6>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION6); }
+inline const RmPhysicsApi7* Api7() { return Part<RmPhysicsApi7>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7); }
+inline const RmPhysicsApi8* Api8() { return Part<RmPhysicsApi8>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8); }
+inline const RmPhysicsApi9* Api9() { return Part<RmPhysicsApi9>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION9); }
 }  // namespace detail
 
 struct RayHit {
     Entity entity;
     Vec3 point{0, 0, 0}, normal{0, 0, 0};
     float distance = 0;
+    // 当たった所の材質 (Raycast / RaycastIgnoring だけ。版 8): 地形はそのマスの一番濃い層の場所 (0〜) と名前。無い: -1 と空。
+    int material = -1;
+    std::string materialName;
 };
 namespace detail {
 inline void ReadHit(const RmRayHit& h, RayHit* hit) {
@@ -86,6 +105,26 @@ inline void ReadHit(const RmRayHit& h, RayHit* hit) {
     hit->point = {h.point[0], h.point[1], h.point[2]};
     hit->normal = {h.normal[0], h.normal[1], h.normal[2]};
     hit->distance = h.distance;
+}
+// 材質つきのレイ (版 8)。null: 版 8 の無いエンジン (呼ぶ側が前の版で)。
+inline const RmPhysicsApi8* RayWithMaterial(RayHit* hit) { return hit ? Api8() : nullptr; }
+inline bool RaycastMaterial(const RmPhysicsApi8* a, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RayHit* hit) {
+    RmRayHit h{};
+    int32_t material = -1;
+    char small[64];
+    uint32_t length = 0;
+    if (!a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, &h, &material, small, sizeof(small), &length)) return false;
+    ReadHit(h, hit);
+    hit->material = material;
+    if (length < sizeof(small)) {
+        hit->materialName.assign(small, length);
+    } else {  // (長い名前: もう一度)
+        std::string big(static_cast<size_t>(length) + 1, '\0');
+        a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, &h, &material, big.data(), static_cast<uint32_t>(big.size()), &length);
+        big.resize(std::min<size_t>(length, big.size() - 1));
+        hit->materialName = std::move(big);
+    }
+    return true;
 }
 }  // namespace detail
 
@@ -110,9 +149,10 @@ inline bool SetVelocity(Entity e, Vec3 velocity) {
     const RmPhysicsApi* a = detail::Api();
     return a && a->setVelocity(rm::Api()->ctx, e.id, v) != 0;
 }
-// 光線に沿った最初のもの (トリガーは除く)。`maxDistance` までの距離で調べる。
+// 光線に沿った最初のもの (トリガーは除く)。`maxDistance` までの距離で調べる。`hit` に当たった所の材質 (地面の種類) も。
 inline bool Raycast(Vec3 origin, Vec3 direction, float maxDistance, RayHit* hit = nullptr) {
     const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    if (const RmPhysicsApi8* m = detail::RayWithMaterial(hit)) return detail::RaycastMaterial(m, o, d, maxDistance, 0, hit);
     RmRayHit h{};
     const RmPhysicsApi* a = detail::Api();
     if (!a || !a->raycast(rm::Api()->ctx, o, d, maxDistance, &h)) return false;
@@ -127,6 +167,7 @@ inline bool Raycast(Vec3 origin, Vec3 direction, float maxDistance, RayHit* hit 
 // Raycast と同じ。ただし `ignore` の体 (自分のキャラクター) には当たらない。
 inline bool RaycastIgnoring(Vec3 origin, Vec3 direction, float maxDistance, Entity ignore, RayHit* hit = nullptr) {
     const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    if (const RmPhysicsApi8* m = detail::RayWithMaterial(hit)) return detail::RaycastMaterial(m, o, d, maxDistance, ignore.id, hit);
     RmRayHit h{};
     const RmPhysicsApi2* a = detail::Api2();
     if (!a || !a->raycastIgnoring(rm::Api()->ctx, o, d, maxDistance, ignore.id, &h)) return false;
@@ -240,6 +281,64 @@ inline bool MoveTo(Entity e, Vec3 position, RayHit* hit = nullptr) {
     if (hit) detail::ReadHit(h, hit);
     return true;
 }
+
+// --- 重力の場 (版 7) ---
+// どの形の場から来た重力か (Scene: 場の外 = シーンの重力)。
+enum class GravityFrom { Scene = 0, Direction = 1, Point = 2, Line = 3, Surface = 4, Outward = 5 };
+struct GravityHere {
+    Vec3 gravity{0, -9.81f, 0};  // m/s² (重力の倍率を掛ける前)
+    GravityFrom from = GravityFrom::Scene;
+    Entity field;                // その場の物 (シーン: 無効)
+    // 物の上を考える形 (点・線・面・外へ): 簡易カメラはこの間、追う物の上の向きに合わせて回る。
+    bool Curved() const { return from != GravityFrom::Scene && from != GravityFrom::Direction; }
+};
+// `position` の重力 (重力の場の範囲の中ならその場の重力、外ならシーンの重力)。物理が古いとシーンの重力。
+inline GravityHere GravityAt(Vec3 position) {
+    GravityHere here;
+    const float p[3] = {position.x, position.y, position.z};
+    float g[3] = {0, -9.81f, 0};
+    uint64_t field = 0;
+    if (const RmPhysicsApi7* a = detail::Api7()) {
+        here.from = static_cast<GravityFrom>(a->gravityAt(rm::Api()->ctx, p, g, &field));
+    } else if (const RmPhysicsApi5* a5 = detail::Api5()) {
+        a5->getGravity(rm::Api()->ctx, g);
+    }
+    here.gravity = {g[0], g[1], g[2]};
+    here.field = Entity(field);
+    return here;
+}
+// 2D の物の `position` の重力 (2D の物に付けた重力の場だけを見る。外: シーンの重力の x・y)。
+struct GravityHere2D {
+    Vec2 gravity{0, -9.81f};
+    GravityFrom from = GravityFrom::Scene;
+    Entity field;
+    bool Curved() const { return from != GravityFrom::Scene && from != GravityFrom::Direction; }
+};
+inline GravityHere2D GravityAt2D(Vec2 position) {
+    GravityHere2D here;
+    const float p[2] = {position.x, position.y};
+    float g[2] = {0, -9.81f};
+    uint64_t field = 0;
+    if (const RmPhysicsApi9* a = detail::Api9()) {
+        here.from = static_cast<GravityFrom>(a->gravityAt2D(rm::Api()->ctx, p, g, &field));
+    } else if (const RmPhysicsApi5* a5 = detail::Api5()) {
+        float g3[3] = {0, -9.81f, 0};
+        a5->getGravity(rm::Api()->ctx, g3);
+        g[0] = g3[0], g[1] = g3[1];
+    }
+    here.gravity = {g[0], g[1]};
+    here.field = Entity(field);
+    return here;
+}
+// 部品「重力の場」を入れる・切る (次のステップから。Play の間だけ)。false: その物に重力の場が無い。
+inline bool SetGravityFieldEnabled(Entity e, bool enabled) {
+    const RmPhysicsApi7* a = detail::Api7();
+    return a && a->setGravityFieldEnabled(rm::Api()->ctx, e.id, enabled ? 1 : 0) != 0;
+}
+inline bool GravityFieldEnabled(Entity e) {
+    const RmPhysicsApi7* a = detail::Api7();
+    return a && a->gravityFieldEnabled(rm::Api()->ctx, e.id) != 0;
+}
 }  // namespace Physics
 
 namespace Character {
@@ -275,7 +374,7 @@ inline Vec3 GroundVelocity(Entity e) {
     if (a) a->characterGroundVelocity(rm::Api()->ctx, e.id, v);
     return {v[0], v[1], v[2]};
 }
-// そのキャラクターにかかる重力 (m/s²: シーンの 重力 × 重力の倍率)。物理が無いときは (0, -9.81, 0)。
+// そのキャラクターにかかる重力 (m/s²: その場所の重力 (重力の場・シーンの 重力) × 重力の倍率)。物理が無いときは (0, -9.81, 0)。
 inline Vec3 Gravity(Entity e) {
     float v[3] = {0, -9.81f, 0};
     const RmPhysicsApi2* a = Physics::detail::Api2();
@@ -293,6 +392,13 @@ inline Vec2 Size(Entity e) {
 inline bool SetVerticalSpeed(Entity e, float speed) {
     const RmPhysicsApi6* a = Physics::detail::Api6();
     return a && a->characterSetVerticalSpeed(rm::Api()->ctx, e.id, speed) != 0;
+}
+// 上の向き (長さ 1。重力の場では重力の反対へ回る)。キャラクターでない (か物理が古い) と (0, 1, 0)。
+inline Vec3 Up(Entity e) {
+    float v[3] = {0, 1, 0};
+    const RmPhysicsApi7* a = Physics::detail::Api7();
+    if (a) a->characterUp(rm::Api()->ctx, e.id, v);
+    return {v[0], v[1], v[2]};
 }
 }  // namespace Character
 

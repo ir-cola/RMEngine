@@ -7,6 +7,8 @@
 #include "base/Version.h"
 #include "editor/app/App.h"
 #include "editor/app/Paths.h"
+#include "editor/app/Worker.h"
+#include "editor/help/HelpPage.h"
 #include "editor/plugin/Plugins.h"
 #include "editor/shell/FloatWindow.h"
 #include "editor/shell/ShapedWindow.h"
@@ -125,6 +127,9 @@ bool EditorScreen::Open() {
             if (w == &Active()) RequestSyncFloating();
         };
         w->dock.onRedrawAll = [this] { RedrawAll(); };
+        w->dock.onHelp = [this](const std::string& page) {
+            PostToUi([this, page] { OpenHelp(page); });
+        };
     }
     SyncFloating(false);  // 前回保存したパネルウィンドウを、フォーカスを奪わずに戻す
     // キューに積む: ワーカースレッドで書かれたログは、App のメッセージループ (log::DeliverQueued) から
@@ -225,6 +230,10 @@ void EditorScreen::Workspace::SetAssetContent(const AssetRef& ref, std::string b
 
 std::vector<PluginManifest> EditorScreen::Workspace::PluginManifests() const { return editor_.app_.GetPlugins().Available(); }
 
+void EditorScreen::Workspace::OpenHelp(const std::string& page) {
+    PostToUi([this, page] { editor_.OpenHelp(page); });
+}
+
 void EditorScreen::Workspace::PickFolder(std::wstring title, fs::path start, std::function<void(fs::path)> done) {
     EditorScreen& ed = editor_;
     ed.Defer([&ed, title = std::move(title), start = std::move(start), done = std::move(done)] {
@@ -307,7 +316,7 @@ dock::Layout EditorScreen::Workspace::DefaultLayout() const {
 
 std::vector<dock::PanelType> EditorScreen::CorePanels(bool withStart) {
     auto panel = [this](const char* id, const wchar_t* title, void (EditorScreen::*draw)(ui::Context&, Rect)) {
-        return dock::PanelType{id, title, [this, draw](ui::Context& c, const Rect& r) { (this->*draw)(c, r); }};
+        return dock::PanelType{id, title, [this, draw](ui::Context& c, const Rect& r) { (this->*draw)(c, r); }, HelpPage("core/editor/panels")};
     };
     std::vector<dock::PanelType> list;
     list.push_back(panel(core_panel::kHierarchy, TrKey(L"ヒエラルキー"), &EditorScreen::DrawHierarchy));

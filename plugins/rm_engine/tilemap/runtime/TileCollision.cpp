@@ -60,10 +60,12 @@ CollisionTable::CollisionTable(const Tileset& set) {
     uint64_t h = 1469598103934665603ull;
     for (const TileInfo& i : set.tiles) {
         if (i.shape == TileShape::None) continue;
-        if (i.shape == TileShape::Custom && ConvexHull(i.points).empty()) continue;  // (点が足りない: 当たらない)
+        if (i.shape == TileShape::Custom && ShapePolygons(i, 0).empty()) continue;  // (点が足りない: 当たらない)
         shapes_[TileKey(i.source, i.column, i.row)] = i;
         h = Mix(Mix(Mix(Mix(h, static_cast<uint64_t>(i.source)), static_cast<uint64_t>(i.column)), static_cast<uint64_t>(i.row)), static_cast<uint64_t>(i.shape));
         for (const Vec2& p : i.points) h = MixFloat(MixFloat(h, p.x), p.y);
+        h = Mix(h, 0x2ull);  // (2 つ目の形の切れ目)
+        for (const Vec2& p : i.points2) h = MixFloat(MixFloat(h, p.x), p.y);
         h = MixFloat(MixFloat(h, i.friction), i.bounciness);
         h = MixFloat(Mix(Mix(h, i.oneWay ? 1u : 0u), static_cast<uint64_t>(i.gimmick)), i.beltSpeed);
     }
@@ -83,6 +85,30 @@ Vec2 FlipDirection(Vec2 direction, TileValue flips) {
     return {tip.x - origin.x, tip.y - origin.y};
 }
 
+namespace {
+
+// 自分で描く形の点の並び 1 つ -> マスに収めて反転を当てた凸の形 (3 点に足りない: 空)。
+std::vector<Vec2> CustomHull(const std::vector<Vec2>& points, TileValue flips) {
+    std::vector<Vec2> p;
+    p.reserve(points.size());
+    for (const Vec2& q : points) p.push_back(Flip({std::clamp(q.x, 0.f, 1.f), std::clamp(q.y, 0.f, 1.f)}, flips));
+    return ConvexHull(std::move(p));
+}
+
+}  // namespace
+
+std::vector<std::vector<Vec2>> ShapePolygons(const TileInfo& info, TileValue flips) {
+    std::vector<std::vector<Vec2>> out;
+    if (info.shape == TileShape::Custom) {
+        for (const std::vector<Vec2>* pts : {&info.points, &info.points2}) {
+            if (std::vector<Vec2> hull = CustomHull(*pts, flips); !hull.empty()) out.push_back(std::move(hull));
+        }
+    } else if (std::vector<Vec2> one = ShapePolygon(info, flips); !one.empty()) {
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
 std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips) {
     std::vector<Vec2> p;
     switch (info.shape) {
@@ -96,9 +122,7 @@ std::vector<Vec2> ShapePolygon(const TileInfo& info, TileValue flips) {
         case TileShape::SlopeBottomRight: p = {{0, 0}, {1, 0}, {1, 1}}; break;
         case TileShape::SlopeTopLeft: p = {{0, 0}, {1, 1}, {0, 1}}; break;
         case TileShape::SlopeTopRight: p = {{1, 0}, {1, 1}, {0, 1}}; break;
-        case TileShape::Custom:
-            for (const Vec2& q : info.points) p.push_back({std::clamp(q.x, 0.f, 1.f), std::clamp(q.y, 0.f, 1.f)});
-            break;
+        case TileShape::Custom: return CustomHull(info.points, flips);
     }
     for (Vec2& q : p) q = Flip(q, flips);
     return ConvexHull(std::move(p));
@@ -114,14 +138,16 @@ ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, const 
         const TileInfo* info = table.Find(v);
         if (!info) continue;
         const Cell c = CellOfIndex(chunk, i);
-        std::vector<Vec2> poly;
         if (info->shape == TileShape::Custom) {
             const Vec2 m = CenterOf(g, c);
-            for (const Vec2& p : ShapePolygon(*info, FlipsOf(v))) poly.push_back({m.x + (p.x - 0.5f) * g.cell.x, m.y + (p.y - 0.5f) * g.cell.y});
-        } else {
-            poly = OutlineOf(g, c);
+            for (const std::vector<Vec2>& shape : ShapePolygons(*info, FlipsOf(v))) {
+                std::vector<Vec2> poly;
+                for (const Vec2& p : shape) poly.push_back({m.x + (p.x - 0.5f) * g.cell.x, m.y + (p.y - 0.5f) * g.cell.y});
+                if (poly.size() >= 3) out.polygons.push_back(std::move(poly));
+            }
+        } else if (std::vector<Vec2> poly = OutlineOf(g, c); poly.size() >= 3) {
+            out.polygons.push_back(std::move(poly));
         }
-        if (poly.size() >= 3) out.polygons.push_back(std::move(poly));
     }
     return out;
 }
@@ -146,10 +172,10 @@ ChunkCollision CollideChunk(std::span<const TileValue> cells, Cell chunk, Vec2 c
             }
             continue;
         }
-        std::vector<Vec2> poly = ShapePolygon(*info, FlipsOf(v));
-        if (poly.empty()) continue;
-        for (Vec2& p : poly) p = {origin.x + (static_cast<float>(cx) + p.x) * size.x, origin.y + (static_cast<float>(cy) + p.y) * size.y};
-        out.polygons.push_back(std::move(poly));
+        for (std::vector<Vec2>& poly : ShapePolygons(*info, FlipsOf(v))) {
+            for (Vec2& p : poly) p = {origin.x + (static_cast<float>(cx) + p.x) * size.x, origin.y + (static_cast<float>(cy) + p.y) * size.y};
+            out.polygons.push_back(std::move(poly));
+        }
     }
     // 貪欲な長方形: 下の行から、まだ使っていない塗った所の横の帯を取り、上へ同じ帯が続く限り伸ばす。
     const float hx = size.x * 0.5f, hy = size.y * 0.5f;

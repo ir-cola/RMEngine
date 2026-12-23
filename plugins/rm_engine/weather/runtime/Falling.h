@@ -36,6 +36,10 @@ struct Precipitation {
 // (2026-11-20 また: 雨は減らす - どしゃぶりは粒より霧。雪はずっと多く)
 inline constexpr uint32_t kMaxRaindrops = 40000;
 inline constexpr uint32_t kMaxSnowflakes = 90000;
+// 1 粒は角 4 つ (三角形 2 つ: 0-1-2 と 0-2-3)。角の番号の並び (6 つずつ) を 1 度だけ作って使い回す: 角ごとの
+// 頂点シェーダー (向きの地図を読む: 重い) が、1 粒 6 回ではなく 4 回で済む (2026-12-17。docs/FIX_LIST.md 1 の 5)。
+inline constexpr uint32_t kMostFallQuads = kMaxRaindrops > kMaxSnowflakes ? kMaxRaindrops : kMaxSnowflakes;
+std::vector<uint32_t> FallQuadIndices(uint32_t quads);
 inline constexpr float kRainBox = 24.f;  // 箱の一辺 (ワールド単位)
 inline constexpr float kSnowBox = 18.f;
 // 風の流れはここまで来ると 0 からやり直す (ワールド単位): 両方の箱の倍数 (そこでは見た目が
@@ -53,6 +57,11 @@ struct FallSpeed {
 FallSpeed FallOf(Precipitation::Kind kind);
 // 風の中で平均してどちらへ行くか (長さ 1): 当たるものはそこから見る。
 Vec3 FallDirection(Precipitation::Kind kind, Vec3 wind);
+// 向きの地図の一覧 `ways` の中の、向き `way` (長さ 1) の地図の番号: 同じ向き (向きの差が kSameMapWay 度より小さい) の
+// 地図がもうあればそれ、無ければ足す。2026-12-17: 降る雪の向きと積もった雪の向き (WetWay) は同じ向きなのに別の地図で、
+// 同じ地図を 2 回描いていた (docs/FIX_LIST.md 1)。
+inline constexpr float kSameMapWay = 0.1f;
+int MapForWay(std::vector<Vec3>& ways, Vec3 way);
 
 inline constexpr int kPlaceGridPoints = kPlaceGrid * kPlaceGrid;
 // 粒と雪片のシェーダー: FallVS / FallPS (vs_4_0 / ps_4_0)。3D 空間の kColorHlsl と
@@ -79,18 +88,29 @@ static_assert((kPlaceGridPoints + 3) / 4 == 43, "kFallHlsl の precipPlaceSnow[4
 // しみこみ。float4 1 + kWetWays + k: x が雪)。float4 1 + 2 kWetWays: 場所ごとの地図 `place`
 // (cells が 0: なし - 向きの濡れと積雪がどこでも同じ。あるとき: その絵 (WetMapTexels) を
 // SurfaceTouch::texture に結び、濡れと積雪の量はそちらから読む)。
+// 雨と雪が届くかを読む円 (WetOpen の渦巻き) の半径と、地図の形の手前で「届く」から「届かない」へ移る幅 (m)。
+// HLSL (WetSurfaceHlsl の kWetReach / kWetSoft) と、3D 空間が焼く割合 (RenderFrame::mapReach) の 1 か所。
+inline constexpr float kWetReach = 0.75f, kWetSoft = 0.06f;
 extern const char kWetSurfaceHlsl[];
+// 面への働きの HLSL の全体: kWetReach / kWetSoft の定義 + kWetSurfaceHlsl (SurfaceTouch::code・RendererShaderText に渡すもの)。
+const std::string& WetSurfaceHlsl();
 std::vector<float> WetSurfaceData(std::span<const WetWay> ways, std::span<const int> maps, const WetMapInfo& place = {});
 
 // 高さのある 積雪 (RenderFrame::solids): SnowLayerVS / SnowLayerPS。
-// RendererShaderText(kWetSurfaceHlsl) の後 - 目のまわりに、kSnowCell のマスを kSnowCells x
+// RendererShaderText(WetSurfaceHlsl()) の後 - 目のまわりに、kSnowCell のマスを kSnowCells x
 // kSnowCells 並べた格子 1 つを真上から見て、インデックスバッファで描く (頂点バッファなし)。
 // 足跡: SnowTrailVS / SnowTrailPS (同じ方法): 目のまわりに、kTrailCell のマスを kTrailCells x
 // kTrailCells 並べた絵。各フレームで前のフレームから描く (2 枚。R32G32B32A32_FLOAT)。
-extern const char kSnowLayerHlsl[];
+// 積雪の HLSL。`baked`: 雪の面を GPU で 1 回だけ計算して取っておく (Compute Shader 5.0: SnowCornersCS・SnowPointsCS・
+// SnowTrianglesCS と、描く SnowMeshVS / SnowMeshPS)。そうでなければ描くたびに頂点ごとに計算する (SnowLayerVS / SnowLayerPS)。
+// 面の点の式 (PointAt) は同じ 1 つ。
+std::string SnowLayerHlsl(bool baked);
 extern const char kSnowTrailHlsl[];
 inline constexpr uint32_t kSnowCells = 384;
 inline constexpr float kSnowCell = 0.125f;  // (48 m)
+// 格子の外にも角を計算しておく幅 (角の数): 足場の端を 1.5 m 先まで探す (DropDistances)。
+inline constexpr uint32_t kSnowBorder = 12;
+inline constexpr uint32_t kSnowPointBytes = 32;  // HLSL の SnowPoint
 // 積雪の格子の 1 マスの番号の数: 対角線 "/" で分けた三角形 2 つ (c, c+1, c+side / c+side, c+1, c+side+1) と、"\" で分けた
 // 2 つ (c, c+1, c+side+1 / c, c+side+1, c+side) をこの順に。SnowLayerPS が SV_PrimitiveID (マス = id / 4、"\" = id & 2) で
 // マスごとにどちらか一方を残す (SnowLayerBackslash)。
@@ -107,6 +127,9 @@ struct SnowLayerConstants {
     float trailMore[4];  // x: 足跡の数のうちどれか
     float place[4];      // 場所ごとの地図: xy 最初のマスの角 (ワールドの x z)、z: 1 マス (m)、w: 一辺のマス数 (0: なし)
 };
+// 取っておいた雪の面をそのまま使えるか: 前に計算したときの数 `a` と今の `b` が同じ (info.y = 目の高さは見ない: 地面の高さは
+// 同じ所に出る)。地図の中身 (ExtraDrawContext::directionMapStamps) は別に比べる。
+bool SameSnow(const SnowLayerConstants& a, const SnowLayerConstants& b);
 static_assert(sizeof(SnowLayerConstants) % 16 == 0);
 struct SnowTrailConstants {
     float trail[4];  // SnowLayerConstants::trail と同じ
