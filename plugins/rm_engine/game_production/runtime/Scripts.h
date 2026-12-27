@@ -311,6 +311,8 @@ struct ScriptWorld {
     // ときは false と *why (値は既定のまま)。SaveOptions が書く。
     bool StartOptions(const GameSettings& settings, std::string* why = nullptr);
     bool SaveOptions(std::string* why = nullptr) const;
+    // 今の値のうち 1 つの欄だけを options.json に書く (Alt+Enter)。ほかの、まだ残していない変更は書かない。
+    bool SaveOption(std::string_view group, std::string_view field, std::string* why = nullptr) const;
     // コルーチン: 1 つ始める (最初の待ちまで今すぐ動かす。id を返す。すぐ終わったら 0)、1 つ止める /
     // スクリプトのすべてを止める / 全部止める (スクリプトの DLL を手放す前)。ResumeCoroutines: Tick の後に、
     // 待ちが終わったコルーチンすべてを続きへ進める。

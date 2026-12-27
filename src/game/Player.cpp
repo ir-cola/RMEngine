@@ -195,6 +195,7 @@ public:
             }
             {
                 RM_PROFILE("ゲームを進める", profile::Category::Systems);
+                if (std::exchange(toggleAsked_, false)) game_->ToggleFullscreen();
                 game_->Update(dt);
             }
             ApplyDisplay();
@@ -388,6 +389,15 @@ public:
                         typed_.keys.push_back({k, ctrl, shift, false});
                     }
                 }
+                return 0;
+            // Alt+Enter: 全画面とウィンドウ。読み込みの間に押したら、始まってすぐに。ほかの Alt のキーは Windows のまま (Alt+F4 など)。
+            case WM_SYSKEYDOWN:
+                if (wp != VK_RETURN) return 0;
+                if (platform::IsAltEnter(msg, wp, lp)) toggleAsked_ = !toggleAsked_;
+                handled = true;
+                return 0;
+            case WM_SYSCHAR:
+                handled = wp == VK_RETURN;  // (Windows に渡すと警告の音が鳴る)
                 return 0;
             case WM_CHAR:
                 if (textWanted_) {
@@ -712,6 +722,7 @@ private:
     std::unique_ptr<Game> game_;
     Display display_;                // 今の窓の形
     std::optional<Display> wanted_;  // 頼まれた窓の形 (ApplyDisplay)
+    bool toggleAsked_ = false;       // Alt+Enter が押された (次の Update の前に Game::ToggleFullscreen)
     bool quit_ = false;
     PointerPresses presses_;  // 前のフレームから今までの左ボタン (TakePointerPresses)
     ui::TypedText typed_;     // 前のフレームから今までに打たれた文字 (TakeTyped。打っている間だけ)

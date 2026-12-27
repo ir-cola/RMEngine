@@ -120,6 +120,8 @@ public:
     virtual bool Load(std::string* error) = 0;
     // 始めの窓の形。Open の後に呼ぶ (後で変えるのは Host::SetDisplay)。
     virtual Display GetDisplay() const = 0;
+    // Alt+Enter: 全画面とウィンドウを切り替える (次の Update の前に呼ぶ。窓を変えるのは Host::SetDisplay)。
+    virtual void ToggleFullscreen() {}
     // 1 フレーム: 入力を読み、システム (とその固定ステップ)、スクリプトを動かす。
     virtual void Update(double dt) = 0;
     // ウィンドウに描く (その全体に)。

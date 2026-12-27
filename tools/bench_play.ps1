@@ -21,13 +21,13 @@
 # -Finish F は設定「仕上げ」を変えて測る (taa: TAA / blur: 動きのブレ / taablur: 両方 / velocity: 速度の絵を見る)
 # -Game は窓を出さずに測る: エディターを開かず、同じように作ったプロジェクトを書き出し (--export: 窓なし)、書き出したゲームを
 #   --bench で起動する (見えない窓で、垂直同期とフレームの上限なしに描く。Play のゲームビューと同じ AdvanceGame と描画)。
-#   -Frames は 290 まで。-Size WxH でゲームの設定の画面の大きさ (DIP)。結果は書き出したゲームの game.log の「計測:」の行
+#   -Frames は 290 まで。-Size WxH でゲームの設定の画面の大きさ (DIP)・-RenderScale 50〜100 で 3D を描く細かさ (%)。結果は書き出したゲームの game.log の「計測:」の行
 # -Project P は見本の代わりに、今あるプロジェクト (フォルダー) を写して測る (元のプロジェクトは触らない。Backup・Build・Screenshots・
 #   Tools・Source のフォルダーは写さない)。-Many などのシーンの書き換えは写した方にする
 # Hub の設定 (最近のプロジェクトの一覧) は、終わったら元に戻す (計るためのプロジェクトを残さない)
 param([string]$Template = 'game_x_3d/game_3d', [int]$Frames = 300, [string]$Config = 'Release', [ValidateSet('scene', 'game')][string]$View = 'game', [switch]$Debug, [int]$Many = 0,
     [int]$TerrainChunks = 0, [ValidateSet('', 'clear', 'rain', 'downpour', 'storm', 'snow', 'blizzard')][string]$Weather = '', [switch]$RainCloud, [switch]$Edit,
-    [ValidateSet('', 'taa', 'blur', 'taablur', 'velocity')][string]$Finish = '', [switch]$Game, [string]$Size = '', [switch]$Show, [string]$Project = '')
+    [ValidateSet('', 'taa', 'blur', 'taablur', 'velocity')][string]$Finish = '', [switch]$Game, [string]$Size = '', [ValidateRange(0, 100)][int]$RenderScale = 0, [switch]$Show, [string]$Project = '')
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = Join-Path $root "build\bin\x64\$Config\RM_Engine.exe"
@@ -260,6 +260,17 @@ if ($Game -or $Project) {
             if ($sd.software -ne 'game') { continue }
             if (-not $sd.data.PSObject.Properties['settings']) { $sd.data | Add-Member -NotePropertyName settings -NotePropertyValue ([pscustomobject]@{}) }
             $sd.data.settings | Add-Member -NotePropertyName display -NotePropertyValue ([pscustomobject]@{ width = [int]$w; height = [int]$h }) -Force
+        }
+        [IO.File]::WriteAllText($project, ($pf | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+    }
+    if ($RenderScale -gt 0) {
+        # ゲームの設定の「画質」の「描く細かさ (3D)」
+        $pf = [IO.File]::ReadAllText($project, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        foreach ($sd in $pf.softwareData) {
+            if ($sd.software -ne 'game') { continue }
+            if (-not $sd.data.PSObject.Properties['settings']) { $sd.data | Add-Member -NotePropertyName settings -NotePropertyValue ([pscustomobject]@{}) }
+            if (-not $sd.data.settings.PSObject.Properties['graphics']) { $sd.data.settings | Add-Member -NotePropertyName graphics -NotePropertyValue ([pscustomobject]@{}) }
+            $sd.data.settings.graphics | Add-Member -NotePropertyName renderScale -NotePropertyValue $RenderScale -Force
         }
         [IO.File]::WriteAllText($project, ($pf | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
     }

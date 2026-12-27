@@ -1,8 +1,8 @@
-// 見本のスクリプト: 遊ぶ人の設定の画面 (表示のしかた・ウィンドウの大きさ・垂直同期・FPS の上限・音量)。変えるとすぐ効き、「戻る」で
+// 見本のスクリプト: 遊ぶ人の設定の画面 (表示のしかた・ウィンドウの大きさ・描く細かさ・垂直同期・FPS の上限・音量)。変えるとすぐ効き、「戻る」で
 // 次に起動しても残る (rm::Options::Save)。表示のしかたか大きさを変えると「このままにしますか？」を出し、答えが無ければ
 // 前の形に戻す (映らない形を選んでも、待てば戻る)。このスクリプトはキャンバスに付けます。行は「設定の行」、◀ ▶ と下のボタンは
 // 「設定の操作のボタン」。画面は書き出したゲームで変わる (エディターの Play には窓が無いので、値だけが変わる)。
-// A sample script: the player options screen (window mode, window size, vsync, FPS limit, volume). Changes work at once and
+// A sample script: the player options screen (window mode, window size, 3D render scale, vsync, FPS limit, volume). Changes work at once and
 // "Back" keeps them for the next start (rm::Options::Save). Changing the mode or the size asks "Keep this?" and goes back by
 // itself when nobody answers. Put it on the canvas. The window changes in the exported game (the editor's Play has no window).
 #pragma once
@@ -21,6 +21,7 @@ enum class OptionsItem {
     RM_ITEM(Label="音量 (全体)") VolumeMaster,
     RM_ITEM(Label="音量 (BGM)") VolumeMusic,
     RM_ITEM(Label="音量 (効果音)") VolumeEffects,
+    RM_ITEM(Label="描く細かさ (3D)") RenderScale,
 };
 
 RM_SCRIPT(Label="設定の画面")

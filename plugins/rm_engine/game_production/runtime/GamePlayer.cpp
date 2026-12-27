@@ -17,6 +17,7 @@
 #include "rm_engine/game_production/runtime/PlayServices.h"
 #include "rm_engine/game_production/runtime/Register.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
+#include "rm_engine/game_production/runtime/ScriptOptions.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/Systems.h"
 #include "rm_engine/game_production/runtime/ScreenFinish.h"
@@ -72,6 +73,7 @@ public:
         std::string why;
         if (!world_.StartOptions(settings_, &why)) host_.Log(1, "遊ぶ人の設定 (options.json) を読めません: " + why);
         displaySeen_ = world_.options.Version();
+        cover_ = settings_.display.mode;
         world_.screenSizes = [this] { return WindowSizes(host_.WindowRoom(), settings_.display); };
         return true;
     }
@@ -276,6 +278,18 @@ public:
         d.vsync = o.vsync;
         d.targetFps = o.targetFps;
         return d;
+    }
+
+    // Alt+Enter: 遊ぶ人の設定の「表示のしかた」を変える (設定の画面の値もそろう)。窓が変わるのは Update の終わりの SetDisplay。
+    void ToggleFullscreen() override {
+        const ScreenMode now = DisplayOf(settings_, &world_.options).mode;
+        DisplayOptions next;
+        next.mode = ToggledMode(now, cover_);
+        if (now != ScreenMode::Windowed) cover_ = now;
+        if (!world_.options.SetField(kDisplayOptionGroup, "mode", reflect::Save(reflect::TypeOf<DisplayOptions>(), &next).Get("mode"))) return;
+        TellOptionsChanged(world_);
+        std::string why;
+        if (!world_.SaveOption(kDisplayOptionGroup, "mode", &why)) host_.Log(1, "表示のしかたを options.json に書けませんでした: " + why);
     }
 
     void Update(double realDt) override {
@@ -512,6 +526,7 @@ private:
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;
+    ScreenMode cover_ = ScreenMode::Fullscreen;  // Alt+Enter でウィンドウから戻る全画面 (ToggledMode)
     uint64_t displaySeen_ = 0;  // 窓に伝えた遊ぶ人の設定の版 (PlayerOptions::Version)
     reflect::Unknowns unknowns_;
     Scene scene_;

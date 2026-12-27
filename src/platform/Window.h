@@ -73,4 +73,9 @@ private:
 // 枠のある窓の中 (クライアント領域) の一番大きい大きさ (DIP)。near のいるモニターの作業領域で (null: メインのモニター)。
 SIZE LargestWindowClient(HWND near_);
 
+// その知らせは Alt+Enter の押した瞬間か (押しっぱなしの繰り返しは数えない)。lParam の 29 ビット目: Alt を押している、30: 前から押していた。
+inline bool IsAltEnter(UINT msg, WPARAM wp, LPARAM lp) {
+    return msg == WM_SYSKEYDOWN && wp == VK_RETURN && (lp & (LPARAM{1} << 29)) != 0 && (lp & (LPARAM{1} << 30)) == 0;
+}
+
 }  // namespace rm::platform

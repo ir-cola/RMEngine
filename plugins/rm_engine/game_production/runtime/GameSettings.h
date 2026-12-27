@@ -254,6 +254,8 @@ struct GraphicsSettings {
     float lodDetail = 1;
     RM_PROPERTY(Edit, Label="遊ぶ人に画質を選ばせる", Tooltip="オン: 遊ぶ人の設定 (セーブの所の options.json) の画質 (低 0.5・中 1・高 2) を全体の細かさに使います。遊ぶ人がまだ選んでいなければ上の値")
     bool playerChooses = false;
+    RM_PROPERTY(Edit, Label="描く細かさ (3D) (%)", Min=50, Max=100, Step=1, Tooltip="3D の絵を画面の縦横の何 % の大きさで描いて引き伸ばすか。下げると GPU が軽くなり、ぼやけます (50: 塗るピクセルは 4 分の 1)。ゲーム UI と 2D は画面の大きさのまま。遊ぶ人が選んでいなければこの値 (上の「遊ぶ人に画質を選ばせる」がオフでも、スクリプトの rm::Options::SetRenderScale で変えられます)")
+    int renderScale = 100;
 };
 
 RM_STRUCT(Label="ゲームの設定")

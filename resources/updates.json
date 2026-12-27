@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.263",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "ja": "3D のゲームで、描く細かさ (50〜100%) を下げて GPU を軽くできます。ゲーム UI は画面の大きさのままなのでぼやけません (ゲームの設定の「画質」と、遊ぶ人の設定 rm::Options::SetRenderScale)",
+          "en": "3D games can lower the render scale (50-100%) to lighten the GPU. Game UI keeps the screen's size, so it stays sharp (Quality in the game settings, and the player option rm::Options::SetRenderScale)"
+        },
+        {
+          "ja": "書き出したゲームで、Alt+Enter で全画面とウィンドウを切り替えられます。次に起動しても残ります",
+          "en": "In exported games, Alt+Enter switches between fullscreen and a window, and the choice is kept for the next start"
+        }
+      ]
+    },
+    {
       "version": "0.0.262",
       "date": "2026-12-27",
       "items": [

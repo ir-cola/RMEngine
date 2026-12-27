@@ -52,6 +52,7 @@
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace rm::game_x_3d {
@@ -133,6 +134,12 @@ public:
             frame.height = static_cast<uint32_t>(std::max(1.f, std::round(v.area.h * dpiY / 96.f)));
         }
         const float aspect = static_cast<float>(frame.width) / static_cast<float>(std::max(1u, frame.height));
+        if (!target) {  // (描く細かさ: 小さく描いて、下の DrawBitmap が枠いっぱいに引き伸ばす)
+            const int percent = RenderScaleOf(f.settings ? f.settings->graphics : game_production::GraphicsSettings{}, f.options);
+            frame.width = ScaledPixels(frame.width, percent);
+            frame.height = ScaledPixels(frame.height, percent);
+            if (std::exchange(renderScale_, percent) != percent) log::Info("3D を描く細かさ: 画面の {}% ({} x {} ピクセル)", percent, frame.width, frame.height);
+        }
         Camera seen = eye.first;  // (分けた細い枠: 見える範囲を広げる - カメラの値は変えない)
         seen.fieldOfView = game_production::WidenedFov(seen.fieldOfView, v.wideAspect, aspect);
         seen.orthographicSize = game_production::WidenedHeight(seen.orthographicSize, v.wideAspect, aspect);
@@ -640,6 +647,7 @@ private:
     LivePictures live_;  // マテリアルに貼る映す絵
     MaterialShaders shaders_;  // マテリアルの「シェーダー」の欄 (.rmshader)
     double seconds_ = 0;  // 空が動くもとになるゲームの時間
+    int renderScale_ = 100;  // 前に描いた細かさ (%。変わったらログに)
     std::vector<space3d::MeshDraw> meshes_;       // エンティティの物 (骨の姿勢つき。owners_ と同じ並び)
     std::vector<space3d::MeshDraw> frameMeshes_;  // ... と、画面ごとの地形 (RenderFrame::meshes)
     WorldMeshSet worldMeshSet_;                   // ほかのプラグインが描くメッシュの描き手 (地形)

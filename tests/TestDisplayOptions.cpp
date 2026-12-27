@@ -5,13 +5,16 @@
 
 #include "base/Json.h"
 #include "core/RuntimeRegistry.h"
+#include "platform/Window.h"
 #include "rm_engine/game_production/runtime/DisplayOptions.h"
+#include "rm_engine/game_production/runtime/Input.h"
 #include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/ScriptOptions.h"
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/runtime/sdk/RMOptionsAbi.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <string>
 
 using namespace rm;
@@ -72,4 +75,57 @@ RM_TEST(DisplayOptions_ScriptTable) {
     const DisplayOptions d = DisplayOf(game, &w.options);
     CHECK(d.mode == ScreenMode::Fullscreen && d.height == 600);
     CHECK(api->reset(&w, "display") == 1 && DisplayOf(game, &w.options).mode == ScreenMode::Windowed);
+}
+
+RM_TEST(DisplayOptions_AltEnterTogglesAndSavesOnlyTheMode) {
+    CHECK(ToggledMode(ScreenMode::Windowed, ScreenMode::Borderless) == ScreenMode::Borderless);
+    CHECK(ToggledMode(ScreenMode::Windowed, ScreenMode::Windowed) == ScreenMode::Fullscreen);  // (前の全画面が無い)
+    CHECK(ToggledMode(ScreenMode::Borderless, ScreenMode::Fullscreen) == ScreenMode::Windowed);
+    CHECK(ToggledMode(ScreenMode::Fullscreen, ScreenMode::Fullscreen) == ScreenMode::Windowed);
+
+    // 1 つの欄だけを書く: ほかの、まだ残していない変更は options.json に入らない。
+    RuntimeRegistry registry;
+    registry.BeginPlugin({"rm_engine", "game_production"});
+    registry.Contribute(kPlayerOptionPoint, DisplayPlayerOptions());
+    registry.EndPlugin();
+    const std::filesystem::path dir = rmtest::TempPath(L"rm_alt_enter");
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    GameSettings game;
+    ScriptWorld w;
+    w.registry = &registry;
+    w.saveFolder = dir;
+    CHECK(w.StartOptions(game));
+    CHECK(w.options.SetField("display", "targetFps", json::Value(144.0)) && w.SaveOptions());
+    CHECK(w.options.SetField("display", "width", json::Value(1600.0)) && w.options.SetField("display", "mode", json::Value("Fullscreen")));
+    CHECK(w.SaveOption("display", "mode") && !w.SaveOption("display", "nothing"));
+    CHECK(DisplayOf(game, &w.options).width == 1600);  // (今の値はそのまま)
+    ScriptWorld next;
+    next.registry = &registry;
+    next.saveFolder = dir;
+    CHECK(next.StartOptions(game));
+    const DisplayOptions d = DisplayOf(game, &next.options);
+    CHECK(d.mode == ScreenMode::Fullscreen && d.targetFps == 144 && d.width == game.display.width);
+    std::filesystem::remove_all(dir, ec);
+}
+
+RM_TEST(Input_AltEnterIsNotTheGamesEnter) {
+    AltEnter state;
+    auto enter = [&](bool down, bool alt, bool message) {  // このフレームでゲームに見える Enter
+        InputFrame f;
+        f.keys[VK_RETURN] = down ? 1 : 0;
+        f.keys[VK_MENU] = alt ? 1 : 0;
+        HideAltEnter(state, f, message);
+        return f.keys[VK_RETURN] != 0;
+    };
+    CHECK(enter(true, false, false) && enter(true, true, false));  // Enter が先: そのまま
+    CHECK(!enter(false, true, false));
+    CHECK(!enter(true, true, true) && !enter(true, false, false));  // Alt を先に離しても、Enter を離すまで隠す
+    CHECK(!enter(false, false, false) && enter(true, false, false));  // 次の Enter は見える
+    enter(false, false, false);
+    CHECK(!enter(true, false, true) && !enter(true, false, false));  // 1 フレームより短い Alt: 知らせで分かる
+
+    const LPARAM alt = LPARAM{1} << 29, repeat = LPARAM{1} << 30;
+    CHECK(platform::IsAltEnter(WM_SYSKEYDOWN, VK_RETURN, alt) && !platform::IsAltEnter(WM_SYSKEYDOWN, VK_RETURN, alt | repeat));
+    CHECK(!platform::IsAltEnter(WM_KEYDOWN, VK_RETURN, 0) && !platform::IsAltEnter(WM_SYSKEYDOWN, VK_F4, alt));
 }

@@ -1205,6 +1205,13 @@ bool ScriptWorld::StartOptions(const GameSettings& settings, std::string* why) {
 
 bool ScriptWorld::SaveOptions(std::string* why) const { return SavePlayerOptions(options, saveFolder, why); }
 
+bool ScriptWorld::SaveOption(std::string_view group, std::string_view field, std::string* why) const {
+    const auto value = options.Field(group, field);
+    PlayerOptions file;
+    file.Start(registry ? PlayerOptionGroups(*registry) : std::vector<const PlayerOptionGroup*>(), options.Settings());
+    return value && LoadPlayerOptions(file, saveFolder, why) && file.SetField(group, field, *value) && SavePlayerOptions(file, saveFolder, why);
+}
+
 namespace {
 // コルーチンを次の待ちまで進める (その間に動いているのは、持ち主のスクリプト)。
 void RunCoroutine(ScriptWorld& w, CoroutineSlot& slot) {

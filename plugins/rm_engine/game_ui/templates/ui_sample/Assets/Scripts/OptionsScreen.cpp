@@ -11,6 +11,15 @@ namespace {
 
 constexpr char kSound[] = "accessibility";  // 音量の組 (プラグイン「アクセシビリティ」)
 constexpr int kFps[] = {30, 60, 120, 144, 240};
+constexpr int kScales[] = {50, 67, 75, 100};
+
+// 表の中で、now 以下で一番大きい値から step 個となりの値 (端で止まる)。
+template <int N>
+int Neighbor(const int (&list)[N], int now, int step) {
+    int at = 0;
+    while (at + 1 < N && list[at + 1] <= now) ++at;
+    return list[std::clamp(at + step, 0, N - 1)];
+}
 
 const char* VolumeField(OptionsItem item) {
     return item == OptionsItem::VolumeMaster ? "volumeMaster" : item == OptionsItem::VolumeMusic ? "volumeMusic" : "volumeEffects";
@@ -36,6 +45,12 @@ std::string ValueText(OptionsItem item) {
             if (rm::Options::VSync()) return "画面に合わせる";
             std::snprintf(buf, sizeof(buf), "%d", rm::Options::TargetFps());
             return buf;
+        case OptionsItem::RenderScale: {
+            const int scale = rm::Options::RenderScale();
+            if (scale < 0) return "3D のゲームだけ";
+            std::snprintf(buf, sizeof(buf), "%d%%", scale);
+            return buf;
+        }
         default: {
             const double v = rm::Options::Number(kSound, VolumeField(item), -1);
             if (v < 0) return "—";  // (プラグイン「アクセシビリティ」が無い)
@@ -109,12 +124,12 @@ void OptionsScreen::Change(OptionsItem item, int step, rm::Entity button) {
         case OptionsItem::VSync: rm::Options::SetVSync(!rm::Options::VSync()); break;
         case OptionsItem::TargetFps: {
             if (rm::Options::VSync()) return;
-            constexpr int kCount = static_cast<int>(sizeof(kFps) / sizeof(kFps[0]));
-            int now = 0;
-            while (now + 1 < kCount && kFps[now + 1] <= rm::Options::TargetFps()) ++now;
-            rm::Options::SetTargetFps(kFps[std::clamp(now + step, 0, kCount - 1)]);
+            rm::Options::SetTargetFps(Neighbor(kFps, rm::Options::TargetFps(), step));
             break;
         }
+        case OptionsItem::RenderScale:
+            if (const int scale = rm::Options::RenderScale(); scale >= 0) rm::Options::SetRenderScale(Neighbor(kScales, scale, step));
+            break;
         default: {
             const double v = rm::Options::Number(kSound, VolumeField(item), -1);
             if (v >= 0) rm::Options::SetNumber(kSound, VolumeField(item), std::clamp(v + step * 10, 0.0, 100.0));

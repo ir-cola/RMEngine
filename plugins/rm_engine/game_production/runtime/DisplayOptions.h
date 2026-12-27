@@ -30,6 +30,8 @@ const PlayerOptionGroup& DisplayPlayerOptions();
 DisplayOptions DisplayDefaultsOf(const GameSettings& settings);
 // 今の値: 遊ぶ人の設定。組が無い / null: ゲームの設定。
 DisplayOptions DisplayOf(const GameSettings& settings, const PlayerOptions* options);
+// Alt+Enter の後の表示のしかた: 全画面 (フルスクリーン・枠なし) ならウィンドウに、ウィンドウなら `cover` (前の全画面) に。
+ScreenMode ToggledMode(ScreenMode now, ScreenMode cover);
 
 struct ScreenSize {
     int width = 0, height = 0;

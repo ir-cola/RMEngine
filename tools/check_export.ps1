@@ -1671,6 +1671,71 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+# Alt+Enter と描く細かさ (HOW_TO_TRY 7-201): 上で書き出した 3D の見本を、遊ぶ人の設定 (ウィンドウ・細かさ 50%) を置いて見えない窓で
+# 動かし、その窓に Alt+Enter の知らせを送る。窓が全画面に変わり、3D は半分の大きさのまま描き、表示のしかただけが options.json に残る。
+$game = Join-Path $work 'game_3d\Game'
+$exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+if ($exe.Count -ne 1) {
+    Write-Host 'NG  alt_enter: 3D の見本の書き出したゲームがありません'
+    $failed++
+} else {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RmCheckWindow {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr window);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    // そのプロセスの、題名のある窓 (見えない窓も) に Alt+Enter を送る。false: まだ窓が無い。
+    public static bool AltEnter(int process) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, data) => {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != (uint)process || GetWindowTextLength(window) == 0) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found != IntPtr.Zero && PostMessage(found, 0x0104, (IntPtr)13, (IntPtr)(1 << 29));
+    }
+}
+'@
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $optionsHome = Join-Path $env:LOCALAPPDATA $exe[0].BaseName
+    $madeHome = -not (Test-Path $optionsHome)
+    $optionsFile = Join-Path $optionsHome 'Saves\options.json'
+    New-Item -ItemType Directory -Force (Split-Path $optionsFile) | Out-Null
+    $before = if (Test-Path $optionsFile) { [IO.File]::ReadAllBytes($optionsFile) } else { $null }
+    [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"display": {"mode": "Windowed"}, "graphics": {"renderScale": 50}}}', $utf8)
+    $p = Start-Process -FilePath $exe[0].FullName -ArgumentList @('--bench', '60') -PassThru
+    $sent = $false
+    while (-not $sent -and -not $p.HasExited) {
+        $sent = [RmCheckWindow]::AltEnter($p.Id)
+        if (-not $sent) { Start-Sleep -Milliseconds 5 }
+    }
+    $r = $p | Wait-Limited -Seconds 180
+    $saved = [IO.File]::ReadAllText($optionsFile, $utf8)
+    if ($madeHome) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
+    elseif ($before) { [IO.File]::WriteAllBytes($optionsFile, $before) }
+    else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
+    $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+    $shapes = [regex]::Matches($gameLog, '画面: (\S+)・(\d+) x (\d+) ピクセル')
+    $scale = [regex]::Match($gameLog, '3D を描く細かさ: 画面の 50% \((\d+) x (\d+) ピクセル\)')
+    $ok = $r.ExitCode -eq 0 -and $sent -and $shapes.Count -eq 2 -and $shapes[0].Groups[1].Value -eq 'ウィンドウ' -and $shapes[1].Groups[1].Value -eq 'フルスクリーン' -and
+          $scale.Success -and [Math]::Abs([int]$scale.Groups[1].Value * 2 - [int]$shapes[1].Groups[2].Value) -le 1 -and
+          $saved -match '"mode":\s*"Fullscreen"' -and $saved -match '"renderScale":\s*50'
+    if (-not $ok) {
+        Write-Host "NG  alt_enter: Alt+Enter の切り替えか、描く細かさが効いていません (終了コード $($r.ExitCode)・送った: $sent)"
+        Write-Host "    $saved"
+        $gameLog -split "`n" | Select-Object -Last 14 | ForEach-Object { Write-Host "    $_" }
+        $failed++
+    } else {
+        Write-Host "OK  alt_enter: 書き出した 3D の見本が Alt+Enter でフルスクリーン ($($shapes[1].Groups[2].Value) x $($shapes[1].Groups[3].Value)) になり、3D は 50% ($($scale.Groups[1].Value) x $($scale.Groups[2].Value)) で描き、表示のしかたを options.json に残しました"
+    }
+}
+
 if ($failed -gt 0) { Write-Host "check_export: $failed 個が失敗しました"; exit 1 }
 Write-Host 'check_export: すべて書き出して起動できました'
 exit 0

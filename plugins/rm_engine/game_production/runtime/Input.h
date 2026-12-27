@@ -206,6 +206,16 @@ std::array<std::string, kPlayers> AssignSlots(const std::array<std::string, kPla
 // スロットが遅い: 4 つを毎フレーム聞くと時間がかかる)。今押されているキー (GetAsyncKeyState) と、
 // 前のフレームから押されたもの (KeyPresses。読むスレッド - エディターの UI スレッド、書き出した
 // ゲームでは唯一のスレッド - の WH_GETMESSAGE フックから)。
+// --- Alt+Enter (全画面とウィンドウの切り替え: game/Player.cpp が窓の知らせで受ける) -------------------------
+// その Enter はゲームのもの (「決定」) ではないので、離すまで押していないことにする (先に Alt を離しても)。Enter を先に
+// 押していたときは、そのまま渡す (切り替えも起きない)。
+struct AltEnter {
+    bool down = false;    // 前のフレームで Enter を押していた
+    bool hidden = false;  // 今の Enter は切り替えの物
+};
+// `message`: 前のフレームからの間に、窓が Alt+Enter の知らせを受けた。
+void HideAltEnter(AltEnter& state, InputFrame& f, bool message);
+
 class InputReader {
 public:
     ~InputReader();
@@ -220,6 +230,7 @@ public:
     void Forget();
 
 private:
+    AltEnter altEnter_;
     std::array<uint64_t, 4> shakeUntil_{};  // XInput の番号ごと: 振動が止まる時刻の GetTickCount64 (0: 振動していない)
     KeyPresses seen_;                     // 最後の Read のときの数
 };

@@ -12,6 +12,8 @@
 //   for (rm::ScreenSize s : rm::Options::Resolutions()) …          // このモニターで選べる大きさ
 //   rm::Options::SetResolution(1600, 900);
 //   rm::Options::SetVSync(false);  rm::Options::SetTargetFps(144);
+//   rm::Options::SetRenderScale(75);                               // 3D の絵を画面の 75% の細かさで描く (軽くなり、ぼやける)
+//   Alt+Enter は全画面とウィンドウを切り替え、表示のしかたを options.json に残す (スクリプトは要らない)。
 //
 // 組はプラグインが出す: "display" (画面: ゲーム制作)、"accessibility" (プラグイン「アクセシビリティ」: 欄の名前はヘルプか
 // Accessibility.h。音量 volumeMaster / volumeMusic / volumeEffects もここ)、"graphics" (3D の画質)。
@@ -121,5 +123,8 @@ inline bool SetVSync(bool on) { return SetBool("display", "vsync", on); }
 // 垂直同期がオフのときの、1 秒のコマ数の上限 (1〜240)。
 inline int TargetFps() { return static_cast<int>(Number("display", "targetFps", 60)); }
 inline bool SetTargetFps(int fps) { return SetNumber("display", "targetFps", fps); }
+// 描く細かさ (%。50〜100): 3D の絵を画面の縦横の何 % で描いて引き伸ばすか (ゲーム UI と 2D はそのまま)。-1: 3D のゲームではない。
+inline int RenderScale() { return static_cast<int>(Number("graphics", "renderScale", -1)); }
+inline bool SetRenderScale(int percent) { return SetNumber("graphics", "renderScale", percent); }
 }  // namespace Options
 }  // namespace rm

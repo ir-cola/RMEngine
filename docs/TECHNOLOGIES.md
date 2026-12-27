@@ -2398,6 +2398,14 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"groups":{"graphics":{...},"accessibility":{...}}}` のように組ごとにキーを持つ (書くのはゲームの既定と違う値だけ)。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
 - **作る人と遊ぶ人の 2 段** — ゲームの設定に既定の値と「遊ぶ人に選ばせる」。式 `LodBiasOf` は 1 か所で、書き出したゲームとエディターのゲームビューの両方が使う
 - **どこ** — `game_production/runtime/PlayerOptions.*`・`game_x_3d/runtime/GraphicsOptions.*`・`space3d/runtime/MeshLod.*` (`LodOfName`)・`Mesh.cpp` (`SortByMaterial` が段ごとに分ける)
+### 描く細かさ (render scale) と Alt+Enter (2026-12-28。版 0.0.263)
+
+- **描く細かさ (render scale / resolution scale)** — 3D の絵だけを画面より小さく描いて、最後に引き伸ばす。塗るピクセルの数は割合の 2 乗で減る (50% → 4 分の 1)。軽くなるのは GPU のピクセルの仕事だけで、影の地図・頂点・CPU の仕事は減らない
+- **UI は元の大きさ** — 3D は一度自分の絵に描いてから Direct2D の `DrawBitmap` で画面に貼っている。貼る先の四角はそのままで、絵だけを小さくするので、その上に描く UI の文字はぼけない。引き伸ばしは線形補間 (となりの色を混ぜる)
+- **Alt+Enter** — Windows では Alt と一緒のキーは `WM_SYSKEYDOWN` で来る。続く `WM_SYSCHAR` を Windows に渡すと警告の音が鳴るので、受け取って止める。DXGI にも同じ切り替えがあるが排他モードにするので切ってある (`DXGI_MWA_NO_ALT_ENTER`)
+- **その Enter をゲームに渡さない** — ゲームはキーの状態を直接読むので、離すまで「押していない」ことにする (先に Alt を離しても)
+- **どこ** — `game_x_3d/runtime/GraphicsOptions.*` (`RenderScaleOf`・`ScaledPixels`)・`GameDraw3D.cpp`、`src/game/Player.cpp`・`platform/Window.h` (`IsAltEnter`)・`game_production/runtime/Input.*` (`HideAltEnter`)
+
 ### 重力の場: 場所ごとの重力・Jolt の重力を 0 にして力で掛ける・形の一番近い面・キャラクターの上を回す・遅れて回る上 (2026-12-17。版 0.0.205〜0.0.206。docs/GRAVITY.md)
 
 - **何か** — 「星の中心へ落ちる」「筒の内側に立つ」のように、場所ごとに重力の向きと強さを変える部品。星のまわりを一周歩ける (キャラクター・簡易移動・簡易カメラも上を合わせる)
@@ -2474,6 +2482,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-28 | 描く細かさ (render scale) と Alt+Enter (WM_SYSKEYDOWN・その Enter を隠す) を足した |
 | 2026-12-27 | Jolt の「当たる相手を選ぶ」(レイヤーの組の表・32 bit の印・眠っている物を起こす) を足した |
 | 2026-12-23 | 絵に「これまで」を覚えさせる (前の絵を読んで次を書く・世界に固定したテクセル・溜めてから足す・重さを交互に計る) を足した |
 | 2026-12-23 | GPU で作った形を取っておいて描く (Compute Shader で三角形を詰める・間接描画・地図の印) を足した |

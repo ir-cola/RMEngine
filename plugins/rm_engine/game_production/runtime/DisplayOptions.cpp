@@ -30,6 +30,11 @@ DisplayOptions DisplayOf(const GameSettings& settings, const PlayerOptions* opti
     return o ? *o : DisplayDefaultsOf(settings);
 }
 
+ScreenMode ToggledMode(ScreenMode now, ScreenMode cover) {
+    if (now != ScreenMode::Windowed) return ScreenMode::Windowed;
+    return cover == ScreenMode::Windowed ? ScreenMode::Fullscreen : cover;
+}
+
 std::vector<ScreenSize> WindowSizes(Vec2 room, const DisplaySettings& game) {
     constexpr ScreenSize kCommon[] = {{640, 360},   {960, 540},   {1280, 720},  {1366, 768}, {1600, 900},
                                       {1920, 1080}, {2560, 1440}, {3200, 1800}, {3840, 2160}};
