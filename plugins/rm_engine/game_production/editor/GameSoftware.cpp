@@ -48,6 +48,7 @@
 #include "rm_engine/game_production/runtime/PhotoCapture.h"
 #include "rm_engine/game_production/runtime/DataAssets.h"
 #include "rm_engine/game_production/editor/DataAssetEditor.h"
+#include "rm_engine/game_production/editor/EntityOutline.h"
 #include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
@@ -5143,6 +5144,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // チェックポイントの箱 (シーンビューの線)。
     RegisterCheckpointLines(registry);
     RegisterDataAssetEditor(registry);
+    RegisterEntityOutline(registry);  // アセットのプレビュー: シーンと Prefab
 }
 
 }  // namespace rm::game_production

@@ -1,5 +1,6 @@
 #include "rm_engine/space3d/editor/Thumbnail.h"
 #include "rm_engine/space3d/editor/LodInfo.h"
+#include "rm_engine/space3d/editor/ModelView.h"
 #include "rm_engine/space3d/editor/VrmLicenseView.h"
 
 #include "base/Utf.h"
@@ -150,29 +151,38 @@ std::shared_ptr<void> PrepareModelThumbnail(const std::filesystem::path& file, c
     return p;
 }
 
-bool DrawModelThumbnail(platform::Gfx& gfx, const void* prepared, uint32_t size, platform::Image& out, std::string* error) {
+std::optional<UploadedModel> UploadModel(Renderer& renderer, const void* prepared, std::string* error) {
     const Prepared& p = *static_cast<const Prepared*>(prepared);
-    Renderer* r = ThumbnailRenderer(gfx, error);
-    if (!r) return false;
-    Renderer& renderer = *r;
     const MeshData& mesh = p.mesh;
-    const auto gpu = renderer.Upload(mesh, error);
-    if (!gpu) return false;
+    UploadedModel out;
+    out.mesh = renderer.Upload(mesh, error);
+    if (!out.mesh) return std::nullopt;
     std::vector<std::shared_ptr<const GpuTexture>> textures;
     for (const Prepared::Picture& pic : p.pictures) {
         std::string ignored;
         textures.push_back(renderer.UploadTexture(pic.pixels, &ignored, pic.sampling));
     }
-    std::vector<DrawMaterial> materials;
     for (size_t i = 0; i < mesh.materials.size(); ++i) {
         DrawMaterial d = MaterialNumbers(mesh.materials[i]);
         for (size_t k = 0; k < kPictureSlots; ++k) {
             const int t = p.slots[i][k];
             SetPicture(d, k, t >= 0 ? textures[static_cast<size_t>(t)] : nullptr);
         }
-        materials.push_back(d);
+        out.materials.push_back(d);
     }
-    return RenderThumbnail(gfx, renderer, *gpu, materials, size, out, error);
+    return out;
+}
+
+ModelFacts FactsOfModel(const void* prepared) {
+    const MeshData& mesh = static_cast<const Prepared*>(prepared)->mesh;
+    return {mesh.indices.size() / 3, mesh.materials.size(), mesh.skin ? mesh.skin->skeleton.bones.size() : 0, mesh.clips.size()};
+}
+
+bool DrawModelThumbnail(platform::Gfx& gfx, const void* prepared, uint32_t size, platform::Image& out, std::string* error) {
+    Renderer* renderer = ThumbnailRenderer(gfx, error);
+    if (!renderer) return false;
+    const auto model = UploadModel(*renderer, prepared, error);
+    return model && RenderThumbnail(gfx, *renderer, *model->mesh, model->materials, size, out, error);
 }
 
 bool MakeModelThumbnail(platform::Gfx& gfx, const std::filesystem::path& file, const std::filesystem::path& root, uint32_t size,
@@ -185,6 +195,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // アセット パネルは、3D モデルを自分の小さな絵として見せる (サムネイルのワーカースレッドで読む)。
     static const editor::ThumbnailMaker kModel{asset::Kind::Model, &PrepareModelThumbnail, &DrawModelThumbnail};
     registry.Contribute(editor::kThumbnailPoint, kModel);
+    RegisterModelView(registry);  // アセットのプレビュー: 回して見る
     // VRM のモデルは、インスペクターに利用条件を出す (読むだけ。VrmLicenseView.h)。
     static const editor::AssetInspectPart kVrmLicense{asset::Kind::Model, &OpenVrmLicense};
     registry.Contribute(editor::kAssetInspectPoint, kVrmLicense);

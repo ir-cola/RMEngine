@@ -1,5 +1,7 @@
 #include "rm_engine/game_x_3d/editor/MaterialEditor.h"
 #include "rm_engine/game_x_3d/editor/MaterialShaderFields.h"
+#include "rm_engine/game_x_3d/editor/MaterialThumbnail.h"
+#include "rm_engine/game_x_3d/editor/MaterialView.h"
 
 #include "editor/assets/AssetFileType.h"
 #include "editor/assets/Thumbnails.h"
@@ -18,23 +20,8 @@
 
 namespace rm::game_x_3d {
 
-namespace {
-
-// サムネイルのワーカーが作るもの: マテリアルと、その各スロットの絵 (読めたもの)。シェーダーがあれば、その
-// 中身と絵の欄の絵 (アセットの id ごと)。
-struct PreparedMaterial {
-    Material material;
-    std::array<std::optional<space3d::ThumbnailPicture>, space3d::kPictureSlots> pictures;
-    std::optional<std::string> shaderCode;
-    std::string shaderName;
-    std::vector<std::pair<std::string, space3d::ThumbnailPicture>> shaderPictures;
-};
-
-std::shared_ptr<void> PrepareMaterialThumbnail(const std::filesystem::path& file, const editor::AssetFinder& find, uint32_t size,
-                                               std::string* error) {
-    const auto bytes = platform::ReadFileBytes(file, error);
-    if (!bytes) return nullptr;
-    auto mat = ReadMaterial(*bytes, error);
+std::shared_ptr<PreparedMaterial> PrepareMaterial(std::string_view bytes, const editor::AssetFinder& find, uint32_t size, std::string* error) {
+    auto mat = ReadMaterial(bytes, error);
     if (!mat) return nullptr;
     auto p = std::make_shared<PreparedMaterial>();
     p->material = std::move(*mat);
@@ -66,6 +53,40 @@ std::shared_ptr<void> PrepareMaterialThumbnail(const std::filesystem::path& file
     return p;
 }
 
+space3d::DrawMaterial LookOf(space3d::Renderer& renderer, const PreparedMaterial& p) {
+    std::array<space3d::TextureRef, space3d::kPictureSlots> textures;
+    for (size_t slot = 0; slot < textures.size(); ++slot) {
+        std::string ignored;  // (読めない絵: それなしで描く)
+        if (p.pictures[slot]) textures[slot] = renderer.UploadTexture(p.pictures[slot]->pixels, &ignored, p.pictures[slot]->sampling);
+    }
+    // シーンビューとゲームと同じ道 (MaterialLook)。球は 0 番の材質で塗る。
+    space3d::DrawMaterial look = MaterialLook(p.material, [&](const MaterialPicture&, size_t slot) { return textures[slot]; });
+    // シェーダー: シーンビューとゲームと同じ道 (MaterialShaders)。間違いはシーンビューが知らせる (ここは黙ってエンジンの塗り)。
+    if (p.shaderCode) {
+        const space3d::MaterialShaderSource source = space3d::ParseMaterialShader(*p.shaderCode);
+        std::string ignored;
+        auto program = source.problems.empty() ? renderer.MakeMaterial(space3d::AssembleMaterial(source, p.shaderName), &ignored) : nullptr;
+        if (program) {
+            ApplyMaterialShader(look, p.material, LoadedMaterialShader{source, std::move(program)},
+                                [&](const shader::Param&, const AssetRef& image, size_t) -> space3d::TextureRef {
+                                    for (const auto& [guid, pic] : p.shaderPictures) {
+                                        if (guid == image.guid) return renderer.UploadTexture(pic.pixels, &ignored, pic.sampling);
+                                    }
+                                    return nullptr;
+                                });
+        }
+    }
+    return look;
+}
+
+namespace {
+
+std::shared_ptr<void> PrepareMaterialThumbnail(const std::filesystem::path& file, const editor::AssetFinder& find, uint32_t size,
+                                               std::string* error) {
+    const auto bytes = platform::ReadFileBytes(file, error);
+    return bytes ? PrepareMaterial(*bytes, find, size, error) : nullptr;
+}
+
 bool DrawMaterialThumbnail(platform::Gfx& gfx, const void* prepared, uint32_t size, platform::Image& out, std::string* error) {
     const auto& p = *static_cast<const PreparedMaterial*>(prepared);
     space3d::Renderer* renderer = space3d::ThumbnailRenderer(gfx, error);
@@ -75,28 +96,7 @@ bool DrawMaterialThumbnail(platform::Gfx& gfx, const void* prepared, uint32_t si
         if (error) *error = "球を用意できませんでした";
         return false;
     }
-    std::array<space3d::TextureRef, space3d::kPictureSlots> textures;
-    for (size_t slot = 0; slot < textures.size(); ++slot) {
-        std::string ignored;  // (読めない絵: それなしで描く)
-        if (p.pictures[slot]) textures[slot] = renderer->UploadTexture(p.pictures[slot]->pixels, &ignored, p.pictures[slot]->sampling);
-    }
-    // シーンビューとゲームと同じ道 (MaterialLook)。球は 0 番の材質で塗る。
-    space3d::DrawMaterial look = MaterialLook(p.material, [&](const MaterialPicture&, size_t slot) { return textures[slot]; });
-    // シェーダー: シーンビューとゲームと同じ道 (MaterialShaders)。間違いはシーンビューが知らせる (ここは黙ってエンジンの塗り)。
-    if (p.shaderCode) {
-        const space3d::MaterialShaderSource source = space3d::ParseMaterialShader(*p.shaderCode);
-        std::string ignored;
-        auto program = source.problems.empty() ? renderer->MakeMaterial(space3d::AssembleMaterial(source, p.shaderName), &ignored) : nullptr;
-        if (program) {
-            ApplyMaterialShader(look, p.material, LoadedMaterialShader{source, std::move(program)},
-                                [&](const shader::Param&, const AssetRef& image, size_t) -> space3d::TextureRef {
-                                    for (const auto& [guid, pic] : p.shaderPictures) {
-                                        if (guid == image.guid) return renderer->UploadTexture(pic.pixels, &ignored, pic.sampling);
-                                    }
-                                    return nullptr;
-                                });
-        }
-    }
+    const space3d::DrawMaterial look = LookOf(*renderer, p);
     return space3d::RenderThumbnail(gfx, *renderer, *sphere, std::span<const space3d::DrawMaterial>(&look, 1), size, out, error);
 }
 
@@ -121,6 +121,7 @@ void RegisterMaterialEditor(editor::PluginRegistry& registry) {
                                                            .extension = kMaterialExtension,
                                                            .prepareWith = &PrepareMaterialThumbnail};
     registry.Contribute(editor::kThumbnailPoint, kMaterialThumbnail);
+    RegisterMaterialView(registry);  // アセットのプレビュー: 球を回して見る
 }
 
 }  // namespace rm::game_x_3d

@@ -1,4 +1,11 @@
 {
+  "型": "Type",
+  "体の半径と高さ": "Body radius and height",
+  "登れる坂と段差": "Max slope and step",
+  "歩ける区画の数": "Walkable tiles",
+  "区画の一辺": "Tile size",
+  "つなぎの線の数": "Nav links",
+  "焼いたエンジンの版": "Baked with engine",
   "ゲーム制作 × ナビゲーション": "Game Production × Navigation",
   "ナビ": "Navigation",
   "ナビメッシュ": "NavMesh",

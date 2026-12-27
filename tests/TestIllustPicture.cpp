@@ -573,7 +573,8 @@ RM_TEST(IllustAssetDropDecision) {
 
     CHECK(LowerExtension(L"a/B.RmIllust") == ".rmillust");
     CHECK(IsReadableImage(L"a/b.TIFF"));
-    CHECK(!IsReadableImage(L"a/b.psd"));  // (WIC では読めない)
+    CHECK(IsReadableImage(L"a/b.psd") && IsReadableImage(L"a/b.TGA"));  // (自分で読む: platform/ImageFormats)
+    CHECK(!IsReadableImage(L"a/b.hdr"));
 }
 
 // 階層の表示の順 (上 = 手前が 0) で入れる所 → layers (下が 0) の位置。

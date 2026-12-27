@@ -3,6 +3,28 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.264",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "ja": "アセットのパネルの右側に、選んだファイルのプレビューが出ます。画像 (全体・等倍・拡大)・動く GIF・動画と音 (再生・位置・音量)・3D モデルとマテリアル (ドラッグで回す)・Markdown・文章とコード・フォント・シーンや Prefab などの中身。検索の隣の目のボタンで出し入れできます",
+          "en": "The Assets panel now previews the selected file on its right side: images (fit, 1:1, zoom), animated GIFs, video and sound (play, seek, volume), 3D models and materials (drag to rotate), Markdown, text and code, fonts, and the contents of scenes, prefabs and more. Toggle it with the eye button next to the search"
+        },
+        {
+          "ja": "プレビューの ⋮ から、置き場所をインスペクターの下に変えられます。↗ で別のウィンドウに出せて、閉じると元の場所に戻ります",
+          "en": "The preview's ⋮ menu can move it to the bottom of the Inspector. The ↗ button opens it in its own window, and closing that window puts it back"
+        },
+        {
+          "ja": ".tga と .psd の画像を読めるようになりました (ゲームの絵にも使えます。.psd は、レイヤーを重ねた 1 枚の絵として読みます)",
+          "en": ".tga and .psd images can now be read, also as game textures (a .psd is read as one picture with its layers merged)"
+        },
+        {
+          "ja": "3D: 2 つ目からの 3D の画面 (ゲームビュー・サムネイル・プレビュー) を初めて開いたときに、数秒止まるのを直しました",
+          "en": "3D: opening a second 3D picture (Game View, thumbnails, preview) for the first time no longer freezes for a few seconds"
+        }
+      ]
+    },
+    {
       "version": "0.0.263",
       "date": "2026-12-28",
       "items": [

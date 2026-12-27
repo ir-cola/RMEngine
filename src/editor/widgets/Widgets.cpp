@@ -705,6 +705,20 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             p.Line(cx - h * 0.3f, cy + h * 0.35f, cx - h * 0.55f, cy + h, color, 1.5f);
             break;
         }
+        case Icon::PopOut:
+        case Icon::PopIn: {
+            // 右上の開いた四角と、その角を通る矢印 (出る: 先が右上 / 戻る: 先が左下)。
+            const float h = std::min(r.w, r.h) * 0.32f;
+            const std::vector<Vec2> box{{cx, cy - h}, {cx - h, cy - h}, {cx - h, cy + h}, {cx + h, cy + h}, {cx + h, cy}};
+            p.Polyline(box, color, 1.3f);
+            const float ax = cx - h * 0.15f, ay = cy + h * 0.15f, bx = cx + h * 1.05f, by = cy - h * 1.05f;
+            p.Line(ax, ay, bx, by, color, 1.4f);
+            const float k = h * 0.65f;
+            const std::vector<Vec2> head = icon == Icon::PopOut ? std::vector<Vec2>{{bx - k, by}, {bx, by}, {bx, by + k}}
+                                                                : std::vector<Vec2>{{ax, ay - k}, {ax, ay}, {ax + k, ay}};
+            p.Polyline(head, color, 1.4f);
+            break;
+        }
         case Icon::Transform: {
             const float h = std::min(r.w, r.h) * 0.34f;
             p.StrokeRect({cx - h, cy - h, h * 2, h * 2}, color, 1.2f);
@@ -2441,6 +2455,25 @@ void DrawThumbnail(ui::Context& c, const Rect& r, ID2D1Bitmap* bitmap, bool dimm
     const float k = std::min(r.w / size.width, r.h / size.height);
     const float w = size.width * k, h = size.height * k;
     p.Image(bitmap, {r.x + (r.w - w) * 0.5f, r.y + (r.h - h) * 0.5f, w, h}, dimmed ? 0.45f : 1.f);
+}
+
+float FontSample(ui::Context& c, const Rect& r, IDWriteFactory* dwrite, IDWriteFontCollection* collection, const std::wstring& family,
+                 std::wstring_view text, float size) {
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    ID2D1DeviceContext* dc = c.P().DC();
+    const ui::Color col = theme::Text;
+    if (!dwrite || r.w <= 0 ||
+        FAILED(dwrite->CreateTextFormat(family.c_str(), collection, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"ja-jp", &format)) ||
+        FAILED(dwrite->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), format.Get(), r.w, 1e5f, &layout)) ||
+        FAILED(dc->CreateSolidColorBrush(D2D1::ColorF(col.r, col.g, col.b, col.a), &brush))) {
+        return 0;
+    }
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    dc->DrawTextLayout({r.x, r.y}, layout.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    return m.height;
 }
 
 bool Slider(ui::Context& c, std::string_view idStr, const Rect& r, float& value, float min, float max) {

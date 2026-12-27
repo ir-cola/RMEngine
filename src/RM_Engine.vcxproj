@@ -92,6 +92,8 @@
     <ClCompile Include="editor\export\ExportPlan.cpp" />
     <ClCompile Include="platform\Gfx.cpp" />
     <ClCompile Include="platform\Image.cpp" />
+    <ClCompile Include="platform\ImageFormats.cpp" />
+    <ClCompile Include="platform\FontFile.cpp" />
     <ClCompile Include="platform\FileLock.cpp" />
     <ClCompile Include="platform\Shell.cpp" />
     <ClCompile Include="platform\Window.cpp" />
@@ -124,6 +126,13 @@
     <ClCompile Include="editor\help\HelpBooks.cpp" />
     <ClCompile Include="editor\help\HelpView.cpp" />
     <ClCompile Include="editor\help\HelpWindow.cpp" />
+    <ClCompile Include="editor\shell\PreviewWindow.cpp" />
+    <ClCompile Include="editor\shell\PreviewBench.cpp" />
+    <ClCompile Include="editor\widgets\Transport.cpp" />
+    <ClCompile Include="editor\assets\AssetViews.cpp" />
+    <ClCompile Include="editor\assets\AssetViewText.cpp" />
+    <ClCompile Include="editor\assets\Gif.cpp" />
+    <ClCompile Include="editor\assets\PreviewView.cpp" />
     <ClCompile Include="editor\widgets\DocView.cpp" />
     <ClCompile Include="editor\dock\DockLayout.cpp" />
     <ClCompile Include="editor\dock\DockSpace.cpp" />
@@ -191,6 +200,8 @@
     <ClInclude Include="core\FrameStep.h" />
     <ClInclude Include="platform\Gfx.h" />
     <ClInclude Include="platform\Image.h" />
+    <ClInclude Include="platform\ImageFormats.h" />
+    <ClInclude Include="platform\FontFile.h" />
     <ClInclude Include="platform\FileLock.h" />
     <ClInclude Include="platform\Pixels.h" />
     <ClInclude Include="platform\Shell.h" />
@@ -220,6 +231,14 @@
     <ClInclude Include="editor\help\HelpBooks.h" />
     <ClInclude Include="editor\help\HelpView.h" />
     <ClInclude Include="editor\help\HelpWindow.h" />
+    <ClInclude Include="editor\shell\PreviewWindow.h" />
+    <ClInclude Include="editor\shell\PreviewBench.h" />
+    <ClInclude Include="editor\widgets\Transport.h" />
+    <ClInclude Include="editor\assets\AssetView.h" />
+    <ClInclude Include="editor\assets\AssetViews.h" />
+    <ClInclude Include="editor\assets\AssetViewText.h" />
+    <ClInclude Include="editor\assets\Gif.h" />
+    <ClInclude Include="editor\assets\PreviewView.h" />
     <ClInclude Include="editor\widgets\DocView.h" />
     <ClInclude Include="editor\project\Options.h" />
     <ClInclude Include="editor\app\ScreenWindow.h" />

@@ -411,5 +411,6 @@
   "囲まれた所をトーン (網点) で塗ります。今のレイヤーがトーンのレイヤーならそこへ足し、ほかは上に新しいトーンのレイヤーを作ります。囲みは見えている線で探します (トーンのレイヤーは見ない)": "Fills the enclosed area with a tone (dots). Adds to the current layer if it is a tone layer, otherwise makes a new tone layer above. The enclosure is found from the visible lines (tone layers are ignored)",
   "新しく作るトーンのレイヤーの模様 (後からレイヤーのインスペクターで変えられます)": "Pattern of the new tone layer (you can change it later in the layer inspector)",
   "トーンの濃さ": "Tone density",
-  "新しく作るトーンのレイヤーの濃さ (%)": "Density of the new tone layer (%)"
+  "新しく作るトーンのレイヤーの濃さ (%)": "Density of the new tone layer (%)",
+  "レイヤー {} 枚": "{} layers"
 }

@@ -1,8 +1,10 @@
 #include "platform/Image.h"
 
 #include "base/Utf.h"
+#include "platform/ImageFormats.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <fstream>
 
@@ -21,6 +23,35 @@ bool Fail(std::string* error, std::string why) {
     return false;
 }
 
+// 画像のバイト列の最初の絵。WIC が読めるものは WIC で、読めない TGA と PSD は自前で (ImageFormats.h)。
+// null: *error に理由 (`readable`: 「読めるのはどれか」)。
+ComPtr<IWICBitmapSource> OpenFirstFrame(IWICImagingFactory* wic, std::span<const uint8_t> bytes, std::string_view readable, std::string* error) {
+    const auto own = [&](std::optional<Image> image) -> ComPtr<IWICBitmapSource> {
+        ComPtr<IWICBitmap> bitmap;
+        if (!image) return nullptr;  // (*error はもう入っている)
+        if (FAILED(wic->CreateBitmapFromMemory(image->width, image->height, GUID_WICPixelFormat32bppRGBA, image->width * 4,
+                                               static_cast<UINT>(image->pixels.size()), image->pixels.data(), &bitmap))) {
+            Fail(error, "画像を読むメモリが足りません");
+            return nullptr;
+        }
+        return bitmap;
+    };
+    // (入れてある拡張によっては WIC も PSD を開けるが、PC によって違う絵にならないように、いつも自前で読む)
+    if (IsPsd(bytes)) return own(DecodePsd(bytes, error));
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (SUCCEEDED(wic->CreateStream(&stream)) &&
+        SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()))) &&
+        SUCCEEDED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+        SUCCEEDED(decoder->GetFrame(0, &frame))) {
+        return frame;
+    }
+    if (LooksLikeTga(bytes)) return own(DecodeTga(bytes, error));
+    Fail(error, std::format("画像の形式が分からないか、壊れています ({})", readable));
+    return nullptr;
+}
+
 }  // namespace
 
 std::optional<Image> DecodeImage(IWICImagingFactory* wic, std::span<const uint8_t> bytes, PixelOrder order, Fit fit,
@@ -33,16 +64,8 @@ std::optional<Image> DecodeImage(IWICImagingFactory* wic, std::span<const uint8_
         Fail(error, bytes.empty() ? "画像が空です" : "画像が大きすぎます");
         return std::nullopt;
     }
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapDecoder> decoder;
-    ComPtr<IWICBitmapFrameDecode> frame;
-    if (FAILED(wic->CreateStream(&stream)) ||
-        FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()))) ||
-        FAILED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
-        FAILED(decoder->GetFrame(0, &frame))) {
-        Fail(error, "画像の形式が分からないか、壊れています (PNG / JPEG などが読めます)");
-        return std::nullopt;
-    }
+    const ComPtr<IWICBitmapSource> frame = OpenFirstFrame(wic, bytes, "PNG / JPEG などが読めます", error);
+    if (!frame) return std::nullopt;
     UINT w = 0, h = 0;
     if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || static_cast<uint64_t>(w) * h > kMaxPixels) {
         Fail(error, std::format("画像の大きさが正しくありません ({} x {})", w, h));
@@ -88,16 +111,8 @@ std::optional<Gray16> DecodeGray16(IWICImagingFactory* wic, std::span<const uint
         Fail(error, bytes.empty() ? "画像が空です" : "画像が大きすぎます");
         return std::nullopt;
     }
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapDecoder> decoder;
-    ComPtr<IWICBitmapFrameDecode> frame;
-    if (FAILED(wic->CreateStream(&stream)) ||
-        FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()))) ||
-        FAILED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
-        FAILED(decoder->GetFrame(0, &frame))) {
-        Fail(error, "画像の形式が分からないか、壊れています (PNG などが読めます)");
-        return std::nullopt;
-    }
+    const ComPtr<IWICBitmapSource> frame = OpenFirstFrame(wic, bytes, "PNG などが読めます", error);
+    if (!frame) return std::nullopt;
     UINT w = 0, h = 0;
     if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || static_cast<uint64_t>(w) * h > kMaxPixels) {
         Fail(error, std::format("画像の大きさが正しくありません ({} x {})", w, h));
@@ -196,7 +211,11 @@ std::optional<std::pair<uint32_t, uint32_t>> ImageFileSize(IWICImagingFactory* w
     UINT w = 0, h = 0;
     if (FAILED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) ||
         FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h))) {
-        return std::nullopt;
+        // TGA と PSD (ImageFormats.h): 先頭だけで分かる。
+        std::array<uint8_t, 64> head{};
+        std::ifstream in(file, std::ios::binary);
+        in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+        return OwnFormatSize(std::span(head.data(), static_cast<size_t>(in.gcount())));
     }
     return std::make_pair(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
 }

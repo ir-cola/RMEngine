@@ -64,6 +64,7 @@ struct Voice {
     // ストリーム
     std::unique_ptr<Decoder> dec;
     uint64_t total = 0, pos = 0;
+    uint64_t from = 0;  // 鳴り始めた所 (フレーム: PlayParams::startAt)
     LoopPoints loop;
     bool streamEnded = false;
     std::array<std::vector<float>, kStreamBuffers> buffers;
@@ -805,8 +806,13 @@ struct AudioEngine::Impl {
         v->loop = LoopFrames(v->sound.loopStart, v->sound.loopEnd, v->format.sampleRate, v->total);
         v->pcm = std::move(pcm);
         if (stream) v->dec = std::move(dec);
+        v->from = v->p.startAt > 0 ? static_cast<uint64_t>(v->p.startAt * v->format.sampleRate) : 0;
+        if (v->p.loop && v->from >= v->loop.end) v->from = v->loop.start;
+        if (v->from >= v->total || (v->dec && v->from > 0 && !v->dec->Seek(v->from))) v->from = 0;
+        v->pos = v->from;
+        v->renderPos = static_cast<double>(v->from);
         v->silentLeft = v->p.loop ? std::numeric_limits<double>::infinity()
-                                  : (v->format.sampleRate ? static_cast<double>(v->total) / v->format.sampleRate / ClampPitch(v->p.pitch) : 0);
+                                  : (v->format.sampleRate ? static_cast<double>(v->total - v->from) / v->format.sampleRate / ClampPitch(v->p.pitch) : 0);
         EnsureSpatializer(*v);
         if (!silent && !MakeSourceVoice(*v)) {
             voices.erase(v->id);
@@ -861,6 +867,7 @@ struct AudioEngine::Impl {
             b.AudioBytes = static_cast<UINT32>(v.pcm->samples.size() * sizeof(float));
             b.pAudioData = reinterpret_cast<const BYTE*>(v.pcm->samples.data());
             b.Flags = XAUDIO2_END_OF_STREAM;
+            b.PlayBegin = static_cast<UINT32>(v.from);
             if (v.p.loop) {
                 b.LoopBegin = static_cast<UINT32>(v.loop.start);
                 b.LoopLength = static_cast<UINT32>(v.loop.end - v.loop.start);
@@ -1339,6 +1346,28 @@ void AudioEngine::StopAll() {
         v->stopAsked = true;
         if (v->src) v->src->Stop(0);
     }
+}
+
+double AudioEngine::PositionOf(VoiceId id) const {
+    std::lock_guard lock(impl_->m);
+    const auto it = impl_->voices.find(id);
+    if (it == impl_->voices.end()) return -1;
+    const Voice& v = *it->second;
+    if (v.state != State::Playing || v.format.sampleRate == 0) return -1;
+    double frame = 0;
+    if (v.src) {
+        XAUDIO2_VOICE_STATE st{};
+        v.src->GetState(&st);
+        frame = static_cast<double>(v.from + st.SamplesPlayed);
+    } else if (v.p.loop) {
+        frame = v.renderPos;
+    } else {  // (無音: 残りの時間から)
+        frame = static_cast<double>(v.total) - v.silentLeft * v.format.sampleRate * ClampPitch(v.p.pitch);
+    }
+    const auto start = static_cast<double>(v.loop.start), end = static_cast<double>(v.loop.end);
+    if (v.p.loop && end > start && frame >= end) frame = start + std::fmod(frame - start, end - start);
+    if (v.total > 0) frame = std::min(frame, static_cast<double>(v.total));
+    return std::max(frame, 0.0) / v.format.sampleRate;
 }
 
 size_t AudioEngine::Voices() const {

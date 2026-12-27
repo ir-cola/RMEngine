@@ -90,12 +90,7 @@ struct UiRenderer::EffectCache {
 
 UiRenderer::UiRenderer() = default;  // (EffectCache が見える所で)
 
-UiRenderer::~UiRenderer() {
-    if (loaderFactory_ && fontLoader_) {
-        Microsoft::WRL::ComPtr<IDWriteFontFileLoader> loader;
-        if (SUCCEEDED(fontLoader_.As(&loader))) loaderFactory_->UnregisterFontFileLoader(loader.Get());
-    }
-}
+UiRenderer::~UiRenderer() = default;
 
 void UiRenderer::Begin(ID2D1DeviceContext* dc) {
     dc_ = dc;
@@ -325,42 +320,17 @@ const UiRenderer::Font* UiRenderer::FontOf(platform::Gfx& gfx, const AssetRef& r
     f.collection.Reset();
     f.family.clear();
     f.hash = hash;
-    Microsoft::WRL::ComPtr<IDWriteFactory5> factory;
-    if (!bytes || bytes->empty() || !gfx.DWrite() || FAILED(gfx.DWrite()->QueryInterface(IID_PPV_ARGS(&factory)))) {
+    if (!bytes || bytes->empty() || !gfx.DWrite()) {
         log::Warn("ゲーム UI: フォントのファイル ({}) を読めないので、フォントの名前で描きます", ref.guid);
         return nullptr;
     }
-    // このレンダラー用のメモリ上のフォントのローダー 1 つ (ファクトリーに登録し、一緒に手放す)。
-    Microsoft::WRL::ComPtr<IDWriteInMemoryFontFileLoader> loader;
-    if (fontLoader_) {
-        fontLoader_.As(&loader);
-    } else if (SUCCEEDED(factory->CreateInMemoryFontFileLoader(&loader)) && SUCCEEDED(factory->RegisterFontFileLoader(loader.Get()))) {
-        fontLoader_ = loader;
-        loaderFactory_ = gfx.DWrite();
-    }
-    Microsoft::WRL::ComPtr<IDWriteFontFile> file;
-    Microsoft::WRL::ComPtr<IDWriteFontSetBuilder1> builder;
-    Microsoft::WRL::ComPtr<IDWriteFontSet> set;
-    Microsoft::WRL::ComPtr<IDWriteFontCollection1> collection;
-    Microsoft::WRL::ComPtr<IDWriteFontFamily> family;
-    Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
-    // (持ち主の指定なし: DirectWrite はバイト列の自分のコピーを持つ)
-    const bool ok = loader && SUCCEEDED(loader->CreateInMemoryFontFileReference(factory.Get(), bytes->data(), static_cast<UINT32>(bytes->size()), nullptr, &file)) &&
-                    SUCCEEDED(factory->CreateFontSetBuilder(&builder)) && SUCCEEDED(builder->AddFontFile(file.Get())) &&
-                    SUCCEEDED(builder->CreateFontSet(&set)) && SUCCEEDED(factory->CreateFontCollectionFromFontSet(set.Get(), &collection)) &&
-                    collection->GetFontFamilyCount() > 0 && SUCCEEDED(collection->GetFontFamily(0, &family)) &&
-                    SUCCEEDED(family->GetFamilyNames(&names)) && names->GetCount() > 0;
-    if (!ok) {
+    platform::FontFile font = fontFiles_.Load(gfx.DWrite(), *bytes);
+    if (!font.collection) {
         log::Warn("ゲーム UI: フォントのファイル ({}) を読めません (.ttf / .otf でないか、壊れています)。フォントの名前で描きます", ref.guid);
         return nullptr;
     }
-    UINT32 len = 0;
-    names->GetStringLength(0, &len);
-    std::wstring name(len + 1, L'\0');
-    names->GetString(0, name.data(), len + 1);
-    name.resize(len);
-    f.collection = collection;
-    f.family = name;
+    f.collection = std::move(font.collection);
+    f.family = std::move(font.family);
     return &f;
 }
 

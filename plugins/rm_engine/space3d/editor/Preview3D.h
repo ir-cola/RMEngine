@@ -28,6 +28,7 @@ public:
         std::span<const ExtraDraw> extras;
         // 床の格子をずらす (XZ。物が動く代わりに床が流れる: アニメーションのタブのルートモーション)。
         Vec3 gridShift{0, 0, 0};
+        bool* doubleClicked = nullptr;  // null でなければ、絵の上でダブルクリックしたとき true にする
     };
     // r に描く (その上のマウスも扱う: `id` でドラッグを区別する)。3D を描けないときは false。
     bool Draw(ui::Context& c, const ui::Rect& r, platform::Gfx& gfx, std::string_view id, const Content& content);

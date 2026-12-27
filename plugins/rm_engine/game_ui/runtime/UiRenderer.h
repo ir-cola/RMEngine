@@ -21,6 +21,7 @@
 
 #include "base/BackgroundQueue.h"
 #include "base/Ref.h"
+#include "platform/FontFile.h"
 #include "platform/Gfx.h"
 #include "ui/FrameCache.h"
 #include "rm_engine/game_production/runtime/RenderPicture.h"
@@ -200,10 +201,9 @@ private:
     std::unordered_map<std::string, Font> fonts_;        // アセット ID ごと
     std::map<std::tuple<std::wstring, IDWriteFontCollection*, float, bool, bool>, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     uint64_t generation_ = 0;  // ビットマップ・ブラシ・エフェクトを作った platform::Gfx::Generation
-    Microsoft::WRL::ComPtr<IUnknown> fontLoader_;  // IDWriteInMemoryFontFileLoader (ファクトリーに登録)
+    platform::FontFiles fontFiles_;                // メモリの上のフォントを読む係 (作ったフォントより長く持つ)
     std::unique_ptr<BackgroundQueue> decoder_;     // Preload のデコード (初めて頼んだときに作る。1 本)
     size_t decoding_ = 0;                          // decoding を持つ絵の数 (0: Adopt は何もしない)
-    Microsoft::WRL::ComPtr<IDWriteFactory> loaderFactory_;
 };
 
 }  // namespace rm::game_ui

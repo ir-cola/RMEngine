@@ -739,5 +739,8 @@
   "新しいデータ": "New data",
   "このファイルはデータとして読めません (JSON が壊れているか、型がありません)": "This file cannot be read as data (the JSON is broken or it has no type)",
   "型「{}」がスクリプトにありません。スクリプトをビルドするか、その RM_STRUCT を戻してください (値はファイルに残っています)": "The type \"{}\" is not in the scripts. Build the scripts or bring that RM_STRUCT back (the values are still in the file)",
-  "スクリプトの型 {} の値です。rm::DataRef<{}> の欄にドラッグするか、rm::Data::All で読みます。Ctrl+Z で戻せます": "Values of the script type {}. Drag this into an rm::DataRef<{}> field, or read it with rm::Data::All. Ctrl+Z undoes changes"
+  "スクリプトの型 {} の値です。rm::DataRef<{}> の欄にドラッグするか、rm::Data::All で読みます。Ctrl+Z で戻せます": "Values of the script type {}. Drag this into an rm::DataRef<{}> field, or read it with rm::Data::All. Ctrl+Z undoes changes",
+  "(名前なし)": "(no name)",
+  "長いので、ここまで": "Too long: shown up to here",
+  "空です (エンティティがありません)": "Empty (no entities)"
 }

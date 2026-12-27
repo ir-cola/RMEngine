@@ -47,7 +47,7 @@ RM_STRUCT(Label="文字の表のファイル")
 struct TextTableFile {
     RM_PROPERTY() std::string kind;
     RM_PROPERTY() int format = 1;
-    RM_PROPERTY() std::vector<TextRow> rows;
+    RM_PROPERTY(Label="行") std::vector<TextRow> rows;
 };
 
 // 読む: 文字の表のファイルでない・JSON でない: nullopt と *error (日本語)。`unknowns`: 知らないキー (書き戻す。憲法 6)。

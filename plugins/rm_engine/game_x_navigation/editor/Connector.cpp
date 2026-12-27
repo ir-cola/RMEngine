@@ -2,6 +2,7 @@
 
 #include "base/Utf.h"
 #include "core/asset/AssetIndex.h"
+#include "editor/assets/AssetViews.h"
 #include "editor/lang/Lang.h"
 #include "editor/help/HelpPage.h"
 #include "platform/Shell.h"
@@ -158,6 +159,27 @@ game_production::BakeResult BakeNav(const game_production::ExportAsset& a, game_
     return game_production::BakeResult::Done;
 }
 bool NeedsNav(const game_production::ExportAsset&) { return true; }
+
+// アセットのプレビュー: 焼いた時の値と大きさ (形そのものはシーンビューと「ナビ」のタブで見る)。
+std::unique_ptr<editor::AssetViewPart> OpenNav(const editor::AssetViewRequest& request) {
+    return editor::MakeOutlineView(request, [](const editor::AssetViewRequest& r, std::string* error) -> std::shared_ptr<std::vector<editor::OutlineRow>> {
+        const auto bytes = editor::ReadViewBytes(r, 512u << 20, nullptr, error);
+        if (!bytes) return nullptr;
+        navigation::NavFileHead head;
+        const auto data = navigation::ReadNavFile(*bytes, &head, error);
+        if (!data) return nullptr;
+        auto rows = std::make_shared<std::vector<editor::OutlineRow>>();
+        const auto add = [&](std::wstring name, std::wstring value) { rows->push_back({0, std::move(name), std::move(value), false}); };
+        add(editor::Tr(L"型"), Utf8ToWide(head.agentName));
+        add(editor::Tr(L"体の半径と高さ"), std::format(L"{:.2f} m · {:.2f} m", data->agent.radius, data->agent.height));
+        add(editor::Tr(L"登れる坂と段差"), std::format(L"{:.0f}° · {:.2f} m", data->agent.maxSlope, data->agent.maxClimb));
+        add(editor::Tr(L"歩ける区画の数"), std::format(L"{} / {}", data->tiles.size(), data->tilesX * data->tilesZ));
+        add(editor::Tr(L"区画の一辺"), std::format(L"{:.2f} m", data->tileSize));
+        add(editor::Tr(L"つなぎの線の数"), std::format(L"{}", data->links.size()));
+        add(editor::Tr(L"焼いたエンジンの版"), Utf8ToWide(head.engine));
+        return rows;
+    });
+}
 
 // 書き出す前に: 焼いていない・古いナビメッシュを知らせる (止めない: docs/NAVIGATION.md 7 章)。
 void CheckNav(editor::SoftwareHost& host, const Scene& scene, std::vector<std::string>& warnings) {
@@ -340,6 +362,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     registry.Contribute(game_production::kExportBakePoint, kBaker);
     static const game_production::ExportCheck kCheck{&CheckNav};
     registry.Contribute(game_production::kExportCheckPoint, kCheck);
+    static const editor::AssetViewer kView{.extensions = ".rmnav", .open = &OpenNav};
+    registry.Contribute(editor::kAssetViewPoint, kView);
 }
 
 }  // namespace rm::game_x_navigation

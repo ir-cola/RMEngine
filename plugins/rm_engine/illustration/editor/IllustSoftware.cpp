@@ -43,6 +43,7 @@
 #include "rm_engine/illustration/editor/PaintSettings.h"
 #include "rm_engine/illustration/editor/Picture.h"
 #include "rm_engine/illustration/editor/PictureExport.h"
+#include "rm_engine/illustration/editor/PictureView.h"
 #include "rm_engine/illustration/runtime/Id.h"
 
 #include <algorithm>
@@ -524,18 +525,7 @@ private:
         };
     }
 
-    DecodePng Decoder() {
-        return [wic = host_.Graphics().Wic()](std::string_view bytes) -> std::optional<paint::Raster> {
-            std::string err;
-            auto img = platform::DecodeImage(wic, std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()), platform::PixelOrder::Rgba,
-                                             {paint::Raster::kMaxSide, paint::Raster::kMaxSide}, &err);
-            if (!img || img->width == 0 || img->height == 0) return std::nullopt;
-            paint::Raster r(static_cast<int>(img->width), static_cast<int>(img->height));
-            if (r.Bytes().size() != img->pixels.size()) return std::nullopt;
-            r.Bytes() = std::move(img->pixels);
-            return r;
-        };
-    }
+    DecodePng Decoder() { return PngDecoder(host_.Graphics().Wic()); }
 
     std::optional<paint::Raster> ReadPng(const fs::path& file) {
         std::string err;
@@ -3169,6 +3159,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     t.title = TrKey(L"イラスト");
     t.create = [](editor::SoftwareHost& host) -> std::unique_ptr<editor::Software> { return std::make_unique<IllustSoftware>(host); };
     registry.AddSoftware(std::move(t));
+    RegisterPictureView(registry);  // アセットのプレビュー: .rmillust
 }
 
 }  // namespace rm::illustration

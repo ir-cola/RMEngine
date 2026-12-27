@@ -2,10 +2,11 @@
 # 書き出し (RM_Engine.exe --export-template: ウィンドウなし)、ゲームを --smoke で起動する (見えない窓で数フレーム。画面には出ない。
 # 終了コード 0)。書き出したフォルダも調べる: exe、Game.rmpak、.pdb がないこと、exe とスクリプトの DLL に
 # この PC のパスがないこと。終了コード 0 = どのゲームも書き出せて、走った。
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_export.ps1 [-Config Release]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_export.ps1 [-Config Release] [-Part 1..4]
+# -Part N は 4 つに分けたうちの N 番目だけを調べる (4 つを同時に走らせると早い。4 つ全部で、-Part なしと同じ検査)。
 # Visual Studio (書き出しがリンクに使う) と、作ったエンジン (tools\build.ps1) が要る。
 # エンジンのない別の PC (Windows Sandbox): docs/HOW_TO_TRY.md の「書き出したゲームを別の PC で」。
-param([ValidateSet('Debug', 'Release')][string]$Config = 'Release')
+param([ValidateSet('Debug', 'Release')][string]$Config = 'Release', [ValidateRange(0, 4)][int]$Part = 0)
 
 $ErrorActionPreference = 'Stop'
 # 起動するゲーム (乗り物のエンジン音など) は音を出さない (音を混ぜる仕事はそのまま。装置へ出す音量だけ 0: 音の AudioEngine)
@@ -18,6 +19,14 @@ if (-not (Test-Path $engine)) { Write-Host "check_export: エンジンがあり�
 $mark = ([BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))) -replace '-', '').Substring(0, 8).ToLowerInvariant()
 $work = Join-Path $env:TEMP "rm_export_check_$mark"
 $log = Join-Path $env:LOCALAPPDATA 'RM_Engine\Logs\editor.log'
+if ($Part -gt 0) {
+    # (同時に走るほかの組と、エディターのログを取り合わない)
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $log = Join-Path $work "editor_$Part.log"
+    $env:RM_BENCH_LOG = $log
+}
+# (組に分けて走らせるときは、ゲームのセーブのフォルダーを丸ごとは消さない: 同じ名前のゲームをほかの組が動かしている)
+function In-Part([int]$n) { return $Part -eq 0 -or $Part -eq $n }
 
 # 作者のプラグイン id: 検査するテンプレート
 $templates = @(
@@ -85,7 +94,11 @@ function Find-PcPath([string]$file, [string]$dir) {
     return $null
 }
 
+# (組 1 と 2: 見本を半分ずつ。3D の見本は、それを使う alt_enter と同じ組 4)
+$turn = 0
 foreach ($t in $templates) {
+    $turn = 3 - [Math]::Max($turn, 1)
+    if (-not (In-Part $(if ($t[2] -eq 'game_3d') { 4 } else { $turn }))) { continue }
     $dir = Join-Path $work $t[2]
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     $p = Start-Process -FilePath $engine -ArgumentList @('--export-template', $t[0], $t[1], $t[2], "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
@@ -653,6 +666,8 @@ foreach ($t in $templates) {
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
     Write-Host "OK  $($t[2]): $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB) を書き出し、--smoke で起動して閉じました$sound"
 }
+# (ここから組 3 と 4: 作ったプロジェクトに手を入れてから書き出す検査)
+if (In-Part 3) {
 # スクリプトつきのゲーム: テンプレート 「ゲーム」 (見本のスクリプト ArrowMover) で、それをつけた
 # エンティティをシーンに置き、スクリプトを作って、プロジェクトを書き出し、ゲームを --smoke で動かす:
 # game.log にそのスクリプトの BeginPlay と、動いたフレーム数つきの EndPlay が出なければならない
@@ -1219,6 +1234,8 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+}
+if (In-Part 4) {
 # マテリアルつきの 3D のゲーム: テンプレート 「3D のゲーム」 の箱に、色の絵 (docs/samples/models/house_walls.png)
 # を持つマテリアル (Assets/Materials/Red.rmmat) を付ける。書き出しはマテリアルとその絵を焼き (DDS)、ゲームは
 # それを読んで、絵つきで GPU に載せなければならない (game.log)。
@@ -1652,7 +1669,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $before = if (Test-Path $optionsFile) { [IO.File]::ReadAllBytes($optionsFile) } else { $null }
         [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"display": {"mode": "Borderless", "vsync": false, "targetFps": 144}}}', $utf8)
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
-        if ($madeHome) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
+        if ($madeHome -and $Part -eq 0) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
         elseif ($before) { [IO.File]::WriteAllBytes($optionsFile, $before) }
         else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
@@ -1717,7 +1734,7 @@ public static class RmCheckWindow {
     }
     $r = $p | Wait-Limited -Seconds 180
     $saved = [IO.File]::ReadAllText($optionsFile, $utf8)
-    if ($madeHome) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
+    if ($madeHome -and $Part -eq 0) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
     elseif ($before) { [IO.File]::WriteAllBytes($optionsFile, $before) }
     else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
     $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
@@ -1734,6 +1751,7 @@ public static class RmCheckWindow {
     } else {
         Write-Host "OK  alt_enter: 書き出した 3D の見本が Alt+Enter でフルスクリーン ($($shapes[1].Groups[2].Value) x $($shapes[1].Groups[3].Value)) になり、3D は 50% ($($scale.Groups[1].Value) x $($scale.Groups[2].Value)) で描き、表示のしかたを options.json に残しました"
     }
+}
 }
 
 if ($failed -gt 0) { Write-Host "check_export: $failed 個が失敗しました"; exit 1 }

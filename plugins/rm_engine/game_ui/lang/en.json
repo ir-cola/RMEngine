@@ -536,5 +536,7 @@
   "大きくしない": "Fixed size",
   "遊ぶ人の「文字の大きさ」(プラグイン「アクセシビリティ」) を掛けません。ロゴ・スコアの数字・飾りの文字に": "Ignores the player's \"Font size\" (Accessibility plugin). For logos, score numbers and decorative text.",
   "文字 ×{}": "Text ×{}",
-  "文字の倍率で見る (1.0 / 1.5 / 2.0)。遊ぶ人がアクセシビリティの「文字の大きさ」を変えたときの見え方 (はみ出す所) を確かめます。保存しません": "Preview with a text scale (1.0 / 1.5 / 2.0) to check how the UI looks (what overflows) when players change the accessibility \"Text size\". Not saved."
+  "文字の倍率で見る (1.0 / 1.5 / 2.0)。遊ぶ人がアクセシビリティの「文字の大きさ」を変えたときの見え方 (はみ出す所) を確かめます。保存しません": "Preview with a text scale (1.0 / 1.5 / 2.0) to check how the UI looks (what overflows) when players change the accessibility \"Text size\". Not saved.",
+  "この動画は流せません (Windows が読めない形式です)。.mp4 (H.264) にすると流せます。": "This video cannot be played (Windows does not read the format). Convert it to .mp4 (H.264).",
+  "読めません: {}": "Cannot read: {}"
 }

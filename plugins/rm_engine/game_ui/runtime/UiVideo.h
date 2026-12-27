@@ -35,6 +35,11 @@ public:
     void Set(bool play, bool loop, float speed, float volume, double start, double end);
     // いまの絵を `dc` のデバイスのビットマップとして (最初の絵が来るまで null)。
     ID2D1Bitmap1* Frame(ID2D1DeviceContext* dc);
+    // エディターのプレビュー: 長さと今の所 (秒。まだ分からない: 0)・そこへ移る・最後まで流れた。
+    double Length() const;
+    double Position() const;
+    void Seek(double seconds);
+    bool Ended() const;
     // やはりファイルは再生できなかった (レンダラーが 1 度だけ知らせる)。
     bool Failed() const;
 

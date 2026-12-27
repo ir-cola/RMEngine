@@ -6,6 +6,7 @@
 #include "editor/widgets/Theme.h"
 #include "editor/widgets/Widgets.h"
 #include "platform/GpuProfiler.h"
+#include "platform/Image.h"
 #include "platform/Shell.h"
 
 #include <imm.h>
@@ -464,6 +465,20 @@ void ScreenWindow::RunFrame() {
     }
     drawing.reset();
     if (role == ProfileRole::Main) platform::GpuProfiler::Get().EndFrame();  // (Direct2D の分も流した後)
+    if (!shot_.empty()) {
+        platform::Image picture;
+        std::string why;
+        if (target_.ReadBack(app_.Gfx().D3D(), app_.Gfx().D3DContext(), picture)) {
+            for (size_t i = 0; i + 3 < picture.pixels.size(); i += 4) {
+                std::swap(picture.pixels[i], picture.pixels[i + 2]);
+                picture.pixels[i + 3] = 255;
+            }
+            const auto png = platform::EncodeRgbaPng(app_.Gfx().Wic(), picture, &why);
+            if (png) platform::WriteFileAtomic(shot_, *png, &why);
+        }
+        if (!why.empty()) log::Error("画面を PNG に残せませんでした: {}", why);
+        shot_.clear();
+    }
     bool shown = false;
     {
         RM_PROFILE("画面に出す (垂直同期を待つ)", profile::Category::Wait);

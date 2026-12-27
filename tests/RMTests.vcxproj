@@ -358,6 +358,13 @@
     <ClCompile Include="..\src\platform\GpuProfiler.cpp" />
     <ClCompile Include="..\src\platform\Gfx.cpp" />
     <ClCompile Include="..\src\platform\Image.cpp" />
+    <ClCompile Include="..\src\platform\ImageFormats.cpp" />
+    <ClCompile Include="..\src\platform\FontFile.cpp" />
+    <ClCompile Include="..\src\editor\assets\Gif.cpp" />
+    <ClCompile Include="..\src\editor\assets\AssetViewText.cpp" />
+    <ClCompile Include="TestImageFormats.cpp" />
+    <ClCompile Include="TestAssetView.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\editor\EntityOutline.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Spin.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\MadeMeshes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\Sky.cpp" />

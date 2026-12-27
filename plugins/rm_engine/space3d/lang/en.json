@@ -72,5 +72,9 @@
   "三角形 {}  ·  LOD なし (三角形が {} より少ない)": "{} triangles  ·  no LODs (fewer than {} triangles)",
   "三角形 {}  ·  LOD なし": "{} triangles  ·  no LODs",
   "三角形 {}  ·  LOD {}": "{} triangles  ·  LODs {}",
-  "三角形を数えています…": "Counting triangles…"
+  "三角形を数えています…": "Counting triangles…",
+  "3D を描く準備ができませんでした (GPU)": "Could not get ready to draw 3D (GPU)",
+  "{:.2f} x {:.2f} x {:.2f} m  ·  三角形 {}  ·  材質 {}": "{:.2f} x {:.2f} x {:.2f} m  ·  {} triangles  ·  {} materials",
+  "  ·  骨 {}": "  ·  {} bones",
+  "  ·  アニメーション {}": "  ·  {} animations"
 }

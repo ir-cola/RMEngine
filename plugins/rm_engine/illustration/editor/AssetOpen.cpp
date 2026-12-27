@@ -17,7 +17,7 @@ std::string LowerExtension(const std::filesystem::path& file) {
 }
 
 bool IsReadableImage(const std::filesystem::path& file) {
-    static constexpr std::array<std::string_view, 8> kImages{".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".ico"};
+    static constexpr std::array<std::string_view, 10> kImages{".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".ico", ".tga", ".psd"};
     const std::string e = LowerExtension(file);
     return std::find(kImages.begin(), kImages.end(), e) != kImages.end();
 }

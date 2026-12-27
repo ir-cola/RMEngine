@@ -117,6 +117,8 @@ enum class Icon {
     // グラデーション (濃さの変わる縦の線の並んだ四角)・四角の範囲選択 (点線の四角)・投げ縄 (点線の輪とひも)・
     // 変形 (角につまみのある四角)
     Eye, EyeOff, Line, Shapes, Hand, Gradient, SelectRect, Lasso, Transform,
+    // 別の窓に出す (四角から右上へ出る矢印) / 元の場所に戻す (四角へ入る矢印)
+    PopOut, PopIn,
 };
 // `size`: 絵のアイコンの一辺 (DIP)。0 = 四角に合わせる (短い辺の 8 割。16 まで)。線で描く印は四角に合わせる。
 void DrawIcon(ui::Context& c, const ui::Rect& r, Icon icon, ui::Color color, float size = 0);
@@ -437,6 +439,9 @@ bool PartButton(ui::Context& c, std::string_view id, const ui::Rect& r, ID2D1Bit
 // ファイルの小さな絵 (アセットパネルのサムネイル): 薄い四角の上に、形を保って `r` の中に収める。
 // `dimmed` のときは薄く。
 void DrawThumbnail(ui::Context& c, const ui::Rect& r, ID2D1Bitmap* bitmap, bool dimmed = false);
+// フォントの見本: `collection` の書体 `family` で、幅 r.w に折り返して描く (高さを返す)。UI の書体とは別 (フォントのプレビュー)。
+float FontSample(ui::Context& c, const ui::Rect& r, IDWriteFactory* dwrite, IDWriteFontCollection* collection, const std::wstring& family,
+                 std::wstring_view text, float size);
 
 // スライダー: 細い溝 (つまみまでがアクセント) と丸いつまみ。どこでも押してドラッグすると
 // `value` が min と max の間で決まる (外に出ても、離すまでマウスに付いていく)。

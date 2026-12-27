@@ -144,7 +144,7 @@ struct ParticleEmitter {
     RM_PROPERTY(Edit, Label="折れる細かさ", Tooltip="折れ線を半分に分ける回数 (5 で 32 本)", Min=1, Max=8, ShowIf="kind=Lightning") int boltDetail = 5;
     RM_PROPERTY(Edit, Label="枝の数", Min=0, Max=32, ShowIf="kind=Lightning") int boltBranches = 3;
     RM_PROPERTY(Edit, Label="形が変わる間隔 (秒)", Tooltip="この間ごとに新しい折れ線にします", Min=0.01, Max=10, Step=0.01, ShowIf="kind=Lightning") float boltInterval = 0.08f;
-    RM_PROPERTY() std::vector<ParticleModule> modules;  // 上から順に動かす (パーティクルタブで見せて編集する)
+    RM_PROPERTY(Label="モジュール") std::vector<ParticleModule> modules;  // 上から順に動かす (パーティクルタブで見せて編集する)
 };
 
 inline bool IsLine(const ParticleEmitter& e) { return e.kind != EmitterKind::Particles; }
@@ -156,7 +156,7 @@ inline bool FromParentEvents(const ParticleEmitter& e) {
 
 RM_STRUCT(Label="エフェクト")
 struct ParticleEffect {
-    RM_PROPERTY() std::vector<ParticleEmitter> emitters;
+    RM_PROPERTY(Label="エミッター") std::vector<ParticleEmitter> emitters;
 };
 
 // 親の名前を持つエミッターの番号 (自分は除く。無い・名前が空・自分: -1。同じ名前が 2 つなら前のもの)。
@@ -169,7 +169,7 @@ RM_STRUCT(Label="エフェクトのファイル")
 struct EffectFile {
     RM_PROPERTY() std::string kind;
     RM_PROPERTY() int format = 1;
-    RM_PROPERTY() ParticleEffect effect;
+    RM_PROPERTY(Label="エフェクト") ParticleEffect effect;
 };
 
 // 新しいエフェクトの初期状態: やわらかく上る光のエミッター 1 つ (形: 円すい、はじめの値、力、

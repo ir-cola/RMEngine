@@ -9,6 +9,7 @@
 #include "editor/assets/AssetFileType.h"
 #include "editor/assets/AssetGrid.h"
 #include "editor/assets/AssetInspect.h"
+#include "editor/assets/PreviewView.h"
 #include "editor/lang/Lang.h"
 #include "editor/widgets/Theme.h"
 #include "platform/Image.h"
@@ -305,6 +306,17 @@ void AssetPanel::OpenFolder(const std::string& guid) {
     grid_.search.clear();
     grid_.renaming.clear();
     tree::RequestSelect(state_, {guid.empty() ? kRootItem : asset::NumberOf(guid)});
+}
+
+void AssetPanel::Select(const std::string& guid) {
+    const asset::Entry* e = lib_.Index().ByGuid(guid);
+    if (!e) return;
+    const size_t slash = e->path.rfind('/');
+    const asset::Entry* folder = slash == std::string::npos ? nullptr : lib_.Index().ByPath(e->path.substr(0, slash));
+    OpenFolder(folder ? folder->guid : std::string());
+    grid_.sel = {guid};
+    grid_.anchor = guid;
+    Inspect(guid);
 }
 
 bool AssetPanel::CanMoveInto(const std::vector<std::string>& guids, const std::string& folderGuid) const {
@@ -656,6 +668,7 @@ void AssetPanel::Inspect(const std::string& which) {
     }
     Inspectable target;
     target.title = lib_.NameOf(*e);
+    if (!e->folder) target.assetGuid = guid;
     AssetLibrary* lib = &lib_;
     std::shared_ptr<ImportView> view = view_;
     auto push = push_;
@@ -848,7 +861,15 @@ void AssetPanel::DrawTop(ui::Context& c, const Rect& r) {
     auto& p = c.P();
     // 右: 検索欄 (Assets 全体から探す。Esc で消す)。
     const float searchW = std::clamp(r.w * 0.35f, 120.f, 240.f);
-    const Rect search{r.Right() - 8 - searchW, r.y + 4, searchW, r.h - 8};
+    const float eyeW = preview_ ? 28.f : 0.f;
+    const Rect search{r.Right() - 8 - eyeW - searchW, r.y + 4, searchW, r.h - 8};
+    if (preview_) {
+        const bool shown = preview_->Shown();
+        const Rect eye{r.Right() - 8 - 24, r.y + 4, 24, r.h - 8};
+        if (w::IconToggle(c, "asset.preview", eye, w::Icon::Eye, shown, true, !shown ? Tr(L"プレビューを出す") : previewFits_ || preview_->Place() != PreviewPlace::Assets ? Tr(L"プレビューを隠す") : Tr(L"プレビューを出す (パネルをもう少し大きくすると出ます)"))) {
+            preview_->SetShown(!shown);
+        }
+    }
     const ui::Id searchId = c.MakeId("asset.search");
     if (c.Focused() == searchId && c.KeyPressed(ui::Key::Escape)) {
         grid_.search.clear();
@@ -1286,6 +1307,13 @@ void AssetPanel::Draw(ui::Context& c, const Rect& r) {
     if (!folder_.empty() && FolderPath().empty()) OpenFolder({});  // 今のフォルダーが消えた: 一番上へ
     if (state_.sel.ids.empty() && !state_.hasPending) tree::RequestSelect(state_, {folder_.empty() ? kRootItem : asset::NumberOf(folder_)});
     Rect area = r;
+    if (preview_) {
+        // 右: 選んだファイルのプレビュー (パネルが十分に広いときだけ)。
+        if (preview_->Place() == PreviewPlace::Assets) preview_->SetTarget(grid_.sel.size() == 1 ? grid_.sel[0] : std::string());
+        previewFits_ = PreviewView::FitsAssets(area);
+        preview_->DrawBeside(c, area);
+    }
+    const Rect whole = area;
     const Rect info = ui::TakeBottom(area, kInfoH);
     const Rect top = ui::TakeTop(area, kTopH);
     DrawTop(c, top);
@@ -1299,7 +1327,7 @@ void AssetPanel::Draw(ui::Context& c, const Rect& r) {
         const auto b = c.ButtonBehavior(c.MakeId("asset.split"), split);
         if (b.hovered || b.held) c.SetCursor(ui::Cursor::SizeWE);
         if (b.held && c.In().down[0]) {
-            const float wanted = std::clamp(c.In().mouseX - left.x, 120.f, std::max(120.f, r.w - 200.f));
+            const float wanted = std::clamp(c.In().mouseX - left.x, 120.f, std::max(120.f, whole.w - 200.f));
             if (wanted != treeW_) {
                 treeW_ = wanted;
                 c.RequestRedraw();

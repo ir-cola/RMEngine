@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 
 #pragma comment(lib, "mfplat.lib")
@@ -105,6 +106,16 @@ VideoPlayer::~VideoPlayer() {
 }
 
 bool VideoPlayer::Failed() const { return !engine_ || static_cast<const Notify*>(notify_.Get())->failed; }
+
+double VideoPlayer::Length() const {
+    const double d = Failed() ? 0 : engine_->GetDuration();
+    return std::isfinite(d) && d > 0 ? d : 0;
+}
+double VideoPlayer::Position() const { return Failed() ? 0 : std::max(0.0, engine_->GetCurrentTime()); }
+void VideoPlayer::Seek(double seconds) {
+    if (!Failed()) engine_->SetCurrentTime(std::clamp(seconds, 0.0, Length()));
+}
+bool VideoPlayer::Ended() const { return !Failed() && engine_->IsEnded(); }
 
 void VideoPlayer::Set(bool play, bool loop, float speed, float volume, double start, double end) {
     if (Failed()) return;

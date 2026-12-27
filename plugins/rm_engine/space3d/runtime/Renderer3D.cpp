@@ -80,6 +80,21 @@ const std::string& ShaderText() {
 
 bool Compile(const std::string& text, const char* name, const char* entry, const char* target, Microsoft::WRL::ComPtr<ID3DBlob>& out,
              std::string* error) {
+    // 同じシェーダーは 1 回だけコンパイルする: レンダラーはシーンビュー・ゲームビュー・サムネイル・プレビューごとにあり、
+    // 前は作るたびに全部をコンパイルし直して、そのたびに画面が 4 秒ほど止まった (2026-12-28)。鍵は文字そのもの。
+    static std::mutex mutex;
+    static std::map<std::string, std::map<std::string, Microsoft::WRL::ComPtr<ID3DBlob>>> made;  // 文字 → 入口ごと
+    constexpr size_t kMost = 64;  // 文字の種類。(作りかけの自作のシェーダーを直し続けても、増え続けない)
+    const std::string key = std::format("{}|{}|{}", name, entry, target);
+    {
+        std::lock_guard lock(mutex);
+        if (const auto it = made.find(text); it != made.end()) {
+            if (const auto same = it->second.find(key); same != it->second.end()) {
+                out = same->second;
+                return true;
+            }
+        }
+    }
     Microsoft::WRL::ComPtr<ID3DBlob> messages;
     const HRESULT hr = D3DCompile(text.data(), text.size(), name, nullptr, nullptr, entry, target,
                                   D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &messages);
@@ -90,6 +105,9 @@ bool Compile(const std::string& text, const char* name, const char* entry, const
         }
         return false;
     }
+    std::lock_guard lock(mutex);
+    if (made.size() >= kMost && !made.contains(text)) made.clear();
+    made[text][key] = out;
     return true;
 }
 bool Compile(const char* entry, const char* target, Microsoft::WRL::ComPtr<ID3DBlob>& out, std::string* error) {

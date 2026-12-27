@@ -38,6 +38,8 @@
 
 namespace rm::editor {
 
+class PreviewView;
+
 class AssetPanel final : public tree::Source {
 public:
     static constexpr float kMinThumbnail = 32.f;  // これ以下は kThumbnailsFrom: サムネイルなし (種類の絵)
@@ -61,6 +63,10 @@ public:
     // プラグインのプレビューがある所 (AssetPreview.h: 音の長さ、「鳴らしてみる」)と、別のスレッドで
     // 読む行が出来たときに (UI スレッドで) 全ウィンドウを描き直させる方法。
     void SetPreviews(const PluginRegistry* registry, std::function<void()> redraw);
+    // 選んだアセットのプレビュー (どのソフトのパネルも同じ 1 つ)。置き場所が「アセットの右側」のとき、ここに出す。
+    void SetPreview(PreviewView* preview) { preview_ = preview; }
+    // ファイル `guid` のあるフォルダーを開いて、それを選ぶ (クリックしたのと同じ)。
+    void Select(const std::string& guid);
     // ファイルをダブルクリックしたとき: `open` がそれを開けるソフトで開いたら true (インスペクターには出さない)。
     void SetOpener(std::function<bool(const std::string& guid)> open) { open_ = std::move(open); }
 
@@ -109,6 +115,7 @@ private:
     std::shared_ptr<ImportView> view_ = std::make_shared<ImportView>();
     std::function<void(Inspectable)> inspect_;
     std::function<bool(const std::string& guid)> open_;
+    PreviewView* preview_ = nullptr;
     std::function<void(std::unique_ptr<ICommand>)> push_;
     const PluginRegistry* registry_ = nullptr;
     std::unique_ptr<UiWake> described_;  // プレビューの行がわかった: 描き直す (パネルと一緒になくなる)
@@ -119,6 +126,7 @@ private:
     float& thumbnailSize_;
     std::function<void(std::wstring)> showError_;
     tree::State state_;  // 左の木
+    bool previewFits_ = true;  // プレビューが入る大きさ
     std::unordered_map<tree::ItemId, std::string> guids_;  // 木の id -> フォルダーの id (最後の Items から)
 
     std::string folder_;  // 今のフォルダーの id ("" = Assets の一番上)
