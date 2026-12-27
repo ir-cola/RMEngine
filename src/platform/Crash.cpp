@@ -1,5 +1,7 @@
 #include "platform/Crash.h"
 
+#include "platform/Shell.h"
+
 #include "base/Utf.h"
 #include "base/Version.h"
 
@@ -259,7 +261,16 @@ std::vector<StackFrameText> SymbolizeStack(const CrashStack& stack) {
     const HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_NO_PROMPTS);
     // 毎回始め直す: スクリプトの DLL は入れ替わる。終われば PDB も放す (次のビルドが消せる)。
-    const bool ready = SymInitializeW(process, nullptr, TRUE) != FALSE;
+    // exe には .pdb の名前しか入っていない (/PDBALTPATH): いつもの探す場所に、exe のフォルダーを足す。
+    // (モジュールを読み込む前に足すので、一覧は後で取る)
+    const bool ready = SymInitializeW(process, nullptr, FALSE) != FALSE;
+    if (ready) {
+        std::vector<wchar_t> path(4096);
+        if (!SymGetSearchPathW(process, path.data(), static_cast<DWORD>(path.size()))) path[0] = L'\0';
+        const std::wstring places = std::wstring(path.data()) + L";" + ExeDirectory().native();
+        SymSetSearchPathW(process, places.c_str());
+        SymRefreshModuleList(process);
+    }
     for (int i = 0; i < stack.count && i < CrashStack::kMax; ++i) {
         const uint64_t address = stack.address[i];
         StackFrameText f;
