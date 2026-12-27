@@ -21,6 +21,7 @@
 #include "core/RuntimeRegistry.h"
 #include "rm_engine/game_production/runtime/Scene.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/CollisionLayers.h"
 #include "rm_engine/physics/runtime/Gravity.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/StaticShapes.h"
@@ -64,6 +65,12 @@ public:
               const game_production::AssetAccess* assets, const RuntimeRegistry* registry = nullptr,
               std::vector<game_production::SystemEvent>* events = nullptr);
 
+    // 当たる相手を選ぶ (CollisionLayers.h): ゲームの設定の「レイヤー」の名前と、当たらない組。Step の前に (RunPhysics が毎刻み。
+    // 同じなら何もしない)。呼ばなければ全部当たる。物の「レイヤー」(EntityData::layer) は Step ごとに読む: Play 中に変えてよい。
+    void SetLayers(const std::vector<std::string>& names, const CollisionLayers& layers);
+    // 物 `entity` の「レイヤー」と当たるレイヤーの印 (bit n = n 番)。光線を「その物が当たる相手」だけにするとき。
+    uint32_t LayersHitBy(const game_production::Scene& scene, int entity) const;
+
     // --- 関節 (部品「関節」: Joint.h。docs/PHYSICS_JOINTS.md) ---------------------------------------------
     // 関節は Step が物体を作った後に作る (Play の始めの 2 つの位置で)。`nth`: その物の何番目の関節か (0 から)。
     // 壊れる力を超えた関節は外し (部品の broken)、スクリプトの OnEvent に "OnJointBreak" を送る (kJointBreakEvent)。
@@ -101,14 +108,15 @@ public:
     };
     // `origin` から `direction` の向きへ、最大 `maxDistance` の距離までのレイが最初に当たるもの
     // (トリガーは除く)。キャラクターにも当たる (その物体に)。`ignoreEntity` (0 以外) のエンティティの物体には当たらない
-    // (足の IK が自分のキャラクターの体に当たらないように)。
-    std::optional<RayHit> Raycast(Vec3 origin, Vec3 direction, float maxDistance, int ignoreEntity = 0) const;
+    // (足の IK が自分のキャラクターの体に当たらないように)。`layers`: 当たるレイヤーの印 (bit n = n 番)。
+    std::optional<RayHit> Raycast(Vec3 origin, Vec3 direction, float maxDistance, int ignoreEntity = 0, uint32_t layers = kAllLayers) const;
     // 半径 `radius` の球を `origin` から `direction` へ最大 `maxDistance` 動かしたとき、最初に当たるもの (トリガーと
     // `ignoreEntity` は除く)。distance: 球の中心が動けた距離 (始めから重なっていれば 0)。
-    std::optional<RayHit> SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity = 0) const;
+    std::optional<RayHit> SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity = 0,
+                                     uint32_t layers = kAllLayers) const;
     // 中心 `center`・半径 `radius` の球に重なる物 (エンティティの番号の順、重なりなし)。`ignoreEntity` の物は除く。`triggers`:
     // トリガーも入れる (false: 除く。Raycast と同じ)。キャラクターも入る (その体で)。
-    std::vector<int> OverlapSphere(Vec3 center, float radius, int ignoreEntity = 0, bool triggers = false) const;
+    std::vector<int> OverlapSphere(Vec3 center, float radius, int ignoreEntity = 0, bool triggers = false, uint32_t layers = kAllLayers) const;
 
     // --- 回る (2026-12-10)。角度は度 (回転の速さ: 度/秒、ワールドの軸のまわり)。動く剛体だけ (キャラクターは回らない) ---
     // トルク (N·m。次のステップの間かかる) / 角の力積 (`impulse`: N·m·s。すぐ効く)。

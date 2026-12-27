@@ -874,6 +874,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **決定論** — `JPH_CROSS_PLATFORM_DETERMINISTIC` を Release と Debug の両方で定義する (`src/RM.Common.props`。Jolt とエンジンで同じでないと、構造体の形が変わって壊れる)。同じ入力なら同じ結果 (浮動小数の計算の順を固定し、FMA などの速い命令を使わない)。リプレイや通信対戦の土台になる
 - **使い方の形** — `PhysicsSystem` (世界) に `Body` (剛体) を `BodyInterface` で足す。形は `BoxShape`・`SphereShape`・`CapsuleShape`・`MeshShape` (三角形の集まり。動かない物だけ)・`ScaledShape` (大きさ)・`RotatedTranslatedShape` (ずらし)。動き方は `Dynamic` (重力で落ちる)・`Static` (床や壁)・`Kinematic` (位置を外から動かす)。「層」(object layer) で、動かない物どうしは比べない。ぶつかった・離れたは `ContactListener` が教える (計算は複数のスレッドなので `mutex` で守る)。光線 (`RayCast`) で一番手前の物を調べる
 - **キャラクター** — `CharacterVirtual`: 剛体ではなく「形を動かして、ぶつかる所で止める」方式の人。坂 (登れる角度)・段差 (`ExtendedUpdate` の上がれる高さ)・地面に立っているか、を Jolt が計算する。ほかの物 (弾・トリガー) が当たれるように中に剛体を 1 つ持つ (`mInnerBodyShape`)
+- **当たる相手を選ぶ** (2026-12-27) — Jolt の物体は「レイヤー」の番号を 1 つ持ち、2 つの物体を調べる前に `ObjectLayerPairFilter::ShouldCollide(A, B)` を聞いてくる。ここで「いいえ」と答えれば、形の計算も押し合いも起きない (スクリプトの `OnHit` で無視するのは、押し合った後なので遅い)。番号は「物のレイヤー × 2 + 動く / 動かない」。答えは 32 bit の数を 32 個並べた表から 1 bit を読むだけ (`hits[A] >> B & 1`) なので、物が何万あってもほとんど重くならない。光線にも同じ 32 bit の印を渡す (1 bit = 1 つのレイヤー)。眠っている物体は調べ直さないので、レイヤーか表が変わったら起こす
 - **壁** — Jolt の型はプラグイン「物理」の `.cpp` の中だけ (`PhysicsWorld.cpp`)。外 (エディター・スクリプト・テスト) は `PhysicsWorld` の関数と、自分の型 (`Vec3`・部品の構造体) だけを見る。Jolt を替えるときはこのファイルだけ
 - **どこ** — `plugins/rm_engine/physics/runtime/PhysicsWorld.*` (テスト: `tests/TestPhysics.cpp`。1000 個の箱で 1 回の計算の時間を測って出す)
 - **Debug での Jolt の確認** (2026-11-26) — Jolt は Debug で作ると、使い方の間違いを確かめる (`JPH_ASSERT`)。外れると `JPH::AssertFailed` を呼び、true ならブレーク命令 (`int 3`) で止まる。何もつながないと文を出さずに止まるだけなので、`JoltOnce` で `JPH::AssertFailed` と `JPH::Trace` (Jolt の文) をエンジンのログへつないだ。これで見つかった間違い: 速い物を壁で止める `EMotionQuality::LinearCast` は、形の内側の半径 (`Shape::GetInnerRadius`) が 0 の形 (先の半径が 0 の円錐 = `TaperedCylinderShape`、凸包にしないメッシュ) では使えない → その形はふつうの動き (`Discrete`) にする。Release では確認が消えるので、Debug でしか止まらなかった
@@ -2473,6 +2474,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-27 | Jolt の「当たる相手を選ぶ」(レイヤーの組の表・32 bit の印・眠っている物を起こす) を足した |
 | 2026-12-23 | 絵に「これまで」を覚えさせる (前の絵を読んで次を書く・世界に固定したテクセル・溜めてから足す・重さを交互に計る) を足した |
 | 2026-12-23 | GPU で作った形を取っておいて描く (Compute Shader で三角形を詰める・間接描画・地図の印) を足した |
 | 2026-12-20 | エフェクト (材料を時間の帯に並べる・時計を 1 つに・くり返しても粒が消えない・形をシェーダーで作る板・輪を CPU で三角形に) を足した |

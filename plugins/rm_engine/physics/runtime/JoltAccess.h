@@ -26,8 +26,9 @@ struct JoltAccess {
     // 物 `entity` の動く剛体の Jolt の物体 (まだ無ければ作る)。無効: 動く剛体が無い (剛体かコライダーが無い・
     // 動き方が「動く」でない・2D の物)。
     static JPH::BodyID DynamicBody(PhysicsWorld& world, game_production::Scene& scene, int entity);
-    // 動く物のレイヤー (どれとも当たる。乗り物のタイヤが地面を調べるときに)。
-    static JPH::ObjectLayer MovingLayer();
+    // 物 `entity` の動く体の Jolt のレイヤー (当たる組み合わせ: CollisionLayers.h。乗り物のタイヤが地面を調べる・ラグドールの体)。
+    // Own した物体は、物の「レイヤー」が変わったら物理が差し替える。
+    static JPH::ObjectLayer MovingLayer(const PhysicsWorld& world, const game_production::Scene& scene, int entity);
     // 拘束 `c` を物理に入れ、物 `entity` の物体と一緒に持たせる: 物体を消す・作り直す前と Play の終わりに、物理が外す
     // (`listener` も外す: VehicleConstraint のように毎ステップ動く拘束。null: 無い)。外れたかは Attached で見る。
     static void Attach(PhysicsWorld& world, int entity, const JPH::Ref<JPH::Constraint>& c, JPH::PhysicsStepListener* listener);

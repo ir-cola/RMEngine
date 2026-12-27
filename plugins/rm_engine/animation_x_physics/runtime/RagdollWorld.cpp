@@ -197,7 +197,7 @@ void Create(game_production::SystemContext& ctx, SceneEntity& e, const Ragdoll& 
         part.mPosition = JPH::RVec3(J(p.restPosition));
         part.mRotation = J(p.restRotation);
         part.mMotionType = p.kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
-        part.mObjectLayer = JoltAccess::MovingLayer();
+        part.mObjectLayer = JoltAccess::MovingLayer(world, ctx.scene, id);
         part.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         part.mMassPropertiesOverride.mMass = p.mass;
         part.mFriction = 0.7f;

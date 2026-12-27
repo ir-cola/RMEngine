@@ -421,3 +421,18 @@ RM_TEST(Ragdoll_PhysicsWorldGoneFirst) {
     CHECK(!animation_x_physics::RagdollActive(w.scene, w.hero));
     CHECK(Find<physics::Character>(w.scene, w.hero) != nullptr);
 }
+
+// 当たる相手を選ぶ (physics の CollisionLayers.h): 体は物のレイヤー。床と当たらないレイヤーに変えると、倒れている体も落ちる。
+RM_TEST(Ragdoll_BodiesFollowTheCollisionLayer) {
+    World w;
+    Setup(w, true);
+    physics::CollisionLayers layers;
+    physics::SetLayersApart(layers, "Ghost", "", true);
+    physics::WorldOf(w.scene).SetLayers({"Ghost"}, layers);
+    w.Run(120);
+    const float rest = Find<space3d::Transform>(w.scene, w.hero)->position.y;
+    CHECK(rest > -0.5f);
+    w.scene.Find(w.hero)->data.layer = "Ghost";
+    w.Run(60);
+    CHECK(Find<space3d::Transform>(w.scene, w.hero)->position.y < rest - 2.f);
+}

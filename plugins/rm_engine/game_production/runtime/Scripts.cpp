@@ -609,12 +609,8 @@ void ApiSetLayer(void* ctx, RmEntityId e, const char* layer) {
 }
 int32_t ApiLayerIndex(void* ctx, const char* name) {
     const ScriptWorld& w = W(ctx);
-    const std::string_view n = name ? name : "";
-    if (n.empty()) return 0;
-    for (size_t i = 0; w.layers && i < w.layers->size(); ++i) {
-        if ((*w.layers)[i] == n) return static_cast<int32_t>(i + 1);
-    }
-    return -1;
+    static const std::vector<std::string> kNone;
+    return LayerNumber(w.layers ? *w.layers : kNone, name ? name : "");
 }
 uint32_t ApiFindWithTag(void* ctx, const char* tag, RmEntityId* out, uint32_t cap) {
     ScriptWorld& w = W(ctx);

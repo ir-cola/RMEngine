@@ -83,6 +83,12 @@ void PluginsWithChangedGameSettings(const GameSettingParts& parts, const std::ve
 
 // --- GameSettings.h ------------------------------------------------------------------------------
 
+int LayerNumber(const std::vector<std::string>& names, std::string_view layer) {
+    if (layer.empty()) return 0;
+    const auto it = std::find(names.begin(), names.end(), layer);
+    return it != names.end() ? static_cast<int>(it - names.begin()) + 1 : -1;
+}
+
 json::Value SaveGameSettings(const GameSettings& settings, const reflect::Unknowns* unknowns) {
     json::Value o = reflect::Save(settings, unknowns);
     if (json::Value parts = settings.parts.Save(); parts.IsNull()) {

@@ -14,5 +14,6 @@ const game_production::ScriptApiPart& ScriptPhysicsPart6();  // 版 6 (キャラ
 const game_production::ScriptApiPart& ScriptPhysicsPart7();  // 版 7 (重力の場: GravityAt・キャラクターの上・場の入り切り)
 const game_production::ScriptApiPart& ScriptPhysicsPart8();  // 版 8 (材質つきのレイ: RayHit::material / materialName)
 const game_production::ScriptApiPart& ScriptPhysicsPart9();  // 版 9 (2D の重力の場: GravityAt2D)
+const game_production::ScriptApiPart& ScriptPhysicsPart10();  // 版 10 (当たるレイヤーを選ぶ: Mask)
 
 }  // namespace rm::physics

@@ -3,6 +3,24 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.260",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "ja": "物理: 当たる相手をレイヤーごとに選べるようにしました。ゲームの設定 ▸ シーン設定 の「レイヤー」の下に「当たる組み合わせ」の表が出ます。チェックを外した組は通り抜けます (3D・2D・トリガー・キャラクター・乗り物・ラグドール・地形で同じ表。最初は全部当たります)",
+          "en": "Physics: you can now choose what collides with what, layer by layer. A table \"What collides with what\" appears under \"Layers\" in Game settings ▸ Scene settings. Unchecked pairs pass through each other (one table for 3D, 2D, triggers, characters, vehicles, ragdolls and terrain; at first everything collides)"
+        },
+        {
+          "ja": "スクリプト: rm::Physics の Raycast・SphereCast・OverlapSphere で、当たるレイヤーを選べるようにしました (rm::Physics::Mask(\"Ground\", \"Enemy\")・MaskExcept・MaskOf)。Play 中の SetLayer も当たりにすぐ効きます",
+          "en": "Scripts: Raycast, SphereCast and OverlapSphere in rm::Physics can now choose which layers they hit (rm::Physics::Mask(\"Ground\", \"Enemy\"), MaskExcept, MaskOf). SetLayer during Play also changes collisions right away"
+        },
+        {
+          "ja": "インスペクター: 物の「レイヤー」を、ゲームの設定の一覧から選べるようにしました (一覧が空のときは今までどおり文字で書きます)",
+          "en": "Inspector: a thing's \"Layer\" is now chosen from the list in the game settings (when the list is empty you type it as before)"
+        }
+      ]
+    },
+    {
       "version": "0.0.259",
       "date": "2026-12-23",
       "items": [

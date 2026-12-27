@@ -3,6 +3,8 @@
 
 #include "rm_engine/physics/runtime/ScriptPhysics.h"
 
+#include "rm_engine/game_production/runtime/GameSettings.h"
+#include "rm_engine/physics/runtime/CollisionLayers.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
@@ -11,7 +13,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::physics {
@@ -101,13 +106,17 @@ int RaycastIgnoringApi(void* ctx, const float o[3], const float d[3], float maxD
     return 1;
 }
 
-int SphereCastApi(void* ctx, const float o[3], const float d[3], float radius, float maxDistance, uint64_t ignore, RmRayHit* hit) {
+int SphereCastLayersApi(void* ctx, const float o[3], const float d[3], float radius, float maxDistance, uint64_t ignore, uint32_t layers, RmRayHit* hit) {
     game_production::Scene* s = SceneOf(ctx);
     if (!s) return 0;
-    const auto h = WorldOf(*s).SphereCast({o[0], o[1], o[2]}, {d[0], d[1], d[2]}, radius, maxDistance, IgnoreOf(ignore));
+    const auto h = WorldOf(*s).SphereCast({o[0], o[1], o[2]}, {d[0], d[1], d[2]}, radius, maxDistance, IgnoreOf(ignore), layers);
     if (!h) return 0;
     WriteHit(*h, hit);
     return 1;
+}
+
+int SphereCastApi(void* ctx, const float o[3], const float d[3], float radius, float maxDistance, uint64_t ignore, RmRayHit* hit) {
+    return SphereCastLayersApi(ctx, o, d, radius, maxDistance, ignore, kAllLayers, hit);
 }
 
 int LaunchApi(void* ctx, uint64_t e, float upSpeed) {
@@ -244,12 +253,16 @@ int SetGravityApi(void* ctx, const float g[3]) {
     return 1;
 }
 
-int OverlapSphereApi(void* ctx, const float c[3], float radius, uint64_t ignore, int triggers, uint64_t* out, int max) {
+int OverlapSphereLayersApi(void* ctx, const float c[3], float radius, uint64_t ignore, int triggers, uint32_t layers, uint64_t* out, int max) {
     game_production::Scene* s = SceneOf(ctx);
     if (!s) return 0;
-    const std::vector<int> found = WorldOf(*s).OverlapSphere({c[0], c[1], c[2]}, radius, IgnoreOf(ignore), triggers != 0);
+    const std::vector<int> found = WorldOf(*s).OverlapSphere({c[0], c[1], c[2]}, radius, IgnoreOf(ignore), triggers != 0, layers);
     for (int i = 0; out && i < max && i < static_cast<int>(found.size()); ++i) out[i] = static_cast<uint64_t>(std::max(found[static_cast<size_t>(i)], 0));
     return static_cast<int>(found.size());
+}
+
+int OverlapSphereApi(void* ctx, const float c[3], float radius, uint64_t ignore, int triggers, uint64_t* out, int max) {
+    return OverlapSphereLayersApi(ctx, c, radius, ignore, triggers, kAllLayers, out, max);
 }
 
 int MoveToApi(void* ctx, uint64_t e, const float p[3], RmRayHit* hit) {
@@ -323,11 +336,11 @@ static_assert(static_cast<int>(GravityFrom::Outward) == RM_GRAVITY_FROM_OUTWARD 
 constexpr RmPhysicsApi7 kTable7{kTable6, &GravityAtApi, &CharacterUpApi, &SetGravityFieldEnabledApi, &GravityFieldEnabledApi};
 
 // 版 8: 材質つきのレイ。
-int RaycastMaterialApi(void* ctx, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RmRayHit* hit, int32_t* material, char* name,
-                       uint32_t capacity, uint32_t* nameLength) {
+int RaycastLayersApi(void* ctx, const float o[3], const float d[3], float maxDistance, uint64_t ignore, uint32_t layers, RmRayHit* hit, int32_t* material,
+                     char* name, uint32_t capacity, uint32_t* nameLength) {
     game_production::Scene* s = SceneOf(ctx);
     if (!s) return 0;
-    const auto h = WorldOf(*s).Raycast({o[0], o[1], o[2]}, {d[0], d[1], d[2]}, maxDistance, IgnoreOf(ignore));
+    const auto h = WorldOf(*s).Raycast({o[0], o[1], o[2]}, {d[0], d[1], d[2]}, maxDistance, IgnoreOf(ignore), layers);
     if (!h) return 0;
     WriteHit(*h, hit);
     if (material) *material = h->material;
@@ -338,6 +351,11 @@ int RaycastMaterialApi(void* ctx, const float o[3], const float d[3], float maxD
         name[n] = '\0';
     }
     return 1;
+}
+
+int RaycastMaterialApi(void* ctx, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RmRayHit* hit, int32_t* material, char* name,
+                       uint32_t capacity, uint32_t* nameLength) {
+    return RaycastLayersApi(ctx, o, d, maxDistance, ignore, kAllLayers, hit, material, name, capacity, nameLength);
 }
 
 constexpr RmPhysicsApi8 kTable8{kTable7, &RaycastMaterialApi};
@@ -353,6 +371,27 @@ int GravityAt2DApi(void* ctx, const float p[2], float out[2], uint64_t* field) {
 }
 
 constexpr RmPhysicsApi9 kTable9{kTable8, &GravityAt2DApi};
+
+// 版 10: 当たるレイヤーを選ぶ (CollisionLayers.h)。
+uint32_t LayerMaskApi(void* ctx, const char* name) {
+    auto& w = *static_cast<game_production::ScriptWorld*>(ctx);
+    static const std::vector<std::string> kNone;
+    const std::string_view layer = name ? name : "";
+    const int n = game_production::LayerNumber(w.layers ? *w.layers : kNone, layer);
+    if (n >= 0 && n < kMaxLayers) return 1u << n;
+    if (w.told.insert(std::format("physics.layer.{}", layer)).second && w.log) {
+        w.log(1, n < 0 ? std::format("rm::Physics::Mask: レイヤー「{}」はゲームの設定の「レイヤー」にありません (この名前は使いません)", layer)
+                       : std::format("rm::Physics::Mask: レイヤー「{}」は 32 番目より後なので、当たりに使えません", layer));
+    }
+    return 0;
+}
+
+uint32_t LayersHitByApi(void* ctx, uint64_t e) {
+    game_production::Scene* s = SceneOf(ctx);
+    return s && IdOk(e) ? WorldOf(*s).LayersHitBy(*s, static_cast<int>(e)) : kAllLayers;
+}
+
+constexpr RmPhysicsApi10 kTable10{kTable9, &LayerMaskApi, &LayersHitByApi, &RaycastLayersApi, &SphereCastLayersApi, &OverlapSphereLayersApi};
 
 }  // namespace
 
@@ -398,6 +437,11 @@ const game_production::ScriptApiPart& ScriptPhysicsPart8() {
 
 const game_production::ScriptApiPart& ScriptPhysicsPart9() {
     static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION9, &kTable9};
+    return part;
+}
+
+const game_production::ScriptApiPart& ScriptPhysicsPart10() {
+    static const game_production::ScriptApiPart part{RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION10, &kTable10};
     return part;
 }
 

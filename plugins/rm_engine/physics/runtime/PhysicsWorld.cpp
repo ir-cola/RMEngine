@@ -6,6 +6,7 @@
 #include "base/Log.h"
 #include "base/Profiler.h"
 #include "core/reflect/Reflect.h"
+#include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/LocalTime.h"
 #include "rm_engine/game_production/runtime/sdk/RmAbi.h"
 #include "rm_engine/game_x_3d/runtime/MadeMeshes.h"
@@ -133,16 +134,18 @@ Jolt& JoltOnce() {
     return j;
 }
 
-// --- レイヤー: 動かないものは、動かないものと出会わない ---------------------------------
+// --- レイヤー: 動かないものは、動かないものと出会わない。動く物は、当たる組み合わせの表 (CollisionLayers.h) のとおり ------
+// Jolt のレイヤー = 物の「レイヤー」の番号 × 2 + 動く (1) / 動かない (0)。広い所の木 (ブロードフェーズ) は今までどおり 2 つ。
 namespace Layer {
-constexpr JPH::ObjectLayer kStatic = 0;
-constexpr JPH::ObjectLayer kMoving = 1;
+constexpr JPH::ObjectLayer Of(int layer, bool moving) { return static_cast<JPH::ObjectLayer>(layer * 2 + (moving ? 1 : 0)); }
+constexpr bool Moving(JPH::ObjectLayer l) { return (l & 1) != 0; }
+constexpr int Number(JPH::ObjectLayer l) { return l >> 1; }
 }  // namespace Layer
 
 class BroadPhaseLayers final : public JPH::BroadPhaseLayerInterface {
 public:
     JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
-    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override { return JPH::BroadPhaseLayer(static_cast<JPH::uint8>(layer)); }
+    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override { return JPH::BroadPhaseLayer(static_cast<JPH::uint8>(Layer::Moving(layer) ? 1 : 0)); }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
     const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override { return layer.GetValue() == 0 ? "static" : "moving"; }
 #endif
@@ -150,12 +153,25 @@ public:
 
 class ObjectVsBroadPhase final : public JPH::ObjectVsBroadPhaseLayerFilter {
 public:
-    bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp) const override { return layer == Layer::kMoving || bp.GetValue() == Layer::kMoving; }
+    bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp) const override { return Layer::Moving(layer) || bp.GetValue() == 1; }
 };
 
 class ObjectPairs final : public JPH::ObjectLayerPairFilter {
 public:
-    bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override { return a == Layer::kMoving || b == Layer::kMoving; }
+    CollisionTable table;  // ステップの外でだけ書き換える (Jolt のジョブのスレッドが読む)
+    bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
+        return (Layer::Moving(a) || Layer::Moving(b)) && table.Collides(Layer::Number(a), Layer::Number(b));
+    }
+};
+
+// 光線・球・重なりの「当たるレイヤー」の印 (bit n = n 番のレイヤー)。
+class MaskFilter final : public JPH::ObjectLayerFilter {
+public:
+    explicit MaskFilter(uint32_t mask) : mask_(mask) {}
+    bool ShouldCollide(JPH::ObjectLayer l) const override { return (mask_ >> Layer::Number(l) & 1u) != 0; }
+
+private:
+    uint32_t mask_;
 };
 
 JPH::Vec3 J(Vec3 v) { return JPH::Vec3(v.x, v.y, v.z); }
@@ -790,6 +806,7 @@ struct PhysicsWorld::Impl {
         uint64_t shape = 0, numbers = 0;  // その形と数値 (違うと: その場で変える)
         Motion motion = Motion::Static;
         bool flat = false, trigger = false;
+        int layer = 0;                // 物の「レイヤー」の番号 (CollisionLayerOf)
         float align = 0;              // 体の上を重力に合わせる速さ (度/秒。0: 合わせない。剛体の部品から)
         Vec3 wrotePosition{0, 0, 0};  // Transform に最後に書いた (または読んだ) 姿勢
         JPH::Quat wroteTurn = JPH::Quat::sIdentity();
@@ -807,6 +824,7 @@ struct PhysicsWorld::Impl {
         float launch = 0;      // Launch (ばね): 次のステップに地面に関係なく上へ
         std::optional<float> vertical;  // SetVerticalSpeed: 次のステップの縦の速さ (下向きも)
         bool flat = false;     // 2D (Transform 2D): 平面の中を動く
+        int layer = 0;         // 物の「レイヤー」の番号
         Vec3 wrotePosition{0, 0, 0};
         bool seen = false;
         bool upPlaced = false;  // 重力の場で上を一度合わせた (作った最初の刻みは、回る速さに関係なくすぐ合わせる)
@@ -867,6 +885,7 @@ struct PhysicsWorld::Impl {
         bool seen = false;
         bool oneWay = false;    // 形のすり抜け (回したら受け止める側も回す)
         Vec2 oneWayUp{0, 1};
+        int layer = 0;          // 持ち主の「レイヤー」の番号
     };
     std::map<std::pair<int, uint64_t>, StaticRec> statics;
     // 形を作れなかった区画 (同じ鍵): 版か大きさが変わるまで試し直さない (2026-12-04: statics に入らないので、
@@ -955,6 +974,48 @@ struct PhysicsWorld::Impl {
 
     void TellOnce(int entity, const std::string& text) {
         if (told.insert(entity).second) log::Warn("物理: {}", text);
+    }
+
+    // --- 当たる相手を選ぶ (CollisionLayers.h) ------------------------------------------------------
+    std::vector<std::string> layerNames;   // ゲームの設定の「レイヤー」
+    CollisionLayers layerPairs;            // 当たらない組
+    bool toldLayers = false;               // 32 番からのレイヤーを知らせた
+    std::unordered_set<uint32_t> foreign;  // ほかのプラグインの物体 (JoltAccess::Own: ラグドールの体)
+
+    int LayerOf(const SceneEntity& e) const { return e.data.layer.empty() ? 0 : CollisionLayerOf(layerNames, e.data.layer); }
+    int LayerOf(const Scene& scene, int entity) const {
+        const SceneEntity* e = scene.Find(entity);
+        return e ? LayerOf(*e) : 0;
+    }
+
+    void SetLayers(const std::vector<std::string>& names, const CollisionLayers& pairsNow) {
+        auto same = [](const LayerPair& a, const LayerPair& b) { return a.a == b.a && a.b == b.b; };
+        if (names == layerNames && std::equal(pairsNow.apart.begin(), pairsNow.apart.end(), layerPairs.apart.begin(), layerPairs.apart.end(), same)) return;
+        layerNames = names;
+        layerPairs = pairsNow;
+        if (names.size() >= static_cast<size_t>(kMaxLayers) && !toldLayers) {
+            toldLayers = true;
+            log::Warn("物理: 当たる相手を選べるレイヤーは 31 個までです (32 番目の「{}」からは既定のレイヤーと同じに当たります)", names[kMaxLayers - 1]);
+        }
+        const CollisionTable table = MakeCollisionTable(layerNames, layerPairs);
+        if (table == pairs.table) return;
+        pairs.table = table;
+        // 眠っている物は当たりを調べ直さない: 起こす (乗っていた床を通り抜けるようになった …)。
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (const auto& [key, entity] : owner) {
+            const JPH::BodyID id(key);
+            if (bi.IsAdded(id) && bi.GetMotionType(id) != JPH::EMotionType::Static) bi.ActivateBody(id);
+        }
+    }
+
+    // 物体のレイヤーを差し替える (Play 中に rm::Entity::SetLayer・インスペクター)。乗っていた物・乗られていた物も起こす。
+    void SetBodyLayer(JPH::BodyID id, int layer) {
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        bi.SetObjectLayer(id, Layer::Of(layer, Layer::Moving(bi.GetObjectLayer(id))));
+        if (!bi.IsAdded(id)) return;
+        JPH::AABox around = bi.GetTransformedShape(id).GetWorldSpaceBounds();
+        around.ExpandBy(JPH::Vec3::sReplicate(0.05f));
+        bi.ActivateBodiesInAABox(around, {}, {});
     }
 
     // --- 形 -------------------------------------------------------------------------------
@@ -1144,6 +1205,7 @@ struct PhysicsWorld::Impl {
         }
         const bool trigger = c3 ? c3->trigger : c2->trigger;
         const Motion motion = rb ? rb->motion : Motion::Static;
+        const int layer = LayerOf(e);
         // メッシュのコライダー: 動かない物は三角形のまま、動く物 (キネマティックも) はそれを包む凸の形 (2026-11-26。
         // 前は動かない物として扱っていた)。
         const bool hull = dims.kind == ShapeDims::Kind::Mesh && motion != Motion::Static;
@@ -1186,7 +1248,7 @@ struct PhysicsWorld::Impl {
             const JPH::EMotionType type = motion == Motion::Dynamic   ? JPH::EMotionType::Dynamic
                                           : motion == Motion::Kinematic || trigger ? JPH::EMotionType::Kinematic
                                                                                    : JPH::EMotionType::Static;
-            JPH::BodyCreationSettings s(shape, position, turn, type, type == JPH::EMotionType::Static ? Layer::kStatic : Layer::kMoving);
+            JPH::BodyCreationSettings s(shape, position, turn, type, Layer::Of(layer, type != JPH::EMotionType::Static));
             s.mUserData = static_cast<JPH::uint64>(id);
             s.mIsSensor = trigger;
             s.mCollideKinematicVsNonDynamic = trigger;
@@ -1218,6 +1280,7 @@ struct PhysicsWorld::Impl {
             r.motion = motion;
             r.flat = flat;
             r.trigger = trigger;
+            r.layer = layer;
             r.wrotePosition = pose.position;
             r.wroteTurn = turn;
             owner[Key(body)] = id;
@@ -1227,6 +1290,10 @@ struct PhysicsWorld::Impl {
         }
         BodyRec& r = found->second;
         r.seen = true;
+        if (r.layer != layer) {
+            SetBodyLayer(r.id, layer);
+            r.layer = layer;
+        }
         r.align = rb && rb->alignToGravity ? std::max(rb->alignSpeed, 1.f) : 0.f;
         // 形か数値が変わった (脈打つ大きさ、再生中に設定した摩擦): その場で変える - 触れているものと
         // 動き方はそのまま。
@@ -1307,7 +1374,7 @@ struct PhysicsWorld::Impl {
             JPH::CharacterVirtualSettings s;
             s.mShape = capsule;
             s.mInnerBodyShape = capsule;  // 他のもの (弾、トリガー) が出会う物体
-            s.mInnerBodyLayer = Layer::kMoving;
+            s.mInnerBodyLayer = Layer::Of(LayerOf(e), true);
             s.mMaxSlopeAngle = JPH::DegreesToRadians(std::clamp(c.maxSlope, 0.f, 89.f));
             s.mMass = std::max(c.mass, 0.1f);
             s.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -d.radius);  // 下の球が立つ
@@ -1315,6 +1382,7 @@ struct PhysicsWorld::Impl {
             r.ch = new JPH::CharacterVirtual(&s, J(pose.position), JPH::Quat::sIdentity(), static_cast<JPH::uint64>(id), &system);
             r.settings = fp.h;
             r.flat = place.flat;
+            r.layer = LayerOf(e);
             r.wrotePosition = pose.position;
             r.ch->SetListener(&characterSurfaces);
             const JPH::BodyID inner = r.ch->GetInnerBodyID();
@@ -1325,6 +1393,10 @@ struct PhysicsWorld::Impl {
         CharRec& r = found->second;
         r.values = c;
         r.seen = true;
+        if (const int layer = LayerOf(e); r.layer != layer) {
+            if (const JPH::BodyID inner = r.ch->GetInnerBodyID(); !inner.IsInvalid()) SetBodyLayer(inner, layer);
+            r.layer = layer;
+        }
         const Vec3 p = pose.position;
         if (std::fabs(p.x - r.wrotePosition.x) + std::fabs(p.y - r.wrotePosition.y) + std::fabs(p.z - r.wrotePosition.z) > 1e-4f) {
             r.ch->SetPosition(J(p));  // スクリプトがどこかに置いた
@@ -1393,10 +1465,11 @@ struct PhysicsWorld::Impl {
         uint64_t scale = 0;
         JPH::Quat turn = JPH::Quat::sIdentity();
         JointFrame frame;
+        int layer = 0;  // 持ち主の「レイヤー」の番号
     };
     static bool SamePlace(const StaticPlace& a, const StaticPlace& b) {
         const Vec3 p = a.pose.position, q = b.pose.position;
-        return p.x == q.x && p.y == q.y && p.z == q.z && a.scale == b.scale && a.turn == b.turn;
+        return p.x == q.x && p.y == q.y && p.z == q.z && a.scale == b.scale && a.turn == b.turn && a.layer == b.layer;
     }
     std::unordered_map<int, StaticPlace> ownerPlaces;  // 持ち主ごとの最後の場所 (裏でできた形を置く・動いたかを見る)
 
@@ -1439,6 +1512,7 @@ struct PhysicsWorld::Impl {
             at.pose = pose;
             at.scale = Fingerprint().Add(pose.scale).h;
             at.turn = QuatOf(pose.turn);
+            at.layer = LayerOf(scene, o.entity);
             // すり抜けの受け止める側をワールドにする枠 (持ち主の向き。場所だけの持ち主は回さない)。
             at.frame = o.positionOnly ? JointFrame{pose.position} : JointFrameOf(place->second);
             const auto before = ownerPlaces.find(o.entity);
@@ -1577,7 +1651,7 @@ struct PhysicsWorld::Impl {
             return statics.end();
         }
         JPH::BodyInterface& bi = system.GetBodyInterface();
-        JPH::BodyCreationSettings s(shape, J(at.pose.position), at.turn, JPH::EMotionType::Static, Layer::kStatic);
+        JPH::BodyCreationSettings s(shape, J(at.pose.position), at.turn, JPH::EMotionType::Static, Layer::Of(at.layer, false));
         s.mUserData = static_cast<JPH::uint64>(key.first);
         s.mFriction = g.friction;
         s.mRestitution = g.bounciness;
@@ -1601,6 +1675,7 @@ struct PhysicsWorld::Impl {
         StaticRec rec{body, version, at.scale, at.pose.position, at.turn, false};
         rec.oneWay = g.oneWay;
         rec.oneWayUp = g.oneWayUp;
+        rec.layer = at.layer;
         const auto it = statics.emplace(key, rec).first;
         if (g.oneWay || g.report || g.surfaceVelocity.x != 0 || g.surfaceVelocity.y != 0) {
             Surface f;
@@ -1619,6 +1694,10 @@ struct PhysicsWorld::Impl {
     // 持ち主が動いた (スクリプトが層を動かした): 物体も動かす。
     void MoveStatic(StaticRec& r, const StaticPlace& at) {
         r.seen = true;
+        if (r.layer != at.layer) {
+            SetBodyLayer(r.id, at.layer);
+            r.layer = at.layer;
+        }
         const Vec3 p = at.pose.position;
         const bool moved = std::fabs(p.x - r.position.x) + std::fabs(p.y - r.position.y) + std::fabs(p.z - r.position.z) > 1e-4f ||
                            std::fabs(at.turn.Dot(r.turn)) < 1 - 1e-5f;
@@ -1662,6 +1741,13 @@ struct PhysicsWorld::Impl {
             if (!c.seen) gone.push_back(e);
         }
         for (const int e : gone) RemoveCharacter(e);
+        // ほかのプラグインの物体 (ラグドールの体): 持ち主のレイヤーに。
+        for (const uint32_t key : foreign) {
+            const auto o = owner.find(key);
+            if (o == owner.end()) continue;
+            const int layer = LayerOf(scene, o->second);
+            if (Layer::Number(system.GetBodyInterface().GetObjectLayer(JPH::BodyID(key))) != layer) SetBodyLayer(JPH::BodyID(key), layer);
+        }
         if (created >= 64) system.OptimizeBroadPhase();  // 一度にたくさん新しくなった: ブロードフェーズを整える
         placesCache = std::move(places);
     }
@@ -2271,8 +2357,8 @@ struct PhysicsWorld::Impl {
             JPH::CharacterVirtual::ExtendedUpdateSettings s;
             s.mWalkStairsStepUp = up * std::max(r.values.stepHeight, 0.f);
             s.mStickToFloorStepDown = up * -0.5f;
-            const JPH::DefaultBroadPhaseLayerFilter bpFilter(objectVsBp, Layer::kMoving);
-            const JPH::DefaultObjectLayerFilter layerFilter(pairs, Layer::kMoving);
+            const JPH::DefaultBroadPhaseLayerFilter bpFilter(objectVsBp, Layer::Of(r.layer, true));
+            const JPH::DefaultObjectLayerFilter layerFilter(pairs, Layer::Of(r.layer, true));
             const NotOwnBodies bodyFilter(owner, id);
             ch.ExtendedUpdate(dt, g, s, bpFilter, layerFilter, bodyFilter, JPH::ShapeFilter(), *JoltOnce().temp);
             // 天井に当たった: 上向きの速さを止める (次のステップで張り付かないように)。
@@ -2292,11 +2378,11 @@ struct PhysicsWorld::Impl {
     float spinWorst = 0;     // そのうち一番の「先の動き ÷ 厚さ」
     int collisionSteps = 1;  // 直近のステップの当たりの細かさ (Jolt の collision steps)
 
-    // 動きの層の物と出会う物すべて (動かない物も)。
-    void CollideAll(const JPH::Shape& shape, JPH::RMat44Arg at, const JPH::CollideShapeSettings& settings, JPH::CollideShapeCollector& out,
+    // 動く物 (Jolt のレイヤー `layer`) と当たる物すべて (動かない物も)。
+    void CollideAll(JPH::ObjectLayer layer, const JPH::Shape& shape, JPH::RMat44Arg at, const JPH::CollideShapeSettings& settings, JPH::CollideShapeCollector& out,
                     const JPH::BodyFilter& filter) const {
-        const JPH::DefaultBroadPhaseLayerFilter bp(objectVsBp, Layer::kMoving);
-        const JPH::DefaultObjectLayerFilter layers(pairs, Layer::kMoving);
+        const JPH::DefaultBroadPhaseLayerFilter bp(objectVsBp, layer);
+        const JPH::DefaultObjectLayerFilter layers(pairs, layer);
         system.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sReplicate(1.0f), at, settings, JPH::RVec3::sZero(), out, bp, layers, filter);
     }
 
@@ -2316,7 +2402,7 @@ struct PhysicsWorld::Impl {
             // はじめから触れている・すぐそばの物 (転がる車輪の地面など) は除く: 回って新しく当たる物だけを見る。
             settings.mMaxSeparationDistance = 0.02f;
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> near;
-            CollideAll(shape, start, settings, near, filter);
+            CollideAll(body.GetObjectLayer(), shape, start, settings, near, filter);
             for (const JPH::CollideShapeResult& h : near.mHits) filter.skip.insert(Key(h.mBodyID2));
             settings.mMaxSeparationDistance = 0;
         }
@@ -2325,10 +2411,10 @@ struct PhysicsWorld::Impl {
             const JPH::RVec3 p = start.GetTranslation() + v * (dt * t);
             const JPH::Quat q = (JPH::Quat::sRotation(axis, speed * dt * t) * q0).Normalized();
             JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> hit;
-            CollideAll(shape, JPH::RMat44::sRotationTranslation(q, p), settings, hit, filter);
+            CollideAll(body.GetObjectLayer(), shape, JPH::RMat44::sRotationTranslation(q, p), settings, hit, filter);
             if (!hit.HadHit()) continue;
             JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> moved;
-            CollideAll(shape, JPH::RMat44::sRotationTranslation(q0, p), settings, moved, filter);
+            CollideAll(body.GetObjectLayer(), shape, JPH::RMat44::sRotationTranslation(q0, p), settings, moved, filter);
             return moved.HadHit() ? 1.f : static_cast<float>(k - 1) / static_cast<float>(n);
         }
         return 1;
@@ -2404,7 +2490,8 @@ struct PhysicsWorld::Impl {
             settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
             JPH::AllHitCollisionCollector<JPH::CastShapeCollector> hits;
             const SensorsOnly filter(st.id);
-            system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hits, {}, {}, filter);
+            const JPH::DefaultObjectLayerFilter layers(pairs, body->GetObjectLayer());
+            system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hits, {}, layers, filter);
             const auto self = owner.find(Key(st.id));
             if (self == owner.end()) continue;
             for (const JPH::ShapeCastResult& h : hits.mHits) {
@@ -2526,6 +2613,12 @@ void PhysicsWorld::Step(Scene& scene, float dt, Vec3 gravity, std::vector<HookCa
     });
 }
 
+void PhysicsWorld::SetLayers(const std::vector<std::string>& names, const CollisionLayers& layers) { impl_->SetLayers(names, layers); }
+
+uint32_t PhysicsWorld::LayersHitBy(const Scene& scene, int entity) const {
+    return impl_->pairs.table.hits[static_cast<size_t>(impl_->LayerOf(scene, entity))];
+}
+
 const std::vector<StaticContact>& PhysicsWorld::StaticContacts() const { return impl_->reports; }
 
 bool PhysicsWorld::Launch(Scene& scene, int entity, Vec3 velocity) {
@@ -2611,17 +2704,20 @@ std::vector<int> PhysicsWorld::RidersOn(const Scene& scene, int entity, Vec3 up)
     // 物体に触れている動く剛体 (その物体の形を、いまの所で当てて調べる。少し離れていてもよい)。
     JPH::RefConst<JPH::Shape> shape;
     JPH::RMat44 at;
+    JPH::ObjectLayer layer = 0;
     {
         const JPH::BodyLockRead lock(w.system.GetBodyLockInterface(), platform);
         if (!lock.Succeeded()) return out;
         shape = lock.GetBody().GetShape();
         at = lock.GetBody().GetCenterOfMassTransform();
+        layer = lock.GetBody().GetObjectLayer();
     }
     JPH::CollideShapeSettings settings;
     settings.mMaxSeparationDistance = 0.05f;
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
     const DynamicOthers filter(platform);
-    w.system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), at, settings, at.GetTranslation(), hits, {}, {}, filter);
+    w.system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), at, settings, at.GetTranslation(), hits, {},
+                                                JPH::DefaultObjectLayerFilter(w.pairs, layer), filter);
     const JPH::Vec3 n = J(up).NormalizedOr(JPH::Vec3::sAxisY());
     for (const JPH::CollideShapeResult& h : hits.mHits) {
         // 押し出される向き (床から相手へ) が上 45 度以内: 上に乗っている。
@@ -2715,7 +2811,7 @@ private:
 
 }  // namespace
 
-std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 direction, float maxDistance, int ignoreEntity) const {
+std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 direction, float maxDistance, int ignoreEntity, uint32_t layers) const {
     const Impl& w = *impl_;
     const Vec3 d = space3d::Normalize(direction);
     if (space3d::Length(d) == 0 || !(maxDistance > 0)) return std::nullopt;
@@ -2723,7 +2819,7 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 dire
     const JPH::RRayCast ray(J(origin), J(d) * reach);
     JPH::RayCastResult hit;
     const RayFilter filter(w.owner, ignoreEntity);
-    if (!w.system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, filter)) return std::nullopt;
+    if (!w.system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, MaskFilter(layers), filter)) return std::nullopt;
     RayHit out;
     const JPH::RVec3 point = ray.GetPointOnRay(hit.mFraction);
     out.point = R(point);
@@ -2740,7 +2836,8 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::Raycast(Vec3 origin, Vec3 dire
     return out;
 }
 
-std::optional<PhysicsWorld::RayHit> PhysicsWorld::SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity) const {
+std::optional<PhysicsWorld::RayHit> PhysicsWorld::SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, int ignoreEntity,
+                                                             uint32_t layers) const {
     const Impl& w = *impl_;
     const Vec3 d = space3d::Normalize(direction);
     if (space3d::Length(d) == 0 || !(maxDistance > 0) || !(radius > 0)) return std::nullopt;
@@ -2754,7 +2851,7 @@ std::optional<PhysicsWorld::RayHit> PhysicsWorld::SphereCast(Vec3 origin, Vec3 d
     settings.mBackFaceModeConvex = JPH::EBackFaceMode::IgnoreBackFaces;
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> hit;
     const RayFilter filter(w.owner, ignoreEntity);
-    w.system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hit, {}, {}, filter);
+    w.system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hit, {}, MaskFilter(layers), filter);
     if (!hit.HadHit()) return std::nullopt;
     const JPH::ShapeCastResult& h = hit.mHit;
     RayHit out;
@@ -2793,7 +2890,7 @@ private:
 
 }  // namespace
 
-std::vector<int> PhysicsWorld::OverlapSphere(Vec3 center, float radius, int ignoreEntity, bool triggers) const {
+std::vector<int> PhysicsWorld::OverlapSphere(Vec3 center, float radius, int ignoreEntity, bool triggers, uint32_t layers) const {
     const Impl& w = *impl_;
     std::vector<int> out;
     if (!(radius > 0) || !std::isfinite(radius)) return out;
@@ -2804,7 +2901,7 @@ std::vector<int> PhysicsWorld::OverlapSphere(Vec3 center, float radius, int igno
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
     const OverlapFilter filter(w.owner, ignoreEntity, triggers);
     w.system.GetNarrowPhaseQuery().CollideShape(&sphere, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(J(center)), settings, JPH::RVec3::sZero(),
-                                                hits, {}, {}, filter);
+                                                hits, {}, MaskFilter(layers), filter);
     for (const JPH::CollideShapeResult& h : hits.mHits) {
         if (const auto o = w.owner.find(Key(h.mBodyID2)); o != w.owner.end()) {
             out.push_back(o->second);
@@ -2922,7 +3019,9 @@ PhysicsWorld::MoveResult PhysicsWorld::MoveTo(Scene& scene, int entity, Vec3 pos
         settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;  // (片面の板の裏からも止まる)
         JPH::AllHitCollisionCollector<JPH::CastShapeCollector> hits;
         const RayFilter filter(w.owner, entity);
-        w.system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hits, {}, {}, filter);
+        // (その物が当たる相手の手前でだけ止まる。動かない物を動かすときも、動く物として調べる)
+        const MaskFilter layers(LayersHitBy(scene, entity));
+        w.system.GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), hits, {}, layers, filter);
         const JPH::ShapeCastResult* best = nullptr;
         for (const JPH::ShapeCastResult& h : hits.mHits) {
             const JPH::Vec3 axis = h.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero());
@@ -3146,7 +3245,9 @@ JPH::BodyID JoltAccess::DynamicBody(PhysicsWorld& world, Scene& scene, int entit
     return it->second.id;
 }
 
-JPH::ObjectLayer JoltAccess::MovingLayer() { return Layer::kMoving; }
+JPH::ObjectLayer JoltAccess::MovingLayer(const PhysicsWorld& world, const Scene& scene, int entity) {
+    return Layer::Of(world.impl_->LayerOf(scene, entity), true);
+}
 
 void JoltAccess::Attach(PhysicsWorld& world, int entity, const JPH::Ref<JPH::Constraint>& c, JPH::PhysicsStepListener* listener) {
     PhysicsWorld::Impl& w = *world.impl_;
@@ -3174,6 +3275,7 @@ bool JoltAccess::Attached(const PhysicsWorld& world, const JPH::Constraint* c) {
 void JoltAccess::Own(PhysicsWorld& world, int entity, JPH::BodyID body) {
     if (body.IsInvalid() || entity == 0) return;
     world.impl_->owner[Key(body)] = entity;
+    world.impl_->foreign.insert(Key(body));
 }
 
 void JoltAccess::Disown(PhysicsWorld& world, JPH::BodyID body) {
@@ -3181,6 +3283,7 @@ void JoltAccess::Disown(PhysicsWorld& world, JPH::BodyID body) {
     PhysicsWorld::Impl& w = *world.impl_;
     w.contacts.Forget(Key(body));
     w.owner.erase(Key(body));
+    w.foreign.erase(Key(body));
 }
 
 uint64_t JoltAccess::OnClose(PhysicsWorld& world, std::function<void()> release) {
@@ -3200,6 +3303,11 @@ PhysicsWorld& WorldOf(Scene& scene) { return scene.PlayState<PhysicsWorld>("rm_e
 
 void RunPhysics(game_production::SystemContext& ctx) {
     const PhysicsSettings* settings = ctx.scene.Setting<PhysicsSettings>();
+    if (ctx.settings) {
+        static const CollisionLayers kAll;
+        const CollisionLayers* layers = ctx.settings->parts.Get<CollisionLayers>();
+        WorldOf(ctx.scene).SetLayers(ctx.settings->layers, layers ? *layers : kAll);
+    }
     WorldOf(ctx.scene).Step(ctx.scene, ctx.dt, settings ? settings->gravity : PhysicsSettings{}.gravity, ctx.hooks, ctx.assets, ctx.registry, ctx.events);
 }
 

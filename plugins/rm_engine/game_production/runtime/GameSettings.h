@@ -8,6 +8,7 @@
 #include "rm_engine/game_production/runtime/Transition.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::game_production {
@@ -263,7 +264,7 @@ struct GameSettings {
     RM_PROPERTY(Edit, Label="背景の色", Min=0, Max=1) Color clearColor{0.10f, 0.10f, 0.12f, 1};
     RM_PROPERTY(Edit, Label="画面") DisplaySettings display;
     RM_PROPERTY(Edit, Label="タグ", Tooltip="エンティティに付ける名前の一覧 (スクリプトの rm::FindWithTag で探す)。エンティティのインスペクターの「タグ」に書きます") std::vector<std::string> tags;
-    RM_PROPERTY(Edit, Label="レイヤー", Tooltip="エンティティの分け方の一覧。上から 1, 2, 3 … 番 (空のレイヤーは 0 番の既定)。スクリプトは rm::LayerIndex で番号を読みます") std::vector<std::string> layers;
+    RM_PROPERTY(Edit, Label="レイヤー", Tooltip="エンティティの分け方の一覧。上から 1, 2, 3 … 番 (空のレイヤーは 0 番の既定)。スクリプトは rm::LayerIndex で番号を読みます。物理があると、下の「当たる組み合わせ」でレイヤーごとに当たる相手を選べます") std::vector<std::string> layers;
     // 参照 (id で保存する)。アイコンはゲームを書き出したときに使う。
     RM_PROPERTY(Edit, Label="アイコン", Tooltip="書き出したゲームのウィンドウとタスクバーの絵 (画像のアセット)", AssetKind="image") AssetRef icon;
     RM_PROPERTY(Edit, Label="最初のカメラ", Tooltip="ゲームビューと Play はこのエンティティのカメラから見ます (カメラの部品を付けたエンティティを選びます)") EntityRef startCamera;
@@ -310,6 +311,10 @@ struct GameSettings {
     // 実績の一覧 (.rmachievements: プラグイン「実績」が読む。docs/ACHIEVEMENTS.md)。パネル「実績」が初めて行を足すときに作って入れる。
     RM_PROPERTY(Edit, Label="実績の一覧", Tooltip="ゲームの実績の一覧のファイル (パネル「実績」で作って書きます)。空: 実績なし", AssetKind=".rmachievements") AssetRef achievements;
 };
+
+// ゲームの設定の「レイヤー」`names` の中の `layer` の番号: 上から 1, 2, 3 …。空: 0 (既定)。一覧に無い名前: -1
+// (rm::LayerIndex と、物理の当たる組み合わせ)。
+int LayerNumber(const std::vector<std::string>& names, std::string_view layer);
 
 // ゲームの設定の JSON (プラグインの欄 "parts" も)。`unknowns`: 知らないキー (reflect::Save / Load と同じ)。
 // 読む前に settings.parts.SetTypes で出ている型を渡しておく (渡していない型は読んだまま持つ)。

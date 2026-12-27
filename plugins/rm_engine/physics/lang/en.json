@@ -215,5 +215,18 @@
   "境目でなめらかに (m)": "Smooth edge (m)",
   "範囲の縁の手前のこの幅で、この場の重力から外の重力 (ほかの場・シーンの重力) へ少しずつ移ります。0: 縁で切り替わる": "Within this width inside the edge of the reach, gravity gradually changes from this field's to the gravity outside (other fields or the scene's). 0: switches at the edge",
   "重力の場で、体の上を重力の反対へ回す速さ (急に変わらないように)。0: すぐ合わせる。2D のキャラクターは平面の中で回ります": "In a gravity field, how fast the body's up turns to face away from gravity (so it does not snap). 0: at once. 2D characters turn within the plane",
-  "体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。動く剛体だけ (2D の物は平面の中で回ります)": "Keeps turning the body's up (Y) away from the gravity at its place (things that stay upright on a planet, a roly-poly toy). Only dynamic bodies (2D objects turn within the plane)"
+  "体の上 (Y) を、その場所の重力の反対へ回し続けます (星の上で立ったままの物・起き上がりこぼし)。動く剛体だけ (2D の物は平面の中で回ります)": "Keeps turning the body's up (Y) away from the gravity at its place (things that stay upright on a planet, a roly-poly toy). Only dynamic bodies (2D objects turn within the plane)",
+  "当たらない組": "Pairs that do not collide",
+  "当たる組み合わせ": "What collides with what",
+  "レイヤー A": "Layer A",
+  "レイヤー B": "Layer B",
+  "ゲームの設定の「レイヤー」の名前。空: 既定": "A name from \"Layers\" in the game settings. Empty: default",
+  "この 2 つのレイヤーの物どうしは、物理で当たりません (通り抜けます)": "Things in these two layers do not collide in physics (they pass through each other)",
+  "(既定)": "(default)",
+  "上の「レイヤー」に名前を足すと、レイヤーごとに当たる相手をここで選べます (今は全部の物が当たります)": "Add names to \"Layers\" above to choose here what each layer collides with (for now everything collides)",
+  "チェックを外した 2 つのレイヤーの物は、物理で当たりません (通り抜けます。トリガーにも入りません)。3D も 2D も同じ表を使います。横の数字は左の番号と同じです": "Things in two layers with the box unchecked do not collide in physics (they pass through, and do not enter triggers either). 3D and 2D use the same table. The numbers along the top are the numbers on the left",
+  "{} と {}: 当たる": "{} and {}: collide",
+  "{} と {}: 通り抜ける": "{} and {}: pass through",
+  "一覧に無いレイヤーの組を消す ({} 個)": "Remove pairs whose layer is gone ({})",
+  "レイヤーの名前を変えるか消すと、前の名前の組は効かなくなります (名前を戻すとまた効きます)": "When a layer is renamed or removed, pairs with the old name stop working (they work again if you bring the name back)"
 }

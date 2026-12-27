@@ -401,6 +401,8 @@
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\Shapes.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\Gravity.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\PhysicsWorld.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\physics\runtime\CollisionLayers.cpp" />
+    <ClCompile Include="TestCollisionLayers.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\ScriptPhysics.cpp" />
     <ClCompile Include="..\plugins\rm_engine\physics\runtime\Register.cpp">
       <ObjectFileName>$(IntDir)physics\</ObjectFileName>

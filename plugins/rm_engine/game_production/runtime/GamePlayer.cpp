@@ -201,6 +201,7 @@ public:
         runner_.SetRegistry(&host_.Registry());
         runner_.SetGlobals(&world_.globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
         runner_.SetSaveFolder(&world_.saveFolder);  // (ゴーストのファイル)
+        runner_.SetSettings(&settings_);  // (物理の当たる組み合わせ)
         // システムは、書き出しが入れたままの形で .rmpak からアセットを読む (メッシュコライダー: ベイクしたモデル)。
         runner_.SetAssets({[this](const AssetRef& ref) -> std::optional<std::string> {
                                const auto it = assets_.find(ref.guid);
