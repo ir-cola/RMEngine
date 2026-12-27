@@ -286,6 +286,19 @@ Release のフォルダーとコードを見て確かめた今の姿。順は案
 
 R1 はライセンスの決定を待たずに作れる。公開 (itch.io へ送る) はユーザーが決めてから。
 
+### R1 を作った (2026-12-28。【決定】(ユーザー) エディターだけを配る・プラグインは 1 つも入れない)
+
+`tools/make_release.ps1` → `build/release/RMEngine-1.0.0/` と `RMEngine-1.0.0.zip` (17 ファイル・zip 1.3 MB)。上の表の「今」は作る前の姿。
+
+- **エディターだけのビルド**: `/p:RmEditorOnly=true` で `RM_Engine.vcxproj` が `plugins/` を組み込まず、空の一覧 (`editor/plugin/NoPlugins.cpp`) を使う。ソースの一覧は 1 つのまま。出す先は `build/editor_only/` で、制作中のビルドと混ざらない
+- **入れる物**: RM_Engine.exe・RM_Engine.files.json・Lang・Help だけ。GameKit・Sdk・rmgen.exe はプラグイン (ゲーム制作) が使う物なので入れない (上の表の R1 の**変更**)
+- **外のライブラリ**: Jolt・Recast / Detour・meshoptimizer・stb_vorbis・KEMAR を使うのは全部プラグイン。エディターだけの exe には入らないので、ライセンスの文は要らない。プラグインを配るときは、そのプラグインの方に要る (★ meshoptimizer は今どこにも文が無い)
+- **PC のパス**: exe は `/PDBALTPATH` で .pdb の名前だけに。道具が全ファイルを調べ、残っていたら失敗にする。★ GameKit の .lib にはまだ残る (今回は配らない。プラグインを配る前に直す)
+- **版の情報**: ProductName・FileDescription = RMEngine / CompanyName = IRGames / 1.0.0 / LegalCopyright = Copyright (C) 2026 IRGames。制作中の exe にも同じ欄が入る (版は 0.0.x)
+- **版は 2 つ**: 制作中は `RM_ENGINE_VERSION` (0.0.x)、配る版は `RM_RELEASE_VERSION` (1.0.0)。Hub のアップデート情報も配る版は `resources/updates_release.json`
+- ★ **プラグインの「動くエンジンの版」は今のままだと合わない**: `make_plugin_package.ps1` は制作中の版 (0.0.x) を最小に書くので、1.0.0 はいつも「合う」になる。プラグインを配る前に、配る版で書くように決める
+- ★ **この版でできること**: Hub・空のプロジェクト・エディターの枠・ヘルプ・テーマ 3 つ。**ゲーム制作もイラストもプラグインなのでできない**。コードのあるプラグインを後から入れる仕組み (§6 段階 2) がまだ無い
+
 ## 9. テストの方針 (憲法 5: 純粋な計算は I/O から離してテスト)
 
 | 純粋な部分 | 確かめること |

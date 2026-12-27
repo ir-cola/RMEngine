@@ -4,8 +4,12 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <RMRoot>$(MSBuildThisFileDirectory)..\</RMRoot>
-    <OutDir>$(RMRoot)build\bin\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>$(RMRoot)build\obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <!-- /p:RmEditorOnly=true: 配布用のエディター (プラグインを 1 つも組み込まない。tools/make_release.ps1)。
+         制作中のビルドと混ざらないよう、出す先を build\editor_only\ に分ける。 -->
+    <RmBuildDir>$(RMRoot)build\</RmBuildDir>
+    <RmBuildDir Condition="'$(RmEditorOnly)' == 'true'">$(RMRoot)build\editor_only\</RmBuildDir>
+    <OutDir>$(RmBuildDir)bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(RmBuildDir)obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
     <!-- 全プロジェクトのビルドに使う C++ ランタイム。ここに 1 回だけ書く。ゲームキットが書き出しに伝える
          (GameKit/kit.json) ので、ゲームの生成 main も同じ設定でコンパイルされる。 -->
     <RmCrt Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RmCrt>
@@ -34,6 +38,21 @@
     <ResourceCompile>
       <AdditionalIncludeDirectories>$(RMRoot)resources;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(RmEditorOnly)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>RM_EDITOR_ONLY;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>RM_EDITOR_ONLY;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <!-- exe に .pdb の絶対パス (作った PC のユーザー名が入る) を残さず、ファイルの名前だけにする。
+       デバッガーと落ちたときの記録は、exe の隣の .pdb を見つける。 -->
+  <ItemDefinitionGroup>
+    <Link>
+      <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
+    </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
     <ClCompile>

@@ -1,7 +1,41 @@
+#pragma code_page(65001)
 #include "resource.h"
+#include "../src/base/Version.h"
 
 IDI_APP ICON "app.ico"
 IDR_LOGO_HUB RCDATA "logo_hub.png"
+#ifdef RM_EDITOR_ONLY
+IDR_UPDATES RCDATA "updates_release.json"
+#else
 IDR_UPDATES RCDATA "updates.json"
+#endif
 IDR_ICONS RCDATA "icons/icons.png"
 IDR_ICONS_INDEX RCDATA "icons/icons.json"
+
+// エクスプローラーのプロパティ・タスクマネージャー・Windows の確認の窓に出る名前と版。
+// 版の数 (RM_VERSION_NUMBERS) は RM_Engine.vcxproj が Version.h から作る。
+1 VERSIONINFO
+FILEVERSION RM_VERSION_NUMBERS
+PRODUCTVERSION RM_VERSION_NUMBERS
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041104B0"
+    BEGIN
+      VALUE "ProductName", "RMEngine"
+      VALUE "FileDescription", "RMEngine"
+      VALUE "CompanyName", "IRGames"
+      VALUE "LegalCopyright", "Copyright (C) 2026 IRGames"
+      VALUE "FileVersion", RM_ENGINE_VERSION
+      VALUE "ProductVersion", RM_ENGINE_VERSION
+      VALUE "InternalName", "RM_Engine"
+      VALUE "OriginalFilename", "RM_Engine.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x411, 1200
+  END
+END

@@ -36,6 +36,9 @@
   </ImportGroup>
   <PropertyGroup>
     <TargetName>RM_Engine</TargetName>
+    <RmVersionMacro>RM_ENGINE_VERSION</RmVersionMacro>
+    <RmVersionMacro Condition="'$(RmEditorOnly)' == 'true'">RM_RELEASE_VERSION</RmVersionMacro>
+    <RmVersionNumbers>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)base\Version.h')), '$(RmVersionMacro) .([0-9]+\.[0-9]+\.[0-9]+)').Groups[1].Value.Replace('.', ',')),0</RmVersionNumbers>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <Link>
@@ -55,13 +58,14 @@
     <ProjectReference Include="RMBase.vcxproj">
       <Project>{6F1C2A41-8B3E-4E1D-9A55-2C7D1E0B3A11}</Project>
     </ProjectReference>
-    <ProjectReference Include="RMJolt.vcxproj">
+    <!-- 外のライブラリを使うのはプラグインだけ: エディターだけのとき (RmEditorOnly) はリンクしない -->
+    <ProjectReference Include="RMJolt.vcxproj" Condition="'$(RmEditorOnly)' != 'true'">
       <Project>{B31C7F8A-3629-44F3-8AFD-E51A26C76E5B}</Project>
     </ProjectReference>
-    <ProjectReference Include="RMRecast.vcxproj">
+    <ProjectReference Include="RMRecast.vcxproj" Condition="'$(RmEditorOnly)' != 'true'">
       <Project>{7C2E4A91-5D3B-4F18-9E6A-0B4C8D2F1A73}</Project>
     </ProjectReference>
-    <ProjectReference Include="RMMeshopt.vcxproj">
+    <ProjectReference Include="RMMeshopt.vcxproj" Condition="'$(RmEditorOnly)' != 'true'">
       <Project>{6750C1E2-51BA-4CBF-8B0F-B1735F564F05}</Project>
     </ProjectReference>
   </ItemGroup>
@@ -263,7 +267,10 @@
     <ClInclude Include="..\resources\resource.h" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\resources\app.rc" />
+    <!-- exe の版の情報の数 (1,0,0,0): Version.h の文字から作る (版を書く所は 1 か所) -->
+    <ResourceCompile Include="..\resources\app.rc">
+      <PreprocessorDefinitions>RM_VERSION_NUMBERS=$(RmVersionNumbers);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\resources\app.manifest" />
@@ -272,7 +279,10 @@
   </ItemGroup>
   <!-- プラグイン (plugins/<作者>/<名前>/): ソースファイルは全部組み込む (静的リンク)。
        ワイルドカードで並べるので、プラグインを足してもこのファイルは直さなくていい。 -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(RmEditorOnly)' == 'true'">
+    <ClCompile Include="editor\plugin\NoPlugins.cpp" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RmEditorOnly)' != 'true'">
     <!-- ソースのフォルダーごとにオブジェクトのフォルダーを 1 つ: 2 つのプラグインが両方 editor/Register.cpp を持つことがある -->
     <!-- (templates/ の中のスクリプトは除く: それはゲームのもので、ゲーム自身の DLL に組み込まれる) -->
     <ClCompile Include="..\plugins\**\*.cpp" Exclude="..\plugins\**\templates\**;..\plugins\*\*\scripts\**">
@@ -282,25 +292,28 @@
     <None Include="..\plugins\**\plugin.json" />
   </ItemGroup>
   <PropertyGroup>
-    <RmGenOut>$(RMRoot)build\generated\$(ProjectName)\</RmGenOut>
-    <RmGenRoots>--root "$(RMRoot)src" --root "$(RMRoot)plugins"</RmGenRoots>
+    <RmGenOut>$(RmBuildDir)generated\$(ProjectName)\</RmGenOut>
+    <RmGenRoots>--root "$(RMRoot)src"</RmGenRoots>
+    <RmGenRoots Condition="'$(RmEditorOnly)' != 'true'">$(RmGenRoots) --root "$(RMRoot)plugins"</RmGenRoots>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="RM.Reflect.targets" />
-  <Import Project="RM.ScriptTemplates.targets" />
+  <Import Project="RM.ScriptTemplates.targets" Condition="'$(RmEditorOnly)' != 'true'" />
   <!-- plugin.json ファイル (と、その英語・テーマ・テンプレートのファイル) を exe の隣に Plugins/<作者>/<名前>/... として置く (起動時に読む)。 -->
   <Target Name="CopyPluginManifests" AfterTargets="Build">
-    <ItemGroup>
+    <ItemGroup Condition="'$(RmEditorOnly)' != 'true'">
       <!-- テンプレートのスクリプト (scripts/): インスペクターの「スクリプトを開く」と「自分のスクリプトにする」が読む -->
       <PluginManifest Include="$(RMRoot)plugins\**\scripts\*.h;$(RMRoot)plugins\**\scripts\*.cpp" Exclude="$(RMRoot)plugins\**\templates\**" />
       <PluginManifest Include="$(RMRoot)plugins\**\plugin.json;$(RMRoot)plugins\**\lang\*.json;$(RMRoot)plugins\**\themes\*.json;$(RMRoot)plugins\**\templates\**\*;$(RMRoot)plugins\**\help\**\*" />
-      <LangFile Include="$(RMRoot)resources\lang\*.json" />
-      <!-- 核のヘルプ: <exe>/Help/ (editor/help) -->
-      <HelpFile Include="$(RMRoot)resources\help\**\*" />
       <!-- ゲームのスクリプトがインクルードするヘッダー (RM.h とプラグインの部品): <exe>/Sdk/ -->
       <ScriptSdk Include="$(RMRoot)plugins\**\runtime\sdk\*.h" />
       <!-- テンプレートのスクリプトのヘッダー (ほかのスクリプトが self.Get<rm::easy_controls::EasyMove>() で読めるように) -->
       <ScriptSdk Include="$(RMRoot)plugins\*\*\scripts\*.h" />
+    </ItemGroup>
+    <ItemGroup>
+      <LangFile Include="$(RMRoot)resources\lang\*.json" />
+      <!-- 核のヘルプ: <exe>/Help/ (editor/help) -->
+      <HelpFile Include="$(RMRoot)resources\help\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(ScriptSdk)" DestinationFolder="$(OutDir)Sdk" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(PluginManifest)" DestinationFiles="@(PluginManifest->'$(OutDir)Plugins\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
