@@ -56,6 +56,23 @@ public:
         for (const auto& w : warnings) host_.Log(1, "ゲームの設定: " + w);
         if (const std::string& title = doc_->Get("title").AsString(); !title.empty()) host_.SetTitle(title);
         for (const auto& [guid, path] : doc_->Get("assets").Members()) assets_[guid] = path.AsString();
+        // セーブと写真の場所: %LOCALAPPDATA%\<exe name>\Saves。
+        // 長いパスでも切れないように、入りきるまで伸ばす (切れるとセーブのフォルダ名が変わる - 2026-12-04)。
+        std::wstring exe(MAX_PATH, L'\0');
+        DWORD n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+        while (n != 0 && n >= exe.size() && exe.size() < 32768) {
+            exe.resize(exe.size() * 2);
+            n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+        }
+        exe.resize(std::min<size_t>(n, exe.size()));
+        world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
+        world_.photoFolder = GamePhotoFolder(std::filesystem::path(exe).stem().native());  // (フォトモードの写真: ピクチャ\<ゲーム>)
+        // 遊ぶ人の設定 (options.json: 画面・アクセシビリティ …)。組はプラグインが出す (PlayerOptions.h)。窓の形もここにあるので、窓より先に。
+        world_.registry = &host_.Registry();
+        std::string why;
+        if (!world_.StartOptions(settings_, &why)) host_.Log(1, "遊ぶ人の設定 (options.json) を読めません: " + why);
+        displaySeen_ = world_.options.Version();
+        world_.screenSizes = [this] { return WindowSizes(host_.WindowRoom(), settings_.display); };
         return true;
     }
 
@@ -89,7 +106,6 @@ public:
         world_.confirm = settings_.confirmButton;
         world_.padStyle = settings_.padStyle;
         world_.vibrate = [this](int player, float low, float high, float seconds) { input_.Vibrate(player, low, high, seconds); };
-        world_.registry = &host_.Registry();
         world_.defaultTransition = &settings_.transition;  // (演出を指定しないシーンの切り替え)
         world_.layers = &settings_.layers;
         // rm::Spawn(prefab): .rmpak の中の Prefab ファイル (それぞれ 1 回だけ読む)。
@@ -123,29 +139,15 @@ public:
             std::string err;
             return host_.Read(path, &err);
         };
-        // グローバル変数は 初めの値 で (ゲーム全体: 切り替えたシーンも引き継ぐ)。rm::Save は
-        // %LOCALAPPDATA%\<exe name>\Saves に書く。
+        // グローバル変数は 初めの値 で (ゲーム全体: 切り替えたシーンも引き継ぐ)。
         {
             std::vector<std::string> told;
             world_.globals.Reset(settings_.globals, &told);
             for (const auto& w : told) host_.Log(1, w);
-            // 長いパスでも切れないように、入りきるまで伸ばす (切れるとセーブのフォルダ名が変わる - 2026-12-04)。
-            std::wstring exe(MAX_PATH, L'\0');
-            DWORD n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
-            while (n != 0 && n >= exe.size() && exe.size() < 32768) {
-                exe.resize(exe.size() * 2);
-                n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
-            }
-            exe.resize(std::min<size_t>(n, exe.size()));
-            world_.saveFolder = GameSaveFolder(std::filesystem::path(exe).stem().native());
-            world_.photoFolder = GamePhotoFolder(std::filesystem::path(exe).stem().native());  // (フォトモードの写真: ピクチャ\<ゲーム>)
             world_.random.Seed(NewRandomSeed());  // (rm::Random: ゲームごとに違う並び)
             // プレイヤー自身の割り当て (rm::Input::SaveBindings)。あるときだけ。
             std::string why;
             if (!world_.LoadBindings(&why) && !why.empty()) host_.Log(1, "入力の割り当て (input.json) を読めません: " + why);
-            // 遊ぶ人の設定 (options.json: アクセシビリティ …)。組はプラグインが出す (PlayerOptions.h)。
-            why.clear();
-            if (!world_.StartOptions(settings_, &why)) host_.Log(1, "遊ぶ人の設定 (options.json) を読めません: " + why);
         }
         api_ = MakeScriptApi(world_);
         // プラグインのテンプレートのスクリプト (簡易移動 …: exe の中にある) と、プロジェクトのスクリプト (Scripts.dll)。
@@ -263,16 +265,16 @@ public:
         return true;
     }
 
-    // ゲーム設定の 画面 (幅 / 高さ / 表示のしかた / 垂直同期) と 目標 FPS。
-    Display GetDisplay() const override {
-        Display d;
-        d.width = settings_.display.width;
-        d.height = settings_.display.height;
-        d.mode = settings_.display.mode == ScreenMode::Fullscreen   ? Display::Mode::Fullscreen
-                 : settings_.display.mode == ScreenMode::Borderless ? Display::Mode::Borderless
-                                                                    : Display::Mode::Windowed;
-        d.vsync = settings_.display.vsync;
-        d.targetFps = settings_.targetFps;
+    // 遊ぶ人の設定の「画面」(選んでいない値はゲームの設定の 画面 と 目標 FPS)。
+    game::Display GetDisplay() const override {
+        using Mode = game::Display::Mode;
+        const DisplayOptions o = DisplayOf(settings_, &world_.options);
+        game::Display d;
+        d.width = o.width;
+        d.height = o.height;
+        d.mode = o.mode == ScreenMode::Fullscreen ? Mode::Fullscreen : o.mode == ScreenMode::Borderless ? Mode::Borderless : Mode::Windowed;
+        d.vsync = o.vsync;
+        d.targetFps = o.targetFps;
         return d;
     }
 
@@ -333,6 +335,7 @@ public:
         } else {
             world_.events.clear();  // (受け取るスクリプトが無い)
         }
+        if (std::exchange(displaySeen_, world_.options.Version()) != world_.options.Version()) host_.SetDisplay(GetDisplay());
         if (std::exchange(world_.quitAsked, false)) {
             host_.Log(0, "ゲームを終わります");
             host_.Quit();
@@ -509,6 +512,7 @@ private:
     RmApi api_{};
     ScriptModule scripts_;
     GameSettings settings_;
+    uint64_t displaySeen_ = 0;  // 窓に伝えた遊ぶ人の設定の版 (PlayerOptions::Version)
     reflect::Unknowns unknowns_;
     Scene scene_;
     SystemRunner runner_;

@@ -2,8 +2,10 @@
 
 #include "rm_engine/game_production/runtime/Checkpoint.h"
 #include "rm_engine/game_production/runtime/PhotoMode.h"
+#include "rm_engine/game_production/runtime/PlayerOptions.h"
 #include "rm_engine/game_production/runtime/DataAssets.h"
 #include "rm_engine/game_production/runtime/Components.h"
+#include "rm_engine/game_production/runtime/DisplayOptions.h"
 #include "rm_engine/game_production/runtime/Ghost.h"
 #include "rm_engine/game_production/runtime/ScreenViews.h"
 #include "rm_engine/game_production/runtime/ScriptOptions.h"
@@ -40,6 +42,8 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(kSceneSettingPoint, kSplit);
     // スクリプトの遊ぶ人の設定 (sdk/RMOptions.h: options.json。組はプラグインが kPlayerOptionPoint に出す)。
     registry.Contribute(kScriptApiPoint, ScriptOptionsPart());
+    // 遊ぶ人の設定の「画面」(DisplayOptions.h): 表示のしかた・大きさ・垂直同期・目標 FPS。
+    registry.Contribute(kPlayerOptionPoint, DisplayPlayerOptions());
     // スクリプトの画面のフラッシュ (sdk/RMScreen.h。描くのは ScreenFinish)。
     registry.Contribute(kScriptApiPoint, ScriptScreenPart());
 }

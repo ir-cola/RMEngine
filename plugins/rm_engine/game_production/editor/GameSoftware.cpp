@@ -23,6 +23,7 @@
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
+#include "platform/Window.h"
 #include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
 #include "rm_engine/game_production/editor/GameSettingLook.h"
@@ -1949,6 +1950,10 @@ private:
             // 遊ぶ人の設定 (options.json: アクセシビリティ …)。書き出したゲームと同じく。
             why.clear();
             if (!world.StartOptions(settings_, &why)) log::Warn("遊ぶ人の設定 (options.json) を読めません: {}", why);
+            world.screenSizes = [this] {
+                const SIZE room = platform::LargestWindowClient(nullptr);
+                return WindowSizes({static_cast<float>(room.cx), static_cast<float>(room.cy)}, settings_.display);
+            };
         }
         kept_.clear();       // (この値を残す: この Play のものだけ)
         keptLeft_.clear();

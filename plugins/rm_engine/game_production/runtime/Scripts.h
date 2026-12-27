@@ -21,6 +21,7 @@
 #include "core/RuntimeRegistry.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/DebugDraw.h"
+#include "rm_engine/game_production/runtime/DisplayOptions.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Globals.h"
 #include "rm_engine/game_production/runtime/Input.h"
@@ -148,6 +149,8 @@ struct ScriptWorld {
     // 遊ぶ人の設定 (options.json。PlayerOptions.h): ホストが Play / ゲームの始めに StartOptions で組を用意して読む。
     // スクリプトは rm::Options、効かせるのは組を出したプラグイン (アクセシビリティ …)。
     PlayerOptions options;
+    // 選べるウィンドウの大きさ (rm::Options::Resolutions)。ホストが入れる (今いるモニターで決まる)。空: 無い。
+    std::function<std::vector<ScreenSize>()> screenSizes;
     // 誰がキーボードとマウスを持つか (0 = 1P: ゲーム設定の キーボードとマウスのプレイヤー - 1)。
     int keyboardPlayer = 0;
     // ゲーム設定の 決定ボタン と ボタンの表示 (ホストが入れる。Play 中に変えてもよい: 次のフレームから)。

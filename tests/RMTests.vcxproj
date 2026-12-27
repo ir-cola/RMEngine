@@ -142,6 +142,7 @@
     <ClCompile Include="TestPhotoMode.cpp" />
     <ClCompile Include="TestDataAssets.cpp" />
     <ClCompile Include="TestAccessibility.cpp" />
+    <ClCompile Include="TestDisplayOptions.cpp" />
     <ClCompile Include="TestScreenViews.cpp" />
     <ClCompile Include="TestScriptBuild.cpp" />
     <ClCompile Include="TestDebugging.cpp" />
@@ -231,6 +232,7 @@
     <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshSimplify.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\editor\MeshLodCache.cpp" />
     <ClCompile Include="..\plugins\rm_engine\space3d\editor\LodInfo.cpp" />
+    <ClCompile Include="..\plugins\rm_engine\game_production\runtime\DisplayOptions.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_production\runtime\PlayerOptions.cpp" />
     <ClCompile Include="..\plugins\rm_engine\game_x_3d\runtime\GraphicsOptions.cpp" />
     <ClCompile Include="TestBakedImage.cpp" />

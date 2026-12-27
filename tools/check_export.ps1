@@ -1567,7 +1567,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         # 入力の部品 (入力欄・スライダー・トグル・スクロール) も読めて、スクリプトの rm::UI がその値を読める (見本の ControlValue)。
-        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 3 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 4 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and
               $gameLog.Contains('シーンを切り替えました: Title → Game') -and -not $gameLog.Contains('rm::game_ui::') -and
               $gameLog.Contains('入力の部品の見本: 名前 = 「RM」') -and $gameLog.Contains('入力の部品の見本: 音量 = 0.70') -and
               $gameLog.Contains('入力の部品の見本: 効果音 = 1.00')
@@ -1617,6 +1617,56 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
             $failed++
         } else {
             Write-Host "OK  key_config: キー設定の画面の見本を書き出し、スクリプトが割り当てを変えて (ジャンプのキー Space → J)、同じキーの 2 か所を数え、既定に戻しました"
+        }
+    }
+}
+
+# 設定の画面 (「ゲーム UI の見本」のシーン Options。HOW_TO_TRY 7-200): 遊ぶ人の設定 (options.json の "display") が枠なしの全画面の
+# ときに、窓がその形で始まり、「自動で試す」のスクリプトがウィンドウに変えると窓が小さくなり、答えが無いと全画面に戻る。
+$dir = Join-Path $work 'player_options'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_ui', 'ui_sample', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  player_options: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $text = [IO.File]::ReadAllText($rmpf, $utf8) -replace '"first"(\s*):(\s*)"[0-9a-f]{32}"', "`"first`"`$1:`$2`"d4a7e2b85c3f4e61a90b7d28c6f1530e`""
+    [IO.File]::WriteAllText($rmpf, $text, $utf8)
+    $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Options.rmscene'
+    $text = [IO.File]::ReadAllText($sceneFile, $utf8) -replace '"selfTest": false', '"selfTest": true'
+    [IO.File]::WriteAllText($sceneFile, $text, $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  player_options: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        # 置くのはこのゲームのセーブの所。前からあったファイルは後で戻し、無かったものは消す。
+        $optionsHome = Join-Path $env:LOCALAPPDATA $exe[0].BaseName
+        $madeHome = -not (Test-Path $optionsHome)
+        $optionsFile = Join-Path $optionsHome 'Saves\options.json'
+        New-Item -ItemType Directory -Force (Split-Path $optionsFile) | Out-Null
+        $before = if (Test-Path $optionsFile) { [IO.File]::ReadAllBytes($optionsFile) } else { $null }
+        [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"display": {"mode": "Borderless", "vsync": false, "targetFps": 144}}}', $utf8)
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        if ($madeHome) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
+        elseif ($before) { [IO.File]::WriteAllBytes($optionsFile, $before) }
+        else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $shapes = [regex]::Matches($gameLog, '画面: (\S+)・(\d+) x (\d+) ピクセル・垂直同期 なし・目標 144 FPS')
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('最初のシーン: Options') -and $gameLog.Contains('設定の画面の見本: 枠なしの全画面 → ウィンドウ') -and
+              $gameLog.Contains('設定の画面の見本: 試しました (OK)') -and $shapes.Count -eq 3 -and
+              $shapes[0].Groups[1].Value -eq '枠なしの全画面' -and $shapes[1].Groups[1].Value -eq 'ウィンドウ' -and $shapes[2].Groups[1].Value -eq '枠なしの全画面' -and
+              [int]$shapes[1].Groups[2].Value -lt [int]$shapes[0].Groups[2].Value -and $shapes[2].Groups[2].Value -eq $shapes[0].Groups[2].Value
+        if (-not $ok) {
+            Write-Host "NG  player_options: 遊ぶ人の設定の画面が効いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 14 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  player_options: options.json の形 (枠なしの全画面 $($shapes[0].Groups[2].Value) x $($shapes[0].Groups[3].Value)) で始まり、ウィンドウ ($($shapes[1].Groups[2].Value) x $($shapes[1].Groups[3].Value)) に変えて、答えが無いので元に戻りました"
         }
     }
 }

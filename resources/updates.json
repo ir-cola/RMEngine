@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.262",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "ja": "書き出したゲームで、遊ぶ人が表示のしかた (ウィンドウ・フルスクリーン・枠なし)・ウィンドウの大きさ・垂直同期・FPS の上限をゲームの中で変えられ、次に起動しても残ります (スクリプト: rm::Options::SetWindowMode など)",
+          "en": "In exported games, players can change the window mode (windowed, fullscreen, borderless), window size, vsync and FPS limit inside the game, and the choice is kept for the next start (scripts: rm::Options::SetWindowMode and more)"
+        },
+        {
+          "ja": "テンプレート「ゲーム UI の見本」に、画面と音量を変える設定の画面を足しました (表示を変えると、10 秒答えが無ければ元に戻ります)",
+          "en": "The Game UI sample template now has an options screen for the window and the volume (after changing the window it goes back in 10 seconds if nobody answers)"
+        }
+      ]
+    },
+    {
       "version": "0.0.261",
       "date": "2026-12-27",
       "items": [

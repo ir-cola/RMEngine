@@ -41,6 +41,16 @@ DWORD StyleFor(const WindowDesc& d) {
 
 DWORD ExStyleFor(const WindowDesc& d) { return d.tool ? WS_EX_TOOLWINDOW : 0; }
 
+// 作業領域 wa の真ん中に置く窓の矩形 (枠こみ。中が widthDip x heightDip。入らなければ縮める)。
+RECT CenteredFrame(const WindowDesc& d, int widthDip, int heightDip, const RECT& wa, UINT dpi) {
+    const float s = dpi / 96.f;
+    RECT r{0, 0, static_cast<LONG>(widthDip * s), static_cast<LONG>(heightDip * s)};
+    if (!d.frameless) AdjustWindowRectExForDpi(&r, StyleFor(d), FALSE, ExStyleFor(d), dpi);
+    const LONG w = std::min(r.right - r.left, wa.right - wa.left), h = std::min(r.bottom - r.top, wa.bottom - wa.top);
+    const LONG x = wa.left + (wa.right - wa.left - w) / 2, y = wa.top + (wa.bottom - wa.top - h) / 2;
+    return {x, y, x + w, y + h};
+}
+
 }  // namespace
 
 bool Window::Create(const WindowDesc& desc, WindowListener* listener) {
@@ -58,14 +68,9 @@ bool Window::Create(const WindowDesc& desc, WindowListener* listener) {
 
     const DWORD style = StyleFor(desc);
     const DWORD exStyle = ExStyleFor(desc);
-    const float s = dpiX / 96.f;
-    RECT r{0, 0, static_cast<LONG>(desc.widthDip * s), static_cast<LONG>(desc.heightDip * s)};
-    if (!desc.frameless) AdjustWindowRectExForDpi(&r, style, FALSE, exStyle, dpiX);
     const RECT& wa = mi.rcWork;
-    int w = std::min<int>(r.right - r.left, wa.right - wa.left);
-    int h = std::min<int>(r.bottom - r.top, wa.bottom - wa.top);
-    int x = wa.left + (wa.right - wa.left - w) / 2;
-    int y = wa.top + (wa.bottom - wa.top - h) / 2;
+    const RECT r = CenteredFrame(desc, desc.widthDip, desc.heightDip, wa, dpiX);
+    int x = r.left, y = r.top, w = r.right - r.left, h = r.bottom - r.top;
     if (desc.hasRect) {
         const RECT want{desc.x, desc.y, desc.x + desc.w, desc.y + desc.h};
         if (HMONITOR on = MonitorFromRect(&want, MONITOR_DEFAULTTONULL)) {
@@ -100,6 +105,30 @@ void Window::SetCaption(bool dark, uint32_t rgb) {
     DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &d, sizeof(d));
     const COLORREF caption = RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     DwmSetWindowAttribute(hwnd_, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
+}
+
+void Window::SetPlace(bool cover, int widthDip, int heightDip) {
+    MONITORINFO mi{sizeof(mi)};
+    if (!hwnd_ || !GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &mi)) return;
+    if (IsZoomed(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);  // (最大化の印を残したまま形を変えない)
+    const LONG_PTR shown = GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE;
+    SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(cover ? WS_POPUP : StyleFor(desc_)) | shown);
+    const RECT r = cover ? mi.rcMonitor : CenteredFrame(desc_, widthDip, heightDip, mi.rcWork, GetDpiForWindow(hwnd_));
+    SetWindowPos(hwnd_, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+}
+
+SIZE LargestWindowClient(HWND near_) {
+    const POINT origin{0, 0};
+    HMONITOR mon = near_ ? MonitorFromWindow(near_, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{sizeof(mi)};
+    if (!GetMonitorInfoW(mon, &mi)) return {0, 0};
+    UINT dpi = 96, dpiY = 96;
+    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpi, &dpiY);
+    RECT frame{0, 0, 0, 0};
+    AdjustWindowRectExForDpi(&frame, StyleFor(WindowDesc{}), FALSE, 0, dpi);
+    const float s = dpi / 96.f;
+    return {static_cast<LONG>((mi.rcWork.right - mi.rcWork.left - (frame.right - frame.left)) / s),
+            static_cast<LONG>((mi.rcWork.bottom - mi.rcWork.top - (frame.bottom - frame.top)) / s)};
 }
 
 void Window::Destroy() {

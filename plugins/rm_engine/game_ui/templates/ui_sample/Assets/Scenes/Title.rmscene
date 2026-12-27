@@ -1,7 +1,7 @@
 {
   "kind": "rm_engine.scene",
   "format": 2,
-  "nextId": 19,
+  "nextId": 21,
   "entities": [
     {
       "id": 1,
@@ -641,7 +641,7 @@
               290
             ],
             "size": [
-              600,
+              290,
               88
             ],
             "pivot": [
@@ -743,6 +743,95 @@
         {
           "type": "rm::game_ui::UiScreenKeyboard",
           "data": {}
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 2,
+      "name": "画面と音",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              390,
+              290
+            ],
+            "size": [
+              290,
+              88
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.3,
+              0.33,
+              0.42,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {
+            "actions": [
+              {
+                "kind": "LoadScene",
+                "scene": "d4a7e2b85c3f4e61a90b7d28c6f1530e"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 19,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "画面と音",
+            "size": 44,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
         }
       ]
     }

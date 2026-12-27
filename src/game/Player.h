@@ -53,6 +53,15 @@ inline constexpr wchar_t kPakName[] = L"Game.rmpak";
 inline constexpr wchar_t kScriptsDll[] = L"Scripts.dll";
 inline constexpr wchar_t kLogName[] = L"game.log";
 
+// ゲームがウィンドウをどうしたいか (ゲーム設定の 画面と、遊ぶ人の設定)。
+struct Display {
+    int width = 1280, height = 720;  // ウィンドウのとき、クライアント領域の DIP
+    // フルスクリーンは、モニター全体を覆う枠なしウィンドウとして出す (★ 排他モードではない)。
+    enum class Mode { Windowed, Fullscreen, Borderless } mode = Mode::Windowed;
+    bool vsync = true;   // 画面のリフレッシュに合わせる
+    int targetFps = 60;  // vsync なし: 1 秒にこの数のフレームまで
+};
+
 // フレームがゲームに渡すもの。
 class Host {
 public:
@@ -83,6 +92,10 @@ public:
     }
     // ゲームが終わりを求める: このフレームのあとにウィンドウが閉じる (× を押したときと同じ)。
     virtual void Quit() {}
+    // 動いている間に窓の形・垂直同期・目標 FPS を変える (遊ぶ人の設定)。このフレームを描く前に変わる。
+    virtual void SetDisplay(const Display& display) { (void)display; }
+    // ウィンドウのときに出せる一番大きい大きさ (DIP。今いるモニターで)。
+    virtual Vec2 WindowRoom() const { return {0, 0}; }
     // カーソル (スクリプトの rm::Mouse::SetVisible / SetLocked)。毎フレーム、スクリプトの前に呼ぶ。
     // visible = false: クライアント領域の上では描かない。locked: 隠して窓の真ん中に留め、ClipCursor で窓の中に
     // 閉じ込める。戻り値: 閉じ込めている間に前のフレームから動いた量 (DIP)。nullopt: 閉じ込めていない
@@ -105,14 +118,7 @@ public:
     // 残りのデータを読む (窓を出した後、起動のロゴを見せている間 - game/SplashPlan.h)。false と *error (日本語) を
     // 返すとゲームは止まる。
     virtual bool Load(std::string* error) = 0;
-    // ゲームがウィンドウをどうしたいか (ゲーム設定の 画面)。Open の後に呼ぶ。
-    struct Display {
-        int width = 1280, height = 720;  // ウィンドウのとき、クライアント領域の DIP
-        // フルスクリーンは、モニター全体を覆う枠なしウィンドウとして出す (★ 排他モードではない)。
-        enum class Mode { Windowed, Fullscreen, Borderless } mode = Mode::Windowed;
-        bool vsync = true;   // 画面のリフレッシュに合わせる
-        int targetFps = 60;  // vsync なし: 1 秒にこの数のフレームまで
-    };
+    // 始めの窓の形。Open の後に呼ぶ (後で変えるのは Host::SetDisplay)。
     virtual Display GetDisplay() const = 0;
     // 1 フレーム: 入力を読み、システム (とその固定ステップ)、スクリプトを動かす。
     virtual void Update(double dt) = 0;

@@ -119,18 +119,19 @@ public:
         if (!game_ || !game_->Open(&err)) return Fail(err.empty() ? std::string("ゲームを読めませんでした") : err);
 
         // 窓を先に出し、起動のロゴを見せている間に読む (設計 NEXT_DESIGN 16 章)。読み込みが長くても窓はすぐ出る。
-        display_ = game_->GetDisplay();
+        display_ = InRange(game_->GetDisplay());
         platform::WindowDesc d;
         d.title = Utf8ToWide(title_.empty() ? std::string(image_.title ? image_.title : "Game") : title_);
-        d.widthDip = std::clamp(display_.width, 320, 7680);
-        d.heightDip = std::clamp(display_.height, 240, 4320);
-        d.minWidthDip = 320;
-        d.minHeightDip = 240;
+        d.widthDip = display_.width;
+        d.heightDip = display_.height;
+        d.minWidthDip = kMinWidth;
+        d.minHeightDip = kMinHeight;
         d.captionRgb = 0x000000;
         if (!window_.Create(d, this)) return Fail("ウィンドウを作れませんでした");
         ImmAssociateContextEx(window_.Handle(), nullptr, 0);  // IME は入力欄に打つ間だけ (SetTextInput)
-        if (display_.mode != Game::Display::Mode::Windowed) CoverMonitor();
+        if (Covers(display_)) window_.SetPlace(true, 0, 0);
         if (!target_.Create(gfx_, window_.Handle(), window_.Dpi())) return Fail("描く場所 (スワップチェーン) を作れませんでした");
+        TellDisplay();
         // --smoke (書き出しの確認) は窓を見せない: 見えない窓のまま同じように描く (Present は隠れていても成功する)。
         // 確認の間に画面に窓が出て、使う人の操作のじゃまにならないように。起動のロゴも出さない。
         if (!smoke_) ShowWindow(window_.Handle(), SW_SHOWNORMAL);
@@ -196,6 +197,7 @@ public:
                 RM_PROFILE("ゲームを進める", profile::Category::Systems);
                 game_->Update(dt);
             }
+            ApplyDisplay();
             smokeTime += dt;
             if (!DrawFrame()) {
                 if (!Recover()) return Fail("描けませんでした (GPU が失われ、作り直せませんでした)");
@@ -290,6 +292,11 @@ public:
         }
     }
     void Quit() override { quit_ = true; }
+    void SetDisplay(const Display& display) override { wanted_ = InRange(display); }
+    Vec2 WindowRoom() const override {
+        const SIZE s = platform::LargestWindowClient(window_.Handle());
+        return {static_cast<float>(s.cx), static_cast<float>(s.cy)};
+    }
     std::optional<Vec2> CursorFrame(bool visible, bool locked) override {
         const HWND hwnd = window_.Handle();
         cursorHidden_ = !visible || locked;
@@ -639,14 +646,27 @@ private:
         return target_.Create(gfx_, window_.Handle(), window_.Dpi());
     }
 
+    static constexpr int kMinWidth = 320, kMinHeight = 240;
+    static Display InRange(Display d) {
+        d.width = std::clamp(d.width, kMinWidth, 7680);
+        d.height = std::clamp(d.height, kMinHeight, 4320);
+        return d;
+    }
     // フルスクリーン / 枠なし: 今いるモニターの全体を、枠のないウィンドウで覆う。
-    void CoverMonitor() {
-        const HWND hwnd = window_.Handle();
-        MONITORINFO mi{sizeof(mi)};
-        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
-        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP);
-        const RECT& r = mi.rcMonitor;
-        SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    static bool Covers(const Display& d) { return d.mode != Display::Mode::Windowed; }
+
+    // SetDisplay で頼まれた形にする。Update の外で (窓の大きさが変わると WM_SIZE がその場で描き直すため)。
+    void ApplyDisplay() {
+        if (!wanted_) return;
+        const Display before = std::exchange(display_, *std::exchange(wanted_, std::nullopt));
+        const bool resized = !Covers(display_) && (display_.width != before.width || display_.height != before.height);
+        const bool place = Covers(display_) != Covers(before) || resized;
+        if (place) window_.SetPlace(Covers(display_), display_.width, display_.height);
+        if (place || display_.mode != before.mode || display_.vsync != before.vsync || display_.targetFps != before.targetFps) TellDisplay();
+    }
+    void TellDisplay() const {
+        const char* mode = display_.mode == Display::Mode::Fullscreen ? "フルスクリーン" : Covers(display_) ? "枠なしの全画面" : "ウィンドウ";
+        log::Info("画面: {}・{} x {} ピクセル・垂直同期 {}・目標 {} FPS", mode, target_.Width(), target_.Height(), display_.vsync ? "あり" : "なし", display_.targetFps);
     }
 
     // --bench: 記録を閉じ、GPU の結果 (何コマか遅れて届く) を待ってから、「計測:」の行を game.log に書く
@@ -690,7 +710,8 @@ private:
     platform::Window window_;
     platform::SwapTarget target_;
     std::unique_ptr<Game> game_;
-    Game::Display display_;
+    Display display_;                // 今の窓の形
+    std::optional<Display> wanted_;  // 頼まれた窓の形 (ApplyDisplay)
     bool quit_ = false;
     PointerPresses presses_;  // 前のフレームから今までの左ボタン (TakePointerPresses)
     ui::TypedText typed_;     // 前のフレームから今までに打たれた文字 (TakeTyped。打っている間だけ)

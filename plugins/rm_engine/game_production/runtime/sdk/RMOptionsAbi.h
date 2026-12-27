@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define RM_PART_OPTIONS "rm_engine.game_production.options"
-#define RM_PART_OPTIONS_VERSION 1u
+#define RM_PART_OPTIONS_VERSION 2u
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,6 +18,8 @@ typedef struct RmOptionsApi {
     int (*set)(void* ctx, const char* group, const char* field, const char* json); /* 1: その欄がある (値が変われば OptionsChanged) */
     int (*save)(void* ctx);                                                          /* 1: options.json に書けた */
     int (*reset)(void* ctx, const char* group);                                     /* ゲームの既定に戻す ("": 全部)。1: 戻した */
+    /* 版 2: 選べるウィンドウの大きさを cap 個まで写し、全部の数を返す (小さい順) */
+    uint32_t (*screenSizes)(void* ctx, int32_t* widths, int32_t* heights, uint32_t cap);
 } RmOptionsApi;
 
 #ifdef __cplusplus

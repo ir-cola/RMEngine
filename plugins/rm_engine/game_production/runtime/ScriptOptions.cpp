@@ -56,7 +56,17 @@ int Reset(void* ctx, const char* group) {
     return 1;
 }
 
-constexpr RmOptionsApi kTable{&Get, &Set, &Save, &Reset};
+uint32_t ScreenSizes(void* ctx, int32_t* widths, int32_t* heights, uint32_t cap) {
+    const ScriptWorld& w = World(ctx);
+    const std::vector<ScreenSize> sizes = w.screenSizes ? w.screenSizes() : std::vector<ScreenSize>();
+    for (uint32_t i = 0; widths && heights && i < cap && i < sizes.size(); ++i) {
+        widths[i] = sizes[i].width;
+        heights[i] = sizes[i].height;
+    }
+    return static_cast<uint32_t>(sizes.size());
+}
+
+constexpr RmOptionsApi kTable{&Get, &Set, &Save, &Reset, &ScreenSizes};
 
 }  // namespace
 
