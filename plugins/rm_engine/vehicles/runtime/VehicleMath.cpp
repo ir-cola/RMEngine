@@ -182,8 +182,15 @@ FlightPush FlightOf(const Vehicle& v, const FlightState& s) {
         if (std::fabs(roll) < 0.05f) want.z += -2.0f * s.up.x;  // (右へ傾いている = 世界の上が左: 左へ戻す)
         want.y += -1.0f * s.up.x;                                  // (右へ傾くと右へ向く)
         constexpr float kResponse = 4.0f;
-        out.angularAccel = {kResponse * a * (want.x - s.angularVelocity.x), kResponse * a * (want.y - s.angularVelocity.y),
-                            kResponse * a * (want.z - s.angularVelocity.z)};
+        // 浮く速さより遅くて浮いている間: 回るのを止める力を残し (舵の効きと一緒に 0 に近づけると、勢いだけで回り続けた。
+        // 2026-12-27)、機首を落ちていく向きへ戻す (速さが戻れば、また舵が効く)。
+        const float damp = s.landed ? a : std::max(a, 0.4f);
+        const float drop = s.landed ? 0.0f : 4.0f * (1 - a) * std::min(speed / std::max(v.liftSpeed, 0.1f), 1.0f);
+        const float aoa = speed > 0.5f ? std::atan2(-vel.y, vel.z) : 0.0f;
+        const float slip = forward > 0.5f ? std::atan2(vel.x, vel.z) : 0.0f;
+        out.angularAccel = {kResponse * (a * want.x - damp * s.angularVelocity.x) + drop * aoa,
+                            kResponse * (a * want.y - damp * s.angularVelocity.y) + drop * slip,
+                            kResponse * (a * want.z - damp * s.angularVelocity.z)};
         return out;
     }
     // 本物に近い: 翼の迎え角から揚力 (速さの向きに直角、機体の上下の面の中)・揚力に伴う抗力・横滑りを止める力。

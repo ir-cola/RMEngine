@@ -679,7 +679,7 @@ private:
         bool seen = true;  // カメラに映る範囲の中 (視錐台カリング)。どちらでもシャドウマップには描く
         Bounds bounds;     // ワールドでの範囲
         uint32_t thing = 0;          // things_ のどこにその数値があるか (float4 単位)
-        uint32_t firstMaterial = 0;  // ... とその部品の材質。順に並ぶ
+        uint32_t firstMaterial = 0;  // 地形だけ: 塗り分けの見た目の数値 (AddTerrain)。ほかの物の材質は firstLook
         bool moving = false;         // Box / MeshDraw::moving
         uint64_t hash = 0;           // そのメッシュと置き場所 (シャドウマップが覚えるもの)
         bool mapOnly = false;        // MapShape: 向きの地図にだけある

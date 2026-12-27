@@ -859,6 +859,36 @@ RM_TEST(VehiclesPlay_PlaneStallsAndRecovers) {
     }
 }
 
+// 止まりかけで機首を引き続ける (推力 0・S を押したまま): 遊びやすい は、勢いだけで回り続けていた (0.0.260 まで)。
+RM_TEST(VehiclesPlay_PlaneDoesNotKeepSpinningWhenSlow) {
+    VehiclePlay p(TemplateScene("Plane"));
+    OpenField(p, "地面", {"塔 1", "塔 2", "塔 3", "塔 4", "塔 5"});
+    const int plane = p.Named("飛行機");
+    p.V(plane).flightMode = vehicles::FlightMode::Arcade;
+    p.Run(1.0);
+    TakeOffTo(p, plane, 600);
+    p.Key(VK_SHIFT, false);
+    p.Key(VK_SPACE, true);
+    p.Run(2.5);
+    p.Key(VK_SPACE, false);
+    // 勢いの宙返りは 1 回まで。その後は、引いたままでも機首が水平の近くで落ちていく。
+    p.Key('S', true);
+    p.Run(9.0);
+    float lowestUp = 1, sink = 0;
+    p.Run(6.0, [&] {
+        lowestUp = std::min(lowestUp, p.Up(plane).y);
+        sink = std::min(sink, p.Velocity(plane).y);
+    });
+    CHECK(lowestUp > 0.9f);
+    CHECK(sink < -8);
+    // 離して推力: また飛べる。
+    p.Key('S', false);
+    p.Key(VK_SHIFT, true);
+    p.Run(10.0, [&] { HoldPitch(p, plane, 0); });
+    CHECK(p.V(plane).speed > 30 && p.Velocity(plane).y > -8);
+    p.ReleaseAll();
+}
+
 // 着陸: 32〜36 m/s を保ち、機首で降りる速さを (高い所で 2.5 m/s、地面の近くで 1 m/s に) 合わせて降り、地面に触れたら Space
 // (推力を下げる + ブレーキ)。跳ねず、止まれる。遊びやすい は浮く速さ以上で重さを支えきるので、機首を下げないと降りず、
 // 0.0.188 までは触れた後に脚の機首上げのまま浮き上がって 10 m 跳ねていた (地上で機首を上げていない間は浮かせないように直した)。

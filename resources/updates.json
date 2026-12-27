@@ -3,6 +3,20 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.261",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "ja": "乗り物: 「遊びやすい」の飛行機が、止まりかけで機首を引き続けると回り続けるのを直しました (遅いときは機首が落ちる向きへ戻り、速さが戻るとまた飛べます)",
+          "en": "Vehicles: the \"Easy\" airplane no longer keeps spinning when you hold the nose up near a stall (when slow, the nose returns toward the way it is falling, and it flies again once it speeds up)"
+        },
+        {
+          "ja": "3D: 自作のシェーダーの材質が 2 つ以上ある動く物で、動きのブレと TAA の計算に別の材質の値が使われるのを直しました",
+          "en": "3D: moving objects with two or more materials that use custom shaders no longer use the wrong material's values for motion blur and TAA"
+        }
+      ]
+    },
+    {
       "version": "0.0.260",
       "date": "2026-12-27",
       "items": [
